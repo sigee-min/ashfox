@@ -1,0 +1,70 @@
+ashfox 1
+// Shared modern urban prop surfaces (brushed aluminum, galvanized steel, enamel, glass, rubber, LED/neon) and pole/box/wheel parts.
+module modern_urban {
+  export design ModernUrbanParams {
+    aluminum_shadow: color = #80868d;
+    aluminum_base: color = #adb4bc;
+    aluminum_light: color = #d4dbe3;
+    steel_shadow: color = #4c5258;
+    steel_base: color = #707880;
+    steel_light: color = #959fa8;
+    enamel_shadow: color = #1f486e;
+    enamel_base: color = #2d6ca3;
+    enamel_light: color = #4f91cc;
+    glass_shadow: color = #6a92a6;
+    glass_base: color = #9ac2d6;
+    glass_light: color = #cbe8f5;
+    rubber_shadow: color = #1c1d20;
+    rubber_base: color = #2e3036;
+    rubber_light: color = #464952;
+    led_shadow: color = #c7e6ff;
+    led_base: color = #e8f6ff;
+    led_light: color = #ffffff;
+  }
+
+  export rig contract UrbanPropRig {
+    joint root { parent = none; role = root; channels = (rotation, scale); }
+  }
+
+  export skeleton UrbanPropSkeleton implements UrbanPropRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+
+  export surface contract UrbanMetalSurface {
+    chart steel box { coverage = opaque; }
+    chart enamel box { coverage = opaque; }
+    chart rubber box { coverage = opaque; }
+    material = opaque;
+  }
+
+  export surface contract UrbanLedSurface {
+    chart led box { coverage = opaque; }
+    material = opaque;
+  }
+
+  export component StreetPole {
+    requires rig skeleton: UrbanPropRig;
+    requires surface skin: UrbanMetalSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder base { origin = (0u, 0u, 0u); radius = 3u; radius_top = 2.2u; height = 4u; sides = 8; axis = y; surface = skin.rubber; }
+        cylinder shaft { origin = (0u, 4u, 0u); radius = 1.6u; radius_top = 1.6u; height = 14u; sides = 8; axis = y; surface = skin.steel; }
+        cylinder collar { origin = (0u, 15u, 0u); radius = 1.8u; radius_top = 1.8u; height = 2u; sides = 8; axis = y; surface = skin.enamel; }
+      }
+    }
+  }
+
+  export component UtilityBox {
+    requires rig skeleton: UrbanPropRig;
+    requires surface skin: UrbanMetalSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube plinth { origin = (-5u, 0u, -4u); size = (10u, 2u, 8u); surface = skin.rubber; }
+        cube cabinet { origin = (-4u, 2u, -3u); size = (8u, 12u, 6u); surface = skin.steel; }
+        cube lid { origin = (-5u, 14u, -4u); size = (10u, 2u, 8u); surface = skin.enamel; }
+      }
+    }
+  }
+}

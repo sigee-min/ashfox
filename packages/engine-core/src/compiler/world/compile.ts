@@ -1,3 +1,4 @@
+import type { CompiledModel } from '../../model/compiled';
 import { WORLD_CLIMATES, type WorldSourceUnit } from '../../project/world/contract';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -372,13 +373,18 @@ const serializeWorldStructures = (
   return out;
 };
 
-/** Imported structure and tree catalogs as product fields (each omitted when empty). */
+/** Imported structure, tree, and model catalogs as product fields (each omitted when empty). */
 const serializeWorldCatalogs = (inputs: WorldCompileInputs) => {
   const structures = serializeWorldStructures(inputs.structures);
   const trees = inputs.trees && Object.keys(inputs.trees).length > 0 ? inputs.trees : undefined;
+  const models = inputs.models && inputs.models.size > 0 ? inputs.models : undefined;
   return {
     structures,
-    catalogs: { ...(structures ? { structures } : {}), ...(trees ? { trees } : {}) },
+    catalogs: {
+      ...(structures ? { structures } : {}),
+      ...(trees ? { trees } : {}),
+      ...(models ? { models } : {}),
+    },
   };
 };
 
@@ -386,6 +392,8 @@ interface WorldCompileInputs {
   readonly structures: WorldStructureCatalog;
   /** Compiled `role = tree` species imports; world tree stamping places nothing else. */
   readonly trees?: WorldTreeCatalog;
+  /** Pre-compiled directory `.ashfox` prop models available to the world without reparsing. */
+  readonly models?: ReadonlyMap<string, CompiledModel>;
   readonly file: string;
   readonly settings?: AshfoxSettingsOverride;
 }

@@ -45,7 +45,7 @@ import {
   type EntryOutput,
 } from './registry';
 import { vfxExportWarnings } from './vfx';
-import { prepareDirectoryWorld } from './world';
+import { attachDirectoryWorldModels, prepareDirectoryWorld } from './world';
 
 export type { DirectoryProduct };
 
@@ -252,6 +252,7 @@ const compileDirectory = (
   if ('ok' in output) return output;
   const modelFailure = compileModels(config, effectiveFiles, filesByPath, output, cache);
   if (modelFailure) return modelFailure;
+  attachDirectoryWorldModels(output.products);
   const productsByEntry = new Map(output.products.map((p) => [entryKey(p.entry), p]));
   directoryCompilationExportsCheck(
     config,

@@ -37,6 +37,11 @@ export {
 export { inspectGlbSummary, type GlbSummary } from '../export/targets/gltf/mesh/glbInspect';
 export { waitForMeshoptEncoder } from '../export/targets/gltf/mesh/meshopt';
 export {
+  compileModelToPropBundle,
+  type ModelPropBundle,
+  type PropBounds,
+} from '../export/targets/gltf/world/worldModelProp';
+export {
   bakeModelCrowdBat,
   type CompiledGltfSkinSource,
   type CrowdBatClipMeta,

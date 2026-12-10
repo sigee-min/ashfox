@@ -39,6 +39,22 @@
             "path": "wall_lantern.ashfox"
           },
           {
+            "name": "village_bench",
+            "path": "village_bench.ashfox"
+          },
+          {
+            "name": "street_bollard",
+            "path": "street_bollard.ashfox"
+          },
+          {
+            "name": "market_signboard",
+            "path": "market_signboard.ashfox"
+          },
+          {
+            "name": "farm_crate",
+            "path": "farm_crate.ashfox"
+          },
+          {
             "name": "iron_helm",
             "path": "iron_helm.ashfox"
           },

@@ -1,0 +1,27 @@
+ashfox 1
+// Yard and farm iron-banded wooden crate authored from the shared std/model/prop/yard_farm library.
+model farm_crate {
+  import "std/model/prop/yard_farm" as prop;
+
+  surface crate_skin: prop.YardCrateSurface {
+    material opaque { roughness = 0.80; metallic = 0.0; }
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.YardFarmParams.stave_shadow;
+        stave = (prop.YardFarmParams.stave_shadow, prop.YardFarmParams.stave_base, prop.YardFarmParams.stave_light);
+        iron = (prop.YardFarmParams.anvil_shadow, prop.YardFarmParams.anvil_base, prop.YardFarmParams.anvil_light);
+      }
+      chart stave box { fill = stave; roughness = 0.78; metallic = 0.0; grain = wood; }
+      chart band box { fill = iron; roughness = 0.44; metallic = 0.80; grain = brushed; }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.YardPropSkeleton;
+  use prop.WoodenCrate as crate { skeleton = prop.YardPropRig; skin = crate_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

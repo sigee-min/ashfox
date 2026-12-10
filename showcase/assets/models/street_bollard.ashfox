@@ -1,0 +1,29 @@
+ashfox 1
+// Modern urban street bollard authored from the shared std/model/prop/modern_urban library.
+model street_bollard {
+  import "std/model/prop/modern_urban" as prop;
+
+  surface bollard_skin: prop.UrbanMetalSurface {
+    material opaque { roughness = 0.42; metallic = 0.72; }
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_light);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_light);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_light);
+      }
+      chart steel box { fill = steel; roughness = 0.38; metallic = 0.82; grain = brushed; }
+      chart enamel box { fill = enamel; roughness = 0.32; metallic = 0.12; grain = soft; }
+      chart rubber box { fill = rubber; roughness = 0.90; metallic = 0.0; grain = soft; }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use prop.StreetPole as bollard { skeleton = prop.UrbanPropRig; skin = bollard_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

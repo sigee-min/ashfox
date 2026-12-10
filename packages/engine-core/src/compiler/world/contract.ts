@@ -12,6 +12,7 @@ import type {
   WorldVillageDressing,
   WorldVillagePlan,
 } from '../../project/world/contract';
+import type { CompiledModel } from '../../model/compiled';
 import type { StructureRole } from '../../project/structure/contract';
 import type { StructureCustomPlacement, StructureGrid } from '../structure/contract';
 import type { BlockDescriptor } from '../structure/tiles/blocks';
@@ -483,6 +484,8 @@ export interface WorldProduct {
   /** Imported structure references indexed by compiled structure ID. */
   readonly structures?: Readonly<Record<string, WorldStructureRef>>;
   readonly trees?: WorldTreeCatalog;
+  /** Directory-compiled `.ashfox` models available to this world by entry name. */
+  readonly models?: ReadonlyMap<string, CompiledModel>;
   readonly civilBlocks?: readonly WorldZ3VoxelBlock[];
   readonly z3Civil?: WorldZ3CivilBlocks;
 }

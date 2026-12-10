@@ -1,0 +1,29 @@
+ashfox 1
+// Market stall hanging signboard authored from the shared std/model/prop/market_craft library.
+model market_signboard {
+  import "std/model/prop/market_craft" as prop;
+
+  surface stall_skin: prop.MarketSignSurface {
+    material opaque { roughness = 0.86; metallic = 0.0; }
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.MarketCraftParams.sign_shadow;
+        canvas = (prop.MarketCraftParams.canvas_shadow, prop.MarketCraftParams.canvas_base, prop.MarketCraftParams.canvas_light);
+        linen = (prop.MarketCraftParams.linen_shadow, prop.MarketCraftParams.linen_base, prop.MarketCraftParams.linen_light);
+        board = (prop.MarketCraftParams.sign_shadow, prop.MarketCraftParams.sign_base, prop.MarketCraftParams.sign_light);
+      }
+      chart post box { fill = board; roughness = 0.78; metallic = 0.0; grain = wood; }
+      chart arm box { fill = board; roughness = 0.78; metallic = 0.0; grain = wood; }
+      chart panel box { fill = canvas; roughness = 0.90; metallic = 0.0; grain = cloth; pattern stripe { paint = linen; axis = x; period = 4px; width = 2px; } }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.MarketPropSkeleton;
+  use prop.HangingSignboard as signboard { skeleton = prop.MarketPropRig; skin = stall_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}
