@@ -6,6 +6,7 @@ import {
   type ProjectDocument,
 } from '@ashfox/engine-core';
 import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
+import { GifFrameRecorder } from '../capture/gifRecorder';
 import { renderBuildGif } from '../capture/renderBuildGif';
 import {
   planReplayFrames,
@@ -21,7 +22,7 @@ import {
   computeTargetFraming,
   createCanvas2d,
   fillBackground,
-  renderModelFrames,
+  paintModelFrames,
 } from './modelRender';
 import { captureStructureGif, captureStructureObservation } from './structSheet';
 import { captureModelFlipbook, captureVfxMedia } from './vfxSheet';
@@ -185,18 +186,8 @@ const renderSheetTile = async (
   });
   surface.scene.add(modelHandle.root);
   try {
-    const { target, distance } = computeTargetFraming(model, modelHandle, surface, tv, false, clip);
-    renderModelFrames(
-      modelHandle,
-      surface,
-      tileCanvas,
-      tv,
-      false,
-      clip,
-      STILL_FRAME_PLAN,
-      target,
-      distance,
-    );
+    const framing = computeTargetFraming(model, modelHandle, surface, tv, false, clip);
+    paintModelFrames(modelHandle, surface, tileCanvas.context, tv, clip, framing);
   } finally {
     surface.scene.remove(modelHandle.root);
     modelHandle.dispose();
@@ -285,7 +276,7 @@ const captureModelMedia = async (
     : STILL_FRAME_PLAN.frames;
   if (frames > 300 || frames * v.width * v.height > 100000000)
     throw new Error('Replay exceeds 300 frames or 100 million pixels');
-  const plan = replay ? planReplayFrames(durationSeconds, v.fps) : STILL_FRAME_PLAN;
+  const plan = replay ? planReplayFrames(durationSeconds, v.fps) : undefined;
   const modelHandle = await loadModelGlbScene(model, {
     showSkeleton: v.skeleton,
     showTextures: v.textures,
@@ -303,8 +294,17 @@ const captureModelMedia = async (
   const output = createCanvas2d(v.width, v.height);
   try {
     surface.scene.add(modelHandle.root);
-    const { target, distance } = computeTargetFraming(model, modelHandle, surface, v, replay, clip);
-    return renderModelFrames(modelHandle, surface, output, v, replay, clip, plan, target, distance);
+    const framing = computeTargetFraming(model, modelHandle, surface, v, replay, clip);
+    if (plan) {
+      const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
+      paintModelFrames(modelHandle, surface, output.context, v, clip, framing, {
+        plan,
+        onFrame: (delayMs) => recorder.addFrame(output.context, delayMs),
+      });
+      return { mime: 'image/gif', data: encodeBase64Bytes(recorder.finish()) };
+    }
+    paintModelFrames(modelHandle, surface, output.context, v, clip, framing);
+    return { mime: 'image/png', data: output.canvas.toDataURL('image/png').split(',')[1] };
   } finally {
     modelHandle.dispose();
     disposeCaptureSurface(surface);

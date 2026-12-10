@@ -4,6 +4,7 @@
   "knight-flipbook": "capture.test.ts",
   "horse": "capture.test.ts",
   "horse-flipbook": "capture.test.ts",
+  "model-sheet-encodes": "capture.test.ts",
   "world-road": "capture.test.ts",
   "world-barn": "capture.test.ts",
   "world-tavern": "capture.test.ts",

@@ -5,6 +5,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
+import { encodeTransportJson } from '@ashfox/internal-contracts';
+import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
+import { build, type BuildOptions } from 'esbuild';
+import { ChromeRenderer } from '../../src/observe/chrome';
+import { prepare, sealObservation } from '../../src/observe/prepare';
 import {
   testBardingArmorCapture,
   testBardingFlipbookCapture,
@@ -297,6 +302,59 @@ const boxInputJson = (body: string) =>
     files: {},
   });
 
+async function testModelSheetEncodes() {
+  const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
+    readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
+  };
+  const bundle = await build({
+    entryPoints: [path.join(root, 'packages/render-core/src/observation/browser.ts')],
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    globalName: 'AshfoxObserver',
+    loader: SDK_TEXT_LOADERS,
+    write: false,
+  });
+  const prepared = prepare(sealObservation({ source: inlineBoxSource, name: 'box_demo.ashfox' }));
+  assert.ok(prepared.document);
+  const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
+  const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
+  const browser = new ChromeRenderer();
+  globals.ASHFOX_OBSERVER_BUNDLE = bundle.outputFiles[0]!.text;
+  try {
+    await browser.start();
+    await browser.evaluate(
+      `AshfoxObserver.load(${encodeTransportJson({ document: prepared.document })})`,
+    );
+    for (const sheet of ['flipbook', 'turnaround', 'inspect'] as const) {
+      const view = { ...DEFAULT_VIEW, width: 128, height: 96, clip: 'idle', sheet };
+      const reply = (await browser.evaluate(`(async () => {
+        const prototype = HTMLCanvasElement.prototype;
+        const toDataURL = prototype.toDataURL;
+        const pngSizes = [];
+        prototype.toDataURL = function (type, ...options) {
+          const data = toDataURL.call(this, type, ...options);
+          if (data.startsWith('data:image/png;')) pngSizes.push([this.width, this.height]);
+          return data;
+        };
+        try {
+          const media = await AshfoxObserver.capture(${JSON.stringify(view)}, false);
+          return { ...media, pngSizes };
+        } finally {
+          prototype.toDataURL = toDataURL;
+        }
+      })()`)) as { mime: string; data: string; pngSizes: number[][] };
+      assert.deepEqual(reply.pngSizes, [[view.width, view.height]], sheet);
+      assert.equal(reply.mime, 'image/png');
+      png(Buffer.from(reply.data, 'base64'), view.width, view.height);
+    }
+  } finally {
+    if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
+    else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
+    await browser.close();
+  }
+}
+
 async function testCliRenders() {
   // Single minimal CDP pipe smoke + pure-Node CLI validation checks in parallel.
   const retiredCases = [
@@ -388,6 +446,7 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'knight-flipbook': () => testKnightFlipbookCapture(armorTools),
   horse: () => testBardingArmorCapture(armorTools),
   'horse-flipbook': () => testBardingFlipbookCapture(armorTools),
+  'model-sheet-encodes': testModelSheetEncodes,
   'world-road': () => testWorldTextures('road'),
   'world-barn': () => testWorldTextures('barn'),
   'world-tavern': () => testWorldTextures('tavern'),

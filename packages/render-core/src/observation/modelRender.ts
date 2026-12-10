@@ -1,16 +1,24 @@
-import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import * as THREE from 'three';
 import type { ProjectDocument } from '@ashfox/engine-core';
 import { computeRenderedSceneBounds } from '../../../../library/sdk/three/adapters/v185';
 import { applyCameraPreset, applySignedProjectViewPreset } from '../cameraPresets';
-import { GifFrameRecorder } from '../capture/gifRecorder';
-import { replayClipTime, type ReplayFramePlan } from '../capture/replayTiming';
+import { replayClipTime, STILL_FRAME_PLAN, type ReplayFramePlan } from '../capture/replayTiming';
 import { type createCaptureSurface } from '../captureSurface';
 import type { GlbModelHandle } from '../glbModel';
 import { createGroundContactShadow, fitDirectionalShadowBounds } from '../viewportEnvironment';
 import type { ViewOptions } from './contract';
 
 type ModelPoseTarget = Pick<GlbModelHandle, 'root' | 'poseAt'>;
+
+interface ModelFraming {
+  readonly target: THREE.Vector3;
+  readonly distance: number;
+}
+
+interface ModelReplayPaint {
+  readonly plan: ReplayFramePlan;
+  readonly onFrame: (delayMs: number) => void;
+}
 
 export const fillBackground = (
   context: CanvasRenderingContext2D,
@@ -62,7 +70,7 @@ export const computeTargetFraming = (
   v: ViewOptions,
   replay: boolean,
   clip: ProjectDocument['animations'][string] | undefined,
-): { target: THREE.Vector3; distance: number } => {
+): ModelFraming => {
   // Stable framing covers sampled poses, so motion does not pump the camera.
   const bounds = sampleAnimatedBounds(modelHandle, v, replay, clip);
   const target = bounds.getCenter(new THREE.Vector3());
@@ -119,18 +127,16 @@ const positionFrameCamera = (
 const shouldAttachGroundShadow = (v: ViewOptions): boolean =>
   !v.wireframe && v.camera !== 'bottom' && (v.elevation === undefined || v.elevation >= 0);
 
-export const renderModelFrames = (
+export const paintModelFrames = (
   modelHandle: ModelPoseTarget,
   surface: ReturnType<typeof createCaptureSurface>,
-  output: ReturnType<typeof createCanvas2d>,
+  context: CanvasRenderingContext2D,
   v: ViewOptions,
-  replay: boolean,
   clip: ProjectDocument['animations'][string] | undefined,
-  plan: ReplayFramePlan,
-  target: THREE.Vector3,
-  distance: number,
-): { mime: string; data: string } => {
-  const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
+  { target, distance }: ModelFraming,
+  replay?: ModelReplayPaint,
+): void => {
+  const plan = replay?.plan ?? STILL_FRAME_PLAN;
   const bg = v.background === 'environment' ? 'transparent' : v.background;
   let groundShadow: ReturnType<typeof createGroundContactShadow> | null = null;
   if (shouldAttachGroundShadow(v)) {
@@ -144,16 +150,20 @@ export const renderModelFrames = (
     for (let i = 0; i < plan.frames; i++) {
       const time = replay && clip ? replayClipTime(clip, plan, i, v.time) : v.time;
       modelHandle.poseAt(clip?.id ?? null, time);
-      positionFrameCamera(surface.camera, v, replay, i, plan.frames, target, distance);
+      positionFrameCamera(
+        surface.camera,
+        v,
+        replay !== undefined,
+        i,
+        plan.frames,
+        target,
+        distance,
+      );
       surface.renderer.render(surface.scene, surface.camera);
-      fillBackground(output.context, v.width, v.height, bg);
-      output.context.drawImage(surface.renderCanvas, 0, 0);
-      if (!replay) {
-        return { mime: 'image/png', data: output.canvas.toDataURL('image/png').split(',')[1] };
-      }
-      recorder.addFrame(output.context, plan.delaysMs[i]!);
+      fillBackground(context, v.width, v.height, bg);
+      context.drawImage(surface.renderCanvas, 0, 0);
+      replay?.onFrame(plan.delaysMs[i]!);
     }
-    return { mime: 'image/gif', data: encodeBase64Bytes(recorder.finish()) };
   } finally {
     if (groundShadow) {
       surface.scene.remove(groundShadow.object);

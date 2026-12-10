@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { vfxFlipbookFrameTime, type ProjectDocument } from '@ashfox/engine-core';
 import { GifFrameRecorder } from '../capture/gifRecorder';
 import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
-import { planReplayFrames, replayClipTime, STILL_FRAME_PLAN } from '../capture/replayTiming';
+import { planReplayFrames, replayClipTime } from '../capture/replayTiming';
 import {
   loadModelGlbScene,
   type GlbModelHandle,
@@ -16,7 +16,7 @@ import {
   computeTargetFraming,
   createCanvas2d,
   fillBackground,
-  renderModelFrames,
+  paintModelFrames,
 } from './modelRender';
 
 const sampleVfxBounds = (
@@ -194,23 +194,12 @@ const renderFlipbookTiles = (
   tileH: number,
 ): void => {
   const tile = createCanvas2d(tileW, tileH);
-  const { target, distance } = computeTargetFraming(model, modelHandle, surface, v, true, clip);
+  const framing = computeTargetFraming(model, modelHandle, surface, v, true, clip);
   const dur = clip?.durationSeconds ?? v.duration ?? 1;
   const tileView: ViewOptions = { ...v, width: tileW, height: tileH, sheet: undefined };
   for (let i = 0; i < 16; i += 1) {
     const t = (dur * i) / 16;
-    modelHandle.poseAt(clip?.id ?? null, t);
-    renderModelFrames(
-      modelHandle,
-      surface,
-      tile,
-      { ...tileView, time: t },
-      false,
-      clip,
-      STILL_FRAME_PLAN,
-      target,
-      distance,
-    );
+    paintModelFrames(modelHandle, surface, tile.context, { ...tileView, time: t }, clip, framing);
     sheet.context.drawImage(tile.canvas, (i % 4) * tileW, Math.floor(i / 4) * tileH);
   }
 };
