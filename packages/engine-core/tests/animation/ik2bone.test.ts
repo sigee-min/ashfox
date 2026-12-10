@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import { loadStdLibsCached } from '../support/showcasecache';
+import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 import {
   compileDirectoryWorkspace,
   compileProjectBundleResolved,
@@ -23,7 +21,6 @@ import {
   sampleComposedQuaternionChannel,
 } from '../../src/animation/numericChannel';
 
-const repoRoot = path.resolve(__dirname, '../../../..');
 const virtualLibs = loadStdLibsCached();
 
 const assertVecNear = (a: Vec3, b: Vec3, tol: number, label: string): void => {
@@ -274,98 +271,9 @@ const WEAPON_IDS = new Set(
   ).split(' '),
 );
 
-interface RawWsPkg {
-  name: string;
-  root: string;
-  manifest: {
-    format: string;
-    version: number;
-    entries: { name: string; path: string }[];
-    modules?: { subpath: string; path: string }[];
-    dependencies?: { name: string }[];
-  };
-}
-
-const collectWeaponDeps = (
-  wsDir: string,
-  pkgs: readonly RawWsPkg[],
-  seeds: readonly { path: string; source: string }[],
-) => {
-  const pkgByName = new Map(pkgs.map((p) => [p.name, p]));
-  const neededPkgs = new Set<string>(['models']);
-  const neededMods = new Set<string>();
-  const queue = seeds.map((wf) => ({ pkgName: 'models', src: wf.source }));
-  while (queue.length > 0) {
-    const cur = queue.pop()!;
-    for (const m of cur.src.matchAll(/import\s+"([^"]+)"/g)) {
-      const spec = m[1]!;
-      if (spec.startsWith('std/')) continue;
-      const isRel = spec.startsWith('./') || spec.startsWith('../');
-      const targetPkg = isRel ? cur.pkgName : spec.split('/')[0]!;
-      const subpath = isRel
-        ? `./${path.basename(spec, '.ashfox')}`
-        : `./${spec.slice(targetPkg.length + 1)}`;
-      const key = `${targetPkg}:${subpath}`;
-      neededPkgs.add(targetPkg);
-      if (neededMods.has(key)) continue;
-      neededMods.add(key);
-      const pkg = pkgByName.get(targetPkg);
-      const mod = pkg?.manifest.modules?.find((md) => md.subpath === subpath);
-      if (pkg && mod)
-        queue.push({
-          pkgName: targetPkg,
-          src: fs.readFileSync(path.join(wsDir, pkg.root, mod.path), 'utf8'),
-        });
-    }
-  }
-  return { neededPkgs, neededMods };
-};
-
-const loadWorkspaceWeapons = async (
-  wsPath: string,
-): Promise<{ id: string; doc: GltfDocument }[]> => {
-  const wsDir = path.dirname(path.join(repoRoot, wsPath));
-  const rawWs = JSON.parse(fs.readFileSync(path.join(repoRoot, wsPath), 'utf8')) as {
-    packages: RawWsPkg[];
-    [k: string]: unknown;
-  };
-  const files: { path: string; source: string }[] = fs
-    .readdirSync(path.join(wsDir, 'assets/models'))
-    .filter((f) => f.endsWith('.ashfox') && WEAPON_IDS.has(f.replace(/\.ashfox$/, '')))
-    .map((f) => ({
-      path: `assets/models/${f}`,
-      source: fs.readFileSync(path.join(wsDir, 'assets/models', f), 'utf8'),
-    }));
-  const { neededPkgs, neededMods } = collectWeaponDeps(wsDir, rawWs.packages, files);
-  const filteredPkgs = rawWs.packages
-    .filter((pkg) => neededPkgs.has(pkg.name))
-    .map((pkg) => {
-      const deps = (pkg.manifest.dependencies ?? []).filter((d) => neededPkgs.has(d.name));
-      if (pkg.name === 'models') {
-        return {
-          ...pkg,
-          manifest: {
-            ...pkg.manifest,
-            entries: pkg.manifest.entries.filter((en) => WEAPON_IDS.has(en.name)),
-            dependencies: deps,
-          },
-        };
-      }
-      const mods = (pkg.manifest.modules ?? []).filter((mod) =>
-        neededMods.has(`${pkg.name}:${mod.subpath}`),
-      );
-      for (const mod of mods)
-        files.push({
-          path: `${pkg.root}/${mod.path}`,
-          source: fs.readFileSync(path.join(wsDir, pkg.root, mod.path), 'utf8'),
-        });
-      return { ...pkg, manifest: { ...pkg.manifest, modules: mods, dependencies: deps } };
-    });
-  const compiled = compileDirectoryWorkspace(
-    JSON.stringify({ ...rawWs, exports: [], packs: [], packages: filteredPkgs }),
-    files,
-    virtualLibs,
-  );
+const loadWorkspaceWeapons = async (): Promise<{ id: string; doc: GltfDocument }[]> => {
+  const { cfg, files } = loadSlicedShowcaseWorkspace({ models: [...WEAPON_IDS] });
+  const compiled = compileDirectoryWorkspace(cfg, files, virtualLibs);
   assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   const out: { id: string; doc: GltfDocument }[] = [];
   for (const prod of compiled.products) {
@@ -401,7 +309,7 @@ const PROPORTIONS = [
 ];
 
 const main = async (): Promise<void> => {
-  const weapons = await loadWorkspaceWeapons('showcase/.ashfoxworkspace');
+  const weapons = await loadWorkspaceWeapons();
   assert.equal(weapons.length, 22, `expected 22 standalone weapons, got ${weapons.length}`);
 
   for (const skel of PROPORTIONS) {

@@ -20,6 +20,7 @@ import { compileGamePack } from '../../../asset-build/src/packs/game/compile';
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
 import { digest } from '../../../asset-build/src/shared/digest';
 import type { CatalogAsset } from '../../../asset-build/src/bundle/contract';
+import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 
 const validator = require('gltf-validator') as {
   validateBytes(
@@ -47,19 +48,6 @@ const loadStdFiles = (): { path: string; source: string }[] => {
 };
 
 const STD_FILES = loadStdFiles();
-
-const SHOWCASE_DIR = path.join(REPO_ROOT, 'showcase');
-
-const readShowcaseDir = (relDir: string): { path: string; source: string }[] => {
-  const dir = path.join(SHOWCASE_DIR, relDir);
-  return fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.ashfox'))
-    .map((f) => ({
-      path: `${relDir}/${f}`,
-      source: fs.readFileSync(path.join(dir, f), 'utf8'),
-    }));
-};
 
 const exportModelProductToGlb = async (
   prod: Extract<
@@ -102,62 +90,8 @@ const exportModelProductToGlb = async (
 const compileShowcaseModels = async (
   names: readonly string[],
 ): Promise<ReadonlyMap<string, { readonly bytes: Uint8Array; readonly gltf: GltfDocument }>> => {
-  const rawCfg = JSON.parse(
-    fs.readFileSync(path.join(SHOWCASE_DIR, '.ashfoxworkspace'), 'utf8'),
-  ) as {
-    packages: Array<{
-      name: string;
-      root: string;
-      manifest: { modules?: Array<{ subpath: string; path: string }>; [k: string]: unknown };
-    }>;
-  };
-  const mercPkg = rawCfg.packages.find((p) => p.name === 'merc_melee')!;
-  const mercFiles = readShowcaseDir(mercPkg.root);
-  const reachableMerc = new Set([
-    'merc_gear.ashfox',
-    'merc_motion.ashfox',
-    'footman_motion.ashfox',
-    'footman_shield.ashfox',
-    'merc_react.ashfox',
-  ]);
-  const cfg = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: 'showcase_rig_socket_test',
-    packages: [
-      {
-        name: 'models',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [{ name: 'merc_melee' }],
-          entries: names.map((n) => ({ name: n, path: `${n}.ashfox` })),
-          modules: [],
-        },
-      },
-      {
-        ...mercPkg,
-        manifest: {
-          ...mercPkg.manifest,
-          modules: (mercPkg.manifest.modules ?? []).filter((m) => reachableMerc.has(m.path)),
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-  const modelFiles = names.map((n) => ({
-    path: `assets/models/${n}.ashfox`,
-    source: fs.readFileSync(path.join(SHOWCASE_DIR, 'assets', 'models', `${n}.ashfox`), 'utf8'),
-  }));
-  const compiled = compileDirectoryWorkspace(cfg, [
-    ...STD_FILES,
-    ...modelFiles,
-    ...mercFiles.filter((f) => reachableMerc.has(path.basename(f.path))),
-  ]);
+  const { cfg, files } = loadSlicedShowcaseWorkspace({ models: names });
+  const compiled = compileDirectoryWorkspace(cfg, files, loadStdLibsCached());
   if (!compiled.ok) assert.fail(JSON.stringify(compiled.diagnostics));
   const out = new Map<string, { readonly bytes: Uint8Array; readonly gltf: GltfDocument }>();
   for (const prod of compiled.products) {
