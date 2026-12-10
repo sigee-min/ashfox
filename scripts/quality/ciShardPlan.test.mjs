@@ -323,6 +323,30 @@ verdictDrift(
   "'${{ github.event.review.body }}'",
   /read only from context\.payload/,
 );
+// The same verdict label is removed and added again so a repeat verdict re-fires `labeled`; only
+// the opposite-label removal may swallow a 404.
+const refire = 'if (current.some((label) => label.name === add)) {';
+verdictDrift(refire, 'if (false) {', /re-firing a present verdict/);
+verdictDrift(
+  '              await github.rest.issues.removeLabel({ owner, repo, issue_number, name: add });\n',
+  '',
+  /re-firing a present verdict/,
+);
+verdictDrift(
+  '              await github.rest.issues.removeLabel({ owner, repo, issue_number, name: add });\n',
+  '              await github.rest.issues.removeLabel({ owner, repo, issue_number, name: add }).catch(() => {});\n',
+  /re-firing a present verdict/,
+);
+verdictDrift(
+  'const { owner, repo } = context.repo;',
+  'const { owner, repo } = context.repo;\n            try { await github.rest.issues.removeLabel({ owner, repo, issue_number: 0, name: add }); } catch (error) {}',
+  /removeLabel\( may appear only in the relay tail/,
+);
+verdictDrift(
+  'await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [add] });\n',
+  'await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [add] });\n            await github.rest.issues.removeLabel({ owner, repo, issue_number, name: add });\n',
+  /re-firing a present verdict/,
+);
 
 // Real inputs: every capture group maps to a capture file and the pool subjects exist.
 const realGroups = readCaptureGroups();

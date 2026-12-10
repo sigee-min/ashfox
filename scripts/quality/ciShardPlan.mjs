@@ -271,6 +271,36 @@ const assertVerdictWorkflow = (verdictWorkflow) => {
   if (!script.includes('context.payload.review.body') || script.includes('${{')) {
     fail('the review body is read only from context.payload inside the script');
   }
+  // GitHub emits no `labeled` event for a label already present: the opposite verdict is removed
+  // tolerating only a 404, then a verdict label still on the PR is removed without any catch and
+  // added again, so every verdict emits exactly one fresh `labeled` event.
+  const relayTail = [
+    'try {',
+    '  await github.rest.issues.removeLabel({ owner, repo, issue_number, name: remove });',
+    '  core.info(`Removed ${remove}`);',
+    '} catch (error) {',
+    '  if (error.status !== 404) throw error;',
+    '  core.info(`${remove} already absent`);',
+    '}',
+    'const { data: current } = await github.rest.issues.listLabelsOnIssue({ owner, repo, issue_number, per_page: 100 });',
+    'if (current.some((label) => label.name === add)) {',
+    '  await github.rest.issues.removeLabel({ owner, repo, issue_number, name: add });',
+    '  core.info(`Removed ${add} so the add below emits a fresh labeled event`);',
+    '}',
+    'await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [add] });',
+    'core.info(`Added ${add}`);',
+  ]
+    .map((line) => `            ${line}\n`)
+    .join('');
+  if (!script.endsWith(relayTail)) {
+    fail(
+      'must end by removing the opposite verdict (404 only), re-firing a present verdict, then adding it',
+    );
+  }
+  for (const call of ['removeLabel(', 'addLabels(', 'listLabelsOnIssue(', 'catch (']) {
+    if (countOf(script, call) !== countOf(relayTail, call))
+      fail(`${call} may appear only in the relay tail`);
+  }
   return { ...VERDICT_LABELS };
 };
 
