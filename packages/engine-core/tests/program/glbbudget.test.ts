@@ -1,18 +1,36 @@
 import assert from 'node:assert/strict';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
-import { compileVfxRecipe, emitVfxGlb, evaluateGlbPerformance } from '../../src/index';
+import {
+  compileVfxRecipe,
+  emitVfxGlb,
+  evaluateGlbPerformance,
+  modelPerformanceKind,
+} from '../../src/index';
 import { BuildFailure } from '../../../asset-build/src/bundle/contract';
 import { evaluateGlbBudget } from '../../../asset-build/src/bundle/delivery/contract';
 
 // A GLB over the prop budget (many draw calls) and one inside it.
 const heavy = emitVfxGlb(compileVfxRecipe(compileShowcaseVfxRecipesCached().flame_cleave));
+for (const [profile, expected] of [
+  ['creature', 'creature'],
+  ['prop', 'prop'],
+  ['block', 'prop'],
+  [undefined, 'prop'],
+] as const) {
+  assert.equal(modelPerformanceKind(profile), expected);
+}
 assert.equal(evaluateGlbPerformance(heavy, 'prop').passed, false, 'fixture must exceed budget');
 const heavyFiles = [{ path: 'heavy.glb', bytes: heavy }];
 
 // 1. Every GLB target enforces the strict performance budget and fails the build when over budget.
 assert.throws(
   () =>
-    evaluateGlbBudget({ name: 'heavy', format: 'glb' }, 'prop', heavyFiles, 'assets/heavy.ashfox'),
+    evaluateGlbBudget(
+      { name: 'heavy', format: 'glb' },
+      modelPerformanceKind('block'),
+      heavyFiles,
+      'assets/heavy.ashfox',
+    ),
   (error: unknown) =>
     error instanceof BuildFailure &&
     error.code === 'quality.gate' &&

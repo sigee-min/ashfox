@@ -5,6 +5,7 @@ import {
   formatDeliveryGateFailure,
   hasHooksContent,
   javaBlockModelOptions,
+  modelPerformanceKind,
   openAssetProject,
   rasterizeTexture,
   type ExportAdapterInput,
@@ -128,5 +129,5 @@ export const modelDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['model
     })),
     ...(performance ? { performance } : {}),
   }),
-  performanceKind: (product) => (product.model.profile === 'creature' ? 'creature' : 'prop'),
+  performanceKind: (product) => modelPerformanceKind(product.model.profile),
 };
