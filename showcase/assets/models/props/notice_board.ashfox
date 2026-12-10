@@ -1,0 +1,12 @@
+ashfox 1
+// Roofed village notice board with pinned notes from the shared std/model/prop library.
+model notice_board {
+  import "std/model/prop/market_craft" as prop;
+  import "prop_modules/market_skins" as market;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.MarketPropSkeleton;
+  use prop.NoticeBoard(w = 24u, top = 28u, board_h = 14u) as board { skeleton = prop.MarketPropRig; skin = market.notice_oak; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

@@ -1,0 +1,246 @@
+ashfox 1
+// Shared kerb, eave lantern, bunting, washing-line, planter and wall-growth prop skins for the std/model/prop component library.
+module street_skins {
+  import "std/model/prop/market_craft" as market;
+  import "std/model/prop/village" as village;
+  import "std/model/prop/yard_farm" as yard;
+
+  // Granite kerb.
+  export surface kerb_granite: village.KerbSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.stone_shadow;
+        stone = (village.VillagePropParams.stone_shadow, village.VillagePropParams.stone_base, village.VillagePropParams.stone_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        moss = (#3e5a2a, #5c7d3a, #84a557);
+        paper = (#b8ab8a, #ddd2b4, #f3ecd6);
+      }
+      chart block box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart cap box { fill = paper; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = stone; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart sett box { fill = iron; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = stone; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Blackened iron eave lantern.
+  export surface eave_iron: village.EaveLanternSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.oak_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        bronze = (village.VillagePropParams.bronze_shadow, village.VillagePropParams.bronze_base, village.VillagePropParams.bronze_highlight);
+      }
+      chart plate box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart arm box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart rod box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart base box { fill = bronze; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart hood box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Fair-day bunting.
+  export surface bunting_fair: village.BuntingSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #6e5a3a;
+        rope = (#6e5a3a, #9a8256, #c2a97a);
+        linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        canvas = (market.MarketCraftParams.canvas_shadow, market.MarketCraftParams.canvas_base, market.MarketCraftParams.canvas_highlight);
+        indigo = (#2a3f6e, #3f5c9c, #6f8fd0);
+        gold = (#8a6a1e, #c49a32, #e8c766);
+      }
+      chart rope box { fill = rope; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = linen; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart flag_a box { fill = canvas; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = linen; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart flag_b box { fill = indigo; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = gold; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Washing on the line.
+  export surface laundry_wash: village.ClothLineSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #6e5a3a;
+        rope = (#6e5a3a, #9a8256, #c2a97a);
+        linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        paper = (#b8ab8a, #ddd2b4, #f3ecd6);
+        indigo = (#2a3f6e, #3f5c9c, #6f8fd0);
+      }
+      chart line box { fill = rope; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = linen; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart sheet box { fill = linen; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = paper; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart shirt box { fill = indigo; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = linen; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Weathered line posts.
+  export surface line_posts: village.LinePostSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.spruce_shadow;
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+      }
+      chart post box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart foot box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Dressed-stone planter with herbs.
+  export surface planter_stone: village.PlanterSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.stone_shadow;
+        stone = (village.VillagePropParams.stone_shadow, village.VillagePropParams.stone_base, village.VillagePropParams.stone_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        moss = (#3e5a2a, #5c7d3a, #84a557);
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+        leaf = (#2c4a22, #3f6b31, #5f9147);
+        herb = (market.MarketCraftParams.herb_shadow, market.MarketCraftParams.herb_base, market.MarketCraftParams.herb_highlight);
+      }
+      chart basin box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart soil box { fill = soil; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = moss; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart sprig box { fill = leaf; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = moss; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bloom box { fill = herb; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = leaf; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Oak flower trough in bloom.
+  export surface planter_flower: village.PlanterSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.oak_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+        moss = (#3e5a2a, #5c7d3a, #84a557);
+        leaf = (#2c4a22, #3f6b31, #5f9147);
+        bloom = (#8a2f5a, #c8507f, #ef8fb3);
+        gold = (#8a6a1e, #c49a32, #e8c766);
+      }
+      chart basin box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart soil box { fill = soil; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = moss; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart sprig box { fill = leaf; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = bloom; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bloom box { fill = bloom; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Plank-edged kitchen garden.
+  export surface planter_garden: village.PlanterSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.spruce_shadow;
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+        leaf = (#2c4a22, #3f6b31, #5f9147);
+        crop = (yard.YardFarmParams.crop_shadow, yard.YardFarmParams.crop_base, yard.YardFarmParams.crop_highlight);
+        apple = (#7a1e1e, #b03a2e, #de6a55);
+      }
+      chart basin box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart soil box { fill = soil; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = spruce; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart sprig box { fill = crop; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = leaf; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bloom box { fill = apple; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = leaf; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Climbing ivy sheet.
+  export surface growth_ivy: village.WallGrowthSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #2c4a22;
+        leaf = (#2c4a22, #3f6b31, #5f9147);
+        moss = (#3e5a2a, #5c7d3a, #84a557);
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+        crop = (yard.YardFarmParams.crop_shadow, yard.YardFarmParams.crop_base, yard.YardFarmParams.crop_highlight);
+        bloom = (#8a2f5a, #c8507f, #ef8fb3);
+      }
+      chart mat box { fill = leaf; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = moss; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart tuft box { fill = leaf; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = crop; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart sprout box { fill = crop; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = bloom; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Damp moss bed.
+  export surface growth_moss: village.WallGrowthSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #3e5a2a;
+        moss = (#3e5a2a, #5c7d3a, #84a557);
+        stone = (village.VillagePropParams.stone_shadow, village.VillagePropParams.stone_base, village.VillagePropParams.stone_highlight);
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+        crop = (yard.YardFarmParams.crop_shadow, yard.YardFarmParams.crop_base, yard.YardFarmParams.crop_highlight);
+        hay = (yard.YardFarmParams.hay_shadow, yard.YardFarmParams.hay_base, yard.YardFarmParams.hay_highlight);
+      }
+      chart mat box { fill = moss; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = stone; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart tuft box { fill = crop; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = hay; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart sprout box { fill = hay; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = moss; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Wall-foot weeds.
+  export surface growth_weeds: village.WallGrowthSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #3b2a1d;
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+        moss = (#3e5a2a, #5c7d3a, #84a557);
+        leaf = (#2c4a22, #3f6b31, #5f9147);
+        crop = (yard.YardFarmParams.crop_shadow, yard.YardFarmParams.crop_base, yard.YardFarmParams.crop_highlight);
+        hay = (yard.YardFarmParams.hay_shadow, yard.YardFarmParams.hay_base, yard.YardFarmParams.hay_highlight);
+        bloom = (#8a2f5a, #c8507f, #ef8fb3);
+      }
+      chart mat box { fill = soil; roughness = 0.80; metallic = 0.00; grain = soft; pattern gradient { to = moss; axis = y; space = local; soft = 0.3; } pattern border { paint = leaf; width = 1px; edges = all; } pattern ao { strength = 0.25; radius = 0.3u; } }
+      chart tuft box { fill = crop; roughness = 0.80; metallic = 0.00; grain = soft; pattern gradient { to = hay; axis = y; space = local; soft = 0.3; } pattern border { paint = moss; width = 1px; edges = all; } pattern ao { strength = 0.25; radius = 0.3u; } }
+      chart sprout box { fill = leaf; roughness = 0.80; metallic = 0.00; grain = soft; pattern gradient { to = bloom; axis = y; space = local; soft = 0.25; } pattern border { paint = crop; width = 1px; edges = all; } pattern ao { strength = 0.25; radius = 0.3u; } }
+      tone painterly;
+    }
+  }
+}

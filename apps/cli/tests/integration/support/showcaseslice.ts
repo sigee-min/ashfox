@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { elaborateModelVariants } from '@ashfox/engine-core';
 import { runJson } from './clispawn';
 
 // Slices of the showcase workspace, derived from its manifest, so CLI tests that run
@@ -47,6 +48,41 @@ const readConfig = (root: string): ShowcaseConfig =>
 
 const entryKey = (pkg: ShowcasePackage, entry: ShowcaseEntry): EntryKey =>
   `${pkg.name}/${entry.name}`;
+
+/** Canonical product keys emitted by one source (one per elaborated variant, or the entry itself). */
+export const entrySourceProductKeys = (
+  packageName: string,
+  entryName: string,
+  source: string,
+  sourcePath: string,
+): readonly EntryKey[] => {
+  if (!/\bvariant\b/.test(source)) return [`${packageName}/${entryName}`];
+  const variants = elaborateModelVariants(source, sourcePath);
+  return variants.length > 0
+    ? variants.map((v) => `${packageName}/${v.modelId}`)
+    : [`${packageName}/${entryName}`];
+};
+
+const entryProductKeys = (
+  root: string,
+  pkg: ShowcasePackage,
+  entry: ShowcaseEntry,
+): readonly EntryKey[] =>
+  entrySourceProductKeys(
+    pkg.name,
+    entry.name,
+    fs.readFileSync(path.join(root, pkg.root, entry.path), 'utf8'),
+    entry.path,
+  );
+
+const expectedProductKeys = (root: string, seeds: readonly EntryKey[]): readonly EntryKey[] => {
+  const seedSet = new Set(seeds);
+  return readConfig(root).packages.flatMap((pkg) =>
+    pkg.manifest.entries
+      .filter((e) => seedSet.has(entryKey(pkg, e)))
+      .flatMap((e) => entryProductKeys(root, pkg, e)),
+  );
+};
 
 const isWorldSource = (pkg: ShowcasePackage, entry: ShowcaseEntry): boolean =>
   /^world\s/m.test(fs.readFileSync(path.join(SHOWCASE, pkg.root, entry.path), 'utf8'));
@@ -145,7 +181,7 @@ export const materializeShowcaseSlice = (
     }
   };
   prune(path.join(destDir, 'assets'));
-  const keptEntries = new Set<EntryKey>();
+  const keptProducts = new Set<EntryKey>();
   for (const pkg of config.packages) {
     const files = pkg.manifest.entries.filter((e) => kept.has(fileOf(pkg, e)));
     const entries = seedsOnly ? files.filter((e) => seeds.includes(entryKey(pkg, e))) : files;
@@ -158,10 +194,12 @@ export const materializeShowcaseSlice = (
       ...pkg.manifest.modules.filter((m) => kept.has(fileOf(pkg, m))),
       ...demoted,
     ];
-    for (const e of entries) keptEntries.add(entryKey(pkg, e));
+    for (const e of entries) {
+      for (const productKey of entryProductKeys(destDir, pkg, e)) keptProducts.add(productKey);
+    }
   }
   config.exports = config.exports.filter((e) =>
-    keptEntries.has(`${e.entry.packageName}/${e.entry.entryName}`),
+    keptProducts.has(`${e.entry.packageName}/${e.entry.entryName}`),
   );
   const exportNames = new Set(config.exports.map((e) => e.name));
   config.packs = config.packs
@@ -199,8 +237,14 @@ export const checkShowcaseSlice = (
   const json = runJson('check', '--json', '--no-cache', cfgPath);
   assert.equal(json.ok, true);
   const products = json.result.products as CheckedProduct[];
-  // Every seed stays a declared entry, so a passing check compiled each of them.
-  assert.equal(products.length, seeds.length, `${products.length} products for ${seeds.length}`);
+  // Every seed stays a declared entry; variant matrices emit one product per declared variant.
+  const expected = expectedProductKeys(destDir, seeds);
+  const actual = products.map((p) => `${p.entry.packageName}/${p.entry.entryName}`);
+  assert.deepEqual(
+    [...actual].sort(),
+    [...expected].sort(),
+    `${products.length} products for ${expected.length}`,
+  );
   for (const prod of products) {
     if (prod.audit) {
       assert.equal(prod.audit.passed, true, prod.entry.entryName);

@@ -1,0 +1,12 @@
+ashfox 1
+// One bay of weathered picket fence from the shared std/model/prop library.
+model village_fence {
+  import "std/model/prop/yard_farm" as prop;
+  import "prop_modules/yard_skins" as yard;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.YardPropSkeleton;
+  use prop.FenceSpan(post_h = 12u, slat_w = 2u, slat_h = 10u) as fence { skeleton = prop.YardPropRig; skin = yard.fence_picket; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

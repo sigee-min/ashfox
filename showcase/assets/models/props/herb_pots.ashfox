@@ -1,0 +1,12 @@
+ashfox 1
+// Row of terracotta herb pots from the shared std/model/prop library.
+model herb_pots {
+  import "std/model/prop/market_craft" as prop;
+  import "prop_modules/craft_skins" as craft;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.MarketPropSkeleton;
+  use prop.HerbPots as pots { skeleton = prop.MarketPropRig; skin = craft.herb_terracotta; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

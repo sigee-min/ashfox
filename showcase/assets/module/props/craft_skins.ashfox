@@ -1,0 +1,90 @@
+ashfox 1
+// Shared herb pot, wheelbarrow, hitching rail and hand cart prop skins for the std/model/prop component library.
+module craft_skins {
+  import "std/model/prop/market_craft" as market;
+  import "std/model/prop/village" as village;
+  import "std/model/prop/yard_farm" as yard;
+
+  // Terracotta herb pots.
+  export surface herb_terracotta: market.HerbPotSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #7a3e24;
+        clay = (#a85a38, #d08060, #e8a888);
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        herb = (market.MarketCraftParams.herb_shadow, market.MarketCraftParams.herb_base, market.MarketCraftParams.herb_highlight);
+        leaf = (#2c4a22, #3f6b31, #5f9147);
+      }
+      chart pot box { fill = clay; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = soil; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart herb box { fill = herb; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = leaf; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Oak wheelbarrow.
+  export surface barrow_oak: market.WheelbarrowSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.oak_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+      }
+      chart tray box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart wheel box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart handle box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart leg box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Oak hitching rail.
+  export surface rail_oak: market.HitchingRailSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.spruce_shadow;
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        bronze = (village.VillagePropParams.bronze_shadow, village.VillagePropParams.bronze_base, village.VillagePropParams.bronze_highlight);
+      }
+      chart post box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart rail box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart ring box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Timber hand cart.
+  export surface cart_timber: yard.HandCartSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.spruce_shadow;
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        bronze = (village.VillagePropParams.bronze_shadow, village.VillagePropParams.bronze_base, village.VillagePropParams.bronze_highlight);
+        stave = (yard.YardFarmParams.stave_shadow, yard.YardFarmParams.stave_base, yard.YardFarmParams.stave_highlight);
+      }
+      chart wheel box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart axle box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bed box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart side box { fill = stave; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart shaft box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+}

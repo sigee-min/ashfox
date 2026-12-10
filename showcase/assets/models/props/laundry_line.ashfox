@@ -1,0 +1,13 @@
+ashfox 1
+// Free-standing washing line on two posts from the shared std/model/prop library.
+model laundry_line {
+  import "std/model/prop/village" as prop;
+  import "prop_modules/street_skins" as street;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use prop.LinePosts(span = 42u, h = 26u) as posts { skeleton = prop.VillagePropRig; skin = street.line_posts; }
+  use prop.ClothLine(span = 42u, at = (0u, 18u, 0u)) as line { skeleton = prop.VillagePropRig; skin = street.laundry_wash; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

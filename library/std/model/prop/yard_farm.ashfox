@@ -33,28 +33,255 @@ module yard_farm {
     material = opaque;
   }
 
-  export component WoodenCrate {
+  export component WoodenCrate(param at: vec3<unit> = (0u, 0u, 0u), param body: unit = 10u, param yaw: degree = 0deg) {
     requires rig skeleton: YardPropRig;
     requires surface skin: YardCrateSurface;
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube body { origin = (-5u, 0u, -5u); size = (10u, 10u, 10u); surface = skin.stave; }
-        cube band_b { origin = (-6u, 1u, -6u); size = (12u, 2u, 12u); surface = skin.band; }
-        cube band_t { origin = (-6u, 7u, -6u); size = (12u, 2u, 12u); surface = skin.band; }
+        cube body { origin = box_origin(at, vec3(body, body, body), (0.5, 0, 0.5)); size = vec3(body, body, body); pivot = at; rotation = vec3(0deg, yaw, 0deg); surface = skin.stave; }
+        cube band_b { origin = box_origin(at + (0u, 1u, 0u), vec3(body + 2u, 2u, body + 2u), (0.5, 0, 0.5)); size = vec3(body + 2u, 2u, body + 2u); pivot = at; rotation = vec3(0deg, yaw, 0deg); surface = skin.band; }
+        cube band_t { origin = box_origin(at + (0u, -3u, 0u) + vec3(0u, body, 0u), vec3(body + 2u, 2u, body + 2u), (0.5, 0, 0.5)); size = vec3(body + 2u, 2u, body + 2u); pivot = at; rotation = vec3(0deg, yaw, 0deg); surface = skin.band; }
       }
     }
   }
 
-  export component TimberBarrel {
+  export component TimberBarrel(param at: vec3<unit> = (0u, 0u, 0u), param s: number = 1.0) {
     requires rig skeleton: YardPropRig;
     requires surface skin: YardCrateSurface;
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cylinder staves { origin = (0u, 0u, 0u); radius = 5u; radius_top = 5u; height = 12u; sides = 8; axis = y; surface = skin.stave; }
-        cylinder hoop_b { origin = (0u, 2u, 0u); radius = 5.3u; radius_top = 5.3u; height = 1.2u; sides = 8; axis = y; surface = skin.band; }
-        cylinder hoop_t { origin = (0u, 8.8u, 0u); radius = 5.3u; radius_top = 5.3u; height = 1.2u; sides = 8; axis = y; surface = skin.band; }
+        cylinder staves { origin = at; radius = 5u * s; radius_top = 5u * s; height = 12u * s; sides = 6; axis = y; surface = skin.stave; }
+        cube lid { origin = at + (-3u, 0u, -3u) + vec3(0u, 12u * s, 0u); size = (6u, 1u, 6u); surface = skin.band; }
+      }
+    }
+  }
+
+  export surface contract GrainSackSurface {
+    chart body box { coverage = opaque; }
+    chart tie box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Tied burlap sack placed at `at` and turned by `yaw`.
+  export component GrainSack(param at: vec3<unit> = (0u, 0u, 0u), param yaw: degree = 0deg) {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: GrainSackSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        taper body { origin = at + (-4u, 0u, -3.5u); size = (8u, 6u, 7u); top_scale = (0.75, 0.75); axis = y; pivot = at; rotation = vec3(0deg, yaw, 0deg); surface = skin.body; }
+        cube tie { origin = at + (-1.5u, 6u, -1.5u); size = (3u, 2u, 3u); pivot = at; rotation = vec3(0deg, yaw, 0deg); surface = skin.tie; }
+      }
+    }
+  }
+
+  export surface contract LogStackSurface {
+    chart log box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Stack of five logs of any length and radius, three below and two on top.
+  export component LogStack(param len: unit, param r: unit) {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: LogStackSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder log_b1 { origin = vec3(0u, r, 0u) - vec3(len / 2, 0u, r * 2); radius = r; radius_top = r; height = len; sides = 6; axis = x; surface = skin.log; }
+        cylinder log_b2 { origin = vec3(0u, r, 0u) - vec3(len / 2, 0u, 0u); radius = r; radius_top = r; height = len; sides = 6; axis = x; surface = skin.log; }
+        cylinder log_b3 { origin = vec3(0u, r, r * 2) - vec3(len / 2, 0u, 0u); radius = r; radius_top = r; height = len; sides = 6; axis = x; surface = skin.log; }
+        cylinder log_m1 { origin = vec3(0u, r * 27 / 10, 0u) - vec3(len / 2, 0u, r); radius = r; radius_top = r; height = len; sides = 6; axis = x; surface = skin.log; }
+        cylinder log_m2 { origin = vec3(0u, r * 27 / 10, r) - vec3(len / 2, 0u, 0u); radius = r; radius_top = r; height = len; sides = 6; axis = x; surface = skin.log; }
+      }
+    }
+  }
+
+  export surface contract HayBaleSurface {
+    chart bale box { coverage = opaque; }
+    chart twine box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Three twine-bound hay bales, two on the ground and one on top.
+  export component HayBales {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: HayBaleSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube bale_f { origin = (-6u, 0u, 0.5u); size = (12u, 5u, 8u); surface = skin.bale; }
+        cube bale_b { origin = (-6u, 0u, -8.5u); size = (12u, 5u, 8u); surface = skin.bale; }
+        cube bale_t { origin = (-6u, 5u, -4u); size = (12u, 5u, 8u); pivot = (0u, 5u, 0u); rotation = (0deg, 15deg, 0deg); surface = skin.bale; }
+        cube twine_f { origin = (-3.5u, 0u, 0u); size = (1u, 6u, 9u); mirror_x = twine_fr; surface = skin.twine; }
+        cube twine_b { origin = (-3.5u, 0u, -9u); size = (1u, 6u, 9u); mirror_x = twine_br; surface = skin.twine; }
+        cube twine_tl { origin = (-3.5u, 4.5u, -4.5u); size = (1u, 6u, 9u); pivot = (0u, 5u, 0u); rotation = (0deg, 15deg, 0deg); surface = skin.twine; }
+        cube twine_tr { origin = (2.5u, 4.5u, -4.5u); size = (1u, 6u, 9u); pivot = (0u, 5u, 0u); rotation = (0deg, 15deg, 0deg); surface = skin.twine; }
+      }
+    }
+  }
+
+  export surface contract TroughSurface {
+    chart leg box { coverage = opaque; }
+    chart body box { coverage = opaque; }
+    chart water box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Plank water trough on two skids.
+  export component Trough {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: TroughSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube leg_l { origin = (-10u, 0u, -4.5u); size = (2u, 2u, 9u); mirror_x = leg_r; surface = skin.leg; }
+        cube body { origin = (-11u, 2u, -4.5u); size = (22u, 7u, 9u); surface = skin.body; }
+        cube water { origin = (-10u, 8.2u, -3.5u); size = (20u, 1u, 7u); surface = skin.water; }
+      }
+    }
+  }
+
+  export surface contract CoalPileSurface {
+    chart mound box { coverage = opaque; }
+    chart lump box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Coal heap with two spilled lumps.
+  export component CoalPile {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: CoalPileSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        taper mound { origin = (-10u, 0u, -7u); size = (20u, 6u, 14u); top_scale = (0.35, 0.35); axis = y; surface = skin.mound; }
+        taper lump_l { origin = (-11u, 0u, 2u); size = (4u, 3u, 4u); top_scale = (0.5, 0.5); axis = y; mirror_x = lump_r; surface = skin.lump; }
+      }
+    }
+  }
+
+  export surface contract AnvilSurface {
+    chart stump box { coverage = opaque; }
+    chart waist box { coverage = opaque; }
+    chart face box { coverage = opaque; }
+    chart horn box { coverage = opaque; }
+    chart bucket box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Smithing anvil on an oak stump beside a quench bucket.
+  export component AnvilBlock {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: AnvilSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder stump { origin = (-4u, 0u, 0u); radius = 4u; radius_top = 3.6u; height = 7u; sides = 8; axis = y; surface = skin.stump; }
+        cube waist { origin = (-5.5u, 7u, -1.5u); size = (3u, 3u, 3u); surface = skin.waist; }
+        cube face { origin = (-8.5u, 10u, -2u); size = (9u, 3u, 4u); surface = skin.face; }
+        taper horn { origin = (0.5u, 10.5u, -1.5u); size = (4u, 2u, 3u); top_scale = (0.3, 0.3); axis = x; surface = skin.horn; }
+        cylinder bucket { origin = (2.5u, 0u, 0u); radius = 2.5u; radius_top = 2.8u; height = 5u; sides = 8; axis = y; surface = skin.bucket; }
+      }
+    }
+  }
+
+  export surface contract FenceSpanSurface {
+    chart post box { coverage = opaque; }
+    chart rail box { coverage = opaque; }
+    chart slat box { coverage = opaque; }
+    chart brace box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // One 1.5m fence bay: two posts, two rails, a diagonal brace and four slats (pickets or gate boards).
+  export component FenceSpan(param post_h: unit, param slat_w: unit, param slat_h: unit) {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: FenceSpanSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube post_l { origin = (-12u, 0u, -1u); size = vec3(2u, post_h, 2u); mirror_x = post_r; surface = skin.post; }
+        cube rail_b { origin = (-10u, 3u, -0.5u); size = (20u, 2u, 1u); surface = skin.rail; }
+        cube rail_t { origin = (-10u, -4u, -0.5u) + vec3(0u, post_h, 0u); size = (20u, 2u, 1u); surface = skin.rail; }
+        cube slat_o { origin = (-7.5u, 1u, 0.5u) - vec3(slat_w / 2, 0u, 0u); size = vec3(slat_w, slat_h, 1u); mirror_x = slat_or; surface = skin.slat; }
+        cube slat_i { origin = (-2.5u, 1u, 0.5u) - vec3(slat_w / 2, 0u, 0u); size = vec3(slat_w, slat_h, 1u); mirror_x = slat_ir; surface = skin.slat; }
+        cube brace { origin = (-0.5u, -8u, -1.5u) + vec3(0u, post_h / 2, 0u); size = (1u, 16u, 1u); pivot = (0u, 0u, -1u) + vec3(0u, post_h / 2, 0u); rotation = (0deg, 0deg, 62deg); surface = skin.brace; }
+      }
+    }
+  }
+
+  export surface contract DryStoneWallSurface {
+    chart course box { coverage = opaque; }
+    chart upper box { coverage = opaque; }
+    chart cap box { coverage = opaque; }
+    chart stone box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Low dry-stone wall bay: footing course, upper course, cap and proud stones.
+  export component DryStoneWall {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: DryStoneWallSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube course { origin = (-12u, 0u, -3u); size = (24u, 5u, 6u); surface = skin.course; }
+        cube upper { origin = (-11.5u, 5u, -2.5u); size = (23u, 4u, 5u); surface = skin.upper; }
+        cube cap { origin = (-12u, 9u, -3u); size = (24u, 2u, 6u); surface = skin.cap; }
+        cube stone_l { origin = (-8u, 1.5u, 2.2u); size = (3u, 2u, 1u); pivot = (-6.5u, 2.5u, 2.7u); rotation = (0deg, 0deg, 8deg); mirror_x = stone_r; surface = skin.stone; }
+      }
+    }
+  }
+
+  export surface contract CropBedSurface {
+    chart soil box { coverage = opaque; }
+    chart plant box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Square tilled bed with eight plants of any size staggered in three rows (3-2-3).
+  export component CropBed(param plant_w: unit, param plant_h: unit) {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: CropBedSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube soil { origin = (-15u, 0u, -15u); size = (30u, 2u, 30u); surface = skin.soil; }
+        taper p_nl { origin = (-9u, 2u, -9u) - vec3(plant_w / 2, 0u, plant_w / 2); size = vec3(plant_w, plant_h, plant_w); top_scale = (1.3, 1.3); axis = y; mirror_x = p_nr; surface = skin.plant; }
+        taper p_nc { origin = (0u, 2u, -9u) - vec3(plant_w / 2, 0u, plant_w / 2); size = vec3(plant_w, plant_h, plant_w); top_scale = (1.3, 1.3); axis = y; surface = skin.plant; }
+        taper p_ml { origin = (-4.5u, 2u, 0u) - vec3(plant_w / 2, 0u, plant_w / 2); size = vec3(plant_w, plant_h, plant_w); top_scale = (1.3, 1.3); axis = y; mirror_x = p_mr; surface = skin.plant; }
+        taper p_sl { origin = (-9u, 2u, 9u) - vec3(plant_w / 2, 0u, plant_w / 2); size = vec3(plant_w, plant_h, plant_w); top_scale = (1.3, 1.3); axis = y; mirror_x = p_sr; surface = skin.plant; }
+        taper p_sc { origin = (0u, 2u, 9u) - vec3(plant_w / 2, 0u, plant_w / 2); size = vec3(plant_w, plant_h, plant_w); top_scale = (1.3, 1.3); axis = y; surface = skin.plant; }
+      }
+    }
+  }
+
+  export surface contract HandCartSurface {
+    chart wheel box { coverage = opaque; }
+    chart axle box { coverage = opaque; }
+    chart bed box { coverage = opaque; }
+    chart side box { coverage = opaque; }
+    chart shaft box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Two-wheeled hand cart: spoked wheels, axle, plank bed with sides and pull shafts.
+  export component HandCart {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: HandCartSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder wheel_n { origin = (0u, 6u, -9.5u); radius = 6u; radius_top = 6u; height = 1.5u; sides = 8; axis = z; surface = skin.wheel; }
+        cylinder wheel_s { origin = (0u, 6u, 8u); radius = 6u; radius_top = 6u; height = 1.5u; sides = 8; axis = z; surface = skin.wheel; }
+        cube axle { origin = (-1u, 5u, -8u); size = (2u, 2u, 16u); surface = skin.axle; }
+        cube bed { origin = (-12u, 7u, -7.5u); size = (24u, 2u, 15u); surface = skin.bed; }
+        cube side_n { origin = (-12u, 9u, -7.5u); size = (24u, 3u, 1u); surface = skin.side; }
+        cube side_s { origin = (-12u, 9u, 6.5u); size = (24u, 3u, 1u); surface = skin.side; }
+        cube shaft_n { origin = (12u, 7.5u, -5u); size = (7u, 1u, 1u); surface = skin.shaft; }
+        cube shaft_s { origin = (12u, 7.5u, 4u); size = (7u, 1u, 1u); surface = skin.shaft; }
       }
     }
   }

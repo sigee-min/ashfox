@@ -1,0 +1,12 @@
+ashfox 1
+// Oak hitching rail with tether rings from the shared std/model/prop library.
+model hitching_rail {
+  import "std/model/prop/market_craft" as prop;
+  import "prop_modules/craft_skins" as craft;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.MarketPropSkeleton;
+  use prop.HitchingRail as rail { skeleton = prop.MarketPropRig; skin = craft.rail_oak; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

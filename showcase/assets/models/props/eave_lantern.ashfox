@@ -1,0 +1,13 @@
+ashfox 1
+// Eave-hung iron lantern with an emissive amber core from the shared std/model/prop library.
+model eave_lantern {
+  import "std/model/prop/village" as prop;
+  import "prop_modules/street_skins" as street;
+  import "prop_modules/prop_glow" as glow_kit;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use prop.EaveLantern as lantern { skeleton = prop.VillagePropRig; skin = street.eave_iron; glow = glow_kit.village_amber_glow; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

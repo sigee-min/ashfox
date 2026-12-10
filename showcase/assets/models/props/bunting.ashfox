@@ -1,0 +1,15 @@
+ashfox 1
+// Long and short fair-day bunting variants from the shared std/model/prop library.
+model bunting {
+  import "std/model/prop/village" as prop;
+  import "prop_modules/street_skins" as street;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use prop.Bunting(span = arg_span) as part { skeleton = prop.VillagePropRig; skin = finish; }
+
+  variant long { arg_span = 140u; part = bunting; finish = street.bunting_fair; }
+  variant short { arg_span = 76u; part = bunting; finish = street.bunting_fair; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

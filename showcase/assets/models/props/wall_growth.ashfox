@@ -1,0 +1,16 @@
+ashfox 1
+// Wall-foot ivy, moss and weed growth variants from the shared std/model/prop library.
+model wall {
+  import "std/model/prop/village" as prop;
+  import "prop_modules/street_skins" as street;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use prop.WallGrowth(w = arg_w, h = arg_h, t = arg_t, tuft_w = arg_tuft_w, tuft_h = arg_tuft_h) as part { skeleton = prop.VillagePropRig; skin = finish; }
+
+  variant ivy { arg_w = 18u; arg_h = 24u; arg_t = 1u; arg_tuft_w = 3u; arg_tuft_h = 6u; part = ivy; finish = street.growth_ivy; }
+  variant moss { arg_w = 14u; arg_h = 3u; arg_t = 6u; arg_tuft_w = 3u; arg_tuft_h = 5u; part = moss; finish = street.growth_moss; }
+  variant weeds { arg_w = 12u; arg_h = 1u; arg_t = 6u; arg_tuft_w = 3u; arg_tuft_h = 9u; part = weeds; finish = street.growth_weeds; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

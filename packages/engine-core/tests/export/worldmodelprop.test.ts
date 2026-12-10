@@ -4,9 +4,15 @@ import path from 'node:path';
 import {
   compileDirectoryWorkspace,
   compileModelToPropBundle,
+  evaluateAssetQuality,
   type CompiledModel,
   type DirectoryFile,
+  type ModelPropBundle,
 } from '../../src';
+import {
+  WORLD_PROP_CATALOG,
+  type WorldPropAsset,
+} from '../../src/compiler/world/village/propCatalog';
 import { assertValidPropGeometry, compileShowcaseModelProducts } from '../support/propbundle';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -172,6 +178,116 @@ assert.equal(
   'WorldProduct.models must reuse the directory-compiled CompiledModel reference without reparsing',
 );
 
+// 5. Phase 4 medieval alley, market and yard pack: every prop compiles on the shared
+//    std/model/prop library, passes its asset audit, fits its catalog footprint and its
+//    flattened-vertex budget, and only the eave lantern splits into emissive geometry.
+const ALLEY_PROPS = [
+  'barrel_stack',
+  'grain_sacks',
+  'split_firewood',
+  'stone_planter',
+  'flower_trough',
+  'wall_ivy',
+  'wall_moss',
+  'wall_weeds',
+  'kerb_stone',
+  'eave_lantern',
+  'bunting_short',
+  'bunting_long',
+  'laundry_span',
+] as const satisfies readonly WorldPropAsset[];
+const MARKET_PROPS = [
+  'market_stall',
+  'stall_cloth',
+  'stall_bakery',
+  'notice_board',
+  'sign_tavern',
+  'sign_forge',
+  'sign_shop',
+  'herb_pots',
+  'laundry_line',
+  'wheelbarrow',
+  'hitching_rail',
+] as const satisfies readonly WorldPropAsset[];
+const YARD_PROPS = [
+  'village_crates',
+  'village_barrels',
+  'village_cart',
+  'village_garden',
+  'village_woodpile',
+  'village_hay',
+  'village_trough',
+  'village_coal',
+  'village_anvil',
+  'village_sign',
+  'village_fence',
+  'village_wall',
+  'village_gate',
+  'crop_grain',
+  'crop_greens',
+] as const satisfies readonly WorldPropAsset[];
+const MEDIEVAL_PROPS: readonly WorldPropAsset[] = [...ALLEY_PROPS, ...MARKET_PROPS, ...YARD_PROPS];
+const STALL_AND_CART_PROPS = new Set<WorldPropAsset>([
+  'market_stall',
+  'stall_cloth',
+  'stall_bakery',
+  'village_cart',
+]);
+const STANDARD_VERTEX_BUDGET = 350;
+const STALL_VERTEX_BUDGET = 500;
+const EPS = 1e-3;
+
+const vertexCount = (bundle: ModelPropBundle): number =>
+  (bundle.solid.positions.length + (bundle.emissive?.positions.length ?? 0)) / 3;
+
+const assertFootprintFit = (name: WorldPropAsset, bundle: ModelPropBundle): void => {
+  const [minX, minY, minZ] = bundle.bounds.min;
+  const [maxX, , maxZ] = bundle.bounds.max;
+  const [halfAcross, halfDeep] = WORLD_PROP_CATALOG[name].half;
+  assert.equal(minY, 0, `${name}: expected grounded minY === 0`);
+  assert.ok(
+    minX >= -halfAcross - EPS && maxX <= halfAcross + EPS,
+    `${name}: X [${minX}, ${maxX}]m exceeds +-${halfAcross}m`,
+  );
+  assert.ok(
+    minZ >= -halfDeep - EPS && maxZ <= halfDeep + EPS,
+    `${name}: Z [${minZ}, ${maxZ}]m exceeds +-${halfDeep}m`,
+  );
+  const solidM: number | undefined = (WORLD_PROP_CATALOG[name] as { readonly solidM?: number })
+    .solidM;
+  if (solidM !== undefined) {
+    assert.ok(bundle.bounds.size[1] <= solidM + EPS, `${name}: taller than ${solidM}m`);
+  }
+};
+
+assert.equal(new Set(MEDIEVAL_PROPS).size, 39, 'Phase 4 pack must list 39 distinct props');
+const medieval = compileShowcaseModelProducts(MEDIEVAL_PROPS);
+for (const name of MEDIEVAL_PROPS) {
+  const product = medieval.get(name)!;
+  const audit = evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
+  assert.equal(audit.passed, true, `${name}: audit ${audit.score}/${audit.threshold}`);
+  const bundle = compileModelToPropBundle(product.model);
+  assertValidPropGeometry(`${name}.solid`, bundle.solid);
+  assertFootprintFit(name, bundle);
+  const budget = STALL_AND_CART_PROPS.has(name) ? STALL_VERTEX_BUDGET : STANDARD_VERTEX_BUDGET;
+  assert.ok(vertexCount(bundle) <= budget, `${name}: ${vertexCount(bundle)} verts > ${budget}`);
+  if (name === 'eave_lantern') {
+    assert.ok(bundle.emissive, `${name}: expected non-empty emissive amber core`);
+    assertValidPropGeometry(`${name}.emissive`, bundle.emissive);
+  } else {
+    assert.equal(bundle.emissive, undefined, `${name}: unlit prop must stay solid-only`);
+  }
+}
+
+// 6. Coverage: every non-tree WORLD_PROP_CATALOG asset is a real compiled showcase model.
+const catalogAssets = Object.keys(WORLD_PROP_CATALOG) as WorldPropAsset[];
+const everyProp = compileShowcaseModels(catalogAssets);
+for (const name of catalogAssets) {
+  const bundle = compileModelToPropBundle(everyProp.get(name)!);
+  assertValidPropGeometry(`${name}.coverage`, bundle.solid);
+}
+assert.equal(everyProp.size, catalogAssets.length, 'Catalog coverage must be 100%');
+
 console.log(
-  'worldmodelprop: 5 POI models, 4 std/model/prop/* props, and WorldProduct.models passed',
+  `worldmodelprop: 5 POI models, 4 std/model/prop/* props, WorldProduct.models, ${MEDIEVAL_PROPS.length} medieval props and ${catalogAssets.length}/${catalogAssets.length} catalog props passed`,
 );

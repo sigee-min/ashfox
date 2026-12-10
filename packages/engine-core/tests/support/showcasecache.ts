@@ -10,6 +10,7 @@ import {
 } from '../../src/index';
 import type { VfxRecipe } from '../../src/vfx/contract';
 import { deepFreeze } from '../../src/immutable';
+import { elaborateModelVariants } from '../../src/project/program/asset/variants';
 import { fixtureKey, sharedFixture, type FixtureCodec } from './fixturecache';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -302,6 +303,30 @@ const joinPkgPath = (root: string, rel: string): string => {
   return root ? `${root}/${clean}` : clean;
 };
 
+const entryProductSelectors = (
+  pkg: RawShowcasePackage,
+  entry: { readonly name: string; readonly path: string },
+  fileByPath: ReadonlyMap<string, DirectoryFile>,
+): readonly string[] => {
+  const source = fileByPath.get(joinPkgPath(pkg.root, entry.path))?.source ?? '';
+  if (!/\bvariant\b/.test(source)) return [`${pkg.name}:${entry.name}`];
+  const variants = elaborateModelVariants(source, entry.path);
+  return variants.length > 0
+    ? variants.map((v) => `${pkg.name}:${v.modelId}`)
+    : [`${pkg.name}:${entry.name}`];
+};
+
+/** Manifest entry owning a compiled model name, including `variant` matrix products. */
+const findShowcaseEntry = (
+  pkg: RawShowcasePackage,
+  entryName: string,
+  fileByPath: ReadonlyMap<string, DirectoryFile>,
+) =>
+  pkg.manifest.entries.find((e) => e.name === entryName) ??
+  pkg.manifest.entries.find((e) =>
+    entryProductSelectors(pkg, e, fileByPath).includes(`${pkg.name}:${entryName}`),
+  );
+
 const traceShowcaseReachable = (
   parsed: RawShowcaseConfig,
   fileByPath: ReadonlyMap<string, DirectoryFile>,
@@ -322,7 +347,7 @@ const traceShowcaseReachable = (
     const pkg = pkgByName.get(pkgName);
     if (!pkg) throw new Error(`Unknown showcase package: ${pkgName}`);
     for (const entryName of entryNames) {
-      const entry = pkg.manifest.entries.find((e) => e.name === entryName);
+      const entry = findShowcaseEntry(pkg, entryName, fileByPath);
       if (!entry) throw new Error(`Unknown showcase entry ${pkgName}:${entryName}`);
       keptEntries.add(`${pkg.name}:${entry.name}`);
       enqueue(joinPkgPath(pkg.root, entry.path));
@@ -393,9 +418,16 @@ export const loadSlicedShowcaseWorkspace = (
       dependencies: (pkg.manifest.dependencies ?? []).filter((d) => keptNames.has(d.name)),
     },
   }));
-  const exports = options.keepExports
+  const keptProducts = options.keepExports
+    ? new Set(
+        packages.flatMap((pkg) =>
+          pkg.manifest.entries.flatMap((e) => entryProductSelectors(pkg, e, fileByPath)),
+        ),
+      )
+    : undefined;
+  const exports = keptProducts
     ? (parsed.exports ?? []).filter((e) =>
-        keptEntries.has(`${e.entry.packageName}:${e.entry.entryName}`),
+        keptProducts.has(`${e.entry.packageName}:${e.entry.entryName}`),
       )
     : [];
   return {

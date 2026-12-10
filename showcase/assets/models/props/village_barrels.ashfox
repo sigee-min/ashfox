@@ -1,0 +1,13 @@
+ashfox 1
+// Pair of hooped oak barrels from the shared std/model/prop library.
+model village_barrels {
+  import "std/model/prop/yard_farm" as prop;
+  import "prop_modules/yard_skins" as yard;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.YardPropSkeleton;
+  use prop.TimberBarrel(at = (-4.5u, 0u, 0u)) as barrel_l { skeleton = prop.YardPropRig; skin = yard.barrel_oak; }
+  use prop.TimberBarrel(at = (4.5u, 0u, 0u)) as barrel_r { skeleton = prop.YardPropRig; skin = yard.barrel_oak; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

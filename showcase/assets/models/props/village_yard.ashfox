@@ -1,0 +1,18 @@
+ashfox 1
+// Smithy anvil, coal heap, dry-stone wall, hay bale and water trough variants from the shared std/model/prop library.
+model village {
+  import "std/model/prop/yard_farm" as prop;
+  import "prop_modules/yard_skins" as yard;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.YardPropSkeleton;
+  use piece as part { skeleton = prop.YardPropRig; skin = finish; }
+
+  variant anvil { piece = prop.AnvilBlock; part = anvil; finish = yard.anvil_forge; }
+  variant coal { piece = prop.CoalPile; part = coal; finish = yard.coal_heap; }
+  variant wall { piece = prop.DryStoneWall; part = wall; finish = yard.wall_fieldstone; }
+  variant hay { piece = prop.HayBales; part = hay; finish = yard.hay_bale; }
+  variant trough { piece = prop.Trough; part = trough; finish = yard.trough_plank; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}
