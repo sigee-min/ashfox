@@ -5,7 +5,7 @@ import {
   type WorldManifestWire,
 } from '@ashfox/engine-core';
 import { decodeUtf8, encodeUtf8, isClosedContractRecord } from '@ashfox/internal-contracts';
-import { BuildFailure, type Artifact, type AssetMetadata } from '../contract';
+import { BuildFailure, type Artifact, type MetadataByKind } from '../contract';
 import type {
   DeliveryArtifacts,
   DeliveryTarget,
@@ -41,13 +41,13 @@ const npcArtifactPaths = (manifest: WorldManifestWire): string[] => {
 
 /** The delivered world manifest owns the shared texture and declared sidecar inventory. */
 export const hasWorldArtifacts = (
-  metadata: AssetMetadata,
+  metadata: MetadataByKind['world'],
   name: string,
   files: ReadonlyMap<string, Uint8Array>,
 ): boolean => {
   const manifestPath = worldManifestPath(name);
   const bytes = files.get(manifestPath);
-  if (!bytes || !('chunkCount' in metadata)) return false;
+  if (!bytes) return false;
   const manifest = readWorldManifest(JSON.parse(decodeUtf8(bytes)));
   if (
     manifest.size !== metadata.size ||

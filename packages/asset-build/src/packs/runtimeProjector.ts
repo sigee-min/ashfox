@@ -17,10 +17,7 @@ interface CatalogHooksMeta {
   readonly damageState?: ModelDamageStateMeta;
 }
 
-export type SoundVariantMeta = Extract<
-  CatalogAsset['metadata'],
-  { readonly variants: readonly unknown[] }
->['variants'][number];
+export type SoundVariantMeta = CatalogAsset<'sound'>['metadata']['variants'][number];
 
 interface RuntimeAssetResolveAdapter {
   readonly readBytes: (path: string) => Uint8Array | undefined;
@@ -116,12 +113,11 @@ export const projectSoundVariantBase = (
 };
 
 const projectSoundSdkAsset = (
-  source: CatalogAsset,
+  source: CatalogAsset<'sound'>,
   sourceFiles: IndexedCatalogAssetFiles,
   resolve: RuntimeAssetResolveAdapter,
 ): SdkManifestAsset => {
-  const variantsMeta = 'variants' in source.metadata ? source.metadata.variants : [];
-  const variants = variantsMeta.map((variant) =>
+  const variants = source.metadata.variants.map((variant) =>
     projectSoundVariantBase(
       variant,
       resolve.emitAssetPath(sourceFiles.wavPaths.get(variant.id), `${variant.id}.wav`) ?? '',
@@ -186,7 +182,7 @@ export const projectCatalogRuntimeAsset = (
     resolve.emitAssetPath,
   );
   const glbMeta = readCatalogGlbMeta(source, sourceFiles, resolve.readBytes);
-  const clips = 'clips' in source.metadata ? source.metadata.clips : undefined;
+  const clips = source.kind === 'model' ? source.metadata.clips : undefined;
   return {
     id: bindingId,
     kind: source.kind,

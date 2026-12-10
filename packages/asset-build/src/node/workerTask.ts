@@ -22,11 +22,11 @@ import { failureMessage } from '../bundle/failure';
 import {
   BuildFailure,
   type Artifact,
-  type AssetMetadata,
+  type MetadataByKind,
   type FailureDiagnostic,
   type Snapshot,
 } from '../bundle/contract';
-import type { DeliveryTarget } from '../bundle/delivery/contract';
+import type { DeliveryTarget, ProductKind } from '../bundle/delivery/contract';
 import { openModelProject } from '../bundle/delivery/model';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
 import { assertSoundGate } from '../bundle/delivery/sound';
@@ -108,6 +108,21 @@ export type WorkerTaskInput =
     }
   | BuildWorldChunkInput;
 
+type WorkerBuildKind = Exclude<ProductKind, 'sound' | 'world'>;
+
+type BuildEntryReply = {
+  readonly [K in WorkerBuildKind]: {
+    readonly kind: 'build-entry';
+    readonly productKind: K;
+    readonly metadata: MetadataByKind[K];
+    readonly audit?: StructureAuditReport;
+    readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
+    readonly cueSummary?: WorkspaceCueModelTarget;
+    readonly warnings?: readonly FailureDiagnostic[];
+    readonly targets: readonly TargetOutput[];
+  };
+}[WorkerBuildKind];
+
 type WorkerTaskResult =
   | {
       readonly kind: 'build-sound';
@@ -116,23 +131,14 @@ type WorkerTaskResult =
     }
   | {
       readonly kind: 'check-entry';
-      readonly productKind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
+      readonly productKind: ProductKind;
       readonly entry: WorkspaceEntrySelector;
       readonly audit?: StructureAuditReport;
       readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
       readonly cueSummary?: WorkspaceCueModelTarget;
       readonly warnings?: readonly FailureDiagnostic[];
     }
-  | {
-      readonly kind: 'build-entry';
-      readonly productKind: 'model' | 'sprite' | 'structure' | 'vfx';
-      readonly metadata: AssetMetadata;
-      readonly audit?: StructureAuditReport;
-      readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
-      readonly cueSummary?: WorkspaceCueModelTarget;
-      readonly warnings?: readonly FailureDiagnostic[];
-      readonly targets: readonly TargetOutput[];
-    }
+  | BuildEntryReply
   | Awaited<ReturnType<typeof runBuildWorldTask>>
   | BuildWorldChunkOutput;
 

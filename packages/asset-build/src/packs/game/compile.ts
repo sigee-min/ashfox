@@ -101,14 +101,13 @@ const prepareSoundVariant = async (
 
 const compileSoundGameAsset = async (
   bindingId: string,
-  source: CatalogAsset,
+  source: CatalogAsset<'sound'>,
   sourceFiles: IndexedCatalogAssetFiles,
-  variantsMeta: readonly SoundVariantMeta[],
   packAudio: GameAssetPack['audio'],
   context: SoundEncodeContext,
 ): Promise<RuntimeAssetDetail> => {
   const prepared = await Promise.all(
-    variantsMeta.map((variant) => {
+    source.metadata.variants.map((variant) => {
       const filePath = sourceFiles.wavPaths.get(variant.id);
       if (!filePath) throw new BuildFailure('pack.source', `${source.id}/${variant.id}`);
       return prepareSoundVariant(variant, filePath, packAudio, context);
@@ -124,9 +123,8 @@ const compileSoundGameAsset = async (
 
 const compileModelGameAsset = (
   bindingId: string,
-  source: CatalogAsset,
+  source: CatalogAsset<'model'>,
   sourceFiles: IndexedCatalogAssetFiles,
-  clips: Extract<CatalogAsset['metadata'], { readonly clips: readonly unknown[] }>['clips'],
   unitsPerMeter: number,
   builder: PackBuilder,
   add: (name: string, bytes: Uint8Array) => string,
@@ -153,7 +151,7 @@ const compileModelGameAsset = (
     requiredExtensions: readGlbRequiredExtensions(data),
     coordinateSystem: 'gltf2',
     unitsPerMeter,
-    clips,
+    clips: source.metadata.clips,
     ...(colliders ? { colliders } : {}),
     ...(damageState ? { damageState } : {}),
     ...(rig ? { rig } : {}),
@@ -164,9 +162,8 @@ const compileModelGameAsset = (
 
 const compileStructureGameAsset = (
   bindingId: string,
-  source: CatalogAsset,
+  source: CatalogAsset<'structure'>,
   sourceFiles: IndexedCatalogAssetFiles,
-  meta: Extract<CatalogAsset['metadata'], { readonly blockCount: number }>,
   builder: PackBuilder,
   add: (name: string, bytes: Uint8Array) => string,
 ): RuntimeAssetDetail => {
@@ -184,18 +181,17 @@ const compileStructureGameAsset = (
     coordinateSystem: 'gltf2',
     unitsPerBlock: 1,
     requiredExtensions: readGlbRequiredExtensions(glbBytes),
-    size: meta.size,
-    zoneCount: meta.zoneCount ?? 0,
-    lightCount: meta.lightCount ?? 0,
-    interactableCount: meta.interactableCount ?? 0,
+    size: source.metadata.size,
+    zoneCount: source.metadata.zoneCount,
+    lightCount: source.metadata.lightCount,
+    interactableCount: source.metadata.interactableCount,
   };
 };
 
 const compileSpriteGameAsset = (
   bindingId: string,
-  source: CatalogAsset,
+  source: CatalogAsset<'sprite'>,
   sourceFiles: IndexedCatalogAssetFiles,
-  meta: Extract<CatalogAsset['metadata'], { readonly width: number }>,
   pack: GameAssetPack,
   builder: PackBuilder,
   add: (name: string, bytes: Uint8Array) => string,
@@ -209,8 +205,8 @@ const compileSpriteGameAsset = (
     id: bindingId,
     kind: 'sprite',
     image: add(`${source.id}.png`, builder.bytes(filePath)),
-    width: meta.width,
-    height: meta.height,
+    width: source.metadata.width,
+    height: source.metadata.height,
     pixelsPerUnit: pack.pixelsPerUnit,
     filter: pack.spriteFilter,
     ...(nineSlice ? { nineSlice } : {}),
@@ -227,40 +223,22 @@ const compileBindingDetail = (
   add: (name: string, bytes: Uint8Array) => string,
   encoder?: PackEncoder,
 ): Promise<RuntimeAssetDetail> | RuntimeAssetDetail => {
-  if (source.kind === 'sound' && 'variants' in source.metadata) {
-    return compileSoundGameAsset(
-      bindingId,
-      source,
-      sourceFiles,
-      source.metadata.variants,
-      pack.audio,
-      { readBytes: builder.bytes, encoded, add, encoder },
-    );
-  }
-  if (source.kind === 'sprite' && 'width' in source.metadata) {
-    return compileSpriteGameAsset(
-      bindingId,
-      source,
-      sourceFiles,
-      source.metadata,
-      pack,
-      builder,
+  if (source.kind === 'sound') {
+    return compileSoundGameAsset(bindingId, source, sourceFiles, pack.audio, {
+      readBytes: builder.bytes,
+      encoded,
       add,
-    );
+      encoder,
+    });
   }
-  if (source.kind === 'model' && 'clips' in source.metadata) {
-    return compileModelGameAsset(
-      bindingId,
-      source,
-      sourceFiles,
-      source.metadata.clips,
-      pack.unitsPerMeter,
-      builder,
-      add,
-    );
+  if (source.kind === 'sprite') {
+    return compileSpriteGameAsset(bindingId, source, sourceFiles, pack, builder, add);
   }
-  if (source.kind === 'structure' && 'blockCount' in source.metadata) {
-    return compileStructureGameAsset(bindingId, source, sourceFiles, source.metadata, builder, add);
+  if (source.kind === 'model') {
+    return compileModelGameAsset(bindingId, source, sourceFiles, pack.unitsPerMeter, builder, add);
+  }
+  if (source.kind === 'structure') {
+    return compileStructureGameAsset(bindingId, source, sourceFiles, builder, add);
   }
   if (source.kind === 'vfx')
     return compileVfxGameAsset(bindingId, source, sourceFiles, builder.bytes, add);

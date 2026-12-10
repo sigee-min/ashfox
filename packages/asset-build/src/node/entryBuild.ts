@@ -144,9 +144,15 @@ const buildEntryTask = (
 };
 
 type BuildReply = Awaited<ReturnType<typeof executeWorkerTask>>;
-type CompleteEntryReply = Omit<Extract<BuildReply, { kind: 'build-entry' }>, 'productKind'> & {
-  readonly productKind: 'model' | 'sprite' | 'structure' | 'vfx' | 'world';
-};
+type CompleteEntryReply =
+  | Extract<BuildReply, { kind: 'build-entry' }>
+  | (Omit<Extract<BuildReply, { kind: 'build-world' }>, 'kind' | 'archetypes'> & {
+      readonly kind: 'build-entry';
+      readonly pkgInterfaces?: never;
+      readonly cueSummary?: never;
+      readonly warnings?: never;
+      readonly audit?: never;
+    });
 type CompleteReply =
   Exclude<BuildReply, { kind: 'build-entry' | 'build-world' }> | CompleteEntryReply;
 
@@ -175,6 +181,22 @@ const attachWorldNpcArtifacts = async (
   };
 };
 
+const buildResolvedDelivery = (
+  entry: PlannedEntry,
+  reply: CompleteEntryReply,
+  extras: Pick<ResolvedBuildEntry, 'pkgInterfaces' | 'cueSummary' | 'warnings'>,
+): ResolvedBuildEntry => {
+  const {
+    kind: _kind,
+    audit: _audit,
+    pkgInterfaces: _pkg,
+    cueSummary: _cue,
+    warnings: _warnings,
+    ...delivery
+  } = reply;
+  return { ...delivery, entry, state: 'built', ...extras };
+};
+
 const storeBuildReply = (
   entry: PlannedEntry,
   reply: CompleteReply,
@@ -185,21 +207,23 @@ const storeBuildReply = (
   if (reply.kind !== 'check-entry' && reply.kind !== 'build-entry') {
     throw new BuildFailure('build.worker', 'Invalid build reply', 3);
   }
-  const metadata =
-    reply.kind === 'check-entry'
-      ? { width: 0, height: 0, profile: 'item' as const }
-      : reply.metadata;
-  const item: ResolvedBuildEntry = {
-    entry,
-    productKind: reply.productKind,
-    metadata,
-    targets: reply.kind === 'check-entry' ? [] : reply.targets,
+  if (
+    reply.productKind !== entry.kind ||
+    (reply.kind === 'check-entry') !== (targets.length === 0)
+  ) {
+    throw new BuildFailure('build.worker', 'Unexpected entry reply kind', 3);
+  }
+  const extras = {
     pkgInterfaces: reply.pkgInterfaces,
     ...(reply.cueSummary
       ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
       : {}),
     ...entryWarnings(entry, reply.warnings),
   };
+  const item: ResolvedBuildEntry =
+    reply.kind === 'check-entry'
+      ? { entry, state: 'checked', productKind: reply.productKind, ...extras }
+      : buildResolvedDelivery(entry, reply, extras);
   resolved.set(entrySelectorKey(entry.entry), item);
   writeCachedBuildEntry(item, targets, cache);
 };

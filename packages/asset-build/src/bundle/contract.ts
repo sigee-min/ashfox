@@ -27,67 +27,84 @@ export interface FileRecord {
   readonly sha256: string;
   readonly byteLength: number;
 }
-export type AssetMetadata =
-  | {
-      readonly resourceRoot: 'game-assets';
-      readonly manifest: 'assets.json';
-      readonly archive: string | null;
-    }
-  | {
-      readonly minecraftVersion: string;
-      readonly resourceRoot: 'resource-pack';
-      readonly archive: string | null;
-    }
-  | { readonly width: number; readonly height: number; readonly profile: SpriteProfile }
-  | {
-      readonly size: readonly [number, number, number];
-      readonly blockCount: number;
-      readonly interiorCells: number;
-      readonly zoneCount?: number;
-      readonly lightCount?: number;
-      readonly interactableCount?: number;
-      readonly performance?: GlbPerformanceMetrics;
-    }
-  | {
-      readonly clips: readonly { readonly name: string; readonly durationSeconds: number }[];
-      readonly performance?: GlbPerformanceMetrics;
-    }
-  | {
-      readonly durationSeconds: number;
-      readonly fps: number;
-      readonly drawCalls: number;
-      readonly triangles: number;
-      readonly particleCount: number;
-    }
-  | {
-      readonly size: number;
-      readonly chunkSize: number;
-      readonly chunkCount: number;
-      readonly seaLevel: number;
-      readonly settlementCount: number;
-      readonly roadCount: number;
-      readonly riverCount: number;
-      readonly scatterCount: number;
-    }
-  | {
-      readonly variants: readonly {
-        readonly id: string;
-        readonly frames: number;
-        readonly sampleRate: number;
-        readonly channels: 1 | 2;
-        readonly playback: SoundProduct['playback'];
-        readonly peak: number;
-        readonly rms: number;
-        readonly dc: number;
-        readonly seamDelta: number;
-        readonly maxAdjacentDelta: number;
-      }[];
-    };
-export interface CatalogAsset {
+export interface MetadataByKind {
+  readonly pack:
+    | {
+        readonly resourceRoot: 'game-assets';
+        readonly manifest: 'assets.json';
+        readonly archive: string | null;
+      }
+    | {
+        readonly minecraftVersion: string;
+        readonly resourceRoot: 'resource-pack';
+        readonly archive: string | null;
+      };
+  readonly sprite: {
+    readonly width: number;
+    readonly height: number;
+    readonly profile: SpriteProfile;
+  };
+  readonly structure: {
+    readonly size: readonly [number, number, number];
+    readonly blockCount: number;
+    readonly interiorCells: number;
+    readonly zoneCount: number;
+    readonly lightCount: number;
+    readonly interactableCount: number;
+    readonly performance?: GlbPerformanceMetrics;
+  };
+  readonly model: {
+    readonly clips: readonly { readonly name: string; readonly durationSeconds: number }[];
+    readonly performance?: GlbPerformanceMetrics;
+  };
+  readonly vfx: {
+    readonly durationSeconds: number;
+    readonly fps: number;
+    readonly drawCalls: number;
+    readonly triangles: number;
+    readonly particleCount: number;
+  };
+  readonly world: {
+    readonly size: number;
+    readonly chunkSize: number;
+    readonly chunkCount: number;
+    readonly seaLevel: number;
+    readonly settlementCount: number;
+    readonly roadCount: number;
+    readonly riverCount: number;
+    readonly scatterCount: number;
+  };
+  readonly sound: {
+    readonly variants: readonly {
+      readonly id: string;
+      readonly frames: number;
+      readonly sampleRate: number;
+      readonly channels: 1 | 2;
+      readonly playback: SoundProduct['playback'];
+      readonly peak: number;
+      readonly rms: number;
+      readonly dc: number;
+      readonly seamDelta: number;
+      readonly maxAdjacentDelta: number;
+    }[];
+  };
+}
+
+type AssetKind = keyof MetadataByKind;
+
+export type CatalogMetadata<K extends AssetKind = AssetKind> = {
+  readonly [P in K]: {
+    readonly kind: P;
+    readonly metadata: MetadataByKind[P];
+  };
+}[K];
+
+export type CatalogAsset<K extends AssetKind = AssetKind> = CatalogMetadata<K> &
+  CatalogAssetIdentity;
+
+interface CatalogAssetIdentity {
   readonly id: string;
-  readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world' | 'pack';
   readonly directory: string;
-  readonly metadata: AssetMetadata;
   readonly files: readonly FileRecord[];
 }
 export interface Catalog {

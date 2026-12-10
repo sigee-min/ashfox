@@ -55,7 +55,7 @@ const appendSoundEventVariants = async (
   if (!encoder)
     throw new BuildFailure('pack.encoder', 'Sound packs require the Node Vorbis encoder adapter');
   const source = writer.asset(sound.source);
-  if (!('variants' in source.metadata))
+  if (source.kind !== 'sound')
     throw new BuildFailure('pack.source', sound.source + ': expected sound');
   if (source.metadata.variants.some((v) => v.playback.kind === 'loop'))
     throw new BuildFailure(

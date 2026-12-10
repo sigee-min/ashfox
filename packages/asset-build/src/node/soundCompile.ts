@@ -116,20 +116,26 @@ export const resolveUncachedSoundBuilds = async (
     const sounds = compiledMap.get(key)!;
     const targets = targetsByEntry.get(key) ?? [];
     const hooksJson = resolveSoundEntryHooksJson(entry.sourcePath, entry.files);
-    const item: ResolvedBuildEntry = {
-      entry,
-      productKind: 'sound',
-      metadata: buildSoundMetadata(sounds),
-      sounds,
-      ...(hooksJson ? { hooksJson } : {}),
-      targets: targets.map((t) => ({
-        targetName: t.name,
-        files: [
-          ...sounds.map((s) => ({ path: `${t.name}/${s.variant}.wav`, bytes: s.wav })),
-          ...(hooksJson ? [{ path: `${t.name}.hooks.json`, bytes: encodeUtf8(hooksJson) }] : []),
-        ],
-      })),
-    };
+    const item: ResolvedBuildEntry =
+      targets.length === 0
+        ? { entry, state: 'checked', productKind: 'sound' }
+        : {
+            entry,
+            state: 'built',
+            productKind: 'sound',
+            metadata: buildSoundMetadata(sounds),
+            sounds,
+            ...(hooksJson ? { hooksJson } : {}),
+            targets: targets.map((t) => ({
+              targetName: t.name,
+              files: [
+                ...sounds.map((s) => ({ path: `${t.name}/${s.variant}.wav`, bytes: s.wav })),
+                ...(hooksJson
+                  ? [{ path: `${t.name}.hooks.json`, bytes: encodeUtf8(hooksJson) }]
+                  : []),
+              ],
+            })),
+          };
     resolved.set(key, item);
     writeCachedBuildEntry(item, targets, cache);
   }

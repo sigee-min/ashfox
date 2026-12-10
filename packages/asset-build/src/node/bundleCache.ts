@@ -3,11 +3,13 @@ import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
   BuildFailure,
   type Artifact,
-  type AssetMetadata,
+  type MetadataByKind,
+  type CatalogMetadata,
   type CatalogAsset,
   type CompiledBundle,
   type Snapshot,
 } from '../bundle/contract';
+import type { ProductKind } from '../bundle/delivery/contract';
 import { BUNDLE_CATALOG, BUNDLE_RECEIPT, bundleHashOf } from '../bundle/receipt';
 import { buildSoundMetadata } from '../bundle/delivery/sound';
 import { structureArtifactPaths } from '../bundle/delivery/structure';
@@ -41,15 +43,28 @@ interface TargetFileWithHash extends Artifact {
   readonly sha256?: string;
 }
 
-export interface ResolvedBuildEntry extends CachedCheckBuildEntry {
+interface ResolvedCheckEntry extends CachedCheckBuildEntry {
+  readonly state: 'checked';
   readonly entry: PlannedEntry;
-  readonly metadata: AssetMetadata;
-  readonly sounds?: readonly SoundProduct[];
-  readonly hooksJson?: string;
-  readonly targets: readonly (Omit<TargetOutput, 'files'> & {
-    readonly files: readonly TargetFileWithHash[];
-  })[];
+  readonly metadata?: never;
+  readonly targets?: never;
 }
+
+type ResolvedDeliveryEntry = {
+  readonly [K in ProductKind]: Omit<CachedCheckBuildEntry, 'productKind'> & {
+    readonly state: 'built';
+    readonly entry: PlannedEntry;
+    readonly productKind: K;
+    readonly metadata: MetadataByKind[K];
+    readonly targets: readonly (Omit<TargetOutput, 'files'> & {
+      readonly files: readonly TargetFileWithHash[];
+    })[];
+  } & (K extends 'sound'
+      ? { readonly sounds: readonly SoundProduct[]; readonly hooksJson?: string }
+      : {});
+}[ProductKind];
+
+export type ResolvedBuildEntry = ResolvedCheckEntry | ResolvedDeliveryEntry;
 
 const requiresVorbisEncoder = (snapshot: Snapshot): boolean =>
   Boolean(
@@ -68,7 +83,7 @@ const readCachedSpriteEntry = (
   targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
 ): ResolvedBuildEntry | null => {
-  const hit = readCacheBinary<CachedBuildEntry>(
+  const hit = readCacheBinary<CachedBuildEntry<'sprite'>>(
     cache,
     `b-spr-${entry.closureHash}-${cache.fingerprint}`,
     validateSpriteEntry,
@@ -76,9 +91,9 @@ const readCachedSpriteEntry = (
   if (!hit) return null;
   const firstTarget = hit.meta.targets[0]!;
   return {
+    ...hit.meta,
     entry,
-    productKind: hit.meta.productKind,
-    metadata: hit.meta.metadata,
+    state: 'built',
     targets: targets.map((t) => ({
       targetName: t.name,
       files: firstTarget.files.map((f, idx) => {
@@ -86,7 +101,6 @@ const readCachedSpriteEntry = (
         return { path: `${t.name}${suffix}`, bytes: hit.blobs[idx]!, sha256: f.sha256 };
       }),
     })),
-    pkgInterfaces: hit.meta.pkgInterfaces,
   };
 };
 const BUILD_CACHE_PREFIX: Partial<Record<ResolvedBuildEntry['productKind'], string>> = {
@@ -111,6 +125,7 @@ const readCachedSoundEntry = (
   }));
   return {
     entry,
+    state: 'built',
     productKind: 'sound',
     metadata: buildSoundMetadata(sounds),
     sounds,
@@ -140,16 +155,7 @@ const readCachedCheckEntry = (
     `b-chk-${entry.closureHash}-${cache.fingerprint}`,
     checkBuildEntry(entry.kind),
   );
-  if (!hit) return null;
-  return {
-    entry,
-    productKind: hit.productKind,
-    metadata: { width: 0, height: 0, profile: 'item' },
-    targets: [],
-    pkgInterfaces: hit.pkgInterfaces,
-    cueSummary: hit.cueSummary,
-    warnings: hit.warnings,
-  };
+  return hit ? { ...hit, entry, state: 'checked' } : null;
 };
 const hasRequiredArtifacts = (
   entry: CachedBuildEntry,
@@ -198,17 +204,16 @@ export const readCachedBuildEntry = (
     diagnostics: t.diagnostics,
   }));
   return {
+    ...hit.meta,
     entry,
-    productKind: hit.meta.productKind,
-    metadata: hit.meta.metadata,
+    state: 'built',
     targets: targetOutputs,
-    pkgInterfaces: hit.meta.pkgInterfaces,
-    ...(hit.meta.cueSummary ? { cueSummary: hit.meta.cueSummary } : {}),
-    ...(hit.meta.warnings ? { warnings: hit.meta.warnings } : {}),
   };
 };
-const writeCachedSoundEntry = (resolved: ResolvedBuildEntry, cache: DiskCacheContext): void => {
-  if (!resolved.sounds) return;
+const writeCachedSoundEntry = (
+  resolved: Extract<ResolvedDeliveryEntry, { productKind: 'sound' }>,
+  cache: DiskCacheContext,
+): void => {
   const meta: CachedSoundEntry = {
     sounds: resolved.sounds.map(({ wav: _wav, ...rest }) => rest),
     wavHashes: resolved.sounds.map((s) => digest(s.wav)),
@@ -221,13 +226,8 @@ const writeCachedSoundEntry = (resolved: ResolvedBuildEntry, cache: DiskCacheCon
     resolved.sounds.map((s) => s.wav),
   );
 };
-const writeCachedCheckEntry = (resolved: ResolvedBuildEntry, cache: DiskCacheContext): void => {
-  const meta: CachedCheckBuildEntry = {
-    productKind: resolved.productKind,
-    pkgInterfaces: resolved.pkgInterfaces,
-    cueSummary: resolved.cueSummary,
-    warnings: resolved.warnings,
-  };
+const writeCachedCheckEntry = (resolved: ResolvedCheckEntry, cache: DiskCacheContext): void => {
+  const { state: _state, entry: _entry, ...meta } = resolved;
   writeCacheJson(cache, `b-chk-${resolved.entry.closureHash}-${cache.fingerprint}`, meta);
 };
 
@@ -237,7 +237,7 @@ export const writeCachedBuildEntry = (
   cache: DiskCacheContext,
 ): void => {
   if (!cache.enabled) return;
-  if (targets.length === 0) {
+  if (resolved.state === 'checked') {
     writeCachedCheckEntry(resolved, cache);
     return;
   }
@@ -258,14 +258,8 @@ export const writeCachedBuildEntry = (
       return { path: f.path, byteCount: f.bytes.byteLength, sha256: f.sha256 ?? digest(f.bytes) };
     }),
   }));
-  const meta: CachedBuildEntry = {
-    productKind: resolved.productKind,
-    metadata: resolved.metadata,
-    pkgInterfaces: resolved.pkgInterfaces,
-    ...(resolved.cueSummary ? { cueSummary: resolved.cueSummary } : {}),
-    ...(resolved.warnings ? { warnings: resolved.warnings } : {}),
-    targets: cachedTargets,
-  };
+  const { state: _state, entry: _entry, targets: _targets, ...fields } = resolved;
+  const meta: CachedBuildEntry = { ...fields, targets: cachedTargets };
   writeCacheBinary(
     cache,
     `${prefix}-${resolved.entry.closureHash}${suffix}-${cache.fingerprint}`,
@@ -289,6 +283,32 @@ const finalizeLineageBytes = (
     ),
   );
 
+const catalogMetadataForTarget = (
+  item: ResolvedDeliveryEntry,
+  performance: TargetOutput['performance'],
+): CatalogMetadata<ProductKind> => {
+  switch (item.productKind) {
+    case 'model':
+      return {
+        kind: item.productKind,
+        metadata: { ...item.metadata, ...(performance ? { performance } : {}) },
+      };
+    case 'structure':
+      return {
+        kind: item.productKind,
+        metadata: { ...item.metadata, ...(performance ? { performance } : {}) },
+      };
+    case 'sprite':
+      return { kind: item.productKind, metadata: item.metadata };
+    case 'sound':
+      return { kind: item.productKind, metadata: item.metadata };
+    case 'vfx':
+      return { kind: item.productKind, metadata: item.metadata };
+    case 'world':
+      return { kind: item.productKind, metadata: item.metadata };
+  }
+};
+
 const assembleCatalogAndArtifacts = (
   plan: WorkspaceExecutionPlan,
   resolved: ReadonlyMap<string, ResolvedBuildEntry>,
@@ -302,8 +322,11 @@ const assembleCatalogAndArtifacts = (
   const artifacts: Artifact[] = [];
   const hashesByPath = new Map<string, string>();
   for (const target of [...plan.config.exports].sort((a, b) => compareText(a.name, b.name))) {
-    const item = resolved.get(entrySelectorKey(target.entry))!;
-    const out = item.targets.find((t) => t.targetName === target.name)!;
+    const item = resolved.get(entrySelectorKey(target.entry));
+    const out = item?.targets?.find((t) => t.targetName === target.name);
+    if (item?.state !== 'built' || !out) {
+      throw new BuildFailure('build.worker', `Missing build output for "${target.name}".`, 3);
+    }
     const files: TargetFileWithHash[] = [...out.files];
     if (out.lineageTemplate && (item.productKind === 'model' || item.productKind === 'structure')) {
       files.push({
@@ -328,20 +351,16 @@ const assembleCatalogAndArtifacts = (
       .sort((a, b) => compareText(a.path, b.path));
     assets.push({
       id: target.name,
-      kind: item.productKind,
+      ...catalogMetadataForTarget(item, out.performance),
       directory: target.directory,
       files: records,
-      metadata:
-        out.performance && (item.productKind === 'model' || item.productKind === 'structure')
-          ? { ...item.metadata, performance: out.performance }
-          : item.metadata,
     });
   }
   return { assets, artifacts, hashesByPath };
 };
 const buildPackAssetMetadata = (
   pack: NonNullable<Snapshot['config']['packs']>[number],
-): AssetMetadata =>
+): MetadataByKind['pack'] =>
   pack.format === 'minecraft_java'
     ? {
         minecraftVersion: pack.minecraftVersion,
@@ -362,7 +381,12 @@ const assertBindingNoLoop = (
 ): void => {
   const target = config.exports.find((e) => e.name === sourceName);
   const resolved = target ? entriesByKey.get(entrySelectorKey(target.entry)) : undefined;
-  if (!resolved?.sounds?.some((s) => s.playback.kind === 'loop')) return;
+  if (
+    resolved?.state !== 'built' ||
+    resolved.productKind !== 'sound' ||
+    !resolved.sounds.some((s) => s.playback.kind === 'loop')
+  )
+    return;
   throw new BuildFailure(
     format === 'minecraft_java' ? 'sound.loop.target' : 'sound.loop.codec',
     `${sourceName}: loop audio requires WAV game delivery`,
