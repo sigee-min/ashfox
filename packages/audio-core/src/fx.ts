@@ -7,6 +7,8 @@ import { FX_BOUNDS } from './fxBounds';
 type StereoFilter = (lr: Float64Array) => void;
 interface BufferFx {
   readonly tailFrames: number;
+  readonly frameWeight: number;
+  readonly modulated: boolean;
   readonly apply: (buf: Float64Array, channels: 1 | 2, startFrame: number) => void;
 }
 type FxOf<K extends VoiceFxItem['kind']> = Extract<VoiceFxItem, { readonly kind: K }>;
@@ -201,7 +203,12 @@ const createChorusFx = (item: FxOf<'chorus'>, rate: number): BufferFx => {
       phase = (phase + phaseInc) % TAU;
     }
   };
-  return { tailFrames: Math.ceil(bases[2]! + depthSamp), apply };
+  return {
+    tailFrames: Math.ceil(bases[2]! + depthSamp),
+    frameWeight: 2 * bases.length,
+    modulated: true,
+    apply,
+  };
 };
 
 const stepAllPassChain = (
@@ -240,7 +247,7 @@ const createPhaserFx = (item: FxOf<'phaser'>, rate: number): BufferFx => {
       phase = (phase + phaseInc) % TAU;
     }
   };
-  return { tailFrames: Infinity, apply };
+  return { tailFrames: Infinity, frameWeight: 2 * stages, modulated: true, apply };
 };
 
 const runDelayLoop = (
@@ -284,6 +291,8 @@ const createDelayFx = (item: FxOf<'delay'>, rate: number): BufferFx => {
   const pingPong = item.pingPong ?? false;
   return {
     tailFrames: fb === 0 ? delaySamp : Infinity,
+    frameWeight: 2,
+    modulated: false,
     apply: (buf, channels, startFrame) =>
       runDelayLoop(buf, channels, mix, delaySamp, fb, dampAlpha, pingPong, startFrame),
   };
@@ -341,7 +350,12 @@ const createShimmerFx = (item: FxOf<'shimmer'>, rate: number): BufferFx => {
   };
   // Without feedback, the oldest interpolated tap traverses just one tank delay.
   const feedforwardTail = win + SHIFT_TAP_OFFSET + Math.max(tankFramesL, tankFramesR);
-  return { tailFrames: fb === 0 ? feedforwardTail : Infinity, apply };
+  return {
+    tailFrames: fb === 0 ? feedforwardTail : Infinity,
+    frameWeight: 4,
+    modulated: true,
+    apply,
+  };
 };
 
 const buildFxNode = (item: VoiceFxItem, rate: number): BufferFx => {
@@ -368,6 +382,7 @@ const applyFrameStageToBuffer = (
 interface VoiceFxRack {
   readonly applyEqAndDrive: (lr: Float64Array) => void;
   readonly tailFrames: number;
+  readonly bufferWork: (start: number, end: number) => number;
   readonly applyStereoFx: (buf: Float64Array, channels: 1 | 2, startFrame: number) => void;
   readonly applyAll: (buf: Float64Array, channels: 1 | 2) => void;
 }
@@ -384,6 +399,13 @@ export const createVoiceFxRack = (
     .filter((item) => item.mix > 0)
     .map((item) => buildFxNode(item, rate));
   const tailFrames = fxChain.reduce((frames, node) => frames + node.tailFrames, 0);
+  // Each active node traverses the entire clipped voice span. Modulated nodes
+  // also replay the phase recurrence from frame zero, even for sparse events.
+  const bufferWork = (start: number, end: number): number =>
+    fxChain.reduce(
+      (work, node) => work + (end - start) * node.frameWeight + (node.modulated ? start : 0),
+      0,
+    );
   const applyEqAndDrive = (lr: Float64Array): void => {
     for (let b = 0; b < eqBands.length; b += 1) eqBands[b]!(lr);
     if (driveStage) driveStage(lr);
@@ -397,5 +419,5 @@ export const createVoiceFxRack = (
       applyFrameStageToBuffer(buf, channels, applyEqAndDrive);
     applyStereoFx(buf, channels, 0);
   };
-  return { applyEqAndDrive, tailFrames, applyStereoFx, applyAll };
+  return { applyEqAndDrive, tailFrames, bufferWork, applyStereoFx, applyAll };
 };

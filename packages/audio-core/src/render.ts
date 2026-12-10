@@ -11,6 +11,7 @@ import {
   createPitchDrift,
   sampleCircularDrift,
 } from './mod';
+import { createVoicePassResolver, planVoiceBuffers, type VoicePlan } from './plan';
 import { resolveDriftSeed } from './random';
 import { readRecipe } from './read';
 import { schedule, type Event } from './schedule';
@@ -201,36 +202,6 @@ interface VoiceBuffer {
   readonly pcm: Float64Array;
 }
 
-interface VoicePlan {
-  readonly events: readonly Event[];
-  readonly start: number;
-  readonly end: number;
-  readonly fx: ReturnType<typeof createVoiceFxRack> | undefined;
-}
-
-const planVoiceBuffers = (
-  events: Iterable<Event>,
-  rate: number,
-  totalFrames: number,
-): ReadonlyMap<string, VoicePlan> => {
-  const groups = new Map<string, Event[]>();
-  for (const event of events) {
-    const group = groups.get(event.voice.id);
-    if (group) group.push(event);
-    else groups.set(event.voice.id, [event]);
-  }
-  const plans = new Map<string, VoicePlan>();
-  for (const [id, group] of groups) {
-    const { fx } = group[0]!.voice;
-    const rack = fx?.length ? createVoiceFxRack({ fx }, rate) : undefined;
-    const start = Math.min(...group.map((event) => event.start));
-    const dryEnd = Math.max(...group.map((event) => event.start + event.frames));
-    const end = Math.min(totalFrames, dryEnd + (rack?.tailFrames ?? 0));
-    plans.set(id, { start, end, events: group, fx: rack });
-  }
-  return plans;
-};
-
 const renderEventIntoVoice = (
   event: Event,
   rate: number,
@@ -266,18 +237,13 @@ const renderEventIntoVoice = (
 
 const resolveVoiceDucking = (
   plan: VoicePlan,
-  plans: ReadonlyMap<string, VoicePlan>,
-  renderVoice: (id: string) => VoiceBuffer,
+  trigger: VoiceBuffer | undefined,
   channels: 1 | 2,
   rate: number,
 ) => {
   const duck = plan.events[0]!.voice.duck;
-  if (!duck || duck.amount === 0) return undefined;
-  const triggerPlan = plans.get(duck.by);
-  if (!triggerPlan) return undefined;
-  const start = Math.max(plan.start, triggerPlan.start);
-  if (start >= plan.end) return undefined;
-  const trigger = renderVoice(duck.by);
+  if (!duck || !trigger) return undefined;
+  const start = Math.max(plan.start, trigger.start);
   const envelope = computeDuckEnvelope(
     trigger.pcm,
     channels,
@@ -289,17 +255,6 @@ const resolveVoiceDucking = (
   return { envelope, offset: (start - plan.start) * channels, amount: duck.amount };
 };
 
-const planVoiceStorage = (plans: ReadonlyMap<string, VoicePlan>, channels: 1 | 2) => {
-  const triggerIds = new Set<string>();
-  let scratchSamples = 0;
-  for (const { start, end, events } of plans.values()) {
-    scratchSamples = Math.max(scratchSamples, (end - start) * channels);
-    const duck = events[0]!.voice.duck;
-    if (duck && duck.amount > 0) triggerIds.add(duck.by);
-  }
-  return { scratchSamples, triggerIds };
-};
-
 const createVoiceRenderer = (
   plans: ReadonlyMap<string, VoicePlan>,
   driftSeeds: ReadonlyMap<string, number>,
@@ -308,21 +263,16 @@ const createVoiceRenderer = (
   totalFrames: number,
   loopFrames: number | undefined,
 ): ((id: string) => VoiceBuffer) => {
-  const { scratchSamples, triggerIds } = planVoiceStorage(plans, channels);
+  const scratchSamples = Math.max(
+    0,
+    ...Array.from(plans.values(), ({ start, end }) => (end - start) * channels),
+  );
   const scratch = new Float64Array(scratchSamples);
-  const cached = new Map<string, VoiceBuffer>();
-  // Cap retained trigger PCM at four output tracks. Uncached triggers can be rendered again.
-  let cacheSamplesLeft = 4 * totalFrames * channels;
-
-  const renderVoice = (id: string): VoiceBuffer => {
-    const saved = cached.get(id);
-    if (saved) return saved;
-    const plan = plans.get(id)!;
-    // Resolve the trigger before taking scratch space for this voice.
-    const duck = resolveVoiceDucking(plan, plans, renderVoice, channels, rate);
+  return createVoicePassResolver<VoiceBuffer>(plans, totalFrames, (plan, trigger, retain) => {
+    // Compute the envelope before overwriting the trigger's potentially shared scratch.
+    const duck = resolveVoiceDucking(plan, trigger, channels, rate);
     const { start, end, events, fx } = plan;
     const samples = (end - start) * channels;
-    const retain = triggerIds.has(id) && samples <= cacheSamplesLeft;
     const pcm = retain ? new Float64Array(samples) : scratch.subarray(0, samples);
     if (!retain) pcm.fill(0);
     const buffer = { start, pcm };
@@ -334,18 +284,13 @@ const createVoiceRenderer = (
         totalFrames,
         loopFrames,
         buffer,
-        driftSeeds.get(id)!,
+        driftSeeds.get(event.voice.id)!,
       );
     }
     fx?.applyStereoFx(pcm, channels, start);
     if (duck) applyDuckEnvelope(pcm.subarray(duck.offset), channels, duck.envelope, duck.amount);
-    if (retain) {
-      cacheSamplesLeft -= samples;
-      cached.set(id, buffer);
-    }
     return buffer;
-  };
-  return renderVoice;
+  });
 };
 
 const assertFiniteSamples = (pcm: Float64Array): void => {
