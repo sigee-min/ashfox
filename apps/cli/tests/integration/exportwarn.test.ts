@@ -23,7 +23,8 @@ import {
   type ResolvedBuildEntry,
 } from '../../../../packages/asset-build/src/node/bundleCache';
 import { createDiskCache } from '../../../../packages/asset-build/src/node/diskCache';
-import type { PlannedEntry } from '../../../../packages/asset-build/src/node/entryPlan';
+import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
+import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
 
 // Regression (#R2-21): export validation findings become build warnings and survive the disk cache.
 // Sequential builds keep the planned path in-process, so the delivery hook below reaches it.
@@ -296,9 +297,7 @@ const assertStructureDelivery = async (
   }
 };
 
-const runEndToEnd = async (): Promise<void> => {
-  const cfg = writeWorkspace(path.join(temp, 'workspace'));
-  const snapshot = readSnapshot(cfg);
+const runEndToEnd = async (snapshot: ReturnType<typeof readSnapshot>): Promise<void> => {
   await assertStructureDelivery(snapshot);
   const hook = injectExportWarning();
   try {
@@ -319,6 +318,39 @@ const runEndToEnd = async (): Promise<void> => {
   } finally {
     hook.restore();
   }
+};
+
+// Use the real model worker record: model caches require package interfaces, cue
+// summaries and export lineage in addition to the target diagnostics under test.
+const assertWarningCacheRoundTrip = async (
+  snapshot: ReturnType<typeof readSnapshot>,
+  diagnostics: deliveryContract.DeliveryArtifacts['diagnostics'],
+): Promise<void> => {
+  const cache = createDiskCache(temp, 'exportwarn-test');
+  const plan = planWorkspaceExecution(snapshot, cache);
+  const entry = plan.entries.find((item) => item.kind === 'model');
+  assert.ok(entry);
+  const targets = [{ name: 'crate', format: 'glb' as const, directory: 'dist/crate' }];
+  const reply = await executeWorkerTask({
+    kind: 'build-model',
+    configuration: entry.subConfigJson,
+    files: entry.files,
+    targets,
+  });
+  assert.ok(reply.kind === 'build-entry' && reply.productKind === 'model');
+  const resolved: ResolvedBuildEntry = {
+    entry,
+    productKind: reply.productKind,
+    metadata: reply.metadata,
+    pkgInterfaces: reply.pkgInterfaces,
+    cueSummary: reply.cueSummary,
+    targets: reply.targets.map((target) => ({ ...target, diagnostics })),
+  };
+  // A warm cache hit must report the same warnings as the cold build that wrote it.
+  writeCachedBuildEntry(resolved, targets, cache);
+  const hit = readCachedBuildEntry(entry, targets, cache);
+  assert.ok(hit, 'cache hit expected');
+  assert.deepEqual(hit.targets[0]!.diagnostics, diagnostics);
 };
 
 const run = async (): Promise<void> => {
@@ -363,28 +395,9 @@ const run = async (): Promise<void> => {
   );
   assert.equal(clean.diagnostics, undefined);
 
-  // A warm cache hit must report the same warnings as the cold build that wrote it.
-  const cache = createDiskCache(temp, 'exportwarn-test');
-  const entry = { kind: 'model', closureHash: 'abc123' } as unknown as PlannedEntry;
-  const targets = [{ name: 'crate', format: 'glb' as const, directory: 'dist/models' }];
-  const resolved: ResolvedBuildEntry = {
-    entry,
-    productKind: 'model',
-    metadata: { clips: [] },
-    targets: [
-      {
-        targetName: 'crate',
-        files: [{ path: 'crate.glb', bytes: new Uint8Array([1, 2, 3]) }],
-        diagnostics: collected.diagnostics,
-      },
-    ],
-  };
-  writeCachedBuildEntry(resolved, targets, cache);
-  const hit = readCachedBuildEntry(entry, targets, cache);
-  assert.ok(hit, 'cache hit expected');
-  assert.deepEqual(hit.targets[0]!.diagnostics, collected.diagnostics);
-
-  await runEndToEnd();
+  const snapshot = readSnapshot(writeWorkspace(path.join(temp, 'workspace')));
+  await assertWarningCacheRoundTrip(snapshot, collected.diagnostics);
+  await runEndToEnd(snapshot);
   console.log('exportwarn tests passed');
 };
 
