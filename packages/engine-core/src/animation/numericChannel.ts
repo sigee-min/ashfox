@@ -196,9 +196,9 @@ const toQuatCurve = (interp: TransformChannel['keys'][number]['interpolation']):
   return { kind: 'linear' };
 };
 
-const buildRotationQuatKeys = (channel: TransformChannel): readonly QuatKey[] | null => {
+const buildRotationQuatKeys = (keys: TransformChannel['keys']): readonly QuatKey[] | null => {
   const out: QuatKey[] = [];
-  for (const key of channel.keys) {
+  for (const key of keys) {
     let q: Quat | null = key.quaternion ? normalizeQuat(key.quaternion) : null;
     if (!q) {
       const euler = numericVector(key.value);
@@ -210,17 +210,45 @@ const buildRotationQuatKeys = (channel: TransformChannel): readonly QuatKey[] | 
   return out;
 };
 
-// Cache by the source key-list identity so replacement channels/keys prepare a new curve.
-// Weak keys do not retain otherwise discarded compiled products.
-const rotationCurves = new WeakMap<TransformChannel['keys'], QuatSampler | null>();
-const bakedRotationCurves = new WeakMap<BakedChannel['keys'], QuatSampler>();
+type RotationKeys = TransformChannel['keys'] | BakedChannel['keys'];
 
-const rotationCurve = (channel: TransformChannel): QuatSampler | null => {
-  const cached = rotationCurves.get(channel.keys);
+const isFrozenDataRecord = (value: object, prototype: object): boolean =>
+  Object.isFrozen(value) &&
+  Object.getPrototypeOf(value) === prototype &&
+  Reflect.ownKeys(value).every((name) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, name);
+    return descriptor !== undefined && Object.hasOwn(descriptor, 'value');
+  });
+
+// Readonly arrays in the public contract can still alias mutable keyframes or
+// tuples. Frozen accessors can also change their results, so only cache frozen
+// data records (including the numeric inputs used to prepare the curve).
+const isImmutableRotationKeys = (keys: RotationKeys): boolean =>
+  isFrozenDataRecord(keys, Array.prototype) &&
+  keys.every(
+    (key) =>
+      isFrozenDataRecord(key, Object.prototype) &&
+      isFrozenDataRecord(key.value, Array.prototype) &&
+      (!('quaternion' in key) ||
+        key.quaternion === undefined ||
+        isFrozenDataRecord(key.quaternion, Array.prototype)),
+  );
+
+// Weak keys do not retain otherwise discarded immutable compiled products.
+const rotationCurves = new WeakMap<TransformChannel['keys'], QuatSampler | null>();
+const bakedRotationCurves = new WeakMap<BakedChannel['keys'], QuatSampler | null>();
+
+const rotationCurve = <Keys extends RotationKeys>(
+  keys: Keys,
+  cache: WeakMap<Keys, QuatSampler | null>,
+  build: (keys: Keys) => readonly QuatKey[] | null,
+): QuatSampler | null => {
+  const cached = cache.get(keys);
   if (cached !== undefined) return cached;
-  const keys = buildRotationQuatKeys(channel);
-  const prepared = keys?.length ? prepareQuatCurve(keys) : null;
-  rotationCurves.set(channel.keys, prepared);
+  const immutable = isImmutableRotationKeys(keys);
+  const rotationKeys = build(keys);
+  const prepared = rotationKeys?.length ? prepareQuatCurve(rotationKeys) : null;
+  if (immutable) cache.set(keys, prepared);
   return prepared;
 };
 
@@ -235,7 +263,7 @@ export const sampleComposedQuaternionChannel = (
 ): Quat | null => {
   if (channel.property !== 'rotation' || !Number.isFinite(timeSeconds)) return null;
   if (restEulerDeg.some((c) => !Number.isFinite(c))) return null;
-  const sample = rotationCurve(channel);
+  const sample = rotationCurve(channel.keys, rotationCurves, buildRotationQuatKeys);
   return sample ? mulQuat(quatFromEulerXyzDeg(restEulerDeg), sample(timeSeconds)) : null;
 };
 
@@ -248,8 +276,8 @@ const bakedVec3Keys = (channel: BakedChannel): readonly NumericKey[] =>
       interpolation: key.interpolation,
     }));
 
-const bakedQuatKeys = (channel: BakedChannel): readonly QuatKey[] =>
-  channel.keys.map((key) => ({
+const bakedQuatKeys = (keys: BakedChannel['keys']): readonly QuatKey[] =>
+  keys.map((key) => ({
     time: key.time,
     quat: normalizeQuat(key.value as Quat),
     curve: toQuatCurve(key.interpolation),
@@ -272,10 +300,6 @@ export const sampleBakedQuatChannel = (
   fallback: Quat = IDENTITY_QUAT,
 ): Quat => {
   if (!channel || channel.keys.length === 0 || !Number.isFinite(timeSeconds)) return fallback;
-  let sample = bakedRotationCurves.get(channel.keys);
-  if (!sample) {
-    sample = prepareQuatCurve(bakedQuatKeys(channel));
-    bakedRotationCurves.set(channel.keys, sample);
-  }
-  return sample(timeSeconds);
+  const sample = rotationCurve(channel.keys, bakedRotationCurves, bakedQuatKeys);
+  return sample ? sample(timeSeconds) : fallback;
 };

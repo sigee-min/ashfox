@@ -14,12 +14,15 @@ import {
   rotateVec3ByQuat,
   slerpQuat,
 } from '../../src/animation/quat';
-import type { ClipSpec, CurveSpec, Quat } from '../../src/animation/contract';
+import type { BakedChannel, ClipSpec, CurveSpec, Quat } from '../../src/animation/contract';
 import type { Vec3 } from '../../src/model/identity';
 import type { TransformChannel } from '../../src/model';
 import { scale3, sub3 } from '../../src/math/vec3';
 import { prepareLayerEvaluator, evaluateLayerStack } from '../../src/animation/layers';
-import { sampleComposedQuaternionChannel } from '../../src/animation/numericChannel';
+import {
+  sampleBakedQuatChannel,
+  sampleComposedQuaternionChannel,
+} from '../../src/animation/numericChannel';
 import { evaluateBreath, evaluateFlap, evaluatePeriodicSimplex } from '../../src/animation/wave';
 
 // 1. Fritsch-Carlson monotone cubic: zero hold-overshoot
@@ -273,7 +276,7 @@ assert.deepEqual(prepareQuatCurve([])(0.5), IDENTITY_QUAT);
 assert.ok(quatAngleDeg(prepareQuatCurve([unevenKeys[2]!])(100), unevenKeys[2]!.quat) < 1e-5);
 
 // Preparation owns all source reads. Authored tracks and pose rotations use the
-// same prepared evaluator; lowered catmullrom channels cache by key-list identity.
+// same prepared evaluator; immutable lowered catmullrom channels cache by key-list identity.
 let trackReads = 0;
 let poseReads = 0;
 let channelReads = 0;
@@ -339,15 +342,25 @@ const channel: TransformChannel = {
   id: 'rotation',
   targetNodeId: 'track',
   property: 'rotation',
-  keys: inputKeys.map((k, i) => ({
-    id: `k${i}`,
-    timeSeconds: k.time,
-    interpolation: 'catmullrom',
-    get value(): Vec3 {
-      channelReads++;
-      return [k.angle, 0, 0];
-    },
-  })),
+  keys: Object.freeze(
+    inputKeys.map(
+      (k, i) =>
+        new Proxy(
+          Object.freeze({
+            id: `k${i}`,
+            timeSeconds: k.time,
+            interpolation: 'catmullrom',
+            value: Object.freeze([k.angle, 0, 0] as const),
+          }),
+          {
+            get(target, property, receiver) {
+              if (property === 'value') channelReads++;
+              return Reflect.get(target, property, receiver);
+            },
+          },
+        ),
+    ),
+  ),
 };
 assert.ok(sampleComposedQuaternionChannel(channel, 0));
 const channelReadsAfterPrepare = channelReads;
@@ -360,7 +373,73 @@ for (const time of [0.1, 0.25 - h, 0.25, 0.25 + h, 0.7, 1.25, 0.1]) {
   assert.ok(quatAngleDeg(sampleComposedQuaternionChannel(channel, time)!, target) < 1e-5);
 }
 assert.deepEqual([trackReads, poseReads], readsAfterPrepare, 'layer rotation preparation repeated');
-assert.equal(channelReads, channelReadsAfterPrepare, 'lowered rotation preparation repeated');
+assert.equal(channelReads, channelReadsAfterPrepare, 'immutable rotation preparation repeated');
+
+// Freezing the list alone does not seal the mutable keyframe contract.
+const mutableChannel: TransformChannel = {
+  ...channel,
+  keys: Object.freeze([
+    { id: 'start', timeSeconds: 0, value: [0, 0, 0], interpolation: 'linear' },
+    { id: 'end', timeSeconds: 1, value: [60, 0, 0], interpolation: 'linear' },
+  ]),
+};
+const [mutableStart, mutableEnd] = mutableChannel.keys;
+const assertChannelAngle = (source: TransformChannel, time: number, angle: number) =>
+  assert.ok(
+    quatAngleDeg(
+      sampleComposedQuaternionChannel(source, time)!,
+      quatFromEulerXyzDeg([angle, 0, 0]),
+    ) < 1e-5,
+  );
+assertChannelAngle(mutableChannel, 0.5, 30);
+mutableEnd!.value = [120, 0, 0];
+assertChannelAngle(mutableChannel, 0.5, 60);
+mutableEnd!.quaternion = quatFromEulerXyzDeg([80, 0, 0]);
+assertChannelAngle(mutableChannel, 0.5, 40);
+mutableEnd!.timeSeconds = 2;
+assertChannelAngle(mutableChannel, 0.5, 20);
+mutableStart!.interpolation = 'step';
+assertChannelAngle(mutableChannel, 0.5, 0);
+delete mutableEnd!.quaternion;
+mutableEnd!.value = [{ kind: 'molang', source: 'query.foo' }, 0, 0];
+assert.equal(sampleComposedQuaternionChannel(mutableChannel, 2), null);
+mutableEnd!.value = [40, 0, 0];
+assertChannelAngle(mutableChannel, 2, 40);
+
+// Frozen key records still cannot cache mutable tuples or accessors.
+const frozenKeyChannel = (key: TransformChannel['keys'][number]): TransformChannel => ({
+  ...channel,
+  keys: Object.freeze([Object.freeze(key)]),
+});
+const mutableValue: [number, number, number] = [10, 0, 0];
+const tupleChannel = frozenKeyChannel({ ...channel.keys[0]!, value: mutableValue });
+assertChannelAngle(tupleChannel, 0, 10);
+mutableValue[0] = 20;
+assertChannelAngle(tupleChannel, 0, 20);
+let getterAngle = 30;
+const getterChannel = frozenKeyChannel({
+  ...channel.keys[0]!,
+  get value(): Vec3 {
+    return Object.freeze([getterAngle, 0, 0] as const);
+  },
+});
+assertChannelAngle(getterChannel, 0, 30);
+getterAngle = 40;
+assertChannelAngle(getterChannel, 0, 40);
+
+const bakedValue: [number, number, number, number] = [0, 0, 0, 1];
+const quaternionChannel = frozenKeyChannel({ ...channel.keys[0]!, quaternion: bakedValue });
+const bakedChannel: BakedChannel = {
+  jointId: 'track',
+  property: 'rotation',
+  keys: Object.freeze([Object.freeze({ time: 0, value: bakedValue, interpolation: 'linear' })]),
+};
+assertChannelAngle(quaternionChannel, 0, 0);
+assert.ok(quatAngleDeg(sampleBakedQuatChannel(bakedChannel, 0), IDENTITY_QUAT) < 1e-5);
+bakedValue[0] = 1;
+bakedValue[3] = 0;
+assertChannelAngle(quaternionChannel, 0, 180);
+assert.ok(quatAngleDeg(sampleBakedQuatChannel(bakedChannel, 0), [1, 0, 0, 0]) < 1e-5);
 
 // Rest + base + override + additive composition
 const qRest = quatFromEulerXyzDeg([10, 0, 0]);
