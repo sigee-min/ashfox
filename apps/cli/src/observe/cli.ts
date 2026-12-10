@@ -130,7 +130,7 @@ const validateSourceArgs = (parsed: SourceArgs): void => {
     throw new BuildFailure('observe.arguments', 'Choose file or stdin', 2);
   if (!parsed.file && !parsed.stdin && !parsed.inputJson && process.stdin.isTTY)
     throw new BuildFailure('observe.arguments', 'Supply a file or pipe source to stdin', 2);
-  if (parsed.name && !useStdin)
+  if (parsed.name !== undefined && !useStdin)
     throw new BuildFailure('observe.arguments', '--name requires --stdin', 2);
   if (parsed.inputJson && parsed.stdin)
     throw new BuildFailure('observe.arguments', 'Choose --stdin or --input-json', 2);

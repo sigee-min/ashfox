@@ -93,6 +93,9 @@ const checkFlagDiagnostics = (workspace: string, directory: string, file: string
   for (const flagArgs of [['--stdin'], ['--input-json'], ['--name', 'test.ashfox']]) {
     assertCheckError([...flagArgs, ...flagArgs], 'observe.arguments', `Duplicate ${flagArgs[0]}`);
   }
+  for (const inputArgs of [[workspace], [directory], [file], ['--input-json']]) {
+    assertCheckError([...inputArgs, '--name', ''], 'observe.arguments', '--name requires --stdin');
+  }
   assertCheckError(
     [directory, '--no-cache'],
     'cli.arguments',
