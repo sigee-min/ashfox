@@ -1,4 +1,5 @@
 import { escapeHtml } from '@ashfox/internal-contracts';
+import { formatThumbAttrs } from '../../../../scripts/landing/viewer/thumbSpec.js';
 import { defaultLocale, localeRegistry } from '../locales.mjs';
 import { siteMessages } from '../messages.mjs';
 import { pageShell } from './shell.mjs';
@@ -55,13 +56,7 @@ const renderThumbImg = (entry, lang, eager = false) => {
   if (!src && !is3d) return `<span class="thumb-fallback">${escapeHtml(entry.domain)}</span>`;
   const loadingAttr = eager || is3d ? '' : ' loading="lazy"';
   const alt = escapeHtml(entry.name?.[lang] || entry.name?.en || entry.id);
-  const peakAttr =
-    is3d && entry.peakTimeSec !== undefined
-      ? ` data-thumb-peak="${escapeHtml(String(entry.peakTimeSec))}"`
-      : '';
-  const threeDAttrs = is3d
-    ? ` data-thumb-src="${escapeHtml(entry.outputHref)}" data-thumb-domain="${escapeHtml(entry.domain)}"${peakAttr}`
-    : '';
+  const threeDAttrs = is3d ? formatThumbAttrs(entry, escapeHtml) : '';
   const srcAttr = src ? ` src="${escapeHtml(src)}"` : ' data-thumb-pending="true"';
   return `<img class="${thumbClass(entry.domain)}"${srcAttr} alt="${alt}"${loadingAttr}${threeDAttrs}>`;
 };

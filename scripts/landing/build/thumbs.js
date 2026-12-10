@@ -11,6 +11,7 @@ const { SDK_TEXT_LOADERS } = require('../../shared/sdkLibrary');
 const { chromeLaunchArgs, findChromeExecutable } = require('../../shared/chrome');
 const { serveStaticFile } = require('../../shared/staticServer');
 const { catalogFileStem } = require('./compile');
+const { createThumbSpec } = require('../viewer/thumbSpec');
 
 const THUMB_DOMAINS = new Set(['model', 'structure', 'vfx', 'world']);
 
@@ -117,23 +118,16 @@ const launchThumbServer = ({ outDir, thumbDir, runtimeJs, shardHtmls, onShardDon
     }
   });
 
-const resolveThumbSrc = (entry) => {
-  if (typeof entry.outputHref === 'string' && entry.outputHref.length > 0) {
-    return entry.outputHref.split('?')[0];
-  }
-  throw new Error(`Missing outputHref for thumbnail entry ${entry.id}`);
-};
-
 const buildThumbItems = (catalog) =>
   catalog
     .filter((entry) => THUMB_DOMAINS.has(entry.domain))
-    .map((entry) => ({
-      id: entry.id,
-      domain: entry.domain,
-      src: resolveThumbSrc(entry),
-      ...(entry.peakTimeSec !== undefined ? { peakTimeSec: entry.peakTimeSec } : {}),
-      ...(entry.structures ? { structures: entry.structures } : {}),
-    }));
+    .map((entry) => {
+      const spec = createThumbSpec(entry, { stripQuery: true });
+      if (!spec.src) {
+        throw new Error(`Missing outputHref for thumbnail entry ${entry.id}`);
+      }
+      return { id: entry.id, ...spec };
+    });
 
 /**
  * Build-time PNG thumbnail renderer when ASHFOX_BUILD_THUMBS=1. Fails closed if Chrome

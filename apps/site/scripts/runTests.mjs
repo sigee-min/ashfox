@@ -11,6 +11,7 @@ const tests = [
   'studio.test.mjs',
   'stage3d.test.mjs',
   'stageAudio.test.mjs',
+  'thumbSpec.test.mjs',
   'check.mjs',
 ];
 
