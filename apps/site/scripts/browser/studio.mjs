@@ -53,12 +53,32 @@ const checkGenreSelect = async ({ w, q, qa, check }) => {
   check(range() === total, 'Clearing the genre did not restore the gallery');
 };
 
+const checkStudioPreviewLabels = async ({ d, q, until, check }) => {
+  const lang = d.documentElement.lang;
+  const catalog = JSON.parse(q('#asset-catalog-data').textContent);
+  const suffix = lang === 'ko' ? '인터랙티브 3D 미리 보기' : 'interactive 3D preview';
+  const host = q('[data-inspector-3d]');
+  for (const id of ['treasure_chest', 'wall_lantern']) {
+    openCard(q, id);
+    const title = catalog.find((entry) => entry.id === id).name[lang];
+    await until(
+      () =>
+        host.dataset.ready === 'true' &&
+        host.querySelector('canvas')?.getAttribute('aria-label') === `${title} ${suffix}`,
+      `Unexpected Studio preview accessible name after selecting ${title}`,
+      600,
+    );
+    check(q('[data-inspector-3d]') === host, 'Studio must reuse its existing preview host');
+  }
+};
+
 const runStudioChecks = async (ctx) => {
   const pageErrors = [];
   ctx.w.addEventListener('error', (event) => pageErrors.push(event.message || 'Runtime error'));
   ctx.w.addEventListener('unhandledrejection', (event) => pageErrors.push(String(event.reason)));
   const total = await checkGalleryAndFilters(ctx);
   await checkGalleryThumbnails(ctx);
+  await checkStudioPreviewLabels(ctx);
   await check2dStages(ctx);
   await checkAudioAndInspectorTabs(ctx);
   await checkDetailNavigation(ctx);
@@ -99,6 +119,7 @@ export const studioHarness = wrapHarness({
     ...studioStageHelpers,
     checkDetailNavigation,
     checkGenreSelect,
+    checkStudioPreviewLabels,
     runStudioChecks,
   },
   entry: 'runStudioChecks',

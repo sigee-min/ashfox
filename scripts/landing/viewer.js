@@ -12,6 +12,10 @@ import { createViewportHost } from './viewer/viewportHost.js';
 import { loadWorldFromManifestUrl } from '../../packages/render-core/src/worldLoader.ts';
 import { createWorldLifeController } from '../../library/sdk/three/adapters/v185/index.ts';
 import { mountAshfoxWorldWater } from '../../library/sdk/three/adapters/v185/index.ts';
+import {
+  previewLabel as defaultPreviewLabel,
+  previewAssetLabel as defaultPreviewAssetLabel,
+} from '../../apps/site/src/messages/en.json';
 
 const isWorldManifestUrl = (url) =>
   typeof url === 'string' && url.split('?')[0].endsWith('.world.json');
@@ -23,6 +27,18 @@ const siteCopy = (() => {
     return {};
   }
 })();
+
+// Both pages already render the localized asset title: the landing figure caption and
+// the Studio inspector heading (updated synchronously before the awaited viewer mount).
+const previewAriaLabel = (host) => {
+  const titleEl =
+    host.closest('[data-scene]')?.querySelector('figcaption strong') ??
+    host.closest('[data-studio-stage]')?.querySelector('[data-inspector-title]');
+  const title = titleEl?.textContent?.trim();
+  return title
+    ? (siteCopy.previewAssetLabel || defaultPreviewAssetLabel).replace('{title}', () => title)
+    : siteCopy.previewLabel || defaultPreviewLabel;
+};
 
 const createStudioController = (host, initialOptions = {}) => {
   const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)');
@@ -70,7 +86,7 @@ const createStudioController = (host, initialOptions = {}) => {
   };
 
   const vp = createViewportHost(host, {
-    ariaLabel: siteCopy.previewLabel || 'Interactive 3D model',
+    ariaLabel: previewAriaLabel(host),
     maxPixelRatio: resolveMaxDpr(currentDomain, initialOptions.maxPixelRatio),
     minIntervalMs: initialOptions.maxFps ? 1000 / initialOptions.maxFps : 0,
     canDraw: () => !contextLost && ready,
@@ -181,6 +197,7 @@ const createStudioController = (host, initialOptions = {}) => {
 
     currentSrc = src;
     currentDomain = domain;
+    vp.setAriaLabel(previewAriaLabel(host));
     pendingCameraMode = opts.cameraMode || (domain === 'world' ? 'fly' : 'orbit');
     clearCurrentModel();
     vp.setPixelRatio(
