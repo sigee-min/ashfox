@@ -1450,7 +1450,12 @@ namespace Ashfox.Runtime
         {
             string wireError = AshfoxGameWire.ManifestError(json);
             if (wireError != null) throw new FormatException("Game asset manifest: " + wireError);
-            Manifest = JsonUtility.FromJson<AshfoxManifest>(json);
+            var manifest = JsonUtility.FromJson<AshfoxManifest>(json);
+            var document = (Dictionary<string, object>)new AshfoxWorldWire.JsonCursor(json).ReadDocument();
+            var entries = (List<object>)document["assets"];
+            for (int i = 0; i < entries.Count; i++)
+                manifest.assets[i].armor = ReadArmor((Dictionary<string, object>)entries[i], manifest.assets[i].armor);
+            Manifest = manifest;
             _assets.Clear(); _crowdClips.Clear();
             foreach (var entry in Manifest.assets) { _assets[entry.id] = entry; IndexManifestCrowdClips(json, entry); }
             return Manifest;
@@ -1461,7 +1466,23 @@ namespace Ashfox.Runtime
             _manifestDir = Path.GetDirectoryName(full) ?? "";
             return LoadManifestFromJson(File.ReadAllText(full));
         }
-        public static AshfoxHooksDocument LoadHooksFromJson(string json) => JsonUtility.FromJson<AshfoxHooksDocument>(json);
+        private static AshfoxArmorMeta ReadArmor(Dictionary<string, object> document, AshfoxArmorMeta armor)
+        {
+            if (!document.TryGetValue("armor", out var declaration)) return null;
+            if (!(declaration is Dictionary<string, object> piece)
+                || !piece.TryGetValue("rig", out var rig) || !(rig is string rigId) || string.IsNullOrEmpty(rigId)
+                || !piece.TryGetValue("slot", out var slot) || !(slot is string slotId) || string.IsNullOrEmpty(slotId))
+                throw new FormatException("Malformed armor metadata: rig and slot must be nonempty strings.");
+            return armor ?? throw new FormatException("Declared armor metadata could not be deserialized.");
+        }
+
+        public static AshfoxHooksDocument LoadHooksFromJson(string json)
+        {
+            var document = (Dictionary<string, object>)new AshfoxWorldWire.JsonCursor(json).ReadDocument();
+            var hooks = JsonUtility.FromJson<AshfoxHooksDocument>(json);
+            hooks.armor = ReadArmor(document, hooks.armor);
+            return hooks;
+        }
         public static AshfoxVfxSpec LoadVfxSpecFromJson(string json) => JsonUtility.FromJson<AshfoxVfxSpec>(json);
         private string _manifestDir = "";
         public void RegisterVfxPrefab(string id, GameObject prefab)

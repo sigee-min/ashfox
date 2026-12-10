@@ -43,7 +43,7 @@ namespace Ashfox.Runtime
             _runtime = runtime; AssetId = assetId; Hooks = hooks;
             var entry = runtime != null ? runtime.GetAssetEntry(assetId) : null;
             Rig = (hooks?.rig != null && !string.IsNullOrEmpty(hooks.rig.contract)) ? hooks.rig : entry?.rig;
-            Armor = HasArmorMeta(hooks?.armor) ? hooks.armor : (HasArmorMeta(entry?.armor) ? entry.armor : null);
+            Armor = hooks?.armor ?? entry?.armor;
             if (hooks?.damageState != null && !string.IsNullOrEmpty(hooks.damageState.state)) DamageState = hooks.damageState.state;
             _animator = GetComponent<Animator>(); _lodGroup = GetComponent<LODGroup>();
             IndexHierarchy(); ValidateAnchors(hooks); AttachColliders(colliders);
@@ -201,16 +201,6 @@ namespace Ashfox.Runtime
             }
         }
 
-        private static bool HasArmorMeta(AshfoxArmorMeta meta) =>
-            meta != null && (!string.IsNullOrEmpty(meta.rig) || !string.IsNullOrEmpty(meta.slot) || meta.clearanceU != 0f || !string.IsNullOrEmpty(meta.setId));
-
-        private AshfoxArmorMeta ResolveEquipArmor(string assetId, AshfoxHooksDocument hooks)
-        {
-            if (HasArmorMeta(hooks?.armor)) return hooks.armor;
-            var entry = _runtime != null ? _runtime.GetAssetEntry(assetId) : null;
-            return HasArmorMeta(entry?.armor) ? entry.armor : null;
-        }
-
         private void ValidateArmorBinding(string socket, AshfoxArmorMeta childArmor)
         {
             if (childArmor == null) return;
@@ -229,18 +219,18 @@ namespace Ashfox.Runtime
             if (prefab == null) { if (_equipped.TryGetValue(socket, out var prevNull) && prevNull != null) { Destroy(prevNull.gameObject); _equipped.Remove(socket); } ApplyEquippedOffhandIk(); return null; }
             if (!_anchors.TryGetValue(socket, out var mount)) throw new System.ArgumentException($"Unknown socket {socket}: the rig declares no anchor or socket with that id.", nameof(socket));
             var hooks = string.IsNullOrEmpty(hooksJson) ? null : AshfoxRuntime.LoadHooksFromJson(hooksJson);
-            ValidateArmorBinding(socket, ResolveEquipArmor(assetId, hooks));
+            ValidateArmorBinding(socket, hooks?.armor ?? _runtime?.GetAssetEntry(assetId)?.armor);
             if (_equipped.TryGetValue(socket, out var prev) && prev != null) { Destroy(prev.gameObject); _equipped.Remove(socket); }
             var go = Instantiate(prefab, mount, false);
             var child = go.GetComponent<AshfoxAssetActor>() ?? go.AddComponent<AshfoxAssetActor>();
             child.Initialize(_runtime, assetId ?? socket, hooks, hooks?.colliders);
-            AlignGripToMount(child, go.transform, mount);
+            AlignGripToMount(child, go.transform);
             _equipped[socket] = child;
             ApplyEquippedOffhandIk();
             return child;
         }
 
-        private static void AlignGripToMount(AshfoxAssetActor child, Transform rootTr, Transform mount)
+        private static void AlignGripToMount(AshfoxAssetActor child, Transform rootTr)
         {
             rootTr.localPosition = Vector3.zero;
             rootTr.localRotation = Quaternion.identity;
@@ -249,10 +239,11 @@ namespace Ashfox.Runtime
             foreach (var key in AshfoxSdkTuning.EquipAlignmentAnchors)
                 if (child._anchors.TryGetValue(key, out var found) && found != null) { anchorTr = found; break; }
             if (anchorTr == null) return;
-            var relRot = Quaternion.Inverse(rootTr.rotation) * anchorTr.rotation;
-            var relPos = rootTr.InverseTransformPoint(anchorTr.position);
-            rootTr.localRotation = Quaternion.Inverse(relRot);
-            rootTr.localPosition = -(rootTr.localRotation * relPos);
+            var inverse = anchorTr.worldToLocalMatrix * rootTr.localToWorldMatrix;
+            Vector3 x = inverse.GetColumn(0), y = inverse.GetColumn(1), z = inverse.GetColumn(2);
+            rootTr.localPosition = inverse.GetColumn(3);
+            rootTr.localRotation = Quaternion.LookRotation(z, y);
+            rootTr.localScale = new Vector3(inverse.determinant < 0f ? -x.magnitude : x.magnitude, y.magnitude, z.magnitude);
         }
 
         private void ApplyEquippedOffhandIk()

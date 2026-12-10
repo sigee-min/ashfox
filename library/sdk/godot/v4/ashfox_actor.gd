@@ -108,30 +108,27 @@ func set_damage_state(state: String) -> void:
 		if not sfx_id.is_empty():
 			_runtime.configure_audio_player(sfx_id, _ensure_audio_player())
 
-func _resolve_equip_armor(equip_id: String, hooks_doc: Dictionary) -> Variant:
+func _equip_metadata(equip_id: String, hooks_doc: Dictionary) -> Dictionary:
 	if hooks_doc.has("armor"):
-		return hooks_doc.get("armor")
+		return hooks_doc
 	if _runtime != null and not equip_id.is_empty():
-		var entry := _runtime.get_asset_entry(equip_id)
-		if entry.has("armor"):
-			return entry.get("armor")
-	return null
+		return _runtime.get_asset_entry(equip_id)
+	return {}
 
-func _validate_equip_binding(socket: String, child_armor: Variant) -> Node3D:
+func _validate_equip_binding(socket: String, metadata: Dictionary) -> Node3D:
 	var mount := _resolve_socket_mount(socket)
 	if mount == null:
 		return null
-	if child_armor == null:
+	if not metadata.has("armor"):
 		return mount
+	var child_armor: Variant = metadata["armor"]
 	if typeof(child_armor) != TYPE_DICTIONARY:
 		push_error("Malformed armor metadata on socket %s: expected dictionary with rig and slot." % socket)
 		return null
 	var piece: Dictionary = child_armor
-	if piece.is_empty():
-		return mount
-	var piece_rig := str(piece.get("rig", ""))
-	var piece_slot := str(piece.get("slot", ""))
-	if piece_rig.is_empty() or piece_slot.is_empty():
+	var piece_rig: Variant = piece.get("rig")
+	var piece_slot: Variant = piece.get("slot")
+	if not (piece_rig is String and piece_slot is String) or piece_rig.is_empty() or piece_slot.is_empty():
 		push_error("Malformed armor metadata on socket %s: rig and slot must be nonempty strings." % socket)
 		return null
 	var host_contract := str(rig.get("contract", ""))
@@ -155,8 +152,7 @@ func equip(socket: String, scene_res: PackedScene, equip_id: String = "", hooks_
 			_equipped.erase(socket)
 		_apply_equipped_offhand_ik()
 		return null
-	var child_armor = _resolve_equip_armor(equip_id, hooks_doc)
-	var mount := _validate_equip_binding(socket, child_armor)
+	var mount := _validate_equip_binding(socket, _equip_metadata(equip_id, hooks_doc))
 	if mount == null:
 		return null
 	if _equipped.has(socket):

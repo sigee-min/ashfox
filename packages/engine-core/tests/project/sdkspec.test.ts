@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import * as THREE from 'three';
+import { alignEquipNodeToMount } from '../../../../library/sdk/three/core/armor';
 import {
   DEFAULT_WETNESS_STATE,
   EQUIP_ALIGNMENT_ANCHORS,
@@ -264,3 +266,75 @@ const csAlign = csTpl.slice(
 );
 assert.doesNotMatch(gdAlign, /"mount"|"grip"/);
 assert.doesNotMatch(csAlign, /"mount"|"grip"/);
+
+assert.match(gdActor, /if not metadata\.has\("armor"\):\s+return mount/);
+assert.match(gdActor, /piece_rig is String and piece_slot is String/);
+assert.doesNotMatch(gdActor, /if piece\.is_empty\(\):\s+return mount/);
+assert.match(
+  csRuntime,
+  /if \(!document\.TryGetValue\("armor", out var declaration\)\) return null;/,
+);
+assert.match(csRuntime, /!\(rig is string rigId\)/);
+assert.match(csRuntime, /!\(slot is string slotId\)/);
+assert.match(csRuntime, /hooks\.armor = ReadArmor\(document, hooks\.armor\)/);
+assert.match(csRuntime, /manifest\.assets\[i\]\.armor = ReadArmor/);
+assert.doesNotMatch(csActor, /HasArmorMeta/);
+
+// Check the generated Unity decomposition against Three and the socket's world matrix.
+assert.match(csAlign, /anchorTr\.worldToLocalMatrix \* rootTr\.localToWorldMatrix/);
+assert.match(csAlign, /localPosition = inverse\.GetColumn\(3\)/);
+assert.match(csAlign, /localRotation = Quaternion\.LookRotation\(z, y\)/);
+assert.match(
+  csAlign,
+  /localScale = new Vector3\(inverse\.determinant < 0f \? -x\.magnitude : x\.magnitude, y\.magnitude, z\.magnitude\)/,
+);
+const closeMatrix = (actual: THREE.Matrix4, expected: THREE.Matrix4) => {
+  for (const [i, value] of actual.elements.entries())
+    assert.ok(
+      Math.abs(value - expected.elements[i]!) < 1e-9,
+      `matrix element ${i}: ${value} vs ${expected.elements[i]}`,
+    );
+};
+for (const key of ['mount', 'grip', 'identity']) {
+  const socket = new THREE.Group(),
+    root = new THREE.Group(),
+    bone = new THREE.Group();
+  const anchor = new THREE.Group(),
+    decoy = new THREE.Group();
+  socket.position.set(4, -2, 7);
+  socket.rotation.set(0.1, 0.3, -0.4);
+  socket.scale.set(3, 2, 1);
+  socket.add(root);
+  root.add(bone, decoy);
+  bone.add(anchor);
+  bone.position.set(1, 2, -3);
+  bone.rotation.z = key === 'grip' ? 0.37 : Math.PI / 2;
+  bone.scale.set(2, key === 'grip' ? 2 : 3, 4);
+  anchor.position.set(2, 1, -1);
+  anchor.rotation.z = Math.PI / 2;
+  anchor.scale.x = -1;
+  decoy.position.set(9, 8, 7);
+  socket.updateMatrixWorld(true);
+  const inverse =
+    key === 'identity'
+      ? new THREE.Matrix4()
+      : anchor.matrixWorld.clone().invert().multiply(root.matrixWorld);
+  const axis = (i: number) => new THREE.Vector3().setFromMatrixColumn(inverse, i);
+  const unityRotation = new THREE.Matrix4().lookAt(axis(2), new THREE.Vector3(), axis(1));
+  const unity = new THREE.Matrix4().compose(
+    axis(3),
+    new THREE.Quaternion().setFromRotationMatrix(unityRotation),
+    new THREE.Vector3(
+      Math.sign(inverse.determinant()) * axis(0).length(),
+      axis(1).length(),
+      axis(2).length(),
+    ),
+  );
+  const anchors: Record<string, THREE.Object3D> = {};
+  if (key !== 'identity') anchors[key] = anchor;
+  if (key === 'mount') anchors.grip = decoy;
+  root.position.set(2, 3, 4);
+  alignEquipNodeToMount(root, anchors);
+  closeMatrix(root.matrix, unity);
+  closeMatrix(key === 'identity' ? root.matrixWorld : anchor.matrixWorld, socket.matrixWorld);
+}

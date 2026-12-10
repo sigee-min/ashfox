@@ -448,11 +448,47 @@ const testWorldStreamGeneration = async (sdk: ReturnType<typeof loadThreeSdk>): 
 
 const main = async (): Promise<void> => {
   const sdk = loadThreeSdk();
+  await testMalformedReplacement(sdk);
   await testEquipGenerationRaces(sdk);
   await testDamageStateAndCollectAnchors(sdk);
   await testPrototypeSafeSockets(sdk);
   await testWorldStreamGeneration(sdk);
 };
+
+async function testMalformedReplacement(sdk: ReturnType<typeof loadThreeSdk>) {
+  const tpl = makeGuardScene(['main_hand'], 'host');
+  let metadata: Record<string, unknown> = {};
+  const host = sdk.createActorInstance(
+    'host',
+    { template: tpl, root: tpl.scene },
+    MANIFEST.assets[0],
+    undefined,
+    makeActorCtx(
+      async () => ({ template: tpl, root: tpl.scene }),
+      () => {},
+      async (id) => {
+        const child = makeChildActor(sdk, id).actor;
+        child.root.userData.ashfox = metadata;
+        return child;
+      },
+    ),
+  );
+  const original = await host.equip('main_hand', 'weapon.sword');
+  assert.ok(original);
+  const mount = host.anchors.main_hand!;
+  for (const armor of [null, {}, { rig: 5, slot: 'main_hand' }, { rig: 'BipedRig', slot: false }]) {
+    metadata = { armor };
+    await assert.rejects(host.equip('main_hand', 'weapon.sword'), {
+      code: 'equip.malformed-armor',
+    });
+    assert.equal(original.root.parent, mount);
+    assert.deepEqual(
+      mount.children.map((child) => child.uuid),
+      [original.root.uuid],
+    );
+  }
+  host.dispose();
+}
 
 const pending = main();
 const g = globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] };
