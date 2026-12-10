@@ -71,7 +71,7 @@ const writeWorkspace = (dir: string) => {
         makePkg('vfx', 'assets/vfx', 'dist/arcane_shockwave.ashfox', 'arcane_shockwave'),
       ],
       include: ['assets/**/*.ashfox'],
-      ignore: ['scratch/**'],
+      ignore: ['scratch/**', '.*', 'assets/sprites/*'],
       build: { directory: 'build' },
       exports: [
         {
@@ -92,6 +92,64 @@ const writeGeneratedOutputs = (dir: string): void => {
   fs.writeFileSync(path.join(dir, 'build/nested/artifact.bin'), 'bytes');
   fs.writeFileSync(path.join(dir, 'generated/sprites/arcane_ingot/out.png'), 'png');
   fs.writeFileSync(path.join(dir, 'scratch/ignored.ashfox'), 'ashfox 1\n');
+  fs.writeFileSync(path.join(dir, 'assets/sprites/ignored.txt'), 'ignored file\n');
+};
+
+const verifyConfigAndNewDirWatch = async (
+  temp: string,
+  configPath: string,
+  session: Awaited<ReturnType<typeof startDevSession>>,
+  afterDistRevision: number,
+): Promise<void> => {
+  // Finding 1: Editing .ashfoxworkspace when ignore includes ".*" must still reconcile and evaluate.
+  const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
+    ignore: string[];
+    packages: ReturnType<typeof makePkg>[];
+  };
+  parsed.ignore.push('extra_ignored/**');
+  parsed.packages[0]!.manifest.entries.push({
+    name: 'extra_ingot',
+    path: 'extra/extra_ingot.ashfox',
+  });
+  fs.writeFileSync(configPath, JSON.stringify(parsed));
+
+  const afterConfigEdit = await waitForRevision(session.url, afterDistRevision);
+  assert.ok(afterConfigEdit.revision > afterDistRevision);
+
+  // Newly added subtree ignore from the edited config must be active immediately.
+  fs.mkdirSync(path.join(temp, 'extra_ignored'), { recursive: true });
+  fs.writeFileSync(path.join(temp, 'extra_ignored/out.txt'), 'ignored\n');
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal((await readState(session.url)).revision, afterConfigEdit.revision);
+
+  // Finding 2: Creating a directory matching non-subtree ignore must attach a watcher.
+  const extraDir = path.join(temp, 'assets/sprites/extra');
+  fs.mkdirSync(extraDir);
+  const afterDirCreate = await waitForRevision(session.url, afterConfigEdit.revision);
+
+  const extraSprite = path.join(extraDir, 'extra_ingot.ashfox');
+  const template = fs.readFileSync(
+    path.join(root, 'showcase/assets/sprites/arcane_ingot.ashfox'),
+    'utf8',
+  );
+  const beforeNewFileCompiles = session.stats().bundleCompiles;
+  fs.writeFileSync(extraSprite, template.replaceAll('arcane_ingot', 'extra_ingot'));
+  const afterNewFile = await waitForRevision(
+    session.url,
+    afterDirCreate.revision,
+    () => session.stats().bundleCompiles > beforeNewFileCompiles,
+  );
+  assert.equal(afterNewFile.ok, true);
+  assert.equal(session.stats().bundleCompiles, beforeNewFileCompiles + 1);
+
+  edit(extraSprite, 'seed = 31;', 'seed = 33;');
+  const afterNewFileEdit = await waitForRevision(
+    session.url,
+    afterNewFile.revision,
+    () => session.stats().bundleCompiles > beforeNewFileCompiles + 1,
+  );
+  assert.equal(afterNewFileEdit.ok, true);
+  assert.equal(session.stats().bundleCompiles, beforeNewFileCompiles + 2);
 };
 
 const main = async (): Promise<void> => {
@@ -136,6 +194,8 @@ const main = async (): Promise<void> => {
     );
     assert.equal(afterDistEdit.ok, true);
     assert.deepEqual(session.stats(), { viewCompiles: 2, bundleCompiles: 3 });
+
+    await verifyConfigAndNewDirWatch(temp, files.config, session, afterDistEdit.revision);
   } finally {
     await session.close();
     controller.abort();

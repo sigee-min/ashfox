@@ -2,55 +2,25 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   BuildFailure,
+  DEFAULT_WORKSPACE_EXCLUSIONS,
+  WORKSPACE_CONFIG_FILES,
+  isExcludedWorkspaceSubtree,
+  isIgnoredWorkspaceEvent,
+  isWorkspaceConfigFile,
   loadWorkspaceConfig,
   readSnapshot,
-  type Snapshot,
+  workspaceExclusionsFromConfig,
+  type WorkspaceExclusions,
 } from '@ashfox/asset-build';
-import { matchDirectoryPattern } from '@ashfox/engine-core';
 import { createDevEvaluator, type DevCompileStats } from './evaluate';
 import { startDevServer, type DevServerHandle } from './server';
 
-const BASE_EXCLUDED_PREFIXES = ['.git', 'node_modules', '.ashfox', '.ashfox-cache'] as const;
-const WORKSPACE_CONFIG_FILES = ['.ashfoxworkspace', '.ashfoxworkspace.mjs'] as const;
 const DEBOUNCE_MS = 80;
-
-interface WatchExclusions {
-  readonly prefixes: readonly string[];
-  readonly ignore: readonly string[];
-}
 
 interface WatchScope {
   readonly root: string;
-  readonly exclusions: WatchExclusions;
+  readonly exclusions: WorkspaceExclusions;
 }
-
-const DEFAULT_EXCLUSIONS: WatchExclusions = {
-  prefixes: BASE_EXCLUDED_PREFIXES,
-  ignore: [],
-};
-
-const exclusionsFromConfig = (config: Snapshot['config']): WatchExclusions => ({
-  prefixes: [
-    ...BASE_EXCLUDED_PREFIXES,
-    config.build.directory,
-    ...config.exports.map((e) => e.directory),
-    ...(config.packs ?? []).map((p) => p.directory),
-  ],
-  ignore: config.ignore,
-});
-
-const matchesPrefix = (relPath: string, prefixes: readonly string[]): boolean =>
-  prefixes.some((prefix) => relPath === prefix || relPath.startsWith(prefix + '/'));
-
-const matchesIgnoreDir = (relPath: string, ignore: readonly string[]): boolean =>
-  ignore.some((glob) => glob.endsWith('/**') && matchDirectoryPattern(relPath, glob.slice(0, -3)));
-
-const isExcludedDirectory = (relPath: string, exclusions: WatchExclusions): boolean =>
-  matchesPrefix(relPath, exclusions.prefixes) || matchesIgnoreDir(relPath, exclusions.ignore);
-
-const isExcludedEventPath = (relPath: string, exclusions: WatchExclusions): boolean =>
-  isExcludedDirectory(relPath, exclusions) ||
-  exclusions.ignore.some((glob) => matchDirectoryPattern(relPath, glob));
 
 const toRootRelativePath = (dirRel: string, filename: string | null): string | null => {
   if (!filename) return null;
@@ -83,7 +53,10 @@ const readWatchDir = (dir: string): fs.Dirent[] | undefined => {
   }
 };
 
-const collectWatchDirs = (rootDir: string, exclusions: WatchExclusions): Map<string, string> => {
+const collectWatchDirs = (
+  rootDir: string,
+  exclusions: WorkspaceExclusions,
+): Map<string, string> => {
   const dirs = new Map<string, string>();
   const stack: { dir: string; rel: string }[] = [{ dir: rootDir, rel: '' }];
   while (stack.length > 0) {
@@ -94,7 +67,7 @@ const collectWatchDirs = (rootDir: string, exclusions: WatchExclusions): Map<str
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const childRel = rel ? `${rel}/${entry.name}` : entry.name;
-      if (isExcludedDirectory(childRel, exclusions)) continue;
+      if (isExcludedWorkspaceSubtree(childRel, exclusions)) continue;
       stack.push({ dir: path.join(dir, entry.name), rel: childRel });
     }
   }
@@ -156,7 +129,7 @@ const attachDirWatcher = (
 
 const syncDirectoryWatchers = (
   watchRoot: string,
-  exclusions: WatchExclusions,
+  exclusions: WorkspaceExclusions,
   watchers: Map<string, fs.FSWatcher>,
   onFsEvent: (relPath: string | null) => void,
   strict: boolean,
@@ -174,7 +147,7 @@ const syncDirectoryWatchers = (
 
 const reconcileWatchers = (
   watchRoot: string,
-  exclusions: WatchExclusions,
+  exclusions: WorkspaceExclusions,
   watchers: Map<string, fs.FSWatcher>,
   onFsEvent: (relPath: string | null) => void,
 ): void => {
@@ -207,20 +180,18 @@ const tryResolveWatchScope = (resolvedInput: string): WatchScope | undefined => 
       const configFile = findWorkspaceConfigInDir(resolvedInput);
       if (!configFile) return undefined;
       const { root, config } = loadWorkspaceConfig(configFile);
-      return { root, exclusions: exclusionsFromConfig(config) };
+      return { root, exclusions: workspaceExclusionsFromConfig(config) };
     }
     const base = path.basename(resolvedInput);
-    const configFile = WORKSPACE_CONFIG_FILES.includes(
-      base as (typeof WORKSPACE_CONFIG_FILES)[number],
-    )
+    const configFile = isWorkspaceConfigFile(base)
       ? resolvedInput
       : findAncestorWorkspaceConfig(path.dirname(resolvedInput));
     if (configFile) {
       const { root, config } = loadWorkspaceConfig(configFile);
-      return { root, exclusions: exclusionsFromConfig(config) };
+      return { root, exclusions: workspaceExclusionsFromConfig(config) };
     }
     const snapshot = readSnapshot(resolvedInput);
-    return { root: snapshot.root, exclusions: exclusionsFromConfig(snapshot.config) };
+    return { root: snapshot.root, exclusions: workspaceExclusionsFromConfig(snapshot.config) };
   } catch {
     return undefined;
   }
@@ -232,7 +203,21 @@ const resolveWatchScope = (resolvedInput: string): WatchScope => {
   const root = fs.statSync(resolvedInput).isDirectory()
     ? resolvedInput
     : path.dirname(findAncestorWorkspaceConfig(path.dirname(resolvedInput)) ?? resolvedInput);
-  return { root, exclusions: DEFAULT_EXCLUSIONS };
+  return { root, exclusions: DEFAULT_WORKSPACE_EXCLUSIONS };
+};
+
+const isDirectoryEvent = (
+  watchRoot: string,
+  relPath: string,
+  watchers: ReadonlyMap<string, fs.FSWatcher>,
+): boolean => {
+  const absPath = path.join(watchRoot, relPath);
+  if (watchers.has(absPath)) return true;
+  try {
+    return fs.lstatSync(absPath).isDirectory();
+  } catch {
+    return false;
+  }
 };
 
 const attachDirectoryWatchers = (
@@ -244,7 +229,12 @@ const attachDirectoryWatchers = (
   let exclusions = scope.exclusions;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const onFsEvent = (relPath: string | null): void => {
-    if (relPath !== null && isExcludedEventPath(relPath, exclusions)) return;
+    if (
+      relPath !== null &&
+      isIgnoredWorkspaceEvent(relPath, exclusions, isDirectoryEvent(scope.root, relPath, watchers))
+    ) {
+      return;
+    }
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       exclusions = tryResolveWatchScope(resolvedInput)?.exclusions ?? exclusions;
