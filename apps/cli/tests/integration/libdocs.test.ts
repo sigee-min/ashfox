@@ -435,21 +435,22 @@ const testAtomicEject = (temp: string): void => {
   const winner = fs.readFileSync(path.join(root, 'library/std/model/motion/humanoid/bow.ashfox'));
   const args = ['library', 'std', 'eject', 'model/weapon/bow', '--to', dir, '--json'];
   const preload = path.join(temp, 'eject-injection.cjs');
-  const hook = `
+  const installHook = (body: string) =>
+    fs.writeFileSync(
+      preload,
+      `
     const fs = require('node:fs');
     const write = fs.writeFileSync;
     fs.writeFileSync = (file, data, options) => {
       if (data !== ${JSON.stringify(source)}) return write(file, data, options);
-  `;
-  fs.writeFileSync(
-    preload,
-    hook +
-      `
-      write(file, data.slice(0, 17), options);
-      throw Object.assign(new Error('injected write failure'), { code: 'ENOSPC' });
+      ${body}
     };
   `,
-  );
+    );
+  installHook(`
+      write(file, data.slice(0, 17), options);
+      throw Object.assign(new Error('injected write failure'), { code: 'ENOSPC' });
+  `);
   const fail = (flags: string[]) => {
     const result = runCli([...args, ...flags], temp, ['--require', preload]);
     assert.notEqual(result.status, 0);
@@ -465,18 +466,13 @@ const testAtomicEject = (temp: string): void => {
   fs.unlinkSync(target);
 
   // Let a competing process publish while the first is preparing its bytes.
-  fs.writeFileSync(
-    preload,
-    hook +
-      `
+  installHook(`
       const result = require('node:child_process').spawnSync(process.execPath,
         process.argv.slice(1).map(arg => arg === 'model/weapon/bow' ? 'model/motion/humanoid/bow' : arg),
         { encoding: 'utf8', timeout: 60000 });
       require('node:assert/strict').equal(result.status, 0, result.stderr + result.stdout);
       return write(file, data, options);
-    };
-  `,
-  );
+  `);
   const collision = runCli(args, temp, ['--require', preload]);
   assert.equal(collision.status, 2, collision.stderr + collision.stdout);
   assert.equal(JSON.parse(collision.stdout).diagnostics[0].code, 'library.eject-exists');
