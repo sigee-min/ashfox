@@ -162,7 +162,7 @@ const expected = [
   { innerId: 'a_middle', outerId: 'z_outer' },
   { innerId: 'b_middle', outerId: 'a_middle' },
   { innerId: 'epsilon_inner', outerId: 'epsilon_outer' },
-  { innerId: 'near_volume_b', outerId: 'near_volume_a' },
+  { innerId: 'near_volume_a', outerId: 'near_volume_b' },
   { innerId: 'touching', outerId: 'a_middle' },
   { innerId: 'transparent_inner', outerId: 'z_outer' },
   { innerId: 'transparent_outer', outerId: 'a_middle' },
@@ -271,9 +271,8 @@ const pairwise = (cubes: readonly AxisCubeNode[]) => {
             candidate.node.parentId === inner.node.parentId &&
             candidate.node.id !== inner.node.id &&
             candidate.node.faces.up.textureId === 'solid' &&
-            candidate.volume >= inner.volume - EPSILON &&
-            (Math.abs(candidate.volume - inner.volume) > EPSILON ||
-              candidate.node.id < inner.node.id) &&
+            (candidate.volume > inner.volume ||
+              (candidate.volume === inner.volume && byId(candidate.node.id, inner.node.id) < 0)) &&
             candidate.min.every((low, axis) => low <= inner.min[axis]! + EPSILON) &&
             candidate.max.every((high, axis) => high >= inner.max[axis]! - EPSILON),
         )
@@ -385,6 +384,79 @@ assert.ok(clusteredReference.length > 200);
 assert.deepEqual(findFullyOccludedCubes(documentOf(clustered)), clusteredReference);
 assert.deepEqual(findFullyOccludedCubes(documentOf([...clustered].reverse())), clusteredReference);
 
+const assertAcyclic = (edges: readonly { innerId: string; outerId: string }[]): void => {
+  const next = new Map(edges.map(({ innerId, outerId }) => [innerId, outerId]));
+  for (const start of next.keys()) {
+    const seen = new Set<string>();
+    let current: string | undefined = start;
+    while (current !== undefined) {
+      assert.equal(seen.has(current), false, `occlusion cycle detected at ${current}`);
+      seen.add(current);
+      current = next.get(current);
+    }
+  }
+};
+
+const assertCluster = (
+  cubes: readonly [AxisCubeNode, AxisCubeNode, AxisCubeNode],
+  expectedSpecs: readonly string[],
+  survivorId: string,
+): void => {
+  const expectedEdges = expectedSpecs.map((spec) => {
+    const [innerId = '', outerId = ''] = spec.split('->');
+    return { innerId, outerId };
+  });
+  assertAcyclic(expectedEdges);
+  for (const i of [0, 1, 2] as const) {
+    for (const j of [0, 1, 2].filter((index) => index !== i)) {
+      const actual = findFullyOccludedCubes(documentOf([cubes[i]!, cubes[j]!, cubes[3 - i - j]!]));
+      assert.deepEqual(actual, expectedEdges);
+      assert.ok(!actual.some((edge) => edge.innerId === survivorId));
+    }
+  }
+};
+
+assertAcyclic(reference);
+assertAcyclic(clusteredReference);
+
+// Stepped-epsilon, exact-coincident, nested, and distinct-volume clusters stay acyclic and invariant.
+assertCluster(
+  [
+    cube('a', [0, 0, 0], [1, 1, 1]),
+    cube('b', [-0.375 * EPSILON, 0, 0], [1 + 0.375 * EPSILON, 1, 1]),
+    cube('c', [-0.75 * EPSILON, 0, 0], [1 + 0.75 * EPSILON, 1, 1]),
+  ],
+  ['a->b', 'b->c'],
+  'c',
+);
+assertCluster(
+  [
+    cube('z', [0, 0, 0], [2, 2, 2]),
+    cube('a', [0, 0, 0], [2, 2, 2]),
+    cube('m', [0, 0, 0], [2, 2, 2]),
+  ],
+  ['m->a', 'z->a'],
+  'a',
+);
+assertCluster(
+  [
+    cube('inner', [2, 2, 2], [3, 3, 3]),
+    cube('mid', [1, 1, 1], [4, 4, 4]),
+    cube('outer', [0, 0, 0], [5, 5, 5]),
+  ],
+  ['inner->mid', 'mid->outer'],
+  'outer',
+);
+assertCluster(
+  [
+    cube('small', [0, 0, 0], [1, 1, 1]),
+    cube('medium', [0, 0, 0], [1.5, 1, 1]),
+    cube('large', [0, 0, 0], [2, 1, 1]),
+  ],
+  ['medium->large', 'small->medium'],
+  'large',
+);
+
 // A transparent lowest-ID cube never wins, and no equal-volume cube may occlude a lower ID.
 assert.deepEqual(
   findFullyOccludedCubes(
@@ -395,6 +467,30 @@ assert.deepEqual(
     ]),
   ),
   [{ innerId: 'c', outerId: 'b' }],
+);
+
+// Structurally valid duplicate-ID entries are excluded so no self-edge or ID-collapse cycle occurs.
+const dupBase = documentOf([
+  cube('dup', [0, 0, 0], [1, 1, 1]),
+  cube('mid', [0, 0, 0], [2, 2, 2]),
+  cube('clear_inner', [10, 0, 0], [11, 1, 1]),
+  cube('clear_outer', [9, -1, -1], [12, 2, 2]),
+]);
+const duplicateIdDoc: ProjectDocument = {
+  ...dupBase,
+  scene: {
+    ...dupBase.scene,
+    nodes: { ...dupBase.scene.nodes, dup_outer: cube('dup', [0, 0, 0], [3, 3, 3]) },
+  },
+};
+const duplicateEdges = findFullyOccludedCubes(duplicateIdDoc);
+assertAcyclic(duplicateEdges);
+assert.deepEqual(duplicateEdges, [{ innerId: 'clear_inner', outerId: 'clear_outer' }]);
+const duplicateReport = validateProjectDocument(duplicateIdDoc);
+assert.equal(duplicateReport.valid, false);
+assert.deepEqual(
+  duplicateReport.findings.filter((f) => f.code === 'cube.fully_occluded').map((f) => f.entityIds),
+  [['clear_inner', 'clear_outer']],
 );
 
 console.log(
