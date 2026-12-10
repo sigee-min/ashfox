@@ -77,6 +77,7 @@ export const runBrowserCase = async ({ server, state }, testCase, caseIndex = 0,
   const [mode, width, reduced, missing, locale = '/'] = testCase;
   const fastLayout = isFastLayoutCase(testCase);
   state.testMode = mode;
+  state.viewportWidth = width;
   state.localePath = locale;
   state.missingModel = missing;
   state.fastLayout = fastLayout;

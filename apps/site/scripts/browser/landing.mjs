@@ -49,8 +49,37 @@ const checkSceneModel = async (ctx, domain) => {
   return { scene, host };
 };
 
+const checkSpriteGallery = async (ctx) => {
+  const { w, d, check } = ctx;
+  const sprites = await revealScene(ctx, 'sprite');
+  const images = [...sprites.querySelectorAll('.stage-sprites img')];
+  check(images.length === 6, 'Sprite gallery must show all six sprites');
+  for (const img of images) {
+    await ctx.until(() => img.complete && img.naturalWidth > 0, `Sprite ${img.alt} did not load`);
+    const rect = img.getBoundingClientRect();
+    const figure = img.closest('figure').getBoundingClientRect();
+    check(
+      rect.width > 0 &&
+        rect.height > 0 &&
+        rect.left >= figure.left &&
+        rect.right <= figure.right &&
+        rect.top >= figure.top &&
+        rect.bottom <= figure.bottom,
+      `Sprite ${img.alt} must fit inside its figure`,
+    );
+    check(
+      rect.left >= 0 && rect.right <= d.documentElement.clientWidth,
+      `Sprite ${img.alt} must fit inside the viewport width`,
+    );
+    check(
+      w.getComputedStyle(img).imageRendering === 'pixelated',
+      'Sprites must render with image-rendering: pixelated',
+    );
+  }
+};
+
 const checkStage = async (ctx) => {
-  const { w, d, q, check } = ctx;
+  const { d, q, check } = ctx;
   const order = [...d.querySelectorAll('[data-scene]')].map((scene) => scene.dataset.scene);
   check(order.join() === 'model,structure,world,vfx,sprite,sound', 'Scene order mismatch');
   check(!q('[data-stage-tab]') && !q('.how-agents'), 'Retired stage tabs or agent list present');
@@ -79,16 +108,7 @@ const checkStage = async (ctx) => {
   await checkSceneModel(ctx, 'world');
   await checkSceneModel(ctx, 'vfx');
 
-  const sprites = await revealScene(ctx, 'sprite');
-  const images = [...sprites.querySelectorAll('.stage-sprites img')];
-  check(images.length >= 4, 'Sprite gallery must show several sprites');
-  for (const img of images) {
-    await ctx.until(() => img.complete && img.naturalWidth > 0, `Sprite ${img.alt} did not load`);
-    check(
-      w.getComputedStyle(img).imageRendering === 'pixelated',
-      'Sprites must render with image-rendering: pixelated',
-    );
-  }
+  await checkSpriteGallery(ctx);
 
   const sound = await revealScene(ctx, 'sound');
   const play = sound.querySelector('[data-stage-audio]');
@@ -152,6 +172,7 @@ export const landingHarness = wrapHarness({
     ...landingLayoutHelpers,
     revealScene,
     checkSceneModel,
+    checkSpriteGallery,
     checkStage,
     checkHeroBackdrop,
     checkSectionsAndReveal,
