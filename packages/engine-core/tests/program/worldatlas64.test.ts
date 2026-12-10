@@ -68,7 +68,7 @@ const coldAtlasHashes = execFileSync(
       'const { createHash } = require("node:crypto");',
       'const { buildTerrainPbrAtlas } = require(process.argv[1]);',
       'const atlas = buildTerrainPbrAtlas();',
-      'const hashes = process.argv.slice(2).map(key => createHash("sha256").update(atlas[key]).digest("hex"));',
+      'const hashes = process.argv.slice(2).map(key => createHash("sha256").update(atlas[key].bytes).digest("hex"));',
       'process.stdout.write(JSON.stringify(hashes));',
     ].join('\n'),
     require.resolve('../../src/export/targets/gltf/world/worldAtlas'),
@@ -78,17 +78,19 @@ const coldAtlasHashes = execFileSync(
   ],
   { encoding: 'utf8' },
 );
-const hashes = [atlas.baseColorPng, atlas.metallicRoughnessPng, atlas.normalPng].map((data) =>
-  createHash('sha256').update(data).digest('hex'),
-);
+const hashes = [
+  atlas.baseColorPng.bytes,
+  atlas.metallicRoughnessPng.bytes,
+  atlas.normalPng.bytes,
+].map((data) => createHash('sha256').update(data).digest('hex'));
 assert.deepEqual(
   hashes,
   JSON.parse(coldAtlasHashes),
   'cold optimized atlas PNGs are byte-identical',
 );
-assert.ok(atlas.baseColorPng.byteLength > 8192);
-assert.ok(atlas.normalPng.byteLength > 8192);
-assert.ok(atlas.metallicRoughnessPng.byteLength > 4096);
+assert.ok(atlas.baseColorPng.bytes.byteLength > 8192);
+assert.ok(atlas.normalPng.bytes.byteLength > 8192);
+assert.ok(atlas.metallicRoughnessPng.bytes.byteLength > 4096);
 assert.equal(TERRAIN_ATLAS_TILES.includes('dirt'), true);
 assert.equal(TERRAIN_ATLAS_TILES.includes('dirt_path'), true);
 assert.equal(TERRAIN_ATLAS_TILES.includes('asphalt_road'), true);
@@ -106,7 +108,7 @@ for (const purged of ['prop_bark_top', 'prop_leaf_birch', 'prop_leaf_needle', 'p
   );
 }
 
-const decodedAtlas = decodePngBytesRgba(atlas.baseColorPng)!;
+const decodedAtlas = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
 const tileUvRect = (
   tile: (typeof TERRAIN_ATLAS_TILES)[number],
 ): readonly [number, number, number, number] => {
@@ -160,12 +162,12 @@ for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
   if (px !== TERRAIN_TILE_PX) {
     const rebuilt = buildTerrainPbrAtlas({ blocks: { tilePx: px } });
     assert.equal(
-      Buffer.compare(scaled.metallicRoughnessPng, rebuilt.metallicRoughnessPng),
+      Buffer.compare(scaled.metallicRoughnessPng.bytes, rebuilt.metallicRoughnessPng.bytes),
       0,
       `${px}px independently baked ORMH PNG bytes`,
     );
   }
-  const dec = decodePngBytesRgba(scaled.baseColorPng)!;
+  const dec = decodePngBytesRgba(scaled.baseColorPng.bytes)!;
   assert.deepEqual([dec.width, dec.height], [spec.width, spec.height]);
 }
 assert.deepEqual([SPEC.width, SPEC.height], [1024, 2048]);
@@ -177,9 +179,9 @@ const decoded = (png: Uint8Array): DecodedPngRgba => {
   return img;
 };
 const images = {
-  base: decoded(atlas.baseColorPng),
-  mr: decoded(atlas.metallicRoughnessPng),
-  normal: decoded(atlas.normalPng),
+  base: decoded(atlas.baseColorPng.bytes),
+  mr: decoded(atlas.metallicRoughnessPng.bytes),
+  normal: decoded(atlas.normalPng.bytes),
 };
 
 const innerTile = (img: DecodedPngRgba, slot: number, dx = 0, dy = 0): Uint8Array => {

@@ -159,7 +159,7 @@ const assertAoAndFeatureGates = (
   frostProd: ReturnType<typeof compileTestWorld>,
   bundle: Bundle,
 ): void => {
-  const lut = buildTerrainAoLutPng();
+  const lut = buildTerrainAoLutPng().bytes;
   assert.ok(lut.byteLength > 0 && aoQuadUv1(1)[0] > 0.9 && aoQuadUv1(0)[0] < 0.1, 'AO LUT ramp');
   for (const c of bundle.chunks) {
     const doc = parseGlbJson(c.glbBytes) as {

@@ -27,10 +27,9 @@ const buildWorldEntryProduct = async (
     prepared.world,
     Object.keys(parallelOptions).length > 0 ? parallelOptions : undefined,
   );
-  // Terrain textures may borrow process-wide lazy atlas buffers, which must remain
-  // readable by subsequent builds even after this reply leaves the worker.
+  // Protect only process-wide atlas buffers retained for subsequent builds.
   for (const texture of bundle.textures) {
-    markAsUntransferable(texture.bytes.buffer);
+    if (texture.ownership === 'retained') markAsUntransferable(texture.bytes.buffer);
   }
   const audit = evaluateWorldAudit(prepared.world, bundle);
   return {

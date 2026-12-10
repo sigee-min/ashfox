@@ -1,4 +1,5 @@
 import { createLazyValue } from '../../../../lazy';
+import type { WorldAtlasPng } from './atlasPng';
 import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
 import {
   LEAF_ATLAS_COLS,
@@ -16,13 +17,16 @@ import type { GltfImage, GltfSampler, GltfTexture } from '../contract';
 export type { LeafBlockSpecies };
 export { LEAF_SPECIES_IDS };
 
-const getLeafAtlasPng = createLazyValue<Uint8Array>(() => {
+const getLeafAtlasPng = createLazyValue<WorldAtlasPng>(() => {
   const atlas = buildLeafBlockAtlas();
-  return encodeCanonicalPng(createCanonicalTextureRaster(atlas.width, atlas.height, atlas.rgba));
+  return {
+    bytes: encodeCanonicalPng(createCanonicalTextureRaster(atlas.width, atlas.height, atlas.rgba)),
+    ownership: 'retained',
+  };
 });
 
 /** Cached 64x64 (4x4 of 16x16) pixel-art cutout leaf block atlas PNG (`chunks/textures/leaf_base.png`). */
-export const buildLeafAtlasPng = (): Uint8Array => getLeafAtlasPng();
+export const buildLeafAtlasPng = (): WorldAtlasPng => getLeafAtlasPng();
 
 const UV_EPS_U = 0.05 / LEAF_ATLAS_W;
 const UV_EPS_V = 0.05 / LEAF_ATLAS_H;

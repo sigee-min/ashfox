@@ -257,8 +257,8 @@ const run = async (): Promise<void> => {
 
   // Species bark layers live cleanly inside the 64-layer Terrain Texture2DArray with crisp contrast.
   const atlas = buildTerrainPbrAtlas();
-  const baseImg = decodePngBytesRgba(atlas.baseColorPng)!;
-  const normImg = decodePngBytesRgba(atlas.normalPng)!;
+  const baseImg = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
+  const normImg = decodePngBytesRgba(atlas.normalPng.bytes)!;
   for (const bark of ['arch_oak_log', 'arch_birch_log', 'arch_palm_log', 'arch_timber_frame']) {
     const slot = resolveAnyTileLayer(bark);
     assert.ok(isArchitectureAtlasLayer(slot), `${bark} slot ${slot} is architectural`);

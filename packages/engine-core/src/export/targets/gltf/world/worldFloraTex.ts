@@ -4,6 +4,7 @@ import { createLazyValue } from '../../../../lazy';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { compileDefaultFloraSprites } from './worldFloraDefaults';
+import type { WorldAtlasPng } from './atlasPng';
 
 export { FLORA_CELL_IDS, type FloraCellId };
 
@@ -115,16 +116,17 @@ const packFloraAtlasPng = (sprites: ReadonlyMap<FloraCellId, SpriteProduct>): Ui
   return encodeCanonicalPng(createCanonicalTextureRaster(FLORA_ATLAS_PX, FLORA_ATLAS_PX, rgba));
 };
 
-const getDefaultFloraAtlasPng = createLazyValue<Uint8Array>(() =>
-  packFloraAtlasPng(getDefaultFloraSprites()),
-);
+const getDefaultFloraAtlasPng = createLazyValue<WorldAtlasPng>(() => ({
+  bytes: packFloraAtlasPng(getDefaultFloraSprites()),
+  ownership: 'retained',
+}));
 
 /** Deterministic 512x512 RGBA native 64x64 SDF ground flora atlas (`chunks/textures/flora_base.png`). */
 export const buildFloraAtlasPng = (
   floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>,
-): Uint8Array =>
+): WorldAtlasPng =>
   floraSprites && floraSprites.size > 0
-    ? packFloraAtlasPng(floraSprites)
+    ? { bytes: packFloraAtlasPng(floraSprites), ownership: 'disposable' }
     : getDefaultFloraAtlasPng();
 
 const UV_EPS = 0.125 / FLORA_ATLAS_PX;

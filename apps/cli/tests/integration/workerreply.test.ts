@@ -10,7 +10,12 @@ import {
   evaluateSoundQuality,
   formatSoundGateFailure,
 } from '@ashfox/audio-core';
-import { buildStandaloneWorkspace, prepareWorldWorkspaceEntry } from '@ashfox/engine-core';
+import {
+  buildStandaloneWorkspace,
+  prepareWorldWorkspaceEntry,
+  type DirectoryFile,
+} from '@ashfox/engine-core';
+import type { Artifact } from '../../../../packages/asset-build/src/bundle/contract';
 import type { ResolvedBuildEntry } from '../../../../packages/asset-build/src/node/bundleCache';
 import type { PlannedEntry } from '../../../../packages/asset-build/src/node/entryPlan';
 import { entrySelectorKey } from '../../../../packages/asset-build/src/node/planLayout';
@@ -146,8 +151,13 @@ const assertOwnedTransfers = (): void => {
   assert.deepEqual(restored.map(digest), expected);
 };
 
-const fixture = (name: string, filePath: string, source: string) => {
-  const files = resolveStdLibraryFiles([{ path: filePath, source }]);
+const fixture = (
+  name: string,
+  filePath: string,
+  source: string,
+  additionalFiles: readonly DirectoryFile[] = [],
+) => {
+  const files = resolveStdLibraryFiles([{ path: filePath, source }, ...additionalFiles]);
   const { configJson: configuration } = buildStandaloneWorkspace({
     entries: [{ name, path: filePath }],
     filePaths: files.map((file) => file.path),
@@ -238,6 +248,47 @@ const chunkHashes = (value: Result) => {
   ]);
 };
 
+const WORLD_PNG_NAMES = [
+  'terrain_base',
+  'terrain_mr',
+  'terrain_normal',
+  'terrain_ao_lut',
+  'flora_base',
+  'leaf_base',
+];
+
+type WorldTask = Extract<WorkerTaskInput, { kind: 'build-world' }>;
+
+const assertWorldAtlasReplies = async (
+  probe: Probe,
+  task: WorldTask,
+  disposableNames: readonly string[],
+): Promise<void> => {
+  const localBytes = targetFiles(await executeWorkerTask(task));
+  // Reuse the worker: detaching cached atlas bytes corrupts later builds, whereas
+  // newly encoded PNGs must transfer on every build (including across multiple targets).
+  for (let run = 0; run < 2; run += 1) {
+    const { value, report } = await probe.run({ ...task, chunkWorkers: run === 0 ? 2 : 1 });
+    assert.equal(value.kind, 'build-world');
+    assertTargetReply(report, /\.(glb|bin)$/);
+    const textures = report.files.filter((f) => f.path.endsWith('.png'));
+    assert.equal(textures.length, WORLD_PNG_NAMES.length * task.targets.length);
+    for (const name of WORLD_PNG_NAMES) {
+      const path = `chunks/textures/${name}.png`;
+      const copies = textures.filter((f) => f.path === path);
+      assert.equal(copies.length, task.targets.length, path);
+      assert.ok(
+        copies.every((f) => f.transferred === disposableNames.includes(name)),
+        `${path} must be ${disposableNames.includes(name) ? 'transferred' : 'retained'}`,
+      );
+      const first: Artifact = value.targets[0]!.files.find((f) => f.path === path)!;
+      const second: Artifact = value.targets[1]!.files.find((f) => f.path === path)!;
+      assert.equal(first.bytes.buffer, second.bytes.buffer, `${path} backing store is shared`);
+    }
+    assert.deepEqual(targetFiles(value), localBytes);
+  }
+};
+
 const assertWorldReplies = async (probe: Probe): Promise<void> => {
   const worldFixture = fixture('reply_world', 'reply_world.ashfox', WORLD_SOURCE);
   const prepared = prepareWorldWorkspaceEntry(worldFixture.configuration, worldFixture.files);
@@ -256,25 +307,24 @@ const assertWorldReplies = async (probe: Probe): Promise<void> => {
   assert.equal(chunks.report.files.length, 7);
   assertTargetReply(chunks.report, /\.sub\.bin$/);
   assert.deepEqual(chunkHashes(chunks.value), chunkHashes(await executeWorkerTask(chunkTask)));
-  const task: WorkerTaskInput = {
+  const task: WorldTask = {
     kind: 'build-world',
     ...worldFixture,
     targets: [target, secondTarget],
     chunkWorkers: 1,
   };
-  const localBytes = targetFiles(await executeWorkerTask(task));
-  // Reuse the same worker twice: detaching cached atlas PNGs would corrupt the second build.
-  for (let run = 0; run < 2; run += 1) {
-    const { value, report } = await probe.run({ ...task, chunkWorkers: run === 0 ? 2 : 1 });
-    assertTargetReply(report, /\.(glb|bin)$/);
-    const textures = report.files.filter((f) => f.path.endsWith('.png'));
-    assert.ok(textures.length > 0);
-    assert.ok(
-      textures.every((f) => !f.transferred),
-      'borrowed world atlas bytes must survive',
-    );
-    assert.deepEqual(targetFiles(value), localBytes);
-  }
+  await assertWorldAtlasReplies(probe, task, []);
+  await assertWorldAtlasReplies(probe, { ...task, settings: { blocks: { tilePx: 64 } } }, [
+    'terrain_base',
+    'terrain_mr',
+    'terrain_normal',
+  ]);
+
+  const floraPath = 'assets/sprites/flora/short_grass.ashfox';
+  const flora = fixture('reply_world', 'reply_world.ashfox', WORLD_SOURCE, [
+    { path: floraPath, source: showcase(floraPath).replace('34px, 22px', '34px, 18px') },
+  ]);
+  await assertWorldAtlasReplies(probe, { ...task, ...flora }, ['flora_base']);
 };
 
 const BAD_SOUND = `ashfox 1

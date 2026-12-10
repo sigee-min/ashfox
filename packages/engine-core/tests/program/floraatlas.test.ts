@@ -101,8 +101,8 @@ const verifyShowcaseSpritesMatchDefaults = (
     assert.equal(product.raster.height, FLORA_CELL_PX, `${id} height is 64px`);
     compiledFlora.set(id, product);
   }
-  const atlasFromFilesA = buildFloraAtlasPng(compiledFlora);
-  const atlasFromFilesB = buildFloraAtlasPng(compiledFlora);
+  const atlasFromFilesA = buildFloraAtlasPng(compiledFlora).bytes;
+  const atlasFromFilesB = buildFloraAtlasPng(compiledFlora).bytes;
   assertBytesEqual(
     atlasFromFilesA,
     atlasFromFilesB,
@@ -304,7 +304,7 @@ const verifyCellPacking = (floraImg: DecodedPng): void => {
   }
 };
 
-const defaultAtlas = buildFloraAtlasPng();
+const defaultAtlas = buildFloraAtlasPng().bytes;
 const floraImg = decodePngRgba(defaultAtlas);
 verifyAtlasCoverage(floraImg);
 const compiledFlora = verifyShowcaseSpritesMatchDefaults(defaultAtlas);

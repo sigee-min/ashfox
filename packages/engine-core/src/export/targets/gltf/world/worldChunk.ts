@@ -26,6 +26,7 @@ import {
   buildTerrainPbrAtlas,
 } from './worldAtlas';
 import type { WorldBoxCollider } from '../../../../compiler/world/contract';
+import type { WorldAtlasPng } from './atlasPng';
 import { buildFloraAtlasPng } from './worldFloraTex';
 import { TERRAIN_TEXTURE_URIS, buildChunkMediaArrays, buildLeafAtlasPng } from './worldLeafTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
@@ -281,9 +282,8 @@ export const buildWorldManifestJson = (
   });
 };
 
-export interface WorldTextureArtifact {
+export interface WorldTextureArtifact extends WorldAtlasPng {
   readonly path: string;
-  readonly bytes: Uint8Array;
 }
 
 /** The shared terrain, flora, and 16x16 leaf block atlas images at their bundle paths. */
@@ -292,7 +292,7 @@ export const buildWorldTerrainTextures = (
   floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>,
 ): readonly WorldTextureArtifact[] => {
   const atlas = buildTerrainPbrAtlas(settings);
-  const bytes = [
+  const pngs = [
     atlas.baseColorPng,
     atlas.metallicRoughnessPng,
     atlas.normalPng,
@@ -302,7 +302,7 @@ export const buildWorldTerrainTextures = (
   ];
   return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({
     path: `chunks/${uri}`,
-    bytes: bytes[i]!,
+    ...pngs[i]!,
   }));
 };
 
