@@ -5,27 +5,22 @@ export const createHudState = () => ({
   backdrop: 'obsidian',
   playing: true,
   speed: 1,
-  activeLod: 'auto',
-  activeClip: '',
+  lodMode: 'auto',
+  availableLods: [],
+  triangles: 0,
+  clips: [],
+  activeClip: null,
+  progress: 0,
   cameraMode: 'orbit',
   flySpeed: 1.0,
   pointerLocked: false,
 });
 
-const applyHudStatePatch = (hud, state) => {
-  if (typeof state.wireframe === 'boolean') hud.wireframe = state.wireframe;
-  if (typeof state.grid === 'boolean') hud.grid = state.grid;
-  if (typeof state.autoRotate === 'boolean') hud.autoRotate = state.autoRotate;
-  if (state.backdrop) hud.backdrop = state.backdrop;
-  if (typeof state.playing === 'boolean') hud.playing = state.playing;
-  if (typeof state.speed === 'number') hud.speed = state.speed;
-  if (state.activeLod) hud.activeLod = state.activeLod;
-  if (state.clip || state.activeClip) hud.activeClip = state.clip || state.activeClip;
-  if (state.cameraMode === 'orbit' || state.cameraMode === 'fly') {
-    hud.cameraMode = state.cameraMode;
+const applyHudStatePatch = (hud, patch) => {
+  // A viewer snapshot replaces every HUD field; an explicit partial update retains the rest.
+  for (const key of Object.keys(hud)) {
+    if (Object.hasOwn(patch, key) && patch[key] !== undefined) hud[key] = patch[key];
   }
-  if (typeof state.flySpeed === 'number') hud.flySpeed = state.flySpeed;
-  if (typeof state.pointerLocked === 'boolean') hud.pointerLocked = state.pointerLocked;
 };
 
 const syncCameraHud = (els, hud) => {
@@ -42,31 +37,31 @@ const syncCameraHud = (els, hud) => {
   if (els.spectatorSpeedEl) els.spectatorSpeedEl.textContent = `${hud.flySpeed.toFixed(1)}x`;
 };
 
-const syncBackdropAndLodHud = (els, hud, activeEntry, state, copy) => {
+const syncBackdropAndLodHud = (els, hud, copy) => {
   for (const btn of els.backdropBtns) {
     btn.setAttribute('aria-pressed', String(btn.dataset.hudBackdrop === hud.backdrop));
   }
   if (els.stage3d) els.stage3d.dataset.viewerBackdrop = hud.backdrop;
 
-  const lods = state.lods?.length ? state.lods : activeEntry?.meta?.lods || [];
+  const lods = hud.availableLods;
   if (els.lodWrap) els.lodWrap.hidden = lods.length === 0;
   for (const btn of els.lodBtns) {
     const mode = btn.dataset.hudLod;
     const available = mode === 'auto' || lods.includes(mode);
     btn.hidden = !available;
-    btn.setAttribute('aria-pressed', String(mode === hud.activeLod));
+    btn.setAttribute('aria-pressed', String(mode === hud.lodMode));
   }
 
-  const tris = Number.isFinite(state.triangles) ? state.triangles : activeEntry?.meta?.triangles;
+  const tris = hud.triangles;
   if (els.trisBadge) {
     els.trisBadge.hidden = !Number.isFinite(tris) || tris <= 0;
-    if (Number.isFinite(tris) && tris > 0) {
-      els.trisBadge.textContent = `${tris.toLocaleString()} ${copy.hudTris || 'tris'}`;
-    }
+    els.trisBadge.textContent = els.trisBadge.hidden
+      ? ''
+      : `${tris.toLocaleString()} ${copy.hudTris || 'tris'}`;
   }
 };
 
-const syncMotionHud = (els, hud, state, copy) => {
+const syncMotionHud = (els, hud, copy) => {
   if (els.motionPlayBtn) {
     els.motionPlayBtn.setAttribute('aria-pressed', String(hud.playing));
     els.motionPlayBtn.textContent = hud.playing
@@ -80,21 +75,15 @@ const syncMotionHud = (els, hud, state, copy) => {
     btn.setAttribute('aria-pressed', String(btn.dataset.clipBtn === hud.activeClip));
   }
   if (els.scrubInput && document.activeElement !== els.scrubInput) {
-    const norm =
-      typeof state.progress === 'number'
-        ? state.progress
-        : state.duration > 0
-          ? (state.time || 0) / state.duration
-          : 0;
-    els.scrubInput.value = String(Math.round(Math.max(0, Math.min(1, norm)) * 1000));
+    els.scrubInput.value = String(Math.round(Math.max(0, Math.min(1, hud.progress)) * 1000));
   }
 };
 
-export const syncHudControls = (els, hud, ctx, state = {}) => {
+export const syncHudControls = (els, hud, ctx, state) => {
   applyHudStatePatch(hud, state);
   syncCameraHud(els, hud);
-  syncBackdropAndLodHud(els, hud, ctx.getActiveEntry(), state, ctx.copy);
-  syncMotionHud(els, hud, state, ctx.copy);
+  syncBackdropAndLodHud(els, hud, ctx.copy);
+  syncMotionHud(els, hud, ctx.copy);
 };
 
 export const rebuildMotionClips = (els, clips, hud, activeEntry, onSelectClip) => {
