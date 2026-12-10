@@ -60,6 +60,7 @@ const atlas = buildTerrainPbrAtlas();
 const coldAtlasHashes = execFileSync(
   process.execPath,
   [
+    '--always-turbofan',
     '-r',
     require.resolve('../../../../scripts/tests/tsRegister'),
     '-e',
@@ -80,7 +81,11 @@ const coldAtlasHashes = execFileSync(
 const hashes = [atlas.baseColorPng, atlas.metallicRoughnessPng, atlas.normalPng].map((data) =>
   createHash('sha256').update(data).digest('hex'),
 );
-assert.deepEqual(hashes, JSON.parse(coldAtlasHashes), 'cold atlas PNGs are byte-identical');
+assert.deepEqual(
+  hashes,
+  JSON.parse(coldAtlasHashes),
+  'cold optimized atlas PNGs are byte-identical',
+);
 assert.ok(atlas.baseColorPng.byteLength > 8192);
 assert.ok(atlas.normalPng.byteLength > 8192);
 assert.ok(atlas.metallicRoughnessPng.byteLength > 4096);
@@ -152,6 +157,14 @@ for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
   assert.ok(spec.cols * spec.rows >= ATLAS_SLOT_COUNT, `${px}px atlas holds every slot`);
   assert.ok(spec.cols * spec.rows < ATLAS_SLOT_COUNT * 2, `${px}px atlas smallest POT grid`);
   const scaled = buildTerrainPbrAtlas({ blocks: { tilePx: px } });
+  if (px !== TERRAIN_TILE_PX) {
+    const rebuilt = buildTerrainPbrAtlas({ blocks: { tilePx: px } });
+    assert.equal(
+      Buffer.compare(scaled.metallicRoughnessPng, rebuilt.metallicRoughnessPng),
+      0,
+      `${px}px independently baked ORMH PNG bytes`,
+    );
+  }
   const dec = decodePngBytesRgba(scaled.baseColorPng)!;
   assert.deepEqual([dec.width, dec.height], [spec.width, spec.height]);
 }
@@ -252,6 +265,9 @@ for (const role of PROP_SURFACE_ROLES) {
 
 // Verify ORM AO & height range on riverbed_pebble and grass_top.
 const pebbleMr = innerTile(images.mr, TERRAIN_ATLAS_TILES.indexOf('riverbed_pebble'));
+// This texel lies on opposite sides of the byte boundary depending on whether wear uses
+// the sampler's double-precision height or the binary32 height field.
+assert.equal(pebbleMr[(34 * 128 + 118) * 4 + 1], 103, 'wear uses the canonical binary32 height');
 let pebbleMinAo = 255;
 for (let i = 0; i < pebbleMr.length; i += 4) pebbleMinAo = Math.min(pebbleMinAo, pebbleMr[i]!);
 assert.ok(pebbleMinAo < 225, `riverbed_pebble ORM R cavity AO expected < 225, got ${pebbleMinAo}`);

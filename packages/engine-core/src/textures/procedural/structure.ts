@@ -106,11 +106,12 @@ export const synthesizeProceduralStructureTile = (
       rgba[i * 4 + 1] = Math.round(linearChannelToSrgb(px.rgb[1]) * 255);
       rgba[i * 4 + 2] = Math.round(linearChannelToSrgb(px.rgb[2]) * 255);
       rgba[i * 4 + 3] = a;
-      height[i] = clamp01(px.height);
+      const normalizedHeight = Math.fround(clamp01(px.height));
+      height[i] = normalizedHeight;
       roughness[i] =
         spec.metallic > 0 || (px.metallic ?? 0) > 0
           ? clamp(px.roughness, 0.04, 1)
-          : wornRoughness(px.roughness, height[i]!);
+          : wornRoughness(px.roughness, normalizedHeight);
       metallic[i] = clamp01(px.metallic ?? spec.metallic);
       alphaMask[i] = a > 0 ? 1 : 0;
     }

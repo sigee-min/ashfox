@@ -130,13 +130,14 @@ assert.equal(
   digestSamples(product),
   'b6bd10756b5385b39eaaa4736ada52f745b43d1e38034d05d4b925e78947d7db',
 );
+// Chunk GLBs now declare per-layer physical POM depth; cut sampling above is unchanged.
 assert.equal(
   digestChunk(product, 0),
-  '6671ff4c0e8ecfc421da81b492e0ba1ac4f8ca78851dfea57e7ec6e2a72bcd38',
+  '55ae91938008046ff129ae7bc45d52a8e11d951c416deef7816617b8f93492d5',
 );
 assert.equal(
   digestChunk(product, 1),
-  '4b5446b8e5bed1f38f2ed8a5c79f00f7758723db2b88752fcba9aaa599a03037',
+  '09e20e55086b6359da84b43ab7878e7c151c02d78f79eed354b051fb2c9421a9',
 );
 
 const trackReads = <T, K extends keyof T>(value: T, key: K, onRead: () => void): T => {

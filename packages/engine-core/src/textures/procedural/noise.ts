@@ -1,4 +1,4 @@
-import { clamp, clamp01, lerp, modInt } from '@ashfox/internal-contracts';
+import { clamp, clamp01, lerp, modInt, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../math/noise';
 import type { BlockTilePx } from '../../settings';
 import { linearChannelToSrgb } from '../colorSpace';
@@ -236,8 +236,11 @@ const computeHeightCavityAo = (height: Float32Array, n: number, strength = 1.0):
   return ao;
 };
 
-export const wornRoughness = (roughness: number, height: number): number =>
-  clamp(0.72 + 0.26 * roughness - 0.52 * height, 0.35, 0.98);
+/** Height wear shapes rough materials without turning polished dielectric texels matte. */
+export const wornRoughness = (roughness: number, height: number): number => {
+  const worn = clamp(0.72 + 0.26 * roughness - 0.52 * height, 0.35, 0.98);
+  return roughness >= 0.5 ? worn : lerp(roughness, worn, smoothstep(0.2, 0.5, roughness));
+};
 
 /** Bakes a continuous procedural texel sampler into RGBA8 sRGB, height, cavity AO, and roughness. */
 export const bakeProceduralSurface = (
@@ -263,8 +266,10 @@ export const bakeProceduralSurface = (
       rgba[i * 4 + 1] = Math.round(linearChannelToSrgb(px.rgb[1]) * 255);
       rgba[i * 4 + 2] = Math.round(linearChannelToSrgb(px.rgb[2]) * 255);
       rgba[i * 4 + 3] = Math.round(clamp01(px.alpha ?? 1) * 255);
-      height[i] = clamp01(px.height);
-      roughness[i] = metallic > 0 ? px.roughness : wornRoughness(px.roughness, height[i]!);
+      // Narrow once explicitly: wear must consume the same binary32 height as the AO field.
+      const normalizedHeight = Math.fround(clamp01(px.height));
+      height[i] = normalizedHeight;
+      roughness[i] = metallic > 0 ? px.roughness : wornRoughness(px.roughness, normalizedHeight);
       regions[i] = px.region ?? defaultRegion;
     }
   }
