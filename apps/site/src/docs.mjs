@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { escapeHtml } from '@ashfox/internal-contracts';
 import { Marked } from 'marked';
+import headingEntities from './htmlEntities.json' with { type: 'json' };
 
 // A relative destination cannot contain a scheme delimiter or entity before its path.
 const isSafeDestination = (href) => /^(?:https?:|mailto:|tel:|[^:/?#&]*(?:[/?#]|$))/i.test(href);
@@ -41,25 +42,34 @@ const slugify = (value) =>
     .replace(/[^a-z0-9가-힣]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'section';
 
-const headingEntities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+// HTML numeric references to these C1 controls use Windows-1252 replacements.
+const c1Replacements = [
+  0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152,
+  0x8d, 0x17d, 0x8f, 0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122,
+  0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178,
+];
 
-const decodeHeadingEntity = (_entity, reference) => {
-  if (!reference.startsWith('#')) return headingEntities[reference.toLowerCase()];
+const decodeHeadingEntity = (entity, reference) => {
+  if (!reference.startsWith('#')) {
+    const codepoints = headingEntities[entity];
+    return codepoints ? String.fromCodePoint(...codepoints) : entity;
+  }
   const hexadecimal = /^#[xX]/.test(reference);
   const value = Number.parseInt(reference.slice(hexadecimal ? 2 : 1), hexadecimal ? 16 : 10);
   if (value === 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) return '\uFFFD';
-  return String.fromCodePoint(value);
+  return String.fromCodePoint(c1Replacements[value - 0x80] ?? value);
 };
 
+// htmlEntities.json is generated from https://html.spec.whatwg.org/entities.json
+// by mapping each of its 2231 keys to its codepoints array and serializing with
+// JSON.stringify. Legacy forms without a semicolon are included in the source
+// data but are not decoded here.
 // Strip actual markup first, then decode the renderer's escapes and numeric references
 // exactly once so literal inline code remains text, even when it looks like HTML.
 const headingText = (html) =>
   html
     .replace(/<[^>]*>/g, '')
-    .replace(
-      /&(amp|AMP|lt|LT|gt|GT|quot|QUOT|apos|#(?:[xX][\da-fA-F]+|\d+));/g,
-      decodeHeadingEntity,
-    )
+    .replace(/&([A-Za-z][A-Za-z0-9]*|#(?:[xX][\da-fA-F]+|\d+));/g, decodeHeadingEntity)
     .trim();
 
 const titleFromMarkdown = (markdown, fallback) => {
