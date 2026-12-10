@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { formatGlbSpecs } from '../../../scripts/landing/build/specs.js';
 import { localeRegistry } from '../src/locales.mjs';
 import { siteMessages } from '../src/messages.mjs';
@@ -6,19 +8,43 @@ import { initInspector } from '../src/studio/inspector.js';
 import { highlightAshfox } from '../src/studio/highlight.js';
 import { renderAssetsPage } from '../src/templates/assets.mjs';
 
+const shellSource = readFileSync(new URL('../src/site.js', import.meta.url), 'utf8');
+
+const initShell = (globals) => {
+  Object.assign(globals.document, {
+    body: { dataset: { siteCopy: '{}' }, ...globals.document.body },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  });
+  runInNewContext(shellSource, globals);
+};
+
 const entry = (id) => ({
   id,
   domain: 'model',
   sourcePath: `showcase/${id}.ashfox`,
   sourceHref: `/source/${id}.ashfox`,
+  outputHref: `/media/catalog/${id}.glb`,
 });
 const element = () => {
   const handlers = new Map();
+  const children = [];
+  let html = '';
   return {
     dataset: {},
+    children,
     textContent: '',
     disabled: false,
     hidden: false,
+    title: '',
+    get innerHTML() {
+      return html;
+    },
+    set innerHTML(value) {
+      html = value;
+      children.length = 0;
+    },
+    append: (...nodes) => children.push(...nodes),
     setAttribute() {},
     addEventListener: (type, fn) => handlers.set(type, fn),
     // Bypass DOM disabled/hidden behavior to exercise the event guard too.
@@ -32,6 +58,8 @@ const inspectorElements = () => {
   const raw = element();
   const retry = element();
   const specs = element();
+  const prompt = element();
+  const useList = element();
   const specRows = [];
   const specsTable = {
     set innerHTML(_value) {
@@ -43,6 +71,8 @@ const inspectorElements = () => {
     ['[data-studio-inspector]', element()],
     ['[data-inspector-code]', code],
     ['[data-copy-asset-source]', button],
+    ['[data-copy-asset-prompt]', prompt],
+    ['[data-use-snippets]', useList],
     ['[data-source-raw]', raw],
     ['[data-source-retry]', retry],
     ['[data-inspector-specs]', specs],
@@ -52,7 +82,23 @@ const inspectorElements = () => {
     querySelector: (selector) => elements.get(selector) ?? null,
     querySelectorAll: () => [],
   };
-  return { root, code, button, raw, retry, specs, specRows };
+  return { root, code, button, raw, retry, specs, specRows, prompt, useList };
+};
+
+const timerFixture = () => {
+  const flashTimers = [];
+  const clearedTimers = new Set();
+  const window = {
+    clearTimeout: (id) => clearedTimers.add(id),
+    setTimeout: (fn) => {
+      const id = flashTimers.length + 1;
+      flashTimers.push(() => {
+        if (!clearedTimers.has(id)) fn();
+      });
+      return id;
+    },
+  };
+  return { window, flashTimers };
 };
 
 const withInspector = async (locale, exercise, { deferClipboard = false } = {}) => {
@@ -60,18 +106,22 @@ const withInspector = async (locale, exercise, { deferClipboard = false } = {}) 
   const requests = [];
   const writes = [];
   const pendingWrites = [];
-  const flashTimers = [];
+  const { window, flashTimers } = timerFixture();
   const globals = {
     fetch: (href) => new Promise((resolve, reject) => requests.push({ href, resolve, reject })),
     navigator: {
       clipboard: {
         writeText: async (text) => {
           writes.push(text);
-          if (deferClipboard) await new Promise((resolve) => pendingWrites.push(resolve));
+          if (deferClipboard) {
+            await new Promise((resolve, reject) => {
+              pendingWrites.push((error) => (error ? reject(error) : resolve()));
+            });
+          }
         },
       },
     },
-    window: { clearTimeout() {}, setTimeout: (fn) => flashTimers.push(fn) },
+    window,
     document: { createElement: element },
   };
   const descriptors = Object.keys(globals).map((key) => [
@@ -79,6 +129,7 @@ const withInspector = async (locale, exercise, { deferClipboard = false } = {}) 
     Object.getOwnPropertyDescriptor(globalThis, key),
   ]);
   try {
+    initShell(globals);
     for (const [key, value] of Object.entries(globals)) {
       Object.defineProperty(globalThis, key, { configurable: true, value });
     }
@@ -90,6 +141,7 @@ const withInspector = async (locale, exercise, { deferClipboard = false } = {}) 
       copy,
       requests,
       writes,
+      navigator: globals.navigator,
       pendingWrites,
       flashTimers,
     });
@@ -266,19 +318,141 @@ const exerciseDeferredClipboard = async (fixture) => {
   assert.equal(flashTimers.length, 0, 'a stale copy must not schedule a success flash');
 
   await inspector.render(first);
+  const denied = button.click();
+  await inspector.render(second);
+  pendingWrites[1](new Error('Permission denied'));
+  await denied;
+  assert.equal(button.textContent, copy.copy, 'a stale denial must not flash on the ready asset');
+  assert.equal(button.title, '');
+
+  await inspector.render(first);
   const older = button.click();
   await inspector.render(second);
   const newer = button.click();
-  pendingWrites[2]();
+  pendingWrites[3]();
   await newer;
   assert.equal(button.textContent, copy.copied);
   assert.equal(flashTimers.length, 1);
-  pendingWrites[1]();
+  pendingWrites[2]();
   await older;
   assert.equal(button.textContent, copy.copied, 'a stale copy must preserve newer feedback');
   assert.equal(flashTimers.length, 1, 'a stale copy must not restart the newer flash');
-  assert.deepEqual(writes, ['first source', 'first source', 'second source']);
+  assert.deepEqual(writes, ['first source', 'first source', 'first source', 'second source']);
 };
+
+const exerciseClipboardActions = async (fixture) => {
+  const { inspector, copy, button, prompt, useList, requests, navigator, flashTimers } = fixture;
+  const asset = entry('fox');
+  const ready = inspector.render(asset);
+  requests[0].resolve(new Response('exact source\n'));
+  await ready;
+  const snippets = useList.children.map((card) => card.children[0].children[1]);
+  assert.ok(snippets.length >= 2);
+  const actions = [
+    [button, copy.copy],
+    [prompt, copy.studioCopyPrompt],
+    ...snippets.map((btn) => [btn, copy.copy]),
+  ];
+  const clipboard = navigator.clipboard;
+  for (const [btn, label] of actions) {
+    navigator.clipboard = {
+      writeText: async () => {
+        throw new Error('Permission denied');
+      },
+    };
+    await btn.click();
+    assert.equal(btn.textContent, copy.retry);
+    assert.equal(btn.title, copy.copyFailed);
+    assert.equal(btn.disabled, false);
+
+    delete navigator.clipboard;
+    await btn.click();
+    assert.equal(btn.textContent, copy.retry);
+    assert.equal(btn.title, copy.copyFailed);
+    assert.equal(btn.disabled, false);
+
+    navigator.clipboard = clipboard;
+    await btn.click();
+    assert.equal(btn.textContent, copy.copied);
+    assert.equal(btn.title, '');
+    flashTimers.at(-1)();
+    assert.equal(btn.textContent, label);
+  }
+  await button.click();
+  const priorFlash = flashTimers.at(-1);
+  delete navigator.clipboard;
+  await button.click();
+  priorFlash();
+  assert.equal(button.textContent, copy.retry, 'an old success timer cannot hide failure');
+  navigator.clipboard = clipboard;
+  await button.click();
+  assert.equal(button.textContent, copy.copied, 'retry recovers without a reload');
+};
+
+const clipboardFixture = () => {
+  const appended = new Set();
+  const writes = [];
+  const calls = [];
+  const document = {
+    body: { append: (node) => appended.add(node) },
+    createElement: (tag) => {
+      assert.equal(tag, 'textarea');
+      const node = {
+        style: {},
+        setAttribute() {},
+        select: () => {
+          assert.ok(appended.has(node));
+          writes.push(node.value);
+        },
+        remove: () => appended.delete(node),
+      };
+      return node;
+    },
+  };
+  const navigator = {};
+  const window = {};
+  initShell({ document, navigator, window });
+  return { appended, writes, calls, document, navigator, copyText: window.ashfoxCopyText };
+};
+
+const exerciseClipboardTransport = async () => {
+  const { appended, writes, calls, document, navigator, copyText } = clipboardFixture();
+  navigator.clipboard = { writeText: async (text) => writes.push(text) };
+  document.execCommand = (command) => {
+    calls.push(command);
+    return true;
+  };
+  assert.equal(await copyText('  exact\r\n한글  '), true);
+  assert.deepEqual(writes, ['  exact\r\n한글  ']);
+  assert.deepEqual(calls, []);
+  navigator.clipboard.writeText = async () => {
+    throw new Error('Permission denied');
+  };
+  assert.equal(await copyText('denied'), false);
+  assert.deepEqual(calls, [], 'denial does not attempt a different clipboard path');
+
+  delete navigator.clipboard;
+  assert.equal(await copyText(''), true);
+  navigator.clipboard = {};
+  assert.equal(await copyText(' fallback\n한글 '), true);
+  assert.deepEqual(writes, ['  exact\r\n한글  ', '', ' fallback\n한글 ']);
+  assert.deepEqual(calls, ['copy', 'copy']);
+  assert.equal(appended.size, 0);
+  document.execCommand = () => false;
+  assert.equal(await copyText('unavailable'), false);
+  assert.equal(appended.size, 0);
+  document.execCommand = () => {
+    assert.equal(appended.size, 1);
+    throw new Error('Clipboard blocked');
+  };
+  assert.equal(await copyText('throw'), false);
+  assert.equal(appended.size, 0, 'throwing fallback must dispose its temporary textarea');
+  delete document.execCommand;
+  assert.equal(await copyText('missing APIs'), false);
+  assert.equal(appended.size, 0);
+};
+
+await exerciseClipboardTransport();
 
 for (const locale of localeRegistry.locales) {
   const html = renderAssetsPage({
@@ -297,6 +471,7 @@ for (const locale of localeRegistry.locales) {
   await withInspector(locale, exerciseFailure);
   await withInspector(locale, exerciseStale);
   await withInspector(locale, exerciseDeferredClipboard, { deferClipboard: true });
+  await withInspector(locale, exerciseClipboardActions);
   await withInspector(locale, (fixture) => exerciseByteSizes(fixture, locale));
 }
 console.log('inspector source and byte size tests passed');

@@ -98,53 +98,19 @@ export const syncUrl = (state, { push = false } = {}) => {
   else window.history.replaceState(null, '', next);
 };
 
-const copyText = async (text) => {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const el = document.createElement('textarea');
-  el.value = text;
-  el.setAttribute('readonly', '');
-  el.style.position = 'fixed';
-  el.style.opacity = '0';
-  document.body.append(el);
-  el.select();
-  const ok = document.execCommand('copy');
-  el.remove();
-  if (!ok) throw new Error('Clipboard unavailable');
-};
-
-const flashButtonLabel = (btn, label, fallback) => {
-  if (!btn) return;
-  const original = fallback || btn.dataset.defaultLabel || btn.textContent;
-  btn.dataset.defaultLabel = original;
-  btn.textContent = label;
+export const copyAndFlash = async (btn, text, copy, fallbackLabel, shouldFlash = () => true) => {
+  const copied = await window.ashfoxCopyText(text);
+  if (!shouldFlash()) return copied;
   window.clearTimeout(Number(btn.dataset.flashTimer || 0));
-  const timer = window.setTimeout(() => {
-    btn.textContent = original;
-  }, 1400);
-  btn.dataset.flashTimer = String(timer);
-};
-
-const copyTextSafe = async (text) => {
-  try {
-    await copyText(text);
-    return true;
-  } catch (err) {
-    console.warn('Clipboard copy failed:', err);
-    return false;
+  btn.textContent = copied ? copy.copied : copy.retry;
+  btn.title = copied ? '' : copy.copyFailed;
+  if (copied) {
+    const timer = window.setTimeout(() => {
+      if (shouldFlash()) btn.textContent = fallbackLabel;
+    }, 1400);
+    btn.dataset.flashTimer = String(timer);
+  } else {
+    delete btn.dataset.flashTimer;
   }
-};
-
-export const copyAndFlash = async (
-  btn,
-  text,
-  copiedLabel,
-  fallbackLabel,
-  shouldFlash = () => true,
-) => {
-  if (!(await copyTextSafe(text))) return false;
-  if (shouldFlash()) flashButtonLabel(btn, copiedLabel, fallbackLabel);
-  return true;
+  return copied;
 };

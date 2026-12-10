@@ -84,11 +84,19 @@ const queryInspectorElements = (root) => ({
   },
 });
 
+const resetCopyButton = (btn, label) => {
+  if (!btn) return;
+  window.clearTimeout(Number(btn.dataset.flashTimer || 0));
+  delete btn.dataset.flashTimer;
+  btn.textContent = label;
+  btn.title = '';
+};
+
 const renderSourceView = (els, state, copy) => {
   const source = state.source;
   if (els.copySourceBtn) {
     els.copySourceBtn.disabled = source.status !== 'ready';
-    if (els.copySourceBtn.disabled) els.copySourceBtn.textContent = copy.copy || 'Copy';
+    if (els.copySourceBtn.disabled) resetCopyButton(els.copySourceBtn, copy.copy || 'Copy');
   }
   if (els.retrySourceBtn) els.retrySourceBtn.hidden = source.status !== 'error';
   if (els.codeEl) {
@@ -146,9 +154,7 @@ const renderUsePanel = (els, entry, lang, copy) => {
     btn.className = 'button button-ghost use-copy-btn';
     btn.dataset.copySnippet = snippet.id;
     btn.textContent = copy.copy || 'Copy';
-    btn.addEventListener('click', () => {
-      void copyAndFlash(btn, snippet.code, copy.copied || 'Copied', copy.copy || 'Copy');
-    });
+    btn.addEventListener('click', () => copyAndFlash(btn, snippet.code, copy, copy.copy || 'Copy'));
     head.append(title, btn);
     const pre = document.createElement('pre');
     pre.tabIndex = 0;
@@ -189,6 +195,8 @@ const loadSource = async (els, state, entry, copy) => {
 
 const renderAssetInspector = async (els, state, entry, ctx) => {
   state.activeEntry = entry;
+  resetCopyButton(els.copyPromptBtn, ctx.copy.studioCopyPrompt || 'Copy Prompt');
+  resetCopyButton(els.copySourceBtn, ctx.copy.copy || 'Copy');
   if (!els.dock || !entry) {
     state.source = { status: 'loading' };
     renderSourceView(els, state, ctx.copy);
@@ -208,7 +216,6 @@ const renderAssetInspector = async (els, state, entry, ctx) => {
   renderSpecsPanel(els, entry, ctx.copy, ctx.onFilterTag);
   renderUsePanel(els, entry, ctx.lang, ctx.copy);
 
-  if (els.copySourceBtn) els.copySourceBtn.textContent = ctx.copy.copy || 'Copy';
   await loadSource(els, state, entry, ctx.copy);
 };
 
@@ -221,12 +228,14 @@ const bindInspectorEvents = (els, state, lang, copy, setTab) => {
     renderSourceView(els, state, copy);
   });
   els.copyPromptBtn?.addEventListener('click', () => {
-    if (!state.activeEntry) return;
-    void copyAndFlash(
+    const entry = state.activeEntry;
+    if (!entry) return;
+    return copyAndFlash(
       els.copyPromptBtn,
-      buildAgentPrompt(state.activeEntry, lang),
-      copy.copied || 'Copied',
+      buildAgentPrompt(entry, lang),
+      copy,
       copy.studioCopyPrompt || 'Copy Prompt',
+      () => state.activeEntry === entry,
     );
   });
   els.copySourceBtn?.addEventListener('click', async () => {
@@ -235,7 +244,7 @@ const bindInspectorEvents = (els, state, lang, copy, setTab) => {
     await copyAndFlash(
       els.copySourceBtn,
       source.text,
-      copy.copied || 'Copied',
+      copy,
       copy.copy || 'Copy',
       () => state.source === source,
     );
