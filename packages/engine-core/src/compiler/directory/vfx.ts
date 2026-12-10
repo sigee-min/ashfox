@@ -6,6 +6,7 @@ import { VfxInputError, type VfxSourceUnit } from '../../project/vfx/contract';
 import { asName, VFX_HEX, type VfxParamEnv } from '../../project/vfx/expr';
 import { parseVfxSource } from '../../project/vfx/source';
 import { auditVfx } from '../../vfx/audit';
+import { preflightVfxTextureBudget } from '../../vfx/texBudget';
 import { compileVfxRecipe, findVfxEmitterTimingIssue } from '../../vfx/compile';
 import type { CompiledVfx, VfxPalette, VfxRecipe } from '../../vfx/contract';
 import { VFX_PALETTES } from '../../vfx/presets';
@@ -278,6 +279,57 @@ const defaultVfxFallbackPalette = (
   return unit.recipe?.palette ?? Object.values(unit.palettes)[0] ?? firstDeferredPalette ?? null;
 };
 
+const resolveDirectoryVfxRecipe = (
+  unit: VfxSourceUnit,
+  entryPath: string,
+  idx: VfxModuleIndex,
+): VfxRecipe => {
+  const fallbackPalette = defaultVfxFallbackPalette(unit, entryPath, idx);
+  return unit.recipe
+    ? {
+        ...unit.recipe,
+        palette: lookupPalette(
+          new Map(Object.entries(unit.props)),
+          idx,
+          entryPath,
+          new Map(Object.entries(unit.params)),
+          unit.recipe.palette,
+          entryPath,
+        ),
+      }
+    : assembleVfxRecipeFromGraph(unit, entryPath, idx, (props, env, paletteOwner) =>
+        lookupPalette(props, idx, entryPath, env, fallbackPalette, paletteOwner),
+      );
+};
+
+/** Timing, pre-bake texture budget, compile and audit gates, failing closed in that order. */
+const compileGatedVfx = (recipe: VfxRecipe, entryPath: string): CompiledVfx => {
+  const timing = findVfxEmitterTimingIssue(recipe.emitters, recipe.durationSeconds, recipe.loop);
+  if (timing) throw new VfxInputError({ code: 'vfx.timing', file: entryPath, ...timing });
+  const textureBudget = preflightVfxTextureBudget(recipe.elements);
+  if (textureBudget) {
+    throw new VfxInputError({
+      code: 'vfx.audit',
+      file: entryPath,
+      pointer: 'budget',
+      expected: 'texture estimate within the VFX GLB budget',
+      actual: textureBudget,
+    });
+  }
+  const compiled = compileVfxRecipe(recipe);
+  const audit = auditVfx(compiled);
+  if (!audit.passed) {
+    throw new VfxInputError({
+      code: 'vfx.audit',
+      file: entryPath,
+      pointer: 'budget',
+      expected: `passing VFX audit (score=${audit.score})`,
+      actual: audit.hardGateFailures.join('; ') || `score ${audit.score}`,
+    });
+  }
+  return compiled;
+};
+
 export const compileDirectoryVfx = (
   files: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
@@ -304,35 +356,8 @@ export const compileDirectoryVfx = (
   }
   const paths = new Set<string>([entryPath]);
   const idx = createModuleIndex(unit, entryPath, files, paths);
-  const fallbackPalette = defaultVfxFallbackPalette(unit, entryPath, idx);
-  const recipe: VfxRecipe = unit.recipe
-    ? {
-        ...unit.recipe,
-        palette: lookupPalette(
-          new Map(Object.entries(unit.props)),
-          idx,
-          entryPath,
-          new Map(Object.entries(unit.params)),
-          unit.recipe.palette,
-          entryPath,
-        ),
-      }
-    : assembleVfxRecipeFromGraph(unit, entryPath, idx, (props, env, paletteOwner) =>
-        lookupPalette(props, idx, entryPath, env, fallbackPalette, paletteOwner),
-      );
-  const timing = findVfxEmitterTimingIssue(recipe.emitters, recipe.durationSeconds, recipe.loop);
-  if (timing) throw new VfxInputError({ code: 'vfx.timing', file: entryPath, ...timing });
-  const compiled = compileVfxRecipe(recipe);
-  const audit = auditVfx(compiled);
-  if (!audit.passed) {
-    throw new VfxInputError({
-      code: 'vfx.audit',
-      file: entryPath,
-      pointer: 'budget',
-      expected: `passing VFX audit (score=${audit.score})`,
-      actual: audit.hardGateFailures.join('; ') || `score ${audit.score}`,
-    });
-  }
+  const recipe = resolveDirectoryVfxRecipe(unit, entryPath, idx);
+  const compiled = compileGatedVfx(recipe, entryPath);
   const spec = emitVfxRuntimeSpec(compiled);
   const bedrock = lowerBedrockParticles(recipe);
   return { recipe, compiled, spec, bedrock, paths };
