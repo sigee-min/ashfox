@@ -126,25 +126,44 @@ const applyCrosshairTheme = (els, bg) => {
 };
 
 const bindNineSliceDrag = (handle, state, onResize) => {
-  if (!handle) return;
-  handle.addEventListener('pointerdown', (startEvent) => {
+  let drag = null;
+  const stop = () => {
+    if (!drag) return;
+    const { pointerId } = drag;
+    drag = null;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onEnd);
+    window.removeEventListener('pointercancel', onEnd);
+    handle.removeEventListener('lostpointercapture', onEnd);
+    if (handle.hasPointerCapture?.(pointerId)) handle.releasePointerCapture(pointerId);
+  };
+  const onMove = (moveEvent) => {
+    if (!drag || moveEvent.pointerId !== drag.pointerId) return;
+    const { startX, startY, origW, origH } = drag;
+    state.nsW = Math.max(80, Math.min(400, Math.round(origW + (moveEvent.clientX - startX) * 2)));
+    state.nsH = Math.max(64, Math.min(260, Math.round(origH + (moveEvent.clientY - startY) * 2)));
+    onResize();
+  };
+  const onEnd = (event) => {
+    if (drag && event.pointerId === drag.pointerId) stop();
+  };
+  handle?.addEventListener('pointerdown', (startEvent) => {
+    if (drag) return;
     startEvent.preventDefault();
-    const startX = startEvent.clientX;
-    const startY = startEvent.clientY;
-    const origW = state.nsW;
-    const origH = state.nsH;
-    const onMove = (moveEvent) => {
-      state.nsW = Math.max(80, Math.min(400, Math.round(origW + (moveEvent.clientX - startX) * 2)));
-      state.nsH = Math.max(64, Math.min(260, Math.round(origH + (moveEvent.clientY - startY) * 2)));
-      onResize();
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    handle.setPointerCapture?.(startEvent.pointerId);
+    drag = {
+      pointerId: startEvent.pointerId,
+      startX: startEvent.clientX,
+      startY: startEvent.clientY,
+      origW: state.nsW,
+      origH: state.nsH,
     };
     window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    handle.addEventListener('lostpointercapture', onEnd);
   });
+  return stop;
 };
 
 const bindStage2dEvents = (els, state) => {
@@ -177,7 +196,6 @@ const bindStage2dEvents = (els, state) => {
     state.nsH = Number(e.target.value);
     applyNineSlicePreview(els, state);
   });
-  bindNineSliceDrag(els.nineSliceHandle, state, () => applyNineSlicePreview(els, state));
 };
 
 const showStage2dEntry = (els, state, entry, lang) => {
@@ -225,12 +243,19 @@ export const initStage2d = (root) => {
   };
 
   bindStage2dEvents(els, state);
+  const stopDrag = bindNineSliceDrag(els.nineSliceHandle, state, () =>
+    applyNineSlicePreview(els, state),
+  );
   applyBackdropPreset(els, 'checker');
   applyCrosshairTheme(els, 'hud');
 
   return {
-    show: (entry, lang) => showStage2dEntry(els, state, entry, lang),
+    show: (entry, lang) => {
+      stopDrag();
+      showStage2dEntry(els, state, entry, lang);
+    },
     hide: () => {
+      stopDrag();
       if (els.stage) els.stage.hidden = true;
     },
   };
