@@ -476,15 +476,16 @@ const builtCatalog = JSON.parse(
   assert.equal(tileGrid.style.backgroundSize, '96px 48px');
   assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '3px');
 
+  assert.equal(zoom8.disabled, true, '8x has the same effective scale as selected 4x');
   zoom8.click();
-  assert.equal(tileGrid.style.width, '288px');
-  assert.equal(tileGrid.style.height, '144px');
-  assert.equal(tileGrid.style.backgroundSize, '96px 48px');
+  assert.equal(zoom4.getAttribute('aria-pressed'), 'true');
   assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '3px');
 
   tileToggle.click();
   assert.equal(tileGrid.hidden, true);
   assert.equal(spriteImg.hidden, false);
+  assert.equal(zoom8.disabled, false, 'single-tile preview restores full zoom');
+  zoom8.click();
   assert.equal(spriteImg.style.width, '256px');
   assert.equal(spriteImg.style.height, '128px');
   assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '8px');
@@ -492,6 +493,8 @@ const builtCatalog = JSON.parse(
   tileToggle.click();
   assert.equal(tileGrid.hidden, false);
   assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '3px');
+  assert.equal(zoom4.disabled, true, 'duplicate effective zoom is disabled again');
+  assert.equal(zoom1.disabled, false);
 }
 
 console.log('studio tests passed');

@@ -383,7 +383,7 @@ for (const [label, html] of [
   );
 }
 assert.match(koreanStudio, /에셋 스튜디오/);
-for (const [control, en, ko] of [
+for (const [control, en, ko, groupAttrs = ''] of [
   ['data-domain-tab', 'Filter by asset domain', '에셋 도메인 필터'],
   ['data-hud-backdrop', 'Backdrop', '배경'],
   ['data-hud-cam-mode', 'Camera', '카메라'],
@@ -391,16 +391,27 @@ for (const [control, en, ko] of [
   ['data-hud-lod', 'LOD', 'LOD'],
   ['data-motion-speed', 'Speed', '재생 속도'],
   ['data-2d-backdrop', 'Backdrop', '배경'],
-  ['data-2d-zoom', 'Zoom', '확대/축소'],
+  ['data-2d-zoom', 'Zoom', '확대/축소', ' data-2d-canvas-controls hidden'],
   ['data-crosshair-bg', 'Backdrop', '배경'],
 ]) {
   for (const [html, label] of [
     [englishStudio, en],
     [koreanStudio, ko],
   ]) {
-    const group = new RegExp(`role="group" aria-label="${label}">\\s*<button [^>]* ${control}="`);
+    const group = new RegExp(
+      `role="group" aria-label="${label}"${groupAttrs}>\\s*<button [^>]* ${control}="`,
+    );
     assert.match(html, group, `Expected ${control} group to be labelled "${label}"`);
   }
+}
+for (const [html, label] of [
+  [englishStudio, 'Pixel Grid'],
+  [koreanStudio, '픽셀 그리드'],
+]) {
+  const grid = new RegExp(
+    `data-2d-canvas-controls hidden>\\s*<button [^>]*data-2d-grid aria-pressed="false">${label}</button>`,
+  );
+  assert.match(html, grid, `Expected hidden pixel grid control to be labelled "${label}"`);
 }
 for (const [label, html, tabs] of [
   ['en', englishStudio, ['All', 'Models', 'Structures', 'VFX', 'Sprites', 'Tiles', 'SFX']],
