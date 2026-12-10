@@ -52,6 +52,11 @@ export const parseSpriteNineSlice = (bytes: Uint8Array): SpriteNineSliceMargins 
   return margins;
 };
 
+export const spriteArtifactPaths = (name: string) => ({
+  png: `${name}.png`,
+  nineSlice: `${name}.sprite.json`,
+});
+
 export const spriteDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['sprite']> = {
   kind: 'sprite',
   assertGate: (targetName, product, settings) => {
@@ -61,10 +66,11 @@ export const spriteDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['spri
     }
   },
   compileArtifacts: (target, product) => {
-    const files: Artifact[] = [{ path: `${target.name}.png`, bytes: product.sprite.png }];
+    const paths = spriteArtifactPaths(target.name);
+    const files: Artifact[] = [{ path: paths.png, bytes: product.sprite.png }];
     if (product.sprite.nineSlice) {
       files.push({
-        path: `${target.name}.sprite.json`,
+        path: paths.nineSlice,
         bytes: encodeUtf8(json({ nineSlice: product.sprite.nineSlice })),
       });
     }

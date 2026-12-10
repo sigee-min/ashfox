@@ -9,6 +9,7 @@ import {
 } from '@ashfox/engine-core';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import type { AssetMetadata, FailureDiagnostic } from '../bundle/contract';
+import { spriteArtifactPaths } from '../bundle/delivery/sprite';
 import { safeRelative } from '../shared/path';
 import type { PackageInterfaceDigest, TargetExportSpec, TargetOutput } from './workerTask';
 
@@ -287,8 +288,7 @@ const metadataByKind = {
   }),
   structure: record({
     size: tuple(count, count, count),
-    ...fields(count, 'blockCount', 'interiorCells'),
-    ...fields(optional(count), 'zoneCount', 'lightCount', 'interactableCount'),
+    ...fields(count, 'blockCount', 'interiorCells', 'zoneCount', 'lightCount', 'interactableCount'),
     performance: optional(performance),
   }),
   vfx: record({
@@ -337,6 +337,31 @@ const validTargetFiles = (target: CachedBuildEntry['targets'][number]): boolean 
   target.files.length > 0 &&
   new Set(target.files.map((file) => file.path.toLowerCase())).size === target.files.length &&
   !target.files.some((file) => file.byteCount === 0);
+// The extracted export lineage is the canonical inventory for model and structure exports.
+const hasLineageArtifacts = (
+  target: CachedBuildEntry['targets'][number],
+  paths: ReadonlySet<string>,
+): boolean =>
+  lineage(target.lineageTemplate) &&
+  target.lineageTemplate.entrypoints.length > 0 &&
+  target.lineageTemplate.files.length > 0 &&
+  target.lineageTemplate.entrypoints.every((path) => paths.has(path)) &&
+  target.lineageTemplate.files.every((file) => paths.has(file.path));
+
+const hasSpriteArtifacts = (
+  metadata: AssetMetadata,
+  target: CachedBuildEntry['targets'][number],
+): boolean => {
+  const paths = new Set(target.files.map((file) => file.path));
+  const required = spriteArtifactPaths(target.targetName);
+  return (
+    metadataByKind.sprite(metadata) &&
+    paths.has(required.png) &&
+    (metadata.profile !== 'ui_9slice' || paths.has(required.nineSlice)) &&
+    target.files.every((file) => file.path.startsWith(`${target.targetName}.`))
+  );
+};
+
 const validEntryExtras = (value: CachedCheckBuildEntry): boolean =>
   value.productKind !== 'model' ||
   (value.pkgInterfaces !== undefined &&
@@ -368,9 +393,7 @@ export const validateSpriteEntry: BinaryGuard<CachedBuildEntry> = (
   blobs,
 ): value is CachedBuildEntry =>
   validBuildEntry(value, 'sprite') &&
-  value.targets.every((target) =>
-    target.files.every((file) => file.path.startsWith(`${target.targetName}.`)),
-  ) &&
+  value.targets.every((target) => hasSpriteArtifacts(value.metadata, target)) &&
   matchingBlobLengths(
     blobs,
     value.targets.flatMap((target) => target.files.map((file) => file.byteCount)),
@@ -395,17 +418,26 @@ export const validateBuildEntry =
   (
     kind: CachedCheckBuildEntry['productKind'],
     targets: readonly Pick<TargetExportSpec, 'name' | 'format'>[],
+    hasRequiredArtifacts: (
+      entry: CachedBuildEntry,
+      target: Pick<TargetExportSpec, 'name' | 'format'>,
+      paths: ReadonlySet<string>,
+    ) => boolean,
   ): BinaryGuard<CachedBuildEntry> =>
   (value, blobs): value is CachedBuildEntry =>
     validBuildEntry(value, kind) &&
     value.targets.length === targets.length &&
-    value.targets.every(
-      (target, index) =>
-        target.targetName === targets[index]?.name &&
+    value.targets.every((target, index) => {
+      const expected = targets[index]!;
+      const paths = new Set(target.files.map((file) => file.path));
+      return (
+        target.targetName === expected.name &&
+        hasRequiredArtifacts(value, expected, paths) &&
         ((value.productKind !== 'model' &&
-          (value.productKind !== 'structure' || targets[index]?.format !== 'glb')) ||
-          target.lineageTemplate !== undefined),
-    ) &&
+          (value.productKind !== 'structure' || expected.format !== 'glb')) ||
+          hasLineageArtifacts(target, paths))
+      );
+    }) &&
     matchingBlobLengths(
       blobs,
       value.targets.flatMap((target) => target.files.map((file) => file.byteCount)),

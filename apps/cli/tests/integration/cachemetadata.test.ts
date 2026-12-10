@@ -84,7 +84,7 @@ const assertReaderBoundary = (directory: string): void => {
 const fixture = (directory: string) => {
   const groups = [
     { name: 'models', names: ['wall_lantern', 'farm_crate', 'street_bollard'], format: 'glb' },
-    { name: 'sprites', names: ['iron_sword'], format: 'png' },
+    { name: 'sprites', names: ['iron_sword', 'ui_inventory_panel'], format: 'png' },
     { name: 'sounds', names: ['claw_hit'], format: 'wav' },
     { name: 'structures', names: ['oak_sapling'], format: 'glb' },
     { name: 'vfx', names: ['heal_pulse'], format: 'glb' },
@@ -318,6 +318,83 @@ const assertRestored = (entries: readonly CacheRecord[]): void => {
   }
 };
 
+const omitTargetArtifact = (cache: DiskCacheContext, entry: CacheRecord, suffix: string): void => {
+  const { targets } = entry.meta;
+  assert.ok(cacheShape.array(cacheShape.object)(targets));
+  assert.equal(targets.length, 1);
+  const target = targets[0]!;
+  const { files } = target;
+  assert.ok(cacheShape.array(cacheShape.object)(files));
+  const index = files.findIndex(
+    (file) => typeof file.path === 'string' && file.path.endsWith(suffix),
+  );
+  assert.ok(index >= 0, suffix);
+  assert.ok(files.length > 1, 'the damaged target must remain nonempty');
+  assert.ok(entry.blobs);
+  assert.equal(entry.blobs.length, files.length);
+  writeCacheBinary(
+    cache,
+    entry.key,
+    { ...entry.meta, targets: [{ ...target, files: files.filter((_, i) => i !== index) }] },
+    entry.blobs.filter((_, i) => i !== index),
+  );
+};
+
+const assertDeliveryRecovery = async (
+  snapshot: ReturnType<typeof fixture>,
+  cache: DiskCacheContext,
+  baseline: CompiledBundle,
+  entries: readonly CacheRecord[],
+): Promise<void> => {
+  const structure = entries.find((entry) => family(entry) === 'structure')!;
+  assert.ok(structure.blobs);
+  const metadata = structure.meta.metadata;
+  assert.ok(cacheShape.object(metadata));
+  const options = { cacheDir: cache.directory, sdk: ['three'] as const };
+  for (const field of ['zoneCount', 'lightCount', 'interactableCount']) {
+    assert.ok(Object.hasOwn(metadata, field));
+    const incomplete = Object.fromEntries(
+      Object.entries(metadata).filter(([key]) => key !== field),
+    );
+    writeCacheBinary(
+      cache,
+      structure.key,
+      { ...structure.meta, metadata: incomplete },
+      structure.blobs,
+    );
+    assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
+    assertRestored([structure]);
+  }
+
+  const panel = entries.find(
+    (entry) =>
+      family(entry) === 'sprite' &&
+      cacheShape.object(entry.meta.metadata) &&
+      entry.meta.metadata.profile === 'ui_9slice',
+  )!;
+  const model = entries.find(
+    (entry) =>
+      family(entry) === 'model' &&
+      cacheShape.array(cacheShape.object)(entry.meta.targets) &&
+      entry.meta.targets[0]?.targetName === 'wall_lantern',
+  )!;
+  const vfx = entries.find((entry) => family(entry) === 'vfx')!;
+  const world = entries.find((entry) => family(entry) === 'world')!;
+  for (const [entry, suffix] of [
+    [model, '.glb'],
+    [structure, '.structure.json'],
+    [structure, '.glb'],
+    [panel, '.png'],
+    [panel, '.sprite.json'],
+    [vfx, '.flipbook.json'],
+    [world, '.height.bin'],
+  ] as const) {
+    omitTargetArtifact(cache, entry, suffix);
+    assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
+    assertRestored([entry]);
+  }
+};
+
 const assertBuildRecovery = async (
   snapshot: ReturnType<typeof fixture>,
   directory: string,
@@ -363,6 +440,7 @@ const assertBuildRecovery = async (
     assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
     assertRestored(entries);
   }
+  await assertDeliveryRecovery(snapshot, cache, baseline, entries);
 };
 
 const assertCheckRecovery = async (

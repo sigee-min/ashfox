@@ -1,4 +1,5 @@
 import type { SoundProduct } from '@ashfox/audio-core';
+import { worldChunkFile } from '@ashfox/engine-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
   BuildFailure,
@@ -10,6 +11,7 @@ import {
 } from '../bundle/contract';
 import { BUNDLE_CATALOG, BUNDLE_RECEIPT, bundleHashOf } from '../bundle/receipt';
 import { buildSoundMetadata } from '../bundle/delivery/sound';
+import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { digest, json } from '../shared/digest';
 import { safeRelative } from '../shared/path';
 import {
@@ -148,6 +150,55 @@ const readCachedCheckEntry = (
     warnings: hit.warnings,
   };
 };
+const hasWorldArtifacts = (
+  metadata: AssetMetadata,
+  name: string,
+  paths: ReadonlySet<string>,
+): boolean => {
+  if (!('chunkCount' in metadata)) return false;
+  const axis = Math.round(metadata.size / metadata.chunkSize);
+  if (
+    !(axis > 0 && axis * axis === metadata.chunkCount) ||
+    metadata.chunkCount > paths.size / 4 ||
+    !paths.has(`${name}.world.json`) ||
+    !paths.has('world_horizon.glb')
+  )
+    return false;
+  for (let i = 0; i < metadata.chunkCount; i++) {
+    if (
+      !(['glb', 'height', 'nav', 'meta'] as const).every((kind) =>
+        paths.has(worldChunkFile(i % axis, Math.floor(i / axis), kind)),
+      )
+    )
+      return false;
+  }
+  return true;
+};
+
+const hasRequiredArtifacts = (
+  entry: CachedBuildEntry,
+  { name, format }: Pick<TargetExportSpec, 'name' | 'format'>,
+  paths: ReadonlySet<string>,
+): boolean => {
+  switch (entry.productKind) {
+    case 'model':
+      return true; // Checked against the canonical lineage.
+    case 'structure': {
+      const required = structureArtifactPaths(name);
+      return format === 'java_structure'
+        ? paths.has(required.nbt)
+        : format === 'glb' && paths.has(required.glb) && paths.has(required.sidecar);
+    }
+    case 'vfx':
+      return [`${name}.glb`, `${name}.vfx.json`, `${name}.flipbook.json`].every((path) =>
+        paths.has(path),
+      );
+    case 'world':
+      return hasWorldArtifacts(entry.metadata, name, paths);
+    default:
+      return false;
+  }
+};
 
 export const readCachedBuildEntry = (
   entry: PlannedEntry,
@@ -161,7 +212,7 @@ export const readCachedBuildEntry = (
   const hit = readCacheBinary<CachedBuildEntry>(
     cache,
     `${prefix}-${entry.closureHash}-${digest(json(targets))}-${cache.fingerprint}`,
-    validateBuildEntry(entry.kind, targets),
+    validateBuildEntry(entry.kind, targets, hasRequiredArtifacts),
   );
   if (!hit) return null;
   let offset = 0;
