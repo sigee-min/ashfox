@@ -1,3 +1,11 @@
+const PCM16_MAX = 32767;
+const toPcm16 = (sample: number): number => Math.round(sample * PCM16_MAX);
+
+/** Round in place to the samples recovered from the canonical PCM16 WAV. */
+export const quantizePcm16 = (pcm: Float64Array): void => {
+  for (let i = 0; i < pcm.length; i += 1) pcm[i] = toPcm16(pcm[i]!) / PCM16_MAX;
+};
+
 /** Fixed PCM16 mono or stereo encoding; no host metadata or encoder process. */
 export const encodeWav = (pcm: Float64Array, rate = 48000, channels: 1 | 2 = 1): Uint8Array => {
   const blockAlign = channels * 2;
@@ -23,7 +31,7 @@ export const encodeWav = (pcm: Float64Array, rate = 48000, channels: 1 | 2 = 1):
     const sample = pcm[i]!;
     if (!Number.isFinite(sample) || Math.abs(sample) > 1)
       throw new Error('Non-finite or clipped PCM');
-    view.setInt16(44 + i * 2, Math.round(sample * 32767), true);
+    view.setInt16(44 + i * 2, toPcm16(sample), true);
   }
   return bytes;
 };
@@ -143,7 +151,7 @@ export const decodeCanonicalPcm16Samples = (
   const totalSamples = frames * channels;
   const pcm = new Float64Array(totalSamples);
   for (let i = 0; i < totalSamples; i += 1) {
-    pcm[i] = view.getInt16(44 + i * 2, true) / 32767;
+    pcm[i] = view.getInt16(44 + i * 2, true) / PCM16_MAX;
   }
   return { sample_rate: 48000, channels, frames, pcm };
 };

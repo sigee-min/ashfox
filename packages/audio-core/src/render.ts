@@ -406,13 +406,16 @@ export const checkMastered = (
 ): Float64Array => {
   const ceiling = 10 ** (policy.peakDb / 20);
   const stats = measure(result, channels);
-  if (stats.rms < 1e-8)
-    fail('recipe.output.gainDb', `silent output RMS ${stats.rms}; minimum 1e-8`);
-  if (stats.peak > ceiling)
-    fail(
-      'recipe.output.gainDb',
-      `peak ${stats.peak} exceeds ${ceiling}; lower gainDb below ${(policy.gainDb + 20 * Math.log10(ceiling / stats.peak)).toFixed(3)}`,
-    );
+  const target = policy.targetLufs;
+  const scope = target === undefined ? 'recipe.output.gainDb' : 'recipe.output.targetLufs';
+  if (stats.rms < 1e-8) fail(scope, `silent output RMS ${stats.rms}; minimum 1e-8`);
+  if (stats.peak > ceiling) {
+    const detail =
+      target === undefined
+        ? `lower gainDb below ${(policy.gainDb + 20 * Math.log10(ceiling / stats.peak)).toFixed(3)}`
+        : `target ${target} LUFS exceeds the peak ceiling; lower \`target\` or enable \`limit\``;
+    fail(scope, `peak ${stats.peak} exceeds ${ceiling}; ${detail}`);
+  }
   return result;
 };
 

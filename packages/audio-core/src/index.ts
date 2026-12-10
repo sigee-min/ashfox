@@ -3,8 +3,8 @@ import { parseSoundDocument } from './source';
 import { SoundError, fail } from './validate';
 export { SoundError };
 import { checkMastered, renderValidatedRecipe, measure } from './render';
-import { applyMasterBus, conditionMaster, masterVariants } from './master';
-import { decodeCanonicalPcm16Samples, encodeWav } from './wav';
+import { conditionMaster, masterVariants } from './master';
+import { decodeCanonicalPcm16Samples, encodeWav, quantizePcm16 } from './wav';
 import { bakeLoop, releaseOneshot } from './loop';
 import { frame } from './curve';
 import { readRecipe, readRecipeWithBudget } from './read';
@@ -32,9 +32,6 @@ export type { SoundBudget } from './plan';
 export const soundRecipeBudget = (rawRecipe: unknown) => readRecipeWithBudget(rawRecipe).budget;
 export type { SoundProduct } from './contract';
 
-/** Final-frame ceiling for one-shots: anything louder is an audible end click. */
-const ONESHOT_END_CEILING = 10 ** (-48 / 20);
-
 const tagVariant = <T>(variant: SoundRecipe['variants'][number], run: () => T): T => {
   try {
     return run();
@@ -52,21 +49,16 @@ const productFromPcm = (
 ): SoundProduct => {
   const channels = recipe.channels ?? 2;
   const wav = encodeWav(pcm, recipe.sample_rate, channels);
-  pcm.set(decodeCanonicalPcm16Samples(wav).pcm);
-  const stats = measure(pcm, channels);
+  const { pcm: decoded, frames } = decodeCanonicalPcm16Samples(wav);
+  const stats = measure(decoded, channels);
   if (stats.peak === 0) fail('recipe.output.gainDb', 'output quantizes to silence');
   if (stats.peak > 10 ** (recipe.output.peakDb / 20))
     fail(
       'recipe.output.gainDb',
       `decoded PCM16 peak ${stats.peak} exceeds ceiling; lower gainDb below ${(recipe.output.gainDb + 20 * Math.log10(10 ** (recipe.output.peakDb / 20) / stats.peak)).toFixed(3)}`,
     );
-  const frames = pcm.length / channels;
-  if (recipe.playback.kind === 'oneshot') {
-    for (let ch = 0; ch < channels; ch++) {
-      if (Math.abs(pcm[(frames - 1) * channels + ch]!) > ONESHOT_END_CEILING)
-        fail('recipe.playback', 'one-shot final frame exceeds -48 dBFS (end click)');
-    }
-  }
+  if (recipe.playback.kind === 'oneshot' && decoded.subarray(-channels).some((v) => v !== 0))
+    fail('recipe.playback', 'one-shot final frame must be zero');
   const playback =
     recipe.playback.kind === 'oneshot'
       ? ({ kind: 'oneshot' } as const)
@@ -85,36 +77,14 @@ const productFromPcm = (
   });
 };
 
-const renderSingleProduct = (
-  recipe: SoundRecipe,
-  variant: SoundVariant,
-  channels: 1 | 2,
-  rate: number,
-  loop: boolean,
-): SoundProduct =>
-  tagVariant(variant, () => {
-    const rendered = bakeLoop(renderValidatedRecipe(recipe, variant.id), recipe.playback, channels);
-    const pcm = checkMastered(
-      applyMasterBus(rendered, recipe.output, channels, rate, loop),
-      recipe.output,
-      channels,
-    );
-    return productFromPcm(recipe, variant, loop ? pcm : releaseOneshot(pcm, channels, rate));
-  });
-
-/**
- * Renders every variant, masters them with one shared loudness trim, and
- * releases one-shots with a bounded fade tail.
- */
+/** Masters target variants together, or streams fixed-gain variants individually. */
 const renderProducts = (recipe: SoundRecipe): readonly SoundProduct[] => {
   const channels = recipe.channels ?? 2;
   const rate = recipe.sample_rate;
   const loop = recipe.playback.kind === 'loop';
+  const hasTarget = recipe.output.targetLufs !== undefined;
   const sorted = [...recipe.variants].sort((a, b) => compareText(a.id, b.id));
-  if (recipe.output.targetLufs === undefined) {
-    return Object.freeze(sorted.map((v) => renderSingleProduct(recipe, v, channels, rate, loop)));
-  }
-  const conditioned = sorted.map((variant) =>
+  const condition = (variant: SoundVariant) =>
     tagVariant(variant, () =>
       conditionMaster(
         bakeLoop(renderValidatedRecipe(recipe, variant.id), recipe.playback, channels),
@@ -123,17 +93,21 @@ const renderProducts = (recipe: SoundRecipe): readonly SoundProduct[] => {
         rate,
         loop,
       ),
-    ),
-  );
-  const mastered = masterVariants(conditioned, recipe.output, channels, rate);
-  return Object.freeze(
-    sorted.map((variant, i) =>
-      tagVariant(variant, () => {
-        const pcm = checkMastered(mastered[i]!, recipe.output, channels);
-        return productFromPcm(recipe, variant, loop ? pcm : releaseOneshot(pcm, channels, rate));
-      }),
-    ),
-  );
+    );
+  const finalize = (pcm: Float64Array): void => {
+    if (!loop) releaseOneshot(pcm, channels, rate);
+    if (hasTarget) quantizePcm16(pcm);
+  };
+  const master = (variants: readonly SoundVariant[]) =>
+    masterVariants(variants.map(condition), recipe.output, channels, rate, { finalize });
+  const toProduct = (variant: SoundVariant, pcm: Float64Array): SoundProduct =>
+    tagVariant(variant, () =>
+      productFromPcm(recipe, variant, checkMastered(pcm, recipe.output, channels)),
+    );
+  if (!hasTarget)
+    return Object.freeze(sorted.map((variant) => toProduct(variant, master([variant])[0]!)));
+  const mastered = master(sorted);
+  return Object.freeze(sorted.map((variant, i) => toProduct(variant, mastered[i]!)));
 };
 
 export const compileSoundRecipe = (

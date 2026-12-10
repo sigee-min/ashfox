@@ -1,16 +1,11 @@
 import assert from 'node:assert/strict';
-import { compileSoundRecipe } from '../../src';
+import { compileSoundRecipe, decodeCanonicalPcm16Samples, SoundError } from '../../src';
 import type { SoundRecipe } from '../../src/contract';
 import { measure, renderValidatedRecipe } from '../../src/render';
 import { resolveDriftSeed } from '../../src/random';
 import { sampleCircularDrift } from '../../src/mod';
 import { measureLufs } from '../../src/loudness';
 import { fixture } from './fixture';
-
-const decode = (wav: Uint8Array): Float64Array => {
-  const b = Buffer.from(wav);
-  return Float64Array.from({ length: (b.length - 44) / 2 }, (_, i) => b.readInt16LE(44 + 2 * i));
-};
 
 // #R5-23: a one-shot whose reverb tail is cut by `duration` ends on a
 // bounded fade to digital zero instead of a hard cut.
@@ -31,10 +26,10 @@ assert.ok(
   'fixture must have a live reverb tail at the cut',
 );
 for (const product of compileSoundRecipe(sustained)) {
-  const pcm = decode(product.wav);
+  const { pcm } = decodeCanonicalPcm16Samples(product.wav);
   assert.equal(pcm[pcm.length - 1], 0, 'one-shot must end on zero');
-  const last = measure(pcm.subarray(pcm.length - 48).map((v) => v / 32767)).peak;
-  const body = measure(pcm.subarray(0, pcm.length - 960).map((v) => v / 32767)).peak;
+  const last = measure(pcm.subarray(pcm.length - 48)).peak;
+  const body = measure(pcm.subarray(0, pcm.length - 960)).peak;
   assert.ok(last < body * 0.02, `final 1 ms ${last} must be faded against body ${body}`);
   assert.ok(Math.abs(pcm[pcm.length - 961]!) > 0, 'fade is bounded to the last 20 ms');
 }
@@ -59,7 +54,7 @@ assert.ok(
 // #R5-24: `gain` and `target` cannot be combined, and `target` hits within 1 LU.
 const loudness = (products: ReturnType<typeof compileSoundRecipe>): number[] =>
   products.map((p) => {
-    const pcm = decode(p.wav).map((v) => v / 32767);
+    const { pcm } = decodeCanonicalPcm16Samples(p.wav);
     return measureLufs(pcm, p.channels, p.sample_rate);
   });
 const energyMean = (values: number[]): number =>
@@ -78,6 +73,82 @@ assert.throws(
   () => compileSoundRecipe(varied({ gainDb: 0, peakDb: -3, targetLufs: -30 })),
   /loudness trim .* is outside -12\.\.\+18 dB/,
 );
+
+// #615: most energy in this 50 ms sound arrives inside the 20 ms release.
+const lateBase = varied({ gainDb: 0, peakDb: -1, targetLufs: -18 });
+const lateSequence = lateBase.sequences[0]!;
+const latePeak: SoundRecipe = {
+  ...lateBase,
+  channels: 2,
+  duration: 0.05,
+  voices: [
+    {
+      ...lateBase.voices[0]!,
+      gain: {
+        domain: 'linear',
+        interpolation: 'linear',
+        points: [
+          { at: 0, value: 0 },
+          { at: 0.72, value: 0 },
+          { at: 0.96, value: 1 },
+          { at: 1, value: 0 },
+        ],
+      },
+    },
+  ],
+  sequences: [
+    { ...lateSequence, steps: [{ ...lateSequence.steps[0]!, duration: 0.05, gain: 0.5 }] },
+  ],
+};
+const lateSolo = compileSoundRecipe({ ...latePeak, variants: [latePeak.variants[0]!] });
+const [lateSoloLufs] = loudness(lateSolo);
+assert.ok(
+  Math.abs(lateSoloLufs! + 18) <= 1,
+  `decoded 50 ms one-shot measured ${lateSoloLufs} LUFS`,
+);
+
+const lateVariants = compileSoundRecipe(latePeak);
+const lateMean = energyMean(loudness(lateVariants));
+assert.ok(Math.abs(lateMean + 18) <= 1, `decoded variant set measured ${lateMean} LUFS`);
+const lateFixedGain = compileSoundRecipe({ ...latePeak, output: { gainDb: 0, peakDb: -1 } });
+const lateRatio = levelRatio(lateFixedGain);
+assert.ok(Math.abs(lateRatio - 1) > 0.05, 'late-peak fixture must have distinct variant levels');
+assert.ok(Math.abs(levelRatio(lateVariants) / lateRatio - 1) < 0.01);
+for (const { wav } of [...lateSolo, ...lateVariants]) {
+  const { pcm, channels } = decodeCanonicalPcm16Samples(wav);
+  assert.deepEqual([...pcm.subarray(-channels)], [0, 0]);
+}
+
+assert.throws(
+  () =>
+    compileSoundRecipe({ ...latePeak, output: { ...latePeak.output, peakDb: -12, limit: true } }),
+  (error) =>
+    error instanceof SoundError &&
+    error.path === 'recipe.output.targetLufs' &&
+    /delivered loudness .* misses target -18 LUFS/.test(error.detail),
+);
+
+assert.throws(
+  () => compileSoundRecipe({ ...latePeak, output: { ...latePeak.output, peakDb: -12 } }),
+  (error) =>
+    error instanceof SoundError &&
+    error.path === 'recipe.output.targetLufs' &&
+    /target -18 LUFS exceeds the peak ceiling/.test(error.detail),
+);
+
+const loopBase = fixture();
+const loopSequence = loopBase.sequences[0]!;
+const loopTarget = compileSoundRecipe({
+  ...loopBase,
+  sequences: [{ ...loopSequence, steps: [{ ...loopSequence.steps[0]!, gain: 0.5 }] }],
+  variants: [loopBase.variants[0]!],
+  playback: { kind: 'loop', start: 0.2, end: 0.8, crossfade: 0.04 },
+  output: { gainDb: 0, peakDb: -1, targetLufs: -18, limit: true },
+});
+const [loopLufs] = loudness(loopTarget);
+assert.ok(Math.abs(loopLufs! + 18) <= 1, `decoded loop cycle measured ${loopLufs} LUFS`);
+const loopPcm = decodeCanonicalPcm16Samples(loopTarget[0]!.wav).pcm;
+assert.notEqual(loopPcm.at(-1), 0, 'the baked loop retains its seam sample');
 
 // #R5-26: drift seeds are distinct per voice and variant; an explicit seed wins.
 const drifting: SoundRecipe = {

@@ -18,7 +18,7 @@ All IDs follow `[a-z][a-z0-9_]{0,31}` and are unique within their owner. Unknown
 | `voice <id> : <type> { ... }` | 1–16 voices, each referenced by at least one `seq` step or `duck` |
 | `seq <id> { ... }` | 1–32 sequences (`start = ...;`, `repeat { count = ...; period = ...; }`, `step <id> { ... }`) |
 | `loop` | Optional `loop { at = <start>..<end>; [xfade = <dur>;] }` (or `playback = oneshot;`, default `oneshot`). Every one-shot ends with a 20 ms fade to zero, so a reverb or FX tail cut by `duration` never clicks. |
-| `master` | `master { [gain = <db>; \| target = <lufs>;] peak = <db>; [punch = ...;] [warmth = ...;] [air = ...;] [glue = ...;] [width = ...;] [limit = true;] }`. `gain` and `target` cannot be combined: `target` is the sole loudness authority and one shared trim moves the energy mean of all variants onto it (re-measured after the limiter), so `vary_gain` differences between variants survive; a trim outside -12..+18 dB or a miss above 1 LU fails the build. Without `target`, `gain` sets the output level. |
+| `master` | `master { [gain = <db>; \| target = <lufs>;] peak = <db>; [punch = ...;] [warmth = ...;] [air = ...;] [glue = ...;] [width = ...;] [limit = true;] }`. `gain` and `target` cannot be combined: `target` is the sole loudness authority and one shared trim moves the energy mean of all variants onto it (measured on delivered PCM16 after limiting and any one-shot release fade), so `vary_gain` differences between variants survive; a trim outside -12..+18 dB or a miss above 1 LU fails the build. Without `target`, `gain` sets the output level. |
 
 ## Units, curves, envelopes, and modules
 
