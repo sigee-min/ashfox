@@ -178,12 +178,10 @@ export const buildLibraryCatalog = (
   entries: ReadonlyMap<string, string>,
   workspaces: readonly string[],
 ): readonly LibraryCatalogEntry[] => {
-  const descriptions = listVirtualLibraries(entries).map((descriptor) =>
-    describeVirtualModule(descriptor.specifier, entries.get(descriptor.specifier)!),
-  );
   const usedByMap = new Map<string, Map<string, LibraryCatalogUsedBy>>();
   for (const wsPath of workspaces) addWorkspaceUsage(wsPath, usedByMap);
-  return descriptions.map((desc) => {
+  return listVirtualLibraries(entries).map(({ specifier }) => {
+    const desc = describeVirtualModule(specifier, entries.get(specifier)!);
     // Keep usedBy immediately before source in the released catalog property order.
     const { source, ...detail } = toModuleDetail(desc);
     const usedBy = [...(usedByMap.get(detail.specifier)?.values() ?? [])].sort(compareUsedBy);

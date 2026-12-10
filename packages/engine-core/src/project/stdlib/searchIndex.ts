@@ -1,6 +1,6 @@
-import { lexProgramSource, type ProgramToken } from '../program/syntax/lex';
+import type { ProgramToken } from '../program/syntax/lex';
 import type { VirtualModuleDescription, VirtualModuleExport } from './contract';
-import { describeVirtualModule, listVirtualLibraries } from './resolve';
+import { listVirtualModuleAnalyses } from './resolve';
 
 const DSL_STOP_WORDS: ReadonlySet<string> = new Set(
   'ashfox module import as export params true false none from to at key track field check use bind for implements if else in out let var palette enum string int float bool second unit pixel'.split(
@@ -194,7 +194,10 @@ const indexExport = (exp: VirtualModuleExport): IndexedExport => {
   };
 };
 
-const indexModule = (desc: VirtualModuleDescription): IndexedModule => {
+const indexModule = (
+  desc: VirtualModuleDescription,
+  tokens: readonly ProgramToken[],
+): IndexedModule => {
   const namespace = desc.specifier.split('/')[0] ?? 'std';
   const moduleTokens = new Set([...tokenizeText(desc.module), ...tokenizeText(desc.unitId)]);
   const domainTokens = new Set(tokenizeText(desc.domain));
@@ -204,8 +207,7 @@ const indexModule = (desc: VirtualModuleDescription): IndexedModule => {
   const comments = extractSourceComments(desc.source);
   const leadingCommentTokens = new Set(tokenizeText(comments.leading));
   const inlineCommentTokens = new Set(tokenizeText(comments.inline));
-  const lexed = lexProgramSource(desc.source).tokens;
-  const bodyTokens = collectBodyTokens(lexed, desc.imports);
+  const bodyTokens = collectBodyTokens(tokens, desc.imports);
   const indexedExports = desc.exports.map(indexExport);
   const allDirectTokens = new Set<string>([
     ...moduleTokens,
@@ -235,18 +237,15 @@ const indexModule = (desc: VirtualModuleDescription): IndexedModule => {
   };
 };
 
-const moduleIndexCache = new Map<
-  string,
-  { readonly source: string; readonly mod: IndexedModule }
->();
+const moduleIndexCache = new WeakMap<VirtualModuleDescription, IndexedModule>();
 
 /** Returns cached search indexes for every virtual library entry in `entries`. */
 export const indexedModules = (entries: ReadonlyMap<string, string>): readonly IndexedModule[] =>
-  listVirtualLibraries(entries).map((desc) => {
-    const source = entries.get(desc.specifier) ?? '';
-    const cached = moduleIndexCache.get(desc.specifier);
-    if (cached?.source === source) return cached.mod; // reuse while the source is unchanged
-    const mod = indexModule(describeVirtualModule(desc.specifier, source));
-    moduleIndexCache.set(desc.specifier, { source, mod });
+  listVirtualModuleAnalyses(entries).map((analysis) => {
+    const desc = analysis.description;
+    const cached = moduleIndexCache.get(desc);
+    if (cached) return cached;
+    const mod = indexModule(desc, analysis.tokens);
+    moduleIndexCache.set(desc, mod);
     return mod;
   });
