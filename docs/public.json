@@ -27,19 +27,23 @@
     "pages": [
       {
         "source": "guides/models.md",
-        "route": "/docs/guides/models/"
+        "route": "/docs/guides/models/",
+        "studioDomain": "model"
       },
       {
         "source": "guides/sprites.md",
-        "route": "/docs/guides/sprites/"
+        "route": "/docs/guides/sprites/",
+        "studioDomain": "sprite"
       },
       {
         "source": "guides/sounds.md",
-        "route": "/docs/guides/sounds/"
+        "route": "/docs/guides/sounds/",
+        "studioDomain": "sound"
       },
       {
         "source": "guides/vfx.md",
-        "route": "/docs/guides/vfx/"
+        "route": "/docs/guides/vfx/",
+        "studioDomain": "vfx"
       },
       {
         "source": "guides/observe.md",
@@ -47,7 +51,8 @@
       },
       {
         "source": "guides/animation.md",
-        "route": "/docs/guides/animation/"
+        "route": "/docs/guides/animation/",
+        "studioDomain": "model"
       },
       {
         "source": "guides/authoring-and-review.md",
@@ -129,27 +134,33 @@
       },
       {
         "source": "language/textures.md",
-        "route": "/docs/language/textures/"
+        "route": "/docs/language/textures/",
+        "studioDomain": "sprite"
       },
       {
         "source": "language/sprites.md",
-        "route": "/docs/language/sprites/"
+        "route": "/docs/language/sprites/",
+        "studioDomain": "sprite"
       },
       {
         "source": "language/sounds.md",
-        "route": "/docs/language/sounds/"
+        "route": "/docs/language/sounds/",
+        "studioDomain": "sound"
       },
       {
         "source": "language/vfx.md",
-        "route": "/docs/language/vfx/"
+        "route": "/docs/language/vfx/",
+        "studioDomain": "vfx"
       },
       {
         "source": "language/structures.md",
-        "route": "/docs/language/structures/"
+        "route": "/docs/language/structures/",
+        "studioDomain": "structure"
       },
       {
         "source": "language/worlds.md",
-        "route": "/docs/language/worlds/"
+        "route": "/docs/language/worlds/",
+        "studioDomain": "world"
       },
       {
         "source": "language/hooks.md",
@@ -167,7 +178,8 @@
       },
       {
         "source": "guides/precision-modeling.md",
-        "route": "/docs/guides/precision-modeling/"
+        "route": "/docs/guides/precision-modeling/",
+        "studioDomain": "model"
       },
       {
         "source": "guides/troubleshooting.md",

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { loadAllDocumentation } from '../src/docs.mjs';
 import headingEntities from '../src/htmlEntities.json' with { type: 'json' };
@@ -332,4 +333,103 @@ try {
   ]);
 } finally {
   await rm(fixture, { recursive: true, force: true });
+}
+
+const expectedPublishedDomains = new Map([
+  ['/docs/guides/models/', 'model'],
+  ['/docs/guides/sprites/', 'sprite'],
+  ['/docs/guides/sounds/', 'sound'],
+  ['/docs/guides/vfx/', 'vfx'],
+  ['/docs/guides/animation/', 'model'],
+  ['/docs/guides/precision-modeling/', 'model'],
+  ['/docs/language/textures/', 'sprite'],
+  ['/docs/language/sprites/', 'sprite'],
+  ['/docs/language/sounds/', 'sound'],
+  ['/docs/language/vfx/', 'vfx'],
+  ['/docs/language/structures/', 'structure'],
+  ['/docs/language/worlds/', 'world'],
+]);
+
+const assertStudioCallout = (document, domain) => {
+  assert.equal(document.studioDomain, domain, document.route);
+  const html = renderDocumentationPage({
+    assets: { social: { docs: '/og-docs.png' }, css: '/static/site.css', js: '/static/site.js' },
+    config: { siteOrigin: 'https://ashfox.io' },
+    document,
+    documents: [document],
+  });
+  const label =
+    document.locale.code === 'ko'
+      ? '스튜디오에서 이 도메인 예제 보기'
+      : 'Browse domain examples in Studio';
+  const expected = domain
+    ? [[`${document.locale.prefix}/assets/?domain=${domain}`, `${label} →`]]
+    : [];
+  assert.deepEqual(
+    [...html.matchAll(/<a class="section-link" href="([^"]+)">([^<]+)<\/a>/g)].map((match) =>
+      match.slice(1),
+    ),
+    expected,
+    document.route,
+  );
+};
+
+const verifyStudioMetadata = async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ashfox-docs-studio-'));
+  try {
+    const translated = path.join(root, 'translations/ko');
+    await mkdir(translated, { recursive: true });
+    const source = '# Guide\n';
+    const revisions = {};
+    for (const file of ['domain.md', 'generic.md']) {
+      await writeFile(path.join(root, file), source);
+      await writeFile(path.join(translated, file), '# 안내\n');
+      revisions[file] = createHash('sha256').update(source).digest('hex');
+    }
+    await writeFile(path.join(translated, 'revisions.json'), JSON.stringify(revisions));
+    const writeCatalog = (studioDomain) =>
+      writeFile(
+        path.join(root, 'public.json'),
+        JSON.stringify([
+          {
+            id: 'learn',
+            label: 'Learn',
+            pages: [
+              { source: 'domain.md', route: '/docs/renamed/', studioDomain },
+              { source: 'generic.md', route: '/docs/models/' },
+            ],
+          },
+        ]),
+      );
+    for (const domain of ['world', 'tile']) {
+      await writeCatalog(domain);
+      const documents = await loadAllDocumentation(root);
+      assert.equal(documents.length, 4);
+      for (const document of documents) {
+        assertStudioCallout(document, document.relativePath === 'domain.md' ? domain : undefined);
+      }
+    }
+    for (const invalid of ['unknown', 'all', 'World', '', null, 1, true, ['world']]) {
+      await writeCatalog(invalid);
+      await assert.rejects(loadAllDocumentation(root), /Invalid studioDomain for domain\.md/);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+};
+
+await verifyStudioMetadata();
+const published = await loadAllDocumentation(
+  fileURLToPath(new URL('../../../docs/', import.meta.url)),
+);
+for (const document of published) {
+  assertStudioCallout(document, expectedPublishedDomains.get(document.originalRoute));
+}
+for (const route of expectedPublishedDomains.keys()) {
+  assert.deepEqual(
+    published
+      .filter((document) => document.originalRoute === route)
+      .map((document) => document.locale.code),
+    ['en', 'ko'],
+  );
 }

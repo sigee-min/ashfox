@@ -27,17 +27,6 @@ const docsNavigation = (documents, currentRoute, t) => `
   </nav>
 `;
 
-const studioDomainForRoute = (route) => {
-  if (route.includes('models') || route.includes('animation') || route.includes('precision')) {
-    return 'model';
-  }
-  if (route.includes('structures')) return 'structure';
-  if (route.includes('vfx')) return 'vfx';
-  if (route.includes('sprites') || route.includes('textures')) return 'sprite';
-  if (route.includes('sounds')) return 'sound';
-  return null;
-};
-
 const renderPagination = (documents, currentRoute, t) => {
   const index = documents.findIndex((page) => page.route === currentRoute);
   const adjacent = [
@@ -84,7 +73,7 @@ const renderDocsArticle = ({ document, documents, home, studioCallout, tocLinks,
 
 const renderDocsBody = ({ assets, document, documents, home, locale, messages, t }) => {
   const navigation = docsNavigation(documents, document.route, t);
-  const studioDomain = studioDomainForRoute(document.route);
+  const { studioDomain } = document;
   const studioCallout = studioDomain
     ? `<a class="section-link" href="${locale.prefix}/assets/?domain=${studioDomain}">${escapeHtml(messages.studioBrowseDomain)} →</a>`
     : '';
