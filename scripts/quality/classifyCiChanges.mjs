@@ -53,6 +53,7 @@ const META_EXACT = new Set([
   '.github/CONTRIBUTING.md',
   '.github/PULL_REQUEST_TEMPLATE.md',
   '.github/workflows/nightly.yml',
+  '.github/workflows/pr-preview.yml',
 ]);
 
 const META_PREFIXES = Object.freeze(['.agents/', '.github/release-please/']);
@@ -65,6 +66,15 @@ const SOUND_PREFIXES = Object.freeze([
   'packages/engine-core/src/project/sound/',
 ]);
 
+const VISUAL_PREFIXES = Object.freeze([
+  'packages/render-core/',
+  'packages/engine-core/',
+  'library/',
+  'showcase/',
+  'packages/asset-build/',
+  'apps/cli/src/observe/',
+]);
+
 const matchesPrefix = (file, prefixes) => prefixes.some((prefix) => file.startsWith(prefix));
 
 const isFullFallback = (file) =>
@@ -73,6 +83,29 @@ const isFullFallback = (file) =>
   matchesPrefix(file, FULL_FALLBACK_PREFIXES);
 
 const isMetaOnly = (file) => META_EXACT.has(file) || matchesPrefix(file, META_PREFIXES);
+
+const normalizeFiles = (files) =>
+  files
+    .map((entry) =>
+      String(entry ?? '')
+        .replace(/\\/g, '/')
+        .trim(),
+    )
+    .filter(Boolean);
+
+export const classifyPreviewScope = (files) => ({
+  visual:
+    Array.isArray(files) &&
+    normalizeFiles(files).some(
+      (file) =>
+        !isMetaOnly(file) &&
+        !isFullFallback(file) &&
+        !SOUND_EXACT.has(file) &&
+        !matchesPrefix(file, SOUND_PREFIXES) &&
+        !file.startsWith('showcase/assets/sounds/') &&
+        matchesPrefix(file, VISUAL_PREFIXES),
+    ),
+});
 
 const applyFlags = (target, patch) => {
   for (const [key, value] of Object.entries(patch)) {
@@ -136,6 +169,8 @@ const classifySingleFile = (file) => {
   if (file.startsWith('scripts/quality/')) {
     return { engine: true, cli: true, products: true };
   }
+  // Preview script tests run in the unconditional static job.
+  if (file.startsWith('scripts/preview/')) return EMPTY_CI_FLAGS;
   if (file.startsWith('scripts/tests/')) {
     return { engine: true, cli: true };
   }
@@ -145,13 +180,7 @@ const classifySingleFile = (file) => {
 export const classifyChangedFiles = (files, { eventName = 'pull_request' } = {}) => {
   if (eventName !== 'pull_request') return { ...ALL_CI_FLAGS };
   if (!Array.isArray(files)) return { ...ALL_CI_FLAGS };
-  const normalized = files
-    .map((entry) =>
-      String(entry ?? '')
-        .replace(/\\/g, '/')
-        .trim(),
-    )
-    .filter(Boolean);
+  const normalized = normalizeFiles(files);
   if (normalized.length === 0) return { ...ALL_CI_FLAGS };
 
   const result = { ...EMPTY_CI_FLAGS };

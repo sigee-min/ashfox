@@ -1,0 +1,155 @@
+name: pr-preview
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: number
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+# workflow_run may omit its PR list. Only that exceptional case uses the head branch
+# until the gate resolves the PR via GitHub; writes are serialized by the resolved PR.
+concurrency:
+  group: pr-preview-${{ github.event.workflow_run.pull_requests[0].number || inputs.pr || github.event.pull_request.number || format('unresolved-{0}', github.event.workflow_run.head_branch) }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24.22.3'
+  PREVIEW_ARTIFACT: pr-preview
+
+jobs:
+  render:
+    if: >-
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      pr: ${{ steps.gate.outputs.pr }}
+      sha: ${{ steps.gate.outputs.sha }}
+      issues: ${{ steps.gate.outputs.issues }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          path: trusted-preview
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Gate trusted feature previews
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_DIR: ${{ runner.temp }}/${{ env.PREVIEW_ARTIFACT }}
+        run: node trusted-preview/scripts/preview/prPreviewGate.mjs gate
+      - name: Isolate the trusted preview driver
+        if: steps.gate.outputs.run == 'true'
+        run: mv trusted-preview "$RUNNER_TEMP/trusted-preview"
+      - uses: actions/checkout@v7.0.1
+        if: steps.gate.outputs.run == 'true'
+        with:
+          ref: ${{ steps.gate.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          save-cache: 'false'
+      - name: Build PR CLI
+        if: steps.gate.outputs.run == 'true'
+        run: npm run build:cli
+      - name: Locate Chrome
+        if: steps.gate.outputs.run == 'true'
+        run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+      - name: Render showcase views
+        if: steps.gate.outputs.run == 'true'
+        env:
+          PREVIEW_DIR: ${{ runner.temp }}/${{ env.PREVIEW_ARTIFACT }}
+          PREVIEW_PR: ${{ steps.gate.outputs.pr }}
+          PREVIEW_SHA: ${{ steps.gate.outputs.sha }}
+          PREVIEW_ISSUES: ${{ steps.gate.outputs.issues }}
+        run: node "$RUNNER_TEMP/trusted-preview/scripts/preview/prPreviewGate.mjs" render
+      - uses: actions/upload-artifact@v7.0.1
+        if: always() && steps.gate.outputs.run == 'true'
+        with:
+          name: ${{ env.PREVIEW_ARTIFACT }}
+          path: ${{ runner.temp }}/${{ env.PREVIEW_ARTIFACT }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: render
+    if: always() && !cancelled() && needs.render.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: pr-preview-write-${{ needs.render.outputs.pr }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8.0.1
+        continue-on-error: true
+        with:
+          name: ${{ env.PREVIEW_ARTIFACT }}
+          path: ${{ runner.temp }}/${{ env.PREVIEW_ARTIFACT }}
+      - name: Publish current preview and marker comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_DIR: ${{ runner.temp }}/${{ env.PREVIEW_ARTIFACT }}
+          PREVIEW_PR: ${{ needs.render.outputs.pr }}
+          PREVIEW_SHA: ${{ needs.render.outputs.sha }}
+          PREVIEW_ISSUES: ${{ needs.render.outputs.issues }}
+          RENDER_RESULT: ${{ needs.render.result }}
+        run: node scripts/preview/prPreviewPublish.mjs publish
+
+  cleanup:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: pr-preview-write-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Remove closed PR previews and compact branch history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_PR: ${{ github.event.pull_request.number }}
+        run: node scripts/preview/prPreviewPublish.mjs cleanup

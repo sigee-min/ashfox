@@ -3,6 +3,7 @@ import {
   ALL_CI_FLAGS,
   EMPTY_CI_FLAGS,
   classifyChangedFiles,
+  classifyPreviewScope,
   formatGithubOutput,
 } from './classifyCiChanges.mjs';
 
@@ -177,3 +178,50 @@ assert.equal(
 );
 
 console.log('classifyCiChanges.test ok');
+
+// Preview tests are registered in the unconditional static job; no heavy tracks are needed.
+assert.deepEqual(classifyChangedFiles(['scripts/preview/prPreviewGate.mjs']), EMPTY_CI_FLAGS);
+assert.deepEqual(classifyChangedFiles(['.github/workflows/pr-preview.yml']), EMPTY_CI_FLAGS);
+
+for (const file of [
+  'packages/render-core/src/worldRender.ts',
+  'packages/engine-core/src/compiler/world/compile.ts',
+  'library/std/core/look/presets.ashfox',
+  'showcase/assets/worlds/metro_crossing.ashfox',
+  'packages/asset-build/src/index.ts',
+  'apps/cli/src/observe/operations.ts',
+  'packages\\render-core\\src\\worldRender.ts',
+]) {
+  assert.deepEqual(classifyPreviewScope([file]), { visual: true }, file);
+}
+
+for (const file of [
+  'packages/audio-core/src/index.ts',
+  'library/std/sound/hit.ashfox',
+  'packages/engine-core/src/compiler/directory/sound.ts',
+  'packages/engine-core/src/project/sound/read.ts',
+  'showcase/assets/sounds/storm.ashfox',
+  'docs/guides/observe.md',
+  'README.md',
+  'config/development-manifest.json',
+  'scripts/preview/prPreviewGate.mjs',
+  'apps/site/src/landing.js',
+  'apps/cli/src/main.ts',
+  'apps/cli/src/observe-extra.ts',
+  'package.json',
+  'package-lock.json',
+  '.github/workflows/ci.yml',
+  '.github/workflows/pr-preview.yml',
+]) {
+  assert.deepEqual(classifyPreviewScope([file]), { visual: false }, file);
+}
+assert.deepEqual(classifyPreviewScope(null), { visual: false });
+assert.deepEqual(classifyPreviewScope([]), { visual: false });
+assert.deepEqual(
+  classifyPreviewScope([
+    'showcase/assets/sounds/storm.ashfox',
+    'package.json',
+    'library/sdk/spec/look.ts',
+  ]),
+  { visual: true },
+);

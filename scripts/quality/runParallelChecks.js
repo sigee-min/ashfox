@@ -67,6 +67,16 @@ const BASE_GROUPS = Object.freeze({
       args: ['scripts/quality/classifyCiChanges.test.mjs'],
     },
     {
+      name: 'previewGate:test',
+      cmd: process.execPath,
+      args: ['scripts/preview/prPreviewGate.test.mjs'],
+    },
+    {
+      name: 'previewPublish:test',
+      cmd: process.execPath,
+      args: ['scripts/preview/prPreviewPublish.test.mjs'],
+    },
+    {
       name: 'ciShardPlan:test',
       cmd: process.execPath,
       args: ['scripts/quality/ciShardPlan.test.mjs'],
