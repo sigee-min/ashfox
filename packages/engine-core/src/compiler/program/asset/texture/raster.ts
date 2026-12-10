@@ -53,7 +53,7 @@ export interface PatternSettings {
   readonly phase: number;
 }
 
-const MAX_NOISE_SAMPLES = 4_000_000;
+export const MAX_TEXTURE_WORK = 4_000_000;
 
 export const toneColor = (role: PaletteRole, tone: PaintTone): string => {
   if (role.kind === 'accent') return role.color;
@@ -244,7 +244,7 @@ export const sampleBudget = (regions: readonly TextureRegion[], cost: number): n
   let total = 0;
   for (const region of regions) {
     const size = region.width * region.height;
-    if (!Number.isSafeInteger(size) || size < 0 || total > MAX_NOISE_SAMPLES - size * cost)
+    if (!Number.isSafeInteger(size) || size < 0 || total > MAX_TEXTURE_WORK - size * cost)
       return null;
     total += size * cost;
   }
