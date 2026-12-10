@@ -1145,6 +1145,22 @@
       }
     },
     {
+      "name": "cbd_modules",
+      "root": "assets/module/cbd",
+      "manifest": {
+        "format": "ashfox-package",
+        "version": 1,
+        "entries": [],
+        "modules": [
+          {
+            "subpath": "./cbd_podium",
+            "path": "cbd_podium.ashfox"
+          }
+        ],
+        "dependencies": []
+      }
+    },
+    {
       "name": "siege_modules",
       "root": "assets/module/siege",
       "manifest": {

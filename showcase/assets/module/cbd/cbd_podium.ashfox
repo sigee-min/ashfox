@@ -1,0 +1,37 @@
+ashfox 1
+// Shared CBD podium palette and street-front prefabs for `cbd_podium_lobby` and `cbd_slab_podium`.
+module cbd_podium {
+  import "../../models/wall_lantern.ashfox" as custom_lantern;
+
+  export design Palette {
+    plinth: string = "minecraft:gray_concrete";
+    bright: string = "minecraft:white_concrete";
+    mullion: string = "minecraft:black_concrete";
+    floor_lobby: string = "minecraft:polished_andesite";
+    glass: string = "minecraft:glass_pane";
+    door: string = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
+    canopy: string = "minecraft:smooth_stone_slab[type=top]";
+    spandrel: string = "minecraft:light_gray_concrete";
+    wall_cap: string = "minecraft:stone_brick_wall";
+    stair_trim: string = "minecraft:smooth_quartz_stairs";
+    grille: string = "minecraft:iron_bars";
+  }
+
+  palette {
+    plinth = "minecraft:gray_concrete";
+    spandrel = "minecraft:light_gray_concrete";
+    wall_cap = "minecraft:stone_brick_wall";
+    beacon = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  export prefab PilotiColumn {
+    box { from = (0b, 0b, 0b); to = (1b, 8b, 1b); block = plinth; }
+    set { at = (0b, 0b, 0b); block = spandrel; }
+  }
+
+  export prefab LobbySconce {
+    set { at = (0b, 0b, 0b); block = plinth; }
+    set { at = (0b, 1b, 0b); block = wall_cap; }
+    set { at = (0b, 2b, 0b); block = beacon; }
+  }
+}
