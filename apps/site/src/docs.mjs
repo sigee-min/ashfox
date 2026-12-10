@@ -84,10 +84,24 @@ const resolveDestination = (href, relativePath, routes) => {
   return route + anchor;
 };
 
+const allocateHeadingId = (base, usedIds, nextSuffix) => {
+  if (!usedIds.has(base)) {
+    usedIds.add(base);
+    return base;
+  }
+  let suffix = nextSuffix.get(base) ?? 2;
+  while (usedIds.has(`${base}-${suffix}`)) suffix += 1;
+  const id = `${base}-${suffix}`;
+  nextSuffix.set(base, suffix + 1);
+  usedIds.add(id);
+  return id;
+};
+
 const addHeadingIds = (html, originalHtml) => {
   const original = originalHtml ? [...originalHtml.matchAll(/<h([1-4])>([\s\S]*?)<\/h\1>/g)] : null;
   let heading = 0;
-  const counts = new Map();
+  const usedIds = new Set();
+  const nextSuffix = new Map();
   const toc = [];
   const content = html.replace(/<h([1-4])>([\s\S]*?)<\/h\1>/g, (_match, levelValue, inner) => {
     const level = Number(levelValue);
@@ -96,9 +110,7 @@ const addHeadingIds = (html, originalHtml) => {
     if (original && (!source || source[1] !== levelValue))
       throw new Error('Translation heading structure differs from English');
     const base = slugify(source ? source[2].replace(/<[^>]*>/g, '').trim() : text);
-    const count = (counts.get(base) ?? 0) + 1;
-    counts.set(base, count);
-    const id = count === 1 ? base : `${base}-${count}`;
+    const id = allocateHeadingId(base, usedIds, nextSuffix);
     if (level >= 2) toc.push({ id, level, text });
     return `<h${level} id="${id}">${inner}</h${level}>`;
   });

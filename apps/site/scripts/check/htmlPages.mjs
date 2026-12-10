@@ -64,13 +64,27 @@ const checkHtmlMetadata = (file, html, indexedCanonicalUrls, failures) => {
   else indexedCanonicalUrls.push(canonical);
 };
 
+const collectHtmlIds = (file, html, failures) => {
+  const ids = new Set();
+  const duplicates = new Set();
+  for (const match of html.matchAll(/\sid="([^"]+)"/g)) {
+    const id = match[1];
+    if (ids.has(id)) duplicates.add(id);
+    else ids.add(id);
+  }
+  for (const id of duplicates) {
+    failures.push(`${file}: duplicate id "${id}"`);
+  }
+  return ids;
+};
+
 export const checkHtmlPages = async (htmlFiles, outputRoot, failures) => {
   const indexedCanonicalUrls = [];
   await Promise.all(
     htmlFiles.map(async (file) => {
       const html = await readFile(file, 'utf8');
       checkRetiredTermsInHtml(file, html, failures);
-      const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]));
+      const ids = collectHtmlIds(file, html, failures);
       const hrefs = [...html.matchAll(/\shref="([^"]+)"/g)].map((match) => match[1]);
       await Promise.all([
         ...hrefs.map((href) => checkHtmlHref(file, href, ids, outputRoot, failures)),
