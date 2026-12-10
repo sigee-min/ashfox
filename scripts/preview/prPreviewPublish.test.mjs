@@ -291,3 +291,29 @@ test('cleanup removes the closed PR and other closed orphans, squashes and prese
   assert.deepEqual(f.files(), []);
   assert.equal(f.remoteGit('rev-list', '--count', ref).trim(), '1');
 });
+
+test('out-of-order CI renders cannot replace a newer head or restore images after close', (t) => {
+  const f = fixture(t);
+  f.state(1, shaA);
+  f.state(2, shaB);
+  const late = f.context(1, shaA);
+  assert.equal(publishPreview(late, f), true);
+  assert.equal(publishPreview(f.context(2, shaB), f), true);
+  f.state(1, shaB);
+  const current = f.context(1, shaB);
+  assert.equal(publishPreview(current, f), true);
+  const published = f.head();
+  const publishedCommentCount = f.commentCalls.length;
+  assert.equal(publishPreview(late, f), false);
+  assert.equal(f.head(), published);
+  assert.deepEqual(f.files(), [...names(1, shaB), ...names(2, shaB)]);
+  assert.equal(f.commentCalls.length, publishedCommentCount);
+  f.state(1, shaB, 'closed');
+  assert.equal(cleanupPreviews({ repo, pr: 1 }, f), true);
+  const cleaned = f.head();
+  const commentCount = f.commentCalls.length;
+  assert.equal(publishPreview(current, f), false);
+  assert.equal(f.head(), cleaned);
+  assert.deepEqual(f.files(), names(2, shaB));
+  assert.equal(f.commentCalls.length, commentCount);
+});

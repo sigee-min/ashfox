@@ -58,6 +58,12 @@ export const readPages = (gh, endpoint) => gh(['api', '--paginate', '--slurp', e
 
 export const validPreviewNumber = (value) => Number.isSafeInteger(value) && value > 0;
 
+const isPrCiRun = (run, repo) =>
+  run?.event === 'pull_request' && run.head_repository?.full_name === repo;
+
+const isSuccessfulCi = (run, repo) =>
+  isPrCiRun(run, repo) && run.status === 'completed' && run.conclusion === 'success';
+
 export const resolvePreviewPr = (eventName, event, repo, gh = runGh) => {
   if (eventName === 'workflow_dispatch') {
     const pr = Number(event.inputs?.pr);
@@ -65,12 +71,10 @@ export const resolvePreviewPr = (eventName, event, repo, gh = runGh) => {
   }
   if (eventName !== 'workflow_run') return null;
   const run = event.workflow_run;
-  if (
-    run?.conclusion !== 'success' ||
-    run.event !== 'pull_request' ||
-    run.head_repository?.full_name !== repo
-  )
-    return null;
+  return isSuccessfulCi(run, repo) ? resolveRunPr(run, repo, gh) : null;
+};
+
+const resolveRunPr = (run, repo, gh) => {
   if (run.pull_requests?.length) {
     const pr = run.pull_requests[0].number;
     return validPreviewNumber(pr) ? pr : null;
@@ -81,6 +85,22 @@ export const resolvePreviewPr = (eventName, event, repo, gh = runGh) => {
       pr.state === 'open' && pr.head?.repo?.full_name === repo && validPreviewNumber(pr.number),
   );
   return matches.length === 1 ? matches[0].number : null;
+};
+
+const hasGreenCi = (repo, pr, sha, gh) => {
+  const endpoint = `repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${sha}&per_page=100`;
+  const pages = gh(['api', '--paginate', '--slurp', endpoint]);
+  // Do not filter by conclusion: a newer pending or failed run supersedes an older green run.
+  const latest = pages
+    .flatMap((page) => page.workflow_runs)
+    .filter(
+      (run) =>
+        isPrCiRun(run, repo) &&
+        run.head_sha === sha &&
+        (!run.pull_requests?.length || resolveRunPr(run, repo, gh) === pr),
+    )
+    .sort((a, b) => b.run_number - a.run_number)[0];
+  return isSuccessfulCi(latest, repo) && resolveRunPr(latest, repo, gh) === pr;
 };
 
 const CLOSING_ISSUES_QUERY = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
@@ -143,6 +163,12 @@ export const evaluatePreview = (eventName, event, repo, gh = runGh) => {
     linkedIssues: readLinkedIssues(repo, number, gh),
     changedFiles: files.map((file) => file.filename),
   });
+  if (!decision.run) return decision;
+  if (!hasGreenCi(repo, number, pr.head.sha, gh)) return skip('No successful current PR CI');
+  const current = readPr(repo, number, gh);
+  if (current.state !== 'open') return skip('PR is closed');
+  if (current.head.sha !== pr.head.sha || current.head.repo?.full_name !== repo)
+    return skip('PR head changed during the gate');
   return { ...decision, pr: number, sha: pr.head.sha };
 };
 
@@ -159,8 +185,6 @@ const gate = (env) => {
       `sha=${decision.sha}`,
       `issues=${JSON.stringify(decision.issueNumbers)}`,
     );
-    mkdirSync(env.PREVIEW_DIR, { recursive: true });
-    writeManifest(env.PREVIEW_DIR, previewManifest(decision));
   }
   appendFileSync(env.GITHUB_OUTPUT, `${lines.join('\n')}\n`);
   appendFileSync(env.GITHUB_STEP_SUMMARY, `Preview: ${decision.reason}.\n`);
@@ -173,6 +197,8 @@ const render = (env) => {
     sha: env.PREVIEW_SHA,
     issueNumbers: JSON.parse(env.PREVIEW_ISSUES),
   });
+  mkdirSync(dir, { recursive: true });
+  writeManifest(dir, manifest);
   for (const entry of manifest.views) {
     try {
       execFileSync(

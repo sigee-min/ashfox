@@ -16,25 +16,19 @@ on:
 permissions:
   contents: read
 
-# workflow_run may omit its PR list. Only that exceptional case uses the head branch
-# until the gate resolves the PR via GitHub; writes are serialized by the resolved PR.
-concurrency:
-  group: pr-preview-${{ github.event.workflow_run.pull_requests[0].number || inputs.pr || github.event.pull_request.number || format('unresolved-{0}', github.event.workflow_run.head_branch) }}
-  cancel-in-progress: true
-
 env:
   NODE_VERSION: '24.22.3'
   PREVIEW_ARTIFACT: pr-preview
 
 jobs:
-  render:
+  gate:
     if: >-
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.head_repository.full_name == github.repository) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
@@ -59,37 +53,50 @@ jobs:
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIEW_DIR: ${{ runner.temp }}/${{ env.PREVIEW_ARTIFACT }}
         run: node trusted-preview/scripts/preview/prPreviewGate.mjs gate
+
+  render:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Only gate-approved renders enter this group. Include the SHA so a delayed
+    # eligible run for a formerly current head cannot cancel a newer head's render.
+    concurrency:
+      group: pr-preview-render-${{ needs.gate.outputs.pr }}-${{ needs.gate.outputs.sha }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          path: trusted-preview
+          persist-credentials: false
       - name: Isolate the trusted preview driver
-        if: steps.gate.outputs.run == 'true'
         run: mv trusted-preview "$RUNNER_TEMP/trusted-preview"
       - uses: actions/checkout@v7.0.1
-        if: steps.gate.outputs.run == 'true'
         with:
-          ref: ${{ steps.gate.outputs.sha }}
+          ref: ${{ needs.gate.outputs.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
-        if: steps.gate.outputs.run == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
           save-cache: 'false'
       - name: Build PR CLI
-        if: steps.gate.outputs.run == 'true'
         run: npm run build:cli
       - name: Locate Chrome
-        if: steps.gate.outputs.run == 'true'
         run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
       - name: Render showcase views
-        if: steps.gate.outputs.run == 'true'
+        id: capture
         env:
           PREVIEW_DIR: ${{ runner.temp }}/${{ env.PREVIEW_ARTIFACT }}
-          PREVIEW_PR: ${{ steps.gate.outputs.pr }}
-          PREVIEW_SHA: ${{ steps.gate.outputs.sha }}
-          PREVIEW_ISSUES: ${{ steps.gate.outputs.issues }}
+          PREVIEW_PR: ${{ needs.gate.outputs.pr }}
+          PREVIEW_SHA: ${{ needs.gate.outputs.sha }}
+          PREVIEW_ISSUES: ${{ needs.gate.outputs.issues }}
         run: node "$RUNNER_TEMP/trusted-preview/scripts/preview/prPreviewGate.mjs" render
       - uses: actions/upload-artifact@v7.0.1
-        if: always() && steps.gate.outputs.run == 'true'
+        if: always() && !cancelled() && steps.capture.outcome != 'skipped'
         with:
           name: ${{ env.PREVIEW_ARTIFACT }}
           path: ${{ runner.temp }}/${{ env.PREVIEW_ARTIFACT }}
@@ -97,12 +104,16 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: render
-    if: always() && !cancelled() && needs.render.outputs.run == 'true'
+    needs: [gate, render]
+    if: >-
+      always() && !cancelled() && needs.gate.outputs.run == 'true' &&
+      (needs.render.result == 'success' || needs.render.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: pr-preview-write-${{ needs.render.outputs.pr }}
+      group: pr-preview-write-${{ needs.gate.outputs.pr }}
+      # Preserve pending cleanup as well as in-progress writes.
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: write
@@ -124,9 +135,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIEW_DIR: ${{ runner.temp }}/${{ env.PREVIEW_ARTIFACT }}
-          PREVIEW_PR: ${{ needs.render.outputs.pr }}
-          PREVIEW_SHA: ${{ needs.render.outputs.sha }}
-          PREVIEW_ISSUES: ${{ needs.render.outputs.issues }}
+          PREVIEW_PR: ${{ needs.gate.outputs.pr }}
+          PREVIEW_SHA: ${{ needs.gate.outputs.sha }}
+          PREVIEW_ISSUES: ${{ needs.gate.outputs.issues }}
           RENDER_RESULT: ${{ needs.render.result }}
         run: node scripts/preview/prPreviewPublish.mjs publish
 
@@ -136,6 +147,7 @@ jobs:
     timeout-minutes: 5
     concurrency:
       group: pr-preview-write-${{ github.event.pull_request.number }}
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: write
