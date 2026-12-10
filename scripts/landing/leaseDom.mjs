@@ -314,3 +314,39 @@ export const makeMinimalGlb = (withMesh = false) => {
   }
   return out;
 };
+
+export const makeWorldManifestResponse = (
+  readWorldManifest,
+  fixture,
+  id,
+  chunksPerAxis,
+  chunks,
+  extra = {},
+) =>
+  new Response(
+    JSON.stringify(
+      readWorldManifest({
+        ...fixture,
+        id,
+        size: chunksPerAxis * 64,
+        chunkSize: 64,
+        chunksPerAxis,
+        chunks,
+        ...extra,
+      }),
+    ),
+    { status: 200 },
+  );
+
+export const makeHeightBinResponse = (fixture) =>
+  new Response(new Uint8Array(fixture.heightBin.samplesPerAxis ** 2 * 2), { status: 200 });
+
+export const withMockFetch = async (fn, run) => {
+  const prev = globalThis.fetch;
+  globalThis.fetch = fn;
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = prev;
+  }
+};

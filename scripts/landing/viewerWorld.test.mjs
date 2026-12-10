@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeHeightBinResponse, makeWorldManifestResponse, withMockFetch } from './leaseDom.mjs';
 
 const require = createRequire(import.meta.url);
 const { buildSync } = require('esbuild');
@@ -61,36 +62,31 @@ try {
   `,
   );
 
+  const worldManifestResponse = (id, chunksPerAxis, chunks, extra) =>
+    makeWorldManifestResponse(
+      readWorldManifest,
+      WORLD_WIRE_FIXTURE,
+      id,
+      chunksPerAxis,
+      chunks,
+      extra,
+    );
+  const heightBinResponse = () => makeHeightBinResponse(WORLD_WIRE_FIXTURE);
+
   const seenFetch = [];
   const seenGlb = [];
-  const prevFetch = globalThis.fetch;
-  globalThis.fetch = async (url) => {
-    seenFetch.push(String(url));
-    if (String(url).includes('a.world.json')) {
-      return new Response(
-        JSON.stringify(
-          readWorldManifest({
-            ...WORLD_WIRE_FIXTURE,
-            id: 'a',
-            size: 64,
-            chunkSize: 64,
-            chunksPerAxis: 1,
-            horizonFile: 'world_horizon.glb',
-            chunks: [{ cx: 0, cz: 0 }],
-          }),
-        ),
-        { status: 200 },
-      );
-    }
-    return new Response(new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2), {
-      status: 200,
-    });
-  };
-  let bundleRes;
-  try {
-    bundleRes = await loadWorldFromManifestUrl(
-      'https://cdn.example/worlds/a/a.world.json?v=hash999',
-      {
+  const bundleRes = await withMockFetch(
+    async (url) => {
+      seenFetch.push(String(url));
+      if (String(url).includes('a.world.json')) {
+        return worldManifestResponse('a', 1, [{ cx: 0, cz: 0 }], {
+          horizonFile: 'world_horizon.glb',
+        });
+      }
+      return heightBinResponse();
+    },
+    () =>
+      loadWorldFromManifestUrl('https://cdn.example/worlds/a/a.world.json?v=hash999', {
         loadGlb: async (url) => {
           seenGlb.push(url);
           const g = new THREE.Group();
@@ -111,11 +107,8 @@ try {
           }
           return { scene: g };
         },
-      },
-    );
-  } finally {
-    globalThis.fetch = prevFetch;
-  }
+      }),
+  );
   const hzMesh = bundleRes.scene.getObjectByName('world_horizon')?.children[0];
   assert.ok(
     hzMesh && hzMesh.visible === true && hzMesh.geometry.drawRange.count === 3,
@@ -162,25 +155,12 @@ try {
     }
     globalThis.fetch = async (url) => {
       if (String(url).includes('stream.world.json')) {
-        return new Response(
-          JSON.stringify(
-            readWorldManifest({
-              ...WORLD_WIRE_FIXTURE,
-              id: 'stream',
-              size: 192,
-              chunkSize: 64,
-              chunksPerAxis: 3,
-              horizonFile: 'world_horizon.glb',
-              canopyFile: 'world_canopy.glb',
-              chunks: manifestChunks,
-            }),
-          ),
-          { status: 200 },
-        );
+        return worldManifestResponse('stream', 3, manifestChunks, {
+          horizonFile: 'world_horizon.glb',
+          canopyFile: 'world_canopy.glb',
+        });
       }
-      return new Response(new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2), {
-        status: 200,
-      });
+      return heightBinResponse();
     };
     const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
     cam.position.set(-64, 10, -64);
@@ -418,23 +398,12 @@ try {
   }
 
   // Foundational Pillar 1 regression: loadWorldFromManifestUrl self-binds __ashfoxTerrainArr BEFORE createWorldAtmosphere is attached
-  {
-    const prevFetch = globalThis.fetch;
-    globalThis.fetch = async (url) => {
-      if (String(url).endsWith('pillar1.world.json')) {
-        const manifest = readWorldManifest({
-          ...WORLD_WIRE_FIXTURE,
-          id: 'pillar1',
-          size: 128,
-          chunkSize: 64,
-          chunksPerAxis: 2,
-          chunks: [{ cx: 0, cz: 0, file: 'c_0_0.glb' }],
-        });
-        return new Response(JSON.stringify(manifest), { status: 200 });
-      }
-      return new Response(null, { status: 404 });
-    };
-    try {
+  await withMockFetch(
+    async (url) =>
+      String(url).endsWith('pillar1.world.json')
+        ? worldManifestResponse('pillar1', 2, [{ cx: 0, cz: 0, file: 'c_0_0.glb' }])
+        : new Response(null, { status: 404 }),
+    async () => {
       const atlas = new THREE.DataTexture(
         new Uint8Array(32 * 16 * 4).fill(180),
         32,
@@ -508,10 +477,8 @@ try {
           floraShader.uniforms.uSunDir.value.distanceTo(sunsetDir) < 1e-5,
       );
       atmo.dispose();
-    } finally {
-      globalThis.fetch = prevFetch;
-    }
-  }
+    },
+  );
 
   console.log('viewer world cache-busting & horizon test passed');
 } finally {
