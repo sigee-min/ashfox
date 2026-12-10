@@ -106,9 +106,9 @@ near(hzWorld[5]!, 1, 'hitzone y axis');
 near(hzWorld[10]!, 1, 'hitzone z axis');
 
 // 2. SDKs resolve anchors and hitzones only from the GLB nodes, never from hooks.json positions.
-const SAMPLE = { name: 'parity', assets: [{ id: 'm', kind: 'model' as const, model: 'm.glb' }] };
+const ASSET_IDS = ['m'];
 const sdkFile = (target: 'three' | 'unity' | 'godot', name: string): string => {
-  const file = generateRuntimeSdk(target, SAMPLE).find((f) => f.fileName === name);
+  const file = generateRuntimeSdk(target, ASSET_IDS).find((f) => f.fileName === name);
   assert.ok(file, `missing ${target} ${name}`);
   return file.content;
 };

@@ -7,9 +7,8 @@ import {
   SUPPORTED_SDK_MAJORS,
   generateRuntimeSdk,
   parseSdkTargetSpec,
-  type SdkManifestInput,
 } from '../../src';
-import { gameWireFixture } from '../support/gamewire';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 // 1. Major-version registry & fail-closed contract.
 assert.deepEqual(SUPPORTED_SDK_MAJORS, { three: ['v185'], unity: ['v6'], godot: ['v4'] });
@@ -67,7 +66,7 @@ const runDeathClipDiscoveryTest = async (sdkMod: Record<string, unknown>): Promi
       register: () => loader,
       loadAsync: async () => mockGlb,
     };
-    const manifest: SdkManifestInput = {
+    const manifest: RuntimeManifestFixture = {
       assets: [{ id: 'mob', kind: 'model', model: `${clipName}.glb` }],
     };
     const rt = createRuntime({

@@ -158,10 +158,8 @@ const collectTsDeclaredTypes = (sources: readonly string[]): ReadonlySet<string>
 
 const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   const major = resolveSdkMajor('three', options?.major);
-  const manifestBanner = options?.manifest
-    ? `export const ASHFOX_GENERATED_ASSET_IDS = ${JSON.stringify(
-        options.manifest.assets.map((a) => a.id),
-      )} as const;\n`
+  const manifestBanner = options?.assetIds
+    ? `export const ASHFOX_GENERATED_ASSET_IDS = ${JSON.stringify(options.assetIds)} as const;\n`
     : '';
   const strip = (source: string): string => stripImportsAndInlineShaders(source, major);
   const bodyModules = [

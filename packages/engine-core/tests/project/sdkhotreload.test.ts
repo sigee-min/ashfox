@@ -3,12 +3,12 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
-import { gameWireFixture } from '../support/gamewire';
+import { generateRuntimeSdk } from '../../src';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
-const MANIFEST: SdkManifestInput = {
+const MANIFEST: RuntimeManifestFixture = {
   assets: [
     { id: 'prop.lantern', kind: 'model', model: 'models/lantern.glb' },
     {
@@ -96,7 +96,10 @@ const makeFakeAudio = () => {
 };
 
 const loadSdk = (): { createAshfoxRuntime: (opts: Record<string, unknown>) => Runtime } => {
-  const source = generateRuntimeSdk('three', MANIFEST)[0]!.content;
+  const source = generateRuntimeSdk(
+    'three',
+    MANIFEST.assets.map((asset) => asset.id),
+  )[0]!.content;
   const js = ts.transpileModule(source, {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,

@@ -3,8 +3,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { generateRuntimeSdk, type GameSoundVariant, type SdkManifestInput } from '../../src';
-import { gameWireFixture } from '../support/gamewire';
+import { generateRuntimeSdk, type GameSoundVariant } from '../../src';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 // Behavioural checks for the generated web runtime SDK: shared templates,
 // pooled audio, allocation-free hit tests, VFX pooling and instancing.
@@ -23,7 +23,7 @@ const variant = (id: string, file: string, loop: boolean, stream: boolean): Game
   stream,
 });
 
-const MANIFEST: SdkManifestInput = {
+const MANIFEST: RuntimeManifestFixture = {
   assets: [
     {
       id: 'crowd.knight',
@@ -85,8 +85,8 @@ const MANIFEST: SdkManifestInput = {
     },
   ],
 };
-
-const source = generateRuntimeSdk('three', MANIFEST)[0]!.content;
+const assetIds = MANIFEST.assets.map((a) => a.id);
+const source = generateRuntimeSdk('three', assetIds)[0]!.content;
 const fnBody = (name: string): string => {
   const start = source.indexOf(`function ${name}(`);
   return source.slice(start, source.indexOf('\n}\n', start));

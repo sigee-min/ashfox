@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { generateAllRuntimeSdks, type SdkManifestInput } from '../../src';
+import { generateAllRuntimeSdks } from '../../src';
 import {
   ASHFOX_POM_ENABLE_UNIFORM,
   ASHFOX_REFL_DETAIL_LAYER,
@@ -25,10 +25,7 @@ import {
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
-const MANIFEST: SdkManifestInput = {
-  name: 'planar_water_test',
-  assets: [{ id: 'world.lake', kind: 'world', path: 'worlds/lake.world.json' }],
-};
+const ASSET_IDS = ['world.lake'];
 
 const run = async (): Promise<void> => {
   // 1. Pure math: mirrored camera pose across y = waterY
@@ -126,7 +123,7 @@ const run = async (): Promise<void> => {
   );
 
   // 5. Cross-engine parity across Three.js, Unity, and Godot
-  const sdks = generateAllRuntimeSdks(MANIFEST);
+  const sdks = generateAllRuntimeSdks(ASSET_IDS);
   const threeTs = sdks.three[0]!.content;
   const csRuntime = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
   const csWater = sdks.unity.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;

@@ -2,7 +2,6 @@ import {
   parseSdkTargetSpec,
   type GeneratedSdkFile,
   type SdkGenerationOptions,
-  type SdkManifestInput,
   type SdkTarget,
   type SdkTargetStrategy,
 } from './contract';
@@ -20,8 +19,6 @@ export {
   type ResolvedSdkSpec,
   type SdkGenerationOptions,
   type SdkMajor,
-  type SdkManifestAsset,
-  type SdkManifestInput,
   type SdkTarget,
 } from './contract';
 
@@ -34,8 +31,8 @@ export const SDK_GENERATORS: Readonly<Record<SdkTarget, SdkTargetStrategy>> = Ob
 /** Generate zero-dependency runtime SDK source files for a single target or `target@v<major>` spec. */
 export const generateRuntimeSdk = (
   targetOrSpec: string,
-  manifest?: SdkManifestInput,
-  options?: Omit<SdkGenerationOptions, 'manifest'>,
+  assetIds?: readonly string[],
+  options?: Omit<SdkGenerationOptions, 'assetIds'>,
 ): readonly GeneratedSdkFile[] => {
   const { target, major } = parseSdkTargetSpec(targetOrSpec);
   if (options?.major !== undefined && options.major !== major) {
@@ -46,17 +43,17 @@ export const generateRuntimeSdk = (
   return SDK_GENERATORS[target].files({
     ...options,
     major,
-    ...(manifest ? { manifest } : {}),
+    ...(assetIds ? { assetIds } : {}),
   });
 };
 
 /** Generate runtime SDK source files across all supported engine targets. */
 export const generateAllRuntimeSdks = (
-  manifest?: SdkManifestInput,
-  options?: Omit<SdkGenerationOptions, 'manifest'>,
+  assetIds?: readonly string[],
+  options?: Omit<SdkGenerationOptions, 'assetIds'>,
 ): Readonly<Record<SdkTarget, readonly GeneratedSdkFile[]>> =>
   Object.freeze({
-    three: generateRuntimeSdk('three', manifest, options),
-    unity: generateRuntimeSdk('unity', manifest, options),
-    godot: generateRuntimeSdk('godot', manifest, options),
+    three: generateRuntimeSdk('three', assetIds, options),
+    unity: generateRuntimeSdk('unity', assetIds, options),
+    godot: generateRuntimeSdk('godot', assetIds, options),
   });

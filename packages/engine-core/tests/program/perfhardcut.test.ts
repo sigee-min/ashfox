@@ -5,12 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { generateRuntimeSdk, parseWorldSource, type SdkManifestInput } from '../../src';
+import { generateRuntimeSdk, parseWorldSource } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { prepareAshfoxTemplate } from '../../../../library/sdk/three/adapters/v185';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
-import { gameWireFixture } from '../support/gamewire';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -211,7 +211,7 @@ interface LoadedSdkModule {
     scene: THREE.Scene;
     renderer?: THREE.WebGLRenderer;
     camera?: THREE.Camera;
-    manifest: SdkManifestInput;
+    manifest: RuntimeManifestFixture;
     loader: {
       loadAsync(url: string): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>;
     };
@@ -245,11 +245,14 @@ interface LoadedSdkModule {
 }
 
 const runSdkStreamingCheck = async (): Promise<void> => {
-  const manifestInput: SdkManifestInput = {
+  const manifestInput: RuntimeManifestFixture = {
     name: 'perf_sdk_test',
     assets: [{ id: 'world.vale', kind: 'world', meta: 'worlds/vale.world.json' }],
   };
-  const threeFile = generateRuntimeSdk('three', manifestInput)[0]!;
+  const threeFile = generateRuntimeSdk(
+    'three',
+    manifestInput.assets.map((asset) => asset.id),
+  )[0]!;
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-perfhardcut-'));
   try {
     const transpiled = ts.transpileModule(threeFile.content, {

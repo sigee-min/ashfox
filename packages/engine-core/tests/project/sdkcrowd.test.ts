@@ -9,9 +9,8 @@ import {
   generateRuntimeSdk,
   openAssetProject,
   type ProjectDocument,
-  type SdkManifestInput,
 } from '../../src';
-import { gameWireFixture } from '../support/gamewire';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 // Verifies 3-engine createCrowd() SDK generation, GPU BAT DataTexture upload,
 // per-instance clip/phase attributes, shader injection, and clean disposal.
@@ -147,8 +146,11 @@ interface ThreeCrowdModule {
   };
 }
 
-const loadThreeSdk = (manifest: SdkManifestInput): ThreeCrowdModule => {
-  const sdkText = generateRuntimeSdk('three', manifest)[0]!.content;
+const loadThreeSdk = (manifest: RuntimeManifestFixture): ThreeCrowdModule => {
+  const sdkText = generateRuntimeSdk(
+    'three',
+    manifest.assets.map((asset) => asset.id),
+  )[0]!.content;
   const compiled = ts.transpileModule(sdkText, {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
@@ -168,7 +170,7 @@ const runCrowdChecks = async () => {
   const baked = bakeModelCrowdBat(doc);
   assert.ok(baked, 'expected crowd BAT bake');
 
-  const manifest: SdkManifestInput = {
+  const manifest: RuntimeManifestFixture = {
     name: 'crowd-test',
     assets: [
       {
@@ -306,9 +308,10 @@ const runCrowdChecks = async () => {
   assert.equal(disposedTex, 1);
 
   // 2. Unity C# & Godot 4 GDScript createCrowd / BAT shader contracts.
-  const csRuntime = generateRuntimeSdk('unity', manifest).find(
-    (f) => f.fileName === 'AshfoxRuntime.cs',
-  )!.content;
+  const csRuntime = generateRuntimeSdk(
+    'unity',
+    manifest.assets.map((asset) => asset.id),
+  ).find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
   assert.match(csRuntime, /class AshfoxCrowdBatch : IDisposable/);
   assert.match(csRuntime, /TextureFormat\.RGBAHalf/);
   assert.match(csRuntime, /Graphics\.DrawMeshInstanced\(/);
@@ -329,9 +332,10 @@ const runCrowdChecks = async () => {
   assert.equal((csRuntime.match(/\bOnDestroy\s*\(/g) ?? []).length, 1);
   assert.match(csRuntime, /DisposeCrowds\(\);/);
 
-  const gdRuntime = generateRuntimeSdk('godot', manifest).find(
-    (f) => f.fileName === 'ashfox_runtime.gd',
-  )!.content;
+  const gdRuntime = generateRuntimeSdk(
+    'godot',
+    manifest.assets.map((asset) => asset.id),
+  ).find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   assert.match(gdRuntime, /func create_crowd\(/);
   assert.match(gdRuntime, /class CrowdHandle:/);
   assert.match(gdRuntime, /Image\.FORMAT_RGBAH/);

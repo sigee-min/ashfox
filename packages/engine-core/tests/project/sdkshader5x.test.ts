@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { generateAllRuntimeSdks, type SdkManifestInput } from '../../src';
+import { generateAllRuntimeSdks } from '../../src';
 import {
   WORLD_AERIAL_FRAG_BODY,
   WORLD_AERIAL_VERT_BODY,
@@ -26,10 +26,7 @@ import {
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 
-const MANIFEST: SdkManifestInput = {
-  name: 'shader_5x',
-  assets: [{ id: 'world.demo', kind: 'world', path: 'demo.world.json' }],
-};
+const ASSET_IDS = ['world.demo'];
 
 // 1. Vertex-hoisted Aerial Perspective (`vAshfoxAerial`) across all 3 engines
 {
@@ -195,7 +192,7 @@ const MANIFEST: SdkManifestInput = {
 
 // 5. Unity v6 SRP Batcher CBUFFER_START(UnityPerMaterial) + multi_compile_instancing + global times
 {
-  const sdks = generateAllRuntimeSdks(MANIFEST);
+  const sdks = generateAllRuntimeSdks(ASSET_IDS);
   const unityShaderNames = [
     'AshfoxCrowdSkin.shader',
     'AshfoxWorldFoliageMask.shader',

@@ -1,33 +1,10 @@
 import assert from 'node:assert/strict';
-import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
+import { generateRuntimeSdk } from '../../src';
 
-const MANIFEST: SdkManifestInput = {
-  name: 'native',
-  assets: [
-    { id: 'creature.goblin', kind: 'model', model: 'models/goblin.glb' },
-    {
-      id: 'sfx.fire_loop',
-      kind: 'sound',
-      codec: 'wav',
-      variants: [
-        {
-          id: 'base',
-          file: 'audio/fire_loop.ogg',
-          durationSeconds: 1,
-          sampleRate: 48000,
-          channels: 1,
-          frames: 48000,
-          playback: { kind: 'loop', startFrame: 0, endFrame: 48000 },
-          stream: true,
-          codec: 'ogg',
-        },
-      ],
-    },
-  ],
-};
+const ASSET_IDS = ['creature.goblin', 'sfx.fire_loop'];
 
 const fileOf = (target: 'unity' | 'godot', name: string): string => {
-  const file = generateRuntimeSdk(target, MANIFEST).find((f) => f.fileName === name);
+  const file = generateRuntimeSdk(target, ASSET_IDS).find((f) => f.fileName === name);
   assert.ok(file, `missing ${name}`);
   return file.content;
 };

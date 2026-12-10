@@ -361,20 +361,13 @@ const resolveWorkspaceHookSchemas = (
 };
 
 const attachNodeBundleExtras = (
-  plan: WorkspaceExecutionPlan,
   bundle: CompiledBundle,
   effectiveSdk: readonly SdkTarget[],
   hookSchemas: readonly HookSchemaDecl[],
 ): CompiledBundle => {
   const sdk =
     effectiveSdk.length > 0
-      ? generateBundleRuntimeSdk(
-          plan.config.name,
-          bundle.catalog,
-          bundle.artifacts,
-          effectiveSdk,
-          hookSchemas,
-        )
+      ? generateBundleRuntimeSdk(bundle.catalog, effectiveSdk, hookSchemas)
       : undefined;
   return {
     ...bundle,
@@ -453,7 +446,7 @@ export const compileNodeBundle = async (
     cache,
     signal,
   );
-  const finalized = attachNodeBundleExtras(plan, bundle, effectiveSdk, hookSchemas);
+  const finalized = attachNodeBundleExtras(bundle, effectiveSdk, hookSchemas);
   pruneDiskCache(cache);
   const allWarnings = [...warnings, ...collectExportWarnings(plan.entries, resolved)];
   return allWarnings.length > 0 ? { ...finalized, warnings: allWarnings } : finalized;

@@ -5,11 +5,11 @@ import ts from 'typescript';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { generateRuntimeSdk, parseWorldSource, type SdkManifestInput } from '../../src';
+import { generateRuntimeSdk, parseWorldSource } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { createLodController } from '../../../render-core/src/lodController';
 import { registerSharedTextures } from '../../../../library/sdk/three/adapters/v185';
-import { gameWireFixture } from '../support/gamewire';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { compileWithStdLook } from '../support/look';
 
 // Every terrain chunk references the same atlas PNGs by URI. The generated web runtime
@@ -39,8 +39,11 @@ interface Runtime {
   dispose(): void;
 }
 
-const loadSdk = (manifest: SdkManifestInput) => {
-  const source = generateRuntimeSdk('three', manifest)[0]!.content;
+const loadSdk = (manifest: RuntimeManifestFixture) => {
+  const source = generateRuntimeSdk(
+    'three',
+    manifest.assets.map((asset) => asset.id),
+  )[0]!.content;
   const js = ts.transpileModule(source, {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
@@ -164,7 +167,7 @@ const run = async (): Promise<void> => {
     if (val === undefined) return new Response(null, { status: 404 });
     return new Response(typeof val === 'string' ? val : Buffer.from(val), { status: 200 });
   };
-  const manifest: SdkManifestInput = {
+  const manifest: RuntimeManifestFixture = {
     assets: [
       {
         id: 'world.vale',

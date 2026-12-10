@@ -3,8 +3,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
-import { gameWireFixture } from '../support/gamewire';
+import { generateRuntimeSdk } from '../../src';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -32,7 +32,7 @@ interface TestRuntime {
   dispose(): void;
 }
 
-const MANIFEST: SdkManifestInput = {
+const MANIFEST: RuntimeManifestFixture = {
   assets: [
     {
       id: 'biped.guard',
@@ -100,7 +100,8 @@ const MANIFEST: SdkManifestInput = {
 };
 
 const loadSdk = () => {
-  const source = generateRuntimeSdk('three', MANIFEST)[0]!.content;
+  const assetIds = MANIFEST.assets.map((a) => a.id);
+  const source = generateRuntimeSdk('three', assetIds)[0]!.content;
   const js = ts.transpileModule(source, {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
