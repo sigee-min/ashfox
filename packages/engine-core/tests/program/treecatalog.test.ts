@@ -18,7 +18,11 @@ import {
 } from '../../src/compiler/world/treeCatalog';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
 import { LEAF_SPECIES_IDS } from '../../src/textures/procedural/leafBlockAtlas';
-import { loadShowcaseWorkspaceCached, loadStdLibsCached } from '../support/showcasecache';
+import {
+  loadShowcaseWorkspaceCached,
+  loadSlicedShowcaseWorkspace,
+  loadStdLibsCached,
+} from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
@@ -143,28 +147,10 @@ interface TreeBuild {
   readonly variants: Readonly<Record<string, StructureProduct>>;
 }
 
-const treeFiles = treeEntries.map((e) => {
-  const rel = `${structures.root}/${e.path}`;
-  return { path: rel, source: fs.readFileSync(path.join(SHOWCASE, rel), 'utf8') };
-});
-const treeConfig = JSON.stringify({
-  format: 'ashfox-workspace',
-  version: 2,
-  name: 'tree-catalog',
-  packages: [
-    {
-      ...structures,
-      manifest: { ...structures.manifest, entries: treeEntries, dependencies: [] },
-    },
-  ],
-  include: showcase.include,
-  ignore: showcase.ignore,
-  build: { directory: 'build' },
-  exports: [],
-});
+const treeSlice = loadSlicedShowcaseWorkspace({ structures: TREE_SPECIES_IDS });
 
 const compileTrees = (): ReadonlyMap<string, TreeBuild> => {
-  const out = compileDirectoryWorkspace(treeConfig, treeFiles, loadStdLibsCached());
+  const out = compileDirectoryWorkspace(treeSlice.cfg, treeSlice.files, loadStdLibsCached());
   assert.ok(out.ok, out.ok ? '' : JSON.stringify(out.diagnostics));
   const builds = new Map<string, TreeBuild>();
   for (const product of out.products) {

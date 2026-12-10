@@ -70,6 +70,12 @@ withRealPack(
       'english_oak',
       'orchard_tree',
     ].map((id) => ['structures', `trees/${id}`] as const),
+    ...['natural_boulder', 'deadfall', 'shrub_hedge'].map(
+      (id) => ['structures', `nature/${id}`] as const,
+    ),
+    ...['bridge_arch', 'bridge_timber', 'bridge_girder', 'bridge_ford'].map(
+      (id) => ['structures', `civil/${id}`] as const,
+    ),
     ['models', 'wall_lantern'],
     ['models', 'town_signpost'],
   ],

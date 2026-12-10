@@ -1,3 +1,4 @@
+import { resolveNaturalPropAsset } from './naturalCatalog';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { createMulberry32 } from '../../math/rng';
 import type {
@@ -129,12 +130,9 @@ const hitsCaveOpening = (
   return false;
 };
 
-/** Non-tree natural props fused into chunk voxels; catalog trees resolve via `TreeSpeciesMeta`. */
-const NATURAL_PROP_ASSET_RE =
-  /(?:fallen|dead|mossy)_log|rock|boulder|stone|outcrop|hedge|bush|shrub|thicket|berry/i;
-
+/** Catalog trees (`TreeSpeciesMeta`) and natural families (`NaturalPropMeta`) fuse into voxels. */
 const isBlockStampedScatterAsset = (asset: string): boolean =>
-  isTreeAsset(asset) || NATURAL_PROP_ASSET_RE.test(asset);
+  isTreeAsset(asset) || resolveNaturalPropAsset(asset) !== null;
 
 /** Seeded biome palette draw for `wild_tree` rules: the placed species id, `null` for none. */
 const resolvePlacedAsset = (

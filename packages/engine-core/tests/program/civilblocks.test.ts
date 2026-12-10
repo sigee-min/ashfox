@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileWorldCivilBlocks } from '../../src/compiler/world/civilBlocks';
-import type {
-  WorldCompiledBridge,
-  WorldCompiledRoad,
-  WorldCompiledSettlement,
-  WorldZ3VoxelBlock,
-} from '../../src/compiler/world/contract';
+import type { WorldCompiledRoad, WorldCompiledSettlement } from '../../src/compiler/world/contract';
 
 const GRID_SIZE = 65;
 const WORLD_SIZE = 64;
@@ -13,46 +8,45 @@ const CHUNK_SIZE = 32;
 
 const gridIdx = (gx: number, gz: number): number => gz * GRID_SIZE + gx;
 
-const buildRepeatedYBridgeBlocks = (
+/** A curtain-wall rampart whose fort wall columns repeat over Y on the given road cells. */
+const rampartSettlement = (
   cols: readonly (readonly [number, number])[],
-  minY: number,
-  maxY: number,
-  interleaved: boolean,
-): WorldZ3VoxelBlock[] => {
-  const blocks: WorldZ3VoxelBlock[] = [];
-  if (interleaved) {
-    for (let y = minY; y <= maxY; y += 1) {
-      for (const [x, z] of cols) {
-        blocks.push({
-          x,
-          y,
-          z,
-          shape: 'full',
-          tile: 'stone_brick',
-          facing: 0,
-          kind: 'bridge',
-          ownerId: 'bridge:interleaved',
-        });
-      }
-    }
-    return blocks;
-  }
-  for (const [x, z] of cols) {
-    for (let y = minY; y <= maxY; y += 1) {
-      blocks.push({
-        x,
-        y,
-        z,
-        shape: 'full',
-        tile: 'stone_brick',
-        facing: 0,
-        kind: 'bridge',
-        ownerId: 'bridge:consecutive',
-      });
-    }
-  }
-  return blocks;
-};
+  z: number,
+): WorldCompiledSettlement => ({
+  name: `rampart_${z}`,
+  at: [0, z],
+  radius: 4,
+  safeZone: 2,
+  padElevation: 20,
+  placements: [],
+  village: {
+    plan: 'plaza_ring',
+    center: 'none',
+    dressing: 'low',
+    plazaCenter: [0, z],
+    plazaElevation: 20,
+    plazaRadius: 0,
+    lanes: [],
+    plinths: [],
+    exclusionMasks: [],
+    props: [],
+    fortification: {
+      perimeter: [],
+      wallSegments: [
+        {
+          id: `rampart_wall_${z}`,
+          start: cols[0]!,
+          end: cols[cols.length - 1]!,
+          baseY: 1,
+          topY: 81,
+          thickness: 1,
+        },
+      ],
+      towers: [],
+      gatehouses: [],
+    },
+  },
+});
 
 const buildFixture = (includeRoadBlockingPiers: boolean) => {
   const total = GRID_SIZE * GRID_SIZE;
@@ -161,37 +155,14 @@ const buildFixture = (includeRoadBlockingPiers: boolean) => {
     [1, 6],
   ];
 
-  const bridges: readonly WorldCompiledBridge[] = includeRoadBlockingPiers
-    ? [
-        {
-          name: 'remote_anchor_north',
-          roadName: 'north_grade',
-          position: [-28, 20, -28],
-          deckEnds: [20, 20],
-          direction: [1, 0],
-          span: 2,
-          width: 2,
-          style: 'arch',
-          blocks: buildRepeatedYBridgeBlocks(northPierCols, 1, 80, false),
-        },
-        {
-          name: 'remote_anchor_south',
-          roadName: 'south_grade',
-          position: [28, 20, 28],
-          deckEnds: [20, 20],
-          direction: [1, 0],
-          span: 2,
-          width: 2,
-          style: 'arch',
-          blocks: buildRepeatedYBridgeBlocks(southPierCols, 1, 80, true),
-        },
-      ]
+  const ramparts = includeRoadBlockingPiers
+    ? [rampartSettlement(northPierCols, -6), rampartSettlement(southPierCols, 6)]
     : [];
 
   return {
     input: {
-      settlements,
-      bridges,
+      settlements: [...settlements, ...ramparts],
+      bridges: [],
       roads,
       heights,
       baseHeights,
@@ -251,7 +222,7 @@ const testRepeatedYColumnDeduplicationAndDeterminism = (): void => {
     assert.equal(
       pierColKeys.has(`${blk.x},${blk.z}`),
       false,
-      `road slope block (${blk.x},${blk.y},${blk.z}) must not overlap repeated-Y occupied column`,
+      `road slope block (${blk.x},${blk.y},${blk.z}) must not overlap repeated-Y rampart column`,
     );
   }
 

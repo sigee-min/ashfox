@@ -40,6 +40,7 @@ export const STRUCTURE_ROLES = [
   'gate',
   'camp',
   'tree',
+  'prop',
 ] as const;
 export type StructureRole = (typeof STRUCTURE_ROLES)[number];
 

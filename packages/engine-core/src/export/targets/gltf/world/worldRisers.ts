@@ -1,4 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import type { WorldKitStamp } from '../../../../compiler/world/contractCivil';
 import { placementBounds } from '../../../../compiler/world/footprint';
 import type { WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
@@ -6,7 +7,6 @@ import { TERRAIN_ATLAS_TILES, atlasTileIndex } from './worldAtlas';
 import {
   architectureRegion,
   chunkRegion,
-  fortVoxelFootprint,
   intersectsWorldRegion,
   squareBounds,
 } from './worldRegion';
@@ -82,22 +82,13 @@ const expandCaveSegRange = (
   range[1] = Math.max(range[1], Math.ceil(seg.ceilingY) + 3);
 };
 
-const fortIntersectsRegion = (
-  region: WorldXzBounds,
-  position: readonly [number, number],
-  half: number,
-  isGate: boolean,
-): boolean =>
-  intersectsWorldRegion(region, squareBounds(...fortVoxelFootprint(position, half, isGate))) ||
-  intersectsWorldRegion(region, squareBounds(...position, half));
-
 const expandPlacementYRange = (
   product: WorldProduct,
-  p: WorldProduct['settlements'][number]['placements'][number],
+  p: WorldProduct['settlements'][number]['placements'][number] | WorldKitStamp,
   region: WorldXzBounds,
   range: [number, number],
 ): void => {
-  for (const b of p.subterraneanVolumes ?? []) {
+  for (const b of ('subterraneanVolumes' in p ? p.subterraneanVolumes : undefined) ?? []) {
     const bounds = placementBounds({
       position: [b.center[0], b.minY, b.center[1]],
       facingDeg: b.facingDeg,
@@ -123,15 +114,8 @@ const expandSettlementYRange = (
   for (const p of stackedPlacements(s.placements)) {
     expandPlacementYRange(product, p, region, range);
   }
-  for (const t of s.village?.fortification?.towers ?? []) {
-    if (fortIntersectsRegion(region, t.pos, t.radius, false)) {
-      range[1] = Math.max(range[1], Math.ceil(t.topY) + 4);
-    }
-  }
-  for (const g of s.village?.fortification?.gatehouses ?? []) {
-    if (fortIntersectsRegion(region, g.pos, g.portalWidth / 2, true)) {
-      range[1] = Math.max(range[1], Math.ceil(g.topY) + 4);
-    }
+  for (const stamp of s.village?.fortification?.kit ?? []) {
+    expandPlacementYRange(product, stamp, region, range);
   }
 };
 
@@ -155,10 +139,14 @@ export const expandVolumeWorldYRange = (
   }
   const region = architectureRegion(ox, oz, spanM, stepM);
   for (const s of product.settlements) expandSettlementYRange(product, s, region, range);
+  for (const b of product.bridges) {
+    for (const stamp of b.kit ?? []) expandPlacementYRange(product, stamp, region, range);
+  }
   for (const prop of getChunkBlockProps(product, ox, oz)) {
-    // Catalog trees reach their compiled variant top; natural props keep the fixed headroom
-    // the coarse LOD super-voxel rows are aligned to.
-    const top = prop.tree ? prop.tree.variant.heightM : NATURAL_PROP_HEADROOM_M;
+    // Catalog trees reach their compiled variant top; natural props keep at least the fixed
+    // headroom the coarse LOD super-voxel rows are aligned to.
+    const { heightM } = prop.stamp.variant;
+    const top = prop.tree ? heightM : Math.max(NATURAL_PROP_HEADROOM_M, heightM);
     range[0] = Math.min(range[0], prop.groundY - 4);
     range[1] = Math.max(range[1], prop.groundY + top);
   }

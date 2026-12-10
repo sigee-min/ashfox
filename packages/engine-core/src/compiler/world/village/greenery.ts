@@ -19,8 +19,12 @@ const CORNER_OFFSETS: readonly Xz[] = [
 const bushAt = ([x, z]: Xz): (typeof CORNER_BUSHES)[number] =>
   CORNER_BUSHES[Math.floor(hash2d(x, z, 601) * CORNER_BUSHES.length)]!;
 
-/** Softens each back corner of a fenced garden with a bush, inside the fence or just beyond it. */
+/**
+ * Softens each back corner of a fenced garden with a bush, inside the fence or just beyond it;
+ * plants nothing unless the world imports the `shrub_hedge` natural family.
+ */
 export const plantYardCorners = (ctx: DressingCtx, yard: BuildingYard): void => {
+  if (!ctx.trees.shrubs) return;
   const { lot, entry } = yard;
   [lot.minX, lot.maxX].forEach((edge, i) => {
     const inward = i === 0 ? 1 : -1;
@@ -38,6 +42,7 @@ const HEDGE_PITCH_M = 3;
 
 /** Grows a hedgerow along the outer side of a field, away from the village, and turns its corners. */
 export const plantHedgerow = (ctx: DressingCtx, plot: WorldCompiledFarmPlot): void => {
+  if (!ctx.trees.shrubs) return;
   const rad = (plot.facingDeg * Math.PI) / 180;
   const [c, s] = [Math.cos(rad), Math.sin(rad)];
   const [hw, hd] = [plot.size[0] * 0.5 + HEDGE_OUT_M, plot.size[1] * 0.5 + HEDGE_OUT_M];

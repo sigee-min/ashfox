@@ -13,7 +13,6 @@ import {
   readWorldSource,
   sha256,
   SMALL_WORLD,
-  structuresForWorld,
   withOffsetVoxels,
   WORLD_ENTRY,
 } from './support/worldparallel';
@@ -24,9 +23,10 @@ process.env.ASHFOX_JOBS = PARALLEL_JOBS;
 
 const runTests = async (): Promise<void> => {
   const unit = parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox');
+  const resolved = resolveWorldStructures(unit, WORLD_ENTRY, readWorldSource);
   const product = compileWorld(unit, {
-    structures: structuresForWorld(),
-    trees: resolveWorldStructures(unit, WORLD_ENTRY, readWorldSource).trees,
+    structures: resolved.structures,
+    trees: resolved.trees,
     file: 'parallel_vale.ashfox',
   });
   assert.ok(product.trees?.english_oak, 'imported oak species reaches the product');
@@ -48,7 +48,8 @@ const runTests = async (): Promise<void> => {
     assert.deepEqual(restored.boulevards, sealed.boulevards);
     assert.equal(restored.landUse.cells.buffer, received, 'mask is a view over the packed bytes');
     const structures = Object.entries(restored.structures ?? {});
-    assert.equal(structures.length, 2);
+    assert.equal(structures.length, Object.keys(sealed.structures ?? {}).length);
+    assert.ok(structures.length >= 2);
     for (const [key, { grid }] of structures) {
       assert.ok(grid);
       assert.deepEqual(grid, sealed.structures?.[key]?.grid);

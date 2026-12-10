@@ -12,6 +12,7 @@ const sha256 = (data: Uint8Array | string): string =>
 const FROSTSPIRE_SOURCE = `ashfox 1
 world frostspire_basin {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
+  import "../structures/nature/natural_boulder.ashfox" as natural_boulder;
   import "./keep.ashfox" as keep;
   import "./smithy.ashfox" as smithy;
   import "./tower.ashfox" as tower;
@@ -108,7 +109,7 @@ world frostspire_basin {
     cluster { radius = 14; count = 4; spacing = 5; }
   }
   scatter ridge_boulders {
-    asset = basalt_boulder;
+    asset = granite_boulder;
     biome = any;
     density = 0.05;
     min_spacing = 11;
@@ -255,7 +256,7 @@ const testDeterminismAndInvariants = (): void => {
   assert.ok(a.caves[0]!.walkableCells >= 6);
   assert.equal(a.bridges.length, 1);
   assert.equal(a.pois.length, 1);
-  assert.ok(a.scatters.every((s) => s.asset === 'scots_pine' || s.asset === 'basalt_boulder'));
+  assert.ok(a.scatters.every((s) => s.asset === 'scots_pine' || s.asset === 'granite_boulder'));
 
   const audit = evaluateWorldAudit(a);
   assert.equal(audit.passed, true, JSON.stringify(audit.hardGates));
@@ -336,9 +337,10 @@ world dense_128 {
     parseWorldSource(
       `ashfox 1
 world micro_spacing {
+  import "../structures/nature/natural_boulder.ashfox" as natural_boulder;
   terrain { size = 64u; chunk_size = 64u; seed = 3; }
   region core { landform = continent; at = (0, 0); radius = 40; elevation = 16; climate = temperate; }
-  scatter pebbles { asset = basalt_boulder; biome = any; density = 0.2; min_spacing = 0.000001; avoid = [water]; }
+  scatter pebbles { asset = granite_boulder; biome = any; density = 0.2; min_spacing = 0.000001; avoid = [water]; }
 }`,
       'micro.ashfox',
     ),

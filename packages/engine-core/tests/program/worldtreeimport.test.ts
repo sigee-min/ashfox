@@ -118,7 +118,16 @@ assert.ok(
   product.scatters.some((s) => s.asset === 'scots_pine'),
   'imported species scatters',
 );
-// Non-tree assets are untouched by the gate.
-compileTestWorld(parseWorldSource(treeWorld([], SCATTER('granite_boulder')), 'tree_gate.ashfox'));
+// Natural block props pass the tree gate but need their own `role = prop` family import.
+expectImportFailure('natural without import', treeWorld([], SCATTER('granite_boulder')), [
+  'scatter grove asset granite_boulder',
+  'import "../structures/nature/natural_boulder.ashfox" as natural_boulder',
+]);
+const rockSource = treeWorld([], SCATTER('granite_boulder')).replace(
+  'world tree_gate {\n',
+  'world tree_gate {\n  import "../structures/nature/natural_boulder.ashfox" as natural_boulder;',
+);
+const rocks = compileTestWorld(parseWorldSource(rockSource, 'tree_gate.ashfox'));
+assert.deepEqual(Object.keys(rocks.trees ?? {}), [], 'natural props add no tree species');
 
 console.log('worldtreeimport: unresolved tree scatters and POIs fail with world.import');

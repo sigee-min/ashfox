@@ -12,7 +12,6 @@ import {
   stampHorizonVolumeSkylines,
   stampWorldArchBlocks,
 } from '../../src/export/targets/gltf/world/worldArchBlocks';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
   buildChunkVoxelVolume,
   getLayerWorld,
@@ -24,6 +23,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildTowerProxyMesh } from '../../src/export/targets/gltf/world/worldTowerProxy';
+import { testWorldKits } from '../support/world';
 
 const file = 'volume_range.ashfox';
 const base = compileWorld(
@@ -119,6 +119,21 @@ const settlement: WorldCompiledSettlement = {
           topY: 280,
         },
       ],
+      // Real showcase fort kits whose footprints reach only the neighbouring chunk's halo cell.
+      kit: [
+        {
+          structure: 'fort_bastion_tower',
+          position: [-34.5, 250, -15.5],
+          facingDeg: 0,
+          footprint: [5, 5],
+        },
+        {
+          structure: 'fort_gatehouse',
+          position: [35.5, 270, -15.5],
+          facingDeg: 0,
+          footprint: [7, 7],
+        },
+      ],
     },
   },
 };
@@ -126,7 +141,7 @@ const settlement: WorldCompiledSettlement = {
 const world: WorldProduct = {
   ...base,
   settlements: [settlement],
-  structures: modules,
+  structures: { ...modules, ...Object.fromEntries(testWorldKits()) },
 };
 
 const volumeAt = (product: WorldProduct, x: number, z: number, step = 1): ChunkVoxelVolume => {
@@ -172,21 +187,25 @@ for (const step of [1, 4]) {
   }
 }
 
-for (const [x, edgeX, topY] of [
-  [-32, -33, 260],
-  [0, 32, 280],
+// A fort kit stamp whose footprint reaches the halo raises that chunk's top to the kit top, and
+// stamps its blocks into the halo column.
+for (const [x, edgeX, kitTopY] of [
+  [-32, -33, 250 + 13],
+  [0, 32, 270 + 12],
 ] as const) {
   const volume = volumeAt(world, x, -32);
   assert.equal(
     volume.minY + volume.height,
-    topY + 5,
-    'rounded fortification footprint reaches the halo',
+    kitTopY + 3,
+    'a fort kit footprint reaching the halo expands the chunk top',
   );
   stampWorldArchBlocks(volume, world);
-  assert.equal(
-    getLayerWorld(volume, edgeX, topY - 1, -16),
-    resolveAnyTileLayer('arch_stone_brick'),
-  );
+  let haloBlocks = 0;
+  for (let y = kitTopY - 12; y < kitTopY; y += 1) {
+    for (let z = -19; z <= -13; z += 1)
+      if (getLayerWorld(volume, edgeX, y, z) !== 0) haloBlocks += 1;
+  }
+  assert.ok(haloBlocks > 0, `the fort kit stamps the halo column x = ${edgeX}`);
 }
 
 const chunkHash = (product: WorldProduct) =>

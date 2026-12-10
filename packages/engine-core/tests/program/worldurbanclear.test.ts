@@ -120,7 +120,7 @@ const makeCtx = (opts?: {
     ...createDressingClearance(village, lanes, dressingRoads(env, []), opts?.keepClear ?? []),
     masks: [],
     tally: new Map(),
-    trees: { available: ['urban_street_tree'], file: 'test_urban.ashfox' },
+    trees: { available: ['urban_street_tree'], shrubs: false, file: 'test_urban.ashfox' },
   };
 };
 

@@ -14,8 +14,8 @@ For textured streaming, use an Ashfox SDK world loader. It binds the terrain she
 | `settlement <name> { ... }` | `at`, `radius`, `safe_zone`, `tier = hamlet \| village \| town \| walled_city \| metropolis`, `fortified = true \| false`, `palette = timber_stone \| masonry_slate \| stucco_tile \| concrete_glass \| modular_alloy`, `districts = [...]`, `infill = true \| false`, `vista_target`, `plan = plaza_ring \| crossroads \| main_street \| hillside \| grid \| citadel`, `center = well \| fountain \| hearth \| market_square \| none`, `dressing = low \| medium \| high` (overrideable via `AshfoxSettings.world.village`), `flatten { blend; elevation?; }`, `buildings { <import> [as <alias>] [{ at \| offset; facing; }]; tower <id> { podium; shaft; floors; crown; at \| offset; facing; } ... }` |
 | `road <name> { ... }`       | `from`, `through = [...]`, `to`, `width`, `max_slope`, `surface = cobble \| dirt \| stone \| gravel \| sand`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `route <name> { ... }`      | `kind = trade \| patrol \| ferry \| trail \| caravan`, `from`, `through`, `to`, `width`, `max_slope`, `surface`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `boulevard <name> { ... }`  | `from = (x, z)`, `to = (x, z)` (straight axis, non-zero length), `lanes = 6 \| 8`, `lane_width` (2.5-4.5, default 3.25), `median = planted \| guardrail` (default `planted`), `median_width` (2-4, default 3), `sidewalk_width` (5-6, default 5.5), `tree_pitch` (8-10, default 9), `crossings = [<distance along axis>, ...]` (unique, inside the axis, at most 64), `frontage_setback` (0-3, default 0), `streetwall { podiums; variants; crown; floors; gap; }`; compiles a graded `modern_urban` cross-section with carriageways, median, curbs, sidewalks, tree pits, lane markings, zebra crossings and stop bars on the shared road atlas                                                                                                                   |
-| `bridge <name> { ... }`     | `on = <road>`, `at = (x, z)`, `span`, `width?`, `style = arch \| timber`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `boulevard <name> { ... }`  | `from = (x, z)`, `to = (x, z)` (straight axis, non-zero length), `lanes = 6 \| 8`, `lane_width` (2.5-4.5, default 3.25), `median = planted \| guardrail` (default `planted`), `median_width` (2-4, default 3), `sidewalk_width` (5-6, default 5.5), `tree_pitch` (8-10, default 9), `crossings = [<distance along axis>, ...]` (unique, inside the axis, at most 64), `frontage_setback` (0-3, default 0), `streetwall { podiums; variants; crown; floors; gap; }`; compiles a graded `modern_urban` cross-section with carriageways, median, curbs, sidewalks, tree pits, lane markings, zebra crossings and stop bars on the shared road atlas                                                          |
+| `bridge <name> { ... }`     | `on = <road>`, `at = (x, z)`, `span`, `width?`, `style = arch \| timber \| girder \| ford`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `cave <name> { ... }`       | `profile = karst_cavern \| timbered_mine \| masonry_vault \| bored_tunnel`, `entrance = (x, [y,] z)`, `exit? = (x, [y,] z)`, `path = [...]`, `radius`, `height?`, `connect_roads = true \| false`, `water_level?`, `lighting = torch \| lantern \| crystal \| strip \| none`, nested `chamber <id> { at; size; skylight?; pillars = natural \| timber \| masonry \| concrete \| none; }`, nested `branch <id> { from; exit?; path?; radius?; height?; }`                                                                                                                                                                                                                                                  |
 | `poi <name> { ... }`        | `asset`, `at = (x, [y,] z)`, `facing`, `scale`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `landmark <name> { ... }`   | `kind = spire_ruin \| citadel \| ancient_tree \| monolith \| lighthouse`, `at`, `elevation`, `visibility_from = [...]`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -60,6 +60,22 @@ A `poi` or `scatter` `asset` must be one the compiler can draw: a tree, rock or 
 | `settlement_dressing` | One plaza centerpiece, no bare farm plots, and no prop kind requested six or more times with none placed |
 | `drawn_prop_assets`   | Every prop and POI asset has a drawn shape                                                               |
 
+## World props and kits
+
+Import natural props from `../structures/nature/` using the structure ID as the alias. Set a `poi` or `scatter` asset to one of the design names below. A missing family import fails with `world.import`.
+
+| Import alias      | Asset designs                                                           |
+| ----------------- | ----------------------------------------------------------------------- |
+| `natural_boulder` | `sandstone_rock`, `glacial_boulder`, `granite_boulder`, `mossy_outcrop` |
+| `deadfall`        | `oak_log`, `spruce_log`, `mossy_stump`                                  |
+| `shrub_hedge`     | `berry_bush`, `boxwood_bush`, `lilac_bush`, `field_hedge`               |
+
+Update a former fallen-log structure import to `import "../structures/nature/deadfall.ashfox" as deadfall;`. Existing asset design names still work. Natural props stamp the compiled structure's block grid onto the terrain.
+
+For a fortified settlement, import `fort_bastion_tower.ashfox` and `fort_gatehouse.ashfox` from `../structures/civil/` under their matching aliases. The world plans tower and gatehouse positions along the walls and roads, then stamps their blocks from the compiled kits.
+
+Import the kit for each bridge style used, from the same directory. For example, `style = arch` needs `import "../structures/civil/bridge_arch.ashfox" as bridge_arch;`. Use `bridge_timber`, `bridge_girder`, or `bridge_ford` for the other styles. The compiler repeats kit slices to fit the bridge span and width, and extends piers to the final terrain surface.
+
 ## Streaming outputs
 
 Village buildings use walk-in interiors in the same world space as roads and terrain. The finest chunk LOD carries the placed building's facade trim, window frames, and translucent glass. Coarser chunk LODs preserve a simple window surface that reflects daylight and glows amber after dusk.
@@ -94,7 +110,7 @@ world greenvale {
     ocean_floor = -18;
     seed = 7;
     erosion { hydraulic = 0.5; thermal = 0.35; }
-    hydrology { rivers = 3; lakes = true; }
+    hydrology { rivers = 0; lakes = true; }
   }
   region valley {
     landform = alpine_valley;
@@ -117,20 +133,6 @@ world greenvale {
     width = 5;
     max_slope = 0.28;
     surface = cobble;
-  }
-  bridge valley_arch {
-    on = king_road;
-    at = (14.6, 5.3);
-    span = 14;
-    width = 5;
-    style = arch;
-  }
-  scatter boulders {
-    asset = granite_boulder;
-    biome = [temperate_forest, temperate_grass];
-    density = 0.08;
-    min_spacing = 8;
-    avoid = [settlements, roads, water, cliffs];
   }
 }
 ```

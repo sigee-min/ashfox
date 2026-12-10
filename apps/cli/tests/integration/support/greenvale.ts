@@ -12,6 +12,8 @@ const WORLD_FIXTURE = `ashfox 1
 world greenvale {
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
+  import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
+  import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
   terrain {
     size = 128u;
     chunk_size = 64u;
@@ -131,6 +133,14 @@ export const writeGreenvaleWorkspace = (temp: string): string => {
     path.join(REPO_ROOT, 'showcase/assets/structures/trees/scots_pine.ashfox'),
     pinePath,
   );
+  for (const kit of ['bridge_arch', 'bridge_timber']) {
+    const kitPath = path.join(temp, `assets/structures/civil/${kit}.ashfox`);
+    fs.mkdirSync(path.dirname(kitPath), { recursive: true });
+    fs.copyFileSync(
+      path.join(REPO_ROOT, `showcase/assets/structures/civil/${kit}.ashfox`),
+      kitPath,
+    );
+  }
   return worldPath;
 };
 

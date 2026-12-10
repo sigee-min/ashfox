@@ -1,7 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile } from '../../project/directory/contract';
-import type { SpriteSourceUnit } from '../../project/sprite/source';
 import { inspectNativeSource } from '../../project/directory/source';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import {
@@ -17,17 +16,15 @@ import {
 } from '../../project/structure/expr';
 import type { CardinalFacing, StructureSourceUnit } from '../../project/structure/contract';
 import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
+import { isWorldStampKitAlias } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { EvaluatedStructureResult, StructureGrid } from '../structure/contract';
 import { evaluateStructureDesignGrids } from '../structure/designVariants';
 import { evaluateStructure } from '../structure/eval';
 import { describeBlockState } from '../structure/tiles/blocks';
-import type { SpriteProduct } from '../sprite/contract';
 import {
-  FLORA_CELL_IDS,
   compileWorld,
-  type FloraCellId,
   type WorldProduct,
   type WorldStructureCatalog,
   type WorldStructureDoorThreshold,
@@ -35,11 +32,17 @@ import {
   type WorldStructureRef,
   type WorldTreeCatalog,
 } from '../world';
+import {
+  NATURAL_PROP_FAMILIES,
+  NATURAL_PROP_META,
+  type NaturalPropFamily,
+  type WorldNaturalCatalog,
+} from '../world/naturalCatalog';
 import type { WorldTreeVariant } from '../world/treeVariant';
 import { TREE_SPECIES_IDS, TREE_SPECIES_META, type TreeSpeciesId } from '../world/treeCatalog';
-import { compileWorldTreeVariant } from '../world/treeVariant';
-import { compileDirectorySprite } from './sprite';
+import { compileWorldPropVariant, compileWorldTreeVariant } from '../world/treeVariant';
 import { resolveStructureImportPath } from './structureCustom';
+import { resolveWorldFloraSprites } from './worldFlora';
 
 const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, number, number]>> = {
   north: [0, 0, -1],
@@ -273,9 +276,64 @@ const resolveTreeImport = (
 };
 
 /**
+ * Compiles one imported `role = prop` natural family (boulders, fallen logs, shrubs/hedges)
+ * into its stamping variants; alias, structure id and design names must match the
+ * `NaturalPropMeta` registry exactly, like tree species imports.
+ */
+const resolveNaturalImport = (
+  entryPath: string,
+  imp: WorldStructureImport,
+  path: string,
+  structure: StructureSourceUnit,
+  readSource: (path: string) => string | undefined,
+): readonly [NaturalPropFamily, readonly WorldTreeVariant[]] => {
+  const family = NATURAL_PROP_FAMILIES.find((id) => id === imp.alias);
+  if (!family || structure.role !== 'prop' || structure.id !== family) {
+    return failWorldImport(
+      entryPath,
+      imp.span,
+      'role = prop structure whose id and import alias name the same natural family',
+      `${imp.alias} -> ${structure.id} (role ${structure.role ?? 'none'})`,
+    );
+  }
+  const units = collectStructureUnits(path, structure, readSource);
+  if (!units) return failWorldImport(entryPath, imp.span, 'natural prop imports', imp.path);
+  const grids = evaluateStructureDesignGrids(path, units, resolveStructureImportPath);
+  const expected = NATURAL_PROP_META[family].variants;
+  if ([...grids.keys()].join(',') !== expected.join(',')) {
+    return failWorldImport(
+      entryPath,
+      imp.span,
+      `${family} designs ${expected.join(', ')}`,
+      [...grids.keys()].join(', '),
+    );
+  }
+  return [family, [...grids].map(([design, grid]) => compileWorldPropVariant(design, grid))];
+};
+
+const NATURAL_ALIASES: ReadonlySet<string> = new Set(NATURAL_PROP_FAMILIES);
+
+/** A fort or bridge kit alias must import the `role = prop` kit structure of that same id. */
+const assertKitImport = (
+  entryPath: string,
+  imp: WorldStructureImport,
+  structure: StructureSourceUnit,
+): void => {
+  if (!isWorldStampKitAlias(imp.alias)) return;
+  if (structure.role === 'prop' && structure.id === imp.alias) return;
+  failWorldImport(
+    entryPath,
+    imp.span,
+    'role = prop kit structure whose id matches its import alias',
+    `${imp.alias} -> ${structure.id} (role ${structure.role ?? 'none'})`,
+  );
+};
+
+/**
  * Resolves a world's structure imports to their compiled ids, declared sizes, and evaluated
  * `StructureGrid`s, the one authority for settlement footprints and block integration.
- * `role = tree` species imports compile into the world's tree stamping catalog instead.
+ * `role = tree` species and `role = prop` natural family imports compile into the world's
+ * tree and natural stamping catalogs instead.
  */
 export const resolveWorldStructures = (
   unit: WorldSourceUnit,
@@ -285,10 +343,12 @@ export const resolveWorldStructures = (
 ): {
   readonly structures: WorldStructureCatalog;
   readonly trees: WorldTreeCatalog;
+  readonly naturalProps: WorldNaturalCatalog;
   readonly paths: readonly string[];
 } => {
   const structures = new Map<string, WorldStructureRef>();
   const trees: Partial<Record<TreeSpeciesId, readonly WorldTreeVariant[]>> = {};
+  const naturalProps: Partial<Record<NaturalPropFamily, readonly WorldTreeVariant[]>> = {};
   const paths: string[] = [];
   for (const imp of unit.structureImports) {
     let path: string;
@@ -311,13 +371,19 @@ export const resolveWorldStructures = (
       trees[speciesId] = variants;
       continue;
     }
+    if (NATURAL_ALIASES.has(imp.alias)) {
+      const [family, variants] = resolveNaturalImport(entryPath, imp, path, structure, readSource);
+      naturalProps[family] = variants;
+      continue;
+    }
+    assertKitImport(entryPath, imp, structure);
     const base = buildWorldStructureRef(path, structure, readSource, evaluatedGridCache);
     structures.set(imp.alias, base);
     for (const [design, ref] of buildWorldDesignRefs(path, structure, readSource, base)) {
       structures.set(`${imp.alias}.${design}`, ref);
     }
   }
-  return { structures, trees, paths };
+  return { structures, trees, naturalProps, paths };
 };
 
 const resolveDependencyImportPath = (cur: string, spec: string): string | null => {
@@ -343,30 +409,6 @@ const collectStructureDependencyPaths = (
     }
   }
   return seen;
-};
-
-const resolveWorldFloraSprites = (
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
-): {
-  readonly floraSprites: ReadonlyMap<FloraCellId, SpriteProduct>;
-  readonly paths: readonly string[];
-} => {
-  const parsed = new Map<string, SpriteSourceUnit>();
-  const floraSprites = new Map<FloraCellId, SpriteProduct>();
-  const paths: string[] = [];
-  for (const id of FLORA_CELL_IDS) {
-    const spritePath = `assets/sprites/flora/${id}.ashfox`;
-    if (!filesByPath.has(spritePath)) continue;
-    const compiled = compileDirectorySprite(filesByPath, spritePath, parsed);
-    if (!compiled.result.ok) {
-      throw new Error(
-        `Failed to compile flora sprite ${spritePath}: ${compiled.result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
-      );
-    }
-    floraSprites.set(id, compiled.result.products[0]!);
-    paths.push(...compiled.paths);
-  }
-  return { floraSprites, paths };
 };
 
 /** Parses and compiles a directory-workspace `world` entry without building GLB chunk artifacts. */
@@ -395,6 +437,7 @@ export const prepareDirectoryWorld = (
   const world = compileWorld(unit, {
     structures: resolved.structures,
     trees: resolved.trees,
+    naturalProps: resolved.naturalProps,
     ...(models && models.size > 0 ? { models } : {}),
     ...(flora.floraSprites.size > 0 ? { floraSprites: flora.floraSprites } : {}),
     file: entryPath,

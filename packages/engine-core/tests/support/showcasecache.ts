@@ -420,33 +420,54 @@ export const compileShowcaseFullBenchOnly = (): DirectorySuccess => {
   return compileDirectoryDiskCached(cfg, files, loadStdLibsCached());
 };
 
+/**
+ * Drops the declared modules no kept entry reaches: a subset that keeps a package but not the
+ * entries that import its modules (e.g. structure kits only worlds stamp) must not declare them.
+ */
+const pruneUnreachedModules = (
+  packages: readonly RawShowcasePackage[],
+  files: readonly DirectoryFile[],
+): RawShowcasePackage[] => {
+  const targets = Object.fromEntries(
+    packages.map((p) => [p.name, p.manifest.entries.map((e) => e.name)]),
+  );
+  const fileByPath = new Map(files.map((f) => [f.path, f]));
+  const { keptModules } = traceShowcaseReachable({ packages }, fileByPath, targets);
+  const pruned = packages
+    .map((pkg) => {
+      const modules = (pkg.manifest.modules ?? []).filter((m) =>
+        keptModules.has(`${pkg.name}:${m.subpath}`),
+      );
+      return { ...pkg, manifest: { ...pkg.manifest, modules } };
+    })
+    .filter((pkg) => pkg.manifest.entries.length > 0 || pkg.manifest.modules.length > 0);
+  const keptNames = new Set(pruned.map((p) => p.name));
+  return pruned.map((pkg) => ({
+    ...pkg,
+    manifest: {
+      ...pkg.manifest,
+      dependencies: (pkg.manifest.dependencies ?? []).filter((d) => keptNames.has(d.name)),
+    },
+  }));
+};
 const compileShowcaseFilteredCached = (
-  includePackage: (pkg: {
-    readonly name: string;
-    readonly root: string;
-    readonly manifest: {
-      readonly entries: readonly { readonly name: string; readonly path: string }[];
-      readonly modules: readonly unknown[];
-    };
-  }) => typeof pkg | null,
+  includePackage: (pkg: RawShowcasePackage) => RawShowcasePackage | null,
   includeFile: (file: DirectoryFile) => boolean,
 ): DirectorySuccess => {
   const { cfg, files } = loadShowcaseWorkspaceCached();
-  const parsed = JSON.parse(cfg) as {
-    readonly packages: readonly {
-      readonly name: string;
-      readonly root: string;
-      readonly manifest: {
-        readonly entries: readonly { readonly name: string; readonly path: string }[];
-        readonly modules: readonly unknown[];
-      };
-    }[];
-    readonly [k: string]: unknown;
-  };
-  const keptPackages = parsed.packages
-    .map(includePackage)
-    .filter((pkg): pkg is NonNullable<typeof pkg> => pkg !== null);
-  const keptFiles = files.filter(includeFile);
+  const parsed = JSON.parse(cfg) as RawShowcaseConfig;
+  const keptPackages = pruneUnreachedModules(
+    parsed.packages.map(includePackage).filter((pkg): pkg is RawShowcasePackage => pkg !== null),
+    files.filter(includeFile),
+  );
+  const declared = new Set(
+    keptPackages.flatMap((p) =>
+      [...p.manifest.entries, ...(p.manifest.modules ?? [])].map((e) =>
+        joinPkgPath(p.root, e.path),
+      ),
+    ),
+  );
+  const keptFiles = files.filter((f) => includeFile(f) && declared.has(f.path));
   const subsetCfg = JSON.stringify({
     ...parsed,
     packages: keptPackages,

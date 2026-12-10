@@ -4,12 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Snapshot } from '@ashfox/asset-build';
-import {
-  compileStructureUnits,
-  compileWorld,
-  parseStructureSource,
-  type WorldGltfBundle,
-} from '@ashfox/engine-core';
+import { compileWorld, type WorldGltfBundle } from '@ashfox/engine-core';
 
 export const PARALLEL_JOBS = String(os.availableParallelism());
 
@@ -55,10 +50,18 @@ const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 export const WORLD_ENTRY = 'assets/worlds/parallel_vale.ashfox';
 export const OAK_PATH = 'assets/structures/trees/english_oak.ashfox';
 export const OAK_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'showcase', OAK_PATH), 'utf8');
+const BRIDGE_KITS = new Map(
+  ['bridge_arch', 'bridge_timber'].map((name) => {
+    const rel = `assets/structures/civil/${name}.ashfox`;
+    return [rel, fs.readFileSync(path.join(REPO_ROOT, 'showcase', rel), 'utf8')];
+  }),
+);
 
 /** Workspace reads for the world entry: stub structures, the showcase oak and std libraries. */
 export const readWorldSource = (file: string): string | undefined => {
   if (file === OAK_PATH) return OAK_SOURCE;
+  const kit = BRIDGE_KITS.get(file);
+  if (kit !== undefined) return kit;
   const stub = STRUCTURES.find(({ name }) => file === `assets/structures/${name}.ashfox`);
   if (stub) return stub.source;
   return file.startsWith('library/std/')
@@ -66,26 +69,13 @@ export const readWorldSource = (file: string): string | undefined => {
     : undefined;
 };
 
-export const structuresForWorld = () =>
-  new Map(
-    STRUCTURES.map(({ name, source }) => {
-      const file = `${name}.ashfox`;
-      const parsed = parseStructureSource(source, file);
-      const { grid } = compileStructureUnits(
-        file,
-        new Map([[file, parsed]]),
-        {},
-        (_, spec) => spec,
-      );
-      return [name, { id: name, size: grid.size, grid }];
-    }),
-  );
-
 export const MULTI_CHUNK_WORLD = `ashfox 1
 world parallel_vale {
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/blacksmith.ashfox" as blacksmith;
   import "../structures/trees/english_oak.ashfox" as english_oak;
+  import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
+  import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -249,7 +239,10 @@ export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
             })),
             { name: 'english_oak', path: 'trees/english_oak.ashfox' },
           ],
-          modules: [],
+          modules: [...BRIDGE_KITS.keys()].map((p) => {
+            const rel = p.replace(/^assets\/structures\//, '');
+            return { subpath: `./${rel.replace(/\.ashfox$/, '')}`, path: rel };
+          }),
           dependencies: [],
         },
       },
@@ -278,6 +271,7 @@ export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
         source: s.source,
       })),
       { path: OAK_PATH, source: OAK_SOURCE },
+      ...[...BRIDGE_KITS.entries()].map(([p, s]) => ({ path: p, source: s })),
     ],
     hash: '',
   };

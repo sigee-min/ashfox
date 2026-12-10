@@ -1,0 +1,52 @@
+import type { CompiledModel } from '../../model/compiled';
+import type { SpriteProduct } from '../sprite/contract';
+import type { FloraCellId } from './flora/contract';
+import type { WorldNaturalCatalog } from './naturalCatalog';
+import type { AshfoxSettingsOverride } from '../../settings';
+import type { WorldStructureCatalog, WorldStructureRef } from './contract';
+import type { WorldTreeCatalog } from './treeVariant';
+
+const serializeWorldStructures = (
+  catalog: WorldStructureCatalog,
+): Record<string, WorldStructureRef> | undefined => {
+  if (catalog.size === 0) return undefined;
+  const out: Record<string, WorldStructureRef> = {};
+  for (const key of [...catalog.keys()].sort()) {
+    const ref = catalog.get(key)!;
+    out[ref.id] = ref;
+  }
+  return out;
+};
+
+/** Imported structure, tree, and model catalogs as product fields (each omitted when empty). */
+export const serializeWorldCatalogs = (inputs: WorldCompileInputs) => {
+  const structures = serializeWorldStructures(inputs.structures);
+  const trees = inputs.trees && Object.keys(inputs.trees).length > 0 ? inputs.trees : undefined;
+  const naturalProps =
+    inputs.naturalProps && Object.keys(inputs.naturalProps).length > 0
+      ? inputs.naturalProps
+      : undefined;
+  const models = inputs.models && inputs.models.size > 0 ? inputs.models : undefined;
+  return {
+    structures,
+    catalogs: {
+      ...(structures ? { structures } : {}),
+      ...(trees ? { trees } : {}),
+      ...(naturalProps ? { naturalProps } : {}),
+      ...(models ? { models } : {}),
+    },
+  };
+};
+
+export interface WorldCompileInputs {
+  readonly structures: WorldStructureCatalog;
+  /** Compiled `role = tree` species imports; world tree stamping places nothing else. */
+  readonly trees?: WorldTreeCatalog;
+  /** Compiled `role = prop` natural family imports (boulders, fallen logs, shrubs/hedges). */
+  readonly naturalProps?: WorldNaturalCatalog;
+  /** Pre-compiled directory `.ashfox` prop models available to the world without reparsing. */
+  readonly models?: ReadonlyMap<string, CompiledModel>;
+  readonly floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>;
+  readonly file: string;
+  readonly settings?: AshfoxSettingsOverride;
+}

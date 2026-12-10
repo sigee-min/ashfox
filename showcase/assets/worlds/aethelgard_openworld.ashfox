@@ -20,6 +20,15 @@ world aethelgard_openworld {
   import "../structures/trees/blossom_maple.ashfox" as blossom_maple;
   import "../structures/trees/orchard_tree.ashfox" as orchard_tree;
   import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
+  import "../structures/nature/natural_boulder.ashfox" as natural_boulder;
+  import "../structures/nature/deadfall.ashfox" as deadfall;
+  import "../structures/nature/shrub_hedge.ashfox" as shrub_hedge;
+  import "../structures/civil/fort_bastion_tower.ashfox" as fort_bastion_tower;
+  import "../structures/civil/fort_gatehouse.ashfox" as fort_gatehouse;
+  import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
+  import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
+  import "../structures/civil/bridge_girder.ashfox" as bridge_girder;
+  import "../structures/civil/bridge_ford.ashfox" as bridge_ford;
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 232; elevation = 15; zoom = 0.72; width = 960; height = 600; }
@@ -288,5 +297,14 @@ world aethelgard_openworld {
     density = 0.14;
     min_spacing = 8;
     avoid = [settlements, roads, water];
+  }
+
+  // Woodland deadfall: fallen oak trunks lying across the heartland forest floor.
+  scatter heartland_deadfall {
+    asset = oak_log;
+    biome = [temperate_forest];
+    density = 0.04;
+    min_spacing = 14;
+    avoid = [settlements, roads, routes, water, cliffs];
   }
 }

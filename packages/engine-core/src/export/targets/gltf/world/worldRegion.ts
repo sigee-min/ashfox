@@ -29,13 +29,3 @@ export const architectureRegion = (
   span: number,
   stepM: number,
 ): WorldXzBounds => chunkRegion(originX, originZ, span, stepM + 1);
-
-export const fortVoxelFootprint = (
-  [x, z]: readonly [number, number],
-  half: number,
-  isGate: boolean,
-): readonly [x: number, z: number, half: number] => [
-  Math.round(x),
-  Math.round(z),
-  Math.max(isGate ? 3 : 2, Math.round(half)),
-];

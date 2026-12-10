@@ -77,8 +77,13 @@ const assertSingleBridgeZ3 = (prod: WorldProduct, b: WorldCompiledBridge, label:
   for (const [px, pz] of b.pierCoords) {
     assert.ok(isInt(px) && isInt(pz), `${label}:${b.name} pier [${px},${pz}] not int`);
   }
-  assert.ok(b.blocks && b.blocks.length > 0, `${label}:${b.name} missing pure Z3 voxel blocks`);
-  for (const blk of b.blocks) assertZ3BlockValid(blk, `${label}:${b.name}`);
+  assert.ok(b.kit && b.kit.length > 0, `${label}:${b.name} missing bridge kit stamps`);
+  for (const stamp of b.kit) {
+    assert.ok(
+      stamp.structure.startsWith(`bridge_${b.style}.`),
+      `${label}:${b.name} stamp ${stamp.structure} is not a bridge_${b.style} slice`,
+    );
+  }
   assertBridgeWaterClearance(prod, b, label);
 };
 

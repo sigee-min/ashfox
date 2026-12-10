@@ -35,9 +35,15 @@ const RETIRED_FILES = Object.freeze([
     // #344: procedural tree solid/crown generators, replaced by the catalog `worldTreeStamp.ts`.
     'worldTreeBlocks.ts',
     'worldTreeCrowns.ts',
+    // #376: procedural boulder/log/shrub and fort stampers, replaced by `.ashfox` block structures.
+    'worldNaturalProps.ts',
+    'worldPropShapes.ts',
+    'worldArchFort.ts',
   ].map((name) => `packages/engine-core/src/export/targets/gltf/world/${name}`),
   'packages/engine-core/src/compiler/structure/interior/compoundChild.ts',
   'packages/engine-core/src/compiler/structure/ops/compound.ts',
+  // #376: procedural bridge voxels, replaced by the `bridge_<style>` kit stamps (`bridgeKit.ts`).
+  'packages/engine-core/src/compiler/world/bridgeBlocks.ts',
   'packages/engine-core/src/compiler/world/village/perimeter.ts',
   'packages/engine-core/src/compiler/world/village/synthesis.ts',
   'packages/engine-core/src/textures/procedural/leafTile.ts',
@@ -151,6 +157,16 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'grand_linden_tree',
   'buildStreetTreeGrate',
   'street_tree_grate',
+  // #376 procedural natural props, forts and bridges (now imported `.ashfox` block structures)
+  'stampFortTowerOrGate',
+  'fortVoxelFootprint',
+  'buildBridgeVoxelBlocks',
+  'stampFallenLogSolid',
+  'stampBoulderSolid',
+  'classifyPropAsset',
+  'berry_shrub',
+  'village_hedge',
+  'basalt_boulder',
   // #01-#90 DSL, core, exporter, SDK, viewer & site hard-cut tokens
   'parseTopPlaceStmt',
   'parsePlacementStmt',

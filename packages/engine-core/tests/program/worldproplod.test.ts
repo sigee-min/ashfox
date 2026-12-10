@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import * as worldScatter from '../../src/export/targets/gltf/world/worldScatter';
-import * as worldPropShapes from '../../src/export/targets/gltf/world/worldPropShapes';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { buildTreeLeafBlockMaterial } from '../../src/export/targets/gltf/world/worldLeafBlocks';
@@ -17,14 +16,9 @@ import {
   type LeafBlockSpecies,
 } from '../../src/textures/procedural/leafBlockAtlas';
 import { parseWorldSource } from '../../src/project/world';
-import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
+import { ALL_TREE_IMPORTS, NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';
 
 // 1. Zero legacy card/shoot/cylinder exports remain.
-assert.equal('buildSpeciesCanopy' in worldPropShapes, false);
-assert.equal('buildSpeciesLeafGrid' in worldPropShapes, false);
-assert.equal('buildSpeciesRimSprigs' in worldPropShapes, false);
-assert.equal('buildSpeciesBotanicalShell' in worldPropShapes, false);
-assert.equal('buildSpeciesGrid' in worldPropShapes, false);
 assert.equal('buildTreeFoliageMaterial' in worldScatter, false);
 assert.equal('buildTreeLeafBlockMaterial' in worldScatter, false);
 
@@ -44,14 +38,15 @@ const speciesAssets = [
   'scots_pine',
   'silver_birch',
   'savanna_cypress',
-  'berry_shrub',
-  'village_hedge',
+  'berry_bush',
+  'field_hedge',
 ] as const;
 
 for (const asset of speciesAssets) {
   const src = `ashfox 1
 world lod_probe_${asset} {
 ${ALL_TREE_IMPORTS}
+${NATURAL_PROP_IMPORTS}
   terrain { size = 64u; chunk_size = 64u; seed = 13; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
   scatter s { asset = ${asset}; biome = any; density = 0.25; min_spacing = 9; avoid = []; }

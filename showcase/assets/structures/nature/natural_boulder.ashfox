@@ -1,0 +1,69 @@
+ashfox 1
+// Natural boulders stamped into world chunks: one buried bedding row grounds every design on
+// slopes. `sandstone_rock` is a wind-rounded desert slab, `glacial_boulder` a pale erratic,
+// `granite_boulder` a split upland block and `mossy_outcrop` a low moss-capped forest ledge.
+structure natural_boulder {
+  density = 1;
+  seed = 6101;
+  size = (7b, 5b, 7b);
+  role = prop;
+  origin_y = -1;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+
+  // Base params are the `sandstone_rock` design; each design raises exactly one 0/1 flag.
+  params {
+    sand = 1;
+    glac = 0;
+    gran = 0;
+    moss = 0;
+  }
+
+  export design sandstone_rock {}
+  export design glacial_boulder { sand = 0; glac = 1; }
+  export design granite_boulder { sand = 0; gran = 1; }
+  export design mossy_outcrop { sand = 0; moss = 1; }
+
+  palette {
+    sandstone = "minecraft:terracotta";
+    sand_band = "minecraft:smooth_stone";
+    erratic = "minecraft:polished_andesite";
+    frost = "minecraft:calcite";
+    granite = "minecraft:stone";
+    seam = "minecraft:tuff";
+    ledge = "minecraft:mossy_cobblestone";
+    bedrock = "minecraft:cobblestone";
+    moss_cap = "minecraft:moss_vine_leaves";
+  }
+
+  // Sandstone: a broad slab with a paler wind-cut band across its crown.
+  repeat { axis = y; count = sand;
+    canopy { center = (3b, 0b, 3b); radii = (3, 1, 2); block = sandstone; density = 100; }
+    box { from = (2b, 1b, 3b); to = (4b, 1b, 3b); block = sand_band; }
+  }
+
+  // Glacial erratic: a tall rounded block with frost lodged in its upper face.
+  repeat { axis = y; count = glac;
+    canopy { center = (3b, 1b, 3b); radii = (2, 2, 2); block = erratic; density = 100; }
+    box { from = (3b, 3b, 2b); to = (3b, 3b, 4b); block = frost; }
+    box { from = (2b, 3b, 3b); to = (4b, 3b, 3b); block = frost; }
+  }
+
+  // Granite: two split halves leaning together over a dark tuff seam.
+  repeat { axis = y; count = gran;
+    canopy { center = (2b, 1b, 3b); radii = (2, 2, 2); block = granite; density = 100; }
+    canopy { center = (4b, 1b, 3b); radii = (1, 1, 2); block = granite; density = 100; }
+    box { from = (3b, 0b, 2b); to = (3b, 1b, 4b); block = seam; }
+  }
+
+  // Mossy outcrop: a low bedrock ledge under a cutout moss cap.
+  repeat { axis = y; count = moss;
+    canopy { center = (3b, 0b, 3b); radii = (3, 1, 3); block = bedrock; density = 100; }
+    box { from = (2b, 1b, 2b); to = (4b, 1b, 4b); block = ledge; }
+    box { from = (2b, 2b, 3b); to = (4b, 2b, 3b); block = moss_cap; }
+    set { at = (3b, 2b, 2b); block = moss_cap; }
+  }
+}

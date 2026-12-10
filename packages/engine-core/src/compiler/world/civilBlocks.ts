@@ -387,9 +387,6 @@ export const compileWorldCivilBlocks = (
     collectFortWalls(s, civilBlocks);
   }
   collectRoadShoulders(input, roadShoulders, civilBlocks);
-  for (const b of input.bridges) {
-    if (b.blocks?.length) civilBlocks.push(...b.blocks);
-  }
   const occupiedCols = collectOccupiedCols(civilBlocks);
   collectRoadSlopeBlocks(input, occupiedCols, stairs, roadShoulders, civilBlocks);
   return {

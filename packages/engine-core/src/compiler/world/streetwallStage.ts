@@ -1,8 +1,8 @@
 import type {
   WorldBoulevardSpec,
   WorldStreetwallSpec,
-  WorldTowerStackSpec,
-} from '../../project/world/contract';
+} from '../../project/world/boulevard/contract';
+import type { WorldTowerStackSpec } from '../../project/world/contract';
 import { failWorldImport, failWorldLayout } from '../../project/world/parseSpec';
 import type {
   WorldCompiledPlacement,

@@ -22,7 +22,7 @@
 
 ### 구조물 역할
 
-`role`은 월드에 건물의 용도를 알립니다. 선택 항목이며 `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate`, `camp`, `tree` 중 하나를 씁니다. 정착지는 이 값으로 구역·대지·마당을 고르고 [채움 건물](worlds.md#settlement-layout)로 반복할 수 있는지 정합니다. 역할이 없는 구조물은 반복되지 않습니다.
+`role`은 월드에 건물의 용도를 알립니다. 선택 항목이며 `dwelling`, `row_house`, `farmhouse`, `shop`, `inn`, `chapel`, `hall`, `keep`, `forge`, `barn`, `mill`, `watchtower`, `gate`, `camp`, `tree`, `prop` 중 하나를 씁니다. 정착지는 이 값으로 구역·대지·마당을 고르고 [채움 건물](worlds.md#settlement-layout)로 반복할 수 있는지 정합니다. 역할이 없는 구조물은 반복되지 않습니다.
 
 ### 나무 구조물
 
@@ -48,6 +48,12 @@ structure oak_sapling {
 }
 ```
 
+### 월드 소품과 토목 키트
+
+`role = prop` 구조물에는 월드에 배치할 소품이나 키트 조각의 블록 격자를 작성합니다. 쇼케이스의 `assets/structures/nature/`에는 바위(`natural_boulder`), 쓰러진 나무와 그루터기(`deadfall`), 관목과 생울타리(`shrub_hedge`) 구조물이 있습니다. 각 구조물의 `export design` 이름은 월드에서 배치할 수 있는 에셋 ID입니다. 기존 쓰러진 나무 구조물 이름, 파일 이름, 월드 임포트 별칭은 `deadfall`로 바꾸세요. `oak_log`, `spruce_log`, `mossy_stump` 디자인 이름은 그대로 사용합니다.
+
+`assets/structures/civil/`의 `fort_bastion_tower`와 `fort_gatehouse`는 각각 하나의 구조물로 배치됩니다. `bridge_arch`, `bridge_timber`, `bridge_girder`, `bridge_ford`는 `deck_slice`, `abutment`, `pier_shaft` 같은 이름의 디자인으로 반복 배치할 조각을 제공합니다. 월드 컴파일러는 가져온 구조물의 격자를 계획된 위치와 방향에 맞춰 배치합니다. 월드 임포트와 배치 방법은 [월드 소품과 키트](worlds.md#world-props-and-kits)를 참고하세요.
+
 ## 팔레트, 재질 믹스, 커스텀 모델 결합
 
 `palette { … }` 안에서 Minecraft 블록 상태, 가중치 기반 `mix(...)` 팔레트, 커스텀 `.ashfox` 소품을 선언합니다.
@@ -67,22 +73,22 @@ structure oak_sapling {
 
 층의 `jetty`는 변환이 적용된 프리팹 배치로 추가한 방을 포함한 전체 방 영역의 바깥쪽 가장자리를 확장합니다.
 
-| 연산                                                                                                                                                     | 동작                                                                                                                                                                            |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `floor name { y = 0b; height = 4b; [jetty = 1b;] … }`                                                                                                    | 한 층(`height >= 3b`) 단위로 방과 파사드 범위 지정 및 선택적 목재 `jetty` 돌출(`0b..2b`)                                                                                        |
-| `room id { from = (x, z); size = (w, d); kind = …; floor = k; wall = k; … }`                                                                             | 시맨틱 방 선언(`living`, `tavern`, `bedroom` 또는 사용자 정의 역할 식별자)                                                                                                      |
-| `facade <targets> { door { … } window { … } arch { … } bay_window { … } arcade { … } }`                                                                  | 문(`porch { … }` 포함), 덧창 창문, `bay_window`, `arcade`, 아치 배치                                                                                                            |
-| `staircase { in_room = r; style = straight\|l_turn\|u_turn\|spiral; at = (x, z); … }`                                                                    | 최소 머리 공간(`>= 2b`)과 상층 바닥 개구부를 갖춘 계단 생성                                                                                                                     |
-| `roof { on = r; style = gable\|hip\|pyramid\|spire\|flat_parapet\|cantilever\|armored_bulkhead; axis = x\|z; … }`                                        | 처마·트림·도머·굴뚝이 포함된 경사 지붕, `spire` 첨탑, 또는 데크형 지붕(`flat_parapet`, `cantilever`, `armored_bulkhead`) 생성                                                   |
-| `interior { dna { … } architecture { … } … }`                                                                                                            | 장르별 5겹 실내 외피, 볼륨 분할, 소품·천장 조명(`pendant`/`chandelier`)·드레이퍼리·스토리 비네트, 접촉 차폐(AO) 및 `sun_shaft` 힌트                                             |
-| `weathering { ground_moss { … } corner_quoin { … } chimney_soot { … } rust_streak { … } wall_breach { … } shattered_glass { … } vine_overgrowth { … } }` | 시드 기반 바닥 이끼·모서리 굄돌·굴뚝 그을음·금속 녹 얼룩·동선 보존 벽 파손과 잔해·깨진 유리창·외벽 덩굴 풍화 적용                                                               |
-| `anchor id : std.entry\|std.road\|<schema> { room = r; wall = …; … }`                                                                                    | `.structure.json`, `.hooks.json`, glTF `anchor_*` 빈 노드 및 `.nbt` 지그소·블록 엔티티용 앵커 정의                                                                              |
-| `zone id [: std.courtyard] { … }`                                                                                                                        | 시맨틱 동선 또는 중정 개방 영역 선언                                                                                                                                            |
-| `for i in start..end { … }`                                                                                                                              | `${i}` 보간과 `(expr)b` 정수 산술을 지원하는 결정론적 컴파일 타임 반복 언롤링(최대 128회, 중첩 깊이 3)                                                                          |
-| `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `repeat`, `mirror`, `place`                                                                           | 저수준 복셀, 반복·대칭, 프리팹 배치                                                                                                                                             |
-| `repeat { axis = y; count = n; [step = 1;] … }`                                                                                                          | 내부 연산을 `step` 블록 간격으로 `count`번 반복. `count`는 `0..64` 범위의 리터럴 또는 파라미터 식이며 `0`이면 아무것도 쓰지 않으므로 0/1 디자인 플래그로 공기 블록 없이 형태 전체를 끌 수 있습니다                                  |
-| `limb { from = …; to = …; [mid = …;] radius = r0; [end_radius = r1;] block = k; }`                                                                       | 가늘어지는 정수 줄기·가지·뿌리 구간(`radius 0..12`). 선택한 `mid` 점을 반드시 지나는 곡선이며 모든 점은 그리드 안에 있어야 하고, `axis`가 없는 수피 원목은 구간 방향을 따릅니다 |
-| `canopy { center = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | 시드 기반 유기적 잎 타원체(`radii 1..24`): `density` % 외곽 채움, `hollow` % 내부 빈 공간, `droop` 최대 늘어진 잎 길이. 빈 칸만 채우며 수피는 덮어쓰지 않습니다                 |
+| 연산                                                                                                                                                     | 동작                                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `floor name { y = 0b; height = 4b; [jetty = 1b;] … }`                                                                                                    | 한 층(`height >= 3b`) 단위로 방과 파사드 범위 지정 및 선택적 목재 `jetty` 돌출(`0b..2b`)                                                                                                           |
+| `room id { from = (x, z); size = (w, d); kind = …; floor = k; wall = k; … }`                                                                             | 시맨틱 방 선언(`living`, `tavern`, `bedroom` 또는 사용자 정의 역할 식별자)                                                                                                                         |
+| `facade <targets> { door { … } window { … } arch { … } bay_window { … } arcade { … } }`                                                                  | 문(`porch { … }` 포함), 덧창 창문, `bay_window`, `arcade`, 아치 배치                                                                                                                               |
+| `staircase { in_room = r; style = straight\|l_turn\|u_turn\|spiral; at = (x, z); … }`                                                                    | 최소 머리 공간(`>= 2b`)과 상층 바닥 개구부를 갖춘 계단 생성                                                                                                                                        |
+| `roof { on = r; style = gable\|hip\|pyramid\|spire\|flat_parapet\|cantilever\|armored_bulkhead; axis = x\|z; … }`                                        | 처마·트림·도머·굴뚝이 포함된 경사 지붕, `spire` 첨탑, 또는 데크형 지붕(`flat_parapet`, `cantilever`, `armored_bulkhead`) 생성                                                                      |
+| `interior { dna { … } architecture { … } … }`                                                                                                            | 장르별 5겹 실내 외피, 볼륨 분할, 소품·천장 조명(`pendant`/`chandelier`)·드레이퍼리·스토리 비네트, 접촉 차폐(AO) 및 `sun_shaft` 힌트                                                                |
+| `weathering { ground_moss { … } corner_quoin { … } chimney_soot { … } rust_streak { … } wall_breach { … } shattered_glass { … } vine_overgrowth { … } }` | 시드 기반 바닥 이끼·모서리 굄돌·굴뚝 그을음·금속 녹 얼룩·동선 보존 벽 파손과 잔해·깨진 유리창·외벽 덩굴 풍화 적용                                                                                  |
+| `anchor id : std.entry\|std.road\|<schema> { room = r; wall = …; … }`                                                                                    | `.structure.json`, `.hooks.json`, glTF `anchor_*` 빈 노드 및 `.nbt` 지그소·블록 엔티티용 앵커 정의                                                                                                 |
+| `zone id [: std.courtyard] { … }`                                                                                                                        | 시맨틱 동선 또는 중정 개방 영역 선언                                                                                                                                                               |
+| `for i in start..end { … }`                                                                                                                              | `${i}` 보간과 `(expr)b` 정수 산술을 지원하는 결정론적 컴파일 타임 반복 언롤링(최대 128회, 중첩 깊이 3)                                                                                             |
+| `set`, `box`, `hollow`, `walls`, `frame`, `carve`, `repeat`, `mirror`, `place`                                                                           | 저수준 복셀, 반복·대칭, 프리팹 배치                                                                                                                                                                |
+| `repeat { axis = y; count = n; [step = 1;] … }`                                                                                                          | 내부 연산을 `step` 블록 간격으로 `count`번 반복. `count`는 `0..64` 범위의 리터럴 또는 파라미터 식이며 `0`이면 아무것도 쓰지 않으므로 0/1 디자인 플래그로 공기 블록 없이 형태 전체를 끌 수 있습니다 |
+| `limb { from = …; to = …; [mid = …;] radius = r0; [end_radius = r1;] block = k; }`                                                                       | 가늘어지는 정수 줄기·가지·뿌리 구간(`radius 0..12`). 선택한 `mid` 점을 반드시 지나는 곡선이며 모든 점은 그리드 안에 있어야 하고, `axis`가 없는 수피 원목은 구간 방향을 따릅니다                    |
+| `canopy { center = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | 시드 기반 유기적 잎 타원체(`radii 1..24`): `density` % 외곽 채움, `hollow` % 내부 빈 공간, `droop` 최대 늘어진 잎 길이. 빈 칸만 채우며 수피는 덮어쓰지 않습니다                                    |
 
 지붕의 `under_eave`와 `battlement`, 굴뚝의 `cap`에는 불리언 리터럴 `true`와 `false`를 사용합니다.
 

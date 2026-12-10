@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { round2 } from '@ashfox/internal-contracts';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { compileWorld } from '../../src/compiler/world';
 import { routePath2d } from '../../src/compiler/world/astar';
 import { bridgeDeckHeightAt, isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import type { WorldProduct } from '../../src/compiler/world/contract';
@@ -23,9 +22,10 @@ import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldM
 import { parseWorldSource } from '../../src/project/world';
 import { WORLD_GRID_MAX_SAMPLES } from '../../src/project/world/limits';
 import { findWorldPath } from '../support/navpath';
+import { compileTestWorld } from '../support/world';
 
 const strait = (bridge: string): WorldProduct =>
-  compileWorld(
+  compileTestWorld(
     parseWorldSource(
       `ashfox 1
 world strait_nav {
@@ -192,8 +192,8 @@ const testOneDeckHeightAuthority = (): void => {
   const whole = buildVoxelRegionMesh(BRIDGED, -32, -32, 64, 1);
   assert.ok(whole.terrain.positions.length > 0, 'pure-voxel bridge chunk emits geometry');
   assert.ok(
-    (BRIDGED.civilBlocks ?? []).some((blk) => blk.kind === 'bridge'),
-    'bridge blocks compiled in civilBlocks for Z^3 volume',
+    (b.kit ?? []).some((stamp) => stamp.structure.startsWith('bridge_arch.')),
+    'bridge spans stamp bridge_arch kit slices for the Z^3 volume',
   );
 };
 

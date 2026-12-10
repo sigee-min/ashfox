@@ -1120,7 +1120,44 @@
             "path": "trees/urban_street_tree.ashfox"
           }
         ],
-        "modules": [],
+        "modules": [
+          {
+            "subpath": "./natural_boulder",
+            "path": "nature/natural_boulder.ashfox"
+          },
+          {
+            "subpath": "./deadfall",
+            "path": "nature/deadfall.ashfox"
+          },
+          {
+            "subpath": "./shrub_hedge",
+            "path": "nature/shrub_hedge.ashfox"
+          },
+          {
+            "subpath": "./fort_bastion_tower",
+            "path": "civil/fort_bastion_tower.ashfox"
+          },
+          {
+            "subpath": "./fort_gatehouse",
+            "path": "civil/fort_gatehouse.ashfox"
+          },
+          {
+            "subpath": "./bridge_arch",
+            "path": "civil/bridge_arch.ashfox"
+          },
+          {
+            "subpath": "./bridge_timber",
+            "path": "civil/bridge_timber.ashfox"
+          },
+          {
+            "subpath": "./bridge_girder",
+            "path": "civil/bridge_girder.ashfox"
+          },
+          {
+            "subpath": "./bridge_ford",
+            "path": "civil/bridge_ford.ashfox"
+          }
+        ],
         "dependencies": [
           {
             "name": "village_modules"

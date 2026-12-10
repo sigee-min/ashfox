@@ -23,6 +23,13 @@ world thornhold_basin {
   import "../structures/trees/alpine_snag.ashfox" as alpine_snag;
   import "../structures/trees/orchard_tree.ashfox" as orchard_tree;
   import "../structures/trees/silver_birch.ashfox" as silver_birch;
+  import "../structures/nature/natural_boulder.ashfox" as natural_boulder;
+  import "../structures/nature/deadfall.ashfox" as deadfall;
+  import "../structures/nature/shrub_hedge.ashfox" as shrub_hedge;
+  import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
+  import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
+  import "../structures/civil/bridge_girder.ashfox" as bridge_girder;
+  import "../structures/civil/bridge_ford.ashfox" as bridge_ford;
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 148; elevation = 16; zoom = 0.96; width = 960; height = 600; }
@@ -298,5 +305,22 @@ world thornhold_basin {
     density = 0.14;
     min_spacing = 8;
     avoid = [settlements, roads, routes, water];
+  }
+
+  // Moss-capped ledges and rotted stumps under the basin-floor woods.
+  scatter floor_outcrops {
+    asset = mossy_outcrop;
+    biome = [temperate_forest];
+    density = 0.05;
+    min_spacing = 12;
+    avoid = [settlements, roads, routes, water];
+  }
+
+  scatter floor_stumps {
+    asset = mossy_stump;
+    biome = [temperate_forest];
+    density = 0.03;
+    min_spacing = 14;
+    avoid = [settlements, roads, routes, water, cliffs];
   }
 }

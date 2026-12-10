@@ -392,6 +392,41 @@ try {
     fs.rmSync(treeFixture, { recursive: true, force: true });
   }
 
+  // 5b. #376 procedural natural props, forts and bridges stay deleted: files and symbols fail.
+  const kitFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-zero-legacy-kits-'));
+  try {
+    const worldDir = 'packages/engine-core/src/export/targets/gltf/world';
+    const retired = [
+      `${worldDir}/worldNaturalProps.ts`,
+      `${worldDir}/worldPropShapes.ts`,
+      `${worldDir}/worldArchFort.ts`,
+      'packages/engine-core/src/compiler/world/bridgeBlocks.ts',
+    ];
+    for (const file of retired) writeFile(kitFixture, file, 'export const old = 1;\n');
+    writeFile(
+      kitFixture,
+      `${worldDir}/worldRevived.ts`,
+      'stampFortTowerOrGate(); buildBridgeVoxelBlocks(); stampBoulderSolid(); classifyPropAsset();\n',
+    );
+    assert.deepStrictEqual(
+      retiredFileViolations(kitFixture)
+        .map((v) => v.file)
+        .sort(),
+      [...retired].sort(),
+    );
+    const kitTokens = retiredTokenViolations(kitFixture).map((v) => v.token);
+    for (const token of [
+      'stampFortTowerOrGate',
+      'buildBridgeVoxelBlocks',
+      'stampBoulderSolid',
+      'classifyPropAsset',
+    ]) {
+      assert.ok(kitTokens.includes(token), `retired #376 token ${token} is rejected`);
+    }
+  } finally {
+    fs.rmSync(kitFixture, { recursive: true, force: true });
+  }
+
   // 6. #345 village tree aliases and the micro-voxel street tree prop stay deleted, in code and
   //    in authored `.ashfox` sources, while the catalog species ids stay legal.
   const aliasFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-zero-legacy-aliases-'));

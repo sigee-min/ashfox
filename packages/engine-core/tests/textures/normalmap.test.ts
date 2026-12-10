@@ -18,6 +18,7 @@ import {
 } from '../../src/textures/curvature';
 import { grainHeightOffset, synthesizeNormalMapRgba } from '../../src/textures/normalMap';
 import { hexToOklch } from '../../src/textures/oklch';
+import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator') as {
@@ -411,14 +412,9 @@ model main {
   }
 
   // Structure GLB with tile normals + TANGENT
-  const dir = path.resolve(__dirname, '../../../../showcase');
-  const cfg = fs.readFileSync(path.join(dir, '.ashfoxworkspace'), 'utf8');
-  const tavernSrc = fs.readFileSync(path.join(dir, 'assets/structures/tavern.ashfox'), 'utf8');
-  const sc = compileDirectoryWorkspace(
-    cfg,
-    [{ path: 'assets/structures/tavern.ashfox', source: tavernSrc }],
-    loadStdLibs(),
-  );
+  const tavernSlice = loadSlicedShowcaseWorkspace({ structures: ['tavern'] });
+  const sc = compileDirectoryWorkspace(tavernSlice.cfg, tavernSlice.files, loadStdLibsCached());
+  assert.equal(sc.ok, true, sc.ok ? '' : JSON.stringify(sc.diagnostics));
   if (sc.ok) {
     const prod = sc.products.find((p) => p.kind === 'structure');
     if (prod?.kind === 'structure') {

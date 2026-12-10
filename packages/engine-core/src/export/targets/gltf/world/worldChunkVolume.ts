@@ -147,9 +147,6 @@ export const setVoxelWorld = (
     architecture,
   );
 
-export const clearVoxelWorld = (vol: ChunkVoxelVolume, wx: number, wy: number, wz: number): void =>
-  clearVoxelLocal(vol, worldCellX(vol, wx), worldCellY(vol, wy), worldCellZ(vol, wz));
-
 export const getLayerLocal = (
   vol: ChunkVoxelVolume,
   cx: number,

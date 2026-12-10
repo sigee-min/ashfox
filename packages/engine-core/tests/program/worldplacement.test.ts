@@ -28,6 +28,7 @@ import {
   buildWorldChunkArtifact,
   type WorldGltfBundle,
 } from '../../src/export/targets/gltf/world/worldGltf';
+import { testWorldNaturalProps } from '../support/world';
 
 const house = (id: string, w: number, d: number) => {
   const file = `${id}.ashfox`;
@@ -66,6 +67,7 @@ const worldWith = (ref: WorldStructureRef, chunkSize = 64): WorldProduct => {
     `ashfox 1
 world frame_probe {
   import "./${ref.id}.ashfox" as house;
+  import "../structures/nature/natural_boulder.ashfox" as natural_boulder;
   terrain { size = ${size}u; chunk_size = ${chunkSize}u; sea_level = 0; seed = 21; hydrology { rivers = 0; lakes = false; } }
   region valley { landform = continent; at = (0, 0); radius = 80; elevation = 46; climate = temperate; }
   settlement village {
@@ -79,6 +81,7 @@ world frame_probe {
   );
   return compileWorld(source, {
     structures: new Map([['house', ref]]),
+    naturalProps: testWorldNaturalProps(source),
     file: 'frame_probe.ashfox',
   });
 };
@@ -195,7 +198,7 @@ const crowded: WorldProduct = {
   ...base,
   pois: Array.from({ length: 257 }, (_, i) => ({
     name: `rock_${i}`,
-    asset: 'boulder',
+    asset: 'granite_boulder',
     position: [
       -62 + (i % 16) * 4,
       54 + Math.floor(i / 256) * 3,
@@ -206,7 +209,14 @@ const crowded: WorldProduct = {
   })),
 };
 const chunk = buildWorldChunkArtifact(crowded, 0, 0);
-assert.equal(chunk.meta.boxColliders?.filter((b) => b.kind === 'boulder').length, 257);
+const boulderBoxes = chunk.meta.boxColliders?.filter((b) => b.kind === 'boulder') ?? [];
+for (const poi of crowded.pois) {
+  const [px, , pz] = poi.position;
+  assert.ok(
+    boulderBoxes.some((b) => b.min[0] <= px && px <= b.max[0] && b.min[2] <= pz && pz <= b.max[2]),
+    `${poi.name} keeps its stamped boulder collider past 256 POIs`,
+  );
+}
 assert.equal(chunk.meta.boxColliderCount, chunk.meta.boxColliders?.length);
 const bundle: WorldGltfBundle = {
   chunks: [{ ...chunk, glbBytes: new Uint8Array(0) }],

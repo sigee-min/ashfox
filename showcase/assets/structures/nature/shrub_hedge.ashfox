@@ -1,0 +1,61 @@
+ashfox 1
+// Shrubs and hedges stamped into world chunks as `leaf_base.png` cutout leaf blocks over a
+// grounded woody stem: three garden bushes and a field hedgerow row running along +x.
+structure shrub_hedge {
+  density = 1;
+  seed = 6317;
+  size = (5b, 4b, 5b);
+  role = prop;
+  origin_y = -1;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+
+  // Base params are the `berry_bush` design; each design raises exactly one 0/1 flag.
+  params {
+    berry = 1;
+    box_bush = 0;
+    lilac = 0;
+    hedge = 0;
+  }
+
+  export design berry_bush {}
+  export design boxwood_bush { berry = 0; box_bush = 1; }
+  export design lilac_bush { berry = 0; lilac = 1; }
+  export design field_hedge { berry = 0; hedge = 1; }
+
+  palette {
+    stem = "minecraft:oak_log[axis=y]";
+    shrub = "minecraft:shrub_leaves";
+    berries = "minecraft:berry_leaves";
+    blossom = "minecraft:sakura_leaves";
+  }
+
+  set { at = (2b, -1b, 2b); block = stem; }
+
+  // Berry bush: a low shrub mound studded with berry clusters.
+  repeat { axis = y; count = berry;
+    box { from = (1b, 0b, 2b); to = (3b, 0b, 2b); block = shrub; }
+    box { from = (2b, 0b, 1b); to = (2b, 0b, 3b); block = shrub; }
+    set { at = (2b, 1b, 2b); block = berries; }
+    set { at = (1b, 0b, 2b); block = berries; }
+  }
+
+  // Boxwood: a clipped dense cube.
+  repeat { axis = y; count = box_bush;
+    box { from = (1b, 0b, 1b); to = (3b, 1b, 3b); block = shrub; }
+  }
+
+  // Lilac: a taller loose bush carrying a blossom crown.
+  repeat { axis = y; count = lilac;
+    box { from = (1b, 0b, 1b); to = (3b, 0b, 3b); block = shrub; }
+    canopy { center = (2b, 1b, 2b); radii = (1, 1, 1); block = blossom; density = 80; }
+  }
+
+  // Field hedge: a two-high hedgerow row three blocks long.
+  repeat { axis = y; count = hedge;
+    box { from = (1b, 0b, 2b); to = (3b, 1b, 2b); block = shrub; }
+  }
+}
