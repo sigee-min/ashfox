@@ -88,7 +88,7 @@ const renderSourceView = (els, state, copy) => {
   const source = state.source;
   if (els.copySourceBtn) {
     els.copySourceBtn.disabled = source.status !== 'ready';
-    if (els.copySourceBtn.disabled) resetCopyButton(els.copySourceBtn, copy.copy || 'Copy');
+    if (els.copySourceBtn.disabled) resetCopyButton(els.copySourceBtn, copy.copy);
   }
   if (els.retrySourceBtn) els.retrySourceBtn.hidden = source.status !== 'error';
   if (els.codeEl) {
@@ -145,8 +145,8 @@ const renderUsePanel = (els, entry, lang, copy) => {
     btn.type = 'button';
     btn.className = 'button button-ghost use-copy-btn';
     btn.dataset.copySnippet = snippet.id;
-    btn.textContent = copy.copy || 'Copy';
-    btn.addEventListener('click', () => copyAndFlash(btn, snippet.code, copy, copy.copy || 'Copy'));
+    btn.textContent = copy.copy;
+    btn.addEventListener('click', () => copyAndFlash(btn, snippet.code, copy, copy.copy));
     head.append(title, btn);
     const pre = document.createElement('pre');
     pre.tabIndex = 0;
@@ -187,8 +187,8 @@ const loadSource = async (els, state, entry, copy) => {
 
 const renderAssetInspector = async (els, state, entry, ctx) => {
   state.activeEntry = entry;
-  resetCopyButton(els.copyPromptBtn, ctx.copy.studioCopyPrompt || 'Copy Prompt');
-  resetCopyButton(els.copySourceBtn, ctx.copy.copy || 'Copy');
+  resetCopyButton(els.copyPromptBtn, ctx.copy.studioCopyPrompt);
+  resetCopyButton(els.copySourceBtn, ctx.copy.copy);
   if (!els.dock || !entry) {
     state.source = { status: 'loading' };
     renderSourceView(els, state, ctx.copy);
@@ -226,13 +226,13 @@ const bindInspectorEvents = (els, state, lang, copy, setTab) => {
       els.copyPromptBtn,
       buildAgentPrompt(entry, lang),
       copy,
-      copy.studioCopyPrompt || 'Copy Prompt',
+      copy.studioCopyPrompt,
     );
   });
   els.copySourceBtn?.addEventListener('click', () => {
     const source = state.source;
     if (source.status !== 'ready') return;
-    return copyAndFlash(els.copySourceBtn, source.text, copy, copy.copy || 'Copy');
+    return copyAndFlash(els.copySourceBtn, source.text, copy, copy.copy);
   });
   els.retrySourceBtn?.addEventListener('click', () => {
     if (state.source.status !== 'error' || !state.activeEntry) return;

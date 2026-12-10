@@ -23,7 +23,7 @@ const renderPromptBar = (t) => `
     <div class="prompt-bar">
       <code class="prompt-text">${t('instruction')}</code>
       <button type="button" class="button button-primary prompt-copy" data-copy-agent-instruction data-instruction="${t('instruction')}">
-        <span data-copy-state data-default-state="${t('copyInstruction')}" data-copied-state="${t('copied')}">${t('copyInstruction')}</span>
+        <span data-copy-state data-default-state="${t('copy')}" data-copied-state="${t('copied')}">${t('copy')}</span>
       </button>
     </div>
     <p class="prompt-hint" data-copy-feedback data-default-feedback="${t('pasteInstruction')}" role="status">${t('pasteInstruction')}</p>
