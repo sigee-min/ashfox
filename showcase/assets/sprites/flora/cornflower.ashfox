@@ -1,7 +1,7 @@
 ashfox 1
 sprite cornflower {
   import "std/sprite/tile/flora" as flora;
-  profile = decal;
+  profile = item;
   canvas = (64px, 64px);
   capsule stem {
     from = (32px, 64px); to = (32px, 30px);
@@ -31,4 +31,5 @@ sprite cornflower {
     material = flora.cornflower_core;
     shade { form = round; light = top_left; contrast = 2; }
   }
+  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
 }

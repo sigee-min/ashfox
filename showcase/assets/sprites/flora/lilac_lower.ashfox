@@ -1,7 +1,7 @@
 ashfox 1
 sprite lilac_lower {
   import "std/sprite/tile/flora" as flora;
-  profile = decal;
+  profile = item;
   canvas = (64px, 64px);
   capsule stem_l {
     from = (24px, 64px); to = (22px, 0px);
@@ -37,4 +37,5 @@ sprite lilac_lower {
     material = flora.lilac_bloom;
     shade { form = round; light = top_left; contrast = 2; }
   }
+  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
 }

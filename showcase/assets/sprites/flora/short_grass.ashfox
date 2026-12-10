@@ -1,7 +1,7 @@
 ashfox 1
 sprite short_grass {
   import "std/sprite/tile/flora" as flora;
-  profile = decal;
+  profile = item;
   canvas = (64px, 64px);
   blade left_outer {
     from = (18px, 64px); to = (6px, 34px);
@@ -33,4 +33,5 @@ sprite short_grass {
     material = flora.biome_leaf;
     shade { form = round; light = top_left; contrast = 2; }
   }
+  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
 }

@@ -1,7 +1,7 @@
 ashfox 1
 sprite red_mushroom {
   import "std/sprite/tile/flora" as flora;
-  profile = decal;
+  profile = item;
   canvas = (64px, 64px);
   capsule stipe {
     from = (32px, 64px); to = (32px, 38px);
@@ -29,4 +29,5 @@ sprite red_mushroom {
     material = flora.cap_spot;
     shade { form = round; light = top_left; contrast = 1; }
   }
+  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
 }

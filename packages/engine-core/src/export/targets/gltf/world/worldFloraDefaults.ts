@@ -34,8 +34,13 @@ module flora {
 }
 `;
 
-const wrapSprite = (id: FloraCellId, body: string): string =>
-  `ashfox 1\nsprite ${id} {\n  import "std/sprite/tile/flora" as flora;\n  profile = ${id === 'poppy' ? 'item' : 'decal'};\n  canvas = (64px, 64px);\n${body}\n}\n`;
+const wrapSprite = (id: FloraCellId, body: string): string => {
+  const isDecal = id.startsWith('flowerbed_');
+  const outline = isDecal
+    ? ''
+    : '\n  outline edge { mode = sel_out; strength = 1; inner_rim = true; }';
+  return `ashfox 1\nsprite ${id} {\n  import "std/sprite/tile/flora" as flora;\n  profile = ${isDecal ? 'decal' : 'item'};\n  canvas = (64px, 64px);\n${body}${outline}\n}\n`;
+};
 
 const blade = (
   n: string,
@@ -137,12 +142,12 @@ const FLORA_DEFAULT_BODIES: Readonly<Record<FloraCellId, readonly string[]>> = {
     blade('crown', 32, 20, 32, 5, 6, 1.2, 1, 0, 'biome_leaf_tip'),
   ],
   arid_scrub: [
-    cap('trunk', 32, 64, 32, 42, 3.5, 2.5, 'arid_twig'),
-    cap('left_branch', 31, 46, 10, 24, 2.6, 1.2, 'arid_twig'),
-    cap('left_fork', 20, 35, 16, 14, 2, 1, 'arid_twig'),
-    cap('right_branch', 33, 46, 54, 26, 2.6, 1.2, 'arid_twig'),
-    cap('right_fork', 44, 36, 49, 15, 2, 1, 'arid_twig'),
-    cap('center_twig', 32, 44, 34, 14, 2.2, 1, 'arid_twig'),
+    cap('trunk', 32, 64, 32, 42, 4.2, 3, 'brown_cap'),
+    cap('left_branch', 31, 46, 9, 24, 3.2, 1.6, 'arid_twig'),
+    cap('left_fork', 20, 35, 15, 13, 2.6, 1.4, 'arid_twig'),
+    cap('right_branch', 33, 46, 55, 26, 3.2, 1.6, 'arid_twig'),
+    cap('right_fork', 44, 36, 49, 14, 2.6, 1.4, 'arid_twig'),
+    cap('center_twig', 32, 44, 34, 13, 2.8, 1.4, 'arid_twig'),
   ],
   alpine_sedge: [
     blade('tuft_l1', 22, 64, 8, 38, 6, 1.4, 1, -4, 'biome_leaf'),

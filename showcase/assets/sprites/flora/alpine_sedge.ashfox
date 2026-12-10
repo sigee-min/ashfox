@@ -1,7 +1,7 @@
 ashfox 1
 sprite alpine_sedge {
   import "std/sprite/tile/flora" as flora;
-  profile = decal;
+  profile = item;
   canvas = (64px, 64px);
   blade tuft_l1 {
     from = (22px, 64px); to = (8px, 38px);
@@ -33,4 +33,5 @@ sprite alpine_sedge {
     material = flora.biome_leaf;
     shade { form = round; light = top_left; contrast = 2; }
   }
+  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
 }

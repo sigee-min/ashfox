@@ -4,6 +4,8 @@ import path from 'node:path';
 import {
   compileDirectoryWorkspace,
   decodePngBytesRgba,
+  evaluateSpriteQuality,
+  formatSpriteGateFailure,
   readDirectoryWorkspace,
   virtualLibraryLogicalPath,
   type DirectoryFile,
@@ -235,6 +237,8 @@ const verifyWorkspaceFloraCompileParity = (
   for (const id of FLORA_CELL_IDS) {
     const product = productsByName.get(id);
     assert.ok(product && product.kind === 'sprite', `workspace compiled flora sprite ${id}`);
+    const audit = evaluateSpriteQuality(product.sprite);
+    assert.equal(audit.passed, true, formatSpriteGateFailure(id, audit));
     assertBytesEqual(
       product.sprite.raster.rgba.copy(),
       expectedFlora.get(id)!.raster.rgba.copy(),
