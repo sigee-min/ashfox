@@ -26,6 +26,7 @@ const POOL_SUBJECT_TESTS = new Set([
 const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file));
 
 /** Headless WebGL capture units: they need Chrome and run only in the `capture` profile. */
+const CAPTURE_GROUP_FILES = require('./tests/integration/captureGroups.json');
 const CAPTURE_TESTS = new Set(['capture.test.ts', 'treecapture.test.ts', 'forestcapture.test.ts']);
 const isCapture = (file) => CAPTURE_TESTS.has(path.basename(file));
 
@@ -63,7 +64,12 @@ const parseArgs = (argv) => {
     }
   }
   const resolvedJobs = jobs ? poolSize(jobs) : (PROFILE_JOBS[profile] ?? poolSize(jobs));
-  return { profile, list, shard: shard ? parseShardSpec(shard) : undefined, jobs: resolvedJobs };
+  return {
+    profile,
+    list,
+    shard: shard ? parseShardSpec(shard) : undefined,
+    jobs: resolvedJobs,
+  };
 };
 
 const snapshotEnv = () => ({ ...process.env });
@@ -119,9 +125,19 @@ const runWorkerTestFile = (file) => {
     restoreGlobals(globalsSnapshot);
     clearTestRequireCache(file);
     if (failureError) {
-      process.send({ type: 'done', file, ok: false, error: formatError(failureError) });
+      process.send({
+        type: 'done',
+        file,
+        ok: false,
+        error: formatError(failureError),
+      });
     } else if (code !== undefined && code !== 0) {
-      process.send({ type: 'done', file, ok: false, error: `test set process.exitCode=${code}` });
+      process.send({
+        type: 'done',
+        file,
+        ok: false,
+        error: `test set process.exitCode=${code}`,
+      });
     } else {
       process.send({ type: 'done', file, ok: true });
     }
@@ -270,15 +286,22 @@ const runParallelPool = (tests, workerCount, compileCacheDir, weight, recorder) 
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
   const weight = timingWeight('cli');
-  const tests = selectTests(
-    discoverTests(path.join(__dirname, 'tests')).filter(profiles[options.profile]),
-    {
-      shard: options.shard,
-      weight,
-      exclusive: isPoolSubject,
-      label: `CLI ${options.profile} tests`,
-    },
-  );
+  const group = process.env.ASHFOX_CAPTURE_GROUP;
+  let discovered = discoverTests(path.join(__dirname, 'tests')).filter(profiles[options.profile]);
+  if (options.profile === 'capture' && group) {
+    if (!Object.hasOwn(CAPTURE_GROUP_FILES, group)) {
+      const expected = Object.keys(CAPTURE_GROUP_FILES).join('|');
+      throw new Error(`Unknown ASHFOX_CAPTURE_GROUP "${group}"; expected ${expected}`);
+    }
+    const targetFile = CAPTURE_GROUP_FILES[group];
+    discovered = discovered.filter((file) => path.basename(file) === targetFile);
+  }
+  const tests = selectTests(discovered, {
+    shard: options.shard,
+    weight,
+    exclusive: isPoolSubject,
+    label: `CLI ${options.profile} tests`,
+  });
   if (options.list) {
     // CI proves shard coverage from this repository-relative listing; nothing is built or run.
     const repoRoot = path.resolve(__dirname, '..', '..');
@@ -292,8 +315,7 @@ const main = async () => {
   }
   const compileCacheDir =
     process.env.NODE_COMPILE_CACHE || path.join(os.tmpdir(), 'ashfox-v8-compile-cache');
-  // A capture group runs the one capture file, so its unit is `<file>#<group>`.
-  const group = process.env.ASHFOX_CAPTURE_GROUP;
+  // A capture group runs one capture file, so its unit is `<file>#<group>`.
   const recorder = createTimingRecorder('cli', group ? `#${group}` : '');
   if (tests.length > 0) {
     await runParallelPool(tests, options.jobs, compileCacheDir, weight, recorder);

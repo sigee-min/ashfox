@@ -374,7 +374,10 @@ async function testCliCancellation() {
 }
 
 // CI runs one capture group per shard through ASHFOX_CAPTURE_GROUP; unset runs every group.
-const CAPTURE_GROUPS = require('./captureGroups.json') as readonly string[];
+const CAPTURE_GROUP_FILES = require('./captureGroups.json') as Readonly<Record<string, string>>;
+const CAPTURE_GROUPS = Object.entries(CAPTURE_GROUP_FILES)
+  .filter(([, file]) => file === path.basename(__filename))
+  .map(([group]) => group);
 const armorTools = { runAsync, png, countChromaticPixels };
 const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   cli: async () => {

@@ -24,7 +24,7 @@ const QUALITY_TRACK_JOBS = Object.freeze({
 });
 
 export const readCaptureGroups = (root = ROOT) =>
-  JSON.parse(readFileSync(path.join(root, CAPTURE_GROUPS_PATH), 'utf8'));
+  Object.keys(JSON.parse(readFileSync(path.join(root, CAPTURE_GROUPS_PATH), 'utf8')));
 
 const shardEntry = (kind, index, total) => ({
   name: `${kind} ${index}/${total}`,
@@ -46,7 +46,12 @@ export const buildTestQuarters = (flags, captureGroups, plan = SHARD_PLAN) => {
   if (flags.cli) {
     for (let i = 1; i <= plan.cli; i += 1) deal(i - 1, shardEntry('cli', i, plan.cli));
     captureGroups.forEach((group, i) =>
-      deal(i + 1, { name: `capture ${group}`, kind: 'capture', group, slot: `capture-${group}` }),
+      deal(i + 1, {
+        name: `capture ${group}`,
+        kind: 'capture',
+        group,
+        slot: `capture-${group}`,
+      }),
     );
   }
   return quarters;
@@ -81,9 +86,10 @@ export const assertExactPartition = (label, all, shards) => {
   return all.length;
 };
 
-const runList = (runner, args) => {
+const runList = (runner, args, env = undefined) => {
   const result = spawnSync(process.execPath, [runner, ...args, '--list'], {
     cwd: ROOT,
+    env: env ? { ...process.env, ...env } : process.env,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -120,12 +126,29 @@ const verifyShardCoverage = (captureGroups, plan = SHARD_PLAN) => {
   const cliRunner = path.join(ROOT, 'apps/cli/run.js');
   const engine = verifyRunnerShards('engine-core', 'engine-core', engineRunner, [], plan.engine);
   const cli = verifyRunnerShards('CLI core', 'cli', cliRunner, ['core'], plan.cli);
-  const capture = runList(cliRunner, ['capture']);
-  if (capture.length !== 1 || captureGroups.length === 0) {
-    throw new Error(`capture: expected one capture file and groups, got ${capture.length} files`);
+  const capture = runList(cliRunner, ['capture'], { ASHFOX_CAPTURE_GROUP: '' });
+  if (capture.length === 0 || captureGroups.length === 0) {
+    throw new Error(`capture: expected capture files and groups, got ${capture.length} files`);
   }
   if (new Set(captureGroups).size !== captureGroups.length) {
     throw new Error(`capture: duplicate group in ${CAPTURE_GROUPS_PATH}`);
+  }
+  const captureSet = new Set(capture);
+  const coveredCapture = new Set();
+  for (const group of captureGroups) {
+    const selected = runList(cliRunner, ['capture'], {
+      ASHFOX_CAPTURE_GROUP: group,
+    });
+    if (selected.length !== 1 || !captureSet.has(selected[0])) {
+      throw new Error(
+        `capture: group "${group}" selected [${selected.join(', ')}]; expected 1 discovered capture file`,
+      );
+    }
+    coveredCapture.add(selected[0]);
+  }
+  const uncovered = capture.filter((file) => !coveredCapture.has(file));
+  if (uncovered.length > 0) {
+    throw new Error(`capture: uncovered capture files [${uncovered.join(', ')}]`);
   }
   return { engine, cli, captureGroups: captureGroups.length };
 };

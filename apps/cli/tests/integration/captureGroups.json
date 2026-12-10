@@ -1,1 +1,14 @@
-["cli", "knight", "knight-flipbook", "horse", "horse-flipbook", "world-road", "world-barn", "world-tavern", "metro", "metro-night"]
+{
+  "cli": "capture.test.ts",
+  "knight": "capture.test.ts",
+  "knight-flipbook": "capture.test.ts",
+  "horse": "capture.test.ts",
+  "horse-flipbook": "capture.test.ts",
+  "world-road": "capture.test.ts",
+  "world-barn": "capture.test.ts",
+  "world-tavern": "capture.test.ts",
+  "metro": "capture.test.ts",
+  "metro-night": "capture.test.ts",
+  "tree": "treecapture.test.ts",
+  "forest": "forestcapture.test.ts"
+}

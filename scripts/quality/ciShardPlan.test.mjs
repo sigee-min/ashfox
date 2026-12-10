@@ -14,8 +14,20 @@ import {
 } from './ciShardPlan.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
-const NONE = { engine: false, cli: false, products: false, site: false, sound: false };
+const ALL = {
+  engine: true,
+  cli: true,
+  products: true,
+  site: true,
+  sound: true,
+};
+const NONE = {
+  engine: false,
+  cli: false,
+  products: false,
+  site: false,
+  sound: false,
+};
 const groups = readCaptureGroups();
 
 // Every engine, CLI core and capture shard lands in exactly one quarter gate.
@@ -150,5 +162,43 @@ assert.match(shardWorkflow, /ciTimings\.mjs budget/);
 assert.match(shardWorkflow, /name: ci-timing-manifest/);
 assert.match(shardWorkflow, /name: timings-\$\{\{ matrix\.slot \}\}/);
 assert.match(workflow, /^ {2}ci-timings:$/m);
+
+// Capture groups map each shard to exactly one discovered capture file and cover every file.
+const captureAll = spawnSync(process.execPath, ['apps/cli/run.js', 'capture', '--list'], {
+  cwd: ROOT,
+  env: { ...process.env, ASHFOX_CAPTURE_GROUP: '' },
+  encoding: 'utf8',
+});
+assert.equal(captureAll.status, 0, captureAll.stderr);
+const captureFiles = JSON.parse(captureAll.stdout);
+assert.equal(captureFiles.length, 3);
+const captureCounts = new Map(captureFiles.map((file) => [file, 0]));
+for (const group of groups) {
+  const res = spawnSync(process.execPath, ['apps/cli/run.js', 'capture', '--list'], {
+    cwd: ROOT,
+    env: { ...process.env, ASHFOX_CAPTURE_GROUP: group },
+    encoding: 'utf8',
+  });
+  assert.equal(res.status, 0, res.stderr);
+  const selected = JSON.parse(res.stdout);
+  assert.equal(selected.length, 1, `capture group ${group} must select 1 file`);
+  assert.ok(
+    captureCounts.has(selected[0]),
+    `capture group ${group} selected unknown ${selected[0]}`,
+  );
+  captureCounts.set(selected[0], captureCounts.get(selected[0]) + 1);
+}
+for (const [file, count] of captureCounts) {
+  assert.ok(count >= 1, `capture file ${file} must be covered by at least one group`);
+  if (path.basename(file) !== 'capture.test.ts') {
+    assert.equal(count, 1, `standalone capture file ${file} must run in exactly one group`);
+  }
+}
+const badGroup = spawnSync(process.execPath, ['apps/cli/run.js', 'capture', '--list'], {
+  cwd: ROOT,
+  env: { ...process.env, ASHFOX_CAPTURE_GROUP: 'nonexistent-group' },
+  encoding: 'utf8',
+});
+assert.notEqual(badGroup.status, 0, 'unknown ASHFOX_CAPTURE_GROUP must fail closed');
 
 console.log('ci shard plan tests ok');
