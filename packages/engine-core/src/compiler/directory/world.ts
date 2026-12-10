@@ -1,3 +1,5 @@
+import { compareText } from '@ashfox/internal-contracts';
+import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { inspectNativeSource } from '../../project/directory/source';
 import { lexProgramSource } from '../../project/program/syntax/lex';
@@ -336,6 +338,7 @@ export const prepareDirectoryWorld = (
   entryPath: string,
   settings?: AshfoxSettingsOverride,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
+  models?: ReadonlyMap<string, CompiledModel>,
 ): DirectoryWorldPrepared => {
   const file = filesByPath.get(entryPath);
   if (!file) throw new Error(`Missing world entry file: ${entryPath}`);
@@ -353,8 +356,39 @@ export const prepareDirectoryWorld = (
   const world = compileWorld(unit, {
     structures: resolved.structures,
     trees: resolved.trees,
+    ...(models && models.size > 0 ? { models } : {}),
     file: entryPath,
     ...(settings ? { settings } : {}),
   });
   return { unit, world, paths };
+};
+
+/** Attaches directory-compiled `.ashfox` models to compiled world products without reparsing. */
+export const attachDirectoryWorldModels = <
+  T extends
+    | {
+        readonly kind: 'model';
+        readonly entry: { readonly entryName: string };
+        readonly model: CompiledModel;
+      }
+    | { readonly kind: 'world'; readonly world: WorldProduct }
+    | { readonly kind: string },
+>(
+  products: T[],
+): void => {
+  const modelPairs: [string, CompiledModel][] = [];
+  for (const product of products) {
+    if (product.kind === 'model' && 'model' in product && 'entry' in product) {
+      modelPairs.push([product.entry.entryName, product.model]);
+    }
+  }
+  if (modelPairs.length === 0) return;
+  modelPairs.sort(([a], [b]) => compareText(a, b));
+  const models: ReadonlyMap<string, CompiledModel> = new Map(modelPairs);
+  for (let i = 0; i < products.length; i += 1) {
+    const product = products[i]!;
+    if (product.kind === 'world' && 'world' in product) {
+      products[i] = { ...product, world: { ...product.world, models } };
+    }
+  }
 };

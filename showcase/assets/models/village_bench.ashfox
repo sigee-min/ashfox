@@ -1,0 +1,43 @@
+ashfox 1
+// Village oak and iron bench authored from the shared std/model/prop/village library.
+model village_bench {
+  import "std/model/prop/village" as prop;
+
+  surface bench_skin: prop.VillageBenchSurface {
+    material opaque { roughness = 0.72; metallic = 0.0; }
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.VillagePropParams.spruce_shadow;
+        oak = (prop.VillagePropParams.oak_shadow, prop.VillagePropParams.oak_base, prop.VillagePropParams.oak_highlight);
+        iron = (prop.VillagePropParams.iron_shadow, prop.VillagePropParams.iron_base, prop.VillagePropParams.iron_highlight);
+      }
+      chart leg box {
+        fill = iron; roughness = 0.48; metallic = 0.52; grain = brushed;
+        pattern gradient { to = oak; axis = y; space = model; soft = 0.40; }
+        pattern border { paint = oak; width = 1px; edges = all; }
+        pattern ao { strength = 0.45; radius = 0.8u; }
+      }
+      chart seat box {
+        fill = oak; roughness = 0.74; metallic = 0.0; grain = wood;
+        pattern stripe { paint = iron; axis = x; period = 4px; width = 1px; }
+        pattern border { paint = iron; width = 1px; edges = all; }
+        pattern ao { strength = 0.45; radius = 0.8u; }
+      }
+      chart backrest box {
+        fill = oak; roughness = 0.74; metallic = 0.0; grain = wood;
+        pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; }
+        pattern border { paint = iron; width = 1px; edges = all; }
+        pattern ao { strength = 0.45; radius = 0.8u; }
+      }
+      tone painterly;
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use prop.VillageBench as bench { skeleton = prop.VillagePropRig; skin = bench_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

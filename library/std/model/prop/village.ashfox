@@ -1,0 +1,78 @@
+ashfox 1
+// Shared village prop surfaces (oak, spruce, stone, iron, bronze, amber glow) and bench/post parts.
+module village {
+  export design VillagePropParams {
+    oak_shadow: color = #4a3121;
+    oak_base: color = #7d5538;
+    oak_highlight: color = #ad7c55;
+    spruce_shadow: color = #332219;
+    spruce_base: color = #593b2b;
+    spruce_highlight: color = #825a43;
+    stone_shadow: color = #595c5e;
+    stone_base: color = #82868a;
+    stone_highlight: color = #a8adb2;
+    iron_shadow: color = #3b3d40;
+    iron_base: color = #5d6166;
+    iron_highlight: color = #82878c;
+    bronze_shadow: color = #4f3d28;
+    bronze_base: color = #7a5c3a;
+    bronze_highlight: color = #a68256;
+    amber_shadow: color = #bb7832;
+    amber_base: color = #e8a650;
+    amber_highlight: color = #ffd58c;
+  }
+
+  export rig contract VillagePropRig {
+    joint root { parent = none; role = root; channels = (rotation, scale); }
+  }
+
+  export skeleton VillagePropSkeleton implements VillagePropRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+
+  export surface contract VillageBenchSurface {
+    chart leg box { coverage = opaque; }
+    chart seat box { coverage = opaque; }
+    chart backrest box { coverage = opaque; }
+    material = opaque;
+  }
+
+  export surface contract VillagePostSurface {
+    chart plinth box { coverage = opaque; }
+    chart shaft box { coverage = opaque; }
+    chart cap box { coverage = opaque; }
+    material = opaque;
+  }
+
+  export surface contract VillageGlowSurface {
+    chart glow box { coverage = opaque; }
+    material = opaque;
+  }
+
+  export component VillageBench {
+    requires rig skeleton: VillagePropRig;
+    requires surface skin: VillageBenchSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube leg_l { origin = (-9u, 0u, -3u); size = (2u, 6u, 6u); surface = skin.leg; }
+        cube leg_r { origin = (7u, 0u, -3u); size = (2u, 6u, 6u); surface = skin.leg; }
+        cube seat { origin = (-11u, 6u, -4u); size = (22u, 2u, 8u); surface = skin.seat; }
+        cube backrest { origin = (-11u, 8u, 3u); size = (22u, 6u, 1u); surface = skin.backrest; }
+      }
+    }
+  }
+
+  export component TimberPost {
+    requires rig skeleton: VillagePropRig;
+    requires surface skin: VillagePostSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube plinth { origin = (-3u, 0u, -3u); size = (6u, 3u, 6u); surface = skin.plinth; }
+        cube shaft { origin = (-2u, 3u, -2u); size = (4u, 20u, 4u); surface = skin.shaft; }
+        cube cap { origin = (-3u, 23u, -3u); size = (6u, 2u, 6u); surface = skin.cap; }
+      }
+    }
+  }
+}

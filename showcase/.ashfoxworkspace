@@ -39,6 +39,22 @@
             "path": "wall_lantern.ashfox"
           },
           {
+            "name": "village_bench",
+            "path": "village_bench.ashfox"
+          },
+          {
+            "name": "street_bollard",
+            "path": "street_bollard.ashfox"
+          },
+          {
+            "name": "market_signboard",
+            "path": "market_signboard.ashfox"
+          },
+          {
+            "name": "farm_crate",
+            "path": "farm_crate.ashfox"
+          },
+          {
             "name": "iron_helm",
             "path": "iron_helm.ashfox"
           },
@@ -1401,6 +1417,42 @@
       },
       "format": "glb",
       "directory": "dist/models/wall_lantern"
+    },
+    {
+      "name": "village_bench",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_bench"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_bench"
+    },
+    {
+      "name": "street_bollard",
+      "entry": {
+        "packageName": "models",
+        "entryName": "street_bollard"
+      },
+      "format": "glb",
+      "directory": "dist/models/street_bollard"
+    },
+    {
+      "name": "market_signboard",
+      "entry": {
+        "packageName": "models",
+        "entryName": "market_signboard"
+      },
+      "format": "glb",
+      "directory": "dist/models/market_signboard"
+    },
+    {
+      "name": "farm_crate",
+      "entry": {
+        "packageName": "models",
+        "entryName": "farm_crate"
+      },
+      "format": "glb",
+      "directory": "dist/models/farm_crate"
     },
     {
       "name": "iron_sword",

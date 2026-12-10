@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { searchVirtualLibraries, virtualLibrarySpecifierFromPath } from '../../src';
+import {
+  listVirtualLibraries,
+  searchVirtualLibraries,
+  virtualLibrarySpecifierFromPath,
+} from '../../src';
 
 const STD_DIR = path.join(path.resolve(__dirname, '../../../..'), 'library', 'std');
 
@@ -25,7 +29,9 @@ const walkStdDisk = (
 };
 
 const virtualLibs = walkStdDisk(STD_DIR);
-assert.equal(virtualLibs.size, 144);
+const expectedStdCount = listVirtualLibraries(virtualLibs).length;
+assert.ok(expectedStdCount >= 144, `Expected >= 144 stdlib modules, got ${expectedStdCount}`);
+assert.equal(virtualLibs.size, expectedStdCount);
 
 // 1. Edge cases: empty, whitespace, punctuation, unmatched, non-positive limits.
 assert.deepEqual(searchVirtualLibraries(virtualLibs, ''), []);

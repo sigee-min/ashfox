@@ -1,0 +1,67 @@
+ashfox 1
+// Shared market and craft prop surfaces (canvas awning, woven basket, bakery, herb, signboard) and awning/signboard parts.
+module market_craft {
+  export design MarketCraftParams {
+    canvas_shadow: color = #8c2d23;
+    canvas_base: color = #bf4336;
+    canvas_highlight: color = #e06a5c;
+    linen_shadow: color = #a6957c;
+    linen_base: color = #d4c3a7;
+    linen_highlight: color = #f0e3cc;
+    wicker_shadow: color = #6e4e2a;
+    wicker_base: color = #9e7340;
+    wicker_highlight: color = #c79a61;
+    herb_shadow: color = #2c5928;
+    herb_base: color = #478540;
+    herb_highlight: color = #6eb065;
+    sign_shadow: color = #473220;
+    sign_base: color = #735134;
+    sign_highlight: color = #9c724d;
+  }
+
+  export rig contract MarketPropRig {
+    joint root { parent = none; role = root; channels = (rotation, scale); }
+  }
+
+  export skeleton MarketPropSkeleton implements MarketPropRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+
+  export surface contract MarketSignSurface {
+    chart post box { coverage = opaque; }
+    chart arm box { coverage = opaque; }
+    chart panel box { coverage = opaque; }
+    material = opaque;
+  }
+
+  export surface contract MarketBasketSurface {
+    chart body box { coverage = opaque; }
+    chart rim box { coverage = opaque; }
+    material = opaque;
+  }
+
+  export component HangingSignboard {
+    requires rig skeleton: MarketPropRig;
+    requires surface skin: MarketSignSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube post { origin = (-1u, 0u, -1u); size = (3u, 22u, 3u); surface = skin.post; }
+        cube arm { origin = (-1u, 19u, -1u); size = (12u, 2u, 2u); surface = skin.arm; }
+        cube panel { origin = (2u, 11u, -1u); size = (8u, 7u, 2u); surface = skin.panel; }
+      }
+    }
+  }
+
+  export component WovenBasket {
+    requires rig skeleton: MarketPropRig;
+    requires surface skin: MarketBasketSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        taper body { origin = (-4u, 0u, -4u); size = (8u, 6u, 8u); top_scale = (1.15, 1.15); axis = y; surface = skin.body; }
+        cube rim { origin = (-4u, 6u, -4u); size = (9u, 2u, 9u); surface = skin.rim; }
+      }
+    }
+  }
+}

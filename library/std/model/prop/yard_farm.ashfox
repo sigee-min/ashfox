@@ -1,0 +1,61 @@
+ashfox 1
+// Shared yard and farm prop surfaces (crate/barrel staves, hay, coal, iron anvil, fence/crop) and crate/barrel parts.
+module yard_farm {
+  export design YardFarmParams {
+    stave_shadow: color = #47301e;
+    stave_base: color = #755033;
+    stave_highlight: color = #a3744d;
+    hay_shadow: color = #8f722d;
+    hay_base: color = #c7a448;
+    hay_highlight: color = #ebd073;
+    coal_shadow: color = #17181c;
+    coal_base: color = #292b30;
+    coal_highlight: color = #40444d;
+    anvil_shadow: color = #33363b;
+    anvil_base: color = #545961;
+    anvil_highlight: color = #7a818c;
+    crop_shadow: color = #325e26;
+    crop_base: color = #4f8c3d;
+    crop_highlight: color = #77b861;
+  }
+
+  export rig contract YardPropRig {
+    joint root { parent = none; role = root; channels = (rotation, scale); }
+  }
+
+  export skeleton YardPropSkeleton implements YardPropRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+
+  export surface contract YardCrateSurface {
+    chart stave box { coverage = opaque; }
+    chart band box { coverage = opaque; }
+    material = opaque;
+  }
+
+  export component WoodenCrate {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: YardCrateSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube body { origin = (-5u, 0u, -5u); size = (10u, 10u, 10u); surface = skin.stave; }
+        cube band_b { origin = (-6u, 1u, -6u); size = (12u, 2u, 12u); surface = skin.band; }
+        cube band_t { origin = (-6u, 7u, -6u); size = (12u, 2u, 12u); surface = skin.band; }
+      }
+    }
+  }
+
+  export component TimberBarrel {
+    requires rig skeleton: YardPropRig;
+    requires surface skin: YardCrateSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder staves { origin = (0u, 0u, 0u); radius = 5u; radius_top = 5u; height = 12u; sides = 8; axis = y; surface = skin.stave; }
+        cylinder hoop_b { origin = (0u, 2u, 0u); radius = 5.3u; radius_top = 5.3u; height = 1.2u; sides = 8; axis = y; surface = skin.band; }
+        cylinder hoop_t { origin = (0u, 8.8u, 0u); radius = 5.3u; radius_top = 5.3u; height = 1.2u; sides = 8; axis = y; surface = skin.band; }
+      }
+    }
+  }
+}
