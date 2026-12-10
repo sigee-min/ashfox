@@ -38,9 +38,29 @@ const slugify = (value) =>
   value
     .normalize('NFC')
     .toLowerCase()
-    .replace(/<[^>]*>/g, '')
     .replace(/[^a-z0-9가-힣]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'section';
+
+const headingEntities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+const decodeHeadingEntity = (_entity, reference) => {
+  if (!reference.startsWith('#')) return headingEntities[reference.toLowerCase()];
+  const hexadecimal = /^#[xX]/.test(reference);
+  const value = Number.parseInt(reference.slice(hexadecimal ? 2 : 1), hexadecimal ? 16 : 10);
+  if (value === 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) return '\uFFFD';
+  return String.fromCodePoint(value);
+};
+
+// Strip actual markup first, then decode the renderer's escapes and numeric references
+// exactly once so literal inline code remains text, even when it looks like HTML.
+const headingText = (html) =>
+  html
+    .replace(/<[^>]*>/g, '')
+    .replace(
+      /&(amp|AMP|lt|LT|gt|GT|quot|QUOT|apos|#(?:[xX][\da-fA-F]+|\d+));/g,
+      decodeHeadingEntity,
+    )
+    .trim();
 
 const titleFromMarkdown = (markdown, fallback) => {
   const match = markdown.match(/^#\s+(.+)$/m);
@@ -105,11 +125,11 @@ const addHeadingIds = (html, originalHtml) => {
   const toc = [];
   const content = html.replace(/<h([1-4])>([\s\S]*?)<\/h\1>/g, (_match, levelValue, inner) => {
     const level = Number(levelValue);
-    const text = inner.replace(/<[^>]*>/g, '').trim();
+    const text = headingText(inner);
     const source = original?.[heading++];
     if (original && (!source || source[1] !== levelValue))
       throw new Error('Translation heading structure differs from English');
-    const base = slugify(source ? source[2].replace(/<[^>]*>/g, '').trim() : text);
+    const base = slugify(source ? headingText(source[2]) : text);
     const id = allocateHeadingId(base, usedIds, nextSuffix);
     if (level >= 2) toc.push({ id, level, text });
     return `<h${level} id="${id}">${inner}</h${level}>`;
