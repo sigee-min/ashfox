@@ -5,7 +5,9 @@ import type {
   WorldCompiledPlacement,
   WorldCompiledSettlement,
   WorldProduct,
+  WorldStructureRef,
 } from '../../src/compiler/world/contract';
+import { resolveTowerStack } from '../../src/compiler/world/village/towerStack';
 import {
   stampHorizonVolumeSkylines,
   stampWorldArchBlocks,
@@ -21,6 +23,7 @@ import {
   fillChunkColumnScratch,
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
+import { buildTowerProxyMesh } from '../../src/export/targets/gltf/world/worldTowerProxy';
 
 const file = 'volume_range.ashfox';
 const base = compileWorld(
@@ -35,16 +38,33 @@ world volume_range {
   { structures: new Map(), file },
 );
 
+// A #503 tower: a podium wider than its shaft, the shaft anchored off-centre, 14 shaft floors and
+// a crown topping out at y = 224. Rotated 90 degrees, every module spans the x = 0 chunk seam.
+const modules: Record<string, WorldStructureRef> = {
+  podium: { id: 'podium', size: [4, 8, 8] },
+  shaft: { id: 'shaft', size: [2, 8, 8] },
+  crown: { id: 'crown', size: [2, 8, 8] },
+};
+const pos = { offset: 0, line: 1, column: 1 };
+const tower = resolveTowerStack(
+  { shaft: 'shaft', floors: 14, crown: 'crown', anchor: 2, span: { start: pos, end: pos } },
+  modules.podium!,
+  new Map(Object.entries(modules)),
+  file,
+);
+assert.notEqual(tower.frame.offsetX, 0, 'the shaft frame is anchored off the podium centre');
+
 const placement: WorldCompiledPlacement = {
   settlement: 'boundary',
   alias: 'podium',
   structure: 'podium',
   position: [3, 96, -16],
   facingDeg: 90,
-  footprint: [2, 8],
+  footprint: [4, 8],
   padElevation: 96,
   maxClearanceDelta: 0,
-  stack: [{ structure: 'crown', yOffset: 120 }],
+  stack: tower.levels,
+  stackFrame: tower.frame,
   subterraneanVolumes: [
     {
       alias: 'offset_basement',
@@ -106,10 +126,7 @@ const settlement: WorldCompiledSettlement = {
 const world: WorldProduct = {
   ...base,
   settlements: [settlement],
-  structures: {
-    podium: { id: 'podium', size: [2, 8, 8] },
-    crown: { id: 'crown', size: [2, 8, 8] },
-  },
+  structures: modules,
 };
 
 const volumeAt = (product: WorldProduct, x: number, z: number, step = 1): ChunkVoxelVolume => {
@@ -145,11 +162,13 @@ for (const step of [1, 4]) {
   assert.ok(left.minY <= -114, 'the offset basement expands the intersecting chunk downward');
   assert.equal(right.minY, volumeAt(base, 0, -32, step).minY, 'the offset basement stays local');
 
-  const skylineLayer = resolveAnyTileLayer('arch_stone_brick');
+  // Stacked towers read in the horizon only as the far-field tower proxy (#503).
+  assert.equal(buildTowerProxyMesh(placementWorld)?.towers, 1, 'one horizon tower proxy');
   for (const volume of [left, right]) {
     assert.ok(volume.minY + volume.height * step > 224, 'rotated tower expands both seam chunks');
+    const layers = volume.layers.slice();
     stampHorizonVolumeSkylines(volume, placementWorld);
-    assert.equal(getLayerWorld(volume, volume === left ? -1 : 0, 223, -16), skylineLayer);
+    assert.deepEqual(volume.layers, layers, 'the stacked tower paints no horizon skyline');
   }
 }
 
