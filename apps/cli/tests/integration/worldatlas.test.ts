@@ -1,9 +1,14 @@
 'use strict';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { mock } from 'node:test';
+import { queryObjects } from 'node:v8';
 import zlib from 'node:zlib';
 import { packSharedWorldPropAtlas } from '@ashfox/asset-build';
+import { parseGlb } from '../../../../packages/asset-build/src/packs/game/glbCodec';
+import { packSharedWorldPropAtlasInPlace } from '../../../../packages/asset-build/src/packs/game/worldAtlas';
+import { makeGlb } from './support/worldatlas';
 
 const validator = require('gltf-validator');
 const raster =
@@ -36,235 +41,6 @@ const makePng = (w: number, h: number, fill: (x: number, y: number) => number[])
     for (let x = 0; x < w; x += 1) raw.set(fill(x, y), y * (w * 4 + 1) + 1 + x * 4);
   }
   return encodeRawPng(w, h, 6, raw);
-};
-
-const makeGlb = (
-  materials: Array<{
-    basePng: Uint8Array;
-    mrPng?: Uint8Array;
-    normalPng?: Uint8Array;
-    uvs: number[];
-    filter?: 9728 | 9729;
-    baseColorFactor?: [number, number, number, number];
-    metallicFactor?: number;
-    roughnessFactor?: number;
-    omitFactors?: boolean;
-    emissiveFactor?: [number, number, number];
-    occlusion?: false | { strength?: number };
-    clearcoatPng?: Uint8Array;
-    minFilter?: 9728 | 9729;
-    auxFilter?: 9728 | 9729;
-    ushortUv?: boolean;
-    variantNext?: boolean;
-    variantMat?: number;
-    variantOnly?: boolean;
-    sparse?: boolean;
-    sharePrevUv?: boolean;
-  }>,
-  skinned = false,
-  shareImages = false,
-): Uint8Array => {
-  const chunks: Buffer[] = [];
-  let binLen = 0;
-  const bufferViews: unknown[] = [];
-  const accessors: unknown[] = [];
-  const images: unknown[] = [];
-  const imageByPng = new Map<Uint8Array, number>();
-  const samplers: unknown[] = [];
-  const textures: unknown[] = [];
-  const gltfMats: unknown[] = [];
-  const primitives: unknown[] = [];
-  const pushSlice = (data: Buffer, target?: number) => {
-    while (binLen % 4 !== 0) {
-      chunks.push(Buffer.from([0]));
-      binLen += 1;
-    }
-    const idx = bufferViews.length;
-    bufferViews.push({
-      buffer: 0,
-      byteOffset: binLen,
-      byteLength: data.length,
-      ...(target ? { target } : {}),
-    });
-    chunks.push(data);
-    binLen += data.length;
-    return idx;
-  };
-  const f32 = (a: number[]) => Buffer.from(new Float32Array(a).buffer);
-  const u16 = (a: number[]) => Buffer.from(new Uint16Array(a).buffer);
-  const pushAcc = (
-    data: Buffer,
-    ct: number,
-    count: number,
-    type: string,
-    target = 34962,
-    extra = {},
-  ) => (
-    accessors.push({
-      bufferView: pushSlice(data, target),
-      componentType: ct,
-      count,
-      type,
-      ...extra,
-    }),
-    accessors.length - 1
-  );
-  const posAcc = pushAcc(f32([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]), 5126, 4, 'VEC3', 34962, {
-    min: [0, 0, 0],
-    max: [1, 1, 0],
-  });
-  const nrmAcc = pushAcc(f32([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 5126, 4, 'VEC3');
-  const tanAcc = pushAcc(f32([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1]), 5126, 4, 'VEC4');
-  const idxAcc = pushAcc(u16([0, 1, 2, 0, 2, 3]), 5123, 6, 'SCALAR', 34963);
-  let prevUvBv: number | undefined;
-
-  materials.forEach((m, i) => {
-    const f = m.filter ?? 9728;
-    const mkSamp = (flt: 9728 | 9729, min = flt) => (
-      samplers.push({ magFilter: flt, minFilter: min, wrapS: 10497, wrapT: 10497 }),
-      samplers.length - 1
-    );
-    const sIdx = mkSamp(f, m.minFilter ?? f);
-    const auxS = m.auxFilter ? mkSamp(m.auxFilter) : sIdx;
-    const addImgTex = (png: Uint8Array, name: string, samp = sIdx) => {
-      let imgIdx = imageByPng.get(png);
-      if (imgIdx === undefined) {
-        imgIdx = images.length;
-        images.push({ bufferView: pushSlice(Buffer.from(png)), mimeType: 'image/png', name });
-        if (shareImages) imageByPng.set(png, imgIdx);
-      }
-      return (textures.push({ sampler: samp, source: imgIdx, name }), textures.length - 1);
-    };
-    const baseTex = addImgTex(m.basePng, `base_${i}`);
-    const mrTex = m.mrPng ? addImgTex(m.mrPng, `mr_${i}`, auxS) : undefined;
-    const nrmTex = m.normalPng ? addImgTex(m.normalPng, `nrm_${i}`, auxS) : undefined;
-    const ccTex = m.clearcoatPng ? addImgTex(m.clearcoatPng, `cc_${i}`) : undefined;
-    const matIdx = gltfMats.length;
-    gltfMats.push({
-      name: `mat_${i}`,
-      pbrMetallicRoughness: {
-        baseColorTexture: { index: baseTex },
-        ...(m.baseColorFactor ? { baseColorFactor: m.baseColorFactor } : {}),
-        ...(mrTex !== undefined ? { metallicRoughnessTexture: { index: mrTex } } : {}),
-        ...(m.omitFactors
-          ? {}
-          : {
-              metallicFactor: m.metallicFactor ?? (mrTex !== undefined ? 1 : 0),
-              roughnessFactor: m.roughnessFactor ?? (mrTex !== undefined ? 1 : 0.85),
-            }),
-      },
-      ...(nrmTex !== undefined ? { normalTexture: { index: nrmTex } } : {}),
-      ...(mrTex !== undefined && m.occlusion !== false
-        ? {
-            occlusionTexture: {
-              index: mrTex,
-              ...(typeof m.occlusion === 'object' && m.occlusion.strength !== undefined
-                ? { strength: m.occlusion.strength }
-                : {}),
-            },
-          }
-        : {}),
-      ...(m.emissiveFactor ? { emissiveFactor: m.emissiveFactor } : {}),
-      ...(ccTex !== undefined
-        ? {
-            extensions: {
-              KHR_materials_clearcoat: { clearcoatFactor: 1, clearcoatTexture: { index: ccTex } },
-            },
-          }
-        : {}),
-    });
-    const sparse = m.sparse
-      ? {
-          count: 1,
-          indices: { bufferView: pushSlice(u16([0, 0])), componentType: 5123 },
-          values: { bufferView: pushSlice(f32([1, 1])) },
-        }
-      : undefined;
-    const uvBv =
-      m.sharePrevUv && prevUvBv !== undefined
-        ? prevUvBv
-        : pushSlice(m.ushortUv ? u16(m.uvs.map((v) => Math.round(v * 65535))) : f32(m.uvs), 34962);
-    if (!m.sharePrevUv && !m.ushortUv) prevUvBv = uvBv;
-    const uvExtra = m.ushortUv
-      ? { normalized: true, min: [0, 0], max: [65535, 65535] }
-      : sparse
-        ? { sparse }
-        : {};
-    const uvAcc =
-      (accessors.push({
-        bufferView: uvBv,
-        componentType: m.ushortUv ? 5123 : 5126,
-        count: m.uvs.length / 2,
-        type: 'VEC2',
-        ...uvExtra,
-      }),
-      accessors.length - 1);
-    if (!m.variantOnly) {
-      const varTarget = m.variantMat ?? (m.variantNext ? matIdx + 1 : undefined);
-      const primExts =
-        varTarget !== undefined
-          ? {
-              extensions: {
-                KHR_materials_variants: { mappings: [{ material: varTarget, variants: [0] }] },
-              },
-            }
-          : {};
-      primitives.push({
-        attributes: {
-          POSITION: posAcc,
-          NORMAL: nrmAcc,
-          ...(nrmTex !== undefined ? { TANGENT: tanAcc } : {}),
-          TEXCOORD_0: uvAcc,
-        },
-        indices: idxAcc,
-        material: matIdx,
-        mode: 4,
-        ...primExts,
-      });
-    }
-  });
-
-  const pad4 = (b: Buffer, f = 0) =>
-    b.length % 4 ? Buffer.concat([b, Buffer.alloc(4 - (b.length % 4), f)]) : b;
-  const binFull = pad4(Buffer.concat(chunks));
-  const extUsed = new Set<string>();
-  let hasVariants = false;
-  materials.forEach((m) => {
-    if (m.clearcoatPng) extUsed.add('KHR_materials_clearcoat');
-    if (m.variantNext || m.variantMat !== undefined) {
-      extUsed.add('KHR_materials_variants');
-      hasVariants = true;
-    }
-  });
-  const gltf: Record<string, unknown> = {
-    asset: { version: '2.0', generator: 'test' },
-    scene: 0,
-    scenes: [{ nodes: [0] }],
-    nodes: [{ mesh: 0, name: 'root' }],
-    meshes: [{ name: 'mesh', primitives }],
-    buffers: [{ byteLength: binFull.length }],
-    bufferViews,
-    accessors,
-    images,
-    samplers,
-    textures,
-    materials: gltfMats,
-    ...(extUsed.size ? { extensionsUsed: [...extUsed] } : {}),
-    ...(hasVariants
-      ? { extensions: { KHR_materials_variants: { variants: [{ name: 'v0' }] } } }
-      : {}),
-    ...(skinned ? { skins: [{ joints: [0] }] } : {}),
-  };
-  const [jFull, bFull] = [pad4(Buffer.from(JSON.stringify(gltf)), 0x20), binFull];
-  const out = Buffer.alloc(28 + jFull.length + bFull.length);
-  [0x46546c67, 2, out.length, jFull.length, 0x4e4f534a].forEach((v, k) =>
-    out.writeUInt32LE(v, k * 4),
-  );
-  jFull.copy(out, 20);
-  out.writeUInt32LE(bFull.length, 20 + jFull.length);
-  out.writeUInt32LE(0x004e4942, 24 + jFull.length);
-  bFull.copy(out, 28 + jFull.length);
-  return new Uint8Array(out);
 };
 
 const parseGlbJson = (b: Uint8Array) =>
@@ -313,18 +89,22 @@ const checkSharedImages = async (
     }));
   const props = [materials(baseA, 8), materials(baseB, 2)];
   const expected = packList(props.map((mats) => makeGlb(mats)));
-  const decode = mock.fn(raster.decodePackPng);
-  const decoderExport = mock.getter(raster, 'decodePackPng', () => decode);
+  const decode = raster.decodePackPng;
+  let decodeCalls = 0;
+  const decoderExport = mock.getter(raster, 'decodePackPng', () => (bytes: Uint8Array) => {
+    decodeCalls += 1;
+    return decode(bytes);
+  });
   try {
     const actual = packList(props.map((mats) => makeGlb(mats, false, true)));
-    assert.equal(decode.mock.callCount(), 6, 'decode three distinct images per GLB');
+    assert.equal(decodeCalls, 2 + 4 * 3, 'inspect one base per GLB and blit four slots');
     assert.equal(actual.stats.propsPacked, 2);
     assert.equal(actual.stats.texturesMerged, 4, 'preserve slots for both samplers');
     assert.ok(actual.stats.hasMrAtlas && actual.stats.hasNormalAtlas);
     assert.deepEqual(actual, expected);
     await validateAll([...actual.files, ...actual.sharedTextures]);
 
-    decode.mock.resetCalls();
+    decodeCalls = 0;
     const tiled = makePng(16, 16, () => [10, 20, 30, 255]);
     const tiling = { basePng: tiled, mrPng: tiled, normalPng: tiled, uvs: uvs.map((v) => v * 2) };
     const rejectedPng = makePng(8, 8, () => [20, 30, 40, 128]);
@@ -336,15 +116,135 @@ const checkSharedImages = async (
     ]);
     const mixed = packList(mixedProps.map((mats) => makeGlb(mats, false, true)));
     assert.equal(
-      decode.mock.callCount(),
-      8,
-      'skip tiling images and decode shared rejected images once',
+      decodeCalls,
+      4 + 4 * 3,
+      'skip tiling images and inspect shared rejected bases once',
     );
     assert.deepEqual(mixed.sharedTextures, expected.sharedTextures);
     await validateAll([...mixed.files, ...mixed.sharedTextures]);
   } finally {
     decoderExport.mock.restore();
   }
+};
+
+/** Track decoder-owned RGBA arrays, not compressed inputs or fixed atlas page buffers. */
+const packWithPixelBudget = (inputs: Uint8Array[], capacity: number, maxImageBytes: number) => {
+  class TrackedRgba extends Uint8Array {}
+  const liveCount = () => queryObjects(TrackedRgba, { format: 'count' });
+  const decode = raster.decodePackPng;
+  let decodeCalls = 0;
+  let peakBytes = 0;
+  const decoderExport = mock.getter(raster, 'decodePackPng', () => (bytes: Uint8Array) => {
+    // queryObjects collects garbage before enumerating reachable objects. This is a
+    // deterministic ownership bound rather than RSS or a timing-sensitive GC heuristic.
+    assert.equal(liveCount(), 0, 'previous decoded RGBA must be released before the next image');
+    const decoded = decode(bytes);
+    decodeCalls += 1;
+    if (decoded) {
+      Object.setPrototypeOf(decoded.rgba, TrackedRgba.prototype);
+      peakBytes = Math.max(peakBytes, decoded.rgba.byteLength);
+    }
+    return decoded;
+  });
+  try {
+    const packed = packList(inputs, capacity);
+    assert.equal(liveCount(), 0, 'no decoded images are retained after packing');
+    assert.equal(peakBytes, maxImageBytes);
+    assert.equal(decodeCalls, inputs.length + packed.stats.texturesMerged * 3);
+    return packed;
+  } finally {
+    decoderExport.mock.restore();
+  }
+};
+
+const checkSelectedDecodeFailure = (inputs: Uint8Array[]) => {
+  const targets = inputs.map((bytes, fileIndex) => ({
+    ...parseGlb(bytes)!,
+    fileIndex,
+    path: `models/p${fileIndex}.glb`,
+  }));
+  const before = JSON.stringify(targets);
+  const decode = raster.decodePackPng;
+  let calls = 0;
+  // Fail the MR decode after the first slot's base has already been blitted.
+  const decoderExport = mock.getter(
+    raster,
+    'decodePackPng',
+    () => (bytes: Uint8Array) => (++calls === inputs.length + 2 ? null : decode(bytes)),
+  );
+  try {
+    assert.throws(
+      () =>
+        packSharedWorldPropAtlasInPlace(
+          targets,
+          targets.map((target) => target.path),
+        ),
+      /Unreadable atlas PNG/,
+    );
+    assert.equal(
+      JSON.stringify(targets),
+      before,
+      'a selected decode failure must not rewrite props',
+    );
+  } finally {
+    decoderExport.mock.restore();
+  }
+};
+
+const checkCapacity = async () => {
+  const solid = (w: number, h: number, color: number[]) =>
+    raster.encodePackPng(
+      w,
+      h,
+      Uint8Array.from({ length: w * h * 4 }, (_, i) => color[i % 4]!),
+    );
+  const uvs = [0, 0, 1, 0, 1, 1, 0, 1];
+  const mrPng = solid(16, 16, [255, 128, 32, 255]);
+  const normalPng = solid(16, 16, [128, 128, 255, 255]);
+  const mats = Array.from({ length: 24 }, (_, i) => ({
+    basePng: solid(16, 16, [i * 9, 40, 90, 255]),
+    mrPng,
+    normalPng,
+    uvs,
+  }));
+  const rejected = [
+    {
+      ...mats[0]!,
+      basePng: solid(64, 16, [3, 4, 5, 255]),
+      mrPng: solid(64, 16, [255, 128, 32, 255]),
+      normalPng: undefined,
+    },
+    { ...mats[0]!, basePng: solid(16, 16, [3, 4, 5, 128]) },
+    { ...mats[0]!, mrPng: encodeRawPng(16, 16, 6, Buffer.alloc(4)) },
+    { ...mats[0]!, normalPng: solid(8, 8, [128, 128, 255, 255]) },
+  ];
+  const inputs = [...mats, ...rejected].map((mat) => makeGlb([mat]));
+  const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+  const original = inputs.map(sha256);
+  const packed = packWithPixelBudget(inputs, 64, 64 * 16 * 4);
+  const selectedIndices = [1, 3, 4, 8, 9, 11, 12, 13, 19];
+  const selected = selectedIndices.map((i) => packed.files[i]!);
+  assert.equal(packed.stats.propsPacked, 9, 'only nine padded 16×16 slots fit in a 64×64 atlas');
+  assert.equal(packed.stats.texturesMerged, 9);
+  assert.equal(packed.stats.atlasWidth, 64);
+  assert.equal(packed.stats.atlasHeight, 64);
+  assert.equal(packed.sharedTextures.length, 3);
+  for (const [i, file] of packed.files.entries()) {
+    if (!selectedIndices.includes(i)) {
+      assert.equal(file.bytes, inputs[i], `prop ${i} must remain unmodified`);
+      assert.equal(sha256(file.bytes), original[i]);
+    }
+  }
+  const hash = createHash('sha256');
+  for (const file of [...selected, ...packed.sharedTextures])
+    hash.update(file.path).update(file.bytes);
+  // Golden produced by the pre-fix packer: selection, complete GLBs (including UVs), and PNGs.
+  assert.equal(
+    hash.digest('hex'),
+    '87c3d0c6000987443d9f82b96e6ff6c770200d041c3b9e8ec50d076f9d23d1f7',
+  );
+  await validateAll([...selected, ...packed.sharedTextures]);
+  checkSelectedDecodeFailure(inputs.slice(0, 3));
 };
 
 const main = async () => {
@@ -357,6 +257,7 @@ const main = async () => {
   const unitUvs = [0, 0, 1, 0, 1, 1, 0, 1];
   const tilingUvs = [0, 0, 2, 0, 2, 2, 0, 2];
 
+  await checkCapacity();
   await checkSharedImages(texA, texB, mrA, nrmA, unitUvs);
 
   const propA = makeGlb([
