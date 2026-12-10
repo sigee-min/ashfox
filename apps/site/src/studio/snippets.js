@@ -1,4 +1,5 @@
 import { is3dDomain } from './state.js';
+import { readNineSliceInsets } from './stage2d.js';
 
 const THREE_PKG = 'three';
 
@@ -118,10 +119,15 @@ func _ready() -> void:
 \tsfx.stream = preload("res://assets/${file}")
 \tsfx.play()`;
   }
-  if (entry.meta?.spriteProfile === 'ui_9slice') {
+  const ns = readNineSliceInsets(entry);
+  if (ns) {
     return `var panel := NinePatchRect.new()
 panel.texture = preload("res://assets/${file}")
-panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST`;
+panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+panel.patch_margin_left = ${ns.left}
+panel.patch_margin_top = ${ns.top}
+panel.patch_margin_right = ${ns.right}
+panel.patch_margin_bottom = ${ns.bottom}`;
   }
   return `var sprite := Sprite2D.new()
 sprite.texture = preload("res://assets/${file}")
