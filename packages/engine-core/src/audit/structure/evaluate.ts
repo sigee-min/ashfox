@@ -207,6 +207,22 @@ const envelopeGate = (enc: EnclosureResult): StructureAuditGate =>
     'Preserve solid exterior wall backing behind interior alcoves and volumes.',
   );
 
+const validMinecraftIdsGate = (grid: StructureGrid): StructureAuditGate => {
+  const validIds = grid.states.every(
+    (s) => s === 'minecraft:air' || minecraftStateError(s) === null,
+  );
+  const idMsg = validIds
+    ? 'All palette states match canonical Minecraft IDs.'
+    : 'Invalid Minecraft block state detected.';
+  return makeGate(
+    'valid_minecraft_ids',
+    validIds,
+    idMsg,
+    [],
+    'Use valid minecraft:block_id states.',
+  );
+};
+
 const buildGates = (
   grid: StructureGrid,
   conn: ConnectivityResult,
@@ -215,9 +231,6 @@ const buildGates = (
   water: WatertightResult,
   facade: ReturnType<typeof analyzeFacade>,
 ): readonly StructureAuditGate[] => {
-  const validIds = grid.states.every(
-    (s) => s === 'minecraft:air' || minecraftStateError(s) === null,
-  );
   const circOk =
     circ.walkableCells >= 6 &&
     circ.walkableReachRatio >= 0.8 &&
@@ -228,9 +241,6 @@ const buildGates = (
   const contMsg = conn.singleComponent
     ? 'All blocks connect continuously to the foundation.'
     : 'Floating disconnected blocks detected.';
-  const idMsg = validIds
-    ? 'All palette states match canonical Minecraft IDs.'
-    : 'Invalid Minecraft block state detected.';
   return [
     makeGate(
       'visible_geometry',
@@ -264,7 +274,7 @@ const buildGates = (
     envelopeGate(enc),
     watertightGate(water),
     blankWallGate(facade),
-    makeGate('valid_minecraft_ids', validIds, idMsg, [], 'Use valid minecraft:block_id states.'),
+    validMinecraftIdsGate(grid),
     ...buildStairGates(circ),
     ...buildInteriorSemanticGates(grid),
   ];
