@@ -167,6 +167,24 @@ const sampleBasementCut = (
     : null;
 };
 
+type SubterraneanIndex = ReturnType<typeof subterraneanIndex>;
+type IndexedCut = ReturnType<SubterraneanIndex['cutsNear']>[number]['value'];
+type BoostedCaves = ReturnType<SubterraneanIndex['boostedCaves']>;
+
+const sampleVaultCut = (
+  value: Exclude<IndexedCut, IndexedBasement>,
+  wx: number,
+  wz: number,
+  boost: number,
+  getBoostedCaves: () => BoostedCaves,
+): VaultCutSample | null => {
+  if (value.kind === 'chamber') {
+    return sampleChamberCutAt(value.cave, value.chamber, wx, wz);
+  }
+  const portalBoost = boost > 0 && getBoostedCaves().has(value.cave) ? boost : 0;
+  return sampleSegmentCutAt(value.cave, value.a, value.b, wx, wz, portalBoost);
+};
+
 const visitCutsAtPoint = (
   product: WorldProduct,
   wx: number,
@@ -177,27 +195,16 @@ const visitCutsAtPoint = (
 ): void => {
   const index = subterraneanIndex(product);
   const boost = stepM > 1 ? stepM * 0.35 : 0;
-  let boostedCaves: ReturnType<typeof index.boostedCaves> | undefined;
+  let boostedCaves: BoostedCaves | undefined;
+  const getBoostedCaves = (): BoostedCaves =>
+    (boostedCaves ??= index.boostedCaves(wx, wz, stepM * 0.65));
   for (const { value } of index.cutsNear(wx, wz, boost)) {
     if (value.kind === 'basement') {
       const cut = addBasement && sampleBasementCut(value, wx, wz);
-      if (cut) addBasement?.(cut);
+      if (cut) addBasement(cut);
       continue;
     }
-    if (boost > 0 && value.kind === 'segment') {
-      boostedCaves ??= index.boostedCaves(wx, wz, stepM * 0.65);
-    }
-    const cut =
-      value.kind === 'chamber'
-        ? sampleChamberCutAt(value.cave, value.chamber, wx, wz)
-        : sampleSegmentCutAt(
-            value.cave,
-            value.a,
-            value.b,
-            wx,
-            wz,
-            boostedCaves?.has(value.cave) ? boost : 0,
-          );
+    const cut = sampleVaultCut(value, wx, wz, boost, getBoostedCaves);
     if (cut) addVault(cut);
   }
 };
