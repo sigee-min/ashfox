@@ -127,28 +127,41 @@ const writeCurrentPointer = (output: string, bundleHash: string): void => {
   }
 };
 
-/**
- * Replaces `<output>/<name>` with exactly `files` (removing it when empty) via a staged
- * directory swap, so a stale target from an earlier build never survives a publish.
- */
-const replaceGeneratedDirectory = (
-  output: string,
-  name: 'sdk',
-  files: readonly { readonly fileName: string; readonly content: string }[] | undefined,
-): readonly string[] => {
-  const target = path.join(output, name);
+/** Retain the previous SDK until the bundle pointer commits, restoring it on failure. */
+const publishSdkAndCurrent = (output: string, bundle: CompiledBundle): readonly string[] => {
+  const files = bundle.sdk ?? [];
+  const target = path.join(output, 'sdk');
   noLinks(target);
-  const staged = fs.mkdtempSync(path.join(output, `.pending-${name}-`));
+  const sdk = files.map((file) => contained(target, file.fileName));
+  const staged = fs.mkdtempSync(path.join(output, '.pending-sdk-'));
   const retired = `${staged}.retired`;
+  let previousRetired = false;
+  let promoted = false;
   try {
-    for (const file of files ?? []) write(staged, file.fileName, file.content);
-    if (fs.existsSync(target)) fs.renameSync(target, retired);
-    if ((files ?? []).length > 0) fs.renameSync(staged, target);
+    for (const file of files) write(staged, file.fileName, file.content);
+    if (fs.existsSync(target)) {
+      fs.renameSync(target, retired);
+      previousRetired = true;
+    }
+    if (files.length > 0) {
+      fs.renameSync(staged, target);
+      promoted = true;
+    }
+    writeCurrentPointer(output, bundle.bundleHash);
+  } catch (error) {
+    try {
+      if (promoted) fs.renameSync(target, staged);
+      if (previousRetired) fs.renameSync(retired, target);
+    } catch (rollbackError) {
+      // Never discard the retired generation if restoration itself is prevented by the filesystem.
+      throw new AggregateError([error, rollbackError], 'SDK publication rollback failed');
+    }
+    throw error;
   } finally {
-    for (const leftover of [staged, retired])
-      if (fs.existsSync(leftover)) fs.rmSync(leftover, { recursive: true });
+    if (fs.existsSync(staged)) fs.rmSync(staged, { recursive: true });
   }
-  return (files ?? []).map((file) => contained(target, file.fileName));
+  if (previousRetired) fs.rmSync(retired, { recursive: true });
+  return sdk;
 };
 
 /** Mirrors are immutable; only the build directory owns the publication pointer. */
@@ -168,8 +181,7 @@ export const publishBundle = (snapshot: Snapshot, bundle: CompiledBundle) => {
       publishMirrorAsset(snapshot.root, destination, bundle.bundleHash, asset),
     );
     assertSnapshot(snapshot);
-    const sdk = replaceGeneratedDirectory(output, 'sdk', bundle.sdk);
-    writeCurrentPointer(output, bundle.bundleHash);
+    const sdk = publishSdkAndCurrent(output, bundle);
     return {
       requestKey: bundle.receipt.requestKey,
       bundleHash: bundle.bundleHash,

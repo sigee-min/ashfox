@@ -3,6 +3,21 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { mock } from 'node:test';
+import {
+  publishBundle,
+  readSnapshot,
+  verifyCurrent,
+  withOutputLocks,
+  type CompiledBundle,
+  type Snapshot,
+} from '@ashfox/asset-build';
+import {
+  BUNDLE_CATALOG,
+  BUNDLE_RECEIPT,
+  bundleHashOf,
+} from '../../../../packages/asset-build/src/bundle/receipt';
+import { digest, json } from '../../../../packages/asset-build/src/shared/digest';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
@@ -82,7 +97,147 @@ const assertEmptySdkTargetsRejected = (missingWorkspace: string): void => {
   }
 };
 
-const main = (): void => {
+const publicationBundle = (
+  snapshot: Snapshot,
+  generation: string,
+  sdk?: CompiledBundle['sdk'],
+): CompiledBundle => {
+  const catalog: CompiledBundle['catalog'] = { ...BUNDLE_CATALOG, assets: [] };
+  const bytes = Buffer.from(json(catalog));
+  const catalogHash = digest(bytes);
+  const receipt: CompiledBundle['receipt'] = {
+    ...BUNDLE_RECEIPT,
+    sourceHash: snapshot.hash,
+    requestKey: digest(generation),
+    toolchain: 'sdk-publication-test',
+    catalogHash,
+    files: [{ path: 'catalog.json', sha256: catalogHash, byteLength: bytes.length }],
+  };
+  return {
+    catalog,
+    receipt,
+    bundleHash: bundleHashOf(receipt),
+    artifacts: [{ path: 'catalog.json', bytes }],
+    sdk,
+  };
+};
+
+const assertGeneration = (output: string, bundle?: CompiledBundle): void => {
+  const sdk = path.join(output, 'sdk');
+  if (bundle) assert.equal(verifyCurrent(output).bundleHash, bundle.bundleHash);
+  else assert.equal(fs.existsSync(path.join(output, 'current.json')), false);
+  const files = bundle?.sdk ?? [];
+  if (files.length === 0) assert.equal(fs.existsSync(sdk), false);
+  else {
+    assert.deepEqual(fs.readdirSync(sdk).sort(), files.map((file) => file.fileName).sort());
+    for (const file of files)
+      assert.equal(fs.readFileSync(path.join(sdk, file.fileName), 'utf8'), file.content);
+  }
+  assert.ok(!fs.readdirSync(output).some((name) => /^\.(pending|current)-/u.test(name)));
+};
+
+const failRename = (
+  snapshot: Snapshot,
+  bundle: CompiledBundle,
+  matches: (source: fs.PathLike, target: fs.PathLike) => boolean,
+): void => {
+  const rename = fs.renameSync;
+  const failure = new Error('injected publication rename failure');
+  let injected = false;
+  const fault = mock.method(fs, 'renameSync', (source: fs.PathLike, target: fs.PathLike) => {
+    if (!injected && matches(source, target)) {
+      injected = true;
+      throw failure;
+    }
+    rename(source, target);
+  });
+  try {
+    assert.throws(
+      () => publishBundle(snapshot, bundle),
+      (error) => error === failure,
+    );
+    assert.ok(injected);
+  } finally {
+    fault.mock.restore();
+  }
+};
+
+const failStagedSdkWrite = (snapshot: Snapshot, bundle: CompiledBundle): void => {
+  const open = fs.openSync;
+  const failure = new Error('injected staged SDK write failure');
+  const fault = mock.method(fs, 'openSync', (...args: Parameters<typeof fs.openSync>) => {
+    const [file] = args;
+    if (typeof file === 'string' && path.basename(file) === 'ashfox_actor.gd') throw failure;
+    return open(...args);
+  });
+  try {
+    assert.throws(
+      () => publishBundle(snapshot, bundle),
+      (error) => error === failure,
+    );
+  } finally {
+    fault.mock.restore();
+  }
+};
+
+const exerciseSdkPublication = async (workspace: string): Promise<void> => {
+  const snapshot = readSnapshot(workspace);
+  const output = path.join(snapshot.root, snapshot.config.build.directory);
+  const sdk = path.join(output, 'sdk');
+  const pointer = path.join(output, 'current.json');
+  const previous = publicationBundle(snapshot, 'previous', [
+    { target: 'three', fileName: 'ashfox-three.ts', content: 'previous three' },
+    { target: 'unity', fileName: 'AshfoxRuntime.cs', content: 'previous unity runtime' },
+    { target: 'unity', fileName: 'AshfoxAssetActor.cs', content: 'previous unity actor' },
+  ]);
+  const next = publicationBundle(snapshot, 'next', [
+    { target: 'three', fileName: 'ashfox-three.ts', content: 'next three' },
+    { target: 'godot', fileName: 'ashfox_runtime.gd', content: 'next godot runtime' },
+    { target: 'godot', fileName: 'ashfox_actor.gd', content: 'next godot actor' },
+  ]);
+  const bare = publicationBundle(snapshot, 'bare');
+  const pointerPromotion = (_source: fs.PathLike, target: fs.PathLike) => target === pointer;
+  await withOutputLocks(snapshot, async () => {
+    // Failure during the first publication leaves neither a pointer nor an orphan SDK.
+    failRename(snapshot, previous, pointerPromotion);
+    assertGeneration(output);
+    publishBundle(snapshot, previous);
+    const originalPointer = fs.readFileSync(pointer, 'utf8');
+    const assertPrevious = () => {
+      assert.equal(fs.readFileSync(pointer, 'utf8'), originalPointer);
+      assertGeneration(output, previous);
+    };
+
+    // A failure while writing the last of several staged files must not retire the previous SDK.
+    failStagedSdkWrite(snapshot, next);
+    assertPrevious();
+    // Both swap boundaries and the current pointer's commit can fail independently.
+    failRename(snapshot, next, (source) => source === sdk);
+    assertPrevious();
+    failRename(snapshot, next, (_source, target) => target === sdk);
+    assertPrevious();
+    failRename(snapshot, next, pointerPromotion);
+    assertPrevious();
+
+    // The pointer's exclusive temporary-file write may also fail before promotion.
+    fs.writeFileSync(path.join(output, `.current-${process.pid}.json`), 'occupied');
+    assert.throws(() => publishBundle(snapshot, next), { code: 'EEXIST' });
+    assertPrevious();
+
+    // Retiring the SDK without a replacement is part of the same transaction.
+    failRename(snapshot, bare, pointerPromotion);
+    assertPrevious();
+    publishBundle(snapshot, next);
+    assertGeneration(output, next);
+    publishBundle(snapshot, bare);
+    assertGeneration(output, bare);
+    // An existing pointer with no SDK must survive failed SDK promotion as well.
+    failRename(snapshot, next, pointerPromotion);
+    assertGeneration(output, bare);
+  });
+};
+
+const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-cli-'));
   try {
     assertEmptySdkTargetsRejected(path.join(temp, 'missing', '.ashfoxworkspace'));
@@ -99,6 +254,7 @@ const main = (): void => {
     );
     const wsPath = path.join(wsDir, '.ashfoxworkspace');
     fs.writeFileSync(wsPath, makeWorkspaceConfig());
+    await exerciseSdkPublication(wsPath);
 
     // Comma-separated and repeatable --sdk selections combine and deduplicate.
     const buildA = runCli(
@@ -188,4 +344,7 @@ const main = (): void => {
   }
 };
 
-main();
+void main().catch((error: unknown) => {
+  process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`);
+  process.exitCode = 1;
+});
