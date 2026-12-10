@@ -297,47 +297,66 @@ const exerciseStale = async (fixture) => {
   assert.deepEqual(writes, ['', '', 'second source\n']);
 };
 
+const exerciseCopyOverlap = async (fixture, btn, label, switchAsset) => {
+  const { copy, pendingWrites, flashTimers } = fixture;
+  const denied = new Error('Permission denied');
+  for (const error of [undefined, denied]) {
+    const before = flashTimers.length;
+    const older = btn.click();
+    if (switchAsset) await switchAsset();
+    const newer = btn.click();
+    pendingWrites.at(-1)(error);
+    await newer;
+    const feedback = error ? copy.retry : copy.copied;
+    const title = error ? copy.copyFailed : '';
+    assert.equal(btn.textContent, feedback);
+    pendingWrites.at(-2)(error ? undefined : denied);
+    await older;
+    assert.equal(btn.textContent, feedback, 'a superseded attempt cannot replace feedback');
+    assert.equal(btn.title, title);
+    assert.equal(flashTimers.length, before + Number(!error));
+    if (!error) {
+      flashTimers.at(-1)();
+      assert.equal(btn.textContent, label, 'the newer success timer must survive');
+    }
+  }
+};
+
 const exerciseDeferredClipboard = async (fixture) => {
-  const { inspector, copy, button, requests, writes, pendingWrites, flashTimers } = fixture;
+  const { inspector, copy, button, prompt, useList, requests, pendingWrites, flashTimers } =
+    fixture;
   const first = entry('fox');
   const second = entry('wolf');
-  const prime = inspector.render(second);
-  requests[0].resolve(new Response('second source'));
-  await prime;
-  const initial = inspector.render(first);
-  requests[1].resolve(new Response('first source'));
-  await initial;
+  for (const asset of [second, first]) {
+    const ready = inspector.render(asset);
+    requests.at(-1).resolve(new Response(`${asset.id} source`));
+    await ready;
+  }
 
-  const pending = button.click();
-  await inspector.render(second);
-  assert.equal(requests.length, 2, 'the second source is already cached');
-  assert.equal(button.disabled, false);
-  pendingWrites[0]();
-  await pending;
-  assert.equal(button.textContent, copy.copy, 'a stale copy must not flash on the ready asset');
-  assert.equal(flashTimers.length, 0, 'a stale copy must not schedule a success flash');
-
-  await inspector.render(first);
-  const denied = button.click();
-  await inspector.render(second);
-  pendingWrites[1](new Error('Permission denied'));
-  await denied;
-  assert.equal(button.textContent, copy.copy, 'a stale denial must not flash on the ready asset');
-  assert.equal(button.title, '');
-
-  await inspector.render(first);
-  const older = button.click();
-  await inspector.render(second);
-  const newer = button.click();
-  pendingWrites[3]();
-  await newer;
-  assert.equal(button.textContent, copy.copied);
-  assert.equal(flashTimers.length, 1);
-  pendingWrites[2]();
-  await older;
-  assert.equal(button.textContent, copy.copied, 'a stale copy must preserve newer feedback');
-  assert.equal(flashTimers.length, 1, 'a stale copy must not restart the newer flash');
-  assert.deepEqual(writes, ['first source', 'first source', 'first source', 'second source']);
+  for (const [btn, label] of [
+    [button, copy.copy],
+    [prompt, copy.studioCopyPrompt],
+  ]) {
+    for (const reselect of [false, true]) {
+      for (const error of [undefined, new Error('Permission denied')]) {
+        await inspector.render(first);
+        const pending = btn.click();
+        await inspector.render(second);
+        if (reselect) await inspector.render(first);
+        pendingWrites.at(-1)(error);
+        await pending;
+        assert.equal(btn.textContent, label, 'an earlier render cannot change feedback');
+        assert.equal(btn.title, '');
+      }
+    }
+    assert.equal(flashTimers.length, 0);
+  }
+  assert.equal(requests.length, 2, 'both sources are cached');
+  await exerciseCopyOverlap(fixture, button, copy.copy, () => inspector.render(second));
+  await exerciseCopyOverlap(fixture, button, copy.copy);
+  await exerciseCopyOverlap(fixture, prompt, copy.studioCopyPrompt);
+  const snippet = useList.children[0].children[0].children[1];
+  await exerciseCopyOverlap(fixture, snippet, copy.copy);
 };
 
 const exerciseClipboardActions = async (fixture) => {

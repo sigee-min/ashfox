@@ -1,7 +1,7 @@
 import { formatByteSize } from '../../../../scripts/landing/build/specs.js';
 import { highlightAshfox } from './highlight.js';
 import { buildAgentPrompt, buildUseSnippets } from './snippets.js';
-import { copyAndFlash, is2dDomain, is3dDomain } from './state.js';
+import { copyAndFlash, is2dDomain, is3dDomain, resetCopyButton } from './state.js';
 
 /** @typedef {{status: 'loading'} | {status: 'ready', text: string} | {status: 'error'}} SourceState */
 
@@ -83,14 +83,6 @@ const queryInspectorElements = (root) => ({
     use: root.querySelector('[data-panel-use]'),
   },
 });
-
-const resetCopyButton = (btn, label) => {
-  if (!btn) return;
-  window.clearTimeout(Number(btn.dataset.flashTimer || 0));
-  delete btn.dataset.flashTimer;
-  btn.textContent = label;
-  btn.title = '';
-};
 
 const renderSourceView = (els, state, copy) => {
   const source = state.source;
@@ -235,19 +227,12 @@ const bindInspectorEvents = (els, state, lang, copy, setTab) => {
       buildAgentPrompt(entry, lang),
       copy,
       copy.studioCopyPrompt || 'Copy Prompt',
-      () => state.activeEntry === entry,
     );
   });
-  els.copySourceBtn?.addEventListener('click', async () => {
+  els.copySourceBtn?.addEventListener('click', () => {
     const source = state.source;
     if (source.status !== 'ready') return;
-    await copyAndFlash(
-      els.copySourceBtn,
-      source.text,
-      copy,
-      copy.copy || 'Copy',
-      () => state.source === source,
-    );
+    return copyAndFlash(els.copySourceBtn, source.text, copy, copy.copy || 'Copy');
   });
   els.retrySourceBtn?.addEventListener('click', () => {
     if (state.source.status !== 'error' || !state.activeEntry) return;

@@ -98,19 +98,30 @@ export const syncUrl = (state, { push = false } = {}) => {
   else window.history.replaceState(null, '', next);
 };
 
-export const copyAndFlash = async (btn, text, copy, fallbackLabel, shouldFlash = () => true) => {
+// The current attempt owns feedback and its timer; a render reset retires both.
+const copyAttempts = new WeakMap();
+
+export const resetCopyButton = (btn, label) => {
+  if (!btn) return;
+  const timer = copyAttempts.get(btn)?.timer;
+  if (timer !== undefined) window.clearTimeout(timer);
+  copyAttempts.delete(btn);
+  btn.textContent = label;
+  btn.title = '';
+};
+
+export const copyAndFlash = async (btn, text, copy, fallbackLabel) => {
+  resetCopyButton(btn, fallbackLabel);
+  const attempt = {};
+  copyAttempts.set(btn, attempt);
   const copied = await window.ashfoxCopyText(text);
-  if (!shouldFlash()) return copied;
-  window.clearTimeout(Number(btn.dataset.flashTimer || 0));
+  if (copyAttempts.get(btn) !== attempt) return copied;
   btn.textContent = copied ? copy.copied : copy.retry;
   btn.title = copied ? '' : copy.copyFailed;
   if (copied) {
-    const timer = window.setTimeout(() => {
-      if (shouldFlash()) btn.textContent = fallbackLabel;
+    attempt.timer = window.setTimeout(() => {
+      if (copyAttempts.get(btn) === attempt) resetCopyButton(btn, fallbackLabel);
     }, 1400);
-    btn.dataset.flashTimer = String(timer);
-  } else {
-    delete btn.dataset.flashTimer;
   }
   return copied;
 };
