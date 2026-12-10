@@ -505,6 +505,10 @@
       "apps/cli/tests/integration/worldtop.test.ts": 41598,
       "apps/cli/tests/integration/worldtrans.test.ts": 48471,
       "apps/cli/tests/integration/worldviews.test.ts": 43801
+    },
+    "preview": {
+      "scripts/preview/prPreviewGate.test.mjs": 34,
+      "scripts/preview/prPreviewPublish.test.mjs": 4127
     }
   }
 }
