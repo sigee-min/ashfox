@@ -10,7 +10,7 @@ import {
   initPartTextures,
   unbindChunkWaterMeshes,
 } from './worldFlora';
-import { decodeWorldHeightBin } from '../../spec/worldManifest';
+import { decodeWorldHeightBin, type WorldHeightField } from '../../spec/worldManifest';
 import { buildChunkLodGroup, fetchOptBytes, updateChunkLodByBounds } from './worldQuery';
 import { decodeAshfoxSubSpans } from './worldSubQuery';
 import type {
@@ -75,6 +75,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     readonly template: AshfoxTemplate;
     readonly navBytes: Uint8Array | undefined;
     readonly heightBytes: Uint8Array | undefined;
+    readonly heightField: WorldHeightField | undefined;
     readonly subBytes: Uint8Array | undefined;
     readonly resolve: (h: AshfoxWorldChunkHandle | undefined) => void;
   }
@@ -153,18 +154,15 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     deps.bindWindowMaterials(chunkRoot);
     initPartTextures(chunkRoot, deps.getRenderer(), root);
     deps.getAtmosphere()?.prepareRoot(chunkRoot);
-    const heightField = task.heightBytes
-      ? decodeWorldHeightBin(task.heightBytes, manifest.heightBin)
-      : undefined;
     const subData = decodeAshfoxSubSpans(task.subBytes);
-    if (heightField) {
+    if (task.heightField) {
       const bins = (root.userData as { heightBins?: unknown }).heightBins;
       if (!bins || bins instanceof Map) {
         const map =
           bins instanceof Map
             ? bins
             : ((root.userData as { heightBins?: Map<string, unknown> }).heightBins = new Map());
-        map.set(task.key, heightField);
+        map.set(task.key, task.heightField);
       }
     }
     const handle: AshfoxWorldChunkHandle = {
@@ -176,7 +174,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       ...(lod ? { lod } : {}),
       ...(task.navBytes ? { navBytes: task.navBytes } : {}),
       ...(task.heightBytes ? { heightBytes: task.heightBytes } : {}),
-      ...(heightField ? { heightField } : {}),
+      ...(task.heightField ? { heightField: task.heightField } : {}),
       ...(task.subBytes ? { subBytes: task.subBytes } : {}),
       ...(subData ? { subData } : {}),
     };
@@ -271,6 +269,9 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
               resolve(undefined);
               return;
             }
+            const heightField = heightBytes
+              ? decodeWorldHeightBin(heightBytes, manifest.heightBin)
+              : undefined;
             commitQueue.push({
               key,
               cx,
@@ -280,6 +281,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
               template,
               navBytes,
               heightBytes,
+              heightField,
               subBytes,
               resolve,
             });

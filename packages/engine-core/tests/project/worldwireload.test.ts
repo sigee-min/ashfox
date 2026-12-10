@@ -128,10 +128,105 @@ const testRenderCoreDecodesHeightBins = async (): Promise<void> => {
   });
 };
 
+const testThreeSdkRejectsTruncatedHeightBin = async (): Promise<void> => {
+  const validBin = new Uint8Array([0x00, 0x00, 0xff, 0xff, 0x00, 0x01, 0x01, 0x00]);
+  const manifest = {
+    ...VALID,
+    chunks: [
+      ...VALID.chunks,
+      { cx: 1, cz: 0, boundsMin: [0, 0, -64], boundsMax: [64, 16, 0], heightMin: 0, heightMax: 16 },
+    ],
+  };
+  let corruptChunk0 = true;
+  const rafState = globalThis as {
+    requestAnimationFrame?: (cb: (t: number) => void) => number;
+    cancelAnimationFrame?: (id: number) => void;
+  };
+  const prevRaf = rafState.requestAnimationFrame;
+  const prevCancelRaf = rafState.cancelAnimationFrame;
+  let nextRafId = 1;
+  const cancelledRafs = new Set<number>();
+  rafState.requestAnimationFrame = (cb) => {
+    const id = nextRafId;
+    nextRafId += 1;
+    queueMicrotask(() => {
+      if (!cancelledRafs.has(id)) cb(0);
+    });
+    return id;
+  };
+  rafState.cancelAnimationFrame = (id) => {
+    cancelledRafs.add(id);
+  };
+
+  const scene = new THREE.Scene();
+  const runtime = createAshfoxRuntime({
+    scene,
+    manifest: { assets: [] },
+    loader: {
+      loadAsync: async () => {
+        const group = new THREE.Group();
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial());
+        mesh.position.set(-32, 0, -32);
+        group.add(mesh);
+        return { scene: group, animations: [] } as never;
+      },
+    },
+    fetchFn: async (input) => {
+      const url = String(input);
+      if (url.endsWith('c_0_0.height.bin')) {
+        return new Response(corruptChunk0 ? new Uint8Array(6) : validBin);
+      }
+      if (url.endsWith('c_1_0.height.bin')) return new Response(validBin);
+      return new Response(null, { status: 404 });
+    },
+  });
+  try {
+    const world = await runtime.loadWorld('wire_world', {
+      manifest: manifest as never,
+      streamSidecars: true,
+      enableAtmosphere: false,
+      enablePost: false,
+    });
+    const baseChildren = world.root.children.length;
+
+    await assert.rejects(
+      world.loadChunk(0, 0),
+      /height bin holds 6 bytes, expected 8/,
+      'truncated height bin rejects loadChunk',
+    );
+    assert.equal(world.root.children.length, baseChildren, 'rejected chunk adds nothing to root');
+    assert.equal(world.root.getObjectByName('c_0_0'), undefined, 'no c_0_0 node leaked into root');
+    assert.equal(world.getLoadedChunks().length, 0, 'rejected chunk is not recorded as loaded');
+
+    const chunk1 = await world.loadChunk(1, 0);
+    assert.ok(chunk1?.heightField, 'commit queue keeps processing a subsequent valid chunk');
+    assert.deepEqual(
+      Array.from(chunk1.heightField.heights),
+      [0, 16, (256 / 65535) * 16, (1 / 65535) * 16].map(Math.fround),
+    );
+    assert.ok(world.root.getObjectByName('c_1_0'), 'valid chunk commits to root');
+
+    corruptChunk0 = false;
+    const retried = await world.loadChunk(0, 0);
+    assert.ok(
+      retried?.heightField,
+      'cleared inFlight allows retrying the previously rejected chunk',
+    );
+    assert.ok(world.root.getObjectByName('c_0_0'), 'retried chunk commits to root');
+  } finally {
+    runtime.dispose();
+    if (prevRaf === undefined) delete rafState.requestAnimationFrame;
+    else rafState.requestAnimationFrame = prevRaf;
+    if (prevCancelRaf === undefined) delete rafState.cancelAnimationFrame;
+    else rafState.cancelAnimationFrame = prevCancelRaf;
+  }
+};
+
 const run = async (): Promise<void> => {
   await testThreeSdkRejects();
   await testRenderCoreRejects();
   await testRenderCoreDecodesHeightBins();
+  await testThreeSdkRejectsTruncatedHeightBin();
 };
 
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
