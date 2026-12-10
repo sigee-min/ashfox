@@ -25,6 +25,7 @@ import {
   waitForMeshoptEncoder,
 } from '../../src/index';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { loadStdLibsCached } from '../support/showcasecache';
 import { compileTestWorld } from '../support/world';
 
 // #502: a `tower` building stacks a podium, `floors` shaft repeats and a crown on one footprint
@@ -38,7 +39,10 @@ const failsWith = (code: string) => (error: unknown) =>
   error.detail.code === code &&
   (error.detail.span?.start.line ?? 0) >= 1;
 
-const IMPORTS = MODULES.map((m) => `import "../structures/cbd/${m}.ashfox" as ${m};`).join('\n  ');
+const IMPORTS = [
+  ...MODULES.map((m) => `import "../structures/cbd/${m}.ashfox" as ${m};`),
+  'import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;',
+].join('\n  ');
 
 const world = (towerBody: string, size = 256): string =>
   `ashfox 1
@@ -50,6 +54,9 @@ world tower_probe {
     at = (0, 0);
     radius = 40;
     flatten { blend = 12; elevation = 24; }
+    palette = concrete_glass;
+    center = none;
+    dressing = low;
     buildings {
       tower spire_one { ${towerBody} }
     }
@@ -126,6 +133,9 @@ const testStubComposition = (): void => {
 };
 
 const readAsset = (logical: string): string | undefined => {
+  if (logical.startsWith('library/') && logical.endsWith('.ashfox')) {
+    return loadStdLibsCached().get(logical.slice('library/'.length, -'.ashfox'.length));
+  }
   const full = path.join(ASSETS, logical.replace(/^assets\//, ''));
   return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : undefined;
 };
@@ -160,11 +170,15 @@ const testAuthoredModules = (): void => {
 const testDesignCatalog = (): void => {
   const src = world(tower(20, 'cbd_curtain_shaft.bronze'));
   const unit = parseWorldSource(src, 'worlds/tower_probe.ashfox');
-  const { structures } = resolveWorldStructures(unit, 'worlds/tower_probe.ashfox', readAsset);
+  const { structures, trees } = resolveWorldStructures(
+    unit,
+    'worlds/tower_probe.ashfox',
+    readAsset,
+  );
   const bronze = structures.get('cbd_curtain_shaft.bronze');
   assert.equal(bronze?.id, 'cbd_curtain_shaft.bronze');
   assert.ok(bronze?.grid, 'design variants carry their evaluated grid');
-  const product = compileWorld(unit, { structures, file: 'worlds/tower_probe.ashfox' });
+  const product = compileWorld(unit, { structures, trees, file: 'worlds/tower_probe.ashfox' });
   const podium = towerPlacement(product);
   assert.equal(podium.stack?.[0]?.structure, 'cbd_curtain_shaft.bronze');
   assert.ok(product.structures?.['cbd_curtain_shaft.bronze'], 'variant ships in the catalog');
@@ -194,7 +208,11 @@ const testPlacementHeightLimit = (): void => {
 
 const testSubterraneanOriginY = (): void => {
   const unit = parseWorldSource(world(tower(2)), 'worlds/tower_probe.ashfox');
-  const { structures } = resolveWorldStructures(unit, 'worlds/tower_probe.ashfox', readAsset);
+  const { structures, trees } = resolveWorldStructures(
+    unit,
+    'worlds/tower_probe.ashfox',
+    readAsset,
+  );
   const basePodium = structures.get('cbd_podium_lobby')!;
   const baseShaft = structures.get('cbd_curtain_shaft')!;
   const baseCrown = structures.get('cbd_crown')!;
@@ -209,7 +227,7 @@ const testSubterraneanOriginY = (): void => {
       },
     ],
   ]);
-  const compiled = compileWorld(unit, { structures: withBasementPodium, file: 'w.ashfox' });
+  const compiled = compileWorld(unit, { structures: withBasementPodium, trees, file: 'w.ashfox' });
   assert.deepEqual(
     towerPlacement(compiled).stack!.map((l) => l.yOffset),
     [9, 14, 19],
@@ -220,7 +238,7 @@ const testSubterraneanOriginY = (): void => {
     ['cbd_curtain_shaft', { ...baseShaft, grid: { ...baseShaft.grid!, originY: -2 } }],
   ]);
   assert.throws(
-    () => compileWorld(unit, { structures: badShaft, file: 'w.ashfox' }),
+    () => compileWorld(unit, { structures: badShaft, trees, file: 'w.ashfox' }),
     failsWith('world.layout'),
     'shaft with originY < 0 fails closed',
   );
@@ -229,7 +247,7 @@ const testSubterraneanOriginY = (): void => {
     ['cbd_crown', { ...baseCrown, grid: { ...baseCrown.grid!, originY: -2 } }],
   ]);
   assert.throws(
-    () => compileWorld(unit, { structures: badCrown, file: 'w.ashfox' }),
+    () => compileWorld(unit, { structures: badCrown, trees, file: 'w.ashfox' }),
     failsWith('world.layout'),
     'crown with originY < 0 fails closed',
   );
@@ -245,9 +263,13 @@ const stampChunk = (product: WorldProduct, originX: number, originZ: number, n: 
 
 const testFortyFloorStampedEquivalenceAndDeterminism = (): void => {
   const unit = parseWorldSource(world(tower(40)), 'worlds/tower_probe.ashfox');
-  const { structures } = resolveWorldStructures(unit, 'worlds/tower_probe.ashfox', readAsset);
-  const a = compileWorld(unit, { structures, file: 'worlds/tower_probe.ashfox' });
-  const b = compileWorld(unit, { structures, file: 'worlds/tower_probe.ashfox' });
+  const { structures, trees } = resolveWorldStructures(
+    unit,
+    'worlds/tower_probe.ashfox',
+    readAsset,
+  );
+  const a = compileWorld(unit, { structures, trees, file: 'worlds/tower_probe.ashfox' });
+  const b = compileWorld(unit, { structures, trees, file: 'worlds/tower_probe.ashfox' });
   assert.equal(JSON.stringify(a.settlements), JSON.stringify(b.settlements), 'deterministic');
 
   const glbA = buildSingleChunkGlb(a, 1, 1, -32, -32, 0, 260, []);
@@ -291,8 +313,8 @@ const testCbdShowcaseChunkBudget = (): void => {
   assert.equal(Math.min(...floors), 20);
   assert.equal(Math.max(...floors), 40);
 
-  const { structures } = resolveWorldStructures(unit, 'worlds/cbd_towers.ashfox', readAsset);
-  const product = compileWorld(unit, { structures, file: 'worlds/cbd_towers.ashfox' });
+  const { structures, trees } = resolveWorldStructures(unit, 'worlds/cbd_towers.ashfox', readAsset);
+  const product = compileWorld(unit, { structures, trees, file: 'worlds/cbd_towers.ashfox' });
   const baseline: WorldProduct = {
     ...product,
     settlements: product.settlements.map((s) => ({
