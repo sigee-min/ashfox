@@ -1,6 +1,7 @@
 [
   "capture:forest",
   "capture:metro",
+  "capture:metro-night",
   "capture:model-sheet-encodes",
   "capture:tree",
   "cli:apps/cli/tests/integration/build.test.ts",
