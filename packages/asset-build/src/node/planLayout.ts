@@ -6,6 +6,7 @@ import {
   joinPackagePath,
   readDirectoryWorkspace,
   sliceWorkspace,
+  validateDirectoryModelGraph,
   type DeclaredAssetKind,
   type DirectoryFile,
   type DirectoryWorkspace,
@@ -107,6 +108,22 @@ export const buildSubConfigJson = (
     dropEmptyPackages: true,
     includeUndeclaredDeps: true,
   }).configJson;
+
+/** Validates a model entry's sliced workspace through the same sealed graph used by compilation. */
+export const validateModelEntryGraph = (
+  config: DirectoryWorkspace,
+  entry: WorkspaceEntrySelector,
+  ownerPath: string,
+  files: readonly DirectoryFile[],
+): void => {
+  const subConfigJson = buildSubConfigJson(
+    config,
+    entry,
+    ownerPath,
+    new Set(files.map((file) => file.path)),
+  );
+  validateDirectoryModelGraph(readDirectoryWorkspace(subConfigJson), files);
+};
 
 /** Narrows a workspace snapshot to one or more declared entry paths and their transitive closures. */
 export const narrowSnapshotToEntries = (

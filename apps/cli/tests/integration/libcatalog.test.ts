@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import type { WorkspacePackage } from '@ashfox/engine-core';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
@@ -16,31 +17,39 @@ const runCli = (args: string[], cwd = root) =>
     maxBuffer: 16 * 1024 * 1024,
   });
 
-const singleEntryWorkspaceJson = (name: string, ignore: readonly string[] = []): string =>
+const modelPackage = (modules: WorkspacePackage['manifest']['modules'] = []): WorkspacePackage => ({
+  name: 'models',
+  root: 'assets/models',
+  manifest: {
+    format: 'ashfox-package',
+    version: 1,
+    entries: [{ name: 'probe', path: 'probe.ashfox' }],
+    modules,
+    dependencies: [],
+  },
+});
+
+const workspaceJson = (
+  name: string,
+  packages: readonly WorkspacePackage[],
+  ignore: readonly string[] = [],
+): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
     version: 2,
     name,
-    packages: [
-      {
-        name: 'models',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: [{ name: 'probe', path: 'probe.ashfox' }],
-          modules: [],
-          dependencies: [],
-        },
-      },
-    ],
+    packages,
     include: ['assets/**/*.ashfox'],
     ignore,
     build: { directory: 'dist/build' },
     exports: [],
   });
 
-const assertGraphMismatch = (wsPath: string, cwd: string, code: string, file: string): void => {
+const singleEntryWorkspaceJson = (name: string, ignore: readonly string[] = []): string =>
+  workspaceJson(name, [modelPackage()], ignore);
+
+const assertDiagnosticParity = (wsPath: string, cwd: string, code: string, file?: string): void => {
+  const diagnostics = [];
   for (const args of [
     ['check', wsPath],
     ['library', 'std', 'catalog', '--workspace', wsPath, '--json'],
@@ -53,12 +62,25 @@ const assertGraphMismatch = (wsPath: string, cwd: string, code: string, file: st
     );
     const report = JSON.parse(res.stdout) as {
       ok: boolean;
-      diagnostics: readonly { code: string; file?: string }[];
+      diagnostics: readonly {
+        code: string;
+        file?: string;
+        message: string;
+        location?: { file: string; line: number; column: number };
+      }[];
     };
     assert.equal(report.ok, false);
     assert.equal(report.diagnostics[0]?.code, code);
     assert.equal(report.diagnostics[0]?.file, file);
+    if (code === 'source.budget') {
+      assert.equal(report.diagnostics[0]?.message, 'Workspace source budget exceeded');
+    }
+    if (code.startsWith('workspace.import.')) {
+      assert.equal(report.diagnostics[0]?.location?.file, file);
+    }
+    diagnostics.push(report.diagnostics);
   }
+  assert.deepEqual(diagnostics[1], diagnostics[0], 'catalog must preserve check diagnostics');
 };
 
 const testCatalogGraphValidation = (temp: string): void => {
@@ -69,7 +91,7 @@ const testCatalogGraphValidation = (temp: string): void => {
   const write = (rel: string, body: string) => fs.writeFileSync(path.join(dir, rel), body);
   // 1. Missing declared entry matches check with source.missing.
   fs.writeFileSync(wsPath, singleEntryWorkspaceJson('graph-invalid'));
-  assertGraphMismatch(wsPath, temp, 'source.missing', 'assets/models/probe.ashfox');
+  assertDiagnosticParity(wsPath, temp, 'source.missing', 'assets/models/probe.ashfox');
   // 2. Included undeclared import matches check with source.invalid.
   write(
     'assets/models/probe.ashfox',
@@ -79,7 +101,7 @@ const testCatalogGraphValidation = (temp: string): void => {
     'assets/models/extra.ashfox',
     'ashfox 1\nmodule extra {\n  import "std/model/rig/biped" as b;\n}\n',
   );
-  assertGraphMismatch(wsPath, temp, 'source.invalid', 'assets/models/extra.ashfox');
+  assertDiagnosticParity(wsPath, temp, 'source.invalid', 'assets/models/extra.ashfox');
   // 3. Ignored undeclared import matches check with source.import.
   fs.unlinkSync(path.join(dir, 'assets/models/extra.ashfox'));
   fs.writeFileSync(wsPath, singleEntryWorkspaceJson('graph-invalid', ['assets/ignored/**']));
@@ -91,13 +113,116 @@ const testCatalogGraphValidation = (temp: string): void => {
     'assets/ignored/secret.ashfox',
     'ashfox 1\nmodule secret {\n  import "std/model/rig/biped" as b;\n}\n',
   );
-  assertGraphMismatch(wsPath, temp, 'source.import', 'assets/models/probe.ashfox');
+  assertDiagnosticParity(wsPath, temp, 'source.import', 'assets/models/probe.ashfox');
+};
+
+const testCatalogInvalidEdges = (temp: string): void => {
+  const dir = path.join(temp, 'invalid-edges');
+  fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'assets/module'), { recursive: true });
+  const wsPath = path.join(dir, '.ashfoxworkspace');
+  const write = (rel: string, body: string) => fs.writeFileSync(path.join(dir, rel), body);
+  const modules = [
+    { subpath: './a', path: 'a.ashfox' },
+    { subpath: './b', path: 'b.ashfox' },
+  ];
+  fs.writeFileSync(wsPath, workspaceJson('invalid-edges', [modelPackage(modules)]));
+  write('assets/models/probe.ashfox', 'ashfox 1\nmodel probe { import "./a.ashfox" as a; }\n');
+  write('assets/models/a.ashfox', 'ashfox 1\nmodule a { import "./b.ashfox" as b; }\n');
+  write(
+    'assets/models/b.ashfox',
+    'ashfox 1\nmodule b { import "./a.ashfox" as a; import "std/model/rig/biped" as rig; }\n',
+  );
+  assertDiagnosticParity(wsPath, temp, 'workspace.import.cycle', 'assets/models/b.ashfox');
+
+  fs.unlinkSync(path.join(dir, 'assets/models/a.ashfox'));
+  fs.unlinkSync(path.join(dir, 'assets/models/b.ashfox'));
+  const shared: WorkspacePackage = {
+    name: 'shared',
+    root: 'assets/module',
+    manifest: {
+      format: 'ashfox-package',
+      version: 1,
+      entries: [],
+      modules: [{ subpath: './util', path: 'util.ashfox' }],
+      dependencies: [],
+    },
+  };
+  fs.writeFileSync(wsPath, workspaceJson('invalid-edges', [modelPackage(), shared]));
+  write('assets/models/probe.ashfox', 'ashfox 1\nmodel probe { import "shared/util" as util; }\n');
+  write(
+    'assets/module/util.ashfox',
+    'ashfox 1\nmodule util { import "std/model/rig/biped" as rig; }\n',
+  );
+  assertDiagnosticParity(
+    wsPath,
+    temp,
+    'workspace.import.undeclared_dependency',
+    'assets/models/probe.ashfox',
+  );
+  const models = modelPackage();
+  fs.writeFileSync(
+    wsPath,
+    workspaceJson('invalid-edges', [
+      { ...models, manifest: { ...models.manifest, dependencies: [{ name: 'shared' }] } },
+      shared,
+    ]),
+  );
+  const catalog = runCli(['library', 'std', 'catalog', '--workspace', wsPath, '--json'], temp);
+  assert.equal(catalog.status, 0, catalog.stderr || catalog.stdout.slice(0, 500));
+  const report = JSON.parse(catalog.stdout) as {
+    result: {
+      modules: readonly {
+        specifier: string;
+        usedBy: readonly { packageName: string; entryName: string }[];
+      }[];
+    };
+  };
+  const rig = report.result.modules.find((module) => module.specifier === 'std/model/rig/biped');
+  assert.deepEqual(
+    rig?.usedBy.map(({ packageName, entryName }) => ({ packageName, entryName })),
+    [{ packageName: 'models', entryName: 'probe' }],
+  );
+};
+
+const testEffectiveSourceBudget = (temp: string, kind: 'files' | 'bytes'): void => {
+  const dir = path.join(temp, `budget-${kind}`);
+  const stdDir = path.join(dir, 'library/std/model/anatomy');
+  fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
+  fs.mkdirSync(stdDir, { recursive: true });
+  const wsPath = path.join(dir, '.ashfoxworkspace');
+  fs.writeFileSync(wsPath, singleEntryWorkspaceJson(`budget-${kind}`));
+  // Only the model is scanned initially; the std override and its imports are injected.
+  const probe = 'ashfox 1\nmodel probe { import "std/model/anatomy/human_body" as body; }\n';
+  fs.writeFileSync(path.join(dir, 'assets/models/probe.ashfox'), probe + ' '.repeat(1024));
+  const leafCount = kind === 'files' ? 511 : 479;
+  const leaves = Array.from({ length: leafCount }, (_, i) => `m${i}`);
+  const rootSource = [
+    'ashfox 1\nmodule human_body {',
+    ...leaves.map((name) => `import "./${name}.ashfox" as ${name};`),
+    '}\n',
+  ].join('\n');
+  fs.writeFileSync(path.join(stdDir, 'human_body.ashfox'), rootSource);
+  // Keep the std directory itself under 8 MiB, but the combined set over it.
+  const leafSources = leaves.map((name) => ({ name, base: `ashfox 1\nmodule ${name} {}\n` }));
+  const baseBytes = leafSources.reduce((sum, { base }) => sum + Buffer.byteLength(base), 0);
+  let remaining = 8 * 1024 * 1024 - Buffer.byteLength(rootSource) - baseBytes - 512;
+  for (const { name, base } of leafSources) {
+    const padding = kind === 'bytes' ? Math.min(19000 - base.length, remaining) : 0;
+    remaining -= padding;
+    fs.writeFileSync(path.join(stdDir, `${name}.ashfox`), base + ' '.repeat(padding));
+  }
+  if (kind === 'bytes') assert.equal(remaining, 0);
+  assertDiagnosticParity(wsPath, temp, 'source.budget');
 };
 
 const main = (): void => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-libcatalog-'));
   try {
     testCatalogGraphValidation(temp);
+    testCatalogInvalidEdges(temp);
+    testEffectiveSourceBudget(temp, 'files');
+    testEffectiveSourceBudget(temp, 'bytes');
     process.stdout.write('libcatalog: catalog and check diagnostics match\n');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

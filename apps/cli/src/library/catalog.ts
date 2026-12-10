@@ -1,18 +1,22 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BuildFailure, readSnapshot, type Snapshot } from '@ashfox/asset-build';
+import {
+  BuildFailure,
+  readSnapshot,
+  validateDeclaredSnapshotFiles,
+  validateModelEntryGraph,
+  type Snapshot,
+} from '@ashfox/asset-build';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   collectEntryClosure,
   describeVirtualModule,
   inspectNativeSource,
-  isDirectorySource,
   isStdLibraryLogicalPath,
   joinPackagePath,
   listVirtualLibraries,
   validateWorkspaceLayout,
   virtualLibrarySpecifierFromPath,
-  type DirectoryFile,
   type DirectoryWorkspace,
   type NativeSourceMetadata,
   type VirtualModuleDescription,
@@ -61,49 +65,6 @@ const readWorkspaceSnapshot = (
   return { absWsPath, snapshot: readSnapshot(absWsPath) };
 };
 
-const validateSnapshotDeclaredFiles = (
-  config: DirectoryWorkspace,
-  files: readonly DirectoryFile[],
-): void => {
-  const declared = new Set(
-    config.packages.flatMap((pkg) =>
-      [...pkg.manifest.entries, ...pkg.manifest.modules].map((item) =>
-        joinPackagePath(pkg.root, item.path),
-      ),
-    ),
-  );
-  const seen = new Set<string>();
-  for (const file of files) {
-    const key = file.path.toLowerCase();
-    const valid =
-      !file.path.startsWith('/') &&
-      !seen.has(key) &&
-      (isStdLibraryLogicalPath(file.path) ||
-        (isDirectorySource(config, file.path) && declared.has(file.path)));
-    if (!valid) {
-      const message = `Undeclared, ignored or duplicate source: ${file.path}`;
-      throw new BuildFailure('source.invalid', message, 1, [
-        { severity: 'error', code: 'source.invalid', file: file.path, message },
-      ]);
-    }
-    seen.add(key);
-  }
-  const byPath = new Map(files.map((file) => [file.path, file]));
-  for (const declaredPath of declared) {
-    if (!byPath.has(declaredPath)) {
-      const message = `Missing source: ${declaredPath}`;
-      throw new BuildFailure('source.missing', message, 1, [
-        {
-          severity: 'error',
-          code: 'source.missing',
-          file: declaredPath,
-          message,
-        },
-      ]);
-    }
-  }
-};
-
 const resolveEntryClosure = (
   entryLogical: string,
   packages: DirectoryWorkspace['packages'],
@@ -126,8 +87,24 @@ const resolveEntryClosure = (
   return closure;
 };
 
+const assertAllSourcesReachable = (
+  snapshot: Snapshot,
+  closures: readonly ValidatedEntryClosure[],
+): void => {
+  const reachable = new Set<string>();
+  for (const item of closures) {
+    for (const logicalPath of item.closure) reachable.add(logicalPath);
+  }
+  const unreachable = snapshot.files.find((file) => !reachable.has(file.path));
+  if (!unreachable) return;
+  const message = `Workspace source "${unreachable.path}" is not reachable from any declared entry`;
+  throw new BuildFailure('source.unused', message, 1, [
+    { severity: 'error', code: 'source.unused', file: unreachable.path, message },
+  ]);
+};
+
 const resolveValidatedEntryClosures = (snapshot: Snapshot): readonly ValidatedEntryClosure[] => {
-  validateSnapshotDeclaredFiles(snapshot.config, snapshot.files);
+  const filesByPath = validateDeclaredSnapshotFiles(snapshot.config, snapshot.files);
   const entries = snapshot.config.packages.flatMap((pkg) =>
     pkg.manifest.entries.map((entry) => ({
       packageName: pkg.name,
@@ -165,23 +142,19 @@ const resolveValidatedEntryClosures = (snapshot: Snapshot): readonly ValidatedEn
       },
     ]);
   }
-  const reachable = new Set<string>();
-  const resolved = entries.map((item) => {
-    const closure = resolveEntryClosure(item.entryLogical, snapshot.config.packages, metaByPath);
-    for (const logicalPath of closure) reachable.add(logicalPath);
-    return { ...item, closure };
-  });
-  const unreachable = snapshot.files.find((file) => !reachable.has(file.path));
-  if (unreachable) {
-    const message = `Workspace source "${unreachable.path}" is not reachable from any declared entry`;
-    throw new BuildFailure('source.unused', message, 1, [
-      {
-        severity: 'error',
-        code: 'source.unused',
-        file: unreachable.path,
-        message,
-      },
-    ]);
+  const resolved = entries.map((item) => ({
+    ...item,
+    closure: resolveEntryClosure(item.entryLogical, snapshot.config.packages, metaByPath),
+  }));
+  assertAllSourcesReachable(snapshot, resolved);
+  for (const item of resolved) {
+    if (metaByPath.get(item.entryLogical)?.kind !== 'model') continue;
+    validateModelEntryGraph(
+      snapshot.config,
+      { packageName: item.packageName, entryName: item.entryName },
+      item.entryLogical,
+      item.closure.map((logicalPath) => filesByPath.get(logicalPath)!),
+    );
   }
   return resolved;
 };

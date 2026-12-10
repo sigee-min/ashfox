@@ -15,7 +15,11 @@ export { packGameSpriteAtlas } from './packs/game/spriteAtlas';
 export { packSharedWorldPropAtlas } from './packs/game/worldAtlas';
 export { parseSpriteNineSlice } from './bundle/delivery/sprite';
 export { compileWorldSettlementStructures, readStandalone } from './node/standalone';
-export { narrowSnapshotToEntries } from './node/planLayout';
+export {
+  narrowSnapshotToEntries,
+  validateDeclaredSnapshotFiles,
+  validateModelEntryGraph,
+} from './node/planLayout';
 export { readSingleSnapshot } from './node/snapshot';
 export { loadBundledStdLibrary } from './node/stdlib';
 
