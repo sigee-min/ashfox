@@ -9,6 +9,8 @@ import {
   computeWorldFogDensity,
   computeWorldSunParams,
   resolveWorldAtmoStage,
+  type ComputedWorldSunParams,
+  type ResolvedWorldAtmoStage,
 } from './worldAtmoMath';
 import type {
   AshfoxWorldAtmosphere,
@@ -386,8 +388,8 @@ export function createAshfoxWorldAtmosphere(
   const sunColor = new THREE.Color('#fff5e4');
   const fillColor = new THREE.Color();
   const neutralFill = new THREE.Color(0xffffff);
-  const nightSkyFill = new THREE.Color('#7492cc');
-  const nightBounceFill = new THREE.Color('#9c7448');
+  const nightSkyFill = new THREE.Color(tuning.nightSkyFillHex);
+  const nightBounceFill = new THREE.Color(tuning.nightBounceFillHex);
   let csm: ThreeCsm | null = null;
   let sunLight: THREE.DirectionalLight | null = null;
   let attached = false;
@@ -405,7 +407,7 @@ export function createAshfoxWorldAtmosphere(
   let worldSize = 0;
   let elapsed = 0;
   let sunIntensity = tuning.sunDayIntensity;
-  let nightness = 0;
+  let environmentIntensity = tuning.sceneEnvIntensity;
   const csmState: CsmThrottleState = {
     frame: 0,
     hasPos: false,
@@ -514,42 +516,39 @@ export function createAshfoxWorldAtmosphere(
     if (worldRoot && attached) prepareMeshes(worldRoot);
   };
 
-  const applyStage = (plain: AshfoxWorldTimeStage, weatherMult = 1): void => {
-    const resolved = resolveWorldAtmoStage(
-      { timeStages: [plain], defaultStage: plain.stage },
-      plain.stage,
-      tuning,
-    );
-    const sun = computeWorldSunParams(resolved, tuning);
-    sunDir.set(sun.sunDir[0], sun.sunDir[1], sun.sunDir[2]).normalize();
-    lightDir.set(sun.lightDir[0], sun.lightDir[1], sun.lightDir[2]).normalize();
+  const applyStageFill = (resolved: ResolvedWorldAtmoStage, sun: ComputedWorldSunParams): void => {
+    const nightness = 1 - sun.daylight;
+    const isNight = resolved.stage === 'night';
+    const twilightness = isNight ? 0 : nightness;
+    const fillRatio = isNight ? tuning.nightFillRatio : 1;
+    const hemiBoost = isNight ? tuning.nightHemiBoost : tuning.twilightHemiBoost;
     sunColor.set(sun.sunHex);
-    nightness = 1 - sun.daylight;
-    sunIntensity = sun.sunIntensity + 0.62 * nightness;
-    if (nightness > 0.01) sunColor.lerp(nightSkyFill, nightness * 0.25);
-    const u = skyMat.uniforms;
-    (u.uZenith!.value as THREE.Color).set(resolved.skyColor).multiplyScalar(0.94);
-    (u.uHorizon!.value as THREE.Color).set(resolved.horizonColor);
-    (u.uHaze!.value as THREE.Color).set(resolved.fogColor);
-    (u.uGround!.value as THREE.Color).copy(u.uHaze!.value as THREE.Color).multiplyScalar(0.55);
-    (u.uSunDir!.value as THREE.Vector3).copy(sunDir);
-    (u.uSunColor!.value as THREE.Color).copy(sunColor).multiplyScalar(0.2 + 0.8 * sun.daylight);
-    aerial.uAerialZenith.value.copy(u.uZenith!.value as THREE.Color);
-    aerial.uAerialHorizon.value.copy(u.uHorizon!.value as THREE.Color);
-    aerial.uAerialFog.value.copy(u.uHaze!.value as THREE.Color);
-    aerial.uAerialSunDir.value.copy(sunDir);
-    aerial.uAerialSunColor.value.copy(sunColor);
+    sunIntensity = (sun.sunIntensity + tuning.twilightKeyBoost * twilightness) * fillRatio;
+    if (nightness > tuning.nightKeyTintThreshold)
+      sunColor.lerp(nightSkyFill, nightness * tuning.nightKeyTintMix);
     hemi.color
-      .copy(u.uZenith!.value as THREE.Color)
+      .copy(skyMat.uniforms.uZenith!.value as THREE.Color)
       .lerp(neutralFill, tuning.hemiSkyMixWhite)
-      .lerp(fillColor.setRGB(...resolved.ambientRgb), sun.daylight * 0.65)
-      .lerp(nightSkyFill, nightness * 0.72);
+      .lerp(fillColor.setRGB(...resolved.ambientRgb), sun.daylight * tuning.hemiDayAmbientMix)
+      .lerp(nightSkyFill, nightness * tuning.nightHemiSkyMix);
     hemi.groundColor
       .set(tuning.hemiGroundCoolHex)
-      .lerp(fillColor.copy(aerial.uAerialFog.value).multiplyScalar(0.55), 0.45)
-      .lerp(fillColor.set(tuning.hemiGroundWarmHex).lerp(neutralFill, 0.35), sun.daylight)
-      .lerp(nightBounceFill, nightness * 0.78);
-    hemi.intensity = sun.hemiIntensity * (1 + 0.2 * sun.daylight + 2.35 * nightness);
+      .lerp(
+        fillColor.copy(aerial.uAerialFog.value).multiplyScalar(tuning.skyGroundScale),
+        tuning.hemiGroundFogMix,
+      )
+      .lerp(
+        fillColor.set(tuning.hemiGroundWarmHex).lerp(neutralFill, tuning.hemiGroundWarmWhiteMix),
+        sun.daylight,
+      )
+      .lerp(nightBounceFill, nightness * tuning.nightHemiBounceMix);
+    hemi.intensity =
+      sun.hemiIntensity *
+      (1 + tuning.hemiDayBoost * sun.daylight + hemiBoost * nightness) *
+      fillRatio;
+    environmentIntensity =
+      tuning.sceneEnvIntensity * (1 + tuning.twilightEnvBoost * twilightness) * fillRatio;
+    if (attached && enabled && envRT) scene.environmentIntensity = environmentIntensity;
     if (csm) {
       csm.lightDirection.copy(lightDir).negate();
       csm.lights.forEach((l, idx) => {
@@ -560,6 +559,34 @@ export function createAshfoxWorldAtmosphere(
       csmState.hasPos = false;
     }
     if (sunLight) ensureUnshadowedSun();
+  };
+
+  const applyStage = (plain: AshfoxWorldTimeStage, weatherMult = 1): void => {
+    const resolved = resolveWorldAtmoStage(
+      { timeStages: [plain], defaultStage: plain.stage },
+      plain.stage,
+      tuning,
+    );
+    const sun = computeWorldSunParams(resolved, tuning);
+    sunDir.set(sun.sunDir[0], sun.sunDir[1], sun.sunDir[2]).normalize();
+    lightDir.set(sun.lightDir[0], sun.lightDir[1], sun.lightDir[2]).normalize();
+    const u = skyMat.uniforms;
+    (u.uZenith!.value as THREE.Color).set(resolved.skyColor).multiplyScalar(tuning.skyZenithScale);
+    (u.uHorizon!.value as THREE.Color).set(resolved.horizonColor);
+    (u.uHaze!.value as THREE.Color).set(resolved.fogColor);
+    (u.uGround!.value as THREE.Color)
+      .copy(u.uHaze!.value as THREE.Color)
+      .multiplyScalar(tuning.skyGroundScale);
+    aerial.uAerialZenith.value.copy(u.uZenith!.value as THREE.Color);
+    aerial.uAerialHorizon.value.copy(u.uHorizon!.value as THREE.Color);
+    aerial.uAerialFog.value.copy(u.uHaze!.value as THREE.Color);
+    aerial.uAerialSunDir.value.copy(sunDir);
+    applyStageFill(resolved, sun);
+    (u.uSunDir!.value as THREE.Vector3).copy(sunDir);
+    (u.uSunColor!.value as THREE.Color)
+      .copy(sunColor)
+      .multiplyScalar(tuning.skyNightSunScale + (1 - tuning.skyNightSunScale) * sun.daylight);
+    aerial.uAerialSunColor.value.copy(sunColor);
     const metaProfile = (
       worldRoot?.userData as { worldMeta?: { worldState?: AshfoxWorldStateMeta } } | undefined
     )?.worldMeta?.worldState?.atmosphereProfile;
@@ -597,7 +624,7 @@ export function createAshfoxWorldAtmosphere(
       }
       if (envRT) {
         scene.environment = envRT.texture;
-        scene.environmentIntensity = tuning.sceneEnvIntensity * (1 + 0.4 * nightness);
+        scene.environmentIntensity = environmentIntensity;
       }
       scene.background = null;
       scene.fog = fog;

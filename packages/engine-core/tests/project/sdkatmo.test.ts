@@ -13,6 +13,10 @@ import {
 } from '../../src/exports/worldSdk';
 import { formatShaderFloat } from '../../src/settings';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
+import type {
+  AshfoxWorldAtmosphere,
+  AshfoxWorldTimeStage,
+} from '../../../../library/sdk/three/core/worldTypes';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -135,17 +139,7 @@ const run = async (): Promise<void> => {
     repoRequire,
     mod,
   );
-  const createAtmo = mod.exports.createAshfoxWorldAtmosphere as (
-    scene: THREE.Scene,
-    renderer?: Record<string, unknown>,
-  ) => {
-    attach(root: THREE.Object3D, camera?: THREE.Camera): void;
-    detach(): void;
-    setEnabled(next: boolean): boolean;
-    update(camera?: THREE.Camera, delta?: number): void;
-    getWaterEnv(): { fogDensity: number; sunDir: THREE.Vector3 };
-    dispose(): void;
-  };
+  const createAtmo = mod.exports.createAshfoxWorldAtmosphere as CreateAtmo;
   const scene = new THREE.Scene();
   const root = new THREE.Group();
   root.userData.worldMeta = {
@@ -219,12 +213,109 @@ const run = async (): Promise<void> => {
     );
     noShadowAtmo.dispose();
     assert.equal(scene.getObjectByName('ashfoxWorldSunLight'), undefined);
+    verifyNightFill(createAtmo);
   } finally {
     THREE.PMREMGenerator.prototype.fromScene = origFromScene;
   }
   origEnv.dispose();
   verifyCloudShadeMix(mod.exports);
   await verifyDisableAtmosphereOpt(mod.exports);
+};
+
+type CreateAtmo = (
+  scene: THREE.Scene,
+  renderer?: Record<string, unknown>,
+  options?: { tuning?: typeof WORLD_ATMO_TUNING },
+) => AshfoxWorldAtmosphere;
+
+const NOON: AshfoxWorldTimeStage = {
+  stage: 'noon',
+  sunElevationDeg: 52,
+  sunAzimuthDeg: 210,
+  skyColor: '#4880ca',
+  horizonColor: '#cfe4f7',
+  fogColor: '#cfe4f7',
+  fogDensity: 0.0012,
+  ambientRgb: [0.88, 0.91, 0.96],
+};
+
+const NIGHT: AshfoxWorldTimeStage = {
+  stage: 'night',
+  sunElevationDeg: -14,
+  sunAzimuthDeg: 315,
+  skyColor: '#12182b',
+  horizonColor: '#243052',
+  fogColor: '#1d2642',
+  fogDensity: 0.0028,
+  ambientRgb: [0.24, 0.3, 0.46],
+};
+
+const readStageFill = (scene: THREE.Scene, keyCount: number) => {
+  const hemi = scene.getObjectByName('ashfoxWorldSkyFill');
+  assert.ok(hemi instanceof THREE.HemisphereLight);
+  const keys: number[] = [];
+  scene.traverse((obj) => {
+    if (
+      'isDirectionalLight' in obj &&
+      obj.isDirectionalLight === true &&
+      'intensity' in obj &&
+      typeof obj.intensity === 'number'
+    )
+      keys.push(obj.intensity);
+  });
+  assert.equal(keys.length, keyCount);
+  return {
+    hemi: hemi.intensity,
+    keys,
+    env: scene.environmentIntensity,
+  };
+};
+
+/** Exercise the real generated applyStage through both key-light paths and a zero-fill override. */
+const verifyNightFill = (createAtmo: CreateAtmo): void => {
+  for (const shadowed of [true, false]) {
+    for (const ratio of [WORLD_ATMO_TUNING.nightFillRatio, 0]) {
+      const scene = new THREE.Scene();
+      const root = new THREE.Group();
+      root.userData.worldMeta = {
+        size: 256,
+        worldState: { defaultStage: 'noon', timeStages: [NOON, NIGHT] },
+      };
+      scene.add(root);
+      const atmo = createAtmo(
+        scene,
+        {
+          shadowMap: { enabled: shadowed },
+          setClearColor: () => undefined,
+        },
+        { tuning: { ...WORLD_ATMO_TUNING, nightFillRatio: ratio } },
+      );
+      try {
+        atmo.attach(root, new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000));
+        assert.equal(atmo.setEnabled(true), true);
+        const count = shadowed ? WORLD_ATMO_TUNING.csmCascades : 1;
+        const day = readStageFill(scene, count);
+        assert.ok(day.hemi > 0 && day.keys.every((key) => key > 0));
+        atmo.setStage(NIGHT);
+        const night = readStageFill(scene, count);
+        assert.ok(night.hemi <= day.hemi * ratio, 'night hemisphere fill exceeds tuned ratio');
+        assert.ok(
+          night.keys.every((key, i) => key <= day.keys[i]! * ratio),
+          'night key fill exceeds tuned ratio',
+        );
+        assert.equal(
+          night.env,
+          day.env * ratio,
+          'night environment fill must update even without rebaking',
+        );
+        if (ratio > 0) assert.ok(night.hemi > 0 && night.keys.every((key) => key > 0));
+        assert.equal(atmo.resetStage(), true);
+        assert.deepEqual(readStageFill(scene, count), day, 'reset must restore noon fill');
+      } finally {
+        atmo.dispose();
+      }
+    }
+  }
 };
 
 const verifyCloudShadeMix = (exportsObj: Record<string, unknown>): void => {

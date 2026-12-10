@@ -35,6 +35,29 @@ export interface AtmoTuningSpec {
   readonly sunNightIntensity: number;
   readonly hemiDayIntensity: number;
   readonly hemiNightIntensity: number;
+  readonly nightFillRatio: number;
+  readonly twilightKeyBoost: number;
+  readonly hemiDayBoost: number;
+  readonly twilightHemiBoost: number;
+  readonly nightHemiBoost: number;
+  readonly twilightEnvBoost: number;
+  readonly outdoorLightGain: number;
+  readonly outdoorNightLevel: number;
+  readonly outdoorUrbanNightLevel: number;
+  readonly outdoorGoldenHourLevel: number;
+  readonly outdoorDawnLevel: number;
+  readonly nightSkyFillHex: string;
+  readonly nightBounceFillHex: string;
+  readonly nightKeyTintMix: number;
+  readonly nightKeyTintThreshold: number;
+  readonly nightHemiSkyMix: number;
+  readonly nightHemiBounceMix: number;
+  readonly hemiDayAmbientMix: number;
+  readonly hemiGroundFogMix: number;
+  readonly hemiGroundWarmWhiteMix: number;
+  readonly skyZenithScale: number;
+  readonly skyGroundScale: number;
+  readonly skyNightSunScale: number;
   readonly hemiSkyMixWhite: number;
   readonly hemiGroundCoolHex: string;
   readonly hemiGroundWarmHex: string;
@@ -105,6 +128,32 @@ export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   sunNightIntensity: 0.48,
   hemiDayIntensity: 0.92,
   hemiNightIntensity: 0.42,
+  // Night uses a reduced key, hemisphere and environment fill. Twilight keeps its lift.
+  nightFillRatio: 0.72,
+  twilightKeyBoost: 0.62,
+  hemiDayBoost: 0.2,
+  twilightHemiBoost: 2.35,
+  nightHemiBoost: 0.65,
+  twilightEnvBoost: 0.4,
+  // Local point lights provide night street readability. Dense village pools need less gain
+  // than the wider urban streets; keep the latter's existing intensity.
+  outdoorLightGain: 1.15,
+  outdoorNightLevel: 0.45,
+  outdoorUrbanNightLevel: 1,
+  outdoorGoldenHourLevel: 0.62,
+  outdoorDawnLevel: 0.18,
+  nightSkyFillHex: '#7492cc',
+  nightBounceFillHex: '#9c7448',
+  nightKeyTintMix: 0.25,
+  nightKeyTintThreshold: 0.01,
+  nightHemiSkyMix: 0.72,
+  nightHemiBounceMix: 0.78,
+  hemiDayAmbientMix: 0.65,
+  hemiGroundFogMix: 0.45,
+  hemiGroundWarmWhiteMix: 0.35,
+  skyZenithScale: 0.94,
+  skyGroundScale: 0.55,
+  skyNightSunScale: 0.2,
   hemiSkyMixWhite: 0.36,
   hemiGroundCoolHex: '#48566a',
   hemiGroundWarmHex: '#564b3c',
