@@ -129,8 +129,12 @@ try {
   assert.equal(effective.audit.maxBlockColors, DEFAULT_ASHFOX_SETTINGS.audit.maxBlockColors);
 
   const worldCliMerged = resolveCliSettings(
-    { ASHFOX_WORLD_FLORA_DENSITY: '1.5', ASHFOX_WORLD_AO_STRENGTH: '0.4' },
-    ['world.floraDensity=0', 'world.village.dressing=low'],
+    {
+      ASHFOX_WORLD_FLORA_DENSITY: '1.5',
+      ASHFOX_WORLD_AO_STRENGTH: '0.4',
+      ASHFOX_WORLD_VILLAGE_DRESSING: 'medium',
+    },
+    ['world.floraDensity=0', 'world.village.dressing=high', 'world.village.dressing=low'],
     { world: { aoStrength: 0.8 } },
   );
   assert.deepEqual(worldCliMerged.world, {
@@ -211,6 +215,28 @@ try {
   const buildBadSet = runCli(['build', sprite, '--json', '--set', 'blocks.maxColors=99']);
   assert.equal(buildBadSet.status, 2);
   assert.equal(JSON.parse(buildBadSet.stdout).diagnostics[0].code, 'cli.settings');
+
+  const branch = 'world.village=low';
+  const leaf = 'world.village.dressing=high';
+  for (const [first, second, offendingKey] of [
+    [branch, leaf, 'world.village'],
+    [leaf, branch, 'world.village'],
+    ['blocks.maxColors=99', 'blocks.maxColors=8', '/blocks/maxColors'],
+  ] as const) {
+    const result = runCli([
+      'build',
+      path.join(temp, 'missing.ashfox'),
+      '--json',
+      '--set',
+      first,
+      '--set',
+      second,
+    ]);
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    const [diagnostic] = JSON.parse(result.stdout).diagnostics;
+    assert.equal(diagnostic.code, 'cli.settings');
+    assert.ok(diagnostic.message.includes(offendingKey), diagnostic.message);
+  }
 
   const buildMissingSet = runCli(['build', sprite, '--json', '--set']);
   assert.equal(buildMissingSet.status, 2);
