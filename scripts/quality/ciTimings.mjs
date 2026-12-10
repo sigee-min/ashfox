@@ -19,11 +19,27 @@ const USAGE = [
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
-export const readShardTimings = (dir) =>
-  (existsSync(dir) ? readdirSync(dir, { recursive: true }) : [])
-    .filter((name) => String(name).endsWith('.json'))
+// A failed-jobs rerun replaces only some shards. Read the newest attempt for each shard.
+export const readShardTimings = (dir) => {
+  if (!existsSync(dir)) return [];
+  const newest = new Map();
+  const superseded = new Set();
+  for (const name of readdirSync(dir)) {
+    const match = /^timings-tests-(\d+)-a(\d+)$/.exec(name);
+    if (!match) continue;
+    const previous = newest.get(match[1]);
+    const attempt = Number(match[2]);
+    if (previous && previous.attempt > attempt) superseded.add(name);
+    else {
+      if (previous) superseded.add(previous.name);
+      newest.set(match[1], { name, attempt });
+    }
+  }
+  return readdirSync(dir, { recursive: true })
+    .filter((name) => name.endsWith('.json') && !superseded.has(name.split(path.sep)[0]))
     .sort()
-    .map((name) => readJson(path.join(dir, String(name))));
+    .map((name) => readJson(path.join(dir, name)));
+};
 
 /** Units over budget in one shard record: `blocked` fails the job, `slow` only warns. */
 export const budgetViolations = (record, budget = UNIT_BUDGET_MS) => {

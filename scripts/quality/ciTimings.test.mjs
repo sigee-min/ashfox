@@ -40,7 +40,7 @@ const repo = path.resolve(import.meta.dirname, '..', '..');
 assert.equal(weight(path.join(repo, 'b.test.ts')), 30);
 assert.equal(weight(path.join(repo, 'new.test.ts')), 20);
 assert.throws(() => timingWeight('missing', fixture), /missing suite/);
-assert.equal(poolSize(''), os.availableParallelism());
+assert.equal(poolSize('', 64 * 1024 ** 3), os.availableParallelism());
 assert.equal(poolSize('3'), 3);
 assert.throws(() => poolSize('0'), /Invalid --jobs/);
 
@@ -141,12 +141,15 @@ try {
   ];
   const budgetDir = path.join(dir, 'budget');
   const nested = budgetRecords.map((record, index) => {
-    const shardDir = path.join(budgetDir, `ci-timings-${record.slot}`);
+    const shardDir = path.join(budgetDir, `timings-tests-${index + 1}-a10`);
     mkdirSync(shardDir, { recursive: true });
     const file = path.join(shardDir, `shard-${index}.json`);
     writeFileSync(file, JSON.stringify(record));
     return file;
   });
+  const superseded = path.join(budgetDir, 'timings-tests-1-a2');
+  mkdirSync(superseded);
+  writeFileSync(path.join(superseded, 'old.json'), JSON.stringify({ slot: 'old' }));
   const verdict = (recs) => {
     const lines = [];
     let error = '';

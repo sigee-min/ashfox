@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +59,43 @@ const runPhase = ({ slot, args, env }) =>
     });
   });
 
+// Sample the whole shard process tree, including concurrent workers and their renderers.
+const shardRssKiB = () => {
+  const sample = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,rss='], { encoding: 'utf8' });
+  if (sample.status !== 0) return 0;
+  const children = new Map();
+  for (const row of sample.stdout.trim().split('\n')) {
+    const [pid, parent, rss] = row.trim().split(/\s+/).map(Number);
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push({ pid, rss });
+  }
+  const pending = [...(children.get(process.pid) ?? [])];
+  let total = Math.ceil(process.memoryUsage.rss() / 1024);
+  while (pending.length) {
+    const { pid, rss } = pending.pop();
+    if (pid === sample.pid) continue;
+    total += rss;
+    pending.push(...(children.get(pid) ?? []));
+  }
+  return total;
+};
+
+const runPhases = async (phases, shard) => {
+  let peak = shardRssKiB();
+  const timer = setInterval(() => {
+    peak = Math.max(peak, shardRssKiB());
+  }, 1000);
+  const results = [];
+  try {
+    for (const phase of phases) results.push(await runPhase(phase));
+  } finally {
+    clearInterval(timer);
+    const rss = peak ? `${Math.ceil(peak / 1024)} MiB` : 'unavailable';
+    console.log(`tests (${shard}) sampled peak RSS: ${rss} (process tree, 1 s interval)`);
+  }
+  return results;
+};
+
 const parseArgs = (argv) => {
   const options = { plan: '', job: 0, timingsDir: '' };
   for (let i = 0; i < argv.length; i += 1) {
@@ -94,10 +131,8 @@ const main = async () => {
     );
   }
   // Every phase runs even after a failure, so one red run reports each failing unit.
-  const results = [];
-  for (const phase of jobPhases(job, options.job, options.timingsDir, listDir, fixtureDir)) {
-    results.push(await runPhase(phase));
-  }
+  const phases = jobPhases(job, options.job, options.timingsDir, listDir, fixtureDir);
+  const results = await runPhases(phases, options.job);
   for (const result of results) {
     console.log(`${result.ok ? 'ok  ' : 'FAIL'} ${result.slot} (${result.detail})`);
   }

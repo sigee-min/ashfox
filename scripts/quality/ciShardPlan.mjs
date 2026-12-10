@@ -10,31 +10,42 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import discovery from '../tests/discovery.js';
+import shared from '../shared/index.js';
 import unitTimings from '../tests/unitTimings.js';
+import { assertWorkflowGuards, jobBlocks } from './ciWorkflow.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WORKFLOW_PATH = '.github/workflows/ci.yml';
 
 /**
- * Single source of the PR CI shape (#516 amendment): four plain `tests (k)` jobs, each on a
- * 4-vCPU runner, and a hard cap of 12 expanded jobs per workflow run. Test units are packed
- * into the four jobs by LPT over the measured timing manifest; the packed spread must stay
- * within `maxSpreadPercent`.
+ * Single source of the PR CI shape (#641): seven plain `tests (k)` jobs, each on a 4-vCPU
+ * runner, inside exactly 12 check records per workflow run. Test units are packed into the
+ * seven jobs by placing volatile units round-robin, then LPT over the measured timing
+ * manifest; the packed spread must stay within `maxSpreadPercent`.
  */
 export const CI_PLAN = Object.freeze({
-  testJobs: 4,
+  testJobs: 7,
   runnerCpus: 4,
-  jobCap: 12,
   maxSpreadPercent: 15,
 });
+
+/** Every check record a run lists, in workflow order; the control steps live inside these. */
+export const CHECK_RECORDS = Object.freeze([
+  'review-reset',
+  'prepare',
+  'static',
+  'products',
+  ...Array.from({ length: CI_PLAN.testJobs }, (_, index) => `tests (${index + 1})`),
+  'quality',
+]);
 
 const CAPTURE_GROUPS_PATH = 'apps/cli/tests/integration/captureGroups.json';
 const CAPTURE_DIR = 'apps/cli/tests/integration';
 const CLI_RUNNER_PATH = 'apps/cli/run.js';
+const VOLATILE_UNITS_PATH = 'config/ci-test-volatile.json';
 
 /** Quality jobs a required gate may accept as `skipped`, keyed by the track that skips them. */
-const QUALITY_TRACK_JOBS = Object.freeze({ products: ['products'], site: ['site'] });
+const QUALITY_TRACK_JOBS = Object.freeze({ products: ['products'] });
 
 /** `{ group: file }` from the capture group map; each group runs one capture file. */
 export const readCaptureGroups = (root = ROOT) =>
@@ -46,6 +57,19 @@ export const readPoolSubjects = (root = ROOT) => {
   const match = /POOL_SUBJECT_TESTS = new Set\(\[([^\]]+)\]\)/.exec(source);
   if (!match) throw new Error(`${CLI_RUNNER_PATH} must declare POOL_SUBJECT_TESTS`);
   return new Set([...match[1].matchAll(/'([^']+)'/g)].map((entry) => entry[1]));
+};
+
+/** Planner unit keys flagged for variance isolation by measured CI runs. */
+export const readVolatileUnits = (root = ROOT) => {
+  const keys = JSON.parse(readFileSync(path.join(root, VOLATILE_UNITS_PATH), 'utf8'));
+  if (
+    !Array.isArray(keys) ||
+    keys.some((key) => typeof key !== 'string' || !/^(engine|cli|capture):.+$/.test(key)) ||
+    new Set(keys).size !== keys.length
+  ) {
+    throw new Error(`${VOLATILE_UNITS_PATH}: expected unique kind:id unit keys`);
+  }
+  return new Set(keys);
 };
 
 /** Job ids the `quality` gate may accept as skipped for these flags. */
@@ -124,87 +148,116 @@ export const spreadPercent = (loads) => {
 
 const TRACK_OF_KIND = Object.freeze({ engine: 'engine', cli: 'cli', capture: 'cli' });
 
-/** LPT-packs the units of the affected tracks into the fixed `tests (k)` jobs. */
-export const packTestJobs = (units, flags, plan = CI_PLAN) => {
-  const selected = units.filter((unit) => flags[TRACK_OF_KIND[unit.kind]]);
-  return discovery
-    .packByWeight(
-      selected,
-      plan.testJobs,
-      (unit) => unit.cost,
-      (unit) => unit.exclusive,
-      (unit) => `${unit.kind}:${unit.id}`,
-    )
-    .map(({ load, items }) => {
-      const job = { load: Math.round(load), engine: [], cli: [], capture: [] };
-      for (const unit of items) job[unit.kind].push(unit.id);
-      for (const kind of ['engine', 'cli', 'capture']) job[kind].sort();
-      return job;
+const unitKey = (unit) => `${unit.kind}:${unit.id}`;
+
+const assertKnownVolatile = (units, volatileUnits) => {
+  const known = new Set(units.map(unitKey));
+  const unknown = [...volatileUnits].filter((key) => !known.has(key));
+  if (unknown.length)
+    throw new Error(`${VOLATILE_UNITS_PATH}: unknown units [${unknown.join(', ')}]`);
+};
+
+const addToBucket = (bucket, { unit, weight }, total) => {
+  if (!bucket || (unit.exclusive && bucket.exclusive)) {
+    throw new Error(`Cannot place exclusive test unit ${unitKey(unit)} over ${total} shards.`);
+  }
+  bucket.load += weight;
+  bucket.items.push(unit);
+  if (unit.exclusive) bucket.exclusive = true;
+};
+
+const packFlagged = (buckets, flagged) => {
+  const total = buckets.length;
+  // Each weight-ordered round owns one slot per shard. If an exclusive unit's
+  // slot already holds an exclusive from an earlier round, swap with a free
+  // non-exclusive or empty slot in this round, preserving the per-shard cap.
+  for (let start = 0; start < flagged.length; start += total) {
+    const round = flagged.slice(start, start + total);
+    const targets = [...buckets];
+    round.forEach(({ unit }, rank) => {
+      if (!unit.exclusive || !targets[rank].exclusive) return;
+      const alternate = targets.findIndex(
+        (bucket, index) => !bucket.exclusive && !round[index]?.unit.exclusive,
+      );
+      // If no slot is eligible, addToBucket fails closed below.
+      if (alternate !== -1) {
+        [targets[rank], targets[alternate]] = [targets[alternate], targets[rank]];
+      }
     });
+    round.forEach((entry, rank) => addToBucket(targets[rank], entry, total));
+  }
 };
 
-/**
- * The spare 12th slot is earned only when one unit alone sets the packed critical path, so
- * splitting that unit lowers it; otherwise a fifth test job would only add a runner.
- */
-export const evaluateSpareSlot = (units, jobs) => {
-  const criticalPath = Math.max(...jobs.map((job) => job.load));
-  const largest = units.reduce((top, unit) => (unit.cost > top.cost ? unit : top), units[0]);
-  const gains = largest.cost >= criticalPath;
-  return {
-    used: false,
-    gains,
-    criticalPathMs: criticalPath,
-    largestUnit: `${largest.kind}:${largest.id}`,
-    largestUnitMs: Math.round(largest.cost),
-  };
+const packConstrained = (units, volatileUnits, total) => {
+  if (!Number.isInteger(total) || total < 1) throw new Error('Expected at least one test shard.');
+  const buckets = Array.from({ length: total }, () => ({ load: 0, items: [], exclusive: false }));
+  const ordered = units
+    .map((unit) => ({ unit, weight: Math.max(1, unit.cost) }))
+    .sort((a, b) => b.weight - a.weight || shared.compareText(unitKey(a.unit), unitKey(b.unit)));
+  const flagged = ordered.filter(({ unit }) => volatileUnits.has(unitKey(unit)));
+  packFlagged(buckets, flagged);
+  for (const entry of ordered) {
+    if (volatileUnits.has(unitKey(entry.unit))) continue;
+    const candidates = entry.unit.exclusive
+      ? buckets.filter((bucket) => !bucket.exclusive)
+      : buckets;
+    const target = candidates.reduce(
+      (best, bucket) => (!best || bucket.load < best.load ? bucket : best),
+      undefined,
+    );
+    addToBucket(target, entry, total);
+  }
+  return buckets;
 };
 
-const jobBlocks = (workflow) => {
-  const body = workflow.slice(workflow.search(/^jobs:\n/m));
-  const headers = [...body.matchAll(/^ {2}([A-Za-z0-9_-]+):\n/gm)];
-  return headers.map((header, index) => ({
-    id: header[1],
-    text: body.slice(header.index, headers[index + 1]?.index ?? body.length),
-  }));
+/** Round-robin the volatile units first, then LPT-pack the affected tracks. */
+export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN) => {
+  assertKnownVolatile(units, volatileUnits);
+  const selected = units.filter((unit) => flags[TRACK_OF_KIND[unit.kind]]);
+  return packConstrained(selected, volatileUnits, plan.testJobs).map(({ load, items }) => {
+    const job = { load: Math.round(load), engine: [], cli: [], capture: [] };
+    for (const unit of items) job[unit.kind].push(unit.id);
+    for (const kind of ['engine', 'cli', 'capture']) job[kind].sort();
+    return job;
+  });
 };
 
-const matrixSize = (id, text) => {
-  if (!/^ {4}strategy:/m.test(text)) return 1;
+const matrixValues = (id, text) => {
+  if (!/^ {4}strategy:/m.test(text)) return null;
   const inline = /^ {6}matrix:\n {8}[A-Za-z0-9_-]+: \[([^\]]*)\]\n/m.exec(text);
   if (!inline) {
-    throw new Error(`${WORKFLOW_PATH} ${id}: the job-count guard expands only inline matrices`);
+    throw new Error(`${WORKFLOW_PATH} ${id}: the check-record guard expands only inline matrices`);
   }
-  return inline[1].split(',').filter((item) => item.trim()).length;
+  return inline[1]
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
 };
 
 /**
- * Check records each event's run exposes, with matrices expanded, exactly as GitHub reports
- * them: a job whose `if` excludes the event still records a skipped check, so every job counts
- * on every event (run 48506211446 listed the main-only `ci-timings` on a PR).
+ * Check records each run exposes, with matrices expanded, exactly as GitHub reports them: a job
+ * whose `if` excludes the event still records a skipped check, so every job counts on every
+ * event (run 48506211446 listed the main-only `ci-timings` on a PR).
  */
-export const countWorkflowJobs = (workflow) => {
-  const jobs = jobBlocks(workflow).map(({ id, text }) => ({ id, size: matrixSize(id, text) }));
-  const total = jobs.reduce((sum, job) => sum + job.size, 0);
-  return { counts: { pull_request: total, push: total }, jobs };
-};
+export const workflowCheckRecords = (workflow) =>
+  jobBlocks(workflow).flatMap(({ id, text }) => {
+    const values = matrixValues(id, text);
+    return values ? values.map((value) => `${id} (${value})`) : [id];
+  });
 
-/** Fails CI when any event's expanded run exceeds the cap or the test matrix drifts. */
-export const assertJobCap = (workflow, plan = CI_PLAN) => {
+/** Fails CI unless the workflow lists exactly `CHECK_RECORDS` on every event. */
+export const assertCheckRecords = (workflow, expected = CHECK_RECORDS) => {
   if (/^ {4}uses: \.\/\.github\/workflows\//m.test(workflow)) {
     throw new Error(`${WORKFLOW_PATH}: reusable-workflow test jobs are retired`);
   }
-  const { counts, jobs } = countWorkflowJobs(workflow);
-  const tests = jobs.find((job) => job.id === 'tests');
-  if (!tests || tests.size !== plan.testJobs) {
-    throw new Error(`${WORKFLOW_PATH}: tests must expand to ${plan.testJobs} jobs`);
+  const records = workflowCheckRecords(workflow);
+  if (records.join('|') !== expected.join('|')) {
+    throw new Error(
+      `${WORKFLOW_PATH}: check records [${records.join(', ')}] must be exactly ` +
+        `[${expected.join(', ')}] (${expected.length} records)`,
+    );
   }
-  for (const [event, count] of Object.entries(counts)) {
-    if (count > plan.jobCap) {
-      throw new Error(`${WORKFLOW_PATH}: ${count} jobs on ${event} exceed the cap ${plan.jobCap}`);
-    }
-  }
-  return counts;
+  return records;
 };
 
 const runList = (runner, args, env = {}) => {
@@ -310,6 +363,7 @@ export const formatPlanOutput = (flags, jobs) => {
     (job, index) =>
       `test_${index + 1}_run=${job.engine.length + job.cli.length + job.capture.length > 0}`,
   );
+  lines.push(`test_count=${jobs.length}`);
   lines.push(`quality_skippable=${JSON.stringify(qualitySkippableJobs(flags))}`);
   return `${lines.join('\n')}\n`;
 };
@@ -344,7 +398,9 @@ const parseArgs = (argv) => {
 const main = () => {
   const options = parseArgs(process.argv.slice(2));
   const flags = parseFlags(options.flags);
-  const counts = assertJobCap(readFileSync(path.join(ROOT, WORKFLOW_PATH), 'utf8'));
+  const workflow = readFileSync(path.join(ROOT, WORKFLOW_PATH), 'utf8');
+  const records = assertCheckRecords(workflow);
+  const families = assertWorkflowGuards(workflow);
   const captureGroups = readCaptureGroups();
   const lists = discoverUnits(captureGroups);
   const units = buildTestUnits(
@@ -355,28 +411,26 @@ const main = () => {
     captureGroups,
     readPoolSubjects(),
   );
-  const full = packTestJobs(units, ALL_FLAGS);
+  const volatileUnits = readVolatileUnits();
+  const full = packTestJobs(units, ALL_FLAGS, volatileUnits);
   verifyJobCoverage(lists, captureGroups, full);
   const fullSpread = assertBalanced(full);
-  const spare = evaluateSpareSlot(units, full);
-  const jobs = packTestJobs(units, flags);
-  const plan = { jobCounts: counts, spread: Number(fullSpread.toFixed(2)), spare, jobs };
+  const jobs = packTestJobs(units, flags, volatileUnits);
+  const plan = { checkRecords: records, spread: Number(fullSpread.toFixed(2)), jobs };
   if (options.planOut) {
     mkdirSync(path.dirname(options.planOut), { recursive: true });
     writeFileSync(options.planOut, `${JSON.stringify(plan, null, 2)}\n`);
   }
-  const output = formatPlanOutput(flags, jobs);
+  const patterns = Object.fromEntries(
+    Object.entries(families).map(([family, pattern]) => [family, pattern.source]),
+  );
+  const output = formatPlanOutput(flags, jobs) + `cache_families=${JSON.stringify(patterns)}\n`;
   if (options.githubOutput) appendFileSync(options.githubOutput, output, 'utf8');
   console.log(
     `Coverage ok: engine-core ${lists.engine.length} files, CLI core ${lists.cli.length} files, ` +
       `capture ${Object.keys(captureGroups).length} groups over ${CI_PLAN.testJobs} tests jobs; ` +
       `full LPT loads [${full.map((job) => (job.load / 1000).toFixed(1)).join(', ')}] s, ` +
-      `spread ${fullSpread.toFixed(1)}%; jobs per run ${JSON.stringify(counts)} (cap ${CI_PLAN.jobCap})`,
-  );
-  console.log(
-    `Spare 12th slot ${spare.gains ? 'earned' : 'not earned'}: largest unit ${spare.largestUnit} ` +
-      `(${(spare.largestUnitMs / 1000).toFixed(1)} s) vs critical path ` +
-      `${(spare.criticalPathMs / 1000).toFixed(1)} s`,
+      `spread ${fullSpread.toFixed(1)}%; ${records.length} check records per run`,
   );
   process.stdout.write(output);
 };

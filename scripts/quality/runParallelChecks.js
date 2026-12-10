@@ -1,8 +1,8 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
-const os = require('node:os');
 const path = require('node:path');
+const { poolSize } = require('../tests/unitTimings');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const PRETTIER_BIN = require.resolve('prettier/bin/prettier.cjs');
@@ -87,6 +87,11 @@ const BASE_GROUPS = Object.freeze({
       args: ['scripts/quality/ciTimings.test.mjs'],
     },
     {
+      name: 'ciWorkflow:test',
+      cmd: process.execPath,
+      args: ['scripts/quality/ciWorkflow.test.mjs'],
+    },
+    {
       name: 'ciCpuMeter:test',
       cmd: process.execPath,
       args: ['scripts/quality/ciCpuMeter.test.mjs'],
@@ -141,30 +146,35 @@ const node = (name, script, extra = {}) => ({
 });
 
 /**
- * The CI `static` job: every static gate in one pool. Tasks with `needs` wait for a real
- * artifact dependency; `when` drops a task that does not apply to this event or diff.
+ * Affected tracks for the `static` job, published by `classifyCiChanges.mjs` (the only
+ * affected-change detector) through prepare as `ASHFOX_CI_TRACKS=engine=true,cli=false,...`.
+ * Unset (a local run) means every track; a push to main and every repo-wide input set all true.
  */
-const STATIC = Object.freeze([
-  node('docs:build', 'scripts/docs/build.js', {
-    when: (env) => env.ASHFOX_DOCS_DELIVERY_HIT !== 'true',
-  }),
-  node('docs:test', 'scripts/docs/test.js', { needs: ['docs:build'] }),
-  ...BASE_GROUPS.deadcode,
-  ...BASE_GROUPS.quality,
-  node('audit', 'scripts/quality/audit.js'),
-  ...BASE_GROUPS.release,
-  node('test:skill', 'scripts/skill/test.js'),
-  node('pr-check', 'scripts/quality/prCheck.js', {
-    when: (env) => env.GITHUB_EVENT_NAME === 'pull_request',
-  }),
-  node('audio-core:test', 'packages/audio-core/run.js', {
-    when: (env) => env.ASHFOX_SOUND === 'true',
-  }),
-  node('release:sound', 'scripts/release/sound.js', { when: (env) => env.ASHFOX_SOUND === 'true' }),
-]);
+const trackOn = (track) => (env) => {
+  if (!env.ASHFOX_CI_TRACKS) return true;
+  const flags = new Map(env.ASHFOX_CI_TRACKS.split(',').map((pair) => pair.split('=')));
+  if (!flags.has(track)) throw new Error(`ASHFOX_CI_TRACKS has no ${track} track`);
+  return flags.get(track) === 'true';
+};
 
-/** The CI `site` job's checks over the site build that ran before them in the same job. */
-const SITE = Object.freeze([
+/** Workspace-scoped static gates and the classifier track whose closure owns their inputs. */
+const STATIC_TRACKS = Object.freeze({
+  sdkParity: 'engine',
+  'sdkParity:test': 'engine',
+  'sdkParityEmitted:test': 'engine',
+});
+
+const scoped = (task) =>
+  STATIC_TRACKS[task.name] ? { ...task, when: trackOn(STATIC_TRACKS[task.name]) } : task;
+
+/** Site consumers share the static job's pool and depend on its actual delivery artifacts. */
+const siteTask = (task) => ({ ...task, when: trackOn('site') });
+const SITE_BUILD = siteTask(
+  node('site:build', 'apps/site/scripts/build.mjs', {
+    needs: ['docs:build'],
+  }),
+);
+const SITE_CHECKS = [
   node('site:docs', 'apps/site/scripts/docs.test.mjs'),
   node('site:locales', 'apps/site/scripts/locales.test.mjs'),
   node('site:viewer', 'apps/site/scripts/viewer.test.mjs'),
@@ -172,9 +182,34 @@ const SITE = Object.freeze([
   node('site:check', 'apps/site/scripts/check.mjs'),
   node('public:build', 'scripts/public/build.js'),
   node('public:test', 'scripts/public/test.js', { needs: ['public:build'] }),
+].map((task) => siteTask({ ...task, needs: ['site:build', ...(task.needs ?? [])] }));
+
+/**
+ * The CI `static` job: every static and site gate in one pool. Tasks with `needs` wait for a real
+ * artifact dependency; `when` drops a task that does not apply to this event or the PR's
+ * affected tracks. Repo-wide gates (format, typecheck, deadcode, architecture) always run.
+ */
+// The classifier's docs track owns the full delivery-input closure, not just doc edits.
+const STATIC = Object.freeze([
+  node('docs:build', 'scripts/docs/build.js', {
+    when: (env) => env.ASHFOX_DOCS_DELIVERY_HIT !== 'true' && trackOn('docs')(env),
+  }),
+  SITE_BUILD,
+  node('docs:test', 'scripts/docs/test.js', { needs: ['docs:build'], when: trackOn('docs') }),
+  ...BASE_GROUPS.deadcode,
+  ...BASE_GROUPS.quality.map(scoped),
+  node('audit', 'scripts/quality/audit.js'),
+  ...BASE_GROUPS.release,
+  node('test:skill', 'scripts/skill/test.js', { when: trackOn('cli') }),
+  node('pr-check', 'scripts/quality/prCheck.js', {
+    when: (env) => env.GITHUB_EVENT_NAME === 'pull_request',
+  }),
+  node('audio-core:test', 'packages/audio-core/run.js', { when: trackOn('sound') }),
+  node('release:sound', 'scripts/release/sound.js', { when: trackOn('sound') }),
+  ...SITE_CHECKS,
 ]);
 
-const GROUPS = Object.freeze({ ...BASE_GROUPS, static: STATIC, site: SITE });
+const GROUPS = Object.freeze({ ...BASE_GROUPS, static: STATIC });
 
 const runTask = (task) =>
   new Promise((resolve) => {
@@ -216,7 +251,7 @@ const runTasks = async (tasks, env = process.env) => {
   const state = new Map([...dropped].map((name) => [name, 'passed']));
   const results = [];
   const pending = [...active];
-  const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
+  const cpus = poolSize('');
   let running = 0;
   await new Promise((resolve) => {
     const pump = () => {

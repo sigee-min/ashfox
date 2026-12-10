@@ -8,7 +8,7 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 /**
  * Measured per-unit test durations (ms), refreshed from `main` push runs by the ci.yml
- * `ci-timings` job. It is the only balancing input: `scripts/quality/ciShardPlan.mjs` packs
+ * `quality` job's timing steps. It is the only balancing input: `scripts/quality/ciShardPlan.mjs` packs
  * CI units into the `tests (k)` jobs by LPT over these durations (an unmeasured unit fails
  * the plan), and runners order their pool longest first; locally, a unit without an entry
  * weighs the suite median.
@@ -42,9 +42,22 @@ const timingWeight = (suite, manifest = readTimingManifest()) => {
   return (file) => units[repoRelative(file)] ?? fallback;
 };
 
-/** The single pool size for a runner: `--jobs` when given, otherwise every available CPU. */
-const poolSize = (raw) => {
-  if (!raw) return os.availableParallelism();
+/**
+ * Peak resident set of one pool worker (a test file process or a static gate such as `tsc`)
+ * measured on CI's 4-vCPU / 16 GiB runners, and the share of total memory pools may fill.
+ */
+const WORKER_PEAK_RSS_BYTES = 2 * 1024 ** 3;
+const MEMORY_HEADROOM = 0.85;
+
+/**
+ * The single pool size for every runner and CI job pool: `--jobs` when given, otherwise every
+ * available CPU, capped so the workers' measured peak RSS fits total memory with headroom.
+ */
+const poolSize = (raw, memoryBytes = os.totalmem()) => {
+  if (!raw) {
+    const memorySlots = Math.floor((memoryBytes * MEMORY_HEADROOM) / WORKER_PEAK_RSS_BYTES);
+    return Math.max(1, Math.min(os.availableParallelism(), memorySlots));
+  }
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 1) {
     throw new Error(`Invalid --jobs value "${raw}"; expected positive integer.`);
