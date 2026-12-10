@@ -481,7 +481,7 @@ export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz
   for (const spot of spots) {
     const [x, z] = blockCentre(spot);
     const box: PlacementBox = { position: [x, 0, z], facingDeg: 0, footprint: [1, 1] };
-    const spacing = TREE_SPACING_M - 0.05;
+    const spacing = Math.max(TREE_SPACING_M, crownM) - 0.05;
     const crowded =
       ctx.clearance
         .buildings(pointBounds([x, z], crownM))

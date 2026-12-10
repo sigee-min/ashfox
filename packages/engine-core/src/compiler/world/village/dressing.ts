@@ -29,6 +29,7 @@ import { wearStreets } from './streetWear';
 import { groundWalls } from './wallBase';
 import { doorwayBox, type BuildingYard } from './yardAnchors';
 import { dressYards, villageYards } from './yardKits';
+import { planVillageTrees, stampVillageTrees } from './villageTrees';
 
 const buildParcelMasks = (village: PlannedVillage): WorldVillageExclusionMask[] =>
   village.entries.map((e) => ({
@@ -153,15 +154,18 @@ export const compileVillageDressing = (
     allSettlements,
   );
   if (village.entries.length > 0 || village.center !== 'none') {
+    const treeSeed = Math.round(village.at[0] * 31 + village.at[1] * 17) & 0xffff;
+    const treeSites = planVillageTrees(village, village.regime, treeSeed, trees.available, yards);
     placeCenterpiece(ctx);
-    dressPlaza(ctx);
+    dressPlaza(ctx, treeSites);
     dressGates(ctx);
     if (village.regime === 'modern_urban') {
       dressModernUrban(ctx, yards);
     } else {
-      dressYards(ctx, yards);
+      dressYards(ctx, yards, treeSites);
       dressFields(ctx);
     }
+    stampVillageTrees(ctx, 'alley', treeSites);
     lightJunctions(ctx);
     if (village.regime !== 'modern_urban') {
       lightStreets(ctx);

@@ -6,10 +6,23 @@ import type {
 import { isPointInPlacement } from '../../compiler/world/footprint';
 import { sampleRoadTunnelFloorAt } from '../../compiler/world/tunnelRoute';
 import { isWorldPropAsset, propSpecOf } from '../../compiler/world/village/propCatalog';
+import {
+  VILLAGE_TREE_DENSITY,
+  alleyAreaM2,
+  plazaAreaM2,
+  settlementYardAreaM2,
+  treeCanopyAreaM2,
+  villageTreeSpaceOf,
+  type VillageTreeSpaceKind,
+} from '../../compiler/world/village/villageTrees';
 import { isWaterCell, navSurfaceY, worldGridIndex } from '../../compiler/world/walkability';
 
 export type CivilAuditGateId =
-  'civil_1m_walkability' | 'zero_orphan_bridge' | 'zero_flooded_civil' | 'zero_era_contamination';
+  | 'civil_1m_walkability'
+  | 'zero_orphan_bridge'
+  | 'zero_flooded_civil'
+  | 'zero_era_contamination'
+  | 'village_tree_density';
 
 interface CivilAuditGateResult {
   readonly id: CivilAuditGateId;
@@ -203,10 +216,68 @@ const checkEraPurity = (product: WorldProduct): CivilAuditGateResult => {
   };
 };
 
-/** Collects all 4 civil-engineering audit hard gates. */
+const TREE_SPACES: readonly VillageTreeSpaceKind[] = ['plaza', 'alley', 'yard'];
+
+const tallySettlementTrees = (
+  props: readonly { readonly id: string; readonly kind: string; readonly asset: string }[],
+): {
+  readonly counts: Record<VillageTreeSpaceKind, number>;
+  readonly canopies: Record<VillageTreeSpaceKind, number>;
+} => {
+  const counts: Record<VillageTreeSpaceKind, number> = { plaza: 0, alley: 0, yard: 0 };
+  const canopies: Record<VillageTreeSpaceKind, number> = { plaza: 0, alley: 0, yard: 0 };
+  for (const prop of props) {
+    if (prop.kind !== 'tree') continue;
+    const space = villageTreeSpaceOf(prop.id);
+    if (!space) continue;
+    counts[space] += 1;
+    canopies[space] += treeCanopyAreaM2(prop.asset);
+  }
+  return { counts, canopies };
+};
+
+const checkSettlementTreeDensity = (s: WorldCompiledSettlement, bad: string[]): void => {
+  const v = s.village;
+  if (!v || v.dressing === 'low') return;
+  const rules = VILLAGE_TREE_DENSITY[s.regime ?? v.regime ?? 'medieval_town'];
+  const { counts, canopies } = tallySettlementTrees(v.props);
+  const areas: Record<VillageTreeSpaceKind, number> = {
+    plaza: plazaAreaM2(v.plazaRadius),
+    alley: alleyAreaM2(v.lanes),
+    yard: settlementYardAreaM2(s),
+  };
+  for (const space of TREE_SPACES) {
+    const rule = rules[space];
+    const area = areas[space];
+    const coverage = area > 0 ? Math.min(1, canopies[space] / area) : 0;
+    if (counts[space] > rule.maxCount) bad.push(`${s.name}:${space}_count_high`);
+    if (area > 0 && counts[space] < rule.minCount) bad.push(`${s.name}:${space}_count_low`);
+    if (area > 0 && (coverage < rule.canopyCoverage[0] || coverage > rule.canopyCoverage[1])) {
+      bad.push(`${s.name}:${space}_coverage`);
+    }
+  }
+};
+
+/** Hard gate: dressed settlements must satisfy `VILLAGE_TREE_DENSITY` counts and canopy bounds. */
+const checkVillageTreeDensity = (product: WorldProduct): CivilAuditGateResult => {
+  const bad: string[] = [];
+  for (const s of product.settlements) checkSettlementTreeDensity(s, bad);
+  return {
+    id: 'village_tree_density',
+    passed: bad.length === 0,
+    message:
+      bad.length === 0
+        ? 'All dressed settlements satisfy VILLAGE_TREE_DENSITY counts and canopy coverage.'
+        : `Detected ${bad.length} village tree density violation(s): ${bad.join(', ')}.`,
+    targets: bad,
+  };
+};
+
+/** Collects all 5 civil-engineering audit hard gates. */
 export const collectCivilAuditGates = (product: WorldProduct): readonly CivilAuditGateResult[] => [
   checkCivilWalkability(product),
   checkOrphanBridges(product),
   checkFloodedCivilSurfaces(product),
   checkEraPurity(product),
+  checkVillageTreeDensity(product),
 ];

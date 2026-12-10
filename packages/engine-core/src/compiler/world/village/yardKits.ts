@@ -3,18 +3,18 @@ import type { WorldPropAsset } from './propCatalog';
 import { propSpecOf } from './propCatalog';
 import { signMounts } from './facade';
 import { plantYardCorners } from './greenery';
-import { mountProp, placeProp, placeTree, type DressingCtx } from './propSite';
+import { mountProp, placeProp, type DressingCtx } from './propSite';
 import { buildingRoleProfile, type YardKit } from './roles';
 import {
   anchorPoses,
   buildingYard,
-  treeSpots,
   yardPoint,
   type BuildingYard,
   type YardAnchor,
 } from './yardAnchors';
 import { encloseYard } from './enclosure';
 import { hangEaveLamps } from './overhead';
+import { stampVillageTrees, type VillageTreeSite } from './villageTrees';
 
 interface KitItem {
   readonly asset: WorldPropAsset;
@@ -119,8 +119,6 @@ const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): void
 };
 
 const MEDIUM_ITEMS = 3;
-/** Catalog species a fenced yard grows: fruit trees, or a slender birch where it shades. */
-const YARD_TREES = ['orchard_tree', 'orchard_tree', 'silver_birch'] as const;
 
 const dressYard = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit, lit: boolean): void => {
   const p = yard.entry.placement;
@@ -154,29 +152,21 @@ const dressYard = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit, lit: bool
 };
 
 const ENCLOSED: ReadonlySet<YardKit> = new Set(['cottage', 'farm']);
-/** Gardens that also grow a tree; the rest stay open to the sky. */
-const TREE_SHARE = 0.55;
-
-const plantYardTree = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): void => {
-  const [x, , z] = yard.entry.placement.position;
-  const roll = hash2d(x, z, 563);
-  if (kit !== 'civic' && (!ENCLOSED.has(kit) || roll > TREE_SHARE)) return;
-  const spots = treeSpots(yard);
-  if (spots.length === 0) return;
-  const asset = YARD_TREES[Math.floor(hash2d(x, z, 569) * YARD_TREES.length)]!;
-  placeTree(ctx, { id: `tree_${yard.entry.placement.alias}`, asset }, spots);
-};
 
 export const villageYards = (village: PlannedVillage): readonly BuildingYard[] =>
   village.entries.map((e) => buildingYard(village, e));
 
 /** Gives every building the yard of its trade: props, then its enclosure, then shade. */
-export const dressYards = (ctx: DressingCtx, yards: readonly BuildingYard[]): void => {
+export const dressYards = (
+  ctx: DressingCtx,
+  yards: readonly BuildingYard[],
+  treeSites: readonly VillageTreeSite[],
+): void => {
   if (ctx.village.dressing === 'low') return;
   const kitOf = (y: BuildingYard) => buildingRoleProfile(y.entry.placement.role).yard;
   for (const y of yards) hangTradeSign(ctx, y, kitOf(y));
   for (const y of yards) dressYard(ctx, y, kitOf(y), hangEaveLamps(ctx, y));
   for (const y of yards) if (ENCLOSED.has(kitOf(y))) encloseYard(ctx, y);
-  for (const y of yards) plantYardTree(ctx, y, kitOf(y));
+  stampVillageTrees(ctx, 'yard', treeSites, yards);
   for (const y of yards) if (ENCLOSED.has(kitOf(y))) plantYardCorners(ctx, y);
 };
