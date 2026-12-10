@@ -360,6 +360,32 @@ const runGlbGate = async (artifacts, shard) => {
   return true;
 };
 
+/** Showcase disk cache file names; pass 1 logs what it reused against what it rebuilt. */
+const diskCacheFiles = () => {
+  try {
+    return new Set(fs.readdirSync(path.join(ROOT, 'showcase', '.ashfox-cache')));
+  } catch {
+    return new Set();
+  }
+};
+
+/** Counts pass-1 cache writes by key prefix (`b-wld-…` → `b-wld`): each one is a cache miss. */
+const logDiskCacheReuse = (before, after) => {
+  const counts = {};
+  for (const name of after) {
+    if (before.has(name)) continue;
+    const prefix = name.split('-').slice(0, 2).join('-');
+    counts[prefix] = (counts[prefix] ?? 0) + 1;
+  }
+  const written = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  const evicted = [...before].filter((name) => !after.has(name)).length;
+  const detail = JSON.stringify(Object.fromEntries(Object.entries(counts).sort()));
+  console.log(
+    `ashfox product oracle: disk cache ${before.size} files restored, ${written} written ` +
+      `${detail}, ${evicted} evicted`,
+  );
+};
+
 /** Runs `work` and logs its wall time, so CI logs show where oracle time goes. */
 const timed = async (label, work) => {
   const started = Date.now();
@@ -404,9 +430,11 @@ const main = async () => {
   const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
   // The passes run one after the other: each owns the runner's full compile pool, and pass 2
   // starts only after pass 1 and the glTF gate succeed, so a failure leaves no pass in flight.
+  const cachedBefore = diskCacheFiles();
   const pass1 = await timed('pass 1', () =>
     collectAllDomains(build, engine, { noCache: forceNoCache }),
   );
+  logDiskCacheReuse(cachedBefore, diskCacheFiles());
   if (
     options.glb &&
     !(await timed('glTF validator gate', () => runGlbGate(pass1.artifacts, options.glbShard)))
