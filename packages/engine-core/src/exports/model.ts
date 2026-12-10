@@ -4,6 +4,13 @@ export {
   isClosedContractRecord,
   isNonEmptyContractText,
 } from '@ashfox/internal-contracts';
+export {
+  publishReadonly,
+  ownedCopy,
+  readonlyCache,
+  type ReadonlyUint8Array,
+  type ReadonlyInt32Array,
+} from '../readonlyBuffer';
 export { canonicalJsonString } from '../canonicalJson';
 export { resolveMaterialPolicy, type MaterialPolicy } from '../model/materialPolicy';
 export {

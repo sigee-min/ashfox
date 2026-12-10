@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import {
   compileDirectoryWorkspace,
@@ -58,7 +59,7 @@ const eaveGrid: StructureGrid = {
     'minecraft:smooth_stone_slab[type=bottom]',
     'minecraft:oak_stairs[facing=north,half=bottom]',
   ],
-  voxels,
+  voxels: publishReadonly(voxels),
   customTags: new Array(cells).fill(null),
   customPlacements: [],
   floors: [],

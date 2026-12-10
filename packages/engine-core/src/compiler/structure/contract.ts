@@ -1,3 +1,4 @@
+import type { ReadonlyInt32Array } from '../../readonlyBuffer';
 import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
 import type { AuditSuggestedFix } from '../../audit/contract';
 import type { Vec3 } from '../../model/identity';
@@ -130,7 +131,7 @@ export interface StructureGrid {
   /** Distinct canonical block states; index 0 is always "minecraft:air". */
   readonly states: readonly string[];
   /** Dense XYZ-indexed voxel buffer (-1 = untouched outside air, 0 = carved air, >=1 = state index). */
-  readonly voxels: Int32Array;
+  readonly voxels: ReadonlyInt32Array;
   /** Asset alias tag per voxel index when placed via an `asset` palette entry, else null. */
   readonly customTags: readonly (string | null)[];
   readonly customPlacements: readonly StructureCustomPlacement[];

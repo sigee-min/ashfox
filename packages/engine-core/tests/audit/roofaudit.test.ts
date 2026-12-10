@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import {
   evaluateStructureQuality,
@@ -35,7 +36,7 @@ const makeGrid = (
     seed: 1,
     size,
     states,
-    voxels,
+    voxels: publishReadonly(voxels),
     customTags,
     customPlacements: [],
     floors: [],

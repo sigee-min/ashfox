@@ -16,6 +16,16 @@ import { exportDirectoryWorkspace as compileDirectoryWithMode } from '../../src/
 import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
 import type { EvaluatedStructureResult } from '../../src/compiler/structure/contract';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
+import { collectLayerSources } from '../../src/export/targets/gltf/structure/atlasSlice';
+import { sha256ByteDigest } from '../../src/provenance/digest';
+import {
+  ownedCopy,
+  publishReadonly,
+  readonlyCache,
+  type ReadonlyFloat32Array,
+  type ReadonlyInt32Array,
+  type ReadonlyUint8Array,
+} from '../../src/readonlyBuffer';
 import {
   compileShowcaseFullBenchOnly,
   loadShowcaseWorkspaceCached,
@@ -26,11 +36,163 @@ import {
 
 const STD_LIBS = loadStdLibsCached();
 
+// Compile-only sealing tests. No writable view or backing store is exposed.
+const assertReadonlyTypes = (
+  texture: ReturnType<typeof buildStructureTileTextures>[string],
+  grid: EvaluatedStructureResult['grid'],
+): void => {
+  const pixels = texture.pbr!.baseColor!.rgba;
+  const voxels = grid.voxels;
+  // @ts-expect-error Published pixel elements are read-only.
+  pixels[0] = 1;
+  // @ts-expect-error Published voxel elements are read-only.
+  voxels[0] = 1;
+  // @ts-expect-error Mutating typed-array methods are absent.
+  pixels.fill(0);
+  // @ts-expect-error A subarray cannot be used as a mutable alias.
+  voxels.subarray(0, 1)[0] = 1;
+  // @ts-expect-error The writable backing buffer is not exposed.
+  pixels.buffer;
+  // @ts-expect-error A builder cannot implicitly publish a writable buffer.
+  const raw: ReadonlyUint8Array = new Uint8Array(1);
+  void raw;
+};
+
+const withMode = (mode: 'development' | 'test' | 'production', run: () => void): void => {
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = mode;
+  try {
+    run();
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  }
+};
+
+const assertMutationDetected = (
+  view: ReadonlyUint8Array | ReadonlyInt32Array,
+  hit: () => unknown,
+  key: string,
+): void => {
+  const original = view[0]!;
+  // Simulate an untyped downstream consumer without adding a writable cast.
+  assert.equal(Reflect.set(view, 0, original + 1), true);
+  try {
+    assert.throws(
+      hit,
+      (error: Error) => error.message === `Published cache buffer mutated: ${key}`,
+    );
+  } finally {
+    Reflect.set(view, 0, original);
+  }
+  assert.doesNotThrow(hit);
+};
+
+const verifyPublicationBoundary = (): void => {
+  withMode('test', () => {
+    const raw = new Int32Array([0, 256, -1, 1024]);
+    const view = publishReadonly(raw.subarray(1, 3));
+    const cache = readonlyCache(new Map<string, ReadonlyInt32Array>(), (value) => [value]);
+    cache.set('grid-subview', view);
+    raw[0] = 99; // Adjacent bytes outside the view are not part of its check.
+    assert.equal(cache.get('grid-subview'), view);
+    raw[1] = 512; // Changes a non-first byte inside the view.
+    assert.throws(() => cache.get('grid-subview'), /Published cache buffer mutated: grid-subview/);
+    const float = new Float32Array([0.25, 0.5]);
+    const floats = readonlyCache(new Map<string, ReadonlyFloat32Array>(), (value) => [value]);
+    floats.set('surface', publishReadonly(float));
+    float[1] = 0.75;
+    assert.throws(() => floats.get('surface'), /Published cache buffer mutated: surface/);
+  });
+  withMode('production', () => {
+    const raw = new Uint8Array(2 ** 20);
+    const published = publishReadonly(raw);
+    const cache = readonlyCache(new Map<string, ReadonlyUint8Array>(), (value) => [value]);
+    // Digesting would access the backing store; neither release boundary may do so.
+    Object.defineProperty(raw, 'buffer', {
+      get: () => {
+        throw new Error('Digest read in production');
+      },
+    });
+    assert.equal(published, raw);
+    cache.set('release', published);
+    raw[0] = 17;
+    for (let i = 0; i < 1024; i++) {
+      const warm = cache.get('release')!;
+      assert.equal(warm, raw, 'no read or write boundary copies the native view');
+      assert.equal(warm[0], 17);
+    }
+  });
+};
+
+const verifyCompleteCacheChecks = (): void => {
+  for (const mode of ['development', 'test'] as const) {
+    withMode(mode, () => {
+      const pixels = new Uint8Array(2 ** 20);
+      const voxels = new Int32Array(2 ** 20);
+      const views = [publishReadonly(pixels), publishReadonly(voxels)] as const;
+      const entries = new Map<string, typeof views>();
+      const cache = readonlyCache(entries, (value) => value);
+      cache.set('large', views);
+      assert.equal(cache.get('large'), views);
+      // Neither index was covered by the former evenly spaced sample.
+      pixels[12345] = 1;
+      assert.throws(() => cache.get('large'), /Published cache buffer mutated: large/);
+      pixels[12345] = 0;
+      assert.equal(cache.get('large'), views);
+      voxels[23456] = 256;
+      assert.throws(() => cache.get('large'), /Published cache buffer mutated: large/);
+      voxels[23456] = 0;
+      assert.equal(cache.get('large'), views);
+      Object.defineProperty(pixels, 'byteLength', { value: 0, configurable: true });
+      assert.throws(() => cache.get('large'), /Published cache buffer mutated: large/);
+      Reflect.deleteProperty(pixels, 'byteLength');
+      entries.set('large', [publishReadonly(new Uint8Array(pixels.length)), views[1]]);
+      assert.throws(() => cache.get('large'), /Published cache buffer mutated: large/);
+    });
+  }
+};
+
+const verifyAtlasSliceBoundary = (): void => {
+  const tex = buildStructureTileTextures(
+    [{ layer: 'opaque', tileId: 'oak_planks' }],
+    2,
+    901,
+  ).struct_opaque_oak_planks!;
+  const batch = {
+    layer: 'opaque' as const,
+    textureId: tex.id,
+    positions: [],
+    normals: [],
+    uvs: [],
+    colors: [],
+    indices: [],
+  };
+  const base = tex.pbr!.baseColor!.rgba;
+  const original = base[0]!;
+  let reads = 0;
+  const textures = {
+    get [tex.id]() {
+      if (reads++ === 1) Reflect.set(base, 0, original ^ 1);
+      return tex;
+    },
+  };
+  try {
+    assert.throws(() => collectLayerSources([batch, batch], [], textures), {
+      message: `Published cache buffer mutated: ${tex.id}`,
+    });
+  } finally {
+    Reflect.set(base, 0, original);
+  }
+};
+
 const assertTypedEqual = (
-  left: Uint8Array | Int32Array,
-  right: Uint8Array | Int32Array,
+  left: ArrayLike<number>,
+  right: ArrayLike<number>,
   label: string,
 ): void => {
+  assert.ok(ArrayBuffer.isView(left));
+  assert.ok(ArrayBuffer.isView(right));
   assert.equal(left.length, right.length, `${label} length`);
   assert.equal(
     Buffer.compare(
@@ -208,6 +370,19 @@ const verifyEvalAndTileCacheIsolation = (): void => {
 
   const cachedTavernDirect = evaluateStructure(tavernPath, units, rel, gridCache);
   assert.equal(cachedTavernDirect, cachedTavern);
+  assert.equal(cachedTavernDirect.grid.voxels, cachedTavern.grid.voxels);
+  const originalGrid = canonicalJsonString(cachedTavern.grid);
+  const changedGrid = ownedCopy(cachedTavern.grid.voxels);
+  changedGrid.fill(0);
+  assert.equal(
+    canonicalJsonString(evaluateStructure(tavernPath, units, rel, gridCache).grid),
+    originalGrid,
+  );
+  assertMutationDetected(
+    cachedTavern.grid.voxels,
+    () => evaluateStructure(tavernPath, units, rel, gridCache),
+    tavernPath,
+  );
 
   const tileCache = new Map<string, ReturnType<typeof buildStructureTileTextures>[string]>();
   const reqs = [
@@ -224,6 +399,29 @@ const verifyEvalAndTileCacheIsolation = (): void => {
   assert.equal(cached101.struct_opaque_timber_trim, cached202.struct_opaque_timber_trim);
   assert.equal(cached101.struct_emissive_window_glow, cached202.struct_emissive_window_glow);
   assert.notEqual(cached101.struct_opaque_oak_planks, cached202.struct_opaque_oak_planks);
+  for (const [seed, textures] of [
+    [101, cached101],
+    [202, cached202],
+  ] as const) {
+    const tex = textures.struct_opaque_oak_planks!;
+    const base = tex.pbr!.baseColor!.rgba;
+    const digest = sha256ByteDigest(base);
+    assert.equal(digest, tex.source.contentHash);
+    const copy = ownedCopy(base);
+    copy[0] = copy[0]! ^ 1;
+    assert.notEqual(sha256ByteDigest(copy), digest);
+    const warm = buildStructureTileTextures(reqs, 2, seed, tileCache).struct_opaque_oak_planks!;
+    assert.equal(warm.pbr!.baseColor!.rgba, base);
+    assert.equal(sha256ByteDigest(warm.pbr!.baseColor!.rgba), digest);
+    assert.equal(warm.source.contentHash, digest);
+    const independent = buildStructureTileTextures(reqs, 2, seed).struct_opaque_oak_planks!;
+    assert.equal(sha256ByteDigest(independent.pbr!.baseColor!.rgba), digest);
+    assertMutationDetected(
+      base,
+      () => buildStructureTileTextures(reqs, 2, seed, tileCache),
+      `struct_opaque_oak_planks\u0000${tex.width}\u0000${seed}`,
+    );
+  }
 };
 
 const medianMs = (fn: () => void, iterations = 5): number => {
@@ -263,6 +461,9 @@ const runBenchmarks = (): void => {
 };
 
 const main = async (): Promise<void> => {
+  verifyPublicationBoundary();
+  verifyCompleteCacheChecks();
+  verifyAtlasSliceBoundary();
   await verifyShowcaseBitExact();
   verifyEvalAndTileCacheIsolation();
   runBenchmarks();

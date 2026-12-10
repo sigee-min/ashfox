@@ -1,54 +1,29 @@
-const DEEPLY_FROZEN = new WeakSet<object>();
+// Track whether traversed records and arrays are fully frozen or contain mutable views.
+const FROZEN_STATUS = new WeakMap<object, boolean>();
 
 /** Shallow-freezes a value while keeping its mutable static type for builders. */
 export const freeze = <T>(value: T): T => Object.freeze(value);
 
-const isUnfrozenObject = (value: unknown): value is object =>
-  typeof value === 'object' &&
-  value !== null &&
-  !ArrayBuffer.isView(value) &&
-  !DEEPLY_FROZEN.has(value);
-
-const freezeArrayChildren = (value: readonly unknown[], seen: WeakSet<object>): void => {
-  for (let index = 0; index < value.length; index += 1) {
-    const child = value[index];
-    if (typeof child !== 'object' || child === null) continue;
-    if (isUnfrozenObject(child)) freezeRecursive(child, seen);
-  }
-};
-
-const freezeRecordChildren = (record: Record<string, unknown>, seen: WeakSet<object>): void => {
-  const keys = Object.keys(record);
-  for (let index = 0; index < keys.length; index += 1) {
-    const child = record[keys[index]!];
-    if (typeof child !== 'object' || child === null) continue;
-    if (isUnfrozenObject(child)) freezeRecursive(child, seen);
-  }
-};
-
-const freezeChildren = (value: object, seen: WeakSet<object>): void => {
-  if (Array.isArray(value)) freezeArrayChildren(value, seen);
-  else freezeRecordChildren(value as Record<string, unknown>, seen);
-};
-
-const freezeRecursive = <T>(value: T, seen: WeakSet<object>): T => {
-  if (!isUnfrozenObject(value) || seen.has(value)) return value;
+const freezeRecursive = (value: unknown, seen: WeakSet<object>): boolean => {
+  if (typeof value !== 'object' || value === null) return true;
+  if (ArrayBuffer.isView(value)) return false;
+  const status = FROZEN_STATUS.get(value);
+  if (status !== undefined) return status;
+  if (seen.has(value)) return false;
   seen.add(value);
-  freezeChildren(value, seen);
+  const children = Array.isArray(value) ? value : Object.values(value);
+  let fullyFrozen = true;
+  for (const child of children) {
+    if (!freezeRecursive(child, seen)) fullyFrozen = false;
+  }
+  seen.delete(value);
   Object.freeze(value);
-  DEEPLY_FROZEN.add(value);
-  return value;
+  FROZEN_STATUS.set(value, fullyFrozen);
+  return fullyFrozen;
 };
 
-/** Recursively seals a canonical value while preserving object identity. */
+/** Freezes records and arrays; native typed-array storage needs a separate ownership boundary. */
 export const deepFreeze = <T>(value: T, seen?: WeakSet<object>): T => {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    ArrayBuffer.isView(value) ||
-    DEEPLY_FROZEN.has(value)
-  ) {
-    return value;
-  }
-  return freezeRecursive(value, seen ?? new WeakSet<object>());
+  freezeRecursive(value, seen ?? new WeakSet<object>());
+  return value;
 };

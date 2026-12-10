@@ -1,4 +1,5 @@
 import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
+import { publishReadonly, readonlyCache } from '../../../readonlyBuffer';
 import { deepFreeze } from '../../../immutable';
 import type { TextureAsset, TexturePbrMaterial, TextureRaster } from '../../../model/texture';
 import type { StructureDensity } from '../../../project/structure/contract';
@@ -7,7 +8,6 @@ import { packUniformGridAtlas } from '../../../textures/atlas/pack';
 import {
   cachedProceduralStructureTile,
   isSeedInvariantStructureTile,
-  type StructureProceduralSurface,
 } from '../../../textures/procedural/structure';
 import { STRUCTURE_TILE_SPECS } from '../../../textures/procedural/structureSpecs';
 import { sha256ByteDigest } from '../../../provenance/digest';
@@ -70,7 +70,15 @@ const PACKED_ATLAS_CACHE = new Map<
   { readonly asset: TextureAsset; readonly rects: readonly (readonly [string, AtlasSubRect])[] }
 >();
 
-const cachedSurface = (tileId: string, seed: number): StructureProceduralSurface =>
+const textureViews = (asset: TextureAsset) =>
+  [asset.pbr?.baseColor?.rgba, asset.pbr?.metallicRoughness?.rgba, asset.pbr?.normal?.rgba].filter(
+    (view) => view !== undefined,
+  );
+
+const tileCacheBoundary = readonlyCache(TILE_TEX_CACHE, textureViews);
+const packedCacheBoundary = readonlyCache(PACKED_ATLAS_CACHE, ({ asset }) => textureViews(asset));
+
+const cachedSurface = (tileId: string, seed: number) =>
   cachedProceduralStructureTile(tileId, STRUCTURE_TILE_PX, seed);
 
 const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
@@ -109,7 +117,7 @@ const createSheetBuffers = (
 
 const blitSurface = (
   dst: SheetBuffers,
-  src: StructureProceduralSurface,
+  src: ReturnType<typeof cachedProceduralStructureTile>,
   px0: number,
   py0: number,
   pad: number,
@@ -150,9 +158,9 @@ const encodeSheetAsset = (
     pomDepthM: sheet.pomDepthM,
     roughness: 1,
     metallic: 1,
-    baseColor: { width, height, rgba: sheet.baseRgba },
-    metallicRoughness: { width, height, rgba: sheet.mrRgba },
-    normal: { width, height, rgba: sheet.normRgba },
+    baseColor: { width, height, rgba: publishReadonly(sheet.baseRgba) },
+    metallicRoughness: { width, height, rgba: publishReadonly(sheet.mrRgba) },
+    normal: { width, height, rgba: publishReadonly(sheet.normRgba) },
   });
   const raster: TextureRaster = deepFreeze({
     background: '#000000',
@@ -195,7 +203,7 @@ const buildPackedLayerAtlas = (
   const sorted = [...new Set(tileIds)].sort(compareText);
   const effSeed = sorted.every(isSeedInvariantStructureTile) ? 0 : seed;
   const cacheKey = `${atlasPrefix}|${layer}|${tilePx}|${effSeed}|${sorted.join(',')}`;
-  const cached = PACKED_ATLAS_CACHE.get(cacheKey);
+  const cached = packedCacheBoundary.get(cacheKey);
   if (cached) {
     for (const [k, v] of cached.rects) rects.set(k, v);
     return cloneTex(cached.asset);
@@ -228,7 +236,7 @@ const buildPackedLayerAtlas = (
     blitSurface(sheet, cachedSurface(tileId, seed), px0, py0, 1);
   }
   const asset = encodeSheetAsset(textureId, layer, sheet, true);
-  if (PACKED_ATLAS_CACHE.size < 64) PACKED_ATLAS_CACHE.set(cacheKey, { asset, rects: layerRects });
+  if (PACKED_ATLAS_CACHE.size < 64) packedCacheBoundary.set(cacheKey, { asset, rects: layerRects });
   return cloneTex(asset);
 };
 
@@ -258,7 +266,7 @@ const buildSingleTileTexture = (
 ): TextureAsset => {
   const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
   const cacheKey = `${layer}|${tileId}|${STRUCTURE_TILE_PX}|${effSeed}`;
-  const cached = TILE_TEX_CACHE.get(cacheKey);
+  const cached = tileCacheBoundary.get(cacheKey);
   if (cached) return cloneTex(cached);
   const tilePx = STRUCTURE_TILE_PX;
   const textureId = structureTileTextureId(layer, tileId);
@@ -271,7 +279,7 @@ const buildSingleTileTexture = (
   );
   blitSurface(sheet, surface, 0, 0, 0);
   const asset = encodeSheetAsset(textureId, layer, sheet, false);
-  if (TILE_TEX_CACHE.size < 256) TILE_TEX_CACHE.set(cacheKey, asset);
+  if (TILE_TEX_CACHE.size < 256) tileCacheBoundary.set(cacheKey, asset);
   return cloneTex(asset);
 };
 
@@ -291,13 +299,14 @@ export const buildStructureTileTextures = (
     if (!unique.has(id)) unique.set(id, req);
   }
   const textures: Record<string, TextureAsset> = {};
+  const boundary = readonlyCache(cache, textureViews);
   for (const [id, req] of [...unique.entries()].sort(([a], [b]) => compareText(a, b))) {
     const cacheSeed = isSeedInvariantStructureTile(req.tileId) ? 0 : seed;
     const key = `${id}\u0000${STRUCTURE_TILE_PX}\u0000${cacheSeed}`;
-    let asset = cache?.get(key);
+    let asset = boundary.get(key);
     if (!asset) {
       asset = deepFreeze(buildSingleTileTexture(req.layer, req.tileId, seed));
-      cache?.set(key, asset);
+      boundary.set(key, asset);
     }
     textures[id] = asset;
   }

@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { BatchStore } from '../../src/compiler/structure/mesh/batch';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
@@ -23,7 +24,7 @@ const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): Struc
     density: 1,
     seed: 1,
     states: ['minecraft:air'],
-    voxels: new Int32Array(w * h * d),
+    voxels: publishReadonly(new Int32Array(w * h * d)),
     customTags: new Array(w * h * d).fill(null),
     customPlacements: [],
     rooms: [],

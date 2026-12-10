@@ -102,7 +102,7 @@ export const remapUvsByRect = (
 export const blitPaddedRgba = (
   dst: Uint8Array,
   dstW: number,
-  src: Uint8Array,
+  src: ArrayLike<number>,
   srcW: number,
   srcH: number,
   px: number,
@@ -171,7 +171,7 @@ export const wrapCanonicalRgba = (
 export const blitAtlasAuxChannel = (
   dst: Uint8Array,
   atlasW: number,
-  src: Uint8Array | undefined,
+  src: ArrayLike<number> | undefined,
   p: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
   pad: number,
   fallback: readonly [number, number, number, number],

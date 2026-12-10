@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Snapshot } from '@ashfox/asset-build';
-import { compileWorld, type WorldGltfBundle } from '@ashfox/engine-core';
+import { compileWorld, publishReadonly, type WorldGltfBundle } from '@ashfox/engine-core';
 
 export const PARALLEL_JOBS = String(os.availableParallelism());
 
@@ -284,7 +284,7 @@ export const withOffsetVoxels = (product: ReturnType<typeof compileWorld>): type
       assert.ok(ref.grid);
       const voxels = new Int32Array(ref.grid.voxels.length + 3).subarray(3);
       voxels.set(ref.grid.voxels);
-      return [key, { ...ref, grid: { ...ref.grid, voxels } }];
+      return [key, { ...ref, grid: { ...ref.grid, voxels: publishReadonly(voxels) } }];
     }),
   ),
 });

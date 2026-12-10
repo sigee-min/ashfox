@@ -108,7 +108,7 @@ const NEIGHBOR_XZ: readonly (readonly [number, number])[] = [
   [-1, 0],
 ];
 
-type VoxelGrid = Pick<StructureGrid, 'size' | 'voxels'>;
+type VoxelGrid = Pick<StructureGrid, 'size'> & { readonly voxels: ArrayLike<number> };
 
 const descAt = (
   grid: VoxelGrid,

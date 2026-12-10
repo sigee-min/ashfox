@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import {
   computeModelColliders,
@@ -39,7 +40,7 @@ const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelColli
     seed: 1,
     size: [3, 3, 3],
     states: ['minecraft:air', 'minecraft:stone_bricks'],
-    voxels,
+    voxels: publishReadonly(voxels),
     customTags: new Array(27).fill(null),
     customPlacements: [],
     floors: [],

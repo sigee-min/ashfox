@@ -73,12 +73,12 @@ export const collectNodeTextureUsage = (document: ProjectDocument): NodeTextureU
 };
 
 const resampleRgba = (
-  src: Uint8Array,
+  src: ArrayLike<number>,
   sw: number,
   sh: number,
   dw: number,
   dh: number,
-): Uint8Array => {
+): ArrayLike<number> => {
   if (sw === dw && sh === dh) return src;
   const out = new Uint8Array(dw * dh * 4);
   for (let y = 0; y < dh; y += 1) {
@@ -99,8 +99,8 @@ const resampleRgba = (
 interface ResolvedTexRgba {
   readonly tex: TextureAsset;
   readonly base: Uint8Array;
-  readonly mr?: Uint8Array;
-  readonly normal?: Uint8Array;
+  readonly mr?: ArrayLike<number>;
+  readonly normal?: ArrayLike<number>;
   readonly masked: boolean;
 }
 

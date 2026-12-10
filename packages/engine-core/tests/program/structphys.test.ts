@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import type { StructureGrid } from '../../src';
 import type { IntVec3, StairStyle } from '../../src/project/structure/contract';
@@ -32,7 +33,7 @@ const makeGrid = (size: IntVec3) => {
     seed: 1,
     size,
     states,
-    voxels,
+    voxels: publishReadonly(voxels),
     customTags: new Array(w * h * d).fill(null),
     customPlacements: [],
     floors: [],

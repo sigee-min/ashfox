@@ -1,4 +1,5 @@
 import { clampByte } from '@ashfox/internal-contracts';
+import { publishReadonly } from '../../../../readonlyBuffer';
 import type { TexturePbrMapRaster, TexturePbrMaterial } from '../../../../model/texture';
 import type { ProgramExpr, ProgramProperty } from '../../../../project/program/syntax/contract';
 import type { SourceSpan } from '../../../../project/source/contract';
@@ -269,7 +270,7 @@ const createPbrMapRaster = (
   width: number,
   height: number,
   rgba: Uint8Array,
-): TexturePbrMapRaster => ({ width, height, rgba });
+): TexturePbrMapRaster => ({ width, height, rgba: publishReadonly(rgba) });
 
 const resolveRegionNormalStrength = (
   entry: ChartPbrGridEntry,

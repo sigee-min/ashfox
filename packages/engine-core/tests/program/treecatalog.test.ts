@@ -160,11 +160,13 @@ const compileTrees = (): ReadonlyMap<string, TreeBuild> => {
   return builds;
 };
 
-const voxelDigest = (p: StructureProduct): string =>
-  createHash('sha256')
+const voxelDigest = (p: StructureProduct): string => {
+  assert.ok(p.grid.voxels instanceof Int32Array);
+  return createHash('sha256')
     .update(Buffer.from(p.grid.voxels.buffer))
     .update(p.grid.states.join('|'))
     .digest('hex');
+};
 
 interface TreeShape {
   readonly height: number;

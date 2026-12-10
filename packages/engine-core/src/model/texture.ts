@@ -1,3 +1,4 @@
+import type { ReadonlyUint8Array } from '../readonlyBuffer';
 import type { AssetId, EntityId } from './identity';
 
 export interface BlobRef {
@@ -53,7 +54,7 @@ export const PBR_OCCLUSION_STRENGTH = 1;
 export interface TexturePbrMapRaster {
   readonly width: number;
   readonly height: number;
-  readonly rgba: Uint8Array;
+  readonly rgba: ReadonlyUint8Array;
 }
 
 export interface TexturePbrMaterial {

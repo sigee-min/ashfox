@@ -147,9 +147,13 @@ const testAuthoredModules = (): void => {
   }
   const { variants } = compileShowcaseStructure('cbd/cbd_curtain_shaft.ashfox');
   assert.deepEqual(Object.keys(variants), ['blue_grey', 'bronze', 'vertical_fin']);
-  const digests = Object.values(variants).map(({ grid: g }) =>
-    createHash('sha256').update(Buffer.from(g.voxels.buffer)).update(g.states.join()).digest('hex'),
-  );
+  const digests = Object.values(variants).map(({ grid: g }) => {
+    assert.ok(g.voxels instanceof Int32Array);
+    return createHash('sha256')
+      .update(Buffer.from(g.voxels.buffer))
+      .update(g.states.join())
+      .digest('hex');
+  });
   assert.equal(new Set(digests).size, 3, 'every shaft design has its own voxel digest');
 };
 

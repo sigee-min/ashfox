@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -75,7 +76,7 @@ const buildTestHouseRef = (): WorldStructureRef => {
     size: [w, h, d],
     originY: 0,
     states,
-    voxels,
+    voxels: publishReadonly(voxels),
     customTags: new Array<string | null>(w * h * d).fill(null),
     customPlacements: [],
     floors: [],

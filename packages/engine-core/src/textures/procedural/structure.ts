@@ -1,3 +1,9 @@
+import {
+  publishReadonly,
+  readonlyCache,
+  type ReadonlyUint8Array,
+  type ReadonlyFloat32Array,
+} from '../../readonlyBuffer';
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -9,7 +15,7 @@ import { computePixelCavityAo, wornRoughness, writeSobelNormal } from './noise';
 import type { StructureTexel } from './structureBase';
 import { STRUCTURE_TILE_SPECS } from './structureSpecs';
 
-export interface StructureProceduralSurface {
+interface StructureProceduralSurface {
   readonly size: number;
   readonly rgba: Uint8Array;
   /** Texel displacement in metres. */
@@ -139,7 +145,40 @@ export const synthesizeProceduralStructureTile = (
   };
 };
 
-const SURFACE_CACHE = new Map<string, StructureProceduralSurface>();
+type CachedStructureSurface = Omit<
+  StructureProceduralSurface,
+  'rgba' | 'alphaMask' | 'height' | 'ao' | 'roughness' | 'metallic' | 'normals'
+> & {
+  readonly rgba: ReadonlyUint8Array;
+  readonly alphaMask: ReadonlyUint8Array;
+  readonly height: ReadonlyFloat32Array;
+  readonly ao: ReadonlyFloat32Array;
+  readonly roughness: ReadonlyFloat32Array;
+  readonly metallic: ReadonlyFloat32Array;
+  readonly normals: ReadonlyFloat32Array;
+};
+
+const publishSurface = (surface: StructureProceduralSurface): CachedStructureSurface => ({
+  ...surface,
+  rgba: publishReadonly(surface.rgba),
+  alphaMask: publishReadonly(surface.alphaMask),
+  height: publishReadonly(surface.height),
+  ao: publishReadonly(surface.ao),
+  roughness: publishReadonly(surface.roughness),
+  metallic: publishReadonly(surface.metallic),
+  normals: publishReadonly(surface.normals),
+});
+
+const SURFACE_CACHE = new Map<string, CachedStructureSurface>();
+const surfaceBoundary = readonlyCache(SURFACE_CACHE, (s) => [
+  s.rgba,
+  s.alphaMask,
+  s.height,
+  s.ao,
+  s.roughness,
+  s.metallic,
+  s.normals,
+]);
 const MAX_SURFACE_CACHE = 512;
 
 /** Cached canonical 128px procedural structure surface shared by atlas packing and LOD albedo. */
@@ -147,13 +186,13 @@ export const cachedProceduralStructureTile = (
   tileId: string,
   size: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
   seed = 1,
-): StructureProceduralSurface => {
+): CachedStructureSurface => {
   const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
   const key = `${tileId}|${size}|${effSeed}`;
-  let hit = SURFACE_CACHE.get(key);
+  let hit = surfaceBoundary.get(key);
   if (!hit) {
-    hit = synthesizeProceduralStructureTile(tileId, size, effSeed);
-    if (SURFACE_CACHE.size < MAX_SURFACE_CACHE) SURFACE_CACHE.set(key, hit);
+    hit = publishSurface(synthesizeProceduralStructureTile(tileId, size, effSeed));
+    if (SURFACE_CACHE.size < MAX_SURFACE_CACHE) surfaceBoundary.set(key, hit);
   }
   return hit;
 };

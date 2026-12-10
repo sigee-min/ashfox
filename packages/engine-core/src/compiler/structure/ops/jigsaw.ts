@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../../readonlyBuffer';
 import type { CardinalFacing, IntVec3, StructureOp } from '../../../project/structure/contract';
 import { minecraftStateError } from '../../../project/structure/state';
 import type {
@@ -303,7 +304,7 @@ export const finalizeEvaluatedGrid = (
   seed: root.seed,
   size,
   states,
-  voxels,
+  voxels: publishReadonly(voxels),
   customTags,
   customPlacements,
   floors,
