@@ -330,6 +330,29 @@ const emitterBirthTime = (
 ): number =>
   spec.startTime + (emitterBirthWindow(spec) * (particleIndex + jitter01)) / Math.max(1, count);
 
+interface ParticleSpan {
+  readonly from: number;
+  readonly to: number;
+  readonly shift: number;
+}
+
+/** Resolve visible clip spans and the latest absolute time that simulation must reach. */
+const resolveParticleClipWindow = (
+  birthTime: number,
+  deathTime: number,
+  clip: VfxParticleClip,
+): { readonly spans: readonly ParticleSpan[]; readonly endTime: number } => {
+  const duration = clip.durationSeconds;
+  const spans = vfxClipSpans(birthTime, deathTime, clip)
+    .filter(([start, end]) => end - start > PAD_EPS)
+    .map(([start, end]) => {
+      const shift = start < birthTime ? duration : 0;
+      return { from: start + shift, to: end + shift, shift };
+    });
+  const endTime = spans.reduce((last, span) => Math.max(last, span.to), birthTime);
+  return { spans, endTime };
+};
+
 /**
  * Bake the visible spans of a particle. `deathTime` stays at the authored end of the life
  * even when `vfxClipSpans` clips or wraps the track.
@@ -347,13 +370,7 @@ const simulateOneParticle = (
   const deathTime = birthTime + life;
   const spawn = sampleSpawn(spec, rng);
   const spinVel = ((spec.spinSpeedDeg ?? 0) * (rng() > 0.5 ? 1 : -1) * Math.PI) / 180;
-  const spans = vfxClipSpans(birthTime, deathTime, clip)
-    .filter(([start, end]) => end - start > PAD_EPS)
-    .map(([start, end]) => {
-      const shift = start < birthTime ? duration : 0;
-      return { from: start + shift, to: end + shift, shift };
-    });
-  const endTime = spans.reduce((last, span) => Math.max(last, span.to), birthTime);
+  const { spans, endTime } = resolveParticleClipWindow(birthTime, deathTime, clip);
   const samples = simulateLife(particleIndex, spec, spawn, birthTime, life, endTime);
   const parts = spans.map(({ from, to, shift }) =>
     segmentKeys(samples, spec, spinVel, from, to, shift),
