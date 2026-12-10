@@ -26,7 +26,7 @@ world cbd_boulevard {
   preview overview { camera = top; width = 512; height = 512; }
 
   terrain {
-    size = 768u;
+    size = 704u;
     chunk_size = 64u;
     streaming = true;
     sea_level = 0;
