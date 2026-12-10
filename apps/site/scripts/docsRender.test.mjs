@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { loadAllDocumentation } from '../src/docs.mjs';
+import headingEntities from '../src/htmlEntities.json' with { type: 'json' };
+import { renderDocumentationPage } from '../src/templates/docs.mjs';
+import { buildDocsSearch } from './build/assets.mjs';
 import { checkHtmlPages } from './check/htmlPages.mjs';
 
 const markdown = [
@@ -136,6 +139,157 @@ try {
     const htmlIds = [...document.html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
     assert.deepEqual(htmlIds, ['guide', ...expectedIds]);
     assert.equal(new Set(htmlIds).size, htmlIds.length);
+  }
+
+  const entityEnglish = [
+    '# Guide & reference',
+    '## Authoring conventions & hygiene',
+    '### *"Quotes"* and **\'apostrophes\'** with `element <id>`',
+    '## Models&nbsp;and textures',
+    '## Named &amp; decimal &#38; hex &#x26; &quot;text&quot; &apos;word&apos;',
+    '## More &NotEqualTilde; and &foo; &#39; &#x27; &nbsp',
+    '## Numeric &#65; &#xAC00; &#x1F600; &#x110000; &#0; &#xD800; &#128; &#x80;',
+    '## Literal `&amp;` and `&#39;` and `&nbsp;`',
+    '#### &amp;',
+    '#### &',
+  ].join('\n\n');
+  const linkMarkdown = [
+    '# Links',
+    '[Jump](README.md#Authoring%20conventions%20%26%20hygiene)',
+    '[Code](README.md#%22Quotes%22%20and%20%27apostrophes%27%20with%20element%20%3Cid%3E)',
+    '[Models](README.md#Models%20and%20textures)',
+  ].join('\n\n');
+  const entityKorean = entityEnglish
+    .replace('# Guide & reference', '# 안내 & 참조')
+    .replace('Authoring conventions & hygiene', '작성 규칙 & 위생')
+    .replace('*"Quotes"* and **\'apostrophes\'** with', '*"인용"* 및 **\'따옴표\'**')
+    .replace('Models&nbsp;and textures', '모델&nbsp;및 텍스처');
+  assert.equal(Object.keys(headingEntities).length, 2231);
+  assert.equal(Object.keys(headingEntities).filter((name) => name.endsWith(';')).length, 2125);
+  await Promise.all([
+    writeFile(
+      path.join(fixture, 'public.json'),
+      JSON.stringify([
+        {
+          id: 'learn',
+          label: 'Learn',
+          pages: [
+            { source: 'README.md', route: '/docs/' },
+            { source: 'links.md', route: '/docs/links/' },
+          ],
+        },
+      ]),
+    ),
+    writeFile(path.join(fixture, 'README.md'), entityEnglish),
+    writeFile(path.join(translationRoot, 'README.md'), entityKorean),
+    writeFile(path.join(fixture, 'links.md'), linkMarkdown),
+    writeFile(path.join(translationRoot, 'links.md'), linkMarkdown.replace('# Links', '# 링크')),
+    writeFile(
+      path.join(translationRoot, 'revisions.json'),
+      JSON.stringify({
+        'README.md': createHash('sha256').update(entityEnglish).digest('hex'),
+        'links.md': createHash('sha256').update(linkMarkdown).digest('hex'),
+      }),
+    ),
+  ]);
+  const allEntityDocuments = await loadAllDocumentation(fixture);
+  const entityDocuments = allEntityDocuments.filter(
+    (document) => document.relativePath === 'README.md',
+  );
+  const entityToc = [
+    { id: 'authoring-conventions-hygiene', level: 2, text: 'Authoring conventions & hygiene' },
+    {
+      id: 'quotes-and-apostrophes-with-element-id',
+      level: 3,
+      text: '"Quotes" and \'apostrophes\' with element <id>',
+    },
+    { id: 'models-and-textures', level: 2, text: 'Models\u00a0and textures' },
+    {
+      id: 'named-decimal-hex-text-word',
+      level: 2,
+      text: 'Named & decimal & hex & "text" \'word\'',
+    },
+    { id: 'more-and-foo-nbsp', level: 2, text: "More ≂̸ and &foo; ' ' &nbsp" },
+    { id: 'numeric-a-가', level: 2, text: 'Numeric A 가 😀 � � � € €' },
+    { id: 'literal-amp-and-39-and-nbsp', level: 2, text: 'Literal &amp; and &#39; and &nbsp;' },
+    { id: 'section', level: 4, text: '&' },
+    { id: 'section-2', level: 4, text: '&' },
+  ];
+  assert.deepEqual(entityDocuments[0].toc, entityToc);
+  assert.deepEqual(entityDocuments[1].toc, [
+    { ...entityToc[0], text: '작성 규칙 & 위생' },
+    { ...entityToc[1], text: '"인용" 및 \'따옴표\' element <id>' },
+    { ...entityToc[2], text: '모델\u00a0및 텍스처' },
+    ...entityToc.slice(3),
+  ]);
+
+  const assets = {
+    social: { docs: '/og-docs.png' },
+    docsSearch: {},
+    css: '/static/site.css',
+    js: '/static/site.js',
+  };
+  await mkdir(path.join(fixture, 'static'), { recursive: true });
+  await buildDocsSearch({
+    documents: allEntityDocuments,
+    locales: entityDocuments.map((document) => document.locale),
+    outputRoot: fixture,
+    assets,
+  });
+  for (const document of entityDocuments) {
+    const expectedAnchors = ['guide-reference', ...entityToc.map((item) => item.id)];
+    assert.deepEqual(
+      [...document.html.matchAll(/<h[1-4] id="([^"]+)"/g)].map((match) => match[1]),
+      expectedAnchors,
+    );
+    const linkDocument = allEntityDocuments.find(
+      (candidate) =>
+        candidate.relativePath === 'links.md' &&
+        candidate.contentLanguage === document.contentLanguage,
+    );
+    for (const { id } of entityToc.slice(0, 3)) {
+      assert.ok(linkDocument.html.includes(`href="${document.route}#${id}"`));
+    }
+    const modelsHeading =
+      document.contentLanguage === 'en' ? 'Models&nbsp;and textures' : '모델&nbsp;및 텍스처';
+    assert.ok(document.html.includes(`<h2 id="models-and-textures">${modelsHeading}</h2>`));
+    const rendered = renderDocumentationPage({
+      assets,
+      config: { siteOrigin: 'https://ashfox.dev' },
+      document,
+      documents: [document],
+    });
+    const tocLinks = [
+      ...rendered.matchAll(/<a class="toc-level-\d" href="#([^"]+)">([^<]+)<\/a>/g),
+    ];
+    const [first, second] =
+      document.contentLanguage === 'en'
+        ? [
+            'Authoring conventions &amp; hygiene',
+            '&quot;Quotes&quot; and &#39;apostrophes&#39; with element &lt;id&gt;',
+          ]
+        : ['작성 규칙 &amp; 위생', '&quot;인용&quot; 및 &#39;따옴표&#39; element &lt;id&gt;'];
+    const expectedLinks = [
+      first,
+      second,
+      document.contentLanguage === 'en' ? 'Models\u00a0and textures' : '모델\u00a0및 텍스처',
+      'Named &amp; decimal &amp; hex &amp; &quot;text&quot; &#39;word&#39;',
+      'More ≂̸ and &amp;foo; &#39; &#39; &amp;nbsp',
+      'Numeric A 가 😀 � � � € €',
+      'Literal &amp;amp; and &amp;#39; and &amp;nbsp;',
+      '&amp;',
+      '&amp;',
+    ].map((text, index) => [entityToc[index].id, text]);
+    assert.deepEqual(
+      tocLinks.map((match) => match.slice(1)),
+      [...expectedLinks, ...expectedLinks],
+    );
+    const searchPath = assets.docsSearch[document.locale.code].slice(1);
+    const search = JSON.parse(await readFile(path.join(fixture, searchPath), 'utf8'));
+    assert.deepEqual(
+      search.find((page) => page.route === document.route).headings,
+      document.toc.map((item) => item.text),
+    );
   }
 
   const pageShell = (body) =>
