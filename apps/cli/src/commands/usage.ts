@@ -15,6 +15,23 @@ interface VerbUsage {
   readonly options: readonly VerbOption[];
 }
 
+export type LibraryAction = 'namespaces' | 'list' | 'catalog' | 'show' | 'eject' | 'search';
+
+export type LibraryOptionFlag =
+  '--json' | '--domain' | '--kind' | '--limit' | '--workspace' | '--to' | '--force';
+
+interface LibraryOptionSpec {
+  readonly flag: LibraryOptionFlag;
+  readonly syntax: string;
+  readonly description: string;
+  readonly repeatable: boolean;
+}
+
+interface LibraryActionSpec {
+  readonly usage: string;
+  readonly options: readonly LibraryOptionFlag[];
+}
+
 const JSON_OPTION: VerbOption = {
   flag: '--json',
   description: 'Write the ashfox-cli-result JSON envelope',
@@ -28,6 +45,93 @@ const SINGLE_ASSET: readonly VerbOption[] = [
   { flag: '--input-json', description: 'Read a JSON {source, name} payload from stdin' },
   { flag: '--name <name>', description: 'Logical file name for stdin sources' },
 ];
+
+export const LIBRARY_OPTIONS: Readonly<Record<LibraryOptionFlag, LibraryOptionSpec>> =
+  Object.freeze({
+    '--json': {
+      flag: '--json',
+      syntax: JSON_OPTION.flag,
+      description: JSON_OPTION.description,
+      repeatable: false,
+    },
+    '--domain': {
+      flag: '--domain',
+      syntax: '--domain <d>',
+      description: 'Filter search results by domain (search)',
+      repeatable: false,
+    },
+    '--kind': {
+      flag: '--kind',
+      syntax: '--kind <k>',
+      description: 'Filter search results by export kind (search)',
+      repeatable: false,
+    },
+    '--limit': {
+      flag: '--limit',
+      syntax: '--limit <n>',
+      description: 'Maximum search matches to return (search)',
+      repeatable: false,
+    },
+    '--workspace': {
+      flag: '--workspace',
+      syntax: '--workspace <path>',
+      description: 'Resolve workspace imports in catalog output (catalog, repeatable)',
+      repeatable: true,
+    },
+    '--to': {
+      flag: '--to',
+      syntax: '--to <dir>',
+      description: 'Eject destination directory (eject, default: assets/module)',
+      repeatable: false,
+    },
+    '--force': {
+      flag: '--force',
+      syntax: '--force',
+      description: 'Overwrite an existing ejected file (eject)',
+      repeatable: false,
+    },
+  });
+
+export const LIBRARY_ACTIONS: Readonly<Record<LibraryAction, LibraryActionSpec>> = Object.freeze({
+  namespaces: {
+    usage: 'ashfox library list [--json]',
+    options: ['--json'],
+  },
+  search: {
+    usage: 'ashfox library [ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>] [--json]',
+    options: ['--domain', '--kind', '--limit', '--json'],
+  },
+  list: {
+    usage: 'ashfox library <ns> list [prefix] [--json]',
+    options: ['--json'],
+  },
+  catalog: {
+    usage: 'catalog [--workspace <path>] [--json]',
+    options: ['--workspace', '--json'],
+  },
+  show: {
+    usage: 'show <module> [--json]',
+    options: ['--json'],
+  },
+  eject: {
+    usage: 'eject <module> [--to <dir>] [--force] [--json]',
+    options: ['--to', '--force', '--json'],
+  },
+});
+
+const deriveLibraryHelpOptions = (): readonly VerbOption[] => {
+  const seen = new Set<LibraryOptionFlag>();
+  const options: VerbOption[] = [];
+  for (const action of Object.values(LIBRARY_ACTIONS)) {
+    for (const flag of action.options) {
+      if (seen.has(flag)) continue;
+      seen.add(flag);
+      const spec = LIBRARY_OPTIONS[flag];
+      options.push({ flag: spec.syntax, description: spec.description });
+    }
+  }
+  return options;
+};
 
 export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
   init: {
@@ -83,12 +187,8 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
   },
   library: {
     synopsis: 'library <command> [args] [--json]',
-    summary: 'Browse, search, inspect, or eject built-in std library modules',
-    options: [
-      JSON_OPTION,
-      { flag: '--domain <d> / --kind <k> / --limit <n>', description: 'Filter search results' },
-      { flag: '--to <dir> / --force', description: 'Eject destination and overwrite policy' },
-    ],
+    summary: 'Browse, catalog, search, inspect, or eject built-in std library modules',
+    options: deriveLibraryHelpOptions(),
   },
   docs: {
     synopsis: 'docs [topic] [--json]',
