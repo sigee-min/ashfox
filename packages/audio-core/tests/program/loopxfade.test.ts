@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { compileSoundSource, parseSoundSource } from '../../src';
+import {
+  compileSoundRecipe,
+  compileSoundSource,
+  MIN_BAKED_LOOP_FRAMES,
+  parseSoundSource,
+  readBakedPlayback,
+  soundRecipeBudget,
+} from '../../src';
 import { fixture, native } from './fixture';
 
 // The default loop crossfade is derived once from the resolved endpoints, so literal and
@@ -72,6 +79,47 @@ assert.throws(
   assert.equal(crossfadeOf(literal), 0.004);
   assert.equal(crossfadeOf(parameterized), 0.004);
   sameProducts(literal, parameterized);
+}
+
+// The crossfade reduces the delivered cycle; the frame floor is independent of channels.
+assert.equal(MIN_BAKED_LOOP_FRAMES, 2400);
+for (const channels of [1, 2] as const) {
+  for (const frames of [2399, 2400, 2401]) {
+    const crossfade = 96 / 48000;
+    const recipe = {
+      ...base,
+      channels,
+      playback: { kind: 'loop', start: 0.4, end: 0.4 + frames / 48000 + crossfade, crossfade },
+    };
+    const baked = { kind: 'loop', startFrame: 0, endFrame: frames };
+    if (frames < MIN_BAKED_LOOP_FRAMES) {
+      assert.throws(
+        () => soundRecipeBudget(recipe),
+        /minimum delivered length 2400 frames; received 2399/,
+      );
+      assert.throws(() => compileSoundRecipe(recipe), /minimum delivered length/);
+      assert.equal(readBakedPlayback(baked, frames), null);
+    } else {
+      soundRecipeBudget(recipe);
+      for (const product of compileSoundRecipe(recipe)) {
+        assert.equal(product.channels, channels);
+        assert.equal(product.frames, frames);
+        assert.deepEqual(product.playback, baked);
+        assert.deepEqual(readBakedPlayback(product.playback, product.frames), baked);
+      }
+    }
+    // Baked one-shots have no loop-specific length floor.
+    assert.deepEqual(readBakedPlayback({ kind: 'oneshot' }, frames), { kind: 'oneshot' });
+  }
+  for (const product of compileSoundRecipe({ ...base, channels })) {
+    assert.equal(product.channels, channels);
+    assert.deepEqual(readBakedPlayback(product.playback, product.frames), { kind: 'oneshot' });
+  }
+}
+
+for (const frames of [0, -1, 2400.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+  assert.equal(readBakedPlayback({ kind: 'oneshot' }, frames), null);
+  assert.equal(readBakedPlayback({ kind: 'loop', startFrame: 0, endFrame: frames }, frames), null);
 }
 process.stdout.write(
   'loopxfade: resolved default crossfade for literal/parameterized, clamped and explicit endpoints passed\n',

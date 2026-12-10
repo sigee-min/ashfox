@@ -321,7 +321,7 @@ const validateSoundVariant = (
     variants.has(v.id) ||
     !finite(v.durationSeconds, true) ||
     !Number.isSafeInteger(v.frames) ||
-    (v.frames as number) < 2400 ||
+    (v.frames as number) <= 0 ||
     (v.frames as number) > 1440000 ||
     v.durationSeconds !== (v.frames as number) / 48000 ||
     v.sampleRate !== 48000 ||

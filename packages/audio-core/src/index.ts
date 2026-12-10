@@ -8,7 +8,12 @@ import { decodeCanonicalPcm16Samples, encodeWav, quantizePcm16 } from './wav';
 import { bakeLoop, releaseOneshot } from './loop';
 import { frame } from './curve';
 import { readRecipe, readRecipeWithBudget } from './read';
-import type { SoundProduct, SoundRecipe, SoundVariant } from './contract';
+import {
+  readBakedPlayback,
+  type SoundProduct,
+  type SoundRecipe,
+  type SoundVariant,
+} from './contract';
 export { applySoundDefaults, resolveParamValue } from './soundParams';
 export {
   parseSoundSource,
@@ -30,7 +35,7 @@ export {
 } from './wav';
 export { downmixWavToMono } from './downmix';
 export { AUDIO_POLICY } from './random';
-export { SOUND_PROFILES } from './contract';
+export { MIN_BAKED_LOOP_FRAMES, readBakedPlayback, SOUND_PROFILES } from './contract';
 export { evaluateSoundQuality, formatSoundGateFailure } from './audit';
 export { SoundSyntaxError } from './validate';
 export { renderSoundInspectSheet } from './sheet';
@@ -66,9 +71,12 @@ const productFromPcm = (
   if (recipe.playback.kind === 'oneshot' && decoded.subarray(-channels).some((v) => v !== 0))
     fail('recipe.playback', 'one-shot final frame must be zero');
   const playback =
-    recipe.playback.kind === 'oneshot'
-      ? ({ kind: 'oneshot' } as const)
-      : ({ kind: 'loop', startFrame: 0, endFrame: frames } as const);
+    readBakedPlayback(
+      recipe.playback.kind === 'oneshot'
+        ? { kind: 'oneshot' }
+        : { kind: 'loop', startFrame: 0, endFrame: frames },
+      frames,
+    ) ?? fail('recipe.playback', 'Invalid baked playback metadata');
   return Object.freeze({
     id: recipe.id,
     profile: recipe.profile,
