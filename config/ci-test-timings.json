@@ -461,6 +461,7 @@
       "apps/cli/tests/integration/settings.test.ts": 4603,
       "apps/cli/tests/integration/showcasecheck.test.ts": 48386,
       "apps/cli/tests/integration/showcasecheck2.test.ts": 57314,
+      "apps/cli/tests/integration/showcaseslice.test.ts": 2954,
       "apps/cli/tests/integration/showcaseworld1.test.ts": 68312,
       "apps/cli/tests/integration/showcaseworld2.test.ts": 64616,
       "apps/cli/tests/integration/showcaseworld3.test.ts": 63751,
