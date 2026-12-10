@@ -78,23 +78,12 @@ export const bindMotionEvents = (els, stage3d, hud) => {
   });
 };
 
-export const handleStageShortcut = (e, { activeEntry, els, hud, stage3d, stageAudio }) => {
+export const handleStageShortcut = (e, { activeEntry, els, stageAudio }) => {
   if (!activeEntry) return;
-  if (
-    e.target instanceof HTMLElement &&
-    e.target.closest('input, textarea, select, [contenteditable]')
-  ) {
-    return;
-  }
   const key = e.key.toLowerCase();
   if (is3dDomain(activeEntry.domain)) {
-    if (hud.cameraMode === 'fly' || document.pointerLockElement) {
-      if (!document.pointerLockElement && key === 'f') els.fullscreenBtn?.click();
-      return;
-    }
     if (key === 'w') els.wireframeBtn?.click();
     else if (key === 'g') els.gridBtn?.click();
-    else if (key === 'r') stage3d.setCameraPreset('reset');
     else if (key === 'f') els.fullscreenBtn?.click();
     else if (e.key === ' ') {
       e.preventDefault();

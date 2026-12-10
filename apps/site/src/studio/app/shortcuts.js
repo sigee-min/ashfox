@@ -1,17 +1,11 @@
-import { isCodePaneScrollKey, readInitialState } from '../state.js';
+import { readInitialState, shortcutOwner } from '../state.js';
 import { applyFilters, applyStudioState, closeDetail, stepSelection } from './controller.js';
-
-const isInputTarget = (target) =>
-  target instanceof HTMLElement &&
-  (target.tagName === 'INPUT' ||
-    target.tagName === 'TEXTAREA' ||
-    target.tagName === 'SELECT' ||
-    target.isContentEditable);
 
 const handleKeydown = (e, ctx) => {
   const { els, state, stageApi } = ctx;
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === '/' && !isInputTarget(e.target)) {
+  const mode = state.mode === 'stage' ? (stageApi.isFlyMode() ? 'fly' : 'orbit') : 'gallery';
+  if (shortcutOwner(e, mode) !== 'studio') return;
+  if (e.key === '/') {
     e.preventDefault();
     els.searchInput?.focus();
     els.searchInput?.select();
@@ -22,17 +16,10 @@ const handleKeydown = (e, ctx) => {
     else if (!document.fullscreenElement) closeDetail(ctx);
     return;
   }
-  if (isInputTarget(e.target) || isCodePaneScrollKey(e) || state.mode !== 'stage') return;
   const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-  if (step && !stageApi.isFlyMode?.()) {
+  if (step) {
     e.preventDefault();
     stepSelection(ctx, step);
-    return;
-  }
-  if (
-    e.key === ' ' &&
-    (e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement)
-  ) {
     return;
   }
   stageApi.handleShortcut(e);

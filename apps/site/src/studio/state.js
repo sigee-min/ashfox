@@ -23,6 +23,40 @@ export const isCodePaneScrollKey = (event) =>
   typeof event.target?.closest === 'function' &&
   event.target.closest('pre') !== null;
 
+export const FLY_MOVEMENT_CODES = Object.freeze({
+  forward: Object.freeze(['KeyW', 'ArrowUp']),
+  backward: Object.freeze(['KeyS', 'ArrowDown']),
+  right: Object.freeze(['KeyD', 'ArrowRight']),
+  left: Object.freeze(['KeyA', 'ArrowLeft']),
+  up: Object.freeze(['Space']),
+  down: Object.freeze(['ShiftLeft', 'ShiftRight', 'KeyC', 'KeyQ']),
+});
+const flyMoveCodes = new Set(Object.values(FLY_MOVEMENT_CODES).flat());
+
+/** Assign each key gesture to the browser, Studio, or the active camera. */
+export const shortcutOwner = (event, mode) => {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || document.hidden) {
+    return 'native';
+  }
+  if (event.key === 'Escape') return 'studio';
+  const target = event.target;
+  if (
+    target?.isContentEditable ||
+    target?.closest?.('input, textarea, select, [contenteditable]') ||
+    isCodePaneScrollKey(event) ||
+    (event.key === ' ' && target?.closest?.('button, a'))
+  )
+    return 'native';
+  if (event.key === '/') return 'studio';
+  if (mode === 'gallery') return 'native';
+  if (event.code === 'KeyR') return 'camera';
+  if (mode === 'fly') {
+    if (flyMoveCodes.has(event.code)) return 'camera';
+    return event.key.toLowerCase() === 'f' && !document.pointerLockElement ? 'studio' : 'native';
+  }
+  return 'studio';
+};
+
 export const buildCatalogIndex = (catalog) => {
   const map = new Map();
   for (const entry of catalog) {
