@@ -1,16 +1,15 @@
 import { canonicalJsonString, resolvePackedAtlasFilter } from '@ashfox/engine-core';
 import { align4, clamp01 } from '@ashfox/internal-contracts';
 import {
+  accessorByteSpan,
+  appendVec2Accessor,
   compactBufferViews,
   encodeGlb,
-  hasExclusiveAccessorSpan,
-  readVec2Accessor,
   relativePackUri,
-  writeVec2AccessorInPlace,
-  type ExtraBinChunk,
-  type GlbBufferView,
+  rewriteVec2AccessorViews,
   type GlbJson,
   type GlbMaterial,
+  type GlbPrimitive,
   type GlbTextureInfo,
   type GlbTextureTransform,
 } from './glbCodec';
@@ -31,8 +30,7 @@ export interface PropRewriteTarget {
   readonly path: string;
   readonly gltf: GlbJson;
   binChunk: Uint8Array;
-  binOwned?: boolean;
-  extraChunks?: ExtraBinChunk[];
+  extraChunks?: Map<number, Uint8Array>;
   extraBytes?: number;
   dirty?: boolean;
 }
@@ -48,18 +46,6 @@ export interface MaterialRewritePlan {
   readonly transform?: GlbTextureTransform;
 }
 
-const transformUv = (
-  u: number,
-  v: number,
-  transform?: GlbTextureTransform,
-): readonly [number, number] => {
-  if (!transform) return [u, v];
-  return [
-    u * (transform.scale?.[0] ?? 1) + (transform.offset?.[0] ?? 0),
-    v * (transform.scale?.[1] ?? 1) + (transform.offset?.[1] ?? 0),
-  ];
-};
-
 const remapUvBuffer = (
   rawUvs: Float32Array,
   slot: PackedRect,
@@ -68,8 +54,11 @@ const remapUvBuffer = (
   transform?: GlbTextureTransform,
 ): Float32Array => {
   const out = new Float32Array(rawUvs.length);
+  const [sx, sy] = transform?.scale ?? [1, 1];
+  const [ox, oy] = transform?.offset ?? [0, 0];
   for (let i = 0; i < rawUvs.length; i += 2) {
-    const [uEff, vEff] = transformUv(rawUvs[i]!, rawUvs[i + 1]!, transform);
+    const uEff = rawUvs[i]! * sx + ox;
+    const vEff = rawUvs[i + 1]! * sy + oy;
     out[i] = (slot.x + clamp01(uEff) * slot.width) / atlasW;
     out[i + 1] = (slot.y + clamp01(vEff) * slot.height) / atlasH;
   }
@@ -80,136 +69,158 @@ const appendChunkToProp = (prop: PropRewriteTarget, bytes: Uint8Array): number =
   const baseTotal = prop.binChunk.byteLength + (prop.extraBytes ?? 0);
   const offset = align4(baseTotal);
   const pad = offset - baseTotal;
-  (prop.extraChunks ??= []).push({ offset, bytes });
+  (prop.extraChunks ??= new Map()).set(offset, bytes);
   prop.extraBytes = (prop.extraBytes ?? 0) + pad + bytes.byteLength;
   return offset;
 };
 
-const flushPropBinChunk = (prop: PropRewriteTarget): Uint8Array => {
-  const extra = prop.extraChunks;
-  if (!extra || extra.length === 0) return prop.binChunk;
-  const merged = new Uint8Array(prop.binChunk.byteLength + (prop.extraBytes ?? 0));
-  merged.set(prop.binChunk, 0);
-  for (const chunk of extra) {
-    merged.set(chunk.bytes, chunk.offset);
-  }
-  prop.binChunk = merged;
-  prop.binOwned = true;
-  prop.extraChunks = undefined;
-  prop.extraBytes = 0;
-  return merged;
-};
+type AccessorSpan = NonNullable<ReturnType<typeof accessorByteSpan>>;
 
-const appendStandaloneUvAccessor = (prop: PropRewriteTarget, uvs: Float32Array): number => {
-  const bytes = new Uint8Array(uvs.byteLength);
-  const view = new DataView(bytes.buffer);
-  let minU = Number.POSITIVE_INFINITY;
-  let minV = Number.POSITIVE_INFINITY;
-  let maxU = Number.NEGATIVE_INFINITY;
-  let maxV = Number.NEGATIVE_INFINITY;
-  for (let i = 0; i < uvs.length; i += 2) {
-    const u = uvs[i]!;
-    const v = uvs[i + 1]!;
-    minU = Math.min(minU, u);
-    minV = Math.min(minV, v);
-    maxU = Math.max(maxU, u);
-    maxV = Math.max(maxV, v);
-    view.setFloat32(i * 4, u, true);
-    view.setFloat32(i * 4 + 4, v, true);
-  }
-  const offset = appendChunkToProp(prop, bytes);
-  const bv: GlbBufferView = {
-    buffer: 0,
-    byteOffset: offset,
-    byteLength: bytes.byteLength,
-    target: 34962,
-  };
-  const views = (prop.gltf.bufferViews ??= []);
-  const bvIdx = views.length;
-  views.push(bv);
-  const accessors = (prop.gltf.accessors ??= []);
-  const accIdx = accessors.length;
-  accessors.push({
-    bufferView: bvIdx,
-    componentType: 5126,
-    count: uvs.length / 2,
-    type: 'VEC2',
-    min: [minU, minV],
-    max: [maxU, maxV],
+const indexAccessorSpans = (gltf: GlbJson): Map<number, AccessorSpan[]> => {
+  const byView = new Map<number, AccessorSpan[]>();
+  (gltf.accessors ?? []).forEach((_, idx) => {
+    const span = accessorByteSpan(gltf, idx);
+    if (!span) return;
+    const spans = byView.get(span.bv) ?? [];
+    spans.push(span);
+    byView.set(span.bv, spans);
   });
-  return accIdx;
+  return byView;
 };
 
-const collectAccessorSignatures = (
-  gltf: GlbJson,
-  matPlan: ReadonlyMap<number, MaterialRewritePlan>,
-): Map<number, Set<string>> => {
-  const accSignatures = new Map<number, Set<string>>();
-  for (const mesh of gltf.meshes ?? []) {
-    for (const prim of mesh.primitives) {
-      const accIdx = prim.attributes.TEXCOORD_0;
-      if (accIdx === undefined) continue;
-      const plan = prim.material !== undefined ? matPlan.get(prim.material) : undefined;
-      const sig = plan
-        ? `atlas:${plan.atlas.basePath}:${plan.slotKey}:${JSON.stringify(plan.transform ?? null)}`
-        : 'raw';
-      const set = accSignatures.get(accIdx) ?? new Set<string>();
-      set.add(sig);
-      accSignatures.set(accIdx, set);
+const validLaneSpan = ({ stride, start, elemBytes }: AccessorSpan): boolean =>
+  stride === undefined || (stride > 0 && stride <= 256 && (start % stride) + elemBytes <= stride);
+
+const indexLaneSpans = (spans: readonly AccessorSpan[]): Map<number, AccessorSpan[]> => {
+  const lanes = new Map<number, AccessorSpan[]>();
+  for (const span of spans) {
+    const start = span.stride ? span.start % span.stride : 0;
+    const end = span.stride ? start + span.elemBytes : 1;
+    for (let lane = start; lane < end; lane += 1) {
+      const list = lanes.get(lane) ?? [];
+      list.push(span);
+      lanes.set(lane, list);
     }
   }
-  return accSignatures;
+  return lanes;
 };
 
-const remapPrimUv = (
-  prop: PropRewriteTarget,
-  prim: NonNullable<GlbJson['meshes']>[number]['primitives'][number],
-  plan: MaterialRewritePlan,
-  accSignatures: ReadonlyMap<number, ReadonlySet<string>>,
-  updatedInPlace: Set<number>,
-  clonedByKey: Map<string, number>,
+const markOverlappingSpans = (spans: AccessorSpan[], overlapping: Set<number>): void => {
+  spans.sort((a, b) => a.start - b.start);
+  let precedingEnd = -Infinity;
+  for (let i = 0; i < spans.length; i += 1) {
+    const span = spans[i]!;
+    if (precedingEnd > span.start || (spans[i + 1]?.start ?? Infinity) < span.end) {
+      overlapping.add(span.idx);
+    }
+    precedingEnd = Math.max(precedingEnd, span.end);
+  }
+};
+
+const protectedBufferViews = (gltf: GlbJson): Set<number> => {
+  const protectedViews = new Set<number>();
+  for (const img of gltf.images ?? []) {
+    if (img.bufferView !== undefined) protectedViews.add(img.bufferView);
+  }
+  for (const acc of gltf.accessors ?? []) {
+    if (acc.sparse?.indices) protectedViews.add(acc.sparse.indices.bufferView);
+    if (acc.sparse?.values) protectedViews.add(acc.sparse.values.bufferView);
+  }
+  return protectedViews;
+};
+
+// Interleaved lanes are bounded by glTF's maximum stride, so sorting intervals
+// once per lane avoids pairwise full-accessor scans even for densely aliased views.
+const indexNonExclusiveAccessors = (gltf: GlbJson): Set<number> => {
+  const overlapping = new Set<number>();
+  const protectedViews = protectedBufferViews(gltf);
+  for (const [view, spans] of indexAccessorSpans(gltf)) {
+    if (protectedViews.has(view) || !spans.every(validLaneSpan)) {
+      for (const span of spans) overlapping.add(span.idx);
+      continue;
+    }
+    if (spans.length < 2) continue;
+    for (const lane of indexLaneSpans(spans).values()) {
+      if (lane.length > 1) markOverlappingSpans(lane, overlapping);
+    }
+  }
+  return overlapping;
+};
+
+interface AccessorRewrite {
+  readonly plan: MaterialRewritePlan;
+  readonly primitives: GlbPrimitive[];
+}
+
+const rewriteSignature = (plan: MaterialRewritePlan): string =>
+  JSON.stringify([
+    plan.atlas.basePath,
+    plan.slotKey,
+    plan.transform?.offset ?? [0, 0],
+    plan.transform?.scale ?? [1, 1],
+  ]);
+
+const collectPrimitiveRewrite = (
+  prim: GlbPrimitive,
+  plan: MaterialRewritePlan | undefined,
+  rewrites: Map<number, Map<string, AccessorRewrite>>,
+  raw: Set<number>,
 ): void => {
-  const accIdx = prim.attributes.TEXCOORD_0!;
-  const slot = plan.atlas.slotByKey.get(plan.slotKey)!;
-  const rawUvs = readVec2Accessor(prop.gltf, prop.binChunk, accIdx)!;
-  const remapped = remapUvBuffer(rawUvs, slot, plan.atlas.width, plan.atlas.height, plan.transform);
-  const canMutate =
-    (accSignatures.get(accIdx)?.size ?? 0) === 1 && hasExclusiveAccessorSpan(prop.gltf, accIdx);
-  if (!canMutate) {
-    const key = `${accIdx}:${plan.atlas.basePath}:${plan.slotKey}:${JSON.stringify(plan.transform ?? null)}`;
-    let nextAcc = clonedByKey.get(key);
-    if (nextAcc === undefined) {
-      nextAcc = appendStandaloneUvAccessor(prop, remapped);
-      clonedByKey.set(key, nextAcc);
-    }
-    prim.attributes.TEXCOORD_0 = nextAcc;
-  } else if (!updatedInPlace.has(accIdx)) {
-    flushPropBinChunk(prop);
-    prop.binChunk = writeVec2AccessorInPlace(
-      prop.gltf,
-      prop.binChunk,
-      accIdx,
-      remapped,
-      prop.binOwned === true,
-    );
-    prop.binOwned = true;
-    updatedInPlace.add(accIdx);
+  for (const [attribute, idx] of Object.entries(prim.attributes)) {
+    if (attribute !== 'TEXCOORD_0' || !plan) raw.add(idx);
   }
+  if (prim.indices !== undefined) raw.add(prim.indices);
+  const idx = prim.attributes.TEXCOORD_0;
+  if (!plan || idx === undefined) return;
+  const signatures = rewrites.get(idx) ?? new Map<string, AccessorRewrite>();
+  const key = rewriteSignature(plan);
+  const group = signatures.get(key) ?? { plan, primitives: [] };
+  group.primitives.push(prim);
+  signatures.set(key, group);
+  rewrites.set(idx, signatures);
+};
+
+const remapAccessor = (
+  prop: PropRewriteTarget,
+  groups: ReadonlyMap<string, AccessorRewrite>,
+  uvs: Float32Array,
+  canMutate: boolean,
+): Float32Array | undefined => {
+  for (const { plan, primitives } of groups.values()) {
+    const slot = plan.atlas.slotByKey.get(plan.slotKey)!;
+    const remapped = remapUvBuffer(uvs, slot, plan.atlas.width, plan.atlas.height, plan.transform);
+    if (canMutate) return remapped;
+    const newIdx = appendVec2Accessor(prop.gltf, remapped, (bytes) =>
+      appendChunkToProp(prop, bytes),
+    );
+    for (const prim of primitives) prim.attributes.TEXCOORD_0 = newIdx;
+  }
+  return undefined;
 };
 
 const remapPropUvs = (
   prop: PropRewriteTarget,
   matPlan: ReadonlyMap<number, MaterialRewritePlan>,
 ): void => {
-  const accSignatures = collectAccessorSignatures(prop.gltf, matPlan);
-  const updatedInPlace = new Set<number>();
-  const clonedByKey = new Map<string, number>();
+  const rewrites = new Map<number, Map<string, AccessorRewrite>>();
+  const raw = new Set<number>();
   for (const mesh of prop.gltf.meshes ?? []) {
     for (const prim of mesh.primitives) {
       const plan = prim.material !== undefined ? matPlan.get(prim.material) : undefined;
-      if (plan) remapPrimUv(prop, prim, plan, accSignatures, updatedInPlace, clonedByKey);
+      collectPrimitiveRewrite(prim, plan, rewrites, raw);
     }
   }
+  rewriteVec2AccessorViews(
+    prop.gltf,
+    prop.binChunk,
+    rewrites.keys(),
+    indexNonExclusiveAccessors(prop.gltf),
+    (idx, uvs, exclusive) => {
+      const groups = rewrites.get(idx)!;
+      return remapAccessor(prop, groups, uvs, exclusive && !raw.has(idx) && groups.size === 1);
+    },
+    (bytes) => appendChunkToProp(prop, bytes),
+  );
 };
 
 const ensureAtlasTexture = (
@@ -480,7 +491,6 @@ export const rewritePropGlbInPlace = (
 export const finalizeGlbTarget = (target: PropRewriteTarget): Uint8Array => {
   const compacted = compactBufferViews(target.gltf, target.binChunk, target.extraChunks);
   target.binChunk = compacted;
-  target.binOwned = true;
   target.extraChunks = undefined;
   target.extraBytes = 0;
   return encodeGlb(target.gltf, compacted);

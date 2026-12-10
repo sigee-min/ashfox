@@ -177,33 +177,26 @@ const remapAccessorAndImageViews = (gltf: GlbJson, remap: ReadonlyMap<number, nu
   }
 };
 
-export interface ExtraBinChunk {
-  readonly offset: number;
-  readonly bytes: Uint8Array;
-}
-
 const sliceBinRange = (
   binChunk: Uint8Array,
-  extraChunks: readonly ExtraBinChunk[] | undefined,
+  extraChunks: ReadonlyMap<number, Uint8Array> | undefined,
   start: number,
   byteLength: number,
 ): Uint8Array => {
-  if (start + byteLength <= binChunk.byteLength || !extraChunks?.length) {
+  if (start + byteLength <= binChunk.byteLength) {
     return binChunk.subarray(start, start + byteLength);
   }
-  for (const chunk of extraChunks) {
-    if (start >= chunk.offset && start + byteLength <= chunk.offset + chunk.bytes.byteLength) {
-      const rel = start - chunk.offset;
-      return chunk.bytes.subarray(rel, rel + byteLength);
-    }
+  const chunk = extraChunks?.get(start);
+  if (!chunk || chunk.byteLength !== byteLength) {
+    throw new Error(`Missing GLB deferred BIN range at ${start} (${byteLength} bytes)`);
   }
-  return binChunk.subarray(start, start + byteLength);
+  return chunk;
 };
 
 export const compactBufferViews = (
   gltf: GlbJson,
   binChunk: Uint8Array,
-  extraChunks?: readonly ExtraBinChunk[],
+  extraChunks?: ReadonlyMap<number, Uint8Array>,
 ): Uint8Array => {
   const used = collectRetainedViews(gltf);
   const remap = new Map<number, number>();
@@ -263,62 +256,26 @@ const TYPE_COMPONENTS: Record<string, number> = {
   MAT4: 16,
 };
 
-const accessorByteSpan = (gltf: GlbJson, accIdx: number) => {
-  const acc = gltf.accessors?.[accIdx];
+export const accessorByteSpan = (gltf: GlbJson, idx: number) => {
+  const acc = gltf.accessors?.[idx];
   if (!acc || acc.bufferView === undefined) return null;
   const bv = gltf.bufferViews?.[acc.bufferView];
   if (!bv) return null;
-  const bvStart = bv.byteOffset ?? 0;
+  const stride = bv.extensions?.EXT_meshopt_compression?.byteStride ?? bv.byteStride;
   const comp = COMPONENT_BYTES[acc.componentType ?? 0];
   const elems = TYPE_COMPONENTS[acc.type ?? ''];
-  if (!comp || !elems || !acc.count) {
-    return {
-      bv: acc.bufferView,
-      start: bvStart,
-      end: bvStart + bv.byteLength,
-      relOffset: 0,
-      elemBytes: bv.byteLength,
-      stride: bv.byteStride,
-    };
-  }
-  const elemBytes = comp * elems;
-  const relOffset = acc.byteOffset ?? 0;
-  const start = bvStart + relOffset;
+  const known = Boolean(comp && elems && acc.count);
+  const start = known ? (acc.byteOffset ?? 0) : 0;
+  const elemBytes = known ? comp * elems : bv.byteLength;
+  const count = known ? acc.count! : 1;
   return {
+    idx,
     bv: acc.bufferView,
     start,
-    end: start + (acc.count - 1) * (bv.byteStride ?? elemBytes) + elemBytes,
-    relOffset,
+    end: start + (count - 1) * (stride ?? elemBytes) + elemBytes,
     elemBytes,
-    stride: bv.byteStride,
+    stride,
   };
-};
-
-const spansDisjoint = (
-  a: NonNullable<ReturnType<typeof accessorByteSpan>>,
-  b: NonNullable<ReturnType<typeof accessorByteSpan>>,
-): boolean => {
-  if (a.bv !== b.bv || a.end <= b.start || b.end <= a.start) return true;
-  if (!a.stride || a.stride !== b.stride) return false;
-  const laneA = a.relOffset % a.stride;
-  const laneB = b.relOffset % b.stride;
-  if (laneA + a.elemBytes > a.stride || laneB + b.elemBytes > a.stride) return false;
-  return laneA + a.elemBytes <= laneB || laneB + b.elemBytes <= laneA;
-};
-
-/** Return true when `accIdx` owns a byte range disjoint from all other accessors and images. */
-export const hasExclusiveAccessorSpan = (gltf: GlbJson, accIdx: number): boolean => {
-  const target = accessorByteSpan(gltf, accIdx);
-  if (!target || (gltf.images ?? []).some((img) => img.bufferView === target.bv)) return false;
-  const meshopt = gltf.bufferViews?.[target.bv]?.extensions?.EXT_meshopt_compression;
-  if (meshopt && (meshopt.mode !== 'ATTRIBUTES' || (meshopt.filter && meshopt.filter !== 'NONE'))) {
-    return false;
-  }
-  return (gltf.accessors ?? []).every((_, idx) => {
-    if (idx === accIdx) return true;
-    const other = accessorByteSpan(gltf, idx);
-    return !other || spansDisjoint(target, other);
-  });
 };
 
 const toMeshoptSpec = (
@@ -332,7 +289,10 @@ const toMeshoptSpec = (
 
 const decodeViewBytes = (bv: GlbBufferView, binChunk: Uint8Array): Uint8Array | null => {
   const meshopt = bv.extensions?.EXT_meshopt_compression;
-  if (!meshopt) return binChunk;
+  if (!meshopt) {
+    const start = bv.byteOffset ?? 0;
+    return binChunk.subarray(start, start + bv.byteLength);
+  }
   if (meshopt.buffer !== 0) return null;
   const compressed = binChunk.subarray(meshopt.byteOffset, meshopt.byteOffset + meshopt.byteLength);
   return decodeMeshoptGltfView(compressed, toMeshoptSpec(meshopt));
@@ -359,20 +319,13 @@ const resolveVec2AccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
     count: acc.count!,
     isFloat: acc.componentType === 5126,
     stride: meshopt?.byteStride ?? bv.byteStride ?? compSize * 2,
-    baseOffset: meshopt ? (acc.byteOffset ?? 0) : (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0),
+    baseOffset: acc.byteOffset ?? 0,
   };
 };
 
-/** Read a VEC2 `TEXCOORD_0` accessor into float pairs (supports FLOAT 5126, USHORT 5123 & meshopt). */
-export const readVec2Accessor = (
-  gltf: GlbJson,
-  binChunk: Uint8Array,
-  accessorIdx: number,
-): Float32Array | null => {
-  const layout = resolveVec2AccessorLayout(gltf, accessorIdx);
-  if (!layout) return null;
-  const raw = decodeViewBytes(layout.bv, binChunk);
-  if (!raw) return null;
+type Vec2Layout = NonNullable<ReturnType<typeof resolveVec2AccessorLayout>>;
+
+const readVec2Bytes = (layout: Vec2Layout, raw: Uint8Array): Float32Array => {
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const out = new Float32Array(layout.count * 2);
   for (let i = 0; i < layout.count; i += 1) {
@@ -383,6 +336,18 @@ export const readVec2Accessor = (
       : view.getUint16(off + 2, true) / 65535;
   }
   return out;
+};
+
+/** Read a VEC2 TEXCOORD accessor (FLOAT, normalized USHORT, or meshopt). */
+export const readVec2Accessor = (
+  gltf: GlbJson,
+  binChunk: Uint8Array,
+  accessorIdx: number,
+): Float32Array | null => {
+  const layout = resolveVec2AccessorLayout(gltf, accessorIdx);
+  if (!layout) return null;
+  const raw = decodeViewBytes(layout.bv, binChunk);
+  return raw ? readVec2Bytes(layout, raw) : null;
 };
 
 const patchVec2Bytes = (
@@ -419,46 +384,104 @@ const patchVec2Bytes = (
   return { min: [minU, minV], max: [maxU, maxV] };
 };
 
-/** Write remapped VEC2 UVs back into an existing accessor bufferView (updating meshopt views too). */
-export const writeVec2AccessorInPlace = (
+/** Append remapped UVs without changing an aliased source accessor. */
+export const appendVec2Accessor = (
+  gltf: GlbJson,
+  uvs: Float32Array,
+  append: (bytes: Uint8Array) => number,
+): number => {
+  const bytes = new Uint8Array(uvs.byteLength);
+  const count = uvs.length / 2;
+  const bounds = patchVec2Bytes(bytes, count, 8, 0, true, uvs);
+  const views = (gltf.bufferViews ??= []);
+  const bufferView = views.length;
+  views.push({ buffer: 0, byteOffset: append(bytes), byteLength: bytes.byteLength, target: 34962 });
+  const accessors = (gltf.accessors ??= []);
+  const idx = accessors.length;
+  accessors.push({ bufferView, componentType: 5126, count, type: 'VEC2', ...bounds });
+  return idx;
+};
+
+const appendRewrittenView = (
+  bv: GlbBufferView,
+  raw: Uint8Array,
+  append: (bytes: Uint8Array) => number,
+): void => {
+  const meshopt = bv.extensions?.EXT_meshopt_compression;
+  if (!meshopt) {
+    bv.byteOffset = append(raw);
+    return;
+  }
+  const encoded = encodeMeshoptGltfView(raw, toMeshoptSpec(meshopt));
+  if (!encoded) throw new Error('Cannot recompress rewritten GLB UV bufferView');
+  meshopt.byteOffset = append(encoded);
+  meshopt.byteLength = encoded.byteLength;
+};
+
+type Vec2Rewrite = (
+  accessorIdx: number,
+  raw: Float32Array,
+  exclusive: boolean,
+) => Float32Array | undefined;
+
+const allowsViewMutation = (bv: GlbBufferView): boolean => {
+  const meshopt = bv.extensions?.EXT_meshopt_compression;
+  return (
+    !meshopt || (meshopt.mode === 'ATTRIBUTES' && (!meshopt.filter || meshopt.filter === 'NONE'))
+  );
+};
+
+const rewriteVec2View = (
+  binChunk: Uint8Array,
+  layouts: ReadonlyMap<number, Vec2Layout>,
+  nonExclusive: ReadonlySet<number>,
+  allowMutation: boolean,
+  rewrite: Vec2Rewrite,
+  append: (bytes: Uint8Array) => number,
+): void => {
+  const bv = layouts.values().next().value!.bv;
+  const raw = decodeViewBytes(bv, binChunk);
+  if (!raw) throw new Error('Cannot decode GLB UV bufferView');
+  let edited: Uint8Array | undefined;
+  for (const [idx, layout] of layouts) {
+    const exclusive = allowMutation && !nonExclusive.has(idx);
+    const uvs = rewrite(idx, readVec2Bytes(layout, raw), exclusive);
+    if (!uvs) continue;
+    edited ??= layout.meshopt ? raw : new Uint8Array(raw);
+    const bounds = patchVec2Bytes(
+      edited,
+      layout.count,
+      layout.stride,
+      layout.baseOffset,
+      layout.isFloat,
+      uvs,
+    );
+    if (layout.acc.min) layout.acc.min = bounds.min;
+    if (layout.acc.max) layout.acc.max = bounds.max;
+  }
+  if (edited) appendRewrittenView(bv, edited, append);
+};
+
+/** Read each source view once, patch its exclusive lanes, and defer one payload per edited view. */
+export const rewriteVec2AccessorViews = (
   gltf: GlbJson,
   binChunk: Uint8Array,
-  accessorIdx: number,
-  uvs: Float32Array,
-  canMutateBin = true,
-): Uint8Array => {
-  const layout = resolveVec2AccessorLayout(gltf, accessorIdx)!;
-  const ownedBin = !layout.meshopt && !canMutateBin ? new Uint8Array(binChunk) : binChunk;
-  const target = layout.meshopt ? decodeViewBytes(layout.bv, ownedBin)! : ownedBin;
-  const bounds = patchVec2Bytes(
-    target,
-    layout.count,
-    layout.stride,
-    layout.baseOffset,
-    layout.isFloat,
-    uvs,
-  );
-  if (layout.acc.min && layout.acc.max) {
-    layout.acc.min = bounds.min;
-    layout.acc.max = bounds.max;
+  accessorIndices: Iterable<number>,
+  nonExclusive: ReadonlySet<number>,
+  rewrite: Vec2Rewrite,
+  append: (bytes: Uint8Array) => number,
+): void => {
+  const byView = new Map<number, Map<number, Vec2Layout>>();
+  for (const idx of accessorIndices) {
+    const layout = resolveVec2AccessorLayout(gltf, idx);
+    if (!layout) throw new Error(`Unsupported GLB UV accessor ${idx}`);
+    const viewIdx = layout.acc.bufferView!;
+    const group = byView.get(viewIdx) ?? new Map<number, Vec2Layout>();
+    group.set(idx, layout);
+    byView.set(viewIdx, group);
   }
-  if (!layout.meshopt) return ownedBin;
-  const encoded = encodeMeshoptGltfView(target, toMeshoptSpec(layout.meshopt));
-  const payload = encoded ?? target;
-  const offset = align4(binChunk.byteLength);
-  if (encoded) {
-    layout.meshopt.byteOffset = offset;
-    layout.meshopt.byteLength = encoded.byteLength;
-  } else {
-    delete layout.bv.extensions?.EXT_meshopt_compression;
-    if (layout.bv.extensions && Object.keys(layout.bv.extensions).length === 0) {
-      delete layout.bv.extensions;
-    }
-    layout.bv.byteOffset = offset;
-    layout.bv.byteLength = target.byteLength;
+  for (const [viewIdx, layouts] of byView) {
+    const bv = gltf.bufferViews![viewIdx]!;
+    rewriteVec2View(binChunk, layouts, nonExclusive, allowsViewMutation(bv), rewrite, append);
   }
-  const merged = new Uint8Array(offset + payload.byteLength);
-  merged.set(binChunk, 0);
-  merged.set(payload, offset);
-  return merged;
 };
