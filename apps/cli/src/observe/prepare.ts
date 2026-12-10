@@ -197,14 +197,10 @@ export const readObservationFileSnapshot = (file: string): Snapshot => {
     if (!(error instanceof BuildFailure) || error.code !== 'source.import') throw error;
     try {
       const workspace = readSnapshot(resolved);
-      const narrowed = narrowSnapshotToEntries(workspace, [
-        workspaceRelativePath(workspace, resolved),
-      ]);
-      if (narrowed) return narrowed;
+      return narrowSnapshotToEntries(workspace, [workspaceRelativePath(workspace, resolved)]);
     } catch {
       throw error;
     }
-    throw error;
   }
 };
 

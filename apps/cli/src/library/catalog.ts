@@ -3,13 +3,13 @@ import * as path from 'node:path';
 import {
   BuildFailure,
   readSnapshot,
+  requireEntryClosure,
   validateDeclaredSnapshotFiles,
   validateModelEntryGraph,
   type Snapshot,
 } from '@ashfox/asset-build';
 import { compareText } from '@ashfox/internal-contracts';
 import {
-  collectEntryClosure,
   describeVirtualModule,
   inspectNativeSource,
   isStdLibraryLogicalPath,
@@ -17,7 +17,6 @@ import {
   listVirtualLibraries,
   validateWorkspaceLayout,
   virtualLibrarySpecifierFromPath,
-  type DirectoryWorkspace,
   type NativeSourceMetadata,
   type VirtualModuleDescription,
 } from '@ashfox/engine-core';
@@ -63,28 +62,6 @@ const readWorkspaceSnapshot = (
     );
   }
   return { absWsPath, snapshot: readSnapshot(absWsPath) };
-};
-
-const resolveEntryClosure = (
-  entryLogical: string,
-  packages: DirectoryWorkspace['packages'],
-  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
-): readonly string[] => {
-  const meta = metaByPath.get(entryLogical);
-  if (!meta || meta.kind === 'module') {
-    const message = `Entry "${entryLogical}" must declare a compiled asset`;
-    throw new BuildFailure('source.entry', message, 1, [
-      { severity: 'error', code: 'source.entry', file: entryLogical, message },
-    ]);
-  }
-  const closure = collectEntryClosure(entryLogical, meta.kind, packages, metaByPath);
-  if (!closure) {
-    const message = `Unresolved import in entry "${entryLogical}"`;
-    throw new BuildFailure('source.import', message, 1, [
-      { severity: 'error', code: 'source.import', file: entryLogical, message },
-    ]);
-  }
-  return closure;
 };
 
 const assertAllSourcesReachable = (
@@ -144,7 +121,7 @@ const resolveValidatedEntryClosures = (snapshot: Snapshot): readonly ValidatedEn
   }
   const resolved = entries.map((item) => ({
     ...item,
-    closure: resolveEntryClosure(item.entryLogical, snapshot.config.packages, metaByPath),
+    closure: requireEntryClosure(item.entryLogical, snapshot.config.packages, metaByPath).paths,
   }));
   assertAllSourcesReachable(snapshot, resolved);
   for (const item of resolved) {

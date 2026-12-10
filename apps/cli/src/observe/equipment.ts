@@ -113,9 +113,6 @@ const compileWorkspaceEquipment = async (
     throw new BuildFailure('observe.equipment', `Equipment asset not found: ${target}`, 2);
   }
   const narrowed = narrowSnapshotToEntries(workspace, [entryPath]);
-  if (!narrowed) {
-    throw new BuildFailure('observe.equipment', `Equipment asset not found: ${target}`, 2);
-  }
   return compilePreparedEquipment(prepare(narrowed), target);
 };
 

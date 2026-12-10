@@ -55,12 +55,5 @@ export const narrowToDevEntry = (
 ): Snapshot => {
   const entry = entries.find((e) => e.id === id);
   if (!entry) throw unknownEntry(id, entries);
-  const narrowed = narrowSnapshotToEntries(snapshot, [entry.file]);
-  if (!narrowed) {
-    const message = `Unresolved import closure for entry "${entry.file}"`;
-    throw new BuildFailure('source.import', message, 1, [
-      { severity: 'error', code: 'source.import', file: entry.file, message },
-    ]);
-  }
-  return narrowed;
+  return narrowSnapshotToEntries(snapshot, [entry.file]);
 };

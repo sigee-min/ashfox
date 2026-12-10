@@ -297,41 +297,54 @@ const verifyDeclaredImportFailures = async (): Promise<void> => {
   const files = writeWorkspace(temp);
   const controller = new AbortController();
   try {
+    const resourcePath = 'library/std/sprite/item/resource.ashfox';
+    const moduleFile = path.join(temp, resourcePath);
+    fs.mkdirSync(path.dirname(moduleFile), { recursive: true });
+    fs.copyFileSync(path.join(root, resourcePath), moduleFile);
     const evaluator = createDevEvaluator(files.config, cli, controller.signal);
     let good = await evaluator.evaluate();
     assert.equal(good.state.ok, true);
     assert.ok(good.assetUpdate);
     assert.ok([...good.distFiles.keys()].some((file) => file.endsWith('.png')));
     verifyUnknownEntry(files.config);
+    const spriteId = 'sprites/arcane_ingot';
+    const vfxId = 'vfx/arcane_shockwave';
     const cases = [
-      {
-        id: 'vfx/arcane_shockwave',
-        file: files.vfx,
-        from: 'std/vfx/element/arcane',
-        to: './missing.ashfox',
-      },
-      {
-        id: 'sprites/arcane_ingot',
-        file: files.sprite,
-        from: 'std/sprite/item/resource',
-        to: 'std/sprite/item/missing_import',
-      },
-    ];
-    for (const { id, file, from, to } of cases) {
+      [vfxId, files.vfx, 'std/vfx/element/arcane', './missing.ashfox'],
+      [spriteId, files.sprite, 'std/sprite/item/resource', 'std/sprite/item/missing_import'],
+      [
+        spriteId,
+        moduleFile,
+        'module resource {',
+        'module resource {\n  import "./missing.ashfox" as missing;',
+        './missing.ashfox',
+      ],
+      [spriteId, files.sprite, null, null],
+      [spriteId, files.sprite, null, fs.readFileSync(moduleFile, 'utf8')],
+    ] as const;
+    for (const [id, file, from, to, specifier = to] of cases) {
       const source = fs.readFileSync(file, 'utf8');
-      edit(file, from, to);
+      if (to === null) fs.unlinkSync(file);
+      else if (from === null) fs.writeFileSync(file, to);
+      else edit(file, from, to);
       assert.equal(evaluator.select(id), true);
       const failed = await evaluator.evaluate();
       const rel = path.relative(temp, file).split(path.sep).join('/');
+      const [code, message] =
+        to === null
+          ? ['source.missing', `Missing source: ${rel}`]
+          : from === null
+            ? ['source.entry', `Entry "${rel}" must declare a compiled asset`]
+            : ['source.import', `Unresolved import "${specifier}" from "${rel}"`];
       assert.equal(failed.state.ok, false);
       assert.equal(failed.state.selected, id);
       assert.ok(failed.state.products.some((entry) => entry.id === id));
       assert.deepEqual(failed.state.diagnostics, [
         {
           severity: 'error',
-          code: 'source.import',
+          code,
           file: rel,
-          message: `Unresolved import closure for entry "${rel}"`,
+          message,
         },
       ]);
       assert.strictEqual(failed.distFiles, good.distFiles);
@@ -341,6 +354,7 @@ const verifyDeclaredImportFailures = async (): Promise<void> => {
       assert.equal(stillFailed.state.selected, id);
       assert.deepEqual(stillFailed.state.diagnostics, failed.state.diagnostics);
       assert.strictEqual(stillFailed.distFiles, good.distFiles);
+      assert.equal(stillFailed.assetUpdate, undefined);
       fs.writeFileSync(file, source);
       good = await evaluator.evaluate();
       assert.equal(good.state.ok, true);

@@ -17,6 +17,7 @@ export { parseSpriteNineSlice } from './bundle/delivery/sprite';
 export { compileWorldSettlementStructures, readStandalone } from './node/standalone';
 export {
   narrowSnapshotToEntries,
+  requireEntryClosure,
   validateDeclaredSnapshotFiles,
   validateModelEntryGraph,
 } from './node/planLayout';
