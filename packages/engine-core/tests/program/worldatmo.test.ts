@@ -195,7 +195,7 @@ world vista_probe {
 
 // world_leaf_block MUST be matched by SHADOW_EXCLUDE (0 discard in shadows), while world_scatter casts CSM shadows.
 const renderAtmoSrc = fs.readFileSync(
-  path.resolve(__dirname, '../../../../library/sdk/three/adapters/v185/index.ts'),
+  path.resolve(__dirname, '../../../../library/sdk/three/core/worldAtmo.ts'),
   'utf8',
 );
 const shadowReMatch = /const SHADOW_EXCLUDE\s*=\s*(\/[^;]+\/i?);/.exec(renderAtmoSrc);

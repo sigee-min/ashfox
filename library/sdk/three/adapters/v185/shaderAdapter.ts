@@ -1,4 +1,4 @@
-import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../../spec/atmo';
+import type { AtmoTuningSpec } from '../../../spec/atmo';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../../spec/water';
 import type { ThreeShaderBridge, ThreeShaderSources } from '../../core/adapter';
 import { parseGlslSections } from '../../core/glslSections';
@@ -25,11 +25,7 @@ function defineBlock(entries: readonly (readonly [string, string])[]): string {
   return entries.map(([name, val]) => `#define ${name} ${val}`).join('\n') + '\n';
 }
 
-export function buildSkyTuningHeader(
-  atmo: Omit<AtmoTuningSpec, 'cloudShadeMix'> & { readonly cloudShadeMix?: number },
-): string {
-  const cloudShadeMix =
-    typeof atmo.cloudShadeMix === 'number' ? atmo.cloudShadeMix : WORLD_ATMO_TUNING.cloudShadeMix;
+function buildSkyTuningHeader(atmo: AtmoTuningSpec): string {
   return defineBlock([
     ['ASHFOX_RAYLEIGH_ZENITH_POWER', fmtFloat(atmo.rayleighZenithPower)],
     ['ASHFOX_HORIZON_HAZE_FALLOFF', fmtFloat(atmo.horizonHazeFalloff)],
@@ -47,7 +43,7 @@ export function buildSkyTuningHeader(
     ['ASHFOX_CLOUD_SPEED2_X', fmtFloat(atmo.cloudSpeedX * 1.45)],
     ['ASHFOX_CLOUD_SPEED2_Z', fmtFloat(atmo.cloudSpeedZ * 0.8)],
     ['ASHFOX_CLOUD_WARM_TOP_MIX', fmtFloat(atmo.cloudWarmTopMix)],
-    ['ASHFOX_CLOUD_SHADE_MIX', fmtFloat(cloudShadeMix)],
+    ['ASHFOX_CLOUD_SHADE_MIX', fmtFloat(atmo.cloudShadeMix)],
     ['ASHFOX_CLOUD_HORIZON_FADE_MIN', fmtFloat(atmo.cloudHorizonFadeMin)],
     ['ASHFOX_CLOUD_HORIZON_FADE_MAX', fmtFloat(atmo.cloudHorizonFadeMax)],
     ['ASHFOX_CLOUD_DENSITY_OPACITY', fmtFloat(atmo.cloudDensityOpacity)],

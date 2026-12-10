@@ -1,25 +1,5 @@
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
 
-/**
- * Caller-facing atmosphere tuning shape. `cloudShadeMix` joined the spec in #356,
- * so tuning objects authored before it stay valid; `normalizeAshfoxAtmoTuning`
- * fills the canonical default once at the input boundary.
- */
-export type AshfoxAtmoTuningInput = Omit<AtmoTuningSpec, 'cloudShadeMix'> & {
-  readonly cloudShadeMix?: number;
-};
-
-/**
- * Normalizes caller tuning to the full spec. Legacy objects without
- * `cloudShadeMix` take the canonical default; explicit values are preserved.
- */
-export function normalizeAshfoxAtmoTuning(
-  input: AshfoxAtmoTuningInput = WORLD_ATMO_TUNING,
-): AtmoTuningSpec {
-  if (typeof input.cloudShadeMix === 'number') return input as AtmoTuningSpec;
-  return { ...input, cloudShadeMix: WORLD_ATMO_TUNING.cloudShadeMix };
-}
-
 export interface WorldAtmoStageInput {
   readonly stage?: string;
   readonly skyColor?: string;

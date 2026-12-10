@@ -1,12 +1,10 @@
 import * as THREE from 'three';
-import { type AtmoTuningSpec } from '../../spec/atmo';
+import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { type WaterTuningSpec } from '../../spec/water';
 import { threeAdapter, type ThreeCsm } from './adapter';
 import { getWorldLighting } from './worldLights';
 import { createWorldSunShafts } from './worldSunShafts';
 import {
-  normalizeAshfoxAtmoTuning,
-  type AshfoxAtmoTuningInput,
   computeCsmSplits,
   computeWorldFogDensity,
   computeWorldSunParams,
@@ -48,7 +46,7 @@ function getCachedAtmoPmrem(renderer: THREE.WebGLRenderer): THREE.PMREMGenerator
 }
 
 export interface AshfoxAtmoOptions {
-  readonly tuning?: AshfoxAtmoTuningInput;
+  readonly tuning?: AtmoTuningSpec;
   readonly waterTuning?: WaterTuningSpec;
 }
 
@@ -362,7 +360,7 @@ export function createAshfoxWorldAtmosphere(
   renderer?: THREE.WebGLRenderer,
   options?: AshfoxAtmoOptions,
 ): AshfoxWorldAtmosphere {
-  const tuning = normalizeAshfoxAtmoTuning(options?.tuning);
+  const tuning = options?.tuning ?? WORLD_ATMO_TUNING;
   const skyFrag = `${threeAdapter().shaders.skyHeader(tuning)}${threeAdapter().shaders.worldSkyFrag}`;
   const cloudLutTex = createAshfoxCloudLutTexture();
   const skyMat = createSkyMaterial(tuning, skyFrag, cloudLutTex);
