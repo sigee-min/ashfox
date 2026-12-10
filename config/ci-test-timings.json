@@ -427,6 +427,7 @@
       "apps/cli/tests/integration/capture.test.ts#world-road": 62024,
       "apps/cli/tests/integration/capture.test.ts#world-tavern": 84448,
       "apps/cli/tests/integration/cdpframes.test.ts": 13,
+      "apps/cli/tests/integration/checksettings.test.ts": 26046,
       "apps/cli/tests/integration/configuration.test.ts": 68106,
       "apps/cli/tests/integration/crowdbat.test.ts": 10307,
       "apps/cli/tests/integration/cuelinker.test.ts": 12983,

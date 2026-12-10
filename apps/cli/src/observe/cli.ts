@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { BuildFailure } from '@ashfox/asset-build';
-import { vfxExportWarnings } from '@ashfox/engine-core';
+import { vfxExportWarnings, type AshfoxSettingsOverride } from '@ashfox/engine-core';
 import { ChromeRenderer } from './chrome';
 import { type SourceInput } from './contract';
 import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
@@ -194,9 +194,10 @@ export const runAssetCheck = async (
   parsed: SourceArgs,
   executable: string,
   signal: AbortSignal,
+  settings: AshfoxSettingsOverride | undefined,
 ): Promise<{ readonly value: unknown; readonly warnings: readonly unknown[] }> => {
   const input = await loadSourceInput(parsed);
-  const asset = await prepareWorker(executable, input, signal, { spriteAudit: true });
+  const asset = await prepareWorker(executable, input, signal, { spriteAudit: true, settings });
   // Same warning authority as `ashfox build` and workspace check.
   const warnings = asset.product?.kind === 'vfx' ? vfxExportWarnings(asset.product) : [];
   return { value: await inspect(asset), warnings };

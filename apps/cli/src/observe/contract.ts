@@ -1,6 +1,7 @@
 import type {
   AssetDeclarations,
   AssetProject,
+  AshfoxSettingsOverride,
   ProjectDocument,
   DirectoryProduct,
   DirectoryFile,
@@ -20,6 +21,7 @@ export interface SourceInput {
   readonly equipment?: Readonly<Record<string, string>>;
 }
 export interface PrepareOptions {
+  readonly settings?: AshfoxSettingsOverride;
   readonly spriteAudit?: boolean;
   readonly previewView?: string;
 }
