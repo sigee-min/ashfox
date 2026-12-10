@@ -1,6 +1,12 @@
 'use strict';
 
-const { formatByteSize } = require('./inspect');
+// Shared presentation for the catalog summaries and the Studio inspector.
+const formatByteSize = (byteLength) => {
+  if (!Number.isSafeInteger(byteLength) || byteLength <= 0) return '—';
+  if (byteLength < 1024) return `${byteLength} B`;
+  if (byteLength < 1024 * 1024) return `${Math.round(byteLength / 1024)} KB`;
+  return `${(byteLength / (1024 * 1024)).toFixed(1)} MB`;
+};
 
 const formatGlbSpecs = (entry, meta) => {
   const trisEn = meta.triangles.toLocaleString('en-US');
@@ -73,6 +79,7 @@ const formatSoundSpecs = (meta) => {
 };
 
 module.exports = {
+  formatByteSize,
   formatGlbSpecs,
   formatPngSpecs,
   formatSoundSpecs,

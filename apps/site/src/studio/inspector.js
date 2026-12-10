@@ -1,14 +1,9 @@
+import { formatByteSize } from '../../../../scripts/landing/build/specs.js';
 import { highlightAshfox } from './highlight.js';
 import { buildAgentPrompt, buildUseSnippets } from './snippets.js';
 import { copyAndFlash, is2dDomain, is3dDomain } from './state.js';
 
 /** @typedef {{status: 'loading'} | {status: 'ready', text: string} | {status: 'error'}} SourceState */
-
-const formatBytes = (byteLength) => {
-  if (!Number.isFinite(byteLength) || byteLength <= 0) return '—';
-  if (byteLength < 1024) return `${byteLength} B`;
-  return `${(byteLength / 1024).toFixed(1)} KB`;
-};
 
 const push3dSpecRows = (rows, meta, copy) => {
   if (Number.isFinite(meta.worldSize)) {
@@ -58,9 +53,7 @@ const specRowsForEntry = (entry, copy) => {
   if (is3dDomain(entry.domain)) push3dSpecRows(rows, m, copy);
   else if (is2dDomain(entry.domain)) push2dSpecRows(rows, m, copy);
   else if (entry.domain === 'sound') pushSoundSpecRows(rows, m, copy);
-  if (Number.isFinite(m.byteLength)) {
-    rows.push([copy.specSize || 'Output Size', formatBytes(m.byteLength)]);
-  }
+  rows.push([copy.specSize || 'Output Size', formatByteSize(m.byteLength)]);
   rows.push([copy.specSourcePath || 'Source Path', entry.sourcePath]);
   return rows;
 };
