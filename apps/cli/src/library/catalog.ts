@@ -1,20 +1,29 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BuildFailure, loadWorkspaceConfig } from '@ashfox/asset-build';
+import {
+  BuildFailure,
+  readSnapshot,
+  validateDeclaredSnapshotFiles,
+  validateModelEntryGraph,
+  type Snapshot,
+} from '@ashfox/asset-build';
 import { compareText } from '@ashfox/internal-contracts';
 import {
+  collectEntryClosure,
   describeVirtualModule,
   inspectNativeSource,
   isStdLibraryLogicalPath,
   joinPackagePath,
   listVirtualLibraries,
-  resolveWorkspaceImport,
+  validateWorkspaceLayout,
   virtualLibrarySpecifierFromPath,
   type DirectoryWorkspace,
   type NativeSourceMetadata,
   type VirtualModuleDescription,
 } from '@ashfox/engine-core';
 import { toModuleSummary, type LibraryModuleSummary } from './format';
+
+const WORKSPACE_CONFIG_FILES = new Set(['.ashfoxworkspace', '.ashfoxworkspace.mjs']);
 
 interface LibraryCatalogUsedBy {
   readonly workspace: string;
@@ -32,107 +41,159 @@ interface LibraryCatalogEntry extends LibraryModuleSummary {
   readonly source: string;
 }
 
-const readBundledStdMeta = (
-  logicalPath: string,
-  stdBySpec: ReadonlyMap<string, VirtualModuleDescription>,
-): NativeSourceMetadata | null => {
-  if (!isStdLibraryLogicalPath(logicalPath)) return null;
-  const spec = virtualLibrarySpecifierFromPath(logicalPath);
-  const desc = spec ? stdBySpec.get(spec) : undefined;
-  return desc ? { kind: 'module', id: desc.unitId, imports: desc.imports, outputs: [] } : null;
-};
+interface ValidatedEntryClosure {
+  readonly packageName: string;
+  readonly entryName: string;
+  readonly entryLogical: string;
+  readonly closure: readonly string[];
+}
 
-const createWorkspaceMetaLoader = (
-  wsDir: string,
-  stdBySpec: ReadonlyMap<string, VirtualModuleDescription>,
-) => {
-  const cache = new Map<string, NativeSourceMetadata | null>();
-  return (logicalPath: string): NativeSourceMetadata | null => {
-    if (cache.has(logicalPath)) return cache.get(logicalPath)!;
-    const absPath = path.resolve(wsDir, logicalPath);
-    const meta = fs.existsSync(absPath)
-      ? inspectNativeSource(fs.readFileSync(absPath, 'utf8'), logicalPath)
-      : readBundledStdMeta(logicalPath, stdBySpec);
-    cache.set(logicalPath, meta);
-    return meta;
-  };
-};
-
-const visitImportTarget = (
-  target: string | null,
-  seen: Set<string>,
-  queue: string[],
-  stdSpecs: Set<string>,
-): void => {
-  if (!target) return;
-  if (isStdLibraryLogicalPath(target)) {
-    const stdSpec = virtualLibrarySpecifierFromPath(target);
-    if (stdSpec) stdSpecs.add(stdSpec);
-  }
-  if (seen.has(target)) return;
-  seen.add(target);
-  queue.push(target);
-};
-
-const traceEntryStdSpecifiers = (
-  entryLogical: string,
-  packages: DirectoryWorkspace['packages'],
-  loadMeta: (logicalPath: string) => NativeSourceMetadata | null,
-): readonly string[] => {
-  const entryMeta = loadMeta(entryLogical);
-  if (!entryMeta) return [];
-  const allowPkg = entryMeta.kind === 'model';
-  const seen = new Set<string>([entryLogical]);
-  const queue = [entryLogical];
-  const stdSpecs = new Set<string>();
-  while (queue.length > 0) {
-    const cur = queue.pop()!;
-    const meta = loadMeta(cur);
-    if (!meta) continue;
-    for (const spec of meta.imports) {
-      visitImportTarget(
-        resolveWorkspaceImport(packages, cur, spec, allowPkg),
-        seen,
-        queue,
-        stdSpecs,
-      );
-    }
-  }
-  return [...stdSpecs];
-};
-
-const addWorkspaceUsage = (
+const readWorkspaceSnapshot = (
   wsPath: string,
-  stdBySpec: ReadonlyMap<string, VirtualModuleDescription>,
-  usedByMap: Map<string, Map<string, LibraryCatalogUsedBy>>,
-): void => {
+): { readonly absWsPath: string; readonly snapshot: Snapshot } => {
   const absWsPath = path.resolve(wsPath);
   if (!fs.existsSync(absWsPath)) {
     throw new BuildFailure('library.workspace-not-found', `Workspace file not found: ${wsPath}`, 2);
   }
-  const { config } = loadWorkspaceConfig(absWsPath);
+  if (!WORKSPACE_CONFIG_FILES.has(path.basename(absWsPath))) {
+    throw new BuildFailure(
+      'workspace.filename',
+      'Expected .ashfoxworkspace or .ashfoxworkspace.mjs',
+      2,
+    );
+  }
+  return { absWsPath, snapshot: readSnapshot(absWsPath) };
+};
+
+const resolveEntryClosure = (
+  entryLogical: string,
+  packages: DirectoryWorkspace['packages'],
+  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+): readonly string[] => {
+  const meta = metaByPath.get(entryLogical);
+  if (!meta || meta.kind === 'module') {
+    const message = `Entry "${entryLogical}" must declare a compiled asset`;
+    throw new BuildFailure('source.entry', message, 1, [
+      { severity: 'error', code: 'source.entry', file: entryLogical, message },
+    ]);
+  }
+  const closure = collectEntryClosure(entryLogical, meta.kind, packages, metaByPath);
+  if (!closure) {
+    const message = `Unresolved import in entry "${entryLogical}"`;
+    throw new BuildFailure('source.import', message, 1, [
+      { severity: 'error', code: 'source.import', file: entryLogical, message },
+    ]);
+  }
+  return closure;
+};
+
+const assertAllSourcesReachable = (
+  snapshot: Snapshot,
+  closures: readonly ValidatedEntryClosure[],
+): void => {
+  const reachable = new Set<string>();
+  for (const item of closures) {
+    for (const logicalPath of item.closure) reachable.add(logicalPath);
+  }
+  const unreachable = snapshot.files.find((file) => !reachable.has(file.path));
+  if (!unreachable) return;
+  const message = `Workspace source "${unreachable.path}" is not reachable from any declared entry`;
+  throw new BuildFailure('source.unused', message, 1, [
+    { severity: 'error', code: 'source.unused', file: unreachable.path, message },
+  ]);
+};
+
+const resolveValidatedEntryClosures = (snapshot: Snapshot): readonly ValidatedEntryClosure[] => {
+  const filesByPath = validateDeclaredSnapshotFiles(snapshot.config, snapshot.files);
+  const entries = snapshot.config.packages.flatMap((pkg) =>
+    pkg.manifest.entries.map((entry) => ({
+      packageName: pkg.name,
+      entryName: entry.name,
+      entryLogical: joinPackagePath(pkg.root, entry.path),
+    })),
+  );
+  if (entries.length === 0) {
+    const message = 'Workspace must declare an entry';
+    throw new BuildFailure('source.entry', message, 1, [
+      {
+        severity: 'error',
+        code: 'source.entry',
+        file: snapshot.input,
+        message,
+      },
+    ]);
+  }
+  const metaByPath = new Map<string, NativeSourceMetadata>();
+  for (const file of snapshot.files) {
+    metaByPath.set(file.path, inspectNativeSource(file.source, file.path));
+  }
+  const layoutViolation = validateWorkspaceLayout(
+    snapshot.config,
+    metaByPath,
+    entries.map((item) => item.entryLogical),
+  );
+  if (layoutViolation) {
+    throw new BuildFailure(layoutViolation.code, layoutViolation.message, 1, [
+      {
+        severity: 'error',
+        code: layoutViolation.code,
+        file: layoutViolation.path,
+        message: layoutViolation.message,
+      },
+    ]);
+  }
+  const resolved = entries.map((item) => ({
+    ...item,
+    closure: resolveEntryClosure(item.entryLogical, snapshot.config.packages, metaByPath),
+  }));
+  assertAllSourcesReachable(snapshot, resolved);
+  for (const item of resolved) {
+    if (metaByPath.get(item.entryLogical)?.kind !== 'model') continue;
+    validateModelEntryGraph(
+      snapshot.config,
+      { packageName: item.packageName, entryName: item.entryName },
+      item.entryLogical,
+      item.closure.map((logicalPath) => filesByPath.get(logicalPath)!),
+    );
+  }
+  return resolved;
+};
+
+const recordEntryUsage = (
+  wsDir: string,
+  wsRel: string,
+  item: ValidatedEntryClosure,
+  usedByMap: Map<string, Map<string, LibraryCatalogUsedBy>>,
+): void => {
+  const sourcePath = path
+    .relative(process.cwd(), path.resolve(wsDir, item.entryLogical))
+    .replace(/\\/g, '/');
+  const ref: LibraryCatalogUsedBy = {
+    workspace: wsRel,
+    packageName: item.packageName,
+    entryName: item.entryName,
+    sourcePath,
+  };
+  const key = `${ref.sourcePath}\u0000${ref.packageName}\u0000${ref.entryName}`;
+  for (const logicalPath of item.closure) {
+    if (!isStdLibraryLogicalPath(logicalPath)) continue;
+    const stdSpec = virtualLibrarySpecifierFromPath(logicalPath);
+    if (!stdSpec) continue;
+    const refs = usedByMap.get(stdSpec) ?? new Map<string, LibraryCatalogUsedBy>();
+    refs.set(key, ref);
+    usedByMap.set(stdSpec, refs);
+  }
+};
+
+const addWorkspaceUsage = (
+  wsPath: string,
+  usedByMap: Map<string, Map<string, LibraryCatalogUsedBy>>,
+): void => {
+  const { absWsPath, snapshot } = readWorkspaceSnapshot(wsPath);
   const wsDir = path.dirname(absWsPath);
   const wsRel = path.relative(process.cwd(), absWsPath).replace(/\\/g, '/');
-  const loadMeta = createWorkspaceMetaLoader(wsDir, stdBySpec);
-  for (const pkg of config.packages) {
-    for (const entry of pkg.manifest.entries) {
-      const entryLogical = joinPackagePath(pkg.root, entry.path);
-      const sourcePath = path
-        .relative(process.cwd(), path.resolve(wsDir, entryLogical))
-        .replace(/\\/g, '/');
-      const ref: LibraryCatalogUsedBy = {
-        workspace: wsRel,
-        packageName: pkg.name,
-        entryName: entry.name,
-        sourcePath,
-      };
-      const key = `${ref.sourcePath}\u0000${ref.packageName}\u0000${ref.entryName}`;
-      for (const stdSpec of traceEntryStdSpecifiers(entryLogical, config.packages, loadMeta)) {
-        const refs = usedByMap.get(stdSpec) ?? new Map<string, LibraryCatalogUsedBy>();
-        refs.set(key, ref);
-        usedByMap.set(stdSpec, refs);
-      }
-    }
+  for (const item of resolveValidatedEntryClosures(snapshot)) {
+    recordEntryUsage(wsDir, wsRel, item, usedByMap);
   }
 };
 
@@ -155,7 +216,7 @@ export const buildLibraryCatalog = (
     );
   }
   const usedByMap = new Map<string, Map<string, LibraryCatalogUsedBy>>();
-  for (const wsPath of workspaces) addWorkspaceUsage(wsPath, stdBySpec, usedByMap);
+  for (const wsPath of workspaces) addWorkspaceUsage(wsPath, usedByMap);
   return descriptors.map((descriptor) => {
     const desc = stdBySpec.get(descriptor.specifier)!;
     const usedBy = [...(usedByMap.get(desc.specifier)?.values() ?? [])].sort(compareUsedBy);

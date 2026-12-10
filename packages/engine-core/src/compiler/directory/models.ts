@@ -8,9 +8,17 @@ import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { elaborateModelVariants } from '../../project/program/asset/variants';
 import { collectStructureOnlyCustomPaths } from './structureCustom';
 import type { DirectoryWorkspaceCache } from './cache';
+import {
+  prepareCompilationSnapshot,
+  validateCompilationSnapshot,
+} from '../../project/workspace/graph';
 import { sealWorkspaceCandidate } from '../../project/workspace/seal';
 import type { WorkspaceDiagnostic } from '../../project/workspace/diagnostic';
-import { workspaceFailures, type SourceFailure } from '../../project/source/failure';
+import {
+  SourceFailureError,
+  workspaceFailures,
+  type SourceFailure,
+} from '../../project/source/failure';
 import {
   ASHFOX_LOCK_FORMAT,
   ASHFOX_LOCK_VERSION,
@@ -50,11 +58,14 @@ interface ModelCompileProduct {
   readonly telemetry?: AssetAuthoringTelemetry;
 }
 
-interface ModelCompileOutput {
-  readonly products: { push: (product: ModelCompileProduct) => number };
+interface ModelWorkspaceSelection {
   readonly nonModelPaths: Set<string>;
   readonly structureCustomPaths: Set<string>;
   readonly modelEntries: ModelCompileEntry[];
+}
+
+interface ModelCompileOutput extends ModelWorkspaceSelection {
+  readonly products: { push: (product: ModelCompileProduct) => number };
 }
 
 type Files = ReadonlyMap<string, DirectoryFile>;
@@ -65,7 +76,7 @@ const entryKey = (entry: WorkspaceEntrySelector): string =>
 
 const modelManifest = (
   config: DirectoryWorkspace,
-  output: ModelCompileOutput,
+  output: ModelWorkspaceSelection,
   sources: readonly DirectoryFile[],
 ) =>
   sliceWorkspace({
@@ -276,7 +287,7 @@ const mapModelDiagnostics = (diagnostics: readonly WorkspaceDiagnostic[]): Model
 
 const buildModelWorkspace = (
   expanded: ExpandedVariantModels,
-  output: ModelCompileOutput,
+  output: ModelWorkspaceSelection,
   cache?: DirectoryWorkspaceCache,
 ) => {
   const entryPaths = expanded.modelEntries.map((e) => e.path);
@@ -289,7 +300,7 @@ const buildModelWorkspace = (
   );
   const moduleAliases = buildModuleAliasMap(expanded.config);
   const modelReachable = collectHookModuleClosure(entryPaths, expanded.filesByPath, moduleAliases);
-  const effectiveOutput: ModelCompileOutput = {
+  const effectiveOutput: ModelWorkspaceSelection = {
     ...output,
     modelEntries: [...expanded.modelEntries],
     nonModelPaths: new Set([...output.nonModelPaths].filter((p) => !modelReachable.has(p))),
@@ -310,6 +321,53 @@ const buildModelWorkspace = (
   return { sources, manifest, lock, moduleAliases };
 };
 
+const prepareModelWorkspace = (
+  config: DirectoryWorkspace,
+  files: readonly DirectoryFile[],
+  filesByPath: Files,
+  selection: ModelWorkspaceSelection,
+  cache?: DirectoryWorkspaceCache,
+) => {
+  const expanded = expandVariantModels(config, files, filesByPath, selection.modelEntries);
+  const { sources, manifest, lock, moduleAliases } = buildModelWorkspace(
+    expanded,
+    selection,
+    cache,
+  );
+  const sealed = sealWorkspaceCandidate(
+    { files: [], manifest, lock },
+    sources,
+    manifest,
+    DEFAULT_WORKSPACE_LIMITS,
+  );
+  return { expanded, moduleAliases, sealed };
+};
+
+/** Validates a model-only directory slice with the compiler's sealed graph, without building products. */
+export const validateDirectoryModelGraph = (
+  config: DirectoryWorkspace,
+  files: readonly DirectoryFile[],
+): void => {
+  const modelEntries = config.packages.flatMap((pkg) =>
+    pkg.manifest.entries.map((entry) => ({
+      entry: { packageName: pkg.name, entryName: entry.name },
+      path: joinPath(pkg.root, entry.path),
+    })),
+  );
+  const selection = {
+    modelEntries,
+    nonModelPaths: new Set<string>(),
+    structureCustomPaths: new Set<string>(),
+  };
+  const filesByPath = new Map(files.map((file) => [file.path, file]));
+  const { sealed } = prepareModelWorkspace(config, files, filesByPath, selection);
+  if (!sealed.ok) throw new SourceFailureError(workspaceFailures(sealed.diagnostics));
+  const prepared = prepareCompilationSnapshot(sealed.value, {});
+  if (!prepared.ok) throw new SourceFailureError(workspaceFailures(prepared.diagnostics));
+  const diagnostics = validateCompilationSnapshot(prepared.value);
+  if (diagnostics.length > 0) throw new SourceFailureError(workspaceFailures(diagnostics));
+};
+
 /** Seals the non-sprite sources as one model workspace and compiles every model entry. */
 export const compileModels = (
   config: DirectoryWorkspace,
@@ -328,13 +386,12 @@ export const compileModels = (
     if (orphan) throw new Error('Every declared module must be reachable');
     return null;
   }
-  const expanded = expandVariantModels(config, files, filesByPath, output.modelEntries);
-  const { sources, manifest, lock, moduleAliases } = buildModelWorkspace(expanded, output, cache);
-  const sealed = sealWorkspaceCandidate(
-    { files: [], manifest, lock },
-    sources,
-    manifest,
-    DEFAULT_WORKSPACE_LIMITS,
+  const { expanded, moduleAliases, sealed } = prepareModelWorkspace(
+    config,
+    files,
+    filesByPath,
+    output,
+    cache,
   );
   if (!sealed.ok) return mapModelDiagnostics(sealed.diagnostics);
   const checked = compileWorkspaceCandidate(sealed.value, {}, true);

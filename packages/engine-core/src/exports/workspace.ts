@@ -1,6 +1,7 @@
 import { evaluateStructureQuality } from '../audit/structure/evaluate';
 import { exportDirectoryWorkspace, type DirectoryCompilation } from '../export/directory';
 export { computeDirectoryBuildIdentity } from '../compiler/directory/compile';
+export { validateDirectoryModelGraph } from '../compiler/directory/models';
 import type { DirectoryFile } from '../project/directory/contract';
 import type { AshfoxSettingsOverride } from '../settings';
 
