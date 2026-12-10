@@ -1,5 +1,5 @@
 import { compileWorldSettlementStructures } from '@ashfox/asset-build';
-import { buildWorldGltfBundle, type DirectoryFile, type WorldProduct } from '@ashfox/engine-core';
+import type { DirectoryFile, WorldGltfBundle, WorldProduct } from '@ashfox/engine-core';
 import { mimeTypeForPath } from '@ashfox/internal-contracts';
 import { startLoopbackServer } from '../shared/loopback';
 
@@ -9,13 +9,16 @@ interface WorldAssetServer {
   readonly close: () => Promise<void>;
 }
 
-/** Serves a compiled world GLB bundle and settlement structure GLBs over loopback HTTP. */
+/**
+ * Serves the world GLB bundle the prepare worker already exported, plus settlement structure
+ * GLBs, over loopback HTTP. Reusing the prepared bundle keeps a render to one bundle build.
+ */
 export const startWorldAssetServer = async (
   world: WorldProduct,
+  bundle: WorldGltfBundle,
   sourcePath?: string,
   sourceFiles?: readonly DirectoryFile[],
 ): Promise<WorldAssetServer> => {
-  const bundle = buildWorldGltfBundle(world);
   const files = new Map<string, Uint8Array>();
   files.set(bundle.manifestPath, Buffer.from(bundle.manifestJson, 'utf8'));
   files.set(bundle.horizonGlbPath, bundle.horizonGlbBytes);

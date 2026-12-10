@@ -18,6 +18,7 @@ export const renderPng = (cwd: string, args: readonly string[]): Promise<Buffer>
   new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, 'render', ...args], {
       cwd,
+      env: { ...process.env, ASHFOX_RENDER_TRACE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const out: Buffer[] = [];

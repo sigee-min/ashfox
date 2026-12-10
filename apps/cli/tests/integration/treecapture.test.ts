@@ -68,8 +68,10 @@ const testAlpineSlope = async (): Promise<void> => {
 };
 
 const main = async (): Promise<void> => {
-  // Species and world renders are independent CLI processes: run them side by side.
-  await Promise.all([testStandaloneSpecies(), testAlpineSlope()]);
+  // The world render first, then the cheap species fan-out: on a saturated CI runner the
+  // CPU-bound world compile must not share its unit's cores with four Chrome renders (#539).
+  await testAlpineSlope();
+  await testStandaloneSpecies();
   console.log('tree capture: standalone species silhouettes and alpine slope view passed');
 };
 

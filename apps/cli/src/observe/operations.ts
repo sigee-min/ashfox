@@ -25,6 +25,7 @@ import { ChromeRenderer } from './chrome';
 import type { Media, Prepared } from './contract';
 import { assertWorldWeatherOptions } from './weather';
 import { startWorldAssetServer } from './worldServer';
+import { traceRender } from './trace';
 
 const MEDIA_LIMIT_MIB = 32;
 
@@ -367,8 +368,11 @@ const captureChromeMedia = async (
   signal.addEventListener('abort', abort, { once: true });
   try {
     if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+    traceRender('browser start');
     await renderer.start();
+    traceRender('browser ready');
     await renderer.evaluate('AshfoxObserver.load(' + encodeTransportJson(loadPayload) + ')');
+    traceRender('payload loaded');
     const reply = await renderer.evaluate(
       'AshfoxObserver.capture(' + JSON.stringify(v) + ',' + gif + ')',
     );
@@ -379,9 +383,10 @@ const captureChromeMedia = async (
   }
 };
 
+type WorldObserveProduct = Extract<NonNullable<Prepared['product']>, { kind: 'world' }>;
+
 const renderWorldWebglMedia = async (
-  world: Parameters<typeof renderWorldTopMapPng>[0],
-  sourcePath: string,
+  { world, bundle, sourcePath }: WorldObserveProduct,
   sourceFiles: Prepared['files'],
   v: ViewOptions,
   renderer: ChromeRenderer,
@@ -397,7 +402,8 @@ const renderWorldWebglMedia = async (
           zoom: v.zoom,
           transparent: v.background === 'transparent',
         });
-  const server = await startWorldAssetServer(world, sourcePath, sourceFiles);
+  const server = await startWorldAssetServer(world, bundle, sourcePath, sourceFiles);
+  traceRender('world asset server up');
   try {
     return await captureChromeMedia(
       renderer,
@@ -422,7 +428,7 @@ const renderWorldWebglMedia = async (
 };
 
 const renderWorldObserveMedia = (
-  product: Extract<NonNullable<Prepared['product']>, { kind: 'world' }>,
+  product: WorldObserveProduct,
   sourceFiles: Prepared['files'],
   v: ViewOptions,
   renderer: ChromeRenderer,
@@ -430,7 +436,7 @@ const renderWorldObserveMedia = (
 ): Promise<Media> | Media =>
   v.camera === 'top'
     ? { mime: 'image/png', bytes: renderWorldTopMedia(product.world, v) }
-    : renderWorldWebglMedia(product.world, product.sourcePath, sourceFiles, v, renderer, signal);
+    : renderWorldWebglMedia(product, sourceFiles, v, renderer, signal);
 
 export const renderMedia = async (
   asset: Prepared,

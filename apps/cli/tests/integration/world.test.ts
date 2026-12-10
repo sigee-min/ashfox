@@ -149,6 +149,7 @@ const verifyWorldServerStructures = async (worldPath: string): Promise<void> => 
   assert.equal(prepared.product?.kind, 'world');
   const server = await startWorldAssetServer(
     prepared.product.world,
+    prepared.product.bundle,
     prepared.product.sourcePath,
     prepared.files,
   );

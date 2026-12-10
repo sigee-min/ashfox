@@ -128,6 +128,7 @@ const testWorldTextures = async (): Promise<void> => {
   await waitForMeshoptEncoder();
   const server = await startWorldAssetServer(
     prepared.product.world,
+    prepared.product.bundle,
     prepared.product.sourcePath,
     prepared.files,
   );
