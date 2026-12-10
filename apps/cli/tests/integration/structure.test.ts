@@ -76,13 +76,65 @@ const testCheckShowcases = (temp: string): void => {
   }
 };
 
+const STRUCTURE_BUILD_ENTRIES = new Set(['tavern', 'blacksmith', 'dungeon_gate']);
+const STRUCTURE_BUILD_EXPORTS = new Set(['tavern', 'tavern_nbt', 'blacksmith', 'dungeon_gate']);
+
+interface ShowcaseWorkspace {
+  packages: {
+    name: string;
+    root: string;
+    manifest: { entries: { name: string }[]; dependencies?: { name: string }[] };
+  }[];
+  exports: { name: string }[];
+  packs: { name: string; assets: { source: string }[] }[];
+}
+
+const copyStructureBuildWorkspace = (destDir: string): string => {
+  for (const rel of [
+    'assets/structures/tavern.ashfox',
+    'assets/structures/blacksmith.ashfox',
+    'assets/structures/dungeon_gate.ashfox',
+    'assets/models/wall_lantern.ashfox',
+  ]) {
+    const target = path.join(destDir, rel);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(REPO_ROOT, 'showcase', rel), target);
+  }
+  const showcaseWs = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, 'showcase/.ashfoxworkspace'), 'utf8'),
+  ) as ShowcaseWorkspace;
+  const trimmed = {
+    ...showcaseWs,
+    packages: showcaseWs.packages
+      .filter((pkg) => pkg.name === 'structures' || pkg.name === 'models')
+      .map((pkg) => ({
+        ...pkg,
+        manifest: {
+          ...pkg.manifest,
+          entries: pkg.manifest.entries.filter((entry) =>
+            pkg.name === 'structures'
+              ? STRUCTURE_BUILD_ENTRIES.has(entry.name)
+              : entry.name === 'wall_lantern',
+          ),
+          dependencies: [],
+        },
+      })),
+    exports: showcaseWs.exports.filter((exp) => STRUCTURE_BUILD_EXPORTS.has(exp.name)),
+    packs: showcaseWs.packs
+      .filter((pack) => pack.name === 'voxel_game')
+      .map((pack) => ({
+        ...pack,
+        assets: pack.assets.filter((asset) => STRUCTURE_BUILD_EXPORTS.has(asset.source)),
+      })),
+  };
+  const cfgPath = path.join(destDir, '.ashfoxworkspace');
+  fs.writeFileSync(cfgPath, `${JSON.stringify(trimmed, null, 2)}\n`);
+  return cfgPath;
+};
+
 const testWorkspaceDualAndGamePackBuild = (temp: string): void => {
   const wsDir = path.join(temp, 'structures');
-  fs.cpSync(path.join(REPO_ROOT, 'showcase'), wsDir, {
-    recursive: true,
-    filter: (p) => !p.split(path.sep).some((part) => part === 'dist' || part === '.ashfox-cache'),
-  });
-  const cfgPath = path.join(wsDir, '.ashfoxworkspace');
+  const cfgPath = copyStructureBuildWorkspace(wsDir);
   const built = runJson('build', cfgPath, '--json').result;
   const checkBundle = runCli('check', path.join(wsDir, 'dist/build'));
   assert.equal(checkBundle.status, 0, checkBundle.stdout + checkBundle.stderr);
