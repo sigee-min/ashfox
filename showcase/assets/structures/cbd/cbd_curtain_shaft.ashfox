@@ -1,0 +1,97 @@
+ashfox 1
+// Stacked high-rise shaft: one glass curtain-wall office floor band with anodized mullions and
+// spandrel ledges. Designs: `blue_grey` (base), `bronze` (dark spandrel bands) and
+// `vertical_fin` (full-height mullion fins), so adjacent towers differ on one 16b x 16b footprint.
+structure cbd_curtain_shaft {
+  density = 2;
+  seed = 5022;
+  size = (16b, 5b, 16b);
+  role = hall;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+
+  // Exactly one of the light `ls` / dark `ds` spandrel flags is 1; `fin` adds vertical fins.
+  params {
+    ls = 1;
+    ds = 0;
+    fin = 0;
+  }
+
+  export design blue_grey {}
+  export design bronze { ls: int = 0; ds: int = 1; }
+  export design vertical_fin { fin: int = 1; }
+
+  palette {
+    spandrel = "minecraft:light_gray_concrete";
+    dark_spandrel = "minecraft:black_concrete";
+    bright = "minecraft:white_concrete";
+    mullion = "minecraft:black_concrete";
+    floor_office = "minecraft:smooth_stone";
+    column = "minecraft:polished_andesite";
+    cornice = "minecraft:smooth_stone_slab[type=top]";
+    glass = "minecraft:glass_pane";
+    door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
+  }
+
+  prefab CornerPier {
+    box { from = (0b, 0b, 0b); to = (0b, 4b, 0b); block = column; }
+  }
+
+  floor office_low {
+    y = 0b;
+    height = 4b;
+    room suite_low {
+      from = (1b, 1b);
+      size = (14b, 14b);
+      kind = hall;
+      floor = floor_office;
+      wall = spandrel;
+      frame = mullion;
+      ceiling = bright;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture { baseboard = led_strip; wainscot = none; molding = neon_channel; ceiling = coffered; strip_light_color = "#d8eeff"; }
+        study_nook desk_low { on = nw; }
+        pendant light_low { on = center; drop = 0.5; }
+      }
+    }
+    // The core landing door opens onto the spandrel ledge; the other faces are curtain wall.
+    facade suite_low.south {
+      door { at = center; width = 2b; height = 3b; block = door; hinge = left; frame = mullion; lintel = mullion; }
+    }
+    facade suite_low_faces {
+      on = [suite_low.north, suite_low.east, suite_low.west];
+      window { symmetric = 1b; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+    }
+  }
+
+
+  // Spandrel ledge on the floor line; the design flags pick the light or dark band.
+  repeat { axis = y; count = ls;
+    walls { from = (0b, 0b, 0b); to = (15b, 0b, 15b); block = spandrel; }
+  }
+  repeat { axis = y; count = ds;
+    walls { from = (0b, 0b, 0b); to = (15b, 0b, 15b); block = dark_spandrel; }
+  }
+  // Corner piers and the slab cornice under the next band frame every floor of the stack.
+  place CornerPier { at = (0b, 0b, 0b); rotate = 0; }
+  place CornerPier { at = (15b, 0b, 0b); rotate = 0; }
+  place CornerPier { at = (0b, 0b, 15b); rotate = 0; }
+  place CornerPier { at = (15b, 0b, 15b); rotate = 0; }
+  walls { from = (0b, 4b, 0b); to = (15b, 4b, 15b); block = cornice; }
+  // Full-height mullion fins on the ledge ring.
+  repeat { axis = y; count = fin;
+    repeat { axis = x; count = 4; step = 4;
+      box { from = (1b, 1b, 0b); to = (1b, 4b, 0b); block = mullion; }
+      box { from = (1b, 1b, 15b); to = (1b, 4b, 15b); block = mullion; }
+    }
+    repeat { axis = z; count = 4; step = 4;
+      box { from = (0b, 1b, 1b); to = (0b, 4b, 1b); block = mullion; }
+      box { from = (15b, 1b, 1b); to = (15b, 4b, 1b); block = mullion; }
+    }
+  }
+}

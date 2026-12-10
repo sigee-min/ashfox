@@ -238,9 +238,22 @@ interface WorldFlattenSpec {
   readonly elevation?: number;
 }
 
+/**
+ * Stacked high-rise modules of a `tower <id> { ... }` building: the entry's `structure` is the
+ * podium; `floors` repeats of `shaft` rise on it and `crown` caps the stack. Module names are
+ * structure import aliases, optionally `<alias>.<design>` for an `export design` variant.
+ */
+export interface WorldTowerStackSpec {
+  readonly shaft: string;
+  readonly floors: number;
+  readonly crown: string;
+  readonly span: SourceSpan;
+}
+
 export interface WorldVillageBuildingSpec {
   readonly structure: string;
   readonly alias: string;
+  readonly tower?: WorldTowerStackSpec;
   readonly at?: readonly [number, number];
   readonly offset?: readonly [number, number, number];
   readonly facingDeg?: number;

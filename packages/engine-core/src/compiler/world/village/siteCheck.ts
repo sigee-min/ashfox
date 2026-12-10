@@ -8,6 +8,7 @@ import type {
   WorldCompiledPlacement,
   WorldSiteRejection,
   WorldStructureCatalog,
+  WorldPlacementStackLevel,
   WorldStructureRef,
 } from '../contract';
 import {
@@ -33,6 +34,7 @@ import {
 import type { DistrictZoning } from './districts';
 import type { StreetLevel } from './plazaGrade';
 import { requiredWallGap } from './roles';
+import { resolveTowerStack } from './towerStack';
 
 /** Authored road/bridge clearance segment to keep auto-placed buildings off roadways. */
 export interface RoadCorridorSeg {
@@ -277,7 +279,30 @@ export interface BuildingRequest {
   readonly facingDeg?: number;
   readonly span: SourceSpan;
   readonly structureRef?: WorldStructureRef;
+  readonly stack?: readonly WorldPlacementStackLevel[];
 }
+
+const buildingRequest = (
+  b: WorldSettlementSpec['buildings'][number],
+  structures: WorldStructureCatalog,
+  file: string,
+): BuildingRequest => {
+  const ref =
+    structures.get(b.structure) ??
+    failWorldImport(file, b.span, 'resolved structure import', b.structure, [...structures.keys()]);
+  return {
+    structure: ref.id,
+    ...(ref.role ? { role: ref.role } : {}),
+    alias: b.alias,
+    footprint: [ref.size[0], ref.size[2]],
+    ...(b.at ? { at: b.at } : {}),
+    ...(b.offset ? { offset: b.offset } : {}),
+    ...(b.facingDeg !== undefined ? { facingDeg: b.facingDeg } : {}),
+    span: b.span,
+    structureRef: ref,
+    ...(b.tower ? { stack: resolveTowerStack(b.tower, ref, structures, file) } : {}),
+  };
+};
 
 export const collectRequests = (
   spec: WorldSettlementSpec,
@@ -290,22 +315,7 @@ export const collectRequests = (
   const explicit: BuildingRequest[] = [];
   const auto: BuildingRequest[] = [];
   for (const b of spec.buildings) {
-    const ref =
-      structures.get(b.structure) ??
-      failWorldImport(file, b.span, 'resolved structure import', b.structure, [
-        ...structures.keys(),
-      ]);
-    const req: BuildingRequest = {
-      structure: ref.id,
-      ...(ref.role ? { role: ref.role } : {}),
-      alias: b.alias,
-      footprint: [ref.size[0], ref.size[2]],
-      ...(b.at ? { at: b.at } : {}),
-      ...(b.offset ? { offset: b.offset } : {}),
-      ...(b.facingDeg !== undefined ? { facingDeg: b.facingDeg } : {}),
-      span: b.span,
-      structureRef: ref,
-    };
+    const req = buildingRequest(b, structures, file);
     if (req.at || req.offset) explicit.push(req);
     else auto.push(req);
   }

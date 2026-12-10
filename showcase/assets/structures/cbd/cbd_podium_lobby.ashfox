@@ -1,0 +1,71 @@
+ashfox 1
+// Stacked high-rise podium: double-height glazed lobby on piloti columns with a street canopy.
+// Shares the 16b x 16b tower footprint with `cbd_curtain_shaft` and `cbd_crown`.
+structure cbd_podium_lobby {
+  density = 2;
+  seed = 5021;
+  size = (16b, 9b, 16b);
+  role = hall;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+
+  palette {
+    plinth = "minecraft:gray_concrete";
+    bright = "minecraft:white_concrete";
+    mullion = "minecraft:black_concrete";
+    floor_lobby = "minecraft:polished_andesite";
+    glass = "minecraft:glass_pane";
+    door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
+    canopy = "minecraft:smooth_stone_slab[type=top]";
+  }
+
+  floor lobby_level {
+    y = 0b;
+    height = 8b;
+    room lobby {
+      from = (2b, 2b);
+      size = (12b, 12b);
+      kind = hall;
+      plinth = plinth;
+      floor = floor_lobby;
+      wall = plinth;
+      frame = mullion;
+      ceiling = bright;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture {
+          floor_pattern = tile;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#d8eeff";
+        }
+        counter reception_desk { on = north; size = (3, 1); }
+        pendant lobby_light { on = center; drop = 2.0; }
+      }
+    }
+    facade lobby.south {
+      door { at = center; width = 2b; height = 3b; block = door; hinge = left; frame = mullion; lintel = mullion; }
+    }
+    facade lobby_glazing {
+      on = [lobby.north, lobby.east, lobby.west];
+      window { symmetric = 1b; width = 3b; height = 5b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+    }
+  }
+
+  // Piloti columns carry the shaft above the colonnade ring.
+  box { from = (0b, 0b, 0b); to = (1b, 8b, 1b); block = plinth; }
+  box { from = (14b, 0b, 0b); to = (15b, 8b, 1b); block = plinth; }
+  box { from = (0b, 0b, 14b); to = (1b, 8b, 15b); block = plinth; }
+  box { from = (14b, 0b, 14b); to = (15b, 8b, 15b); block = plinth; }
+  // Street canopy over the south entrance and the transfer slab under the first shaft band.
+  box { from = (2b, 4b, 0b); to = (13b, 4b, 1b); block = canopy; }
+  box { from = (0b, 8b, 0b); to = (15b, 8b, 15b); block = plinth; }
+
+  anchor lobby_entry : std.entry { room = lobby; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }
+}

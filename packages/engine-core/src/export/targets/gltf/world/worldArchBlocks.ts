@@ -16,6 +16,7 @@ import type {
 } from '../../../../compiler/world/contract';
 import { placementBounds, placementWorldPoint } from '../../../../compiler/world/footprint';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
+import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import { stampFortTowerOrGate, paintVolumeTopBox, type CardinalDeg } from './worldArchFort';
 import {
   isArchitectureAtlasLayer,
@@ -341,7 +342,7 @@ const indexSettlement = (
     settlement.village?.palette,
   );
   const modernUrban = settlement.regime === 'modern_urban';
-  for (const p of settlement.placements) {
+  for (const p of stackedPlacements(settlement.placements)) {
     const ref = product.structures?.[p.structure];
     const bounds = placementBounds(p);
     index.skylines.add(bounds, {

@@ -160,6 +160,18 @@ const extractInteriorProps = (grid: StructureGrid): readonly WorldStructureInter
   return out;
 };
 
+const withEvaluatedGrid = (declared: WorldStructureRef, grid: StructureGrid): WorldStructureRef => {
+  const doorThresholds = extractDoorThresholds(grid);
+  return {
+    ...declared,
+    grid,
+    blockDescriptors: grid.states.map(describeBlockState),
+    ...(doorThresholds.length > 0 ? { doorThresholds } : {}),
+    customPlacements: grid.customPlacements,
+    interiorProps: extractInteriorProps(grid),
+  };
+};
+
 const buildWorldStructureRef = (
   path: string,
   structure: StructureSourceUnit,
@@ -175,17 +187,27 @@ const buildWorldStructureRef = (
   const units = collectStructureUnits(path, structure, readSource);
   if (!units) return declared;
   const { grid } = evaluateStructure(path, units, resolveStructureImportPath, evaluatedGridCache);
-  const blockDescriptors = grid.states.map(describeBlockState);
-  const doorThresholds = extractDoorThresholds(grid);
-  const interiorProps = extractInteriorProps(grid);
-  return {
-    ...declared,
-    grid,
-    blockDescriptors,
-    ...(doorThresholds.length > 0 ? { doorThresholds } : {}),
-    customPlacements: grid.customPlacements,
-    interiorProps,
-  };
+  return withEvaluatedGrid(declared, grid);
+};
+
+/**
+ * Own `export design` variants of a non-tree structure import, catalogued as
+ * `<alias>.<design>` with compiled id `<id>.<design>` so a stacked `tower` module can name one.
+ */
+const buildWorldDesignRefs = (
+  path: string,
+  structure: StructureSourceUnit,
+  readSource: (path: string) => string | undefined,
+  base: WorldStructureRef,
+): readonly (readonly [string, WorldStructureRef])[] => {
+  if (Object.keys(structure.designs ?? {}).length === 0) return [];
+  const units = collectStructureUnits(path, structure, readSource);
+  if (!units) return [];
+  const grids = evaluateStructureDesignGrids(path, units, resolveStructureImportPath);
+  return [...grids].map(([design, grid]) => [
+    design,
+    withEvaluatedGrid({ ...base, id: `${base.id}.${design}` }, grid),
+  ]);
 };
 
 interface DirectoryWorldPrepared {
@@ -274,10 +296,11 @@ export const resolveWorldStructures = (
       trees[speciesId] = variants;
       continue;
     }
-    structures.set(
-      imp.alias,
-      buildWorldStructureRef(path, structure, readSource, evaluatedGridCache),
-    );
+    const base = buildWorldStructureRef(path, structure, readSource, evaluatedGridCache);
+    structures.set(imp.alias, base);
+    for (const [design, ref] of buildWorldDesignRefs(path, structure, readSource, base)) {
+      structures.set(`${imp.alias}.${design}`, ref);
+    }
   }
   return { structures, trees, paths };
 };

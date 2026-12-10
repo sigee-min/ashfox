@@ -1,4 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import { TERRAIN_ATLAS_TILES, atlasTileIndex } from './worldAtlas';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
 import { TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
@@ -80,7 +81,7 @@ const expandSettlementYRange = (
   s: WorldProduct['settlements'][number],
   range: [number, number],
 ): void => {
-  for (const p of s.placements) {
+  for (const p of stackedPlacements(s.placements)) {
     for (const b of p.subterraneanVolumes ?? [])
       range[0] = Math.min(range[0], Math.floor(b.minY) - 2);
     const st = product.structures?.[p.structure];
