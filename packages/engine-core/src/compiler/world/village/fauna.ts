@@ -7,12 +7,11 @@ import {
   type PlacementBox,
 } from '../footprint';
 import { hash2d, type Xz } from './contract';
+import type { WorldAnimal, WorldLifeLoop } from './lifeTypes';
 import {
-  WORLD_LIFE_STAGES,
-  type WorldAnimal,
-  type WorldLifeLoop,
-  type WorldLifeStage,
-} from './lifeTypes';
+  WORLD_TIME_STAGES,
+  type WorldTimeStage,
+} from '../../../../../../library/sdk/spec/worldManifest';
 import { traceLoop, type LifeSpot } from './lifeLoop';
 import { buildingRoleProfile } from './roles';
 import type { VillageWalk } from './walkGrid';
@@ -26,7 +25,7 @@ interface AnimalYard {
   readonly accepts: (x: number, z: number) => boolean;
 }
 
-const DAYLIGHT: readonly WorldLifeStage[] = ['dawn', 'noon', 'golden_hour'];
+const DAYLIGHT: readonly WorldTimeStage[] = ['dawn', 'noon', 'golden_hour'];
 const CHICKENS = 4;
 const HEN_RANGE_M = 5;
 /** Cottage gardens that keep hens too. */
@@ -121,7 +120,7 @@ const wander = (
     };
   };
   const [home, ...rest] = Array.from({ length: FORAGE_SPOTS }, (_, k) => spot(k));
-  const stages = yard.species === 'chicken' ? DAYLIGHT : WORLD_LIFE_STAGES;
+  const stages = yard.species === 'chicken' ? DAYLIGHT : WORLD_TIME_STAGES;
   return traceLoop(walk, stages, home!, rest, new Set(ground));
 };
 

@@ -1,3 +1,5 @@
+import type { WorldTimeStage } from '@ashfox/engine-core/exports/worldSdk';
+
 export interface ViewOptions {
   readonly width: number;
   readonly height: number;
@@ -17,8 +19,7 @@ export interface ViewOptions {
   readonly skeleton: boolean;
   readonly textures: boolean;
   readonly scale: number;
-  readonly stage:
-    'final' | 'silhouette' | 'shade' | 'grain' | 'dawn' | 'noon' | 'golden_hour' | 'night';
+  readonly stage: 'final' | 'silhouette' | 'shade' | 'grain' | WorldTimeStage;
   readonly variant?: string;
   readonly texture?: string;
   readonly position?: readonly [number, number, number];

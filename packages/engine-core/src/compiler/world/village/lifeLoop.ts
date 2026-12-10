@@ -1,7 +1,8 @@
 import type { Vec3 } from '../../../model/identity';
 import type { WorldVillageProp } from '../contract';
 import type { Xz } from './contract';
-import type { WorldLifeActivity, WorldLifeLoop, WorldLifeStage, WorldLifeStop } from './lifeTypes';
+import type { WorldLifeActivity, WorldLifeLoop, WorldLifeStop } from './lifeTypes';
+import type { WorldTimeStage } from '../../../../../../library/sdk/spec/worldManifest';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
 import type { VillageWalk } from './walkGrid';
 
@@ -60,7 +61,7 @@ const isPassedStraight = (a: Vec3, b: Vec3, c: Vec3): boolean =>
  */
 export const traceLoop = (
   walk: VillageWalk,
-  stages: readonly WorldLifeStage[],
+  stages: readonly WorldTimeStage[],
   home: LifeSpot,
   spots: readonly LifeSpot[],
   within?: ReadonlySet<number>,

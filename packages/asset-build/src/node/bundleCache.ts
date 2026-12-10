@@ -10,6 +10,7 @@ import {
   type FailureDiagnostic,
   type Snapshot,
 } from '../bundle/contract';
+import { BUNDLE_CATALOG, BUNDLE_RECEIPT, bundleHashOf } from '../bundle/receipt';
 import { digest, json } from '../shared/digest';
 import { safeRelative } from '../shared/path';
 import {
@@ -458,7 +459,7 @@ export const finalizeNodeBundle = async (
   const effectiveToolchain = hasVorbis
     ? json({ compiler: toolchain, vorbis: VORBIS_FINGERPRINT })
     : toolchain;
-  const catalog = { format: 'ashfox-catalog' as const, version: 1 as const, assets };
+  const catalog = { ...BUNDLE_CATALOG, assets };
   const catalogBytes = encodeUtf8(json(catalog));
   artifacts.push({ path: 'catalog.json', bytes: catalogBytes });
   hashesByPath.set('catalog.json', digest(catalogBytes));
@@ -467,8 +468,7 @@ export const finalizeNodeBundle = async (
     throw new BuildFailure('export.collision', 'Duplicate output path');
   }
   const receipt = {
-    format: 'ashfox-build-receipt' as const,
-    version: 1 as const,
+    ...BUNDLE_RECEIPT,
     sourceHash: plan.sourceHash,
     requestKey: digest(json({ buildKey: plan.buildKey, toolchain: effectiveToolchain })),
     toolchain: effectiveToolchain,
@@ -479,5 +479,5 @@ export const finalizeNodeBundle = async (
       byteLength: file.bytes.length,
     })),
   };
-  return { receipt, catalog, artifacts, bundleHash: digest('ashfox-bundle:1\n' + json(receipt)) };
+  return { receipt, catalog, artifacts, bundleHash: bundleHashOf(receipt) };
 };

@@ -7,6 +7,7 @@ import type {
   SourceLocation,
   SpriteProfile,
 } from '@ashfox/engine-core';
+import type { BUNDLE_CATALOG, BUNDLE_RECEIPT } from './receipt';
 export interface Snapshot {
   readonly input: string;
   readonly root: string;
@@ -90,13 +91,13 @@ export interface CatalogAsset {
   readonly files: readonly FileRecord[];
 }
 export interface Catalog {
-  readonly format: 'ashfox-catalog';
-  readonly version: 1;
+  readonly format: typeof BUNDLE_CATALOG.format;
+  readonly version: typeof BUNDLE_CATALOG.version;
   readonly assets: readonly CatalogAsset[];
 }
 export interface Receipt {
-  readonly format: 'ashfox-build-receipt';
-  readonly version: 1;
+  readonly format: typeof BUNDLE_RECEIPT.format;
+  readonly version: typeof BUNDLE_RECEIPT.version;
   readonly sourceHash: string;
   readonly requestKey: string;
   readonly toolchain: string;

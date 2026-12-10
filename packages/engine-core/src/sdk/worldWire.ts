@@ -2,6 +2,7 @@ import {
   WORLD_CHUNK_WIRE,
   WORLD_HEIGHT_BIN_WIRE,
   WORLD_MANIFEST_WIRE,
+  WORLD_TIME_STAGES,
 } from '../export/targets/gltf/world/worldManifest';
 import {
   GAME_ASSETS_WIRE,
@@ -42,6 +43,9 @@ export const worldWireTables = (): WireTableRows =>
     HeightBin: WORLD_HEIGHT_BIN_WIRE,
     Chunk: WORLD_CHUNK_WIRE,
   });
+
+/** The canonical `worldState` time-stage ids every engine validator projects. */
+export const worldWireTimeStages = (): readonly string[] => WORLD_TIME_STAGES;
 
 /** Every game asset manifest wire table (envelope, file and sprite-atlas records) as rule rows. */
 export const gameWireTables = (): WireTableRows =>

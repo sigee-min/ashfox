@@ -22,6 +22,7 @@ import {
   type WorldGltfBundle,
   type WorldProduct,
 } from '@ashfox/engine-core';
+import { WORLD_TIME_STAGES } from '@ashfox/engine-core/exports/worldSdk';
 import { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/contract';
 import { ChromeRenderer } from './chrome';
 import type { Media, Prepared } from './contract';
@@ -228,7 +229,7 @@ const assertNonModelViewDefaults = (v: ViewOptions, allowVfx: boolean): void => 
 const STRUCTURE_ONLY_SHEETS = new Set(['exterior', 'cutaway', 'interior']);
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
 const SPRITE_STAGES = new Set<ViewOptions['stage']>(['final', 'silhouette', 'shade', 'grain']);
-const WORLD_STAGES = new Set<ViewOptions['stage']>(['dawn', 'noon', 'golden_hour', 'night']);
+const WORLD_STAGES = new Set<ViewOptions['stage']>(WORLD_TIME_STAGES);
 
 const assertWorldRenderOptions = (v: ViewOptions, gif: boolean): void => {
   if (gif)

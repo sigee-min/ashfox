@@ -6,8 +6,10 @@ import {
   WORLD_CHUNK_WIRE,
   WORLD_HEIGHT_BIN_WIRE,
   WORLD_MANIFEST_WIRE,
+  WORLD_TIME_STAGES,
   decodeWorldHeightBin,
   readWorldManifest,
+  worldChunkFile,
   type WorldHeightBinFormat,
 } from '../../src/export/targets/gltf/world/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
@@ -121,6 +123,44 @@ const testChunkRejections = (): void => {
   rejects(withField('chunks', [7]), /chunks\[0\] must be an object/, 'chunk kind');
 };
 
+// #300 P2: one time-stage list and one chunk sidecar path authority for every reader.
+const withState = (patch: Doc): Doc => ({
+  ...clone(),
+  worldState: { ...(exported.worldState as Doc), ...patch },
+});
+
+const testTimeStages = (): void => {
+  assert.deepEqual(WORLD_TIME_STAGES, ['dawn', 'noon', 'golden_hour', 'night']);
+  const state = exported.worldState as { defaultStage: string; timeStages: Doc[] };
+  assert.ok(
+    WORLD_TIME_STAGES.some((stage) => stage === state.defaultStage),
+    'exported default',
+  );
+  assert.deepEqual(
+    state.timeStages.map((t) => t.stage),
+    WORLD_TIME_STAGES,
+    'exporter emits the canonical stage order',
+  );
+  rejects(withState({ defaultStage: 'dusk' }), /defaultStage is not a time stage/, 'dusk');
+  rejects(withState({ defaultStage: 3 }), /defaultStage is not a time stage/, 'numeric');
+  rejects(withState({ timeStages: {} }), /timeStages must be a list/, 'stage list kind');
+  const stages = [...state.timeStages, { ...state.timeStages[0], stage: 'midnight' }];
+  rejects(withState({ timeStages: stages }), /timeStages\[4\]\.stage is not/, 'unknown');
+  rejects(withState({ timeStages: [7] }), /timeStages\[0\]\.stage is not/, 'entry kind');
+  assert.equal(readWorldManifest(withState({ timeStages: [] })).id, exported.id, 'empty list');
+};
+
+const testChunkFiles = (): void => {
+  assert.equal(worldChunkFile(1, 0, 'height'), 'chunks/c_1_0.height.bin');
+  for (const chunk of bundle.chunks) {
+    const { cx, cz } = chunk;
+    assert.equal(chunk.glbPath, worldChunkFile(cx, cz, 'glb'));
+    assert.equal(chunk.heightBinPath, worldChunkFile(cx, cz, 'height'));
+    assert.equal(chunk.navBinPath, worldChunkFile(cx, cz, 'nav'));
+    assert.equal(chunk.metaPath, worldChunkFile(cx, cz, 'meta'));
+  }
+};
+
 const testHeightBinDecoding = (): void => {
   const fmt: WorldHeightBinFormat = {
     layout: 'column_top_u16',
@@ -160,6 +200,12 @@ const testSdkProjections = (): void => {
   assert.match(unity.content, /public static class AshfoxWorldWire/);
   assert.match(unity.content, /AshfoxWorldWire\.ManifestError\(worldJson\)/);
   assert.match(unity.content, /\("schemaVersion", "const", true, 2d\)/);
+  assert.match(godot.content, /const TIME_STAGES := \["dawn","noon","golden_hour","night"\]/);
+  assert.match(godot.content, /_stages_error\(doc\["worldState"\]\)/);
+  assert.match(unity.content, /TimeStages = \{ "dawn", "noon", "golden_hour", "night" \}/);
+  assert.match(unity.content, /StagesError\(worldState\)/);
+  assert.doesNotMatch(unity.content, /stage = "golden_hour"/, 'no default stage literal');
+  assert.match(three, /worldChunkFile\(cx, cz, 'height'\)/, 'Three resolves sidecars via spec');
   for (const content of [godot.content, unity.content]) {
     assert.doesNotMatch(content, /@ashfox:world-wire|@ashfox:wire-(start|end)/, 'markers consumed');
     assert.doesNotMatch(content, /get\("chunkSize", 64\.0\)|get\("size", 256\.0\)/, 'no guesses');
@@ -172,5 +218,7 @@ testEnvelopeRejections();
 testGridRejections();
 testHeightBinRejections();
 testChunkRejections();
+testTimeStages();
+testChunkFiles();
 testHeightBinDecoding();
 testSdkProjections();

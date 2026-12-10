@@ -6,6 +6,7 @@ import {
   gameWireTables,
   injectRequiredMarker,
   worldWireTables,
+  worldWireTimeStages,
 } from '../worldWire';
 
 type Rows = ReturnType<typeof worldWireTables>;
@@ -61,7 +62,9 @@ export const buildUnityWire = (major: SdkMajor<'unity'>): string =>
         'world wire in AshfoxWorldWire.cs',
       ),
       '        // @ashfox:world-wire-rules',
-      buildUnityWireRules(worldWireTables()),
+      `${buildUnityWireRules(worldWireTables())}\n        private static readonly string[] TimeStages = { ${worldWireTimeStages()
+        .map((s) => JSON.stringify(s))
+        .join(', ')} };`,
       'AshfoxWorldWire.cs',
     ),
     '        // @ashfox:game-wire-rules',

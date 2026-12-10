@@ -7,9 +7,9 @@
  * `WORLD_*_WIRE` tables into their runtimes. Readers fail closed: a missing
  * or malformed required field, an unknown top-level or `heightBin` key, a
  * grid whose `chunkSize * chunksPerAxis` differs from `size`, or a duplicate
- * or out-of-grid chunk is rejected before any resource is fetched. Section
- * payloads (`worldState`, `zones`, ...) are checked as containers here and
- * typed by their consumers.
+ * or out-of-grid chunk, or a `worldState` stage outside `WORLD_TIME_STAGES`
+ * is rejected before any resource is fetched. Other section payloads
+ * (`zones`, ...) are checked as containers here and typed by their consumers.
  *
  * The only import is the sibling rule engine `wire.ts`, which the Three.js
  * bundle inlines ahead of this module.
@@ -24,6 +24,30 @@ import {
 } from './wire.ts';
 
 export const WORLD_MANIFEST_SCHEMA_VERSION = 2;
+
+/**
+ * Canonical world time-stage ids in diurnal order: the compiler's life loops,
+ * preview `stage`, CLI checks, every SDK runtime and the `worldState`
+ * `defaultStage` / `timeStages[].stage` wire fields all use this one list.
+ */
+export const WORLD_TIME_STAGES = ['dawn', 'noon', 'golden_hour', 'night'] as const;
+export type WorldTimeStage = (typeof WORLD_TIME_STAGES)[number];
+
+/** Per-chunk wire files, each stored at `chunks/c_<cx>_<cz><suffix>` beside the manifest. */
+const WORLD_CHUNK_FILES = {
+  glb: '.glb',
+  height: '.height.bin',
+  nav: '.nav.bin',
+  sub: '.sub.bin',
+  meta: '.meta.json',
+} as const;
+
+/** Manifest-relative path of one chunk wire file; exporter and every reader resolve it here. */
+export const worldChunkFile = (
+  cx: number,
+  cz: number,
+  file: keyof typeof WORLD_CHUNK_FILES,
+): string => `chunks/c_${cx}_${cz}${WORLD_CHUNK_FILES[file]}`;
 
 /** `.height.bin` sidecar layout name written to `heightBin.layout`. */
 export const WORLD_HEIGHT_BIN_LAYOUT = 'column_top_u16';
@@ -163,9 +187,25 @@ const checkWorldChunks = (chunks: readonly unknown[], perAxis: number): void => 
   });
 };
 
+const isWorldTimeStage = (value: unknown): value is WorldTimeStage =>
+  (WORLD_TIME_STAGES as readonly unknown[]).includes(value);
+
+const checkWorldStages = (state: unknown): void => {
+  if (!isWireRecord(state)) return;
+  if ('defaultStage' in state && !isWorldTimeStage(state.defaultStage))
+    failWorldWire('worldState.defaultStage is not a time stage');
+  if (!('timeStages' in state)) return;
+  if (!Array.isArray(state.timeStages)) failWorldWire('worldState.timeStages must be a list');
+  (state.timeStages as readonly unknown[]).forEach((entry, i) => {
+    if (!isWireRecord(entry) || !isWorldTimeStage(entry.stage))
+      failWorldWire(`worldState.timeStages[${i}].stage is not a time stage`);
+  });
+};
+
 function assertWorldManifest(value: unknown): asserts value is WorldManifestWire {
   const doc = checkWireRecord(value, WORLD_MANIFEST_WIRE, 'manifest', true);
   checkWorldGrid(doc);
+  checkWorldStages(doc.worldState);
   const bin = checkWireRecord(doc.heightBin, WORLD_HEIGHT_BIN_WIRE, 'heightBin', true);
   if (Number(bin.decodeMax) <= Number(bin.decodeMin))
     failWorldWire('heightBin.decodeMax must exceed decodeMin');

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
@@ -78,6 +79,27 @@ try {
   assert.equal(bare.status, 0, bare.stdout + bare.stderr);
   assert.equal(fs.existsSync(path.join(build, 'sdk')), false, 'stale sdk removed');
   assert.ok(!listing(build).some((name) => name.startsWith('.pending-')));
+
+  // #300 P2: publish and verify share one bundle envelope and digest-domain contract.
+  const pointerPath = path.join(build, 'current.json');
+  const pointerText = fs.readFileSync(pointerPath, 'utf8');
+  const current = JSON.parse(pointerText) as Record<string, unknown>;
+  assert.equal(current.format, 'ashfox-current');
+  assert.equal(current.version, 1);
+  const bundleDir = path.join(build, 'bundles', String(current.bundleHash));
+  const receiptText = fs.readFileSync(path.join(bundleDir, 'receipt.json'), 'utf8');
+  const domainHash = createHash('sha256').update(`ashfox-bundle:1\n${receiptText}`).digest('hex');
+  assert.equal(
+    current.bundleHash,
+    domainHash,
+    'bundle hash is the domain-separated receipt digest',
+  );
+  assert.equal(runCli(['check', build, '--json']).status, 0, 'published bundle verifies');
+  fs.writeFileSync(pointerPath, pointerText.replace('"version":1', '"version":2'));
+  const stalePointer = runCli(['check', build, '--json']);
+  assert.notEqual(stalePointer.status, 0, 'unsupported pointer version is refused');
+  assert.match(stalePointer.stdout + stalePointer.stderr, /Invalid pointer/);
+  fs.writeFileSync(pointerPath, pointerText);
 
   // R4-23: a lock left by a dead process is reclaimed; a live owner is reported, not stolen.
   const lock = path.join(build, '.writer');

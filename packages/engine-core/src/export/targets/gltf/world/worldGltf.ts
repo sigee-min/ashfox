@@ -20,6 +20,7 @@ import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumn
 import { isInstancedWorldProp } from './worldScatter';
 import { chunkStandingProps } from './worldStandingProps';
 import { getExactChunkScatters } from './worldTreeIndex';
+import { worldChunkFile } from './worldManifest';
 
 export interface WorldChunkArtifact {
   readonly cx: number;
@@ -78,14 +79,14 @@ const formatWorldChunkArtifact = (
 ): WorldChunkArtifact => ({
   cx,
   cz,
-  glbPath: `chunks/c_${cx}_${cz}.glb`,
+  glbPath: worldChunkFile(cx, cz, 'glb'),
   glbBytes,
-  heightBinPath: `chunks/c_${cx}_${cz}.height.bin`,
+  heightBinPath: worldChunkFile(cx, cz, 'height'),
   heightBinBytes: hBin.bytes,
-  navBinPath: `chunks/c_${cx}_${cz}.nav.bin`,
+  navBinPath: worldChunkFile(cx, cz, 'nav'),
   navBinBytes: nav.bytes,
   ...(subBin ? { subBinPath: subBin.path, subBinBytes: subBin.bytes } : {}),
-  metaPath: `chunks/c_${cx}_${cz}.meta.json`,
+  metaPath: worldChunkFile(cx, cz, 'meta'),
   metaJson: canonicalJsonString(meta),
   meta,
   lodVertices,
@@ -110,7 +111,7 @@ const buildSubMetaArtifact = (
     built.overhangColliders,
   );
   const subRaw = encodeChunkSubBin(product, originX, originZ);
-  const subPath = `chunks/c_${cx}_${cz}.sub.bin`;
+  const subPath = worldChunkFile(cx, cz, 'sub');
   const meta = collectChunkMeta(
     product,
     cx,

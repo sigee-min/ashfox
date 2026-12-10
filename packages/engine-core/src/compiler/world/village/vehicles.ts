@@ -1,6 +1,7 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { WorldCompiledLane, WorldCompiledSettlement } from '../contract';
+import { WORLD_TIME_STAGES } from '../../../../../../library/sdk/spec/worldManifest';
 import type { WorldVehicleKind, WorldVehicleLoop } from './lifeTypes';
 
 export const TAXI_YELLOW_COLOR = 0xe6b422;
@@ -15,7 +16,6 @@ const URBAN_VEHICLE_COLORS: readonly number[] = [
 ];
 
 const VEHICLE_KINDS: readonly WorldVehicleKind[] = ['sedan', 'sedan', 'taxi', 'van', 'sedan'];
-const ALL_STAGES = ['dawn', 'noon', 'golden_hour', 'night'] as const;
 const MIN_LANE_LEN_M = 12;
 const MAX_VEHICLES_PER_SETTLEMENT = 14;
 
@@ -57,7 +57,7 @@ const buildVehicleLoop = (
     speedMps: round2(speedMps),
     points,
     closed: false,
-    stages: ALL_STAGES,
+    stages: WORLD_TIME_STAGES,
   };
 };
 
