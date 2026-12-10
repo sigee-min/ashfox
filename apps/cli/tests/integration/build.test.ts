@@ -4,6 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync, spawn } from 'node:child_process';
+// Subject: the parallel asset-build pool and its cancellation. CLI test workers default to
+// ASHFOX_JOBS=1, so this file sets the parallel job count explicitly.
+const parallelJobs = String(os.availableParallelism());
+process.env.ASHFOX_JOBS = parallelJobs;
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-cli-'));
@@ -118,8 +122,13 @@ const success = (value: ReturnType<typeof run>) => {
   return value.result;
 };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const interrupt = async (change: (child: import('node:child_process').ChildProcess) => void) => {
-  const child = spawn(process.execPath, [cli, 'build', config, '--no-cache', '--json']);
+const interrupt = async (
+  change: (child: import('node:child_process').ChildProcess) => void,
+  jobs = parallelJobs,
+) => {
+  const child = spawn(process.execPath, [cli, 'build', config, '--no-cache', '--json'], {
+    env: { ...process.env, ASHFOX_JOBS: jobs },
+  });
   let output = '',
     errors = '';
   child.stdout.on('data', (data) => {
@@ -200,12 +209,16 @@ const main = async () => {
   fs.mkdirSync(lock);
   assert.equal(run('build').code, 4);
   fs.rmdirSync(lock);
-  const cancelled = await interrupt((child: import('node:child_process').ChildProcess) => {
-    child.kill('SIGINT');
-  });
-  assert.equal(cancelled.code, 130);
-  assert.deepEqual(fs.readFileSync(current), pointer);
-  assert.ok(!fs.existsSync(lock), 'cancel releases lock');
+  // Regression: SIGINT exits 130 whatever the worker count. The single-worker build runs
+  // in-thread and used to publish before its abort listener ran, exiting 0.
+  for (const jobs of ['1', parallelJobs]) {
+    const cancelled = await interrupt((child: import('node:child_process').ChildProcess) => {
+      child.kill('SIGINT');
+    }, jobs);
+    assert.equal(cancelled.code, 130, `SIGINT with ASHFOX_JOBS=${jobs}`);
+    assert.deepEqual(fs.readFileSync(current), pointer);
+    assert.ok(!fs.existsSync(lock), 'cancel releases lock');
+  }
   const stale = await interrupt(() => {
     fs.appendFileSync(soundPath, '\n// concurrent edit\n');
   });

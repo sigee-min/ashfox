@@ -13,6 +13,11 @@ import {
   type CompiledBundle,
 } from '@ashfox/asset-build';
 
+// Subject: the parallel asset-build pool. CLI test workers default to ASHFOX_JOBS=1, so
+// this file sets the parallel job count explicitly.
+const PARALLEL_JOBS = String(os.availableParallelism());
+process.env.ASHFOX_JOBS = PARALLEL_JOBS;
+
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 const TOOLCHAIN = 'ashfox-perfcaching-test:1';
@@ -130,7 +135,7 @@ const verifyWorkspaceDeterminismAndBench = async (tempRoot: string): Promise<Ben
     noCache: true,
   });
   const singleColdMs = performance.now() - tSingle;
-  delete process.env.ASHFOX_JOBS;
+  process.env.ASHFOX_JOBS = PARALLEL_JOBS;
   assert.equal(fs.existsSync(path.join(wsDir, '.ashfox-cache')), false);
 
   // Parallel cold (noCache)
@@ -258,7 +263,9 @@ const verifyCliFlagsAndDeterminism = (tempRoot: string): void => {
   );
   assert.equal(envNoCacheCli.result.bundleHash, singleCli.result.bundleHash);
 
-  const parallelCli = runCli(['build', cfg, '--json']);
+  const parallelCli = runCli(['build', cfg, '--json'], {
+    ASHFOX_JOBS: PARALLEL_JOBS,
+  });
   assert.equal(fs.existsSync(path.join(dir, '.ashfox-cache')), true, 'build populates cache');
   assert.equal(parallelCli.result.bundleHash, singleCli.result.bundleHash);
 

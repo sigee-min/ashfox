@@ -17,6 +17,11 @@ import {
 } from '../../../../packages/asset-build/src/node/worldShared';
 import { resolveWorldStructures } from '../../../../packages/engine-core/src/compiler/directory/world';
 
+// Subject: the parallel asset-build pool. CLI test workers default to ASHFOX_JOBS=1, so
+// this file sets the parallel job count explicitly.
+const PARALLEL_JOBS = String(os.availableParallelism());
+process.env.ASHFOX_JOBS = PARALLEL_JOBS;
+
 const sha256 = (data: Uint8Array | string): string =>
   crypto
     .createHash('sha256')
@@ -389,7 +394,7 @@ const runTests = async (): Promise<void> => {
   try {
     process.env.ASHFOX_JOBS = '1';
     const seqNode = await compileNodeBundle(snapshot, 'parity-test', undefined, { noCache: true });
-    delete process.env.ASHFOX_JOBS;
+    process.env.ASHFOX_JOBS = PARALLEL_JOBS;
     const parNode = await compileNodeBundle(snapshot, 'parity-test', undefined, { noCache: true });
     assert.equal(parNode.bundleHash, seqNode.bundleHash, 'node bundleHash parity');
     assert.equal(parNode.artifacts.length, seqNode.artifacts.length, 'node artifact count');
