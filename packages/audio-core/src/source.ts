@@ -142,7 +142,7 @@ const parseVoiceDecl = (cursor: SoundCursor, exported: boolean, draft: SoundUnit
   draft.voices.push({
     exported,
     id,
-    value: parseVoiceBlock(cursor, `voice.${id}`, sourceKind),
+    value: parseVoiceBlock(cursor, `voice.${id}`, sourceKind, draft.voices.length),
   });
 };
 

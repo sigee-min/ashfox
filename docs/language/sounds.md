@@ -46,6 +46,10 @@ Inside `voice <id> : <type> { ... }`, declare source fields, a `gain` block or c
 - **Filters & EQ**: `highpass = <ctrl>;`, `lowpass = <ctrl>;`, `filter : <lowpass|highpass|bandpass|notch> { cutoff = <ctrl>; [q = <ctrl>;] }`, `eq { [low = (hz, db);] [mid = (hz, db, q);] [high = (hz, db);] }`.
 - **Drive, Exciter & FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (or `drive = <0..10>;`), `exciter { amount = <0..2>; [freq = <1200..8000hz>;] [air = <0..1>;] }` (4× oversampled 2.5–12 kHz harmonic presence exciter), repeatable `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }` (without `seed`, each voice of each variant gets its own deterministic drift curve).
 
+Voice FX ranges are inclusive. The `rate` for chorus and phaser is `0.05..8hz`.
+Phaser `stages` is an integer in `2..8`. Delay `feedback` is `0..0.92` and
+`damping` is `300..18000hz`. Shimmer `feedback` is `0..0.85`.
+
 ## Sequences, space, loops, and audit
 
 Each `seq <id> { ... }` contains optional `start = <dur>;`, `repeat { count = <N>; period = <dur>; }`, and `step <id> { voice = <voiceRef>; at = <dur>; duration = <dur>; [gain = ...;] [pitch = <cents>;] [vary_timing = a..b;] [vary_pitch = a..b;] [vary_gain = a..b;] [vary_duration = a..b;] }`.

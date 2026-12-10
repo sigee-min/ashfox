@@ -83,6 +83,7 @@ const parseSubBlock = (
   cursor: SoundCursor,
   key: string,
   extraDims: Record<string, UnitDim> = {},
+  path?: string,
 ): Record<string, unknown> => {
   const hdrField = HDR_FIELD[key];
   let hdrVal: string | undefined;
@@ -95,6 +96,7 @@ const parseSubBlock = (
   cursor.take('{');
   const obj: Record<string, unknown> = hdrVal && hdrField ? { [hdrField]: hdrVal } : {};
   while (cursor.peek() !== '}') {
+    const keyOffset = cursor.offset;
     const rawKey = cursor.name();
     if (/[A-Z]/.test(rawKey)) {
       const known = [...Object.keys(KEY_MAP), ...Object.keys(FIELD_DIMS), ...IDENT_FIELDS];
@@ -104,6 +106,7 @@ const parseSubBlock = (
     }
     const k = KEY_MAP[rawKey] ?? rawKey;
     if (Object.hasOwn(obj, k)) cursor.fail(`duplicate field ${rawKey}`);
+    if (path !== undefined) cursor.spans.set(`${path}.${k}`, keyOffset);
     cursor.take('=');
     obj[k] = parseAttrVal(cursor, k, key === 'filter', extraDims);
     cursor.take(';');
@@ -137,6 +140,7 @@ interface VoiceDraft {
   readonly voice: Record<string, unknown>;
   readonly source: Record<string, unknown>;
   readonly fxList: Record<string, unknown>[];
+  readonly fxPath: string;
 }
 
 const VOICE_ASSIGN = new Set('highpass lowpass pan'.split(' '));
@@ -217,7 +221,10 @@ const parseVoiceStmt = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): voi
   else if (rawKey === 'drive' && !(d.source.kind === 'shockwave' && cursor.peek() === '='))
     parseDriveStmt(cursor, d);
   else if (rawKey === 'exciter') parseExciterStmt(cursor, d);
-  else if (rawKey === 'fx') d.fxList.push(parseSubBlock(cursor, 'fx', { damping: 'hz' }));
+  else if (rawKey === 'fx')
+    d.fxList.push(
+      parseSubBlock(cursor, 'fx', { damping: 'hz' }, `${d.fxPath}[${d.fxList.length}]`),
+    );
   else if (rawKey === 'filter' || rawKey === 'duck' || rawKey === 'drift')
     setOnce(cursor, d.voice, rawKey, parseSubBlock(cursor, rawKey));
   else parseVoiceAssign(cursor, rawKey, d);
@@ -228,9 +235,15 @@ export const parseVoiceBlock = (
   cursor: SoundCursor,
   path: string,
   sourceKind: string,
+  voiceIndex: number,
 ): Record<string, unknown> => {
   cursor.take('{');
-  const d: VoiceDraft = { voice: {}, source: { kind: sourceKind }, fxList: [] };
+  const d: VoiceDraft = {
+    voice: {},
+    source: { kind: sourceKind },
+    fxList: [],
+    fxPath: `recipe.voices[${voiceIndex}].fx`,
+  };
   while (cursor.peek() !== '}') {
     const keyOffset = (cursor.space(), cursor.offset),
       rawKey = cursor.name();

@@ -12,10 +12,10 @@ import {
   type VoiceDuckSpec,
   type VoiceEqSpec,
   type VoiceExciterSpec,
-  type VoiceFxItem,
 } from './contract';
 import { validatePlan, type SoundBudget } from './plan';
 import { readControl, readGainControl, readVoiceFilter } from './readControl';
+import { readVoiceFx } from './readFx';
 import { readSource } from './readSource';
 import { bool, choice, closed, fail, freeze, id, list, number, ordered } from './validate';
 
@@ -197,77 +197,6 @@ const readVoiceExciter = (raw: unknown, path: string): VoiceExciterSpec => {
     ...(air !== undefined ? { air } : {}),
   };
 };
-
-const readChorusFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
-  closed(f, ['kind', 'mix'], path, ['rate', 'depth']);
-  const rate = readOptNum(f, 'rate', 0.05, 10, path);
-  const depth = readOptNum(f, 'depth', 0, 1, path);
-  return {
-    kind: 'chorus',
-    mix: number(f.mix, 0, 1, `${path}.mix`),
-    ...(rate !== undefined ? { rate } : {}),
-    ...(depth !== undefined ? { depth } : {}),
-  };
-};
-
-const readPhaserFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
-  closed(f, ['kind', 'mix'], path, ['rate', 'stages']);
-  const rate = readOptNum(f, 'rate', 0.05, 10, path);
-  const stages =
-    f.stages !== undefined ? number(f.stages, 2, 12, `${path}.stages`, true) : undefined;
-  return {
-    kind: 'phaser',
-    mix: number(f.mix, 0, 1, `${path}.mix`),
-    ...(rate !== undefined ? { rate } : {}),
-    ...(stages !== undefined ? { stages } : {}),
-  };
-};
-
-const readDelayFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
-  closed(f, ['kind', 'mix', 'timeMs'], path, ['feedback', 'damping', 'pingPong']);
-  const feedback = readOptNum(f, 'feedback', 0, 0.95, path);
-  const damping = readOptNum(f, 'damping', 200, 18000, path);
-  const pingPong = f.pingPong !== undefined ? bool(f.pingPong, `${path}.pingPong`) : undefined;
-  return {
-    kind: 'delay',
-    mix: number(f.mix, 0, 1, `${path}.mix`),
-    timeMs: number(f.timeMs, 1, 1000, `${path}.timeMs`),
-    ...(feedback !== undefined ? { feedback } : {}),
-    ...(damping !== undefined ? { damping } : {}),
-    ...(pingPong !== undefined ? { pingPong } : {}),
-  };
-};
-
-const readShimmerFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
-  closed(f, ['kind', 'mix'], path, ['feedback', 'shiftSemitones']);
-  const feedback = readOptNum(f, 'feedback', 0, 0.95, path);
-  const shiftSemitones = readOptNum(f, 'shiftSemitones', 0, 24, path);
-  return {
-    kind: 'shimmer',
-    mix: number(f.mix, 0, 1, `${path}.mix`),
-    ...(feedback !== undefined ? { feedback } : {}),
-    ...(shiftSemitones !== undefined ? { shiftSemitones } : {}),
-  };
-};
-
-const FX_READERS: Readonly<
-  Record<string, (f: Record<string, unknown>, path: string) => VoiceFxItem>
-> = {
-  chorus: readChorusFx,
-  phaser: readPhaserFx,
-  delay: readDelayFx,
-  shimmer: readShimmerFx,
-};
-
-const readVoiceFxItem = (raw: unknown, path: string): VoiceFxItem => {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fail(path, 'expected fx item');
-  const f = raw as Record<string, unknown>;
-  const kind = choice(f.kind, ['chorus', 'phaser', 'delay', 'shimmer'], `${path}.kind`);
-  return FX_READERS[kind]!(f, path);
-};
-
-const readVoiceFx = (raw: unknown, path: string): readonly VoiceFxItem[] =>
-  list(raw, 1, 6, path).map((item, i) => readVoiceFxItem(item, `${path}[${i}]`));
 
 const readVoiceDuck = (raw: unknown, path: string): VoiceDuckSpec => {
   const d = closed(raw, ['by', 'amount', 'releaseMs'], path);

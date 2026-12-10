@@ -2,6 +2,7 @@ import { clamp } from '@ashfox/internal-contracts';
 import type { SoundVoice, VoiceDriveSpec, VoiceEqSpec, VoiceFxItem } from './contract';
 import { shelfCoeffs, stepBiquad, type BiquadCoeffs } from './dsp';
 import { createVoiceExciter } from './exciter';
+import { FX_BOUNDS } from './fxBounds';
 
 type StereoFilter = (lr: Float64Array) => void;
 interface BufferFx {
@@ -239,11 +240,11 @@ const CHORUS_PAN_L = [0.85, 0.5, 0.15];
 const CHORUS_PAN_R = [0.15, 0.5, 0.85];
 
 const createChorusFx = (item: FxOf<'chorus'>, rate: number): BufferFx => {
-  const mix = clamp(item.mix, 0, 1);
-  const depthSamp = (clamp(item.depth ?? 0.5, 0, 1) * 4.5 * rate) / 1000;
+  const mix = clamp(item.mix, ...FX_BOUNDS.mix);
+  const depthSamp = (clamp(item.depth ?? 0.5, ...FX_BOUNDS.chorusDepth) * 4.5 * rate) / 1000;
   const bases = [0.009 * rate, 0.014 * rate, 0.019 * rate];
   const bufLen = Math.ceil(0.03 * rate) + 4;
-  const phaseInc = (TAU * clamp(item.rate ?? 0.65, 0.05, 8)) / rate;
+  const phaseInc = (TAU * clamp(item.rate ?? 0.65, ...FX_BOUNDS.modulationRate)) / rate;
   const apply: BufferFx['apply'] = (buf, channels, startFrame) => {
     const ringL = new Float64Array(bufLen);
     const ringR = new Float64Array(bufLen);
@@ -287,9 +288,9 @@ const stepAllPassChain = (
 };
 
 const createPhaserFx = (item: FxOf<'phaser'>, rate: number): BufferFx => {
-  const mix = clamp(item.mix, 0, 1);
-  const phaseInc = (TAU * clamp(item.rate ?? 0.45, 0.05, 8)) / rate;
-  const stages = clamp(Math.round(item.stages ?? 4), 2, 8);
+  const mix = clamp(item.mix, ...FX_BOUNDS.mix);
+  const phaseInc = (TAU * clamp(item.rate ?? 0.45, ...FX_BOUNDS.modulationRate)) / rate;
+  const stages = clamp(Math.round(item.stages ?? 4), ...FX_BOUNDS.phaserStages);
   const apply: BufferFx['apply'] = (buf, channels, startFrame) => {
     const apL = new Float64Array(stages);
     const apR = new Float64Array(stages);
@@ -338,10 +339,14 @@ const runDelayLoop = (
 };
 
 const createDelayFx = (item: FxOf<'delay'>, rate: number): BufferFx => {
-  const mix = clamp(item.mix, 0, 1);
-  const delaySamp = Math.max(1, Math.round((clamp(item.timeMs, 1, 2000) * rate) / 1000));
-  const fb = clamp(item.feedback ?? 0.35, 0, 0.92);
-  const dampAlpha = 1 - Math.exp((-TAU * clamp(item.damping ?? 4800, 300, rate * 0.45)) / rate);
+  const mix = clamp(item.mix, ...FX_BOUNDS.mix);
+  const delaySamp = Math.max(
+    1,
+    Math.round((clamp(item.timeMs, ...FX_BOUNDS.delayTimeMs) * rate) / 1000),
+  );
+  const fb = clamp(item.feedback ?? 0.35, ...FX_BOUNDS.delayFeedback);
+  const dampAlpha =
+    1 - Math.exp((-TAU * clamp(item.damping ?? 4800, ...FX_BOUNDS.delayDamping)) / rate);
   const pingPong = item.pingPong ?? false;
   return {
     tailFrames: fb === 0 ? delaySamp : Infinity,
@@ -363,9 +368,9 @@ const readShifted = (buf: Float64Array, writeIdx: number, phase: number, win: nu
 };
 
 const createShimmerFx = (item: FxOf<'shimmer'>, rate: number): BufferFx => {
-  const mix = clamp(item.mix, 0, 1);
-  const fb = clamp(item.feedback ?? 0.45, 0, 0.85);
-  const speed = 2 ** (clamp(item.shiftSemitones ?? 12, -24, 24) / 12);
+  const mix = clamp(item.mix, ...FX_BOUNDS.mix);
+  const fb = clamp(item.feedback ?? 0.45, ...FX_BOUNDS.shimmerFeedback);
+  const speed = 2 ** (clamp(item.shiftSemitones ?? 12, ...FX_BOUNDS.shimmerShiftSemitones) / 12);
   const win = Math.max(256, Math.round(0.042 * rate));
   const tankFramesL = Math.max(16, Math.round(0.065 * rate));
   const tankFramesR = Math.max(16, Math.round(0.083 * rate));
