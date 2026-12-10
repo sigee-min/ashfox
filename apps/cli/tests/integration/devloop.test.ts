@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { mock } from 'node:test';
 import { createEntryIntent } from '@ashfox/render-core';
 import { startDevSession } from '../../src/dev/watch';
 
@@ -66,11 +68,15 @@ const writeWorkspace = (dir: string): { config: string; sprite: string; vfx: str
 const readState = async (url: string): Promise<State> =>
   (await (await fetch(`${url}/api/state`)).json()) as State;
 
-const waitForRevision = async (url: string, after: number): Promise<State> => {
+const waitForRevision = async (
+  url: string,
+  after: number,
+  ready: () => boolean = () => true,
+): Promise<State> => {
   const deadline = Date.now() + 180_000;
   while (Date.now() < deadline) {
     const state = await readState(url);
-    if (state.revision > after) return state;
+    if (state.revision > after && ready()) return state;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`dev revision did not advance past ${after}`);
@@ -94,8 +100,89 @@ const edit = (file: string, from: string, to: string): void => {
   fs.writeFileSync(file, source.replace(from, to));
 };
 
+const verifyDirectoryRemoval = async (
+  session: Awaited<ReturnType<typeof startDevSession>>,
+  sprite: string,
+): Promise<void> => {
+  const { url, stats } = session;
+  const parent = path.dirname(sprite);
+  const ephemeral = path.join(parent, 'ephemeral');
+  const state = await readState(url);
+  const readDir = fs.readdirSync;
+  let removed = false;
+  const read = mock.method(
+    fs,
+    'readdirSync',
+    (dir: fs.PathLike, options: { withFileTypes: true }) => {
+      const entries = readDir(dir, options);
+      if (dir === parent && !removed) {
+        assert.ok(entries.some((entry) => entry.name === 'ephemeral'));
+        fs.rmdirSync(ephemeral);
+        removed = true;
+      }
+      return entries;
+    },
+  );
+  let revision: State;
+  try {
+    fs.mkdirSync(ephemeral);
+    revision = await waitForRevision(url, state.revision);
+    assert.ok(removed, 'the scan must enumerate the child before it disappears');
+    assert.equal(revision.ok, true);
+  } finally {
+    read.mock.restore();
+  }
+  const bundleCompiles = stats().bundleCompiles;
+  edit(sprite, 'seed = 32;', 'seed = 33;');
+  const rebuilt = await waitForRevision(
+    url,
+    revision.revision,
+    () => stats().bundleCompiles > bundleCompiles,
+  );
+  assert.equal(rebuilt.ok, true);
+};
+
+const verifyFailedStartup = async (config: string): Promise<void> => {
+  const controller = new AbortController();
+  const failure = Object.assign(new Error('watch limit reached'), { code: 'EMFILE' });
+  const listen = mock.method(http.Server.prototype, 'listen');
+  const watchDir = fs.watch;
+  const watchers: fs.FSWatcher[] = [];
+  const closed = new Set<fs.FSWatcher>();
+  const watch = mock.method(fs, 'watch', (...args: Parameters<typeof fs.watch>) => {
+    if (args[0] === path.join(path.dirname(config), 'assets', 'vfx')) throw failure;
+    const watcher = watchDir(...args);
+    watchers.push(watcher);
+    watcher.once('close', () => closed.add(watcher));
+    return watcher;
+  });
+  try {
+    await assert.rejects(
+      async () => {
+        const session = await startDevSession(config, 0, controller.signal, cli);
+        await session.close();
+      },
+      (error) => error === failure,
+    );
+    assert.ok(watchers.length >= 2, 'startup must acquire multiple watchers before failing');
+    assert.equal(closed.size, watchers.length);
+    assert.equal(listen.mock.callCount(), 1);
+    const server = listen.mock.calls[0]?.this;
+    assert.ok(server instanceof http.Server);
+    assert.equal(server.listening, false);
+  } finally {
+    watch.mock.restore();
+    listen.mock.restore();
+    controller.abort();
+    for (const watcher of watchers) watcher.close();
+    for (const call of listen.mock.calls) {
+      if (call.this instanceof http.Server && call.this.listening) call.this.close();
+    }
+  }
+};
+
 const main = async (): Promise<void> => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-devloop-'));
+  const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-devloop-'));
   const files = writeWorkspace(temp);
   // The viewer bundle is a build-time constant of the CLI; the session under test serves no page.
   Object.assign(globalThis, { ASHFOX_DEV_VIEWER_BUNDLE: '' });
@@ -205,15 +292,8 @@ const main = async (): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal((await readState(session.url)).revision, state.revision);
 
-    // Removing a watched subdirectory mid-session must not crash fs.watch; subsequent edits still rebuild.
-    const ephemeralDir = path.join(temp, 'assets', 'ephemeral');
-    fs.mkdirSync(ephemeralDir, { recursive: true });
-    edit(files.sprite, 'seed = 32;', 'seed = 33;');
-    state = await waitForRevision(session.url, state.revision);
-    fs.rmSync(ephemeralDir, { recursive: true, force: true });
-    edit(files.sprite, 'seed = 33;', 'seed = 34;');
-    state = await waitForRevision(session.url, state.revision);
-    assert.equal(state.ok, true);
+    await verifyDirectoryRemoval(session, files.sprite);
+    await verifyFailedStartup(files.config);
   } finally {
     await session.close();
     controller.abort();
