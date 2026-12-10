@@ -86,7 +86,7 @@ SIGINT·SIGTERM은 진행 작업을 취소하고 이전 선택 빌드를 보존�
 
 ## 설정 재정의 (`--set` 및 `ASHFOX_*`)
 
-`build`는 반복 가능한 `--set <section.key=value>` 재정의와 `ASHFOX_BLOCKS_*`, `ASHFOX_WATER_*`, `ASHFOX_AUDIT_*` 환경 변수를 지원합니다(잘못된 값은 종료 코드 `2`로 즉시 실패). 우선순위는 `기본값 < .ashfoxworkspace settings < ASHFOX_* 환경 변수 < --set`이며 개별 에셋 원본의 명시적 선언이 주입된 설정보다 우선합니다.
+`build`는 반복 가능한 `--set <section.key=value>` 재정의와 `ASHFOX_BLOCKS_*`, `ASHFOX_WATER_*`, `ASHFOX_AUDIT_*` 환경 변수를 지원합니다(잘못된 값은 종료 코드 `2`로 즉시 실패). 각 할당에는 값을 받는 최하위 설정 키와 그 키에 유효한 값을 지정해야 합니다. 같은 키를 여러 번 지정하면 마지막 값이 적용됩니다. 우선순위는 `기본값 < .ashfoxworkspace settings < ASHFOX_* 환경 변수 < --set`이며 개별 에셋 원본의 명시적 선언이 주입된 설정보다 우선합니다.
 
 | 섹션 | 환경 변수 접두사 | 키 |
 | --- | --- | --- |

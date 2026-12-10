@@ -151,7 +151,7 @@ output identities, and migration from existing JSON workspaces.
 
 ## Settings overrides (`--set` and `ASHFOX_*`)
 
-`build` accepts repeatable `--set <section.key=value>` overrides and `ASHFOX_BLOCKS_*`, `ASHFOX_WATER_*`, and `ASHFOX_AUDIT_*` environment variables (validated fail-fast with exit code `2`). Precedence is `defaults < .ashfoxworkspace settings < ASHFOX_* env < --set` (and explicit per-asset source declarations win over injected settings).
+`build` accepts repeatable `--set <section.key=value>` overrides and `ASHFOX_BLOCKS_*`, `ASHFOX_WATER_*`, and `ASHFOX_AUDIT_*` environment variables (validated fail-fast with exit code `2`). Every assignment must name a settings leaf and supply a valid value. If a leaf is repeated, its last value wins. Precedence is `defaults < .ashfoxworkspace settings < ASHFOX_* env < --set` (and explicit per-asset source declarations win over injected settings).
 
 | Section | Environment prefix | Keys |
 | --- | --- | --- |

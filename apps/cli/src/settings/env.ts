@@ -18,9 +18,9 @@ const NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/u;
 const parseScalarValue = (raw: string): unknown =>
   raw === 'true' ? true : raw === 'false' ? false : NUMBER_RE.test(raw) ? Number(raw) : raw;
 
-const validateDraft = (draft: unknown, sourceLabel: string): AshfoxSettingsOverride => {
+const withSettingsDiagnostic = <T>(validate: () => T): T => {
   try {
-    return validateSettingsLayer(draft, sourceLabel);
+    return validate();
   } catch (error) {
     if (error instanceof SettingsInputError)
       throw new BuildFailure('cli.settings', error.message, 2);
@@ -54,7 +54,7 @@ export const parseEnvSettings = (
       throw new BuildFailure('cli.settings', `Unknown settings environment variable "${key}"`, 2);
     assignDraftPath(draft, desc.path, parseScalarValue(raw));
   }
-  return validateDraft(draft, 'env');
+  return withSettingsDiagnostic(() => validateSettingsLayer(draft, 'env'));
 };
 
 /** Parses repeatable `--set section.key=value` entries into a validated settings layer. */
@@ -69,20 +69,23 @@ export const parseSetOverrides = (entries: readonly string[]): AshfoxSettingsOve
         2,
       );
     const path = entry.slice(0, eq);
-    const dot = path.indexOf('.');
-    if (
-      !DESCRIPTOR_BY_PATH.has(path) &&
-      (dot <= 0 || dot === path.length - 1 || path.indexOf('.', dot + 1) !== -1)
-    ) {
+    const desc = DESCRIPTOR_BY_PATH.get(path);
+    if (!desc)
       throw new BuildFailure(
         'cli.settings',
-        `Invalid --set key "${path}"; expected section.key`,
+        `Unknown --set key "${path}"; expected a registered section.key`,
         2,
       );
-    }
-    assignDraftPath(draft, path, parseScalarValue(entry.slice(eq + 1)));
+    const value = withSettingsDiagnostic(() =>
+      desc.validate(
+        parseScalarValue(entry.slice(eq + 1)),
+        '--set',
+        `/${path.replaceAll('.', '/')}`,
+      ),
+    );
+    assignDraftPath(draft, desc.path, value);
   }
-  return validateDraft(draft, '--set');
+  return withSettingsDiagnostic(() => validateSettingsLayer(draft, '--set'));
 };
 
 export { hasSettingsOverride };
