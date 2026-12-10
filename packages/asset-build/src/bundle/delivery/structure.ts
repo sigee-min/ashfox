@@ -1,6 +1,4 @@
 import { exportStructureGltfResolved, structurePerformanceKind } from '@ashfox/engine-core';
-import { encodeUtf8 } from '@ashfox/internal-contracts';
-import { json } from '../../shared/digest';
 import { BuildFailure } from '../contract';
 import {
   appendHooksArtifact,
@@ -41,7 +39,7 @@ const compileStructureArtifacts = async (
   );
   const metaPath = `${target.name}.structure.json`;
   if (!files.some((file) => file.path === metaPath)) {
-    files.push({ path: metaPath, bytes: encodeUtf8(json(product.structure.playableMeta)) });
+    throw new BuildFailure('export.missing', `Missing required structure sidecar "${metaPath}".`);
   }
   appendHooksArtifact(files, target.name, hooks);
   return { files, lineageTemplate, ...(diagnostics ? { diagnostics } : {}) };

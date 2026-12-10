@@ -3,7 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { compileNodeBundle, readSnapshot, type CompiledBundle } from '@ashfox/asset-build';
+import {
+  BuildFailure,
+  compileNodeBundle,
+  readSnapshot,
+  type CompiledBundle,
+} from '@ashfox/asset-build';
+import {
+  canonicalJsonString,
+  compileDirectoryWorkspace,
+  exportStructureGltfResolved,
+  type ExportBundle,
+} from '@ashfox/engine-core';
 import * as deliveryContract from '../../../../packages/asset-build/src/bundle/delivery/contract';
 import { structureDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/structure';
 import {
@@ -66,6 +77,7 @@ structure hut {
   density = 2; seed = 1; size = (3b, 2b, 3b); data_version = 3955;
   palette { stone = "minecraft:stone"; }
   box { from = (0b, 0b, 0b); to = (2b, 0b, 2b); block = stone; }
+  anchor entry : std.entry { at = (1b, 1b, 1b); facing = south; }
 }`;
 
 const writeWorkspace = (dir: string): string => {
@@ -169,9 +181,125 @@ const assertWarnings = (label: string, bundle: CompiledBundle): void => {
   );
 };
 
+const assertDeliveredBundle = (
+  bundle: ExportBundle,
+  actual: deliveryContract.DeliveryArtifacts,
+  name: string,
+  extractLineage: boolean,
+  hooksBytes: Uint8Array,
+): void => {
+  const expectedPaths: string[] = [];
+  for (const file of bundle.files) {
+    if (file.kind === 'blob-copy') assert.fail(`Unresolved export: ${file.path}`);
+    if (extractLineage && file.path === 'ashfox-lineage.json') {
+      assert.equal(file.kind, 'json');
+      assert.deepEqual(actual.lineageTemplate, JSON.parse(file.text));
+      continue;
+    }
+    expectedPaths.push(file.path);
+    const bytes = file.kind === 'binary' ? file.data : Buffer.from(file.text + '\n');
+    const artifact = actual.files.find((f) => f.path === file.path);
+    assert.ok(artifact, file.path);
+    assert.equal(Buffer.compare(artifact.bytes, bytes), 0, file.path);
+  }
+  assert.ok(expectedPaths.includes(`${name}.structure.json`), 'engine supplies the sidecar');
+  const hooksPath = `${name}.hooks.json`;
+  const hooks = actual.files.find((f) => f.path === hooksPath);
+  assert.ok(hooks);
+  assert.equal(Buffer.compare(hooks.bytes, hooksBytes), 0);
+  assert.deepEqual(
+    actual.files.map((f) => f.path),
+    [...expectedPaths, hooksPath],
+  );
+  if (!extractLineage) assert.equal(actual.lineageTemplate, undefined);
+};
+
+const assertMissingSidecar = async (
+  product: deliveryContract.ProductByKind['structure'],
+  name: string,
+  context: deliveryContract.DeliveryCompileContext,
+): Promise<void> => {
+  const metaPath = `${name}.structure.json`;
+  // Simulate an exporter omitting the required sidecar before collection.
+  const mutable = deliveryContract as {
+    collectBundleArtifacts: typeof deliveryContract.collectBundleArtifacts;
+  };
+  const collect = mutable.collectBundleArtifacts;
+  let calls = 0;
+  mutable.collectBundleArtifacts = (bundle, ...args) => {
+    calls += 1;
+    const files = bundle.files.flatMap((file) =>
+      file.path !== metaPath
+        ? [file]
+        : context.extractLineage
+          ? [{ ...file, path: 'other.structure.json' }]
+          : [],
+    );
+    return collect({ ...bundle, files }, ...args);
+  };
+  try {
+    await assert.rejects(
+      async () =>
+        structureDeliveryStrategy.compileArtifacts({ name, format: 'glb' }, product, context),
+      (error: unknown) =>
+        error instanceof BuildFailure &&
+        error.code === 'export.missing' &&
+        error.message.includes(metaPath),
+    );
+    assert.equal(calls, 1);
+  } finally {
+    mutable.collectBundleArtifacts = collect;
+  }
+};
+
+const assertStructureDelivery = async (
+  snapshot: ReturnType<typeof readSnapshot>,
+): Promise<void> => {
+  const compiled = compileDirectoryWorkspace(snapshot.configuration, snapshot.files);
+  if (!compiled.ok) assert.fail(JSON.stringify(compiled.diagnostics));
+  const product = compiled.products.find((p) => p.kind === 'structure');
+  assert.ok(product?.kind === 'structure');
+  assert.ok(product.structure.hooks?.anchors.length);
+  const hooksBytes = Buffer.from(canonicalJsonString(product.structure.hooks) + '\n');
+  for (const [name, extractLineage] of [
+    ['hut', false],
+    ['renamed_hut', true],
+  ] as const) {
+    const context = { buildKey: 'structure-sidecar-test', extractLineage };
+    const bundle = await exportStructureGltfResolved(product.structure, name, {
+      packageName: product.entry.packageName,
+      entryName: product.entry.entryName,
+      path: product.sourcePath,
+      closureHash: product.closureHash,
+    });
+    const glb = await structureDeliveryStrategy.compileArtifacts(
+      { name, format: 'glb' },
+      product,
+      context,
+    );
+    assertDeliveredBundle(bundle, glb, name, extractLineage, hooksBytes);
+    await assertMissingSidecar(product, name, context);
+
+    // Java NBT does not require a GLB manifest and keeps its hooks sidecar.
+    const nbt = await structureDeliveryStrategy.compileArtifacts(
+      { name, format: 'java_structure' },
+      product,
+      context,
+    );
+    assert.deepEqual(
+      nbt.files.map((f) => f.path),
+      [`${name}.nbt`, `${name}.hooks.json`],
+    );
+    assert.equal(Buffer.compare(nbt.files[0]!.bytes, product.structure.nbt), 0);
+    assert.equal(Buffer.compare(nbt.files[1]!.bytes, hooksBytes), 0);
+    assert.equal(nbt.lineageTemplate, undefined);
+  }
+};
+
 const runEndToEnd = async (): Promise<void> => {
   const cfg = writeWorkspace(path.join(temp, 'workspace'));
   const snapshot = readSnapshot(cfg);
+  await assertStructureDelivery(snapshot);
   const hook = injectExportWarning();
   try {
     // Planned path, cold: model and structure worker tasks carry diagnostics into the cache.
