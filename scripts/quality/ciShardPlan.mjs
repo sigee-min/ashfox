@@ -327,13 +327,14 @@ export const assertBalanced = (jobs, plan = CI_PLAN) => {
 };
 
 const parseArgs = (argv) => {
-  const options = { eventName: '', flags: '', githubOutput: '', planOut: '' };
+  const options = { eventName: '', flags: '', githubOutput: '', planOut: '', timings: '' };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--event') options.eventName = argv[++i] ?? '';
     else if (arg === '--flags') options.flags = argv[++i] ?? '';
     else if (arg === '--github-output') options.githubOutput = argv[++i] ?? '';
     else if (arg === '--plan-out') options.planOut = argv[++i] ?? '';
+    else if (arg === '--timings') options.timings = argv[++i] ?? '';
     else throw new Error(`Unexpected argument: ${arg}`);
   }
   if (!options.eventName) throw new Error('--event is required');
@@ -348,7 +349,9 @@ const main = () => {
   const lists = discoverUnits(captureGroups);
   const units = buildTestUnits(
     lists,
-    unitTimings.readTimingManifest(),
+    options.timings
+      ? unitTimings.readTimingManifest(options.timings)
+      : unitTimings.readTimingManifest(),
     captureGroups,
     readPoolSubjects(),
   );
