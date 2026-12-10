@@ -926,7 +926,7 @@
 }
 
 .inspector-tile-grid {
-  border: 1px solid var(--line-strong);
+  outline: 1px solid var(--line-strong);
   background-repeat: repeat;
   image-rendering: pixelated;
 }

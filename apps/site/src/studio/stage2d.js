@@ -34,23 +34,62 @@ const applyBackdropPreset = (els, preset) => {
   }
 };
 
+const DEFAULT_BASE_SIZE = 32;
+const TILE_REPEAT_COUNT = 3;
+const TILE_REPEAT_CAP_PX = 360;
+
+export const computeStage2dLayout = ({
+  baseWidth,
+  baseHeight,
+  zoom,
+  showTile3x3 = false,
+  repeat = TILE_REPEAT_COUNT,
+  maxTileGridPx = TILE_REPEAT_CAP_PX,
+}) => {
+  const width = Number.isFinite(baseWidth) && baseWidth > 0 ? baseWidth : DEFAULT_BASE_SIZE;
+  const height = Number.isFinite(baseHeight) && baseHeight > 0 ? baseHeight : DEFAULT_BASE_SIZE;
+  const requestedZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const spriteWidth = width * requestedZoom;
+  const spriteHeight = height * requestedZoom;
+  const maxAxis = Math.max(width, height);
+  const cappedScale = Math.floor(maxTileGridPx / (maxAxis * repeat));
+  const tileScale = Math.max(1, Math.min(requestedZoom, cappedScale));
+  const cellWidth = width * tileScale;
+  const cellHeight = height * tileScale;
+  const gridWidth = cellWidth * repeat;
+  const gridHeight = cellHeight * repeat;
+  const pixelSize = showTile3x3 ? tileScale : requestedZoom;
+
+  return {
+    spriteWidth,
+    spriteHeight,
+    tileScale,
+    cellWidth,
+    cellHeight,
+    gridWidth,
+    gridHeight,
+    pixelSize,
+  };
+};
+
 const applyZoomFactor = (els, state, factor) => {
   state.zoom = factor;
-  const baseW = state.activeEntry?.meta?.width || 32;
-  const baseH = state.activeEntry?.meta?.height || 32;
-  const pxW = baseW * state.zoom;
-  const pxH = baseH * state.zoom;
+  const layout = computeStage2dLayout({
+    baseWidth: state.activeEntry?.meta?.width,
+    baseHeight: state.activeEntry?.meta?.height,
+    zoom: state.zoom,
+    showTile3x3: Boolean(state.activeEntry?.domain === 'tile' && state.showTile3x3),
+  });
   if (els.spriteImg) {
-    els.spriteImg.style.width = `${pxW}px`;
-    els.spriteImg.style.height = `${pxH}px`;
+    els.spriteImg.style.width = `${layout.spriteWidth}px`;
+    els.spriteImg.style.height = `${layout.spriteHeight}px`;
   }
   if (els.tileGrid) {
-    els.tileGrid.style.width = `${Math.min(360, pxW * 3)}px`;
-    els.tileGrid.style.height = `${Math.min(360, pxH * 3)}px`;
-    const cell = Math.floor(Math.min(360, pxW * 3) / 3);
-    els.tileGrid.style.backgroundSize = `${cell}px ${cell}px`;
+    els.tileGrid.style.width = `${layout.gridWidth}px`;
+    els.tileGrid.style.height = `${layout.gridHeight}px`;
+    els.tileGrid.style.backgroundSize = `${layout.cellWidth}px ${layout.cellHeight}px`;
   }
-  if (els.canvasWrap) els.canvasWrap.style.setProperty('--pixel-size', `${state.zoom}px`);
+  if (els.canvasWrap) els.canvasWrap.style.setProperty('--pixel-size', `${layout.pixelSize}px`);
   for (const btn of els.zoomBtns) {
     btn.setAttribute('aria-pressed', String(Number(btn.dataset['2dZoom']) === state.zoom));
   }
@@ -126,6 +165,7 @@ const bindStage2dEvents = (els, state) => {
     els.tileToggle.setAttribute('aria-pressed', String(state.showTile3x3));
     if (els.spriteImg) els.spriteImg.hidden = state.showTile3x3;
     if (els.tileGrid) els.tileGrid.hidden = !state.showTile3x3;
+    applyZoomFactor(els, state, state.zoom);
   });
   els.nineSliceWidth?.addEventListener('input', (e) => {
     state.nsW = Number(e.target.value);
@@ -157,9 +197,9 @@ const showStage2dEntry = (els, state, entry, lang) => {
     els.crosshairImg.src = entry.outputHref;
     els.crosshairImg.alt = label;
   }
+  state.showTile3x3 = isTile;
   if (els.tileToggle) {
     els.tileToggle.hidden = !isTile;
-    state.showTile3x3 = isTile;
     els.tileToggle.setAttribute('aria-pressed', String(state.showTile3x3));
   }
   if (els.canvasWrap) els.canvasWrap.hidden = isNineSlice || isCrosshair;

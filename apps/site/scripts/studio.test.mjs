@@ -16,6 +16,7 @@ const { buildCliSnippet, buildUseSnippets, catalogFilePath } = await importRepo(
   'apps/site/src/studio/snippets.js',
 );
 const { variantPeaks } = await importRepo('apps/site/src/studio/stageAudio.js');
+const { computeStage2dLayout, initStage2d } = await importRepo('apps/site/src/studio/stage2d.js');
 const { isCodePaneScrollKey } = await importRepo('apps/site/src/studio/state.js');
 const { PAGE_SIZE, pageCount, pageWindow } = await importRepo('apps/site/src/studio/gallery.js');
 const { highlightAshfox } = await importRepo('apps/site/src/studio/highlight.js');
@@ -333,6 +334,132 @@ const builtCatalog = JSON.parse(
   const svg = renderWaveformSvg([0.5, 1], { color: '#e69a43' });
   assert.match(svg, /^<svg [^>]*viewBox="0 0 10 160">/);
   assert.equal((svg.match(/<rect /g) || []).length, 2);
+}
+
+// Tile 3x3 repeat layout & pixel-grid alignment under capped zoom and rectangular tiles (#715).
+{
+  // 32x32 tile: uncapped at 1x, integer-capped to 3x at 4x and 8x.
+  const sq1 = computeStage2dLayout({ baseWidth: 32, baseHeight: 32, zoom: 1, showTile3x3: true });
+  assert.deepEqual(sq1, {
+    spriteWidth: 32,
+    spriteHeight: 32,
+    tileScale: 1,
+    cellWidth: 32,
+    cellHeight: 32,
+    gridWidth: 96,
+    gridHeight: 96,
+    pixelSize: 1,
+  });
+
+  for (const zoom of [4, 8]) {
+    const sq = computeStage2dLayout({ baseWidth: 32, baseHeight: 32, zoom, showTile3x3: true });
+    assert.equal(sq.tileScale, 3, `32x32 at ${zoom}x caps to integer scale 3`);
+    assert.equal(sq.cellWidth, 96);
+    assert.equal(sq.cellHeight, 96);
+    assert.equal(sq.gridWidth, 288);
+    assert.equal(sq.gridHeight, 288);
+    assert.equal(sq.pixelSize, sq.cellWidth / 32, 'grid step matches X texel scale');
+    assert.equal(sq.pixelSize, sq.cellHeight / 32, 'grid step matches Y texel scale');
+  }
+
+  // Rectangular tiles preserve source aspect ratio under caps and align grid step on both axes.
+  const wide = computeStage2dLayout({ baseWidth: 64, baseHeight: 32, zoom: 8, showTile3x3: true });
+  assert.equal(wide.tileScale, 1);
+  assert.equal(wide.cellWidth, 64);
+  assert.equal(wide.cellHeight, 32);
+  assert.equal(wide.gridWidth, 192);
+  assert.equal(wide.gridHeight, 96);
+  assert.equal(wide.cellWidth / wide.cellHeight, 64 / 32);
+  assert.equal(wide.gridWidth / wide.gridHeight, 64 / 32);
+  assert.equal(wide.pixelSize, 1);
+
+  const tall = computeStage2dLayout({ baseWidth: 16, baseHeight: 48, zoom: 8, showTile3x3: true });
+  assert.equal(tall.tileScale, 2);
+  assert.equal(tall.cellWidth, 32);
+  assert.equal(tall.cellHeight, 96);
+  assert.equal(tall.gridWidth, 96);
+  assert.equal(tall.gridHeight, 288);
+  assert.equal(tall.cellWidth / tall.cellHeight, 16 / 48);
+  assert.equal(tall.pixelSize, 2);
+
+  // Oversized tile (> 120px) keeps 1x nearest-neighbor scale without subpixel squashing.
+  const huge = computeStage2dLayout({ baseWidth: 160, baseHeight: 80, zoom: 4, showTile3x3: true });
+  assert.equal(huge.tileScale, 1);
+  assert.equal(huge.cellWidth, 160);
+  assert.equal(huge.cellHeight, 80);
+  assert.equal(huge.gridWidth, 480);
+  assert.equal(huge.gridHeight, 240);
+  assert.equal(huge.pixelSize, 1);
+
+  // DOM wiring: zoom buttons and 3x3 toggle keep backgroundSize and --pixel-size synchronized.
+  const mkEl = (dataset = {}) => {
+    const props = new Map();
+    const attrs = new Map();
+    const handlers = new Map();
+    return {
+      hidden: false,
+      dataset,
+      style: {
+        setProperty: (k, v) => props.set(k, v),
+        getPropertyValue: (k) => props.get(k) || '',
+      },
+      classList: { toggle() {} },
+      setAttribute: (k, v) => attrs.set(k, v),
+      getAttribute: (k) => attrs.get(k),
+      addEventListener: (type, fn) => handlers.set(type, fn),
+      click: () => handlers.get('click')?.(),
+    };
+  };
+  const stage = mkEl();
+  const canvasWrap = mkEl();
+  const spriteImg = mkEl();
+  const tileGrid = mkEl();
+  const tileToggle = mkEl();
+  const zoom1 = mkEl({ '2dZoom': '1' });
+  const zoom4 = mkEl({ '2dZoom': '4' });
+  const zoom8 = mkEl({ '2dZoom': '8' });
+  const bySelector = new Map([
+    ['[data-stage-2d]', stage],
+    ['[data-2d-canvas-wrap]', canvasWrap],
+    ['[data-inspector-sprite]', spriteImg],
+    ['[data-inspector-tile]', tileGrid],
+    ['[data-2d-tile-toggle]', tileToggle],
+  ]);
+  const root = {
+    querySelector: (sel) => bySelector.get(sel) || null,
+    querySelectorAll: (sel) => (sel === '[data-2d-zoom]' ? [zoom1, zoom4, zoom8] : []),
+  };
+  const stage2d = initStage2d(root);
+  stage2d.show(
+    {
+      id: 'rect_tile',
+      domain: 'tile',
+      outputHref: '/media/rect.png',
+      meta: { width: 32, height: 16 },
+    },
+    'en',
+  );
+  assert.equal(tileGrid.style.width, '288px');
+  assert.equal(tileGrid.style.height, '144px');
+  assert.equal(tileGrid.style.backgroundSize, '96px 48px');
+  assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '3px');
+
+  zoom8.click();
+  assert.equal(tileGrid.style.width, '288px');
+  assert.equal(tileGrid.style.height, '144px');
+  assert.equal(tileGrid.style.backgroundSize, '96px 48px');
+  assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '3px');
+
+  tileToggle.click();
+  assert.equal(tileGrid.hidden, true);
+  assert.equal(spriteImg.hidden, false);
+  assert.equal(spriteImg.style.width, '256px');
+  assert.equal(spriteImg.style.height, '128px');
+  assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '8px');
+
+  tileToggle.click();
+  assert.equal(tileGrid.hidden, false);
+  assert.equal(canvasWrap.style.getPropertyValue('--pixel-size'), '3px');
 }
 
 console.log('studio tests passed');
