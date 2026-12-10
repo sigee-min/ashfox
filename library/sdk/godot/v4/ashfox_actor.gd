@@ -4,6 +4,9 @@ extends Node3D
 
 signal cue_triggered(cue_name: String, world_position: Vector3, payload: Dictionary)
 
+# OFFHAND_IK_GRIP and OFFHAND_IK_CHAINS are projected from library/sdk/spec/runtime.ts.
+# @ashfox:offhand-ik
+
 var asset_id: String = ""
 var damage_state: String = "intact"
 var lifecycle_state: String = "alive"
@@ -146,16 +149,17 @@ func _align_grip_to_mount(child: AshfoxActor) -> void:
 	child.transform = rel.affine_inverse()
 
 func _apply_equipped_offhand_ik() -> void:
-	_try_solve_offhand_chain("main_hand", "off_hand", "left_arm", "left_forearm", "left_hand", Vector3(-0.6, -0.35, 0.72))
-	_try_solve_offhand_chain("off_hand", "main_hand", "right_arm", "right_forearm", "right_hand", Vector3(0.6, -0.35, 0.72))
+	for chain in OFFHAND_IK_CHAINS:
+		var pole: Array = chain["pole"]
+		_try_solve_offhand_chain(chain["weaponSocket"], chain["freeSocket"], chain["upperBone"], chain["lowerBone"], chain["handBone"], Vector3(pole[0], pole[1], pole[2]))
 
 func _try_solve_offhand_chain(primary_sock: String, opposite_sock: String, upper_id: String, lower_id: String, hand_id: String, local_pole: Vector3) -> void:
 	if _equipped.has(opposite_sock) or not _equipped.has(primary_sock):
 		return
 	var weapon := _equipped[primary_sock] as AshfoxActor
-	if weapon == null or not weapon.anchors.has("offhand_grip"):
+	if weapon == null or not weapon.anchors.has(OFFHAND_IK_GRIP):
 		return
-	var target_node := weapon.anchors["offhand_grip"] as Node3D
+	var target_node := weapon.anchors[OFFHAND_IK_GRIP] as Node3D
 	var upper := _bones.get(upper_id, null) as Node3D
 	var lower := _bones.get(lower_id, null) as Node3D
 	var eff := anchors.get(opposite_sock, _bones.get(hand_id, null)) as Node3D

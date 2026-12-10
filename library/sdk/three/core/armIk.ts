@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OFFHAND_IK_CHAINS, OFFHAND_IK_GRIP_ANCHOR } from '../../spec/runtime';
 import { alignEquipNodeToMount } from './armor';
 import type { AshfoxActor } from './types';
 
@@ -84,11 +85,6 @@ function solveTwoBoneArmIkThree(
   upper.updateMatrixWorld(true);
 }
 
-const OFFHAND_IK_CHAINS: readonly (readonly [string, string, string, string, string, number])[] = [
-  ['main_hand', 'off_hand', 'left_arm', 'left_forearm', 'left_hand', -0.6],
-  ['off_hand', 'main_hand', 'right_arm', 'right_forearm', 'right_hand', 0.6],
-];
-
 export function applyEquippedOffhandIk(
   root: THREE.Object3D,
   anchors: Record<string, THREE.Object3D>,
@@ -98,17 +94,17 @@ export function applyEquippedOffhandIk(
   if (equipped.size === 0) return;
   root.updateMatrixWorld(true);
   const rootQ = root.getWorldQuaternion(new THREE.Quaternion());
-  for (const [primarySock, oppositeSock, upperId, lowerId, handId, poleX] of OFFHAND_IK_CHAINS) {
-    if (equipped.has(oppositeSock)) continue;
-    const weapon = equipped.get(primarySock);
-    const targetNode = weapon?.anchors.offhand_grip;
+  for (const chain of OFFHAND_IK_CHAINS) {
+    if (equipped.has(chain.freeSocket)) continue;
+    const weapon = equipped.get(chain.weaponSocket);
+    const targetNode = weapon?.anchors[OFFHAND_IK_GRIP_ANCHOR];
     if (!targetNode) continue;
-    const upper = bones[upperId];
-    const lower = bones[lowerId];
-    const eff = anchors[oppositeSock] ?? bones[handId];
+    const upper = bones[chain.upperBone];
+    const lower = bones[chain.lowerBone];
+    const eff = anchors[chain.freeSocket] ?? bones[chain.handBone];
     if (!upper || !lower || !eff) continue;
     const targetWorld = targetNode.getWorldPosition(new THREE.Vector3());
-    const poleWorld = new THREE.Vector3(poleX, -0.35, 0.72).applyQuaternion(rootQ).normalize();
+    const poleWorld = new THREE.Vector3(...chain.pole).applyQuaternion(rootQ).normalize();
     solveTwoBoneArmIkThree(upper, lower, eff, targetWorld, poleWorld);
   }
 }

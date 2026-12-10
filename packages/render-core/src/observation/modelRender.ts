@@ -1,3 +1,4 @@
+import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import * as THREE from 'three';
 import type { ProjectDocument } from '@ashfox/engine-core';
 import { computeRenderedSceneBounds } from '../../../../library/sdk/three/adapters/v185';
@@ -10,13 +11,6 @@ import { createGroundContactShadow, fitDirectionalShadowBounds } from '../viewpo
 import type { ViewOptions } from './contract';
 
 type ModelPoseTarget = Pick<GlbModelHandle, 'root' | 'poseAt'>;
-
-export const base64Bytes = (bytes: Uint8Array): string => {
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 8192)
-    text += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(text);
-};
 
 export const fillBackground = (
   context: CanvasRenderingContext2D,
@@ -159,7 +153,7 @@ export const renderModelFrames = (
       }
       recorder.addFrame(output.context, plan.delaysMs[i]!);
     }
-    return { mime: 'image/gif', data: base64Bytes(recorder.finish()) };
+    return { mime: 'image/gif', data: encodeBase64Bytes(recorder.finish()) };
   } finally {
     if (groundShadow) {
       surface.scene.remove(groundShadow.object);

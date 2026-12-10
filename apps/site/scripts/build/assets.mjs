@@ -15,7 +15,7 @@ const { readWorldManifest } = require('../../../../library/sdk/spec/worldManifes
 const execFileAsync = promisify(execFile);
 
 const CSS_FILES = ['tokens.css', 'shell.css', 'landing.css', 'studio.css', 'docs.css'];
-const JS_TAIL_FILES = ['landing.js', 'docs-client.js'];
+const JS_TAIL_FILES = ['viewerReady.js', 'landing.js', 'docs-client.js'];
 
 const shortHash = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 12);
 
@@ -93,24 +93,6 @@ const writeWorldWindows = async (outputRoot, catalog, assets) => {
   }
 };
 
-const readOrBuildStudioBytes = async (repoRoot, sourceRoot) => {
-  const landingStudioPath = path.join(repoRoot, 'dist/landing/studio.js');
-  if (existsSync(landingStudioPath)) return readFile(landingStudioPath);
-  const esbuild = require('esbuild');
-  const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
-  const bundled = esbuild.buildSync({
-    entryPoints: [path.join(sourceRoot, 'studio/index.js')],
-    bundle: true,
-    minify: true,
-    format: 'iife',
-    platform: 'browser',
-    target: 'es2022',
-    loader: SDK_TEXT_LOADERS,
-    write: false,
-  });
-  return bundled.outputFiles[0].contents;
-};
-
 export const buildLandingOutputs = async (repoRoot) => {
   const { stdout, stderr } = await execFileAsync(
     process.execPath,
@@ -127,7 +109,6 @@ export const buildLandingOutputs = async (repoRoot) => {
 
 export const bundleLandingAndStudio = async ({
   repoRoot,
-  sourceRoot,
   outputRoot,
   assets,
   landingBuilt = false,
@@ -141,7 +122,7 @@ export const bundleLandingAndStudio = async ({
   }
   const [viewerBytes, studioBytes, catalogRaw] = await Promise.all([
     readFile(path.join(repoRoot, 'dist/landing/viewer.js')),
-    readOrBuildStudioBytes(repoRoot, sourceRoot),
+    readFile(path.join(repoRoot, 'dist/landing/studio.js')),
     readFile(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'),
   ]);
   const viewerName = `viewer-${shortHash(viewerBytes)}.js`;

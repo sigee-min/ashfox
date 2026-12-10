@@ -222,15 +222,15 @@ namespace Ashfox.Runtime
 
         private void ApplyEquippedOffhandIk()
         {
-            TrySolveOffhandChain("main_hand", "off_hand", "left_arm", "left_forearm", "left_hand", new Vector3(-0.6f, -0.35f, 0.72f));
-            TrySolveOffhandChain("off_hand", "main_hand", "right_arm", "right_forearm", "right_hand", new Vector3(0.6f, -0.35f, 0.72f));
+            foreach (var chain in AshfoxSdkTuning.OffhandIkChains)
+                TrySolveOffhandChain(chain.WeaponSocket, chain.FreeSocket, chain.UpperBone, chain.LowerBone, chain.HandBone, chain.Pole);
         }
 
         private void TrySolveOffhandChain(string primarySock, string oppositeSock, string upperId, string lowerId, string handId, Vector3 localPole)
         {
             if (_equipped.ContainsKey(oppositeSock)) return;
             if (!_equipped.TryGetValue(primarySock, out var weapon) || weapon == null) return;
-            if (!weapon._anchors.TryGetValue("offhand_grip", out var targetTr) || targetTr == null) return;
+            if (!weapon._anchors.TryGetValue(AshfoxSdkTuning.OffhandIkGrip, out var targetTr) || targetTr == null) return;
             if (!_bones.TryGetValue(upperId, out var upper) || !_bones.TryGetValue(lowerId, out var lower)) return;
             var eff = _anchors.TryGetValue(oppositeSock, out var sockTr) ? sockTr : (_bones.TryGetValue(handId, out var hTr) ? hTr : null);
             if (eff == null) return;

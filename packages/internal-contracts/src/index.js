@@ -35,6 +35,8 @@ const {
   skipAshfoxSpace,
 } = require('./lexical');
 const { parseDesignExpr } = require('./designParse');
+const { crc32 } = require('./crc32');
+const { forEachPixelFontDot } = require('./pixelFont');
 const { MIME_BY_EXT, escapeHtml, mimeTypeForPath } = require('./http');
 const { computeWaveformBars, normalizeWaveformPeaks, renderWaveformSvg } = require('./waveform');
 const { DOCS_TOPICS, DOCS_TOPIC_IDS, findDocsTopic } = require('./docsTopics');
@@ -359,6 +361,7 @@ module.exports = {
   coerceDesignExprUnit,
   compareText,
   computeWaveformBars,
+  crc32,
   createLineTable,
   damerauLevenshtein,
   decodeBase64Bytes,
@@ -376,6 +379,7 @@ module.exports = {
   exceedsUtf8ByteLimit,
   EXPORT_BUNDLE_SCHEMA_VERSION,
   findDocsTopic,
+  forEachPixelFontDot,
   FNV1A_OFFSET,
   FNV1A_PRIME,
   fnv1a32,

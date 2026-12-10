@@ -1,3 +1,4 @@
+import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import {
   MODEL_BUILD_PREVIEW_CONTRACT,
   isModelBuildCamera,
@@ -17,7 +18,6 @@ import type { VfxObservationPayload } from '../glbVfx';
 import { renderWorldObservation, type WorldObservationPayload } from '../worldRender';
 import type { ViewOptions } from './contract';
 import {
-  base64Bytes,
   computeTargetFraming,
   createCanvas2d,
   fillBackground,
@@ -106,7 +106,7 @@ const captureBuildReplay = async (
     environment: v.environment,
     cameraMode: v.camera,
   });
-  return { mime: 'image/gif', data: base64Bytes(result.bytes) };
+  return { mime: 'image/gif', data: encodeBase64Bytes(result.bytes) };
 };
 
 interface SheetTileSpec {

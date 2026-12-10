@@ -347,7 +347,6 @@ const viewerApi = {
   renderThumbnail: (spec, opts) => thumbCtrl.render(spec, opts),
 };
 window.ashfoxViewer = viewerApi;
-window.ashfoxViewerReady = Promise.resolve(viewerApi);
 if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
   window.dispatchEvent(new CustomEvent('ashfox:viewer-ready', { detail: viewerApi }));
 }

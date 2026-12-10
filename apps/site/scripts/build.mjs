@@ -126,7 +126,7 @@ const main = async () => {
   const agentGuide = stableRelease.interpolateStableDocPlaceholders(agentRaw, config.stable);
 
   const [{ catalog, stdlibMeta }, docsByLocale] = await Promise.all([
-    bundleLandingAndStudio({ repoRoot, sourceRoot, outputRoot, assets, landingBuilt: true }),
+    bundleLandingAndStudio({ repoRoot, outputRoot, assets, landingBuilt: true }),
     buildDocsSearch({ documents, locales: localeRegistry.locales, outputRoot, assets }),
     writeFile(path.join(outputRoot, 'agent.md'), agentGuide),
   ]);

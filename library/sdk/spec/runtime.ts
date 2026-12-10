@@ -62,6 +62,44 @@ export const ENCOUNTER_SEED_MIX = 0x9e3779b9;
 export const ENCOUNTER_XORSHIFT: readonly [number, number, number] = Object.freeze([13, 17, 5]);
 
 /**
+ * One two-bone offhand IK chain: while a two-handed weapon is equipped on `weaponSocket` and
+ * `freeSocket` is empty, the free arm (`upperBone` -> `lowerBone`, effector `freeSocket` or
+ * `handBone`) reaches the weapon's `OFFHAND_IK_GRIP_ANCHOR`, bending toward the actor-local
+ * `pole` direction.
+ */
+export interface AshfoxOffhandIkChain {
+  readonly weaponSocket: string;
+  readonly freeSocket: string;
+  readonly upperBone: string;
+  readonly lowerBone: string;
+  readonly handBone: string;
+  readonly pole: readonly [number, number, number];
+}
+
+/** Weapon anchor the free hand grips; every engine actor resolves it by this name. */
+export const OFFHAND_IK_GRIP_ANCHOR = 'offhand_grip';
+
+/** Canonical offhand IK chains Three.js, Godot and Unity actors solve, in evaluation order. */
+export const OFFHAND_IK_CHAINS: readonly AshfoxOffhandIkChain[] = Object.freeze([
+  Object.freeze({
+    weaponSocket: 'main_hand',
+    freeSocket: 'off_hand',
+    upperBone: 'left_arm',
+    lowerBone: 'left_forearm',
+    handBone: 'left_hand',
+    pole: Object.freeze([-0.6, -0.35, 0.72] as const),
+  }),
+  Object.freeze({
+    weaponSocket: 'off_hand',
+    freeSocket: 'main_hand',
+    upperBone: 'right_arm',
+    lowerBone: 'right_forearm',
+    handBone: 'right_hand',
+    pole: Object.freeze([0.6, -0.35, 0.72] as const),
+  }),
+]);
+
+/**
  * Revision bridge a Layer 3 Three.js adapter (`library/sdk/three/adapters/v<rev>/`) implements.
  * The version-agnostic Layer 2 runtime (`library/sdk/three/core/`) reaches renderer, material
  * hook, loader and shader-dialect primitives only through this surface, so a Three.js revision

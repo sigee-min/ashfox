@@ -14,7 +14,8 @@ The shared source header is `ashfox 1`. Five asset domains (`model`, `sprite`,
 in `project/program/syntax/` (with `project/world/` parsing `world` units) plus
 unit suggestions, did-you-mean formatting and domain docs hints in
 `project/source/suggest.ts`; the deterministic Damerau-Levenshtein and
-`suggestClosest` kernels are owned by `@ashfox/internal-contracts`. Embedded
+`suggestClosest` kernels and the literal suffix-to-unit table (`SHORT_TO_DESIGN_UNIT`,
+shared by the block parser and design expressions) are owned by `@ashfox/internal-contracts`. Embedded
 workspace snapshots are an internal compiler projection, not a fallback when
 opening a directory project's root configuration.
 
@@ -275,6 +276,14 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   The same module owns `WORLD_TIME_STAGES` (the one `dawn, noon, golden_hour, night` id/order list used by the compiler life loops, preview `stage`, the CLI,
   render-core and every SDK; Godot and Unity receive it as a projected `TIME_STAGES` table that checks `worldState` stage ids) and `worldChunkFile`,
   the single `chunks/c_<cx>_<cz>.*` sidecar path authority shared by the exporter, render-core and the Three.js SDK.
+- **Offhand IK**: `library/sdk/spec/runtime.ts` owns `OFFHAND_IK_CHAINS` (weapon/free sockets, arm bones and actor-local
+  pole vectors) and `OFFHAND_IK_GRIP_ANCHOR`. The Three.js SDK inlines them; `sdk/godot/tuning.ts` projects them into
+  `ashfox_actor.gd` at the `@ashfox:offhand-ik` marker and `sdk/unity/tuning.ts` into `AshfoxSdkTuning`.
+- **Armor slots**: `packages/engine-core/src/hooks/armor/contract.ts` owns the slot-to-joint tables; the stdlib rigs
+  declare matching `armor_*` sockets and `tests/program/asset/armorslots.test.ts` asserts exact bidirectional parity.
+- **Shared byte and raster utilities**: `@ashfox/internal-contracts` owns IEEE CRC-32 (`crc32`), Base64
+  (`encodeBase64Bytes`) and the 5x7 inspect-sheet pixel font (`forEachPixelFontDot`) for engine-core, audio-core,
+  render-core and the site build; `scripts/tests/pool.js` owns the forked test-worker pool of the CLI and engine-core runners.
 - **Bundle receipt contract**: `packages/asset-build/src/bundle/receipt.ts` owns the `catalog.json`, `receipt.json`, `current.json` and output
   `owner.json` envelopes and the `ashfox-bundle:1` digest domain (`bundleHashOf`); the bundle compiler, publisher and verifier read only these constants.
 - **Game asset manifest & sprite atlas wire**: the closed `assets.json` (`ashfox-game-assets`) schema and fail-closed

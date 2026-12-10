@@ -8,6 +8,7 @@ const {
   requireTests,
   selectTests,
 } = require('../../scripts/tests/discovery');
+const { runParallelPool } = require('../../scripts/tests/pool');
 const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
 
 const parseRunnerArgs = (argv) => {
@@ -32,10 +33,6 @@ const parseRunnerArgs = (argv) => {
     jobs: poolSize(jobs),
   };
 };
-
-// Longest measured file first, so the pool's tail is the shortest files.
-const orderTestsForLpt = (files, weight) =>
-  [...files].sort((left, right) => weight(right) - weight(left));
 
 // Async work is owned by one authority: a test file registers every promise in
 // globalThis.__ashfoxEngineTestPromises. A bare top-level `run().catch(...)`
@@ -165,36 +162,6 @@ const createPoolWorker = (state) => {
   return { child, dispatchNext };
 };
 
-const runParallelPool = (selected, workerCount, weight, recorder) =>
-  new Promise((resolve, reject) => {
-    const queue = orderTestsForLpt(selected, weight);
-    const workers = [];
-    let closed = 0;
-    const state = {
-      queue,
-      recorder,
-      total: queue.length,
-      completed: 0,
-      failed: false,
-      // Success needs every file done AND every worker drained with exit code 0.
-      workerClosed: () => {
-        closed += 1;
-        if (closed < workers.length) return;
-        if (state.completed === state.total) resolve();
-        else state.fail(new Error(`Only ${state.completed}/${state.total} test files completed.`));
-      },
-      fail: (error) => {
-        if (state.failed) return;
-        state.failed = true;
-        for (const w of workers) w.child.kill();
-        reject(error);
-      },
-    };
-    const count = Math.min(workerCount, queue.length);
-    for (let i = 0; i < count; i += 1) workers.push(createPoolWorker(state));
-    for (const worker of workers) worker.dispatchNext();
-  });
-
 // `--list` prints the repository-relative files a shard owns; CI proves shard coverage with it.
 const printTestList = (files) => {
   const repoRoot = path.resolve(__dirname, '..', '..');
@@ -227,7 +194,16 @@ const main = async () => {
   const jobs = Math.min(options.jobs, selected.length);
   const recorder = createTimingRecorder('engine-core');
   if (options.jobs === 1) await runInProcess(selected);
-  else await runParallelPool(selected, jobs, weight, recorder);
+  else {
+    await runParallelPool({
+      tests: selected,
+      workerCount: jobs,
+      weight,
+      recorder,
+      unitLabel: 'test files',
+      createWorker: createPoolWorker,
+    });
+  }
   recorder.write();
   const shardTag = options.listFile
     ? ` (listed: ${selected.length} files, ${jobs} workers)`

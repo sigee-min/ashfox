@@ -372,6 +372,13 @@ export interface SkillInstallTarget {
 export declare const SKILL_INSTALL_TARGETS: readonly SkillInstallTarget[];
 
 export declare const encodeBase64Bytes: (bytes: Uint8Array) => string;
+/** Unsigned IEEE 802.3 CRC-32 of `bytes[start..end)`. */
+export declare const crc32: (bytes: Uint8Array, start?: number, end?: number) => number;
+/** Visits every lit `(column, row)` cell of `text` in the shared 5x7 pixel font (6-cell advance). */
+export declare const forEachPixelFontDot: (
+  text: string,
+  visit: (column: number, row: number) => void,
+) => void;
 export declare const decodeBase64Bytes: (encoded: string) => Uint8Array;
 export declare const encodeTransportJson: (value: unknown) => string;
 export declare const reviveTransportBytes: (raw: unknown, expectedLength?: number) => Uint8Array;

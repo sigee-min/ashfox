@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   DEFAULT_WETNESS_STATE,
+  OFFHAND_IK_CHAINS,
+  OFFHAND_IK_GRIP_ANCHOR,
   WATER_OPTICAL_PRESETS,
   WETNESS_TUNING,
   WETNESS_UNIFORMS,
@@ -10,7 +14,10 @@ import {
   stepWetnessState,
   type AshfoxWetnessState,
 } from '../../../../library/sdk/spec';
+import { generateRuntimeSdk } from '../../src';
 import { WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../../src/settings';
+
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 // 1. engine-core settings are hard-cut re-exports of the spec SSOT.
 assert.equal(WORLD_ATMO_TUNING, SPEC_ATMO);
@@ -155,3 +162,62 @@ assert.deepEqual(
   Object.values(WETNESS_UNIFORMS).filter((n) => !n.startsWith('uAshfox')),
   [],
 );
+
+// 4. Offhand IK bones, sockets and pole vectors are one spec constant projected into every engine.
+assert.equal(OFFHAND_IK_GRIP_ANCHOR, 'offhand_grip');
+assert.deepEqual(
+  OFFHAND_IK_CHAINS.map((c) => [
+    c.weaponSocket,
+    c.freeSocket,
+    c.upperBone,
+    c.lowerBone,
+    c.handBone,
+  ]),
+  [
+    ['main_hand', 'off_hand', 'left_arm', 'left_forearm', 'left_hand'],
+    ['off_hand', 'main_hand', 'right_arm', 'right_forearm', 'right_hand'],
+  ],
+);
+assert.deepEqual(
+  OFFHAND_IK_CHAINS.map((c) => c.pole),
+  [
+    [-0.6, -0.35, 0.72],
+    [0.6, -0.35, 0.72],
+  ],
+);
+assert.ok(Object.isFrozen(OFFHAND_IK_CHAINS) && OFFHAND_IK_CHAINS.every(Object.isFrozen));
+const sdkFile = (target: string, name: string): string => {
+  const file = generateRuntimeSdk(target).find((f) => f.fileName === name);
+  assert.ok(file, `${target} SDK emits ${name}`);
+  return file.content;
+};
+const gdActor = sdkFile('godot@v4', 'ashfox_actor.gd');
+assert.ok(gdActor.includes(`const OFFHAND_IK_GRIP := "offhand_grip"`));
+assert.ok(gdActor.includes(`const OFFHAND_IK_CHAINS := ${JSON.stringify(OFFHAND_IK_CHAINS)}`));
+assert.ok(!gdActor.includes('@ashfox:offhand-ik'), 'Godot offhand IK marker must be replaced');
+const csRuntime = sdkFile('unity@v6', 'AshfoxRuntime.cs');
+assert.ok(csRuntime.includes('public const string OffhandIkGrip = "offhand_grip";'));
+assert.ok(
+  csRuntime.includes(
+    '("main_hand", "off_hand", "left_arm", "left_forearm", "left_hand", new Vector3(-0.6f, -0.35f, 0.72f)),',
+  ),
+);
+assert.ok(
+  csRuntime.includes(
+    '("off_hand", "main_hand", "right_arm", "right_forearm", "right_hand", new Vector3(0.6f, -0.35f, 0.72f)),',
+  ),
+);
+const threeSdk = sdkFile('three@v185', 'ashfox-three.ts');
+assert.ok(threeSdk.includes('for (const chain of OFFHAND_IK_CHAINS)'));
+for (const rel of [
+  'godot/v4/ashfox_actor.gd',
+  'unity/v6/AshfoxAssetActor.cs',
+  'three/core/armIk.ts',
+]) {
+  const template = fs.readFileSync(path.join(REPO_ROOT, 'library/sdk', rel), 'utf8');
+  assert.doesNotMatch(
+    template,
+    /0\.35,\s*0\.72|"offhand_grip"|'offhand_grip'|"left_forearm"|'left_forearm'/,
+    `${rel} must consume the spec offhand IK constant`,
+  );
+}

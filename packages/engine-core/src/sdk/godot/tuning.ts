@@ -7,7 +7,12 @@ import {
 } from '../../settings';
 import { VFX_BURST_MATERIAL_PREFIX, VFX_ELEMENT_MATERIAL_PREFIX } from '../../vfx/blendRuntime';
 import { VFX_RUNTIME_BLEND } from '../../../../../library/sdk/spec/vfx';
-import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../../../../../library/sdk/spec/runtime';
+import {
+  ENCOUNTER_SEED_MIX,
+  ENCOUNTER_XORSHIFT,
+  OFFHAND_IK_CHAINS,
+  OFFHAND_IK_GRIP_ANCHOR,
+} from '../../../../../library/sdk/spec/runtime';
 
 const T = WORLD_WATER_TUNING;
 const A = WORLD_ATMO_TUNING;
@@ -162,3 +167,10 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_ENCOUNTER_XC: int = ${xc}`,
   ].join('\n');
 };
+
+/** `ashfox_actor.gd` offhand IK grip anchor and chain dictionaries projected from the spec. */
+export const buildGodotOffhandIkConsts = (): string =>
+  [
+    `const OFFHAND_IK_GRIP := ${JSON.stringify(OFFHAND_IK_GRIP_ANCHOR)}`,
+    `const OFFHAND_IK_CHAINS := ${JSON.stringify(OFFHAND_IK_CHAINS)}`,
+  ].join('\n');
