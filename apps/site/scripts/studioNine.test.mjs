@@ -277,6 +277,8 @@ test('assets template shares 9-slice bounds and omits synthetic inset labels', (
   const insetLabel = html.match(/<strong data-nineslice-insets>([^<]*)<\/strong>/u)?.[1];
   assert.equal(insetLabel, '');
   assert.doesNotMatch(html, /data-nineslice-insets>[^<]*6px/u);
+  assert.match(html, /data-2d-canvas-controls hidden>\s*<button[^>]*data-2d-zoom="1"/u);
+  assert.match(html, /data-2d-canvas-controls hidden>\s*<button[^>]*data-2d-grid/u);
 });
 
 test('clampNineSliceAxis enforces shared bounds and defaults', () => {
@@ -388,4 +390,111 @@ test('nine-slice slider inputs and pointer drags clamp identically', () => {
     if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
     else delete globalThis.window;
   }
+});
+
+const makeToolbarElement = (dataset = {}) => {
+  const attributes = new Map();
+  const classes = new Set();
+  const style = {};
+  return Object.assign(new EventTarget(), {
+    dataset,
+    hidden: false,
+    style: Object.assign(style, { setProperty: (key, value) => (style[key] = value) }),
+    classList: {
+      toggle: (name, enabled) => (enabled ? classes.add(name) : classes.delete(name)),
+      contains: (name) => classes.has(name),
+    },
+    setAttribute: (name, value) => attributes.set(name, value),
+    getAttribute: (name) => attributes.get(name),
+  });
+};
+
+const createToolbarFixture = () => {
+  const selectors = [
+    'stage-2d',
+    '2d-canvas-wrap',
+    'inspector-sprite',
+    'inspector-tile',
+    '2d-tile-toggle',
+    '2d-grid',
+    'nineslice-stage',
+    'crosshair-stage',
+  ];
+  const elements = Object.fromEntries(selectors.map((key) => [key, makeToolbarElement()]));
+  const groups = [makeToolbarElement(), makeToolbarElement()];
+  const zoom = [1, 4, 8].map((factor) => makeToolbarElement({ '2dZoom': String(factor) }));
+  const root = {
+    querySelector: (selector) => elements[selector.slice(6, -1)] ?? null,
+    querySelectorAll: (selector) =>
+      ({
+        '[data-2d-canvas-controls]': groups,
+        '[data-2d-zoom]': zoom,
+      })[selector] ?? [],
+  };
+  return { elements, groups, zoom, preview: initStage2d(root) };
+};
+
+const toolbarModes = [
+  { id: 'sprite', domain: 'sprite', meta: {} },
+  { id: 'tile', domain: 'tile', meta: {} },
+  {
+    id: 'nine-slice',
+    domain: 'sprite',
+    meta: { spriteProfile: 'ui_9slice', nineSlice: asymmetric },
+  },
+  { id: 'crosshair', domain: 'sprite', meta: { spriteProfile: 'crosshair' } },
+];
+
+const assertToolbarMode = ({ elements, groups, zoom }, id) => {
+  const canvas = id === 'sprite' || id === 'tile';
+  const canvasWrap = elements['2d-canvas-wrap'];
+  const gridToggle = elements['2d-grid'];
+  for (const group of groups) assert.equal(group.hidden, !canvas, id);
+  assert.equal(canvasWrap.hidden, !canvas, id);
+  assert.equal(elements['2d-tile-toggle'].hidden, id !== 'tile', id);
+  assert.equal(elements['nineslice-stage'].hidden, id !== 'nine-slice', id);
+  assert.equal(elements['crosshair-stage'].hidden, id !== 'crosshair', id);
+  assert.equal(elements['inspector-tile'].hidden, id !== 'tile', id);
+  assert.equal(elements['inspector-sprite'].hidden, id !== 'sprite', id);
+  const snapshot = () => ({
+    width: elements[id === 'tile' ? 'inspector-tile' : 'inspector-sprite'].style.width,
+    grid: canvasWrap.classList.contains('has-pixel-grid'),
+    gridPressed: gridToggle.getAttribute('aria-pressed'),
+    zoomPressed: zoom.map((button) => button.getAttribute('aria-pressed')),
+  });
+  const before = snapshot();
+  const nextZoom = zoom[before.zoomPressed[0] === 'true' ? 1 : 0];
+  nextZoom.dispatchEvent(new Event('click'));
+  gridToggle.dispatchEvent(new Event('click'));
+  const after = snapshot();
+  if (canvas) {
+    assert.notEqual(after.width, before.width, id);
+    assert.notEqual(after.grid, before.grid, id);
+    assert.notEqual(after.gridPressed, before.gridPressed, id);
+  } else {
+    assert.deepEqual(after, before, id);
+  }
+};
+
+test('2D toolbar capabilities reset across every ordered pair of preview modes', () => {
+  const fixture = createToolbarFixture();
+  const show = (entry) =>
+    fixture.preview.show(
+      {
+        ...entry,
+        outputHref: '/asset.png',
+        meta: { width: 8, height: 12, ...entry.meta },
+      },
+      'en',
+    );
+  for (const from of toolbarModes) {
+    for (const to of toolbarModes) {
+      show(from);
+      assertToolbarMode(fixture, from.id);
+      show(to);
+      assertToolbarMode(fixture, to.id);
+    }
+  }
+  show({ id: 'fallback', domain: 'sprite', meta: { spriteProfile: 'ui_9slice' } });
+  assertToolbarMode(fixture, 'sprite');
 });

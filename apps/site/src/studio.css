@@ -869,6 +869,11 @@
   background: var(--bg-canvas);
 }
 
+.studio-2d [data-2d-zoom]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .studio-2d-viewport {
   display: flex;
   flex: 1 1 auto;

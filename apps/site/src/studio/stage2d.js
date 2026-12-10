@@ -18,6 +18,19 @@ export const readNineSliceInsets = (entry) => {
   return [top, right, bottom, left].every(Number.isInteger) ? { top, right, bottom, left } : null;
 };
 
+const PREVIEW_MODES = {
+  sprite: { canvas: true, tile: false, nineSlice: false, crosshair: false },
+  tile: { canvas: true, tile: true, nineSlice: false, crosshair: false },
+  'nine-slice': { canvas: false, tile: false, nineSlice: true, crosshair: false },
+  crosshair: { canvas: false, tile: false, nineSlice: false, crosshair: true },
+};
+
+const resolvePreviewMode = (entry) => {
+  if (readNineSliceInsets(entry)) return PREVIEW_MODES['nine-slice'];
+  if (entry.meta?.spriteProfile === 'crosshair') return PREVIEW_MODES.crosshair;
+  return entry.domain === 'tile' ? PREVIEW_MODES.tile : PREVIEW_MODES.sprite;
+};
+
 const queryStage2dElements = (root) => ({
   stage: root.querySelector('[data-stage-2d]'),
   canvasWrap: root.querySelector('[data-2d-canvas-wrap]'),
@@ -25,6 +38,7 @@ const queryStage2dElements = (root) => ({
   tileGrid: root.querySelector('[data-inspector-tile]'),
   tileToggle: root.querySelector('[data-2d-tile-toggle]'),
   gridToggle: root.querySelector('[data-2d-grid]'),
+  canvasControls: [...root.querySelectorAll('[data-2d-canvas-controls]')],
   nineSliceStage: root.querySelector('[data-nineslice-stage]'),
   nineSliceBox: root.querySelector('[data-nineslice-box]'),
   nineSliceWidth: root.querySelector('[data-nineslice-width]'),
@@ -85,14 +99,18 @@ export const computeStage2dLayout = ({
   };
 };
 
-const applyZoomFactor = (els, state, factor) => {
-  state.zoom = factor;
-  const layout = computeStage2dLayout({
+const layoutAtZoom = (state, zoom) =>
+  computeStage2dLayout({
     baseWidth: state.activeEntry?.meta?.width,
     baseHeight: state.activeEntry?.meta?.height,
-    zoom: state.zoom,
-    showTile3x3: Boolean(state.activeEntry?.domain === 'tile' && state.showTile3x3),
+    zoom,
+    showTile3x3: state.showTile3x3,
   });
+
+const applyZoomFactor = (els, state, factor) => {
+  if (!state.mode?.canvas) return;
+  state.zoom = factor;
+  const layout = layoutAtZoom(state, factor);
   if (els.spriteImg) {
     els.spriteImg.style.width = `${layout.spriteWidth}px`;
     els.spriteImg.style.height = `${layout.spriteHeight}px`;
@@ -104,7 +122,11 @@ const applyZoomFactor = (els, state, factor) => {
   }
   if (els.canvasWrap) els.canvasWrap.style.setProperty('--pixel-size', `${layout.pixelSize}px`);
   for (const btn of els.zoomBtns) {
-    btn.setAttribute('aria-pressed', String(Number(btn.dataset['2dZoom']) === state.zoom));
+    const zoom = Number(btn.dataset['2dZoom']);
+    const selected = zoom === factor;
+    // Repeated tiles may cap multiple zoom presets to the same visible scale.
+    btn.disabled = !selected && layoutAtZoom(state, zoom).pixelSize === layout.pixelSize;
+    btn.setAttribute('aria-pressed', String(selected));
   }
 };
 
@@ -177,26 +199,45 @@ const bindNineSliceDrag = (handle, state, onResize) => {
   return stop;
 };
 
+const syncCanvasSurface = (els, state) => {
+  if (els.tileToggle) els.tileToggle.setAttribute('aria-pressed', String(state.showTile3x3));
+  if (els.spriteImg) els.spriteImg.hidden = !state.mode.canvas || state.showTile3x3;
+  if (els.tileGrid) els.tileGrid.hidden = !state.showTile3x3;
+};
+
+const applyPreviewMode = (els, state, mode) => {
+  state.mode = mode;
+  state.showTile3x3 = mode.tile;
+  for (const group of els.canvasControls) group.hidden = !mode.canvas;
+  if (els.tileToggle) els.tileToggle.hidden = !mode.tile;
+  if (els.canvasWrap) els.canvasWrap.hidden = !mode.canvas;
+  if (els.nineSliceStage) els.nineSliceStage.hidden = !mode.nineSlice;
+  if (els.crosshairStage) els.crosshairStage.hidden = !mode.crosshair;
+  syncCanvasSurface(els, state);
+};
+
 const bindStage2dEvents = (els, state) => {
   for (const btn of els.backdropBtns) {
     btn.addEventListener('click', () => applyBackdropPreset(els, btn.dataset['2dBackdrop']));
   }
   for (const btn of els.zoomBtns) {
-    btn.addEventListener('click', () => applyZoomFactor(els, state, Number(btn.dataset['2dZoom'])));
+    btn.addEventListener('click', () => {
+      if (!btn.disabled) applyZoomFactor(els, state, Number(btn.dataset['2dZoom']));
+    });
   }
   for (const btn of els.crosshairBtns) {
     btn.addEventListener('click', () => applyCrosshairTheme(els, btn.dataset.crosshairBg));
   }
   els.gridToggle?.addEventListener('click', () => {
+    if (!state.mode?.canvas) return;
     state.showGrid = !state.showGrid;
     els.gridToggle.setAttribute('aria-pressed', String(state.showGrid));
     els.canvasWrap?.classList.toggle('has-pixel-grid', state.showGrid);
   });
   els.tileToggle?.addEventListener('click', () => {
+    if (!state.mode?.tile) return;
     state.showTile3x3 = !state.showTile3x3;
-    els.tileToggle.setAttribute('aria-pressed', String(state.showTile3x3));
-    if (els.spriteImg) els.spriteImg.hidden = state.showTile3x3;
-    if (els.tileGrid) els.tileGrid.hidden = !state.showTile3x3;
+    syncCanvasSurface(els, state);
     applyZoomFactor(els, state, state.zoom);
   });
   els.nineSliceWidth?.addEventListener('input', (e) => {
@@ -213,9 +254,8 @@ const showStage2dEntry = (els, state, entry, lang) => {
   state.activeEntry = entry;
   if (!els.stage) return;
   els.stage.hidden = false;
-  const isTile = entry.domain === 'tile';
-  const isNineSlice = readNineSliceInsets(entry) !== null;
-  const isCrosshair = entry.meta?.spriteProfile === 'crosshair';
+  const mode = resolvePreviewMode(entry);
+  applyPreviewMode(els, state, mode);
   const label = entry.name?.[lang] || entry.name?.en || entry.id;
 
   if (els.spriteImg) {
@@ -227,18 +267,7 @@ const showStage2dEntry = (els, state, entry, lang) => {
     els.crosshairImg.src = entry.outputHref;
     els.crosshairImg.alt = label;
   }
-  state.showTile3x3 = isTile;
-  if (els.tileToggle) {
-    els.tileToggle.hidden = !isTile;
-    els.tileToggle.setAttribute('aria-pressed', String(state.showTile3x3));
-  }
-  if (els.canvasWrap) els.canvasWrap.hidden = isNineSlice || isCrosshair;
-  if (els.spriteImg) els.spriteImg.hidden = isTile || isNineSlice || isCrosshair;
-  if (els.tileGrid) els.tileGrid.hidden = !isTile;
-  if (els.nineSliceStage) els.nineSliceStage.hidden = !isNineSlice;
-  if (els.crosshairStage) els.crosshairStage.hidden = !isCrosshair;
-
-  if (isNineSlice) applyNineSlicePreview(els, state);
+  if (mode.nineSlice) applyNineSlicePreview(els, state);
   else if (els.nineSliceInsets) els.nineSliceInsets.textContent = '';
   applyZoomFactor(els, state, state.zoom);
 };
@@ -247,9 +276,10 @@ export const initStage2d = (root) => {
   const els = queryStage2dElements(root);
   const state = {
     activeEntry: null,
+    mode: null,
     zoom: 4,
     showGrid: false,
-    showTile3x3: true,
+    showTile3x3: false,
     nsW: NINE_SLICE_PREVIEW_BOUNDS.width.defaultValue,
     nsH: NINE_SLICE_PREVIEW_BOUNDS.height.defaultValue,
   };
@@ -268,6 +298,7 @@ export const initStage2d = (root) => {
     },
     hide: () => {
       stopDrag();
+      state.mode = null;
       if (els.stage) els.stage.hidden = true;
     },
   };

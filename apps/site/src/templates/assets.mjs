@@ -89,8 +89,8 @@ const renderGalleryCards = (catalog, t, lang) =>
     })
     .join('');
 
-const segmented = (label, attr, options, active) => `
-            <div class="segmented-strip" role="group" aria-label="${label}">
+const segmented = (label, attr, options, active, groupAttrs = '') => `
+            <div class="segmented-strip" role="group" aria-label="${label}"${groupAttrs}>
               ${options
                 .map(
                   ([value, text]) =>
@@ -210,8 +210,9 @@ const render2dStage = (t) => {
               ['8', '8x'],
             ],
             '4',
+            ' data-2d-canvas-controls hidden',
           )}
-          <div class="hud-pill">
+          <div class="hud-pill" data-2d-canvas-controls hidden>
             <button type="button" data-2d-grid aria-pressed="false">${t('pixelGrid')}</button>
             <button type="button" data-2d-tile-toggle aria-pressed="true" hidden>${t('studioToggleTile')}</button>
           </div>
