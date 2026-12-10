@@ -9,7 +9,7 @@ import {
   readGameAssetsManifest,
   readSpriteAtlas,
 } from '../../src/sdk/gameManifest';
-import { createAshfoxRuntime } from '../../../../library/sdk/three/v185/runtime';
+import { createAshfoxRuntime } from '../../../../library/sdk/three/adapters/v185';
 import { gameWireFixture } from '../support/gamewire';
 
 // #300 A3 + A5: one fail-closed `assets.json` and `sprites/atlas.json` wire schema shared by the

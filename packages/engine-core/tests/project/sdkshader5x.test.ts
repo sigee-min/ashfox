@@ -17,13 +17,11 @@ import {
 } from '../../src/exports/worldSdk';
 import {
   ASHFOX_CLOUD_LUT_SIZE,
+  buildChunkLodGroup,
   createAshfoxCloudLutTexture,
   generateAshfoxCloudLutBytes,
-} from '../../../../library/sdk/three/v185/worldCloudLut';
-import {
-  buildChunkLodGroup,
   updateChunkLodByBounds,
-} from '../../../../library/sdk/three/v185/worldQuery';
+} from '../../../../library/sdk/three/adapters/v185';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
@@ -166,7 +164,7 @@ const MANIFEST: SdkManifestInput = {
   tex.dispose();
 
   assert.match(WORLD_SKY_VERTEX_GLSL, /gl_Position\s*=\s*pos\.xyww;/);
-  const threeAtmo = readRepo('library/sdk/three/v185/worldAtmo.ts');
+  const threeAtmo = readRepo('library/sdk/three/core/worldAtmo.ts');
   assert.match(threeAtmo, /uCloudLut:\s*\{\s*value:\s*cloudLutTex\s*\}/);
   assert.match(threeAtmo, /depthTest:\s*true/);
   assert.match(threeAtmo, /depthWrite:\s*false/);
@@ -278,7 +276,7 @@ const MANIFEST: SdkManifestInput = {
   const blocks = (src: string): string[] =>
     [...src.matchAll(/\/\/ @ashfox:generated-start (\w+)/g)].map((m) => m[1]!);
   const skies = [
-    ['three', 'library/sdk/three/v185/shaders/worldSky.frag.glsl', 'uHorizon'],
+    ['three', 'library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl', 'uHorizon'],
     ['godot', 'library/sdk/godot/v4/shaders/ashfox_world_sky.gdshader', 'horizon_color'],
     ['unity', 'library/sdk/unity/v6/shaders/AshfoxWorldSky.shader', '_HorizonColor.rgb'],
   ] as const;
@@ -299,8 +297,8 @@ const MANIFEST: SdkManifestInput = {
     assert.match(host, call, `${name} sky darkens night clouds from the horizon luminance`);
   }
   const terrains = [
-    ['three', 'library/sdk/three/v185/shaders/worldPom.glsl', ['terrainPom']],
-    ['three-aerial', 'library/sdk/three/v185/shaders/worldAerial.glsl', ['aerial']],
+    ['three', 'library/sdk/three/adapters/v185/shaders/worldPom.glsl', ['terrainPom']],
+    ['three-aerial', 'library/sdk/three/adapters/v185/shaders/worldAerial.glsl', ['aerial']],
     ['godot', 'library/sdk/godot/v4/shaders/ashfox_terrain_arr.gdshader', ['terrainPom', 'aerial']],
     [
       'unity',

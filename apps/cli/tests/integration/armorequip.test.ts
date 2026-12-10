@@ -11,8 +11,7 @@ import {
   type ProjectDocument,
 } from '@ashfox/engine-core';
 import { loadModelGlbScene, type ModelGlbMetaOptions } from '@ashfox/render-core';
-import { AshfoxEquipError } from '../../../../library/sdk/three/v185/armor';
-import { collectAnchors } from '../../../../library/sdk/three/v185/helpers';
+import { AshfoxEquipError, collectAnchors } from '../../../../library/sdk/three/adapters/v185';
 import { collectMemoryDependencies, sealObservation } from '../../src/observe/prepare';
 import { readInput } from '../../src/observe/read';
 

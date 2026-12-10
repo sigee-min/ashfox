@@ -7,27 +7,13 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "@ashfox/engine-core": [
-        "packages/engine-core/src/index.ts"
-      ],
-      "@ashfox/engine-core/*": [
-        "packages/engine-core/src/*"
-      ],
-      "@ashfox/internal-contracts": [
-        "packages/internal-contracts/src/index.d.ts"
-      ],
-      "@ashfox/audio-core": [
-        "packages/audio-core/src/index.ts"
-      ],
-      "@ashfox/asset-build": [
-        "packages/asset-build/src/index.ts"
-      ],
-      "@ashfox/render-core": [
-        "packages/render-core/src/index.ts"
-      ],
-      "@ashfox/render-core/*": [
-        "packages/render-core/src/*"
-      ]
+      "@ashfox/engine-core": ["packages/engine-core/src/index.ts"],
+      "@ashfox/engine-core/*": ["packages/engine-core/src/*"],
+      "@ashfox/internal-contracts": ["packages/internal-contracts/src/index.d.ts"],
+      "@ashfox/audio-core": ["packages/audio-core/src/index.ts"],
+      "@ashfox/asset-build": ["packages/asset-build/src/index.ts"],
+      "@ashfox/render-core": ["packages/render-core/src/index.ts"],
+      "@ashfox/render-core/*": ["packages/render-core/src/*"]
     },
     "strict": true,
     "noImplicitAny": true,
@@ -36,13 +22,8 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "outDir": "dist",
-    "types": [
-      "node"
-    ],
-    "lib": [
-      "ES2022",
-      "DOM"
-    ],
+    "types": ["node"],
+    "lib": ["ES2022", "DOM"],
     "resolveJsonModule": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true
@@ -54,7 +35,7 @@
     "packages/asset-build/src/**/*",
     "apps/cli/src/**/*",
     "packages/render-core/src/**/*",
-    "library/sdk/three/v185/**/*.ts",
+    "library/sdk/three/**/*.ts",
     "library/sdk/spec/**/*.ts",
     "library/sdk/shader-core/**/*.ts"
   ]

@@ -101,11 +101,11 @@ const publicEntryFiles = (root) =>
 
 const threeSdkEntryFiles = (root) => {
   const candidates = [
-    'library/sdk/three/v185/index.ts',
-    'library/sdk/three/v185/runtime.ts',
-    'library/sdk/three/v185/types.ts',
-    'library/sdk/three/v185/worldTypes.ts',
-    'library/sdk/three/v185/spriteTypes.ts',
+    'library/sdk/three/adapters/v185/index.ts',
+    'library/sdk/three/core/runtime.ts',
+    'library/sdk/three/core/types.ts',
+    'library/sdk/three/core/worldTypes.ts',
+    'library/sdk/three/core/spriteTypes.ts',
   ];
   return candidates.filter((rel) => fs.existsSync(path.join(root, rel)));
 };
@@ -182,7 +182,7 @@ const checkedSourcePrefixes = Object.freeze([
   'packages/render-core/src/',
   'packages/engine-core/src/',
   'packages/internal-contracts/src/',
-  'library/sdk/three/v185/',
+  'library/sdk/three/',
 ]);
 
 const isCheckedSource = (file) => checkedSourcePrefixes.some((prefix) => file.startsWith(prefix));

@@ -5,9 +5,8 @@ import {
   type SdkMajor,
   type SdkTargetStrategy,
 } from '../contract';
-import { readSdkLibraryFile, readSdkSpecFile } from '../library';
+import { readSdkSpecFile, readThreeAdapterFile, readThreeCoreFile } from '../library';
 import { emitThreeHookSchemas } from './hookSchemas';
-import { buildThreeTuningSection } from './tuning';
 
 const THREE_MOD = 'three';
 
@@ -21,18 +20,34 @@ const THREE_HEADER = [
 
 /** Host-neutral spec modules inlined verbatim ahead of the Three.js runtime modules. */
 const THREE_SPEC_MODULES: readonly string[] = [
+  'atmo.ts',
+  'water.ts',
+  'wetness.ts',
+  'vfx.ts',
+  'runtime.ts',
   'wire.ts',
   'worldManifest.ts',
   'gameManifest.ts',
   'spriteAtlas.ts',
 ];
 
-const THREE_MODULE_ORDER: readonly string[] = [
+/** Layer 2 adapter contract and shared parsers every revision bridge builds on. */
+const THREE_CORE_CONTRACT_MODULES: readonly string[] = ['adapter.ts', 'glslSections.ts'];
+
+/** Layer 3 revision bridge; `adapter.ts` binds it before any runtime module resolves primitives. */
+const THREE_ADAPTER_MODULES: readonly string[] = [
+  'rendererAdapter.ts',
+  'materialHookAdapter.ts',
+  'loaderAdapter.ts',
+  'shaderAdapter.ts',
+  'adapter.ts',
+];
+
+/** Version-agnostic Layer 2 runtime, in dependency order. */
+const THREE_CORE_MODULES: readonly string[] = [
   'types.ts',
   'worldTypes.ts',
   'spriteTypes.ts',
-  'glslSections.ts',
-  'shaderHeaders.ts',
   'worldAtmoMath.ts',
   'worldWaterMath.ts',
   'armor.ts',
@@ -87,7 +102,7 @@ const stripImportsAndInlineShaders = (source: string, major: SdkMajor<'three'>):
     }
     const shaderMatch = SHADER_IMPORT_RE.exec(line);
     if (shaderMatch) {
-      const shaderText = readSdkLibraryFile('three', major, shaderMatch[2]!);
+      const shaderText = readThreeAdapterFile(major, shaderMatch[2]!);
       out.push(`const ${shaderMatch[1]} = ${JSON.stringify(shaderText)};`);
       continue;
     }
@@ -145,22 +160,21 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
         options.manifest.assets.map((a) => a.id),
       )} as const;\n`
     : '';
-  const tuningBlock = buildThreeTuningSection(readSdkLibraryFile('three', major, 'tuning.ts'));
+  const strip = (source: string): string => stripImportsAndInlineShaders(source, major);
   const bodyModules = [
-    ...THREE_SPEC_MODULES.map((file) => stripImportsAndInlineShaders(readSdkSpecFile(file), major)),
-    ...THREE_MODULE_ORDER.map((file) =>
-      stripImportsAndInlineShaders(readSdkLibraryFile('three', major, file), major),
-    ),
+    ...THREE_SPEC_MODULES.map((file) => strip(readSdkSpecFile(file))),
+    ...THREE_CORE_CONTRACT_MODULES.map((file) => strip(readThreeCoreFile(file))),
+    ...THREE_ADAPTER_MODULES.map((file) => strip(readThreeAdapterFile(major, file))),
+    ...THREE_CORE_MODULES.map((file) => strip(readThreeCoreFile(file))),
   ];
-  const runtimeReservedTypes = collectTsDeclaredTypes([THREE_HEADER, tuningBlock, ...bodyModules]);
+  const runtimeReservedTypes = collectTsDeclaredTypes([THREE_HEADER, ...bodyModules]);
   const hookSchemaSection = emitThreeHookSchemas(
     options?.hookSchemas ?? [],
     { ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}) },
     runtimeReservedTypes,
   );
-  const content =
-    [THREE_HEADER, hookSchemaSection, manifestBanner + tuningBlock, ...bodyModules].join('\n\n') +
-    '\n';
+  const sections = [THREE_HEADER, hookSchemaSection, manifestBanner, ...bodyModules];
+  const content = sections.filter((section) => section.length > 0).join('\n\n') + '\n';
   return Object.freeze([Object.freeze({ target: 'three', fileName: 'ashfox-three.ts', content })]);
 };
 

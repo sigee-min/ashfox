@@ -165,7 +165,7 @@ const assertAllEmittersReject = (
   const reservedHookType = [makeSchema('', 'ashfox_hook_schema_map', [makeStringField('a')])];
   assertTargetRejects('three', 'reserved Three hook type', reservedHookType, /AshfoxHookSchemaMap/);
 
-  // Full Three.js runtime type collision (`export type AshfoxCollider` in library/sdk/three/v185/types.ts).
+  // Full Three.js runtime type collision (`export type AshfoxCollider` in library/sdk/three/core/types.ts).
   const threeRuntimeCollision = [makeSchema('ashfox', 'collider', [makeStringField('tag')])];
   assertCollisionError(
     'reserved Three runtime type via generateRuntimeSdk',

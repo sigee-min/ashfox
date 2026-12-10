@@ -1,11 +1,11 @@
 import { LoadingManager } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { prepareAshfoxTemplate } from '../../../library/sdk/three/v185/glbPrepare';
 import {
+  prepareAshfoxTemplate,
   registerSharedTextures,
   trackSharedTextureUrlQuery,
-} from '../../../library/sdk/three/v185/assets';
+} from '../../../library/sdk/three/adapters/v185';
 
 type MeshoptDecoderType = Parameters<GLTFLoader['setMeshoptDecoder']>[0] & {
   useWorkers?: (count: number) => void;

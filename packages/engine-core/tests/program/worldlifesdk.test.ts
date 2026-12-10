@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {
   createWorldLifeController,
   type AshfoxWorldLifeMeta,
-} from '../../../../library/sdk/three/v185/worldLife';
+} from '../../../../library/sdk/three/adapters/v185';
 import { compileShowcaseWorld } from '../support/showworld';
 
 const CHIMNEY = { dawn: 1, noon: 0.4, golden_hour: 0.9, night: 0.8 };

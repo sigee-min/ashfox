@@ -11,10 +11,6 @@ import {
   WORLD_SKY_FRAGMENT_GLSL,
   WORLD_WATER_TUNING,
 } from '../../src/exports/worldSdk';
-import {
-  SDK_DEFAULT_ATMO_TUNING,
-  SDK_DEFAULT_WATER_TUNING,
-} from '../../../../library/sdk/three/v185/tuning';
 import { formatShaderFloat } from '../../src/settings';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
@@ -83,20 +79,16 @@ const run = async (): Promise<void> => {
   assert.match(gdRuntime, /glow_enabled = true/);
 
   // 1b. 4-way tuning SSOT parity across engine-core, Three SDK, Unity SDK, and Godot SDK (#091)
-  for (const [k, v] of Object.entries(SDK_DEFAULT_ATMO_TUNING)) {
-    assert.deepEqual(
-      v,
-      (WORLD_ATMO_TUNING as unknown as Record<string, unknown>)[k],
-      `SDK_DEFAULT_ATMO_TUNING.${k} must match WORLD_ATMO_TUNING`,
-    );
-  }
-  for (const [k, v] of Object.entries(SDK_DEFAULT_WATER_TUNING)) {
-    assert.deepEqual(
-      v,
-      (WORLD_WATER_TUNING as unknown as Record<string, unknown>)[k],
-      `SDK_DEFAULT_WATER_TUNING.${k} must match WORLD_WATER_TUNING`,
-    );
-  }
+  assert.match(
+    threeTs,
+    /export const WORLD_ATMO_TUNING\b/,
+    'three SDK inlines the spec atmo tuning',
+  );
+  assert.match(
+    threeTs,
+    /export const WORLD_WATER_TUNING\b/,
+    'three SDK inlines the spec water tuning',
+  );
   const gdAtmo = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   assert.ok(gdAtmo.includes(String(WORLD_ATMO_TUNING.csmMaxFar)));
   assert.ok(gdAtmo.includes(String(WORLD_WATER_TUNING.reflMaxResolutionPx)));
@@ -122,9 +114,10 @@ const run = async (): Promise<void> => {
     path.join(REPO_ROOT, 'packages/render-core/src/worldRender.ts'),
     'utf8',
   );
-  assert.match(renderWorldSrc, /library\/sdk\/three\/v185\/worldAtmo/);
-  assert.match(renderWorldSrc, /library\/sdk\/three\/v185\/worldPost/);
-  assert.match(renderWorldSrc, /library\/sdk\/three\/v185\/worldWaterMount/);
+  assert.match(renderWorldSrc, /library\/sdk\/three\/adapters\/v185/);
+  assert.match(renderWorldSrc, /\bcreateAshfoxWorldAtmosphere\b/);
+  assert.match(renderWorldSrc, /\bcreateAshfoxWorldPost\b/);
+  assert.match(renderWorldSrc, /\bmountAshfoxWorldWater\b/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /uVibrance/);
 
   // 3. Three.js atmosphere executes cleanly in Node without WebGL renderer
@@ -230,54 +223,39 @@ const run = async (): Promise<void> => {
     THREE.PMREMGenerator.prototype.fromScene = origFromScene;
   }
   origEnv.dispose();
-  verifyLegacyAtmoTuningInput(mod.exports);
+  verifyCloudShadeMix(mod.exports);
   await verifyDisableAtmosphereOpt(mod.exports);
 };
 
-/**
- * Pre-#356 callers pass atmosphere tuning without `cloudShadeMix`; the sky shader
- * header must fall back to the canonical spec default instead of emitting
- * `#define ASHFOX_CLOUD_SHADE_MIX undefined`, while explicit overrides win.
- */
-const verifyLegacyAtmoTuningInput = (exportsObj: Record<string, unknown>): void => {
+const verifyCloudShadeMix = (exportsObj: Record<string, unknown>): void => {
   const createAtmo = exportsObj.createAshfoxWorldAtmosphere as (
     scene: THREE.Scene,
-    renderer?: Record<string, unknown>,
-    options?: { tuning?: Record<string, unknown> },
+    renderer?: undefined,
+    options?: { tuning?: typeof WORLD_ATMO_TUNING },
   ) => { dispose(): void };
-  const buildHeader = exportsObj.buildSkyTuningHeader as (t: Record<string, unknown>) => string;
-  const normalize = exportsObj.normalizeAshfoxAtmoTuning as (
-    t?: Record<string, unknown>,
-  ) => Record<string, unknown>;
-  const { cloudShadeMix: canonical, ...legacy } = SDK_DEFAULT_ATMO_TUNING;
-  assert.equal(canonical, 0.46);
-  assert.equal(WORLD_ATMO_TUNING.cloudShadeMix, canonical);
-  assert.equal('cloudShadeMix' in legacy, false);
-
-  const skyFragOf = (tuning: Record<string, unknown>): string => {
+  const skyFragOf = (tuning?: typeof WORLD_ATMO_TUNING): string => {
     const scene = new THREE.Scene();
-    const atmo = createAtmo(scene, undefined, { tuning });
+    const atmo = createAtmo(scene, undefined, tuning ? { tuning } : undefined);
     const sky = scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh | undefined;
     const frag = (sky?.material as THREE.ShaderMaterial | undefined)?.fragmentShader ?? '';
     atmo.dispose();
     return frag;
   };
   const shadeDefine = /^#define ASHFOX_CLOUD_SHADE_MIX (.+)$/m;
-
-  const legacyFrag = skyFragOf(legacy);
-  assert.equal(legacyFrag.match(shadeDefine)?.[1], formatShaderFloat(canonical));
-  assert.doesNotMatch(legacyFrag, /#define \w+ (undefined|NaN)\b/);
-  assert.equal(buildHeader(legacy).match(shadeDefine)?.[1], formatShaderFloat(canonical));
-  assert.equal(normalize(legacy).cloudShadeMix, canonical);
-  assert.equal(legacy.cloudCoverage, normalize(legacy).cloudCoverage);
-  assert.equal(normalize().cloudShadeMix, canonical);
-
-  const override = { ...legacy, cloudShadeMix: 0.31 };
-  assert.equal(skyFragOf(override).match(shadeDefine)?.[1], '0.31');
-  assert.equal(buildHeader(override).match(shadeDefine)?.[1], '0.31');
-  assert.equal(normalize(override), override, 'explicit tuning is passed through unchanged');
-  const zero = { ...legacy, cloudShadeMix: 0 };
-  assert.equal(buildHeader(zero).match(shadeDefine)?.[1], '0.0');
+  const defaultFrag = skyFragOf();
+  assert.equal(
+    defaultFrag.match(shadeDefine)?.[1],
+    formatShaderFloat(WORLD_ATMO_TUNING.cloudShadeMix),
+  );
+  assert.doesNotMatch(defaultFrag, /#define \w+ (undefined|NaN)\b/);
+  assert.equal(
+    skyFragOf({ ...WORLD_ATMO_TUNING, cloudShadeMix: 0.31 }).match(shadeDefine)?.[1],
+    '0.31',
+  );
+  assert.equal(
+    skyFragOf({ ...WORLD_ATMO_TUNING, cloudShadeMix: 0 }).match(shadeDefine)?.[1],
+    '0.0',
+  );
 };
 
 const verifyDisableAtmosphereOpt = async (exportsObj: Record<string, unknown>): Promise<void> => {

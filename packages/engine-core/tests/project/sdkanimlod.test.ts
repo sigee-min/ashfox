@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
+import { ANIM_CULL_DISTANCE, DEFAULT_LOD_DISTANCES } from '../../../../library/sdk/spec/runtime';
 import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
 import { gameWireFixture } from '../support/gamewire';
 
@@ -14,11 +15,18 @@ const MANIFEST: SdkManifestInput = {
 };
 
 const runAnimLodChecks = async (): Promise<void> => {
+  assert.equal(ANIM_CULL_DISTANCE, 80);
+  assert.deepEqual([...DEFAULT_LOD_DISTANCES], [0, 18, 45]);
   const source = generateRuntimeSdk('three', MANIFEST)[0]!.content;
-  assert.match(source, /ANIM_CULL_DISTANCE = 80/);
+  assert.match(source, /export const ANIM_CULL_DISTANCE = 80;/);
   assert.match(
     source,
-    /DEFAULT_LOD_DISTANCES: readonly \[number, number, number\] = \[0, 18, 45\]/,
+    /export const DEFAULT_LOD_DISTANCES: readonly \[number, number, number\] = Object\.freeze\(\[0, 18, 45\]\);/,
+  );
+  assert.equal(
+    source.match(/\bconst DEFAULT_LOD_DISTANCES\b/g)?.length,
+    1,
+    'three keeps one canonical DEFAULT_LOD_DISTANCES',
   );
 
   const js = ts.transpileModule(source, {

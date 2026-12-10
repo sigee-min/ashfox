@@ -9,14 +9,12 @@ import {
   WORLD_WATER_TUNING,
 } from '../../src/exports/worldSdk';
 import {
-  SDK_DEFAULT_ATMO_TUNING,
-  SDK_DEFAULT_WATER_TUNING,
-} from '../../../../library/sdk/three/v185/tuning';
-import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/v185/worldAtmo';
-import { createAshfoxWorldPost } from '../../../../library/sdk/three/v185/worldPost';
-import { buildChunkLodGroup } from '../../../../library/sdk/three/v185/worldQuery';
-import { createAshfoxPlanarWaterController } from '../../../../library/sdk/three/v185/worldWaterPlanar';
-import { mountAshfoxWorldWater as mountWorldWater } from '../../../../library/sdk/three/v185/worldWaterMount';
+  buildChunkLodGroup,
+  createAshfoxPlanarWaterController,
+  createAshfoxWorldAtmosphere,
+  createAshfoxWorldPost,
+  mountAshfoxWorldWater as mountWorldWater,
+} from '../../../../library/sdk/three/adapters/v185';
 import { createLodController } from '../../../render-core/src/lodController';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
@@ -24,17 +22,13 @@ import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 const assertTuningAndZeroComposer = (): void => {
-  assert.equal(SDK_DEFAULT_ATMO_TUNING.csmCascades, 2);
-  assert.equal(SDK_DEFAULT_ATMO_TUNING.csmShadowMapSize, 1024);
-  assert.equal(SDK_DEFAULT_ATMO_TUNING.csmMaxFar, 145);
-  assert.equal(SDK_DEFAULT_WATER_TUNING.reflMaxResolutionPx, 512);
   assert.equal(WORLD_ATMO_TUNING.csmCascades, 2);
   assert.equal(WORLD_ATMO_TUNING.csmShadowMapSize, 1024);
   assert.equal(WORLD_ATMO_TUNING.csmMaxFar, 145);
   assert.equal(WORLD_WATER_TUNING.reflMaxResolutionPx, 512);
 
   const worldPostSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'library/sdk/three/v185/worldPost.ts'),
+    path.join(REPO_ROOT, 'library/sdk/three/core/worldPost.ts'),
     'utf8',
   );
   for (const banned of [

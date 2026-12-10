@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LifeCast, LifeWalker } from '../../../../../library/sdk/three/v185/worldLifeCast';
+import { LifeCast, LifeWalker } from '../../../../../library/sdk/three/adapters/v185';
 
 const SIDE = 96;
 

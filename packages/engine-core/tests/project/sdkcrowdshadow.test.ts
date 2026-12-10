@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createCrowdGroup } from '../../../../library/sdk/three/v185/crowd';
-import type { AshfoxCrowdMeta } from '../../../../library/sdk/three/v185/types';
-import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/v185/worldAtmo';
+import {
+  type AshfoxCrowdMeta,
+  createAshfoxWorldAtmosphere,
+  createCrowdGroup,
+} from '../../../../library/sdk/three/adapters/v185';
 
 // BAT crowd shadow casters, authored/aerial shader-hook chaining, bounded per-instance
 // tinting and leak-free disposal for createCrowdGroup.

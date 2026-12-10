@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import {
   createWorldLifeController,
   type AshfoxWorldLifeMeta,
-} from '../../../../library/sdk/three/v185/worldLife';
+} from '../../../../library/sdk/three/adapters/v185';
 import { TAXI_YELLOW_COLOR } from '../../src/compiler/world/village';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';

@@ -1,22 +1,20 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { ASHFOX_REFL_DETAIL_LAYER, ASHFOX_WATER_COMPOSITE_LAYER } from '../../src/exports/worldSdk';
-import { createAshfoxWorldPost as createWorldPost } from '../../../../library/sdk/three/v185/worldPost';
-import { mountAshfoxWorldWater as mountWorldWater } from '../../../../library/sdk/three/v185/worldWaterMount';
-import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 import {
+  ASHFOX_POM_ENABLE_UNIFORM,
+  bindWorldRootPom,
   buildWaterElevationGrid,
   createAshfoxPlanarWaterController,
-  resolveCameraWaterSample,
-} from '../../../../library/sdk/three/v185/worldWaterPlanar';
-import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/v185/worldAtmo';
-import * as worldFloraMod from '../../../../library/sdk/three/v185/worldFlora';
-import { ASHFOX_POM_ENABLE_UNIFORM } from '../../../../library/sdk/three/v185/worldWaterMath';
-import {
-  bindWorldRootPom,
+  createAshfoxWorldAtmosphere,
+  createAshfoxWorldPost as createWorldPost,
+  deduplicateWorldMaterials,
   injectAshfoxTerrainArrayShader,
+  mountAshfoxWorldWater as mountWorldWater,
   resolveAshfoxTerrainArray,
-} from '../../../../library/sdk/three/v185/worldWaterPom';
+  resolveCameraWaterSample,
+} from '../../../../library/sdk/three/adapters/v185';
+import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 const createMockBlitGl = (blitCalls: { mask: number; filter: number }[]) => ({
@@ -344,8 +342,8 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
       new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatB),
       new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), sMatD),
     );
-    worldFloraMod.deduplicateWorldMaterials(g1, structRoot);
-    worldFloraMod.deduplicateWorldMaterials(g2, structRoot);
+    deduplicateWorldMaterials(g1, structRoot);
+    deduplicateWorldMaterials(g2, structRoot);
     assert.notEqual(
       (g1.children[0] as THREE.Mesh).material,
       (g2.children[0] as THREE.Mesh).material,
@@ -379,7 +377,7 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
     );
     [u0!, u1!].forEach((u) => {
       bindWorldRootPom(u, loaded.scene);
-      worldFloraMod.deduplicateWorldMaterials(u, loaded.scene);
+      deduplicateWorldMaterials(u, loaded.scene);
     });
     const m0 = (u0!.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
     const m1 = (u1!.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;

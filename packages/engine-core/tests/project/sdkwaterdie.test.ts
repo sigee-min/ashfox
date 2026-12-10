@@ -184,11 +184,11 @@ const run = async (): Promise<void> => {
   // Equirectangular envMap gating across Three SDK source & render-core (no viewer privilege)
   const repoRoot = path.resolve(__dirname, '../../../..');
   const threeWaterSrc = fs.readFileSync(
-    path.join(repoRoot, 'library/sdk/three/v185/worldWater.ts'),
+    path.join(repoRoot, 'library/sdk/three/core/worldWater.ts'),
     'utf8',
   );
   const sdkWaterMountSrc = fs.readFileSync(
-    path.join(repoRoot, 'library/sdk/three/v185/worldWaterMount.ts'),
+    path.join(repoRoot, 'library/sdk/three/core/worldWaterMount.ts'),
     'utf8',
   );
   assert.match(threeWaterSrc, /THREE\.EquirectangularReflectionMapping/);

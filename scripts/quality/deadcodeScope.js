@@ -105,7 +105,7 @@ const isAmbientDeclarationUsed = (text, importSpecs) => {
  */
 const orphanDeclarationFiles = ({
   repoRoot,
-  scopeRoots = ['packages', 'library/sdk/three/v185', 'apps', 'scripts'],
+  scopeRoots = ['packages', 'library/sdk/three', 'apps', 'scripts'],
   declaredTypes = packageTypeTargets(repoRoot),
   importSpecs = collectRepoImportSpecifiers(repoRoot, scopeRoots),
 }) => {

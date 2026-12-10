@@ -2,10 +2,12 @@ import * as THREE from 'three';
 
 import type { StructureProduct } from '@ashfox/engine-core';
 import { reviveTransportBytes } from '@ashfox/internal-contracts';
-import { computeRenderedSceneBounds } from '../../../library/sdk/three/v185/bounds';
+import {
+  computeRenderedSceneBounds,
+  prepareAshfoxTemplate,
+} from '../../../library/sdk/three/adapters/v185';
 import { createObservationDiorama } from './diorama';
 import { disposeGlbTree, parseGlbBytes } from './glbLoad';
-import { prepareAshfoxTemplate } from '../../../library/sdk/three/v185/glbPrepare';
 import { appendWarmPointLights } from './structStage';
 import { isThreeMesh, isThreeStandardMaterial } from './threeGuards';
 

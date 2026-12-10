@@ -12,6 +12,7 @@ import {
   fixtureLines,
   formatReport,
   mergeTimings,
+  overlayTimings,
   readShardTimings,
   runBudget,
   unitBlockMs,
@@ -271,6 +272,66 @@ try {
     [fromDir.status, fromDir.stdout, fromDir.stderr],
   );
   assert.equal(cli(nested[0]).status, 0);
+
+  // Overlay: valid cached telemetry overrides matching test files, preserves tracked entries
+  // missing from restore, ignores invalid telemetry values, and keeps absent units missing.
+  const tracked = {
+    version: 1,
+    suites: {
+      'engine-core': { 'a.test.ts': 100, 'b.test.ts': 200 },
+      cli: { 'c.test.ts': 300 },
+    },
+  };
+  const telemetry = {
+    version: 1,
+    suites: {
+      'engine-core': {
+        'a.test.ts': 450,
+        'bad-neg.test.ts': -1,
+        'bad-nan.test.ts': Number.NaN,
+        'bad-str.test.ts': '999',
+        'deleted.test.ts': 50,
+      },
+    },
+  };
+  const live = new Set(['a.test.ts', 'b.test.ts', 'c.test.ts', 'bad-neg.test.ts']);
+  const overlaid = overlayTimings(tracked, telemetry, (unit) => live.has(unit));
+  assert.deepEqual(overlaid, {
+    version: 1,
+    suites: {
+      'engine-core': { 'a.test.ts': 450, 'b.test.ts': 200 },
+      cli: { 'c.test.ts': 300 },
+    },
+  });
+  // Missing or corrupt telemetry falls back to tracked seeds without inventing missing units.
+  assert.deepEqual(
+    overlayTimings(tracked, null, (unit) => live.has(unit)),
+    tracked,
+  );
+  assert.deepEqual(
+    overlayTimings(tracked, { version: 2, suites: { 'engine-core': { 'a.test.ts': 999 } } }, (u) =>
+      live.has(u),
+    ),
+    tracked,
+  );
+  assert.equal('unmeasured.test.ts' in overlaid.suites['engine-core'], false);
+
+  // CLI overlay writes to --out without mutating tracked config/ci-test-timings.json.
+  const overlayOut = path.join(dir, 'overlaid.json');
+  const overlayRes = spawnSync(
+    process.execPath,
+    [
+      path.join(import.meta.dirname, 'ciTimings.mjs'),
+      'overlay',
+      path.join(dir, 'missing-telemetry.json'),
+      '--out',
+      overlayOut,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(overlayRes.status, 0, overlayRes.stderr);
+  assert.match(overlayRes.stdout, /tracked seeds only/);
+  assert.deepEqual(readTimingManifest(overlayOut), readTimingManifest());
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

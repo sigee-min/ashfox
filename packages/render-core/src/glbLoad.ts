@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { registerSharedTextures } from '../../../library/sdk/three/v185/assets';
-import { getWorldLighting } from '../../../library/sdk/three/v185/worldLights';
+import { getWorldLighting, registerSharedTextures } from '../../../library/sdk/three/adapters/v185';
 import { isThreeInstancedMesh, isThreeTexture } from './threeGuards';
 
 type MeshoptDecoderType = Parameters<GLTFLoader['setMeshoptDecoder']>[0] & {
@@ -49,9 +48,12 @@ export const parseGlbBytes = async (bytes: Uint8Array): Promise<GLTF> => {
   const g = globalThis as { self?: typeof globalThis };
   if (!g.self) g.self = globalThis;
   await meshoptDecoder?.ready;
-  const exact = new Uint8Array(bytes.byteLength);
-  exact.set(bytes);
-  return createAshfoxGltfLoader().parseAsync(exact.buffer, '');
+  const { buffer, byteOffset, byteLength } = bytes;
+  const exact =
+    buffer instanceof ArrayBuffer && byteOffset === 0 && byteLength === buffer.byteLength
+      ? buffer
+      : new Uint8Array(bytes).buffer;
+  return createAshfoxGltfLoader().parseAsync(exact, '');
 };
 
 /** Snapshots rest transforms for every non-overlay node under `root`. */

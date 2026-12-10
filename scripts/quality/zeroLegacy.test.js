@@ -40,7 +40,7 @@ try {
   );
   writeFile(
     fixture,
-    'library/sdk/three/v185/worldAtmoMath.ts',
+    'library/sdk/three/core/worldAtmoMath.ts',
     'export const clamp01 = (v: number) => Math.max(0, Math.min(1, v));\n',
   );
   writeFile(
@@ -60,7 +60,7 @@ try {
   );
   writeFile(
     fixture,
-    'library/sdk/three/v185/worldPost.ts',
+    'library/sdk/three/core/worldPost.ts',
     'export function createAshfoxWorldPost() { return {}; }\n',
   );
   writeFile(
@@ -254,7 +254,7 @@ try {
   writeFile(fixture, 'skills/ashfox/SKILL.md', 'Legacy `MSFT_lod` and `world_foliage_mask`.\n');
   writeFile(
     fixture,
-    'library/sdk/three/v185/worldPost.ts',
+    'library/sdk/three/core/worldPost.ts',
     'export const post = new EffectComposer(renderer);\n',
   );
   writeFile(
@@ -349,12 +349,12 @@ try {
     'scripts/quality/dupWalker.js',
     'const sourceFiles = () => [];\nconst escapeHtml = (v) => String(v);\n',
   );
-  writeFile(fixture, 'library/sdk/three/v185/dupMath.ts', 'const clamp01 = (v: number) => v;\n');
+  writeFile(fixture, 'library/sdk/three/core/dupMath.ts', 'const clamp01 = (v: number) => v;\n');
   assert.deepStrictEqual(
     duplicateUtilityViolations(fixture).map((v) => `${v.file}:${v.line}:${v.name}`),
     [
       'apps/cli/src/dup.ts:1:compareText',
-      'library/sdk/three/v185/dupMath.ts:1:clamp01',
+      'library/sdk/three/core/dupMath.ts:1:clamp01',
       'packages/engine-core/src/export/dup.ts:1:clamp01',
       'packages/engine-core/src/export/dup.ts:2:fnv1a32',
       'packages/engine-core/src/export/dup.ts:3:mulberry32',

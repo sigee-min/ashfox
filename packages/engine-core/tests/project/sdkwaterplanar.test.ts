@@ -17,8 +17,10 @@ import {
   computeUnderwaterBlend,
   patchThreeTerrainArrayShaderSource,
 } from '../../src/exports/worldSdk';
-import { mountAshfoxWorldWater as mountWorldWater } from '../../../../library/sdk/three/v185/worldWaterMount';
-import { bindWorldRootPom } from '../../../../library/sdk/three/v185/worldWaterPom';
+import {
+  bindWorldRootPom,
+  mountAshfoxWorldWater as mountWorldWater,
+} from '../../../../library/sdk/three/adapters/v185';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -138,8 +140,8 @@ const run = async (): Promise<void> => {
   assert.match(WORLD_WATER_VERTEX_GLSL, /uReflMatrix/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /uPlanarReflMap/);
   assert.match(threeTs, /ASHFOX_REFL_DETAIL_LAYER = 1/);
-  assert.match(threeTs, /"reflMaxFarM":\s*220/);
-  assert.match(threeTs, /"reflMaxResolutionPx":\s*512/);
+  assert.match(threeTs, /reflMaxFarM:\s*220/);
+  assert.match(threeTs, /reflMaxResolutionPx:\s*512/);
   assert.match(threeTs, /ASHFOX_POM_ENABLE_UNIFORM/);
   assert.match(threeTs, /Math\.min\(pCam\.far,\s*tuning\.reflMaxFarM\)/);
   assert.match(threeTs, /waterTuning\.reflMaxResolutionPx\s*\/\s*Math\.max/);

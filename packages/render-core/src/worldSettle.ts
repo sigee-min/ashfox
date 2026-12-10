@@ -1,16 +1,14 @@
 import type { WorldProduct } from '@ashfox/engine-core';
 import * as THREE from 'three';
-import { resolveRelUrl } from '../../../library/sdk/three/v185/helpers';
 import {
+  type AshfoxWorldLightEnclosure,
+  type AshfoxWorldNightLight,
+  bindWorldRootPom,
   deduplicateWorldMaterials,
+  getWorldLighting,
   initPartTextures,
-} from '../../../library/sdk/three/v185/worldFlora';
-import { getWorldLighting } from '../../../library/sdk/three/v185/worldLights';
-import type {
-  AshfoxWorldLightEnclosure,
-  AshfoxWorldNightLight,
-} from '../../../library/sdk/three/v185/worldTypes';
-import { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom';
+  resolveRelUrl,
+} from '../../../library/sdk/three/adapters/v185';
 
 const INTERIOR_PROP_CULL_M = 64;
 

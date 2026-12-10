@@ -133,3 +133,30 @@ export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   fallbackSunAzimuthDeg: 210,
   fallbackSunElevationDeg: 52,
 });
+
+/** Cinematic grade/bloom pass parameters every engine derives from {@link WORLD_ATMO_TUNING}. */
+export interface WorldGradeShaderSpec {
+  readonly name: string;
+  readonly vibrance: number;
+  readonly contrast: number;
+  readonly shadowTint: string;
+  readonly highlightTint: string;
+  readonly vignette: number;
+  readonly bloomStrength: number;
+  readonly bloomRadius: number;
+  readonly bloomThreshold: number;
+  readonly acesExposure: number;
+}
+
+export const WORLD_GRADE_SHADER_SPEC: WorldGradeShaderSpec = Object.freeze({
+  name: 'AshfoxWorldGradeShader',
+  vibrance: WORLD_ATMO_TUNING.gradeVibrance,
+  contrast: WORLD_ATMO_TUNING.gradeContrast,
+  shadowTint: WORLD_ATMO_TUNING.gradeShadowTint,
+  highlightTint: WORLD_ATMO_TUNING.gradeHighlightTint,
+  vignette: WORLD_ATMO_TUNING.gradeVignette,
+  bloomStrength: WORLD_ATMO_TUNING.bloomStrength,
+  bloomRadius: WORLD_ATMO_TUNING.bloomRadius,
+  bloomThreshold: WORLD_ATMO_TUNING.bloomThreshold,
+  acesExposure: WORLD_ATMO_TUNING.acesExposure,
+});

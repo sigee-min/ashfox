@@ -175,4 +175,55 @@ const createSourceReader = () => {
   return reader;
 };
 
-module.exports = Object.freeze({ IDENT, createSourceReader, stripComments });
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** `source` plus identifiers bound to it (or typed with `specType`) in `code`. */
+const sourceAliases = (code, source, specType) => {
+  const aliases = new Set([source]);
+  const src = escapeRegExp(source);
+  const aliasDecl = new RegExp(
+    `(?<![A-Za-z0-9_$.])(${IDENT})(?:\\s*:\\s*[^=,;)]+)?\\s*=\\s*(?:[^;,\\n)]*\\?\\?\\s*)?${src}(?![A-Za-z0-9_$]|\\s*\\.)`,
+    'g',
+  );
+  for (const match of code.matchAll(aliasDecl)) aliases.add(match[1]);
+  if (specType) {
+    const typed = new RegExp(
+      `(?<![A-Za-z0-9_$.])(${IDENT})\\s*\\??\\s*:\\s*(?:Readonly<\\s*)?(?:Partial<\\s*)?${escapeRegExp(specType)}\\b`,
+      'g',
+    );
+    for (const match of code.matchAll(typed)) aliases.add(match[1]);
+  }
+  return aliases;
+};
+
+const addAliasKeyAccesses = (code, aliases, bound) => {
+  for (const alias of aliases) {
+    const access = new RegExp(
+      `(?<![A-Za-z0-9_$.])${escapeRegExp(alias)}\\s*\\.\\s*(${IDENT})`,
+      'g',
+    );
+    for (const match of code.matchAll(access)) bound.add(match[1]);
+  }
+};
+
+const addDerivedSpecKeys = (root, libraryCode, specFile, source, bound) => {
+  const abs = specFile ? path.join(root, specFile) : '';
+  if (!abs || !fs.existsSync(abs)) return;
+  const derivedRe =
+    /export const ([A-Z0-9_]+)(?:\s*:[^=]+)?\s*=\s*Object\.freeze\(\{([\s\S]*?)\}\);/g;
+  const accRe = new RegExp(`\\b${escapeRegExp(source)}\\s*\\.\\s*(${IDENT})`, 'g');
+  for (const m of fs.readFileSync(abs, 'utf8').matchAll(derivedRe)) {
+    if (m[1] === source || !new RegExp(`\\b${m[1]}\\b`).test(libraryCode)) continue;
+    for (const k of m[2].matchAll(accRe)) bound.add(k[1]);
+  }
+};
+
+module.exports = Object.freeze({
+  IDENT,
+  addAliasKeyAccesses,
+  addDerivedSpecKeys,
+  createSourceReader,
+  escapeRegExp,
+  sourceAliases,
+  stripComments,
+});

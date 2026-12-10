@@ -29,7 +29,15 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { IDENT, createSourceReader, stripComments } = require('./sdkParitySources');
+const {
+  IDENT,
+  addAliasKeyAccesses,
+  addDerivedSpecKeys,
+  createSourceReader,
+  escapeRegExp,
+  sourceAliases,
+  stripComments,
+} = require('./sdkParitySources');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -74,40 +82,51 @@ const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
  * silently dropping the file from byte-parity enforcement.
  */
 const REQUIRED_SHADER_BLOCKS = Object.freeze({
-  'library/sdk/three/v185/shaders/worldSky.frag.glsl': ['noise', 'sky'],
+  'library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl': ['noise', 'sky'],
   'library/sdk/godot/v4/shaders/ashfox_world_sky.gdshader': ['noise', 'sky'],
   'library/sdk/unity/v6/shaders/AshfoxWorldSky.shader': ['noise', 'sky'],
-  'library/sdk/three/v185/shaders/worldPom.glsl': ['terrainPom'],
-  'library/sdk/three/v185/shaders/worldAerial.glsl': ['aerial'],
+  'library/sdk/three/adapters/v185/shaders/worldPom.glsl': ['terrainPom'],
+  'library/sdk/three/adapters/v185/shaders/worldAerial.glsl': ['aerial'],
   'library/sdk/godot/v4/shaders/ashfox_terrain_arr.gdshader': ['terrainPom', 'aerial'],
   'library/sdk/unity/v6/shaders/AshfoxWorldTerrainArray.shader': ['terrainPom', 'aerial'],
-  'library/sdk/three/v185/shaders/worldWater.frag.glsl': ['noise', 'waterOptics'],
+  'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl': ['noise', 'waterOptics'],
   'library/sdk/godot/v4/shaders/ashfox_world_water.gdshader': ['noise', 'waterOptics'],
   'library/sdk/unity/v6/shaders/AshfoxWorldWater.shader': ['noise', 'waterOptics'],
 });
 
 const loadTs = (file) => require(path.join(REPO_ROOT, file));
 
+const keySpec = (source, specType, specFile, obj) => ({
+  kind: 'key',
+  source,
+  specType,
+  specFile,
+  symbols: Object.keys(obj),
+});
+
 const loadSpecContract = () => {
   const { WORLD_ATMO_TUNING } = loadTs('library/sdk/spec/atmo.ts');
   const { WORLD_WATER_TUNING } = loadTs('library/sdk/spec/water.ts');
   const { WETNESS_TUNING, WETNESS_UNIFORMS } = loadTs('library/sdk/spec/wetness.ts');
   return {
-    atmo: {
-      kind: 'key',
-      source: 'WORLD_ATMO_TUNING',
-      symbols: Object.keys(WORLD_ATMO_TUNING),
-    },
-    water: {
-      kind: 'key',
-      source: 'WORLD_WATER_TUNING',
-      symbols: Object.keys(WORLD_WATER_TUNING),
-    },
-    wetness: {
-      kind: 'key',
-      source: 'WETNESS_TUNING',
-      symbols: Object.keys(WETNESS_TUNING),
-    },
+    atmo: keySpec(
+      'WORLD_ATMO_TUNING',
+      'AtmoTuningSpec',
+      'library/sdk/spec/atmo.ts',
+      WORLD_ATMO_TUNING,
+    ),
+    water: keySpec(
+      'WORLD_WATER_TUNING',
+      'WaterTuningSpec',
+      'library/sdk/spec/water.ts',
+      WORLD_WATER_TUNING,
+    ),
+    wetness: keySpec(
+      'WETNESS_TUNING',
+      'WetnessTuningSpec',
+      'library/sdk/spec/wetness.ts',
+      WETNESS_TUNING,
+    ),
     wetnessUniforms: {
       kind: 'uniform',
       source: 'WETNESS_UNIFORMS',
@@ -199,6 +218,7 @@ const engineSources = (root, engine, read) => {
     return {
       text: views.map((view) => view.text).join('\n'),
       code: views.map((view) => view.code).join('\n'),
+      codes: views.map((view) => view.code),
       shader: shaderText.map((view) => view.text).join('\n'),
     };
   };
@@ -207,8 +227,6 @@ const engineSources = (root, engine, read) => {
     library: corpus(`library/sdk/${engine}`),
   };
 };
-
-const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Top-level keys of the object literal assigned to `name` in `code`. */
 const objectLiteralKeys = (code, name) => {
@@ -243,30 +261,19 @@ const objectLiteralKeys = (code, name) => {
  * the `code` views are searched, so string literals that merely spell a
  * binding (`"WETNESS_TUNING.puddleThreshold"`) never count.
  */
-/** `source` plus every identifier assigned from it in generator `code`. */
-const sourceAliases = (code, source) => {
-  const aliases = new Set([source]);
-  const aliasDecl = new RegExp(
-    `(?<![A-Za-z0-9_$.])(${IDENT})\\s*(?::\\s*${IDENT}\\s*)?=\\s*${escapeRegExp(source)}(?![A-Za-z0-9_$]|\\s*\\.)`,
-    'g',
-  );
-  for (const match of code.matchAll(aliasDecl)) aliases.add(match[1]);
-  return aliases;
-};
-
-const boundTuningKeys = (sources, source) => {
+const boundTuningKeys = (sources, { source, specType, specFile }, root) => {
   const generators = sources.generators.code;
   const library = sources.library.code;
   const bound = new Set();
-  const src = escapeRegExp(source);
-  for (const alias of sourceAliases(generators, source)) {
-    const access = new RegExp(
-      `(?<![A-Za-z0-9_$.])${escapeRegExp(alias)}\\s*\\.\\s*(${IDENT})`,
-      'g',
-    );
-    for (const match of generators.matchAll(access)) bound.add(match[1]);
+  addAliasKeyAccesses(generators, sourceAliases(generators, source), bound);
+  for (const code of sources.library.codes) {
+    addAliasKeyAccesses(code, sourceAliases(code, source, specType), bound);
   }
-  const projection = new RegExp(`\\bpickKnownKeys\\s*\\(\\s*${src}\\s*,\\s*(${IDENT})\\s*\\)`, 'g');
+  addDerivedSpecKeys(root, library, specFile, source, bound);
+  const projection = new RegExp(
+    `\\bpickKnownKeys\\s*\\(\\s*${escapeRegExp(source)}\\s*,\\s*(${IDENT})\\s*\\)`,
+    'g',
+  );
   for (const match of generators.matchAll(projection)) {
     for (const key of objectLiteralKeys(library, match[1])) bound.add(key);
   }
@@ -406,9 +413,10 @@ const checkSpecContract = ({ root, contract, adoption, read }) => {
       ...engineSources(root, engine, read),
       emitted: output.emitted[engine],
     };
-    for (const [group, { kind, source, symbols }] of Object.entries(contract)) {
+    for (const [group, entry] of Object.entries(contract)) {
+      const { kind, symbols } = entry;
       const staged = pendingSet(adoption, engine, group);
-      const keys = kind === 'key' ? boundTuningKeys(sources, source) : null;
+      const keys = kind === 'key' ? boundTuningKeys(sources, entry, root) : null;
       for (const symbol of symbols) {
         const present = keys ? keys.has(symbol) : uniformBound(sources, symbol);
         if (present && staged.has(symbol)) {

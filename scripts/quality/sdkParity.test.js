@@ -49,7 +49,8 @@ const makeFixture = () => {
     'export const generateRuntimeSdk = (_target: string) => [];\n',
   );
   for (const engine of ['three', 'godot', 'unity']) {
-    writeFile(root, `packages/engine-core/src/sdk/${engine}/tuning.ts`, ATMO_GENERATOR);
+    const tuningFile = engine === 'three' ? 'index.ts' : 'tuning.ts';
+    writeFile(root, `packages/engine-core/src/sdk/${engine}/${tuningFile}`, ATMO_GENERATOR);
     writeFile(root, `library/sdk/${engine}/runtime.txt`, 'ignored');
   }
   writeFile(
@@ -194,7 +195,7 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   const root = makeFixture();
   writeFile(
     root,
-    'packages/engine-core/src/sdk/three/tuning.ts',
+    'packages/engine-core/src/sdk/three/index.ts',
     [
       'const A = WORLD_ATMO_TUNING;',
       'A.skyRadius; // A.cloudCoverage',
@@ -224,7 +225,7 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   // uniform binding form are recognised.
   writeFile(
     root,
-    'packages/engine-core/src/sdk/three/tuning.ts',
+    'packages/engine-core/src/sdk/three/index.ts',
     'const build = (atmo: Spec = WORLD_ATMO_TUNING) => atmo.skyRadius;\n' +
       'const t = pickKnownKeys(WORLD_ATMO_TUNING, SDK_DEFAULT_ATMO);\n',
   );

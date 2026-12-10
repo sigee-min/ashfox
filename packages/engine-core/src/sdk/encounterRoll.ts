@@ -1,13 +1,9 @@
+import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../../../../library/sdk/spec/runtime';
 /**
  * The one deterministic world encounter roll. The reference below and the Three.js, Godot and
  * Unity SDK helpers all draw from the same xorshift32 stream in the same order (entry, count,
  * spawn point) with the same count rule; the SDK texts interpolate these constants.
  */
-
-/** Seed mix XORed into the caller's seed; also the state used when the mix yields 0. */
-export const ENCOUNTER_SEED_MIX = 0x9e3779b9;
-/** xorshift32 shift triple `(a, b, c)`: `s ^= s << a; s ^= s >>> b; s ^= s << c`. */
-export const ENCOUNTER_XORSHIFT = [13, 17, 5] as const;
 
 interface EncounterRollEntry {
   readonly model: string;

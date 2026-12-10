@@ -10,8 +10,8 @@ import { loadGlbFromCache } from '../../packages/render-core/src/glbCache.ts';
 import { createThumbnailController } from './viewer/thumbs.js';
 import { createViewportHost } from './viewer/viewportHost.js';
 import { loadWorldFromManifestUrl } from '../../packages/render-core/src/worldLoader.ts';
-import { createWorldLifeController } from '../../library/sdk/three/v185/worldLife.ts';
-import { mountAshfoxWorldWater } from '../../library/sdk/three/v185/worldWaterMount.ts';
+import { createWorldLifeController } from '../../library/sdk/three/adapters/v185/index.ts';
+import { mountAshfoxWorldWater } from '../../library/sdk/three/adapters/v185/index.ts';
 
 const isWorldManifestUrl = (url) =>
   typeof url === 'string' && url.split('?')[0].endsWith('.world.json');
