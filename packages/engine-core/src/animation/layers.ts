@@ -3,6 +3,7 @@ import type {
   ClipSpec,
   CueEvent,
   FootLockWindow,
+  IkLimbSpec,
   JointTrack,
   LayerSpec,
   MotionPose,
@@ -32,11 +33,23 @@ interface PreparedClipEvaluator {
   readonly clip: ClipSpec;
   readonly jointsById: ReadonlyMap<string, RigJoint>;
   readonly posesById: ReadonlyMap<string, MotionPose>;
-  readonly layers: readonly PreparedLayer[];
-  readonly gaitContacts: Readonly<Record<string, readonly FootLockWindow[]>>;
-  readonly gaitFootTargets: Readonly<Record<string, readonly FootTargetSample[]>>;
+  readonly layers: readonly PreparedStackLayer[];
   readonly gaitCues: readonly CueEvent[];
 }
+
+interface PreparedStackLayer extends PreparedLayer {
+  readonly weight: number;
+  readonly gait: ReturnType<typeof compileGait> | null;
+}
+
+export type LimbConstraint =
+  | { readonly kind: 'explicit'; readonly windows: readonly FootLockWindow[] }
+  | {
+      readonly kind: 'gait';
+      readonly weight: number;
+      readonly windows: readonly FootLockWindow[];
+      readonly targets: readonly FootTargetSample[];
+    };
 
 const buildTrackMap = (tracks: readonly JointTrack[]): Map<string, JointTrack> => {
   const map = new Map<string, JointTrack>();
@@ -103,28 +116,33 @@ const collectTouched = (
   return touched;
 };
 
+const addGaitTracks = (
+  map: Map<string, JointTrack>,
+  gait: NonNullable<PreparedStackLayer['gait']>,
+): void => {
+  for (const t of gait.tracks) {
+    const key = trackKey(t.jointId, t.property);
+    if (!map.has(key)) map.set(key, t);
+  }
+};
+
 /** Pre-compile gait tracks, pose lookup, and layer track indexes once for fast 120Hz sampling. */
 export const prepareLayerEvaluator = (clip: ClipSpec): PreparedClipEvaluator => {
   const jointsById = new Map(clip.rig.joints.map((j) => [j.id, j]));
   const posesById = new Map((clip.poses ?? []).map((p) => [p.id, p]));
-  let gaitContacts: Readonly<Record<string, readonly FootLockWindow[]>> = {};
-  let gaitFootTargets: Readonly<Record<string, readonly FootTargetSample[]>> = {};
   const gaitCues: CueEvent[] = [];
 
-  const layers: PreparedLayer[] = clip.layers.map((layer) => {
+  const layers: PreparedStackLayer[] = clip.layers.map((layer) => {
     const map = buildTrackMap(layer.tracks ?? []);
-    if (layer.gait) {
-      const gait = compileGait(layer.gait, clip.duration, clip.fps);
-      for (const t of gait.tracks) {
-        const key = trackKey(t.jointId, t.property);
-        if (!map.has(key)) map.set(key, t);
-      }
-      gaitContacts = { ...gaitContacts, ...gait.footContacts };
-      gaitFootTargets = { ...gaitFootTargets, ...gait.footTargets };
+    const gait = layer.gait ? compileGait(layer.gait, clip.duration, clip.fps) : null;
+    if (gait) {
+      addGaitTracks(map, gait);
       gaitCues.push(...gait.cues);
     }
     return {
       spec: layer,
+      weight: Math.max(0, Math.min(1, layer.weight ?? 1)),
+      gait,
       tracksByKey: map,
       maskSet: layer.mask ? new Set(layer.mask) : null,
       touched: collectTouched(layer, map, clip.rig.joints, posesById),
@@ -136,11 +154,39 @@ export const prepareLayerEvaluator = (clip: ClipSpec): PreparedClipEvaluator => 
     jointsById,
     posesById,
     layers,
-    gaitContacts,
-    gaitFootTargets,
     gaitCues,
   };
 };
+
+/** A limb constraint owns both chain rotations, so a mask must include both joints.
+ * Explicit IK runs first; gait constraints then blend the current rotation toward their
+ * own solve in declaration order. Constraints are absolute goals even on additive layers
+ * (the synthesized joint tracks still use the declared blend mode).
+ */
+export const resolveLimbConstraints = (
+  ctx: PreparedClipEvaluator,
+  limb: IkLimbSpec,
+): readonly LimbConstraint[] => {
+  // Presence (including []) is the independent explicit IK opt-in; omission supplies
+  // only limb geometry for gait constraints, never implicit ground correction.
+  const constraints: LimbConstraint[] =
+    limb.footLockWindows === undefined ? [] : [{ kind: 'explicit', windows: limb.footLockWindows }];
+  for (const layer of ctx.layers) {
+    if (!layer.gait || layer.weight === 0) continue;
+    const targets = layer.gait.footTargets[limb.id];
+    if (!targets || !limb.chain.every((id) => includesJoint(layer, id))) continue;
+    constraints.push({
+      kind: 'gait',
+      weight: layer.weight,
+      windows: layer.gait.footContacts[limb.id]!,
+      targets,
+    });
+  }
+  return constraints;
+};
+
+const includesJoint = (layer: PreparedLayer, id: string): boolean =>
+  layer.maskSet === null || layer.maskSet.has(id);
 
 const sampleLayerJointRaw = (
   ctx: PreparedClipEvaluator,
@@ -186,13 +232,13 @@ interface JointAcc {
 
 const accumulateJointLayer = (
   ctx: PreparedClipEvaluator,
-  layer: PreparedLayer,
+  layer: PreparedStackLayer,
   joint: RigJoint,
   time: number,
   acc: JointAcc,
 ): void => {
-  if (layer.maskSet && !layer.maskSet.has(joint.id)) return;
-  const w = Math.max(0, Math.min(1, layer.spec.weight ?? 1));
+  if (layer.weight === 0 || !includesJoint(layer, joint.id)) return;
+  const w = layer.weight;
   const s = sampleLayerJointRaw(ctx, layer, joint, time);
   if (layer.spec.mode === 'additive') {
     acc.addPos = add3(acc.addPos, [s.position[0] * w, s.position[1] * w, s.position[2] * w]);

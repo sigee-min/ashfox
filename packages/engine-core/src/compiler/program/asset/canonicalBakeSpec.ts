@@ -137,8 +137,8 @@ const buildJointSpec = (
   };
 };
 
-/** Limbs a motion opts into: its own `ik <limb>` blocks plus the feet its gait layers drive. */
-const optedInLimbs = (motion: InstantiatedMotion): ReadonlySet<string> => {
+/** Candidate geometry only; the prepared layer stack decides which gait constraints are active. */
+const candidateLimbs = (motion: InstantiatedMotion): ReadonlySet<string> => {
   const ids = new Set((motion.iks ?? []).map((ik) => ik.limb));
   for (const layer of motion.layers ?? []) {
     if (!layer.gait) continue;
@@ -152,7 +152,7 @@ const optedInLimbs = (motion: InstantiatedMotion): ReadonlySet<string> => {
 
 const buildIkLimbSpec = (
   ik: NonNullable<InstantiatedAssetIr['ikLimbs']>[string],
-  footLocks: readonly { readonly start: number; readonly end: number }[],
+  footLocks: readonly { readonly start: number; readonly end: number }[] | undefined,
 ) => ({
   id: ik.id,
   chain: ik.chain,
@@ -160,7 +160,8 @@ const buildIkLimbSpec = (
   pole: ik.pole,
   ...(ik.ground !== null ? { ground: ik.ground } : {}),
   ...(ik.mirror ? { mirror: ik.mirror } : {}),
-  ...(footLocks.length > 0 ? { footLockWindows: footLocks } : {}),
+  // An explicit `ik` block without windows still enables ground correction independently of gait.
+  ...(footLocks !== undefined ? { footLockWindows: footLocks } : {}),
 });
 
 /** Lowers instantiated IR bones, chains, and opted-in IK limbs into a bake-ready RigSpec. */
@@ -180,12 +181,12 @@ export const buildRigSpec = (
       ik.footLocks.map((w) => ({ start: toPhase(w.start), end: toPhase(w.end) })),
     ]),
   );
-  const optedIn = optedInLimbs(motion);
+  const candidates = candidateLimbs(motion);
   return {
     joints: ir.bones.map((bone) => buildJointSpec(bone, nodeById, semanticToId)),
     chains: Object.values(ir.chains ?? {}).map((c) => ({ id: c.id, joints: c.joints })),
     ikLimbs: Object.values(ir.ikLimbs ?? {})
-      .filter((ik) => optedIn.has(ik.id))
-      .map((ik) => buildIkLimbSpec(ik, footLockMap.get(ik.id) ?? [])),
+      .filter((ik) => candidates.has(ik.id))
+      .map((ik) => buildIkLimbSpec(ik, footLockMap.get(ik.id))),
   };
 };

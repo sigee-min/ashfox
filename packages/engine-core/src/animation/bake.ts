@@ -14,7 +14,12 @@ import type {
 import type { Vec3 } from '../model/identity';
 import { collectCombatStepBoundaries, evaluateCombatForJoint, evaluateHitstop } from './combat';
 import { applyIkLimbPass } from './ik';
-import { evaluateLayerStack, prepareLayerEvaluator, type EvaluatedJointTransform } from './layers';
+import {
+  evaluateLayerStack,
+  prepareLayerEvaluator,
+  resolveLimbConstraints,
+  type EvaluatedJointTransform,
+} from './layers';
 import { IDENTITY_QUAT, mulQuat, quatAngleDeg, slerpQuat } from './quat';
 import { buildRigJointIndex, computeWorldTransforms, type RigJointIndex } from './rigIndex';
 import { SPRING_SUBSTEP_HZ, solveSecondaryChain, type SecondaryJointInput } from './spring';
@@ -353,6 +358,8 @@ const bakeJointChannels = (
 /**
  * Full 120Hz deterministic Animation pipeline:
  * Layer Stack -> IK & Foot-Lock -> RK4 Secondary Physics -> Combat Ops -> Quat RDP Bake + Cues.
+ * A rig IK limb with `footLockWindows: []` explicitly enables ground correction; a limb
+ * without `footLockWindows` supplies geometry for active gait layers only.
  */
 export const bakeClip = (clip: ClipSpec): BakedClip => {
   const totalSteps = Math.max(2, Math.round(Math.max(0.05, clip.duration) * SPRING_SUBSTEP_HZ));
@@ -361,14 +368,7 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
 
   const rigIndex = buildRigJointIndex(clip.rig.joints);
   for (const limb of clip.rig.ikLimbs ?? []) {
-    applyIkLimbPass(
-      frames,
-      clip,
-      limb,
-      evaluator.gaitContacts,
-      evaluator.gaitFootTargets,
-      rigIndex,
-    );
+    applyIkLimbPass(frames, clip, limb, resolveLimbConstraints(evaluator, limb), rigIndex);
   }
   for (const sec of clip.secondaries ?? []) {
     applySecondaryPass(frames, clip, sec, rigIndex);
