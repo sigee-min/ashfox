@@ -134,28 +134,26 @@ export const renderBuildGif = async (
   options: BuildGifCaptureOptions,
 ): Promise<GifCaptureResult> => {
   const plan = createBuildCapturePlan(options.document);
-  let surface: GifCaptureSurface | null = null;
-  let neutral: GlbModelHandle | null = null;
-  let textured: GlbModelHandle | null = null;
+  const surface = createGifCaptureSurface(
+    options.environment,
+    options.cameraMode,
+    requiredCaptureForward(options.document),
+  );
+  const modelLoads = [
+    loadModelGlbScene(options.document, {
+      showTextures: false,
+      untexturedColor: '#b59a74',
+      preservePartNodes: true,
+    }),
+    loadModelGlbScene(options.document, {
+      showTextures: true,
+      preservePartNodes: true,
+    }),
+  ] as const;
   let groundShadow: ReturnType<typeof createGroundContactShadow> | null = null;
 
   try {
-    surface = createGifCaptureSurface(
-      options.environment,
-      options.cameraMode,
-      requiredCaptureForward(options.document),
-    );
-    [neutral, textured] = await Promise.all([
-      loadModelGlbScene(options.document, {
-        showTextures: false,
-        untexturedColor: '#b59a74',
-        preservePartNodes: true,
-      }),
-      loadModelGlbScene(options.document, {
-        showTextures: true,
-        preservePartNodes: true,
-      }),
-    ]);
+    const [neutral, textured] = await Promise.all(modelLoads);
     frameCaptureObject(surface, options.cameraMode, textured.root);
     const bounds = computeRenderedSceneBounds(textured.root);
     fitDirectionalShadowBounds(surface.scene, bounds);
@@ -175,12 +173,15 @@ export const renderBuildGif = async (
       fps: plan.fps,
     };
   } finally {
-    if (surface && groundShadow) surface.scene.remove(groundShadow.object);
+    if (groundShadow) surface.scene.remove(groundShadow.object);
     groundShadow?.dispose();
-    if (surface && neutral) surface.scene.remove(neutral.root);
-    if (surface && textured) surface.scene.remove(textured.root);
-    neutral?.dispose();
-    textured?.dispose();
-    if (surface) disposeGifCaptureSurface(surface);
+    // A load can still fulfill after Promise.all rejects.
+    for (const load of await Promise.allSettled(modelLoads)) {
+      if (load.status === 'fulfilled') {
+        surface.scene.remove(load.value.root);
+        load.value.dispose();
+      }
+    }
+    disposeGifCaptureSurface(surface);
   }
 };
