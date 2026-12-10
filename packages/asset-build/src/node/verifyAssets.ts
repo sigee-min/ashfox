@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
+import { assertBundleFileSize, assertReceiptFileCount } from '../bundle/budget';
 import { measureVerifiedPcm, verifyPcm } from '../bundle/audio';
 import type { AssetMetadata, CatalogAsset, FileRecord } from '../bundle/contract';
 import { readGameAssetManifest } from '../packs/game/read';
@@ -24,6 +25,7 @@ export const verifyReceiptFiles = (
   rawFiles: unknown[],
   cache: Map<string, Buffer>,
 ): { names: string[]; fileRecords: FileRecord[] } => {
+  assertReceiptFileCount(rawFiles.length, directory);
   const names: string[] = [],
     fileRecords: FileRecord[] = [],
     seenLower = new Set<string>();
@@ -34,11 +36,11 @@ export const verifyReceiptFiles = (
       !safeRelative(file.path) ||
       !isHash(file.sha256) ||
       !Number.isSafeInteger(file.byteLength) ||
-      (file.byteLength as number) < 0 ||
-      (file.byteLength as number) > 128 * 1024 * 1024
+      (file.byteLength as number) < 0
     )
       fail('Invalid file record');
     const relative = file.path as string;
+    assertBundleFileSize(file.byteLength as number, relative);
     if (relative === 'receipt.json') fail('Self-referential receipt');
     const target = contained(directory, relative);
     noLinks(target);

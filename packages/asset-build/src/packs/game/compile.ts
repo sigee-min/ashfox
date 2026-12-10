@@ -318,6 +318,7 @@ const finalizeGamePack = (
   packAtlases: boolean,
   propGlbPaths: ReadonlySet<string>,
   spriteInputs: readonly SpriteAtlasInput[],
+  precedingAssetFiles: number,
   transformGlbs: GameGlbStageTransform = defaultGlbStageTransform,
 ): readonly Artifact[] => {
   const transformed = transformGlbs(files, propGlbPaths, deduplicate, packAtlases);
@@ -354,7 +355,7 @@ const finalizeGamePack = (
     ...(spritePacked ? spritePacked.files : []),
     { path: 'assets.json', bytes: encodeUtf8(json(manifest)) },
   ];
-  return archivePack(pack.name, 'game-assets', pack.archive, outputFiles);
+  return archivePack(pack.name, 'game-assets', pack.archive, outputFiles, precedingAssetFiles);
 };
 
 const compileOneBinding = async (
@@ -429,6 +430,7 @@ export const compileGamePack = async (
     options.packAtlases ?? true,
     propGlbPaths,
     spriteInputs,
+    artifacts.length,
     options.transformGlbs,
   );
 };

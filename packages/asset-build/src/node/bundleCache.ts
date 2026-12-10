@@ -1,6 +1,11 @@
 import type { SoundProduct } from '@ashfox/audio-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
+  assertAssetFileCount,
+  assertBundleFileSize,
+  assertReceiptFileCount,
+} from '../bundle/budget';
+import {
   BuildFailure,
   type Artifact,
   type AssetMetadata,
@@ -316,10 +321,12 @@ const assembleCatalogAndArtifacts = (
         ),
       });
     }
+    assertAssetFileCount(artifacts.length + files.length, target.name);
     const records = files
       .map((file) => {
         if (!safeRelative(file.path)) throw new BuildFailure('export.path', file.path);
         const relative = `assets/${target.name}/${file.path}`;
+        assertBundleFileSize(file.bytes.byteLength, relative);
         const sha256 = file.sha256 ?? digest(file.bytes);
         artifacts.push({ path: relative, bytes: file.bytes });
         hashesByPath.set(relative, sha256);
@@ -450,7 +457,9 @@ export const finalizeNodeBundle = async (
     : toolchain;
   const catalog = { ...BUNDLE_CATALOG, assets };
   const catalogBytes = encodeUtf8(json(catalog));
+  assertBundleFileSize(catalogBytes.byteLength, 'catalog.json');
   artifacts.push({ path: 'catalog.json', bytes: catalogBytes });
+  assertReceiptFileCount(artifacts.length, 'Bundle');
   hashesByPath.set('catalog.json', digest(catalogBytes));
   artifacts.sort((a, b) => compareText(a.path, b.path));
   if (new Set(artifacts.map((file) => file.path.toLowerCase())).size !== artifacts.length) {
