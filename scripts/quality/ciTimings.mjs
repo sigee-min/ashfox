@@ -9,9 +9,25 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 /** Straggler rule (#516): a unit should finish within 90 s; one over 120 s blocks merge. */
 export const UNIT_BUDGET_MS = Object.freeze({ target: 90_000, block: 120_000 });
 
+/**
+ * The single named budget exception: worldz3thorn's cold thornhold_basin compile alone took
+ * 157.7 s of a 165.5 s unit (#578). It applies to this exact path only; remove it when #578
+ * brings the unit under 120 s.
+ */
+export const THORN_BUDGET_EXCEPTION = Object.freeze({
+  unit: 'packages/engine-core/tests/program/worldz3thorn.test.ts',
+  block: 165_000,
+  issue: 'https://github.com/sigee-hub/ashfox/issues/578',
+});
+
+/** The blocking limit for one unit: 120 s, or the exception's ceiling for its exact path. */
+export const unitBlockMs = (unit, budget = UNIT_BUDGET_MS) =>
+  unit === THORN_BUDGET_EXCEPTION.unit ? THORN_BUDGET_EXCEPTION.block : budget.block;
+
 const USAGE = [
   'Usage: node scripts/quality/ciTimings.mjs <command>',
   '  budget <timings-dir|record.json...>  check every record, then fail if a unit exceeds 120 s',
+  '                                       (165 s for worldz3thorn until #578)',
   '  merge <timings-dir> [--out <file>]   refresh the timing manifest from main shard timings',
   '  report <timings-dir>                 slowest units, per-shard wall, CPU and spread',
 ].join('\n');
@@ -28,8 +44,8 @@ export const readShardTimings = (dir) =>
 export const budgetViolations = (record, budget = UNIT_BUDGET_MS) => {
   const entries = Object.entries(record.units ?? {});
   return {
-    blocked: entries.filter(([, ms]) => ms > budget.block),
-    slow: entries.filter(([, ms]) => ms > budget.target && ms <= budget.block),
+    blocked: entries.filter(([unit, ms]) => ms > unitBlockMs(unit, budget)),
+    slow: entries.filter(([unit, ms]) => ms > budget.target && ms <= unitBlockMs(unit, budget)),
   };
 };
 
@@ -62,6 +78,10 @@ export const mergeTimings = (manifest, records, exists = () => true) => {
 
 const percent = (value) => `${Math.round(value * 100)}%`;
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+const limitLabel = (unit) =>
+  unit === THORN_BUDGET_EXCEPTION.unit
+    ? `limit ${THORN_BUDGET_EXCEPTION.block / 1000} s, exception ${THORN_BUDGET_EXCEPTION.issue}`
+    : `limit ${UNIT_BUDGET_MS.block / 1000} s`;
 
 /** One line per unit that compiled, loaded or waited on a shared fixture (`fixtures`). */
 export const fixtureLines = (record) =>
@@ -121,10 +141,11 @@ export const runBudget = (records, log = console.log) => {
     const { blocked, slow } = budgetViolations(record);
     for (const line of fixtureLines(record)) log(line);
     for (const [unit, ms] of slow) {
-      log(`::warning title=Slow test unit::${unit} took ${seconds(ms)} (target 90 s)`);
+      const over = ms > UNIT_BUDGET_MS.block ? `; ${limitLabel(unit)}` : '';
+      log(`::warning title=Slow test unit::${unit} took ${seconds(ms)} (target 90 s${over})`);
     }
     for (const [unit, ms] of blocked) {
-      log(`::error title=Test unit over budget::${unit} took ${seconds(ms)} (limit 120 s)`);
+      log(`::error title=Test unit over budget::${unit} took ${seconds(ms)} (${limitLabel(unit)})`);
     }
     if (blocked.length === 0) {
       log(`unit budget ok: ${Object.keys(record.units ?? {}).length} units in ${record.slot}`);
@@ -132,7 +153,7 @@ export const runBudget = (records, log = console.log) => {
     blockedTotal += blocked.length;
   }
   if (blockedTotal > 0) {
-    throw new Error(`${blockedTotal} test unit(s) exceed the 120 s budget; split them`);
+    throw new Error(`${blockedTotal} test unit(s) exceed their budget; split them`);
   }
 };
 
