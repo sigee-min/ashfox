@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { STAGE_ITEMS } from '../../apps/site/src/templates/landingData.mjs';
+import { localeRegistry } from '../../apps/site/src/locales.mjs';
+import { siteMessages } from '../../apps/site/src/messages.mjs';
+import catalog from './catalog.js';
 import {
   buildLeaseBundle,
   installDomGlobals,
@@ -40,6 +44,12 @@ export const runViewerLeaseTests = async () => {
     const sharedDom = vpA.renderer.domElement;
     assert.equal(getActiveWebGlContextCount(), 1);
     assert.equal(sharedDom.parentNode, hostA);
+    assert.equal(sharedDom.getAttribute('aria-label'), 'Primary');
+    vpA.setAriaLabel('Primary updated');
+    assert.equal(sharedDom.getAttribute('aria-label'), 'Primary updated');
+    vpA.setAriaLabel('');
+    assert.equal(sharedDom.getAttribute('aria-label'), null);
+    vpA.setAriaLabel('Primary updated');
     assert.deepEqual(
       [sharedDom.style.width, sharedDom.style.height, sharedDom.style.display],
       ['100%', '100%', 'block'],
@@ -61,6 +71,10 @@ export const runViewerLeaseTests = async () => {
     assert.equal(sharedDom.parentNode, hostB, 'second visible entry leases renderer.domElement');
     assert.equal(hostA.children.length, 1, 'previous visible entry gets fallback snapshot canvas');
     assert.notEqual(hostA.children[0], sharedDom);
+    assert.equal(hostA.children[0].getAttribute('aria-label'), 'Primary updated');
+    vpA.setAriaLabel('Primary while unleased');
+    assert.equal(hostA.children[0].getAttribute('aria-label'), 'Primary while unleased');
+    assert.equal(sharedDom.getAttribute('aria-label'), 'Secondary');
     assert.ok(metrics.drawImages >= 1, 'handoff materializes fallback snapshot');
     vpB.dispose();
     const drawImagesBeforeRestore = metrics.drawImages;
@@ -68,6 +82,7 @@ export const runViewerLeaseTests = async () => {
     vpA.renderNow(0.016);
     assert.equal(sharedDom.parentNode, hostA);
     assert.equal(hostA.children.length, 1);
+    assert.equal(sharedDom.getAttribute('aria-label'), 'Primary while unleased');
     assert.equal(metrics.drawImages, drawImagesBeforeRestore);
 
     // 2b. Backdrop + primary interactive entry: interactive holds direct mount with zero per-frame drawImage
@@ -79,9 +94,13 @@ export const runViewerLeaseTests = async () => {
     });
     vpHero.renderNow(0.016);
     assert.equal(sharedDom.parentNode, hostHero);
+    assert.equal(sharedDom.getAttribute('aria-label'), null);
+    assert.equal(sharedDom.getAttribute('aria-hidden'), 'true');
     const prevDraws = metrics.drawImages;
     vpA.renderNow(0.016);
     assert.equal(sharedDom.parentNode, hostA);
+    assert.equal(sharedDom.getAttribute('aria-label'), 'Primary while unleased');
+    assert.equal(sharedDom.getAttribute('aria-hidden'), null);
     assert.equal(metrics.drawImages, prevDraws);
     for (let i = 0; i < 4; i += 1) vpA.renderNow(0.016);
     assert.equal(metrics.drawImages, prevDraws);
@@ -185,6 +204,7 @@ export const runViewerLeaseTests = async () => {
       });
     const ctrl = await mountUrl(studioHost, 'https://cdn.example/models/fox.glb', 'model');
     assert.ok(ctrl, `model mount succeeds (error=${lastErr})`);
+    assert.equal(canvasLabel(studioHost), 'Interactive 3D preview');
     assert.equal(vpA.renderer.getPixelRatio(), 2);
     assert.equal(pmremMetrics.pmremCount, 1);
     datasetWrites.length = 0;
@@ -221,6 +241,117 @@ export const runViewerLeaseTests = async () => {
     );
   } finally {
     delete globalThis.__ashfoxLeaseTestMetrics;
+    dom.restore();
+    await rm(tempDir, { recursive: true, force: true });
+  }
+  for (const locale of localeRegistry.locales) await testLocalizedLabels(locale);
+};
+
+const labelFixture = {
+  en: { generic: 'Interactive 3D preview', suffix: 'interactive 3D preview' },
+  ko: { generic: '인터랙티브 3D 미리 보기', suffix: '인터랙티브 3D 미리 보기' },
+};
+
+const assetTitle = (locale, id) =>
+  catalog.ASSET_CATALOG.find((entry) => entry.id === id).name[locale];
+
+const titleHost = (metrics, title, scope, selector) => {
+  const host = makeFakeElement('div', metrics);
+  host.closest = (sel) =>
+    sel === scope ? { querySelector: (key) => (key === selector ? title : null) } : null;
+  return host;
+};
+
+const canvasLabel = (host) => host.querySelector('canvas')?.getAttribute('aria-label');
+
+const testLandingLabels = async (viewer, metrics, locale, expected) => {
+  const scenes = [];
+  try {
+    for (const item of STAGE_ITEMS.filter((item) => item.view === '3d')) {
+      const title = assetTitle(locale, item.id);
+      const host = titleHost(metrics, { textContent: title }, '[data-scene]', 'figcaption strong');
+      const ctrl = await viewer.mountScene(host, `https://example.test/${item.id}.glb`, {
+        domain: item.mountDomain || item.domain,
+      });
+      assert.ok(ctrl, `${locale}: ${item.domain} scene must mount`);
+      scenes.push({ ctrl, host, title });
+    }
+    // Check after all leases have changed, not just when each canvas is first mounted.
+    assert.equal(scenes.length, 4);
+    for (const { host, title } of scenes) {
+      assert.equal(canvasLabel(host), expected(title));
+    }
+  } finally {
+    for (const { ctrl } of scenes) ctrl.dispose();
+  }
+};
+
+const testStudioLabels = async (viewer, metrics, locale, expected, generic, deferred) => {
+  const title = { textContent: assetTitle(locale, 'goblin_wolf_rider') };
+  const host = titleHost(metrics, title, '[data-studio-stage]', '[data-inspector-title]');
+  const mount = (file, domain = 'model') =>
+    viewer.mount(host, `https://example.test/${file}.glb`, { domain });
+  const ctrl = await mount('goblin_wolf_rider');
+  assert.ok(ctrl);
+  try {
+    assert.equal(canvasLabel(host), expected(title.textContent));
+    title.textContent = assetTitle(locale, 'tavern');
+    const next = mount('tavern', 'structure');
+    assert.equal(
+      canvasLabel(host),
+      expected(title.textContent),
+      'update before async load settles',
+    );
+    assert.equal(await next, ctrl, 'Studio reuses its controller');
+    assert.equal(canvasLabel(host), expected(title.textContent));
+
+    title.textContent = 'Previous selection';
+    const stale = mount('deferred');
+    title.textContent = 'Selected $& asset';
+    assert.equal(await mount('new'), ctrl);
+    deferred.resolve(new Response(makeMinimalGlb(true)));
+    assert.equal(await stale, null);
+    assert.equal(canvasLabel(host), expected(title.textContent));
+
+    title.textContent = '   ';
+    assert.equal(await mount('untitled'), ctrl);
+    assert.equal(canvasLabel(host), generic);
+
+    title.textContent = assetTitle(locale, 'flame_cleave');
+    assert.equal(await mount('missing', 'vfx'), null);
+    assert.equal(
+      canvasLabel(host),
+      expected(title.textContent),
+      'failed load must not retain old label',
+    );
+  } finally {
+    ctrl.dispose();
+  }
+};
+
+const testLocalizedLabels = async (locale) => {
+  const metrics = { getContext2d: 0, clearRects: 0, drawImages: 0 };
+  const dom = installDomGlobals(metrics);
+  const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-viewer-labels-'));
+  try {
+    const copy = siteMessages(locale);
+    const fixture = labelFixture[locale.code];
+    assert.equal(copy.previewLabel, fixture.generic);
+    assert.equal(copy.previewAssetLabel, `{title} ${fixture.suffix}`);
+    dom.doc.body.dataset.siteCopy = JSON.stringify(copy);
+    dom.doc.hidden = true;
+    await buildLeaseBundle(tempDir);
+    const viewer = globalThis.window.ashfoxViewer;
+    const deferred = Promise.withResolvers();
+    globalThis.fetch = async (url) => {
+      if (url.endsWith('deferred.glb')) return deferred.promise;
+      if (url.endsWith('missing.glb')) return new Response(null, { status: 404 });
+      return new Response(makeMinimalGlb(true));
+    };
+    const expected = (title) => `${title} ${fixture.suffix}`;
+    await testLandingLabels(viewer, metrics, locale.code, expected);
+    await testStudioLabels(viewer, metrics, locale.code, expected, fixture.generic, deferred);
+  } finally {
     dom.restore();
     await rm(tempDir, { recursive: true, force: true });
   }

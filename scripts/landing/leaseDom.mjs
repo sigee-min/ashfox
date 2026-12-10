@@ -38,6 +38,7 @@ export const makeFakeElement = (tag, metrics) => {
       return globalThis.document;
     },
     getRootNode: () => globalThis.document,
+    closest: () => null,
     get children() {
       return children;
     },

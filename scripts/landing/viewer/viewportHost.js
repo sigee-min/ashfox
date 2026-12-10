@@ -32,12 +32,16 @@ const ensureSharedRenderer = (createRenderer) => {
   return sharedRenderer;
 };
 
+const applyCanvasAriaLabel = (canvas, label) => {
+  if (label) canvas.setAttribute('aria-label', label);
+  else canvas.removeAttribute('aria-label');
+};
+
 const applyCanvasDisplayStyle = (canvas, options) => {
   canvas.style.display = 'block';
   canvas.style.width = '100%';
   canvas.style.height = '100%';
-  if (options.ariaLabel) canvas.setAttribute('aria-label', options.ariaLabel);
-  else canvas.removeAttribute('aria-label');
+  applyCanvasAriaLabel(canvas, options.ariaLabel);
   if (options.ariaHidden) canvas.setAttribute('aria-hidden', 'true');
   else canvas.removeAttribute('aria-hidden');
 };
@@ -276,6 +280,12 @@ export const createViewportHost = (host, options = {}) => {
       return leasedEntry === entry ? renderer.domElement : entry.fallbackCanvas;
     },
     getSize: () => ({ w: entry.width, h: entry.height }),
+    setAriaLabel: (label) => {
+      if (entry.ariaLabel === label) return;
+      entry.ariaLabel = label;
+      if (leasedEntry === entry) applyCanvasAriaLabel(renderer.domElement, label);
+      if (entry.fallbackCanvas) applyCanvasAriaLabel(entry.fallbackCanvas, label);
+    },
     setPixelRatio: (dpr) => {
       customDpr = dpr;
       syncEntrySize(entry, entry.width, entry.height);

@@ -26,6 +26,35 @@ const revealScene = async ({ w, q, until, check, pageErrors }, domain) => {
   return scene;
 };
 
+const checkScenePreviewLabel = async ({ w, d, check }, scene, host) => {
+  // Fast-layout cases skip automatic asset loads. Mount a tiny glTF in the real viewer to
+  // test the localized name on the rendered canvas without compiling or streaming a world.
+  if (document.documentElement.dataset.fastLayout !== 'true' || w.innerWidth < 1400) return;
+  const viewer = await w.ashfoxWhenViewer();
+  const src =
+    'data:application/json,' +
+    encodeURIComponent(
+      JSON.stringify({
+        asset: { version: '2.0' },
+        scenes: [{ nodes: [] }],
+        scene: 0,
+      }),
+    );
+  const controller = await viewer.mountScene(host, src, { domain: host.dataset.stageDomain });
+  check(controller, 'Label fixture failed to mount');
+  try {
+    const title = scene.querySelector('figcaption strong').textContent.trim();
+    const suffix =
+      d.documentElement.lang === 'ko' ? '인터랙티브 3D 미리 보기' : 'interactive 3D preview';
+    check(
+      host.querySelector('canvas')?.getAttribute('aria-label') === `${title} ${suffix}`,
+      `Unexpected preview accessible name for ${title}`,
+    );
+  } finally {
+    controller.dispose();
+  }
+};
+
 const checkSceneModel = async (ctx, domain) => {
   const { until, check } = ctx;
   const scene = await revealScene(ctx, domain);
@@ -46,6 +75,7 @@ const checkSceneModel = async (ctx, domain) => {
     check(!host.querySelector('img').hidden, `Scene ${domain} poster must stay visible`);
   }
   check(host.getBoundingClientRect().height >= 280, `Scene ${domain} view must stay prominent`);
+  await checkScenePreviewLabel(ctx, scene, host);
   return { scene, host };
 };
 
@@ -171,6 +201,7 @@ export const landingHarness = wrapHarness({
   helpers: {
     ...landingLayoutHelpers,
     revealScene,
+    checkScenePreviewLabel,
     checkSceneModel,
     checkSpriteGallery,
     checkStage,
