@@ -78,7 +78,9 @@ export const readRegularFileBounded = (target: string, maxBytes: number): Bounde
   const limit = Math.floor(maxBytes);
   let fd: number;
   try {
-    fd = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    // Open without waiting for a FIFO writer so the descriptor can be checked below.
+    fd = fs.openSync(target, O_RDONLY | O_NOFOLLOW | (O_NONBLOCK ?? 0));
   } catch (error) {
     return { status: 'open-error', error };
   }

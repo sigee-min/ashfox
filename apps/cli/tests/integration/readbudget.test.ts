@@ -1,5 +1,6 @@
 'use strict';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -156,6 +157,53 @@ const withMaxAllocAssert = <T>(maxAllowedBytes: number, fn: () => T): T => {
   return result;
 };
 
+const assertFifoCacheMiss = (cacheDir: string): void => {
+  const fifoJsonPath = path.join(cacheDir, 'fifo.json');
+  const fifoBinPath = path.join(cacheDir, 'fifo.bin');
+  const fifo = spawnSync('mkfifo', [fifoJsonPath, fifoBinPath], { encoding: 'utf8' });
+  if (fifo.error && 'code' in fifo.error && fifo.error.code === 'ENOENT') {
+    console.log('FIFO cache regression skipped: mkfifo unavailable');
+    return;
+  }
+  assert.ifError(fifo.error);
+  assert.equal(fifo.status, 0, fifo.stderr);
+
+  // Enforce a parent deadline so a blocking open cannot hang the runner; allow headroom
+  // for cold tsRegister compilation of diskCache's transitive workspace imports on CI.
+  const read = spawnSync(
+    process.execPath,
+    [
+      '-r',
+      './scripts/tests/tsRegister.js',
+      '-e',
+      `
+        const assert = require('node:assert/strict');
+        const { readCacheBinary, readCacheJson } = require('./packages/asset-build/src/node/diskCache');
+        const { readRegularFileBounded } = require('./packages/asset-build/src/node/boundedRead');
+        const [directory, fifoJsonPath, fifoBinPath] = process.argv.slice(1);
+        const cache = { enabled: true, directory, fingerprint: 'test' };
+        const startedAt = Date.now();
+        assert.equal(readCacheJson(cache, 'fifo'), null);
+        assert.equal(readCacheBinary(cache, 'fifo'), null);
+        assert.equal(readRegularFileBounded(fifoJsonPath, 1024).status, 'not-file');
+        assert.equal(readRegularFileBounded(fifoBinPath, 1024).status, 'not-file');
+        assert.ok(Date.now() - startedAt < 2_000, 'FIFO cache reads must not block');
+      `,
+      cacheDir,
+      fifoJsonPath,
+      fifoBinPath,
+    ],
+    {
+      cwd: path.resolve(__dirname, '../../../..'),
+      encoding: 'utf8',
+      timeout: 45_000,
+      killSignal: 'SIGKILL',
+    },
+  );
+  assert.ifError(read.error);
+  assert.equal(read.status, 0, read.stderr);
+};
+
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-read-budget-'));
 try {
   // 1. Bounded reader: exact limit, over-budget, zero-budget, and concurrent growth after fstat.
@@ -239,6 +287,7 @@ try {
 
   const jsonPayload = { kind: 'budget-check', items: ['alpha', 'beta', 'gamma'] };
   writeCacheJson(cache, 'json-boundary', jsonPayload);
+  assertFifoCacheMiss(cacheDir);
   const jsonSize = fs.statSync(path.join(cacheDir, 'json-boundary.json')).size;
 
   const jsonHit = withEnv('ASHFOX_CACHE_BUDGET_MB', String(jsonSize / MIB), () =>
