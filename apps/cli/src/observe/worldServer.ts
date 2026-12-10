@@ -15,13 +15,13 @@ interface WorldAssetServer {
 
 /**
  * Serves the world GLB bundle the prepare worker already exported, plus settlement structure
- * GLBs and resident archetype `npcs/` sidecars, over loopback HTTP. Reusing the prepared bundle
- * keeps a render to one bundle build.
+ * GLBs and resident archetype `npcs/` sidecars from sealed sources, over loopback HTTP.
+ * Reusing the prepared bundle keeps a render to one bundle build.
  */
 export const startWorldAssetServer = async (
   world: WorldProduct,
   bundle: WorldGltfBundle,
-  sources?: WorldImportSources,
+  sources: WorldImportSources,
   allowedStructures?: ReadonlySet<string>,
 ): Promise<WorldAssetServer> => {
   const files = new Map<string, Uint8Array>();
@@ -35,9 +35,7 @@ export const startWorldAssetServer = async (
 
   const structureGlbs = compileWorldSettlementStructures(world, sources, allowedStructures);
   for (const [id, bytes] of structureGlbs) files.set(`structures/${id}.glb`, bytes);
-  if (sources) {
-    for (const npc of await compileWorldLifeModels(world, sources)) files.set(npc.path, npc.bytes);
-  }
+  for (const npc of await compileWorldLifeModels(world, sources)) files.set(npc.path, npc.bytes);
 
   const handle = await startLoopbackServer({
     requireCapability: true,
