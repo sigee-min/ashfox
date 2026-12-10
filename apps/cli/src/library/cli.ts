@@ -31,6 +31,7 @@ import { buildLibraryCatalog } from './catalog';
 
 const DEFAULT_EJECT_DIR = 'assets/module';
 const DEFAULT_SEARCH_LIMIT = 20;
+const LIBRARY_NAMESPACE = 'std';
 
 interface LibraryFlags {
   readonly supplied: Set<LibraryOptionFlag>;
@@ -192,13 +193,12 @@ const listNamespaces = (
 ): readonly LibraryNamespaceSummary[] => {
   const descriptors = listVirtualLibraries(entries);
   const domains = [...new Set(descriptors.map((d) => d.domain))].sort(compareText);
-  return [{ namespace: 'std', moduleCount: descriptors.length, domains }];
+  return [{ namespace: LIBRARY_NAMESPACE, moduleCount: descriptors.length, domains }];
 };
 
-const assertKnownNamespace = (namespace: string, entries: ReadonlyMap<string, string>): void => {
-  const namespaces = listNamespaces(entries).map((n) => n.namespace);
-  if (namespaces.includes(namespace)) return;
-  const suggestion = formatDidYouMean(namespace, namespaces);
+const assertKnownNamespace = (namespace: string): void => {
+  if (namespace === LIBRARY_NAMESPACE) return;
+  const suggestion = formatDidYouMean(namespace, [LIBRARY_NAMESPACE]);
   throw new BuildFailure(
     'library.unknown-namespace',
     `Unknown library namespace "${namespace}".${suggestion}`,
@@ -385,6 +385,7 @@ const executeCatalog = (
 
 export const runLibraryCommand = (args: readonly string[]): void => {
   const parsed = parseLibraryArgs(args);
+  if (parsed.namespace !== undefined) assertKnownNamespace(parsed.namespace);
   const entries = loadBundledStdLibrary();
   if (parsed.action === 'namespaces') {
     const namespaces = listNamespaces(entries);
@@ -396,12 +397,10 @@ export const runLibraryCommand = (args: readonly string[]): void => {
     return;
   }
   if (parsed.action === 'search') {
-    if (parsed.namespace !== undefined) assertKnownNamespace(parsed.namespace, entries);
     executeSearch(parsed, entries);
     return;
   }
   const ns = parsed.namespace!;
-  assertKnownNamespace(ns, entries);
   if (parsed.action === 'list') {
     executeList(ns, parsed.target, entries, parsed.json);
     return;

@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { mock } from 'node:test';
 import { loadBundledStdLibrary } from '@ashfox/asset-build';
 import {
   describeVirtualModule,
   listVirtualLibraries,
   searchVirtualLibraries,
 } from '@ashfox/engine-core';
+import { runLibraryCommand } from '../../src/library/cli';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
@@ -62,6 +64,175 @@ const libraryJson = <Result>(args: string[]): LibraryEnvelope<Result> => {
 };
 
 const searchJson = (args: string[]) => libraryJson<SearchResult>(args);
+
+// Use distinct source versions under the same specifiers to exercise cold analysis,
+// reuse across commands, and invalidation without relying on wall-clock timings.
+const ALPHA = 'std/model/analysis_probe/alpha';
+const BETA = 'std/model/analysis_probe_extra/beta';
+const GAMMA = 'std/sound/analysis_probe/gamma';
+
+const analysisFixture = (version: string) => ({
+  [GAMMA]: `ashfox 1 module gamma_${version} { export design BeaconGamma {} }`,
+  [BETA]: `ashfox 1 module beta_${version} { export design BeaconBeta {} }`,
+  [ALPHA]: `ashfox 1 module alpha_${version} { export design BeaconAlpha {} }`,
+});
+
+const testLibraryAnalysisReuse = (): void => {
+  const saved = globalThis.ASHFOX_STD_LIBRARY;
+  const programLexer: typeof import('../../../../packages/engine-core/src/project/program/syntax/lex') = require('../../../../packages/engine-core/src/project/program/syntax/lex');
+  const lex = mock.fn(programLexer.lexProgramSource);
+  const lexGetter = mock.getter(programLexer, 'lexProgramSource', () => lex);
+  const stdout = mock.method(process.stdout, 'write', () => true);
+  const lexedSources = () => lex.mock.calls.map((call) => call.arguments[0]);
+  const run = <Result>(args: string[], expected: readonly string[]): Result => {
+    lex.mock.resetCalls();
+    stdout.mock.resetCalls();
+    runLibraryCommand(['library', ...args, '--json']);
+    assert.deepEqual(lexedSources(), expected, args.join(' '));
+    assert.equal(stdout.mock.callCount(), 1);
+    const written = stdout.mock.calls[0]!.arguments[0];
+    assert.equal(typeof written, 'string');
+    const envelope = JSON.parse(String(written)) as LibraryEnvelope<Result>;
+    assert.equal(envelope.ok, true);
+    assert.ok(envelope.result !== null);
+    return envelope.result;
+  };
+  const failsWithoutLexing = (args: string[], message: RegExp): void => {
+    lex.mock.resetCalls();
+    assert.throws(() => runLibraryCommand(['library', ...args]), message);
+    assert.deepEqual(lexedSources(), [], args.join(' '));
+  };
+  type FixtureModule = { readonly specifier: string; readonly unitId: string };
+  type FixtureBatch = { readonly modules: readonly FixtureModule[] };
+  const allSpecifiers = [ALPHA, BETA, GAMMA] as const;
+  try {
+    const showFixture = analysisFixture('show');
+    globalThis.ASHFOX_STD_LIBRARY = showFixture;
+    assert.deepEqual(run(['list'], []), {
+      namespaces: [{ namespace: 'std', moduleCount: 3, domains: ['model', 'sound'] }],
+    });
+    failsWithoutLexing(
+      ['stdd', 'show', 'model/analysis_probe/alpha'],
+      /Unknown library namespace "stdd".*std/,
+    );
+    failsWithoutLexing(['std', 'show', 'model/analysis_probe/alpah'], /Unknown module .*alpha/);
+    failsWithoutLexing(['stdd', 'search', 'beacon'], /Unknown library namespace "stdd"/);
+    failsWithoutLexing(
+      ['std', 'catalog', '--workspace', path.join(root, 'package.json')],
+      /Expected \.ashfoxworkspace or \.ashfoxworkspace\.mjs/,
+    );
+    const shown = run<FixtureModule>(
+      ['std', 'show', '/model/analysis_probe/alpha.ashfox'],
+      [showFixture[ALPHA]],
+    );
+    assert.equal(shown.unitId, 'alpha_show');
+    assert.equal(shown.specifier, ALPHA);
+    const afterShow = run<FixtureBatch>(['std', 'list'], [showFixture[BETA], showFixture[GAMMA]]);
+    assert.deepEqual(
+      afterShow.modules.map((module) => module.specifier),
+      allSpecifiers,
+    );
+
+    const listFixture = analysisFixture('list');
+    globalThis.ASHFOX_STD_LIBRARY = listFixture;
+    const prefix = run<FixtureBatch>(
+      ['std', 'list', '/std/model/analysis_probe/'],
+      [listFixture[ALPHA]],
+    );
+    assert.deepEqual(
+      prefix.modules.map((module) => module.specifier),
+      [ALPHA],
+    );
+    assert.deepEqual(run<FixtureBatch>(['std', 'list', 'nonexistent'], []).modules, []);
+    assert.deepEqual(
+      run<FixtureBatch>(['std', 'list'], [listFixture[BETA], listFixture[GAMMA]]).modules.map(
+        (module) => module.specifier,
+      ),
+      allSpecifiers,
+    );
+
+    const catalogFixture = analysisFixture('catalog');
+    globalThis.ASHFOX_STD_LIBRARY = catalogFixture;
+    const catalog = run<FixtureBatch>(
+      ['std', 'catalog'],
+      allSpecifiers.map((spec) => catalogFixture[spec]),
+    );
+    assert.deepEqual(
+      catalog.modules.map((module) => module.specifier),
+      allSpecifiers,
+    );
+    assert.equal(catalog.modules[0]?.unitId, 'alpha_catalog');
+
+    const searchFixture = analysisFixture('search');
+    globalThis.ASHFOX_STD_LIBRARY = searchFixture;
+    const search = run<SearchResult>(
+      ['std', 'search', 'beacon'],
+      allSpecifiers.map((spec) => searchFixture[spec]),
+    );
+    assert.deepEqual(search.matches.map((match) => match.specifier).sort(), allSpecifiers);
+    assert.deepEqual(run<SearchResult>(['std', 'search', 'beacon'], []), search);
+    assert.equal(
+      run<FixtureModule>(['std', 'show', 'model/analysis_probe/alpha'], []).unitId,
+      'alpha_search',
+    );
+    assert.deepEqual(
+      run<FixtureBatch>(['std', 'list'], []).modules.map((module) => module.specifier),
+      allSpecifiers,
+    );
+    assert.deepEqual(
+      run<FixtureBatch>(['std', 'catalog'], []).modules.map((module) => module.specifier),
+      allSpecifiers,
+    );
+
+    const revised = 'ashfox 1 module updated { export design Signal {} }';
+    const previousDescriptor = listVirtualLibraries(new Map(Object.entries(searchFixture))).find(
+      (descriptor) => descriptor.specifier === ALPHA,
+    );
+    globalThis.ASHFOX_STD_LIBRARY = { ...searchFixture, [ALPHA]: revised };
+    assert.equal(
+      run<FixtureModule>(['std', 'show', 'model/analysis_probe/alpha'], [revised]).unitId,
+      'updated',
+    );
+    assert.deepEqual(
+      run<SearchResult>(['std', 'search', 'beacon'], [])
+        .matches.map((match) => match.specifier)
+        .sort(),
+      [BETA, GAMMA],
+    );
+    assert.equal(run<SearchResult>(['std', 'search', 'signal'], []).matches[0]?.specifier, ALPHA);
+    assert.equal(previousDescriptor?.unitId, 'alpha_search');
+
+    // Neither a metadata-only scan nor an expired cache entry can return a stale analysis.
+    // Exercise both the entry budget and the retained source-size budget independently.
+    for (const [count, source] of [
+      [1024, 'ashfox 1 module overflow {}'],
+      [64, `ashfox 1 module overflow {} /*${'x'.repeat(17_000)}*/`],
+    ] as const) {
+      lex.mock.resetCalls();
+      const overflow = new Map(
+        Array.from({ length: count }, (_, i) => [`std/model/cache_probe/m_${i}`, source]),
+      );
+      assert.equal(listVirtualLibraries(overflow).length, count);
+      assert.deepEqual(lexedSources(), []);
+      assert.equal(
+        run<FixtureModule>(['std', 'show', 'model/analysis_probe/alpha'], [revised]).unitId,
+        'updated',
+      );
+    }
+
+    globalThis.ASHFOX_STD_LIBRARY = {};
+    assert.deepEqual(run(['list'], []), {
+      namespaces: [{ namespace: 'std', moduleCount: 0, domains: [] }],
+    });
+    assert.deepEqual(run<FixtureBatch>(['std', 'catalog'], []).modules, []);
+  } finally {
+    stdout.mock.restore();
+    lexGetter.mock.restore();
+    globalThis.ASHFOX_STD_LIBRARY = saved;
+  }
+};
+
+testLibraryAnalysisReuse();
 
 // 1. CLI search contract: with [ns] and without [ns], text output, and filters.
 const withNs = searchJson([
