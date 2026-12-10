@@ -1,4 +1,10 @@
-import type { CivilRegime, WorldCompiledLane, WorldCompiledSettlement } from '../contract';
+import type {
+  CivilRegime,
+  WorldCompiledLane,
+  WorldCompiledParcel,
+  WorldCompiledPlacement,
+  WorldCompiledSettlement,
+} from '../contract';
 import { TREE_SPECIES_META, resolveTreeAsset, type TreeSpeciesId } from '../treeCatalog';
 import { hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
 import { placeTree, type DressingCtx } from './propSite';
@@ -18,14 +24,10 @@ interface VillageTreeDensityRule {
 const rule = (
   minCount: number,
   maxCount: number,
-  minCoverage: number,
-  maxCoverage: number,
+  minCov: number,
+  maxCov: number,
 ): VillageTreeDensityRule =>
-  Object.freeze({
-    minCount,
-    maxCount,
-    canopyCoverage: Object.freeze([minCoverage, maxCoverage] as const),
-  });
+  Object.freeze({ minCount, maxCount, canopyCoverage: Object.freeze([minCov, maxCov] as const) });
 
 /** Single frozen authority for village tree counts and canopy coverage per regime and space. */
 export const VILLAGE_TREE_DENSITY: Readonly<
@@ -136,35 +138,36 @@ export const alleyAreaM2 = (
     return sum + polylineLengthM(lane.points) * lane.width;
   }, 0);
 
-const yardOpenAreaM2 = (yard: BuildingYard): number => {
-  const lotW = Math.max(0, yard.lot.maxX - yard.lot.minX);
-  const lotD = Math.max(0, yard.wall.z - yard.lot.backZ);
-  const footprint = yard.wall.x * 2 * (yard.wall.z * 2);
-  return Math.max(0, lotW * lotD - footprint);
+const yardOpenAreaForPlacement = (
+  placement: Pick<WorldCompiledPlacement, 'role' | 'footprint'>,
+  parcel: Pick<WorldCompiledParcel, 'width' | 'depth'> | undefined,
+): number => {
+  const prof = buildingRoleProfile(placement.role);
+  if (!YARD_KITS_WITH_TREES.has(prof.yard)) return 0;
+  const lotW = parcel ? parcel.width : placement.footprint[0] + prof.sideYardM * 2;
+  const lotD = parcel ? parcel.depth : placement.footprint[1] + prof.backYardM;
+  return Math.max(0, lotW * lotD - placement.footprint[0] * placement.footprint[1]);
 };
+
+const parcelMapFor = (parcels?: readonly WorldCompiledParcel[]) =>
+  new Map((parcels ?? []).map((p) => [p.id, p]));
 
 /** Total open yard area (m²) across a compiled settlement's eligible yards. */
 export const settlementYardAreaM2 = (
   settlement: Pick<WorldCompiledSettlement, 'placements' | 'village'>,
 ): number => {
-  const parcels = new Map((settlement.village?.parcels ?? []).map((p) => [p.id, p]));
-  let total = 0;
-  for (const p of settlement.placements) {
-    const prof = buildingRoleProfile(p.role);
-    if (!YARD_KITS_WITH_TREES.has(prof.yard)) continue;
-    const parcel = p.parcelId ? parcels.get(p.parcelId) : undefined;
-    const lotW = parcel ? parcel.width : p.footprint[0] + prof.sideYardM * 2;
-    const lotD = parcel ? parcel.depth : p.footprint[1] + prof.backYardM;
-    total += Math.max(0, lotW * lotD - p.footprint[0] * p.footprint[1]);
-  }
-  return total;
+  const parcels = parcelMapFor(settlement.village?.parcels);
+  return settlement.placements.reduce(
+    (sum, p) => sum + yardOpenAreaForPlacement(p, parcels.get(p.parcelId ?? '')),
+    0,
+  );
 };
 
+const ROOMY_YARD_MIN_M2 = 30;
+
 const yardTreeCountForArea = (openAreaM2: number): number => {
-  if (openAreaM2 < 30) return 0;
-  if (openAreaM2 < 95) return 1;
-  if (openAreaM2 < 165) return 2;
-  return 3;
+  if (openAreaM2 <= 0) return 0;
+  return openAreaM2 < 95 ? 1 : openAreaM2 < 165 ? 2 : 3;
 };
 
 const biomeWeightForElevation = (id: TreeSpeciesId, elevation: number): number => {
@@ -222,8 +225,7 @@ const buildPlazaSite = (
   );
   const primaryPool = fitPrimary.length > 0 ? fitPrimary : basePrimary;
   const rawGrove = pool.length > 2 ? pool.slice(2) : pool;
-  const grovePool =
-    available && rawGrove.some((id) => available.includes(id)) ? rawGrove : pool;
+  const grovePool = available && rawGrove.some((id) => available.includes(id)) ? rawGrove : pool;
   const roll = hash2d(px + index * 7, pz - index * 11, seed + 577);
   const asset = pickSpecies(
     index === 0 ? primaryPool : grovePool,
@@ -347,11 +349,11 @@ const sitesForYard = (
   seed: number,
   available: readonly TreeSpeciesId[] | undefined,
   yard: BuildingYard,
-  remaining: number,
+  openAreaM2: number,
 ): readonly VillageTreeSite[] => {
   const kit = buildingRoleProfile(yard.entry.placement.role).yard;
   if (!YARD_KITS_WITH_TREES.has(kit)) return [];
-  const target = Math.min(yardTreeCountForArea(yardOpenAreaM2(yard)), remaining);
+  const target = yardTreeCountForArea(openAreaM2);
   if (target <= 0) return [];
   const spots = treeSpots(yard);
   if (spots.length === 0) return [];
@@ -378,15 +380,24 @@ const planYardSites = (
   available: readonly TreeSpeciesId[] | undefined,
   yards: readonly BuildingYard[],
 ): readonly VillageTreeSite[] => {
-  const max = VILLAGE_TREE_DENSITY[regime].yard.maxCount;
-  if (max <= 0) return [];
+  if (VILLAGE_TREE_DENSITY[regime].yard.maxCount <= 0) return [];
   const pool = REGIME_SPECIES[regime].yard;
-  const sites: VillageTreeSite[] = [];
-  for (const yard of yards) {
-    if (sites.length >= max) break;
-    sites.push(...sitesForYard(plan, pool, seed, available, yard, max - sites.length));
-  }
-  return sites;
+  const parcels = parcelMapFor(plan.parcels);
+  const measured = yards.map((yard, idx) => ({
+    yard,
+    idx,
+    openAreaM2: yardOpenAreaForPlacement(
+      yard.entry.placement,
+      parcels.get(yard.entry.parcelId ?? ''),
+    ),
+  }));
+  const ordered = [
+    ...measured.filter((m) => m.openAreaM2 >= ROOMY_YARD_MIN_M2),
+    ...measured
+      .filter((m) => m.openAreaM2 > 0 && m.openAreaM2 < ROOMY_YARD_MIN_M2)
+      .sort((a, b) => b.openAreaM2 - a.openAreaM2 || a.idx - b.idx),
+  ];
+  return ordered.flatMap((m) => sitesForYard(plan, pool, seed, available, m.yard, m.openAreaM2));
 };
 
 /**
@@ -416,36 +427,40 @@ const spaceAreaFor = (
 ): number => {
   if (space === 'plaza') return plazaAreaM2(ctx.village.plazaRadius);
   if (space === 'alley') return alleyAreaM2(ctx.lanes);
-  return (yards ?? []).reduce((sum, y) => {
-    const kit = buildingRoleProfile(y.entry.placement.role).yard;
-    return YARD_KITS_WITH_TREES.has(kit) ? sum + yardOpenAreaM2(y) : sum;
-  }, 0);
+  const parcels = parcelMapFor(ctx.village.parcels);
+  return (yards ?? []).reduce(
+    (sum, y) =>
+      sum + yardOpenAreaForPlacement(y.entry.placement, parcels.get(y.entry.parcelId ?? '')),
+    0,
+  );
 };
 
 const stampOneSite = (ctx: DressingCtx, site: VillageTreeSite): number => {
-  const hit = placeTree(
-    ctx,
-    {
-      id: site.id,
-      asset: site.asset,
-      zone: site.zone,
-      ...(site.crownM !== undefined ? { crownM: site.crownM } : {}),
-      ...(site.optional ? { optional: true as const } : {}),
-    },
-    site.spots,
-  );
-  if (hit) return treeCanopyAreaM2(site.asset);
+  const { spots, space, ...req } = site;
+  if (placeTree(ctx, req, spots)) return treeCanopyAreaM2(req.asset);
   const canFallback =
-    site.space === 'plaza' &&
-    site.id === 'tree_plaza' &&
-    ctx.trees.available.includes('silver_birch');
-  if (!canFallback) return 0;
-  const fallback = placeTree(
-    ctx,
-    { id: site.id, asset: 'silver_birch', zone: site.zone },
-    site.spots,
-  );
-  return fallback ? treeCanopyAreaM2('silver_birch') : 0;
+    space === 'plaza' && req.id === 'tree_plaza' && ctx.trees.available.includes('silver_birch');
+  return canFallback && placeTree(ctx, { id: req.id, asset: 'silver_birch', zone: req.zone }, spots)
+    ? treeCanopyAreaM2('silver_birch')
+    : 0;
+};
+
+const densityStep = (
+  placed: number,
+  canopyArea: number,
+  area: number,
+  asset: TreeSpeciesId,
+  density: VillageTreeDensityRule,
+  targetCov: number,
+): 'stop' | 'skip' | 'stamp' => {
+  if (placed >= density.maxCount) return 'stop';
+  if (placed < density.minCount || area <= 0) return 'stamp';
+  const cov = canopyArea / area;
+  if (cov < density.canopyCoverage[0]) return 'stamp';
+  if (cov >= targetCov) return 'stop';
+  return (canopyArea + treeCanopyAreaM2(asset)) / area > density.canopyCoverage[1]
+    ? 'skip'
+    : 'stamp';
 };
 
 /** Stamps planned sites for one space kind through `propSite.placeTree` within `VILLAGE_TREE_DENSITY`. */
@@ -462,21 +477,17 @@ export const stampVillageTrees = (
   const targetCov = minCov + (maxCov - minCov) * 0.3;
   let placed = 0;
   let canopyArea = 0;
-  for (const site of sites) {
-    if (site.space !== space) continue;
-    if (placed >= density.maxCount) break;
-    if (placed >= density.minCount && area > 0 && canopyArea / area >= targetCov) break;
-    if (
-      placed >= density.minCount &&
-      area > 0 &&
-      (canopyArea + treeCanopyAreaM2(site.asset)) / area > maxCov
-    ) {
-      continue;
-    }
+  const ordered = [
+    ...sites.filter((s) => s.space === space && !s.optional),
+    ...sites.filter((s) => s.space === space && s.optional),
+  ];
+  for (const site of ordered) {
+    const step = densityStep(placed, canopyArea, area, site.asset, density, targetCov);
+    if (step === 'stop') break;
+    if (step === 'skip') continue;
     const added = stampOneSite(ctx, site);
-    if (added > 0) {
-      placed += 1;
-      canopyArea += added;
-    }
+    if (added <= 0) continue;
+    placed += 1;
+    canopyArea += added;
   }
 };
