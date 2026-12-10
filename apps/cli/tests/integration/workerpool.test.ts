@@ -5,8 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { mock } from 'node:test';
 import workerThreads, { Worker } from 'node:worker_threads';
+import { compileSoundRecipe } from '@ashfox/audio-core';
 import { BuildFailure } from '../../../../packages/asset-build/src/bundle/contract';
-import { createWorkerPool } from '../../../../packages/asset-build/src/node/workerPool';
+import type { PlannedEntry } from '../../../../packages/asset-build/src/node/entryPlan';
+import { compileUncachedSounds } from '../../../../packages/asset-build/src/node/soundCompile';
+import { prepareNodeSound } from '../../../../packages/asset-build/src/node/soundPlan';
+import {
+  createWorkerPool,
+  type WorkerPoolHandle,
+} from '../../../../packages/asset-build/src/node/workerPool';
+import { poolWorkerModulePath } from '../../../../packages/asset-build/src/node/workerTask';
 
 type FixtureTask =
   | { readonly kind: 'ok'; readonly value: string; readonly delayMs?: number }
@@ -341,6 +349,117 @@ const testWorkerErrorAndExitSettleSiblings = async (workerPath: string): Promise
   }
 };
 
+const plannedSound = (shared: boolean, alternate: boolean): PlannedEntry => {
+  const sourcePath = 'tone.ashfox';
+  const source = `ashfox 1
+sound tone {
+  profile = ui;
+  duration = 0.5s;
+  seed = 123;
+  voice tone : osc {
+    waveform = sine;
+    pitch = 440hz;
+    gain { env = ad; attack = 10ms; peak = 0.5; }
+  }
+  seq s { step n { voice = tone; at = 0s; duration = 480ms; vary_gain = 70%..100%; } }
+  variants { base = 42; ${alternate ? 'alternate = 43;' : ''} }
+  master { ${shared ? 'target = -20lufs;' : 'gain = -6db;'} peak = -3db; limit = true; }
+}`;
+  const file = { path: sourcePath, source };
+  return {
+    kind: 'sound',
+    entry: { packageName: 'demo', entryName: 'tone' },
+    sourcePath,
+    closurePaths: [sourcePath],
+    files: [file],
+    subConfigJson: '',
+    closureHash: '',
+    preparedSound: prepareNodeSound(new Map([[sourcePath, file]]), sourcePath, 'tone'),
+  };
+};
+
+const testSoundOffload = async (): Promise<void> => {
+  const cases = [plannedSound(false, false), plannedSound(false, true), plannedSound(true, true)];
+  for (const jobs of ['1', '2']) {
+    process.env.ASHFOX_JOBS = jobs;
+    // Match the dev evaluator's offload policy, including a one-job worker pool.
+    const pool = createWorkerPool(poolWorkerModulePath(), 2, undefined, undefined, true);
+    const post = mock.method(Worker.prototype, 'postMessage');
+    try {
+      for (const [idx, entry] of cases.entries()) {
+        const expected = compileSoundRecipe(entry.preparedSound!.resolvedRecipe, entry.sourcePath);
+        post.mock.resetCalls();
+        const compiled = await compileUncachedSounds([entry], pool);
+        const dispatched = post.mock.calls.filter(
+          ({ arguments: [message] }) => message != null && Object.hasOwn(message, 'payload'),
+        );
+        assert.equal(dispatched.length, idx === 1 ? 2 : 1);
+        assert.equal(compiled.size, 1);
+        const sounds = [...compiled.values()][0]!;
+        assert.equal(sounds.length, expected.length);
+        for (const [i, sound] of sounds.entries()) {
+          assert.equal(sound.variant, expected[i]!.variant);
+          assert.equal(Buffer.compare(sound.wav, expected[i]!.wav), 0);
+        }
+      }
+    } finally {
+      post.mock.restore();
+      await pool.close();
+    }
+  }
+};
+
+const testSoundCancellation = async (workerPath: string): Promise<void> => {
+  process.env.ASHFOX_JOBS = '1';
+  const entry = plannedSound(true, true);
+  const controller = new AbortController();
+  // The fixture intentionally never replies to sound tasks. Abort must settle the pending
+  // worker batch without waiting for its synchronous synthesis to finish.
+  const pool = createWorkerPool(workerPath, 1, undefined, undefined, true);
+  try {
+    const result = compileUncachedSounds([entry], pool, controller.signal);
+    const pending = getEventListeners(controller.signal, 'abort').length;
+    setImmediate(() => controller.abort());
+    await assert.rejects(withTimeout(result, 'sound worker cancellation'), {
+      code: 'build.cancelled',
+      exitCode: 130,
+    });
+    assert.equal(pending, 1);
+    assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+  } finally {
+    await pool.close();
+  }
+  for (const abortBefore of [true, false]) {
+    const local = createWorkerPool(workerPath, 1);
+    const ctrl = new AbortController();
+    let calls = 0;
+    const observed: WorkerPoolHandle = {
+      close: local.close,
+      run: (tasks, runLocal, signal) =>
+        local.run(
+          tasks,
+          async (task) => {
+            calls++;
+            const reply = await runLocal(task);
+            setImmediate(() => ctrl.abort());
+            return reply;
+          },
+          signal,
+        ),
+    };
+    try {
+      if (abortBefore) setImmediate(() => ctrl.abort());
+      await assert.rejects(compileUncachedSounds([entry], observed, ctrl.signal), {
+        code: 'build.cancelled',
+        exitCode: 130,
+      });
+      assert.equal(calls, abortBefore ? 0 : 1);
+    } finally {
+      await local.close();
+    }
+  }
+};
+
 const runTests = async (): Promise<void> => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-workerpool-'));
   const workerPath = path.join(tmpDir, 'fixture-worker.cjs');
@@ -359,6 +478,8 @@ const runTests = async (): Promise<void> => {
     await testSubmitAfterCloseRejects(workerPath, spawnLogPath);
     delete process.env.ASHFOX_TEST_SPAWN_LOG;
     await testWorkerErrorAndExitSettleSiblings(workerPath);
+    await testSoundOffload();
+    await testSoundCancellation(workerPath);
   } finally {
     if (prevJobs === undefined) delete process.env.ASHFOX_JOBS;
     else process.env.ASHFOX_JOBS = prevJobs;
