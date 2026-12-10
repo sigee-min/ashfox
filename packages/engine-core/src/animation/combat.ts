@@ -1,5 +1,13 @@
 import { smoothstep01 } from '@ashfox/internal-contracts';
-import type { CombatOps, HitstopOp, Quat, RecoilOp, SmearOp, SquashOp } from './contract';
+import type {
+  CombatOps,
+  HitstopOp,
+  JointChannelKind,
+  Quat,
+  RecoilOp,
+  SmearOp,
+  SquashOp,
+} from './contract';
 import type { Vec3 } from '../model/identity';
 import { IDENTITY_QUAT, mulQuat, quatFromEulerXyzDeg } from './quat';
 
@@ -70,24 +78,79 @@ export const evaluateHitstop = (
   return { evalTime: time, frozen: false, shakeOffset: [0, 0, 0] };
 };
 
+interface CombatStepTransition {
+  readonly time: number;
+  readonly jointId?: string;
+  readonly property?: JointChannelKind;
+  readonly shakeTarget?: boolean;
+}
+
+interface CombatTransitionSchedule {
+  readonly sampleTimes: readonly number[];
+  readonly jumps: readonly CombatStepTransition[];
+}
+
+const round6 = (t: number): number => Number(t.toFixed(6));
+
+const appendSmearTransitions = (
+  smear: SmearOp,
+  duration: number,
+  postGap: number,
+  sampleTimes: number[],
+  jumps: CombatStepTransition[],
+): void => {
+  const start = round6(smear.start);
+  const end = round6(smear.end);
+  sampleTimes.push(start, end);
+  jumps.push({ time: start, jointId: smear.jointId, property: 'scale' });
+  if (end < duration - EPS) {
+    const postEnd = round6(Math.min(duration, end + postGap));
+    sampleTimes.push(postEnd);
+    jumps.push({ time: postEnd, jointId: smear.jointId, property: 'scale' });
+  }
+};
+
+const appendHitstopTransitions = (
+  hit: HitstopOp,
+  duration: number,
+  postGap: number,
+  sampleTimes: number[],
+  jumps: CombatStepTransition[],
+): void => {
+  if (hit.hold <= EPS) return;
+  const start = round6(hit.at);
+  const end = round6(hit.at + hit.hold);
+  sampleTimes.push(start, end);
+  jumps.push({ time: start });
+  if (end < duration - EPS) {
+    const postEnd = round6(Math.min(duration, end + postGap));
+    sampleTimes.push(postEnd);
+    jumps.push({ time: postEnd });
+  }
+  const target = hit.jointId ? { jointId: hit.jointId } : { shakeTarget: true };
+  for (let k = 1; k < 6; k += 1) {
+    const tick = round6(hit.at + (k / 6) * hit.hold);
+    sampleTimes.push(tick);
+    jumps.push({ time: tick, ...target, property: 'position' });
+  }
+};
+
 /** Collect exact STEP transition timestamps for hitstops and smears so baking preserves them. */
-export const collectCombatStepBoundaries = (ops: CombatOps | undefined): readonly number[] => {
-  if (!ops) return [];
-  const marks = new Set<number>();
+export const collectCombatStepTransitions = (
+  ops: CombatOps | undefined,
+  duration: number,
+  postGap: number,
+): CombatTransitionSchedule => {
+  if (!ops) return { sampleTimes: [], jumps: [] };
+  const sampleTimes: number[] = [];
+  const jumps: CombatStepTransition[] = [];
   for (const smear of ops.smears ?? []) {
-    marks.add(Number(smear.start.toFixed(6)));
-    marks.add(Number(smear.end.toFixed(6)));
+    appendSmearTransitions(smear, duration, postGap, sampleTimes, jumps);
   }
   for (const hit of ops.hitstops ?? []) {
-    const start = Number(hit.at.toFixed(6));
-    const end = Number((hit.at + Math.max(0, hit.hold)).toFixed(6));
-    marks.add(start);
-    marks.add(end);
-    for (let k = 1; k < 6; k += 1) {
-      marks.add(Number((hit.at + (k / 6) * hit.hold).toFixed(6)));
-    }
+    appendHitstopTransitions(hit, duration, postGap, sampleTimes, jumps);
   }
-  return [...marks].sort((a, b) => a - b);
+  return { sampleTimes, jumps };
 };
 
 const evaluateSquashEnvelope = (op: SquashOp, time: number): { readonly amount: number } => {

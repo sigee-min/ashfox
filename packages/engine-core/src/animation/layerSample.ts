@@ -174,7 +174,7 @@ const sampleContinuousEulerQuat = (
   if (t >= last.time - 1e-8) return quatFromEulerXyzDeg(last.value);
   let idx = sorted.length - 2;
   for (let i = 0; i < sorted.length - 1; i += 1) {
-    if (sorted[i + 1]!.time >= t) {
+    if (sorted[i + 1]!.time > t) {
       idx = i;
       break;
     }

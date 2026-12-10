@@ -5,6 +5,10 @@ import { canonicalQuaternionFromEuler } from '../../../../model/transform';
 import type { Quat } from '../../../../animation/contract';
 import { alignQuatHemisphere, mulQuat } from '../../../../animation/quat';
 import {
+  gltfMixedStepPreTime,
+  isMixedStepLinearChannel,
+} from '../../../../animation/capability/gltfExport';
+import {
   sampleComposedNumericTransformChannel,
   sampleComposedQuaternionChannel,
   type NumericAnimationVec3,
@@ -85,6 +89,46 @@ const restValueForChannel = (
   return options.restScaleById.get(channel.targetNodeId) ?? [1, 1, 1];
 };
 
+const requirePreStepTime = (startTime: number, endTime: number): number => {
+  const preTime = gltfMixedStepPreTime(startTime, endTime);
+  if (preTime === null) {
+    throw new Error(
+      `Mixed STEP/LINEAR glTF transition [${startTime}, ${endTime}] exceeds the Float32 transition bound.`,
+    );
+  }
+  return preTime;
+};
+
+const sampleMixedChannel = (
+  channel: TransformChannel,
+  clip: AnimationClip,
+  sampleAt: (timeSeconds: number) => NumericAnimationVec3,
+): SampledChannel => {
+  const times: number[] = [];
+  const values: NumericAnimationVec3[] = [];
+  const keys = channel.keys;
+  if (keys[0]!.timeSeconds > 0.000001) {
+    times.push(0);
+    values.push(sampleAt(0));
+  }
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
+    const val = sampleAt(key.timeSeconds);
+    times.push(key.timeSeconds);
+    values.push(val);
+    if (i < keys.length - 1 && key.interpolation === 'step') {
+      times.push(requirePreStepTime(key.timeSeconds, keys[i + 1]!.timeSeconds));
+      values.push(val);
+    }
+  }
+  const lastKey = keys[keys.length - 1]!;
+  if (lastKey.timeSeconds < clip.durationSeconds - 0.000001) {
+    times.push(clip.durationSeconds);
+    values.push(sampleAt(clip.durationSeconds));
+  }
+  return { times, values, interpolation: 'LINEAR' };
+};
+
 const sampleChannel = (
   channel: TransformChannel,
   clip: AnimationClip,
@@ -102,6 +146,9 @@ const sampleChannel = (
     }
     return sampled;
   };
+  if (isMixedStepLinearChannel(channel)) {
+    return sampleMixedChannel(channel, clip, sampleAt);
+  }
   if (interpolation === 'catmullrom') {
     return bakeCanonicalFrames(channel, clip, sampleAt);
   }
@@ -150,6 +197,7 @@ const compileBakedRotationSamples = (
   clip: AnimationClip,
   restEuler: NumericAnimationVec3,
 ): { times: number[]; values: number[]; componentCount: 4; interpolation: 'LINEAR' | 'STEP' } => {
+  const mixed = isMixedStepLinearChannel(channel);
   const restQuat = quaternionFromEuler(restEuler);
   const firstQ = mulQuat(restQuat, channel.keys[0]!.quaternion!);
   const lastQ = mulQuat(restQuat, channel.keys[channel.keys.length - 1]!.quaternion!);
@@ -159,9 +207,15 @@ const compileBakedRotationSamples = (
     times.push(0);
     quats.push(firstQ);
   }
-  for (const key of channel.keys) {
+  for (let i = 0; i < channel.keys.length; i += 1) {
+    const key = channel.keys[i]!;
+    const q = mulQuat(restQuat, key.quaternion!);
     times.push(key.timeSeconds);
-    quats.push(mulQuat(restQuat, key.quaternion!));
+    quats.push(q);
+    if (mixed && i < channel.keys.length - 1 && key.interpolation === 'step') {
+      times.push(requirePreStepTime(key.timeSeconds, channel.keys[i + 1]!.timeSeconds));
+      quats.push(q);
+    }
   }
   if (channel.keys[channel.keys.length - 1]!.timeSeconds < clip.durationSeconds - 0.000001) {
     times.push(clip.durationSeconds);
@@ -174,7 +228,7 @@ const compileBakedRotationSamples = (
     times,
     values: quats.flatMap((q) => [...q]),
     componentCount: 4,
-    interpolation: channel.keys[0]!.interpolation === 'step' ? 'STEP' : 'LINEAR',
+    interpolation: !mixed && channel.keys[0]!.interpolation === 'step' ? 'STEP' : 'LINEAR',
   };
 };
 
@@ -207,12 +261,44 @@ const buildRotationTimes = (channel: TransformChannel, clip: AnimationClip): num
   ];
 };
 
+const buildMixedNativeRotationTimes = (
+  channel: TransformChannel,
+  clip: AnimationClip,
+): number[] => {
+  const keys = channel.keys;
+  const times: number[] = [];
+  if (keys[0]!.timeSeconds > 0.000001) times.push(0);
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
+    times.push(key.timeSeconds);
+    if (i >= keys.length - 1) continue;
+    const nextTime = keys[i + 1]!.timeSeconds;
+    if (key.interpolation === 'step') {
+      times.push(requirePreStepTime(key.timeSeconds, nextTime));
+      continue;
+    }
+    const firstFrame = Math.floor(key.timeSeconds * clip.fps) + 1;
+    const lastFrame = Math.ceil(nextTime * clip.fps) - 1;
+    for (let f = firstFrame; f <= lastFrame; f += 1) {
+      const t = roundedTime(Math.min(f / clip.fps, clip.durationSeconds));
+      if (t > key.timeSeconds + 0.000001 && t < nextTime - 0.000001) times.push(t);
+    }
+  }
+  if (keys[keys.length - 1]!.timeSeconds < clip.durationSeconds - 0.000001) {
+    times.push(clip.durationSeconds);
+  }
+  return times;
+};
+
 const compileNativeRotationSamples = (
   channel: TransformChannel,
   clip: AnimationClip,
   restEuler: NumericAnimationVec3,
 ): GltfAnimationSamples => {
-  const times = buildRotationTimes(channel, clip);
+  const mixed = isMixedStepLinearChannel(channel);
+  const times = mixed
+    ? buildMixedNativeRotationTimes(channel, clip)
+    : buildRotationTimes(channel, clip);
   const quats = times.map((t) => {
     const q = sampleComposedQuaternionChannel(channel, t, restEuler);
     if (!q) throw new Error('glTF animation compilation requires numeric rotation keyframes.');
@@ -225,7 +311,7 @@ const compileNativeRotationSamples = (
     times,
     values: quats.flatMap((q) => [...q]),
     componentCount: 4,
-    interpolation: channel.keys[0]!.interpolation === 'step' ? 'STEP' : 'LINEAR',
+    interpolation: !mixed && channel.keys[0]!.interpolation === 'step' ? 'STEP' : 'LINEAR',
   };
 };
 

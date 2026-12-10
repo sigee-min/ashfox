@@ -13,6 +13,55 @@ import type {
   AnimationExportTarget,
 } from './types';
 
+/** Maximum pre-step ramp duration (seconds) when lowering mixed STEP/LINEAR channels to glTF LINEAR. */
+const GLTF_MIXED_STEP_MAX_RAMP_SECONDS = 0.0001;
+const GLTF_MIXED_STEP_RAMP_TOL = 1e-7;
+
+/**
+ * Computes a Float32-distinct pre-step timestamp strictly inside `(startTime, endTime)`
+ * within `GLTF_MIXED_STEP_MAX_RAMP_SECONDS` of `endTime`, or `null` if Float32 precision
+ * cannot represent the bounded hold transition.
+ */
+export const gltfMixedStepPreTime = (startTime: number, endTime: number): number | null => {
+  if (!(endTime > startTime)) return null;
+  const fStart = Math.fround(startTime);
+  const fEnd = Math.fround(endTime);
+  if (!(fEnd > fStart)) return null;
+  const maxRamp = GLTF_MIXED_STEP_MAX_RAMP_SECONDS + GLTF_MIXED_STEP_RAMP_TOL;
+  const candidate = Math.fround(Math.max(startTime, endTime - GLTF_MIXED_STEP_MAX_RAMP_SECONDS));
+  if (candidate > fStart && candidate < fEnd && endTime - candidate <= maxRamp) {
+    return candidate;
+  }
+  const mid = Math.fround(startTime + (endTime - startTime) * 0.5);
+  if (mid > fStart && mid < fEnd && endTime - mid <= maxRamp) {
+    return mid;
+  }
+  return null;
+};
+
+/** True when a channel mixes only `step` and `linear` outgoing keyframe interpolations. */
+export const isMixedStepLinearChannel = (channel: TransformChannel): boolean => {
+  let hasStep = false;
+  let hasLinear = false;
+  for (const key of channel.keys) {
+    if (key.interpolation === 'step') hasStep = true;
+    else if (key.interpolation === 'linear') hasLinear = true;
+    else return false;
+  }
+  return hasStep && hasLinear;
+};
+
+const canApproximateMixedStepLinear = (channel: TransformChannel): boolean => {
+  const keys = channel.keys;
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    if (keys[i]!.interpolation !== 'step') continue;
+    if (gltfMixedStepPreTime(keys[i]!.timeSeconds, keys[i + 1]!.timeSeconds) === null) {
+      return false;
+    }
+  }
+  return true;
+};
+
 const channelIssues = (
   clip: AnimationClip,
   targetId: AnimationExportTarget,
@@ -47,16 +96,21 @@ const channelIssues = (
   }
   const firstInterpolation = channel.keys[0].interpolation;
   if (channel.keys.some((keyframe) => keyframe.interpolation !== firstInterpolation)) {
-    issues.push(
-      exportIssue(
-        targetId,
-        clip,
-        'mixed_interpolation',
-        `${channelPath}.keys`,
-        'A glTF sampler requires one interpolation mode per channel.',
-        ids,
-      ),
-    );
+    const mixedStepLinear = isMixedStepLinearChannel(channel);
+    if (!mixedStepLinear || !canApproximateMixedStepLinear(channel)) {
+      issues.push(
+        exportIssue(
+          targetId,
+          clip,
+          'mixed_interpolation',
+          `${channelPath}.keys`,
+          mixedStepLinear
+            ? 'A mixed STEP/LINEAR channel cannot be approximated in glTF within the 0.1ms Float32 transition bound.'
+            : 'A glTF sampler requires one interpolation mode per channel.',
+          ids,
+        ),
+      );
+    }
   }
   return issues;
 };
@@ -204,6 +258,30 @@ const emptyChannelOmissions = (
       ),
     );
 
+const mixedInterpolationAdaptations = (
+  clip: AnimationClip,
+  targetId: AnimationExportTarget,
+  clipPath: string,
+): readonly AnimationExportAdaptation[] =>
+  sortedById(Object.values(clip.channels))
+    .filter(
+      (channel) =>
+        channel.keys.length > 0 &&
+        isMixedStepLinearChannel(channel) &&
+        canApproximateMixedStepLinear(channel),
+    )
+    .map((channel) =>
+      exportAdaptation(
+        targetId,
+        clip,
+        'converted',
+        'mixed_interpolation',
+        `${clipPath}.channels.${channel.id}.keys`,
+        'Core glTF samplers allow one interpolation mode per channel; mixed STEP/LINEAR segments are lowered to LINEAR with <=0.1ms pre-step hold keys.',
+        { channelId: channel.id },
+      ),
+    );
+
 export const analyzeGltfClipAdaptations = (
   clip: AnimationClip,
   targetId: AnimationExportTarget,
@@ -224,5 +302,6 @@ export const analyzeGltfClipAdaptations = (
     ...clipOmissions,
     ...triggerOmissions(clip, targetId, clipPath),
     ...emptyChannelOmissions(clip, targetId, clipPath),
+    ...mixedInterpolationAdaptations(clip, targetId, clipPath),
   ];
 };

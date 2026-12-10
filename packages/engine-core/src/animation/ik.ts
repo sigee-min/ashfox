@@ -252,8 +252,9 @@ const constraintSamples = (
 ): readonly IkSample[] => {
   if (constraint.kind === 'explicit') return samples;
   const targets = constraint.targets;
-  return samples.map((sample, i) => {
-    const tIdx = Math.round((i / Math.max(1, samples.length - 1)) * (targets.length - 1));
+  return samples.map((sample) => {
+    const phase = Math.max(0, Math.min(1, sample.phase));
+    const tIdx = Math.round(phase * (targets.length - 1));
     const { offset } = targets[tIdx]!;
     const hip = sample.hipWorldPos;
     return {

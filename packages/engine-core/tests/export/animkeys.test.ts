@@ -125,13 +125,36 @@ const canonicalAt = (channel: TransformChannel, time: number): Quat => {
 };
 const TIMES = Array.from({ length: 41 }, (_, index) => index / 40);
 
-// #R2-9: every lowered channel has one interpolation mode, so glTF compiles.
+// #R2-9 / #836: uniform clips keep one interpolation mode; mixed clips preserve STEP+linear.
 for (const entry of clips.values()) {
   for (const channel of Object.values(entry.channels)) {
     const modes = new Set(channel.keys.map((key) => key.interpolation));
-    assert.equal(modes.size, 1, `${entry.name}/${channel.id} must lower to one interpolation`);
+    if (entry.name === 'mixed') {
+      assert.deepEqual(
+        [...modes].sort(),
+        ['linear', 'step'],
+        'mixed clip must preserve both step and linear segments',
+      );
+    } else {
+      assert.equal(modes.size, 1, `${entry.name}/${channel.id} must lower to one interpolation`);
+    }
   }
 }
+const mixedWheel = rotation('mixed', 'wheel');
+assert.ok(
+  quatAngleDeg(canonicalAt(mixedWheel, 0.39), quatFromAxisAngle([1, 0, 0], 0)) < 1e-4,
+  'mixed clip must hold 0deg before the 0.4s STEP jump',
+);
+assert.ok(
+  quatAngleDeg(canonicalAt(mixedWheel, 0.4), quatFromAxisAngle([1, 0, 0], (45 * Math.PI) / 180)) <
+    1e-4,
+  'mixed clip must jump to 45deg at 0.4s',
+);
+assert.ok(
+  quatAngleDeg(canonicalAt(mixedWheel, 0.7), quatFromAxisAngle([1, 0, 0], (22.5 * Math.PI) / 180)) <
+    0.1,
+  'mixed clip must linearly interpolate from 45deg to 0deg after 0.4s',
+);
 
 // #R2-6: an unrelated position track no longer changes rotation semantics.
 for (const time of TIMES) {
@@ -358,6 +381,7 @@ const pendingBundles = (async () => {
   parity('tilt', 'arm', 0.6);
   parity('delayed', 'arm', 0.6);
   parity('snap', 'wheel', 0.01);
+  parity('mixed', 'wheel', 0.2);
   const spinYaw = Object.values(bedrockRotation('spin', 'rotor') as Record<string, McKey>).map(
     (key) => side(key, 'post')[1]!,
   );

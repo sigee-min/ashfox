@@ -1,46 +1,41 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../immutable';
-import { add3, cleanVec3, cleanZero, length3, mul3, sub3 } from '../math/vec3';
+import { add3, cleanZero, mul3 } from '../math/vec3';
 import type {
   BakedChannel,
   BakedClip,
-  BakedKey,
   ClipSpec,
   CueEvent,
-  Quat,
+  JointChannelKind,
   RigJoint,
   SecondarySpec,
 } from './contract';
 import type { Vec3 } from '../model/identity';
-import { collectCombatStepBoundaries, evaluateCombatForJoint, evaluateHitstop } from './combat';
+import {
+  decimateBakedQuatChannel,
+  decimateBakedVec3Channel,
+  decimateQuatSamples,
+  decimateVec3Samples,
+} from './bakeDecimate';
+import { evaluateCombatForJoint, evaluateHitstop } from './combat';
 import { applyIkLimbPass } from './ik';
+import { trackKey } from './layerSample';
 import {
   evaluateLayerStack,
   prepareLayerEvaluator,
   resolveLimbConstraints,
   type EvaluatedJointTransform,
 } from './layers';
-import { IDENTITY_QUAT, mulQuat, quatAngleDeg, slerpQuat } from './quat';
+import { sampleBakedQuatChannel } from './numericChannel';
+import { IDENTITY_QUAT, mulQuat } from './quat';
 import { buildRigJointIndex, computeWorldTransforms, type RigJointIndex } from './rigIndex';
+import { buildTransitionSchedule, type TransitionSchedule } from './schedule';
 import { SPRING_SUBSTEP_HZ, solveSecondaryChain, type SecondaryJointInput } from './spring';
 
-const DEFAULT_ANGLE_TOL_DEG = 0.15;
-const DEFAULT_POS_TOL = 0.002;
-const EPS = 1e-6;
+export { decimateQuatSamples, decimateVec3Samples };
 
 const BAKE_CLEAN = { epsilon: 1e-6, decimals: 6 } as const;
-const cleanQuat = (q: Quat): Quat => [
-  cleanZero(q[0], BAKE_CLEAN),
-  cleanZero(q[1], BAKE_CLEAN),
-  cleanZero(q[2], BAKE_CLEAN),
-  cleanZero(q[3], BAKE_CLEAN),
-];
-
-const lerpVec3 = (a: Vec3, b: Vec3, u: number): Vec3 => [
-  a[0] + (b[0] - a[0]) * u,
-  a[1] + (b[1] - a[1]) * u,
-  a[2] + (b[2] - a[2]) * u,
-];
+const roundBakeTime = (t: number): number => cleanZero(t, BAKE_CLEAN);
 
 interface SampledFrame {
   readonly time: number;
@@ -52,6 +47,7 @@ const applySecondaryPass = (
   clip: ClipSpec,
   spec: SecondarySpec,
   rigIndex: RigJointIndex,
+  uniformTimes: readonly number[],
 ): void => {
   const chainJointIds =
     spec.targetKind === 'chain'
@@ -62,8 +58,10 @@ const applySecondaryPass = (
     .filter((j): j is RigJoint => j !== undefined);
   if (joints.length === 0) return;
 
+  const frameByTime = new Map(frames.map((frame) => [frame.time, frame]));
+  const uniformFrames = uniformTimes.map((t) => frameByTime.get(t)!);
   const rootJoint = joints[0]!;
-  const parentSamples = frames.map((frame) => {
+  const parentSamples = uniformFrames.map((frame) => {
     const world = computeWorldTransforms(rigIndex, frame.pose);
     const parentWorld = rootJoint.parentId ? world.get(rootJoint.parentId) : undefined;
     return {
@@ -77,7 +75,7 @@ const applySecondaryPass = (
     jointId: joint.id,
     restRotation: joint.restRotation,
     limits: joint.limits,
-    targetLocalQuats: frames.map((f) => f.pose[joint.id]?.rotation ?? joint.restRotation),
+    targetLocalQuats: uniformFrames.map((f) => f.pose[joint.id]?.rotation ?? joint.restRotation),
   }));
 
   const solvedChannels = solveSecondaryChain({
@@ -89,179 +87,13 @@ const applySecondaryPass = (
   });
 
   for (const ch of solvedChannels) {
-    for (let i = 0; i < frames.length; i += 1) {
-      const k = ch.keys[Math.min(ch.keys.length - 1, i)];
-      if (!k) continue;
-      const q = k.value as Quat;
-      frames[i]!.pose[ch.jointId] = {
-        ...frames[i]!.pose[ch.jointId]!,
-        rotation: q,
-      };
+    const rest = rigIndex.byId.get(ch.jointId)?.restRotation ?? IDENTITY_QUAT;
+    for (const frame of frames) {
+      const q = sampleBakedQuatChannel(ch, frame.time, rest);
+      frame.pose[ch.jointId] = { ...frame.pose[ch.jointId]!, rotation: q };
     }
   }
 };
-
-const nearestMarkIndex = (
-  times: readonly number[],
-  mark: number,
-): { idx: number; dist: number } => {
-  let idx = -1;
-  let dist = Infinity;
-  for (let i = 0; i < times.length; i += 1) {
-    const d = Math.abs(times[i]! - mark);
-    if (d < dist) {
-      dist = d;
-      idx = i;
-    }
-  }
-  return { idx, dist };
-};
-
-const splitSpanIndices = (
-  times: readonly number[],
-  stepMarks: readonly number[],
-): {
-  readonly splits: readonly number[];
-  readonly stepIdxSet: ReadonlySet<number>;
-} => {
-  const indices = new Set<number>([0, times.length - 1]);
-  const stepIdxSet = new Set<number>();
-  for (const mark of stepMarks) {
-    const { idx: best, dist: bestDist } = nearestMarkIndex(times, mark);
-    if (best < 0 || bestDist > 0.015) continue;
-    if (best > 0) {
-      indices.add(best - 1);
-      stepIdxSet.add(times[best]! > mark + EPS ? best - 1 : best);
-    } else {
-      stepIdxSet.add(best);
-    }
-    indices.add(best);
-  }
-  return { splits: [...indices].sort((a, b) => a - b), stepIdxSet };
-};
-
-const rdpCollect = <T>(
-  items: readonly { readonly time: number; readonly val: T }[],
-  lo: number,
-  hi: number,
-  tol: number,
-  errorFn: (a: T, b: T, u: number, actual: T) => number,
-  out: Set<number>,
-): void => {
-  if (hi - lo <= 1) return;
-  const start = items[lo]!;
-  const end = items[hi]!;
-  const span = Math.max(EPS, end.time - start.time);
-  let maxErr = -1;
-  let maxIdx = -1;
-  for (let i = lo + 1; i < hi; i += 1) {
-    const curr = items[i]!;
-    const u = (curr.time - start.time) / span;
-    const err = Number(errorFn(start.val, end.val, u, curr.val).toFixed(6));
-    if (err > maxErr) {
-      maxErr = err;
-      maxIdx = i;
-    }
-  }
-  if (maxErr > tol && maxIdx > lo && maxIdx < hi) {
-    out.add(maxIdx);
-    rdpCollect(items, lo, maxIdx, tol, errorFn, out);
-    rdpCollect(items, maxIdx, hi, tol, errorFn, out);
-  }
-};
-
-const splitLargeQuatSpan = (
-  samples: readonly { readonly time: number; readonly val: Quat }[],
-  lo: number,
-  hi: number,
-  keep: Set<number>,
-): void => {
-  if (hi - lo <= 1) return;
-  if (quatAngleDeg(samples[lo]!.val, samples[hi]!.val) <= 60) return;
-  const mid = Math.floor((lo + hi) / 2);
-  keep.add(mid);
-  splitLargeQuatSpan(samples, lo, mid, keep);
-  splitLargeQuatSpan(samples, mid, hi, keep);
-};
-
-const splitLargeQuatChords = (
-  samples: readonly { readonly time: number; readonly val: Quat }[],
-  keep: Set<number>,
-): void => {
-  const ordered = [...keep].sort((a, b) => a - b);
-  for (let i = 0; i < ordered.length - 1; i += 1) {
-    splitLargeQuatSpan(samples, ordered[i]!, ordered[i + 1]!, keep);
-  }
-};
-
-const decimateSamples = <T extends Vec3 | Quat>(
-  samples: readonly { readonly time: number; readonly val: T }[],
-  stepBoundaries: readonly number[],
-  tolerance: number,
-  errorFn: (a: T, b: T, u: number, actual: T) => number,
-  cleanFn: (val: T) => T,
-  postSplitFn?: (
-    items: readonly { readonly time: number; readonly val: T }[],
-    keep: Set<number>,
-  ) => void,
-): readonly BakedKey[] => {
-  if (samples.length === 0) return [];
-  if (samples.length === 1) {
-    return [
-      {
-        time: cleanZero(samples[0]!.time, BAKE_CLEAN),
-        value: cleanFn(samples[0]!.val),
-        interpolation: 'linear',
-      },
-    ];
-  }
-  const { splits, stepIdxSet } = splitSpanIndices(
-    samples.map((s) => s.time),
-    stepBoundaries,
-  );
-  const keep = new Set<number>(splits);
-  for (let s = 0; s < splits.length - 1; s += 1) {
-    rdpCollect(samples, splits[s]!, splits[s + 1]!, tolerance, errorFn, keep);
-  }
-  postSplitFn?.(samples, keep);
-  return [...keep]
-    .sort((a, b) => a - b)
-    .map((idx) => {
-      const sample = samples[idx]!;
-      return {
-        time: cleanZero(sample.time, BAKE_CLEAN),
-        value: cleanFn(sample.val),
-        interpolation: stepIdxSet.has(idx) ? 'step' : 'linear',
-      };
-    });
-};
-
-/** Quaternion-aware Ramer-Douglas-Peucker decimation preserving STEP boundaries. */
-export const decimateQuatSamples = (
-  samples: readonly { readonly time: number; readonly val: Quat }[],
-  stepBoundaries: readonly number[],
-): readonly BakedKey[] =>
-  decimateSamples(
-    samples,
-    stepBoundaries,
-    DEFAULT_ANGLE_TOL_DEG,
-    (a, b, u, actual) => quatAngleDeg(actual, slerpQuat(a, b, u)),
-    cleanQuat,
-    splitLargeQuatChords,
-  );
-
-/** Vec3 Ramer-Douglas-Peucker decimation preserving STEP boundaries. */
-export const decimateVec3Samples = (
-  samples: readonly { readonly time: number; readonly val: Vec3 }[],
-  stepBoundaries: readonly number[],
-): readonly BakedKey[] =>
-  decimateSamples(
-    samples,
-    stepBoundaries,
-    DEFAULT_POS_TOL,
-    (a, b, u, actual) => length3(sub3(actual, lerpVec3(a, b, u))),
-    (v) => cleanVec3(v, BAKE_CLEAN),
-  );
 
 const dedupeAndSortCues = (cues: readonly CueEvent[]): readonly CueEvent[] => {
   const seen = new Set<string>();
@@ -281,11 +113,10 @@ const dedupeAndSortCues = (cues: readonly CueEvent[]): readonly CueEvent[] => {
 const sampleBaseFrames = (
   clip: ClipSpec,
   evaluator: ReturnType<typeof prepareLayerEvaluator>,
-  totalSteps: number,
+  sampleTimes: readonly number[],
 ): SampledFrame[] => {
   const frames: SampledFrame[] = [];
-  for (let i = 0; i <= totalSteps; i += 1) {
-    const t = Number(((i / totalSteps) * clip.duration).toFixed(6));
+  for (const t of sampleTimes) {
     const hit = evaluateHitstop(clip.combat?.hitstops, t);
     const basePose = evaluateLayerStack(evaluator, hit.evalTime);
     const mutablePose: Record<string, EvaluatedJointTransform> = {};
@@ -319,16 +150,21 @@ const applyCombatPass = (frames: SampledFrame[], clip: ClipSpec): void => {
 const bakeJointChannels = (
   joint: RigJoint,
   frames: readonly SampledFrame[],
-  stepMarks: readonly number[],
+  schedule: TransitionSchedule,
 ): BakedChannel[] => {
   const channels: BakedChannel[] = [];
+  const jumpsFor = (prop: JointChannelKind): readonly number[] =>
+    schedule.stepJumpsByChannel.get(trackKey(joint.id, prop)) ?? [];
+  const trailingFor = (prop: JointChannelKind): boolean =>
+    schedule.trailingStepChannels.has(trackKey(joint.id, prop));
   if (joint.channels.includes('position')) {
     channels.push({
       jointId: joint.id,
       property: 'position',
-      keys: decimateVec3Samples(
+      keys: decimateBakedVec3Channel(
         frames.map((f) => ({ time: f.time, val: f.pose[joint.id]!.position })),
-        stepMarks,
+        jumpsFor('position'),
+        trailingFor('position'),
       ),
     });
   }
@@ -336,9 +172,10 @@ const bakeJointChannels = (
     channels.push({
       jointId: joint.id,
       property: 'rotation',
-      keys: decimateQuatSamples(
+      keys: decimateBakedQuatChannel(
         frames.map((f) => ({ time: f.time, val: f.pose[joint.id]!.rotation })),
-        stepMarks,
+        jumpsFor('rotation'),
+        trailingFor('rotation'),
       ),
     });
   }
@@ -346,9 +183,10 @@ const bakeJointChannels = (
     channels.push({
       jointId: joint.id,
       property: 'scale',
-      keys: decimateVec3Samples(
+      keys: decimateBakedVec3Channel(
         frames.map((f) => ({ time: f.time, val: f.pose[joint.id]!.scale })),
-        stepMarks,
+        jumpsFor('scale'),
+        trailingFor('scale'),
       ),
     });
   }
@@ -363,21 +201,24 @@ const bakeJointChannels = (
  */
 export const bakeClip = (clip: ClipSpec): BakedClip => {
   const totalSteps = Math.max(2, Math.round(Math.max(0.05, clip.duration) * SPRING_SUBSTEP_HZ));
+  const uniformTimes = Array.from({ length: totalSteps + 1 }, (_, i) =>
+    roundBakeTime((i / totalSteps) * clip.duration),
+  );
   const evaluator = prepareLayerEvaluator(clip);
-  const frames = sampleBaseFrames(clip, evaluator, totalSteps);
+  const schedule = buildTransitionSchedule(clip, evaluator, uniformTimes);
+  const frames = sampleBaseFrames(clip, evaluator, schedule.sampleTimes);
 
   const rigIndex = buildRigJointIndex(clip.rig.joints);
   for (const limb of clip.rig.ikLimbs ?? []) {
     applyIkLimbPass(frames, clip, limb, resolveLimbConstraints(evaluator, limb), rigIndex);
   }
   for (const sec of clip.secondaries ?? []) {
-    applySecondaryPass(frames, clip, sec, rigIndex);
+    applySecondaryPass(frames, clip, sec, rigIndex, uniformTimes);
   }
   applyCombatPass(frames, clip);
 
-  const stepMarks = collectCombatStepBoundaries(clip.combat);
   const sortedJoints = [...clip.rig.joints].sort((a, b) => compareText(a.id, b.id));
-  const channels = sortedJoints.flatMap((j) => bakeJointChannels(j, frames, stepMarks));
+  const channels = sortedJoints.flatMap((j) => bakeJointChannels(j, frames, schedule));
 
   return deepFreeze({
     id: clip.id,

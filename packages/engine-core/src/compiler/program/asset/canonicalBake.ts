@@ -61,9 +61,9 @@ const lowerBakedKey = (
   k: BakedKey,
   joint: RigJoint,
   invRest: Quat,
-  interpolation: 'step' | 'linear',
 ): TransformKeyframe => {
   const timeSeconds = round6(k.time);
+  const interpolation = k.interpolation;
   if (property === 'rotation') {
     const relQuat = normalizeQuat(mulQuat(invRest, k.value as Quat));
     const euler = quatToEulerDeg(relQuat);
@@ -120,9 +120,6 @@ const lowerBakedChannel = (
   const channelOwner = `${symbolKey}\u0000${baked.jointId}\u0000${baked.property}`;
   const channelId = hashId('channel', channelOwner);
   if (!registerId(seenIds, channelId, channelOwner, location, 'channel', diagnostics)) return null;
-  const interpolation = baked.keys.every((k) => k.interpolation === 'step')
-    ? ('step' as const)
-    : ('linear' as const);
   const invRest = conjugateQuat(joint.restRotation);
   const keys: TransformKeyframe[] = [];
   for (let i = 0; i < baked.keys.length; i += 1) {
@@ -131,7 +128,7 @@ const lowerBakedChannel = (
     const keyOwner = `${channelOwner}\u0000${i}`;
     const keyId = hashId('key', keyOwner);
     if (registerId(seenIds, keyId, keyOwner, location, 'key', diagnostics)) {
-      keys.push(lowerBakedKey(keyId, baked.property, k, joint, invRest, interpolation));
+      keys.push(lowerBakedKey(keyId, baked.property, k, joint, invRest));
     }
   }
   if (keys.length === 0) return null;
@@ -185,22 +182,6 @@ const hasMotionOperators = (motion: InstantiatedMotion): boolean =>
 
 export const shouldUseMotionBake = (motion: InstantiatedMotion): boolean =>
   hasMotionOperators(motion) || motion.channels.some(channelNeedsBake);
-
-/**
- * Step-only channels a channel-triggered bake must not resample: 120Hz samples
- * would turn each held jump into a one-frame ramp.  Without motion operators
- * every authored track is independent, so they lower statically beside the bake.
- */
-const staticStepChannels = (motion: InstantiatedMotion): readonly InstantiatedMotionChannel[] =>
-  hasMotionOperators(motion)
-    ? []
-    : motion.channels.filter((channel) => isStepOnly(channel) && !channelNeedsBake(channel));
-
-/** Channels lowered statically beside a bake; the bake skips their joint/property. */
-type StaticBesideBake = {
-  readonly keys: ReadonlySet<string>;
-  readonly channels: TransformChannel[];
-};
 
 const buildBakeLayers = (
   motion: InstantiatedMotion,
@@ -264,7 +245,6 @@ const collectBakedChannels = (
   seenIds: Map<string, string>,
   location: Location,
   diagnostics: AssetDiagnostic[],
-  besideBake: StaticBesideBake,
 ): TransformChannel[] => {
   const jointById = new Map(rigSpec.joints.map((j) => [j.id, j]));
   const authored = new Set(motion.channels.map((c) => `${c.targetBoneId}:${c.property}`));
@@ -272,7 +252,6 @@ const collectBakedChannels = (
     const joint = jointById.get(ch.jointId);
     if (
       !joint ||
-      besideBake.keys.has(`${ch.jointId}:${ch.property}`) ||
       (!authored.has(`${ch.jointId}:${ch.property}`) && !hasChannelDeviation(ch, joint))
     )
       return [];
@@ -287,7 +266,7 @@ const collectBakedChannels = (
     );
     return lowered ? [lowered] : [];
   });
-  return [...channels, ...besideBake.channels].sort((a, b) => compareText(a.id, b.id));
+  return channels.sort((a, b) => compareText(a.id, b.id));
 };
 
 export const bakeInstantiatedMotion = (
@@ -301,14 +280,8 @@ export const bakeInstantiatedMotion = (
   semanticToId: ReadonlyMap<string, string>,
   seenIds: Map<string, string>,
   diagnostics: AssetDiagnostic[],
-  lowerStatic: (channel: InstantiatedMotionChannel) => TransformChannel | null,
 ): AnimationClip | null => {
   const location: Location = { path: motion.sourcePath, span: motion.span };
-  const steps = staticStepChannels(motion);
-  const besideBake: StaticBesideBake = {
-    keys: new Set(steps.map((channel) => `${channel.targetBoneId}:${channel.property}`)),
-    channels: steps.flatMap((channel) => lowerStatic(channel) ?? []),
-  };
   const rigSpec = buildRigSpec(ir, bones, semanticToId, motion, duration);
   const clipSpec: ClipSpec = {
     id: clipId,
@@ -332,7 +305,6 @@ export const bakeInstantiatedMotion = (
     seenIds,
     location,
     diagnostics,
-    besideBake,
   );
   const cues: readonly MotionCue[] = baked.cues.map((c) => freeze({ ...c }));
   return freeze({

@@ -70,7 +70,8 @@ export type AnimationExportAdaptationCode =
   | 'override_previous_animation'
   | 'sound_trigger'
   | 'particle_trigger'
-  | 'timeline_trigger';
+  | 'timeline_trigger'
+  | 'mixed_interpolation';
 
 export interface AnimationExportAdaptation {
   disposition: AnimationExportAdaptationDisposition;
