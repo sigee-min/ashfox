@@ -34,26 +34,35 @@ export interface SoundMetrics {
   readonly spectralFlux: number;
   readonly loopSeamJump: number;
   readonly variantDistinctness: number;
-  readonly spectrogram: readonly Float64Array[];
   readonly envelope: readonly number[];
 }
 
-const decodeWavStereo = (
-  wav: Uint8Array,
-  channels: 1 | 2,
-): { readonly left: Float64Array; readonly right: Float64Array; readonly mono: Float64Array } => {
-  const frames = Math.floor((wav.length - 44) / (2 * channels));
+type VariantMetrics = Omit<SoundMetrics, 'variantDistinctness'>;
+
+export interface AnalyzedVariant {
+  readonly product: SoundProduct;
+  readonly metrics: VariantMetrics;
+}
+
+export interface SoundAnalysis extends SoundMetrics {
+  readonly products: readonly SoundProduct[];
+  readonly mono: Float64Array;
+  readonly spectrogram: readonly Float64Array[];
+  readonly variants: readonly AnalyzedVariant[];
+}
+
+const readPcmSample = (view: DataView, index: number): number =>
+  view.getInt16(44 + index * 2, true) / 32767;
+
+const decodeInterleavedStereo = (wav: Uint8Array) => {
+  const frames = Math.floor((wav.length - 44) / 4);
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   const left = new Float64Array(frames);
-  if (channels === 1) {
-    for (let i = 0; i < frames; i += 1) left[i] = view.getInt16(44 + i * 2, true) / 32767;
-    return { left, right: left, mono: left };
-  }
   const right = new Float64Array(frames);
   const mono = new Float64Array(frames);
   for (let i = 0; i < frames; i += 1) {
-    const l = view.getInt16(44 + i * 4, true) / 32767;
-    const r = view.getInt16(46 + i * 4, true) / 32767;
+    const l = readPcmSample(view, i * 2);
+    const r = readPcmSample(view, i * 2 + 1);
     left[i] = l;
     right[i] = r;
     mono[i] = (l + r) * 0.5;
@@ -61,8 +70,20 @@ const decodeWavStereo = (
   return { left, right, mono };
 };
 
-export const decodeWavMono = (wav: Uint8Array, channels: 1 | 2): Float64Array =>
-  decodeWavStereo(wav, channels).mono;
+export const decodeWavMono = (wav: Uint8Array, channels: 1 | 2): Float64Array => {
+  if (channels === 2) return decodeInterleavedStereo(wav).mono;
+  const frames = Math.floor((wav.length - 44) / 2);
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  const mono = new Float64Array(frames);
+  for (let i = 0; i < frames; i += 1) mono[i] = readPcmSample(view, i);
+  return mono;
+};
+
+const decodeWavStereo = (wav: Uint8Array, channels: 1 | 2) => {
+  if (channels === 2) return decodeInterleavedStereo(wav);
+  const mono = decodeWavMono(wav, channels);
+  return { left: mono, right: mono, mono };
+};
 
 const computeStereoMetrics = (
   left: Float64Array,
@@ -239,30 +260,23 @@ const computeEnvelopeStats = (
   };
 };
 
-const computeVariantDistinctness = (products: readonly SoundProduct[]): number => {
-  if (products.length < 2) return 1;
-  const a = decodeWavMono(products[0]!.wav, products[0]!.channels);
-  let sumDiff = 0,
-    comparisons = 0;
-  for (let p = 1; p < products.length; p += 1) {
-    const b = decodeWavMono(products[p]!.wav, products[p]!.channels);
-    const len = Math.min(a.length, b.length);
-    let diffSq = 0,
-      energy = 0;
-    for (let i = 0; i < len; i += 1) {
-      diffSq += (a[i]! - b[i]!) ** 2;
-      energy += a[i]! * a[i]! + b[i]! * b[i]!;
-    }
-    sumDiff += energy > 1e-12 ? Math.sqrt(diffSq / energy) : 0;
-    comparisons += 1;
+const measureVariantDelta = (a: Float64Array, b: Float64Array): number => {
+  const len = Math.min(a.length, b.length);
+  let diffSq = 0,
+    energy = 0;
+  for (let i = 0; i < len; i += 1) {
+    diffSq += (a[i]! - b[i]!) ** 2;
+    energy += a[i]! * a[i]! + b[i]! * b[i]!;
   }
-  return comparisons > 0 ? sumDiff / comparisons : 1;
+  return energy > 1e-12 ? Math.sqrt(diffSq / energy) : 0;
 };
 
 export const analyzeSingleProduct = (
   product: SoundProduct,
-  variantDistinctness = 1,
-): SoundMetrics => {
+): VariantMetrics & {
+  readonly mono: Float64Array;
+  readonly spectrogram: readonly Float64Array[];
+} => {
   const { left, right, mono } = decodeWavStereo(product.wav, product.channels);
   const env = computeEnvelopeStats(left, right, mono, product.peak, product.sample_rate);
   const frames: Float64Array[] = [];
@@ -285,10 +299,31 @@ export const analyzeSingleProduct = (
     ...env,
     ...spec,
     loopSeamJump: product.rms > 1e-6 ? product.seamDelta / Math.max(0.15, product.peak) : 0,
-    variantDistinctness,
+    mono,
     spectrogram: frames,
   };
 };
 
-export const analyzeSoundProducts = (products: readonly SoundProduct[]): SoundMetrics =>
-  analyzeSingleProduct(products[0]!, computeVariantDistinctness(products));
+export const analyzeSoundProducts = (products: readonly SoundProduct[]): SoundAnalysis => {
+  const primary = products[0]!;
+  const { mono, spectrogram, ...primaryMetrics } = analyzeSingleProduct(primary);
+  let sumDelta = 0;
+  const variants = products.map((product, index): AnalyzedVariant => {
+    if (index === 0) return { product, metrics: primaryMetrics };
+    const {
+      mono: variantMono,
+      spectrogram: _spectrogram,
+      ...metrics
+    } = analyzeSingleProduct(product);
+    sumDelta += measureVariantDelta(mono, variantMono);
+    return { product, metrics };
+  });
+  return {
+    ...primaryMetrics,
+    spectrogram,
+    variantDistinctness: variants.length < 2 ? 1 : sumDelta / (variants.length - 1),
+    products,
+    mono,
+    variants,
+  };
+};

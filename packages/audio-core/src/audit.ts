@@ -4,7 +4,12 @@ import {
   rankTopAuditDeductions,
 } from '@ashfox/internal-contracts';
 import type { SoundProduct, SoundProfile } from './contract';
-import { analyzeSingleProduct, analyzeSoundProducts, type SoundMetrics } from './auditMetrics';
+import {
+  analyzeSoundProducts,
+  type AnalyzedVariant,
+  type SoundAnalysis,
+  type SoundMetrics,
+} from './auditMetrics';
 import {
   evaluateDynamics,
   evaluatePolish,
@@ -62,17 +67,12 @@ const gate = (
   fix: string,
 ): SoundAuditGateResult => ({ id, passed, message: passed ? okMessage : failMessage, fix });
 
-interface VariantSample {
-  readonly product: SoundProduct;
-  readonly metrics: SoundMetrics;
-}
-
 const variantGate = (
   id: SoundGateId,
-  samples: readonly VariantSample[],
-  ok: (sample: VariantSample) => boolean,
+  samples: readonly AnalyzedVariant[],
+  ok: (sample: AnalyzedVariant) => boolean,
   okMessage: string,
-  failMessage: (sample: VariantSample) => string,
+  failMessage: (sample: AnalyzedVariant) => string,
   fix: string,
 ): SoundAuditGateResult => {
   const bad = samples.find((s) => !ok(s));
@@ -80,7 +80,7 @@ const variantGate = (
 };
 
 const evaluateSignalGates = (
-  samples: readonly VariantSample[],
+  samples: readonly AnalyzedVariant[],
   profile: SoundProfile,
   m: SoundMetrics,
   isLoop: boolean,
@@ -138,7 +138,7 @@ const evaluateSignalGates = (
 };
 
 const evaluateSpectralGates = (
-  samples: readonly VariantSample[],
+  samples: readonly AnalyzedVariant[],
   profile: SoundProfile,
   m: SoundMetrics,
 ): readonly SoundAuditGateResult[] => {
@@ -165,7 +165,8 @@ const evaluateSpectralGates = (
     variantGate(
       'spectral_cleanliness',
       samples,
-      (s) => isSpectrallyClean(profile, s.metrics),
+      (s) =>
+        isSpectrallyClean(profile, { ...s.metrics, variantDistinctness: m.variantDistinctness }),
       `HF clean (high=${(m.highRatio * 100).toFixed(1)}%, ultra=${(m.ultraHighRatio * 100).toFixed(1)}%, screech=${m.tonalScreech.toFixed(2)}).`,
       (s) => {
         const sm = s.metrics;
@@ -177,15 +178,11 @@ const evaluateSpectralGates = (
 };
 
 const evaluateGates = (
-  products: readonly SoundProduct[],
+  m: SoundAnalysis,
   profile: SoundProfile,
-  m: SoundMetrics,
 ): readonly SoundAuditGateResult[] => {
-  const samples: readonly VariantSample[] = products.map((product, i) => ({
-    product,
-    metrics: i === 0 ? m : analyzeSingleProduct(product, m.variantDistinctness),
-  }));
-  const isLoop = products[0]!.playback.kind === 'loop';
+  const samples = m.variants;
+  const isLoop = samples[0]!.product.playback.kind === 'loop';
   return [
     ...evaluateSignalGates(samples, profile, m, isLoop),
     ...evaluateSpectralGates(samples, profile, m),
@@ -209,7 +206,7 @@ const evaluateGates = (
     ),
     gate(
       'variant_distinctness',
-      products.length < 2 || m.variantDistinctness >= 0.002,
+      samples.length < 2 || m.variantDistinctness >= 0.002,
       `Variant delta ${m.variantDistinctness.toFixed(3)}.`,
       'Declared variants produce identical waveforms.',
       'Add pitch/timing/gain/duration vary or noise/breath/excitation randomness.',
@@ -219,17 +216,21 @@ const evaluateGates = (
 
 export const evaluateSoundQuality = (
   products: readonly SoundProduct[],
+  options?: SoundAuditOptions,
+): SoundAuditReport => evaluateSoundAnalysis(analyzeSoundProducts(products), options);
+
+export const evaluateSoundAnalysis = (
+  metrics: SoundAnalysis,
   options: SoundAuditOptions = {},
 ): SoundAuditReport => {
-  const primary = products[0]!;
+  const primary = metrics.products[0]!;
   const profile = options.profile ?? primary.profile;
   const profileSource = options.profile !== undefined ? 'override' : 'authored';
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
-  const metrics = analyzeSoundProducts(products);
-  const hardGates = evaluateGates(products, profile, metrics);
+  const hardGates = evaluateGates(metrics, profile);
   const dyn = evaluateDynamics(profile, metrics);
   const spec = evaluateSpectrum(profile, metrics);
-  const pol = evaluatePolish(products, profile, metrics);
+  const pol = evaluatePolish(metrics.products, profile, metrics);
   const score = Math.max(
     0,
     Math.min(100, Math.round(dyn.pillar.score + spec.pillar.score + pol.pillar.score)),

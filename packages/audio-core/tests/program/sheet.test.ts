@@ -1,77 +1,95 @@
 import assert from 'node:assert/strict';
-import { compileSoundSource, evaluateSoundQuality, renderSoundInspectSheet } from '../../src';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { mock } from 'node:test';
+import {
+  encodeWav,
+  evaluateSoundQuality,
+  measure,
+  renderSoundInspectSheet,
+  type SoundProduct,
+} from '../../src';
 
-const oneshot = compileSoundSource(
-  `ashfox 1
-sound sheet_oneshot {
-  profile = ui;
-  duration = 0.28s;
-  channels = 1;
-  seed = 5;
+const loudness = createRequire(__filename)(
+  '../../src/loudness',
+) as typeof import('../../src/loudness');
 
-  voice ping : osc {
-    waveform = triangle;
-    pitch = log(0: 880hz -> 1: 1320hz);
-    unison = 2;
-    detune_cents = 8cents;
-    filter : lowpass { cutoff = 6400hz; q = 1.2; }
-    gain { env = ad; attack = 5ms; peak = 0.85; curve = exp; }
+const makeVariants = (channels: 1 | 2, count: number): readonly SoundProduct[] => {
+  const frames = 4800;
+  const rate = 48000;
+  return Array.from({ length: count }, (_, variant) => {
+    const period = 24 + variant * 4;
+    const pcm = new Float64Array(frames * channels).map((_, sample) => {
+      const frame = Math.floor(sample / channels);
+      const phase = (frame + (sample % channels) * 2) % period;
+      const gain = channels === 1 ? (10 - Math.floor(frame / 480)) / 32 : 0.25;
+      return phase * 2 < period ? gain : -gain;
+    });
+    return {
+      id: 'sheet',
+      profile: channels === 1 ? 'ui' : 'ambient',
+      variant: `take${variant + 1}`,
+      frames,
+      rawFrames: frames,
+      sample_rate: rate,
+      channels,
+      wav: encodeWav(pcm, rate, channels),
+      playback:
+        channels === 1 ? { kind: 'oneshot' } : { kind: 'loop', startFrame: 0, endFrame: frames },
+      ...measure(pcm, channels),
+    };
+  });
+};
+
+const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
+
+// Digests from the inspection path before sharing analysis.
+const cases = [
+  {
+    products: makeVariants(1, 3),
+    variants: 3,
+    report: '066e7271152f7a4bc21030d0f61b9adf20172c9c44fe3ceb2f174b0f99b12172',
+    rgba: '451b7c099e1540d4d88a71e9d9498e99719a407585932f629b419eb3e7ad1ee6',
+  },
+  {
+    products: makeVariants(2, 2),
+    variants: 2,
+    report: '97d3a3c22b0baa9fb0a0fe5331d639bfa3923d46e8f84bfc40505478bba72aec',
+    rgba: '085afe6a47aee275a7d552273ac12d9ae09953d93efd45fd83c4613913bcec78',
+  },
+];
+
+for (const fixture of cases) {
+  const { products } = fixture;
+  assert.equal(products.length, fixture.variants);
+  assert.equal(sha256(JSON.stringify(evaluateSoundQuality(products))), fixture.report);
+  const decoded = products.map(() => 0);
+  const tracked = products.map((product, index) => ({
+    ...product,
+    get wav() {
+      decoded[index] = decoded[index]! + 1;
+      return product.wav;
+    },
+  }));
+  const analyze = mock.fn(loudness.measureLufs);
+  const loudnessExport = mock.getter(loudness, 'measureLufs', () => analyze);
+  try {
+    const sheet = renderSoundInspectSheet(tracked);
+    assert.deepEqual(
+      decoded,
+      products.map(() => 1),
+    );
+    assert.equal(analyze.mock.callCount(), fixture.variants);
+    assert.equal(sha256(sheet.rgba), fixture.rgba);
+    assert.equal(sheet.width, 800);
+    assert.equal(sheet.height, 520);
+    assert.equal(sheet.rgba.length, 800 * 520 * 4);
+    let nonZeroAlpha = 0;
+    for (let i = 3; i < sheet.rgba.length; i += 4) if (sheet.rgba[i]! > 0) nonZeroAlpha += 1;
+    assert.equal(nonZeroAlpha, 800 * 520);
+  } finally {
+    loudnessExport.mock.restore();
   }
-
-  voice spark : noise {
-    color = white;
-    highpass = 4500hz;
-    gain { env = ad; attack = 3ms; peak = 0.25; curve = exp; }
-  }
-
-  seq chime {
-    start = 10ms;
-    step a { voice = ping; at = 0s; duration = 240ms; }
-    step b { voice = spark; at = 0s; duration = 50ms; }
-  }
-
-  variants { take1 = 101; }
-  master { gain = 2db; peak = -1db; punch = 25%; air = 15%; limit = true; }
-}`,
-  'oneshot.ashfox',
-);
-
-const loop = compileSoundSource(
-  `ashfox 1
-sound sheet_loop {
-  profile = ambient;
-  duration = 1s;
-  channels = 2;
-  seed = 9;
-  space { preset = timber_room; mix = 25%; decay = 400ms; damping = 4200hz; size = 0.8; }
-
-  voice bed : noise {
-    color = pink;
-    filter : bandpass { cutoff = log(0: 480hz -> 0.5: 1200hz -> 1: 480hz); q = 1.6; }
-    drift { target = cutoff; depth = 25%; rate = 0.6hz; }
-    gain = smooth(0: 0.5 -> 0.5: 0.9 -> 1: 0.5);
-  }
-
-  seq main {
-    step s { voice = bed; at = 0s; duration = 1s; }
-  }
-
-  variants { v1 = 1; v2 = 2; }
-  loop { at = 0s..1s; xfade = 50ms; }
-  master { gain = 4db; peak = -2db; warmth = 20%; glue = 25%; width = 1.1; limit = true; }
-}`,
-  'loop.ashfox',
-);
-
-for (const products of [oneshot, loop]) {
-  const report = evaluateSoundQuality(products);
-  const sheet = renderSoundInspectSheet(products, report);
-  assert.equal(sheet.width, 800);
-  assert.equal(sheet.height, 520);
-  assert.equal(sheet.rgba.length, 800 * 520 * 4);
-  let nonZeroAlpha = 0;
-  for (let i = 3; i < sheet.rgba.length; i += 4) if (sheet.rgba[i]! > 0) nonZeroAlpha += 1;
-  assert.equal(nonZeroAlpha, 800 * 520);
 }
 
 console.log('audio sheet test ok');
