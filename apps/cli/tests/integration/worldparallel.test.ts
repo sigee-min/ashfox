@@ -1,11 +1,11 @@
-import assert from "node:assert/strict";
-import { compileWorldBundleParallel } from "@ashfox/asset-build";
-import { compileWorld, parseWorldSource } from "@ashfox/engine-core";
+import assert from 'node:assert/strict';
+import { compileWorldBundleParallel } from '@ashfox/asset-build';
+import { compileWorld, parseWorldSource } from '@ashfox/engine-core';
 import {
   packWorldBuffer,
   unpackWorldFromBuffer,
-} from "../../../../packages/asset-build/src/node/worldShared";
-import { resolveWorldStructures } from "../../../../packages/engine-core/src/compiler/directory/world";
+} from '../../../../packages/asset-build/src/node/worldShared';
+import { resolveWorldStructures } from '../../../../packages/engine-core/src/compiler/directory/world';
 import {
   assertBundlesBitIdentical,
   MULTI_CHUNK_WORLD,
@@ -16,23 +16,20 @@ import {
   structuresForWorld,
   withOffsetVoxels,
   WORLD_ENTRY,
-} from "./support/worldparallel";
+} from './support/worldparallel';
 
 // Subject: the parallel asset-build pool. CLI test workers default to ASHFOX_JOBS=1, so
 // this file sets the parallel job count explicitly.
 process.env.ASHFOX_JOBS = PARALLEL_JOBS;
 
 const runTests = async (): Promise<void> => {
-  const unit = parseWorldSource(MULTI_CHUNK_WORLD, "parallel_vale.ashfox");
+  const unit = parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox');
   const product = compileWorld(unit, {
     structures: structuresForWorld(),
     trees: resolveWorldStructures(unit, WORLD_ENTRY, readWorldSource).trees,
-    file: "parallel_vale.ashfox",
+    file: 'parallel_vale.ashfox',
   });
-  assert.ok(
-    product.trees?.english_oak,
-    "imported oak species reaches the product",
-  );
+  assert.ok(product.trees?.english_oak, 'imported oak species reaches the product');
   assert.equal(product.heightfield.chunksPerAxis, 4);
 
   // A deliberate mask override distinguishes transport from recomputation.
@@ -46,28 +43,16 @@ const runTests = async (): Promise<void> => {
       buffer instanceof ArrayBuffer
         ? structuredClone(buffer, { transfer: [buffer] })
         : structuredClone(buffer);
-    const restored = unpackWorldFromBuffer(
-      `land-use-roundtrip-${shared}`,
-      received,
-      layout,
-    );
+    const restored = unpackWorldFromBuffer(`land-use-roundtrip-${shared}`, received, layout);
     assert.deepEqual(restored.landUse, sealed.landUse);
     assert.deepEqual(restored.boulevards, sealed.boulevards);
-    assert.equal(
-      restored.landUse.cells.buffer,
-      received,
-      "mask is a view over the packed bytes",
-    );
+    assert.equal(restored.landUse.cells.buffer, received, 'mask is a view over the packed bytes');
     const structures = Object.entries(restored.structures ?? {});
     assert.equal(structures.length, 2);
     for (const [key, { grid }] of structures) {
       assert.ok(grid);
       assert.deepEqual(grid, sealed.structures?.[key]?.grid);
-      assert.equal(
-        grid.voxels.buffer,
-        received,
-        "voxels are a view over the packed bytes",
-      );
+      assert.equal(grid.voxels.buffer, received, 'voxels are a view over the packed bytes');
       assert.equal(grid.voxels.byteOffset % Int32Array.BYTES_PER_ELEMENT, 0);
     }
   }
@@ -80,10 +65,9 @@ const runTests = async (): Promise<void> => {
   });
   assert.ok(
     normalBundle.chunks.some(
-      (chunk, i) =>
-        sha256(chunk.glbBytes) !== sha256(singleBundle.chunks[i]!.glbBytes),
+      (chunk, i) => sha256(chunk.glbBytes) !== sha256(singleBundle.chunks[i]!.glbBytes),
     ),
-    "flora must observe the supplied mask",
+    'flora must observe the supplied mask',
   );
   const sabBundle = await compileWorldBundleParallel(sealed, {
     useSharedArrayBuffer: true,
@@ -97,49 +81,36 @@ const runTests = async (): Promise<void> => {
   assert.ok(product.worldState.interiorLights?.length);
   const chunkJson = (bytes: Uint8Array): string => {
     const header = Buffer.from(bytes);
-    return header.toString("utf8", 20, 20 + header.readUInt32LE(12));
+    return header.toString('utf8', 20, 20 + header.readUInt32LE(12));
   };
   assert.ok(
-    singleBundle.chunks.some((chunk) =>
-      chunkJson(chunk.glbBytes).includes("ashfoxTrimCount"),
-    ),
+    singleBundle.chunks.some((chunk) => chunkJson(chunk.glbBytes).includes('ashfoxTrimCount')),
   );
   assert.ok(
-    singleBundle.chunks.some((chunk) =>
-      chunkJson(chunk.glbBytes).includes("world_window_glass"),
-    ),
+    singleBundle.chunks.some((chunk) => chunkJson(chunk.glbBytes).includes('world_window_glass')),
   );
   assert.ok(
-    singleBundle.chunks.some((chunk) =>
-      chunkJson(chunk.glbBytes).includes("world_window_distant"),
-    ),
+    singleBundle.chunks.some((chunk) => chunkJson(chunk.glbBytes).includes('world_window_distant')),
   );
-  assertBundlesBitIdentical(singleBundle, sabBundle, "SharedArrayBuffer");
-  assertBundlesBitIdentical(
-    singleBundle,
-    transferBundle,
-    "Transferable fallback",
-  );
+  assertBundlesBitIdentical(singleBundle, sabBundle, 'SharedArrayBuffer');
+  assertBundlesBitIdentical(singleBundle, transferBundle, 'Transferable fallback');
 
-  const smallProduct = compileWorld(
-    parseWorldSource(SMALL_WORLD, "tiny_isle.ashfox"),
-    {
-      structures: new Map(),
-      file: "tiny_isle.ashfox",
-    },
-  );
+  const smallProduct = compileWorld(parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox'), {
+    structures: new Map(),
+    file: 'tiny_isle.ashfox',
+  });
   const smallSingle = await compileWorldBundleParallel(smallProduct, {
     singleThreaded: true,
   });
   const smallAuto = await compileWorldBundleParallel(smallProduct, {
     useSharedArrayBuffer: true,
   });
-  assertBundlesBitIdentical(smallSingle, smallAuto, "1-chunk fallback");
+  assertBundlesBitIdentical(smallSingle, smallAuto, '1-chunk fallback');
 };
 
 runTests()
   .then(() => {
-    console.log("worldparallel bundle parity tests ok");
+    console.log('worldparallel bundle parity tests ok');
   })
   .catch((error) => {
     console.error(error);

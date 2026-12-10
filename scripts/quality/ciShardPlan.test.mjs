@@ -115,7 +115,25 @@ const subjects = [...poolSubjects[1].matchAll(/'([^']+)'/g)].map((match) => matc
 for (const subject of subjects) {
   const test = readFileSync(path.join(ROOT, 'apps/cli/tests/integration', subject), 'utf8');
   assert.match(test, /ASHFOX_JOBS = [A-Za-z_]+;?/, `${subject} sets ASHFOX_JOBS explicitly`);
-  assert.match(test, /os\.availableParallelism\(\)/, `${subject} uses every available CPU`);
+  // The CPU count lives in the subject itself or in the support module it takes PARALLEL_JOBS from.
+  const cpuOwners = [test];
+  if (!/os\.availableParallelism\(\)/.test(test)) {
+    const owner = /import \{[^}]*\bPARALLEL_JOBS\b[^}]*\} from ['"](\.\/support\/[^'"]+)['"]/.exec(
+      test,
+    );
+    assert.ok(owner, `${subject} imports PARALLEL_JOBS from a support module`);
+    const support = path.join(ROOT, 'apps/cli/tests/integration', `${owner[1]}.ts`);
+    const supportSource = readFileSync(support, 'utf8');
+    assert.match(
+      supportSource,
+      /export const PARALLEL_JOBS = String\(os\.availableParallelism\(\)\)/,
+    );
+    cpuOwners.push(supportSource);
+  }
+  assert.ok(
+    cpuOwners.some((source) => /os\.availableParallelism\(\)/.test(source)),
+    `${subject} uses every available CPU`,
+  );
 }
 for (let shard = 1; shard <= SHARD_PLAN.cli; shard += 1) {
   const listed = spawnSync(

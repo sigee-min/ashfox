@@ -1,30 +1,25 @@
-import assert from "node:assert/strict";
-import crypto from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import type { Snapshot } from "@ashfox/asset-build";
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Snapshot } from '@ashfox/asset-build';
 import {
   compileStructureUnits,
   compileWorld,
   parseStructureSource,
   type WorldGltfBundle,
-} from "@ashfox/engine-core";
+} from '@ashfox/engine-core';
 
 export const PARALLEL_JOBS = String(os.availableParallelism());
 
 export const sha256 = (data: Uint8Array | string): string =>
   crypto
-    .createHash("sha256")
-    .update(typeof data === "string" ? Buffer.from(data, "utf8") : data)
-    .digest("hex");
+    .createHash('sha256')
+    .update(typeof data === 'string' ? Buffer.from(data, 'utf8') : data)
+    .digest('hex');
 
-const structureSource = (
-  id: string,
-  w: number,
-  d: number,
-  stone: string,
-): string =>
+const structureSource = (id: string, w: number, d: number, stone: string): string =>
   `ashfox 1
 structure ${id} {
   size = (${w}b, 5b, ${d}b);
@@ -49,30 +44,25 @@ structure ${id} {
 `;
 
 export const STRUCTURES = [
-  { name: "tavern", source: structureSource("tavern", 9, 7, "stone_bricks") },
+  { name: 'tavern', source: structureSource('tavern', 9, 7, 'stone_bricks') },
   {
-    name: "blacksmith",
-    source: structureSource("blacksmith", 7, 6, "deepslate_bricks"),
+    name: 'blacksmith',
+    source: structureSource('blacksmith', 7, 6, 'deepslate_bricks'),
   },
 ];
 
-const REPO_ROOT = path.resolve(__dirname, "../../../../..");
-export const WORLD_ENTRY = "assets/worlds/parallel_vale.ashfox";
-export const OAK_PATH = "assets/structures/trees/english_oak.ashfox";
-export const OAK_SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, "showcase", OAK_PATH),
-  "utf8",
-);
+const REPO_ROOT = path.resolve(__dirname, '../../../../..');
+export const WORLD_ENTRY = 'assets/worlds/parallel_vale.ashfox';
+export const OAK_PATH = 'assets/structures/trees/english_oak.ashfox';
+export const OAK_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'showcase', OAK_PATH), 'utf8');
 
 /** Workspace reads for the world entry: stub structures, the showcase oak and std libraries. */
 export const readWorldSource = (file: string): string | undefined => {
   if (file === OAK_PATH) return OAK_SOURCE;
-  const stub = STRUCTURES.find(
-    ({ name }) => file === `assets/structures/${name}.ashfox`,
-  );
+  const stub = STRUCTURES.find(({ name }) => file === `assets/structures/${name}.ashfox`);
   if (stub) return stub.source;
-  return file.startsWith("library/std/")
-    ? fs.readFileSync(path.join(REPO_ROOT, file), "utf8")
+  return file.startsWith('library/std/')
+    ? fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
     : undefined;
 };
 
@@ -191,11 +181,7 @@ export const assertBundlesBitIdentical = (
   actual: WorldGltfBundle,
   label: string,
 ): void => {
-  assert.equal(
-    actual.chunks.length,
-    expected.chunks.length,
-    `${label}: chunk count`,
-  );
+  assert.equal(actual.chunks.length, expected.chunks.length, `${label}: chunk count`);
   assert.equal(
     sha256(actual.manifestJson),
     sha256(expected.manifestJson),
@@ -207,8 +193,8 @@ export const assertBundlesBitIdentical = (
     `${label}: horizon sha256`,
   );
   assert.equal(
-    actual.canopyGlbBytes ? sha256(actual.canopyGlbBytes) : "",
-    expected.canopyGlbBytes ? sha256(expected.canopyGlbBytes) : "",
+    actual.canopyGlbBytes ? sha256(actual.canopyGlbBytes) : '',
+    expected.canopyGlbBytes ? sha256(expected.canopyGlbBytes) : '',
     `${label}: canopy sha256`,
   );
   assert.deepEqual(
@@ -221,45 +207,29 @@ export const assertBundlesBitIdentical = (
     const b = actual.chunks[i]!;
     assert.equal(b.cx, a.cx, `${label}: chunk[${i}] cx`);
     assert.equal(b.cz, a.cz, `${label}: chunk[${i}] cz`);
-    assert.equal(
-      sha256(b.glbBytes),
-      sha256(a.glbBytes),
-      `${label}: ${a.glbPath} sha256`,
-    );
+    assert.equal(sha256(b.glbBytes), sha256(a.glbBytes), `${label}: ${a.glbPath} sha256`);
     assert.equal(
       sha256(b.heightBinBytes),
       sha256(a.heightBinBytes),
       `${label}: ${a.heightBinPath} sha256`,
     );
-    assert.equal(
-      sha256(b.navBinBytes),
-      sha256(a.navBinBytes),
-      `${label}: ${a.navBinPath} sha256`,
-    );
-    assert.deepEqual(
-      b.subBinBytes,
-      a.subBinBytes,
-      `${label}: ${a.subBinPath} bytes`,
-    );
-    assert.equal(
-      sha256(b.metaJson),
-      sha256(a.metaJson),
-      `${label}: ${a.metaPath} sha256`,
-    );
+    assert.equal(sha256(b.navBinBytes), sha256(a.navBinBytes), `${label}: ${a.navBinPath} sha256`);
+    assert.deepEqual(b.subBinBytes, a.subBinBytes, `${label}: ${a.subBinPath} bytes`);
+    assert.equal(sha256(b.metaJson), sha256(a.metaJson), `${label}: ${a.metaPath} sha256`);
   }
 };
 
 export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
   const configuration = JSON.stringify({
-    format: "ashfox-workspace",
+    format: 'ashfox-workspace',
     version: 2,
     name,
     packages: [
       {
-        name: "worlds",
-        root: "assets/worlds",
+        name: 'worlds',
+        root: 'assets/worlds',
         manifest: {
-          format: "ashfox-package",
+          format: 'ashfox-package',
           version: 1,
           entries: [{ name, path: `${name}.ashfox` }],
           modules: [],
@@ -267,40 +237,40 @@ export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
         },
       },
       {
-        name: "structures",
-        root: "assets/structures",
+        name: 'structures',
+        root: 'assets/structures',
         manifest: {
-          format: "ashfox-package",
+          format: 'ashfox-package',
           version: 1,
           entries: [
             ...STRUCTURES.map((s) => ({
               name: s.name,
               path: `${s.name}.ashfox`,
             })),
-            { name: "english_oak", path: "trees/english_oak.ashfox" },
+            { name: 'english_oak', path: 'trees/english_oak.ashfox' },
           ],
           modules: [],
           dependencies: [],
         },
       },
     ],
-    include: ["assets/**/*.ashfox"],
+    include: ['assets/**/*.ashfox'],
     ignore: [],
-    build: { directory: "dist/build" },
+    build: { directory: 'dist/build' },
     exports: [
       {
         name,
-        entry: { packageName: "worlds", entryName: name },
-        format: "glb",
+        entry: { packageName: 'worlds', entryName: name },
+        format: 'glb',
         directory: `dist/${name}`,
       },
     ],
   });
   return {
-    input: ".ashfoxworkspace",
+    input: '.ashfoxworkspace',
     root: os.tmpdir(),
     configuration,
-    config: JSON.parse(configuration) as Snapshot["config"],
+    config: JSON.parse(configuration) as Snapshot['config'],
     files: [
       { path: `assets/worlds/${name}.ashfox`, source },
       ...STRUCTURES.map((s) => ({
@@ -309,13 +279,11 @@ export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
       })),
       { path: OAK_PATH, source: OAK_SOURCE },
     ],
-    hash: "",
+    hash: '',
   };
 };
 
-export const withOffsetVoxels = (
-  product: ReturnType<typeof compileWorld>,
-): typeof product => ({
+export const withOffsetVoxels = (product: ReturnType<typeof compileWorld>): typeof product => ({
   ...product,
   structures: Object.fromEntries(
     Object.entries(product.structures ?? {}).map(([key, ref]) => {
