@@ -341,6 +341,17 @@ async function testModelSheetEncodes() {
 
 async function testCliRenders() {
   // Single minimal CDP pipe smoke + pure-Node CLI validation checks in parallel.
+  const gifResult = await runAsync(['render', '--input-json', '--view', 'v'], {
+    input: boxInputJson(
+      'kind = gif; mode = turntable; width = 64; height = 64; duration = 0.5; fps = 2;',
+    ),
+  });
+  assert.equal(gifResult.status, 0, gifResult.stderr.toString());
+  assert.equal(gifResult.stderr.length, 0);
+  assert.match(gifResult.stdout.subarray(0, 6).toString(), /^GIF8[79]a$/);
+  assert.equal(gifResult.stdout.readUInt16LE(6), 64);
+  assert.equal(gifResult.stdout.readUInt16LE(8), 64);
+
   const retiredCases = [
     ['render', fox, '--camera', 'left'],
     ['render', fox, '--gif'],

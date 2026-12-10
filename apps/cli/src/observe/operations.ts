@@ -17,6 +17,7 @@ import {
   renderWorldTopMapPng,
   selectVisibleSettlementStructures,
   spriteInspectSheetPng,
+  validateCapturePreview,
   validateModelBuildPreview,
   type CanonicalTextureRaster,
 } from '@ashfox/engine-core';
@@ -229,9 +230,7 @@ const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
 const SPRITE_STAGES = new Set<ViewOptions['stage']>(['final', 'silhouette', 'shade', 'grain']);
 const WORLD_STAGES = new Set<ViewOptions['stage']>(WORLD_TIME_STAGES);
 
-const assertWorldRenderOptions = (v: ViewOptions, gif: boolean): void => {
-  if (gif)
-    throw new BuildFailure('observe.option', 'world preview does not support kind = "gif"', 2);
+const assertWorldRenderOptions = (v: ViewOptions): void => {
   if (v.sheet !== undefined)
     throw new BuildFailure(
       'observe.option',
@@ -277,13 +276,11 @@ const assertWorldRenderOptions = (v: ViewOptions, gif: boolean): void => {
   }
 };
 
-const assertSheetOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void => {
+const assertSheetOptions = (asset: Prepared, v: ViewOptions): void => {
   if (v.sheet === 'turnaround' && asset.kind !== 'model' && asset.kind !== 'structure')
     throw new BuildFailure('observe.option', 'sheet turnaround requires a model or structure', 2);
   if (v.sheet && STRUCTURE_ONLY_SHEETS.has(v.sheet) && asset.kind !== 'structure')
     throw new BuildFailure('observe.option', `sheet ${v.sheet} requires a structure source`, 2);
-  if (gif && v.sheet !== undefined)
-    throw new BuildFailure('observe.option', 'sheet requires still render, not gif', 2);
 };
 
 const assertStageAndFramingOptions = (asset: Prepared, v: ViewOptions): void => {
@@ -304,17 +301,19 @@ const assertStageAndFramingOptions = (asset: Prepared, v: ViewOptions): void => 
 };
 
 const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void => {
+  const captureFailure = validateCapturePreview(asset.kind, gif, v);
+  if (captureFailure) throw new BuildFailure('observe.option', captureFailure.message, 2);
   if (asset.kind !== 'model' && asset.kind !== 'structure') {
     assertNonModelViewDefaults(v, asset.kind === 'vfx' || asset.kind === 'world');
   }
   if (v.cutaway !== undefined && asset.kind !== 'structure')
     throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
-  assertSheetOptions(asset, v, gif);
+  assertSheetOptions(asset, v);
   if (asset.kind === 'model' && v.mode === 'build') {
     const err = validateModelBuildPreview({ ...v, gif });
     if (err) throw new BuildFailure('observe.option', err, 2);
   }
-  if (asset.kind === 'world') assertWorldRenderOptions(v, gif);
+  if (asset.kind === 'world') assertWorldRenderOptions(v);
   if (asset.kind !== 'model' && asset.equipment)
     throw new BuildFailure('observe.option', 'equipment requires a model source', 2);
   assertStageAndFramingOptions(asset, v);

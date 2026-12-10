@@ -1,4 +1,9 @@
-import { exceedsUtf8ByteLimit } from '@ashfox/internal-contracts';
+import {
+  createLineTable,
+  exceedsUtf8ByteLimit,
+  spanInLineTable,
+  type LineTableSpan,
+} from '@ashfox/internal-contracts';
 import type { SoundRecipe } from './contract';
 import { readRecipe } from './read';
 import { soundDidYouMean } from './validate';
@@ -41,6 +46,7 @@ export interface SoundOutputRaw {
 export interface SoundPreviewRaw {
   readonly name: string;
   readonly properties: Readonly<Record<string, unknown>>;
+  readonly fieldSpans: Readonly<Record<string, LineTableSpan>>;
 }
 export interface SoundSourceUnit {
   readonly kind: 'sound' | 'module';
@@ -58,10 +64,19 @@ export interface SoundSourceUnit {
   readonly report: (error: unknown) => never;
 }
 
-const parseAttrs = (cursor: SoundCursor): Record<string, unknown> => {
+interface SoundPreviewDraft {
+  readonly name: string;
+  readonly properties: Readonly<Record<string, unknown>>;
+  readonly offsets: Readonly<Record<string, readonly [number, number]>>;
+}
+
+const parsePreview = (cursor: SoundCursor, start: number): SoundPreviewDraft => {
+  const name = cursor.peek() !== '{' ? cursor.name() : 'default';
   cursor.take('{');
   const out: Record<string, unknown> = {};
+  const offsets: Record<string, readonly [number, number]> = Object.create(null);
   while (cursor.peek() !== '}') {
+    const fieldStart = cursor.offset;
     const k = cursor.name();
     if (Object.hasOwn(out, k)) cursor.fail(`duplicate field ${k}`);
     cursor.take('=');
@@ -73,9 +88,29 @@ const parseAttrs = (cursor: SoundCursor): Record<string, unknown> => {
       out[k] = w === 'true' ? true : w === 'false' ? false : w;
     }
     cursor.take(';');
+    offsets[k] = [fieldStart, cursor.offset];
   }
   cursor.take('}');
-  return out;
+  offsets[''] = [start, cursor.offset];
+  return { name, properties: out, offsets };
+};
+
+const locateSoundPreviews = (
+  previews: readonly SoundPreviewDraft[],
+  source: string,
+): readonly SoundPreviewRaw[] => {
+  if (!previews.length) return [];
+  const lines = createLineTable(source);
+  return previews.map(({ name, properties, offsets }) => ({
+    name,
+    properties,
+    fieldSpans: Object.fromEntries(
+      Object.entries(offsets).map(([key, [start, end]]) => [
+        key,
+        spanInLineTable(lines, start, end),
+      ]),
+    ),
+  }));
 };
 
 const parseOutputsDecl = (cursor: SoundCursor): SoundOutputRaw[] => {
@@ -100,7 +135,7 @@ interface SoundUnitDraft {
   readonly designs: Record<string, Record<string, ParamEntry>>;
   readonly pendingDesigns: PendingSoundDesign[];
   readonly outputs: SoundOutputRaw[];
-  readonly previews: SoundPreviewRaw[];
+  readonly previews: SoundPreviewDraft[];
   readonly voices: SoundNamedDecl[];
   readonly sequences: SoundNamedDecl[];
   readonly body: Record<string, unknown>;
@@ -221,11 +256,7 @@ const parseSoundBodyStmt = (
       `sound.legacy-syntax: "${first}" is removed in ashfox 1${soundDidYouMean(first, SOUND_BODY_KEYS)}`,
     );
   if (first === 'outputs') draft.outputs.push(...parseOutputsDecl(cursor));
-  else if (first === 'preview')
-    draft.previews.push({
-      name: cursor.peek() !== '{' ? cursor.name() : 'default',
-      properties: parseAttrs(cursor),
-    });
+  else if (first === 'preview') draft.previews.push(parsePreview(cursor, keyOffset));
   else if (first === 'variants') {
     if (Object.hasOwn(draft.body, 'variants')) cursor.fail('duplicate variants');
     draft.body.variants = Object.entries(parseKeyedBlock(cursor, null, 'variants')).map(
@@ -393,6 +424,7 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
   const { pendingDesigns, ...unitDraft } = draft;
   return {
     ...unitDraft,
+    previews: locateSoundPreviews(draft.previews, source),
     ...(Object.keys(draft.designs).length > 0 ? { designs: draft.designs } : {}),
     ...(pendingDesigns.length > 0 ? { pendingDesigns } : {}),
     hookAliases: [...draft.hookAliases],

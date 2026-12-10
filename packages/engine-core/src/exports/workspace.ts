@@ -66,7 +66,11 @@ export {
   type AssetDeclarations,
   type DeclaredOutputSpec,
 } from '../project/directory/declarations';
-export type { DeclaredAssetKind, DeclaredPreviewSpec } from '../project/directory/previewDecl';
+export {
+  validateCapturePreview,
+  type DeclaredAssetKind,
+  type DeclaredPreviewSpec,
+} from '../project/directory/previewDecl';
 export {
   MODEL_BUILD_PREVIEW_CONTRACT,
   isModelBuildCamera,

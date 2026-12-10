@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace, inspectNativeSource } from '../../src';
+import { compileDirectoryWorkspace, inspectNativeSource, validateCapturePreview } from '../../src';
 
 const ws = (
   entries: readonly { readonly name: string; readonly path: string }[],
@@ -296,6 +296,63 @@ assert.deepEqual(modelRes.products[0]!.declarations.outputs, [{ format: 'glb' }]
 assert.deepEqual(modelRes.products[0]!.declarations.previews, [
   { name: 'spin', kind: 'gif', mode: 'turntable', fps: 8, duration: 1 },
 ]);
+
+// GIF preflight uses the same supported combinations at both capture boundaries.
+for (const kind of ['sprite', 'sound', 'world'] as const) {
+  assert.equal(validateCapturePreview(kind, true, {})?.field, 'kind');
+  assert.equal(validateCapturePreview(kind, false, {}), null);
+}
+for (const kind of ['model', 'structure', 'vfx'] as const) {
+  assert.equal(validateCapturePreview(kind, true, { mode: 'turntable' }), null);
+  assert.equal(validateCapturePreview(kind, true, { sheet: 'inspect' })?.field, 'sheet');
+}
+assert.equal(validateCapturePreview('model', true, { mode: 'build' }), null);
+assert.equal(validateCapturePreview('model', true, { clip: 'idle' }), null);
+assert.equal(validateCapturePreview('model', true, {})?.field, 'kind');
+assert.equal(validateCapturePreview('model', true, { texture: 'atlas' })?.field, 'texture');
+
+const gifFailures = [
+  {
+    name: 'bell',
+    path: 'sounds/bell.ashfox',
+    source: soundEntry.replace('width = 320;', 'width = 320; kind = gif;'),
+    module: { subpath: './tones', path: 'module/tones.ashfox', source: soundMod },
+    field: 'kind = gif',
+    message: /sound preview does not support kind = "gif"/,
+  },
+  {
+    name: 'badge',
+    path: 'sprites/badge.ashfox',
+    source: spriteWithPreview.replace('stage = silhouette;', 'kind = gif;'),
+    module: { subpath: './sprite_parts', path: 'module/sprite_parts.ashfox', source: spriteMod },
+    field: 'kind = gif',
+    message: /sprite preview does not support kind = "gif"/,
+  },
+  ...[
+    { field: 'sheet = inspect', message: /cannot specify sheet/ },
+    { field: 'texture = "atlas"', message: /does not support texture/ },
+  ].map(({ field, message }) => ({
+    name: 'totem',
+    path: 'models/totem.ashfox',
+    source: modelSrc.replace('mode = turntable;', `${field};`),
+    module: undefined,
+    field,
+    message,
+  })),
+];
+for (const { name, path, source, module: mod, field, message } of gifFailures) {
+  const file = `assets/${path}`;
+  const invalid = compileDirectoryWorkspace(
+    ws([{ name, path }], mod ? [{ subpath: mod.subpath, path: mod.path }] : []),
+    [{ path: file, source }, ...(mod ? [{ path: `assets/${mod.path}`, source: mod.source }] : [])],
+  );
+  assert.equal(invalid.ok, false);
+  const diagnostic = invalid.diagnostics[0]!;
+  assert.equal(diagnostic.code, 'declaration.contract');
+  assert.match(diagnostic.message, message);
+  assert.equal(diagnostic.location?.file, file);
+  assert.equal(diagnostic.location?.span?.start.offset, source.indexOf(field));
+}
 
 // Cross-domain shared design: dimensional timing preserved for sound, failing checks rejected in all 4 domains.
 const dimSoundMod = `ashfox 1

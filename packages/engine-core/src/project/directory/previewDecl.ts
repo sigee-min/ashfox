@@ -3,7 +3,6 @@ import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import { SourceFailureError, sourceLocation } from '../source/failure';
-import { keySourceSpan, noteSourceSpan } from '../source/spans';
 import { formatDidYouMean } from '../source/suggest';
 import { validateModelBuildPreview } from './buildPreview';
 import {
@@ -50,6 +49,7 @@ export interface DeclaredPreviewSpec {
 export interface RawDeclaredPreview {
   readonly name: string;
   readonly properties: Readonly<Record<string, unknown>>;
+  readonly fieldSpans?: Readonly<Record<string, SourceSpan>>;
 }
 
 const SPRITE_PREVIEW_STAGES = ['final', 'silhouette', 'shade', 'grain'] as const;
@@ -195,6 +195,7 @@ export const parsePreviewTokens = (
   }
   i = expectTok(tokens, i, '{', file);
   const properties: Record<string, unknown> = {};
+  const fieldSpans: Record<string, SourceSpan> = Object.create(null);
   while (tokens[i] && tokens[i]!.value !== '}') {
     const keyTok = tokens[i];
     if (keyTok?.kind !== 'identifier') failDecl(file, 'Expected preview field name');
@@ -205,9 +206,11 @@ export const parsePreviewTokens = (
     const scalar = readScalarToken(tokens, i, file);
     properties[keyTok.value] = scalar.value;
     i = expectTok(tokens, scalar.nextIndex, ';', file);
+    fieldSpans[keyTok.value] = { start: keyTok.span.start, end: tokens[i - 1]!.span.end };
   }
   i = expectTok(tokens, i, '}', file);
-  return { preview: { name, properties }, nextIndex: i };
+  fieldSpans[''] = { start: tokens[startIndex]!.span.start, end: tokens[i - 1]!.span.end };
+  return { preview: { name, properties, fieldSpans }, nextIndex: i };
 };
 
 const validatePreviewValue = (
@@ -335,7 +338,6 @@ const WORLD_SUPPORTED_CAMERAS = new Set(['perspective', 'top', 'front', 'back', 
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
 
 const assertWorldPreviewSpec = (out: DeclaredPreviewSpec, file: string): void => {
-  if (out.kind === 'gif') failDecl(file, 'world preview does not support kind = "gif"');
   if (out.sheet !== undefined)
     failDecl(file, `world preview does not support sheet = "${out.sheet}"`);
   if (out.environment !== undefined)
@@ -352,6 +354,41 @@ const assertWorldPreviewSpec = (out: DeclaredPreviewSpec, file: string): void =>
   }
 };
 
+type CapturePreviewOptions = Pick<DeclaredPreviewSpec, 'sheet' | 'texture' | 'mode' | 'clip'>;
+
+interface CapturePreviewFailure {
+  readonly field: keyof DeclaredPreviewSpec;
+  readonly message: string;
+}
+
+/** The supported GIF capture combinations, shared by declarations and observation adapters. */
+export const validateCapturePreview = (
+  kind: DeclaredAssetKind,
+  gif: boolean,
+  view: CapturePreviewOptions,
+): CapturePreviewFailure | null => {
+  if (!gif) return null;
+  if (kind !== 'model' && kind !== 'structure' && kind !== 'vfx') {
+    return { field: 'kind', message: `${kind} preview does not support kind = "gif"` };
+  }
+  if (view.sheet !== undefined) {
+    return { field: 'sheet', message: 'preview with kind = "gif" cannot specify sheet' };
+  }
+  if (view.texture !== undefined) {
+    return { field: 'texture', message: 'preview with kind = "gif" does not support texture' };
+  }
+  if (kind === 'model' && (view.mode ?? 'motion') === 'motion' && !view.clip) {
+    return {
+      field: view.mode === undefined ? 'kind' : 'mode',
+      message: 'model motion GIF requires a clip',
+    };
+  }
+  return null;
+};
+
+const previewSpan = (raw: RawDeclaredPreview, key: string): SourceSpan | undefined =>
+  raw.fieldSpans?.[key] ?? raw.fieldSpans?.[''];
+
 /** Validates and freezes a single `preview` declaration for an asset kind. */
 export const validateSinglePreview = (
   kind: DeclaredAssetKind,
@@ -366,16 +403,17 @@ export const validateSinglePreview = (
   seen.add(raw.name);
   const out: MutablePreview = { name: raw.name };
   for (const [key, val] of Object.entries(raw.properties)) {
-    const span = keySourceSpan(raw.properties, key)?.span;
+    const span = previewSpan(raw, key);
     Reflect.set(out, key, validatePreviewField(kind, key, val, file, span));
   }
-  if (out.kind === 'gif' && out.sheet !== undefined) {
-    failDecl(file, 'preview with kind = "gif" cannot specify sheet');
+  const captureFailure = validateCapturePreview(kind, out.kind === 'gif', out);
+  if (captureFailure) {
+    failDecl(file, captureFailure.message, previewSpan(raw, captureFailure.field));
   }
   if (kind === 'world') assertWorldPreviewSpec(out, file);
   if (kind === 'model' && out.mode === 'build') {
     const err = validateModelBuildPreview(out);
-    if (err) failDecl(file, err);
+    if (err) failDecl(file, err, previewSpan(raw, 'mode'));
   }
   if (out.sheet === 'turnaround' && kind !== 'model' && kind !== 'structure') {
     failDecl(file, 'sheet turnaround requires model or structure asset');
@@ -411,7 +449,9 @@ export const lowerPreviewFromBlock = (stmt: AshfoxNamedBlock, file: string): Raw
     failDecl(file, 'Unexpected preview header clause');
   }
   const properties: Record<string, unknown> = {};
-  noteSourceSpan(properties, '', file, stmt.span);
+  const fieldSpans: Record<string, SourceSpan> = Object.assign(Object.create(null), {
+    '': stmt.span,
+  });
   for (const entry of stmt.block.statements) {
     if (entry.kind !== 'assign' || entry.easing !== null) {
       failDecl(file, 'Expected preview field assignment');
@@ -420,7 +460,7 @@ export const lowerPreviewFromBlock = (stmt: AshfoxNamedBlock, file: string): Raw
       failDecl(file, `Duplicate preview field "${entry.path}"`);
     }
     properties[entry.path] = decodePreviewExpr(entry, file);
-    noteSourceSpan(properties, entry.path, file, entry.span);
+    fieldSpans[entry.path] = entry.span;
   }
-  return { name: stmt.name ?? 'default', properties };
+  return { name: stmt.name ?? 'default', properties, fieldSpans };
 };
