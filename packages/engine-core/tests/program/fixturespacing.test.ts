@@ -92,6 +92,7 @@ const makeVillage = (streetGraph: Partial<PlannedVillage['streetGraph']>): Plann
   anchors: [],
   blendWidth: 4,
   gradeWidth: 4,
+  span: { start: { line: 1, column: 1, offset: 0 }, end: { line: 1, column: 1, offset: 0 } },
 });
 
 const makeCtx = (streetGraph: Partial<PlannedVillage['streetGraph']> = {}): DressingCtx => {
@@ -111,6 +112,7 @@ const makeCtx = (streetGraph: Partial<PlannedVillage['streetGraph']> = {}): Dres
     ...createDressingClearance(village, [], dressingRoads(env, []), []),
     masks: [],
     tally: new Map(),
+    trees: { available: [], file: 'spacing_probe.ashfox' },
   };
 };
 
