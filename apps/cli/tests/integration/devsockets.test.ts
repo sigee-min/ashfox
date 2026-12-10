@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import * as THREE from 'three';
+import { startDevServer, type DevServerPayload } from '../../src/dev/server';
 import {
   compileModelGlbBytes,
   validateModelBuildPreview,
@@ -24,6 +25,7 @@ import type {
 import { buildDevView } from '../../src/dev/viewerState';
 import { extractModelGlbMeta, renderMedia } from '../../src/observe/operations';
 import { prepare, readObservationFileSnapshot } from '../../src/observe/prepare';
+import { observeDevEvents } from './support/devevents';
 
 const root = path.resolve(__dirname, '../../../..');
 
@@ -331,6 +333,75 @@ const verifyCliBuildPreviewRejection = async (
   }
 };
 
+const startDevEventsServer = (initial: DevServerPayload) => {
+  const bundle = Object.getOwnPropertyDescriptor(globalThis, 'ASHFOX_DEV_VIEWER_BUNDLE');
+  Object.defineProperty(globalThis, 'ASHFOX_DEV_VIEWER_BUNDLE', { configurable: true, value: '' });
+  return startDevServer(0, initial).finally(() => {
+    if (bundle) Object.defineProperty(globalThis, 'ASHFOX_DEV_VIEWER_BUNDLE', bundle);
+    else Reflect.deleteProperty(globalThis, 'ASHFOX_DEV_VIEWER_BUNDLE');
+  });
+};
+
+const verifyDevViewerEvents = async (): Promise<void> => {
+  const encodedRevisions: number[] = [];
+  const makeState = (revision: number, ok = true): DevViewerState => {
+    const state = { ...soundPreviewState, revision, ok };
+    return Object.assign(
+      { ...state },
+      {
+        toJSON: () => {
+          encodedRevisions.push(revision);
+          return state;
+        },
+      },
+    );
+  };
+  const distFiles = new Map<string, Uint8Array>();
+  const asset = {
+    type: 'asset_updated',
+    assetId: 'sound',
+    kind: 'sound',
+    url: '/dist/sound.wav',
+    hash: 'sound-v2',
+    timestamp: 2,
+  } as const;
+  const server = await startDevEventsServer({ state: makeState(1), distFiles });
+  const { sdk, assetUpdates, fetchState, stateRequests, dispatch, deliver, connect } =
+    observeDevEvents(server.url);
+  const stream = connect();
+  const reconnect = connect();
+  try {
+    await deliver(stream, { kind: 'ready', revision: 1 });
+    await sdk.refresh();
+    assert.equal(stateRequests.length, 1);
+    assert.equal((await stateRequests[0]!).revision, 1);
+    server.setState({ state: makeState(2), distFiles, assetUpdate: asset });
+    await deliver(stream, { kind: 'update', revision: 2 });
+    await deliver(stream, asset);
+    assert.equal(stateRequests.length, 2);
+    assert.equal((await stateRequests[1]!).revision, 2);
+    assert.deepEqual(assetUpdates, [asset]);
+    server.setState({ state: makeState(3, false), distFiles });
+    await deliver(stream, { kind: 'update', revision: 3 });
+    dispatch('{');
+    assert.equal(stateRequests.length, 3);
+    assert.equal((await stateRequests[2]!).ok, false);
+    await stream.return(undefined);
+    server.setState({ state: makeState(4), distFiles });
+    await deliver(reconnect, { kind: 'ready', revision: 4 });
+    await sdk.refresh();
+    assert.equal(stateRequests.length, 4);
+    assert.equal((await stateRequests[3]!).revision, 4);
+    assert.deepEqual(assetUpdates, [asset]);
+    assert.equal((await fetchState()).revision, 4);
+    assert.deepEqual(encodedRevisions, [1, 2, 3, 4]);
+  } finally {
+    sdk.close();
+    await Promise.all([stream.return(undefined), reconnect.return(undefined)]);
+    await server.close();
+  }
+};
+
 const main = async (): Promise<void> => {
   const modelFile = path.join(root, 'showcase/assets/models/sellsword_footman.ashfox');
   const snapshot = readObservationFileSnapshot(modelFile);
@@ -339,7 +410,8 @@ const main = async (): Promise<void> => {
   assert.ok(prepared.document);
   await verifyDevSoundPlaybackLifecycle(prepared.document);
   await verifyCliBuildPreviewRejection(prepared);
-  console.log('dev viewer glbMeta, sound lifecycle, and CLI build preview tests passed');
+  await verifyDevViewerEvents();
+  console.log('dev viewer glbMeta, sound lifecycle, CLI build preview, and SSE tests passed');
 };
 
 main().catch((err) => {
