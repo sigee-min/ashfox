@@ -281,6 +281,28 @@ const pickSmallerLayout = (
   return best;
 };
 
+const searchAutoSizedLayout = (
+  sorted: readonly AtlasRectInput[],
+  resolved: ResolvedAtlasPadding,
+  observer?: MaxRectsPackObserver,
+): PackedAtlasLayout | null => {
+  const bounds = computeItemBounds(sorted, resolved);
+  const minFloorHeight = nextPow2(
+    Math.max(resolved.minDim, bounds.minItemHeight),
+    resolved.minDim,
+    resolved.maxDim,
+  );
+  let best: PackedAtlasLayout | null = null;
+  for (let width = bounds.minWidth; width <= resolved.maxDim; width *= 2) {
+    if (best !== null && width * minFloorHeight >= best.width * best.height) break;
+    const minHeight = minPossibleHeightForWidth(width, bounds, resolved);
+    if (minHeight === null) continue;
+    if (best !== null && width * minHeight >= best.width * best.height) continue;
+    best = pickSmallerLayout(best, tryAutoCandidate(sorted, width, resolved, observer));
+  }
+  return best;
+};
+
 /**
  * Deterministically packs rectangles onto a power-of-2 texture grid using
  * MaxRects Best-Short-Side-Fit with explicit `AtlasPaddingPolicy`.
@@ -313,19 +335,5 @@ export const packMaxRectsAtlas = (
       packMaxRects(sorted, ew, eh, 0, 0, observer) === null;
     if (unpaddedOk) return null;
   }
-  const bounds = computeItemBounds(sorted, resolved);
-  const minFloorHeight = nextPow2(
-    Math.max(resolved.minDim, bounds.minItemHeight),
-    resolved.minDim,
-    resolved.maxDim,
-  );
-  let best: PackedAtlasLayout | null = null;
-  for (let width = bounds.minWidth; width <= resolved.maxDim; width *= 2) {
-    if (best !== null && width * minFloorHeight >= best.width * best.height) break;
-    const minHeight = minPossibleHeightForWidth(width, bounds, resolved);
-    if (minHeight === null) continue;
-    if (best !== null && width * minHeight >= best.width * best.height) continue;
-    best = pickSmallerLayout(best, tryAutoCandidate(sorted, width, resolved, observer));
-  }
-  return best;
+  return searchAutoSizedLayout(sorted, resolved, observer);
 };
