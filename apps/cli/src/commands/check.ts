@@ -20,13 +20,17 @@ const hasAncestorWorkspace = (file: string): boolean => {
   }
 };
 
-/** Executes `ashfox check` across directory verification, single-asset, and workspace modes. */
+/**
+ * Source checks honor validated environment overrides. Directory checks validate the same
+ * environment but only verify the existing bundle's receipt and hashes, without recompiling.
+ */
 export const runCheckCommand = async (
   args: readonly string[],
   executable: string,
   signal: AbortSignal,
 ): Promise<void> => {
   const envSettings = parseEnvSettings(process.env);
+  const settings = hasSettingsOverride(envSettings) ? envSettings : undefined;
   const checkArgs = parseCheckArgs(args);
   if (checkArgs.mode === 'directory') {
     writeCliResult('check', true, verifyCurrent(checkArgs.target));
@@ -37,14 +41,14 @@ export const runCheckCommand = async (
     (checkArgs.target.endsWith('.ashfox') && !hasAncestorWorkspace(checkArgs.target))
   ) {
     const input = checkArgs.mode === 'memory' ? checkArgs.input : { file: checkArgs.target };
-    const { value, warnings } = await runAssetCheck(input, executable, signal);
+    const { value, warnings } = await runAssetCheck(input, executable, signal, settings);
     writeCliResult('check', true, value, warnings);
     return;
   }
   const snapshot = readSnapshot(checkArgs.target);
   const checked = await checkNodeSnapshot(snapshot, signal, {
     noCache: checkArgs.noCache,
-    ...(hasSettingsOverride(envSettings) ? { settings: envSettings } : {}),
+    ...(settings ? { settings } : {}),
   });
   const { warnings, ...result } = checked;
   writeCliResult('check', true, result, warnings ?? []);

@@ -21,6 +21,7 @@ import {
   evaluateSpriteQuality,
   inspectNativeSource,
   joinPackagePath,
+  mergeSettingsOverrides,
 } from '@ashfox/engine-core';
 import type { Prepared, PrepareOptions, SourceInput, WorldViewPrepared } from './contract';
 import { traceRender } from './trace';
@@ -151,24 +152,22 @@ const prepareSprite = (
   compiled: ReturnType<typeof checkSnapshot>,
   product: Extract<ReturnType<typeof checkSnapshot>['products'][number], { kind: 'sprite' }>,
   products: Prepared['products'],
-  files: Prepared['files'],
-  includeAudit: boolean,
+  snapshot: Snapshot,
+  options?: PrepareOptions,
 ): Prepared => ({
   kind: 'sprite',
   revision: compiled.sourceHash,
   declarations: product.declarations,
   products,
-  files,
+  files: snapshot.files,
   sprite: {
     profile: product.sprite.profile,
     png: product.sprite.png,
     rgba: product.sprite.raster.rgba.copy(),
-    ...(includeAudit
+    ...(needsSpriteAudit(product.declarations, options)
       ? {
-          audit: evaluateSpriteQuality({
-            profile: product.sprite.profile,
-            raster: product.sprite.raster,
-            telemetry: product.sprite.telemetry,
+          audit: evaluateSpriteQuality(product.sprite, {
+            settings: mergeSettingsOverrides(snapshot.config.settings, options?.settings),
           }),
         }
       : {}),
@@ -284,20 +283,14 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
   if (options?.previewView !== undefined && isSingleWorldSnapshot(snapshot)) {
     return prepareWorldView(snapshot, options.previewView);
   }
-  const compiled = checkSnapshot(snapshot),
+  const compiled = checkSnapshot(snapshot, options?.settings),
     product = compiled.products[0],
     products = compiled.products.map((entry) => ({ kind: entry.kind, entry: entry.entry }));
   if (!product) throw new BuildFailure('observe.entry', 'The snapshot declares no entry', 2);
   if (new Set(compiled.products.map((p) => entryId(p.entry))).size > 1)
     throw new BuildFailure('observe.entry', 'Observation snapshots must declare one entry', 2);
   if (product.kind === 'sprite')
-    return prepareSprite(
-      compiled,
-      product,
-      products,
-      snapshot.files,
-      needsSpriteAudit(product.declarations, options),
-    );
+    return prepareSprite(compiled, product, products, snapshot, options);
   if (product.kind === 'structure')
     return {
       kind: 'structure',
