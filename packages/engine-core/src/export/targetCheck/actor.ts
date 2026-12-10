@@ -1,7 +1,6 @@
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
 import type { ExportAdaptedDocument } from '../adapter';
 import { isMirrorScale } from '../adapter/mirrorBake';
-import { isSceneNodeEffectivelyVisible } from '../../sceneVisibility';
 import {
   RESOURCE_NAMESPACE_PATTERN,
   RESOURCE_PATH_PATTERN,
@@ -275,6 +274,7 @@ const validateScene = (
   document: ExportAdaptedDocument,
   profile: ActorProfile,
   textureCount: number,
+  visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
   const targetName = targetNameFor(profile);
@@ -282,7 +282,7 @@ const validateScene = (
   const locatorNames = new Map<string, string>();
   for (const [nodeId, node] of Object.entries(document.scene.nodes)) {
     const path = `scene.nodes.${nodeId}`;
-    if (!isSceneNodeEffectivelyVisible(document, nodeId)) continue;
+    if (!visibleNodeIds.has(nodeId)) continue;
     if (node.kind === 'bone') {
       validateActorBone(node, nodeId, path, targetName, boneNames, add);
       continue;
@@ -404,6 +404,7 @@ const validateTextures = (
 const validateAnimationChannels = (
   document: ExportAdaptedDocument,
   profile: ActorProfile,
+  visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
   const targetName = targetNameFor(profile);
@@ -413,7 +414,7 @@ const validateAnimationChannels = (
     for (const [channelId, channel] of Object.entries(clip.channels)) {
       const channelPath = `${clipPath}.channels.${channelId}`;
       const target = document.scene.nodes[channel.targetNodeId];
-      if (target && !isSceneNodeEffectivelyVisible(document, channel.targetNodeId)) {
+      if (target && !visibleNodeIds.has(channel.targetNodeId)) {
         continue;
       }
       if (target && target.kind !== 'bone') {
@@ -444,6 +445,7 @@ const validateAnimationChannels = (
 
 export const validateMinecraftActorProfile = (
   document: ExportAdaptedDocument,
+  visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
   const profile = document.formatProfile;
@@ -462,8 +464,8 @@ export const validateMinecraftActorProfile = (
       fix: 'Create a texture explicitly or omit cube textureId to provision the default texture.',
     });
   }
-  validateScene(document, profile, textureCount, add);
-  validateSingleTextureSpace(document, targetNameFor(profile), add);
+  validateScene(document, profile, textureCount, visibleNodeIds, add);
+  validateSingleTextureSpace(document, targetNameFor(profile), visibleNodeIds, add);
   validateTextures(document, profile, add);
-  validateAnimationChannels(document, profile, add);
+  validateAnimationChannels(document, profile, visibleNodeIds, add);
 };

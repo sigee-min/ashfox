@@ -1,4 +1,5 @@
 import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
+import { effectivelyVisibleSceneNodeIds } from '../../sceneVisibility';
 import type { ExportAdaptedDocument } from '../adapter';
 import { validateExportCompatibilityProfile } from '../compatibility/validate';
 import type { FindingSink } from '../../validation/contract';
@@ -11,9 +12,10 @@ export const validateFormatProfile = (
   document: ExportAdaptedDocument,
   add: FindingSink,
 ): ProjectAnimationCapabilityReport => {
+  const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
   validateExportCompatibilityProfile(document).forEach(add);
-  validateJavaBlockProfile(document, add);
-  validateMinecraftActorProfile(document, add);
-  validateGltfProfile(document, add);
-  return validateAnimationExportCapabilities(document, add);
+  validateJavaBlockProfile(document, visibleNodeIds, add);
+  validateMinecraftActorProfile(document, visibleNodeIds, add);
+  validateGltfProfile(document, visibleNodeIds, add);
+  return validateAnimationExportCapabilities(document, visibleNodeIds, add);
 };

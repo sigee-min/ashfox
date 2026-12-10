@@ -1,6 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { ExportAdaptedDocument } from '../adapter';
-import { isSceneNodeEffectivelyVisible } from '../../sceneVisibility';
 import type { FindingSink } from '../../validation/contract';
 
 /** Bedrock and GeckoLib geometry carries one UV space bound to one entity
@@ -9,15 +8,12 @@ import type { FindingSink } from '../../validation/contract';
 export const validateSingleTextureSpace = (
   document: ExportAdaptedDocument,
   targetName: string,
+  visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
   const nodesByTexture = new Map<string, Set<string>>();
   for (const [nodeId, node] of Object.entries(document.scene.nodes)) {
-    if (
-      (node.kind !== 'cube' && node.kind !== 'plane') ||
-      !isSceneNodeEffectivelyVisible(document, nodeId)
-    )
-      continue;
+    if ((node.kind !== 'cube' && node.kind !== 'plane') || !visibleNodeIds.has(nodeId)) continue;
     for (const face of Object.values(node.faces)) {
       if (!face.enabled || face.textureId === null) continue;
       const ids = nodesByTexture.get(face.textureId) ?? new Set<string>();

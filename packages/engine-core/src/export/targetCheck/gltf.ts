@@ -1,6 +1,5 @@
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
 import type { ExportAdaptedDocument } from '../adapter';
-import { isSceneNodeEffectivelyVisible } from '../../sceneVisibility';
 import type { FindingSink } from '../../validation/contract';
 import { exportCompatibilityFor } from '../compatibility';
 
@@ -188,10 +187,14 @@ const validatePlane = (
   }
 };
 
-const validateScene = (document: ExportAdaptedDocument, add: FindingSink): void => {
+const validateScene = (
+  document: ExportAdaptedDocument,
+  visibleNodeIds: ReadonlySet<string>,
+  add: FindingSink,
+): void => {
   for (const [nodeId, node] of Object.entries(document.scene.nodes)) {
     const path = `scene.nodes.${nodeId}`;
-    if (!isSceneNodeEffectivelyVisible(document, nodeId)) continue;
+    if (!visibleNodeIds.has(nodeId)) continue;
     if (node.kind === 'cube') validateCube(node, nodeId, path, add);
     else if (node.kind === 'plane') validatePlane(node, nodeId, path, add);
     else if (node.kind === 'taper' || node.kind === 'wedge' || node.kind === 'cylinder') {
@@ -200,13 +203,17 @@ const validateScene = (document: ExportAdaptedDocument, add: FindingSink): void 
   }
 };
 
-const validateAnimationChannels = (document: ExportAdaptedDocument, add: FindingSink): void => {
+const validateAnimationChannels = (
+  document: ExportAdaptedDocument,
+  visibleNodeIds: ReadonlySet<string>,
+  add: FindingSink,
+): void => {
   for (const [clipId, clip] of Object.entries(document.animations)) {
     const clipPath = `animations.${clipId}`;
     const targetProperties = new Map<string, string>();
     for (const [channelId, channel] of Object.entries(clip.channels)) {
       const channelPath = `${clipPath}.channels.${channelId}`;
-      if (!isSceneNodeEffectivelyVisible(document, channel.targetNodeId)) {
+      if (!visibleNodeIds.has(channel.targetNodeId)) {
         continue;
       }
       const targetProperty = `${channel.targetNodeId}:${channel.property}`;
@@ -224,11 +231,15 @@ const validateAnimationChannels = (document: ExportAdaptedDocument, add: Finding
   }
 };
 
-export const validateGltfProfile = (document: ExportAdaptedDocument, add: FindingSink): void => {
+export const validateGltfProfile = (
+  document: ExportAdaptedDocument,
+  visibleNodeIds: ReadonlySet<string>,
+  add: FindingSink,
+): void => {
   const profile = document.formatProfile;
   if (profile.id !== 'gltf.2') return;
   validateProfile(profile, add);
   validateTextures(document, add);
-  validateScene(document, add);
-  validateAnimationChannels(document, add);
+  validateScene(document, visibleNodeIds, add);
+  validateAnimationChannels(document, visibleNodeIds, add);
 };
