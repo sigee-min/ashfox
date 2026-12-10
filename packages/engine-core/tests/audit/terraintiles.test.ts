@@ -260,8 +260,27 @@ for (const tile of [
   'cave_stone',
   'dark_basalt',
   'concrete_slab',
+  'prop_bark',
+  'prop_bark_pale',
+  'prop_leaf_broad',
+  'prop_moss_rock',
+  'prop_stone_cut',
+  'prop_wood_plank',
 ]) {
   checkRelief(surfaces.get(tile)!, tile);
+}
+for (const [tile, jointLum] of [
+  ['prop_stone_cut', 143],
+  ['prop_wood_plank', 138],
+] as const) {
+  const s = surfaces.get(tile)!;
+  let joints = 0;
+  for (let i = 0; i < s.height.length; i++) {
+    if (s.rgba[4 * i]! !== jointLum) continue;
+    joints++;
+    assert.ok(s.height[i]! <= s.reliefDepthM * 0.15, `${tile} recessed joints`);
+  }
+  assert.ok(joints > 10, `${tile} joint mask count`);
 }
 
 const terrainMeta = buildTerrainPbrMaterial(1).extras?.ashfoxTerrainArray;
@@ -312,4 +331,37 @@ for (const [tile, baseline] of Object.entries({
     sum += Math.hypot(normals[i]!, normals[i + 1]!, 1 - normals[i + 2]!);
   }
   assert.ok((3 * sum) / normals.length >= 1.8 * baseline, tile + ' normal deviation');
+}
+
+// Cross-material turf/soil continuation shares physical metre heights and Sobel normals.
+{
+  const side = surfaces.get('grass_side')!;
+  const top = surfaces.get('grass_top')!;
+  const dirt = surfaces.get('dirt')!;
+  const n = side.size;
+  const sideNorm = tileSurfaceNormals('grass_side', surfaces);
+  const topNorm = tileSurfaceNormals('grass_top', surfaces);
+  const dirtNorm = tileSurfaceNormals('dirt', surfaces);
+  for (let x = 0; x < n; x++) {
+    const topIdx = x;
+    const botIdx = (n - 1) * n + x;
+    assert.ok(
+      Math.abs(side.height[topIdx]! - top.height[topIdx]!) < 1e-6,
+      `grass_side/grass_top top-edge metre height at x=${x}`,
+    );
+    assert.ok(
+      Math.abs(side.height[botIdx]! - dirt.height[botIdx]!) < 1e-6,
+      `grass_side/dirt bottom-edge metre height at x=${x}`,
+    );
+    for (let c = 0; c < 3; c++) {
+      assert.ok(
+        Math.abs(sideNorm[topIdx * 3 + c]! - topNorm[topIdx * 3 + c]!) < 1e-5,
+        `grass_side/grass_top top-edge normal[${c}] at x=${x}`,
+      );
+      assert.ok(
+        Math.abs(sideNorm[botIdx * 3 + c]! - dirtNorm[botIdx * 3 + c]!) < 1e-5,
+        `grass_side/dirt bottom-edge normal[${c}] at x=${x}`,
+      );
+    }
+  }
 }

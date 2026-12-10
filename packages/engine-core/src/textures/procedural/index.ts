@@ -1,6 +1,9 @@
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../settings';
 import type { ProceduralSurface, ProceduralTileFn } from './contract';
 import {
+  DIRT_RELIEF_DEPTH_M,
+  GRASS_RELIEF_DEPTH_M,
+  GRASS_SIDE_RELIEF_DEPTH_M,
   sampleBeachSand,
   sampleDirt,
   sampleDirtPath,
@@ -61,20 +64,26 @@ interface ProceduralSpec {
 
 const TERRAIN_SPECS: Readonly<Record<string, ProceduralSpec>> = {
   grass_side: {
-    reliefDepthM: 0.01,
+    reliefDepthM: GRASS_SIDE_RELIEF_DEPTH_M,
     sample: sampleGrassSide,
     metallic: 0,
     region: 'turf',
     aoStrength: 0.7,
   },
   grass_top: {
-    reliefDepthM: 0.01,
+    reliefDepthM: GRASS_RELIEF_DEPTH_M,
     sample: sampleGrassTop,
     metallic: 0,
     region: 'turf',
     aoStrength: 0.7,
   },
-  dirt: { reliefDepthM: 0.02, sample: sampleDirt, metallic: 0, region: 'soil', aoStrength: 0.85 },
+  dirt: {
+    reliefDepthM: DIRT_RELIEF_DEPTH_M,
+    sample: sampleDirt,
+    metallic: 0,
+    region: 'soil',
+    aoStrength: 0.85,
+  },
   dirt_path: {
     reliefDepthM: 0.02,
     sample: sampleDirtPath,

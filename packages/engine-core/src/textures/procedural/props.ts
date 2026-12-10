@@ -26,7 +26,7 @@ export const samplePropBark = (u: number, v: number): TexelSample => {
   const crest = clamp(groove * 0.55 + ridge * 0.25 + fiber * 0.2, 0, 1);
   return neutral(
     lerp(0.51, 0.94, crest),
-    clamp(0.1 + crest * 0.86, 0.08, 0.98),
+    clamp((crest - 0.06) / 0.86, 0, 1),
     clamp(0.95 - crest * 0.2, 0.72, 0.96),
     'prop_bark',
   );
@@ -42,10 +42,11 @@ export const samplePropBarkPale = (u: number, v: number): TexelSample => {
     (lent.cellHash > 0.58 ? 1 : 0) *
     smoothstep(0.35, 0.72, horiz);
   const lum = lerp(0.9 + band + streak * 0.08, 0.49, darkMark);
+  const ridge = streak * 0.65 + horiz * 0.35;
   return neutral(
     lum,
-    clamp(lerp(0.76, 0.1, darkMark) + streak * 0.14, 0.08, 0.96),
-    lerp(0.74, 0.94, darkMark),
+    clamp(lerp(0.28 + ridge * 0.74, 0, darkMark), 0, 1),
+    lerp(0.92 - ridge * 0.24, 0.96, darkMark),
     'prop_bark_pale',
   );
 };
@@ -60,8 +61,8 @@ export const samplePropLeafBroad = (u: number, v: number): TexelSample => {
   const canopy = clamp(Math.max(leafA, leafB * 0.9) * 0.78 + vein * 0.22, 0, 1);
   return neutral(
     lerp(0.52, 0.97, canopy),
-    clamp(0.14 + canopy * 0.82, 0.1, 0.96),
-    clamp(0.76 - canopy * 0.24, 0.44, 0.78),
+    clamp((canopy - 0.06) / 0.86, 0, 1),
+    clamp(0.78 - canopy * 0.24, 0.5, 0.82),
     'prop_leaf_broad',
   );
 };
@@ -73,7 +74,7 @@ export const samplePropMossRock = (u: number, v: number): TexelSample => {
   const val = clamp(bevel * (0.55 + detail * 0.35 + rock.cellHash * 0.15), 0, 1);
   return neutral(
     lerp(0.54, 0.98, val),
-    clamp(0.15 + val * 0.8, 0.1, 0.96),
+    clamp(val * 1.04, 0, 1),
     clamp(0.92 - val * 0.16, 0.72, 0.94),
     'prop_moss_rock',
   );
@@ -88,7 +89,7 @@ export const samplePropStoneCut = (u: number, v: number): TexelSample => {
   const chisel = periodicFbm2(u, v, 14, 14, 3, 2711);
   return neutral(
     lerp(0.56, 0.96, mask * (0.72 + chisel * 0.28)),
-    clamp(0.14 + mask * (0.52 + chisel * 0.28), 0.1, 0.95),
+    clamp(mask * (0.64 + chisel * 0.38), 0, 1),
     clamp(0.92 - mask * 0.14, 0.74, 0.94),
     'prop_stone_cut',
   );
@@ -104,7 +105,7 @@ export const samplePropWoodPlank = (u: number, v: number): TexelSample => {
   const val = seam * (0.65 + grain * 0.35);
   return neutral(
     lerp(0.54, 0.96, val),
-    clamp(0.14 + val * 0.76, 0.1, 0.94),
+    clamp(val, 0, 1),
     clamp(0.88 - val * 0.14, 0.7, 0.92),
     'prop_wood_plank',
   );

@@ -32,6 +32,14 @@ interface GltfMaterialTextureIndices {
   readonly normal?: number;
 }
 
+const buildMaterialExtras = (policy: MaterialPolicy): Record<string, unknown> | undefined => {
+  if (!policy.blendMode && !policy.pomDepthM) return undefined;
+  return {
+    ...(policy.blendMode ? { ashfoxBlendMode: policy.blendMode } : {}),
+    ...(policy.pomDepthM ? { pomDepthM: policy.pomDepthM } : {}),
+  };
+};
+
 /** Serialize a shared {@link MaterialPolicy} as a glTF PBR material over encoded textures. */
 export const buildGltfMaterial = (
   policy: MaterialPolicy,
@@ -44,7 +52,7 @@ export const buildGltfMaterial = (
   const normalInfo = policy.unlit
     ? undefined
     : buildTexInfo(textures.normal, ext, policy.normalScale);
-  const extras = policy.blendMode ? { ashfoxBlendMode: policy.blendMode } : undefined;
+  const extras = buildMaterialExtras(policy);
   const texInfo = { index: textures.base, ...(ext ? { extensions: ext } : {}) };
   const emissive = policy.emissiveFactor;
   return {

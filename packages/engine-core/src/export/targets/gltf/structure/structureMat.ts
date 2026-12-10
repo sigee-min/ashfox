@@ -43,10 +43,7 @@ const registerMaterial = (
     mr: reg.mrTexIndexById.get(tex.id),
     normal: reg.normalTexIndexById.get(tex.id),
   };
-  const base = buildGltfMaterial(policy, tex.name, textures, uvTransform);
-  const mat = tex.pbr?.pomDepthM
-    ? { ...base, extras: { ...base.extras, pomDepthM: tex.pbr.pomDepthM } }
-    : base;
+  const mat = buildGltfMaterial(policy, tex.name, textures, uvTransform);
   const key = JSON.stringify(mat);
   const hit = reg.cache.get(key);
   if (hit !== undefined) return hit;
