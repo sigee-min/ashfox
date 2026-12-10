@@ -80,7 +80,7 @@ const applyValueToken = (
   if (mode === 'check' && arg !== '--name') {
     throw new BuildFailure('observe.arguments', 'Unknown option: ' + arg, 2);
   }
-  if (nextArg === undefined || nextArg.startsWith('--') || (mode === 'check' && !nextArg)) {
+  if (nextArg === undefined || nextArg.startsWith('--')) {
     throw new BuildFailure('observe.arguments', 'Missing or unknown option: ' + arg, 2);
   }
   if (arg === '--name') state.name = setOnce(state.name, nextArg, '--name');

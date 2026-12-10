@@ -84,6 +84,12 @@ const checkFlagDiagnostics = (workspace: string, directory: string, file: string
     );
   }
   assertCheckError([file, '--stdin', '--json'], 'observe.arguments', 'Choose file or stdin');
+  assertCheckError(['--stdin', '--name'], 'observe.arguments', 'Missing or unknown option: --name');
+  assertCheckError(
+    ['--stdin', '--name', '--json'],
+    'observe.arguments',
+    'Missing or unknown option: --name',
+  );
   for (const flagArgs of [['--stdin'], ['--input-json'], ['--name', 'test.ashfox']]) {
     assertCheckError([...flagArgs, ...flagArgs], 'observe.arguments', `Duplicate ${flagArgs[0]}`);
   }
@@ -182,6 +188,10 @@ model isolated_block {
     String(success(run(['check', '--stdin', '--name', 'isolated_block.ashfox'], isolatedBlockSrc))),
   ).result;
   assert.equal(isolatedMarkerCheck.kind, 'model');
+  assert.deepEqual(
+    success(run(['check', '--stdin', '--name', ''], isolatedBlockSrc)),
+    success(run(['check', '--stdin', '--name', 'main.ashfox'], isolatedBlockSrc)),
+  );
 
   fs.unlinkSync(ignored);
   const workspace = path.join(temp, 'workspace', '.ashfoxworkspace');
