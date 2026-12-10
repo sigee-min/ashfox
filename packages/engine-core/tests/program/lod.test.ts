@@ -5,17 +5,16 @@ import {
   parseStructureSource,
   compileStructureUnits,
 } from '../../src';
-import { compileShowcaseCoreCached } from '../support/showcasecache';
+import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
+import { triCountOf, validator } from '../support/structurelod';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { sealCanonicalBoneFrame } from '../../src/model';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { buildGltf, exportGltfResolved } from '../../src/export/targets/gltf/exporter';
-import { attachModelLods, attachStructureLods } from '../../src/export/targets/gltf/lod/lodEmit';
+import { attachModelLods } from '../../src/export/targets/gltf/lod/lodEmit';
 import {
-  DEFAULT_LOD_HYSTERESIS,
   DEFAULT_MODEL_LOD_DISTANCES,
-  DEFAULT_STRUCTURE_LOD_DISTANCES,
   type GltfLodDocument,
 } from '../../src/export/targets/gltf/lod/lodState';
 import {
@@ -26,22 +25,6 @@ import {
   computeModelBoundsAndPartSizes,
   selectCubes,
 } from '../../src/export/targets/gltf/lod/modelLodShell';
-import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
-
-interface ValidatorReport {
-  issues: {
-    numErrors: number;
-    numWarnings: number;
-    messages: { severity: number; code: string; message: string }[];
-  };
-}
-
-const validator = require('gltf-validator') as {
-  validateBytes: (
-    data: Uint8Array,
-    opts?: { externalResourceFunction?: (uri: string) => Promise<Uint8Array> },
-  ) => Promise<ValidatorReport>;
-};
 
 const toGlbBytes = (doc: GltfLodDocument, bin: Uint8Array): Uint8Array => {
   const jsonBuf = Buffer.from(JSON.stringify(doc), 'utf8');
@@ -60,67 +43,10 @@ const toGlbBytes = (doc: GltfLodDocument, bin: Uint8Array): Uint8Array => {
   return out;
 };
 
-const triCountOf = (batches: readonly { indices: readonly number[] }[]): number =>
-  batches.reduce((sum, batch) => sum + batch.indices.length / 3, 0);
-
-const testStructureThreeTierLod = async (): Promise<void> => {
-  const compiled = compileShowcaseCoreCached();
-
-  for (const product of compiled.products) {
-    if (product.kind !== 'structure') continue;
-    const s = product.structure;
-    assert.ok(s.lodLevels, `${product.entry.entryName} missing lodLevels`);
-    const lod1 = s.lodLevels.lod1;
-    const lod2 = s.lodLevels.lod2;
-    const t0 = triCountOf(s.bakedMesh.batches);
-    const t1 = triCountOf(lod1.batches);
-    const t2 = triCountOf(lod2.batches);
-
-    assert.equal(lod1.trimCount, 0, `${product.entry.entryName} LOD1 must omit trims`);
-    // Organic tree crowns cannot greedy-merge like flat walls; their LOD1 budget is foliage-aware.
-    const lod1Budget = s.grid.auditProfile === 'tree' ? 0.6 : 0.25;
-    assert.ok(
-      t1 > 0 && t1 <= t0 * lod1Budget,
-      `${product.entry.entryName} LOD1 ${t1}/${t0} > ${lod1Budget * 100}%`,
-    );
-    assert.equal(lod2.batches.length, 1, `${product.entry.entryName} LOD2 must merge to 1 batch`);
-    assert.equal(lod2.batches[0]!.layer, 'opaque');
-    assert.equal(lod2.batches[0]!.textureId, '');
-    assert.equal(lod2.batches[0]!.uvs.length, 0);
-    assert.equal(lod2.batches[0]!.colors.length, lod2.batches[0]!.positions.length);
-    assert.equal(Object.keys(lod2.textures).length, 0);
-    assert.equal(lod2.instances.length, 0);
-    assert.ok(t2 > 0 && t2 <= t1);
-
-    const gltf = buildStructureGltf(s).compiled;
-    const withLod = attachStructureLods(gltf, s);
-    assert.ok(
-      !(withLod.document.extensionsUsed as readonly string[] | undefined)?.includes('MSFT_lod'),
-    );
-    const names = new Set(withLod.document.nodes.map((n) => n.name));
-    assert.ok(names.has(`${s.id}_LOD0`) && names.has(`${s.id}_LOD1`) && names.has(`${s.id}_LOD2`));
-    const rootIdx = withLod.document.scenes[0]?.nodes?.[0] ?? 0;
-    const wrap = withLod.document.nodes[rootIdx]!;
-    assert.equal(wrap.name, s.id);
-    const tierIdx = (t: string) =>
-      withLod.document.nodes.findIndex((n) => n.name === `${s.id}_${t}`);
-    const tiers = [tierIdx('LOD0'), tierIdx('LOD1'), tierIdx('LOD2')];
-    assert.ok(
-      tiers.every((t) => wrap.children?.includes(t)),
-      `${s.id} root must directly parent [LOD0, LOD1, LOD2]`,
-    );
-    assert.equal(withLod.document.nodes[tierIdx('LOD0')]!.extras?.ashfoxTier, 0);
-    assert.equal(withLod.document.nodes[tierIdx('LOD1')]!.extras?.ashfoxTier, 1);
-    assert.equal(withLod.document.nodes[tierIdx('LOD2')]!.extras?.ashfoxTier, 2);
-    assert.equal(withLod.document.nodes[tierIdx('LOD2')]!.extras?.ashfoxCastShadow, false);
-    assert.deepEqual(wrap.extras?.ashfoxLod?.distances, DEFAULT_STRUCTURE_LOD_DISTANCES);
-    assert.equal(wrap.extras?.ashfoxLod?.hysteresis, DEFAULT_LOD_HYSTERESIS);
-
-    const report = await validator.validateBytes(toGlbBytes(withLod.document, withLod.binary));
-    assert.equal(report.issues.numErrors, 0, JSON.stringify(report.issues.messages));
-    assert.equal(report.issues.numWarnings, 0, JSON.stringify(report.issues.messages));
-  }
-};
+// The showcase models the creature and GLB container cases inspect; structure LODs live in
+// lodstructures1.test.ts and lodstructures2.test.ts.
+const compileLodModels = () =>
+  sliceShowcaseWorkspaceCached({ models: ['griffin_boss', 'red_fox', 'goblin_raider'] });
 
 const testStairWedgeAndWindowGlowPreservation = (): void => {
   const src = `ashfox 1
@@ -151,7 +77,7 @@ structure stair_hall {
 };
 
 const testCreatureModelsThreeTierLod = async (): Promise<void> => {
-  const compiledShowcase = compileShowcaseCoreCached();
+  const compiledShowcase = compileLodModels();
   const cases: readonly string[] = ['griffin_boss', 'red_fox', 'goblin_raider'];
   for (const entryName of cases) {
     const prod = compiledShowcase.products.find(
@@ -253,7 +179,7 @@ const testCreatureModelsThreeTierLod = async (): Promise<void> => {
 };
 
 const testGlbContainerAndMixedLod1 = async (): Promise<void> => {
-  const compiledShowcase = compileShowcaseCoreCached();
+  const compiledShowcase = compileLodModels();
   const prod = compiledShowcase.products.find(
     (p) => p.kind === 'model' && p.entry.entryName === 'red_fox',
   );
@@ -380,7 +306,6 @@ const testSelectCubesCursor = (): void => {
 
 const main = async (): Promise<void> => {
   testSelectCubesCursor();
-  await testStructureThreeTierLod();
   testStairWedgeAndWindowGlowPreservation();
   await testCreatureModelsThreeTierLod();
   await testGlbContainerAndMixedLod1();

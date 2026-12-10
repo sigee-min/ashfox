@@ -1,14 +1,5 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {
-  compileDirectoryWorkspace,
-  openAssetProject,
-  virtualLibrarySpecifierFromPath,
-  type DirectoryFile,
-  type ProjectDocument,
-  type SceneNode,
-} from '../../src';
+import { openAssetProject, type ProjectDocument, type SceneNode } from '../../src';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { compileOpaqueCubeFaceOcclusion } from '../../src/export/occlusion/cube';
@@ -18,38 +9,13 @@ import {
   buildModelLod2Mesh,
 } from '../../src/export/targets/gltf/lod/modelLod';
 import { computeModelBoundsAndPartSizes } from '../../src/export/targets/gltf/lod/modelLodShell';
+import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
-const walk = (dir: string, rel: string, keep: (p: string) => boolean, out: DirectoryFile[]) => {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === 'dist' || e.name === 'build' || (!rel && e.name === 'packs')) continue;
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) walk(full, next, keep, out);
-    else if (e.name.endsWith('.ashfox') && keep(next))
-      out.push({ path: next, source: fs.readFileSync(full, 'utf8') });
-  }
-  return out;
-};
-
-let showcase: ReturnType<typeof compileDirectoryWorkspace> | undefined;
-const compileShowcase = () => {
-  if (showcase) return showcase;
-  const std = new Map<string, string>();
-  for (const f of walk(path.join(REPO_ROOT, 'library/std'), '', () => true, [])) {
-    const spec = virtualLibrarySpecifierFromPath(`library/std/${f.path}`);
-    if (spec) std.set(spec, f.source);
-  }
-  const dir = path.join(REPO_ROOT, 'showcase');
-  const files = walk(dir, '', (p) => !p.startsWith('.ashfox'), []);
-  const ws = fs.readFileSync(path.join(dir, '.ashfoxworkspace'), 'utf8');
-  return (showcase = compileDirectoryWorkspace(ws, files, std));
-};
+// Only the two models under test compile, through the shared sliced showcase cache.
+const LOD_MODELS = ['red_fox', 'griffin_boss'];
 
 const loadShowcaseModel = (entryName: string): ProjectDocument => {
-  const compiled = compileShowcase();
-  assert.ok(compiled.ok);
+  const compiled = sliceShowcaseWorkspaceCached({ models: LOD_MODELS });
   const prod = compiled.products.find((p) => p.kind === 'model' && p.entry.entryName === entryName);
   assert.ok(prod && prod.kind === 'model');
   const opened = openAssetProject({

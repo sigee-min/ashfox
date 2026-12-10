@@ -15,7 +15,7 @@ import {
 } from '../../src/model/colliderGrid';
 import { runGreedyMergePass, type GreedyCluster } from '../../src/model/colliderHeap';
 import type { SceneGraph } from '../../src/model/scene';
-import { compileShowcaseCoreCached } from '../support/showcasecache';
+import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelCollider): boolean => {
   if (c.shape !== 'box') return false;
@@ -63,7 +63,12 @@ const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelColli
 }
 
 // 2. Showcase collider regressions: planes excluded, hollow cavities & walkways preserved.
-const compiled = compileShowcaseCoreCached();
+// Only these three showcase entries are asserted; their reachable slice compiles the same
+// products without the full showcase core.
+const compiled = sliceShowcaseWorkspaceCached({
+  models: ['berry_thicket', 'treasure_chest'],
+  structures: ['tavern'],
+});
 if (compiled.ok) {
   // Berry thicket excludes decorative planes (top leaf cards reach >0.9m while cube AABB stops at 0.84m)
   const thicket = compiled.products.find(

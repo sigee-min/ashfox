@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
-import { collectCivilAuditGates } from '../../src/audit/world/civilAudit';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { distToPlacementBox } from '../../src/compiler/world/footprint';
 import { TREE_SPECIES_IDS, TREE_SPECIES_META } from '../../src/compiler/world/treeCatalog';
@@ -10,12 +8,12 @@ import {
   VILLAGE_TREE_DENSITY,
   villageTreeSpaceOf,
 } from '../../src/compiler/world/village/villageTrees';
-import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { planTreeStamp } from '../../src/export/targets/gltf/world/worldTreePlan';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileShowcaseWorld } from '../support/showworld';
 import { TOWN_SRC } from '../support/towns';
+import { assertShowcaseVillageTrees, densityGateOf, villageTrees } from '../support/villagetrees';
 import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 /*
@@ -23,11 +21,6 @@ import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
  * settlement plants without its species import is a `world.import` error at that settlement,
  * never a silent drop; planted trees stamp in chunks that stay inside the GLB byte budget.
  */
-
-const villageTrees = (product: WorldProduct) =>
-  product.settlements.flatMap((s) =>
-    (s.village?.props ?? []).filter((p) => p.kind === 'tree').map((p) => ({ s, p })),
-  );
 
 // 1. Fail closed: the town without its village species imports, then with only one of them.
 const BARE_TOWN = TOWN_SRC.replace(`${VILLAGE_TREE_IMPORTS}\n`, '');
@@ -103,9 +96,6 @@ assert.deepEqual(
   villageTrees(townSecond).map(({ p }) => [p.id, p.asset, p.position]),
   'village tree placement is deterministic across two compiles',
 );
-
-const densityGateOf = (product: WorldProduct) =>
-  collectCivilAuditGates(product).find((g) => g.id === 'village_tree_density')!;
 
 assert.equal(densityGateOf(town).passed, true, 'medieval_town passes village_tree_density');
 assert.ok(
@@ -207,51 +197,11 @@ for (const { p } of streetTrees) {
   assert.equal(surface, URBAN_ROAD_SURFACE_CODES.treeGrate, `${p.id} stands in a grate pit`);
 }
 
-// 4. Chunk GLB budget with the village and street trees stamped, in every showcase world.
-const glbJson = (bytes: Uint8Array): { materials?: { name?: string }[] } => {
-  const buf = Buffer.from(bytes);
-  return JSON.parse(buf.toString('utf8', 20, 20 + buf.readUInt32LE(12)));
-};
+// 4. Chunk GLB budget with the village and street trees stamped; villagetrees2 covers the
+// remaining showcase worlds.
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
-  const worlds = ['aethelgard_openworld', 'frostspire_basin', 'thornhold_basin'] as const;
-  for (const product of [metro, ...worlds.map((id) => compileShowcaseWorld(id))]) {
-    const gate = densityGateOf(product);
-    assert.equal(gate.passed, true, `${product.id} passes village_tree_density: ${gate.message}`);
-    const trees = villageTrees(product);
-    assert.ok(
-      trees.some(({ p }) => villageTreeSpaceOf(p.id) === 'plaza'),
-      `${product.id} plants plaza trees`,
-    );
-    assert.ok(
-      trees.some(({ p }) => villageTreeSpaceOf(p.id) === 'alley'),
-      `${product.id} plants alley trees`,
-    );
-    if (product.id !== 'metro_crossing') {
-      assert.ok(
-        trees.some(({ p }) => villageTreeSpaceOf(p.id) === 'yard'),
-        `${product.id} plants yard trees`,
-      );
-    }
-    const { size, chunkSize } = product.heightfield;
-    const chunks = new Set(
-      trees.map(({ p }) =>
-        [p.position[0], p.position[2]].map((v) => Math.floor((v + size / 2) / chunkSize)).join(':'),
-      ),
-    );
-    assert.ok(chunks.size > 0, `${product.id} plants village trees`);
-    for (const key of chunks) {
-      const [cx, cz] = key.split(':').map(Number) as [number, number];
-      const chunk = buildWorldChunkArtifact(product, cx, cz);
-      const label = `${product.id} ${chunk.glbPath}`;
-      assert.ok(chunk.glbBytes.length <= MAX_CHUNK_GLB_BYTES, `${label}: ${chunk.glbBytes.length}`);
-      const materials = glbJson(chunk.glbBytes).materials ?? [];
-      assert.ok(
-        materials.some((m) => m.name === 'world_leaf_block'),
-        `${label} stamps leaves`,
-      );
-    }
-  }
+  assertShowcaseVillageTrees(metro);
   // Modern urban yard=0 boundary: adding a yard tree to metro_crossing fails closed.
   const metroBadYard = withSettlementProps(metro, (props) => [
     ...props,

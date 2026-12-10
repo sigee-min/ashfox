@@ -6,15 +6,16 @@ const {
   canonical,
   classifyReceiptFile,
   compareReports,
-  determinismSubsetSnapshot,
   productDigest,
   showcaseInputs,
 } = require('./products');
+const { determinismSubsetSnapshot } = require('./productSubset');
 const {
   KNOWN_ISSUES,
   formatGateReport,
   gateIssues,
   listGlbPaths,
+  selectGlbShard,
   validateGlbArtifacts,
 } = require('./gltfGate');
 const { zipSync } = require('fflate');
@@ -163,7 +164,18 @@ const main = async () => {
     slicedSnap.config.packs.map((p) => p.name),
     ['survival_ogg'],
   );
+  // CI GLB shards partition every GLB exactly once; an unsharded run selects all of them.
+  const shardPaths = ['b.glb', 'a.glb', 'pack.zip!/c.glb', 'd.glb', 'e.glb', 'a.glb'];
+  const unique = [...new Set(shardPaths)].sort();
+  const owned = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((index) => [
+    ...selectGlbShard(shardPaths, { index, total: 8 }),
+  ]);
+  assert.deepEqual([...owned].sort(), unique);
+  assert.equal(new Set(owned).size, owned.length);
+  assert.deepEqual([...selectGlbShard(shardPaths, null)].sort(), unique);
+  assert.equal(selectGlbShard(shardPaths, { index: 2, total: 2 }).size, 2);
   console.log('ashfox product oracle tests ok');
+  require('./oracleCacheSeed.test');
 };
 
 main().catch((error) => {

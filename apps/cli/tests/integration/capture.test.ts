@@ -4,16 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
-import { decodePngBytesRgba, waitForMeshoptEncoder } from '@ashfox/engine-core';
-import { build, type BuildOptions } from 'esbuild';
-import { ChromeRenderer } from '../../src/observe/chrome';
-import { prepare, sealObservation } from '../../src/observe/prepare';
-import { startWorldAssetServer } from '../../src/observe/worldServer';
-import { testFlagshipArmorCapture } from './support/armorcapture';
-
-const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
-  readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
-};
+import { decodePngBytesRgba } from '@ashfox/engine-core';
+import {
+  testBardingArmorCapture,
+  testBardingFlipbookCapture,
+  testKnightArmorCapture,
+  testKnightFlipbookCapture,
+} from './support/armorcapture';
+import { captureWorldFrames, declaredWorldShot } from './support/worldcapture';
 
 const root = path.resolve(__dirname, '../../../..'),
   cli = path.join(__dirname, '../../dist/ashfox.cjs');
@@ -100,11 +98,8 @@ type TexturePatch = readonly [
   minDelta: number,
 ];
 
-const verifyTexturePatches = (frame: unknown, patches: readonly TexturePatch[]): void => {
-  assert.ok(
-    frame && typeof frame === 'object' && 'data' in frame && typeof frame.data === 'string',
-  );
-  const image = decodePngBytesRgba(Buffer.from(frame.data, 'base64'));
+const verifyTexturePatches = (frame: Buffer, patches: readonly TexturePatch[]): void => {
+  const image = decodePngBytesRgba(frame);
   assert.ok(image);
   for (const [label, x, y, width, height, minDelta] of patches) {
     let delta = 0;
@@ -121,114 +116,60 @@ const verifyTexturePatches = (frame: unknown, patches: readonly TexturePatch[]):
   }
 };
 
-const testWorldTextures = async (): Promise<void> => {
+interface WorldTextureView {
+  readonly camPos: readonly [number, number, number];
+  readonly lookAt: readonly [number, number, number];
+  readonly stage: string;
+  readonly fovDeg: number;
+  readonly patches: readonly TexturePatch[];
+}
+
+// Thornhold texture-detail views, one capture group each (`world-<view>`).
+const WORLD_TEXTURE_VIEWS: Readonly<Record<string, WorldTextureView>> = {
+  road: {
+    camPos: [-34, 41.8, -25.5],
+    lookAt: [-10, 42.2, -25],
+    stage: 'noon',
+    fovDeg: 72,
+    patches: [
+      ['cobble road', 520, 600, 110, 40, 0.9],
+      ['stone brick wall', 30, 230, 50, 60, 1.3],
+      ['timber post', 110, 230, 80, 120, 1.0],
+    ],
+  },
+  barn: {
+    camPos: [9, 41.8, -72],
+    lookAt: [17, 43, -53],
+    stage: 'noon',
+    fovDeg: 72,
+    patches: [
+      ['grass', 780, 560, 80, 35, 0.6],
+      ['barn infill', 560, 325, 50, 36, 0.4],
+      ['roof', 665, 130, 50, 60, 1.5],
+    ],
+  },
+  tavern: {
+    camPos: [18.2, 42.65, -24.3],
+    lookAt: [23.9, 41.65, -35],
+    stage: 'golden_hour',
+    fovDeg: 72,
+    patches: [
+      ['tavern pillar', 500, 270, 50, 65, 0.2],
+      ['stair tread', 920, 479, 65, 33, 0.75],
+    ],
+  },
+};
+
+/** Renders one Thornhold view in-process; the `road` group also audits life shadows. */
+const testWorldTextures = async (viewName: string): Promise<void> => {
+  const { patches, ...view } = WORLD_TEXTURE_VIEWS[viewName]!;
   const source = path.join(root, 'showcase/assets/worlds/thornhold_basin.ashfox');
-  const prepared = prepare(sealObservation({ file: source }));
-  assert.equal(prepared.product?.kind, 'world');
-  await waitForMeshoptEncoder();
-  const server = await startWorldAssetServer(
-    prepared.product.world,
-    prepared.product.bundle,
-    prepared.product.sourcePath,
-    prepared.files,
-  );
-  const browser = new ChromeRenderer();
-  const globals = globalThis as typeof globalThis & {
-    ASHFOX_OBSERVER_BUNDLE?: string;
-  };
-  const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
-  try {
-    globals.ASHFOX_OBSERVER_BUNDLE = (
-      await build({
-        entryPoints: [path.join(root, 'packages/render-core/src/worldRender.ts')],
-        bundle: true,
-        platform: 'browser',
-        format: 'iife',
-        globalName: 'WorldTextureTest',
-        loader: SDK_TEXT_LOADERS,
-        write: false,
-        plugins: [
-          {
-            name: 'world-atlas-audit',
-            setup(bundle) {
-              bundle.onLoad({ filter: /[/\\]worldRender\.ts$/ }, ({ path: file }) => {
-                const audit = path.join(__dirname, 'support/worldatlasaudit.ts');
-                const lifeShadow = path.join(__dirname, 'support/worldlifeshadow.ts');
-                const source = fs.readFileSync(file, 'utf8');
-                const insertion = 'atmo.update(camera, 0);';
-                assert.ok(source.includes(insertion));
-                return {
-                  loader: 'ts',
-                  contents:
-                    `import { auditWorldAtlas } from ${JSON.stringify(audit)};\n` +
-                    `export { auditLifeShadow } from ${JSON.stringify(lifeShadow)};\n` +
-                    source.replace(insertion, `${insertion} auditWorldAtlas(worldRoot);`),
-                };
-              });
-            },
-          },
-        ],
-      })
-    ).outputFiles![0]!.text;
-    await browser.start();
-    await browser.evaluate('WorldTextureTest.auditLifeShadow()');
-    const views = [
-      {
-        camPos: [-34, 41.8, -25.5],
-        lookAt: [-10, 42.2, -25],
-        stage: 'noon',
-        fovDeg: 72,
-        patches: [
-          ['cobble road', 520, 600, 110, 40, 0.9],
-          ['stone brick wall', 30, 230, 50, 60, 1.3],
-          ['timber post', 110, 230, 80, 120, 1.0],
-        ],
-      },
-      {
-        camPos: [9, 41.8, -72],
-        lookAt: [17, 43, -53],
-        stage: 'noon',
-        fovDeg: 72,
-        patches: [
-          ['grass', 780, 560, 80, 35, 0.6],
-          ['barn infill', 560, 325, 50, 36, 0.4],
-          ['roof', 665, 130, 50, 60, 1.5],
-        ],
-      },
-      {
-        camPos: [18.2, 42.65, -24.3],
-        lookAt: [23.9, 41.65, -35],
-        stage: 'golden_hour',
-        fovDeg: 72,
-        patches: [
-          ['tavern pillar', 500, 270, 50, 65, 0.2],
-          ['stair tread', 920, 479, 65, 33, 0.75],
-        ],
-      },
-    ] satisfies readonly {
-      camPos: number[];
-      lookAt: number[];
-      stage: string;
-      fovDeg: number;
-      patches: readonly TexturePatch[];
-    }[];
-    for (const { patches, ...view } of views) {
-      const payload = {
-        ...view,
-        manifestUrl: server.manifestUrl,
-        structures: server.structures,
-      };
-      const frame = await browser.evaluate(
-        `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, 1152, 720)`,
-      );
-      verifyTexturePatches(frame, patches);
-    }
-  } finally {
-    if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
-    else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
-    await browser.close();
-    await server.close();
-  }
+  const [frame] = await captureWorldFrames(source, () => [{ ...view, width: 1152, height: 720 }], {
+    atlasAudit: true,
+    lifeShadow: viewName === 'road',
+  });
+  png(frame!, 1152, 720);
+  verifyTexturePatches(frame!, patches);
 };
 
 interface FrameMetrics {
@@ -269,39 +210,52 @@ const measureFrame = (bytes: Buffer): FrameMetrics => {
   return { meanLum: lumSum / (width * height), neonPx, leafPx };
 };
 
-const testMetroCrossingCaptures = async (): Promise<void> => {
-  const source = path.join(root, 'showcase/assets/worlds/metro_crossing.ashfox');
-  const views = [
-    { name: 'overview', width: 512, height: 512 },
-    { name: 'day_avenue', width: 960, height: 600 },
-    { name: 'back_alley', width: 960, height: 600 },
-    { name: 'night_neon', width: 960, height: 600 },
-  ] as const;
-  const metrics = new Map<string, FrameMetrics>();
-  const runView = async (view: (typeof views)[number]) => {
-    const result = await runAsync(['render', source, '--view', view.name], {
+const METRO_SOURCE = path.join(root, 'showcase/assets/worlds/metro_crossing.ashfox');
+const METRO_CLI_VIEWS = {
+  overview: { width: 512, height: 512 },
+  back_alley: { width: 960, height: 600 },
+} as const;
+
+/** Renders the overview and back alley through `ashfox render` concurrently. */
+const testMetroCrossingCliCaptures = async (): Promise<void> => {
+  const runView = async (name: keyof typeof METRO_CLI_VIEWS) => {
+    const result = await runAsync(['render', METRO_SOURCE, '--view', name], {
       timeoutMs: 180_000,
     });
-    assert.equal(result.status, 0, `${view.name} CLI render failed: ${result.stderr.toString()}`);
-    assert.equal(result.stderr.length, 0, `${view.name} CLI render emitted stderr`);
-    png(result.stdout, view.width, view.height);
-    metrics.set(view.name, measureFrame(result.stdout));
+    assert.equal(result.status, 0, `${name} CLI render failed: ${result.stderr.toString()}`);
+    assert.equal(result.stderr.length, 0, `${name} CLI render emitted stderr`);
+    png(result.stdout, METRO_CLI_VIEWS[name].width, METRO_CLI_VIEWS[name].height);
+    measureFrame(result.stdout);
   };
-  await Promise.all([runView(views[0]), runView(views[1])]);
-  await Promise.all([runView(views[2]), runView(views[3])]);
-  const day = metrics.get('day_avenue')!;
-  const night = metrics.get('night_neon')!;
+  await Promise.all(
+    (Object.keys(METRO_CLI_VIEWS) as (keyof typeof METRO_CLI_VIEWS)[]).map(runView),
+  );
+};
+
+/**
+ * Renders the declared day_avenue and night_neon views from one Metro Crossing build, so
+ * the night frame is compared against the day frame of the same build.
+ */
+const testMetroNightCaptures = async (): Promise<void> => {
+  const [day, night] = (
+    await captureWorldFrames(METRO_SOURCE, (prepared) =>
+      ['day_avenue', 'night_neon'].map((name) => declaredWorldShot(prepared, name)),
+    )
+  ).map((frame) => {
+    png(frame, 960, 600);
+    return measureFrame(frame);
+  });
   assert.ok(
-    night.meanLum < day.meanLum * 0.72,
-    `night_neon luminance (${night.meanLum.toFixed(1)}) must be darker than day_avenue (${day.meanLum.toFixed(1)})`,
+    night!.meanLum < day!.meanLum * 0.72,
+    `night_neon luminance (${night!.meanLum.toFixed(1)}) must be darker than day_avenue (${day!.meanLum.toFixed(1)})`,
   );
   assert.ok(
-    night.neonPx > 120,
-    `night_neon must contain saturated emissive neon/headlight pixels (got ${night.neonPx})`,
+    night!.neonPx > 120,
+    `night_neon must contain saturated emissive neon/headlight pixels (got ${night!.neonPx})`,
   );
   assert.ok(
-    night.leafPx >= MIN_STREET_TREE_LEAF_PX,
-    `night_neon street-tree crop must show the catalog urban_street_tree canopy (got ${night.leafPx} leaf px)`,
+    night!.leafPx >= MIN_STREET_TREE_LEAF_PX,
+    `night_neon street-tree crop must show the catalog urban_street_tree canopy (got ${night!.leafPx} leaf px)`,
   );
 };
 
@@ -343,7 +297,7 @@ const boxInputJson = (body: string) =>
     files: {},
   });
 
-async function main() {
+async function testCliRenders() {
   // Single minimal CDP pipe smoke + pure-Node CLI validation checks in parallel.
   const retiredCases = [
     ['render', fox, '--camera', 'left'],
@@ -400,7 +354,9 @@ async function main() {
 
   assert.notEqual(noBrowser.status, 0);
   assert.equal(noBrowser.stdout.length, 0);
+}
 
+async function testCliCancellation() {
   // SIGINT abort cleanup check.
   const longRender = spawn(process.execPath, [cli, 'render', '--input-json', '--view', 'v'], {
     cwd: temp,
@@ -415,12 +371,49 @@ async function main() {
   assert.notEqual(cancelCode, 0);
 
   assert.deepEqual(fs.readdirSync(temp), [], 'No implicit asset files or workspace');
-  await testWorldTextures();
-  await testFlagshipArmorCapture(runAsync, png, countChromaticPixels);
-  await testMetroCrossingCaptures();
-  console.log(
-    'CDP smoke, world texture detail, flagship armor capture, metro_crossing captures, CLI validation flags, and cancellation passed',
+}
+
+// CI runs one capture group per shard through ASHFOX_CAPTURE_GROUP; unset runs every group.
+const CAPTURE_GROUP_FILES = require('./captureGroups.json') as Readonly<Record<string, string>>;
+const CAPTURE_GROUPS = Object.entries(CAPTURE_GROUP_FILES)
+  .filter(([, file]) => file === path.basename(__filename))
+  .map(([group]) => group);
+const armorTools = { runAsync, png, countChromaticPixels };
+const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
+  cli: async () => {
+    await testCliRenders();
+    await testCliCancellation();
+  },
+  knight: () => testKnightArmorCapture(armorTools),
+  'knight-flipbook': () => testKnightFlipbookCapture(armorTools),
+  horse: () => testBardingArmorCapture(armorTools),
+  'horse-flipbook': () => testBardingFlipbookCapture(armorTools),
+  'world-road': () => testWorldTextures('road'),
+  'world-barn': () => testWorldTextures('barn'),
+  'world-tavern': () => testWorldTextures('tavern'),
+  metro: testMetroCrossingCliCaptures,
+  'metro-night': testMetroNightCaptures,
+};
+
+const selectCaptureGroups = (): readonly string[] => {
+  assert.deepEqual(
+    [...CAPTURE_GROUPS].sort(),
+    Object.keys(GROUP_TESTS).sort(),
+    'captureGroups.json',
   );
+  const requested = process.env.ASHFOX_CAPTURE_GROUP;
+  if (!requested) return CAPTURE_GROUPS;
+  if (!CAPTURE_GROUPS.includes(requested)) {
+    const expected = CAPTURE_GROUPS.join('|');
+    throw new Error(`Unknown ASHFOX_CAPTURE_GROUP "${requested}"; expected ${expected}`);
+  }
+  return [requested];
+};
+
+async function main() {
+  const groups = selectCaptureGroups();
+  for (const group of groups) await GROUP_TESTS[group]!();
+  console.log(`capture groups passed: ${groups.join(', ')}`);
 }
 
 main()

@@ -13,7 +13,7 @@ import {
 
 import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics';
 import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
-import { compileShowcaseCoreCached } from '../support/showcasecache';
+import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
 type CompiledModelProduct = Extract<
@@ -331,8 +331,12 @@ const testStructureTilePbr = async (): Promise<void> => {
   assert.equal(tileSemantics('oak_planks').pbr, 'wood');
   assert.equal(tileSemantics('plaster_white').pbr, 'plaster');
 
-  const compiled = compileShowcaseCoreCached();
-  const prod = compiled.products.find((p) => p.kind === 'structure');
+  // alpine_snag is the first structure product of the full showcase core (products sort by
+  // package then entry); its reachable slice compiles the same product without the core.
+  const compiled = sliceShowcaseWorkspaceCached({ structures: ['alpine_snag'] });
+  const prod = compiled.products.find(
+    (p) => p.kind === 'structure' && p.entry.entryName === 'alpine_snag',
+  );
   assert.ok(prod && prod.kind === 'structure');
   if (!prod || prod.kind !== 'structure') return;
   const texWithPbr = Object.values(prod.structure.bakedMesh.textures).filter(

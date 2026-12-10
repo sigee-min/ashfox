@@ -1,6 +1,5 @@
 const { fork } = require('node:child_process');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { register } = require('../../scripts/tests/tsRegister');
 const {
@@ -9,68 +8,34 @@ const {
   requireTests,
   selectTests,
 } = require('../../scripts/tests/discovery');
-
-const ENGINE_TEST_WEIGHTS = {
-  'export/drawcallopt.test.ts': 45,
-  'program/perfcache.test.ts': 22,
-  'program/stdexport/compile.test.ts': 22,
-  'program/lodparts.test.ts': 18,
-  'program/structure.test.ts': 17,
-  'project/directory.test.ts': 12,
-  'program/worldgltf.test.ts': 12,
-  'program/worldregions.test.ts': 12,
-  'program/perfhotloop.test.ts': 11,
-  'program/lod.test.ts': 8,
-  'audit/handgrip.test.ts': 7,
-  'audit/jointintegrity.test.ts': 6,
-  'audit/calibration.test.ts': 6,
-  'program/collideropt.test.ts': 6,
-  'program/pbrprim.test.ts': 6,
-};
-
-const TESTS_DIR_SUFFIX = '/packages/engine-core/tests/';
-
-const testWeight = (file) => {
-  const normalized = file.replace(/\\/g, '/');
-  const idx = normalized.indexOf(TESTS_DIR_SUFFIX);
-  const rel =
-    idx >= 0 ? normalized.slice(idx + TESTS_DIR_SUFFIX.length) : path.basename(normalized);
-  if (Object.hasOwn(ENGINE_TEST_WEIGHTS, rel)) return ENGINE_TEST_WEIGHTS[rel];
-  if (rel.startsWith('animation/') || rel.includes('world')) return 3;
-  return 1;
-};
-
-const parseJobsValue = (raw) => {
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`Invalid --jobs value "${raw}"; expected positive integer.`);
-  }
-  return value;
-};
+const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
 
 const parseRunnerArgs = (argv) => {
   let shard = process.env.ASHFOX_TEST_SHARD || '';
   let jobs = process.env.ASHFOX_TEST_JOBS || '';
   let filter = '';
+  let list = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--shard') shard = argv[++i] ?? '';
+    if (arg === '--list') list = true;
+    else if (arg === '--shard') shard = argv[++i] ?? '';
     else if (arg.startsWith('--shard=')) shard = arg.slice('--shard='.length);
     else if (arg === '--jobs') jobs = argv[++i] ?? '';
     else if (arg.startsWith('--jobs=')) jobs = arg.slice('--jobs='.length);
     else if (!arg.startsWith('-') && !filter) filter = arg;
     else if (arg !== '--') throw new Error(`Unexpected engine-core test argument: ${arg}`);
   }
-  const cpuCount = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
   return {
     filter: filter || undefined,
+    list,
     shard: shard ? parseShardSpec(shard) : undefined,
-    jobs: jobs ? parseJobsValue(jobs) : Math.max(1, Math.min(4, cpuCount)),
+    jobs: poolSize(jobs),
   };
 };
 
-const orderTestsForLpt = (files) =>
-  [...files].sort((left, right) => testWeight(right) - testWeight(left));
+// Longest measured file first, so the pool's tail is the shortest files.
+const orderTestsForLpt = (files, weight) =>
+  [...files].sort((left, right) => weight(right) - weight(left));
 
 // Async work is owned by one authority: a test file registers every promise in
 // globalThis.__ashfoxEngineTestPromises. A bare top-level `run().catch(...)`
@@ -104,13 +69,20 @@ const runChildWorker = () => {
     }
     if (msg.type !== 'run') return;
     globalThis.__ashfoxEngineTestPromises = [];
+    // Fixture compile, load and wait time of this unit (tests/support/fixturecache.ts).
+    globalThis.__ashfoxFixtureStats = { compileMs: 0, compileCpuMs: 0, waitMs: 0, loadMs: 0 };
     try {
       await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
       require(msg.file);
       await Promise.all(globalThis.__ashfoxEngineTestPromises);
       const code = failedExitCode();
       if (code !== null) throw new Error(`test set process.exitCode=${code}`);
-      process.send({ type: 'done', file: msg.file, ok: true });
+      process.send({
+        type: 'done',
+        file: msg.file,
+        ok: true,
+        fixture: globalThis.__ashfoxFixtureStats,
+      });
     } catch (error) {
       const detail = error && error.stack ? error.stack : String(error);
       process.exitCode = 1;
@@ -137,6 +109,7 @@ const createPoolWorker = (state) => {
   });
   const ran = [];
   let current = null;
+  let startedAt = 0;
   let out = '';
   let err = '';
   const flush = () => {
@@ -160,6 +133,7 @@ const createPoolWorker = (state) => {
     current = state.queue.shift();
     ran.push(current);
     flush();
+    startedAt = performance.now();
     child.send({ type: 'run', file: current });
   };
   child.on('message', (msg) => {
@@ -170,6 +144,7 @@ const createPoolWorker = (state) => {
       state.fail(new Error(`Test failed (${msg.file}):\n${msg.error}`));
       return;
     }
+    state.recorder.unit(msg.file, performance.now() - startedAt, msg.fixture);
     state.completed += 1;
     dispatchNext();
   });
@@ -190,13 +165,14 @@ const createPoolWorker = (state) => {
   return { child, dispatchNext };
 };
 
-const runParallelPool = (selected, workerCount) =>
+const runParallelPool = (selected, workerCount, weight, recorder) =>
   new Promise((resolve, reject) => {
-    const queue = orderTestsForLpt(selected);
+    const queue = orderTestsForLpt(selected, weight);
     const workers = [];
     let closed = 0;
     const state = {
       queue,
+      recorder,
       total: queue.length,
       completed: 0,
       failed: false,
@@ -219,6 +195,13 @@ const runParallelPool = (selected, workerCount) =>
     for (const worker of workers) worker.dispatchNext();
   });
 
+// `--list` prints the repository-relative files a shard owns; CI proves shard coverage with it.
+const printTestList = (files) => {
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const relative = files.map((file) => path.relative(repoRoot, file).split(path.sep).join('/'));
+  process.stdout.write(`${JSON.stringify(relative)}\n`);
+};
+
 const main = async () => {
   if (process.env.ASHFOX_ENGINE_WORKER === '1') {
     runChildWorker();
@@ -226,19 +209,31 @@ const main = async () => {
   }
   const testsDir = process.env.ASHFOX_ENGINE_TEST_DIR || path.join(__dirname, 'tests');
   const tests = discoverTests(testsDir);
+  const weight = timingWeight('engine-core');
   const options = {
     ...parseRunnerArgs(process.argv.slice(2)),
     label: 'engine-core tests',
-    weight: testWeight,
+    listFile: process.env.ASHFOX_TEST_FILES || undefined,
+    repoRoot: path.resolve(__dirname, '..', '..'),
+    weight,
   };
   const selected = selectTests(tests, options);
+  if (options.list) {
+    printTestList(selected);
+    return;
+  }
   assertRegisteredAsync(selected);
+  // One pool per runner sized to the CPUs; `--jobs 1` is the in-process debugging mode.
   const jobs = Math.min(options.jobs, selected.length);
-  if (jobs <= 1) await runInProcess(selected);
-  else await runParallelPool(selected, jobs);
-  const shardTag = options.shard
-    ? ` (shard ${options.shard.index}/${options.shard.total}: ${selected.length} files, ${jobs} workers)`
-    : ` (${selected.length} files, ${jobs} workers)`;
+  const recorder = createTimingRecorder('engine-core');
+  if (options.jobs === 1) await runInProcess(selected);
+  else await runParallelPool(selected, jobs, weight, recorder);
+  recorder.write();
+  const shardTag = options.listFile
+    ? ` (listed: ${selected.length} files, ${jobs} workers)`
+    : options.shard
+      ? ` (shard ${options.shard.index}/${options.shard.total}: ${selected.length} files, ${jobs} workers)`
+      : ` (${selected.length} files, ${jobs} workers)`;
   console.log(`engine-core tests ok${shardTag}`);
 };
 

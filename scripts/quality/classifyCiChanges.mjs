@@ -30,7 +30,9 @@ const FULL_FALLBACK_EXACT = new Set([
   'package-lock.json',
   'tsconfig.json',
   '.github/workflows/ci.yml',
+  'scripts/quality/ciTestJob.mjs',
   'scripts/quality/classifyCiChanges.mjs',
+  'scripts/quality/ciShardPlan.mjs',
 ]);
 
 const FULL_FALLBACK_PREFIXES = Object.freeze([
@@ -128,7 +130,7 @@ const classifySingleFile = (file) => {
   if (file.startsWith('scripts/skill/') || file.startsWith('skills/')) {
     return { cli: true, site: true };
   }
-  if (file.startsWith('scripts/quality/products') || file.startsWith('scripts/quality/gltfGate')) {
+  if (file.startsWith('scripts/quality/product') || file.startsWith('scripts/quality/gltfGate')) {
     return { products: true };
   }
   if (file.startsWith('scripts/quality/')) {

@@ -7,42 +7,26 @@ const { fork } = require('node:child_process');
 const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 
-// Tests run in a persistent forked worker pool; `npm run typecheck` owns type checking.
-const CLI_TEST_WEIGHTS = {
-  'structure.test.ts': 135,
-  'world.test.ts': 100,
-  'librarysearch.test.ts': 30,
-  'worldparallel.test.ts': 23,
-  'docs.test.ts': 21,
-  'configuration.test.ts': 18,
-  'exports.test.ts': 16,
-  'cuelinker.test.ts': 13,
-  'sound.test.ts': 12,
-  'devloop.test.ts': 12,
-  'build.test.ts': 11,
-  'libdocs.test.ts': 10,
-  'packaudio.test.ts': 10,
-  'vfxcurve.test.ts': 10,
-  'onboarding.test.ts': 9,
-  'standalone.test.ts': 9,
-  'vfxblend.test.ts': 9,
-  'dxdev.test.ts': 9,
-  'audit.test.ts': 9,
-  'sdkrealworld.test.ts': 7,
-  'game.test.ts': 7,
-  'sourcediag.test.ts': 7,
-  'minecraft.test.ts': 7,
-  'devmemo.test.ts': 6,
-  'packs.test.ts': 6,
-};
-const cliTestWeight = (file) => CLI_TEST_WEIGHTS[path.basename(file)] ?? 4;
+const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
+
+// Tests run in one persistent forked worker pool sized to the CPUs; `npm run typecheck`
+// owns type checking.
 const TIMEOUT_MS = 900_000;
 const TESTS_PREFIX = path.join(__dirname, 'tests') + path.sep;
 // Test workers build assets single-threaded (ASHFOX_JOBS=1) so the forked pool is the only
-// fan-out. Files whose subject is the parallel asset-build pool (build, perfcaching,
-// worldparallel) set ASHFOX_JOBS to os.availableParallelism() themselves.
+// fan-out. Files whose subject is the parallel asset-build pool set ASHFOX_JOBS to
+// os.availableParallelism() themselves and each take their own LPT shard slot, so at most
+// one nested pool runs per shard.
+const POOL_SUBJECT_TESTS = new Set([
+  'build.test.ts',
+  'perfcaching.test.ts',
+  'worldparallel.test.ts',
+  'worldparallel2.test.ts',
+]);
+const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file));
 
 /** Headless WebGL capture units: they need Chrome and run only in the `capture` profile. */
+const CAPTURE_GROUP_FILES = require('./tests/integration/captureGroups.json');
 const CAPTURE_TESTS = new Set(['capture.test.ts', 'treecapture.test.ts', 'forestcapture.test.ts']);
 const isCapture = (file) => CAPTURE_TESTS.has(path.basename(file));
 
@@ -64,23 +48,28 @@ const parseArgs = (argv) => {
   let profile = 'default';
   let shard = process.env.ASHFOX_TEST_SHARD || '';
   let jobs = process.env.ASHFOX_TEST_JOBS || '';
+  let list = false;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--shard') shard = argv[++i] ?? '';
+    if (arg === '--list') list = true;
+    else if (arg === '--shard') shard = argv[++i] ?? '';
     else if (arg.startsWith('--shard=')) shard = arg.slice('--shard='.length);
     else if (arg === '--jobs') jobs = argv[++i] ?? '';
     else if (arg.startsWith('--jobs=')) jobs = arg.slice('--jobs='.length);
     else if (Object.hasOwn(profiles, arg)) profile = arg;
     else if (arg !== '--') {
       throw new Error(
-        'Usage: node run.js [default|core|perf|packs|capture] [--shard i/n] [--jobs n]',
+        'Usage: node run.js [default|core|perf|packs|capture] [--shard i/n] [--jobs n] [--list]',
       );
     }
   }
-  const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
-  const jobCount = jobs ? Number(jobs) : (PROFILE_JOBS[profile] ?? Math.max(2, Math.min(4, cpus)));
-  if (!Number.isInteger(jobCount) || jobCount < 1) throw new Error(`Invalid --jobs value: ${jobs}`);
-  return { profile, shard: shard ? parseShardSpec(shard) : undefined, jobs: jobCount };
+  const resolvedJobs = jobs ? poolSize(jobs) : (PROFILE_JOBS[profile] ?? poolSize(jobs));
+  return {
+    profile,
+    list,
+    shard: shard ? parseShardSpec(shard) : undefined,
+    jobs: resolvedJobs,
+  };
 };
 
 const snapshotEnv = () => ({ ...process.env });
@@ -136,9 +125,19 @@ const runWorkerTestFile = (file) => {
     restoreGlobals(globalsSnapshot);
     clearTestRequireCache(file);
     if (failureError) {
-      process.send({ type: 'done', file, ok: false, error: formatError(failureError) });
+      process.send({
+        type: 'done',
+        file,
+        ok: false,
+        error: formatError(failureError),
+      });
     } else if (code !== undefined && code !== 0) {
-      process.send({ type: 'done', file, ok: false, error: `test set process.exitCode=${code}` });
+      process.send({
+        type: 'done',
+        file,
+        ok: false,
+        error: `test set process.exitCode=${code}`,
+      });
     } else {
       process.send({ type: 'done', file, ok: true });
     }
@@ -182,6 +181,7 @@ const createPoolWorker = (state, compileCacheDir) => {
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   let current = null;
+  let startedAt = 0;
   let output = '';
   let timer = null;
   const flush = () => {
@@ -212,6 +212,7 @@ const createPoolWorker = (state, compileCacheDir) => {
         state.fail(new Error(`CLI test timed out (${path.relative(__dirname, timedOut)})`));
       }
     }, TIMEOUT_MS);
+    startedAt = performance.now();
     child.send({ type: 'run', file: current });
   };
   child.on('message', (msg) => {
@@ -228,6 +229,7 @@ const createPoolWorker = (state, compileCacheDir) => {
       state.fail(new Error(`CLI test failed (${rel}):\n${msg.error}`));
       return;
     }
+    state.recorder.unit(finished, performance.now() - startedAt);
     state.completed += 1;
     dispatchNext();
   });
@@ -252,13 +254,14 @@ const createPoolWorker = (state, compileCacheDir) => {
   return { child, dispatchNext };
 };
 
-const runParallelPool = (tests, workerCount, compileCacheDir) =>
+const runParallelPool = (tests, workerCount, compileCacheDir, weight, recorder) =>
   new Promise((resolve, reject) => {
-    const queue = [...tests].sort((left, right) => cliTestWeight(right) - cliTestWeight(left));
+    const queue = [...tests].sort((left, right) => weight(right) - weight(left));
     const workers = [];
     let closed = 0;
     const state = {
       queue,
+      recorder,
       total: queue.length,
       completed: 0,
       failed: false,
@@ -282,19 +285,44 @@ const runParallelPool = (tests, workerCount, compileCacheDir) =>
 
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
-  const tests = selectTests(
-    discoverTests(path.join(__dirname, 'tests')).filter(profiles[options.profile]),
-    { shard: options.shard, weight: cliTestWeight, label: `CLI ${options.profile} tests` },
-  );
+  const weight = timingWeight('cli');
+  const group = process.env.ASHFOX_CAPTURE_GROUP;
+  let discovered = discoverTests(path.join(__dirname, 'tests')).filter(profiles[options.profile]);
+  if (options.profile === 'capture' && group) {
+    if (!Object.hasOwn(CAPTURE_GROUP_FILES, group)) {
+      const expected = Object.keys(CAPTURE_GROUP_FILES).join('|');
+      throw new Error(`Unknown ASHFOX_CAPTURE_GROUP "${group}"; expected ${expected}`);
+    }
+    const targetFile = CAPTURE_GROUP_FILES[group];
+    discovered = discovered.filter((file) => path.basename(file) === targetFile);
+  }
+  const tests = selectTests(discovered, {
+    shard: options.shard,
+    weight,
+    exclusive: isPoolSubject,
+    label: `CLI ${options.profile} tests`,
+    listFile: process.env.ASHFOX_TEST_FILES || undefined,
+    repoRoot: path.resolve(__dirname, '..', '..'),
+  });
+  if (options.list) {
+    // CI proves shard coverage from this repository-relative listing; nothing is built or run.
+    const repoRoot = path.resolve(__dirname, '..', '..');
+    const relative = tests.map((file) => path.relative(repoRoot, file).split(path.sep).join('/'));
+    process.stdout.write(`${JSON.stringify(relative)}\n`);
+    return;
+  }
   const cliDistPath = path.join(__dirname, 'dist/ashfox.cjs');
   if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !fs.existsSync(cliDistPath)) {
     require('./build');
   }
   const compileCacheDir =
     process.env.NODE_COMPILE_CACHE || path.join(os.tmpdir(), 'ashfox-v8-compile-cache');
+  // A capture group runs one capture file, so its unit is `<file>#<group>`.
+  const recorder = createTimingRecorder('cli', group ? `#${group}` : '');
   if (tests.length > 0) {
-    await runParallelPool(tests, options.jobs, compileCacheDir);
+    await runParallelPool(tests, options.jobs, compileCacheDir, weight, recorder);
   }
+  recorder.write();
   const workers = Math.min(options.jobs, tests.length);
   console.log(`CLI ${options.profile} tests ok (${tests.length} files, ${workers} workers)`);
 };

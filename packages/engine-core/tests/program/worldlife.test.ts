@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { measureLotOccupancy } from '../../src/audit/world/villageLife';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
   WORLD_PROP_CATALOG,
@@ -10,64 +9,8 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { collectStandingProps } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
-import { WORLD_SETTLEMENT_TIERS, WORLD_VILLAGE_PLANS } from '../../src/project/world/contract';
-import { compileShowcaseWorld } from '../support/showworld';
-import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
-
-const propCount = (prod: WorldProduct, settlement: string, kind: string): number =>
-  prod.settlements.find((s) => s.name === settlement)!.village!.props.filter((p) => p.kind === kind)
-    .length;
-
-const YARD_KINDS = [
-  'crates',
-  'bench',
-  'fence',
-  'gate',
-  'garden',
-  'eave_lantern',
-  'woodpile',
-] as const;
-
-/** A showcase village is densely housed, dressed by kind, and inside the bounds its author drew. */
-const assertLivedIn = (prod: WorldProduct, name: string, minBuildings: number): void => {
-  const s = prod.settlements.find((x) => x.name === name)!;
-  const { lots, filled } = measureLotOccupancy(s);
-  assert.ok(filled >= lots * 0.7, `${name} houses ${filled}/${lots} lots`);
-  assert.ok(s.placements.length >= minBuildings, `${name} has ${s.placements.length} buildings`);
-  for (const kind of YARD_KINDS) {
-    assert.ok(propCount(prod, name, kind) > 0, `${name} places ${kind}`);
-  }
-  const lamps = propCount(prod, name, 'lantern');
-  assert.ok(lamps >= 4 && lamps <= 64, `${name} lights its plaza and streets (${lamps})`);
-  const centers = ['well', 'fountain', 'hearth'].map((k) => propCount(prod, name, k));
-  assert.equal(
-    centers.reduce((a, b) => a + b, 0),
-    1,
-    `${name} has one centerpiece`,
-  );
-  for (const role of ['inn', 'chapel', 'forge', 'keep'] as const) {
-    const twins = s.placements.filter((p) => p.role === role).length;
-    assert.ok(twins <= 1, `${name} never clones its ${role}`);
-  }
-};
-
-const testShowcaseVillages = (): void => {
-  const worlds = {
-    thornhold_basin: { thornhold: 15 },
-    aethelgard_openworld: { crown_market: 10, harbor_keep: 12 },
-  } as const;
-  for (const [id, villages] of Object.entries(worlds)) {
-    const prod = compileShowcaseWorld(id);
-    const { hardGates } = evaluateWorldAudit(prod, buildWorldGltfBundle(prod));
-    const failed = hardGates.filter((g) => !g.passed);
-    assert.deepEqual(failed, [], `${id} passes every hard gate`);
-    for (const [name, min] of Object.entries(villages)) assertLivedIn(prod, name, min);
-    const crops = prod.settlements.flatMap((s) =>
-      (s.village?.props ?? []).filter((p) => p.asset.startsWith('crop_')),
-    );
-    assert.ok(crops.length > 0, `${id} grows crops on its farm plots`);
-  }
-};
+import { FLAT_TEST_TERRAIN, assertTierPlanShapes } from '../support/villageplans';
+import { compileTestWorld } from '../support/world';
 
 const testEveryCatalogPropIsDrawnInsideItsFootprint = (): void => {
   for (const asset of Object.keys(WORLD_PROP_CATALOG) as WorldPropAsset[]) {
@@ -83,14 +26,11 @@ const testEveryCatalogPropIsDrawnInsideItsFootprint = (): void => {
   }
 };
 
-const FLAT = `terrain { size = 128u; chunk_size = 64u; seed = 9; hydrology { rivers = 0; lakes = false; } }
-  region vale { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 10; }`;
-
 const testUnknownPropIsReportedNotDrawn = (): void => {
   const build = (asset: string) =>
     compileTestWorld(
       parseWorldSource(
-        `ashfox 1\nworld poi_probe { ${FLAT} poi relic { asset = ${asset}; at = (4, 4); } }`,
+        `ashfox 1\nworld poi_probe { ${FLAT_TEST_TERRAIN} poi relic { asset = ${asset}; at = (4, 4); } }`,
         'poi_probe.ashfox',
       ),
     );
@@ -112,24 +52,8 @@ const testUnknownPropIsReportedNotDrawn = (): void => {
   }
 };
 
-const layoutOf = (tier: string, plan: string): string => {
-  const src = `ashfox 1\nworld plan_probe { ${VILLAGE_TREE_IMPORTS} ${FLAT}
-  settlement v { at = (0, 0); radius = 44; tier = ${tier}; plan = ${plan}; flatten { blend = 8; elevation = 14; } } }`;
-  const village = compileTestWorld(parseWorldSource(src, 'plan_probe.ashfox')).settlements[0]!
-    .village!;
-  assert.equal(village.plan, plan, `${tier} keeps its authored plan`);
-  return JSON.stringify(village.lanes.map((l) => l.points));
-};
-
-const testPlanShapesEveryTier = (): void => {
-  for (const tier of WORLD_SETTLEMENT_TIERS) {
-    const layouts = new Set(WORLD_VILLAGE_PLANS.map((plan) => layoutOf(tier, plan)));
-    assert.equal(layouts.size, WORLD_VILLAGE_PLANS.length, `${tier} draws each plan differently`);
-  }
-};
-
 const testOverfullVillageIsDiagnosed = (): void => {
-  const src = `ashfox 1\nworld full_probe { import "../structures/tavern.ashfox" as tavern; ${FLAT}
+  const src = `ashfox 1\nworld full_probe { import "../structures/tavern.ashfox" as tavern; ${FLAT_TEST_TERRAIN}
   settlement v { at = (0, 0); radius = 16; tier = village; buildings { tavern as inn; } } }`;
   assert.throws(
     () => compileTestWorld(parseWorldSource(src, 'full_probe.ashfox'), { tavern: [19, 22, 17] }),
@@ -140,7 +64,6 @@ const testOverfullVillageIsDiagnosed = (): void => {
 
 testEveryCatalogPropIsDrawnInsideItsFootprint();
 testUnknownPropIsReportedNotDrawn();
-testPlanShapesEveryTier();
+assertTierPlanShapes('settlements');
 testOverfullVillageIsDiagnosed();
-testShowcaseVillages();
 console.log('worldlife tests ok');

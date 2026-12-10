@@ -50,20 +50,54 @@ const resolveShard = (shard) => {
     : parseShardSpec(`${shard.index}/${shard.total}`);
 };
 
-const shardByWeight = (filtered, shard, weight) => {
-  const buckets = Array.from({ length: shard.total }, () => ({ load: 0, files: [] }));
-  const sorted = [...filtered]
-    .map((file) => ({ file, weight: Math.max(1, Number(weight(file)) || 1) }))
-    .sort((left, right) => right.weight - left.weight || compareCodeUnits(left.file, right.file));
-  for (const item of sorted) {
-    let target = buckets[0];
-    for (let i = 1; i < buckets.length; i += 1) {
-      if (buckets[i].load < target.load) target = buckets[i];
+/**
+ * LPT over measured weights into `total` buckets. An item matching `exclusive` takes the
+ * least-loaded bucket that holds no other exclusive item, so each exclusive item owns its own
+ * bucket. Returns every bucket as `{ load, items }`; `ciShardPlan.mjs` packs CI jobs with it.
+ */
+const packByWeight = (items, total, weight, exclusive = () => false, key = (item) => item) => {
+  const buckets = Array.from({ length: total }, () => ({ load: 0, items: [], exclusive: false }));
+  const sorted = [...items]
+    .map((item) => ({ item, weight: Math.max(1, Number(weight(item)) || 1) }))
+    .sort(
+      (left, right) =>
+        right.weight - left.weight || compareCodeUnits(key(left.item), key(right.item)),
+    );
+  for (const entry of sorted) {
+    const isExclusive = exclusive(entry.item);
+    const candidates = isExclusive ? buckets.filter((bucket) => !bucket.exclusive) : buckets;
+    if (candidates.length === 0) {
+      throw new Error(`More exclusive test files than ${total} shards (${key(entry.item)}).`);
     }
-    target.load += item.weight;
-    target.files.push(item.file);
+    let target = candidates[0];
+    for (const bucket of candidates) {
+      if (bucket.load < target.load) target = bucket;
+    }
+    target.load += entry.weight;
+    target.items.push(entry.item);
+    if (isExclusive) target.exclusive = true;
   }
-  return buckets[shard.index - 1].files.sort(compareCodeUnits);
+  return buckets.map(({ load, items: packed }) => ({ load, items: packed }));
+};
+
+const shardByWeight = (filtered, shard, weight, exclusive = () => false) =>
+  packByWeight(filtered, shard.total, weight, exclusive)[shard.index - 1].items.sort(
+    compareCodeUnits,
+  );
+
+/**
+ * `ASHFOX_TEST_FILES` names a JSON list of repository-relative test files: the exact unit set
+ * a CI `tests (k)` job owns. Every listed file must be among the discovered tests.
+ */
+const selectListedFiles = (filtered, listFile, repoRoot, label) => {
+  const wanted = JSON.parse(fs.readFileSync(listFile, 'utf8'));
+  if (!Array.isArray(wanted)) throw new Error(`${listFile}: expected a JSON array of files`);
+  const byRelative = new Map(
+    filtered.map((file) => [canonicalPath(path.relative(repoRoot, file)), file]),
+  );
+  const unknown = wanted.filter((file) => !byRelative.has(file));
+  if (unknown.length) throw new Error(`${label}: unknown listed files [${unknown.join(', ')}]`);
+  return wanted.map((file) => byRelative.get(file)).sort(compareCodeUnits);
 };
 
 const selectTests = (tests, options = {}) => {
@@ -71,10 +105,13 @@ const selectTests = (tests, options = {}) => {
   const filtered = filter ? tests.filter((test) => test.includes(filter)) : tests;
   const shard = resolveShard(options.shard);
   let selected = filtered;
-  if (shard) {
+  if (options.listFile) {
+    if (shard) throw new Error('ASHFOX_TEST_FILES and --shard are exclusive.');
+    selected = selectListedFiles(filtered, options.listFile, options.repoRoot, options.label);
+  } else if (shard) {
     selected =
       typeof options.weight === 'function'
-        ? shardByWeight(filtered, shard, options.weight)
+        ? shardByWeight(filtered, shard, options.weight, options.exclusive)
         : filtered.filter((_, idx) => idx % shard.total === shard.index - 1);
   }
   if (selected.length === 0) {
@@ -90,6 +127,7 @@ const requireTests = (tests) => tests.map((test) => require(test));
 
 module.exports = {
   discoverTests,
+  packByWeight,
   parseShardSpec,
   requireTests,
   selectTests,

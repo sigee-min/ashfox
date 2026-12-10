@@ -181,7 +181,10 @@ const verifyRigTracking = async (
     rigContract: prepared.product.telemetry?.rigContract,
     rigSockets: prepared.product.telemetry?.rigSockets,
   };
-  const handle = await loadModelGlbScene(prepared.document, { glbMeta, equipment });
+  const handle = await loadModelGlbScene(prepared.document, {
+    glbMeta,
+    equipment,
+  });
   try {
     const mounted = collectMountedPieces(handle.root, slots, expectedRig, expectedSetId);
     for (const clipName of clips) {
@@ -382,14 +385,53 @@ const verifyCrossRigNegatives = async (runAsync: RunCli): Promise<void> => {
   );
 };
 
-export const testFlagshipArmorCapture = async (
-  runAsync: RunCli,
-  png: AssertPng,
-  countChromaticPixels: CountChroma,
-): Promise<void> => {
-  verifyFlushClearanceNegative();
+interface ArmorCaptureTools {
+  readonly runAsync: RunCli;
+  readonly png: AssertPng;
+  readonly countChromaticPixels: CountChroma;
+}
+
+const withGlbDir = async (run: (glbDir: string) => Promise<void>): Promise<void> => {
   const glbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-armor-glbs-'));
   try {
+    await run(glbDir);
+  } finally {
+    fs.rmSync(glbDir, { recursive: true, force: true });
+  }
+};
+
+/** Renders `views` with the resolved armor set equipped (no rig tracking: that is the turnaround group's). */
+const captureEquippedFlipbooks = async (
+  tools: ArmorCaptureTools,
+  hostFile: string,
+  slots: Readonly<Record<string, string>>,
+  setId: string,
+  views: readonly CaptureViewSpec[],
+): Promise<void> => {
+  await withGlbDir(async (glbDir) => {
+    const equipment = await resolveRenderEquipment(
+      { file: hostFile, equipment: slots },
+      CLI,
+      new AbortController().signal,
+    );
+    assert.ok(equipment, `expected resolved equipment for ${setId}`);
+    const glbs = writeEquipmentGlbs(equipment, glbDir, setId);
+    const { runAsync, png, countChromaticPixels } = tools;
+    await verifyEquippedViews(
+      runAsync,
+      hostFile,
+      equipArgs(glbs),
+      views,
+      png,
+      countChromaticPixels,
+    );
+  });
+};
+
+/** Capture group `knight`: knight plate rig tracking and turnaround, plus the flush-clearance negative. */
+export const testKnightArmorCapture = async (tools: ArmorCaptureTools): Promise<void> => {
+  verifyFlushClearanceNegative();
+  await withGlbDir(async (glbDir) => {
     const knightGlbs = await verifyRigTracking(
       FOOTMAN,
       KNIGHT_PLATE_SLOTS,
@@ -398,6 +440,30 @@ export const testFlagshipArmorCapture = async (
       ['biped_walk', 'slash'],
       glbDir,
     );
+    await verifyEquippedViews(
+      tools.runAsync,
+      FOOTMAN,
+      equipArgs(knightGlbs),
+      KNIGHT_CAPTURE_VIEWS.slice(0, 1),
+      tools.png,
+      tools.countChromaticPixels,
+    );
+  });
+};
+
+/** Capture group `knight-flipbook`: knight plate walk and attack flipbooks on the footman. */
+export const testKnightFlipbookCapture = (tools: ArmorCaptureTools): Promise<void> =>
+  captureEquippedFlipbooks(
+    tools,
+    FOOTMAN,
+    KNIGHT_PLATE_SLOTS,
+    'knight_plate',
+    KNIGHT_CAPTURE_VIEWS.slice(1),
+  );
+
+/** Capture group `horse`: war barding rig tracking and turnaround, plus the cross-rig negatives. */
+export const testBardingArmorCapture = async (tools: ArmorCaptureTools): Promise<void> => {
+  await withGlbDir(async (glbDir) => {
     const bardingGlbs = await verifyRigTracking(
       WAR_HORSE,
       WAR_BARDING_SLOTS,
@@ -407,23 +473,23 @@ export const testFlagshipArmorCapture = async (
       glbDir,
     );
     await verifyEquippedViews(
-      runAsync,
-      FOOTMAN,
-      equipArgs(knightGlbs),
-      KNIGHT_CAPTURE_VIEWS,
-      png,
-      countChromaticPixels,
-    );
-    await verifyEquippedViews(
-      runAsync,
+      tools.runAsync,
       WAR_HORSE,
       equipArgs(bardingGlbs),
-      BARDING_CAPTURE_VIEWS,
-      png,
-      countChromaticPixels,
+      BARDING_CAPTURE_VIEWS.slice(0, 1),
+      tools.png,
+      tools.countChromaticPixels,
     );
-    await verifyCrossRigNegatives(runAsync);
-  } finally {
-    fs.rmSync(glbDir, { recursive: true, force: true });
-  }
+  });
+  await verifyCrossRigNegatives(tools.runAsync);
 };
+
+/** Capture group `horse-flipbook`: war barding walk and gallop flipbooks on the war horse. */
+export const testBardingFlipbookCapture = (tools: ArmorCaptureTools): Promise<void> =>
+  captureEquippedFlipbooks(
+    tools,
+    WAR_HORSE,
+    WAR_BARDING_SLOTS,
+    'war_barding',
+    BARDING_CAPTURE_VIEWS.slice(1),
+  );

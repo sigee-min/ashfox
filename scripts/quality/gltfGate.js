@@ -132,11 +132,22 @@ const validateWithWorkers = async (glbs, externalEntries, workerCount) => {
 };
 
 /** Validates every GLB artifact; returns sorted `{ path, code, severity, count, sample }` rows. */
-const validateGlbArtifacts = async (artifacts, validator) => {
+/**
+ * Round-robin partition of the sorted GLB paths for `{ index, total }`; the union of
+ * shards 1..total is every GLB exactly once. No shard selects every GLB.
+ */
+const selectGlbShard = (glbPaths, shard) => {
+  const sorted = [...new Set(glbPaths)].sort(compareText);
+  if (!shard) return new Set(sorted);
+  return new Set(sorted.filter((_, index) => index % shard.total === shard.index - 1));
+};
+
+/** Validates every GLB, or only the GLB paths in `only` when that set is given. */
+const validateGlbArtifacts = async (artifacts, validator, only) => {
   const files = expandArtifacts(artifacts);
-  const glbs = files.filter((item) => item.path.endsWith('.glb'));
-  const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
-  const workerCount = Math.max(1, Math.min(8, cpus));
+  const glbs = files.filter((item) => item.path.endsWith('.glb') && (!only || only.has(item.path)));
+  // One validator pool per process, sized to the CPUs of the runner.
+  const workerCount = os.availableParallelism();
   if (!validator && glbs.length > 1 && workerCount > 1) {
     const externalEntries = files
       .filter((item) => !item.path.endsWith('.glb'))
@@ -189,5 +200,6 @@ module.exports = Object.freeze({
   formatGateReport,
   gateIssues,
   listGlbPaths,
+  selectGlbShard,
   validateGlbArtifacts,
 });

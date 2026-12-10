@@ -21,7 +21,7 @@ import { add3 } from '../../src/math/vec3';
 import type { ChannelId, ClipId, EntityId, KeyframeId, Vec3 } from '../../src/model/identity';
 import type { AnimationClip, TransformChannel } from '../../src/model/motion';
 import type { BoneNode, PlaneNode } from '../../src/model/scene';
-import { compileShowcaseCoreCached } from '../support/showcasecache';
+import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 const FACE_OFF = { enabled: false, textureId: null } as const;
 const IDENTITY_XFORM = {
@@ -344,7 +344,6 @@ assert.ok(
 
 // Showcase creatures pass tightened core grounding, no-penetration, and zero mid-clip levitation gates.
 {
-  const showcaseRes = compileShowcaseCoreCached();
   const targetCreatures = [
     'adventurer_ranger',
     'halberdier',
@@ -358,6 +357,7 @@ assert.ok(
     'goblin_wolf_rider',
     'goblin_war_totem',
   ];
+  const showcaseRes = sliceShowcaseWorkspaceCached({ models: targetCreatures });
   for (const name of targetCreatures) {
     const prod = showcaseRes.products.find((p) => p.kind === 'model' && p.entry.entryName === name);
     assert.ok(prod && prod.kind === 'model', `Missing showcase creature ${name}`);

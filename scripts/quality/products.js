@@ -8,11 +8,22 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { register } = require('../tests/tsRegister');
+const { parseShardSpec } = require('../tests/discovery');
 const { compareText, sha256 } = require('../shared');
-const { formatGateReport, gateIssues, listGlbPaths, validateGlbArtifacts } = require('./gltfGate');
+const { determinismSubsetSnapshot } = require('./productSubset');
+const { finishSeed, listCacheEntries, startTouchLog } = require('./oracleCacheSeed');
+const {
+  KNOWN_ISSUES,
+  formatGateReport,
+  gateIssues,
+  listGlbPaths,
+  selectGlbShard,
+  validateGlbArtifacts,
+} = require('./gltfGate');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TOOLCHAIN = 'ashfox-product-oracle:2';
+const SHOWCASE_CACHE_DIR = path.join(ROOT, 'showcase', '.ashfox-cache');
 const DOMAINS = Object.freeze([
   'models',
   'sprites',
@@ -149,131 +160,6 @@ const classifyReceiptFile = (filePath, domainMap) => {
     if (filePath.startsWith(prefix)) return domain;
   }
   throw new Error(`Product oracle cannot classify receipt file "${filePath}"`);
-};
-
-const PREFERRED_SUBSET_ENTRIES = Object.freeze({
-  models: 'goblin_raider',
-  sprites: 'iron_sword',
-  sounds: 'storm',
-  vfx: 'flame_cleave',
-  structures: 'tavern',
-  worlds: ['thornhold_basin', 'metro_crossing'],
-});
-
-const joinPkgPath = (root, rel) => {
-  const clean = rel.replace(/^\.\//, '');
-  return root ? `${root}/${clean}` : clean;
-};
-
-const pickSubsetSeedEntries = (pkg) => {
-  const preferred = PREFERRED_SUBSET_ENTRIES[pkg.name];
-  const names = Array.isArray(preferred) ? preferred : preferred ? [preferred] : [];
-  const matched = names
-    .map((name) => pkg.manifest.entries.find((e) => e.name === name))
-    .filter(Boolean);
-  return matched.length > 0 ? matched : [pkg.manifest.entries[0]];
-};
-
-const traceSubsetReachable = (config, fileByPath) => {
-  const pkgByName = new Map(config.packages.map((p) => [p.name, p]));
-  const keptEntries = new Set();
-  const keptModules = new Set();
-  const visitedFiles = new Set();
-  const queue = [];
-  const enqueue = (filePath) => {
-    if (!visitedFiles.has(filePath) && fileByPath.has(filePath)) {
-      visitedFiles.add(filePath);
-      queue.push(filePath);
-    }
-  };
-  for (const pkg of config.packages) {
-    if (pkg.manifest.entries.length === 0) continue;
-    for (const seed of pickSubsetSeedEntries(pkg)) {
-      keptEntries.add(`${pkg.name}:${seed.name}`);
-      enqueue(joinPkgPath(pkg.root, seed.path));
-    }
-  }
-  while (queue.length > 0) {
-    const current = queue.pop();
-    const source = fileByPath.get(current)?.source ?? '';
-    for (const match of source.matchAll(/\bimport\s+"([^"]+)"/g)) {
-      const spec = match[1];
-      if (spec.startsWith('std/')) continue;
-      if (spec.startsWith('./') || spec.startsWith('../')) {
-        const targetPath = path.posix.normalize(path.posix.join(path.posix.dirname(current), spec));
-        const owner = config.packages.find((p) => targetPath.startsWith(`${p.root}/`));
-        if (!owner) continue;
-        const mod = (owner.manifest.modules || []).find(
-          (m) => joinPkgPath(owner.root, m.path) === targetPath,
-        );
-        if (mod) keptModules.add(`${owner.name}:${mod.subpath}`);
-        const ent = owner.manifest.entries.find(
-          (e) => joinPkgPath(owner.root, e.path) === targetPath,
-        );
-        if (ent) keptEntries.add(`${owner.name}:${ent.name}`);
-        enqueue(targetPath);
-        continue;
-      }
-      const slash = spec.indexOf('/');
-      if (slash <= 0) continue;
-      const targetPkg = pkgByName.get(spec.slice(0, slash));
-      const sub = `./${spec.slice(slash + 1)}`;
-      const mod = (targetPkg?.manifest.modules || []).find((m) => m.subpath === sub);
-      if (targetPkg && mod) {
-        keptModules.add(`${targetPkg.name}:${sub}`);
-        enqueue(joinPkgPath(targetPkg.root, mod.path));
-      }
-    }
-  }
-  return { keptEntries, keptModules, visitedFiles };
-};
-
-const determinismSubsetSnapshot = (snapshot) => {
-  const totalEntries = snapshot.config.packages.reduce(
-    (sum, p) => sum + p.manifest.entries.length,
-    0,
-  );
-  const fileByPath = new Map(snapshot.files.map((f) => [f.path, f]));
-  const { keptEntries, keptModules, visitedFiles } = traceSubsetReachable(
-    snapshot.config,
-    fileByPath,
-  );
-  if (keptEntries.size >= totalEntries) return { snapshot, subset: false };
-  const rawPkgs = snapshot.config.packages
-    .map((pkg) => {
-      const entries = pkg.manifest.entries.filter((e) => keptEntries.has(`${pkg.name}:${e.name}`));
-      const modules = (pkg.manifest.modules || []).filter((m) =>
-        keptModules.has(`${pkg.name}:${m.subpath}`),
-      );
-      if (entries.length === 0 && modules.length === 0) return null;
-      return { ...pkg, manifest: { ...pkg.manifest, entries, modules } };
-    })
-    .filter(Boolean);
-  const keptPkgNames = new Set(rawPkgs.map((p) => p.name));
-  const packages = rawPkgs.map((pkg) => ({
-    ...pkg,
-    manifest: {
-      ...pkg.manifest,
-      dependencies: (pkg.manifest.dependencies || []).filter((d) => keptPkgNames.has(d.name)),
-    },
-  }));
-  const exports = snapshot.config.exports.filter((exp) =>
-    keptEntries.has(`${exp.entry.packageName}:${exp.entry.entryName}`),
-  );
-  const keptExportNames = new Set(exports.map((e) => e.name));
-  const packs = (snapshot.config.packs || []).filter((pack) =>
-    (pack.assets || []).every((asset) => keptExportNames.has(asset.source)),
-  );
-  const nextConfig = { ...snapshot.config, packages, exports, packs };
-  return {
-    subset: true,
-    snapshot: {
-      ...snapshot,
-      config: nextConfig,
-      configuration: JSON.stringify(nextConfig),
-      files: snapshot.files.filter((f) => visitedFiles.has(f.path)),
-    },
-  };
 };
 
 const buildShowcaseDomainReports = async (build, { subset = false, noCache = false } = {}) => {
@@ -431,26 +317,100 @@ const compareReports = (expected, actual) => {
   return differences;
 };
 
-const main = async () => {
-  register();
-  const build = require('@ashfox/asset-build');
-  const engine = require('@ashfox/engine-core');
-  await engine.waitForMeshoptEncoder();
-  const fullDeterminism =
-    process.argv.includes('--full-determinism') || process.env.ASHFOX_FULL_DETERMINISM === '1';
-  const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
-  const pass1 = await collectAllDomains(build, engine, { noCache: forceNoCache });
-  const gltfRows = await validateGlbArtifacts(pass1.artifacts);
-  const gltfReport = formatGateReport(gateIssues(gltfRows));
-  if (gltfReport.length) {
-    console.error('ashfox product oracle failed: glTF validator gate.');
-    for (const line of gltfReport) console.error(`- ${line}`);
-    process.exitCode = 1;
-    return;
+const ORACLE_USAGE =
+  'Usage: node products.js [--full-determinism] [--glb-shard <index>/<total> | --determinism-only]';
+
+/**
+ * CI shards the oracle: `--glb-shard k/n` validates one GLB partition and skips determinism;
+ * `--determinism-only` runs both passes over every domain without the GLB gate. With no
+ * flag one process runs the whole oracle. The union of all shards equals the full run.
+ */
+const parseOracleArgs = (argv, env) => {
+  const options = {
+    fullDeterminism: env.ASHFOX_FULL_DETERMINISM === '1',
+    glbShard: null,
+    glb: true,
+    determinism: true,
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--full-determinism') options.fullDeterminism = true;
+    else if (arg === '--determinism-only') options.glb = false;
+    else if (arg === '--glb-shard') {
+      options.glbShard = parseShardSpec(argv[++i] ?? '');
+      options.determinism = false;
+    } else throw new Error(`${ORACLE_USAGE}; unexpected argument: ${arg}`);
   }
-  const glbCount = listGlbPaths(pass1.artifacts).length;
-  console.log(`ashfox glTF validator gate ok: ${glbCount} GLBs`);
-  const pass2 = await collectAllDomains(build, engine, { subset: !fullDeterminism, noCache: true });
+  if (!options.glb && !options.determinism) {
+    throw new Error(`${ORACLE_USAGE}; --glb-shard and --determinism-only are exclusive`);
+  }
+  return options;
+};
+
+const runGlbGate = async (artifacts, shard) => {
+  const selected = selectGlbShard(listGlbPaths(artifacts), shard);
+  const rows = await validateGlbArtifacts(artifacts, undefined, selected);
+  const known = KNOWN_ISSUES.filter((item) => selected.has(item.path));
+  const report = formatGateReport(gateIssues(rows, known));
+  if (report.length) {
+    console.error('ashfox product oracle failed: glTF validator gate.');
+    for (const line of report) console.error(`- ${line}`);
+    return false;
+  }
+  const scope = shard ? ` (shard ${shard.index}/${shard.total})` : '';
+  console.log(`ashfox glTF validator gate ok: ${selected.size} GLBs${scope}`);
+  return true;
+};
+
+/** Showcase disk cache file names; pass 1 logs what it reused against what it rebuilt. */
+const diskCacheFiles = () => {
+  try {
+    return new Set(fs.readdirSync(SHOWCASE_CACHE_DIR));
+  } catch {
+    return new Set();
+  }
+};
+
+/** Counts pass-1 cache writes by key prefix (`b-wld-…` → `b-wld`): each one is a cache miss. */
+const logDiskCacheReuse = (before, after) => {
+  const counts = {};
+  for (const name of after) {
+    if (before.has(name)) continue;
+    const prefix = name.split('-').slice(0, 2).join('-');
+    counts[prefix] = (counts[prefix] ?? 0) + 1;
+  }
+  const written = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  const evicted = [...before].filter((name) => !after.has(name)).length;
+  const detail = JSON.stringify(Object.fromEntries(Object.entries(counts).sort()));
+  console.log(
+    `ashfox product oracle: disk cache ${before.size} files restored, ${written} written ` +
+      `${detail}, ${evicted} evicted`,
+  );
+};
+
+/** Runs `work` and logs its wall time, so CI logs show where oracle time goes. */
+const timed = async (label, work) => {
+  const started = Date.now();
+  const result = await work();
+  console.log(
+    `ashfox product oracle: ${label} took ${((Date.now() - started) / 1000).toFixed(1)} s`,
+  );
+  return result;
+};
+
+/** Validates the touched-entry seed; main push (`ASHFOX_ORACLE_SEED_CACHE=1`) trims to it. */
+const finishOracleSeed = (build, logDir, restored) => {
+  delete process.env[build.DISK_CACHE_TOUCH_LOG_ENV];
+  return finishSeed({
+    cacheDir: SHOWCASE_CACHE_DIR,
+    logDir,
+    restored,
+    budgetBytes: build.diskCacheBudgetBytes(),
+    trim: process.env.ASHFOX_ORACLE_SEED_CACHE === '1',
+  });
+};
+
+const runDeterminism = (pass1, pass2, fullDeterminism) => {
   const expArtifacts = new Map(pass1.artifacts.map((a) => [a.path, a.bytes]));
   const actArtifacts = new Map(pass2.artifacts.map((a) => [a.path, a.bytes]));
   const allDiffs = [];
@@ -469,10 +429,44 @@ const main = async () => {
   if (allDiffs.length) {
     console.error('ashfox product oracle determinism check failed. Differences:');
     for (const difference of allDiffs) console.error(`- ${difference}`);
+    return false;
+  }
+  console.log(`ashfox product oracle ok: ${DOMAINS.length} domains deterministic`);
+  return true;
+};
+
+const main = async () => {
+  const options = parseOracleArgs(process.argv.slice(2), process.env);
+  register();
+  const build = require('@ashfox/asset-build');
+  const engine = require('@ashfox/engine-core');
+  await engine.waitForMeshoptEncoder();
+  const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
+  // The passes run one after the other: each owns the runner's full compile pool, and pass 2
+  // starts only after pass 1 and the glTF gate succeed, so a failure leaves no pass in flight.
+  const cachedBefore = diskCacheFiles();
+  const restored = listCacheEntries(SHOWCASE_CACHE_DIR);
+  const logDir = forceNoCache ? null : startTouchLog(build.DISK_CACHE_TOUCH_LOG_ENV);
+  const pass1 = await timed('pass 1', () =>
+    collectAllDomains(build, engine, { noCache: forceNoCache }),
+  );
+  logDiskCacheReuse(cachedBefore, diskCacheFiles());
+  if (logDir && !finishOracleSeed(build, logDir, restored)) {
     process.exitCode = 1;
     return;
   }
-  console.log(`ashfox product oracle ok: ${DOMAINS.length} domains deterministic`);
+  if (
+    options.glb &&
+    !(await timed('glTF validator gate', () => runGlbGate(pass1.artifacts, options.glbShard)))
+  ) {
+    process.exitCode = 1;
+    return;
+  }
+  if (!options.determinism) return;
+  const pass2 = await timed('pass 2 (no cache)', () =>
+    collectAllDomains(build, engine, { subset: !options.fullDeterminism, noCache: true }),
+  );
+  if (!runDeterminism(pass1, pass2, options.fullDeterminism)) process.exitCode = 1;
 };
 
 if (require.main === module) {
@@ -487,7 +481,6 @@ module.exports = Object.freeze({
   canonical,
   classifyReceiptFile,
   compareReports,
-  determinismSubsetSnapshot,
   productDigest,
   showcaseInputs,
 });

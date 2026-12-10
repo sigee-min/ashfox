@@ -11,9 +11,12 @@ import {
   parseStructureSource,
   virtualLibrarySpecifierFromPath,
   type CompiledModel,
-  type DirectoryFile,
   type StructureSourceUnit,
 } from '../../src/index';
+import {
+  loadShowcaseWorkspaceCached,
+  sliceShowcaseWorkspaceCached,
+} from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
@@ -33,20 +36,6 @@ const STD_LIBS = loadStdLibs();
 
 const relativePosix = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
-
-const walkWorkspaceFiles = (rootDir: string, base = ''): DirectoryFile[] => {
-  const out: DirectoryFile[] = [];
-  for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
-    if (entry.name === 'dist' || entry.name === 'build') continue;
-    if (!base && entry.name === 'packs') continue; // per-game pack workspaces (own .ashfoxworkspace)
-    const rel = base ? `${base}/${entry.name}` : entry.name;
-    const full = path.join(rootDir, entry.name);
-    if (entry.isDirectory()) out.push(...walkWorkspaceFiles(full, rel));
-    else if (entry.name.endsWith('.ashfox'))
-      out.push({ path: rel, source: fs.readFileSync(full, 'utf8') });
-  }
-  return out;
-};
 
 const TEST_MOD = `ashfox 1
 module deco {
@@ -312,16 +301,15 @@ structure s {
 };
 
 const testCanonicalWorkspaceShowcases = (): void => {
-  const dir = path.join(REPO_ROOT, 'showcase');
-  const cfg = fs.readFileSync(path.join(dir, '.ashfoxworkspace'), 'utf8');
-  const compiled = compileDirectoryWorkspace(
-    cfg,
-    walkWorkspaceFiles(dir).filter(
-      (f) => !f.path.startsWith('dist/') && !f.path.startsWith('.ashfox'),
-    ),
-    STD_LIBS,
-  );
-  if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('\n'));
+  // Every showcase structure entry compiles; unrelated models, worlds and media do not.
+  const structures = (
+    JSON.parse(loadShowcaseWorkspaceCached().cfg) as {
+      packages: { name: string; manifest: { entries: { name: string }[] } }[];
+    }
+  ).packages
+    .find((pkg) => pkg.name === 'structures')!
+    .manifest.entries.map((entry) => entry.name);
+  const compiled = sliceShowcaseWorkspaceCached({ structures });
   const structs = compiled.products.filter(
     (p): p is Extract<typeof p, { kind: 'structure' }> => p.kind === 'structure',
   );
