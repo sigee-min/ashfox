@@ -7,6 +7,8 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import ts from 'typescript';
 import * as THREE from 'three';
+import type { CompiledBundle } from '@ashfox/asset-build';
+import { collectDistFiles, resolveHotReloadUrl } from '../../src/dev/dist';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
@@ -228,7 +230,12 @@ const testDevHotReloadDistAndLatest = async (temp: string): Promise<void> => {
     assert.equal(latestBefore.type, 'asset_updated');
     assert.equal(latestBefore.assetId, 'wall_lantern');
     assert.equal(latestBefore.kind, 'model');
-    assert.ok(latestBefore.url.startsWith('/dist/'));
+    assert.equal(latestBefore.url, '/dist/props/lantern.glb');
+    const primaryRes = await fetch(`${baseUrl}${latestBefore.url}`);
+    assert.equal(primaryRes.status, 200);
+    assert.equal(primaryRes.headers.get('content-type'), 'model/gltf-binary');
+    const primaryBytes = new Uint8Array(await primaryRes.arrayBuffer());
+    assert.equal(Buffer.from(primaryBytes.subarray(0, 4)).toString('ascii'), 'glTF');
     assert.ok(latestBefore.hash.length > 0);
     assert.equal(typeof latestBefore.timestamp, 'number');
 
@@ -406,9 +413,70 @@ model wall_lantern {
   }
 };
 
+type AssetKind = CompiledBundle['catalog']['assets'][number]['kind'];
+type DistFixture = readonly [string, AssetKind, readonly string[], string | null];
+
+const makeDistBundle = (fixtures: readonly DistFixture[]): CompiledBundle => {
+  const artifacts: { readonly path: string; readonly bytes: Uint8Array }[] = [];
+  const assets = fixtures.map(([id, kind, rels]) => ({
+    id,
+    kind,
+    directory: `dist/${id}`,
+    metadata: {} as CompiledBundle['catalog']['assets'][number]['metadata'],
+    files: [...rels].sort().map((rel) => {
+      const fullPath = `assets/${id}/${rel}`;
+      const bytes = Buffer.from(rel, 'utf8');
+      artifacts.push({ path: fullPath, bytes });
+      return { path: fullPath, sha256: '0', byteLength: bytes.byteLength };
+    }),
+  }));
+  return { catalog: { assets }, artifacts } as unknown as CompiledBundle;
+};
+
+const testPrimaryArtifactUrls = (): void => {
+  const fixtures: readonly DistFixture[] = [
+    ['lantern', 'model', ['ashfox-lineage.json', 'lantern.bat.bin', 'lantern.glb'], 'lantern.glb'],
+    [
+      'java-lantern',
+      'model',
+      [
+        'assets/ashfox/blockstates/nested/models/block/lantern.json',
+        'assets/ashfox/models/block/nested/models/block/lantern.json',
+      ],
+      'assets/ashfox/models/block/nested/models/block/lantern.json',
+    ],
+    ['world', 'world', ['chunks/0_0.glb', 'world.world.json', 'horizon.glb'], 'world.world.json'],
+    [
+      'house',
+      'structure',
+      ['ashfox-lineage.json', 'house.glb', 'house.structure.json'],
+      'house.glb',
+    ],
+    ['hero', 'sprite', ['hero.hooks.json', 'hero.png', 'hero.sprite.json'], 'hero.png'],
+    ['spark', 'vfx', ['spark.bedrock/p.json', 'spark.flipbook.json', 'spark.glb'], 'spark.glb'],
+    ['click', 'sound', ['click.hooks.json', 'click/default.wav'], 'click/default.wav'],
+    ['game', 'pack', ['game-assets/assets.json'], 'assets.json'],
+    ['broken', 'model', ['ashfox-lineage.json'], null],
+  ];
+  const dist = collectDistFiles(makeDistBundle(fixtures));
+  for (const [id, kind, , primary] of fixtures) {
+    const expectedUrl = primary ? `/dist/${id}/${primary}` : '/api/state';
+    assert.equal(resolveHotReloadUrl(dist.urls, [id]), expectedUrl);
+    if (!primary) continue;
+    const expectedPayload = kind === 'pack' ? `game-assets/${primary}` : primary;
+    assert.equal(
+      Buffer.from(dist.files.get(`${id}/${primary}`)!).toString('utf8'),
+      expectedPayload,
+    );
+  }
+  assert.equal(resolveHotReloadUrl(dist.urls, []), '/api/state');
+  assert.equal(resolveHotReloadUrl(dist.urls, ['unexported']), '/api/state');
+};
+
 const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-hotreload-'));
   try {
+    testPrimaryArtifactUrls();
     testCheckJsonSuggestedFix(temp);
     await testDevHotReloadDistAndLatest(temp);
     process.stdout.write(
