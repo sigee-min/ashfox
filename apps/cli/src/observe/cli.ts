@@ -25,53 +25,18 @@ const inputBytes = async (): Promise<Buffer> => {
   return Buffer.concat(chunks);
 };
 
-const CHECK_SINGLE_ASSET_FLAGS = new Set(['--stdin', '--input-json', '--name']);
-
-export const inspectCheckArgs = (
-  args: readonly string[],
-): {
-  readonly target?: string;
-  readonly singleAsset: boolean;
-  readonly nonJsonFlags: readonly string[];
-  readonly noCache: boolean;
-} => {
-  const positionals: string[] = [];
-  const nonJsonFlags: string[] = [];
-  let singleAsset = false;
-  let noCacheCount = 0;
-  for (let i = 1; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === '--json') continue;
-    if (arg === '--no-cache') {
-      noCacheCount += 1;
-      continue;
-    }
-    if (CHECK_SINGLE_ASSET_FLAGS.has(arg)) {
-      singleAsset = true;
-      nonJsonFlags.push(arg);
-      if (arg === '--name') i++;
-      continue;
-    }
-    if (arg.startsWith('--')) nonJsonFlags.push(arg);
-    else positionals.push(arg);
-  }
-  if (noCacheCount > 1) nonJsonFlags.push('--no-cache');
-  return {
-    target: positionals.length === 1 ? positionals[0] : undefined,
-    singleAsset,
-    nonJsonFlags,
-    noCache: noCacheCount === 1,
-  };
-};
-
-interface ParsedCommon {
+interface SourceArgs {
   readonly file?: string;
-  readonly output?: string;
   readonly name?: string;
+  readonly stdin?: true;
+  readonly inputJson?: true;
+}
+
+interface ParsedCommon extends SourceArgs {
+  readonly output?: string;
   readonly view: string;
-  readonly stdin: boolean;
-  readonly inputJson: boolean;
   readonly equipment?: Readonly<Record<string, string>>;
+  readonly noCache?: true;
 }
 
 interface ParseState {
@@ -80,9 +45,10 @@ interface ParseState {
   name?: string;
   view: string;
   hasView: boolean;
-  stdin: boolean;
-  inputJson: boolean;
-  jsonFlag: boolean;
+  stdin?: true;
+  inputJson?: true;
+  jsonFlag?: true;
+  noCache?: true;
   equipment?: Record<string, string>;
 }
 
@@ -111,7 +77,10 @@ const applyValueToken = (
   arg: string,
   nextArg: string | undefined,
 ): boolean => {
-  if (nextArg === undefined || nextArg.startsWith('--')) {
+  if (mode === 'check' && arg !== '--name') {
+    throw new BuildFailure('observe.arguments', 'Unknown option: ' + arg, 2);
+  }
+  if (nextArg === undefined || nextArg.startsWith('--') || (mode === 'check' && !nextArg)) {
     throw new BuildFailure('observe.arguments', 'Missing or unknown option: ' + arg, 2);
   }
   if (arg === '--name') state.name = setOnce(state.name, nextArg, '--name');
@@ -133,17 +102,19 @@ const applyCliToken = (
   nextArg: string | undefined,
 ): boolean => {
   if (mode === 'check' && arg === '--json') {
-    if (state.jsonFlag) throw new BuildFailure('observe.arguments', 'Duplicate --json', 2);
-    state.jsonFlag = true;
+    state.jsonFlag = setOnce(state.jsonFlag, true, arg);
+    return false;
+  }
+  if (mode === 'check' && arg === '--no-cache') {
+    state.noCache = setOnce(state.noCache, true, arg);
     return false;
   }
   if (arg === '--stdin') {
-    if (state.stdin) throw new BuildFailure('observe.arguments', 'Duplicate --stdin', 2);
-    state.stdin = true;
+    state.stdin = setOnce(state.stdin, true, arg);
     return false;
   }
   if (arg === '--input-json') {
-    state.inputJson = true;
+    state.inputJson = mode === 'check' ? setOnce(state.inputJson, true, arg) : true;
     return false;
   }
   if (!arg.startsWith('--')) {
@@ -153,21 +124,55 @@ const applyCliToken = (
   return applyValueToken(state, mode, arg, nextArg);
 };
 
+const validateSourceArgs = (parsed: SourceArgs): void => {
+  const useStdin = parsed.stdin || (!parsed.file && !parsed.inputJson);
+  if ((parsed.stdin || parsed.inputJson) && parsed.file)
+    throw new BuildFailure('observe.arguments', 'Choose file or stdin', 2);
+  if (!parsed.file && !parsed.stdin && !parsed.inputJson && process.stdin.isTTY)
+    throw new BuildFailure('observe.arguments', 'Supply a file or pipe source to stdin', 2);
+  if (parsed.name && !useStdin)
+    throw new BuildFailure('observe.arguments', '--name requires --stdin', 2);
+  if (parsed.inputJson && parsed.stdin)
+    throw new BuildFailure('observe.arguments', 'Choose --stdin or --input-json', 2);
+};
+
 const parseArgs = (args: readonly string[], mode: 'check' | 'render'): ParsedCommon => {
   const state: ParseState = {
     view: 'default',
     hasView: false,
-    stdin: false,
-    inputJson: false,
-    jsonFlag: false,
   };
   for (let i = 1; i < args.length; i++) {
     if (applyCliToken(state, mode, args[i], args[i + 1])) i++;
   }
+  validateSourceArgs(state);
   return state;
 };
 
-const resolveMemoryInput = async (parsed: ParsedCommon): Promise<SourceInput> => {
+type CheckArgs =
+  | { readonly mode: 'memory'; readonly input: SourceArgs }
+  | { readonly mode: 'directory'; readonly target: string }
+  | { readonly mode: 'path'; readonly target: string; readonly noCache: boolean };
+
+export const parseCheckArgs = (args: readonly string[]): CheckArgs => {
+  const parsed = parseArgs(args, 'check');
+  const target = parsed.file;
+  if (!target) return { mode: 'memory', input: parsed };
+  if (target.endsWith('.png')) {
+    throw new BuildFailure(
+      'observe.input',
+      'PNG inputs are not supported; pass .ashfox or workspace',
+      2,
+    );
+  }
+  if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+    if (parsed.noCache)
+      throw new BuildFailure('cli.arguments', 'Directory verification accepts only --json', 2);
+    return { mode: 'directory', target };
+  }
+  return { mode: 'path', target, noCache: parsed.noCache === true };
+};
+
+const resolveMemoryInput = async (parsed: SourceArgs): Promise<SourceInput> => {
   const bytes = await inputBytes();
   const source = FATAL_UTF8_DECODER.decode(bytes);
   if (parsed.inputJson) {
@@ -182,25 +187,14 @@ const resolveMemoryInput = async (parsed: ParsedCommon): Promise<SourceInput> =>
   return readInput({ source, ...(parsed.name ? { name: parsed.name } : {}) });
 };
 
-const loadSourceInput = async (parsed: ParsedCommon): Promise<SourceInput> => {
-  const useStdin = parsed.stdin || (!parsed.file && !parsed.inputJson);
-  if ((parsed.stdin || parsed.inputJson) && parsed.file)
-    throw new BuildFailure('observe.arguments', 'Choose file or stdin', 2);
-  if (!parsed.file && !parsed.stdin && !parsed.inputJson && process.stdin.isTTY)
-    throw new BuildFailure('observe.arguments', 'Supply a file or pipe source to stdin', 2);
-  if (parsed.name && !useStdin)
-    throw new BuildFailure('observe.arguments', '--name requires --stdin', 2);
-  if (parsed.inputJson && parsed.stdin)
-    throw new BuildFailure('observe.arguments', 'Choose --stdin or --input-json', 2);
-  return parsed.file ? readInput({ file: parsed.file }) : resolveMemoryInput(parsed);
-};
+const loadSourceInput = async (parsed: SourceArgs): Promise<SourceInput> =>
+  parsed.file ? readInput({ file: parsed.file }) : resolveMemoryInput(parsed);
 
 export const runAssetCheck = async (
-  args: readonly string[],
+  parsed: SourceArgs,
   executable: string,
   signal: AbortSignal,
 ): Promise<{ readonly value: unknown; readonly warnings: readonly unknown[] }> => {
-  const parsed = parseArgs(args, 'check');
   const input = await loadSourceInput(parsed);
   const asset = await prepareWorker(executable, input, signal, { spriteAudit: true });
   // Same warning authority as `ashfox build` and workspace check.

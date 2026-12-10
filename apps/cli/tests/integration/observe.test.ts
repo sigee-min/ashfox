@@ -5,8 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 
-const root = path.resolve(__dirname, '../../../..'),
-  cli = path.join(__dirname, '../../dist/ashfox.cjs');
+const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-observe-test-'));
 const source = `ashfox 1
 sprite apple {
@@ -51,6 +50,50 @@ const success = (reply: ReturnType<typeof run>) => {
   assert.equal(reply.status, 0, String(reply.stderr) + String(reply.stdout));
   return reply.stdout;
 };
+
+const assertCheckError = (args: string[], code: string, message: string): void => {
+  const reply = run(['check', ...args], '{invalid source}');
+  const command = args.join(' ');
+  assert.equal(reply.status, 2, command);
+  assert.deepEqual(
+    JSON.parse(String(reply.stdout)),
+    {
+      format: 'ashfox-cli-result',
+      version: 1,
+      command: 'check',
+      ok: false,
+      result: null,
+      diagnostics: [{ severity: 'error', code, message }],
+    },
+    command,
+  );
+};
+
+const checkFlagDiagnostics = (workspace: string, directory: string, file: string): void => {
+  for (const inputArgs of [[workspace], [directory], [file], ['--stdin'], ['--input-json']]) {
+    assertCheckError([...inputArgs, '--json', '--json'], 'observe.arguments', 'Duplicate --json');
+    assertCheckError(
+      ['--no-cache', ...inputArgs, '--no-cache', '--json'],
+      'observe.arguments',
+      'Duplicate --no-cache',
+    );
+    assertCheckError(
+      ['--json', ...inputArgs, '--unknown'],
+      'observe.arguments',
+      'Unknown option: --unknown',
+    );
+  }
+  assertCheckError([file, '--stdin', '--json'], 'observe.arguments', 'Choose file or stdin');
+  for (const flagArgs of [['--stdin'], ['--input-json'], ['--name', 'test.ashfox']]) {
+    assertCheckError([...flagArgs, ...flagArgs], 'observe.arguments', `Duplicate ${flagArgs[0]}`);
+  }
+  assertCheckError(
+    [directory, '--no-cache'],
+    'cli.arguments',
+    'Directory verification accepts only --json',
+  );
+};
+
 async function main() {
   const checkedSprite = JSON.parse(
     String(success(run(['check', '--input-json'], JSON.stringify(input)))),
@@ -141,6 +184,11 @@ model isolated_block {
   assert.equal(isolatedMarkerCheck.kind, 'model');
 
   fs.unlinkSync(ignored);
+  const workspace = path.join(temp, 'workspace', '.ashfoxworkspace');
+  fs.mkdirSync(path.dirname(workspace));
+  fs.writeFileSync(workspace, '{}');
+  checkFlagDiagnostics(workspace, standaloneDir, markerPath);
+
   const markerCheck = JSON.parse(String(success(run(['check', markerPath])))).result;
   assert.equal(markerCheck.kind, 'model');
   assert.equal(markerCheck.audit.profile, 'block');
