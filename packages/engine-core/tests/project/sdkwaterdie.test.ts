@@ -315,6 +315,7 @@ const run = async (): Promise<void> => {
       size: 64,
       chunkSize: 64,
       chunksPerAxis: 1,
+      seaLevel: 0,
       heightMin: 0,
       heightMax: 10,
       horizonFile: 'horizon.glb',

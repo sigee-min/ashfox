@@ -793,6 +793,8 @@ class CrowdHandle:
 
 # @ashfox:world-batch
 
+# @ashfox:world-wire
+
 class AshfoxWorldHandle:
 	var manifest: Dictionary = {}
 	var base_dir: String = ""
@@ -886,12 +888,12 @@ class AshfoxWorldHandle:
 			cs.shape = shape
 			cs.position = Vector3((float(bmin[0]) + float(bmax[0])) * 0.5, (float(bmin[1]) + float(bmax[1])) * 0.5, (float(bmin[2]) + float(bmax[2])) * 0.5)
 			body.add_child(cs)
-		var fmt: Dictionary = manifest.get("heightBin", {})
-		var n: int = int(fmt.get("samplesPerAxis", 0))
+		var fmt: Dictionary = manifest["heightBin"]
+		var n: int = int(fmt["samplesPerAxis"])
 		if n > 1 and height_bin.size() >= n * n * 2:
-			var dmin: float = float(fmt.get("decodeMin", 0.0))
-			var span: float = float(fmt.get("decodeMax", dmin + 1.0)) - dmin
-			var spacing: float = float(fmt.get("spacing", 1.0))
+			var dmin: float = float(fmt["decodeMin"])
+			var span: float = float(fmt["decodeMax"]) - dmin
+			var spacing: float = float(fmt["spacing"])
 			var data := PackedFloat32Array()
 			data.resize(n * n)
 			for i in range(n * n):
@@ -902,8 +904,8 @@ class AshfoxWorldHandle:
 			hm.map_data = data
 			var hcs := CollisionShape3D.new()
 			hcs.shape = hm
-			var half_w: float = float(manifest.get("size", 256.0)) * 0.5
-			var chunk_s: float = float(manifest.get("chunkSize", 64.0))
+			var half_w: float = float(manifest["size"]) * 0.5
+			var chunk_s: float = float(manifest["chunkSize"])
 			hcs.position = Vector3(-half_w + (float(cx) + 0.5) * chunk_s, 0.0, -half_w + (float(cz) + 0.5) * chunk_s)
 			hcs.scale = Vector3(spacing, 1.0, spacing)
 			body.add_child(hcs)
@@ -929,7 +931,7 @@ class AshfoxWorldHandle:
 	func _ensure_water_grid() -> void:
 		if _water_grid_w > 0:
 			return
-		var sz: float = maxf(4.0, float(manifest.get("size", 256.0)))
+		var sz: float = maxf(4.0, float(manifest["size"]))
 		_water_grid_w = maxi(1, int(ceil(sz / 4.0)))
 		_water_grid_y.resize(_water_grid_w * _water_grid_w)
 		_water_grid_y.fill(NAN)
@@ -980,7 +982,7 @@ class AshfoxWorldHandle:
 		if _is_lod12_water(mi) or mi.mesh == null:
 			return
 		_ensure_water_grid()
-		var half: float = maxf(4.0, float(manifest.get("size", 256.0))) * 0.5
+		var half: float = maxf(4.0, float(manifest["size"])) * 0.5
 		var xform: Transform3D = mi.global_transform
 		var m := mi.mesh
 		for s in range(m.get_surface_count()):
@@ -1005,7 +1007,7 @@ class AshfoxWorldHandle:
 	func resolve_water_y_at(pos: Vector3) -> float:
 		if not _has_water_grid or _water_grid_w <= 0:
 			return _water_plane_y
-		var half: float = maxf(4.0, float(manifest.get("size", 256.0))) * 0.5
+		var half: float = maxf(4.0, float(manifest["size"])) * 0.5
 		var cx: int = clampi(int(floor((pos.x + half) / 4.0)), 0, _water_grid_w - 1)
 		var cz: int = clampi(int(floor((pos.z + half) / 4.0)), 0, _water_grid_w - 1)
 		var direct: float = _water_grid_y[cz * _water_grid_w + cx]
@@ -1256,7 +1258,7 @@ class AshfoxWorldHandle:
 				if active_cam != null:
 					_collider_focus = active_cam.global_position
 					_has_collider_focus = true
-			if not _has_collider_focus or AshfoxWorldBatch.chunk_dist_sq(meta, cx, cz, float(manifest.get("size", 256.0)), float(manifest.get("chunkSize", 64.0)), _collider_focus) <= collider_radius * collider_radius:
+			if not _has_collider_focus or AshfoxWorldBatch.chunk_dist_sq(meta, cx, cz, float(manifest["size"]), float(manifest["chunkSize"]), _collider_focus) <= collider_radius * collider_radius:
 				body = _attach_chunk_colliders(cx, cz, node, height_bin)
 			_push_sub_shader_params(node)
 		_chunk_cached_nodes[key] = {"water": water_out, "flora": flora_out}
@@ -1271,8 +1273,8 @@ class AshfoxWorldHandle:
 		var collider_radius: float = AshfoxWorldBatch.COLLIDER_RADIUS_M
 		var attach_sq: float = collider_radius * collider_radius
 		var detach_sq: float = AshfoxWorldBatch.COLLIDER_DETACH_RADIUS_M * AshfoxWorldBatch.COLLIDER_DETACH_RADIUS_M
-		var world_size: float = float(manifest.get("size", 256.0))
-		var chunk_size: float = float(manifest.get("chunkSize", 64.0))
+		var world_size: float = float(manifest["size"])
+		var chunk_size: float = float(manifest["chunkSize"])
 		for key in _chunks.keys():
 			var entry: Dictionary = _chunks[key]
 			var node: Node3D = entry.get("node", null)
@@ -1959,16 +1961,16 @@ class AshfoxWorldHandle:
 		return manifest.get("worldState", {}).get("subterraneanLights", [])
 
 	func _sample_surface_height(wx: float, wz: float) -> Variant:
-		var world_size: float = float(manifest.get("size", 256.0))
-		var chunk_size: float = float(manifest.get("chunkSize", 64.0))
+		var world_size: float = float(manifest["size"])
+		var chunk_size: float = float(manifest["chunkSize"])
 		var half: float = world_size * 0.5
 		var cx: int = int(floor((wx + half) / chunk_size))
 		var cz: int = int(floor((wz + half) / chunk_size))
 		var entry: Dictionary = _chunks.get("%d_%d" % [cx, cz], {})
 		var hbin: PackedByteArray = entry.get("height", PackedByteArray())
-		var fmt: Dictionary = manifest.get("heightBin", {})
-		var n: int = int(fmt.get("samplesPerAxis", 0))
-		var spacing: float = float(fmt.get("spacing", 1.0))
+		var fmt: Dictionary = manifest["heightBin"]
+		var n: int = int(fmt["samplesPerAxis"])
+		var spacing: float = float(fmt["spacing"])
 		if n <= 0 or spacing <= 0.0 or hbin.size() < n * n * 2:
 			return null
 		var ox: float = -half + float(cx) * chunk_size
@@ -1981,8 +1983,8 @@ class AshfoxWorldHandle:
 		var z1: int = mini(n - 1, z0 + 1)
 		var tx: float = clampf(fx - float(x0), 0.0, 1.0)
 		var tz: float = clampf(fz - float(z0), 0.0, 1.0)
-		var dmin: float = float(fmt.get("decodeMin", 0.0))
-		var span_y: float = float(fmt.get("decodeMax", dmin + 1.0)) - dmin
+		var dmin: float = float(fmt["decodeMin"])
+		var span_y: float = float(fmt["decodeMax"]) - dmin
 		var h00: float = dmin + (float(hbin.decode_u16((z0 * n + x0) * 2)) / 65535.0) * span_y
 		var h10: float = dmin + (float(hbin.decode_u16((z0 * n + x1) * 2)) / 65535.0) * span_y
 		var h01: float = dmin + (float(hbin.decode_u16((z1 * n + x0) * 2)) / 65535.0) * span_y
@@ -1990,8 +1992,8 @@ class AshfoxWorldHandle:
 		return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
 
 	func _pick_sub_span(wx: float, wz: float, ref_y: float, require_walkable: bool) -> Dictionary:
-		var world_size: float = float(manifest.get("size", 256.0))
-		var chunk_size: float = float(manifest.get("chunkSize", 64.0))
+		var world_size: float = float(manifest["size"])
+		var chunk_size: float = float(manifest["chunkSize"])
 		var half: float = world_size * 0.5
 		var cx: int = int(floor((wx + half) / chunk_size))
 		var cz: int = int(floor((wz + half) / chunk_size))
@@ -2059,8 +2061,8 @@ class AshfoxWorldHandle:
 			if not span.is_empty() and bool(span.get("subterranean", false)):
 				var sub: Dictionary = _pick_sub_span(wx, wz, ref_y, false)
 				return (not sub.is_empty()) and bool(sub["walkable"]) and (float(sub["ceilingY"]) - float(sub["floorY"]) >= 1.5)
-		var world_size: float = float(manifest.get("size", 256.0))
-		var chunk_size: float = float(manifest.get("chunkSize", 64.0))
+		var world_size: float = float(manifest["size"])
+		var chunk_size: float = float(manifest["chunkSize"])
 		var half: float = world_size * 0.5
 		var cx: int = int(floor((wx + half) / chunk_size))
 		var cz: int = int(floor((wz + half) / chunk_size))
@@ -2245,7 +2247,11 @@ func load_world(path: String) -> AshfoxWorldHandle:
 	return load_world_from_dict(data, path.get_base_dir())
 
 func load_world_from_dict(data: Dictionary, base_dir: String = "") -> AshfoxWorldHandle:
-	if _disposed or data.is_empty():
+	if _disposed:
+		return null
+	var wire_error := AshfoxWorldWire.manifest_error(data)
+	if wire_error != "":
+		push_error("World manifest: " + wire_error)
 		return null
 	var handle := AshfoxWorldHandle.new(data, base_dir, self)
 	_worlds.append(handle)

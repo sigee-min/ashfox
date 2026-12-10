@@ -16,6 +16,7 @@ import {
   SDK_DEFAULT_WATER_TUNING,
 } from '../../../../library/sdk/three/v185/tuning';
 import { formatShaderFloat } from '../../src/settings';
+import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -310,9 +311,11 @@ const verifyDisableAtmosphereOpt = async (exportsObj: Record<string, unknown>): 
     manifest: { name: 'test', assets: [] },
   });
   const worldManifest = {
+    ...WORLD_WIRE_FIXTURE,
     id: 'test_world',
     size: 64,
     chunkSize: 64,
+    chunksPerAxis: 1,
     horizonFile: 'horizon.glb',
     chunks: [],
     worldState: {

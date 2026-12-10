@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { ASHFOX_REFL_DETAIL_LAYER } from '@ashfox/engine-core/exports/worldSdk';
+import {
+  ASHFOX_REFL_DETAIL_LAYER,
+  readWorldManifest,
+  type WorldHeightField,
+  type WorldManifestWire,
+} from '@ashfox/engine-core/exports/worldSdk';
 import { applyWorldInitialLod0, resolveRelUrl } from '../../../library/sdk/three/v185/helpers';
 import {
   assignLoaderReflectionLayers,
@@ -11,7 +16,7 @@ import { createWorldLighting, getWorldLighting } from '../../../library/sdk/thre
 import type { AshfoxWorldStateMeta } from '../../../library/sdk/three/v185/worldTypes';
 import { bindHorizonTiles } from '../../../library/sdk/three/v185/worldQuery';
 import { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom';
-import { loadWorldHeightBins, requireWorldManifestSize, runWithConcurrency } from './worldBins';
+import { loadWorldHeightBins, runWithConcurrency } from './worldBins';
 import { attachDynamicChunkStreamer, chunkDistSqXZ, type ChunkStreamEntry } from './worldStreamer';
 import {
   placeSettlementStructures,
@@ -24,19 +29,8 @@ const MAX_CONCURRENT_DECODES = 4;
 const FRAME_COMMIT_BUDGET_MS = 2.5;
 const MAX_CHUNKS_PER_FRAME = 2;
 
-interface WorldManifestChunk {
-  readonly cx: number;
-  readonly cz: number;
-}
-
-interface WorldManifestDoc {
-  readonly id?: string;
-  readonly edge?: string;
-  readonly size?: number;
-  readonly chunkSize?: number;
-  readonly seaLevel?: number;
-  readonly heightMin?: number;
-  readonly heightMax?: number;
+/** Render-core view of a manifest validated by the canonical `readWorldManifest` wire schema. */
+interface WorldManifestDoc extends WorldManifestWire {
   readonly playableBounds?: {
     readonly min: readonly [number, number, number];
     readonly max: readonly [number, number, number];
@@ -48,10 +42,6 @@ interface WorldManifestDoc {
     readonly minDistance: number;
     readonly maxDistance: number;
   };
-  readonly horizonFile?: string;
-  readonly canopyFile?: string;
-  readonly textureFiles?: readonly string[];
-  readonly chunks?: readonly WorldManifestChunk[];
   readonly settlements?: readonly {
     readonly placements?: readonly SettlementPlacement[];
   }[];
@@ -71,7 +61,7 @@ interface LoadedWorldBundle {
   readonly scene: THREE.Group;
   readonly animations: readonly THREE.AnimationClip[];
   readonly manifest: WorldManifestDoc;
-  readonly heightBins: Map<string, Uint16Array>;
+  readonly heightBins: Map<string, WorldHeightField>;
 }
 
 type InitialManifestParts = Pick<LoadedWorldBundle, 'heightBins'> & {
@@ -87,10 +77,9 @@ interface CameraBasis2D {
 }
 
 const buildChunkEntries = (manifest: WorldManifestDoc, manifestUrl: string): ChunkStreamEntry[] => {
-  const worldSize = requireWorldManifestSize(manifest.size);
-  const chunkSize = manifest.chunkSize || worldSize / 4;
-  const origin = -worldSize * 0.5;
-  return (manifest.chunks ?? []).map((chunk) => {
+  const { chunkSize } = manifest;
+  const origin = -manifest.size * 0.5;
+  return manifest.chunks.map((chunk) => {
     const minX = origin + chunk.cx * chunkSize;
     const minZ = origin + chunk.cz * chunkSize;
     return {
@@ -254,15 +243,13 @@ const commitPartsWithBudget = async (
 
 const createBaseWorldRoot = (manifest: WorldManifestDoc): THREE.Group => {
   const root = new THREE.Group();
-  root.name = `world_${manifest.id || 'scene'}`;
-  const size = requireWorldManifestSize(manifest.size);
+  root.name = `world_${manifest.id}`;
+  const { size, heightMin, heightMax } = manifest;
   const half = size * 0.5;
-  const heightMin = manifest.heightMin ?? -20;
-  const heightMax = manifest.heightMax ?? 90;
   root.userData.worldMeta = {
     size,
     edge: manifest.edge ?? 'landlocked',
-    seaLevel: manifest.seaLevel ?? 0,
+    seaLevel: manifest.seaLevel,
     heightMin,
     heightMax,
     playableBounds: manifest.playableBounds ?? {
@@ -295,9 +282,7 @@ const bindWorldHorizonTiles = (root: THREE.Group, manifest: WorldManifestDoc) =>
     if (m.isMesh && m.geometry?.index) hasIndexed = true;
   });
   if (!hasIndexed) return null;
-  const size = requireWorldManifestSize(manifest.size);
-  const chunkSize = manifest.chunkSize || size / 4;
-  return bindHorizonTiles(hz, { size, chunkSize } as Parameters<typeof bindHorizonTiles>[1]);
+  return bindHorizonTiles(hz, manifest);
 };
 
 const loadBasePart =
@@ -339,7 +324,7 @@ const loadWorldManifestParts = async (
   if (baseParts.length > 0) opts.onPartialMount?.(root);
   const placements = (manifest.settlements ?? []).flatMap((s) => s.placements ?? []);
   const [heightBins, structures, chunkParts] = await Promise.all([
-    loadWorldHeightBins(manifest.chunks ?? [], manifestUrl, opts.signal),
+    loadWorldHeightBins(manifest, manifestUrl, opts.signal),
     placeSettlementStructures(placements, opts, root),
     runWithConcurrency(initialChunks, MAX_CONCURRENT_DECODES, opts.signal, async (entry, i) => ({
       entry,
@@ -377,7 +362,8 @@ export const loadWorldFromManifestUrl = async (
 ): Promise<LoadedWorldBundle> => {
   const res = await fetch(manifestUrl, { signal: opts.signal });
   if (!res.ok) throw new Error(`Failed to fetch world manifest (${res.status}): ${manifestUrl}`);
-  const manifest = (await res.json()) as WorldManifestDoc;
+  // Sections beyond the wire envelope are typed by the render-core view, not re-validated here.
+  const manifest = readWorldManifest(await res.json()) as WorldManifestDoc;
   if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   opts.camera?.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
   const root = createBaseWorldRoot(manifest);

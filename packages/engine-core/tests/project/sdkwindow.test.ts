@@ -14,6 +14,7 @@ const manifest: AshfoxWorldManifest = {
   size: 128,
   chunkSize: 64,
   chunksPerAxis: 2,
+  seaLevel: 0,
   heightMin: 0,
   heightMax: 32,
   horizonFile: 'world_horizon.glb',
@@ -111,7 +112,7 @@ const testLoadedWorldDisposal = async () => {
   globalThis.fetch = async (url) =>
     String(url).endsWith('.world.json')
       ? new Response(JSON.stringify(manifest))
-      : new Response(new Uint8Array());
+      : new Response(null, { status: 404 });
   try {
     const loadGlb = await fixtureLoader();
     for (let i = 0; i < 2; i += 1) {

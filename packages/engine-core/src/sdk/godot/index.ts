@@ -12,24 +12,11 @@ import {
   buildGodotTerrainArrDefines,
   buildGodotWaterDefines,
 } from './tuning';
-
-const extractSection = (
-  source: string,
-  startMarker: string,
-  endMarker: string,
-  label: string,
-): string => {
-  const start = source.indexOf(startMarker);
-  const end = source.indexOf(endMarker);
-  if (start < 0 || end < 0 || end <= start) {
-    throw new Error(`Missing ${label} section markers.`);
-  }
-  const firstNl = source.indexOf('\n', start);
-  return source.slice(firstNl + 1, end).trimEnd();
-};
+import { buildGodotWorldWire } from './worldWire';
+import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
 
 const extractCrowdBase = (source: string): string =>
-  extractSection(
+  extractMarkedSection(
     source,
     '// @ashfox:crowd-base-start',
     '// @ashfox:crowd-base-end',
@@ -73,16 +60,21 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     major,
     'shaders/ashfox_world_water.gdshader',
   ).replace('// @ashfox:tuning', buildGodotWaterDefines());
-  const worldBatch = extractSection(
+  const worldBatch = extractMarkedSection(
     readSdkLibraryFile('godot', major, 'ashfox_world_batch.gd'),
     '# @ashfox:batch-start',
     '# @ashfox:batch-end',
     'world batch in ashfox_world_batch.gd',
   );
-  const runtimeRaw = readSdkLibraryFile('godot', major, 'ashfox_runtime.gd')
-    .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts())
-    .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
-    .replace('# @ashfox:world-batch', worldBatch);
+  const runtimeRaw = injectRequiredMarker(
+    readSdkLibraryFile('godot', major, 'ashfox_runtime.gd')
+      .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts())
+      .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
+      .replace('# @ashfox:world-batch', worldBatch),
+    '# @ashfox:world-wire',
+    buildGodotWorldWire(major),
+    'ashfox_runtime.gd',
+  );
   const hookSuffix = hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '';
   const actorRaw = readSdkLibraryFile('godot', major, 'ashfox_actor.gd');
   return Object.freeze([

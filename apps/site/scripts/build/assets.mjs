@@ -11,6 +11,7 @@ import { buildStdlibCatalog } from '../stdlib.mjs';
 import { buildSocialCardPng } from './socialPng.mjs';
 
 const require = createRequire(import.meta.url);
+const { readWorldManifest } = require('../../../../library/sdk/spec/worldManifest.ts');
 const execFileAsync = promisify(execFile);
 
 const CSS_FILES = ['tokens.css', 'shell.css', 'landing.css', 'studio.css', 'docs.css'];
@@ -61,8 +62,8 @@ export const buildBaseStaticAssets = async ({ sourceRoot, outputRoot }) => {
 const writeWorldWindow = async (outputRoot, entry, { chunkSpan, diorama }) => {
   const manifestHref = entry.outputHref.split('?')[0];
   const manifestPath = path.join(outputRoot, manifestHref);
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-  const perAxis = manifest.chunksPerAxis || Math.round(Math.sqrt(manifest.chunks.length));
+  const manifest = readWorldManifest(JSON.parse(await readFile(manifestPath, 'utf8')));
+  const perAxis = manifest.chunksPerAxis;
   const lo = Math.floor((perAxis - chunkSpan) / 2);
   const hi = lo + chunkSpan - 1;
   const half = manifest.size / 2;
@@ -79,7 +80,7 @@ const writeWorldWindow = async (outputRoot, entry, { chunkSpan, diorama }) => {
     delete trimmed.horizonFile;
     delete trimmed.canopyFile;
   }
-  const bytes = Buffer.from(JSON.stringify(trimmed));
+  const bytes = Buffer.from(JSON.stringify(readWorldManifest(trimmed)));
   await writeFile(path.join(path.dirname(manifestPath), 'window.world.json'), bytes);
   return `${path.posix.dirname(manifestHref)}/window.world.json?v=${shortHash(bytes)}`;
 };

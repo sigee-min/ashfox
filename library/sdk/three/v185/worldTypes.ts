@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { AshfoxCameraTarget } from './types';
 import type { AshfoxWorldLifeMeta } from './worldLife';
 import type { AshfoxSubChunkData } from './worldSubQuery';
+import type { WorldHeightField, WorldManifestWire } from '../../spec/worldManifest';
 
 export interface AshfoxExportedWaterConfig {
   readonly flowSpeed?: number;
@@ -214,15 +215,6 @@ export interface AshfoxWorldZone {
   };
 }
 
-/** `.height.bin` decode: samplesPerAxis^2 u16 LE column tops at origin + (i + 0.5) * spacing, h = decodeMin + v / 65535 * (decodeMax - decodeMin). */
-export interface AshfoxWorldHeightBinFormat {
-  readonly layout: 'column_top_u16';
-  readonly samplesPerAxis: number;
-  readonly spacing: number;
-  readonly decodeMin: number;
-  readonly decodeMax: number;
-}
-
 export interface AshfoxWorldPlayableBounds {
   readonly min: readonly [number, number, number];
   readonly max: readonly [number, number, number];
@@ -236,22 +228,10 @@ export interface AshfoxWorldCameraSpawn {
   readonly maxDistance: number;
 }
 
-export interface AshfoxWorldManifest {
-  readonly schemaVersion: number;
-  readonly id: string;
-  readonly streaming: boolean;
-  readonly size: number;
-  readonly chunkSize: number;
-  readonly chunksPerAxis: number;
+/** Typed SDK view of a world manifest validated by `readWorldManifest` (`spec/worldManifest.ts`). */
+export interface AshfoxWorldManifest extends WorldManifestWire {
   readonly playableBounds?: AshfoxWorldPlayableBounds;
   readonly cameraSpawn?: AshfoxWorldCameraSpawn;
-  readonly heightMin: number;
-  readonly heightMax: number;
-  readonly horizonFile: string;
-  readonly heightBin: AshfoxWorldHeightBinFormat;
-  readonly canopyFile?: string;
-  readonly seaLevel?: number;
-  readonly textureFiles?: readonly string[];
   readonly worldState?: AshfoxWorldStateMeta;
   readonly navGraph?: AshfoxWorldNavGraph;
   readonly caves?: readonly AshfoxWorldCaveMeta[];
@@ -272,12 +252,6 @@ export interface AshfoxWorldEncounterRoll {
   readonly position: readonly [number, number, number];
 }
 
-export interface AshfoxWorldHeightFieldData {
-  readonly samplesPerAxis: number;
-  readonly spacing: number;
-  readonly heights: Float32Array;
-}
-
 export interface AshfoxWorldChunkHandle {
   readonly cx: number;
   readonly cz: number;
@@ -286,7 +260,7 @@ export interface AshfoxWorldChunkHandle {
   readonly lod?: THREE.LOD;
   readonly navBytes?: Uint8Array;
   readonly heightBytes?: Uint8Array;
-  readonly heightField?: AshfoxWorldHeightFieldData;
+  readonly heightField?: WorldHeightField;
   readonly subBytes?: Uint8Array;
   readonly subData?: AshfoxSubChunkData;
   readonly boxColliders: readonly AshfoxWorldBoxCollider[];

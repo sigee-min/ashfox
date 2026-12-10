@@ -19,6 +19,7 @@ import { createAshfoxPlanarWaterController } from '../../../../library/sdk/three
 import { mountAshfoxWorldWater as mountWorldWater } from '../../../../library/sdk/three/v185/worldWaterMount';
 import { createLodController } from '../../../render-core/src/lodController';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
+import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -278,9 +279,11 @@ const assertRadiusStreamingAndInstancing = async (): Promise<void> => {
   const prevFetch = globalThis.fetch;
   const loadedUrls: string[] = [];
   const manifest = {
+    ...WORLD_WIRE_FIXTURE,
     id: 'perf5x_world',
     size: 512,
     chunkSize: 64,
+    chunksPerAxis: 8,
     horizonFile: 'world_horizon.glb',
     chunks: [
       { cx: 3, cz: 3 },

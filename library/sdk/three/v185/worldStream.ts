@@ -10,12 +10,8 @@ import {
   initPartTextures,
   unbindChunkWaterMeshes,
 } from './worldFlora';
-import {
-  buildChunkLodGroup,
-  decodeAshfoxHeightField,
-  fetchOptBytes,
-  updateChunkLodByBounds,
-} from './worldQuery';
+import { decodeWorldHeightBin } from '../../spec/worldManifest';
+import { buildChunkLodGroup, fetchOptBytes, updateChunkLodByBounds } from './worldQuery';
 import { decodeAshfoxSubSpans } from './worldSubQuery';
 import type {
   AshfoxExportedWaterConfig,
@@ -157,7 +153,9 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     deps.bindWindowMaterials(chunkRoot);
     initPartTextures(chunkRoot, deps.getRenderer(), root);
     deps.getAtmosphere()?.prepareRoot(chunkRoot);
-    const heightField = decodeAshfoxHeightField(task.heightBytes, manifest.heightBin);
+    const heightField = task.heightBytes
+      ? decodeWorldHeightBin(task.heightBytes, manifest.heightBin)
+      : undefined;
     const subData = decodeAshfoxSubSpans(task.subBytes);
     if (heightField) {
       const bins = (root.userData as { heightBins?: unknown }).heightBins;
@@ -324,7 +322,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     unbindChunkWaterMeshes(entry.handle.root, waterMeshes, deps.scene);
     planarWater.refreshMeshes(
       waterMeshes,
-      manifest.seaLevel ?? 0,
+      manifest.seaLevel,
       (root.userData as { heightBins?: never }).heightBins,
     );
     loaded.delete(key);

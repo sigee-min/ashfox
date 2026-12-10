@@ -273,10 +273,10 @@ const runSdkStreamingCheck = async (): Promise<void> => {
       const verts: number[] = [];
       const indices: number[] = [];
       let v = 0;
-      for (let cz = -1; cz <= 1; cz += 1) {
-        for (let cx = -1; cx <= 1; cx += 1) {
-          const x0 = cx * 32;
-          const z0 = cz * 32;
+      for (let cz = 0; cz < 3; cz += 1) {
+        for (let cx = 0; cx < 3; cx += 1) {
+          const x0 = -48 + cx * 32;
+          const z0 = -48 + cz * 32;
           verts.push(x0 + 1, 0, z0 + 1, x0 + 31, 0, z0 + 1, x0 + 31, 0, z0 + 31);
           indices.push(v, v + 1, v + 2);
           v += 3;
@@ -289,25 +289,26 @@ const runSdkStreamingCheck = async (): Promise<void> => {
     };
 
     const chunks = [];
-    for (let cz = -1; cz <= 1; cz += 1) {
-      for (let cx = -1; cx <= 1; cx += 1) {
+    for (let cz = 0; cz < 3; cz += 1) {
+      for (let cx = 0; cx < 3; cx += 1) {
         chunks.push({
           cx,
           cz,
-          boundsMin: [cx * 32, 0, cz * 32],
-          boundsMax: [(cx + 1) * 32, 10, (cz + 1) * 32],
+          boundsMin: [-48 + cx * 32, 0, -48 + cz * 32],
+          boundsMax: [-16 + cx * 32, 10, -16 + cz * 32],
           heightMin: 0,
           heightMax: 10,
         });
       }
     }
     const worldManifest = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       id: 'vale',
       streaming: true,
-      size: 192,
+      size: 96,
       chunkSize: 32,
       chunksPerAxis: 3,
+      seaLevel: 0,
       heightMin: 0,
       heightMax: 10,
       horizonFile: 'horizon.glb',
@@ -439,8 +440,8 @@ const runSdkStreamingCheck = async (): Promise<void> => {
         rafFrames.length,
         'horizonTiles.refresh must run once per commit batch, not once per chunk',
       );
-      const aheadIdx = decodeOrder.findIndex((u) => u.includes('c_1_0'));
-      const behindIdx = decodeOrder.findIndex((u) => u.includes('c_-1_0'));
+      const aheadIdx = decodeOrder.findIndex((u) => u.includes('c_2_1'));
+      const behindIdx = decodeOrder.findIndex((u) => u.includes('c_0_1'));
       assert.ok(
         aheadIdx >= 0 && behindIdx >= 0 && aheadIdx < behindIdx,
         'forward chunk prioritized',
