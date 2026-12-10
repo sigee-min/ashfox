@@ -30,7 +30,7 @@ const FULL_FALLBACK_EXACT = new Set([
   'package-lock.json',
   'tsconfig.json',
   '.github/workflows/ci.yml',
-  '.github/workflows/ci-tests.yml',
+  'scripts/quality/ciTestJob.mjs',
   'scripts/quality/classifyCiChanges.mjs',
   'scripts/quality/ciShardPlan.mjs',
 ]);

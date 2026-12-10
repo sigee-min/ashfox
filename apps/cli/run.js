@@ -301,6 +301,8 @@ const main = async () => {
     weight,
     exclusive: isPoolSubject,
     label: `CLI ${options.profile} tests`,
+    listFile: process.env.ASHFOX_TEST_FILES || undefined,
+    repoRoot: path.resolve(__dirname, '..', '..'),
   });
   if (options.list) {
     // CI proves shard coverage from this repository-relative listing; nothing is built or run.

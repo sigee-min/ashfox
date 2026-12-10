@@ -23,7 +23,7 @@ for (const file of [
   'tsconfig.build.json',
   'config/development-manifest.json',
   '.github/workflows/ci.yml',
-  '.github/workflows/ci-tests.yml',
+  'scripts/quality/ciTestJob.mjs',
   '.github/actions/setup-workspace/action.yml',
   'packages/internal-contracts/src/index.js',
   'scripts/shared/index.js',

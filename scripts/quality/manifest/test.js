@@ -220,19 +220,28 @@ for (const script of [
     `release:validate must execute ${script}`,
   );
 }
+// CI runs every static gate in one pool: the `static` group, a superset of quality:check.
 assert.match(
   continuousIntegration,
-  /\bnpm run quality:check\b/,
-  'CI must inherit the manifest gate through quality:check',
+  /\bnode scripts\/quality\/runParallelChecks\.js static\b/,
+  'CI must run the static gate group',
 );
+const staticArgs = GROUPS.static.map((task) => task.args.join(' '));
+for (const args of qualityArgs) {
+  assert.ok(staticArgs.includes(args), `CI must inherit the manifest gate through ${args}`);
+}
 assert.match(
   rootPackage.scripts.quality,
   /(?:^|&&\s*)npm run test:skill(?:\s*&&|$)/,
   'the release gate must validate the published skill package',
 );
 assert.match(
-  continuousIntegration,
-  /\bnpm run test:skill\b/,
+  rootPackage.scripts['test:skill'],
+  /^node scripts\/skill\/test\.js$/,
+  'test:skill must stay the published skill package check',
+);
+assert.ok(
+  staticArgs.includes('scripts/skill/test.js'),
   'CI must validate the published skill package',
 );
 

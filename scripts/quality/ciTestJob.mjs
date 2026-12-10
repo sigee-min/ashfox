@@ -1,0 +1,108 @@
+import { spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/**
+ * Runs one `tests (k)` job of the plan `ciShardPlan.mjs` packed. Phases run one after another
+ * so exactly one worker pool owns the runner at a time: the engine-core pool, then the CLI
+ * core pool, then each capture group alone (a capture render fans out across every core).
+ */
+export const jobPhases = (job, k, timingsDir, listDir) => {
+  const phase = (slot, runner, args, env) => ({
+    slot,
+    args: [runner, ...args],
+    env: {
+      ...env,
+      ASHFOX_TEST_SLOT: slot,
+      ASHFOX_TEST_TIMINGS_OUT: path.join(timingsDir, `${slot}.json`),
+    },
+  });
+  const listed = (kind) => path.join(listDir, `tests-${k}-${kind}.json`);
+  return [
+    ...(job.engine.length
+      ? [
+          phase(`tests-${k}-engine`, 'packages/engine-core/run.js', [], {
+            ASHFOX_TEST_FILES: listed('engine'),
+          }),
+        ]
+      : []),
+    ...(job.cli.length
+      ? [phase(`tests-${k}-cli`, 'apps/cli/run.js', ['core'], { ASHFOX_TEST_FILES: listed('cli') })]
+      : []),
+    ...job.capture.map((group) =>
+      phase(`tests-${k}-capture-${group}`, 'apps/cli/run.js', ['capture'], {
+        ASHFOX_CAPTURE_GROUP: group,
+      }),
+    ),
+  ];
+};
+
+const runPhase = ({ slot, args, env }) =>
+  new Promise((resolve) => {
+    const { ASHFOX_TEST_SHARD: _shard, ASHFOX_TEST_FILES: _files, ...base } = process.env;
+    const started = Date.now();
+    console.log(`::group::${slot}`);
+    const child = spawn(process.execPath, args, {
+      cwd: ROOT,
+      env: { ...base, ASHFOX_CLI_PREBUILT: '1', ...env },
+      stdio: 'inherit',
+    });
+    child.on('error', (error) => resolve({ slot, ok: false, detail: error.message }));
+    child.on('close', (code, signal) => {
+      console.log('::endgroup::');
+      const seconds = ((Date.now() - started) / 1000).toFixed(1);
+      resolve({ slot, ok: code === 0, detail: `exit ${code ?? signal} after ${seconds} s` });
+    });
+  });
+
+const parseArgs = (argv) => {
+  const options = { plan: '', job: 0, timingsDir: '' };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--plan') options.plan = argv[++i] ?? '';
+    else if (arg === '--job') options.job = Number(argv[++i]);
+    else if (arg === '--timings-dir') options.timingsDir = argv[++i] ?? '';
+    else throw new Error(`Unexpected argument: ${arg}`);
+  }
+  if (!options.plan || !Number.isInteger(options.job) || options.job < 1 || !options.timingsDir) {
+    throw new Error('Usage: ciTestJob.mjs --plan <test-plan.json> --job <k> --timings-dir <dir>');
+  }
+  return options;
+};
+
+const main = async () => {
+  const options = parseArgs(process.argv.slice(2));
+  const plan = JSON.parse(readFileSync(options.plan, 'utf8'));
+  const job = plan.jobs[options.job - 1];
+  if (!job) throw new Error(`${options.plan}: no tests job ${options.job}`);
+  // Outside the timings dir: `ciTimings.mjs` reads every JSON file under it as a record.
+  const listDir = path.join(path.dirname(path.resolve(options.timingsDir)), 'ashfox-test-lists');
+  mkdirSync(listDir, { recursive: true });
+  for (const kind of ['engine', 'cli']) {
+    writeFileSync(
+      path.join(listDir, `tests-${options.job}-${kind}.json`),
+      JSON.stringify(job[kind]),
+    );
+  }
+  // Every phase runs even after a failure, so one red run reports each failing unit.
+  const results = [];
+  for (const phase of jobPhases(job, options.job, options.timingsDir, listDir)) {
+    results.push(await runPhase(phase));
+  }
+  for (const result of results) {
+    console.log(`${result.ok ? 'ok  ' : 'FAIL'} ${result.slot} (${result.detail})`);
+  }
+  if (results.some((result) => !result.ok)) process.exitCode = 1;
+};
+
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isDirectRun) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

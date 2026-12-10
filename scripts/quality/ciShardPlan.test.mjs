@@ -1,83 +1,111 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  SHARD_PLAN,
+  CI_PLAN,
+  assertBalanced,
   assertExactPartition,
-  buildTestQuarters,
+  assertJobCap,
+  buildTestUnits,
+  countWorkflowJobs,
+  evaluateSpareSlot,
   formatPlanOutput,
+  packTestJobs,
   parseFlags,
   qualitySkippableJobs,
   readCaptureGroups,
+  readPoolSubjects,
+  spreadPercent,
 } from './ciShardPlan.mjs';
+import { jobPhases } from './ciTestJob.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ALL = {
-  engine: true,
-  cli: true,
-  products: true,
-  site: true,
-  sound: true,
-};
-const NONE = {
-  engine: false,
-  cli: false,
-  products: false,
-  site: false,
-  sound: false,
-};
-const groups = readCaptureGroups();
+const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
+const NONE = { engine: false, cli: false, products: false, site: false, sound: false };
 
-// Every engine, CLI core and capture shard lands in exactly one quarter gate.
-const full = buildTestQuarters(ALL, groups);
-const names = full.flat().map((entry) => entry.name);
-assert.equal(full.length, SHARD_PLAN.quarters);
-assert.equal(names.length, SHARD_PLAN.engine + SHARD_PLAN.cli + groups.length);
-assert.equal(new Set(names).size, names.length);
-assert.equal(new Set(full.flat().map((entry) => entry.slot)).size, names.length);
-assert.ok(full.every((quarter) => quarter.length > 0));
-assert.ok(SHARD_PLAN.engine === 16 && SHARD_PLAN.cli === 4 && SHARD_PLAN.productGlb >= 8);
-// Capture groups split (knight/horse turnaround vs flipbooks) to keep each unit under 120 s.
-assert.ok(groups.length >= 2 && groups.length <= 3 * SHARD_PLAN.quarters);
-assert.deepEqual(full[0][0], {
-  name: 'engine 1/16',
-  kind: 'engine',
-  shard: '1/16',
-  slot: 'engine-1-of-16',
+// The owner hard cut: four plain tests jobs on 4-vCPU runners, 12 jobs per run at most.
+assert.deepEqual(CI_PLAN, { testJobs: 4, runnerCpus: 4, jobCap: 12, maxSpreadPercent: 15 });
+
+// Unit costs: pooled files share the runner's CPUs; a capture group owns the whole runner.
+const groups = { knight: 'capture.test.ts', tree: 'treecapture.test.ts' };
+const manifest = {
+  suites: {
+    'engine-core': { 'e/a.test.ts': 4000, 'e/b.test.ts': 8000 },
+    cli: {
+      'c/build.test.ts': 4000,
+      'c/x.test.ts': 2000,
+      'apps/cli/tests/integration/capture.test.ts#knight': 3000,
+      'apps/cli/tests/integration/treecapture.test.ts#tree': 1000,
+    },
+  },
+};
+const lists = { engine: ['e/a.test.ts', 'e/b.test.ts'], cli: ['c/build.test.ts', 'c/x.test.ts'] };
+const units = buildTestUnits(lists, manifest, groups, new Set(['build.test.ts']));
+assert.deepEqual(
+  units.map((unit) => [unit.kind, unit.id, unit.cost, unit.exclusive]),
+  [
+    ['engine', 'e/a.test.ts', 1000, false],
+    ['engine', 'e/b.test.ts', 2000, false],
+    ['cli', 'c/build.test.ts', 1000, true],
+    ['cli', 'c/x.test.ts', 500, false],
+    ['capture', 'knight', 3000, false],
+    ['capture', 'tree', 1000, false],
+  ],
+);
+// An unmeasured unit fails the plan instead of weighing a median.
+assert.throws(
+  () => buildTestUnits({ ...lists, engine: ['e/new.test.ts'] }, manifest, groups, new Set()),
+  /no measured timing for \[engine-core:e\/new\.test\.ts\]/,
+);
+
+// LPT packs every unit into exactly one job; unaffected tracks contribute nothing.
+const packed = packTestJobs(units, ALL);
+assert.equal(packed.length, CI_PLAN.testJobs);
+assertExactPartition(
+  'engine',
+  lists.engine,
+  packed.map((job) => job.engine),
+);
+assertExactPartition(
+  'cli',
+  lists.cli,
+  packed.map((job) => job.cli),
+);
+assertExactPartition(
+  'capture',
+  Object.keys(groups),
+  packed.map((job) => job.capture),
+);
+assert.deepEqual(
+  packed.map((job) => job.load),
+  [3000, 2000, 2000, 1500],
+);
+assert.ok(packTestJobs(units, { ...NONE, engine: true }).every((job) => !job.cli.length));
+assert.ok(packTestJobs(units, NONE).every((job) => job.load === 0));
+// At most one parallel-pool subject per job.
+const exclusive = units.map((unit) => ({ ...unit, exclusive: true }));
+assert.throws(() => packTestJobs([...exclusive, { ...exclusive[0], id: 'z' }], ALL), /exclusive/);
+
+// Spread rule and the spare slot record.
+assert.equal(spreadPercent([100, 85]), 15);
+assert.equal(assertBalanced([{ load: 100 }, { load: 85 }]), 15);
+assert.throws(() => assertBalanced([{ load: 100 }, { load: 84 }]), /exceeds 15%/);
+assert.deepEqual(evaluateSpareSlot(units, packed), {
+  used: false,
+  gains: true,
+  criticalPathMs: 3000,
+  largestUnit: 'capture:knight',
+  largestUnitMs: 3000,
 });
 
-// Unaffected tracks contribute no shards; an all-unaffected diff leaves every quarter empty.
-assert.ok(
-  buildTestQuarters({ ...NONE, engine: true }, groups)
-    .flat()
-    .every((e) => e.kind === 'engine'),
-);
-assert.ok(
-  buildTestQuarters({ ...NONE, cli: true }, groups)
-    .flat()
-    .every((e) => e.kind !== 'engine'),
-);
-assert.ok(buildTestQuarters(NONE, groups).every((quarter) => quarter.length === 0));
-
-// Skippable quality jobs follow the classifier; pr-check is skippable only outside PRs.
-assert.deepEqual(qualitySkippableJobs(ALL, 'pull_request'), []);
-assert.deepEqual(qualitySkippableJobs(ALL, 'push'), ['pr-check']);
-assert.deepEqual(qualitySkippableJobs(NONE, 'pull_request'), [
-  'products',
-  'products-determinism',
-  'site-build',
-  'site-check',
-  'sound',
-]);
-
-// Outputs publish each quarter matrix and whether it runs.
-const output = formatPlanOutput(NONE, 'pull_request', groups);
-assert.match(output, /^test_q1=\{"include":\[\]\}$/m);
-assert.match(output, /^test_q4_run=false$/m);
-assert.match(output, /^product_shards=\["1\/8",.*"8\/8"\]$/m);
-assert.match(formatPlanOutput(ALL, 'push', groups), /^quality_skippable=\["pr-check"\]$/m);
+// Skippable quality jobs follow the classifier; outputs publish whether each job runs.
+assert.deepEqual(qualitySkippableJobs(ALL), []);
+assert.deepEqual(qualitySkippableJobs(NONE), ['products', 'site']);
+const output = formatPlanOutput(NONE, packTestJobs(units, NONE));
+assert.match(output, /^test_1_run=false$/m);
+assert.match(output, /^quality_skippable=\["products","site"\]$/m);
+assert.match(formatPlanOutput(ALL, packed), /^test_4_run=true$/m);
 
 // Partition self-check fails closed on duplicate, unassigned or unknown files.
 assert.equal(assertExactPartition('t', ['a', 'b', 'c'], [['a'], ['c', 'b']]), 3);
@@ -96,38 +124,127 @@ assert.throws(
   /Invalid/,
 );
 
-// Every job id the plan names exists in ci.yml, and the quality gate needs each of them.
+// A tests job runs one pool at a time: engine, then CLI core, then each capture group.
+const phases = jobPhases(
+  { engine: ['e/a.test.ts'], cli: ['c/x.test.ts'], capture: ['knight', 'tree'] },
+  2,
+  '/t',
+  '/l',
+);
+assert.deepEqual(
+  phases.map((phase) => [phase.slot, phase.args.slice(1).join(' ')]),
+  [
+    ['tests-2-engine', ''],
+    ['tests-2-cli', 'core'],
+    ['tests-2-capture-knight', 'capture'],
+    ['tests-2-capture-tree', 'capture'],
+  ],
+);
+assert.equal(phases[0].env.ASHFOX_TEST_FILES, '/l/tests-2-engine.json');
+assert.equal(phases[3].env.ASHFOX_CAPTURE_GROUP, 'tree');
+assert.equal(phases[3].env.ASHFOX_TEST_TIMINGS_OUT, '/t/tests-2-capture-tree.json');
+assert.deepEqual(jobPhases({ engine: [], cli: [], capture: [] }, 1, '/t', '/l'), []);
+
+// The job-count guard expands matrices and scopes jobs by event.
+const sample = [
+  'jobs:',
+  '  prepare:',
+  '    runs-on: x',
+  '  only-pr:',
+  "    if: github.event_name == 'pull_request'",
+  '    runs-on: x',
+  '  only-push:',
+  '    if: >-',
+  "      always() && github.event_name == 'push'",
+  '    runs-on: x',
+  '  tests:',
+  '    strategy:',
+  '      matrix:',
+  '        shard: [1, 2, 3, 4]',
+  '    runs-on: x',
+  '',
+].join('\n');
+assert.deepEqual(countWorkflowJobs(sample).counts, { pull_request: 6, push: 6 });
+assert.deepEqual(assertJobCap(sample), { pull_request: 6, push: 6 });
+assert.throws(
+  () => assertJobCap(sample.replace('[1, 2, 3, 4]', '[1, 2, 3, 4, 5, 6, 7, 8, 9]')),
+  /tests must expand to 4/,
+);
+assert.throws(
+  () =>
+    assertJobCap(
+      `${sample}  extra:\n    strategy:\n      matrix:\n        n: [1, 2, 3, 4, 5, 6, 7]\n`,
+    ),
+  /13 jobs on pull_request exceed the cap 12/,
+);
+assert.throws(
+  () => assertJobCap(`${sample}  q:\n    uses: ./.github/workflows/ci-tests.yml\n`),
+  /reusable-workflow test jobs are retired/,
+);
+
+// The real workflow: 11 jobs on a PR, 10 on a main push, no reusable test quarters.
 const workflow = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+assert.deepEqual(assertJobCap(workflow), { pull_request: 11, push: 10 });
+assert.deepEqual(
+  countWorkflowJobs(workflow).jobs.map((job) => job.id),
+  [
+    'prepare',
+    'review-reset',
+    'static',
+    'products',
+    'site',
+    'tests',
+    'ci-timings',
+    'quality',
+    'review-signal',
+  ],
+);
+assert.equal(existsSync(path.join(ROOT, '.github/workflows/ci-tests.yml')), false);
 const qualityNeeds = /^ {2}quality:\n(?: {4}.*\n)*? {4}needs:\n((?: {6}- .*\n)+)/m.exec(workflow);
 assert.ok(qualityNeeds, 'ci.yml quality gate must list needs');
-const needed = new Set(qualityNeeds[1].split('\n').map((line) => line.replace(/^ *- /, '').trim()));
-for (const job of qualitySkippableJobs(NONE, 'push')) {
-  assert.match(workflow, new RegExp(`^ {2}${job}:$`, 'm'), `ci.yml must define job ${job}`);
-  assert.ok(needed.has(job), `quality gate must need ${job}`);
+const needed = qualityNeeds[1].split('\n').map((line) => line.replace(/^ *- /, '').trim());
+assert.deepEqual(needed.filter(Boolean), ['prepare', 'static', 'products', 'site']);
+for (const k of [1, 2, 3, 4]) {
+  assert.match(
+    workflow,
+    new RegExp(`^ {6}test_${k}_run: \\$\\{\\{ steps\\.plan\\.outputs\\.test_${k}_run \\}\\}$`, 'm'),
+  );
 }
-for (let quarter = 1; quarter <= SHARD_PLAN.quarters; quarter += 1) {
-  assert.match(workflow, new RegExp(`^ {2}test-q${quarter}:$`, 'm'));
-  assert.match(workflow, new RegExp(`needs\\.prepare\\.outputs\\.test_q${quarter}\\b`));
+assert.match(workflow, /ciTestJob\.mjs --plan ci-plan\/test-plan\.json/);
+assert.match(workflow, /ciTimings\.mjs budget "\$record"/);
+assert.match(workflow, /name: timings-tests-\$\{\{ matrix\.shard \}\}/);
+assert.match(workflow, /runParallelChecks\.js static/);
+assert.match(workflow, /runParallelChecks\.js site/);
+assert.match(workflow, /^ {2}ci-timings:$/m);
+// Every work job reports its /proc/stat utilization.
+for (const job of ['prepare', 'static', 'products', 'site', '"tests (${{ matrix.shard }})"']) {
+  assert.ok(workflow.includes(`ciCpuMeter.mjs report ${job}`), `${job} reports CPU utilization`);
+}
+// The review signal keeps its stale-head guard and the red re-run revoke.
+assert.match(workflow, /Live head \$live differs from run head \$RUN_HEAD; no signal\./);
+assert.match(workflow, /Removed ready-for-review after red re-run of \$RUN_HEAD/);
+
+// Real inputs: every capture group maps to a capture file and the pool subjects exist.
+const realGroups = readCaptureGroups();
+assert.ok(Object.keys(realGroups).length >= 2);
+for (const subject of readPoolSubjects()) {
+  assert.ok(existsSync(path.join(ROOT, 'apps/cli/tests/integration', subject)), subject);
 }
 
-// Shards balance by the measured timing manifest only (hard cut: no hand weight tables),
-// emit their unit timings and fail on the straggler budget.
+// Runners weigh by the timing manifest only (hard cut: no hand weight tables).
 for (const runner of ['packages/engine-core/run.js', 'apps/cli/run.js']) {
   const source = readFileSync(path.join(ROOT, runner), 'utf8');
   assert.doesNotMatch(source, /TEST_WEIGHTS|cliTestWeight|testWeight\b/, `${runner} hand weights`);
   assert.match(source, /timingWeight\(/, `${runner} must weigh by the timing manifest`);
   assert.doesNotMatch(source, /Math\.min\(4,/, `${runner} pool must use every available CPU`);
+  assert.match(source, /ASHFOX_TEST_FILES/, `${runner} must select a planned job's files`);
 }
-// CLI test workers default to ASHFOX_JOBS=1; each parallel-pool subject owns its CLI shard.
+// CLI test workers default to ASHFOX_JOBS=1; each parallel-pool subject uses every CPU.
 const cliRunner = readFileSync(path.join(ROOT, 'apps/cli/run.js'), 'utf8');
 assert.match(cliRunner, /ASHFOX_JOBS: '1'/);
-const poolSubjects = /POOL_SUBJECT_TESTS = new Set\(\[([^\]]+)\]\)/.exec(cliRunner);
-assert.ok(poolSubjects, 'apps/cli/run.js must declare POOL_SUBJECT_TESTS');
-const subjects = [...poolSubjects[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
-for (const subject of subjects) {
+for (const subject of readPoolSubjects()) {
   const test = readFileSync(path.join(ROOT, 'apps/cli/tests/integration', subject), 'utf8');
   assert.match(test, /ASHFOX_JOBS = [A-Za-z_]+;?/, `${subject} sets ASHFOX_JOBS explicitly`);
-  // The CPU count lives in the subject itself or in the support module it takes PARALLEL_JOBS from.
   const cpuOwners = [test];
   if (!/os\.availableParallelism\(\)/.test(test)) {
     const owner = /import \{[^}]*\bPARALLEL_JOBS\b[^}]*\} from ['"](\.\/support\/[^'"]+)['"]/.exec(
@@ -147,58 +264,4 @@ for (const subject of subjects) {
     `${subject} uses every available CPU`,
   );
 }
-for (let shard = 1; shard <= SHARD_PLAN.cli; shard += 1) {
-  const listed = spawnSync(
-    process.execPath,
-    ['apps/cli/run.js', 'core', '--shard', `${shard}/${SHARD_PLAN.cli}`, '--list'],
-    { cwd: ROOT, encoding: 'utf8' },
-  );
-  assert.equal(listed.status, 0, listed.stderr);
-  const owned = JSON.parse(listed.stdout).filter((file) => subjects.includes(path.basename(file)));
-  assert.ok(owned.length <= 1, `CLI shard ${shard} nests pools: ${owned.join(', ')}`);
-}
-const shardWorkflow = readFileSync(path.join(ROOT, '.github/workflows/ci-tests.yml'), 'utf8');
-assert.match(shardWorkflow, /ciTimings\.mjs budget/);
-assert.match(shardWorkflow, /name: ci-timing-manifest/);
-assert.match(shardWorkflow, /name: timings-\$\{\{ matrix\.slot \}\}/);
-assert.match(workflow, /^ {2}ci-timings:$/m);
-
-// Capture groups map each shard to exactly one discovered capture file and cover every file.
-const captureAll = spawnSync(process.execPath, ['apps/cli/run.js', 'capture', '--list'], {
-  cwd: ROOT,
-  env: { ...process.env, ASHFOX_CAPTURE_GROUP: '' },
-  encoding: 'utf8',
-});
-assert.equal(captureAll.status, 0, captureAll.stderr);
-const captureFiles = JSON.parse(captureAll.stdout);
-assert.equal(captureFiles.length, 3);
-const captureCounts = new Map(captureFiles.map((file) => [file, 0]));
-for (const group of groups) {
-  const res = spawnSync(process.execPath, ['apps/cli/run.js', 'capture', '--list'], {
-    cwd: ROOT,
-    env: { ...process.env, ASHFOX_CAPTURE_GROUP: group },
-    encoding: 'utf8',
-  });
-  assert.equal(res.status, 0, res.stderr);
-  const selected = JSON.parse(res.stdout);
-  assert.equal(selected.length, 1, `capture group ${group} must select 1 file`);
-  assert.ok(
-    captureCounts.has(selected[0]),
-    `capture group ${group} selected unknown ${selected[0]}`,
-  );
-  captureCounts.set(selected[0], captureCounts.get(selected[0]) + 1);
-}
-for (const [file, count] of captureCounts) {
-  assert.ok(count >= 1, `capture file ${file} must be covered by at least one group`);
-  if (path.basename(file) !== 'capture.test.ts') {
-    assert.equal(count, 1, `standalone capture file ${file} must run in exactly one group`);
-  }
-}
-const badGroup = spawnSync(process.execPath, ['apps/cli/run.js', 'capture', '--list'], {
-  cwd: ROOT,
-  env: { ...process.env, ASHFOX_CAPTURE_GROUP: 'nonexistent-group' },
-  encoding: 'utf8',
-});
-assert.notEqual(badGroup.status, 0, 'unknown ASHFOX_CAPTURE_GROUP must fail closed');
-
-console.log('ci shard plan tests ok');
+console.log('ciShardPlan tests ok');

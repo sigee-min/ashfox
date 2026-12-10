@@ -206,6 +206,8 @@ const main = async () => {
   const options = {
     ...parseRunnerArgs(process.argv.slice(2)),
     label: 'engine-core tests',
+    listFile: process.env.ASHFOX_TEST_FILES || undefined,
+    repoRoot: path.resolve(__dirname, '..', '..'),
     weight,
   };
   const selected = selectTests(tests, options);
@@ -220,9 +222,11 @@ const main = async () => {
   if (options.jobs === 1) await runInProcess(selected);
   else await runParallelPool(selected, jobs, weight, recorder);
   recorder.write();
-  const shardTag = options.shard
-    ? ` (shard ${options.shard.index}/${options.shard.total}: ${selected.length} files, ${jobs} workers)`
-    : ` (${selected.length} files, ${jobs} workers)`;
+  const shardTag = options.listFile
+    ? ` (listed: ${selected.length} files, ${jobs} workers)`
+    : options.shard
+      ? ` (shard ${options.shard.index}/${options.shard.total}: ${selected.length} files, ${jobs} workers)`
+      : ` (${selected.length} files, ${jobs} workers)`;
   console.log(`engine-core tests ok${shardTag}`);
 };
 

@@ -8,7 +8,7 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const PRETTIER_BIN = require.resolve('prettier/bin/prettier.cjs');
 const TSC_BIN = require.resolve('typescript/bin/tsc');
 
-const GROUPS = Object.freeze({
+const BASE_GROUPS = Object.freeze({
   quality: [
     {
       name: 'prettier',
@@ -76,6 +76,11 @@ const GROUPS = Object.freeze({
       cmd: process.execPath,
       args: ['scripts/quality/ciTimings.test.mjs'],
     },
+    {
+      name: 'ciCpuMeter:test',
+      cmd: process.execPath,
+      args: ['scripts/quality/ciCpuMeter.test.mjs'],
+    },
     { name: 'zeroLegacy', cmd: process.execPath, args: ['scripts/quality/zeroLegacy.js'] },
     {
       name: 'zeroLegacy:test',
@@ -118,6 +123,49 @@ const GROUPS = Object.freeze({
   ],
 });
 
+const node = (name, script, extra = {}) => ({
+  name,
+  cmd: process.execPath,
+  args: [script],
+  ...extra,
+});
+
+/**
+ * The CI `static` job: every static gate in one pool. Tasks with `needs` wait for a real
+ * artifact dependency; `when` drops a task that does not apply to this event or diff.
+ */
+const STATIC = Object.freeze([
+  node('docs:build', 'scripts/docs/build.js', {
+    when: (env) => env.ASHFOX_DOCS_DELIVERY_HIT !== 'true',
+  }),
+  node('docs:test', 'scripts/docs/test.js', { needs: ['docs:build'] }),
+  ...BASE_GROUPS.deadcode,
+  ...BASE_GROUPS.quality,
+  node('audit', 'scripts/quality/audit.js'),
+  ...BASE_GROUPS.release,
+  node('test:skill', 'scripts/skill/test.js'),
+  node('pr-check', 'scripts/quality/prCheck.js', {
+    when: (env) => env.GITHUB_EVENT_NAME === 'pull_request',
+  }),
+  node('audio-core:test', 'packages/audio-core/run.js', {
+    when: (env) => env.ASHFOX_SOUND === 'true',
+  }),
+  node('release:sound', 'scripts/release/sound.js', { when: (env) => env.ASHFOX_SOUND === 'true' }),
+]);
+
+/** The CI `site` job's checks over the site build that ran before them in the same job. */
+const SITE = Object.freeze([
+  node('site:docs', 'apps/site/scripts/docs.test.mjs'),
+  node('site:locales', 'apps/site/scripts/locales.test.mjs'),
+  node('site:viewer', 'apps/site/scripts/viewer.test.mjs'),
+  node('site:studio', 'apps/site/scripts/studio.test.mjs'),
+  node('site:check', 'apps/site/scripts/check.mjs'),
+  node('public:build', 'scripts/public/build.js'),
+  node('public:test', 'scripts/public/test.js', { needs: ['public:build'] }),
+]);
+
+const GROUPS = Object.freeze({ ...BASE_GROUPS, static: STATIC, site: SITE });
+
 const runTask = (task) =>
   new Promise((resolve) => {
     const child = spawn(task.cmd, task.args, {
@@ -142,6 +190,59 @@ const runTask = (task) =>
     });
   });
 
+/**
+ * Runs one group in a single pool sized to the CPUs. A task starts once every task it
+ * `needs` passed; a failed dependency fails its dependents without running them.
+ */
+const runTasks = async (tasks, env = process.env) => {
+  const active = tasks.filter((task) => !task.when || task.when(env));
+  const dropped = new Set(tasks.filter((task) => !active.includes(task)).map((task) => task.name));
+  const known = new Set(tasks.map((task) => task.name));
+  for (const task of active) {
+    for (const need of task.needs ?? []) {
+      if (!known.has(need)) throw new Error(`${task.name} needs unknown task ${need}`);
+    }
+  }
+  const state = new Map([...dropped].map((name) => [name, 'passed']));
+  const results = [];
+  const pending = [...active];
+  const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
+  let running = 0;
+  await new Promise((resolve) => {
+    const pump = () => {
+      for (let i = 0; i < pending.length && running < cpus;) {
+        const task = pending[i];
+        const needs = (task.needs ?? []).map((need) => state.get(need));
+        if (needs.some((status) => status === 'failed')) {
+          pending.splice(i, 1);
+          state.set(task.name, 'failed');
+          results.push({ name: task.name, code: 1, stdout: '', stderr: 'dependency failed\n' });
+          continue;
+        }
+        if (needs.some((status) => status !== 'passed')) {
+          i += 1;
+          continue;
+        }
+        pending.splice(i, 1);
+        running += 1;
+        runTask(task).then((result) => {
+          running -= 1;
+          state.set(task.name, result.code === 0 ? 'passed' : 'failed');
+          results.push(result);
+          pump();
+        });
+      }
+      if (running > 0) return;
+      for (const task of pending.splice(0)) {
+        results.push({ name: task.name, code: 1, stdout: '', stderr: 'needs never passed\n' });
+      }
+      resolve();
+    };
+    pump();
+  });
+  return results;
+};
+
 const runGroup = async (groupName) => {
   const tasks = GROUPS[groupName];
   if (!tasks) {
@@ -149,18 +250,7 @@ const runGroup = async (groupName) => {
       `Unknown check group "${groupName}". Expected: ${Object.keys(GROUPS).join(', ')}`,
     );
   }
-  const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
-  const concurrency = Math.max(1, Math.min(tasks.length, cpus));
-  const results = new Array(tasks.length);
-  let cursor = 0;
-  const worker = async () => {
-    while (cursor < tasks.length) {
-      const index = cursor;
-      cursor += 1;
-      results[index] = await runTask(tasks[index]);
-    }
-  };
-  await Promise.all(Array.from({ length: concurrency }, worker));
+  const results = await runTasks(tasks);
   let failed = false;
   for (const res of results) {
     if (res.stdout) process.stdout.write(res.stdout);
@@ -187,4 +277,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = Object.freeze({ GROUPS });
+module.exports = Object.freeze({ GROUPS, runTasks });

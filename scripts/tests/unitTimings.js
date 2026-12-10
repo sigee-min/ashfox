@@ -8,9 +8,10 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 /**
  * Measured per-unit test durations (ms), refreshed from `main` push runs by the ci.yml
- * `ci-timings` job. It is the only shard-balancing input: runners pack units across
- * `--shard` slots by LPT over these durations, and a unit without an entry weighs the
- * suite median.
+ * `ci-timings` job. It is the only balancing input: `scripts/quality/ciShardPlan.mjs` packs
+ * CI units into the `tests (k)` jobs by LPT over these durations (an unmeasured unit fails
+ * the plan), and runners order their pool longest first; locally, a unit without an entry
+ * weighs the suite median.
  */
 const TIMING_MANIFEST = 'config/ci-test-timings.json';
 

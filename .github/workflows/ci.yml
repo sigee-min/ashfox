@@ -17,10 +17,13 @@ env:
   NODE_VERSION: '24.22.3'
   CI_ON_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
-# Required checks `quality` and `tests (1)`-`tests (4)` are aggregate gates over the jobs
-# below. The classifier, shard plan and CLI build run once in `prepare`; every other job
-# consumes `needs.prepare.outputs` and the `cli-dist` artifact. Caches are restored
-# read-only everywhere and saved by exactly one job per key, on push to main only.
+# #516 amendment: at most 12 jobs per run (11 on a PR: prepare, static, products, site,
+# quality, tests (1)-(4), review-reset, review-signal; ci-timings replaces the review jobs on a
+# main push). `scripts/quality/ciShardPlan.mjs` asserts the cap from this file. Required checks
+# are `quality` and `tests (1)`-`tests (4)`. The classifier, LPT test plan and CLI build run
+# once in `prepare`; every other job consumes its outputs and artifacts. Each work job runs
+# one CPU-sized pool and reports its /proc/stat utilization. Caches are restored read-only
+# everywhere and saved by exactly one job per key, on push to main only.
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -32,15 +35,10 @@ jobs:
       products: ${{ steps.detect.outputs.products }}
       site: ${{ steps.detect.outputs.site }}
       sound: ${{ steps.detect.outputs.sound }}
-      test_q1: ${{ steps.plan.outputs.test_q1 }}
-      test_q2: ${{ steps.plan.outputs.test_q2 }}
-      test_q3: ${{ steps.plan.outputs.test_q3 }}
-      test_q4: ${{ steps.plan.outputs.test_q4 }}
-      test_q1_run: ${{ steps.plan.outputs.test_q1_run }}
-      test_q2_run: ${{ steps.plan.outputs.test_q2_run }}
-      test_q3_run: ${{ steps.plan.outputs.test_q3_run }}
-      test_q4_run: ${{ steps.plan.outputs.test_q4_run }}
-      product_shards: ${{ steps.plan.outputs.product_shards }}
+      test_1_run: ${{ steps.plan.outputs.test_1_run }}
+      test_2_run: ${{ steps.plan.outputs.test_2_run }}
+      test_3_run: ${{ steps.plan.outputs.test_3_run }}
+      test_4_run: ${{ steps.plan.outputs.test_4_run }}
       quality_skippable: ${{ steps.plan.outputs.quality_skippable }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -57,6 +55,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           save-cache: 'true'
+      - run: node scripts/quality/ciCpuMeter.mjs start
       # Newest timing manifest the `ci-timings` job refreshed from a main push; on a cold
       # cache the checked-in manifest stands. Either way it is the planner's only input.
       - name: Restore timing manifest
@@ -66,18 +65,25 @@ jobs:
           key: ci-test-timings-${{ github.run_id }}
           restore-keys: |
             ci-test-timings-
-      - name: Plan shards and verify coverage
+      - name: Plan tests jobs, verify coverage and the job cap
         id: plan
         shell: bash
         run: |
           node scripts/quality/ciShardPlan.mjs \
             --event "${{ github.event_name }}" \
+            --plan-out ci-plan/test-plan.json \
             --flags "engine=${{ steps.detect.outputs.engine }},cli=${{ steps.detect.outputs.cli }},products=${{ steps.detect.outputs.products }},site=${{ steps.detect.outputs.site }},sound=${{ steps.detect.outputs.sound }}" \
             --github-output "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: ci-timing-manifest
           path: config/ci-test-timings.json
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ci-plan
+          path: ci-plan/test-plan.json
           if-no-files-found: error
           retention-days: 1
       - run: npm run build:cli
@@ -87,10 +93,13 @@ jobs:
           path: apps/cli/dist
           if-no-files-found: error
           retention-days: 1
+      - name: Report CPU utilization
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/ciCpuMeter.mjs report prepare
 
   # Attempt 1 of every non-edited lifecycle event clears `ready-for-review` before the gates
   # run. A re-run attempt (github.run_attempt > 1) of the same event keeps a label granted
-  # after that event, so a green re-run never removes and re-adds it; `review-revoke` drops it
+  # after that event, so a green re-run never removes and re-adds it; `review-signal` drops it
   # if the re-run turns red. A label older than the event (prior head, manual) is still reset.
   review-reset:
     if: >-
@@ -134,87 +143,17 @@ jobs:
             exit 1
           fi
 
-  test-q1:
-    needs: prepare
-    if: needs.prepare.outputs.test_q1_run == 'true'
-    uses: ./.github/workflows/ci-tests.yml
-    with:
-      matrix: ${{ needs.prepare.outputs.test_q1 }}
-      node-version: ${{ needs.prepare.outputs.node_version }}
-
-  test-q2:
-    needs: prepare
-    if: needs.prepare.outputs.test_q2_run == 'true'
-    uses: ./.github/workflows/ci-tests.yml
-    with:
-      matrix: ${{ needs.prepare.outputs.test_q2 }}
-      node-version: ${{ needs.prepare.outputs.node_version }}
-
-  test-q3:
-    needs: prepare
-    if: needs.prepare.outputs.test_q3_run == 'true'
-    uses: ./.github/workflows/ci-tests.yml
-    with:
-      matrix: ${{ needs.prepare.outputs.test_q3 }}
-      node-version: ${{ needs.prepare.outputs.node_version }}
-
-  test-q4:
-    needs: prepare
-    if: needs.prepare.outputs.test_q4_run == 'true'
-    uses: ./.github/workflows/ci-tests.yml
-    with:
-      matrix: ${{ needs.prepare.outputs.test_q4 }}
-      node-version: ${{ needs.prepare.outputs.node_version }}
-
+  # Every static gate in one job and one CPU-sized pool (`runParallelChecks.js static`):
+  # quality:check, deadcode and its fixture, audit, release:validate, test:skill, docs build
+  # then docs test, pr-check on PRs, and the sound release when the sound track is affected.
   static:
-    name: ${{ matrix.name }}
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: quality:check
-            run: npm run quality:check
-          - name: deadcode
-            run: node scripts/quality/runParallelChecks.js deadcode
-          - name: audit
-            run: node scripts/quality/audit.js
-          # release:validate minus its build:cli step; the CLI comes from prepare.
-          - name: release:validate
-            run: node scripts/quality/runParallelChecks.js release
-          - name: test:skill
-            run: npm run test:skill
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - uses: ./.github/actions/setup-workspace
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v8.0.1
-        with:
-          name: cli-dist
-          path: apps/cli/dist
-      - name: Run ${{ matrix.name }}
-        env:
-          ASHFOX_CLI_PREBUILT: '1'
-          ASHFOX_COMMIT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: ${{ matrix.run }}
-
-  docs:
-    name: docs ${{ matrix.part }}
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        # `node scripts/docs/test.js` with no `--part` runs all three; CI runs each on its own runner.
-        part: [starter, showcase, web-game]
-    steps:
-      - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -228,97 +167,31 @@ jobs:
         with:
           path: dist/docs-delivery
           key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
-      - name: Build docs delivery
-        if: steps.docs-delivery-cache.outputs.cache-hit != 'true'
+      - run: node scripts/quality/ciCpuMeter.mjs start
+      - name: Run static gates
         env:
           ASHFOX_CLI_PREBUILT: '1'
-        run: node scripts/docs/build.js
-      - name: Test docs delivery ${{ matrix.part }}
-        env:
-          ASHFOX_CLI_PREBUILT: '1'
-          PART: ${{ matrix.part }}
-        run: |
-          # The showcase check owns this runner, so it uses every CPU instead of sharing one.
-          if [ "$PART" = showcase ]; then export ASHFOX_JOBS="$(nproc)"; fi
-          node scripts/docs/test.js --part "$PART"
+          ASHFOX_COMMIT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          ASHFOX_DOCS_DELIVERY_HIT: ${{ steps.docs-delivery-cache.outputs.cache-hit }}
+          ASHFOX_SOUND: ${{ needs.prepare.outputs.sound }}
+        run: node scripts/quality/runParallelChecks.js static
+      - name: Report CPU utilization
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/ciCpuMeter.mjs report static
       - name: Save docs delivery outputs
-        # One saver per key: only the starter leg saves the shared docs delivery cache.
-        if: matrix.part == 'starter' && steps.docs-delivery-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
+        if: steps.docs-delivery-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: dist/docs-delivery
           key: ${{ steps.docs-delivery-cache.outputs.cache-primary-key }}
 
-  pr-check:
-    needs: prepare
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup-workspace
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Validate pull request
-        env:
-          ASHFOX_COMMIT_BASE: ${{ github.event.pull_request.base.sha }}
-        run: node scripts/quality/prCheck.js
-
-  sound:
-    needs: prepare
-    if: needs.prepare.outputs.sound == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-workspace
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v8.0.1
-        with:
-          name: cli-dist
-          path: apps/cli/dist
-      - name: Test audio core and sound release
-        env:
-          ASHFOX_CLI_PREBUILT: '1'
-        run: npm run test:audio-core && node scripts/release/sound.js
-
+  # Determinism runs first and alone because it shares the showcase cache, then the glTF
+  # validator gate fans out over every CPU in the same process (`products.js` with no flag).
   products:
-    name: products ${{ matrix.shard }}
     needs: prepare
     if: needs.prepare.outputs.products == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.prepare.outputs.product_shards) }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - id: workspace
-        uses: ./.github/actions/setup-workspace
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Restore showcase product oracle build
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache
-          # The disk-cache compiler fingerprint includes process.version, so the key carries the exact
-          # resolved Node; a major-only key restored entries that all miss on a newer runner Node.
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-
-            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
-      - name: Validate GLB shard ${{ matrix.shard }}
-        run: node scripts/quality/products.js --glb-shard ${{ matrix.shard }}
-
-  products-determinism:
-    needs: prepare
-    if: needs.prepare.outputs.products == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
       - id: workspace
@@ -336,12 +209,16 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-
             ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
-      - name: Test product oracle and check determinism
+      - run: node scripts/quality/ciCpuMeter.mjs start
+      - name: Test product oracle, check determinism, then validate every GLB
         env:
           # Audit observed 878 showcase oracle entries (~1118-1142 MiB) with 74 evictions under
           # the 1024 MiB default; raise the budget only on main-push seeding so PRs stay unchanged.
           ASHFOX_CACHE_BUDGET_MB: ${{ env.CI_ON_MAIN_PUSH == 'true' && '1536' || '' }}
-        run: node scripts/quality/products.test.js && node scripts/quality/products.js --determinism-only
+        run: node scripts/quality/products.test.js && node scripts/quality/products.js
+      - name: Report CPU utilization
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/ciCpuMeter.mjs report products
       - name: Save showcase product oracle build
         if: steps.oracle-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
         uses: actions/cache/save@v6.1.0
@@ -349,11 +226,12 @@ jobs:
           path: showcase/.ashfox-cache
           key: ${{ steps.oracle-cache.outputs.cache-primary-key }}
 
-  site-build:
+  # Site build, then every site check concurrently over that tree in one pool.
+  site:
     needs: prepare
     if: needs.prepare.outputs.site == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
       - id: workspace
@@ -387,23 +265,20 @@ jobs:
         with:
           path: dist/docs-delivery
           key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
+      - run: node scripts/quality/ciCpuMeter.mjs start
       - name: Build site
         env:
           ASHFOX_CLI_PREBUILT: '1'
           ASHFOX_USE_PREBUILT_LANDING: ${{ steps.landing-cache.outputs.cache-hit == 'true' && '1' || '0' }}
           ASHFOX_USE_PREBUILT_DOCS: '1'
         run: npm --workspace @ashfox/site run build
-      - uses: actions/upload-artifact@v7.0.1
-        with:
-          name: site-dist
-          path: |
-            apps/site/dist
-            dist/landing
-            dist/docs-delivery
-          if-no-files-found: error
-          # Site checks read dotfile sources such as showcase/.ashfoxworkspace from this tree.
-          include-hidden-files: true
-          retention-days: 1
+      - name: Run site checks
+        env:
+          ASHFOX_CLI_PREBUILT: '1'
+        run: node scripts/quality/runParallelChecks.js site
+      - name: Report CPU utilization
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/ciCpuMeter.mjs report site
       - name: Save landing build outputs
         if: steps.landing-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
         uses: actions/cache/save@v6.1.0
@@ -411,53 +286,87 @@ jobs:
           path: dist/landing
           key: ${{ steps.landing-cache.outputs.cache-primary-key }}
 
-  site-check:
-    name: site ${{ matrix.name }}
-    needs: [prepare, site-build]
-    if: needs.prepare.outputs.site == 'true'
+  # Required gates `tests (1)`-`tests (4)`: plain matrix jobs, each running the engine-core,
+  # CLI core and capture units the prepare plan LPT-packed into it. A job whose plan is empty
+  # (unaffected tracks) passes without running units; a failed prepare fails every gate.
+  tests:
+    needs: prepare
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: docs
-            run: node apps/site/scripts/docs.test.mjs
-          - name: locales
-            run: node apps/site/scripts/locales.test.mjs
-          - name: viewer
-            run: node apps/site/scripts/viewer.test.mjs
-          - name: studio
-            run: node apps/site/scripts/studio.test.mjs
-          - name: check
-            run: node apps/site/scripts/check.mjs
-          - name: public
-            run: node scripts/public/build.js && node scripts/public/test.js
+        shard: [1, 2, 3, 4]
+    env:
+      PLANNED: ${{ needs.prepare.outputs[format('test_{0}_run', matrix.shard)] }}
     steps:
+      - name: Require a successful plan
+        env:
+          PREPARE: ${{ needs.prepare.result }}
+        run: |
+          echo "prepare=$PREPARE planned=$PLANNED"
+          [ "$PREPARE" = success ]
       - uses: actions/checkout@v7.0.1
+        if: env.PLANNED == 'true'
       - uses: ./.github/actions/setup-workspace
+        if: env.PLANNED == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
+      # The timing manifest prepare planned with orders each pool longest-first.
       - uses: actions/download-artifact@v8.0.1
+        if: env.PLANNED == 'true'
+        with:
+          name: ci-timing-manifest
+          path: config
+      - uses: actions/download-artifact@v8.0.1
+        if: env.PLANNED == 'true'
+        with:
+          name: ci-plan
+          path: ci-plan
+      - uses: actions/download-artifact@v8.0.1
+        if: env.PLANNED == 'true'
         with:
           name: cli-dist
           path: apps/cli/dist
-      - uses: actions/download-artifact@v8.0.1
+      - name: Locate Chrome
+        if: env.PLANNED == 'true'
+        run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
+      - if: env.PLANNED == 'true'
+        run: node scripts/quality/ciCpuMeter.mjs start
+      - name: Run tests (${{ matrix.shard }}) units
+        if: env.PLANNED == 'true'
+        run: |
+          node scripts/quality/ciTestJob.mjs --plan ci-plan/test-plan.json \
+            --job ${{ matrix.shard }} --timings-dir "$RUNNER_TEMP/ashfox-timings"
+      - name: Report CPU utilization
+        if: ${{ !cancelled() && env.PLANNED == 'true' }}
+        run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ matrix.shard }})"
+      # Straggler rule (#516): any unit over 120 s fails this job and so its tests (k) gate.
+      - name: Enforce test unit budget
+        if: env.PLANNED == 'true'
+        run: |
+          for record in "$RUNNER_TEMP"/ashfox-timings/*.json; do
+            node scripts/quality/ciTimings.mjs budget "$record"
+          done
+      # Uploads even when a phase or the budget fails, so a red job still reports every
+      # unit's duration; a job whose tests failed before writing timings only warns.
+      - name: Upload unit timings
+        if: ${{ !cancelled() && env.PLANNED == 'true' }}
+        uses: actions/upload-artifact@v7.0.1
         with:
-          name: site-dist
-          path: .
-      - name: Run site ${{ matrix.name }}
-        env:
-          ASHFOX_CLI_PREBUILT: '1'
-        run: ${{ matrix.run }}
+          name: timings-tests-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ashfox-timings/*.json
+          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
+          retention-days: 14
 
-  # Refreshes the shard timing manifest from this main push's measured unit durations and
+  # Refreshes the test timing manifest from this main push's measured unit durations and
   # saves it as the newest `ci-test-timings-*` cache entry, which the next prepare restores.
   ci-timings:
     if: >-
       always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.prepare.result == 'success'
-    needs: [prepare, test-q1, test-q2, test-q3, test-q4]
+    needs: [prepare, tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -483,20 +392,15 @@ jobs:
           path: config/ci-test-timings.json
           key: ci-test-timings-${{ github.run_id }}
 
-  # Required aggregate gate. Fails on any failure or cancellation; `skipped` passes only for
-  # jobs the prepare plan marked skippable (unaffected track, or pr-check outside PRs).
+  # Required zero-checkout aggregate gate. Fails on any failure or cancellation; `skipped`
+  # passes only for jobs the prepare plan marked skippable (unaffected products or site track).
   quality:
     if: always()
     needs:
       - prepare
       - static
-      - docs
-      - pr-check
-      - sound
       - products
-      - products-determinism
-      - site-build
-      - site-check
+      - site
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -515,38 +419,21 @@ jobs:
                 | "\(.key)=\(.value.result)"]
             | if length > 0 then error("quality gate failed: " + join(", ")) else "quality gate ok" end'
 
-  # Required aggregate gates `tests (1)`-`tests (4)`: each covers exactly one test quarter.
-  tests:
-    if: always()
-    needs: [prepare, test-q1, test-q2, test-q3, test-q4]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    steps:
-      - name: Aggregate test quarter ${{ matrix.shard }}
-        env:
-          PREPARE: ${{ needs.prepare.result }}
-          RESULT: ${{ needs[format('test-q{0}', matrix.shard)].result }}
-          PLANNED: ${{ needs.prepare.outputs[format('test_q{0}_run', matrix.shard)] }}
-        run: |
-          echo "prepare=$PREPARE quarter=$RESULT planned=$PLANNED"
-          [ "$PREPARE" = success ] || exit 1
-          [ "$RESULT" = success ] && exit 0
-          [ "$RESULT" = skipped ] && [ "$PLANNED" = false ] && exit 0
-          exit 1
-
   # Owner addendum (#516): once every required gate is green on the live head of a same-repo
   # sigee-min PR, ready the draft and add `ready-for-review` if it is absent.
+  #
+  # Red re-run protection, folded into this job to keep the run within the 12-job cap: attempt
+  # 1 already reset the label, but a re-run attempt keeps a label granted to this head, so a
+  # failed re-run of a non-edited event removes it here.
   review-signal:
     if: >-
       always() && github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login == 'sigee-min' &&
-      needs.quality.result == 'success' && needs.tests.result == 'success' &&
-      (needs.review-reset.result == 'success' || needs.review-reset.result == 'skipped')
+      ((needs.quality.result == 'success' && needs.tests.result == 'success' &&
+        (needs.review-reset.result == 'success' || needs.review-reset.result == 'skipped')) ||
+       (github.event.action != 'edited' && github.run_attempt != '1' &&
+        (needs.quality.result == 'failure' || needs.tests.result == 'failure')))
     needs: [review-reset, quality, tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -557,6 +444,9 @@ jobs:
       pull-requests: write
     steps:
       - name: Signal green head
+        if: >-
+          needs.quality.result == 'success' && needs.tests.result == 'success' &&
+          (needs.review-reset.result == 'success' || needs.review-reset.result == 'skipped')
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -596,24 +486,10 @@ jobs:
             gh api -X POST "repos/$REPO/issues/$PR/labels" -f 'labels[]=ready-for-review' > /dev/null
             echo "Added ready-for-review for $RUN_HEAD"
           fi
-
-  # Red re-run protection: attempt 1 already reset the label, but a re-run attempt keeps a
-  # label granted to this head, so a failed re-run of a non-edited event removes it here.
-  review-revoke:
-    if: >-
-      always() && github.event_name == 'pull_request' && github.event.action != 'edited' &&
-      github.run_attempt != '1' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login == 'sigee-min' &&
-      (needs.quality.result == 'failure' || needs.tests.result == 'failure')
-    needs: [quality, tests]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
       - name: Revoke ready-for-review after a red re-run
+        if: >-
+          github.event.action != 'edited' && github.run_attempt != '1' &&
+          (needs.quality.result == 'failure' || needs.tests.result == 'failure')
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
