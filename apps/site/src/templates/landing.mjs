@@ -1,5 +1,6 @@
 import { escapeHtml } from '@ashfox/internal-contracts';
 import { readFileSync } from 'node:fs';
+import { formatThumbAttrs } from '../../../../scripts/landing/viewer/thumbSpec.js';
 import { defaultLocale, localeRegistry } from '../locales.mjs';
 import { siteMessages } from '../messages.mjs';
 import { highlightAshfox } from '../studio/highlight.js';
@@ -64,13 +65,7 @@ const renderSpriteGallery = (t, item, byId) => {
 
 // Posters render client-side from the compiled output, so scenes not holding the live view still
 // show the real asset.
-const posterThumbAttrs = (entry) => {
-  const peak =
-    entry.peakTimeSec !== undefined
-      ? ` data-thumb-peak="${escapeHtml(String(entry.peakTimeSec))}"`
-      : '';
-  return ` data-thumb-src="${escapeHtml(entry.outputHref)}" data-thumb-domain="${escapeHtml(entry.domain)}"${peak}`;
-};
+const posterThumbAttrs = (entry) => formatThumbAttrs(entry, escapeHtml);
 
 const renderOutput = (ctx, item, entry) => {
   const { t, assets, byId } = ctx;

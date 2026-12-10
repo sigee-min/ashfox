@@ -25,6 +25,7 @@ import {
 } from '../../../packages/render-core/src/viewportEnvironment.ts';
 import { loadWorldFromManifestUrl } from '../../../packages/render-core/src/worldLoader.ts';
 import { disposeObjectResources } from './scene.js';
+import { normalizeThumbSpec, parseThumbSpec, thumbSpecKey } from './thumbSpec.js';
 
 const THUMB_WIDTH = 640;
 const THUMB_HEIGHT = 480;
@@ -208,23 +209,44 @@ const renderWorldAsset = async (ctx, spec, asDataUrl) => {
   }
 };
 
-const readImgSpec = (img) => {
-  const src = img.dataset.thumbSrc;
-  if (!src) return null;
-  const peakRaw = img.dataset.thumbPeak;
-  const peakTimeSec = peakRaw !== undefined && peakRaw !== '' ? Number(peakRaw) : undefined;
-  return {
-    src,
-    domain: img.dataset.thumbDomain || 'model',
-    peakTimeSec: Number.isFinite(peakTimeSec) ? peakTimeSec : undefined,
-  };
-};
-
 const needsClientRender = (img) => {
   if (!img?.dataset?.thumbSrc) return false;
   if (img.dataset.thumbReady === 'true') return false;
   const current = img.getAttribute('src') || '';
   return !/\.png(?:\?|$)/iu.test(current);
+};
+
+const applyUrlToTargets = (targetsByKey, key, url) => {
+  const imgs = targetsByKey.get(key);
+  if (!imgs) return;
+  for (const img of imgs) {
+    if (img.isConnected) applyThumbUrl(img, url);
+  }
+  targetsByKey.delete(key);
+};
+
+const hasVisibleTarget = (targetsByKey, key) => {
+  const imgs = targetsByKey.get(key);
+  if (!imgs) return false;
+  for (const img of imgs) {
+    if (img.isConnected && !img.closest('[hidden]')) return true;
+  }
+  return false;
+};
+
+const yieldMainThread = () =>
+  typeof setTimeout === 'function' ? new Promise((r) => setTimeout(r, 0)) : Promise.resolve();
+
+const runThumbJob = async (getCtx, job) => {
+  const ctx = getCtx();
+  if (!ctx) return null;
+  try {
+    return job.spec.domain === 'world'
+      ? await renderWorldAsset(ctx, job.spec, job.asDataUrl)
+      : await renderGlbAsset(ctx, job.spec, job.asDataUrl);
+  } catch {
+    return null;
+  }
 };
 
 export const createThumbnailController = () => {
@@ -236,28 +258,6 @@ export const createThumbnailController = () => {
   let running = false;
   let observer = null;
 
-  const applyUrlToTargets = (key, url) => {
-    const imgs = targetsByKey.get(key);
-    if (!imgs) return;
-    for (const img of imgs) {
-      if (!img.isConnected) continue;
-      applyThumbUrl(img, url);
-    }
-    targetsByKey.delete(key);
-  };
-
-  const hasVisibleTarget = (key) => {
-    const imgs = targetsByKey.get(key);
-    if (!imgs) return false;
-    for (const img of imgs) {
-      if (img.isConnected && !img.closest('[hidden]')) return true;
-    }
-    return false;
-  };
-
-  const yieldMainThread = () =>
-    typeof setTimeout === 'function' ? new Promise((r) => setTimeout(r, 0)) : Promise.resolve();
-
   const pumpQueue = async () => {
     if (running) return;
     running = true;
@@ -265,30 +265,17 @@ export const createThumbnailController = () => {
       let head = 0;
       while (head < queue.length) {
         const job = queue[head++];
-        if (!job.asDataUrl && !hasVisibleTarget(job.spec.src)) {
-          targetsByKey.delete(job.spec.src);
-          inflight.delete(job.spec.src);
+        if (!job.asDataUrl && !hasVisibleTarget(targetsByKey, job.key)) {
+          targetsByKey.delete(job.key);
+          inflight.delete(job.key);
           job.resolve(null);
           continue;
         }
-        const ctx = getCtx();
-        if (!ctx) {
-          job.resolve(null);
-          continue;
-        }
-        try {
-          const url =
-            job.spec.domain === 'world'
-              ? await renderWorldAsset(ctx, job.spec, job.asDataUrl)
-              : await renderGlbAsset(ctx, job.spec, job.asDataUrl);
-          if (url && !job.asDataUrl) cache.set(job.spec.src, url);
-          if (url) applyUrlToTargets(job.spec.src, url);
-          job.resolve(url);
-        } catch {
-          job.resolve(null);
-        } finally {
-          inflight.delete(job.spec.src);
-        }
+        const url = await runThumbJob(getCtx, job);
+        if (url && !job.asDataUrl) cache.set(job.key, url);
+        if (url) applyUrlToTargets(targetsByKey, job.key, url);
+        inflight.delete(job.key);
+        job.resolve(url);
         if (head < queue.length) await yieldMainThread();
       }
       queue.length = 0;
@@ -298,29 +285,32 @@ export const createThumbnailController = () => {
   };
 
   const render = (spec, { asDataUrl = false } = {}) => {
-    if (!spec?.src) return Promise.resolve(null);
-    if (!asDataUrl && cache.has(spec.src)) return Promise.resolve(cache.get(spec.src));
-    if (!asDataUrl && inflight.has(spec.src)) return inflight.get(spec.src);
+    const normalized = normalizeThumbSpec(spec);
+    if (!normalized) return Promise.resolve(null);
+    const key = thumbSpecKey(normalized);
+    if (!asDataUrl && cache.has(key)) return Promise.resolve(cache.get(key));
+    if (!asDataUrl && inflight.has(key)) return inflight.get(key);
     const promise = new Promise((resolve) => {
-      queue.push({ spec, asDataUrl, resolve });
+      queue.push({ key, spec: normalized, asDataUrl, resolve });
       void pumpQueue();
     });
-    if (!asDataUrl) inflight.set(spec.src, promise);
+    if (!asDataUrl) inflight.set(key, promise);
     return promise;
   };
 
   const scheduleImg = (img) => {
-    const spec = readImgSpec(img);
+    const spec = parseThumbSpec(img?.dataset);
     if (!spec) return;
-    const cached = cache.get(spec.src);
+    const key = thumbSpecKey(spec);
+    const cached = cache.get(key);
     if (cached) {
       applyThumbUrl(img, cached);
       return;
     }
-    let set = targetsByKey.get(spec.src);
+    let set = targetsByKey.get(key);
     if (!set) {
       set = new Set();
-      targetsByKey.set(spec.src, set);
+      targetsByKey.set(key, set);
     }
     set.add(img);
     void render(spec);
@@ -348,7 +338,8 @@ export const createThumbnailController = () => {
     const io = ensureObserver();
     for (const img of root.querySelectorAll('img[data-thumb-src]')) {
       if (!needsClientRender(img)) continue;
-      if (cache.has(img.dataset.thumbSrc)) {
+      const spec = parseThumbSpec(img.dataset);
+      if (spec && cache.has(thumbSpecKey(spec))) {
         scheduleImg(img);
         continue;
       }
