@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
+import { WORLD_ATMO_TUNING } from '../../../../library/sdk/spec/atmo';
 import {
   type AshfoxWorldNightLight,
   createAshfoxWorldAtmosphere,
@@ -204,6 +205,7 @@ const testThreeLightBudget = (): void => {
     shadow: true,
     flicker: 0.07,
   });
+  const lantern = { ...fixture(51), flicker: 0 };
   const lighting = createWorldLighting(
     root,
     {
@@ -211,7 +213,7 @@ const testThreeLightBudget = (): void => {
       timeStages: [],
       weatherPresets: [],
       interiorLights: Array.from({ length: 12 }, (_, i) => fixture(i + 1)),
-      nightLights: [fixture(51)],
+      nightLights: [lantern],
     },
     { maxLights: 8 },
   );
@@ -242,7 +244,14 @@ const testThreeLightBudget = (): void => {
   lighting.update(camera, 1);
   const outdoor = points().filter((point) => point.position.x === 51);
   assert.equal(outdoor.length, 1, 'the outdoor lantern wakes at night');
-  assert.ok(outdoor[0]!.intensity > 30);
+  // The rural night grade intentionally reduces outdoor power; settle without flicker
+  // to check the canonical intensity exactly instead of keeping the old brightness floor.
+  lighting.update(camera, 10);
+  const tuning = WORLD_ATMO_TUNING;
+  assert.equal(
+    outdoor[0]!.intensity,
+    lantern.intensity * tuning.outdoorLightGain * tuning.outdoorNightLevel,
+  );
   assert.ok(outdoor[0]!.decay < 1.6, 'night lanterns use soft wide decay for warm facade wash');
   assert.ok(outdoor[0]!.distance > 20, 'outdoor night lights expand fill radius smoothly');
   assert.equal(window.material.emissive.r, 0.85);
