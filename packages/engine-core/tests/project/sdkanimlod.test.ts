@@ -4,6 +4,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
+import { gameWireFixture } from '../support/gamewire';
 
 // Regression checks for distance-based animation LOD throttling in the web runtime SDK.
 
@@ -60,7 +61,11 @@ const runAnimLodChecks = async (): Promise<void> => {
 
   const loader = { setMeshoptDecoder: () => loader, loadAsync: async () => makeTemplate() };
   const scene = new THREE.Scene();
-  const runtime = createAshfoxRuntime({ scene, manifest: MANIFEST, loader });
+  const runtime = createAshfoxRuntime({
+    scene,
+    manifest: gameWireFixture(MANIFEST.assets),
+    loader,
+  });
 
   const tiers = [
     { name: 'lod0', pos: [5, 0, 0], expectedUpdates: 60 },
@@ -166,7 +171,11 @@ const verifyPosedLodHold = async (
     return { scene, animations: clips };
   };
   const loader = { setMeshoptDecoder: () => loader, loadAsync: async () => makeTemplate() };
-  const runtime = createAshfoxRuntime({ scene: new THREE.Scene(), manifest: MANIFEST, loader });
+  const runtime = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifest: gameWireFixture(MANIFEST.assets),
+    loader,
+  });
   try {
     const actor = await runtime.spawn('mob.knight');
     const levels = actor.lod?.levels ?? [];
@@ -213,12 +222,10 @@ const verifyLateTemplateDisposal = async (
   clip.userData = { ashfoxCues: [{ kind: 'vfx', time: 0.05, name: 'vfx.late' }] };
   const runtime = createAshfoxRuntime({
     scene: new THREE.Scene(),
-    manifest: {
-      assets: [
-        { id: 'mob.late', kind: 'model', model: 'm.glb' },
-        { id: 'vfx.late', kind: 'vfx', model: 'v.glb', loop: 'once', durationSeconds: 0.5 },
-      ],
-    },
+    manifest: gameWireFixture([
+      { id: 'mob.late', kind: 'model', model: 'm.glb' },
+      { id: 'vfx.late', kind: 'vfx', model: 'v.glb', loop: 'once', durationSeconds: 0.5 },
+    ]),
     loader: {
       loadAsync: (url: string) =>
         url.includes('v.glb')

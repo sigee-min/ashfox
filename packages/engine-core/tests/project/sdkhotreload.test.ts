@@ -4,6 +4,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
+import { gameWireFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -148,7 +149,7 @@ const run = async (): Promise<void> => {
     }
     if (url.endsWith('/assets.json')) {
       manifestFetches += 1;
-      return new Response(JSON.stringify(MANIFEST), { status: 200 });
+      return new Response(JSON.stringify(gameWireFixture(MANIFEST.assets)), { status: 200 });
     }
     if (url.endsWith('/ping.wav')) {
       return new Response(new Uint8Array(8), { status: 200 });
@@ -184,7 +185,7 @@ const run = async (): Promise<void> => {
   const runtime = sdk.createAshfoxRuntime({
     scene: new THREE.Scene(),
     manifestUrl: 'http://127.0.0.1:4173/dist/game/assets.json',
-    manifest: MANIFEST,
+    manifest: gameWireFixture(MANIFEST.assets),
     loader,
     fetchFn,
     audioListener: audio.listener,
@@ -286,7 +287,7 @@ const run = async (): Promise<void> => {
   const deferredRuntime = sdk.createAshfoxRuntime({
     scene: new THREE.Scene(),
     manifestUrl: 'http://127.0.0.1:4173/dist/game/assets.json',
-    manifest: MANIFEST,
+    manifest: gameWireFixture(MANIFEST.assets),
     loader: {
       loadAsync: () =>
         new Promise((resolve) => {
@@ -321,7 +322,7 @@ const run = async (): Promise<void> => {
   const cachedRuntime = sdk.createAshfoxRuntime({
     scene: new THREE.Scene(),
     manifestUrl: 'http://127.0.0.1:4173/dist/game/assets.json',
-    manifest: MANIFEST,
+    manifest: gameWireFixture(MANIFEST.assets),
     loader: {
       loadAsync: async () => {
         const g = new THREE.BoxGeometry();

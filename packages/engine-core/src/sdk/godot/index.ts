@@ -12,7 +12,7 @@ import {
   buildGodotTerrainArrDefines,
   buildGodotWaterDefines,
 } from './tuning';
-import { buildGodotWorldWire } from './worldWire';
+import { buildGodotWire } from './worldWire';
 import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
 
 const extractCrowdBase = (source: string): string =>
@@ -72,7 +72,7 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
       .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
       .replace('# @ashfox:world-batch', worldBatch),
     '# @ashfox:world-wire',
-    buildGodotWorldWire(major),
+    buildGodotWire(major),
     'ashfox_runtime.gd',
   );
   const hookSuffix = hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '';

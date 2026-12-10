@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const tests = [
   'docs.test.mjs',
+  'docsRender.test.mjs',
   'locales.test.mjs',
   'viewer.test.mjs',
   'studio.test.mjs',

@@ -259,10 +259,10 @@ const checkEngineDataContracts = (packDir: string, sdkDir: string, manifest: any
   }
   const gd = fs.readFileSync(path.join(sdkDir, 'ashfox_runtime.gd'), 'utf8');
   for (const [, key] of gd.matchAll(/manifest\.get\("(\w+)"/g)) {
-    if (key === 'assets') continue;
     assert.ok(key! in world, `Godot reads world key "${key}" absent from .world.json`);
   }
-  assert.match(gd, /manifest\.get\("assets"/);
+  assert.match(gd, /AshfoxGameWire\.manifest_error\(parsed\)/, 'Godot validates assets.json');
+  assert.match(gd, /for entry in manifest\["assets"\]:/);
 };
 
 const main = async (): Promise<void> => {

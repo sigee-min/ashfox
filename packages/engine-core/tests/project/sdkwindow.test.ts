@@ -81,7 +81,6 @@ const testStreamedWindows = async () => {
   const camera = new THREE.PerspectiveCamera();
   const runtime = createAshfoxRuntime({
     scene,
-    manifest: { assets: [] },
     loader: { loadAsync: await fixtureLoader() },
   });
   try {

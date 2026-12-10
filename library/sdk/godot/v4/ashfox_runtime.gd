@@ -36,16 +36,20 @@ var _sse_streaming: bool = false
 var _hot_reload_in_flight: bool = false
 var _disposed: bool = false
 
+## Loads `assets.json` through the canonical game asset wire schema; an invalid manifest is
+## reported with push_error, leaves the loaded manifest untouched and returns {}.
 func load_manifest(path: String) -> Dictionary:
-	var text := FileAccess.get_file_as_string(path)
-	var parsed = JSON.parse_string(text)
-	if typeof(parsed) == TYPE_DICTIONARY:
-		manifest = parsed
-		_manifest_dir = path.get_base_dir()
-		_vfx_blend_applied.clear()
-		_assets_by_id.clear()
-		for entry in manifest.get("assets", []):
-			_assets_by_id[entry.get("id", "")] = entry
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var wire_error := AshfoxGameWire.manifest_error(parsed)
+	if wire_error != "":
+		push_error("Game asset manifest: " + wire_error)
+		return {}
+	manifest = parsed
+	_manifest_dir = path.get_base_dir()
+	_vfx_blend_applied.clear()
+	_assets_by_id.clear()
+	for entry in manifest["assets"]:
+		_assets_by_id[entry["id"]] = entry
 	return manifest
 
 func load_json_doc(path: String) -> Dictionary:
