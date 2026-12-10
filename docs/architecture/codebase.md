@@ -272,6 +272,11 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   The `.world.json` wire schema, fail-closed `readWorldManifest` validator and little-endian `decodeWorldHeightBin` live in
   `library/sdk/spec/worldManifest.ts`. Engine-core re-exports them from `export/targets/gltf/world/worldManifest.ts` and `exports/worldSdk`, the Three.js SDK inlines the module, and
   the Godot and Unity generators (`sdk/{godot,unity}/worldWire.ts`) project its rule tables into `AshfoxWorldWire`. Render-core, the site build and every SDK loader validate through it.
+  The same module owns `WORLD_TIME_STAGES` (the one `dawn, noon, golden_hour, night` id/order list used by the compiler life loops, preview `stage`, the CLI,
+  render-core and every SDK; Godot and Unity receive it as a projected `TIME_STAGES` table that checks `worldState` stage ids) and `worldChunkFile`,
+  the single `chunks/c_<cx>_<cz>.*` sidecar path authority shared by the exporter, render-core and the Three.js SDK.
+- **Bundle receipt contract**: `packages/asset-build/src/bundle/receipt.ts` owns the `catalog.json`, `receipt.json`, `current.json` and output
+  `owner.json` envelopes and the `ashfox-bundle:1` digest domain (`bundleHashOf`); the bundle compiler, publisher and verifier read only these constants.
 - **Game asset manifest & sprite atlas wire**: the closed `assets.json` (`ashfox-game-assets`) schema and fail-closed
   `readGameAssetsManifest` live in `library/sdk/spec/gameManifest.ts`; the `sprites/atlas.json` (`ashfox-sprite-atlas`)
   envelope and `readSpriteAtlas` live in `library/sdk/spec/spriteAtlas.ts`. Both build on the shared rule engine

@@ -1,11 +1,9 @@
 import type { Vec3 } from '../../../model/identity';
 import type { AcousticSpace } from '../../../project/structure/contract';
-
-export const WORLD_LIFE_STAGES = ['dawn', 'noon', 'golden_hour', 'night'] as const;
-export type WorldLifeStage = (typeof WORLD_LIFE_STAGES)[number];
+import type { WorldTimeStage } from '../../../../../../library/sdk/spec/worldManifest';
 
 /** Strength from 0 to 1 at each time stage. */
-export type WorldStageLevels = Readonly<Record<WorldLifeStage, number>>;
+export type WorldStageLevels = Readonly<Record<WorldTimeStage, number>>;
 
 /** A plume rising from a burning fire, at the mouth of its chimney or over an open hearth. */
 export interface WorldSmokeEmitter {
@@ -82,7 +80,7 @@ export interface WorldLifeStop {
 
 /** A closed walk: the last point is the first one again, and every step between is walkable. */
 export interface WorldLifeLoop {
-  readonly stages: readonly WorldLifeStage[];
+  readonly stages: readonly WorldTimeStage[];
   readonly points: readonly Vec3[];
   readonly stops: readonly WorldLifeStop[];
 }
@@ -115,7 +113,7 @@ export interface WorldBirdFlock {
   readonly center: Vec3;
   readonly radius: number;
   readonly count: number;
-  readonly stages: readonly WorldLifeStage[];
+  readonly stages: readonly WorldTimeStage[];
 }
 
 export type WorldVehicleKind = 'sedan' | 'taxi' | 'van';
@@ -129,7 +127,7 @@ export interface WorldVehicleLoop {
   readonly speedMps: number;
   readonly points: readonly Vec3[];
   readonly closed: boolean;
-  readonly stages: readonly WorldLifeStage[];
+  readonly stages: readonly WorldTimeStage[];
 }
 
 export interface WorldLifeState {

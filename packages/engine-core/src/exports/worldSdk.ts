@@ -5,11 +5,14 @@ export { WORLD_GRADE_SHADER_SPEC } from '../../../../library/sdk/spec/atmo';
 
 export {
   WORLD_MANIFEST_SCHEMA_VERSION,
+  WORLD_TIME_STAGES,
   decodeWorldHeightBin,
   readWorldManifest,
+  worldChunkFile,
   type WorldHeightBinFormat,
   type WorldHeightField,
   type WorldManifestWire,
+  type WorldTimeStage,
 } from '../export/targets/gltf/world/worldManifest';
 
 export {

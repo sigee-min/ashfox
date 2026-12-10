@@ -10,6 +10,7 @@ import {
   type LifeVector,
 } from './worldLifeCast';
 import { LifeVehicles, type AshfoxWorldVehicleLoop } from './worldVehicles';
+import { WORLD_TIME_STAGES } from '../../spec/worldManifest';
 
 type LifeLevels = Readonly<Record<string, number>>;
 
@@ -63,7 +64,6 @@ export interface AshfoxWorldLifeController {
   dispose(): void;
 }
 
-const LIFE_STAGES = ['dawn', 'noon', 'golden_hour', 'night'];
 const LIFE_DAYLIGHT = [
   [0.95, 0.8, 0.72],
   [1, 1, 1],
@@ -238,7 +238,7 @@ function createLifeSmoke(
       const seed = lifeHash(e.id, i);
       origin.push(...e.position);
       puff.push((i + seed * 0.6) / puffs, seed, e.radius, e.kind === 'forge' ? 1 : 0);
-      for (const stage of LIFE_STAGES) levels.push(e.levels[stage] ?? 0);
+      for (const stage of WORLD_TIME_STAGES) levels.push(e.levels[stage] ?? 0);
     }
   }
   const quad = new THREE.PlaneGeometry(2, 2);
@@ -278,7 +278,7 @@ function createLifeBirds(
       origin.push(...f.center);
       orbit.push(reach, lifeWholeTurns((direction * (3.2 + b)) / reach), c * LIFE_TAU, b * 5);
       beat.push(lifeWholeTurns(9 + a * 4), lifeWholeTurns(0.35 + c * 0.3));
-      for (const stage of LIFE_STAGES) levels.push(f.stages.includes(stage) ? 1 : 0);
+      for (const stage of WORLD_TIME_STAGES) levels.push(f.stages.includes(stage) ? 1 : 0);
     }
   }
   const bird = new THREE.BufferGeometry();
@@ -317,8 +317,8 @@ function easeLifeUniforms(
   let r = 0;
   let g = 0;
   let b = 0;
-  for (let i = 0; i < LIFE_STAGES.length; i += 1) {
-    const target = LIFE_STAGES[i] === timeStage ? 1 : 0;
+  for (let i = 0; i < WORLD_TIME_STAGES.length; i += 1) {
+    const target = WORLD_TIME_STAGES[i] === timeStage ? 1 : 0;
     const level = stage.value.getComponent(i);
     const next = level + (target - level) * stageBlend;
     stage.value.setComponent(i, next);

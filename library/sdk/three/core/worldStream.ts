@@ -10,7 +10,11 @@ import {
   initPartTextures,
   unbindChunkWaterMeshes,
 } from './worldFlora';
-import { decodeWorldHeightBin, type WorldHeightField } from '../../spec/worldManifest';
+import {
+  decodeWorldHeightBin,
+  worldChunkFile,
+  type WorldHeightField,
+} from '../../spec/worldManifest';
 import { buildChunkLodGroup, fetchOptBytes, updateChunkLodByBounds } from './worldQuery';
 import { decodeAshfoxSubSpans } from './worldSubQuery';
 import type {
@@ -226,7 +230,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     if (pendingHit) return pendingHit;
     const meta = manifest.chunks.find((c) => c.cx === cx && c.cz === cz);
     if (!meta) return Promise.resolve(undefined);
-    const glbUrl = resolveRelUrl(`chunks/c_${cx}_${cz}.glb`, worldBaseUrl);
+    const glbUrl = resolveRelUrl(worldChunkFile(cx, cz, 'glb'), worldBaseUrl);
     const pending = new Promise<AshfoxWorldChunkHandle | undefined>((resolve, reject) => {
       enqueueDecode(
         key,
@@ -244,12 +248,12 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
               return t;
             });
             const navPromise = deps.streamSidecars
-              ? fetchOptBytes(fetchFn, resolveRelUrl(`chunks/c_${cx}_${cz}.nav.bin`, worldBaseUrl))
+              ? fetchOptBytes(fetchFn, resolveRelUrl(worldChunkFile(cx, cz, 'nav'), worldBaseUrl))
               : Promise.resolve(undefined);
             const hPromise = deps.streamSidecars
               ? fetchOptBytes(
                   fetchFn,
-                  resolveRelUrl(`chunks/c_${cx}_${cz}.height.bin`, worldBaseUrl),
+                  resolveRelUrl(worldChunkFile(cx, cz, 'height'), worldBaseUrl),
                 )
               : Promise.resolve(undefined);
             const subPromise =

@@ -6,6 +6,10 @@ import { SourceFailureError, sourceLocation } from '../source/failure';
 import { keySourceSpan, noteSourceSpan } from '../source/spans';
 import { formatDidYouMean } from '../source/suggest';
 import { validateModelBuildPreview } from './buildPreview';
+import {
+  WORLD_TIME_STAGES,
+  type WorldTimeStage,
+} from '../../../../../library/sdk/spec/worldManifest';
 
 export type DeclaredAssetKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 
@@ -32,8 +36,7 @@ export interface DeclaredPreviewSpec {
   readonly textures?: boolean;
   readonly texture?: string;
   readonly scale?: number;
-  readonly stage?:
-    'final' | 'silhouette' | 'shade' | 'grain' | 'dawn' | 'noon' | 'golden_hour' | 'night';
+  readonly stage?: 'final' | 'silhouette' | 'shade' | 'grain' | WorldTimeStage;
   readonly variant?: string;
   readonly cutaway?: number;
   readonly position?: readonly [number, number, number];
@@ -51,7 +54,6 @@ export interface RawDeclaredPreview {
 }
 
 const SPRITE_PREVIEW_STAGES = ['final', 'silhouette', 'shade', 'grain'] as const;
-const WORLD_PREVIEW_STAGES = ['dawn', 'noon', 'golden_hour', 'night'] as const;
 
 const PREVIEW_ENUMS = {
   kind: ['still', 'gif'],
@@ -269,7 +271,7 @@ const validateStageValue = (
     return val;
   }
   if (kind === 'world') {
-    if (typeof val !== 'string' || !(WORLD_PREVIEW_STAGES as readonly string[]).includes(val)) {
+    if (typeof val !== 'string' || !(WORLD_TIME_STAGES as readonly string[]).includes(val)) {
       failDecl(file, `Invalid stage "${String(val)}"`, span);
     }
     return val;

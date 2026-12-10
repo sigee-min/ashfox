@@ -8,7 +8,8 @@ import {
   isPointInPlacement,
   placementLocalOffset,
 } from '../../src/compiler/world/footprint';
-import { WORLD_LIFE_STAGES, type WorldLifeState } from '../../src/compiler/world/village/lifeTypes';
+import type { WorldLifeState } from '../../src/compiler/world/village/lifeTypes';
+import { WORLD_TIME_STAGES } from '../../src/export/targets/gltf/world/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
 import { assertEveryoneWalks } from '../support/lifewalk';
 import { compileShowcaseWorld } from '../support/showworld';
@@ -138,7 +139,7 @@ const testEveryPlaceSoundsLikeItself = (w: WorldProduct): void => {
     assert.ok(z.innerRadius < z.radius, z.id);
     for (const { cue, gain, levels, everyS } of z.layers) {
       assert.ok(gain > 0 && gain <= 1, `${z.id} ${cue}`);
-      assert.ok(WORLD_LIFE_STAGES.every((s) => levels[s] >= 0 && levels[s] <= 1));
+      assert.ok(WORLD_TIME_STAGES.every((s) => levels[s] >= 0 && levels[s] <= 1));
       assert.ok(!everyS || everyS[0] < everyS[1]);
       if (cue === 'birdsong') assert.ok(levels.night === 0 && levels.dawn === 1);
       if (cue === 'crickets') assert.ok(levels.night === 1 && levels.noon === 0);

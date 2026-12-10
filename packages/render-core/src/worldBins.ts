@@ -2,6 +2,7 @@ import {
   decodeWorldHeightBin,
   type WorldHeightField,
   type WorldManifestWire,
+  worldChunkFile,
 } from '@ashfox/engine-core/exports/worldSdk';
 import { resolveRelUrl } from '../../../library/sdk/three/adapters/v185';
 
@@ -14,7 +15,7 @@ export const loadWorldHeightBins = async (
   const heightBins = new Map<string, WorldHeightField>();
   await Promise.all(
     manifest.chunks.map(async (chunk) => {
-      const url = resolveRelUrl(`chunks/c_${chunk.cx}_${chunk.cz}.height.bin`, manifestUrl);
+      const url = resolveRelUrl(worldChunkFile(chunk.cx, chunk.cz, 'height'), manifestUrl);
       let bytes: Uint8Array | undefined;
       try {
         const res = await fetch(url, { signal });

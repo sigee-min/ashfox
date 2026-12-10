@@ -2,6 +2,13 @@ import { compareText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Catalog, Receipt } from '../bundle/contract';
+import {
+  BUNDLE_CATALOG,
+  BUNDLE_CURRENT,
+  BUNDLE_RECEIPT,
+  bundleHashOf,
+  isBundleEnvelope,
+} from '../bundle/receipt';
 import { digest, json } from '../shared/digest';
 import { contained, noLinks } from './paths';
 import { verifyCatalogAsset, verifyReceiptFiles } from './verifyAssets';
@@ -21,8 +28,7 @@ const readValidatedReceipt = (
     'files',
   ]);
   if (
-    r.format !== 'ashfox-build-receipt' ||
-    r.version !== 1 ||
+    !isBundleEnvelope(r, BUNDLE_RECEIPT) ||
     typeof r.sourceHash !== 'string' ||
     !isHash(r.requestKey) ||
     !isHash(r.catalogHash) ||
@@ -30,7 +36,7 @@ const readValidatedReceipt = (
     !Array.isArray(r.files)
   )
     fail('Invalid receipt');
-  if (digest('ashfox-bundle:1\n' + json(r)) !== hash) fail('Receipt hash mismatch');
+  if (bundleHashOf(r) !== hash) fail('Receipt hash mismatch');
   return r;
 };
 
@@ -51,8 +57,7 @@ export const verifyBundle = (
     'assets',
   ]);
   if (
-    c.format !== 'ashfox-catalog' ||
-    c.version !== 1 ||
+    !isBundleEnvelope(c, BUNDLE_CATALOG) ||
     !Array.isArray(c.assets) ||
     digest(json(c)) !== r.catalogHash
   )
@@ -71,15 +76,14 @@ export const verifyBundle = (
     fail('Catalog coverage mismatch');
   return {
     receipt: {
-      format: 'ashfox-build-receipt',
-      version: 1,
+      ...BUNDLE_RECEIPT,
       sourceHash: r.sourceHash as string,
       requestKey: r.requestKey as string,
       toolchain: r.toolchain as string,
       catalogHash: r.catalogHash as string,
       files: fileRecords,
     },
-    catalog: { format: 'ashfox-catalog', version: 1, assets },
+    catalog: { ...BUNDLE_CATALOG, assets },
   };
 };
 
@@ -92,7 +96,7 @@ export const verifyCurrent = (output: string) => {
     'version',
     'bundleHash',
   ]);
-  if (current.format !== 'ashfox-current' || current.version !== 1 || !isHash(current.bundleHash))
+  if (!isBundleEnvelope(current, BUNDLE_CURRENT) || !isHash(current.bundleHash))
     return fail('Invalid pointer');
   const hash = current.bundleHash as string,
     directory = path.join(output, 'bundles', hash);

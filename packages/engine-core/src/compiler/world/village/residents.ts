@@ -9,6 +9,7 @@ import { cellsBeside, headingDeg, traceLoop, type LifeSpot } from './lifeLoop';
 import { BENCH_SEAT } from './propCatalog';
 import { buildingRoleProfile, type YardKit } from './roles';
 import type { VillageWalk } from './walkGrid';
+import { WORLD_TIME_STAGES } from '../../../../../../library/sdk/spec/worldManifest';
 
 /** Enough people to fill a market street without one behind every window. */
 const MAX_RESIDENTS = 24;
@@ -337,7 +338,7 @@ export const planResidents = (
     if (!home) return [];
     const round = watchRound(s, walk, life);
     const rounds = i === 0 ? round : [...round].reverse();
-    const loop = traceLoop(walk, ['dawn', 'noon', 'golden_hour', 'night'], home, rounds);
+    const loop = traceLoop(walk, WORLD_TIME_STAGES, home, rounds);
     return person(p, 'guard', loop ? [loop] : []);
   });
   return [...folk, ...guards];

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BuildFailure, type CompiledBundle, type Snapshot } from '../bundle/contract';
+import { BUNDLE_CURRENT, BUNDLE_OUTPUT_OWNER } from '../bundle/receipt';
 import { digest, json } from '../shared/digest';
 import { acquireWriterLock } from './outputLock';
 import { contained, noLinks, listFiles } from './paths';
@@ -8,7 +9,7 @@ import { assertSnapshot } from './snapshot';
 import { verifyBundle } from './verify';
 
 const outputMarker = (source?: string): string =>
-  json({ format: 'ashfox-output', version: 1, ...(source !== undefined ? { source } : {}) });
+  json({ ...BUNDLE_OUTPUT_OWNER, ...(source !== undefined ? { source } : {}) });
 /** Claims an output directory for one source identity; another owner's directory is refused. */
 const claimOutput = (directory: string, source: string | undefined): void => {
   const marker = outputMarker(source);
@@ -105,11 +106,7 @@ const publishMirrorAsset = (
 const writeCurrentPointer = (output: string, bundleHash: string): void => {
   const pointer = path.join(output, `.current-${process.pid}.json`);
   try {
-    write(
-      output,
-      path.basename(pointer),
-      json({ format: 'ashfox-current', version: 1, bundleHash }),
-    );
+    write(output, path.basename(pointer), json({ ...BUNDLE_CURRENT, bundleHash }));
     noLinks(path.join(output, 'current.json'));
     fs.renameSync(pointer, path.join(output, 'current.json'));
   } finally {

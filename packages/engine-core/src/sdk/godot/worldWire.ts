@@ -5,6 +5,7 @@ import {
   gameWireTables,
   injectRequiredMarker,
   worldWireTables,
+  worldWireTimeStages,
 } from '../worldWire';
 
 const GODOT_CONST_NAMES: Readonly<Record<string, string>> = {
@@ -56,7 +57,7 @@ export const buildGodotWire = (major: 'v4'): string =>
         'world wire in ashfox_world_wire.gd',
       ),
       '\t# @ashfox:world-wire-rules',
-      buildGodotWireRules(worldWireTables()),
+      `${buildGodotWireRules(worldWireTables())}\n\tconst TIME_STAGES := ${JSON.stringify(worldWireTimeStages())}`,
       'ashfox_world_wire.gd',
     ),
     '\t# @ashfox:game-wire-rules',
