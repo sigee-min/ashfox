@@ -158,8 +158,9 @@ const withMaxAllocAssert = <T>(maxAllowedBytes: number, fn: () => T): T => {
 };
 
 const assertFifoCacheMiss = (cacheDir: string): void => {
-  const fifoPath = path.join(cacheDir, 'fifo.json');
-  const fifo = spawnSync('mkfifo', [fifoPath], { encoding: 'utf8' });
+  const fifoJsonPath = path.join(cacheDir, 'fifo.json');
+  const fifoBinPath = path.join(cacheDir, 'fifo.bin');
+  const fifo = spawnSync('mkfifo', [fifoJsonPath, fifoBinPath], { encoding: 'utf8' });
   if (fifo.error && 'code' in fifo.error && fifo.error.code === 'ENOENT') {
     console.log('FIFO cache regression skipped: mkfifo unavailable');
     return;
@@ -167,7 +168,8 @@ const assertFifoCacheMiss = (cacheDir: string): void => {
   assert.ifError(fifo.error);
   assert.equal(fifo.status, 0, fifo.stderr);
 
-  // A blocking open would hang the test runner, so enforce the deadline in the parent.
+  // Enforce a parent deadline so a blocking open cannot hang the runner; allow headroom
+  // for cold tsRegister compilation of diskCache's transitive workspace imports on CI.
   const read = spawnSync(
     process.execPath,
     [
@@ -176,19 +178,25 @@ const assertFifoCacheMiss = (cacheDir: string): void => {
       '-e',
       `
         const assert = require('node:assert/strict');
-        const { readCacheJson } = require('./packages/asset-build/src/node/diskCache');
+        const { readCacheBinary, readCacheJson } = require('./packages/asset-build/src/node/diskCache');
         const { readRegularFileBounded } = require('./packages/asset-build/src/node/boundedRead');
-        const [directory, fifoPath] = process.argv.slice(1);
-        assert.equal(readCacheJson({ enabled: true, directory, fingerprint: 'test' }, 'fifo'), null);
-        assert.equal(readRegularFileBounded(fifoPath, 1024).status, 'not-file');
+        const [directory, fifoJsonPath, fifoBinPath] = process.argv.slice(1);
+        const cache = { enabled: true, directory, fingerprint: 'test' };
+        const startedAt = Date.now();
+        assert.equal(readCacheJson(cache, 'fifo'), null);
+        assert.equal(readCacheBinary(cache, 'fifo'), null);
+        assert.equal(readRegularFileBounded(fifoJsonPath, 1024).status, 'not-file');
+        assert.equal(readRegularFileBounded(fifoBinPath, 1024).status, 'not-file');
+        assert.ok(Date.now() - startedAt < 2_000, 'FIFO cache reads must not block');
       `,
       cacheDir,
-      fifoPath,
+      fifoJsonPath,
+      fifoBinPath,
     ],
     {
       cwd: path.resolve(__dirname, '../../../..'),
       encoding: 'utf8',
-      timeout: 5_000,
+      timeout: 45_000,
       killSignal: 'SIGKILL',
     },
   );
