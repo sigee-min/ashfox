@@ -1,4 +1,4 @@
-import { clipPlaybackTime, type ProjectDocument } from '@ashfox/engine-core';
+import type { ProjectDocument } from '@ashfox/engine-core';
 
 import { computeRenderedSceneBounds } from '../../../../library/sdk/three/adapters/v185';
 import type { CameraMode } from '../cameraPresets';
@@ -10,8 +10,7 @@ import {
   fitDirectionalShadowBounds,
   type ViewportEnvironmentId,
 } from '../viewportEnvironment';
-import { BUILD_CAPTURE_FPS, createBuildCapturePlan } from './buildCaptureTimeline';
-import { resolveBuildReviewClip } from './buildReviewClip';
+import { createBuildCapturePlan } from './buildCaptureTimeline';
 import {
   createGifCaptureSurface,
   disposeGifCaptureSurface,
@@ -21,6 +20,7 @@ import {
   type GifCaptureSurface,
 } from './gifCaptureSurface';
 import { drawBuildFrameOverlay } from './gifFrameOverlay';
+import { replayClipTime } from './replayTiming';
 
 interface BuildGifCaptureOptions {
   readonly document: ProjectDocument;
@@ -62,32 +62,28 @@ const applyBuildCaptureFrame = (
   neutral: GlbModelHandle,
   textured: GlbModelHandle,
 ): void => {
+  const event = frame.event;
   if (frame.eventFrameIndex === 0) {
-    const nodeId = frame.event.nodeId;
-    if (frame.event.category === 'geometry' && nodeId) {
-      showNode(neutral, document, nodeId, true);
+    if (event.category === 'geometry' && event.nodeId) {
+      showNode(neutral, document, event.nodeId, true);
       return;
     }
-    if (frame.event.category === 'texture' && nodeId) {
-      showNode(neutral, document, nodeId, false);
-      showNode(textured, document, nodeId, true);
+    if (event.category === 'texture' && event.nodeId) {
+      showNode(neutral, document, event.nodeId, false);
+      showNode(textured, document, event.nodeId, true);
       return;
     }
-    if (frame.event.category === 'motion' || frame.event.category === 'complete') {
+    if (event.category === 'motion' || event.category === 'complete') {
       setRenderableVisibility(neutral, document, false);
       setRenderableVisibility(textured, document, true);
-      if (frame.event.category === 'complete') {
+      if (event.category === 'complete') {
         textured.poseAt(null, 0);
       }
     }
   }
-  if (frame.event.category !== 'motion') return;
-  const clip = resolveBuildReviewClip(document);
-  if (!clip) return;
-  textured.poseAt(
-    clip.id,
-    clipPlaybackTime(clip.loop, clip.durationSeconds, frame.eventFrameIndex / BUILD_CAPTURE_FPS),
-  );
+  if (event.category === 'motion') {
+    textured.poseAt(event.clip.id, replayClipTime(event.clip, event.timing, frame.eventFrameIndex));
+  }
 };
 
 const recordBuildGifFrames = async (
@@ -99,7 +95,7 @@ const recordBuildGifFrames = async (
 ): Promise<Uint8Array> => {
   for (const frame of plan.frames) {
     applyBuildCaptureFrame(frame, options.document, neutral, textured);
-    encodeGifSurfaceFrame(surface, (context) =>
+    encodeGifSurfaceFrame(surface, frame.delayMs, (context) =>
       drawBuildFrameOverlay(
         context,
         frame.event.label,

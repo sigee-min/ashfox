@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { mock } from 'node:test';
+import { mock, test } from 'node:test';
 import * as THREE from 'three';
 import {
   clipPlaybackTime,
@@ -16,6 +16,8 @@ import {
   BUILD_CAPTURE_FPS,
   createBuildCapturePlan,
 } from '../../../../packages/render-core/src/capture/buildCaptureTimeline';
+import { GifFrameRecorder } from '../../../../packages/render-core/src/capture/gifRecorder';
+import { renderBuildGif } from '../../../../packages/render-core/src/capture/renderBuildGif';
 import { planReplayFrames } from '../../../../packages/render-core/src/capture/replayTiming';
 import { capture, load } from '../../../../packages/render-core/src/observation/browser';
 import { DEFAULT_VIEW } from '../../../../packages/render-core/src/observation/contract';
@@ -61,6 +63,16 @@ assert.equal(clipPlaybackTime('once', 2, 1.25), 1.25);
   assert.equal(planReplayFrames(4, 30, 60).frames, 60);
   assert.equal(planReplayFrames(0.05, 30, 60).frames, 2, 'short clips are not padded to 4');
 }
+
+const gifDelays = (bytes: Uint8Array): number[] => {
+  const delays: number[] = [];
+  for (let i = 0; i + 5 < bytes.length; i += 1) {
+    if (bytes[i] === 0x21 && bytes[i + 1] === 0xf9 && bytes[i + 2] === 4) {
+      delays.push((bytes[i + 4]! | (bytes[i + 5]! << 8)) * 10);
+    }
+  }
+  return delays;
+};
 
 // 2b. Wiring: the model replay renderer poses each frame on the plan through canonical GLB + AnimationMixer.
 const runReplayWiring = async () => {
@@ -133,17 +145,11 @@ const runReplayWiring = async () => {
     'a hold clip stays on its last frame instead of looping',
   );
   const bytes = Buffer.from(gif.data, 'base64');
-  const delays: number[] = [];
-  for (let i = 0; i + 5 < bytes.length; i += 1) {
-    if (bytes[i] === 0x21 && bytes[i + 1] === 0xf9 && bytes[i + 2] === 4) {
-      delays.push((bytes[i + 4]! | (bytes[i + 5]! << 8)) * 10);
-    }
-  }
-  assert.deepEqual(delays, plan.delaysMs, 'model replay GIF delays come from the plan');
+  assert.deepEqual(gifDelays(bytes), plan.delaysMs, 'model replay GIF delays come from the plan');
 };
 void runReplayWiring();
 
-// 2c. Wiring: the VFX replay, structure turntable and build replay use the same time rules
+// 2c. Wiring: the VFX replay and structure turntable use the same time rules
 //     (their renderers need WebGL, so their sources are checked for the shared helpers).
 {
   const source = (rel: string) =>
@@ -161,11 +167,6 @@ void runReplayWiring();
     assert.match(text, /plan\.delaysMs\[i\]/, `${rel} writes the planned GIF delays`);
     assert.doesNotMatch(text, /1000 \/ v\.fps|% clip\.durationSeconds|frames - 1\)/, rel);
   }
-  assert.match(
-    source('capture/renderBuildGif.ts'),
-    /clipPlaybackTime\(clip\.loop, clip\.durationSeconds, frame\.eventFrameIndex \/ BUILD_CAPTURE_FPS\)/,
-    'build replay motion plays the clip in real time with its loop mode',
-  );
 }
 
 // 3. The flipbook manifest's fps matches its frame count and duration, and cells sit on frame
@@ -279,6 +280,78 @@ const assertModelReplayPreflight = async (document: ProjectDocument): Promise<vo
   }
 };
 
+const FRACTIONAL_IDLE_SECONDS = 1.05;
+
+const expectBuildReplayTiming = (document: ProjectDocument): void => {
+  test('build replay samples and encodes a fractional idle duration on the shared grid', async (t) => {
+    const gifSurface: typeof import('../../../../packages/render-core/src/capture/gifCaptureSurface') = require('../../../../packages/render-core/src/capture/gifCaptureSurface');
+    const glbModel: typeof import('../../../../packages/render-core/src/glbModel') = require('../../../../packages/render-core/src/glbModel');
+    const captureAbort: typeof import('../../../../packages/render-core/src/captureAbort') = require('../../../../packages/render-core/src/captureAbort');
+    const outputContext = new Proxy(
+      {
+        getImageData: () => ({ data: new Uint8ClampedArray([128, 64, 32, 255]) }),
+        measureText: () => ({ width: 0 }),
+      },
+      { get: (target, key) => Reflect.get(target, key) ?? (() => {}) },
+    );
+    const samples: (number | null)[] = [];
+    let poseSeconds: number | null = null;
+    const surface = {
+      scene: new THREE.Scene(),
+      camera: new THREE.PerspectiveCamera(),
+      forward: document.settings.forward,
+      width: 640,
+      height: 360,
+      renderer: { render: () => samples.push(poseSeconds) },
+      renderCanvas: {},
+      recorder: new GifFrameRecorder({ width: 1, height: 1 }),
+      outputContext,
+    };
+    t.mock.getter(gifSurface, 'createGifCaptureSurface', () => () => surface);
+    t.mock.getter(gifSurface, 'disposeGifCaptureSurface', () => () => {});
+    t.mock.getter(captureAbort, 'yieldCaptureFrame', () => async () => {});
+    t.mock.getter(glbModel, 'compileModelGlbScene', () => async () => async () => {
+      const root = new THREE.Group();
+      return {
+        root,
+        gltfRoot: root,
+        selectable: [],
+        objectsByAshfoxId: new Map(),
+        clips: [],
+        poseAt(clipId: string | null, seconds: number) {
+          assert.ok(clipId === 'idle' || clipId === null);
+          poseSeconds = clipId === null ? null : seconds;
+        },
+        dispose() {},
+      };
+    });
+
+    const result = await renderBuildGif({ document, cameraMode: 'front', environment: 'studio' });
+    const planned = planReplayFrames(FRACTIONAL_IDLE_SECONDS, BUILD_CAPTURE_FPS);
+    assert.equal(planned.frames, 11);
+    const startAndRevealFrames = 7;
+    const completeFrames = 15;
+    assert.deepEqual(samples, [
+      ...Array.from({ length: startAndRevealFrames }, () => null),
+      ...planned.frameSeconds,
+      ...Array.from({ length: completeFrames }, () => null),
+    ]);
+    const delays = gifDelays(result.bytes);
+    assert.equal(delays.length, result.frameCount);
+    assert.deepEqual(delays, [
+      ...Array.from({ length: startAndRevealFrames }, () => 100),
+      ...planned.delaysMs,
+      ...Array.from({ length: completeFrames }, () => 100),
+    ]);
+    assert.equal(
+      delays
+        .slice(startAndRevealFrames, -completeFrames)
+        .reduce((total, delay) => total + delay, 0),
+      1050,
+    );
+  });
+};
+
 // 4. The build replay's motion segment holds one real-time clip duration.
 {
   const project = exportProject();
@@ -288,7 +361,7 @@ const assertModelReplayPreflight = async (document: ProjectDocument): Promise<vo
     idle: {
       id: 'idle',
       name: 'idle',
-      durationSeconds: 2.4,
+      durationSeconds: FRACTIONAL_IDLE_SECONDS,
       fps: 24,
       loop: 'loop',
       channels: {
@@ -299,8 +372,13 @@ const assertModelReplayPreflight = async (document: ProjectDocument): Promise<vo
           rotationSpace: 'bone',
           keys: [
             { id: 'a', timeSeconds: 0, value: [0, 0, 0], interpolation: 'linear' },
-            { id: 'b', timeSeconds: 1.2, value: [0, 10, 0], interpolation: 'linear' },
-            { id: 'c', timeSeconds: 2.4, value: [0, 0, 0], interpolation: 'linear' },
+            { id: 'b', timeSeconds: 0.5, value: [0, 10, 0], interpolation: 'linear' },
+            {
+              id: 'c',
+              timeSeconds: FRACTIONAL_IDLE_SECONDS,
+              value: [0, 0, 0],
+              interpolation: 'linear',
+            },
           ],
         },
       },
@@ -308,11 +386,11 @@ const assertModelReplayPreflight = async (document: ProjectDocument): Promise<vo
     },
   } as unknown as ProjectDocument['animations'];
   const plan = createBuildCapturePlan(document);
-  const motion = plan.events.find((e) => e.category === 'motion');
-  assert.ok(motion, 'build replay keeps the idle motion segment');
-  assert.equal(motion.holdFrames, Math.ceil(2.4 * BUILD_CAPTURE_FPS));
+  const motionFrames = plan.frames.filter(({ event }) => event.category === 'motion').length;
+  assert.equal(motionFrames, 11, 'build replay keeps the fractional idle motion segment');
+  expectBuildReplayTiming(structuredClone(document));
 
-  const otherFrames = plan.frames.length - motion.holdFrames;
+  const otherFrames = plan.frames.length - motionFrames;
   const idle = document.animations.idle!;
   idle.durationSeconds = (300 - otherFrames) / BUILD_CAPTURE_FPS;
   assert.equal(

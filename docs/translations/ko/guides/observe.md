@@ -48,7 +48,7 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 | `cutaway` | 구조물 수평 단면 높이 Y (`1..64`) |
 | `weather`, `wetness`, `rain`, `reflections` | 월드 전용: `weather`는 `clear`, `rain`, `snowstorm`, `ashfall`; `wetness`와 `rain`은 `0..1`; `reflections`는 `off`, `puddle_env`, `ssr`. 다른 에셋 종류와 범위를 벗어난 값은 거부됩니다 |
 
-GIF는 최대 300프레임·1억 렌더 픽셀로 제한되며 빌드 리플레이는 고정 `640x360`·`10` fps입니다.
+GIF는 최대 300프레임·1억 렌더 픽셀로 제한되며 빌드 리플레이의 해상도는 `640x360`으로 고정되며, 목표 프레임률은 `10` fps입니다. 대기 모션은 GIF의 10 ms 단위에 맞춰 클립 재생 시간을 유지합니다.
 
 ## `outputs` 선언하고 `build` 실행하기
 
