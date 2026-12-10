@@ -1,6 +1,13 @@
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
 import type { SourceSpan } from '../source/contract';
-import { asNum, assertAllowedAttrs, failAst, pickOptStrs, readBlockAssigns } from './grammar';
+import {
+  asBool,
+  asNum,
+  assertAllowedAttrs,
+  failAst,
+  pickOptStrs,
+  readBlockAssigns,
+} from './grammar';
 import type {
   InteriorArchAst,
   InteriorArchKind,
@@ -25,7 +32,7 @@ import {
   parsePlatformOrSunken,
   parseStory,
 } from './interiorItems';
-import { ARCHES, MOODS, PROP_KINDS, asBool, asNumVec3, parsePropFromParts } from './interiorProps';
+import { ARCHES, MOODS, PROP_KINDS, asNumVec3, parsePropFromParts } from './interiorProps';
 
 interface InteriorDraft {
   readonly file: string;
