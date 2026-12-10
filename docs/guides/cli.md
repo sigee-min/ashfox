@@ -151,14 +151,34 @@ output identities, and migration from existing JSON workspaces.
 
 ## Settings overrides (`--set` and `ASHFOX_*`)
 
-`build` accepts repeatable `--set <section.key=value>` overrides and `ASHFOX_BLOCKS_*`, `ASHFOX_WATER_*`, and `ASHFOX_AUDIT_*` environment variables (validated fail-fast with exit code `2`). Every assignment must name a settings leaf and supply a valid value. If a leaf is repeated, its last value wins. Precedence is `defaults < .ashfoxworkspace settings < ASHFOX_* env < --set` (and explicit per-asset source declarations win over injected settings).
+`build` accepts repeatable `--set <path=value>` overrides and the registered `ASHFOX_*` settings environment variables below (validated fail-fast with exit code `2`). Each path must name a settings leaf, including nested paths such as `world.village.dressing`. If a leaf is repeated, its last value wins. Precedence is `defaults < .ashfoxworkspace settings < ASHFOX_* env < --set` (and explicit per-asset source declarations win over injected settings).
 
-| Section | Environment prefix | Keys |
+| Environment variable | `--set` path | Allowed values |
 | --- | --- | --- |
-| `blocks` | `ASHFOX_BLOCKS_*` | `TILE_PX` (`16\|32\|64`), `MAX_COLORS` (`2..32`), `NOISE_STRENGTH` (`0..1`), `GROUND_CONTRAST_MAX` (`0.02..0.5`), `NORMAL_STRENGTH` (`0..4`), `SEAM_NORMAL_STRENGTH` (`0..4`) |
-| `water` | `ASHFOX_WATER_*` | `FLOW_SPEED` (`0..10`), `CLARITY` (`0..1`), `WAVE_HEIGHT` (`0..3`), `REFRACTION` (`0..2`), `FOAM_STRENGTH` (`0..2`), `CAUSTICS_STRENGTH` (`0..2`), `GOD_RAY_STRENGTH` (`0..2`), `UNDERWATER_CLARITY` (`0..1`) |
-| `audit` | `ASHFOX_AUDIT_*` | `MAX_BLOCK_COLORS` (`2..32`), `MAX_CONFETTI_RATIO` (`0..1`), `MAX_GROUND_LUMINANCE_SPREAD` (`1..5`), `MAX_TILE_NOISE_RATE` (`0..1`) |
+| `ASHFOX_BLOCKS_TILE_PX` | `blocks.tilePx` | `16 \| 32 \| 64 \| 128` |
+| `ASHFOX_BLOCKS_MAX_COLORS` | `blocks.maxColors` | `integer in [2, 32]` |
+| `ASHFOX_BLOCKS_NOISE_STRENGTH` | `blocks.noiseStrength` | `number in [0, 1]` |
+| `ASHFOX_BLOCKS_GROUND_CONTRAST_MAX` | `blocks.groundContrastMax` | `number in [0.02, 0.5]` |
+| `ASHFOX_BLOCKS_NORMAL_STRENGTH` | `blocks.normalStrength` | `number in [0, 4]` |
+| `ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH` | `blocks.seamNormalStrength` | `number in [0, 4]` |
+| `ASHFOX_WATER_FLOW_SPEED` | `water.flowSpeed` | `number in [0, 10]` |
+| `ASHFOX_WATER_CLARITY` | `water.clarity` | `number in [0, 1]` |
+| `ASHFOX_WATER_WAVE_HEIGHT` | `water.waveHeight` | `number in [0, 3]` |
+| `ASHFOX_WATER_REFRACTION` | `water.refraction` | `number in [0, 2]` |
+| `ASHFOX_WATER_FOAM_STRENGTH` | `water.foamStrength` | `number in [0, 2]` |
+| `ASHFOX_WATER_CAUSTICS_STRENGTH` | `water.causticsStrength` | `number in [0, 2]` |
+| `ASHFOX_WATER_GOD_RAY_STRENGTH` | `water.godRayStrength` | `number in [0, 2]` |
+| `ASHFOX_WATER_UNDERWATER_CLARITY` | `water.underwaterClarity` | `number in [0, 1]` |
+| `ASHFOX_AUDIT_MAX_BLOCK_COLORS` | `audit.maxBlockColors` | `integer in [2, 32]` |
+| `ASHFOX_AUDIT_MAX_CONFETTI_RATIO` | `audit.maxConfettiRatio` | `number in [0, 1]` |
+| `ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD` | `audit.maxGroundLuminanceSpread` | `number in [1, 5]` |
+| `ASHFOX_AUDIT_MAX_TILE_NOISE_RATE` | `audit.maxTileNoiseRate` | `number in [0, 1]` |
+| `ASHFOX_WORLD_VILLAGE_DRESSING` | `world.village.dressing` | `low \| medium \| high` |
+| `ASHFOX_WORLD_FLORA_DENSITY` | `world.floraDensity` | `number in [0, 2]` |
+| `ASHFOX_WORLD_AO_STRENGTH` | `world.aoStrength` | `number in [0, 1]` |
+
+Both endpoints of each numeric range are inclusive.
 
 ```sh
-ASHFOX_WATER_CLARITY=0.85 npx --no-install ashfox build .ashfoxworkspace --set blocks.tilePx=64 --set blocks.normalStrength=0.8
+ASHFOX_WATER_CLARITY=0.85 npx --no-install ashfox build .ashfoxworkspace --set blocks.tilePx=128 --set blocks.normalStrength=0.8 --set world.village.dressing=high
 ```

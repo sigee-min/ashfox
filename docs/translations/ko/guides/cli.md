@@ -86,12 +86,32 @@ SIGINT·SIGTERM은 진행 작업을 취소하고 이전 선택 빌드를 보존�
 
 ## 설정 재정의 (`--set` 및 `ASHFOX_*`)
 
-`build`는 반복 가능한 `--set <section.key=value>` 재정의와 `ASHFOX_BLOCKS_*`, `ASHFOX_WATER_*`, `ASHFOX_AUDIT_*` 환경 변수를 지원합니다(잘못된 값은 종료 코드 `2`로 즉시 실패). 각 할당에는 값을 받는 최하위 설정 키와 그 키에 유효한 값을 지정해야 합니다. 같은 키를 여러 번 지정하면 마지막 값이 적용됩니다. 우선순위는 `기본값 < .ashfoxworkspace settings < ASHFOX_* 환경 변수 < --set`이며 개별 에셋 원본의 명시적 선언이 주입된 설정보다 우선합니다.
+`build`는 반복 가능한 `--set <path=value>` 재정의와 아래에 등록된 `ASHFOX_*` 설정 환경 변수를 지원합니다(잘못된 값은 종료 코드 `2`로 즉시 실패). 각 경로는 값을 받는 최하위 설정 키를 지정해야 하며 `world.village.dressing`처럼 중첩된 경로도 가능합니다. 같은 키를 여러 번 지정하면 마지막 값이 적용됩니다. 우선순위는 `기본값 < .ashfoxworkspace settings < ASHFOX_* 환경 변수 < --set`이며 개별 에셋 원본의 명시적 선언이 주입된 설정보다 우선합니다.
 
-| 섹션 | 환경 변수 접두사 | 키 |
+| 환경 변수 | `--set` 경로 | 허용 값 |
 | --- | --- | --- |
-| `blocks` | `ASHFOX_BLOCKS_*` | `TILE_PX` (`16\|32\|64`), `MAX_COLORS` (`2..32`), `NOISE_STRENGTH` (`0..1`), `GROUND_CONTRAST_MAX` (`0.02..0.5`), `NORMAL_STRENGTH` (`0..4`), `SEAM_NORMAL_STRENGTH` (`0..4`) |
-| `water` | `ASHFOX_WATER_*` | `FLOW_SPEED` (`0..10`), `CLARITY` (`0..1`), `WAVE_HEIGHT` (`0..3`), `REFRACTION` (`0..2`), `FOAM_STRENGTH` (`0..2`), `CAUSTICS_STRENGTH` (`0..2`), `GOD_RAY_STRENGTH` (`0..2`), `UNDERWATER_CLARITY` (`0..1`) |
-| `audit` | `ASHFOX_AUDIT_*` | `MAX_BLOCK_COLORS` (`2..32`), `MAX_CONFETTI_RATIO` (`0..1`), `MAX_GROUND_LUMINANCE_SPREAD` (`1..5`), `MAX_TILE_NOISE_RATE` (`0..1`) |
+| `ASHFOX_BLOCKS_TILE_PX` | `blocks.tilePx` | `16 \| 32 \| 64 \| 128` |
+| `ASHFOX_BLOCKS_MAX_COLORS` | `blocks.maxColors` | `integer in [2, 32]` |
+| `ASHFOX_BLOCKS_NOISE_STRENGTH` | `blocks.noiseStrength` | `number in [0, 1]` |
+| `ASHFOX_BLOCKS_GROUND_CONTRAST_MAX` | `blocks.groundContrastMax` | `number in [0.02, 0.5]` |
+| `ASHFOX_BLOCKS_NORMAL_STRENGTH` | `blocks.normalStrength` | `number in [0, 4]` |
+| `ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH` | `blocks.seamNormalStrength` | `number in [0, 4]` |
+| `ASHFOX_WATER_FLOW_SPEED` | `water.flowSpeed` | `number in [0, 10]` |
+| `ASHFOX_WATER_CLARITY` | `water.clarity` | `number in [0, 1]` |
+| `ASHFOX_WATER_WAVE_HEIGHT` | `water.waveHeight` | `number in [0, 3]` |
+| `ASHFOX_WATER_REFRACTION` | `water.refraction` | `number in [0, 2]` |
+| `ASHFOX_WATER_FOAM_STRENGTH` | `water.foamStrength` | `number in [0, 2]` |
+| `ASHFOX_WATER_CAUSTICS_STRENGTH` | `water.causticsStrength` | `number in [0, 2]` |
+| `ASHFOX_WATER_GOD_RAY_STRENGTH` | `water.godRayStrength` | `number in [0, 2]` |
+| `ASHFOX_WATER_UNDERWATER_CLARITY` | `water.underwaterClarity` | `number in [0, 1]` |
+| `ASHFOX_AUDIT_MAX_BLOCK_COLORS` | `audit.maxBlockColors` | `integer in [2, 32]` |
+| `ASHFOX_AUDIT_MAX_CONFETTI_RATIO` | `audit.maxConfettiRatio` | `number in [0, 1]` |
+| `ASHFOX_AUDIT_MAX_GROUND_LUMINANCE_SPREAD` | `audit.maxGroundLuminanceSpread` | `number in [1, 5]` |
+| `ASHFOX_AUDIT_MAX_TILE_NOISE_RATE` | `audit.maxTileNoiseRate` | `number in [0, 1]` |
+| `ASHFOX_WORLD_VILLAGE_DRESSING` | `world.village.dressing` | `low \| medium \| high` |
+| `ASHFOX_WORLD_FLORA_DENSITY` | `world.floraDensity` | `number in [0, 2]` |
+| `ASHFOX_WORLD_AO_STRENGTH` | `world.aoStrength` | `number in [0, 1]` |
+
+`integer`는 정수, `number`는 수를 뜻하며 각 수치 범위는 양 끝값을 포함합니다.
 
 {{source-code:3}}
