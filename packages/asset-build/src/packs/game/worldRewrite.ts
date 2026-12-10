@@ -2,10 +2,12 @@ import { canonicalJsonString, resolvePackedAtlasFilter } from '@ashfox/engine-co
 import { align4, clamp01 } from '@ashfox/internal-contracts';
 import {
   compactBufferViews,
+  encodeGlb,
   hasExclusiveAccessorSpan,
   readVec2Accessor,
   relativePackUri,
   writeVec2AccessorInPlace,
+  type ExtraBinChunk,
   type GlbBufferView,
   type GlbJson,
   type GlbMaterial,
@@ -29,7 +31,8 @@ export interface PropRewriteTarget {
   readonly path: string;
   readonly gltf: GlbJson;
   binChunk: Uint8Array;
-  extraChunks?: Uint8Array[];
+  binOwned?: boolean;
+  extraChunks?: ExtraBinChunk[];
   extraBytes?: number;
   dirty?: boolean;
 }
@@ -77,9 +80,7 @@ const appendChunkToProp = (prop: PropRewriteTarget, bytes: Uint8Array): number =
   const baseTotal = prop.binChunk.byteLength + (prop.extraBytes ?? 0);
   const offset = align4(baseTotal);
   const pad = offset - baseTotal;
-  const extra = (prop.extraChunks ??= []);
-  if (pad > 0) extra.push(new Uint8Array(pad));
-  extra.push(bytes);
+  (prop.extraChunks ??= []).push({ offset, bytes });
   prop.extraBytes = (prop.extraBytes ?? 0) + pad + bytes.byteLength;
   return offset;
 };
@@ -89,12 +90,11 @@ const flushPropBinChunk = (prop: PropRewriteTarget): Uint8Array => {
   if (!extra || extra.length === 0) return prop.binChunk;
   const merged = new Uint8Array(prop.binChunk.byteLength + (prop.extraBytes ?? 0));
   merged.set(prop.binChunk, 0);
-  let cursor = prop.binChunk.byteLength;
   for (const chunk of extra) {
-    merged.set(chunk, cursor);
-    cursor += chunk.byteLength;
+    merged.set(chunk.bytes, chunk.offset);
   }
   prop.binChunk = merged;
+  prop.binOwned = true;
   prop.extraChunks = undefined;
   prop.extraBytes = 0;
   return merged;
@@ -185,7 +185,14 @@ const remapPrimUv = (
     prim.attributes.TEXCOORD_0 = nextAcc;
   } else if (!updatedInPlace.has(accIdx)) {
     flushPropBinChunk(prop);
-    prop.binChunk = writeVec2AccessorInPlace(prop.gltf, prop.binChunk, accIdx, remapped);
+    prop.binChunk = writeVec2AccessorInPlace(
+      prop.gltf,
+      prop.binChunk,
+      accIdx,
+      remapped,
+      prop.binOwned === true,
+    );
+    prop.binOwned = true;
     updatedInPlace.add(accIdx);
   }
 };
@@ -450,7 +457,7 @@ const buildRewrittenMaterial = (
   };
 };
 
-/** Rewrite one parsed prop GLB's UVs, materials, and bufferViews in memory without encoding GLB. */
+/** Rewrite one parsed prop GLB's UVs and materials in memory without compacting or encoding. */
 export const rewritePropGlbInPlace = (
   prop: PropRewriteTarget,
   matPlan: ReadonlyMap<number, MaterialRewritePlan>,
@@ -465,7 +472,16 @@ export const rewritePropGlbInPlace = (
   }
   const materialsAfter = deduplicateAndPruneMaterials(prop.gltf);
   stripUnusedTextureTransformExt(prop.gltf);
-  prop.binChunk = compactBufferViews(prop.gltf, flushPropBinChunk(prop));
   prop.dirty = true;
   return materialsAfter;
+};
+
+/** Compacts retained bufferViews once and encodes a dirty GLB target. */
+export const finalizeGlbTarget = (target: PropRewriteTarget): Uint8Array => {
+  const compacted = compactBufferViews(target.gltf, target.binChunk, target.extraChunks);
+  target.binChunk = compacted;
+  target.binOwned = true;
+  target.extraChunks = undefined;
+  target.extraBytes = 0;
+  return encodeGlb(target.gltf, compacted);
 };

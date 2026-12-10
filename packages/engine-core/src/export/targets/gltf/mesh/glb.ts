@@ -24,7 +24,7 @@ const copyPadded = (
   target.fill(padding, offset + source.byteLength, offset + paddedLength);
 };
 
-/** Parses a glTF 2.0 binary (GLB) container into its JSON object and independent BIN buffer. */
+/** Parses a glTF 2.0 binary (GLB) container into its JSON object and borrowed BIN view. */
 export const parseGlbContainer = <TJson = Record<string, unknown>>(
   bytes: Uint8Array,
 ): ParsedGlbContainer<TJson> | null => {
@@ -45,8 +45,8 @@ export const parseGlbContainer = <TJson = Record<string, unknown>>(
     if (type === JSON_CHUNK_TYPE && !gltf) {
       gltf = JSON.parse(decodeUtf8(bytes.subarray(offset + 8, end))) as TJson;
     } else if (type === BIN_CHUNK_TYPE && !binChunk) {
-      // Copy via new Uint8Array(...) because Node Buffer.prototype.slice aliases memory.
-      binChunk = new Uint8Array(bytes.subarray(offset + 8, end));
+      // Borrow a pure Uint8Array view into the caller's bytes without copying the BIN chunk.
+      binChunk = new Uint8Array(bytes.buffer, bytes.byteOffset + offset + 8, len);
     }
     offset = end;
   }

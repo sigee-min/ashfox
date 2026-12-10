@@ -1,10 +1,11 @@
 import { blitAtlasAuxChannel, blitPaddedRgba } from '@ashfox/engine-core';
 import { clamp01, compareText } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
-import { parseGlb, encodeGlb, type GlbJson, type GlbPrimitive } from './glbCodec';
+import { parseGlb, type GlbJson, type GlbPrimitive } from './glbCodec';
 import { encodePackPng, packPaddedRects, type DecodedPng, type PackedRect } from './raster';
 import { inspectPropMaterials, type EligibleMaterial } from './worldInspect';
 import {
+  finalizeGlbTarget,
   rewritePropGlbInPlace,
   type BuiltWorldAtlas,
   type MaterialRewritePlan,
@@ -349,13 +350,19 @@ const collectCandidateProps = (
   files: readonly Artifact[],
   propPaths?: ReadonlySet<string>,
 ): readonly PropRewriteTarget[] => {
-  const props: PropRewriteTarget[] = [];
+  const candidates: Array<{ readonly file: Artifact; readonly fileIndex: number }> = [];
   files.forEach((file, fileIndex) => {
     if (!file.path.endsWith('.glb')) return;
-    const parsed = parseGlb(file.bytes);
-    if (!parsed || !isStaticPropGlb(file, parsed.gltf, propPaths)) return;
-    props.push({ fileIndex, path: file.path, gltf: parsed.gltf, binChunk: parsed.binChunk });
+    if (propPaths && !propPaths.has(file.path)) return;
+    candidates.push({ file, fileIndex });
   });
+  if (candidates.length < 2) return [];
+  const props: PropRewriteTarget[] = [];
+  for (const { file, fileIndex } of candidates) {
+    const parsed = parseGlb(file.bytes);
+    if (!parsed || !isStaticPropGlb(file, parsed.gltf, propPaths)) continue;
+    props.push({ fileIndex, path: file.path, gltf: parsed.gltf, binChunk: parsed.binChunk });
+  }
   return props;
 };
 
@@ -443,7 +450,9 @@ export const packSharedWorldPropAtlas = (
   files: readonly Artifact[],
   options: WorldPropAtlasOptions = {},
 ): WorldPropAtlasResult => {
-  if (options.enabled === false) return emptyResult(files);
+  if (options.enabled === false || (options.propPaths && options.propPaths.size < 2)) {
+    return emptyResult(files);
+  }
   const props = collectCandidateProps(files, options.propPaths);
   const { sharedTextures, stats } = packSharedWorldPropAtlasInPlace(
     props,
@@ -454,7 +463,7 @@ export const packSharedWorldPropAtlas = (
   const rewritten = [...files];
   for (const prop of props) {
     if (prop.dirty) {
-      rewritten[prop.fileIndex] = { path: prop.path, bytes: encodeGlb(prop.gltf, prop.binChunk) };
+      rewritten[prop.fileIndex] = { path: prop.path, bytes: finalizeGlbTarget(prop) };
     }
   }
   return { files: rewritten, sharedTextures, stats };
