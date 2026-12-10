@@ -2293,6 +2293,195 @@
       "directory": "dist/sprites/sun_crest_coin"
     },
     {
+      "name": "allium",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "allium"
+      },
+      "format": "png",
+      "directory": "dist/sprites/allium"
+    },
+    {
+      "name": "alpine_sedge",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "alpine_sedge"
+      },
+      "format": "png",
+      "directory": "dist/sprites/alpine_sedge"
+    },
+    {
+      "name": "arid_scrub",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "arid_scrub"
+      },
+      "format": "png",
+      "directory": "dist/sprites/arid_scrub"
+    },
+    {
+      "name": "brown_mushroom",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "brown_mushroom"
+      },
+      "format": "png",
+      "directory": "dist/sprites/brown_mushroom"
+    },
+    {
+      "name": "cattail_reeds_lower",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "cattail_reeds_lower"
+      },
+      "format": "png",
+      "directory": "dist/sprites/cattail_reeds_lower"
+    },
+    {
+      "name": "cattail_reeds_upper",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "cattail_reeds_upper"
+      },
+      "format": "png",
+      "directory": "dist/sprites/cattail_reeds_upper"
+    },
+    {
+      "name": "cornflower",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "cornflower"
+      },
+      "format": "png",
+      "directory": "dist/sprites/cornflower"
+    },
+    {
+      "name": "dandelion",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "dandelion"
+      },
+      "format": "png",
+      "directory": "dist/sprites/dandelion"
+    },
+    {
+      "name": "double_tall_grass_lower",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "double_tall_grass_lower"
+      },
+      "format": "png",
+      "directory": "dist/sprites/double_tall_grass_lower"
+    },
+    {
+      "name": "double_tall_grass_upper",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "double_tall_grass_upper"
+      },
+      "format": "png",
+      "directory": "dist/sprites/double_tall_grass_upper"
+    },
+    {
+      "name": "fern",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "fern"
+      },
+      "format": "png",
+      "directory": "dist/sprites/fern"
+    },
+    {
+      "name": "flowerbed_clover",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "flowerbed_clover"
+      },
+      "format": "png",
+      "directory": "dist/sprites/flowerbed_clover"
+    },
+    {
+      "name": "flowerbed_petals",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "flowerbed_petals"
+      },
+      "format": "png",
+      "directory": "dist/sprites/flowerbed_petals"
+    },
+    {
+      "name": "large_fern_lower",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "large_fern_lower"
+      },
+      "format": "png",
+      "directory": "dist/sprites/large_fern_lower"
+    },
+    {
+      "name": "large_fern_upper",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "large_fern_upper"
+      },
+      "format": "png",
+      "directory": "dist/sprites/large_fern_upper"
+    },
+    {
+      "name": "lilac_lower",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "lilac_lower"
+      },
+      "format": "png",
+      "directory": "dist/sprites/lilac_lower"
+    },
+    {
+      "name": "lilac_upper",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "lilac_upper"
+      },
+      "format": "png",
+      "directory": "dist/sprites/lilac_upper"
+    },
+    {
+      "name": "oxeye_daisy",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "oxeye_daisy"
+      },
+      "format": "png",
+      "directory": "dist/sprites/oxeye_daisy"
+    },
+    {
+      "name": "red_mushroom",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "red_mushroom"
+      },
+      "format": "png",
+      "directory": "dist/sprites/red_mushroom"
+    },
+    {
+      "name": "short_grass",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "short_grass"
+      },
+      "format": "png",
+      "directory": "dist/sprites/short_grass"
+    },
+    {
+      "name": "tall_grass",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "tall_grass"
+      },
+      "format": "png",
+      "directory": "dist/sprites/tall_grass"
+    },
+    {
       "name": "fire_arrow",
       "entry": {
         "packageName": "vfx",
