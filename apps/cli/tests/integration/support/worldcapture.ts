@@ -147,7 +147,7 @@ const serveWorld = async (
     files.set(bundle.canopyGlbPath, bundle.canopyGlbBytes);
   }
   const handle = await startLoopbackServer({
-    corsMode: 'opaque',
+    requireCapability: true,
     onRequest: (_req, res, url, cors) => {
       const bytes = files.get(url.pathname.replace(/^\/+/, ''));
       res.writeHead(bytes ? 200 : 404, {
