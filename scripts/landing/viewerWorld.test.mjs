@@ -381,11 +381,12 @@ try {
   // Pillar 1 & 2 source invariants: cameraSpawn framing, near=0.25 frustum, zero bindLegacyDomControls, single-pass opaque capture
   {
     const rText = (p) => readFile(path.join(repoRoot, p), 'utf8');
-    const [controlsSrc, loadHelpSrc, viewerSrc, postSrc] = await Promise.all([
+    const [controlsSrc, loadHelpSrc, viewerSrc, postSrc, rendererAdapterSrc] = await Promise.all([
       rText('scripts/landing/viewer/controls.js'),
       rText('library/sdk/three/core/helpers.ts'),
       rText('scripts/landing/viewer.js'),
       rText('library/sdk/three/core/worldPost.ts'),
+      rText('library/sdk/three/adapters/v185/rendererAdapter.ts'),
     ]);
     assert.match(controlsSrc, /computeWorldFrustumPlanes/);
     assert.match(loadHelpSrc, /near:\s*0\.25/);
@@ -393,7 +394,8 @@ try {
     assert.equal(/bindLegacyDomControls/.test(viewerSrc), false);
     assert.equal(/captureOpaque|collectPostWater/.test(postSrc), false);
     assert.match(postSrc, /__ashfoxWaterPostRegistry/);
-    assert.match(postSrc, /blitFramebuffer/);
+    assert.match(postSrc, /blitTargets/);
+    assert.match(rendererAdapterSrc, /blitFramebuffer/);
     assert.match(postSrc, /WATER_COMPOSITE_LAYER/);
   }
 
