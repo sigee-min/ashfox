@@ -160,6 +160,25 @@ const structurePlacementBox = (
   };
 };
 
+const heightfieldVerticalBounds = (hf: WorldHeightfield): readonly [number, number] => {
+  const rawMinY = Number.isFinite(hf.heightMin) ? hf.heightMin : 0;
+  const rawMaxY = Number.isFinite(hf.heightMax) ? hf.heightMax : rawMinY;
+  return [Math.min(rawMinY, rawMaxY), Math.max(rawMinY, rawMaxY)];
+};
+
+const isChunkVisible = (box: Aabb3D, frustum: ViewFrustum3D, maxDistSq: number): boolean => {
+  const containsCam =
+    frustum.camX >= box.minX &&
+    frustum.camX <= box.maxX &&
+    frustum.camZ >= box.minZ &&
+    frustum.camZ <= box.maxZ;
+  if (containsCam) return true;
+  if (aabbDistSqXZ(box.minX, box.maxX, box.minZ, box.maxZ, frustum.camX, frustum.camZ) > maxDistSq) {
+    return false;
+  }
+  return aabbIntersectsFrustum(box, frustum, CHUNK_FRUSTUM_PAD_M);
+};
+
 /** Selects the `(cx, cz)` chunks visible from a single camera view in canonical `(cz, cx)` order. */
 export const selectVisibleWorldChunks = (
   hf: WorldHeightfield,
@@ -169,10 +188,7 @@ export const selectVisibleWorldChunks = (
   const maxDist = view.viewRadius ?? Math.hypot(hf.size, hf.size) * 2;
   const maxDistSq = maxDist * maxDist;
   const origin = -hf.size * 0.5;
-  const rawMinY = Number.isFinite(hf.heightMin) ? hf.heightMin : 0;
-  const rawMaxY = Number.isFinite(hf.heightMax) ? hf.heightMax : rawMinY;
-  const minY = Math.min(rawMinY, rawMaxY);
-  const maxY = Math.max(rawMinY, rawMaxY);
+  const [minY, maxY] = heightfieldVerticalBounds(hf);
   const selected: [number, number][] = [];
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     const minZ = origin + cz * hf.chunkSize;
@@ -180,19 +196,7 @@ export const selectVisibleWorldChunks = (
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
       const minX = origin + cx * hf.chunkSize;
       const maxX = minX + hf.chunkSize;
-      const containsCam =
-        frustum.camX >= minX &&
-        frustum.camX <= maxX &&
-        frustum.camZ >= minZ &&
-        frustum.camZ <= maxZ;
-      if (containsCam) {
-        selected.push([cx, cz]);
-        continue;
-      }
-      if (aabbDistSqXZ(minX, maxX, minZ, maxZ, frustum.camX, frustum.camZ) > maxDistSq) continue;
-      if (
-        aabbIntersectsFrustum({ minX, maxX, minY, maxY, minZ, maxZ }, frustum, CHUNK_FRUSTUM_PAD_M)
-      ) {
+      if (isChunkVisible({ minX, maxX, minY, maxY, minZ, maxZ }, frustum, maxDistSq)) {
         selected.push([cx, cz]);
       }
     }
