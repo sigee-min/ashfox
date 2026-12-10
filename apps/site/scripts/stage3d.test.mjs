@@ -72,9 +72,9 @@ const createStageHarness = () => {
     lodWrap: createFakeEl(),
     lodBtns: [
       createFakeEl({ hudLod: 'auto' }),
-      createFakeEl({ hudLod: 'lod0' }),
-      createFakeEl({ hudLod: 'lod1' }),
-      createFakeEl({ hudLod: 'lod2' }),
+      createFakeEl({ hudLod: 'LOD0' }),
+      createFakeEl({ hudLod: 'LOD1' }),
+      createFakeEl({ hudLod: 'LOD2' }),
     ],
     trisBadge: createFakeEl(),
     fullscreenBtn: createFakeEl(),
@@ -88,8 +88,11 @@ const createStageHarness = () => {
 
   let activeEntry = null;
   const hud = createHudState();
-  const syncHud = (state) =>
+  let renders = 0;
+  const syncHud = (state) => {
+    renders += 1;
     syncHudControls(els, hud, { copy: {}, getActiveEntry: () => activeEntry }, state);
+  };
   const stage3d = createStage3dController(els, hud, syncHud, () => activeEntry);
   bindHudEvents(els, stage3d, hud);
   bindMotionEvents(els, stage3d, hud);
@@ -98,10 +101,10 @@ const createStageHarness = () => {
     els,
     hud,
     stage3d,
+    getRenders: () => renders,
     setActiveEntry: (entry) => {
       activeEntry = entry;
     },
-    getActiveEntry: () => activeEntry,
   };
 };
 
@@ -114,18 +117,26 @@ const createMockController = (initial = {}) => {
     backdrop: 'obsidian',
     cameraMode: initial.cameraMode || 'orbit',
     cameraPreset: 'iso',
-    activeLod: 'auto',
-    lods: initial.lods || [],
+    lodMode: 'auto',
+    activeLod: initial.lods?.[0] ?? null,
+    availableLods: initial.lods || [],
+    triangles: initial.triangles ?? 20,
+    flySpeed: 1,
     clips: initial.clips || [],
-    activeClip: initial.clips?.[0] || '',
+    activeClip: initial.clips?.[0] ?? null,
     playing: true,
     speed: 1,
     progress: 0,
     pointerLocked: false,
   };
   let onStateCb = null;
-  const emit = () => onStateCb?.({ ...state });
+  const emit = (patch = state) => onStateCb?.({ ...patch });
   const record = (name, arg) => calls.push(arg === undefined ? [name] : [name, arg]);
+  const setter = (name, field) => (v) => {
+    record(name, v);
+    state[field] = v;
+    emit();
+  };
 
   return {
     calls,
@@ -136,64 +147,32 @@ const createMockController = (initial = {}) => {
     resetCalls: () => {
       calls.length = 0;
     },
-    getState: () => ({ ...state }),
-    setWireframe: (v) => {
-      record('setWireframe', v);
-      state.wireframe = v;
-      emit();
+    getState: () => assert.fail('HUD must consume the emitted snapshot, not pull another one'),
+    publish: (patch, full = true) => {
+      Object.assign(state, patch);
+      emit(full ? state : patch);
     },
-    setGrid: (v) => {
-      record('setGrid', v);
-      state.grid = v;
-      emit();
-    },
-    setAutoRotate: (v) => {
-      record('setAutoRotate', v);
-      state.autoRotate = v;
-      emit();
-    },
-    setBackdrop: (v) => {
-      record('setBackdrop', v);
-      state.backdrop = v;
-      emit();
-    },
-    setCameraMode: (v) => {
-      record('setCameraMode', v);
-      state.cameraMode = v;
-      emit();
-    },
+    setWireframe: setter('setWireframe', 'wireframe'),
+    setGrid: setter('setGrid', 'grid'),
+    setAutoRotate: setter('setAutoRotate', 'autoRotate'),
+    setBackdrop: setter('setBackdrop', 'backdrop'),
+    setCameraMode: setter('setCameraMode', 'cameraMode'),
     setCameraPreset: (v) => {
       record('setCameraPreset', v);
       if (v !== 'reset' && state.cameraMode === 'fly') state.cameraMode = 'orbit';
       state.cameraPreset = v;
       emit();
     },
-    setLod: (v) => {
-      record('setLod', v);
-      state.activeLod = v;
-      emit();
-    },
+    setLod: setter('setLod', 'lodMode'),
     setClip: (v) => {
       record('setClip', v);
       state.activeClip = v;
       state.playing = true;
       emit();
     },
-    setPlaying: (v) => {
-      record('setPlaying', v);
-      state.playing = v;
-      emit();
-    },
-    setSpeed: (v) => {
-      record('setSpeed', v);
-      state.speed = v;
-      emit();
-    },
-    seek: (v) => {
-      record('seek', v);
-      state.progress = v;
-      emit();
-    },
+    setPlaying: setter('setPlaying', 'playing'),
+    setSpeed: setter('setSpeed', 'speed'),
+    seek: setter('seek', 'progress'),
     replay: () => {
       record('replay');
       state.playing = true;
@@ -205,13 +184,11 @@ const createMockController = (initial = {}) => {
   };
 };
 
-const createDeferred = () => {
-  let resolve;
-  const promise = new Promise((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-};
+const makeEntry = (domain, outputHref, clips, lods = [], triangles = 0) => ({
+  domain,
+  outputHref,
+  meta: { clips, lods, triangles },
+});
 
 const installDomStubs = () => {
   const prevWindow = globalThis.window;
@@ -235,10 +212,52 @@ const installDomStubs = () => {
   };
 };
 
+const assertLiveHudUpdates = ({ els, hud, getRenders }, ctrl, tier) => {
+  const assertTelemetry = () => {
+    assert.equal(els.scrubInput.value, '500');
+    assert.equal(els.trisBadge.textContent, '37 tris');
+    assert.equal(els.trisBadge.hidden, false);
+    assert.equal(els.lodWrap.hidden, false);
+    for (const btn of els.lodBtns) {
+      assert.equal(btn.hidden, !['auto', tier].includes(btn.dataset.hudLod));
+    }
+  };
+  ctrl.publish({ progress: 0.5, triangles: 37, availableLods: [tier], lodMode: 'auto' });
+  assertTelemetry();
+  assert.equal(els.lodBtns[0].getAttribute('aria-pressed'), 'true');
+  const buttons = [
+    els.motionPlayBtn,
+    els.speedBtns[1],
+    els.wireframeBtn,
+    els.gridBtn,
+    els.rotateBtn,
+    els.backdropBtns[1],
+    els.motionClipsEl.children[0],
+  ];
+  for (const btn of buttons) {
+    const before = getRenders();
+    btn.click();
+    assert.equal(getRenders(), before + 1, 'setter emission is the only live HUD render');
+    assertTelemetry();
+  }
+  ctrl.publish({ playing: false }, false);
+  assert.equal(hud.playing, false);
+  assertTelemetry();
+  ctrl.publish({}, false);
+  assertTelemetry();
+  ctrl.publish({ progress: 1, triangles: 0, availableLods: [], activeClip: null });
+  assert.equal(els.scrubInput.value, '1000');
+  assert.equal(els.trisBadge.hidden, true);
+  assert.equal(els.lodWrap.hidden, true);
+  assert.equal(els.motionClipsEl.children[0].getAttribute('aria-pressed'), 'false');
+  ctrl.publish({ progress: 0 });
+  assert.equal(els.scrubInput.value, '0');
+};
+
 const testFirstMountPendingCommands = async () => {
-  const deferred = createDeferred();
+  const deferred = Promise.withResolvers();
   let mountOpts = null;
-  const ctrl = createMockController({ clips: ['idle', 'run'], lods: ['lod0', 'lod1'] });
+  const ctrl = createMockController({ clips: ['idle', 'run'], lods: ['LOD0', 'LOD1'] });
   globalThis.window.ashfoxWhenViewer = async () => ({
     mount: (_host, _href, opts) => {
       mountOpts = opts;
@@ -254,12 +273,9 @@ const testFirstMountPendingCommands = async () => {
     },
   });
 
-  const { els, hud, stage3d, setActiveEntry } = createStageHarness();
-  const entry = {
-    domain: 'model',
-    outputHref: 'hero.glb',
-    meta: { clips: ['idle', 'run'], lods: ['lod0', 'lod1'], triangles: 1200 },
-  };
+  const harness = createStageHarness();
+  const { els, hud, stage3d, setActiveEntry } = harness;
+  const entry = makeEntry('model', 'hero.glb', ['idle', 'run'], ['LOD0', 'LOD1'], 1200);
   setActiveEntry(entry);
   const loadPromise = stage3d.load(entry);
   await Promise.resolve();
@@ -284,12 +300,12 @@ const testFirstMountPendingCommands = async () => {
     clips: ['idle', 'run'],
     activeClip: 'idle',
     playing: true,
-    activeLod: 'auto',
+    lodMode: 'auto',
     cameraMode: 'orbit',
   });
   assert.equal(hud.activeClip, 'run');
   assert.equal(hud.playing, false);
-  assert.equal(hud.activeLod, 'lod1');
+  assert.equal(hud.lodMode, 'LOD1');
   assert.equal(ctrl.calls.length, 0);
 
   deferred.resolve(ctrl);
@@ -301,24 +317,27 @@ const testFirstMountPendingCommands = async () => {
   assert.equal(hud.backdrop, 'studio');
   assert.equal(hud.speed, 0.5);
   assert.equal(hud.cameraMode, 'orbit');
-  assert.equal(hud.activeLod, 'lod1');
+  assert.equal(hud.lodMode, 'LOD1');
   assert.equal(hud.activeClip, 'run');
   assert.equal(hud.playing, false);
   assert.deepEqual(ctrl.state.cameraPreset, 'front');
   assert.equal(ctrl.state.progress, 0.4);
+  assertLiveHudUpdates(harness, ctrl, 'LOD1');
 };
 
 const testAssetSwitchBlocksPreviousController = async () => {
-  const firstMount = createDeferred();
-  const secondMount = createDeferred();
-  const reusedCtrl = createMockController({ clips: ['idle'], lods: ['lod0'] });
+  const firstMount = Promise.withResolvers();
+  const secondMount = Promise.withResolvers();
+  const reusedCtrl = createMockController({ clips: ['idle'], lods: ['LOD0'] });
   let mountCount = 0;
+  let firstOnState = null;
   let secondOnState = null;
 
   globalThis.window.ashfoxWhenViewer = async () => ({
     mount: (_host, _href, opts) => {
       mountCount += 1;
       if (mountCount === 1) {
+        firstOnState = opts.onState;
         reusedCtrl.bindOnState(opts.onState);
         return firstMount.promise;
       }
@@ -330,31 +349,25 @@ const testAssetSwitchBlocksPreviousController = async () => {
         cameraMode: 'orbit',
         clips: ['idle'],
         activeClip: 'idle',
-        lods: ['lod0'],
-        activeLod: 'lod0',
+        availableLods: ['LOD0'],
+        lodMode: 'LOD0',
       });
       return secondMount.promise;
     },
   });
 
-  const { els, hud, stage3d, setActiveEntry } = createStageHarness();
-  const modelEntry = {
-    domain: 'model',
-    outputHref: 'a.glb',
-    meta: { clips: ['idle'], lods: ['lod0'] },
-  };
+  const harness = createStageHarness();
+  const { els, hud, stage3d, setActiveEntry } = harness;
+  const modelEntry = makeEntry('model', 'a.glb', ['idle'], ['LOD0']);
   setActiveEntry(modelEntry);
   const p1 = stage3d.load(modelEntry);
   firstMount.resolve(reusedCtrl);
   await p1;
+  reusedCtrl.publish({ progress: 0.5, triangles: 37 });
 
   reusedCtrl.resetCalls();
 
-  const worldEntry = {
-    domain: 'world',
-    outputHref: 'b.world.json',
-    meta: { clips: ['wind', 'storm'], lods: ['lod0', 'lod2'] },
-  };
+  const worldEntry = makeEntry('world', 'b.world.json', ['wind', 'storm'], ['LOD0', 'LOD2'], 2400);
   setActiveEntry(worldEntry);
   const p2 = stage3d.load(worldEntry);
   await Promise.resolve();
@@ -363,6 +376,9 @@ const testAssetSwitchBlocksPreviousController = async () => {
   assert.equal(hud.cameraMode, 'fly');
   assert.equal(stage3d.state.ready, false);
   assert.equal(stage3d.state.controller, null);
+  firstOnState({ ...reusedCtrl.state });
+  assert.equal(els.scrubInput.value, '0');
+  assert.equal(els.trisBadge.textContent, `${(2400).toLocaleString()} tris`);
 
   // Exercise every enabled HUD control and shortcut during pending mount.
   els.wireframeBtn.click();
@@ -389,11 +405,11 @@ const testAssetSwitchBlocksPreviousController = async () => {
 
   reusedCtrl.bindOnState(secondOnState);
   reusedCtrl.state.clips = ['wind', 'storm'];
-  reusedCtrl.state.lods = ['lod0', 'lod2'];
+  reusedCtrl.state.availableLods = ['LOD0', 'LOD2'];
   reusedCtrl.state.cameraMode = 'fly';
   reusedCtrl.state.activeClip = 'wind';
   reusedCtrl.state.playing = true;
-  reusedCtrl.state.activeLod = 'auto';
+  reusedCtrl.state.lodMode = 'auto';
 
   secondMount.resolve(reusedCtrl);
   await p2;
@@ -401,21 +417,22 @@ const testAssetSwitchBlocksPreviousController = async () => {
   assert.equal(stage3d.state.ready, true);
   assert.equal(reusedCtrl.state.cameraMode, 'orbit');
   assert.equal(reusedCtrl.state.cameraPreset, 'reset');
-  assert.equal(reusedCtrl.state.activeLod, 'lod2');
+  assert.equal(reusedCtrl.state.lodMode, 'LOD2');
   assert.equal(reusedCtrl.state.activeClip, 'storm');
   assert.equal(reusedCtrl.state.playing, false);
   assert.equal(reusedCtrl.state.speed, 2);
   assert.equal(reusedCtrl.state.progress, 0.75);
   assert.equal(hud.activeClip, 'storm');
   assert.equal(hud.playing, false);
-  assert.equal(hud.activeLod, 'lod2');
+  assert.equal(hud.lodMode, 'LOD2');
+  assertLiveHudUpdates(harness, reusedCtrl, 'LOD2');
 };
 
 const testSupersededAndStoppedPendingMounts = async () => {
-  const m1 = createDeferred();
-  const m2 = createDeferred();
-  const m3 = createDeferred();
-  const ctrl2 = createMockController({ clips: ['attack'], lods: ['lod0'] });
+  const m1 = Promise.withResolvers();
+  const m2 = Promise.withResolvers();
+  const m3 = Promise.withResolvers();
+  const ctrl2 = createMockController({ clips: ['attack'], lods: ['LOD0'] });
   const ctrl3 = createMockController({ clips: ['burst'], lods: [] });
   let idx = 0;
 
@@ -433,17 +450,9 @@ const testSupersededAndStoppedPendingMounts = async () => {
   });
 
   const { els, hud, stage3d, setActiveEntry } = createStageHarness();
-  const entryA = {
-    domain: 'model',
-    outputHref: 'a.glb',
-    meta: { clips: ['idle', 'jump'], lods: ['lod0', 'lod1'] },
-  };
-  const entryB = {
-    domain: 'model',
-    outputHref: 'b.glb',
-    meta: { clips: ['attack'], lods: ['lod0'] },
-  };
-  const entryC = { domain: 'vfx', outputHref: 'c.glb', meta: { clips: ['burst'] } };
+  const entryA = makeEntry('model', 'a.glb', ['idle', 'jump'], ['LOD0', 'LOD1']);
+  const entryB = makeEntry('model', 'b.glb', ['attack'], ['LOD0']);
+  const entryC = makeEntry('vfx', 'c.glb', ['burst']);
 
   setActiveEntry(entryA);
   const p1 = stage3d.load(entryA);
@@ -462,7 +471,7 @@ const testSupersededAndStoppedPendingMounts = async () => {
 
   assert.equal(ctrl2.state.activeClip, 'attack');
   assert.equal(ctrl2.state.playing, true);
-  assert.equal(ctrl2.state.activeLod, 'auto');
+  assert.equal(ctrl2.state.lodMode, 'auto');
   assert.equal(hud.activeClip, 'attack');
 
   // Stop while entryC mount is pending: resolved controller must be stopped and not attached.

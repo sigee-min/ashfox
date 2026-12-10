@@ -2,17 +2,18 @@ import { rebuildMotionClips } from './hud.js';
 
 const getReadyController = (state) => (state.ready ? state.controller : null);
 
-const dispatchCommand = (ctx, method, ...args) => {
+const dispatchCommand = (ctx, method, args, loadingPatch) => {
   const controller = getReadyController(ctx.state);
-  if (controller) controller[method]?.(...args);
-  else ctx.pendingCommands?.push([method, args]);
-  return controller;
+  if (controller) {
+    controller[method](...args);
+  } else if (ctx.pendingCommands) {
+    ctx.pendingCommands.push([method, args]);
+    if (loadingPatch) ctx.syncHud(loadingPatch);
+  }
 };
 
-const commandAndSync = (ctx, method, ...args) => {
-  const controller = dispatchCommand(ctx, method, ...args);
-  ctx.syncHud(controller?.getState?.() || {});
-};
+const setHudValue = (ctx, method, field, value) =>
+  dispatchCommand(ctx, method, [value], { [field]: value });
 
 const setStageLoading = (els, visible, progress = 0) => {
   if (els.loadingEl) els.loadingEl.hidden = !visible;
@@ -21,54 +22,25 @@ const setStageLoading = (els, visible, progress = 0) => {
   }
 };
 
-const replayPendingCommands = (ctx, controller, pending, initialSpeed) => {
-  const { els, hud, syncHud, getActiveEntry, commands } = ctx;
-  controller.setSpeed?.(initialSpeed);
-  for (const [method, args] of pending) controller[method]?.(...args);
-  const nextState = controller.getState?.();
-  if (
-    Array.isArray(nextState?.clips) &&
-    nextState.clips.length &&
-    !els.motionClipsEl?.children.length
-  ) {
-    rebuildMotionClips(els, nextState.clips, hud, getActiveEntry(), commands.selectClip);
-  }
-  if (nextState) syncHud(nextState);
+const replayPendingCommands = (controller, pending, initialSpeed) => {
+  controller.setSpeed(initialSpeed);
+  for (const [method, args] of pending) controller[method](...args);
 };
 
 const createViewCommands = (ctx) => {
   const { els, state, hud } = ctx;
   return {
-    setWireframe: (next) => {
-      hud.wireframe = Boolean(next);
-      commandAndSync(ctx, 'setWireframe', hud.wireframe);
-    },
-    setGrid: (next) => {
-      hud.grid = Boolean(next);
-      commandAndSync(ctx, 'setGrid', hud.grid);
-    },
-    setAutoRotate: (next) => {
-      hud.autoRotate = Boolean(next);
-      commandAndSync(ctx, 'setAutoRotate', hud.autoRotate);
-    },
-    setBackdrop: (backdrop) => {
-      hud.backdrop = backdrop;
-      commandAndSync(ctx, 'setBackdrop', hud.backdrop);
-    },
-    setCameraMode: (mode) => {
-      hud.cameraMode = mode === 'fly' ? 'fly' : 'orbit';
-      commandAndSync(ctx, 'setCameraMode', hud.cameraMode);
-    },
+    setWireframe: (next) => setHudValue(ctx, 'setWireframe', 'wireframe', Boolean(next)),
+    setGrid: (next) => setHudValue(ctx, 'setGrid', 'grid', Boolean(next)),
+    setAutoRotate: (next) => setHudValue(ctx, 'setAutoRotate', 'autoRotate', Boolean(next)),
+    setBackdrop: (backdrop) => setHudValue(ctx, 'setBackdrop', 'backdrop', backdrop),
+    setCameraMode: (mode) =>
+      setHudValue(ctx, 'setCameraMode', 'cameraMode', mode === 'fly' ? 'fly' : 'orbit'),
     setCameraPreset: (preset) => {
-      if (ctx.pendingCommands && preset !== 'reset' && hud.cameraMode === 'fly') {
-        hud.cameraMode = 'orbit';
-      }
-      commandAndSync(ctx, 'setCameraPreset', preset);
+      const patch = preset !== 'reset' && hud.cameraMode === 'fly' ? { cameraMode: 'orbit' } : null;
+      dispatchCommand(ctx, 'setCameraPreset', [preset], patch);
     },
-    setLod: (lod) => {
-      hud.activeLod = lod;
-      commandAndSync(ctx, 'setLod', hud.activeLod);
-    },
+    setLod: (lod) => setHudValue(ctx, 'setLod', 'lodMode', lod),
     toggleFullscreen: () => {
       const controller = getReadyController(state);
       if (typeof controller?.toggleFullscreen === 'function') {
@@ -82,28 +54,13 @@ const createViewCommands = (ctx) => {
 };
 
 const createMotionCommands = (ctx) => {
-  const { hud } = ctx;
   return {
-    selectClip: (clip) => {
-      hud.activeClip = clip;
-      hud.playing = true;
-      commandAndSync(ctx, 'setClip', clip);
-    },
-    setPlaying: (playing) => {
-      hud.playing = Boolean(playing);
-      commandAndSync(ctx, 'setPlaying', hud.playing);
-    },
-    setSpeed: (speed) => {
-      hud.speed = Number(speed);
-      commandAndSync(ctx, 'setSpeed', hud.speed);
-    },
-    seek: (norm01) => {
-      dispatchCommand(ctx, 'seek', norm01);
-    },
-    replay: () => {
-      hud.playing = true;
-      commandAndSync(ctx, 'replay');
-    },
+    selectClip: (clip) =>
+      dispatchCommand(ctx, 'setClip', [clip], { activeClip: clip, playing: true, progress: 0 }),
+    setPlaying: (playing) => setHudValue(ctx, 'setPlaying', 'playing', Boolean(playing)),
+    setSpeed: (speed) => setHudValue(ctx, 'setSpeed', 'speed', Number(speed)),
+    seek: (norm01) => setHudValue(ctx, 'seek', 'progress', norm01),
+    replay: () => dispatchCommand(ctx, 'replay', [], { playing: true, progress: 0 }),
   };
 };
 
@@ -116,35 +73,35 @@ const prepareStage3dEntry = (ctx, entry) => {
   state.ready = false;
   ctx.pendingCommands = [];
   const clips = Array.isArray(entry.meta?.clips) ? entry.meta.clips : [];
-  hud.activeClip = clips[0] || '';
-  hud.activeLod = 'auto';
-  hud.playing = !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-  if (entry.domain === 'world') hud.grid = false;
-  hud.cameraMode = entry.domain === 'world' ? 'fly' : 'orbit';
-  hud.pointerLocked = false;
-  rebuildMotionClips(els, clips, hud, getActiveEntry(), commands.selectClip);
   syncHud({
-    lods: entry.meta?.lods || [],
-    triangles: entry.meta?.triangles,
-    cameraMode: hud.cameraMode,
+    clips,
+    activeClip: clips[0] ?? null,
+    playing: !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
+    lodMode: 'auto',
+    availableLods: entry.meta?.lods || [],
+    triangles: entry.meta?.triangles ?? 0,
+    grid: entry.domain === 'world' ? false : hud.grid,
+    cameraMode: entry.domain === 'world' ? 'fly' : 'orbit',
     pointerLocked: false,
+    flySpeed: 1,
     progress: 0,
   });
+  rebuildMotionClips(els, clips, hud, getActiveEntry(), commands.selectClip);
   setStageLoading(els, true, 0.15);
   return seq;
 };
 
-const createStage3dStateHandler = (ctx, seq, getApplyingLoad) => (nextState) => {
+const createStage3dStateHandler = (ctx, seq) => (nextState) => {
   const { els, state, hud, syncHud, getActiveEntry, commands } = ctx;
-  if (seq !== state.loadSeq || !nextState || getApplyingLoad()) return;
-  if (
-    Array.isArray(nextState.clips) &&
-    nextState.clips.length &&
-    !els.motionClipsEl?.children.length
-  ) {
+  if (seq !== state.loadSeq || !nextState || !state.ready) return;
+  const clipsChanged =
+    nextState.clips !== undefined &&
+    (nextState.clips.length !== hud.clips.length ||
+      nextState.clips.some((clip, index) => clip !== hud.clips[index]));
+  syncHud(nextState);
+  if (clipsChanged) {
     rebuildMotionClips(els, nextState.clips, hud, getActiveEntry(), commands.selectClip);
   }
-  syncHud(nextState);
 };
 
 const buildMountOpts = (ctx, entry) => ({
@@ -174,11 +131,10 @@ const loadStage3dEntry = async (ctx, entry) => {
     }
     return;
   }
-  let applyingLoad = true;
   const onProgress = (ratio) => {
     if (seq === state.loadSeq) setStageLoading(els, true, ratio);
   };
-  const onState = createStage3dStateHandler(ctx, seq, () => applyingLoad);
+  const onState = createStage3dStateHandler(ctx, seq);
   try {
     // The viewer owns the controller; a superseded mount resolves null without clobbering it.
     const mounted = await viewer.mount(els.host3d, entry.outputHref, {
@@ -192,12 +148,12 @@ const loadStage3dEntry = async (ctx, entry) => {
       ctx.pendingCommands = null;
       state.controller = mounted;
       state.ready = true;
-      replayPendingCommands(ctx, mounted, pending, initialSpeed);
+      // The mounted viewer emits the authoritative snapshot after each setter, including replay.
+      replayPendingCommands(mounted, pending, initialSpeed);
     } else if (mounted && !ctx.pendingCommands) {
       mounted.stop?.();
     }
   } finally {
-    applyingLoad = false;
     if (seq === state.loadSeq) {
       if (!state.ready) ctx.pendingCommands = null;
       setStageLoading(els, false);
