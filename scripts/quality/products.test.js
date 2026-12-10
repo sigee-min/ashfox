@@ -139,6 +139,28 @@ const main = async () => {
   const fullSnap = readSnapshot(path.resolve(__dirname, '../../showcase/.ashfoxworkspace'));
   const { subset, snapshot: slicedSnap } = determinismSubsetSnapshot(fullSnap);
   assert.equal(subset, true);
+  for (const file of [
+    'library/std/model/rig/biped.ashfox',
+    'library/std/core/look/presets.ashfox',
+  ]) {
+    const original = fullSnap.files.find((f) => f.path === file);
+    assert.ok(original, file);
+    assert.equal(
+      slicedSnap.files.find((f) => f.path === file),
+      original,
+    );
+  }
+  assert.throws(
+    () =>
+      determinismSubsetSnapshot({
+        ...fullSnap,
+        files: fullSnap.files.filter((f) => f.path !== 'library/std/model/rig/biped.ashfox'),
+      }),
+    {
+      code: 'source.import',
+      message: 'Unresolved import "std/model/rig/biped" from "assets/models/goblin_raider.ashfox"',
+    },
+  );
   assert.deepEqual(
     slicedSnap.config.packages
       .find((p) => p.name === 'worlds')

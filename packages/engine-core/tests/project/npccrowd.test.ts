@@ -9,7 +9,10 @@ import {
   compileWorldLifeModels,
   createWorldNpcCompiler,
 } from '../../../asset-build/src/node/worldImports';
-import { loadBundledStdLibrary } from '../../../asset-build/src/node/stdlib';
+import {
+  loadBundledStdLibrary,
+  resolveStdLibraryFiles,
+} from '../../../asset-build/src/node/stdlib';
 import { bakeModelCrowdBat, openAssetProject, sliceWorkspace } from '../../src';
 import { resolveWorldModelImports } from '../../src/compiler/directory/worldResidents';
 import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
@@ -264,7 +267,7 @@ const testParallelWorldBuild = async (): Promise<void> => {
         root: '',
         configuration,
         config: readDirectoryWorkspace(configuration),
-        files: [...files, second],
+        files: resolveStdLibraryFiles([...files, second]),
         hash: '',
       },
       'npc-pool-test',

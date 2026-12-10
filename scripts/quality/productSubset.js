@@ -4,8 +4,6 @@
  * Determinism subset for the product oracle: the second oracle pass rebuilds only the
  * preferred seed entries of each showcase package and everything they import.
  */
-const path = require('node:path');
-
 const PREFERRED_SUBSET_ENTRIES = Object.freeze({
   models: 'goblin_raider',
   sprites: 'iron_sword',
@@ -14,11 +12,6 @@ const PREFERRED_SUBSET_ENTRIES = Object.freeze({
   structures: 'tavern',
   worlds: ['thornhold_basin', 'metro_crossing'],
 });
-
-const joinPkgPath = (root, rel) => {
-  const clean = rel.replace(/^\.\//, '');
-  return root ? `${root}/${clean}` : clean;
-};
 
 const pickSubsetSeedEntries = (pkg) => {
   const preferred = PREFERRED_SUBSET_ENTRIES[pkg.name];
@@ -29,55 +22,33 @@ const pickSubsetSeedEntries = (pkg) => {
   return matched.length > 0 ? matched : [pkg.manifest.entries[0]];
 };
 
-const traceSubsetReachable = (config, fileByPath) => {
-  const pkgByName = new Map(config.packages.map((p) => [p.name, p]));
+const traceSubsetReachable = (config, files) => {
+  const { inspectNativeSource, joinPackagePath } = require('@ashfox/engine-core');
+  const { requireEntryClosure } = require('@ashfox/asset-build');
+  // Trace only sealed source bytes, including implicit and transitive std imports.
+  const metaByPath = new Map(files.map((f) => [f.path, inspectNativeSource(f.source, f.path)]));
   const keptEntries = new Set();
   const keptModules = new Set();
   const visitedFiles = new Set();
-  const queue = [];
-  const enqueue = (filePath) => {
-    if (!visitedFiles.has(filePath) && fileByPath.has(filePath)) {
-      visitedFiles.add(filePath);
-      queue.push(filePath);
-    }
-  };
   for (const pkg of config.packages) {
     if (pkg.manifest.entries.length === 0) continue;
     for (const seed of pickSubsetSeedEntries(pkg)) {
-      keptEntries.add(`${pkg.name}:${seed.name}`);
-      enqueue(joinPkgPath(pkg.root, seed.path));
+      const closure = requireEntryClosure(
+        joinPackagePath(pkg.root, seed.path),
+        config.packages,
+        metaByPath,
+      );
+      for (const file of closure.paths) visitedFiles.add(file);
     }
   }
-  while (queue.length > 0) {
-    const current = queue.pop();
-    const source = fileByPath.get(current)?.source ?? '';
-    for (const match of source.matchAll(/\bimport\s+"([^"]+)"/g)) {
-      const spec = match[1];
-      if (spec.startsWith('std/')) continue;
-      if (spec.startsWith('./') || spec.startsWith('../')) {
-        const targetPath = path.posix.normalize(path.posix.join(path.posix.dirname(current), spec));
-        const owner = config.packages.find((p) => targetPath.startsWith(`${p.root}/`));
-        if (!owner) continue;
-        const mod = (owner.manifest.modules || []).find(
-          (m) => joinPkgPath(owner.root, m.path) === targetPath,
-        );
-        if (mod) keptModules.add(`${owner.name}:${mod.subpath}`);
-        const ent = owner.manifest.entries.find(
-          (e) => joinPkgPath(owner.root, e.path) === targetPath,
-        );
-        if (ent) keptEntries.add(`${owner.name}:${ent.name}`);
-        enqueue(targetPath);
-        continue;
-      }
-      const slash = spec.indexOf('/');
-      if (slash <= 0) continue;
-      const targetPkg = pkgByName.get(spec.slice(0, slash));
-      const sub = `./${spec.slice(slash + 1)}`;
-      const mod = (targetPkg?.manifest.modules || []).find((m) => m.subpath === sub);
-      if (targetPkg && mod) {
-        keptModules.add(`${targetPkg.name}:${sub}`);
-        enqueue(joinPkgPath(targetPkg.root, mod.path));
-      }
+  for (const pkg of config.packages) {
+    for (const entry of pkg.manifest.entries) {
+      if (visitedFiles.has(joinPackagePath(pkg.root, entry.path)))
+        keptEntries.add(`${pkg.name}:${entry.name}`);
+    }
+    for (const mod of pkg.manifest.modules) {
+      if (visitedFiles.has(joinPackagePath(pkg.root, mod.path)))
+        keptModules.add(`${pkg.name}:${mod.subpath}`);
     }
   }
   return { keptEntries, keptModules, visitedFiles };
@@ -88,10 +59,9 @@ const determinismSubsetSnapshot = (snapshot) => {
     (sum, p) => sum + p.manifest.entries.length,
     0,
   );
-  const fileByPath = new Map(snapshot.files.map((f) => [f.path, f]));
   const { keptEntries, keptModules, visitedFiles } = traceSubsetReachable(
     snapshot.config,
-    fileByPath,
+    snapshot.files,
   );
   if (keptEntries.size >= totalEntries) return { snapshot, subset: false };
   const rawPkgs = snapshot.config.packages
