@@ -173,7 +173,9 @@ interface BatchState {
   nextIndex: number;
   completed: number;
   settled: boolean;
-  readonly finish: (error?: Error) => void;
+  readonly resolve: () => void;
+  readonly reject: (error: Error) => void;
+  readonly cleanup: () => void;
 }
 
 interface InFlightSlot {
@@ -188,8 +190,12 @@ interface PoolContext {
   readonly pendingBatches: BatchState[];
   readonly inFlight: Map<number, InFlightSlot>;
   closed: boolean;
+  closePromise: Promise<void> | null;
   nextBatchOffset: number;
 }
+
+const createPoolClosedError = (): BuildFailure =>
+  new BuildFailure('build.worker', 'Worker pool closed', 3);
 
 const postTaskToWorker = (
   worker: Worker,
@@ -222,10 +228,37 @@ const drainPoolQueue = (ctx: PoolContext): void => {
   }
 };
 
-const failActiveBatches = (ctx: PoolContext, error: Error): void => {
-  for (const batch of [...ctx.pendingBatches]) {
-    batch.finish(error);
+const detachBatch = (ctx: PoolContext, batch: BatchState): boolean => {
+  if (batch.settled) return false;
+  batch.settled = true;
+  const pos = ctx.pendingBatches.indexOf(batch);
+  if (pos >= 0) ctx.pendingBatches.splice(pos, 1);
+  batch.cleanup();
+  return true;
+};
+
+const closePoolContext = (ctx: PoolContext, reason?: Error): Promise<void> => {
+  if (ctx.closePromise) return ctx.closePromise;
+  ctx.closed = true;
+  ctx.idleWorkers = [];
+  ctx.inFlight.clear();
+  const batches = ctx.pendingBatches.splice(0, ctx.pendingBatches.length);
+  const toReject: BatchState[] = [];
+  for (const batch of batches) {
+    if (!batch.settled) {
+      batch.settled = true;
+      batch.cleanup();
+      toReject.push(batch);
+    }
   }
+  const list = ctx.workers;
+  ctx.workers = null;
+  const error = reason ?? createPoolClosedError();
+  ctx.closePromise = (async () => {
+    if (list && list.length > 0) await Promise.allSettled(list.map((w) => w.terminate()));
+    for (const batch of toReject) batch.reject(error);
+  })();
+  return ctx.closePromise;
 };
 
 const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unknown>): void => {
@@ -238,12 +271,12 @@ const handlePoolReply = (ctx: PoolContext, worker: Worker, reply: PoolReply<unkn
   }
   const { batch, index } = slot;
   if (!reply.ok) {
-    batch.finish(fromFailureMessage(reply, 'Worker task failed'));
+    void closePoolContext(ctx, fromFailureMessage(reply, 'Worker task failed'));
     return;
   }
   batch.results[index] = reply.value;
   batch.completed += 1;
-  if (batch.completed === batch.tasks.length) batch.finish();
+  if (batch.completed === batch.tasks.length && detachBatch(ctx, batch)) batch.resolve();
   drainPoolQueue(ctx);
 };
 
@@ -252,25 +285,21 @@ const ensurePoolWorkers = (ctx: PoolContext, count: number): Worker[] => {
   ctx.workers = Array.from({ length: count }, () => {
     const worker = createPoolWorker(ctx.workerModulePath);
     worker.on('message', (reply: PoolReply<unknown>) => handlePoolReply(ctx, worker, reply));
-    worker.once('error', (error) => failActiveBatches(ctx, error));
+    worker.once('error', (error) => {
+      void closePoolContext(ctx, error);
+    });
     worker.once('exit', (code) => {
       if (!ctx.closed) {
-        failActiveBatches(ctx, new BuildFailure('build.worker', `Pool worker exited (${code})`, 3));
+        void closePoolContext(
+          ctx,
+          new BuildFailure('build.worker', `Pool worker exited (${code})`, 3),
+        );
       }
     });
     ctx.idleWorkers.push(worker);
     return worker;
   });
   return ctx.workers;
-};
-
-const closePoolContext = async (ctx: PoolContext): Promise<void> => {
-  ctx.closed = true;
-  ctx.idleWorkers = [];
-  ctx.inFlight.clear();
-  const list = ctx.workers;
-  ctx.workers = null;
-  if (list && list.length > 0) await Promise.allSettled(list.map((w) => w.terminate()));
 };
 
 const runPoolBatch = <I, O>(
@@ -283,12 +312,9 @@ const runPoolBatch = <I, O>(
   ctx.nextBatchOffset += tasks.length;
   return new Promise<O[]>((resolve, reject) => {
     const results = new Array<O>(tasks.length);
-    const removeBatch = (): void => {
-      const pos = ctx.pendingBatches.indexOf(batch);
-      if (pos >= 0) ctx.pendingBatches.splice(pos, 1);
-    };
     const onAbort = (): void => {
-      batch.finish(
+      void closePoolContext(
+        ctx,
         new BuildFailure('build.cancelled', 'Compilation cancelled; previous output retained', 130),
       );
     };
@@ -302,14 +328,9 @@ const runPoolBatch = <I, O>(
       nextIndex: 0,
       completed: 0,
       settled: false,
-      finish: (error?: Error) => {
-        if (batch.settled) return;
-        batch.settled = true;
-        removeBatch();
-        signal?.removeEventListener('abort', onAbort);
-        if (error) void closePoolContext(ctx).then(() => reject(error));
-        else resolve(results);
-      },
+      resolve: () => resolve(results),
+      reject,
+      cleanup: () => signal?.removeEventListener('abort', onAbort),
     };
     ctx.pendingBatches.push(batch);
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -331,6 +352,7 @@ export const createWorkerPool = (
     pendingBatches: [],
     inFlight: new Map(),
     closed: false,
+    closePromise: null,
     nextBatchOffset: 0,
   };
   return {
@@ -342,6 +364,7 @@ export const createWorkerPool = (
     ): Promise<O[]> => {
       const sig = runSignal ?? signal;
       assertNotAborted(sig);
+      if (ctx.closed) throw createPoolClosedError();
       if (tasks.length === 0) return [];
       const effectiveTaskCount = Math.max(
         tasks.length,
