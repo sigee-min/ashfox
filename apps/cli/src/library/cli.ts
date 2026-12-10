@@ -269,6 +269,15 @@ const executeShow = (namespace: string, desc: VirtualModuleDescription, json: bo
   process.stdout.write(desc.source.endsWith('\n') ? desc.source : `${desc.source}\n`);
 };
 
+const cleanupStagingDir = (staging: string): void => {
+  try {
+    fs.rmSync(staging, { recursive: true, force: true });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`Warning: failed to remove staging directory ${staging}: ${detail}\n`);
+  }
+};
+
 const publishEjectedSource = (destination: string, source: string, force: boolean): boolean => {
   const parent = path.dirname(destination);
   fs.mkdirSync(parent, { recursive: true });
@@ -296,7 +305,7 @@ const publishEjectedSource = (destination: string, source: string, force: boolea
     }
     return false;
   } finally {
-    fs.rmSync(staging, { recursive: true, force: true });
+    cleanupStagingDir(staging);
   }
 };
 
