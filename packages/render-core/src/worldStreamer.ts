@@ -1,28 +1,9 @@
 import * as THREE from 'three';
 import { createChunkRetryBackoff, type ChunkRetryBackoff } from './chunkBackoff';
+import { chunkDistSqXZ, createChunkGrid, type ChunkStreamEntry } from './chunkGrid';
 import { disposeGlbTree } from './glbLoad';
 
 const MAX_CONCURRENT_STREAM_DECODES = 4;
-
-export interface ChunkStreamEntry {
-  readonly key: string;
-  readonly name: string;
-  readonly url: string;
-  readonly cx: number;
-  readonly cz: number;
-  readonly minX: number;
-  readonly maxX: number;
-  readonly minZ: number;
-  readonly maxZ: number;
-  state: 'unloaded' | 'loading' | 'loaded';
-  scene?: THREE.Object3D;
-}
-
-export const chunkDistSqXZ = (c: ChunkStreamEntry, x: number, z: number): number => {
-  const dx = Math.max(c.minX - x, 0, x - c.maxX);
-  const dz = Math.max(c.minZ - z, 0, z - c.maxZ);
-  return dx * dx + dz * dz;
-};
 
 interface QueuedChunkDecode {
   readonly entry: ChunkStreamEntry;
@@ -31,7 +12,6 @@ interface QueuedChunkDecode {
 
 interface ChunkStreamerDeps {
   readonly root: THREE.Group;
-  readonly entries: readonly ChunkStreamEntry[];
   readonly viewRadius: number;
   readonly activeKeys: Set<string>;
   readonly signal?: AbortSignal;
@@ -47,7 +27,7 @@ interface ChunkStreamerDeps {
 const decodeQueuedChunk = (
   next: QueuedChunkDecode,
   deps: ChunkStreamerDeps,
-  backoff: ChunkRetryBackoff,
+  backoff: ChunkRetryBackoff<ChunkStreamEntry>,
   isDisposed: () => boolean,
   onDone: () => void,
 ): void => {
@@ -64,7 +44,7 @@ const decodeQueuedChunk = (
           __ashfoxWaterMountChunk?: (c: THREE.Object3D) => void;
         }
       ).__ashfoxWaterMountChunk?.(gltf.scene);
-      backoff.recordSuccess(next.entry.key);
+      backoff.recordSuccess(next.entry);
       next.entry.scene = gltf.scene;
       next.entry.state = 'loaded';
       deps.activeKeys.add(next.entry.key);
@@ -73,35 +53,36 @@ const decodeQueuedChunk = (
     })
     .catch(() => {
       if (next.entry.state === 'loading') next.entry.state = 'unloaded';
-      if (!deps.signal?.aborted && !isDisposed()) backoff.recordFailure(next.entry.key);
+      if (!deps.signal?.aborted && !isDisposed()) backoff.recordFailure(next.entry);
     })
     .finally(onDone);
 };
 
 const enqueueChunksInRadius = (
-  entries: readonly ChunkStreamEntry[],
+  entries: Iterable<ChunkStreamEntry>,
   cameraPos: THREE.Vector3,
   rSq: number,
-  backoff: ChunkRetryBackoff,
+  backoff: ChunkRetryBackoff<ChunkStreamEntry>,
   queue: QueuedChunkDecode[],
   onMounted?: (scene: THREE.Object3D) => void,
 ): void => {
   for (const entry of entries) {
     if (entry.state !== 'unloaded') continue;
-    if (chunkDistSqXZ(entry, cameraPos.x, cameraPos.z) > rSq) {
-      backoff.evict(entry.key);
-      continue;
-    }
-    if (!backoff.canAttempt(entry.key)) continue;
+    if (chunkDistSqXZ(entry, cameraPos.x, cameraPos.z) > rSq) continue;
+    if (!backoff.canAttempt(entry)) continue;
     entry.state = 'loading';
     queue.push({ entry, onMounted });
   }
 };
 
 /** Attaches a bounded-backoff radius chunk streamer to `deps.root.userData.__ashfoxChunkStreamer`. */
-export const attachDynamicChunkStreamer = (deps: ChunkStreamerDeps): void => {
+export const attachDynamicChunkStreamer = (
+  entries: readonly ChunkStreamEntry[],
+  deps: ChunkStreamerDeps,
+): void => {
   const rSq = deps.viewRadius * deps.viewRadius;
-  const backoff = createChunkRetryBackoff({ now: deps.now });
+  const candidates = createChunkGrid(entries);
+  const backoff = createChunkRetryBackoff<ChunkStreamEntry>({ now: deps.now });
   let disposed = false;
   let activeDecodes = 0;
   const queue: QueuedChunkDecode[] = [];
@@ -140,7 +121,9 @@ export const attachDynamicChunkStreamer = (deps: ChunkStreamerDeps): void => {
     failureCount: () => backoff.size(),
     requestInRadius(cameraPos: THREE.Vector3, onMounted?: (scene: THREE.Object3D) => void) {
       if (deps.signal?.aborted || disposed) return;
-      enqueueChunksInRadius(deps.entries, cameraPos, rSq, backoff, queue, onMounted);
+      const { x, z } = cameraPos;
+      backoff.evictWhere((entry) => entry.state === 'unloaded' && chunkDistSqXZ(entry, x, z) > rSq);
+      enqueueChunksInRadius(candidates(x, z, rSq), cameraPos, rSq, backoff, queue, onMounted);
       pump();
     },
   };
