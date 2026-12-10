@@ -190,9 +190,15 @@ jobs:
         run: ${{ matrix.run }}
 
   docs:
+    name: docs ${{ matrix.part }}
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # `node scripts/docs/test.js` with no `--part` runs all three; CI runs each on its own runner.
+        part: [starter, showcase, web-game]
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-workspace
@@ -213,12 +219,17 @@ jobs:
         env:
           ASHFOX_CLI_PREBUILT: '1'
         run: node scripts/docs/build.js
-      - name: Test docs delivery
+      - name: Test docs delivery ${{ matrix.part }}
         env:
           ASHFOX_CLI_PREBUILT: '1'
-        run: node scripts/docs/test.js
+          PART: ${{ matrix.part }}
+        run: |
+          # The showcase check owns this runner, so it uses every CPU instead of sharing one.
+          if [ "$PART" = showcase ]; then export ASHFOX_JOBS="$(nproc)"; fi
+          node scripts/docs/test.js --part "$PART"
       - name: Save docs delivery outputs
-        if: steps.docs-delivery-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
+        # One saver per key: only the starter leg saves the shared docs delivery cache.
+        if: matrix.part == 'starter' && steps.docs-delivery-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: dist/docs-delivery
