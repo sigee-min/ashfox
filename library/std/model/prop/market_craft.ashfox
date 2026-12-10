@@ -4,19 +4,19 @@ module market_craft {
   export design MarketCraftParams {
     canvas_shadow: color = #8c2d23;
     canvas_base: color = #bf4336;
-    canvas_light: color = #e06a5c;
+    canvas_highlight: color = #e06a5c;
     linen_shadow: color = #a6957c;
     linen_base: color = #d4c3a7;
-    linen_light: color = #f0e3cc;
+    linen_highlight: color = #f0e3cc;
     wicker_shadow: color = #6e4e2a;
     wicker_base: color = #9e7340;
-    wicker_light: color = #c79a61;
+    wicker_highlight: color = #c79a61;
     herb_shadow: color = #2c5928;
     herb_base: color = #478540;
-    herb_light: color = #6eb065;
+    herb_highlight: color = #6eb065;
     sign_shadow: color = #473220;
     sign_base: color = #735134;
-    sign_light: color = #9c724d;
+    sign_highlight: color = #9c724d;
   }
 
   export rig contract MarketPropRig {

@@ -4,22 +4,22 @@ module modern_urban {
   export design ModernUrbanParams {
     aluminum_shadow: color = #80868d;
     aluminum_base: color = #adb4bc;
-    aluminum_light: color = #d4dbe3;
+    aluminum_highlight: color = #d4dbe3;
     steel_shadow: color = #4c5258;
     steel_base: color = #707880;
-    steel_light: color = #959fa8;
+    steel_highlight: color = #959fa8;
     enamel_shadow: color = #1f486e;
     enamel_base: color = #2d6ca3;
-    enamel_light: color = #4f91cc;
+    enamel_highlight: color = #4f91cc;
     glass_shadow: color = #6a92a6;
     glass_base: color = #9ac2d6;
-    glass_light: color = #cbe8f5;
+    glass_highlight: color = #cbe8f5;
     rubber_shadow: color = #1c1d20;
     rubber_base: color = #2e3036;
-    rubber_light: color = #464952;
+    rubber_highlight: color = #464952;
     led_shadow: color = #c7e6ff;
     led_base: color = #e8f6ff;
-    led_light: color = #ffffff;
+    led_highlight: color = #ffffff;
   }
 
   export rig contract UrbanPropRig {

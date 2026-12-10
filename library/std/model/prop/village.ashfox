@@ -1,25 +1,25 @@
 ashfox 1
-// Shared village prop surfaces (oak, spruce, stone, iron, bronze, amber glow) and lantern/post/bench parts.
+// Shared village prop surfaces (oak, spruce, stone, iron, bronze, amber glow) and bench/post parts.
 module village {
   export design VillagePropParams {
     oak_shadow: color = #4a3121;
     oak_base: color = #7d5538;
-    oak_light: color = #ad7c55;
+    oak_highlight: color = #ad7c55;
     spruce_shadow: color = #332219;
     spruce_base: color = #593b2b;
-    spruce_light: color = #825a43;
+    spruce_highlight: color = #825a43;
     stone_shadow: color = #595c5e;
     stone_base: color = #82868a;
-    stone_light: color = #a8adb2;
+    stone_highlight: color = #a8adb2;
     iron_shadow: color = #3b3d40;
     iron_base: color = #5d6166;
-    iron_light: color = #82878c;
+    iron_highlight: color = #82878c;
     bronze_shadow: color = #4f3d28;
     bronze_base: color = #7a5c3a;
-    bronze_light: color = #a68256;
+    bronze_highlight: color = #a68256;
     amber_shadow: color = #bb7832;
     amber_base: color = #e8a650;
-    amber_light: color = #ffd58c;
+    amber_highlight: color = #ffd58c;
   }
 
   export rig contract VillagePropRig {

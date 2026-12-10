@@ -4,19 +4,19 @@ module yard_farm {
   export design YardFarmParams {
     stave_shadow: color = #47301e;
     stave_base: color = #755033;
-    stave_light: color = #a3744d;
+    stave_highlight: color = #a3744d;
     hay_shadow: color = #8f722d;
     hay_base: color = #c7a448;
-    hay_light: color = #ebd073;
+    hay_highlight: color = #ebd073;
     coal_shadow: color = #17181c;
     coal_base: color = #292b30;
-    coal_light: color = #40444d;
+    coal_highlight: color = #40444d;
     anvil_shadow: color = #33363b;
     anvil_base: color = #545961;
-    anvil_light: color = #7a818c;
+    anvil_highlight: color = #7a818c;
     crop_shadow: color = #325e26;
     crop_base: color = #4f8c3d;
-    crop_light: color = #77b861;
+    crop_highlight: color = #77b861;
   }
 
   export rig contract YardPropRig {
