@@ -3,7 +3,6 @@ import type {
   FacadeOpeningSpec,
   IntVec3,
   PorchSpec,
-  StructureOp,
 } from '../../../project/structure/contract';
 import {
   formatBlockState,
@@ -46,53 +45,40 @@ const beamWithAxis = (rawState: string, axis: 'x' | 'y' | 'z'): string => {
   return formatBlockState({ name: parsed.name, properties: { ...parsed.properties, axis } });
 };
 
-export const collectFloorEnvelope = (
-  ops: readonly StructureOp[],
-  evalV2: (vec: readonly [string | number, string | number]) => readonly [number, number],
-): FloorRoomEnvelope | null => {
-  let env: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
-  for (const op of ops) {
-    if (op.op !== 'room') continue;
-    const [rx, rz] = evalV2(op.from);
-    const [rw, rd] = evalV2(op.size);
-    const x1 = rx + rw - 1;
-    const z1 = rz + rd - 1;
-    if (!env) env = { minX: rx, maxX: x1, minZ: rz, maxZ: z1 };
-    else {
-      env.minX = Math.min(env.minX, rx);
-      env.maxX = Math.max(env.maxX, x1);
-      env.minZ = Math.min(env.minZ, rz);
-      env.maxZ = Math.max(env.maxZ, z1);
-    }
-  }
-  return env;
-};
+type RoomBounds = Pick<StructureRoomMeta, 'from' | 'to'>;
+
+export const extendFloorEnvelope = (
+  envelope: FloorRoomEnvelope | null,
+  { from, to }: RoomBounds,
+): FloorRoomEnvelope => ({
+  minX: Math.min(envelope?.minX ?? from[0], from[0]),
+  maxX: Math.max(envelope?.maxX ?? to[0], to[0]),
+  minZ: Math.min(envelope?.minZ ?? from[2], from[2]),
+  maxZ: Math.max(envelope?.maxZ ?? to[2], to[2]),
+});
 
 export const expandRoomForJetty = (
-  rx: number,
-  rz: number,
-  rw: number,
-  rd: number,
+  bounds: RoomBounds,
   envelope: FloorRoomEnvelope | null,
   jetty: Readonly<Partial<Record<CardinalFacing, number>>> | undefined,
 ): {
-  readonly rx: number;
-  readonly rz: number;
-  readonly rw: number;
-  readonly rd: number;
+  readonly bounds: RoomBounds;
   readonly edges: Readonly<Partial<Record<CardinalFacing, number>>>;
 } => {
-  if (!jetty || !envelope) return { rx, rz, rw, rd, edges: {} };
+  if (!jetty || !envelope) return { bounds, edges: {} };
+  const { from, to } = bounds;
   const edges: Partial<Record<CardinalFacing, number>> = {};
-  const jW = rx === envelope.minX ? (jetty.west ?? 0) : 0;
-  const jE = rx + rw - 1 === envelope.maxX ? (jetty.east ?? 0) : 0;
-  const jN = rz === envelope.minZ ? (jetty.north ?? 0) : 0;
-  const jS = rz + rd - 1 === envelope.maxZ ? (jetty.south ?? 0) : 0;
-  if (jW > 0) edges.west = jW;
-  if (jE > 0) edges.east = jE;
-  if (jN > 0) edges.north = jN;
-  if (jS > 0) edges.south = jS;
-  return { rx: rx - jW, rz: rz - jN, rw: rw + jW + jE, rd: rd + jN + jS, edges };
+  if (from[0] === envelope.minX && jetty.west) edges.west = jetty.west;
+  if (to[0] === envelope.maxX && jetty.east) edges.east = jetty.east;
+  if (from[2] === envelope.minZ && jetty.north) edges.north = jetty.north;
+  if (to[2] === envelope.maxZ && jetty.south) edges.south = jetty.south;
+  return {
+    bounds: {
+      from: [from[0] - (edges.west ?? 0), from[1], from[2] - (edges.north ?? 0)],
+      to: [to[0] + (edges.east ?? 0), to[1], to[2] + (edges.south ?? 0)],
+    },
+    edges,
+  };
 };
 
 interface JettyDirBounds {

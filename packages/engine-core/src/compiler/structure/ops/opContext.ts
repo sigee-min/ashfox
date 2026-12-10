@@ -1,3 +1,4 @@
+import { MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
 import type {
   ExprVec2,
   ExprVec3,
@@ -23,7 +24,6 @@ export interface StructureOpContext {
   readonly state: EvalState;
   readonly ownerPath: string;
   readonly frame: FrameTransform;
-  readonly depth: number;
   readonly evalScalar: (expr: StructureScalarExpr, targetOwner?: string) => number;
   readonly evalVec2: (vec: ExprVec2, targetOwner?: string) => IntVec2;
   readonly evalVec3: (vec: ExprVec3, targetOwner?: string) => IntVec3;
@@ -40,10 +40,14 @@ export interface StructureOpContext {
   ) => void;
   readonly putUnprotected: (pos: IntVec3, blockState: string, assetAlias: string | null) => void;
   readonly fail: (code: string, message: string, targetOwner?: string) => never;
+  readonly evalOp: (op: StructureOp) => void;
+  readonly visitChildren: (ops: readonly StructureOp[], visit: StructureOpVisitor) => void;
   readonly evalChild: (op: StructureOp, frame?: FrameTransform, targetOwner?: string) => void;
 }
 
 export type StructureOpHandler = (ctx: StructureOpContext, op: StructureOp) => void;
+
+type StructureOpVisitor = (ctx: StructureOpContext, op: StructureOp, execute: () => void) => void;
 
 export const defineOpHandler = <K extends StructureOp['op']>(
   fn: (ctx: StructureOpContext, op: Extract<StructureOp, { op: K }>) => void,
@@ -56,13 +60,13 @@ export const createOpContext = (
   ownerPath: string,
   frame: FrameTransform,
   depth: number,
-  dispatchOp: (ctx: StructureOpContext, op: StructureOp) => void,
+  dispatchOp: StructureOpHandler,
+  visit?: StructureOpVisitor,
 ): StructureOpContext => {
   const ctx: StructureOpContext = {
     state,
     ownerPath,
     frame,
-    depth,
     evalScalar: (expr, targetOwner = ownerPath) =>
       evaluateScalarInt(expr, paramsOf(state, targetOwner), targetOwner),
     evalVec2: (vec, targetOwner = ownerPath) =>
@@ -76,9 +80,21 @@ export const createOpContext = (
     putUnprotected: (pos, blockState, assetAlias) =>
       putUnprotected(state, ownerPath, pos, blockState, assetAlias),
     fail: (code, message, targetOwner = ownerPath) => failEval(targetOwner, code, message),
+    evalOp: (op) => {
+      if (++state.opCount > MAX_STRUCTURE_OPS || depth > 24) {
+        ctx.fail('structure.budget', 'Structure evaluation exceeded budget');
+      }
+      if (!visit) return dispatchOp(ctx, op);
+      visit(ctx, op, () =>
+        dispatchOp(createOpContext(state, ownerPath, frame, depth, dispatchOp), op),
+      );
+    },
+    visitChildren: (ops, visitor) => {
+      const childCtx = createOpContext(state, ownerPath, frame, depth + 1, dispatchOp, visitor);
+      for (const op of ops) childCtx.evalOp(op);
+    },
     evalChild: (childOp, nextFrame = frame, nextOwner = ownerPath) => {
-      const childCtx = createOpContext(state, nextOwner, nextFrame, depth + 1, dispatchOp);
-      dispatchOp(childCtx, childOp);
+      createOpContext(state, nextOwner, nextFrame, depth + 1, dispatchOp, visit).evalOp(childOp);
     },
   };
   return Object.freeze(ctx);

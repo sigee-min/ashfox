@@ -72,6 +72,8 @@ palette {
 
 Inside `prefab Name { … }` (or `export prefab Name { … }` in a `module`) and at the top level of `structure`, compose buildings using `{ key = value; }` blocks:
 
+A floor's jetty extends the exposed edges of its combined room footprint, including rooms added by transformed prefab placements.
+
 | Operation                                                                                                                                                | Behavior                                                                                                                                                                    |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `floor name { y = 0b; height = 4b; [jetty = 1b;] … }`                                                                                                    | Scope rooms and facades to one story (`height >= 3b`) with optional cantilevered `jetty` overhang (`0b..2b`)                                                                |
