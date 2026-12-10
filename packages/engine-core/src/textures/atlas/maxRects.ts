@@ -48,24 +48,53 @@ const findBestFreeRect = (free: readonly FreeRect[], rw: number, rh: number): Fr
   return best;
 };
 
-const splitOverlappingRect = (f: FreeRect, placed: FreeRect, out: FreeRect[]): void => {
-  const disjoint =
-    placed.x >= f.x + f.w ||
-    placed.x + placed.w <= f.x ||
-    placed.y >= f.y + f.h ||
-    placed.y + placed.h <= f.y;
-  if (disjoint) {
-    out.push(f);
-    return;
+interface MaxRectsPackObserver {
+  readonly onContainmentCheck?: () => void;
+  readonly onPackAttempt?: () => void;
+}
+
+interface PackItemBounds {
+  readonly totalSlotArea: number;
+  readonly minWidth: number;
+  readonly minItemHeight: number;
+}
+
+const splitOverlappingFreeRects = (
+  free: readonly FreeRect[],
+  placed: FreeRect,
+): Readonly<{ readonly untouched: FreeRect[]; readonly added: FreeRect[] }> => {
+  const untouched: FreeRect[] = [];
+  const added: FreeRect[] = [];
+  for (const f of free) {
+    const disjoint =
+      placed.x >= f.x + f.w ||
+      placed.x + placed.w <= f.x ||
+      placed.y >= f.y + f.h ||
+      placed.y + placed.h <= f.y;
+    if (disjoint) {
+      untouched.push(f);
+      continue;
+    }
+    if (placed.x > f.x) added.push({ x: f.x, y: f.y, w: placed.x - f.x, h: f.h });
+    if (placed.x + placed.w < f.x + f.w) {
+      added.push({
+        x: placed.x + placed.w,
+        y: f.y,
+        w: f.x + f.w - (placed.x + placed.w),
+        h: f.h,
+      });
+    }
+    if (placed.y > f.y) added.push({ x: f.x, y: f.y, w: f.w, h: placed.y - f.y });
+    if (placed.y + placed.h < f.y + f.h) {
+      added.push({
+        x: f.x,
+        y: placed.y + placed.h,
+        w: f.w,
+        h: f.y + f.h - (placed.y + placed.h),
+      });
+    }
   }
-  if (placed.x > f.x) out.push({ x: f.x, y: f.y, w: placed.x - f.x, h: f.h });
-  if (placed.x + placed.w < f.x + f.w) {
-    out.push({ x: placed.x + placed.w, y: f.y, w: f.x + f.w - (placed.x + placed.w), h: f.h });
-  }
-  if (placed.y > f.y) out.push({ x: f.x, y: f.y, w: f.w, h: placed.y - f.y });
-  if (placed.y + placed.h < f.y + f.h) {
-    out.push({ x: f.x, y: placed.y + placed.h, w: f.w, h: f.y + f.h - (placed.y + placed.h) });
-  }
+  return { untouched, added };
 };
 
 const isContainedIn = (inner: FreeRect, outer: FreeRect): boolean =>
@@ -74,20 +103,52 @@ const isContainedIn = (inner: FreeRect, outer: FreeRect): boolean =>
   inner.x + inner.w <= outer.x + outer.w &&
   inner.y + inner.h <= outer.y + outer.h;
 
-const pruneFreeRects = (rects: readonly FreeRect[]): FreeRect[] => {
+const isContainedInPrefix = (
+  candidate: FreeRect,
+  containers: readonly FreeRect[],
+  count: number,
+  onCheck?: () => void,
+): boolean => {
+  for (let i = 0; i < count; i += 1) {
+    onCheck?.();
+    if (isContainedIn(candidate, containers[i]!)) return true;
+  }
+  return false;
+};
+
+const pruneAddedSelf = (added: readonly FreeRect[], onCheck?: () => void): FreeRect[] => {
   const kept: FreeRect[] = [];
-  for (let i = 0; i < rects.length; i += 1) {
-    const candidate = rects[i]!;
-    let redundant = false;
-    for (let j = 0; j < rects.length; j += 1) {
-      if (i !== j && isContainedIn(candidate, rects[j]!)) {
-        redundant = true;
-        break;
+  for (const candidate of added) {
+    if (isContainedInPrefix(candidate, kept, kept.length, onCheck)) continue;
+    let write = 0;
+    for (let i = 0; i < kept.length; i += 1) {
+      const existing = kept[i]!;
+      onCheck?.();
+      if (!isContainedIn(existing, candidate)) {
+        kept[write] = existing;
+        write += 1;
       }
     }
-    if (!redundant) kept.push(candidate);
+    kept.length = write;
+    kept.push(candidate);
   }
   return kept;
+};
+
+const updateFreeRects = (
+  free: readonly FreeRect[],
+  placed: FreeRect,
+  onCheck?: () => void,
+): FreeRect[] => {
+  const { untouched, added } = splitOverlappingFreeRects(free, placed);
+  const uniqueAdded = pruneAddedSelf(added, onCheck);
+  const untouchedCount = untouched.length;
+  for (const candidate of uniqueAdded) {
+    if (!isContainedInPrefix(candidate, untouched, untouchedCount, onCheck)) {
+      untouched.push(candidate);
+    }
+  }
+  return untouched;
 };
 
 const packMaxRects = (
@@ -96,16 +157,19 @@ const packMaxRects = (
   maxHeight: number,
   gutterPx: number,
   borderMarginPx: number,
+  observer?: MaxRectsPackObserver,
 ): Readonly<{
   readonly usedHeight: number;
   readonly placements: Map<string, AtlasPlacement>;
 }> | null => {
+  observer?.onPackAttempt?.();
   const innerW = maxWidth - 2 * borderMarginPx + gutterPx;
   const innerH = maxHeight - 2 * borderMarginPx + gutterPx;
   if (innerW <= 0 || innerH <= 0) return null;
   let free: FreeRect[] = [{ x: 0, y: 0, w: innerW, h: innerH }];
   const placements = new Map<string, AtlasPlacement>();
   let usedInnerH = 0;
+  const onCheck = observer?.onContainmentCheck;
   for (const item of items) {
     const slotW = item.width + gutterPx;
     const slotH = item.height + gutterPx;
@@ -121,9 +185,7 @@ const packMaxRects = (
       }),
     );
     if (placed.y + placed.h > usedInnerH) usedInnerH = placed.y + placed.h;
-    const split: FreeRect[] = [];
-    for (const f of free) splitOverlappingRect(f, placed, split);
-    free = pruneFreeRects(split);
+    free = updateFreeRects(free, placed, onCheck);
   }
   const usedHeight = usedInnerH > 0 ? usedInnerH - gutterPx + 2 * borderMarginPx : 0;
   return { usedHeight, placements };
@@ -133,6 +195,7 @@ const tryAutoCandidate = (
   sorted: readonly AtlasRectInput[],
   width: number,
   resolved: ResolvedAtlasPadding,
+  observer?: MaxRectsPackObserver,
 ): PackedAtlasLayout | null => {
   if (width > resolved.maxDim) return null;
   const packed = packMaxRects(
@@ -141,6 +204,7 @@ const tryAutoCandidate = (
     resolved.maxDim,
     resolved.gutterPx,
     resolved.borderMarginPx,
+    observer,
   );
   if (packed === null) return null;
   const height = nextPow2(
@@ -152,22 +216,56 @@ const tryAutoCandidate = (
   return Object.freeze({ width, height, placements: packed.placements });
 };
 
-const initialWidthFor = (
+const computeItemBounds = (
   items: readonly AtlasRectInput[],
   resolved: ResolvedAtlasPadding,
-): number => {
-  let area = 0;
+): PackItemBounds => {
+  let totalSlotArea = 0;
   let maxSlotW = 0;
+  let maxSlotH = 0;
   for (const item of items) {
     const slotW = item.width + resolved.gutterPx;
     const slotH = item.height + resolved.gutterPx;
-    area += slotW * slotH;
+    totalSlotArea += slotW * slotH;
     if (slotW > maxSlotW) maxSlotW = slotW;
+    if (slotH > maxSlotH) maxSlotH = slotH;
   }
   const minRequiredW =
     maxSlotW > 0 ? maxSlotW - resolved.gutterPx + 2 * resolved.borderMarginPx : resolved.minDim;
-  const target = Math.max(resolved.minDim, minRequiredW, Math.ceil(Math.sqrt(area * 1.05)));
-  return nextPow2(target, resolved.minDim, resolved.maxDim);
+  const target = Math.max(
+    resolved.minDim,
+    minRequiredW,
+    Math.ceil(Math.sqrt(totalSlotArea * 1.05)),
+  );
+  const minItemHeight =
+    maxSlotH > 0 ? maxSlotH - resolved.gutterPx + 2 * resolved.borderMarginPx : 0;
+  return {
+    totalSlotArea,
+    minWidth: nextPow2(target, resolved.minDim, resolved.maxDim),
+    minItemHeight,
+  };
+};
+
+const minPossibleHeightForWidth = (
+  width: number,
+  bounds: PackItemBounds,
+  resolved: ResolvedAtlasPadding,
+): number | null => {
+  const innerW = width - 2 * resolved.borderMarginPx + resolved.gutterPx;
+  if (innerW <= 0) return null;
+  const minAreaHeight =
+    bounds.totalSlotArea > 0
+      ? bounds.totalSlotArea / innerW - resolved.gutterPx + 2 * resolved.borderMarginPx
+      : 0;
+  const minUsedHeight = Math.max(bounds.minItemHeight, minAreaHeight);
+  if (minUsedHeight > resolved.maxDim) return null;
+  const height = nextPow2(
+    Math.max(resolved.minDim, minUsedHeight),
+    resolved.minDim,
+    resolved.maxDim,
+  );
+  if (height > resolved.maxDim || minUsedHeight > height) return null;
+  return height;
 };
 
 const pickSmallerLayout = (
@@ -190,6 +288,7 @@ const pickSmallerLayout = (
 export const packMaxRectsAtlas = (
   items: readonly AtlasRectInput[],
   policy: AtlasPaddingPolicy = DEFAULT_ATLAS_PADDING_POLICY,
+  observer?: MaxRectsPackObserver,
 ): PackedAtlasLayout | null => {
   const resolved = resolveAtlasPadding({
     minDim: 16,
@@ -198,19 +297,35 @@ export const packMaxRectsAtlas = (
   const sorted = sortMaxRectItems(items);
   if (resolved.explicitSize !== null) {
     const [ew, eh] = resolved.explicitSize;
-    const packed = packMaxRects(sorted, ew, eh, resolved.gutterPx, resolved.borderMarginPx);
+    const packed = packMaxRects(
+      sorted,
+      ew,
+      eh,
+      resolved.gutterPx,
+      resolved.borderMarginPx,
+      observer,
+    );
     if (packed !== null) {
       return Object.freeze({ width: ew, height: eh, placements: packed.placements });
     }
     const unpaddedOk =
       (resolved.gutterPx === 0 && resolved.borderMarginPx === 0) ||
-      packMaxRects(sorted, ew, eh, 0, 0) === null;
+      packMaxRects(sorted, ew, eh, 0, 0, observer) === null;
     if (unpaddedOk) return null;
   }
-  const startWidth = initialWidthFor(sorted, resolved);
+  const bounds = computeItemBounds(sorted, resolved);
+  const minFloorHeight = nextPow2(
+    Math.max(resolved.minDim, bounds.minItemHeight),
+    resolved.minDim,
+    resolved.maxDim,
+  );
   let best: PackedAtlasLayout | null = null;
-  for (let width = startWidth; width <= resolved.maxDim; width *= 2) {
-    best = pickSmallerLayout(best, tryAutoCandidate(sorted, width, resolved));
+  for (let width = bounds.minWidth; width <= resolved.maxDim; width *= 2) {
+    if (best !== null && width * minFloorHeight >= best.width * best.height) break;
+    const minHeight = minPossibleHeightForWidth(width, bounds, resolved);
+    if (minHeight === null) continue;
+    if (best !== null && width * minHeight >= best.width * best.height) continue;
+    best = pickSmallerLayout(best, tryAutoCandidate(sorted, width, resolved, observer));
   }
   return best;
 };
