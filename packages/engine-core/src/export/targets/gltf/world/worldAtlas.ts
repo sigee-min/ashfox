@@ -228,7 +228,7 @@ const getAtlasRaw = createLazyValue<TerrainAtlasRaw>(() => {
 });
 
 const getDefaultTerrainPbrAtlas = createLazyValue<TerrainPbrAtlas>(() =>
-  encodeTerrainAtlasPngs(TERRAIN_ATLAS_SPEC, getAtlasRaw()),
+  encodeTerrainAtlasPngs(TERRAIN_ATLAS_SPEC, getAtlasRaw(), 'retained'),
 );
 
 /** Encodes and caches the power-of-two procedural PBR terrain atlas (`128x128` default -> `2048x2048`). */
@@ -252,7 +252,7 @@ export const buildTerrainPbrAtlas = (settings?: AshfoxSettingsOverride): Terrain
     metallic,
     blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength,
   );
-  return encodeTerrainAtlasPngs(spec, raw);
+  return encodeTerrainAtlasPngs(spec, raw, 'disposable');
 };
 
 /** Inner UV rect `[u0, v0, u1, v1]` of every atlas slot, indexed by slot. */

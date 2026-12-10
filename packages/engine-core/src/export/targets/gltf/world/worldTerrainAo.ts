@@ -1,6 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { createLazyValue } from '../../../../lazy';
+import type { WorldAtlasPng } from './atlasPng';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { isWetColumn, lodColumnCentre, sampleVoxelColumnWater } from './worldColumns';
@@ -14,7 +15,7 @@ interface AoColumnSample {
 const LUT_WIDTH = 16;
 const LUT_HEIGHT = 4;
 
-const getTerrainAoLutPng = createLazyValue<Uint8Array>(() => {
+const getTerrainAoLutPng = createLazyValue<WorldAtlasPng>(() => {
   const rgba = new Uint8Array(LUT_WIDTH * LUT_HEIGHT * 4);
   for (let y = 0; y < LUT_HEIGHT; y += 1) {
     for (let x = 0; x < LUT_WIDTH; x += 1) {
@@ -22,11 +23,14 @@ const getTerrainAoLutPng = createLazyValue<Uint8Array>(() => {
       rgba.set([v, v, v, 255], (y * LUT_WIDTH + x) * 4);
     }
   }
-  return encodeCanonicalPng(createCanonicalTextureRaster(LUT_WIDTH, LUT_HEIGHT, rgba));
+  return {
+    bytes: encodeCanonicalPng(createCanonicalTextureRaster(LUT_WIDTH, LUT_HEIGHT, rgba)),
+    ownership: 'retained',
+  };
 });
 
 /** Shared 16x4 monotonic linear ramp LUT PNG for glTF 2.0 `occlusionTexture` (0 -> 255). */
-export const buildTerrainAoLutPng = (): Uint8Array => getTerrainAoLutPng();
+export const buildTerrainAoLutPng = (): WorldAtlasPng => getTerrainAoLutPng();
 
 const aoToLutU = (ao: number): number => (0.5 + clamp01(ao) * (LUT_WIDTH - 1)) / LUT_WIDTH;
 

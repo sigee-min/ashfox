@@ -4,6 +4,7 @@ import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { resolveTileTexel, tileSurfaceNormals, type TileSurface } from './worldAtlasPbr';
 import type { TerrainAtlasSpec } from './worldAtlasSpec';
+import type { WorldAtlasPng } from './atlasPng';
 
 export type AtlasRgb = readonly [number, number, number];
 
@@ -13,10 +14,10 @@ interface AtlasSlotSpec {
 }
 
 export interface TerrainPbrAtlas {
-  readonly baseColorPng: Uint8Array;
+  readonly baseColorPng: WorldAtlasPng;
   /** ORMH texture packing: R = AO, G = Roughness, B = Metallic, A = Height (for POM). */
-  readonly metallicRoughnessPng: Uint8Array;
-  readonly normalPng: Uint8Array;
+  readonly metallicRoughnessPng: WorldAtlasPng;
+  readonly normalPng: WorldAtlasPng;
 }
 
 export interface TerrainAtlasRaw {
@@ -153,17 +154,18 @@ export const renderTerrainAtlasRaw = (
 export const encodeTerrainAtlasPngs = (
   spec: TerrainAtlasSpec,
   raw: Pick<TerrainAtlasRaw, 'baseRgba' | 'mrRgba' | 'normRgba'>,
-): TerrainPbrAtlas => ({
-  baseColorPng: encodeCanonicalPng(
-    createCanonicalTextureRaster(spec.width, spec.height, raw.baseRgba),
-  ),
-  metallicRoughnessPng: encodeCanonicalPng(
-    createCanonicalTextureRaster(spec.width, spec.height, raw.mrRgba),
-  ),
-  normalPng: encodeCanonicalPng(
-    createCanonicalTextureRaster(spec.width, spec.height, raw.normRgba),
-  ),
-});
+  ownership: WorldAtlasPng['ownership'],
+): TerrainPbrAtlas => {
+  const encode = (rgba: Uint8Array): WorldAtlasPng => ({
+    bytes: encodeCanonicalPng(createCanonicalTextureRaster(spec.width, spec.height, rgba)),
+    ownership,
+  });
+  return {
+    baseColorPng: encode(raw.baseRgba),
+    metallicRoughnessPng: encode(raw.mrRgba),
+    normalPng: encode(raw.normRgba),
+  };
+};
 
 const TWO_PI = Math.PI * 2;
 

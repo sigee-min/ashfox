@@ -174,7 +174,7 @@ const verifyTextures = (bundle: WorldGltfBundle): void => {
   assert.equal(aoImg.rgba[(aoImg.width - 1) * 4], 255);
 
   assert.equal(
-    Buffer.compare(floraTex.bytes, buildFloraAtlasPng()),
+    Buffer.compare(floraTex.bytes, buildFloraAtlasPng().bytes),
     0,
     'bundle ships the default compiled flora atlas (see floraatlas.test.ts)',
   );

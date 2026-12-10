@@ -1,4 +1,4 @@
-import { isMainThread, parentPort, workerData, type Transferable } from 'node:worker_threads';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
 import {
   collectModelCueTarget,
@@ -31,7 +31,7 @@ import { openModelProject } from '../bundle/delivery/model';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
 import { assertSoundGate } from '../bundle/delivery/sound';
 import './nodeHash';
-import { registerPoolWorkerPath } from './workerPool';
+import { collectOwnedTransfers, registerPoolWorkerPath } from './workerPool';
 import { runBuildVfxTask } from './workerVfx';
 import { runBuildWorldTask } from './workerWorld';
 import {
@@ -58,17 +58,14 @@ export interface PackageInterfaceDigest {
 }
 
 export type WorkerTaskInput =
-  | {
-      readonly kind: 'sound-variant';
+  | ({
+      readonly kind: 'build-sound';
       readonly entryPath: string;
       readonly resolvedRecipe: Readonly<Record<string, unknown>>;
-      readonly variantId?: string;
-    }
-  | {
-      readonly kind: 'sound-audit';
-      readonly targetName: string;
-      readonly sounds: readonly SoundProduct[];
-    }
+    } & (
+      | { readonly auditTarget: string; readonly variantId?: never }
+      | { readonly auditTarget: null; readonly variantId?: string }
+    ))
   | {
       readonly kind: 'check-entry';
       readonly configuration: string;
@@ -112,8 +109,11 @@ export type WorkerTaskInput =
   | BuildWorldChunkInput;
 
 type WorkerTaskResult =
-  | { readonly kind: 'sound-variant'; readonly sounds: readonly SoundProduct[] }
-  | { readonly kind: 'sound-audit' }
+  | {
+      readonly kind: 'build-sound';
+      readonly sounds: readonly SoundProduct[];
+      readonly audit: { readonly targetName: string; readonly passed: true } | null;
+    }
   | {
       readonly kind: 'check-entry';
       readonly productKind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
@@ -147,32 +147,31 @@ const makeSubSnapshot = (configuration: string, files: readonly DirectoryFile[])
   hash: '',
 });
 
-const runSoundVariantTask = (
-  task: Extract<WorkerTaskInput, { readonly kind: 'sound-variant' }>,
-): WorkerTaskResult => {
-  if (task.variantId === undefined) {
-    return {
-      kind: 'sound-variant',
-      sounds: compileSoundRecipe(task.resolvedRecipe, task.entryPath),
-    };
-  }
+const resolveSoundTaskRecipe = (
+  task: Extract<WorkerTaskInput, { readonly kind: 'build-sound' }>,
+): Readonly<Record<string, unknown>> => {
+  if (task.variantId === undefined) return task.resolvedRecipe;
   const rawVariants = Array.isArray(task.resolvedRecipe.variants)
     ? (task.resolvedRecipe.variants as readonly Record<string, unknown>[])
     : [];
   const variant = rawVariants.find((v) => v.id === task.variantId);
   if (!variant) throw new BuildFailure('sound.variant', `Missing variant ${task.variantId}`, 3);
-  const products = compileSoundRecipe(
-    { ...task.resolvedRecipe, variants: [variant] },
-    task.entryPath,
-  );
-  return { kind: 'sound-variant', sounds: [products[0]!] };
+  return { ...task.resolvedRecipe, variants: [variant] };
 };
 
-const runSoundAuditTask = (
-  task: Extract<WorkerTaskInput, { readonly kind: 'sound-audit' }>,
+const runBuildSoundTask = (
+  task: Extract<WorkerTaskInput, { readonly kind: 'build-sound' }>,
 ): WorkerTaskResult => {
-  assertSoundGate(task.targetName, task.sounds);
-  return { kind: 'sound-audit' };
+  const sounds = compileSoundRecipe(resolveSoundTaskRecipe(task), task.entryPath);
+  // The quality gate includes cross-variant waveform comparisons. Audit the entry while
+  // all its synthesized WAVs are still owned by this worker, before handing them off.
+  const targetName = task.auditTarget;
+  if (targetName !== null) assertSoundGate(targetName, sounds);
+  return {
+    kind: 'build-sound',
+    sounds,
+    audit: targetName === null ? null : { targetName, passed: true },
+  };
 };
 
 const runCheckEntryTask = (
@@ -335,8 +334,7 @@ const TASK_HANDLERS: Record<
   WorkerTaskInput['kind'],
   (t: never) => Promise<WorkerTaskResult> | WorkerTaskResult
 > = {
-  'sound-variant': runSoundVariantTask,
-  'sound-audit': runSoundAuditTask,
+  'build-sound': runBuildSoundTask,
   'check-entry': runCheckEntryTask,
   'build-sprite': runBuildSpriteTask,
   'build-structure': runBuildStructureTask,
@@ -351,40 +349,43 @@ export const executeWorkerTask = async (task: WorkerTaskInput): Promise<WorkerTa
   return TASK_HANDLERS[task.kind](task as never);
 };
 
-const collectReplyTransfers = (value: WorkerTaskResult): Transferable[] => {
-  if (value.kind !== 'build-world-chunk') return [];
-  const out: Transferable[] = [];
-  const seen = new Set<ArrayBuffer>();
-  const add = (bytes: Uint8Array): void => {
-    const buf = bytes.buffer;
-    if (
-      buf instanceof ArrayBuffer &&
-      bytes.byteOffset === 0 &&
-      bytes.byteLength === buf.byteLength &&
-      !seen.has(buf)
-    ) {
-      seen.add(buf);
-      out.push(buf);
+function* replyByteViews(value: WorkerTaskResult): IterableIterator<Uint8Array> {
+  switch (value.kind) {
+    case 'build-entry':
+    case 'build-world':
+      for (const target of value.targets) {
+        for (const file of target.files) yield file.bytes;
+      }
+      return;
+    case 'build-world-chunk':
+      for (const chunk of value.chunks) {
+        yield chunk.glbBytes;
+        yield chunk.heightBinBytes;
+        yield chunk.navBinBytes;
+        if (chunk.subBinBytes) yield chunk.subBinBytes;
+      }
+      return;
+    case 'build-sound':
+      for (const sound of value.sounds) yield sound.wav;
+      return;
+    case 'check-entry':
+      return;
+    default: {
+      const unexpected: never = value;
+      throw new BuildFailure('build.worker', `Unexpected worker reply ${String(unexpected)}`, 3);
     }
-  };
-  for (const chunk of value.chunks) {
-    add(chunk.glbBytes);
-    add(chunk.heightBinBytes);
-    add(chunk.navBinBytes);
-    if (chunk.subBinBytes) add(chunk.subBinBytes);
   }
-  return out;
-};
+}
 
 export const startPoolWorker = (): void => {
   if (!parentPort) return;
   parentPort.on('message', (msg: { id: number; payload: WorkerTaskInput }) => {
     void executeWorkerTask(msg.payload).then(
       (value) => {
-        const transfers = collectReplyTransfers(value);
-        if (transfers.length > 0)
-          parentPort!.postMessage({ id: msg.id, ok: true, value }, transfers);
-        else parentPort!.postMessage({ id: msg.id, ok: true, value });
+        parentPort!.postMessage(
+          { id: msg.id, ok: true, value },
+          collectOwnedTransfers(replyByteViews(value)),
+        );
       },
       (error: unknown) =>
         parentPort!.postMessage({ id: msg.id, ok: false, ...failureMessage(error) }),

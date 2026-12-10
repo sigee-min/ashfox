@@ -1,7 +1,13 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
-import { Worker, isMainThread, workerData, type Transferable } from 'node:worker_threads';
+import {
+  Worker,
+  isMainThread,
+  isMarkedAsUntransferable,
+  workerData,
+  type Transferable,
+} from 'node:worker_threads';
 import { BuildFailure } from '../bundle/contract';
 import { fromFailureMessage, type FailureMessage } from '../bundle/failure';
 
@@ -25,6 +31,31 @@ export interface WorkerPoolHandle {
   ) => Promise<O[]>;
   readonly close: () => Promise<void>;
 }
+
+/**
+ * Collect handoffs from disposable reply views; producers mark retained buffers as untransferable.
+ * Repeated whole views share one handoff, and a partial view vetoes the entire backing store.
+ */
+export const collectOwnedTransfers = (views: Iterable<Uint8Array>): ArrayBuffer[] => {
+  const candidates = new Set<ArrayBuffer>();
+  const borrowed = new Set<ArrayBuffer>();
+  for (const view of views) {
+    const buffer = view.buffer;
+    if (
+      !(buffer instanceof ArrayBuffer) ||
+      buffer.byteLength === 0 ||
+      isMarkedAsUntransferable(buffer)
+    )
+      continue;
+    if (view.byteOffset !== 0 || view.byteLength !== buffer.byteLength) {
+      candidates.delete(buffer);
+      borrowed.add(buffer);
+    } else if (!borrowed.has(buffer)) {
+      candidates.add(buffer);
+    }
+  }
+  return [...candidates];
+};
 
 const tsBundleCache = new Map<string, string>();
 let registeredWorkerPath: string | null = null;

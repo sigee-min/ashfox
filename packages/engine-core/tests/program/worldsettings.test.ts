@@ -49,9 +49,9 @@ if (waterMat) {
 const defAtlas = buildTerrainPbrAtlas();
 assert.equal(buildTerrainPbrAtlas({ blocks: { normalStrength: 0.35 } }), defAtlas);
 const strongAtlas = buildTerrainPbrAtlas({ blocks: { normalStrength: 0.7 } });
-assert.notEqual(strongAtlas.normalPng.length, 0);
+assert.notEqual(strongAtlas.normalPng.bytes.length, 0);
 assert.equal(
-  Buffer.from(defAtlas.normalPng).equals(Buffer.from(strongAtlas.normalPng)),
+  Buffer.from(defAtlas.normalPng.bytes).equals(Buffer.from(strongAtlas.normalPng.bytes)),
   false,
   'overriding normalStrength alters atlas normal bytes',
 );

@@ -1,3 +1,4 @@
+import { markAsUntransferable } from 'node:worker_threads';
 import {
   evaluateWorldAudit,
   prepareWorldWorkspaceEntry,
@@ -26,6 +27,10 @@ const buildWorldEntryProduct = async (
     prepared.world,
     Object.keys(parallelOptions).length > 0 ? parallelOptions : undefined,
   );
+  // Protect only process-wide atlas buffers retained for subsequent builds.
+  for (const texture of bundle.textures) {
+    if (texture.ownership === 'retained') markAsUntransferable(texture.bytes.buffer);
+  }
   const audit = evaluateWorldAudit(prepared.world, bundle);
   return {
     kind: 'world',

@@ -501,6 +501,7 @@
       "apps/cli/tests/integration/vfxblend.test.ts": 765,
       "apps/cli/tests/integration/vfxcurve.test.ts": 511,
       "apps/cli/tests/integration/workerpool.test.ts": 572,
+      "apps/cli/tests/integration/workerreply.test.ts": 39210,
       "apps/cli/tests/integration/world.test.ts": 50798,
       "apps/cli/tests/integration/worldatlas.test.ts": 371,
       "apps/cli/tests/integration/worldatlasreal.test.ts": 1828,
