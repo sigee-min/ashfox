@@ -31,7 +31,7 @@ structure cbd_curtain_shaft {
     bright = "minecraft:white_concrete";
     mullion = "minecraft:black_concrete";
     floor_office = "minecraft:smooth_stone";
-    column = "minecraft:polished_andesite";
+    column = "minecraft:stripped_spruce_log";
     cornice = "minecraft:smooth_stone_slab[type=top]";
     glass = "minecraft:glass_pane";
     door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
@@ -59,6 +59,7 @@ structure cbd_curtain_shaft {
         dna { arch = modern; mood = minimal_bright; }
         architecture { baseboard = led_strip; wainscot = none; molding = neon_channel; ceiling = coffered; strip_light_color = "#d8eeff"; }
         study_nook desk_low { on = nw; }
+        study_nook desk_east { on = ne; }
         pendant light_low { on = center; drop = 0.5; }
       }
     }
@@ -92,7 +93,10 @@ structure cbd_curtain_shaft {
     walls { from = (0b, 4b, 0b); to = (15b, 4b, 15b); block = dark_spandrel; }
   }
   set { at = (1b, 4b, 0b); block = stair_trim; }
-  set { at = (2b, 4b, 0b); block = cornice; }
+  box { from = (4b, 4b, 0b); to = (6b, 4b, 0b); block = cornice; }
+  box { from = (4b, 4b, 15b); to = (6b, 4b, 15b); block = cornice; }
+  box { from = (0b, 4b, 6b); to = (0b, 4b, 8b); block = cornice; }
+  box { from = (15b, 4b, 6b); to = (15b, 4b, 8b); block = cornice; }
   set { at = (7b, 4b, 0b); block = grille; }
   set { at = (7b, 4b, 15b); block = wall_cap; }
   // Full-height mullion fins on the ledge ring.
