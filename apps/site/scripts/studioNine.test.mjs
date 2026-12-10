@@ -3,7 +3,12 @@ import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
 import { buildUseSnippets } from '../src/studio/snippets.js';
 import { initStage } from '../src/studio/stage.js';
-import { initStage2d } from '../src/studio/stage2d.js';
+import {
+  clampNineSliceAxis,
+  initStage2d,
+  NINE_SLICE_PREVIEW_BOUNDS,
+} from '../src/studio/stage2d.js';
+import { renderAssetsPage } from '../src/templates/assets.mjs';
 
 const stage = { dataset: {} };
 const spriteImg = { style: {} };
@@ -243,3 +248,144 @@ test('nine-slice drag cleans up when the studio stage deactivates', () =>
     assertDragListeners(fixture, 0);
     assert.equal(capturedPointer(), null);
   }));
+
+test('assets template shares 9-slice bounds and omits synthetic inset labels', () => {
+  const html = renderAssetsPage({
+    assets: {
+      css: '/style.css',
+      js: '/site.js',
+      viewerJs: '/viewer.js',
+      studioJs: '/studio.js',
+      social: { landing: '/social.png' },
+    },
+    catalog: [],
+    config: { siteOrigin: 'https://ashfox.io' },
+  });
+  const { width, height } = NINE_SLICE_PREVIEW_BOUNDS;
+  const widthInput = html.match(/<input\b[^>]*data-nineslice-width[^>]*>/u)?.[0] ?? '';
+  const heightInput = html.match(/<input\b[^>]*data-nineslice-height[^>]*>/u)?.[0] ?? '';
+  assert.match(widthInput, new RegExp(`\\bmin="${width.min}"`, 'u'));
+  assert.match(widthInput, new RegExp(`\\bmax="${width.max}"`, 'u'));
+  assert.match(widthInput, new RegExp(`\\bvalue="${width.defaultValue}"`, 'u'));
+  assert.match(heightInput, new RegExp(`\\bmin="${height.min}"`, 'u'));
+  assert.match(heightInput, new RegExp(`\\bmax="${height.max}"`, 'u'));
+  assert.match(heightInput, new RegExp(`\\bvalue="${height.defaultValue}"`, 'u'));
+
+  const sizeLabel = html.match(/data-nineslice-size>([^<]*)</u)?.[1];
+  assert.equal(sizeLabel, `${width.defaultValue} × ${height.defaultValue}px`);
+
+  const insetLabel = html.match(/<strong data-nineslice-insets>([^<]*)<\/strong>/u)?.[1];
+  assert.equal(insetLabel, '');
+  assert.doesNotMatch(html, /data-nineslice-insets>[^<]*6px/u);
+});
+
+test('clampNineSliceAxis enforces shared bounds and defaults', () => {
+  const { width, height } = NINE_SLICE_PREVIEW_BOUNDS;
+  assert.equal(clampNineSliceAxis('width', width.min - 50), width.min);
+  assert.equal(clampNineSliceAxis('width', width.max + 50), width.max);
+  assert.equal(clampNineSliceAxis('width', 180.6), 181);
+  assert.equal(clampNineSliceAxis('width', Number.NaN), width.defaultValue);
+  assert.equal(clampNineSliceAxis('height', height.min - 50), height.min);
+  assert.equal(clampNineSliceAxis('height', height.max + 50), height.max);
+  assert.equal(clampNineSliceAxis('height', 120.4), 120);
+  assert.equal(clampNineSliceAxis('height', Number.POSITIVE_INFINITY), height.defaultValue);
+});
+
+const createSliderFixture = () => {
+  const eventWindow = new EventTarget();
+  const handle = new EventTarget();
+  const widthSlider = Object.assign(new EventTarget(), { value: '' });
+  const heightSlider = Object.assign(new EventTarget(), { value: '' });
+  const sizeEl = { textContent: '' };
+  const insetsEl = { textContent: '' };
+  const box = { style: {} };
+  const stageEl = { dataset: {}, hidden: true };
+  const map = new Map([
+    ['[data-stage-2d]', stageEl],
+    ['[data-nineslice-box]', box],
+    ['[data-nineslice-handle]', handle],
+    ['[data-nineslice-width]', widthSlider],
+    ['[data-nineslice-height]', heightSlider],
+    ['[data-nineslice-size]', sizeEl],
+    ['[data-nineslice-insets]', insetsEl],
+  ]);
+  return {
+    eventWindow,
+    handle,
+    widthSlider,
+    heightSlider,
+    sizeEl,
+    insetsEl,
+    box,
+    root: { querySelector: (selector) => map.get(selector) ?? null, querySelectorAll: () => [] },
+    snapshot: () => [box.style.width, box.style.height, widthSlider.value, heightSlider.value],
+  };
+};
+
+const dispatchSliderInput = (slider, value) => {
+  slider.value = String(value);
+  slider.dispatchEvent(new Event('input'));
+};
+
+test('nine-slice slider inputs and pointer drags clamp identically', () => {
+  const f = createSliderFixture();
+  const { width, height } = NINE_SLICE_PREVIEW_BOUNDS;
+  const entry = {
+    id: 'panel',
+    domain: 'sprite',
+    outputHref: '/panel.png',
+    meta: { spriteProfile: 'ui_9slice', nineSlice: asymmetric },
+  };
+  const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: f.eventWindow });
+  try {
+    const stage2d = initStage2d(f.root);
+    stage2d.show(entry, 'en');
+    assert.deepEqual(f.snapshot(), [
+      `${width.defaultValue}px`,
+      `${height.defaultValue}px`,
+      String(width.defaultValue),
+      String(height.defaultValue),
+    ]);
+    assert.equal(f.insetsEl.textContent, '6px / 8px / 10px / 4px');
+
+    dispatchSliderInput(f.widthSlider, width.min - 100);
+    dispatchSliderInput(f.heightSlider, height.min - 100);
+    const sliderMin = f.snapshot();
+    assert.deepEqual(sliderMin, [
+      `${width.min}px`,
+      `${height.min}px`,
+      String(width.min),
+      String(height.min),
+    ]);
+    assert.equal(f.sizeEl.textContent, `${width.min} × ${height.min}px`);
+
+    dispatchSliderInput(f.widthSlider, width.max + 200);
+    dispatchSliderInput(f.heightSlider, height.max + 200);
+    const sliderMax = f.snapshot();
+    assert.deepEqual(sliderMax, [
+      `${width.max}px`,
+      `${height.max}px`,
+      String(width.max),
+      String(height.max),
+    ]);
+
+    dispatchSliderInput(f.widthSlider, 'not-a-number');
+    dispatchSliderInput(f.heightSlider, 'not-a-number');
+    assert.equal(f.box.style.width, `${width.defaultValue}px`);
+    assert.equal(f.box.style.height, `${height.defaultValue}px`);
+
+    dispatchPointer(f.handle, 'pointerdown', 1, 0, 0);
+    dispatchPointer(f.eventWindow, 'pointermove', 1, -1000, -1000);
+    assert.deepEqual(f.snapshot(), sliderMin);
+    dispatchPointer(f.eventWindow, 'pointermove', 1, 1000, 1000);
+    assert.deepEqual(f.snapshot(), sliderMax);
+    dispatchPointer(f.eventWindow, 'pointerup', 1);
+
+    stage2d.show({ id: 'plain', domain: 'sprite', outputHref: '/plain.png', meta: {} }, 'en');
+    assert.equal(f.insetsEl.textContent, '');
+  } finally {
+    if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
+    else delete globalThis.window;
+  }
+});
