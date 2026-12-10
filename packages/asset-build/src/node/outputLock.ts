@@ -77,7 +77,7 @@ const lockedFailure = (lock: string, owner: LockOwner | undefined): BuildFailure
   );
 
 /**
- * A transition mutex serializes changes to the fixed .writer/owner.json record.
+ * A transition mutex serializes acquisition and stale recovery of the writer record.
  * Its own record is installed in an already-populated directory and named by
  * its unique token: stale reclaimers can unlink only that generation, and rmdir
  * cannot remove a newly installed nonempty mutex.
@@ -148,34 +148,64 @@ const tryInstall = (staged: string, mutex: string): boolean => {
   }
 };
 
-const installTransition = (staged: string, mutex: string, wait: boolean): void => {
-  const delay = new Int32Array(new SharedArrayBuffer(4));
-  for (let attempt = 0; attempt < (wait ? 100 : 2); attempt++) {
+const installTransition = (staged: string, mutex: string): void => {
+  for (let attempt = 0; attempt < 2; attempt++) {
     if (tryInstall(staged, mutex)) return;
     const owner = readTransition(mutex);
     if (!owner) removeEmpty(mutex);
     else if (isDeadOwner(owner)) removeTransition(mutex, owner);
-    else if (!wait) throw lockedFailure(mutex, owner);
-    if (wait) Atomics.wait(delay, 0, 0, 10);
+    else throw lockedFailure(mutex, owner);
   }
   throw lockedFailure(mutex, readTransition(mutex));
 };
 
-const withTransition = <T>(directory: string, wait: boolean, action: () => T): T => {
+/** Retry interrupted retirement without masking the original I/O failure. */
+const retryRetirement = (entry: string, retire: () => void): void => {
+  try {
+    retire();
+  } catch (error) {
+    try {
+      retire();
+    } catch (retryError) {
+      throw new AggregateError([error, retryError], `Failed to retire lock ${entry}`);
+    }
+    throw error;
+  }
+};
+
+/**
+ * Only the live owner can retire its generation. Contenders cannot replace a live
+ * record, so the verified owner can atomically move it out of the active path
+ * without taking a transition mutex. Cleanup then touches only its private stage.
+ */
+const ownerRelease = (entry: string, file: string, owner: LockOwner): (() => void) => {
+  const staged = path.join(path.dirname(entry), STAGE_PREFIX + owner.token);
+  let retired = false;
+  let cleaned = false;
+  const retire = (): void => {
+    if (cleaned) return;
+    if (!retired) {
+      if (readOwner(path.join(entry, file))?.token === owner.token) fs.renameSync(entry, staged);
+      retired = true;
+    }
+    fs.rmSync(staged, { recursive: true, force: true });
+    cleaned = true;
+  };
+  return () => retryRetirement(entry, retire);
+};
+
+const acquireTransition = (directory: string): (() => void) => {
   const mutex = path.join(directory, TRANSITION_ENTRY);
   const owner = newOwner();
-  const staged = prepare(directory, transitionName(owner.token), owner);
+  const name = transitionName(owner.token);
+  const staged = prepare(directory, name, owner);
   try {
-    installTransition(staged, mutex, wait);
+    installTransition(staged, mutex);
   } catch (error) {
     fs.rmSync(staged, { recursive: true, force: true });
     throw error;
   }
-  try {
-    return action();
-  } finally {
-    removeTransition(mutex, owner);
-  }
+  return ownerRelease(mutex, name, owner);
 };
 
 const replaceStaleOwner = (directory: string, lock: string, owner: LockOwner): void => {
@@ -190,9 +220,14 @@ const replaceStaleOwner = (directory: string, lock: string, owner: LockOwner): v
 };
 
 const installWriter = (directory: string, lock: string, owner: LockOwner): void => {
-  noLinks(lock);
-  if (fs.existsSync(lock)) {
-    const current = readOwner(path.join(lock, OWNER_FILE));
+  try {
+    noLinks(lock);
+  } catch (error) {
+    // The current writer can retire concurrently with acquisition.
+    if (errorCode(error) !== 'ENOENT') throw error;
+  }
+  const current = readOwner(path.join(lock, OWNER_FILE));
+  if (current || fs.existsSync(lock)) {
     if (!isStale(lock, current)) throw lockedFailure(lock, current);
     // Recovery replaces only the verified stale record, not the lock directory.
     return replaceStaleOwner(directory, lock, owner);
@@ -206,16 +241,37 @@ const installWriter = (directory: string, lock: string, owner: LockOwner): void 
   }
 };
 
+const releaseAll = (releases: readonly (() => void)[], errors: unknown[] = []): void => {
+  for (const release of releases) {
+    try {
+      release();
+    } catch (cleanupError) {
+      errors.push(cleanupError);
+    }
+  }
+  if (errors.length > 1) throw new AggregateError(errors, 'Writer lock cleanup failed');
+  if (errors.length === 1) throw errors[0];
+};
+
 /** Claims the writer lock and returns its token-verified, idempotent release. */
 export const acquireWriterLock = (directory: string): (() => void) => {
   noLinks(directory);
   fs.mkdirSync(directory, { recursive: true });
   const lock = path.join(directory, WRITER_ENTRY);
   const owner = newOwner();
-  withTransition(directory, false, () => installWriter(directory, lock, owner));
-  return () =>
-    withTransition(directory, true, () => {
-      if (readOwner(path.join(lock, OWNER_FILE))?.token === owner.token)
-        fs.rmSync(lock, { recursive: true });
-    });
+  const releaseTransition = acquireTransition(directory);
+  const releases = [ownerRelease(lock, OWNER_FILE, owner), releaseTransition];
+  try {
+    installWriter(directory, lock, owner);
+  } catch (error) {
+    releaseAll(releases, [error]);
+    throw error;
+  }
+  try {
+    releaseTransition();
+  } catch {
+    // Ownership has committed. Keep any unfinished transition retirement in the
+    // returned release handle rather than throwing and orphaning live ownership.
+  }
+  return () => releaseAll(releases);
 };

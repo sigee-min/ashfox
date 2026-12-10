@@ -28,32 +28,45 @@ const claimOutput = (directory: string, source: string | undefined): void => {
     'Give each source a distinct asset id or output directory.',
   );
 };
-const lockOutput = (directory: string, source: string | undefined): (() => void) => {
-  const release = acquireWriterLock(directory);
-  try {
-    claimOutput(directory, source);
-    return release;
-  } catch (error) {
-    release();
-    throw error;
+const releaseOutputs = (releases: (() => void)[]): unknown[] => {
+  const errors: unknown[] = [];
+  for (const release of releases.reverse()) {
+    try {
+      release();
+    } catch (error) {
+      errors.push(error);
+    }
   }
+  return errors;
 };
+
 export const withOutputLocks = async <T>(
   snapshot: Snapshot,
   action: () => Promise<T>,
 ): Promise<T> => {
   const releases: (() => void)[] = [];
+  let failure: { readonly error: unknown } | undefined;
   try {
     const directories = [
       snapshot.config.build.directory,
       ...snapshot.config.exports.map((e) => e.directory),
       ...(snapshot.config.packs ?? []).map((p) => p.directory),
     ].sort();
-    for (const directory of directories)
-      releases.push(lockOutput(contained(snapshot.root, directory), snapshot.outputSource));
+    for (const directory of directories) {
+      const output = contained(snapshot.root, directory);
+      releases.push(acquireWriterLock(output));
+      claimOutput(output, snapshot.outputSource);
+    }
     return await action();
+  } catch (error) {
+    failure = { error };
+    throw error;
   } finally {
-    for (const release of releases.reverse()) release();
+    const errors = releaseOutputs(releases);
+    if (errors.length > 0) {
+      if (failure) errors.unshift(failure.error);
+      throw new AggregateError(errors, 'Output lock cleanup failed');
+    }
   }
 };
 const write = (directory: string, relative: string, bytes: string | Uint8Array): void => {
