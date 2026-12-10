@@ -9,6 +9,7 @@ const tests = [
   'locales.test.mjs',
   'viewer.test.mjs',
   'studio.test.mjs',
+  'stageAudio.test.mjs',
   'check.mjs',
 ];
 

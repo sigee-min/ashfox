@@ -7,10 +7,12 @@ const formatClock = (seconds) => {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 };
 
+const emptyPeaks = Object.freeze([]);
+
 /** Peaks for the variant actually playing; the build emits both arrays for alternate sounds. */
 export const variantPeaks = (entry, variant) => {
   const peaks = variant === 'alternate' ? entry?.alternatePeaks : entry?.peaks;
-  return Array.isArray(peaks) ? peaks : [];
+  return Array.isArray(peaks) ? peaks : emptyPeaks;
 };
 
 const queryAudioElements = (root) => {
@@ -40,6 +42,25 @@ const currentProgress = (audio, activeEntry) => {
   return Math.max(0, Math.min(1, audio.currentTime / dur));
 };
 
+const waveformBars = (state, width, height) => {
+  const peaks = variantPeaks(state.activeEntry, state.variant);
+  const cached = state.geometry;
+  if (cached?.peaks === peaks && cached.width === width && cached.height === height) {
+    return cached.bars;
+  }
+  const bars = computeWaveformBars(peaks, {
+    width,
+    height,
+    paddingY: 12,
+    minBarHeight: 4,
+    barWidthRatio: 0.62,
+    minBarWidth: 2,
+    minCeiling: 0.01,
+  });
+  state.geometry = { peaks, width, height, bars };
+  return bars;
+};
+
 const drawWaveform = (els, state) => {
   const { canvas, ctx, audio } = els;
   if (!canvas || !ctx || !state.activeEntry) return;
@@ -53,16 +74,7 @@ const drawWaveform = (els, state) => {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
 
-  const peaks = variantPeaks(state.activeEntry, state.variant);
-  const bars = computeWaveformBars(peaks, {
-    width,
-    height,
-    paddingY: 12,
-    minBarHeight: 4,
-    barWidthRatio: 0.62,
-    minBarWidth: 2,
-    minCeiling: 0.01,
-  });
+  const bars = waveformBars(state, width, height);
   if (!bars.length) return;
   const progress = currentProgress(audio, state.activeEntry);
 
@@ -142,7 +154,9 @@ const bindMediaListeners = (els, state, copy, actions) => {
       actions.refreshView();
     });
   }
-  audio?.addEventListener('timeupdate', actions.refreshView);
+  audio?.addEventListener('timeupdate', () => {
+    if (!state.rafId) actions.refreshView();
+  });
 
   if (typeof ResizeObserver !== 'undefined' && canvas) {
     new ResizeObserver(() => {
@@ -198,6 +212,7 @@ export const initStageAudio = (root, copy) => {
   const els = queryAudioElements(root);
   const state = {
     activeEntry: null,
+    geometry: null,
     variant: 'base',
     looping: false,
     rafId: 0,
