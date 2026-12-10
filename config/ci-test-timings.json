@@ -415,6 +415,7 @@
       "apps/cli/tests/integration/capture.test.ts#knight-flipbook": 95849,
       "apps/cli/tests/integration/capture.test.ts#metro": 85133,
       "apps/cli/tests/integration/capture.test.ts#metro-night": 77527,
+      "apps/cli/tests/integration/capture.test.ts#model-sheet-encodes": 13360,
       "apps/cli/tests/integration/capture.test.ts#world-barn": 80467,
       "apps/cli/tests/integration/capture.test.ts#world-road": 98435,
       "apps/cli/tests/integration/capture.test.ts#world-tavern": 94133,
