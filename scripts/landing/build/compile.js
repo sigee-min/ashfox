@@ -9,6 +9,7 @@ const {
   listShowcaseWorkspaces,
 } = require('../workspaces.js');
 const { inspectGlbMeta } = require('./inspect');
+const { worldChunkFile } = require('../../../library/sdk/spec/worldManifest.ts');
 
 const GLB_DOMAINS = new Set(['model', 'structure', 'vfx']);
 const catalogFileStem = (id) => id.replaceAll('_', '-');
@@ -54,10 +55,10 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
     if (fs.existsSync(abs)) totalGlbBytes += fs.statSync(abs).size;
   }
   for (const chunk of manifest.chunks || []) {
-    pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.glb`, true);
-    pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.meta.json`, false);
+    pushAssetFile(worldChunkFile(chunk.cx, chunk.cz, 'glb'), true);
+    pushAssetFile(worldChunkFile(chunk.cx, chunk.cz, 'meta'), false);
     // Height bins feed the world loader's terrain height metadata.
-    pushAssetFile(`chunks/c_${chunk.cx}_${chunk.cz}.height.bin`, false);
+    pushAssetFile(worldChunkFile(chunk.cx, chunk.cz, 'height'), false);
   }
   const lods = ['LOD0', 'LOD1', 'LOD2'].filter((tier) => lodSet.has(tier));
   const structureIds = [
@@ -167,5 +168,6 @@ const compileAllAssets = async (root, temp) => {
 module.exports = {
   GLB_DOMAINS,
   catalogFileStem,
+  collectWorldPackage,
   compileAllAssets,
 };

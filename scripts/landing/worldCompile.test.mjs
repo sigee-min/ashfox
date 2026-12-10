@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const { collectWorldPackage } = require(path.join(repoRoot, 'scripts/landing/build/compile.js'));
+const { worldChunkFile } = require(path.join(repoRoot, 'library/sdk/spec/worldManifest.ts'));
+
+const makeMinimalGlb = (triangles) => {
+  const doc = {
+    asset: { version: '2.0' },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ count: triangles * 3, type: 'VEC3', componentType: 5126 }],
+  };
+  const raw = Buffer.from(JSON.stringify(doc), 'utf8');
+  const pad = (4 - (raw.length % 4)) % 4;
+  const jsonChunk = Buffer.concat([raw, Buffer.alloc(pad, 0x20)]);
+  const totalLength = 12 + 8 + jsonChunk.length;
+  const header = Buffer.alloc(20);
+  header.write('glTF', 0, 'ascii');
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(totalLength, 8);
+  header.writeUInt32LE(jsonChunk.length, 12);
+  header.writeUInt32LE(0x4e4f534a, 16);
+  return Buffer.concat([header, jsonChunk]);
+};
+
+const writeFile = (dir, relPath, bytes) => {
+  const abs = path.join(dir, relPath);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, bytes);
+};
+
+const writeWorldFixture = (root, { id, size, coords, omitOptional }) => {
+  const dir = path.join(root, id);
+  fs.mkdirSync(dir, { recursive: true });
+  const manifest = {
+    schemaVersion: 2,
+    id,
+    size,
+    chunkSize: 64,
+    chunksPerAxis: size / 64,
+    horizonFile: 'world_horizon.glb',
+    textureFiles: ['textures/terrain_base.png'],
+    chunks: coords.map(([cx, cz]) => ({ cx, cz })),
+  };
+  writeFile(dir, `${id}.world.json`, Buffer.from(JSON.stringify(manifest), 'utf8'));
+  writeFile(dir, 'world_horizon.glb', makeMinimalGlb(2));
+  writeFile(dir, 'textures/terrain_base.png', Buffer.from([1, 2, 3, 4]));
+
+  for (const [cx, cz] of coords) {
+    writeFile(dir, worldChunkFile(cx, cz, 'glb'), makeMinimalGlb(1));
+    if (!omitOptional) {
+      writeFile(dir, worldChunkFile(cx, cz, 'meta'), Buffer.from(`{"cx":${cx},"cz":${cz}}`));
+      writeFile(dir, worldChunkFile(cx, cz, 'height'), Buffer.from([0, 0, 255, 255]));
+    }
+  }
+  return dir;
+};
+
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-compile-test-'));
+try {
+  const worlds = [
+    {
+      id: 'meadow_vale',
+      outputRelDir: 'worlds/meadow-vale',
+      size: 128,
+      coords: [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ],
+      omitOptional: false,
+    },
+    {
+      id: 'harbor_keep',
+      outputRelDir: 'worlds/harbor-keep',
+      size: 192,
+      coords: [
+        [0, 0],
+        [2, 1],
+      ],
+      omitOptional: true,
+    },
+  ];
+
+  for (const world of worlds) {
+    const dir = writeWorldFixture(tempRoot, world);
+    const pkg = collectWorldPackage(dir, world.id, world.outputRelDir);
+    const outPaths = pkg.extraFiles.map((f) => f.outPath);
+    const expected = [
+      path.posix.join(world.outputRelDir, 'world_horizon.glb'),
+      path.posix.join(world.outputRelDir, 'textures/terrain_base.png'),
+    ];
+    for (const [cx, cz] of world.coords) {
+      expected.push(path.posix.join(world.outputRelDir, worldChunkFile(cx, cz, 'glb')));
+      if (!world.omitOptional) {
+        expected.push(path.posix.join(world.outputRelDir, worldChunkFile(cx, cz, 'meta')));
+        expected.push(path.posix.join(world.outputRelDir, worldChunkFile(cx, cz, 'height')));
+      }
+    }
+    assert.deepEqual(
+      outPaths,
+      expected,
+      `${world.id}: published chunk paths match canonical worldChunkFile helper`,
+    );
+    assert.equal(pkg.worldMeta.chunks, world.coords.length);
+    assert.equal(pkg.worldMeta.triangles, 2 + world.coords.length);
+  }
+
+  // Regression guard: neither site world publication nor render-core hardcodes chunks/c_.
+  for (const rel of [
+    'scripts/landing/build/compile.js',
+    'packages/render-core/src/worldLoader.ts',
+  ]) {
+    const source = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+    assert.equal(
+      source.includes('chunks/c_'),
+      false,
+      `${rel} must derive chunk paths via worldChunkFile rather than hardcoding chunks/c_`,
+    );
+  }
+} finally {
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}
+
+console.log('world compile canonical chunk paths ok');

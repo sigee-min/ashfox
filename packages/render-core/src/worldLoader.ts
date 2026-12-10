@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   ASHFOX_REFL_DETAIL_LAYER,
   readWorldManifest,
+  worldChunkFile,
   type WorldHeightField,
   type WorldManifestWire,
 } from '@ashfox/engine-core/exports/worldSdk';
@@ -89,7 +90,7 @@ const buildChunkEntries = (manifest: WorldManifestDoc, manifestUrl: string): Chu
     return {
       key: `${chunk.cx}_${chunk.cz}`,
       name: `c_${chunk.cx}_${chunk.cz}`,
-      url: resolveRelUrl(`chunks/c_${chunk.cx}_${chunk.cz}.glb`, manifestUrl),
+      url: resolveRelUrl(worldChunkFile(chunk.cx, chunk.cz, 'glb'), manifestUrl),
       cx: chunk.cx,
       cz: chunk.cz,
       minX,

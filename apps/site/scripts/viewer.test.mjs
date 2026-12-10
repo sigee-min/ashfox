@@ -6,6 +6,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const tests = [
   'viewer.test.mjs',
   'viewerWorld.test.mjs',
+  'worldCompile.test.mjs',
   'lighting.test.mjs',
   'parity.test.mjs',
   'motion.test.mjs',
