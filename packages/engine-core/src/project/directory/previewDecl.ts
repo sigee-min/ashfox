@@ -18,8 +18,7 @@ export interface DeclaredPreviewSpec {
   readonly kind?: 'still' | 'gif';
   readonly width?: number;
   readonly height?: number;
-  readonly camera?:
-    'perspective' | 'native' | 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
+  readonly camera?: (typeof PREVIEW_ENUMS.camera)[number];
   readonly azimuth?: number;
   readonly elevation?: number;
   readonly zoom?: number;

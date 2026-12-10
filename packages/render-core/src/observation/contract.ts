@@ -1,11 +1,11 @@
+import type { DeclaredPreviewSpec } from '@ashfox/engine-core';
 import type { WorldTimeStage } from '@ashfox/engine-core/exports/worldSdk';
 
 export interface ViewOptions {
   readonly width: number;
   readonly height: number;
   readonly cutaway?: number;
-  readonly camera:
-    'perspective' | 'native' | 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
+  readonly camera: NonNullable<DeclaredPreviewSpec['camera']>;
   readonly azimuth?: number;
   readonly elevation?: number;
   readonly zoom: number;
