@@ -278,6 +278,15 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
     };
     return m;
   };
+  const TERRAIN_ARR_2X1 = {
+    cols: 2,
+    rows: 1,
+    tilePx: 16,
+    pomDepthM: [0.03, 0.03],
+    layerCount: 2,
+    orientableLayers: [],
+    lipLayers: [],
+  };
   try {
     const loaded = await loadWorldFromManifestUrl('https://cdn.example/worlds/p/mc.world.json', {
       loadGlb: async () => {
@@ -290,15 +299,7 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
             normalMap: mkAtlas(),
           }),
         );
-        tMat.userData.ashfoxTerrainArray = {
-          cols: 2,
-          rows: 1,
-          tilePx: 16,
-          pomDepthM: [0.03, 0.03],
-          layerCount: 2,
-          orientableLayers: [],
-          lipLayers: [],
-        };
+        tMat.userData.ashfoxTerrainArray = TERRAIN_ARR_2X1;
         const lMat = trackDispose(
           new THREE.MeshStandardMaterial({ name: 'world_leaf_block', alphaTest: 0.5 }),
         );
@@ -361,15 +362,7 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
       const m = new THREE.MeshStandardMaterial({ name: 'world_terrain', map: mkAtlas() });
       m.map!.offset.set(offX, 0);
       m.map!.repeat.set(0.5, 0.5);
-      m.userData.ashfoxTerrainArray = {
-        cols: 2,
-        rows: 1,
-        tilePx: 16,
-        pomDepthM: [0.03, 0.03],
-        layerCount: 2,
-        orientableLayers: [],
-        lipLayers: [],
-      };
+      m.userData.ashfoxTerrainArray = TERRAIN_ARR_2X1;
       return m;
     });
     const [u0, u1] = ['c_0_0', 'c_1_0'].map((n, i) =>
