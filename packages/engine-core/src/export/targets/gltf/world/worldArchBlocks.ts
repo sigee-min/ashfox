@@ -35,6 +35,7 @@ import {
   type ChunkVoxelVolume,
   type SubVoxelKind,
 } from './worldChunkVolume';
+import { architectureRegion, chunkRegion, fortVoxelFootprint, squareBounds } from './worldRegion';
 import { resolveWindowFrameLayerForRegime } from './worldWindows';
 import { buildPlacementWindowToneGrid, type WorldWindowTone } from './worldWindowLod';
 
@@ -269,12 +270,8 @@ const stampCivilBlocks = (
   }
 };
 
-const stampBounds = (vol: ChunkVoxelVolume, pad = vol.stepM): WorldXzBounds => ({
-  minX: vol.originX - pad,
-  maxX: vol.originX + vol.n * vol.stepM + pad,
-  minZ: vol.originZ - pad,
-  maxZ: vol.originZ + vol.n * vol.stepM + pad,
-});
+const stampBounds = (vol: ChunkVoxelVolume, pad = vol.stepM): WorldXzBounds =>
+  chunkRegion(vol.originX, vol.originZ, vol.n * vol.stepM, pad);
 
 type ArchStamp = (vol: ChunkVoxelVolume, promoteSubToFull: boolean) => void;
 
@@ -291,25 +288,16 @@ interface ArchIndex {
 
 const ARCH_INDEX = new WeakMap<WorldProduct, ArchIndex>();
 
-const squareBounds = (x: number, z: number, half: number): WorldXzBounds => ({
-  minX: x - half,
-  maxX: x + half,
-  minZ: z - half,
-  maxZ: z + half,
-});
-
 const indexFort = (
   index: ArchIndex,
-  [x, z]: readonly [number, number],
+  position: readonly [number, number],
   half: number,
   baseY: number,
   topY: number,
   facingDeg?: number,
 ): void => {
-  const cx = Math.round(x);
-  const cz = Math.round(z);
-  const bounds = squareBounds(x, z, half);
-  const voxelHalf = Math.max(facingDeg === undefined ? 2 : 3, Math.round(half));
+  const [cx, cz, voxelHalf] = fortVoxelFootprint(position, half, facingDeg !== undefined);
+  const bounds = squareBounds(...position, half);
   index.skylines.add(bounds, { bounds, topY });
   index.architecture.add(squareBounds(cx, cz, voxelHalf), (vol) =>
     stampFortTowerOrGate(
@@ -401,7 +389,8 @@ export const stampWorldArchBlocks = (
 ): void => {
   const index = getArchIndex(product);
   stampCivilBlocks(vol, index.civil.query(stampBounds(vol)), promoteSubToFull);
-  for (const stamp of index.architecture.query(stampBounds(vol, vol.stepM + 1))) {
+  const region = architectureRegion(vol.originX, vol.originZ, vol.n * vol.stepM, vol.stepM);
+  for (const stamp of index.architecture.query(region)) {
     stamp(vol, promoteSubToFull);
   }
 };

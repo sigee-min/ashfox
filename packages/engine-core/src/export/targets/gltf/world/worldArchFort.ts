@@ -7,6 +7,8 @@ import {
   type ChunkVoxelVolume,
 } from './worldChunkVolume';
 
+import { architectureRegion, intersectsWorldRegion, squareBounds } from './worldRegion';
+
 export type CardinalDeg = 0 | 90 | 180 | 270;
 
 const toCardinalDeg = (deg: number): CardinalDeg => {
@@ -63,16 +65,8 @@ export const stampFortTowerOrGate = (
   isGate: boolean,
   facingDeg: number,
 ): void => {
-  const spanM = vol.n * vol.stepM;
-  const pad = vol.stepM + 1;
-  if (
-    cx + halfW < vol.originX - pad ||
-    cx - halfW > vol.originX + spanM + pad ||
-    cz + halfW < vol.originZ - pad ||
-    cz - halfW > vol.originZ + spanM + pad
-  ) {
-    return;
-  }
+  const region = architectureRegion(vol.originX, vol.originZ, vol.n * vol.stepM, vol.stepM);
+  if (!intersectsWorldRegion(region, squareBounds(cx, cz, halfW))) return;
   const stoneLayer = resolveAnyTileLayer('arch_stone_brick');
   const darkLayer = resolveAnyTileLayer('arch_deepslate_brick');
   const y0 = Math.round(baseY);
