@@ -49,9 +49,12 @@ export const parseGlbBytes = async (bytes: Uint8Array): Promise<GLTF> => {
   const g = globalThis as { self?: typeof globalThis };
   if (!g.self) g.self = globalThis;
   await meshoptDecoder?.ready;
-  const exact = new Uint8Array(bytes.byteLength);
-  exact.set(bytes);
-  return createAshfoxGltfLoader().parseAsync(exact.buffer, '');
+  const { buffer, byteOffset, byteLength } = bytes;
+  const exact =
+    buffer instanceof ArrayBuffer && byteOffset === 0 && byteLength === buffer.byteLength
+      ? buffer
+      : new Uint8Array(bytes).buffer;
+  return createAshfoxGltfLoader().parseAsync(exact, '');
 };
 
 /** Snapshots rest transforms for every non-overlay node under `root`. */
