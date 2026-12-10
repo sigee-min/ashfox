@@ -254,9 +254,14 @@ model ${skelName.toLowerCase()} {
     identity: { id: skelName, revision: 'r1', createdAt: '2000-01-01T00:00:00.000Z' },
   });
   assert.ok(opened.ok);
+  const doc = await exportGlbDoc(opened.project, `models/${skelName.toLowerCase()}`);
   return {
     model: opened.project.document as unknown as CompiledModel,
-    doc: await exportGlbDoc(opened.project, `models/${skelName.toLowerCase()}`),
+    doc: appendHooksToGltfDocument(doc, prod.hooks, {
+      unitScale: 1 / 16,
+      rigSockets: prod.telemetry?.rigSockets,
+      rigContract: prod.telemetry?.rigContract,
+    }),
   };
 };
 
@@ -409,7 +414,7 @@ const main = async (): Promise<void> => {
     ]) {
       assert.ok(
         charData.doc.nodes.some((n) => n.name === sock),
-        `${skel} missing auto socket ${sock}; nodes=${JSON.stringify(charData.doc.nodes.map((n) => n.name))}`,
+        `${skel} missing rig socket ${sock}; nodes=${JSON.stringify(charData.doc.nodes.map((n) => n.name))}`,
       );
     }
     for (const wpn of weapons) {
