@@ -26,9 +26,9 @@ const CACHE_KEY_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/u;
  * 267 entries, Linux scratch run 48502455931 on main 86db8102), rounded up to 256 MiB.
  */
 const DEFAULT_CACHE_BUDGET_MB = 768;
-/** Default per-file read limit for one `.ashfox-cache` JSON entry. */
+/** Default per-file admission limit for one `.ashfox-cache` JSON entry. */
 const DEFAULT_MAX_CACHE_JSON_BYTES = 16 * 1024 * 1024;
-/** Default per-file read limit for one `.ashfox-cache` binary entry. */
+/** Default per-file admission limit for one `.ashfox-cache` binary entry. */
 const DEFAULT_MAX_CACHE_BINARY_BYTES = 128 * 1024 * 1024;
 
 let memoizedCompilerDigest: string | null = null;
@@ -161,7 +161,11 @@ const recordTouch = (target: string): void => {
   }
 };
 
-const writeFileAtomic = (directory: string, target: string, payload: Buffer | string): void => {
+const writeFileAtomic = (
+  directory: string,
+  target: string,
+  chunks: readonly (string | Uint8Array)[],
+): void => {
   try {
     fs.mkdirSync(directory, { recursive: true });
     const tmp = path.join(
@@ -169,7 +173,12 @@ const writeFileAtomic = (directory: string, target: string, payload: Buffer | st
       `.tmp-${process.pid}-${threadId}-${tempSequence++}-${crypto.randomUUID()}.part`,
     );
     try {
-      fs.writeFileSync(tmp, payload);
+      const fd = fs.openSync(tmp, 'w');
+      try {
+        for (const chunk of chunks) fs.writeFileSync(fd, chunk);
+      } finally {
+        fs.closeSync(fd);
+      }
       fs.renameSync(tmp, target);
       recordTouch(target);
     } finally {
@@ -209,8 +218,11 @@ export const diskCacheBudgetBytes = (): number => {
   return Math.floor(megabytes * 1024 * 1024);
 };
 
-const cacheReadLimitBytes = (perFileLimit: number): number =>
-  Math.min(perFileLimit, diskCacheBudgetBytes());
+const cacheEntryLimitBytes = (kind: 'json' | 'bin'): number =>
+  Math.min(
+    kind === 'json' ? DEFAULT_MAX_CACHE_JSON_BYTES : DEFAULT_MAX_CACHE_BINARY_BYTES,
+    diskCacheBudgetBytes(),
+  );
 
 /** Bounds the cache directory: evicts least recently used entries until it fits its budget. */
 export const pruneDiskCache = (cache: DiskCacheContext): void => {
@@ -241,7 +253,7 @@ export const readCacheJson = <T>(cache: DiskCacheContext, key: string): T | null
   if (!cache.enabled) return null;
   const target = cacheFilePath(cache, key, 'json');
   try {
-    const file = readRegularCacheFile(target, cacheReadLimitBytes(DEFAULT_MAX_CACHE_JSON_BYTES));
+    const file = readRegularCacheFile(target, cacheEntryLimitBytes('json'));
     if (!file) return null;
     const value = JSON.parse(file.bytes.toString('utf8')) as T;
     markUsedIfStale(target, file.mtimeMs);
@@ -252,33 +264,39 @@ export const readCacheJson = <T>(cache: DiskCacheContext, key: string): T | null
   }
 };
 
-export const writeCacheJson = (cache: DiskCacheContext, key: string, value: unknown): void => {
-  if (!cache.enabled) return;
-  const target = cacheFilePath(cache, key, 'json');
-  writeFileAtomic(cache.directory, target, JSON.stringify(value));
+// Stringify once to preserve the exact JSON wire representation, but only encode
+// it to UTF-8 on disk after its byte length fits the remaining entry budget.
+const admitCacheJson = (
+  value: unknown,
+  maxBytes: number,
+): { readonly text: string; readonly byteLength: number } | null => {
+  if (maxBytes < 1) return null;
+  const text = JSON.stringify(value);
+  if (text === undefined) return null;
+  const byteLength = Buffer.byteLength(text, 'utf8');
+  return byteLength <= maxBytes ? { text, byteLength } : null;
 };
 
-const encodeBinaryEnvelope = (meta: unknown, blobs: readonly Uint8Array[]): Buffer => {
-  const metaBuf = Buffer.from(JSON.stringify(meta), 'utf8');
-  const headerSize = 16 + blobs.length * 4;
-  let totalBlobs = 0;
-  for (const blob of blobs) totalBlobs += blob.byteLength;
-  const out = Buffer.allocUnsafe(headerSize + metaBuf.byteLength + totalBlobs);
-  BINARY_MAGIC.copy(out, 0);
-  out.writeUInt32LE(metaBuf.byteLength, 8);
-  out.writeUInt32LE(blobs.length, 12);
+export const writeCacheJson = (cache: DiskCacheContext, key: string, value: unknown): void => {
+  if (!cache.enabled) return;
+  const payload = admitCacheJson(value, cacheEntryLimitBytes('json'));
+  if (!payload) return;
+  writeFileAtomic(cache.directory, cacheFilePath(cache, key, 'json'), [payload.text]);
+};
+
+const binaryHeaderSize = (blobCount: number): number => 16 + blobCount * 4;
+
+const encodeBinaryHeader = (metaLength: number, blobs: readonly Uint8Array[]): Buffer => {
+  const header = Buffer.allocUnsafe(binaryHeaderSize(blobs.length));
+  BINARY_MAGIC.copy(header, 0);
+  header.writeUInt32LE(metaLength, 8);
+  header.writeUInt32LE(blobs.length, 12);
   let offset = 16;
   for (const blob of blobs) {
-    out.writeUInt32LE(blob.byteLength, offset);
+    header.writeUInt32LE(blob.byteLength, offset);
     offset += 4;
   }
-  metaBuf.copy(out, offset);
-  offset += metaBuf.byteLength;
-  for (const blob of blobs) {
-    Buffer.from(blob.buffer, blob.byteOffset, blob.byteLength).copy(out, offset);
-    offset += blob.byteLength;
-  }
-  return out;
+  return header;
 };
 
 const decodeBinaryEnvelope = <M>(
@@ -287,7 +305,7 @@ const decodeBinaryEnvelope = <M>(
   if (raw.byteLength < 16 || !raw.subarray(0, 8).equals(BINARY_MAGIC)) return null;
   const metaLen = raw.readUInt32LE(8);
   const blobCount = raw.readUInt32LE(12);
-  const headerSize = 16 + blobCount * 4;
+  const headerSize = binaryHeaderSize(blobCount);
   if (raw.byteLength < headerSize + metaLen) return null;
   const lengths: number[] = [];
   let totalBlobs = 0;
@@ -314,7 +332,7 @@ export const readCacheBinary = <M>(
   if (!cache.enabled) return null;
   const target = cacheFilePath(cache, key, 'bin');
   try {
-    const file = readRegularCacheFile(target, cacheReadLimitBytes(DEFAULT_MAX_CACHE_BINARY_BYTES));
+    const file = readRegularCacheFile(target, cacheEntryLimitBytes('bin'));
     if (!file) return null;
     const decoded = decodeBinaryEnvelope<M>(file.bytes);
     if (decoded) {
@@ -334,6 +352,18 @@ export const writeCacheBinary = (
   blobs: readonly Uint8Array[],
 ): void => {
   if (!cache.enabled) return;
-  const target = cacheFilePath(cache, key, 'bin');
-  writeFileAtomic(cache.directory, target, encodeBinaryEnvelope(meta, blobs));
+  let remaining = cacheEntryLimitBytes('bin') - binaryHeaderSize(blobs.length);
+  if (remaining < 1) return;
+  for (const blob of blobs) {
+    remaining -= blob.byteLength;
+    if (remaining < 1) return;
+  }
+  const metadata = admitCacheJson(meta, remaining);
+  if (!metadata) return;
+  const header = encodeBinaryHeader(metadata.byteLength, blobs);
+  writeFileAtomic(cache.directory, cacheFilePath(cache, key, 'bin'), [
+    header,
+    metadata.text,
+    ...blobs,
+  ]);
 };

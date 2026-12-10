@@ -281,14 +281,18 @@ try {
     `over-budget growth peak live allocation ${multiChunkOver.peakLiveBytes} exceeded ${multiChunkLimit}`,
   );
 
-  // 2. Disk cache: exact boundary hit and 1-byte over-budget miss for JSON and binary entries.
+  // 2. Disk cache: exact boundary admission and one-byte-over rejection for both writers/readers.
   const cacheDir = path.join(temp, 'cache');
   const cache = createDiskCache(temp, 'ashfox-readbudget-test:1', { cacheDir });
 
-  const jsonPayload = { kind: 'budget-check', items: ['alpha', 'beta', 'gamma'] };
-  writeCacheJson(cache, 'json-boundary', jsonPayload);
+  const jsonPayload = { kind: 'budget-check', items: ['한글', 'β', '🚀', '\n'] };
+  const jsonText = JSON.stringify(jsonPayload);
+  const jsonSize = Buffer.byteLength(jsonText, 'utf8');
+  withEnv('ASHFOX_CACHE_BUDGET_MB', String(jsonSize / MIB), () =>
+    writeCacheJson(cache, 'json-boundary', jsonPayload),
+  );
   assertFifoCacheMiss(cacheDir);
-  const jsonSize = fs.statSync(path.join(cacheDir, 'json-boundary.json')).size;
+  assert.equal(fs.readFileSync(path.join(cacheDir, 'json-boundary.json'), 'utf8'), jsonText);
 
   const jsonHit = withEnv('ASHFOX_CACHE_BUDGET_MB', String(jsonSize / MIB), () =>
     readCacheJson<typeof jsonPayload>(cache, 'json-boundary'),
@@ -300,24 +304,82 @@ try {
   );
   assert.equal(jsonMiss, null, '1-byte over-budget JSON cache file is treated as a miss');
 
-  const binMeta = { id: 'mesh', parts: 2 };
-  const binBlobs = [new Uint8Array([1, 2, 3, 4]), new Uint8Array([9, 8, 7])];
-  writeCacheBinary(cache, 'bin-boundary', binMeta, binBlobs);
-  const binSize = fs.statSync(path.join(cacheDir, 'bin-boundary.bin')).size;
+  const binMeta = { id: '메시🚀', parts: 3 };
+  const binBlobs = [
+    new Uint8Array(1026).fill(0x57).subarray(1, 1025),
+    new Uint8Array([9, 8, 7]),
+    new Uint8Array(0),
+  ];
+  const metaText = JSON.stringify(binMeta);
+  const metaSize = Buffer.byteLength(metaText, 'utf8');
+  const headerSize = 28;
+  const binSize = headerSize + metaSize + 1027;
+  withEnv('ASHFOX_CACHE_BUDGET_MB', String(binSize / MIB), () =>
+    withMaxAllocAssert(headerSize + metaSize, () =>
+      writeCacheBinary(cache, 'bin-boundary', binMeta, binBlobs),
+    ),
+  );
+  const expectedHeader = Buffer.alloc(headerSize);
+  expectedHeader.write('ASHFCAC1', 'ascii');
+  [metaSize, 3, 1024, 3, 0].forEach((value, i) => expectedHeader.writeUInt32LE(value, 8 + i * 4));
+  const expectedEnvelope = Buffer.concat([expectedHeader, Buffer.from(metaText), ...binBlobs]);
+  assert.equal(
+    Buffer.compare(fs.readFileSync(path.join(cacheDir, 'bin-boundary.bin')), expectedEnvelope),
+    0,
+  );
 
   const binHit = withEnv('ASHFOX_CACHE_BUDGET_MB', String(binSize / MIB), () =>
     readCacheBinary<typeof binMeta>(cache, 'bin-boundary'),
   );
   assert.ok(binHit !== null, 'largest accepted binary cache file hits');
   assert.deepEqual(binHit.meta, binMeta);
-  assert.equal(binHit.blobs.length, 2);
-  assert.deepEqual(Array.from(binHit.blobs[0]!), [1, 2, 3, 4]);
-  assert.deepEqual(Array.from(binHit.blobs[1]!), [9, 8, 7]);
+  assert.equal(binHit.blobs.length, binBlobs.length);
+  binBlobs.forEach((blob, i) => assert.equal(Buffer.compare(binHit.blobs[i]!, blob), 0));
 
   const binMiss = withEnv('ASHFOX_CACHE_BUDGET_MB', String((binSize - 1) / MIB), () =>
     readCacheBinary<typeof binMeta>(cache, 'bin-boundary'),
   );
   assert.equal(binMiss, null, '1-byte over-budget binary cache file is treated as a miss');
+
+  // Rejected writes must not even create a cache directory or allocate a binary payload.
+  const rejected = { ...cache, directory: path.join(temp, 'rejected-cache') };
+  withEnv('ASHFOX_CACHE_BUDGET_MB', String((jsonSize - 1) / MIB), () =>
+    withMaxAllocAssert(0, () => writeCacheJson(rejected, 'json-over', jsonPayload)),
+  );
+  withEnv('ASHFOX_CACHE_BUDGET_MB', String((binSize - 1) / MIB), () =>
+    withMaxAllocAssert(0, () => writeCacheBinary(rejected, 'bin-over', binMeta, binBlobs)),
+  );
+  let serializations = 0;
+  const neverSerialize = { toJSON: () => ++serializations };
+  withEnv('ASHFOX_CACHE_BUDGET_MB', String(1024 / MIB), () =>
+    withMaxAllocAssert(0, () => writeCacheBinary(rejected, 'blobs-over', neverSerialize, binBlobs)),
+  );
+  withEnv('ASHFOX_CACHE_BUDGET_MB', '0', () =>
+    withMaxAllocAssert(0, () => writeCacheJson(rejected, 'zero-budget', neverSerialize)),
+  );
+  assert.equal(serializations, 0, 'known oversized envelopes skip even metadata serialization');
+  withEnv('ASHFOX_CACHE_BUDGET_MB', '768', () => {
+    const largeBlob = new Uint8Array(64 * MIB);
+    withMaxAllocAssert(0, () =>
+      writeCacheBinary(rejected, 'hard-bin-cap', binMeta, [largeBlob, largeBlob]),
+    );
+    const largeJson = 'x'.repeat(DEFAULT_MAX_CACHE_JSON_BYTES - 1);
+    withMaxAllocAssert(0, () => writeCacheJson(rejected, 'hard-json-cap', largeJson));
+    assert.equal(fs.existsSync(rejected.directory), false, 'rejected writes leave no directory');
+    const originalWrite = fs.writeFileSync;
+    let writes = 0;
+    Reflect.set(fs, 'writeFileSync', (fd: number, data: string | Uint8Array) => {
+      if (++writes === 2) throw new Error('simulated metadata write failure');
+      originalWrite(fd, data);
+    });
+    try {
+      writeCacheBinary(rejected, 'partial', binMeta, binBlobs);
+    } finally {
+      Reflect.set(fs, 'writeFileSync', originalWrite);
+    }
+    assert.equal(writes, 2);
+    assert.deepEqual(fs.readdirSync(rejected.directory), [], 'partial writes leave no cache entry');
+  });
 
   // Default per-file JSON cap (16 MiB) rejects an oversized file even under the default 768 MiB budget.
   const hugeJsonPath = path.join(cacheDir, 'huge-json.json');
