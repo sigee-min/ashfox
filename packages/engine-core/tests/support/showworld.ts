@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
@@ -29,4 +31,14 @@ let sources: ReturnType<typeof loadSources> | undefined;
 export const compileShowcaseWorld = (id: string): WorldProduct => {
   sources ??= loadSources();
   return prepareDirectoryWorld(sources, `assets/worlds/${id}.ashfox`).world;
+};
+
+/** Compiles a showcase structure (relative to `showcase/assets/structures/`) with its module imports. */
+export const compileShowcaseStructure = (relPath: string) => {
+  sources ??= loadSources();
+  return compileDirectoryStructure(
+    sources,
+    `assets/structures/${relPath}`,
+    evaluateStructureQuality,
+  );
 };

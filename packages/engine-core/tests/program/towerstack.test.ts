@@ -10,7 +10,6 @@ import type {
   WorldStructureCatalog,
 } from '../../src/compiler/world/contract';
 import { stackedPlacements } from '../../src/compiler/world/village/towerStack';
-import { evaluateStructureDesignGrids } from '../../src/compiler/structure';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldChunkVolume';
@@ -19,13 +18,10 @@ import {
   fillChunkColumnScratch,
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildPlacementWindowToneGrid } from '../../src/export/targets/gltf/world/worldWindowLod';
-import {
-  compileStructureUnits,
-  parseStructureSource,
-  waitForMeshoptEncoder,
-} from '../../src/index';
+import { waitForMeshoptEncoder } from '../../src/index';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { loadStdLibsCached } from '../support/showcasecache';
+import { compileShowcaseStructure } from '../support/showworld';
 import { compileTestWorld } from '../support/world';
 
 // #502: a `tower` building stacks a podium, `floors` shaft repeats and a crown on one footprint
@@ -140,28 +136,18 @@ const readAsset = (logical: string): string | undefined => {
   return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : undefined;
 };
 
-const moduleUnits = (name: string) => {
-  const key = `structures/cbd/${name}.ashfox`;
-  return { key, units: new Map([[key, parseStructureSource(readAsset(key)!, key)]]) };
-};
-
-const rel = (owner: string, spec: string): string =>
-  path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
-
 const testAuthoredModules = (): void => {
   for (const name of MODULES) {
-    const { key, units } = moduleUnits(name);
-    const product = compileStructureUnits(key, units, {}, rel);
+    const product = compileShowcaseStructure(`cbd/${name}.ashfox`).structure;
     const failed = product.audit.hardGates.filter((g) => !g.passed).map((g) => g.id);
     assert.deepEqual(failed, [], `${name} hard gates`);
     assert.ok(product.audit.passed, `${name} audit score ${product.audit.score}`);
     const [x, , z] = product.grid.size;
     assert.deepEqual([x, z], [16, 16], `${name} shares the tower footprint`);
   }
-  const { key, units } = moduleUnits('cbd_curtain_shaft');
-  const grids = evaluateStructureDesignGrids(key, units, rel);
-  assert.deepEqual([...grids.keys()], ['blue_grey', 'bronze', 'vertical_fin']);
-  const digests = [...grids.values()].map((g) =>
+  const { variants } = compileShowcaseStructure('cbd/cbd_curtain_shaft.ashfox');
+  assert.deepEqual(Object.keys(variants), ['blue_grey', 'bronze', 'vertical_fin']);
+  const digests = Object.values(variants).map(({ grid: g }) =>
     createHash('sha256').update(Buffer.from(g.voxels.buffer)).update(g.states.join()).digest('hex'),
   );
   assert.equal(new Set(digests).size, 3, 'every shaft design has its own voxel digest');
@@ -336,8 +322,7 @@ const testCbdShowcaseChunkBudget = (): void => {
 };
 
 const testUpperShaftWindowTone = (): void => {
-  const { key, units } = moduleUnits('cbd_curtain_shaft');
-  const shaftGrid = compileStructureUnits(key, units, {}, rel).grid;
+  const shaftGrid = compileShowcaseStructure('cbd/cbd_curtain_shaft.ashfox').structure.grid;
   const base: WorldCompiledPlacement = {
     settlement: 'cbd_core',
     structure: 'cbd_curtain_shaft',
