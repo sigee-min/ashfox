@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import type { AxisBox } from '../../src/boxTree';
+import { buildBoxTree, searchBoxTree, type AxisBox, type BoxTree } from '../../src/boxTree';
 import { compileOpaqueCubeFaceOcclusion } from '../../src/export/occlusion/cube';
 import {
   CUBE_FACE_DIRECTIONS,
@@ -10,6 +10,7 @@ import {
   type Vec3,
 } from '../../src/model';
 import { createProjectDocument } from '../../src/project/create';
+import { assertBoxPartitions } from '../support/boxpartitions';
 
 const PARENTS = ['left', 'right'] as const;
 const TURNED: Vec3 = [0, 90, 0];
@@ -195,13 +196,101 @@ const pairwiseCovered = (
   assert.ok(culled > 1000, `parity needs real culling, saw ${culled} faces`);
 }
 
+// Direct split parity: pin the pre-change leaf membership and stable order, not just hit sets.
+type NumberedBox = AxisBox & { readonly id: number };
+
+const leafIds = (tree: BoxTree<NumberedBox>): readonly (readonly number[])[] =>
+  'entries' in tree
+    ? [tree.entries.map(({ id }) => id)]
+    : [...leafIds(tree.left), ...leafIds(tree.right)];
+
+const assertSplitParity = (
+  entries: readonly NumberedBox[],
+  expected: readonly (readonly number[])[],
+): void => {
+  const tree = assertBoxPartitions(entries.length, 1, () => buildBoxTree(Object.freeze(entries)));
+  assert.deepEqual(leafIds(tree), expected);
+  for (const query of [
+    box([-1, -1, -1], [100, 100, 100]),
+    box([0, 0, 0], [0, 0, 0]),
+    box([4, 4, 4], [3, 3, 3]),
+    box([100, 100, 100], [1, 1, 1]),
+  ]) {
+    const accepts = ({ min, max }: AxisBox): boolean =>
+      min.every((value, axis) => value <= query.max[axis]! && max[axis]! >= query.min[axis]!);
+    const matches = expected
+      .flat()
+      .filter((id) => entries.some((entry) => entry.id === id && accepts(entry)));
+    for (const stop of [false, true]) {
+      const seen: number[] = [];
+      const stopped = searchBoxTree(tree, {
+        accepts,
+        visit: ({ id }) => {
+          seen.push(id);
+          return stop;
+        },
+        onSearchVisit: undefined,
+      });
+      assert.equal(stopped, stop && matches.length > 0);
+      assert.deepEqual(seen, stop ? matches.slice(0, 1) : matches);
+    }
+  }
+};
+
+const identical = Array.from({ length: 17 }, (_, id) => ({ ...box([0, 0, 0], [4, 4, 4]), id }));
+const sparse = identical.map(({ id }) => ({ ...box([0, id * 4, 0], [1, 1, 1]), id }));
+const overlapping = identical.map(({ id }) => ({
+  ...box(
+    [(id * 7) % 11, (id * 13) % 9, (id * 3) % 7],
+    [4 + (id % 5), 4 + ((id * 2) % 5), 4 + ((id * 3) % 5)],
+  ),
+  id,
+}));
+const permute = (entries: readonly NumberedBox[]): NumberedBox[] =>
+  entries.map((_, index) => entries[(index * 7) % entries.length]!);
+const naturalLeaves = [
+  [0, 1, 2, 3, 4, 5, 6, 7],
+  [8, 9, 10, 11],
+  [12, 13, 14, 15, 16],
+];
+assertSplitParity(identical, naturalLeaves);
+assertSplitParity(permute(identical), [
+  [0, 7, 14, 4, 11, 1, 8, 15],
+  [5, 12, 2, 9],
+  [16, 6, 13, 3, 10],
+]);
+assertSplitParity(sparse, naturalLeaves);
+assertSplitParity(permute(sparse), naturalLeaves);
+assertSplitParity(overlapping, [
+  [0, 11, 5, 16, 8, 10, 2, 13],
+  [9, 7, 14, 12],
+  [3, 1, 15, 6, 4],
+]);
+assertSplitParity(permute(overlapping), [
+  [0, 11, 8, 5, 16, 2, 13, 10],
+  [9, 7, 14, 12],
+  [3, 1, 15, 6, 4],
+]);
+// Leaf threshold and odd-sized first split; freezing every input catches in-place sorting.
+for (const count of [0, 1, 8]) {
+  const entries = sparse.slice(0, count).reverse();
+  assertSplitParity(entries, [entries.map(({ id }) => id)]);
+}
+assertSplitParity(sparse.slice(0, 9).reverse(), [
+  [0, 1, 2, 3],
+  [4, 5, 6, 7, 8],
+]);
+
 const assertScales = (
   label: string,
   layout: (count: number) => readonly AxisBox[],
   check: (faces: readonly (readonly CubeFaceDirection[])[]) => void,
 ): void => {
   const visits = [1024, 4096].map((count) => {
-    const { faces, visitsPerCube } = measure(layout(count));
+    const boxes = layout(count);
+    const { faces, visitsPerCube } = assertBoxPartitions(boxes.length, PARENTS.length, () =>
+      measure(boxes),
+    );
     check(faces);
     assert.ok(visitsPerCube < 600, `${label}: ${count} cubes visited ${visitsPerCube} each`);
     return visitsPerCube;
@@ -287,4 +376,4 @@ assert.deepEqual(
   'One missing tile must expose the slab.',
 );
 
-console.log('cube cover scale: pairwise parity and bounded sparse and dense searches ok');
+console.log('cube cover scale: split parity, bounded searches and partition allocations ok');
