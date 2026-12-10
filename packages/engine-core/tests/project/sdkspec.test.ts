@@ -279,6 +279,13 @@ assert.match(csRuntime, /!\(slot is string slotId\)/);
 assert.match(csRuntime, /hooks\.armor = ReadArmor\(document, hooks\.armor\)/);
 assert.match(csRuntime, /manifest\.assets\[i\]\.armor = ReadArmor/);
 assert.doesNotMatch(csActor, /HasArmorMeta/);
+const csSpawnStart = csRuntime.indexOf('public AshfoxAssetActor Spawn(');
+const csSpawnBody = csRuntime.slice(csSpawnStart, csRuntime.indexOf('\n\n', csSpawnStart));
+assert.ok(
+  csSpawnBody.indexOf('LoadHooksFromJson(hooksJson)') >= 0 &&
+    csSpawnBody.indexOf('LoadHooksFromJson(hooksJson)') < csSpawnBody.indexOf('Instantiate(prefab'),
+  'Unity Spawn must parse hooks before creating a scene object',
+);
 
 // Check the generated Unity decomposition against Three and the socket's world matrix.
 assert.match(csAlign, /anchorTr\.worldToLocalMatrix \* rootTr\.localToWorldMatrix/);

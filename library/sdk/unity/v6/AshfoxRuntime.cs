@@ -1740,10 +1740,10 @@ namespace Ashfox.Runtime
 
         public AshfoxAssetActor Spawn(string assetId, GameObject prefab, Vector3 position, Quaternion rotation, string hooksJson = null)
         {
-            var go = Instantiate(prefab, position, rotation);
-            var actor = go.GetComponent<AshfoxAssetActor>() ?? go.AddComponent<AshfoxAssetActor>();
             _assets.TryGetValue(assetId, out var entry);
             var hooks = string.IsNullOrEmpty(hooksJson) ? null : LoadHooksFromJson(hooksJson);
+            var go = Instantiate(prefab, position, rotation);
+            var actor = go.GetComponent<AshfoxAssetActor>() ?? go.AddComponent<AshfoxAssetActor>();
             actor.Initialize(this, assetId, hooks, hooks?.colliders ?? entry?.colliders);
             _actors.Add(actor);
             return actor;

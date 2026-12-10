@@ -678,7 +678,7 @@ func create_crowd(asset_id: String, mesh: Mesh, bat_bytes: PackedByteArray, widt
 		else:
 			var lo := rest_aabb.position - anim_aabb.position
 			var hi := (anim_aabb.position + anim_aabb.size) - (rest_aabb.position + rest_aabb.size)
-			cull_margin = maxf(0.0, maxf(maxf(lo.x, lo.y), maxf(lo.z, maxf(hi.x, hi.y, hi.z))))
+			cull_margin = maxf(0.0, maxf(maxf(lo.x, lo.y), maxf(lo.z, maxf(hi.x, maxf(hi.y, hi.z)))))
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
