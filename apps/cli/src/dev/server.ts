@@ -31,8 +31,7 @@ export interface DevServerHandle {
 const responseCors = new WeakMap<http.ServerResponse, LoopbackHeaders>();
 const corsOf = (res: http.ServerResponse): LoopbackHeaders => responseCors.get(res) ?? {};
 
-const sendJson = (res: http.ServerResponse, status: number, body: unknown): void => {
-  const payload = encodeTransportJson(body);
+const sendEncodedJson = (res: http.ServerResponse, status: number, payload: string): void => {
   res.writeHead(status, {
     ...corsOf(res),
     'content-type': 'application/json; charset=utf-8',
@@ -40,6 +39,9 @@ const sendJson = (res: http.ServerResponse, status: number, body: unknown): void
   });
   res.end(payload);
 };
+
+const sendJson = (res: http.ServerResponse, status: number, body: unknown): void =>
+  sendEncodedJson(res, status, encodeTransportJson(body));
 
 const handleInspectRequest = (url: URL, state: DevViewerState, res: http.ServerResponse): void => {
   const symbol = url.searchParams.get('symbol');
@@ -176,6 +178,7 @@ export const startDevServer = async (
   onSelect?: DevSelectHandler,
 ): Promise<DevServerHandle> => {
   let state = initial.state;
+  let encodedState: string | undefined;
   let distFiles = initial.distFiles;
   let latestEvent: DevAssetUpdateEvent | null = initial.assetUpdate ?? null;
   const sseClients = new Set<http.ServerResponse>();
@@ -197,7 +200,8 @@ export const startDevServer = async (
           });
           res.end(html);
         },
-        '/api/state': () => sendJson(res, 200, state),
+        '/api/state': () =>
+          sendEncodedJson(res, 200, (encodedState ??= encodeTransportJson(state))),
         '/api/inspect': () => handleInspectRequest(reqUrl, state, res),
         '/api/select': () => handleSelectRequest(req, reqUrl, res, onSelect),
         '/events/latest.json': () => handleLatestEventRequest(res, latestEvent),
@@ -217,6 +221,7 @@ export const startDevServer = async (
     url: handle.baseUrl,
     setState: (next) => {
       state = next.state;
+      encodedState = undefined;
       distFiles = next.distFiles;
       if (next.assetUpdate) latestEvent = next.assetUpdate;
       const updateMsg = `data: ${JSON.stringify({ kind: 'update', revision: next.state.revision })}\n\n`;

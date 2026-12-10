@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { configureStudioRendererTone, createStudioEnvironmentMap } from './viewportEnvironment';
 import type { DevViewerState, ViewerContext } from './devViewer/contract';
 import { createViewerDom } from './devViewer/dom';
+import { subscribeDevViewerState } from './devViewer/events';
 import { createEntryIntent } from './devViewer/intent';
 import {
   attachOrbitControls,
@@ -93,6 +94,5 @@ export const mountDevViewer = (): void => {
     rafId = window.requestAnimationFrame(frame);
   };
   rafId = window.requestAnimationFrame(frame);
-  void refresh();
-  events.onmessage = () => void refresh();
+  subscribeDevViewerState(events, refresh);
 };
