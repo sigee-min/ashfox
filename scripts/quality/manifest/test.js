@@ -220,7 +220,6 @@ for (const script of [
     `release:validate must execute ${script}`,
   );
 }
-// CI runs every static gate in one pool: the `static` group, a superset of quality:check.
 assert.match(
   continuousIntegration,
   /\bnode scripts\/quality\/runParallelChecks\.js static\b/,
@@ -235,11 +234,7 @@ assert.match(
   /(?:^|&&\s*)npm run test:skill(?:\s*&&|$)/,
   'the release gate must validate the published skill package',
 );
-assert.match(
-  rootPackage.scripts['test:skill'],
-  /^node scripts\/skill\/test\.js$/,
-  'test:skill must stay the published skill package check',
-);
+assert.equal(rootPackage.scripts['test:skill'], 'node scripts/skill/test.js');
 assert.ok(
   staticArgs.includes('scripts/skill/test.js'),
   'CI must validate the published skill package',
