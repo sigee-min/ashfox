@@ -22,14 +22,13 @@ import { GifFrameRecorder } from '../capture/gifRecorder';
 import { planReplayFrames, type ReplayFramePlan } from '../capture/replayTiming';
 import { createCanvas2d, fillBackground } from './modelRender';
 import {
-  computeInteriorCameras,
+  createInteriorCameraResolver,
   detectFrontAzimuth,
   frameHeroAngles,
-  resolveRaycastInteriorCameras,
+  planInteriorTiles,
   resolveSingleAzimuth,
   tileSpecs,
   type ExteriorTileSpec,
-  type InteriorCameraSpec,
 } from './structCamera';
 
 const drawSheetBadge = (
@@ -260,18 +259,17 @@ const cutawayTiles = (
 
 const interiorTiles = (
   payload: StructureObservationPayload,
-  cams: readonly InteriorCameraSpec[],
   envId: SheetEnvironmentId,
 ): readonly SheetTileConfig[] => {
-  let raycastCams: readonly InteriorCameraSpec[] | null = null;
-  return cams.map((cam, idx) => ({
-    label: cam.label,
+  let resolveCamera: ReturnType<typeof createInteriorCameraResolver> | undefined;
+  return planInteriorTiles(payload).map((tile) => ({
+    label: tile.label,
     interiorFill: true,
     envId,
-    positionCamera: (_b, camObj, root) => {
-      if (!raycastCams) raycastCams = resolveRaycastInteriorCameras(root, payload);
-      const chosen = raycastCams[idx] ?? cam;
-      applyEyeLevelCamera(camObj, chosen.eye, chosen.lookAt, 65);
+    positionCamera: (_b, camera, root) => {
+      resolveCamera ??= createInteriorCameraResolver(root, payload);
+      const { eye, lookAt } = resolveCamera(tile);
+      applyEyeLevelCamera(camera, eye, lookAt, 65);
     },
   }));
 };
@@ -292,12 +290,12 @@ const buildSheetPlan = (
     return { cols: 2, rows: Math.max(1, Math.ceil(tiles.length / 2)), tiles, sheetBg };
   }
   if (v.sheet === 'interior') {
-    const cams = computeInteriorCameras(payload);
-    const cols = cams.length === 1 ? 1 : 2;
+    const tiles = interiorTiles(payload, v.environment);
+    const cols = tiles.length === 1 ? 1 : 2;
     return {
       cols,
-      rows: Math.max(1, Math.ceil(cams.length / cols)),
-      tiles: interiorTiles(payload, cams, v.environment),
+      rows: Math.max(1, Math.ceil(tiles.length / cols)),
+      tiles,
     };
   }
   if (v.sheet === 'turnaround') {

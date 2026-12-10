@@ -5,11 +5,18 @@ import { frameBoxAtAngles } from '../cameraPresets';
 import type { StructureObservationPayload } from '../glbStruct';
 import type { ViewOptions } from './contract';
 
-export interface InteriorCameraSpec {
-  readonly label: string;
+interface InteriorCameraSpec {
   readonly eye: readonly [number, number, number];
   readonly lookAt: readonly [number, number, number];
 }
+
+type InteriorRoom = StructureObservationPayload['rooms'][number];
+
+type InteriorTilePlan =
+  | { readonly kind: 'room' | 'threshold'; readonly label: string; readonly room: InteriorRoom }
+  | { readonly kind: 'fallback'; readonly label: string; readonly camera: InteriorCameraSpec };
+
+const THRESHOLD_LABEL = 'THRESHOLD / HERO';
 
 export interface ExteriorTileSpec {
   readonly label: string;
@@ -51,10 +58,7 @@ export const tileSpecs = (
         { label: 'BACK', azimuth: frontAz + 180, elevation: 12, twilight: false },
       ];
 
-const roomWorldBounds = (
-  payload: StructureObservationPayload,
-  room: StructureObservationPayload['rooms'][number],
-) => {
+const roomWorldBounds = (payload: StructureObservationPayload, room: InteriorRoom) => {
   const [w, _h, d] = payload.size;
   return {
     minX: room.from[0] + 1 - w / 2,
@@ -91,7 +95,7 @@ const pickZoneFocalTarget = (
 
 const roomToInteriorCam = (
   payload: StructureObservationPayload,
-  room: StructureObservationPayload['rooms'][number],
+  room: InteriorRoom,
 ): InteriorCameraSpec => {
   const b = roomWorldBounds(payload, room);
   const cx = (b.minX + b.maxX) / 2;
@@ -103,7 +107,6 @@ const roomToInteriorCam = (
   const insetX = Math.min(1.1, Math.max(0.65, (b.maxX - b.minX) * 0.24));
   const insetZ = Math.min(1.1, Math.max(0.65, (b.maxZ - b.minZ) * 0.24));
   return {
-    label: room.name.toUpperCase(),
     eye: [
       THREE.MathUtils.clamp(cx + dx * pull, b.minX + insetX, b.maxX - insetX),
       Math.min(b.maxY - 0.35, b.minY + 1.65),
@@ -132,7 +135,7 @@ export const frameHeroAngles = (
 
 const synthesizeThresholdHeroCam = (
   payload: StructureObservationPayload,
-  room: StructureObservationPayload['rooms'][number],
+  room: InteriorRoom,
   primaryCam: InteriorCameraSpec,
 ): InteriorCameraSpec => {
   const b = roomWorldBounds(payload, room);
@@ -143,15 +146,14 @@ const synthesizeThresholdHeroCam = (
   const eyeX = THREE.MathUtils.clamp(cx * 2 - primaryCam.eye[0], b.minX + insetX, b.maxX - insetX);
   const eyeZ = THREE.MathUtils.clamp(cz * 2 - primaryCam.eye[2], b.minZ + insetZ, b.maxZ - insetZ);
   return {
-    label: 'THRESHOLD / HERO',
     eye: [eyeX, Math.min(b.maxY - 0.35, b.minY + 1.65), eyeZ],
     lookAt: [cx, Math.min(b.maxY - 0.4, b.minY + 1.35), cz],
   };
 };
 
-const fallbackInteriorCameras = (
+const fallbackInteriorTiles = (
   payload: StructureObservationPayload,
-): readonly InteriorCameraSpec[] => {
+): readonly InteriorTilePlan[] => {
   const [w, h, d] = payload.size;
   const nav = payload.playableMeta.navigation.floorLevels;
   const levels =
@@ -162,19 +164,25 @@ const fallbackInteriorCameras = (
         : h >= 14
           ? [1, 6]
           : [1];
-  const cams = levels.slice(0, 4).map((floorY, idx) => ({
+  const tiles: InteriorTilePlan[] = levels.slice(0, 4).map((floorY, idx) => ({
+    kind: 'fallback',
     label: `ROOM ${idx + 1}`,
-    eye: [-w * 0.16, Math.min(h - 1.2, floorY + 1.6), d * 0.16] as const,
-    lookAt: [w * 0.15, Math.min(h - 1.3, floorY + 1.35), -d * 0.18] as const,
+    camera: {
+      eye: [-w * 0.16, Math.min(h - 1.2, floorY + 1.6), d * 0.16],
+      lookAt: [w * 0.15, Math.min(h - 1.3, floorY + 1.35), -d * 0.18],
+    },
   }));
-  if (cams.length !== 3) return cams;
+  if (tiles.length !== 3) return tiles;
   const y0 = levels[0] ?? 1;
   return [
-    ...cams,
+    ...tiles,
     {
-      label: 'THRESHOLD / HERO',
-      eye: [w * 0.16, Math.min(h - 1.2, y0 + 1.6), -d * 0.16] as const,
-      lookAt: [-w * 0.14, Math.min(h - 1.3, y0 + 1.35), d * 0.14] as const,
+      kind: 'fallback',
+      label: THRESHOLD_LABEL,
+      camera: {
+        eye: [w * 0.16, Math.min(h - 1.2, y0 + 1.6), -d * 0.16],
+        lookAt: [-w * 0.14, Math.min(h - 1.3, y0 + 1.35), d * 0.14],
+      },
     },
   ];
 };
@@ -221,7 +229,6 @@ const scoreCameraRayClearance = (
 
 const buildCandidateViews = (
   b: WorldBox,
-  focal: readonly [number, number, number],
   fallback: InteriorCameraSpec,
 ): readonly InteriorCameraSpec[] => {
   const insetX = Math.min(0.95, Math.max(0.45, (b.maxX - b.minX) * 0.16));
@@ -244,13 +251,10 @@ const buildCandidateViews = (
   return [
     fallback,
     ...pts.map(([ex, ez]) => ({
-      label: fallback.label,
       eye: [ex, eyeY, ez] as const,
-      lookAt: focal,
+      lookAt: fallback.lookAt,
     })),
-    ...pts
-      .slice(0, 4)
-      .map(([ex, ez]) => ({ label: fallback.label, eye: [ex, eyeY, ez] as const, lookAt: look })),
+    ...pts.slice(0, 4).map(([ex, ez]) => ({ eye: [ex, eyeY, ez] as const, lookAt: look })),
   ];
 };
 
@@ -258,15 +262,14 @@ const pickClearRoomCamera = (
   raycaster: THREE.Raycaster,
   meshes: readonly THREE.Object3D[],
   payload: StructureObservationPayload,
-  room: StructureObservationPayload['rooms'][number],
+  room: InteriorRoom,
 ): InteriorCameraSpec => {
   const fallback = roomToInteriorCam(payload, room);
   if (meshes.length === 0) return fallback;
   const b = roomWorldBounds(payload, room);
-  const focal = pickZoneFocalTarget(payload, b);
   let bestCam = fallback;
   let bestScore = -1;
-  for (const cand of buildCandidateViews(b, focal, fallback)) {
+  for (const cand of buildCandidateViews(b, fallback)) {
     const score = scoreCameraRayClearance(raycaster, meshes, cand.eye, cand.lookAt);
     if (score > bestScore) {
       bestScore = score;
@@ -276,47 +279,52 @@ const pickClearRoomCamera = (
   return bestCam;
 };
 
-/** Selects raycast-clear interior cameras avoiding pillars, stairs, beams, and furniture obstructions. */
-export const resolveRaycastInteriorCameras = (
-  root: THREE.Group,
+export const planInteriorTiles = (
   payload: StructureObservationPayload,
-): readonly InteriorCameraSpec[] => {
-  const enclosed = payload.rooms
-    .filter((r) => r.enclosed && r.kind !== 'courtyard')
+): readonly InteriorTilePlan[] => {
+  const rooms = payload.rooms
+    .filter((room) => room.enclosed && room.kind !== 'courtyard')
     .sort(
       (a, b) =>
         (b.to[0] - b.from[0]) * (b.to[2] - b.from[2]) -
           (a.to[0] - a.from[0]) * (a.to[2] - a.from[2]) || compareText(a.name, b.name),
     )
     .slice(0, 4);
-  if (enclosed.length === 0) return fallbackInteriorCameras(payload);
-  const meshes = collectSolidMeshes(root);
-  const raycaster = new THREE.Raycaster();
-  const cams = enclosed.map((room) => pickClearRoomCamera(raycaster, meshes, payload, room));
-  if (cams.length === 3) {
-    const hero = synthesizeThresholdHeroCam(payload, enclosed[0]!, cams[0]!);
-    const clear = scoreCameraRayClearance(raycaster, meshes, hero.eye, hero.lookAt);
-    cams.push(clear >= 0 ? hero : pickClearRoomCamera(raycaster, meshes, payload, enclosed[0]!));
-    cams[3] = { ...cams[3]!, label: 'THRESHOLD / HERO' };
-  }
-  return cams;
+  const primary = rooms[0];
+  if (!primary) return fallbackInteriorTiles(payload);
+
+  const tiles: InteriorTilePlan[] = rooms.map((room) => ({
+    kind: 'room',
+    label: room.name.toUpperCase(),
+    room,
+  }));
+  if (tiles.length === 3) tiles.push({ kind: 'threshold', label: THRESHOLD_LABEL, room: primary });
+  return tiles;
 };
 
-export const computeInteriorCameras = (
+export const createInteriorCameraResolver = (
+  root: THREE.Group,
   payload: StructureObservationPayload,
-): readonly InteriorCameraSpec[] => {
-  const enclosed = payload.rooms
-    .filter((r) => r.enclosed && r.kind !== 'courtyard')
-    .sort(
-      (a, b) =>
-        (b.to[0] - b.from[0]) * (b.to[2] - b.from[2]) -
-          (a.to[0] - a.from[0]) * (a.to[2] - a.from[2]) || compareText(a.name, b.name),
-    )
-    .slice(0, 4);
-  if (enclosed.length === 0) return fallbackInteriorCameras(payload);
-  const cams = enclosed.map((room) => roomToInteriorCam(payload, room));
-  if (cams.length === 3) cams.push(synthesizeThresholdHeroCam(payload, enclosed[0]!, cams[0]!));
-  return cams;
+): ((tile: InteriorTilePlan) => InteriorCameraSpec) => {
+  const raycaster = new THREE.Raycaster();
+  const roomCameras = new Map<InteriorRoom, InteriorCameraSpec>();
+  let solidMeshes: readonly THREE.Object3D[] | undefined;
+  return (tile) => {
+    if (tile.kind === 'fallback') return tile.camera;
+
+    const meshes = (solidMeshes ??= collectSolidMeshes(root));
+    let roomCamera = roomCameras.get(tile.room);
+    if (!roomCamera) {
+      roomCamera = pickClearRoomCamera(raycaster, meshes, payload, tile.room);
+      roomCameras.set(tile.room, roomCamera);
+    }
+    if (tile.kind === 'room') return roomCamera;
+
+    const hero = synthesizeThresholdHeroCam(payload, tile.room, roomCamera);
+    return scoreCameraRayClearance(raycaster, meshes, hero.eye, hero.lookAt) >= 0
+      ? hero
+      : roomCamera;
+  };
 };
 
 export const resolveSingleAzimuth = (

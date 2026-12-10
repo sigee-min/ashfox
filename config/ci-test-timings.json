@@ -437,6 +437,7 @@
       "apps/cli/tests/integration/gifdispose.test.ts": 1210,
       "apps/cli/tests/integration/hooks.test.ts": 15281,
       "apps/cli/tests/integration/hotreload.test.ts": 8331,
+      "apps/cli/tests/integration/interiorplan.test.ts": 1229,
       "apps/cli/tests/integration/libdocs.test.ts": 23002,
       "apps/cli/tests/integration/librarysearch.test.ts": 39049,
       "apps/cli/tests/integration/loopback.test.ts": 127,
