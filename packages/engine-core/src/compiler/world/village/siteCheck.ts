@@ -8,7 +8,6 @@ import type {
   WorldCompiledPlacement,
   WorldSiteRejection,
   WorldStructureCatalog,
-  WorldPlacementStackLevel,
   WorldStructureRef,
 } from '../contract';
 import {
@@ -34,7 +33,7 @@ import {
 import type { DistrictZoning } from './districts';
 import type { StreetLevel } from './plazaGrade';
 import { requiredWallGap } from './roles';
-import { resolveTowerStack } from './towerStack';
+import { resolveTowerStack, type ResolvedTowerStack } from './towerStack';
 
 /** Authored road/bridge clearance segment to keep auto-placed buildings off roadways. */
 export interface RoadCorridorSeg {
@@ -279,7 +278,7 @@ export interface BuildingRequest {
   readonly facingDeg?: number;
   readonly span: SourceSpan;
   readonly structureRef?: WorldStructureRef;
-  readonly stack?: readonly WorldPlacementStackLevel[];
+  readonly towerStack?: ResolvedTowerStack;
 }
 
 const buildingRequest = (
@@ -300,7 +299,7 @@ const buildingRequest = (
     ...(b.facingDeg !== undefined ? { facingDeg: b.facingDeg } : {}),
     span: b.span,
     structureRef: ref,
-    ...(b.tower ? { stack: resolveTowerStack(b.tower, ref, structures, file) } : {}),
+    ...(b.tower ? { towerStack: resolveTowerStack(b.tower, ref, structures, file) } : {}),
   };
 };
 

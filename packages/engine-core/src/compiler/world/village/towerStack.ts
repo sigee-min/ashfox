@@ -1,3 +1,4 @@
+import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldTowerStackSpec } from '../../../project/world/contract';
 import { WORLD_HEIGHT_LIMIT } from '../../../project/world/limits';
 import { failWorldImport, failWorldLayout } from '../../../project/world/parseSpec';
@@ -8,8 +9,11 @@ import type {
   WorldStructureRef,
 } from '../contract';
 
-/** Voxel rows one module occupies: its evaluated grid height, else its declared height. */
+/** Voxel rows one above-ground module occupies: its evaluated grid height, else its declared height. */
 const moduleHeight = (ref: WorldStructureRef): number => ref.grid?.size[1] ?? ref.size[1];
+
+/** Top Y of a podium relative to its frame (`y = 0`), accounting for subterranean `originY < 0`. */
+const podiumTop = (ref: WorldStructureRef): number => moduleHeight(ref) + (ref.grid?.originY ?? 0);
 
 const resolveModule = (
   name: string,
@@ -36,34 +40,66 @@ const assertSharedFootprint = (
   );
 };
 
+const assertAboveGroundModule = (
+  name: string,
+  ref: WorldStructureRef,
+  tower: WorldTowerStackSpec,
+  file: string,
+): void => {
+  const originY = ref.grid?.originY ?? 0;
+  if (originY >= 0) return;
+  failWorldLayout(
+    file,
+    tower.span,
+    'above-ground tower module (originY >= 0)',
+    `${name} originY=${originY}`,
+  );
+};
+
+export interface ResolvedTowerStack {
+  readonly levels: readonly WorldPlacementStackLevel[];
+  readonly totalHeight: number;
+  readonly file: string;
+}
+
 /**
  * Resolves a `tower` entry into its ordered module stack above the podium: `floors` repeats of
  * the shaft at the shaft's own height, then the crown. Every module must share the podium
- * footprint and the whole stack must fit under `WORLD_HEIGHT_LIMIT`, else the compile fails
- * closed at the tower's source span.
+ * footprint and shaft/crown modules must not extend below `y = 0`.
  */
 export const resolveTowerStack = (
   tower: WorldTowerStackSpec,
   podium: WorldStructureRef,
   structures: WorldStructureCatalog,
   file: string,
-): readonly WorldPlacementStackLevel[] => {
+): ResolvedTowerStack => {
   const shaft = resolveModule(tower.shaft, structures, tower, file);
   const crown = resolveModule(tower.crown, structures, tower, file);
   assertSharedFootprint(podium, tower.shaft, shaft, tower, file);
   assertSharedFootprint(podium, tower.crown, crown, tower, file);
+  assertAboveGroundModule(tower.shaft, shaft, tower, file);
+  assertAboveGroundModule(tower.crown, crown, tower, file);
   const levels: WorldPlacementStackLevel[] = [];
-  let y = moduleHeight(podium);
+  let y = podiumTop(podium);
   for (let floor = 0; floor < tower.floors; floor += 1) {
     levels.push({ structure: shaft.id, yOffset: y });
     y += moduleHeight(shaft);
   }
   levels.push({ structure: crown.id, yOffset: y });
   y += moduleHeight(crown);
-  if (y > WORLD_HEIGHT_LIMIT) {
-    failWorldLayout(file, tower.span, `tower height <= ${WORLD_HEIGHT_LIMIT}`, `${y}`);
-  }
-  return levels;
+  return { levels, totalHeight: y, file };
+};
+
+/** Single authority for tower height limits: enforces placed top Y <= `WORLD_HEIGHT_LIMIT`. */
+export const assertTowerHeight = (
+  placementY: number,
+  stackTotalHeight: number,
+  span: SourceSpan,
+  file: string,
+): void => {
+  const topY = placementY + stackTotalHeight;
+  if (topY <= WORLD_HEIGHT_LIMIT) return;
+  failWorldLayout(file, span, `tower height <= ${WORLD_HEIGHT_LIMIT}`, `${topY}`);
 };
 
 const stackModulePlacement = (

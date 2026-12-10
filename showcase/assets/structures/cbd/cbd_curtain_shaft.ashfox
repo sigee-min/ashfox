@@ -64,11 +64,11 @@ structure cbd_curtain_shaft {
     }
     // The core landing door opens onto the spandrel ledge; the other faces are curtain wall.
     facade suite_low.south {
-      door { at = center; width = 2b; height = 3b; block = door; hinge = left; frame = mullion; lintel = mullion; }
+      door { at = center; width = 1b; height = 2b; block = door; hinge = left; frame = mullion; lintel = mullion; }
     }
     facade suite_low_faces {
       on = [suite_low.north, suite_low.east, suite_low.west];
-      window { symmetric = 1b; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
+      window { symmetric = 1b; width = 2b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; lintel = mullion; }
     }
   }
 
@@ -80,18 +80,21 @@ structure cbd_curtain_shaft {
   repeat { axis = y; count = ds;
     walls { from = (0b, 0b, 0b); to = (15b, 0b, 15b); block = dark_spandrel; }
   }
-  // Corner piers and the slab cornice under the next band frame every floor of the stack.
+  // Corner piers and the spandrel band under the next floor frame every floor of the stack.
   place CornerPier { at = (0b, 0b, 0b); rotate = 0; }
   place CornerPier { at = (15b, 0b, 0b); rotate = 0; }
   place CornerPier { at = (0b, 0b, 15b); rotate = 0; }
   place CornerPier { at = (15b, 0b, 15b); rotate = 0; }
-  walls { from = (0b, 4b, 0b); to = (15b, 4b, 15b); block = cornice; }
+  repeat { axis = y; count = ls;
+    walls { from = (0b, 4b, 0b); to = (15b, 4b, 15b); block = spandrel; }
+  }
+  repeat { axis = y; count = ds;
+    walls { from = (0b, 4b, 0b); to = (15b, 4b, 15b); block = dark_spandrel; }
+  }
   set { at = (1b, 4b, 0b); block = stair_trim; }
-  set { at = (14b, 4b, 0b); block = stair_trim; }
+  set { at = (2b, 4b, 0b); block = cornice; }
   set { at = (7b, 4b, 0b); block = grille; }
-  set { at = (8b, 4b, 0b); block = grille; }
   set { at = (7b, 4b, 15b); block = wall_cap; }
-  set { at = (8b, 4b, 15b); block = wall_cap; }
   // Full-height mullion fins on the ledge ring.
   repeat { axis = y; count = fin;
     repeat { axis = x; count = 4; step = 4;

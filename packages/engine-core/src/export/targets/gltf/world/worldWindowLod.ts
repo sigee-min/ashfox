@@ -139,7 +139,7 @@ const computeOpeningWindowTone = (
     (a[0] + b[0]) * 0.5,
     (a[1] + b[1]) * 0.5,
     (a[2] + b[2]) * 0.5,
-    opening.from[1] <= 4,
+    a[1] - placement.padElevation <= 4,
   );
 };
 

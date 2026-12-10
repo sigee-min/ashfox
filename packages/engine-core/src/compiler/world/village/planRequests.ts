@@ -23,6 +23,7 @@ import {
   type SiteBox,
   type SitePlanCtx,
 } from './siteCheck';
+import { assertTowerHeight } from './towerStack';
 
 const makePlacementEntry = (
   settlementName: string,
@@ -38,8 +39,12 @@ const makePlacementEntry = (
   } = site;
   const padY = Math.round(padElevation);
   const intYOffset = Math.round(yOffset);
+  const placementY = padY + intYOffset;
+  if (req.towerStack) {
+    assertTowerHeight(placementY, req.towerStack.totalHeight, req.span, req.towerStack.file);
+  }
   const frame = {
-    position: [x, padY + intYOffset, z] as const,
+    position: [x, placementY, z] as const,
     facingDeg,
   };
   const subVols = buildPlacementBasements(req.alias, req.footprint, req.structureRef, frame, padY);
@@ -59,7 +64,7 @@ const makePlacementEntry = (
       ...(parcelId ? { parcelId } : {}),
       ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
       ...(subSocks.length > 0 ? { subterraneanSockets: subSocks } : {}),
-      ...(req.stack ? { stack: req.stack } : {}),
+      ...(req.towerStack ? { stack: req.towerStack.levels } : {}),
     },
     doorThreshold: door,
     ...(req.structureRef ? { structureRef: req.structureRef } : {}),

@@ -1,5 +1,5 @@
 ashfox 1
-// Phase 2 CBD stacked high-rise showcase: twelve 12-26 floor glass curtain-wall towers, each a
+// Phase 2 CBD stacked high-rise showcase: twelve 20-40 floor glass curtain-wall towers, each a
 // `cbd_podium_lobby` podium, N `cbd_curtain_shaft` floor bands (blue-grey, bronze and
 // vertical-fin designs) and a `cbd_crown`, composed at placement time within structure caps.
 world cbd_towers {
@@ -60,18 +60,18 @@ world cbd_towers {
     dressing = low;
     infill = false;
     buildings {
-      tower aster_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft; floors = 12; crown = cbd_crown; offset = (-48, 0, -40); facing = 180; }
-      tower birch_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.bronze; floors = 16; crown = cbd_crown; offset = (-16, 0, -40); facing = 180; }
-      tower cedar_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.vertical_fin; floors = 20; crown = cbd_crown; offset = (16, 0, -40); facing = 180; }
-      tower delta_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft; floors = 26; crown = cbd_crown; offset = (48, 0, -40); facing = 180; }
-      tower ember_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.bronze; floors = 14; crown = cbd_crown; offset = (-48, 0, 0); facing = 180; }
-      tower fjord_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.vertical_fin; floors = 18; crown = cbd_crown; offset = (-16, 0, 0); facing = 180; }
-      tower grove_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft; floors = 22; crown = cbd_crown; offset = (16, 0, 0); facing = 180; }
-      tower helix_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.bronze; floors = 14; crown = cbd_crown; offset = (48, 0, 0); facing = 180; }
-      tower iris_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.vertical_fin; floors = 18; crown = cbd_crown; offset = (-48, 0, 40); facing = 180; }
-      tower juno_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft; floors = 20; crown = cbd_crown; offset = (-16, 0, 40); facing = 180; }
-      tower kite_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.bronze; floors = 24; crown = cbd_crown; offset = (16, 0, 40); facing = 180; }
-      tower lumen_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.vertical_fin; floors = 26; crown = cbd_crown; offset = (48, 0, 40); facing = 180; }
+      tower aster_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft; floors = 20; crown = cbd_crown; offset = (-48, 0, -40); facing = 180; }
+      tower birch_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.bronze; floors = 24; crown = cbd_crown; offset = (-16, 0, -40); facing = 180; }
+      tower cedar_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.vertical_fin; floors = 28; crown = cbd_crown; offset = (16, 0, -40); facing = 180; }
+      tower delta_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft; floors = 40; crown = cbd_crown; offset = (48, 0, -40); facing = 180; }
+      tower ember_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.bronze; floors = 22; crown = cbd_crown; offset = (-48, 0, 0); facing = 180; }
+      tower fjord_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.vertical_fin; floors = 26; crown = cbd_crown; offset = (-16, 0, 0); facing = 180; }
+      tower grove_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft; floors = 32; crown = cbd_crown; offset = (16, 0, 0); facing = 180; }
+      tower helix_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.bronze; floors = 24; crown = cbd_crown; offset = (48, 0, 0); facing = 180; }
+      tower iris_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.vertical_fin; floors = 28; crown = cbd_crown; offset = (-48, 0, 40); facing = 180; }
+      tower juno_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft; floors = 30; crown = cbd_crown; offset = (-16, 0, 40); facing = 180; }
+      tower kite_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.bronze; floors = 36; crown = cbd_crown; offset = (16, 0, 40); facing = 180; }
+      tower lumen_tower { podium = cbd_podium_lobby; shaft = cbd_curtain_shaft.vertical_fin; floors = 40; crown = cbd_crown; offset = (48, 0, 40); facing = 180; }
     }
   }
 }
