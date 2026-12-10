@@ -100,7 +100,12 @@ func _ready() -> void:
   }
   if (is3dDomain(entry.domain)) {
     const clip = entry.motions?.[0] || entry.meta?.clips?.[0];
-    const animLine = clip ? `\n\t$AnimationPlayer.play("${clip}")` : '';
+    const animLine = clip
+      ? `
+\tvar player := instance.find_child("AnimationPlayer", true, false) as AnimationPlayer
+\tif player != null and player.has_animation(${JSON.stringify(clip)}):
+\t\tplayer.play(${JSON.stringify(clip)})`
+      : '';
     return `var scene := preload("res://assets/${file}")
 func _ready() -> void:
 \tvar instance := scene.instantiate()
