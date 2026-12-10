@@ -44,6 +44,7 @@ import type {
   WorldZ3CivilBlocks,
   WorldZ3VoxelBlock,
 } from './contractWorldEnv';
+import type { WorldPlacementStackFrame, WorldPlacementStackLevel } from './contractTowerStack';
 
 export type {
   WorldCameraSpawn,
@@ -195,13 +196,6 @@ export interface WorldPlacementFrame {
   readonly facingDeg: WorldPlacementFacing;
 }
 
-/** One stacked tower module above a podium placement: compiled structure id and its lift. */
-export interface WorldPlacementStackLevel {
-  readonly structure: string;
-  /** Height above the podium frame where this module's frame sits. */
-  readonly yOffset: number;
-}
-
 export interface WorldCompiledPlacement extends WorldPlacementFrame {
   readonly settlement: string;
   /** Compiled structure id the runtime instantiates. */
@@ -218,8 +212,8 @@ export interface WorldCompiledPlacement extends WorldPlacementFrame {
   readonly subterraneanSockets?: readonly WorldSubterraneanSocket[];
   /** Tower shaft repeats and crown stacked on this podium, bottom to top (`tower` entries). */
   readonly stack?: readonly WorldPlacementStackLevel[];
-  /** Shaft/crown frame on the podium: local x offset to the shaft centre and shared footprint. */
-  readonly stackFrame?: { readonly offsetX: number; readonly footprint: readonly [number, number] };
+  /** Shaft/crown frame on the podium (`tower` entries). */
+  readonly stackFrame?: WorldPlacementStackFrame;
 }
 
 export interface WorldCompiledPlinth {

@@ -2,15 +2,9 @@ import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldTowerStackSpec } from '../../../project/world/contract';
 import { WORLD_HEIGHT_LIMIT } from '../../../project/world/limits';
 import { failWorldImport, failWorldLayout } from '../../../project/world/parseSpec';
-import type {
-  WorldCompiledPlacement,
-  WorldPlacementStackLevel,
-  WorldStructureCatalog,
-  WorldStructureRef,
-} from '../contract';
+import type { WorldCompiledPlacement, WorldStructureCatalog, WorldStructureRef } from '../contract';
+import type { WorldPlacementStackFrame, WorldPlacementStackLevel } from '../contractTowerStack';
 import { placementWorldDirection } from '../footprint';
-
-type WorldPlacementStackFrame = NonNullable<WorldCompiledPlacement['stackFrame']>;
 
 /** Voxel rows one above-ground module occupies: its evaluated grid height, else its declared height. */
 const moduleHeight = (ref: WorldStructureRef): number => ref.grid?.size[1] ?? ref.size[1];
