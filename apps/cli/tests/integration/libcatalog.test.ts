@@ -297,6 +297,81 @@ module human_body {
   ]);
 };
 
+const queryUsedBy = (workspaces: readonly string[], cwd: string, specifier: string) => {
+  const args = [
+    'library',
+    'std',
+    'catalog',
+    ...workspaces.flatMap((ws) => ['--workspace', ws]),
+    '--json',
+  ];
+  const catalog = runCli(args, cwd);
+  assert.equal(catalog.status, 0, catalog.stderr || catalog.stdout.slice(0, 500));
+  const report = JSON.parse(catalog.stdout) as {
+    result: {
+      modules: readonly {
+        specifier: string;
+        usedBy: readonly {
+          workspace: string;
+          packageName: string;
+          entryName: string;
+          sourcePath: string;
+        }[];
+      }[];
+    };
+  };
+  return report.result.modules.find((module) => module.specifier === specifier)?.usedBy;
+};
+
+const testMultiWorkspaceIdentity = (temp: string): void => {
+  const parentDir = path.join(temp, 'shared-entry');
+  const childDir = path.join(parentDir, 'assets/models/nested');
+  const modelDir = path.join(childDir, 'assets/models');
+  fs.mkdirSync(modelDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(modelDir, 'probe.ashfox'),
+    'ashfox 1\nmodel probe { import "std/model/rig/biped" as rig; }\n',
+  );
+  const parentWs = path.join(parentDir, '.ashfoxworkspace');
+  const childWs = path.join(childDir, '.ashfoxworkspace');
+  const parentPkg = { ...modelPackage(), root: 'assets/models/nested/assets/models' };
+  fs.writeFileSync(parentWs, workspaceJson('parent-ws', [parentPkg]));
+  fs.writeFileSync(childWs, singleEntryWorkspaceJson('child-ws'));
+
+  const sourcePath = 'shared-entry/assets/models/nested/assets/models/probe.ashfox';
+  const expected = [
+    {
+      workspace: 'shared-entry/.ashfoxworkspace',
+      packageName: 'models',
+      entryName: 'probe',
+      sourcePath,
+    },
+    {
+      workspace: 'shared-entry/assets/models/nested/.ashfoxworkspace',
+      packageName: 'models',
+      entryName: 'probe',
+      sourcePath,
+    },
+  ];
+  assert.deepEqual(queryUsedBy([parentWs, childWs], temp, 'std/model/rig/biped'), expected);
+  assert.deepEqual(queryUsedBy([childWs, parentWs], temp, 'std/model/rig/biped'), expected);
+
+  const aliasDir = path.join(temp, 'shared-entry-alias');
+  fs.symlinkSync(parentDir, aliasDir, 'dir');
+  const repeated = queryUsedBy(
+    [
+      childWs,
+      path.join(aliasDir, '.ashfoxworkspace'),
+      './shared-entry/../shared-entry/.ashfoxworkspace',
+      parentWs,
+      childWs,
+    ],
+    temp,
+    'std/model/rig/biped',
+  );
+  assert.deepEqual(repeated, expected);
+};
+
 const main = (): void => {
   const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-libcatalog-')));
   try {
@@ -305,6 +380,7 @@ const main = (): void => {
     testEffectiveSourceBudget(temp, 'files');
     testEffectiveSourceBudget(temp, 'bytes');
     testVariantGraphBudget(temp);
+    testMultiWorkspaceIdentity(temp);
     process.stdout.write('libcatalog: catalog and check diagnostics match\n');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
