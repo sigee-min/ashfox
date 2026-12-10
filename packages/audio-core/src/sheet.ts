@@ -1,6 +1,11 @@
 import { forEachPixelFontDot } from '@ashfox/internal-contracts';
-import { evaluateSoundQuality, type SoundAuditReport } from './audit';
-import { analyzeSoundProducts, decodeWavMono, type SoundMetrics } from './auditMetrics';
+import { evaluateSoundAnalysis, type SoundAuditReport } from './audit';
+import {
+  analyzeSoundProducts,
+  type AnalyzedVariant,
+  type SoundAnalysis,
+  type SoundMetrics,
+} from './auditMetrics';
 import { FFT_SIZE } from './auditSpectrum';
 import type { SoundProduct } from './contract';
 
@@ -93,7 +98,7 @@ const drawWaveformPanel = (buf: Uint8Array, mono: Float64Array, m: SoundMetrics)
   );
 };
 
-const drawSpectrogramPanel = (buf: Uint8Array, m: SoundMetrics, rate: number): void => {
+const drawSpectrogramPanel = (buf: Uint8Array, m: SoundAnalysis, rate: number): void => {
   const plotX = PW + 18,
     plotY = 36,
     plotW = PW - 36,
@@ -163,7 +168,7 @@ const drawLoopSeam = (
 
 const drawVariantEnvelopes = (
   buf: Uint8Array,
-  products: readonly SoundProduct[],
+  variants: readonly AnalyzedVariant[],
   ox: number,
   oy: number,
   pw: number,
@@ -174,12 +179,11 @@ const drawVariantEnvelopes = (
     [96, 185, 232, 255],
     [140, 220, 150, 255],
   ];
-  products.slice(0, 3).forEach((p, idx) => {
-    const pm = analyzeSoundProducts([p]);
-    const peak = Math.max(1e-6, ...pm.envelope);
+  variants.slice(0, 3).forEach(({ metrics: { envelope } }, idx) => {
+    const peak = Math.max(1e-6, ...envelope);
     for (let x = 0; x < pw; x += 1) {
-      const ei = Math.min(pm.envelope.length - 1, Math.floor((x / pw) * pm.envelope.length));
-      const h = (pm.envelope[ei]! / peak) * (ph * 0.8);
+      const ei = Math.min(envelope.length - 1, Math.floor((x / pw) * envelope.length));
+      const h = (envelope[ei]! / peak) * (ph * 0.8);
       fill(buf, ox + x, oy + ph - h, 1, Math.max(1, h), colors[idx % colors.length]!);
     }
   });
@@ -187,14 +191,13 @@ const drawVariantEnvelopes = (
 
 const drawSeamOrAuditPanel = (
   buf: Uint8Array,
-  products: readonly SoundProduct[],
-  mono: Float64Array,
-  m: SoundMetrics,
+  analysis: SoundAnalysis,
   audit: SoundAuditReport,
 ): void => {
-  const primary = products[0]!;
-  if (primary.playback.kind === 'loop') drawLoopSeam(buf, mono, PW + 18, PH + 40, PW - 36, 128);
-  else drawVariantEnvelopes(buf, products, PW + 18, PH + 40, PW - 36, 128);
+  const primary = analysis.products[0]!;
+  if (primary.playback.kind === 'loop')
+    drawLoopSeam(buf, analysis.mono, PW + 18, PH + 40, PW - 36, 128);
+  else drawVariantEnvelopes(buf, analysis.variants, PW + 18, PH + 40, PW - 36, 128);
   drawText(
     buf,
     `SCORE ${audit.score} ${audit.grade} (${audit.profile})`,
@@ -205,7 +208,7 @@ const drawSeamOrAuditPanel = (
   );
   drawText(
     buf,
-    `${primary.channels}CH ${primary.frames}F VAR ${m.variantDistinctness.toFixed(3)}`,
+    `${primary.channels}CH ${primary.frames}F VAR ${analysis.variantDistinctness.toFixed(3)}`,
     PW + 18,
     PH + 216,
     [185, 198, 214, 255],
@@ -215,17 +218,16 @@ const drawSeamOrAuditPanel = (
 /** Pure-CPU 4-panel 800x520 inspection sheet RGBA buffer for sound products. */
 export const renderSoundInspectSheet = (
   products: readonly SoundProduct[],
-  audit: SoundAuditReport = evaluateSoundQuality(products),
+  audit?: SoundAuditReport,
 ): { readonly width: number; readonly height: number; readonly rgba: Uint8Array } => {
   const buf = new Uint8Array(W * H * 4);
   fill(buf, 0, 0, W, H, [18, 22, 30, 255]);
   const primary = products[0]!;
-  const mono = decodeWavMono(primary.wav, primary.channels);
   const metrics = analyzeSoundProducts(products);
-  drawWaveformPanel(buf, mono, metrics);
+  drawWaveformPanel(buf, metrics.mono, metrics);
   drawSpectrogramPanel(buf, metrics, primary.sample_rate);
   drawSpectrumBarsPanel(buf, metrics);
-  drawSeamOrAuditPanel(buf, products, mono, metrics, audit);
+  drawSeamOrAuditPanel(buf, metrics, audit ?? evaluateSoundAnalysis(metrics));
   drawBadge(buf, 8, 8, `WAVEFORM + ENV (${primary.variant})`);
   drawBadge(buf, PW + 8, 8, 'SPECTROGRAM (LOG)');
   drawBadge(buf, 8, PH + 8, '6-BAND SPECTRUM');
