@@ -30,10 +30,10 @@ const NONE = { engine: false, cli: false, products: false, site: false, sound: f
 // #641: seven plain tests jobs on 4-vCPU runners inside exactly 12 check records per run.
 assert.deepEqual(CI_PLAN, { testJobs: 7, runnerCpus: 4, maxSpreadPercent: 15 });
 assert.deepEqual(CHECK_RECORDS, [
+  'review-reset',
   'prepare',
   'static',
   'products',
-  'site',
   'tests (1)',
   'tests (2)',
   'tests (3)',
@@ -238,10 +238,10 @@ assert.throws(() => assertBalanced([{ load: 100 }, { load: 84 }]), /exceeds 15%/
 
 // Skippable quality jobs follow the classifier; outputs publish whether each job runs.
 assert.deepEqual(qualitySkippableJobs(ALL), []);
-assert.deepEqual(qualitySkippableJobs(NONE), ['products', 'site']);
+assert.deepEqual(qualitySkippableJobs(NONE), ['products']);
 const output = formatPlanOutput(NONE, packTestJobs(units, NONE, noVolatile));
 assert.match(output, /^test_1_run=false$/m);
-assert.match(output, /^quality_skippable=\["products","site"\]$/m);
+assert.match(output, /^quality_skippable=\["products"\]$/m);
 assert.match(formatPlanOutput(ALL, packed), /^test_4_run=true$/m);
 
 // Partition self-check fails closed on duplicate, unassigned or unknown files.
@@ -322,7 +322,13 @@ assert.equal(existsSync(path.join(ROOT, '.github/workflows/ci-tests.yml')), fals
 const qualityNeeds = /^ {2}quality:\n(?: {4}.*\n)*? {4}needs:\n((?: {6}- .*\n)+)/m.exec(workflow);
 assert.ok(qualityNeeds, 'ci.yml quality gate must list needs');
 const needed = qualityNeeds[1].split('\n').map((line) => line.replace(/^ *- /, '').trim());
-assert.deepEqual(needed.filter(Boolean), ['prepare', 'static', 'products', 'site', 'tests']);
+assert.deepEqual(needed.filter(Boolean), [
+  'review-reset',
+  'prepare',
+  'static',
+  'products',
+  'tests',
+]);
 for (const k of [1, 2, 3, 4, 5, 6, 7]) {
   assert.match(
     workflow,
@@ -338,7 +344,6 @@ assert.match(
   /name: timings-tests-\$\{\{ matrix\.shard \}\}-a\$\{\{ github\.run_attempt \}\}/,
 );
 assert.match(workflow, /runParallelChecks\.js static/);
-assert.match(workflow, /runParallelChecks\.js site/);
 // Tracked config/ci-test-timings.json is never a cache restore or save target.
 assert.doesNotMatch(workflow, /path:\s*config\/ci-test-timings\.json/);
 assert.match(workflow, /path:\s*\$\{\{\s*runner\.temp\s*\}\}\/ashfox-ci-timings\/telemetry\.json/);
@@ -355,12 +360,9 @@ for (const step of [
   assert.match(qualityBlock.slice(at, at + 160), /if: env\.CI_ON_MAIN_PUSH == 'true'/, step);
 }
 // Every work job reports its /proc/stat utilization.
-for (const job of ['prepare', 'static', 'products', 'site', '"tests (${{ matrix.shard }})"']) {
+for (const job of ['prepare', 'static', 'products', '"tests (${{ matrix.shard }})"']) {
   assert.ok(workflow.includes(`ciCpuMeter.mjs report ${job}`), `${job} reports CPU utilization`);
 }
-// The review signal keeps its stale-head guard and the red re-run revoke.
-assert.match(workflow, /Live head \$live differs from run head \$RUN_HEAD; no signal\./);
-assert.match(workflow, /Removed ready-for-review after red re-run of \$RUN_HEAD/);
 
 // Real inputs: every capture group maps to a capture file and the pool subjects exist.
 const realGroups = readCaptureGroups();

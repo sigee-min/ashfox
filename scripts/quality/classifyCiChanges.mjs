@@ -41,7 +41,6 @@ const FULL_FALLBACK_PREFIXES = Object.freeze([
 
 const META_EXACT = new Set([
   'README.md',
-  'LICENSE',
   'CHANGELOG.md',
   'AGENTS.md',
   '.gitignore',
@@ -66,6 +65,21 @@ const VISUAL_PREFIXES = Object.freeze([
   'showcase/',
   'packages/asset-build/',
   'apps/cli/src/observe/',
+]);
+
+// Docs delivery packages the CLI and showcase; this is the input closure, including
+// all workspaces and embedded sources that can change the bundled CLI.
+const DOCS_DELIVERY_PREFIXES = Object.freeze([
+  'apps/cli/',
+  'packages/engine-core/',
+  'packages/render-core/',
+  'packages/asset-build/',
+  'packages/audio-core/',
+  'library/',
+  'docs/',
+  'scripts/docs/',
+  'showcase/',
+  'scripts/release/',
 ]);
 
 const matchesPrefix = (file, prefixes) => prefixes.some((prefix) => file.startsWith(prefix));
@@ -112,8 +126,8 @@ const classifySingleFile = (file) => {
   if (SOUND_EXACT.has(file) || matchesPrefix(file, SOUND_PREFIXES)) {
     return { engine: true, cli: true, sound: true, products: true, site: true };
   }
-  if (file.startsWith('docs/') || file.startsWith('scripts/docs/')) {
-    return { site: true, docs: true };
+  if (file === 'LICENSE' || file.startsWith('docs/') || file.startsWith('scripts/docs/')) {
+    return { site: true };
   }
   if (file.startsWith('apps/site/') || file.startsWith('scripts/landing/')) {
     return { site: true, viewer: true };
@@ -134,24 +148,23 @@ const classifySingleFile = (file) => {
       sound: true,
       products: true,
       site: true,
-      docs: true,
       viewer: true,
     };
   }
   if (file.startsWith('showcase/')) {
-    return { engine: true, cli: true, products: true, site: true, docs: true, viewer: true };
+    return { engine: true, cli: true, products: true, site: true, viewer: true };
   }
   if (file.startsWith('packages/asset-build/')) {
     return { engine: true, cli: true, sound: true, products: true, site: true };
   }
   if (file.startsWith('apps/cli/')) {
-    return { cli: true, sound: true, products: true, site: true, docs: true };
+    return { cli: true, sound: true, products: true, site: true };
   }
   if (file.startsWith('scripts/release/sound')) {
-    return { cli: true, sound: true, site: true, docs: true };
+    return { cli: true, sound: true, site: true };
   }
   if (file.startsWith('scripts/release/')) {
-    return { cli: true, site: true, docs: true };
+    return { cli: true, site: true };
   }
   if (file.startsWith('scripts/skill/') || file.startsWith('skills/')) {
     return { cli: true, site: true };
@@ -175,6 +188,7 @@ export const classifyChangedFiles = (files, { eventName = 'pull_request' } = {})
     const patch = classifySingleFile(file);
     if (patch === ALL_CI_FLAGS) return { ...ALL_CI_FLAGS };
     applyFlags(result, patch);
+    if (file === 'LICENSE' || matchesPrefix(file, DOCS_DELIVERY_PREFIXES)) result.docs = true;
   }
   return result;
 };

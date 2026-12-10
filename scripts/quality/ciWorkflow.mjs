@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,12 +6,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const WORKFLOW_PATH = '.github/workflows/ci.yml';
 const ACTION_PATH = '.github/actions/setup-workspace/action.yml';
 
-/** Jobs allowed a write-capable token: prepare (label reset, before checkout) and quality. */
-const WRITE_JOBS = Object.freeze(['prepare', 'quality']);
+/** Privileged controllers cannot check out a repository or execute its code. */
+const WRITE_JOBS = Object.freeze(['review-reset', 'quality']);
+const CONTROL_ACTIONS = /^actions\/(?:setup-node|download-artifact|cache\/save)@/;
 const MAIN_PUSH = /env\.CI_ON_MAIN_PUSH == 'true'/;
-
-/** Retired cache families nothing restores any more; pruning deletes every entry. */
-const RETIRED_KEYS = Object.freeze([/(^|-)showcase-test-/, /^ci-test-timings-(?!v2-)/]);
 
 /** `{ id, text }` per job of a workflow, in file order. */
 export const jobBlocks = (workflow) => {
@@ -64,39 +61,46 @@ const saveTemplate = (step, steps) => {
   return keyOf(restore);
 };
 
+const hasWrite = (text) => /:\s*['\"]?write(?:-all)?['\"]?\s*(?:[,}#]|$)/m.test(text);
+
+const assertControlSteps = ({ id, text }) => {
+  for (const step of stepBlocks(text, 6)) {
+    const action = /^\s*(?:- )?uses: (.+)$/m.exec(step)?.[1];
+    if (action && !CONTROL_ACTIONS.test(action)) {
+      throw new Error(`${WORKFLOW_PATH}: ${id} privileged job cannot use ${action}`);
+    }
+    const run = step.split(/^\s+(?:- )?run: ?/m)[1] ?? '';
+    if (
+      /\b(?:scripts\/|apps\/|packages\/|npm\b|pnpm\b|yarn\b|git\s+(?:checkout|clone)|source\b)/.test(
+        run,
+      ) ||
+      /^\s*(?:node|bash|sh|python3?)\s+(?!-)[^\s]+\s*$/m.test(run) ||
+      /^\s*\.\/\S+/m.test(run)
+    ) {
+      throw new Error(`${WORKFLOW_PATH}: ${id} privileged job cannot execute repo scripts`);
+    }
+  }
+};
+
 const assertPermissions = (workflow, jobs) => {
   const head = workflow.slice(0, workflow.search(/^jobs:\n/m));
-  if (/: write\b/.test(head)) throw new Error(`${WORKFLOW_PATH}: workflow-level write permission`);
+  if (hasWrite(head)) throw new Error(`${WORKFLOW_PATH}: workflow-level write permission`);
+  if (!/^permissions:\n  contents: read\n\S/m.test(head.replace(/\n\n/g, '\n'))) {
+    throw new Error(`${WORKFLOW_PATH}: workflow must declare contents: read only`);
+  }
   if (/continue-on-error/.test(workflow)) throw new Error(`${WORKFLOW_PATH}: continue-on-error`);
-  for (const { id, text } of jobs) {
-    const writes = /^ {6}(pull-requests|contents|actions): write$/m.test(text);
+  for (const job of jobs) {
+    const { id, text } = job;
+    const writes = hasWrite(text);
     const token = /github\.token|secrets\./.test(text);
     if ((writes || token) && !WRITE_JOBS.includes(id)) {
       throw new Error(`${WORKFLOW_PATH}: ${id} must hold no write permission or token`);
     }
+    if (WRITE_JOBS.includes(id)) assertControlSteps(job);
   }
-};
-
-/** prepare: the token reaches only its first step, which runs before checkout. */
-const assertPrepareToken = (prepare) => {
-  const steps = stepBlocks(prepare.text, 6);
-  const holders = steps.filter((step) => /github\.token/.test(step));
-  if (holders.length !== 1 || steps[0] !== holders[0] || /^\s+uses:/m.test(steps[0])) {
-    throw new Error(`${WORKFLOW_PATH}: prepare's token must live only in its first run step`);
-  }
-  for (const step of steps.filter((candidate) => /uses: actions\/checkout@/.test(candidate))) {
-    if (!/persist-credentials: false/.test(step)) {
-      throw new Error(`${WORKFLOW_PATH}: prepare checkout must set persist-credentials: false`);
-    }
-  }
-};
-
-/** quality never runs PR code: every checkout in it is gated to a push to main. */
-const assertQualityCheckout = (quality) => {
-  for (const step of stepBlocks(quality.text, 6)) {
-    if (/uses: actions\/checkout@/.test(step) && !MAIN_PUSH.test(stepIf(step))) {
-      throw new Error(`${WORKFLOW_PATH}: quality checks out code off a main push`);
-    }
+  const prepare = jobs.find((job) => job.id === 'prepare');
+  if (!prepare || !/^ {4}permissions:\n {6}contents: read\n {4}\S/m.test(prepare.text)) {
+    throw new Error(`${WORKFLOW_PATH}: prepare must declare contents: read only`);
   }
 };
 
@@ -158,76 +162,22 @@ const liveCacheFamilies = (workflow, action) => {
 
 const readAction = () => readFileSync(path.join(ROOT, ACTION_PATH), 'utf8');
 
-/** The ci.yml guard (#641): token reach, write permissions, quality checkout, cache writes. */
+/**
+ * The current node_modules key uses the composite action's exact inputs. The action
+ * doesn't expose its cache key, so verify the prepare output is that same template.
+ */
+const assertNodeModulesKey = (workflow, action) => {
+  const key = actionSavers(action).find((template) => cacheFamily(template) === 'node-nm');
+  const expected = key?.replace('inputs.node-version', 'env.NODE_VERSION');
+  if (!expected || !workflow.includes(`          NM_KEY: ${expected}\n`)) {
+    throw new Error(`${WORKFLOW_PATH}: nm_key must match the setup-workspace cache identity`);
+  }
+};
+
+/** The ci.yml guard (#641): isolated write jobs and one main-only saver per family. */
 export const assertWorkflowGuards = (workflow, action = readAction()) => {
   const jobs = jobBlocks(workflow);
-  const job = (id) => {
-    const found = jobs.find((candidate) => candidate.id === id);
-    if (!found) throw new Error(`${WORKFLOW_PATH}: missing job ${id}`);
-    return found;
-  };
   assertPermissions(workflow, jobs);
-  assertPrepareToken(job('prepare'));
-  assertQualityCheckout(job('quality'));
+  assertNodeModulesKey(workflow, action);
   return liveCacheFamilies(workflow, action);
 };
-
-const newestFirst = (left, right) =>
-  right.last_accessed_at.localeCompare(left.last_accessed_at) || right.id - left.id;
-
-/**
- * Cache entries to delete on a main push: every `refs/pull/*` entry, every retired family, and
- * all but the most recently used entry of each live family. Unknown keys (other workflows'
- * setup-node caches) are kept.
- */
-export const planCachePrune = (entries, families) => {
-  const doomed = [];
-  const live = new Map();
-  for (const entry of entries) {
-    const family = Object.keys(families).find((name) => families[name].test(entry.key));
-    if (entry.ref.startsWith('refs/pull/') || RETIRED_KEYS.some((key) => key.test(entry.key))) {
-      doomed.push(entry);
-    } else if (family) {
-      live.set(family, [...(live.get(family) ?? []), entry]);
-    }
-  }
-  for (const group of live.values()) doomed.push(...group.sort(newestFirst).slice(1));
-  return doomed;
-};
-
-const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-
-const prune = () => {
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (!repo) throw new Error('GITHUB_REPOSITORY is required to prune caches');
-  const workflow = readFileSync(path.join(ROOT, WORKFLOW_PATH), 'utf8');
-  const families = assertWorkflowGuards(workflow);
-  const entries = gh([
-    'api',
-    '--paginate',
-    `repos/${repo}/actions/caches?per_page=100`,
-    '--jq',
-    '.actions_caches[]',
-  ])
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
-  const doomed = planCachePrune(entries, families);
-  for (const entry of doomed) {
-    gh(['api', '-X', 'DELETE', `repos/${repo}/actions/caches/${entry.id}`]);
-    console.log(`Deleted ${entry.key} (${entry.ref})`);
-  }
-  const size = (list) => list.reduce((sum, entry) => sum + entry.size_in_bytes, 0) / 1024 ** 3;
-  const kept = entries.filter((entry) => !doomed.includes(entry));
-  console.log(
-    `Cache: ${entries.length} entries ${size(entries).toFixed(2)} GiB -> ` +
-      `${kept.length} entries ${size(kept).toFixed(2)} GiB`,
-  );
-};
-
-const isDirectRun =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
-if (isDirectRun) {
-  if (process.argv[2] !== 'prune') throw new Error('Usage: ciWorkflow.mjs prune');
-  prune();
-}

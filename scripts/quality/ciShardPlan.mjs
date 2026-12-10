@@ -31,10 +31,10 @@ export const CI_PLAN = Object.freeze({
 
 /** Every check record a run lists, in workflow order; the control steps live inside these. */
 export const CHECK_RECORDS = Object.freeze([
+  'review-reset',
   'prepare',
   'static',
   'products',
-  'site',
   ...Array.from({ length: CI_PLAN.testJobs }, (_, index) => `tests (${index + 1})`),
   'quality',
 ]);
@@ -45,7 +45,7 @@ const CLI_RUNNER_PATH = 'apps/cli/run.js';
 const VOLATILE_UNITS_PATH = 'config/ci-test-volatile.json';
 
 /** Quality jobs a required gate may accept as `skipped`, keyed by the track that skips them. */
-const QUALITY_TRACK_JOBS = Object.freeze({ products: ['products'], site: ['site'] });
+const QUALITY_TRACK_JOBS = Object.freeze({ products: ['products'] });
 
 /** `{ group: file }` from the capture group map; each group runs one capture file. */
 export const readCaptureGroups = (root = ROOT) =>
@@ -363,6 +363,7 @@ export const formatPlanOutput = (flags, jobs) => {
     (job, index) =>
       `test_${index + 1}_run=${job.engine.length + job.cli.length + job.capture.length > 0}`,
   );
+  lines.push(`test_count=${jobs.length}`);
   lines.push(`quality_skippable=${JSON.stringify(qualitySkippableJobs(flags))}`);
   return `${lines.join('\n')}\n`;
 };
@@ -399,7 +400,7 @@ const main = () => {
   const flags = parseFlags(options.flags);
   const workflow = readFileSync(path.join(ROOT, WORKFLOW_PATH), 'utf8');
   const records = assertCheckRecords(workflow);
-  assertWorkflowGuards(workflow);
+  const families = assertWorkflowGuards(workflow);
   const captureGroups = readCaptureGroups();
   const lists = discoverUnits(captureGroups);
   const units = buildTestUnits(
@@ -420,7 +421,10 @@ const main = () => {
     mkdirSync(path.dirname(options.planOut), { recursive: true });
     writeFileSync(options.planOut, `${JSON.stringify(plan, null, 2)}\n`);
   }
-  const output = formatPlanOutput(flags, jobs);
+  const patterns = Object.fromEntries(
+    Object.entries(families).map(([family, pattern]) => [family, pattern.source]),
+  );
+  const output = formatPlanOutput(flags, jobs) + `cache_families=${JSON.stringify(patterns)}\n`;
   if (options.githubOutput) appendFileSync(options.githubOutput, output, 'utf8');
   console.log(
     `Coverage ok: engine-core ${lists.engine.length} files, CLI core ${lists.cli.length} files, ` +

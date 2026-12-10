@@ -17,27 +17,72 @@ env:
   NODE_VERSION: '24.22.3'
   CI_ON_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
-# #641: exactly 12 check records per run: prepare, static, products, site, tests (1)-(7) and
-# quality. The control work lives inside them: prepare's first step resets `ready-for-review`,
-# `lgtm-ready` and `changes-requested` before checkout, and quality aggregates every job, signals
-# the review label and, on a push to main, refreshes timing telemetry and prunes superseded caches.
-# `scripts/quality/ciShardPlan.mjs` asserts the record list and `scripts/quality/ciWorkflow.mjs`
-# the token, permission and cache guards from this file. Required checks are `quality` and
-# `tests (1)`-`tests (4)`. The classifier, LPT test plan and CLI build run once in `prepare`; every other job consumes its
-# outputs and artifacts. Each work job runs one CPU-sized, memory-capped pool and reports its
-# /proc/stat utilization. Caches are restored read-only everywhere and saved by exactly one step
-# per key family, gated by CI_ON_MAIN_PUSH alone.
+# #641: exactly 12 records: review-reset, prepare, static (including site), products,
+# tests (1)-(7), and quality. Only the two control jobs hold write permissions; all
+# checkout, local actions and repository scripts live in read-only jobs. The required
+# checks remain quality and tests (1)-(4). Prepare publishes the classifier, plan and
+# CLI artifact; quality aggregates all jobs and consumes main-only data for cache pruning.
 jobs:
+  review-reset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      # Reset prior-head verdicts before gates; a rerun preserves same-event grants.
+      - name: Reset review labels for the new head
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login == 'sigee-min'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_AT: ${{ github.event.pull_request.updated_at }}
+          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [ "$EVENT_ACTION" != edited ] || exit 0
+          IFS=$'\t' read -r state live < <(
+            gh api "repos/$REPO/pulls/$PR" --jq '[.state, .head.sha] | @tsv'
+          )
+          [ "$state" = open ] && [ "$live" = "$RUN_HEAD" ] || exit 0
+          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
+          err_file=$(mktemp)
+          trap 'rm -f "$err_file"' EXIT
+          for label in ready-for-review lgtm-ready changes-requested; do
+            grep -qxF "$label" <<<"$labels" || continue
+            if [ "$RUN_ATTEMPT" != 1 ]; then
+              granted=$(gh api --paginate "repos/$REPO/issues/$PR/events" \
+                --jq ".[] | select(.event == \"labeled\" and .label.name == \"$label\") | .created_at" |
+                tail -n 1)
+              if [ -n "$granted" ] && [[ "$granted" > "$EVENT_AT" || "$granted" == "$EVENT_AT" ]]; then
+                echo "Attempt $RUN_ATTEMPT keeps $label granted at $granted (event at $EVENT_AT)"
+                continue
+              fi
+            fi
+            if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/$label" >"$err_file" 2>&1; then
+              echo "Removed $label"
+            elif grep -Eq '^HTTP/[0-9.]+ 404( |$)' < <(head -n 1 "$err_file"); then
+              echo "$label already removed (HTTP 404)"
+            else
+              cat "$err_file" >&2
+              exit 1
+            fi
+          done
   prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # The token reaches only the first step, which runs before checkout; checkout persists no
-    # credentials, so no PR code (npm lifecycle scripts, the classifier, the build) can use it.
+    needs: review-reset
     permissions:
       contents: read
-      pull-requests: write
     outputs:
-      node_version: ${{ env.NODE_VERSION }}
+      nm_key: ${{ steps.cache-identity.outputs.nm_key }}
+      cache_families: ${{ steps.plan.outputs.cache_families }}
+      test_count: ${{ steps.plan.outputs.test_count }}
       engine: ${{ steps.detect.outputs.engine }}
       cli: ${{ steps.detect.outputs.cli }}
       products: ${{ steps.detect.outputs.products }}
@@ -53,52 +98,14 @@ jobs:
       test_7_run: ${{ steps.plan.outputs.test_7_run }}
       quality_skippable: ${{ steps.plan.outputs.quality_skippable }}
     steps:
-      # Attempt 1 of every non-edited lifecycle event clears `ready-for-review` and the reviewer
-      # verdict labels (`lgtm-ready`, `changes-requested`, relayed by review-verdict-label.yml)
-      # before the gates run, so no verdict outlives its head. A re-run attempt
-      # (github.run_attempt > 1) of the same event keeps a label granted after that event, so a
-      # green re-run never removes and re-adds it; quality drops `ready-for-review` if the
-      # re-run turns red. A label older than the event (prior head, manual) is still reset.
-      - name: Reset review labels for the new head
-        if: >-
-          github.event_name == 'pull_request' && github.event.action != 'edited' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          github.event.pull_request.user.login == 'sigee-min'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          EVENT_AT: ${{ github.event.pull_request.updated_at }}
-        run: |
-          set -euo pipefail
-          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
-          err_file=$(mktemp)
-          trap 'rm -f "$err_file"' EXIT
-          for label in ready-for-review lgtm-ready changes-requested; do
-            grep -qxF "$label" <<<"$labels" || continue
-            if [ "$RUN_ATTEMPT" != 1 ]; then
-              granted=$(gh api --paginate "repos/$REPO/issues/$PR/events" \
-                --jq ".[] | select(.event == \"labeled\" and .label.name == \"$label\") | .created_at" |
-                tail -n 1)
-              if [ -n "$granted" ] && [[ "$granted" > "$EVENT_AT" ]]; then
-                echo "Attempt $RUN_ATTEMPT keeps $label granted at $granted (event at $EVENT_AT)"
-                continue
-              fi
-            fi
-            if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/$label" >"$err_file" 2>&1; then
-              echo "Removed $label"
-            elif grep -Eq '^HTTP/[0-9.]+ 404( |$)' < <(head -n 1 "$err_file"); then
-              echo "$label already removed (HTTP 404)"
-            else
-              cat "$err_file" >&2
-              exit 1
-            fi
-          done
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: cache-identity
+        env:
+          NM_KEY: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-nm-${{ hashFiles('package-lock.json') }}
+        run: echo "nm_key=$NM_KEY" >> "$GITHUB_OUTPUT"
       - id: detect
         shell: bash
         run: |
@@ -111,9 +118,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           save-cache: ${{ env.CI_ON_MAIN_PUSH }}
       - run: node scripts/quality/ciCpuMeter.mjs start
-      # Newest timing telemetry the quality job refreshed from a green main push; restored
-      # to an untracked temp path and overlaid onto tracked `config/ci-test-timings.json` so
-      # PR seeds are never overwritten by stale cache entries.
+      # Overlay the newest main telemetry without overwriting tracked seeds.
       - name: Restore timing telemetry
         uses: actions/cache/restore@v6.1.0
         with:
@@ -137,12 +142,14 @@ jobs:
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: ci-timing-manifest
+          overwrite: true
           path: ci-plan/ci-test-timings.json
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: ci-plan
+          overwrite: true
           path: ci-plan/test-plan.json
           if-no-files-found: error
           retention-days: 1
@@ -150,25 +157,27 @@ jobs:
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: cli-dist
+          overwrite: true
           path: apps/cli/dist
           if-no-files-found: error
           retention-days: 1
-      - name: Report CPU utilization
-        if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report prepare
-
-  # Every static gate in one job and one CPU-sized pool (`runParallelChecks.js static`):
-  # quality:check, deadcode and its fixture, audit, release:validate and pr-check on PRs always;
-  # docs, skill, SDK parity and sound gates only when the classifier marks their track affected.
+  # Static and site share a read-only job and docs delivery tree; static gates always run.
   static:
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    outputs:
+      docs_key: ${{ steps.docs-delivery-cache.outputs.cache-primary-key }}
+      landing_key: ${{ steps.landing-cache.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - uses: ./.github/actions/setup-workspace
+          persist-credentials: false
+      - id: workspace
+        uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: actions/download-artifact@v8.0.1
@@ -181,16 +190,35 @@ jobs:
         with:
           path: dist/docs-delivery
           key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
+      - name: Restore showcase product oracle build
+        if: needs.prepare.outputs.site == 'true'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: showcase/.ashfox-cache
+          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-
+            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
+      - name: Restore landing build outputs
+        if: needs.prepare.outputs.site == 'true'
+        id: landing-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: dist/landing
+          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-
       - run: node scripts/quality/ciCpuMeter.mjs start
-      - name: Run static gates
+      - name: Run static and site gates
         env:
           ASHFOX_CLI_PREBUILT: '1'
+          ASHFOX_USE_PREBUILT_LANDING: ${{ steps.landing-cache.outputs.cache-hit == 'true' && '1' || '0' }}
+          ASHFOX_USE_PREBUILT_DOCS: '1'
           ASHFOX_COMMIT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           ASHFOX_DOCS_DELIVERY_HIT: ${{ steps.docs-delivery-cache.outputs.cache-hit }}
-          ASHFOX_CI_TRACKS: engine=${{ needs.prepare.outputs.engine }},cli=${{ needs.prepare.outputs.cli }},docs=${{ needs.prepare.outputs.docs }},sound=${{ needs.prepare.outputs.sound }}
+          ASHFOX_CI_TRACKS: engine=${{ needs.prepare.outputs.engine }},cli=${{ needs.prepare.outputs.cli }},docs=${{ needs.prepare.outputs.docs }},sound=${{ needs.prepare.outputs.sound }},site=${{ needs.prepare.outputs.site }}
         run: node scripts/quality/runParallelChecks.js static
-      - name: Report CPU utilization
-        if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report static
       - name: Save docs delivery outputs
         if: steps.docs-delivery-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
@@ -198,16 +226,25 @@ jobs:
         with:
           path: dist/docs-delivery
           key: ${{ steps.docs-delivery-cache.outputs.cache-primary-key }}
+      - name: Save landing build outputs
+        if: needs.prepare.outputs.site == 'true' && steps.landing-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: dist/landing
+          key: ${{ steps.landing-cache.outputs.cache-primary-key }}
 
-  # Determinism runs first and alone because it shares the showcase cache, then the glTF
-  # validator gate fans out over every CPU in the same process (`products.js` with no flag).
+  # Determinism and glTF validation share the showcase cache; use the exact Node version.
   products:
     needs: prepare
     if: needs.prepare.outputs.products == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      oracle_key: ${{ steps.oracle-cache.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - id: workspace
         uses: ./.github/actions/setup-workspace
         with:
@@ -217,21 +254,16 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: showcase/.ashfox-cache
-          # The disk-cache compiler fingerprint includes process.version, so the key carries the exact
-          # resolved Node; a major-only key restored entries that all miss on a newer runner Node.
           key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
           restore-keys: |
             ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-
             ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
       - run: node scripts/quality/ciCpuMeter.mjs start
       - name: Test product oracle, check determinism, then validate every GLB
-        # The cache budget has one source, the diskCache default; CI sets no override. Main push
-        # trims the cache to exactly the entries this oracle run read or wrote before saving it.
         env:
           ASHFOX_ORACLE_SEED_CACHE: ${{ env.CI_ON_MAIN_PUSH == 'true' && '1' || '' }}
         run: node scripts/quality/products.test.js && node scripts/quality/products.js
-      - name: Report CPU utilization
-        if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report products
       - name: Save showcase product oracle build
         if: steps.oracle-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
@@ -240,69 +272,7 @@ jobs:
           path: showcase/.ashfox-cache
           key: ${{ steps.oracle-cache.outputs.cache-primary-key }}
 
-  # Site build, then every site check concurrently over that tree in one pool.
-  site:
-    needs: prepare
-    if: needs.prepare.outputs.site == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - id: workspace
-        uses: ./.github/actions/setup-workspace
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v8.0.1
-        with:
-          name: cli-dist
-          path: apps/cli/dist
-      - name: Restore showcase product oracle build
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: showcase/.ashfox-cache
-          # The disk-cache compiler fingerprint includes process.version, so the key carries the exact
-          # resolved Node; a major-only key restored entries that all miss on a newer runner Node.
-          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-
-            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
-      - name: Restore landing build outputs
-        id: landing-cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: dist/landing
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
-          restore-keys: |
-            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-
-      - name: Restore docs delivery outputs
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: dist/docs-delivery
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-docs-delivery-${{ hashFiles('apps/cli/dist/ashfox.cjs', 'apps/cli/README.md', 'LICENSE', 'package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'showcase/.gitignore', 'scripts/docs/build.js', 'scripts/docs/web-game/**', 'scripts/release/**', 'scripts/shared/**', 'packages/internal-contracts/package.json', 'packages/internal-contracts/src/**') }}
-      - run: node scripts/quality/ciCpuMeter.mjs start
-      - name: Build site
-        env:
-          ASHFOX_CLI_PREBUILT: '1'
-          ASHFOX_USE_PREBUILT_LANDING: ${{ steps.landing-cache.outputs.cache-hit == 'true' && '1' || '0' }}
-          ASHFOX_USE_PREBUILT_DOCS: '1'
-        run: npm --workspace @ashfox/site run build
-      - name: Run site checks
-        env:
-          ASHFOX_CLI_PREBUILT: '1'
-        run: node scripts/quality/runParallelChecks.js site
-      - name: Report CPU utilization
-        if: ${{ !cancelled() }}
-        run: node scripts/quality/ciCpuMeter.mjs report site
-      - name: Save landing build outputs
-        if: steps.landing-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: dist/landing
-          key: ${{ steps.landing-cache.outputs.cache-primary-key }}
-
-  # Gates `tests (1)`-`tests (7)` (`(1)`-`(4)` required; quality aggregates all seven): plain matrix jobs, each running the engine-core,
-  # CLI core and capture units the prepare plan LPT-packed into it. A job whose plan is empty
-  # (unaffected tracks) passes without running units; a failed prepare fails every gate.
+  # Seven matrix jobs from the prepare plan; an empty shard passes, failed prepare fails all.
   tests:
     needs: prepare
     if: ${{ !cancelled() }}
@@ -323,11 +293,12 @@ jobs:
           [ "$PREPARE" = success ]
       - uses: actions/checkout@v7.0.1
         if: env.PLANNED == 'true'
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-workspace
         if: env.PLANNED == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
-      # The timing manifest prepare planned with orders each pool longest-first.
       - uses: actions/download-artifact@v8.0.1
         if: env.PLANNED == 'true'
         with:
@@ -353,17 +324,13 @@ jobs:
         run: |
           node scripts/quality/ciTestJob.mjs --plan ci-plan/test-plan.json \
             --job ${{ matrix.shard }} --timings-dir "$RUNNER_TEMP/ashfox-timings"
-      - name: Report CPU utilization
-        if: ${{ !cancelled() && env.PLANNED == 'true' }}
+      - if: ${{ !cancelled() && env.PLANNED == 'true' }}
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ matrix.shard }})"
-      # Straggler rule (#516): any unit over 120 s fails this job and so its tests (k) gate;
-      # the two named exceptions are worldz3thorn (165 s) and sdkrealworld2 (140 s) until #578 lands.
-      # Every record is checked before failing so none hides behind another (#522).
+      # Check every timing record against the unit budget before failing (#516, #522).
       - name: Enforce test unit budget
         if: env.PLANNED == 'true'
         run: node scripts/quality/ciTimings.mjs budget "$RUNNER_TEMP/ashfox-timings"
-      # Uploads even when a phase or the budget fails, so a red job still reports every
-      # unit's duration; a job whose tests failed before writing timings only warns.
+      # Red jobs still upload all available timings.
       - name: Upload unit timings
         if: ${{ !cancelled() && env.PLANNED == 'true' }}
         uses: actions/upload-artifact@v7.0.1
@@ -372,20 +339,30 @@ jobs:
           path: ${{ runner.temp }}/ashfox-timings/*.json
           if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
           retention-days: 14
+      # Merge timings read-only; quality combines the disjoint data deltas on main.
+      - name: Prepare shard telemetry
+        if: env.CI_ON_MAIN_PUSH == 'true'
+        run: |
+          node scripts/quality/ciTimings.mjs merge "$RUNNER_TEMP/ashfox-timings" \
+            --base config/ci-test-timings.json --out "$RUNNER_TEMP/ashfox-telemetry/telemetry.json"
+          node scripts/quality/ciTimings.mjs report "$RUNNER_TEMP/ashfox-timings" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload shard telemetry
+        if: env.CI_ON_MAIN_PUSH == 'true'
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: telemetry-tests-${{ matrix.shard }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ashfox-telemetry/telemetry.json
+          if-no-files-found: error
+          retention-days: 14
 
-  # Required aggregate gate. Fails on any failed or cancelled job, every test shard included;
-  # `skipped` passes only for jobs the prepare plan marked skippable (unaffected products or
-  # site track). Off a main push it checks out nothing and runs no PR code, so it alone holds
-  # the write token besides prepare's pre-checkout step. markPullRequestReadyForReview rejects
-  # GITHUB_TOKEN holding only pull-requests: write; it also needs contents: write. Cache pruning
-  # needs actions: write.
+  # Required aggregate gate: inline control and main-only data, no checkout or repo code.
   quality:
     if: always()
     needs:
+      - review-reset
       - prepare
       - static
       - products
-      - site
       - tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -395,24 +372,24 @@ jobs:
       pull-requests: write
     steps:
       - name: Aggregate quality jobs and every test shard
+        id: aggregate
         env:
           NEEDS: ${{ toJSON(needs) }}
           SKIPPABLE: ${{ needs.prepare.outputs.quality_skippable }}
         run: |
           set -euo pipefail
           jq -rn --argjson needs "$NEEDS" --argjson skippable "${SKIPPABLE:-null}" '
-            if ($skippable | type) != "array" then error("prepare published no skippable list") else . end
+            if $skippable != [] and $skippable != ["products"] then error("prepare published invalid skippable list") else . end
             | [$needs | to_entries[]
                 | .key as $job
                 | select(.value.result != "success")
                 | select(.value.result != "skipped" or ($skippable | index($job)) == null)
                 | "\(.key)=\(.value.result)"]
             | if length > 0 then error("quality gate failed: " + join(", ")) else "quality gate ok" end'
-      # Owner addendum (#516): once every gate is green on the live head of a same-repo
-      # sigee-min PR, ready the draft and add `ready-for-review` if it is absent.
-      - name: Signal green head
+      # Complete the review lifecycle on the same live head; green reruns are idempotent.
+      - name: Complete review signal
         if: >-
-          github.event_name == 'pull_request' &&
+          !cancelled() && github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.event.pull_request.user.login == 'sigee-min'
         env:
@@ -420,108 +397,192 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           RUN_HEAD: ${{ github.event.pull_request.head.sha }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          EVENT_ACTION: ${{ github.event.action }}
+          GATE: ${{ steps.aggregate.outcome }}
         run: |
           set -euo pipefail
-          IFS=$'\t' read -r state live draft < <(
-            gh api "repos/$REPO/pulls/$PR" --jq '[.state, .head.sha, (.draft | tostring)] | @tsv'
-          )
-          if [ "$state" != "open" ]; then
-            echo "PR #$PR state is $state (not open); no signal."
+          read_live() {
+            IFS=$'\t' read -r state live draft < <(
+              gh api "repos/$REPO/pulls/$PR" --jq '[.state, .head.sha, (.draft | tostring)] | @tsv'
+            )
+          }
+          read_live
+          if [ "$state" != open ] || [ "$live" != "$RUN_HEAD" ]; then
+            echo "PR changed state or head; no review signal for $RUN_HEAD"
             exit 0
           fi
-          if [ "$live" != "$RUN_HEAD" ]; then
-            echo "Live head $live differs from run head $RUN_HEAD; no signal."
+          if [ "$GATE" != success ]; then
+            if [ "$GATE" != failure ] || [ "$EVENT_ACTION" = edited ] || [ "$RUN_ATTEMPT" = 1 ]; then
+              exit 0
+            fi
+            labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
+            grep -qx 'ready-for-review' <<<"$labels" || exit 0
+            err_file=$(mktemp)
+            trap 'rm -f "$err_file"' EXIT
+            if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/ready-for-review" >"$err_file" 2>&1; then
+              echo "Removed ready-for-review after red re-run of $RUN_HEAD"
+            elif grep -Eq '^HTTP/[0-9.]+ 404( |$)' < <(head -n 1 "$err_file"); then
+              echo "ready-for-review already removed (HTTP 404)"
+            else
+              cat "$err_file" >&2
+              exit 1
+            fi
             exit 0
           fi
           if [ "$draft" = true ]; then
             if ! gh pr ready "$PR" --repo "$REPO"; then
-              IFS=$'\t' read -r recheck_state recheck_live recheck_draft < <(
-                gh api "repos/$REPO/pulls/$PR" --jq '[.state, .head.sha, (.draft | tostring)] | @tsv'
-              )
-              if [ "$recheck_state" != "open" ] || [ "$recheck_live" != "$RUN_HEAD" ]; then
-                echo "PR #$PR changed state ($recheck_state) or head ($recheck_live); no signal."
-                exit 0
-              fi
-              if [ "$recheck_draft" = true ]; then
+              read_live
+              if [ "$state" != open ] || [ "$live" != "$RUN_HEAD" ]; then exit 0; fi
+              if [ "$draft" = true ]; then
                 echo "::error::Could not mark PR #$PR ready for review."
                 exit 1
               fi
-              echo "PR #$PR was marked ready concurrently."
             fi
           fi
+          read_live
+          [ "$state" = open ] && [ "$live" = "$RUN_HEAD" ] || exit 0
           labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
           if ! grep -qx 'ready-for-review' <<<"$labels"; then
             gh api -X POST "repos/$REPO/issues/$PR/labels" -f 'labels[]=ready-for-review' > /dev/null
             echo "Added ready-for-review for $RUN_HEAD"
           fi
-      # Attempt 1 already reset the label in prepare, but a re-run attempt keeps a label granted
-      # to this head, so a red re-run of a non-edited event removes it here.
-      - name: Revoke ready-for-review after a red re-run
-        if: >-
-          failure() && github.event_name == 'pull_request' && github.event.action != 'edited' &&
-          github.run_attempt != '1' &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          github.event.pull_request.user.login == 'sigee-min'
+      - name: Check live main
+        id: main
+        if: env.CI_ON_MAIN_PUSH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
+          RUN_HEAD: ${{ github.sha }}
         run: |
           set -euo pipefail
-          live=$(gh api "repos/$REPO/pulls/$PR" --jq '.head.sha')
-          if [ "$live" != "$RUN_HEAD" ]; then
-            echo "Live head $live differs from run head $RUN_HEAD; the newer head owns the label."
-            exit 0
-          fi
-          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
-          grep -qx 'ready-for-review' <<<"$labels" || exit 0
-          err_file=$(mktemp)
-          trap 'rm -f "$err_file"' EXIT
-          if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/ready-for-review" >"$err_file" 2>&1; then
-            echo "Removed ready-for-review after red re-run of $RUN_HEAD"
-          elif grep -Eq '^HTTP/[0-9.]+ 404( |$)' < <(head -n 1 "$err_file"); then
-            echo "ready-for-review already removed (HTTP 404)"
-          else
-            cat "$err_file" >&2
-            exit 1
-          fi
-      # A green main push refreshes the timing telemetry from every shard's measured unit
-      # durations (`ci-test-timings-v2-*`, overlaid by the next prepare onto tracked
-      # `config/ci-test-timings.json`), then prunes superseded, retired and refs/pull caches.
-      - uses: actions/checkout@v7.0.1
-        if: env.CI_ON_MAIN_PUSH == 'true'
-        with:
-          persist-credentials: false
+          live=$(gh api "repos/$REPO/git/ref/heads/main" --jq '.object.sha')
+          echo "live=$([ "$live" = "$RUN_HEAD" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7.0.0
-        if: env.CI_ON_MAIN_PUSH == 'true'
+        if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: actions/download-artifact@v8.0.1
-        if: env.CI_ON_MAIN_PUSH == 'true'
+        if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
         with:
           name: ci-timing-manifest
           path: ${{ runner.temp }}/ashfox-ci-timings
       - uses: actions/download-artifact@v8.0.1
-        if: env.CI_ON_MAIN_PUSH == 'true'
+        if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
         with:
-          pattern: timings-tests-*-a*
-          path: ${{ runner.temp }}/timings
+          pattern: telemetry-tests-*-a*
+          path: ${{ runner.temp }}/telemetry
       - name: Merge unit timings into telemetry
-        if: env.CI_ON_MAIN_PUSH == 'true'
+        if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
+        env:
+          SHARD_COUNT: ${{ needs.prepare.outputs.test_count }}
         run: |
-          node scripts/quality/ciTimings.mjs merge "$RUNNER_TEMP/timings" \
-            --base "$RUNNER_TEMP/ashfox-ci-timings/ci-test-timings.json" \
-            --out "$RUNNER_TEMP/ashfox-ci-timings/telemetry.json"
-          node scripts/quality/ciTimings.mjs report "$RUNNER_TEMP/timings" >> "$GITHUB_STEP_SUMMARY"
+          node --input-type=module <<'NODE'
+          import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+          import path from 'node:path';
+          const root = process.env.RUNNER_TEMP;
+          const dir = path.join(root, 'telemetry');
+          const out = path.join(root, 'ashfox-ci-timings');
+          const read = file => JSON.parse(readFileSync(file, 'utf8'));
+          const base = read(path.join(out, 'ci-test-timings.json'));
+          const combined = structuredClone(base);
+          const newest = new Map();
+          for (const name of readdirSync(dir)) {
+            const match = /^telemetry-tests-(\d+)-a(\d+)$/.exec(name);
+            if (!match) throw new Error('Invalid shard artifact: ' + name);
+            const [, shard, attempt] = match;
+            if (!newest.has(shard) || newest.get(shard).attempt < Number(attempt)) {
+              newest.set(shard, { name, attempt: Number(attempt) });
+            }
+          }
+          const count = Number(process.env.SHARD_COUNT);
+          if (!Number.isInteger(count) || count < 1 || newest.size !== count) {
+            throw new Error('Missing shard telemetry');
+          }
+          for (let shard = 1; shard <= count; shard++) {
+            const partial = read(path.join(dir, newest.get(String(shard)).name, 'telemetry.json'));
+            if (partial.version !== base.version) throw new Error('Invalid telemetry version');
+            for (const [suite, units] of Object.entries(partial.suites)) {
+              combined.suites[suite] ??= {};
+              for (const [unit, ms] of Object.entries(units)) {
+                if (ms === base.suites[suite]?.[unit]) continue;
+                if (combined.suites[suite][unit] !== base.suites[suite]?.[unit]) {
+                  throw new Error('Overlapping shard telemetry: ' + unit);
+                }
+                combined.suites[suite][unit] = ms;
+              }
+            }
+          }
+          for (const [suite, units] of Object.entries(combined.suites)) {
+            combined.suites[suite] = Object.fromEntries(Object.entries(units).sort(([a], [b]) => a < b ? -1 : 1));
+          }
+          writeFileSync(path.join(out, 'telemetry.json'), JSON.stringify(combined, null, 2) + '\n');
+          NODE
       - name: Save timing telemetry
-        if: env.CI_ON_MAIN_PUSH == 'true'
+        if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: ${{ runner.temp }}/ashfox-ci-timings/telemetry.json
           key: ci-test-timings-v2-${{ github.run_id }}
       - name: Prune superseded, retired and pull-request caches
-        if: env.CI_ON_MAIN_PUSH == 'true'
+        if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/quality/ciWorkflow.mjs prune >> "$GITHUB_STEP_SUMMARY"
+          REPO: ${{ github.repository }}
+          RUN_HEAD: ${{ github.sha }}
+          FAMILIES: ${{ needs.prepare.outputs.cache_families }}
+          NM_KEY: ${{ needs.prepare.outputs.nm_key }}
+          DOCS_KEY: ${{ needs.static.outputs.docs_key }}
+          LANDING_KEY: ${{ needs.static.outputs.landing_key }}
+          ORACLE_KEY: ${{ needs.products.outputs.oracle_key }}
+        run: |
+          node --input-type=module <<'NODE' >> "$GITHUB_STEP_SUMMARY"
+          import { execFileSync } from 'node:child_process';
+          const { REPO, RUN_HEAD, FAMILIES, NM_KEY, DOCS_KEY, LANDING_KEY, ORACLE_KEY } = process.env;
+          const gh = args => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+          const live = gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim();
+          if (live !== RUN_HEAD) process.exit(0);
+          const main = 'refs/heads/main';
+          const retired = [/(^|-)showcase-test-/, /^ci-test-timings-(?!v2-)/];
+          const families = Object.entries(JSON.parse(FAMILIES)).map(([family, pattern]) => [family, new RegExp(pattern)]);
+          const currentKeys = [NM_KEY, DOCS_KEY, LANDING_KEY, ORACLE_KEY];
+          const telemetryFamily = 'ci-test-timings-v2';
+          const current = new Map();
+          for (const [family, pattern] of families) {
+            if (family === telemetryFamily) continue;
+            const keys = currentKeys.filter(key => key && pattern.test(key));
+            if (keys.length !== 1) throw new Error('Missing or ambiguous current key for ' + family);
+            current.set(family, keys[0]);
+          }
+          if (current.size !== currentKeys.length) throw new Error('Unexpected cache family count');
+          const entries = gh(['api', '--paginate', 'repos/' + REPO + '/actions/caches?per_page=100', '--jq', '.actions_caches[]'])
+            .split('\n').filter(Boolean).map(line => JSON.parse(line));
+          const groups = new Map();
+          const doomed = [];
+          for (const entry of entries) {
+            const family = families.find(([, pattern]) => pattern.test(entry.key))?.[0];
+            if (entry.ref.startsWith('refs/pull/') || retired.some(pattern => pattern.test(entry.key))) {
+              doomed.push(entry);
+            } else if (family) {
+              if (!groups.has(family)) groups.set(family, []);
+              groups.get(family).push(entry);
+            }
+          }
+          for (const [family] of families) {
+            const group = groups.get(family) ?? [];
+            const candidates = group.filter(entry => entry.ref === main &&
+              (family === telemetryFamily || entry.key === current.get(family)));
+            candidates.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
+            if (!candidates.length) throw new Error('Current main cache missing: ' + family);
+            doomed.push(...group.filter(entry => entry.id !== candidates[0].id));
+          }
+          if (gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim() !== RUN_HEAD) process.exit(0);
+          for (const entry of doomed) {
+            gh(['api', '-X', 'DELETE', 'repos/' + REPO + '/actions/caches/' + entry.id]);
+            console.log('Deleted ' + entry.key + ' (' + entry.ref + ')');
+          }
+          const size = list => list.reduce((sum, entry) => sum + entry.size_in_bytes, 0) / 1024 ** 3;
+          const kept = entries.filter(entry => !doomed.includes(entry));
+          console.log('Cache: ' + entries.length + ' entries ' + size(entries).toFixed(2) + ' GiB -> ' +
+            kept.length + ' entries ' + size(kept).toFixed(2) + ' GiB');
+          NODE

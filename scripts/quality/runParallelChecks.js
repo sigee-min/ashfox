@@ -167,15 +167,34 @@ const STATIC_TRACKS = Object.freeze({
 const scoped = (task) =>
   STATIC_TRACKS[task.name] ? { ...task, when: trackOn(STATIC_TRACKS[task.name]) } : task;
 
+/** Site consumers share the static job's pool and depend on its actual delivery artifacts. */
+const siteTask = (task) => ({ ...task, when: trackOn('site') });
+const SITE_BUILD = siteTask(
+  node('site:build', 'apps/site/scripts/build.mjs', {
+    needs: ['docs:build'],
+  }),
+);
+const SITE_CHECKS = [
+  node('site:docs', 'apps/site/scripts/docs.test.mjs'),
+  node('site:locales', 'apps/site/scripts/locales.test.mjs'),
+  node('site:viewer', 'apps/site/scripts/viewer.test.mjs'),
+  node('site:studio', 'apps/site/scripts/studio.test.mjs'),
+  node('site:check', 'apps/site/scripts/check.mjs'),
+  node('public:build', 'scripts/public/build.js'),
+  node('public:test', 'scripts/public/test.js', { needs: ['public:build'] }),
+].map((task) => siteTask({ ...task, needs: ['site:build', ...(task.needs ?? [])] }));
+
 /**
- * The CI `static` job: every static gate in one pool. Tasks with `needs` wait for a real
+ * The CI `static` job: every static and site gate in one pool. Tasks with `needs` wait for a real
  * artifact dependency; `when` drops a task that does not apply to this event or the PR's
  * affected tracks. Repo-wide gates (format, typecheck, deadcode, architecture) always run.
  */
+// The classifier's docs track owns the full delivery-input closure, not just doc edits.
 const STATIC = Object.freeze([
   node('docs:build', 'scripts/docs/build.js', {
     when: (env) => env.ASHFOX_DOCS_DELIVERY_HIT !== 'true' && trackOn('docs')(env),
   }),
+  SITE_BUILD,
   node('docs:test', 'scripts/docs/test.js', { needs: ['docs:build'], when: trackOn('docs') }),
   ...BASE_GROUPS.deadcode,
   ...BASE_GROUPS.quality.map(scoped),
@@ -187,20 +206,10 @@ const STATIC = Object.freeze([
   }),
   node('audio-core:test', 'packages/audio-core/run.js', { when: trackOn('sound') }),
   node('release:sound', 'scripts/release/sound.js', { when: trackOn('sound') }),
+  ...SITE_CHECKS,
 ]);
 
-/** The CI `site` job's checks over the site build that ran before them in the same job. */
-const SITE = Object.freeze([
-  node('site:docs', 'apps/site/scripts/docs.test.mjs'),
-  node('site:locales', 'apps/site/scripts/locales.test.mjs'),
-  node('site:viewer', 'apps/site/scripts/viewer.test.mjs'),
-  node('site:studio', 'apps/site/scripts/studio.test.mjs'),
-  node('site:check', 'apps/site/scripts/check.mjs'),
-  node('public:build', 'scripts/public/build.js'),
-  node('public:test', 'scripts/public/test.js', { needs: ['public:build'] }),
-]);
-
-const GROUPS = Object.freeze({ ...BASE_GROUPS, static: STATIC, site: SITE });
+const GROUPS = Object.freeze({ ...BASE_GROUPS, static: STATIC });
 
 const runTask = (task) =>
   new Promise((resolve) => {
