@@ -5,10 +5,14 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { buildLeaseBundle, installDomGlobals, makeFakeElement, repoRoot } from './leaseDom.mjs';
+import { createStage3dController } from '../../apps/site/src/studio/stage/stage3d.js';
+import { createHudState } from '../../apps/site/src/studio/stage/hud.js';
 
 const require = createRequire(import.meta.url);
 const { buildSync } = require('esbuild');
 const { SDK_TEXT_LOADERS } = require(path.join(repoRoot, 'scripts/shared/sdkLibrary.js'));
+const MODEL_URL = '/media/goblin-wolf-rider.glb';
+const VFX_URL = '/media/flame-cleave.glb';
 
 const bundleMotion = async (tempDir) => {
   const outfile = path.join(tempDir, 'motion-unit.bundle.mjs');
@@ -281,8 +285,8 @@ const setupLandingHarness = (metrics, initialReduced, glbByUrl) => {
     },
   };
   const stage = makeFakeElement('section', metrics);
-  const model = makeSceneHost(metrics, 'model', '/media/goblin-wolf-rider.glb', 'mounted_gallop');
-  const vfx = makeSceneHost(metrics, 'vfx', '/media/flame-cleave.glb', 'flame_cleave');
+  const model = makeSceneHost(metrics, 'model', MODEL_URL, 'mounted_gallop');
+  const vfx = makeSceneHost(metrics, 'vfx', VFX_URL, 'flame_cleave');
   const hosts = [model.host, vfx.host];
 
   const matchMediaFn = (query) =>
@@ -374,8 +378,7 @@ const runLiveLandingCase = async (tempDir, landingSource, glbByUrl, initialReduc
   const mounted = new Map();
   try {
     const harness = setupLandingHarness(metrics, initialReduced, glbByUrl);
-    const caseDir = await mkdtemp(path.join(tempDir, 'case-'));
-    await buildLeaseBundle(caseDir);
+    await buildLeaseBundle(await mkdtemp(path.join(tempDir, 'case-')));
     const baseMountScene = globalThis.window.ashfoxViewer.mountScene;
     globalThis.window.ashfoxViewer.mountScene = async (host, src, options) => {
       const ctrl = await baseMountScene(host, src, options);
@@ -395,17 +398,69 @@ const runLiveLandingCase = async (tempDir, landingSource, glbByUrl, initialReduc
     );
     const modelCtrl = mounted.get(harness.modelHost);
     const vfxCtrl = mounted.get(harness.vfxHost);
-
     assert.equal(modelCtrl.getState().activeClip, 'mounted_gallop');
     assert.equal(vfxCtrl.getState().activeClip, 'flame_cleave');
     if (initialReduced) assertReducedInitialCase(harness, modelCtrl, vfxCtrl);
-    else await assertNoPreferenceToggleCase(harness, modelCtrl, vfxCtrl);
-
+    else {
+      await assertNoPreferenceToggleCase(harness, modelCtrl, vfxCtrl);
+      harness.reducedQuery.setMatches(false);
+      await baseMountScene(harness.modelHost, VFX_URL, { domain: 'vfx' });
+      assert.equal(modelCtrl.getState().activeClip, 'flame_cleave');
+      await testStudioPendingCommands(makeFakeElement('div', metrics));
+    }
     modelCtrl.dispose();
     vfxCtrl.dispose();
   } finally {
     dom.restore();
   }
+};
+
+const testStudioPendingCommands = async (host) => {
+  const viewer = window.ashfoxViewer;
+  const noop = () => null;
+  const stage = createStage3dController(
+    { stage3d: {}, host3d: host },
+    createHudState(),
+    noop,
+    noop,
+  );
+  const entry = (domain, outputHref, clips) => ({ domain, outputHref, meta: { clips } });
+  const oneShot = entry('vfx', VFX_URL, ['flame_cleave', 'mounted_gallop']);
+  const handshake = Promise.withResolvers();
+  window.ashfoxWhenViewer = () => handshake.promise;
+  const first = stage.load(entry('model', MODEL_URL, ['idle', 'mounted_gallop']));
+  stage.selectClip('mounted_gallop');
+  stage.setCameraPreset('front');
+  stage.setCameraMode('orbit');
+  handshake.resolve(viewer);
+  await first;
+  const ctrl = stage.state.controller;
+  assert.equal(ctrl.getState().activeClip, 'mounted_gallop');
+  assert.equal(ctrl.getState().cameraPreset, 'front');
+  const second = stage.load(oneShot);
+  await Promise.resolve();
+  stage.setCameraMode('orbit');
+  stage.setCameraPreset('side');
+  stage.setPlaying(false);
+  stage.seek(1);
+  stage.setPlaying(true);
+  await second;
+  assert.equal(stage.state.controller, ctrl, 'same host must reuse the viewer');
+  assert.equal(ctrl.getState().activeClip, 'flame_cleave', 'new asset chooses its own default');
+  assert.equal(ctrl.getState().cameraPreset, 'side');
+  assert.equal(ctrl.getState().playing, true);
+  assert.equal(ctrl.getState().progress, 0, 'playing after an end seek restarts the one-shot');
+  const third = stage.load(oneShot);
+  stage.setCameraPreset('front');
+  stage.setCameraMode('orbit');
+  stage.setPlaying(false);
+  stage.setPlaying(true);
+  stage.seek(1);
+  await third;
+  assert.equal(ctrl.getState().cameraPreset, 'front');
+  assert.equal(ctrl.getState().progress, 1, 'seeking after play stays at the end');
+  assert.equal(ctrl.getState().playing, false);
+  ctrl.dispose();
 };
 
 const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-motion-reduced-'));
@@ -420,22 +475,23 @@ try {
   testUnitToggleAndUserOverride(THREE, createMotionController, modelClips, vfxClips);
   testAutomaticReplayAfterExplicit(THREE, createMotionController, vfxClips);
   testCompletedOneShotPreferenceToggle(THREE, createMotionController, vfxClips);
-
   const landingSource = await readFile(path.join(repoRoot, 'apps/site/src/landing.js'), 'utf8');
   const glbByUrl = new Map([
     [
-      '/media/goblin-wolf-rider.glb',
+      MODEL_URL,
       makeAnimatedGlb([
         { name: 'idle', ashfoxLoop: 'loop' },
         { name: 'mounted_gallop', ashfoxLoop: 'loop' },
       ]),
     ],
     [
-      '/media/flame-cleave.glb',
-      makeAnimatedGlb([{ name: 'flame_cleave', ashfoxLoop: 'hold_on_last_frame' }]),
+      VFX_URL,
+      makeAnimatedGlb([
+        { name: 'flame_cleave', ashfoxLoop: 'hold_on_last_frame' },
+        { name: 'mounted_gallop', ashfoxLoop: 'loop' },
+      ]),
     ],
   ]);
-
   await runLiveLandingCase(tempDir, landingSource, glbByUrl, true);
   await runLiveLandingCase(tempDir, landingSource, glbByUrl, false);
   console.log('landing reduced-motion clip selection and replay tests passed');
