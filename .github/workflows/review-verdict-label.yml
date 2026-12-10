@@ -17,7 +17,8 @@ concurrency:
 # verdict whose label is still on the PR removes it first and adds it again: every verdict emits
 # exactly one fresh `labeled` event. `ci.yml` review-reset clears both verdicts with
 # `ready-for-review` on every new head, and `scripts/quality/ciShardPlan.mjs` asserts the shared
-# label names and the remove-then-add path.
+# label names, the verdict markers and the remove-then-add path. Changes Requested matches any
+# letter case with a space or underscore (`CHANGES_REQUESTED`); LGTM is the exact literal.
 jobs:
   relay:
     if: >-
@@ -35,7 +36,7 @@ jobs:
           script: |
             const VERDICT_LABELS = Object.freeze({ lgtm: 'lgtm-ready', changesRequested: 'changes-requested' });
             const body = context.payload.review.body ?? '';
-            const changesRequested = body.includes('[Reviewer: Changes Requested]');
+            const changesRequested = /\[Reviewer:\s*Changes[\s_]+Requested\]/i.test(body);
             const lgtm = body.includes('[Reviewer: LGTM]');
             if (!changesRequested && !lgtm) {
               core.info('No reviewer verdict marker; labels unchanged.');

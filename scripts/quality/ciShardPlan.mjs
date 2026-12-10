@@ -224,7 +224,40 @@ export const REVIEW_RESET_LABELS = Object.freeze([
   VERDICT_LABELS.changesRequested,
 ]);
 
+/**
+ * Reviewer verdict decision (#654 amendment 2): the relay script's marker block, pinned verbatim.
+ * Changes Requested matches `/\[Reviewer:\s*Changes[\s_]+Requested\]/i` (space or underscore,
+ * any letter case) and wins over LGTM; LGTM is the exact literal `[Reviewer: LGTM]`; a body with
+ * neither marker leaves the labels unchanged. `verdictDecision` returns the block exactly as the
+ * workflow runs it so the unit test can evaluate the real code.
+ */
+export const VERDICT_DECISION = Object.freeze([
+  "const body = context.payload.review.body ?? '';",
+  'const changesRequested = /\\[Reviewer:\\s*Changes[\\s_]+Requested\\]/i.test(body);',
+  "const lgtm = body.includes('[Reviewer: LGTM]');",
+  'if (!changesRequested && !lgtm) {',
+  "  core.info('No reviewer verdict marker; labels unchanged.');",
+  '  return;',
+  '}',
+  'const add = changesRequested ? VERDICT_LABELS.changesRequested : VERDICT_LABELS.lgtm;',
+  'const remove = changesRequested ? VERDICT_LABELS.lgtm : VERDICT_LABELS.changesRequested;',
+]);
+
 const countOf = (text, needle) => text.split(needle).length - 1;
+
+const VERDICT_SCRIPT_INDENT = '            ';
+const indentScript = (lines) => lines.map((line) => `${VERDICT_SCRIPT_INDENT}${line}\n`).join('');
+
+/** The relay script's verdict decision block; fails unless it appears verbatim exactly once. */
+export const verdictDecision = (verdictWorkflow) => {
+  const block = indentScript(VERDICT_DECISION);
+  if (countOf(verdictWorkflow, block) !== 1) {
+    throw new Error(
+      `${VERDICT_WORKFLOW_PATH}: the verdict marker decision must appear verbatim exactly once`,
+    );
+  }
+  return VERDICT_DECISION.join('\n');
+};
 
 /** The verdict relay keeps its trigger, least privilege, guards, SHA pin and label names. */
 const assertVerdictWorkflow = (verdictWorkflow) => {
@@ -271,10 +304,15 @@ const assertVerdictWorkflow = (verdictWorkflow) => {
   if (!script.includes('context.payload.review.body') || script.includes('${{')) {
     fail('the review body is read only from context.payload inside the script');
   }
+  const decision = verdictDecision(verdictWorkflow);
+  const markerCount = (text) => (text.match(/reviewer:/gi) ?? []).length;
+  if (markerCount(script) !== markerCount(decision)) {
+    fail('verdict markers may appear only in the verdict decision');
+  }
   // GitHub emits no `labeled` event for a label already present: the opposite verdict is removed
   // tolerating only a 404, then a verdict label still on the PR is removed without any catch and
   // added again, so every verdict emits exactly one fresh `labeled` event.
-  const relayTail = [
+  const relayTail = indentScript([
     'try {',
     '  await github.rest.issues.removeLabel({ owner, repo, issue_number, name: remove });',
     '  core.info(`Removed ${remove}`);',
@@ -289,9 +327,7 @@ const assertVerdictWorkflow = (verdictWorkflow) => {
     '}',
     'await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [add] });',
     'core.info(`Added ${add}`);',
-  ]
-    .map((line) => `            ${line}\n`)
-    .join('');
+  ]);
   if (!script.endsWith(relayTail)) {
     fail(
       'must end by removing the opposite verdict (404 only), re-firing a present verdict, then adding it',

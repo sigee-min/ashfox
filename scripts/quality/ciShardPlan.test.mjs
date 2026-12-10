@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   CI_PLAN,
   REVIEW_RESET_LABELS,
+  VERDICT_DECISION,
   VERDICT_LABELS,
   assertBalanced,
   assertExactPartition,
@@ -18,6 +19,7 @@ import {
   parseFlags,
   qualitySkippableJobs,
   readCaptureGroups,
+  verdictDecision,
   readPoolSubjects,
   spreadPercent,
 } from './ciShardPlan.mjs';
@@ -346,6 +348,62 @@ verdictDrift(
   'await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [add] });\n',
   'await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [add] });\n            await github.rest.issues.removeLabel({ owner, repo, issue_number, name: add });\n',
   /re-firing a present verdict/,
+);
+
+// #654 amendment 2: evaluate the relay's real verdict decision block on review bodies.
+// Changes Requested matches with a space or underscore in any letter case and wins over LGTM;
+// LGTM is the exact literal; a body without a marker relays nothing.
+const decide = new Function(
+  'context',
+  'core',
+  'VERDICT_LABELS',
+  `${verdictDecision(verdictWorkflow)}\nreturn { add, remove };`,
+);
+const verdictFor = (body) =>
+  decide({ payload: { review: { body } } }, { info: () => {} }, VERDICT_LABELS);
+const CHANGES = { add: 'changes-requested', remove: 'lgtm-ready' };
+const LGTM = { add: 'lgtm-ready', remove: 'changes-requested' };
+for (const [body, expected] of [
+  ['[Reviewer: Changes Requested]', CHANGES],
+  ['[Reviewer: CHANGES_REQUESTED]', CHANGES],
+  ['[reviewer: changes_requested]', CHANGES],
+  ['Needs work.\n[REVIEWER:changes  requested] see threads', CHANGES],
+  ['[Reviewer: LGTM]\n[Reviewer: CHANGES_REQUESTED]', CHANGES],
+  ['[Reviewer: LGTM] then [Reviewer: Changes Requested]', CHANGES],
+  ['Ship it. [Reviewer: LGTM]', LGTM],
+  ['[Reviewer: Changes]', undefined],
+  ['[Reviewer: ChangesRequested]', undefined],
+  ['[Reviewer: Changes-Requested]', undefined],
+  ['[Reviewer: LGTM!]', undefined],
+  ['[reviewer: lgtm]', undefined],
+  ['', undefined],
+  [null, undefined],
+]) {
+  assert.deepEqual(verdictFor(body), expected, `verdict for ${JSON.stringify(body)}`);
+}
+assert.equal(
+  VERDICT_DECISION[1],
+  'const changesRequested = /\\[Reviewer:\\s*Changes[\\s_]+Requested\\]/i.test(body);',
+);
+verdictDrift(
+  '/\\[Reviewer:\\s*Changes[\\s_]+Requested\\]/i',
+  '/\\[Reviewer:\\s*Changes[\\s_]+Requested\\]/',
+  /verdict marker decision must appear verbatim/,
+);
+verdictDrift(
+  "body.includes('[Reviewer: LGTM]')",
+  '/\\[Reviewer:\\s*LGTM\\]/i.test(body)',
+  /verdict marker decision must appear verbatim/,
+);
+verdictDrift(
+  'const add = changesRequested ?',
+  'const add = lgtm ?',
+  /verdict marker decision must appear verbatim/,
+);
+verdictDrift(
+  'const { owner, repo } = context.repo;',
+  "const { owner, repo } = context.repo;\n            if (body.includes('[Reviewer: Approve]')) return;",
+  /verdict markers may appear only in the verdict decision/,
 );
 
 // Real inputs: every capture group maps to a capture file and the pool subjects exist.
