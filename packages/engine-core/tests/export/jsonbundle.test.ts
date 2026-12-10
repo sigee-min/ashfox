@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type BinaryLike, createHash, Hash } from 'node:crypto';
 
+import { json as deliveryJson } from '../../../asset-build/src/shared/digest';
 import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { adaptProjectForExport } from '../../src/export/adapter';
@@ -109,6 +110,89 @@ const buildLargeJavaDocument = (base: ProjectDocument, cubeCount: number): Proje
     },
   };
 };
+
+// Wire writers validate raw data, not the broader fingerprint projection.
+{
+  const write = (value: unknown) => createCompactJsonExportFile('model', 'wire.json', value).text;
+  const shared = { 'z"': true, 'a\\': '\n\ud800' };
+  const payload = { z: shared, '2': null, '10': [0, false, shared] };
+  const expected =
+    '{"10":[0,false,{"a\\\\":"\\n\\ud800","z\\"":true}],"2":null,"z":{"a\\\\":"\\n\\ud800","z\\"":true}}';
+  assert.equal(write(payload), expected);
+  assert.equal(write({ '10': payload['10'], z: shared, '2': null }), expected);
+  assert.equal(deliveryJson(payload), expected + '\n');
+  assert.deepEqual(JSON.parse(expected), payload);
+
+  for (const value of [
+    null,
+    false,
+    '',
+    1e100,
+    [],
+    [null, true],
+    Array.from({ length: 16 }, (_, i) => i),
+    Array.from({ length: 17 }, (_, i) => i),
+  ]) {
+    const text = write(value);
+    assert.equal(text, canonicalJsonString(value), 'valid fingerprint and wire bytes must agree');
+    assert.equal(deliveryJson(value), text + '\n');
+    assert.deepEqual(JSON.parse(text), value);
+  }
+  assert.equal(write(-0), '0');
+  assert.equal(
+    write(Object.freeze(Object.assign(Object.create(null), { b: 2, a: 1 }))),
+    '{"a":1,"b":2}',
+  );
+  const decoratedArray = Object.assign([1, 2], {
+    toJSON: () => assert.fail('wire JSON must serialize array slots rather than run toJSON'),
+  });
+  assert.equal(write(decoratedArray), '[1,2]');
+  assert.equal(deliveryJson(decoratedArray), '[1,2]\n');
+  const decoratedRecord = Object.defineProperty(
+    { a: 1, [Symbol('ignored')]: undefined },
+    'hidden',
+    {
+      value: undefined,
+    },
+  );
+  assert.equal(write(decoratedRecord), '{"a":1}');
+}
+
+{
+  const cycle: { child?: object } = {};
+  cycle.child = cycle;
+  const accessor = Object.defineProperty({}, 'value', {
+    enumerable: true,
+    get: () => assert.fail('wire validation must not invoke accessors'),
+  });
+  const sparse = Array<number>(2);
+  sparse[1] = 1;
+  const invalidValues = [
+    undefined,
+    { optional: undefined },
+    [undefined],
+    [...Array<number>(16).fill(0), undefined],
+    sparse,
+    1n,
+    { nested: new Uint8Array([1, 2]) },
+    new Date(0),
+    new Map([['a', 1]]),
+    Symbol('value'),
+    () => 1,
+    NaN,
+    [Infinity],
+    { nested: { number: -Infinity } },
+    accessor,
+    cycle,
+  ];
+  for (const value of invalidValues) {
+    assert.throws(() => createCompactJsonExportFile('model', 'wire.json', value), {
+      name: 'TypeError',
+      message: /^Wire JSON/,
+    });
+    assert.throws(() => deliveryJson(value), { name: 'TypeError', message: /^Wire JSON/ });
+  }
+}
 
 // 1. Single canonical representation and source mutation isolation.
 {

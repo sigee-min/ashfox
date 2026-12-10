@@ -20,4 +20,6 @@ export const digest = (value: string | Uint8Array): string => {
   return sha256ByteDigest(typeof value === 'string' ? encodeUtf8(value) : value).slice(7);
 };
 
-export const json = (value: unknown): string => `${canonicalJsonString(value)}\n`;
+/** Canonical wire JSON, including the delivery format's trailing newline. */
+export const json = (value: unknown): string =>
+  `${canonicalJsonString(value, { wireJson: true })}\n`;

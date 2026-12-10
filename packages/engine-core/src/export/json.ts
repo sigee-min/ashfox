@@ -1,11 +1,10 @@
 import { canonicalJsonString } from '../canonicalJson';
-import type { JsonValue } from '../model';
 import type { JsonExportFile, ExportFileRole } from './contract';
 
 export const createCompactJsonExportFile = (
   role: ExportFileRole,
   path: string,
-  data: JsonValue | object,
+  data: unknown,
   contentType: JsonExportFile['contentType'] = 'application/json',
 ): JsonExportFile =>
   Object.freeze({
@@ -13,5 +12,5 @@ export const createCompactJsonExportFile = (
     role,
     path,
     contentType,
-    text: canonicalJsonString(data),
+    text: canonicalJsonString(data, { wireJson: true }),
   });

@@ -146,6 +146,23 @@ const verifyDigestAndCanonicalJson = (griffin: CompiledModel): string => {
     '\nctrl': 'ok',
   };
   assert.equal(canonicalJsonString(edgePayload), referenceCanonicalJson(edgePayload));
+  const fingerprintOnly = {
+    undef: [undefined],
+    nonFinite: [NaN, Infinity, -Infinity],
+    bytes: new Uint8Array([7, 0, 255, 3]).subarray(1, 3),
+    big: 42n,
+  };
+  const fingerprintText =
+    '{"big":"42n","bytes":"Uint8Array:AP8=","nonFinite":[null,null,null],"undef":[undefined]}';
+  assert.equal(canonicalJsonString(fingerprintOnly), fingerprintText);
+  assert.equal(
+    sha256Digest(canonicalJsonString(fingerprintOnly)),
+    referenceSha256(Buffer.from(fingerprintText, 'utf8')),
+  );
+  assert.equal(canonicalJsonString(undefined), 'undefined');
+  const cycle: { omit: number; self?: object } = { omit: 1 };
+  cycle.self = cycle;
+  assert.equal(canonicalJsonString(cycle, { omitKeys: new Set(['omit']) }), '{"self":"[cycle]"}');
   const modelJson = canonicalJsonString(griffin);
   assert.equal(modelJson, referenceCanonicalJson(griffin));
   const modelDigest = referenceSha256(Buffer.from(modelJson, 'utf8'));
