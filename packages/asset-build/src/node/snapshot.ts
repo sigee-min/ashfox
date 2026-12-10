@@ -5,10 +5,16 @@ import {
   canonicalSourceNewlines,
   isDirectorySource,
   readDirectoryWorkspace,
-  matchDirectoryPattern,
 } from '@ashfox/engine-core';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
+import {
+  WORKSPACE_CONFIG_FILES,
+  isExcludedWorkspaceSubtree,
+  isWorkspaceConfigFile,
+  workspaceExclusionsFromConfig,
+  type WorkspaceExclusions,
+} from '../shared/exclusions';
 import './nodeHash';
 import { contained, noLinks } from './paths';
 import { safeRelative } from '../shared/path';
@@ -17,7 +23,6 @@ import { readStandalone } from './standalone';
 import { resolveStdLibraryFiles } from './stdlib';
 
 const EXECUTABLE_WORKSPACE_FILE = '.ashfoxworkspace.mjs';
-const WORKSPACE_CONFIG_FILES = ['.ashfoxworkspace', EXECUTABLE_WORKSPACE_FILE];
 
 const STRICT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
@@ -72,7 +77,7 @@ const resolveWorkspaceConfigFile = (selectedFile: string): WorkspaceConfigResolu
       directory = path.dirname(directory);
     }
   }
-  if (!WORKSPACE_CONFIG_FILES.includes(path.basename(file)))
+  if (!isWorkspaceConfigFile(path.basename(file)))
     throw new BuildFailure(
       'workspace.filename',
       'Expected .ashfox source, .ashfoxworkspace or .ashfoxworkspace.mjs',
@@ -132,19 +137,11 @@ const assertEntryIncluded = (
 interface WorkspaceScanState {
   readonly root: string;
   readonly config: Snapshot['config'];
-  readonly excluded: readonly string[];
+  readonly exclusions: WorkspaceExclusions;
   readonly files: { path: string; source: string }[];
   visited: number;
   total: number;
 }
-
-const isIgnoredScanPath = (
-  next: string,
-  excluded: readonly string[],
-  ignore: readonly string[],
-): boolean =>
-  excluded.some((prefix) => next === prefix || next.startsWith(prefix + '/')) ||
-  ignore.some((glob) => glob.endsWith('/**') && matchDirectoryPattern(next, glob.slice(0, -3)));
 
 const appendWorkspaceSourceFile = (state: WorkspaceScanState, next: string): void => {
   const source = readText(contained(state.root, next), 8 * 1024 * 1024);
@@ -162,7 +159,7 @@ const visitWorkspaceEntry = (
   const next = relative ? `${relative}/${entry.name}` : entry.name;
   if (++state.visited > 20000)
     throw new BuildFailure('source.budget', 'Directory scan exceeds 20000 entries');
-  if (isIgnoredScanPath(next, state.excluded, state.config.ignore)) return;
+  if (isExcludedWorkspaceSubtree(next, state.exclusions)) return;
   if (!safeRelative(next)) throw new BuildFailure('source.path', next);
   if (entry.isSymbolicLink()) throw new BuildFailure('source.symlink', next);
   if (entry.isDirectory()) visitWorkspaceDirectory(state, next);
@@ -186,19 +183,11 @@ export const readSnapshot = (input: string): Snapshot => {
   if (resolved.kind === 'standalone') return resolved.snapshot;
   const { root, configuration, config } = loadWorkspaceConfig(resolved.file);
   if (input.endsWith('.ashfox')) assertEntryIncluded(config, root, selectedFile);
-  const excluded = [
-    '.git',
-    'node_modules',
-    '.ashfox',
-    '.ashfox-cache',
-    config.build.directory,
-    ...config.exports.map((e) => e.directory),
-    ...(config.packs ?? []).map((p) => p.directory),
-  ];
-  excluded.forEach((directory) => {
+  const exclusions = workspaceExclusionsFromConfig(config);
+  exclusions.prefixes.forEach((directory) => {
     if (directory !== '.git') noLinks(contained(root, directory));
   });
-  const state: WorkspaceScanState = { root, config, excluded, files: [], visited: 0, total: 0 };
+  const state: WorkspaceScanState = { root, config, exclusions, files: [], visited: 0, total: 0 };
   visitWorkspaceDirectory(state, '');
   const files = resolveStdLibraryFiles(state.files, undefined, root);
   return {

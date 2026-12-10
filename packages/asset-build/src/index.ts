@@ -1,5 +1,14 @@
 export { BuildFailure } from './bundle/contract';
 export { failureMessage, toBuildFailure } from './bundle/failure';
+export {
+  DEFAULT_WORKSPACE_EXCLUSIONS,
+  WORKSPACE_CONFIG_FILES,
+  isExcludedWorkspaceSubtree,
+  isIgnoredWorkspaceEvent,
+  isWorkspaceConfigFile,
+  workspaceExclusionsFromConfig,
+  type WorkspaceExclusions,
+} from './shared/exclusions';
 export { loadWorkspaceConfig, readSnapshot } from './node/snapshot';
 export { checkSnapshot, prepareWorldSnapshot } from './bundle/compile';
 export { verifyCurrent } from './node/verify';

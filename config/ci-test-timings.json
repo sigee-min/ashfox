@@ -431,6 +431,7 @@
       "apps/cli/tests/integration/devsockets.test.ts": 3786,
       "apps/cli/tests/integration/devspriteaudit.test.ts": 3456,
       "apps/cli/tests/integration/devviewer.test.ts": 387,
+      "apps/cli/tests/integration/devwatch.test.ts": 3732,
       "apps/cli/tests/integration/docs.test.ts": 40772,
       "apps/cli/tests/integration/docs2.test.ts": 83339,
       "apps/cli/tests/integration/dxdev.test.ts": 13782,
