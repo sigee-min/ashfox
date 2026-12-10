@@ -17,6 +17,7 @@ const HARNESS_BY_MODE = {
 export const createTestServer = (root) => {
   const state = {
     testMode: 'landing',
+    viewportWidth: 1440,
     missingModel: false,
     fastLayout: false,
     localePath: '/',
@@ -55,7 +56,10 @@ export const createTestServer = (root) => {
           template
             .replace('data-missing="false"', `data-missing="${state.missingModel}"`)
             .replace('data-fast-layout="false"', `data-fast-layout="${Boolean(state.fastLayout)}"`)
-            .replace(/iframe src="[^"]+"/, `iframe src="${iframeSrc}"`),
+            .replace(
+              /iframe src="[^"]+"/,
+              `iframe style="width:${state.viewportWidth}px" src="${iframeSrc}"`,
+            ),
         );
         return;
       }

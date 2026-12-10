@@ -361,7 +361,9 @@
 
 .stage-sprites {
   display: grid;
-  grid-template-columns: repeat(3, 96px);
+  grid-template-columns: repeat(3, minmax(0, 96px));
+  justify-content: center;
+  width: 100%;
   gap: 20px;
   margin: 0;
   padding: 0;
@@ -369,10 +371,6 @@
 }
 
 .stage-sprites li {
-  display: grid;
-  place-items: center;
-  width: 96px;
-  height: 96px;
   border-radius: var(--radius-inner);
   transition: transform var(--dur-enter) var(--ease-out);
 }
@@ -382,8 +380,9 @@
 }
 
 .stage-sprites img {
-  width: 96px;
-  height: 96px;
+  display: block;
+  width: 100%;
+  height: auto;
   image-rendering: pixelated;
 }
 
