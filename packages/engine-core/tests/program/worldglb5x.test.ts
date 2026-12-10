@@ -2,13 +2,10 @@ import assert from 'node:assert/strict';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { attachStructureLods } from '../../src/export/targets/gltf/lod/lodEmit';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
-import { BLOOM_PIXEL_SPRITES } from '../../src/export/targets/gltf/world/worldFloraBlooms';
-import { FOLIAGE_PIXEL_SPRITES } from '../../src/export/targets/gltf/world/worldFloraPixels';
 import {
   FLORA_ATLAS_PX,
   FLORA_CELL_IDS,
-  FLORA_SPRITE_GRID,
-  FLORA_UPSCALE,
+  FLORA_CELL_PX,
   floraCellUvRect,
 } from '../../src/export/targets/gltf/world/worldFloraTex';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
@@ -32,7 +29,11 @@ interface ParsedGlbDoc {
       ashfoxRole?: string;
       ashfoxCastShadow?: boolean;
       cullDistanceM?: number;
-      ashfoxLod?: { distances?: number[]; sphere?: number[]; hysteresis?: number };
+      ashfoxLod?: {
+        distances?: number[];
+        sphere?: number[];
+        hysteresis?: number;
+      };
     };
   }[];
   meshes: {
@@ -283,11 +284,8 @@ const verifyBuriedFootprintCulling = (baseProduct: WorldProduct): void => {
   assert.ok(cellarHits > 0, 'building with basement excavation must NOT cull terrain');
 };
 
-const allSprites = { ...FOLIAGE_PIXEL_SPRITES, ...BLOOM_PIXEL_SPRITES };
-const expectedCellUv = (FLORA_SPRITE_GRID * FLORA_UPSCALE) / FLORA_ATLAS_PX;
+const expectedCellUv = FLORA_CELL_PX / FLORA_ATLAS_PX;
 for (const id of FLORA_CELL_IDS) {
-  const sprite = allSprites[id];
-  assert.equal(sprite.rows.length, FLORA_SPRITE_GRID, `${id} has 16 rows`);
   const [u0, v0, u1, v1] = floraCellUvRect(id);
   assert.ok(Math.abs(u1 - u0 - expectedCellUv) < 0.002, `${id} uniform U cell span`);
   assert.ok(Math.abs(v1 - v0 - expectedCellUv) < 0.002, `${id} uniform V cell span`);

@@ -1,0 +1,34 @@
+ashfox 1
+sprite cornflower {
+  import "std/sprite/tile/flora" as flora;
+  profile = decal;
+  canvas = (64px, 64px);
+  capsule stem {
+    from = (32px, 64px); to = (32px, 30px);
+    radius = 2.4px; r2 = 1.8px;
+    material = flora.flower_stem;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  blade leaf_l {
+    from = (30px, 54px); to = (16px, 40px);
+    base_width = 5.5px; tip_width = 1.4px; belly = 1px; curve = -2px;
+    material = flora.flower_stem;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade leaf_r {
+    from = (34px, 50px); to = (48px, 38px);
+    base_width = 5.5px; tip_width = 1.4px; belly = 1px; curve = 2px;
+    material = flora.flower_stem;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  star petals {
+    cx = 32px; cy = 24px; outer_r = 13px; inner_r = 6.5px; points = 8; roundness = 1px;
+    material = flora.cornflower_blue;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  circle core {
+    cx = 32px; cy = 24px; radius = 4px;
+    material = flora.cornflower_core;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}

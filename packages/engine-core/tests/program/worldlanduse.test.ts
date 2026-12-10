@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type {
-  WorldCompiledFortification,
   WorldCompiledLane,
   WorldCompiledPlacement,
   WorldCompiledSettlement,
   WorldLandUse,
   WorldVillageExclusionMask,
 } from '../../src/compiler/world/contract';
+import type { WorldCompiledFortification } from '../../src/compiler/world/contractCivil';
 import { buildWorldLandUseMask, landUseAt } from '../../src/compiler/world/landUse';
 
 const placement = (x: number, z: number): WorldCompiledPlacement => ({

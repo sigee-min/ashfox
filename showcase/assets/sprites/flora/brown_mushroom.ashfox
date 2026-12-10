@@ -1,0 +1,28 @@
+ashfox 1
+sprite brown_mushroom {
+  import "std/sprite/tile/flora" as flora;
+  profile = decal;
+  canvas = (64px, 64px);
+  capsule stipe_main {
+    from = (28px, 64px); to = (28px, 40px);
+    radius = 5.5px; r2 = 4.2px;
+    material = flora.mushroom_stem;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  ellipse cap_main {
+    cx = 28px; cy = 36px; rx = 15px; ry = 9px;
+    material = flora.brown_cap;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  capsule stipe_small {
+    from = (46px, 64px); to = (46px, 48px);
+    radius = 3.8px; r2 = 3px;
+    material = flora.mushroom_stem;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  ellipse cap_small {
+    cx = 46px; cy = 45px; rx = 9.5px; ry = 6px;
+    material = flora.brown_cap;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}

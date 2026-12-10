@@ -1,7 +1,8 @@
 import type { SourceSpan } from '../../project/source/contract';
 import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldLayout } from '../../project/world/parseSpec';
-import type { WorldCompiledSettlement, WorldGatePortal } from './contract';
+import type { WorldCompiledSettlement } from './contract';
+import type { WorldGatePortal } from './contractCivil';
 import { isPointInPlacement, type PlacementBox } from './footprint';
 import { gridWorldCoord } from './noise';
 

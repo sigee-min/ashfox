@@ -1,4 +1,5 @@
-import type { WorldCompiledFarmPlot, WorldCompiledParcel } from '../contract';
+import type { WorldCompiledParcel } from '../contract';
+import type { WorldCompiledFarmPlot } from '../contractCivil';
 import {
   distToPlacementBox,
   placementCorners,

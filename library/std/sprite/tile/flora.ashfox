@@ -1,0 +1,69 @@
+ashfox 1
+module flora {
+  export material biome_leaf {
+    ramp { mode = auto; base = #c8d6be; preset = organic; }
+  }
+  export material biome_leaf_tip {
+    ramp { mode = auto; base = #e4eedc; preset = organic; }
+  }
+  export material arid_twig {
+    ramp { mode = auto; base = #9c7a52; preset = warm; }
+  }
+  export material reed_stem {
+    ramp { mode = auto; base = #528e3c; preset = organic; }
+  }
+  export material cattail_head {
+    ramp { mode = auto; base = #6e4022; preset = warm; }
+  }
+  export material flower_stem {
+    ramp { mode = auto; base = #4c8a38; preset = organic; }
+  }
+  export material poppy_petal {
+    ramp { mode = auto; base = #d82c26; preset = vivid; }
+  }
+  export material poppy_core {
+    ramp { mode = auto; base = #26181a; preset = cool; }
+  }
+  export material dandelion_gold {
+    ramp { mode = auto; base = #f2c428; preset = vivid; }
+  }
+  export material cornflower_blue {
+    ramp { mode = auto; base = #4270e6; preset = vivid; }
+  }
+  export material cornflower_core {
+    ramp { mode = auto; base = #1f2e64; preset = cool; }
+  }
+  export material daisy_white {
+    ramp { mode = auto; base = #eef2ee; preset = cool; }
+  }
+  export material daisy_gold {
+    ramp { mode = auto; base = #ebb82a; preset = warm; }
+  }
+  export material allium_violet {
+    ramp { mode = auto; base = #a86ee0; preset = vivid; }
+  }
+  export material lilac_bloom {
+    ramp { mode = auto; base = #c87ed2; preset = vivid; }
+  }
+  export material clover_leaf {
+    ramp { mode = auto; base = #5a9c42; preset = organic; }
+  }
+  export material petal_pink {
+    ramp { mode = auto; base = #e68cb4; preset = vivid; }
+  }
+  export material petal_cream {
+    ramp { mode = auto; base = #f6f0d8; preset = warm; }
+  }
+  export material mushroom_stem {
+    ramp { mode = auto; base = #dfd2bc; preset = warm; }
+  }
+  export material red_cap {
+    ramp { mode = auto; base = #d42e26; preset = vivid; }
+  }
+  export material cap_spot {
+    ramp { mode = auto; base = #f6f2e8; preset = warm; }
+  }
+  export material brown_cap {
+    ramp { mode = auto; base = #8e6444; preset = warm; }
+  }
+}

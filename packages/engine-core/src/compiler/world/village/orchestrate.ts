@@ -4,9 +4,9 @@ import type {
   WorldCompiledPlacement,
   WorldCompiledRoad,
   WorldCompiledSettlement,
-  WorldGatePortal,
   WorldStructureCatalog,
 } from '../contract';
+import type { WorldGatePortal } from '../contractCivil';
 import { assertPlacementLayout } from '../layout';
 import { sampleGridBilinear, sampleVoxelColumnElevation } from '../noise';
 import {

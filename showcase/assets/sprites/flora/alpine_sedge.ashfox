@@ -1,0 +1,36 @@
+ashfox 1
+sprite alpine_sedge {
+  import "std/sprite/tile/flora" as flora;
+  profile = decal;
+  canvas = (64px, 64px);
+  blade tuft_l1 {
+    from = (22px, 64px); to = (8px, 38px);
+    base_width = 6px; tip_width = 1.4px; belly = 1px; curve = -4px;
+    material = flora.biome_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade tuft_l2 {
+    from = (28px, 64px); to = (18px, 28px);
+    base_width = 6.5px; tip_width = 1.4px; belly = 1px; curve = -2px;
+    material = flora.biome_leaf_tip;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade tuft_c {
+    from = (32px, 64px); to = (32px, 24px);
+    base_width = 7px; tip_width = 1.4px; belly = 1px; curve = 1px;
+    material = flora.biome_leaf_tip;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade tuft_r1 {
+    from = (37px, 64px); to = (46px, 29px);
+    base_width = 6.5px; tip_width = 1.4px; belly = 1px; curve = 2px;
+    material = flora.biome_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade tuft_r2 {
+    from = (43px, 64px); to = (56px, 39px);
+    base_width = 6px; tip_width = 1.4px; belly = 1px; curve = 4px;
+    material = flora.biome_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}

@@ -530,6 +530,94 @@
           {
             "name": "sun_crest_coin",
             "path": "sun_crest_coin.ashfox"
+          },
+          {
+            "name": "allium",
+            "path": "flora/allium.ashfox"
+          },
+          {
+            "name": "alpine_sedge",
+            "path": "flora/alpine_sedge.ashfox"
+          },
+          {
+            "name": "arid_scrub",
+            "path": "flora/arid_scrub.ashfox"
+          },
+          {
+            "name": "brown_mushroom",
+            "path": "flora/brown_mushroom.ashfox"
+          },
+          {
+            "name": "cattail_reeds_lower",
+            "path": "flora/cattail_reeds_lower.ashfox"
+          },
+          {
+            "name": "cattail_reeds_upper",
+            "path": "flora/cattail_reeds_upper.ashfox"
+          },
+          {
+            "name": "cornflower",
+            "path": "flora/cornflower.ashfox"
+          },
+          {
+            "name": "dandelion",
+            "path": "flora/dandelion.ashfox"
+          },
+          {
+            "name": "double_tall_grass_lower",
+            "path": "flora/double_tall_grass_lower.ashfox"
+          },
+          {
+            "name": "double_tall_grass_upper",
+            "path": "flora/double_tall_grass_upper.ashfox"
+          },
+          {
+            "name": "fern",
+            "path": "flora/fern.ashfox"
+          },
+          {
+            "name": "flowerbed_clover",
+            "path": "flora/flowerbed_clover.ashfox"
+          },
+          {
+            "name": "flowerbed_petals",
+            "path": "flora/flowerbed_petals.ashfox"
+          },
+          {
+            "name": "large_fern_lower",
+            "path": "flora/large_fern_lower.ashfox"
+          },
+          {
+            "name": "large_fern_upper",
+            "path": "flora/large_fern_upper.ashfox"
+          },
+          {
+            "name": "lilac_lower",
+            "path": "flora/lilac_lower.ashfox"
+          },
+          {
+            "name": "lilac_upper",
+            "path": "flora/lilac_upper.ashfox"
+          },
+          {
+            "name": "oxeye_daisy",
+            "path": "flora/oxeye_daisy.ashfox"
+          },
+          {
+            "name": "poppy",
+            "path": "flora/poppy.ashfox"
+          },
+          {
+            "name": "red_mushroom",
+            "path": "flora/red_mushroom.ashfox"
+          },
+          {
+            "name": "short_grass",
+            "path": "flora/short_grass.ashfox"
+          },
+          {
+            "name": "tall_grass",
+            "path": "flora/tall_grass.ashfox"
           }
         ],
         "modules": [],
@@ -2038,6 +2126,15 @@
       },
       "format": "png",
       "directory": "dist/sprites/mossy_cobble"
+    },
+    {
+      "name": "poppy",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "poppy"
+      },
+      "format": "png",
+      "directory": "dist/sprites/poppy"
     },
     {
       "name": "quest_minimap",

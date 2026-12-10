@@ -8,13 +8,8 @@ import {
   buildWorldGltfBundle,
   type WorldGltfBundle,
 } from '../../src/export/targets/gltf/world/worldGltf';
-import { BLOOM_PIXEL_SPRITES } from '../../src/export/targets/gltf/world/worldFloraBlooms';
-import { FOLIAGE_PIXEL_SPRITES } from '../../src/export/targets/gltf/world/worldFloraPixels';
 import {
-  FLORA_ATLAS_PX,
-  FLORA_CELL_IDS,
-  FLORA_SPRITE_GRID,
-  FLORA_UPSCALE,
+  buildFloraAtlasPng,
   floraCellUvRect,
 } from '../../src/export/targets/gltf/world/worldFloraTex';
 import {
@@ -31,8 +26,12 @@ import { decodePrimitive } from './blockglb';
 const validator = require('gltf-validator') as {
   validateBytes: (
     bytes: Uint8Array,
-    options?: { externalResourceFunction: (uri: string) => Promise<Uint8Array> },
-  ) => Promise<{ issues: { numErrors: number; numWarnings: number; messages: unknown[] } }>;
+    options?: {
+      externalResourceFunction: (uri: string) => Promise<Uint8Array>;
+    },
+  ) => Promise<{
+    issues: { numErrors: number; numWarnings: number; messages: unknown[] };
+  }>;
 };
 
 interface GlbDoc {
@@ -46,7 +45,11 @@ interface GlbDoc {
   }[];
   meshes: {
     name?: string;
-    primitives: { attributes: Record<string, number>; indices?: number; material?: number }[];
+    primitives: {
+      attributes: Record<string, number>;
+      indices?: number;
+      material?: number;
+    }[];
   }[];
   materials: {
     name?: string;
@@ -59,9 +62,23 @@ interface GlbDoc {
   }[];
   textures: { source?: number; sampler?: number }[];
   images: { uri?: string; name?: string }[];
-  samplers: { magFilter?: number; minFilter?: number; wrapS?: number; wrapT?: number }[];
-  accessors: { bufferView: number; byteOffset?: number; componentType: number; count: number }[];
-  bufferViews: { byteOffset?: number; byteLength: number; byteStride?: number }[];
+  samplers: {
+    magFilter?: number;
+    minFilter?: number;
+    wrapS?: number;
+    wrapT?: number;
+  }[];
+  accessors: {
+    bufferView: number;
+    byteOffset?: number;
+    componentType: number;
+    count: number;
+  }[];
+  bufferViews: {
+    byteOffset?: number;
+    byteLength: number;
+    byteStride?: number;
+  }[];
 }
 
 const parseGlb = (glb: Uint8Array): { doc: GlbDoc; bin: DataView } => {
@@ -156,58 +173,11 @@ const verifyTextures = (bundle: WorldGltfBundle): void => {
   assert.equal(aoImg.rgba[0], 0);
   assert.equal(aoImg.rgba[(aoImg.width - 1) * 4], 255);
 
-  const floraImg = decodePngRgba(floraTex.bytes);
-  assert.equal(floraImg.width, FLORA_ATLAS_PX);
-  assert.equal(floraImg.height, FLORA_ATLAS_PX);
-  assert.equal(floraImg.width, 512);
-  let opaqueCount = 0;
-  let bledBorderCount = 0;
-  for (let i = 0; i < floraImg.rgba.length; i += 4) {
-    const a = floraImg.rgba[i + 3]!;
-    assert.ok(a === 0 || a === 255, `pixel-art flora atlas must have zero anti-aliasing (a=${a})`);
-    if (a === 255) opaqueCount += 1;
-    else if (floraImg.rgba[i]! > 0 || floraImg.rgba[i + 1]! > 0 || floraImg.rgba[i + 2]! > 0) {
-      bledBorderCount += 1;
-    }
-  }
-  assert.ok(
-    opaqueCount > 2000 && bledBorderCount > 500,
-    'flora atlas has crisp 16x16 cutouts with color-bled gutters',
+  assert.equal(
+    Buffer.compare(floraTex.bytes, buildFloraAtlasPng()),
+    0,
+    'bundle ships the default compiled flora atlas (see floraatlas.test.ts)',
   );
-
-  // Verify retired sprites are absent and every cell is an exact 16x16 grid with uniform 1:1 UV span.
-  for (const retired of [
-    'fallen_log',
-    'mossy_boulder',
-    'wildflower_warm',
-    'wildflower_cool',
-    'tall_lupine',
-  ]) {
-    assert.equal(
-      (FLORA_CELL_IDS as readonly string[]).includes(retired),
-      false,
-      `retired flora cell ${retired} must stay absent`,
-    );
-  }
-  const allSprites = { ...FOLIAGE_PIXEL_SPRITES, ...BLOOM_PIXEL_SPRITES };
-  const expectedUvSpan = (FLORA_SPRITE_GRID * FLORA_UPSCALE) / FLORA_ATLAS_PX;
-  for (const id of FLORA_CELL_IDS) {
-    const sprite = allSprites[id];
-    assert.equal(sprite.rows.length, FLORA_SPRITE_GRID, `${id} has 16 rows`);
-    for (const row of sprite.rows) {
-      assert.equal(row.length, FLORA_SPRITE_GRID, `${id} row length is 16`);
-    }
-    if (!id.startsWith('flowerbed_')) {
-      const bottomRow = sprite.rows[FLORA_SPRITE_GRID - 1]!;
-      assert.ok(
-        [...bottomRow].some((ch) => Boolean(sprite.palette[ch])),
-        `${id} must be grounded on bottom row 15`,
-      );
-    }
-    const [u0, v0, u1, v1] = floraCellUvRect(id);
-    assert.ok(Math.abs(u1 - u0 - expectedUvSpan) < 0.002, `${id} uniform U span`);
-    assert.ok(Math.abs(v1 - v0 - expectedUvSpan) < 0.002, `${id} uniform V span`);
-  }
 };
 
 const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void => {
@@ -304,9 +274,11 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
     const fMesh = decodePrimitive(
       doc as unknown as Parameters<typeof decodePrimitive>[0],
       bin,
-      { ...floraNode, translation: lod0.translation, scale: lod0.scale } as Parameters<
-        typeof decodePrimitive
-      >[2],
+      {
+        ...floraNode,
+        translation: lod0.translation,
+        scale: lod0.scale,
+      } as Parameters<typeof decodePrimitive>[2],
       0,
     );
     const fPos = fMesh.positions;
@@ -463,8 +435,9 @@ const run = async (): Promise<void> => {
     parseWorldSource(worldSource('24deg', '180deg'), 'direct.ashfox'),
   );
   assert.ok(
-    buildWorldGltfBundle(direct, { world: { floraDensity: 1.5, aoStrength: 0.85 } }).chunks.length >
-      0,
+    buildWorldGltfBundle(direct, {
+      world: { floraDensity: 1.5, aoStrength: 0.85 },
+    }).chunks.length > 0,
   );
   console.log('worldflora: corner AO, wet-band, cliff strata, and 2.5D ground flora verified');
 };

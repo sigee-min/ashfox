@@ -1,4 +1,4 @@
-import type { WorldCompiledFarmPlot } from '../contract';
+import type { WorldCompiledFarmPlot } from '../contractCivil';
 import type { Xz } from './contract';
 import { encloseField } from './enclosure';
 import { plantHedgerow } from './greenery';

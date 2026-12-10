@@ -1,5 +1,5 @@
 import { placementsOverlap, type PlacementBox } from '../footprint';
-import type { WorldCompiledFarmPlot } from '../contract';
+import type { WorldCompiledFarmPlot } from '../contractCivil';
 import { pointBounds } from './clearance';
 import { distToSegment2d, type Xz } from './contract';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';

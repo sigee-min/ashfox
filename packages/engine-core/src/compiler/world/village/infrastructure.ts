@@ -1,10 +1,9 @@
+import type { CivilRegime, WorldCompiledParcel } from '../contract';
 import type {
-  CivilRegime,
   WorldCompiledFortification,
-  WorldCompiledParcel,
   WorldCompiledQuay,
   WorldCompiledRetainingWall,
-} from '../contract';
+} from '../contractCivil';
 import {
   distToSegment2d,
   facingToward,

@@ -9,17 +9,19 @@ import type {
 import { isInsideWorldSquare } from '../../../project/world/validate';
 import type {
   CivilRegime,
-  WorldCompiledFarmPlot,
-  WorldCompiledFortification,
   WorldCompiledParcel,
   WorldCompiledPlacement,
-  WorldCompiledQuay,
-  WorldCompiledRetainingWall,
   WorldStreetRank,
   WorldStructureCatalog,
   WorldStructureRef,
   WorldVillagePlacementReport,
 } from '../contract';
+import type {
+  WorldCompiledFarmPlot,
+  WorldCompiledFortification,
+  WorldCompiledQuay,
+  WorldCompiledRetainingWall,
+} from '../contractCivil';
 import { distToPlacementBox, placementCorners } from '../footprint';
 import { sampleGridBilinear } from '../noise';
 

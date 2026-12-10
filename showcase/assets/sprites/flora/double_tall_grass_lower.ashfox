@@ -1,0 +1,36 @@
+ashfox 1
+sprite double_tall_grass_lower {
+  import "std/sprite/tile/flora" as flora;
+  profile = decal;
+  canvas = (64px, 64px);
+  blade left_stalk {
+    from = (16px, 64px); to = (11px, 0px);
+    base_width = 9px; tip_width = 5px; belly = 1px; curve = -2px;
+    material = flora.biome_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade left_mid {
+    from = (25px, 64px); to = (22px, 0px);
+    base_width = 9px; tip_width = 5px; belly = 1px; curve = -1px;
+    material = flora.biome_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade center_stalk {
+    from = (33px, 64px); to = (33px, 0px);
+    base_width = 10px; tip_width = 5.5px; belly = 1px; curve = 1px;
+    material = flora.biome_leaf_tip;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade right_mid {
+    from = (42px, 64px); to = (44px, 0px);
+    base_width = 9px; tip_width = 5px; belly = 1px; curve = 2px;
+    material = flora.biome_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade right_stalk {
+    from = (50px, 64px); to = (54px, 4px);
+    base_width = 8px; tip_width = 4.5px; belly = 1px; curve = 3px;
+    material = flora.biome_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}

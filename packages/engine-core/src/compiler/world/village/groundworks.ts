@@ -1,8 +1,5 @@
-import type {
-  WorldCompiledLane,
-  WorldCompiledRetainingWall,
-  WorldCompiledStaircase,
-} from '../contract';
+import type { WorldCompiledLane } from '../contract';
+import type { WorldCompiledRetainingWall, WorldCompiledStaircase } from '../contractCivil';
 import { distToPolyline2d } from '../landUse';
 import type { Xz } from './contract';
 

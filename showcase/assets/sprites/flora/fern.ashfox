@@ -1,0 +1,48 @@
+ashfox 1
+sprite fern {
+  import "std/sprite/tile/flora" as flora;
+  profile = decal;
+  canvas = (64px, 64px);
+  capsule spine {
+    from = (32px, 64px); to = (32px, 14px);
+    radius = 3px; r2 = 1.2px;
+    material = flora.biome_leaf;
+    shade { form = cylinder; light = top_left; contrast = 2; }
+  }
+  blade frond_l1 {
+    from = (30px, 54px); to = (7px, 42px);
+    base_width = 8px; tip_width = 1.5px; belly = 2px; curve = -3px;
+    material = flora.biome_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade frond_r1 {
+    from = (34px, 54px); to = (57px, 42px);
+    base_width = 8px; tip_width = 1.5px; belly = 2px; curve = 3px;
+    material = flora.biome_leaf;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade frond_l2 {
+    from = (30px, 40px); to = (9px, 26px);
+    base_width = 7.5px; tip_width = 1.5px; belly = 2px; curve = -3px;
+    material = flora.biome_leaf_tip;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade frond_r2 {
+    from = (34px, 40px); to = (55px, 26px);
+    base_width = 7.5px; tip_width = 1.5px; belly = 2px; curve = 3px;
+    material = flora.biome_leaf_tip;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade frond_l3 {
+    from = (31px, 26px); to = (17px, 14px);
+    base_width = 6px; tip_width = 1.2px; belly = 1.5px; curve = -2px;
+    material = flora.biome_leaf_tip;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+  blade frond_r3 {
+    from = (33px, 26px); to = (47px, 14px);
+    base_width = 6px; tip_width = 1.2px; belly = 1.5px; curve = 2px;
+    material = flora.biome_leaf_tip;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}

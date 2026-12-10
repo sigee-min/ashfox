@@ -131,6 +131,16 @@ try {
   );
   writeFile(
     fixture,
+    'packages/engine-core/src/export/targets/gltf/world/worldFloraPixels.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
+    'packages/engine-core/src/export/targets/gltf/world/worldFloraBlooms.ts',
+    'export const old = 1;\n',
+  );
+  writeFile(
+    fixture,
     'packages/engine-core/src/export/targets/gltf/world/worldLeafDetail.ts',
     'export const old = 1;\n',
   );
@@ -199,6 +209,8 @@ try {
       'packages/engine-core/src/export/targets/gltf/world/worldFloraPaint.ts',
       'packages/engine-core/src/export/targets/gltf/world/worldFloraGround.ts',
       'packages/engine-core/src/export/targets/gltf/world/worldFloraTall.ts',
+      'packages/engine-core/src/export/targets/gltf/world/worldFloraPixels.ts',
+      'packages/engine-core/src/export/targets/gltf/world/worldFloraBlooms.ts',
       'packages/engine-core/src/export/targets/gltf/world/worldLeafDetail.ts',
       'packages/engine-core/src/export/targets/gltf/world/worldLeafMesh.ts',
       'packages/engine-core/src/export/targets/gltf/world/worldShootTex.ts',
@@ -220,13 +232,13 @@ try {
       'library/std/vfx/weapon/tracer.ashfox',
     ],
   );
-  assert.ok(RETIRED_FILES.length >= 47, 'retired file registry covers all deleted legacy modules');
+  assert.ok(RETIRED_FILES.length >= 49, 'retired file registry covers all deleted legacy modules');
 
   // 3. Retired legacy tokens in production source, .ashfox, docs/, and skills/ashfox/ must fail
   writeFile(
     fixture,
     'packages/engine-core/src/export/bad.ts',
-    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\nconst hedge = 'emitRecessedHedgeCoreFace';\nconst tri = 'computeCellHullUv';\nconst pal = ROAD_BLOCK_PALETTES;\nconst sb = 'synthBuildings';\ntype S = WorldCompiledSynthBuilding;\nconst vf = [drawArchBlade, drawTaperedStroke, drawLeafBlade, drawFernFrond, drawBlossom, paintFallenLog, paintMossyBoulder, 'fallen_log', 'mossy_boulder', SUB_SLOTS, computeCellQuadUv, floraCellQuad, parseTopPlaceStmt, parsePlacementStmt, 'glass_color'];\nconst wsC = ['world_foliage_mask', 'leaf_core', 'baseColorPngBase64', 'metallicRoughnessPngBase64', 'normalPngBase64', 'pbrChannel', 'atlasMode', 'LEGACY_MARKER', 'STRUCTURE_SHELL_MESH_RE', 'emitTaperedBranch', 'emitArchingShoot', 'emitDualWoundShootQuad', 'emitCrossedBoughFans', 'buildSpeciesFoliageMeshes', 'buildShootAtlasPngs', 'shootQuadrantUvRect', 'CHUNK_SHOOT_TEXTURE_INDICES', 'shoot_base', 'shoot_mr', 'shoot_normal'];\n",
+    "export const ext = 'MSFT_lod';\nconst ior = 'KHR_materials_ior';\nconst lip = 'grass_lip';\nconst hedge = 'emitRecessedHedgeCoreFace';\nconst tri = 'computeCellHullUv';\nconst pal = ROAD_BLOCK_PALETTES;\nconst sb = 'synthBuildings';\ntype S = WorldCompiledSynthBuilding;\nconst vf = [drawArchBlade, drawTaperedStroke, drawLeafBlade, drawFernFrond, drawBlossom, paintFallenLog, paintMossyBoulder, 'fallen_log', 'mossy_boulder', SUB_SLOTS, computeCellQuadUv, floraCellQuad, BLOOM_PIXEL_SPRITES, FOLIAGE_PIXEL_SPRITES, PixelSprite16, parseTopPlaceStmt, parsePlacementStmt, 'glass_color'];\nconst wsC = ['world_foliage_mask', 'leaf_core', 'baseColorPngBase64', 'metallicRoughnessPngBase64', 'normalPngBase64', 'pbrChannel', 'atlasMode', 'LEGACY_MARKER', 'STRUCTURE_SHELL_MESH_RE', 'emitTaperedBranch', 'emitArchingShoot', 'emitDualWoundShootQuad', 'emitCrossedBoughFans', 'buildSpeciesFoliageMeshes', 'buildShootAtlasPngs', 'shootQuadrantUvRect', 'CHUNK_SHOOT_TEXTURE_INDICES', 'shoot_base', 'shoot_mr', 'shoot_normal'];\n",
   );
   writeFile(
     fixture,

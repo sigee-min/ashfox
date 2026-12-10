@@ -10,6 +10,7 @@ import { compileBoulevards } from './boulevardStage';
 import { compileCaves } from './carve';
 import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
+import type { SpriteProduct } from '../sprite/contract';
 import type {
   WorldCompiledSettlement,
   WorldProduct,
@@ -17,6 +18,8 @@ import type {
   WorldStructureRef,
   WorldZ3VoxelBlock,
 } from './contract';
+import type { FloraCellId } from './flora/contract';
+import { compileWorldFloraFields } from './flora/product';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion } from './erosion';
 import { compileHydrology } from './hydrology';
@@ -394,9 +397,15 @@ interface WorldCompileInputs {
   readonly trees?: WorldTreeCatalog;
   /** Pre-compiled directory `.ashfox` prop models available to the world without reparsing. */
   readonly models?: ReadonlyMap<string, CompiledModel>;
+  readonly floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly file: string;
   readonly settings?: AshfoxSettingsOverride;
 }
+
+const defaultWorldCompileInputs = (source: WorldSourceUnit): WorldCompileInputs => ({
+  structures: new Map(),
+  file: `${source.id}.ashfox`,
+});
 
 const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs) => {
   assertWorldTreeImports(source, inputs.trees ?? {}, inputs.file);
@@ -440,10 +449,7 @@ const compileWorldLivingState = (
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
 export const compileWorld = (
   source: WorldSourceUnit,
-  inputs: WorldCompileInputs = {
-    structures: new Map(),
-    file: `${source.id}.ashfox`,
-  },
+  inputs: WorldCompileInputs = defaultWorldCompileInputs(source),
 ): WorldProduct => {
   const { macro, compiled } = compileGroundLayer(source, inputs);
   const play = compileWorldPlayLayer(
@@ -463,6 +469,7 @@ export const compileWorld = (
     id: source.id,
     source,
     ...catalogs,
+    ...compileWorldFloraFields(inputs.floraSprites),
     heightfield: play.heightfield,
     landUse: compiled.landUse,
     lakes: compiled.hydro.lakes,

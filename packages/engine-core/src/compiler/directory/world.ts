@@ -1,6 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile } from '../../project/directory/contract';
+import type { SpriteSourceUnit } from '../../project/sprite/source';
 import { inspectNativeSource } from '../../project/directory/source';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import {
@@ -22,8 +23,11 @@ import type { EvaluatedStructureResult, StructureGrid } from '../structure/contr
 import { evaluateStructureDesignGrids } from '../structure/designVariants';
 import { evaluateStructure } from '../structure/eval';
 import { describeBlockState } from '../structure/tiles/blocks';
+import type { SpriteProduct } from '../sprite/contract';
 import {
+  FLORA_CELL_IDS,
   compileWorld,
+  type FloraCellId,
   type WorldProduct,
   type WorldStructureCatalog,
   type WorldStructureDoorThreshold,
@@ -34,6 +38,7 @@ import {
 import type { WorldTreeVariant } from '../world/treeVariant';
 import { TREE_SPECIES_IDS, TREE_SPECIES_META, type TreeSpeciesId } from '../world/treeCatalog';
 import { compileWorldTreeVariant } from '../world/treeVariant';
+import { compileDirectorySprite } from './sprite';
 import { resolveStructureImportPath } from './structureCustom';
 
 const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, number, number]>> = {
@@ -60,7 +65,11 @@ const appendFloorVolumes = (
   if (fy >= 0) return;
   const rooms = op.ops.filter((c): c is Extract<typeof c, { op: 'room' }> => c.op === 'room');
   if (rooms.length === 0) {
-    vols.push({ id: op.name, min: [-hw, fy, -hd], max: [hw, Math.min(0, fy + fh), hd] });
+    vols.push({
+      id: op.name,
+      min: [-hw, fy, -hd],
+      max: [hw, Math.min(0, fy + fh), hd],
+    });
     return;
   }
   for (const child of rooms) {
@@ -114,9 +123,10 @@ const collectStructureUnits = (
   readSource: (path: string) => string | undefined,
 ): ReadonlyMap<string, StructureSourceUnit> | null => {
   const units = new Map<string, StructureSourceUnit>([[entryPath, rootUnit]]);
-  const queue: { readonly owner: string; readonly unit: StructureSourceUnit }[] = [
-    { owner: entryPath, unit: rootUnit },
-  ];
+  const queue: {
+    readonly owner: string;
+    readonly unit: StructureSourceUnit;
+  }[] = [{ owner: entryPath, unit: rootUnit }];
   while (queue.length > 0) {
     const { owner, unit } = queue.pop()!;
     for (const imp of unit.imports) {
@@ -141,7 +151,10 @@ const extractDoorThresholds = (grid: StructureGrid): readonly WorldStructureDoor
     const midX = Math.floor((op.from[0] + op.to[0]) * 0.5);
     const midZ = Math.floor((op.from[2] + op.to[2]) * 0.5);
     const [ox, , oz] = FACING_DIR[op.wall];
-    out.push({ localBlock: [midX + ox, op.from[1] - 1, midZ + oz], wall: op.wall });
+    out.push({
+      localBlock: [midX + ox, op.from[1] - 1, midZ + oz],
+      wall: op.wall,
+    });
   }
   return out;
 };
@@ -332,6 +345,30 @@ const collectStructureDependencyPaths = (
   return seen;
 };
 
+const resolveWorldFloraSprites = (
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+): {
+  readonly floraSprites: ReadonlyMap<FloraCellId, SpriteProduct>;
+  readonly paths: readonly string[];
+} => {
+  const parsed = new Map<string, SpriteSourceUnit>();
+  const floraSprites = new Map<FloraCellId, SpriteProduct>();
+  const paths: string[] = [];
+  for (const id of FLORA_CELL_IDS) {
+    const spritePath = `assets/sprites/flora/${id}.ashfox`;
+    if (!filesByPath.has(spritePath)) continue;
+    const compiled = compileDirectorySprite(filesByPath, spritePath, parsed);
+    if (!compiled.result.ok) {
+      throw new Error(
+        `Failed to compile flora sprite ${spritePath}: ${compiled.result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
+      );
+    }
+    floraSprites.set(id, compiled.result.products[0]!);
+    paths.push(...compiled.paths);
+  }
+  return { floraSprites, paths };
+};
+
 /** Parses and compiles a directory-workspace `world` entry without building GLB chunk artifacts. */
 export const prepareDirectoryWorld = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
@@ -349,14 +386,17 @@ export const prepareDirectoryWorld = (
     (path) => filesByPath.get(path)?.source,
     evaluatedGridCache ?? new Map<string, EvaluatedStructureResult>(),
   );
+  const flora = resolveWorldFloraSprites(filesByPath);
   const paths: ReadonlySet<string> = new Set([
     entryPath,
     ...collectStructureDependencyPaths(filesByPath, resolved.paths),
+    ...flora.paths,
   ]);
   const world = compileWorld(unit, {
     structures: resolved.structures,
     trees: resolved.trees,
     ...(models && models.size > 0 ? { models } : {}),
+    ...(flora.floraSprites.size > 0 ? { floraSprites: flora.floraSprites } : {}),
     file: entryPath,
     ...(settings ? { settings } : {}),
   });
