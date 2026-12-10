@@ -16,7 +16,7 @@ import { readRegularFileBounded } from './boundedRead';
 import './nodeHash';
 import { noLinks } from './paths';
 
-const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v1';
+import { CACHE_SCHEMA_VERSION, type Guard, type BlobLayout, type BinaryGuard } from './cacheSchema';
 const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
 const CACHE_KEY_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/u;
 
@@ -249,13 +249,18 @@ export const pruneDiskCache = (cache: DiskCacheContext): void => {
   }
 };
 
-export const readCacheJson = <T>(cache: DiskCacheContext, key: string): T | null => {
+export const readCacheJson = <T>(
+  cache: DiskCacheContext,
+  key: string,
+  validate: Guard<T>,
+): T | null => {
   if (!cache.enabled) return null;
   const target = cacheFilePath(cache, key, 'json');
   try {
     const file = readRegularCacheFile(target, cacheEntryLimitBytes('json'));
     if (!file) return null;
-    const value = JSON.parse(file.bytes.toString('utf8')) as T;
+    const value: unknown = JSON.parse(file.bytes.toString('utf8'));
+    if (!validate(value)) return null;
     markUsedIfStale(target, file.mtimeMs);
     recordTouch(target);
     return value;
@@ -301,24 +306,29 @@ const encodeBinaryHeader = (metaLength: number, blobs: readonly Uint8Array[]): B
 
 const decodeBinaryEnvelope = <M>(
   raw: Buffer,
+  validate: BinaryGuard<M>,
 ): { readonly meta: M; readonly blobs: readonly Uint8Array[] } | null => {
   if (raw.byteLength < 16 || !raw.subarray(0, 8).equals(BINARY_MAGIC)) return null;
   const metaLen = raw.readUInt32LE(8);
   const blobCount = raw.readUInt32LE(12);
   const headerSize = binaryHeaderSize(blobCount);
   if (raw.byteLength < headerSize + metaLen) return null;
-  const lengths: number[] = [];
-  let totalBlobs = 0;
+  const layout: BlobLayout = {
+    count: blobCount,
+    byteLength: (index) => raw.readUInt32LE(16 + index * 4),
+  };
+  let total = headerSize + metaLen;
   for (let i = 0; i < blobCount; i++) {
-    const len = raw.readUInt32LE(16 + i * 4);
-    lengths.push(len);
-    totalBlobs += len;
+    total += layout.byteLength(i);
+    if (total > raw.byteLength) return null;
   }
-  if (headerSize + metaLen + totalBlobs !== raw.byteLength) return null;
-  const meta = JSON.parse(raw.subarray(headerSize, headerSize + metaLen).toString('utf8')) as M;
+  if (total !== raw.byteLength) return null;
+  const meta: unknown = JSON.parse(raw.subarray(headerSize, headerSize + metaLen).toString('utf8'));
+  if (!validate(meta, layout)) return null;
   const blobs: Uint8Array[] = [];
   let offset = headerSize + metaLen;
-  for (const len of lengths) {
+  for (let i = 0; i < blobCount; i++) {
+    const len = layout.byteLength(i);
     blobs.push(raw.subarray(offset, offset + len));
     offset += len;
   }
@@ -328,13 +338,14 @@ const decodeBinaryEnvelope = <M>(
 export const readCacheBinary = <M>(
   cache: DiskCacheContext,
   key: string,
+  validate: BinaryGuard<M>,
 ): { readonly meta: M; readonly blobs: readonly Uint8Array[] } | null => {
   if (!cache.enabled) return null;
   const target = cacheFilePath(cache, key, 'bin');
   try {
     const file = readRegularCacheFile(target, cacheEntryLimitBytes('bin'));
     if (!file) return null;
-    const decoded = decodeBinaryEnvelope<M>(file.bytes);
+    const decoded = decodeBinaryEnvelope(file.bytes, validate);
     if (decoded) {
       markUsedIfStale(target, file.mtimeMs);
       recordTouch(target);

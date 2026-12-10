@@ -14,6 +14,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
 import { digest } from '../shared/digest';
 import { readRegularFileBounded } from './boundedRead';
+import { cacheJson } from './cacheSchema';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 import { contained, noLinks } from './paths';
 import { safeRelative } from '../shared/path';
@@ -244,7 +245,7 @@ export const resolveStdLibraryFiles = (
   const indexKey = cache ? `std-imp-${cache.fingerprint}` : '';
   const state: ImportLookupState | null = cache?.enabled
     ? {
-        disk: readCacheJson<Record<string, readonly string[]>>(cache, indexKey) ?? {},
+        disk: readCacheJson(cache, indexKey, cacheJson.stdImports) ?? {},
         nextDisk: {},
         dirty: false,
       }

@@ -5,13 +5,14 @@ import { compilePack } from '../packs/compile';
 import { defaultGlbStageTransform } from '../packs/game/glbStage';
 import type { GameGlbStageResult, GamePackOptions } from '../packs/game/contract';
 import { digest, json } from '../shared/digest';
+import {
+  CACHE_SCHEMA_VERSION,
+  validateOggEntry,
+  validateGlbStageEntry,
+  validatePackEntry,
+} from './cacheSchema';
 import { readCacheBinary, writeCacheBinary, type DiskCacheContext } from './diskCache';
 import { createVorbisEncoder, VORBIS_FINGERPRINT } from './vorbis';
-
-interface CachedGlbStageMeta {
-  readonly glbCount: number;
-  readonly sharedPaths: readonly string[];
-}
 
 interface PackArtifactWithHash extends Artifact {
   readonly sha256?: string;
@@ -45,10 +46,6 @@ const packCacheKey = (
   return `pack-${digest(json({ pack, inputs, vorbis: usesVorbis ? VORBIS_FINGERPRINT : '' }))}-${cache.fingerprint}`;
 };
 
-interface CachedPackMeta {
-  readonly files: readonly { readonly path: string; readonly sha256: string }[];
-}
-
 const wrapEncoderWithCache = (
   getEncoder: () => Promise<PackEncoder>,
   fingerprint: string,
@@ -57,12 +54,12 @@ const wrapEncoderWithCache = (
   fingerprint,
   encode: async (wav, loop?: LoopAudioMetadata) => {
     const loopTag = loop ? `-loop-${loop.startSample}-${loop.lengthSamples}` : '';
-    const oggKey = `ogg-${digest(wav)}-${fingerprint}${loopTag}`;
-    const hit = readCacheBinary<{ readonly ok: true }>(cache, oggKey);
-    if (hit && hit.blobs.length === 1) return hit.blobs[0]!;
+    const oggKey = `ogg-${digest(wav)}-${fingerprint}-${CACHE_SCHEMA_VERSION}${loopTag}`;
+    const hit = readCacheBinary(cache, oggKey, validateOggEntry);
+    if (hit) return hit.blobs[0]!;
     const encoder = await getEncoder();
     const encoded = await encoder.encode(wav, loop);
-    writeCacheBinary(cache, oggKey, { ok: true }, [encoded]);
+    writeCacheBinary(cache, oggKey, { ok: true, byteCount: encoded.byteLength }, [encoded]);
     return encoded;
   },
 });
@@ -103,14 +100,9 @@ const restoreCachedGlbStage = (
   cache: DiskCacheContext,
   key: string,
 ): GameGlbStageResult | null => {
-  const hit = readCacheBinary<CachedGlbStageMeta>(cache, key);
-  if (
-    !hit ||
-    hit.meta.glbCount !== glbIndices.length ||
-    hit.blobs.length !== glbIndices.length + hit.meta.sharedPaths.length
-  ) {
-    return null;
-  }
+  const occupied = new Set(files.map((file) => file.path.toLowerCase()));
+  const hit = readCacheBinary(cache, key, validateGlbStageEntry(glbIndices.length, occupied));
+  if (!hit) return null;
   const nextFiles = [...files];
   glbIndices.forEach((fileIdx, i) => {
     nextFiles[fileIdx] = { path: files[fileIdx]!.path, bytes: hit.blobs[i]! };
@@ -141,7 +133,11 @@ const createCachedGlbTransform =
     writeCacheBinary(
       cache,
       key,
-      { glbCount: glbIndices.length, sharedPaths: result.sharedTextures.map((s) => s.path) },
+      {
+        glbCount: glbIndices.length,
+        sharedPaths: result.sharedTextures.map((s) => s.path),
+        byteCounts: [...glbBlobs, ...sharedBlobs].map((blob) => blob.byteLength),
+      },
       [...glbBlobs, ...sharedBlobs],
     );
     return result;
@@ -159,8 +155,8 @@ export const compileNodePackWithCache = async (
   const assetsById = new Map(assets.map((a) => [a.id, a]));
   const usesVorbis = packUsesVorbis(pack, allowWavTranscode);
   const key = packCacheKey(pack, assetsById, usesVorbis, cache);
-  const cached = readCacheBinary<CachedPackMeta>(cache, key);
-  if (cached && cached.meta.files.length === cached.blobs.length) {
+  const cached = readCacheBinary(cache, key, validatePackEntry);
+  if (cached) {
     return cached.meta.files.map((entry, idx) => ({
       path: entry.path,
       bytes: cached.blobs[idx]!,
@@ -183,7 +179,13 @@ export const compileNodePackWithCache = async (
   writeCacheBinary(
     cache,
     key,
-    { files: withHashes.map((file) => ({ path: file.path, sha256: file.sha256! })) },
+    {
+      files: withHashes.map((file) => ({
+        path: file.path,
+        sha256: file.sha256!,
+        byteCount: file.bytes.byteLength,
+      })),
+    },
     withHashes.map((file) => file.bytes),
   );
   return withHashes;

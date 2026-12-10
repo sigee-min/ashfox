@@ -5,6 +5,7 @@ import {
   type SourceModularitySummary,
 } from '@ashfox/engine-core';
 import { digest } from '../shared/digest';
+import { cacheJson } from './cacheSchema';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 
 const recordSeenBlocks = (
@@ -36,7 +37,7 @@ export const checkModularityIncremental = (
 ): boolean => {
   if (!cache.enabled) return fallbackCheck();
   const indexKey = `mod-files-v3-${cache.fingerprint}`;
-  const cached = readCacheJson<Record<string, SourceModularitySummary>>(cache, indexKey) ?? {};
+  const cached = readCacheJson(cache, indexKey, cacheJson.modularityIndex) ?? {};
   const nextIndex: Record<string, SourceModularitySummary> = {};
   const seenBlocks = new Map<string, string>();
   let dirty = false;

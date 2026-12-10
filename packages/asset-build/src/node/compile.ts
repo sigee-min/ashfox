@@ -20,6 +20,7 @@ import {
   readCachedBuildEntry,
   type ResolvedBuildEntry,
 } from './bundleCache';
+import { cacheShape, cacheMetadata } from './cacheSchema';
 import {
   createDiskCache,
   pruneDiskCache,
@@ -69,6 +70,158 @@ const collectPlanWarnings = (
   ];
 };
 
+const { record, array, literal, optional, union, tuple, text, number, count, boolean } = cacheShape;
+const { position, cueSummary, diagnostics } = cacheMetadata;
+const vec3 = tuple(number, number, number);
+const suggestedFix = optional(
+  record({ target: text, field: text, delta: optional(vec3), hint: text }),
+);
+const pillar = literal('architecture', 'facade', 'interior', 'craft');
+const audit = record({
+  schemaVersion: literal(1),
+  profile: literal('structure', 'tree'),
+  threshold: number,
+  passed: boolean,
+  score: number,
+  grade: literal('fail', 'needs_work', 'pass', 'excellent'),
+  hardGates: array(
+    record({
+      id: text,
+      passed: boolean,
+      message: text,
+      targets: array(text),
+      fix: text,
+      suggestedFix,
+    }),
+  ),
+  pillars: array(
+    record({
+      id: pillar,
+      label: text,
+      score: number,
+      maxScore: number,
+      metrics: array(
+        record({
+          id: text,
+          label: text,
+          score: number,
+          maxScore: number,
+          value: number,
+          target: number,
+          detail: text,
+        }),
+      ),
+    }),
+  ),
+  topDeductions: array(
+    record({
+      metricId: text,
+      pillar: union(pillar, literal('gate')),
+      lostPoints: number,
+      summary: text,
+      targets: array(text),
+      fix: text,
+      suggestedFix,
+    }),
+  ),
+  metrics: record({
+    blockCount: count,
+    interiorCells: count,
+    walkableCells: count,
+    walkableReachRatio: number,
+    avgInteriorHeadroom: number,
+    skyLeakRate: number,
+    litInteriorRatio: number,
+    facadeReliefRatio: number,
+    openingRatio: number,
+    accessibleDoorways: count,
+    lightSources: count,
+    furnitureCount: count,
+    distinctMaterials: count,
+    shapeKinds: count,
+    prefabUses: count,
+    customAssetCount: count,
+    greedyCompressionRatio: number,
+    semanticRatio: number,
+  }),
+});
+const checkProduct = record({
+  kind: cacheShape.kind,
+  entry: record({ packageName: text, entryName: text }),
+  audit: optional(audit),
+  cueSummary: optional(cueSummary),
+  warnings: optional(diagnostics),
+});
+const validCheckProduct = (value: unknown, entry: PlannedEntry): value is NodeCheckProduct =>
+  checkProduct(value) &&
+  value.kind === entry.kind &&
+  value.entry.packageName === entry.entry.packageName &&
+  value.entry.entryName === entry.entry.entryName &&
+  (value.audit !== undefined) === (entry.kind === 'structure') &&
+  (value.cueSummary !== undefined) === (entry.kind === 'model');
+
+const hookSpan = record({ file: text, start: position, end: position });
+const hookUnit = literal(
+  'plain',
+  'second',
+  'ms',
+  'degree',
+  'texel',
+  'unit',
+  'block',
+  'hz',
+  'khz',
+  'db',
+  'lufs',
+  'st',
+  'cents',
+  'percent',
+);
+const hookFieldType = union(
+  record({ kind: literal('string', 'bool', 'vec2', 'vec3', 'asset') }),
+  record({ kind: literal('int', 'float'), min: optional(number), max: optional(number) }),
+  record({ kind: literal('union'), values: array(text) }),
+);
+const hookValue = union(
+  record({ kind: literal('string', 'ref'), value: text, span: hookSpan }),
+  record({ kind: literal('bool'), value: boolean, span: hookSpan }),
+  record({
+    kind: literal('number'),
+    value: number,
+    unit: hookUnit,
+    raw: optional(text),
+    span: hookSpan,
+  }),
+  record({ kind: literal('vec2'), value: tuple(number, number), unit: hookUnit, span: hookSpan }),
+  record({ kind: literal('vec3'), value: vec3, unit: hookUnit, span: hookSpan }),
+);
+const hookSchemaIndex = cacheShape.dictionary(
+  array(
+    record({
+      schema: record({
+        id: text,
+        namespace: text,
+        name: text,
+        exported: boolean,
+        inline: boolean,
+        targets: array(literal('anchor', 'volume', 'cue', 'meta')),
+        fields: array(
+          record({
+            name: text,
+            type: hookFieldType,
+            optional: boolean,
+            unit: optional(hookUnit),
+            defaultValue: optional(hookValue),
+            span: hookSpan,
+          }),
+        ),
+        mcBlock: optional(text),
+        span: hookSpan,
+      }),
+      signature: text,
+    }),
+  ),
+);
 const partitionCheckEntries = (entries: readonly PlannedEntry[], cache: DiskCacheContext) => {
   const results = new Map<string, NodeCheckProduct>();
   const uncachedSounds: PlannedEntry[] = [];
@@ -77,6 +230,7 @@ const partitionCheckEntries = (entries: readonly PlannedEntry[], cache: DiskCach
     const cached = readCacheJson<NodeCheckProduct>(
       cache,
       `check-${entry.closureHash}-${cache.fingerprint}`,
+      (value): value is NodeCheckProduct => validCheckProduct(value, entry),
     );
     if (cached) results.set(entrySelectorKey(entry.entry), cached);
     else if (entry.kind === 'sound') uncachedSounds.push(entry);
@@ -197,7 +351,7 @@ const resolveWorkspaceHookSchemas = (
 ): readonly HookSchemaDecl[] => {
   type SchemaIndex = Record<string, readonly HookSchemaSummary[]>;
   const indexKey = `hook-schema-${cache.fingerprint}`;
-  const cached = readCacheJson<SchemaIndex>(cache, indexKey) ?? {};
+  const cached = readCacheJson<SchemaIndex>(cache, indexKey, hookSchemaIndex) ?? {};
   const next: SchemaIndex = {};
   const summaries: HookSchemaSummary[] = [];
   let dirty = false;

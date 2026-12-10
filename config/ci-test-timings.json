@@ -411,6 +411,7 @@
       "apps/cli/tests/integration/armorequip.test.ts": 7548,
       "apps/cli/tests/integration/audit.test.ts": 31779,
       "apps/cli/tests/integration/build.test.ts": 23235,
+      "apps/cli/tests/integration/cachemetadata.test.ts": 12153,
       "apps/cli/tests/integration/capture.test.ts#cli": 37593,
       "apps/cli/tests/integration/capture.test.ts#horse": 57126,
       "apps/cli/tests/integration/capture.test.ts#horse-flipbook": 65776,

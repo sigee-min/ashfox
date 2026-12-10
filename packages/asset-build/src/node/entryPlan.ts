@@ -1,4 +1,4 @@
-import { AUDIO_POLICY, SoundError } from '@ashfox/audio-core';
+import { AUDIO_POLICY, SoundError, soundRecipeBudget } from '@ashfox/audio-core';
 import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   SPRITE_POLICY,
@@ -7,6 +7,7 @@ import {
   checkWorkspaceModularity,
   readDirectoryWorkspace,
   validateWorkspaceLayout,
+  validateAssetDeclarations,
   type DirectoryFile,
   type DirectoryWorkspace,
   type ModelDamageStateMeta,
@@ -16,6 +17,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
+import { cacheJson, cacheShape } from './cacheSchema';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 import { checkModularityIncremental } from './modCache';
 import {
@@ -64,6 +66,30 @@ const EXPORT_FORMATS_BY_KIND: Readonly<Record<AssetEntryKind, readonly string[]>
   world: ['glb'],
 };
 
+const preparedSound = cacheShape.record({
+  entryId: cacheShape.text,
+  resolvedRecipe: cacheShape.object,
+  budget: cacheShape.record({
+    eventFrames: cacheShape.count,
+    weightedFrames: cacheShape.count,
+    outputFrames: cacheShape.count,
+    variantWork: cacheShape.array(
+      cacheShape.record({ id: cacheShape.text, weightedFrames: cacheShape.count }),
+    ),
+  }),
+  soundPaths: cacheShape.array(cacheShape.text),
+  outputs: cacheShape.array(cacheShape.output),
+  previews: cacheShape.array(
+    cacheShape.record({ name: cacheShape.text, properties: cacheShape.object }),
+  ),
+});
+const validPreparedSound = (value: unknown, entryName: string): value is PreparedNodeSound => {
+  if (!preparedSound(value) || value.entryId !== entryName || value.resolvedRecipe.id !== entryName)
+    return false;
+  validateAssetDeclarations('sound', value.outputs, value.previews, entryName);
+  return json(soundRecipeBudget(value.resolvedRecipe)) === json(value.budget);
+};
+
 const prepareEntrySound = (
   entryPath: string,
   entryName: string,
@@ -72,7 +98,9 @@ const prepareEntrySound = (
   cache: DiskCacheContext,
 ): PreparedNodeSound => {
   const key = `sound-prep-${closureHash}-${cache.fingerprint}`;
-  const cached = readCacheJson<PreparedNodeSound>(cache, key);
+  const cached = readCacheJson(cache, key, (value): value is PreparedNodeSound =>
+    validPreparedSound(value, entryName),
+  );
   if (cached) return cached;
   try {
     const prepared = prepareNodeSound(filesByPath, entryPath, entryName);
@@ -302,7 +330,7 @@ const assertModularityCached = (
   cache: DiskCacheContext,
 ): void => {
   const key = `mod-${filesDigest}-${cache.fingerprint}`;
-  if (readCacheJson<{ readonly ok: true }>(cache, key)?.ok) return;
+  if (readCacheJson(cache, key, cacheShape.success)?.ok) return;
   const ok = checkModularityIncremental(
     files,
     fileHashByPath,
@@ -333,7 +361,7 @@ const resolveBuildIdentityCached = (
   cache: DiskCacheContext,
 ): { readonly sourceHash: string; readonly buildKey: string } => {
   const key = `buildid-${digest(configuration)}-${filesDigest}-${cache.fingerprint}`;
-  const hit = readCacheJson<{ readonly sourceHash: string; readonly buildKey: string }>(cache, key);
+  const hit = readCacheJson(cache, key, cacheJson.buildIdentity);
   if (hit) return hit;
   const sourceHash = `sha256:${digest(
     canonicalJsonString({

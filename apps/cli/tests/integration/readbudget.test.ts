@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { BuildFailure } from '@ashfox/asset-build';
 import { readRegularFileBounded } from '../../../../packages/asset-build/src/node/boundedRead';
+import { cacheShape } from '../../../../packages/asset-build/src/node/cacheSchema';
 import {
   createDiskCache,
   readCacheBinary,
@@ -14,12 +15,10 @@ import {
   writeCacheJson,
 } from '../../../../packages/asset-build/src/node/diskCache';
 import { resolveEffectiveStdLibraries } from '../../../../packages/asset-build/src/node/stdlib';
-
 const MAX_STD_FILES = 1024;
 const MAX_STD_BYTES = 8 * 1024 * 1024;
 const DEFAULT_MAX_CACHE_JSON_BYTES = 16 * 1024 * 1024;
 const MIB = 1024 * 1024;
-
 const withEnv = <T>(key: string, value: string | undefined, fn: () => T): T => {
   const prev = process.env[key];
   if (value === undefined) delete process.env[key];
@@ -31,7 +30,6 @@ const withEnv = <T>(key: string, value: string | undefined, fn: () => T): T => {
     else process.env[key] = prev;
   }
 };
-
 const withReportedFstatSize = <T>(reportedSize: number, fn: () => T): T => {
   const original = fs.fstatSync;
   Reflect.set(fs, 'fstatSync', (fd: number) => {
@@ -168,8 +166,7 @@ const assertFifoCacheMiss = (cacheDir: string): void => {
   assert.ifError(fifo.error);
   assert.equal(fifo.status, 0, fifo.stderr);
 
-  // Enforce a parent deadline so a blocking open cannot hang the runner; allow headroom
-  // for cold tsRegister compilation of diskCache's transitive workspace imports on CI.
+  // Parent deadline guards against blocking opens, with headroom for cold tsRegister.
   const read = spawnSync(
     process.execPath,
     [
@@ -179,12 +176,13 @@ const assertFifoCacheMiss = (cacheDir: string): void => {
       `
         const assert = require('node:assert/strict');
         const { readCacheBinary, readCacheJson } = require('./packages/asset-build/src/node/diskCache');
+        const { cacheShape } = require('./packages/asset-build/src/node/cacheSchema');
         const { readRegularFileBounded } = require('./packages/asset-build/src/node/boundedRead');
         const [directory, fifoJsonPath, fifoBinPath] = process.argv.slice(1);
         const cache = { enabled: true, directory, fingerprint: 'test' };
         const startedAt = Date.now();
-        assert.equal(readCacheJson(cache, 'fifo'), null);
-        assert.equal(readCacheBinary(cache, 'fifo'), null);
+        assert.equal(readCacheJson(cache, 'fifo', cacheShape.success), null);
+        assert.equal(readCacheBinary(cache, 'fifo', (value, blobs) => cacheShape.success(value) && blobs.count === 0), null);
         assert.equal(readRegularFileBounded(fifoJsonPath, 1024).status, 'not-file');
         assert.equal(readRegularFileBounded(fifoBinPath, 1024).status, 'not-file');
         assert.ok(Date.now() - startedAt < 2_000, 'FIFO cache reads must not block');
@@ -280,12 +278,13 @@ try {
     multiChunkOver.peakLiveBytes <= multiChunkLimit,
     `over-budget growth peak live allocation ${multiChunkOver.peakLiveBytes} exceeded ${multiChunkLimit}`,
   );
-
-  // 2. Disk cache: exact boundary admission and one-byte-over rejection for both writers/readers.
   const cacheDir = path.join(temp, 'cache');
   const cache = createDiskCache(temp, 'ashfox-readbudget-test:1', { cacheDir });
-
   const jsonPayload = { kind: 'budget-check', items: ['한글', 'β', '🚀', '\n'] };
+  const jsonShape = cacheShape.record({
+    kind: cacheShape.text,
+    items: cacheShape.array(cacheShape.text),
+  });
   const jsonText = JSON.stringify(jsonPayload);
   const jsonSize = Buffer.byteLength(jsonText, 'utf8');
   withEnv('ASHFOX_CACHE_BUDGET_MB', String(jsonSize / MIB), () =>
@@ -295,21 +294,28 @@ try {
   assert.equal(fs.readFileSync(path.join(cacheDir, 'json-boundary.json'), 'utf8'), jsonText);
 
   const jsonHit = withEnv('ASHFOX_CACHE_BUDGET_MB', String(jsonSize / MIB), () =>
-    readCacheJson<typeof jsonPayload>(cache, 'json-boundary'),
+    readCacheJson(cache, 'json-boundary', jsonShape),
   );
   assert.deepEqual(jsonHit, jsonPayload, 'largest accepted JSON cache file hits');
-
   const jsonMiss = withEnv('ASHFOX_CACHE_BUDGET_MB', String((jsonSize - 1) / MIB), () =>
-    readCacheJson<typeof jsonPayload>(cache, 'json-boundary'),
+    readCacheJson(cache, 'json-boundary', jsonShape),
   );
   assert.equal(jsonMiss, null, '1-byte over-budget JSON cache file is treated as a miss');
-
   const binMeta = { id: '메시🚀', parts: 3 };
   const binBlobs = [
     new Uint8Array(1026).fill(0x57).subarray(1, 1025),
     new Uint8Array([9, 8, 7]),
     new Uint8Array(0),
   ];
+  const binShape = cacheShape.record({ id: cacheShape.text, parts: cacheShape.count });
+  const binValidator: Parameters<typeof readCacheBinary<typeof binMeta>>[2] = (
+    value,
+    blobs,
+  ): value is typeof binMeta =>
+    binShape(value) &&
+    value.parts === blobs.count &&
+    blobs.count === 3 &&
+    [1024, 3, 0].every((length, index) => blobs.byteLength(index) === length);
   const metaText = JSON.stringify(binMeta);
   const metaSize = Buffer.byteLength(metaText, 'utf8');
   const headerSize = 28;
@@ -327,21 +333,17 @@ try {
     Buffer.compare(fs.readFileSync(path.join(cacheDir, 'bin-boundary.bin')), expectedEnvelope),
     0,
   );
-
   const binHit = withEnv('ASHFOX_CACHE_BUDGET_MB', String(binSize / MIB), () =>
-    readCacheBinary<typeof binMeta>(cache, 'bin-boundary'),
+    readCacheBinary(cache, 'bin-boundary', binValidator),
   );
   assert.ok(binHit !== null, 'largest accepted binary cache file hits');
   assert.deepEqual(binHit.meta, binMeta);
   assert.equal(binHit.blobs.length, binBlobs.length);
   binBlobs.forEach((blob, i) => assert.equal(Buffer.compare(binHit.blobs[i]!, blob), 0));
-
   const binMiss = withEnv('ASHFOX_CACHE_BUDGET_MB', String((binSize - 1) / MIB), () =>
-    readCacheBinary<typeof binMeta>(cache, 'bin-boundary'),
+    readCacheBinary(cache, 'bin-boundary', binValidator),
   );
   assert.equal(binMiss, null, '1-byte over-budget binary cache file is treated as a miss');
-
-  // Rejected writes must not even create a cache directory or allocate a binary payload.
   const rejected = { ...cache, directory: path.join(temp, 'rejected-cache') };
   withEnv('ASHFOX_CACHE_BUDGET_MB', String((jsonSize - 1) / MIB), () =>
     withMaxAllocAssert(0, () => writeCacheJson(rejected, 'json-over', jsonPayload)),
@@ -380,8 +382,6 @@ try {
     assert.equal(writes, 2);
     assert.deepEqual(fs.readdirSync(rejected.directory), [], 'partial writes leave no cache entry');
   });
-
-  // Default per-file JSON cap (16 MiB) rejects an oversized file even under the default 768 MiB budget.
   const hugeJsonPath = path.join(cacheDir, 'huge-json.json');
   const hugeFd = fs.openSync(hugeJsonPath, 'w');
   try {
@@ -390,11 +390,12 @@ try {
     fs.closeSync(hugeFd);
   }
   const hugeMiss = withEnv('ASHFOX_CACHE_BUDGET_MB', undefined, () =>
-    withMaxAllocAssert(DEFAULT_MAX_CACHE_JSON_BYTES, () => readCacheJson(cache, 'huge-json')),
+    withMaxAllocAssert(DEFAULT_MAX_CACHE_JSON_BYTES, () =>
+      readCacheJson(cache, 'huge-json', cacheShape.success),
+    ),
   );
   assert.equal(hugeMiss, null, 'oversized JSON cache file above per-file limit is a miss');
 
-  // 3. Stdlib: exact single-file byte limit, 1-byte over-budget, aggregate K>=2 limit, file-count limit.
   const stdExactWs = path.join(temp, 'std-exact');
   fs.mkdirSync(path.join(stdExactWs, 'library/std/test'), { recursive: true });
   const exactStdText = makeStdSource(MAX_STD_BYTES);
