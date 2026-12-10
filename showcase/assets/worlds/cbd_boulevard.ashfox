@@ -1,0 +1,73 @@
+ashfox 1
+// Phase 1 CBD arterial boulevard showcase: straight 640 m 8-lane modern_urban boulevard
+// with planted median, 5.5 m sidewalks, lane markings, stop bars, zebra crossings, and
+// deterministic tree-pit / furniture / frontage SSOT slots.
+world cbd_boulevard {
+  outputs = [glb];
+
+  preview boulevard_day_axis {
+    camera = perspective;
+    stage = noon;
+    position = (0, 34, -300);
+    target = (0, 24, 60);
+    fov = 60;
+    width = 960;
+    height = 600;
+  }
+  preview sidewalk_eye {
+    camera = perspective;
+    stage = noon;
+    position = (17.5, 25.8, -80);
+    target = (14, 25.2, 80);
+    fov = 64;
+    width = 960;
+    height = 600;
+  }
+  preview overview { camera = top; width = 512; height = 512; }
+
+  terrain {
+    size = 704u;
+    chunk_size = 64u;
+    streaming = true;
+    sea_level = 0;
+    ocean_floor = -18;
+    edge = landlocked;
+    seed = 5010;
+    erosion { hydraulic = 0.25; thermal = 0.30; }
+    hydrology { rivers = 0; lakes = false; }
+  }
+
+  atmosphere {
+    preset = clear_day;
+    sun_elevation = 40deg;
+    sun_azimuth = 208deg;
+    fog_color = #c6d8ea;
+    fog_density = 0.0012;
+    clouds { altitude = 220; coverage = 0.28; }
+    valley_mist { altitude = 10; density = 0.12; }
+  }
+
+  region cbd_plain {
+    landform = continent;
+    at = (0, 0);
+    radius = 340;
+    elevation = 24;
+    climate = temperate;
+    blend = 28;
+    coastal_plain = 0.96;
+    ruggedness = 0.04;
+  }
+
+  boulevard central_arterial {
+    from = (0, -320);
+    to = (0, 320);
+    lanes = 8;
+    lane_width = 3.25;
+    median = planted;
+    median_width = 3.0;
+    sidewalk_width = 5.5;
+    tree_pitch = 9.0;
+    crossings = [120, 320, 520];
+    frontage_setback = 1.5;
+  }
+}

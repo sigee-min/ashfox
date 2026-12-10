@@ -3,7 +3,6 @@ import type {
   WorldBridgeStyle,
   WorldClimate,
   WorldDistrictRole,
-  WorldLandmarkKind,
   WorldRoadSurface,
   WorldRouteKind,
   WorldSettlementPalette,
@@ -17,8 +16,10 @@ import type { StructureRole } from '../../project/structure/contract';
 import type { StructureCustomPlacement, StructureGrid } from '../structure/contract';
 import type { BlockDescriptor } from '../structure/tiles/blocks';
 import type { WorldTreeCatalog } from './treeVariant';
+import type { BoulevardSection } from './village/boulevard/contract';
 import type {
   WorldCompiledCave,
+  WorldCompiledLandmark,
   WorldCompiledZone,
   WorldLandUseMask,
   WorldLivingState,
@@ -40,6 +41,7 @@ export type {
   WorldCavePortal,
   WorldCaveSegment,
   WorldCompiledCave,
+  WorldCompiledLandmark,
   WorldCompiledZone,
   WorldLandUse,
   WorldLandUseMask,
@@ -50,6 +52,7 @@ export type {
   WorldNightLight,
   WorldPlacementBasement,
   WorldPlayableBounds,
+  WorldSightlineCheck,
   WorldStructureDoorThreshold,
   WorldStructureInteriorProp,
   WorldSubterraneanSocket,
@@ -455,21 +458,6 @@ export interface WorldScatterInstance {
   readonly biome: WorldBiomeId;
 }
 
-export interface WorldSightlineCheck {
-  readonly from: readonly [number, number, number];
-  readonly visible: boolean;
-  readonly blocker?: readonly [number, number, number];
-  readonly requiredElevationDelta?: number;
-}
-
-export interface WorldCompiledLandmark {
-  readonly name: string;
-  readonly kind: WorldLandmarkKind;
-  readonly position: readonly [number, number, number];
-  readonly peakY: number;
-  readonly sightlines: readonly WorldSightlineCheck[];
-}
-
 export interface WorldProduct {
   readonly kind: 'world';
   readonly id: string;
@@ -486,6 +474,7 @@ export interface WorldProduct {
   readonly landmarks: readonly WorldCompiledLandmark[];
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
+  readonly boulevards: readonly BoulevardSection[];
   readonly scatters: readonly WorldScatterInstance[];
   readonly zones: readonly WorldCompiledZone[];
   readonly worldState: WorldLivingState;

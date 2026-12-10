@@ -5,6 +5,7 @@ import {
   type AshfoxSettingsOverride,
 } from '../../settings';
 import { compileBiomesAndSplatmap } from './biome';
+import { compileBoulevards } from './boulevardStage';
 import { compileCaves } from './carve';
 import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
@@ -246,7 +247,15 @@ const compileSettlementAndRoadPass = (
     { ...env, cavePortalMask: cavePass.cavePortalMask },
     roadNet.roads,
   );
-  return { ...terrain, settlements, roadNet, cavePass, baseHeights: env.baseHeights };
+  const boulevards = compileBoulevards(source, env, villages.planned);
+  return {
+    ...terrain,
+    settlements,
+    roadNet,
+    cavePass,
+    boulevards,
+    baseHeights: env.baseHeights,
+  };
 };
 
 const runHydrologyStage = (
@@ -280,6 +289,33 @@ const runHydrologyStage = (
   return { hydro, floodFloor };
 };
 
+const compileLayoutCivilBlocks = (
+  source: WorldSourceUnit,
+  inputs: WorldCompileInputs,
+  macro: ReturnType<typeof generateMacroTerrain>,
+  hydro: ReturnType<typeof runHydrologyStage>['hydro'],
+  pass: ReturnType<typeof compileSettlementAndRoadPass>,
+  feat: ReturnType<typeof compileWorldFeatures>,
+) =>
+  compileWorldCivilBlocks({
+    settlements: feat.settlements,
+    structures: inputs.structures,
+    bridges: feat.bridges,
+    roads: feat.roads,
+    caves: feat.caves,
+    heights: macro.heights,
+    baseHeights: pass.baseHeights,
+    roadMask: pass.roadMask,
+    roadSurface: pass.roadSurface,
+    riverMask: hydro.riverMask,
+    waterLevel: hydro.waterLevel,
+    seaLevel: source.terrain.seaLevel,
+    cavePortalMask: feat.cavePortalMask,
+    gridSize: macro.gridSize,
+    size: source.terrain.size,
+    chunkSize: source.terrain.chunkSize,
+  });
+
 const compileTerrainLayout = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
@@ -310,26 +346,10 @@ const compileTerrainLayout = (
     pass.roadMask,
     inputs.trees ?? {},
   );
-  const civil = compileWorldCivilBlocks({
-    settlements: feat.settlements,
-    structures: inputs.structures,
-    bridges: feat.bridges,
-    roads: feat.roads,
-    caves: feat.caves,
-    heights,
-    baseHeights: pass.baseHeights,
-    roadMask: pass.roadMask,
-    roadSurface: pass.roadSurface,
-    riverMask: hydro.riverMask,
-    waterLevel: hydro.waterLevel,
-    seaLevel: source.terrain.seaLevel,
-    cavePortalMask: feat.cavePortalMask,
-    gridSize,
-    size,
-    chunkSize: source.terrain.chunkSize,
-  });
+  const civil = compileLayoutCivilBlocks(source, inputs, macro, hydro, pass, feat);
   return {
     settlements: feat.settlements,
+    boulevards: pass.boulevards,
     hydro,
     roadMask: pass.roadMask,
     roadSurface: pass.roadSurface,
@@ -385,6 +405,29 @@ const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs)
   return { macro, compiled };
 };
 
+const compileWorldLivingState = (
+  source: WorldSourceUnit,
+  macro: ReturnType<typeof generateMacroTerrain>,
+  compiled: ReturnType<typeof compileTerrainLayout>,
+  play: ReturnType<typeof compileWorldPlayLayer>,
+  structures: Record<string, WorldStructureRef> | undefined,
+) =>
+  compileLivingWorldState(
+    source,
+    macro.climates,
+    compiled.settlements,
+    compiled.feat.pois,
+    compiled.feat.landmarks,
+    compiled.feat.caves,
+    structures,
+    {
+      heightfield: play.heightfield,
+      settlements: compiled.settlements,
+      bridges: compiled.feat.bridges,
+      civilBlocks: compiled.civil.civilBlocks,
+    },
+  );
+
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
 export const compileWorld = (
   source: WorldSourceUnit,
@@ -423,25 +466,12 @@ export const compileWorld = (
     landmarks: compiled.feat.landmarks,
     settlements: compiled.settlements,
     roads: compiled.feat.roads,
+    boulevards: compiled.boulevards,
     scatters: compiled.scatters,
     zones: play.zones,
     civilBlocks: compiled.civil.civilBlocks,
     z3Civil: compiled.civil.z3Civil,
-    worldState: compileLivingWorldState(
-      source,
-      macro.climates,
-      compiled.settlements,
-      compiled.feat.pois,
-      compiled.feat.landmarks,
-      compiled.feat.caves,
-      structures,
-      {
-        heightfield: play.heightfield,
-        settlements: compiled.settlements,
-        bridges: compiled.feat.bridges,
-        civilBlocks: compiled.civil.civilBlocks,
-      },
-    ),
+    worldState: compileWorldLivingState(source, macro, compiled, play, structures),
     navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,
   };

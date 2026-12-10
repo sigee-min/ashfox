@@ -14,7 +14,7 @@ import { buildingRoleProfile } from './roles';
 export const STONE_SURFACE = surfaceIndexOf('stone');
 export const COBBLE_SURFACE = surfaceIndexOf('cobble');
 export const GRAVEL_SURFACE = surfaceIndexOf('gravel');
-const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
+export const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
 const CONCRETE_SURFACE = surfaceIndexOf('concrete');
 
 const isUrbanSurface = (surface: number): boolean =>

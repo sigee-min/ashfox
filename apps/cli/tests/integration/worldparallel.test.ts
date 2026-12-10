@@ -322,6 +322,7 @@ const runTests = async (): Promise<void> => {
         : structuredClone(buffer);
     const restored = unpackWorldFromBuffer(`land-use-roundtrip-${shared}`, received, layout);
     assert.deepEqual(restored.landUse, sealed.landUse);
+    assert.deepEqual(restored.boulevards, sealed.boulevards);
     assert.equal(restored.landUse.cells.buffer, received, 'mask is a view over the packed bytes');
     const structures = Object.entries(restored.structures ?? {});
     assert.equal(structures.length, 2);

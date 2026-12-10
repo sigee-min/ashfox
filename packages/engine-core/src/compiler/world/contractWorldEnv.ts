@@ -6,6 +6,7 @@ import type {
   WorldChamberPillars,
   WorldClimate,
   WorldEncounterSpec,
+  WorldLandmarkKind,
   WorldRoadSurface,
   WorldZoneBounds,
 } from '../../project/world/contract';
@@ -304,4 +305,19 @@ export interface WorldZ3CivilBlocks {
   readonly terraceWalls: readonly WorldZ3BlockColumn[];
   readonly stairs: readonly WorldZ3VoxelStep[];
   readonly roadShoulders: readonly WorldZ3BlockColumn[];
+}
+
+export interface WorldSightlineCheck {
+  readonly from: readonly [number, number, number];
+  readonly visible: boolean;
+  readonly blocker?: readonly [number, number, number];
+  readonly requiredElevationDelta?: number;
+}
+
+export interface WorldCompiledLandmark {
+  readonly name: string;
+  readonly kind: WorldLandmarkKind;
+  readonly position: readonly [number, number, number];
+  readonly peakY: number;
+  readonly sightlines: readonly WorldSightlineCheck[];
 }
