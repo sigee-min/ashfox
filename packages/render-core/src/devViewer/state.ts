@@ -23,7 +23,7 @@ const beginLoadGeneration = (ctx: ViewerContext): number => {
   return ctx.loadToken;
 };
 
-/** Invalidates in-flight loads and disposes all active scene, highlight, and lighting GPU resources. */
+/** Invalidates in-flight loads and releases the committed preview's resources. */
 export const disposeDevViewer = (ctx: ViewerContext): void => {
   ctx.disposed = true;
   ctx.loadToken += 1;

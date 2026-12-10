@@ -15,7 +15,7 @@ import {
 import type { DevInspectRef, DevViewerState, ViewerContext } from './contract';
 import { el, renderInspectSelection } from './dom';
 import { clearSelectionHighlight, frameOrbitToRoot, resizeViewport } from './orbit';
-import { attachVfxPlayback, mountClipPlayback, mountSoundPreviews } from './playback';
+import { attachVfxPlayback, createSoundPreviews, mountClipPlayback } from './playback';
 
 export interface SceneMountLoaders {
   readonly loadModel: typeof loadModelGlbScene;
@@ -77,7 +77,7 @@ const setupSceneLighting = (
   };
 };
 
-/** Disposes the currently committed scene's highlight, content, lighting, inspect, and playback state. */
+/** Disposes the committed preview and resets its scene and overlay controls. */
 export const disposeActiveScene = (ctx: ViewerContext): void => {
   clearSelectionHighlight(ctx);
   ctx.disposeActive();
@@ -86,6 +86,8 @@ export const disposeActiveScene = (ctx: ViewerContext): void => {
   ctx.disposeSceneLighting = () => {};
   ctx.tick = null;
   ctx.dom.playback.replaceChildren();
+  ctx.dom.preview2d.replaceChildren();
+  ctx.dom.preview2d.style.display = 'none';
   ctx.selectable = [];
   ctx.activeRefs = [];
   renderInspectSelection(ctx.dom, null);
@@ -109,10 +111,10 @@ const commitScene = (
 /** Mount a 2D sprite/world PNG or the playable sound variants in the overlay container. */
 export const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void => {
   const scene = new THREE.Scene();
+  const soundPreview = !state.png && state.sounds ? createSoundPreviews(state.sounds) : null;
   const disposeLighting = setupSceneLighting(scene, ctx.environmentTarget);
-  commitScene(ctx, scene, disposeLighting, () => {}, state.inspectRefs);
+  commitScene(ctx, scene, disposeLighting, soundPreview?.dispose ?? (() => {}), state.inspectRefs);
   ctx.dom.preview2d.style.display = 'flex';
-  ctx.dom.preview2d.replaceChildren();
   if (state.png) {
     const img = el('img', undefined, {
       width: '256px',
@@ -122,8 +124,8 @@ export const mount2dContent = (ctx: ViewerContext, state: DevViewerState): void 
     img.src = `data:image/png;base64,${state.png}`;
     img.onclick = () => renderInspectSelection(ctx.dom, ctx.activeRefs[0] ?? null);
     ctx.dom.preview2d.appendChild(img);
-  } else if (state.sounds) {
-    mountSoundPreviews(ctx, state.sounds);
+  } else if (soundPreview) {
+    ctx.dom.preview2d.appendChild(soundPreview.element);
   }
   resizeViewport(ctx);
 };
@@ -149,7 +151,6 @@ export const mountVfxContent = async (
     if (o instanceof THREE.Mesh) selectable.push(o);
   });
   commitScene(ctx, scene, disposeLighting, () => group.dispose(), inspectRefs);
-  ctx.dom.preview2d.style.display = 'none';
   ctx.selectable = selectable;
   attachVfxPlayback(ctx, vfx, group);
   frameOrbitToRoot(group.root, ctx.orbit);
@@ -193,7 +194,6 @@ export const mountModelContent = async (
     },
     inspectRefs,
   );
-  ctx.dom.preview2d.style.display = 'none';
   ctx.selectable = [...model.selectable];
   mountClipPlayback(ctx, doc, model);
   frameOrbitToRoot(model.root, ctx.orbit);
@@ -231,7 +231,6 @@ export const mountStructureContent = async (
     },
     inspectRefs,
   );
-  ctx.dom.preview2d.style.display = 'none';
   ctx.selectable = selectable;
   frameOrbitToRoot(handle.root, ctx.orbit);
   resizeViewport(ctx);

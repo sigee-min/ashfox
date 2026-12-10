@@ -64,11 +64,10 @@ export const attachVfxPlayback = (
     handle.poseAt(timelineSeconds(seconds - origin, vfx.durationSeconds, vfx.loop === 'loop'));
 };
 
-/** Renders each sound variant as its capture waveform plus a playable WAV element. */
-export const mountSoundPreviews = (
-  ctx: ViewerContext,
+/** Builds the sound overlay and a disposer for the media it owns. */
+export const createSoundPreviews = (
   sounds: readonly DevSoundPreview[],
-): void => {
+): { readonly element: HTMLDivElement; readonly dispose: () => void } => {
   const list = el('div', undefined, {
     display: 'flex',
     flexDirection: 'column',
@@ -76,12 +75,23 @@ export const mountSoundPreviews = (
     alignItems: 'center',
     width: '90%',
   });
+  const media: HTMLAudioElement[] = [];
   for (const sound of sounds) {
     const canvas = renderWaveCanvas(sound.wave);
     const audio = el('audio');
     audio.controls = true;
     audio.src = `data:audio/wav;base64,${sound.wav}`;
     list.append(el('div', sound.label), canvas, audio);
+    media.push(audio);
   }
-  ctx.dom.preview2d.appendChild(list);
+  return {
+    element: list,
+    dispose: () => {
+      for (const audio of media) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
+    },
+  };
 };

@@ -74,3 +74,6 @@ are rejected; use the current sound syntax reference.
 statistics and playback intent. A standalone loop WAV requires the consumer to
 enable full-buffer looping; `game_assets` WAV manifests preserve that intent.
 Loop OGG and Minecraft delivery fail explicitly. One-shot OGG remains supported.
+
+Use `ashfox dev` to listen to sound variants. Playback stops when another
+preview finishes loading or when the viewer closes.
