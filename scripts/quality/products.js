@@ -360,8 +360,17 @@ const runGlbGate = async (artifacts, shard) => {
   return true;
 };
 
-const runDeterminism = async (build, engine, pass1, fullDeterminism) => {
-  const pass2 = await collectAllDomains(build, engine, { subset: !fullDeterminism, noCache: true });
+/** Runs `work` and logs its wall time, so CI logs show where oracle time goes. */
+const timed = async (label, work) => {
+  const started = Date.now();
+  const result = await work();
+  console.log(
+    `ashfox product oracle: ${label} took ${((Date.now() - started) / 1000).toFixed(1)} s`,
+  );
+  return result;
+};
+
+const runDeterminism = (pass1, pass2, fullDeterminism) => {
   const expArtifacts = new Map(pass1.artifacts.map((a) => [a.path, a.bytes]));
   const actArtifacts = new Map(pass2.artifacts.map((a) => [a.path, a.bytes]));
   const allDiffs = [];
@@ -393,15 +402,28 @@ const main = async () => {
   const engine = require('@ashfox/engine-core');
   await engine.waitForMeshoptEncoder();
   const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
-  const pass1 = await collectAllDomains(build, engine, { noCache: forceNoCache });
-  if (options.glb && !(await runGlbGate(pass1.artifacts, options.glbShard))) {
+  // Pass 2 never reads pass 1 (it compiles without the disk cache), so both passes run at
+  // once and the comparison waits for both.
+  const pass2 = options.determinism
+    ? timed('pass 2 (no cache)', () =>
+        collectAllDomains(build, engine, {
+          subset: !options.fullDeterminism,
+          noCache: true,
+        }),
+      )
+    : null;
+  pass2?.catch(() => {});
+  const pass1 = await timed('pass 1', () =>
+    collectAllDomains(build, engine, { noCache: forceNoCache }),
+  );
+  if (
+    options.glb &&
+    !(await timed('glTF validator gate', () => runGlbGate(pass1.artifacts, options.glbShard)))
+  ) {
     process.exitCode = 1;
     return;
   }
-  if (
-    options.determinism &&
-    !(await runDeterminism(build, engine, pass1, options.fullDeterminism))
-  ) {
+  if (pass2 && !runDeterminism(pass1, await pass2, options.fullDeterminism)) {
     process.exitCode = 1;
   }
 };
