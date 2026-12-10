@@ -21,6 +21,7 @@ import {
   formatModuleListText,
   formatNamespacesText,
   formatSearchResultsText,
+  toModuleDetail,
   toModuleSummary,
   toSearchMatchSummary,
   type LibraryModuleSummary,
@@ -240,7 +241,7 @@ const executeList = (
     entries,
     cleanPrefix,
   ).map((descriptor) => {
-    const source = entries.get(descriptor.specifier) ?? '';
+    const source = entries.get(descriptor.specifier)!;
     return toModuleSummary(describeVirtualModule(descriptor.specifier, source));
   });
   if (json) {
@@ -261,12 +262,7 @@ const executeShow = (namespace: string, desc: VirtualModuleDescription, json: bo
     process.stdout.write(
       formatCliResult('library', true, {
         namespace,
-        ...toModuleSummary(desc),
-        logicalPath: desc.logicalPath,
-        imports: desc.imports,
-        detailedExports: desc.exports,
-        detailedParams: desc.params,
-        source: desc.source,
+        ...toModuleDetail(desc),
       }),
     );
     return;

@@ -4,7 +4,11 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { loadBundledStdLibrary } from '@ashfox/asset-build';
-import { listVirtualLibraries, searchVirtualLibraries } from '@ashfox/engine-core';
+import {
+  describeVirtualModule,
+  listVirtualLibraries,
+  searchVirtualLibraries,
+} from '@ashfox/engine-core';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
@@ -14,38 +18,41 @@ const runCli = (args: string[]) =>
     cwd: root,
     encoding: 'utf8',
     timeout: 60000,
+    maxBuffer: 16 * 1024 * 1024,
   });
 
-interface SearchEnvelope {
+interface LibraryEnvelope<Result> {
   readonly format: string;
   readonly version: number;
   readonly command: string;
   readonly ok: boolean;
   readonly diagnostics: readonly { readonly code: string; readonly message: string }[];
-  readonly result: {
-    readonly namespace: string | null;
-    readonly query: string;
-    readonly domain: string | null;
-    readonly kind: string | null;
-    readonly limit: number;
-    readonly totalMatches: number;
-    readonly matches: readonly {
-      readonly module: string;
-      readonly specifier: string;
-      readonly namespace: string;
-      readonly domain: string;
-      readonly score: number;
-      readonly exports: readonly string[];
-      readonly matchedExports: readonly string[];
-      readonly matchedKeywords: readonly string[];
-    }[];
-  } | null;
+  readonly result: Result | null;
 }
 
-const searchJson = (args: string[]): SearchEnvelope => {
+interface SearchResult {
+  readonly namespace: string | null;
+  readonly query: string;
+  readonly domain: string | null;
+  readonly kind: string | null;
+  readonly limit: number;
+  readonly totalMatches: number;
+  readonly matches: readonly {
+    readonly module: string;
+    readonly specifier: string;
+    readonly namespace: string;
+    readonly domain: string;
+    readonly score: number;
+    readonly exports: readonly string[];
+    readonly matchedExports: readonly string[];
+    readonly matchedKeywords: readonly string[];
+  }[];
+}
+
+const libraryJson = <Result>(args: string[]): LibraryEnvelope<Result> => {
   const res = runCli(['library', ...args, '--json']);
   assert.equal(res.status, 0, `CLI failed (${args.join(' ')}): ${res.stdout}${res.stderr}`);
-  const parsed = JSON.parse(res.stdout) as SearchEnvelope;
+  const parsed = JSON.parse(res.stdout) as LibraryEnvelope<Result>;
   assert.equal(parsed.format, 'ashfox-cli-result');
   assert.equal(parsed.version, 1);
   assert.equal(parsed.command, 'library');
@@ -53,6 +60,8 @@ const searchJson = (args: string[]): SearchEnvelope => {
   assert.ok(parsed.result !== null);
   return parsed;
 };
+
+const searchJson = (args: string[]) => libraryJson<SearchResult>(args);
 
 // 1. CLI search contract: with [ns] and without [ns], text output, and filters.
 const withNs = searchJson([
@@ -122,6 +131,106 @@ for (const desc of descriptors) {
     `Expected top-3 recall for "${desc.id.replace(/[/_]/gu, ' ')}" to include ${desc.specifier}`,
   );
 }
+
+// The site consumes the catalog's detailed exports/params, imports, paths and source.
+// Compare the complete released records against the engine description, including key order.
+const assertProjection = (actual: object, expected: object): void => {
+  assert.deepEqual(actual, expected);
+  assert.deepEqual(Object.keys(actual), Object.keys(expected));
+};
+
+type ModuleRecord = { readonly specifier: string };
+
+const testModuleProjection = (
+  id: string,
+  listed: readonly ModuleRecord[],
+  catalog: readonly ModuleRecord[],
+): void => {
+  const specifier = `std/${id}`;
+  const desc = describeVirtualModule(specifier, bundled.get(specifier)!);
+  const summary = {
+    module: id,
+    specifier,
+    domain: desc.domain,
+    category: desc.category,
+    unitId: desc.unitId,
+    exports: desc.exports.map((item) => item.name),
+    params: desc.params.map((item) => item.name),
+  };
+  const detail = {
+    ...summary,
+    logicalPath: desc.logicalPath,
+    imports: desc.imports,
+    detailedExports: desc.exports,
+    detailedParams: desc.params,
+  };
+  assertProjection(
+    listed.find((module) => module.specifier === specifier)!,
+    summary,
+  );
+  assertProjection(
+    catalog.find((module) => module.specifier === specifier)!,
+    {
+      ...detail,
+      usedBy: [],
+      source: desc.source,
+    },
+  );
+  // Show accepts equivalent module spellings without altering the projected identity.
+  const show = libraryJson<object>(['std', 'show', `/${id}.ashfox`]).result!;
+  assertProjection(show, { namespace: 'std', ...detail, source: desc.source });
+
+  const match = searchVirtualLibraries(bundled, id, { namespace: 'std', limit: 1 })[0]!;
+  assert.equal(match.specifier, specifier);
+  const search = searchJson(['std', 'search', id, '--limit', '1']).result!.matches;
+  assert.equal(search.length, 1);
+  assertProjection(search[0]!, {
+    module: summary.module,
+    specifier,
+    namespace: 'std',
+    domain: summary.domain,
+    category: summary.category,
+    unitId: summary.unitId,
+    score: match.score,
+    exports: summary.exports,
+    params: summary.params,
+    matchedExports: match.matchedExports,
+    matchedKeywords: match.matchedKeywords,
+  });
+};
+
+const testSharedModuleProjections = (): void => {
+  const list = libraryJson<{ modules: readonly ModuleRecord[] }>(['std', 'list']).result!;
+  const catalog = libraryJson<{ modules: readonly ModuleRecord[] }>(['std', 'catalog']).result!;
+  assert.deepEqual(
+    list.modules.map((module) => module.specifier),
+    descriptors.map((desc) => desc.specifier),
+  );
+  assert.deepEqual(
+    catalog.modules.map((module) => module.specifier),
+    descriptors.map((desc) => desc.specifier),
+  );
+
+  // Nested path with imports and export targets, plus a distinct domain with params.
+  for (const id of ['model/motion/humanoid/onehand_melee', 'sound/ui/chime']) {
+    testModuleProjection(id, list.modules, catalog.modules);
+  }
+};
+
+testSharedModuleProjections();
+
+const missingModule = 'zzzz_nonexistent_xyzzy';
+assert.deepEqual(
+  libraryJson<{ modules: readonly object[] }>(['std', 'list', missingModule]).result!.modules,
+  [],
+);
+assert.deepEqual(searchJson(['std', 'search', missingModule]).result!.matches, []);
+const missingShow = runCli(['library', 'std', 'show', missingModule, '--json']);
+assert.equal(missingShow.status, 2);
+const missingReport = JSON.parse(missingShow.stdout) as LibraryEnvelope<object>;
+assert.equal(missingReport.ok, false);
+assert.equal(missingReport.result, null);
+assert.equal(missingReport.diagnostics[0]?.code, 'library.unknown-module');
 
 // 3. Assert >= 24 multi-genre IP-neutral agent discovery prompts achieve top-3 recall. The CLI
 // contract is covered above; recall runs in-process through the same search the CLI calls.
