@@ -1,10 +1,10 @@
 ashfox 1
 sprite poppy {
   import "std/sprite/tile/flora" as flora;
-  profile = decal;
+  profile = item;
   canvas = (64px, 64px);
   capsule stem {
-    from = (32px, 60px); to = (32px, 32px);
+    from = (32px, 64px); to = (32px, 32px);
     radius = 2.6px; r2 = 2px;
     material = flora.flower_stem;
     shade { form = cylinder; light = top_left; contrast = 2; }

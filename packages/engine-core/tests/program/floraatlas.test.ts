@@ -24,6 +24,16 @@ const decodePngRgba = (png: Uint8Array): DecodedPng => {
   return dec;
 };
 
+const assertBytesEqual = (actual: Uint8Array, expected: Uint8Array, message: string): void => {
+  if (Buffer.compare(actual, expected) === 0) return;
+  const limit = Math.min(actual.length, expected.length);
+  let firstDiff = 0;
+  while (firstDiff < limit && actual[firstDiff] === expected[firstDiff]) firstDiff += 1;
+  assert.fail(
+    `${message} (actual=${actual.length}B, expected=${expected.length}B, firstDiff=${firstDiff})`,
+  );
+};
+
 const verifyAtlasCoverage = (floraImg: DecodedPng): void => {
   assert.equal(floraImg.width, FLORA_ATLAS_PX);
   assert.equal(floraImg.height, FLORA_ATLAS_PX);
@@ -83,12 +93,12 @@ const verifyShowcaseSpritesMatchDefaults = (defaultAtlas: Uint8Array): void => {
   }
   const atlasFromFilesA = buildFloraAtlasPng(compiledFlora);
   const atlasFromFilesB = buildFloraAtlasPng(compiledFlora);
-  assert.deepEqual(
+  assertBytesEqual(
     atlasFromFilesA,
     atlasFromFilesB,
     'flora atlas is byte-identical across compiles',
   );
-  assert.deepEqual(
+  assertBytesEqual(
     atlasFromFilesA,
     defaultAtlas,
     'showcase flora sprites match default compiled flora_base.png byte-for-byte',

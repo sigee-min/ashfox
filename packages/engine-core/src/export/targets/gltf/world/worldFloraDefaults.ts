@@ -35,7 +35,7 @@ module flora {
 `;
 
 const wrapSprite = (id: FloraCellId, body: string): string =>
-  `ashfox 1\nsprite ${id} {\n  import "std/sprite/tile/flora" as flora;\n  profile = decal;\n  canvas = (64px, 64px);\n${body}\n}\n`;
+  `ashfox 1\nsprite ${id} {\n  import "std/sprite/tile/flora" as flora;\n  profile = ${id === 'poppy' ? 'item' : 'decal'};\n  canvas = (64px, 64px);\n${body}\n}\n`;
 
 const blade = (
   n: string,
