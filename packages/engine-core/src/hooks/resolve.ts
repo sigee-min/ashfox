@@ -3,8 +3,11 @@ import { compareText } from '@ashfox/internal-contracts';
 import { nodeOrigin, type SceneNode } from '../model/scene';
 import {
   HOOKS_DOCUMENT_SCHEMA_VERSION,
+  type HookAstValue,
   type HookBoneTransform,
   type HookDiagnostic,
+  type HookFieldType,
+  type HookSchemaDecl,
   type HooksDocument,
   type HookSourceUnit,
   type HookTransformContext,
@@ -27,6 +30,131 @@ export interface CompiledWorkspaceHooksResult {
   readonly usedAliasesByFile: ReadonlyMap<string, ReadonlySet<string>>;
   readonly diagnostics: readonly HookDiagnostic[];
 }
+
+/** Source-owned, validated declaration and its span-independent contract identity. */
+export interface HookSchemaSummary {
+  readonly schema: HookSchemaDecl;
+  readonly signature: string;
+}
+
+type HookSchemaResult<T> =
+  | { readonly ok: true; readonly schemas: readonly T[] }
+  | { readonly ok: false; readonly diagnostics: readonly HookDiagnostic[] };
+
+const stripAstValueSpan = (value: HookAstValue) => {
+  switch (value.kind) {
+    case 'string':
+    case 'bool':
+    case 'ref':
+      return { kind: value.kind, value: value.value };
+    case 'number':
+    case 'vec2':
+    case 'vec3':
+      return { kind: value.kind, value: value.value, unit: value.unit };
+  }
+};
+
+const canonicalFieldType = (type: HookFieldType) => {
+  switch (type.kind) {
+    case 'int':
+    case 'float':
+      return { kind: type.kind, min: type.min ?? null, max: type.max ?? null };
+    case 'union':
+      return { kind: type.kind, values: [...type.values] };
+    default:
+      return { kind: type.kind };
+  }
+};
+
+const canonicalSchemaSignature = (schema: HookSchemaDecl): string =>
+  JSON.stringify({
+    id: schema.id,
+    namespace: schema.namespace,
+    name: schema.name,
+    exported: schema.exported,
+    inline: schema.inline,
+    targets: [...schema.targets].sort(compareText),
+    mcBlock: schema.mcBlock ?? null,
+    fields: [...schema.fields]
+      .sort((a, b) => compareText(a.name, b.name))
+      .map((field) => ({
+        name: field.name,
+        type: canonicalFieldType(field.type),
+        optional: field.optional,
+        unit: field.unit ?? null,
+        defaultValue: field.defaultValue ? stripAstValueSpan(field.defaultValue) : null,
+      })),
+  });
+
+/**
+ * Validate the source-owned schema declarations independently of entry-specific hook instances.
+ * Each schema belongs to one file, even when that file is imported by multiple entries.
+ */
+export const summarizeHookSchemas = (
+  file: WorkspaceHookFile,
+): HookSchemaResult<HookSchemaSummary> => {
+  const parsed = parseHooksSource(file.source, file.path, { allowHostStatements: true });
+  if (!parsed.ok) return { ok: false, diagnostics: parsed.diagnostics };
+  if (parsed.unit.schemas.length === 0) return { ok: true, schemas: [] };
+  const validated = validateHooksUnit({
+    ...parsed.unit,
+    anchors: [],
+    volumes: [],
+    cues: [],
+    meta: [],
+    zones: [],
+    mcBlocks: [],
+  });
+  if (!validated.ok) return { ok: false, diagnostics: validated.diagnostics };
+  return {
+    ok: true,
+    schemas: validated.document.schemas.map((schema) => ({
+      schema,
+      signature: canonicalSchemaSignature(schema),
+    })),
+  };
+};
+
+const schemaConflict = (
+  first: HookSchemaDecl,
+  second: HookSchemaDecl,
+): readonly HookDiagnostic[] => {
+  const message = `Conflicting workspace hook schema "${first.id}" declared in "${first.span.file}" and "${second.span.file}".`;
+  const hint =
+    'Rename one module or schema, or align both schema declarations so every emitted workspace hook schema ID has one canonical contract.';
+  return [first, second].map((schema) => ({
+    severity: 'error',
+    code: 'hooks.schema.conflict',
+    file: schema.span.file,
+    message,
+    hint,
+    line: schema.span.start.line,
+    column: schema.span.start.column,
+    token: schema.id,
+    span: schema.span,
+  }));
+};
+
+/** Merge source summaries in canonical path order, rejecting conflicting definitions. */
+export const collectWorkspaceHookSchemas = (
+  summaries: readonly HookSchemaSummary[],
+): HookSchemaResult<HookSchemaDecl> => {
+  const ordered = [...summaries].sort((a, b) =>
+    compareText(a.schema.span.file, b.schema.span.file),
+  );
+  const schemas = new Map<string, HookSchemaSummary>();
+  for (const next of ordered) {
+    const existing = schemas.get(next.schema.id);
+    if (!existing) schemas.set(next.schema.id, next);
+    else if (existing.signature !== next.signature) {
+      return { ok: false, diagnostics: schemaConflict(existing.schema, next.schema) };
+    }
+  }
+  return {
+    ok: true,
+    schemas: [...schemas.values()].map((r) => r.schema).sort((a, b) => compareText(a.id, b.id)),
+  };
+};
 
 const resolveRelativeHookPath = (ownerPath: string, specifier: string): string => {
   const dir = ownerPath.includes('/') ? ownerPath.slice(0, ownerPath.lastIndexOf('/')) : '';
