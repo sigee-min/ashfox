@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -264,24 +265,133 @@ const verifyFailureBoundary = (root: string): void => {
   }
 };
 
+const verifyIncludedChange = (root: string, change: 'identity' | 'final'): void => {
+  const input = writeWorkspace(root, ['assets/**/*.ashfox', Z]);
+  const target = path.join(root, Z);
+  const expected = fs.statSync(target);
+  const originalFstat = fs.fstatSync;
+  let descriptorStats = 0;
+  const stat = mock.method(fs, 'fstatSync', (fd: number) => {
+    const actual = originalFstat(fd);
+    if (actual.dev !== expected.dev || actual.ino !== expected.ino) return actual;
+    descriptorStats++;
+    // Keep pathname metadata unchanged while simulating a different opened
+    // identity or a mutation between the first and final descriptor stats.
+    if (change === 'identity') return Object.assign(actual, { ino: actual.ino + 1 });
+    if (descriptorStats === 2) return Object.assign(actual, { mtimeMs: actual.mtimeMs + 1 });
+    return actual;
+  });
+  const trace = traceStdIO(root);
+  try {
+    assert.throws(() => readSnapshot(input), { code: 'source.changed', message: target });
+    trace.assertCalls(['library/std', 'library/std/probe'], [A, Z]);
+    assert.equal(descriptorStats, 2);
+  } finally {
+    trace.restore();
+    stat.mock.restore();
+  }
+};
+
+const verifyDiskReadAndPlan = (root: string): void => {
+  const input = writeWorkspace(root, ['assets/**/*.ashfox', Z]);
+  writeSource(root, B, bSource);
+  writeSource(root, 'package.json', '{}');
+  const libraryRoot = path.join(root, 'library/std');
+  const originalStat = fs.statSync;
+  // In the isolated child, hide the source checkout's bundled root to exercise
+  // the actual disk fallback to cwd, where the workspace is also the repository.
+  const stat = mock.method(fs, 'statSync', (target: fs.PathLike, options?: fs.StatOptions) => {
+    if (
+      typeof target === 'string' &&
+      target.endsWith(path.sep + 'library' + path.sep + 'std') &&
+      target !== libraryRoot
+    ) {
+      throw Object.assign(new Error('Not the fixture repository'), { code: 'ENOENT' });
+    }
+    return originalStat(target, options);
+  });
+  const trace = traceStdIO(root);
+  const allOpened = [...opened, B].sort();
+  const expected = [expectedFiles[0], expectedFiles[3], expectedFiles[1], expectedFiles[2]];
+  const cache: DiskCacheContext = {
+    enabled: true,
+    directory: path.join(root, '.ashfox-cache'),
+    fingerprint: 'std-disk',
+  };
+  try {
+    assert.equal(globalThis.ASHFOX_STD_LIBRARY, undefined);
+    const cold = readSnapshot(input);
+    trace.assertCalls(directories, allOpened);
+    assert.ok(
+      stat.mock.calls.some((call) => call.arguments[0] === path.join(root, 'package.json')),
+    );
+    assert.deepEqual(cold.files, expected);
+    assert.deepEqual(readSnapshot(input), cold);
+    trace.assertCalls(directories, allOpened);
+    const plan = planWorkspaceExecution(cold, cache);
+    assert.deepEqual(plan.files, expected);
+    trace.assertCalls([], []);
+    assert.deepEqual(planWorkspaceExecution(cold, cache), plan);
+    trace.assertCalls([], []);
+
+    // The workspace map, not a stale cached copy of the same directory, owns deletions.
+    fs.unlinkSync(path.join(root, B));
+    const fresh = readSnapshot(input);
+    trace.assertCalls(directories, opened);
+    assert.deepEqual(
+      fresh.files,
+      expected.filter((file) => file.path !== B),
+    );
+    assert.notEqual(fresh.hash, cold.hash);
+    assert.deepEqual(planWorkspaceExecution(cold, cache), plan);
+    trace.assertCalls([], []);
+  } finally {
+    trace.restore();
+    stat.mock.restore();
+  }
+};
+
+const verifyDiskInChild = (root: string): void => {
+  fs.mkdirSync(root);
+  const result = spawnSync(
+    process.execPath,
+    [
+      '-r',
+      path.resolve(__dirname, '../../../../scripts/tests/tsRegister.js'),
+      __filename,
+      '--disk-stdlib',
+    ],
+    { cwd: root, encoding: 'utf8', timeout: 45_000 },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+};
+
 const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-std-overrides-')));
 const original = globalThis.ASHFOX_STD_LIBRARY;
 try {
-  globalThis.ASHFOX_STD_LIBRARY = bundled;
-  verifyReadAndPlan(path.join(temp, 'virtual'), ['assets/**/*.ashfox'], [], [ENTRY, A, B, Z]);
-  verifyReadAndPlan(path.join(temp, 'included'), ['assets/**/*.ashfox', Z], [], [ENTRY, Z, A, B]);
-  verifyReadAndPlan(
-    path.join(temp, 'ignored'),
-    ['assets/**/*.ashfox'],
-    ['library/std/**'],
-    [ENTRY, A, B, Z],
-  );
-  verifySingleMapPrecedence(path.join(temp, 'existing'));
-  verifyNoOverrides(path.join(temp, 'absent'));
-  verifyFailureBoundary(path.join(temp, 'failure'));
-  console.log(
-    'stdlib overrides: single disk walk, precedence, cold/warm plan parity and sealed source boundaries pass',
-  );
+  if (process.argv[2] === '--disk-stdlib') {
+    verifyDiskReadAndPlan(process.cwd());
+  } else {
+    globalThis.ASHFOX_STD_LIBRARY = bundled;
+    verifyReadAndPlan(path.join(temp, 'virtual'), ['assets/**/*.ashfox'], [], [ENTRY, A, B, Z]);
+    verifyReadAndPlan(path.join(temp, 'included'), ['assets/**/*.ashfox', Z], [], [ENTRY, Z, A, B]);
+    verifyReadAndPlan(
+      path.join(temp, 'ignored'),
+      ['assets/**/*.ashfox'],
+      ['library/std/**'],
+      [ENTRY, A, B, Z],
+    );
+    verifySingleMapPrecedence(path.join(temp, 'existing'));
+    verifyNoOverrides(path.join(temp, 'absent'));
+    verifyFailureBoundary(path.join(temp, 'failure'));
+    verifyIncludedChange(path.join(temp, 'identity'), 'identity');
+    verifyIncludedChange(path.join(temp, 'final'), 'final');
+    verifyDiskInChild(path.join(temp, 'disk'));
+    console.log(
+      'stdlib overrides: single disk walk, precedence, cold/warm plan parity and descriptor consistency pass',
+    );
+  }
 } finally {
   globalThis.ASHFOX_STD_LIBRARY = original;
   fs.rmSync(temp, { recursive: true, force: true });

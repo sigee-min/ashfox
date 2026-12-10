@@ -7,10 +7,22 @@ interface ResizableArrayBuffer extends ArrayBuffer {
   resize(newByteLength: number): void;
 }
 
+interface ReadContents {
+  readonly status: 'ok' | 'truncated';
+  readonly bytes: Buffer;
+}
+
+export interface BoundedFile extends ReadContents {
+  readonly initialStat: fs.Stats;
+  readonly finalStat: fs.Stats;
+}
+
+type OverBudget = { readonly status: 'over-budget' };
+type BoundedContents = ReadContents | OverBudget;
+
 type BoundedReadResult =
-  | { readonly status: 'ok'; readonly bytes: Buffer; readonly mtimeMs: number }
-  | { readonly status: 'truncated'; readonly bytes: Buffer; readonly mtimeMs: number }
-  | { readonly status: 'over-budget' }
+  | BoundedFile
+  | OverBudget
   | { readonly status: 'not-file' }
   | { readonly status: 'open-error'; readonly error: unknown };
 
@@ -68,10 +80,24 @@ const readGrowthWithinLimit = (
   return bytes;
 };
 
+const readBoundedContents = (fd: number, size: number, limit: number): BoundedContents => {
+  const backing = allocateResizableBuffer(size, limit);
+  const bytes = Buffer.from(backing);
+  const read = readExactOrShort(fd, bytes, size);
+  if (read < size) {
+    backing.resize(read);
+    return { status: 'truncated', bytes };
+  }
+  if (fs.readSync(fd, PROBE_BYTE, 0, 1, null) <= 0) return { status: 'ok', bytes };
+  const grown = readGrowthWithinLimit(fd, backing, bytes, size, PROBE_BYTE[0]!, limit);
+  return grown ? { status: 'ok', bytes: grown } : { status: 'over-budget' };
+};
+
 /**
  * Reads a regular file without following symlinks and without allocating above `maxBytes`.
  * Rejects files whose `fstat` size exceeds `maxBytes` before allocation and enforces the
  * same byte cap if the file grows concurrently after `fstat`.
+ * Successful reads carry the descriptor's metadata before and after reading the bytes.
  */
 export const readRegularFileBounded = (target: string, maxBytes: number): BoundedReadResult => {
   if (!Number.isFinite(maxBytes) || maxBytes < 0) return { status: 'over-budget' };
@@ -85,23 +111,12 @@ export const readRegularFileBounded = (target: string, maxBytes: number): Bounde
     return { status: 'open-error', error };
   }
   try {
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) return { status: 'not-file' };
-    if (stat.size > limit) return { status: 'over-budget' };
-    const backing = allocateResizableBuffer(stat.size, limit);
-    const bytes = Buffer.from(backing);
-    const read = readExactOrShort(fd, bytes, stat.size);
-    if (read < stat.size) {
-      backing.resize(read);
-      return { status: 'truncated', bytes, mtimeMs: stat.mtimeMs };
-    }
-    if (fs.readSync(fd, PROBE_BYTE, 0, 1, null) <= 0) {
-      return { status: 'ok', bytes, mtimeMs: stat.mtimeMs };
-    }
-    const grown = readGrowthWithinLimit(fd, backing, bytes, stat.size, PROBE_BYTE[0]!, limit);
-    return grown
-      ? { status: 'ok', bytes: grown, mtimeMs: stat.mtimeMs }
-      : { status: 'over-budget' };
+    const initialStat = fs.fstatSync(fd);
+    if (!initialStat.isFile()) return { status: 'not-file' };
+    if (initialStat.size > limit) return { status: 'over-budget' };
+    const contents = readBoundedContents(fd, initialStat.size, limit);
+    if (contents.status === 'over-budget') return contents;
+    return { ...contents, initialStat, finalStat: fs.fstatSync(fd) };
   } finally {
     fs.closeSync(fd);
   }

@@ -21,7 +21,12 @@ import { contained, noLinks } from './paths';
 import { safeRelative } from '../shared/path';
 import { evaluateConfiguration } from './configuration';
 import { readStandalone } from './standalone';
-import { LOCAL_STD_ROOT, collectLocalStdOverrides, resolveStdLibraryFiles } from './stdlib';
+import {
+  LOCAL_STD_ROOT,
+  collectLocalStdOverrides,
+  resolveStdLibraryFiles,
+  type LocalStdOverrides,
+} from './stdlib';
 
 const EXECUTABLE_WORKSPACE_FILE = '.ashfoxworkspace.mjs';
 
@@ -140,7 +145,7 @@ interface WorkspaceScanState {
   readonly config: Snapshot['config'];
   readonly exclusions: WorkspaceExclusions;
   readonly files: { path: string; source: string }[];
-  localOverrides: ReadonlyMap<string, string> | null;
+  localOverrides: LocalStdOverrides | null;
   visited: number;
   total: number;
 }

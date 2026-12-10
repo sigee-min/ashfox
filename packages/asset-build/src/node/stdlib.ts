@@ -13,7 +13,7 @@ import {
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
 import { digest } from '../shared/digest';
-import { readRegularFileBounded } from './boundedRead';
+import { readRegularFileBounded, type BoundedFile } from './boundedRead';
 import { cacheJson } from './cacheSchema';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 import { contained, noLinks } from './paths';
@@ -30,7 +30,15 @@ const MAX_STD_FILES = 1024;
 const MAX_STD_BYTES = 8 * 1024 * 1024;
 const MAX_IMPORT_CACHE_ENTRIES = 2048;
 
-let cachedDiskStdLibrary: ReadonlyMap<string, string> | null = null;
+export interface LocalStdOverrides {
+  readonly root: string;
+  readonly entries: ReadonlyMap<string, string>;
+}
+
+let cachedDiskStdLibrary: {
+  readonly root: string | null;
+  readonly entries: ReadonlyMap<string, string>;
+} | null = null;
 const sourceImportCache = new Map<string, readonly string[]>();
 
 const normalizeStdEntries = (
@@ -99,18 +107,21 @@ interface StdWalkState {
 const isSymlinkError = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && error.code === 'ELOOP';
 
-const assertStdSourceUnchanged = (
-  target: string,
-  before: fs.Stats,
-  file: { readonly bytes: Buffer; readonly mtimeMs: number },
-): void => {
+const sameSourceVersion = (expected: fs.Stats, actual: fs.Stats): boolean =>
+  actual.isFile() &&
+  expected.dev === actual.dev &&
+  expected.ino === actual.ino &&
+  expected.size === actual.size &&
+  expected.mtimeMs === actual.mtimeMs &&
+  expected.ctimeMs === actual.ctimeMs;
+
+const assertStdSourceUnchanged = (target: string, before: fs.Stats, file: BoundedFile): void => {
   const after = fs.statSync(target);
   if (
-    before.ino !== after.ino ||
-    before.size !== after.size ||
-    before.mtimeMs !== after.mtimeMs ||
-    before.size !== file.bytes.length ||
-    before.mtimeMs !== file.mtimeMs
+    !sameSourceVersion(before, file.initialStat) ||
+    !sameSourceVersion(before, file.finalStat) ||
+    !sameSourceVersion(before, after) ||
+    before.size !== file.bytes.length
   ) {
     throw new BuildFailure('source.changed', target);
   }
@@ -196,22 +207,35 @@ const readStdDirectoryMap = (
   return new Map(state.entries);
 };
 
-/** Loads the bundled standard library from `ASHFOX_STD_LIBRARY` or walks `<repoRoot>/library/std`. */
-export const loadBundledStdLibrary = (): ReadonlyMap<string, string> => {
+const resolveBundledStdLibrary = (
+  localOverrides: readonly LocalStdOverrides[],
+): ReadonlyMap<string, string> => {
   const fromGlobal = readGlobalStdLibrary();
   if (fromGlobal) return fromGlobal;
-  if (cachedDiskStdLibrary) return cachedDiskStdLibrary;
-  const libraryRoot = findRepoLibraryRoot();
-  cachedDiskStdLibrary = libraryRoot ? readStdDirectoryMap(libraryRoot) : new Map();
-  return cachedDiskStdLibrary;
+  const libraryRoot = cachedDiskStdLibrary ? cachedDiskStdLibrary.root : findRepoLibraryRoot();
+  // The local walk is authoritative when the workspace is the source repository.
+  // Reuse it even when the disk fallback was previously cached.
+  const collected = localOverrides.find((local) => local.root === libraryRoot);
+  cachedDiskStdLibrary = collected ??
+    cachedDiskStdLibrary ?? {
+      root: libraryRoot,
+      entries: libraryRoot ? readStdDirectoryMap(libraryRoot) : new Map(),
+    };
+  return cachedDiskStdLibrary.entries;
 };
+
+/** Loads the bundled standard library from `ASHFOX_STD_LIBRARY` or walks `<repoRoot>/library/std`. */
+export const loadBundledStdLibrary = (): ReadonlyMap<string, string> =>
+  resolveBundledStdLibrary([]);
 
 /** Reads workspace-local `library/std/**` overrides beneath `workspaceRoot`, if present. */
 export const collectLocalStdOverrides = (
   workspaceRoot: string,
   observeEntry?: StdEntryObserver,
-): ReadonlyMap<string, string> =>
-  readStdDirectoryMap(path.join(workspaceRoot, LOCAL_STD_ROOT), observeEntry);
+): LocalStdOverrides => {
+  const root = path.resolve(workspaceRoot, LOCAL_STD_ROOT);
+  return { root, entries: readStdDirectoryMap(root, observeEntry) };
+};
 
 /** Merges base virtual stdlib entries with workspace-local `library/std/**` overrides. */
 export const resolveEffectiveStdLibraries = (
@@ -225,11 +249,16 @@ export const resolveEffectiveStdLibraries = (
 
 const mergeStdLibraries = (
   virtualLibraries: ReadonlyMap<string, string> | undefined,
-  localOverrides: readonly ReadonlyMap<string, string>[],
+  localOverrides: readonly LocalStdOverrides[],
 ): ReadonlyMap<string, string> => {
-  const base = virtualLibraries ?? loadBundledStdLibrary();
-  const overrides = localOverrides.filter((m) => m.size > 0);
-  if (overrides.length === 0 && virtualLibraries === undefined) return base;
+  const base = virtualLibraries ?? resolveBundledStdLibrary(localOverrides);
+  const overrides = localOverrides.map((local) => local.entries).filter((m) => m.size > 0);
+  if (
+    virtualLibraries === undefined &&
+    (overrides.length === 0 || (overrides.length === 1 && overrides[0] === base))
+  ) {
+    return base;
+  }
   const merged = new Map(base);
   for (const map of overrides) {
     for (const [spec, source] of map) merged.set(spec, source);
@@ -301,11 +330,11 @@ const enqueueStdDependencies = (
 export const resolveStdLibraryFiles = (
   files: readonly DirectoryFile[],
   virtualLibraries?: ReadonlyMap<string, string>,
-  localOverrides: ReadonlyMap<string, string> = new Map(),
+  localOverrides?: LocalStdOverrides,
   cache?: DiskCacheContext,
 ): readonly DirectoryFile[] => {
-  const effective = mergeStdLibraries(virtualLibraries, [localOverrides]);
-  const withLocalOverrides = applyLocalOverridesToExisting(files, localOverrides);
+  const effective = mergeStdLibraries(virtualLibraries, localOverrides ? [localOverrides] : []);
+  const withLocalOverrides = applyLocalOverridesToExisting(files, localOverrides?.entries);
   if (effective.size === 0) return withLocalOverrides;
   const indexKey = cache ? `std-imp-${cache.fingerprint}` : '';
   const state: ImportLookupState | null = cache?.enabled
@@ -335,9 +364,9 @@ export const resolveStdLibraryFiles = (
 
 const applyLocalOverridesToExisting = (
   files: readonly DirectoryFile[],
-  overrides: ReadonlyMap<string, string>,
+  overrides: ReadonlyMap<string, string> | undefined,
 ): readonly DirectoryFile[] => {
-  if (overrides.size === 0) return files;
+  if (!overrides || overrides.size === 0) return files;
   let changed = false;
   const updated = files.map((file) => {
     const spec = virtualLibrarySpecifierFromPath(file.path);
