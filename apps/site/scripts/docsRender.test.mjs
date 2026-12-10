@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { loadAllDocumentation } from '../src/docs.mjs';
+import { checkHtmlPages } from './check/htmlPages.mjs';
 
 const markdown = [
   '# Introduction',
@@ -63,6 +64,118 @@ try {
     assert.ok(html.includes('<p>Plain label and Plain image label.</p>'));
     assert.doesNotMatch(html, /<script|<img[^>]*onerror|documentation maintenance marker/i);
   }
+
+  const collisionEnglish = [
+    '# Guide',
+    '## Example',
+    '## Example',
+    '## Example 2',
+    '## Overview 2',
+    '## Overview',
+    '## Overview',
+    '## Note',
+    '### Note 2-2',
+    '## Note',
+    '## Note 2',
+    '## Note 2',
+    '## Section',
+    '## Section',
+    '## Section',
+  ].join('\n\n');
+  const collisionKorean = [
+    '# 안내',
+    '## 예제',
+    '## 예제',
+    '## 예제 2',
+    '## 개요 2',
+    '## 개요',
+    '## 개요',
+    '## 참고',
+    '### 참고 2-2',
+    '## 참고',
+    '## 참고 2',
+    '## 참고 2',
+    '## 절',
+    '## 절',
+    '## 절',
+  ].join('\n\n');
+  await Promise.all([
+    writeFile(path.join(fixture, 'README.md'), collisionEnglish),
+    writeFile(path.join(translationRoot, 'README.md'), collisionKorean),
+    writeFile(
+      path.join(translationRoot, 'revisions.json'),
+      JSON.stringify({ 'README.md': createHash('sha256').update(collisionEnglish).digest('hex') }),
+    ),
+  ]);
+  const [enCollision, koCollision] = await loadAllDocumentation(fixture);
+  const expectedIds = [
+    'example',
+    'example-2',
+    'example-2-2',
+    'overview-2',
+    'overview',
+    'overview-3',
+    'note',
+    'note-2-2',
+    'note-2',
+    'note-2-3',
+    'note-2-4',
+    'section',
+    'section-2',
+    'section-3',
+  ];
+  assert.deepEqual(
+    enCollision.toc.map((item) => item.id),
+    expectedIds,
+  );
+  assert.deepEqual(
+    koCollision.toc.map((item) => item.id),
+    expectedIds,
+  );
+  for (const document of [enCollision, koCollision]) {
+    const htmlIds = [...document.html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
+    assert.deepEqual(htmlIds, ['guide', ...expectedIds]);
+    assert.equal(new Set(htmlIds).size, htmlIds.length);
+  }
+
+  const pageShell = (body) =>
+    [
+      '<!doctype html><html><head>',
+      '<meta name="description" content="Docs">',
+      '<meta name="robots" content="index,follow">',
+      '<meta property="og:title" content="Docs">',
+      '<meta property="og:description" content="Docs">',
+      '<meta property="og:url" content="https://ashfox.dev/docs/">',
+      '<meta property="og:image" content="https://ashfox.dev/static/og.png">',
+      '<meta name="twitter:card" content="summary_large_image">',
+      '<link rel="canonical" href="https://ashfox.dev/docs/">',
+      '</head><body>',
+      body,
+      '</body></html>',
+    ].join('\n');
+  const htmlRoot = path.join(fixture, 'html-check');
+  await mkdir(htmlRoot, { recursive: true });
+  const uniqueFile = path.join(htmlRoot, 'unique.html');
+  const duplicateFile = path.join(htmlRoot, 'duplicate.html');
+  await Promise.all([
+    writeFile(uniqueFile, pageShell(`${enCollision.html}<a href="#example-2-2">Link</a>`)),
+    writeFile(
+      duplicateFile,
+      pageShell(
+        '<h1 id="guide">Guide</h1><h2 id="example-2">Example</h2><h2 id="example-2">Example 2</h2><p id="dup">A</p><p id="dup">B</p><p id="dup">C</p>',
+      ),
+    ),
+  ]);
+  const uniqueFailures = [];
+  await checkHtmlPages([uniqueFile], htmlRoot, uniqueFailures);
+  assert.deepEqual(uniqueFailures, []);
+
+  const duplicateFailures = [];
+  await checkHtmlPages([duplicateFile], htmlRoot, duplicateFailures);
+  assert.deepEqual(duplicateFailures, [
+    `${duplicateFile}: duplicate id "example-2"`,
+    `${duplicateFile}: duplicate id "dup"`,
+  ]);
 } finally {
   await rm(fixture, { recursive: true, force: true });
 }
