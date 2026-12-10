@@ -3,6 +3,7 @@ import { auditVfx } from '../../src/vfx/audit';
 import { compileVfxRecipe } from '../../src/vfx/compile';
 import {
   DEFAULT_VFX_BUDGET,
+  type VfxEmitterSpec,
   type VfxEmitterShape,
   type VfxParticleShape,
 } from '../../src/vfx/contract';
@@ -140,4 +141,65 @@ for (const name of presetNames) {
   assert.equal(spec.name, name);
   const bedrock = lowerBedrockParticles(recipe).particles;
   assert.equal(bedrock.length, recipe.emitters.length);
+}
+
+// 5. Count force evaluations to detect any integration beyond the endpoint bracket.
+{
+  let steps = 0;
+  const spec: VfxEmitterSpec = {
+    id: 'clip_boundary',
+    startTime: 0.25,
+    endTime: 0.25,
+    seed: 777,
+    count: 1,
+    shape: 'point',
+    particle: 'voxel_cube',
+    speedMin: 0,
+    speedMax: 0,
+    lifeMin: 8,
+    lifeMax: 8,
+    get gravity() {
+      steps += 1;
+      return -120;
+    },
+    drag: 0,
+    sizeOverLife: [
+      { t: 0, value: 1 },
+      { t: 1, value: 0.2 },
+    ],
+    colorOverLife: ['core', 'mid', 'edge'],
+  };
+  const palette = VFX_PALETTES.EmberSolar;
+  // At 120 Hz these boundaries fall exactly on step 15 and one quarter past step 26.
+  for (const [durationSeconds, expectedSteps, endY] of [
+    [0.375, 15, -1],
+    [0.46875, 27, -2.98125],
+  ] as const) {
+    steps = 0;
+    const burst = simulateVoxelBurst(spec, palette, { durationSeconds, loop: 'once' });
+    const track = burst.tracks[0]!;
+    assert.equal(steps, expectedSteps, 'kinematics should stop at the clip interpolation bracket');
+    assert.equal(track.deathTime, 8.25);
+    assert.equal(track.position.times.at(-1), durationSeconds);
+    assert.ok(Math.abs(track.position.values.at(-1)![1] - endY) < 1e-12);
+    assert.deepEqual(track.scale.values.at(-1), [0, 0, 0]);
+    const endSize = 1 - (0.8 * (durationSeconds - spec.startTime)) / spec.lifeMax;
+    assert.equal(track.scale.times.at(-2), durationSeconds - 1e-3);
+    assert.ok(Math.abs(track.scale.values.at(-2)![0] - endSize) < 1e-12);
+  }
+  steps = 0;
+  const invisible = simulateVoxelBurst(spec, palette, { durationSeconds: 0.25, loop: 'once' });
+  assert.equal(steps, 0, 'a birth at the clip end has no visible span');
+  assert.equal(invisible.tracks[0]!.deathTime, 8.25);
+
+  const loop = simulateVoxelBurst(
+    { ...spec, startTime: 0.75, endTime: 0.75, lifeMin: 0.5, lifeMax: 0.5 },
+    palette,
+    { durationSeconds: 1, loop: 'loop' },
+  );
+  const track = loop.tracks[0]!;
+  assert.equal(track.deathTime, 1.25);
+  assert.deepEqual(track.position.values[0], track.position.values.at(-1));
+  assert.deepEqual(track.scale.values[0], track.scale.values.at(-1));
+  assert.ok(Math.abs(track.scale.values[0]![0] - 0.6) < 1e-12);
 }
