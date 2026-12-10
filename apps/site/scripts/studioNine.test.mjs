@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
 import { buildUseSnippets } from '../src/studio/snippets.js';
+import { initStage } from '../src/studio/stage.js';
 import { initStage2d } from '../src/studio/stage2d.js';
 
 const stage = { dataset: {} };
@@ -78,7 +79,7 @@ const dispatchPointer = (target, type, pointerId, clientX = 0, clientY = 0) => {
   target.dispatchEvent(Object.assign(event, { pointerId, clientX, clientY }));
 };
 
-const withDragPreview = (captureSupported, exercise) => {
+const withDragFixture = (captureSupported, exercise) => {
   const eventWindow = new EventTarget();
   const handle = new EventTarget();
   let capturedPointer = null;
@@ -88,27 +89,29 @@ const withDragPreview = (captureSupported, exercise) => {
     handle.releasePointerCapture = () => (capturedPointer = null);
   }
   const box = { style: {} };
-  const stage = { dataset: {} };
+  const stage = { dataset: {}, hidden: true };
+  const parentStage = { hidden: true };
   const elements = new Map([
+    ['[data-studio-stage]', parentStage],
     ['[data-stage-2d]', stage],
     ['[data-nineslice-box]', box],
     ['[data-nineslice-handle]', handle],
   ]);
-  const preview = initStage2d({
+  const root = {
     querySelector: (selector) => elements.get(selector) ?? null,
     querySelectorAll: () => [],
-  });
+  };
   const entry = {
     id: 'panel',
     domain: 'sprite',
     outputHref: '/panel.png',
     meta: { spriteProfile: 'ui_9slice', nineSlice: asymmetric },
   };
-  preview.show(entry, 'en');
   const fixture = {
-    preview,
+    root,
     entry,
     stage,
+    parentStage,
     handle,
     eventWindow,
     dimensions: () => [box.style.width, box.style.height],
@@ -123,6 +126,13 @@ const withDragPreview = (captureSupported, exercise) => {
     else delete globalThis.window;
   }
 };
+
+const withDragPreview = (captureSupported, exercise) =>
+  withDragFixture(captureSupported, (fixture) => {
+    const preview = initStage2d(fixture.root);
+    preview.show(fixture.entry, 'en');
+    exercise({ ...fixture, preview });
+  });
 
 const assertDragListeners = ({ eventWindow, handle }, count) => {
   for (const type of ['pointermove', 'pointerup', 'pointercancel']) {
@@ -198,3 +208,38 @@ for (const [termination, endDrag] of Object.entries(terminations)) {
       assert.equal(capturedPointer(), null);
     }));
 }
+
+test('nine-slice drag cleans up when the studio stage deactivates', () =>
+  withDragFixture(true, (fixture) => {
+    const { root, entry, stage, parentStage, handle, eventWindow, dimensions, capturedPointer } =
+      fixture;
+    const stageApi = initStage(root, { lang: 'en', copy: {} });
+    stageApi.setActive(true);
+    stageApi.showAsset(entry);
+    assert.equal(parentStage.hidden, false);
+    assert.equal(stage.hidden, false);
+
+    dispatchPointer(handle, 'pointerdown', 1, 0, 0);
+    dispatchPointer(eventWindow, 'pointermove', 1, 10, 5);
+    assert.deepEqual(dimensions(), ['244px', '154px']);
+    assertDragListeners(fixture, 1);
+    assert.equal(capturedPointer(), 1);
+
+    stageApi.setActive(false);
+    assert.equal(parentStage.hidden, true);
+    assertDragListeners(fixture, 0);
+    assert.equal(capturedPointer(), null);
+    assert.equal(stage.hidden, true);
+    dispatchPointer(eventWindow, 'pointermove', 1, 100, 100);
+    assert.deepEqual(dimensions(), ['244px', '154px']);
+
+    stageApi.setActive(true);
+    stageApi.showAsset(entry);
+    assert.equal(stage.hidden, false);
+    dispatchPointer(handle, 'pointerdown', 2, 0, 0);
+    dispatchPointer(eventWindow, 'pointermove', 2, 2, 3);
+    assert.deepEqual(dimensions(), ['248px', '160px']);
+    dispatchPointer(eventWindow, 'pointerup', 2);
+    assertDragListeners(fixture, 0);
+    assert.equal(capturedPointer(), null);
+  }));

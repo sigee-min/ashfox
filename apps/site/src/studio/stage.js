@@ -48,6 +48,7 @@ const setStageActive = (els, stages, isActiveMode) => {
   if (els.stageEl) els.stageEl.hidden = !isActiveMode;
   if (isActiveMode) return;
   stages.stage3d.stop();
+  stages.stage2d.hide();
   stages.stageAudio.hide();
 };
 
