@@ -108,8 +108,16 @@ jobs:
           set -euo pipefail
           labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
           if grep -qx 'ready-for-review' <<<"$labels"; then
-            gh api -X DELETE "repos/$REPO/issues/$PR/labels/ready-for-review" > /dev/null
-            echo "Removed ready-for-review"
+            err_file=$(mktemp)
+            trap 'rm -f "$err_file"' EXIT
+            if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/ready-for-review" >"$err_file" 2>&1; then
+              echo "Removed ready-for-review"
+            elif head -n 1 "$err_file" | grep -Eq '^HTTP/[0-9.]+ 404( |$)'; then
+              echo "ready-for-review already removed (HTTP 404)"
+            else
+              cat "$err_file" >&2
+              exit 1
+            fi
           fi
 
   test-q1:
@@ -515,14 +523,27 @@ jobs:
           RUN_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          live=$(gh api "repos/$REPO/pulls/$PR" --jq '.head.sha')
+          IFS=$'\t' read -r state live draft < <(
+            gh api "repos/$REPO/pulls/$PR" --jq '[.state, .head.sha, (.draft | tostring)] | @tsv'
+          )
+          if [ "$state" != "open" ]; then
+            echo "PR #$PR state is $state (not open); no signal."
+            exit 0
+          fi
           if [ "$live" != "$RUN_HEAD" ]; then
             echo "Live head $live differs from run head $RUN_HEAD; no signal."
             exit 0
           fi
-          if [ "$(gh api "repos/$REPO/pulls/$PR" --jq '.draft')" = true ]; then
+          if [ "$draft" = true ]; then
             if ! gh pr ready "$PR" --repo "$REPO"; then
-              if [ "$(gh api "repos/$REPO/pulls/$PR" --jq '.draft')" = true ]; then
+              IFS=$'\t' read -r recheck_state recheck_live recheck_draft < <(
+                gh api "repos/$REPO/pulls/$PR" --jq '[.state, .head.sha, (.draft | tostring)] | @tsv'
+              )
+              if [ "$recheck_state" != "open" ] || [ "$recheck_live" != "$RUN_HEAD" ]; then
+                echo "PR #$PR changed state ($recheck_state) or head ($recheck_live); no signal."
+                exit 0
+              fi
+              if [ "$recheck_draft" = true ]; then
                 echo "::error::Could not mark PR #$PR ready for review."
                 exit 1
               fi

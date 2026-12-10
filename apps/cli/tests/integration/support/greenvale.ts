@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import { startWorldAssetServer } from '../../../src/observe/worldServer';
-import { runCli } from './clispawn';
+import { runCli, runCliAsync } from './clispawn';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 
@@ -175,6 +175,54 @@ export const checkGreenvaleRender = (view: string, width: number, height: number
     assert.ok(isPngBytes(png), `${view} renders a PNG`);
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height], view);
     console.log(`world ${view} render cli test ok`);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+};
+
+/**
+ * Renders two greenvale preview views concurrently through the CLI, asserts both are PNGs
+ * of the declared size, and asserts the two frames are distinct.
+ */
+export const checkGreenvaleRenderPair = async (
+  firstView: string,
+  secondView: string,
+  width: number,
+  height: number,
+): Promise<void> => {
+  const temp = fs.mkdtempSync(
+    path.join(os.tmpdir(), `ashfox-greenvale-${firstView}-${secondView}-`),
+  );
+  try {
+    const worldPath = writeGreenvaleWorkspace(temp);
+    const firstOut = path.join(temp, `${firstView}.png`);
+    const secondOut = path.join(temp, `${secondView}.png`);
+    const [firstRes, secondRes] = await Promise.all([
+      runCliAsync('render', worldPath, '--view', firstView, '--output', firstOut),
+      runCliAsync('render', worldPath, '--view', secondView, '--output', secondOut),
+    ]);
+    assert.equal(firstRes.status, 0, firstRes.stdout + firstRes.stderr);
+    assert.equal(secondRes.status, 0, secondRes.stdout + secondRes.stderr);
+    const firstPng = fs.readFileSync(firstOut);
+    const secondPng = fs.readFileSync(secondOut);
+    assert.ok(isPngBytes(firstPng), `${firstView} renders a PNG`);
+    assert.ok(isPngBytes(secondPng), `${secondView} renders a PNG`);
+    assert.deepEqual(
+      [firstPng.readUInt32BE(16), firstPng.readUInt32BE(20)],
+      [width, height],
+      firstView,
+    );
+    assert.deepEqual(
+      [secondPng.readUInt32BE(16), secondPng.readUInt32BE(20)],
+      [width, height],
+      secondView,
+    );
+    assert.notEqual(
+      firstPng.equals(secondPng),
+      true,
+      `${firstView} and ${secondView} must render distinct frames`,
+    );
+    console.log(`world ${firstView} != ${secondView} render cli test ok`);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
