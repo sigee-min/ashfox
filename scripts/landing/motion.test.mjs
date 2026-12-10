@@ -202,6 +202,62 @@ const testUnitToggleAndUserOverride = (THREE, createMotionController, modelClips
   vfx.dispose();
 };
 
+const testAutomaticReplayAfterExplicit = (THREE, createMotionController, vfxClips) => {
+  const query = makeReducedQuery(false);
+  const vfx = createMotionController(query);
+  vfx.attach(makeRigRoot(THREE), vfxClips);
+  vfx.replay();
+  vfx.update(0.5);
+  assert.equal(vfx.getState().playing, false, 'explicit one-shot replay completes');
+
+  vfx.replay({ auto: true });
+  vfx.update(0.1);
+  const interruptedTime = vfx.getState().time;
+  assert.ok(interruptedTime > 0);
+  assert.equal(vfx.getState().playing, true);
+
+  query.setMatches(true);
+  vfx.syncReducedMotion();
+  assert.equal(vfx.getState().playing, false, 'automatic replay must not inherit explicit play');
+  vfx.update(0.1);
+  assert.equal(vfx.getState().time, interruptedTime);
+
+  query.setMatches(false);
+  vfx.syncReducedMotion();
+  assert.equal(vfx.getState().playing, true);
+  assert.equal(vfx.getState().time, interruptedTime, 'interrupted replay resumes in place');
+  vfx.update(0.1);
+  assert.ok(vfx.getState().time > interruptedTime);
+  vfx.dispose();
+};
+
+const testCompletedOneShotPreferenceToggle = (THREE, createMotionController, vfxClips) => {
+  const query = makeReducedQuery(false);
+  const root = makeRigRoot(THREE);
+  const vfx = createMotionController(query);
+  vfx.attach(root, vfxClips);
+  vfx.update(0.5);
+  const completed = vfx.getState();
+  const finalPosition = root.children[0].position.y;
+  assert.equal(completed.playing, false);
+  assert.equal(completed.progress, 1);
+  assert.ok(Math.abs(finalPosition - 1) < 1e-6);
+
+  for (const reduced of [true, false]) {
+    query.setMatches(reduced);
+    vfx.syncReducedMotion();
+    vfx.update(0.1);
+    assert.deepEqual(vfx.getState(), completed, 'preference changes preserve natural completion');
+    assert.equal(root.children[0].position.y, finalPosition, 'the final pose stays visible');
+  }
+
+  vfx.replay();
+  assert.equal(vfx.getState().playing, true, 'explicit Studio replay still restarts the clip');
+  assert.equal(vfx.getState().time, 0);
+  assert.equal(root.children[0].position.y, 0);
+  vfx.dispose();
+};
+
 const makeSceneHost = (metrics, domain, src, motion) => {
   const scene = makeFakeElement('article', metrics);
   const host = makeFakeElement('div', metrics);
@@ -362,6 +418,8 @@ try {
   const vfxClips = [makeClip(THREE, 'flame_cleave', 0.4, 'hold_on_last_frame')];
   testUnitReducedStart(THREE, createMotionController, modelClips, vfxClips);
   testUnitToggleAndUserOverride(THREE, createMotionController, modelClips, vfxClips);
+  testAutomaticReplayAfterExplicit(THREE, createMotionController, vfxClips);
+  testCompletedOneShotPreferenceToggle(THREE, createMotionController, vfxClips);
 
   const landingSource = await readFile(path.join(repoRoot, 'apps/site/src/landing.js'), 'utf8');
   const glbByUrl = new Map([

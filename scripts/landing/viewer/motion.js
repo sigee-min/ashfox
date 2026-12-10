@@ -15,12 +15,18 @@ export const createMotionController = (reducedQuery) => {
   let clips = [];
   let action = null;
   let activeClip = null;
-  let playing = false;
-  let userOverride = 'none';
+  let playback = 'idle';
   let speed = 1;
   let expressionVariants = [];
   let activeClipScaleNames = new Set();
   const trackedActions = new Set();
+
+  const isPlaying = (state) => state === 'automatic' || state === 'explicit';
+
+  const setPlayback = (state) => {
+    playback = state;
+    if (action) action.paused = !isPlaying(playback);
+  };
 
   const isFinished = () =>
     Boolean(action) &&
@@ -42,19 +48,23 @@ export const createMotionController = (reducedQuery) => {
     clips = [];
     action = null;
     activeClip = null;
-    userOverride = 'none';
+    playback = 'idle';
   };
 
-  const applyClip = (name, start = true, instant = false) => {
+  const applyClip = (name, nextPlayback, instant) => {
     const clip = mixer && (clips.find((c) => c.name === name) || clips[0]);
     if (!clip) return null;
-    if (start) playing = true;
     const next = mixer.clipAction(clip);
     const nextScaleNames = clipAnimatedScaleNodeNames(clip);
     const bothAnimateExpr =
       hasAnimatedExpressions(activeClipScaleNames) && hasAnimatedExpressions(nextScaleNames);
     const shouldCrossfade = Boolean(
-      action && action !== next && !instant && !reducedQuery.matches && playing && !bothAnimateExpr,
+      action &&
+      action !== next &&
+      !instant &&
+      !reducedQuery.matches &&
+      isPlaying(nextPlayback) &&
+      !bothAnimateExpr,
     );
     if (action !== next) {
       if (!shouldCrossfade) {
@@ -73,11 +83,11 @@ export const createMotionController = (reducedQuery) => {
     action = next;
     applyAshfoxLoop(action, isAshfoxLoopClip(clip));
     action.reset();
-    action.paused = !playing;
+    setPlayback(nextPlayback);
     action.play();
     activeClip = clip.name;
     mixer.timeScale = speed;
-    if (!playing || !shouldCrossfade) {
+    if (!isPlaying(playback) || !shouldCrossfade) {
       mixer.update(0);
       resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
     }
@@ -85,8 +95,8 @@ export const createMotionController = (reducedQuery) => {
   };
 
   const select = (name, start = true, instant = false) => {
-    if (start) userOverride = 'play';
-    return applyClip(name, start, instant);
+    const nextPlayback = start ? 'explicit' : playback === 'finished' ? 'paused' : playback;
+    return applyClip(name, nextPlayback, instant);
   };
 
   const attach = (root, animations, previewClip = undefined) => {
@@ -94,30 +104,21 @@ export const createMotionController = (reducedQuery) => {
     expressionVariants = collectGltfExpressionVariants(root);
     mixer = new THREE.AnimationMixer(root);
     clips = Array.isArray(animations) ? animations : [];
-    const autoplay = clips.length > 0 && !reducedQuery.matches;
-    playing = autoplay;
     if (!clips.length) return;
     const requested =
       typeof previewClip === 'string' && previewClip.length > 0
         ? previewClip
         : root?.userData?.ashfoxPreviewClip;
     const preferred = (requested && clips.find((c) => c.name === requested)?.name) || clips[0].name;
-    applyClip(preferred, autoplay, true);
+    applyClip(preferred, reducedQuery.matches ? 'reduced' : 'automatic', true);
   };
 
   const syncReducedMotion = () => {
     if (!action || !clips.length) return;
-    if (reducedQuery.matches) {
-      if (userOverride !== 'play' && playing) {
-        playing = false;
-        action.paused = true;
-      }
-      return;
-    }
-    if (userOverride === 'none' && !playing) {
-      if (isFinished()) action.time = 0;
-      playing = true;
-      action.paused = false;
+    if (reducedQuery.matches && playback === 'automatic') {
+      setPlayback('reduced');
+    } else if (!reducedQuery.matches && playback === 'reduced') {
+      setPlayback('automatic');
     }
   };
 
@@ -126,12 +127,10 @@ export const createMotionController = (reducedQuery) => {
     select,
     syncReducedMotion,
     setPlaying: (next) => {
-      playing = Boolean(next) && clips.length > 0;
-      userOverride = playing ? 'play' : 'pause';
       if (!action) return;
       // Playing a finished one-shot clip starts it over, as the engine would.
-      if (playing && isFinished()) action.time = 0;
-      action.paused = !playing;
+      if (next && isFinished()) action.time = 0;
+      setPlayback(next ? 'explicit' : 'paused');
     },
     setSpeed: (rate) => {
       const val = Number(rate);
@@ -150,7 +149,7 @@ export const createMotionController = (reducedQuery) => {
       const prev = mixer.timeScale;
       mixer.timeScale = 1;
       // A finished one-shot clip is paused by three.js; scrubbing resumes it if playing.
-      action.paused = !playing;
+      action.paused = !isPlaying(playback);
       mixer.update(0);
       mixer.timeScale = prev;
       resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
@@ -158,28 +157,27 @@ export const createMotionController = (reducedQuery) => {
     replay: (options = undefined) => {
       const auto = Boolean(options?.auto);
       if (!mixer || !clips.length) return;
-      if (auto && (reducedQuery.matches || userOverride === 'pause')) return;
-      if (!auto) userOverride = 'play';
+      if (auto && (reducedQuery.matches || playback === 'paused')) return;
+      const nextPlayback = auto ? 'automatic' : 'explicit';
       if (!action) {
-        applyClip(clips[0].name, true, true);
+        applyClip(clips[0].name, nextPlayback, true);
         return;
       }
       mixer.stopAllAction();
       resetGltfExpressionVariants(expressionVariants);
-      playing = true;
       action.reset();
-      action.paused = false;
+      setPlayback(nextPlayback);
       action.play();
       mixer.timeScale = speed;
       mixer.update(0);
       resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
     },
     update: (delta) => {
-      if (!mixer || !playing) return;
+      if (!mixer || !isPlaying(playback)) return;
       mixer.update(delta);
       resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
       // A one-shot clip that reached its end holds the last frame and stops playing.
-      if (isFinished()) playing = false;
+      if (isFinished()) setPlayback('finished');
     },
     getExpressionVariantScales: () =>
       expressionVariants.map(({ object, isNeutral }) => ({
@@ -198,7 +196,7 @@ export const createMotionController = (reducedQuery) => {
       return {
         clips: clips.map((c) => c.name),
         activeClip,
-        playing,
+        playing: isPlaying(playback),
         speed,
         time,
         duration,
