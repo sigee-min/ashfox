@@ -64,6 +64,7 @@
       "packages/engine-core/tests/export/gltfanimbudget.test.ts": 802,
       "packages/engine-core/tests/export/gltfanimf32.test.ts": 3268,
       "packages/engine-core/tests/export/gltfweld.test.ts": 152,
+      "packages/engine-core/tests/export/hashisolation.test.ts": 1508,
       "packages/engine-core/tests/export/hooksnoop.test.ts": 337,
       "packages/engine-core/tests/export/javablock.test.ts": 96,
       "packages/engine-core/tests/export/javaplane.test.ts": 68,
