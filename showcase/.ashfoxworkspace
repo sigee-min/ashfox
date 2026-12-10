@@ -2128,6 +2128,15 @@
       "directory": "dist/sprites/mossy_cobble"
     },
     {
+      "name": "poppy",
+      "entry": {
+        "packageName": "sprites",
+        "entryName": "poppy"
+      },
+      "format": "png",
+      "directory": "dist/sprites/poppy"
+    },
+    {
       "name": "quest_minimap",
       "entry": {
         "packageName": "sprites",
