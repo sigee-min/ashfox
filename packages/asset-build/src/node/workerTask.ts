@@ -293,7 +293,7 @@ const runBuildModelTask = async (
   const product = withVariantDamageState(rawProduct, task.damageState);
   const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;
   PRODUCT_DELIVERY_REGISTRY.model.assertGate(firstTargetName, product);
-  const opened = openModelProject(product, LINEAGE_PLACEHOLDER_KEY);
+  const opened = openModelProject(rawProduct, LINEAGE_PLACEHOLDER_KEY);
   const targets: TargetOutput[] = [];
   const warnings: FailureDiagnostic[] = [];
   for (const target of task.targets) {

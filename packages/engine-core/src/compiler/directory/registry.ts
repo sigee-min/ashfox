@@ -3,7 +3,6 @@ import type { SoundProduct } from '@ashfox/audio-core';
 import { canonicalJsonString } from '../../canonicalJson';
 import type { HooksDocument } from '../../hooks/contract';
 import { sha256Digest } from '../../provenance/digest';
-import type { CompiledModel } from '../../model/compiled';
 import {
   validateAssetDeclarations,
   type AssetDeclarations,
@@ -14,21 +13,17 @@ import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/
 import type { SpriteSourceUnit } from '../../project/sprite/source';
 import { inputFailure, sourceFailures, type SourceFailure } from '../../project/source/failure';
 import { parseVfxSource } from '../../project/vfx/source';
-import type {
-  AuthoredAssetWorkspace,
-  Sha256Digest,
-  WorkspaceEntrySelector,
-} from '../../project/workspace';
+import type { Sha256Digest, WorkspaceEntrySelector } from '../../project/workspace';
 import type { CompiledVfx, VfxRecipe } from '../../vfx/contract';
 import type { BedrockParticlePack } from '../../vfx/bedrock';
 import type { VfxRuntimeSpec } from '../../vfx/specEmit';
-import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { WorldProduct } from '../world';
 import type { DirectoryWorkspaceCache } from './cache';
 import type { DirectoryEntry } from './checks';
+import type { ModelCompileProduct } from './models';
 import { assertSoundWorkspaceBudget, resolveDirectoryHooks, type DirectoryFailure } from './hooks';
 import { compilePreparedSound, prepareDirectorySound } from './sound';
 import { compileDirectorySprite } from './sprite';
@@ -46,12 +41,7 @@ interface EntryProductBase {
 export type DirectoryProduct = EntryProductBase &
   (
     | { readonly kind: 'sprite'; readonly sprite: SpriteProduct }
-    | {
-        readonly kind: 'model';
-        readonly model: CompiledModel;
-        readonly workspace: AuthoredAssetWorkspace;
-        readonly telemetry?: AssetAuthoringTelemetry;
-      }
+    | ModelCompileProduct
     | { readonly kind: 'sound'; readonly sounds: readonly SoundProduct[] }
     | {
         readonly kind: 'structure';

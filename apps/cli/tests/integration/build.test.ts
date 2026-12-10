@@ -4,6 +4,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync, spawn } from 'node:child_process';
+import { mock } from 'node:test';
+import {
+  buildStandaloneWorkspace,
+  compileDirectoryWorkspace,
+  elaborateModelVariants,
+  openAssetProject,
+  openCompiledModelProject,
+  type DirectoryFile,
+} from '@ashfox/engine-core';
+import { deliverProductTarget } from '../../../../packages/asset-build/src/bundle/delivery/registry';
+import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
+import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
 // Subject: the parallel asset-build pool and its cancellation. CLI test workers default to
 // ASHFOX_JOBS=1, so this file sets the parallel job count explicitly.
 const parallelJobs = String(os.availableParallelism());
@@ -148,7 +160,189 @@ const interrupt = async (
   assert.equal(exit.signal, null, errors);
   return { code: exit.code, ...JSON.parse(String(output)) };
 };
+const lowering: typeof import('../../../../packages/engine-core/src/compiler/program/asset/hir') = require('../../../../packages/engine-core/src/compiler/program/asset/hir');
+const documentValidation: typeof import('../../../../packages/engine-core/src/validation/project/validate') = require('../../../../packages/engine-core/src/validation/project/validate');
+const hashing: typeof import('../../../../packages/engine-core/src/provenance/digest') = require('../../../../packages/engine-core/src/provenance/digest');
+const revision = '0'.repeat(64);
+const projectIdentity = { id: 'cli', revision, createdAt: '2000-01-01T00:00:00.000Z' };
+const modelTarget = { name: 'lantern', format: 'glb', directory: 'dist/lantern' } as const;
+const secondTarget = { ...modelTarget, name: 'lantern_other', directory: 'dist/other' };
+const modelFixture = (id: string, source: string) => {
+  const file: DirectoryFile = { path: `assets/models/${id}.ashfox`, source };
+  const files = resolveStdLibraryFiles([file]);
+  const { configJson: configuration } = buildStandaloneWorkspace({
+    entries: [{ name: id, path: file.path }],
+    filePaths: files.map((f) => f.path),
+  });
+  return { configuration, files };
+};
+const assertArtifactBytes = (
+  actual: readonly { path: string; bytes: Uint8Array }[],
+  expected: readonly { path: string; bytes: Uint8Array }[],
+): void => {
+  assert.deepEqual(
+    actual.map((f) => f.path),
+    expected.map((f) => f.path),
+  );
+  actual.forEach((f, i) =>
+    assert.equal(Buffer.compare(f.bytes, expected[i]!.bytes), 0, `artifact changed: ${f.path}`),
+  );
+};
+const assertSealedModelBoundary = async (source: string): Promise<void> => {
+  const fixture = modelFixture('wall_lantern', source);
+  const compiled = compileDirectoryWorkspace(fixture.configuration, fixture.files);
+  assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  const product = compiled.products[0]!;
+  assert.equal(product.kind, 'model');
+  const sourceOpened = openAssetProject({
+    workspace: product.workspace,
+    entry: product.entry,
+    identity: projectIdentity,
+  });
+  assert.ok(sourceOpened.ok);
+  const baseline = await deliverProductTarget(modelTarget, product, {
+    buildKey: revision,
+    extractLineage: true,
+    resolveModelProject: () => sourceOpened,
+  });
+  const lowerSpy = mock.fn(lowering.buildAssetHir);
+  const loweringGetter = mock.getter(lowering, 'buildAssetHir', () => lowerSpy);
+  try {
+    // Mutable PBR arrays cannot share backing storage with the provenance authority.
+    const raster = Object.values(product.model.textures).find((t) => t.pbr?.metallicRoughness)?.pbr
+      ?.metallicRoughness;
+    assert.ok(raster);
+    const originalByte = raster.rgba[0]!;
+    raster.rgba[0] ^= 255;
+    const opened = openCompiledModelProject(product, projectIdentity);
+    assert.ok(opened.ok);
+    assert.deepEqual(opened.project.build, sourceOpened.project.build);
+    assert.equal(opened.project.document.scene, product.model.scene);
+    assert.ok(Object.isFrozen(opened.project.document));
+    const openedRaster = Object.values(opened.project.document.textures).find(
+      (t) => t.pbr?.metallicRoughness,
+    )?.pbr?.metallicRoughness;
+    assert.ok(openedRaster);
+    assert.equal(openedRaster.rgba[0], originalByte);
+    openedRaster.rgba[0] ^= 255;
+    raster.rgba[0] = originalByte;
+    const delivered = await deliverProductTarget(modelTarget, product, {
+      buildKey: revision,
+      extractLineage: true,
+    });
+    assertArtifactBytes(delivered.files, baseline.files);
+    assert.deepEqual(delivered.lineageTemplate, baseline.lineageTemplate);
+    assert.equal(lowerSpy.mock.callCount(), 0, 'materialization must not lower again');
+    for (const forged of [
+      { ...product },
+      { ...product, model: { ...product.model, name: 'forged' } },
+    ]) {
+      const rejected = openCompiledModelProject(forged, projectIdentity);
+      assert.ok(!rejected.ok);
+      assert.equal(rejected.diagnostics[0]?.code, 'asset-project.unsealed-product');
+    }
+    const badIdentity = openCompiledModelProject(product, { ...projectIdentity, revision: '' });
+    assert.ok(!badIdentity.ok);
+    assert.equal(badIdentity.diagnostics[0]?.code, 'asset-project.invalid-identity');
+    const validationGetter = mock.getter(
+      documentValidation,
+      'validateProjectDocument',
+      () => () => ({
+        valid: false,
+        findings: [
+          {
+            severity: 'error',
+            code: 'document.invalid_setting',
+            path: 'settings',
+            message: 'injected validation failure',
+          },
+        ],
+      }),
+    );
+    try {
+      const rejected = openCompiledModelProject(product, projectIdentity);
+      assert.ok(!rejected.ok);
+      assert.equal(rejected.diagnostics[0]?.code, 'asset.document.document.invalid_setting');
+    } finally {
+      validationGetter.mock.restore();
+    }
+  } finally {
+    loweringGetter.mock.restore();
+  }
+};
+const assertColdWorkerLowering = async (source: string): Promise<void> => {
+  const variantSource = source
+    .trimEnd()
+    .replace(
+      /}$/,
+      '  variant intact { state = intact; }\n  variant damaged { state = damaged; }\n}',
+    );
+  const variants = elaborateModelVariants(variantSource, 'assets/models/farm_crate.ashfox');
+  assert.equal(variants.length, 2);
+  const directory = modelFixture('farm_crate', variantSource);
+  const matrix = compileDirectoryWorkspace(directory.configuration, directory.files);
+  assert.ok(matrix.ok, matrix.ok ? '' : JSON.stringify(matrix.diagnostics));
+  assert.equal(matrix.products.length, 2);
+  for (const product of matrix.products) {
+    assert.equal(product.kind, 'model');
+    const fromSource = openAssetProject({
+      workspace: product.workspace,
+      entry: product.entry,
+      identity: projectIdentity,
+    });
+    const fromProduct = openCompiledModelProject(product, projectIdentity);
+    assert.ok(fromSource.ok && fromProduct.ok);
+    assert.deepEqual(fromSource.project.build, fromProduct.project.build);
+  }
+  const lowerSpy = mock.fn(lowering.buildAssetHir);
+  const loweringGetter = mock.getter(lowering, 'buildAssetHir', () => lowerSpy);
+  const hashSpy = mock.fn(hashing.sha256Digest);
+  const hashGetter = mock.getter(hashing, 'sha256Digest', () => hashSpy);
+  const assertHashOnce = (hash: unknown) =>
+    assert.equal(hashSpy.mock.calls.filter((call) => call.result === hash).length, 1);
+  try {
+    for (const variant of variants) {
+      const fixture = modelFixture(variant.modelId, variant.source);
+      const task = { kind: 'build-model' as const, ...fixture, damageState: variant.damageState };
+      lowerSpy.mock.resetCalls();
+      hashSpy.mock.resetCalls();
+      const single = await executeWorkerTask({ ...task, targets: [modelTarget] });
+      assert.ok(single.kind === 'build-entry' && single.productKind === 'model');
+      assert.equal(lowerSpy.mock.callCount(), 1, 'single-target cold lowering');
+      assertHashOnce(single.targets[0]!.lineageTemplate?.productHash);
+      lowerSpy.mock.resetCalls();
+      hashSpy.mock.resetCalls();
+      const multiple = await executeWorkerTask({ ...task, targets: [modelTarget, secondTarget] });
+      assert.ok(multiple.kind === 'build-entry' && multiple.productKind === 'model');
+      assert.equal(lowerSpy.mock.callCount(), 1, 'multi-target cold lowering');
+      assertHashOnce(multiple.targets[0]!.lineageTemplate?.productHash);
+      assert.equal(multiple.targets.length, 2);
+      assertArtifactBytes(multiple.targets[0]!.files, single.targets[0]!.files);
+      assert.ok(single.targets[0]!.lineageTemplate);
+      assert.deepEqual(multiple.targets[0]!.lineageTemplate, single.targets[0]!.lineageTemplate);
+      for (const target of multiple.targets) {
+        const hooks = target.files.find((f) => f.path.endsWith('.hooks.json'));
+        assert.ok(hooks);
+        assert.deepEqual(
+          JSON.parse(Buffer.from(hooks.bytes).toString('utf8')).damageState,
+          variant.damageState,
+        );
+      }
+    }
+  } finally {
+    hashGetter.mock.restore();
+    loweringGetter.mock.restore();
+  }
+};
 const main = async () => {
+  const modelSource = fs.readFileSync(
+    path.join(project, 'assets/models/wall_lantern.ashfox'),
+    'utf8',
+  );
+  await assertSealedModelBoundary(modelSource);
+  await assertColdWorkerLowering(
+    fs.readFileSync(path.join(root, 'showcase/assets/models/farm_crate.ashfox'), 'utf8'),
+  );
   const checked = success(run('check'));
   assert.deepEqual(checked.products.map((p: { kind: string }) => p.kind).sort(), [
     'model',
