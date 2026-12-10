@@ -178,23 +178,15 @@ const matrixSize = (id, text) => {
   return inline[1].split(',').filter((item) => item.trim()).length;
 };
 
-const eventScope = (text) => {
-  const condition = /^ {4}if:([\s\S]*?)(?=^ {4}[A-Za-z-]+:)/m.exec(text)?.[1] ?? '';
-  if (/github\.event_name == 'pull_request'/.test(condition)) return ['pull_request'];
-  if (/github\.event_name == 'push'/.test(condition)) return ['push'];
-  return ['pull_request', 'push'];
-};
-
-/** Jobs each event can run, with matrices expanded, exactly as GitHub reports checks. */
+/**
+ * Check records each event's run exposes, with matrices expanded, exactly as GitHub reports
+ * them: a job whose `if` excludes the event still records a skipped check, so every job counts
+ * on every event (run 48506211446 listed the main-only `ci-timings` on a PR).
+ */
 export const countWorkflowJobs = (workflow) => {
-  const counts = { pull_request: 0, push: 0 };
-  const jobs = jobBlocks(workflow).map(({ id, text }) => ({
-    id,
-    size: matrixSize(id, text),
-    events: eventScope(text),
-  }));
-  for (const job of jobs) for (const event of job.events) counts[event] += job.size;
-  return { counts, jobs };
+  const jobs = jobBlocks(workflow).map(({ id, text }) => ({ id, size: matrixSize(id, text) }));
+  const total = jobs.reduce((sum, job) => sum + job.size, 0);
+  return { counts: { pull_request: total, push: total }, jobs };
 };
 
 /** Fails CI when any event's expanded run exceeds the cap or the test matrix drifts. */

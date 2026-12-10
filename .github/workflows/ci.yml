@@ -17,9 +17,10 @@ env:
   NODE_VERSION: '24.22.3'
   CI_ON_MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
-# #516 amendment: at most 12 jobs per run (11 on a PR: prepare, static, products, site,
-# quality, tests (1)-(4), review-reset, review-signal; ci-timings replaces the review jobs on a
-# main push). `scripts/quality/ciShardPlan.mjs` asserts the cap from this file. Required checks
+# #516 amendment: at most 12 check records per run. Every run lists all 12 jobs (prepare,
+# static, products, site, quality, tests (1)-(4), review-reset, review-signal, ci-timings); a
+# job its `if` excludes (ci-timings off main push, the review jobs off a PR) records a skipped
+# check. `scripts/quality/ciShardPlan.mjs` asserts the cap from this file. Required checks
 # are `quality` and `tests (1)`-`tests (4)`. The classifier, LPT test plan and CLI build run
 # once in `prepare`; every other job consumes its outputs and artifacts. Each work job runs
 # one CPU-sized pool and reports its /proc/stat utilization. Caches are restored read-only

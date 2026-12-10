@@ -145,7 +145,7 @@ assert.equal(phases[3].env.ASHFOX_CAPTURE_GROUP, 'tree');
 assert.equal(phases[3].env.ASHFOX_TEST_TIMINGS_OUT, '/t/tests-2-capture-tree.json');
 assert.deepEqual(jobPhases({ engine: [], cli: [], capture: [] }, 1, '/t', '/l'), []);
 
-// The job-count guard expands matrices and scopes jobs by event.
+// The job-count guard expands matrices and counts event-gated jobs as skipped check records.
 const sample = [
   'jobs:',
   '  prepare:',
@@ -164,8 +164,8 @@ const sample = [
   '    runs-on: x',
   '',
 ].join('\n');
-assert.deepEqual(countWorkflowJobs(sample).counts, { pull_request: 6, push: 6 });
-assert.deepEqual(assertJobCap(sample), { pull_request: 6, push: 6 });
+assert.deepEqual(countWorkflowJobs(sample).counts, { pull_request: 7, push: 7 });
+assert.deepEqual(assertJobCap(sample), { pull_request: 7, push: 7 });
 assert.throws(
   () => assertJobCap(sample.replace('[1, 2, 3, 4]', '[1, 2, 3, 4, 5, 6, 7, 8, 9]')),
   /tests must expand to 4/,
@@ -175,16 +175,17 @@ assert.throws(
     assertJobCap(
       `${sample}  extra:\n    strategy:\n      matrix:\n        n: [1, 2, 3, 4, 5, 6, 7]\n`,
     ),
-  /13 jobs on pull_request exceed the cap 12/,
+  /14 jobs on pull_request exceed the cap 12/,
 );
 assert.throws(
   () => assertJobCap(`${sample}  q:\n    uses: ./.github/workflows/ci-tests.yml\n`),
   /reusable-workflow test jobs are retired/,
 );
 
-// The real workflow: 11 jobs on a PR, 10 on a main push, no reusable test quarters.
+// The real workflow: 12 check records on a PR and on a main push (skipped event-gated jobs
+// included), no reusable test quarters.
 const workflow = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
-assert.deepEqual(assertJobCap(workflow), { pull_request: 11, push: 10 });
+assert.deepEqual(assertJobCap(workflow), { pull_request: 12, push: 12 });
 assert.deepEqual(
   countWorkflowJobs(workflow).jobs.map((job) => job.id),
   [
