@@ -7,12 +7,12 @@ import { bindStudioEvents } from '../../apps/site/src/studio/app/shortcuts.js';
 import { handleStageShortcut } from '../../apps/site/src/studio/stage/events.js';
 import { buildCatalogIndex } from '../../apps/site/src/studio/state.js';
 import {
-  buildLeaseBundle,
   installDomGlobals,
   makeFakeElement,
-  makeMinimalGlb,
-  makeWorldManifestResponse,
-  makeHeightBinResponse,
+  prepareSceneFixture,
+  recordListeners,
+  targetIn,
+  dispatchKeyboard,
 } from './leaseDom.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -157,58 +157,6 @@ for (const rel of ['scripts/landing/viewer/scene.js']) {
 }
 
 // #701: Exercise actual document -> window dispatch and viewer.stop(), not isolated policy mocks.
-const recordListeners = (target) => {
-  const listeners = new Map();
-  target.addEventListener = (type, fn) => {
-    if (!listeners.has(type)) listeners.set(type, new Set());
-    listeners.get(type).add(fn);
-  };
-  target.removeEventListener = (type, fn) => listeners.get(type)?.delete(fn);
-  return {
-    count: (type) => listeners.get(type)?.size ?? 0,
-    emit: (type, event) => {
-      for (const fn of [...(listeners.get(type) || [])]) {
-        if (listeners.get(type).has(fn)) fn(event);
-      }
-    },
-  };
-};
-
-const targetIn = (tag) => ({
-  tagName: tag.toUpperCase(),
-  nodeType: 1,
-  closest: (selector) => (selector.split(', ').includes(tag) ? {} : null),
-});
-
-const dispatchKeyboard = (
-  docEvents,
-  winEvents,
-  key,
-  code,
-  target,
-  extra = {},
-  whileHeld = () => {},
-) => {
-  let prevented = 0;
-  const event = {
-    key,
-    code,
-    target,
-    ...extra,
-    get defaultPrevented() {
-      return prevented > 0;
-    },
-    preventDefault() {
-      prevented += 1;
-    },
-  };
-  docEvents.emit('keydown', event);
-  winEvents.emit('keydown', event);
-  whileHeld();
-  winEvents.emit('keyup', event);
-  return prevented;
-};
-
 const studioShortcutContext = (controller, onShow, onClose, onPlay) => {
   const catalog = ['a', 'b', 'c'].map((id) => ({ id, domain: 'world' }));
   const ctx = {
@@ -275,32 +223,6 @@ const assertModeShortcuts = (press, mode, counts) => {
   assert.equal(after.selections - before.selections, mode === 'orbit' ? 4 : 0);
 };
 
-const prepareSceneFixture = async (tempDir) => {
-  document.activeElement = document.body;
-  window.location = new URL('https://example.test/assets/?asset=a');
-  window.history = { pushState() {}, replaceState() {} };
-  globalThis.matchMedia = () => ({
-    matches: true,
-    addEventListener() {},
-    removeEventListener() {},
-  });
-  const { THREE, readWorldManifest, WORLD_WIRE_FIXTURE } = await buildLeaseBundle(tempDir);
-  let cameraPosition;
-  THREE.WebGLRenderer.prototype.render = (_scene, camera) => {
-    if (camera.isPerspectiveCamera) cameraPosition = camera.position.clone();
-  };
-  globalThis.fetch = async (url) => {
-    if (url.endsWith('.world.json')) {
-      return makeWorldManifestResponse(readWorldManifest, WORLD_WIRE_FIXTURE, 'test', 1, [
-        { cx: 0, cz: 0 },
-      ]);
-    }
-    if (url.endsWith('.height.bin')) return makeHeightBinResponse(WORLD_WIRE_FIXTURE);
-    return new Response(makeMinimalGlb(true));
-  };
-  return () => cameraPosition.clone();
-};
-
 const setupShortcutScene = async (tempDir, metrics) => {
   const docEvents = recordListeners(document);
   const winEvents = recordListeners(window);
@@ -362,14 +284,18 @@ const setupShortcutScene = async (tempDir, metrics) => {
   };
 };
 
-const assertStopped = ({ ctrl, ctx, press, counts, docEvents, winEvents, hostEvents }) => {
+const assertStopped = (
+  { ctrl, ctx, press, counts, docEvents, winEvents, hostEvents },
+  pendingLock = false,
+) => {
   press('Escape', 'Escape');
   assert.equal(ctx.state.mode, 'gallery');
   assert.equal(ctrl.getState().pointerLocked, false);
   assert.equal(winEvents.count('keydown'), 0);
   assert.equal(winEvents.count('keyup'), 0);
   assert.equal(docEvents.count('keydown'), 1, 'only Studio listener remains');
-  assert.equal(docEvents.count('pointerlockchange'), 0);
+  assert.equal(docEvents.count('pointerlockchange'), Number(pendingLock));
+  assert.equal(docEvents.count('pointerlockerror'), Number(pendingLock));
   assert.equal(hostEvents.count('click'), 0);
   const closed = counts();
   assertNativeKeys(press);
@@ -405,6 +331,37 @@ const reopen = async ({ stage, ctx, ctrl, url, winEvents }, mode) => {
   assert.equal(winEvents.count('keydown'), 1, 'reload restores exactly one input owner');
 };
 
+const beginOrbitDrag = ({ host, hostEvents, docEvents, position }, pointerId) => {
+  const before = position();
+  const event = { pointerId, pointerType: 'mouse', button: 0, clientX: 100, clientY: 100 };
+  hostEvents.emit('pointerdown', event);
+  assert.equal(host.hasPointerCapture(pointerId), true);
+  assert.equal(docEvents.count('pointermove'), 1);
+  docEvents.emit('pointermove', { ...event, clientX: 160 });
+  assert.ok(position().distanceTo(before) > 0, 'orbit drag moves the actual camera');
+  return event;
+};
+
+const releaseOrbitDrag = ({ docEvents, winEvents }, event) => {
+  docEvents.emit('pointerup', event);
+  winEvents.emit('pointerup', event);
+  assert.equal(docEvents.count('pointermove'), 0);
+};
+
+const assertOrbitReconnect = async (harness) => {
+  const first = beginOrbitDrag(harness, 1);
+  assertStopped(harness);
+  assert.equal(harness.host.hasPointerCapture(first.pointerId), false);
+  releaseOrbitDrag(harness, first);
+  await reopen(harness, 'orbit');
+  const second = beginOrbitDrag(harness, 2);
+  harness.ctrl.setCameraMode('fly');
+  assert.equal(harness.host.hasPointerCapture(second.pointerId), false);
+  releaseOrbitDrag(harness, second);
+  harness.ctrl.setCameraMode('orbit');
+  releaseOrbitDrag(harness, beginOrbitDrag(harness, 3));
+};
+
 const assertStandaloneFocus = ({ host, ctx, press }) => {
   const studioScope = host.closest;
   host.closest = () => null;
@@ -417,20 +374,70 @@ const assertStandaloneFocus = ({ host, ctx, press }) => {
   ctx.state.mode = 'stage';
 };
 
-const assertLatePointerLock = async (harness) => {
+const assertLatePointerLock = async (harness, promiseBased, reopenBeforeGrant = false) => {
   const { ctrl, host, hostEvents, counts, docEvents } = harness;
-  const pending = Promise.withResolvers();
-  host.requestPointerLock = () => pending.promise;
+  const pending = promiseBased ? Promise.withResolvers() : null;
+  let requests = 0;
+  host.requestPointerLock = () => {
+    requests += 1;
+    return pending?.promise;
+  };
   hostEvents.emit('click', { target: host });
-  assertStopped(harness);
+  hostEvents.emit('click', { target: host });
+  assert.equal(requests, 1, 'only one lock request may be outstanding');
+  assertStopped(harness, true);
+  if (reopenBeforeGrant) {
+    await reopen(harness, 'fly');
+    hostEvents.emit('click', { target: host });
+    assert.equal(requests, 1, 'retired request must settle before requesting again');
+  }
   const exits = counts().exits;
   document.pointerLockElement = host;
   docEvents.emit('pointerlockchange', {});
-  pending.resolve();
-  await pending.promise;
+  pending?.resolve();
+  await pending?.promise;
   assert.equal(counts().exits, exits + 1, 'late lock grant is released after stop');
   assert.equal(document.pointerLockElement, null);
   assert.equal(ctrl.getState().pointerLocked, false);
+  if (reopenBeforeGrant) assertStopped(harness);
+  assert.equal(docEvents.count('pointerlockchange'), 0);
+  assert.equal(docEvents.count('pointerlockerror'), 0);
+};
+const assertLatePointerLockError = (harness) => {
+  const { host, hostEvents, docEvents } = harness;
+  host.requestPointerLock = () => undefined;
+  hostEvents.emit('click', { target: host });
+  assertStopped(harness, true);
+  docEvents.emit('pointerlockerror', {});
+  assert.equal(docEvents.count('pointerlockchange'), 0);
+  assert.equal(docEvents.count('pointerlockerror'), 0);
+};
+
+const assertLockAcrossMount = async ({ host, hostEvents, docEvents, counts, url }, metrics) => {
+  host.requestPointerLock = () => undefined;
+  hostEvents.emit('click', { target: host });
+  const replacementHost = makeFakeElement('div', metrics);
+  const replacementEvents = recordListeners(replacementHost);
+  let requests = 0;
+  replacementHost.requestPointerLock = () => {
+    requests += 1;
+  };
+  const replacement = await window.ashfoxViewer.mount(replacementHost, url, {
+    domain: 'world',
+    cameraMode: 'fly',
+  });
+  replacementEvents.emit('click', { target: replacementHost });
+  assert.equal(requests, 0, 'replacement cannot overtake a retired request');
+  const exits = counts().exits;
+  document.pointerLockElement = host;
+  docEvents.emit('pointerlockchange', {});
+  assert.equal(counts().exits, exits + 1);
+  assert.equal(document.pointerLockElement, null);
+  replacementEvents.emit('click', { target: replacementHost });
+  assert.equal(requests, 1);
+  docEvents.emit('pointerlockerror', {});
+  replacement.dispose();
+  assert.equal(docEvents.count('pointerlockchange'), 0);
 };
 
 const testKeyboardLifecycle = async () => {
@@ -442,6 +449,7 @@ const testKeyboardLifecycle = async () => {
     const { ctrl, ctx, stage, host, docEvents, winEvents, press, counts } = harness;
     assert.equal(winEvents.count('keydown'), 1, 'one viewer keyboard listener');
     assertModeShortcuts(press, 'orbit', counts);
+    await assertOrbitReconnect(harness);
     assertStopped(harness);
     assert.equal(counts().exits, 0);
 
@@ -469,8 +477,15 @@ const testKeyboardLifecycle = async () => {
     assert.equal(press('r', 'KeyR'), 0);
     stage.hidden = false;
     ctx.state.mode = 'stage';
-    await assertLatePointerLock(harness);
-    ctrl.dispose();
+    await assertLatePointerLock(harness, true);
+    await reopen(harness, 'fly');
+    assertLatePointerLockError(harness);
+    await reopen(harness, 'fly');
+    await assertLatePointerLock(harness, false);
+    await reopen(harness, 'fly');
+    await assertLatePointerLock(harness, false, true);
+    await reopen(harness, 'fly');
+    await assertLockAcrossMount(harness, metrics);
     assert.equal(winEvents.count('keydown'), 0);
   } finally {
     delete globalThis.__ashfoxLeaseTestMetrics;

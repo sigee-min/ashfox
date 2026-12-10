@@ -23,17 +23,35 @@ const offsetFromAngles = (azimuth, elevation, distance) => {
   );
 };
 
-export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery, onStateChange) => {
-  const eventTarget = rendererOrTarget?.domElement ?? rendererOrTarget;
-  const camera = new THREE.PerspectiveCamera(34, 1, 0.01, 1000);
+const createOrbitControls = (camera, previous) => {
+  // The constructor updates the camera towards its default target. Preserve the
+  // current pose when replacing a controller whose input lifetime has ended.
+  const position = camera.position.clone();
+  const quaternion = camera.quaternion.clone();
   const controls = new OrbitControls(camera);
+  camera.position.copy(position);
+  camera.quaternion.copy(quaternion);
   controls.enabled = false;
-  host.tabIndex = 0;
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minPolarAngle = 0.05;
   controls.maxPolarAngle = Math.PI - 0.12;
   controls.autoRotateSpeed = 1.6;
+  if (previous) {
+    controls.target.copy(previous.target);
+    controls.minDistance = previous.minDistance;
+    controls.maxDistance = previous.maxDistance;
+    controls.enableZoom = previous.enableZoom;
+    controls.enablePan = previous.enablePan;
+  }
+  return controls;
+};
+
+export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery, onStateChange) => {
+  const eventTarget = rendererOrTarget?.domElement ?? rendererOrTarget;
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.01, 1000);
+  let controls = createOrbitControls(camera);
+  host.tabIndex = 0;
 
   let center = new THREE.Vector3();
   let radius = 1;
@@ -47,6 +65,7 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
   let transition = null;
   let worldHomePose = null;
   const dirScratch = new THREE.Vector3();
+  const orbitPointers = new Set(); // Capture IDs to release when retiring orbit input.
 
   const spectator = createSpectatorCameraController({
     camera,
@@ -76,21 +95,38 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
   // Allow Shift-drag panning cleanly even when default pan is disabled on compact models.
   const onPointerDown = (event) => {
     if (!inputActive || activeMode !== 'orbit') return;
+    orbitPointers.add(event.pointerId);
     if (event.shiftKey && !baseEnablePan) {
       shiftPanActive = true;
       controls.enablePan = true;
     }
   };
-  const onPointerUp = () => {
+  const resetShiftPan = () => {
     if (shiftPanActive) {
       shiftPanActive = false;
       controls.enablePan = baseEnablePan;
     }
   };
-  eventTarget.addEventListener('pointerdown', onPointerDown, {
-    capture: true,
-  });
-  window.addEventListener('pointerup', onPointerUp);
+  const onPointerUp = (event) => {
+    orbitPointers.delete(event.pointerId);
+    resetShiftPan();
+  };
+  const retireOrbitInput = () => {
+    eventTarget.removeEventListener('pointerdown', onPointerDown, { capture: true });
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerUp);
+    resetShiftPan();
+    controls.removeEventListener('start', cancelTransition);
+    controls.dispose();
+    for (const pointerId of orbitPointers) {
+      if (eventTarget.hasPointerCapture(pointerId)) eventTarget.releasePointerCapture(pointerId);
+    }
+    orbitPointers.clear();
+    // disconnect() removes listeners but does not clear OrbitControls' gesture
+    // state. A new input lifetime must not inherit its pointers or damping.
+    controls = createOrbitControls(camera, controls);
+    controls.addEventListener('start', cancelTransition);
+  };
 
   const moveCameraTo = (pos, target, instant = false) => {
     if (instant || reducedMotionQuery.matches) {
@@ -104,6 +140,9 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
   };
 
   const attachOrbitInput = () => {
+    eventTarget.addEventListener('pointerdown', onPointerDown, { capture: true });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     controls.connect(eventTarget);
     controls.enabled = true;
     syncAutoRotate();
@@ -120,9 +159,7 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
     },
     detach: () => {
       transition = null;
-      controls.autoRotate = false;
-      controls.enabled = false;
-      controls.disconnect();
+      retireOrbitInput();
     },
     update: (delta) => {
       if (transition) {
@@ -209,7 +246,6 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
     window.removeEventListener('keyup', onKeyUp);
     if (activeMode === 'fly') spectator.detach();
     else orbitStrategy.detach();
-    onPointerUp();
   };
   eventTarget.addEventListener('dblclick', onDblClick);
 
@@ -330,7 +366,6 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
 
   return {
     camera,
-    controls,
     attachInput,
     detachInput,
     frameBounds,
@@ -351,15 +386,10 @@ export const createStudioControls = (rendererOrTarget, host, reducedMotionQuery,
       pointerLocked: spectator.isLocked(),
     }),
     dispose: () => {
-      controls.removeEventListener('start', cancelTransition);
-      eventTarget.removeEventListener('pointerdown', onPointerDown, {
-        capture: true,
-      });
       eventTarget.removeEventListener('dblclick', onDblClick);
-      window.removeEventListener('pointerup', onPointerUp);
       detachInput();
       spectator.dispose();
-      if (controls.domElement) controls.dispose();
+      controls.removeEventListener('start', cancelTransition);
     },
   };
 };
