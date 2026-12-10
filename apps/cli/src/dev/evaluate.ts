@@ -10,7 +10,7 @@ import {
 } from '@ashfox/asset-build';
 import type { DevDiagnostic, DevEntryRef, DevViewerState } from '@ashfox/render-core';
 import { formatDiagnosticLine } from '../diagnostics';
-import { collectDistFiles } from './dist';
+import { collectDistFiles, resolveHotReloadUrl } from './dist';
 import { createMemo, toViewerDiagnostics, type Outcome } from './memo';
 import { initialDevEntry, listDevEntries, narrowToDevEntry } from './select';
 import type { DevAssetUpdateEvent, DevServerPayload } from './server';
@@ -158,14 +158,11 @@ const publishRevision = (
     };
   }
   ctx.memory.distFiles = dist.value.files;
-  const urls = dist.value.urls;
-  const ownUrl = selectedAssetIds.map((id) => urls.get(id)).find((url) => url !== undefined);
   const assetUpdate: DevAssetUpdateEvent = {
     type: 'asset_updated',
     assetId: state.entry,
     kind: state.kind,
-    // An entry without an export artifact points at its own viewer payload, never another asset.
-    url: ownUrl ?? '/api/state',
+    url: resolveHotReloadUrl(dist.value.urls, selectedAssetIds),
     hash,
     timestamp: Date.now(),
   };
