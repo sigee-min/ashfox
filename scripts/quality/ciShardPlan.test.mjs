@@ -4,9 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   CI_PLAN,
+  REVIEW_RESET_LABELS,
+  VERDICT_LABELS,
   assertBalanced,
   assertExactPartition,
   assertJobCap,
+  assertReviewLabels,
   buildTestUnits,
   countWorkflowJobs,
   evaluateSpareSlot,
@@ -239,6 +242,87 @@ for (const job of ['prepare', 'static', 'products', 'site', '"tests (${{ matrix.
 // The review signal keeps its stale-head guard and the red re-run revoke.
 assert.match(workflow, /Live head \$live differs from run head \$RUN_HEAD; no signal\./);
 assert.match(workflow, /Removed ready-for-review after red re-run of \$RUN_HEAD/);
+
+// #654: the review-reset step clears ready-for-review and both reviewer verdicts, named once,
+// and the verdict relay uses the same names under its trigger, privilege and injection rules.
+assert.deepEqual(REVIEW_RESET_LABELS, ['ready-for-review', 'lgtm-ready', 'changes-requested']);
+assert.deepEqual(VERDICT_LABELS, {
+  lgtm: 'lgtm-ready',
+  changesRequested: 'changes-requested',
+});
+const verdictWorkflow = readFileSync(
+  path.join(ROOT, '.github/workflows/review-verdict-label.yml'),
+  'utf8',
+);
+assert.deepEqual(assertReviewLabels(workflow, verdictWorkflow), {
+  reset: [...REVIEW_RESET_LABELS],
+  verdict: { ...VERDICT_LABELS },
+});
+const resetLoop = 'for label in ready-for-review lgtm-ready changes-requested; do';
+assert.ok(workflow.includes(resetLoop));
+const ciDrift = (from, to, pattern) =>
+  assert.throws(() => assertReviewLabels(workflow.replace(from, to), verdictWorkflow), pattern);
+ciDrift(
+  resetLoop,
+  'for label in ready-for-review lgtm-ready; do',
+  /resets \[ready-for-review, lgtm-ready\]/,
+);
+ciDrift(resetLoop, 'for label in ready-for-review changes-requested lgtm-ready; do', /expected \[/);
+ciDrift(resetLoop, `${resetLoop}\n          for label in x; do`, /expected one/);
+ciDrift(
+  'echo "Removed $label"',
+  'echo "Removed lgtm-ready"',
+  /lgtm-ready must be named exactly once/,
+);
+ciDrift('  review-reset:\n', '  review-clear:\n', /review-reset job is missing/);
+const verdictDrift = (from, to, pattern) => {
+  assert.ok(verdictWorkflow.includes(from), `fixture anchor present: ${from}`);
+  assert.throws(() => assertReviewLabels(workflow, verdictWorkflow.replace(from, to)), pattern);
+};
+verdictDrift("lgtm: 'lgtm-ready'", "lgtm: 'lgtm'", /must declare/);
+verdictDrift(
+  'const remove = changesRequested',
+  "const extra = 'changes-requested';\n            const remove = changesRequested",
+  /changes-requested must be named only in VERDICT_LABELS/,
+);
+verdictDrift(
+  'types: [submitted]',
+  'types: [submitted, edited]',
+  /pull_request_review submitted only/,
+);
+verdictDrift('permissions: {}', 'permissions:\n  contents: read', /top-level permissions/);
+verdictDrift(
+  '      pull-requests: write\n',
+  '      pull-requests: write\n      issues: write\n',
+  /only pull-requests: write/,
+);
+verdictDrift(
+  "github.event.review.user.login == 'nAhYUN22'",
+  "github.event.review.user.login != ''",
+  /user\.login/,
+);
+verdictDrift(
+  'github.event.pull_request.head.repo.full_name == github.repository',
+  'true',
+  /full_name/,
+);
+verdictDrift(
+  'github.event.review.commit_id == github.event.pull_request.head.sha',
+  'true',
+  /commit_id/,
+);
+verdictDrift('cancel-in-progress: false', 'cancel-in-progress: true', /serialize per PR/);
+verdictDrift(/@[0-9a-f]{40} #/.exec(verdictWorkflow)[0], '@v9 #', /pinned to a full commit SHA/);
+verdictDrift(
+  '      - name: Relay reviewer verdict to labels\n',
+  '      - run: echo "${{ github.event.review.body }}"\n      - name: Relay reviewer verdict to labels\n',
+  /exactly one step/,
+);
+verdictDrift(
+  "context.payload.review.body ?? ''",
+  "'${{ github.event.review.body }}'",
+  /read only from context\.payload/,
+);
 
 // Real inputs: every capture group maps to a capture file and the pool subjects exist.
 const realGroups = readCaptureGroups();

@@ -1,0 +1,56 @@
+name: review-verdict-label
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions: {}
+
+concurrency:
+  group: review-verdict-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+# #654: relay a trusted reviewer verdict on the live head to the `lgtm-ready` /
+# `changes-requested` labels. The review body is read only inside the script from the event
+# payload; it never reaches a shell or an expression. Labels are never created here: a missing
+# label fails the step. `ci.yml` review-reset clears both verdicts with `ready-for-review` on
+# every new head, and `scripts/quality/ciShardPlan.mjs` asserts the shared label names.
+jobs:
+  relay:
+    if: >-
+      (github.event.review.user.login == 'sigee-min' || github.event.review.user.login == 'nAhYUN22') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.review.commit_id == github.event.pull_request.head.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Relay reviewer verdict to labels
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const VERDICT_LABELS = Object.freeze({ lgtm: 'lgtm-ready', changesRequested: 'changes-requested' });
+            const body = context.payload.review.body ?? '';
+            const changesRequested = body.includes('[Reviewer: Changes Requested]');
+            const lgtm = body.includes('[Reviewer: LGTM]');
+            if (!changesRequested && !lgtm) {
+              core.info('No reviewer verdict marker; labels unchanged.');
+              return;
+            }
+            const add = changesRequested ? VERDICT_LABELS.changesRequested : VERDICT_LABELS.lgtm;
+            const remove = changesRequested ? VERDICT_LABELS.lgtm : VERDICT_LABELS.changesRequested;
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            for (const name of [add, remove]) {
+              await github.rest.issues.getLabel({ owner, repo, name });
+            }
+            try {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number, name: remove });
+              core.info(`Removed ${remove}`);
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              core.info(`${remove} already absent`);
+            }
+            await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [add] });
+            core.info(`Added ${add}`);

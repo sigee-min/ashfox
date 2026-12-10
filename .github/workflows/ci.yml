@@ -103,10 +103,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report prepare
 
-  # Attempt 1 of every non-edited lifecycle event clears `ready-for-review` before the gates
-  # run. A re-run attempt (github.run_attempt > 1) of the same event keeps a label granted
-  # after that event, so a green re-run never removes and re-adds it; `review-signal` drops it
-  # if the re-run turns red. A label older than the event (prior head, manual) is still reset.
+  # Attempt 1 of every non-edited lifecycle event clears `ready-for-review` and the reviewer
+  # verdict labels (`lgtm-ready`, `changes-requested`, relayed by review-verdict-label.yml)
+  # before the gates run, so no verdict outlives its head. A re-run attempt
+  # (github.run_attempt > 1) of the same event keeps a label granted after that event, so a
+  # green re-run never removes and re-adds it; `review-signal` drops `ready-for-review` if the
+  # re-run turns red. A label older than the event (prior head, manual) is still reset.
   review-reset:
     if: >-
       github.event_name == 'pull_request' && github.event.action != 'edited' &&
@@ -118,7 +120,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - name: Reset ready-for-review label for the new head
+      - name: Reset review labels for the new head
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -128,26 +130,28 @@ jobs:
         run: |
           set -euo pipefail
           labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
-          grep -qx 'ready-for-review' <<<"$labels" || exit 0
-          if [ "$RUN_ATTEMPT" != 1 ]; then
-            granted=$(gh api --paginate "repos/$REPO/issues/$PR/events" \
-              --jq '.[] | select(.event == "labeled" and .label.name == "ready-for-review") | .created_at' |
-              tail -n 1)
-            if [ -n "$granted" ] && [[ "$granted" > "$EVENT_AT" ]]; then
-              echo "Attempt $RUN_ATTEMPT keeps ready-for-review granted at $granted (event at $EVENT_AT)"
-              exit 0
-            fi
-          fi
           err_file=$(mktemp)
           trap 'rm -f "$err_file"' EXIT
-          if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/ready-for-review" >"$err_file" 2>&1; then
-            echo "Removed ready-for-review"
-          elif grep -Eq '^HTTP/[0-9.]+ 404( |$)' < <(head -n 1 "$err_file"); then
-            echo "ready-for-review already removed (HTTP 404)"
-          else
-            cat "$err_file" >&2
-            exit 1
-          fi
+          for label in ready-for-review lgtm-ready changes-requested; do
+            grep -qxF "$label" <<<"$labels" || continue
+            if [ "$RUN_ATTEMPT" != 1 ]; then
+              granted=$(gh api --paginate "repos/$REPO/issues/$PR/events" \
+                --jq ".[] | select(.event == \"labeled\" and .label.name == \"$label\") | .created_at" |
+                tail -n 1)
+              if [ -n "$granted" ] && [[ "$granted" > "$EVENT_AT" ]]; then
+                echo "Attempt $RUN_ATTEMPT keeps $label granted at $granted (event at $EVENT_AT)"
+                continue
+              fi
+            fi
+            if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/$label" >"$err_file" 2>&1; then
+              echo "Removed $label"
+            elif grep -Eq '^HTTP/[0-9.]+ 404( |$)' < <(head -n 1 "$err_file"); then
+              echo "$label already removed (HTTP 404)"
+            else
+              cat "$err_file" >&2
+              exit 1
+            fi
+          done
 
   # Every static gate in one job and one CPU-sized pool (`runParallelChecks.js static`):
   # quality:check, deadcode and its fixture, audit, release:validate, test:skill, docs build
