@@ -39,10 +39,11 @@ const input = {
   name: 'sprites/apple.ashfox',
   files: { 'module/shared.ashfox': shared },
 };
-const run = (args: string[], stdin?: string | Buffer | undefined) =>
+const run = (args: string[], stdin?: string | Buffer | undefined, env?: NodeJS.ProcessEnv) =>
   spawnSync(process.execPath, [cli, ...args], {
     cwd: temp,
     input: stdin,
+    env,
     timeout: 120000,
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -103,7 +104,63 @@ const checkFlagDiagnostics = (workspace: string, directory: string, file: string
   );
 };
 
+const testGifPreviewPreflight = (): void => {
+  const sound = `ashfox 1
+sound bell {
+  preview bad {
+    kind = gif;
+  }
+  profile = ui;
+  duration = 0.4s;
+  seed = 1;
+  voice v : noise { color = white; highpass = 100hz; lowpass = 3000hz; gain = smooth(0: 0 -> 0.05: 0.8 -> 1: 0); }
+  seq s { step k { voice = v; at = 0s; duration = 300ms; } }
+  variants { main = 1; }
+  master { gain = -12db; peak = -3db; }
+}`;
+  const sprite = source.replace(
+    '  profile = item;',
+    '  preview bad {\n    kind = gif;\n  }\n  profile = item;',
+  );
+  const env = {
+    ...process.env,
+    ASHFOX_CHROME_PATH: path.join(temp, 'missing-browser'),
+    ASHFOX_RENDER_TRACE: '1',
+  };
+  for (const [kind, request] of [
+    ['sprite', { ...input, source: sprite }],
+    ['sound', { source: sound, name: 'bell.ashfox', files: {} }],
+  ] as const) {
+    const locatedLine = request.source
+      .slice(0, request.source.indexOf('kind = gif'))
+      .split('\n').length;
+    const json = JSON.stringify(request);
+    const check = run(['check', '--input-json', '--json'], json, env);
+    assert.equal(check.status, 1, String(check.stdout) + String(check.stderr));
+    const [diagnostic] = JSON.parse(String(check.stdout)).diagnostics;
+    assert.equal(diagnostic.code, 'declaration.contract');
+    assert.match(diagnostic.message, new RegExp(`${kind} preview does not support kind = "gif"`));
+    assert.equal(diagnostic.location.line, locatedLine);
+    assert.equal(diagnostic.location.column, 5);
+
+    const render = run(['render', '--input-json', '--view', 'bad'], json, env);
+    assert.equal(render.status, 1, String(render.stderr));
+    assert.equal(render.stdout.length, 0);
+    assert.doesNotMatch(String(render.stderr), /browser start|capture\.browser/);
+    const failure = JSON.parse(String(render.stderr).trim().split('\n').at(-1)!).error;
+    assert.deepEqual(failure.diagnostics[0].location, diagnostic.location);
+    assert.equal(failure.diagnostics[0].message, diagnostic.message);
+
+    const still = { ...request, source: request.source.replace('kind = gif;', 'sheet = inspect;') };
+    const png = success(
+      run(['render', '--input-json', '--view', 'bad'], JSON.stringify(still), env),
+    );
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  }
+};
+
 async function main() {
+  testGifPreviewPreflight();
   const checkedSprite = JSON.parse(
     String(success(run(['check', '--input-json'], JSON.stringify(input)))),
   ).result;

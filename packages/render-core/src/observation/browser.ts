@@ -2,7 +2,9 @@ import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import {
   MODEL_BUILD_PREVIEW_CONTRACT,
   isModelBuildCamera,
+  validateCapturePreview,
   validateModelBuildPreview,
+  type DeclaredAssetKind,
   type ProjectDocument,
 } from '@ashfox/engine-core';
 import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
@@ -81,11 +83,7 @@ const captureWaveAsset = (
   return { mime: 'image/png', data: canvas.toDataURL('image/png').split(',')[1] };
 };
 
-const captureNonModelAsset = async (
-  v: ViewOptions,
-  replay: boolean,
-): Promise<{ mime: string; data: string }> => {
-  if (replay) throw new Error('Replay requires a model');
+const captureNonModelAsset = async (v: ViewOptions): Promise<{ mime: string; data: string }> => {
   if (loaded.png) return capturePngAsset(loaded.png, v);
   if (loaded.wave) return captureWaveAsset(loaded.wave, v);
   throw new Error('No renderable asset loaded');
@@ -241,13 +239,11 @@ const captureSheet = async (
 const resolveValidatedClip = (
   model: ProjectDocument,
   v: ViewOptions,
-  replay: boolean,
 ): ProjectDocument['animations'][string] | undefined => {
   const clip = v.clip
     ? Object.values(model.animations).find((c) => c.id === v.clip || c.name === v.clip)
     : undefined;
   if (v.clip && !clip) throw new Error('Unknown clip: ' + v.clip);
-  if (replay && v.mode === 'motion' && !clip) throw new Error('Motion replay requires --clip');
   if (v.time > 0 && !clip) throw new Error('A nonzero time requires --clip');
   if (clip && v.time > clip.durationSeconds) throw new Error('Time exceeds clip duration');
   return clip;
@@ -266,7 +262,7 @@ const captureModelMedia = async (
     }
     return captureBuildReplay(model, v);
   }
-  const clip = resolveValidatedClip(model, v, replay);
+  const clip = resolveValidatedClip(model, v);
   if (!replay && v.sheet === 'flipbook')
     return captureModelFlipbook(model, v, clip, equipment, loaded.glbMeta);
   if (!replay && v.sheet !== undefined) return captureSheet(model, v, clip, equipment);
@@ -311,20 +307,29 @@ const captureModelMedia = async (
   }
 };
 
+const loadedAssetKind = (): DeclaredAssetKind => {
+  if (loaded.structure) return 'structure';
+  if (loaded.vfx) return 'vfx';
+  if (loaded.world) return 'world';
+  if (loaded.document) return 'model';
+  if (loaded.png) return 'sprite';
+  if (loaded.wave) return 'sound';
+  throw new Error('No renderable asset loaded');
+};
+
 export const capture = async (
   v: ViewOptions,
   replay: boolean,
 ): Promise<{ mime: string; data: string }> => {
+  const failure = validateCapturePreview(loadedAssetKind(), replay, v);
+  if (failure) throw new Error(failure.message);
   if (loaded.structure) {
     return replay
       ? captureStructureGif(loaded.structure, v)
       : captureStructureObservation(loaded.structure, v);
   }
   if (loaded.vfx) return captureVfxMedia(loaded.vfx, v, replay);
-  if (loaded.world) {
-    if (replay) throw new Error('Replay is not supported for world assets');
-    return renderWorldObservation(loaded.world, v.width, v.height);
-  }
-  if (!loaded.document) return captureNonModelAsset(v, replay);
+  if (loaded.world) return renderWorldObservation(loaded.world, v.width, v.height);
+  if (!loaded.document) return captureNonModelAsset(v);
   return captureModelMedia(loaded.document, v, replay, loaded.equipment);
 };
