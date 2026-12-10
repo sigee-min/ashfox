@@ -9,7 +9,7 @@
   align-items: start;
 }
 
-.docs-sidebar,
+.docs-navigation,
 .page-toc {
   position: sticky;
   top: calc(var(--header-height) + 28px);
@@ -446,6 +446,15 @@
   }
   .docs-sidebar {
     display: none;
+  }
+  .docs-navigation {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .docs-search-trigger {
+    min-height: 44px;
+    margin-bottom: 12px;
   }
   .docs-mobile-nav {
     display: block;

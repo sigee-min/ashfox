@@ -105,21 +105,21 @@ const renderDocsBody = ({ assets, document, documents, home, locale, messages, t
   const searchSrc = assets.docsSearch?.[locale.code] || assets.docsSearch?.en || '';
   return `
     <main id="main" class="docs-shell" data-docs-search-url="${escapeHtml(searchSrc)}">
-      <aside class="docs-sidebar">
-        <button type="button" class="docs-search-trigger" data-docs-search-open>
+      <div class="docs-navigation">
+        <button type="button" class="docs-search-trigger" data-docs-search-open aria-haspopup="dialog" aria-controls="docs-search-dialog" aria-keyshortcuts="Control+K Meta+K">
           <span>${escapeHtml(messages.docsSearchLabel)}</span>
-          <kbd>⌘K</kbd>
+          <kbd aria-hidden="true">⌘K</kbd>
         </button>
-        ${navigation}
-      </aside>
-      <details class="docs-mobile-nav">
-        <summary>${escapeHtml(t.browse)} ⌄</summary>
-        <div>${navigation}</div>
-      </details>
+        <aside class="docs-sidebar">${navigation}</aside>
+        <details class="docs-mobile-nav">
+          <summary>${escapeHtml(t.browse)} ⌄</summary>
+          <div>${navigation}</div>
+        </details>
+      </div>
       ${renderDocsArticle({ document, documents, home, studioCallout, tocLinks, t })}
       ${toc}
     </main>
-    <dialog class="docs-search-dialog" data-docs-search-dialog aria-label="${escapeHtml(messages.docsSearchLabel)}">
+    <dialog id="docs-search-dialog" class="docs-search-dialog" data-docs-search-dialog aria-label="${escapeHtml(messages.docsSearchLabel)}">
       <input type="search" data-docs-search-input placeholder="${escapeHtml(messages.docsSearchPlaceholder)}" autofocus>
       <div class="docs-search-results" data-docs-search-results></div>
     </dialog>

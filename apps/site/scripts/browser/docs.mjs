@@ -1,13 +1,71 @@
 import { wrapHarness } from './harness.mjs';
 
+const activateSearch = ({ w, d, q, qa, check }, trigger, dialog) => {
+  check(qa('[data-docs-search-open]').length === 1, 'Expected one shared search trigger');
+  check(qa('[data-docs-search-dialog]').length === 1, 'Expected one search dialog');
+  const label = d.documentElement.lang === 'ko' ? '문서 검색...' : 'Search docs...';
+  check(
+    trigger.querySelector('span').textContent === label,
+    'Search trigger label is not localized',
+  );
+  check(trigger.getAttribute('aria-controls') === dialog.id, 'Search dialog association missing');
+  check(trigger.tabIndex === 0 && !trigger.disabled, 'Search button is not keyboard focusable');
+  check(
+    trigger.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+    'Search button hidden',
+  );
+  const rect = trigger.getBoundingClientRect();
+  if (w.innerWidth <= 780) {
+    check(!q('.docs-mobile-nav').open, 'Mobile navigation should start collapsed');
+    check(rect.height >= 44, 'Search button is too small for touch');
+  }
+  check(
+    rect.width > 0 &&
+      rect.height > 0 &&
+      rect.left >= 0 &&
+      rect.right <= w.innerWidth &&
+      rect.top >= 0 &&
+      rect.bottom <= w.innerHeight,
+    'Search button is outside the viewport',
+  );
+  trigger.focus();
+  check(d.activeElement === trigger, 'Search button could not receive focus');
+  trigger.blur();
+
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  const target = d.elementFromPoint(x, y);
+  check(trigger.contains(target), 'Search button is obscured or not pointer-actionable');
+  target.dispatchEvent(new w.MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+};
+
+const checkShortcut = ({ w, d, check }, dialog, input, opener, modifier, returnFocus = opener) => {
+  opener.focus({ preventScroll: true });
+  check(d.activeElement === opener, 'Expected focus before search shortcut');
+  const event = new w.KeyboardEvent('keydown', {
+    bubbles: true,
+    cancelable: true,
+    key: 'k',
+    [modifier]: true,
+  });
+  opener.dispatchEvent(event);
+  check(event.defaultPrevented, 'Search shortcut did not prevent the default action');
+  check(dialog.open && d.activeElement === input, `${modifier}+K did not open the search dialog`);
+  dialog.close();
+  check(d.activeElement === returnFocus, 'Search shortcut did not restore focus');
+};
+
 const runDocsChecks = async ({ w, d, q, qa, until, check }) => {
-  q('[data-docs-search-open]').click();
+  const trigger = q('[data-docs-search-open]');
+  const dialog = q('[data-docs-search-dialog]');
+  const inp = q('[data-docs-search-input]');
+  activateSearch({ w, d, q, qa, check }, trigger, dialog);
   await until(
-    () => q('[data-docs-search-dialog]').open && qa('[data-docs-search-results] a').length >= 1,
+    () => dialog.open && qa('[data-docs-search-results] a').length >= 1,
     'Docs search dialog failed',
     150,
   );
-  const inp = q('[data-docs-search-input]');
+  check(d.activeElement === inp, 'Pointer activation did not focus the search field');
   inp.value = 'sound';
   inp.dispatchEvent(new w.Event('input', { bubbles: true }));
   await until(
@@ -15,7 +73,13 @@ const runDocsChecks = async ({ w, d, q, qa, until, check }) => {
     'Docs search filter failed',
     150,
   );
-  q('[data-docs-search-dialog]').close();
+  dialog.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  check(!dialog.open, 'Search did not close when the backdrop was activated');
+  check(d.activeElement === trigger, 'Pointer activation did not restore search button focus');
+  checkShortcut({ w, d, check }, dialog, inp, q('.doc-breadcrumb a'), 'ctrlKey');
+  checkShortcut({ w, d, check }, dialog, inp, trigger, 'metaKey');
+  trigger.blur();
+  checkShortcut({ w, d, check }, dialog, inp, d.body, 'ctrlKey', trigger);
   check(qa('.doc-article pre .copy-code').length >= 1, 'Docs code copy buttons missing');
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Docs horizontal overflow');
   document.documentElement.dataset.result = 'passed';
@@ -24,6 +88,6 @@ const runDocsChecks = async ({ w, d, q, qa, until, check }) => {
 
 export const docsHarness = wrapHarness({
   src: '/ko/docs/guides/install/',
-  helpers: { runDocsChecks },
+  helpers: { activateSearch, checkShortcut, runDocsChecks },
   entry: 'runDocsChecks',
 });
