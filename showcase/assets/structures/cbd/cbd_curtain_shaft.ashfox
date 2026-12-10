@@ -3,6 +3,8 @@ ashfox 1
 // spandrel ledges. Designs: `blue_grey` (base), `bronze` (dark spandrel bands) and
 // `vertical_fin` (full-height mullion fins), so adjacent towers differ on one 16b x 16b footprint.
 structure cbd_curtain_shaft {
+  import "../../models/wall_lantern.ashfox" as custom_lantern;
+
   density = 2;
   seed = 5022;
   size = (16b, 5b, 16b);
@@ -38,6 +40,7 @@ structure cbd_curtain_shaft {
     wall_cap = "minecraft:stone_brick_wall";
     stair_trim = "minecraft:smooth_quartz_stairs";
     grille = "minecraft:iron_bars";
+    sconce = asset(custom_lantern, "minecraft:lantern[hanging=false]");
   }
 
   prefab CornerPier {
@@ -60,6 +63,8 @@ structure cbd_curtain_shaft {
         architecture { baseboard = led_strip; wainscot = none; molding = neon_channel; ceiling = coffered; strip_light_color = "#d8eeff"; }
         study_nook desk_low { on = nw; }
         study_nook desk_east { on = ne; }
+        sofa lounge { on = east; }
+        rug runner { on = center; }
         pendant light_low { on = center; drop = 0.5; }
       }
     }
@@ -93,12 +98,10 @@ structure cbd_curtain_shaft {
     walls { from = (0b, 4b, 0b); to = (15b, 4b, 15b); block = dark_spandrel; }
   }
   set { at = (1b, 4b, 0b); block = stair_trim; }
-  box { from = (4b, 4b, 0b); to = (6b, 4b, 0b); block = cornice; }
-  box { from = (4b, 4b, 15b); to = (6b, 4b, 15b); block = cornice; }
-  box { from = (0b, 4b, 6b); to = (0b, 4b, 8b); block = cornice; }
-  box { from = (15b, 4b, 6b); to = (15b, 4b, 8b); block = cornice; }
+  set { at = (2b, 4b, 0b); block = cornice; }
   set { at = (7b, 4b, 0b); block = grille; }
   set { at = (7b, 4b, 15b); block = wall_cap; }
+  set { at = (7b, 3b, 2b); block = sconce; }
   // Full-height mullion fins on the ledge ring.
   repeat { axis = y; count = fin;
     repeat { axis = x; count = 4; step = 4;
