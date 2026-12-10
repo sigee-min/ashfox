@@ -107,6 +107,20 @@ export const readBraced = (
   }
 };
 
+/** Diagnoses a duplicate at its opening token and consumes it for parser recovery. */
+export const readSingleEntry = <T>(
+  reader: AssetReader,
+  previous: T | null,
+  code: string,
+  message: string,
+  read: () => T,
+  start = reader.current(),
+): T => {
+  if (previous !== null) reader.fail(code, message, start);
+  const next = read();
+  return previous ?? next;
+};
+
 export const isSnakeCase = (value: string): boolean => /^[a-z][a-z0-9_]*$/.test(value);
 
 export const isAssignmentTokens = (tokens: readonly Token[], index: number): boolean => {

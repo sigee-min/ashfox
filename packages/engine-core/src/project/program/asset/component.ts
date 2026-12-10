@@ -15,6 +15,7 @@ import {
   join,
   readBraced,
   readProperty,
+  readSingleEntry,
   readUniqueFrame,
   valueName,
   type AssetReader,
@@ -216,8 +217,13 @@ const readComponentEntry = (reader: AssetReader, state: ComponentState): void =>
     if (reader.nextIsWord('socket')) state.socketBindings.push(readComponentSocketBind(reader));
     else state.jointBindings.push(readComponentJointBind(reader));
   } else if (reader.checkWord('geometry')) {
-    const geometryStart = reader.take();
-    state.geometry = parseGeometryPayload(geometryReader(reader), geometryStart);
+    state.geometry = readSingleEntry(
+      reader,
+      state.geometry,
+      'asset.duplicate-geometry',
+      'A component may contain only one geometry block.',
+      () => parseGeometryPayload(geometryReader(reader), reader.take()),
+    );
   } else reader.scopeError('component');
 };
 
