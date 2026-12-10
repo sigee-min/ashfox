@@ -6,6 +6,7 @@ import path from 'node:path';
 import { escapeHtml } from '@ashfox/internal-contracts';
 import { Marked } from 'marked';
 import headingEntities from './htmlEntities.json' with { type: 'json' };
+import { DOMAINS } from './studio/state.js';
 
 // A relative destination cannot contain a scheme delimiter or entity before its path.
 const isSafeDestination = (href) => /^(?:https?:|mailto:|tel:|[^:/?#&]*(?:[/?#]|$))/i.test(href);
@@ -162,6 +163,12 @@ const collectPageRoutes = (pages, locale) => {
     ) {
       throw new Error(`Invalid or duplicate public document: ${page.source}`);
     }
+    if (
+      page.studioDomain !== undefined &&
+      (page.studioDomain === 'all' || !DOMAINS.includes(page.studioDomain))
+    ) {
+      throw new Error(`Invalid studioDomain for ${page.source}`);
+    }
     routes.set(page.source, localizedRoute(page.route, locale));
     publishedRoutes.add(page.route);
   }
@@ -217,6 +224,7 @@ const loadDocumentationPage = async (
     relativePath: page.source,
     route: localizedRoute(page.route, locale),
     originalRoute: page.route,
+    studioDomain: page.studioDomain,
     locale,
     contentLanguage: locale.code,
     section: page.section,
