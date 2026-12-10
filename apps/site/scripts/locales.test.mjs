@@ -4,7 +4,76 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { renderDocumentationPage } from '../src/templates/docs.mjs';
+import { pageShell } from '../src/templates/shell.mjs';
 import { loadAllDocumentation } from '../src/docs.mjs';
+import { localeRegistry } from '../src/locales.mjs';
+
+const assertLocaleLinks = (
+  html,
+  { canonicalPath, routes, defaultPath, siteOrigin = 'https://ashfox.io' },
+) => {
+  const head = html.slice(0, html.indexOf('</head>'));
+  const canonical = [...head.matchAll(/<link rel="canonical" href="([^"]+)">/g)].map(
+    ([, href]) => href,
+  );
+  const alternates = [
+    ...head.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g),
+  ].map(([, code, href]) => [code, href]);
+  const menu = [...html.matchAll(/<a href="([^"]+)" lang="([^"]+)" data-language-link/g)].map(
+    ([, href, code]) => [code, href],
+  );
+  const expected = routes.map(([code, route]) => [code, siteOrigin + route]);
+  if (defaultPath) expected.push(['x-default', siteOrigin + defaultPath]);
+  assert.deepEqual(canonical, siteOrigin ? [siteOrigin + canonicalPath] : []);
+  assert.deepEqual(menu, routes);
+  assert.deepEqual(alternates, expected);
+};
+
+const localizedRoutes = (route) => [
+  ['en', route],
+  ['ko', `/ko${route}`],
+];
+
+const shellArgs = {
+  active: 'product',
+  assets: { css: '/static/site.css', js: '/static/site.js', social: { landing: '/og.png' } },
+  body: '<main></main>',
+  description: 'Shell test',
+  locale: localeRegistry.locales.find((option) => option.code === 'ko'),
+  path: '/ko/example/',
+  title: 'Shell test',
+};
+const reorderedRoutes = [
+  ['ko', '/ko/example/'],
+  ['en', '/different-default/'],
+];
+const options = (routes) => routes.map(([code, route]) => ({ code, route, label: code }));
+for (const siteOrigin of ['https://ashfox.io', '']) {
+  const html = pageShell({
+    ...shellArgs,
+    config: { siteOrigin },
+    alternatives: options(reorderedRoutes),
+  });
+  assertLocaleLinks(html, {
+    canonicalPath: shellArgs.path,
+    routes: reorderedRoutes,
+    defaultPath: '/different-default/',
+    siteOrigin,
+  });
+}
+// A single default alternative owns x-default; never invent one for missing routes.
+for (const [routes, defaultPath] of [
+  [[reorderedRoutes[1]], '/different-default/'],
+  [[reorderedRoutes[0]], undefined],
+  [[], undefined],
+]) {
+  const html = pageShell({
+    ...shellArgs,
+    config: { siteOrigin: 'https://ashfox.io' },
+    alternatives: options(routes),
+  });
+  assertLocaleLinks(html, { canonicalPath: shellArgs.path, routes, defaultPath });
+}
 
 let renderedKoHtml;
 const fixture = await mkdtemp(path.join(tmpdir(), 'ashfox-locales-'));
@@ -63,12 +132,24 @@ try {
   assert.match(translated.html, /id="stable-anchor"/);
   assert.match(translated.html, /href="\/ko\/docs\/other\/#units"/);
   assert.match(translated.html, /ashfox --version/);
-  renderedKoHtml = renderDocumentationPage({
-    assets: { css: '/assets/test.css', js: '/assets/test.js', social: { docs: '/og-docs.png' } },
-    config: { siteOrigin: 'https://ashfox.io' },
-    document: translated,
-    documents: pages.filter((page) => page.locale.code === 'ko'),
-  });
+  for (const defaultPath of ['/docs/', '/docs/other/']) {
+    const routes = localizedRoutes(defaultPath);
+    for (const [code, canonicalPath] of routes) {
+      const document = pages.find((page) => page.route === canonicalPath);
+      const html = renderDocumentationPage({
+        assets: {
+          css: '/assets/test.css',
+          js: '/assets/test.js',
+          social: { docs: '/og-docs.png' },
+        },
+        config: { siteOrigin: 'https://ashfox.io' },
+        document,
+        documents: pages.filter((page) => page.locale.code === code),
+      });
+      assertLocaleLinks(html, { canonicalPath, routes, defaultPath });
+      if (document === translated) renderedKoHtml = html;
+    }
+  }
   assert.doesNotMatch(renderedKoHtml, /translation-notice|noindex/);
 
   // Negative 2: stale SHA-256 hash in revisions.json must fail closed immediately
@@ -93,12 +174,7 @@ const english = await readFile(new URL('docs/index.html', output), 'utf8');
 const korean = await readFile(new URL('ko/docs/index.html', output), 'utf8');
 assert.match(english, /<html lang="en">/);
 assert.match(korean, /<html lang="ko">/);
-assert.match(korean, /hreflang="en" href="https:\/\/ashfox.io\/docs\/"/);
-assert.match(korean, /hreflang="ko" href="https:\/\/ashfox.io\/ko\/docs\/"/);
-assert.match(korean, /rel="canonical" href="https:\/\/ashfox.io\/ko\/docs\/"/);
-assert.match(korean, /href="\/docs\/" lang="en"/);
 assert.doesNotMatch(korean, /translation-notice|noindex/);
-assert.match(renderedKoHtml, /hreflang="ko" href="https:\/\/ashfox.io\/ko\/docs\/"/);
 assert.match(renderedKoHtml, /<div lang="ko"/);
 console.log(
   'Docs locales: fail-closed missing/stale checks, same-page switch, stable anchors, shared code, canonical/hreflang pass',
@@ -108,8 +184,6 @@ for (const route of ['', 'ko/']) {
   const html = await readFile(new URL(`${route}index.html`, output), 'utf8');
   assert.match(html, /class="language-menu" data-language-menu/);
   assert.doesNotMatch(html, /class="docs-languages"/);
-  assert.match(html, /hreflang="ko" href="https:\/\/ashfox.io\/ko\/"/);
-  assert.match(html, new RegExp(`rel="canonical" href="https://ashfox.io/${route}"`));
   assert.ok(html.includes(`href="/${route}#start"`));
   assert.doesNotMatch(html, />undefined</);
 }
@@ -119,6 +193,24 @@ const englishLanding = await readFile(new URL('index.html', output), 'utf8');
 const englishStudio = await readFile(new URL('assets/index.html', output), 'utf8');
 const koreanLanding = await readFile(new URL('ko/index.html', output), 'utf8');
 const koreanStudio = await readFile(new URL('ko/assets/index.html', output), 'utf8');
+for (const [defaultPath, en, ko] of [
+  ['/', englishLanding, koreanLanding],
+  ['/assets/', englishStudio, koreanStudio],
+  ['/docs/', english, korean],
+]) {
+  const routes = localizedRoutes(defaultPath);
+  for (const [html, canonicalPath] of [
+    [en, defaultPath],
+    [ko, `/ko${defaultPath}`],
+  ]) {
+    assertLocaleLinks(html, { canonicalPath, routes, defaultPath });
+  }
+}
+const missing = await readFile(new URL('404.html', output), 'utf8');
+assert.doesNotMatch(missing, /<link rel="alternate" hreflang=/);
+assert.match(missing, /href="\/" lang="en" data-language-link/);
+assert.match(missing, /href="\/ko\/" lang="ko" data-language-link/);
+
 assert.match(englishLanding, /<h1 id="hero-title">Assets as Code\.<\/h1>/);
 assert.match(englishLanding, /Ask your coding agent for game assets\./);
 assert.match(englishLanding, /One request\. Readable source\. A real asset\./);

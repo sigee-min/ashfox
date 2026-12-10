@@ -223,14 +223,6 @@ export const renderLandingPage = ({
     title: messages.pageTitle,
     locale,
     alternatives,
-    headLinks:
-      alternatives
-        .map(
-          (option) =>
-            `<link rel="alternate" hreflang="${option.code}" href="${absoluteUrl(config.siteOrigin, option.route)}">`,
-        )
-        .join('') +
-      `<link rel="alternate" hreflang="x-default" href="${absoluteUrl(config.siteOrigin, '/')}">`,
     structuredData: {
       '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',

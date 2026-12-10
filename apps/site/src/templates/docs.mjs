@@ -55,15 +55,6 @@ const renderPagination = (documents, currentRoute, t) => {
   </nav>`;
 };
 
-const renderHeadLinks = (alternatives, siteOrigin, originalRoute) =>
-  alternatives
-    .map(
-      (option) =>
-        `<link rel="alternate" hreflang="${option.code}" href="${absoluteUrl(siteOrigin, option.route)}">`,
-    )
-    .join('') +
-  `<link rel="alternate" hreflang="x-default" href="${absoluteUrl(siteOrigin, originalRoute)}">`;
-
 const renderTocLinks = (toc) =>
   toc
     .map(
@@ -151,12 +142,10 @@ export const renderDocumentationPage = ({ assets, config, document, documents })
   const messages = siteMessages(locale);
   const home = `${locale.prefix}/docs/`;
   const alternatives = document.alternatives ?? [];
-  const headLinks = renderHeadLinks(alternatives, config.siteOrigin, document.originalRoute);
   const body = renderDocsBody({ assets, document, documents, home, locale, messages, t });
   return pageShell({
     active: 'docs',
     locale,
-    headLinks,
     alternatives,
     canonicalPath: document.route,
     assets,

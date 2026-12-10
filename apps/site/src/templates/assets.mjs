@@ -1,7 +1,7 @@
 import { escapeHtml } from '@ashfox/internal-contracts';
 import { defaultLocale, localeRegistry } from '../locales.mjs';
 import { siteMessages } from '../messages.mjs';
-import { absoluteUrl, pageShell } from './shell.mjs';
+import { pageShell } from './shell.mjs';
 
 const DOMAIN_ORDER = ['all', 'model', 'structure', 'world', 'vfx', 'sprite', 'tile', 'sound'];
 
@@ -391,13 +391,5 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
     title: messages.studioTitle,
     locale,
     alternatives,
-    headLinks:
-      alternatives
-        .map(
-          (option) =>
-            `<link rel="alternate" hreflang="${option.code}" href="${absoluteUrl(config.siteOrigin, option.route)}">`,
-        )
-        .join('') +
-      `<link rel="alternate" hreflang="x-default" href="${absoluteUrl(config.siteOrigin, '/assets/')}">`,
   });
 };
