@@ -454,7 +454,7 @@ const main = async (): Promise<void> => {
   await testWorldStreamGeneration(sdk);
 };
 
-void main().catch((err) => {
-  console.error(err);
-  process.exitCode = 1;
-});
+const pending = main();
+const g = globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] };
+if (g.__ashfoxEngineTestPromises) g.__ashfoxEngineTestPromises.push(pending);
+else pending.catch((err) => (console.error(err), process.exit(1)));
