@@ -19,6 +19,7 @@ export const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v2';
 export interface BlobLayout {
   readonly count: number;
   readonly byteLength: (index: number) => number;
+  readonly readBlobs: () => readonly Uint8Array[];
 }
 
 export type BinaryGuard<M> = (value: unknown, blobs: BlobLayout) => value is M;
@@ -340,7 +341,7 @@ const validTargetFiles = (target: CachedBuildEntry['targets'][number]): boolean 
 // The extracted export lineage is the canonical inventory for model and structure exports.
 const hasLineageArtifacts = (
   target: CachedBuildEntry['targets'][number],
-  paths: ReadonlySet<string>,
+  paths: ReadonlyMap<string, Uint8Array>,
 ): boolean =>
   lineage(target.lineageTemplate) &&
   target.lineageTemplate.entrypoints.length > 0 &&
@@ -421,27 +422,33 @@ export const validateBuildEntry =
     hasRequiredArtifacts: (
       entry: CachedBuildEntry,
       target: Pick<TargetExportSpec, 'name' | 'format'>,
-      paths: ReadonlySet<string>,
+      files: ReadonlyMap<string, Uint8Array>,
     ) => boolean,
   ): BinaryGuard<CachedBuildEntry> =>
-  (value, blobs): value is CachedBuildEntry =>
-    validBuildEntry(value, kind) &&
-    value.targets.length === targets.length &&
-    value.targets.every((target, index) => {
+  (value, blobs): value is CachedBuildEntry => {
+    if (
+      !validBuildEntry(value, kind) ||
+      value.targets.length !== targets.length ||
+      !matchingBlobLengths(
+        blobs,
+        value.targets.flatMap((target) => target.files.map((file) => file.byteCount)),
+      )
+    )
+      return false;
+    const content = blobs.readBlobs();
+    let offset = 0;
+    return value.targets.every((target, index) => {
       const expected = targets[index]!;
-      const paths = new Set(target.files.map((file) => file.path));
+      const files = new Map(target.files.map((file) => [file.path, content[offset++]!]));
       return (
         target.targetName === expected.name &&
-        hasRequiredArtifacts(value, expected, paths) &&
+        hasRequiredArtifacts(value, expected, files) &&
         ((value.productKind !== 'model' &&
           (value.productKind !== 'structure' || expected.format !== 'glb')) ||
-          hasLineageArtifacts(target, paths))
+          hasLineageArtifacts(target, files))
       );
-    }) &&
-    matchingBlobLengths(
-      blobs,
-      value.targets.flatMap((target) => target.files.map((file) => file.byteCount)),
-    );
+    });
+  };
 
 const stageMeta = record({
   glbCount: count,

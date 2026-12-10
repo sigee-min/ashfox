@@ -387,11 +387,15 @@ const assertDeliveryRecovery = async (
     [panel, '.png'],
     [panel, '.sprite.json'],
     [vfx, '.flipbook.json'],
+    [vfx, '.particle.json'],
+    [vfx, 'textures/particle/heal_pulse_cross_card.png'],
     [world, '.height.bin'],
+    [world, 'textures/terrain_base.png'],
   ] as const) {
     omitTargetArtifact(cache, entry, suffix);
     assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
     assertRestored([entry]);
+    assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);
   }
 };
 

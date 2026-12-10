@@ -304,6 +304,20 @@ const encodeBinaryHeader = (metaLength: number, blobs: readonly Uint8Array[]): B
   return header;
 };
 
+const borrowBlobViews = (
+  raw: Buffer,
+  offset: number,
+  layout: Pick<BlobLayout, 'count' | 'byteLength'>,
+): readonly Uint8Array[] => {
+  const blobs: Uint8Array[] = [];
+  for (let i = 0; i < layout.count; i++) {
+    const end = offset + layout.byteLength(i);
+    blobs.push(raw.subarray(offset, end));
+    offset = end;
+  }
+  return blobs;
+};
+
 const decodeBinaryEnvelope = <M>(
   raw: Buffer,
   validate: BinaryGuard<M>,
@@ -313,9 +327,12 @@ const decodeBinaryEnvelope = <M>(
   const blobCount = raw.readUInt32LE(12);
   const headerSize = binaryHeaderSize(blobCount);
   if (raw.byteLength < headerSize + metaLen) return null;
+  let blobs: readonly Uint8Array[] | undefined;
   const layout: BlobLayout = {
     count: blobCount,
     byteLength: (index) => raw.readUInt32LE(16 + index * 4),
+    // Borrow views only after the metadata guard admits the blob inventory.
+    readBlobs: () => (blobs ??= borrowBlobViews(raw, headerSize + metaLen, layout)),
   };
   let total = headerSize + metaLen;
   for (let i = 0; i < blobCount; i++) {
@@ -325,14 +342,7 @@ const decodeBinaryEnvelope = <M>(
   if (total !== raw.byteLength) return null;
   const meta: unknown = JSON.parse(raw.subarray(headerSize, headerSize + metaLen).toString('utf8'));
   if (!validate(meta, layout)) return null;
-  const blobs: Uint8Array[] = [];
-  let offset = headerSize + metaLen;
-  for (let i = 0; i < blobCount; i++) {
-    const len = layout.byteLength(i);
-    blobs.push(raw.subarray(offset, offset + len));
-    offset += len;
-  }
-  return { meta, blobs };
+  return { meta, blobs: layout.readBlobs() };
 };
 
 export const readCacheBinary = <M>(
