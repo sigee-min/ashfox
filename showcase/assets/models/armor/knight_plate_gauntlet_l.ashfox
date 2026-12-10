@@ -14,10 +14,10 @@ model knight_plate_gauntlet_l {
       bone root {
         taper cuff { origin = (-3.1u, 1.0u, -2.0u); size = (5u, 2u, 4u); top_scale = (1.04, 1.15); axis = y; surface = k.plate_a; }
         cube cuff_lining { origin = (-3.1u, 1.9u, -2.6u); size = (5u, 1u, 1u); pivot = (-0.6u, 2.4u, -2.1u); rotation = (-14deg, 0deg, 0deg); surface = k.accent; }
-        cube knuckle_guard { origin = (-2.6u, -0.8u, -2.0u); size = (4u, 2u, 4u); surface = k.plate_b; }
+        cube knuckle_guard { origin = (-3.1u, -0.8u, -2.5u); size = (5u, 2u, 5u); surface = k.plate_b; }
         wedge knuckle_ridge { origin = (-2.8u, -0.5u, -3.0u); size = (4u, 1u, 1u); slope = north; surface = k.trim; }
         cube finger_lame { origin = (-2.6u, -1.75u, -1.8u); size = (4u, 1u, 3u); pivot = (-0.6u, -0.75u, -1.8u); rotation = (8deg, 0deg, 0deg); surface = k.plate_c; }
-        cube wrist_strap { origin = (-3.1u, 0.5u, 1.6u); size = (5u, 1u, 1u); surface = k.accent; }
+        cube wrist_strap { origin = (-3.1u, 0.75u, 1.6u); size = (5u, 1u, 1u); surface = k.accent; }
       }
     }
   }
