@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { compileSoundRecipe, decodeCanonicalPcm16Samples, SoundError } from '../../src';
 import type { SoundRecipe } from '../../src/contract';
 import { measure, renderValidatedRecipe } from '../../src/render';
 import { resolveDriftSeed } from '../../src/random';
 import { sampleCircularDrift } from '../../src/mod';
+import { conditionMaster, masterVariants } from '../../src/master';
 import { measureLufs } from '../../src/loudness';
 import { fixture } from './fixture';
 
@@ -167,6 +169,120 @@ const [loopLufs] = loudness(loopTarget);
 assert.ok(Math.abs(loopLufs! + 18) <= 1, `decoded loop cycle measured ${loopLufs} LUFS`);
 const loopPcm = decodeCanonicalPcm16Samples(loopTarget[0]!.wav).pcm;
 assert.notEqual(loopPcm.at(-1), 0, 'the baked loop retains its seam sample');
+
+// #623: count copied samples, not wall time or GC-dependent heap measurements.
+const recordPcmCopies = <T>(run: () => T) => {
+  const slice = mock.method(Float64Array.prototype, 'slice');
+  const set = mock.method(Float64Array.prototype, 'set');
+  try {
+    const value = run();
+    return {
+      value,
+      slices: slice.mock.calls.map(({ result }) => result?.length),
+      fullSets: set.mock.calls.flatMap(({ this: destination, arguments: [source] }) =>
+        destination instanceof Float64Array && destination.length === source.length
+          ? [source.length]
+          : [],
+      ),
+    };
+  } finally {
+    set.mock.restore();
+    slice.mock.restore();
+  }
+};
+
+const stereoBase = varied({ gainDb: 0, peakDb: -1, targetLufs: -18, limit: true });
+const stereoSequence = stereoBase.sequences[0]!;
+const stereoLoop: SoundRecipe = {
+  ...stereoBase,
+  channels: 2,
+  duration: 3,
+  sequences: [
+    { ...stereoSequence, steps: [{ ...stereoSequence.steps[0]!, duration: 3, gain: 0.3 }] },
+  ],
+  playback: { kind: 'loop', start: 0.25, end: 2.75, crossfade: 0.05 },
+};
+const cycleFrames = 117600;
+const cycleSamples = cycleFrames * 2;
+for (const output of [stereoLoop.output, { gainDb: -12, peakDb: -1 }]) {
+  const recipe = { ...stereoLoop, output };
+  const { value: products, slices, fullSets } = recordPcmCopies(() => compileSoundRecipe(recipe));
+  assert.deepEqual(slices, [cycleSamples, cycleSamples], 'copy each delivered cycle exactly once');
+  assert.ok(!fullSets.includes(cycleSamples), 'do not copy decoded PCM over the final cycle');
+  if (output.targetLufs !== undefined) {
+    assert.ok(fullSets.filter((length) => length > cycleSamples).length > products.length);
+    assert.ok(Math.abs(energyMean(loudness(products)) + 18) <= 1);
+  }
+  const repeated = compileSoundRecipe(recipe);
+  assert.notEqual(products[0]!.wav.buffer, products[1]!.wav.buffer);
+  assert.notEqual(Buffer.compare(products[0]!.wav, products[1]!.wav), 0);
+  for (const [i, product] of products.entries()) {
+    const { pcm, frames, channels } = decodeCanonicalPcm16Samples(product.wav);
+    assert.equal(frames, cycleFrames);
+    assert.equal(channels, 2);
+    assert.deepEqual(product.playback, { kind: 'loop', startFrame: 0, endFrame: cycleFrames });
+    const { peak, rms, dc, seamDelta, maxAdjacentDelta } = product;
+    assert.deepEqual({ peak, rms, dc, seamDelta, maxAdjacentDelta }, measure(pcm, channels));
+    assert.equal(Buffer.compare(product.wav, repeated[i]!.wav), 0);
+  }
+}
+
+// Unequal cycle lengths exercise both warm-up bounds and a shorter view into the shared scratch.
+const loopPolicy = { gainDb: 0, peakDb: -1, targetLufs: -18 };
+const conditionLoops = (silent = false) =>
+  [960, 28800].map((frames) =>
+    conditionMaster(
+      Float64Array.from({ length: frames * 2 }, (_, i) =>
+        silent ? 0 : 0.2 * Math.sin((2 * Math.PI * 400 * Math.floor(i / 2)) / 48000),
+      ),
+      loopPolicy,
+      2,
+      48000,
+      true,
+    ),
+  );
+const conditioned = conditionLoops();
+const deliveredViews: Float64Array[] = [];
+const trimmed = recordPcmCopies(() =>
+  masterVariants(conditioned, loopPolicy, 2, 48000, {
+    finalize: (pcm) => {
+      deliveredViews.push(pcm);
+    },
+  }),
+);
+const trials = deliveredViews.slice(0, -conditioned.length);
+assert.ok(trials.length >= 2 * conditioned.length, 'fixture must exercise repeated trim probes');
+assert.equal(new Set(trials.map((pcm) => pcm.buffer)).size, 1, 'all trials borrow one scratch');
+for (const [i, trial] of trials.entries()) {
+  const { padded, work } = conditioned[i % conditioned.length]!;
+  assert.ok(padded);
+  assert.equal(trial.length, padded.frames * 2);
+  assert.equal(trial.byteOffset, padded.warmFrames * 2 * Float64Array.BYTES_PER_ELEMENT);
+  assert.notEqual(trial.buffer, work.buffer);
+}
+assert.deepEqual(trimmed.slices, [1920, 57600]);
+const [short, long] = trimmed.value;
+assert.notEqual(short!.buffer, long!.buffer);
+for (const [i, pcm] of trimmed.value.entries()) {
+  assert.equal(pcm, deliveredViews[trials.length + i]);
+  assert.notEqual(pcm.buffer, trials[0]!.buffer);
+  assert.notEqual(pcm.buffer, conditioned[i]!.work.buffer);
+  assert.equal(pcm.byteOffset, 0);
+  assert.equal(pcm.buffer.byteLength, pcm.byteLength);
+}
+const longStart = long![0];
+short!.fill(0);
+assert.equal(long![0], longStart, 'mutating one delivered variant must not affect another');
+
+const silentLoops = conditionLoops(true);
+const failedTrim = recordPcmCopies(() =>
+  assert.throws(
+    () => masterVariants(silentLoops, loopPolicy, 2, 48000),
+    /delivered signal has no measurable loudness/,
+  ),
+);
+assert.deepEqual(failedTrim.slices, [], 'a failed trim must not allocate delivered cycles');
+assert.ok(silentLoops.every(({ work }) => work.every((sample) => sample === 0)));
 
 // #R5-26: drift seeds are distinct per voice and variant; an explicit seed wins.
 const drifting: SoundRecipe = {
