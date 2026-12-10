@@ -38,19 +38,21 @@ const copyStructureStandaloneFixtures = (destDir: string): string => {
 };
 
 const testCheckShowcases = (temp: string): void => {
-  const wsJson = runJson(
-    'check',
-    '--json',
-    '--no-cache',
-    path.join(REPO_ROOT, 'showcase/.ashfoxworkspace'),
-  );
+  const wsPath = path.join(REPO_ROOT, 'showcase/.ashfoxworkspace');
+  const wsConfig = JSON.parse(fs.readFileSync(wsPath, 'utf8')) as {
+    packages: { name: string; manifest: { entries: unknown[] } }[];
+  };
+  const expectedStructures =
+    wsConfig.packages.find((pkg) => pkg.name === 'structures')?.manifest.entries.length ?? 0;
+  assert.ok(expectedStructures > 0, 'showcase workspace declares structure entries');
+  const wsJson = runJson('check', '--json', '--no-cache', wsPath);
   assert.equal(wsJson.ok, true);
   const products = wsJson.result.products as {
     kind: string;
     entry: { entryName: string };
     audit: { passed: boolean; score: number; grade: string };
   }[];
-  assert.equal(products.filter((p) => p.kind === 'structure').length, 31);
+  assert.equal(products.filter((p) => p.kind === 'structure').length, expectedStructures);
   for (const prod of products) {
     if (prod.audit) {
       assert.equal(prod.audit.passed, true, prod.entry.entryName);

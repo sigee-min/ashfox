@@ -2,6 +2,8 @@ ashfox 1
 // Stacked high-rise podium: double-height glazed lobby on piloti columns with a street canopy.
 // Shares the 16b x 16b tower footprint with `cbd_curtain_shaft` and `cbd_crown`.
 structure cbd_podium_lobby {
+  import "../../models/wall_lantern.ashfox" as custom_lantern;
+
   density = 2;
   seed = 5021;
   size = (16b, 9b, 16b);
@@ -21,6 +23,22 @@ structure cbd_podium_lobby {
     glass = "minecraft:glass_pane";
     door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
     canopy = "minecraft:smooth_stone_slab[type=top]";
+    spandrel = "minecraft:light_gray_concrete";
+    wall_cap = "minecraft:stone_brick_wall";
+    stair_trim = "minecraft:smooth_quartz_stairs";
+    grille = "minecraft:iron_bars";
+    beacon = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  prefab PilotiColumn {
+    box { from = (0b, 0b, 0b); to = (1b, 8b, 1b); block = plinth; }
+    set { at = (0b, 0b, 0b); block = spandrel; }
+  }
+
+  prefab LobbySconce {
+    set { at = (0b, 0b, 0b); block = plinth; }
+    set { at = (0b, 1b, 0b); block = wall_cap; }
+    set { at = (0b, 2b, 0b); block = beacon; }
   }
 
   floor lobby_level {
@@ -46,6 +64,7 @@ structure cbd_podium_lobby {
           strip_light_color = "#d8eeff";
         }
         counter reception_desk { on = north; size = (3, 1); }
+        study_nook concierge_desk { on = nw; }
         pendant lobby_light { on = center; drop = 2.0; }
       }
     }
@@ -59,13 +78,19 @@ structure cbd_podium_lobby {
   }
 
   // Piloti columns carry the shaft above the colonnade ring.
-  box { from = (0b, 0b, 0b); to = (1b, 8b, 1b); block = plinth; }
-  box { from = (14b, 0b, 0b); to = (15b, 8b, 1b); block = plinth; }
-  box { from = (0b, 0b, 14b); to = (1b, 8b, 15b); block = plinth; }
-  box { from = (14b, 0b, 14b); to = (15b, 8b, 15b); block = plinth; }
+  place PilotiColumn { at = (0b, 0b, 0b); rotate = 0; }
+  place PilotiColumn { at = (14b, 0b, 0b); rotate = 0; }
+  place PilotiColumn { at = (0b, 0b, 14b); rotate = 0; }
+  place PilotiColumn { at = (14b, 0b, 14b); rotate = 0; }
   // Street canopy over the south entrance and the transfer slab under the first shaft band.
   box { from = (2b, 4b, 0b); to = (13b, 4b, 1b); block = canopy; }
   box { from = (0b, 8b, 0b); to = (15b, 8b, 15b); block = plinth; }
+  set { at = (2b, 5b, 0b); block = stair_trim; }
+  set { at = (13b, 5b, 0b); block = stair_trim; }
+  set { at = (7b, 5b, 0b); block = grille; }
+  set { at = (8b, 5b, 0b); block = grille; }
+  place LobbySconce { at = (3b, 1b, 0b); rotate = 0; }
+  place LobbySconce { at = (12b, 1b, 0b); rotate = 0; }
 
   anchor lobby_entry : std.entry { room = lobby; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }
 }

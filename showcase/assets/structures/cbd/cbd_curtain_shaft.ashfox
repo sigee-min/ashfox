@@ -35,6 +35,9 @@ structure cbd_curtain_shaft {
     cornice = "minecraft:smooth_stone_slab[type=top]";
     glass = "minecraft:glass_pane";
     door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
+    wall_cap = "minecraft:stone_brick_wall";
+    stair_trim = "minecraft:smooth_quartz_stairs";
+    grille = "minecraft:iron_bars";
   }
 
   prefab CornerPier {
@@ -83,6 +86,12 @@ structure cbd_curtain_shaft {
   place CornerPier { at = (0b, 0b, 15b); rotate = 0; }
   place CornerPier { at = (15b, 0b, 15b); rotate = 0; }
   walls { from = (0b, 4b, 0b); to = (15b, 4b, 15b); block = cornice; }
+  set { at = (1b, 4b, 0b); block = stair_trim; }
+  set { at = (14b, 4b, 0b); block = stair_trim; }
+  set { at = (7b, 4b, 0b); block = grille; }
+  set { at = (8b, 4b, 0b); block = grille; }
+  set { at = (7b, 4b, 15b); block = wall_cap; }
+  set { at = (8b, 4b, 15b); block = wall_cap; }
   // Full-height mullion fins on the ledge ring.
   repeat { axis = y; count = fin;
     repeat { axis = x; count = 4; step = 4;
