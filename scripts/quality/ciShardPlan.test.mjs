@@ -221,6 +221,17 @@ assert.match(workflow, /name: timings-tests-\$\{\{ matrix\.shard \}\}/);
 assert.match(workflow, /runParallelChecks\.js static/);
 assert.match(workflow, /runParallelChecks\.js site/);
 assert.match(workflow, /^ {2}ci-timings:$/m);
+// Tracked config/ci-test-timings.json is never a cache restore or save target.
+assert.doesNotMatch(workflow, /path:\s*config\/ci-test-timings\.json/);
+assert.match(workflow, /path:\s*\$\{\{\s*runner\.temp\s*\}\}\/ashfox-ci-timings\/telemetry\.json/);
+// Publish gate: ci-timings runs only on main push when prepare and every tests shard succeeded.
+const ciTimingsBlock = workflow.slice(
+  workflow.indexOf('  ci-timings:'),
+  workflow.indexOf('  quality:'),
+);
+assert.match(ciTimingsBlock, /needs\.prepare\.result == 'success'/);
+assert.match(ciTimingsBlock, /needs\.tests\.result == 'success'/);
+assert.doesNotMatch(ciTimingsBlock, /always\(\)/);
 // Every work job reports its /proc/stat utilization.
 for (const job of ['prepare', 'static', 'products', 'site', '"tests (${{ matrix.shard }})"']) {
   assert.ok(workflow.includes(`ciCpuMeter.mjs report ${job}`), `${job} reports CPU utilization`);
