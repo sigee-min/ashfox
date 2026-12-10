@@ -43,7 +43,7 @@ export function ownedCopy(view: PublishedView): WritableView {
 }
 
 // The standalone CLI already defines ASHFOX_VERSION at bundle time. Source runs
-// default to bounded development checks; the released bundle skips diagnostics.
+// default to complete development checks; the released bundle skips diagnostics.
 declare const ASHFOX_VERSION: string | undefined;
 const checkCache = (): boolean => {
   if (typeof process === 'undefined') return false;
@@ -57,54 +57,28 @@ const digestView = (view: PublishedView): string => {
   return sha256ByteDigest(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
 };
 
-// Native views are sealed by the readonly type, with bounded integrity diagnostics
-// for untyped consumers. Opt into exhaustive byte checks at cache publication
-// with ASHFOX_VERIFY_CACHE_DIGESTS=1 when investigating an ownership violation.
-const MAX_SAMPLES = 16;
+// Capture the digest of each published view to detect any byte mutation on a hit.
 type ViewCheck = {
   readonly view: PublishedView;
   readonly byteLength: number;
-  readonly samples: readonly number[];
-  readonly digest: string | undefined;
+  readonly digest: string;
 };
 const cacheChecks = new WeakMap<object, Map<string, readonly ViewCheck[]>>();
 
-const sampleIndex = (length: number, count: number, index: number): number =>
-  Math.floor((index * (length - 1)) / Math.max(1, count - 1));
-
-const captureView = (view: PublishedView, exhaustive: boolean): ViewCheck => {
-  if (!ArrayBuffer.isView(view)) throw new TypeError('Invalid published typed array');
-  const count = Math.min(view.length, MAX_SAMPLES);
-  return {
-    view,
-    byteLength: view.byteLength,
-    samples: Array.from(
-      { length: count },
-      (_, index) => view[sampleIndex(view.length, count, index)]!,
-    ),
-    digest: exhaustive ? digestView(view) : undefined,
-  };
-};
+const captureView = (view: PublishedView): ViewCheck => ({
+  view,
+  byteLength: view.byteLength,
+  digest: digestView(view),
+});
 
 const recordChecks = (cache: object, key: string, views: readonly PublishedView[]): void => {
   const entries = cacheChecks.get(cache) ?? new Map<string, readonly ViewCheck[]>();
-  const exhaustive = process.env.ASHFOX_VERIFY_CACHE_DIGESTS === '1';
-  entries.set(
-    key,
-    views.map((view) => captureView(view, exhaustive)),
-  );
+  entries.set(key, views.map(captureView));
   cacheChecks.set(cache, entries);
 };
 
-const matchesView = (entry: ViewCheck, view: PublishedView): boolean => {
-  if (entry.view !== view || entry.byteLength !== view.byteLength) return false;
-  const count = entry.samples.length;
-  for (let index = 0; index < count; index += 1) {
-    if (!Object.is(entry.samples[index], view[sampleIndex(view.length, count, index)]))
-      return false;
-  }
-  return entry.digest === undefined || entry.digest === digestView(view);
-};
+const matchesView = (entry: ViewCheck, view: PublishedView): boolean =>
+  entry.view === view && entry.byteLength === view.byteLength && entry.digest === digestView(view);
 
 const verifyChecks = (cache: object, key: string, views: readonly PublishedView[]): void => {
   const entries = cacheChecks.get(cache)?.get(key);
