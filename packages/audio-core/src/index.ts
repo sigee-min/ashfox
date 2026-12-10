@@ -21,7 +21,13 @@ export {
 } from './source';
 export { resolveCrossModuleSoundDesigns } from './design';
 export { render, master, measure } from './render';
-export { decodeCanonicalPcm16Samples, decodeCanonicalPcm16Wav, encodeWav, inspectWav } from './wav';
+export {
+  decodeCanonicalPcm16Samples,
+  decodeCanonicalPcm16Wav,
+  encodeWav,
+  inspectWav,
+  readCanonicalPcm16Header,
+} from './wav';
 export { downmixWavToMono } from './downmix';
 export { AUDIO_POLICY } from './random';
 export { SOUND_PROFILES } from './contract';
