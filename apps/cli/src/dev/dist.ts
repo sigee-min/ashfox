@@ -28,7 +28,7 @@ const selectPrimaryRelPath = (asset: CatalogAsset, rels: readonly string[]): str
       return (
         findExactOrSuffix(rels, `${asset.id}.glb`, '.glb') ??
         rels.find((rel) => rel.endsWith('.geo.json')) ??
-        rels.find((rel) => rel.includes('/models/block/') && rel.endsWith('.json'))
+        rels.find((rel) => /^assets\/[^/]+\/models\/block\/.+\.json$/.test(rel))
       );
     case 'structure':
       return (

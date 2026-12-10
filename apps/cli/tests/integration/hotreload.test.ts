@@ -436,6 +436,15 @@ const makeDistBundle = (fixtures: readonly DistFixture[]): CompiledBundle => {
 const testPrimaryArtifactUrls = (): void => {
   const fixtures: readonly DistFixture[] = [
     ['lantern', 'model', ['ashfox-lineage.json', 'lantern.bat.bin', 'lantern.glb'], 'lantern.glb'],
+    [
+      'java-lantern',
+      'model',
+      [
+        'assets/ashfox/blockstates/nested/models/block/lantern.json',
+        'assets/ashfox/models/block/nested/models/block/lantern.json',
+      ],
+      'assets/ashfox/models/block/nested/models/block/lantern.json',
+    ],
     ['world', 'world', ['chunks/0_0.glb', 'world.world.json', 'horizon.glb'], 'world.world.json'],
     [
       'house',
