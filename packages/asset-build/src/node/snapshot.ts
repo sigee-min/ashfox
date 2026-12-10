@@ -16,6 +16,9 @@ import { evaluateConfiguration } from './configuration';
 import { readStandalone } from './standalone';
 import { resolveStdLibraryFiles } from './stdlib';
 
+const EXECUTABLE_WORKSPACE_FILE = '.ashfoxworkspace.mjs';
+const WORKSPACE_CONFIG_FILES = ['.ashfoxworkspace', EXECUTABLE_WORKSPACE_FILE];
+
 const STRICT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 const readText = (file: string, limit: number): string => {
@@ -51,9 +54,9 @@ const resolveWorkspaceConfigFile = (selectedFile: string): WorkspaceConfigResolu
   if (file.endsWith('.ashfox')) {
     let directory = path.dirname(file);
     while (true) {
-      const candidates = ['.ashfoxworkspace', '.ashfoxworkspace.mjs']
-        .map((name) => path.join(directory, name))
-        .filter((candidate) => fs.existsSync(candidate));
+      const candidates = WORKSPACE_CONFIG_FILES.map((name) => path.join(directory, name)).filter(
+        (candidate) => fs.existsSync(candidate),
+      );
       if (candidates.length > 1)
         throw new BuildFailure(
           'workspace.ambiguous',
@@ -69,7 +72,7 @@ const resolveWorkspaceConfigFile = (selectedFile: string): WorkspaceConfigResolu
       directory = path.dirname(directory);
     }
   }
-  if (!['.ashfoxworkspace', '.ashfoxworkspace.mjs'].includes(path.basename(file)))
+  if (!WORKSPACE_CONFIG_FILES.includes(path.basename(file)))
     throw new BuildFailure(
       'workspace.filename',
       'Expected .ashfox source, .ashfoxworkspace or .ashfoxworkspace.mjs',
@@ -78,11 +81,12 @@ const resolveWorkspaceConfigFile = (selectedFile: string): WorkspaceConfigResolu
   return { kind: 'config', file };
 };
 
-const loadWorkspaceConfig = (
-  file: string,
+export const loadWorkspaceConfig = (
+  input: string,
 ): { root: string; configuration: string; config: Snapshot['config'] } => {
-  const root = fs.realpathSync(path.dirname(file));
-  const alternatives = ['.ashfoxworkspace', '.ashfoxworkspace.mjs'].filter((name) =>
+  const root = fs.realpathSync(path.dirname(input));
+  const file = path.join(root, path.basename(input));
+  const alternatives = WORKSPACE_CONFIG_FILES.filter((name) =>
     fs.existsSync(path.join(root, name)),
   );
   if (alternatives.length > 1)
@@ -90,15 +94,16 @@ const loadWorkspaceConfig = (
   noLinks(file);
   if (!fs.statSync(file).isFile())
     throw new BuildFailure('source.file', 'Expected a configuration file', 2);
-  const configuration = file.endsWith('.mjs')
-    ? evaluateConfiguration(file)
-    : readText(file, 262144);
+  const configuration =
+    path.basename(file) === EXECUTABLE_WORKSPACE_FILE
+      ? evaluateConfiguration(file)
+      : readText(file, 262144);
   try {
     return { root, configuration, config: readDirectoryWorkspace(configuration) };
   } catch (error) {
     throw new BuildFailure(
       'workspace.config',
-      error instanceof Error ? error.message : String(error),
+      `${file}: ${error instanceof Error ? error.message : String(error)}`,
       2,
     );
   }

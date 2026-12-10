@@ -55,7 +55,6 @@ const testThreeSdkRejects = async (): Promise<void> => {
   let loads = 0;
   const runtime = createAshfoxRuntime({
     scene: new THREE.Scene(),
-    manifest: { assets: [] },
     loader: {
       loadAsync: async (url: string) => {
         loads += 1;
@@ -161,7 +160,6 @@ const testThreeSdkRejectsTruncatedHeightBin = async (): Promise<void> => {
   const scene = new THREE.Scene();
   const runtime = createAshfoxRuntime({
     scene,
-    manifest: { assets: [] },
     loader: {
       loadAsync: async () => {
         const group = new THREE.Group();

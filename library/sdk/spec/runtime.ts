@@ -1,6 +1,6 @@
-import type { AtmoTuningSpec } from './atmo';
-import type { WaterOpticalPreset } from './water';
-import type { AshfoxReflectionTier, AshfoxWetnessState } from './wetness';
+import type { AtmoTuningSpec } from './atmo.ts';
+import type { WaterOpticalPreset } from './water.ts';
+import type { AshfoxReflectionTier, AshfoxWetnessState } from './wetness.ts';
 
 /** Shader dialects the shader-core emitter can target. */
 export type AshfoxShaderDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';

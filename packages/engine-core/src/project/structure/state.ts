@@ -11,22 +11,25 @@ const VALID_PROP_VAL = /^[a-z0-9_-]+$/u;
 
 const CLOCKWISE_FACING: readonly CardinalFacing[] = ['north', 'east', 'south', 'west'];
 
-export const isValidMinecraftState = (state: string): boolean => {
+export const minecraftStateError = (state: string): string | null => {
   const bracket = state.indexOf('[');
   const name = bracket === -1 ? state : state.slice(0, bracket);
-  if (!VALID_ID.test(name)) return false;
-  if (bracket === -1) return true;
-  if (!state.endsWith(']')) return false;
+  if (!VALID_ID.test(name)) return 'invalid block ID';
+  if (bracket === -1) return null;
+  if (!state.endsWith(']')) return 'missing closing bracket';
   const inner = state.slice(bracket + 1, -1).trim();
-  if (!inner) return true;
+  if (!inner) return null;
+  const keys = new Set<string>();
   for (const part of inner.split(',')) {
     const eq = part.indexOf('=');
-    if (eq <= 0 || eq === part.length - 1) return false;
+    if (eq <= 0) return 'expected a key=value property';
     const key = part.slice(0, eq).trim();
     const val = part.slice(eq + 1).trim();
-    if (!VALID_PROP_KEY.test(key) || !VALID_PROP_VAL.test(val)) return false;
+    if (!VALID_PROP_KEY.test(key) || !VALID_PROP_VAL.test(val)) return 'invalid key=value property';
+    if (keys.has(key)) return `duplicate block state property "${key}"`;
+    keys.add(key);
   }
-  return true;
+  return null;
 };
 
 export const parseBlockState = (state: string): ParsedBlockState => {

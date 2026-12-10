@@ -63,6 +63,7 @@ palette {
 ```
 
 - Every state uses `namespace:block_id[key=value,...]` syntax. The solver automatically resolves corner stairs (`inner_left|inner_right|outer_left|outer_right`) and connected fence/wall/pane sides (`north|east|south|west`), and emits `minecraft:jigsaw` block entities for `std.entry`, `std.road`, and `std.wall_join` `anchor` connectors in `.nbt`.
+- Each property key may appear only once per block state, including in mix entries and asset fallbacks.
 - `key = alias.Design.field;` takes a block state from an imported `export design` string field (for example `"std/structure/tree/palette"`).
 - `mix("block" * weight, ...)` selects deterministic seeded surface variation per voxel (supports decimal ratios or `%`).
 - `asset(alias, "fallback")` places an imported `.ashfox` model (`model Name { … }`) as an instanced mesh in GLB and `render` previews while writing the specified Minecraft fallback state into `.nbt`.

@@ -474,6 +474,7 @@ function createWorldHandle(
 export function createWorldLoader(
   opts: {
     readonly scene: THREE.Scene;
+    readonly manifest?: AshfoxManifest;
     readonly manifestUrl?: string;
     readonly renderer?: THREE.WebGLRenderer;
     readonly camera?: THREE.Camera;
@@ -491,15 +492,13 @@ export function createWorldLoader(
     if (isDisposed()) throw new Error('Ashfox runtime disposed');
     let worldUrl: string | undefined = worldOpts?.manifest ? undefined : idOrUrl;
     if (!worldOpts?.manifest) {
-      const manifest = await getManifest().catch(() => null);
+      const manifest = opts.manifest || opts.manifestUrl ? await getManifest() : null;
       if (manifest) {
         const base = manifest.baseUrl ?? opts.manifestUrl;
         const entry = manifest.assets.find(
           (a) => a.kind === 'world' && (a.id === idOrUrl || a.id === `world.${idOrUrl}`),
         );
-        if (entry && (entry.path || entry.meta)) {
-          worldUrl = resolveRelUrl(entry.path ?? entry.meta!, base);
-        }
+        if (entry?.meta) worldUrl = resolveRelUrl(entry.meta, base);
       }
     }
     let rawManifest: unknown = worldOpts?.manifest;

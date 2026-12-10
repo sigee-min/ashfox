@@ -30,7 +30,7 @@ export const evaluateConfiguration = (file: string): string => {
   if (result.error || result.status !== 0)
     throw new BuildFailure(
       'workspace.evaluate',
-      result.error?.message ?? result.stderr.trim() ?? 'Configuration failed',
+      `${file}: ${(result.error?.message ?? result.stderr.trim()) || 'Configuration failed'}`,
       2,
     );
   return result.stdout;

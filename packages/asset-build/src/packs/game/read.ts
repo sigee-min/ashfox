@@ -2,8 +2,6 @@ import { readPlayback } from '../../bundle/audio';
 import { nineSliceFits, readNineSliceMargins } from '../../bundle/delivery/sprite';
 import { STREAM_MIN_SECONDS, type GameAssetManifest } from './contract';
 import {
-  VFX_ASSET_FIELDS,
-  WORLD_ASSET_FIELDS,
   fail,
   finite,
   validateRequiredExtensions,
@@ -12,6 +10,12 @@ import {
 } from './readKinds';
 import { safeRelative } from '../../shared/path';
 import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
+import { readGameAssetsManifest, type GameAssetWire } from '@ashfox/engine-core';
+
+type GameFileWire = GameAssetWire['files'][number];
+
+const SHA256_HEX = /^[a-f0-9]{64}$/;
+const ASSET_ID = /^[a-z][a-z0-9_.:/-]{0,127}$/;
 
 export const readClosedRecord = (
   value: unknown,
@@ -26,25 +30,24 @@ export const readClosedRecord = (
 const record = (v: unknown, keys: readonly string[]): Readonly<Record<string, unknown>> =>
   readClosedRecord(v, keys, fail);
 
-const readAssetFilePaths = (rawFiles: unknown, allPaths: Set<string>): Map<string, number> => {
-  if (!Array.isArray(rawFiles) || !rawFiles.length || rawFiles.length > 8192)
-    return fail('Invalid files');
+/** File records are closed and typed by the wire schema; this adds pack path and digest rules. */
+const readAssetFilePaths = (
+  files: readonly GameFileWire[],
+  allPaths: Set<string>,
+): Map<string, number> => {
+  if (files.length > 8192) return fail('Invalid files');
   const paths = new Map<string, number>();
-  for (const rawFile of rawFiles) {
-    const f = record(rawFile, ['path', 'sha256', 'byteLength']);
+  for (const f of files) {
+    const lower = f.path.toLowerCase();
     if (
-      typeof f.path !== 'string' ||
       !safeRelative(f.path) ||
       f.path === 'assets.json' ||
-      allPaths.has(f.path.toLowerCase()) ||
-      typeof f.sha256 !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(f.sha256) ||
-      !Number.isSafeInteger(f.byteLength) ||
-      (f.byteLength as number) < 0
+      allPaths.has(lower) ||
+      !SHA256_HEX.test(f.sha256)
     )
       return fail('Invalid file record');
-    paths.set(f.path, f.byteLength as number);
-    allPaths.add(f.path.toLowerCase());
+    paths.set(f.path, f.byteLength);
+    allPaths.add(lower);
   }
   return paths;
 };
@@ -353,34 +356,6 @@ const validateSoundAsset = (
   }
 };
 
-const fieldsForAssetKind = (raw: Readonly<Record<string, unknown>>): readonly string[] => {
-  const { kind } = raw;
-  const present = (keys: readonly string[]): string[] => keys.filter((key) => key in raw);
-  if (kind === 'model')
-    return [
-      ...['model', 'coordinateSystem', 'unitsPerMeter', 'clips', 'requiredExtensions'],
-      ...present(['colliders', 'damageState', 'rig', 'armor', 'crowd']),
-    ];
-  if (kind === 'structure')
-    return [
-      'model',
-      'meta',
-      'coordinateSystem',
-      'unitsPerBlock',
-      'requiredExtensions',
-      'size',
-      'zoneCount',
-      'lightCount',
-      'interactableCount',
-    ];
-  if (kind === 'sprite')
-    return ['image', 'width', 'height', 'pixelsPerUnit', 'filter', ...present(['nineSlice'])];
-  if (kind === 'sound') return ['codec', 'variants'];
-  if (kind === 'vfx') return VFX_ASSET_FIELDS;
-  if (kind === 'world') return WORLD_ASSET_FIELDS;
-  return fail('Unknown kind');
-};
-
 const validateSpriteAsset = (
   a: Record<string, unknown>,
   reference: (path: unknown, extension: string) => void,
@@ -401,13 +376,11 @@ const validateSpriteAsset = (
     fail('Invalid sprite nineSlice margins');
 };
 
-const validateManifestAsset = (raw: unknown, ids: Set<string>, allPaths: Set<string>): void => {
-  if (!isClosedContractRecord(raw) || !('kind' in raw)) return fail('Invalid kind');
-  const a = record(raw, ['id', 'kind', 'files', ...fieldsForAssetKind(raw)]);
-  if (typeof a.id !== 'string' || !/^[a-z][a-z0-9_.:/-]{0,127}$/.test(a.id) || ids.has(a.id))
-    return fail('Invalid or duplicate ID');
-  ids.add(a.id);
-  const paths = readAssetFilePaths(a.files, allPaths);
+/** Closed keys, kind and unique ids are enforced by the wire schema; this checks kind payloads. */
+const validateManifestAsset = (asset: GameAssetWire, allPaths: Set<string>): void => {
+  if (!ASSET_ID.test(asset.id) || !isClosedContractRecord(asset)) return fail('Invalid asset ID');
+  const a = asset;
+  const paths = readAssetFilePaths(asset.files, allPaths);
   const referenced: string[] = [];
   const reference = (filePath: unknown, extension: string): void => {
     if (typeof filePath !== 'string' || !paths.has(filePath) || !filePath.endsWith(extension))
@@ -425,67 +398,52 @@ const validateManifestAsset = (raw: unknown, ids: Set<string>, allPaths: Set<str
 };
 
 const validateFileEntry = (
-  rawFile: unknown,
+  f: GameFileWire,
   allPaths: Set<string>,
   isValidPath: (filePath: string) => boolean,
   label: string,
 ): void => {
-  const f = record(rawFile, ['path', 'sha256', 'byteLength']);
-  const p = f.path;
+  const lower = f.path.toLowerCase();
   if (
-    typeof p !== 'string' ||
-    !safeRelative(p) ||
-    !isValidPath(p) ||
-    allPaths.has(p.toLowerCase()) ||
-    typeof f.sha256 !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(f.sha256) ||
-    !Number.isSafeInteger(f.byteLength) ||
-    (f.byteLength as number) < 0
+    !safeRelative(f.path) ||
+    !isValidPath(f.path) ||
+    allPaths.has(lower) ||
+    !SHA256_HEX.test(f.sha256)
   ) {
     return fail(label);
   }
-  allPaths.add(p.toLowerCase());
+  allPaths.add(lower);
 };
 
 const isSharedTexPath = (p: string) =>
   (p.startsWith('textures/') || p.startsWith('shared/')) && p.endsWith('.png');
 
-const validateSharedTextures = (raw: unknown, allPaths: Set<string>): void => {
-  if (!Array.isArray(raw) || !raw.length || raw.length > 8192)
-    return fail('Invalid sharedTextures');
-  for (const item of raw as unknown[]) {
-    validateFileEntry(item, allPaths, isSharedTexPath, 'Invalid shared texture record');
+const validateSharedTextures = (files: readonly GameFileWire[], allPaths: Set<string>): void => {
+  if (files.length > 8192) return fail('Invalid sharedTextures');
+  for (const file of files) {
+    validateFileEntry(file, allPaths, isSharedTexPath, 'Invalid shared texture record');
   }
 };
 
-const validateSpriteAtlas = (raw: unknown, allPaths: Set<string>): void => {
-  const atlas = record(raw, ['image', 'manifest']);
+const validateSpriteAtlas = (
+  atlas: NonNullable<ReturnType<typeof readGameAssetsManifest>['spriteAtlas']>,
+  allPaths: Set<string>,
+): void => {
   const isImg = (p: string) => /^sprites\/atlas(?:_\d+)?\.png$/.test(p);
   const isManifest = (p: string) => /^sprites\/atlas(?:_\d+)?\.json$/.test(p);
   validateFileEntry(atlas.image, allPaths, isImg, 'Invalid spriteAtlas image record');
   validateFileEntry(atlas.manifest, allPaths, isManifest, 'Invalid spriteAtlas manifest record');
 };
 
-/** Validate the generated runtime contract before consuming file references. */
+/**
+ * Validate the generated runtime contract before consuming file references:
+ * the canonical wire schema (`spec/gameManifest.ts`) first, then pack rules.
+ */
 export const readGameAssetManifest = (value: unknown): GameAssetManifest => {
-  const isRec = isClosedContractRecord(value);
-  const hasShared = isRec && 'sharedTextures' in value;
-  const hasSpriteAtlas = isRec && 'spriteAtlas' in value;
-  const keys = ['format', 'version', 'assets'];
-  if (hasShared) keys.push('sharedTextures');
-  if (hasSpriteAtlas) keys.push('spriteAtlas');
-  const r = record(value, keys);
-  if (
-    r.format !== 'ashfox-game-assets' ||
-    r.version !== 1 ||
-    !Array.isArray(r.assets) ||
-    !r.assets.length
-  )
-    return fail('Invalid format or assets');
-  const ids = new Set<string>(),
-    allPaths = new Set<string>();
-  for (const raw of r.assets) validateManifestAsset(raw, ids, allPaths);
-  if (hasShared) validateSharedTextures(r.sharedTextures, allPaths);
-  if (hasSpriteAtlas) validateSpriteAtlas(r.spriteAtlas, allPaths);
+  const wire = readGameAssetsManifest(value, fail);
+  const allPaths = new Set<string>();
+  for (const asset of wire.assets) validateManifestAsset(asset, allPaths);
+  if (wire.sharedTextures) validateSharedTextures(wire.sharedTextures, allPaths);
+  if (wire.spriteAtlas) validateSpriteAtlas(wire.spriteAtlas, allPaths);
   return value as GameAssetManifest;
 };

@@ -6,7 +6,11 @@ import {
 } from '@ashfox/engine-core';
 import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
 import { renderBuildGif } from '../capture/renderBuildGif';
-import { planReplayFrames, STILL_FRAME_PLAN } from '../capture/replayTiming';
+import {
+  planReplayFrames,
+  requestedReplayFrameCount,
+  STILL_FRAME_PLAN,
+} from '../capture/replayTiming';
 import { loadModelGlbScene, type ModelEquipmentInput, type ModelGlbMetaOptions } from '../glbModel';
 import type { StructureObservationPayload } from '../glbStruct';
 import type { VfxObservationPayload } from '../glbVfx';
@@ -275,11 +279,13 @@ const captureModelMedia = async (
   if (!replay && v.sheet === 'flipbook')
     return captureModelFlipbook(model, v, clip, equipment, loaded.glbMeta);
   if (!replay && v.sheet !== undefined) return captureSheet(model, v, clip, equipment);
-  const plan = replay
-    ? planReplayFrames(v.duration ?? clip?.durationSeconds ?? 3, v.fps)
-    : STILL_FRAME_PLAN;
-  if (plan.frames > 300 || plan.frames * v.width * v.height > 100000000)
+  const durationSeconds = v.duration ?? clip?.durationSeconds ?? 3;
+  const frames = replay
+    ? requestedReplayFrameCount(durationSeconds, v.fps)
+    : STILL_FRAME_PLAN.frames;
+  if (frames > 300 || frames * v.width * v.height > 100000000)
     throw new Error('Replay exceeds 300 frames or 100 million pixels');
+  const plan = replay ? planReplayFrames(durationSeconds, v.fps) : STILL_FRAME_PLAN;
   const modelHandle = await loadModelGlbScene(model, {
     showSkeleton: v.skeleton,
     showTextures: v.textures,

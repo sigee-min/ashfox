@@ -13,6 +13,7 @@ import {
   readDirectoryWorkspace,
   type SdkManifestInput,
 } from '../../src';
+import { gameWireFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -23,7 +24,6 @@ const SAMPLE_MANIFEST: SdkManifestInput = {
       id: 'creature.goblin',
       kind: 'model',
       model: 'models/goblin.glb',
-      hooks: 'models/goblin.hooks.json',
       clips: [{ name: 'flame_cleave', durationSeconds: 1.0 }],
       colliders: {
         profile: 'creature',
@@ -90,6 +90,8 @@ const SAMPLE_MANIFEST: SdkManifestInput = {
     },
   ],
 };
+
+const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
 
 // 1. Strategy map, deterministic generation, and manifest IDs.
 {
@@ -355,25 +357,23 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
       props: {},
     },
   ];
-  const mockFetch = async (url: string) => {
-    if (url.endsWith('goblin.hooks.json')) {
-      return new Response(
-        JSON.stringify({
-          schemaVersion: 1,
-          assetId: 'goblin',
-          anchors: hooksAnchors,
-          colliders: SAMPLE_MANIFEST.assets[0]!.colliders,
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-    return new Response(null, { status: 404 });
+  // Hooks ride on the model's glTF extras (`userData.ashfox.hooks`), never on the manifest wire.
+  goblinGroup.userData = {
+    ashfox: {
+      hooks: {
+        schemaVersion: 1,
+        assetId: 'goblin',
+        anchors: hooksAnchors,
+        colliders: SAMPLE_MANIFEST.assets[0]!.colliders,
+      },
+    },
   };
+  const mockFetch = async () => new Response(null, { status: 404 });
 
   const scene = new THREE.Scene();
   const runtime = sdkMod.createAshfoxRuntime({
     scene,
-    manifest: SAMPLE_MANIFEST,
+    manifest: RUNTIME_MANIFEST,
     loader: mockLoader,
     fetchFn: mockFetch,
     onVfxSpawn: (ev: { id: string; anchor?: string }) => vfxEvents.push(ev),
@@ -433,7 +433,7 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
   hooksAnchors.push({ ...hooksAnchors[0]!, id: 'missing_slot' });
   const strict = sdkMod.createAshfoxRuntime({
     scene: new THREE.Scene(),
-    manifest: SAMPLE_MANIFEST,
+    manifest: RUNTIME_MANIFEST,
     loader: mockLoader,
     fetchFn: mockFetch,
   });

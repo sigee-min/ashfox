@@ -4,6 +4,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
+import { gameWireFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -326,7 +327,8 @@ const main = async (): Promise<void> => {
   };
 
   const scene = new THREE.Scene();
-  const runtime = createAshfoxRuntime({ scene, manifest: MANIFEST, loader });
+  const manifest = gameWireFixture(MANIFEST.assets);
+  const runtime = createAshfoxRuntime({ scene, manifest, loader });
 
   // 1. Multi-rig (BipedRig + QuadrupedRig) equip, alignment (90/180/270 deg), and bone-following.
   const guard = await runtime.spawn('biped.guard');

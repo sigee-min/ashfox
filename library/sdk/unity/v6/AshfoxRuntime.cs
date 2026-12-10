@@ -19,7 +19,7 @@ namespace Ashfox.Runtime
     [Serializable] public sealed class AshfoxCrowdClipMeta { public int id; public int startRow; public int frameCount; public float durationSeconds; public string loop = "loop"; }
     [Serializable] public sealed class AshfoxCrowdMeta { public string texture = ""; public string meta = ""; public int boneCount; public int texelsPerBone = 3; public int width; public int height; public int fps = 30; public string format = "rgba16f"; public float[] normalScale = Array.Empty<float>(); }
     [Serializable] public sealed class AshfoxAssetEntry { public string id = ""; public string kind = "model"; public string path = ""; public string meta = ""; public string model = ""; public string vfxSpec = ""; public string loop = ""; public float durationSeconds; public string hooks = ""; public string codec = ""; public AshfoxSoundVariant[] variants = Array.Empty<AshfoxSoundVariant>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; public AshfoxCrowdMeta crowd; public string image = ""; public int width; public int height; public float pixelsPerUnit; public string filter = ""; public AshfoxNineSlice nineSlice; }
-    [Serializable] public sealed class AshfoxManifest { public string format = "ashfox-game-assets"; public int version = 1; public AshfoxAssetEntry[] assets = Array.Empty<AshfoxAssetEntry>(); }
+    [Serializable] public sealed class AshfoxManifest { public string format = ""; public int version; public AshfoxAssetEntry[] assets = Array.Empty<AshfoxAssetEntry>(); }
     [Serializable] public sealed class AshfoxHookAnchor { public string id = ""; public string schema = ""; public string bone = ""; public float[] position = Array.Empty<float>(); public float[] rotation = Array.Empty<float>(); }
     [Serializable] public sealed class AshfoxHooksDocument { public int schemaVersion = 1; public string assetId = ""; public AshfoxHookAnchor[] anchors = Array.Empty<AshfoxHookAnchor>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; }
     [Serializable] public sealed class AshfoxVfxSpec { public string name = ""; public float durationSeconds = 0.5f; public int fps = 30; public string loop = "once"; public AshfoxVfxLayer[] elements = Array.Empty<AshfoxVfxLayer>(); public AshfoxVfxLayer[] bursts = Array.Empty<AshfoxVfxLayer>(); }
@@ -1442,11 +1442,14 @@ namespace Ashfox.Runtime
         private readonly List<AshfoxActiveVfx> _activeVfx = new List<AshfoxActiveVfx>();
         public AshfoxManifest Manifest { get; private set; }
 
+        /// <summary>Loads <c>assets.json</c> through the canonical game asset wire schema, throwing <see cref="FormatException"/> on any violation.</summary>
         public AshfoxManifest LoadManifestFromJson(string json)
         {
+            string wireError = AshfoxGameWire.ManifestError(json);
+            if (wireError != null) throw new FormatException("Game asset manifest: " + wireError);
             Manifest = JsonUtility.FromJson<AshfoxManifest>(json);
             _assets.Clear(); _crowdClips.Clear();
-            if (Manifest?.assets != null) foreach (var entry in Manifest.assets) { _assets[entry.id] = entry; IndexManifestCrowdClips(json, entry); }
+            foreach (var entry in Manifest.assets) { _assets[entry.id] = entry; IndexManifestCrowdClips(json, entry); }
             return Manifest;
         }
         public AshfoxManifest LoadManifestFromStreamingAssets(string relativePath = "assets.json")

@@ -111,3 +111,46 @@ try {
 } finally {
   TextEncoder.prototype.encode = originalEncode;
 }
+
+const documentWithRotation = (rotation: unknown) => ({
+  ...project,
+  scene: {
+    roots: [cube.id],
+    nodes: {
+      [cube.id]: {
+        ...cube,
+        orientedBox: {
+          ...cube.orientedBox,
+          rotation,
+          cornerNumerators: smallCorners,
+          cornerDigest: smallDigest,
+        },
+      },
+    },
+  },
+});
+const rotationPath = `${path}.orientedBox.rotation`;
+for (const axis of ['x', 'y', 'z'] as const) {
+  for (const angle22_5Units of [-2, -1, 1, 2] as const) {
+    const report = validateProjectDocument(documentWithRotation({ axis, angle22_5Units }));
+    assert.equal(report.valid, true, `${axis} ${angle22_5Units}`);
+  }
+}
+const rejectedRotations = [
+  [{ axis: ['x'], angle22_5Units: 2 }, `${rotationPath}.axis`],
+  [{ axis: 'X', angle22_5Units: 2 }, `${rotationPath}.axis`],
+  [{ axis: 'z', angle22_5Units: '2' }, `${rotationPath}.angle22_5Units`],
+  [{ axis: 'z', angle22_5Units: true }, `${rotationPath}.angle22_5Units`],
+  [{ axis: 'z', angle22_5Units: [1] }, `${rotationPath}.angle22_5Units`],
+  [{ axis: 'z', angle22_5Units: 0 }, `${rotationPath}.angle22_5Units`],
+  [{ axis: 'z', angle22_5Units: 3 }, `${rotationPath}.angle22_5Units`],
+] as const;
+for (const [rotation, offendingPath] of rejectedRotations) {
+  const report = validateProjectDocument(documentWithRotation(rotation));
+  assert.equal(report.valid, false, JSON.stringify(rotation));
+  assert.deepEqual(
+    report.findings.filter((finding) => finding.severity === 'error').map((f) => f.path),
+    [offendingPath],
+    JSON.stringify(rotation),
+  );
+}

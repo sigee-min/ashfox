@@ -182,7 +182,10 @@ sprite apple {
   assert.deepEqual(readGameAssetManifest(manifest), manifest);
   const duplicate = structuredClone(manifest);
   duplicate.assets[count - 1].id = names[0];
-  assert.throws(() => readGameAssetManifest(duplicate), /duplicate ID/);
+  assert.throws(
+    () => readGameAssetManifest(duplicate),
+    /^Error: Game manifest: assets\[128\] duplicates asset id 'item_000'$/,
+  );
   assert.throws(
     () => readDirectoryWorkspace(JSON.stringify({ ...config, exports: {} })),
     /array of exports/,

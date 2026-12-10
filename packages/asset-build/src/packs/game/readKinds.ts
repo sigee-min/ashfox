@@ -14,23 +14,6 @@ export const validateRequiredExtensions = (value: unknown): void => {
 
 type Reference = (path: unknown, extension: string) => void;
 
-export const VFX_ASSET_FIELDS: readonly string[] = [
-  'model',
-  'vfxSpec',
-  'coordinateSystem',
-  'requiredExtensions',
-  'loop',
-  'durationSeconds',
-];
-
-export const WORLD_ASSET_FIELDS: readonly string[] = [
-  'meta',
-  'coordinateSystem',
-  'size',
-  'chunkSize',
-  'chunkCount',
-];
-
 export const validateVfxAsset = (a: Record<string, unknown>, reference: Reference): void => {
   reference(a.model, '.glb');
   reference(a.vfxSpec, '.vfx.json');

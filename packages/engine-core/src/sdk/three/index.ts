@@ -20,7 +20,12 @@ const THREE_HEADER = [
 ].join('\n');
 
 /** Host-neutral spec modules inlined verbatim ahead of the Three.js runtime modules. */
-const THREE_SPEC_MODULES: readonly string[] = ['worldManifest.ts'];
+const THREE_SPEC_MODULES: readonly string[] = [
+  'wire.ts',
+  'worldManifest.ts',
+  'gameManifest.ts',
+  'spriteAtlas.ts',
+];
 
 const THREE_MODULE_ORDER: readonly string[] = [
   'types.ts',

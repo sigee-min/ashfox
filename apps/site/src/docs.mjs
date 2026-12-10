@@ -3,7 +3,29 @@ import { localeRegistry, defaultLocale, localizedRoute } from './locales.mjs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { marked } from 'marked';
+import { escapeHtml } from '@ashfox/internal-contracts';
+import { Marked } from 'marked';
+
+// A relative destination cannot contain a scheme delimiter or entity before its path.
+const isSafeDestination = (href) => /^(?:https?:|mailto:|tel:|[^:/?#&]*(?:[/?#]|$))/i.test(href);
+
+const documentationMarkdown = new Marked({
+  gfm: true,
+  renderer: {
+    html({ text }) {
+      return text.startsWith('<!--') ? '' : escapeHtml(text);
+    },
+    text(token) {
+      return token.escaped ? escapeHtml(token.text) : false;
+    },
+    link({ href, tokens }) {
+      return isSafeDestination(href) ? false : this.parser.parseInline(tokens);
+    },
+    image({ href, text }) {
+      return isSafeDestination(href) ? false : escapeHtml(text);
+    },
+  },
+});
 
 const toPosix = (value) => value.split(path.sep).join('/');
 
@@ -139,8 +161,8 @@ const loadDocumentationPage = async (
     });
   }
   const rendered = addHeadingIds(
-    marked.parse(rewriteMarkdownLinks(markdown, page.source, routes), { gfm: true }),
-    isTranslatedLocale ? marked.parse(original, { gfm: true }) : null,
+    documentationMarkdown.parse(rewriteMarkdownLinks(markdown, page.source, routes)),
+    isTranslatedLocale ? documentationMarkdown.parse(original) : null,
   );
   return {
     relativePath: page.source,
