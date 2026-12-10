@@ -4,7 +4,8 @@ import { runWeatherAndSocketOp } from './frameOps';
 import { defineOpHandler, type StructureOpContext, type StructureOpHandler } from './opContext';
 import { composeFrames, failEval, mirrorFrame, stepOffset } from '../weather/weathering';
 
-type TransformOpKind = 'repeat' | 'mirror' | 'place' | 'anchor' | 'hook_decl';
+type TransformGroupKind = 'repeat' | 'mirror' | 'place';
+type TransformOpKind = TransformGroupKind | 'anchor' | 'hook_decl';
 
 const handleRepeatOp = (
   ctx: StructureOpContext,
@@ -70,10 +71,19 @@ const handleSocketOrHookOp = (
   runWeatherAndSocketOp(ctx.state, ctx.ownerPath, op, ctx.frame, (v) => ctx.evalVec3(v));
 };
 
-export const TRANSFORM_OP_HANDLERS: Readonly<Record<TransformOpKind, StructureOpHandler>> = {
+const TRANSFORM_GROUP_HANDLERS: Readonly<Record<TransformGroupKind, StructureOpHandler>> = {
   repeat: defineOpHandler<'repeat'>(handleRepeatOp),
   mirror: defineOpHandler<'mirror'>(handleMirrorOp),
   place: defineOpHandler<'place'>(handlePlaceOp),
+};
+
+export const getTransformGroupHandler = (op: StructureOp): StructureOpHandler | undefined =>
+  op.op === 'repeat' || op.op === 'mirror' || op.op === 'place'
+    ? TRANSFORM_GROUP_HANDLERS[op.op]
+    : undefined;
+
+export const TRANSFORM_OP_HANDLERS: Readonly<Record<TransformOpKind, StructureOpHandler>> = {
+  ...TRANSFORM_GROUP_HANDLERS,
   anchor: defineOpHandler<'anchor'>(handleSocketOrHookOp),
   hook_decl: defineOpHandler<'hook_decl'>(handleSocketOrHookOp),
 };

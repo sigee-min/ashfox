@@ -1,9 +1,5 @@
 import { evaluateScalarInt } from '../../project/structure/expr';
-import {
-  MAX_STRUCTURE_OPS,
-  type StructureOp,
-  type StructureSourceUnit,
-} from '../../project/structure/contract';
+import type { StructureOp, StructureSourceUnit } from '../../project/structure/contract';
 import { deepFreeze } from '../../immutable';
 import {
   buildCustomPlacementsFromTags,
@@ -86,9 +82,6 @@ const recordStairMeta = (
 };
 
 const dispatchOp = (ctx: StructureOpContext, op: StructureOp): void => {
-  if (++ctx.state.opCount > MAX_STRUCTURE_OPS || ctx.depth > 24) {
-    ctx.fail('structure.budget', 'Structure evaluation exceeded budget');
-  }
   STRUCTURE_OP_HANDLERS[op.op](ctx, op);
   if (op.op === 'staircase') recordStairMeta(ctx, op);
 };
@@ -261,7 +254,7 @@ export const evaluateStructure = (
   const rootFrame =
     originY < 0 ? { ...IDENTITY_FRAME, offset: [0, -originY, 0] as const } : IDENTITY_FRAME;
   const rootCtx = createOpContext(state, rootPath, rootFrame, 0, dispatchOp);
-  for (const op of root.ops) dispatchOp(rootCtx, op);
+  for (const op of root.ops) rootCtx.evalOp(op);
   const result = finalizeEvalResult(rootPath, root, state, originY);
   if (evaluatedGridCache) evaluatedGridCache.set(rootPath, deepFreeze(result));
   return result;

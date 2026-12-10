@@ -1,22 +1,56 @@
 import type { IntVec3, StructureOp } from '../../../project/structure/contract';
-import type { StructureFloorMeta } from '../contract';
+import type { StructureFloorMeta, StructureRoomMeta } from '../contract';
 import { emitRoomShell } from './facade';
 import {
   buildFrameRoofOp,
   emitRoomJetty,
-  expandRoomInFloor,
   getRoofGuard,
-  registerFloorJetty,
   runWeatherAndSocketOp,
   transformFacing,
   transformJetty,
   transformRoomBounds,
 } from './frameOps';
+import { expandRoomForJetty, extendFloorEnvelope, type FloorRoomEnvelope } from './massing';
+import { getTransformGroupHandler } from './opsTransform';
 import { runFacadeOp, runRoofOp, runStaircaseOp } from './jigsaw';
 import { defineOpHandler, type StructureOpContext, type StructureOpHandler } from './opContext';
 import { applyFrame, transformBlockState } from '../weather/weathering';
 
 type ArchOpKind = 'floor' | 'room' | 'staircase' | 'roof' | 'facade' | 'weathering';
+
+type RoomOp = Extract<StructureOp, { op: 'room' }>;
+type RoomBounds = Pick<StructureRoomMeta, 'from' | 'to'>;
+
+const evaluateRoomBounds = (ctx: StructureOpContext, op: RoomOp, floor: StructureFloorMeta) => {
+  const [x, z] = ctx.evalVec2(op.from);
+  const [w, d] = ctx.evalVec2(op.size);
+  if (w < 3 || d < 3) {
+    ctx.fail('structure.invalid-room', `Room "${op.name}" size >= 3x3`);
+  }
+  return transformRoomBounds(x, z, w, d, floor.y, floor.height, ctx.frame);
+};
+
+const planFloorJetty = (
+  ctx: StructureOpContext,
+  ops: readonly StructureOp[],
+  floor: StructureFloorMeta,
+) => {
+  let envelope: FloorRoomEnvelope | null = null;
+  const operations: (() => void)[] = [];
+  // Expand placements once. Keep leaf execution ordered and let nested floors plan their own rooms.
+  ctx.visitChildren(ops, (childCtx, op, execute) => {
+    const expand = getTransformGroupHandler(op);
+    if (expand) return expand(childCtx, op);
+    if (op.op !== 'room') {
+      operations.push(execute);
+      return;
+    }
+    const bounds = evaluateRoomBounds(childCtx, op, floor);
+    envelope = extendFloorEnvelope(envelope, bounds);
+    operations.push(() => emitRoom(childCtx, op, bounds, floor, envelope));
+  });
+  return operations;
+};
 
 const handleFloorOp = (
   ctx: StructureOpContext,
@@ -34,27 +68,34 @@ const handleFloorOp = (
   state.floorNames.add(op.name);
   const jetty = transformJetty(op.jetty, frame);
   const meta: StructureFloorMeta = { name: op.name, y, height, ...(jetty ? { jetty } : {}) };
-  registerFloorJetty(meta, op.ops, op.jetty, (v) => ctx.evalVec2(v));
   state.floors.push(meta);
   const prev = state.currentFloor;
   state.currentFloor = meta;
-  for (const child of op.ops) ctx.evalChild(child);
+  if (jetty) {
+    for (const execute of planFloorJetty(ctx, op.ops, meta)) execute();
+  } else {
+    for (const child of op.ops) ctx.evalChild(child);
+  }
   state.currentFloor = prev;
 };
 
-const handleRoomOp = (ctx: StructureOpContext, op: Extract<StructureOp, { op: 'room' }>): void => {
-  const { state, ownerPath, frame } = ctx;
-  const floor = state.currentFloor;
+const handleRoomOp = (ctx: StructureOpContext, op: RoomOp): void => {
+  const floor = ctx.state.currentFloor;
   if (!floor) {
     return ctx.fail('structure.room-no-floor', `Room "${op.name}" must be inside a floor`);
   }
-  const [rawX, rawZ] = ctx.evalVec2(op.from);
-  const [rawW, rawD] = ctx.evalVec2(op.size);
-  if (rawW < 3 || rawD < 3) {
-    return ctx.fail('structure.invalid-room', `Room "${op.name}" size >= 3x3`);
-  }
-  const exp = expandRoomInFloor(floor, rawX, rawZ, rawW, rawD);
-  const bounds = transformRoomBounds(exp.rx, exp.rz, exp.rw, exp.rd, floor.y, floor.height, frame);
+  emitRoom(ctx, op, evaluateRoomBounds(ctx, op, floor), floor, null);
+};
+
+const emitRoom = (
+  ctx: StructureOpContext,
+  op: RoomOp,
+  footprint: RoomBounds,
+  floor: StructureFloorMeta,
+  envelope: FloorRoomEnvelope | null,
+): void => {
+  const { state, ownerPath, frame } = ctx;
+  const { bounds, edges } = expandRoomForJetty(footprint, envelope, floor.jetty);
   const meta = emitRoomShell(
     {
       name: op.name,
@@ -75,7 +116,7 @@ const handleRoomOp = (ctx: StructureOpContext, op: Extract<StructureOp, { op: 'r
     (k, o, p) => ctx.resolvePalette(k, p, o),
     (c, m) => ctx.fail(c, m),
   );
-  emitRoomJetty(state, ownerPath, op, bounds, exp.edges, frame);
+  if (Object.keys(edges).length > 0) emitRoomJetty(state, ownerPath, op, bounds, edges);
   state.rooms.set(op.name, meta);
   state.stats.roomCount += 1;
   if (op.interior)

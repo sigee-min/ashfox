@@ -1,11 +1,9 @@
 import type {
   BlockRotation,
   CardinalFacing,
-  IntVec2,
   IntVec3,
   StructureOp,
 } from '../../../project/structure/contract';
-import type { StructureFloorMeta } from '../contract';
 import {
   applyFrame,
   applyWeatheringRules,
@@ -16,14 +14,7 @@ import {
 } from '../weather/weathering';
 import { buildSocketMeta, putVoxel, resolvePaletteEntry } from './jigsaw';
 import { isInsideAnyRoom } from '../gridQuery';
-import {
-  canPlaceRoofCell,
-  collectFloorEnvelope,
-  emitJettyApronAndCorbels,
-  expandRoomForJetty,
-  recordRoofMaxY,
-  type FloorRoomEnvelope,
-} from './massing';
+import { canPlaceRoofCell, emitJettyApronAndCorbels, recordRoofMaxY } from './massing';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { mirrorBlockState, rotateBlockState } from '../../../project/structure/state';
 
@@ -176,36 +167,7 @@ export const runWeatherAndSocketOp = (
   return false;
 };
 
-interface FloorJettyState {
-  readonly envelope: FloorRoomEnvelope | null;
-  readonly localJetty: Readonly<Partial<Record<CardinalFacing, number>>> | undefined;
-}
-
-const floorJettyMap = new WeakMap<StructureFloorMeta, FloorJettyState>();
 const roofHeightMap = new WeakMap<EvalState, Int16Array>();
-
-export const registerFloorJetty = (
-  meta: StructureFloorMeta,
-  ops: readonly StructureOp[],
-  localJetty: Readonly<Partial<Record<CardinalFacing, number>>> | undefined,
-  evalV2: (vec: readonly [string | number, string | number]) => IntVec2,
-): void => {
-  floorJettyMap.set(meta, {
-    envelope: localJetty ? collectFloorEnvelope(ops, evalV2) : null,
-    localJetty,
-  });
-};
-
-export const expandRoomInFloor = (
-  floor: StructureFloorMeta,
-  rx: number,
-  rz: number,
-  rw: number,
-  rd: number,
-) => {
-  const info = floorJettyMap.get(floor);
-  return expandRoomForJetty(rx, rz, rw, rd, info?.envelope ?? null, info?.localJetty);
-};
 
 export const emitRoomJetty = (
   state: EvalState,
@@ -213,17 +175,14 @@ export const emitRoomJetty = (
   op: Extract<StructureOp, { op: 'room' }>,
   bounds: { readonly from: IntVec3; readonly to: IntVec3 },
   edges: Readonly<Partial<Record<CardinalFacing, number>>>,
-  frame: FrameTransform,
 ): void => {
-  const worldEdges = transformJetty(edges, frame);
-  if (!worldEdges) return;
   const [w, h, d] = state.size;
   emitJettyApronAndCorbels({
     ownerPath,
     shape: op.shape,
     from: bounds.from,
     to: bounds.to,
-    edges: worldEdges,
+    edges,
     beamKey: op.frame ?? op.floor ?? op.wall,
     isEmpty: (x, y, z) =>
       x >= 0 &&
