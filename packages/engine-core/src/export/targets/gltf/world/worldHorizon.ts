@@ -16,6 +16,7 @@ import { applyHorizonMountainTones } from './worldHorizonTone';
 import { appendOuterHorizonRings } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
 import { buildTowerProxyMesh, compileTowerProxy, type TowerProxyGltf } from './worldTowerProxy';
+import { worldWindowNight } from './worldWindowLod';
 import { buildWaterMaterialSlots, compileWaterPrimitive } from './worldWaterLook';
 
 const OCEAN_SKIRT_OUTER_M = 4200;
@@ -382,7 +383,9 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const waterPrim = water ? compileWaterPrimitive(writer, mesh.water, 1) : null;
   const proxyMesh = buildTowerProxyMesh(product);
   const proxySlot = water ? 2 : 1;
-  const proxy = proxyMesh ? compileTowerProxy(writer, proxyMesh, proxySlot, proxySlot) : null;
+  const proxy = proxyMesh
+    ? compileTowerProxy(writer, proxyMesh, proxySlot, proxySlot, worldWindowNight(product))
+    : null;
   const bin = writer.toUint8Array();
   const compressed = compressGltfWithMeshoptSync(
     quantizeGltfDocument({

@@ -116,6 +116,7 @@ const testShowcaseStreetwall = (): WorldProduct => {
     );
   }
   const wall = wallOf(product);
+  assert.equal(wall.regime, 'modern_urban', 'streetwall renders modern mullions and glow');
   assert.equal(wall.placements.length, plan.lots.length, 'one tower per planned lot');
   assert.ok(
     wall.placements.every((p) => p.stack && p.stackFrame),

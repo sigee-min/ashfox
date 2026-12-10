@@ -129,6 +129,7 @@ const compileStreetwall = (
     at,
     radius: section.length / 2 + section.totalWidth,
     safeZone: 0,
+    regime: 'modern_urban',
     padElevation: placements[0]?.padElevation ?? sampleBoulevardGradeY(section.gradeProfile, 0),
     placements,
   };

@@ -27,6 +27,25 @@ const WINDOW_TONE_EMISSIVE: Readonly<Record<WorldWindowTone, readonly [number, n
   unlit: [0, 0, 0],
 };
 
+/** Night weight of the authored default stage; the runtime worldLights stage re-schedules it. */
+export const worldWindowNight = (product: WorldProduct): number => {
+  const stage = product.worldState?.defaultStage;
+  if (stage === 'night') return 1;
+  return stage === 'golden_hour' ? 0.45 : 0;
+};
+
+/**
+ * Emissive window response baked at `night` plus the unscaled `ashfoxWindowGlow` the runtime
+ * worldLights stage scheduler rescales; the single owner of window glow night scaling.
+ */
+export const scheduledWindowGlow = (
+  glow: readonly [number, number, number],
+  night: number,
+): Pick<GltfMaterial, 'emissiveFactor' | 'extras'> => ({
+  emissiveFactor: [glow[0] * night, glow[1] * night, glow[2] * night],
+  extras: { ashfoxWindowGlow: [...glow] },
+});
+
 /** Window response is independently scheduled by the Three world lighting controller. */
 export const buildWorldWindowMaterial = (
   near: boolean,
@@ -51,16 +70,12 @@ export const buildWorldWindowMaterial = (
       roughnessFactor: near ? 0.22 : 0.31,
     },
     ...(near ? { alphaMode: 'BLEND', doubleSided: true } : {}),
-    emissiveFactor: isUnlit
-      ? [0, 0, 0]
-      : [
-          emissive[0] * strength * night,
-          emissive[1] * strength * night,
-          emissive[2] * strength * night,
-        ],
     ...(isUnlit
-      ? {}
-      : { extras: { ashfoxWindowGlow: emissive.map((channel) => channel * strength) } }),
+      ? { emissiveFactor: [0, 0, 0] }
+      : scheduledWindowGlow(
+          [emissive[0] * strength, emissive[1] * strength, emissive[2] * strength],
+          night,
+        )),
   };
 };
 

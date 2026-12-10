@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
+import { placementBounds } from '../../src/compiler/world/footprint';
+import { stampHorizonVolumeSkylines } from '../../src/export/targets/gltf/world/worldArchBlocks';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+} from '../../src/export/targets/gltf/world/worldColumns';
 import type { WorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { worldLodDistances } from '../../src/export/targets/gltf/world/worldLodRing';
@@ -8,6 +15,7 @@ import {
   buildTowerProxyMesh,
   type TowerProxyMesh,
 } from '../../src/export/targets/gltf/world/worldTowerProxy';
+import { worldWindowNight } from '../../src/export/targets/gltf/world/worldWindowLod';
 import { waitForMeshoptEncoder } from '../../src/index';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
@@ -50,6 +58,8 @@ const glbJson = (glb: Uint8Array) => {
     materials: {
       name: string;
       emissiveTexture?: unknown;
+      emissiveFactor?: number[];
+      extras?: { ashfoxWindowGlow?: number[] };
       extensions?: { KHR_materials_unlit?: unknown };
     }[];
   };
@@ -127,6 +137,14 @@ const testSingleDraw = (product: WorldProduct, mesh: TowerProxyMesh): void => {
   assert.equal(used.length, 1, 'exactly 1 material');
   assert.equal(used[0]!.name, 'world_tower_proxy');
   assert.ok(used[0]!.emissiveTexture, 'emissive window-band tint');
+  const glow = used[0]!.extras?.ashfoxWindowGlow;
+  assert.ok(glow && glow.length === 3 && glow.some((c) => c > 0), 'stage-scheduled window glow');
+  const night = worldWindowNight(product);
+  assert.deepEqual(
+    used[0]!.emissiveFactor,
+    glow.map((c) => c * night),
+    'baked tint follows the default stage night weight',
+  );
   assert.ok(
     !used[0]!.extensions?.KHR_materials_unlit,
     'lit by the shared aerial chain, no custom fog',
@@ -151,6 +169,82 @@ const testFarFieldVisibility = (product: WorldProduct, mesh: TowerProxyMesh): vo
   }
   assert.ok(near > 0, 'proxies inside the LOD ring range are absent');
   assert.ok(far > 0, 'proxies beyond the LOD ring range are present');
+};
+
+type V3 = readonly [number, number, number];
+
+const vertex = (buf: readonly number[], i: number): V3 => [
+  buf[i * 3]!,
+  buf[i * 3 + 1]!,
+  buf[i * 3 + 2]!,
+];
+
+const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** Counter-clockwise from outside: geometric face normal agrees with the outward normal. */
+const testOutwardWinding = (mesh: TowerProxyMesh): void => {
+  for (let t = 0; t < mesh.indices.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => vertex(mesh.positions, mesh.indices[t + k]!));
+    const u: V3 = [b![0] - a![0], b![1] - a![1], b![2] - a![2]];
+    const v: V3 = [c![0] - a![0], c![1] - a![1], c![2] - a![2]];
+    const face: V3 = [
+      u[1] * v[2] - u[2] * v[1],
+      u[2] * v[0] - u[0] * v[2],
+      u[0] * v[1] - u[1] * v[0],
+    ];
+    const outward = vertex(mesh.normals, mesh.indices[t]!);
+    assert.ok(dot(face, outward) > 0, `proxy triangle ${t / 3} winds counter-clockwise outward`);
+  }
+};
+
+/** Window bands are horizontal: V follows height only, U spans the face horizontally. */
+const testBandUvs = (mesh: TowerProxyMesh): void => {
+  for (let q = 0; q < mesh.positions.length / 3; q += 4) {
+    if (mesh.normals[q * 3 + 1] !== 0) continue;
+    for (let i = q; i < q + 4; i += 1) {
+      for (let j = i + 1; j < q + 4; j += 1) {
+        const [pi, pj] = [vertex(mesh.positions, i), vertex(mesh.positions, j)];
+        const sameY = pi[1] === pj[1];
+        const sameXz = pi[0] === pj[0] && pi[2] === pj[2];
+        assert.equal(
+          mesh.uvs[i * 2 + 1] === mesh.uvs[j * 2 + 1],
+          sameY,
+          `quad ${q / 4} V by height`,
+        );
+        assert.equal(mesh.uvs[i * 2] === mesh.uvs[j * 2], sameXz, `quad ${q / 4} U by span`);
+      }
+    }
+  }
+};
+
+/** Horizon skyline stone columns paint `product`'s tower chunk; returns whether any voxel changed. */
+const skylineStampChanges = (product: WorldProduct, tower: { minX: number; minZ: number }) => {
+  const hf = product.heightfield;
+  const origin = -hf.size / 2;
+  const snap = (v: number) => origin + Math.floor((v - origin) / hf.chunkSize) * hf.chunkSize;
+  const [ox, oz, step] = [snap(tower.minX), snap(tower.minZ), 16];
+  const n = hf.chunkSize / step;
+  const scratch = ensureChunkColumnScratch(null, (n + 2) ** 2);
+  fillChunkColumnScratch(product, ox, oz, step, n, scratch);
+  const vol = buildChunkVoxelVolume(product, scratch, ox, oz, n, step, 1, { minY: 0, maxY: 480 });
+  const before = vol.layers.slice();
+  stampHorizonVolumeSkylines(vol, product);
+  return !before.every((layer, i) => vol.layers[i] === layer);
+};
+
+/** Stacked towers read only through the proxy: no coarse stone skyline columns underneath it. */
+const testNoTowerSkylines = (product: WorldProduct): void => {
+  const host = product.settlements.flatMap((s) => s.placements).find((p) => p.stack)!;
+  const box = placementBounds(host);
+  assert.equal(skylineStampChanges(product, box), false, 'towers stamp no horizon skyline');
+  const plain: WorldProduct = {
+    ...product,
+    settlements: product.settlements.map((s) => ({
+      ...s,
+      placements: s.placements.map(({ stack: _s, stackFrame: _f, ...rest }) => rest),
+    })),
+  };
+  assert.equal(skylineStampChanges(plain, box), true, 'unstacked placements keep skylines');
 };
 
 /** The horizon budget is terrain + water, plus one draw only when the world has tower proxies. */
@@ -185,6 +279,9 @@ const run = async (): Promise<void> => {
   const mesh = buildTowerProxyMesh(product)!;
   testSingleDraw(product, mesh);
   testFarFieldVisibility(product, mesh);
+  testOutwardWinding(mesh);
+  testBandUvs(mesh);
+  testNoTowerSkylines(product);
   console.log('tower proxy tests ok');
 };
 

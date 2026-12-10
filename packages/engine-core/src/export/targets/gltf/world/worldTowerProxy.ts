@@ -6,6 +6,7 @@ import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe
 import type { GltfMaterial } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
+import { scheduledWindowGlow } from './worldWindowLod';
 
 /** Upper bound on far-field tower proxies per world; past it the export fails loudly. */
 const MAX_TOWER_PROXIES = 2048;
@@ -17,6 +18,8 @@ const SETBACK_INSET = 0.16;
 const CHUNK_INSET_M = 0.05;
 /** Emissive band texture rows: one lit window row per floor band, spandrel rows unlit. */
 const BAND_ROWS = 4;
+/** Unscaled far-field window-band glow; night scaling is owned by `scheduledWindowGlow`. */
+const PROXY_WINDOW_GLOW: readonly [number, number, number] = [0.55, 0.47, 0.32];
 
 interface TowerProxy {
   readonly minX: number;
@@ -92,15 +95,19 @@ interface Buffers {
 
 type V3 = readonly [number, number, number];
 
+/**
+ * Corners arrive `[a@y0, a@y1, b@y1, b@y0]` and counter-clockwise seen from outside, so the
+ * single-sided material keeps every exterior face; V follows height only (the window bands).
+ */
 const pushQuad = (dst: Buffers, corners: readonly V3[], n: V3, v0: number, v1: number) => {
   const base = dst.positions.length / 3;
-  const uv = [0, v0, 1, v0, 1, v1, 0, v1];
+  const uv = [0, v0, 0, v1, 1, v1, 1, v0];
   corners.forEach((c, i) => {
     dst.positions.push(c[0], c[1], c[2]);
     dst.normals.push(n[0], n[1], n[2]);
     dst.uvs.push(uv[i * 2]!, uv[i * 2 + 1]!);
   });
-  dst.indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 };
 
 type BoxBounds = readonly [number, number, number, number];
@@ -212,6 +219,7 @@ export const compileTowerProxy = (
   mesh: TowerProxyMesh,
   materialIndex: number,
   textureIndex: number,
+  night: number,
 ): TowerProxyGltf => ({
   prim: compileGltfPrimitive(
     writer,
@@ -231,6 +239,6 @@ export const compileTowerProxy = (
       roughnessFactor: 0.55,
     },
     emissiveTexture: { index: textureIndex },
-    emissiveFactor: [0.55, 0.47, 0.32],
+    ...scheduledWindowGlow(PROXY_WINDOW_GLOW, night),
   },
 });
