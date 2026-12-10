@@ -6,6 +6,7 @@ import {
   evaluateAssetQuality,
   type ModelPropBundle,
 } from '../../src';
+import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
 import {
   WORLD_PROP_CATALOG,
   type WorldPropAsset,
@@ -75,11 +76,19 @@ const heightCeilingM = (name: WorldPropAsset): number | undefined => {
 };
 
 const assertCatalogFit = (name: WorldPropAsset, bundle: ModelPropBundle): void => {
-  const [sx, sy, sz] = bundle.bounds.size;
+  const [minX, minY, minZ] = bundle.bounds.min;
+  const [maxX, , maxZ] = bundle.bounds.max;
+  const [, sy] = bundle.bounds.size;
   const [halfAcross, halfDeep] = WORLD_PROP_CATALOG[name].half;
-  assert.equal(bundle.bounds.min[1], 0, `${name}: expected grounded minY === 0`);
-  assert.ok(sx <= halfAcross * 2 + EPS, `${name}: width ${sx}m exceeds ${halfAcross * 2}m`);
-  assert.ok(sz <= halfDeep * 2 + EPS, `${name}: depth ${sz}m exceeds ${halfDeep * 2}m`);
+  assert.equal(minY, 0, `${name}: expected grounded minY === 0`);
+  assert.ok(
+    minX >= -halfAcross - EPS && maxX <= halfAcross + EPS,
+    `${name}: X [${minX}, ${maxX}]m exceeds [-${halfAcross}, +${halfAcross}]m`,
+  );
+  assert.ok(
+    minZ >= -halfDeep - EPS && maxZ <= halfDeep + EPS,
+    `${name}: Z [${minZ}, ${maxZ}]m exceeds [-${halfDeep}, +${halfDeep}]m`,
+  );
   const exact = EXACT_HEIGHT_M[name];
   if (exact !== undefined) {
     assert.ok(Math.abs(sy - exact) < EPS, `${name}: height ${sy}m != ${exact}m`);
@@ -87,6 +96,54 @@ const assertCatalogFit = (name: WorldPropAsset, bundle: ModelPropBundle): void =
   const ceiling = heightCeilingM(name);
   if (ceiling !== undefined) {
     assert.ok(sy <= ceiling + EPS, `${name}: height ${sy}m exceeds ${ceiling}m`);
+  }
+};
+
+const emissiveBounds = (
+  geom: ModelPropBundle['solid'],
+): {
+  readonly min: readonly [number, number, number];
+  readonly max: readonly [number, number, number];
+} => {
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < geom.positions.length; i += 3) {
+    for (let axis = 0; axis < 3; axis += 1) {
+      const v = geom.positions[i + axis]!;
+      min[axis] = Math.min(min[axis]!, v);
+      max[axis] = Math.max(max[axis]!, v);
+    }
+  }
+  return { min, max };
+};
+
+const assertLampAnchorFit = (name: WorldPropAsset, bundle: ModelPropBundle): void => {
+  if (name !== 'village_lantern' && name !== 'modern_streetlight') return;
+  const profile = resolveUrbanNightLightProfile(
+    name,
+    WORLD_PROP_CATALOG[name].kind,
+    [0, 0, 0],
+    name,
+  );
+  assert.ok(profile, `${name}: expected night light profile`);
+  assert.ok(bundle.emissive, `${name}: expected emissive geometry`);
+  const { min, max } = emissiveBounds(bundle.emissive);
+  const anchorZ = -profile.reachM;
+  assert.ok(min[0] <= EPS && max[0] >= -EPS, `${name}: emissive X [${min[0]}, ${max[0]}] misses 0`);
+  assert.ok(
+    min[2] <= anchorZ + EPS && max[2] >= anchorZ - EPS,
+    `${name}: emissive Z [${min[2]}, ${max[2]}] misses anchor ${anchorZ}m`,
+  );
+  if (name === 'village_lantern') {
+    assert.ok(
+      min[1] <= profile.yOffset + EPS && max[1] >= profile.yOffset - EPS,
+      `${name}: emissive Y [${min[1]}, ${max[1]}] misses yOffset ${profile.yOffset}m`,
+    );
+  } else {
+    assert.ok(
+      min[1] >= profile.yOffset - EPS && min[1] <= profile.yOffset + 0.1,
+      `${name}: lens minY ${min[1]}m must sit just above yOffset ${profile.yOffset}m`,
+    );
   }
 };
 
@@ -119,6 +176,7 @@ for (const name of PROPS) {
   const bundle = compileModelToPropBundle(product.model);
   assertValidPropGeometry(`${name}.solid`, bundle.solid);
   assertCatalogFit(name, bundle);
+  assertLampAnchorFit(name, bundle);
   const budget = HERO_PROPS.has(name) ? HERO_VERTEX_BUDGET : STANDARD_VERTEX_BUDGET;
   assert.ok(vertexCount(bundle) <= budget, `${name}: ${vertexCount(bundle)} verts > ${budget}`);
   if (LIT_SET.has(name)) {

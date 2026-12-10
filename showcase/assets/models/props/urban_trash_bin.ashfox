@@ -44,7 +44,7 @@ model urban_trash_bin {
         cylinder body { origin = (0u, 1.5u, 0u); radius = 4.4u; radius_top = 4.8u; height = 11u; sides = 8; axis = y; surface = skin.body; }
         cylinder band { origin = (0u, 9u, 0u); radius = 4.85u; radius_top = 4.85u; height = 1.2u; sides = 8; axis = y; surface = skin.band; }
         cylinder lid { origin = (0u, 12.5u, 0u); radius = 5u; radius_top = 3u; height = 2.5u; sides = 8; axis = y; surface = skin.lid; }
-        cube slot { origin = (-2.5u, 11u, -5.2u); size = (5u, 1u, 1u); surface = skin.slot; }
+        cube slot { origin = (-2.5u, 11u, -5u); size = (5u, 1u, 1u); surface = skin.slot; }
       }
     }
   }

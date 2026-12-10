@@ -10,7 +10,6 @@ model village_lantern {
     chart cap box { coverage = opaque; }
     chart finial box { coverage = opaque; }
     chart arm box { coverage = opaque; }
-    chart pan box { coverage = opaque; }
     chart hood box { coverage = opaque; }
     material = opaque;
   }
@@ -34,7 +33,6 @@ model village_lantern {
       chart cap box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern gradient { to = bronze; axis = y; space = model; soft = 0.35; } pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart finial box { fill = bronze; roughness = 0.40; metallic = 0.55; grain = brushed; pattern gradient { to = iron; axis = y; space = model; soft = 0.35; } pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart arm box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern gradient { to = bronze; axis = y; space = model; soft = 0.35; } pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart pan box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern gradient { to = bronze; axis = y; space = model; soft = 0.35; } pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart hood box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern gradient { to = bronze; axis = y; space = model; soft = 0.35; } pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       tone painterly;
     }
@@ -51,10 +49,9 @@ model village_lantern {
         cube post { origin = (-1.5u, 4u, -1.5u); size = (3u, 50u, 3u); surface = skin.post; }
         cube cap { origin = (-2u, 53.6u, -2u); size = (4u, 2u, 4u); surface = skin.cap; }
         cylinder finial { origin = (0u, 55.6u, 0u); radius = 1u; radius_top = 0.5u; height = 2u; sides = 8; axis = y; surface = skin.finial; }
-        cube arm { origin = (-1u, 50u, -1.5u); size = (2u, 2u, 12u); surface = skin.arm; }
-        cube pan { origin = (-3u, 39u, 4u); size = (6u, 2u, 6u); surface = skin.pan; }
-        cube core { origin = (-2u, 41u, 5u); size = (4u, 6u, 4u); surface = glow.glow; }
-        taper hood { origin = (-3.5u, 47u, 3.5u); size = (7u, 3u, 7u); top_scale = (0.4, 0.4); axis = y; surface = skin.hood; }
+        cube arm { origin = (-1u, 53u, -7.5u); size = (2u, 2u, 9u); surface = skin.arm; }
+        cube core { origin = (-2u, 46u, -8u); size = (4u, 6u, 4u); surface = glow.glow; }
+        taper hood { origin = (-3u, 52u, -9u); size = (6u, 3u, 6u); top_scale = (0.4, 0.4); axis = y; surface = skin.hood; }
       }
     }
   }

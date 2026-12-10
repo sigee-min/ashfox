@@ -42,12 +42,12 @@ model ac_outdoor_unit {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube foot_l { origin = (-7u, 0u, -4u); size = (2u, 2u, 8u); mirror_x = foot_r; surface = skin.foot; }
-        cube body { origin = (-7.5u, 2u, -4u); size = (15u, 11u, 8u); surface = skin.body; }
-        cylinder grille { origin = (-2u, 7.5u, -4.6u); radius = 4u; radius_top = 4u; height = 0.6u; sides = 8; axis = z; surface = skin.grille; }
-        cylinder hub { origin = (-2u, 7.5u, -5u); radius = 1.2u; radius_top = 1.2u; height = 0.4u; sides = 6; axis = z; surface = skin.hub; }
-        cube vent { origin = (3.5u, 3.5u, -5u); size = (3u, 8u, 1u); surface = skin.vent; }
-        cylinder pipe { origin = (7.9u, 3u, 1.4u); radius = 0.4u; radius_top = 0.4u; height = 6u; sides = 6; axis = y; surface = skin.pipe; }
+        cube foot_l { origin = (-7u, 0u, -3.5u); size = (2u, 2u, 8u); mirror_x = foot_r; surface = skin.foot; }
+        cube body { origin = (-7.5u, 2u, -3.5u); size = (15u, 11u, 8u); surface = skin.body; }
+        cylinder grille { origin = (-2u, 7.5u, -4.1u); radius = 4u; radius_top = 4u; height = 0.6u; sides = 8; axis = z; surface = skin.grille; }
+        cylinder hub { origin = (-2u, 7.5u, -4.5u); radius = 1.2u; radius_top = 1.2u; height = 0.4u; sides = 6; axis = z; surface = skin.hub; }
+        cube vent { origin = (3.5u, 3.5u, -4.5u); size = (3u, 8u, 1u); surface = skin.vent; }
+        cylinder pipe { origin = (7.5u, 3u, 1.4u); radius = 0.4u; radius_top = 0.4u; height = 6u; sides = 6; axis = y; surface = skin.pipe; }
       }
     }
   }

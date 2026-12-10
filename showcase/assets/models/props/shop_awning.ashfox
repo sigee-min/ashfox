@@ -38,10 +38,10 @@ model shop_awning {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube rail { origin = (-18u, 8u, 7u); size = (36u, 1u, 2u); surface = skin.rail; }
-        wedge canopy { origin = (-18u, 3u, -8u); size = (36u, 5u, 15u); slope = north; surface = skin.canopy; }
-        cube valance { origin = (-18u, 0u, -8.5u); size = (36u, 3u, 1u); surface = skin.valance; }
-        cylinder arm_l { origin = (-16.6u, 2.6u, -8u); radius = 0.4u; radius_top = 0.4u; height = 15u; sides = 6; axis = z; mirror_x = arm_r; surface = skin.arm; }
+        cube rail { origin = (-18u, 8u, 6.75u); size = (36u, 1u, 2u); surface = skin.rail; }
+        wedge canopy { origin = (-18u, 3u, -8.25u); size = (36u, 5u, 15u); slope = north; surface = skin.canopy; }
+        cube valance { origin = (-18u, 0u, -8.75u); size = (36u, 3u, 1u); surface = skin.valance; }
+        cylinder arm_l { origin = (-16.6u, 2.6u, -8.25u); radius = 0.4u; radius_top = 0.4u; height = 15u; sides = 6; axis = z; mirror_x = arm_r; surface = skin.arm; }
       }
     }
   }

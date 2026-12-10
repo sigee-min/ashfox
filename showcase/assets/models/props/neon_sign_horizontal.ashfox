@@ -59,16 +59,16 @@ model neon_sign_horizontal {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube board { origin = (-14u, 1u, 1u); size = (28u, 10u, 2u); surface = skin.board; }
-        cube rail_top { origin = (-14.5u, 11u, 0.5u); size = (29u, 1u, 3u); surface = skin.rail; }
-        cube rail_low { origin = (-14.5u, 0u, 0.5u); size = (29u, 1u, 3u); surface = skin.rail; }
-        cube mount_l { origin = (-10u, 4u, 3u); size = (2u, 4u, 3u); mirror_x = mount_r; surface = skin.mount; }
-        cube outline_top { origin = (-12u, 8u, 0u); size = (24u, 1u, 1u); surface = glow.outline; }
-        cube outline_low { origin = (-12u, 3u, 0u); size = (24u, 1u, 1u); surface = glow.outline; }
-        cube stroke_a { origin = (-9u, 4u, 0u); size = (1u, 4u, 1u); surface = glow.stroke; }
-        cube stroke_b { origin = (-4u, 4u, 0u); size = (1u, 4u, 1u); surface = glow.stroke; }
-        cube stroke_c { origin = (1u, 4u, 0u); size = (1u, 4u, 1u); surface = glow.stroke; }
-        cube stroke_d { origin = (6u, 4u, 0u); size = (1u, 4u, 1u); surface = glow.stroke; }
+        cube board { origin = (-14u, 1u, -2u); size = (28u, 10u, 2u); surface = skin.board; }
+        cube rail_top { origin = (-14.5u, 11u, -2.5u); size = (29u, 1u, 3u); surface = skin.rail; }
+        cube rail_low { origin = (-14.5u, 0u, -2.5u); size = (29u, 1u, 3u); surface = skin.rail; }
+        cube mount_l { origin = (-10u, 4u, 0u); size = (2u, 4u, 3u); mirror_x = mount_r; surface = skin.mount; }
+        cube outline_top { origin = (-12u, 8u, -3u); size = (24u, 1u, 1u); surface = glow.outline; }
+        cube outline_low { origin = (-12u, 3u, -3u); size = (24u, 1u, 1u); surface = glow.outline; }
+        cube stroke_a { origin = (-9u, 4u, -3u); size = (1u, 4u, 1u); surface = glow.stroke; }
+        cube stroke_b { origin = (-4u, 4u, -3u); size = (1u, 4u, 1u); surface = glow.stroke; }
+        cube stroke_c { origin = (1u, 4u, -3u); size = (1u, 4u, 1u); surface = glow.stroke; }
+        cube stroke_d { origin = (6u, 4u, -3u); size = (1u, 4u, 1u); surface = glow.stroke; }
       }
     }
   }

@@ -69,12 +69,12 @@ model traffic_signal {
       bone root {
         cylinder footing { origin = (0u, 0u, 0u); radius = 4u; radius_top = 3u; height = 3u; sides = 8; axis = y; surface = skin.footing; }
         cylinder pole { origin = (0u, 3u, 0u); radius = 1.6u; radius_top = 1.3u; height = 61u; sides = 8; axis = y; surface = skin.pole; }
-        cube arm { origin = (-1u, 56u, -1u); size = (2u, 2u, 23u); surface = skin.arm; }
-        cube housing { origin = (-3u, 40u, 18u); size = (6u, 16u, 4u); surface = skin.housing; }
+        cube arm { origin = (-1u, 56u, -12.5u); size = (2u, 2u, 14u); surface = skin.arm; }
+        cube housing { origin = (-3u, 40u, -12.5u); size = (6u, 16u, 4u); surface = skin.housing; }
         cube button { origin = (-1.5u, 14u, -3.4u); size = (3u, 4u, 2u); surface = skin.button; }
-        cube lens_stop { origin = (-2u, 51u, 17.4u); size = (4u, 4u, 1u); surface = glow.stop; }
-        cube lens_caution { origin = (-2u, 46u, 17.4u); size = (4u, 4u, 1u); surface = glow.caution; }
-        cube lens_go { origin = (-2u, 41u, 17.4u); size = (4u, 4u, 1u); surface = glow.go; }
+        cube lens_stop { origin = (-2u, 51u, -13.1u); size = (4u, 4u, 1u); surface = glow.stop; }
+        cube lens_caution { origin = (-2u, 46u, -13.1u); size = (4u, 4u, 1u); surface = glow.caution; }
+        cube lens_go { origin = (-2u, 41u, -13.1u); size = (4u, 4u, 1u); surface = glow.go; }
       }
     }
   }
