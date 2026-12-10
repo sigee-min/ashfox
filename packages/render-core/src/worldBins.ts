@@ -1,27 +1,29 @@
+import {
+  decodeWorldHeightBin,
+  type WorldHeightField,
+  type WorldManifestWire,
+} from '@ashfox/engine-core/exports/worldSdk';
 import { resolveRelUrl } from '../../../library/sdk/three/v185/helpers';
 
-export const requireWorldManifestSize = (size: unknown): number => {
-  if (typeof size === 'number' && Number.isFinite(size) && size > 0) return size;
-  throw new Error('World manifest is missing a positive numeric size');
-};
-
+/** Fetches and decodes every chunk `.height.bin` through the canonical little-endian wire decoder. */
 export const loadWorldHeightBins = async (
-  chunks: readonly { readonly cx: number; readonly cz: number }[],
+  manifest: Pick<WorldManifestWire, 'chunks' | 'heightBin'>,
   manifestUrl: string,
   signal?: AbortSignal,
-): Promise<Map<string, Uint16Array>> => {
-  const heightBins = new Map<string, Uint16Array>();
+): Promise<Map<string, WorldHeightField>> => {
+  const heightBins = new Map<string, WorldHeightField>();
   await Promise.all(
-    chunks.map(async (chunk) => {
+    manifest.chunks.map(async (chunk) => {
       const url = resolveRelUrl(`chunks/c_${chunk.cx}_${chunk.cz}.height.bin`, manifestUrl);
+      let bytes: Uint8Array | undefined;
       try {
         const res = await fetch(url, { signal });
-        if (res.ok) {
-          heightBins.set(`${chunk.cx}_${chunk.cz}`, new Uint16Array(await res.arrayBuffer()));
-        }
+        if (res.ok) bytes = new Uint8Array(await res.arrayBuffer());
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') throw err;
       }
+      if (bytes)
+        heightBins.set(`${chunk.cx}_${chunk.cz}`, decodeWorldHeightBin(bytes, manifest.heightBin));
     }),
   );
   return heightBins;

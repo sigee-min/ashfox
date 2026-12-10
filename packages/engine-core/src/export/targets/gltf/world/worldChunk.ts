@@ -36,6 +36,11 @@ import {
   worldLod0ColumnGrid,
 } from './worldColumns';
 import { worldLodDistances } from './worldLodRing';
+import {
+  WORLD_HEIGHT_BIN_LAYOUT,
+  WORLD_MANIFEST_SCHEMA_VERSION,
+  type WorldHeightBinFormat,
+} from './worldManifest';
 import { computeWorldPlayableBounds, resolveWorldCameraSpawn } from './worldQaCam';
 
 export interface WorldChunkMeta {
@@ -63,25 +68,11 @@ export interface WorldChunkMeta {
   readonly boxColliders?: readonly WorldBoxCollider[];
 }
 
-/**
- * Decode contract of every chunk `.height.bin`, written to the manifest as `heightBin`: one
- * little-endian u16 per LOD0 voxel column (`samplesPerAxis^2`, row-major, z outer), sampled at
- * column centres `origin + (i + 0.5) * spacing`, holding the rendered column top
- * `decodeMin + v / 65535 * (decodeMax - decodeMin)`.
- */
-interface WorldHeightBinFormat {
-  readonly layout: 'column_top_u16';
-  readonly samplesPerAxis: number;
-  readonly spacing: number;
-  readonly decodeMin: number;
-  readonly decodeMax: number;
-}
-
 const worldHeightBinFormat = (hf: WorldProduct['heightfield']): WorldHeightBinFormat => {
   const { n, step } = worldLod0ColumnGrid(hf);
   const decodeMin = Math.floor(hf.heightMin);
   return {
-    layout: 'column_top_u16',
+    layout: WORLD_HEIGHT_BIN_LAYOUT,
     samplesPerAxis: n,
     spacing: step,
     decodeMin,
@@ -231,7 +222,7 @@ const manifestNetworkFields = (product: WorldProduct) => ({
   ),
 });
 
-/** Serializes the deterministic `schemaVersion: 2` `.world.json` world manifest. */
+/** Serializes the deterministic `.world.json` world manifest (wire schema in `worldManifest.ts`). */
 export const buildWorldManifestJson = (
   product: WorldProduct,
   chunkMetas: readonly WorldChunkMeta[],
@@ -243,7 +234,7 @@ export const buildWorldManifestJson = (
   const playableBounds = computeWorldPlayableBounds(product, chunkMetas);
   const cameraSpawn = resolveWorldCameraSpawn(product);
   return canonicalJsonString({
-    schemaVersion: 2,
+    schemaVersion: WORLD_MANIFEST_SCHEMA_VERSION,
     id: product.id,
     streaming: product.source.terrain.streaming,
     edge: product.source.terrain.edge,

@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import { generateRuntimeSdk } from '../../src';
+import { compileWorld } from '../../src/compiler/world';
+import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import {
+  WORLD_CHUNK_WIRE,
+  WORLD_HEIGHT_BIN_WIRE,
+  WORLD_MANIFEST_WIRE,
+  decodeWorldHeightBin,
+  readWorldManifest,
+  type WorldHeightBinFormat,
+} from '../../src/export/targets/gltf/world/worldManifest';
+import { parseWorldSource } from '../../src/project/world';
+
+// #300 A4: one fail-closed `.world.json` wire schema shared by the exporter, render-core, the
+// site build and every engine SDK, plus the explicit little-endian `.height.bin` decoder.
+const SOURCE = `ashfox 1
+world wire_vale {
+  terrain {
+    size = 128u;
+    chunk_size = 64u;
+    streaming = true;
+    sea_level = 0;
+    ocean_floor = -16;
+    seed = 7;
+  }
+  region central {
+    landform = basin;
+    at = (0, 0);
+    radius = 60;
+    elevation = 40;
+    climate = temperate;
+    blend = 12;
+  }
+}`;
+
+const bundle = buildWorldGltfBundle(compileWorld(parseWorldSource(SOURCE, 'wire.ashfox')));
+const exported = JSON.parse(bundle.manifestJson) as Record<string, unknown>;
+
+type Doc = Record<string, unknown>;
+const clone = (): Doc => structuredClone(exported);
+const withField = (key: string, value: unknown): Doc => ({ ...clone(), [key]: value });
+const without = (key: string): Doc => {
+  const doc = clone();
+  delete doc[key];
+  return doc;
+};
+const withBin = (patch: Doc, drop?: string): Doc => {
+  const heightBin: Doc = { ...(exported.heightBin as Doc), ...patch };
+  if (drop) delete heightBin[drop];
+  return withField('heightBin', heightBin);
+};
+const rejects = (doc: unknown, pattern: RegExp, label: string): void => {
+  assert.throws(() => readWorldManifest(doc), pattern, label);
+};
+
+const testExportRoundtrip = (): void => {
+  const manifest = readWorldManifest(exported);
+  assert.equal(manifest.schemaVersion, 2);
+  assert.equal(manifest.chunkSize * manifest.chunksPerAxis, manifest.size);
+  assert.equal(manifest.chunks.length, manifest.chunksPerAxis ** 2);
+  const fmt = manifest.heightBin;
+  for (const chunk of bundle.chunks) {
+    const field = decodeWorldHeightBin(chunk.heightBinBytes, fmt);
+    assert.equal(field.heights.length, fmt.samplesPerAxis ** 2);
+    assert.equal(field.spacing, fmt.spacing);
+    for (const h of field.heights) {
+      assert.ok(h >= fmt.decodeMin - 1e-3 && h <= fmt.decodeMax + 1e-3, `height ${h} in range`);
+    }
+  }
+  const keys = Object.keys(exported);
+  assert.deepEqual(
+    keys.filter((key) => !Object.hasOwn(WORLD_MANIFEST_WIRE, key)),
+    [],
+    'every exported top-level field is declared by the wire schema',
+  );
+};
+
+const testEnvelopeRejections = (): void => {
+  rejects(null, /manifest must be an object/, 'null');
+  rejects([exported], /manifest must be an object/, 'array');
+  rejects(withField('schemaVersion', 1), /manifest\.schemaVersion is not a valid const/, 'v1');
+  rejects(withField('schemaVersion', '2'), /schemaVersion/, 'string version');
+  rejects(without('schemaVersion'), /missing required field 'schemaVersion'/, 'no version');
+  rejects(withField('id', ''), /manifest\.id is not a valid text/, 'empty id');
+  rejects(withField('legacyGrid', 4), /unknown field 'legacyGrid'/, 'unknown top-level key');
+  rejects(withField('textureFiles', ['a.png', 3]), /textureFiles is not a valid texts/, 'texts');
+  rejects(withField('worldState', []), /worldState is not a valid record/, 'section kind');
+};
+
+const testGridRejections = (): void => {
+  for (const key of ['size', 'chunkSize', 'chunksPerAxis', 'seaLevel', 'heightMin', 'chunks']) {
+    rejects(without(key), new RegExp(`missing required field '${key}'`), `missing ${key}`);
+  }
+  rejects(withField('chunksPerAxis', 0), /chunksPerAxis is not a valid count/, 'zero axis');
+  rejects(withField('chunksPerAxis', 1.5), /chunksPerAxis is not a valid count/, 'fractional');
+  rejects(withField('chunkSize', -64), /chunkSize is not a valid positive/, 'negative chunk');
+  rejects(withField('size', Number.NaN), /size is not a valid positive/, 'NaN size');
+  rejects(withField('chunksPerAxis', 4), /does not equal size/, 'grid mismatch');
+  rejects(withField('heightMax', -1e6), /heightMax is below heightMin/, 'inverted heights');
+};
+
+const testHeightBinRejections = (): void => {
+  rejects(without('heightBin'), /missing required field 'heightBin'/, 'no heightBin');
+  rejects(withField('heightBin', 'u16'), /heightBin is not a valid record/, 'heightBin kind');
+  rejects(withBin({ layout: 'column_top_f32' }), /heightBin\.layout is not a valid const/, 'f32');
+  rejects(withBin({ endian: 'big' }), /heightBin has unknown field 'endian'/, 'unknown bin key');
+  for (const key of Object.keys(WORLD_HEIGHT_BIN_WIRE)) {
+    rejects(withBin({}, key), new RegExp(`heightBin is missing required field '${key}'`), key);
+  }
+  rejects(withBin({ spacing: 0 }), /heightBin\.spacing is not a valid positive/, 'spacing');
+  rejects(withBin({ decodeMax: -1e6 }), /decodeMax must exceed decodeMin/, 'decode span');
+};
+
+const testChunkRejections = (): void => {
+  const chunks = exported.chunks as Doc[];
+  rejects(withField('chunks', [...chunks, chunks[0]]), /duplicates chunk \(0, 0\)/, 'duplicate');
+  rejects(withField('chunks', [{ ...chunks[0], cx: 2 }]), /outside the grid/, 'out of grid');
+  rejects(withField('chunks', [{ ...chunks[0], cz: -1 }]), /chunks\[0\]\.cz/, 'negative cz');
+  rejects(withField('chunks', [{ cz: 0 }]), /chunks\[0\] is missing required field 'cx'/, 'cx');
+  rejects(withField('chunks', [7]), /chunks\[0\] must be an object/, 'chunk kind');
+};
+
+const testHeightBinDecoding = (): void => {
+  const fmt: WorldHeightBinFormat = {
+    layout: 'column_top_u16',
+    samplesPerAxis: 1,
+    spacing: 2,
+    decodeMin: 0,
+    decodeMax: 65535,
+  };
+  // 0x0102 little-endian is 258; a native or big-endian read would yield 513.
+  const field = decodeWorldHeightBin(new Uint8Array([0x02, 0x01]), fmt);
+  assert.ok(field.heights instanceof Float32Array);
+  assert.equal(field.heights[0], 258);
+  const offset = new Uint8Array([0xff, 0x02, 0x01]).subarray(1);
+  assert.equal(decodeWorldHeightBin(offset, fmt).heights[0], 258, 'honours byteOffset');
+  assert.throws(() => decodeWorldHeightBin(new Uint8Array(3), fmt), /holds 3 bytes, expected 2/);
+  assert.throws(() => decodeWorldHeightBin(new Uint8Array(0), fmt), /expected 2/);
+};
+
+const wireKeys = (): readonly string[] => [
+  ...Object.keys(WORLD_MANIFEST_WIRE),
+  ...Object.keys(WORLD_HEIGHT_BIN_WIRE),
+  ...Object.keys(WORLD_CHUNK_WIRE),
+];
+
+const testSdkProjections = (): void => {
+  const three = generateRuntimeSdk('three')[0]!.content;
+  assert.match(three, /export const readWorldManifest = /);
+  assert.match(three, /export const decodeWorldHeightBin = /);
+  assert.match(three, /readWorldManifest\(rawManifest\)/, 'Three loadWorld validates first');
+  assert.doesNotMatch(three, /decodeAshfoxHeightField|AshfoxWorldHeightBinFormat/);
+  const godot = generateRuntimeSdk('godot').find((f) => f.fileName === 'ashfox_runtime.gd')!;
+  const unity = generateRuntimeSdk('unity').find((f) => f.fileName === 'AshfoxRuntime.cs')!;
+  assert.match(godot.content, /class AshfoxWorldWire:/);
+  assert.match(godot.content, /AshfoxWorldWire\.manifest_error\(data\)/);
+  assert.match(godot.content, /const MANIFEST := \{"schemaVersion":\["const",true,2\]/);
+  assert.match(godot.content, /const HEIGHT_BIN := \{"layout":\["const",true,"column_top_u16"\]/);
+  assert.match(unity.content, /public static class AshfoxWorldWire/);
+  assert.match(unity.content, /AshfoxWorldWire\.ManifestError\(worldJson\)/);
+  assert.match(unity.content, /\("schemaVersion", "const", true, 2d\)/);
+  for (const content of [godot.content, unity.content]) {
+    assert.doesNotMatch(content, /@ashfox:world-wire|@ashfox:wire-(start|end)/, 'markers consumed');
+    assert.doesNotMatch(content, /get\("chunkSize", 64\.0\)|get\("size", 256\.0\)/, 'no guesses');
+    for (const key of wireKeys()) assert.ok(content.includes(`"${key}"`), `projects ${key}`);
+  }
+};
+
+testExportRoundtrip();
+testEnvelopeRejections();
+testGridRejections();
+testHeightBinRejections();
+testChunkRejections();
+testHeightBinDecoding();
+testSdkProjections();

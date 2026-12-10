@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
+import { readWorldManifest } from '../../spec/worldManifest';
 import { resolveRelUrl } from './helpers';
 import {
   ASHFOX_REFL_DETAIL_LAYER,
@@ -162,7 +163,7 @@ function createWorldHandle(
     }
     registerWaterPostEntries(scene, waterMeshes, activeWaterMats);
     const heightBins = (root.userData as { heightBins?: AshfoxWaterHeightBins }).heightBins;
-    planarWater.refreshMeshes(waterMeshes, manifest.seaLevel ?? 0, heightBins);
+    planarWater.refreshMeshes(waterMeshes, manifest.seaLevel, heightBins);
   };
   bindChunkWaterMeshes(horizon, waterMeshes, null, adoptExportedConfig);
   syncWaterBinding();
@@ -501,13 +502,16 @@ export function createWorldLoader(
         }
       }
     }
-    let worldManifest = worldOpts?.manifest;
-    if (!worldManifest) {
+    let rawManifest: unknown = worldOpts?.manifest;
+    if (!rawManifest) {
       if (!worldUrl || !fetchFn) throw new Error('Missing fetchFn or worldManifest to load world');
       const res = await fetchFn(worldUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      worldManifest = (await res.json()) as AshfoxWorldManifest;
+      rawManifest = await res.json();
     }
+    // Sections beyond the wire envelope are typed by the SDK view, not re-validated here.
+    const worldManifest = readWorldManifest(rawManifest) as AshfoxWorldManifest;
+    if (!worldManifest.horizonFile) throw new Error('World manifest has no horizonFile');
     const horizonUrl = resolveRelUrl(worldManifest.horizonFile, worldUrl);
     const horizonTpl = await templates.acquire(horizonUrl);
     let canopyTpl: AshfoxTemplate | undefined;

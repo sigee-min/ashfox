@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { createChunkRetryBackoff } from '../../../../packages/render-core/src/chunkBackoff';
 import { disposeGlbTree } from '../../../../packages/render-core/src/glbLoad';
 import { loadWorldFromManifestUrl } from '../../../../packages/render-core/src/worldLoader';
+import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 interface ChunkStreamerHandle {
   readonly viewRadius: number;
@@ -67,9 +68,11 @@ const testBackoffUnit = (): void => {
 
 const testWorldLoaderBackoff = async (): Promise<void> => {
   const manifest = {
+    ...WORLD_WIRE_FIXTURE,
     id: 'backoff_world',
     size: 128,
     chunkSize: 64,
+    chunksPerAxis: 2,
     chunks: [
       { cx: 0, cz: 0 },
       { cx: 1, cz: 0 },
@@ -85,7 +88,9 @@ const testWorldLoaderBackoff = async (): Promise<void> => {
   globalThis.fetch = async (url) =>
     String(url).endsWith('.world.json')
       ? new Response(JSON.stringify(manifest))
-      : new Response(new Uint8Array());
+      : String(url).endsWith('.height.bin')
+        ? new Response(null, { status: 404 })
+        : new Response(new Uint8Array());
 
   try {
     const farCamera = new THREE.PerspectiveCamera();

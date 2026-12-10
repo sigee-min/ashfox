@@ -5,8 +5,6 @@ import { isWorldWaterMesh } from './worldFlora';
 import type {
   AshfoxWorldChunkMeta,
   AshfoxWorldEncounterRoll,
-  AshfoxWorldHeightBinFormat,
-  AshfoxWorldHeightFieldData,
   AshfoxWorldManifest,
   AshfoxWorldNavGraph,
   AshfoxWorldPathResult,
@@ -74,7 +72,7 @@ function classifyHorizonMesh(
 
 export function bindHorizonTiles(
   horizon: THREE.Object3D,
-  manifest: AshfoxWorldManifest,
+  manifest: Pick<AshfoxWorldManifest, 'size' | 'chunkSize'>,
 ): { refresh(loaded: ReadonlySet<string>): void; dispose(): void } {
   const entries: HorizonTileEntry[] = [];
   horizon.updateMatrixWorld(true);
@@ -130,21 +128,6 @@ export function buildChunkLodGroup(root: THREE.Object3D): THREE.LOD | undefined 
   });
   host.add(lod);
   return lod;
-}
-
-export function decodeAshfoxHeightField(
-  bytes: Uint8Array | undefined,
-  fmt: AshfoxWorldHeightBinFormat,
-): AshfoxWorldHeightFieldData | undefined {
-  const count = fmt.samplesPerAxis * fmt.samplesPerAxis;
-  if (!bytes || bytes.byteLength < count * 2) return undefined;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const heights = new Float32Array(count);
-  const span = fmt.decodeMax - fmt.decodeMin;
-  for (let i = 0; i < count; i += 1) {
-    heights[i] = fmt.decodeMin + (view.getUint16(i * 2, true) / 65535) * span;
-  }
-  return { samplesPerAxis: fmt.samplesPerAxis, spacing: fmt.spacing, heights };
 }
 
 export function updateChunkLodByBounds(

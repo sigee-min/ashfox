@@ -217,6 +217,7 @@ namespace Ashfox.Runtime
     [Serializable] public sealed class AshfoxWorldBoxCollider { public float[] min = Array.Empty<float>(); public float[] max = Array.Empty<float>(); public string kind = ""; }
     [Serializable] public sealed class AshfoxWorldHeightBinFormat { public string layout = "column_top_u16"; public int samplesPerAxis; public float spacing = 1f; public float decodeMin; public float decodeMax; }
     // @ashfox:world-batch
+    // @ashfox:world-wire
     [Serializable] public sealed class AshfoxWorldChunkMeta { public int cx; public int cz; public float[] boundsMin = Array.Empty<float>(); public float[] boundsMax = Array.Empty<float>(); public float heightMin; public float heightMax; public float[] lodDistances = Array.Empty<float>(); public int navRes; public string[] zoneIds = Array.Empty<string>(); public int landmarkCount; public string subBinPath = ""; public int subSpanCount; public AshfoxWorldBoxCollider[] boxColliders = Array.Empty<AshfoxWorldBoxCollider>(); }
     [Serializable] public sealed class AshfoxWorldPlacement { public string settlement = ""; public string structure = ""; public string alias = ""; public float[] position = Array.Empty<float>(); public float facingDeg; }
     [Serializable] public sealed class AshfoxWorldSettlement { public string name = ""; public AshfoxWorldPlacement[] placements = Array.Empty<AshfoxWorldPlacement>(); }
@@ -236,7 +237,7 @@ namespace Ashfox.Runtime
     {
         public int schemaVersion = 2; public string id = ""; public bool streaming; public float size; public float chunkSize; public int chunksPerAxis;
         public AshfoxWorldPlayableBounds playableBounds = new AshfoxWorldPlayableBounds(); public AshfoxWorldCameraSpawn cameraSpawn = new AshfoxWorldCameraSpawn();
-        public float heightMin; public float heightMax; public string horizonFile = "world_horizon.glb"; public string canopyFile = ""; public AshfoxWorldHeightBinFormat heightBin = new AshfoxWorldHeightBinFormat();
+        public float heightMin; public float heightMax; public string horizonFile = ""; public string canopyFile = ""; public AshfoxWorldHeightBinFormat heightBin = new AshfoxWorldHeightBinFormat();
         public AshfoxWorldState worldState = new AshfoxWorldState(); public AshfoxWorldNavGraph navGraph = new AshfoxWorldNavGraph();
         public AshfoxWorldCave[] caves = Array.Empty<AshfoxWorldCave>();
         public AshfoxWorldSettlement[] settlements = Array.Empty<AshfoxWorldSettlement>();
@@ -2039,8 +2040,9 @@ namespace Ashfox.Runtime
         public AshfoxWorldHandle LoadWorldFromJson(string worldJson, string baseDir = "")
         {
             if (_disposed) return null;
+            string wireError = AshfoxWorldWire.ManifestError(worldJson);
+            if (wireError != null) throw new FormatException("World manifest: " + wireError);
             var manifest = JsonUtility.FromJson<AshfoxWorldManifest>(worldJson);
-            if (manifest == null) return null;
             IndexWorldSpawnPoints(worldJson, manifest);
             AshfoxWorldHandle handle = null;
             handle = new AshfoxWorldHandle(manifest, baseDir, transform, () => _worlds.Remove(handle));

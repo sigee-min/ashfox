@@ -13,22 +13,14 @@ import {
   buildUnitySkyHlslDefines,
   buildUnityWaterHlslDefines,
 } from './tuning';
+import { buildUnityWorldWire } from './worldWire';
+import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
 
 const unityFile = (fileName: string, content: string): GeneratedSdkFile =>
   Object.freeze({ target: 'unity', fileName, content });
 
 const injectMarker = (source: string, marker: string, insertion: string): string =>
   source.replace(marker, insertion);
-
-const extractBatchSection = (source: string): string => {
-  const start = source.indexOf('// @ashfox:batch-start');
-  const end = source.indexOf('// @ashfox:batch-end');
-  if (start < 0 || end < 0 || end <= start) {
-    throw new Error('Missing batch section markers in AshfoxWorldBatch.cs.');
-  }
-  const firstNl = source.indexOf('\n', start);
-  return source.slice(firstNl + 1, end).trimEnd();
-};
 
 const applyNamespaceAndBanner = (source: string, ns: string, banner: string): string => {
   const renamed =
@@ -74,18 +66,28 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),
   });
   const shaders = emitUnityShaders(major);
-  const worldBatch = extractBatchSection(readSdkLibraryFile('unity', major, 'AshfoxWorldBatch.cs'));
+  const worldBatch = extractMarkedSection(
+    readSdkLibraryFile('unity', major, 'AshfoxWorldBatch.cs'),
+    '// @ashfox:batch-start',
+    '// @ashfox:batch-end',
+    'batch in AshfoxWorldBatch.cs',
+  );
   const runtimeRaw = readSdkLibraryFile('unity', major, 'AshfoxRuntime.cs');
   const runtimeCs =
     applyNamespaceAndBanner(
-      injectMarker(
+      injectRequiredMarker(
         injectMarker(
-          runtimeRaw,
-          '    // @ashfox:tuning-types',
-          buildUnityRuntimeTuningBlock(shaders.crowdShader, shaders.terrainArrayShader),
+          injectMarker(
+            runtimeRaw,
+            '    // @ashfox:tuning-types',
+            buildUnityRuntimeTuningBlock(shaders.crowdShader, shaders.terrainArrayShader),
+          ),
+          '    // @ashfox:world-batch',
+          worldBatch,
         ),
-        '    // @ashfox:world-batch',
-        worldBatch,
+        '    // @ashfox:world-wire',
+        buildUnityWorldWire(major),
+        'AshfoxRuntime.cs',
       ),
       ns,
       manifestNote,

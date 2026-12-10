@@ -5,7 +5,7 @@ import {
   type SdkMajor,
   type SdkTargetStrategy,
 } from '../contract';
-import { readSdkLibraryFile } from '../library';
+import { readSdkLibraryFile, readSdkSpecFile } from '../library';
 import { emitThreeHookSchemas } from './hookSchemas';
 import { buildThreeTuningSection } from './tuning';
 
@@ -18,6 +18,9 @@ const THREE_HEADER = [
   `import * as MeshoptModule from '${THREE_MOD}/examples/jsm/libs/meshopt_decoder.module.js';`,
   `import { CSM } from '${THREE_MOD}/examples/jsm/csm/CSM.js';`,
 ].join('\n');
+
+/** Host-neutral spec modules inlined verbatim ahead of the Three.js runtime modules. */
+const THREE_SPEC_MODULES: readonly string[] = ['worldManifest.ts'];
 
 const THREE_MODULE_ORDER: readonly string[] = [
   'types.ts',
@@ -138,9 +141,12 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
       )} as const;\n`
     : '';
   const tuningBlock = buildThreeTuningSection(readSdkLibraryFile('three', major, 'tuning.ts'));
-  const bodyModules = THREE_MODULE_ORDER.map((file) =>
-    stripImportsAndInlineShaders(readSdkLibraryFile('three', major, file), major),
-  );
+  const bodyModules = [
+    ...THREE_SPEC_MODULES.map((file) => stripImportsAndInlineShaders(readSdkSpecFile(file), major)),
+    ...THREE_MODULE_ORDER.map((file) =>
+      stripImportsAndInlineShaders(readSdkLibraryFile('three', major, file), major),
+    ),
+  ];
   const runtimeReservedTypes = collectTsDeclaredTypes([THREE_HEADER, tuningBlock, ...bodyModules]);
   const hookSchemaSection = emitThreeHookSchemas(
     options?.hookSchemas ?? [],

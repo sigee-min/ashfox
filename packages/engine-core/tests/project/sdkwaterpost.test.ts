@@ -17,6 +17,7 @@ import {
   injectAshfoxTerrainArrayShader,
   resolveAshfoxTerrainArray,
 } from '../../../../library/sdk/three/v185/worldWaterPom';
+import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 const createMockBlitGl = (blitCalls: { mask: number; filter: number }[]) => ({
   READ_FRAMEBUFFER_BINDING: 0x8caa,
@@ -233,21 +234,25 @@ const runGridTests = (): void => {
 
 const runMultiChunkDedupTest = async (): Promise<void> => {
   const prevFetch = globalThis.fetch;
-  globalThis.fetch = async () =>
-    new Response(
-      JSON.stringify({
-        id: 'mc',
-        size: 128,
-        chunkSize: 64,
-        chunks: [
-          { cx: 0, cz: 0 },
-          { cx: 1, cz: 0 },
-          { cx: 0, cz: 1 },
-          { cx: 1, cz: 1 },
-        ],
-      }),
-      { status: 200 },
-    );
+  globalThis.fetch = async (url) =>
+    String(url).endsWith('.world.json')
+      ? new Response(
+          JSON.stringify({
+            ...WORLD_WIRE_FIXTURE,
+            id: 'mc',
+            size: 128,
+            chunkSize: 64,
+            chunksPerAxis: 2,
+            chunks: [
+              { cx: 0, cz: 0 },
+              { cx: 1, cz: 0 },
+              { cx: 0, cz: 1 },
+              { cx: 1, cz: 1 },
+            ],
+          }),
+          { status: 200 },
+        )
+      : new Response(null, { status: 404 });
   const disposedTexs: THREE.Texture[] = [];
   const disposedMats: THREE.Material[] = [];
   const closedBitmaps: THREE.Texture[] = [];

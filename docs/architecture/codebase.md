@@ -267,6 +267,9 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   audited in `audit/world/`, animated by the standalone Three.js module `library/sdk/three/v185/worldLife.ts` (not yet in the generated SDK bundle), exported across `export/targets/gltf/world/` (`worldGltf.ts`, `worldChunk.ts`, `worldMesh.ts`, `worldBuffer.ts`,
   `worldColumns.ts`, `worldPyramid.ts`, `worldLodRing.ts`, `worldSurfaceTable.ts`, `worldRisers.ts`, `worldWater.ts`, `worldScatter.ts`, `worldAtlas.ts`, `worldCanopy.ts`, `worldQa.ts`,
   `worldQaCam.ts`; 3D world capture runs on real WebGL in `packages/render-core/src/worldRender.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).
+  The `.world.json` wire schema, fail-closed `readWorldManifest` validator and little-endian `decodeWorldHeightBin` live in
+  `library/sdk/spec/worldManifest.ts`. Engine-core re-exports them from `export/targets/gltf/world/worldManifest.ts` and `exports/worldSdk`, the Three.js SDK inlines the module, and
+  the Godot and Unity generators (`sdk/{godot,unity}/worldWire.ts`) project its rule tables into `AshfoxWorldWire`. Render-core, the site build and every SDK loader validate through it.
 - **Hooks**: parsed and validated in `hooks/` (`schema`, `anchor`, `volume`, `cue`,
   `meta`, `zone`), checked workspace-wide by `modularityGuard`, and emitted into
   `.d.ts`, `.cs`, and `.gd` bindings via `hooks/bindings/`.

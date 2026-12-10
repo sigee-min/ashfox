@@ -254,6 +254,8 @@ export const buildLeaseBundle = async (tempDir) => {
           applyStudioEnvironment,
           resetStudioEnvironmentCache,
         } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
+        export { readWorldManifest } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/spec/worldManifest.ts'))};
+        export { WORLD_WIRE_FIXTURE } from ${JSON.stringify(path.join(repoRoot, 'packages/engine-core/tests/project/worldwirefix.ts'))};
         import ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer.js'))};
       `,
       resolveDir: repoRoot,
@@ -311,4 +313,40 @@ export const makeMinimalGlb = (withMesh = false) => {
     bin.copy(out, off + 8);
   }
   return out;
+};
+
+export const makeWorldManifestResponse = (
+  readWorldManifest,
+  fixture,
+  id,
+  chunksPerAxis,
+  chunks,
+  extra = {},
+) =>
+  new Response(
+    JSON.stringify(
+      readWorldManifest({
+        ...fixture,
+        id,
+        size: chunksPerAxis * 64,
+        chunkSize: 64,
+        chunksPerAxis,
+        chunks,
+        ...extra,
+      }),
+    ),
+    { status: 200 },
+  );
+
+export const makeHeightBinResponse = (fixture) =>
+  new Response(new Uint8Array(fixture.heightBin.samplesPerAxis ** 2 * 2), { status: 200 });
+
+export const withMockFetch = async (fn, run) => {
+  const prev = globalThis.fetch;
+  globalThis.fetch = fn;
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = prev;
+  }
 };

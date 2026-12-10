@@ -12,6 +12,14 @@ import {
 import { WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../settings';
 
 export { WORLD_GRADE_SHADER_SPEC } from '../sdk/three/tuning';
+export {
+  WORLD_MANIFEST_SCHEMA_VERSION,
+  decodeWorldHeightBin,
+  readWorldManifest,
+  type WorldHeightBinFormat,
+  type WorldHeightField,
+  type WorldManifestWire,
+} from '../export/targets/gltf/world/worldManifest';
 
 export {
   ASHFOX_REFL_DETAIL_LAYER,

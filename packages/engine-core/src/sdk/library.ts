@@ -30,3 +30,13 @@ export const readSdkLibraryFile = <T extends SdkTarget>(
   }
   return source;
 };
+
+/** Reads a host-neutral `library/sdk/spec/` module that generators project into every engine SDK. */
+export const readSdkSpecFile = (relativePath: string): string => {
+  const key = `spec/${relativePath.replace(/^\/+/, '')}`;
+  const source = readEmbeddedSdkLibrary()[key];
+  if (typeof source !== 'string') {
+    throw new Error(`Missing SDK spec file "${key}" in ASHFOX_SDK_LIBRARY.`);
+  }
+  return source;
+};

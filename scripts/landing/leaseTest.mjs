@@ -23,6 +23,8 @@ export const runViewerLeaseTests = async () => {
       createStudioIbl,
       applyStudioEnvironment,
       resetStudioEnvironmentCache,
+      readWorldManifest,
+      WORLD_WIRE_FIXTURE,
     } = mod;
     const pmremMetrics = globalThis.__ashfoxLeaseTestMetrics;
 
@@ -140,12 +142,29 @@ export const runViewerLeaseTests = async () => {
     globalThis.fetch = async (url) => {
       const s = String(url);
       if (s.endsWith('test.world.json')) {
-        return new Response(JSON.stringify({ id: 'test', size: 64, chunks: [{ cx: 0, cz: 0 }] }), {
-          status: 200,
-        });
+        return new Response(
+          JSON.stringify(
+            readWorldManifest({
+              ...WORLD_WIRE_FIXTURE,
+              id: 'test',
+              size: 64,
+              chunkSize: 64,
+              chunksPerAxis: 1,
+              chunks: [{ cx: 0, cz: 0 }],
+            }),
+          ),
+          {
+            status: 200,
+          },
+        );
       }
       if (s.endsWith('fox.glb')) return new Response(makeMinimalGlb(true), { status: 200 });
       if (s.endsWith('.glb')) return new Response(makeMinimalGlb(false), { status: 200 });
+      if (s.endsWith('.height.bin')) {
+        return new Response(new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2), {
+          status: 200,
+        });
+      }
       return new Response(new Uint8Array(0), { status: 200 });
     };
     const studioHost = makeFakeElement('div', metrics);
