@@ -1,11 +1,11 @@
+import * as crypto from 'node:crypto';
 import * as http from 'node:http';
 
 export type LoopbackHeaders = Readonly<Record<string, string>>;
-type LoopbackCorsMode = 'loopback' | 'opaque';
 
 interface LoopbackServerOptions {
   readonly requestedPort?: number;
-  readonly corsMode?: LoopbackCorsMode;
+  readonly requireCapability?: boolean;
   readonly onRequest: (
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -23,6 +23,7 @@ interface LoopbackServerHandle {
 
 const LOOPBACK_HOSTNAMES: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const LOOPBACK_ORIGIN_RE = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/;
+const CAPABILITY_BYTES = 24;
 
 const isOwnHost = (host: string | undefined, port: number): boolean => {
   if (!host) return false;
@@ -32,12 +33,42 @@ const isOwnHost = (host: string | undefined, port: number): boolean => {
   );
 };
 
+const parseRequestUrl = (rawUrl: string | undefined): URL | null => {
+  try {
+    const parsed = new URL(rawUrl ?? '/', 'http://127.0.0.1');
+    return parsed.origin === 'http://127.0.0.1' ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const tokensMatch = (candidate: string, expected: string): boolean => {
+  const left = Buffer.from(candidate, 'utf8');
+  const right = Buffer.from(expected, 'utf8');
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+};
+
+const stripCapabilityPrefix = (url: URL, token: string): URL | null => {
+  const sep = url.pathname.indexOf('/', 1);
+  if (sep <= 1 || !tokensMatch(url.pathname.slice(1, sep), token)) return null;
+  const stripped = new URL(url.href);
+  stripped.pathname = url.pathname.slice(sep);
+  return stripped;
+};
+
 const corsHeadersFor = (
   origin: string | undefined,
-  mode: LoopbackCorsMode,
+  hasValidCapability: boolean,
 ): LoopbackHeaders | null => {
-  if (origin === undefined) return mode === 'opaque' ? { 'access-control-allow-origin': '*' } : {};
-  if (mode === 'opaque' && origin === 'null') return { 'access-control-allow-origin': '*' };
+  if (origin === undefined) return {};
+  if (origin === 'null') {
+    if (!hasValidCapability) return null;
+    return {
+      'access-control-allow-origin': 'null',
+      'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+      vary: 'Origin',
+    };
+  }
   if (!LOOPBACK_ORIGIN_RE.test(origin)) return null;
   return {
     'access-control-allow-origin': origin,
@@ -45,6 +76,11 @@ const corsHeadersFor = (
     'access-control-allow-headers': 'Content-Type',
     vary: 'Origin',
   };
+};
+
+const sendForbidden = (res: http.ServerResponse): void => {
+  res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+  res.end('Forbidden');
 };
 
 const bindLoopbackServer = (server: http.Server, requestedPort: number): Promise<number> =>
@@ -63,20 +99,33 @@ const bindLoopbackServer = (server: http.Server, requestedPort: number): Promise
   });
 
 /**
- * Starts a loopback-only HTTP server with DNS-rebinding Host validation and CORS guarding.
+ * Starts a loopback-only HTTP server with DNS-rebinding Host validation, optional per-session
+ * capability path guarding, and CORS enforcement.
  */
 export const startLoopbackServer = async ({
   requestedPort = 0,
-  corsMode = 'loopback',
+  requireCapability = false,
   onRequest,
   onBeforeClose,
 }: LoopbackServerOptions): Promise<LoopbackServerHandle> => {
   let boundPort = requestedPort;
+  const capabilityToken = requireCapability
+    ? crypto.randomBytes(CAPABILITY_BYTES).toString('hex')
+    : undefined;
   const server = http.createServer((req, res) => {
-    const cors = corsHeadersFor(req.headers.origin, corsMode);
-    if (!isOwnHost(req.headers.host, boundPort) || cors === null) {
-      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end('Forbidden');
+    const reqUrl = parseRequestUrl(req.url);
+    if (!isOwnHost(req.headers.host, boundPort) || reqUrl === null) {
+      sendForbidden(res);
+      return;
+    }
+    const authorizedUrl = capabilityToken ? stripCapabilityPrefix(reqUrl, capabilityToken) : reqUrl;
+    if (authorizedUrl === null) {
+      sendForbidden(res);
+      return;
+    }
+    const cors = corsHeadersFor(req.headers.origin, capabilityToken !== undefined);
+    if (cors === null) {
+      sendForbidden(res);
       return;
     }
     if (req.method === 'OPTIONS') {
@@ -84,13 +133,15 @@ export const startLoopbackServer = async ({
       res.end();
       return;
     }
-    const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
-    onRequest(req, res, reqUrl, cors);
+    onRequest(req, res, authorizedUrl, cors);
   });
   boundPort = await bindLoopbackServer(server, requestedPort);
+  const baseUrl = capabilityToken
+    ? `http://127.0.0.1:${boundPort}/${capabilityToken}`
+    : `http://127.0.0.1:${boundPort}`;
   return {
     port: boundPort,
-    baseUrl: `http://127.0.0.1:${boundPort}`,
+    baseUrl,
     close: async () => {
       onBeforeClose?.();
       server.closeAllConnections?.();

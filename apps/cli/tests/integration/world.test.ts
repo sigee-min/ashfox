@@ -155,8 +155,21 @@ const verifyWorldServerStructures = async (worldPath: string): Promise<void> => 
   );
   try {
     assert.ok(server.structures.tavern, 'expected settlement structure URL for tavern');
+    const manifestUrl = new URL(server.manifestUrl);
+    const unauthOrigin = `${manifestUrl.protocol}//${manifestUrl.host}`;
+    const unauthNull = await fetch(`${unauthOrigin}/${prepared.product.bundle.manifestPath}`, {
+      headers: { origin: 'null' },
+    });
+    assert.equal(unauthNull.status, 403);
+    assert.equal(unauthNull.headers.get('access-control-allow-origin'), null);
+
+    const viewerManifest = await fetch(server.manifestUrl, { headers: { origin: 'null' } });
+    assert.equal(viewerManifest.status, 200);
+    assert.equal(viewerManifest.headers.get('access-control-allow-origin'), 'null');
+
     const res = await fetch(server.structures.tavern);
     assert.equal(res.status, 200);
+    assert.equal(res.headers.get('access-control-allow-origin'), null);
     const glb = Buffer.from(await res.arrayBuffer());
     assert.equal(glb.toString('utf8', 0, 4), 'glTF');
   } finally {
