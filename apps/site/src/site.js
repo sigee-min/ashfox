@@ -14,21 +14,33 @@ for (const target of document.querySelectorAll('[data-current-year]')) {
   target.textContent = currentYear;
 }
 
-const copyText = async (text) => {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
+const copyWithTextarea = (text) => {
+  if (typeof document.execCommand !== 'function') return false;
   const fallback = document.createElement('textarea');
   fallback.value = text;
   fallback.setAttribute('readonly', '');
   fallback.style.position = 'fixed';
   fallback.style.opacity = '0';
-  document.body.append(fallback);
-  fallback.select();
-  const copied = document.execCommand('copy');
-  fallback.remove();
-  if (!copied) throw new Error('Clipboard unavailable.');
+  try {
+    document.body.append(fallback);
+    fallback.select();
+    return document.execCommand('copy');
+  } finally {
+    fallback.remove();
+  }
+};
+
+// The shell owns the clipboard transport for both its controls and the separately bundled Studio.
+window.ashfoxCopyText = async (text) => {
+  try {
+    if (typeof navigator.clipboard?.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    return copyWithTextarea(text);
+  } catch {
+    return false;
+  }
 };
 
 const agentInstructionButtons = [
@@ -86,10 +98,8 @@ for (const button of agentInstructionButtons) {
     window.clearTimeout(agentInstructionResetTimer);
     setAgentInstructionState('copying');
     try {
-      await copyText(instruction);
-      setAgentInstructionState('success');
-    } catch {
-      setAgentInstructionState('error');
+      const copied = await window.ashfoxCopyText(instruction);
+      setAgentInstructionState(copied ? 'success' : 'error');
     } finally {
       for (const instructionButton of agentInstructionButtons) {
         instructionButton.disabled = false;
@@ -114,12 +124,10 @@ for (const block of document.querySelectorAll('.doc-article pre')) {
   button.textContent = labels?.copyLabel ?? 'Copy';
   button.setAttribute('aria-label', labels?.copyCodeLabel ?? 'Copy code');
   button.addEventListener('click', async () => {
-    try {
-      await copyText(code.textContent ?? '');
-      button.textContent = labels?.copiedLabel ?? siteCopy.copied;
-    } catch {
-      button.textContent = labels?.copyFailedLabel ?? 'Copy failed';
-    }
+    const copied = await window.ashfoxCopyText(code.textContent ?? '');
+    button.textContent = copied
+      ? (labels?.copiedLabel ?? siteCopy.copied)
+      : (labels?.copyFailedLabel ?? 'Copy failed');
     window.setTimeout(() => {
       button.textContent = labels?.copyLabel ?? 'Copy';
     }, 1_200);

@@ -98,53 +98,30 @@ export const syncUrl = (state, { push = false } = {}) => {
   else window.history.replaceState(null, '', next);
 };
 
-const copyText = async (text) => {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const el = document.createElement('textarea');
-  el.value = text;
-  el.setAttribute('readonly', '');
-  el.style.position = 'fixed';
-  el.style.opacity = '0';
-  document.body.append(el);
-  el.select();
-  const ok = document.execCommand('copy');
-  el.remove();
-  if (!ok) throw new Error('Clipboard unavailable');
-};
+// The current attempt owns feedback and its timer; a render reset retires both.
+const copyAttempts = new WeakMap();
 
-const flashButtonLabel = (btn, label, fallback) => {
+export const resetCopyButton = (btn, label) => {
   if (!btn) return;
-  const original = fallback || btn.dataset.defaultLabel || btn.textContent;
-  btn.dataset.defaultLabel = original;
+  const timer = copyAttempts.get(btn)?.timer;
+  if (timer !== undefined) window.clearTimeout(timer);
+  copyAttempts.delete(btn);
   btn.textContent = label;
-  window.clearTimeout(Number(btn.dataset.flashTimer || 0));
-  const timer = window.setTimeout(() => {
-    btn.textContent = original;
-  }, 1400);
-  btn.dataset.flashTimer = String(timer);
+  btn.title = '';
 };
 
-const copyTextSafe = async (text) => {
-  try {
-    await copyText(text);
-    return true;
-  } catch (err) {
-    console.warn('Clipboard copy failed:', err);
-    return false;
+export const copyAndFlash = async (btn, text, copy, fallbackLabel) => {
+  resetCopyButton(btn, fallbackLabel);
+  const attempt = {};
+  copyAttempts.set(btn, attempt);
+  const copied = await window.ashfoxCopyText(text);
+  if (copyAttempts.get(btn) !== attempt) return copied;
+  btn.textContent = copied ? copy.copied : copy.retry;
+  btn.title = copied ? '' : copy.copyFailed;
+  if (copied) {
+    attempt.timer = window.setTimeout(() => {
+      if (copyAttempts.get(btn) === attempt) resetCopyButton(btn, fallbackLabel);
+    }, 1400);
   }
-};
-
-export const copyAndFlash = async (
-  btn,
-  text,
-  copiedLabel,
-  fallbackLabel,
-  shouldFlash = () => true,
-) => {
-  if (!(await copyTextSafe(text))) return false;
-  if (shouldFlash()) flashButtonLabel(btn, copiedLabel, fallbackLabel);
-  return true;
+  return copied;
 };
