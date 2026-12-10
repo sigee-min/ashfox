@@ -56,37 +56,44 @@ const checkWorldDataContracts = (packDir: string, sdkDir: string, manifest: any)
 };
 
 withRealPack(
-  [['worlds', 'frostspire_basin']],
-  [
-    ['structures', 'tavern'],
-    ['structures', 'blacksmith'],
-    ['structures', 'thatch_cottage'],
-    ['structures', 'timber_house'],
-    ...[
-      'norway_spruce',
-      'scots_pine',
-      'silver_birch',
-      'alpine_snag',
-      'english_oak',
-      'orchard_tree',
-    ].map((id) => ['structures', `trees/${id}`] as const),
-    ...['natural_boulder', 'deadfall', 'shrub_hedge'].map(
-      (id) => ['structures', `nature/${id}`] as const,
-    ),
-    ...['bridge_arch', 'bridge_timber', 'bridge_girder', 'bridge_ford'].map(
-      (id) => ['structures', `civil/${id}`] as const,
-    ),
-    ['models', 'wall_lantern'],
-    ['models', 'town_signpost'],
-  ],
-  [
-    {
-      kind: 'world',
-      id: 'world.frostspire_basin',
-      source: 'frostspire_basin',
-      path: 'worlds/frostspire',
-    },
-  ],
+  {
+    sources: [['worlds', 'frostspire_basin']],
+    deps: [
+      ['structures', 'tavern'],
+      ['structures', 'blacksmith'],
+      ['structures', 'thatch_cottage'],
+      ['structures', 'timber_house'],
+      ...[
+        'norway_spruce',
+        'scots_pine',
+        'silver_birch',
+        'alpine_snag',
+        'english_oak',
+        'orchard_tree',
+      ].map((id) => ['structures', `trees/${id}`] as const),
+      ...['natural_boulder', 'deadfall', 'shrub_hedge'].map(
+        (id) => ['structures', `nature/${id}`] as const,
+      ),
+      ...['bridge_arch', 'bridge_timber', 'bridge_girder', 'bridge_ford'].map(
+        (id) => ['structures', `civil/${id}`] as const,
+      ),
+      ['models', 'wall_lantern'],
+      ['models', 'town_signpost'],
+      ...['npc_merchant', 'npc_smith', 'npc_villager'].map(
+        (id) => ['models', `npc/${id}`] as const,
+      ),
+    ],
+    // The resident archetypes' shared gear, heads and motion modules.
+    modules: ['npc_gear', 'npc_heads', 'npc_motion'].map((id) => ['npc', id] as const),
+    assets: [
+      {
+        kind: 'world',
+        id: 'world.frostspire_basin',
+        source: 'frostspire_basin',
+        path: 'worlds/frostspire',
+      },
+    ],
+  },
   async (packDir, sdkDir, manifest) => {
     await checkWorldRuntime(packDir, sdkDir, manifest);
     checkWorldDataContracts(packDir, sdkDir, manifest);

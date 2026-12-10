@@ -283,6 +283,22 @@ const testNpcSidecarsFailClosed = async (): Promise<void> => {
   assert.equal(served.held(), 0, 'release is idempotent');
 };
 
+/** Browsers reject `fetch` called on any receiver but the global, as `loader.fetchFn(url)` does. */
+const testNpcSidecarFetchIsUnbound = async (): Promise<void> => {
+  const served = syntheticNpcLoader();
+  const serve = served.loader.fetchFn;
+  const receivers: unknown[] = [];
+  const hostFetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+    receivers.push(this);
+    if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+    return serve(input, init);
+  } as typeof fetch;
+  const kit = await loadWorldNpcKit(['npc_farmer'], { ...served.loader, fetchFn: hostFetch });
+  assert.deepEqual([...kit.archetypes.keys()], ['npc_farmer']);
+  assert.equal(receivers.length, 2, 'both sidecars go through the host fetch');
+  kit.release();
+};
+
 /** 24+ residents over every archetype stay one crowd draw per archetype plus the lanterns. */
 const testCrowdIsAFewDrawCalls = (): void => {
   const [loop] = LIFE.residents[0]!.loops;
@@ -376,6 +392,7 @@ const main = async (): Promise<void> => {
   testDisposeLeavesNothing();
   testResidentsFailClosed();
   await testNpcSidecarsFailClosed();
+  await testNpcSidecarFetchIsUnbound();
   testCrowdIsAFewDrawCalls();
   testNoBoxManResidue();
   testCompiledVillageMoves();

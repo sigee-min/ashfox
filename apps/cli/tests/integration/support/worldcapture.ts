@@ -214,8 +214,11 @@ export const captureWorldFrames = async (
     // The world compile builds its GLB bundle, so meshopt must be ready before it starts.
     await waitForMeshoptEncoder();
     const snapshot = sealObservation({ file });
-    const pkg = snapshot.config.packages[0]!;
-    const sourcePath = joinPackagePath(pkg.root, pkg.manifest.entries[0]!.path);
+    // A narrowed workspace keeps module-only packages too; the world is its one entry.
+    const [sourcePath, ...extra] = snapshot.config.packages.flatMap((pkg) =>
+      pkg.manifest.entries.map((entry) => joinPackagePath(pkg.root, entry.path)),
+    );
+    assert.ok(sourcePath && extra.length === 0, `expected one world entry in ${file}`);
     const structures = compileImportedStructures(workers, sourcePath, snapshot);
     structures.catch(() => undefined);
     const prepared = prepare(snapshot);

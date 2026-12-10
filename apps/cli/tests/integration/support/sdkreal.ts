@@ -10,6 +10,7 @@ import ts from 'typescript';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
+const SHOWCASE = path.join(REPO_ROOT, 'showcase');
 const repoRequire = createRequire(path.join(REPO_ROOT, 'package.json'));
 // The ESM build is the instance GLTFLoader imports; the SDK must share it.
 export const THREE = repoRequire(path.join(REPO_ROOT, 'node_modules/three/build/three.module.js'));
@@ -18,15 +19,41 @@ const { GLTFLoader } = repoRequire('three/examples/jsm/loaders/GLTFLoader.js');
 export type Source = readonly [string, string];
 export type PackAsset = { kind: string; id: string; source: string; path: string };
 
+type ShowcasePackage = {
+  name: string;
+  root: string;
+  manifest: { modules: readonly { path: string }[] };
+};
+
+/** Copies the listed `[package, module]` showcase modules under their package's real root. */
+const writeModulePackages = (wsDir: string, modules: readonly Source[]): ShowcasePackage[] => {
+  const showcase = JSON.parse(fs.readFileSync(path.join(SHOWCASE, '.ashfoxworkspace'), 'utf8'));
+  return [...new Set(modules.map(([name]) => name))].map((name) => {
+    const pkg = (showcase.packages as ShowcasePackage[]).find((p) => p.name === name);
+    assert.ok(pkg, `showcase has no package ${name}`);
+    const files = modules.filter(([n]) => n === name).map(([, mod]) => `${mod}.ashfox`);
+    const kept = pkg.manifest.modules.filter((mod) => files.includes(mod.path));
+    assert.equal(kept.length, files.length, `showcase package ${name} lacks one of ${files}`);
+    for (const mod of kept) {
+      const dest = path.join(wsDir, pkg.root, mod.path);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.copyFileSync(path.join(SHOWCASE, pkg.root, mod.path), dest);
+    }
+    return { ...pkg, manifest: { ...pkg.manifest, modules: kept } };
+  });
+};
+
 const writeWorkspace = (
   wsDir: string,
   sources: readonly Source[],
   deps: readonly Source[],
+  modules: readonly Source[],
   assets: readonly PackAsset[],
 ): string => {
   const all = [...sources, ...deps];
   const dirs = [...new Set(all.map(([dir]) => dir))];
-  const packages = dirs.map((name) => ({
+  const modulePackages = writeModulePackages(wsDir, modules);
+  const entryPackages = dirs.map((name) => ({
     name,
     root: `assets/${name}`,
     manifest: {
@@ -39,13 +66,14 @@ const writeWorkspace = (
           path: `${n}.ashfox`,
         })),
       modules: [],
-      dependencies: [],
+      dependencies: modulePackages.map(({ name: dep }) => ({ name: dep })),
     },
   }));
+  const packages = [...entryPackages, ...modulePackages];
   for (const [dir, name] of all) {
     const dest = path.join(wsDir, 'assets', dir, `${name}.ashfox`);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(REPO_ROOT, 'showcase/assets', dir, `${name}.ashfox`), dest);
+    fs.copyFileSync(path.join(SHOWCASE, 'assets', dir, `${name}.ashfox`), dest);
   }
   const config = {
     format: 'ashfox-workspace',
@@ -152,17 +180,21 @@ export const assertUnityEntryKeys = (
   }
 };
 
-/** Builds `sources` (plus `deps`) into one game pack and hands its directories to `check`. */
+/** Builds `sources` (plus entry `deps` and showcase `modules`) into one game pack. */
 export const withRealPack = async (
-  sources: readonly Source[],
-  deps: readonly Source[],
-  assets: readonly PackAsset[],
+  pack: {
+    readonly sources: readonly Source[];
+    readonly deps: readonly Source[];
+    readonly modules: readonly Source[];
+    readonly assets: readonly PackAsset[];
+  },
   check: (packDir: string, sdkDir: string, manifest: any) => Promise<void> | void,
 ): Promise<void> => {
+  const { sources, deps, modules, assets } = pack;
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-real-'));
   try {
     const wsDir = path.join(temp, 'ws');
-    const wsPath = writeWorkspace(wsDir, sources, deps, assets);
+    const wsPath = writeWorkspace(wsDir, sources, deps, modules, assets);
     const build = spawnSync(process.execPath, [CLI, 'build', wsPath, '--json'], {
       encoding: 'utf8',
       timeout: 300000,

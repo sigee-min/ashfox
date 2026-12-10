@@ -100,8 +100,10 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
   let horizon = false;
   let interiors = false;
   const lifeMeshes = new Set<string>();
+  let npcCrowds = 0;
   root.traverse((node) => {
     if (node.userData.ashfoxRole === 'interior_props') interiors = true;
+    if (node.userData.ashfoxRole === 'life_npc') npcCrowds += 1;
     if (!(node instanceof THREE.Mesh)) return;
     if (node.parent?.name === 'ashfoxWorldLife') {
       lifeMeshes.add(node.name);
@@ -137,11 +139,12 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
       }
     }
   });
-  for (const name of ['ashfoxWorldSmoke', 'ashfoxWorldBirds', 'ashfoxWorldLife_person']) {
+  for (const name of ['ashfoxWorldSmoke', 'ashfoxWorldBirds']) {
     if (!lifeMeshes.has(name)) {
       throw new Error(`Thornhold is missing its ${name} life mesh`);
     }
   }
+  if (!npcCrowds) throw new Error('Thornhold residents render no imported NPC crowd');
   if (!['chicken', 'sheep', 'cow'].some((kind) => lifeMeshes.has(`ashfoxWorldLife_${kind}`))) {
     throw new Error('Thornhold is missing its animal life meshes');
   }

@@ -27,6 +27,7 @@ export interface AshfoxWorldNpcKit {
 /** How `npcs/<archetype>.*` sidecars are resolved, fetched and turned into templates. */
 export interface AshfoxWorldNpcLoader {
   readonly resolve: (manifestRelPath: string) => string;
+  /** Invoked unbound, so the host's own `fetch` can be passed as is. */
   readonly fetchFn: typeof fetch;
   readonly acquire: (url: string) => Promise<AshfoxTemplate>;
   readonly release: (template: AshfoxTemplate, url: string) => void;
@@ -38,7 +39,9 @@ async function fetchNpcSidecar(
   file: WorldNpcFileKind,
 ): Promise<Response> {
   const path = worldNpcFile(archetype, file);
-  const res = await loader.fetchFn(loader.resolve(path));
+  // Called without a receiver: a host `fetch` invoked as `loader.fetchFn(...)` is an illegal invocation.
+  const { fetchFn } = loader;
+  const res = await fetchFn(loader.resolve(path));
   if (!res.ok) throw new Error(`Ashfox world NPC sidecar ${path} is missing (HTTP ${res.status})`);
   return res;
 }
