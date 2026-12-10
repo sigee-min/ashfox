@@ -337,6 +337,10 @@ jobs:
             ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-
             ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
       - name: Test product oracle and check determinism
+        env:
+          # Audit observed 878 showcase oracle entries (~1118-1142 MiB) with 74 evictions under
+          # the 1024 MiB default; raise the budget only on main-push seeding so PRs stay unchanged.
+          ASHFOX_CACHE_BUDGET_MB: ${{ env.CI_ON_MAIN_PUSH == 'true' && '1536' || '' }}
         run: node scripts/quality/products.test.js && node scripts/quality/products.js --determinism-only
       - name: Save showcase product oracle build
         if: steps.oracle-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
