@@ -14,8 +14,6 @@ import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
 import { digest } from '../shared/digest';
 import { readRegularFileBounded, type BoundedFile } from './boundedRead';
-import { cacheJson } from './cacheSchema';
-import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 import { contained, noLinks } from './paths';
 import { safeRelative } from '../shared/path';
 
@@ -267,28 +265,11 @@ const mergeStdLibraries = (
   return new Map(sorted);
 };
 
-interface ImportLookupState {
-  readonly disk: Record<string, readonly string[]>;
-  readonly nextDisk: Record<string, readonly string[]>;
-  dirty: boolean;
-}
-
-const getCachedSourceImports = (
-  source: string,
-  state: ImportLookupState | null,
-): readonly string[] => {
+const getCachedSourceImports = (source: string): readonly string[] => {
   const key = digest(source);
   const mem = sourceImportCache.get(key);
-  if (mem) {
-    if (state) state.nextDisk[key] = mem;
-    return mem;
-  }
-  const diskHit = state && Object.hasOwn(state.disk, key) ? state.disk[key] : undefined;
-  const imports = diskHit ?? extractSourceImports(source);
-  if (state) {
-    if (!diskHit) state.dirty = true;
-    state.nextDisk[key] = imports;
-  }
+  if (mem) return mem;
+  const imports = extractSourceImports(source);
   if (sourceImportCache.size >= MAX_IMPORT_CACHE_ENTRIES) sourceImportCache.clear();
   sourceImportCache.set(key, imports);
   return imports;
@@ -312,9 +293,8 @@ const enqueueStdDependencies = (
   present: Set<string>,
   queue: DirectoryFile[],
   added: DirectoryFile[],
-  state: ImportLookupState | null,
 ): void => {
-  for (const spec of getCachedSourceImports(current.source, state)) {
+  for (const spec of getCachedSourceImports(current.source)) {
     const target = resolveSourceImport(current.path, spec, available);
     if (!target || !isStdLibraryLogicalPath(target) || present.has(target)) continue;
     const source = available.get(target);
@@ -331,31 +311,16 @@ export const resolveStdLibraryFiles = (
   files: readonly DirectoryFile[],
   virtualLibraries?: ReadonlyMap<string, string>,
   localOverrides?: LocalStdOverrides,
-  cache?: DiskCacheContext,
 ): readonly DirectoryFile[] => {
   const effective = mergeStdLibraries(virtualLibraries, localOverrides ? [localOverrides] : []);
   const withLocalOverrides = applyLocalOverridesToExisting(files, localOverrides?.entries);
   if (effective.size === 0) return withLocalOverrides;
-  const indexKey = cache ? `std-imp-${cache.fingerprint}` : '';
-  const state: ImportLookupState | null = cache?.enabled
-    ? {
-        disk: readCacheJson(cache, indexKey, cacheJson.stdImports) ?? {},
-        nextDisk: {},
-        dirty: false,
-      }
-    : null;
   const available = buildAvailableStdMap(effective, withLocalOverrides);
   const present = new Set(withLocalOverrides.map((f) => f.path));
   const queue = [...withLocalOverrides];
   const added: DirectoryFile[] = [];
   while (queue.length > 0) {
-    enqueueStdDependencies(queue.pop()!, available, present, queue, added, state);
-  }
-  if (
-    state &&
-    (state.dirty || Object.keys(state.disk).length !== Object.keys(state.nextDisk).length)
-  ) {
-    writeCacheJson(cache!, indexKey, state.nextDisk);
+    enqueueStdDependencies(queue.pop()!, available, present, queue, added);
   }
   if (added.length === 0) return withLocalOverrides;
   added.sort((a, b) => compareText(a.path, b.path));

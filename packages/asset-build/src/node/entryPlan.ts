@@ -34,7 +34,6 @@ import {
   type VariantEntrySlice,
 } from './planLayout';
 import { prepareNodeSound, type PreparedNodeSound } from './soundPlan';
-import { resolveStdLibraryFiles } from './stdlib';
 
 export interface PlannedEntry {
   readonly kind: AssetEntryKind;
@@ -395,8 +394,8 @@ export const planWorkspaceExecution = (
   cache: DiskCacheContext,
 ): WorkspaceExecutionPlan => {
   const config = readDirectoryWorkspace(snapshot.configuration);
-  // Snapshot sources already own the resolved workspace overrides.
-  const files = resolveStdLibraryFiles(snapshot.files, undefined, undefined, cache);
+  // The sealed snapshot owns the complete import closure, including absent sources.
+  const files = snapshot.files;
   const filesByPath = validateDeclaredSnapshotFiles(config, files);
   const fileHashByPath = new Map(files.map((f) => [f.path, digest(f.source)]));
   const filesDigest = computeFilesDigest(files, fileHashByPath);

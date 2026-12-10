@@ -426,7 +426,6 @@ const assertBuildRecovery = async (
     'mod-success',
     'mod-files-v3',
     'meta',
-    'std-imp',
     'hook-schema',
   ]) {
     assert.ok(families.has(expected), `missing cache family: ${expected}; have ${[...families]}`);

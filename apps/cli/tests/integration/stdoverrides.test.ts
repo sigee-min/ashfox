@@ -165,7 +165,7 @@ const verifyReadAndPlan = (
 
     const cold = planWorkspaceExecution(snapshot, cache);
     assert.deepEqual(cold.files, expected);
-    assert.ok(fs.existsSync(path.join(cache.directory, 'std-imp-std-probe.json')));
+    assert.equal(cold.files, snapshot.files);
     trace.assertCalls([], []);
     assert.deepEqual(planWorkspaceExecution(snapshot, cache), cold);
     trace.assertCalls([], []);
@@ -292,6 +292,45 @@ const verifyIncludedChange = (root: string, change: 'identity' | 'final'): void 
   }
 };
 
+const verifyDiskSnapshotChanges = (
+  cold: ReturnType<typeof readSnapshot>,
+  plan: ReturnType<typeof planWorkspaceExecution>,
+  cache: DiskCacheContext,
+  trace: ReturnType<typeof traceStdIO>,
+): void => {
+  const { root, input } = cold;
+  // The workspace map, not a stale cached copy of the same directory, owns deletions.
+  fs.unlinkSync(path.join(root, B));
+  const fresh = readSnapshot(input);
+  trace.assertCalls(directories, opened);
+  const missingFiles = cold.files.filter((file) => file.path !== B);
+  assert.deepEqual(fresh.files, missingFiles);
+  assert.notEqual(fresh.hash, cold.hash);
+  assert.deepEqual(planWorkspaceExecution(cold, cache), plan);
+  trace.assertCalls([], []);
+
+  const missingImport = {
+    code: 'source.import',
+    message: `Unresolved import "std/probe/b" from "${ENTRY}"`,
+  };
+  const missingHash = fresh.hash;
+  assert.throws(() => planWorkspaceExecution(fresh, cache), missingImport);
+  trace.assertCalls([], []);
+
+  // A later read can restore the module, but not retroactively change the
+  // absence captured by the earlier snapshot.
+  writeSource(root, B, bSource);
+  trace.reset();
+  const restored = readSnapshot(input);
+  trace.assertCalls(directories, [...opened, B].sort());
+  assert.deepEqual(restored, cold);
+  assert.deepEqual(planWorkspaceExecution(restored, cache), plan);
+  assert.throws(() => planWorkspaceExecution(fresh, cache), missingImport);
+  assert.equal(fresh.hash, missingHash);
+  assert.deepEqual(fresh.files, missingFiles);
+  trace.assertCalls([], []);
+};
+
 const verifyDiskReadAndPlan = (root: string): void => {
   const input = writeWorkspace(root, ['assets/**/*.ashfox', Z]);
   writeSource(root, B, bSource);
@@ -334,17 +373,7 @@ const verifyDiskReadAndPlan = (root: string): void => {
     assert.deepEqual(planWorkspaceExecution(cold, cache), plan);
     trace.assertCalls([], []);
 
-    // The workspace map, not a stale cached copy of the same directory, owns deletions.
-    fs.unlinkSync(path.join(root, B));
-    const fresh = readSnapshot(input);
-    trace.assertCalls(directories, opened);
-    assert.deepEqual(
-      fresh.files,
-      expected.filter((file) => file.path !== B),
-    );
-    assert.notEqual(fresh.hash, cold.hash);
-    assert.deepEqual(planWorkspaceExecution(cold, cache), plan);
-    trace.assertCalls([], []);
+    verifyDiskSnapshotChanges(cold, plan, cache, trace);
   } finally {
     trace.restore();
     stat.mock.restore();
