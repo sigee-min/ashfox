@@ -35,11 +35,11 @@ const ROOT_GUIDANCE_FILES = Object.freeze([
 const DUPLICATE_UTILITY_OWNERS = Object.freeze({
   clamp01: new Set([
     'packages/internal-contracts/src/index.js',
-    'library/sdk/three/v185/worldAtmoMath.ts',
+    'library/sdk/three/core/worldAtmoMath.ts',
   ]),
   clampByte: new Set([
     'packages/internal-contracts/src/index.js',
-    'library/sdk/three/v185/worldCloudLut.ts',
+    'library/sdk/three/core/worldCloudLut.ts',
   ]),
   compareText: new Set(['packages/internal-contracts/src/index.js']),
   consumeGreedyRectangle: new Set(['packages/engine-core/src/math/greedyRectangle.ts']),
@@ -122,7 +122,7 @@ const retiredTokenViolations = (repoRoot) => {
   for (const { abs, rel } of productionSourceFiles(repoRoot)) {
     const text = fs.readFileSync(abs, 'utf8');
     scanTokenMatches(text, rel, GLOBAL_LEGACY_TOKEN_RE, findings);
-    if (rel.startsWith('library/sdk/three/v185/') || rel.startsWith('packages/render-core/src/')) {
+    if (rel.startsWith('library/sdk/three/') || rel.startsWith('packages/render-core/src/')) {
       scanTokenMatches(text, rel, THREE_POST_LEGACY_RE, findings);
     }
     if (rel === 'library/sdk/unity/v6/AshfoxRuntime.cs') {

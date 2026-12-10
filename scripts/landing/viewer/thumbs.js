@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import {
   computeRenderedSceneBounds,
   framePerspectiveOptically,
-} from '../../../library/sdk/three/v185/bounds.ts';
+} from '../../../library/sdk/three/adapters/v185/index.ts';
 import {
   applyWorldInitialLod0,
   computeWorldFrustumPlanes,
-} from '../../../library/sdk/three/v185/helpers.ts';
-import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/v185/worldAtmo.ts';
-import { createAshfoxWorldPost } from '../../../library/sdk/three/v185/worldPost.ts';
-import { mountAshfoxWorldWater } from '../../../library/sdk/three/v185/worldWaterMount.ts';
+} from '../../../library/sdk/three/adapters/v185/index.ts';
+import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/adapters/v185/index.ts';
+import { createAshfoxWorldPost } from '../../../library/sdk/three/adapters/v185/index.ts';
+import { mountAshfoxWorldWater } from '../../../library/sdk/three/adapters/v185/index.ts';
 import {
   clipAnimatedScaleNodeNames,
   collectGltfExpressionVariants,

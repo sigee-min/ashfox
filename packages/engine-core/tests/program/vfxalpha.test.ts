@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { emitVfxGlb } from '../../src/export/targets/gltf/vfx/vfxGltf';
 import { generateRuntimeSdk } from '../../src/sdk';
-import { VFX_RUNTIME_BLEND } from '../../src/vfx/blendRuntime';
+import { VFX_RUNTIME_BLEND } from '../../../../library/sdk/spec/vfx';
 import { compileVfxRecipe } from '../../src/vfx/compile';
 import type {
   VfxBakedBurst,
@@ -64,8 +64,17 @@ const three = generateRuntimeSdk('three')[0]!.content;
 const godot = generateRuntimeSdk('godot')[0]!.content;
 const unity = generateRuntimeSdk('unity')[0]!.content;
 assert.ok(!three.includes('premultipliedAlpha = true'), 'three SDK must not re-multiply alpha');
+// Three inlines the canonical spec table verbatim and resolves blending only through it.
+const threeBlendTable = /export const VFX_RUNTIME_BLEND\b[\s\S]*?\n {2}\}\);/.exec(three)?.[0];
+assert.ok(threeBlendTable, 'three SDK inlines the canonical VFX_RUNTIME_BLEND table');
+assert.ok(three.includes('THREE_BLENDING_BY_NAME[blend.three]'), 'three resolves via the table');
+assert.ok(!three.includes('ASHFOX_VFX_BLEND_MODES'), 'three keeps no second blend mapping');
 for (const [mode, blend] of Object.entries(VFX_RUNTIME_BLEND)) {
-  assert.ok(three.includes(`"${mode}":"${blend.three}"`), `three maps ${mode}`);
+  assert.match(
+    threeBlendTable,
+    new RegExp(`\\b${mode}: Object\\.freeze\\(\\{\\s*three: '${blend.three}',`),
+    `three maps ${mode}`,
+  );
   assert.ok(godot.includes(`"${mode}": BaseMaterial3D.${blend.godot}`), `godot maps ${mode}`);
   assert.ok(
     unity.includes(

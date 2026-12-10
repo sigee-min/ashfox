@@ -55,3 +55,23 @@ export interface AshfoxLodPolicy {
 export const DEFAULT_LOD_DISTANCES: readonly [number, number, number] = Object.freeze([0, 18, 45]);
 
 export const ANIM_CULL_DISTANCE = 80;
+
+/** Seed mix XORed into the caller's encounter seed; also the state used when the mix yields 0. */
+export const ENCOUNTER_SEED_MIX = 0x9e3779b9;
+/** xorshift32 shift triple `(a, b, c)`: `s ^= s << a; s ^= s >>> b; s ^= s << c`. */
+export const ENCOUNTER_XORSHIFT: readonly [number, number, number] = Object.freeze([13, 17, 5]);
+
+/**
+ * Revision bridge a Layer 3 Three.js adapter (`library/sdk/three/adapters/v<rev>/`) implements.
+ * The version-agnostic Layer 2 runtime (`library/sdk/three/core/`) reaches renderer, material
+ * hook, loader and shader-dialect primitives only through this surface, so a Three.js revision
+ * bump replaces one adapter instead of touching the runtime.
+ */
+export interface ThreeVersionAdapter<TRenderer, TMaterialHooks, TLoader, TShaders> {
+  readonly revision: number;
+  readonly dialect: AshfoxShaderDialect;
+  readonly renderer: TRenderer;
+  readonly materialHooks: TMaterialHooks;
+  readonly loader: TLoader;
+  readonly shaders: TShaders;
+}

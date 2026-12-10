@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { prepareAshfoxTemplate } from '../../../library/sdk/three/v185/glbPrepare';
-import { computeWorldFrustumPlanes } from '../../../library/sdk/three/v185/helpers';
-import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/v185/worldAtmo';
-import { createWorldLifeController } from '../../../library/sdk/three/v185/worldLife';
-import { createAshfoxWorldPost } from '../../../library/sdk/three/v185/worldPost';
-import { mountAshfoxWorldWater } from '../../../library/sdk/three/v185/worldWaterMount';
+import {
+  computeWorldFrustumPlanes,
+  createAshfoxWorldAtmosphere,
+  createAshfoxWorldPost,
+  createWorldLifeController,
+  mountAshfoxWorldWater,
+  prepareAshfoxTemplate,
+} from '../../../library/sdk/three/adapters/v185';
 import { disposeGlbTree } from './glbLoad';
 import { loadWorldFromManifestUrl } from './worldLoader';
 

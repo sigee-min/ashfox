@@ -1,0 +1,129 @@
+import type * as THREE from 'three';
+import type { CSM } from 'three/examples/jsm/csm/CSM.js';
+import type { GLTF, GLTFLoaderPlugin, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { AtmoTuningSpec } from '../../spec/atmo';
+import type { ThreeVersionAdapter } from '../../spec/runtime';
+import type { WaterTuningSpec } from '../../spec/water';
+
+/** Cascaded shadow map controller of the bound revision. */
+export type ThreeCsm = CSM;
+/** glTF parser and loader plugin shapes of the bound revision. */
+export type ThreeGltfParser = GLTFParser;
+export type ThreeGltfLoaderPlugin = GLTFLoaderPlugin;
+
+export interface AshfoxGltfLoaderLike {
+  loadAsync(url: string): Promise<GLTF>;
+  setMeshoptDecoder?(decoder: unknown): unknown;
+  register?(plugin: (parser: GLTFParser) => GLTFLoaderPlugin): unknown;
+}
+
+/** Shader program hooks a Three.js material carries (`onBeforeCompile` / program cache key). */
+export interface ThreeProgramHook {
+  readonly compile?: THREE.Material['onBeforeCompile'];
+  readonly cacheKey?: THREE.Material['customProgramCacheKey'];
+}
+
+/** Renderer, render-target and texture-encoding primitives of one Three.js revision. */
+export interface ThreeRendererBridge {
+  readonly halfFloatType: THREE.TextureDataType;
+  readonly supportsDepthTexture: boolean;
+  createHdrTarget(w: number, h: number, withDepth: boolean): THREE.WebGLRenderTarget;
+  blitTargets(
+    renderer: THREE.WebGLRenderer,
+    src: THREE.WebGLRenderTarget,
+    dst: THREE.WebGLRenderTarget,
+    w: number,
+    h: number,
+  ): boolean;
+  applyFilmicToneMapping(renderer: THREE.WebGLRenderer, exposure: number): void;
+  setColorSpace(texture: THREE.Texture, srgb: boolean): void;
+}
+
+/** Material program hooks, environment prefiltering, cascaded shadows and array textures. */
+export interface ThreeMaterialHookBridge {
+  read(material: THREE.Material): ThreeProgramHook;
+  readDefaults(): ThreeProgramHook;
+  install(material: THREE.Material, hook: ThreeProgramHook): void;
+  createPmrem(renderer: THREE.WebGLRenderer): THREE.PMREMGenerator;
+  createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM;
+  createArrayTexture(data: Uint8Array, size: number, layers: number): THREE.DataArrayTexture;
+}
+
+/** glTF loader construction with the revision's mesh-compression decoder wired in. */
+export interface ThreeLoaderBridge {
+  createGltfLoader(): AshfoxGltfLoaderLike;
+  attachMeshopt(loader: AshfoxGltfLoaderLike): void;
+}
+
+/** Vertex/fragment program pair a shader patch returns. */
+export interface ThreeShaderSources {
+  readonly vertexShader: string;
+  readonly fragmentShader: string;
+}
+
+/** Aerial-perspective chunks spliced into lit world materials. */
+export interface ThreeAerialChunks {
+  readonly vertPars: string;
+  readonly vertBody: string;
+  readonly fragPars: string;
+  readonly lightsBody: string;
+  readonly fragBody: string;
+}
+
+/** Flora sway, distance fade and foliage lighting chunks. */
+export interface ThreeFloraChunks {
+  readonly vertPars: string;
+  readonly vertBody: string;
+  readonly fadeVertPars: string;
+  readonly fadeVertBody: string;
+  readonly fadeFragPars: string;
+  readonly fadeFragBody: string;
+  readonly foliageNormFrag: string;
+  readonly foliageSssFragPars: string;
+  readonly foliageSssFragBody: string;
+}
+
+/** GLSL program sources, parsed chunks and tuning headers in the revision's shader dialect. */
+export interface ThreeShaderBridge {
+  readonly crowdSkin: string;
+  readonly worldGradeVert: string;
+  readonly worldGradeFrag: string;
+  readonly worldSkyVert: string;
+  readonly worldSkyFrag: string;
+  readonly worldWaterVert: string;
+  readonly worldWaterFrag: string;
+  readonly aerial: ThreeAerialChunks;
+  readonly flora: ThreeFloraChunks;
+  skyHeader(atmo: AtmoTuningSpec): string;
+  waterHeader(water: WaterTuningSpec, atmo: AtmoTuningSpec): string;
+  gradeHeader(water: WaterTuningSpec): string;
+  patchTerrainArray(
+    vertexShader: string,
+    fragmentShader: string,
+    water?: WaterTuningSpec,
+  ): ThreeShaderSources;
+}
+
+export type ThreeRuntimeAdapter = ThreeVersionAdapter<
+  ThreeRendererBridge,
+  ThreeMaterialHookBridge,
+  ThreeLoaderBridge,
+  ThreeShaderBridge
+>;
+
+let boundThreeAdapter: ThreeRuntimeAdapter | null = null;
+
+/** Binds the Layer 3 revision adapter the version-agnostic runtime resolves primitives through. */
+export function bindThreeAdapter(adapter: ThreeRuntimeAdapter): void {
+  boundThreeAdapter = adapter;
+}
+
+/** The bound revision adapter; fails closed when the runtime is loaded without one. */
+export function threeAdapter(): ThreeRuntimeAdapter {
+  if (!boundThreeAdapter) {
+    throw new Error(
+      'Ashfox Three.js runtime has no version adapter bound; load it through library/sdk/three/adapters/<revision>/index.ts.',
+    );
+  }
+  return boundThreeAdapter;
+}

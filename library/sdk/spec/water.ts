@@ -249,3 +249,15 @@ export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
   reflMaxResolutionPx: 512,
   reflMicroPropRadiusM: 1.25,
 });
+
+/** Default per-world water look settings derived from {@link WORLD_WATER_TUNING}. */
+export const WORLD_WATER_DEFAULT_SETTINGS = Object.freeze({
+  flowSpeed: WORLD_WATER_TUNING.defaultFlowSpeed,
+  clarity: WORLD_WATER_TUNING.defaultClarity,
+  waveHeight: WORLD_WATER_TUNING.defaultWaveHeight,
+  refraction: WORLD_WATER_TUNING.defaultRefraction,
+  foamStrength: WORLD_WATER_TUNING.defaultFoamStrength,
+  causticsStrength: WORLD_WATER_TUNING.defaultCausticsStrength,
+  godRayStrength: WORLD_WATER_TUNING.defaultGodRayStrength,
+  underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
+});

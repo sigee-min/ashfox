@@ -12,5 +12,5 @@ export {
   applyAshfoxLoop,
   isAshfoxLoopClip,
   prepareAshfoxTemplate,
-} from '../../../library/sdk/three/v185/glbPrepare';
+} from '../../../library/sdk/three/adapters/v185';
 export type { DevDiagnostic, DevEntryRef, DevViewerState } from './devViewer/contract';

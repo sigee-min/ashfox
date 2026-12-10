@@ -18,16 +18,15 @@ import {
 import { captureNodeRests, disposeGlbTree, parseGlbBytes, restoreNodeRests } from './glbLoad';
 import {
   alignEquipNodeToMount,
-  readAshfoxArmorMeta,
-  readAshfoxRigMeta,
-  validateEquipBinding,
-} from '../../../library/sdk/three/v185/armor';
-import {
   applyAshfoxLoop,
+  collectAnchors,
   isAshfoxLoopClip,
   prepareAshfoxTemplate,
-} from '../../../library/sdk/three/v185/glbPrepare';
-import { collectAnchors, resolveSocketMount } from '../../../library/sdk/three/v185/helpers';
+  readAshfoxArmorMeta,
+  readAshfoxRigMeta,
+  resolveSocketMount,
+  validateEquipBinding,
+} from '../../../library/sdk/three/adapters/v185';
 import { decorateAshfoxSceneOverlay } from './sceneOverlay';
 
 const VOXEL_UNITS_PER_METER = 16;

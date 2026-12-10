@@ -9,13 +9,12 @@ const gltfValidator = require('gltf-validator') as {
     options?: { externalResourceFunction?: (uri: string) => Promise<Uint8Array> },
   ): Promise<{ readonly issues: { readonly numErrors: number } }>;
 };
-import { createWorldLighting } from '../../../../library/sdk/three/v185/worldLights';
-import { resolveAerialPerspectiveProfile } from '../../../../library/sdk/three/v185/worldAtmo';
-import { resolvePostBloomForStage } from '../../../../library/sdk/three/v185/worldPost';
 import {
-  SDK_DEFAULT_ATMO_TUNING,
-  SDK_DEFAULT_GRADE_SPEC,
-} from '../../../../library/sdk/three/v185/tuning';
+  createWorldLighting,
+  resolveAerialPerspectiveProfile,
+  resolvePostBloomForStage,
+} from '../../../../library/sdk/three/adapters/v185';
+import { WORLD_ATMO_TUNING, WORLD_GRADE_SHADER_SPEC } from '../../../../library/sdk/spec';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { districtAt, type DistrictZoning } from '../../src/compiler/world/village/districts';
@@ -403,14 +402,14 @@ ${VILLAGE_TREE_IMPORTS}
   assert.ok(urbanNight.fogDensity > ruralNight.fogDensity, 'urban night adds city-glow haze');
   assert.equal(urbanNight.horizonColor, '#262f59', 'urban night deep-indigo city-glow horizon');
 
-  const ruralAerial = resolveAerialPerspectiveProfile(SDK_DEFAULT_ATMO_TUNING, 'night');
+  const ruralAerial = resolveAerialPerspectiveProfile(WORLD_ATMO_TUNING, 'night');
   const urbanAerialNight = resolveAerialPerspectiveProfile(
-    SDK_DEFAULT_ATMO_TUNING,
+    WORLD_ATMO_TUNING,
     'night',
     'modern_urban',
   );
   const urbanAerialNoon = resolveAerialPerspectiveProfile(
-    SDK_DEFAULT_ATMO_TUNING,
+    WORLD_ATMO_TUNING,
     'noon',
     'modern_urban',
   );
@@ -423,14 +422,14 @@ ${VILLAGE_TREE_IMPORTS}
     'urban noon softens coarse LOD',
   );
 
-  const noonBloom = resolvePostBloomForStage(SDK_DEFAULT_GRADE_SPEC, 'noon', true);
+  const noonBloom = resolvePostBloomForStage(WORLD_GRADE_SHADER_SPEC, 'noon', true);
   assert.equal(
     noonBloom.bloomStrength,
-    SDK_DEFAULT_GRADE_SPEC.bloomStrength,
+    WORLD_GRADE_SHADER_SPEC.bloomStrength,
     'noon concrete not washed out',
   );
-  assert.equal(noonBloom.bloomThreshold, SDK_DEFAULT_GRADE_SPEC.bloomThreshold);
-  const nightBloomUrban = resolvePostBloomForStage(SDK_DEFAULT_GRADE_SPEC, 'night', true);
+  assert.equal(noonBloom.bloomThreshold, WORLD_GRADE_SHADER_SPEC.bloomThreshold);
+  const nightBloomUrban = resolvePostBloomForStage(WORLD_GRADE_SHADER_SPEC, 'night', true);
   assert.ok(nightBloomUrban.bloomStrength > noonBloom.bloomStrength, 'night neon bloom stronger');
   assert.ok(
     nightBloomUrban.bloomThreshold < noonBloom.bloomThreshold,

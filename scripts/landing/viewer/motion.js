@@ -5,7 +5,10 @@ import {
   resetGltfExpressionVariants,
   resetUnanimatedExpressionVariants,
 } from '../../../packages/render-core/src/expressionPose.ts';
-import { applyAshfoxLoop, isAshfoxLoopClip } from '../../../library/sdk/three/v185/glbPrepare.ts';
+import {
+  applyAshfoxLoop,
+  isAshfoxLoopClip,
+} from '../../../library/sdk/three/adapters/v185/index.ts';
 
 export const createMotionController = (reducedQuery) => {
   let mixer = null;

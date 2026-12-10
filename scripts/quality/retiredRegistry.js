@@ -64,6 +64,9 @@ const RETIRED_FILES = Object.freeze([
   'library/std/structure/interior/tavern.ashfox',
   'library/std/structure/interior/workshop.ashfox',
   'library/std/vfx/weapon/tracer.ashfox',
+  // #357: flat Three.js v185 runtime and legacy tuning generator replaced by three/core + adapters/v185.
+  'library/sdk/three/v185',
+  'packages/engine-core/src/sdk/three/tuning.ts',
 ]);
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([

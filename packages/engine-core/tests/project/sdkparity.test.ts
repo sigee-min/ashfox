@@ -234,7 +234,7 @@ assert.match(threePom, /vAshfoxTView[\s\S]*textureLod\(uAshfoxTerrainOrmhArr/);
 assert.match(csTerrainArr, /vAshfoxMacroVal[\s\S]*SampleLevel\(sampler_OrmhArr/);
 assert.match(gdTerrainArr, /vAshfoxMacroVal[\s\S]*textureLod\(ormh_arr/);
 assert.match(gdRuntime, /textureLod\(ormh_arr/);
-assert.equal(readRepo('library/sdk/three/v185/worldPost.ts').includes('scene.traverse'), false);
+assert.equal(readRepo('library/sdk/three/core/worldPost.ts').includes('scene.traverse'), false);
 for (const s of [
   csRuntime.slice(
     csRuntime.indexOf('public void UpdateWater('),

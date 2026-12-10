@@ -2,11 +2,7 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "target": "ES2022",
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
-    ],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "noEmit": true,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
@@ -22,7 +18,7 @@
     "../packages/audio-core/src/**/*.ts",
     "../packages/audio-core/tests/**/*.ts",
     "../packages/render-core/src/**/*.ts",
-    "../library/sdk/three/v185/**/*.ts",
+    "../library/sdk/three/**/*.ts",
     "../library/sdk/spec/**/*.ts",
     "../library/sdk/shader-core/**/*.ts"
   ]

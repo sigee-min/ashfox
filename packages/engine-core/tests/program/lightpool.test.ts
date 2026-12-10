@@ -1,16 +1,14 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
+  type AshfoxWorldLightFixture,
+  type AshfoxWorldNightLight,
   LIGHT_ACTIVE_RANGE_M,
   binWorldLights,
   createWorldLighting,
   lampGlowLevel,
   selectNearbyLights,
-} from '../../../../library/sdk/three/v185/worldLights';
-import type {
-  AshfoxWorldLightFixture,
-  AshfoxWorldNightLight,
-} from '../../../../library/sdk/three/v185/worldTypes';
+} from '../../../../library/sdk/three/adapters/v185';
 import {
   placeSettlementStructures,
   type SettlementPlacement,

@@ -1,8 +1,14 @@
-export { WORLD_ATMO_TUNING, type AtmoTuningSpec } from './atmo.ts';
+export {
+  WORLD_ATMO_TUNING,
+  WORLD_GRADE_SHADER_SPEC,
+  type AtmoTuningSpec,
+  type WorldGradeShaderSpec,
+} from './atmo.ts';
 export {
   ASHFOX_REFL_DETAIL_LAYER,
   ASHFOX_WATER_COMPOSITE_LAYER,
   WATER_OPTICAL_PRESETS,
+  WORLD_WATER_DEFAULT_SETTINGS,
   WORLD_WATER_TUNING,
   type WaterOpticalPreset,
   type WaterOpticalPresetId,
@@ -20,6 +26,8 @@ export {
 export {
   ANIM_CULL_DISTANCE,
   DEFAULT_LOD_DISTANCES,
+  ENCOUNTER_SEED_MIX,
+  ENCOUNTER_XORSHIFT,
   type AshfoxActorHost,
   type AshfoxAtmosphereHost,
   type AshfoxLodPolicy,
@@ -30,4 +38,6 @@ export {
   type AshfoxWaterOpticalHost,
   type AshfoxWetnessHost,
   type AshfoxWorldStreamHost,
+  type ThreeVersionAdapter,
 } from './runtime.ts';
+export { VFX_RUNTIME_BLEND, type VfxRuntimeBlend, type VfxRuntimeBlendMode } from './vfx.ts';
