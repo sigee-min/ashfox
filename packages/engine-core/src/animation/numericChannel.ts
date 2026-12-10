@@ -5,8 +5,9 @@ import {
   mulQuat,
   normalizeQuat,
   quatFromEulerXyzDeg,
-  sampleQuatKeys,
+  prepareQuatCurve,
   type QuatKey,
+  type QuatSampler,
 } from './quat';
 
 export type NumericAnimationVec3 = readonly [number, number, number];
@@ -196,9 +197,8 @@ const toQuatCurve = (interp: TransformChannel['keys'][number]['interpolation']):
 };
 
 const buildRotationQuatKeys = (channel: TransformChannel): readonly QuatKey[] | null => {
-  const sorted = [...channel.keys].sort((a, b) => a.timeSeconds - b.timeSeconds);
   const out: QuatKey[] = [];
-  for (const key of sorted) {
+  for (const key of channel.keys) {
     let q: Quat | null = key.quaternion ? normalizeQuat(key.quaternion) : null;
     if (!q) {
       const euler = numericVector(key.value);
@@ -210,10 +210,22 @@ const buildRotationQuatKeys = (channel: TransformChannel): readonly QuatKey[] | 
   return out;
 };
 
-const linearQuatCurve = (_curve: CurveSpec | undefined, u: number): number => u;
+// Cache by the source key-list identity so replacement channels/keys prepare a new curve.
+// Weak keys do not retain otherwise discarded compiled products.
+const rotationCurves = new WeakMap<TransformChannel['keys'], QuatSampler | null>();
+const bakedRotationCurves = new WeakMap<BakedChannel['keys'], QuatSampler>();
+
+const rotationCurve = (channel: TransformChannel): QuatSampler | null => {
+  const cached = rotationCurves.get(channel.keys);
+  if (cached !== undefined) return cached;
+  const keys = buildRotationQuatKeys(channel);
+  const prepared = keys?.length ? prepareQuatCurve(keys) : null;
+  rotationCurves.set(channel.keys, prepared);
+  return prepared;
+};
 
 /**
- * Samples a rotation `TransformChannel` natively in unit-quaternion space (SLERP / Squad)
+ * Samples a rotation `TransformChannel` natively in unit-quaternion space (SLERP / Hermite)
  * and composes onto `restEulerDeg` without Euler round-trip gimbal singularities.
  */
 export const sampleComposedQuaternionChannel = (
@@ -223,10 +235,8 @@ export const sampleComposedQuaternionChannel = (
 ): Quat | null => {
   if (channel.property !== 'rotation' || !Number.isFinite(timeSeconds)) return null;
   if (restEulerDeg.some((c) => !Number.isFinite(c))) return null;
-  const keys = buildRotationQuatKeys(channel);
-  if (!keys || keys.length === 0) return null;
-  const rel = sampleQuatKeys(keys, timeSeconds, linearQuatCurve, false);
-  return mulQuat(quatFromEulerXyzDeg(restEulerDeg), rel);
+  const sample = rotationCurve(channel);
+  return sample ? mulQuat(quatFromEulerXyzDeg(restEulerDeg), sample(timeSeconds)) : null;
 };
 
 const bakedVec3Keys = (channel: BakedChannel): readonly NumericKey[] =>
@@ -239,13 +249,11 @@ const bakedVec3Keys = (channel: BakedChannel): readonly NumericKey[] =>
     }));
 
 const bakedQuatKeys = (channel: BakedChannel): readonly QuatKey[] =>
-  [...channel.keys]
-    .sort((left, right) => left.time - right.time)
-    .map((key) => ({
-      time: key.time,
-      quat: normalizeQuat(key.value as Quat),
-      curve: toQuatCurve(key.interpolation),
-    }));
+  channel.keys.map((key) => ({
+    time: key.time,
+    quat: normalizeQuat(key.value as Quat),
+    curve: toQuatCurve(key.interpolation),
+  }));
 
 /** Sample an absolute baked vec3 channel using the canonical segment evaluator. */
 export const sampleBakedVec3Channel = (
@@ -264,5 +272,10 @@ export const sampleBakedQuatChannel = (
   fallback: Quat = IDENTITY_QUAT,
 ): Quat => {
   if (!channel || channel.keys.length === 0 || !Number.isFinite(timeSeconds)) return fallback;
-  return sampleQuatKeys(bakedQuatKeys(channel), timeSeconds, linearQuatCurve, false);
+  let sample = bakedRotationCurves.get(channel.keys);
+  if (!sample) {
+    sample = prepareQuatCurve(bakedQuatKeys(channel));
+    bakedRotationCurves.set(channel.keys, sample);
+  }
+  return sample(timeSeconds);
 };

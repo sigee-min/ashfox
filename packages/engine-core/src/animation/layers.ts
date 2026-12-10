@@ -17,7 +17,8 @@ import {
   applyLayerWaves,
   sampleJointPose,
   sampleLayerTracks,
-  samplePoseRotation,
+  preparePoseRotations,
+  prepareTrackRotations,
   trackKey,
   type PreparedLayer,
 } from './layerSample';
@@ -131,6 +132,7 @@ export const prepareLayerEvaluator = (clip: ClipSpec): PreparedClipEvaluator => 
   const jointsById = new Map(clip.rig.joints.map((j) => [j.id, j]));
   const posesById = new Map((clip.poses ?? []).map((p) => [p.id, p]));
   const gaitCues: CueEvent[] = [];
+  const loop = clip.loop === 'loop';
 
   const layers: PreparedStackLayer[] = clip.layers.map((layer) => {
     const map = buildTrackMap(layer.tracks ?? []);
@@ -144,6 +146,13 @@ export const prepareLayerEvaluator = (clip: ClipSpec): PreparedClipEvaluator => 
       weight: Math.max(0, Math.min(1, layer.weight ?? 1)),
       gait,
       tracksByKey: map,
+      rotationsByKey: prepareTrackRotations(map, loop, clip.duration),
+      poseRotationsByJoint: preparePoseRotations(
+        layer.poseKeys ?? [],
+        posesById,
+        loop,
+        clip.duration,
+      ),
       maskSet: layer.mask ? new Set(layer.mask) : null,
       touched: collectTouched(layer, map, clip.rig.joints, posesById),
     };
@@ -200,14 +209,7 @@ const sampleLayerJointRaw = (
 
   if (layer.spec.poseKeys) {
     const poseVec = sampleJointPose(layer.spec.poseKeys, ctx.posesById, joint.id, time, loop, dur);
-    const poseRot = samplePoseRotation(
-      layer.spec.poseKeys,
-      ctx.posesById,
-      joint.id,
-      time,
-      loop,
-      dur,
-    );
+    const poseRot = layer.poseRotationsByJoint.get(joint.id)?.(time);
     if (poseVec?.position) acc.position = add3(acc.position, poseVec.position);
     if (poseVec?.scale) acc.scale = mul3(acc.scale, poseVec.scale);
     if (poseRot) acc.rotation = mulQuat(acc.rotation, poseRot);

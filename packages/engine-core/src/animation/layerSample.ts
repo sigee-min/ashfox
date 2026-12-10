@@ -16,7 +16,9 @@ import {
   mirrorQuatAcrossX,
   mulQuat,
   quatFromEulerXyzDeg,
-  sampleQuatKeys,
+  prepareQuatCurve,
+  type QuatKey,
+  type QuatSampler,
 } from './quat';
 import { evaluateWave } from './wave';
 
@@ -24,6 +26,8 @@ import { evaluateWave } from './wave';
 export interface PreparedLayer {
   readonly spec: LayerSpec;
   readonly tracksByKey: ReadonlyMap<string, JointTrack>;
+  readonly rotationsByKey: ReadonlyMap<string, QuatSampler>;
+  readonly poseRotationsByJoint: ReadonlyMap<string, QuatSampler>;
   readonly maskSet: ReadonlySet<string> | null;
   /** `joint:property` pairs this layer animates; replacing blends touch nothing else. */
   readonly touched: ReadonlySet<string>;
@@ -50,12 +54,6 @@ export const sampleJointPose = (
       return val ? { time: pk.time, value: val, curve: pk.curve } : null;
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
-  const rotKeys = sorted
-    .map((pk) => {
-      const val = posesById.get(pk.poseId)?.joints[jointId]?.rotationDeg;
-      return val ? { time: pk.time, quat: quatFromEulerXyzDeg(val), curve: pk.curve } : null;
-    })
-    .filter((x): x is NonNullable<typeof x> => x !== null);
   const scaleKeys = sorted
     .map((pk) => {
       const val = posesById.get(pk.poseId)?.joints[jointId]?.scale;
@@ -63,7 +61,7 @@ export const sampleJointPose = (
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
-  if (posKeys.length === 0 && rotKeys.length === 0 && scaleKeys.length === 0) return null;
+  if (posKeys.length === 0 && scaleKeys.length === 0) return null;
   return {
     position:
       posKeys.length > 0 ? sampleVec3Keys(posKeys, time, [0, 0, 0], { loop, duration }) : undefined,
@@ -75,25 +73,23 @@ export const sampleJointPose = (
   };
 };
 
-/** Samples blended quaternion rotation across pose keyframes for one joint. */
-export const samplePoseRotation = (
+/** Index authored pose rotations once, independently of position and scale. */
+export const preparePoseRotations = (
   poseKeys: readonly PoseKeyframe[],
   posesById: ReadonlyMap<string, MotionPose>,
-  jointId: string,
-  time: number,
   loop: boolean,
   duration: number,
-): Quat | null => {
-  if (poseKeys.length === 0) return null;
-  const sorted = [...poseKeys].sort((a, b) => a.time - b.time);
-  const rotKeys = sorted
-    .map((pk) => {
-      const val = posesById.get(pk.poseId)?.joints[jointId]?.rotationDeg;
-      return val ? { time: pk.time, quat: quatFromEulerXyzDeg(val), curve: pk.curve } : null;
-    })
-    .filter((x): x is NonNullable<typeof x> => x !== null);
-  if (rotKeys.length === 0) return null;
-  return sampleQuatKeys(rotKeys, time, evaluateCurve, loop, duration);
+): ReadonlyMap<string, QuatSampler> => {
+  const grouped = new Map<string, QuatKey[]>();
+  for (const pk of poseKeys) {
+    for (const [jointId, pose] of Object.entries(posesById.get(pk.poseId)?.joints ?? {})) {
+      if (!pose.rotationDeg) continue;
+      const keys = grouped.get(jointId) ?? [];
+      keys.push({ time: pk.time, quat: quatFromEulerXyzDeg(pose.rotationDeg), curve: pk.curve });
+      grouped.set(jointId, keys);
+    }
+  }
+  return new Map([...grouped].map(([id, keys]) => [id, prepareQuatCurve(keys, loop, duration)]));
 };
 
 const sampleWaveVec = (
@@ -138,7 +134,7 @@ const mirrorTime = (layer: LayerSpec, time: number, duration: number, loop: bool
 /**
  * The one rule deciding how authored rotation keys interpolate: a track with
  * any per-axis step of 120 degrees or more follows its declared Euler winding
- * (continuous Euler), otherwise keys blend by quaternion SLERP/Squad.  The
+ * (continuous Euler), otherwise keys blend by quaternion SLERP/Hermite.  The
  * compiler routes such tracks through the bake so every target reads the same
  * sampled path.
  */
@@ -196,28 +192,33 @@ const sampleContinuousEulerQuat = (
   ]);
 };
 
-const sampleRotationTrack = (
-  srcRot: JointTrack | undefined,
-  evalTime: number,
-  loop: boolean,
-  dur: number,
-): Quat => {
-  if (!srcRot) return IDENTITY_QUAT;
-  const sorted = [...srcRot.keys].sort((a, b) => a.time - b.time);
+const prepareRotationTrack = (track: JointTrack, loop: boolean, duration: number): QuatSampler => {
+  const sorted = [...track.keys].sort((a, b) => a.time - b.time);
   if (hasLargeEulerStep(sorted)) {
-    return sampleContinuousEulerQuat(sorted, evalTime, loop, dur);
+    return (time) => sampleContinuousEulerQuat(sorted, time, loop, duration);
   }
-  return sampleQuatKeys(
+  return prepareQuatCurve(
     sorted.map((k) => ({
       time: k.time,
       quat: quatFromEulerXyzDeg(k.value),
       curve: k.curve,
     })),
-    evalTime,
-    evaluateCurve,
     loop,
-    dur,
+    duration,
   );
+};
+
+export const prepareTrackRotations = (
+  tracks: ReadonlyMap<string, JointTrack>,
+  loop: boolean,
+  duration: number,
+): ReadonlyMap<string, QuatSampler> => {
+  const rotations = new Map<string, QuatSampler>();
+  for (const [key, track] of tracks) {
+    if (track.property === 'rotation')
+      rotations.set(key, prepareRotationTrack(track, loop, duration));
+  }
+  return rotations;
 };
 
 /** Samples position, rotation, and scale tracks for one joint, applying mirror mode when needed. */
@@ -237,12 +238,12 @@ export const sampleLayerTracks = (
   const evalTime = useMirror ? mirrorTime(layer.spec, time, dur, loop) : time;
 
   const srcPos = layer.tracksByKey.get(trackKey(srcId, 'position'));
-  const srcRot = layer.tracksByKey.get(trackKey(srcId, 'rotation'));
+  const srcRot = layer.rotationsByKey.get(trackKey(srcId, 'rotation'));
   const srcScale = layer.tracksByKey.get(trackKey(srcId, 'scale'));
   const rawPos: Vec3 = srcPos
     ? sampleVec3Keys(srcPos.keys, evalTime, [0, 0, 0], { loop, duration: dur })
     : [0, 0, 0];
-  const rawRot = sampleRotationTrack(srcRot, evalTime, loop, dur);
+  const rawRot = srcRot ? srcRot(evalTime) : IDENTITY_QUAT;
   const scl: Vec3 = srcScale
     ? sampleVec3Keys(srcScale.keys, evalTime, [1, 1, 1], { loop, duration: dur })
     : [1, 1, 1];
