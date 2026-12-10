@@ -856,6 +856,18 @@
             "path": "modern_office_tower.ashfox"
           },
           {
+            "name": "cbd_podium_lobby",
+            "path": "cbd/cbd_podium_lobby.ashfox"
+          },
+          {
+            "name": "cbd_curtain_shaft",
+            "path": "cbd/cbd_curtain_shaft.ashfox"
+          },
+          {
+            "name": "cbd_crown",
+            "path": "cbd/cbd_crown.ashfox"
+          },
+          {
             "name": "modern_transit_hub",
             "path": "modern_transit_hub.ashfox"
           },
@@ -1262,6 +1274,10 @@
           {
             "name": "cbd_boulevard",
             "path": "cbd_boulevard.ashfox"
+          },
+          {
+            "name": "cbd_towers",
+            "path": "cbd_towers.ashfox"
           }
         ],
         "modules": [],
@@ -1691,6 +1707,33 @@
       },
       "format": "glb",
       "directory": "dist/structures/modern_office_tower"
+    },
+    {
+      "name": "cbd_podium_lobby",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "cbd_podium_lobby"
+      },
+      "format": "glb",
+      "directory": "dist/structures/cbd_podium_lobby"
+    },
+    {
+      "name": "cbd_curtain_shaft",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "cbd_curtain_shaft"
+      },
+      "format": "glb",
+      "directory": "dist/structures/cbd_curtain_shaft"
+    },
+    {
+      "name": "cbd_crown",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "cbd_crown"
+      },
+      "format": "glb",
+      "directory": "dist/structures/cbd_crown"
     },
     {
       "name": "modern_transit_hub",
@@ -2546,6 +2589,15 @@
       },
       "format": "glb",
       "directory": "dist/worlds/cbd_boulevard"
+    },
+    {
+      "name": "cbd_towers",
+      "entry": {
+        "packageName": "worlds",
+        "entryName": "cbd_towers"
+      },
+      "format": "glb",
+      "directory": "dist/worlds/cbd_towers"
     },
     {
       "name": "ranger_sword",

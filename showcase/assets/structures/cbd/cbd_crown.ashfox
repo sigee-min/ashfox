@@ -1,0 +1,82 @@
+ashfox 1
+// Stacked high-rise crown: setback mechanical penthouse behind a perforated screen on a roof deck.
+// Shares the 16b x 16b tower footprint with `cbd_podium_lobby` and `cbd_curtain_shaft`.
+structure cbd_crown {
+  import "../../models/wall_lantern.ashfox" as custom_lantern;
+
+  density = 2;
+  seed = 5023;
+  size = (16b, 9b, 16b);
+  role = hall;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+
+  palette {
+    deck = "minecraft:smooth_stone";
+    plinth = "minecraft:gray_concrete";
+    mullion = "minecraft:black_concrete";
+    glass = "minecraft:glass_pane";
+    door = "minecraft:iron_door[facing=north,half=lower,hinge=left,open=false]";
+    screen = "minecraft:iron_bars";
+    coping = "minecraft:smooth_stone_slab[type=bottom]";
+    wall_cap = "minecraft:stone_brick_wall";
+    stair_trim = "minecraft:smooth_quartz_stairs";
+    beacon = asset(custom_lantern, "minecraft:lantern[hanging=false]");
+  }
+
+  prefab RoofBeacon {
+    set { at = (0b, 0b, 0b); block = wall_cap; }
+    set { at = (0b, 1b, 0b); block = beacon; }
+  }
+
+  floor mech_level {
+    y = 0b;
+    height = 4b;
+    room plant_room {
+      from = (4b, 4b);
+      size = (8b, 8b);
+      kind = hall;
+      floor = deck;
+      wall = plinth;
+      frame = mullion;
+      ceiling = plinth;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture { baseboard = led_strip; wainscot = none; molding = neon_channel; ceiling = coffered; strip_light_color = "#9cf3ff"; }
+        study_nook control_desk { on = nw; }
+        pendant mech_light { on = center; drop = 0.5; }
+      }
+    }
+    facade plant_room.south {
+      door { at = center; width = 2b; height = 2b; block = door; hinge = left; frame = mullion; lintel = mullion; }
+    }
+    facade plant_faces {
+      on = [plant_room.north, plant_room.east, plant_room.west];
+      window { at = center; width = 4b; height = 2b; y_offset = 1b; glass = glass; frame = mullion; }
+    }
+  }
+
+  roof {
+    on = plant_room;
+    style = flat_parapet;
+    axis = x;
+    overhang = 0b;
+    trim = coping;
+    ridge = coping;
+  }
+
+  // Roof deck, parapet coping and the mechanical screen ring around the setback plant room.
+  box { from = (0b, 0b, 0b); to = (15b, 0b, 15b); block = deck; }
+  walls { from = (0b, 1b, 0b); to = (15b, 1b, 15b); block = coping; }
+  walls { from = (1b, 1b, 1b); to = (14b, 3b, 14b); block = screen; }
+  box { from = (7b, 5b, 7b); to = (8b, 8b, 8b); block = mullion; }
+  set { at = (6b, 5b, 7b); block = stair_trim; }
+  set { at = (9b, 5b, 7b); block = stair_trim; }
+  place RoofBeacon { at = (2b, 1b, 2b); rotate = 0; }
+
+  anchor plant_entry : std.entry { room = plant_room; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }
+}

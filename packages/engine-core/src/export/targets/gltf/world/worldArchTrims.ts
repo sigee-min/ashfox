@@ -9,6 +9,7 @@ import { emitTrimBoxes } from '../../../../compiler/structure/trim/trim';
 import type { WorldProduct, WorldStructureRef } from '../../../../compiler/world/contract';
 import { placementWorldDirection, placementWorldPoint } from '../../../../compiler/world/footprint';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
+import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import type { Vec3 } from '../../../../model/identity';
 import type { CubeFaceDirection } from '../../../../model/scene';
 import { resolveAnyTileLayer } from './worldAtlas';
@@ -135,7 +136,7 @@ const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => 
   const index = new WorldSpatialBins<WorldTrim>(product.heightfield.chunkSize);
   for (const settlement of product.settlements) {
     const modernUrban = settlement.regime === 'modern_urban';
-    for (const placement of settlement.placements) {
+    for (const placement of stackedPlacements(settlement.placements)) {
       const ref = product.structures?.[placement.structure];
       if (!ref) continue;
       const directions = DIRS6.map((dir) =>

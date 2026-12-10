@@ -14,6 +14,7 @@ import {
 import { placementWorldPoint } from '../../../../compiler/world/footprint';
 import { isWorldPropAsset, propSpecOf } from '../../../../compiler/world/village';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
+import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import { classifyPropAsset } from './worldPropShapes';
 import { placeTreeOffset, planTreeStamp, type TreeStampPlan } from './worldTreePlan';
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
@@ -51,7 +52,7 @@ const indexStructureBoxes = (product: WorldProduct): WorldSpatialBins<WorldBoxCo
   const index = new WorldSpatialBins<WorldBoxCollider>(product.heightfield.chunkSize);
   const byRef = new Map<WorldStructureRef, ReturnType<typeof collectStaticInteriorColliders>>();
   for (const settlement of product.settlements) {
-    for (const p of settlement.placements) {
+    for (const p of stackedPlacements(settlement.placements)) {
       const ref = product.structures?.[p.structure];
       // A reference without evaluated geometry has no physical shell in the chunk.
       if (!ref?.grid) continue;

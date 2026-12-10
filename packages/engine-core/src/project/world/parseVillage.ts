@@ -1,17 +1,31 @@
-import type { AshfoxBareStmt, AshfoxBlock, AshfoxStatement } from '../program/syntax/blockAst';
+import type {
+  AshfoxBareStmt,
+  AshfoxBlock,
+  AshfoxExpr,
+  AshfoxNamedBlock,
+  AshfoxStatement,
+} from '../program/syntax/blockAst';
 import type { SourceSpan } from '../source/contract';
-import type { WorldVillageBuildingSpec } from './contract';
+import type { WorldTowerStackSpec, WorldVillageBuildingSpec } from './contract';
+import { WORLD_HEIGHT_LIMIT } from './limits';
 import {
   collectWorldProps,
   failWorld,
   readFacingDeg,
   readIdent,
+  readNum,
   readOffsetVec3,
   readVec2,
 } from './parseSpec';
 
-const BUILDING_KEYS = new Set(['at', 'offset', 'facing']);
+const PLACEMENT_KEYS = ['at', 'offset', 'facing'] as const;
+const BUILDING_KEYS = new Set<string>(PLACEMENT_KEYS);
+const TOWER_MODULE_KEYS = ['podium', 'shaft', 'crown'] as const;
+const TOWER_KEYS = new Set<string>([...TOWER_MODULE_KEYS, 'floors', ...PLACEMENT_KEYS]);
+const PLAIN_UNITS = new Set(['plain'] as const);
 const BUILDING_SYNTAX = '<structure> [as <alias>] [{ at | offset; facing; }];';
+const TOWER_SYNTAX =
+  'tower <id> { podium = <structure>; shaft = <structure>; floors = <int>; crown = <structure>; }';
 
 interface BuildingHeader {
   readonly structure: string;
@@ -76,16 +90,70 @@ const allocateBuildingAlias = (
   return generated;
 };
 
+type PlacementProps = Pick<WorldVillageBuildingSpec, 'at' | 'offset' | 'facingDeg'>;
+
+const readPlacementProps = (
+  props: ReadonlyMap<string, AshfoxExpr> | null,
+  span: SourceSpan,
+  file: string,
+): PlacementProps => {
+  if (props?.has('at') && props.has('offset')) {
+    failWorld(file, span, 'at or offset (not both)', 'both at and offset');
+  }
+  return {
+    ...(props?.has('at') ? { at: readVec2(props.get('at')!, file) } : {}),
+    ...(props?.has('offset') ? { offset: readOffsetVec3(props.get('offset')!, file) } : {}),
+    ...(props?.has('facing') ? { facingDeg: readFacingDeg(props.get('facing')!, file) } : {}),
+  };
+};
+
+const isTowerStmt = (stmt: AshfoxStatement): stmt is AshfoxNamedBlock =>
+  stmt.kind === 'named-block' && stmt.blockKind === 'tower' && stmt.name !== null;
+
+const readTowerFloors = (expr: AshfoxExpr, file: string): number => {
+  const floors = readNum(expr, file, PLAIN_UNITS);
+  if (!Number.isInteger(floors) || floors < 1 || floors > WORLD_HEIGHT_LIMIT) {
+    return failWorld(file, expr.span, `integer floors in 1..${WORLD_HEIGHT_LIMIT}`, `${floors}`);
+  }
+  return floors;
+};
+
+/** `tower <id> { ... }`: the podium is the placed building; shaft repeats and crown stack on it. */
+const parseTowerBuilding = (
+  stmt: AshfoxNamedBlock,
+  usedAliases: Set<string>,
+  file: string,
+): WorldVillageBuildingSpec => {
+  const props = collectWorldProps(stmt.block, file, TOWER_KEYS).exprs;
+  const [podium, shaft, crown] = TOWER_MODULE_KEYS.map((key) => {
+    const expr = props.get(key) ?? failWorld(file, stmt.span, TOWER_SYNTAX, `missing ${key}`);
+    return readIdent(expr, file, `${key} structure`);
+  });
+  const floorsExpr = props.get('floors') ?? failWorld(file, stmt.span, TOWER_SYNTAX, 'no floors');
+  const tower: WorldTowerStackSpec = {
+    shaft: shaft!,
+    floors: readTowerFloors(floorsExpr, file),
+    crown: crown!,
+    span: stmt.span,
+  };
+  return {
+    structure: podium!,
+    alias: allocateBuildingAlias(podium!, stmt.name!, usedAliases, stmt.span, file),
+    tower,
+    ...readPlacementProps(props, stmt.span, file),
+    span: stmt.span,
+  };
+};
+
 const parseSingleBuilding = (
   stmt: AshfoxStatement,
   usedAliases: Set<string>,
   file: string,
 ): WorldVillageBuildingSpec => {
+  if (isTowerStmt(stmt)) return parseTowerBuilding(stmt, usedAliases, file);
   const header = parseBuildingHeader(stmt, file);
   const props = header.block ? collectWorldProps(header.block, file, BUILDING_KEYS).exprs : null;
-  if (props?.has('at') && props.has('offset')) {
-    failWorld(file, stmt.span, 'at or offset (not both)', 'both at and offset');
-  }
+  const placement = readPlacementProps(props, stmt.span, file);
   const alias = allocateBuildingAlias(
     header.structure,
     header.explicitAlias,
@@ -93,14 +161,7 @@ const parseSingleBuilding = (
     stmt.span,
     file,
   );
-  return {
-    structure: header.structure,
-    alias,
-    ...(props?.has('at') ? { at: readVec2(props.get('at')!, file) } : {}),
-    ...(props?.has('offset') ? { offset: readOffsetVec3(props.get('offset')!, file) } : {}),
-    ...(props?.has('facing') ? { facingDeg: readFacingDeg(props.get('facing')!, file) } : {}),
-    span: stmt.span,
-  };
+  return { structure: header.structure, alias, ...placement, span: stmt.span };
 };
 
 /** Parses a `buildings { ... }` sub-block inside a `settlement`. */

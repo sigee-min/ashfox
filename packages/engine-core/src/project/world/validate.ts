@@ -3,6 +3,7 @@ import {
   TREE_SPECIES_IDS,
   type WorldSourceUnit,
   type WorldStructureImport,
+  type WorldVillageBuildingSpec,
   type WorldWaypointRef,
 } from './contract';
 import { failWorldBounds, failWorldImport } from './parseSpec';
@@ -128,6 +129,12 @@ const collectImportAliases = (
   return aliases;
 };
 
+/** Import aliases a building consumes: its structure plus any tower modules (`<alias>.<design>`). */
+const buildingImportAliases = (b: WorldVillageBuildingSpec): readonly string[] => {
+  const modules = b.tower ? [b.structure, b.tower.shaft, b.tower.crown] : [b.structure];
+  return modules.map((name) => name.split('.')[0]!);
+};
+
 /**
  * World imports name structure sources only: each must be a relative `.ashfox` path and be
  * consumed by at least one settlement `buildings` entry, unless its alias names a catalog tree
@@ -143,10 +150,12 @@ export const validateStructureImports = (
   const used = new Set<string>();
   for (const s of settlements) {
     for (const b of s.buildings) {
-      if (!aliases.has(b.structure)) {
-        failWorldImport(file, b.span, 'imported structure alias', b.structure, [...aliases]);
+      for (const alias of buildingImportAliases(b)) {
+        if (!aliases.has(alias)) {
+          failWorldImport(file, b.span, 'imported structure alias', alias, [...aliases]);
+        }
+        used.add(alias);
       }
-      used.add(b.structure);
     }
   }
   for (const imp of imports) {

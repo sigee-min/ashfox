@@ -3,6 +3,7 @@ import { structureFrameOffset } from '../../../../compiler/structure/meta/frame'
 import type { WorldCompiledPlacement, WorldProduct } from '../../../../compiler/world/contract';
 import { placementWorldDirection, placementWorldPoint } from '../../../../compiler/world/footprint';
 import { WorldSpatialBins } from '../../../../compiler/world/spatialBins';
+import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import type { Vec3 } from '../../../../model/identity';
 import type { CubeFaceDirection } from '../../../../model/scene';
 import type { CardinalFacing } from '../../../../project/structure/contract';
@@ -138,7 +139,7 @@ const computeOpeningWindowTone = (
     (a[0] + b[0]) * 0.5,
     (a[1] + b[1]) * 0.5,
     (a[2] + b[2]) * 0.5,
-    opening.from[1] <= 4,
+    a[1] - placement.padElevation <= 4,
   );
 };
 
@@ -217,7 +218,7 @@ function facadeWindows(product: WorldProduct): WorldSpatialBins<FacadeWindow> {
   const index = new WorldSpatialBins<FacadeWindow>(product.heightfield.chunkSize);
   for (const settlement of product.settlements) {
     const modernUrban = settlement.regime === 'modern_urban';
-    for (const placement of settlement.placements) {
+    for (const placement of stackedPlacements(settlement.placements)) {
       const grid = product.structures?.[placement.structure]?.grid;
       if (!grid) continue;
       indexPlacementWindows(index, placement, grid, modernUrban);

@@ -184,6 +184,13 @@ export interface WorldPlacementFrame {
   readonly facingDeg: WorldPlacementFacing;
 }
 
+/** One stacked tower module above a podium placement: compiled structure id and its lift. */
+export interface WorldPlacementStackLevel {
+  readonly structure: string;
+  /** Height above the podium frame where this module's frame sits. */
+  readonly yOffset: number;
+}
+
 export interface WorldCompiledPlacement extends WorldPlacementFrame {
   readonly settlement: string;
   /** Compiled structure id the runtime instantiates. */
@@ -198,6 +205,8 @@ export interface WorldCompiledPlacement extends WorldPlacementFrame {
   readonly parcelId?: string;
   readonly subterraneanVolumes?: readonly WorldPlacementBasement[];
   readonly subterraneanSockets?: readonly WorldSubterraneanSocket[];
+  /** Tower shaft repeats and crown stacked on this podium, bottom to top (`tower` entries). */
+  readonly stack?: readonly WorldPlacementStackLevel[];
 }
 
 export interface WorldCompiledPlinth {
