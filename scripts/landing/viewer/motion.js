@@ -16,6 +16,7 @@ export const createMotionController = (reducedQuery) => {
   let action = null;
   let activeClip = null;
   let playing = false;
+  let userOverride = 'none';
   let speed = 1;
   let expressionVariants = [];
   let activeClipScaleNames = new Set();
@@ -41,9 +42,10 @@ export const createMotionController = (reducedQuery) => {
     clips = [];
     action = null;
     activeClip = null;
+    userOverride = 'none';
   };
 
-  const select = (name, start = true, instant = false) => {
+  const applyClip = (name, start = true, instant = false) => {
     const clip = mixer && (clips.find((c) => c.name === name) || clips[0]);
     if (!clip) return null;
     if (start) playing = true;
@@ -82,26 +84,50 @@ export const createMotionController = (reducedQuery) => {
     return activeClip;
   };
 
+  const select = (name, start = true, instant = false) => {
+    if (start) userOverride = 'play';
+    return applyClip(name, start, instant);
+  };
+
   const attach = (root, animations, previewClip = undefined) => {
     dispose();
     expressionVariants = collectGltfExpressionVariants(root);
     mixer = new THREE.AnimationMixer(root);
     clips = Array.isArray(animations) ? animations : [];
-    playing = clips.length > 0 && !reducedQuery.matches;
+    const autoplay = clips.length > 0 && !reducedQuery.matches;
+    playing = autoplay;
     if (!clips.length) return;
     const requested =
       typeof previewClip === 'string' && previewClip.length > 0
         ? previewClip
         : root?.userData?.ashfoxPreviewClip;
     const preferred = (requested && clips.find((c) => c.name === requested)?.name) || clips[0].name;
-    select(preferred, !reducedQuery.matches, true);
+    applyClip(preferred, autoplay, true);
+  };
+
+  const syncReducedMotion = () => {
+    if (!action || !clips.length) return;
+    if (reducedQuery.matches) {
+      if (userOverride !== 'play' && playing) {
+        playing = false;
+        action.paused = true;
+      }
+      return;
+    }
+    if (userOverride === 'none' && !playing) {
+      if (isFinished()) action.time = 0;
+      playing = true;
+      action.paused = false;
+    }
   };
 
   return {
     attach,
     select,
+    syncReducedMotion,
     setPlaying: (next) => {
       playing = Boolean(next) && clips.length > 0;
+      userOverride = playing ? 'play' : 'pause';
       if (!action) return;
       // Playing a finished one-shot clip starts it over, as the engine would.
       if (playing && isFinished()) action.time = 0;
@@ -129,10 +155,13 @@ export const createMotionController = (reducedQuery) => {
       mixer.timeScale = prev;
       resetUnanimatedExpressionVariants(expressionVariants, activeClipScaleNames);
     },
-    replay: () => {
+    replay: (options = undefined) => {
+      const auto = Boolean(options?.auto);
       if (!mixer || !clips.length) return;
+      if (auto && (reducedQuery.matches || userOverride === 'pause')) return;
+      if (!auto) userOverride = 'play';
       if (!action) {
-        select(clips[0].name, true, true);
+        applyClip(clips[0].name, true, true);
         return;
       }
       mixer.stopAllAction();
