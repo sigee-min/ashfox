@@ -1,9 +1,8 @@
-import { add3, dot3, length3, mul3, normalize3, sub3 } from '../../math/vec3';
+import { add3, cross3, dot3, length3, mul3, normalize3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
 import {
   CUBE_FACE_DIRECTIONS,
   PLANE_FACE_DIRECTIONS,
-  cubeUnrotatedBounds,
   type CubeFace,
   type CubeNode,
   type CylinderNode,
@@ -20,8 +19,7 @@ export interface AuditFaceBinding {
   readonly nodeId: string;
   readonly direction: string;
   readonly face: CubeFace;
-  readonly worldWidth: number;
-  readonly worldHeight: number;
+  readonly worldArea: number;
   readonly isTop: boolean;
   readonly isBottom: boolean;
 }
@@ -264,15 +262,19 @@ export const customPrimObb = (
   };
 };
 
-const solidFaceDims = (
-  dx: number,
-  dy: number,
-  dz: number,
-  dir: string,
-): readonly [number, number] => {
-  if (dir === 'north' || dir === 'south') return [dx, dy];
-  if (dir === 'east' || dir === 'west') return [dz, dy];
-  return [dx, dz];
+const obbEdge = (axis: Vec3, halfLength: number): Vec3 => scale3(axis, halfLength * 2);
+
+const obbFaceWorldArea = (obb: AuditObb, dir: string): number => {
+  const vx = obbEdge(obb.ax, obb.half[0]);
+  const vy = obbEdge(obb.ay, obb.half[1]);
+  const vz = obbEdge(obb.az, obb.half[2]);
+  if (dir === 'front' || dir === 'back' || dir === 'north' || dir === 'south') {
+    return length3(cross3(vx, vy));
+  }
+  if (dir === 'east' || dir === 'west') {
+    return length3(cross3(vz, vy));
+  }
+  return length3(cross3(vx, vz));
 };
 
 const collectSolidNodeFaces = (
@@ -281,21 +283,14 @@ const collectSolidNodeFaces = (
   worldCenterY: number,
   out: AuditFaceBinding[],
 ): void => {
-  const b = node.kind === 'cube' ? cubeUnrotatedBounds(node) : customPrimBounds(node);
-  const inf = node.kind === 'cube' ? node.inflate : 0;
-  const dx = Math.abs(b.to[0] - b.from[0]) + inf * 2;
-  const dy = Math.abs(b.to[1] - b.from[1]) + inf * 2;
-  const dz = Math.abs(b.to[2] - b.from[2]) + inf * 2;
   for (const dir of CUBE_FACE_DIRECTIONS) {
     const face = node.faces[dir];
     if (!face.enabled) continue;
-    const [worldWidth, worldHeight] = solidFaceDims(dx, dy, dz, dir);
     out.push({
       nodeId: node.id,
       direction: dir,
       face,
-      worldWidth,
-      worldHeight,
+      worldArea: obbFaceWorldArea(obb, dir),
       isTop: dir === 'up' || (dir !== 'down' && obb.center[1] > worldCenterY),
       isBottom: dir === 'down' || (dir !== 'up' && obb.center[1] < worldCenterY),
     });
@@ -313,6 +308,7 @@ export const collectNodeFaces = (
     return;
   }
   const ny = Math.abs(dot3(obb.az, [0, 1, 0]));
+  const worldArea = obbFaceWorldArea(obb, 'front');
   for (const dir of PLANE_FACE_DIRECTIONS) {
     const face = node.faces[dir];
     if (!face.enabled) continue;
@@ -320,8 +316,7 @@ export const collectNodeFaces = (
       nodeId: node.id,
       direction: dir,
       face,
-      worldWidth: node.size[0],
-      worldHeight: node.size[1],
+      worldArea,
       isTop: ny > 0.5 || obb.center[1] > worldCenterY,
       isBottom: obb.center[1] < worldCenterY,
     });

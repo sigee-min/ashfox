@@ -241,7 +241,7 @@ const sampleFacePixels = (
       if (recordFaceTexel(binding, buf, bounds, x, y, acc)) opaqueCount += 1;
     }
   }
-  const worldArea = Math.max(0.25, binding.worldWidth * binding.worldHeight);
+  const worldArea = Math.max(0.25, binding.worldArea);
   const uvArea = bounds.uvW * bounds.uvH;
   acc.ppuSamples.push({ ppu: Math.sqrt(uvArea / worldArea), weight: worldArea });
   return opaqueCount > 0;

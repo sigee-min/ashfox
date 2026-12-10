@@ -40,6 +40,7 @@
       "packages/engine-core/tests/audit/structure.test.ts": 175,
       "packages/engine-core/tests/audit/suggestedfix.test.ts": 496,
       "packages/engine-core/tests/audit/terraintiles.test.ts": 5300,
+      "packages/engine-core/tests/audit/uvdensity.test.ts": 15,
       "packages/engine-core/tests/audit/vehiclecabin.test.ts": 446,
       "packages/engine-core/tests/audit/wedgeroles.test.ts": 6,
       "packages/engine-core/tests/commands/workspace.test.ts": 63,
