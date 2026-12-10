@@ -99,7 +99,7 @@ export const createMotionController = (reducedQuery) => {
     return applyClip(name, nextPlayback, instant);
   };
 
-  const attach = (root, animations, previewClip = undefined, initialPlaying = undefined) => {
+  const attach = (root, animations, previewClip = undefined) => {
     dispose();
     expressionVariants = collectGltfExpressionVariants(root);
     mixer = new THREE.AnimationMixer(root);
@@ -110,15 +110,7 @@ export const createMotionController = (reducedQuery) => {
         ? previewClip
         : root?.userData?.ashfoxPreviewClip;
     const preferred = (requested && clips.find((c) => c.name === requested)?.name) || clips[0].name;
-    const initialPlayback =
-      typeof initialPlaying === 'boolean'
-        ? initialPlaying
-          ? 'explicit'
-          : 'paused'
-        : reducedQuery.matches
-          ? 'reduced'
-          : 'automatic';
-    applyClip(preferred, initialPlayback, true);
+    applyClip(preferred, reducedQuery.matches ? 'reduced' : 'automatic', true);
   };
 
   const syncReducedMotion = () => {

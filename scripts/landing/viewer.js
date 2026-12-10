@@ -244,12 +244,7 @@ const createStudioController = (host, initialOptions = {}) => {
         worldLife = createWorldLifeController(currentModel, worldState.life);
       }
       lod.attachModel(currentModel, bounds);
-      motion.attach(
-        currentModel,
-        gltf.animations,
-        opts.previewClip ?? initialOptions.previewClip,
-        opts.playing,
-      );
+      motion.attach(currentModel, gltf.animations, opts.previewClip);
 
       if (fallback) fallback.hidden = true;
       host.dataset.ready = 'true';
