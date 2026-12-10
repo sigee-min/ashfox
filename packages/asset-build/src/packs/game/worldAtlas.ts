@@ -1,8 +1,14 @@
 import { blitAtlasAuxChannel, blitPaddedRgba } from '@ashfox/engine-core';
 import { clamp01, compareText } from '@ashfox/internal-contracts';
-import type { Artifact } from '../../bundle/contract';
+import { BuildFailure, type Artifact } from '../../bundle/contract';
 import { parseGlb, type GlbJson, type GlbPrimitive } from './glbCodec';
-import { encodePackPng, packPaddedRects, type DecodedPng, type PackedRect } from './raster';
+import {
+  decodePackPng,
+  encodePackPng,
+  packPaddedRects,
+  type DecodedPng,
+  type PackedRect,
+} from './raster';
 import { inspectPropMaterials, type EligibleMaterial } from './worldInspect';
 import {
   finalizeGlbTarget,
@@ -39,15 +45,10 @@ interface WorldPropAtlasResult {
   readonly stats: WorldPropAtlasStats;
 }
 
-interface AtlasSlotData {
-  readonly slotKey: string;
-  readonly filter: 'nearest' | 'linear';
-  readonly base: DecodedPng;
-  readonly mr?: DecodedPng;
-  readonly normal?: DecodedPng;
-  readonly metallicFactor: number;
-  readonly roughnessFactor: number;
-}
+type AtlasSlotData = Pick<
+  EligibleMaterial,
+  'slotKey' | 'base' | 'mr' | 'normal' | 'metallicFactor' | 'roughnessFactor'
+>;
 
 const isStaticPropGlb = (
   file: Artifact,
@@ -86,22 +87,19 @@ const collectFilterGroups = (eligible: readonly EligibleMaterial[]) => {
   const byFilter = new Map<'nearest' | 'linear', Map<string, AtlasSlotData>>();
   for (const item of eligible) {
     const slots = byFilter.get(item.filter) ?? new Map<string, AtlasSlotData>();
-    if (!slots.has(item.slotKey)) {
-      slots.set(item.slotKey, {
-        slotKey: item.slotKey,
-        filter: item.filter,
-        base: item.base,
-        mr: item.mr,
-        normal: item.normal,
-        metallicFactor: item.metallicFactor,
-        roughnessFactor: item.roughnessFactor,
-      });
-    }
+    if (!slots.has(item.slotKey)) slots.set(item.slotKey, item);
     byFilter.set(item.filter, slots);
   }
   return [...byFilter.entries()]
     .filter(([, slots]) => slots.size >= 2)
     .sort((a, b) => b[1].size - a[1].size || (a[0] === 'nearest' ? -1 : 1));
+};
+
+/** Only selected images reach this decode; blit the returned pixels before decoding another. */
+const decodeSlotImage = (image: AtlasSlotData['base']): DecodedPng => {
+  const decoded = decodePackPng(image.bytes);
+  if (!decoded) throw new BuildFailure('pack.source', `Unreadable atlas PNG ${image.hash}`);
+  return decoded;
 };
 
 const blitSlotAuxLayers = (
@@ -113,15 +111,29 @@ const blitSlotAuxLayers = (
   normalRgba: Uint8Array | null,
 ): void => {
   if (mrRgba) {
-    blitAtlasAuxChannel(mrRgba, width, data.mr?.rgba, rect, pad, [
-      255,
-      Math.round(clamp01(data.roughnessFactor) * 255),
-      Math.round(clamp01(data.metallicFactor) * 255),
-      255,
-    ]);
+    blitAtlasAuxChannel(
+      mrRgba,
+      width,
+      data.mr ? decodeSlotImage(data.mr).rgba : undefined,
+      rect,
+      pad,
+      [
+        255,
+        Math.round(clamp01(data.roughnessFactor) * 255),
+        Math.round(clamp01(data.metallicFactor) * 255),
+        255,
+      ],
+    );
   }
   if (normalRgba) {
-    blitAtlasAuxChannel(normalRgba, width, data.normal?.rgba, rect, pad, [128, 128, 255, 255]);
+    blitAtlasAuxChannel(
+      normalRgba,
+      width,
+      data.normal ? decodeSlotImage(data.normal).rgba : undefined,
+      rect,
+      pad,
+      [128, 128, 255, 255],
+    );
   }
 };
 
@@ -273,7 +285,7 @@ const buildSingleFilterAtlas = (
     blitPaddedRgba(
       baseRgba,
       packed.width,
-      base.rgba,
+      decodeSlotImage(base).rgba,
       base.width,
       base.height,
       rect.x,
