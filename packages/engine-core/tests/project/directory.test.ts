@@ -368,3 +368,30 @@ assert.equal(
   false,
   'Reusing compilation must still reject unreachable declared modules.',
 );
+
+// Variant slice with keepExports retains all emitted variant exports and excludes unrelated ones.
+const { cfg: variantSliceCfg, files: variantSliceFiles } = loadSlicedShowcaseWorkspace(
+  { models: ['bunting_short'] },
+  { keepExports: true },
+);
+const variantSliceConfig = readDirectoryWorkspace(variantSliceCfg);
+const variantExportNames = variantSliceConfig.exports.map((e) => e.name).sort();
+assert.deepEqual(
+  variantExportNames,
+  ['bunting_long', 'bunting_short'],
+  'variant slice with keepExports must retain all emitted variant exports and exclude unrelated ones',
+);
+assert.deepEqual(
+  variantSliceConfig.exports.map((e) => `${e.entry.packageName}:${e.entry.entryName}`).sort(),
+  ['models:bunting_long', 'models:bunting_short'],
+);
+const { cfg: variantNoExportsCfg } = loadSlicedShowcaseWorkspace({ models: ['bunting_short'] });
+assert.deepEqual(readDirectoryWorkspace(variantNoExportsCfg).exports, []);
+const variantCompiled = compileDirectoryWorkspace(variantSliceCfg, variantSliceFiles, stdLibs);
+assert.equal(variantCompiled.ok, true, 'variant slice with retained exports must compile');
+if (variantCompiled.ok) {
+  assert.deepEqual(variantCompiled.products.map((p) => p.entry.entryName).sort(), [
+    'bunting_long',
+    'bunting_short',
+  ]);
+}

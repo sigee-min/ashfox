@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { elaborateModelVariants } from '@ashfox/engine-core';
 import { runJson } from './clispawn';
 
 // Slices of the showcase workspace, derived from its manifest, so CLI tests that run
@@ -48,18 +49,31 @@ const readConfig = (root: string): ShowcaseConfig =>
 const entryKey = (pkg: ShowcasePackage, entry: ShowcaseEntry): EntryKey =>
   `${pkg.name}/${entry.name}`;
 
-/** Canonical product keys emitted by one entry (one per declared variant, or the entry itself). */
+/** Canonical product keys emitted by one source (one per elaborated variant, or the entry itself). */
+export const entrySourceProductKeys = (
+  packageName: string,
+  entryName: string,
+  source: string,
+  sourcePath: string,
+): readonly EntryKey[] => {
+  if (!/\bvariant\b/.test(source)) return [`${packageName}/${entryName}`];
+  const variants = elaborateModelVariants(source, sourcePath);
+  return variants.length > 0
+    ? variants.map((v) => `${packageName}/${v.modelId}`)
+    : [`${packageName}/${entryName}`];
+};
+
 const entryProductKeys = (
   root: string,
   pkg: ShowcasePackage,
   entry: ShowcaseEntry,
-): readonly EntryKey[] => {
-  const src = fs.readFileSync(path.join(root, pkg.root, entry.path), 'utf8');
-  const variants = [...src.matchAll(/^\s*variant\s+([a-zA-Z0-9_]+)\s*\{/gm)].map((m) => m[1]!);
-  return variants.length > 0
-    ? variants.map((v) => `${pkg.name}/${entry.name}_${v}`)
-    : [entryKey(pkg, entry)];
-};
+): readonly EntryKey[] =>
+  entrySourceProductKeys(
+    pkg.name,
+    entry.name,
+    fs.readFileSync(path.join(root, pkg.root, entry.path), 'utf8'),
+    entry.path,
+  );
 
 const expectedProductKeys = (root: string, seeds: readonly EntryKey[]): readonly EntryKey[] => {
   const seedSet = new Set(seeds);
