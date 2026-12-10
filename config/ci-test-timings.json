@@ -332,7 +332,7 @@
       "packages/engine-core/tests/program/worldz3aethel.test.ts": 97920,
       "packages/engine-core/tests/program/worldz3civil.test.ts": 68546,
       "packages/engine-core/tests/program/worldz3integration.test.ts": 14360,
-      "packages/engine-core/tests/program/worldz3thorn.test.ts": 83736,
+      "packages/engine-core/tests/program/worldz3thorn.test.ts": 43700,
       "packages/engine-core/tests/program/worldz3trees.test.ts": 45204,
       "packages/engine-core/tests/program/worldzoning.test.ts": 41318,
       "packages/engine-core/tests/project/blockstate.test.ts": 15,
