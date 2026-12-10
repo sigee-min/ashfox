@@ -79,7 +79,10 @@ const main = async () => {
   assert.throws(() => readGameAssetManifest(bad), /playback/);
   const old = structuredClone(manifest);
   delete old.assets[0].variants[0].playback;
-  assert.throws(() => readGameAssetManifest(old), /fields/);
+  assert.throws(
+    () => readGameAssetManifest(old),
+    /Game manifest: assets\[0\]\.variants\[0\] is missing required field 'playback'/,
+  );
   const mismatched = structuredClone(manifest);
   mismatched.assets[0].variants[0].frames++;
   assert.throws(() => readGameAssetManifest(mismatched), /variant/);

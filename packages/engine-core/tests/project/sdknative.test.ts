@@ -9,7 +9,19 @@ const MANIFEST: SdkManifestInput = {
       id: 'sfx.fire_loop',
       kind: 'sound',
       codec: 'wav',
-      variants: [{ id: 'base', file: 'audio/fire_loop.ogg', playback: { kind: 'loop' } }],
+      variants: [
+        {
+          id: 'base',
+          file: 'audio/fire_loop.ogg',
+          durationSeconds: 1,
+          sampleRate: 48000,
+          channels: 1,
+          frames: 48000,
+          playback: { kind: 'loop', startFrame: 0, endFrame: 48000 },
+          stream: true,
+          codec: 'ogg',
+        },
+      ],
     },
   ],
 };

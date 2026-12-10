@@ -1,16 +1,14 @@
-import type { SoundProduct } from '@ashfox/audio-core';
 import type {
   CrowdBatClipMeta,
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
+  GameSoundVariant,
   ModelArmorMeta,
   ModelColliderSet,
   ModelDamageStateMeta,
   ModelRigMeta,
 } from '@ashfox/engine-core';
 import type { Artifact, FileRecord } from '../../bundle/contract';
-/** Sound variants at or above this duration stream from storage instead of preloading. */
-export const STREAM_MIN_SECONDS = 6;
 interface RuntimeAssetBase {
   readonly id: string;
   readonly files: readonly FileRecord[];
@@ -85,19 +83,7 @@ export type RuntimeAsset = RuntimeAssetBase &
     | Readonly<{
         kind: 'sound';
         codec: 'wav' | 'ogg';
-        variants: readonly Readonly<{
-          readonly id: string;
-          readonly file: string;
-          readonly durationSeconds: number;
-          readonly sampleRate: number;
-          readonly channels: number;
-          readonly frames: number;
-          readonly playback: SoundProduct['playback'];
-          /** Loops and long tracks stream; short one-shots preload into memory. */
-          readonly stream: boolean;
-          /** Present only when a streamed variant was transcoded away from the pack codec. */
-          readonly codec?: 'ogg';
-        }>[];
+        variants: readonly GameSoundVariant[];
       }>
   );
 export interface GameGlbStageResult {

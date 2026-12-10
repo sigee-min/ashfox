@@ -1,0 +1,411 @@
+import { gameWireFixture } from './gamewire';
+
+type Doc = Record<string, unknown>;
+const SHA = '0'.repeat(64);
+const fileRec = (path: string, byteLength = 4): Doc => ({ path, sha256: SHA, byteLength });
+const FILE = fileRec('sprites/atlas.png');
+
+const SPRITE = {
+  id: 'ui.panel',
+  kind: 'sprite',
+  files: [fileRec('sprites/ui/panel.png')],
+  image: 'sprites/ui/panel.png',
+  width: 16,
+  height: 16,
+  pixelsPerUnit: 16,
+  filter: 'nearest',
+  nineSlice: { left: 2, right: 2, top: 2, bottom: 2 },
+};
+
+const MODEL = {
+  id: 'hero',
+  kind: 'model',
+  files: [
+    fileRec('models/hero.glb'),
+    fileRec('models/hero.bat.bin'),
+    fileRec('models/hero.bat.json'),
+  ],
+  model: 'models/hero.glb',
+  clips: [{ name: 'idle', durationSeconds: 1 }],
+  colliders: {
+    profile: 'creature',
+    aabb: { min: [-0.5, 0, -0.5], max: [0.5, 1.8, 0.5] },
+    colliders: [
+      { shape: 'capsule', axis: 'y', center: [0, 0.9, 0], radius: 0.4, height: 1.8 },
+      {
+        shape: 'box',
+        center: [0, 0.5, 0],
+        size: [1, 1, 1],
+        min: [-0.5, 0, -0.5],
+        max: [0.5, 1, 0.5],
+      },
+    ],
+    hitzones: [
+      {
+        id: 'head',
+        bone: 'head',
+        shape: 'sphere',
+        multiplier: 2,
+        tag: 'crit',
+        center: [0, 1.6, 0],
+        localCenter: [0, 0.1, 0],
+        radius: 0.25,
+      },
+    ],
+  },
+  damageState: { state: 'intact', baseId: 'hero' },
+  rig: { contract: 'humanoid', slots: ['head', 'chest'] },
+  armor: { rig: 'humanoid', slot: 'head', clearanceU: 0.5, setId: 'iron' },
+  crowd: {
+    texture: 'models/hero.bat.bin',
+    meta: 'models/hero.bat.json',
+    boneCount: 4,
+    texelsPerBone: 3,
+    width: 12,
+    height: 8,
+    fps: 30,
+    format: 'rgba16f',
+    normalScale: [1, 1, 1],
+    clips: {
+      idle: { id: 0, startRow: 0, frameCount: 8, durationSeconds: 0.25, loop: 'loop' },
+    },
+  },
+};
+
+const STRUCTURE = {
+  id: 'keep.gate',
+  kind: 'structure',
+  files: [fileRec('structures/gate.glb'), fileRec('structures/gate.structure.json')],
+  model: 'structures/gate.glb',
+  meta: 'structures/gate.structure.json',
+  coordinateSystem: 'gltf2',
+  unitsPerBlock: 1,
+  requiredExtensions: [],
+  size: [8, 6, 4],
+  zoneCount: 1,
+  lightCount: 2,
+  interactableCount: 1,
+};
+
+const SOUND_VARIANT: Doc = {
+  id: 'a',
+  file: 'audio/ping.wav',
+  durationSeconds: 0.5,
+  sampleRate: 48000,
+  channels: 1,
+  frames: 24000,
+  playback: { kind: 'oneshot' },
+  stream: false,
+};
+
+const SOUND = {
+  id: 'sfx.ping',
+  kind: 'sound',
+  files: [fileRec('audio/ping.wav', 44 + 24000 * 2)],
+  codec: 'wav',
+  variants: [SOUND_VARIANT],
+};
+
+export const VALID: Doc = {
+  ...gameWireFixture([
+    SPRITE,
+    MODEL,
+    STRUCTURE,
+    {
+      id: 'fx.spark',
+      kind: 'vfx',
+      files: [fileRec('fx/spark.glb'), fileRec('fx/spark.vfx.json')],
+      model: 'fx/spark.glb',
+      vfxSpec: 'fx/spark.vfx.json',
+      loop: 'once',
+      durationSeconds: 1,
+    },
+    {
+      id: 'world.vale',
+      kind: 'world',
+      files: [fileRec('worlds/vale.world.json')],
+      meta: 'worlds/vale.world.json',
+    },
+    SOUND,
+  ]),
+  sharedTextures: [fileRec('textures/shared.png')],
+  spriteAtlas: { image: FILE, manifest: fileRec('sprites/atlas.json') },
+};
+
+const clone = (): Doc => structuredClone(VALID);
+const withField = (key: string, value: unknown): Doc => ({ ...clone(), [key]: value });
+const without = (key: string): Doc => {
+  const doc = clone();
+  delete doc[key];
+  return doc;
+};
+const assets = (): Doc[] => clone().assets as Doc[];
+const withAsset = (index: number, patch: Doc): Doc => {
+  const list = assets();
+  list[index] = { ...list[index], ...patch };
+  return withField('assets', list);
+};
+const withSoundVariant = (patch: Doc, assetPatch: Doc = {}): Doc =>
+  withAsset(5, { ...assetPatch, variants: [{ ...structuredClone(SOUND_VARIANT), ...patch }] });
+
+const nestedSoundCases = (): readonly (readonly [string, Doc, RegExp])[] => [
+  ['empty sound variants', withAsset(5, { variants: [] }), /variants must be a non-empty list/],
+  ['bad sound codec', withAsset(5, { codec: 'mp3' }), /codec is not a valid enum/],
+  [
+    'sound duration/frames mismatch',
+    withSoundVariant({ durationSeconds: 0.75 }),
+    /durationSeconds must equal frames \/ 48000/,
+  ],
+  [
+    'sound loop below minimum delivered length',
+    withSoundVariant({
+      frames: 2399,
+      durationSeconds: 2399 / 48000,
+      playback: { kind: 'loop', startFrame: 0, endFrame: 2399 },
+      stream: true,
+    }),
+    /loop requires at least 2400 delivered frames/,
+  ],
+  ['sound zero frames', withSoundVariant({ frames: 0 }), /frames is not a valid count/],
+  [
+    'sound frames above max',
+    withSoundVariant({ frames: 1440001, durationSeconds: 1440001 / 48000 }),
+    /frames must not exceed 1440000/,
+  ],
+  ['sound channels invalid', withSoundVariant({ channels: 3 }), /channels is not a valid enum/],
+  [
+    'sound loop endFrame mismatch',
+    withSoundVariant({ playback: { kind: 'loop', startFrame: 0, endFrame: 12000 }, stream: true }),
+    /endFrame must equal variant frames/,
+  ],
+  [
+    'sound loop stream flag mismatch',
+    withSoundVariant({ playback: { kind: 'loop', startFrame: 0, endFrame: 24000 }, stream: false }),
+    /stream does not match playback\/duration streaming policy/,
+  ],
+  [
+    'sound codec override without stream',
+    withSoundVariant({ codec: 'ogg' }),
+    /codec override is only valid for streamed variants in wav packs/,
+  ],
+  [
+    'duplicate sound variant id',
+    withAsset(5, { variants: [structuredClone(SOUND_VARIANT), structuredClone(SOUND_VARIANT)] }),
+    /duplicates variant id 'a'/,
+  ],
+];
+
+const nestedKindCases = (): readonly (readonly [string, Doc, RegExp])[] => [
+  ...nestedSoundCases(),
+  [
+    'model clip negative duration',
+    withAsset(1, { clips: [{ name: 'idle', durationSeconds: -0.1 }] }),
+    /durationSeconds is not a valid nonneg/,
+  ],
+  [
+    'model collider unknown shape',
+    withAsset(1, {
+      colliders: { ...(MODEL.colliders as Doc), colliders: [{ shape: 'mesh' }] },
+    }),
+    /shape must be 'capsule' or 'box'/,
+  ],
+  [
+    'model rig duplicate slot',
+    withAsset(1, { rig: { contract: 'humanoid', slots: ['head', 'head'] } }),
+    /duplicates slot 'head'/,
+  ],
+  [
+    'model crowd width mismatch',
+    withAsset(1, { crowd: { ...(MODEL.crowd as Doc), width: 10 } }),
+    /width must equal boneCount \* 3/,
+  ],
+  [
+    'model crowd fps above max',
+    withAsset(1, { crowd: { ...(MODEL.crowd as Doc), fps: 121 } }),
+    /fps must be <= 120/,
+  ],
+  [
+    'model crowd negative normalScale',
+    withAsset(1, { crowd: { ...(MODEL.crowd as Doc), normalScale: [1, -0.5, 1] } }),
+    /normalScale entries must be non-negative/,
+  ],
+  ['sprite invalid filter', withAsset(0, { filter: 'trilinear' }), /filter is not a valid enum/],
+  [
+    'sprite nineSlice exceeds width',
+    withAsset(0, { nineSlice: { left: 8, right: 8, top: 2, bottom: 2 } }),
+    /nineSlice margins exceed sprite dimensions/,
+  ],
+  [
+    'structure size wrong length',
+    withAsset(2, { size: [4, 4] }),
+    /size must be a 3-tuple of positive integers/,
+  ],
+  [
+    'structure size zero dim',
+    withAsset(2, { size: [4, 0, 4] }),
+    /size must be a 3-tuple of positive integers/,
+  ],
+  ['vfx invalid loop', withAsset(3, { loop: 'pingpong' }), /loop is not a valid enum/],
+];
+
+const envelopeCases = (): readonly (readonly [string, unknown, RegExp])[] => [
+  ['null', null, /manifest must be an object/],
+  ['format', withField('format', 'ashfox-assets'), /manifest\.format is not a valid const/],
+  ['no format', without('format'), /missing required field 'format'/],
+  ['version', withField('version', 2), /manifest\.version is not a valid const/],
+  ['string version', withField('version', '1'), /manifest\.version/],
+  ['unknown top-level key', withField('baseUrl', '/cdn/'), /unknown field 'baseUrl'/],
+  ['empty assets', withField('assets', []), /manifest\.assets must be non-empty/],
+  ['no assets', without('assets'), /missing required field 'assets'/],
+  ['shared', withField('sharedTextures', []), /sharedTextures must be a non-empty list/],
+  ['atlas', withField('spriteAtlas', { image: FILE }), /spriteAtlas is missing.*'manifest'/],
+  [
+    'atlas file record',
+    withField('spriteAtlas', { image: FILE, manifest: { path: 'a.json' } }),
+    /spriteAtlas\.manifest is missing required field 'sha256'/,
+  ],
+  ['kind', withAsset(0, { kind: 'mesh' }), /assets\[0\]\.kind is not a known asset kind/],
+  ['non-object', withField('assets', [42]), /assets\[0\]\.kind is not a known asset kind/],
+  ['asset key', withAsset(1, { path: 'models/hero.glb' }), /assets\[1\] has unknown field 'path'/],
+  ['dead hooks', withAsset(4, { hooks: {} }), /assets\[4\] has unknown field 'hooks'/],
+  ['coordinate system', withAsset(1, { coordinateSystem: 'y-up' }), /coordinateSystem/],
+  ['zero width', withAsset(0, { width: 0 }), /assets\[0\]\.width is not a valid count/],
+  ['duplicate', withField('assets', [...assets(), assets()[0]]), /duplicates asset id 'ui\.panel'/],
+  ['no files', withAsset(0, { files: [] }), /assets\[0\]\.files must be a non-empty list/],
+  ['missing SHA', withAsset(0, { files: [{ path: 'a.png' }] }), /missing required field 'sha256'/],
+  ...(
+    [
+      ['negative length', { byteLength: -1 }, /files\[0\]\.byteLength is not a valid index/],
+      ['fractional length', { byteLength: 1.5 }, /files\[0\]\.byteLength is not a valid index/],
+      ['empty path', { path: '' }, /files\[0\]\.path is not a valid text/],
+      ['unknown file key', { mime: 'image/png' }, /files\[0\] has unknown field 'mime'/],
+    ] as const
+  ).map(
+    ([label, patch, pattern]) =>
+      [label, withAsset(0, { files: [{ ...FILE, ...patch }] }), pattern] as const,
+  ),
+];
+
+const MAX = Number.MAX_SAFE_INTEGER;
+const crowdWith = (patch: Doc): Doc => withAsset(1, { crowd: { ...MODEL.crowd, ...patch } });
+const crowdClipWith = (patch: Doc): Doc =>
+  crowdWith({ clips: { idle: { ...MODEL.crowd.clips.idle, ...patch } } });
+const soundFrames = (frames: number, loop = false): Doc =>
+  withSoundVariant(
+    {
+      frames,
+      durationSeconds: frames / 48000,
+      playback: loop ? { kind: 'loop', startFrame: 0, endFrame: frames } : { kind: 'oneshot' },
+      stream: loop || frames >= 288000,
+    },
+    { files: [fileRec('audio/ping.wav', 44 + frames * 2)] },
+  );
+
+const boundaryFailures = (): readonly (readonly [string, Doc, RegExp])[] => [
+  [
+    'structure unsafe dimension',
+    withAsset(2, { size: [MAX + 1, 6, 4] }),
+    /size must be a 3-tuple of positive integers/,
+  ],
+  [
+    'structure fractional dimension',
+    withAsset(2, { size: [1.5, 6, 4] }),
+    /size must be a 3-tuple of positive integers/,
+  ],
+  ['crowd unsafe count', crowdWith({ height: MAX + 1 }), /height is not a valid count/],
+  [
+    'crowd clip unsafe index',
+    crowdClipWith({ startRow: MAX + 1 }),
+    /startRow is not a valid index/,
+  ],
+  [
+    'crowd clip unsafe count',
+    crowdClipWith({ frameCount: MAX + 1 }),
+    /frameCount is not a valid count/,
+  ],
+  [
+    'file unsafe index',
+    withAsset(0, { files: [fileRec('sprites/ui/panel.png', MAX + 1)] }),
+    /byteLength is not a valid index/,
+  ],
+  ['sound unsafe frames', withSoundVariant({ frames: MAX + 1 }), /frames is not a valid count/],
+  [
+    'sound noncanonical sample rate',
+    withSoundVariant({ sampleRate: 44100 }),
+    /sampleRate is not a valid const/,
+  ],
+  [
+    'sound long oneshot not streamed',
+    withSoundVariant({ frames: 288000, durationSeconds: 6, stream: false }),
+    /stream does not match playback\/duration streaming policy/,
+  ],
+  [
+    'sound override in Ogg pack',
+    withSoundVariant(
+      { codec: 'ogg', playback: { kind: 'loop', startFrame: 0, endFrame: 24000 }, stream: true },
+      { codec: 'ogg' },
+    ),
+    /codec override is only valid for streamed variants in wav packs/,
+  ],
+  ['sound WAV override', withSoundVariant({ codec: 'wav' }), /codec is not a valid const/],
+  [
+    'sound loop nonzero start',
+    withSoundVariant({ playback: { kind: 'loop', startFrame: 1, endFrame: 24000 }, stream: true }),
+    /startFrame is not a valid const/,
+  ],
+  [
+    'sound oneshot loop field',
+    withSoundVariant({ playback: { kind: 'oneshot', endFrame: 24000 } }),
+    /unknown field 'endFrame'/,
+  ],
+  ...['durationSeconds', 'sampleRate', 'channels', 'frames', 'playback', 'stream'].map(
+    (field) =>
+      [
+        `missing sound ${field}`,
+        withSoundVariant({ [field]: undefined }),
+        new RegExp(`missing required field '${field}'`),
+      ] as const,
+  ),
+];
+
+export interface ManifestCase {
+  readonly label: string;
+  readonly json: string;
+  readonly diagnostic?: RegExp;
+}
+
+/** Every engine consumes the same serialized documents and expected outcome. */
+export const manifestCases = (): readonly ManifestCase[] => [
+  { label: 'all nested payloads', json: JSON.stringify(VALID) },
+  {
+    label: 'structure max safe dimension exponent',
+    json: JSON.stringify(withAsset(2, { size: [MAX, 6, 4] })).replace(
+      String(MAX),
+      '9.007199254740991e15',
+    ),
+  },
+  {
+    label: 'structure unsafe dimension exponent',
+    json: JSON.stringify(withAsset(2, { size: [MAX + 1, 6, 4] })).replace(
+      String(MAX + 1),
+      '9.007199254740992e15',
+    ),
+    diagnostic: /size must be a 3-tuple of positive integers/,
+  },
+  ...(
+    [
+      ['structure max safe dimension', withAsset(2, { size: [MAX, 6, 4] })],
+      ['crowd max safe count', crowdWith({ height: MAX })],
+      ['crowd clip max safe index', crowdClipWith({ startRow: MAX })],
+      ['crowd clip max safe count', crowdClipWith({ frameCount: MAX })],
+      ['file max safe index', withAsset(0, { files: [fileRec('sprites/ui/panel.png', MAX)] })],
+      ['sound loop minimum', soundFrames(2400, true)],
+      ...[1, 2399, 2400, 287999, 288000, 1440000].map(
+        (frames) => [`sound oneshot ${frames} frames`, soundFrames(frames)] as const,
+      ),
+    ] as const
+  ).map(([label, doc]) => ({ label, json: JSON.stringify(doc) })),
+  ...[...envelopeCases(), ...nestedKindCases(), ...boundaryFailures()].map(
+    ([label, doc, diagnostic]) => ({ label, json: JSON.stringify(doc), diagnostic }),
+  ),
+];

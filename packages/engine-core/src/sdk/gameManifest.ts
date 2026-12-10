@@ -11,9 +11,13 @@ export {
   GAME_ASSETS_WIRE,
   GAME_ASSET_WIRES,
   GAME_FILE_WIRE,
+  GAME_NESTED_WIRES,
   GAME_SPRITE_ATLAS_WIRE,
+  GAME_WIRE_LIMITS,
+  isStreamedSoundVariant,
   readGameAssetsManifest,
   type GameAssetWire,
+  type GameSoundVariant,
 } from '../../../../library/sdk/spec/gameManifest';
 export {
   SPRITE_ATLAS_FORMAT,

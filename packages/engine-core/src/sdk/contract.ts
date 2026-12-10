@@ -1,3 +1,4 @@
+import type { GameSoundVariant } from '../../../../library/sdk/spec/gameManifest';
 import type { HookSchemaDecl } from '../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../hooks/armor/contract';
 import type { ModelDamageStateMeta } from '../model/hitzone';
@@ -58,23 +59,6 @@ export interface GeneratedSdkFile {
   readonly content: string;
 }
 
-interface SdkManifestSoundVariant {
-  readonly id: string;
-  readonly file: string;
-  readonly durationSeconds?: number;
-  readonly sampleRate?: number;
-  readonly channels?: number;
-  readonly playback?: {
-    readonly kind: string;
-    readonly startFrame?: number;
-    readonly endFrame?: number;
-  };
-  /** True for long ambient/loop tracks that should stream instead of preloading. */
-  readonly stream?: boolean;
-  /** Variant-level codec override (e.g. streamed variants transcoded inside a wav pack). */
-  readonly codec?: 'wav' | 'ogg';
-}
-
 interface SdkManifestCrowdClip {
   readonly id: number;
   readonly startRow: number;
@@ -110,7 +94,7 @@ export interface SdkManifestAsset {
   readonly hooks?: string;
   readonly codec?: 'wav' | 'ogg';
   readonly clips?: readonly { readonly name: string; readonly durationSeconds: number }[];
-  readonly variants?: readonly SdkManifestSoundVariant[];
+  readonly variants?: readonly GameSoundVariant[];
   readonly colliders?: unknown;
   readonly damageState?: ModelDamageStateMeta;
   readonly rig?: ModelRigMeta;

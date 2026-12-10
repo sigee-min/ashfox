@@ -67,12 +67,15 @@ export {
 export {
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
+  isStreamedSoundVariant,
   readGameAssetsManifest,
   readSpriteAtlas,
   SPRITE_ATLAS_FORMAT,
   SPRITE_ATLAS_UV_ORIGIN,
   SPRITE_ATLAS_VERSION,
   type GameAssetWire,
+  type GameSoundVariant,
+  GAME_WIRE_LIMITS,
   type SpriteAtlasFrame,
   type SpriteAtlasWire,
 } from '../sdk/gameManifest';

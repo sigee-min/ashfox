@@ -2,6 +2,8 @@ import { readSdkLibraryFile } from '../library';
 import {
   extractMarkedSection,
   gameAssetWireTables,
+  gameNestedWireTables,
+  gameWireLimits,
   gameWireTables,
   injectRequiredMarker,
   worldWireTables,
@@ -38,12 +40,20 @@ const buildGodotWireRules = (tables: Rows): string =>
     })
     .join('\n');
 
-/** Game wire envelope tables plus `GAME_ASSETS`, the per-kind rule dictionaries keyed by `kind`. */
+/** Game wire envelope tables plus `GAME_ASSETS`, `GAME_NESTED` and `GAME_LIMITS`. */
 const buildGodotGameWireRules = (): string => {
   const kinds = Object.fromEntries(
     gameAssetWireTables().map(([kind, rows]) => [kind, godotRuleDict(rows)]),
   );
-  return `${buildGodotWireRules(gameWireTables())}\n\tconst GAME_ASSETS := ${JSON.stringify(kinds)}`;
+  const nested = Object.fromEntries(
+    gameNestedWireTables().map(([name, rows]) => [name, godotRuleDict(rows)]),
+  );
+  return [
+    buildGodotWireRules(gameWireTables()),
+    `\tconst GAME_ASSETS := ${JSON.stringify(kinds)}`,
+    `\tconst GAME_NESTED := ${JSON.stringify(nested)}`,
+    `\tconst GAME_LIMITS := ${JSON.stringify(gameWireLimits())}`,
+  ].join('\n');
 };
 
 /** The `AshfoxWorldWire` and `AshfoxGameWire` inner classes with rule tables projected from the spec. */

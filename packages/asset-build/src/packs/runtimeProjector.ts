@@ -1,5 +1,8 @@
 import {
   readGlbAshfoxMeta,
+  GAME_WIRE_LIMITS,
+  isStreamedSoundVariant,
+  type GameSoundVariant,
   type CrowdBatMetadata,
   type ModelColliderSet,
   type ModelDamageStateMeta,
@@ -93,14 +96,24 @@ export const readCatalogVfxSpec = (
   return { loop: spec.loop, durationSeconds: spec.durationSeconds };
 };
 
-export const projectSoundVariantBase = (variant: SoundVariantMeta, file: string) => ({
-  id: variant.id,
-  file,
-  durationSeconds: variant.frames / variant.sampleRate,
-  sampleRate: variant.sampleRate,
-  channels: variant.channels,
-  playback: variant.playback,
-});
+export const projectSoundVariantBase = (
+  variant: SoundVariantMeta,
+  file: string,
+): GameSoundVariant => {
+  const sampleRate = GAME_WIRE_LIMITS.soundSampleRate;
+  if (variant.sampleRate !== sampleRate)
+    throw new BuildFailure('pack.source', `${variant.id}: expected ${sampleRate} Hz sound`);
+  return {
+    id: variant.id,
+    file,
+    durationSeconds: variant.frames / sampleRate,
+    sampleRate,
+    channels: variant.channels,
+    frames: variant.frames,
+    playback: variant.playback,
+    stream: isStreamedSoundVariant(variant.playback.kind, variant.frames, sampleRate),
+  };
+};
 
 const projectSoundSdkAsset = (
   source: CatalogAsset,

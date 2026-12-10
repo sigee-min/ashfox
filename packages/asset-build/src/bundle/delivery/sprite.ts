@@ -20,7 +20,7 @@ const isNonNegativeInt = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 /** Closed `{ left, right, top, bottom }` non-negative integer margins, or `null`. */
-export const readNineSliceMargins = (value: unknown): SpriteNineSliceMargins | null => {
+const readNineSliceMargins = (value: unknown): SpriteNineSliceMargins | null => {
   if (
     !isClosedContractRecord(value) ||
     !hasExactContractKeys(value, new Set(['left', 'right', 'top', 'bottom']))

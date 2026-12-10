@@ -1,4 +1,4 @@
-import { isStreamedVariant, readGameAssetManifest } from './read';
+import { readGameAssetManifest } from './read';
 import {
   readGlbAshfoxMeta,
   readGlbRequiredExtensions,
@@ -78,8 +78,8 @@ const prepareSoundVariant = async (
   packAudio: GameAssetPack['audio'],
   context: SoundEncodeContext,
 ) => {
-  const stream = isStreamedVariant(variant.playback.kind, variant.frames, variant.sampleRate);
-  const transcode = stream && packAudio === 'wav' && context.encoder !== undefined;
+  const projected = projectSoundVariantBase(variant, filePath);
+  const transcode = projected.stream && packAudio === 'wav' && context.encoder !== undefined;
   const codec = transcode ? 'ogg' : packAudio;
   const loopMeta =
     variant.playback.kind === 'loop'
@@ -96,7 +96,7 @@ const prepareSoundVariant = async (
     context.encoded,
     context.encoder,
   );
-  return { variant, codec, stream, transcode, data };
+  return { variant: projected, codec, transcode, data };
 };
 
 const compileSoundGameAsset = async (
@@ -114,10 +114,9 @@ const compileSoundGameAsset = async (
       return prepareSoundVariant(variant, filePath, packAudio, context);
     }),
   );
-  const variants = prepared.map(({ variant, codec, stream, transcode, data }) => ({
-    ...projectSoundVariantBase(variant, context.add(`${variant.id}.${codec}`, data)),
-    frames: variant.frames,
-    stream,
+  const variants = prepared.map(({ variant, codec, transcode, data }) => ({
+    ...variant,
+    file: context.add(`${variant.id}.${codec}`, data),
     ...(transcode ? { codec: 'ogg' as const } : {}),
   }));
   return { id: bindingId, kind: 'sound', codec: packAudio, variants };

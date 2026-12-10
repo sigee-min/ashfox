@@ -173,10 +173,10 @@ export function createSoundService(
     const asset = manifest.assets.find((a) => a.id === id || a.id === `sfx.${id}`);
     const variant = asset?.variants?.[0];
     if (!variant) return;
-    const sr = variant.sampleRate ?? 48000;
-    const loop = variant.playback?.kind === 'loop';
-    const loopStart = (loop ? (variant.playback?.startFrame ?? 0) : 0) / sr;
-    const loopEnd = (loop ? (variant.playback?.endFrame ?? 0) : 0) / sr;
+    const sr = variant.sampleRate;
+    const loop = variant.playback.kind === 'loop';
+    const loopStart = (loop ? variant.playback.startFrame : 0) / sr;
+    const loopEnd = (loop ? variant.playback.endFrame : 0) / sr;
     opts.onSoundPlay?.({ id, variant, loopStart, loopEnd, loop, object: anchor });
     if (!slots || !live(owner)) return;
     const url = resolveRelUrl(variant.file, manifest.baseUrl ?? opts.manifestUrl);
@@ -185,7 +185,7 @@ export function createSoundService(
       startStream(slots, el, anchor, owner, loop, loopStart);
       return;
     }
-    const buf = await loadBuffer(url, variant.stream !== true);
+    const buf = await loadBuffer(url, !variant.stream);
     if (buf && live(owner)) startBuffer(slots, buf, anchor, owner, loop, loopStart, loopEnd);
   };
   return {

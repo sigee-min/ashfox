@@ -84,7 +84,9 @@ const SAMPLE_MANIFEST: SdkManifestInput = {
           durationSeconds: 1.0,
           sampleRate: 48000,
           channels: 2,
-          playback: { kind: 'loop', startFrame: 4800, endFrame: 48000 },
+          frames: 48000,
+          playback: { kind: 'loop', startFrame: 0, endFrame: 48000 },
+          stream: true,
         },
       ],
     },
@@ -421,7 +423,7 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(soundEvents.length, 1);
   assert.equal(soundEvents[0]!.loop, true);
-  assert.equal(soundEvents[0]!.loopStart, 0.1);
+  assert.equal(soundEvents[0]!.loopStart, 0);
   assert.equal(soundEvents[0]!.loopEnd, 1.0);
 
   await actor.setDamageState('damaged');
