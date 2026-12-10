@@ -7,13 +7,6 @@ const { registerSdkTextExtensions } = require('../../shared/sdkLibrary');
 
 const PEAK_BAR_COUNT = 96;
 
-const formatByteSize = (byteLength) => {
-  if (byteLength >= 1024 * 1024) {
-    return `${(byteLength / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  return `${Math.max(1, Math.round(byteLength / 1024))} KB`;
-};
-
 let cachedEngine = null;
 let cachedAudio = null;
 const ensureTsNode = () => {
@@ -91,5 +84,4 @@ module.exports = {
   parsePngDimensions,
   parseWavInfo,
   writeWaveSvg,
-  formatByteSize,
 };

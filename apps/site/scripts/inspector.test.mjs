@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { formatGlbSpecs } from '../../../scripts/landing/build/specs.js';
 import { localeRegistry } from '../src/locales.mjs';
 import { siteMessages } from '../src/messages.mjs';
 import { initInspector } from '../src/studio/inspector.js';
@@ -25,6 +26,35 @@ const element = () => {
   };
 };
 
+const inspectorElements = () => {
+  const code = element();
+  const button = element();
+  const raw = element();
+  const retry = element();
+  const specs = element();
+  const specRows = [];
+  const specsTable = {
+    set innerHTML(_value) {
+      specRows.length = 0;
+    },
+    append: (dt, dd) => specRows.push([dt.textContent, dd.textContent]),
+  };
+  const elements = new Map([
+    ['[data-studio-inspector]', element()],
+    ['[data-inspector-code]', code],
+    ['[data-copy-asset-source]', button],
+    ['[data-source-raw]', raw],
+    ['[data-source-retry]', retry],
+    ['[data-inspector-specs]', specs],
+    ['[data-specs-table]', specsTable],
+  ]);
+  const root = {
+    querySelector: (selector) => elements.get(selector) ?? null,
+    querySelectorAll: () => [],
+  };
+  return { root, code, button, raw, retry, specs, specRows };
+};
+
 const withInspector = async (locale, exercise, { deferClipboard = false } = {}) => {
   const copy = siteMessages(locale);
   const requests = [];
@@ -42,6 +72,7 @@ const withInspector = async (locale, exercise, { deferClipboard = false } = {}) 
       },
     },
     window: { clearTimeout() {}, setTimeout: (fn) => flashTimers.push(fn) },
+    document: { createElement: element },
   };
   const descriptors = Object.keys(globals).map((key) => [
     key,
@@ -51,29 +82,12 @@ const withInspector = async (locale, exercise, { deferClipboard = false } = {}) 
     for (const [key, value] of Object.entries(globals)) {
       Object.defineProperty(globalThis, key, { configurable: true, value });
     }
-    const code = element();
-    const button = element();
-    const raw = element();
-    const retry = element();
-    const elements = new Map([
-      ['[data-studio-inspector]', element()],
-      ['[data-inspector-code]', code],
-      ['[data-copy-asset-source]', button],
-      ['[data-source-raw]', raw],
-      ['[data-source-retry]', retry],
-    ]);
-    const root = {
-      querySelector: (selector) => elements.get(selector) ?? null,
-      querySelectorAll: () => [],
-    };
+    const { root, ...fixture } = inspectorElements();
     const inspector = initInspector(root, { lang: locale.code, copy });
     await exercise({
+      ...fixture,
       inspector,
       copy,
-      code,
-      button,
-      raw,
-      retry,
       requests,
       writes,
       pendingWrites,
@@ -85,6 +99,47 @@ const withInspector = async (locale, exercise, { deferClipboard = false } = {}) 
       else delete globalThis[key];
     }
   }
+};
+
+const exerciseByteSizes = async ({ inspector, copy, specs, specRows, requests }, locale) => {
+  const cases = [
+    [1, '1 B'],
+    [512, '512 B'],
+    [1023, '1023 B'],
+    [1024, '1 KB'],
+    [1025, '1 KB'],
+    [1535, '1 KB'],
+    [1536, '2 KB'],
+    [1048575, '1024 KB'],
+    [1048576, '1.0 MB'],
+    [1048577, '1.0 MB'],
+    [1572864, '1.5 MB'],
+    [0, '—'],
+    [-1, '—'],
+    [1.5, '—'],
+    [Number.MAX_SAFE_INTEGER + 1, '—'],
+    [NaN, '—'],
+    [Infinity, '—'],
+    [-Infinity, '—'],
+    [null, '—'],
+    [undefined, '—'],
+    ['1024', '—'],
+  ];
+  for (const [i, [byteLength, expected]] of cases.entries()) {
+    const asset = { ...entry('size'), meta: { byteLength, triangles: 10, clips: [] } };
+    asset.specs = formatGlbSpecs(asset, asset.meta);
+    const pending = inspector.render(asset);
+    if (i === 0) requests[0].resolve(new Response(''));
+    await pending;
+    assert.equal(specs.textContent, asset.specs[locale.code]);
+    assert.equal(specs.textContent.split(' · ').at(-1), expected);
+    assert.deepEqual(
+      specRows.filter(([label]) => label === copy.specSize),
+      [[copy.specSize, expected]],
+    );
+    assert.equal(asset.meta.byteLength, byteLength, 'formatting must not change numeric metadata');
+  }
+  assert.equal(requests.length, 1, 'the common source is cached');
 };
 
 const assertBlocked = async ({ button, copy, writes }) => {
@@ -242,5 +297,6 @@ for (const locale of localeRegistry.locales) {
   await withInspector(locale, exerciseFailure);
   await withInspector(locale, exerciseStale);
   await withInspector(locale, exerciseDeferredClipboard, { deferClipboard: true });
+  await withInspector(locale, (fixture) => exerciseByteSizes(fixture, locale));
 }
-console.log('inspector source tests passed');
+console.log('inspector source and byte size tests passed');
