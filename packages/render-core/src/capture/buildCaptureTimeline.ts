@@ -2,7 +2,7 @@ import type { ProjectDocument, SceneNode } from '@ashfox/engine-core';
 import { effectivelyVisibleSceneNodeIds } from '@ashfox/engine-core';
 
 import { resolveBuildReviewClip } from './buildReviewClip';
-import { planReplayFrames } from './replayTiming';
+import { requestedReplayFrameCount } from './replayTiming';
 
 export const BUILD_CAPTURE_FPS = 10;
 const MAX_BUILD_CAPTURE_FRAMES = 300;
@@ -79,7 +79,7 @@ const buildEvents = (document: ProjectDocument): readonly BuildCaptureEvent[] =>
   const clip = resolveBuildReviewClip(document);
   if (clip !== null) {
     // Real time: one clip duration at the capture rate (frame `i` shows `i / fps` seconds).
-    const holdFrames = planReplayFrames(clip.durationSeconds, BUILD_CAPTURE_FPS).frames;
+    const holdFrames = requestedReplayFrameCount(clip.durationSeconds, BUILD_CAPTURE_FPS);
     events.push(
       event('motion', 'motion', 'Activate canonical authored idle motion', null, holdFrames),
     );
