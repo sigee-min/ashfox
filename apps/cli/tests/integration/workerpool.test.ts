@@ -3,6 +3,8 @@ import { getEventListeners } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { mock } from 'node:test';
+import workerThreads, { Worker } from 'node:worker_threads';
 import { BuildFailure } from '../../../../packages/asset-build/src/bundle/contract';
 import { createWorkerPool } from '../../../../packages/asset-build/src/node/workerPool';
 
@@ -79,6 +81,84 @@ const assertRejectedFailure = (
       result.reason.message.includes(expectedMessagePart),
       `expected message "${result.reason.message}" to include "${expectedMessagePart}"`,
     );
+  }
+};
+
+const testStartupFailure = async (
+  workerPath: string,
+  failAt: number,
+  phase: 'construction' | 'listener',
+): Promise<void> => {
+  const startupError = new Error(`fixture worker ${phase} failure`);
+  const OriginalWorker = workerThreads.Worker;
+  const created: Worker[] = [];
+  let attempts = 0;
+  workerThreads.Worker = class extends OriginalWorker {
+    constructor(...args: ConstructorParameters<typeof Worker>) {
+      attempts += 1;
+      if (attempts === failAt && phase === 'construction') throw startupError;
+      super(...args);
+      created.push(this);
+      if (attempts === failAt && phase === 'listener') {
+        mock.method(
+          this,
+          'on',
+          () => {
+            throw startupError;
+          },
+          { times: 1 },
+        );
+      }
+    }
+  };
+  const pool = createWorkerPool(workerPath, 3, undefined, 3, true);
+  const ctrlA = new AbortController();
+  const ctrlB = new AbortController();
+  try {
+    const results = await settleAll(
+      [
+        pool.run<FixtureTask, string>([{ kind: 'hang' }], unexpectedLocal, ctrlA.signal),
+        pool.run<FixtureTask, string>([{ kind: 'hang' }], unexpectedLocal, ctrlB.signal),
+      ],
+      'startup failure sibling settlement',
+    );
+    for (const result of results) {
+      assert.equal(result.status, 'rejected');
+      assert.equal(result.reason, startupError, 'must retain the original startup error');
+    }
+    assert.equal(attempts, failAt, 'startup failure must not retry worker creation');
+    assert.equal(created.length, phase === 'construction' ? failAt - 1 : failAt);
+    for (const worker of created) {
+      assert.equal(worker.threadId, -1, 'worker must terminate before startup rejection');
+      for (const event of ['message', 'error', 'exit']) {
+        assert.equal(getEventListeners(worker, event).length, 0);
+      }
+    }
+    assert.equal(getEventListeners(ctrlA.signal, 'abort').length, 0);
+    assert.equal(getEventListeners(ctrlB.signal, 'abort').length, 0);
+    const close = pool.close();
+    assert.equal(pool.close(), close, 'failed startup must reuse canonical closure');
+    await withTimeout(close, 'close after startup failure');
+  } finally {
+    workerThreads.Worker = OriginalWorker;
+    await pool.close();
+    // Keep the test bounded even if the pool regresses and leaks a worker.
+    await Promise.allSettled(created.map((worker) => worker.terminate()));
+  }
+};
+
+const testStartupFailures = async (workerPath: string): Promise<void> => {
+  const cpu = os.cpus()[0]!;
+  const cpuMock = mock.method(os, 'cpus', () => [cpu, cpu, cpu]);
+  const previousJobs = process.env.ASHFOX_JOBS;
+  process.env.ASHFOX_JOBS = '3';
+  try {
+    for (const failAt of [1, 2, 3]) await testStartupFailure(workerPath, failAt, 'construction');
+    await testStartupFailure(workerPath, 2, 'listener');
+  } finally {
+    cpuMock.mock.restore();
+    if (previousJobs === undefined) delete process.env.ASHFOX_JOBS;
+    else process.env.ASHFOX_JOBS = previousJobs;
   }
 };
 
@@ -270,6 +350,7 @@ const runTests = async (): Promise<void> => {
   const prevSpawnLog = process.env.ASHFOX_TEST_SPAWN_LOG;
   process.env.ASHFOX_JOBS = '2';
   try {
+    await testStartupFailures(workerPath);
     await testConcurrentSuccessOrdering(workerPath);
     await testTaskFailureSettlesSibling(workerPath);
     await testPerBatchAbortSettlesSibling(workerPath);
