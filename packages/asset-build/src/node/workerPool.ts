@@ -1,5 +1,6 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { Worker, isMainThread, workerData, type Transferable } from 'node:worker_threads';
 import { BuildFailure } from '../bundle/contract';
 import { fromFailureMessage, type FailureMessage } from '../bundle/failure';
@@ -149,12 +150,18 @@ const runSequential = async <I, O>(
   runLocal: (task: I) => Promise<O> | O,
   signal?: AbortSignal,
 ): Promise<O[]> => {
+  // In-thread tasks never yield to the event loop, so a pending SIGINT/SIGTERM
+  // cannot run its abort listener; yield before each check so it is observed.
+  const checkpoint = async (): Promise<void> => {
+    if (signal) await yieldToEventLoop();
+    assertNotAborted(signal);
+  };
   const results: O[] = [];
   for (const task of tasks) {
-    assertNotAborted(signal);
+    await checkpoint();
     results.push(await runLocal(task));
   }
-  assertNotAborted(signal);
+  await checkpoint();
   return results;
 };
 
@@ -343,7 +350,9 @@ export const createWorkerPool = (
       );
       const desired = resolveWorkerCount(effectiveTaskCount);
       const count = maxWorkers !== undefined ? Math.min(desired, Math.max(1, maxWorkers)) : desired;
-      if ((!allowSingleTaskWorker && tasks.length <= 1) || count <= 1) {
+      // An offloading pool (the dev server) keeps one worker even at ASHFOX_JOBS=1, so
+      // compilation never blocks the caller's event loop.
+      if (!allowSingleTaskWorker && (tasks.length <= 1 || count <= 1)) {
         return runSequential(tasks, runLocal, sig);
       }
       ensurePoolWorkers(ctx, Math.min(count, Math.max(tasks.length, maxTaskCount)));

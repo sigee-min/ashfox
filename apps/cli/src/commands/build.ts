@@ -1,6 +1,7 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import {
   BuildFailure,
   compileNodeBundle,
@@ -163,6 +164,9 @@ export const runBuildCommand = async (
       sdk,
       ...(settings ? { settings } : {}),
     });
+    // Yield once so a signal delivered during in-thread compilation (ASHFOX_JOBS=1)
+    // runs its abort listener before outputs are published.
+    await yieldToEventLoop();
     if (signal.aborted) throw new BuildFailure('build.cancelled', 'Build cancelled', 130);
     const { warnings: bundleWarnings, ...cleanBundle } = bundle;
     // --strict fails before publishing, so a warned build never replaces outputs.

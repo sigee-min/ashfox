@@ -38,6 +38,9 @@ const CLI_TEST_WEIGHTS = {
 const cliTestWeight = (file) => CLI_TEST_WEIGHTS[path.basename(file)] ?? 4;
 const TIMEOUT_MS = 900_000;
 const TESTS_PREFIX = path.join(__dirname, 'tests') + path.sep;
+// Test workers build assets single-threaded (ASHFOX_JOBS=1) so the forked pool is the only
+// fan-out. Files whose subject is the parallel asset-build pool (build, perfcaching,
+// worldparallel) set ASHFOX_JOBS to os.availableParallelism() themselves.
 
 const profiles = {
   default: (file) => path.basename(file) !== 'capture.test.ts',
@@ -164,6 +167,7 @@ const createPoolWorker = (state, compileCacheDir) => {
     env: {
       ...process.env,
       ASHFOX_CLI_WORKER: '1',
+      ASHFOX_JOBS: '1',
       NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE || compileCacheDir,
     },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
