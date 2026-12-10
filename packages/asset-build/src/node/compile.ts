@@ -20,7 +20,8 @@ import {
   readCachedBuildEntry,
   type ResolvedBuildEntry,
 } from './bundleCache';
-import { cacheShape, cacheMetadata } from './cacheSchema';
+import { cacheMetadata } from './cacheSchema';
+import { cacheShape } from './cacheShape';
 import {
   createDiskCache,
   pruneDiskCache,

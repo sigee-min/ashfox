@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { BuildFailure } from '@ashfox/asset-build';
 import { readRegularFileBounded } from '../../../../packages/asset-build/src/node/boundedRead';
-import { cacheShape } from '../../../../packages/asset-build/src/node/cacheSchema';
+import { cacheShape } from '../../../../packages/asset-build/src/node/cacheShape';
 import {
   createDiskCache,
   readCacheBinary,
@@ -176,7 +176,7 @@ const assertFifoCacheMiss = (cacheDir: string): void => {
       `
         const assert = require('node:assert/strict');
         const { readCacheBinary, readCacheJson } = require('./packages/asset-build/src/node/diskCache');
-        const { cacheShape } = require('./packages/asset-build/src/node/cacheSchema');
+        const { cacheShape } = require('./packages/asset-build/src/node/cacheShape');
         const { readRegularFileBounded } = require('./packages/asset-build/src/node/boundedRead');
         const [directory, fifoJsonPath, fifoBinPath] = process.argv.slice(1);
         const cache = { enabled: true, directory, fingerprint: 'test' };

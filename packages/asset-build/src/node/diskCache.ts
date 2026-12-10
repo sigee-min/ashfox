@@ -16,7 +16,8 @@ import { readRegularFileBounded } from './boundedRead';
 import './nodeHash';
 import { noLinks } from './paths';
 
-import { CACHE_SCHEMA_VERSION, type Guard, type BlobLayout, type BinaryGuard } from './cacheSchema';
+import { CACHE_SCHEMA_VERSION, type BlobLayout, type BinaryGuard } from './cacheSchema';
+import type { Guard } from './cacheShape';
 const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
 const CACHE_KEY_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/u;
 

@@ -17,7 +17,8 @@ import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
-import { cacheJson, cacheShape } from './cacheSchema';
+import { cacheJson } from './cacheSchema';
+import { cacheShape } from './cacheShape';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 import { checkModularityIncremental } from './modCache';
 import {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cacheShape } from '../../../../packages/asset-build/src/node/cacheSchema';
+import { cacheShape } from '../../../../packages/asset-build/src/node/cacheShape';
 import {
   checkNodeSnapshot,
   compileNodeBundle,
