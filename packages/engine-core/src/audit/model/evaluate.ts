@@ -21,7 +21,6 @@ import { summarizeTelemetry } from './telemetrySum';
 import { evaluateFormPillar } from './pillarForm';
 import { evaluateRigPillar } from './pillarRig';
 import { evaluateTexturePillar } from './pillarTexture';
-import { analyzeRasterStats } from '../raster/rasterStats';
 
 const resolveProfile = (
   model: CompiledModel,
@@ -63,10 +62,10 @@ export const evaluateAssetQuality = (
   const anatomy = analyzeAnatomy(scene, input.model);
   const { profile, source: profileSource } = resolveProfile(input.model, scene, options.profile);
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
-  const raster = analyzeRasterStats(scene, input.model.textures);
   const telemetryAvailable = input.telemetry !== undefined;
   const telemetry = summarizeTelemetry(input.telemetry, input.model.forward);
   const craft = evaluateCraftFloor(profile, input.model, scene);
+  const raster = craft.raster;
   const hardGates = evaluateHardGates(
     profile,
     scene,

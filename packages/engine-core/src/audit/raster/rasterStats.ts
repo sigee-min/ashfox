@@ -10,9 +10,14 @@ import {
   recordColorPixelWithLuma,
   type ColorStatsAcc,
 } from './colorStats';
-import { ramp } from '@ashfox/internal-contracts';
+import { compareText, ramp } from '@ashfox/internal-contracts';
 import type { AuditSceneGeometry } from '../model/geometry';
 import type { AuditFaceBinding } from '../model/primObb';
+import {
+  createPbrHeadroomCollector,
+  type PbrHeadroomTarget,
+  type PbrTexelSample,
+} from '../model/craftPbr';
 
 export interface AuditRasterStats {
   readonly allFacesCovered: boolean;
@@ -30,6 +35,7 @@ export interface AuditRasterStats {
   readonly darkCrushRate: number;
   readonly paletteHarmonyScore: number;
   readonly atlasUtilization: number;
+  readonly badPbrHeadroomTargets: readonly string[];
 }
 
 interface RasterBuffer {
@@ -142,7 +148,9 @@ const facePixelBounds = (binding: AuditFaceBinding, buf: RasterBuffer): FaceBoun
 };
 
 interface FaceSampleAcc {
-  readonly lumas: number[];
+  // Exact face-weighted counts bounded by distinct 24-bit RGB luminances, not visits.
+  // Atlas coverage and noise use the separate unique-pixel plane.
+  readonly lumaVisits: Map<number, number>;
   topSum: number;
   topCount: number;
   botSum: number;
@@ -198,6 +206,7 @@ const recordFaceTexel = (
   x: number,
   y: number,
   acc: FaceSampleAcc,
+  samplePbr: PbrTexelSample | undefined,
 ): boolean => {
   const idx = y * buf.width + x;
   buf.usedPixels[idx] = 1;
@@ -212,7 +221,8 @@ const recordFaceTexel = (
     l,
     buf.isEmissive,
   );
-  acc.lumas.push(l);
+  acc.lumaVisits.set(l, (acc.lumaVisits.get(l) ?? 0) + 1);
+  samplePbr?.(offset, l);
   if (binding.isTop) {
     acc.topSum += l;
     acc.topCount += 1;
@@ -232,18 +242,20 @@ const sampleFacePixels = (
   binding: AuditFaceBinding,
   buf: RasterBuffer,
   acc: FaceSampleAcc,
+  faceIndex: number,
+  samplePbr: PbrTexelSample | undefined,
 ): boolean => {
   const bounds = facePixelBounds(binding, buf);
   if (bounds === null) return false;
   let opaqueCount = 0;
   for (let y = bounds.y0; y < bounds.y1; y += 1) {
     for (let x = bounds.x0; x < bounds.x1; x += 1) {
-      if (recordFaceTexel(binding, buf, bounds, x, y, acc)) opaqueCount += 1;
+      if (recordFaceTexel(binding, buf, bounds, x, y, acc, samplePbr)) opaqueCount += 1;
     }
   }
   const worldArea = Math.max(0.25, binding.worldArea);
   const uvArea = bounds.uvW * bounds.uvH;
-  acc.ppuSamples.push({ ppu: Math.sqrt(uvArea / worldArea), weight: worldArea });
+  acc.ppuSamples[faceIndex] = { ppu: Math.sqrt(uvArea / worldArea), weight: worldArea };
   return opaqueCount > 0;
 };
 
@@ -262,95 +274,89 @@ const finalizePpuStats = (
   return { meanPpu, ppuConsistency: 1 - ramp(relStd, 0.1, 0.55) };
 };
 
-const quickselect = (arr: number[], k: number, leftInit: number, rightInit: number): number => {
-  let left = leftInit;
-  let right = rightInit;
-  while (left < right) {
-    const mid = (left + right) >>> 1;
-    const pivot = arr[mid]!;
-    let lt = left;
-    let i = left;
-    let gt = right;
-    while (i <= gt) {
-      const value = arr[i]!;
-      if (value < pivot) {
-        arr[i] = arr[lt]!;
-        arr[lt] = value;
-        lt += 1;
-        i += 1;
-      } else if (value > pivot) {
-        arr[i] = arr[gt]!;
-        arr[gt] = value;
-        gt -= 1;
-      } else {
-        i += 1;
-      }
-    }
-    if (k < lt) right = lt - 1;
-    else if (k > gt) left = gt + 1;
-    else return arr[k]!;
-  }
-  return arr[k]!;
-};
-
 const quantileIndex = (length: number, p: number): number =>
   Math.min(length - 1, Math.max(0, Math.floor((length - 1) * p)));
 
-const lumaPercentiles = (lumas: number[]): readonly [number, number] => {
-  if (lumas.length === 0) return [0, 0];
-  const k10 = quantileIndex(lumas.length, 0.1);
-  const k90 = quantileIndex(lumas.length, 0.9);
-  const p10 = quickselect(lumas, k10, 0, lumas.length - 1);
-  const p90 = quickselect(lumas, k90, k10, lumas.length - 1);
-  return [p10, p90];
-};
-
-const buildTextureBuffers = (
-  textures: Readonly<Record<string, TextureAsset>>,
-): ReadonlyMap<string, RasterBuffer> => {
-  const buffers = new Map<string, RasterBuffer>();
-  for (const tex of Object.values(textures)) {
-    const buf = rasterizeTextureBuffer(tex);
-    if (buf !== null) buffers.set(tex.id, buf);
+const lumaPercentiles = (visits: ReadonlyMap<number, number>): readonly [number, number] => {
+  let totalVisits = 0;
+  for (const count of visits.values()) totalVisits += count;
+  if (totalVisits === 0) return [0, 0];
+  const k10 = quantileIndex(totalVisits, 0.1);
+  const k90 = quantileIndex(totalVisits, 0.9);
+  let cumulative = 0;
+  let p10: number | undefined;
+  for (const luma of [...visits.keys()].sort((a, b) => a - b)) {
+    cumulative += visits.get(luma)!;
+    if (p10 === undefined && cumulative > k10) p10 = luma;
+    if (cumulative > k90) return [p10!, luma];
   }
-  return buffers;
+  return [0, 0];
 };
 
-const aggregateBufferNoise = (
-  buffers: ReadonlyMap<string, RasterBuffer>,
-): {
-  readonly isolatedNoiseRate: number;
-  readonly noisyTextureIds: readonly string[];
-  readonly atlasUtilization: number;
-} => {
-  let totalEligible = 0;
-  let totalIsolated = 0;
-  let totalAtlasPixels = 0;
-  let usedAtlasPixels = 0;
-  const noisyTextureIds: string[] = [];
-  for (const [id, buf] of buffers.entries()) {
-    const noise = measureBufferNoise(buf);
-    totalEligible += noise.eligible;
-    totalIsolated += noise.isolated;
-    if (noise.eligible > 0 && noise.isolated / noise.eligible > 0.12) noisyTextureIds.push(id);
-    totalAtlasPixels += buf.usedPixels.length;
-    for (const v of buf.usedPixels) usedAtlasPixels += v;
+interface TextureTotals {
+  eligible: number;
+  isolated: number;
+  atlasPixels: number;
+  usedAtlasPixels: number;
+  readonly noisyTextureIds: string[];
+  readonly badPbrTargets: PbrHeadroomTarget[];
+}
+
+const recordNoise = (id: string, buf: RasterBuffer, totals: TextureTotals): void => {
+  const noise = measureBufferNoise(buf);
+  totals.eligible += noise.eligible;
+  totals.isolated += noise.isolated;
+  if (noise.eligible > 0 && noise.isolated / noise.eligible > 0.12) {
+    totals.noisyTextureIds.push(id);
   }
-  return {
-    isolatedNoiseRate: totalEligible > 0 ? totalIsolated / totalEligible : 0,
-    noisyTextureIds: noisyTextureIds.sort(),
-    atlasUtilization: totalAtlasPixels > 0 ? usedAtlasPixels / totalAtlasPixels : 0,
-  };
+  totals.atlasPixels += buf.usedPixels.length;
+  for (const v of buf.usedPixels) totals.usedAtlasPixels += v;
 };
 
-export const analyzeRasterStats = (
-  scene: AuditSceneGeometry,
-  textures: Readonly<Record<string, TextureAsset>>,
-): AuditRasterStats => {
-  const buffers = buildTextureBuffers(textures);
-  const missingFaceTargets: string[] = [];
-  const acc: FaceSampleAcc = {
-    lumas: [],
+const groupFaceIndices = (faces: readonly AuditFaceBinding[]): ReadonlyMap<string, number[]> => {
+  const groups = new Map<string, number[]>();
+  for (const [index, binding] of faces.entries()) {
+    const id = binding.face.textureId;
+    if (id === null) continue;
+    const group = groups.get(id) ?? [];
+    group.push(index);
+    groups.set(id, group);
+  }
+  return groups;
+};
+
+interface RasterPass {
+  readonly faces: readonly AuditFaceBinding[];
+  readonly covered: Uint8Array;
+  readonly acc: FaceSampleAcc;
+  readonly totals: TextureTotals;
+}
+
+/** Materialize, consume and reduce one texture before starting the next. */
+const sampleTexture = (
+  texture: TextureAsset,
+  faceIndices: readonly number[],
+  pass: RasterPass,
+): void => {
+  const buf = rasterizeTextureBuffer(texture);
+  if (buf === null) return;
+  const pbr = buf.isEmissive ? null : createPbrHeadroomCollector(texture);
+  for (const index of faceIndices) {
+    const binding = pass.faces[index]!;
+    const samplePbr = binding.face.uv ? pbr?.faceSampler(binding.nodeId, index) : undefined;
+    if (sampleFacePixels(binding, buf, pass.acc, index, samplePbr)) pass.covered[index] = 1;
+  }
+  recordNoise(texture.id, buf, pass.totals);
+  if (pbr !== null) {
+    for (const target of pbr.badTargets()) pass.totals.badPbrTargets.push(target);
+  }
+};
+
+const createRasterPass = (faces: readonly AuditFaceBinding[]): RasterPass => ({
+  faces,
+  covered: new Uint8Array(faces.length),
+  acc: {
+    lumaVisits: new Map(),
     topSum: 0,
     topCount: 0,
     botSum: 0,
@@ -361,23 +367,52 @@ export const analyzeRasterStats = (
     checkerEligible: 0,
     checkerHits: 0,
     color: createColorStatsAcc(),
-  };
-  for (const binding of scene.enabledFaces) {
-    const buf = binding.face.textureId === null ? undefined : buffers.get(binding.face.textureId);
-    if (!buf || !sampleFacePixels(binding, buf, acc)) {
-      missingFaceTargets.push(`${binding.nodeId}.${binding.direction}`);
-    }
+  },
+  totals: {
+    eligible: 0,
+    isolated: 0,
+    atlasPixels: 0,
+    usedAtlasPixels: 0,
+    noisyTextureIds: [],
+    badPbrTargets: [],
+  },
+});
+
+const missingTargets = (pass: RasterPass): readonly string[] => {
+  const targets: string[] = [];
+  for (const [index, binding] of pass.faces.entries()) {
+    if (pass.covered[index] === 0) targets.push(`${binding.nodeId}.${binding.direction}`);
+    if (targets.length === 8) break;
   }
-  const noiseStats = aggregateBufferNoise(buffers);
-  const [lumP10, lumP90] = lumaPercentiles(acc.lumas);
+  return targets;
+};
+
+export const analyzeRasterStats = (
+  scene: AuditSceneGeometry,
+  textures: Readonly<Record<string, TextureAsset>>,
+): AuditRasterStats => {
+  const pass = createRasterPass(scene.enabledFaces);
+  const groups = groupFaceIndices(scene.enabledFaces);
+  // Canonical texture order fixes floating-point reduction order across equivalent texture records.
+  for (const texture of Object.values(textures).sort((a, b) => compareText(a.id, b.id))) {
+    sampleTexture(texture, groups.get(texture.id) ?? [], pass);
+  }
+  const { acc, totals } = pass;
+  const missingFaceTargets = missingTargets(pass);
+  const [lumP10, lumP90] = lumaPercentiles(acc.lumaVisits);
   const upMean = acc.topCount > 0 ? acc.topSum / acc.topCount : 0;
   const downMean = acc.botCount > 0 ? acc.botSum / acc.botCount : 0;
   const ppuStats = finalizePpuStats(acc.ppuSamples);
   const colorStats = finalizeColorStats(acc.color);
   return {
     allFacesCovered: scene.enabledFaces.length > 0 && missingFaceTargets.length === 0,
-    missingFaceTargets: missingFaceTargets.slice(0, 8),
-    ...noiseStats,
+    missingFaceTargets,
+    isolatedNoiseRate: totals.eligible > 0 ? totals.isolated / totals.eligible : 0,
+    noisyTextureIds: totals.noisyTextureIds.sort(),
+    atlasUtilization: totals.atlasPixels > 0 ? totals.usedAtlasPixels / totals.atlasPixels : 0,
+    badPbrHeadroomTargets: totals.badPbrTargets
+      .sort((a, b) => a.firstFace - b.firstFace)
+      .map((entry) => entry.target),
     lumP10,
     lumP90,
     lumRange: Math.max(0, lumP90 - lumP10),

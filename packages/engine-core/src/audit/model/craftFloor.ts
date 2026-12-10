@@ -2,7 +2,7 @@ import { isExpressionVariantNode, expressionSlotPlacement } from '../../model/ex
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import type { BoneNode } from '../../model/scene';
 import type { AuditDeduction } from '../contract';
-import { findBadPbrHeadroomCharts } from './craftPbr';
+import { analyzeRasterStats, type AuditRasterStats } from '../raster/rasterStats';
 import type { AuditSceneGeometry } from './geometry';
 import {
   isAppropriateWedgeName,
@@ -31,6 +31,8 @@ interface CraftFloorCheck {
 }
 
 export interface CraftFloorReport {
+  /** Shared evidence prepared once for both craft checks and the model quality pillars. */
+  readonly raster: AuditRasterStats;
   readonly checks: readonly CraftFloorCheck[];
   readonly formPenalty: number;
   readonly texturePenalty: number;
@@ -372,8 +374,7 @@ const checkLimbCoherence = (
   };
 };
 
-const checkPbrHeadroom = (model: CompiledModel, scene: AuditSceneGeometry): CraftFloorCheck => {
-  const badTargets = findBadPbrHeadroomCharts(model, scene);
+const checkPbrHeadroom = (badTargets: readonly string[]): CraftFloorCheck => {
   if (badTargets.length === 0) {
     return passCheck(
       'craft.pbrHeadroom',
@@ -423,13 +424,14 @@ export const evaluateCraftFloor = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
 ): CraftFloorReport => {
+  const raster = analyzeRasterStats(scene, model.textures);
   const bones = Object.values(model.scene.nodes).filter((n): n is BoneNode => n.kind === 'bone');
   const checks: readonly CraftFloorCheck[] = [
     checkPrimitiveAppropriateness(profile, scene.obbs),
     checkEyePlacement(profile, model, scene, bones),
     checkWingedProportions(profile, model, scene, bones),
     checkLimbCoherence(profile, model, scene, bones),
-    checkPbrHeadroom(model, scene),
+    checkPbrHeadroom(raster.badPbrHeadroomTargets),
     checkSilhouetteLayers(profile, model, scene),
   ];
   const blockingFailures = checks.filter((c) => !c.passed && c.blocking);
@@ -448,5 +450,5 @@ export const evaluateCraftFloor = (
       targets: c.targets,
       fix: c.fix,
     }));
-  return { checks, formPenalty, texturePenalty, blockingFailures, deductions };
+  return { raster, checks, formPenalty, texturePenalty, blockingFailures, deductions };
 };
