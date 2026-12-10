@@ -173,7 +173,9 @@ const isChunkVisible = (box: Aabb3D, frustum: ViewFrustum3D, maxDistSq: number):
     frustum.camZ >= box.minZ &&
     frustum.camZ <= box.maxZ;
   if (containsCam) return true;
-  if (aabbDistSqXZ(box.minX, box.maxX, box.minZ, box.maxZ, frustum.camX, frustum.camZ) > maxDistSq) {
+  if (
+    aabbDistSqXZ(box.minX, box.maxX, box.minZ, box.maxZ, frustum.camX, frustum.camZ) > maxDistSq
+  ) {
     return false;
   }
   return aabbIntersectsFrustum(box, frustum, CHUNK_FRUSTUM_PAD_M);
