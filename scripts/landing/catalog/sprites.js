@@ -91,6 +91,17 @@ const SPRITE_ENTRIES = [
     ['decal', 'weather', 'frost', '32x32'],
   ],
   [
+    'poppy',
+    'nature',
+    'decal',
+    false,
+    'Meadow Poppy Flora',
+    '초원 양귀비 초목',
+    '64x64 ground flora decal sprite built on std/sprite/tile/flora with curved stem and scarlet bloom.',
+    'std/sprite/tile/flora 기반으로 제작한 64x64 초원 양귀비 지면 초목 데칼 스프라이트입니다.',
+    ['decal', 'flora', 'flower', '64x64'],
+  ],
+  [
     'crit_callout',
     'ui',
     'ui',
