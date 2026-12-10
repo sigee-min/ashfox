@@ -5,8 +5,11 @@ import path from 'node:path';
 import {
   compileDirectoryWorkspace,
   evaluateAssetQuality,
+  sampleComposedQuaternionChannel,
   virtualLibrarySpecifierFromPath,
 } from '../../src';
+import { quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
+import { buildChannelLookup, poseBonesAt } from '../../src/audit/model/poseObb';
 
 const repoRoot = path.resolve(__dirname, '../../../..');
 
@@ -469,3 +472,25 @@ const doorRotAfter = evaluateAssetQuality({
   telemetry: baseProduct.telemetry,
 }).hardGates.find((g) => g.id === 'door_hinge_flush')!;
 assert.equal(doorRotAfter.passed, true, JSON.stringify(doorRotAfter));
+
+// 10. Interior STEP quaternion keyframe matches canonical pose and trips door_hinge_flush.
+const baseClip = Object.values(baseProduct.model.animations)[0]!;
+const doorCh = Object.values(baseClip.channels).find((c) => c.targetNodeId === doorKey)!;
+const mkStep = (i: number, timeSeconds: number, y: number) => ({
+  ...doorCh.keys[i]!,
+  timeSeconds,
+  value: [0, y, 0] as const,
+  quaternion: quatFromEulerXyzDeg([0, y, 0]),
+  interpolation: 'step' as const,
+});
+const stepCh = { ...doorCh, keys: [mkStep(0, 0, 0), mkStep(1, 0.4, 65), mkStep(2, 0.8, 0)] };
+const stepClip = { ...baseClip, channels: { [doorCh.id]: stepCh } };
+const stepModel = { ...baseProduct.model, animations: { [baseClip.id]: stepClip } };
+const posedQ = poseBonesAt(stepModel.scene.nodes, buildChannelLookup(stepClip), 0.4).get(doorKey)!;
+const canonQ = sampleComposedQuaternionChannel(stepCh, 0.4, doorNode.transform.rotation)!;
+assert.ok(quatAngleDeg(posedQ.quat, canonQ) < 1e-4);
+const stepGate = evaluateAssetQuality({
+  model: stepModel,
+  telemetry: baseProduct.telemetry,
+}).hardGates.find((g) => g.id === 'door_hinge_flush')!;
+assert.equal(stepGate.passed, false, 'Expected interior STEP inward door swing to fail');

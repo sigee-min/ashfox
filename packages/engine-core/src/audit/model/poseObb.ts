@@ -1,11 +1,8 @@
-import { sampleComposedNumericTransformChannel } from '../../animation/numericChannel';
 import {
-  IDENTITY_QUAT,
-  conjugateQuat,
-  mulQuat,
-  quatFromEulerXyzDeg,
-  slerpQuat,
-} from '../../animation/quat';
+  sampleComposedNumericTransformChannel,
+  sampleComposedQuaternionChannel,
+} from '../../animation/numericChannel';
+import { IDENTITY_QUAT, conjugateQuat, mulQuat, quatFromEulerXyzDeg } from '../../animation/quat';
 import type { Quat } from '../../animation/contract';
 import { add3, mul3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
@@ -78,29 +75,9 @@ const sampleComposedVec = (ch: TransformChannel | undefined, t: number, restValu
   return sampled ? [sampled[0], sampled[1], sampled[2]] : restValue;
 };
 
-const interpolateQuatKeys = (keys: TransformChannel['keys'], t: number): Quat => {
-  if (t <= keys[0]!.timeSeconds) return keys[0]!.quaternion ?? IDENTITY_QUAT;
-  for (let i = 0; i < keys.length - 1; i += 1) {
-    const a = keys[i]!;
-    const b = keys[i + 1]!;
-    if (t > b.timeSeconds) continue;
-    const qa = a.quaternion ?? IDENTITY_QUAT;
-    if (a.interpolation === 'step' || b.timeSeconds <= a.timeSeconds) return qa;
-    const qb = b.quaternion ?? IDENTITY_QUAT;
-    const u = (t - a.timeSeconds) / (b.timeSeconds - a.timeSeconds);
-    return slerpQuat(qa, qb, u);
-  }
-  return keys[keys.length - 1]!.quaternion ?? IDENTITY_QUAT;
-};
-
 const sampleQuatChannel = (ch: TransformChannel | undefined, t: number, restEuler: Vec3): Quat => {
-  const restQ = quatFromEulerXyzDeg(restEuler);
-  if (!ch || ch.keys.length === 0) return restQ;
-  if (ch.keys.some((k) => k.quaternion !== undefined)) {
-    return mulQuat(restQ, interpolateQuatKeys(ch.keys, t));
-  }
-  const sampled = sampleComposedNumericTransformChannel(ch, t, { restValue: restEuler });
-  return sampled ? quatFromEulerXyzDeg([sampled[0], sampled[1], sampled[2]]) : restQ;
+  if (!ch || ch.keys.length === 0) return quatFromEulerXyzDeg(restEuler);
+  return sampleComposedQuaternionChannel(ch, t, restEuler) ?? quatFromEulerXyzDeg(restEuler);
 };
 
 /** Index animation channels by `"<nodeId>:<property>"`. */
