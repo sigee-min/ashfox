@@ -20,6 +20,10 @@ export const STILL_FRAME_PLAN: ReplayFramePlan = Object.freeze({
   delaysMs: Object.freeze([0]),
 });
 
+/** Requested frame count before any capture-specific budget is applied. */
+export const requestedReplayFrameCount = (durationSeconds: number, fps: number): number =>
+  Math.max(1, Math.ceil(durationSeconds * fps - 1e-9));
+
 /**
  * The one real-time replay grid for GIF captures. It asks for `ceil(duration * fps)` frames
  * (capped by `maxFrames`) and lays them on the GIF centisecond grid: frame `i` starts at tick
@@ -31,7 +35,7 @@ export const planReplayFrames = (
   fps: number,
   maxFrames = Number.POSITIVE_INFINITY,
 ): ReplayFramePlan => {
-  const frames = Math.min(Math.max(1, Math.ceil(durationSeconds * fps - 1e-9)), maxFrames);
+  const frames = Math.min(requestedReplayFrameCount(durationSeconds, fps), maxFrames);
   const ticks = Math.max(
     frames * MIN_TICKS_PER_FRAME,
     Math.round((durationSeconds * 1000) / GIF_TICK_MS),
