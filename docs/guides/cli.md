@@ -97,6 +97,8 @@ for this machine. The catalog's file paths are relative to `bundlePath`.
 A successful build may still carry `severity: "warning"` diagnostics, such as export
 validation findings (`cube.fully_occluded`, `format.texture_missing`) tagged with the
 export target, or cue-link warnings. Without `--json` they are also printed to stderr.
+A cube can trigger `cube.fully_occluded` for a cube it encloses only when all
+its faces sample fully opaque texels.
 Pass `--strict` to treat any warning as a quality-gate failure: the build exits with
 code 3 (`cli.strict`) before publishing outputs, and each warning is reported as an error.
 
