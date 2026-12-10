@@ -364,6 +364,22 @@ const testCbdShowcaseWorld = (): void => {
   assert.ok(sec.length >= 640, `expected >= 640m boulevard, got ${sec.length}`);
   assert.equal(sec.laneCount, 8);
   assertNoSlotOverlaps(sec, 9.0);
+  const signals520 = sec.furnitureSlots.filter(
+    (s) => s.kind === 'signal' && Math.abs(s.station - 520) < 12,
+  );
+  const bollards520 = sec.furnitureSlots.filter(
+    (s) => s.kind === 'bollard' && Math.abs(s.station - 520) < 12,
+  );
+  assert.equal(signals520.length, 2, 'expected both left and right signal slots at showcase 520');
+  assert.equal(bollards520.length, 2, 'expected both left and right bollard slots at showcase 520');
+  assert.ok(
+    signals520.some((s) => s.side === 'left') && signals520.some((s) => s.side === 'right'),
+    'expected left and right signal slots at showcase 520',
+  );
+  assert.ok(
+    bollards520.some((s) => s.side === 'left') && bollards520.some((s) => s.side === 'right'),
+    'expected left and right bollard slots at showcase 520',
+  );
   let maxSurface = 0;
   for (let i = 0; i < prod.heightfield.roadSurface.length; i += 1) {
     const code = prod.heightfield.roadSurface[i]!;
@@ -391,11 +407,17 @@ const testCrossing58BothSidesAndAnchorMatch = (): void => {
   assert.equal(sec.crossings.length, 1);
   const signals = sec.furnitureSlots.filter((s) => s.kind === 'signal');
   const pedSignals = sec.furnitureSlots.filter((s) => s.kind === 'ped_signal');
+  const bollards = sec.furnitureSlots.filter((s) => s.kind === 'bollard');
   assert.equal(signals.length, 2, 'expected both left and right signal slots at crossings=[58]');
   assert.equal(
     pedSignals.length,
     2,
     'expected both left and right ped_signal slots at crossings=[58]',
+  );
+  assert.equal(bollards.length, 2, 'expected both left and right bollard slots at crossings=[58]');
+  assert.ok(
+    bollards.some((s) => s.side === 'left') && bollards.some((s) => s.side === 'right'),
+    'expected left and right bollard slots at crossings=[58]',
   );
   const leftSig = signals.find((s) => s.side === 'left')!;
   const rightSig = signals.find((s) => s.side === 'right')!;

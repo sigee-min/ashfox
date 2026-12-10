@@ -57,6 +57,15 @@ const SIGNAL_HALF_LENGTH = 0.35;
 const SIGNAL_CLEARANCE_GAP = 0.15;
 const SIGNAL_OFFSET_FROM_CROSSING =
   CROSSING_CLEAR_HALF + SIGNAL_HALF_LENGTH + SLOT_CLEARANCE_MARGIN + SIGNAL_CLEARANCE_GAP;
+const BOLLARD_HALF_LENGTH = 0.2;
+const BOLLARD_CLEARANCE_GAP = 0.15;
+const BOLLARD_OFFSET_FROM_CROSSING =
+  SIGNAL_OFFSET_FROM_CROSSING +
+  SIGNAL_HALF_LENGTH +
+  SLOT_CLEARANCE_MARGIN +
+  BOLLARD_HALF_LENGTH +
+  SLOT_CLEARANCE_MARGIN +
+  BOLLARD_CLEARANCE_GAP;
 const GRADE_SAMPLE_STEP = 4.0;
 
 const crossingSignalStations = (
@@ -374,8 +383,22 @@ const placeCrossingFurniture = (ctx: SlotContext): void => {
     tryPlaceSlot(ctx, 'signal', 'left', sig.left, SIGNAL_HALF_LENGTH, 0.35);
     tryPlaceSlot(ctx, 'ped_signal', 'right', sig.left, 0.3, 0.3);
     tryPlaceSlot(ctx, 'ped_signal', 'left', sig.right, 0.3, 0.3);
-    tryPlaceSlot(ctx, 'bollard', 'right', c.station - CROSSING_CLEAR_HALF - 1.8, 0.2, 0.2);
-    tryPlaceSlot(ctx, 'bollard', 'left', c.station + CROSSING_CLEAR_HALF + 1.8, 0.2, 0.2);
+    tryPlaceSlot(
+      ctx,
+      'bollard',
+      'right',
+      c.station - BOLLARD_OFFSET_FROM_CROSSING,
+      BOLLARD_HALF_LENGTH,
+      BOLLARD_HALF_LENGTH,
+    );
+    tryPlaceSlot(
+      ctx,
+      'bollard',
+      'left',
+      c.station + BOLLARD_OFFSET_FROM_CROSSING,
+      BOLLARD_HALF_LENGTH,
+      BOLLARD_HALF_LENGTH,
+    );
   }
 };
 
