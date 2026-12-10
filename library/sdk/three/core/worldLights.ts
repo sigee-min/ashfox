@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { threeAdapter } from './adapter';
 import type {
   AshfoxWorldLightFixture,
@@ -41,7 +42,6 @@ const LIGHT_FADE_START_M = 62;
 const POINT_LIGHT_DECAY = 1.25;
 const OUTDOOR_RADIUS_SCALE = 1.65;
 const INTERIOR_RADIUS_SCALE = 1.25;
-const OUTDOOR_INTENSITY_SCALE = 1.15;
 const INTERIOR_INTENSITY_SCALE = 0.85;
 /** Ranking weight per fixture: lamps that light streets win slots over colour and interiors. */
 const FIXTURE_PRIORITY: Readonly<Record<AshfoxWorldLightFixture, number>> = {
@@ -72,8 +72,16 @@ function windowNightLevel(stage: string): number {
   return stage === 'night' ? 1 : stage === 'golden_hour' ? 0.45 : 0;
 }
 
-function outdoorLightLevel(stage: string): number {
-  return stage === 'night' ? 1 : stage === 'golden_hour' ? 0.62 : stage === 'dawn' ? 0.18 : 0;
+function outdoorLightLevel(
+  stage: string,
+  profile: AshfoxWorldStateMeta['atmosphereProfile'],
+): number {
+  const tuning = WORLD_ATMO_TUNING;
+  if (stage === 'night')
+    return profile === 'modern_urban' ? tuning.outdoorUrbanNightLevel : tuning.outdoorNightLevel;
+  if (stage === 'golden_hour') return tuning.outdoorGoldenHourLevel;
+  if (stage === 'dawn') return tuning.outdoorDawnLevel;
+  return 0;
 }
 
 function isVec3(value: unknown): boolean {
@@ -287,7 +295,7 @@ function updatePointSlot(
   }
   const phase = elapsed * 3.3 + source.phase;
   const flicker = 1 + (data.flicker ?? 0) * (Math.sin(phase) * 0.7 + Math.sin(phase * 2.63) * 0.3);
-  const gain = source.outdoor ? OUTDOOR_INTENSITY_SCALE : INTERIOR_INTENSITY_SCALE;
+  const gain = source.outdoor ? WORLD_ATMO_TUNING.outdoorLightGain : INTERIOR_INTENSITY_SCALE;
   slot.light.intensity = data.intensity * gain * slot.power * flicker;
   slot.light.visible = Boolean(slot.source);
 }
@@ -397,7 +405,7 @@ export function createWorldLighting(
       root.worldToLocal(location);
       root.worldToLocal(ahead).sub(location);
       elapsed += Math.max(0, dt);
-      const outdoor = outdoorLightLevel(stage);
+      const outdoor = outdoorLightLevel(stage, state?.atmosphereProfile);
       const nearby = selectNearbyLights(index, location, ahead, count, outdoor);
       const desired = new Map(nearby.map(({ source, distance }) => [source, distance]));
       const assigned = new Set(slots.map((slot) => slot.source));

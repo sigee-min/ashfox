@@ -16,7 +16,8 @@ import {
   testKnightArmorCapture,
   testKnightFlipbookCapture,
 } from './support/armorcapture';
-import { captureWorldFrames, declaredWorldShot } from './support/worldcapture';
+import { captureWorldFrames, declaredWorldShot, type WorldShot } from './support/worldcapture';
+import { measureFrame, verifyNightGrade } from './support/nightgrade';
 
 const root = path.resolve(__dirname, '../../../..'),
   cli = path.join(__dirname, '../../dist/ashfox.cjs');
@@ -165,6 +166,15 @@ const WORLD_TEXTURE_VIEWS: Readonly<Record<string, WorldTextureView>> = {
   },
 };
 
+// Same plaza framing and aspect for both stages; a smaller raster bounds capture-unit cost.
+const PLAZA_SHOT = {
+  camPos: [-34, 42.3, -25.5],
+  lookAt: [0, 41.6, -28],
+  fovDeg: 64,
+  width: 640,
+  height: 400,
+} as const satisfies WorldShot;
+
 /** Renders one Thornhold view in-process; the `road` group also audits life shadows. */
 const testWorldTextures = async (viewName: string): Promise<void> => {
   const { patches, ...view } = WORLD_TEXTURE_VIEWS[viewName]!;
@@ -177,43 +187,20 @@ const testWorldTextures = async (viewName: string): Promise<void> => {
   verifyTexturePatches(frame!, patches);
 };
 
-interface FrameMetrics {
-  readonly meanLum: number;
-  readonly neonPx: number;
-  /** Leaf-hue pixels inside STREET_TREE_CROP. */
-  readonly leafPx: number;
-}
-
-/**
- * night_neon frame crop (x0, y0, x1, y1) around the canopy of metro_crossing's arterial
- * `urban_street_tree` at (-5.5, 15.5): the only street tree the suite's views show unoccluded.
- */
-const STREET_TREE_CROP = [350, 180, 470, 310] as const;
-/** Measured night_neon baseline: 5790 leaf px in STREET_TREE_CROP; the floor keeps 60% of it. */
-const MIN_STREET_TREE_LEAF_PX = 3500;
-
-const isLeafHue = (r: number, g: number, b: number): boolean =>
-  g >= 20 && g > r * 1.3 && g > b * 1.3;
-
-const measureFrame = (bytes: Buffer): FrameMetrics => {
-  const image = decodePngBytesRgba(bytes);
-  assert.ok(image, 'rendered PNG must decode to RGBA');
-  const { rgba, width, height } = image;
-  const [x0, y0, x1, y1] = STREET_TREE_CROP;
-  let lumSum = 0;
-  let neonPx = 0;
-  let leafPx = 0;
-  for (let i = 0; i < rgba.length; i += 4) {
-    const [r, g, b] = [rgba[i]!, rgba[i + 1]!, rgba[i + 2]!];
-    lumSum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    const mx = Math.max(r, g, b);
-    const mn = Math.min(r, g, b);
-    if (mx >= 140 && mx - mn >= 65) neonPx += 1;
-    const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)];
-    if (x >= x0 && x < x1 && y >= y0 && y < y1 && isLeafHue(r, g, b)) leafPx += 1;
-  }
-  return { meanLum: lumSum / (width * height), neonPx, leafPx };
+/** Compare identical framing and one world build, with no dependency on new authored previews. */
+const testThornholdNightGrade = async (): Promise<void> => {
+  const source = path.join(root, 'showcase/assets/worlds/thornhold_basin.ashfox');
+  const [day, night] = await captureWorldFrames(source, () => [
+    { ...PLAZA_SHOT, stage: 'noon' },
+    { ...PLAZA_SHOT, stage: 'night' },
+  ]);
+  png(day!, PLAZA_SHOT.width, PLAZA_SHOT.height);
+  png(night!, PLAZA_SHOT.width, PLAZA_SHOT.height);
+  verifyNightGrade(measureFrame(day!), measureFrame(night!), 'Thornhold plaza');
 };
+
+/** Measured night_neon baseline: 5790 leaf px; the floor keeps 60% of it. */
+const MIN_STREET_TREE_LEAF_PX = 3500;
 
 const METRO_SOURCE = path.join(root, 'showcase/assets/worlds/metro_crossing.ashfox');
 const METRO_CLI_VIEWS = {
@@ -250,10 +237,7 @@ const testMetroNightCaptures = async (): Promise<void> => {
     png(frame, 960, 600);
     return measureFrame(frame);
   });
-  assert.ok(
-    night!.meanLum < day!.meanLum * 0.72,
-    `night_neon luminance (${night!.meanLum.toFixed(1)}) must be darker than day_avenue (${day!.meanLum.toFixed(1)})`,
-  );
+  verifyNightGrade(day!, night!, 'Metro avenue/night neon');
   assert.ok(
     night!.neonPx > 120,
     `night_neon must contain saturated emissive neon/headlight pixels (got ${night!.neonPx})`,
@@ -450,6 +434,7 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'world-road': () => testWorldTextures('road'),
   'world-barn': () => testWorldTextures('barn'),
   'world-tavern': () => testWorldTextures('tavern'),
+  'world-atmo-night': testThornholdNightGrade,
   metro: testMetroCrossingCliCaptures,
   'metro-night': testMetroNightCaptures,
 };

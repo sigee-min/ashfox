@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { WORLD_ATMO_TUNING } from '../../../../library/sdk/spec/atmo';
 import {
   type AshfoxWorldLightFixture,
   type AshfoxWorldNightLight,
@@ -240,9 +241,14 @@ const testPoolsAndFade = (): void => {
     lighting.dispose();
     return lit;
   };
-  assert.equal(pool(false).length, 16, 'medieval default pool');
+  const rural = pool(false);
+  assert.equal(rural.length, 16, 'medieval default pool');
   const urban = pool(true);
   assert.equal(urban.length, 24, 'modern_urban default pool');
+  const tuning = WORLD_ATMO_TUNING;
+  const fullGain = 52 * tuning.outdoorLightGain;
+  assert.equal(rural[0]!.intensity, fullGain * tuning.outdoorNightLevel);
+  assert.equal(urban[0]!.intensity, fullGain * tuning.outdoorUrbanNightLevel);
   // A lamp 50 m away lights at full power with its own falloff radius, not the camera range.
   const root = new THREE.Group();
   const lighting = createWorldLighting(root, {
@@ -253,13 +259,13 @@ const testPoolsAndFade = (): void => {
   });
   lighting.update(camera, 0.1);
   const [plaza] = visiblePoints(root);
-  assert.ok(plaza && plaza.intensity > 52, 'a 50 m plaza lamp burns at full outdoor gain');
+  assert.ok(plaza, 'a 50 m plaza lamp still holds its slot');
+  assert.equal(plaza.intensity, fullGain * tuning.outdoorNightLevel);
   assert.ok(plaza.distance < 30, 'its falloff stays its own radius');
-  const night = plaza.intensity;
   lighting.setStage('golden_hour');
   lighting.update(camera, 10);
   const dusk = visiblePoints(root)[0]!.intensity;
-  assert.ok(dusk > night * 0.55 && dusk < night * 0.7, 'golden hour at 0.62');
+  assert.equal(dusk, fullGain * tuning.outdoorGoldenHourLevel, 'golden-hour gain unchanged');
   camera.position.set(0, 0, -30);
   camera.updateMatrixWorld();
   lighting.update(camera, 10);
