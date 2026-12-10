@@ -142,6 +142,100 @@ const verifyDirectoryRemoval = async (
   assert.equal(rebuilt.ok, true);
 };
 
+const verifyDirectoryReplacedWithFile = async (
+  session: Awaited<ReturnType<typeof startDevSession>>,
+  sprite: string,
+): Promise<void> => {
+  const { url, stats } = session;
+  const parent = path.dirname(sprite);
+  const replaced = path.join(parent, 'replaced');
+  const child = path.join(replaced, 'child');
+  const state = await readState(url);
+  const readDir = fs.readdirSync;
+  let swappedOnRead = false;
+  let swappedOnAttach = false;
+  const read = mock.method(
+    fs,
+    'readdirSync',
+    (dir: fs.PathLike, options: { withFileTypes: true }) => {
+      const entries = readDir(dir, options);
+      if (dir === parent && !swappedOnRead && entries.some((entry) => entry.name === 'replaced')) {
+        fs.rmdirSync(replaced);
+        fs.writeFileSync(replaced, 'file');
+        swappedOnRead = true;
+      } else if (dir === child && !swappedOnAttach) {
+        fs.rmSync(replaced, { recursive: true, force: true });
+        fs.writeFileSync(replaced, 'file');
+        swappedOnAttach = true;
+      }
+      return entries;
+    },
+  );
+  try {
+    fs.mkdirSync(replaced);
+    const first = await waitForRevision(url, state.revision);
+    assert.ok(swappedOnRead, 'the scan must enumerate the directory before it becomes a file');
+    assert.equal(first.ok, true);
+
+    fs.rmSync(replaced, { force: true });
+    fs.mkdirSync(child, { recursive: true });
+    const second = await waitForRevision(url, first.revision);
+    assert.ok(swappedOnAttach, 'the scan must read the child before its ancestor becomes a file');
+    assert.equal(second.ok, true);
+
+    const bundleCompiles = stats().bundleCompiles;
+    edit(sprite, 'seed = 33;', 'seed = 34;');
+    const rebuilt = await waitForRevision(
+      url,
+      second.revision,
+      () => stats().bundleCompiles > bundleCompiles,
+    );
+    assert.equal(rebuilt.ok, true);
+  } finally {
+    read.mock.restore();
+    fs.rmSync(replaced, { recursive: true, force: true });
+  }
+};
+
+const verifyTransientWatchLimit = async (
+  session: Awaited<ReturnType<typeof startDevSession>>,
+  sprite: string,
+): Promise<void> => {
+  const { url, stats } = session;
+  const transient = path.join(path.dirname(sprite), 'transient');
+  const state = await readState(url);
+  const watchDir = fs.watch;
+  let attempts = 0;
+  const watch = mock.method(fs, 'watch', (...args: Parameters<typeof fs.watch>) => {
+    if (args[0] === transient) {
+      attempts += 1;
+      if (attempts === 1) {
+        throw Object.assign(new Error('watch limit reached'), { code: 'EMFILE' });
+      }
+    }
+    return watchDir(...args);
+  });
+  try {
+    fs.mkdirSync(transient);
+    const afterLimit = await waitForRevision(url, state.revision);
+    assert.equal(attempts, 1);
+    assert.equal(afterLimit.ok, true);
+
+    const bundleCompiles = stats().bundleCompiles;
+    edit(sprite, 'seed = 34;', 'seed = 35;');
+    const rebuilt = await waitForRevision(
+      url,
+      afterLimit.revision,
+      () => stats().bundleCompiles > bundleCompiles,
+    );
+    assert.equal(rebuilt.ok, true);
+    assert.ok(attempts >= 2, 'live reconciliation must retry attaching the watcher');
+  } finally {
+    watch.mock.restore();
+    fs.rmSync(transient, { recursive: true, force: true });
+  }
+};
+
 const verifyFailedStartup = async (config: string): Promise<void> => {
   const controller = new AbortController();
   const failure = Object.assign(new Error('watch limit reached'), { code: 'EMFILE' });
@@ -293,6 +387,8 @@ const main = async (): Promise<void> => {
     assert.equal((await readState(session.url)).revision, state.revision);
 
     await verifyDirectoryRemoval(session, files.sprite);
+    await verifyDirectoryReplacedWithFile(session, files.sprite);
+    await verifyTransientWatchLimit(session, files.sprite);
     await verifyFailedStartup(files.config);
   } finally {
     await session.close();
