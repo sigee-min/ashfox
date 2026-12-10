@@ -296,7 +296,7 @@ const testFortyFloorStampedEquivalenceAndDeterminism = (): void => {
 
 const testCbdShowcaseChunkBudget = (): void => {
   const src = readAsset('worlds/cbd_towers.ashfox')!;
-  const unit = parseWorldSource(src, 'worlds/cbd_towers.ashfox');
+  const unit = parseWorldSource(src, 'assets/worlds/cbd_towers.ashfox');
   const towers = unit.settlements[0]!.buildings.filter((b) => b.tower);
   assert.equal(towers.length, 12, 'cbd_towers has 12 towers');
   const floors = towers.map((b) => b.tower!.floors);
@@ -307,8 +307,16 @@ const testCbdShowcaseChunkBudget = (): void => {
   assert.equal(Math.min(...floors), 20);
   assert.equal(Math.max(...floors), 40);
 
-  const { structures, trees } = resolveWorldStructures(unit, 'worlds/cbd_towers.ashfox', readAsset);
-  const product = compileWithStdLook(unit, { structures, trees, file: 'worlds/cbd_towers.ashfox' });
+  const { structures, trees } = resolveWorldStructures(
+    unit,
+    'assets/worlds/cbd_towers.ashfox',
+    readAsset,
+  );
+  const product = compileWithStdLook(unit, {
+    structures,
+    trees,
+    file: 'assets/worlds/cbd_towers.ashfox',
+  });
   const baseline: WorldProduct = {
     ...product,
     settlements: product.settlements.map((s) => ({

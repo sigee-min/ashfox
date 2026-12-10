@@ -46,8 +46,8 @@ export const testWorldStructures = (
 ): WorldStructureCatalog =>
   new Map([
     ...testWorldKits(),
-    ...unit.structureImports
-      .filter((i) => !isWorldStampKitAlias(i.alias))
+    ...unit.entryImports
+      .filter((i) => i.kind === 'structure' && !isWorldStampKitAlias(i.alias))
       .map((i): [string, { id: string; size: Size3; role?: StructureRole }] => {
         const role = roles[i.alias];
         const size = sizes[i.alias] ?? TEST_STRUCTURE_SIZE;
@@ -59,7 +59,7 @@ export const testWorldStructures = (
 export const testWorldTrees = (unit: WorldSourceUnit): WorldTreeCatalog => {
   const catalog = loadTestShowcaseCatalog().trees;
   return Object.fromEntries(
-    unit.structureImports.flatMap((i) => {
+    unit.entryImports.flatMap((i) => {
       const id = TREE_SPECIES_IDS.find((s) => s === i.alias);
       return id ? [[id, catalog[id]]] : [];
     }),
@@ -70,7 +70,7 @@ export const testWorldTrees = (unit: WorldSourceUnit): WorldTreeCatalog => {
 export const testWorldNaturalProps = (unit: WorldSourceUnit): WorldNaturalCatalog => {
   const catalog = loadTestShowcaseCatalog().naturalProps;
   return Object.fromEntries(
-    unit.structureImports.flatMap((i) => {
+    unit.entryImports.flatMap((i) => {
       const id = NATURAL_PROP_FAMILIES.find((f) => f === i.alias);
       return id ? [[id, catalog[id]]] : [];
     }),

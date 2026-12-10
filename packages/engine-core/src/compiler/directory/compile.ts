@@ -86,6 +86,7 @@ const entryTopKind = (
 const runEntryLoop = (
   entries: readonly Entry[],
   kinds: ReadonlyMap<string, string | undefined>,
+  packages: DirectoryWorkspace['packages'],
   filesByPath: Files,
   evaluateStructureAudit: StructureAuditEvaluator,
   cache: DirectoryWorkspaceCache | undefined,
@@ -100,6 +101,7 @@ const runEntryLoop = (
   const ctx = createDomainCompileContext(
     entries,
     kinds,
+    packages,
     filesByPath,
     evaluateStructureAudit,
     output.nonModelPaths,
@@ -121,13 +123,22 @@ const runEntryLoop = (
 /** Compiles sprite, structure, sound, and vfx entries in declaration order and defers models. */
 const compileEntries = (
   entries: readonly Entry[],
+  packages: DirectoryWorkspace['packages'],
   filesByPath: Files,
   evaluateStructureAudit: StructureAuditEvaluator,
   cache?: DirectoryWorkspaceCache,
   settings?: AshfoxSettingsOverride,
 ): EntryOutput | DirectoryFailure => {
   const kinds = new Map(entries.map((e) => [e.path, entryTopKind(e.path, filesByPath, cache)]));
-  return runEntryLoop(entries, kinds, filesByPath, evaluateStructureAudit, cache, settings);
+  return runEntryLoop(
+    entries,
+    kinds,
+    packages,
+    filesByPath,
+    evaluateStructureAudit,
+    cache,
+    settings,
+  );
 };
 
 const evaluateCueLinks = (
@@ -244,6 +255,7 @@ const compileDirectory = (
   const { config, effectiveSettings, effectiveFiles, filesByPath, entries, cache } = prep;
   const output = compileEntries(
     entries,
+    config.packages,
     filesByPath,
     evaluateStructureAudit,
     cache,
@@ -307,7 +319,12 @@ export const prepareWorldWorkspaceEntry = (
     if (entries.length !== 1 || entryTopKind(target.path, filesByPath) !== 'world') {
       throw new Error('Expected single world workspace entry');
     }
-    const prepared = prepareDirectoryWorld(filesByPath, target.path, effectiveSettings);
+    const prepared = prepareDirectoryWorld(
+      filesByPath,
+      target.path,
+      config.packages,
+      effectiveSettings,
+    );
     if (prepared.unit.id !== target.entry.entryName) {
       throw new Error(`Entry name must match world id: ${target.path}`);
     }

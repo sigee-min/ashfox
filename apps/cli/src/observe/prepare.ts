@@ -281,7 +281,12 @@ const prepareWorldView = (snapshot: Snapshot, previewView: string): Prepared => 
     revision: snapshot.hash,
     declarations: prepared.declarations,
     products: [{ kind: 'world', entry: prepared.entry }],
-    worldView: { world: prepared.world, bundle, sourcePath: prepared.sourcePath },
+    worldView: {
+      world: prepared.world,
+      bundle,
+      sourcePath: prepared.sourcePath,
+      workspace: snapshot.config,
+    },
     files: expandWorldRenderFiles(snapshot),
   };
 };
@@ -310,7 +315,12 @@ const prepareWorldViewAsync = async (
     revision: snapshot.hash,
     declarations: prepared.declarations,
     products: [{ kind: 'world', entry: prepared.entry }],
-    worldView: { world: prepared.world, bundle, sourcePath: prepared.sourcePath },
+    worldView: {
+      world: prepared.world,
+      bundle,
+      sourcePath: prepared.sourcePath,
+      workspace: snapshot.config,
+    },
     files: expandWorldRenderFiles(snapshot),
   };
 };
@@ -328,6 +338,22 @@ export const prepareObservation = async (
 };
 
 /** Compiles a single-entry observation snapshot; callers narrow the snapshot, never select here. */
+type CheckedProduct = ReturnType<typeof checkSnapshot>['products'][number];
+
+/** World products carry their world view (and its workspace) beside the expanded render files. */
+const productRenderFiles = (product: CheckedProduct, snapshot: Snapshot) =>
+  product.kind === 'world'
+    ? {
+        worldView: {
+          world: product.world,
+          bundle: product.bundle,
+          sourcePath: product.sourcePath,
+          workspace: snapshot.config,
+        },
+        files: expandWorldRenderFiles(snapshot),
+      }
+    : { files: snapshot.files };
+
 export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared => {
   if (options?.previewView !== undefined && isSingleWorldSnapshot(snapshot)) {
     return prepareWorldView(snapshot, options.previewView);
@@ -363,7 +389,7 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
       declarations: product.declarations,
       products,
       product,
-      files: product.kind === 'world' ? expandWorldRenderFiles(snapshot) : snapshot.files,
+      ...productRenderFiles(product, snapshot),
     };
   const opened = openAssetProject({
     workspace: product.workspace,

@@ -6,8 +6,12 @@ import {
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
   createWorldLifeController,
+  loadWorldNpcKit,
   mountAshfoxWorldWater,
   prepareAshfoxTemplate,
+  resolveRelUrl,
+  type AshfoxWorldLifeMeta,
+  type AshfoxWorldNpcKit,
 } from '../../../library/sdk/three/adapters/v185';
 import { disposeGlbTree } from './glbLoad';
 import { loadWorldFromManifestUrl } from './worldLoader';
@@ -34,6 +38,21 @@ const loadGlb = (loader: GLTFLoader, url: string): Promise<{ readonly scene: THR
       (err) => reject(err instanceof Error ? err : new Error(String(err))),
     );
   });
+
+/** Loads the world's `npcs/<archetype>.*` sidecars beside its manifest; missing ones fail closed. */
+const loadObservationNpcs = async (
+  loader: GLTFLoader,
+  manifestUrl: string,
+  life: AshfoxWorldLifeMeta | undefined,
+): Promise<AshfoxWorldNpcKit | undefined> =>
+  life?.residents.length
+    ? loadWorldNpcKit(life.archetypes, {
+        resolve: (path) => resolveRelUrl(path, manifestUrl),
+        fetchFn: fetch,
+        acquire: async (url) => ({ ...(await loadGlb(loader, url)), animations: [] }),
+        release: (template) => disposeGlbTree(template.scene),
+      })
+    : undefined;
 
 const createWorldRenderer = (
   canvas: HTMLCanvasElement,
@@ -146,14 +165,15 @@ export const renderWorldObservation = async (
     worldRoot = bundle.scene;
     scene.add(worldRoot);
     const camera = buildObservationCamera(worldRoot, payload, width / height);
+    const state = bundle.manifest.worldState;
+    const npcs = await loadObservationNpcs(loader, payload.manifestUrl, state?.life);
+    life = createWorldLifeController(worldRoot, state?.life, { npcs });
     atmo.attach(worldRoot, camera);
     const stage = bundle.manifest.worldState?.timeStages.find(
       (entry) => entry.stage === payload.stage,
     );
     if (stage) atmo.setStage(stage, { bake: true });
     atmo.setEnabled(true);
-    const state = bundle.manifest.worldState;
-    life = createWorldLifeController(worldRoot, state?.life);
     const wind = { x: state?.weatherPresets[0]?.windSpeed ?? 0, z: 0 };
     life.update(1, stage?.stage ?? state?.defaultStage ?? '', wind, camera.position);
     atmo.update(camera, 0);

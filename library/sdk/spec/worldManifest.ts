@@ -50,6 +50,35 @@ export const worldChunkFile = (
   file: keyof typeof WORLD_CHUNK_FILES,
 ): string => `chunks/c_${cx}_${cz}${WORLD_CHUNK_FILES[file]}`;
 
+/**
+ * Humanoid resident archetype ids, sorted; a world imports the model unit providing each id.
+ * Every `worldState.life.residents[].archetype` names one, and `worldState.life.archetypes`
+ * lists the sorted unique set a world references.
+ */
+export const WORLD_NPC_ARCHETYPES = [
+  'npc_commuter_casual',
+  'npc_commuter_coat',
+  'npc_commuter_suit',
+  'npc_farmer',
+  'npc_guard',
+  'npc_merchant',
+  'npc_smith',
+  'npc_villager',
+] as const;
+export type WorldNpcArchetype = (typeof WORLD_NPC_ARCHETYPES)[number];
+
+/** Per-archetype NPC sidecars, each stored at `npcs/<archetype><suffix>` beside the manifest. */
+const WORLD_NPC_FILES = {
+  glb: '.glb',
+  bat: '.bat.bin',
+  batMeta: '.bat.json',
+} as const;
+export type WorldNpcFileKind = keyof typeof WORLD_NPC_FILES;
+
+/** Manifest-relative path of one NPC sidecar; the world build, server and readers resolve it here. */
+export const worldNpcFile = (archetype: string, file: WorldNpcFileKind): string =>
+  `npcs/${archetype}${WORLD_NPC_FILES[file]}`;
+
 /** `.height.bin` sidecar layout name written to `heightBin.layout`. */
 export const WORLD_HEIGHT_BIN_LAYOUT = 'column_top_u16';
 
@@ -254,11 +283,44 @@ const checkWorldAtmosphere = (atmosphere: unknown): void => {
     checkWireRecord(atmo.valleyMist, WORLD_ATMOSPHERE_MIST_WIRE, 'atmosphere.valleyMist', true);
 };
 
+const isNpcArchetype = (value: unknown): value is WorldNpcArchetype =>
+  (WORLD_NPC_ARCHETYPES as readonly unknown[]).includes(value);
+
+const checkLifeArchetypeList = (listed: unknown): readonly string[] => {
+  if (!Array.isArray(listed)) failWorldWire('worldState.life.archetypes must be a list');
+  const ids = listed as readonly unknown[];
+  ids.forEach((id, i) => {
+    if (!isNpcArchetype(id)) failWorldWire(`worldState.life.archetypes[${i}] is not an archetype`);
+    if (i > 0 && String(ids[i - 1]) >= String(id))
+      failWorldWire('worldState.life.archetypes must be sorted and unique');
+  });
+  return ids as readonly string[];
+};
+
+/** `worldState.life`: every resident names a listed archetype and every listed one is used. */
+const checkWorldLife = (state: unknown): void => {
+  if (!isWireRecord(state) || !('life' in state)) return;
+  const life = state.life;
+  if (!isWireRecord(life)) return failWorldWire('worldState.life must be an object');
+  const listed = checkLifeArchetypeList(life.archetypes);
+  const residents: readonly unknown[] = Array.isArray(life.residents) ? life.residents : [];
+  const used = new Set<string>();
+  residents.forEach((resident, i) => {
+    const archetype = isWireRecord(resident) ? resident.archetype : undefined;
+    if (!isNpcArchetype(archetype) || !listed.includes(archetype))
+      failWorldWire(`worldState.life.residents[${i}].archetype is not a listed archetype`);
+    used.add(String(archetype));
+  });
+  if (used.size !== listed.length)
+    failWorldWire('worldState.life.archetypes lists an archetype no resident uses');
+};
+
 function assertWorldManifest(value: unknown): asserts value is WorldManifestWire {
   const doc = checkWireRecord(value, WORLD_MANIFEST_WIRE, 'manifest', true);
   checkWorldGrid(doc);
   checkWorldStages(doc.worldState);
   checkWorldAtmosphere(doc.atmosphere);
+  checkWorldLife(doc.worldState);
   const bin = checkWireRecord(doc.heightBin, WORLD_HEIGHT_BIN_WIRE, 'heightBin', true);
   if (Number(bin.decodeMax) <= Number(bin.decodeMin))
     failWorldWire('heightBin.decodeMax must exceed decodeMin');

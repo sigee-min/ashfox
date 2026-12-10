@@ -1,0 +1,310 @@
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
+import {
+  buildStructureGlbBytes,
+  compileDirectoryWorkspace,
+  inspectNativeSource,
+  joinPackagePath,
+  mergeVirtualLibraryFiles,
+  resolveWorkspaceImport,
+  sliceWorkspace,
+  worldNpcFile,
+  type DirectoryFile,
+  type DirectoryWorkspace,
+  type WorldNpcFileKind,
+  type WorldProduct,
+} from '@ashfox/engine-core';
+import { compareText } from '@ashfox/internal-contracts';
+import { BuildFailure, type Artifact } from '../bundle/contract';
+import type { CompiledProduct } from '../bundle/delivery/contract';
+import { deliverProductTarget } from '../bundle/delivery/registry';
+import { digest, json } from '../shared/digest';
+import { loadBundledStdLibrary } from './stdlib';
+import { assertNotAborted } from './workerPool';
+
+type WorldImportKind = 'structure' | 'model';
+type WorldImportOwner = {
+  readonly source: Pick<WorldProduct['source'], 'id' | 'entryImports'>;
+};
+type ImportEntry = { readonly name: string; readonly path: string };
+
+/** A world's source files and the workspace its imports and their package imports resolve in. */
+export interface WorldImportSources {
+  readonly sourcePath: string;
+  readonly files: readonly DirectoryFile[];
+  readonly workspace: DirectoryWorkspace;
+}
+
+interface WorldImportEntries {
+  readonly entries: readonly ImportEntry[];
+  /** Import-reachable workspace and std files of the entries. */
+  readonly reachable: ReadonlySet<string>;
+  readonly files: readonly DirectoryFile[];
+}
+
+/** World imports of `kind` whose unit id is needed, each id taken from its first import. */
+const collectWorldImportEntries = (
+  world: WorldImportOwner,
+  kind: WorldImportKind,
+  needed: ReadonlySet<string>,
+  ownerPath: string,
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+): ImportEntry[] => {
+  const entries: ImportEntry[] = [];
+  for (const imp of world.source.entryImports) {
+    if (imp.kind !== kind) continue;
+    const resolved = resolveWorkspaceImport([], ownerPath, imp.path, false);
+    if (!resolved) continue;
+    const file = filesByPath.get(resolved);
+    if (!file || entries.some((e) => e.path === resolved)) continue;
+    const unit = inspectNativeSource(file.source, resolved);
+    if (unit.kind !== kind || !needed.has(unit.id) || entries.some((e) => e.name === unit.id)) {
+      continue;
+    }
+    entries.push({ name: unit.id, path: resolved });
+  }
+  return entries;
+};
+
+/** Effective workspace files reached through relative, package and virtual std imports. */
+const collectImportClosure = (
+  entryPaths: readonly string[],
+  sources: WorldImportSources,
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+): Set<string> => {
+  const seen = new Set<string>();
+  const queue = [...entryPaths];
+  while (queue.length > 0) {
+    const cur = queue.pop()!;
+    const file = cur === sources.sourcePath || seen.has(cur) ? undefined : filesByPath.get(cur);
+    if (!file) continue;
+    seen.add(cur);
+    for (const spec of inspectNativeSource(file.source, cur).imports) {
+      const target = resolveWorkspaceImport(sources.workspace.packages, cur, spec, true);
+      if (target) queue.push(target);
+    }
+  }
+  return seen;
+};
+
+const effectiveImportFiles = (sources: WorldImportSources): ReadonlyMap<string, DirectoryFile> =>
+  new Map(
+    mergeVirtualLibraryFiles(sources.files, loadBundledStdLibrary(), (p, source) => ({
+      path: p,
+      source,
+    })).map((f) => [f.path, f]),
+  );
+
+const resolveImportClosure = (
+  entries: readonly ImportEntry[],
+  sources: WorldImportSources,
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+): WorldImportEntries => {
+  const reachable = collectImportClosure(
+    entries.map((e) => e.path),
+    sources,
+    filesByPath,
+  );
+  return { entries, reachable, files: [...reachable].sort().map((p) => filesByPath.get(p)!) };
+};
+
+const IMPORT_NEEDS: Readonly<Record<WorldImportKind, string>> = {
+  structure: 'settlements place structure',
+  model: 'residents need archetype',
+};
+
+/** Fails closed naming the world and every needed id no import of `kind` provides. */
+const assertImportsProvided = (
+  world: WorldImportOwner,
+  kind: WorldImportKind,
+  needed: ReadonlySet<string>,
+  entries: readonly ImportEntry[],
+): void => {
+  const missing = [...needed].filter((id) => !entries.some((e) => e.name === id));
+  if (missing.length === 0) return;
+  const names = missing.map((id) => `"${id}"`).join(', ');
+  throw new BuildFailure(
+    'source.import',
+    `World "${world.source.id}" ${IMPORT_NEEDS[kind]} ${names} but no ${kind} import provides it`,
+  );
+};
+
+/**
+ * The needed world imports of `kind` with their import-reachable files and bundled std; fails
+ * closed when an id has no import.
+ */
+const resolveWorldImportEntries = (
+  world: WorldImportOwner,
+  kind: WorldImportKind,
+  needed: ReadonlySet<string>,
+  sources: WorldImportSources,
+): WorldImportEntries => {
+  const filesByPath = effectiveImportFiles(sources);
+  const entries = collectWorldImportEntries(world, kind, needed, sources.sourcePath, filesByPath);
+  assertImportsProvided(world, kind, needed, entries);
+  return resolveImportClosure(entries, sources, filesByPath);
+};
+
+/** The workspace package with the deepest root containing `file`. */
+const packageOf = (packages: DirectoryWorkspace['packages'], file: string) => {
+  const owners = packages.filter((p) => p.root === '' || file.startsWith(`${p.root}/`));
+  const pkg = owners.sort((a, b) => b.root.length - a.root.length)[0];
+  if (!pkg) throw new BuildFailure('source.path', `${file} is outside every workspace package`);
+  return pkg;
+};
+
+/**
+ * The world's workspace sliced to the imported entries and the files they reach: each entry is
+ * declared an entry of the package that owns it, everything else it reaches stays a module.
+ */
+const buildWorldImportWorkspace = (
+  { entries, reachable, files }: WorldImportEntries,
+  workspace: DirectoryWorkspace,
+): string => {
+  const entryPaths = new Set(entries.map((e) => e.path));
+  const owners = new Map(entries.map((e) => [e.path, packageOf(workspace.packages, e.path).name]));
+  const packagesOverride = workspace.packages.map((p) => ({
+    ...p,
+    manifest: {
+      ...p.manifest,
+      entries: entries
+        .filter((e) => owners.get(e.path) === p.name)
+        .map((e) => ({ name: e.name, path: p.root ? e.path.slice(p.root.length + 1) : e.path })),
+      modules: p.manifest.modules.filter((m) => !entryPaths.has(joinPackagePath(p.root, m.path))),
+    },
+  }));
+  return sliceWorkspace({
+    config: workspace,
+    packagesOverride,
+    keepEntryPaths: entryPaths,
+    keepModulePaths: reachable,
+    dropEmptyPackages: true,
+    includeUndeclaredDeps: true,
+    stdPaths: files.map((f) => f.path),
+  }).configJson;
+};
+
+/** Compiles resolved world import entries in the world's workspace against bundled std. */
+const compileWorldImportEntries = (
+  resolved: WorldImportEntries,
+  workspace: DirectoryWorkspace,
+): readonly CompiledProduct[] => {
+  if (resolved.entries.length === 0) return [];
+  const configJson = buildWorldImportWorkspace(resolved, workspace);
+  const compiled = compileDirectoryWorkspace(configJson, resolved.files, loadBundledStdLibrary());
+  if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
+  return compiled.products;
+};
+
+/** Compiles settlement structure GLBs referenced by a world product from source files. */
+export const compileWorldSettlementStructures = (
+  world: WorldImportOwner & Pick<WorldProduct, 'settlements'>,
+  sources?: WorldImportSources,
+  allowedStructures?: ReadonlySet<string>,
+): ReadonlyMap<string, Uint8Array> => {
+  const glbs = new Map<string, Uint8Array>();
+  if (!sources?.files.length) return glbs;
+  const needed = new Set(
+    world.settlements
+      .flatMap((s) => s.placements.map((p) => p.structure))
+      .filter((id) => !allowedStructures || allowedStructures.has(id)),
+  );
+  if (needed.size === 0) return glbs;
+  const resolved = resolveWorldImportEntries(world, 'structure', needed, sources);
+  for (const product of compileWorldImportEntries(resolved, sources.workspace)) {
+    if (product.kind === 'structure') {
+      glbs.set(
+        product.structure.id,
+        buildStructureGlbBytes(product.structure, { includeLods: false }),
+      );
+    }
+  }
+  return glbs;
+};
+
+const NPC_FILE_SUFFIXES: Readonly<Record<WorldNpcFileKind, string>> = {
+  glb: '.glb',
+  bat: '.bat.bin',
+  batMeta: '.bat.json',
+};
+
+const deliverNpcSidecars = async (
+  archetype: string,
+  product: CompiledProduct,
+  buildKey: string,
+): Promise<readonly Artifact[]> => {
+  const delivered = await deliverProductTarget({ name: archetype, format: 'glb' }, product, {
+    buildKey,
+  });
+  return (Object.keys(NPC_FILE_SUFFIXES) as WorldNpcFileKind[]).map((kind) => {
+    const file = delivered.files.find((f) => f.path === `${archetype}${NPC_FILE_SUFFIXES[kind]}`);
+    if (!file) {
+      throw new BuildFailure('export.world-npc', `Archetype "${archetype}" has no ${kind} output`);
+    }
+    return { path: worldNpcFile(archetype, kind), bytes: file.bytes };
+  });
+};
+
+/** Build-scoped promise cache: concurrent worlds join the same effective model compilation. */
+export const createWorldNpcCompiler = (signal?: AbortSignal) => {
+  const pending = new Map<string, Promise<readonly Artifact[]>>();
+  return async (
+    world: WorldImportOwner,
+    archetypes: readonly string[],
+    sources: WorldImportSources,
+  ): Promise<readonly Artifact[]> => {
+    assertNotAborted(signal);
+    const needed = new Set(archetypes);
+    if (needed.size === 0) return [];
+    const filesByPath = effectiveImportFiles(sources);
+    const entries = collectWorldImportEntries(
+      world,
+      'model',
+      needed,
+      sources.sourcePath,
+      filesByPath,
+    );
+    assertImportsProvided(world, 'model', needed, entries);
+    const results = await Promise.all(
+      entries
+        .sort((a, b) => compareText(a.name, b.name))
+        .map(async (entry) => {
+          const resolved = resolveImportClosure([entry], sources, filesByPath);
+          const config = buildWorldImportWorkspace(resolved, sources.workspace);
+          const modelFiles = resolved.files;
+          const key = digest(json([config, modelFiles.map((f) => [f.path, digest(f.source)])]));
+          let result = pending.get(key);
+          if (!result) {
+            result = Promise.resolve().then(async () => {
+              if (signal) await yieldToEventLoop();
+              assertNotAborted(signal);
+              return compileNpcSidecar(entry, config, modelFiles, key);
+            });
+            pending.set(key, result);
+          }
+          return result;
+        }),
+    );
+    assertNotAborted(signal);
+    return results.flat();
+  };
+};
+
+const compileNpcSidecar = async (
+  entry: ImportEntry,
+  config: string,
+  files: readonly DirectoryFile[],
+  key: string,
+): Promise<readonly Artifact[]> => {
+  const compiled = compileDirectoryWorkspace(config, files, loadBundledStdLibrary());
+  if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
+  const product = compiled.products[0];
+  if (product?.kind !== 'model') throw new BuildFailure('export.world-npc', entry.path);
+  return deliverNpcSidecars(entry.name, product, `sha256:${key}`);
+};
+
+/** Compiles the GLB and BAT sidecars for a single observed world. */
+export const compileWorldLifeModels = (
+  world: WorldImportOwner & Pick<WorldProduct, 'worldState'>,
+  sources: WorldImportSources,
+): Promise<readonly Artifact[]> =>
+  createWorldNpcCompiler()(world, world.worldState.life?.archetypes ?? [], sources);

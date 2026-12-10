@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { threeAdapter } from './adapter';
-import { lifeHash, type LifeGroundPoint, type LifeVector } from './worldLifeCast';
+import { lifeHash, type LifeGroundPoint, type LifeVector } from './worldLifeWalk';
 
 export interface AshfoxWorldVehicleLoop {
   readonly id: string;

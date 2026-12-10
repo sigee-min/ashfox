@@ -4,6 +4,7 @@ import type {
   ProjectDocument,
   DirectoryProduct,
   DirectoryFile,
+  DirectoryWorkspace,
   SpriteProfile,
   SpriteProduct,
   WorldGltfBundle,
@@ -26,6 +27,8 @@ export interface WorldViewPrepared {
   readonly world: WorldProduct;
   readonly bundle?: WorldGltfBundle;
   readonly sourcePath: string;
+  /** Workspace the world's imported structures and resident models resolve their imports in. */
+  readonly workspace: DirectoryWorkspace;
 }
 export interface Prepared {
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';

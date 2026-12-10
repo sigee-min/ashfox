@@ -62,6 +62,7 @@ type EntryClosure =
 interface ClosureSource {
   readonly path: string;
   readonly meta: NativeSourceMetadata;
+  readonly allowPkg: boolean;
 }
 
 const enqueueClosureImports = (
@@ -84,7 +85,8 @@ const enqueueClosureImports = (
         message: `Unresolved import "${spec}" from "${cur}"`,
       };
     }
-    if (!seen.has(target)) queue.push({ path: target, meta });
+    if (!seen.has(target))
+      queue.push({ path: target, meta, allowPkg: allowPkg || meta.kind === 'model' });
   }
   return null;
 };
@@ -92,6 +94,7 @@ const enqueueClosureImports = (
 /**
  * Computes the sorted reachable file closure for an entry, preserving the source-owned
  * diagnostic when the entry or any transitive import is missing or invalid.
+ * Package imports resolve inside model closures, including imported resident archetypes.
  */
 export const collectEntryClosure = (
   entryPath: string,
@@ -116,10 +119,11 @@ export const collectEntryClosure = (
     };
   }
   const seen = new Set<string>();
-  const queue: ClosureSource[] = [{ path: entryPath, meta: entry }];
-  const allowPkg = entry.kind === 'model';
+  const queue: ClosureSource[] = [
+    { path: entryPath, meta: entry, allowPkg: entry.kind === 'model' },
+  ];
   while (queue.length > 0) {
-    const { path: cur, meta } = queue.pop()!;
+    const { path: cur, meta, allowPkg } = queue.pop()!;
     if (seen.has(cur)) continue;
     seen.add(cur);
     const failure = enqueueClosureImports(

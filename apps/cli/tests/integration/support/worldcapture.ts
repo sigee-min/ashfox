@@ -9,6 +9,7 @@ import {
   type WorldGltfBundle,
   type WorldProduct,
 } from '@ashfox/engine-core';
+import { compileWorldLifeModels } from '@ashfox/asset-build';
 import { mimeTypeForPath } from '@ashfox/internal-contracts';
 import { build, type BuildOptions } from 'esbuild';
 import { ChromeRenderer } from '../../../src/observe/chrome';
@@ -104,7 +105,7 @@ type Snapshot = ReturnType<typeof sealObservation>;
 const compileImportedStructures = (
   workers: readonly Worker[],
   sourcePath: string,
-  files: Snapshot['files'],
+  snapshot: Snapshot,
 ): Promise<ReadonlyMap<string, Uint8Array>> =>
   Promise.all(
     workers.map(
@@ -114,19 +115,27 @@ const compileImportedStructures = (
           worker.once('message', (reply: { ok: boolean; glbs?: []; error?: string }) =>
             reply.ok ? resolve(reply.glbs!) : reject(new Error(reply.error)),
           );
-          worker.postMessage({ sourcePath, files, share, shares: workers.length });
+          worker.postMessage({
+            sourcePath,
+            files: snapshot.files,
+            workspace: snapshot.config,
+            share,
+            shares: workers.length,
+          });
         }),
     ),
   ).then((parts) => new Map(parts.flat()));
 
 /**
- * Serves the world GLB bundle the world compile already built, and its placed structure
- * GLBs, at the paths the CLI world asset server uses. Every placed structure must compile.
+ * Serves the world GLB bundle the world compile already built, its placed structure GLBs and
+ * its resident `npcs/` sidecars, at the paths the CLI world asset server uses. Every placed
+ * structure must compile.
  */
 const serveWorld = async (
   world: WorldProduct,
   bundle: WorldGltfBundle,
   compiled: ReadonlyMap<string, Uint8Array>,
+  npcs: readonly { readonly path: string; readonly bytes: Uint8Array }[],
 ) => {
   const placed = [
     ...new Set(world.settlements.flatMap((s) => s.placements.map((p) => p.structure))),
@@ -142,6 +151,7 @@ const serveWorld = async (
     ...bundle.textures.map((tex): [string, Uint8Array] => [tex.path, tex.bytes]),
     ...bundle.chunks.map((chunk): [string, Uint8Array] => [chunk.glbPath, chunk.glbBytes]),
     ...placed.map((id): [string, Uint8Array] => [`structures/${id}.glb`, compiled.get(id)!]),
+    ...npcs.map((npc): [string, Uint8Array] => [npc.path, npc.bytes]),
   ]);
   if (bundle.canopyGlbPath && bundle.canopyGlbBytes) {
     files.set(bundle.canopyGlbPath, bundle.canopyGlbBytes);
@@ -171,7 +181,10 @@ const renderShot = async (
   servers: { readonly manifestUrl: string; readonly structures: Record<string, string> },
   lifeShadow: boolean,
 ): Promise<Buffer> => {
-  if (lifeShadow) await browser.evaluate('WorldTextureTest.auditLifeShadow()');
+  if (lifeShadow)
+    await browser.evaluate(
+      `WorldTextureTest.auditLifeShadow(${JSON.stringify(servers.manifestUrl)})`,
+    );
   const payload = { ...view, ...servers };
   const frame = (await browser.evaluate(
     `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height})`,
@@ -204,15 +217,23 @@ export const captureWorldFrames = async (
     // The world compile builds its GLB bundle, so meshopt must be ready before it starts.
     await waitForMeshoptEncoder();
     const snapshot = sealObservation({ file });
-    const pkg = snapshot.config.packages[0]!;
-    const sourcePath = joinPackagePath(pkg.root, pkg.manifest.entries[0]!.path);
-    const structures = compileImportedStructures(workers, sourcePath, snapshot.files);
+    // A narrowed workspace keeps module-only packages too; the world is its one entry.
+    const [sourcePath, ...extra] = snapshot.config.packages.flatMap((pkg) =>
+      pkg.manifest.entries.map((entry) => joinPackagePath(pkg.root, entry.path)),
+    );
+    assert.ok(sourcePath && extra.length === 0, `expected one world entry in ${file}`);
+    const structures = compileImportedStructures(workers, sourcePath, snapshot);
     structures.catch(() => undefined);
     const prepared = prepare(snapshot);
     assert.equal(prepared.product?.kind, 'world');
     assert.equal(prepared.product.sourcePath, sourcePath);
     const { world, bundle } = prepared.product;
-    const served = await serveWorld(world, bundle, await structures);
+    const npcs = await compileWorldLifeModels(world, {
+      sourcePath,
+      files: snapshot.files,
+      workspace: snapshot.config,
+    });
+    const served = await serveWorld(world, bundle, await structures, npcs);
     closers.push(served.handle.close);
     globals.ASHFOX_OBSERVER_BUNDLE = await bundled;
     const servers = { manifestUrl: served.manifestUrl, structures: served.structures };

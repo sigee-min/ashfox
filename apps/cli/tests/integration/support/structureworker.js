@@ -11,22 +11,24 @@ const {
   waitForMeshoptEncoder,
 } = require('@ashfox/engine-core');
 
-parentPort.once('message', async ({ sourcePath, files, share, shares }) => {
+parentPort.once('message', async ({ sourcePath, files, workspace, share, shares }) => {
   try {
     await waitForMeshoptEncoder();
     const sourceOf = (file) => files.find((f) => f.path === file)?.source;
     const unit = parseWorldSource(sourceOf(sourcePath), sourcePath);
-    const imports = unit.structureImports.filter((_, i) => i % shares === share);
+    const imports = unit.entryImports
+      .filter((imp) => imp.kind === 'structure')
+      .filter((_, i) => i % shares === share);
     const ids = imports.map((imp) => {
       const file = path.posix.normalize(path.posix.join(path.posix.dirname(sourcePath), imp.path));
       return parseStructureSource(sourceOf(file), file).id;
     });
     // This share as the settlement structures of a world that places each of them.
     const world = {
-      source: { ...unit, structureImports: imports },
+      source: { ...unit, entryImports: imports },
       settlements: [{ placements: ids.map((structure) => ({ structure })) }],
     };
-    const glbs = compileWorldSettlementStructures(world, sourcePath, files);
+    const glbs = compileWorldSettlementStructures(world, { sourcePath, files, workspace });
     parentPort.postMessage({ ok: true, glbs: [...glbs] });
   } catch (error) {
     parentPort.postMessage({ ok: false, error: String(error?.stack ?? error) });

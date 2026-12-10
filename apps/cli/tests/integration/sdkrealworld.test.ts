@@ -95,32 +95,35 @@ const checkVfxDataContract = (packDir: string, sdkDir: string, manifest: any) =>
 };
 
 withRealPack(
-  [
-    ['models', 'coin_pouch'],
-    ['vfx', 'gold_burst'],
-    ['vfx', 'hearth_embers'],
-  ],
-  [],
-  [
-    {
-      kind: 'model',
-      id: 'prop.coin_pouch',
-      source: 'coin_pouch',
-      path: 'models/coin_pouch',
-    },
-    {
-      kind: 'vfx',
-      id: 'vfx.gold_burst',
-      source: 'gold_burst',
-      path: 'vfx/gold_burst',
-    },
-    {
-      kind: 'vfx',
-      id: 'vfx.hearth_embers',
-      source: 'hearth_embers',
-      path: 'vfx/hearth_embers',
-    },
-  ],
+  {
+    sources: [
+      ['models', 'coin_pouch'],
+      ['vfx', 'gold_burst'],
+      ['vfx', 'hearth_embers'],
+    ],
+    deps: [],
+    modules: [],
+    assets: [
+      {
+        kind: 'model',
+        id: 'prop.coin_pouch',
+        source: 'coin_pouch',
+        path: 'models/coin_pouch',
+      },
+      {
+        kind: 'vfx',
+        id: 'vfx.gold_burst',
+        source: 'gold_burst',
+        path: 'vfx/gold_burst',
+      },
+      {
+        kind: 'vfx',
+        id: 'vfx.hearth_embers',
+        source: 'hearth_embers',
+        path: 'vfx/hearth_embers',
+      },
+    ],
+  },
   async (packDir, sdkDir, manifest) => {
     await checkVfxRuntime(packDir, sdkDir, manifest);
     checkVfxDataContract(packDir, sdkDir, manifest);

@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
+import {
+  assertWorldResidentModels,
+  resolveWorldModelImports,
+} from '../../src/compiler/directory/worldResidents';
 import { bridgeDeckHeightAt } from '../../src/compiler/world/bridgeDeck';
 import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world/contract';
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
@@ -12,8 +16,16 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const SHOWCASE_WORLDS = ['frostspire_basin', 'thornhold_basin', 'aethelgard_openworld'] as const;
 
 const compileShowcaseWorld = (name: string): WorldProduct => {
-  const filePath = path.join(REPO_ROOT, 'showcase', 'assets', 'worlds', `${name}.ashfox`);
-  return compileTestWorld(parseWorldSource(fs.readFileSync(filePath, 'utf8'), filePath));
+  const entryPath = `assets/worlds/${name}.ashfox`;
+  const readSource = (logicalPath: string): string =>
+    fs.readFileSync(path.join(REPO_ROOT, 'showcase', logicalPath), 'utf8');
+  const unit = parseWorldSource(readSource(entryPath), entryPath);
+  const models = resolveWorldModelImports(unit, entryPath, readSource);
+  assert.ok(models.byArchetype.size > 0, `${name}: resident model imports recognized`);
+  const world = compileTestWorld(unit);
+  assert.ok(world.worldState.life?.archetypes.length, `${name}: residents consume model imports`);
+  assertWorldResidentModels(unit, world, entryPath, models);
+  return world;
 };
 
 const assertZeroDammedRiverCells = (prod: WorldProduct, label: string): void => {

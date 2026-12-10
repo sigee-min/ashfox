@@ -1,9 +1,11 @@
+import { entryBucketViolation } from '../directory/canonicalLayout';
+import { resolveImportPath } from '../stdlib/resolve';
 import type { WorldBoulevardSpec } from './boulevard/contract';
 import type { SourceSpan } from '../source/contract';
 import {
   isWorldStampKitAlias,
   type WorldSourceUnit,
-  type WorldStructureImport,
+  type WorldEntryImport,
   type WorldVillageBuildingSpec,
   type WorldWaypointRef,
 } from './contract';
@@ -57,7 +59,7 @@ const caveCoords = (c: WorldSourceUnit['caves'][number]): Xz[] => [
 ];
 
 const collectAuthoredCoords = (
-  unit: Omit<WorldSourceUnit, 'kind' | 'id' | 'outputs' | 'previews' | 'structureImports'>,
+  unit: Omit<WorldSourceUnit, 'kind' | 'id' | 'outputs' | 'previews' | 'entryImports'>,
   spanOf: (item: object) => SourceSpan,
 ): AuthoredCoord[] => {
   const out: AuthoredCoord[] = [];
@@ -97,7 +99,7 @@ export const isInsideWorldSquare = (x: number, z: number, size: number): boolean
  * `world.bounds` diagnostic instead of an edge-clamped height or a POI missing from the GLB.
  */
 export const validateWorldBounds = (
-  unit: Omit<WorldSourceUnit, 'kind' | 'id' | 'outputs' | 'previews' | 'structureImports'>,
+  unit: Omit<WorldSourceUnit, 'kind' | 'id' | 'outputs' | 'previews' | 'entryImports'>,
   file: string,
   spanOf: (item: object) => SourceSpan,
 ): void => {
@@ -115,7 +117,7 @@ export const validateWorldBounds = (
 
 /** Check all world import aliases before any import is bound to a look or structure. */
 export const validateWorldImportAliases = (
-  imports: readonly WorldStructureImport[],
+  imports: readonly WorldEntryImport[],
   file: string,
 ): void => {
   const aliases = new Set<string>();
@@ -125,18 +127,18 @@ export const validateWorldImportAliases = (
   }
 };
 
-const collectStructureAliases = (
-  imports: readonly WorldStructureImport[],
-  file: string,
-): ReadonlySet<string> => {
-  const aliases = new Set<string>();
+/** Classifies world imports by their resolved canonical workspace path. */
+export const worldImportKind = (file: string, specifier: string): WorldEntryImport['kind'] => {
+  const resolved = resolveImportPath(file, specifier);
+  return resolved && !entryBucketViolation(resolved, 'model') ? 'model' : 'structure';
+};
+
+const assertRelativeImportPaths = (imports: readonly WorldEntryImport[], file: string): void => {
   for (const imp of imports) {
     if (!imp.path.startsWith('./') && !imp.path.startsWith('../')) {
-      failWorldImport(file, imp.span, 'relative structure source path', imp.path);
+      failWorldImport(file, imp.span, 'relative world import path', imp.path);
     }
-    aliases.add(imp.alias);
   }
-  return aliases;
 };
 
 /** Import aliases a building consumes: its structure plus any tower modules (`<alias>.<design>`). */
@@ -166,18 +168,21 @@ const useAlias = (
 };
 
 /**
- * World imports name structure sources only: each must be a relative `.ashfox` path and be
+ * World imports are relative `.ashfox` paths with unique aliases. Each structure import must be
  * consumed by at least one settlement `buildings` entry or boulevard `streetwall`, unless its
  * alias names a kit world stamping consumes directly (`isWorldStampKitAlias`: tree species,
- * natural families, fort and bridge kits); every entry must name an imported alias.
+ * natural families, fort and bridge kits); every entry must name an imported structure alias.
+ * Model imports are consumed by resident planning, which the compiler checks by archetype id.
  */
-export const validateStructureImports = (
-  imports: readonly WorldStructureImport[],
+export const validateEntryImports = (
+  imports: readonly WorldEntryImport[],
   settlements: WorldSourceUnit['settlements'],
   boulevards: WorldSourceUnit['boulevards'],
   file: string,
 ): void => {
-  const aliases = collectStructureAliases(imports, file);
+  assertRelativeImportPaths(imports, file);
+  const structureImports = imports.filter((imp) => imp.kind === 'structure');
+  const aliases = new Set(structureImports.map((imp) => imp.alias));
   const used = new Set<string>();
   for (const s of settlements) {
     for (const b of s.buildings) {
@@ -189,7 +194,7 @@ export const validateStructureImports = (
       useAlias(aliases, used, alias, b.streetwall!.span, file);
     }
   }
-  for (const imp of imports) {
+  for (const imp of structureImports) {
     if (!used.has(imp.alias) && !isWorldStampKitAlias(imp.alias)) {
       failWorldImport(
         file,

@@ -1,5 +1,9 @@
-import { compileWorldSettlementStructures } from '@ashfox/asset-build';
-import type { DirectoryFile, WorldGltfBundle, WorldProduct } from '@ashfox/engine-core';
+import {
+  compileWorldLifeModels,
+  compileWorldSettlementStructures,
+  type WorldImportSources,
+} from '@ashfox/asset-build';
+import type { WorldGltfBundle, WorldProduct } from '@ashfox/engine-core';
 import { mimeTypeForPath } from '@ashfox/internal-contracts';
 import { startLoopbackServer } from '../shared/loopback';
 
@@ -11,13 +15,13 @@ interface WorldAssetServer {
 
 /**
  * Serves the world GLB bundle the prepare worker already exported, plus settlement structure
- * GLBs, over loopback HTTP. Reusing the prepared bundle keeps a render to one bundle build.
+ * GLBs and resident archetype `npcs/` sidecars, over loopback HTTP. Reusing the prepared bundle
+ * keeps a render to one bundle build.
  */
 export const startWorldAssetServer = async (
   world: WorldProduct,
   bundle: WorldGltfBundle,
-  sourcePath?: string,
-  sourceFiles?: readonly DirectoryFile[],
+  sources?: WorldImportSources,
   allowedStructures?: ReadonlySet<string>,
 ): Promise<WorldAssetServer> => {
   const files = new Map<string, Uint8Array>();
@@ -29,13 +33,11 @@ export const startWorldAssetServer = async (
   for (const tex of bundle.textures) files.set(tex.path, tex.bytes);
   for (const chunk of bundle.chunks) files.set(chunk.glbPath, chunk.glbBytes);
 
-  const structureGlbs = compileWorldSettlementStructures(
-    world,
-    sourcePath,
-    sourceFiles,
-    allowedStructures,
-  );
+  const structureGlbs = compileWorldSettlementStructures(world, sources, allowedStructures);
   for (const [id, bytes] of structureGlbs) files.set(`structures/${id}.glb`, bytes);
+  if (sources) {
+    for (const npc of await compileWorldLifeModels(world, sources)) files.set(npc.path, npc.bytes);
+  }
 
   const handle = await startLoopbackServer({
     requireCapability: true,

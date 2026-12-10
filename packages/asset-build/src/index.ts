@@ -23,7 +23,12 @@ export { readGameAssetManifest } from './packs/game/read';
 export { packGameSpriteAtlas } from './packs/game/spriteAtlas';
 export { packSharedWorldPropAtlas } from './packs/game/worldAtlas';
 export { parseSpriteNineSlice } from './bundle/delivery/sprite';
-export { compileWorldSettlementStructures, readStandalone } from './node/standalone';
+export { readStandalone } from './node/standalone';
+export {
+  compileWorldLifeModels,
+  compileWorldSettlementStructures,
+  type WorldImportSources,
+} from './node/worldImports';
 export {
   narrowSnapshotToEntries,
   requireEntryClosure,

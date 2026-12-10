@@ -45,7 +45,8 @@ export const runBuildWorldTask = async (task: {
   readonly settings?: AshfoxSettingsOverride;
   readonly chunkWorkers?: number;
 }): Promise<{
-  readonly kind: 'build-entry';
+  readonly kind: 'build-world';
+  readonly archetypes: readonly string[];
   readonly productKind: 'world';
   readonly metadata: AssetMetadata;
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
@@ -60,12 +61,15 @@ export const runBuildWorldTask = async (task: {
     task.targets.map(async (target) => ({
       targetName: target.name,
       files: (
-        await deliverProductTarget({ name: target.name, format: 'glb' }, product, { buildKey: '' })
+        await deliverProductTarget({ name: target.name, format: 'glb' }, product, {
+          buildKey: '',
+        })
       ).files,
     })),
   );
   return {
-    kind: 'build-entry',
+    kind: 'build-world',
+    archetypes: product.world.worldState.life?.archetypes ?? [],
     productKind: 'world',
     metadata: PRODUCT_DELIVERY_REGISTRY.world.buildMetadata(product),
     targets,

@@ -354,9 +354,11 @@ export const assertLightingRuntime = (): void => {
 /** One showcase world's chunk lighting; thornhold also carries the placement, POI and atlas checks. */
 export const assertShowcaseWorldLighting = async (id: string): Promise<void> => {
   await waitForMeshoptEncoder();
-  const file = `showcase/assets/worlds/${id}.ashfox`;
-  const source = parseWorldSource(readSource(file)!, file);
-  const { structures, trees, naturalProps } = resolveWorldStructures(source, file, readSource);
+  const file = `assets/worlds/${id}.ashfox`;
+  const readShowcase = (logical: string) =>
+    readSource(logical.startsWith('assets/') ? `showcase/${logical}` : logical);
+  const source = parseWorldSource(readShowcase(file)!, file);
+  const { structures, trees, naturalProps } = resolveWorldStructures(source, file, readShowcase);
   const product = compileWithStdLook(source, { structures, trees, naturalProps, file });
   // Chunk budgets are asserted with the imported tree catalog stamped (#344 regression).
   assert.ok(Object.keys(product.trees ?? {}).length > 0, `${id} compiles its tree species`);

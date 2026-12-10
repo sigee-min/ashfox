@@ -7,6 +7,7 @@ import type {
   ProductDeliveryStrategy,
 } from './contract';
 
+// Terrain worker output: the coordinator joins required NPC sidecars before caching or publishing.
 const compileWorldArtifacts = (
   target: DeliveryTarget,
   product: ProductByKind['world'],

@@ -19,13 +19,11 @@ import {
   spriteInspectSheetPng,
   validateModelBuildPreview,
   type CanonicalTextureRaster,
-  type WorldGltfBundle,
-  type WorldProduct,
 } from '@ashfox/engine-core';
 import { WORLD_TIME_STAGES } from '@ashfox/engine-core/exports/worldSdk';
 import { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/contract';
 import { ChromeRenderer } from './chrome';
-import type { Media, Prepared } from './contract';
+import type { Media, Prepared, WorldViewPrepared } from './contract';
 import { assertWorldWeatherOptions } from './weather';
 import { startWorldAssetServer } from './worldServer';
 import { buildPreviewView, resolveWorldViewCamera, WORLD_DIRECTIONAL_AZIMUTH } from './worldView';
@@ -382,14 +380,8 @@ const captureChromeMedia = async (
   }
 };
 
-interface WorldObserveSource {
-  readonly world: WorldProduct;
-  readonly bundle?: WorldGltfBundle;
-  readonly sourcePath: string;
-}
-
 const renderWorldWebglMedia = async (
-  { world, bundle, sourcePath }: WorldObserveSource,
+  { world, bundle, sourcePath, workspace }: WorldViewPrepared,
   sourceFiles: Prepared['files'],
   v: ViewOptions,
   renderer: ChromeRenderer,
@@ -403,8 +395,7 @@ const renderWorldWebglMedia = async (
   const server = await startWorldAssetServer(
     world,
     bundle,
-    sourcePath,
-    sourceFiles,
+    { sourcePath, files: sourceFiles, workspace },
     selectVisibleSettlementStructures(world, view),
   );
   traceRender('world asset server up');
@@ -432,7 +423,7 @@ const renderWorldWebglMedia = async (
 };
 
 const renderWorldObserveMedia = (
-  product: WorldObserveSource,
+  product: WorldViewPrepared,
   sourceFiles: Prepared['files'],
   v: ViewOptions,
   renderer: ChromeRenderer,
@@ -487,7 +478,5 @@ export const renderMedia = async (
   }
   if (asset.worldView)
     return renderWorldObserveMedia(asset.worldView, asset.files, v, renderer, signal);
-  if (asset.product?.kind === 'world')
-    return renderWorldObserveMedia(asset.product, asset.files, v, renderer, signal);
   return captureChromeMedia(renderer, mediaPayload(asset, v), v, gif, signal);
 };

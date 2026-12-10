@@ -7,6 +7,10 @@ world cbd_towers {
   import "../structures/cbd/cbd_curtain_shaft.ashfox" as cbd_curtain_shaft;
   import "../structures/cbd/cbd_crown.ashfox" as cbd_crown;
   import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
+  // Resident archetypes: the townsfolk models this world's residents render as.
+  import "../models/npc/npc_commuter_casual.ashfox" as npc_commuter_casual;
+  import "../models/npc/npc_commuter_coat.ashfox" as npc_commuter_coat;
+  import "../models/npc/npc_commuter_suit.ashfox" as npc_commuter_suit;
   outputs = [glb];
 
   preview skyline_noon {

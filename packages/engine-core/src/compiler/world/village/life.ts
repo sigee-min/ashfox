@@ -59,10 +59,12 @@ export const compileWorldLife = (
   });
   if (parts.length === 0) return undefined;
   const vehicles = parts.flatMap((p) => p.vehicles);
+  const residents = parts.flatMap((p) => p.residents);
   return {
     smoke: parts.flatMap((p) => p.smoke),
     soundZones: parts.flatMap((p) => p.soundZones),
-    residents: parts.flatMap((p) => p.residents),
+    residents,
+    archetypes: [...new Set(residents.map((r) => r.archetype))].sort(),
     animals: parts.flatMap((p) => p.animals),
     flocks: parts.flatMap((p) => p.flocks),
     ...(vehicles.length > 0 ? { vehicles } : {}),

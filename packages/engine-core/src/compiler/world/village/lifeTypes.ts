@@ -1,6 +1,9 @@
 import type { Vec3 } from '../../../model/identity';
 import type { AcousticSpace } from '../../../project/structure/contract';
-import type { WorldTimeStage } from '../../../../../../library/sdk/spec/worldManifest';
+import type {
+  WorldNpcArchetype,
+  WorldTimeStage,
+} from '../../../../../../library/sdk/spec/worldManifest';
 
 /** Strength from 0 to 1 at each time stage. */
 export type WorldStageLevels = Readonly<Record<WorldTimeStage, number>>;
@@ -94,6 +97,8 @@ export interface WorldResident {
   readonly settlement: string;
   readonly home: string;
   readonly trade: WorldTrade;
+  /** Showcase humanoid model this resident renders as. */
+  readonly archetype: WorldNpcArchetype;
   readonly loops: readonly WorldLifeLoop[];
 }
 
@@ -134,6 +139,8 @@ export interface WorldLifeState {
   readonly smoke: readonly WorldSmokeEmitter[];
   readonly soundZones: readonly WorldSoundZone[];
   readonly residents: readonly WorldResident[];
+  /** Sorted unique archetypes the residents reference; each ships `npcs/<archetype>.*` sidecars. */
+  readonly archetypes: readonly WorldNpcArchetype[];
   readonly animals: readonly WorldAnimal[];
   readonly flocks: readonly WorldBirdFlock[];
   readonly vehicles?: readonly WorldVehicleLoop[];

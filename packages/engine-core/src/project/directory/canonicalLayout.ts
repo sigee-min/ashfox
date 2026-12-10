@@ -1,7 +1,11 @@
 import { resolveImportPath, isStdLibraryLogicalPath } from '../stdlib/resolve';
 import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
-import type { NativeSourceMetadata } from './source';
+/** Layout consumes discovery facts, without depending on the parser that needs its bucket rule. */
+interface LayoutSource {
+  readonly kind: DeclaredAssetKind | 'module';
+  readonly imports: readonly string[];
+}
 
 /**
  * Single authority for the canonical multi-asset workspace layout. The compiler
@@ -89,7 +93,7 @@ const recordEntryModuleImport = (
   target: string | null,
   seen: Set<string>,
   queue: string[],
-  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+  metaByPath: ReadonlyMap<string, LayoutSource>,
   importersByModule: Map<string, Set<string>>,
 ): void => {
   if (!target || seen.has(target)) return;
@@ -106,7 +110,7 @@ const recordEntryModuleImport = (
 
 const collectEntryModuleImporters = (
   entryPath: string,
-  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+  metaByPath: ReadonlyMap<string, LayoutSource>,
   importersByModule: Map<string, Set<string>>,
 ): void => {
   const queue = [entryPath];
@@ -131,7 +135,7 @@ const collectEntryModuleImporters = (
 /** Validates canonical boilerplate layout rules across all inspected files and entry paths. */
 export const validateWorkspaceLayout = (
   config: DirectoryWorkspace,
-  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+  metaByPath: ReadonlyMap<string, LayoutSource>,
   entryPaths: readonly string[],
 ): CanonicalLayoutViolation | null => {
   if (config.name === 'standalone') return null;

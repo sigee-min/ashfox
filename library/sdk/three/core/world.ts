@@ -16,6 +16,7 @@ import {
   unregisterWaterPostEntries,
 } from './worldFlora';
 import { createWorldLifeController } from './worldLife';
+import { loadWorldNpcKit, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import { createWorldLighting } from './worldLights';
 import { createAshfoxWorldPost } from './worldPost';
 import { bindHorizonTiles, rollWorldEncounterFromManifest } from './worldQuery';
@@ -52,13 +53,14 @@ function createWorldHandle(
   scene: THREE.Scene,
   parent: THREE.Object3D,
   horizonTpl: AshfoxTemplate,
-  horizonUrl: string,
   canopyTpl: AshfoxTemplate | undefined,
-  canopyUrl: string | undefined,
+  npcs: AshfoxWorldNpcKit | undefined,
   streamSidecars: boolean,
   worldOpts: AshfoxWorldLoadOptions | undefined,
   runtimeRenderer: THREE.WebGLRenderer | undefined,
   runtimeCamera: THREE.Camera | undefined,
+  rollback: (() => void)[],
+  releaseTemplates: () => void,
   onDispose: () => void,
 ): AshfoxWorldHandle {
   const root = new THREE.Group();
@@ -78,10 +80,13 @@ function createWorldHandle(
     ...(manifest.cameraSpawn ? { cameraSpawn: manifest.cameraSpawn } : {}),
     worldState: manifest.worldState,
   };
+  const life = createWorldLifeController(root, manifest.worldState?.life, { npcs });
+  rollback.push(() => life.dispose());
   const horizon = cloneAshfoxScene(horizonTpl.scene);
   horizon.name = 'world_horizon';
   horizon.userData.ashfoxRole = 'horizon';
   const horizonTiles = bindHorizonTiles(horizon, manifest);
+  rollback.push(() => horizonTiles.dispose());
   horizonTiles.refresh(new Set());
   root.add(horizon);
   const canopy = canopyTpl ? cloneAshfoxScene(canopyTpl.scene) : undefined;
@@ -89,10 +94,8 @@ function createWorldHandle(
     canopy.name = 'world_canopy';
     root.add(canopy);
   }
-  parent.add(root);
-  const life = createWorldLifeController(root, manifest.worldState?.life);
   const lighting = createWorldLighting(root, manifest.worldState, worldOpts?.lighting);
-  bindWorldRootPom(root, root);
+  rollback.push(() => lighting.dispose());
 
   const waterMeshes = new Set<THREE.Mesh>();
   let exportedWaterCfg: AshfoxExportedWaterConfig | undefined;
@@ -104,6 +107,7 @@ function createWorldHandle(
   let customWaterMat: THREE.Material | null = null;
   let waterElapsed = 0;
   const planarWater = createAshfoxPlanarWaterController();
+  rollback.push(() => planarWater.dispose(scene));
   const activeWaterMats = new Set<THREE.ShaderMaterial>();
   const floraTimeUniform = { value: 0 };
   const floraSunDirUniform = {
@@ -165,8 +169,6 @@ function createWorldHandle(
     const heightBins = (root.userData as { heightBins?: AshfoxWaterHeightBins }).heightBins;
     planarWater.refreshMeshes(waterMeshes, manifest.seaLevel, heightBins);
   };
-  bindChunkWaterMeshes(horizon, waterMeshes, null, adoptExportedConfig);
-  syncWaterBinding();
 
   let activeTime = manifest.worldState?.defaultStage ?? '';
   let activeWeather = manifest.worldState?.weatherPresets[0]?.preset ?? 'clear';
@@ -220,7 +222,6 @@ function createWorldHandle(
     syncWaterAtmo();
     return atmosphere;
   };
-  (worldOpts?.camera ?? runtimeCamera)?.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
   const beforeRenderHook = (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera): void => {
     if (disposed) return;
     const uwClarity =
@@ -237,9 +238,6 @@ function createWorldHandle(
   const sceneUd = scene.userData as {
     __ashfoxBeforeRender?: Array<(r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera) => void>;
   };
-  (sceneUd.__ashfoxBeforeRender ??= []).push(beforeRenderHook);
-  const shouldAttachAtmo = worldOpts?.enableAtmosphere ?? Boolean(initRenderer);
-  if (shouldAttachAtmo) attachAtmosphere(initRenderer, worldOpts?.camera ?? runtimeCamera);
 
   const applyAtmo = (bake = false): void => {
     const st = manifest.worldState?.timeStages.find((s) => s.stage === activeTime);
@@ -297,7 +295,7 @@ function createWorldHandle(
     advanceWaterMaterials(waterMeshes, waterElapsed);
   };
 
-  return {
+  const handle: AshfoxWorldHandle = {
     id: manifest.id,
     manifest,
     root,
@@ -458,17 +456,50 @@ function createWorldHandle(
       floraClones.clear();
       horizon.removeFromParent();
       horizonTiles.dispose();
-      templates.release(horizonTpl);
-      templates.invalidate(horizonUrl);
-      if (canopy && canopyTpl) {
-        canopy.removeFromParent();
-        templates.release(canopyTpl);
-        if (canopyUrl) templates.invalidate(canopyUrl);
-      }
+      canopy?.removeFromParent();
+      releaseTemplates();
       root.removeFromParent();
       onDispose();
     },
   };
+  // The completed handle now owns teardown, including failure during scene attachment.
+  rollback.length = 0;
+  try {
+    parent.add(root);
+    (worldOpts?.camera ?? runtimeCamera)?.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
+    bindWorldRootPom(root, root);
+    bindChunkWaterMeshes(horizon, waterMeshes, null, adoptExportedConfig);
+    syncWaterBinding();
+    (sceneUd.__ashfoxBeforeRender ??= []).push(beforeRenderHook);
+    if (worldOpts?.enableAtmosphere ?? Boolean(initRenderer)) {
+      attachAtmosphere(initRenderer, worldOpts?.camera ?? runtimeCamera);
+    }
+    return handle;
+  } catch (err) {
+    handle.dispose();
+    throw err;
+  }
+}
+
+/** Loads the `npcs/<archetype>.*` sidecars the world's residents render as, failing closed. */
+async function loadWorldNpcs(
+  manifest: AshfoxWorldManifest,
+  worldUrl: string | undefined,
+  templates: AshfoxTemplateCache,
+  fetchFn: typeof fetch | undefined,
+): Promise<AshfoxWorldNpcKit | undefined> {
+  const life = manifest.worldState?.life;
+  if (!life?.residents.length) return undefined;
+  if (!fetchFn) throw new Error('Missing fetchFn to load world NPC sidecars');
+  return loadWorldNpcKit(life.archetypes, {
+    resolve: (path) => resolveRelUrl(path, worldUrl),
+    fetchFn,
+    acquire: (url) => templates.acquire(url),
+    release: (template, url) => {
+      templates.release(template);
+      templates.invalidate(url);
+    },
+  });
 }
 
 export function createWorldLoader(
@@ -514,13 +545,29 @@ export function createWorldLoader(
     const horizonUrl = resolveRelUrl(worldManifest.horizonFile, worldUrl);
     const horizonTpl = await templates.acquire(horizonUrl);
     let canopyTpl: AshfoxTemplate | undefined;
+    let npcs: AshfoxWorldNpcKit | undefined;
     const canopyUrl = worldManifest.canopyFile
       ? resolveRelUrl(worldManifest.canopyFile, worldUrl)
       : undefined;
+    let released = false;
+    const releaseTemplates = (): void => {
+      if (released) return;
+      released = true;
+      npcs?.release();
+      templates.release(horizonTpl);
+      templates.invalidate(horizonUrl);
+      if (canopyTpl) {
+        templates.release(canopyTpl);
+        if (canopyUrl) templates.invalidate(canopyUrl);
+      }
+    };
+    let handle: AshfoxWorldHandle | undefined;
+    const rollback: (() => void)[] = [];
     try {
       if (canopyUrl) canopyTpl = await templates.acquire(canopyUrl);
+      npcs = await loadWorldNpcs(worldManifest, worldUrl, templates, fetchFn);
       if (isDisposed()) throw new Error('Ashfox runtime disposed');
-      const handle = createWorldHandle(
+      handle = createWorldHandle(
         worldManifest,
         worldUrl,
         templates,
@@ -528,24 +575,23 @@ export function createWorldLoader(
         opts.scene,
         worldOpts?.parent ?? opts.scene,
         horizonTpl,
-        horizonUrl,
         canopyTpl,
-        canopyUrl,
+        npcs,
         worldOpts?.streamSidecars !== false,
         worldOpts,
         opts.renderer,
         opts.camera,
-        () => worlds.delete(handle),
+        rollback,
+        releaseTemplates,
+        () => {
+          if (handle) worlds.delete(handle);
+        },
       );
       worlds.add(handle);
       return handle;
     } catch (err) {
-      templates.release(horizonTpl);
-      templates.invalidate(horizonUrl);
-      if (canopyTpl) {
-        templates.release(canopyTpl);
-        if (canopyUrl) templates.invalidate(canopyUrl);
-      }
+      for (const dispose of rollback.reverse()) dispose();
+      releaseTemplates();
       throw err;
     }
   };

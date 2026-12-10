@@ -20,12 +20,12 @@ import type {
   WorldScatterSpec,
   WorldSettlementSpec,
   WorldSourceUnit,
-  WorldStructureImport,
+  WorldEntryImport,
   WorldTerrainEdge,
   WorldTerrainSpec,
   WorldWaypointRef,
-  WorldZoneSpec,
 } from './contract';
+import type { WorldZoneSpec } from './zone/contract';
 import { WORLD_MAX_REGIONS } from './limits';
 import {
   defaultLookBlock,
@@ -46,9 +46,10 @@ import { parseBoulevardBlock } from './parseBoulevard';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
 import { failWorld } from './parseSpec';
 import {
-  validateStructureImports,
+  validateEntryImports,
   validateWorldBounds,
   validateWorldImportAliases,
+  worldImportKind,
 } from './validate';
 import { WORLD_LOOK_STD_MODULE } from '../stdlib/resolve';
 
@@ -56,7 +57,7 @@ interface WorldDraft {
   readonly file: string;
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
-  readonly structureImports: WorldStructureImport[];
+  readonly entryImports: WorldEntryImport[];
   terrain: ParsedTerrainBlock | null;
   look: ParsedLookBlock | null;
   readonly regions: WorldRegionSpec[];
@@ -292,7 +293,7 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   file,
   outputs: [],
   previews: [],
-  structureImports: [],
+  entryImports: [],
   terrain: null,
   look: null,
   regions: [],
@@ -396,41 +397,45 @@ const resolveWorldEdge = (
 
 /**
  * Binds a design look preset (`preset = alias.Design`) to its import, which then leaves the
- * structure imports; a world without a `look` block gets the default std preset.
+ * entry imports; a world without a `look` block gets the default std preset.
  */
 const bindWorldLook = (
   draft: WorldDraft,
   headerSpan: SourceSpan,
-): { readonly look: WorldLookSpec; readonly structureImports: WorldStructureImport[] } => {
+): { readonly look: WorldLookSpec; readonly entryImports: WorldEntryImport[] } => {
   const parsed = draft.look ?? defaultLookBlock(headerSpan);
   const ref = parsed.preset;
   if (ref.kind === 'std') {
-    return { look: { ...parsed, preset: ref }, structureImports: draft.structureImports };
+    return { look: { ...parsed, preset: ref }, entryImports: draft.entryImports };
   }
-  const imp = draft.structureImports.find((i) => i.alias === ref.alias);
+  const imp = draft.entryImports.find((i) => i.alias === ref.alias);
   if (!imp) {
     return failWorld(
       draft.file,
       parsed.span,
       'imported look module alias',
       ref.alias,
-      draft.structureImports.map((i) => i.alias),
+      draft.entryImports.map((i) => i.alias),
     );
   }
   return {
     look: { ...parsed, preset: { ...ref, path: imp.path } },
-    structureImports: draft.structureImports.filter((i) => i !== imp),
+    entryImports: draft.entryImports.filter((i) => i !== imp),
   };
 };
 
 /** Every module a world depends on: its imports and the std look presets every look resolves from. */
 export const worldSourceImports = (unit: WorldSourceUnit): readonly { readonly path: string }[] => [
-  ...unit.structureImports,
+  ...unit.entryImports,
   ...(unit.look.preset.kind === 'design' ? [{ path: unit.look.preset.path }] : []),
   { path: WORLD_LOOK_STD_MODULE },
 ];
 
-/** Parses and validates a native `ashfox 1` `world <id> { ... }` source into an immutable `WorldSourceUnit`. */
+/**
+ * Parses and validates a native `ashfox 1` `world <id> { ... }` source into an immutable `WorldSourceUnit`.
+ * Worlds importing resident models must use their canonical workspace-relative file path so
+ * imports resolve against the workspace asset buckets, not the host filesystem.
+ */
 export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSourceUnit => {
   const top = parseTopWorldDecl(source, file);
   const draft = createEmptyDraft(file);
@@ -438,7 +443,12 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     const outputs = lowerOutputsStmt(stmt, file);
     if (outputs !== null) draft.outputs.push(...outputs);
     else if (stmt.kind === 'import')
-      draft.structureImports.push({ alias: stmt.alias, path: stmt.path, span: stmt.span });
+      draft.entryImports.push({
+        kind: worldImportKind(file, stmt.path),
+        alias: stmt.alias,
+        path: stmt.path,
+        span: stmt.span,
+      });
     else if (stmt.kind === 'named-block') handleNamedBlock(stmt, draft);
     else if (stmt.kind === 'assign')
       failWorld(file, stmt.span, 'outputs assignment', stmt.path, ['outputs']);
@@ -451,9 +461,9 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     edge: resolveWorldEdge(baseTerrain.edge, regions),
   };
   validateAllRoutes(draft, regions);
-  validateWorldImportAliases(draft.structureImports, file);
-  const { look, structureImports } = bindWorldLook(draft, top.span);
-  validateStructureImports(structureImports, draft.settlements, draft.boulevards, file);
+  validateWorldImportAliases(draft.entryImports, file);
+  const { look, entryImports } = bindWorldLook(draft, top.span);
+  validateEntryImports(entryImports, draft.settlements, draft.boulevards, file);
   const fallbackSpan = top.span;
   validateWorldBounds(
     { ...draft, terrain, regions, look },
@@ -465,7 +475,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     id: top.name,
     outputs: draft.outputs,
     previews: draft.previews,
-    structureImports,
+    entryImports,
     terrain,
     look,
     regions,

@@ -29,6 +29,12 @@ world aethelgard_openworld {
   import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
   import "../structures/civil/bridge_girder.ashfox" as bridge_girder;
   import "../structures/civil/bridge_ford.ashfox" as bridge_ford;
+  // Resident archetypes: the townsfolk models this world's residents render as.
+  import "../models/npc/npc_farmer.ashfox" as npc_farmer;
+  import "../models/npc/npc_guard.ashfox" as npc_guard;
+  import "../models/npc/npc_merchant.ashfox" as npc_merchant;
+  import "../models/npc/npc_smith.ashfox" as npc_smith;
+  import "../models/npc/npc_villager.ashfox" as npc_villager;
   outputs = [glb];
 
   preview vista { camera = perspective; azimuth = 232; elevation = 15; zoom = 0.72; width = 960; height = 600; }

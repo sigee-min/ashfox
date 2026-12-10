@@ -4,6 +4,7 @@ import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
+import { readDirectoryWorkspace } from '../../src/project/directory/read';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -27,10 +28,14 @@ const loadSources = (): ReadonlyMap<string, { path: string; source: string }> =>
 
 let sources: ReturnType<typeof loadSources> | undefined;
 
+const showcasePackages = () =>
+  readDirectoryWorkspace(fs.readFileSync(path.join(REPO_ROOT, 'showcase/.ashfoxworkspace'), 'utf8'))
+    .packages;
+
 /** Compiles a showcase world with its real buildings. */
 export const compileShowcaseWorld = (id: string): WorldProduct => {
   sources ??= loadSources();
-  return prepareDirectoryWorld(sources, `assets/worlds/${id}.ashfox`).world;
+  return prepareDirectoryWorld(sources, `assets/worlds/${id}.ashfox`, showcasePackages()).world;
 };
 
 /** Compiles a showcase structure (relative to `showcase/assets/structures/`) with its module imports. */
