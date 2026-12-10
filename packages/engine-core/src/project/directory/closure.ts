@@ -85,7 +85,8 @@ const enqueueClosureImports = (
         message: `Unresolved import "${spec}" from "${cur}"`,
       };
     }
-    if (!seen.has(target)) queue.push({ path: target, meta, allowPkg: allowPkg || meta.kind === 'model' });
+    if (!seen.has(target))
+      queue.push({ path: target, meta, allowPkg: allowPkg || meta.kind === 'model' });
   }
   return null;
 };

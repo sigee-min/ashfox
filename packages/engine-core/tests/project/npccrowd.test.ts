@@ -144,17 +144,16 @@ const testHamletNpcEditsInvalidate = async (): Promise<void> => {
   for (const [path, file] of withStd([])) {
     metaByPath.set(path, inspectNativeSource(file.source, path));
   }
-  const closure = collectEntryClosure(
-    HAMLET_WORLD_PATH,
-    'world',
-    HAMLET_WORKSPACE.packages,
-    metaByPath,
-  );
+  const closure = collectEntryClosure(HAMLET_WORLD_PATH, HAMLET_WORKSPACE.packages, metaByPath);
+  assert.ok(closure.ok, JSON.stringify(closure));
   assert.ok(
-    closure && closure.includes(HAMLET_MODEL_PATH),
+    closure.paths.includes(HAMLET_MODEL_PATH),
     'the world closure hashes its archetype model',
   );
-  assert.ok(closure.includes('assets/module/kit/motion.ashfox'), 'and the packages it imports');
+  assert.ok(
+    closure.paths.includes('assets/module/kit/motion.ashfox'),
+    'and the packages it imports',
+  );
   const before = await hamletSidecars(files);
   const after = await hamletSidecars(hamletFiles(true, '#8a5d3f, #b4835e, #d6a982'));
   assert.notEqual(
