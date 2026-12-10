@@ -4,8 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { createVorbisEncoder, decodeVorbis } from '@ashfox/asset-build';
-import { encodeWav } from '@ashfox/audio-core';
+import { BuildFailure, createVorbisEncoder, decodeVorbis } from '@ashfox/asset-build';
+import { decodeCanonicalPcm16Samples, encodeWav, measure } from '@ashfox/audio-core';
+import type { JavaResourcePack } from '@ashfox/engine-core';
+import type { CatalogAsset } from '../../../../packages/asset-build/src/bundle/contract';
+import { compileJavaPack } from '../../../../packages/asset-build/src/packs/minecraft/compile';
+import { digest } from '../../../../packages/asset-build/src/shared/digest';
 import { unzipSync } from 'fflate';
 const root = path.resolve(__dirname, '../../../..'),
   temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-packaudio-'));
@@ -116,7 +120,103 @@ const success = (r: ReturnType<typeof run>) => {
   return r.result;
 };
 const write = (value: unknown) => fs.writeFileSync(config, JSON.stringify(value));
+
+const opposedFixture = (): {
+  readonly wav: Uint8Array;
+  readonly file: string;
+  readonly asset: CatalogAsset;
+} => {
+  const rate = 48000;
+  const pcm = new Float64Array(rate * 2);
+  for (let i = 0; i < rate; i += 1) {
+    const sample = Math.round(9000 * Math.sin((2 * Math.PI * (i % 48)) / 48)) / 32767;
+    pcm[i * 2] = sample;
+    pcm[i * 2 + 1] = -sample;
+  }
+  const wav = encodeWav(pcm, rate, 2);
+  const file = 'assets/opposed/a.wav';
+  const asset: CatalogAsset = {
+    id: 'opposed',
+    kind: 'sound',
+    directory: 'sounds',
+    files: [{ path: file, sha256: digest(wav), byteLength: wav.length }],
+    metadata: {
+      variants: [
+        {
+          id: 'a',
+          frames: rate,
+          channels: 2,
+          sampleRate: rate,
+          playback: { kind: 'oneshot' },
+          ...measure(pcm, 2),
+        },
+      ],
+    },
+  };
+  return { wav, file, asset };
+};
+
+const checkCancelledDownmix = async (): Promise<void> => {
+  const { wav, file, asset } = opposedFixture();
+  const sound = {
+    source: 'opposed',
+    id: 'demo:opposed',
+    replace: false,
+    subtitle: null,
+    volume: 1,
+    pitch: 1,
+    stream: false,
+    variants: 'all',
+  } as const;
+  const pack: JavaResourcePack = {
+    name: 'opposed',
+    format: 'minecraft_java',
+    directory: 'pack',
+    minecraftVersion: '26.2',
+    metadata: { format: 'range', minFormat: [88, 0], maxFormat: [88, 0], description: 'Opposed' },
+    itemDefinitions: 'modern',
+    archive: false,
+    icon: null,
+    models: [],
+    items: [],
+    sounds: [{ ...sound, channels: 'mono' }],
+  };
+  const encoded: Uint8Array[] = [];
+  const encoder = {
+    fingerprint: 'test',
+    encode: async (input: Uint8Array) => {
+      encoded.push(input);
+      return input;
+    },
+  };
+  const build = (request: JavaResourcePack) =>
+    compileJavaPack(request, [asset], [{ path: file, bytes: wav }], [], encoder);
+  let message: string | undefined;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await assert.rejects(
+      () => build(pack),
+      (error: unknown) => {
+        assert.ok(error instanceof BuildFailure);
+        assert.equal(error.code, 'pack.downmix');
+        assert.match(
+          error.message,
+          /^opposed: mono downmix cannot keep the source loudness: .*no measurable loudness/,
+        );
+        if (message !== undefined) assert.equal(error.message, message);
+        message = error.message;
+        return true;
+      },
+    );
+  }
+  assert.equal(encoded.length, 0, 'reject before calling the encoder');
+  await build({ ...pack, sounds: [{ ...sound, channels: 'stereo' }] });
+  assert.equal(encoded.length, 1);
+  assert.equal(encoded[0], wav, 'explicit stereo bypasses downmix and preserves the source');
+  assert.equal(decodeCanonicalPcm16Samples(encoded[0]!).channels, 2);
+};
+
 const main = async () => {
+  await checkCancelledDownmix();
   const first = success(run('build'));
   const pack = first.exports.find((e: { id: string }) => e.id === 'game_pack'),
     files = unzipSync(fs.readFileSync(path.join(pack.directory, 'game_pack.zip')));
