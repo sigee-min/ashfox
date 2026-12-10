@@ -214,7 +214,9 @@ for (const k of [1, 2, 3, 4]) {
   );
 }
 assert.match(workflow, /ciTestJob\.mjs --plan ci-plan\/test-plan\.json/);
-assert.match(workflow, /ciTimings\.mjs budget "\$record"/);
+// The budget reads the whole timings directory so no record hides behind another (#522).
+assert.match(workflow, /ciTimings\.mjs budget "\$RUNNER_TEMP\/ashfox-timings"/);
+assert.doesNotMatch(workflow, /for record in .*ashfox-timings/);
 assert.match(workflow, /name: timings-tests-\$\{\{ matrix\.shard \}\}/);
 assert.match(workflow, /runParallelChecks\.js static/);
 assert.match(workflow, /runParallelChecks\.js site/);

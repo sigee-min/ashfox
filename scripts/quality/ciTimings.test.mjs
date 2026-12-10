@@ -10,6 +10,7 @@ import {
   formatReport,
   mergeTimings,
   readShardTimings,
+  runBudget,
 } from './ciTimings.mjs';
 
 const { median, readTimingManifest, timingWeight, poolSize } = unitTimings;
@@ -47,6 +48,28 @@ assert.deepEqual(budgetViolations(record), {
   blocked: [['stuck', 121_000]],
   slow: [['slow', 95_000]],
 });
+
+// Parity (#522): every record meets the same 120 s gate; a blocked record checked first
+// never hides an over-budget unit in a later one (tests-4-cli once masked tests-4-engine).
+const parityLog = [];
+assert.throws(
+  () =>
+    runBudget(
+      [
+        { slot: 'tests-4-cli', units: { first: 132_746 } },
+        { slot: 'tests-4-engine', units: { later: 145_139, ok: 1_000 } },
+        { slot: 'tests-4-capture', units: { fine: 2_000 } },
+      ],
+      (line) => parityLog.push(line),
+    ),
+  /^Error: 2 test unit\(s\) exceed the 120 s budget/,
+);
+assert.deepEqual(
+  parityLog.filter((line) => line.startsWith('::error')).map((line) => line.split('::')[2]),
+  ['first took 132.7 s (limit 120 s)', 'later took 145.1 s (limit 120 s)'],
+);
+assert.ok(parityLog.includes('unit budget ok: 1 units in tests-4-capture'));
+assert.doesNotThrow(() => runBudget([{ slot: 'x', units: { a: 120_000 } }], () => {}));
 
 // Shared fixture compile and wait are reported per unit, beside (and inside) its wall time.
 const fixtureRecord = {

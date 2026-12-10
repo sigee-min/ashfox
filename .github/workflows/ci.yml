@@ -343,13 +343,11 @@ jobs:
       - name: Report CPU utilization
         if: ${{ !cancelled() && env.PLANNED == 'true' }}
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ matrix.shard }})"
-      # Straggler rule (#516): any unit over 120 s fails this job and so its tests (k) gate.
+      # Straggler rule (#516): any unit over 120 s fails this job and so its tests (k) gate;
+      # every record is checked before failing so none hides behind another (#522).
       - name: Enforce test unit budget
         if: env.PLANNED == 'true'
-        run: |
-          for record in "$RUNNER_TEMP"/ashfox-timings/*.json; do
-            node scripts/quality/ciTimings.mjs budget "$record"
-          done
+        run: node scripts/quality/ciTimings.mjs budget "$RUNNER_TEMP/ashfox-timings"
       # Uploads even when a phase or the budget fails, so a red job still reports every
       # unit's duration; a job whose tests failed before writing timings only warns.
       - name: Upload unit timings

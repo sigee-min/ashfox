@@ -11,7 +11,7 @@ export const UNIT_BUDGET_MS = Object.freeze({ target: 90_000, block: 120_000 });
 
 const USAGE = [
   'Usage: node scripts/quality/ciTimings.mjs <command>',
-  '  budget <shard-timings.json>          fail when a unit exceeds the 120 s merge budget',
+  '  budget <timings-dir|record.json...>  check every record, then fail if a unit exceeds 120 s',
   '  merge <timings-dir> [--out <file>]   refresh the timing manifest from main shard timings',
   '  report <timings-dir>                 slowest units, per-shard wall, CPU and spread',
 ].join('\n');
@@ -111,25 +111,39 @@ export const formatReport = (records) => {
   return `${lines.join('\n')}\n`;
 };
 
-const runBudget = (file) => {
-  const record = readJson(file);
-  const { blocked, slow } = budgetViolations(record);
-  for (const line of fixtureLines(record)) console.log(line);
-  for (const [unit, ms] of slow) {
-    console.log(`::warning title=Slow test unit::${unit} took ${seconds(ms)} (target 90 s)`);
+/**
+ * Checks every shard record against the same budget before failing, so one blocked record
+ * never hides an over-budget unit in a record checked after it (#522).
+ */
+export const runBudget = (records, log = console.log) => {
+  let blockedTotal = 0;
+  for (const record of records) {
+    const { blocked, slow } = budgetViolations(record);
+    for (const line of fixtureLines(record)) log(line);
+    for (const [unit, ms] of slow) {
+      log(`::warning title=Slow test unit::${unit} took ${seconds(ms)} (target 90 s)`);
+    }
+    for (const [unit, ms] of blocked) {
+      log(`::error title=Test unit over budget::${unit} took ${seconds(ms)} (limit 120 s)`);
+    }
+    if (blocked.length === 0) {
+      log(`unit budget ok: ${Object.keys(record.units ?? {}).length} units in ${record.slot}`);
+    }
+    blockedTotal += blocked.length;
   }
-  for (const [unit, ms] of blocked) {
-    console.log(`::error title=Test unit over budget::${unit} took ${seconds(ms)} (limit 120 s)`);
+  if (blockedTotal > 0) {
+    throw new Error(`${blockedTotal} test unit(s) exceed the 120 s budget; split them`);
   }
-  if (blocked.length > 0) {
-    throw new Error(`${blocked.length} test unit(s) exceed the 120 s budget; split them`);
-  }
-  console.log(`unit budget ok: ${Object.keys(record.units).length} units in ${record.slot}`);
 };
+
+const readBudgetRecords = (targets) =>
+  targets.flatMap((target) =>
+    target.endsWith('.json') ? [readJson(target)] : readShardTimings(target),
+  );
 
 const main = (argv) => {
   const [command, target, flag, value] = argv;
-  if (command === 'budget' && target) return runBudget(target);
+  if (command === 'budget' && target) return runBudget(readBudgetRecords(argv.slice(1)));
   if (command === 'report' && target)
     return process.stdout.write(formatReport(readShardTimings(target)));
   if (command === 'merge' && target) {
