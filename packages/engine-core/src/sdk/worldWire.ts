@@ -2,10 +2,16 @@ import {
   WORLD_CHUNK_WIRE,
   WORLD_HEIGHT_BIN_WIRE,
   WORLD_MANIFEST_WIRE,
-  type WorldWireRule,
 } from '../export/targets/gltf/world/worldManifest';
+import {
+  GAME_ASSETS_WIRE,
+  GAME_ASSET_WIRES,
+  GAME_FILE_WIRE,
+  GAME_SPRITE_ATLAS_WIRE,
+  type WireTable,
+} from './gameManifest';
 
-type WireValue = WorldWireRule['value'];
+type WireValue = WireTable[string]['value'];
 
 /** One projected wire rule: field key, value kind, required flag and `const` value. */
 interface WireRuleRow {
@@ -15,16 +21,11 @@ interface WireRuleRow {
   readonly value: WireValue;
 }
 
-/** Canonical world wire tables every engine SDK projects, keyed by their host constant names. */
-const WORLD_WIRE_TABLES: Readonly<Record<string, Readonly<Record<string, WorldWireRule>>>> = {
-  Manifest: WORLD_MANIFEST_WIRE,
-  HeightBin: WORLD_HEIGHT_BIN_WIRE,
-  Chunk: WORLD_CHUNK_WIRE,
-};
+/** One projected table: its host constant name and ordered rule rows. */
+type WireTableRows = readonly (readonly [string, readonly WireRuleRow[]])[];
 
-/** Every wire table as ordered rule rows, so a new spec field reaches each engine with no host edit. */
-export const worldWireTables = (): readonly (readonly [string, readonly WireRuleRow[]])[] =>
-  Object.entries(WORLD_WIRE_TABLES).map(([name, table]) => [
+const tableRows = (tables: Readonly<Record<string, WireTable>>): WireTableRows =>
+  Object.entries(tables).map(([name, table]) => [
     name,
     Object.entries(table).map(([key, rule]) => ({
       key,
@@ -33,6 +34,25 @@ export const worldWireTables = (): readonly (readonly [string, readonly WireRule
       value: rule.value,
     })),
   ]);
+
+/** Every world wire table as ordered rule rows, so a new spec field reaches each engine with no host edit. */
+export const worldWireTables = (): WireTableRows =>
+  tableRows({
+    Manifest: WORLD_MANIFEST_WIRE,
+    HeightBin: WORLD_HEIGHT_BIN_WIRE,
+    Chunk: WORLD_CHUNK_WIRE,
+  });
+
+/** Every game asset manifest wire table (envelope, file and sprite-atlas records) as rule rows. */
+export const gameWireTables = (): WireTableRows =>
+  tableRows({
+    GameManifest: GAME_ASSETS_WIRE,
+    GameFile: GAME_FILE_WIRE,
+    GameSpriteAtlas: GAME_SPRITE_ATLAS_WIRE,
+  });
+
+/** Each game asset kind's closed wire table as rule rows, keyed by the `kind` value. */
+export const gameAssetWireTables = (): WireTableRows => tableRows(GAME_ASSET_WIRES);
 
 /** Replaces the single `marker` in a library template, failing closed when the template lost it. */
 export const injectRequiredMarker = (

@@ -10,6 +10,7 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { prepareAshfoxTemplate } from '../../../../library/sdk/three/v185/glbPrepare';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
+import { gameWireFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -246,7 +247,7 @@ interface LoadedSdkModule {
 const runSdkStreamingCheck = async (): Promise<void> => {
   const manifestInput: SdkManifestInput = {
     name: 'perf_sdk_test',
-    assets: [{ id: 'world.vale', kind: 'world', path: 'worlds/vale.world.json' }],
+    assets: [{ id: 'world.vale', kind: 'world', meta: 'worlds/vale.world.json' }],
   };
   const threeFile = generateRuntimeSdk('three', manifestInput)[0]!;
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-perfhardcut-'));
@@ -354,7 +355,7 @@ const runSdkStreamingCheck = async (): Promise<void> => {
       scene,
       renderer: mockRenderer,
       camera: cam,
-      manifest: manifestInput,
+      manifest: gameWireFixture(manifestInput.assets),
       fetchFn: (async () =>
         ({
           ok: true,

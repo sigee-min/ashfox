@@ -32,6 +32,7 @@ import {
   REPO_ROOT,
   THROUGH_WORLD,
 } from '../support/subworld';
+import { gameWireFixture } from '../support/gamewire';
 
 const testGrammarAndProfiles = (): void => {
   assert.throws(
@@ -292,16 +293,9 @@ const testThreeUnityGodotSdkQueries = async (): Promise<void> => {
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sub-sdk-'));
   try {
+    const meta = `assets/${prod.id}/${prod.id}.world.json`;
     const manifest: SdkManifestInput = {
-      assets: [
-        {
-          id: `world.${prod.id}`,
-          kind: 'world',
-          path: `assets/${prod.id}/${prod.id}.world.json`,
-          meta: `assets/${prod.id}/${prod.id}.world.json`,
-          model: `assets/${prod.id}/world_horizon.glb`,
-        },
-      ],
+      assets: [{ id: `world.${prod.id}`, kind: 'world', meta }],
     };
     const threeCode = generateRuntimeSdk('three', manifest)[0]!.content;
     const jsCode = compileStrictThree(threeCode, tempDir);
@@ -399,7 +393,12 @@ const testThreeUnityGodotSdkQueries = async (): Promise<void> => {
         }>;
         dispose: () => void;
       }
-    )({ scene: new THREE.Scene(), manifest, loader: mockLoader, fetchFn: mockFetch });
+    )({
+      scene: new THREE.Scene(),
+      manifest: gameWireFixture(manifest.assets),
+      loader: mockLoader,
+      fetchFn: mockFetch,
+    });
 
     const world = await rt.loadWorld(`world.${prod.id}`);
     await Promise.all([

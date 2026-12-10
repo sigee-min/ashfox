@@ -64,3 +64,15 @@ export {
   type SdkManifestInput,
   type SdkTarget,
 } from '../sdk';
+export {
+  GAME_ASSETS_FORMAT,
+  GAME_ASSETS_VERSION,
+  readGameAssetsManifest,
+  readSpriteAtlas,
+  SPRITE_ATLAS_FORMAT,
+  SPRITE_ATLAS_UV_ORIGIN,
+  SPRITE_ATLAS_VERSION,
+  type GameAssetWire,
+  type SpriteAtlasFrame,
+  type SpriteAtlasWire,
+} from '../sdk/gameManifest';

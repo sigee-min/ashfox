@@ -9,6 +9,7 @@ import {
   parseSdkTargetSpec,
   type SdkManifestInput,
 } from '../../src';
+import { gameWireFixture } from '../support/gamewire';
 
 // 1. Major-version registry & fail-closed contract.
 assert.deepEqual(SUPPORTED_SDK_MAJORS, { three: ['v185'], unity: ['v6'], godot: ['v4'] });
@@ -69,7 +70,11 @@ const runDeathClipDiscoveryTest = async (sdkMod: Record<string, unknown>): Promi
     const manifest: SdkManifestInput = {
       assets: [{ id: 'mob', kind: 'model', model: `${clipName}.glb` }],
     };
-    const rt = createRuntime({ scene: new THREE.Scene(), manifest, loader });
+    const rt = createRuntime({
+      scene: new THREE.Scene(),
+      manifest: gameWireFixture(manifest.assets),
+      loader,
+    });
     const actor = await rt.spawn('mob');
     const action = actor.die();
     assert.equal(action?.getClip().name, clipName, `actor.die() matched ${clipName}`);

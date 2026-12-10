@@ -11,42 +11,22 @@
  * payloads (`worldState`, `zones`, ...) are checked as containers here and
  * typed by their consumers.
  *
- * Module has zero imports so Node, the SDK generators and the Three.js bundle
- * load it as-is.
+ * The only import is the sibling rule engine `wire.ts`, which the Three.js
+ * bundle inlines ahead of this module.
  */
+
+import {
+  isWireRecord,
+  wireOptional,
+  wireRecordError,
+  wireRequired,
+  type WireTable,
+} from './wire';
 
 export const WORLD_MANIFEST_SCHEMA_VERSION = 2;
 
 /** `.height.bin` sidecar layout name written to `heightBin.layout`. */
 export const WORLD_HEIGHT_BIN_LAYOUT = 'column_top_u16';
-
-/**
- * Value kinds a wire field may take: `const` equals `value`, `text` is a
- * non-empty string, `flag` a boolean, `positive`/`finite` finite numbers,
- * `count` an integer >= 1, `index` an integer >= 0, `record` a plain object,
- * `list` an array and `texts` an array of non-empty strings.
- */
-export type WorldWireKind =
-  | 'const'
-  | 'text'
-  | 'flag'
-  | 'positive'
-  | 'finite'
-  | 'count'
-  | 'index'
-  | 'record'
-  | 'list'
-  | 'texts';
-
-export interface WorldWireRule {
-  readonly kind: WorldWireKind;
-  readonly required: boolean;
-  readonly value?: number | string;
-}
-
-const wireRequired = (kind: WorldWireKind, value?: number | string): WorldWireRule =>
-  value === undefined ? { kind, required: true } : { kind, required: true, value };
-const wireOptional = (kind: WorldWireKind): WorldWireRule => ({ kind, required: false });
 
 /** Closed top-level key set of a world manifest. */
 export const WORLD_MANIFEST_WIRE = {
@@ -83,7 +63,7 @@ export const WORLD_MANIFEST_WIRE = {
   textureFiles: wireOptional('texts'),
   canopyFile: wireOptional('text'),
   chunks: wireRequired('list'),
-} as const satisfies Readonly<Record<string, WorldWireRule>>;
+} as const satisfies WireTable;
 
 /** Closed key set of `heightBin`, the decode contract of every chunk `.height.bin`. */
 export const WORLD_HEIGHT_BIN_WIRE = {
@@ -92,13 +72,13 @@ export const WORLD_HEIGHT_BIN_WIRE = {
   spacing: wireRequired('positive'),
   decodeMin: wireRequired('finite'),
   decodeMax: wireRequired('finite'),
-} as const satisfies Readonly<Record<string, WorldWireRule>>;
+} as const satisfies WireTable;
 
 /** Required grid coordinates of each `chunks[]` entry; the rest of the chunk meta stays open. */
 export const WORLD_CHUNK_WIRE = {
   cx: wireRequired('index'),
   cz: wireRequired('index'),
-} as const satisfies Readonly<Record<string, WorldWireRule>>;
+} as const satisfies WireTable;
 
 /**
  * Decode contract of every chunk `.height.bin`: one explicit little-endian u16
@@ -146,52 +126,19 @@ export interface WorldHeightField {
   readonly heights: Float32Array;
 }
 
-const isWireRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isWireWhole = (value: unknown, min: number): boolean =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
-
-const WIRE_KIND_CHECKS: Readonly<
-  Record<WorldWireKind, (value: unknown, rule: WorldWireRule) => boolean>
-> = {
-  const: (value, rule) => value === rule.value,
-  text: (value) => typeof value === 'string' && value.length > 0,
-  flag: (value) => typeof value === 'boolean',
-  positive: (value) => typeof value === 'number' && Number.isFinite(value) && value > 0,
-  finite: (value) => typeof value === 'number' && Number.isFinite(value),
-  count: (value) => isWireWhole(value, 1),
-  index: (value) => isWireWhole(value, 0),
-  record: isWireRecord,
-  list: (value) => Array.isArray(value),
-  texts: (value) =>
-    Array.isArray(value) && value.every((item) => typeof item === 'string' && item.length > 0),
-};
-
 const failWorldWire = (message: string): never => {
   throw new Error(`World manifest: ${message}`);
 };
 
 const checkWireRecord = (
   value: unknown,
-  wire: Readonly<Record<string, WorldWireRule>>,
+  wire: WireTable,
   label: string,
   closed: boolean,
 ): Readonly<Record<string, unknown>> => {
-  if (!isWireRecord(value)) return failWorldWire(`${label} must be an object`);
-  if (closed) {
-    const unknown = Object.keys(value).find((key) => !Object.hasOwn(wire, key));
-    if (unknown !== undefined) failWorldWire(`${label} has unknown field '${unknown}'`);
-  }
-  for (const [key, rule] of Object.entries(wire)) {
-    if (!Object.hasOwn(value, key)) {
-      if (rule.required) failWorldWire(`${label} is missing required field '${key}'`);
-      continue;
-    }
-    if (!WIRE_KIND_CHECKS[rule.kind](value[key], rule))
-      failWorldWire(`${label}.${key} is not a valid ${rule.kind}`);
-  }
-  return value;
+  const error = wireRecordError(value, wire, label, closed);
+  if (error !== null) failWorldWire(error);
+  return isWireRecord(value) ? value : failWorldWire(`${label} must be an object`);
 };
 
 const checkWorldGrid = (doc: Readonly<Record<string, unknown>>): void => {

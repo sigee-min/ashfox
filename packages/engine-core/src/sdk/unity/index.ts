@@ -13,7 +13,7 @@ import {
   buildUnitySkyHlslDefines,
   buildUnityWaterHlslDefines,
 } from './tuning';
-import { buildUnityWorldWire } from './worldWire';
+import { buildUnityWire } from './worldWire';
 import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
 
 const unityFile = (fileName: string, content: string): GeneratedSdkFile =>
@@ -86,7 +86,7 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
           worldBatch,
         ),
         '    // @ashfox:world-wire',
-        buildUnityWorldWire(major),
+        buildUnityWire(major),
         'AshfoxRuntime.cs',
       ),
       ns,

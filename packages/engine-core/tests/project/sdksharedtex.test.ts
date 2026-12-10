@@ -14,6 +14,7 @@ import {
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { createLodController } from '../../../render-core/src/lodController';
 import { registerSharedTextures } from '../../../../library/sdk/three/v185/assets';
+import { gameWireFixture } from '../support/gamewire';
 
 // Every terrain chunk references the same atlas PNGs by URI. The generated web runtime
 // must decode and upload each atlas once, not once per chunk, and keep it alive until
@@ -172,14 +173,17 @@ const run = async (): Promise<void> => {
       {
         id: 'world.vale',
         kind: 'world',
-        path: `${BASE}shared_vale.world.json`,
         meta: `${BASE}shared_vale.world.json`,
-        model: `${BASE}world_horizon.glb`,
       },
     ],
   };
   const createAshfoxRuntime = loadSdk(manifest);
-  const runtime = createAshfoxRuntime({ scene: new THREE.Scene(), manifest, loader, fetchFn });
+  const runtime = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifest: gameWireFixture(manifest.assets),
+    loader,
+    fetchFn,
+  });
   const world = await runtime.loadWorld('world.vale');
   const [a, b] = bundle.chunks;
   assert.ok(a && b, 'world must stream at least two chunks');

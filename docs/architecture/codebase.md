@@ -270,6 +270,13 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   The `.world.json` wire schema, fail-closed `readWorldManifest` validator and little-endian `decodeWorldHeightBin` live in
   `library/sdk/spec/worldManifest.ts`. Engine-core re-exports them from `export/targets/gltf/world/worldManifest.ts` and `exports/worldSdk`, the Three.js SDK inlines the module, and
   the Godot and Unity generators (`sdk/{godot,unity}/worldWire.ts`) project its rule tables into `AshfoxWorldWire`. Render-core, the site build and every SDK loader validate through it.
+- **Game asset manifest & sprite atlas wire**: the closed `assets.json` (`ashfox-game-assets`) schema and fail-closed
+  `readGameAssetsManifest` live in `library/sdk/spec/gameManifest.ts`; the `sprites/atlas.json` (`ashfox-sprite-atlas`)
+  envelope and `readSpriteAtlas` live in `library/sdk/spec/spriteAtlas.ts`. Both build on the shared rule engine
+  `library/sdk/spec/wire.ts` (also used by `worldManifest.ts`). Engine-core re-exports them from `sdk/gameManifest.ts`;
+  the `asset-build` game-pack writer, reader and atlas packer (`packs/game/`) consume them, the Three.js SDK inlines them
+  and validates before any file or texture loads, and `sdk/worldWire.ts` projects the tables into the Godot and Unity
+  `AshfoxGameWire` validators.
 - **Hooks**: parsed and validated in `hooks/` (`schema`, `anchor`, `volume`, `cue`,
   `meta`, `zone`), checked workspace-wide by `modularityGuard`, and emitted into
   `.d.ts`, `.cs`, and `.gd` bindings via `hooks/bindings/`.
