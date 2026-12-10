@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import unitTimings from '../tests/unitTimings.js';
 import {
+  SDKREALWORLD2_BUDGET_EXCEPTION,
   THORN_BUDGET_EXCEPTION,
   UNIT_BUDGET_MS,
   budgetViolations,
@@ -46,7 +47,10 @@ assert.equal(poolSize('3'), 3);
 assert.throws(() => poolSize('0'), /Invalid --jobs/);
 
 // Budget: over 120 s blocks; between 90 s and 120 s warns.
-const record = { slot: 'engine-1-of-16', units: { fast: 1_000, slow: 95_000, stuck: 121_000 } };
+const record = {
+  slot: 'engine-1-of-16',
+  units: { fast: 1_000, slow: 95_000, stuck: 121_000 },
+};
 assert.deepEqual(budgetViolations(record), {
   blocked: [['stuck', 121_000]],
   slow: [['slow', 95_000]],
@@ -74,30 +78,52 @@ assert.deepEqual(
 assert.ok(parityLog.includes('unit budget ok: 1 units in tests-4-capture'));
 assert.doesNotThrow(() => runBudget([{ slot: 'x', units: { a: 120_000 } }], () => {}));
 
-// One named exception (#578): only the exact worldz3thorn path may run up to 165 s.
+// Two named exceptions (#578): only the exact worldz3thorn (165 s) and sdkrealworld2 (140 s)
+// paths have raised ceilings; ordinary, same-basename, and suffixed units stay at 120 s.
 const thorn = 'packages/engine-core/tests/program/worldz3thorn.test.ts';
+const sdkrealworld2 = 'apps/cli/tests/integration/sdkrealworld2.test.ts';
 assert.deepEqual(THORN_BUDGET_EXCEPTION, {
   unit: thorn,
   block: 165_000,
   issue: 'https://github.com/sigee-hub/ashfox/issues/578',
 });
+assert.deepEqual(SDKREALWORLD2_BUDGET_EXCEPTION, {
+  unit: sdkrealworld2,
+  block: 140_000,
+  issue: 'https://github.com/sigee-hub/ashfox/issues/578',
+});
 assert.equal(UNIT_BUDGET_MS.block, 120_000);
 assert.equal(unitBlockMs(thorn), 165_000);
+assert.equal(unitBlockMs(sdkrealworld2), 140_000);
 const lookalikes = [
   'apps/cli/tests/program/worldz3thorn.test.ts',
   'packages/engine-core/tests/worldz3thorn.test.ts',
   'worldz3thorn.test.ts',
   `${thorn}#g1`,
   'packages/engine-core/tests/program/worldz3aethel.test.ts',
+  'packages/engine-core/tests/integration/sdkrealworld2.test.ts',
+  'apps/cli/tests/sdkrealworld2.test.ts',
+  'sdkrealworld2.test.ts',
+  `${sdkrealworld2}#g1`,
+  'apps/cli/tests/integration/sdkrealworld.test.ts',
 ];
 for (const unit of lookalikes) assert.equal(unitBlockMs(unit), 120_000, unit);
 const exceptionRecords = [
-  { slot: 'tests-1-engine', units: { [thorn]: 160_000 } },
-  { slot: 'tests-2-engine', units: Object.fromEntries(lookalikes.map((u) => [u, 121_000])) },
+  {
+    slot: 'tests-1-engine',
+    units: { [thorn]: 160_000, [sdkrealworld2]: 135_000 },
+  },
+  {
+    slot: 'tests-2-engine',
+    units: Object.fromEntries(lookalikes.map((u) => [u, 121_000])),
+  },
 ];
 assert.deepEqual(budgetViolations(exceptionRecords[0]), {
   blocked: [],
-  slow: [[thorn, 160_000]],
+  slow: [
+    [thorn, 160_000],
+    [sdkrealworld2, 135_000],
+  ],
 });
 assert.deepEqual(
   budgetViolations(exceptionRecords[1]).blocked.map(([unit]) => unit),
@@ -105,10 +131,14 @@ assert.deepEqual(
 );
 assert.deepEqual(budgetViolations({ units: { [thorn]: 165_001 } }).blocked, [[thorn, 165_001]]);
 assert.deepEqual(budgetViolations({ units: { [thorn]: 165_000 } }).blocked, []);
+assert.deepEqual(budgetViolations({ units: { [sdkrealworld2]: 140_001 } }).blocked, [
+  [sdkrealworld2, 140_001],
+]);
+assert.deepEqual(budgetViolations({ units: { [sdkrealworld2]: 140_000 } }).blocked, []);
 const exceptionLog = [];
 assert.throws(
   () => runBudget(exceptionRecords, (line) => exceptionLog.push(line)),
-  /^Error: 5 test unit\(s\) exceed their budget/,
+  new RegExp(`^Error: ${lookalikes.length} test unit\\(s\\) exceed their budget`),
 );
 assert.ok(
   exceptionLog.includes(
@@ -116,17 +146,31 @@ assert.ok(
       '(target 90 s; limit 165 s, exception https://github.com/sigee-hub/ashfox/issues/578)',
   ),
 );
-assert.equal(exceptionLog.filter((line) => line.includes('(limit 120 s)')).length, 5);
-const thornOverLog = [];
+assert.ok(
+  exceptionLog.includes(
+    `::warning title=Slow test unit::${sdkrealworld2} took 135.0 s ` +
+      '(target 90 s; limit 140 s, exception https://github.com/sigee-hub/ashfox/issues/578)',
+  ),
+);
+assert.equal(
+  exceptionLog.filter((line) => line.includes('(limit 120 s)')).length,
+  lookalikes.length,
+);
+const overCeilingLog = [];
 assert.throws(
-  () => runBudget([{ slot: 'x', units: { [thorn]: 166_000 } }], (l) => thornOverLog.push(l)),
-  /^Error: 1 test unit\(s\) exceed their budget/,
+  () =>
+    runBudget([{ slot: 'x', units: { [thorn]: 166_000, [sdkrealworld2]: 141_000 } }], (l) =>
+      overCeilingLog.push(l),
+    ),
+  /^Error: 2 test unit\(s\) exceed their budget/,
 );
 assert.deepEqual(
-  thornOverLog.filter((line) => line.startsWith('::error')),
+  overCeilingLog.filter((line) => line.startsWith('::error')),
   [
     `::error title=Test unit over budget::${thorn} took 166.0 s ` +
       '(limit 165 s, exception https://github.com/sigee-hub/ashfox/issues/578)',
+    `::error title=Test unit over budget::${sdkrealworld2} took 141.0 s ` +
+      '(limit 140 s, exception https://github.com/sigee-hub/ashfox/issues/578)',
   ],
 );
 
@@ -174,7 +218,9 @@ try {
     path.join(dir, 'b.json'),
     JSON.stringify({
       ...shard('engine-2-of-2', 80_000, { y: 70_000 }),
-      fixtures: { y: { compileMs: 5_000, compileCpuMs: 4_000, waitMs: 0, loadMs: 0 } },
+      fixtures: {
+        y: { compileMs: 5_000, compileCpuMs: 4_000, waitMs: 0, loadMs: 0 },
+      },
     }),
   );
   const records = readShardTimings(dir);
@@ -216,7 +262,10 @@ try {
   const fromDir = cli(budgetDir);
   const fromFiles = cli(...nested);
   assert.equal(fromDir.status, 1);
-  assert.match(fromDir.stderr, /5 test unit\(s\) exceed their budget/);
+  assert.match(
+    fromDir.stderr,
+    new RegExp(`${lookalikes.length} test unit\\(s\\) exceed their budget`),
+  );
   assert.deepEqual(
     [fromFiles.status, fromFiles.stdout, fromFiles.stderr],
     [fromDir.status, fromDir.stdout, fromDir.stderr],

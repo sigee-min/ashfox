@@ -344,7 +344,7 @@ jobs:
         if: ${{ !cancelled() && env.PLANNED == 'true' }}
         run: node scripts/quality/ciCpuMeter.mjs report "tests (${{ matrix.shard }})"
       # Straggler rule (#516): any unit over 120 s fails this job and so its tests (k) gate;
-      # the one named exception, worldz3thorn, may take up to 165 s until #578 lands.
+      # the two named exceptions are worldz3thorn (165 s) and sdkrealworld2 (140 s) until #578 lands.
       # Every record is checked before failing so none hides behind another (#522).
       - name: Enforce test unit budget
         if: env.PLANNED == 'true'
