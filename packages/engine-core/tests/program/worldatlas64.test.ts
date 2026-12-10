@@ -148,6 +148,20 @@ assert.equal(TERRAIN_ATLAS_TILES.includes('grass_top'), true);
 assert.equal(SPEC.tilePx, 128);
 assert.equal(SPEC.tilePx, TERRAIN_TILE_PX);
 const isPow2 = (v: number): boolean => v > 0 && (v & (v - 1)) === 0;
+const ormhDifference = (first: Uint8Array, second: Uint8Array, px: TerrainTilePx): string => {
+  const a = decodePngBytesRgba(first);
+  const b = decodePngBytesRgba(second);
+  if (!a || !b) return 'an independently baked PNG did not decode';
+  if (a.width !== b.width || a.height !== b.height) return 'decoded dimensions differ';
+  const index = a.rgba.findIndex((value, i) => value !== b.rgba[i]);
+  if (index === -1) return 'decoded RGBA is identical; PNG encoding differs';
+  const pixel = Math.floor(index / 4);
+  const x = pixel % a.width;
+  const y = Math.floor(pixel / a.width);
+  const slot = Math.floor(y / px) * (a.width / px) + Math.floor(x / px);
+  const channel = ['AO', 'roughness', 'metallic', 'height'][index % 4];
+  return `slot ${slot} texel (${x % px}, ${y % px}) ${channel}: ${a.rgba[index]} !== ${b.rgba[index]}`;
+};
 for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
   const spec = terrainAtlasSpec(px, ATLAS_SLOT_COUNT);
   assert.equal(spec.slotPx, px, `${px}px Texture2DArray cell`);
@@ -161,10 +175,13 @@ for (const px of [16, 32, 64, 128] as TerrainTilePx[]) {
   const scaled = buildTerrainPbrAtlas({ blocks: { tilePx: px } });
   if (px !== TERRAIN_TILE_PX) {
     const rebuilt = buildTerrainPbrAtlas({ blocks: { tilePx: px } });
+    const first = scaled.metallicRoughnessPng.bytes;
+    const second = rebuilt.metallicRoughnessPng.bytes;
+    const comparison = Buffer.compare(first, second);
     assert.equal(
-      Buffer.compare(scaled.metallicRoughnessPng.bytes, rebuilt.metallicRoughnessPng.bytes),
+      comparison,
       0,
-      `${px}px independently baked ORMH PNG bytes`,
+      `${px}px independently baked ORMH PNG bytes${comparison === 0 ? '' : `: ${ormhDifference(first, second, px)}`}`,
     );
   }
   const dec = decodePngBytesRgba(scaled.baseColorPng.bytes)!;
