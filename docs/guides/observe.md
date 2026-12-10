@@ -74,7 +74,7 @@ Use new filenames when repeating these commands. Sound checking returns compiled
 | `cutaway` | Structure horizontal slice height Y (`1..64`) |
 | `weather`, `wetness`, `rain`, `reflections` | World only: `weather` is `clear`, `rain`, `snowstorm`, or `ashfall`; `wetness` and `rain` are `0..1`; `reflections` is `off`, `puddle_env`, or `ssr`. Other asset kinds and out-of-range values are rejected |
 
-Limits are 300 frames and 100 million rendered pixels per GIF. Build replay uses fixed `640x360` at `10` fps.
+Limits are 300 frames and 100 million rendered pixels per GIF. Build replay uses fixed `640x360` and targets `10` fps. Idle motion uses GIF centisecond timing to preserve the clip duration to the format’s precision.
 
 ## Declare `outputs` and run `build`
 

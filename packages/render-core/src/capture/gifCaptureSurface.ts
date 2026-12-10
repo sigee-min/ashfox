@@ -9,7 +9,6 @@ import {
   type CaptureDimensions,
   type CaptureSurface,
 } from '../captureSurface';
-import { BUILD_CAPTURE_FPS } from './buildCaptureTimeline';
 import { GifFrameRecorder } from './gifRecorder';
 
 export const GIF_CAPTURE_WIDTH = 640;
@@ -63,6 +62,7 @@ export const createGifCaptureSurface = (
 
 export const encodeGifSurfaceFrame = (
   surface: GifCaptureSurface,
+  delayMs: number,
   overlay?: GifFrameOverlay,
 ): void => {
   renderCaptureSurface(surface);
@@ -75,7 +75,7 @@ export const encodeGifSurfaceFrame = (
     GIF_CAPTURE_HEIGHT,
   );
   overlay?.(surface.outputContext);
-  surface.recorder.addFrame(surface.outputContext, 1000 / BUILD_CAPTURE_FPS);
+  surface.recorder.addFrame(surface.outputContext, delayMs);
 };
 
 export const finishGifCaptureSurface = (surface: GifCaptureSurface): Uint8Array =>
