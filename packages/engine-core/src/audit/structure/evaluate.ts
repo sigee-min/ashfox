@@ -5,7 +5,7 @@ import {
   round2,
 } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../immutable';
-import { isValidMinecraftState } from '../../project/structure/state';
+import { minecraftStateError } from '../../project/structure/state';
 import type {
   StructureAuditDeduction,
   StructureAuditPillar,
@@ -215,7 +215,9 @@ const buildGates = (
   water: WatertightResult,
   facade: ReturnType<typeof analyzeFacade>,
 ): readonly StructureAuditGate[] => {
-  const validIds = grid.states.every((s) => s === 'minecraft:air' || isValidMinecraftState(s));
+  const validIds = grid.states.every(
+    (s) => s === 'minecraft:air' || minecraftStateError(s) === null,
+  );
   const circOk =
     circ.walkableCells >= 6 &&
     circ.walkableReachRatio >= 0.8 &&
