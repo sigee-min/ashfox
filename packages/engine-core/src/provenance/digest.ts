@@ -20,16 +20,23 @@ const UTF8_CHUNK_CHARS = 1024;
 type Sha256ByteHasher = (bytes: Uint8Array) => string;
 type Sha256TextHasher = (text: string) => { readonly hex: string; readonly byteLength: number };
 
-const fastByteHasher: { fn: Sha256ByteHasher | null } = { fn: null };
-const fastTextHasher: { fn: Sha256TextHasher | null } = { fn: null };
+type Sha256Hashers = {
+  readonly bytes: Sha256ByteHasher | null;
+  readonly text: Sha256TextHasher | null;
+};
 
-/** Registers a host-provided fast SHA-256 hex digest hook (e.g. Node `node:crypto`). */
+let registeredHashers: Sha256Hashers = { bytes: null, text: null };
+
+/** Registers host SHA-256 hooks; returns a restorer for synchronous scoped use. */
 export const registerSha256ByteHasher = (
-  hasher: Sha256ByteHasher,
-  textHasher?: Sha256TextHasher,
-): void => {
-  fastByteHasher.fn = hasher;
-  fastTextHasher.fn = textHasher ?? null;
+  hasher: Sha256ByteHasher | null,
+  textHasher?: Sha256TextHasher | null,
+): (() => void) => {
+  const previous = registeredHashers;
+  registeredHashers = { bytes: hasher, text: textHasher ?? null };
+  return () => {
+    registeredHashers = previous;
+  };
 };
 
 const initSha256State = (state: Uint32Array): void => {
@@ -143,7 +150,7 @@ export const sha256ByteDigest = (inputBytes: ArrayLike<number>): string => {
         ? inputBytes
         : new Uint8Array(inputBytes.buffer, inputBytes.byteOffset, inputBytes.byteLength)
       : Uint8Array.from(inputBytes);
-  if (fastByteHasher.fn !== null) return `sha256:${fastByteHasher.fn(input)}`;
+  if (registeredHashers.bytes !== null) return `sha256:${registeredHashers.bytes(input)}`;
   const tailLength = input.length & 63;
   const completeLength = input.length - tailLength;
   const paddedLength = buildSha256Tail(input, completeLength, tailLength, input.length);
@@ -166,8 +173,8 @@ const nextUtf8ChunkEnd = (value: string, start: number): number => {
 export const sha256Utf8Summary = (
   value: string,
 ): { readonly sha256: string; readonly byteLength: number } => {
-  if (fastTextHasher.fn !== null) {
-    const result = fastTextHasher.fn(value);
+  if (registeredHashers.text !== null) {
+    const result = registeredHashers.text(value);
     return { sha256: `sha256:${result.hex}`, byteLength: result.byteLength };
   }
   initSha256State(SCRATCH_STATE);

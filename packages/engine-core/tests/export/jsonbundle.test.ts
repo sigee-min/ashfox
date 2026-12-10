@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { type BinaryLike, createHash, Hash } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 import { bundleHashOf } from '../../../asset-build/src/bundle/receipt';
 import * as assetBuildDigest from '../../../asset-build/src/shared/digest';
@@ -11,13 +11,9 @@ import { createExportBundle, verifyExportBundleLineage } from '../../src/export/
 import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/exporter';
 import type { AxisCubeNode, ProjectDocument } from '../../src/model';
 import { readExportAdapterInput } from '../../src/project/exportInput';
-import {
-  registerSha256ByteHasher,
-  sha256ByteDigest,
-  sha256Digest,
-  sha256Utf8Summary,
-} from '../../src/provenance/digest';
+import { sha256ByteDigest, sha256Digest, sha256Utf8Summary } from '../../src/provenance/digest';
 import { exportProject } from './fixture';
+import { withBoundedNodeHashGuard, withEncodeGuard, withSha256Hashers } from './hashguard';
 
 const deliveryJson = assetBuildDigest.json;
 
@@ -28,49 +24,6 @@ const nodeSha256 = (text: string): { sha256: string; byteLength: number } => ({
 
 const nodeSha256Bytes = (bytes: Uint8Array): string =>
   `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-
-const withEncodeGuard = <T>(fn: () => T): T => {
-  const originalEncode = TextEncoder.prototype.encode;
-  TextEncoder.prototype.encode = function encodeGuard(): never {
-    throw new Error('Unexpected full-buffer TextEncoder.prototype.encode call');
-  };
-  try {
-    return fn();
-  } finally {
-    TextEncoder.prototype.encode = originalEncode;
-  }
-};
-
-const withBoundedNodeHashGuard = <T>(
-  maxChunkBytes: number,
-  fn: () => T,
-): { readonly result: T; readonly updateCalls: number; readonly maxBytesSeen: number } => {
-  const originalUpdate = Hash.prototype.update;
-  const invokeBinaryUpdate: (this: Hash, input: NodeJS.ArrayBufferView) => Hash = originalUpdate;
-  let updateCalls = 0;
-  let maxBytesSeen = 0;
-  const guardedUpdate: typeof Hash.prototype.update = function guardedHashUpdate(
-    this: Hash,
-    data: BinaryLike,
-  ): Hash {
-    if (typeof data === 'string') {
-      assert.fail('Unexpected full-string Hash.prototype.update(text, encoding) call');
-    }
-    assert.ok(
-      data.byteLength <= maxChunkBytes,
-      `Expected bounded Hash.update chunk <= ${maxChunkBytes} bytes, got ${data.byteLength}`,
-    );
-    updateCalls += 1;
-    if (data.byteLength > maxBytesSeen) maxBytesSeen = data.byteLength;
-    return invokeBinaryUpdate.call(this, data);
-  };
-  Hash.prototype.update = guardedUpdate;
-  try {
-    return { result: withEncodeGuard(fn), updateCalls, maxBytesSeen };
-  } finally {
-    Hash.prototype.update = originalUpdate;
-  }
-};
 
 const BOUNDARY_SAMPLES = [
   '',
@@ -285,7 +238,7 @@ const buildLargeJavaDocument = (base: ProjectDocument, cubeCount: number): Proje
 }
 
 // 2. Large Java block export: no duplicate representation, zero full-buffer UTF-8 encode, byte-identical.
-{
+withSha256Hashers(null, null, () => {
   const project = exportProject();
   const largeDoc = buildLargeJavaDocument(project.document, 180);
   const adapted = adaptProjectForExport(
@@ -342,7 +295,7 @@ const buildLargeJavaDocument = (base: ProjectDocument, cubeCount: number): Proje
       );
     }
   }
-}
+});
 
 // 3. Bundle mutation isolation and lineage tamper rejection for JSON files.
 {
@@ -396,35 +349,45 @@ const buildLargeJavaDocument = (base: ProjectDocument, cubeCount: number): Proje
   );
 }
 
-// 4. Portable streaming parity & single-authority dispatch check before Node registration.
-const portableBundleHash = withEncodeGuard(() => bundleHashOf(SAMPLE_RECEIPT));
-const portableSnapshotHash = withEncodeGuard(() =>
-  assetBuildDigest.digest(deliveryJson(SAMPLE_SNAPSHOT)),
-);
-{
+// 4. Portable streaming parity & single-authority dispatch, independent of host registration.
+const { portableBundleHash, portableSnapshotHash } = withSha256Hashers(null, null, () => {
   verifyDigestParity('portable');
+  return {
+    portableBundleHash: withEncodeGuard(() => bundleHashOf(SAMPLE_RECEIPT)),
+    portableSnapshotHash: withEncodeGuard(() =>
+      assetBuildDigest.digest(deliveryJson(SAMPLE_SNAPSHOT)),
+    ),
+  };
+});
+{
   assert.equal(
     'registerFastHasher' in assetBuildDigest,
     false,
     'duplicate registry must be absent',
   );
   let [byteCalls, textCalls] = [0, 0];
-  registerSha256ByteHasher(
+  withSha256Hashers(
     (bytes) => ((byteCalls += 1), createHash('sha256').update(bytes).digest('hex')),
     (text) => (
       (textCalls += 1),
       { hex: nodeSha256(text).sha256.slice(7), byteLength: Buffer.byteLength(text, 'utf8') }
     ),
+    () => {
+      assert.equal(
+        assetBuildDigest.digest('single-authority'),
+        nodeSha256('single-authority').sha256.slice(7),
+      );
+      assert.equal(
+        assetBuildDigest.digest(new Uint8Array([1, 2, 3])),
+        nodeSha256Bytes(new Uint8Array([1, 2, 3])).slice(7),
+      );
+      assert.deepEqual(
+        [textCalls, byteCalls],
+        [1, 1],
+        'asset-build must dispatch through engine-core',
+      );
+    },
   );
-  assert.equal(
-    assetBuildDigest.digest('single-authority'),
-    nodeSha256('single-authority').sha256.slice(7),
-  );
-  assert.equal(
-    assetBuildDigest.digest(new Uint8Array([1, 2, 3])),
-    nodeSha256Bytes(new Uint8Array([1, 2, 3])).slice(7),
-  );
-  assert.deepEqual([textCalls, byteCalls], [1, 1], 'asset-build must dispatch through engine-core');
 }
 
 // 5. Registered Node delivery path: bounded OpenSSL Hash.update chunks, zero full-buffer encode, surrogate parity.
