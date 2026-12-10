@@ -133,4 +133,155 @@ const require = createRequire(import.meta.url);
   delete globalThis.ResizeObserver;
 }
 
+class DelayedAudio extends EventTarget {
+  sources = [];
+  playCalls = 0;
+  currentTime = 0;
+  duration = NaN;
+  readyState = 0;
+  paused = true;
+
+  set src(url) {
+    this.sources.push(url);
+    this.currentTime = 0;
+    this.duration = NaN;
+    this.readyState = 0;
+    this.paused = true;
+  }
+
+  play() {
+    this.playCalls++;
+    this.paused = false;
+    this.dispatchEvent(new Event('play'));
+    return Promise.resolve();
+  }
+
+  pause() {
+    this.paused = true;
+    this.dispatchEvent(new Event('pause'));
+  }
+
+  loadMetadata(duration) {
+    this.duration = duration;
+    this.readyState = 1;
+    this.dispatchEvent(new Event('loadedmetadata'));
+  }
+}
+
+const { initStageAudio } = await import('../src/studio/stageAudio.js');
+const audioFixture = () => {
+  const audio = new DelayedAudio();
+  const button = () => Object.assign(new EventTarget(), { setAttribute() {} });
+  const base = button();
+  const alternate = button();
+  const canvas = Object.assign(new EventTarget(), {
+    getContext: () => null,
+    getBoundingClientRect: () => ({ left: 0, width: 100 }),
+  });
+  const elements = {
+    '[data-stage-audio]': {},
+    '[data-studio-audio]': audio,
+    '[data-audio-canvas]': canvas,
+    '[data-audio-variant="base"]': base,
+    '[data-audio-variant="alternate"]': alternate,
+  };
+  const stage = initStageAudio({ querySelector: (key) => elements[key] }, {});
+  stage.show({ outputHref: 'base.wav', alternateHref: 'alt.wav', meta: { durationSec: 8 } });
+  return {
+    audio,
+    stage,
+    clickBase: () => base.dispatchEvent(new Event('click')),
+    clickAlternate: () => alternate.dispatchEvent(new Event('click')),
+    seek: (clientX) => canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { clientX })),
+  };
+};
+
+globalThis.window = { requestAnimationFrame: () => 1, cancelAnimationFrame() {} };
+
+// Selecting the active variant must preserve deferred seeks and uninterrupted playback.
+{
+  const { audio, stage, clickBase, clickAlternate, seek } = audioFixture();
+  assert.deepEqual(audio.sources, ['base.wav']);
+  seek(25);
+  clickBase();
+  assert.deepEqual(audio.sources, ['base.wav']);
+  assert.equal(audio.currentTime, 0);
+  audio.loadMetadata(8);
+  assert.equal(audio.currentTime, 2);
+  stage.togglePlay();
+  clickBase();
+  assert.equal(audio.currentTime, 2);
+  assert.equal(audio.paused, false);
+  assert.equal(audio.playCalls, 1);
+  assert.deepEqual(audio.sources, ['base.wav']);
+
+  clickAlternate();
+  audio.loadMetadata(12);
+  assert.equal(audio.currentTime, 0);
+  seek(75);
+  assert.equal(audio.currentTime, 9);
+  clickAlternate();
+  assert.equal(audio.currentTime, 9);
+  assert.equal(audio.paused, false);
+  assert.equal(audio.playCalls, 2);
+  assert.deepEqual(audio.sources, ['base.wav', 'alt.wav']);
+
+  clickBase();
+  audio.loadMetadata(8);
+  assert.equal(audio.currentTime, 0);
+  assert.equal(audio.playCalls, 3);
+  assert.deepEqual(audio.sources, ['base.wav', 'alt.wav', 'base.wav']);
+}
+
+// A variant switch drops its previous seek regardless of whether metadata had loaded.
+{
+  const { audio, clickBase, clickAlternate, seek } = audioFixture();
+  seek(75);
+  clickAlternate();
+  audio.loadMetadata(12);
+  assert.equal(audio.currentTime, 0);
+  seek(50);
+  assert.equal(audio.currentTime, 6);
+  clickBase();
+  audio.loadMetadata(8);
+  assert.equal(audio.currentTime, 0);
+
+  clickAlternate();
+  seek(25);
+  clickBase();
+  audio.loadMetadata(8);
+  assert.equal(audio.currentTime, 0);
+
+  clickAlternate();
+  seek(25);
+  clickBase();
+  clickAlternate();
+  audio.loadMetadata(12);
+  assert.equal(audio.currentTime, 0);
+  assert.equal(audio.playCalls, 0);
+
+  clickBase();
+  clickAlternate();
+  seek(50);
+  clickAlternate();
+  audio.loadMetadata(12);
+  assert.equal(audio.currentTime, 6);
+}
+
+// Showing a new asset still loads its base variant, even if base was selected already.
+{
+  const { audio, stage, clickAlternate, seek } = audioFixture();
+  seek(75);
+  stage.show({ outputHref: 'next.wav', meta: { durationSec: 4 } });
+  assert.deepEqual(audio.sources, ['base.wav', 'next.wav']);
+  audio.loadMetadata(4);
+  assert.equal(audio.currentTime, 0);
+  seek(50);
+  clickAlternate();
+  assert.equal(audio.currentTime, 2);
+  assert.deepEqual(audio.sources, ['base.wav', 'next.wav']);
+}
+
+delete globalThis.window;
+
 console.log('stageAudio tests passed');
