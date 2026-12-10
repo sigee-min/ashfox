@@ -9,8 +9,6 @@ import type {
   ModelRigMeta,
 } from '@ashfox/engine-core';
 import type { Artifact, FileRecord } from '../../bundle/contract';
-/** Sound variants at or above this duration stream from storage instead of preloading. */
-export const STREAM_MIN_SECONDS = 6;
 interface RuntimeAssetBase {
   readonly id: string;
   readonly files: readonly FileRecord[];

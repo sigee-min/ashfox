@@ -26,6 +26,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'vfx.ts',
   'runtime.ts',
   'wire.ts',
+  'playback.ts',
   'worldManifest.ts',
   'gameManifest.ts',
   'spriteAtlas.ts',

@@ -3,6 +3,8 @@ import { readSdkLibraryFile } from '../library';
 import {
   extractMarkedSection,
   gameAssetWireTables,
+  gameNestedWireTables,
+  gameWireLimits,
   gameWireTables,
   injectRequiredMarker,
   worldWireTables,
@@ -10,13 +12,17 @@ import {
 } from '../worldWire';
 
 type Rows = ReturnType<typeof worldWireTables>;
+type WireValue = Rows[number][1][number]['value'];
 
 const RULE_TUPLE = '(string Key, string Kind, bool Required, object Value)';
 
-const csLiteral = (value: number | string | undefined): string => {
+const csScalar = (value: number | string): string =>
+  typeof value === 'string' ? JSON.stringify(value) : `${value}d`;
+
+const csLiteral = (value: WireValue): string => {
   if (value === undefined) return 'null';
-  if (typeof value === 'string') return JSON.stringify(value);
-  return `${value}d`;
+  if (typeof value === 'string' || typeof value === 'number') return csScalar(value);
+  return `new object[] { ${value.map(csScalar).join(', ')} }`;
 };
 
 /** `(key, kind, required, value), ...` rule tuples of one wire table. */
@@ -37,17 +43,23 @@ const buildUnityWireRules = (tables: Rows): string =>
     )
     .join('\n');
 
-/** Game wire envelope tables plus `GameAssets`, the per-kind rule tuples keyed by `kind`. */
+/** Game wire envelope tables plus `GameAssets`, `GameNested` and `GameLimits`. */
 const buildUnityGameWireRules = (): string => {
-  const kinds = gameAssetWireTables()
-    .map(
-      ([kind, rows]) =>
-        `[${JSON.stringify(kind)}] = new ${RULE_TUPLE}[] { ${unityRuleTuples(rows)} }`,
-    )
+  const dictEntries = (tables: Rows): string =>
+    tables
+      .map(
+        ([name, rows]) =>
+          `[${JSON.stringify(name)}] = new ${RULE_TUPLE}[] { ${unityRuleTuples(rows)} }`,
+      )
+      .join(', ');
+  const limits = Object.entries(gameWireLimits())
+    .map(([key, value]) => `[${JSON.stringify(key)}] = ${value}d`)
     .join(', ');
   return [
     buildUnityWireRules(gameWireTables()),
-    `        private static readonly Dictionary<string, ${RULE_TUPLE}[]> GameAssets = new Dictionary<string, ${RULE_TUPLE}[]> { ${kinds} };`,
+    `        private static readonly Dictionary<string, ${RULE_TUPLE}[]> GameAssets = new Dictionary<string, ${RULE_TUPLE}[]> { ${dictEntries(gameAssetWireTables())} };`,
+    `        private static readonly Dictionary<string, ${RULE_TUPLE}[]> GameNested = new Dictionary<string, ${RULE_TUPLE}[]> { ${dictEntries(gameNestedWireTables())} };`,
+    `        private static readonly Dictionary<string, double> GameLimits = new Dictionary<string, double> { ${limits} };`,
   ].join('\n');
 };
 

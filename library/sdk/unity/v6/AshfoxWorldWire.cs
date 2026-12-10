@@ -98,19 +98,35 @@ namespace Ashfox.Runtime
             return !double.IsNaN(d) && !double.IsInfinity(d);
         }
 
-        private static bool Whole(object v, double lo) => IsNum(v, out double d) && Math.Floor(d) == d && d >= lo && d <= 9007199254740991d;
+        internal static bool Whole(object v, double lo) => IsNum(v, out double d) && Math.Floor(d) == d && d >= lo && d <= 9007199254740991d;
+
+        private static bool ConstOk(object v, object want) =>
+            want is string ws ? v is string s && s == ws : IsNum(v, out double c) && want is double wd && c == wd;
+
+        private static bool EnumOk(object v, object want)
+        {
+            if (!(want is object[] opts)) return false;
+            for (int i = 0; i < opts.Length; i++) if (ConstOk(v, opts[i])) return true;
+            return false;
+        }
+
+        private static bool Vec3Ok(object v) =>
+            v is List<object> l && l.Count == 3 && IsNum(l[0], out _) && IsNum(l[1], out _) && IsNum(l[2], out _);
 
         private static bool KindOk(object v, string kind, object want)
         {
             switch (kind)
             {
-                case "const": return want is string ws ? v is string s && s == ws : IsNum(v, out double c) && want is double wd && c == wd;
+                case "const": return ConstOk(v, want);
+                case "enum": return EnumOk(v, want);
                 case "text": return v is string t && t.Length > 0;
                 case "flag": return v is bool;
                 case "positive": return IsNum(v, out double p) && p > 0;
+                case "nonneg": return IsNum(v, out double n) && n >= 0;
                 case "finite": return IsNum(v, out _);
                 case "count": return Whole(v, 1);
                 case "index": return Whole(v, 0);
+                case "vec3": return Vec3Ok(v);
                 case "record": return v is Dictionary<string, object>;
                 case "list": return v is List<object>;
                 case "texts": return v is List<object> l && l.TrueForAll(o => o is string x && x.Length > 0);
@@ -193,11 +209,153 @@ namespace Ashfox.Runtime
             return null;
         }
 
+        private static string ColliderItemError(object item, string label)
+        {
+            if (!(item is Dictionary<string, object> d)) return label + " must be an object";
+            if (d.TryGetValue("shape", out object s) && s is string shape)
+            {
+                if (shape == "capsule") return AshfoxWorldWire.RecordError(d, GameNested["GameColliderCapsule"], label, true);
+                if (shape == "box") return AshfoxWorldWire.RecordError(d, GameNested["GameColliderBox"], label, true);
+            }
+            return label + ".shape must be 'capsule' or 'box'";
+        }
+
+        private static string CollidersError(object raw, string label)
+        {
+            string err = AshfoxWorldWire.RecordError(raw, GameNested["GameColliderSet"], label, true); if (err != null) return err;
+            var d = (Dictionary<string, object>)raw;
+            err = AshfoxWorldWire.RecordError(d["aabb"], GameNested["GameAabb"], label + ".aabb", true); if (err != null) return err;
+            var colliders = (List<object>)d["colliders"];
+            for (int i = 0; i < colliders.Count; i++)
+                if ((err = ColliderItemError(colliders[i], label + ".colliders[" + i + "]")) != null) return err;
+            if (!d.TryGetValue("hitzones", out object hzObj)) return null;
+            var hitzones = (List<object>)hzObj;
+            for (int i = 0; i < hitzones.Count; i++)
+                if ((err = AshfoxWorldWire.RecordError(hitzones[i], GameNested["GameHitZone"], label + ".hitzones[" + i + "]", true)) != null) return err;
+            return null;
+        }
+
+        private static string RigError(object raw, string label)
+        {
+            string err = AshfoxWorldWire.RecordError(raw, GameNested["GameRig"], label, true); if (err != null) return err;
+            var seen = new HashSet<string>();
+            foreach (var slot in (List<object>)((Dictionary<string, object>)raw)["slots"])
+            {
+                string key = (string)slot;
+                if (!seen.Add(key)) return label + ".slots duplicates slot '" + key + "'";
+            }
+            return null;
+        }
+
+        private static string CrowdError(object raw, string label)
+        {
+            string err = AshfoxWorldWire.RecordError(raw, GameNested["GameCrowd"], label, true); if (err != null) return err;
+            var d = (Dictionary<string, object>)raw;
+            if ((double)d["width"] != (double)d["boneCount"] * 3d) return label + ".width must equal boneCount * 3";
+            double maxFps = GameLimits["crowdMaxFps"];
+            if ((double)d["fps"] > maxFps) return label + ".fps must be <= " + (long)maxFps;
+            if (d.TryGetValue("normalScale", out object nsObj))
+                foreach (var n in (List<object>)nsObj)
+                    if ((double)n < 0d) return label + ".normalScale entries must be non-negative";
+            foreach (var kv in (Dictionary<string, object>)d["clips"])
+                if ((err = AshfoxWorldWire.RecordError(kv.Value, GameNested["GameCrowdClip"], label + ".clips." + kv.Key, true)) != null) return err;
+            return null;
+        }
+
+        private static string ModelPayloadError(Dictionary<string, object> a, string label)
+        {
+            var clips = (List<object>)a["clips"];
+            for (int i = 0; i < clips.Count; i++)
+            {
+                string err = AshfoxWorldWire.RecordError(clips[i], GameNested["GameModelClip"], label + ".clips[" + i + "]", true); if (err != null) return err;
+            }
+            if (a.TryGetValue("colliders", out object col)) { string err = CollidersError(col, label + ".colliders"); if (err != null) return err; }
+            if (a.TryGetValue("damageState", out object ds)) { string err = AshfoxWorldWire.RecordError(ds, GameNested["GameDamageState"], label + ".damageState", true); if (err != null) return err; }
+            if (a.TryGetValue("rig", out object rig)) { string err = RigError(rig, label + ".rig"); if (err != null) return err; }
+            if (a.TryGetValue("armor", out object armor)) { string err = AshfoxWorldWire.RecordError(armor, GameNested["GameArmor"], label + ".armor", true); if (err != null) return err; }
+            return a.TryGetValue("crowd", out object crowd) ? CrowdError(crowd, label + ".crowd") : null;
+        }
+
+        private static string StructurePayloadError(Dictionary<string, object> a, string label)
+        {
+            var size = (List<object>)a["size"];
+            if (size.Count != 3 || !size.TrueForAll(dim => AshfoxWorldWire.Whole(dim, 1)))
+                return label + ".size must be a 3-tuple of positive integers";
+            return null;
+        }
+
+        private static string SpritePayloadError(Dictionary<string, object> a, string label)
+        {
+            if (!a.TryGetValue("nineSlice", out object nsObj)) return null;
+            string err = AshfoxWorldWire.RecordError(nsObj, GameNested["GameNineSlice"], label + ".nineSlice", true); if (err != null) return err;
+            var ns = (Dictionary<string, object>)nsObj;
+            bool fits = (double)ns["left"] + (double)ns["right"] < (double)a["width"] && (double)ns["top"] + (double)ns["bottom"] < (double)a["height"];
+            return fits ? null : label + ".nineSlice margins exceed sprite dimensions";
+        }
+
+        private static string PlaybackError(object raw, double frames, string label)
+        {
+            if (!(raw is Dictionary<string, object> d)) return label + " must be an object";
+            if (d.TryGetValue("kind", out object k) && k is string kind)
+            {
+                if (kind == "oneshot") return AshfoxWorldWire.RecordError(d, GameNested["GamePlaybackOneshot"], label, true);
+                if (kind == "loop")
+                {
+                    string err = AshfoxWorldWire.RecordError(d, GameNested["GamePlaybackLoop"], label, true); if (err != null) return err;
+                    if ((double)d["endFrame"] != frames) return label + ".endFrame must equal variant frames";
+                    double minF = GameLimits["soundMinLoopFrames"];
+                    return frames >= minF ? null : label + " loop requires at least " + (long)minF + " delivered frames";
+                }
+            }
+            return label + ".kind must be 'oneshot' or 'loop'";
+        }
+
+        private static string SoundVariantError(object raw, string codec, HashSet<string> ids, string label)
+        {
+            string err = AshfoxWorldWire.RecordError(raw, GameNested["GameSoundVariant"], label, true); if (err != null) return err;
+            var d = (Dictionary<string, object>)raw;
+            string id = (string)d["id"];
+            if (ids.Contains(id)) return label + " duplicates variant id '" + id + "'";
+            double frames = (double)d["frames"], maxF = GameLimits["soundMaxFrames"], rate = GameLimits["soundSampleRate"];
+            if (frames > maxF) return label + ".frames must not exceed " + (long)maxF;
+            if ((double)d["durationSeconds"] != frames / rate) return label + ".durationSeconds must equal frames / " + (long)rate;
+            if ((err = PlaybackError(d["playback"], frames, label + ".playback")) != null) return err;
+            string pkind = (string)((Dictionary<string, object>)d["playback"])["kind"];
+            bool wantStream = pkind == "loop" || frames >= GameLimits["soundStreamMinSeconds"] * rate;
+            if ((bool)d["stream"] != wantStream) return label + ".stream does not match playback/duration streaming policy";
+            if (d.ContainsKey("codec") && (codec != "wav" || !(bool)d["stream"]))
+                return label + ".codec override is only valid for streamed variants in wav packs";
+            ids.Add(id);
+            return null;
+        }
+
+        private static string SoundPayloadError(Dictionary<string, object> a, string label)
+        {
+            var variants = (List<object>)a["variants"];
+            if (variants.Count == 0) return label + ".variants must be a non-empty list";
+            string codec = (string)a["codec"];
+            var ids = new HashSet<string>();
+            for (int i = 0; i < variants.Count; i++)
+            {
+                string err = SoundVariantError(variants[i], codec, ids, label + ".variants[" + i + "]"); if (err != null) return err;
+            }
+            return null;
+        }
+
+        private static string AssetPayloadError(Dictionary<string, object> a, string kind, string label)
+        {
+            if (kind == "model") return ModelPayloadError(a, label);
+            if (kind == "structure") return StructurePayloadError(a, label);
+            if (kind == "sprite") return SpritePayloadError(a, label);
+            if (kind == "sound") return SoundPayloadError(a, label);
+            return null;
+        }
+
         private static string AssetError(object v, string label, HashSet<string> ids)
         {
             var a = v as Dictionary<string, object>;
             if (a == null || !a.TryGetValue("kind", out object k) || !(k is string kind) || !GameAssets.TryGetValue(kind, out var wire)) return label + ".kind is not a known asset kind";
-            string err = AshfoxWorldWire.RecordError(a, wire, label, true) ?? FilesError(a["files"], label + ".files"); if (err != null) return err;
+            string err = AshfoxWorldWire.RecordError(a, wire, label, true) ?? FilesError(a["files"], label + ".files") ?? AssetPayloadError(a, kind, label); if (err != null) return err;
             string id = (string)a["id"];
             return ids.Add(id) ? null : label + " duplicates asset id '" + id + "'";
         }

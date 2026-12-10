@@ -67,6 +67,7 @@ export {
 export {
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
+  isStreamedSoundVariant,
   readGameAssetsManifest,
   readSpriteAtlas,
   SPRITE_ATLAS_FORMAT,

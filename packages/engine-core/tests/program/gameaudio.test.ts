@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import type { GameAssetPack } from '../../src/project/directory/pack';
 import type { Artifact, CatalogAsset, PackEncoder } from '../../../asset-build/src/bundle/contract';
 import { compileGamePack } from '../../../asset-build/src/packs/game/compile';
-import { STREAM_MIN_SECONDS } from '../../../asset-build/src/packs/game/contract';
+import { GAME_WIRE_LIMITS } from '../../src/sdk/gameManifest';
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
+
+const STREAM_MIN_SECONDS = GAME_WIRE_LIMITS.soundStreamMinSeconds;
 import { verifyOggStream } from '../../../asset-build/src/node/verifyAssets';
 
 // Game-pack audio delivery: short one-shots preload, loops and long tracks
@@ -155,15 +157,15 @@ const runGameAudioChecks = async (): Promise<void> => {
   };
   assert.throws(
     mutate(mixed, (v) => (v[0]!.stream = true)),
-    /stream flag/,
+    /stream/,
   );
   assert.throws(
     mutate(mixed, (v) => delete v[0]!.stream),
-    /fields/,
+    /missing required field 'stream'/,
   );
   assert.throws(
     mutate(mixed, (v) => (v[0]!.extra = 1)),
-    /fields/,
+    /unknown field 'extra'/,
   );
   assert.throws(
     mutate(mixed, (v) => (v[0]!.codec = 'ogg')),
@@ -171,7 +173,7 @@ const runGameAudioChecks = async (): Promise<void> => {
   );
   assert.throws(
     mutate(mixed, (v) => (v[1]!.codec = 'wav')),
-    /codec override/,
+    /codec is not a valid const/,
   );
   assert.throws(
     mutate(ogg, (v) => (v[1]!.codec = 'ogg')),

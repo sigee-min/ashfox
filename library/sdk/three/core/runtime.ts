@@ -23,9 +23,10 @@ import { readGameAssetsManifest } from '../../spec/gameManifest';
 import type { AshfoxWorldHandle } from './worldTypes';
 
 /**
- * Validates a game asset manifest through the canonical wire schema before any
- * asset is resolved. A caller-supplied manifest may carry the host-only
- * `baseUrl`; every other key must match the `assets.json` wire.
+ * Validates a game asset manifest (envelope and all closed nested kind
+ * payloads) through the canonical wire schema before any asset is resolved.
+ * A caller-supplied manifest may carry the host-only `baseUrl`; every other
+ * key must match the `assets.json` wire.
  */
 function readAshfoxManifest(doc: unknown, supplied: boolean): AshfoxManifest {
   const wire =
@@ -33,7 +34,6 @@ function readAshfoxManifest(doc: unknown, supplied: boolean): AshfoxManifest {
       ? Object.fromEntries(Object.entries(doc).filter(([key]) => key !== 'baseUrl'))
       : doc;
   readGameAssetsManifest(wire);
-  // Kind payloads beyond the wire envelope are typed by the SDK view, not re-validated here.
   return doc as AshfoxManifest;
 }
 export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {

@@ -1,9 +1,10 @@
-import { isStreamedVariant, readGameAssetManifest } from './read';
+import { readGameAssetManifest } from './read';
 import {
   readGlbAshfoxMeta,
   readGlbRequiredExtensions,
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
+  isStreamedSoundVariant,
   type GameAssetPack,
 } from '@ashfox/engine-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
@@ -78,7 +79,7 @@ const prepareSoundVariant = async (
   packAudio: GameAssetPack['audio'],
   context: SoundEncodeContext,
 ) => {
-  const stream = isStreamedVariant(variant.playback.kind, variant.frames, variant.sampleRate);
+  const stream = isStreamedSoundVariant(variant.playback.kind, variant.frames, variant.sampleRate);
   const transcode = stream && packAudio === 'wav' && context.encoder !== undefined;
   const codec = transcode ? 'ogg' : packAudio;
   const loopMeta =

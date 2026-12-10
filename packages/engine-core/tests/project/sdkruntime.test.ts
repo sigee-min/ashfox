@@ -18,6 +18,7 @@ const variant = (id: string, file: string, loop: boolean, stream: boolean) => ({
   durationSeconds: loop ? 8 : 0.5,
   sampleRate: 48000,
   channels: 2,
+  frames: loop ? 384000 : 24000,
   playback: loop ? { kind: 'loop', startFrame: 0, endFrame: 384000 } : { kind: 'oneshot' },
   stream,
 });
@@ -74,7 +75,7 @@ const MANIFEST: SdkManifestInput = {
       id: 'sfx.fire',
       kind: 'sound',
       codec: 'wav',
-      variants: [variant('a', 'audio/fire.wav', true, false)],
+      variants: [variant('a', 'audio/fire.wav', true, true)],
     },
     {
       id: 'sfx.ambience',
@@ -406,9 +407,9 @@ const runRuntimeChecks = async (): Promise<void> => {
   runtime.update(0.1);
   await flush();
   assert.equal(runtime.getStats().sounds.active, 1);
-  const loopSource = audio.counters.sources.at(-1)!;
+  const loopEl = audio.elements.at(-1)!;
   actors[1]!.dispose();
-  assert.ok(loopSource.stopped);
+  assert.ok(loopEl.paused);
   assert.equal(runtime.getStats().sounds.active, 0);
   actors[2]!.play('burn');
   runtime.update(0.1);
@@ -418,14 +419,13 @@ const runRuntimeChecks = async (): Promise<void> => {
 
   // 6. Streamed variants use a media element source (no decode, no cache).
   const decodesBeforeStream = audio.counters.decodes;
+  const mediaBeforeStream = audio.counters.media;
   actors[3]!.play('ambient');
   runtime.update(0.1);
   await flush();
-  assert.equal(audio.elements.length, 1);
-  assert.equal(audio.counters.media, 1);
+  assert.equal(audio.counters.media, mediaBeforeStream + 1);
   assert.equal(audio.counters.decodes, decodesBeforeStream, 'streamed never decoded');
-  assert.equal(audio.elements[0]!.loop, true);
-  assert.equal(audio.elements[0]!.paused, false);
+  assert.ok(audio.elements.at(-1)!.loop && !audio.elements.at(-1)!.paused);
 
   // 7. Damage swaps and VFX reuse cached templates; burst skins are never culled.
   await actors[4]!.setDamageState('damaged');

@@ -8,7 +8,9 @@ import {
   GAME_ASSETS_WIRE,
   GAME_ASSET_WIRES,
   GAME_FILE_WIRE,
+  GAME_NESTED_WIRES,
   GAME_SPRITE_ATLAS_WIRE,
+  GAME_WIRE_LIMITS,
   type WireTable,
 } from './gameManifest';
 
@@ -57,6 +59,12 @@ export const gameWireTables = (): WireTableRows =>
 
 /** Each game asset kind's closed wire table as rule rows, keyed by the `kind` value. */
 export const gameAssetWireTables = (): WireTableRows => tableRows(GAME_ASSET_WIRES);
+
+/** Each closed nested game manifest record table as rule rows. */
+export const gameNestedWireTables = (): WireTableRows => tableRows(GAME_NESTED_WIRES);
+
+/** Canonical numeric bounds projected alongside the game asset wire tables. */
+export const gameWireLimits = (): Readonly<Record<string, number>> => GAME_WIRE_LIMITS;
 
 /** Replaces the single `marker` in a library template, failing closed when the template lost it. */
 export const injectRequiredMarker = (

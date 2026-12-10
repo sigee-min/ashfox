@@ -22,6 +22,7 @@ const MANIFEST: SdkManifestInput = {
           durationSeconds: 0.2,
           sampleRate: 48000,
           channels: 1,
+          frames: 9600,
           playback: { kind: 'oneshot' },
           stream: false,
         },

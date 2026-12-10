@@ -1,31 +1,54 @@
 /**
- * Canonical engine-agnostic `assets.json` (`ashfox-game-assets`) wire contract
- * (Layer 1 spec SSOT).
+ * Canonical engine-agnostic `assets.json` (`ashfox-game-assets`) wire and
+ * nested semantic contract (Layer 1 spec SSOT).
  *
  * The game-pack writer and reader in `packages/asset-build` and every engine
  * SDK read game asset manifests through this one schema: the Three.js SDK
  * inlines this module verbatim, and the Godot and Unity generators project the
- * `GAME_*_WIRE` tables into their runtimes. Readers fail closed: a missing or
- * mismatched `format` or `version`, an unknown or malformed top-level, asset,
- * file, shared-texture or sprite-atlas field, an unknown asset kind, an empty
- * asset list, or a duplicate asset id is rejected before any file is fetched.
- * Nested kind payloads (`colliders`, `crowd`, sound `variants`, ...) are checked
- * as containers here; the pack reader checks their contents.
+ * `GAME_*_WIRE` tables and `GAME_WIRE_LIMITS` into their runtimes. Readers fail
+ * closed on top-level envelopes, per-kind fields, and closed nested payloads
+ * (`clips`, `colliders`, `damageState`, `rig`, `armor`, `crowd`, `nineSlice`,
+ * `structure.size`, and sound `variants` / `playback` / `stream` / `codec`
+ * invariants) before any file is fetched.
  *
- * The only import is the sibling rule engine `wire.ts`, which the Three.js
- * bundle inlines ahead of this module.
+ * The Three.js bundle inlines the sibling wire rule engine and delivered
+ * playback contract ahead of this module.
  */
 
 import {
   isWireRecord,
+  isWireWhole,
   wireOptional,
   wireRecordError,
   wireRequired,
   type WireTable,
 } from './wire.ts';
+import { BAKED_PLAYBACK_WIRES, bakedPlaybackError, MIN_BAKED_LOOP_FRAMES } from './playback.ts';
 
 export const GAME_ASSETS_FORMAT = 'ashfox-game-assets';
 export const GAME_ASSETS_VERSION = 1;
+
+const GAME_SOUND_STREAM_MIN_SECONDS = 6;
+
+const GAME_SOUND_SAMPLE_RATE = 48000;
+const GAME_SOUND_MAX_FRAMES = 1440000;
+const GAME_CROWD_MAX_FPS = 120;
+
+/** Canonical numeric bounds shared by Node pack validation and all SDK runtimes. */
+export const GAME_WIRE_LIMITS = {
+  soundSampleRate: GAME_SOUND_SAMPLE_RATE,
+  soundMinLoopFrames: MIN_BAKED_LOOP_FRAMES,
+  soundMaxFrames: GAME_SOUND_MAX_FRAMES,
+  soundStreamMinSeconds: GAME_SOUND_STREAM_MIN_SECONDS,
+  crowdMaxFps: GAME_CROWD_MAX_FPS,
+} as const;
+
+/** Single authority for the memory/streaming split of game-pack sound variants. */
+export const isStreamedSoundVariant = (
+  playbackKind: string,
+  frames: number,
+  sampleRate: number,
+): boolean => playbackKind === 'loop' || frames >= GAME_SOUND_STREAM_MIN_SECONDS * sampleRate;
 
 /** Closed top-level key set of a game asset manifest. */
 export const GAME_ASSETS_WIRE = {
@@ -90,7 +113,7 @@ export const GAME_ASSET_WIRES = {
     width: wireRequired('count'),
     height: wireRequired('count'),
     pixelsPerUnit: wireRequired('positive'),
-    filter: wireRequired('text'),
+    filter: wireRequired('enum', ['nearest', 'linear']),
     nineSlice: wireOptional('record'),
   },
   vfx: {
@@ -101,7 +124,7 @@ export const GAME_ASSET_WIRES = {
     vfxSpec: wireRequired('text'),
     coordinateSystem: wireRequired('const', GLTF2),
     requiredExtensions: wireRequired('texts'),
-    loop: wireRequired('text'),
+    loop: wireRequired('enum', ['once', 'loop']),
     durationSeconds: wireRequired('positive'),
   },
   world: {
@@ -118,9 +141,109 @@ export const GAME_ASSET_WIRES = {
     id: wireRequired('text'),
     kind: wireRequired('const', 'sound'),
     files: wireRequired('list'),
-    codec: wireRequired('text'),
+    codec: wireRequired('enum', ['wav', 'ogg']),
     variants: wireRequired('list'),
   },
+} as const satisfies Readonly<Record<string, WireTable>>;
+
+/** Closed nested record tables projected into every engine SDK validator. */
+export const GAME_NESTED_WIRES = {
+  GameModelClip: {
+    name: wireRequired('text'),
+    durationSeconds: wireRequired('nonneg'),
+  },
+  GameAabb: {
+    min: wireRequired('vec3'),
+    max: wireRequired('vec3'),
+  },
+  GameColliderSet: {
+    profile: wireRequired('enum', ['creature', 'prop', 'block']),
+    aabb: wireRequired('record'),
+    colliders: wireRequired('list'),
+    hitzones: wireOptional('list'),
+  },
+  GameColliderCapsule: {
+    shape: wireRequired('const', 'capsule'),
+    axis: wireRequired('const', 'y'),
+    center: wireRequired('vec3'),
+    radius: wireRequired('positive'),
+    height: wireRequired('positive'),
+  },
+  GameColliderBox: {
+    shape: wireRequired('const', 'box'),
+    center: wireRequired('vec3'),
+    size: wireRequired('vec3'),
+    min: wireRequired('vec3'),
+    max: wireRequired('vec3'),
+  },
+  GameHitZone: {
+    id: wireRequired('text'),
+    bone: wireRequired('text'),
+    shape: wireRequired('enum', ['box', 'capsule', 'sphere']),
+    multiplier: wireRequired('positive'),
+    tag: wireRequired('text'),
+    center: wireRequired('vec3'),
+    localCenter: wireRequired('vec3'),
+    size: wireOptional('vec3'),
+    min: wireOptional('vec3'),
+    max: wireOptional('vec3'),
+    radius: wireOptional('positive'),
+    height: wireOptional('positive'),
+  },
+  GameDamageState: {
+    state: wireRequired('enum', ['intact', 'damaged', 'destroyed']),
+    baseId: wireOptional('text'),
+    breakVfx: wireOptional('text'),
+    breakSound: wireOptional('text'),
+    variants: wireOptional('record'),
+  },
+  GameRig: {
+    contract: wireRequired('text'),
+    slots: wireRequired('texts'),
+  },
+  GameArmor: {
+    rig: wireRequired('text'),
+    slot: wireRequired('text'),
+    clearanceU: wireRequired('positive'),
+    setId: wireOptional('text'),
+  },
+  GameCrowd: {
+    texture: wireRequired('text'),
+    meta: wireRequired('text'),
+    boneCount: wireRequired('count'),
+    texelsPerBone: wireRequired('const', 3),
+    width: wireRequired('count'),
+    height: wireRequired('count'),
+    fps: wireRequired('count'),
+    format: wireRequired('const', 'rgba16f'),
+    clips: wireRequired('record'),
+    normalScale: wireOptional('vec3'),
+  },
+  GameCrowdClip: {
+    id: wireRequired('index'),
+    startRow: wireRequired('index'),
+    frameCount: wireRequired('count'),
+    durationSeconds: wireRequired('nonneg'),
+    loop: wireRequired('enum', ['once', 'loop', 'hold_on_last_frame']),
+  },
+  GameNineSlice: {
+    left: wireRequired('index'),
+    right: wireRequired('index'),
+    top: wireRequired('index'),
+    bottom: wireRequired('index'),
+  },
+  GameSoundVariant: {
+    id: wireRequired('text'),
+    file: wireRequired('text'),
+    durationSeconds: wireRequired('positive'),
+    sampleRate: wireRequired('const', GAME_SOUND_SAMPLE_RATE),
+    channels: wireRequired('enum', [1, 2]),
+    frames: wireRequired('count'),
+    playback: wireRequired('record'),
+    stream: wireRequired('flag'),
+    codec: wireOptional('const', 'ogg'),
+  },
+  ...BAKED_PLAYBACK_WIRES,
 } as const satisfies Readonly<Record<string, WireTable>>;
 
 export type GameAssetKind = keyof typeof GAME_ASSET_WIRES;
@@ -159,12 +282,206 @@ const gameFilesError = (files: unknown, label: string): string | null => {
   return null;
 };
 
+const gameColliderItemError = (item: unknown, label: string): string | null => {
+  if (!isWireRecord(item)) return `${label} must be an object`;
+  if (item.shape === 'capsule')
+    return wireRecordError(item, GAME_NESTED_WIRES.GameColliderCapsule, label, true);
+  if (item.shape === 'box')
+    return wireRecordError(item, GAME_NESTED_WIRES.GameColliderBox, label, true);
+  return `${label}.shape must be 'capsule' or 'box'`;
+};
+
+const gameCollidersError = (raw: unknown, label: string): string | null => {
+  const err = wireRecordError(raw, GAME_NESTED_WIRES.GameColliderSet, label, true);
+  if (err !== null || !isWireRecord(raw)) return err;
+  const aabbErr = wireRecordError(raw.aabb, GAME_NESTED_WIRES.GameAabb, `${label}.aabb`, true);
+  if (aabbErr !== null) return aabbErr;
+  const colliders = raw.colliders as readonly unknown[];
+  for (let i = 0; i < colliders.length; i += 1) {
+    const itemErr = gameColliderItemError(colliders[i], `${label}.colliders[${i}]`);
+    if (itemErr !== null) return itemErr;
+  }
+  if (!Object.hasOwn(raw, 'hitzones')) return null;
+  const hitzones = raw.hitzones as readonly unknown[];
+  for (let i = 0; i < hitzones.length; i += 1) {
+    const hzErr = wireRecordError(
+      hitzones[i],
+      GAME_NESTED_WIRES.GameHitZone,
+      `${label}.hitzones[${i}]`,
+      true,
+    );
+    if (hzErr !== null) return hzErr;
+  }
+  return null;
+};
+
+const gameRigError = (raw: unknown, label: string): string | null => {
+  const err = wireRecordError(raw, GAME_NESTED_WIRES.GameRig, label, true);
+  if (err !== null || !isWireRecord(raw)) return err;
+  const seen = new Set<string>();
+  for (const slot of raw.slots as readonly string[]) {
+    if (seen.has(slot)) return `${label}.slots duplicates slot '${slot}'`;
+    seen.add(slot);
+  }
+  return null;
+};
+
+const gameCrowdError = (raw: unknown, label: string): string | null => {
+  const err = wireRecordError(raw, GAME_NESTED_WIRES.GameCrowd, label, true);
+  if (err !== null || !isWireRecord(raw)) return err;
+  const boneCount = Number(raw.boneCount);
+  if (Number(raw.width) !== boneCount * 3) return `${label}.width must equal boneCount * 3`;
+  if (Number(raw.fps) > GAME_CROWD_MAX_FPS) return `${label}.fps must be <= ${GAME_CROWD_MAX_FPS}`;
+  if (Object.hasOwn(raw, 'normalScale')) {
+    const ns = raw.normalScale as readonly number[];
+    if (ns.some((v) => v < 0)) return `${label}.normalScale entries must be non-negative`;
+  }
+  for (const [name, clip] of Object.entries(raw.clips as Readonly<Record<string, unknown>>)) {
+    const clipErr = wireRecordError(
+      clip,
+      GAME_NESTED_WIRES.GameCrowdClip,
+      `${label}.clips.${name}`,
+      true,
+    );
+    if (clipErr !== null) return clipErr;
+  }
+  return null;
+};
+
+const gameModelPayloadError = (
+  asset: Readonly<Record<string, unknown>>,
+  label: string,
+): string | null => {
+  const clips = asset.clips as readonly unknown[];
+  for (let i = 0; i < clips.length; i += 1) {
+    const err = wireRecordError(
+      clips[i],
+      GAME_NESTED_WIRES.GameModelClip,
+      `${label}.clips[${i}]`,
+      true,
+    );
+    if (err !== null) return err;
+  }
+  if (Object.hasOwn(asset, 'colliders')) {
+    const err = gameCollidersError(asset.colliders, `${label}.colliders`);
+    if (err !== null) return err;
+  }
+  if (Object.hasOwn(asset, 'damageState')) {
+    const err = wireRecordError(
+      asset.damageState,
+      GAME_NESTED_WIRES.GameDamageState,
+      `${label}.damageState`,
+      true,
+    );
+    if (err !== null) return err;
+  }
+  if (Object.hasOwn(asset, 'rig')) {
+    const err = gameRigError(asset.rig, `${label}.rig`);
+    if (err !== null) return err;
+  }
+  if (Object.hasOwn(asset, 'armor')) {
+    const err = wireRecordError(asset.armor, GAME_NESTED_WIRES.GameArmor, `${label}.armor`, true);
+    if (err !== null) return err;
+  }
+  return Object.hasOwn(asset, 'crowd') ? gameCrowdError(asset.crowd, `${label}.crowd`) : null;
+};
+
+const gameStructurePayloadError = (
+  asset: Readonly<Record<string, unknown>>,
+  label: string,
+): string | null => {
+  const size = asset.size;
+  if (!Array.isArray(size) || size.length !== 3 || !size.every((dim) => isWireWhole(dim, 1))) {
+    return `${label}.size must be a 3-tuple of positive integers`;
+  }
+  return null;
+};
+
+const gameSpritePayloadError = (
+  asset: Readonly<Record<string, unknown>>,
+  label: string,
+): string | null => {
+  if (!Object.hasOwn(asset, 'nineSlice')) return null;
+  const err = wireRecordError(
+    asset.nineSlice,
+    GAME_NESTED_WIRES.GameNineSlice,
+    `${label}.nineSlice`,
+    true,
+  );
+  if (err !== null || !isWireRecord(asset.nineSlice)) return err;
+  const ns = asset.nineSlice;
+  const fits =
+    Number(ns.left) + Number(ns.right) < Number(asset.width) &&
+    Number(ns.top) + Number(ns.bottom) < Number(asset.height);
+  return fits ? null : `${label}.nineSlice margins exceed sprite dimensions`;
+};
+
+const gameSoundVariantError = (
+  raw: unknown,
+  codec: string,
+  ids: Set<string>,
+  label: string,
+): string | null => {
+  const err = wireRecordError(raw, GAME_NESTED_WIRES.GameSoundVariant, label, true);
+  if (err !== null || !isWireRecord(raw)) return err;
+  const id = String(raw.id);
+  if (ids.has(id)) return `${label} duplicates variant id '${id}'`;
+  const frames = Number(raw.frames);
+  if (frames > GAME_SOUND_MAX_FRAMES) {
+    return `${label}.frames must not exceed ${GAME_SOUND_MAX_FRAMES}`;
+  }
+  if (Number(raw.durationSeconds) !== frames / GAME_SOUND_SAMPLE_RATE) {
+    return `${label}.durationSeconds must equal frames / ${GAME_SOUND_SAMPLE_RATE}`;
+  }
+  const playbackErr = bakedPlaybackError(raw.playback, frames, `${label}.playback`);
+  if (playbackErr !== null) return playbackErr;
+  const playbackKind = String((raw.playback as Readonly<Record<string, unknown>>).kind);
+  if (raw.stream !== isStreamedSoundVariant(playbackKind, frames, GAME_SOUND_SAMPLE_RATE)) {
+    return `${label}.stream does not match playback/duration streaming policy`;
+  }
+  if (Object.hasOwn(raw, 'codec') && (codec !== 'wav' || raw.stream !== true)) {
+    return `${label}.codec override is only valid for streamed variants in wav packs`;
+  }
+  ids.add(id);
+  return null;
+};
+
+const gameSoundPayloadError = (
+  asset: Readonly<Record<string, unknown>>,
+  label: string,
+): string | null => {
+  const variants = asset.variants;
+  if (!Array.isArray(variants) || variants.length === 0) {
+    return `${label}.variants must be a non-empty list`;
+  }
+  const codec = String(asset.codec);
+  const ids = new Set<string>();
+  for (let i = 0; i < variants.length; i += 1) {
+    const err = gameSoundVariantError(variants[i], codec, ids, `${label}.variants[${i}]`);
+    if (err !== null) return err;
+  }
+  return null;
+};
+
+const gameAssetPayloadError = (
+  asset: Readonly<Record<string, unknown>>,
+  kind: GameAssetKind,
+  label: string,
+): string | null => {
+  if (kind === 'model') return gameModelPayloadError(asset, label);
+  if (kind === 'structure') return gameStructurePayloadError(asset, label);
+  if (kind === 'sprite') return gameSpritePayloadError(asset, label);
+  if (kind === 'sound') return gameSoundPayloadError(asset, label);
+  return null;
+};
+
 const gameAssetError = (asset: unknown, label: string, ids: Set<string>): string | null => {
   const kind = isWireRecord(asset) ? asset.kind : undefined;
   if (!isGameAssetKind(kind)) return `${label}.kind is not a known asset kind`;
   const error =
     wireRecordError(asset, GAME_ASSET_WIRES[kind], label, true) ??
-    gameFilesError(isWireRecord(asset) ? asset.files : undefined, `${label}.files`);
+    gameFilesError(isWireRecord(asset) ? asset.files : undefined, `${label}.files`) ??
+    (isWireRecord(asset) ? gameAssetPayloadError(asset, kind, label) : null);
   if (error !== null) return error;
   const id = isWireRecord(asset) ? String(asset.id) : '';
   if (ids.has(id)) return `${label} duplicates asset id '${id}'`;
@@ -217,8 +534,9 @@ function assertGameAssetsManifest(
 }
 
 /**
- * Validates a parsed `assets.json` against the canonical wire schema. Any
- * violation goes to `onFail`, which throws `Game asset manifest: ...` by default.
+ * Validates a parsed `assets.json` against the canonical wire and nested
+ * semantic schema. Any violation goes to `onFail`, which throws
+ * `Game asset manifest: ...` by default.
  */
 export const readGameAssetsManifest = (
   value: unknown,

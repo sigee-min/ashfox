@@ -411,10 +411,10 @@ const main = async (): Promise<void> => {
   // Closed-contract negative checks on readGameAssetManifest.
   const badRig = structuredClone(manifestJson);
   badRig.assets[0].rig = { contract: 'BipedRig', slots: ['armor_head', 'armor_head'] };
-  assert.throws(() => readGameAssetManifest(badRig), /Invalid rig slot/);
+  assert.throws(() => readGameAssetManifest(badRig), /duplicates slot 'armor_head'/);
   const badArmor = structuredClone(manifestJson);
   badArmor.assets[1].armor = { rig: 'BipedRig', slot: 'armor_chest', clearanceU: 0, extra: 1 };
-  assert.throws(() => readGameAssetManifest(badArmor), /Unexpected fields/);
+  assert.throws(() => readGameAssetManifest(badArmor), /unknown field 'extra'/);
 };
 
 const pending = main().catch((err) => {

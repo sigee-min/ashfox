@@ -1,4 +1,9 @@
-import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
+import type { SoundPlayback } from '../../../library/sdk/spec/playback';
+export {
+  isBakedLoopFrameCount,
+  MIN_BAKED_LOOP_FRAMES,
+  readBakedPlayback,
+} from '../../../library/sdk/spec/playback';
 
 export type CurveEasing = 'linear' | 'smooth' | 'ease_in' | 'ease_out' | 'ease_in_out' | 'snap';
 
@@ -388,44 +393,6 @@ export interface SoundVariant {
   readonly id: string;
   readonly seed: number;
 }
-
-type SoundPlayback =
-  | { readonly kind: 'oneshot' }
-  | {
-      readonly kind: 'loop';
-      readonly startFrame: 0;
-      readonly endFrame: number;
-    };
-
-/** Minimum delivered loop length, in frames after the crossfade is baked. */
-export const MIN_BAKED_LOOP_FRAMES = 2400;
-
-const ONESHOT_PLAYBACK_KEYS = new Set(['kind']);
-const LOOP_PLAYBACK_KEYS = new Set(['kind', 'startFrame', 'endFrame']);
-
-export const isBakedLoopFrameCount = (frames: number): boolean =>
-  Number.isSafeInteger(frames) && frames >= MIN_BAKED_LOOP_FRAMES;
-
-/** Read playback in delivered PCM coordinates, independent of channel count or host. */
-export const readBakedPlayback = (value: unknown, frames: number): SoundPlayback | null => {
-  if (!isClosedContractRecord(value)) return null;
-  if (
-    value.kind === 'oneshot' &&
-    hasExactContractKeys(value, ONESHOT_PLAYBACK_KEYS) &&
-    Number.isSafeInteger(frames) &&
-    frames > 0
-  )
-    return { kind: 'oneshot' };
-  if (
-    value.kind !== 'loop' ||
-    !hasExactContractKeys(value, LOOP_PLAYBACK_KEYS) ||
-    value.startFrame !== 0 ||
-    value.endFrame !== frames ||
-    !isBakedLoopFrameCount(frames)
-  )
-    return null;
-  return { kind: 'loop', startFrame: 0, endFrame: frames };
-};
 
 export interface SoundRecipe {
   readonly id: string;

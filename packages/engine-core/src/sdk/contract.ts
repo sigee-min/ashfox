@@ -64,6 +64,7 @@ interface SdkManifestSoundVariant {
   readonly durationSeconds?: number;
   readonly sampleRate?: number;
   readonly channels?: number;
+  readonly frames?: number;
   readonly playback?: {
     readonly kind: string;
     readonly startFrame?: number;
