@@ -31,10 +31,16 @@ ${body}
   region core { landform = continent; at = (0, 0); radius = 24; elevation = 12; climate = temperate; }
 }`;
 
-const expectWorldError = (run: () => unknown, line: number, expected: RegExp): void => {
+const expectWorldError = (
+  run: () => unknown,
+  line: number,
+  expected: RegExp,
+  file?: string,
+): void => {
   assert.throws(run, (error: unknown) => {
     assert.ok(error instanceof WorldInputError, String(error));
     assert.match(error.detail.expected, expected);
+    if (file !== undefined) assert.equal(error.detail.file, file);
     assert.equal(error.detail.span?.start.line, line, error.message);
     return true;
   });
@@ -92,6 +98,34 @@ for (const id of LOOK_PRESET_IDS) {
     [22, 235, '#e8c49e', 0.0022],
   );
   assert.equal(golden.anchorStage, 'golden_hour');
+  // The non-anchor urban day/night stages of a golden-hour world retain the shipped defaults.
+  const urban = deriveTimeStages(golden, true);
+  assert.deepEqual(
+    urban.find((s) => s.stage === 'noon'),
+    {
+      stage: 'noon',
+      sunElevationDeg: 52,
+      sunAzimuthDeg: 210,
+      skyColor: '#4c84cc',
+      horizonColor: '#c4daf0',
+      fogColor: '#bed3e8',
+      fogDensity: 0.0022,
+      ambientRgb: [0.88, 0.91, 0.96],
+    },
+  );
+  assert.deepEqual(
+    urban.find((s) => s.stage === 'night'),
+    {
+      stage: 'night',
+      sunElevationDeg: -14,
+      sunAzimuthDeg: 315,
+      skyColor: '#0e1428',
+      horizonColor: '#262f59',
+      fogColor: '#1d2547',
+      fogDensity: 0.0034,
+      ambientRgb: [0.26, 0.31, 0.5],
+    },
+  );
 }
 
 // AC 4: an omitted `look` block resolves to sunlit_voxel; overrides keep atmosphere semantics.
@@ -123,12 +157,16 @@ for (const id of LOOK_PRESET_IDS) {
   const dusk = STD_LOOK_SOURCE.slice(STD_LOOK_SOURCE.indexOf('  export design GoldenHour'))
     .split('\n  }\n')[0]!
     .replace('GoldenHour', 'Dusk')
-    .replace('zenith: color = #485c8c;', 'zenith: color = #20304a;');
+    .replace('zenith: color = #485c8c;', 'zenith: color = #20304a;')
+    .replace('cloud_coverage: ratio = 0.4;', 'cloud_coverage: ratio = 40%;');
+  const modulePath = 'assets/module/mylook.ashfox';
+  const worldPath = 'assets/worlds/dusk_vale.ashfox';
+  const moduleSource = `ashfox 1\nmodule mylook {\n${dusk}\n  }\n}\n`;
   const files = new Map(
     [
-      ['assets/module/mylook.ashfox', `ashfox 1\nmodule mylook {\n${dusk}\n  }\n}\n`],
+      [modulePath, moduleSource],
       [
-        'assets/worlds/dusk_vale.ashfox',
+        worldPath,
         world(
           '  import "../module/mylook.ashfox" as mylook;\n  look { preset = mylook.Dusk; fog_density = 0.003; }',
           'dusk_vale',
@@ -137,10 +175,11 @@ for (const id of LOOK_PRESET_IDS) {
       [STD_LOOK_PATH, STD_LOOK_SOURCE],
     ].map(([p, source]) => [p!, { path: p!, source: source! }] as const),
   );
-  const prepared = prepareDirectoryWorld(files, 'assets/worlds/dusk_vale.ashfox');
+  const prepared = prepareDirectoryWorld(files, worldPath);
   assert.equal(prepared.world.look.preset, 'mylook.Dusk');
   assert.deepEqual(prepared.world.look.sky.zenithRgb, [0x20, 0x30, 0x4a]);
   assert.equal(prepared.world.look.fog.density, 0.003);
+  assert.equal(prepared.world.look.clouds.coverage, 0.4);
   assert.equal(prepared.world.look.anchorStage, 'golden_hour');
   assert.equal(prepared.unit.structureImports.length, 0, 'the look import is not a structure');
   assert.ok(prepared.paths.has('assets/module/mylook.ashfox'));
@@ -150,15 +189,108 @@ for (const id of LOOK_PRESET_IDS) {
   );
   // A user design missing a look field fails closed at the `preset` line.
   const partial = new Map(files);
-  partial.set('assets/module/mylook.ashfox', {
-    path: 'assets/module/mylook.ashfox',
+  partial.set(modulePath, {
+    path: modulePath,
     source: `ashfox 1\nmodule mylook {\n  export design Dusk {\n    zenith: color = #20304a;\n  }\n}\n`,
   });
-  expectWorldError(
-    () => prepareDirectoryWorld(partial, 'assets/worlds/dusk_vale.ashfox'),
-    4,
-    /^Dusk\.horizon$/,
-  );
+  expectWorldError(() => prepareDirectoryWorld(partial, worldPath), 4, /^Dusk\.horizon$/);
+
+  // Validate the entire imported design, even when a world override replaces the bad value.
+  for (const [field, value, expected] of [
+    ['fog_density', '-0.001', /Dusk\.fog_density >= 0/],
+    ['cloud_coverage', '1.01', /Dusk\.cloud_coverage in \[0, 1\]/],
+    ['cloud_coverage', '-0.01', /Dusk\.cloud_coverage in \[0, 1\]/],
+    ['sun_elevation', '22s', /Dusk\.sun_elevation unit/],
+    ['sun_elevation', '22kg', /valid look module source/],
+    ['fog_density', '2u', /Dusk\.fog_density unit/],
+    ['cloud_altitude', '220deg', /Dusk\.cloud_altitude unit/],
+    ['exposure_ev', '9'.repeat(310), /Dusk\.exposure_ev finite number/],
+  ] as const) {
+    const line = moduleSource.split('\n').findIndex((row) => row.includes(`${field}:`)) + 1;
+    const invalid = new Map(files);
+    invalid.set(modulePath, {
+      path: modulePath,
+      source: moduleSource.replace(new RegExp(`(${field}: [^=]+ = )[^;]+;`), `$1${value};`),
+    });
+    expectWorldError(() => prepareDirectoryWorld(invalid, worldPath), line, expected, modulePath);
+  }
+
+  // Imported anchor stage values stay authoritative in modern urban worlds, including a fog
+  // override below the urban non-anchor density floor. Test the product and its runtime manifest.
+  const urban = new Map(files);
+  const structurePath = 'assets/structures/hall.ashfox';
+  urban.set(structurePath, {
+    path: structurePath,
+    source: `ashfox 1
+structure hall {
+  size = (8b, 6b, 4b);
+  data_version = 3955;
+  palette { stone = "minecraft:stone_bricks"; }
+  box { from = (0b, 0b, 0b); to = (7b, 0b, 3b); block = stone; }
+}`,
+  });
+  for (const assetPath of [
+    'assets/structures/trees/urban_street_tree.ashfox',
+    virtualLibraryLogicalPath('std/structure/tree/palette'),
+  ]) {
+    const repoPath = assetPath.startsWith('assets/') ? `showcase/${assetPath}` : assetPath;
+    urban.set(assetPath, {
+      path: assetPath,
+      source: fs.readFileSync(path.join(REPO_ROOT, repoPath), 'utf8'),
+    });
+  }
+  urban.set(worldPath, {
+    path: worldPath,
+    source: world(
+      `  import "../module/mylook.ashfox" as mylook;
+  import "../structures/hall.ashfox" as hall;
+  import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
+  look { preset = mylook.Dusk; fog_color = #123456; fog_density = 0.0007; }
+  settlement metro {
+    at = (0, 0); radius = 14; palette = concrete_glass; dressing = low;
+    buildings { hall as a { offset = (0, 0, 0); } }
+  }`,
+      'dusk_vale',
+    ),
+  });
+  for (const stage of ['noon', 'night'] as const) {
+    urban.set(modulePath, {
+      path: modulePath,
+      source: moduleSource.replace('"golden_hour"', `"${stage}"`),
+    });
+    const { world: product } = prepareDirectoryWorld(urban, worldPath);
+    const expected = {
+      stage,
+      sunElevationDeg: 22,
+      sunAzimuthDeg: 235,
+      skyColor: '#20304a',
+      horizonColor: '#ffc280',
+      fogColor: '#123456',
+      fogDensity: 0.0007,
+      ambientRgb: [0.82, 0.72, 0.62],
+    };
+    assert.equal(product.worldState.atmosphereProfile, 'modern_urban');
+    assert.equal(product.worldState.defaultStage, stage);
+    assert.deepEqual(
+      product.worldState.timeStages.find((s) => s.stage === stage),
+      expected,
+    );
+    assert.deepEqual(
+      deriveTimeStages(product.look, true).find((s) => s.stage === stage),
+      expected,
+    );
+    const doc = JSON.parse(buildWorldManifestJson(product, [], false, [])) as {
+      worldState: typeof product.worldState;
+    };
+    const manifest = readWorldManifest(doc);
+    assert.equal(manifest.atmosphere?.fogColor, expected.fogColor);
+    assert.equal(manifest.atmosphere?.fogDensity, expected.fogDensity);
+    assert.equal(doc.worldState.defaultStage, stage);
+    assert.deepEqual(
+      doc.worldState.timeStages.find((s) => s.stage === stage),
+      expected,
+    );
+  }
 }
 
 // AC 4: an unknown preset, an unknown field, a removed `atmosphere` block, or an unknown design
@@ -186,6 +318,19 @@ expectWorldError(
   () => parseWorldSource(world('  look { preset = nolook.Dusk; }'), 'u.ashfox'),
   3,
   /imported look module alias/,
+);
+
+// A selected look import and a consumed structure import cannot share an alias.
+expectWorldError(
+  () =>
+    parseWorldSource(
+      world(`  import "../module/mylook.ashfox" as both;
+  import "../structures/hall.ashfox" as both;
+  look { preset = both.Dusk; }
+  settlement metro { at = (0, 0); radius = 14; buildings { both as hall; } }`),
+    ),
+  4,
+  /unique import alias/,
 );
 
 // AC 4: the std look module stays module-only, and every world depends on it implicitly.

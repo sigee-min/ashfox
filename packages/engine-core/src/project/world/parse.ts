@@ -45,7 +45,11 @@ import { parseBridgeBlock, parseCaveBlock, parsePoiBlock } from './parseExtra';
 import { parseBoulevardBlock } from './parseBoulevard';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
 import { failWorld } from './parseSpec';
-import { validateStructureImports, validateWorldBounds } from './validate';
+import {
+  validateStructureImports,
+  validateWorldBounds,
+  validateWorldImportAliases,
+} from './validate';
 import { WORLD_LOOK_STD_MODULE } from '../stdlib/resolve';
 
 interface WorldDraft {
@@ -447,6 +451,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     edge: resolveWorldEdge(baseTerrain.edge, regions),
   };
   validateAllRoutes(draft, regions);
+  validateWorldImportAliases(draft.structureImports, file);
   const { look, structureImports } = bindWorldLook(draft, top.span);
   validateStructureImports(structureImports, draft.settlements, draft.boulevards, file);
   const fallbackSpan = top.span;

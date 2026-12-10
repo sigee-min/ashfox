@@ -187,7 +187,7 @@ const lookStage = (stage: TimeStage, look: ResolvedLook): WorldTimeStageSpec => 
 });
 
 /**
- * Urban atmospheric perspective overrides: crisp daytime sky-haze and deep-indigo
+ * Urban non-anchor atmospheric perspective defaults: crisp daytime sky-haze and deep-indigo
  * city-glow night horizon so distant coarse LOD towers soften cleanly into aerial scatter.
  */
 const URBAN_STAGE_OVERRIDES: Readonly<
@@ -230,14 +230,12 @@ export const deriveTimeStages = (
   const azDelta = look.sun.azimuthDeg - anchor.sunAzimuthDeg;
   const fogScale = look.fog.density / anchor.fogDensity;
   return CANONICAL_STAGES.map((s) => {
-    const base =
-      s.stage === look.anchorStage
-        ? lookStage(s.stage, look)
-        : {
-            ...s,
-            sunAzimuthDeg: wrapDeg(s.sunAzimuthDeg + azDelta),
-            fogDensity: roundDensity(s.fogDensity * fogScale),
-          };
+    if (s.stage === look.anchorStage) return lookStage(s.stage, look);
+    const base = {
+      ...s,
+      sunAzimuthDeg: wrapDeg(s.sunAzimuthDeg + azDelta),
+      fogDensity: roundDensity(s.fogDensity * fogScale),
+    };
     const urbanLook = urban ? URBAN_STAGE_OVERRIDES[s.stage] : undefined;
     if (!urbanLook) return base;
     return {
