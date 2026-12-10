@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { type BinaryLike, createHash, Hash } from 'node:crypto';
 
-import { json as deliveryJson } from '../../../asset-build/src/shared/digest';
+import { bundleHashOf } from '../../../asset-build/src/bundle/receipt';
+import * as assetBuildDigest from '../../../asset-build/src/shared/digest';
 import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { adaptProjectForExport } from '../../src/export/adapter';
@@ -10,13 +11,23 @@ import { createExportBundle, verifyExportBundleLineage } from '../../src/export/
 import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/exporter';
 import type { AxisCubeNode, ProjectDocument } from '../../src/model';
 import { readExportAdapterInput } from '../../src/project/exportInput';
-import { sha256Utf8Summary } from '../../src/provenance/digest';
+import {
+  registerSha256ByteHasher,
+  sha256ByteDigest,
+  sha256Digest,
+  sha256Utf8Summary,
+} from '../../src/provenance/digest';
 import { exportProject } from './fixture';
+
+const deliveryJson = assetBuildDigest.json;
 
 const nodeSha256 = (text: string): { sha256: string; byteLength: number } => ({
   sha256: `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`,
   byteLength: Buffer.byteLength(text, 'utf8'),
 });
+
+const nodeSha256Bytes = (bytes: Uint8Array): string =>
+  `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 
 const withEncodeGuard = <T>(fn: () => T): T => {
   const originalEncode = TextEncoder.prototype.encode;
@@ -63,15 +74,76 @@ const withBoundedNodeHashGuard = <T>(
 
 const BOUNDARY_SAMPLES = [
   '',
+  'a'.repeat(55),
+  'a'.repeat(56),
   'a'.repeat(63),
   'a'.repeat(64),
+  'a'.repeat(128),
   'a'.repeat(1024),
   'a'.repeat(1023) + '\u{1F680}' + 'b'.repeat(100), // 4-byte surrogate pair spanning 1024-char chunk boundary
   'a'.repeat(1023) + '\uD800' + 'x', // lone high surrogate at chunk boundary
   'a'.repeat(1023) + '\uD800\uD83D\uDE80', // lone high surrogate immediately before valid surrogate pair at chunk boundary
   'a'.repeat(1024) + '\uDC00' + 'y', // lone low surrogate right after chunk boundary
   '용'.repeat(1500) + '\u{1F98A}'.repeat(300), // multi-chunk multi-byte UTF-8
+  'ashfox-한글-😀-'.repeat(4096), // large mixed Unicode multi-chunk payload (~77 KiB UTF-8)
 ];
+
+const BYTE_SAMPLES: readonly Uint8Array[] = [
+  new Uint8Array(0),
+  new Uint8Array([0x61]),
+  Uint8Array.from({ length: 55 }, (_, i) => i & 0xff),
+  Uint8Array.from({ length: 56 }, (_, i) => (i * 3) & 0xff),
+  Uint8Array.from({ length: 64 }, (_, i) => (i * 7) & 0xff),
+  Uint8Array.from({ length: 128 }, (_, i) => (i * 11) & 0xff),
+  Uint8Array.from({ length: 70_000 }, (_, i) => (i * 31 + 17) & 0xff),
+  Uint8Array.from([9, 8, 7, 6, 5, 4, 3, 2, 1]).subarray(2, 7),
+];
+
+const SAMPLE_RECEIPT = {
+  format: 'ashfox-build-receipt',
+  version: 1,
+  bundle: 'demo',
+  entries: ['hero', 'prop'],
+  sourceHash: 'abc123',
+};
+const SAMPLE_SNAPSHOT = {
+  configuration: { build: { directory: 'dist' } },
+  files: [
+    { path: 'hero.ashfox', content: 'ashfox 1\nmodel hero {}' },
+    { path: 'notes.txt', content: '한글-😀-snapshot' },
+  ],
+};
+
+const verifyDigestParity = (mode: 'portable' | 'node'): void => {
+  for (const sample of BOUNDARY_SAMPLES) {
+    const expected = nodeSha256(sample);
+    const expectedBare = expected.sha256.slice(7);
+    if (mode === 'portable') {
+      withEncodeGuard(() => {
+        assert.deepEqual(sha256Utf8Summary(sample), expected);
+        assert.equal(sha256Digest(sample), expected.sha256);
+        assert.equal(assetBuildDigest.digest(sample), expectedBare);
+      });
+      continue;
+    }
+    const summaryRun = withBoundedNodeHashGuard(4096, () => sha256Utf8Summary(sample));
+    assert.deepEqual(summaryRun.result, expected);
+    const bareRun = withBoundedNodeHashGuard(4096, () => assetBuildDigest.digest(sample));
+    assert.equal(bareRun.result, expectedBare);
+    assert.equal(sha256Digest(sample).slice(7), bareRun.result);
+    if (sample.length > 0) {
+      assert.ok(
+        summaryRun.updateCalls >= 1 && bareRun.updateCalls >= 1,
+        'Node digest must use OpenSSL',
+      );
+    }
+  }
+  for (const bytes of BYTE_SAMPLES) {
+    const expected = nodeSha256Bytes(bytes);
+    assert.equal(sha256ByteDigest(bytes), expected);
+    assert.equal(assetBuildDigest.digest(bytes), expected.slice(7));
+  }
+};
 
 const buildLargeJavaDocument = (base: ProjectDocument, cubeCount: number): ProjectDocument => {
   const templateCube = Object.values(base.scene.nodes).find(
@@ -324,13 +396,35 @@ const buildLargeJavaDocument = (base: ProjectDocument, cubeCount: number): Proje
   );
 }
 
-// 4. Streaming sha256Utf8Summary boundary parity (empty, chunk boundaries, surrogate pairs, lone surrogates).
+// 4. Portable streaming parity & single-authority dispatch check before Node registration.
+const portableBundleHash = withEncodeGuard(() => bundleHashOf(SAMPLE_RECEIPT));
+const portableSnapshotHash = withEncodeGuard(() =>
+  assetBuildDigest.digest(deliveryJson(SAMPLE_SNAPSHOT)),
+);
 {
-  for (const sample of BOUNDARY_SAMPLES) {
-    const actual = withEncodeGuard(() => sha256Utf8Summary(sample));
-    const expected = nodeSha256(sample);
-    assert.deepEqual(actual, expected, `sha256Utf8Summary mismatch for len=${sample.length}`);
-  }
+  verifyDigestParity('portable');
+  assert.equal(
+    'registerFastHasher' in assetBuildDigest,
+    false,
+    'duplicate registry must be absent',
+  );
+  let [byteCalls, textCalls] = [0, 0];
+  registerSha256ByteHasher(
+    (bytes) => ((byteCalls += 1), createHash('sha256').update(bytes).digest('hex')),
+    (text) => (
+      (textCalls += 1),
+      { hex: nodeSha256(text).sha256.slice(7), byteLength: Buffer.byteLength(text, 'utf8') }
+    ),
+  );
+  assert.equal(
+    assetBuildDigest.digest('single-authority'),
+    nodeSha256('single-authority').sha256.slice(7),
+  );
+  assert.equal(
+    assetBuildDigest.digest(new Uint8Array([1, 2, 3])),
+    nodeSha256Bytes(new Uint8Array([1, 2, 3])).slice(7),
+  );
+  assert.deepEqual([textCalls, byteCalls], [1, 1], 'asset-build must dispatch through engine-core');
 }
 
 // 5. Registered Node delivery path: bounded OpenSSL Hash.update chunks, zero full-buffer encode, surrogate parity.
@@ -376,18 +470,17 @@ const buildLargeJavaDocument = (base: ProjectDocument, cubeCount: number): Proje
     assert.equal(entry.byteLength, expected.byteLength, `Node ${file.path} byteLength mismatch`);
   }
 
-  for (const sample of BOUNDARY_SAMPLES) {
-    const expected = nodeSha256(sample);
-    const run = withBoundedNodeHashGuard(4096, () => sha256Utf8Summary(sample));
-    assert.deepEqual(
-      run.result,
-      expected,
-      `Node sha256Utf8Summary mismatch for len=${sample.length}`,
-    );
-    if (sample.length > 0) {
-      assert.ok(run.updateCalls >= 1, 'Node sha256Utf8Summary must use OpenSSL Hash.update');
-    }
-  }
+  verifyDigestParity('node');
+  assert.equal(
+    bundleHashOf(SAMPLE_RECEIPT),
+    portableBundleHash,
+    'bundle receipt digest must be byte-stable between portable and Node modes',
+  );
+  assert.equal(
+    assetBuildDigest.digest(deliveryJson(SAMPLE_SNAPSHOT)),
+    portableSnapshotHash,
+    'snapshot digest must be byte-stable between portable and Node modes',
+  );
 }
 
 console.log('json bundle representation & streaming sha256 ok');

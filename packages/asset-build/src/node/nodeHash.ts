@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { registerSha256ByteHasher } from '@ashfox/engine-core';
-import { registerFastHasher } from '../shared/digest';
 
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_CHUNK_CHARS = 1024;
@@ -31,15 +30,11 @@ const hashTextSummary = (text: string): { readonly hex: string; readonly byteLen
   return { hex: hash.digest('hex'), byteLength };
 };
 
-/** Registers Node's native OpenSSL SHA-256 implementation with `shared/digest` and `engine-core`. */
+/** Registers Node's native OpenSSL SHA-256 implementation with `engine-core`. */
 const ensureNodeHasher = (): void => {
   if (registered) return;
   registered = true;
   const hashBytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-  registerFastHasher({
-    hashBytes,
-    hashText: (text) => hashTextSummary(text).hex,
-  });
   registerSha256ByteHasher(hashBytes, hashTextSummary);
 };
 

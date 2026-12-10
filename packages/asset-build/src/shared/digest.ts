@@ -1,24 +1,12 @@
-import { canonicalJsonString, sha256ByteDigest } from '@ashfox/engine-core';
-import { encodeUtf8 } from '@ashfox/internal-contracts';
+import { canonicalJsonString, sha256ByteDigest, sha256Digest } from '@ashfox/engine-core';
 
-interface FastHasher {
-  readonly hashBytes: (bytes: Uint8Array) => string;
-  readonly hashText: (text: string) => string;
-}
+const SHA256_PREFIX_LENGTH = 'sha256:'.length;
 
-let fastHasher: FastHasher | null = null;
-
-/** Registers a host-provided SHA-256 implementation (e.g. `node:crypto`) for hot paths. */
-export const registerFastHasher = (hasher: FastHasher): void => {
-  fastHasher = hasher;
-};
-
-export const digest = (value: string | Uint8Array): string => {
-  if (fastHasher) {
-    return typeof value === 'string' ? fastHasher.hashText(value) : fastHasher.hashBytes(value);
-  }
-  return sha256ByteDigest(typeof value === 'string' ? encodeUtf8(value) : value).slice(7);
-};
+/** Bare-hex SHA-256 wire digest delegating host dispatch and streaming UTF-8 to `engine-core`. */
+export const digest = (value: string | Uint8Array): string =>
+  (typeof value === 'string' ? sha256Digest(value) : sha256ByteDigest(value)).slice(
+    SHA256_PREFIX_LENGTH,
+  );
 
 /** Canonical wire JSON, including the delivery format's trailing newline. */
 export const json = (value: unknown): string =>
