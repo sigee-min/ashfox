@@ -2,7 +2,6 @@ import type { ExportAdaptedDocument } from '../adapter';
 import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { ProjectAnimationCapabilityReport } from '../../animation/capability/types';
 import type { AnimationEffect } from '../../model';
-import { isSceneNodeEffectivelyVisible } from '../../sceneVisibility';
 import type { FindingSink } from '../../validation/contract';
 
 // Target builders may allocate one sampled frame per duration/fps step for
@@ -133,6 +132,7 @@ const targetNameFor = (
  */
 const validateAnimationTargetVisibility = (
   document: ExportAdaptedDocument,
+  visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
   const targetName = targetNameFor(document);
@@ -153,7 +153,7 @@ const validateAnimationTargetVisibility = (
         });
         continue;
       }
-      if (!isSceneNodeEffectivelyVisible(document, target.id)) {
+      if (!visibleNodeIds.has(target.id)) {
         add({
           code: 'format.unsupported_data',
           severity: 'error',
@@ -177,6 +177,7 @@ const validateLocatorKeyframe = (
   trigger: TriggerChannel,
   keyIndex: number,
   keyframe: TriggerChannel['keys'][number],
+  visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
   const values = Array.isArray(keyframe.value) ? keyframe.value : [keyframe.value];
@@ -184,7 +185,7 @@ const validateLocatorKeyframe = (
     const effect = value as AnimationEffect;
     if (effect.locatorId === undefined) continue;
     const locator = document.scene.nodes[effect.locatorId];
-    if (locator !== undefined && isSceneNodeEffectivelyVisible(document, locator.id)) continue;
+    if (locator !== undefined && visibleNodeIds.has(locator.id)) continue;
     const valuePath = Array.isArray(keyframe.value) ? `.value[${effectIndex}]` : '.value';
     add({
       code: 'format.unsupported_data',
@@ -202,11 +203,21 @@ const validateTriggerLocators = (
   targetName: 'Bedrock' | 'GeckoLib 5',
   clip: AnimationClip,
   trigger: TriggerChannel,
+  visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
   if (trigger.type !== 'sound' && trigger.type !== 'particle') return;
   for (const [keyIndex, keyframe] of trigger.keys.entries()) {
-    validateLocatorKeyframe(document, targetName, clip, trigger, keyIndex, keyframe, add);
+    validateLocatorKeyframe(
+      document,
+      targetName,
+      clip,
+      trigger,
+      keyIndex,
+      keyframe,
+      visibleNodeIds,
+      add,
+    );
   }
 };
 
@@ -218,24 +229,26 @@ const validateTriggerLocators = (
  */
 const validateAnimationLocatorVisibility = (
   document: ExportAdaptedDocument,
+  visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
   const targetName = targetNameFor(document);
   if (targetName === null || targetName === 'glTF') return;
   for (const clip of Object.values(document.animations)) {
     for (const trigger of Object.values(clip.triggers)) {
-      validateTriggerLocators(document, targetName, clip, trigger, add);
+      validateTriggerLocators(document, targetName, clip, trigger, visibleNodeIds, add);
     }
   }
 };
 
 export const validateAnimationExportCapabilities = (
   document: ExportAdaptedDocument,
+  visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): ProjectAnimationCapabilityReport => {
   validateAnimationSamplingBudget(document, add);
-  validateAnimationTargetVisibility(document, add);
-  validateAnimationLocatorVisibility(document, add);
+  validateAnimationTargetVisibility(document, visibleNodeIds, add);
+  validateAnimationLocatorVisibility(document, visibleNodeIds, add);
   const report = analyzeProjectAnimationCapabilities(document, document.formatProfile.id);
   for (const clip of report.clips) {
     for (const issue of clip.exportIssues) {

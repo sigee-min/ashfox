@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   compileDirectoryWorkspace,
   compileProjectBundleResolved,
+  effectivelyVisibleSceneNodeIds,
   openAssetProject,
   validateAssetProjectExportTarget,
 } from '../../src';
@@ -373,7 +374,7 @@ const blockedRoot = {
 };
 const unbaked = (document: typeof blockedRoot) => {
   const messages: string[] = [];
-  validateMinecraftActorProfile(document, (finding) => {
+  validateMinecraftActorProfile(document, effectivelyVisibleSceneNodeIds(document), (finding) => {
     if (finding.code === 'format.unbaked_transform') messages.push(finding.message);
   });
   return messages;

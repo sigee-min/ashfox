@@ -1,6 +1,5 @@
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
 import type { ExportAdaptedDocument } from '../adapter';
-import { isSceneNodeEffectivelyVisible } from '../../sceneVisibility';
 import {
   RESOURCE_NAMESPACE_PATTERN,
   validateResourceLocation,
@@ -356,9 +355,13 @@ const validateJavaBoneNode = (
   }
 };
 
-const validateSceneNodes = (document: ExportAdaptedDocument, add: FindingSink): void => {
+const validateSceneNodes = (
+  document: ExportAdaptedDocument,
+  visibleNodeIds: ReadonlySet<string>,
+  add: FindingSink,
+): void => {
   for (const [nodeId, node] of Object.entries(document.scene.nodes)) {
-    if (!isSceneNodeEffectivelyVisible(document, nodeId) || node.kind === 'locator') continue;
+    if (!visibleNodeIds.has(nodeId) || node.kind === 'locator') continue;
     const path = `scene.nodes.${nodeId}`;
     if (node.kind === 'bone') validateJavaBoneNode(node, nodeId, path, add);
     else if (node.kind === 'plane') validateJavaPlane(node, nodeId, path, document, add);
@@ -391,11 +394,12 @@ const validateRenderModes = (document: ExportAdaptedDocument, add: FindingSink):
 
 export const validateJavaBlockProfile = (
   document: ExportAdaptedDocument,
+  visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
   if (document.formatProfile.id !== 'minecraft.java_block') return;
   validateProfileIdentity(document, add);
   validateTextureBindings(document, add);
   validateRenderModes(document, add);
-  validateSceneNodes(document, add);
+  validateSceneNodes(document, visibleNodeIds, add);
 };
