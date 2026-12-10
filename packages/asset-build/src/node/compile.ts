@@ -1,5 +1,6 @@
 import {
   collectWorkspaceHookSchemas,
+  hasSettingsOverride,
   hookSourceFailure,
   resolveSettings,
   summarizeHookSchemas,
@@ -21,7 +22,6 @@ import {
 } from './bundleCache';
 import {
   createDiskCache,
-  hasSettingsOverride,
   pruneDiskCache,
   readCacheJson,
   writeCacheJson,
@@ -101,6 +101,7 @@ const resolveUncachedCheckSounds = async (
   }
 };
 
+/** Resolves defaults, workspace settings, and external overrides before cache and worker dispatch. */
 const resolveBuildOptions = (
   snapshot: Snapshot,
   options?: NodeBuildOptions,

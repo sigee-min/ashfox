@@ -43,8 +43,6 @@ export interface NodeBuildOptions {
   readonly offloadSingleTask?: boolean;
 }
 
-export { hasSettingsOverride };
-
 export interface DiskCacheContext {
   readonly enabled: boolean;
   readonly directory: string;

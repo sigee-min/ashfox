@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { BuildFailure } from '@ashfox/asset-build';
+import { mock } from 'node:test';
+import { BuildFailure, readSnapshot, type Snapshot } from '@ashfox/asset-build';
 import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '@ashfox/engine-core';
 import { createDiskCache } from '../../../../packages/asset-build/src/node/diskCache';
-import { parseEnvSettings, parseSetOverrides, resolveCliSettings } from '../../src/settings/env';
+import { runBuildCommand } from '../../src/commands/build';
+import { parseCliSettings, parseEnvSettings } from '../../src/settings/env';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
@@ -31,7 +33,129 @@ const assertSettingsFailure = (fn: () => unknown, pattern: RegExp): void => {
   );
 };
 
-try {
+const verifySinglePass = async (snapshot: Snapshot): Promise<void> => {
+  const assetBuild = require('@ashfox/asset-build') as typeof import('@ashfox/asset-build');
+  const engineCore = require('@ashfox/engine-core') as typeof import('@ashfox/engine-core');
+  const validation = mock.fn(engineCore.validateSettingsLayer);
+  const reads = mock.fn(() => {
+    assert.deepEqual(
+      validation.mock.calls.map((call) => call.arguments[1]),
+      ['env', '--set'],
+    );
+    return snapshot;
+  });
+  const stop = new Error('stop at compile boundary');
+  const compile = mock.fn(async (...args: Parameters<typeof assetBuild.compileNodeBundle>) => {
+    assert.equal(args[0], snapshot);
+    assert.deepEqual(args[3]?.settings, {
+      audit: { maxTileNoiseRate: 0.55 },
+      water: { clarity: 0.4 },
+    });
+    assert.deepEqual(
+      validation.mock.calls.map((call) => call.arguments[1]),
+      ['env', '--set'],
+    );
+    throw stop;
+  });
+  const spies = [
+    mock.getter(engineCore, 'validateSettingsLayer', () => validation),
+    mock.getter(assetBuild, 'readSnapshot', () => reads),
+    mock.getter(assetBuild, 'compileNodeBundle', () => compile),
+    mock.getter(
+      assetBuild,
+      'withOutputLocks',
+      () =>
+        async <T>(_snapshot: Snapshot, action: () => Promise<T>): Promise<T> =>
+          action(),
+    ),
+  ];
+  const oldClarity = process.env.ASHFOX_WATER_CLARITY;
+  process.env.ASHFOX_WATER_CLARITY = '0.4';
+  try {
+    await assert.rejects(
+      runBuildCommand(
+        ['build', snapshot.input, '--set', 'audit.maxTileNoiseRate=0.55'],
+        cli,
+        new AbortController().signal,
+      ),
+      (error) => error === stop,
+    );
+    assert.equal(reads.mock.callCount(), 1);
+    assert.equal(compile.mock.callCount(), 1);
+  } finally {
+    if (oldClarity === undefined) delete process.env.ASHFOX_WATER_CLARITY;
+    else process.env.ASHFOX_WATER_CLARITY = oldClarity;
+    for (const spy of spies) spy.mock.restore();
+  }
+};
+
+const verifyWorkspaceOverlap = (noisyTile: string, sprite: string): Snapshot => {
+  const workspace = path.join(temp, 'overlap');
+  const assets = path.join(workspace, 'assets/sprites');
+  fs.mkdirSync(assets, { recursive: true });
+  fs.copyFileSync(noisyTile, path.join(assets, 'noisy_tile.ashfox'));
+  fs.copyFileSync(sprite, path.join(assets, 'iron_sword.ashfox'));
+  const config = path.join(workspace, '.ashfoxworkspace');
+  const names = ['noisy_tile', 'iron_sword'];
+  fs.writeFileSync(
+    config,
+    JSON.stringify({
+      format: 'ashfox-workspace',
+      version: 2,
+      name: 'settings-overlap',
+      packages: [
+        {
+          name: 'sprites',
+          root: 'assets/sprites',
+          manifest: {
+            format: 'ashfox-package',
+            version: 1,
+            entries: names.map((name) => ({ name, path: `${name}.ashfox` })),
+            modules: [],
+            dependencies: [],
+          },
+        },
+      ],
+      include: ['assets/**/*.ashfox'],
+      ignore: [],
+      build: { directory: 'dist/build' },
+      exports: names.map((name) => ({
+        name,
+        entry: { packageName: 'sprites', entryName: name },
+        format: 'png',
+        directory: `dist/${name}`,
+      })),
+      settings: { audit: { maxTileNoiseRate: 0.55 }, water: { clarity: 0.4, waveHeight: 1.4 } },
+    }),
+  );
+  const args = ['build', config, '--json'];
+  const cache = path.join(workspace, '.ashfox-cache');
+  const baseline = runCli(args, { ASHFOX_NO_CACHE: '0' });
+  assert.equal(baseline.status, 0, baseline.stdout + baseline.stderr);
+  const expected = JSON.parse(baseline.stdout).result;
+  const cacheFiles = fs.readdirSync(cache).sort();
+  const binaryFiles = cacheFiles.filter((file) => file.endsWith('.bin'));
+  assert.ok(binaryFiles.length >= 2);
+  const cacheInodes = () => binaryFiles.map((file) => fs.statSync(path.join(cache, file)).ino);
+  const initialInodes = cacheInodes();
+  const flagsWin = runCli([...args, '--set', 'audit.maxTileNoiseRate=0.55'], {
+    ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0',
+    ASHFOX_NO_CACHE: '0',
+  });
+  assert.equal(flagsWin.status, 0, flagsWin.stdout + flagsWin.stderr);
+  assert.deepEqual(JSON.parse(flagsWin.stdout).result, expected);
+  assert.deepEqual(fs.readdirSync(cache).sort(), cacheFiles);
+  assert.deepEqual(cacheInodes(), initialInodes);
+  const cold = runCli([...args, '--no-cache'], { ASHFOX_WATER_CLARITY: '0.4' });
+  assert.equal(cold.status, 0, cold.stdout + cold.stderr);
+  assert.deepEqual(JSON.parse(cold.stdout).result, expected);
+  const envWins = runCli(args, { ASHFOX_AUDIT_MAX_TILE_NOISE_RATE: '0' });
+  assert.equal(envWins.status, 3, envWins.stdout + envWins.stderr);
+  assert.equal(JSON.parse(envWins.stdout).diagnostics[0].code, 'quality.gate');
+  return readSnapshot(config);
+};
+
+const verifyIntegration = (): Snapshot => {
   // 1. Env parsing covers all mapped prefixes and ignores unrelated ASHFOX_* variables.
   const parsedEnv = parseEnvSettings({
     ASHFOX_BLOCKS_TILE_PX: '64',
@@ -99,7 +223,7 @@ try {
   assertSettingsFailure(() => parseEnvSettings({ ASHFOX_AUDIT_BOGUS: '1' }), /ASHFOX_AUDIT_BOGUS/);
 
   // 3. --set parsing & fail-fast validation.
-  const parsedSet = parseSetOverrides([
+  const parsedSet = parseCliSettings({}, [
     'water.waveHeight=1.4',
     'blocks.normalStrength=0.2',
     'audit.maxBlockColors=12',
@@ -109,18 +233,24 @@ try {
     blocks: { normalStrength: 0.2 },
     audit: { maxBlockColors: 12 },
   });
-  assertSettingsFailure(() => parseSetOverrides(['blocks.maxColors=99']), /maxColors/);
-  assertSettingsFailure(() => parseSetOverrides(['badformat']), /section\.key=value/);
-  assertSettingsFailure(() => parseSetOverrides(['foo=bar']), /section\.key/);
-  assertSettingsFailure(() => parseSetOverrides(['a.b.c=1']), /section\.key/);
+  assertSettingsFailure(() => parseCliSettings({}, ['blocks.maxColors=99']), /maxColors/);
+  assertSettingsFailure(() => parseCliSettings({}, ['badformat']), /section\.key=value/);
+  assertSettingsFailure(() => parseCliSettings({}, ['foo=bar']), /section\.key/);
+  assertSettingsFailure(() => parseCliSettings({}, ['a.b.c=1']), /section\.key/);
 
   // 4. Precedence: --set > ASHFOX_* env > workspace settings > defaults.
-  const merged = resolveCliSettings(
+  const merged = parseCliSettings(
     { ASHFOX_BLOCKS_TILE_PX: '64', ASHFOX_WATER_WAVE_HEIGHT: '1.8' },
     ['blocks.tilePx=16', 'blocks.normalStrength=0.7'],
-    { blocks: { tilePx: 32, maxColors: 12 }, water: { clarity: 0.5 } },
   );
-  const effective = resolveSettings(merged);
+  assert.deepEqual(merged, {
+    blocks: { tilePx: 16, normalStrength: 0.7 },
+    water: { waveHeight: 1.8 },
+  });
+  const effective = resolveSettings(
+    { blocks: { tilePx: 32, maxColors: 12 }, water: { clarity: 0.5 } },
+    merged,
+  );
   assert.equal(effective.blocks.tilePx, 16);
   assert.equal(effective.blocks.maxColors, 12);
   assert.equal(effective.blocks.normalStrength, 0.7);
@@ -128,14 +258,13 @@ try {
   assert.equal(effective.water.clarity, 0.5);
   assert.equal(effective.audit.maxBlockColors, DEFAULT_ASHFOX_SETTINGS.audit.maxBlockColors);
 
-  const worldCliMerged = resolveCliSettings(
+  const worldCliMerged = parseCliSettings(
     {
       ASHFOX_WORLD_FLORA_DENSITY: '1.5',
       ASHFOX_WORLD_AO_STRENGTH: '0.4',
       ASHFOX_WORLD_VILLAGE_DRESSING: 'medium',
     },
     ['world.floraDensity=0', 'world.village.dressing=high', 'world.village.dressing=low'],
-    { world: { aoStrength: 0.8 } },
   );
   assert.deepEqual(worldCliMerged.world, {
     village: { dressing: 'low' },
@@ -216,6 +345,20 @@ try {
   assert.equal(buildBadSet.status, 2);
   assert.equal(JSON.parse(buildBadSet.stdout).diagnostics[0].code, 'cli.settings');
 
+  const unreadable = path.join(temp, 'missing', '.ashfoxworkspace');
+  const invalidEnvFirst = runCli(['build', unreadable, '--json', '--set', 'blocks.maxColors=99'], {
+    ASHFOX_BLOCKS_TILE_PX: '24',
+  });
+  assert.equal(invalidEnvFirst.status, 2);
+  const [envDiagnostic] = JSON.parse(invalidEnvFirst.stdout).diagnostics;
+  assert.equal(envDiagnostic.code, 'cli.settings');
+  assert.match(envDiagnostic.message, /env.*\/blocks\/tilePx/);
+  const invalidSetFirst = runCli(['build', unreadable, '--json', '--set', 'blocks.maxColors=99']);
+  assert.equal(invalidSetFirst.status, 2);
+  const [setDiagnostic] = JSON.parse(invalidSetFirst.stdout).diagnostics;
+  assert.equal(setDiagnostic.code, 'cli.settings');
+  assert.match(setDiagnostic.message, /--set.*\/blocks\/maxColors/);
+
   const branch = 'world.village=low';
   const leaf = 'world.village.dressing=high';
   for (const [first, second, offendingKey] of [
@@ -277,7 +420,16 @@ sprite noisy_tile {
   ]);
   assert.equal(noisyAllowed.status, 0, noisyAllowed.stdout + noisyAllowed.stderr);
 
-  console.log('CLI settings integration tests ok');
-} finally {
-  fs.rmSync(temp, { recursive: true, force: true });
-}
+  return verifyWorkspaceOverlap(noisyTile, sprite);
+};
+
+const main = async (): Promise<void> => {
+  try {
+    await verifySinglePass(verifyIntegration());
+    console.log('CLI settings integration tests ok');
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+};
+
+void main();

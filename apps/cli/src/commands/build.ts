@@ -9,14 +9,9 @@ import {
   readSnapshot,
   withOutputLocks,
 } from '@ashfox/asset-build';
-import { SDK_TARGETS, type SdkTarget } from '@ashfox/engine-core';
+import { hasSettingsOverride, SDK_TARGETS, type SdkTarget } from '@ashfox/engine-core';
 import { assertNoStrictWarnings, writeCliSuccess } from '../diagnostics';
-import {
-  hasSettingsOverride,
-  parseEnvSettings,
-  parseSetOverrides,
-  resolveCliSettings,
-} from '../settings/env';
+import { parseCliSettings } from '../settings/env';
 import { CLI_USAGE } from './usage';
 
 const BUILD_USAGE = `Usage: ashfox ${CLI_USAGE.build.synopsis}`;
@@ -156,11 +151,9 @@ export const runBuildCommand = async (
   signal: AbortSignal,
 ): Promise<void> => {
   const { input, noCache, strict, sdk, setValues } = parseBuildArgs(args);
-  parseEnvSettings(process.env);
-  parseSetOverrides(setValues);
+  const parsedSettings = parseCliSettings(process.env, setValues);
+  const settings = hasSettingsOverride(parsedSettings) ? parsedSettings : undefined;
   const snapshot = readSnapshot(input);
-  const resolvedSettings = resolveCliSettings(process.env, setValues, snapshot.config.settings);
-  const settings = hasSettingsOverride(resolvedSettings) ? resolvedSettings : undefined;
   const toolchain = buildToolchainFingerprint(executable);
   const { warnings, ...bundleRest } = await withOutputLocks(snapshot, async () => {
     const bundle = await compileNodeBundle(snapshot, toolchain, signal, {
