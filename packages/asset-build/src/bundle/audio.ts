@@ -1,6 +1,7 @@
 import {
   decodeCanonicalPcm16Samples,
   measure,
+  readBakedPlayback,
   readCanonicalPcm16Header,
   type SoundProduct,
 } from '@ashfox/audio-core';
@@ -8,22 +9,11 @@ import { BuildFailure } from './contract';
 
 /** Playback describes the baked PCM, never raw authoring coordinates. */
 export const readPlayback = (value: unknown, frames: number): SoundProduct['playback'] => {
-  const fail = (): never => {
+  const playback = readBakedPlayback(value, frames);
+  if (playback === null) {
     throw new BuildFailure('output.integrity', 'Invalid sound playback metadata', 3);
-  };
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return fail();
-  const r = value as Record<string, unknown>;
-  if (r.kind === 'oneshot' && Object.keys(r).length === 1) return { kind: 'oneshot' };
-  if (
-    r.kind !== 'loop' ||
-    Object.keys(r).length !== 3 ||
-    r.startFrame !== 0 ||
-    r.endFrame !== frames ||
-    !Number.isSafeInteger(frames) ||
-    frames < 2400
-  )
-    return fail();
-  return { kind: 'loop', startFrame: 0, endFrame: frames };
+  }
+  return playback;
 };
 
 const failPcm = (channels: 1 | 2): never => {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { encodeWav, measure, readCanonicalPcm16Header } from '@ashfox/audio-core';
 import { measureVerifiedPcm, verifyPcm } from '../../../../packages/asset-build/src/bundle/audio';
 import { verifyCatalogAsset } from '../../../../packages/asset-build/src/node/verifyAssets';
+import { readGameAssetManifest } from '../../../../packages/asset-build/src/packs/game/read';
 import { digest } from '../../../../packages/asset-build/src/shared/digest';
 
 const directory = process.cwd();
@@ -155,3 +156,82 @@ rejectBeforeDecode(() => verifyPcm(badHeader, mono.variant.frames, 1), 1);
 rejectBeforeDecode(() => measureVerifiedPcm(badHeader, mono.variant.frames, 1), 1);
 cache.set(path.resolve(directory, mono.file.path), badHeader);
 assert.throws(() => verify(), /Sound metadata/);
+
+const playbackReaders = (frames: number, channels: 1 | 2) => {
+  const { file, variant, wav } = makeVariant('boundary', frames, channels);
+  return {
+    bundle: (playback: unknown) =>
+      verifyCatalogAsset(
+        directory,
+        {
+          id: 'tone',
+          kind: 'sound',
+          directory: 'source',
+          files: [file],
+          metadata: { variants: [{ ...variant, playback }] },
+        },
+        new Map([[file.path, file]]),
+        new Set(),
+        [],
+        new Map([[path.resolve(directory, file.path), wav]]),
+      ),
+    game: (playback: unknown, stream: boolean) =>
+      readGameAssetManifest({
+        format: 'ashfox-game-assets',
+        version: 1,
+        assets: [
+          {
+            id: 'tone',
+            kind: 'sound',
+            codec: 'wav',
+            files: [file],
+            variants: [
+              {
+                id: variant.id,
+                file: file.path,
+                durationSeconds: frames / 48000,
+                sampleRate: 48000,
+                channels,
+                frames,
+                playback,
+                stream,
+              },
+            ],
+          },
+        ],
+      }),
+  };
+};
+
+const invalidPlayback = {
+  code: 'output.integrity',
+  exitCode: 3,
+  message: 'Invalid sound playback metadata',
+};
+for (const channels of [1, 2] as const) {
+  for (const frames of [2399, 2400, 2401]) {
+    const readers = playbackReaders(frames, channels);
+    const loop = { kind: 'loop', startFrame: 0, endFrame: frames };
+    if (frames === 2399) {
+      // A correctly sized WAV does not make an undersized loop valid.
+      assert.throws(() => readers.bundle(loop), invalidPlayback);
+      assert.throws(() => readers.game(loop, true), invalidPlayback);
+    } else {
+      readers.bundle(loop);
+      readers.game(loop, true);
+    }
+    readers.bundle({ kind: 'oneshot' });
+    readers.game({ kind: 'oneshot' }, false);
+    for (const malformed of [
+      null,
+      { kind: 'loop', startFrame: 1, endFrame: frames },
+      { kind: 'loop', startFrame: 0, endFrame: channels === 2 ? frames * channels : frames + 1 },
+      { kind: 'loop', startFrame: 0 },
+      { ...loop, crossfade: 96 },
+      { kind: 'oneshot', startFrame: 0 },
+    ]) {
+      assert.throws(() => readers.bundle(malformed), invalidPlayback);
+      assert.throws(() => readers.game(malformed, true), invalidPlayback);
+    }
+  }
+}

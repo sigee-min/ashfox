@@ -1,5 +1,10 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type { SoundRecipe, SoundVoice } from './contract';
+import {
+  isBakedLoopFrameCount,
+  MIN_BAKED_LOOP_FRAMES,
+  type SoundRecipe,
+  type SoundVoice,
+} from './contract';
 import { bounds, controls, evaluate, frame } from './curve';
 import { gainBounds, isEnvelopeControl } from './envelope';
 import { createVoiceFxRack } from './fx';
@@ -82,8 +87,11 @@ const validateLoopPlayback = (playback: SoundRecipe['playback']): void => {
       'recipe.playback.crossfade',
       `maximum overlap ${Math.min(48000, Math.floor(length / 4))} frames; received ${overlap}`,
     );
-  if (length - overlap < 2400)
-    fail('recipe.playback', `minimum delivered length 2400 frames; received ${length - overlap}`);
+  if (!isBakedLoopFrameCount(length - overlap))
+    fail(
+      'recipe.playback',
+      `minimum delivered length ${MIN_BAKED_LOOP_FRAMES} frames; received ${length - overlap}`,
+    );
 };
 
 const insideWindow = (playback: SoundRecipe['playback'], a: number, b: number, framed: boolean) => {
