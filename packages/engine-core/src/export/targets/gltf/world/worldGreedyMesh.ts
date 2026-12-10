@@ -63,18 +63,33 @@ const cornerSkyMod = (
   su: number,
   sv: number,
 ): number => {
-  const [ux, uy, uz] = spec.uAxis;
-  const [vx, vy, vz] = spec.vAxis;
+  const ux = spec.uAxis[0] * su;
+  const uy = spec.uAxis[1] * su;
+  const uz = spec.uAxis[2] * su;
+  const vx = spec.vAxis[0] * sv;
+  const vy = spec.vAxis[1] * sv;
+  const vz = spec.vAxis[2] * sv;
   let sum = cellSkyMod(vol, ax, ay, az);
   let count = 1;
-  const offsets: readonly (readonly [number, number, number])[] = [
-    [ax + ux * su, ay + uy * su, az + uz * su],
-    [ax + vx * sv, ay + vy * sv, az + vz * sv],
-    [ax + ux * su + vx * sv, ay + uy * su + vy * sv, az + uz * su + vz * sv],
-  ];
-  for (const [nx, ny, nz] of offsets) {
-    if (getLayerLocal(vol, nx, ny, nz) >= 0) continue;
-    sum += cellSkyMod(vol, nx, ny, nz);
+  const x1 = ax + ux;
+  const y1 = ay + uy;
+  const z1 = az + uz;
+  if (getLayerLocal(vol, x1, y1, z1) < 0) {
+    sum += cellSkyMod(vol, x1, y1, z1);
+    count += 1;
+  }
+  const x2 = ax + vx;
+  const y2 = ay + vy;
+  const z2 = az + vz;
+  if (getLayerLocal(vol, x2, y2, z2) < 0) {
+    sum += cellSkyMod(vol, x2, y2, z2);
+    count += 1;
+  }
+  const x3 = x1 + vx;
+  const y3 = y1 + vy;
+  const z3 = z1 + vz;
+  if (getLayerLocal(vol, x3, y3, z3) < 0) {
+    sum += cellSkyMod(vol, x3, y3, z3);
     count += 1;
   }
   return sum / count;

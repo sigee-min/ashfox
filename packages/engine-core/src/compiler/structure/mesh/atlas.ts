@@ -1,12 +1,12 @@
-import { clamp01, clampByte, compareText, modInt } from '@ashfox/internal-contracts';
+import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import type { TextureAsset, TexturePbrMaterial, TextureRaster } from '../../../model/texture';
 import type { StructureDensity } from '../../../project/structure/contract';
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../settings';
 import { packUniformGridAtlas } from '../../../textures/atlas/pack';
 import {
+  cachedProceduralStructureTile,
   isSeedInvariantStructureTile,
-  synthesizeProceduralStructureTile,
   type StructureProceduralSurface,
 } from '../../../textures/procedural/structure';
 import { sha256ByteDigest } from '../../../provenance/digest';
@@ -63,23 +63,14 @@ const renderModeForLayer = (layer: AtlasBatchLayer): TextureAsset['renderMode'] 
 const renderSidesForLayer = (layer: AtlasBatchLayer): TextureAsset['renderSides'] =>
   layer === 'cutout' || layer === 'translucent' ? 'double' : 'auto';
 
-const SURFACE_CACHE = new Map<string, StructureProceduralSurface>();
 const TILE_TEX_CACHE = new Map<string, TextureAsset>();
 const PACKED_ATLAS_CACHE = new Map<
   string,
   { readonly asset: TextureAsset; readonly rects: readonly (readonly [string, AtlasSubRect])[] }
 >();
 
-const cachedSurface = (tileId: string, seed: number): StructureProceduralSurface => {
-  const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
-  const key = `${tileId}|${STRUCTURE_TILE_PX}|${effSeed}`;
-  let hit = SURFACE_CACHE.get(key);
-  if (!hit) {
-    hit = synthesizeProceduralStructureTile(tileId, STRUCTURE_TILE_PX, effSeed);
-    if (SURFACE_CACHE.size < 512) SURFACE_CACHE.set(key, hit);
-  }
-  return hit;
-};
+const cachedSurface = (tileId: string, seed: number): StructureProceduralSurface =>
+  cachedProceduralStructureTile(tileId, STRUCTURE_TILE_PX, seed);
 
 const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
 
@@ -118,11 +109,11 @@ const blitSurface = (
 ): void => {
   const n = src.size;
   for (let dy = -pad; dy < n + pad; dy += 1) {
-    const sy = modInt(dy, n);
+    const sy = dy < 0 ? dy + n : dy >= n ? dy - n : dy;
     const dstRow = (py0 + dy) * dst.width;
     const srcRow = sy * n;
     for (let dx = -pad; dx < n + pad; dx += 1) {
-      const sx = modInt(dx, n);
+      const sx = dx < 0 ? dx + n : dx >= n ? dx - n : dx;
       const si = srcRow + sx;
       const di = (dstRow + px0 + dx) * 4;
       dst.baseRgba[di] = src.rgba[si * 4]!;

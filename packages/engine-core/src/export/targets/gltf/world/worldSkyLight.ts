@@ -93,18 +93,86 @@ const CAVE_MASK_RADIUS_PAD = 1.2;
 
 type CaveSegment = WorldProduct['caves'][number]['segments'][number];
 
-const segmentCoversColumn = (s: CaveSegment, wx: number, wz: number): boolean =>
-  Math.hypot(wx - s.center[0], wz - s.center[2]) <= s.radius + CAVE_MASK_RADIUS_PAD;
+const CAVE_CELL_SIZE = 16;
+const CAVE_CELL_BIAS = 32768;
+const CAVE_CELL_STRIDE = 65536;
 
-const isPointInsideCave = (
-  cave: WorldProduct['caves'][number],
+interface IndexedCaveSeg {
+  readonly cx: number;
+  readonly cz: number;
+  readonly rSq: number;
+  readonly maxY: number;
+}
+
+const CAVE_GRID_CACHE = new WeakMap<
+  WorldProduct['caves'],
+  ReadonlyMap<number, readonly IndexedCaveSeg[]>
+>();
+
+const caveCellKey = (gx: number, gz: number): number =>
+  (gx + CAVE_CELL_BIAS) * CAVE_CELL_STRIDE + (gz + CAVE_CELL_BIAS);
+
+const insertCaveSeg = (grid: Map<number, IndexedCaveSeg[]>, s: CaveSegment): void => {
+  const r = s.radius + CAVE_MASK_RADIUS_PAD;
+  const cx = s.center[0];
+  const cz = s.center[2];
+  const entry: IndexedCaveSeg = { cx, cz, rSq: r * r, maxY: s.ceilingY + CAVE_MASK_CEILING_PAD };
+  const x0 = Math.floor((cx - r) / CAVE_CELL_SIZE);
+  const x1 = Math.floor((cx + r) / CAVE_CELL_SIZE);
+  const z0 = Math.floor((cz - r) / CAVE_CELL_SIZE);
+  const z1 = Math.floor((cz + r) / CAVE_CELL_SIZE);
+  for (let gz = z0; gz <= z1; gz += 1) {
+    for (let gx = x0; gx <= x1; gx += 1) {
+      const key = caveCellKey(gx, gz);
+      let bucket = grid.get(key);
+      if (!bucket) {
+        bucket = [];
+        grid.set(key, bucket);
+      }
+      bucket.push(entry);
+    }
+  }
+};
+
+const getCaveSegmentGrid = (
+  caves: WorldProduct['caves'],
+): ReadonlyMap<number, readonly IndexedCaveSeg[]> => {
+  const hit = CAVE_GRID_CACHE.get(caves);
+  if (hit) return hit;
+  const grid = new Map<number, IndexedCaveSeg[]>();
+  for (const c of caves) {
+    for (const s of c.segments) insertCaveSeg(grid, s);
+  }
+  CAVE_GRID_CACHE.set(caves, grid);
+  return grid;
+};
+
+const segmentCoversColumn = (s: CaveSegment, wx: number, wz: number): boolean => {
+  const dx = wx - s.center[0];
+  const dz = wz - s.center[2];
+  const r = s.radius + CAVE_MASK_RADIUS_PAD;
+  return dx * dx + dz * dz <= r * r;
+};
+
+const isPointInsideAnyCave = (
+  caves: WorldProduct['caves'],
   wx: number,
   wy: number,
   wz: number,
-): boolean =>
-  cave.segments.some(
-    (s) => wy <= s.ceilingY + CAVE_MASK_CEILING_PAD && segmentCoversColumn(s, wx, wz),
+): boolean => {
+  const bucket = getCaveSegmentGrid(caves).get(
+    caveCellKey(Math.floor(wx / CAVE_CELL_SIZE), Math.floor(wz / CAVE_CELL_SIZE)),
   );
+  if (!bucket) return false;
+  for (let i = 0; i < bucket.length; i += 1) {
+    const e = bucket[i]!;
+    if (wy > e.maxY) continue;
+    const dx = wx - e.cx;
+    const dz = wz - e.cz;
+    if (dx * dx + dz * dz <= e.rSq) return true;
+  }
+  return false;
+};
 
 /** Cave segments whose mask can reach the XZ box `[minX, maxX] x [minZ, maxZ]`. */
 export const collectCaveMaskSegments = (
@@ -173,7 +241,7 @@ export const computePointSkyAccess = (
 ): number => {
   const caves = product.caves;
   if (!forceSubterranean && caves.length === 0) return 1.0;
-  const inSub = forceSubterranean || caves.some((c) => isPointInsideCave(c, wx, wy, wz));
+  const inSub = forceSubterranean || isPointInsideAnyCave(caves, wx, wy, wz);
   if (!inSub) return 1.0;
   const bestDist = minCaveOpeningDist(caves, wx, wy, wz);
   if (!Number.isFinite(bestDist)) return 0.03;

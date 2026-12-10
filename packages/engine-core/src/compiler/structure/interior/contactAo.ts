@@ -83,6 +83,57 @@ const buildCasterEntry = (box: SubVoxelBoxIR): CasterEntry => {
   };
 };
 
+const CASTER_CELL_SIZE = 16;
+const CASTER_CELL_BIAS = 2048;
+const CASTER_CELL_STRIDE = 4096;
+
+const casterCellKey = (cx: number, cy: number, cz: number): number =>
+  cx +
+  CASTER_CELL_BIAS +
+  (cy + CASTER_CELL_BIAS) * CASTER_CELL_STRIDE +
+  (cz + CASTER_CELL_BIAS) * CASTER_CELL_STRIDE * CASTER_CELL_STRIDE;
+
+const buildCasterGrid = (
+  casters: readonly CasterEntry[],
+): ReadonlyMap<number, readonly CasterEntry[]> => {
+  const grid = new Map<number, CasterEntry[]>();
+  for (const c of casters) {
+    const x0 = Math.floor(c.minX / CASTER_CELL_SIZE);
+    const x1 = Math.floor(c.maxX / CASTER_CELL_SIZE);
+    const y0 = Math.floor(c.minY / CASTER_CELL_SIZE);
+    const y1 = Math.floor(c.maxY / CASTER_CELL_SIZE);
+    const z0 = Math.floor(c.minZ / CASTER_CELL_SIZE);
+    const z1 = Math.floor(c.maxZ / CASTER_CELL_SIZE);
+    insertCasterCells(grid, c, x0, x1, y0, y1, z0, z1);
+  }
+  return grid;
+};
+
+const insertCasterCells = (
+  grid: Map<number, CasterEntry[]>,
+  c: CasterEntry,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  z0: number,
+  z1: number,
+): void => {
+  for (let cz = z0; cz <= z1; cz += 1) {
+    for (let cy = y0; cy <= y1; cy += 1) {
+      for (let cx = x0; cx <= x1; cx += 1) {
+        const key = casterCellKey(cx, cy, cz);
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push(c);
+      }
+    }
+  }
+};
+
 const casterDistSq16 = (c: CasterEntry, x16: number, y16: number, z16: number): number => {
   if (
     x16 < c.minX ||
@@ -94,23 +145,41 @@ const casterDistSq16 = (c: CasterEntry, x16: number, y16: number, z16: number): 
   ) {
     return Infinity;
   }
-  const [lx, ly, lz] = rotateBoxCorner(x16, y16, z16, c.box.pivot_16, c.cos, c.negSin);
+  let lx = x16;
+  let lz = z16;
+  if (c.box.pivot_16 && (c.negSin !== 0 || c.cos !== 1)) {
+    const px = c.box.pivot_16[0];
+    const pz = c.box.pivot_16[2];
+    const rx = x16 - px;
+    const rz = z16 - pz;
+    lx = px + rx * c.cos - rz * c.negSin;
+    lz = pz + rx * c.negSin + rz * c.cos;
+  }
   const dx = Math.max(0, c.box.from_16[0] - lx, lx - c.box.to_16[0]);
-  const dy = Math.max(0, c.box.from_16[1] - ly, ly - c.box.to_16[1]);
+  const dy = Math.max(0, c.box.from_16[1] - y16, y16 - c.box.to_16[1]);
   const dz = Math.max(0, c.box.from_16[2] - lz, lz - c.box.to_16[2]);
   return dx * dx + dy * dy + dz * dz;
 };
 
 const sampleOcclusionAtPoint = (
-  casters: readonly CasterEntry[],
+  grid: ReadonlyMap<number, readonly CasterEntry[]>,
   x: number,
   y: number,
   z: number,
   skipId: string,
 ): number => {
+  const casters = grid.get(
+    casterCellKey(
+      Math.floor(x / CASTER_CELL_SIZE),
+      Math.floor(y / CASTER_CELL_SIZE),
+      Math.floor(z / CASTER_CELL_SIZE),
+    ),
+  );
+  if (!casters) return 0;
   let nearOccl = 0;
   let midOccl = 0;
-  for (const c of casters) {
+  for (let i = 0; i < casters.length; i += 1) {
+    const c = casters[i]!;
     if (c.box.id === skipId) continue;
     const d2 = casterDistSq16(c, x, y, z);
     if (d2 >= OCCLUSION_RADIUS_SQ) continue;
@@ -129,7 +198,7 @@ const sampleOcclusionAtPoint = (
  * sky visibility (matching the voxel shell's StructureLightingField).
  */
 const sampleUnifiedOcclusion = (
-  casters: readonly CasterEntry[],
+  grid: ReadonlyMap<number, readonly CasterEntry[]>,
   aoStrength: number,
   pt: Vec3,
   nrm: Vec3,
@@ -138,15 +207,9 @@ const sampleUnifiedOcclusion = (
 ): number => {
   const [px, py, pz] = pt;
   const [nx, ny, nz] = nrm;
-  const o0 = sampleOcclusionAtPoint(casters, px + nx * 0.6, py + ny * 0.6, pz + nz * 0.6, skipId);
-  const o1 = sampleOcclusionAtPoint(casters, px + nx * 5.0, py + ny * 5.0, pz + nz * 5.0, skipId);
-  const o2 = sampleOcclusionAtPoint(
-    casters,
-    px + nx * 10.0,
-    py + ny * 10.0,
-    pz + nz * 10.0,
-    skipId,
-  );
+  const o0 = sampleOcclusionAtPoint(grid, px + nx * 0.6, py + ny * 0.6, pz + nz * 0.6, skipId);
+  const o1 = sampleOcclusionAtPoint(grid, px + nx * 5.0, py + ny * 5.0, pz + nz * 5.0, skipId);
+  const o2 = sampleOcclusionAtPoint(grid, px + nx * 10.0, py + ny * 10.0, pz + nz * 10.0, skipId);
   const occl = clamp01(o0 * 0.55 + o1 * 0.3 + o2 * 0.15);
   const aoFactor = clamp01(1 - occl * aoStrength);
   if (!lighting) return aoFactor;
@@ -163,7 +226,7 @@ const sampleUnifiedOcclusion = (
 
 const bakeBoxContactAo = (
   box: SubVoxelBoxIR,
-  casters: readonly CasterEntry[],
+  grid: ReadonlyMap<number, readonly CasterEntry[]>,
   aoStrength: number,
   lighting?: StructureLightingField,
 ): Float32Array => {
@@ -181,7 +244,7 @@ const bakeBoxContactAo = (
       const vy = tbl[k + 1]! ? box.to_16[1] : box.from_16[1];
       const vz = tbl[k + 2]! ? box.to_16[2] : box.from_16[2];
       const pt = rotateBoxCorner(vx, vy, vz, box.pivot_16, cos, sin);
-      ao[f * 4 + c] = sampleUnifiedOcclusion(casters, aoStrength, pt, nrm, box.id, lighting);
+      ao[f * 4 + c] = sampleUnifiedOcclusion(grid, aoStrength, pt, nrm, box.id, lighting);
     }
   }
   return ao;
@@ -196,10 +259,10 @@ export const bakeSubVoxelContactAo = (
   aoStrength: number,
   lighting?: StructureLightingField,
 ): ReadonlyMap<string, Float32Array> => {
-  const casters = ir.boxes.filter(isContactCaster).map(buildCasterEntry);
+  const grid = buildCasterGrid(ir.boxes.filter(isContactCaster).map(buildCasterEntry));
   const result = new Map<string, Float32Array>();
   for (const box of ir.boxes) {
-    result.set(box.id, bakeBoxContactAo(box, casters, aoStrength, lighting));
+    result.set(box.id, bakeBoxContactAo(box, grid, aoStrength, lighting));
   }
   return result;
 };

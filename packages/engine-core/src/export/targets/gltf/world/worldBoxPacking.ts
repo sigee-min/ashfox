@@ -47,10 +47,15 @@ const solid = (grid: Occupancy, min: Triple, max: Triple): boolean => {
 };
 
 const growBox = (grid: Occupancy, min: Triple, order: Axes): Triple => {
-  const max = triple((axis) => min[axis] + 1);
-  for (const axis of order) {
-    const edge = [...min] as Triple;
-    while (max[axis] < grid.size[axis]) {
+  const max: Triple = [min[0] + 1, min[1] + 1, min[2] + 1];
+  const edge: Triple = [min[0], min[1], min[2]];
+  for (let o = 0; o < 3; o += 1) {
+    const axis = order[o]!;
+    edge[0] = min[0];
+    edge[1] = min[1];
+    edge[2] = min[2];
+    const limit = grid.size[axis];
+    while (max[axis] < limit) {
       edge[axis] = max[axis];
       max[axis] += 1;
       if (solid(grid, edge, max)) continue;
@@ -67,22 +72,35 @@ const pack = (
   order: Axes,
   kind: WorldBoxCollider['kind'],
 ): WorldBoxCollider[] => {
-  const grid = { ...source, cells: source.cells.slice() };
+  const cells = source.cells.slice();
+  const grid: Occupancy = { ...source, cells };
   const [a, b, c] = order;
+  const sa = grid.size[a];
+  const sb = grid.size[b];
+  const sc = grid.size[c];
+  const sta = grid.stride[a];
+  const stb = grid.stride[b];
+  const stc = grid.stride[c];
   const out: WorldBoxCollider[] = [];
-  for (let i = 0; i < grid.cells.length; i += 1) {
-    const min: Triple = [0, 0, 0];
-    min[a] = i % grid.size[a];
-    min[b] = Math.floor(i / grid.size[a]) % grid.size[b];
-    min[c] = Math.floor(i / (grid.size[a] * grid.size[b]));
-    if (!grid.cells[rowStart(grid, ...min)]) continue;
-    const max = growBox(grid, min, order);
-    writeBox(grid, min, max, 0);
-    out.push({
-      kind,
-      min: triple((axis) => coordinates[axis]![min[axis]]!),
-      max: triple((axis) => coordinates[axis]![max[axis]]!),
-    });
+  const min: Triple = [0, 0, 0];
+  for (let ic = 0; ic < sc; ic += 1) {
+    const baseC = ic * stc;
+    min[c] = ic;
+    for (let ib = 0; ib < sb; ib += 1) {
+      const baseCB = baseC + ib * stb;
+      min[b] = ib;
+      for (let ia = 0; ia < sa; ia += 1) {
+        if (!cells[baseCB + ia * sta]) continue;
+        min[a] = ia;
+        const max = growBox(grid, min, order);
+        writeBox(grid, min, max, 0);
+        out.push({
+          kind,
+          min: [coordinates[0]![min[0]]!, coordinates[1]![min[1]]!, coordinates[2]![min[2]]!],
+          max: [coordinates[0]![max[0]]!, coordinates[1]![max[1]]!, coordinates[2]![max[2]]!],
+        });
+      }
+    }
   }
   return out;
 };

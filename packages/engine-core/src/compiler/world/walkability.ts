@@ -5,7 +5,7 @@ import type {
   WorldZ3VoxelBlock,
 } from './contract';
 import { bridgeDeckHeightAt, findBridgeDeckAt } from './bridgeDeck';
-import { isPointInPlacement } from './footprint';
+import { isPointInPlacement, placementBounds } from './footprint';
 import { sampleVoxelColumnElevation } from './noise';
 
 /** Water surface must exceed the ground by this much before a cell counts as submerged. */
@@ -80,17 +80,111 @@ const sampleRoadSlopeTopY = (
   return getRoadSlopeTopMap(blocks).get(`${Math.floor(wx)},${Math.floor(wz)}`);
 };
 
-const distToSeg2 = (
+const BLOCKER_CELL_SIZE = 16;
+const BLOCKER_CELL_BIAS = 32768;
+const BLOCKER_CELL_STRIDE = 65536;
+
+type SettlementPlacement = WorldCompiledSettlement['placements'][number];
+type FortTower = NonNullable<
+  NonNullable<WorldCompiledSettlement['village']>['fortification']
+>['towers'][number];
+type FortWall = NonNullable<
+  NonNullable<WorldCompiledSettlement['village']>['fortification']
+>['wallSegments'][number];
+
+interface BlockerCell {
+  readonly placements: SettlementPlacement[];
+  readonly towers: FortTower[];
+  readonly walls: FortWall[];
+}
+
+const BLOCKER_GRID_CACHE = new WeakMap<
+  readonly WorldCompiledSettlement[],
+  ReadonlyMap<number, BlockerCell>
+>();
+
+const blockerCellKey = (gx: number, gz: number): number =>
+  (gx + BLOCKER_CELL_BIAS) * BLOCKER_CELL_STRIDE + (gz + BLOCKER_CELL_BIAS);
+
+const ensureBlockerCell = (grid: Map<number, BlockerCell>, key: number): BlockerCell => {
+  let cell = grid.get(key);
+  if (!cell) {
+    cell = { placements: [], towers: [], walls: [] };
+    grid.set(key, cell);
+  }
+  return cell;
+};
+
+const addToBlockerRect = (
+  grid: Map<number, BlockerCell>,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+  push: (cell: BlockerCell) => void,
+): void => {
+  const x0 = Math.floor(minX / BLOCKER_CELL_SIZE);
+  const x1 = Math.floor(maxX / BLOCKER_CELL_SIZE);
+  const z0 = Math.floor(minZ / BLOCKER_CELL_SIZE);
+  const z1 = Math.floor(maxZ / BLOCKER_CELL_SIZE);
+  for (let gz = z0; gz <= z1; gz += 1) {
+    for (let gx = x0; gx <= x1; gx += 1) push(ensureBlockerCell(grid, blockerCellKey(gx, gz)));
+  }
+};
+
+const getBlockerGrid = (
+  settlements: readonly WorldCompiledSettlement[],
+): ReadonlyMap<number, BlockerCell> => {
+  const cached = BLOCKER_GRID_CACHE.get(settlements);
+  if (cached) return cached;
+  const grid = new Map<number, BlockerCell>();
+  for (const s of settlements) {
+    for (const p of s.placements) {
+      const b = placementBounds(p);
+      addToBlockerRect(grid, b.minX, b.maxX, b.minZ, b.maxZ, (c) => c.placements.push(p));
+    }
+    const fort = s.village?.fortification;
+    if (!fort) continue;
+    for (const t of fort.towers) {
+      addToBlockerRect(
+        grid,
+        t.pos[0] - t.radius,
+        t.pos[0] + t.radius,
+        t.pos[1] - t.radius,
+        t.pos[1] + t.radius,
+        (c) => c.towers.push(t),
+      );
+    }
+    for (const w of fort.wallSegments) {
+      const pad = w.thickness * 0.5;
+      addToBlockerRect(
+        grid,
+        Math.min(w.start[0], w.end[0]) - pad,
+        Math.max(w.start[0], w.end[0]) + pad,
+        Math.min(w.start[1], w.end[1]) - pad,
+        Math.max(w.start[1], w.end[1]) + pad,
+        (c) => c.walls.push(w),
+      );
+    }
+  }
+  BLOCKER_GRID_CACHE.set(settlements, grid);
+  return grid;
+};
+
+const distToSeg2Sq = (
   wx: number,
   wz: number,
   a: readonly [number, number],
   b: readonly [number, number],
 ): number => {
-  const [vx, vz] = [b[0] - a[0], b[1] - a[1]];
+  const vx = b[0] - a[0];
+  const vz = b[1] - a[1];
   const len2 = vx * vx + vz * vz;
   const t =
     len2 > 1e-6 ? Math.max(0, Math.min(1, ((wx - a[0]) * vx + (wz - a[1]) * vz) / len2)) : 0;
-  return Math.hypot(wx - (a[0] + vx * t), wz - (a[1] + vz * t));
+  const dx = wx - (a[0] + vx * t);
+  const dz = wz - (a[1] + vz * t);
+  return dx * dx + dz * dz;
 };
 
 const isCellBlockedByBuilding = (
@@ -98,20 +192,24 @@ const isCellBlockedByBuilding = (
   wz: number,
   settlements: readonly WorldCompiledSettlement[],
 ): boolean => {
-  for (const s of settlements) {
-    if (s.placements.some((p) => isPointInPlacement(p, wx, wz))) return true;
-    const v = s.village;
-    if (!v) continue;
-    if (v.fortification?.towers.some((t) => Math.hypot(wx - t.pos[0], wz - t.pos[1]) <= t.radius)) {
-      return true;
-    }
-    if (
-      v.fortification?.wallSegments.some(
-        (w) => distToSeg2(wx, wz, w.start, w.end) <= w.thickness * 0.5,
-      )
-    ) {
-      return true;
-    }
+  if (settlements.length === 0) return false;
+  const cell = getBlockerGrid(settlements).get(
+    blockerCellKey(Math.floor(wx / BLOCKER_CELL_SIZE), Math.floor(wz / BLOCKER_CELL_SIZE)),
+  );
+  if (!cell) return false;
+  for (let i = 0; i < cell.placements.length; i += 1) {
+    if (isPointInPlacement(cell.placements[i]!, wx, wz)) return true;
+  }
+  for (let i = 0; i < cell.towers.length; i += 1) {
+    const t = cell.towers[i]!;
+    const dx = wx - t.pos[0];
+    const dz = wz - t.pos[1];
+    if (dx * dx + dz * dz <= t.radius * t.radius) return true;
+  }
+  for (let i = 0; i < cell.walls.length; i += 1) {
+    const w = cell.walls[i]!;
+    const half = w.thickness * 0.5;
+    if (distToSeg2Sq(wx, wz, w.start, w.end) <= half * half) return true;
   }
   return false;
 };

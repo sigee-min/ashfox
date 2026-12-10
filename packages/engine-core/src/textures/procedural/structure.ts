@@ -25,6 +25,8 @@ export const STRUCTURE_TILE_IDS: ReadonlySet<string> = new Set(Object.keys(STRUC
 export const isSeedInvariantStructureTile = (tileId: string): boolean =>
   STRUCTURE_TILE_SPECS[tileId]?.seedInvariant === true;
 
+const wrapIdx = (v: number, n: number): number => (v < 0 ? v + n : v >= n ? v - n : v);
+
 const computeAoAndNormals = (
   height: Float32Array,
   alphaMask: Uint8Array,
@@ -36,15 +38,12 @@ const computeAoAndNormals = (
   const normals = new Float32Array(n * n * 3);
   const step = Math.max(1, Math.round(n / 64));
   const scale = normalDepthM * n;
-  const wrap = (v: number): number => ((v % n) + n) % n;
   for (let y = 0; y < n; y += 1) {
-    const [ym1, y0, yp1, yms, yps] = [
-      wrap(y - 1) * n,
-      y * n,
-      wrap(y + 1) * n,
-      wrap(y - step) * n,
-      wrap(y + step) * n,
-    ];
+    const ym1 = wrapIdx(y - 1, n) * n;
+    const y0 = y * n;
+    const yp1 = wrapIdx(y + 1, n) * n;
+    const yms = wrapIdx(y - step, n) * n;
+    const yps = wrapIdx(y + step, n) * n;
     for (let x = 0; x < n; x += 1) {
       const i = y0 + x;
       if (alphaMask[i] === 0) {
@@ -52,7 +51,10 @@ const computeAoAndNormals = (
         normals[i * 3 + 2] = 1;
         continue;
       }
-      const [xm1, xp1, xms, xps] = [wrap(x - 1), wrap(x + 1), wrap(x - step), wrap(x + step)];
+      const xm1 = wrapIdx(x - 1, n);
+      const xp1 = wrapIdx(x + 1, n);
+      const xms = wrapIdx(x - step, n);
+      const xps = wrapIdx(x + step, n);
       const avgNear =
         (height[y0 + xm1]! + height[y0 + xp1]! + height[ym1 + x]! + height[yp1 + x]!) * 0.25;
       const avgWide =
@@ -120,4 +122,23 @@ export const synthesizeProceduralStructureTile = (
     normalDepthM,
   );
   return { size, rgba, height, ao, roughness, metallic, normals, alphaMask };
+};
+
+const SURFACE_CACHE = new Map<string, StructureProceduralSurface>();
+const MAX_SURFACE_CACHE = 512;
+
+/** Cached canonical 128px procedural structure surface shared by atlas packing and LOD albedo. */
+export const cachedProceduralStructureTile = (
+  tileId: string,
+  size: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
+  seed = 1,
+): StructureProceduralSurface => {
+  const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
+  const key = `${tileId}|${size}|${effSeed}`;
+  let hit = SURFACE_CACHE.get(key);
+  if (!hit) {
+    hit = synthesizeProceduralStructureTile(tileId, size, effSeed);
+    if (SURFACE_CACHE.size < MAX_SURFACE_CACHE) SURFACE_CACHE.set(key, hit);
+  }
+  return hit;
 };

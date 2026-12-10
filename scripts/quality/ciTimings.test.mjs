@@ -5,8 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import unitTimings from '../tests/unitTimings.js';
 import {
-  SDKREALWORLD2_BUDGET_EXCEPTION,
-  THORN_BUDGET_EXCEPTION,
   UNIT_BUDGET_MS,
   budgetViolations,
   fixtureLines,
@@ -15,7 +13,6 @@ import {
   overlayTimings,
   readShardTimings,
   runBudget,
-  unitBlockMs,
 } from './ciTimings.mjs';
 
 const { median, readTimingManifest, timingWeight, poolSize } = unitTimings;
@@ -26,7 +23,7 @@ for (const suite of ['engine-core', 'cli']) {
   assert.ok(manifest.suites[suite], `timing manifest must carry suite ${suite}`);
   for (const [unit, ms] of Object.entries(manifest.suites[suite])) {
     assert.ok(Number.isFinite(ms) && ms >= 0, `${unit} has a numeric duration`);
-    assert.ok(ms <= unitBlockMs(unit), `${unit} (${ms} ms) exceeds its unit budget`);
+    assert.ok(ms <= UNIT_BUDGET_MS.block, `${unit} (${ms} ms) exceeds its unit budget`);
   }
 }
 
@@ -78,102 +75,6 @@ assert.deepEqual(
 );
 assert.ok(parityLog.includes('unit budget ok: 1 units in tests-4-capture'));
 assert.doesNotThrow(() => runBudget([{ slot: 'x', units: { a: 120_000 } }], () => {}));
-
-// Two named exceptions (#578): only the exact worldz3thorn (165 s) and sdkrealworld2 (140 s)
-// paths have raised ceilings; ordinary, same-basename, and suffixed units stay at 120 s.
-const thorn = 'packages/engine-core/tests/program/worldz3thorn.test.ts';
-const sdkrealworld2 = 'apps/cli/tests/integration/sdkrealworld2.test.ts';
-assert.deepEqual(THORN_BUDGET_EXCEPTION, {
-  unit: thorn,
-  block: 165_000,
-  issue: 'https://github.com/sigee-hub/ashfox/issues/578',
-});
-assert.deepEqual(SDKREALWORLD2_BUDGET_EXCEPTION, {
-  unit: sdkrealworld2,
-  block: 140_000,
-  issue: 'https://github.com/sigee-hub/ashfox/issues/578',
-});
-assert.equal(UNIT_BUDGET_MS.block, 120_000);
-assert.equal(unitBlockMs(thorn), 165_000);
-assert.equal(unitBlockMs(sdkrealworld2), 140_000);
-const lookalikes = [
-  'apps/cli/tests/program/worldz3thorn.test.ts',
-  'packages/engine-core/tests/worldz3thorn.test.ts',
-  'worldz3thorn.test.ts',
-  `${thorn}#g1`,
-  'packages/engine-core/tests/program/worldz3aethel.test.ts',
-  'packages/engine-core/tests/integration/sdkrealworld2.test.ts',
-  'apps/cli/tests/sdkrealworld2.test.ts',
-  'sdkrealworld2.test.ts',
-  `${sdkrealworld2}#g1`,
-  'apps/cli/tests/integration/sdkrealworld.test.ts',
-];
-for (const unit of lookalikes) assert.equal(unitBlockMs(unit), 120_000, unit);
-const exceptionRecords = [
-  {
-    slot: 'tests-1-engine',
-    units: { [thorn]: 160_000, [sdkrealworld2]: 135_000 },
-  },
-  {
-    slot: 'tests-2-engine',
-    units: Object.fromEntries(lookalikes.map((u) => [u, 121_000])),
-  },
-];
-assert.deepEqual(budgetViolations(exceptionRecords[0]), {
-  blocked: [],
-  slow: [
-    [thorn, 160_000],
-    [sdkrealworld2, 135_000],
-  ],
-});
-assert.deepEqual(
-  budgetViolations(exceptionRecords[1]).blocked.map(([unit]) => unit),
-  lookalikes,
-);
-assert.deepEqual(budgetViolations({ units: { [thorn]: 165_001 } }).blocked, [[thorn, 165_001]]);
-assert.deepEqual(budgetViolations({ units: { [thorn]: 165_000 } }).blocked, []);
-assert.deepEqual(budgetViolations({ units: { [sdkrealworld2]: 140_001 } }).blocked, [
-  [sdkrealworld2, 140_001],
-]);
-assert.deepEqual(budgetViolations({ units: { [sdkrealworld2]: 140_000 } }).blocked, []);
-const exceptionLog = [];
-assert.throws(
-  () => runBudget(exceptionRecords, (line) => exceptionLog.push(line)),
-  new RegExp(`^Error: ${lookalikes.length} test unit\\(s\\) exceed their budget`),
-);
-assert.ok(
-  exceptionLog.includes(
-    `::warning title=Slow test unit::${thorn} took 160.0 s ` +
-      '(target 90 s; limit 165 s, exception https://github.com/sigee-hub/ashfox/issues/578)',
-  ),
-);
-assert.ok(
-  exceptionLog.includes(
-    `::warning title=Slow test unit::${sdkrealworld2} took 135.0 s ` +
-      '(target 90 s; limit 140 s, exception https://github.com/sigee-hub/ashfox/issues/578)',
-  ),
-);
-assert.equal(
-  exceptionLog.filter((line) => line.includes('(limit 120 s)')).length,
-  lookalikes.length,
-);
-const overCeilingLog = [];
-assert.throws(
-  () =>
-    runBudget([{ slot: 'x', units: { [thorn]: 166_000, [sdkrealworld2]: 141_000 } }], (l) =>
-      overCeilingLog.push(l),
-    ),
-  /^Error: 2 test unit\(s\) exceed their budget/,
-);
-assert.deepEqual(
-  overCeilingLog.filter((line) => line.startsWith('::error')),
-  [
-    `::error title=Test unit over budget::${thorn} took 166.0 s ` +
-      '(limit 165 s, exception https://github.com/sigee-hub/ashfox/issues/578)',
-    `::error title=Test unit over budget::${sdkrealworld2} took 141.0 s ` +
-      '(limit 140 s, exception https://github.com/sigee-hub/ashfox/issues/578)',
-  ],
-);
 
 // Shared fixture compile and wait are reported per unit, beside (and inside) its wall time.
 const fixtureRecord = {
@@ -234,26 +135,30 @@ try {
 
   // Parity: the budget gives the same verdicts for a downloaded artifact tree (nested
   // per-shard directories) as for the same records passed one by one.
+  const budgetRecords = [
+    { slot: 'tests-1-engine', units: { slow: 95_000, fast: 1_000 } },
+    { slot: 'tests-2-engine', units: { overA: 121_000, overB: 125_000 } },
+  ];
   const budgetDir = path.join(dir, 'budget');
-  const nested = exceptionRecords.map((record, index) => {
+  const nested = budgetRecords.map((record, index) => {
     const shardDir = path.join(budgetDir, `ci-timings-${record.slot}`);
     mkdirSync(shardDir, { recursive: true });
     const file = path.join(shardDir, `shard-${index}.json`);
     writeFileSync(file, JSON.stringify(record));
     return file;
   });
-  const verdict = (records) => {
+  const verdict = (recs) => {
     const lines = [];
     let error = '';
     try {
-      runBudget(records, (line) => lines.push(line));
+      runBudget(recs, (line) => lines.push(line));
     } catch (caught) {
       error = caught.message;
     }
     return { lines, error };
   };
-  assert.deepEqual(readShardTimings(budgetDir), exceptionRecords);
-  assert.deepEqual(verdict(readShardTimings(budgetDir)), verdict(exceptionRecords));
+  assert.deepEqual(readShardTimings(budgetDir), budgetRecords);
+  assert.deepEqual(verdict(readShardTimings(budgetDir)), verdict(budgetRecords));
   const cli = (...targets) =>
     spawnSync(
       process.execPath,
@@ -263,10 +168,7 @@ try {
   const fromDir = cli(budgetDir);
   const fromFiles = cli(...nested);
   assert.equal(fromDir.status, 1);
-  assert.match(
-    fromDir.stderr,
-    new RegExp(`${lookalikes.length} test unit\\(s\\) exceed their budget`),
-  );
+  assert.match(fromDir.stderr, /2 test unit\(s\) exceed their budget/);
   assert.deepEqual(
     [fromFiles.status, fromFiles.stdout, fromFiles.stderr],
     [fromDir.status, fromDir.stdout, fromDir.stderr],
