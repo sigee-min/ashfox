@@ -14,7 +14,13 @@
  * bundle inlines ahead of this module.
  */
 
-import { isWireRecord, wireOptional, wireRecordError, wireRequired, type WireTable } from './wire';
+import {
+  isWireRecord,
+  wireOptional,
+  wireRecordError,
+  wireRequired,
+  type WireTable,
+} from './wire.ts';
 
 export const SPRITE_ATLAS_FORMAT = 'ashfox-sprite-atlas';
 export const SPRITE_ATLAS_VERSION = 1;

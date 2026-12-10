@@ -21,7 +21,7 @@ import {
   wireRecordError,
   wireRequired,
   type WireTable,
-} from './wire';
+} from './wire.ts';
 
 export const WORLD_MANIFEST_SCHEMA_VERSION = 2;
 

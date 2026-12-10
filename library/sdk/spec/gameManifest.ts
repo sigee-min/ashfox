@@ -22,7 +22,7 @@ import {
   wireRecordError,
   wireRequired,
   type WireTable,
-} from './wire';
+} from './wire.ts';
 
 export const GAME_ASSETS_FORMAT = 'ashfox-game-assets';
 export const GAME_ASSETS_VERSION = 1;
