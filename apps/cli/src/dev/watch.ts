@@ -6,16 +6,41 @@ import { startDevServer, type DevServerHandle } from './server';
 const IGNORED_DIRS = new Set(['.git', 'node_modules', '.ashfox-cache', 'dist', 'build']);
 const DEBOUNCE_MS = 80;
 
-const collectWatchDirs = (rootDir: string): string[] => {
-  const dirs = [rootDir];
+const errorCode = (error: unknown): string | undefined =>
+  error instanceof Error && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined;
+
+const isVanishedDirectory = (error: unknown): boolean => {
+  const code = errorCode(error);
+  return code === 'ENOENT' || code === 'ENOTDIR';
+};
+
+const isWatchLimitError = (error: unknown): boolean => {
+  const code = errorCode(error);
+  return code === 'EMFILE' || code === 'ENFILE' || code === 'ENOSPC';
+};
+
+const readWatchDir = (dir: string): fs.Dirent[] | undefined => {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    if (isVanishedDirectory(error)) return undefined;
+    throw error;
+  }
+};
+
+const collectWatchDirs = (rootDir: string): Set<string> => {
+  const dirs = new Set<string>();
   const stack = [rootDir];
   while (stack.length > 0) {
     const current = stack.pop()!;
-    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+    const entries = readWatchDir(current);
+    if (!entries) continue;
+    dirs.add(current);
+    for (const entry of entries) {
       if (!entry.isDirectory() || IGNORED_DIRS.has(entry.name)) continue;
-      const full = path.join(current, entry.name);
-      dirs.push(full);
-      stack.push(full);
+      stack.push(path.join(current, entry.name));
     }
   }
   return dirs;
@@ -60,6 +85,7 @@ const attachDirWatcher = (
   dir: string,
   watchers: Map<string, fs.FSWatcher>,
   onFsEvent: (filename: string | null) => void,
+  strict: boolean,
 ): void => {
   try {
     const watcher = fs.watch(dir, (_event, filename) => onFsEvent(filename));
@@ -70,8 +96,9 @@ const attachDirWatcher = (
     });
     watchers.set(dir, watcher);
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EMFILE') throw error;
+    if (isVanishedDirectory(error)) return;
+    if (!strict && isWatchLimitError(error)) return;
+    throw error;
   }
 };
 
@@ -79,15 +106,28 @@ const syncDirectoryWatchers = (
   watchRoot: string,
   watchers: Map<string, fs.FSWatcher>,
   onFsEvent: (filename: string | null) => void,
+  strict: boolean,
 ): void => {
-  const activeDirs = new Set(collectWatchDirs(watchRoot));
+  const activeDirs = collectWatchDirs(watchRoot);
   for (const [dir, watcher] of watchers) {
     if (activeDirs.has(dir)) continue;
     watcher.close();
     watchers.delete(dir);
   }
   for (const dir of activeDirs) {
-    if (!watchers.has(dir)) attachDirWatcher(dir, watchers, onFsEvent);
+    if (!watchers.has(dir)) attachDirWatcher(dir, watchers, onFsEvent, strict);
+  }
+};
+
+const reconcileWatchers = (
+  watchRoot: string,
+  watchers: Map<string, fs.FSWatcher>,
+  onFsEvent: (filename: string | null) => void,
+): void => {
+  try {
+    syncDirectoryWatchers(watchRoot, watchers, onFsEvent, false);
+  } catch (error) {
+    if (!isWatchLimitError(error)) throw error;
   }
 };
 
@@ -98,16 +138,22 @@ const attachDirectoryWatchers = (watchRoot: string, runNext: () => Promise<void>
     if (shouldIgnoreFilename(filename)) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
-      syncDirectoryWatchers(watchRoot, watchers, onFsEvent);
+      reconcileWatchers(watchRoot, watchers, onFsEvent);
       void runNext();
     }, DEBOUNCE_MS);
   };
-  syncDirectoryWatchers(watchRoot, watchers, onFsEvent);
-  return () => {
+  const stop = (): void => {
     if (timer) clearTimeout(timer);
     for (const w of watchers.values()) w.close();
     watchers.clear();
   };
+  try {
+    syncDirectoryWatchers(watchRoot, watchers, onFsEvent, true);
+    return stop;
+  } catch (error) {
+    stop();
+    throw error;
+  }
 };
 
 const resolveWatchRoot = (resolvedInput: string): string => {
@@ -154,13 +200,18 @@ export const startDevSession = async (
     },
   );
   rebuild = createDebouncedRunner(signal, async () => server.setState(await evaluator.evaluate()));
-  const stopWatching = attachDirectoryWatchers(watchRoot, rebuild);
-  return {
-    url: server.url,
-    stats: evaluator.stats,
-    close: async () => {
-      stopWatching();
-      await server.close();
-    },
-  };
+  try {
+    const stopWatching = attachDirectoryWatchers(watchRoot, rebuild);
+    return {
+      url: server.url,
+      stats: evaluator.stats,
+      close: async () => {
+        stopWatching();
+        await server.close();
+      },
+    };
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
 };
