@@ -14,6 +14,8 @@ import {
   isSecondaryOrAlley,
   nearIntersection,
   sampleLanePoints,
+  STREET_CROWN_M,
+  streetTreeSpots,
   type LaneSample,
 } from './modernLane';
 
@@ -21,8 +23,6 @@ import {
 const ARTERIAL_CYCLE = ['urban_street_tree', 'modern_bollard'] as const;
 /** Trunk pit half depth: the 1x1 street tree stem sits centred in a 1.4 m grate. */
 const TREE_PIT_HALF_M = 0.7;
-/** Crown reach kept clear of each `modern_streetlight` head and its neighbours' facades. */
-const STREET_CROWN_M = 2.5;
 const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
 const CROSSWALK_SURFACES: ReadonlySet<number> = new Set([
   URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk,
@@ -155,9 +155,6 @@ const dressMidBlockBusStop = (
   return false;
 };
 
-const clearOfLamps = (lamps: readonly Xz[], [x, z]: Xz): boolean =>
-  lamps.every(([lx, lz]) => Math.hypot(lx - x, lz - z) >= STREET_CROWN_M);
-
 /** Plants a catalog `urban_street_tree` in a kerbside grate pit, its crown clear of every lamp. */
 const plantStreetTree = (
   ctx: DressingCtx,
@@ -165,7 +162,7 @@ const plantStreetTree = (
   poses: readonly PropPose[],
   lamps: readonly Xz[],
 ): void => {
-  const spots = poses.map((p) => p.at).filter((at) => clearOfLamps(lamps, at));
+  const spots = streetTreeSpots(poses, lamps);
   const req = { id, asset: 'urban_street_tree', crownM: STREET_CROWN_M, optional: true } as const;
   const placed = placeTree(ctx, req, spots);
   if (placed) stampTreeGrateSurface(ctx, placed);

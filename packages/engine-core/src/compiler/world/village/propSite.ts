@@ -447,6 +447,9 @@ export const mountProp = (
   count(ctx, kind, true);
 };
 
+/** The block-centre a dressing spot snaps to; every pre-placement check runs on this point. */
+export const blockCentre = ([x, z]: Xz): Xz => [Math.floor(x) + 0.5, Math.floor(z) + 0.5];
+
 interface PlantRequest extends Pick<WorldVillageProp, 'id' | 'kind' | 'asset'> {
   /** A hedge runs along this heading; a bush is round. */
   readonly alongDeg?: number;
@@ -460,8 +463,8 @@ export const placePlant = (
 ): void => {
   const facingDeg = alongDeg ?? 0;
   const footprint: Xz = alongDeg === undefined ? [2.2, 2.2] : [2.8, 1];
-  for (const [sx, sz] of spots) {
-    const [x, z] = [Math.floor(sx) + 0.5, Math.floor(sz) + 0.5];
+  for (const spot of spots) {
+    const [x, z] = blockCentre(spot);
     const box: PlacementBox = { position: [x, 0, z], facingDeg, footprint };
     if (!isSiteClear(ctx, box, 'ground', groundY(ctx.env, [x, z]))) continue;
     pushProp(ctx, { ...plant, facingDeg }, box);
@@ -475,13 +478,9 @@ export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz
   assertVillageTree(ctx.village, ctx.trees, req.asset);
   const { id, asset, zone = 'ground' } = req;
   const crownM = req.crownM ?? TREE_SPECIES_META[asset].minSpreadM / 2;
-  for (const [sx, sz] of spots) {
-    const [x, z] = [Math.floor(sx) + 0.5, Math.floor(sz) + 0.5];
-    const box: PlacementBox = {
-      position: [x, 0, z],
-      facingDeg: 0,
-      footprint: [1, 1],
-    };
+  for (const spot of spots) {
+    const [x, z] = blockCentre(spot);
+    const box: PlacementBox = { position: [x, 0, z], facingDeg: 0, footprint: [1, 1] };
     const spacing = TREE_SPACING_M - 0.05;
     const crowded =
       ctx.clearance
