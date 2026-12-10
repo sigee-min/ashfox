@@ -420,8 +420,6 @@ export const compileShowcaseFullBenchOnly = (): DirectorySuccess => {
   return compileDirectoryDiskCached(cfg, files, loadStdLibsCached());
 };
 
-const CORE_SHOWCASE_ROOTS = ['assets/models', 'assets/structures'];
-
 const compileShowcaseFilteredCached = (
   includePackage: (pkg: {
     readonly name: string;
@@ -457,15 +455,6 @@ const compileShowcaseFilteredCached = (
   });
   return compileDirectoryDiskCached(subsetCfg, keptFiles, loadStdLibsCached());
 };
-
-export const compileShowcaseCoreCached = (): DirectorySuccess =>
-  compileShowcaseFilteredCached(
-    (p) => (CORE_SHOWCASE_ROOTS.includes(p.root) || p.manifest.entries.length === 0 ? p : null),
-    (f) =>
-      f.path.startsWith('assets/models/') ||
-      f.path.startsWith('assets/structures/') ||
-      f.path.startsWith('assets/module/'),
-  );
 
 const SHOWCASE_VFX_NAMES = [
   'flame_cleave',
