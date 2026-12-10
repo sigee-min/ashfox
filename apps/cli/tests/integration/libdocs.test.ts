@@ -444,36 +444,32 @@ const testAtomicEject = (temp: string): void => {
   installHook(
     `w(f,d.slice(0,17),o);throw Object.assign(new Error('injected write failure'),{code:'ENOSPC'});`,
   );
-  const fail = (flags: string[]) => {
+  const fail = (flags: string[], expected: Buffer | null, entries: string[]) => {
+    if (expected) fs.writeFileSync(target, expected);
     const result = runCli([...args, ...flags], temp, req);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr + result.stdout, /injected write failure/);
+    if (expected) assert.deepEqual(fs.readFileSync(target), expected);
+    assert.deepEqual(fs.readdirSync(dir), entries);
   };
-  fail([]);
-  assert.deepEqual(fs.readdirSync(dir), []);
-  const original = Buffer.from([0, 255, 1, 10]);
-  fs.writeFileSync(target, original);
-  fail(['--force']);
-  assert.deepEqual(fs.readFileSync(target), original);
-  assert.deepEqual(fs.readdirSync(dir), ['bow.ashfox']);
+  fail([], null, []);
+  fail(['--force'], Buffer.from([0, 255, 1, 10]), ['bow.ashfox']);
   fs.unlinkSync(target);
   installHook(
     `const r=require('node:child_process').spawnSync(process.execPath,process.argv.slice(1).map(a=>a==='model/weapon/bow'?'model/motion/humanoid/bow':a),{encoding:'utf8',timeout:60000});require('node:assert/strict').equal(r.status,0,r.stderr+r.stdout);return w(f,d,o);`,
   );
-  const collision = runCli(args, temp, req);
-  assert.equal(collision.status, 2, collision.stderr + collision.stdout);
-  assert.equal(JSON.parse(collision.stdout).diagnostics[0].code, 'library.eject-exists');
-  assert.deepEqual(fs.readFileSync(target), winner);
+  const assertCollision = (stderrMatch?: RegExp) => {
+    const res = runCli(args, temp, req);
+    assert.equal(res.status, 2, res.stderr + res.stdout);
+    assert.equal(JSON.parse(res.stdout).diagnostics[0].code, 'library.eject-exists');
+    if (stderrMatch) assert.match(res.stderr, stderrMatch);
+    assert.deepEqual(fs.readFileSync(target), winner);
+  };
+  assertCollision();
   assert.deepEqual(fs.readdirSync(dir), ['bow.ashfox']);
-  fs.writeFileSync(
-    preload,
-    `const fs=require('node:fs'),rm=fs.rmSync;fs.rmSync=(p,o)=>{if(String(p).includes('.ashfox-eject-'))throw Object.assign(new Error('injected rm failure'),{code:'EACCES'});return rm(p,o);};`,
-  );
-  const colRm = runCli(args, temp, req);
-  assert.equal(colRm.status, 2, colRm.stderr + colRm.stdout);
-  assert.equal(JSON.parse(colRm.stdout).diagnostics[0].code, 'library.eject-exists');
-  assert.match(colRm.stderr, /injected rm failure/);
-  assert.deepEqual(fs.readFileSync(target), winner);
+  const rmHook = `const fs=require('node:fs'),rm=fs.rmSync;fs.rmSync=(p,o)=>{if(String(p).includes('.ashfox-eject-'))throw Object.assign(new Error('injected rm failure'),{code:'EACCES'});return rm(p,o);};`;
+  fs.writeFileSync(preload, rmHook);
+  assertCollision(/injected rm failure/);
   for (const overwritten of [true, false]) {
     if (!overwritten) fs.unlinkSync(target);
     const res = runCli([...args, ...(overwritten ? ['--force'] : [])], temp, req);
