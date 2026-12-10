@@ -11,7 +11,10 @@ import {
   collectVaultCutsAtPoint,
 } from '../../src/export/targets/gltf/world/worldSubCuts';
 import { subterraneanIndex } from '../../src/export/targets/gltf/world/worldSubIndex';
-import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
+import {
+  buildWorldChunkArtifact,
+  type WorldChunkArtifact,
+} from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 
@@ -87,9 +90,10 @@ const settlement: WorldCompiledSettlement = {
   ],
 };
 
-const base = compileTestWorld(
-  parseWorldSource(
-    `ashfox 1
+const compileBase = () =>
+  compileTestWorld(
+    parseWorldSource(
+      `ashfox 1
 world subcuts {
   terrain {
     size = 64u; chunk_size = 32u; streaming = true; sea_level = -10;
@@ -97,9 +101,10 @@ world subcuts {
   }
   region plain { at = (0, 0); radius = 44; elevation = 17; landform = continent; climate = temperate; }
 }`,
-    'subcuts.ashfox',
-  ),
-);
+      'subcuts.ashfox',
+    ),
+  );
+const base = compileBase();
 const product: WorldProduct = { ...base, caves: [cave], settlements: [settlement] };
 
 const digestSamples = (world: WorldProduct): string => {
@@ -115,8 +120,7 @@ const digestSamples = (world: WorldProduct): string => {
   return hash.digest('hex');
 };
 
-const digestChunk = (world: WorldProduct, cx: number): string => {
-  const chunk = buildWorldChunkArtifact(world, cx, 0);
+const digestChunk = (chunk: WorldChunkArtifact): string => {
   assert.ok(chunk.subBinBytes);
   return createHash('sha256')
     .update(chunk.glbBytes)
@@ -130,15 +134,32 @@ assert.equal(
   digestSamples(product),
   'b6bd10756b5385b39eaaa4736ada52f745b43d1e38034d05d4b925e78947d7db',
 );
-// Chunk GLBs now declare per-layer physical POM depth; cut sampling above is unchanged.
-assert.equal(
-  digestChunk(product, 0),
-  '55ae91938008046ff129ae7bc45d52a8e11d951c416deef7816617b8f93492d5',
-);
-assert.equal(
-  digestChunk(product, 1),
-  '09e20e55086b6359da84b43ab7878e7c151c02d78f79eed354b051fb2c9421a9',
-);
+// Recompile the world and build neighboring chunks in reverse order to check
+// byte stability with fresh world-owned caches and different traversal order.
+const chunks = [0, 1].map((cx) => buildWorldChunkArtifact(product, cx, 0));
+const repeatedProduct: WorldProduct = {
+  ...compileBase(),
+  caves: [cave],
+  settlements: [settlement],
+};
+const repeatedChunks = [1, 0]
+  .map((cx) => buildWorldChunkArtifact(repeatedProduct, cx, 0))
+  .reverse();
+for (const [i, chunk] of chunks.entries()) {
+  const repeated = repeatedChunks[i]!;
+  assert.equal(Buffer.compare(chunk.glbBytes, repeated.glbBytes), 0, 'GLB bytes');
+  assert.equal(Buffer.compare(chunk.heightBinBytes, repeated.heightBinBytes), 0, 'height bytes');
+  assert.equal(Buffer.compare(chunk.navBinBytes, repeated.navBinBytes), 0, 'nav bytes');
+  assert.ok(chunk.subBinBytes && repeated.subBinBytes);
+  assert.equal(Buffer.compare(chunk.subBinBytes, repeated.subBinBytes), 0, 'subterranean bytes');
+  assert.ok(chunk.metaJson === repeated.metaJson, 'metadata bytes');
+}
+// Grass-side relief now uses the full soil depth (0.02m) in the serialized POM array;
+// cut sampling above is unchanged.
+assert.deepEqual(chunks.map(digestChunk), [
+  'eba2bdf58eb82b3426dee1b435deb9dbba24b25081043d1910802d834fe8cf55',
+  '618925e6dbeed0fbdd69be3f7cb84495b34ad76b0e29e63d80a5991661bb6410',
+]);
 
 const trackReads = <T, K extends keyof T>(value: T, key: K, onRead: () => void): T => {
   const stored = value[key];
