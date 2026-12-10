@@ -113,7 +113,19 @@ export const validateWorldBounds = (
   }
 };
 
-const collectImportAliases = (
+/** Check all world import aliases before any import is bound to a look or structure. */
+export const validateWorldImportAliases = (
+  imports: readonly WorldStructureImport[],
+  file: string,
+): void => {
+  const aliases = new Set<string>();
+  for (const imp of imports) {
+    if (aliases.has(imp.alias)) failWorldImport(file, imp.span, 'unique import alias', imp.alias);
+    aliases.add(imp.alias);
+  }
+};
+
+const collectStructureAliases = (
   imports: readonly WorldStructureImport[],
   file: string,
 ): ReadonlySet<string> => {
@@ -122,7 +134,6 @@ const collectImportAliases = (
     if (!imp.path.startsWith('./') && !imp.path.startsWith('../')) {
       failWorldImport(file, imp.span, 'relative structure source path', imp.path);
     }
-    if (aliases.has(imp.alias)) failWorldImport(file, imp.span, 'unique import alias', imp.alias);
     aliases.add(imp.alias);
   }
   return aliases;
@@ -166,7 +177,7 @@ export const validateStructureImports = (
   boulevards: WorldSourceUnit['boulevards'],
   file: string,
 ): void => {
-  const aliases = collectImportAliases(imports, file);
+  const aliases = collectStructureAliases(imports, file);
   const used = new Set<string>();
   for (const s of settlements) {
     for (const b of s.buildings) {

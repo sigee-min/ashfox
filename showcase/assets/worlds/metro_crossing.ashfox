@@ -56,8 +56,8 @@ world metro_crossing {
     hydrology { rivers = 0; lakes = false; }
   }
 
-  atmosphere {
-    preset = clear_day;
+  look {
+    preset = modern_daylight;
     sun_elevation = 38deg;
     sun_azimuth = 212deg;
     fog_color = #c6d8ea;

@@ -5,16 +5,12 @@ import ts from 'typescript';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import {
-  compileWorld,
-  generateRuntimeSdk,
-  parseWorldSource,
-  type SdkManifestInput,
-} from '../../src';
+import { generateRuntimeSdk, parseWorldSource, type SdkManifestInput } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { createLodController } from '../../../render-core/src/lodController';
 import { registerSharedTextures } from '../../../../library/sdk/three/adapters/v185';
 import { gameWireFixture } from '../support/gamewire';
+import { compileWithStdLook } from '../support/look';
 
 // Every terrain chunk references the same atlas PNGs by URI. The generated web runtime
 // must decode and upload each atlas once, not once per chunk, and keep it alive until
@@ -130,7 +126,7 @@ const run = async (): Promise<void> => {
   const g = globalThis as { self?: unknown };
   if (g.self === undefined) g.self = globalThis;
   const bundle = buildWorldGltfBundle(
-    compileWorld(parseWorldSource(WORLD_SOURCE, 'shared_vale.ashfox')),
+    compileWithStdLook(parseWorldSource(WORLD_SOURCE, 'shared_vale.ashfox')),
   );
   assert.ok(bundle.textures.length >= 3, 'world bundle must ship shared atlas images');
   const files = new Map<string, Uint8Array | string>([

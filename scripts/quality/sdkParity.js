@@ -108,6 +108,7 @@ const loadSpecContract = () => {
   const { WORLD_ATMO_TUNING } = loadTs('library/sdk/spec/atmo.ts');
   const { WORLD_WATER_TUNING } = loadTs('library/sdk/spec/water.ts');
   const { WETNESS_TUNING, WETNESS_UNIFORMS } = loadTs('library/sdk/spec/wetness.ts');
+  const { LOOK_QUALITY_TIERS } = loadTs('library/sdk/spec/look.ts');
   return {
     atmo: keySpec(
       'WORLD_ATMO_TUNING',
@@ -132,6 +133,12 @@ const loadSpecContract = () => {
       source: 'WETNESS_UNIFORMS',
       symbols: Object.values(WETNESS_UNIFORMS),
     },
+    look: keySpec(
+      'LOOK_QUALITY_TIERS',
+      'LookQualitySpec',
+      'library/sdk/spec/look.ts',
+      LOOK_QUALITY_TIERS.balanced,
+    ),
   };
 };
 

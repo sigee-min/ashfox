@@ -1,83 +1,122 @@
 import { round2 } from '@ashfox/internal-contracts';
-import type { WorldAtmospherePreset, WorldAtmosphereSpec } from '../../project/world/contract';
-import { ATMOSPHERE_DEFAULTS } from '../../project/world/parseBlocks';
+import type { LookAnchorStage, ResolvedLook } from '../../../../../library/sdk/spec/look';
+import { WORLD_TIME_STAGES } from '../../../../../library/sdk/spec/worldManifest';
+import type { WorldLookSpec, WorldSourceUnit } from '../../project/world/contract';
+import { failWorld, failWorldImport } from '../../project/world/parseSpec';
+import {
+  WORLD_LOOK_STD_MODULE,
+  resolveImportPath,
+  virtualLibraryLogicalPath,
+} from '../../project/stdlib/resolve';
 import type { WorldTimeStageSpec } from './contract';
+import { readLookDesign, type LookDesignValues } from './lookDesign';
 
 type Rgb = readonly [number, number, number];
 type TimeStage = WorldTimeStageSpec['stage'];
 
-/** Per-preset look: the one table QA shading, manifest atmosphere and runtime time stages read. */
-interface WorldLightPreset {
-  readonly zenithRgb: Rgb;
-  readonly horizonRgb: Rgb;
-  readonly sunHaloRgb: Rgb;
-  readonly sunKeyRgb: Rgb;
-  readonly ambientShadowRgb: Rgb;
-  readonly horizonGlowStrength: number;
-  readonly fogWarmMix: number;
-  /** Runtime ambient light for the anchor time stage. */
-  readonly ambientRgb: Rgb;
-  readonly alpenglow: number;
-  readonly mieHalo: number;
-  /** Diurnal stage the authored atmosphere describes; the other stages are offset from it. */
-  readonly anchorStage: TimeStage;
-}
+/** `golden_hour` -> `GoldenHour`: the std presets design a bare preset id names. */
+const stdLookDesignName = (id: string): string =>
+  id
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
 
-const GOLDEN_KEY_RGB: Rgb = [1.0, 184 / 255, 108 / 255];
+const readAnchorStage = (design: LookDesignValues, fail: (e: string, a: string) => never) => {
+  const stage = design.text('anchor_stage');
+  return (WORLD_TIME_STAGES as readonly string[]).includes(stage)
+    ? (stage as LookAnchorStage)
+    : fail(`anchor_stage in ${WORLD_TIME_STAGES.join(', ')}`, stage);
+};
 
-export const WORLD_LIGHT_PRESETS: Readonly<Record<WorldAtmospherePreset, WorldLightPreset>> = {
-  golden_hour: {
-    zenithRgb: [72, 92, 140],
-    horizonRgb: [255, 194, 128],
-    sunHaloRgb: [255, 214, 148],
-    sunKeyRgb: [GOLDEN_KEY_RGB[0] * 1.08, GOLDEN_KEY_RGB[1] * 1.16, GOLDEN_KEY_RGB[2] * 1.06],
-    ambientShadowRgb: [0.26, 0.35, 0.56],
-    horizonGlowStrength: 0.5,
-    fogWarmMix: 0.16,
-    ambientRgb: [0.82, 0.72, 0.62],
-    alpenglow: 0.85,
-    mieHalo: 0.72,
-    anchorStage: 'golden_hour',
+const designTriple = (design: LookDesignValues, prefix: string): Rgb => [
+  design.num(`${prefix}_r`),
+  design.num(`${prefix}_g`),
+  design.num(`${prefix}_b`),
+];
+
+/** Applies a world's look overrides to an evaluated preset design. */
+const buildResolvedLook = (
+  preset: string,
+  design: LookDesignValues,
+  spec: WorldLookSpec,
+  anchorStage: LookAnchorStage,
+): ResolvedLook => ({
+  preset,
+  sky: {
+    zenithRgb: design.rgb8('zenith'),
+    horizonRgb: design.rgb8('horizon'),
+    haloRgb: design.rgb8('sun_halo'),
+    horizonGlow: design.num('horizon_glow'),
+    alpenglow: design.num('alpenglow'),
+    mieHalo: design.num('mie_halo'),
   },
-  clear_day: {
-    zenithRgb: [72, 128, 202],
-    horizonRgb: [207, 228, 247],
-    sunHaloRgb: [255, 238, 194],
-    sunKeyRgb: [1.04, 1.0, 0.9],
-    ambientShadowRgb: [0.3, 0.42, 0.62],
-    horizonGlowStrength: 0.1,
-    fogWarmMix: 0,
-    ambientRgb: [0.88, 0.91, 0.96],
-    alpenglow: 0.25,
-    mieHalo: 0.3,
-    anchorStage: 'noon',
+  sun: {
+    keyRgb: designTriple(design, 'sun_key'),
+    elevationDeg: spec.sunElevationDeg ?? design.num('sun_elevation'),
+    azimuthDeg: spec.sunAzimuthDeg ?? design.num('sun_azimuth'),
   },
-  overcast: {
-    zenithRgb: [122, 134, 148],
-    horizonRgb: [185, 196, 207],
-    sunHaloRgb: [214, 220, 226],
-    sunKeyRgb: [0.72, 0.74, 0.78],
-    ambientShadowRgb: [0.34, 0.38, 0.46],
-    horizonGlowStrength: 0.08,
-    fogWarmMix: 0,
-    ambientRgb: [0.76, 0.79, 0.84],
-    alpenglow: 0.25,
-    mieHalo: 0.3,
-    anchorStage: 'noon',
+  bounce: {
+    skyRgb: designTriple(design, 'sky_bounce'),
+    groundRgb: design.rgb8('ground_bounce'),
+    ambientRgb: designTriple(design, 'ambient'),
   },
-  twilight: {
-    zenithRgb: [28, 36, 78],
-    horizonRgb: [148, 114, 158],
-    sunHaloRgb: [240, 148, 118],
-    sunKeyRgb: [0.92, 0.62, 0.52],
-    ambientShadowRgb: [0.18, 0.25, 0.48],
-    horizonGlowStrength: 0.34,
-    fogWarmMix: 0.12,
-    ambientRgb: [0.52, 0.48, 0.62],
-    alpenglow: 0.85,
-    mieHalo: 0.6,
-    anchorStage: 'golden_hour',
+  fog: {
+    color: spec.fogColor ?? design.hex('fog_color'),
+    density: spec.fogDensity ?? design.num('fog_density'),
+    warmMix: design.num('fog_warm_mix'),
+    heightFalloff: design.num('fog_height_falloff'),
   },
+  clouds: spec.clouds ?? {
+    altitude: design.num('cloud_altitude'),
+    coverage: design.num('cloud_coverage'),
+  },
+  ...(spec.valleyMist ? { valleyMist: spec.valleyMist } : {}),
+  exposureEv: design.num('exposure_ev'),
+  grade: {
+    warmRgb: design.rgb8('grade_warm'),
+    coolRgb: design.rgb8('grade_cool'),
+    contrast: design.num('grade_contrast'),
+    saturation: design.num('grade_saturation'),
+  },
+  bloom: { threshold: design.num('bloom_threshold'), intensity: design.num('bloom_intensity') },
+  blockLightRgb: design.rgb8('block_light'),
+  nightEmissiveGain: design.num('night_emissive_gain'),
+  anchorStage,
+});
+
+/** Workspace path of the module a world's look preset resolves from (null when unresolvable). */
+const worldLookModulePath = (unit: WorldSourceUnit, entryPath: string): string | null =>
+  unit.look.preset.kind === 'std'
+    ? virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE)
+    : resolveImportPath(entryPath, unit.look.preset.path);
+
+/**
+ * Resolves a world's `ResolvedLook` (and the module it came from): its preset design (a bare id from the std
+ * `std/core/look/presets` module, or an imported `alias.Design`) plus the world's overrides.
+ * Every look reader (time stages, QA shading, the manifest) reads only this object.
+ */
+export const resolveWorldLook = (
+  unit: WorldSourceUnit,
+  entryPath: string,
+  readSource: (path: string) => string | undefined,
+): { readonly look: ResolvedLook; readonly modulePath: string } => {
+  const { look } = unit;
+  const ref = look.preset;
+  const modulePath = worldLookModulePath(unit, entryPath);
+  const specifier = ref.kind === 'std' ? WORLD_LOOK_STD_MODULE : ref.path;
+  const source = modulePath === null ? undefined : readSource(modulePath);
+  if (modulePath === null || source === undefined) {
+    return failWorldImport(entryPath, look.span, 'workspace look module', specifier);
+  }
+  const fail = (expected: string, actual: string): never =>
+    failWorld(entryPath, look.span, expected, actual);
+  const designName = ref.kind === 'std' ? stdLookDesignName(ref.id) : ref.design;
+  const design = readLookDesign(source, modulePath, designName, fail);
+  const preset = ref.kind === 'std' ? ref.id : `${ref.alias}.${ref.design}`;
+  return {
+    look: buildResolvedLook(preset, design, look, readAnchorStage(design, fail)),
+    modulePath,
+  };
 };
 
 const byteHex = (v: number): string =>
@@ -88,25 +127,9 @@ const rgbHex = (rgb: Rgb): string => `#${byteHex(rgb[0])}${byteHex(rgb[1])}${byt
 const wrapDeg = (deg: number): number => round2(((deg % 360) + 360) % 360);
 const roundDensity = (v: number): number => Math.round(v * 1e6) / 1e6;
 
-/** Stage look from a preset table entry and an atmosphere spec: the one stage builder. */
-const presetStage = (stage: TimeStage, atmo: WorldAtmosphereSpec): WorldTimeStageSpec => {
-  const look = WORLD_LIGHT_PRESETS[atmo.preset];
-  return {
-    stage,
-    sunElevationDeg: atmo.sunElevationDeg,
-    sunAzimuthDeg: wrapDeg(atmo.sunAzimuthDeg),
-    skyColor: rgbHex(look.zenithRgb),
-    horizonColor: rgbHex(look.horizonRgb),
-    fogColor: atmo.fogColor,
-    fogDensity: atmo.fogDensity,
-    ambientRgb: look.ambientRgb,
-  };
-};
-
 /**
- * Canonical diurnal cycle. Stages with a preset (noon = clear_day, golden_hour = golden_hour)
- * come from WORLD_LIGHT_PRESETS plus the preset's default atmosphere; only dawn and night,
- * which no preset describes, carry their own values.
+ * Canonical diurnal cycle: each stage's own sun, sky, fog and ambient. A world's look replaces
+ * its anchor stage; the other stages are offset from these by the authored sun and fog.
  */
 const CANONICAL_STAGES: readonly WorldTimeStageSpec[] = [
   {
@@ -119,8 +142,26 @@ const CANONICAL_STAGES: readonly WorldTimeStageSpec[] = [
     fogDensity: 0.0024,
     ambientRgb: [0.68, 0.62, 0.72],
   },
-  presetStage('noon', ATMOSPHERE_DEFAULTS.clear_day),
-  presetStage('golden_hour', ATMOSPHERE_DEFAULTS.golden_hour),
+  {
+    stage: 'noon',
+    sunElevationDeg: 52,
+    sunAzimuthDeg: 210,
+    skyColor: '#4880ca',
+    horizonColor: '#cfe4f7',
+    fogColor: '#cfe4f7',
+    fogDensity: 0.0012,
+    ambientRgb: [0.88, 0.91, 0.96],
+  },
+  {
+    stage: 'golden_hour',
+    sunElevationDeg: 22,
+    sunAzimuthDeg: 235,
+    skyColor: '#485c8c',
+    horizonColor: '#ffc280',
+    fogColor: '#e8c49e',
+    fogDensity: 0.0022,
+    ambientRgb: [0.82, 0.72, 0.62],
+  },
   {
     stage: 'night',
     sunElevationDeg: -14,
@@ -133,8 +174,20 @@ const CANONICAL_STAGES: readonly WorldTimeStageSpec[] = [
   },
 ];
 
+/** The anchor stage a look describes: its sun, sky, fog and ambient. */
+const lookStage = (stage: TimeStage, look: ResolvedLook): WorldTimeStageSpec => ({
+  stage,
+  sunElevationDeg: look.sun.elevationDeg,
+  sunAzimuthDeg: wrapDeg(look.sun.azimuthDeg),
+  skyColor: rgbHex(look.sky.zenithRgb),
+  horizonColor: rgbHex(look.sky.horizonRgb),
+  fogColor: look.fog.color,
+  fogDensity: look.fog.density,
+  ambientRgb: look.bounce.ambientRgb,
+});
+
 /**
- * Urban atmospheric perspective overrides: crisp daytime sky-haze and deep-indigo
+ * Urban non-anchor atmospheric perspective defaults: crisp daytime sky-haze and deep-indigo
  * city-glow night horizon so distant coarse LOD towers soften cleanly into aerial scatter.
  */
 const URBAN_STAGE_OVERRIDES: Readonly<
@@ -165,28 +218,24 @@ const URBAN_STAGE_OVERRIDES: Readonly<
 };
 
 /**
- * Derives the runtime time stages from the authored atmosphere: the preset's anchor stage
- * carries the authored sun, fog and preset look; the other canonical stages keep their
- * elevation and look, rotated by the authored sun azimuth and scaled by the authored fog
- * density relative to the canonical anchor stage.
+ * Derives the runtime time stages from the resolved look: the look's anchor stage carries the
+ * look's sun, fog and sky; the other canonical stages keep their elevation and look, rotated by
+ * the look's sun azimuth and scaled by its fog density relative to the canonical anchor stage.
  */
 export const deriveTimeStages = (
-  atmo: WorldAtmosphereSpec,
+  look: ResolvedLook,
   urban = false,
 ): readonly WorldTimeStageSpec[] => {
-  const anchorStage = WORLD_LIGHT_PRESETS[atmo.preset].anchorStage;
-  const anchor = CANONICAL_STAGES.find((s) => s.stage === anchorStage)!;
-  const azDelta = atmo.sunAzimuthDeg - anchor.sunAzimuthDeg;
-  const fogScale = atmo.fogDensity / anchor.fogDensity;
+  const anchor = CANONICAL_STAGES.find((s) => s.stage === look.anchorStage)!;
+  const azDelta = look.sun.azimuthDeg - anchor.sunAzimuthDeg;
+  const fogScale = look.fog.density / anchor.fogDensity;
   return CANONICAL_STAGES.map((s) => {
-    const base =
-      s.stage === anchorStage
-        ? presetStage(s.stage, atmo)
-        : {
-            ...s,
-            sunAzimuthDeg: wrapDeg(s.sunAzimuthDeg + azDelta),
-            fogDensity: roundDensity(s.fogDensity * fogScale),
-          };
+    if (s.stage === look.anchorStage) return lookStage(s.stage, look);
+    const base = {
+      ...s,
+      sunAzimuthDeg: wrapDeg(s.sunAzimuthDeg + azDelta),
+      fogDensity: roundDensity(s.fogDensity * fogScale),
+    };
     const urbanLook = urban ? URBAN_STAGE_OVERRIDES[s.stage] : undefined;
     if (!urbanLook) return base;
     return {

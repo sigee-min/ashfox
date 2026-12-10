@@ -1,11 +1,11 @@
 import { round2 } from '@ashfox/internal-contracts';
-import type { WorldSourceUnit } from '../../project/world/contract';
+import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import { structureFrameOffset } from '../structure/meta/frame';
 import { computeStructureLighting } from '../structure/mesh/lighting';
 import { describeBlockState } from '../structure/tiles/blocks';
 import type { Vec3 } from '../../model/identity';
 import { climateAt } from './biome';
-import { deriveTimeStages, WORLD_LIGHT_PRESETS } from './atmoLook';
+import { deriveTimeStages } from './atmoLook';
 import type {
   WorldCompiledCave,
   WorldCompiledLandmark,
@@ -253,7 +253,7 @@ const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
  * ground to walk on, the life of its settlements.
  */
 export const compileLivingWorldState = (
-  source: WorldSourceUnit,
+  look: ResolvedLook,
   climates: Uint8Array,
   settlements: readonly WorldCompiledSettlement[],
   pois: readonly WorldCompiledPoi[],
@@ -268,8 +268,8 @@ export const compileLivingWorldState = (
   const subterraneanLights = collectCaveSubterraneanLights(caves);
   const isModernUrban = settlements.some((s) => s.regime === 'modern_urban');
   return {
-    defaultStage: WORLD_LIGHT_PRESETS[source.atmosphere.preset].anchorStage,
-    timeStages: deriveTimeStages(source.atmosphere, isModernUrban),
+    defaultStage: look.anchorStage,
+    timeStages: deriveTimeStages(look, isModernUrban),
     weatherPresets: WEATHER_PRESETS.filter((w) => w.climates.some((c) => present.has(c))),
     nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
     ...collectStructureLighting(settlements, buildingsOf),

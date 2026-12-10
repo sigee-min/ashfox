@@ -16,6 +16,7 @@ import {
 } from '../../src/compiler/world/village/regime';
 import { parseWorldSource } from '../../src/project/world';
 import { makeWorldSource } from './boulevardsrc';
+import { compileWithStdLook } from '../support/look';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -146,7 +147,7 @@ const testCrossSectionStampingVariants = (): void => {
       crossings = [100];
       frontage_setback = 1.0;
     `);
-    const prod = compileWorld(parseWorldSource(src, 'variant.ashfox'));
+    const prod = compileWithStdLook(parseWorldSource(src, 'variant.ashfox'));
     assert.equal(prod.boulevards.length, 1);
     const sec = prod.boulevards[0]!;
     assert.equal(sec.carriageways.length, v.lanes);
@@ -196,7 +197,7 @@ const testMultipleBoulevardsAcrossAxes = (): void => {
   boulevard reversed_ave {
 ${body('(70, 100)', '(70, -40)')}`,
   );
-  const compileOnce = () => compileWorld(parseWorldSource(src, 'multi.ashfox'));
+  const compileOnce = () => compileWithStdLook(parseWorldSource(src, 'multi.ashfox'));
   const prod = compileOnce();
   assert.deepEqual(
     prod.boulevards.map((b) => b.name),
@@ -234,7 +235,7 @@ const testCbdShowcaseWorld = (): void => {
   assert.ok(previewNames.includes('boulevard_day_axis'), 'missing boulevard_day_axis preview');
   assert.ok(previewNames.includes('sidewalk_eye'), 'missing sidewalk_eye preview');
   const { structures, trees } = resolveWorldStructures(unit, logical, readAsset);
-  const prod = compileWorld(unit, { structures, trees, file: logical });
+  const prod = compileWithStdLook(unit, { structures, trees, file: logical });
   assert.equal(prod.boulevards.length, 1);
   const sec = prod.boulevards[0]!;
   assert.ok(sec.length >= 640, `expected >= 640m boulevard, got ${sec.length}`);
@@ -278,7 +279,7 @@ const testCrossing58BothSidesAndAnchorMatch = (): void => {
     sidewalk_width = 5.0;
     crossings = [58];
   `);
-  const prod = compileWorld(parseWorldSource(src, 'crossing58.ashfox'));
+  const prod = compileWithStdLook(parseWorldSource(src, 'crossing58.ashfox'));
   const sec = prod.boulevards[0]!;
   assert.equal(sec.crossings.length, 1);
   const signals = sec.furnitureSlots.filter((s) => s.kind === 'signal');

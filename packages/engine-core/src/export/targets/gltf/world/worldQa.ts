@@ -3,8 +3,7 @@ import {
   type WorldBiomeId,
   type WorldProduct,
 } from '../../../../compiler/world/contract';
-import { WORLD_LIGHT_PRESETS } from '../../../../compiler/world/atmoLook';
-import type { WorldAtmospherePreset } from '../../../../project/world/contract';
+import type { ResolvedLook } from '../../../../../../../library/sdk/spec/look';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
@@ -12,25 +11,26 @@ import { sampleVoxelColumnWater } from './worldColumns';
 import { WATER_BANDS } from './worldSurfaceTable';
 
 const computeWorldSunDir = (product: WorldProduct): readonly [number, number, number] => {
-  const elevDeg = Math.max(1, Math.min(89, product.source.atmosphere.sunElevationDeg));
+  const elevDeg = Math.max(1, Math.min(89, product.look.sun.elevationDeg));
   const el = (elevDeg * Math.PI) / 180;
-  const az = (product.source.atmosphere.sunAzimuthDeg * Math.PI) / 180;
+  const az = (product.look.sun.azimuthDeg * Math.PI) / 180;
   const cosEl = Math.cos(el);
   return [Math.sin(az) * cosEl, Math.sin(el), Math.cos(az) * cosEl];
 };
 
 const computeSurfaceLightRgb = (
-  preset: WorldAtmospherePreset,
+  look: ResolvedLook,
   sunDot: number,
   skylight: number,
 ): readonly [number, number, number] => {
-  const pal = WORLD_LIGHT_PRESETS[preset];
+  const shadow = look.bounce.skyRgb;
+  const key = look.sun.keyRgb;
   const skyFill = 0.5 + skylight * 0.38;
   const keyW = Math.pow(clamp01(sunDot), 0.78) * (0.48 + skylight * 0.44);
   return [
-    pal.ambientShadowRgb[0] * skyFill + pal.sunKeyRgb[0] * keyW,
-    pal.ambientShadowRgb[1] * skyFill + pal.sunKeyRgb[1] * keyW,
-    pal.ambientShadowRgb[2] * skyFill + pal.sunKeyRgb[2] * keyW,
+    shadow[0] * skyFill + key[0] * keyW,
+    shadow[1] * skyFill + key[1] * keyW,
+    shadow[2] * skyFill + key[2] * keyW,
   ];
 };
 
@@ -183,7 +183,7 @@ const shadeTopDownPixel = (
       : [172, 158, 138];
   const rgb: readonly [number, number, number] =
     rMask >= 0.9 ? roadCol : rMask >= 0.38 ? [118, 114, 102] : MAP_BIOME_RGB[biome];
-  const light = computeSurfaceLightRgb(product.source.atmosphere.preset, sunDot, 0.92);
+  const light = computeSurfaceLightRgb(product.look, sunDot, 0.92);
   const contour = Math.abs(h % 10) < 0.8 ? 0.88 : 1;
   return [rgb[0] * light[0] * contour, rgb[1] * light[1] * contour, rgb[2] * light[2] * contour];
 };

@@ -17,7 +17,7 @@ const runTests = async (): Promise<void> => {
       `ashfox 1
 world mist_sky {
   terrain { size = 64u; chunk_size = 64u; seed = 5; }
-  atmosphere { preset = golden_hour; valley_mist { altitude = 18; density = 0.35; } }
+  look { preset = golden_hour; valley_mist { altitude = 18; density = 0.35; } }
   region peak { landform = continent; at = (0, 0); radius = 32; elevation = 18; climate = temperate; }
 }`,
       'utf8',

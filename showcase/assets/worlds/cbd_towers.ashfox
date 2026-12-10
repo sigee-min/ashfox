@@ -32,8 +32,8 @@ world cbd_towers {
     hydrology { rivers = 0; lakes = false; }
   }
 
-  atmosphere {
-    preset = clear_day;
+  look {
+    preset = modern_daylight;
     sun_elevation = 42deg;
     sun_azimuth = 210deg;
   }

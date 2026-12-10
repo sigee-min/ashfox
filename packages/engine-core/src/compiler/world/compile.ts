@@ -387,11 +387,6 @@ const compileTerrainLayout = (
   };
 };
 
-const defaultWorldCompileInputs = (source: WorldSourceUnit): WorldCompileInputs => ({
-  structures: new Map(),
-  file: `${source.id}.ashfox`,
-});
-
 const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs) => {
   assertWorldTreeImports(source, inputs.trees ?? {}, inputs.file);
   assertWorldNaturalImports(source, inputs.naturalProps ?? {}, inputs.file);
@@ -410,14 +405,14 @@ const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs)
 };
 
 const compileWorldLivingState = (
-  source: WorldSourceUnit,
+  look: WorldCompileInputs['look'],
   macro: ReturnType<typeof generateMacroTerrain>,
   compiled: ReturnType<typeof compileTerrainLayout>,
   play: ReturnType<typeof compileWorldPlayLayer>,
   structures: Record<string, WorldStructureRef> | undefined,
 ) =>
   compileLivingWorldState(
-    source,
+    look,
     macro.climates,
     compiled.settlements,
     compiled.feat.pois,
@@ -433,10 +428,7 @@ const compileWorldLivingState = (
   );
 
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
-export const compileWorld = (
-  source: WorldSourceUnit,
-  inputs: WorldCompileInputs = defaultWorldCompileInputs(source),
-): WorldProduct => {
+export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs): WorldProduct => {
   const { macro, compiled } = compileGroundLayer(source, inputs);
   const play = compileWorldPlayLayer(
     source,
@@ -454,6 +446,7 @@ export const compileWorld = (
     kind: 'world',
     id: source.id,
     source,
+    look: inputs.look,
     ...catalogs,
     ...compileWorldFloraFields(inputs.floraSprites),
     heightfield: play.heightfield,
@@ -473,7 +466,7 @@ export const compileWorld = (
     zones: play.zones,
     civilBlocks: compiled.civil.civilBlocks,
     z3Civil: compiled.civil.z3Civil,
-    worldState: compileWorldLivingState(source, macro, compiled, play, structures),
+    worldState: compileWorldLivingState(inputs.look, macro, compiled, play, structures),
     navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,
   };

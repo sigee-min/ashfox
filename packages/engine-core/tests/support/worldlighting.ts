@@ -11,7 +11,6 @@ import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
 import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
-import { compileWorld } from '../../src/compiler/world';
 import { isTreeAsset } from '../../src/compiler/world/treeCatalog';
 import type { WorldPlacementFacing, WorldProduct } from '../../src/compiler/world/contract';
 import { alignPlacementCenter, placementWorldPoint } from '../../src/compiler/world/footprint';
@@ -32,6 +31,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
+import { compileWithStdLook } from './look';
 
 const root = resolve(__dirname, '../../../..');
 const readSource = (file: string): string | undefined => {
@@ -298,7 +298,7 @@ const testSkyAccessPreservesShader = (skyFirst: boolean): void => {
   }
 };
 
-const testPoiLights = (source: ReturnType<typeof parseWorldSource>): void => {
+const testPoiLights = (look: WorldProduct['look']): void => {
   const emitting = ['wall_lantern', 'siege_brazier', 'torch', 'fireplace', 'watch_beacon'];
   const decorative = ['war_banner', 'goblin_war_totem', 'town_signpost', 'alarm_bell'];
   const pois = [...emitting, ...decorative].map((asset) => ({
@@ -308,7 +308,7 @@ const testPoiLights = (source: ReturnType<typeof parseWorldSource>): void => {
     facingDeg: 0,
     scale: 1,
   }));
-  const state = compileLivingWorldState(source, new Uint8Array([0]), [], pois, []);
+  const state = compileLivingWorldState(look, new Uint8Array([0]), [], pois, []);
   assert.deepEqual(
     state.nightLights.map((light) => light.id),
     emitting.map((asset) => `light_poi_${asset}`),
@@ -352,7 +352,7 @@ export const assertShowcaseWorldLighting = async (id: string): Promise<void> => 
   const file = `showcase/assets/worlds/${id}.ashfox`;
   const source = parseWorldSource(readSource(file)!, file);
   const { structures, trees, naturalProps } = resolveWorldStructures(source, file, readSource);
-  const product = compileWorld(source, { structures, trees, naturalProps, file });
+  const product = compileWithStdLook(source, { structures, trees, naturalProps, file });
   // Chunk budgets are asserted with the imported tree catalog stamped (#344 regression).
   assert.ok(Object.keys(product.trees ?? {}).length > 0, `${id} compiles its tree species`);
   assert.ok(
@@ -360,7 +360,7 @@ export const assertShowcaseWorldLighting = async (id: string): Promise<void> => 
     `${id} stamps catalog trees`,
   );
   if (id === 'thornhold_basin') {
-    testPoiLights(source);
+    testPoiLights(product.look);
     testExpandedAtlasLayers(product);
     testPlacementAlignment(product);
     testCompiledLights(product);

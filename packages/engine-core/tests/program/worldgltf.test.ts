@@ -29,7 +29,7 @@ ${NATURAL_PROP_IMPORTS}
     erosion { hydraulic = 0.7; thermal = 0.45; }
     hydrology { rivers = 4; lakes = true; }
   }
-  atmosphere {
+  look {
     preset = golden_hour;
     sun_elevation = 12deg;
     sun_azimuth = 235deg;
@@ -133,7 +133,7 @@ world shattered_realms {
     erosion { hydraulic = 0.55; thermal = 0.35; }
     hydrology { rivers = 5; lakes = true; }
   }
-  atmosphere { preset = clear_day; }
+  look { preset = sunlit_voxel; }
   region sun_continent { landform = continent; at = (-125, -105); radius = 125; elevation = 88; climate = temperate; blend = 36; }
   region palm_atoll { landform = archipelago; at = (115, -90); radius = 110; elevation = 52; climate = tropical; blend = 30; }
   region ember_caldera { landform = caldera; at = (110, 118); radius = 95; elevation = 108; climate = volcanic; blend = 28; }

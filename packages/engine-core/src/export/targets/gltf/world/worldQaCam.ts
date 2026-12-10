@@ -135,7 +135,7 @@ const selectHeroFocalTarget = (product: WorldProduct): readonly [number, number,
 const readAnchorSunAzimuthRad = (product: WorldProduct): number => {
   const stages = product.worldState.timeStages;
   const anchor = stages.find((s) => s.stage === product.worldState.defaultStage) ?? stages[0];
-  const azDeg = anchor?.sunAzimuthDeg ?? product.source.atmosphere.sunAzimuthDeg;
+  const azDeg = anchor?.sunAzimuthDeg ?? product.look.sun.azimuthDeg;
   return (azDeg * Math.PI) / 180;
 };
 

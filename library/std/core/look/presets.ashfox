@@ -1,0 +1,195 @@
+ashfox 1
+// Std look presets: the single authority for what a world looks like (sky, sun, bounce, fog,
+// clouds, exposure, grade, bloom, block light and anchor stage). A world picks one with
+// `look { preset = <id>; }`; the bare id `golden_hour` selects design GoldenHour.
+module presets {
+  // Default look: high-contrast warm noon sun over a cool sky bounce.
+  export design SunlitVoxel {
+    zenith: color = #3f78c8;
+    horizon: color = #cfe4f7;
+    sun_halo: color = #fff0c8;
+    horizon_glow: ratio = 0.12;
+    alpenglow: ratio = 0.25;
+    mie_halo: ratio = 0.34;
+    sun_key_r: ratio = 1.12;
+    sun_key_g: ratio = 1.02;
+    sun_key_b: ratio = 0.86;
+    sun_elevation: degree = 48deg;
+    sun_azimuth: degree = 210deg;
+    sky_bounce_r: ratio = 0.28;
+    sky_bounce_g: ratio = 0.4;
+    sky_bounce_b: ratio = 0.64;
+    ground_bounce: color = #7a8a52;
+    ambient_r: ratio = 0.86;
+    ambient_g: ratio = 0.9;
+    ambient_b: ratio = 0.98;
+    fog_color: color = #cfe4f7;
+    fog_density: ratio = 0.0012;
+    fog_warm_mix: ratio = 0.02;
+    fog_height_falloff: ratio = 0.01;
+    cloud_altitude: integer = 220;
+    cloud_coverage: ratio = 0.32;
+    exposure_ev: ratio = 0;
+    grade_warm: color = #ffe2b8;
+    grade_cool: color = #a8c4ec;
+    grade_contrast: ratio = 1.1;
+    grade_saturation: ratio = 1.1;
+    bloom_threshold: ratio = 0.88;
+    bloom_intensity: ratio = 0.25;
+    block_light: color = #ffc27a;
+    night_emissive_gain: ratio = 1;
+    anchor_stage: string = "noon";
+  }
+
+  // Low warm sun with long shadows; the key is the golden #ffb86c lifted per channel.
+  export design GoldenHour {
+    zenith: color = #485c8c;
+    horizon: color = #ffc280;
+    sun_halo: color = #ffd694;
+    horizon_glow: ratio = 0.5;
+    alpenglow: ratio = 0.85;
+    mie_halo: ratio = 0.72;
+    sun_key_r: ratio = 1.08;
+    sun_key_g: ratio = 184 / 255 * 1.16;
+    sun_key_b: ratio = 108 / 255 * 1.06;
+    sun_elevation: degree = 22deg;
+    sun_azimuth: degree = 235deg;
+    sky_bounce_r: ratio = 0.26;
+    sky_bounce_g: ratio = 0.35;
+    sky_bounce_b: ratio = 0.56;
+    ground_bounce: color = #8a6f4f;
+    ambient_r: ratio = 0.82;
+    ambient_g: ratio = 0.72;
+    ambient_b: ratio = 0.62;
+    fog_color: color = #e8c49e;
+    fog_density: ratio = 0.0022;
+    fog_warm_mix: ratio = 0.16;
+    fog_height_falloff: ratio = 0.012;
+    cloud_altitude: integer = 220;
+    cloud_coverage: ratio = 0.4;
+    exposure_ev: ratio = 0;
+    grade_warm: color = #ffd9a8;
+    grade_cool: color = #9fb4d8;
+    grade_contrast: ratio = 1.05;
+    grade_saturation: ratio = 1.08;
+    bloom_threshold: ratio = 0.82;
+    bloom_intensity: ratio = 0.35;
+    block_light: color = #ffb46a;
+    night_emissive_gain: ratio = 1;
+    anchor_stage: string = "golden_hour";
+  }
+
+  // Crisp neutral urban daylight: clean glass and concrete under a high sun.
+  export design ModernDaylight {
+    zenith: color = #4c84cc;
+    horizon: color = #c4daf0;
+    sun_halo: color = #fff4dc;
+    horizon_glow: ratio = 0.08;
+    alpenglow: ratio = 0.2;
+    mie_halo: ratio = 0.3;
+    sun_key_r: ratio = 1.04;
+    sun_key_g: ratio = 1;
+    sun_key_b: ratio = 0.94;
+    sun_elevation: degree = 44deg;
+    sun_azimuth: degree = 210deg;
+    sky_bounce_r: ratio = 0.32;
+    sky_bounce_g: ratio = 0.4;
+    sky_bounce_b: ratio = 0.56;
+    ground_bounce: color = #8c8c88;
+    ambient_r: ratio = 0.88;
+    ambient_g: ratio = 0.91;
+    ambient_b: ratio = 0.96;
+    fog_color: color = #c6d8ea;
+    fog_density: ratio = 0.0013;
+    fog_warm_mix: ratio = 0;
+    fog_height_falloff: ratio = 0.008;
+    cloud_altitude: integer = 220;
+    cloud_coverage: ratio = 0.28;
+    exposure_ev: ratio = 0;
+    grade_warm: color = #fff0dc;
+    grade_cool: color = #b4c8e4;
+    grade_contrast: ratio = 1.04;
+    grade_saturation: ratio = 1;
+    bloom_threshold: ratio = 0.9;
+    bloom_intensity: ratio = 0.2;
+    block_light: color = #ffe0b0;
+    night_emissive_gain: ratio = 1.2;
+    anchor_stage: string = "noon";
+  }
+
+  // Cool moonlight with warm lantern block light carrying the scene.
+  export design MoonlitLantern {
+    zenith: color = #12182b;
+    horizon: color = #243052;
+    sun_halo: color = #c8d4ff;
+    horizon_glow: ratio = 0.06;
+    alpenglow: ratio = 0.1;
+    mie_halo: ratio = 0.2;
+    sun_key_r: ratio = 0.42;
+    sun_key_g: ratio = 0.5;
+    sun_key_b: ratio = 0.72;
+    sun_elevation: degree = -14deg;
+    sun_azimuth: degree = 315deg;
+    sky_bounce_r: ratio = 0.16;
+    sky_bounce_g: ratio = 0.22;
+    sky_bounce_b: ratio = 0.42;
+    ground_bounce: color = #2a2e3a;
+    ambient_r: ratio = 0.24;
+    ambient_g: ratio = 0.3;
+    ambient_b: ratio = 0.46;
+    fog_color: color = #1d2642;
+    fog_density: ratio = 0.0028;
+    fog_warm_mix: ratio = 0;
+    fog_height_falloff: ratio = 0.014;
+    cloud_altitude: integer = 230;
+    cloud_coverage: ratio = 0.36;
+    exposure_ev: ratio = 0.6;
+    grade_warm: color = #ffb870;
+    grade_cool: color = #6c80c0;
+    grade_contrast: ratio = 1.08;
+    grade_saturation: ratio = 0.92;
+    bloom_threshold: ratio = 0.7;
+    bloom_intensity: ratio = 0.5;
+    block_light: color = #ffa850;
+    night_emissive_gain: ratio = 1.6;
+    anchor_stage: string = "night";
+  }
+
+  // Heavy diffuse overcast: flat soft key, dense cool haze and low cloud deck.
+  export design OvercastMoody {
+    zenith: color = #7a8694;
+    horizon: color = #b9c4cf;
+    sun_halo: color = #d6dce2;
+    horizon_glow: ratio = 0.08;
+    alpenglow: ratio = 0.25;
+    mie_halo: ratio = 0.3;
+    sun_key_r: ratio = 0.72;
+    sun_key_g: ratio = 0.74;
+    sun_key_b: ratio = 0.78;
+    sun_elevation: degree = 38deg;
+    sun_azimuth: degree = 185deg;
+    sky_bounce_r: ratio = 0.34;
+    sky_bounce_g: ratio = 0.38;
+    sky_bounce_b: ratio = 0.46;
+    ground_bounce: color = #5e6658;
+    ambient_r: ratio = 0.76;
+    ambient_g: ratio = 0.79;
+    ambient_b: ratio = 0.84;
+    fog_color: color = #b9c4cf;
+    fog_density: ratio = 0.0035;
+    fog_warm_mix: ratio = 0;
+    fog_height_falloff: ratio = 0.018;
+    cloud_altitude: integer = 180;
+    cloud_coverage: ratio = 0.82;
+    exposure_ev: ratio = 0.2;
+    grade_warm: color = #e8dcc8;
+    grade_cool: color = #9aa8b8;
+    grade_contrast: ratio = 0.96;
+    grade_saturation: ratio = 0.86;
+    bloom_threshold: ratio = 0.95;
+    bloom_intensity: ratio = 0.12;
+    block_light: color = #ffc890;
+    night_emissive_gain: ratio = 1.1;
+    anchor_stage: string = "noon";
+  }
+}

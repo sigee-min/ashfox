@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { compileWorld } from '../../src/compiler/world';
 import { TREE_SPECIES_IDS, TREE_SPECIES_META } from '../../src/compiler/world/treeCatalog';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
 import { compileTestWorld, testWorldTrees } from '../support/world';
+import { compileWithStdLook } from '../support/look';
 
 /*
  * A world tree rule that no imported `role = tree` species can stamp is a compile-time
@@ -96,10 +96,13 @@ expectImportFailure(
 // Direct compiles without a tree catalog fail the same way.
 assert.throws(
   () =>
-    compileWorld(parseWorldSource(treeWorld(['scots_pine'], SCATTER('scots_pine')), 'g.ashfox'), {
-      structures: new Map(),
-      file: 'g.ashfox',
-    }),
+    compileWithStdLook(
+      parseWorldSource(treeWorld(['scots_pine'], SCATTER('scots_pine')), 'g.ashfox'),
+      {
+        structures: new Map(),
+        file: 'g.ashfox',
+      },
+    ),
   (err: unknown) => err instanceof WorldInputError && err.message.includes('scots_pine'),
 );
 

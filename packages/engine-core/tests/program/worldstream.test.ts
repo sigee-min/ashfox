@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWorld } from '../../src/compiler/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { worldLod0ColumnGrid } from '../../src/export/targets/gltf/world/worldColumns';
 import { decodePrimitive, parseGlb } from './blockglb';
+import { compileWithStdLook } from '../support/look';
 
 // Streaming contracts of world exports: horizon meshed per chunk footprint (#R6-18), manifest chunk LOD
 // distances (#R6-19) and the `.height.bin` rendered column-top format (#R6-20).
@@ -30,7 +30,7 @@ world stream_vale {
   }
 }`;
 
-const product = compileWorld(parseWorldSource(SOURCE, 'stream.ashfox'));
+const product = compileWithStdLook(parseWorldSource(SOURCE, 'stream.ashfox'));
 const bundle = buildWorldGltfBundle(product);
 const manifest = JSON.parse(bundle.manifestJson) as {
   size: number;

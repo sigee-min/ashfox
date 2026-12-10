@@ -1,0 +1,187 @@
+import type { LookRgb8 } from '../../../../../library/sdk/spec/look';
+import type {
+  AshfoxExpr,
+  AshfoxNumberExpr,
+  AshfoxUnit,
+} from '../../project/program/syntax/blockAst';
+import { decodeUnitNumber } from '../../project/program/syntax/blockLowering';
+import { parseAshfoxTokens } from '../../project/program/syntax/blockParser';
+import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
+import { lexProgramSource } from '../../project/program/syntax/lex';
+import { failWorld } from '../../project/world/parseSpec';
+
+type NumericLookKind = 'ratio' | 'degree' | 'altitude' | 'density' | 'coverage';
+type LookFieldKind = 'color' | 'text' | NumericLookKind;
+type LiteralKind = 'color' | 'number' | 'text';
+
+/** Closed field set of a look design: every std preset and imported user look declares exactly these. */
+const LOOK_DESIGN_FIELDS: Readonly<Record<string, LookFieldKind>> = {
+  zenith: 'color',
+  horizon: 'color',
+  sun_halo: 'color',
+  horizon_glow: 'ratio',
+  alpenglow: 'ratio',
+  mie_halo: 'ratio',
+  sun_key_r: 'ratio',
+  sun_key_g: 'ratio',
+  sun_key_b: 'ratio',
+  sun_elevation: 'degree',
+  sun_azimuth: 'degree',
+  sky_bounce_r: 'ratio',
+  sky_bounce_g: 'ratio',
+  sky_bounce_b: 'ratio',
+  ground_bounce: 'color',
+  ambient_r: 'ratio',
+  ambient_g: 'ratio',
+  ambient_b: 'ratio',
+  fog_color: 'color',
+  fog_density: 'density',
+  fog_warm_mix: 'ratio',
+  fog_height_falloff: 'ratio',
+  cloud_altitude: 'altitude',
+  cloud_coverage: 'coverage',
+  exposure_ev: 'ratio',
+  grade_warm: 'color',
+  grade_cool: 'color',
+  grade_contrast: 'ratio',
+  grade_saturation: 'ratio',
+  bloom_threshold: 'ratio',
+  bloom_intensity: 'ratio',
+  block_light: 'color',
+  night_emissive_gain: 'ratio',
+  anchor_stage: 'text',
+};
+
+/** Typed accessors over one evaluated look design. */
+export interface LookDesignValues {
+  readonly hex: (name: string) => string;
+  readonly rgb8: (name: string) => LookRgb8;
+  readonly num: (name: string) => number;
+  readonly text: (name: string) => string;
+}
+
+/** Reports a look design that cannot resolve: what was expected and what was found. */
+type LookDesignFail = (expected: string, actual: string) => never;
+
+const fieldKind = (expr: AshfoxExpr): LiteralKind | null => {
+  if (expr.kind === 'color') return 'color';
+  if (expr.kind === 'number') return 'number';
+  if (expr.kind === 'string') return 'text';
+  return null;
+};
+
+const exprNumber = (expr: AshfoxExpr): number => {
+  if (expr.kind !== 'number') return Number.NaN;
+  const decoded = decodeUnitNumber(expr, 'any');
+  return decoded.ok ? decoded.value : Number.NaN;
+};
+
+const exprText = (expr: AshfoxExpr): string => {
+  if (expr.kind === 'color') return expr.value.toLowerCase();
+  return expr.kind === 'string' ? expr.value : '';
+};
+
+const hexRgb8 = (hex: string): LookRgb8 => [
+  Number.parseInt(hex.slice(1, 3), 16),
+  Number.parseInt(hex.slice(3, 5), 16),
+  Number.parseInt(hex.slice(5, 7), 16),
+];
+
+// Design arithmetic can yield a plain dimensionless value even in a ratio field.
+const RATIO_UNITS: readonly AshfoxUnit[] = ['plain', 'ratio'];
+const LOOK_NUMERIC_UNITS: Readonly<Record<NumericLookKind, readonly AshfoxUnit[]>> = {
+  ratio: RATIO_UNITS,
+  degree: ['plain', 'degree'],
+  altitude: ['plain', 'unit', 'block'],
+  density: RATIO_UNITS,
+  coverage: RATIO_UNITS,
+};
+
+const checkNumericField = (
+  expr: AshfoxNumberExpr,
+  kind: NumericLookKind,
+  label: string,
+  file: string,
+): void => {
+  const units = LOOK_NUMERIC_UNITS[kind];
+  if (!units.includes(expr.unit)) {
+    failWorld(file, expr.span, `${label} unit in ${units.join(', ')}`, expr.unit);
+  }
+  const value = exprNumber(expr);
+  if (!Number.isFinite(value)) failWorld(file, expr.span, `${label} finite number`, String(value));
+  if (kind === 'density' && value < 0) {
+    failWorld(file, expr.span, `${label} >= 0`, String(value));
+  }
+  if (kind === 'coverage' && (value < 0 || value > 1)) {
+    failWorld(file, expr.span, `${label} in [0, 1]`, String(value));
+  }
+};
+
+const checkLookField = (name: string, expr: AshfoxExpr, designName: string, file: string): void => {
+  const kind = LOOK_DESIGN_FIELDS[name];
+  if (!Object.hasOwn(LOOK_DESIGN_FIELDS, name)) {
+    failWorld(
+      file,
+      expr.span,
+      `look design field (${Object.keys(LOOK_DESIGN_FIELDS).join(', ')})`,
+      name,
+    );
+  }
+  const label = `${designName}.${name}`;
+  if (kind === 'color' || kind === 'text') {
+    if (fieldKind(expr) !== kind)
+      failWorld(file, expr.span, `${label} as a literal ${kind}`, expr.kind);
+    return;
+  }
+  if (expr.kind !== 'number') {
+    return failWorld(file, expr.span, `${label} as a numeric value`, expr.kind);
+  }
+  checkNumericField(expr, kind, label, file);
+};
+
+const checkLookFields = (
+  fields: ReadonlyMap<string, AshfoxExpr>,
+  designName: string,
+  file: string,
+  fail: LookDesignFail,
+): void => {
+  for (const [name, expr] of fields) checkLookField(name, expr, designName, file);
+  for (const name of Object.keys(LOOK_DESIGN_FIELDS)) {
+    if (!fields.has(name)) fail(`${designName}.${name}`, 'missing');
+  }
+};
+
+const moduleDesigns = (source: string, modulePath: string, fail: LookDesignFail) => {
+  const parsed = parseAshfoxTokens(lexProgramSource(source).tokens, source, modulePath);
+  const diagnostic = parsed.diagnostics[0];
+  if (diagnostic) {
+    return failWorld(modulePath, diagnostic.span, 'valid look module source', diagnostic.message);
+  }
+  const top = parsed.file?.top;
+  if (!top || top.kind !== 'module') return fail(`look module ${modulePath}`, 'not a module');
+  return extractExportedDesignData(top.block.statements).designs;
+};
+
+/** Evaluates exported design `designName` of a look module and checks its closed field set. */
+export const readLookDesign = (
+  source: string,
+  modulePath: string,
+  designName: string,
+  fail: LookDesignFail,
+): LookDesignValues => {
+  const designs = moduleDesigns(source, modulePath, fail);
+  const fields = designs.get(designName);
+  if (!fields) return fail(`exported look design in ${modulePath}`, designName);
+  checkLookFields(fields, designName, modulePath, fail);
+  const field = (name: string, kind: LiteralKind): AshfoxExpr => {
+    const expr = fields.get(name);
+    if (!expr || fieldKind(expr) !== kind) throw new Error(`Unknown look ${kind} field ${name}`);
+    return expr;
+  };
+  return {
+    hex: (name) => exprText(field(name, 'color')),
+    rgb8: (name) => hexRgb8(exprText(field(name, 'color'))),
+    num: (name) => exprNumber(field(name, 'number')),
+    text: (name) => exprText(field(name, 'text')),
+  };
+};

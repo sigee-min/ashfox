@@ -238,12 +238,12 @@ world alpine_probe {
 };
 
 const testGoldenHourWarmLighting = (): void => {
-  const mkWorld = (preset: 'golden_hour' | 'overcast') => {
+  const mkWorld = (preset: 'golden_hour' | 'overcast_moody') => {
     const unit = parseWorldSource(
       `ashfox 1
 world light_probe {
   terrain { size = 128u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
-  atmosphere { preset = ${preset}; sun_elevation = 16deg; sun_azimuth = 225deg; }
+  look { preset = ${preset}; sun_elevation = 16deg; sun_azimuth = 225deg; }
   region hill { landform = continent; at = (0, 0); radius = 54; elevation = 42; climate = temperate; }
 }`,
       `light_${preset}.ashfox`,
@@ -252,7 +252,7 @@ world light_probe {
   };
 
   const golden = mkWorld('golden_hour');
-  const overcast = mkWorld('overcast');
+  const overcast = mkWorld('overcast_moody');
   const goldenStage = golden.worldState.timeStages.find(
     (s) => s.stage === golden.worldState.defaultStage,
   )!;

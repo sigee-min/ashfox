@@ -1,0 +1,168 @@
+/**
+ * Canonical engine-agnostic look contract (Layer 1 spec SSOT).
+ *
+ * Two authorities, never duplicated:
+ * - Look presets (what a scene looks like) are authored once as `.ashfox`
+ *   designs in `library/std/core/look/presets.ashfox`; `LOOK_PRESET_IDS`
+ *   names the shipped std presets and `ResolvedLook` is the compiled result of
+ *   a preset plus a source's overrides.
+ * - Quality tiers (how much a runtime spends) live only in
+ *   `LOOK_QUALITY_TIERS`; any value that differs between tiers lives here.
+ *
+ * Module has zero imports so Node and every SDK generator load it as-is.
+ */
+
+/** Shipped `std/core/look/presets` design ids; a bare `look { preset = <id>; }` resolves here. */
+export const LOOK_PRESET_IDS = [
+  'sunlit_voxel',
+  'golden_hour',
+  'modern_daylight',
+  'moonlit_lantern',
+  'overcast_moody',
+] as const;
+export type LookPresetId = (typeof LOOK_PRESET_IDS)[number];
+
+/** Preset a source gets when it declares no `look` block. */
+export const DEFAULT_LOOK_PRESET: LookPresetId = 'sunlit_voxel';
+
+export type LookQualityTier = 'ultra' | 'high' | 'balanced' | 'mobile';
+
+/** Per-tier runtime budget every engine SDK picks from. */
+export interface LookQualitySpec {
+  readonly csmCascades: 1 | 2 | 3 | 4;
+  readonly csmMapSize: 1024 | 2048;
+  readonly csmMaxFar: number;
+  readonly shadowFilter: 'pcf' | 'pcss';
+  /** Parallax occlusion steps; 0 = off. */
+  readonly pomSteps: number;
+  readonly cloudLayers: 1 | 2 | 3;
+  /** GTAO render scale; 0 = off (baked AO only). */
+  readonly gtaoScale: 0 | 0.5 | 0.25;
+  readonly bloomMips: number;
+  readonly msaaSamples: 0 | 2 | 4;
+  readonly alphaToCoverage: boolean;
+  readonly maxPointLights: number;
+  readonly shadowedPointLights: 0 | 1 | 2;
+  readonly renderScale: number;
+}
+
+/** Quality tier table; `balanced` matches the shipped single-tier CSM budget. */
+export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpec>> = Object.freeze(
+  {
+    ultra: Object.freeze({
+      csmCascades: 4,
+      csmMapSize: 2048,
+      csmMaxFar: 220,
+      shadowFilter: 'pcss',
+      pomSteps: 16,
+      cloudLayers: 3,
+      gtaoScale: 0.5,
+      bloomMips: 5,
+      msaaSamples: 4,
+      alphaToCoverage: true,
+      maxPointLights: 32,
+      shadowedPointLights: 2,
+      renderScale: 1,
+    }),
+    high: Object.freeze({
+      csmCascades: 3,
+      csmMapSize: 2048,
+      csmMaxFar: 180,
+      shadowFilter: 'pcss',
+      pomSteps: 8,
+      cloudLayers: 2,
+      gtaoScale: 0.5,
+      bloomMips: 4,
+      msaaSamples: 4,
+      alphaToCoverage: true,
+      maxPointLights: 24,
+      shadowedPointLights: 2,
+      renderScale: 1,
+    }),
+    balanced: Object.freeze({
+      csmCascades: 2,
+      csmMapSize: 1024,
+      csmMaxFar: 145,
+      shadowFilter: 'pcf',
+      pomSteps: 4,
+      cloudLayers: 2,
+      gtaoScale: 0.25,
+      bloomMips: 3,
+      msaaSamples: 2,
+      alphaToCoverage: true,
+      maxPointLights: 16,
+      shadowedPointLights: 1,
+      renderScale: 1,
+    }),
+    mobile: Object.freeze({
+      csmCascades: 1,
+      csmMapSize: 1024,
+      csmMaxFar: 96,
+      shadowFilter: 'pcf',
+      pomSteps: 0,
+      cloudLayers: 1,
+      gtaoScale: 0,
+      bloomMips: 2,
+      msaaSamples: 0,
+      alphaToCoverage: false,
+      maxPointLights: 8,
+      shadowedPointLights: 0,
+      renderScale: 0.75,
+    }),
+  },
+);
+
+/** Linear RGB multiplier triple. */
+export type LookRgb = readonly [number, number, number];
+/** sRGB byte triple (0..255). */
+export type LookRgb8 = readonly [number, number, number];
+
+/** Diurnal stage a look describes; the other stages are derived from it. */
+export type LookAnchorStage = 'dawn' | 'noon' | 'golden_hour' | 'night';
+
+/** A preset design resolved with a source's overrides: the one object every look reader reads. */
+export interface ResolvedLook {
+  /** Std preset id, or `<alias>.<Design>` for an imported user design. */
+  readonly preset: string;
+  readonly sky: {
+    readonly zenithRgb: LookRgb8;
+    readonly horizonRgb: LookRgb8;
+    readonly haloRgb: LookRgb8;
+    readonly horizonGlow: number;
+    readonly alpenglow: number;
+    readonly mieHalo: number;
+  };
+  readonly sun: {
+    /** Key light colour times intensity. */
+    readonly keyRgb: LookRgb;
+    readonly elevationDeg: number;
+    readonly azimuthDeg: number;
+  };
+  readonly bounce: {
+    /** Cool sky fill in shadow. */
+    readonly skyRgb: LookRgb;
+    readonly groundRgb: LookRgb8;
+    /** Runtime ambient light of the anchor stage. */
+    readonly ambientRgb: LookRgb;
+  };
+  readonly fog: {
+    readonly color: string;
+    readonly density: number;
+    readonly warmMix: number;
+    readonly heightFalloff: number;
+  };
+  readonly clouds: { readonly altitude: number; readonly coverage: number };
+  /** Optional low valley mist band; only sources declare it. */
+  readonly valleyMist?: { readonly altitude: number; readonly density: number };
+  readonly exposureEv: number;
+  readonly grade: {
+    readonly warmRgb: LookRgb8;
+    readonly coolRgb: LookRgb8;
+    readonly contrast: number;
+    readonly saturation: number;
+  };
+  readonly bloom: { readonly threshold: number; readonly intensity: number };
+  readonly blockLightRgb: LookRgb8;
+  readonly nightEmissiveGain: number;
+  readonly anchorStage: LookAnchorStage;
+}

@@ -3,11 +3,11 @@ import {
   DEFAULT_ASHFOX_SETTINGS,
   buildTerrainPbrAtlas,
   buildWorldGltfBundle,
-  compileWorld,
   parseWorldSource,
 } from '../../src';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
+import { compileWithStdLook } from '../support/look';
 
 const WORLD_SRC = `ashfox 1
 world settings_probe {
@@ -16,7 +16,7 @@ world settings_probe {
 }
 `;
 
-const product = compileWorld(parseWorldSource(WORLD_SRC, 'settings_probe.ashfox'));
+const product = compileWithStdLook(parseWorldSource(WORLD_SRC, 'settings_probe.ashfox'));
 
 // 1. Default ground tiles stay world-aligned cleanly (single canonical UV orientation).
 const baseMesh = buildVoxelRegionMesh(product, -32, -32, 64, 1);

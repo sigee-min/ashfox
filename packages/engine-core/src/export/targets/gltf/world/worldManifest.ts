@@ -18,6 +18,7 @@ export {
   type WorldHeightBinFormat,
   type WorldHeightField,
   type WorldManifestChunkWire,
+  type WorldAtmosphereWire,
   type WorldManifestWire,
   type WorldTimeStage,
 } from '../../../../../../../library/sdk/spec/worldManifest';

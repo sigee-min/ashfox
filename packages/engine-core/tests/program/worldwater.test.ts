@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWorld } from '../../src/compiler/world';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
@@ -17,9 +16,10 @@ import {
   unpackWaterDepth,
   windingDecoderReady,
 } from '../support/winding';
+import { compileWithStdLook } from '../support/look';
 
 const quickWorld = (id: string, body: string): WorldProduct =>
-  compileWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
+  compileWithStdLook(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
 
 const FLAT =
   'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 0; }';

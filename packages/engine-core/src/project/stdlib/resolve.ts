@@ -9,6 +9,9 @@ import type {
 } from './contract';
 
 const STD_LIBRARY_PREFIX = 'std/';
+
+/** Std look presets module every `world` depends on implicitly (its look resolves there). */
+export const WORLD_LOOK_STD_MODULE = 'std/core/look/presets';
 const STD_LOGICAL_ROOT = 'library/std/';
 
 const VIRTUAL_SPECIFIER_RE = /^std\/[a-z][a-z0-9_]*(?:\/[a-z][a-z0-9_]*){1,3}$/;
@@ -124,9 +127,14 @@ const parseModuleHeader = (tokens: readonly ProgramToken[]) => {
   const idTok = tokens[start + 1];
   const braceTok = tokens[start + 2];
   if (kindTok?.kind === 'identifier' && idTok?.kind === 'identifier' && isSymbol(braceTok, '{')) {
-    return { unitId: idTok.value, bodyStart: start + 3, bodyEnd: matchBrace(tokens, start + 2) };
+    return {
+      unitKind: kindTok.value,
+      unitId: idTok.value,
+      bodyStart: start + 3,
+      bodyEnd: matchBrace(tokens, start + 2),
+    };
   }
-  return { unitId: '', bodyStart: start, bodyEnd: tokens.length };
+  return { unitKind: '', unitId: '', bodyStart: start, bodyEnd: tokens.length };
 };
 
 const parseDesignParamStmt = (
@@ -379,7 +387,10 @@ export const filterVirtualLibraries = (
   );
 };
 
-/** Extracts top-level `import "<specifier>" as <alias>;` paths using the shared program lexer. */
+/**
+ * Extracts top-level `import "<specifier>" as <alias>;` paths using the shared program lexer,
+ * plus the implicit std look presets dependency of a `world` unit.
+ */
 export const extractSourceImports = (source: string): readonly string[] => {
   const tokens = lexProgramSource(source).tokens.filter((t) => t.kind !== 'eof');
   const header = parseModuleHeader(tokens);
@@ -396,6 +407,7 @@ export const extractSourceImports = (source: string): readonly string[] => {
       idx += 1;
     }
   }
+  if (header.unitKind === 'world') imports.push(WORLD_LOOK_STD_MODULE);
   return Object.freeze(imports);
 };
 

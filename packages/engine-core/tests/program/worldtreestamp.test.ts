@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
-import { compileWorld } from '../../src/compiler/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
   TREE_PALETTE_ASSET,
@@ -21,6 +20,7 @@ import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { loadStdLibsCached } from '../support/showcasecache';
 import { loadTestTreeCatalog } from '../support/trees';
 import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
+import { compileWithStdLook } from '../support/look';
 
 // 1. TreeSpeciesMeta asset registry: species ids resolve; the retired village aliases do not.
 for (const id of TREE_SPECIES_IDS) {
@@ -152,7 +152,7 @@ assert.ok(new Set(paletteProd.scatters.map((s) => s.asset)).size >= 2, 'a multi-
 const again = compileTestWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox'));
 assert.deepEqual(again.scatters, paletteProd.scatters, 'palette draws are stable across compiles');
 assert.throws(
-  () => compileWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox')),
+  () => compileWithStdLook(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox')),
   (err: unknown) => err instanceof WorldInputError && err.detail.code === 'world.import',
   'a palette with no compiled tree catalog is a diagnostic, never an empty placement',
 );

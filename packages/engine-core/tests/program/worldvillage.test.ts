@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { compileDirectoryWorkspace, prepareWorldWorkspaceEntry } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { compileWorld } from '../../src/compiler/world';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import { compileNavGraph } from '../../src/compiler/world/navGraph';
 import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
@@ -16,6 +15,7 @@ import { DEFAULT_ASHFOX_SETTINGS, validateSettingsLayer } from '../../src/settin
 import { findWorldPath } from '../support/navpath';
 import { testTreePackage } from '../support/trees';
 import { VILLAGE_TREE_IMPORTS, compileTestWorld, testWorldTrees } from '../support/world';
+import { compileWithStdLook } from '../support/look';
 
 const sha256 = (bytes: Uint8Array): string =>
   crypto.createHash('sha256').update(bytes).digest('hex');
@@ -308,7 +308,7 @@ const slopeUnit = parseWorldSource(
   'slope.ashfox',
 );
 const compileSlope = (dressing: 'low' | 'high') =>
-  compileWorld(slopeUnit, {
+  compileWithStdLook(slopeUnit, {
     trees: testWorldTrees(slopeUnit),
     structures: new Map(
       Object.entries(VILLAGE_SIZES).map(([k, size]) => [k, { id: k, size: [...size] }]),

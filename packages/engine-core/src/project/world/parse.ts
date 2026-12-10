@@ -12,6 +12,7 @@ import type {
   WorldCaveSpec,
   WorldLandmarkSpec,
   WorldLandform,
+  WorldLookSpec,
   WorldPoiSpec,
   WorldRegionSpec,
   WorldRoadSpec,
@@ -27,8 +28,9 @@ import type {
 } from './contract';
 import { WORLD_MAX_REGIONS } from './limits';
 import {
-  ATMOSPHERE_DEFAULTS,
-  parseAtmosphereBlock,
+  defaultLookBlock,
+  parseLookBlock,
+  type ParsedLookBlock,
   parseTerrainBlock,
   type ParsedTerrainBlock,
 } from './parseBlocks';
@@ -43,7 +45,12 @@ import { parseBridgeBlock, parseCaveBlock, parsePoiBlock } from './parseExtra';
 import { parseBoulevardBlock } from './parseBoulevard';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
 import { failWorld } from './parseSpec';
-import { validateStructureImports, validateWorldBounds } from './validate';
+import {
+  validateStructureImports,
+  validateWorldBounds,
+  validateWorldImportAliases,
+} from './validate';
+import { WORLD_LOOK_STD_MODULE } from '../stdlib/resolve';
 
 interface WorldDraft {
   readonly file: string;
@@ -51,7 +58,7 @@ interface WorldDraft {
   readonly previews: RawDeclaredPreview[];
   readonly structureImports: WorldStructureImport[];
   terrain: ParsedTerrainBlock | null;
-  atmosphere: WorldSourceUnit['atmosphere'] | null;
+  look: ParsedLookBlock | null;
   readonly regions: WorldRegionSpec[];
   readonly settlements: WorldSettlementSpec[];
   readonly roads: WorldRoadSpec[];
@@ -103,9 +110,9 @@ const NAMED_BLOCK_HANDLERS: Readonly<
     if (draft.terrain) failWorld(draft.file, stmt.span, 'single terrain block', 'duplicate');
     draft.terrain = parseTerrainBlock(stmt, draft.file);
   },
-  atmosphere: (stmt, draft) => {
-    if (draft.atmosphere) failWorld(draft.file, stmt.span, 'single atmosphere block', 'duplicate');
-    draft.atmosphere = parseAtmosphereBlock(stmt, draft.file);
+  look: (stmt, draft) => {
+    if (draft.look) failWorld(draft.file, stmt.span, 'single look block', 'duplicate');
+    draft.look = parseLookBlock(stmt, draft.file);
   },
   region: (stmt, draft) => {
     if (draft.regions.length >= WORLD_MAX_REGIONS) {
@@ -287,7 +294,7 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   previews: [],
   structureImports: [],
   terrain: null,
-  atmosphere: null,
+  look: null,
   regions: [],
   settlements: [],
   roads: [],
@@ -387,6 +394,42 @@ const resolveWorldEdge = (
   explicitEdge ??
   (regions.some((r) => LANDLOCKED_LANDFORMS.has(r.landform)) ? 'landlocked' : 'ocean');
 
+/**
+ * Binds a design look preset (`preset = alias.Design`) to its import, which then leaves the
+ * structure imports; a world without a `look` block gets the default std preset.
+ */
+const bindWorldLook = (
+  draft: WorldDraft,
+  headerSpan: SourceSpan,
+): { readonly look: WorldLookSpec; readonly structureImports: WorldStructureImport[] } => {
+  const parsed = draft.look ?? defaultLookBlock(headerSpan);
+  const ref = parsed.preset;
+  if (ref.kind === 'std') {
+    return { look: { ...parsed, preset: ref }, structureImports: draft.structureImports };
+  }
+  const imp = draft.structureImports.find((i) => i.alias === ref.alias);
+  if (!imp) {
+    return failWorld(
+      draft.file,
+      parsed.span,
+      'imported look module alias',
+      ref.alias,
+      draft.structureImports.map((i) => i.alias),
+    );
+  }
+  return {
+    look: { ...parsed, preset: { ...ref, path: imp.path } },
+    structureImports: draft.structureImports.filter((i) => i !== imp),
+  };
+};
+
+/** Every module a world depends on: its imports and the std look presets every look resolves from. */
+export const worldSourceImports = (unit: WorldSourceUnit): readonly { readonly path: string }[] => [
+  ...unit.structureImports,
+  ...(unit.look.preset.kind === 'design' ? [{ path: unit.look.preset.path }] : []),
+  { path: WORLD_LOOK_STD_MODULE },
+];
+
 /** Parses and validates a native `ashfox 1` `world <id> { ... }` source into an immutable `WorldSourceUnit`. */
 export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSourceUnit => {
   const top = parseTopWorldDecl(source, file);
@@ -408,10 +451,12 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     edge: resolveWorldEdge(baseTerrain.edge, regions),
   };
   validateAllRoutes(draft, regions);
-  validateStructureImports(draft.structureImports, draft.settlements, draft.boulevards, file);
+  validateWorldImportAliases(draft.structureImports, file);
+  const { look, structureImports } = bindWorldLook(draft, top.span);
+  validateStructureImports(structureImports, draft.settlements, draft.boulevards, file);
   const fallbackSpan = top.span;
   validateWorldBounds(
-    { ...draft, terrain, regions, atmosphere: draft.atmosphere ?? ATMOSPHERE_DEFAULTS.clear_day },
+    { ...draft, terrain, regions, look },
     file,
     (item) => ITEM_SPANS.get(item) ?? fallbackSpan,
   );
@@ -420,9 +465,9 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     id: top.name,
     outputs: draft.outputs,
     previews: draft.previews,
-    structureImports: draft.structureImports,
+    structureImports,
     terrain,
-    atmosphere: draft.atmosphere ?? ATMOSPHERE_DEFAULTS.clear_day,
+    look,
     regions,
     settlements: draft.settlements,
     roads: draft.roads,

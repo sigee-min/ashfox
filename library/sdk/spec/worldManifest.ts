@@ -7,8 +7,9 @@
  * `WORLD_*_WIRE` tables into their runtimes. Readers fail closed: a missing
  * or malformed required field, an unknown top-level or `heightBin` key, a
  * grid whose `chunkSize * chunksPerAxis` differs from `size`, or a duplicate
- * or out-of-grid chunk, or a `worldState` stage outside `WORLD_TIME_STAGES`
- * is rejected before any resource is fetched. Other section payloads
+ * or out-of-grid chunk, a `worldState` stage outside `WORLD_TIME_STAGES`, or
+ * an `atmosphere` record outside its closed look schema is rejected before
+ * any resource is fetched. Other section payloads
  * (`zones`, ...) are checked as containers here and typed by their consumers.
  *
  * The only import is the sibling rule engine `wire.ts`, which the Three.js
@@ -105,6 +106,48 @@ export const WORLD_CHUNK_WIRE = {
 } as const satisfies WireTable;
 
 /**
+ * Closed key set of the manifest `atmosphere` record: the wire projection of
+ * the compiler's resolved look (`ResolvedLook` in `look.ts`). `preset` is the
+ * std look id or `<alias>.<Design>`; `clouds` and `valleyMist` are closed too.
+ */
+const WORLD_ATMOSPHERE_WIRE = {
+  preset: wireRequired('text'),
+  sunElevationDeg: wireRequired('finite'),
+  sunAzimuthDeg: wireRequired('finite'),
+  fogColor: wireRequired('text'),
+  fogDensity: wireRequired('finite'),
+  clouds: wireRequired('record'),
+  valleyMist: wireOptional('record'),
+  alpenglow: wireRequired('finite'),
+  mieHalo: wireRequired('finite'),
+} as const satisfies WireTable;
+
+const WORLD_ATMOSPHERE_CLOUDS_WIRE = {
+  altitude: wireRequired('finite'),
+  coverage: wireRequired('finite'),
+} as const satisfies WireTable;
+
+const WORLD_ATMOSPHERE_MIST_WIRE = {
+  altitude: wireRequired('finite'),
+  density: wireRequired('finite'),
+} as const satisfies WireTable;
+
+/** Typed manifest `atmosphere` record (see `WORLD_ATMOSPHERE_WIRE`). */
+export interface WorldAtmosphereWire {
+  readonly preset: string;
+  readonly sunElevationDeg: number;
+  readonly sunAzimuthDeg: number;
+  readonly fogColor: string;
+  readonly fogDensity: number;
+  readonly clouds: { readonly altitude: number; readonly coverage: number };
+  readonly valleyMist?: { readonly altitude: number; readonly density: number };
+  /** Sky-dome alpenglow strength. */
+  readonly alpenglow: number;
+  /** Sky-dome Mie sun-halo strength. */
+  readonly mieHalo: number;
+}
+
+/**
  * Decode contract of every chunk `.height.bin`: one explicit little-endian u16
  * per LOD0 voxel column (`samplesPerAxis^2`, row-major, z outer), sampled at
  * column centres `origin + (i + 0.5) * spacing`, holding the rendered column
@@ -136,6 +179,7 @@ export interface WorldManifestWire {
   readonly oceanFloor?: number;
   readonly heightMin: number;
   readonly heightMax: number;
+  readonly atmosphere?: WorldAtmosphereWire;
   readonly horizonFile?: string;
   readonly canopyFile?: string;
   readonly textureFiles?: readonly string[];
@@ -202,10 +246,19 @@ const checkWorldStages = (state: unknown): void => {
   });
 };
 
+const checkWorldAtmosphere = (atmosphere: unknown): void => {
+  if (atmosphere === undefined) return;
+  const atmo = checkWireRecord(atmosphere, WORLD_ATMOSPHERE_WIRE, 'atmosphere', true);
+  checkWireRecord(atmo.clouds, WORLD_ATMOSPHERE_CLOUDS_WIRE, 'atmosphere.clouds', true);
+  if (atmo.valleyMist !== undefined)
+    checkWireRecord(atmo.valleyMist, WORLD_ATMOSPHERE_MIST_WIRE, 'atmosphere.valleyMist', true);
+};
+
 function assertWorldManifest(value: unknown): asserts value is WorldManifestWire {
   const doc = checkWireRecord(value, WORLD_MANIFEST_WIRE, 'manifest', true);
   checkWorldGrid(doc);
   checkWorldStages(doc.worldState);
+  checkWorldAtmosphere(doc.atmosphere);
   const bin = checkWireRecord(doc.heightBin, WORLD_HEIGHT_BIN_WIRE, 'heightBin', true);
   if (Number(bin.decodeMax) <= Number(bin.decodeMin))
     failWorldWire('heightBin.decodeMax must exceed decodeMin');

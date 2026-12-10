@@ -12,7 +12,7 @@ import { lexProgramSource } from '../../project/program/syntax/lex';
 import { parseSpriteSource } from '../../project/sprite/source';
 import { parseStructureSource } from '../../project/structure';
 import { parseVfxSource } from '../../project/vfx/source';
-import { parseWorldSource } from '../../project/world';
+import { parseWorldSource, worldSourceImports } from '../../project/world';
 import { assertWellFormedSourceText } from '../../project/workspace/path';
 import { parseFailureError } from '../../project/source/failure';
 import type { DirectoryWorkspaceCache } from './cache';
@@ -107,7 +107,7 @@ const inspectKnownUnit = (
     const world = parseWorldSource(source, filePath);
     return freezeUnitMeta('world', {
       id: world.id,
-      imports: world.structureImports,
+      imports: worldSourceImports(world),
       outputs: world.outputs,
     });
   }

@@ -46,7 +46,7 @@ import {
   type WindowToneBufferMap,
 } from '../../src/export/targets/gltf/world/worldWindowLod';
 import { parseWorldSource } from '../../src/project/world';
-import { ATMOSPHERE_DEFAULTS } from '../../src/project/world/parseBlocks';
+import { testWorldLook } from '../support/look';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { parseGlb } from './blockglb';
 
@@ -167,7 +167,7 @@ ${VILLAGE_TREE_IMPORTS}
   import "../structures/modern_corner_cafe.ashfox" as modern_corner_cafe;
   import "../structures/modern_alley_shophouse.ashfox" as modern_alley_shophouse;
   terrain { size = 128u; chunk_size = 64u; seed = 41; sea_level = 0; ocean_floor = -12; hydrology { rivers = 0; lakes = false; } }
-  atmosphere { preset = clear_day; }
+  look { preset = modern_daylight; }
   region downtown { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 8; ruggedness = 0.05; }
   settlement metro {
     at = (0, 0);
@@ -391,15 +391,19 @@ ${VILLAGE_TREE_IMPORTS}
     .children.filter((c) => c.visible);
   assert.equal(activeMedieval.length, 16, 'medieval pool defaults to 16 point lights');
 
-  // 5. Urban atmospheric perspective & single-pass night bloom tuning.
-  const ruralStages = deriveTimeStages(ATMOSPHERE_DEFAULTS.clear_day, false);
-  const urbanStages = deriveTimeStages(ATMOSPHERE_DEFAULTS.clear_day, true);
-  const ruralNight = ruralStages.find((s) => s.stage === 'night')!;
+  // 5. Urban perspective & bloom: noon anchor haze comes from the selected preset, not the profile.
+  const ruralWorldSrc = urbanWorldSrc.replace('modern_daylight', 'sunlit_voxel');
+  const ruralLook = testWorldLook(parseWorldSource(ruralWorldSrc));
+  const nonUrbanStages = deriveTimeStages(compiledWorld.look, false);
+  const urbanStages = hydrated.worldState.timeStages;
+  const nonUrbanNight = nonUrbanStages.find((s) => s.stage === 'night')!;
   const urbanNight = urbanStages.find((s) => s.stage === 'night')!;
-  const ruralNoon = ruralStages.find((s) => s.stage === 'noon')!;
+  const ruralNoon = deriveTimeStages(ruralLook).find((s) => s.stage === 'noon')!;
   const urbanNoon = urbanStages.find((s) => s.stage === 'noon')!;
+  const nonUrbanNoon = nonUrbanStages.find((s) => s.stage === 'noon')!;
   assert.ok(urbanNoon.fogDensity > ruralNoon.fogDensity, 'urban noon adds crisp sky-haze');
-  assert.ok(urbanNight.fogDensity > ruralNight.fogDensity, 'urban night adds city-glow haze');
+  assert.deepEqual(urbanNoon, nonUrbanNoon);
+  assert.ok(urbanNight.fogDensity > nonUrbanNight.fogDensity, 'urban night adds city-glow haze');
   assert.equal(urbanNight.horizonColor, '#262f59', 'urban night deep-indigo city-glow horizon');
 
   const ruralAerial = resolveAerialPerspectiveProfile(WORLD_ATMO_TUNING, 'night');
@@ -454,7 +458,7 @@ ${VILLAGE_TREE_IMPORTS}
 
   // Verify compileLivingWorldState directly on a modern settlement with urban props.
   const state = compileLivingWorldState(
-    worldAst,
+    compiledWorld.look,
     new Uint8Array([0]),
     hydrated.settlements,
     [

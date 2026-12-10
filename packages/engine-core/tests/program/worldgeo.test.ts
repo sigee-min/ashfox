@@ -26,7 +26,7 @@ world frostspire_basin {
     erosion { hydraulic = 0.65; thermal = 0.4; }
     hydrology { rivers = 4; lakes = true; }
   }
-  atmosphere {
+  look {
     preset = golden_hour;
     sun_elevation = 14deg;
     sun_azimuth = 230deg;

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { compileWorld } from '../../src/compiler/world';
 import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world/contract';
 import type { WorldKitStamp } from '../../src/compiler/world/contractCivil';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
@@ -16,6 +15,7 @@ import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_BRIDGE_STYLES, type WorldBridgeStyle } from '../../src/project/world/contract';
 import { WALLED_CITY_WORLD } from '../support/towns';
 import { compileTestWorld, testWorldTrees } from '../support/world';
+import { compileWithStdLook } from '../support/look';
 
 /*
  * #376: forts and all four bridge styles stamp from imported `.ashfox` kit structures across
@@ -145,7 +145,11 @@ assert.deepEqual(
 const bare = parseWorldSource(straitSource('girder', 27), 'strait_bare.ashfox');
 assert.throws(
   () =>
-    compileWorld(bare, { structures: new Map(), trees: testWorldTrees(bare), file: 'b.ashfox' }),
+    compileWithStdLook(bare, {
+      structures: new Map(),
+      trees: testWorldTrees(bare),
+      file: 'b.ashfox',
+    }),
   (err: unknown) =>
     err instanceof WorldInputError &&
     err.detail.code === 'world.import' &&

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {
   buildStructureGlbBytes,
   compileStructureUnits,
-  compileWorld,
   parseStructureSource,
   parseWorldSource,
 } from '../../src';
@@ -21,6 +20,7 @@ import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { VILLAGE_TREE_IMPORTS, testWorldTrees } from '../support/world';
+import { compileWithStdLook } from '../support/look';
 
 const validator = require('gltf-validator') as {
   validateBytes: (data: Uint8Array) => Promise<{
@@ -233,7 +233,7 @@ ${VILLAGE_TREE_IMPORTS}
 }`,
     file,
   );
-  const world = compileWorld(source, {
+  const world = compileWithStdLook(source, {
     trees: testWorldTrees(source),
     structures: new Map([['cozy_hall', { id: base.id, size: base.grid.size, grid: base.grid }]]),
     file,
@@ -329,7 +329,7 @@ ${VILLAGE_TREE_IMPORTS}
 }`,
     'alias_hamlet.ashfox',
   );
-  const { settlements, structures } = compileWorld(unit, {
+  const { settlements, structures } = compileWithStdLook(unit, {
     trees: testWorldTrees(unit),
     structures: new Map([['cottage_alias', ref]]),
     file: 'alias_hamlet.ashfox',

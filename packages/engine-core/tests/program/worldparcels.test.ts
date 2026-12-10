@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src';
-import { compileWorld } from '../../src/compiler/world';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { distToSegment2d } from '../../src/compiler/world/village/contract';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
@@ -15,6 +14,7 @@ import {
   testWorldKits,
   testWorldTrees,
 } from '../support/world';
+import { compileWithStdLook } from '../support/look';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -164,7 +164,7 @@ structure tower_block {
   (_o, spec) => spec,
 );
 const metroUnit = parseWorldSource(SCIFI_METROPOLIS, 'metro.ashfox');
-const metroProd = compileWorld(metroUnit, {
+const metroProd = compileWithStdLook(metroUnit, {
   trees: testWorldTrees(metroUnit),
   structures: new Map([
     ...testWorldKits(),

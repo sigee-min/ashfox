@@ -5,6 +5,7 @@ import type { WorldNaturalCatalog } from './naturalCatalog';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { WorldStructureCatalog, WorldStructureRef } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
+import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 
 const serializeWorldStructures = (
   catalog: WorldStructureCatalog,
@@ -49,4 +50,6 @@ export interface WorldCompileInputs {
   readonly floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly file: string;
   readonly settings?: AshfoxSettingsOverride;
+  /** The world's resolved look (`resolveWorldLook`), the one authority every look reader reads. */
+  readonly look: ResolvedLook;
 }

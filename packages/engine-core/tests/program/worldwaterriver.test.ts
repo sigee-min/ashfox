@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWorld } from '../../src/compiler/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { WORLD_WATER_TUNING } from '../../src/settings';
 import { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL } from '../../src/exports/worldSdk';
@@ -20,11 +19,12 @@ import {
   type GlbWaterVertex,
 } from '../support/winding';
 import { assertWatertightAndIdenticalCorners } from '../support/waterseam';
+import { compileWithStdLook } from '../support/look';
 
 const BODY =
   'terrain { size = 128u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 3; lakes = true; } } region basin { landform = basin; at = (0, 0); radius = 60; elevation = 40; climate = temperate; blend = 20; } region spire { landform = ridged_spire; at = (10, -10); radius = 30; elevation = 90; climate = tundra; blend = 12; } region coast { landform = basin; at = (50, 50); radius = 20; elevation = -10; climate = temperate; blend = 8; }';
 
-const world: WorldProduct = compileWorld(
+const world: WorldProduct = compileWithStdLook(
   parseWorldSource(`ashfox 1\nworld water_river { ${BODY} }`, 'water_river.ashfox'),
 );
 
@@ -390,7 +390,7 @@ for (const [name, src] of [
 
 // 7. Estuarine river-to-sea marine ∈ [0,1] regime + river chop & ocean swell seam parity
 {
-  const est = compileWorld(
+  const est = compileWithStdLook(
     parseWorldSource(
       'ashfox 1\nworld est { terrain { size = 128u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; edge = ocean; seed = 77; hydrology { rivers = 2; lakes = false; } } region isl { landform = basin; at = (0, 0); radius = 38; elevation = 24; climate = temperate; blend = 12; } }',
       'est.ashfox',
@@ -464,7 +464,7 @@ for (const [name, src] of [
 }
 // 8. Stitched 4x4 deep-water cells slash triangle count >=70% with zero T-junctions
 {
-  const deepWorld = compileWorld(
+  const deepWorld = compileWithStdLook(
     parseWorldSource(
       'ashfox 1\nworld deep_sea { terrain { size = 128u; chunk_size = 64u; sea_level = 20; ocean_floor = -10; seed = 1; } }',
       'deep_sea.ashfox',

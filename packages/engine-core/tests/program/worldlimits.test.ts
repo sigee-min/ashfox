@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { compileWorld } from '../../src/compiler/world';
 import { chunkLodBlockSizes } from '../../src/export/targets/gltf/world/worldBorder';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
@@ -10,6 +9,7 @@ import {
   worldHorizonOuterHalf,
   worldHorizonStep,
 } from '../../src/project/world/limits';
+import { compileWithStdLook } from '../support/look';
 
 // World budgets are owned by project/world/limits.ts: a source beyond them fails at parse
 // time with a world.syntax diagnostic naming the field, instead of exhausting the build worker.
@@ -53,7 +53,9 @@ rejects(
 
 // The horizon downsamples with `layerM = step`, so tall worlds cut risers at the horizon step
 // rather than per 1 m block layer and geometry stays bounded by column count.
-const tall = compileWorld(parseWorldSource(world('size = 512u;', region('512')), 'tall.ashfox'));
+const tall = compileWithStdLook(
+  parseWorldSource(world('size = 512u;', region('512')), 'tall.ashfox'),
+);
 const step = worldHorizonStep(tall.heightfield.size);
 const cols = tall.heightfield.size / step;
 const half = -tall.heightfield.size * 0.5;
@@ -95,7 +97,7 @@ assert.ok(minX <= -2000 && maxX >= 2000, 'outer horizon X < 2km');
 assert.ok(minZ <= -2000 && maxZ >= 2000, 'outer horizon Z < 2km');
 
 // Outer horizon ring boundaries (16->32m and 32->64m) stitch every vertical step without holes.
-const alpine = compileWorld(
+const alpine = compileWithStdLook(
   parseWorldSource(world('size = 384u; chunk_size = 64u;', region('210')), 'alpine.ashfox'),
 );
 const alpineGlb = buildWorldHorizonGlb(alpine);

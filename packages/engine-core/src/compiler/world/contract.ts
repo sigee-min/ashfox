@@ -1,3 +1,4 @@
+import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import type {
   WorldBiomeId,
   WorldBridgeStyle,
@@ -386,6 +387,8 @@ export interface WorldProduct extends WorldFloraProduct {
   readonly kind: 'world';
   readonly id: string;
   readonly source: WorldSourceUnit;
+  /** Resolved look: preset design plus the source's `look` overrides. */
+  readonly look: ResolvedLook;
   readonly heightfield: WorldHeightfield;
   readonly landUse: WorldLandUseMask;
   readonly lakes: readonly WorldLake[];

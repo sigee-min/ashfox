@@ -5,6 +5,7 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { rollWorldEncounter } from '../../src/sdk/encounterRoll';
 import { generateRuntimeSdk } from '../../src/sdk';
+import { STD_LOOK_LIBRARY } from '../support/look';
 import { VILLAGE_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
 // Regression (#R4-12/#R4-19/#R4-13/#R4-20/#R4-21): settlement footprints were hand-typed boxes
@@ -183,23 +184,27 @@ const wsCfg = JSON.stringify({
   build: { directory: 'dist/build' },
   exports: [],
 });
-const compiled = compileDirectoryWorkspace(wsCfg, [
-  {
-    path: 'assets/structures/hall.ashfox',
-    source:
-      'ashfox 1\nstructure long_hall {\n  size = (12b, 6b, 4b);\n  data_version = 3955;\n' +
-      '  palette { stone = "minecraft:stone_bricks"; }\n' +
-      '  box { from = (0b, 0b, 0b); to = (11b, 0b, 3b); block = stone; }\n}\n',
-  },
-  {
-    path: 'assets/worlds/settle_probe.ashfox',
-    source: world(
-      'settlement s { at = (0, 0); radius = 10; dressing = low; buildings { hall as a { offset = (0, 0, 0); facing = west; } } }',
-      undefined,
-      '',
-    ),
-  },
-]);
+const compiled = compileDirectoryWorkspace(
+  wsCfg,
+  [
+    {
+      path: 'assets/structures/hall.ashfox',
+      source:
+        'ashfox 1\nstructure long_hall {\n  size = (12b, 6b, 4b);\n  data_version = 3955;\n' +
+        '  palette { stone = "minecraft:stone_bricks"; }\n' +
+        '  box { from = (0b, 0b, 0b); to = (11b, 0b, 3b); block = stone; }\n}\n',
+    },
+    {
+      path: 'assets/worlds/settle_probe.ashfox',
+      source: world(
+        'settlement s { at = (0, 0); radius = 10; dressing = low; buildings { hall as a { offset = (0, 0, 0); facing = west; } } }',
+        undefined,
+        '',
+      ),
+    },
+  ],
+  STD_LOOK_LIBRARY,
+);
 assert.equal(compiled.ok, true, JSON.stringify(compiled.ok ? '' : compiled.diagnostics));
 if (compiled.ok) {
   const product = compiled.products.find((p) => p.kind === 'world');

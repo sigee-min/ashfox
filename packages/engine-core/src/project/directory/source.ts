@@ -5,7 +5,7 @@ import { lexProgramSource } from '../program/syntax/lex';
 import { parseSpriteSource } from '../sprite/source';
 import { parseStructureSource } from '../structure';
 import { parseVfxSource } from '../vfx/source';
-import { parseWorldSource } from '../world';
+import { parseWorldSource, worldSourceImports } from '../world';
 import { assertWellFormedSourceText } from '../workspace/path';
 import { parseFailureError } from '../source/failure';
 
@@ -71,7 +71,7 @@ const inspectFixedKind = (
     const world = parseWorldSource(source, file);
     return freezeMeta('world', {
       id: world.id,
-      imports: world.structureImports,
+      imports: worldSourceImports(world),
       outputs: world.outputs,
     });
   }

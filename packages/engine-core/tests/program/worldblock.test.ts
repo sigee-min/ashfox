@@ -59,7 +59,7 @@ ${NATURAL_PROP_IMPORTS}
     seed = 12;
     hydrology { rivers = 0; lakes = false; }
   }
-  atmosphere { preset = clear_day; sun_elevation = ${sunElevation}; sun_azimuth = ${sunAzimuth}; }
+  look { preset = sunlit_voxel; sun_elevation = ${sunElevation}; sun_azimuth = ${sunAzimuth}; }
   region meadow { landform = continent; at = (-20, 10); radius = 120; elevation = 12; climate = temperate; blend = 20; }
   region crag { landform = ridged_spire; at = (34, -30); radius = 34; elevation = 46; climate = tundra; blend = 12; }
   road lane { from = (-60, 40); through = [(-10, 4), (20, 20)]; to = (60, 50); width = 5; max_slope = 0.3; surface = dirt; }

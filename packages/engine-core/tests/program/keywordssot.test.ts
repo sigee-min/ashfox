@@ -34,7 +34,7 @@ for (const expected of [
   'settlement',
   'biome',
   'hydrology',
-  'atmosphere',
+  'look',
   'scatter',
   'road',
   'route',

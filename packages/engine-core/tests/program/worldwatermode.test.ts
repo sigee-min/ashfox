@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { compileWorld } from '../../src/compiler/world';
 import {
   columnGridIndex,
   ensureChunkColumnScratch,
@@ -14,8 +13,9 @@ import {
 import { parseWorldSource } from '../../src/project/world';
 import { worldHorizonStep } from '../../src/project/world/limits';
 import { decodePrimitive, parseGlb } from './blockglb';
+import { compileWithStdLook } from '../support/look';
 
-const world = compileWorld(
+const world = compileWithStdLook(
   parseWorldSource(
     `ashfox 1
 world coarse_water {
