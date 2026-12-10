@@ -230,6 +230,8 @@ function lifeShaderMesh(
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = name;
   mesh.frustumCulled = false;
+  // The billboard vertices move only in this shader, not in Three's depth program.
+  mesh.userData.ashfoxCastShadow = false;
   // Placed in the shader, so the CPU-side quad at the origin must not catch picking rays.
   mesh.raycast = () => {};
   return mesh;
@@ -348,12 +350,7 @@ function createLifeNpcs(
 ): LifeNpcs | undefined {
   if (residents.length === 0) return undefined;
   if (!kit) throw new Error('Ashfox world life has residents but no loaded NPC archetypes');
-  try {
-    return new LifeNpcs(residents, kit);
-  } catch (err) {
-    kit.release();
-    throw err;
-  }
+  return new LifeNpcs(residents, kit);
 }
 
 /**
@@ -376,26 +373,50 @@ export function createWorldLifeController(
     light: { value: new THREE.Vector3(1, 1, 1) },
   };
   const drifting: THREE.Mesh[] = [];
-  if (life?.smoke.length) {
-    const count = Math.max(4, Math.min(64, Math.floor(puffs) || 16));
-    drifting.push(createLifeSmoke(life.smoke, count, uniforms));
+  let agents: LifeWalker[] = [];
+  let npcs: LifeNpcs | undefined;
+  let unusedKit = options.npcs;
+  let cast: LifeCast | undefined;
+  let vehicles: LifeVehicles | undefined;
+  const dispose = (): void => {
+    for (const mesh of drifting) {
+      mesh.geometry.dispose();
+      (mesh.material as THREE.ShaderMaterial).dispose();
+    }
+    cast?.dispose();
+    npcs?.dispose();
+    unusedKit?.release();
+    unusedKit = undefined;
+    vehicles?.dispose();
+    group.removeFromParent();
+    group.clear();
+  };
+  try {
+    const residents = (life?.residents ?? []).map((r) => ({
+      walker: new LifeWalker(r.id, r.trade, r.loops),
+      archetype: r.archetype,
+    }));
+    const animals = (life?.animals ?? []).map((a) => new LifeWalker(a.id, a.species, a.loops));
+    agents = [...residents.map((r) => r.walker), ...animals];
+    npcs = proxies ? createLifeNpcs(residents, unusedKit) : undefined;
+    if (!npcs) unusedKit?.release();
+    unusedKit = undefined;
+    if (life?.smoke.length) {
+      const count = Math.max(4, Math.min(64, Math.floor(puffs) || 16));
+      drifting.push(createLifeSmoke(life.smoke, count, uniforms));
+    }
+    if (life?.flocks.length) drifting.push(createLifeBirds(life.flocks, uniforms));
+    cast = proxies && animals.length > 0 ? new LifeCast(animals) : undefined;
+    vehicles = proxies && life?.vehicles?.length ? new LifeVehicles(life.vehicles) : undefined;
+    for (const mesh of [...drifting, ...(cast?.meshes ?? []), ...(vehicles?.meshes ?? [])]) {
+      group.add(mesh);
+    }
+    if (npcs) group.add(npcs.group);
+    root.add(group);
+  } catch (err) {
+    dispose();
+    throw err;
   }
-  if (life?.flocks.length) drifting.push(createLifeBirds(life.flocks, uniforms));
-  const residents = (life?.residents ?? []).map((r) => ({
-    walker: new LifeWalker(r.id, r.trade, r.loops),
-    archetype: r.archetype,
-  }));
-  const animals = (life?.animals ?? []).map((a) => new LifeWalker(a.id, a.species, a.loops));
-  const agents = [...residents.map((r) => r.walker), ...animals];
-  const npcs = proxies ? createLifeNpcs(residents, options.npcs) : undefined;
-  if (!npcs) options.npcs?.release();
-  const cast = proxies && animals.length > 0 ? new LifeCast(animals) : undefined;
-  const vehicles = proxies && life?.vehicles?.length ? new LifeVehicles(life.vehicles) : undefined;
-  for (const mesh of [...drifting, ...(cast?.meshes ?? []), ...(vehicles?.meshes ?? [])]) {
-    group.add(mesh);
-  }
-  if (npcs) group.add(npcs.group);
-  root.add(group);
   const frame: LifeFrame = { dt: 0, stage: '', snap: true };
   let isDisposed = false;
   return {
@@ -420,15 +441,7 @@ export function createWorldLifeController(
     dispose() {
       if (isDisposed) return;
       isDisposed = true;
-      for (const mesh of drifting) {
-        mesh.geometry.dispose();
-        (mesh.material as THREE.ShaderMaterial).dispose();
-      }
-      cast?.dispose();
-      npcs?.dispose();
-      vehicles?.dispose();
-      group.removeFromParent();
-      group.clear();
+      dispose();
     },
   };
 }

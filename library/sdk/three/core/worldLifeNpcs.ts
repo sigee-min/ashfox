@@ -209,11 +209,6 @@ export class LifeNpcs {
     this.group.add(this.lanterns);
   }
 
-  /** Draw calls the residents cost: one per crowd mesh, plus the pooled lanterns. */
-  get drawCalls(): number {
-    return this.troupes.reduce((n, t) => n + t.handle.drawCalls, 0) + 1;
-  }
-
   draw(dt: number, viewer: LifeGroundPoint | undefined, reach: number, lanternLevel: number): void {
     for (let i = 0; i < this.troupes.length; i += 1) this.troupes[i]!.draw(dt, viewer, reach);
     this.drawLanterns(viewer, reach, lanternLevel);

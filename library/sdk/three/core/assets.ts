@@ -276,19 +276,23 @@ export function trackSharedTextureUrlQuery(url: string): void {
 }
 
 function releaseSceneResources(root: THREE.Object3D): void {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.isMesh) mesh.geometry.dispose();
-  });
-  forEachSceneTexture(root, (tex) => {
-    if (!ashfoxSharedTextures.isShared(tex)) tex.dispose();
-  });
-  ashfoxSharedTextures.release(root);
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
-    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) mat.dispose();
+    geometries.add(mesh.geometry);
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material])
+      materials.add(mat);
   });
+  forEachSceneTexture(root, (tex) => {
+    if (!ashfoxSharedTextures.isShared(tex)) textures.add(tex);
+  });
+  for (const geom of geometries) geom.dispose();
+  for (const tex of textures) tex.dispose();
+  ashfoxSharedTextures.release(root);
+  for (const mat of materials) mat.dispose();
 }
 
 export function createTemplateCache(loader: AshfoxGltfLoaderLike) {

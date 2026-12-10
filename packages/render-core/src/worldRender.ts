@@ -165,15 +165,15 @@ export const renderWorldObservation = async (
     worldRoot = bundle.scene;
     scene.add(worldRoot);
     const camera = buildObservationCamera(worldRoot, payload, width / height);
+    const state = bundle.manifest.worldState;
+    const npcs = await loadObservationNpcs(loader, payload.manifestUrl, state?.life);
+    life = createWorldLifeController(worldRoot, state?.life, { npcs });
     atmo.attach(worldRoot, camera);
     const stage = bundle.manifest.worldState?.timeStages.find(
       (entry) => entry.stage === payload.stage,
     );
     if (stage) atmo.setStage(stage, { bake: true });
     atmo.setEnabled(true);
-    const state = bundle.manifest.worldState;
-    const npcs = await loadObservationNpcs(loader, payload.manifestUrl, state?.life);
-    life = createWorldLifeController(worldRoot, state?.life, { npcs });
     const wind = { x: state?.weatherPresets[0]?.windSpeed ?? 0, z: 0 };
     life.update(1, stage?.stage ?? state?.defaultStage ?? '', wind, camera.position);
     atmo.update(camera, 0);

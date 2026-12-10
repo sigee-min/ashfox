@@ -1,10 +1,8 @@
-import * as path from 'node:path';
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import {
   buildStructureGlbBytes,
   compileDirectoryWorkspace,
   inspectNativeSource,
-  isStdLibraryLogicalPath,
-  isVirtualLibrarySpecifier,
   joinPackagePath,
   mergeVirtualLibraryFiles,
   resolveWorkspaceImport,
@@ -15,11 +13,13 @@ import {
   type WorldNpcFileKind,
   type WorldProduct,
 } from '@ashfox/engine-core';
+import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../bundle/contract';
 import type { CompiledProduct } from '../bundle/delivery/contract';
 import { deliverProductTarget } from '../bundle/delivery/registry';
 import { digest, json } from '../shared/digest';
 import { loadBundledStdLibrary } from './stdlib';
+import { assertNotAborted } from './workerPool';
 
 type WorldImportKind = 'structure' | 'model';
 type WorldImportOwner = {
@@ -36,7 +36,7 @@ export interface WorldImportSources {
 
 interface WorldImportEntries {
   readonly entries: readonly ImportEntry[];
-  /** Import-reachable workspace files of the entries, without std. */
+  /** Import-reachable workspace and std files of the entries. */
   readonly reachable: ReadonlySet<string>;
   readonly files: readonly DirectoryFile[];
 }
@@ -46,13 +46,14 @@ const collectWorldImportEntries = (
   world: WorldImportOwner,
   kind: WorldImportKind,
   needed: ReadonlySet<string>,
-  ownerDir: string,
+  ownerPath: string,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
 ): ImportEntry[] => {
   const entries: ImportEntry[] = [];
   for (const imp of world.source.entryImports) {
     if (imp.kind !== kind) continue;
-    const resolved = path.posix.normalize(path.posix.join(ownerDir, imp.path));
+    const resolved = resolveWorkspaceImport([], ownerPath, imp.path, false);
+    if (!resolved) continue;
     const file = filesByPath.get(resolved);
     if (!file || entries.some((e) => e.path === resolved)) continue;
     const unit = inspectNativeSource(file.source, resolved);
@@ -64,7 +65,7 @@ const collectWorldImportEntries = (
   return entries;
 };
 
-/** Workspace files `entryPaths` reach through relative and package imports; std is merged later. */
+/** Effective workspace files reached through relative, package and virtual std imports. */
 const collectImportClosure = (
   entryPaths: readonly string[],
   sources: WorldImportSources,
@@ -78,7 +79,6 @@ const collectImportClosure = (
     if (!file) continue;
     seen.add(cur);
     for (const spec of inspectNativeSource(file.source, cur).imports) {
-      if (isVirtualLibrarySpecifier(spec)) continue;
       const target = resolveWorkspaceImport(sources.workspace.packages, cur, spec, true);
       if (target) queue.push(target);
     }
@@ -86,19 +86,26 @@ const collectImportClosure = (
   return seen;
 };
 
-const withBundledStd = (
-  paths: Iterable<string>,
+const effectiveImportFiles = (sources: WorldImportSources): ReadonlyMap<string, DirectoryFile> =>
+  new Map(
+    mergeVirtualLibraryFiles(sources.files, loadBundledStdLibrary(), (p, source) => ({
+      path: p,
+      source,
+    })).map((f) => [f.path, f]),
+  );
+
+const resolveImportClosure = (
+  entries: readonly ImportEntry[],
   sources: WorldImportSources,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
-): readonly DirectoryFile[] =>
-  mergeVirtualLibraryFiles(
-    [
-      ...[...paths].map((p) => filesByPath.get(p)!),
-      ...sources.files.filter((f) => isStdLibraryLogicalPath(f.path)),
-    ],
-    loadBundledStdLibrary(),
-    (p, s) => ({ path: p, source: s }),
+): WorldImportEntries => {
+  const reachable = collectImportClosure(
+    entries.map((e) => e.path),
+    sources,
+    filesByPath,
   );
+  return { entries, reachable, files: [...reachable].sort().map((p) => filesByPath.get(p)!) };
+};
 
 const IMPORT_NEEDS: Readonly<Record<WorldImportKind, string>> = {
   structure: 'settlements place structure',
@@ -131,16 +138,10 @@ const resolveWorldImportEntries = (
   needed: ReadonlySet<string>,
   sources: WorldImportSources,
 ): WorldImportEntries => {
-  const filesByPath = new Map(sources.files.map((f) => [f.path, f]));
-  const ownerDir = path.posix.dirname(sources.sourcePath);
-  const entries = collectWorldImportEntries(world, kind, needed, ownerDir, filesByPath);
+  const filesByPath = effectiveImportFiles(sources);
+  const entries = collectWorldImportEntries(world, kind, needed, sources.sourcePath, filesByPath);
   assertImportsProvided(world, kind, needed, entries);
-  const reachable = collectImportClosure(
-    entries.map((e) => e.path),
-    sources,
-    filesByPath,
-  );
-  return { entries, reachable, files: withBundledStd(reachable, sources, filesByPath) };
+  return resolveImportClosure(entries, sources, filesByPath);
 };
 
 /** The workspace package with the deepest root containing `file`. */
@@ -226,9 +227,6 @@ const NPC_FILE_SUFFIXES: Readonly<Record<WorldNpcFileKind, string>> = {
   batMeta: '.bat.json',
 };
 
-/** Archetype sidecars keyed by the archetype's compiled source closure: one compile per build. */
-const npcSidecarCache = new Map<string, readonly Artifact[]>();
-
 const deliverNpcSidecars = async (
   archetype: string,
   product: CompiledProduct,
@@ -246,31 +244,67 @@ const deliverNpcSidecars = async (
   });
 };
 
-/**
- * Compiles the `npcs/` GLB and BAT sidecars of every resident archetype a world needs from the
- * world's `model` imports. Fails closed naming the archetype and world when no import provides it.
- */
-export const compileWorldLifeModels = async (
+/** Build-scoped promise cache: concurrent worlds join the same effective model compilation. */
+export const createWorldNpcCompiler = (signal?: AbortSignal) => {
+  const pending = new Map<string, Promise<readonly Artifact[]>>();
+  return async (
+    world: WorldImportOwner,
+    archetypes: readonly string[],
+    sources: WorldImportSources,
+  ): Promise<readonly Artifact[]> => {
+    assertNotAborted(signal);
+    const needed = new Set(archetypes);
+    if (needed.size === 0) return [];
+    const filesByPath = effectiveImportFiles(sources);
+    const entries = collectWorldImportEntries(
+      world,
+      'model',
+      needed,
+      sources.sourcePath,
+      filesByPath,
+    );
+    assertImportsProvided(world, 'model', needed, entries);
+    const results = await Promise.all(
+      entries
+        .sort((a, b) => compareText(a.name, b.name))
+        .map(async (entry) => {
+          const resolved = resolveImportClosure([entry], sources, filesByPath);
+          const config = buildWorldImportWorkspace(resolved, sources.workspace);
+          const modelFiles = resolved.files;
+          const key = digest(json([config, modelFiles.map((f) => [f.path, digest(f.source)])]));
+          let result = pending.get(key);
+          if (!result) {
+            result = Promise.resolve().then(async () => {
+              if (signal) await yieldToEventLoop();
+              assertNotAborted(signal);
+              return compileNpcSidecar(entry, config, modelFiles, key);
+            });
+            pending.set(key, result);
+          }
+          return result;
+        }),
+    );
+    assertNotAborted(signal);
+    return results.flat();
+  };
+};
+
+const compileNpcSidecar = async (
+  entry: ImportEntry,
+  config: string,
+  files: readonly DirectoryFile[],
+  key: string,
+): Promise<readonly Artifact[]> => {
+  const compiled = compileDirectoryWorkspace(config, files, loadBundledStdLibrary());
+  if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
+  const product = compiled.products[0];
+  if (product?.kind !== 'model') throw new BuildFailure('export.world-npc', entry.path);
+  return deliverNpcSidecars(entry.name, product, `sha256:${key}`);
+};
+
+/** Compiles the GLB and BAT sidecars for a single observed world. */
+export const compileWorldLifeModels = (
   world: WorldImportOwner & Pick<WorldProduct, 'worldState'>,
   sources: WorldImportSources,
-): Promise<readonly Artifact[]> => {
-  const needed = new Set<string>(world.worldState.life?.archetypes ?? []);
-  if (needed.size === 0) return [];
-  const resolved = resolveWorldImportEntries(world, 'model', needed, sources);
-  const filesByPath = new Map(sources.files.map((f) => [f.path, f]));
-  const keyOf = (entryPath: string): string => {
-    const owned = collectImportClosure([entryPath], sources, filesByPath);
-    const closure = withBundledStd(owned, sources, filesByPath);
-    return digest(json(closure.map((f) => [f.path, digest(f.source)]).sort()));
-  };
-  const keys = new Map(resolved.entries.map((e) => [e.name, `${e.name}:${keyOf(e.path)}`]));
-  const pending = resolved.entries.filter((e) => !npcSidecarCache.has(keys.get(e.name)!));
-  const products = compileWorldImportEntries({ ...resolved, entries: pending }, sources.workspace);
-  for (const product of products) {
-    if (product.kind !== 'model') continue;
-    const name = product.entry.entryName;
-    const key = keys.get(name)!;
-    npcSidecarCache.set(key, await deliverNpcSidecars(name, product, `sha256:${key}`));
-  }
-  return resolved.entries.flatMap((e) => npcSidecarCache.get(keys.get(e.name)!)!);
-};
+): Promise<readonly Artifact[]> =>
+  createWorldNpcCompiler()(world, world.worldState.life?.archetypes ?? [], sources);

@@ -125,7 +125,7 @@ type WorkerTaskResult =
     }
   | {
       readonly kind: 'build-entry';
-      readonly productKind: 'model' | 'sprite' | 'structure' | 'vfx' | 'world';
+      readonly productKind: 'model' | 'sprite' | 'structure' | 'vfx';
       readonly metadata: AssetMetadata;
       readonly audit?: StructureAuditReport;
       readonly pkgInterfaces?: readonly PackageInterfaceDigest[];
@@ -133,6 +133,7 @@ type WorkerTaskResult =
       readonly warnings?: readonly FailureDiagnostic[];
       readonly targets: readonly TargetOutput[];
     }
+  | Awaited<ReturnType<typeof runBuildWorldTask>>
   | BuildWorldChunkOutput;
 
 const LINEAGE_PLACEHOLDER_KEY = '0000000000000000000000000000000000000000000000000000000000000000';

@@ -1,7 +1,6 @@
 import {
   evaluateWorldAudit,
   prepareWorldWorkspaceEntry,
-  readDirectoryWorkspace,
   type AshfoxSettingsOverride,
   type DirectoryFile,
 } from '@ashfox/engine-core';
@@ -10,7 +9,6 @@ import type { Artifact, AssetMetadata } from '../bundle/contract';
 import type { ProductByKind } from '../bundle/delivery/contract';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
 import { compileWorldBundleParallel } from './worldChunkPool';
-import { compileWorldLifeModels } from './worldImports';
 
 const buildWorldEntryProduct = async (
   configuration: string,
@@ -47,7 +45,8 @@ export const runBuildWorldTask = async (task: {
   readonly settings?: AshfoxSettingsOverride;
   readonly chunkWorkers?: number;
 }): Promise<{
-  readonly kind: 'build-entry';
+  readonly kind: 'build-world';
+  readonly archetypes: readonly string[];
   readonly productKind: 'world';
   readonly metadata: AssetMetadata;
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
@@ -58,24 +57,19 @@ export const runBuildWorldTask = async (task: {
     task.settings,
     task.chunkWorkers,
   );
-  const worldNpcs = await compileWorldLifeModels(product.world, {
-    sourcePath: product.sourcePath,
-    files: task.files,
-    workspace: readDirectoryWorkspace(task.configuration),
-  });
   const targets = await Promise.all(
     task.targets.map(async (target) => ({
       targetName: target.name,
       files: (
         await deliverProductTarget({ name: target.name, format: 'glb' }, product, {
           buildKey: '',
-          worldNpcs,
         })
       ).files,
     })),
   );
   return {
-    kind: 'build-entry',
+    kind: 'build-world',
+    archetypes: product.world.worldState.life?.archetypes ?? [],
     productKind: 'world',
     metadata: PRODUCT_DELIVERY_REGISTRY.world.buildMetadata(product),
     targets,

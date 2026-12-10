@@ -93,6 +93,26 @@ const requireArrayBinding = (
   }
 };
 
+/** Actual observation resident materials must compose both shader owners and the CSM uniforms. */
+const verifyNpcProgram = (mesh: THREE.Mesh): void => {
+  if (!mesh.castShadow || !mesh.receiveShadow) throw new Error(`${mesh.name} is not shadow-bound`);
+  for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+    if (!mat.visible) continue;
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as Parameters<
+      THREE.Material['onBeforeCompile']
+    >[0];
+    mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    if (
+      !shader.uniforms.uBatTex ||
+      !shader.vertexShader.includes('ashfoxSkinPos(position)') ||
+      !shader.uniforms.uAerialFogDensity ||
+      !shader.uniforms.CSM_cascades
+    ) {
+      throw new Error(`${mesh.name} has not chained BAT, aerial and CSM material hooks`);
+    }
+  }
+};
+
 export const auditWorldAtlas = (root: THREE.Object3D): void => {
   const terrainMaterials = new Set<THREE.Material>();
   const tiers = new Set<number>();
@@ -103,10 +123,16 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
   let npcCrowds = 0;
   root.traverse((node) => {
     if (node.userData.ashfoxRole === 'interior_props') interiors = true;
-    if (node.userData.ashfoxRole === 'life_npc') npcCrowds += 1;
     if (!(node instanceof THREE.Mesh)) return;
+    if (node.userData.ashfoxRole === 'life_npc') {
+      npcCrowds += 1;
+      verifyNpcProgram(node);
+    }
     if (node.parent?.name === 'ashfoxWorldLife') {
       lifeMeshes.add(node.name);
+      if (['ashfoxWorldSmoke', 'ashfoxWorldBirds'].includes(node.name) && node.castShadow) {
+        throw new Error(`${node.name} shader billboards must not cast bind-pose shadows`);
+      }
       const materials = Array.isArray(node.material) ? node.material : [node.material];
       for (const material of materials) {
         if (

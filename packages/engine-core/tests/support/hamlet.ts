@@ -16,7 +16,7 @@ world hamlet {
 ${VILLAGE_TREE_IMPORTS}
 ${modelImport}
   terrain { size = 128u; chunk_size = 64u; seed = 5; sea_level = 0; hydrology { rivers = 0; lakes = false; } }
-  region vale { landform = continent; at = (0, 0); radius = 60; elevation = 16; climate = temperate; blend = 14; }
+  region vale { landform = continent; at = (0, 0); radius = 60; elevation = 48; climate = temperate; blend = 14; }
   settlement hamlet {
     at = (0, 0);
     radius = 24;

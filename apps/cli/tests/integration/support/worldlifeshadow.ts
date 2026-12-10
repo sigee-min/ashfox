@@ -1,5 +1,17 @@
 import * as THREE from 'three';
-import { LifeCast, LifeWalker } from '../../../../../library/sdk/three/adapters/v185';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { disposeGlbTree } from '../../../../../packages/render-core/src/glbLoad';
+import {
+  createWorldLifeController,
+  loadWorldNpcKit,
+  prepareAshfoxTemplate,
+  resolveRelUrl,
+  type AshfoxWorldManifest,
+  type AshfoxWorldLifeMeta,
+  LifeCast,
+  LifeWalker,
+} from '../../../../../library/sdk/three/adapters/v185';
 
 const SIDE = 96;
 
@@ -23,7 +35,7 @@ const difference = (a: Uint8Array, b: Uint8Array): number =>
   a.reduce((sum, pixel, i) => sum + Number(pixel !== b[i]), 0);
 
 /** Compare the actual rasterized animal silhouette with its directional shadow caster. */
-export const auditLifeShadow = (): void => {
+const auditAnimalShadow = (): void => {
   const walker = new LifeWalker('capture_cow', 'cow', [
     {
       stages: ['noon'],
@@ -69,4 +81,116 @@ export const auditLifeShadow = (): void => {
     cast.dispose();
     renderer.dispose();
   }
+};
+
+const readNpcShadow = (
+  renderer: THREE.WebGLRenderer,
+  target: THREE.WebGLRenderTarget,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+): Uint8Array => {
+  const restore: (() => void)[] = [];
+  scene.traverse((obj) => {
+    if (!(obj instanceof THREE.InstancedMesh) || !obj.customDepthMaterial) return;
+    const { material, customDepthMaterial: depth } = obj;
+    obj.material = Array.isArray(material) ? material.map((m) => (m.visible ? depth : m)) : depth;
+    restore.push(() => {
+      obj.material = material;
+    });
+  });
+  try {
+    return readSilhouette(renderer, target, scene, camera, null);
+  } finally {
+    for (const reset of restore) reset();
+  }
+};
+
+const loadResidentKit = (manifestUrl: string, archetypes: readonly string[]) => {
+  const decoder = (
+    MeshoptModule as { MeshoptDecoder?: Parameters<GLTFLoader['setMeshoptDecoder']>[0] }
+  ).MeshoptDecoder;
+  const loader = new GLTFLoader().setMeshoptDecoder(decoder ?? null);
+  loader.register((parser) => {
+    parser.textureLoader = new THREE.TextureLoader(parser.options.manager);
+    return { name: 'life_shadow_textures' };
+  });
+  return loadWorldNpcKit(archetypes, {
+    resolve: (rel) => resolveRelUrl(rel, manifestUrl),
+    fetchFn: fetch,
+    acquire: async (url) => {
+      const gltf = await loader.loadAsync(url);
+      prepareAshfoxTemplate(gltf.scene);
+      return gltf;
+    },
+    release: (template) => disposeGlbTree(template.scene),
+  });
+};
+
+const residentShadowFixture = (archetypes: readonly string[]): AshfoxWorldLifeMeta['residents'] => {
+  return Array.from({ length: 30 }, (_, i) => {
+    const point = [(i % 6) - 2.5, 0, Math.floor(i / 6) - 2] as const;
+    return {
+      id: `shadow_${i}`,
+      trade: 'farmer',
+      archetype: archetypes[i % archetypes.length]!,
+      loops: [
+        {
+          stages: ['noon'],
+          points: [point, point],
+          stops: [{ at: 0, activity: 'tend_field', facingDeg: 0, dwellS: 300 }],
+        },
+      ],
+    };
+  });
+};
+
+const auditResidentShadows = async (manifestUrl: string): Promise<void> => {
+  const manifest = (await (await fetch(manifestUrl)).json()) as AshfoxWorldManifest;
+  const archetypes = manifest.worldState?.life?.archetypes ?? [];
+  if (archetypes.length < 2) throw new Error('Expected multiple real resident archetypes');
+  const kit = await loadResidentKit(manifestUrl, archetypes);
+  const residents = residentShadowFixture(archetypes);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 1));
+  const life = createWorldLifeController(
+    scene,
+    { archetypes, residents, smoke: [], flocks: [], animals: [] },
+    { npcs: kit },
+  );
+  const renderer = new THREE.WebGLRenderer({ alpha: true });
+  const target = new THREE.WebGLRenderTarget(SIDE, SIDE);
+  renderer.setClearColor(0, 0);
+  renderer.setRenderTarget(target);
+  const camera = new THREE.OrthographicCamera(-4.8, 4.8, 4.8, -4.8, 0.1, 24);
+  camera.position.set(5, 6, 9);
+  camera.lookAt(0, 0.9, 0);
+  const frame = (dt: number): Uint8Array => {
+    life.update(dt, 'noon');
+    if (life.agents.filter((a) => a.present && a.activity === 'tend_field').length !== 30)
+      throw new Error('All 30 resident actors must be visible and working');
+    const visible = readSilhouette(renderer, target, scene, camera, null);
+    if (renderer.info.render.calls > 12)
+      throw new Error(`${renderer.info.render.calls} real NPC draw calls`);
+    const shadow = readNpcShadow(renderer, target, scene, camera);
+    if (!visible.some(Boolean) || difference(visible, shadow) > 3)
+      throw new Error('Real BAT visible and depth silhouettes differ');
+    return shadow;
+  };
+  try {
+    const initial = frame(0);
+    const posed = frame(0.33);
+    if (difference(initial, posed) < 4)
+      throw new Error('BAT animation is absent from the real resident shadow');
+  } finally {
+    renderer.setRenderTarget(null);
+    target.dispose();
+    life.dispose();
+    renderer.dispose();
+  }
+};
+
+/** Actual browser depth silhouette parity for animated animals and compiled NPC sidecars. */
+export const auditLifeShadow = async (manifestUrl: string): Promise<void> => {
+  auditAnimalShadow();
+  await auditResidentShadows(manifestUrl);
 };

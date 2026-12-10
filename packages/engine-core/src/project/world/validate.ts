@@ -1,3 +1,5 @@
+import { entryBucketViolation } from '../directory/canonicalLayout';
+import { resolveImportPath } from '../stdlib/resolve';
 import type { WorldBoulevardSpec } from './boulevard/contract';
 import type { SourceSpan } from '../source/contract';
 import {
@@ -125,12 +127,11 @@ export const validateWorldImportAliases = (
   }
 };
 
-/** World imports from the canonical models bucket (`../models/...`) provide resident archetypes. */
-const MODEL_IMPORT_RE = /^(?:\.\.\/)+models\/.+\.ashfox$/u;
-
-/** Classifies a world import by its relative path: `assets/models/` sources are model imports. */
-export const worldImportKind = (path: string): WorldEntryImport['kind'] =>
-  MODEL_IMPORT_RE.test(path) ? 'model' : 'structure';
+/** Classifies world imports by their resolved canonical workspace path. */
+export const worldImportKind = (file: string, specifier: string): WorldEntryImport['kind'] => {
+  const resolved = resolveImportPath(file, specifier);
+  return resolved && !entryBucketViolation(resolved, 'model') ? 'model' : 'structure';
+};
 
 const assertRelativeImportPaths = (imports: readonly WorldEntryImport[], file: string): void => {
   for (const imp of imports) {

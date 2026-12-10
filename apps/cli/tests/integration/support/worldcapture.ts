@@ -181,7 +181,10 @@ const renderShot = async (
   servers: { readonly manifestUrl: string; readonly structures: Record<string, string> },
   lifeShadow: boolean,
 ): Promise<Buffer> => {
-  if (lifeShadow) await browser.evaluate('WorldTextureTest.auditLifeShadow()');
+  if (lifeShadow)
+    await browser.evaluate(
+      `WorldTextureTest.auditLifeShadow(${JSON.stringify(servers.manifestUrl)})`,
+    );
   const payload = { ...view, ...servers };
   const frame = (await browser.evaluate(
     `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height})`,

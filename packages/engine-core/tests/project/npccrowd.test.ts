@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict';
-import { compileWorldLifeModels } from '../../../asset-build/src/node/worldImports';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { readStandalone } from '../../../asset-build/src/node/standalone';
+import { compileNodeBundle } from '../../../asset-build/src/node/compile';
+import { resolveWorkerCount } from '../../../asset-build/src/node/workerPool';
+import {
+  compileWorldLifeModels,
+  createWorldNpcCompiler,
+} from '../../../asset-build/src/node/worldImports';
 import { loadBundledStdLibrary } from '../../../asset-build/src/node/stdlib';
-import { bakeModelCrowdBat, openAssetProject } from '../../src';
+import { bakeModelCrowdBat, openAssetProject, sliceWorkspace } from '../../src';
+import { resolveWorldModelImports } from '../../src/compiler/directory/worldResidents';
 import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
 import { collectEntryClosure } from '../../src/project/directory/closure';
 import type { DirectoryFile } from '../../src/project/directory/contract';
+import { readDirectoryWorkspace } from '../../src/project/directory/read';
 import { inspectNativeSource } from '../../src/project/directory/source';
 import {
   HAMLET_MODEL_PATH,
@@ -101,11 +112,6 @@ const testHamletCompilesItsNpcs = async (): Promise<void> => {
   assert.equal(Buffer.from(sidecars[0]!.bytes).toString('utf8', 0, 4), 'glTF');
   const meta = JSON.parse(Buffer.from(sidecars[2]!.bytes).toString('utf8'));
   assert.deepEqual(Object.keys(meta.clips).sort(), ['idle', 'sit', 'walk', 'work']);
-  const again = await hamletSidecars(files);
-  assert.ok(
-    again.every((f, i) => f.bytes === sidecars[i]!.bytes),
-    'an archetype compiles once per build, however many worlds import it',
-  );
 };
 
 const testHamletWithoutArchetypeFailsClosed = async (): Promise<void> => {
@@ -158,10 +164,198 @@ const testHamletNpcEditsInvalidate = async (): Promise<void> => {
   );
 };
 
+/** Dot segments resolve before classifying an import, never after it. */
+const testResolvedModelBucket = (): void => {
+  const files = hamletFiles();
+  for (const spelling of [
+    './../models/./npc/npc_villager.ashfox',
+    '../models/npc/../npc/npc_villager.ashfox',
+  ]) {
+    const changed = files.map((f) =>
+      f.path === HAMLET_WORLD_PATH
+        ? { ...f, source: f.source.replace('../models/npc/npc_villager.ashfox', spelling) }
+        : f,
+    );
+    assert.deepEqual(compileHamlet(changed).worldState.life?.archetypes, ['npc_villager']);
+  }
+  const misplaced = files.map((f) =>
+    f.path === HAMLET_WORLD_PATH
+      ? {
+          ...f,
+          source: f.source.replace(
+            '../models/npc/npc_villager.ashfox',
+            '../models/../other/npc_villager.ashfox',
+          ),
+        }
+      : f.path === HAMLET_MODEL_PATH
+        ? { ...f, path: 'assets/other/npc_villager.ashfox' }
+        : f,
+  );
+  assert.throws(() => compileHamlet(misplaced), /structure import consumed/);
+  const { source } = compileHamlet(files);
+  assert.throws(
+    () =>
+      resolveWorldModelImports(
+        {
+          ...source,
+          entryImports: source.entryImports.map((i) =>
+            i.kind === 'model' ? { ...i, path: '../models/../other/npc_villager.ashfox' } : i,
+          ),
+        },
+        HAMLET_WORLD_PATH,
+        (p) => misplaced.find((f) => f.path === p)?.source,
+      ),
+    /model source under assets\/models\//,
+  );
+};
+
+/** Two cold world entries in the actual worker pool share the coordinator-owned sidecar bytes. */
+const testParallelWorldBuild = async (): Promise<void> => {
+  const files = hamletFiles();
+  const secondPath = 'assets/worlds/hamlet_two.ashfox';
+  const world = files.find((f) => f.path === HAMLET_WORLD_PATH)!;
+  const second = {
+    path: secondPath,
+    source: world.source
+      .replace('world hamlet {', 'world hamlet_two {')
+      .replace('../models/npc/', './../models/./npc/'),
+  };
+  const names = ['hamlet', 'hamlet_two'];
+  const full = readDirectoryWorkspace(
+    JSON.stringify({
+      ...HAMLET_WORKSPACE,
+      packages: HAMLET_WORKSPACE.packages.map((p) =>
+        p.name === 'worlds'
+          ? {
+              ...p,
+              manifest: {
+                ...p.manifest,
+                entries: names.map((name) => ({ name, path: `${name}.ashfox` })),
+              },
+            }
+          : p,
+      ),
+      exports: names.map((name) => ({
+        name,
+        entry: { packageName: 'worlds', entryName: name },
+        format: 'glb',
+        directory: `dist/${name}`,
+      })),
+    }),
+  );
+  // Only these two world entries are planned; imported structures and models are modules.
+  // Both world jobs must therefore occupy distinct workers of the two-worker pool.
+  const sliced = sliceWorkspace({
+    config: full,
+    keepEntryPaths: new Set([HAMLET_WORLD_PATH, secondPath]),
+    keepModulePaths: new Set(files.map((f) => f.path)),
+    includeUndeclaredDeps: true,
+    dropEmptyPackages: true,
+    exports: full.exports,
+  });
+  const configuration = sliced.configJson;
+  assert.equal(sliced.packages.flatMap((p) => p.manifest.entries).length, 2);
+  const previous = process.env.ASHFOX_JOBS;
+  process.env.ASHFOX_JOBS = '2';
+  try {
+    assert.equal(resolveWorkerCount(2), 2, 'the test requires two workers');
+    const bundle = await compileNodeBundle(
+      {
+        input: '.ashfoxworkspace',
+        root: '',
+        configuration,
+        config: readDirectoryWorkspace(configuration),
+        files: [...files, second],
+        hash: '',
+      },
+      'npc-pool-test',
+      undefined,
+      { noCache: true },
+    );
+    for (const suffix of ['glb', 'bat.bin', 'bat.json']) {
+      const shared = names.map(
+        (name) =>
+          bundle.artifacts.find((f) => f.path === `assets/${name}/npcs/npc_villager.${suffix}`)
+            ?.bytes,
+      );
+      assert.ok(shared[0]?.length);
+      assert.equal(shared[0], shared[1], `one compiled ${suffix} shared across world workers`);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.ASHFOX_JOBS;
+    else process.env.ASHFOX_JOBS = previous;
+  }
+};
+
+const testConcurrentNpcCompiler = async (): Promise<void> => {
+  const files = hamletFiles();
+  const world = compileHamlet(files);
+  const compile = createWorldNpcCompiler();
+  const sources = { sourcePath: HAMLET_WORLD_PATH, files, workspace: HAMLET_WORKSPACE };
+  await assert.rejects(
+    createWorldNpcCompiler(AbortSignal.abort())(world, ['npc_villager'], sources),
+    /Compilation cancelled/,
+  );
+  const [a, b] = await Promise.all([
+    compile(world, ['npc_villager'], sources),
+    compile(world, ['npc_villager'], sources),
+  ]);
+  assert.ok(a.length > 0 && a.every((f, i) => f.bytes === b[i]?.bytes));
+  const edited = hamletFiles(true, '#8a5d3f, #b4835e, #d6a982');
+  const different = await compile(compileHamlet(edited), ['npc_villager'], {
+    ...sources,
+    files: edited,
+  });
+  assert.notEqual(
+    Buffer.compare(Buffer.from(a[0]!.bytes), Buffer.from(different[0]!.bytes)),
+    0,
+    'a changed effective closure is not a cache hit',
+  );
+};
+
+/** A standalone file keeps its canonical workspace bucket without relocating output ownership. */
+const testStandaloneModelBucket = async (): Promise<void> => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'npc-standalone-'));
+  try {
+    for (const file of hamletFiles()) {
+      const logical =
+        file.path === 'assets/module/kit/motion.ashfox'
+          ? 'assets/models/npc/motion.ashfox'
+          : file.path;
+      const absolute = path.join(root, logical);
+      fs.mkdirSync(path.dirname(absolute), { recursive: true });
+      fs.writeFileSync(absolute, file.source.replace('"kit/motion"', '"./motion.ashfox"'));
+    }
+    const snapshot = readStandalone(path.join(root, HAMLET_WORLD_PATH), (file) =>
+      fs.readFileSync(file, 'utf8'),
+    );
+    assert.equal(snapshot.root, path.join(root, 'assets'));
+    assert.equal(snapshot.outputSource, 'worlds/hamlet.ashfox');
+    assert.ok(snapshot.files.some((f) => f.path === HAMLET_MODEL_PATH));
+    const world = prepareDirectoryWorld(
+      withStd(snapshot.files),
+      HAMLET_WORLD_PATH,
+      snapshot.config.packages,
+    ).world;
+    const artifacts = await compileWorldLifeModels(world, {
+      sourcePath: HAMLET_WORLD_PATH,
+      workspace: snapshot.config,
+      files: snapshot.files,
+    });
+    assert.equal(artifacts.length, 3);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+};
+
 const pending = (async () => {
   await testHamletCompilesItsNpcs();
   await testHamletWithoutArchetypeFailsClosed();
   await testHamletNpcEditsInvalidate();
+  testResolvedModelBucket();
+  await testConcurrentNpcCompiler();
+  await testParallelWorldBuild();
+  await testStandaloneModelBucket();
 })();
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
   .__ashfoxEngineTestPromises;

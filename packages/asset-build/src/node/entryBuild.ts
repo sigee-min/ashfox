@@ -1,5 +1,7 @@
 import {
   javaBlockModelOptions,
+  parseWorldSource,
+  readDirectoryWorkspace,
   type AshfoxSettingsOverride,
   type StructureAuditReport,
   type WorkspaceCueModelTarget,
@@ -12,7 +14,8 @@ import { writeCacheJson, type DiskCacheContext } from './diskCache';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import { entrySelectorKey, joinPackagePath } from './planLayout';
 import { collectExactModelPackageInterfaces, computeModelWorkspaceHash } from './modelHash';
-import { resolveWorkerCount, type WorkerPoolHandle } from './workerPool';
+import { assertNotAborted, resolveWorkerCount, type WorkerPoolHandle } from './workerPool';
+import { createWorldNpcCompiler } from './worldImports';
 import { executeWorkerTask, type TargetExportSpec, type WorkerTaskInput } from './workerTask';
 
 export interface NodeCheckProduct {
@@ -140,6 +143,67 @@ const buildEntryTask = (
   };
 };
 
+type BuildReply = Awaited<ReturnType<typeof executeWorkerTask>>;
+type CompleteEntryReply = Omit<Extract<BuildReply, { kind: 'build-entry' }>, 'productKind'> & {
+  readonly productKind: 'model' | 'sprite' | 'structure' | 'vfx' | 'world';
+};
+type CompleteReply =
+  Exclude<BuildReply, { kind: 'build-entry' | 'build-world' }> | CompleteEntryReply;
+
+/** Terrain workers return the required archetypes; the build coordinator owns all sidecar baking. */
+const attachWorldNpcArtifacts = async (
+  reply: BuildReply,
+  entry: PlannedEntry,
+  compileNpcs: ReturnType<typeof createWorldNpcCompiler>,
+): Promise<CompleteReply> => {
+  if (reply.kind !== 'build-world') return reply;
+  const source = entry.files.find((f) => f.path === entry.sourcePath)!;
+  const npcs = await compileNpcs(
+    { source: parseWorldSource(source.source, source.path) },
+    reply.archetypes,
+    {
+      sourcePath: entry.sourcePath,
+      files: entry.files,
+      workspace: readDirectoryWorkspace(entry.subConfigJson),
+    },
+  );
+  return {
+    kind: 'build-entry',
+    productKind: reply.productKind,
+    metadata: reply.metadata,
+    targets: reply.targets.map((t) => ({ ...t, files: [...t.files, ...npcs] })),
+  };
+};
+
+const storeBuildReply = (
+  entry: PlannedEntry,
+  reply: CompleteReply,
+  targets: readonly TargetExportSpec[],
+  cache: DiskCacheContext,
+  resolved: Map<string, ResolvedBuildEntry>,
+): void => {
+  if (reply.kind !== 'check-entry' && reply.kind !== 'build-entry') {
+    throw new BuildFailure('build.worker', 'Invalid build reply', 3);
+  }
+  const metadata =
+    reply.kind === 'check-entry'
+      ? { width: 0, height: 0, profile: 'item' as const }
+      : reply.metadata;
+  const item: ResolvedBuildEntry = {
+    entry,
+    productKind: reply.productKind,
+    metadata,
+    targets: reply.kind === 'check-entry' ? [] : reply.targets,
+    pkgInterfaces: reply.pkgInterfaces,
+    ...(reply.cueSummary
+      ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
+      : {}),
+    ...entryWarnings(entry, reply.warnings),
+  };
+  resolved.set(entrySelectorKey(entry.entry), item);
+  writeCachedBuildEntry(item, targets, cache);
+};
+
 export const resolveUncachedOtherBuilds = async (
   uncachedOther: readonly PlannedEntry[],
   targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
@@ -161,43 +225,20 @@ export const resolveUncachedOtherBuilds = async (
     buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? [], settings, chunkWorkers),
   );
   const replies = await pool.run(tasks, executeWorkerTask, signal);
-  uncachedOther.forEach((entry, idx) => {
-    const key = entrySelectorKey(entry.entry);
-    const targets = targetsByEntry.get(key) ?? [];
-    const reply = replies[idx]!;
-    if (reply.kind === 'check-entry') {
-      const item: ResolvedBuildEntry = {
-        entry,
-        productKind: reply.productKind,
-        metadata: { width: 0, height: 0, profile: 'item' },
-        targets: [],
-        pkgInterfaces: reply.pkgInterfaces,
-        ...(reply.cueSummary
-          ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
-          : {}),
-        ...entryWarnings(entry, reply.warnings),
-      };
-      resolved.set(key, item);
-      writeCachedBuildEntry(item, targets, cache);
-      return;
-    }
-    if (reply.kind !== 'build-entry') {
-      throw new BuildFailure('build.worker', 'Invalid build reply', 3);
-    }
-    const item: ResolvedBuildEntry = {
+  const compileNpcs = createWorldNpcCompiler(signal);
+  const complete = await Promise.all(
+    replies.map((reply, idx) => attachWorldNpcArtifacts(reply, uncachedOther[idx]!, compileNpcs)),
+  );
+  assertNotAborted(signal);
+  uncachedOther.forEach((entry, idx) =>
+    storeBuildReply(
       entry,
-      productKind: reply.productKind,
-      metadata: reply.metadata,
-      targets: reply.targets,
-      pkgInterfaces: reply.pkgInterfaces,
-      ...(reply.cueSummary
-        ? { cueSummary: { ...reply.cueSummary, filePath: entry.sourcePath } }
-        : {}),
-      ...entryWarnings(entry, reply.warnings),
-    };
-    resolved.set(key, item);
-    writeCachedBuildEntry(item, targets, cache);
-  });
+      complete[idx]!,
+      targetsByEntry.get(entrySelectorKey(entry.entry)) ?? [],
+      cache,
+      resolved,
+    ),
+  );
 };
 
 const variantHashFileFor = (entry: PlannedEntry) =>

@@ -1,6 +1,13 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { deliverProductTarget } from '../../../asset-build/src/bundle/delivery/registry';
+import { disposeGlbTree } from '../../../render-core/src/glbLoad';
+import { sliceShowcaseWorkspaceCached } from './showcasecache';
 
 import {
+  loadWorldNpcKit,
+  prepareAshfoxTemplate,
   type AshfoxCrowdMeta,
   type AshfoxTemplate,
   type AshfoxWorldNpcKit,
@@ -101,4 +108,37 @@ export const syntheticNpcLoader = (
     },
   };
   return { loader, held: () => held };
+};
+
+/** Real production GLB primitives and BAT bytes. Node substitutes only image decoding. */
+export const realNpcKit = async (archetypes: readonly string[]): Promise<AshfoxWorldNpcKit> => {
+  const compiled = sliceShowcaseWorkspaceCached({ models: archetypes });
+  const files = new Map<string, Uint8Array>();
+  for (const product of compiled.products) {
+    const name = product.entry.entryName;
+    const delivered = await deliverProductTarget({ name, format: 'glb' }, product, {
+      buildKey: 'real-npc-test',
+    });
+    for (const f of delivered.files) files.set(`npcs/${f.path}`, f.bytes);
+  }
+  const decoder = (
+    MeshoptModule as { MeshoptDecoder?: Parameters<GLTFLoader['setMeshoptDecoder']>[0] }
+  ).MeshoptDecoder;
+  const loader = new GLTFLoader().setMeshoptDecoder(decoder ?? null);
+  // Keep every glTF texture identity distinct (only texels are stubbed), so cutout partitions are real.
+  loader.register(() => ({
+    name: 'npc_image_decode_stub',
+    loadTexture: () => Promise.resolve(new THREE.Texture()),
+  }));
+  const bytes = (url: string) => new Uint8Array(files.get(url)!);
+  return loadWorldNpcKit(archetypes, {
+    resolve: (url) => url,
+    fetchFn: async (input) => new Response(bytes(String(input))),
+    acquire: async (url) => {
+      const gltf = await loader.parseAsync(bytes(url).buffer, '');
+      prepareAshfoxTemplate(gltf.scene);
+      return { scene: gltf.scene, animations: gltf.animations };
+    },
+    release: (template) => disposeGlbTree(template.scene),
+  });
 };

@@ -213,8 +213,9 @@ const testHydrologyContinuityAndLakeTermination = (): void => {
   const showcaseDir = path.resolve(__dirname, '../../../../showcase/assets/worlds');
   for (const file of ['frostspire_basin.ashfox', 'aethelgard_openworld.ashfox']) {
     const src = fs.readFileSync(path.join(showcaseDir, file), 'utf8');
-    assertHydrologyBankContainment(file, src);
-    const prod = compileTestWorld(parseWorldSource(src, file));
+    const sourcePath = `assets/worlds/${file}`;
+    assertHydrologyBankContainment(sourcePath, src);
+    const prod = compileTestWorld(parseWorldSource(src, sourcePath));
     const hf = prod.heightfield;
     const n = hf.gridSize;
     for (let i = 0; i < hf.heights.length; i += 1) {

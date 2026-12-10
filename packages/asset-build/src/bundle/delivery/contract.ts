@@ -45,8 +45,6 @@ export interface DeliveryCompileContext {
   readonly extractLineage?: boolean;
   readonly settings?: AshfoxSettingsOverride;
   readonly resolveModelProject?: (product: ProductByKind['model']) => OpenedProject;
-  /** Compiled `npcs/` resident archetype sidecars a world target ships beside its manifest. */
-  readonly worldNpcs?: readonly Artifact[];
 }
 
 export interface DeliveryArtifacts {

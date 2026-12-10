@@ -13,6 +13,7 @@ import {
 import {
   NPC_CLIP_ORDER,
   NPC_CLIP_ROWS,
+  realNpcKit,
   syntheticNpcKit,
   syntheticNpcLoader,
 } from '../support/npckit';
@@ -95,10 +96,17 @@ const crowdOf = (group: THREE.Group, archetype: string): THREE.InstancedMesh => 
 };
 const clipOf = (crowd: THREE.InstancedMesh, i: number): string =>
   NPC_CLIP_ORDER[crowd.geometry.getAttribute('aBatClip').getX(i) / NPC_CLIP_ROWS]!;
-const drawCallsOf = (group: THREE.Group): number => {
+/** Count the visible Three draw ranges, not crowd handles or hidden material slots. */
+const drawCallsOf = (group: THREE.Object3D): number => {
   let calls = 0;
-  group.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) calls += 1;
+  group.traverseVisible((obj) => {
+    if (!(obj instanceof THREE.InstancedMesh) || obj.count === 0) return;
+    calls += Array.isArray(obj.material)
+      ? obj.geometry.groups.filter(
+          (g: { count: number; materialIndex?: number }) =>
+            g.count > 0 && obj.material[g.materialIndex!]?.visible,
+        ).length
+      : Number(obj.material.visible);
   });
   return calls;
 };
@@ -299,20 +307,81 @@ const testNpcSidecarFetchIsUnbound = async (): Promise<void> => {
   kit.release();
 };
 
-/** 24+ residents over every archetype stay one crowd draw per archetype plus the lanterns. */
-const testCrowdIsAFewDrawCalls = (): void => {
-  const [loop] = LIFE.residents[0]!.loops;
-  const residents = Array.from({ length: 32 }, (_, i) => ({
-    id: `r${i}`,
-    trade: 'villager',
-    archetype: WORLD_NPC_ARCHETYPES[i % WORLD_NPC_ARCHETYPES.length]!,
-    loops: [loop!],
-  }));
-  const life = lifeOf({ ...LIFE, animals: [], residents, archetypes: [...WORLD_NPC_ARCHETYPES] });
-  run(life, 2, 'noon');
-  assert.ok(drawCallsOf(life.group) <= 12, `${drawCallsOf(life.group)} draw calls`);
-  for (const a of WORLD_NPC_ARCHETYPES) assert.equal(crowdOf(life.group, a).count, 4);
-  life.dispose();
+/** Both actual archetype families exercise multi-material visible draw ranges and disposal. */
+const testCrowdIsAFewDrawCalls = async (): Promise<void> => {
+  for (const modern of [false, true]) {
+    const archetypes = WORLD_NPC_ARCHETYPES.filter((a) => a.startsWith('npc_commuter') === modern);
+    const residents = Array.from({ length: 30 }, (_, i) => ({
+      id: `r${i}`,
+      trade: 'villager',
+      archetype: archetypes[i % archetypes.length]!,
+      loops: [
+        {
+          stages: ['noon'],
+          points: [
+            [0, 0, 0],
+            [1, 0, 0],
+            [0, 0, 0],
+          ] as const,
+          stops: [],
+        },
+      ],
+    }));
+    const root = new THREE.Group();
+    const kit = await realNpcKit(archetypes);
+    const life = createWorldLifeController(
+      root,
+      { smoke: [], flocks: [], animals: [], residents, archetypes },
+      { npcs: kit },
+    );
+    run(life, 2, 'noon');
+    assert.equal(life.agents.filter((a) => a.present).length, 30);
+    const calls = drawCallsOf(life.group);
+    assert.ok(calls <= 12 && calls > archetypes.length, `${calls} actual resident draw ranges`);
+    const resources = crowdResources(life.group);
+    assert.ok(resources.size > archetypes.length * 4, 'real multi-material BAT crowd allocations');
+    assert.ok(
+      [...resources].some((r) => 'alphaTest' in r && r.alphaTest > 0 && 'map' in r && r.map),
+      'real face cutout material is present',
+    );
+    let disposed = 0;
+    for (const r of resources) {
+      const mark = () => disposed++;
+      if (r instanceof THREE.InstancedMesh) r.addEventListener('dispose', mark);
+      else if (r instanceof THREE.Texture) r.addEventListener('dispose', mark);
+      else r.addEventListener('dispose', mark);
+    }
+    life.dispose();
+    life.dispose();
+    assert.equal(disposed, resources.size, 'all real crowd GPU resources released once');
+    assert.equal(root.children.length, 0);
+  }
+};
+
+const crowdResources = (
+  root: THREE.Object3D,
+): Set<THREE.Material | THREE.BufferGeometry | THREE.Texture | THREE.InstancedMesh> => {
+  const resources = new Set<
+    THREE.Material | THREE.BufferGeometry | THREE.Texture | THREE.InstancedMesh
+  >();
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.InstancedMesh)) return;
+    resources.add(obj).add(obj.geometry);
+    for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+      resources.add(mat);
+      if (!mat.visible || !obj.customDepthMaterial) continue;
+      const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as Parameters<
+        THREE.Material['onBeforeCompile']
+      >[0];
+      mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+      const bat = shader.uniforms.uBatTex?.value;
+      assert.ok(bat instanceof THREE.DataTexture);
+      resources.add(bat);
+    }
+    if (obj.customDepthMaterial) resources.add(obj.customDepthMaterial);
+    if (obj.customDistanceMaterial) resources.add(obj.customDistanceMaterial);
+  });
+  return resources;
 };
 
 const BOX_MAN = /PERSON_BOXES|ashfoxWorldLife_person|aOutfit|aAccent/;
@@ -331,16 +400,19 @@ const testNoBoxManResidue = (): void => {
 };
 
 /** The compiled contract drives the runtime as it is, with no adapter between them. */
-const testCompiledVillageMoves = (): void => {
+const testCompiledVillageMoves = async (): Promise<void> => {
   const { life: compiled, timeStages } = compileShowcaseWorld('thornhold_basin').worldState;
-  const life = lifeOf(compiled!);
-  assert.ok(drawCallsOf(life.group) <= 12, 'a whole village is a handful of draw calls');
+  const kit = await realNpcKit(compiled!.archetypes);
+  const life = createWorldLifeController(new THREE.Group(), compiled, { npcs: kit });
   const out = (stage: string): number => {
     run(life, 6, stage);
     assert.ok(life.agents.every((a) => a.position.toArray().every(Number.isFinite)));
     return life.agents.filter((a) => a.present).length;
   };
   const counts = Object.fromEntries(timeStages.map(({ stage }) => [stage, out(stage)]));
+  run(life, 6, 'noon');
+  const crowd = life.group.getObjectByName('ashfoxWorldLife_npcs')!;
+  assert.ok(drawCallsOf(crowd) <= 12, 'a whole village is a handful of actual draw ranges');
   assert.ok(counts.noon! > life.agents.length * 0.6, `noon is busy (${counts.noon})`);
   assert.ok(counts.night! < counts.noon! * 0.3, `night is quiet (${counts.night})`);
   assert.ok(counts.night! > 0, 'the watch is still out');
@@ -393,9 +465,9 @@ const main = async (): Promise<void> => {
   testResidentsFailClosed();
   await testNpcSidecarsFailClosed();
   await testNpcSidecarFetchIsUnbound();
-  testCrowdIsAFewDrawCalls();
+  await testCrowdIsAFewDrawCalls();
   testNoBoxManResidue();
-  testCompiledVillageMoves();
+  await testCompiledVillageMoves();
   console.log('worldlifesdk tests ok');
 };
 const pending = main();

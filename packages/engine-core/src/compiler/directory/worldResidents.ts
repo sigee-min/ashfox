@@ -1,9 +1,10 @@
 import { WORLD_NPC_ARCHETYPES } from '../../../../../library/sdk/spec/worldManifest';
+import { entryBucketViolation } from '../../project/directory/canonicalLayout';
 import { inspectNativeSource } from '../../project/directory/source';
 import type { WorldSourceUnit } from '../../project/world';
 import { failWorldImport } from '../../project/world/parseSpec';
 import type { WorldProduct } from '../world';
-import { resolveStructureImportPath } from './structureCustom';
+import { resolveImportPath } from '../../project/stdlib/resolve';
 
 const ARCHETYPE_IDS: ReadonlySet<string> = new Set(WORLD_NPC_ARCHETYPES);
 
@@ -25,7 +26,10 @@ export const resolveWorldModelImports = (
   const byArchetype = new Map<string, string>();
   for (const imp of unit.entryImports) {
     if (imp.kind !== 'model') continue;
-    const path = resolveStructureImportPath(entryPath, imp.path);
+    const path = resolveImportPath(entryPath, imp.path);
+    if (!path || entryBucketViolation(path, 'model')) {
+      return failWorldImport(entryPath, imp.span, 'model source under assets/models/', imp.path);
+    }
     const source = readSource(path);
     if (source === undefined) {
       return failWorldImport(entryPath, imp.span, 'workspace model source', imp.path);

@@ -22,7 +22,7 @@ const CANONICAL_BUCKETS = new Set(['models', 'sprites', 'sounds', 'structures', 
 
 const resolveStandaloneAnchor = (
   input: string,
-): { readonly root: string; readonly entryPath: string } => {
+): { readonly root: string; readonly entryPath: string; readonly assetRoot: boolean } => {
   let cursor = path.dirname(input);
   const segments = [path.basename(input)];
   while (segments.length <= 4) {
@@ -31,15 +31,16 @@ const resolveStandaloneAnchor = (
     if (parent === cursor) break;
     segments.unshift(base);
     if (CANONICAL_BUCKETS.has(base) && path.basename(parent) === 'assets') {
-      return { root: parent, entryPath: segments.join('/') };
+      return { root: parent, entryPath: ['assets', ...segments].join('/'), assetRoot: true };
     }
     cursor = parent;
   }
-  return { root: path.dirname(input), entryPath: path.basename(input) };
+  return { root: path.dirname(input), entryPath: path.basename(input), assetRoot: false };
 };
 
 interface StandaloneVisitState {
   readonly root: string;
+  readonly assetRoot: boolean;
   readonly readText: (file: string, limit: number) => string;
   readonly stdLibraries: ReadonlyMap<string, string>;
   readonly files: DirectoryFile[];
@@ -51,10 +52,14 @@ interface StandaloneVisitState {
 const assertChildKind = (childKind: string, parentKind: string, target: string): void => {
   const valid =
     childKind === 'module' ||
-    (parentKind === 'world' && childKind === 'structure') ||
+    (parentKind === 'world' && (childKind === 'structure' || childKind === 'model')) ||
     ((parentKind === 'structure' || parentKind === 'module') && childKind === 'model');
   if (!valid) throw new BuildFailure('source.import', 'Expected module: ' + target);
 };
+
+/** Logical source paths retain the canonical assets bucket; disk and output ownership remain root-relative. */
+const standaloneLocalPath = (assetRoot: boolean, logicalPath: string): string =>
+  assetRoot ? path.posix.relative('assets', logicalPath) : logicalPath;
 
 const readStandaloneSource = (state: StandaloneVisitState, relative: string): string => {
   if (isStdLibraryLogicalPath(relative)) {
@@ -65,8 +70,9 @@ const readStandaloneSource = (state: StandaloneVisitState, relative: string): st
     }
     return source;
   }
-  const file = contained(state.root, relative);
-  assertExactPathCase(state.root, relative, 'source.import');
+  const local = standaloneLocalPath(state.assetRoot, relative);
+  const file = contained(state.root, local);
+  assertExactPathCase(state.root, local, 'source.import');
   return state.readText(file, 262144);
 };
 
@@ -211,10 +217,11 @@ export const readStandalone = (
   input: string,
   readText: (file: string, limit: number) => string,
 ): Snapshot => {
-  const { root, entryPath } = resolveStandaloneAnchor(input);
+  const { root, entryPath, assetRoot } = resolveStandaloneAnchor(input);
   const stdRoots = path.basename(root) === 'assets' ? [path.dirname(root), root] : [root];
   const state: StandaloneVisitState = {
     root,
+    assetRoot,
     readText,
     stdLibraries: resolveEffectiveStdLibraries(undefined, stdRoots),
     files: [],
@@ -232,6 +239,6 @@ export const readStandalone = (
     config: readDirectoryWorkspace(configuration),
     files: state.files,
     hash: digest(json({ configuration, files: state.files })),
-    outputSource: entryPath,
+    outputSource: standaloneLocalPath(assetRoot, entryPath),
   };
 };

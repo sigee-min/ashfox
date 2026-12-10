@@ -440,7 +440,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     if (outputs !== null) draft.outputs.push(...outputs);
     else if (stmt.kind === 'import')
       draft.entryImports.push({
-        kind: worldImportKind(stmt.path),
+        kind: worldImportKind(file, stmt.path),
         alias: stmt.alias,
         path: stmt.path,
         span: stmt.span,

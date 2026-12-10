@@ -107,7 +107,10 @@ for (const file of [
   'frostspire_basin.ashfox',
   'thornhold_basin.ashfox',
 ]) {
-  const unit = parseWorldSource(fs.readFileSync(path.join(showcaseWorldDir, file), 'utf8'), file);
+  const unit = parseWorldSource(
+    fs.readFileSync(path.join(showcaseWorldDir, file), 'utf8'),
+    `assets/worlds/${file}`,
+  );
   const prod = compileTestWorld(unit, SHOWCASE_STRUCTS, SHOWCASE_ROLES);
   assertZoningClean(prod, file);
   const { step, n } = worldLod0ColumnGrid(prod.heightfield);
