@@ -68,16 +68,14 @@ const verifyStreetDistance = (shot: WorldShot, name: string): void => {
   assert.ok(distance >= 20 && distance <= 55, `${name}: expected a 20–55m street view`);
 };
 
-const planShots = (
+const planStreetShots = (
   gate: CaptureGate,
   prepared: ReturnType<typeof prepare>,
-): readonly WorldShot[] => {
+): readonly [WorldShot, WorldShot] => {
   const dayShot = declaredWorldShot(prepared, gate.day);
   const nightShot = declaredWorldShot(prepared, gate.night);
-  const closeup = declaredWorldShot(prepared, NPC_CLOSEUP);
   assert.equal(dayShot.stage, 'noon');
   assert.equal(nightShot.stage, 'night');
-  assert.equal(closeup.stage, 'noon');
   verifyStreetDistance(nightShot, gate.night);
   if (gate.world === 'metro_crossing') {
     const alley = declaredWorldShot(prepared, 'back_alley');
@@ -91,9 +89,18 @@ const planShots = (
       'plaza comparison must use identical framing',
     );
   }
+  return [dayShot, nightShot];
+};
+
+const planNpcShots = (
+  gate: CaptureGate,
+  prepared: ReturnType<typeof prepare>,
+): readonly [WorldShot, WorldShot] => {
+  const closeup = declaredWorldShot(prepared, NPC_CLOSEUP);
+  assert.equal(closeup.stage, 'noon');
   assert.equal(prepared.product?.kind, 'world');
   verifyCloseupStop(prepared.product.world, closeup, gate.resident);
-  return [dayShot, nightShot, closeup, { ...closeup, withoutLife: true }];
+  return [closeup, { ...closeup, withoutLife: true }];
 };
 
 /** Existing Metro neon and street-tree thresholds remain additive to the cross-world street gate. */
@@ -114,46 +121,84 @@ const verifyStreetMetrics = (world: string, day: Buffer, night: Buffer): void =>
   }
 };
 
-/** One compile, actual WebGL frames, and an identical background control for the closeup. */
-const testWorldCapture = async (gate: CaptureGate): Promise<void> => {
+interface CapturePair {
+  readonly names: readonly [string, string];
+  readonly plan: (prepared: ReturnType<typeof prepare>) => readonly [WorldShot, WorldShot];
+  readonly verify: (first: Buffer, second: Buffer) => void;
+}
+
+const streetPair = (gate: CaptureGate): CapturePair => {
   verifyNightGateBoundaries();
+  return {
+    names: [gate.day, gate.night],
+    plan: (prepared) => planStreetShots(gate, prepared),
+    verify: (day, night) => verifyStreetMetrics(gate.world, day, night),
+  };
+};
+
+const npcPair = (gate: CaptureGate): CapturePair => {
   verifyNpcGateBoundaries();
   assert.doesNotMatch(
     fs.readFileSync(path.join(root, 'library/sdk/three/core/worldLifeCast.ts'), 'utf8'),
     /PERSON_BOXES/,
   );
-  const { world, day, night } = gate;
+  return {
+    names: [NPC_CLOSEUP, 'npc_background'],
+    plan: (prepared) => planNpcShots(gate, prepared),
+    verify: (closeup, background) => verifyNpcCloseup(closeup, background, gate.world),
+  };
+};
+
+/** Each comparison pair shares one compiled world and real WebGL capture. */
+const testWorldCapture = async (
+  world: string,
+  pairs: readonly CapturePair[],
+  lifeShadow: boolean,
+): Promise<void> => {
   const source = path.join(root, 'showcase/assets/worlds', `${world}.ashfox`);
-  const names = [day, night, NPC_CLOSEUP, 'npc_background'];
-  // The existing life-shadow audit also counts real WebGL draw calls for 30 residents.
-  const frames = await captureWorldFrames(source, (prepared) => planShots(gate, prepared), {
-    lifeShadow: true,
-  });
+  const names = pairs.flatMap((pair) => pair.names);
+  const frames = await captureWorldFrames(
+    source,
+    (prepared) => pairs.flatMap((pair) => pair.plan(prepared)),
+    { lifeShadow },
+  );
   saveWorldCaptureArtifacts(world, names, frames);
-  const [dayFrame, nightFrame, closeup, background] = frames;
-  assert.ok(dayFrame && nightFrame && closeup && background);
   for (const frame of frames) {
     assert.equal(frame.readUInt32BE(16), 960);
     assert.equal(frame.readUInt32BE(20), 600);
   }
-  verifyStreetMetrics(world, dayFrame, nightFrame);
-  verifyNpcCloseup(closeup, background, world);
+  pairs.forEach((pair, index) => {
+    const first = frames[index * 2];
+    const second = frames[index * 2 + 1];
+    assert.ok(first && second);
+    pair.verify(first, second);
+  });
 };
 
-export const testThornholdPlaza = (): Promise<void> =>
-  testWorldCapture({
-    world: 'thornhold_basin',
-    day: 'plaza_day',
-    night: 'plaza_night',
-    resident: 'resident_thornhold_widow_cottage',
-    sameFraming: true,
-  });
+const THORNHOLD_GATE: CaptureGate = {
+  world: 'thornhold_basin',
+  day: 'plaza_day',
+  night: 'plaza_night',
+  resident: 'resident_thornhold_widow_cottage',
+  sameFraming: true,
+};
 
+const METRO_GATE: CaptureGate = {
+  world: 'metro_crossing',
+  day: 'day_avenue',
+  night: 'night_neon',
+  resident: 'resident_central_crossing_neon_ramen_shop',
+  sameFraming: false,
+};
+
+// Thornhold's four frames exceeded the per-unit budget. Keep each comparison together
+// but run the resident closeup and its life-shadow audit as a separate capture unit.
+export const testThornholdPlaza = (): Promise<void> =>
+  testWorldCapture(THORNHOLD_GATE.world, [streetPair(THORNHOLD_GATE)], false);
+
+export const testThornholdNpc = (): Promise<void> =>
+  testWorldCapture(THORNHOLD_GATE.world, [npcPair(THORNHOLD_GATE)], true);
+
+// Metro's world is cheaper to compile and render; both pairs fit one unit.
 export const testMetroNightCaptures = (): Promise<void> =>
-  testWorldCapture({
-    world: 'metro_crossing',
-    day: 'day_avenue',
-    night: 'night_neon',
-    resident: 'resident_central_crossing_neon_ramen_shop',
-    sameFraming: false,
-  });
+  testWorldCapture(METRO_GATE.world, [streetPair(METRO_GATE), npcPair(METRO_GATE)], true);
