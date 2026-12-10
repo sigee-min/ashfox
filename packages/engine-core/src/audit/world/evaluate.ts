@@ -10,6 +10,7 @@ import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/worl
 import { sampleRoadTunnelFloorAt } from '../../compiler/world/tunnelRoute';
 import { auditVillageSettlements } from '../../compiler/world/village';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
+import { checkChunkDrawBudget } from './drawBudget';
 import type { WorldScatterSpec } from '../../project/world/contract';
 import {
   checkTerrainWatertightness,
@@ -81,9 +82,6 @@ export interface WorldAuditReport {
 }
 
 const PAD_TOLERANCE_M = 0.05;
-const MAX_CHUNK_DRAW_CALLS = 16;
-/** Horizon: one opaque terrain draw plus one separate water draw. */
-const MAX_HORIZON_DRAW_CALLS = 2;
 /** Single terrain primitive per chunk LOD (u16 on 64m chunks, u32 on >=128m chunks). */
 const MAX_CHUNK_PRIMITIVE_VERTICES = 262144;
 
@@ -262,39 +260,6 @@ const checkHeightIntegrity = (product: WorldProduct) => {
   };
 };
 
-const checkChunkDrawBudget = (bundle: WorldGltfBundle | undefined) => {
-  if (!bundle) {
-    return {
-      maxChunkDrawCalls: 0,
-      horizonDrawCalls: 1,
-      gate: {
-        id: 'chunk_draw_budget' as const,
-        passed: true,
-        message: 'Chunk draw-call budget not evaluated (no GLTF bundle supplied).',
-        targets: [] as readonly string[],
-      },
-    };
-  }
-  let maxChunkDrawCalls = 0;
-  const bad: string[] = [];
-  for (const c of bundle.chunks) {
-    maxChunkDrawCalls = Math.max(maxChunkDrawCalls, c.meta.drawCallsLod0);
-    if (c.meta.drawCallsLod0 > MAX_CHUNK_DRAW_CALLS) bad.push(c.glbPath);
-  }
-  if (bundle.horizonDrawCalls < 1 || bundle.horizonDrawCalls > MAX_HORIZON_DRAW_CALLS) {
-    bad.push(bundle.horizonGlbPath);
-  }
-  const message =
-    bad.length === 0
-      ? `All chunks within <= ${MAX_CHUNK_DRAW_CALLS} LOD0 draw calls (peak ${maxChunkDrawCalls}) and <= ${MAX_HORIZON_DRAW_CALLS} horizon draws.`
-      : `Draw-call budget exceeded on ${bad.join(', ')}.`;
-  return {
-    maxChunkDrawCalls,
-    horizonDrawCalls: bundle.horizonDrawCalls,
-    gate: { id: 'chunk_draw_budget' as const, passed: bad.length === 0, message, targets: bad },
-  };
-};
-
 const checkChunkVertexBudget = (bundle: WorldGltfBundle | undefined) => {
   let maxLod0 = 0;
   const bad: string[] = [];
@@ -431,7 +396,7 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
   const road = checkRoadSlopes(product);
   const scatter = checkScatterAvoidance(product);
   const integrity = checkHeightIntegrity(product);
-  const budget = checkChunkDrawBudget(bundle);
+  const budget = checkChunkDrawBudget(product, bundle);
   const vertexBudget = checkChunkVertexBudget(bundle);
   const quantDraws = checkWorldQuantAndDraws(bundle);
   const byteBudget = checkWorldChunkByteBudget(bundle);

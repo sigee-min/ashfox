@@ -1,8 +1,13 @@
 ashfox 1
 // Phase 1 CBD arterial boulevard showcase: straight 640 m 8-lane modern_urban boulevard
 // with planted median, 5.5 m sidewalks, lane markings, stop bars, zebra crossings, and
-// deterministic tree-pit / furniture / frontage SSOT slots.
+// deterministic tree-pit / furniture / frontage SSOT slots, lined on both frontages by a Phase 3
+// curtain-wall office streetwall that a single-draw far-field tower proxy carries to the horizon.
 world cbd_boulevard {
+  import "../structures/cbd/cbd_podium_lobby.ashfox" as cbd_podium_lobby;
+  import "../structures/cbd/cbd_slab_podium.ashfox" as cbd_slab_podium;
+  import "../structures/cbd/cbd_curtain_shaft.ashfox" as cbd_curtain_shaft;
+  import "../structures/cbd/cbd_crown.ashfox" as cbd_crown;
   outputs = [glb];
 
   preview boulevard_day_axis {
@@ -27,7 +32,7 @@ world cbd_boulevard {
 
   terrain {
     size = 704u;
-    chunk_size = 64u;
+    chunk_size = 32u;
     streaming = true;
     sea_level = 0;
     ocean_floor = -18;
@@ -69,5 +74,12 @@ world cbd_boulevard {
     tree_pitch = 9.0;
     crossings = [120, 320, 520];
     frontage_setback = 1.5;
+    streetwall {
+      podiums = [cbd_slab_podium, cbd_podium_lobby];
+      variants = [cbd_curtain_shaft, cbd_curtain_shaft.bronze, cbd_curtain_shaft.vertical_fin];
+      crown = cbd_crown;
+      floors = (20, 40);
+      gap = (4, 8);
+    }
   }
 }

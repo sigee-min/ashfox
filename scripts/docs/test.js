@@ -132,7 +132,9 @@ const main = async () => {
         starter,
         {
           env: { ...process.env, ASHFOX_JOBS: process.env.ASHFOX_JOBS || '1' },
-          timeout: 600000,
+          // Single-job check of the full showcase shares the CI runner with the parallel
+          // quality gates; it already took ~540 s there before the CBD streetwall towers.
+          timeout: 900000,
         },
       ),
       run(process.execPath, ['build.mjs'], webGameDir, {

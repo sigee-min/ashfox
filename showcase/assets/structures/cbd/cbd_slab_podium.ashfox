@@ -1,0 +1,82 @@
+ashfox 1
+// Streetwall slab podium: a 32b-wide double-height glazed lobby on piloti columns with a long
+// street canopy. Same 16b depth as `cbd_curtain_shaft` and `cbd_crown`, so a tower stands on it
+// at an integer anchor along its width; a boulevard `streetwall` mixes it with `cbd_podium_lobby`.
+structure cbd_slab_podium {
+  import "../../module/cbd/cbd_podium.ashfox" as podium;
+
+  density = 2;
+  seed = 5031;
+  size = (32b, 9b, 16b);
+  role = hall;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+  preview cutaway { sheet = cutaway; }
+
+  floor lobby_level {
+    y = 0b;
+    height = 8b;
+    room slab_lobby {
+      from = (2b, 2b);
+      size = (28b, 12b);
+      kind = hall;
+      plinth = podium.Palette.plinth;
+      floor = podium.Palette.floor_lobby;
+      wall = podium.Palette.plinth;
+      frame = podium.Palette.mullion;
+      ceiling = podium.Palette.bright;
+      interior {
+        dna { arch = modern; mood = minimal_bright; }
+        architecture {
+          floor_pattern = tile;
+          baseboard = led_strip;
+          wainscot = none;
+          molding = neon_channel;
+          ceiling = coffered;
+          strip_light_color = "#d8eeff";
+        }
+        counter reception_desk { on = north; size = (3, 1); }
+        study_nook concierge_desk { on = nw; }
+        study_nook lounge_desk { on = ne; }
+        sofa lobby_lounge { on = east; }
+        pendant lobby_light { on = center; drop = 2.0; }
+      }
+    }
+    facade slab_lobby.south {
+      door { at = center; width = 2b; height = 3b; block = podium.Palette.door; hinge = left; frame = podium.Palette.mullion; lintel = podium.Palette.mullion; }
+      // Storefront bays flank the entry so the 28b street elevation reads as glazed retail frontage.
+      window { at = 2b; width = 3b; height = 5b; y_offset = 1b; glass = podium.Palette.glass; frame = podium.Palette.mullion; lintel = podium.Palette.mullion; }
+      window { at = 7b; width = 3b; height = 5b; y_offset = 1b; glass = podium.Palette.glass; frame = podium.Palette.mullion; lintel = podium.Palette.mullion; }
+      window { at = 18b; width = 3b; height = 5b; y_offset = 1b; glass = podium.Palette.glass; frame = podium.Palette.mullion; lintel = podium.Palette.mullion; }
+      window { at = 23b; width = 3b; height = 5b; y_offset = 1b; glass = podium.Palette.glass; frame = podium.Palette.mullion; lintel = podium.Palette.mullion; }
+    }
+    facade lobby_glazing {
+      on = [slab_lobby.north, slab_lobby.east, slab_lobby.west];
+      window { symmetric = 1b; width = 3b; height = 5b; y_offset = 1b; glass = podium.Palette.glass; frame = podium.Palette.mullion; lintel = podium.Palette.mullion; }
+    }
+  }
+
+  // Piloti columns carry the shaft above the colonnade ring.
+  place podium.PilotiColumn { at = (0b, 0b, 0b); rotate = 0; }
+  place podium.PilotiColumn { at = (15b, 0b, 0b); rotate = 0; }
+  place podium.PilotiColumn { at = (30b, 0b, 0b); rotate = 0; }
+  place podium.PilotiColumn { at = (0b, 0b, 14b); rotate = 0; }
+  place podium.PilotiColumn { at = (15b, 0b, 14b); rotate = 0; }
+  place podium.PilotiColumn { at = (30b, 0b, 14b); rotate = 0; }
+  // Long street canopy along the south frontage and the transfer slab under the shaft.
+  box { from = (2b, 4b, 0b); to = (29b, 4b, 1b); block = podium.Palette.canopy; }
+  box { from = (0b, 8b, 0b); to = (31b, 8b, 15b); block = podium.Palette.plinth; }
+  set { at = (2b, 5b, 0b); block = podium.Palette.stair_trim; }
+  set { at = (29b, 5b, 0b); block = podium.Palette.stair_trim; }
+  set { at = (15b, 5b, 0b); block = podium.Palette.grille; }
+  set { at = (16b, 5b, 0b); block = podium.Palette.grille; }
+  place podium.LobbySconce { at = (3b, 1b, 0b); rotate = 0; }
+  place podium.LobbySconce { at = (12b, 1b, 0b); rotate = 0; }
+  place podium.LobbySconce { at = (19b, 1b, 0b); rotate = 0; }
+  place podium.LobbySconce { at = (28b, 1b, 0b); rotate = 0; }
+
+  anchor slab_entry : std.entry { room = slab_lobby; wall = south; normal = south; pool = "ashfox:streets"; target = "road_join"; }
+}

@@ -2,12 +2,9 @@ import type { SourceSpan } from '../../../project/source/contract';
 import type { WorldTowerStackSpec } from '../../../project/world/contract';
 import { WORLD_HEIGHT_LIMIT } from '../../../project/world/limits';
 import { failWorldImport, failWorldLayout } from '../../../project/world/parseSpec';
-import type {
-  WorldCompiledPlacement,
-  WorldPlacementStackLevel,
-  WorldStructureCatalog,
-  WorldStructureRef,
-} from '../contract';
+import type { WorldCompiledPlacement, WorldStructureCatalog, WorldStructureRef } from '../contract';
+import type { WorldPlacementStackFrame, WorldPlacementStackLevel } from '../contractTowerStack';
+import { placementWorldDirection } from '../footprint';
 
 /** Voxel rows one above-ground module occupies: its evaluated grid height, else its declared height. */
 const moduleHeight = (ref: WorldStructureRef): number => ref.grid?.size[1] ?? ref.size[1];
@@ -24,20 +21,55 @@ const resolveModule = (
   structures.get(name) ??
   failWorldImport(file, tower.span, 'resolved tower module import', name, [...structures.keys()]);
 
+const footprintMismatch = (
+  file: string,
+  tower: WorldTowerStackSpec,
+  expected: string,
+  actual: string,
+): never => failWorldLayout(file, tower.span, expected, actual);
+
+/** Crown and every shaft repeat share exactly one footprint. */
 const assertSharedFootprint = (
-  podium: WorldStructureRef,
+  shaft: WorldStructureRef,
   name: string,
   ref: WorldStructureRef,
   tower: WorldTowerStackSpec,
   file: string,
 ): void => {
-  if (ref.size[0] === podium.size[0] && ref.size[2] === podium.size[2]) return;
-  failWorldLayout(
+  if (ref.size[0] === shaft.size[0] && ref.size[2] === shaft.size[2]) return;
+  footprintMismatch(
     file,
-    tower.span,
-    `tower module footprint ${podium.size[0]}x${podium.size[2]} (podium)`,
+    tower,
+    `tower module footprint ${shaft.size[0]}x${shaft.size[2]} (shaft)`,
     `${name} ${ref.size[0]}x${ref.size[2]}`,
   );
+};
+
+/**
+ * The podium has the shaft's depth and may be wider along its width axis; an explicit integer
+ * `anchor` then places the shaft inside it. Returns the shaft/crown frame on the podium.
+ */
+const podiumStackFrame = (
+  podium: WorldStructureRef,
+  shaft: WorldStructureRef,
+  tower: WorldTowerStackSpec,
+  file: string,
+): WorldPlacementStackFrame => {
+  const [pw, , pd] = podium.size;
+  const [sw, , sd] = shaft.size;
+  if (pd !== sd || pw < sw) {
+    footprintMismatch(file, tower, `podium ${pw}x${pd} containing shaft`, `shaft ${sw}x${sd}`);
+  }
+  const anchor = tower.anchor ?? (pw === sw ? 0 : undefined);
+  if (anchor === undefined || !Number.isInteger(anchor) || anchor < 0 || anchor + sw > pw) {
+    footprintMismatch(
+      file,
+      tower,
+      `integer tower anchor in 0..${pw - sw} (podium ${pw} wide, shaft ${sw})`,
+      `${anchor ?? 'missing'}`,
+    );
+  }
+  return { offsetX: anchor! + sw / 2 - pw / 2, footprint: [sw, sd] };
 };
 
 const assertAboveGroundModule = (
@@ -59,13 +91,14 @@ const assertAboveGroundModule = (
 export interface ResolvedTowerStack {
   readonly levels: readonly WorldPlacementStackLevel[];
   readonly totalHeight: number;
+  readonly frame: WorldPlacementStackFrame;
   readonly file: string;
 }
 
 /**
  * Resolves a `tower` entry into its ordered module stack above the podium: `floors` repeats of
- * the shaft at the shaft's own height, then the crown. Every module must share the podium
- * footprint and shaft/crown modules must not extend below `y = 0`.
+ * the shaft at the shaft's own height, then the crown. Shaft and crown share one footprint the
+ * podium contains (same depth, anchored along its width); they must not extend below `y = 0`.
  */
 export const resolveTowerStack = (
   tower: WorldTowerStackSpec,
@@ -75,8 +108,8 @@ export const resolveTowerStack = (
 ): ResolvedTowerStack => {
   const shaft = resolveModule(tower.shaft, structures, tower, file);
   const crown = resolveModule(tower.crown, structures, tower, file);
-  assertSharedFootprint(podium, tower.shaft, shaft, tower, file);
-  assertSharedFootprint(podium, tower.crown, crown, tower, file);
+  const frame = podiumStackFrame(podium, shaft, tower, file);
+  assertSharedFootprint(shaft, tower.crown, crown, tower, file);
   assertAboveGroundModule(tower.shaft, shaft, tower, file);
   assertAboveGroundModule(tower.crown, crown, tower, file);
   const levels: WorldPlacementStackLevel[] = [];
@@ -87,7 +120,7 @@ export const resolveTowerStack = (
   }
   levels.push({ structure: crown.id, yOffset: y });
   y += moduleHeight(crown);
-  return { levels, totalHeight: y, file };
+  return { levels, totalHeight: y, frame, file };
 };
 
 /** Single authority for tower height limits: enforces placed top Y <= `WORLD_HEIGHT_LIMIT`. */
@@ -102,22 +135,36 @@ export const assertTowerHeight = (
   failWorldLayout(file, span, `tower height <= ${WORLD_HEIGHT_LIMIT}`, `${topY}`);
 };
 
+/** Top Y of a placed tower: its last stacked module's lift plus that module's height. */
+export const towerTopY = (
+  p: WorldCompiledPlacement,
+  structures: Readonly<Record<string, WorldStructureRef>>,
+): number => {
+  const top = p.stack?.at(-1);
+  const ref = top ? structures[top.structure] : undefined;
+  return p.position[1] + (top && ref ? top.yOffset + moduleHeight(ref) : 0);
+};
+
 const stackModulePlacement = (
   p: WorldCompiledPlacement,
+  frame: WorldPlacementStackFrame,
   level: WorldPlacementStackLevel,
   index: number,
-): WorldCompiledPlacement => ({
-  settlement: p.settlement,
-  structure: level.structure,
-  ...(p.role ? { role: p.role } : {}),
-  alias: `${p.alias}/${index + 1}`,
-  position: [p.position[0], p.position[1] + level.yOffset, p.position[2]],
-  facingDeg: p.facingDeg,
-  footprint: p.footprint,
-  padElevation: p.padElevation,
-  maxClearanceDelta: p.maxClearanceDelta,
-  ...(p.parcelId ? { parcelId: p.parcelId } : {}),
-});
+): WorldCompiledPlacement => {
+  const [dx, , dz] = placementWorldDirection(p, [frame.offsetX, 0, 0]);
+  return {
+    settlement: p.settlement,
+    structure: level.structure,
+    ...(p.role ? { role: p.role } : {}),
+    alias: `${p.alias}/${index + 1}`,
+    position: [p.position[0] + dx, p.position[1] + level.yOffset, p.position[2] + dz],
+    facingDeg: p.facingDeg,
+    footprint: frame.footprint,
+    padElevation: p.padElevation,
+    maxClearanceDelta: p.maxClearanceDelta,
+    ...(p.parcelId ? { parcelId: p.parcelId } : {}),
+  };
+};
 
 const STACKED = new WeakMap<readonly WorldCompiledPlacement[], readonly WorldCompiledPlacement[]>();
 
@@ -132,7 +179,9 @@ export const stackedPlacements = (
   const hit = STACKED.get(placements);
   if (hit) return hit;
   const out = placements.flatMap((p) =>
-    p.stack ? [p, ...p.stack.map((level, i) => stackModulePlacement(p, level, i))] : [p],
+    p.stack && p.stackFrame
+      ? [p, ...p.stack.map((level, i) => stackModulePlacement(p, p.stackFrame!, level, i))]
+      : [p],
   );
   STACKED.set(placements, out);
   return out;

@@ -1,11 +1,14 @@
-import { assertClosedChoice } from '../program/syntax/blockLowering';
 import type { AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
 import {
   WORLD_BOULEVARD_MEDIANS,
   type WorldBoulevardMedian,
   type WorldBoulevardSpec,
+  type WorldStreetwallSpec,
 } from './contract';
-import { collectWorldProps, failWorld, readIdent, readNum, readVec2 } from './parseSpec';
+import { assertClosedChoice, assertClosedProps } from '../program/syntax/blockLowering';
+import type { SourceSpan } from '../source/contract';
+import { failWorld, readIdent, readNum, readVec2, recordWorldProp } from './parseSpec';
+import { parseStreetwallBlock } from './parseStreetwall';
 
 const BOULEVARD_KEYS: ReadonlySet<string> = new Set([
   'from',
@@ -92,10 +95,35 @@ const readBoulevardCrossings = (
   return out.sort((a, b) => a - b);
 };
 
-/** Parses a named `boulevard <name> { ... }` block with a closed key set. */
+const splitBoulevardBlock = (stmt: AshfoxNamedBlock, file: string) => {
+  const exprs = new Map<string, AshfoxExpr>();
+  const spans = new Map<string, SourceSpan>();
+  let streetwall: WorldStreetwallSpec | undefined;
+  for (const child of stmt.block.statements) {
+    if (child.kind === 'assign') {
+      recordWorldProp(exprs, spans, child, file);
+    } else if (child.kind === 'named-block' && child.blockKind === 'streetwall') {
+      if (streetwall) failWorld(file, child.span, 'single streetwall block', 'duplicate');
+      streetwall = parseStreetwallBlock(child, file);
+    } else {
+      failWorld(file, child.span, 'boulevard property or streetwall block', child.kind);
+    }
+  }
+  assertClosedProps(
+    exprs.keys(),
+    BOULEVARD_KEYS,
+    stmt.block.span,
+    (k) => spans.get(k)!,
+    file,
+    failWorld,
+  );
+  return { exprs, spans, streetwall };
+};
+
+/** Parses a named `boulevard <name> { ... }` block with a closed key set and optional `streetwall`. */
 export const parseBoulevardBlock = (stmt: AshfoxNamedBlock, file: string): WorldBoulevardSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'boulevard <name>', 'anonymous');
-  const { exprs, spans } = collectWorldProps(stmt.block, file, BOULEVARD_KEYS);
+  const { exprs, spans, streetwall } = splitBoulevardBlock(stmt, file);
   const from = exprs.has('from')
     ? readVec2(exprs.get('from')!, file)
     : failWorld(file, stmt.span, 'boulevard from', 'missing');
@@ -133,6 +161,7 @@ export const parseBoulevardBlock = (stmt: AshfoxNamedBlock, file: string): World
     frontageSetback: exprs.has('frontage_setback')
       ? readRangeNum(exprs.get('frontage_setback')!, file, 'frontage_setback', 0, 3)
       : DEFAULT_FRONTAGE_SETBACK,
+    ...(streetwall ? { streetwall } : {}),
     span: stmt.span,
   };
 };

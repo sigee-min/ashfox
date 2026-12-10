@@ -252,10 +252,10 @@ const compileSettlementAndRoadPass = (
     roadNet.roads,
     { available: importedTreeSpecies(inputs.trees ?? {}), file: inputs.file },
   );
-  const boulevards = compileBoulevards(source, env, villages.planned);
+  const { boulevards, streetwalls } = compileBoulevards(source, env, villages.planned, inputs);
   return {
     ...terrain,
-    settlements,
+    settlements: [...settlements, ...streetwalls],
     roadNet,
     cavePass,
     boulevards,

@@ -342,13 +342,16 @@ const indexSettlement = (
     settlement.village?.palette,
   );
   const modernUrban = settlement.regime === 'modern_urban';
+  // Stacked towers (host and modules) read in the horizon as the tower proxy draw only.
+  for (const p of settlement.placements) {
+    if (p.stack) continue;
+    const bounds = placementBounds(p);
+    const topY = p.position[1] + (product.structures?.[p.structure]?.size[1] ?? 10);
+    index.skylines.add(bounds, { bounds, topY });
+  }
   for (const p of stackedPlacements(settlement.placements)) {
     const ref = product.structures?.[p.structure];
     const bounds = placementBounds(p);
-    index.skylines.add(bounds, {
-      bounds,
-      topY: p.position[1] + (ref?.size[1] ?? 10),
-    });
     if (ref?.grid) {
       const toneMap = buildPlacementWindowToneGrid(p, ref.grid, modernUrban);
       index.architecture.add(bounds, (vol, promote) =>

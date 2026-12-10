@@ -25,7 +25,7 @@ import {
   type ChunkLodMeshes,
   type WindowToneMaterialIndices,
 } from './worldChunkSurface';
-import { MODERN_WINDOW_TONES } from './worldWindowLod';
+import { MODERN_WINDOW_TONES, worldWindowNight } from './worldWindowLod';
 import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
 import { buildFloraMaterial } from './worldFlora';
 import { buildTreeLeafBlockMaterial } from './worldLeafBlocks';
@@ -401,11 +401,7 @@ export const buildSingleChunkGlb = (
     lods,
     sphere,
     props,
-    product.worldState?.defaultStage === 'night'
-      ? 1
-      : product.worldState?.defaultStage === 'golden_hour'
-        ? 0.45
-        : 0,
+    worldWindowNight(product),
     resolved.water,
     resolved.world.aoStrength,
   );
