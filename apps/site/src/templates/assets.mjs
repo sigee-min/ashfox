@@ -290,7 +290,8 @@ const renderInspector = (t, initial, locale) => `
               <code data-inspector-source-path>${escapeHtml(initial.sourcePath)}</code>
               <div class="panel-source-actions">
                 <button type="button" data-source-raw aria-pressed="false">${t('sourceRaw')}</button>
-                <button type="button" data-copy-asset-source>${t('copy')}</button>
+                <button type="button" data-copy-asset-source disabled>${t('copy')}</button>
+                <button type="button" data-source-retry hidden>${t('retry')}</button>
                 <a data-inspector-source-link href="${escapeHtml(initial.sourceHref)}">${t('fullSource')} ↗</a>
               </div>
             </div>

@@ -2,6 +2,8 @@ import { highlightAshfox } from './highlight.js';
 import { buildAgentPrompt, buildUseSnippets } from './snippets.js';
 import { copyAndFlash, is2dDomain, is3dDomain } from './state.js';
 
+/** @typedef {{status: 'loading'} | {status: 'ready', text: string} | {status: 'error'}} SourceState */
+
 const formatBytes = (byteLength) => {
   if (!Number.isFinite(byteLength) || byteLength <= 0) return '—';
   if (byteLength < 1024) return `${byteLength} B`;
@@ -76,6 +78,7 @@ const queryInspectorElements = (root) => ({
   srcLinkEl: root.querySelector('[data-inspector-source-link]'),
   codeEl: root.querySelector('[data-inspector-code]'),
   copySourceBtn: root.querySelector('[data-copy-asset-source]'),
+  retrySourceBtn: root.querySelector('[data-source-retry]'),
   rawToggleBtn: root.querySelector('[data-source-raw]'),
   specsTable: root.querySelector('[data-specs-table]'),
   specsTags: root.querySelector('[data-specs-tags]'),
@@ -89,9 +92,19 @@ const queryInspectorElements = (root) => ({
 });
 
 const renderSourceView = (els, state, copy) => {
-  if (!els.codeEl) return;
-  if (state.rawMode) els.codeEl.textContent = state.activeSourceText;
-  else els.codeEl.innerHTML = highlightAshfox(state.activeSourceText);
+  const source = state.source;
+  if (els.copySourceBtn) {
+    els.copySourceBtn.disabled = source.status !== 'ready';
+    if (els.copySourceBtn.disabled) els.copySourceBtn.textContent = copy.copy || 'Copy';
+  }
+  if (els.retrySourceBtn) els.retrySourceBtn.hidden = source.status !== 'error';
+  if (els.codeEl) {
+    if (source.status === 'loading') els.codeEl.textContent = copy.loadingSource || 'Loading…';
+    else if (source.status === 'error')
+      els.codeEl.textContent = state.activeEntry?.sourcePath || '';
+    else if (state.rawMode) els.codeEl.textContent = source.text;
+    else els.codeEl.innerHTML = highlightAshfox(source.text);
+  }
   if (els.rawToggleBtn) {
     els.rawToggleBtn.setAttribute('aria-pressed', String(state.rawMode));
     els.rawToggleBtn.textContent = state.rawMode
@@ -154,9 +167,40 @@ const renderUsePanel = (els, entry, lang, copy) => {
   }
 };
 
+// The loading state object is also the request identity. Only the current request
+// may publish its result or populate the success-only cache.
+const loadSource = async (els, state, entry, copy) => {
+  if (state.sourceCache.has(entry.sourceHref)) {
+    state.source = { status: 'ready', text: state.sourceCache.get(entry.sourceHref) };
+    renderSourceView(els, state, copy);
+    return;
+  }
+  /** @type {SourceState} */
+  const request = { status: 'loading' };
+  state.source = request;
+  renderSourceView(els, state, copy);
+
+  /** @type {SourceState} */
+  let result;
+  try {
+    const resp = await fetch(entry.sourceHref);
+    result = resp.ok ? { status: 'ready', text: await resp.text() } : { status: 'error' };
+  } catch {
+    result = { status: 'error' };
+  }
+  if (state.source !== request) return;
+  if (result.status === 'ready') state.sourceCache.set(entry.sourceHref, result.text);
+  state.source = result;
+  renderSourceView(els, state, copy);
+};
+
 const renderAssetInspector = async (els, state, entry, ctx) => {
   state.activeEntry = entry;
-  if (!els.dock || !entry) return;
+  if (!els.dock || !entry) {
+    state.source = { status: 'loading' };
+    renderSourceView(els, state, ctx.copy);
+    return;
+  }
   const { announceEl } = els;
   const title = entry.name?.[ctx.lang] || entry.name?.en || entry.id;
   if (els.titleEl) els.titleEl.textContent = title;
@@ -171,28 +215,8 @@ const renderAssetInspector = async (els, state, entry, ctx) => {
   renderSpecsPanel(els, entry, ctx.copy, ctx.onFilterTag);
   renderUsePanel(els, entry, ctx.lang, ctx.copy);
 
-  const token = ++state.fetchToken;
-  if (state.sourceCache.has(entry.sourceHref)) {
-    state.activeSourceText = state.sourceCache.get(entry.sourceHref);
-    renderSourceView(els, state, ctx.copy);
-    return;
-  }
-  state.activeSourceText = ctx.copy.loadingSource || 'Loading…';
-  if (els.codeEl) els.codeEl.textContent = state.activeSourceText;
-  try {
-    const resp = await fetch(entry.sourceHref);
-    const text = resp.ok ? (await resp.text()).trim() : entry.sourcePath;
-    state.sourceCache.set(entry.sourceHref, text);
-    if (token === state.fetchToken) {
-      state.activeSourceText = text;
-      renderSourceView(els, state, ctx.copy);
-    }
-  } catch {
-    if (token === state.fetchToken) {
-      state.activeSourceText = entry.sourcePath;
-      renderSourceView(els, state, ctx.copy);
-    }
-  }
+  if (els.copySourceBtn) els.copySourceBtn.textContent = ctx.copy.copy || 'Copy';
+  await loadSource(els, state, entry, ctx.copy);
 };
 
 const bindInspectorEvents = (els, state, lang, copy, setTab) => {
@@ -212,25 +236,32 @@ const bindInspectorEvents = (els, state, lang, copy, setTab) => {
       copy.studioCopyPrompt || 'Copy Prompt',
     );
   });
-  els.copySourceBtn?.addEventListener('click', () => {
-    if (!state.activeSourceText) return;
-    void copyAndFlash(
+  els.copySourceBtn?.addEventListener('click', async () => {
+    const source = state.source;
+    if (source.status !== 'ready') return;
+    await copyAndFlash(
       els.copySourceBtn,
-      state.activeSourceText,
+      source.text,
       copy.copied || 'Copied',
       copy.copy || 'Copy',
     );
+    if (state.source.status !== 'ready') els.copySourceBtn.textContent = copy.copy || 'Copy';
+  });
+  els.retrySourceBtn?.addEventListener('click', () => {
+    if (state.source.status !== 'error' || !state.activeEntry) return;
+    return loadSource(els, state, state.activeEntry, copy);
   });
 };
 
 export const initInspector = (root, { lang, copy, onFilterTag }) => {
   const els = queryInspectorElements(root);
   const state = {
+    /** @type {Map<string, string>} */
     sourceCache: new Map(),
     activeEntry: null,
-    activeSourceText: '',
+    /** @type {SourceState} */
+    source: { status: 'loading' },
     rawMode: false,
-    fetchToken: 0,
   };
   const setTab = (tabName) => {
     for (const btn of els.tabBtns) {
@@ -243,6 +274,7 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
 
   bindInspectorEvents(els, state, lang, copy, setTab);
   setTab('source');
+  renderSourceView(els, state, copy);
 
   return {
     render: (entry) => renderAssetInspector(els, state, entry, { lang, copy, onFilterTag }),

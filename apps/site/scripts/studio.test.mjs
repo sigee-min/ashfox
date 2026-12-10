@@ -8,6 +8,8 @@ import vm from 'node:vm';
 import './studioSelection.test.mjs';
 import './studioNine.test.mjs';
 
+await import('./inspector.test.mjs');
+
 const siteRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(siteRoot, '../..');
 const require = createRequire(import.meta.url);
