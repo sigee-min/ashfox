@@ -52,7 +52,7 @@ const renderTocLinks = (toc) =>
     )
     .join('');
 
-const renderDocsArticle = ({ document, documents, home, studioCallout, tocLinks, t }) => `
+const renderDocsArticle = ({ document, documents, home, studioCallout, tocLinks, messages, t }) => `
       <article class="doc-article" data-doc-article>
         <div class="doc-breadcrumb">
           <a href="${home}">${escapeHtml(t.docs)}</a><span>/</span><span>${escapeHtml(document.sectionLabel)}</span>
@@ -63,7 +63,7 @@ const renderDocsArticle = ({ document, documents, home, studioCallout, tocLinks,
             ? `<details class="doc-mobile-toc"><summary>${escapeHtml(t.onThisPage)}</summary><nav aria-label="${escapeHtml(t.sections)}">${tocLinks}</nav></details>`
             : ''
         }
-        <div lang="${document.contentLanguage}" data-copy-label="${escapeHtml(t.copy)}" data-copied-label="${escapeHtml(t.copied)}" data-copy-code-label="${escapeHtml(t.copyCode)}" data-copy-failed-label="${escapeHtml(t.copyFailed)}">${document.html}</div>
+        <div lang="${document.contentLanguage}" data-copy-label="${escapeHtml(messages.copy)}" data-copied-label="${escapeHtml(messages.copied)}" data-copy-code-label="${escapeHtml(t.copyCode)}" data-copy-failed-label="${escapeHtml(t.copyFailed)}">${document.html}</div>
         ${renderPagination(documents, document.route, t)}
         <div class="doc-end">
           <span>${escapeHtml(t.ready)}</span>
@@ -96,7 +96,7 @@ const renderDocsBody = ({ assets, document, documents, home, locale, messages, t
           <div>${navigation}</div>
         </details>
       </div>
-      ${renderDocsArticle({ document, documents, home, studioCallout, tocLinks, t })}
+      ${renderDocsArticle({ document, documents, home, studioCallout, tocLinks, messages, t })}
       ${toc}
     </main>
     <dialog id="docs-search-dialog" class="docs-search-dialog" data-docs-search-dialog aria-label="${escapeHtml(messages.docsSearchLabel)}">

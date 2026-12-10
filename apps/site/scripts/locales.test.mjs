@@ -1,12 +1,131 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { escapeHtml } from '@ashfox/internal-contracts';
 import { createHash } from 'node:crypto';
 import { renderDocumentationPage } from '../src/templates/docs.mjs';
 import { pageShell } from '../src/templates/shell.mjs';
 import { loadAllDocumentation } from '../src/docs.mjs';
 import { localeRegistry } from '../src/locales.mjs';
+import { siteMessages } from '../src/messages.mjs';
+
+// Import the same build-time modules with isolated JSON fixtures, so each
+// failure exercises module initialization rather than a separate test validator.
+const withCatalogFixture = async (mutate, exercise) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ashfox-catalogs-'));
+  try {
+    const sourceRoot = path.join(root, 'apps/site/src');
+    const registry = structuredClone(localeRegistry);
+    const catalogs = Object.fromEntries(
+      registry.locales.map((locale) => [locale.code, { ...siteMessages(locale) }]),
+    );
+    mutate(registry, catalogs);
+    await mkdir(path.join(sourceRoot, 'messages'), { recursive: true });
+    await mkdir(path.join(root, 'docs'), { recursive: true });
+    await Promise.all([
+      ...['locales.mjs', 'messages.mjs'].map((file) =>
+        copyFile(new URL(`../src/${file}`, import.meta.url), path.join(sourceRoot, file)),
+      ),
+      writeFile(path.join(root, 'docs/locales.json'), JSON.stringify(registry)),
+      ...Object.entries(catalogs).map(([code, catalog]) =>
+        writeFile(path.join(sourceRoot, `messages/${code}.json`), JSON.stringify(catalog)),
+      ),
+    ]);
+    await exercise(() => import(pathToFileURL(path.join(sourceRoot, 'messages.mjs')).href));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+};
+
+const rejectsCatalogFixture = (mutate, expected) =>
+  withCatalogFixture(mutate, (load) => assert.rejects(load(), expected));
+
+// Removing a consumer key from both locales used to pass parity checks.
+for (const key of ['copy', 'copied', 'studioPageRange', 'docsSearchLabel']) {
+  await rejectsCatalogFixture(
+    (_, catalogs) => {
+      for (const catalog of Object.values(catalogs)) delete catalog[key];
+    },
+    new RegExp(`Missing or invalid translation: messages/en.json:${key}`),
+  );
+}
+for (const [group, key] of [
+  ['ui', 'copyCode'],
+  ['sections', 'start'],
+]) {
+  await rejectsCatalogFixture(
+    (registry) => {
+      for (const locale of registry.locales) delete locale[group][key];
+    },
+    new RegExp(`Missing or invalid translation: docs/locales.json:en.${group}:${key}`),
+  );
+}
+
+// Equal counts with the same wrong keys in both catalogs do not satisfy the contract.
+await rejectsCatalogFixture((_, catalogs) => {
+  for (const catalog of Object.values(catalogs)) {
+    delete catalog.retry;
+    catalog.unknown = 'Retry';
+  }
+}, /Missing or invalid translation: messages\/en.json:retry/);
+
+// Docs cannot redeclare either shared action, and the landing alias is retired.
+for (const key of ['copy', 'copied']) {
+  await rejectsCatalogFixture(
+    (registry) => {
+      for (const locale of registry.locales) locale.ui[key] = siteMessages(locale)[key];
+    },
+    new RegExp(`Unexpected translation: docs/locales.json:en.ui:${key}`),
+  );
+}
+await rejectsCatalogFixture((_, catalogs) => {
+  for (const catalog of Object.values(catalogs)) catalog.copyInstruction = catalog.copy;
+}, /Unexpected translation: messages\/en.json:copyInstruction/);
+
+// Validate against actual interpolation requirements, not just the other locale.
+// Reordering is permitted (Korean uses a different order); loss, renames,
+// additions, malformed or repeated tokens would leave unresolved UI strings.
+await withCatalogFixture(
+  (_, catalogs) => {
+    catalogs.en.studioPageRange = '{total}: {to}–{from}';
+    catalogs.ko.studioPageRange = '{from}–{to} / {total}';
+  },
+  async (load) => {
+    const { siteMessages: messages } = await load();
+    assert.equal(messages({ code: 'en' }).studioPageRange, '{total}: {to}–{from}');
+    assert.equal(messages({ code: 'ko' }).studioPageRange, '{from}–{to} / {total}');
+  },
+);
+for (const value of [
+  '{from}–{to}',
+  '{first}–{to} of {total}',
+  '{from}–{to} of {total} {extra}',
+  '{from}–{to} of {total} {total}',
+  '{from}–{to} of {total}}',
+]) {
+  for (const code of ['en', 'ko']) {
+    await rejectsCatalogFixture(
+      (_, catalogs) => {
+        catalogs[code].studioPageRange = value;
+      },
+      new RegExp(`Invalid placeholders in messages/${code}.json:studioPageRange`),
+    );
+  }
+}
+await rejectsCatalogFixture((_, catalogs) => {
+  for (const catalog of Object.values(catalogs)) catalog.previewAssetLabel = 'Preview';
+}, /Invalid placeholders in messages\/en.json:previewAssetLabel/);
+await rejectsCatalogFixture((_, catalogs) => {
+  catalogs.ko.copy = '{action}';
+}, /Invalid placeholders in messages\/ko.json:copy/);
+await rejectsCatalogFixture((registry) => {
+  registry.locales.find(({ code }) => code === 'ko').ui.copyFailed = '{error}';
+}, /Invalid placeholders in docs\/locales.json:ko.ui:copyFailed/);
+await rejectsCatalogFixture((_, catalogs) => {
+  catalogs.ko.copied = '   ';
+}, /Missing or invalid translation: messages\/ko.json:copied/);
 
 const assertLocaleLinks = (
   html,
@@ -193,6 +312,28 @@ const englishLanding = await readFile(new URL('index.html', output), 'utf8');
 const englishStudio = await readFile(new URL('assets/index.html', output), 'utf8');
 const koreanLanding = await readFile(new URL('ko/index.html', output), 'utf8');
 const koreanStudio = await readFile(new URL('ko/assets/index.html', output), 'utf8');
+// Both locales and all three rendered surfaces use the same action catalog.
+// The documentation-specific accessible label and error feedback remain separate.
+for (const [code, docs, landing, studio] of [
+  ['en', english, englishLanding, englishStudio],
+  ['ko', korean, koreanLanding, koreanStudio],
+]) {
+  const locale = localeRegistry.locales.find((option) => option.code === code);
+  const messages = siteMessages(locale);
+  const copy = escapeHtml(messages.copy);
+  const copied = escapeHtml(messages.copied);
+  assert.ok(docs.includes(`data-copy-label="${copy}" data-copied-label="${copied}"`));
+  assert.ok(docs.includes(`data-copy-code-label="${escapeHtml(locale.ui.copyCode)}"`));
+  assert.ok(docs.includes(`data-copy-failed-label="${escapeHtml(locale.ui.copyFailed)}"`));
+  const landingState = `data-default-state="${copy}" data-copied-state="${copied}">${copy}</span>`;
+  assert.equal(landing.split(landingState).length - 1, 2);
+  assert.ok(studio.includes(`data-copy-asset-source disabled>${copy}</button>`));
+  // Studio's inspector consumes the serialized site dictionary for click feedback.
+  assert.ok(studio.includes(`data-site-copy="${escapeHtml(JSON.stringify(messages))}"`));
+  assert.notEqual(messages.copyFailed, locale.ui.copyFailed);
+  assert.notEqual(messages.copySuccess, messages.copied);
+}
+
 for (const [defaultPath, en, ko] of [
   ['/', englishLanding, koreanLanding],
   ['/assets/', englishStudio, koreanStudio],
