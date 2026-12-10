@@ -1,17 +1,15 @@
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { assertClosedChoice, assertClosedProps } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
+import { WORLD_LANDMARK_KINDS, type WorldLandmarkKind, type WorldLandmarkSpec } from './contract';
 import {
   WORLD_ENCOUNTER_TIMES,
-  WORLD_LANDMARK_KINDS,
   type WorldEncounterEntrySpec,
   type WorldEncounterSpec,
   type WorldEncounterTime,
-  type WorldLandmarkKind,
-  type WorldLandmarkSpec,
   type WorldZoneBounds,
   type WorldZoneSpec,
-} from './contract';
+} from './zone/contract';
 import { splitBlockSubBlocks } from './parseExtra';
 import {
   collectWorldProps,

@@ -4,6 +4,7 @@ import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { SourceSpan } from '../source/contract';
 import type { LookPresetId } from '../../../../../library/sdk/spec/look';
 import type { WorldBoulevardSpec } from './boulevard/contract';
+import type { WorldZoneSpec } from './zone/contract';
 
 export const WORLD_LANDFORMS = [
   'continent',
@@ -126,9 +127,6 @@ export const WORLD_LANDMARK_KINDS = [
   'lighthouse',
 ] as const;
 export type WorldLandmarkKind = (typeof WORLD_LANDMARK_KINDS)[number];
-
-export const WORLD_ENCOUNTER_TIMES = ['day', 'night', 'any'] as const;
-export type WorldEncounterTime = (typeof WORLD_ENCOUNTER_TIMES)[number];
 
 export const WORLD_VILLAGE_PLANS = [
   'plaza_ring',
@@ -443,40 +441,6 @@ export interface WorldLandmarkSpec {
   readonly hasExplicitY: boolean;
   readonly elevation: number;
   readonly visibilityFrom: readonly (readonly [number, number, number])[];
-}
-
-export interface WorldEncounterEntrySpec {
-  readonly model: string;
-  readonly weight: number;
-  readonly countMin: number;
-  readonly countMax: number;
-  readonly time: WorldEncounterTime;
-  readonly crowd?: number;
-}
-
-export interface WorldEncounterSpec {
-  readonly cooldown: number;
-  readonly maxActive: number;
-  readonly entries: readonly WorldEncounterEntrySpec[];
-}
-
-export interface WorldZoneBounds {
-  readonly minX: number;
-  readonly minZ: number;
-  readonly maxX: number;
-  readonly maxZ: number;
-  readonly centerX: number;
-  readonly centerZ: number;
-  readonly radius: number;
-}
-
-export interface WorldZoneSpec {
-  readonly name: string;
-  readonly kind: string;
-  readonly bounds: WorldZoneBounds;
-  readonly danger: number;
-  readonly patrolRoutes: readonly (readonly (readonly [number, number])[])[];
-  readonly encounter?: WorldEncounterSpec;
 }
 
 export interface WorldSourceUnit {

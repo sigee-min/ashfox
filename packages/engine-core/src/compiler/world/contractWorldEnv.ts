@@ -6,11 +6,10 @@ import type {
   WorldCaveProfile,
   WorldChamberPillars,
   WorldClimate,
-  WorldEncounterSpec,
   WorldLandmarkKind,
   WorldRoadSurface,
-  WorldZoneBounds,
 } from '../../project/world/contract';
+import type { WorldEncounterSpec, WorldZoneBounds } from '../../project/world/zone/contract';
 import type { WorldLifeState } from './village/lifeTypes';
 
 export interface WorldTimeStageSpec {

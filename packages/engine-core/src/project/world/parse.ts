@@ -24,8 +24,8 @@ import type {
   WorldTerrainEdge,
   WorldTerrainSpec,
   WorldWaypointRef,
-  WorldZoneSpec,
 } from './contract';
+import type { WorldZoneSpec } from './zone/contract';
 import { WORLD_MAX_REGIONS } from './limits';
 import {
   defaultLookBlock,
