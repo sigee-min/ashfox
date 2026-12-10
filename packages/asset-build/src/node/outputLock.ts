@@ -11,6 +11,9 @@ const TRANSITION_ENTRY = '.writer-transition';
 const STAGE_PREFIX = '.writer-stage-';
 const OWNER_FILE = 'owner.json';
 
+// Only relinquished generations are registered, never a writer still in use.
+const pendingRetirements = new Map<string, Map<string, () => void>>();
+
 /** A lock without a readable owner record is only reclaimed after this grace period. */
 const ORPHAN_LOCK_GRACE_MS = 60_000;
 
@@ -173,13 +176,30 @@ const retryRetirement = (entry: string, retire: () => void): void => {
   }
 };
 
+const updatePendingRetirement = (
+  directory: string,
+  token: string,
+  release: (() => void) | undefined,
+): void => {
+  const pending = pendingRetirements.get(directory);
+  if (release) {
+    const retirements = pending ?? new Map<string, () => void>();
+    retirements.set(token, release);
+    pendingRetirements.set(directory, retirements);
+  } else if (pending) {
+    pending.delete(token);
+    if (pending.size === 0) pendingRetirements.delete(directory);
+  }
+};
+
 /**
  * Only the live owner can retire its generation. Contenders cannot replace a live
  * record, so the verified owner can atomically move it out of the active path
  * without taking a transition mutex. Cleanup then touches only its private stage.
  */
 const ownerRelease = (entry: string, file: string, owner: LockOwner): (() => void) => {
-  const staged = path.join(path.dirname(entry), STAGE_PREFIX + owner.token);
+  const directory = path.dirname(entry);
+  const staged = path.join(directory, STAGE_PREFIX + owner.token);
   let retired = false;
   let cleaned = false;
   const retire = (): void => {
@@ -191,7 +211,15 @@ const ownerRelease = (entry: string, file: string, owner: LockOwner): (() => voi
     fs.rmSync(staged, { recursive: true, force: true });
     cleaned = true;
   };
-  return () => retryRetirement(entry, retire);
+  const release = (): void => {
+    if (cleaned) return;
+    try {
+      retryRetirement(entry, retire);
+    } finally {
+      updatePendingRetirement(directory, owner.token, cleaned ? undefined : release);
+    }
+  };
+  return release;
 };
 
 const acquireTransition = (directory: string): (() => void) => {
@@ -255,14 +283,16 @@ const releaseAll = (releases: readonly (() => void)[], errors: unknown[] = []): 
 
 /** Claims the writer lock and returns its token-verified, idempotent release. */
 export const acquireWriterLock = (directory: string): (() => void) => {
-  noLinks(directory);
-  fs.mkdirSync(directory, { recursive: true });
-  const lock = path.join(directory, WRITER_ENTRY);
+  const output = path.resolve(directory);
+  noLinks(output);
+  fs.mkdirSync(output, { recursive: true });
+  releaseAll([...(pendingRetirements.get(output)?.values() ?? [])]);
+  const lock = path.join(output, WRITER_ENTRY);
   const owner = newOwner();
-  const releaseTransition = acquireTransition(directory);
+  const releaseTransition = acquireTransition(output);
   const releases = [ownerRelease(lock, OWNER_FILE, owner), releaseTransition];
   try {
-    installWriter(directory, lock, owner);
+    installWriter(output, lock, owner);
   } catch (error) {
     releaseAll(releases, [error]);
     throw error;

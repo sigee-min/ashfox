@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
 import { readSnapshot, withOutputLocks, type Snapshot } from '@ashfox/asset-build';
 import { acquireWriterLock } from '../../../../packages/asset-build/src/node/outputLock';
+import { exercisePendingRetirement } from './support/outputretirement';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
@@ -368,6 +369,7 @@ const exerciseOutputCleanup = async (base: Snapshot): Promise<void> => {
   }
   await withOutputLocks(snapshot, async () => assertHeld());
   assertReleased();
+  await exercisePendingRetirement(snapshot, outputs);
 };
 
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-output-integrity-'));
