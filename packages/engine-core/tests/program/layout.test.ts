@@ -174,9 +174,49 @@ assert.equal(sharedModuleViolation('assets/sprites/m.ashfox', 2)?.code, 'layout.
     ],
   ]);
   assert.equal(validateWorkspaceLayout(ws, metaByPath, ['assets/sprites/a.ashfox']), null);
+  const entryPath = 'assets/sprites/a.ashfox';
+  const modulePath = 'assets/module/shared.ashfox';
+  assert.deepEqual(collectEntryClosure(entryPath, ws.packages, metaByPath), {
+    ok: true,
+    kind: 'sprite',
+    paths: [modulePath, entryPath],
+  });
+  const missingEntry = new Map(metaByPath);
+  missingEntry.delete(entryPath);
+  assert.deepEqual(collectEntryClosure(entryPath, ws.packages, missingEntry), {
+    ok: false,
+    failure: {
+      code: 'source.missing',
+      file: entryPath,
+      message: `Missing source: ${entryPath}`,
+    },
+  });
+  assert.deepEqual(collectEntryClosure(modulePath, ws.packages, metaByPath), {
+    ok: false,
+    failure: {
+      code: 'source.entry',
+      file: modulePath,
+      message: `Entry "${modulePath}" must declare a compiled asset`,
+    },
+  });
+  const brokenModule = inspectNativeSource(
+    sharedSpriteModule.replace(
+      'module shared {',
+      'module shared { import "./missing.ashfox" as missing;',
+    ),
+    modulePath,
+  );
   assert.deepEqual(
-    collectEntryClosure('assets/sprites/a.ashfox', 'sprite', ws.packages, metaByPath),
-    ['assets/module/shared.ashfox', 'assets/sprites/a.ashfox'],
+    collectEntryClosure(entryPath, ws.packages, new Map(metaByPath).set(modulePath, brokenModule)),
+    {
+      ok: false,
+      failure: {
+        code: 'source.import',
+        file: modulePath,
+        specifier: './missing.ashfox',
+        message: `Unresolved import "./missing.ashfox" from "${modulePath}"`,
+      },
+    },
   );
   assert.equal(
     resolveWorkspaceImport(ws.packages, 'assets/sprites/a.ashfox', 'pkg/shared', true),

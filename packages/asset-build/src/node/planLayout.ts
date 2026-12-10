@@ -18,6 +18,7 @@ import {
 } from '@ashfox/engine-core';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
+import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 
@@ -214,12 +215,25 @@ export const validateModelEntryGraph = (
   }
 };
 
+export const requireEntryClosure = (
+  entryPath: string,
+  packages: DirectoryWorkspace['packages'],
+  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+) => {
+  const closure = collectEntryClosure(entryPath, packages, metaByPath);
+  if (!closure.ok) {
+    const { code, file, message } = closure.failure;
+    throw failureFromDiagnostics([{ code, file, message }]);
+  }
+  return closure;
+};
+
 /** Narrows a workspace snapshot to one or more declared entry paths and their transitive closures. */
 export const narrowSnapshotToEntries = (
   snapshot: Snapshot,
   entryPaths: readonly string[],
-): Snapshot | null => {
-  if (entryPaths.length === 0) return null;
+): Snapshot => {
+  if (entryPaths.length === 0) throw new BuildFailure('source.entry', 'No entry selected');
   const metaByPath = new Map<string, NativeSourceMetadata>();
   for (const file of snapshot.files) {
     metaByPath.set(file.path, inspectNativeSource(file.source, file.path));
@@ -230,12 +244,13 @@ export const narrowSnapshotToEntries = (
     const owner = snapshot.config.packages.find((p) =>
       p.manifest.entries.some((e) => joinPackagePath(p.root, e.path) === rel),
     );
-    const meta = metaByPath.get(rel);
-    if (!owner || !meta || meta.kind === 'module') return null;
-    const closure = collectEntryClosure(rel, meta.kind, snapshot.config.packages, metaByPath);
-    if (!closure) return null;
+    if (!owner)
+      throw failureFromDiagnostics([
+        { code: 'source.entry', file: rel, message: `Undeclared entry: ${rel}` },
+      ]);
+    const closure = requireEntryClosure(rel, snapshot.config.packages, metaByPath);
     keepEntryPaths.add(rel);
-    for (const p of closure) usedPaths.add(p);
+    for (const p of closure.paths) usedPaths.add(p);
   }
   const { configJson } = sliceWorkspace({
     config: snapshot.config,

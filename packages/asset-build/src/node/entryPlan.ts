@@ -5,7 +5,6 @@ import {
   assertSoundWorkspaceBudget,
   canonicalJsonString,
   checkWorkspaceModularity,
-  collectEntryClosure,
   readDirectoryWorkspace,
   validateWorkspaceLayout,
   type DirectoryFile,
@@ -24,6 +23,7 @@ import {
   entrySelectorKey,
   joinPackagePath,
   loadSourceMetadata,
+  requireEntryClosure,
   sliceModelEntryVariants,
   validateDeclaredSnapshotFiles,
   type AssetEntryKind,
@@ -161,26 +161,13 @@ const resolvePlannedEntry = (
   cache: DiskCacheContext,
   soundBudget: SoundBudgetState,
 ): PlannedEntry => {
-  const meta = metaByPath.get(item.path);
-  if (!meta || meta.kind === 'module') {
-    const message = `Entry "${item.path}" must declare a compiled asset`;
-    throw new BuildFailure('source.entry', message, 1, [
-      { severity: 'error', code: 'source.entry', file: item.path, message },
-    ]);
-  }
-  const closurePaths = collectEntryClosure(item.path, meta.kind, config.packages, metaByPath);
-  if (!closurePaths) {
-    const message = `Unresolved import in entry "${item.path}"`;
-    throw new BuildFailure('source.import', message, 1, [
-      { severity: 'error', code: 'source.import', file: item.path, message },
-    ]);
-  }
+  const { kind, paths: closurePaths } = requireEntryClosure(item.path, config.packages, metaByPath);
   const subConfigJson = buildSubConfigJson(config, item.entry, item.path, new Set(closurePaths));
   const files = closurePaths.map((p) => filesByPath.get(p)!);
   const fileHashes = closurePaths.map((p) => fileHashByPath.get(p)!);
   const closureHash = digest(json({ entry: item.entry, subConfigJson, fileHashes }));
   let preparedSound: PreparedNodeSound | undefined;
-  if (meta.kind === 'sound') {
+  if (kind === 'sound') {
     preparedSound = prepareEntrySound(
       item.path,
       item.entry.entryName,
@@ -195,7 +182,7 @@ const resolvePlannedEntry = (
     assertSoundWorkspaceBudget(item.path, soundBudget.sources, soundBudget.totals);
   }
   return {
-    kind: meta.kind,
+    kind,
     entry: item.entry,
     sourcePath: item.path,
     closurePaths,

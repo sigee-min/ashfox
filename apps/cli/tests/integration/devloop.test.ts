@@ -4,7 +4,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { mock } from 'node:test';
+import { BuildFailure, readSnapshot } from '@ashfox/asset-build';
 import { createEntryIntent } from '@ashfox/render-core';
+import { createDevEvaluator } from '../../src/dev/evaluate';
+import { listDevEntries, narrowToDevEntry } from '../../src/dev/select';
 import { startDevSession } from '../../src/dev/watch';
 
 const root = path.resolve(__dirname, '../../../..');
@@ -275,7 +278,97 @@ const verifyFailedStartup = async (config: string): Promise<void> => {
   }
 };
 
+const verifyUnknownEntry = (config: string): void => {
+  const snapshot = readSnapshot(config);
+  const entries = listDevEntries(snapshot);
+  assert.throws(
+    () => narrowToDevEntry(snapshot, entries, 'vfx/missing'),
+    (error: unknown) =>
+      error instanceof BuildFailure &&
+      error.code === 'dev.entry' &&
+      error.exitCode === 2 &&
+      error.message === `Unknown dev entry "vfx/missing"` &&
+      error.hint === 'Declared entries: sprites/arcane_ingot, vfx/arcane_shockwave',
+  );
+};
+
+const verifyDeclaredImportFailures = async (): Promise<void> => {
+  const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-devimports-'));
+  const files = writeWorkspace(temp);
+  const controller = new AbortController();
+  try {
+    const resourcePath = 'library/std/sprite/item/resource.ashfox';
+    const moduleFile = path.join(temp, resourcePath);
+    fs.mkdirSync(path.dirname(moduleFile), { recursive: true });
+    fs.copyFileSync(path.join(root, resourcePath), moduleFile);
+    const evaluator = createDevEvaluator(files.config, cli, controller.signal);
+    let good = await evaluator.evaluate();
+    assert.equal(good.state.ok, true);
+    assert.ok(good.assetUpdate);
+    assert.ok([...good.distFiles.keys()].some((file) => file.endsWith('.png')));
+    verifyUnknownEntry(files.config);
+    const spriteId = 'sprites/arcane_ingot';
+    const vfxId = 'vfx/arcane_shockwave';
+    const cases = [
+      [vfxId, files.vfx, 'std/vfx/element/arcane', './missing.ashfox'],
+      [spriteId, files.sprite, 'std/sprite/item/resource', 'std/sprite/item/missing_import'],
+      [
+        spriteId,
+        moduleFile,
+        'module resource {',
+        'module resource {\n  import "./missing.ashfox" as missing;',
+        './missing.ashfox',
+      ],
+      [spriteId, files.sprite, null, null],
+      [spriteId, files.sprite, null, fs.readFileSync(moduleFile, 'utf8')],
+    ] as const;
+    for (const [id, file, from, to, specifier = to] of cases) {
+      const source = fs.readFileSync(file, 'utf8');
+      if (to === null) fs.unlinkSync(file);
+      else if (from === null) fs.writeFileSync(file, to);
+      else edit(file, from, to);
+      assert.equal(evaluator.select(id), true);
+      const failed = await evaluator.evaluate();
+      const rel = path.relative(temp, file).split(path.sep).join('/');
+      const [code, message] =
+        to === null
+          ? ['source.missing', `Missing source: ${rel}`]
+          : from === null
+            ? ['source.entry', `Entry "${rel}" must declare a compiled asset`]
+            : ['source.import', `Unresolved import "${specifier}" from "${rel}"`];
+      assert.equal(failed.state.ok, false);
+      assert.equal(failed.state.selected, id);
+      assert.ok(failed.state.products.some((entry) => entry.id === id));
+      assert.deepEqual(failed.state.diagnostics, [
+        {
+          severity: 'error',
+          code,
+          file: rel,
+          message,
+        },
+      ]);
+      assert.strictEqual(failed.distFiles, good.distFiles);
+      assert.equal(failed.assetUpdate, undefined);
+      assert.equal(evaluator.select('vfx/missing'), false);
+      const stillFailed = await evaluator.evaluate();
+      assert.equal(stillFailed.state.selected, id);
+      assert.deepEqual(stillFailed.state.diagnostics, failed.state.diagnostics);
+      assert.strictEqual(stillFailed.distFiles, good.distFiles);
+      assert.equal(stillFailed.assetUpdate, undefined);
+      fs.writeFileSync(file, source);
+      good = await evaluator.evaluate();
+      assert.equal(good.state.ok, true);
+      assert.equal(good.state.selected, id);
+      assert.ok(good.assetUpdate);
+    }
+  } finally {
+    controller.abort();
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+};
+
 const main = async (): Promise<void> => {
+  await verifyDeclaredImportFailures();
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-devloop-'));
   const files = writeWorkspace(temp);
   // The viewer bundle is a build-time constant of the CLI; the session under test serves no page.
@@ -325,7 +418,9 @@ const main = async (): Promise<void> => {
     assert.equal(await latestUrl(session.url), '/api/state');
 
     // Unknown entries fail closed instead of previewing something else.
-    assert.equal((await select('vfx/missing')).status, 404);
+    const unknown = await select('vfx/missing');
+    assert.equal(unknown.status, 404);
+    assert.deepEqual(await unknown.json(), { ok: false, message: 'Unknown entry: vfx/missing' });
     assert.equal((await select('sprites/arcane_ingot')).status, 202);
     state = await waitForRevision(session.url, state.revision);
     assert.equal(state.kind, 'sprite');

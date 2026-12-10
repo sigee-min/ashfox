@@ -54,7 +54,6 @@ export const narrowToDevEntry = (
   id: string,
 ): Snapshot => {
   const entry = entries.find((e) => e.id === id);
-  const narrowed = entry ? narrowSnapshotToEntries(snapshot, [entry.file]) : null;
-  if (!narrowed) throw unknownEntry(id, entries);
-  return narrowed;
+  if (!entry) throw unknownEntry(id, entries);
+  return narrowSnapshotToEntries(snapshot, [entry.file]);
 };

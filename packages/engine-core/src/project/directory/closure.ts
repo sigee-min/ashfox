@@ -42,6 +42,28 @@ export const resolveWorkspaceImport = (
   return allowPackage ? resolvePackageImport(packages, specifier) : null;
 };
 
+type ClosureFailure =
+  | {
+      readonly code: 'source.missing' | 'source.entry';
+      readonly file: string;
+      readonly message: string;
+    }
+  | {
+      readonly code: 'source.import';
+      readonly file: string;
+      readonly specifier: string;
+      readonly message: string;
+    };
+
+type EntryClosure =
+  | { readonly ok: true; readonly kind: DeclaredAssetKind; readonly paths: readonly string[] }
+  | { readonly ok: false; readonly failure: ClosureFailure };
+
+interface ClosureSource {
+  readonly path: string;
+  readonly meta: NativeSourceMetadata;
+}
+
 const enqueueClosureImports = (
   cur: string,
   imports: readonly string[],
@@ -49,37 +71,67 @@ const enqueueClosureImports = (
   packages: DirectoryWorkspace['packages'],
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
   seen: ReadonlySet<string>,
-  queue: string[],
-): boolean => {
+  queue: ClosureSource[],
+): ClosureFailure | null => {
   for (const spec of imports) {
     const target = resolveWorkspaceImport(packages, cur, spec, allowPkg);
-    if (!target || !metaByPath.has(target)) return false;
-    if (!seen.has(target)) queue.push(target);
+    const meta = target ? metaByPath.get(target) : undefined;
+    if (!target || !meta) {
+      return {
+        code: 'source.import',
+        file: cur,
+        specifier: spec,
+        message: `Unresolved import "${spec}" from "${cur}"`,
+      };
+    }
+    if (!seen.has(target)) queue.push({ path: target, meta });
   }
-  return true;
+  return null;
 };
 
 /**
- * Computes the sorted reachable file closure for an entry in `metaByPath`, or `null` if any
- * transitive import is missing or unresolvable.
+ * Computes the sorted reachable file closure for an entry, preserving the source-owned
+ * diagnostic when the entry or any transitive import is missing or invalid.
  */
 export const collectEntryClosure = (
   entryPath: string,
-  kind: DeclaredAssetKind,
   packages: DirectoryWorkspace['packages'],
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
-): readonly string[] | null => {
+): EntryClosure => {
+  const entry = metaByPath.get(entryPath);
+  if (!entry) {
+    return {
+      ok: false,
+      failure: { code: 'source.missing', file: entryPath, message: `Missing source: ${entryPath}` },
+    };
+  }
+  if (entry.kind === 'module') {
+    return {
+      ok: false,
+      failure: {
+        code: 'source.entry',
+        file: entryPath,
+        message: `Entry "${entryPath}" must declare a compiled asset`,
+      },
+    };
+  }
   const seen = new Set<string>();
-  const queue = [entryPath];
-  const allowPkg = kind === 'model';
+  const queue: ClosureSource[] = [{ path: entryPath, meta: entry }];
+  const allowPkg = entry.kind === 'model';
   while (queue.length > 0) {
-    const cur = queue.pop()!;
+    const { path: cur, meta } = queue.pop()!;
     if (seen.has(cur)) continue;
     seen.add(cur);
-    const meta = metaByPath.get(cur);
-    if (!meta) return null;
-    if (!enqueueClosureImports(cur, meta.imports, allowPkg, packages, metaByPath, seen, queue))
-      return null;
+    const failure = enqueueClosureImports(
+      cur,
+      meta.imports,
+      allowPkg,
+      packages,
+      metaByPath,
+      seen,
+      queue,
+    );
+    if (failure) return { ok: false, failure };
   }
-  return [...seen].sort(compareText);
+  return { ok: true, kind: entry.kind, paths: [...seen].sort(compareText) };
 };
