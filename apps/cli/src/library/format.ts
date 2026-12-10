@@ -10,6 +10,14 @@ export interface LibraryModuleSummary {
   readonly params: readonly string[];
 }
 
+export interface LibraryModuleDetail extends LibraryModuleSummary {
+  readonly logicalPath: string;
+  readonly imports: readonly string[];
+  readonly detailedExports: VirtualModuleDescription['exports'];
+  readonly detailedParams: VirtualModuleDescription['params'];
+  readonly source: string;
+}
+
 interface LibrarySearchMatchSummary extends LibraryModuleSummary {
   readonly namespace: string;
   readonly score: number;
@@ -23,7 +31,12 @@ export interface LibraryNamespaceSummary {
   readonly domains: readonly string[];
 }
 
-export const toModuleSummary = (desc: VirtualModuleDescription): LibraryModuleSummary => ({
+type ModuleSummarySource = Pick<
+  VirtualModuleDescription,
+  'id' | 'specifier' | 'domain' | 'category' | 'unitId' | 'exports' | 'params'
+>;
+
+export const toModuleSummary = (desc: ModuleSummarySource): LibraryModuleSummary => ({
   module: desc.id,
   specifier: desc.specifier,
   domain: desc.domain,
@@ -33,21 +46,32 @@ export const toModuleSummary = (desc: VirtualModuleDescription): LibraryModuleSu
   params: desc.params.map((p) => p.name),
 });
 
+export const toModuleDetail = (desc: VirtualModuleDescription): LibraryModuleDetail => ({
+  ...toModuleSummary(desc),
+  logicalPath: desc.logicalPath,
+  imports: desc.imports,
+  detailedExports: desc.exports,
+  detailedParams: desc.params,
+  source: desc.source,
+});
+
 export const toSearchMatchSummary = (
   match: VirtualLibrarySearchMatch,
-): LibrarySearchMatchSummary => ({
-  module: match.id,
-  specifier: match.specifier,
-  namespace: match.namespace,
-  domain: match.domain,
-  category: match.category,
-  unitId: match.unitId,
-  score: match.score,
-  exports: match.exports.map((e) => e.name),
-  params: match.params.map((p) => p.name),
-  matchedExports: match.matchedExports,
-  matchedKeywords: match.matchedKeywords,
-});
+): LibrarySearchMatchSummary => {
+  // Preserve the released search property order without projecting any field twice.
+  const { module, specifier, exports, params, ...identity } = toModuleSummary(match);
+  return {
+    module,
+    specifier,
+    namespace: match.namespace,
+    ...identity,
+    score: match.score,
+    exports,
+    params,
+    matchedExports: match.matchedExports,
+    matchedKeywords: match.matchedKeywords,
+  };
+};
 
 export const formatNamespacesText = (namespaces: readonly LibraryNamespaceSummary[]): string => {
   const lines = [

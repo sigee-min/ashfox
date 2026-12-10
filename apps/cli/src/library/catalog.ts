@@ -18,9 +18,8 @@ import {
   validateWorkspaceLayout,
   virtualLibrarySpecifierFromPath,
   type NativeSourceMetadata,
-  type VirtualModuleDescription,
 } from '@ashfox/engine-core';
-import { toModuleSummary, type LibraryModuleSummary } from './format';
+import { toModuleDetail, type LibraryModuleDetail } from './format';
 
 const WORKSPACE_CONFIG_FILES = new Set(['.ashfoxworkspace', '.ashfoxworkspace.mjs']);
 
@@ -31,13 +30,8 @@ interface LibraryCatalogUsedBy {
   readonly sourcePath: string;
 }
 
-interface LibraryCatalogEntry extends LibraryModuleSummary {
-  readonly logicalPath: string;
-  readonly imports: readonly string[];
-  readonly detailedExports: VirtualModuleDescription['exports'];
-  readonly detailedParams: VirtualModuleDescription['params'];
+interface LibraryCatalogEntry extends LibraryModuleDetail {
   readonly usedBy: readonly LibraryCatalogUsedBy[];
-  readonly source: string;
 }
 
 interface ValidatedEntryClosure {
@@ -184,27 +178,15 @@ export const buildLibraryCatalog = (
   entries: ReadonlyMap<string, string>,
   workspaces: readonly string[],
 ): readonly LibraryCatalogEntry[] => {
-  const descriptors = listVirtualLibraries(entries);
-  const stdBySpec = new Map<string, VirtualModuleDescription>();
-  for (const descriptor of descriptors) {
-    stdBySpec.set(
-      descriptor.specifier,
-      describeVirtualModule(descriptor.specifier, entries.get(descriptor.specifier) ?? ''),
-    );
-  }
+  const descriptions = listVirtualLibraries(entries).map((descriptor) =>
+    describeVirtualModule(descriptor.specifier, entries.get(descriptor.specifier)!),
+  );
   const usedByMap = new Map<string, Map<string, LibraryCatalogUsedBy>>();
   for (const wsPath of workspaces) addWorkspaceUsage(wsPath, usedByMap);
-  return descriptors.map((descriptor) => {
-    const desc = stdBySpec.get(descriptor.specifier)!;
-    const usedBy = [...(usedByMap.get(desc.specifier)?.values() ?? [])].sort(compareUsedBy);
-    return {
-      ...toModuleSummary(desc),
-      logicalPath: desc.logicalPath,
-      imports: desc.imports,
-      detailedExports: desc.exports,
-      detailedParams: desc.params,
-      usedBy,
-      source: desc.source,
-    };
+  return descriptions.map((desc) => {
+    // Keep usedBy immediately before source in the released catalog property order.
+    const { source, ...detail } = toModuleDetail(desc);
+    const usedBy = [...(usedByMap.get(detail.specifier)?.values() ?? [])].sort(compareUsedBy);
+    return { ...detail, usedBy, source };
   });
 };
