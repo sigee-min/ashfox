@@ -120,6 +120,12 @@ export {
   type WorldChunkArtifact,
   type WorldGltfBundle,
 } from '../export/targets/gltf/world/worldGltf';
+export {
+  buildWorldViewGltfBundle,
+  selectVisibleSettlementStructures,
+  selectVisibleWorldChunks,
+  type WorldViewFrustum,
+} from '../export/targets/gltf/world/worldViewScope';
 export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
 export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldHorizon';
 export {

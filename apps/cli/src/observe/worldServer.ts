@@ -18,6 +18,7 @@ export const startWorldAssetServer = async (
   bundle: WorldGltfBundle,
   sourcePath?: string,
   sourceFiles?: readonly DirectoryFile[],
+  allowedStructures?: ReadonlySet<string>,
 ): Promise<WorldAssetServer> => {
   const files = new Map<string, Uint8Array>();
   files.set(bundle.manifestPath, Buffer.from(bundle.manifestJson, 'utf8'));
@@ -28,7 +29,12 @@ export const startWorldAssetServer = async (
   for (const tex of bundle.textures) files.set(tex.path, tex.bytes);
   for (const chunk of bundle.chunks) files.set(chunk.glbPath, chunk.glbBytes);
 
-  const structureGlbs = compileWorldSettlementStructures(world, sourcePath, sourceFiles);
+  const structureGlbs = compileWorldSettlementStructures(
+    world,
+    sourcePath,
+    sourceFiles,
+    allowedStructures,
+  );
   for (const [id, bytes] of structureGlbs) files.set(`structures/${id}.glb`, bytes);
 
   const handle = await startLoopbackServer({

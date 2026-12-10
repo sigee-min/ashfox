@@ -1,7 +1,7 @@
 export { BuildFailure } from './bundle/contract';
 export { failureMessage, toBuildFailure } from './bundle/failure';
 export { readSnapshot } from './node/snapshot';
-export { checkSnapshot } from './bundle/compile';
+export { checkSnapshot, prepareWorldSnapshot } from './bundle/compile';
 export { verifyCurrent } from './node/verify';
 export { verifyWorkspaceCueLinks } from './node/verifyMeta';
 export { publishBundle, withOutputLocks } from './node/publish';

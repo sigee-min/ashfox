@@ -186,14 +186,17 @@ export const assembleWorldGltfBundle = (
   prebuiltHorizon?: Uint8Array,
   prebuiltCanopy?: Uint8Array,
   settings?: AshfoxSettingsOverride,
+  options?: { readonly partial?: boolean },
 ): WorldGltfBundle => {
   const chunks = [...rawChunks].sort((a, b) => a.cz - b.cz || a.cx - b.cx);
-  // The manifest lists every POI; each must be drawn by exactly one chunk.
-  const chunkPois = chunks.reduce((sum, c) => sum + c.meta.poiCount, 0);
-  if (chunkPois !== product.pois.length) {
-    throw new Error(
-      `World ${product.id}: ${product.pois.length} manifest POIs but ${chunkPois} chunk POIs`,
-    );
+  // The manifest lists every POI; each must be drawn by exactly one chunk in a full export.
+  if (!options?.partial) {
+    const chunkPois = chunks.reduce((sum, c) => sum + c.meta.poiCount, 0);
+    if (chunkPois !== product.pois.length) {
+      throw new Error(
+        `World ${product.id}: ${product.pois.length} manifest POIs but ${chunkPois} chunk POIs`,
+      );
+    }
   }
   const horizonGlbBytes = prebuiltHorizon ?? buildWorldHorizonGlb(product);
   const canopyGlbBytes =
