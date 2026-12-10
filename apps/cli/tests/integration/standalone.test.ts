@@ -4,6 +4,148 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { mock } from 'node:test';
+import { readSingleSnapshot, readSnapshot } from '@ashfox/asset-build';
+
+const writeSources = (directory: string, sources: Readonly<Record<string, string>>): void => {
+  for (const [relative, source] of Object.entries(sources)) {
+    const file = path.join(directory, relative);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, source);
+  }
+};
+
+const diamondSources: Readonly<Record<string, string>> = {
+  'entry.ashfox':
+    'ashfox 1\nmodel entry { import "./modules/left.ashfox" as left; import "./modules/right.ashfox" as right; }\n',
+  'modules/left.ashfox': 'ashfox 1\nmodule left { import "./shared.ashfox" as shared; }\n',
+  'modules/right.ashfox':
+    'ashfox 1\nmodule right { import "../modules/shared.ashfox" as shared; }\n',
+  'modules/shared.ashfox': 'ashfox 1\nmodule shared {}\n',
+};
+
+const verifyDiamondSnapshots = (directory: string): void => {
+  writeSources(directory, diamondSources);
+  fs.mkdirSync(path.join(directory, '.git'));
+  const entry = path.join(directory, 'entry.ashfox');
+  const engine = require('@ashfox/engine-core') as typeof import('@ashfox/engine-core');
+  const inspect = mock.fn(engine.inspectNativeSource);
+  const inspectGetter = mock.getter(engine, 'inspectNativeSource', () => inspect);
+  const open = mock.method(fs, 'openSync');
+  const expected = Object.keys(diamondSources).sort();
+  const assertSingleReadAndParse = (): void => {
+    const opened = open.mock.calls
+      .map((call) => call.arguments[0])
+      .filter(
+        (file): file is string => typeof file === 'string' && file.startsWith(directory + path.sep),
+      )
+      .map((file) => path.relative(directory, file).split(path.sep).join('/'))
+      .sort();
+    assert.deepEqual(opened, expected, 'each canonical source must be opened once per snapshot');
+    assert.deepEqual(
+      inspect.mock.calls.map((call) => call.arguments[1]).sort(),
+      expected,
+      'each canonical source must be inspected once per snapshot',
+    );
+    open.mock.resetCalls();
+    inspect.mock.resetCalls();
+  };
+  try {
+    const before = readSnapshot(entry);
+    // Canonical configuration and source bytes captured before the memoization change.
+    assert.equal(before.hash, '2d5a0256e8f0730327dc964f0072756fb725f253bb68d3a9ca86d39a2e3563e6');
+    assert.deepEqual(
+      before.files,
+      expected.map((file) => ({
+        path: file,
+        source: diamondSources[file],
+      })),
+    );
+    assertSingleReadAndParse();
+    assert.deepEqual(readSingleSnapshot(entry), before);
+    assertSingleReadAndParse();
+
+    const changed = 'ashfox 1\nmodule shared { }\n';
+    fs.writeFileSync(path.join(directory, 'modules/shared.ashfox'), changed);
+    open.mock.resetCalls();
+    const after = readSnapshot(entry);
+    assert.notEqual(after.hash, before.hash);
+    assert.equal(
+      after.files.find((file) => file.path === 'modules/shared.ashfox')?.source,
+      changed,
+    );
+    assertSingleReadAndParse();
+  } finally {
+    open.mock.restore();
+    inspectGetter.mock.restore();
+  }
+};
+
+const verifyDiamondDiagnostics = (directory: string): void => {
+  writeSources(directory, diamondSources);
+  const entry = path.join(directory, 'entry.ashfox');
+  const load = () => readSingleSnapshot(entry);
+  writeSources(directory, {
+    'modules/shared.ashfox': 'ashfox 1\nmodule shared { import "./left.ashfox" as left; }\n',
+  });
+  assert.throws(load, { code: 'source.cycle', message: 'modules/left.ashfox', exitCode: 1 });
+
+  writeSources(directory, {
+    'modules/shared.ashfox': diamondSources['modules/shared.ashfox'],
+    'modules/right.ashfox': 'ashfox 1\nmodule right { import "./absent.ashfox" as shared; }\n',
+  });
+  const message = 'modules/right.ashfox: import "./absent.ashfox" not found';
+  assert.throws(load, {
+    code: 'source.import',
+    message,
+    exitCode: 1,
+    diagnostics: [
+      { severity: 'error', code: 'source.import', file: 'modules/right.ashfox', message },
+    ],
+  });
+
+  // A model dependency is valid under both modules but invalid under the model entry.
+  // The final edge must validate the cached child's kind against its own parent.
+  writeSources(directory, {
+    'entry.ashfox': diamondSources['entry.ashfox'].replace(
+      '}',
+      'import "./modules/shared.ashfox" as invalid; }',
+    ),
+    'modules/right.ashfox': diamondSources['modules/right.ashfox'],
+    'modules/shared.ashfox': 'ashfox 1\nmodel shared {}\n',
+  });
+  assert.throws(load, {
+    code: 'source.import',
+    message: 'Expected module: modules/shared.ashfox',
+    exitCode: 1,
+  });
+};
+
+const verifyCachedDepthLimit = (directory: string): void => {
+  writeSources(directory, {
+    'entry.ashfox':
+      'ashfox 1\nmodel entry { import "./shared.ashfox" as shared; import "./layer0.ashfox" as chain; }\n',
+    'shared.ashfox': diamondSources['modules/shared.ashfox'],
+  });
+  for (let index = 0; index <= 31; index++) {
+    const next = index >= 30 ? 'shared' : 'layer' + (index + 1);
+    writeSources(directory, {
+      [`layer${index}.ashfox`]: `ashfox 1\nmodule layer${index} { import "./${next}.ashfox" as next; }\n`,
+    });
+  }
+  const entry = path.join(directory, 'entry.ashfox');
+  // A revisit at depth 32 is allowed; the same cached module at depth 33 is not.
+  assert.equal(readSingleSnapshot(entry).files.length, 33);
+  writeSources(directory, {
+    'layer30.ashfox': 'ashfox 1\nmodule layer30 { import "./layer31.ashfox" as next; }\n',
+  });
+  assert.throws(() => readSingleSnapshot(entry), {
+    code: 'source.cycle',
+    message: 'shared.ashfox',
+    exitCode: 1,
+  });
+};
+
 const root = path.resolve(__dirname, '../../../..');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-standalone-'));
 const run = (command: string, input: string) => {
@@ -16,6 +158,9 @@ const run = (command: string, input: string) => {
   return JSON.parse(String(result.stdout));
 };
 try {
+  verifyDiamondDiagnostics(path.join(temp, 'diagnostics'));
+  verifyCachedDepthLimit(path.join(temp, 'depth'));
+  verifyDiamondSnapshots(path.join(temp, 'diamond'));
   for (const [folder, file, kind] of [
     ['showcase/assets', 'sprites/iron_sword.ashfox', 'sprite'],
     ['showcase/assets', 'models/wall_lantern.ashfox', 'model'],

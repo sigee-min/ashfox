@@ -45,7 +45,7 @@ interface StandaloneVisitState {
   readonly stdLibraries: ReadonlyMap<string, string>;
   readonly files: DirectoryFile[];
   readonly active: Set<string>;
-  readonly seen: Set<string>;
+  readonly metadataByPath: Map<string, ReturnType<typeof inspectNativeSource>>;
   total: number;
 }
 
@@ -123,14 +123,14 @@ const visitStandaloneModule = (
   if (depth > 32 || state.active.has(relative)) throw new BuildFailure('source.cycle', relative);
   if (!safeRelative(relative) || !relative.endsWith('.ashfox'))
     throw new BuildFailure('source.path', relative);
+  const cached = state.metadataByPath.get(relative);
+  if (cached) return cached;
   const source = readImportedSource(state, relative, importer);
   const unit = inspectNativeSource(source, relative);
-  if (state.seen.has(relative)) return unit;
   state.total += Buffer.byteLength(source);
   if (state.total > 8 * 1024 * 1024 || state.files.length >= 512)
     throw new BuildFailure('source.budget', relative);
   state.files.push({ path: relative, source });
-  state.seen.add(relative);
   state.active.add(relative);
   for (const specifier of unit.imports) {
     const target = resolveStandaloneImport(relative, specifier);
@@ -141,6 +141,7 @@ const visitStandaloneModule = (
     assertChildKind(child.kind, unit.kind, target);
   }
   state.active.delete(relative);
+  state.metadataByPath.set(relative, unit);
   return unit;
 };
 
@@ -226,7 +227,7 @@ export const readStandalone = (
     stdLibraries: resolveEffectiveStdLibraries(undefined, stdRoots),
     files: [],
     active: new Set<string>(),
-    seen: new Set<string>(),
+    metadataByPath: new Map(),
     total: 0,
   };
   const entry = visitStandaloneModule(state, entryPath, 0);
