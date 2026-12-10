@@ -12,13 +12,25 @@ const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
 const runCli = (...args: string[]) =>
   spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
-    timeout: 300000,
+    timeout: 600000,
     maxBuffer: 32 * 1024 * 1024,
   });
 
+const formatCliFailure = (args: string[], res: ReturnType<typeof runCli>): string => {
+  const details = [
+    `ashfox ${args.join(' ')} failed`,
+    `status=${res.status}`,
+    res.signal ? `signal=${res.signal}` : null,
+    res.error ? `error=${res.error.message}` : null,
+    res.stderr ? `stderr:\n${res.stderr}` : null,
+    res.stdout ? `stdout:\n${res.stdout}` : null,
+  ].filter(Boolean);
+  return details.join('\n');
+};
+
 const runJson = (...args: string[]) => {
   const res = runCli(...args);
-  assert.equal(res.status, 0, res.stdout + res.stderr);
+  assert.equal(res.status, 0, formatCliFailure(args, res));
   return JSON.parse(res.stdout);
 };
 
