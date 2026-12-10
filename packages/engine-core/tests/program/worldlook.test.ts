@@ -175,13 +175,13 @@ for (const id of LOOK_PRESET_IDS) {
       [STD_LOOK_PATH, STD_LOOK_SOURCE],
     ].map(([p, source]) => [p!, { path: p!, source: source! }] as const),
   );
-  const prepared = prepareDirectoryWorld(files, worldPath);
+  const prepared = prepareDirectoryWorld(files, worldPath, []);
   assert.equal(prepared.world.look.preset, 'mylook.Dusk');
   assert.deepEqual(prepared.world.look.sky.zenithRgb, [0x20, 0x30, 0x4a]);
   assert.equal(prepared.world.look.fog.density, 0.003);
   assert.equal(prepared.world.look.clouds.coverage, 0.4);
   assert.equal(prepared.world.look.anchorStage, 'golden_hour');
-  assert.equal(prepared.unit.structureImports.length, 0, 'the look import is not a structure');
+  assert.equal(prepared.unit.entryImports.length, 0, 'the look import is not a structure');
   assert.ok(prepared.paths.has('assets/module/mylook.ashfox'));
   assert.deepEqual(
     worldSourceImports(prepared.unit).map((i) => i.path),
@@ -193,7 +193,7 @@ for (const id of LOOK_PRESET_IDS) {
     path: modulePath,
     source: `ashfox 1\nmodule mylook {\n  export design Dusk {\n    zenith: color = #20304a;\n  }\n}\n`,
   });
-  expectWorldError(() => prepareDirectoryWorld(partial, worldPath), 4, /^Dusk\.horizon$/);
+  expectWorldError(() => prepareDirectoryWorld(partial, worldPath, []), 4, /^Dusk\.horizon$/);
 
   // Validate the entire imported design, even when a world override replaces the bad value.
   for (const [field, value, expected] of [
@@ -212,7 +212,12 @@ for (const id of LOOK_PRESET_IDS) {
       path: modulePath,
       source: moduleSource.replace(new RegExp(`(${field}: [^=]+ = )[^;]+;`), `$1${value};`),
     });
-    expectWorldError(() => prepareDirectoryWorld(invalid, worldPath), line, expected, modulePath);
+    expectWorldError(
+      () => prepareDirectoryWorld(invalid, worldPath, []),
+      line,
+      expected,
+      modulePath,
+    );
   }
 
   // Imported anchor stage values stay authoritative in modern urban worlds, including a fog
@@ -258,7 +263,7 @@ structure hall {
       path: modulePath,
       source: moduleSource.replace('"golden_hour"', `"${stage}"`),
     });
-    const { world: product } = prepareDirectoryWorld(urban, worldPath);
+    const { world: product } = prepareDirectoryWorld(urban, worldPath, []);
     const expected = {
       stage,
       sunElevationDeg: 22,
