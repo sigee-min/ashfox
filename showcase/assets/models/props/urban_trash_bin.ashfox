@@ -6,7 +6,8 @@ model urban_trash_bin {
   surface contract TrashBinFrame {
     chart base box { coverage = opaque; }
     chart body box { coverage = opaque; }
-    chart band box { coverage = opaque; }
+    chart collar box { coverage = opaque; }
+    chart strut box { coverage = opaque; }
     chart lid box { coverage = opaque; }
     chart slot box { coverage = opaque; }
     material = opaque;
@@ -27,7 +28,8 @@ model urban_trash_bin {
       }
       chart base box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart body box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern stripe { paint = steel; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
-      chart band box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart collar box { fill = rubber; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart strut box { fill = aluminum; roughness = 0.36; metallic = 0.52; grain = brushed; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart lid box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart slot box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       tone painterly;
@@ -40,11 +42,12 @@ model urban_trash_bin {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cylinder base { origin = (0u, 0u, 0u); radius = 4.6u; radius_top = 4.6u; height = 1.5u; sides = 8; axis = y; surface = skin.base; }
-        cylinder body { origin = (0u, 1.5u, 0u); radius = 4.4u; radius_top = 4.8u; height = 11u; sides = 8; axis = y; surface = skin.body; }
-        cylinder band { origin = (0u, 9u, 0u); radius = 4.85u; radius_top = 4.85u; height = 1.2u; sides = 8; axis = y; surface = skin.band; }
-        cylinder lid { origin = (0u, 12.5u, 0u); radius = 5u; radius_top = 3u; height = 2.5u; sides = 8; axis = y; surface = skin.lid; }
-        cube slot { origin = (-2.5u, 11u, -5u); size = (5u, 1u, 1u); surface = skin.slot; }
+        cylinder base { origin = (0u, 0u, 0u); radius = 3.2u; radius_top = 3.6u; height = 2u; sides = 6; axis = y; surface = skin.base; }
+        cylinder body { origin = (0u, 2u, 0u); radius = 4.2u; radius_top = 4.9u; height = 8.5u; sides = 8; axis = y; surface = skin.body; }
+        cylinder collar { origin = (0u, 10.5u, 0u); radius = 3.2u; radius_top = 3.2u; height = 2u; sides = 6; axis = y; surface = skin.collar; }
+        cube strut_l { origin = (-4.4u, 10.5u, -0.5u); size = (1u, 2u, 1u); mirror_x = strut_r; surface = skin.strut; }
+        cylinder lid { origin = (0u, 12.5u, 0u); radius = 5u; radius_top = 2.2u; height = 2.5u; sides = 8; axis = y; surface = skin.lid; }
+        cube slot { origin = (-2.5u, 11u, -4u); size = (5u, 1u, 1u); surface = skin.slot; }
       }
     }
   }

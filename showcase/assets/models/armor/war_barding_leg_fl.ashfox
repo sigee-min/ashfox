@@ -8,19 +8,20 @@ model war_barding_leg_fl {
 
   component Piece {
     requires rig s: armor_slots.ArmorPieceRig;
-    requires surface k: plate_mat.ArmorSurface4;
+    requires surface k: plate_mat.ArmorSurface5;
     bind bone root to s.root;
     geometry {
       bone root {
-        cube front_guard { origin = (-2.1u, -3.6u, -2.0u); size = (4u, 4u, 1u); surface = k.plate_a; }
+        cube front_guard { origin = (-1.3u, -3.6u, -2.0u); size = (3u, 4u, 1u); surface = k.plate_a; }
         cube side_guard { origin = (-2.3u, -3.6u, -1.6u); size = (1u, 4u, 4u); surface = k.plate_b; }
-        cube knee_cap { origin = (-2.2u, -4.0u, -2.4u); size = (4u, 1u, 1u); pivot = (-0.2u, -3.5u, -1.9u); rotation = (-14deg, 0deg, 0deg); surface = k.trim; }
+        cube knee_cap { origin = (-2.2u, -4.0u, -2.4u); size = (4u, 1u, 1u); pivot = (-0.2u, -3.5u, -1.9u); rotation = (-16deg, 0deg, 0deg); surface = k.trim; }
+        cube poleyn_wing { origin = (-2.1u, -3.2u, -2.3u); size = (1u, 2u, 1u); pivot = (-1.6u, -2.2u, -1.8u); rotation = (0deg, 18deg, -10deg); surface = k.plate_c; }
         cube strap_upper { origin = (-2.1u, 0.4u, -1.8u); size = (4u, 1u, 4u); surface = k.accent; }
       }
     }
   }
 
-  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.barding_steel_4; }
+  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.barding_steel_5; }
 
   meta piece : std.ArmorPieceMeta {
     rig = "QuadrupedRig";

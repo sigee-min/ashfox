@@ -4,10 +4,14 @@ model vending_machine {
   import "std/model/prop/modern_urban" as prop;
 
   surface contract VendingFrame {
-    chart plinth box { coverage = opaque; }
+    chart foot box { coverage = opaque; }
     chart cabinet box { coverage = opaque; }
+    chart canopy box { coverage = opaque; }
+    chart visor box { coverage = opaque; }
+    chart back box { coverage = opaque; }
     chart panel box { coverage = opaque; }
     chart tray box { coverage = opaque; }
+    chart hood box { coverage = opaque; }
     material = opaque;
   }
 
@@ -30,10 +34,14 @@ model vending_machine {
         rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
         steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
       }
-      chart plinth box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart foot box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart cabinet box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart canopy box { fill = paint; roughness = 0.70; metallic = 0.00; grain = soft; pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart visor box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart back box { fill = rubber; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart panel box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern stripe { paint = steel; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart tray box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = glass; axis = y; space = model; soft = 0.35; } pattern border { paint = glass; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart hood box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       tone painterly;
     }
   }
@@ -62,12 +70,16 @@ model vending_machine {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube plinth { origin = (-8u, 0u, -5u); size = (16u, 2u, 11u); surface = skin.plinth; }
-        cube cabinet { origin = (-8u, 1.4u, -5u); size = (16u, 29u, 11u); surface = skin.cabinet; }
-        cube panel { origin = (3u, 12u, -5.5u); size = (4u, 10u, 1u); surface = skin.panel; }
-        cube tray { origin = (-6u, 3.5u, -5.6u); size = (9u, 4u, 1u); surface = skin.tray; }
-        cube display { origin = (-6.5u, 10u, -5.6u); size = (9u, 15u, 1u); surface = glow.display; }
-        cube logo { origin = (-7u, 27u, -5.6u); size = (14u, 2u, 1u); surface = glow.logo; }
+        cube foot_l { origin = (-7.5u, 0u, -5u); size = (3u, 2u, 10u); mirror_x = foot_r; surface = skin.foot; }
+        cube cabinet { origin = (-7u, 2u, -5u); size = (14u, 26u, 10u); surface = skin.cabinet; }
+        cube canopy { origin = (-8u, 28u, -5u); size = (16u, 2u, 10u); surface = skin.canopy; }
+        wedge visor { origin = (-8u, 28u, -6u); size = (16u, 2u, 1u); slope = north; surface = skin.visor; }
+        cube back_unit { origin = (-5u, 4u, 5u); size = (10u, 6u, 1u); surface = skin.back; }
+        cube panel { origin = (2.5u, 12u, -6u); size = (4u, 10u, 1u); surface = skin.panel; }
+        cube tray { origin = (-6u, 3.5u, -6u); size = (9u, 4u, 1u); surface = skin.tray; }
+        wedge tray_hood { origin = (-6u, 7.5u, -6u); size = (9u, 1u, 1u); slope = north; surface = skin.hood; }
+        cube display { origin = (-6.5u, 10u, -6u); size = (8u, 15u, 1u); surface = glow.display; }
+        cube logo { origin = (-7u, 26u, -6u); size = (14u, 2u, 1u); surface = glow.logo; }
       }
     }
   }

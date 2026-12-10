@@ -8,19 +8,21 @@ model war_barding_peytral {
 
   component Piece {
     requires rig s: armor_slots.ArmorPieceRig;
-    requires surface k: plate_mat.ArmorSurface4;
+    requires surface k: plate_mat.ArmorSurface5;
     bind bone root to s.root;
     geometry {
       bone root {
-        cube chest_apron { origin = (-6.2u, -4.8u, -5.0u); size = (12u, 10u, 1u); surface = k.plate_a; }
-        cube shoulder_l { origin = (-6.5u, -4.3u, -4.6u); size = (1u, 9u, 8u); mirror_x = shoulder_r; surface = k.plate_b; }
-        wedge pectoral_boss { origin = (-2.5u, -1.6u, -5.8u); size = (5u, 5u, 1u); slope = north; surface = k.trim; }
-        cube trim_lower { origin = (-6.4u, -5.6u, -5.1u); size = (13u, 1u, 8u); surface = k.accent; }
+        cube chest_upper { origin = (-5.5u, 0.2u, -5.0u); size = (11u, 4u, 1u); surface = k.plate_a; }
+        cube chest_skirt { origin = (-5.5u, -4.0u, -4.8u); size = (11u, 4u, 1u); pivot = (0u, 0u, -4.8u); rotation = (-12deg, 0deg, 0deg); surface = k.plate_a; }
+        cube shoulder_l { origin = (-6.5u, -3.5u, -4.6u); size = (1u, 8u, 8u); mirror_x = shoulder_r; surface = k.plate_b; }
+        wedge pauldron_l { origin = (-6.5u, 3.5u, -4.6u); size = (2u, 2u, 8u); slope = east; mirror_x = pauldron_r; surface = k.plate_c; }
+        wedge pectoral_boss { origin = (-2.5u, -1.5u, -5.8u); size = (5u, 5u, 1u); slope = north; surface = k.trim; }
+        cube trim_front { origin = (-5.5u, -5.0u, -4.0u); size = (11u, 1u, 1u); pivot = (0u, -4.5u, -4.0u); rotation = (-12deg, 0deg, 0deg); surface = k.accent; }
       }
     }
   }
 
-  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.barding_steel_4; }
+  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.barding_steel_5; }
 
   meta piece : std.ArmorPieceMeta {
     rig = "QuadrupedRig";
