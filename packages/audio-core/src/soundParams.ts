@@ -52,6 +52,14 @@ export const resolveParamValue = (
   return val;
 };
 
+/** Default loop crossfade: 5% of the resolved loop length, clamped to 2-80 ms. */
+const withLoopCrossfade = (playback: unknown): unknown => {
+  const p = playback as Record<string, unknown> | null;
+  if (p?.kind !== 'loop' || p.crossfade !== undefined) return playback;
+  if (typeof p.start !== 'number' || typeof p.end !== 'number') return playback;
+  return { ...p, crossfade: Math.min(0.08, Math.max(0.002, (p.end - p.start) * 0.05)) };
+};
+
 export const applySoundDefaults = (
   body: Record<string, unknown>,
   params: Readonly<Record<string, ParamEntry>>,
@@ -61,6 +69,7 @@ export const applySoundDefaults = (
   r.sample_rate ??= 48000;
   r.channels ??= 2;
   r.playback ??= { kind: 'oneshot' };
+  r.playback = withLoopCrossfade(r.playback);
   if (r.variants === undefined && typeof r.seed === 'number') {
     const s = r.seed >>> 0;
     r.variants = [

@@ -365,17 +365,12 @@ export const parseSeqDecl = (cursor: SoundCursor, path: string): Record<string, 
   return { start, ...(repeat ? { repeat } : {}), steps };
 };
 
-/** Lower a `loop { ... }` block into a raw loop playback record. */
+/** Lower a `loop { ... }` block; an omitted crossfade is derived after parameter resolution. */
 export const parseLoopBlock = (cursor: SoundCursor): Record<string, unknown> => {
   const raw = parseKeyedBlock(cursor, LOOP_SPEC, 'loop');
   if (!Array.isArray(raw.at)) cursor.fail('loop requires at = <start>..<end>');
   const [start, end] = raw.at as [unknown, unknown];
-  const xfade =
-    raw.xfade ??
-    (typeof start === 'number' && typeof end === 'number'
-      ? Math.min(0.08, Math.max(0.002, (end - start) * 0.05))
-      : 0.05);
-  return { kind: 'loop', start, end, crossfade: xfade };
+  return { kind: 'loop', start, end, ...(raw.xfade !== undefined ? { crossfade: raw.xfade } : {}) };
 };
 
 /** Lower a `space { ... }` block into a raw space record. */
