@@ -3,11 +3,11 @@ import type {
   WorldCaveChamber,
   WorldCaveSegment,
   WorldCompiledCave,
-  WorldPlacementBasement,
   WorldProduct,
 } from '../../../../compiler/world/contract';
 import type { WorldCaveProfile, WorldRoadSurface } from '../../../../project/world/contract';
 import { atlasTileIndex } from './worldAtlas';
+import { subterraneanIndex, type IndexedBasement } from './worldSubIndex';
 
 export type SolidInterval = readonly [number, number];
 
@@ -112,15 +112,8 @@ const sampleSegmentCutAt = (
   b: WorldCaveSegment,
   wx: number,
   wz: number,
-  stepM: number,
+  portalBoost: number,
 ): VaultCutSample | null => {
-  const portalBoost =
-    stepM > 1 &&
-    cave.portals.some(
-      (p) => Math.hypot(wx - p.position[0], wz - p.position[2]) <= p.radius + stepM * 0.65,
-    )
-      ? stepM * 0.35
-      : 0;
   const r = Math.max(0.5, Math.max(a.radius, b.radius) - 0.05 + portalBoost);
   const dSq = segDistSq2d(wx, wz, a.center[0], a.center[2], b.center[0], b.center[2]);
   if (dSq > r * r) return null;
@@ -161,47 +154,63 @@ const sampleChamberCutAt = (
   };
 };
 
-const sampleBasementCuts = (
+const sampleBasementCut = (
+  { volume, cos, sin }: IndexedBasement,
+  wx: number,
+  wz: number,
+): [number, number] | null => {
+  const [dx, dz] = [wx - volume.center[0], wz - volume.center[1]];
+  const [lx, lz] = [cos * dx - sin * dz, sin * dx + cos * dz];
+  return Math.abs(lx) <= volume.halfExtents[0] - 0.45 &&
+    Math.abs(lz) <= volume.halfExtents[1] - 0.45
+    ? [volume.minY, volume.maxY]
+    : null;
+};
+
+const visitCutsAtPoint = (
   product: WorldProduct,
   wx: number,
   wz: number,
-  raw: SolidInterval[],
+  stepM: number,
+  addVault: (cut: VaultCutSample) => void,
+  addBasement?: (interval: [number, number]) => void,
 ): void => {
-  for (const s of product.settlements) {
-    for (const p of s.placements) {
-      for (const b of p.subterraneanVolumes ?? ([] as readonly WorldPlacementBasement[])) {
-        const rad = (b.facingDeg * Math.PI) / 180;
-        const [c, sn] = [Math.cos(rad), Math.sin(rad)];
-        const [dx, dz] = [wx - b.center[0], wz - b.center[1]];
-        const [lx, lz] = [c * dx - sn * dz, sn * dx + c * dz];
-        if (Math.abs(lx) <= b.halfExtents[0] - 0.45 && Math.abs(lz) <= b.halfExtents[1] - 0.45) {
-          raw.push([b.minY, b.maxY]);
-        }
-      }
+  const index = subterraneanIndex(product);
+  const boost = stepM > 1 ? stepM * 0.35 : 0;
+  let boostedCaves: ReturnType<typeof index.boostedCaves> | undefined;
+  for (const { value } of index.cutsNear(wx, wz, boost)) {
+    if (value.kind === 'basement') {
+      const cut = addBasement && sampleBasementCut(value, wx, wz);
+      if (cut) addBasement?.(cut);
+      continue;
     }
+    if (boost > 0 && value.kind === 'segment') {
+      boostedCaves ??= index.boostedCaves(wx, wz, stepM * 0.65);
+    }
+    const cut =
+      value.kind === 'chamber'
+        ? sampleChamberCutAt(value.cave, value.chamber, wx, wz)
+        : sampleSegmentCutAt(
+            value.cave,
+            value.a,
+            value.b,
+            wx,
+            wz,
+            boostedCaves?.has(value.cave) ? boost : 0,
+          );
+    if (cut) addVault(cut);
   }
 };
 
 /** Collects raw cave/chamber vault cuts intersecting `(wx, wz)`. */
 export const collectVaultCutsAtPoint = (
-  caves: readonly WorldCompiledCave[],
+  product: WorldProduct,
   wx: number,
   wz: number,
   stepM = 1,
 ): readonly VaultCutSample[] => {
   const out: VaultCutSample[] = [];
-  for (const cave of caves) {
-    for (let i = 1; i < cave.segments.length; i += 1) {
-      const b = cave.segments[i]!;
-      if (b.breakBefore) continue;
-      const cut = sampleSegmentCutAt(cave, cave.segments[i - 1]!, b, wx, wz, stepM);
-      if (cut) out.push(cut);
-    }
-    for (const ch of cave.chambers) {
-      const cut = sampleChamberCutAt(cave, ch, wx, wz);
-      if (cut) out.push(cut);
-    }
-  }
+  visitCutsAtPoint(product, wx, wz, stepM, (cut) => out.push(cut));
   return out;
 };
 
@@ -213,9 +222,14 @@ export const collectMergedCaveAndBasementIntervals = (
   stepM = 1,
 ): readonly SolidInterval[] => {
   const raw: [number, number][] = [];
-  for (const c of collectVaultCutsAtPoint(product.caves, wx, wz, stepM))
-    raw.push([c.floorY, c.ceilingY]);
-  sampleBasementCuts(product, wx, wz, raw);
+  visitCutsAtPoint(
+    product,
+    wx,
+    wz,
+    stepM,
+    ({ floorY, ceilingY }) => raw.push([floorY, ceilingY]),
+    (interval) => raw.push(interval),
+  );
   if (raw.length <= 1) return raw;
   raw.sort((a, b) => a[0] - b[0]);
   const merged: [number, number][] = [raw[0]!];

@@ -20,6 +20,7 @@ import { placeTreeOffset, planTreeStamp, type TreeStampPlan } from './worldTreeP
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
 import { packWorldBoxes } from './worldBoxPacking';
 import { collectMergedCaveAndBasementIntervals } from './worldSubCuts';
+import { subterraneanIndex } from './worldSubIndex';
 
 export interface OverhangColliderBox {
   readonly min: readonly [number, number, number];
@@ -286,34 +287,6 @@ const appendCaveCellColliders = (
   }
 };
 
-const computeCaveChunkBounds = (
-  product: WorldProduct,
-  x0: number,
-  z0: number,
-  spanM: number,
-): readonly [number, number, number, number] | null => {
-  let [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity];
-  for (const cave of product.caves) {
-    for (const s of cave.segments) {
-      minX = Math.min(minX, s.center[0] - s.radius - 2);
-      maxX = Math.max(maxX, s.center[0] + s.radius + 2);
-      minZ = Math.min(minZ, s.center[2] - s.radius - 2);
-      maxZ = Math.max(maxZ, s.center[2] + s.radius + 2);
-    }
-    for (const ch of cave.chambers) {
-      minX = Math.min(minX, ch.center[0] - ch.rx - 2);
-      maxX = Math.max(maxX, ch.center[0] + ch.rx + 2);
-      minZ = Math.min(minZ, ch.center[2] - ch.rz - 2);
-      maxZ = Math.max(maxZ, ch.center[2] + ch.rz + 2);
-    }
-  }
-  const gx0 = Math.max(Math.floor(x0), Math.floor(minX));
-  const gx1 = Math.min(Math.floor(x0 + spanM) - 1, Math.ceil(maxX));
-  const gz0 = Math.max(Math.floor(z0), Math.floor(minZ));
-  const gz1 = Math.min(Math.floor(z0 + spanM) - 1, Math.ceil(maxZ));
-  return gx0 <= gx1 && gz0 <= gz1 ? [gx0, gx1, gz0, gz1] : null;
-};
-
 const collectCaveColliderBoxes = (
   product: WorldProduct,
   x0: number,
@@ -322,28 +295,39 @@ const collectCaveColliderBoxes = (
   out: WorldBoxCollider[],
 ): void => {
   if (product.caves.length === 0) return;
-  for (const cave of product.caves) {
-    for (const p of cave.portals) {
-      const [px, py, pz] = p.position;
-      if (px < x0 - 4 || px > x0 + spanM + 4 || pz < z0 - 4 || pz > z0 + spanM + 4) continue;
-      out.push({
-        kind: 'portal_arch',
-        min: [
-          snapFloor(px - p.radius - 0.8),
-          snapFloor(py + p.height - 0.2),
-          snapFloor(pz - p.radius - 0.8),
-        ],
-        max: [
-          snapCeil(px + p.radius + 0.8),
-          snapCeil(py + p.height + 1.0),
-          snapCeil(pz + p.radius + 0.8),
-        ],
-      });
-    }
+  const index = subterraneanIndex(product);
+  for (const p of index.portalsIn({
+    minX: x0 - 4,
+    maxX: x0 + spanM + 4,
+    minZ: z0 - 4,
+    maxZ: z0 + spanM + 4,
+  })) {
+    const [px, py, pz] = p.position;
+    out.push({
+      kind: 'portal_arch',
+      min: [
+        snapFloor(px - p.radius - 0.8),
+        snapFloor(py + p.height - 0.2),
+        snapFloor(pz - p.radius - 0.8),
+      ],
+      max: [
+        snapCeil(px + p.radius + 0.8),
+        snapCeil(py + p.height + 1.0),
+        snapCeil(pz + p.radius + 0.8),
+      ],
+    });
   }
-  const bounds = computeCaveChunkBounds(product, x0, z0, spanM);
-  if (!bounds) return;
-  const [gx0, gx1, gz0, gz1] = bounds;
+  const {
+    minX: gx0,
+    maxX: gx1,
+    minZ: gz0,
+    maxZ: gz1,
+  } = index.colliderBounds({
+    minX: Math.floor(x0),
+    maxX: Math.floor(x0 + spanM) - 1,
+    minZ: Math.floor(z0),
+    maxZ: Math.floor(z0 + spanM) - 1,
+  });
   const wallSeen = new Set<string>();
   for (let gz = gz0; gz <= gz1; gz += 1) {
     for (let gx = gx0; gx <= gx1; gx += 1) appendCaveCellColliders(product, gx, gz, wallSeen, out);
