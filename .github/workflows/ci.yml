@@ -88,6 +88,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Attempt 1 of every non-edited lifecycle event clears `ready-for-review` before the gates
+  # run. A re-run attempt (github.run_attempt > 1) of the same event keeps a label granted
+  # after that event, so a green re-run never removes and re-adds it; `review-revoke` drops it
+  # if the re-run turns red. A label older than the event (prior head, manual) is still reset.
   review-reset:
     if: >-
       github.event_name == 'pull_request' && github.event.action != 'edited' &&
@@ -104,20 +108,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          EVENT_AT: ${{ github.event.pull_request.updated_at }}
         run: |
           set -euo pipefail
           labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
-          if grep -qx 'ready-for-review' <<<"$labels"; then
-            err_file=$(mktemp)
-            trap 'rm -f "$err_file"' EXIT
-            if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/ready-for-review" >"$err_file" 2>&1; then
-              echo "Removed ready-for-review"
-            elif head -n 1 "$err_file" | grep -Eq '^HTTP/[0-9.]+ 404( |$)'; then
-              echo "ready-for-review already removed (HTTP 404)"
-            else
-              cat "$err_file" >&2
-              exit 1
+          grep -qx 'ready-for-review' <<<"$labels" || exit 0
+          if [ "$RUN_ATTEMPT" != 1 ]; then
+            granted=$(gh api --paginate "repos/$REPO/issues/$PR/events" \
+              --jq '.[] | select(.event == "labeled" and .label.name == "ready-for-review") | .created_at' |
+              tail -n 1)
+            if [ -n "$granted" ] && [[ "$granted" > "$EVENT_AT" ]]; then
+              echo "Attempt $RUN_ATTEMPT keeps ready-for-review granted at $granted (event at $EVENT_AT)"
+              exit 0
             fi
+          fi
+          err_file=$(mktemp)
+          trap 'rm -f "$err_file"' EXIT
+          if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/ready-for-review" >"$err_file" 2>&1; then
+            echo "Removed ready-for-review"
+          elif grep -Eq '^HTTP/[0-9.]+ 404( |$)' < <(head -n 1 "$err_file"); then
+            echo "ready-for-review already removed (HTTP 404)"
+          else
+            cat "$err_file" >&2
+            exit 1
           fi
 
   test-q1:
@@ -577,4 +591,46 @@ jobs:
           if ! grep -qx 'ready-for-review' <<<"$labels"; then
             gh api -X POST "repos/$REPO/issues/$PR/labels" -f 'labels[]=ready-for-review' > /dev/null
             echo "Added ready-for-review for $RUN_HEAD"
+          fi
+
+  # Red re-run protection: attempt 1 already reset the label, but a re-run attempt keeps a
+  # label granted to this head, so a failed re-run of a non-edited event removes it here.
+  review-revoke:
+    if: >-
+      always() && github.event_name == 'pull_request' && github.event.action != 'edited' &&
+      github.run_attempt != '1' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'sigee-min' &&
+      (needs.quality.result == 'failure' || needs.tests.result == 'failure')
+    needs: [quality, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Revoke ready-for-review after a red re-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          live=$(gh api "repos/$REPO/pulls/$PR" --jq '.head.sha')
+          if [ "$live" != "$RUN_HEAD" ]; then
+            echo "Live head $live differs from run head $RUN_HEAD; the newer head owns the label."
+            exit 0
+          fi
+          labels=$(gh api "repos/$REPO/issues/$PR/labels" --jq '.[].name')
+          grep -qx 'ready-for-review' <<<"$labels" || exit 0
+          err_file=$(mktemp)
+          trap 'rm -f "$err_file"' EXIT
+          if gh api -i -X DELETE "repos/$REPO/issues/$PR/labels/ready-for-review" >"$err_file" 2>&1; then
+            echo "Removed ready-for-review after red re-run of $RUN_HEAD"
+          elif grep -Eq '^HTTP/[0-9.]+ 404( |$)' < <(head -n 1 "$err_file"); then
+            echo "ready-for-review already removed (HTTP 404)"
+          else
+            cat "$err_file" >&2
+            exit 1
           fi
