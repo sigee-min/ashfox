@@ -1,0 +1,55 @@
+ashfox 1
+// Aluminum-framed modern park bench with enamel slats and armrests from std/model/prop/modern_urban.
+model modern_bench {
+  import "std/model/prop/modern_urban" as prop;
+
+  surface contract ModernBenchFrame {
+    chart leg box { coverage = opaque; }
+    chart slat box { coverage = opaque; }
+    chart back box { coverage = opaque; }
+    chart armrest box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: ModernBenchFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        paint = (#1f4a33, #2f6b4a, #4f9268);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart leg box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart slat box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern stripe { paint = aluminum; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart back box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern stripe { paint = aluminum; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart armrest box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component ModernBench {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: ModernBenchFrame;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube panel_l { origin = (-11u, 0u, -4.5u); size = (2u, 10u, 10u); mirror_x = panel_r; surface = skin.leg; }
+        cube slat_front { origin = (-9u, 7u, -4.5u); size = (18u, 1u, 3u); surface = skin.slat; }
+        cube slat_mid { origin = (-9u, 7u, -1.2u); size = (18u, 1u, 3u); surface = skin.slat; }
+        cube slat_back { origin = (-9u, 7u, 2.1u); size = (18u, 1u, 3u); surface = skin.slat; }
+        cube back { origin = (-9u, 9.5u, 4.4u); size = (18u, 5u, 1u); surface = skin.back; }
+        cube armrest_l { origin = (-11u, 10u, -4u); size = (3u, 1u, 9u); mirror_x = armrest_r; surface = skin.armrest; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use ModernBench as body { skeleton = prop.UrbanPropRig; skin = frame_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

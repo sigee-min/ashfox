@@ -6,8 +6,8 @@ import {
   compileModelToPropBundle,
   type CompiledModel,
   type DirectoryFile,
-  type ModelPropBundle,
 } from '../../src';
+import { assertValidPropGeometry, compileShowcaseModelProducts } from '../support/propbundle';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_ROOT = path.join(REPO_ROOT, 'library', 'std');
@@ -29,63 +29,8 @@ const walkAshfox = (dir: string, rel = '', out: DirectoryFile[] = []): Directory
 
 const STD_FILES = walkAshfox(STD_ROOT);
 
-const compileShowcaseModels = (names: readonly string[]): ReadonlyMap<string, CompiledModel> => {
-  const files: DirectoryFile[] = names.map((name) => ({
-    path: `assets/models/${name}.ashfox`,
-    source: fs.readFileSync(path.join(MODELS_ROOT, `${name}.ashfox`), 'utf8'),
-  }));
-  const config = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
-    name: 'world_model_prop_verify',
-    packages: [
-      {
-        name: 'models',
-        root: 'assets/models',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          entries: names.map((name) => ({ name, path: `${name}.ashfox` })),
-          modules: [],
-          dependencies: [],
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-  const res = compileDirectoryWorkspace(config, [...STD_FILES, ...files]);
-  assert.equal(
-    res.ok,
-    true,
-    `Model compile failed: ${JSON.stringify(res.ok ? [] : res.diagnostics)}`,
-  );
-  const map = new Map<string, CompiledModel>();
-  for (const prod of res.products) {
-    if (prod.kind === 'model') map.set(prod.entry.entryName, prod.model);
-  }
-  return map;
-};
-
-const assertValidGeometry = (label: string, geom: ModelPropBundle['solid']): void => {
-  const vCount = geom.positions.length / 3;
-  assert.ok(vCount > 0, `${label}: expected non-empty vertices`);
-  assert.equal(geom.normals.length, vCount * 3, `${label}: normal count mismatch`);
-  assert.equal(geom.uvs.length, vCount * 2, `${label}: uv count mismatch`);
-  assert.equal(geom.colors.stride, 4, `${label}: COLOR_0 stride must be 4`);
-  assert.equal(geom.colors.values.length, vCount * 4, `${label}: color count mismatch`);
-  assert.ok(geom.indices.length > 0 && geom.indices.length % 3 === 0, `${label}: invalid indices`);
-  for (let i = 0; i < geom.uvs.length; i += 1) {
-    const uv = geom.uvs[i]!;
-    assert.ok(uv >= 0 && uv <= 1, `${label}: atlas UV out of [0,1]: ${uv}`);
-  }
-  for (let i = 0; i < geom.normals.length; i += 3) {
-    const len = Math.hypot(geom.normals[i]!, geom.normals[i + 1]!, geom.normals[i + 2]!);
-    assert.ok(Math.abs(len - 1) < 0.02, `${label}: non-unit normal length ${len}`);
-  }
-};
+const compileShowcaseModels = (names: readonly string[]): ReadonlyMap<string, CompiledModel> =>
+  new Map([...compileShowcaseModelProducts(names)].map(([name, prod]) => [name, prod.model]));
 
 const POI_MODELS = [
   'wall_lantern',
@@ -113,7 +58,7 @@ for (const name of POI_MODELS) {
   const model = compiledA.get(name);
   assert.ok(model, `Missing compiled POI model: ${name}`);
   const bundle = compileModelToPropBundle(model);
-  assertValidGeometry(`${name}.solid`, bundle.solid);
+  assertValidPropGeometry(`${name}.solid`, bundle.solid);
   assert.equal(bundle.bounds.min[1], 0, `${name}: expected minY === 0`);
   const [ex, ey, ez] = EXPECTED_BOUNDS[name];
   const [sx, sy, sz] = bundle.bounds.size;
@@ -122,7 +67,7 @@ for (const name of POI_MODELS) {
   assert.ok(Math.abs(sz - ez) < 0.2, `${name}: depth ${sz}m != ~${ez}m`);
   if (EMISSIVE_POIS.has(name)) {
     assert.ok(bundle.emissive, `${name}: expected non-empty emissive geometry`);
-    assertValidGeometry(`${name}.emissive`, bundle.emissive);
+    assertValidPropGeometry(`${name}.emissive`, bundle.emissive);
   } else {
     assert.equal(bundle.emissive, undefined, `${name}: expected emissive === undefined`);
   }
@@ -158,7 +103,7 @@ for (const name of STD_PROP_SHOWCASE) {
   const model = compiledProps.get(name);
   assert.ok(model, `Missing compiled std prop showcase model: ${name}`);
   const bundle = compileModelToPropBundle(model);
-  assertValidGeometry(`${name}.solid`, bundle.solid);
+  assertValidPropGeometry(`${name}.solid`, bundle.solid);
   assert.equal(bundle.bounds.min[1], 0, `${name}: expected minY === 0`);
   assert.equal(bundle.emissive, undefined, `${name}: expected solid-only prop`);
 }

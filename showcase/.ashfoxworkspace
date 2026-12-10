@@ -40,7 +40,7 @@
           },
           {
             "name": "village_bench",
-            "path": "village_bench.ashfox"
+            "path": "props/village_bench.ashfox"
           },
           {
             "name": "street_bollard",
@@ -425,6 +425,102 @@
           {
             "name": "npc_commuter_coat",
             "path": "npc/npc_commuter_coat.ashfox"
+          },
+          {
+            "name": "modern_streetlight",
+            "path": "props/modern_streetlight.ashfox"
+          },
+          {
+            "name": "village_well",
+            "path": "props/village_well.ashfox"
+          },
+          {
+            "name": "village_fountain",
+            "path": "props/village_fountain.ashfox"
+          },
+          {
+            "name": "village_hearth",
+            "path": "props/village_hearth.ashfox"
+          },
+          {
+            "name": "village_lantern",
+            "path": "props/village_lantern.ashfox"
+          },
+          {
+            "name": "modern_bench",
+            "path": "props/modern_bench.ashfox"
+          },
+          {
+            "name": "modern_planter",
+            "path": "props/modern_planter.ashfox"
+          },
+          {
+            "name": "modern_bollard",
+            "path": "props/modern_bollard.ashfox"
+          },
+          {
+            "name": "traffic_signal",
+            "path": "props/traffic_signal.ashfox"
+          },
+          {
+            "name": "bus_shelter",
+            "path": "props/bus_shelter.ashfox"
+          },
+          {
+            "name": "vending_machine",
+            "path": "props/vending_machine.ashfox"
+          },
+          {
+            "name": "urban_trash_bin",
+            "path": "props/urban_trash_bin.ashfox"
+          },
+          {
+            "name": "cafe_table_set",
+            "path": "props/cafe_table_set.ashfox"
+          },
+          {
+            "name": "utility_pole",
+            "path": "props/utility_pole.ashfox"
+          },
+          {
+            "name": "utility_wire",
+            "path": "props/utility_wire.ashfox"
+          },
+          {
+            "name": "shop_awning",
+            "path": "props/shop_awning.ashfox"
+          },
+          {
+            "name": "neon_sign_vertical",
+            "path": "props/neon_sign_vertical.ashfox"
+          },
+          {
+            "name": "neon_sign_horizontal",
+            "path": "props/neon_sign_horizontal.ashfox"
+          },
+          {
+            "name": "ac_outdoor_unit",
+            "path": "props/ac_outdoor_unit.ashfox"
+          },
+          {
+            "name": "alley_pipes",
+            "path": "props/alley_pipes.ashfox"
+          },
+          {
+            "name": "alley_dumpster",
+            "path": "props/alley_dumpster.ashfox"
+          },
+          {
+            "name": "parked_sedan",
+            "path": "props/parked_sedan.ashfox"
+          },
+          {
+            "name": "parked_van",
+            "path": "props/parked_van.ashfox"
+          },
+          {
+            "name": "delivery_scooter",
+            "path": "props/delivery_scooter.ashfox"
           }
         ],
         "modules": [],
@@ -1119,6 +1215,10 @@
           {
             "subpath": "./hazard",
             "path": "hazard.ashfox"
+          },
+          {
+            "subpath": "./prop_glow",
+            "path": "prop_glow.ashfox"
           }
         ],
         "dependencies": []
@@ -3458,6 +3558,222 @@
       },
       "format": "glb",
       "directory": "dist/models/npc_commuter_coat"
+    },
+    {
+      "name": "modern_streetlight",
+      "entry": {
+        "packageName": "models",
+        "entryName": "modern_streetlight"
+      },
+      "format": "glb",
+      "directory": "dist/models/modern_streetlight"
+    },
+    {
+      "name": "village_well",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_well"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_well"
+    },
+    {
+      "name": "village_fountain",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_fountain"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_fountain"
+    },
+    {
+      "name": "village_hearth",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_hearth"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_hearth"
+    },
+    {
+      "name": "village_lantern",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_lantern"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_lantern"
+    },
+    {
+      "name": "modern_bench",
+      "entry": {
+        "packageName": "models",
+        "entryName": "modern_bench"
+      },
+      "format": "glb",
+      "directory": "dist/models/modern_bench"
+    },
+    {
+      "name": "modern_planter",
+      "entry": {
+        "packageName": "models",
+        "entryName": "modern_planter"
+      },
+      "format": "glb",
+      "directory": "dist/models/modern_planter"
+    },
+    {
+      "name": "modern_bollard",
+      "entry": {
+        "packageName": "models",
+        "entryName": "modern_bollard"
+      },
+      "format": "glb",
+      "directory": "dist/models/modern_bollard"
+    },
+    {
+      "name": "traffic_signal",
+      "entry": {
+        "packageName": "models",
+        "entryName": "traffic_signal"
+      },
+      "format": "glb",
+      "directory": "dist/models/traffic_signal"
+    },
+    {
+      "name": "bus_shelter",
+      "entry": {
+        "packageName": "models",
+        "entryName": "bus_shelter"
+      },
+      "format": "glb",
+      "directory": "dist/models/bus_shelter"
+    },
+    {
+      "name": "vending_machine",
+      "entry": {
+        "packageName": "models",
+        "entryName": "vending_machine"
+      },
+      "format": "glb",
+      "directory": "dist/models/vending_machine"
+    },
+    {
+      "name": "urban_trash_bin",
+      "entry": {
+        "packageName": "models",
+        "entryName": "urban_trash_bin"
+      },
+      "format": "glb",
+      "directory": "dist/models/urban_trash_bin"
+    },
+    {
+      "name": "cafe_table_set",
+      "entry": {
+        "packageName": "models",
+        "entryName": "cafe_table_set"
+      },
+      "format": "glb",
+      "directory": "dist/models/cafe_table_set"
+    },
+    {
+      "name": "utility_pole",
+      "entry": {
+        "packageName": "models",
+        "entryName": "utility_pole"
+      },
+      "format": "glb",
+      "directory": "dist/models/utility_pole"
+    },
+    {
+      "name": "utility_wire",
+      "entry": {
+        "packageName": "models",
+        "entryName": "utility_wire"
+      },
+      "format": "glb",
+      "directory": "dist/models/utility_wire"
+    },
+    {
+      "name": "shop_awning",
+      "entry": {
+        "packageName": "models",
+        "entryName": "shop_awning"
+      },
+      "format": "glb",
+      "directory": "dist/models/shop_awning"
+    },
+    {
+      "name": "neon_sign_vertical",
+      "entry": {
+        "packageName": "models",
+        "entryName": "neon_sign_vertical"
+      },
+      "format": "glb",
+      "directory": "dist/models/neon_sign_vertical"
+    },
+    {
+      "name": "neon_sign_horizontal",
+      "entry": {
+        "packageName": "models",
+        "entryName": "neon_sign_horizontal"
+      },
+      "format": "glb",
+      "directory": "dist/models/neon_sign_horizontal"
+    },
+    {
+      "name": "ac_outdoor_unit",
+      "entry": {
+        "packageName": "models",
+        "entryName": "ac_outdoor_unit"
+      },
+      "format": "glb",
+      "directory": "dist/models/ac_outdoor_unit"
+    },
+    {
+      "name": "alley_pipes",
+      "entry": {
+        "packageName": "models",
+        "entryName": "alley_pipes"
+      },
+      "format": "glb",
+      "directory": "dist/models/alley_pipes"
+    },
+    {
+      "name": "alley_dumpster",
+      "entry": {
+        "packageName": "models",
+        "entryName": "alley_dumpster"
+      },
+      "format": "glb",
+      "directory": "dist/models/alley_dumpster"
+    },
+    {
+      "name": "parked_sedan",
+      "entry": {
+        "packageName": "models",
+        "entryName": "parked_sedan"
+      },
+      "format": "glb",
+      "directory": "dist/models/parked_sedan"
+    },
+    {
+      "name": "parked_van",
+      "entry": {
+        "packageName": "models",
+        "entryName": "parked_van"
+      },
+      "format": "glb",
+      "directory": "dist/models/parked_van"
+    },
+    {
+      "name": "delivery_scooter",
+      "entry": {
+        "packageName": "models",
+        "entryName": "delivery_scooter"
+      },
+      "format": "glb",
+      "directory": "dist/models/delivery_scooter"
     }
   ],
   "packs": [

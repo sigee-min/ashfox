@@ -1,0 +1,66 @@
+ashfox 1
+// Stone village well with oak windlass, rope and bucket from std/model/prop/village.
+model village_well {
+  import "std/model/prop/village" as prop;
+
+  surface contract WellFrame {
+    chart wall_ns box { coverage = opaque; }
+    chart wall_ew box { coverage = opaque; }
+    chart shaft box { coverage = opaque; }
+    chart post box { coverage = opaque; }
+    chart beam box { coverage = opaque; }
+    chart rope box { coverage = opaque; }
+    chart bucket box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: WellFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.VillagePropParams.spruce_shadow;
+        bronze = (prop.VillagePropParams.bronze_shadow, prop.VillagePropParams.bronze_base, prop.VillagePropParams.bronze_highlight);
+        iron = (prop.VillagePropParams.iron_shadow, prop.VillagePropParams.iron_base, prop.VillagePropParams.iron_highlight);
+        oak = (prop.VillagePropParams.oak_shadow, prop.VillagePropParams.oak_base, prop.VillagePropParams.oak_highlight);
+        paint = (#4d5a3a, #6b7a50, #8f9c6c);
+        spruce = (prop.VillagePropParams.spruce_shadow, prop.VillagePropParams.spruce_base, prop.VillagePropParams.spruce_highlight);
+        stone = (prop.VillagePropParams.stone_shadow, prop.VillagePropParams.stone_base, prop.VillagePropParams.stone_highlight);
+        water = (#2f5f7a, #4f8fae, #8cc4dc);
+      }
+      chart wall_ns box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern gradient { to = paint; axis = y; space = model; soft = 0.35; } pattern border { paint = paint; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart wall_ew box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern gradient { to = iron; axis = y; space = model; soft = 0.35; } pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart shaft box { fill = water; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = stone; axis = y; space = model; soft = 0.35; } pattern border { paint = stone; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart post box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern gradient { to = iron; axis = y; space = model; soft = 0.35; } pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart beam box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern gradient { to = bronze; axis = y; space = model; soft = 0.35; } pattern stripe { paint = iron; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart rope box { fill = bronze; roughness = 0.40; metallic = 0.55; grain = brushed; pattern gradient { to = oak; axis = y; space = model; soft = 0.35; } pattern border { paint = oak; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bucket box { fill = spruce; roughness = 0.76; metallic = 0.00; grain = wood; pattern gradient { to = iron; axis = y; space = model; soft = 0.35; } pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component VillageWell {
+    requires rig skeleton: prop.VillagePropRig;
+    requires surface skin: WellFrame;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube wall_n { origin = (-14u, 0u, -12u); size = (28u, 10u, 4u); surface = skin.wall_ns; }
+        cube wall_s { origin = (-14u, 0u, 8u); size = (28u, 10u, 4u); surface = skin.wall_ns; }
+        cube wall_w { origin = (-14u, 0u, -8u); size = (4u, 10u, 16u); mirror_x = wall_e; surface = skin.wall_ew; }
+        cube shaft { origin = (-10u, 5u, -8u); size = (20u, 1u, 16u); surface = skin.shaft; }
+        cube post_l { origin = (-13u, 9.6u, -1u); size = (2u, 8u, 2u); mirror_x = post_r; surface = skin.post; }
+        cube beam { origin = (-11u, 15.6u, -1u); size = (22u, 2u, 2u); surface = skin.beam; }
+        cylinder rope { origin = (0u, 11u, 0u); radius = 0.25u; radius_top = 0.25u; height = 4.6u; sides = 6; axis = y; surface = skin.rope; }
+        taper bucket { origin = (-2u, 8u, -2u); size = (4u, 3u, 4u); top_scale = (1.2, 1.2); axis = y; surface = skin.bucket; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use VillageWell as body { skeleton = prop.VillagePropRig; skin = frame_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

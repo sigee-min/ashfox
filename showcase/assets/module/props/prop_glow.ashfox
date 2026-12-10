@@ -1,0 +1,56 @@
+ashfox 1
+// Shared emissive prop skins: cool-white urban LED, vehicle head/tail lamps and village amber flame.
+module prop_glow {
+  import "std/model/prop/modern_urban" as urban;
+  import "std/model/prop/village" as village;
+
+  export surface contract VehicleLampSurface {
+    chart headlight box { coverage = opaque; }
+    chart taillight box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Streetlights, lit bollards and backlit panels.
+  export surface urban_led_glow: urban.UrbanLedSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      render_mode = emissive;
+      background = void; background_alpha = 255;
+      palette { void = urban.ModernUrbanParams.led_base; led = (urban.ModernUrbanParams.led_shadow, urban.ModernUrbanParams.led_base, urban.ModernUrbanParams.led_highlight); }
+      chart led box { fill = led; roughness = 0.18; metallic = 0.0; grain = soft; pattern gradient { to = led; axis = y; space = local; soft = 0.30; } }
+      tone painterly;
+    }
+  }
+
+  // Parked and moving vehicles share one lamp skin.
+  export surface vehicle_lamps: VehicleLampSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      render_mode = emissive;
+      background = void; background_alpha = 255;
+      palette {
+        void = urban.ModernUrbanParams.led_base;
+        lamp = (urban.ModernUrbanParams.led_shadow, urban.ModernUrbanParams.led_base, urban.ModernUrbanParams.led_highlight);
+        brake = (#8a1414, #e23a2e, #ff9a8a);
+      }
+      chart headlight box { fill = lamp; roughness = 0.12; metallic = 0.0; grain = soft; pattern gradient { to = lamp; axis = x; space = local; soft = 0.30; } }
+      chart taillight box { fill = brake; roughness = 0.20; metallic = 0.0; grain = soft; pattern gradient { to = brake; axis = y; space = local; soft = 0.30; } }
+      tone painterly;
+    }
+  }
+
+  // Village lanterns and hearth fires.
+  export surface village_amber_glow: village.VillageGlowSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      render_mode = emissive;
+      background = void; background_alpha = 255;
+      palette { void = village.VillagePropParams.amber_shadow; amber = (village.VillagePropParams.amber_shadow, village.VillagePropParams.amber_base, village.VillagePropParams.amber_highlight); }
+      chart glow box { fill = amber; roughness = 0.16; metallic = 0.0; grain = soft; pattern gradient { to = amber; axis = y; space = local; soft = 0.20; } }
+      tone painterly;
+    }
+  }
+}

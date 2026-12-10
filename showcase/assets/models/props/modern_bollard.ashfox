@@ -1,0 +1,54 @@
+ashfox 1
+// Steel pedestrian bollard with rubber base, enamel cap and emissive LED strip from std/model/prop/modern_urban.
+model modern_bollard {
+  import "std/model/prop/modern_urban" as prop;
+  import "prop_modules/prop_glow" as glow_kit;
+
+  surface contract LitBollardFrame {
+    chart base box { coverage = opaque; }
+    chart shaft box { coverage = opaque; }
+    chart cap box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: LitBollardFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        paint = (#a8820f, #e0b21c, #f5d867);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart base box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern stripe { paint = steel; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart shaft box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart cap box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component LitBollard {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: LitBollardFrame;
+    requires surface glow: prop.UrbanLedSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder base { origin = (0u, 0u, 0u); radius = 3u; radius_top = 2.6u; height = 2u; sides = 8; axis = y; surface = skin.base; }
+        cylinder shaft { origin = (0u, 2u, 0u); radius = 2.2u; radius_top = 2.2u; height = 12u; sides = 8; axis = y; surface = skin.shaft; }
+        cylinder strip { origin = (0u, 10u, 0u); radius = 2.35u; radius_top = 2.35u; height = 1.5u; sides = 8; axis = y; surface = glow.led; }
+        cylinder cap { origin = (0u, 14u, 0u); radius = 2.4u; radius_top = 1.6u; height = 1.6u; sides = 8; axis = y; surface = skin.cap; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use LitBollard as body { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_kit.urban_led_glow; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

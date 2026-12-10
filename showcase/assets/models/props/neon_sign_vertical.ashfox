@@ -1,0 +1,78 @@
+ashfox 1
+// Projecting vertical blade sign with steel bracket and emissive pink and cyan neon tubes from std/model/prop/modern_urban.
+model neon_sign_vertical {
+  import "std/model/prop/modern_urban" as prop;
+
+  surface contract BladeSignFrame {
+    chart plate box { coverage = opaque; }
+    chart arm box { coverage = opaque; }
+    chart box box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface contract BladeSignFrameGlow {
+    chart tube box { coverage = opaque; }
+    chart glyph box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: BladeSignFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        paint = (#2a1a30, #3e2846, #5c3e66);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart plate box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart arm box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart box box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern stripe { paint = enamel; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  surface glow_skin: BladeSignFrameGlow {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      render_mode = emissive;
+      background = void; background_alpha = 255;
+      palette {
+        void = #ff3fa4;
+        tube_tone = (#a3165e, #ff3fa4, #ffb3dc);
+        glyph_tone = (#0f6e8a, #2fd8ff, #b8f3ff);
+      }
+      chart tube box { fill = tube_tone; roughness = 0.18; metallic = 0.00; grain = soft; pattern gradient { to = tube_tone; axis = y; space = local; soft = 0.30; } }
+      chart glyph box { fill = glyph_tone; roughness = 0.18; metallic = 0.00; grain = soft; pattern gradient { to = glyph_tone; axis = y; space = local; soft = 0.30; } }
+      tone painterly;
+    }
+  }
+
+  component NeonBladeSign {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: BladeSignFrame;
+    requires surface glow: BladeSignFrameGlow;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube plate { origin = (-2.5u, 2u, 5.5u); size = (5u, 26u, 1u); surface = skin.plate; }
+        cube arm_top { origin = (-1u, 24u, 0u); size = (2u, 1u, 6u); surface = skin.arm; }
+        cube arm_low { origin = (-1u, 4u, 0u); size = (2u, 1u, 6u); surface = skin.arm; }
+        cube box { origin = (-2u, 0u, -7u); size = (4u, 28u, 8u); surface = skin.box; }
+        cube tube_l { origin = (-3u, 3u, -6u); size = (1u, 22u, 1u); mirror_x = tube_r; surface = glow.tube; }
+        cube glyph_low_l { origin = (-3u, 8u, -4u); size = (1u, 1u, 4u); mirror_x = glyph_low_r; surface = glow.glyph; }
+        cube glyph_top_l { origin = (-3u, 20u, -4u); size = (1u, 1u, 4u); mirror_x = glyph_top_r; surface = glow.glyph; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use NeonBladeSign as body { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

@@ -1,0 +1,59 @@
+ashfox 1
+// Square steel street planter with aluminum rim, soil bed and clipped shrub from std/model/prop/modern_urban.
+model modern_planter {
+  import "std/model/prop/modern_urban" as prop;
+
+  surface contract PlanterFrame {
+    chart box box { coverage = opaque; }
+    chart rim box { coverage = opaque; }
+    chart soil box { coverage = opaque; }
+    chart shrub box { coverage = opaque; }
+    chart crown box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: PlanterFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        glass = (prop.ModernUrbanParams.glass_shadow, prop.ModernUrbanParams.glass_base, prop.ModernUrbanParams.glass_highlight);
+        leaf = (#2f5a2a, #4a7d3a, #74a85a);
+        paint = (#7d7a72, #a39f95, #c8c4b9);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart box box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern stripe { paint = aluminum; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart rim box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart soil box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart shrub box { fill = leaf; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = glass; axis = y; space = model; soft = 0.35; } pattern border { paint = glass; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart crown box { fill = leaf; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component ModernPlanter {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: PlanterFrame;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube box { origin = (-9u, 0u, -9u); size = (18u, 10u, 18u); surface = skin.box; }
+        cube rim { origin = (-9.5u, 10u, -9.5u); size = (19u, 1u, 19u); surface = skin.rim; }
+        cube soil { origin = (-8u, 10.4u, -8u); size = (16u, 1u, 16u); surface = skin.soil; }
+        cube shrub { origin = (-6u, 11.4u, -6u); size = (12u, 7u, 12u); surface = skin.shrub; }
+        taper crown { origin = (-5u, 18.4u, -5u); size = (10u, 3u, 10u); top_scale = (0.5, 0.5); axis = y; surface = skin.crown; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use ModernPlanter as body { skeleton = prop.UrbanPropRig; skin = frame_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

@@ -1,0 +1,57 @@
+ashfox 1
+// Round enamel street litter bin with aluminum band and domed steel lid from std/model/prop/modern_urban.
+model urban_trash_bin {
+  import "std/model/prop/modern_urban" as prop;
+
+  surface contract TrashBinFrame {
+    chart base box { coverage = opaque; }
+    chart body box { coverage = opaque; }
+    chart band box { coverage = opaque; }
+    chart lid box { coverage = opaque; }
+    chart slot box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: TrashBinFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        paint = (#1d3f2c, #2c5e42, #4c8562);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart base box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart body box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern stripe { paint = steel; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart band box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart lid box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart slot box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component UrbanTrashBin {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: TrashBinFrame;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder base { origin = (0u, 0u, 0u); radius = 4.6u; radius_top = 4.6u; height = 1.5u; sides = 8; axis = y; surface = skin.base; }
+        cylinder body { origin = (0u, 1.5u, 0u); radius = 4.4u; radius_top = 4.8u; height = 11u; sides = 8; axis = y; surface = skin.body; }
+        cylinder band { origin = (0u, 9u, 0u); radius = 4.85u; radius_top = 4.85u; height = 1.2u; sides = 8; axis = y; surface = skin.band; }
+        cylinder lid { origin = (0u, 12.5u, 0u); radius = 5u; radius_top = 3u; height = 2.5u; sides = 8; axis = y; surface = skin.lid; }
+        cube slot { origin = (-2.5u, 11u, -5.2u); size = (5u, 1u, 1u); surface = skin.slot; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use UrbanTrashBin as body { skeleton = prop.UrbanPropRig; skin = frame_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}
