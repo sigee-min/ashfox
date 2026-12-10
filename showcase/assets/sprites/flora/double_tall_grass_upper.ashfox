@@ -1,7 +1,7 @@
 ashfox 1
 sprite double_tall_grass_upper {
   import "std/sprite/tile/flora" as flora;
-  profile = decal;
+  profile = item;
   canvas = (64px, 64px);
   blade left_tip {
     from = (12px, 64px); to = (4px, 18px);
@@ -33,4 +33,5 @@ sprite double_tall_grass_upper {
     material = flora.biome_leaf;
     shade { form = round; light = top_left; contrast = 2; }
   }
+  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
 }

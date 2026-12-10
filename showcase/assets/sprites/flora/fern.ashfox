@@ -1,7 +1,7 @@
 ashfox 1
 sprite fern {
   import "std/sprite/tile/flora" as flora;
-  profile = decal;
+  profile = item;
   canvas = (64px, 64px);
   capsule spine {
     from = (32px, 64px); to = (32px, 14px);
@@ -45,4 +45,5 @@ sprite fern {
     material = flora.biome_leaf_tip;
     shade { form = round; light = top_left; contrast = 2; }
   }
+  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
 }
