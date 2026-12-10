@@ -223,8 +223,8 @@ const rotated3d = [makeObb('rot3d', [0, 10, 0], [6, 12, 4], 22.5, 35)];
 assertMatchesReference('rotated3d', rotated3d);
 
 // 5. Multi-part symmetric & angled fixture matches reference occupancy and breaks up boxiness
-// Calibration note: existing pillarForm.ts profileFormTargets remain valid without loosening
-// against filled polygon occupancy (verified by audit/calibration.test.ts).
+// Form scoring is calibrated on filled occupancy in pillarForm.ts;
+// audit/calibration.test.ts and audit/profiles.test.ts cover the profile policy.
 const multiPart = [
   makeObb('torso', [0, 10, 0], [4, 6, 3]),
   makeObb('head', [0, 19, 0], [3, 3, 3]),

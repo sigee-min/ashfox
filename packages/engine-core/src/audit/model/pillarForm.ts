@@ -36,6 +36,23 @@ const partSizeTierEntropy = (obbs: readonly AuditObb[]): number => {
   return h / Math.log(3);
 };
 
+// Three-view calibration (stamped -> filled occupancy; fill / perimeter compactness).
+// audit/calibration.test.ts and audit/profiles.test.ts, rounded to three decimals:
+//   Lv0 cube / single block  .218 / 21.000 -> 1.000 / 1.000
+//   creature Lv3             .669 /  1.551 ->  .658 / 1.662
+//   red fox                  .610 /  1.873 ->  .591 / 2.020
+//   inline prop lantern      .477 /  5.326 ->  .600 / 1.374
+//   arcane staff             .376 /  2.275 ->  .354 / 2.147
+//   wall lantern             .675 /  4.689 ->  .804 / 1.190
+//   treasure chest           .707 /  4.354 ->  .822 / 1.118
+//   asymmetric prop          .533 /  3.928 ->  .599 / 1.602
+// Filled projections remove false interior perimeter as well as false empty area.
+// Compact crafted props (lantern/chest) previously earned 11.71/11.10 of 12:
+// round their non-box and compactness landmarks to .20 (~1 - .804) and 1.12
+// (~1.118), replacing .34/1.38. Their scores become 11.85/11.11 of 12,
+// retaining partial credit without rewarding a cube.
+// Creature targets still separate Lv0 from the sculpted corpus; block retains
+// its clean-seating floor rather than crediting the false breakup of a solid cube.
 const profileFormTargets = (profile: AssetQualityProfile) => {
   if (profile === 'creature') {
     return {
@@ -51,8 +68,8 @@ const profileFormTargets = (profile: AssetQualityProfile) => {
       minParts: 2,
       targetParts: 12,
       angleTarget: 0.15,
-      nonBoxTarget: 0.34,
-      compactTarget: 1.38,
+      nonBoxTarget: 0.2,
+      compactTarget: 1.12,
     };
   }
   return {

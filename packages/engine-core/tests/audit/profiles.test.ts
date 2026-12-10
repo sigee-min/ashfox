@@ -219,6 +219,13 @@ ${minRig}
 const calmSampleBlock = evaluateInline(blockSingleSource(false));
 assert.equal(calmSampleBlock.profile, 'block');
 assert.equal(metricScore(calmSampleBlock, 'rig.rigAndMotion').score, 4);
+// A solid orthogonal block receives the clean-seating floor, not breakup credit.
+assert.equal(metricScore(calmSampleBlock, 'form.silhouette').score, 3.9);
+const boxyProp = evaluateInline(
+  blockSingleSource(false).replace('profile = block;', 'profile = prop;'),
+);
+assert.equal(boxyProp.profile, 'prop');
+assert.equal(metricScore(boxyProp, 'form.silhouette').score, 0);
 
 const lantern = evaluateRepoAsset('showcase/assets/models/wall_lantern.ashfox');
 assert.equal(lantern.profile, 'prop');
@@ -229,10 +236,18 @@ const chest = evaluateRepoAsset('showcase/assets/models/treasure_chest.ashfox');
 assert.equal(chest.profile, 'prop');
 assert.equal(chest.passed, true);
 assert.ok(chest.score >= 85, `expected treasure_chest >= 85, got ${chest.score}`);
+// Compact crafted props retain their calibrated near-full silhouette credit,
+// while the stronger breakup of an asymmetric prop earns full credit.
+const lanternSil = metricScore(lantern, 'form.silhouette');
+const chestSil = metricScore(chest, 'form.silhouette');
+assert.ok(lanternSil.score >= 11.7 && lanternSil.score < lanternSil.maxScore);
+assert.ok(chestSil.score >= 11 && chestSil.score < lanternSil.score);
 
 const asymProp = evaluateInline(asymmetricPropSource);
 assert.equal(asymProp.profile, 'prop');
 assert.equal(metricScore(asymProp, 'rig.rigAndMotion').score, 4);
+const asymSil = metricScore(asymProp, 'form.silhouette');
+assert.equal(asymSil.score, asymSil.maxScore);
 assert.ok(
   !asymProp.topDeductions.some((d) => /symmetry/i.test(d.summary)),
   'asymmetric prop should not receive front-symmetry penalty',
