@@ -15,8 +15,12 @@ import { placementWorldPoint } from '../../../../compiler/world/footprint';
 import { isWorldPropAsset, propSpecOf } from '../../../../compiler/world/village';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
-import { classifyPropAsset } from './worldPropShapes';
-import { placeTreeOffset, planTreeStamp, type TreeStampPlan } from './worldTreePlan';
+import {
+  placeTreeOffset,
+  planNaturalStamp,
+  planTreeStamp,
+  type BlockStampPlan,
+} from './worldTreePlan';
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
 import { packWorldBoxes } from './worldBoxPacking';
 import { collectMergedCaveAndBasementIntervals } from './worldSubCuts';
@@ -172,8 +176,10 @@ const pushSolidProp = (
 };
 
 /** Upright stem columns of a stamped catalog tree as unit boxes (merged by box packing). */
-const pushTreeTrunk = (
-  plan: TreeStampPlan,
+/** One box per grounded variant column: tree trunks, or a boulder's solid footprint. */
+const pushStampColumns = (
+  plan: BlockStampPlan,
+  kind: 'trunk' | 'boulder',
   bx: number,
   by: number,
   bz: number,
@@ -184,7 +190,7 @@ const pushTreeTrunk = (
   for (let i = 0; i < trunk.length; i += 3) {
     const [dx, dz] = placeTreeOffset(plan, trunk[i]!, trunk[i + 1]!);
     out.push({
-      kind: 'trunk',
+      kind,
       min: [bx + dx, y0, bz + dz],
       max: [bx + dx + 1, y0 + trunk[i + 2]! + 1, bz + dz + 1],
     });
@@ -206,15 +212,13 @@ const collectPropBoxes = (
       Math.round(prop.position[1]),
       Math.floor(prop.position[2]),
     ];
-    const plan = planTreeStamp(product, prop.asset, bx, bz);
-    if (plan) pushTreeTrunk(plan, bx, by, bz, out);
-    else if (classifyPropAsset(prop.asset).species === 'rock') {
-      out.push({
-        kind: 'boulder',
-        min: [bx - 1, by, bz - 1],
-        max: [bx + 2, by + 2, bz + 2],
-      });
+    const tree = planTreeStamp(product, prop.asset, bx, bz);
+    if (tree) {
+      pushStampColumns(tree, 'trunk', bx, by, bz, out);
+      continue;
     }
+    const natural = planNaturalStamp(product, prop.asset, bx, bz, prop.rotationY);
+    if (natural?.species === 'rock') pushStampColumns(natural, 'boulder', bx, by, bz, out);
   }
 };
 

@@ -6,7 +6,7 @@ import { compileTestWorld } from '../support/world';
 import { WORLD_LIGHT_PRESETS } from '../../src/compiler/world/atmoLook';
 import { WORLD_ATMO_TUNING } from '../../src/settings';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { classifyPropAsset } from '../../src/export/targets/gltf/world/worldPropShapes';
+import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { sampleVoxelColumnWater } from '../../src/export/targets/gltf/world/worldColumns';
 
@@ -157,16 +157,19 @@ for (const step of [hf.cellSize * 2, hf.cellSize * 4]) {
 }
 assert.ok(wetColumns > 0 && edgeColumns > 0, 'probe world has water at chunk edges');
 
-// Scatter proxies: QA and glTF share one classification table.
-const species = (asset: string) => classifyPropAsset(asset).species;
-assert.equal(species('std/wild_bush'), 'shrub');
-assert.equal(species('std/beach_palm'), 'marker', 'trees resolve only via TreeSpeciesMeta');
-assert.equal(species('std/silver_birch'), 'tree');
-assert.equal(species('std/scots_pine'), 'tree');
-assert.equal(species('english_oak'), 'tree');
-assert.equal(species('wild_tree'), 'tree');
-assert.equal(species('std/granite_boulder'), 'rock');
-assert.equal(species('std/sign_post'), 'marker');
+// Block-stamped assets resolve only through the tree species and natural family registries.
+assert.equal(isBlockStampedAsset('std/wild_bush'), false, 'no regex shrub fallback');
+assert.equal(
+  isBlockStampedAsset('std/beach_palm'),
+  false,
+  'trees resolve only via TreeSpeciesMeta',
+);
+assert.equal(isBlockStampedAsset('std/silver_birch'), true);
+assert.equal(isBlockStampedAsset('english_oak'), true);
+assert.equal(isBlockStampedAsset('wild_tree'), true);
+assert.equal(isBlockStampedAsset('std/granite_boulder'), true);
+assert.equal(isBlockStampedAsset('berry_bush'), true);
+assert.equal(isBlockStampedAsset('std/sign_post'), false);
 
 // Canonical edge + cameraSpawn metadata are emitted into .world.json without legacy vista wrapper.
 {

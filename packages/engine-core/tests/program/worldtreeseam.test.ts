@@ -7,7 +7,7 @@ import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAt
 import {
   addSubVoxelWorld,
   buildChunkVoxelVolume,
-  clearVoxelWorld,
+  clearVoxelLocal,
   getLayerWorld,
   setVoxelWorld,
   type ChunkVoxelVolume,
@@ -186,7 +186,12 @@ const gy = slopeTree.position[1];
 const slope = stampChunk(slopeProd, 0, -64, (vol) => {
   for (let wz = SLOPE_Z - 9; wz <= SLOPE_Z + 9; wz += 1) {
     for (let wx = SLOPE_X; wx <= SLOPE_X + 9; wx += 1) {
-      for (let d = 1; d <= 3; d += 1) clearVoxelWorld(vol, wx, gy - d, wz);
+      const cx = Math.floor((wx - vol.originX) / vol.stepM);
+      const cz = Math.floor((wz - vol.originZ) / vol.stepM);
+      for (let d = 1; d <= 3; d += 1) {
+        const ly = Math.floor((gy - d - vol.minY) / vol.stepY);
+        clearVoxelLocal(vol, cx, ly, cz);
+      }
     }
   }
 });

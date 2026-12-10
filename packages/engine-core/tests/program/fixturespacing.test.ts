@@ -112,7 +112,7 @@ const makeCtx = (streetGraph: Partial<PlannedVillage['streetGraph']> = {}): Dres
     ...createDressingClearance(village, [], dressingRoads(env, []), []),
     masks: [],
     tally: new Map(),
-    trees: { available: [], file: 'spacing_probe.ashfox' },
+    trees: { available: [], shrubs: false, file: 'spacing_probe.ashfox' },
   };
 };
 

@@ -24,6 +24,36 @@ import { isWaterCell, worldGridIndex } from './walkability';
 
 export type { ResolvedBridgePlan };
 
+/** Integer cell indices (`0..span-1`) of a bridge's abutments and river piers. */
+export const computeBridgePierIndices = (
+  span: number,
+  style: WorldBridgeStyle,
+): readonly number[] => {
+  const last = Math.max(1, span - 1);
+  if (style === 'ford') return [0, last];
+  const bays =
+    style === 'arch' ? (span >= 28 ? 3 : span >= 16 ? 2 : 1) : span >= 18 ? 3 : span >= 9 ? 2 : 1;
+  const set = new Set<number>([0, last]);
+  for (let b = 1; b < bays; b += 1) {
+    set.add(Math.round((b / bays) * last));
+  }
+  return [...set].sort((a, b) => a - b);
+};
+
+/** Exact integer `[x, z]` pier coordinates along a cardinal bridge span. */
+export const buildBridgePierCoords = (
+  center: readonly [number, number],
+  dir: readonly [number, number],
+  span: number,
+  style: WorldBridgeStyle,
+): readonly (readonly [number, number])[] => {
+  const halfSpan = Math.floor(span * 0.5);
+  return computeBridgePierIndices(span, style).map((k) => {
+    const along = k - halfSpan;
+    return [Math.round(center[0] + dir[0] * along), Math.round(center[1] + dir[1] * along)];
+  });
+};
+
 interface WetCluster {
   startIdx: number;
   endIdx: number;

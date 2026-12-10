@@ -142,6 +142,7 @@ const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8A
     ...(product.civilBlocks ? { civilBlocks: product.civilBlocks } : {}),
     ...(product.z3Civil ? { z3Civil: product.z3Civil } : {}),
     ...(product.trees ? { trees: product.trees } : {}),
+    ...(product.naturalProps ? { naturalProps: product.naturalProps } : {}),
   };
   return encodeUtf8(JSON.stringify(meta));
 };

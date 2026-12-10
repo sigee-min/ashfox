@@ -22,7 +22,7 @@ import { propagateVolumeSkyLight } from '../../src/export/targets/gltf/world/wor
 import { parseWorldSource } from '../../src/project/world';
 import { compileWorldBundleParallel } from '../../../asset-build/src/node/worldChunkPool';
 import { disposeGlbTree } from '../../../render-core/src/glbLoad';
-import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
+import { ALL_TREE_IMPORTS, NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';
 
 const sha256 = (data: Uint8Array | string): string =>
   crypto.createHash('sha256').update(data).digest('hex');
@@ -47,13 +47,14 @@ world z3_snap_probe {
   import "../structures/trees/english_oak.ashfox" as english_oak;
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/trees/silver_birch.ashfox" as silver_birch;
+${NATURAL_PROP_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 31; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 16; climate = temperate; blend = 0; }
   scatter oaks { asset = english_oak; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
   scatter pines { asset = scots_pine; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
   scatter birches { asset = silver_birch; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
   scatter rocks { asset = granite_boulder; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
-  scatter logs { asset = fallen_log; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
+  scatter logs { asset = oak_log; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
 }`;
 
 const snapProd = compileTestWorld(parseWorldSource(SNAP_SRC, 'z3_snap_probe.ashfox'));
@@ -78,6 +79,7 @@ assert.equal(rotSeen.size, 4, 'all 4 cardinal rotations (0, 90, 180, 270 deg) ob
 const BASE_2X2_SRC = `ashfox 1
 world z3_boundary_2x2 {
 ${ALL_TREE_IMPORTS}
+${NATURAL_PROP_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 128; elevation = 16; climate = temperate; blend = 0; }
 }`;
@@ -150,7 +152,7 @@ const boundaryScatters: readonly WorldScatterInstance[] = [
   },
   {
     scatterName: 'seam_log',
-    asset: 'fallen_log',
+    asset: 'oak_log',
     position: [0.5, groundAt(0.5, 30.5), 30.5],
     rotationY: 0,
     scale: 1,
@@ -285,10 +287,11 @@ assert.equal(
   'dark open-air cell (56 < 96) directly beneath leaves must never brighten to 96',
 );
 
-// P1 regression: nature POIs (e.g. english_oak, granite_boulder) and village_hedge props stamp into ChunkVoxelVolume & leaves.
+// P1 regression: nature POIs (e.g. english_oak, granite_boulder) and field_hedge props stamp into ChunkVoxelVolume & leaves.
 const poiWorldSrc = `ashfox 1
 world z3_nature_poi {
   import "../structures/trees/english_oak.ashfox" as english_oak;
+${NATURAL_PROP_IMPORTS}
   terrain { size = 64u; chunk_size = 64u; seed = 11; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 64; elevation = 14; climate = temperate; blend = 0; }
   poi sacred_oak { asset = english_oak; at = (8, 8); facing = east; scale = 1; }
@@ -328,7 +331,7 @@ const poiProd: WorldProduct = {
           {
             id: 'hedge_0',
             kind: 'hedge',
-            asset: 'village_hedge',
+            asset: 'field_hedge',
             position: [-14.5, hedgeGroundY, -14.5],
             facingDeg: 0,
             scale: 1,
@@ -352,12 +355,12 @@ assert.ok(
 );
 assert.ok(
   poiLv.count >= 30,
-  `nature POI english_oak + village_hedge must stamp leaves (got ${poiLv.count})`,
+  `nature POI english_oak + field_hedge must stamp leaves (got ${poiLv.count})`,
 );
 const hedgeIdx =
   ((-15 - poiLv.originZ + 1) * poiLv.stride + (-15 - poiLv.originX + 1)) * poiLv.height +
   (hedgeGroundY - poiLv.minY);
-assert.ok(poiLv.cells[hedgeIdx]! > 0, 'village_hedge prop must stamp into ChunkLeafVolume');
+assert.ok(poiLv.cells[hedgeIdx]! > 0, 'field_hedge prop must stamp into ChunkLeafVolume');
 const poiBundle = buildWorldGltfBundle(poiProd);
 const poiDoc = parseGlbJson(poiBundle.chunks[0]!.glbBytes);
 assert.ok(

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
-import { compileTestWorld } from '../support/world';
+import { NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
@@ -15,6 +15,7 @@ import { type Bundle, parseGlbJson, sha256, validateChunk, validator } from '../
 const FROSTSPIRE_WORLD = `ashfox 1
 world frostspire_basin {
   import "../structures/trees/english_oak.ashfox" as english_oak;
+${NATURAL_PROP_IMPORTS}
   import "./tavern.ashfox" as tavern;
   import "./guild_hall.ashfox" as guild_hall;
   import "./watchtower.ashfox" as watchtower;

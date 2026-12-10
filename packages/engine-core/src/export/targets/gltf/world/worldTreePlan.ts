@@ -1,10 +1,18 @@
 /**
- * Deterministic catalog tree placement SSOT. One hash of `(worldSeed, bx, bz, speciesId)` picks a
- * placement's design variant, quarter turn, X mirror and one-block root embed; LOD0/LOD1/LOD2
- * stamping, trunk colliders, horizon silhouettes and volume Y ranges all read this one plan.
+ * Deterministic block-structure placement SSOT for catalog trees and natural props. One hash of
+ * `(worldSeed, bx, bz, speciesId)` picks a tree's design variant, quarter turn, X mirror and
+ * one-block root embed; a natural prop stamps the design its asset id names, turned by its
+ * placement and mirrored by hash. LOD0/LOD1/LOD2 stamping, colliders, horizon silhouettes and
+ * volume Y ranges all read this one plan.
  */
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import type { WorldTreeVariant } from '../../../../compiler/world/treeVariant';
+import {
+  NATURAL_PROP_FAMILIES,
+  NATURAL_PROP_META,
+  resolveNaturalPropAsset,
+  type NaturalPropSpecies,
+} from '../../../../compiler/world/naturalCatalog';
 import {
   TREE_SPECIES_IDS,
   resolveTreeAsset,
@@ -12,8 +20,8 @@ import {
 } from '../../../../compiler/world/treeCatalog';
 import { worldBlockHash } from './worldBlockHash';
 
-export interface TreeStampPlan {
-  readonly speciesId: TreeSpeciesId;
+/** One placement of a compiled block variant: design, quarter turn, X mirror, ground embed. */
+export interface BlockStampPlan {
   readonly variant: WorldTreeVariant;
   readonly rotSteps: 0 | 1 | 2 | 3;
   readonly mirrorX: boolean;
@@ -21,7 +29,15 @@ export interface TreeStampPlan {
   readonly yEmbed: -1 | 0;
 }
 
-/** Chunk margin floor (m) for catalog-less worlds and small natural props. */
+export interface TreeStampPlan extends BlockStampPlan {
+  readonly speciesId: TreeSpeciesId;
+}
+
+interface NaturalStampPlan extends BlockStampPlan {
+  readonly species: NaturalPropSpecies;
+}
+
+/** Chunk margin floor (m) for catalog-less worlds. */
 const MIN_CHUNK_MARGIN_M = 8;
 
 const MARGIN_CACHE = new WeakMap<WorldProduct, number>();
@@ -52,9 +68,38 @@ export const planTreeStamp = (
   };
 };
 
+const toRotSteps = (rotationY: number): 0 | 1 | 2 | 3 =>
+  (((Math.round(rotationY / (Math.PI * 0.5)) % 4) + 4) % 4) as 0 | 1 | 2 | 3;
+
+/**
+ * Resolves a placed natural asset (`sandstone_rock`, `field_hedge`, ...) to the design of its
+ * imported family, turned by the placement's quarter turn; `null` when the asset is not natural
+ * or its family is not imported.
+ */
+export const planNaturalStamp = (
+  product: Pick<WorldProduct, 'naturalProps' | 'source'>,
+  asset: string,
+  bx: number,
+  bz: number,
+  rotationY: number,
+): NaturalStampPlan | null => {
+  const hit = resolveNaturalPropAsset(asset);
+  const variant = hit && product.naturalProps?.[hit.family]?.find((v) => v.design === hit.design);
+  if (!hit || !variant) return null;
+  const salt = NATURAL_PROP_FAMILIES.indexOf(hit.family) * 7907 + 977;
+  const h = worldBlockHash(bx, 0, bz, product.source.terrain.seed + salt);
+  return {
+    species: NATURAL_PROP_META[hit.family].species,
+    variant,
+    rotSteps: toRotSteps(rotationY),
+    mirrorX: (h & 1) === 1,
+    yEmbed: 0,
+  };
+};
+
 /** World `(dx, dz)` of a variant's local `(lx, lz)` under the plan's mirror then quarter turn. */
 export const placeTreeOffset = (
-  plan: TreeStampPlan,
+  plan: BlockStampPlan,
   lx: number,
   lz: number,
 ): readonly [number, number] => {
@@ -66,14 +111,17 @@ export const placeTreeOffset = (
 };
 
 /**
- * Cross-chunk index margin: `max(8, widest catalog crown + 2)` so every chunk (and its one-block
+ * Cross-chunk index margin: `max(8, widest catalog crown or prop + 2)` so every chunk (and its one-block
  * apron) sees each tree whose canopy reaches it and wide crowns stamp with zero seams.
  */
 export const treeChunkMarginM = (product: WorldProduct): number => {
   const hit = MARGIN_CACHE.get(product);
   if (hit !== undefined) return hit;
   let reach = 0;
-  for (const variants of Object.values(product.trees ?? {})) {
+  for (const variants of [
+    ...Object.values(product.trees ?? {}),
+    ...Object.values(product.naturalProps ?? {}),
+  ]) {
     for (const v of variants ?? []) reach = Math.max(reach, v.maxRadius);
   }
   const margin = Math.max(MIN_CHUNK_MARGIN_M, reach + 2);

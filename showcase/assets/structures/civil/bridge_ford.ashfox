@@ -1,0 +1,52 @@
+ashfox 1
+// Modular `ford` bridge kit: world bridge stamping expands every planned span into these 1-block
+// design slices. `deck_slice` repeats under the deck surface across the width and span,
+// `abutment` columns repeat 1 m down to the bank bed, river piers stack one `pier_cap` over
+// repeated `pier_shaft`s down to the river bed, `arch_haunch` springs beside arch piers, and
+// side cells carry `railing` with a `railing_lantern` over each pier. A low paved ford stamps only its deck and bank abutments.
+structure bridge_ford {
+  density = 1;
+  seed = 7431;
+  size = (1b, 1b, 1b);
+  role = prop;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  // Base params are the `abutment` design; each design raises exactly one 0/1 flag.
+  params {
+    abut = 1;
+    cap = 0;
+    shaft = 0;
+    deck = 0;
+    haunch = 0;
+    rail = 0;
+    lamp = 0;
+  }
+
+  export design abutment {}
+  export design pier_cap { abut = 0; cap = 1; }
+  export design pier_shaft { abut = 0; shaft = 1; }
+  export design deck_slice { abut = 0; deck = 1; }
+  export design arch_haunch { abut = 0; haunch = 1; }
+  export design railing { abut = 0; rail = 1; }
+  export design railing_lantern { abut = 0; lamp = 1; }
+
+  palette {
+    abut_block = "minecraft:mossy_cobblestone";
+    cap_block = "minecraft:mossy_stone_bricks";
+    shaft_block = "minecraft:cobblestone";
+    deck_block = "minecraft:cobblestone";
+    haunch_block = "minecraft:cobblestone_slab[type=top]";
+    rail_block = "minecraft:cobblestone_wall";
+    lamp_block = "minecraft:lantern[hanging=false]";
+  }
+
+  repeat { axis = y; count = abut; set { at = (0b, 0b, 0b); block = abut_block; } }
+  repeat { axis = y; count = cap; set { at = (0b, 0b, 0b); block = cap_block; } }
+  repeat { axis = y; count = shaft; set { at = (0b, 0b, 0b); block = shaft_block; } }
+  repeat { axis = y; count = deck; set { at = (0b, 0b, 0b); block = deck_block; } }
+  repeat { axis = y; count = haunch; set { at = (0b, 0b, 0b); block = haunch_block; } }
+  repeat { axis = y; count = rail; set { at = (0b, 0b, 0b); block = rail_block; } }
+  repeat { axis = y; count = lamp; set { at = (0b, 0b, 0b); block = lamp_block; } }
+}

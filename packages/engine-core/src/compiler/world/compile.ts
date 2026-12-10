@@ -1,24 +1,16 @@
-import type { CompiledModel } from '../../model/compiled';
 import { WORLD_CLIMATES, type WorldSourceUnit } from '../../project/world/contract';
-import {
-  DEFAULT_ASHFOX_SETTINGS,
-  resolveSettings,
-  type AshfoxSettingsOverride,
-} from '../../settings';
+import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '../../settings';
 import { compileBiomesAndSplatmap } from './biome';
 import { compileBoulevards } from './boulevardStage';
 import { compileCaves } from './carve';
 import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
-import type { SpriteProduct } from '../sprite/contract';
 import type {
   WorldCompiledSettlement,
   WorldProduct,
-  WorldStructureCatalog,
   WorldStructureRef,
   WorldZ3VoxelBlock,
 } from './contract';
-import type { FloraCellId } from './flora/contract';
 import { compileWorldFloraFields } from './flora/product';
 import { compileWorldZones } from './encounters';
 import { applyTerrainErosion } from './erosion';
@@ -39,6 +31,11 @@ import { compileLivingWorldState } from './worldState';
 import { TREE_SPECIES_IDS } from './treeCatalog';
 import { assertWorldTreeImports, importedTreeSpecies } from './treeImports';
 import type { WorldTreeCatalog } from './treeVariant';
+import { assertWorldNaturalImports } from './naturalImports';
+import { failWorldImport } from '../../project/world/parseSpec';
+import { attachBridgeKits } from './bridgeKit';
+import { attachFortKits, kitLookup } from './kitStamp';
+import { serializeWorldCatalogs, type WorldCompileInputs } from './compileCatalogs';
 
 const buildHeightfield = (
   source: WorldSourceUnit,
@@ -203,6 +200,12 @@ const createVillageEnv = (
   return { env, roadMask, roadSurface };
 };
 
+const villageAssetOptions = (inputs: WorldCompileInputs) => ({
+  available: importedTreeSpecies(inputs.trees ?? {}),
+  shrubs: inputs.naturalProps?.shrub_hedge !== undefined,
+  file: inputs.file,
+});
+
 const compileSettlementAndRoadPass = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
@@ -250,7 +253,7 @@ const compileSettlementAndRoadPass = (
     villages.planned,
     { ...env, cavePortalMask: cavePass.cavePortalMask },
     roadNet.roads,
-    { available: importedTreeSpecies(inputs.trees ?? {}), file: inputs.file },
+    villageAssetOptions(inputs),
   );
   const { boulevards, streetwalls } = compileBoulevards(source, env, villages.planned, inputs);
   return {
@@ -321,6 +324,22 @@ const compileLayoutCivilBlocks = (
     chunkSize: source.terrain.chunkSize,
   });
 
+const WORLD_HEAD_SPAN = {
+  start: { line: 1, column: 1, offset: 0 },
+  end: { line: 1, column: 1, offset: 0 },
+};
+
+/** Resolves imported fort/bridge kit aliases; a missing kit fails closed on the world. */
+const worldKitLookup = (inputs: WorldCompileInputs) =>
+  kitLookup(inputs.structures, (alias) =>
+    failWorldImport(
+      inputs.file,
+      WORLD_HEAD_SPAN,
+      `an imported ${alias.split('.')[0]} kit structure exporting the stamped design`,
+      `${alias} not imported`,
+    ),
+  );
+
 const compileTerrainLayout = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
@@ -333,7 +352,7 @@ const compileTerrainLayout = (
   const { hydro, floodFloor } = runHydrologyStage(source, macro, highRelief);
   const lockedPads = new Uint8Array(gridSize * gridSize);
   const pass = compileSettlementAndRoadPass(source, macro, hydro, floodFloor, lockedPads, inputs);
-  const feat = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
+  const features = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
     settlements: pass.settlements,
     roadNet: pass.roadNet,
     lockedPads,
@@ -342,6 +361,10 @@ const compileTerrainLayout = (
     caves: pass.cavePass.caves,
     cavePortalMask: pass.cavePass.cavePortalMask,
   });
+  const feat = {
+    ...features,
+    settlements: attachFortKits(features.settlements, worldKitLookup(inputs)),
+  };
   const bioScatter = compileBiomesAndScatter(
     source,
     macro,
@@ -364,44 +387,6 @@ const compileTerrainLayout = (
   };
 };
 
-const serializeWorldStructures = (
-  catalog: WorldStructureCatalog,
-): Record<string, WorldStructureRef> | undefined => {
-  if (catalog.size === 0) return undefined;
-  const out: Record<string, WorldStructureRef> = {};
-  for (const key of [...catalog.keys()].sort()) {
-    const ref = catalog.get(key)!;
-    out[ref.id] = ref;
-  }
-  return out;
-};
-
-/** Imported structure, tree, and model catalogs as product fields (each omitted when empty). */
-const serializeWorldCatalogs = (inputs: WorldCompileInputs) => {
-  const structures = serializeWorldStructures(inputs.structures);
-  const trees = inputs.trees && Object.keys(inputs.trees).length > 0 ? inputs.trees : undefined;
-  const models = inputs.models && inputs.models.size > 0 ? inputs.models : undefined;
-  return {
-    structures,
-    catalogs: {
-      ...(structures ? { structures } : {}),
-      ...(trees ? { trees } : {}),
-      ...(models ? { models } : {}),
-    },
-  };
-};
-
-interface WorldCompileInputs {
-  readonly structures: WorldStructureCatalog;
-  /** Compiled `role = tree` species imports; world tree stamping places nothing else. */
-  readonly trees?: WorldTreeCatalog;
-  /** Pre-compiled directory `.ashfox` prop models available to the world without reparsing. */
-  readonly models?: ReadonlyMap<string, CompiledModel>;
-  readonly floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>;
-  readonly file: string;
-  readonly settings?: AshfoxSettingsOverride;
-}
-
 const defaultWorldCompileInputs = (source: WorldSourceUnit): WorldCompileInputs => ({
   structures: new Map(),
   file: `${source.id}.ashfox`,
@@ -409,6 +394,7 @@ const defaultWorldCompileInputs = (source: WorldSourceUnit): WorldCompileInputs 
 
 const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs) => {
   assertWorldTreeImports(source, inputs.trees ?? {}, inputs.file);
+  assertWorldNaturalImports(source, inputs.naturalProps ?? {}, inputs.file);
   const highRelief = hasHighReliefRegion(source.regions);
   const macro = generateMacroTerrain(source, highRelief);
   const sediment = applyTerrainErosion(
@@ -476,7 +462,7 @@ export const compileWorld = (
     rivers: compiled.hydro.rivers,
     waterfalls: compiled.feat.waterfalls,
     crossings: compiled.feat.crossings,
-    bridges: compiled.feat.bridges,
+    bridges: attachBridgeKits(compiled.feat.bridges, play.heightfield, worldKitLookup(inputs)),
     caves: compiled.feat.caves,
     pois: compiled.feat.pois,
     landmarks: compiled.feat.landmarks,

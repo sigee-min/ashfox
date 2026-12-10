@@ -1,0 +1,46 @@
+ashfox 1
+// Road-straddling gatehouse stamped on every fortified road gate: a 7x7 stone-brick keep with
+// deepslate quoins, a roof deck with merlons and a 3-block portal carved along local z, so the
+// gate facing turns the passage onto the road axis. The hollow core and portal are air.
+structure fort_gatehouse {
+  density = 1;
+  seed = 7307;
+  size = (7b, 12b, 7b);
+  role = prop;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+
+  palette {
+    stone = "minecraft:stone_bricks";
+    quoin = "minecraft:deepslate_bricks";
+    lintel = "minecraft:chiseled_stone_bricks";
+  }
+
+  walls { from = (0b, 0b, 0b); to = (6b, 9b, 6b); block = stone; }
+  box { from = (0b, 10b, 0b); to = (6b, 10b, 6b); block = stone; }
+
+  box { from = (0b, 0b, 0b); to = (0b, 10b, 0b); block = quoin; }
+  box { from = (6b, 0b, 0b); to = (6b, 10b, 0b); block = quoin; }
+  box { from = (0b, 0b, 6b); to = (0b, 10b, 6b); block = quoin; }
+  box { from = (6b, 0b, 6b); to = (6b, 10b, 6b); block = quoin; }
+
+  box { from = (2b, 4b, 0b); to = (4b, 4b, 0b); block = lintel; }
+  box { from = (2b, 4b, 6b); to = (4b, 4b, 6b); block = lintel; }
+  carve { from = (2b, 0b, 0b); to = (4b, 3b, 6b); }
+
+  set { at = (0b, 11b, 0b); block = quoin; }
+  set { at = (2b, 11b, 0b); block = stone; }
+  set { at = (4b, 11b, 0b); block = stone; }
+  set { at = (6b, 11b, 0b); block = quoin; }
+  set { at = (0b, 11b, 2b); block = stone; }
+  set { at = (6b, 11b, 2b); block = stone; }
+  set { at = (0b, 11b, 4b); block = stone; }
+  set { at = (6b, 11b, 4b); block = stone; }
+  set { at = (0b, 11b, 6b); block = quoin; }
+  set { at = (2b, 11b, 6b); block = stone; }
+  set { at = (4b, 11b, 6b); block = stone; }
+  set { at = (6b, 11b, 6b); block = quoin; }
+}

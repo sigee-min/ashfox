@@ -1,7 +1,6 @@
 import type { WorldSourceUnit } from '../../project/world/contract';
-import { buildBridgePierCoords, buildBridgeVoxelBlocks } from './bridgeBlocks';
 import { bridgeAxisNear, snapBridgeDirection } from './bridgeDeck';
-import type { ResolvedBridgePlan } from './bridgeSynth';
+import { buildBridgePierCoords, type ResolvedBridgePlan } from './bridgeSynth';
 import { snapBridgeAt, snapEvenBridgeSpan } from './bridgeWiden';
 import type { WorldCompiledBridge, WorldCompiledPoi, WorldCompiledRoad } from './contract';
 import { sampleGridBilinear, sampleVoxelColumnElevation } from './noise';
@@ -132,7 +131,7 @@ const compileSingleBridge = (
     cx + cardinal.dir[0] * halfSpan,
     cz + cardinal.dir[1] * halfSpan,
   ];
-  const base: WorldCompiledBridge = {
+  return {
     name: plan.name,
     roadName: plan.onRoad,
     position: [cx, deckY, cz],
@@ -148,7 +147,6 @@ const compileSingleBridge = (
     spanEndpoints: [endA, endB],
     pierCoords: buildBridgePierCoords([cx, cz], cardinal.dir, span, plan.style),
   };
-  return { ...base, blocks: buildBridgeVoxelBlocks(base, heights, gridSize, size) };
 };
 
 const stampBridgeEndHeight = (
@@ -225,14 +223,10 @@ const stampCoupledPairHeights = (
   );
 };
 
-interface MutableBridge extends Omit<
-  WorldCompiledBridge,
-  'deckEnds' | 'position' | 'deckY' | 'blocks'
-> {
+interface MutableBridge extends Omit<WorldCompiledBridge, 'deckEnds' | 'position' | 'deckY'> {
   deckEnds: [number, number];
   position: WorldCompiledBridge['position'];
   deckY?: number;
-  blocks?: WorldCompiledBridge['blocks'];
 }
 
 const couplePair = (
@@ -262,10 +256,8 @@ const couplePair = (
   prev.deckEnds[0] = joinY;
   prev.position = [prev.position[0], joinY, prev.position[2]];
   prev.deckY = joinY;
-  prev.blocks = buildBridgeVoxelBlocks(prev, heights, gridSize, size);
   cur.position = [cur.position[0], joinY, cur.position[2]];
   cur.deckY = joinY;
-  cur.blocks = buildBridgeVoxelBlocks(cur, heights, gridSize, size);
   stampCoupledPairHeights(prev, cur, pEnd, cStart, heights, gridSize, size, waterLevel, riverMask);
 };
 

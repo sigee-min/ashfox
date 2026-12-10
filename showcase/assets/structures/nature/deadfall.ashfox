@@ -1,0 +1,54 @@
+ashfox 1
+// Fallen timber stamped into world chunks: `oak_log` and `spruce_log` lie along +x on a buried
+// bedding row with a moss tuft and a snapped branch; `mossy_stump` is a rotted stump and its
+// broken-off top lying beside it.
+structure deadfall {
+  density = 1;
+  seed = 6211;
+  size = (7b, 4b, 5b);
+  role = prop;
+  origin_y = -1;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+
+  // Base params are the `oak_log` design; each design raises exactly one 0/1 flag.
+  params {
+    oak = 1;
+    spruce = 0;
+    stump = 0;
+  }
+
+  export design oak_log {}
+  export design spruce_log { oak = 0; spruce = 1; }
+  export design mossy_stump { oak = 0; stump = 1; }
+
+  palette {
+    oak_bark = "minecraft:oak_log[axis=x]";
+    oak_branch = "minecraft:oak_log[axis=z]";
+    spruce_bark = "minecraft:spruce_log[axis=x]";
+    stump_bark = "minecraft:oak_log[axis=y]";
+    rot = "minecraft:dirt";
+    tuft = "minecraft:moss_vine_leaves";
+  }
+
+  repeat { axis = y; count = oak;
+    box { from = (1b, 0b, 2b); to = (5b, 0b, 2b); block = oak_bark; }
+    set { at = (3b, 0b, 3b); block = oak_branch; }
+    set { at = (2b, 1b, 2b); block = tuft; }
+  }
+
+  repeat { axis = y; count = spruce;
+    box { from = (0b, 0b, 2b); to = (6b, 0b, 2b); block = spruce_bark; }
+    set { at = (4b, 0b, 1b); block = spruce_bark; }
+  }
+
+  repeat { axis = y; count = stump;
+    box { from = (3b, -1b, 2b); to = (3b, 1b, 2b); block = stump_bark; }
+    set { at = (3b, 2b, 2b); block = tuft; }
+    box { from = (4b, 0b, 3b); to = (5b, 0b, 3b); block = oak_bark; }
+    set { at = (2b, 0b, 2b); block = rot; }
+  }
+}

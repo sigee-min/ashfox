@@ -1,8 +1,8 @@
+import type { WorldBoulevardSpec } from './boulevard/contract';
 import type { SourceSpan } from '../source/contract';
 import {
-  TREE_SPECIES_IDS,
+  isWorldStampKitAlias,
   type WorldSourceUnit,
-  type WorldBoulevardSpec,
   type WorldStructureImport,
   type WorldVillageBuildingSpec,
   type WorldWaypointRef,
@@ -113,8 +113,6 @@ export const validateWorldBounds = (
   }
 };
 
-const TREE_SPECIES_ALIASES: ReadonlySet<string> = new Set(TREE_SPECIES_IDS);
-
 const collectImportAliases = (
   imports: readonly WorldStructureImport[],
   file: string,
@@ -158,9 +156,9 @@ const useAlias = (
 
 /**
  * World imports name structure sources only: each must be a relative `.ashfox` path and be
- * consumed by at least one settlement `buildings` entry or boulevard `streetwall`, unless its alias names a catalog tree
- * species (`TREE_SPECIES_IDS`), which world tree stamping consumes; every entry must name an
- * imported alias.
+ * consumed by at least one settlement `buildings` entry or boulevard `streetwall`, unless its
+ * alias names a kit world stamping consumes directly (`isWorldStampKitAlias`: tree species,
+ * natural families, fort and bridge kits); every entry must name an imported alias.
  */
 export const validateStructureImports = (
   imports: readonly WorldStructureImport[],
@@ -181,7 +179,7 @@ export const validateStructureImports = (
     }
   }
   for (const imp of imports) {
-    if (!used.has(imp.alias) && !TREE_SPECIES_ALIASES.has(imp.alias)) {
+    if (!used.has(imp.alias) && !isWorldStampKitAlias(imp.alias)) {
       failWorldImport(
         file,
         imp.span,

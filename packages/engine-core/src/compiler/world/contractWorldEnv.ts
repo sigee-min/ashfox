@@ -259,7 +259,6 @@ export type WorldZ3TileRole =
   | 'lantern';
 
 export type WorldZ3AssemblyKind =
-  | 'bridge'
   | 'foundation'
   | 'retaining_wall'
   | 'staircase'

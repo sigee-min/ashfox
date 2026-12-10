@@ -23,7 +23,7 @@ import {
 import { downsampleChunkVolume } from '../../src/export/targets/gltf/world/worldVolPyramid';
 import { parseWorldSource } from '../../src/project/world';
 import { chunkTerrainMesh, decodePrimitive, parseGlb } from './blockglb';
-import { VILLAGE_TREE_IMPORTS, testWorldTrees } from '../support/world';
+import { VILLAGE_TREE_IMPORTS, testWorldKits, testWorldTrees } from '../support/world';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -126,7 +126,7 @@ const houseRef = buildTestHouseRef();
 const prod = compileWorld(unit, {
   trees: testWorldTrees(unit),
   file: 'z3_grand_finale.ashfox',
-  structures: new Map([['house_voxel_test', houseRef]]),
+  structures: new Map([...testWorldKits(), ['house_voxel_test', houseRef]]),
 });
 
 // 2. Every rotated footprint starts on a voxel edge with cardinal facing.
@@ -284,7 +284,7 @@ ${VILLAGE_TREE_IMPORTS}
   const prod128 = compileWorld(unit128, {
     trees: testWorldTrees(unit128),
     file: 'z3_chunk128.ashfox',
-    structures: new Map([['house_voxel_test', houseRef]]),
+    structures: new Map([...testWorldKits(), ['house_voxel_test', houseRef]]),
   });
   const b128 = buildWorldGltfBundle(prod128);
   assert.equal(b128.chunks.length, 1);

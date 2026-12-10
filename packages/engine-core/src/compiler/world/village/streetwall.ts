@@ -1,4 +1,4 @@
-import type { WorldStreetwallSpec } from '../../../project/world/contract';
+import type { WorldStreetwallSpec } from '../../../project/world/boulevard/contract';
 import type { WorldPlacementFacing } from '../contract';
 import type { BoulevardSection, BoulevardSide } from './boulevard/contract';
 

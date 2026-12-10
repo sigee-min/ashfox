@@ -2,6 +2,7 @@ import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { RawDeclaredOutput } from '../directory/declarations';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { SourceSpan } from '../source/contract';
+import type { WorldBoulevardSpec } from './boulevard/contract';
 
 export const WORLD_LANDFORMS = [
   'continent',
@@ -69,6 +70,30 @@ export const TREE_SPECIES_IDS = [
   'urban_street_tree',
 ] as const;
 export type TreeSpeciesId = (typeof TREE_SPECIES_IDS)[number];
+
+/**
+ * Closed natural block-prop family ids (`NaturalPropMeta` rows in `compiler/world/naturalCatalog`).
+ * A world structure import aliased with one of these imports that `role = prop` family.
+ */
+export const NATURAL_PROP_FAMILIES = ['natural_boulder', 'deadfall', 'shrub_hedge'] as const;
+export type NaturalPropFamily = (typeof NATURAL_PROP_FAMILIES)[number];
+
+/** Fortification structures world forts stamp (bastion towers and road gatehouses). */
+export const WORLD_FORT_KITS = ['fort_bastion_tower', 'fort_gatehouse'] as const;
+
+/** Modular bridge kit structure alias of a bridge style (`bridge_<style>`). */
+export const bridgeKitAlias = (style: WorldBridgeStyle): `bridge_${WorldBridgeStyle}` =>
+  `bridge_${style}`;
+
+/**
+ * Import aliases world stamping consumes directly (tree species, natural families, fort and
+ * bridge kits); every other structure import must be consumed by a building or streetwall.
+ */
+export const isWorldStampKitAlias = (alias: string): boolean =>
+  (TREE_SPECIES_IDS as readonly string[]).includes(alias) ||
+  (NATURAL_PROP_FAMILIES as readonly string[]).includes(alias) ||
+  (WORLD_FORT_KITS as readonly string[]).includes(alias) ||
+  WORLD_BRIDGE_STYLES.some((style) => bridgeKitAlias(style) === alias);
 export const WORLD_SCATTER_BIOMES = ['any', ...WORLD_BIOME_IDS] as const;
 export type WorldScatterBiome = (typeof WORLD_SCATTER_BIOMES)[number];
 
@@ -312,39 +337,6 @@ export interface WorldRouteSpec {
   readonly width: number;
   readonly maxSlope: number;
   readonly surface: WorldRoadSurface;
-  readonly span: SourceSpan;
-}
-
-export const WORLD_BOULEVARD_MEDIANS = ['planted', 'guardrail'] as const;
-export type WorldBoulevardMedian = (typeof WORLD_BOULEVARD_MEDIANS)[number];
-
-/**
- * `streetwall { ... }` inside a `boulevard`: continuous office towers on both frontages. Podium
- * lots mix the listed `podiums` (import aliases); every tower stacks one of the `variants` shafts
- * `floors` times and caps it with `crown`. Ranges are inclusive integer `(min, max)` pairs.
- */
-export interface WorldStreetwallSpec {
-  readonly podiums: readonly string[];
-  readonly variants: readonly string[];
-  readonly crown: string;
-  readonly floors: readonly [number, number];
-  readonly gap: readonly [number, number];
-  readonly span: SourceSpan;
-}
-
-export interface WorldBoulevardSpec {
-  readonly name: string;
-  readonly from: readonly [number, number];
-  readonly to: readonly [number, number];
-  readonly lanes: 6 | 8;
-  readonly laneWidth: number;
-  readonly median: WorldBoulevardMedian;
-  readonly medianWidth: number;
-  readonly sidewalkWidth: number;
-  readonly treePitch: number;
-  readonly crossings: readonly number[];
-  readonly frontageSetback: number;
-  readonly streetwall?: WorldStreetwallSpec;
   readonly span: SourceSpan;
 }
 

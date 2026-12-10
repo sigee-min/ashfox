@@ -1,4 +1,4 @@
-import type { WorldBoulevardMedian } from '../../../../project/world/contract';
+import type { WorldBoulevardMedian } from '../../../../project/world/boulevard/contract';
 import type {
   BoulevardCrossing,
   BoulevardFurnitureKind,

@@ -4,7 +4,7 @@ import {
   type WorldBoulevardMedian,
   type WorldBoulevardSpec,
   type WorldStreetwallSpec,
-} from './contract';
+} from './boulevard/contract';
 import { assertClosedChoice, assertClosedProps } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import { failWorld, readIdent, readNum, readVec2, recordWorldProp } from './parseSpec';

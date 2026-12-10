@@ -5,6 +5,8 @@ import type { PlannedVillage } from './contract';
 /** The catalog species a world imports: every tree a village plants must resolve to one. */
 export interface VillageTreeScope {
   readonly available: readonly TreeSpeciesId[];
+  /** True when the world imports the `shrub_hedge` natural family villages plant from. */
+  readonly shrubs: boolean;
   readonly file: string;
 }
 

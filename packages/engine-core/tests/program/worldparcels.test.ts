@@ -9,7 +9,12 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
 import { WALLED_CITY_WORLD } from '../support/towns';
-import { VILLAGE_TREE_IMPORTS, compileTestWorld, testWorldTrees } from '../support/world';
+import {
+  VILLAGE_TREE_IMPORTS,
+  compileTestWorld,
+  testWorldKits,
+  testWorldTrees,
+} from '../support/world';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -162,6 +167,7 @@ const metroUnit = parseWorldSource(SCIFI_METROPOLIS, 'metro.ashfox');
 const metroProd = compileWorld(metroUnit, {
   trees: testWorldTrees(metroUnit),
   structures: new Map([
+    ...testWorldKits(),
     [
       'tower_block',
       {

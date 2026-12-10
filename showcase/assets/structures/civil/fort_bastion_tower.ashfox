@@ -1,0 +1,44 @@
+ashfox 1
+// Square bastion tower stamped on every fortified curtain-wall corner, interval and gate flank:
+// a 5x5 stone-brick shaft with deepslate quoins, slit windows, a walkable roof deck and merlons.
+// The hollow core is air, so stamping clears the terrain inside the tower.
+structure fort_bastion_tower {
+  density = 1;
+  seed = 7301;
+  size = (5b, 13b, 5b);
+  role = prop;
+  data_version = 3955;
+
+  outputs = [java_structure, glb];
+
+  preview exterior { sheet = exterior; }
+
+  palette {
+    stone = "minecraft:stone_bricks";
+    quoin = "minecraft:deepslate_bricks";
+    slit = "minecraft:iron_bars";
+  }
+
+  box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }
+  walls { from = (0b, 1b, 0b); to = (4b, 10b, 4b); block = stone; }
+  box { from = (0b, 11b, 0b); to = (4b, 11b, 4b); block = stone; }
+
+  box { from = (0b, 0b, 0b); to = (0b, 11b, 0b); block = quoin; }
+  box { from = (4b, 0b, 0b); to = (4b, 11b, 0b); block = quoin; }
+  box { from = (0b, 0b, 4b); to = (0b, 11b, 4b); block = quoin; }
+  box { from = (4b, 0b, 4b); to = (4b, 11b, 4b); block = quoin; }
+
+  set { at = (2b, 6b, 0b); block = slit; }
+  set { at = (2b, 6b, 4b); block = slit; }
+  set { at = (0b, 6b, 2b); block = slit; }
+  set { at = (4b, 6b, 2b); block = slit; }
+
+  set { at = (0b, 12b, 0b); block = quoin; }
+  set { at = (2b, 12b, 0b); block = stone; }
+  set { at = (4b, 12b, 0b); block = quoin; }
+  set { at = (0b, 12b, 2b); block = stone; }
+  set { at = (4b, 12b, 2b); block = stone; }
+  set { at = (0b, 12b, 4b); block = quoin; }
+  set { at = (2b, 12b, 4b); block = stone; }
+  set { at = (4b, 12b, 4b); block = quoin; }
+}

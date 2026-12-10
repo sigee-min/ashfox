@@ -349,8 +349,8 @@ export const assertShowcaseWorldLighting = async (id: string): Promise<void> => 
   await waitForMeshoptEncoder();
   const file = `showcase/assets/worlds/${id}.ashfox`;
   const source = parseWorldSource(readSource(file)!, file);
-  const { structures, trees } = resolveWorldStructures(source, file, readSource);
-  const product = compileWorld(source, { structures, trees, file });
+  const { structures, trees, naturalProps } = resolveWorldStructures(source, file, readSource);
+  const product = compileWorld(source, { structures, trees, naturalProps, file });
   // Chunk budgets are asserted with the imported tree catalog stamped (#344 regression).
   assert.ok(Object.keys(product.trees ?? {}).length > 0, `${id} compiles its tree species`);
   assert.ok(

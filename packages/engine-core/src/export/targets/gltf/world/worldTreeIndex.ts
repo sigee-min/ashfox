@@ -1,19 +1,24 @@
 import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/world/contract';
 import { isWorldPropAsset } from '../../../../compiler/world/village';
-import { classifyPropAsset, type PropVariant } from './worldPropShapes';
-import { planTreeStamp, treeChunkMarginM, type TreeStampPlan } from './worldTreePlan';
+import { resolveNaturalPropAsset } from '../../../../compiler/world/naturalCatalog';
+import { isTreeAsset } from '../../../../compiler/world/treeCatalog';
+import {
+  planNaturalStamp,
+  planTreeStamp,
+  treeChunkMarginM,
+  type BlockStampPlan,
+  type TreeStampPlan,
+} from './worldTreePlan';
 
 export interface BlockPropEntry {
   readonly asset: string;
-  readonly variant: PropVariant;
-  /** Resolved catalog stamp of a `tree` entry; `null` for every natural prop. */
+  /** Resolved block-structure stamp of a catalog tree or natural prop. */
+  readonly stamp: BlockStampPlan;
+  /** The same plan when the entry is a catalog tree; `null` for every natural prop. */
   readonly tree: TreeStampPlan | null;
-  readonly berries: boolean;
-  readonly isDesertRock: boolean;
   readonly bx: number;
   readonly groundY: number;
   readonly bz: number;
-  readonly rotSteps: 0 | 1 | 2 | 3;
 }
 
 interface WorldScatterChunkIndex {
@@ -26,38 +31,23 @@ interface WorldScatterChunkIndex {
 
 const INDEX_CACHE = new WeakMap<WorldProduct, WorldScatterChunkIndex>();
 
-/** Returns true when `asset` is fused directly into `ChunkVoxelVolume` / `ChunkLeafVolume`. */
-export const isBlockStampedAsset = (asset: string): boolean =>
-  !isWorldPropAsset(asset) && classifyPropAsset(asset).variant !== 'marker';
-
-const toRotSteps = (rotationY: number): 0 | 1 | 2 | 3 => {
-  const s = ((Math.round(rotationY / (Math.PI * 0.5)) % 4) + 4) % 4;
-  return s === 1 ? 1 : s === 2 ? 2 : s === 3 ? 3 : 0;
-};
-
 const toBlockPropEntry = (
   product: WorldProduct,
   asset: string,
   pos: readonly [number, number, number],
   rotationY: number,
 ): BlockPropEntry | null => {
-  if (!isBlockStampedAsset(asset)) return null;
-  const cls = classifyPropAsset(asset);
+  if (isWorldPropAsset(asset)) return null;
   const [bx, bz] = [Math.floor(pos[0]), Math.floor(pos[2])];
-  const tree = cls.variant === 'tree' ? planTreeStamp(product, asset, bx, bz) : null;
-  if (cls.variant === 'tree' && !tree) return null;
-  return {
-    asset,
-    variant: cls.variant,
-    tree,
-    berries: cls.berries,
-    isDesertRock: cls.variant === 'rock' && /sand|desert|canyon/i.test(asset),
-    bx,
-    groundY: Math.round(pos[1]),
-    bz,
-    rotSteps: toRotSteps(rotationY),
-  };
+  const tree = isTreeAsset(asset) ? planTreeStamp(product, asset, bx, bz) : null;
+  const stamp = tree ?? planNaturalStamp(product, asset, bx, bz, rotationY);
+  if (!stamp) return null;
+  return { asset, stamp, tree, bx, groundY: Math.round(pos[1]), bz };
 };
+
+/** Returns true when `asset` is fused directly into `ChunkVoxelVolume` / `ChunkLeafVolume`. */
+export const isBlockStampedAsset = (asset: string): boolean =>
+  !isWorldPropAsset(asset) && (isTreeAsset(asset) || resolveNaturalPropAsset(asset) !== null);
 
 const pushMapList = <T>(map: Map<string, T[]>, key: string, item: T): void => {
   const list = map.get(key);

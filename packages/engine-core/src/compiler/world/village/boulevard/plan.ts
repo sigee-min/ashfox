@@ -1,5 +1,8 @@
 import { deepFreeze } from '../../../../immutable';
-import type { WorldBoulevardMedian, WorldBoulevardSpec } from '../../../../project/world/contract';
+import type {
+  WorldBoulevardMedian,
+  WorldBoulevardSpec,
+} from '../../../../project/world/boulevard/contract';
 import type {
   BoulevardCrossing,
   BoulevardGradeSample,

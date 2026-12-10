@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { compileWorld } from '../../src/compiler/world';
+import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world/contract';
+import type { WorldKitStamp } from '../../src/compiler/world/contractCivil';
+import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
+import {
+  buildChunkVoxelVolume,
+  getLayerWorld,
+  type ChunkVoxelVolume,
+} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import {
+  ensureChunkColumnScratch,
+  fillChunkColumnScratch,
+} from '../../src/export/targets/gltf/world/worldColumns';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { WORLD_BRIDGE_STYLES, type WorldBridgeStyle } from '../../src/project/world/contract';
+import { WALLED_CITY_WORLD } from '../support/towns';
+import { compileTestWorld, testWorldTrees } from '../support/world';
+
+/*
+ * #376: forts and all four bridge styles stamp from imported `.ashfox` kit structures across
+ * variable spans, ground their abutments and piers on the terrain, stamp identically in every
+ * chunk that sees them (K >= 2), and fail closed when the kit is not imported.
+ */
+
+const straitSource = (style: WorldBridgeStyle, span: number): string => `ashfox 1
+world strait_kits {
+  terrain { size = 64u; chunk_size = 32u; sea_level = 0; ocean_floor = -12; seed = 3; hydrology { rivers = 0; lakes = false; } }
+  region west_shore { landform = continent; at = (-30, 0); radius = 20; elevation = 10; climate = temperate; blend = 4; }
+  region east_shore { landform = continent; at = (30, 0); radius = 20; elevation = 10; climate = temperate; blend = 4; }
+  road strait_road { from = (-24, 0); to = (24, 0); width = 4; max_slope = 0.5; surface = stone; }
+  bridge strait_span { on = strait_road; at = (-3.2, 8.5); span = ${span}; width = 6; style = ${style}; }
+}`;
+
+const compileStrait = (style: WorldBridgeStyle, span: number): WorldProduct =>
+  compileTestWorld(parseWorldSource(straitSource(style, span), `strait_${style}_${span}.ashfox`));
+
+const designOf = (stamp: WorldKitStamp): string => stamp.structure.split('.')[1] ?? '';
+
+const PIER_DESIGNS = new Set(['abutment', 'pier_cap', 'pier_shaft']);
+
+const assertBridgeKit = (b: WorldCompiledBridge, label: string): void => {
+  const kit = b.kit ?? [];
+  const deckY = b.deckY!;
+  const designs = new Set(kit.map(designOf));
+  for (const s of kit) {
+    assert.ok(s.structure.startsWith(`bridge_${b.style}.`), `${label}: ${s.structure}`);
+  }
+  const deck = kit.filter((s) => designOf(s) === 'deck_slice');
+  const span = Math.max(2, Math.round(b.span));
+  assert.equal(deck.length, span * b.widthBlocks!, `${label}: one deck slice per span cell`);
+  assert.ok(
+    deck.every((s) => s.position[1] === deckY - 1),
+    `${label}: flat deck`,
+  );
+  assert.equal(designs.has('railing'), b.style !== 'ford', `${label}: railings`);
+  assert.equal(designs.has('arch_haunch'), b.style === 'arch', `${label}: arch haunches`);
+  assert.ok(designs.has('abutment'), `${label}: bank abutments`);
+};
+
+// 1. Every style across variable spans stamps only its own kit slices, one deck slice per cell.
+const deckCounts = new Map<WorldBridgeStyle, number[]>();
+for (const style of WORLD_BRIDGE_STYLES) {
+  for (const span of [22, 27, 32]) {
+    const prod = compileStrait(style, span);
+    assert.equal(prod.bridges.length, 1, `${style}:${span} compiles one bridge`);
+    const b = prod.bridges[0]!;
+    assertBridgeKit(b, `${style}:${span}`);
+    deckCounts.set(style, [...(deckCounts.get(style) ?? []), b.span]);
+  }
+}
+for (const [style, spans] of deckCounts) {
+  assert.ok(new Set(spans).size > 1, `${style} spans vary with the authored span`);
+}
+
+// 2. Slope grounding: every abutment/pier column reaches down into solid terrain.
+const regionVolume = (prod: WorldProduct, ox: number, oz: number, minY: number, maxY: number) => {
+  const n = prod.heightfield.chunkSize;
+  const scratch = ensureChunkColumnScratch(null, n * n);
+  fillChunkColumnScratch(prod, ox, oz, 1, n, scratch);
+  const vol = buildChunkVoxelVolume(prod, scratch, ox, oz, n, 1, 1, { minY, maxY });
+  stampWorldArchBlocks(vol, prod);
+  return vol;
+};
+
+const chunkOrigin = (prod: WorldProduct, v: number): number => {
+  const { chunkSize: n, size } = prod.heightfield;
+  return -size / 2 + Math.floor((v + size / 2) / n) * n;
+};
+
+const pierColumns = (b: WorldCompiledBridge): Map<string, number> => {
+  const lowest = new Map<string, number>();
+  for (const s of b.kit ?? []) {
+    if (!PIER_DESIGNS.has(designOf(s))) continue;
+    const key = `${Math.floor(s.position[0])},${Math.floor(s.position[2])}`;
+    lowest.set(key, Math.min(lowest.get(key) ?? Infinity, s.position[1]));
+  }
+  return lowest;
+};
+
+const arch = compileStrait('arch', 32);
+const archBridge = arch.bridges[0]!;
+const volumes = new Map<string, ChunkVoxelVolume>();
+const volumeAt = (x: number, z: number): ChunkVoxelVolume => {
+  const [ox, oz] = [chunkOrigin(arch, x), chunkOrigin(arch, z)];
+  const key = `${ox},${oz}`;
+  const hit = volumes.get(key);
+  if (hit) return hit;
+  const vol = regionVolume(arch, ox, oz, -24, archBridge.deckY! + 4);
+  volumes.set(key, vol);
+  return vol;
+};
+const columns = pierColumns(archBridge);
+assert.ok(columns.size >= 4, 'arch bridge stamps abutment and pier columns');
+for (const [key, lowY] of columns) {
+  const [x, z] = key.split(',').map(Number) as [number, number];
+  const vol = volumeAt(x, z);
+  for (let y = lowY; y > vol.minY; y -= 1) {
+    assert.ok(getLayerWorld(vol, x, y, z) >= 0, `pier column ${key} has no air gap at y=${y}`);
+  }
+}
+
+// 3. K >= 2: the span crosses the x = 0 chunk border and both chunks stamp identical columns.
+assert.ok(arch.heightfield.chunksPerAxis >= 2, 'strait world streams K >= 2 chunks per axis');
+const deckXs = (archBridge.kit ?? []).map((s) => Math.floor(s.position[0]));
+assert.ok(Math.min(...deckXs) < 0 && Math.max(...deckXs) >= 0, 'span straddles x = 0');
+let compared = 0;
+for (const s of archBridge.kit ?? []) {
+  const [x, z] = [Math.floor(s.position[0]), Math.floor(s.position[2])];
+  if (x !== -1 && x !== 0) continue;
+  const west = volumeAt(-1, z);
+  const east = volumeAt(0, z);
+  const y = s.position[1];
+  assert.equal(getLayerWorld(west, x, y, z), getLayerWorld(east, x, y, z), `seam ${x},${y},${z}`);
+  compared += 1;
+}
+assert.ok(compared > 0, 'seam columns compared across the chunk border');
+assert.deepEqual(
+  JSON.stringify(compileStrait('arch', 32).bridges[0]!.kit),
+  JSON.stringify(archBridge.kit),
+  'bridge kit stamps are deterministic',
+);
+
+// 4. Fail closed: a bridge without its imported kit is a world.import diagnostic.
+const bare = parseWorldSource(straitSource('girder', 27), 'strait_bare.ashfox');
+assert.throws(
+  () =>
+    compileWorld(bare, { structures: new Map(), trees: testWorldTrees(bare), file: 'b.ashfox' }),
+  (err: unknown) =>
+    err instanceof WorldInputError &&
+    err.detail.code === 'world.import' &&
+    err.message.includes('bridge_girder'),
+);
+
+// 5. Fort towers and gatehouses stamp their imported fort kits one per planned piece.
+const walled = compileTestWorld(parseWorldSource(WALLED_CITY_WORLD, 'walled_city.ashfox'), {});
+const forts = walled.settlements.flatMap((s) =>
+  s.village?.fortification ? [s.village.fortification] : [],
+);
+assert.ok(forts.length > 0, 'walled city compiles a fortification');
+for (const fort of forts) {
+  const kit = fort.kit ?? [];
+  const towers = kit.filter((s) => s.structure === 'fort_bastion_tower');
+  const gates = kit.filter((s) => s.structure === 'fort_gatehouse');
+  assert.equal(towers.length, fort.towers.length, 'one bastion tower stamp per tower');
+  assert.equal(gates.length, fort.gatehouses.length, 'one gatehouse stamp per gatehouse');
+  assert.equal(kit.length, towers.length + gates.length, 'fort kit stamps only fort structures');
+}
+
+console.log('worldkits: fort and bridge kits stamp from .ashfox structures');

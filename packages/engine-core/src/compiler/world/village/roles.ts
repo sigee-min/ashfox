@@ -120,6 +120,8 @@ const BUILDING_ROLE_PROFILES: Readonly<Record<StructureRole, BuildingRoleProfile
   },
   gate: { ...DEFENCE, districts: ['outskirts_farmland', 'rural_homestead'] },
   camp: { ...DEFENCE, districts: ['outskirts_farmland', 'rural_homestead'] },
+  /** Natural block prop (boulder, log, shrub): stamped by world scatter, never zoned. */
+  prop: { ...DEFENCE, districts: [] },
   /** Authored landmark tree: stands only where placed, never zoned as a building lot. */
   tree: {
     districts: ['outskirts_farmland', 'rural_homestead', 'civic_plaza'],

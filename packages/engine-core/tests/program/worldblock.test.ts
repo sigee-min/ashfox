@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { compileWorld } from '../../src/compiler/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
   ensureChunkColumnScratch,
@@ -37,6 +36,7 @@ import {
   seamWallOverlap,
   type ChunkBorder,
 } from './blockseam';
+import { NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';
 
 /*
  * Block-grid gates G1-G6 of the terrain design on a 2x2-chunk world (128 m, 64 m chunks) that
@@ -49,6 +49,7 @@ import {
 
 const worldSource = (sunElevation: string, sunAzimuth: string): string => `ashfox 1
 world block_grid {
+${NATURAL_PROP_IMPORTS}
   terrain {
     size = 128u;
     chunk_size = 64u;
@@ -82,10 +83,11 @@ const LODS = [0, 1, 2] as const;
 const RECORDED = {
   // Includes Z^3 terrain-fused granite_boulder voxels (zero separate scatter draw call).
   // LOD0 +108 verts / +54 tris / +11 G3 edges: merge keys split dry from wet faces (#360).
-  lodVertices: [127968, 30860, 8416],
-  lodTriangles: [63984, 15430, 4208],
-  g3NonManifoldEdges: 1502,
-  g4CoarseSameLodWallOverlapM2: [308, 1056],
+  // Boulders stamp the authored, column-grounded natural_boulder structure (#376).
+  lodVertices: [128288, 30940, 8456],
+  lodTriangles: [64144, 15470, 4228],
+  g3NonManifoldEdges: 1496,
+  g4CoarseSameLodWallOverlapM2: [332, 1072],
 } as const;
 
 const ratchet = (name: string, actual: number, recorded: number): void => {
@@ -338,7 +340,9 @@ const assertNoBakedLight = (
   base: WorldProduct,
   bundle: ReturnType<typeof buildWorldGltfBundle>,
 ) => {
-  const relit = compileWorld(parseWorldSource(worldSource('12deg', '300deg'), 'block_grid.ashfox'));
+  const relit = compileTestWorld(
+    parseWorldSource(worldSource('12deg', '300deg'), 'block_grid.ashfox'),
+  );
   const variant = buildWorldGltfBundle(relit);
   assert.equal(variant.chunks.length, bundle.chunks.length);
   let changed = sha256(bundle.horizonGlbBytes) === sha256(variant.horizonGlbBytes) ? 0 : 1;
@@ -385,7 +389,7 @@ const assertExhaustiveStrata = (): void => {
 };
 
 const assertGreedyUvTransform = (): void => {
-  const flat = compileWorld(
+  const flat = compileTestWorld(
     parseWorldSource(
       `ashfox 1\nworld greedy_uv_tx {\n  terrain { size = 64u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }\n  region pad { landform = continent; at = (0, 0); radius = 128; elevation = 8; climate = temperate; blend = 0; }\n}`,
       'greedy_uv_tx.ashfox',
@@ -436,7 +440,7 @@ const assertGreedyUvTransform = (): void => {
 const runTests = async (): Promise<void> => {
   assertExhaustiveStrata();
   assertGreedyUvTransform();
-  const product = compileWorld(
+  const product = compileTestWorld(
     parseWorldSource(worldSource('40deg', '135deg'), 'block_grid.ashfox'),
   );
   assert.equal(product.heightfield.chunksPerAxis, 2);

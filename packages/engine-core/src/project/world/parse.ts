@@ -1,3 +1,4 @@
+import type { WorldBoulevardSpec } from './boulevard/contract';
 import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
@@ -7,7 +8,6 @@ import { lexProgramSource } from '../program/syntax/lex';
 import { assertWellFormedSourceText } from '../workspace/path';
 import type { SourceSpan } from '../source/contract';
 import type {
-  WorldBoulevardSpec,
   WorldBridgeSpec,
   WorldCaveSpec,
   WorldLandmarkSpec,

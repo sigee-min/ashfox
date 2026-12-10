@@ -54,18 +54,24 @@ export const getLeafLocal = (lv: ChunkLeafVolume, cx: number, ly: number, cz: nu
   return lv.cells[leafVoxelIndex(lv, px, ly, pz)]!;
 };
 
-/** True when a core cell of `vol` holds a sub-voxel (slab, stair, lamp, fence, door, ...). */
+/**
+ * True when a core or one-block halo cell of `vol` holds a sub-voxel (slab, stair, lamp, fence,
+ * door, ...). Halo cells read the neighbour-owned `haloSubKinds`, so both chunks sharing a
+ * border make the same stamping decision there.
+ */
 export const hasSubVoxelLocal = (
   vol: ChunkVoxelVolume,
   cx: number,
   ly: number,
   cz: number,
-): boolean =>
-  cx >= 0 &&
-  cx < vol.n &&
-  cz >= 0 &&
-  cz < vol.n &&
-  vol.subMap.has((cz * vol.n + cx) * vol.height + ly);
+): boolean => {
+  if (cx >= 0 && cx < vol.n && cz >= 0 && cz < vol.n) {
+    return vol.subMap.has((cz * vol.n + cx) * vol.height + ly);
+  }
+  const [px, pz] = [cx + 1, cz + 1];
+  if (px < 0 || px >= vol.stride || pz < 0 || pz >= vol.stride) return false;
+  return vol.haloSubKinds.has((pz * vol.stride + px) * vol.height + ly);
+};
 
 const isCellOccupiedLocal = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): boolean =>
   getLayerLocal(vol, cx, ly, cz) >= 0 || hasSubVoxelLocal(vol, cx, ly, cz);

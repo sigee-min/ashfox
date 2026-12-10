@@ -1118,6 +1118,42 @@
           {
             "name": "urban_street_tree",
             "path": "trees/urban_street_tree.ashfox"
+          },
+          {
+            "name": "natural_boulder",
+            "path": "nature/natural_boulder.ashfox"
+          },
+          {
+            "name": "deadfall",
+            "path": "nature/deadfall.ashfox"
+          },
+          {
+            "name": "shrub_hedge",
+            "path": "nature/shrub_hedge.ashfox"
+          },
+          {
+            "name": "fort_bastion_tower",
+            "path": "civil/fort_bastion_tower.ashfox"
+          },
+          {
+            "name": "fort_gatehouse",
+            "path": "civil/fort_gatehouse.ashfox"
+          },
+          {
+            "name": "bridge_arch",
+            "path": "civil/bridge_arch.ashfox"
+          },
+          {
+            "name": "bridge_timber",
+            "path": "civil/bridge_timber.ashfox"
+          },
+          {
+            "name": "bridge_girder",
+            "path": "civil/bridge_girder.ashfox"
+          },
+          {
+            "name": "bridge_ford",
+            "path": "civil/bridge_ford.ashfox"
           }
         ],
         "modules": [],

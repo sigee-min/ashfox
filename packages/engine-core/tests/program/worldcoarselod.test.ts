@@ -43,7 +43,7 @@ const product: WorldProduct = {
     tile: 'stone_brick',
     shape: 'slab',
     facing: 0,
-    kind: 'bridge',
+    kind: 'gatehouse',
   })),
 };
 
@@ -66,7 +66,7 @@ const assertLodRegion = (requestedStep: number, mode: RegionDownsample['mode']):
     assert.equal(staged.volume.originX + n * staged.volume.stepM, x + 64);
     assert.ok(
       staged.volume.layers.some((layer, i) => layer !== plain.layers[i]),
-      `civil bridge survives ${requestedStep}m ${mode} at both sides of the seam`,
+      `civil gatehouse masonry survives ${requestedStep}m ${mode} at both sides of the seam`,
     );
     assert.ok(
       staged.volume.skyLight.every((light) => light >= 56) &&

@@ -1,5 +1,5 @@
 import type { AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import type { WorldStreetwallSpec } from './contract';
+import type { WorldStreetwallSpec } from './boulevard/contract';
 import { WORLD_HEIGHT_LIMIT } from './limits';
 import { collectWorldProps, failWorld, readIdent, readNum } from './parseSpec';
 

@@ -9,15 +9,18 @@ import {
   type BlockDescriptor,
 } from '../../../../compiler/structure/tiles/blocks';
 import type {
-  WorldCompiledPlacement,
   WorldProduct,
   WorldStructureRef,
   WorldZ3VoxelBlock,
 } from '../../../../compiler/world/contract';
-import { placementBounds, placementWorldPoint } from '../../../../compiler/world/footprint';
+import type { WorldKitStamp } from '../../../../compiler/world/contractCivil';
+import {
+  placementBounds,
+  placementWorldPoint,
+  type PlacementBox,
+} from '../../../../compiler/world/footprint';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
-import { stampFortTowerOrGate, paintVolumeTopBox, type CardinalDeg } from './worldArchFort';
 import {
   isArchitectureAtlasLayer,
   resolveAnyTileLayer,
@@ -35,7 +38,7 @@ import {
   type ChunkVoxelVolume,
   type SubVoxelKind,
 } from './worldChunkVolume';
-import { architectureRegion, chunkRegion, fortVoxelFootprint, squareBounds } from './worldRegion';
+import { architectureRegion, chunkRegion, squareBounds } from './worldRegion';
 import { resolveWindowFrameLayerForRegime } from './worldWindows';
 import { buildPlacementWindowToneGrid, type WorldWindowTone } from './worldWindowLod';
 
@@ -52,6 +55,8 @@ const SUB_SHAPE_SET = new Set<string>([
   'vine',
 ]);
 
+type CardinalDeg = 0 | 90 | 180 | 270;
+
 const FACING_TO_DEG: Readonly<Record<string, CardinalDeg>> = {
   north: 0,
   east: 90,
@@ -64,7 +69,8 @@ const rotateCardinalDeg = (deg: CardinalDeg, rotSteps: number): CardinalDeg => {
   return step === 1 ? 90 : step === 2 ? 180 : step === 3 ? 270 : 0;
 };
 
-const resolveDescriptorLayer = (desc: BlockDescriptor): number => {
+/** Atlas layer a structure block descriptor stamps with (architecture and natural props). */
+export const resolveDescriptorLayer = (desc: BlockDescriptor): number => {
   if (desc.shape === 'door') return resolveAnyTileLayer(desc.front || 'arch_door_oak');
   if (desc.shape === 'trapdoor') {
     return resolveAnyTileLayer(desc.top || desc.front || 'arch_shutter_wood');
@@ -170,7 +176,7 @@ const stampStructureLayer = (
   vol: ChunkVoxelVolume,
   grid: NonNullable<WorldStructureRef['grid']>,
   cache: readonly CachedStateLayer[],
-  p: WorldCompiledPlacement,
+  p: PlacementBox,
   offset: ReturnType<typeof structureFrameOffset>,
   gy: number,
   ly: number,
@@ -205,7 +211,7 @@ const stampStructureLayer = (
 
 const stampStructurePlacement = (
   vol: ChunkVoxelVolume,
-  p: WorldCompiledPlacement,
+  p: PlacementBox,
   ref: WorldStructureRef,
   promoteSubToFull: boolean,
   frameLayer?: number,
@@ -288,29 +294,34 @@ interface ArchIndex {
 
 const ARCH_INDEX = new WeakMap<WorldProduct, ArchIndex>();
 
-const indexFort = (
-  index: ArchIndex,
-  position: readonly [number, number],
-  half: number,
-  baseY: number,
-  topY: number,
-  facingDeg?: number,
-): void => {
-  const [cx, cz, voxelHalf] = fortVoxelFootprint(position, half, facingDeg !== undefined);
-  const bounds = squareBounds(...position, half);
-  index.skylines.add(bounds, { bounds, topY });
-  index.architecture.add(squareBounds(cx, cz, voxelHalf), (vol) =>
-    stampFortTowerOrGate(
-      vol,
-      cx,
-      cz,
-      baseY,
-      topY,
-      voxelHalf,
-      facingDeg !== undefined,
-      facingDeg ?? 0,
-    ),
-  );
+/** Deepest a grounded kit foundation reaches down through air or water (blocks). */
+const KIT_GROUND_REACH = 24;
+
+/** Extends a grounded kit stamp's base blocks straight down until they meet solid voxels. */
+const groundKitStamp = (vol: ChunkVoxelVolume, stamp: WorldKitStamp, baseY: number): void => {
+  const b = placementBounds(stamp);
+  for (let x = Math.floor(b.minX); x < Math.ceil(b.maxX); x += 1) {
+    for (let z = Math.floor(b.minZ); z < Math.ceil(b.maxZ); z += 1) {
+      const layer = getLayerWorld(vol, x, baseY, z);
+      if (layer < 0) continue;
+      for (let d = 1; d <= KIT_GROUND_REACH && getLayerWorld(vol, x, baseY - d, z) < 0; d += 1) {
+        setVoxelWorld(vol, x, baseY - d, z, layer, true);
+      }
+    }
+  }
+};
+
+/** Indexes one fort or bridge kit stamp: its skyline box and its `StructureGrid` stamp. */
+const indexKitStamp = (index: ArchIndex, product: WorldProduct, stamp: WorldKitStamp): void => {
+  const ref = product.structures?.[stamp.structure];
+  if (!ref?.grid) return;
+  const bounds = placementBounds(stamp);
+  const baseY = stamp.position[1] + (ref.grid.originY ?? 0);
+  index.skylines.add(bounds, { bounds, topY: baseY + ref.grid.size[1] });
+  index.architecture.add(bounds, (vol, promote) => {
+    stampStructurePlacement(vol, stamp, ref, promote);
+    if (stamp.grounded) groundKitStamp(vol, stamp, baseY);
+  });
 };
 
 const indexSettlement = (
@@ -318,12 +329,8 @@ const indexSettlement = (
   product: WorldProduct,
   settlement: WorldProduct['settlements'][number],
 ): void => {
-  const fort = settlement.village?.fortification;
-  for (const t of fort?.towers ?? []) {
-    indexFort(index, t.pos, t.radius, t.baseY, t.topY);
-  }
-  for (const g of fort?.gatehouses ?? []) {
-    indexFort(index, g.pos, g.portalWidth / 2, g.baseY, g.topY, g.facingDeg);
+  for (const stamp of settlement.village?.fortification?.kit ?? []) {
+    indexKitStamp(index, product, stamp);
   }
   const frameLayer = resolveWindowFrameLayerForRegime(
     settlement.regime,
@@ -362,15 +369,42 @@ const getArchIndex = (product: WorldProduct): ArchIndex => {
     index.civil.add(squareBounds(b.x, b.z, 0), b);
   }
   for (const s of product.settlements) indexSettlement(index, product, s);
+  for (const b of product.bridges) {
+    for (const stamp of b.kit ?? []) indexKitStamp(index, product, stamp);
+  }
   ARCH_INDEX.set(product, index);
   return index;
+};
+
+const paintVolumeTopBox = (
+  vol: ChunkVoxelVolume,
+  bounds: WorldXzBounds,
+  topY: number,
+  layer: number,
+): void => {
+  const x0 = Math.max(0, Math.floor((bounds.minX - vol.originX) / vol.stepM));
+  const x1 = Math.min(vol.n - 1, Math.floor((bounds.maxX - vol.originX) / vol.stepM));
+  const z0 = Math.max(0, Math.floor((bounds.minZ - vol.originZ) / vol.stepM));
+  const z1 = Math.min(vol.n - 1, Math.floor((bounds.maxZ - vol.originZ) / vol.stepM));
+  const yHi = Math.min(vol.height - 1, Math.ceil((topY - vol.minY) / vol.stepY) - 1);
+  if (x1 < x0 || z1 < z0 || yHi < 0) return;
+  for (let czIdx = z0; czIdx <= z1; czIdx += 1) {
+    for (let cxIdx = x0; cxIdx <= x1; cxIdx += 1) {
+      const baseTop = Math.max(
+        0,
+        Math.floor((vol.colTops[(czIdx + 1) * vol.stride + (cxIdx + 1)]! - vol.minY) / vol.stepY) -
+          1,
+      );
+      for (let ly = baseTop; ly <= yHi; ly += 1) setVoxelLocal(vol, cxIdx, ly, czIdx, layer);
+    }
+  }
 };
 
 /** Projects the indexed architecture into the horizon's coarse voxel columns. */
 export const stampHorizonVolumeSkylines = (vol: ChunkVoxelVolume, product: WorldProduct): void => {
   const index = getArchIndex(product);
   for (const b of index.civil.query(stampBounds(vol, vol.stepM * 0.5 + 0.5))) {
-    if (b.kind !== 'bridge' && b.kind !== 'gatehouse') continue;
+    if (b.kind !== 'gatehouse') continue;
     paintVolumeTopBox(
       vol,
       squareBounds(b.x + 0.5, b.z + 0.5, vol.stepM * 0.5),

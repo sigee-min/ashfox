@@ -168,7 +168,7 @@ for (const step of [2, 4]) {
       z: 0,
       shape,
       tile,
-      kind: 'bridge',
+      kind: 'quay',
       facing: 0,
     }));
     const fine = ensureChunkColumnScratch(null, 1);

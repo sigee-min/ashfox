@@ -17,6 +17,7 @@ import type { StructureRole } from '../../project/structure/contract';
 import type { StructureCustomPlacement, StructureGrid } from '../structure/contract';
 import type { BlockDescriptor } from '../structure/tiles/blocks';
 import type { WorldTreeCatalog } from './treeVariant';
+import type { WorldNaturalCatalog } from './naturalCatalog';
 import type { BoulevardSection } from './village/boulevard/contract';
 import type { WorldFloraProduct } from './flora/contract';
 import type {
@@ -27,6 +28,7 @@ import type {
   WorldCompiledStaircase,
   WorldGatePortal,
   WorldInfrastructureCollider,
+  WorldKitStamp,
 } from './contractCivil';
 import type {
   WorldCompiledCave,
@@ -160,7 +162,8 @@ export interface WorldCompiledBridge {
   readonly widthBlocks?: number;
   readonly spanEndpoints?: readonly [readonly [number, number], readonly [number, number]];
   readonly pierCoords?: readonly (readonly [number, number])[];
-  readonly blocks?: readonly WorldZ3VoxelBlock[];
+  /** `bridge_<style>` kit design slices stamped along the planned span. */
+  readonly kit?: readonly WorldKitStamp[];
 }
 
 export interface WorldCompiledPoi {
@@ -406,6 +409,8 @@ export interface WorldProduct extends WorldFloraProduct {
   /** Imported structure references indexed by compiled structure ID. */
   readonly structures?: Readonly<Record<string, WorldStructureRef>>;
   readonly trees?: WorldTreeCatalog;
+  /** Imported natural block-prop families (boulders, fallen logs, shrubs/hedges). */
+  readonly naturalProps?: WorldNaturalCatalog;
   /** Directory-compiled `.ashfox` models available to this world by entry name. */
   readonly models?: ReadonlyMap<string, CompiledModel>;
   readonly civilBlocks?: readonly WorldZ3VoxelBlock[];

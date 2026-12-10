@@ -24,6 +24,25 @@ export interface WorldCompiledStaircase {
   readonly stepCount: number;
 }
 
+/**
+ * One imported kit structure (`alias`, or `alias.design` for a kit design slice) stamped at a
+ * voxel-aligned frame through the world `StructureGrid` stamper (fort towers, gatehouses and
+ * modular bridge slices). `structure` keys `WorldProduct.structures`.
+ */
+export interface WorldKitStamp {
+  readonly structure: string;
+  /** Structure frame centre: X/Z on the footprint centre, Y on the authored ground plane. */
+  readonly position: readonly [number, number, number];
+  readonly facingDeg: 0 | 90 | 180 | 270;
+  /** Structure-local `[width, depth]` before applying `facingDeg`. */
+  readonly footprint: readonly [number, number];
+  /**
+   * Foundation stamp (a pier or abutment base): chunk stamping extends its lowest blocks
+   * straight down through air or water until they meet the voxel bank or bed.
+   */
+  readonly grounded?: true;
+}
+
 export interface WorldCompiledFortification {
   readonly perimeter: readonly (readonly [number, number])[];
   readonly wallSegments: readonly {
@@ -51,6 +70,8 @@ export interface WorldCompiledFortification {
     readonly baseY: number;
     readonly topY: number;
   }[];
+  /** `fort_bastion_tower` / `fort_gatehouse` kit stamps of the towers and gatehouses. */
+  readonly kit?: readonly WorldKitStamp[];
 }
 
 export interface WorldCompiledQuay {

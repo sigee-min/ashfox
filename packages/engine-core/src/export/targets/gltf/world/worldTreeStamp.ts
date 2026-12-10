@@ -1,13 +1,17 @@
 /**
- * Deterministic world tree stamping SSOT. Every placed tree stamps its compiled catalog variant
- * (`WorldProduct.trees`, one `role = tree` species import per family) block for block: bark logs
- * into `ChunkVoxelVolume`, cutout leaves into the chunk `ChunkLeafVolume`. The transform comes
- * from `planTreeStamp`, so each chunk that sees a straddling crown stamps identical blocks.
+ * Deterministic world block-structure stamping SSOT for catalog trees and natural props. Every
+ * placed tree (`WorldProduct.trees`, one `role = tree` species import per family) and natural
+ * prop (`WorldProduct.naturalProps`, one `role = prop` family import: boulders, fallen logs,
+ * shrubs/hedges) stamps its compiled variant block for block: solids (bark, stone, logs) into
+ * `ChunkVoxelVolume`, cutout leaves into the chunk `ChunkLeafVolume`. The transform comes from
+ * `planTreeStamp` / `planNaturalStamp`, so each chunk that sees a straddling prop stamps
+ * identical blocks.
  *
- * - Grounded roots: every bark cell at or below the authored ground plane extends straight down
- *   until it meets solid ground, so slopes never show floating trunks or root buttresses.
- * - No overwrite: bark skips cells already holding architecture blocks or sub-voxels, and
- *   leaves soft-stamp into air only, so trees never carve or clip buildings, roads or lamps.
+ * - Grounded roots: every solid cell at or below the authored ground plane (and, for natural
+ *   props, the lowest solid cell of every column) extends straight down until it meets solid
+ *   ground, so slopes never show floating trunks, logs or overhanging boulder rims.
+ * - No overwrite: solids skip cells already holding architecture blocks or sub-voxels, and
+ *   leaves soft-stamp into air only, so props never carve or clip buildings, roads or lamps.
  */
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import type { WorldTreeVariant } from '../../../../compiler/world/treeVariant';
@@ -16,8 +20,9 @@ import {
   TREE_LEAF_BLOCKS,
 } from '../../../../compiler/structure/tiles/treeBlocks';
 import type { LeafBlockSpecies } from '../../../../textures/procedural/leafBlockAtlas';
+import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
+import { resolveDescriptorLayer } from './worldArchBlocks';
 import { atlasTileIndex, isArchitectureAtlasLayer, resolveAnyTileLayer } from './worldAtlas';
-import { worldBlockHash } from './worldBlockHash';
 import { getLayerWorld, setVoxelLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import type { ChunkColumnScratch } from './worldColumns';
 import {
@@ -26,13 +31,8 @@ import {
   setLeafWorld,
   type ChunkLeafVolume,
 } from './worldLeafVolume';
-import {
-  markGroundOccupied,
-  stampNaturalPropLeaves,
-  stampNaturalPropSolid,
-} from './worldNaturalProps';
 import { getChunkBlockProps, type BlockPropEntry } from './worldTreeIndex';
-import { placeTreeOffset, type TreeStampPlan } from './worldTreePlan';
+import { placeTreeOffset, type BlockStampPlan } from './worldTreePlan';
 
 export type { ChunkLeafVolume };
 
@@ -40,8 +40,8 @@ export type { ChunkLeafVolume };
 const ROOT_REACH_BLOCKS = 6;
 const CANOPY_LAYER = atlasTileIndex('moss');
 
-/** Palette entry of a variant: a bark terrain layer, or a leaf species. */
-type TreeBlockCode = { readonly bark: number } | { readonly leaf: LeafBlockSpecies };
+/** Palette entry of a variant: a solid terrain/architecture layer, or a leaf species. */
+type TreeBlockCode = { readonly solid: number } | { readonly leaf: LeafBlockSpecies };
 
 const BARK_SIDE: ReadonlyMap<string, string> = new Map(
   TREE_BARK_BLOCKS.map((b) => [b.name, b.side]),
@@ -57,7 +57,9 @@ const variantCodes = (variant: WorldTreeVariant): readonly TreeBlockCode[] => {
   const codes = variant.palette.map((name): TreeBlockCode => {
     const leaf = LEAF_SPECIES.get(name);
     if (leaf) return { leaf };
-    return { bark: resolveAnyTileLayer(BARK_SIDE.get(name) ?? 'oak_log_side') };
+    const bark = BARK_SIDE.get(name);
+    if (bark) return { solid: resolveAnyTileLayer(bark) };
+    return { solid: resolveDescriptorLayer(describeBlockState(name)) };
   });
   CODE_CACHE.set(variant, codes);
   return codes;
@@ -70,7 +72,21 @@ const localCell = (vol: ChunkVoxelVolume, wx: number, wy: number, wz: number) =>
     Math.floor((wz - vol.originZ) / vol.stepM),
   ] as const;
 
-/** Places one bark voxel unless it falls outside `vol` or architecture/a sub-voxel owns it. */
+/** Flags a ground column as occupied so flora and ground cover skip it. */
+const markGroundOccupied = (
+  vol: ChunkVoxelVolume,
+  scratch: ChunkColumnScratch | undefined,
+  wx: number,
+  wz: number,
+): void => {
+  if (!scratch || vol.stepM !== 1) return;
+  const cx = wx - vol.originX;
+  const cz = wz - vol.originZ;
+  if (cx < 0 || cx >= vol.n || cz < 0 || cz >= vol.n) return;
+  scratch.flags[cz * vol.n + cx] = (scratch.flags[cz * vol.n + cx]! | 8) & 0xff;
+};
+
+/** Places one solid voxel unless it falls outside `vol` or architecture/a sub-voxel owns it. */
 const placeBark = (
   vol: ChunkVoxelVolume,
   wx: number,
@@ -100,23 +116,45 @@ const groundRootColumn = (
   }
 };
 
-const stampTreeSolid = (
+const COLUMN_BASE_CACHE = new WeakMap<WorldTreeVariant, ReadonlySet<number>>();
+
+/** Cell offsets of the lowest solid cell in every `(x, z)` column of a natural variant. */
+const naturalColumnBases = (variant: WorldTreeVariant): ReadonlySet<number> => {
+  const hit = COLUMN_BASE_CACHE.get(variant);
+  if (hit) return hit;
+  const codes = variantCodes(variant);
+  const lowest = new Map<string, number>();
+  const { cells } = variant;
+  for (let i = 0; i < cells.length; i += 4) {
+    if (!('solid' in codes[cells[i + 3]!]!)) continue;
+    const key = `${cells[i]},${cells[i + 2]}`;
+    const prev = lowest.get(key);
+    if (prev === undefined || cells[i + 1]! < cells[prev + 1]!) lowest.set(key, i);
+  }
+  const bases = new Set(lowest.values());
+  COLUMN_BASE_CACHE.set(variant, bases);
+  return bases;
+};
+
+const stampBlockSolid = (
   vol: ChunkVoxelVolume,
   e: BlockPropEntry,
-  plan: TreeStampPlan,
+  plan: BlockStampPlan,
   scratch?: ChunkColumnScratch,
 ): void => {
   const codes = variantCodes(plan.variant);
   const { cells, trunk } = plan.variant;
   const baseY = e.groundY + plan.yEmbed;
+  // Trees root cells on the ground plane; natural props also ground every column's base cell.
+  const bases = e.tree ? null : naturalColumnBases(plan.variant);
   for (let i = 0; i < cells.length; i += 4) {
     const code = codes[cells[i + 3]!]!;
-    if (!('bark' in code)) continue;
+    if (!('solid' in code)) continue;
     const ly = cells[i + 1]!;
     const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
     const [wx, wy, wz] = [e.bx + dx, baseY + ly, e.bz + dz];
-    if (placeBark(vol, wx, wy, wz, code.bark) && ly <= 0) {
-      groundRootColumn(vol, wx, wy, wz, code.bark);
+    if (placeBark(vol, wx, wy, wz, code.solid) && (ly <= 0 || bases?.has(i))) {
+      groundRootColumn(vol, wx, wy, wz, code.solid);
     }
   }
   for (let i = 0; i < trunk.length; i += 3) {
@@ -125,11 +163,11 @@ const stampTreeSolid = (
   }
 };
 
-const stampTreeLeaves = (
+const stampBlockLeaves = (
   vol: ChunkVoxelVolume,
   lv: ChunkLeafVolume,
   e: BlockPropEntry,
-  plan: TreeStampPlan,
+  plan: BlockStampPlan,
 ): void => {
   const codes = variantCodes(plan.variant);
   const { cells } = plan.variant;
@@ -154,15 +192,8 @@ export const stampWorldTrees = (
   const lv = createEmptyLeafVolume(vol);
   const entries = getChunkBlockProps(product, vol.originX, vol.originZ);
   if (entries.length === 0) return lv;
-  const seed = product.source.terrain.seed;
-  for (const e of entries) {
-    if (e.tree) stampTreeSolid(vol, e, e.tree, scratch);
-    else stampNaturalPropSolid(vol, e, worldBlockHash(e.bx, e.groundY, e.bz, seed + 131), scratch);
-  }
-  for (const e of entries) {
-    if (e.tree) stampTreeLeaves(vol, lv, e, e.tree);
-    else stampNaturalPropLeaves(vol, lv, e);
-  }
+  for (const e of entries) stampBlockSolid(vol, e, e.stamp, scratch);
+  for (const e of entries) stampBlockLeaves(vol, lv, e, e.stamp);
   return lv;
 };
 

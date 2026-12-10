@@ -178,11 +178,22 @@ const collectStampedFootprintCols = (product: WorldProduct): Set<string> => {
     if (!isBlockStampedAsset(s.asset)) continue;
     const cx = Math.floor(s.position[0]);
     const cz = Math.floor(s.position[2]);
-    for (let dx = -2; dx <= 2; dx += 1) {
-      for (let dz = -2; dz <= 2; dz += 1) cols.add(`${cx + dx},${cz + dz}`);
+    // Half the widest authored natural stamp (the 7x7 `natural_boulder`).
+    for (let dx = -3; dx <= 3; dx += 1) {
+      for (let dz = -3; dz <= 3; dz += 1) cols.add(`${cx + dx},${cz + dz}`);
     }
   }
   return cols;
+};
+
+/** A wall face of an authored block stamp (boulder, log, shrub) carries its structure's tiles. */
+const isStampedSide = (rect: FaceRect, stampedCols: ReadonlySet<string>): boolean => {
+  const [x0, z0] = [Math.round(rect.min[0]), Math.round(rect.min[2])];
+  return [
+    [x0, z0],
+    [x0 - 1, z0],
+    [x0, z0 - 1],
+  ].some(([x, z]) => stampedCols.has(`${x},${z}`));
 };
 
 /** G1: 2D greedy-meshed `Texture2DArray` mapping counts for one LOD0 terrain primitive. */
@@ -243,7 +254,9 @@ export const blockMapping = (
       }
     } else if (rect.axis !== 1) {
       seen?.add(`side:${albedo}`);
-      if (!VALID_SIDE_ALBEDOS.has(albedo)) sideTileMismatch += 1;
+      if (!VALID_SIDE_ALBEDOS.has(albedo) && !isStampedSide(rect, stampedCols)) {
+        sideTileMismatch += 1;
+      }
     }
   }
   return {
