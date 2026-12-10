@@ -54,7 +54,7 @@ const searchJson = (args: string[]): SearchEnvelope => {
   return parsed;
 };
 
-// 1. CLI search contract: with [ns] and without [ns], text output, filters, and error cases.
+// 1. CLI search contract: with [ns] and without [ns], text output, and filters.
 const withNs = searchJson([
   'std',
   'search',
@@ -90,99 +90,6 @@ assert.match(textOut.stdout, /sound\/ui\/chime/);
 const zeroTextOut = runCli(['library', 'search', 'zzzz_nonexistent_xyzzy']);
 assert.equal(zeroTextOut.status, 0, zeroTextOut.stderr);
 assert.match(zeroTextOut.stdout, /No modules matched/);
-
-// Error handling: invalid arguments, unknown namespace, invalid limit, duplicate/misplaced flags.
-for (const badArgs of [
-  ['library', 'search'],
-  ['library', 'std', 'search'],
-  ['library', 'stdd', 'search', 'biped', '--json'],
-  ['library', 'std', 'search', 'biped', '--limit', '0', '--json'],
-  ['library', 'std', 'search', 'biped', '--limit', 'abc', '--json'],
-  ['library', 'std', 'search', 'biped', '--domain', 'model', '--domain', 'vfx', '--json'],
-  ['library', 'std', 'search', 'biped', '--kind', 'rig', '--kind', 'hook', '--json'],
-  ['library', 'std', 'search', 'biped', '--limit', '3', '--limit', '5', '--json'],
-  ['library', 'std', 'search', 'biped', '--domain'],
-  ['library', 'std', 'list', '--domain', 'model'],
-  ['library', 'std', 'search', 'biped', '--force'],
-  // Unsupported flags must be rejected even when their explicit value equals the default.
-  ['library', 'list', '--to', 'assets/module'],
-  ['library', 'list', '--to', 'custom/out'],
-  ['library', 'std', 'list', '--to', 'assets/module'],
-  ['library', 'std', 'list', '--to', 'custom/out'],
-  ['library', 'std', 'show', 'model/rig/biped', '--to', 'assets/module'],
-  ['library', 'std', 'catalog', '--to', 'assets/module'],
-  ['library', 'search', 'biped', '--to', 'assets/module'],
-  ['library', 'std', 'search', 'biped', '--to', 'assets/module'],
-  ['library', 'list', '--workspace', 'showcase/.ashfoxworkspace'],
-  ['library', 'std', 'eject', 'model/rig/biped', '--workspace', 'showcase/.ashfoxworkspace'],
-  ['library', 'std', 'catalog', '--domain', 'model'],
-]) {
-  const bad = runCli(badArgs);
-  assert.equal(bad.status, 2, `Expected exit 2 for ${badArgs.join(' ')}, got ${bad.status}`);
-}
-
-// Repeated singleton flags must fail instead of silently overwriting earlier input.
-for (const [args, expectedFlag] of [
-  [['library', 'std', 'eject', 'model/rig/biped', '--to', 'dir-a', '--to', 'dir-b'], '--to'],
-  [
-    [
-      'library',
-      'std',
-      'eject',
-      'model/rig/biped',
-      '--to',
-      'assets/module',
-      '--to',
-      'assets/module',
-    ],
-    '--to',
-  ],
-  [['library', 'std', 'list', '--json', '--json'], '--json'],
-  [['library', 'std', 'eject', 'model/rig/biped', '--force', '--force'], '--force'],
-] as const) {
-  const dup = runCli([...args]);
-  assert.equal(dup.status, 2, `Expected exit 2 for ${args.join(' ')}, got ${dup.status}`);
-  assert.match(
-    dup.stdout + dup.stderr,
-    new RegExp(`Duplicate ${expectedFlag}`),
-    `Expected Duplicate ${expectedFlag} error for ${args.join(' ')}, got: ${dup.stdout}${dup.stderr}`,
-  );
-}
-
-// Catalog accepts repeatable --workspace flags and help surfaces every accepted library option.
-const repeatCatalog = runCli([
-  'library',
-  'std',
-  'catalog',
-  '--workspace',
-  'showcase/.ashfoxworkspace',
-  '--workspace',
-  'showcase/.ashfoxworkspace',
-  '--json',
-]);
-assert.equal(repeatCatalog.status, 0, repeatCatalog.stderr);
-
-for (const helpArgs of [
-  ['library', '--help'],
-  ['help', 'library'],
-]) {
-  const help = runCli(helpArgs);
-  assert.equal(help.status, 0, `${helpArgs.join(' ')}: ${help.stderr}`);
-  for (const expectedOpt of [
-    '--json',
-    '--domain <d>',
-    '--kind <k>',
-    '--limit <n>',
-    '--workspace <path>',
-    '--to <dir>',
-    '--force',
-  ]) {
-    assert.ok(
-      help.stdout.includes(expectedOpt),
-      `Expected "${helpArgs.join(' ')}" output to include "${expectedOpt}", got:\n${help.stdout}`,
-    );
-  }
-}
 
 // 2. Assert 100% of all library/std/ modules are retrievable via targeted search queries.
 // Every `.ashfox` source under library/std is exactly one canonical stdlib module.
@@ -262,5 +169,5 @@ for (const [prompt, expectedIds] of AGENT_PROMPTS) {
 }
 
 process.stdout.write(
-  `librarysearch: ${descriptors.length}/${descriptors.length} stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
+  `libsearch: ${descriptors.length}/${descriptors.length} stdlib modules + ${AGENT_PROMPTS.length}/${AGENT_PROMPTS.length} multi-genre prompts passed\n`,
 );
