@@ -137,8 +137,14 @@ const copyTextSafe = async (text) => {
   }
 };
 
-export const copyAndFlash = async (btn, text, copiedLabel, fallbackLabel) => {
+export const copyAndFlash = async (
+  btn,
+  text,
+  copiedLabel,
+  fallbackLabel,
+  shouldFlash = () => true,
+) => {
   if (!(await copyTextSafe(text))) return false;
-  flashButtonLabel(btn, copiedLabel, fallbackLabel);
+  if (shouldFlash()) flashButtonLabel(btn, copiedLabel, fallbackLabel);
   return true;
 };
