@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
+import childProcess, { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
 import fs from 'node:fs';
+import { Server } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { mock } from 'node:test';
 import {
   decodeVorbis,
   readGameAssetManifest,
   readSnapshot,
   readVorbisComments,
 } from '@ashfox/asset-build';
+import { runDevCommand } from '../../src/dev/cli';
 
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
@@ -195,6 +198,65 @@ const testDevWatchAndInspect = async (temp: string): Promise<void> => {
   }
 };
 
+const testDevBrowserFailure = async (
+  modelPath: string,
+  executable: string,
+  openerArgs: string[],
+  reason: RegExp,
+): Promise<void> => {
+  const controller = new AbortController();
+  const stdout = mock.method(process.stdout, 'write');
+  const stderr = mock.method(process.stderr, 'write');
+  const close = mock.method(Server.prototype, 'close');
+  const spawnProcess = childProcess.spawn;
+  let reportOpenerClosed!: (url: string) => void;
+  const openerClosed = new Promise<string>((resolve, reject) => {
+    reportOpenerClosed = resolve;
+    AbortSignal.timeout(30_000).addEventListener(
+      'abort',
+      () => reject(new Error('Timed out waiting for the browser opener to close')),
+      { once: true },
+    );
+  });
+  const launch = mock.method(
+    childProcess,
+    'spawn',
+    (command: string, args: string[], options: SpawnOptions = {}) => {
+      if (!options.detached) return spawnProcess(command, args, options);
+      const url = args.at(-1);
+      assert.ok(url);
+      const child = spawnProcess(executable, openerArgs, options);
+      child.once('close', () => reportOpenerClosed(url));
+      return child;
+    },
+  );
+  const done = runDevCommand(['dev', modelPath, '--port', '0'], cli, controller.signal);
+  try {
+    const url = await Promise.race([
+      openerClosed,
+      done.then(() => assert.fail('dev exited early')),
+    ]);
+    assert.ok(
+      stdout.mock.calls.some(
+        ({ arguments: [line] }) => line === `Ashfox Dev listening at ${url}\n`,
+      ),
+    );
+    const warnings = stderr.mock.calls
+      .map(({ arguments: [line] }) => String(line))
+      .filter((line) => line.includes('Warning: Could not open the browser'));
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0]!, reason);
+    const response = await fetch(`${url}/api/state`, { signal: AbortSignal.timeout(5000) });
+    assert.equal(response.status, 200);
+    await response.text();
+    assert.equal(close.mock.callCount(), 0);
+  } finally {
+    controller.abort();
+    await done.finally(() => [launch, close, stderr, stdout].forEach((spy) => spy.mock.restore()));
+  }
+  assert.equal(close.mock.callCount(), 1);
+};
+
 const readDevAuditScore = async (entry: string): Promise<number | null> => {
   const child = spawn(process.execPath, [cli, 'dev', entry, '--port', '0', '--no-open'], {
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -278,8 +340,20 @@ const main = async (): Promise<void> => {
     testCliHints(temp);
     await testGaplessOggLoop(temp);
     await testDevWatchAndInspect(temp);
+    Object.assign(globalThis, { ASHFOX_DEV_VIEWER_BUNDLE: '' });
+    const modelPath = path.join(temp, 'wall_lantern.ashfox');
+    fs.copyFileSync(path.join(root, 'showcase/assets/models/wall_lantern.ashfox'), modelPath);
+    await testDevBrowserFailure(modelPath, path.join(temp, 'missing-browser'), [], /ENOENT/);
+    await testDevBrowserFailure(
+      modelPath,
+      process.execPath,
+      ['-e', 'process.exit(1)'],
+      /exit code 1/,
+    );
     await testDevSelectedAuditScore(temp);
-    process.stdout.write('dxdev: hints, gapless OGG loops, and live dev watch passed\n');
+    process.stdout.write(
+      'dxdev: hints, gapless OGG loops, live dev watch, and browser failure handling passed\n',
+    );
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
