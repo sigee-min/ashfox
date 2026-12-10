@@ -1,7 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { Artifact } from '../../bundle/contract';
 import { digest } from '../../shared/digest';
-import { compactBufferViews, relativePackUri } from './glbCodec';
+import { relativePackUri } from './glbCodec';
 import type { PropRewriteTarget } from './worldRewrite';
 
 const rewriteParsedGlbImages = (
@@ -27,7 +27,6 @@ const rewriteParsedGlbImages = (
     };
   });
   if (!changed) return false;
-  target.binChunk = compactBufferViews(gltf, binChunk);
   target.dirty = true;
   return true;
 };

@@ -177,7 +177,34 @@ const remapAccessorAndImageViews = (gltf: GlbJson, remap: ReadonlyMap<number, nu
   }
 };
 
-export const compactBufferViews = (gltf: GlbJson, binChunk: Uint8Array): Uint8Array => {
+export interface ExtraBinChunk {
+  readonly offset: number;
+  readonly bytes: Uint8Array;
+}
+
+const sliceBinRange = (
+  binChunk: Uint8Array,
+  extraChunks: readonly ExtraBinChunk[] | undefined,
+  start: number,
+  byteLength: number,
+): Uint8Array => {
+  if (start + byteLength <= binChunk.byteLength || !extraChunks?.length) {
+    return binChunk.subarray(start, start + byteLength);
+  }
+  for (const chunk of extraChunks) {
+    if (start >= chunk.offset && start + byteLength <= chunk.offset + chunk.bytes.byteLength) {
+      const rel = start - chunk.offset;
+      return chunk.bytes.subarray(rel, rel + byteLength);
+    }
+  }
+  return binChunk.subarray(start, start + byteLength);
+};
+
+export const compactBufferViews = (
+  gltf: GlbJson,
+  binChunk: Uint8Array,
+  extraChunks?: readonly ExtraBinChunk[],
+): Uint8Array => {
   const used = collectRetainedViews(gltf);
   const remap = new Map<number, number>();
   const kept: GlbBufferView[] = [];
@@ -188,7 +215,7 @@ export const compactBufferViews = (gltf: GlbJson, binChunk: Uint8Array): Uint8Ar
     remap.set(idx, kept.length);
     const meshopt = bv.extensions?.EXT_meshopt_compression;
     if (meshopt && meshopt.buffer === 0) {
-      const slice = binChunk.subarray(meshopt.byteOffset, meshopt.byteOffset + meshopt.byteLength);
+      const slice = sliceBinRange(binChunk, extraChunks, meshopt.byteOffset, meshopt.byteLength);
       kept.push({
         ...bv,
         extensions: {
@@ -199,11 +226,8 @@ export const compactBufferViews = (gltf: GlbJson, binChunk: Uint8Array): Uint8Ar
         },
       });
     } else if ((bv.buffer ?? 0) === 0) {
-      const start = bv.byteOffset ?? 0;
-      kept.push({
-        ...bv,
-        byteOffset: appendBinSlice(chunks, cursor, binChunk.subarray(start, start + bv.byteLength)),
-      });
+      const slice = sliceBinRange(binChunk, extraChunks, bv.byteOffset ?? 0, bv.byteLength);
+      kept.push({ ...bv, byteOffset: appendBinSlice(chunks, cursor, slice) });
     } else kept.push(bv);
   });
   remapAccessorAndImageViews(gltf, remap);
@@ -401,9 +425,11 @@ export const writeVec2AccessorInPlace = (
   binChunk: Uint8Array,
   accessorIdx: number,
   uvs: Float32Array,
+  canMutateBin = true,
 ): Uint8Array => {
   const layout = resolveVec2AccessorLayout(gltf, accessorIdx)!;
-  const target = layout.meshopt ? decodeViewBytes(layout.bv, binChunk)! : binChunk;
+  const ownedBin = !layout.meshopt && !canMutateBin ? new Uint8Array(binChunk) : binChunk;
+  const target = layout.meshopt ? decodeViewBytes(layout.bv, ownedBin)! : ownedBin;
   const bounds = patchVec2Bytes(
     target,
     layout.count,
@@ -416,7 +442,7 @@ export const writeVec2AccessorInPlace = (
     layout.acc.min = bounds.min;
     layout.acc.max = bounds.max;
   }
-  if (!layout.meshopt) return binChunk;
+  if (!layout.meshopt) return ownedBin;
   const encoded = encodeMeshoptGltfView(target, toMeshoptSpec(layout.meshopt));
   const payload = encoded ?? target;
   const offset = align4(binChunk.byteLength);

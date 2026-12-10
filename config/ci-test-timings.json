@@ -440,6 +440,7 @@
       "apps/cli/tests/integration/forestcapture.test.ts#forest": 49491,
       "apps/cli/tests/integration/game.test.ts": 8526,
       "apps/cli/tests/integration/gifdispose.test.ts": 1210,
+      "apps/cli/tests/integration/glbstage.test.ts": 250,
       "apps/cli/tests/integration/hooks.test.ts": 15281,
       "apps/cli/tests/integration/hotreload.test.ts": 8331,
       "apps/cli/tests/integration/interiorplan.test.ts": 1229,

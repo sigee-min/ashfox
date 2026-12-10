@@ -1,20 +1,24 @@
 import type { Artifact } from '../../bundle/contract';
 import type { GameGlbStageResult } from './contract';
-import { encodeGlb, parseGlb } from './glbCodec';
+import { parseGlb } from './glbCodec';
 import { deduplicateParsedGlbTextures } from './sharedTextures';
 import { packSharedWorldPropAtlasInPlace } from './worldAtlas';
-import type { PropRewriteTarget } from './worldRewrite';
+import { finalizeGlbTarget, type PropRewriteTarget } from './worldRewrite';
 
 const parseGlbStageTargets = (
   files: readonly Artifact[],
   propGlbPaths: ReadonlySet<string>,
 ): { readonly parsedAll: PropRewriteTarget[]; readonly staticProps: PropRewriteTarget[] } => {
+  const candidates: Array<{ readonly file: Artifact; readonly fileIndex: number }> = [];
+  files.forEach((file, fileIndex) => {
+    if (file.path.endsWith('.glb')) candidates.push({ file, fileIndex });
+  });
+  if (candidates.length < 2) return { parsedAll: [], staticProps: [] };
   const parsedAll: PropRewriteTarget[] = [];
   const staticProps: PropRewriteTarget[] = [];
-  files.forEach((file, fileIndex) => {
-    if (!file.path.endsWith('.glb')) return;
+  for (const { file, fileIndex } of candidates) {
     const parsed = parseGlb(file.bytes);
-    if (!parsed) return;
+    if (!parsed) continue;
     const target: PropRewriteTarget = {
       fileIndex,
       path: file.path,
@@ -22,13 +26,12 @@ const parseGlbStageTargets = (
       binChunk: parsed.binChunk,
     };
     parsedAll.push(target);
-    const isStatic = propGlbPaths.has(file.path);
-    if (isStatic) staticProps.push(target);
-  });
+    if (propGlbPaths.has(file.path)) staticProps.push(target);
+  }
   return { parsedAll, staticProps };
 };
 
-/** Single-pass GLB pipeline: parse once -> [WorldPropAtlasPass, SharedTextureDedupePass] -> encode once. */
+/** Single-pass GLB pipeline: borrow once -> [WorldPropAtlasPass, SharedTextureDedupePass] -> compact & encode once. */
 export const defaultGlbStageTransform = (
   files: readonly Artifact[],
   propGlbPaths: ReadonlySet<string>,
@@ -39,7 +42,7 @@ export const defaultGlbStageTransform = (
   const { parsedAll, staticProps } = parseGlbStageTargets(files, propGlbPaths);
   if (parsedAll.length < 2) return { files, sharedTextures: [] };
   const atlased =
-    packAtlases && propGlbPaths.size >= 2
+    packAtlases && staticProps.length >= 2
       ? packSharedWorldPropAtlasInPlace(
           staticProps,
           files.map((f) => f.path),
@@ -47,17 +50,13 @@ export const defaultGlbStageTransform = (
         )
       : { sharedTextures: [] as readonly Artifact[] };
   const dedupedTextures = deduplicateParsedGlbTextures(parsedAll, deduplicate);
+  const sharedTextures = [...atlased.sharedTextures, ...dedupedTextures];
+  if (!parsedAll.some((target) => target.dirty)) return { files, sharedTextures };
   const outFiles = [...files];
   for (const target of parsedAll) {
     if (target.dirty) {
-      outFiles[target.fileIndex] = {
-        path: target.path,
-        bytes: encodeGlb(target.gltf, target.binChunk),
-      };
+      outFiles[target.fileIndex] = { path: target.path, bytes: finalizeGlbTarget(target) };
     }
   }
-  return {
-    files: outFiles,
-    sharedTextures: [...atlased.sharedTextures, ...dedupedTextures],
-  };
+  return { files: outFiles, sharedTextures };
 };
