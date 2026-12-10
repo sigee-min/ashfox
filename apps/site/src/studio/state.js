@@ -65,18 +65,18 @@ export const filterCatalog = (catalog, index, state) => {
   });
 };
 
-export const readInitialState = (catalog) => {
+export const readInitialState = () => {
   const params = new URLSearchParams(window.location.search);
   const rawDomain = params.get('domain') || 'all';
-  const requestedAsset = params.get('asset');
-  const validAsset = requestedAsset && catalog.some((item) => item.id === requestedAsset);
+  // Keep the URL's selection request intact until the controller applies the active filters.
+  const requestedAsset = params.get('asset') || '';
   return {
     mode: requestedAsset ? 'stage' : 'gallery',
     domain: DOMAINS.includes(rawDomain) ? rawDomain : 'all',
     genre: params.get('genre') || 'all',
     query: params.get('q') || '',
     page: Math.max(1, Number.parseInt(params.get('page') || '1', 10) || 1),
-    id: validAsset ? requestedAsset : catalog[0]?.id || '',
+    id: requestedAsset,
   };
 };
 
