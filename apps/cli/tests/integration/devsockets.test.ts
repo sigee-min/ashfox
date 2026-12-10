@@ -7,12 +7,16 @@ import {
   type DeclaredPreviewSpec,
   type ProjectDocument,
 } from '@ashfox/engine-core';
-import { createDevViewerRefresher } from '../../../../packages/render-core/src/devViewer/state';
+import {
+  createDevViewerRefresher,
+  disposeDevViewer,
+} from '../../../../packages/render-core/src/devViewer/state';
 import type {
   DevViewerState,
   ViewerContext,
   ViewerDom,
 } from '../../../../packages/render-core/src/devViewer/contract';
+import type { SceneMountLoaders } from '../../../../packages/render-core/src/devViewer/scene';
 import type {
   GlbModelHandle,
   ModelGlbMetaOptions,
@@ -80,6 +84,56 @@ const createStubContext = (): ViewerContext => {
   };
 };
 
+const makeStubModel = (): GlbModelHandle => {
+  const root = new THREE.Group();
+  return {
+    root,
+    gltfRoot: root,
+    selectable: [],
+    objectsByAshfoxId: new Map(),
+    clips: [],
+    poseAt: () => {},
+    dispose: () => {},
+  };
+};
+
+const unexpectedSceneLoad = async (): Promise<never> => {
+  throw new Error('unexpected scene load');
+};
+
+const makeStubAudio = () => {
+  const events: string[] = [];
+  const element = {
+    ...makeStubEl(),
+    src: '',
+    pause: () => void events.push('pause'),
+    removeAttribute: (name: string) => {
+      assert.equal(name, 'src');
+      events.push('remove src');
+      element.src = '';
+    },
+    load: () => {
+      assert.equal(element.src, '');
+      events.push('load');
+    },
+  };
+  return { element, events };
+};
+
+const withStubDocument = async (
+  createElement: (tag: string) => object,
+  run: () => Promise<void>,
+): Promise<void> => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement } });
+  try {
+    await run();
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'document', previous);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+};
+
 const readGlbJson = (bytes: Uint8Array): { nodes?: readonly { name?: string }[] } => {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const jsonLen = view.getUint32(12, true);
@@ -113,29 +167,13 @@ const mountDevModelMeta = async (
       loadModel: async (doc, opts) => {
         capturedDoc = doc;
         capturedMeta = opts?.glbMeta;
-        return {
-          root: new THREE.Group(),
-          selectable: [],
-          objectsByAshfoxId: new Map(),
-          applyAnimationPose: () => {},
-          dispose: () => {},
-        } as unknown as GlbModelHandle;
+        return makeStubModel();
       },
-      buildStructure: async () => {
-        throw new Error('unexpected structure load');
-      },
-      loadVfx: async () => {
-        throw new Error('unexpected vfx load');
-      },
+      buildStructure: unexpectedSceneLoad,
+      loadVfx: unexpectedSceneLoad,
     },
   });
-  const prevDoc = (globalThis as { document?: unknown }).document;
-  (globalThis as { document?: unknown }).document = { createElement: () => makeStubEl() };
-  try {
-    await refresh();
-  } finally {
-    (globalThis as { document?: unknown }).document = prevDoc;
-  }
+  await withStubDocument(makeStubEl, refresh);
   return { doc: capturedDoc, meta: capturedMeta };
 };
 
@@ -162,6 +200,106 @@ const verifyDevViewerSockets = async (
     .map((n) => n.name)
     .filter((n): n is string => Boolean(n?.startsWith('anchor_')));
   assert.ok(anchorNames.length > 0, 'compiled dev GLB must emit anchor_* nodes from rigSockets');
+};
+
+const soundPreviewState: DevViewerState = {
+  revision: 1,
+  ok: true,
+  kind: 'sound',
+  entry: 'demo/sound',
+  selected: 'demo/sound',
+  products: [],
+  auditScore: null,
+  auditDelta: null,
+  diagnostics: [],
+  inspectRefs: [],
+  sounds: [
+    { label: 'first', wav: 'AA==', wave: [0.5] },
+    { label: 'second', wav: 'AQ==', wave: [1] },
+  ],
+};
+
+const assertActiveAudio = (
+  overlay: HTMLElement,
+  variants: readonly ReturnType<typeof makeStubAudio>[],
+): void => {
+  assert.deepEqual(
+    variants.map(({ events }) => events),
+    [[], []],
+  );
+  assert.deepEqual(
+    variants.map(({ element }) => element.src),
+    ['data:audio/wav;base64,AA==', 'data:audio/wav;base64,AQ=='],
+  );
+  assert.equal(overlay.children[0]?.children.length, 6);
+  assert.equal(overlay.style.display, 'flex');
+};
+
+const assertReleasedAudio = (
+  overlay: HTMLElement,
+  variants: readonly ReturnType<typeof makeStubAudio>[],
+): void => {
+  assert.equal(variants.length, 2);
+  for (const { element, events } of variants) {
+    assert.equal(element.src, '');
+    assert.deepEqual(events, ['pause', 'remove src', 'load']);
+  }
+  assert.equal(overlay.children.length, 0);
+  assert.equal(overlay.style.display, 'none');
+};
+
+const verifyDevSoundPlaybackLifecycle = async (document: ProjectDocument): Promise<void> => {
+  const ctx = createStubContext();
+  const overlay = ctx.dom.preview2d;
+  const audio: ReturnType<typeof makeStubAudio>[] = [];
+  const createElement = (tag: string): object => {
+    if (tag !== 'audio') return { ...makeStubEl(), getContext: () => null };
+    const variant = makeStubAudio();
+    audio.push(variant);
+    return variant.element;
+  };
+  let rejectModel = true;
+  const loaders: SceneMountLoaders = {
+    loadModel: async () => {
+      if (rejectModel) throw new Error('model load failed');
+      return makeStubModel();
+    },
+    buildStructure: unexpectedSceneLoad,
+    loadVfx: unexpectedSceneLoad,
+  };
+  const apply = (state: DevViewerState): Promise<void> =>
+    createDevViewerRefresher(ctx, {
+      fetchState: async () => state,
+      resolveEntryIntent: () => null,
+      selectEntry: async () => false,
+      syncEntryParam: () => {},
+      loaders,
+    })();
+  await withStubDocument(createElement, async () => {
+    await apply(soundPreviewState);
+    const model: DevViewerState = {
+      ...soundPreviewState,
+      revision: 2,
+      kind: 'model',
+      entry: 'demo/model',
+      selected: 'demo/model',
+      sounds: undefined,
+      document,
+    };
+    await assert.rejects(apply(model), /model load failed/);
+    assertActiveAudio(overlay, audio);
+
+    rejectModel = false;
+    await apply(model);
+    assertReleasedAudio(overlay, audio);
+
+    await apply({ ...soundPreviewState, revision: 3 });
+    disposeDevViewer(ctx);
+    disposeDevViewer(ctx);
+    assertReleasedAudio(overlay, audio.slice(2));
+    assertReleasedAudio(overlay, audio.slice(0, 2));
+  });
+  ctx.environmentTarget.dispose();
 };
 
 const verifyCliBuildPreviewRejection = async (
@@ -198,8 +336,10 @@ const main = async (): Promise<void> => {
   const snapshot = readObservationFileSnapshot(modelFile);
   const prepared = prepare(snapshot);
   await verifyDevViewerSockets(modelFile, snapshot, prepared);
+  assert.ok(prepared.document);
+  await verifyDevSoundPlaybackLifecycle(prepared.document);
   await verifyCliBuildPreviewRejection(prepared);
-  console.log('dev viewer glbMeta forwarding and CLI build preview SSOT tests ok');
+  console.log('dev viewer glbMeta, sound lifecycle, and CLI build preview tests passed');
 };
 
 main().catch((err) => {
