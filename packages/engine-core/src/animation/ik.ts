@@ -10,6 +10,7 @@ import {
   slerpQuat,
 } from './quat';
 import { computeWorldTransforms, type RigJointIndex } from './rigIndex';
+import type { LimbConstraint } from './layers';
 
 const EPS = 1e-6;
 
@@ -224,10 +225,8 @@ const buildIkSamples = (
   clip: ClipSpec,
   rigIndex: RigJointIndex,
   geo: ResolvedLimbGeo,
-  limb: IkLimbSpec,
-  targets: readonly { readonly time: number; readonly offset: Vec3 }[] | undefined,
 ) =>
-  frames.map((frame, i) => {
+  frames.map((frame) => {
     const upperJoint = geo.upperJoint;
     const world = computeWorldTransforms(rigIndex, frame.pose);
     const hipPos = world.get(upperJoint.id)?.pos ?? [0, geo.upperLen + geo.lowerLen, 0];
@@ -235,28 +234,34 @@ const buildIkSamples = (
     const parentWorldQuat = upperJoint.parentId
       ? (world.get(upperJoint.parentId)?.quat ?? IDENTITY_QUAT)
       : IDENTITY_QUAT;
-    const tIdx = targets
-      ? Math.min(
-          targets.length - 1,
-          Math.round((i / Math.max(1, frames.length - 1)) * (targets.length - 1)),
-        )
-      : 0;
-    const sample = targets?.[tIdx];
-    const desiredFoot: Vec3 = sample
-      ? [
-          hipPos[0] + sample.offset[0],
-          (limb.ground ?? 0) + sample.offset[1],
-          hipPos[2] + sample.offset[2],
-        ]
-      : authoredFoot;
     return {
       time: frame.time,
       phase: clip.duration > EPS ? frame.time / clip.duration : 0,
       hipWorldPos: hipPos,
-      desiredFootWorldPos: desiredFoot,
+      desiredFootWorldPos: authoredFoot,
       parentWorldQuat,
     };
   });
+
+type IkSample = ReturnType<typeof buildIkSamples>[number];
+
+const constraintSamples = (
+  samples: readonly IkSample[],
+  constraint: LimbConstraint,
+  groundY: number,
+): readonly IkSample[] => {
+  if (constraint.kind === 'explicit') return samples;
+  const targets = constraint.targets;
+  return samples.map((sample, i) => {
+    const tIdx = Math.round((i / Math.max(1, samples.length - 1)) * (targets.length - 1));
+    const { offset } = targets[tIdx]!;
+    const hip = sample.hipWorldPos;
+    return {
+      ...sample,
+      desiredFootWorldPos: [hip[0] + offset[0], groundY + offset[1], hip[2] + offset[2]],
+    };
+  });
+};
 
 const writeIkFrame = (
   frame: IkSampledFrame,
@@ -329,32 +334,18 @@ const blendFrameRotations = (
   });
 };
 
-/**
- * Solve one opted-in IK limb. Gait-driven limbs follow the synthesized foot path; motion `ik`
- * limbs keep their authored rotation and blend toward the solve only inside `foot_lock`
- * windows (normalized clip phase) or while the authored foot would sink below the ground.
- */
-export const applyIkLimbPass = (
-  frames: IkSampledFrame[],
-  clip: ClipSpec,
+const applyConstraint = (
+  frames: readonly IkSampledFrame[],
+  authoredSamples: readonly IkSample[],
+  geo: ResolvedLimbGeo,
   limb: IkLimbSpec,
-  gaitContacts: Readonly<
-    Record<string, readonly { readonly start: number; readonly end: number }[]>
-  >,
-  gaitTargets: Readonly<
-    Record<string, readonly { readonly time: number; readonly offset: Vec3 }[]>
-  >,
-  rigIndex: RigJointIndex,
+  constraint: LimbConstraint,
 ): void => {
-  const geo = resolveLimbAxes(rigIndex, limb);
-  if (!geo) return;
-  const targets = gaitTargets[limb.id];
-  const windows = limb.footLockWindows ?? gaitContacts[limb.id] ?? [];
-  const samples = buildIkSamples(frames, clip, rigIndex, geo, limb, targets);
   const groundY = limb.ground ?? 0;
+  const samples = constraintSamples(authoredSamples, constraint, groundY);
   const solved = solveFootLock({
     samples,
-    windows,
+    windows: constraint.windows,
     groundY,
     poleDir: limb.pole,
     upperLen: geo.upperLen,
@@ -363,6 +354,10 @@ export const applyIkLimbPass = (
   const ids = [geo.upperJoint.id, geo.lowerJoint.id];
   for (let i = 0; i < frames.length; i += 1) {
     const frame = frames[i]!;
+    const sinks = samples[i]!.desiredFootWorldPos[1] < groundY - EPS;
+    const weight =
+      constraint.kind === 'gait' ? constraint.weight : Math.max(solved[i]!.weight, sinks ? 1 : 0);
+    if (weight === 0) continue;
     const authored = ids.map((id) => frame.pose[id]!.rotation);
     writeIkFrame(
       frame,
@@ -374,8 +369,24 @@ export const applyIkLimbPass = (
       geo.localUpperAxis,
       geo.localLowerAxis,
     );
-    const sinks = samples[i]!.desiredFootWorldPos[1] < groundY - EPS;
-    const weight = targets ? 1 : Math.max(solved[i]!.weight, sinks ? 1 : 0);
     blendFrameRotations(frame, ids, authored, weight);
   }
+};
+
+/** Solve each prepared constraint against the same authored FK samples. Each gait owns its
+ * contact anchors; successive weighted rotation blends compose in prepared stack order.
+ * Explicit constraints influence only foot-lock windows or authored ground penetration.
+ */
+export const applyIkLimbPass = (
+  frames: IkSampledFrame[],
+  clip: ClipSpec,
+  limb: IkLimbSpec,
+  constraints: readonly LimbConstraint[],
+  rigIndex: RigJointIndex,
+): void => {
+  if (constraints.length === 0) return;
+  const geo = resolveLimbAxes(rigIndex, limb);
+  if (!geo) return;
+  const samples = buildIkSamples(frames, clip, rigIndex, geo);
+  for (const constraint of constraints) applyConstraint(frames, samples, geo, limb, constraint);
 };
