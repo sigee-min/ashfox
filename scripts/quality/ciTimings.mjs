@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import unitTimings from '../tests/unitTimings.js';
@@ -40,10 +40,11 @@ export const unitBlockMs = (unit, budget = UNIT_BUDGET_MS) =>
 
 const USAGE = [
   'Usage: node scripts/quality/ciTimings.mjs <command>',
-  '  budget <timings-dir|record.json...>  check every record, then fail if a unit exceeds 120 s',
-  '                                       (165 s worldz3thorn, 140 s sdkrealworld2 until #578)',
-  '  merge <timings-dir> [--out <file>]   refresh the timing manifest from main shard timings',
-  '  report <timings-dir>                 slowest units, per-shard wall, CPU and spread',
+  '  budget <timings-dir|record.json...>          check every record, then fail if a unit exceeds 120 s',
+  '                                               (165 s worldz3thorn, 140 s sdkrealworld2 until #578)',
+  '  merge <timings-dir> [--base <f>] [--out <f>] refresh the timing manifest from main shard timings',
+  '  overlay <telemetry.json> --out <file>        overlay cached telemetry onto tracked seed timings',
+  '  report <timings-dir>                         slowest units, per-shard wall, CPU and spread',
 ].join('\n');
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
@@ -178,22 +179,97 @@ const readBudgetRecords = (targets) =>
     target.endsWith('.json') ? [readJson(target)] : readShardTimings(target),
   );
 
+/**
+ * Overlays valid measured telemetry by test file onto the tracked seed manifest:
+ * - valid finite non-negative durations from `telemetry` override the same test file in `tracked`
+ * - tracked entries missing from `telemetry` are preserved
+ * - units absent from both `tracked` and `telemetry` stay absent so planning remains fail-closed
+ */
+export const overlayTimings = (tracked, telemetry, exists = () => true) => {
+  const validTelemetry =
+    telemetry?.version === 1 && telemetry.suites && typeof telemetry.suites === 'object'
+      ? telemetry.suites
+      : {};
+  const suites = {};
+  for (const suite of new Set([...Object.keys(tracked.suites), ...Object.keys(validTelemetry)])) {
+    const base = tracked.suites[suite] ?? {};
+    const cached =
+      validTelemetry[suite] && typeof validTelemetry[suite] === 'object'
+        ? validTelemetry[suite]
+        : {};
+    const units = {};
+    for (const [unit, ms] of Object.entries(base)) {
+      if (!exists(unit.replace(/#.*$/, ''))) continue;
+      if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) units[unit] = ms;
+    }
+    for (const [unit, ms] of Object.entries(cached)) {
+      if (!exists(unit.replace(/#.*$/, ''))) continue;
+      if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) units[unit] = ms;
+    }
+    suites[suite] = Object.fromEntries(Object.entries(units).sort(([a], [b]) => (a < b ? -1 : 1)));
+  }
+  return { version: 1, suites };
+};
+
+const readOptionalManifest = (file) => {
+  if (!file || !existsSync(file)) return null;
+  try {
+    return readTimingManifest(file);
+  } catch {
+    return null;
+  }
+};
+
+const parseFlags = (args) => {
+  const flags = {};
+  for (let i = 0; i < args.length; i += 2) {
+    if (!args[i]?.startsWith('--') || !args[i + 1]) throw new Error(USAGE);
+    flags[args[i].slice(2)] = args[i + 1];
+  }
+  return flags;
+};
+
+const writeManifest = (out, manifest) => {
+  mkdirSync(path.dirname(out), { recursive: true });
+  writeFileSync(out, `${JSON.stringify(manifest, null, 2)}\n`);
+};
+
 const main = (argv) => {
-  const [command, target, flag, value] = argv;
+  const [command, target, ...rest] = argv;
   if (command === 'budget' && target) return runBudget(readBudgetRecords(argv.slice(1)));
   if (command === 'report' && target)
     return process.stdout.write(formatReport(readShardTimings(target)));
   if (command === 'merge' && target) {
-    const out = flag === '--out' && value ? value : path.join(ROOT, TIMING_MANIFEST);
-    const manifest = existsSync(out) ? readTimingManifest(out) : { version: 1, suites: {} };
+    const flags = parseFlags(rest);
+    const out = flags.out ?? path.join(ROOT, TIMING_MANIFEST);
+    const basePath = flags.base ?? out;
+    const manifest = existsSync(basePath)
+      ? readTimingManifest(basePath)
+      : { version: 1, suites: {} };
     const merged = mergeTimings(manifest, readShardTimings(target), (unit) =>
       existsSync(path.join(ROOT, unit)),
     );
-    writeFileSync(out, `${JSON.stringify(merged, null, 2)}\n`);
+    writeManifest(out, merged);
     const counts = Object.entries(merged.suites).map(
       ([suite, units]) => `${suite}=${Object.keys(units).length}`,
     );
     return console.log(`timing manifest refreshed: ${counts.join(', ')}`);
+  }
+  if (command === 'overlay' && target) {
+    const flags = parseFlags(rest);
+    if (!flags.out) throw new Error(USAGE);
+    const tracked = readTimingManifest(path.join(ROOT, TIMING_MANIFEST));
+    const telemetry = readOptionalManifest(target);
+    const overlaid = overlayTimings(tracked, telemetry, (unit) =>
+      existsSync(path.join(ROOT, unit)),
+    );
+    writeManifest(flags.out, overlaid);
+    const counts = Object.entries(overlaid.suites).map(
+      ([suite, units]) => `${suite}=${Object.keys(units).length}`,
+    );
+    return console.log(
+      `timing manifest prepared (${telemetry ? 'telemetry overlaid' : 'tracked seeds only'}): ${counts.join(', ')}`,
+    );
   }
   throw new Error(USAGE);
 };

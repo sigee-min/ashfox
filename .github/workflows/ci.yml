@@ -57,28 +57,33 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           save-cache: 'true'
       - run: node scripts/quality/ciCpuMeter.mjs start
-      # Newest timing manifest the `ci-timings` job refreshed from a main push; on a cold
-      # cache the checked-in manifest stands. Either way it is the planner's only input.
-      - name: Restore timing manifest
+      # Newest timing telemetry the `ci-timings` job refreshed from a green main push; restored
+      # to an untracked temp path and overlaid onto tracked `config/ci-test-timings.json` so
+      # PR seeds are never overwritten by stale cache entries.
+      - name: Restore timing telemetry
         uses: actions/cache/restore@v6.1.0
         with:
-          path: config/ci-test-timings.json
-          key: ci-test-timings-${{ github.run_id }}
+          path: ${{ runner.temp }}/ashfox-ci-timings/telemetry.json
+          key: ci-test-timings-v2-${{ github.run_id }}
           restore-keys: |
-            ci-test-timings-
+            ci-test-timings-v2-
       - name: Plan tests jobs, verify coverage and the job cap
         id: plan
         shell: bash
         run: |
+          node scripts/quality/ciTimings.mjs overlay \
+            "$RUNNER_TEMP/ashfox-ci-timings/telemetry.json" \
+            --out ci-plan/ci-test-timings.json
           node scripts/quality/ciShardPlan.mjs \
             --event "${{ github.event_name }}" \
+            --timings ci-plan/ci-test-timings.json \
             --plan-out ci-plan/test-plan.json \
             --flags "engine=${{ steps.detect.outputs.engine }},cli=${{ steps.detect.outputs.cli }},products=${{ steps.detect.outputs.products }},site=${{ steps.detect.outputs.site }},sound=${{ steps.detect.outputs.sound }}" \
             --github-output "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: ci-timing-manifest
-          path: config/ci-test-timings.json
+          path: ci-plan/ci-test-timings.json
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v7.0.1
@@ -360,12 +365,13 @@ jobs:
           if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
           retention-days: 14
 
-  # Refreshes the test timing manifest from this main push's measured unit durations and
-  # saves it as the newest `ci-test-timings-*` cache entry, which the next prepare restores.
+  # Refreshes the test timing telemetry from a green main push's measured unit durations and
+  # saves it to an untracked cache entry (`ci-test-timings-v2-*`), which the next prepare
+  # overlays onto tracked `config/ci-test-timings.json`.
   ci-timings:
     if: >-
-      always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.prepare.result == 'success'
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.prepare.result == 'success' && needs.tests.result == 'success'
     needs: [prepare, tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -377,20 +383,22 @@ jobs:
       - uses: actions/download-artifact@v8.0.1
         with:
           name: ci-timing-manifest
-          path: config
+          path: ${{ runner.temp }}/ashfox-ci-timings
       - uses: actions/download-artifact@v8.0.1
         with:
           pattern: timings-*
           path: ${{ runner.temp }}/timings
           merge-multiple: true
-      - name: Merge unit timings into the manifest
+      - name: Merge unit timings into telemetry
         run: |
-          node scripts/quality/ciTimings.mjs merge "$RUNNER_TEMP/timings"
+          node scripts/quality/ciTimings.mjs merge "$RUNNER_TEMP/timings" \
+            --base "$RUNNER_TEMP/ashfox-ci-timings/ci-test-timings.json" \
+            --out "$RUNNER_TEMP/ashfox-ci-timings/telemetry.json"
           node scripts/quality/ciTimings.mjs report "$RUNNER_TEMP/timings" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/cache/save@v6.1.0
         with:
-          path: config/ci-test-timings.json
-          key: ci-test-timings-${{ github.run_id }}
+          path: ${{ runner.temp }}/ashfox-ci-timings/telemetry.json
+          key: ci-test-timings-v2-${{ github.run_id }}
 
   # Required zero-checkout aggregate gate. Fails on any failure or cancellation; `skipped`
   # passes only for jobs the prepare plan marked skippable (unaffected products or site track).
