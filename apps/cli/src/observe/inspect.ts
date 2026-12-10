@@ -8,6 +8,7 @@ import {
   encodeCanonicalPng,
   evaluateAssetQuality,
   evaluateGlbPerformance,
+  modelPerformanceKind,
   rasterizeTexture,
   structurePerformanceKind,
   type AuditReport,
@@ -60,8 +61,7 @@ const inspectModelPerformance = async (asset: Prepared, modelId: string) => {
   if (!glb || glb.kind !== 'binary') {
     throw new BuildFailure('observe.export', 'GLB export produced no model binary', 1);
   }
-  const perfKind = asset.product.model.profile === 'creature' ? 'creature' : 'prop';
-  return evaluateGlbPerformance(glb.data, perfKind);
+  return evaluateGlbPerformance(glb.data, modelPerformanceKind(asset.product.model.profile));
 };
 
 const inspectStructurePerformance = (

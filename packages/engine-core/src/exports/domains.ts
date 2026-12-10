@@ -32,6 +32,7 @@ export {
 export {
   evaluateGlbPerformance,
   inspectGlbPerformance,
+  modelPerformanceKind,
   structurePerformanceKind,
   type GlbPerformanceKind,
   type GlbPerformanceMetrics,
