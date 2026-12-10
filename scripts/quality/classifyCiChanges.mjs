@@ -25,20 +25,17 @@ export const EMPTY_CI_FLAGS = Object.freeze({
 
 const FLAG_ORDER = Object.freeze(Object.keys(ALL_CI_FLAGS));
 
-const FULL_FALLBACK_EXACT = new Set([
-  'package.json',
-  'package-lock.json',
-  'tsconfig.json',
-  '.github/workflows/ci.yml',
-  'scripts/quality/ciTestJob.mjs',
-  'scripts/quality/classifyCiChanges.mjs',
-  'scripts/quality/ciShardPlan.mjs',
-]);
+/**
+ * Repo-wide inputs: the lockfile, root manifest, base tsconfigs, lint/format config, every
+ * `.github/**` file and every quality script feed every job, so any change runs the full suite.
+ */
+const FULL_FALLBACK_EXACT = new Set(['package.json', 'package-lock.json', 'tsconfig.json']);
 
 const FULL_FALLBACK_PREFIXES = Object.freeze([
   'config/',
-  '.github/actions/',
+  '.github/',
   'packages/internal-contracts/',
+  'scripts/quality/',
   'scripts/shared/',
 ]);
 
@@ -50,13 +47,9 @@ const META_EXACT = new Set([
   '.gitignore',
   '.gitattributes',
   '.git-blame-ignore-revs',
-  '.github/CONTRIBUTING.md',
-  '.github/PULL_REQUEST_TEMPLATE.md',
-  '.github/workflows/nightly.yml',
-  '.github/workflows/pr-preview.yml',
 ]);
 
-const META_PREFIXES = Object.freeze(['.agents/', '.github/release-please/']);
+const META_PREFIXES = Object.freeze(['.agents/']);
 
 const SOUND_EXACT = new Set(['packages/engine-core/src/compiler/directory/sound.ts']);
 
@@ -163,12 +156,6 @@ const classifySingleFile = (file) => {
   if (file.startsWith('scripts/skill/') || file.startsWith('skills/')) {
     return { cli: true, site: true };
   }
-  if (file.startsWith('scripts/quality/product') || file.startsWith('scripts/quality/gltfGate')) {
-    return { products: true };
-  }
-  if (file.startsWith('scripts/quality/')) {
-    return { engine: true, cli: true, products: true };
-  }
   // Preview script tests run in the unconditional static job.
   if (file.startsWith('scripts/preview/')) return EMPTY_CI_FLAGS;
   if (file.startsWith('scripts/tests/')) {
@@ -217,36 +204,37 @@ const parseArgs = (argv, env) => {
   return options;
 };
 
+/** Changed paths of the PR head against its base; throws when the base diff cannot be read. */
 const readDiffFiles = (baseSha) => {
-  if (!baseSha) return null;
+  if (!baseSha) throw new Error('no PR base sha');
+  const output = execFileSync('git', ['diff', '--name-only', '--no-renames', `${baseSha}...HEAD`], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return output
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean);
+};
+
+/**
+ * Fail closed: a missing base, an unreadable diff or any classification error runs the full
+ * suite on every track, exactly like a push to main.
+ */
+export const detectCiFlags = (options, readDiff = readDiffFiles) => {
+  if (options.eventName !== 'pull_request') return { ...ALL_CI_FLAGS };
   try {
-    const output = execFileSync(
-      'git',
-      ['diff', '--name-only', '--no-renames', `${baseSha}...HEAD`],
-      {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      },
-    );
-    const files = output
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .filter(Boolean);
-    return files.length > 0 ? files : null;
-  } catch {
-    return null;
+    const files = options.files !== null ? options.files : readDiff(options.baseSha);
+    return classifyChangedFiles(files, { eventName: options.eventName });
+  } catch (error) {
+    console.warn(`::warning::CI change classification failed (${error.message}); running full`);
+    return { ...ALL_CI_FLAGS };
   }
 };
 
 const main = () => {
   const options = parseArgs(process.argv.slice(2), process.env);
-  const files =
-    options.files !== null
-      ? options.files
-      : options.eventName === 'pull_request'
-        ? readDiffFiles(options.baseSha)
-        : null;
-  const flags = classifyChangedFiles(files, { eventName: options.eventName });
+  const flags = detectCiFlags(options);
   const formatted = formatGithubOutput(flags);
   if (options.githubOutput) {
     appendFileSync(options.githubOutput, formatted, 'utf8');

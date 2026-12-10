@@ -4,6 +4,7 @@ import {
   EMPTY_CI_FLAGS,
   classifyChangedFiles,
   classifyPreviewScope,
+  detectCiFlags,
   formatGithubOutput,
 } from './classifyCiChanges.mjs';
 
@@ -30,6 +31,14 @@ for (const file of [
   'scripts/shared/index.js',
   'scripts/quality/classifyCiChanges.mjs',
   'scripts/quality/ciShardPlan.mjs',
+  'scripts/quality/products.js',
+  'scripts/quality/gltfGate.js',
+  'scripts/quality/deadcode.js',
+  'config/eslint.config.js',
+  '.github/CONTRIBUTING.md',
+  '.github/PULL_REQUEST_TEMPLATE.md',
+  '.github/workflows/nightly.yml',
+  '.github/release-please/manifest.json',
   'unknown-top-level-file.txt',
 ]) {
   assert.deepEqual(
@@ -47,10 +56,6 @@ for (const file of [
   'AGENTS.md',
   '.gitignore',
   '.agents/skills/open-pr/SKILL.md',
-  '.github/CONTRIBUTING.md',
-  '.github/PULL_REQUEST_TEMPLATE.md',
-  '.github/workflows/nightly.yml',
-  '.github/release-please/manifest.json',
 ]) {
   assert.deepEqual(classifyChangedFiles([file]), EMPTY_CI_FLAGS, `expected meta-only for ${file}`);
 }
@@ -177,11 +182,51 @@ assert.equal(
   'engine=true\ncli=false\nsound=false\nproducts=true\nsite=true\ndocs=false\nviewer=false\n',
 );
 
+// The detector fails closed: a push runs everything without reading a diff; a PR whose base
+// diff cannot be read, or whose classification throws, runs the full suite on every track.
+const pr = { eventName: 'pull_request', baseSha: 'abc', files: null };
+const unreadable = () => {
+  throw new Error('fatal: bad revision');
+};
+const quiet = (run) => {
+  const warn = console.warn;
+  const warnings = [];
+  console.warn = (line) => warnings.push(line);
+  try {
+    return { flags: run(), warnings };
+  } finally {
+    console.warn = warn;
+  }
+};
+assert.deepEqual(
+  detectCiFlags({ ...pr, eventName: 'push' }, () => assert.fail('push reads no diff')),
+  ALL_CI_FLAGS,
+);
+const failed = quiet(() => detectCiFlags(pr, unreadable));
+assert.deepEqual(failed.flags, ALL_CI_FLAGS);
+assert.match(failed.warnings[0], /classification failed \(fatal: bad revision\); running full/);
+assert.deepEqual(quiet(() => detectCiFlags({ ...pr, baseSha: '' })).flags, ALL_CI_FLAGS);
+assert.deepEqual(
+  detectCiFlags(pr, () => ['docs/index.md']),
+  { ...EMPTY_CI_FLAGS, site: true, docs: true },
+  'a readable docs-only diff scopes to the docs and site tracks',
+);
+assert.deepEqual(
+  detectCiFlags(pr, () => []),
+  ALL_CI_FLAGS,
+  'an empty diff runs full',
+);
+assert.deepEqual(
+  detectCiFlags({ ...pr, files: ['packages/render-core/src/a.ts'] }, unreadable),
+  { ...EMPTY_CI_FLAGS, cli: true, site: true, viewer: true },
+  'explicit --files skip the diff read',
+);
+
 console.log('classifyCiChanges.test ok');
 
 // Preview tests are registered in the unconditional static job; no heavy tracks are needed.
 assert.deepEqual(classifyChangedFiles(['scripts/preview/prPreviewGate.mjs']), EMPTY_CI_FLAGS);
-assert.deepEqual(classifyChangedFiles(['.github/workflows/pr-preview.yml']), EMPTY_CI_FLAGS);
+assert.deepEqual(classifyChangedFiles(['.github/workflows/pr-preview.yml']), ALL_CI_FLAGS);
 
 for (const file of [
   'packages/render-core/src/worldRender.ts',

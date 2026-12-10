@@ -6,7 +6,7 @@ inputs:
     required: false
     default: '24'
   save-cache:
-    description: Save node_modules on an exact-key miss; only one job per run sets this, and it saves on push to main only
+    description: Save node_modules on an exact-key miss; exactly one ci.yml step passes CI_ON_MAIN_PUSH here, the single cache-write switch
     required: false
     default: 'false'
 outputs:
@@ -38,8 +38,7 @@ runs:
       run: npm ci --prefer-offline --no-audit --no-fund
     - name: Save node_modules
       if: >-
-        inputs.save-cache == 'true' && steps.nm-cache.outputs.cache-hit != 'true' &&
-        github.event_name == 'push' && github.ref == 'refs/heads/main'
+        inputs.save-cache == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6.1.0
       with:
         path: |

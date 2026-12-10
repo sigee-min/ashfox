@@ -3,13 +3,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  CHECK_RECORDS,
   CI_PLAN,
   assertBalanced,
+  assertCheckRecords,
   assertExactPartition,
-  assertJobCap,
   buildTestUnits,
-  countWorkflowJobs,
-  evaluateSpareSlot,
   formatPlanOutput,
   packTestJobs,
   parseFlags,
@@ -17,6 +16,7 @@ import {
   readCaptureGroups,
   readPoolSubjects,
   spreadPercent,
+  workflowCheckRecords,
 } from './ciShardPlan.mjs';
 import { jobPhases } from './ciTestJob.mjs';
 
@@ -24,8 +24,22 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
 const NONE = { engine: false, cli: false, products: false, site: false, sound: false };
 
-// The owner hard cut: four plain tests jobs on 4-vCPU runners, 12 jobs per run at most.
-assert.deepEqual(CI_PLAN, { testJobs: 4, runnerCpus: 4, jobCap: 12, maxSpreadPercent: 15 });
+// #641: seven plain tests jobs on 4-vCPU runners inside exactly 12 check records per run.
+assert.deepEqual(CI_PLAN, { testJobs: 7, runnerCpus: 4, maxSpreadPercent: 15 });
+assert.deepEqual(CHECK_RECORDS, [
+  'prepare',
+  'static',
+  'products',
+  'site',
+  'tests (1)',
+  'tests (2)',
+  'tests (3)',
+  'tests (4)',
+  'tests (5)',
+  'tests (6)',
+  'tests (7)',
+  'quality',
+]);
 
 // Unit costs: pooled files share the runner's CPUs; a capture group owns the whole runner.
 const groups = { knight: 'capture.test.ts', tree: 'treecapture.test.ts' };
@@ -79,25 +93,19 @@ assertExactPartition(
 );
 assert.deepEqual(
   packed.map((job) => job.load),
-  [3000, 2000, 2000, 1500],
+  [3000, 2000, 1000, 1000, 1000, 500, 0],
 );
 assert.ok(packTestJobs(units, { ...NONE, engine: true }).every((job) => !job.cli.length));
 assert.ok(packTestJobs(units, NONE).every((job) => job.load === 0));
 // At most one parallel-pool subject per job.
 const exclusive = units.map((unit) => ({ ...unit, exclusive: true }));
-assert.throws(() => packTestJobs([...exclusive, { ...exclusive[0], id: 'z' }], ALL), /exclusive/);
+const extra = ['y', 'z'].map((id) => ({ ...exclusive[0], id }));
+assert.throws(() => packTestJobs([...exclusive, ...extra], ALL), /exclusive/);
 
-// Spread rule and the spare slot record.
+// Spread rule.
 assert.equal(spreadPercent([100, 85]), 15);
 assert.equal(assertBalanced([{ load: 100 }, { load: 85 }]), 15);
 assert.throws(() => assertBalanced([{ load: 100 }, { load: 84 }]), /exceeds 15%/);
-assert.deepEqual(evaluateSpareSlot(units, packed), {
-  used: false,
-  gains: true,
-  criticalPathMs: 3000,
-  largestUnit: 'capture:knight',
-  largestUnitMs: 3000,
-});
 
 // Skippable quality jobs follow the classifier; outputs publish whether each job runs.
 assert.deepEqual(qualitySkippableJobs(ALL), []);
@@ -147,7 +155,7 @@ assert.equal(phases[3].env.ASHFOX_TEST_TIMINGS_OUT, '/t/tests-2-capture-tree.jso
 assert.ok(phases.every((phase) => phase.env.ASHFOX_FIXTURE_CACHE_DIR === '/f'));
 assert.deepEqual(jobPhases({ engine: [], cli: [], capture: [] }, 1, '/t', '/l', '/f'), []);
 
-// The job-count guard expands matrices and counts event-gated jobs as skipped check records.
+// The check-record guard expands matrices and counts event-gated jobs as skipped records.
 const sample = [
   'jobs:',
   '  prepare:',
@@ -155,59 +163,38 @@ const sample = [
   '  only-pr:',
   "    if: github.event_name == 'pull_request'",
   '    runs-on: x',
-  '  only-push:',
-  '    if: >-',
-  "      always() && github.event_name == 'push'",
-  '    runs-on: x',
   '  tests:',
   '    strategy:',
   '      matrix:',
-  '        shard: [1, 2, 3, 4]',
+  '        shard: [1, 2]',
   '    runs-on: x',
   '',
 ].join('\n');
-assert.deepEqual(countWorkflowJobs(sample).counts, { pull_request: 7, push: 7 });
-assert.deepEqual(assertJobCap(sample), { pull_request: 7, push: 7 });
+const sampleRecords = ['prepare', 'only-pr', 'tests (1)', 'tests (2)'];
+assert.deepEqual(workflowCheckRecords(sample), sampleRecords);
+assert.deepEqual(assertCheckRecords(sample, sampleRecords), sampleRecords);
 assert.throws(
-  () => assertJobCap(sample.replace('[1, 2, 3, 4]', '[1, 2, 3, 4, 5, 6, 7, 8, 9]')),
-  /tests must expand to 4/,
+  () => assertCheckRecords(sample.replace('[1, 2]', '[1, 2, 3]'), sampleRecords),
+  /must be exactly \[prepare, only-pr, tests \(1\), tests \(2\)\] \(4 records\)/,
 );
 assert.throws(
-  () =>
-    assertJobCap(
-      `${sample}  extra:\n    strategy:\n      matrix:\n        n: [1, 2, 3, 4, 5, 6, 7]\n`,
-    ),
-  /14 jobs on pull_request exceed the cap 12/,
+  () => assertCheckRecords(`${sample}  extra:\n    runs-on: x\n`, sampleRecords),
+  /check records \[prepare, only-pr, tests \(1\), tests \(2\), extra\]/,
 );
 assert.throws(
-  () => assertJobCap(`${sample}  q:\n    uses: ./.github/workflows/ci-tests.yml\n`),
+  () => assertCheckRecords(`${sample}  q:\n    uses: ./.github/workflows/ci-tests.yml\n`),
   /reusable-workflow test jobs are retired/,
 );
 
-// The real workflow: 12 check records on a PR and on a main push (skipped event-gated jobs
-// included), no reusable test quarters.
+// The real workflow lists exactly the 12 records on every event, no reusable test quarters.
 const workflow = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
-assert.deepEqual(assertJobCap(workflow), { pull_request: 12, push: 12 });
-assert.deepEqual(
-  countWorkflowJobs(workflow).jobs.map((job) => job.id),
-  [
-    'prepare',
-    'review-reset',
-    'static',
-    'products',
-    'site',
-    'tests',
-    'ci-timings',
-    'quality',
-    'review-signal',
-  ],
-);
+assert.deepEqual(assertCheckRecords(workflow), CHECK_RECORDS);
 assert.equal(existsSync(path.join(ROOT, '.github/workflows/ci-tests.yml')), false);
 const qualityNeeds = /^ {2}quality:\n(?: {4}.*\n)*? {4}needs:\n((?: {6}- .*\n)+)/m.exec(workflow);
 assert.ok(qualityNeeds, 'ci.yml quality gate must list needs');
 const needed = qualityNeeds[1].split('\n').map((line) => line.replace(/^ *- /, '').trim());
-assert.deepEqual(needed.filter(Boolean), ['prepare', 'static', 'products', 'site']);
-for (const k of [1, 2, 3, 4]) {
+assert.deepEqual(needed.filter(Boolean), ['prepare', 'static', 'products', 'site', 'tests']);
+for (const k of [1, 2, 3, 4, 5, 6, 7]) {
   assert.match(
     workflow,
     new RegExp(`^ {6}test_${k}_run: \\$\\{\\{ steps\\.plan\\.outputs\\.test_${k}_run \\}\\}$`, 'm'),
@@ -220,18 +207,21 @@ assert.doesNotMatch(workflow, /for record in .*ashfox-timings/);
 assert.match(workflow, /name: timings-tests-\$\{\{ matrix\.shard \}\}/);
 assert.match(workflow, /runParallelChecks\.js static/);
 assert.match(workflow, /runParallelChecks\.js site/);
-assert.match(workflow, /^ {2}ci-timings:$/m);
 // Tracked config/ci-test-timings.json is never a cache restore or save target.
 assert.doesNotMatch(workflow, /path:\s*config\/ci-test-timings\.json/);
 assert.match(workflow, /path:\s*\$\{\{\s*runner\.temp\s*\}\}\/ashfox-ci-timings\/telemetry\.json/);
-// Publish gate: ci-timings runs only on main push when prepare and every tests shard succeeded.
-const ciTimingsBlock = workflow.slice(
-  workflow.indexOf('  ci-timings:'),
-  workflow.indexOf('  quality:'),
-);
-assert.match(ciTimingsBlock, /needs\.prepare\.result == 'success'/);
-assert.match(ciTimingsBlock, /needs\.tests\.result == 'success'/);
-assert.doesNotMatch(ciTimingsBlock, /always\(\)/);
+// Telemetry refresh and cache pruning are quality steps gated to a main push, after the gate.
+const qualityBlock = workflow.slice(workflow.indexOf('  quality:'));
+const gateAt = qualityBlock.indexOf('Aggregate quality jobs and every test shard');
+for (const step of [
+  'Merge unit timings into telemetry',
+  'Save timing telemetry',
+  'Prune superseded',
+]) {
+  const at = qualityBlock.indexOf(step);
+  assert.ok(at > gateAt, `${step} runs after the aggregate gate`);
+  assert.match(qualityBlock.slice(at, at + 160), /if: env\.CI_ON_MAIN_PUSH == 'true'/, step);
+}
 // Every work job reports its /proc/stat utilization.
 for (const job of ['prepare', 'static', 'products', 'site', '"tests (${{ matrix.shard }})"']) {
   assert.ok(workflow.includes(`ciCpuMeter.mjs report ${job}`), `${job} reports CPU utilization`);
