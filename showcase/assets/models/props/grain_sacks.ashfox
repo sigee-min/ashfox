@@ -1,0 +1,14 @@
+ashfox 1
+// Pile of three tied burlap grain sacks from the shared std/model/prop library.
+model grain_sacks {
+  import "std/model/prop/yard_farm" as prop;
+  import "prop_modules/yard_skins" as yard;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.YardPropSkeleton;
+  use prop.GrainSack(at = (-4.5u, 0u, 0u)) as sack_l { skeleton = prop.YardPropRig; skin = yard.sack_burlap; }
+  use prop.GrainSack(at = (4.5u, 0u, 0u)) as sack_r { skeleton = prop.YardPropRig; skin = yard.sack_burlap; }
+  use prop.GrainSack(at = (0u, 6u, 0u), yaw = 30deg) as sack_t { skeleton = prop.YardPropRig; skin = yard.sack_burlap; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

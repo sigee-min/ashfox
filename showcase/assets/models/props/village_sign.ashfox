@@ -1,0 +1,12 @@
+ashfox 1
+// Painted two-post yard shop sign from the shared std/model/prop library.
+model village_sign {
+  import "std/model/prop/market_craft" as prop;
+  import "prop_modules/market_skins" as market;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.MarketPropSkeleton;
+  use prop.NoticeBoard(w = 10u, top = 16u, board_h = 7u) as sign { skeleton = prop.MarketPropRig; skin = market.notice_shop; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

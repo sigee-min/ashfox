@@ -1,0 +1,12 @@
+ashfox 1
+// Washing line strung across an alley from the shared std/model/prop library.
+model laundry_span {
+  import "std/model/prop/village" as prop;
+  import "prop_modules/street_skins" as street;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use prop.ClothLine(span = 84u) as line { skeleton = prop.VillagePropRig; skin = street.laundry_wash; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

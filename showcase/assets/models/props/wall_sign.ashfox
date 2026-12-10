@@ -1,0 +1,16 @@
+ashfox 1
+// Wall-bracket forge, shop and tavern sign variants from the shared std/model/prop library.
+model sign {
+  import "std/model/prop/market_craft" as prop;
+  import "prop_modules/market_skins" as market;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.MarketPropSkeleton;
+  use prop.WallSign as part { skeleton = prop.MarketPropRig; skin = finish; }
+
+  variant forge { part = sign; finish = market.sign_forge; }
+  variant shop { part = sign; finish = market.sign_shop; }
+  variant tavern { part = sign; finish = market.sign_tavern; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

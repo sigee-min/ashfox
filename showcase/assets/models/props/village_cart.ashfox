@@ -1,0 +1,14 @@
+ashfox 1
+// Timber hand cart loaded with a grain sack from the shared std/model/prop library.
+model village_cart {
+  import "std/model/prop/yard_farm" as prop;
+  import "prop_modules/craft_skins" as craft;
+  import "prop_modules/yard_skins" as yard;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.YardPropSkeleton;
+  use prop.HandCart as cart { skeleton = prop.YardPropRig; skin = craft.cart_timber; }
+  use prop.GrainSack(at = (-4u, 9u, 0u)) as sack { skeleton = prop.YardPropRig; skin = yard.sack_burlap; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

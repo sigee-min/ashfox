@@ -1,0 +1,12 @@
+ashfox 1
+// Iron-strapped boarded yard gate from the shared std/model/prop library.
+model village_gate {
+  import "std/model/prop/yard_farm" as prop;
+  import "prop_modules/yard_skins" as yard;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.YardPropSkeleton;
+  use prop.FenceSpan(post_h = 15u, slat_w = 4u, slat_h = 12u) as gate { skeleton = prop.YardPropRig; skin = yard.gate_boarded; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

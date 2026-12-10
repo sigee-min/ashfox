@@ -1,0 +1,15 @@
+ashfox 1
+// Tilled wheat and leafy-greens crop bed variants from the shared std/model/prop library.
+model crop {
+  import "std/model/prop/yard_farm" as prop;
+  import "prop_modules/yard_skins" as yard;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.YardPropSkeleton;
+  use prop.CropBed(plant_w = arg_plant_w, plant_h = arg_plant_h) as part { skeleton = prop.YardPropRig; skin = finish; }
+
+  variant grain { arg_plant_w = 3u; arg_plant_h = 9u; part = crop; finish = yard.crop_wheat; }
+  variant greens { arg_plant_w = 5u; arg_plant_h = 4u; part = crop; finish = yard.crop_cabbage; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

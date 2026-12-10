@@ -521,6 +521,118 @@
           {
             "name": "delivery_scooter",
             "path": "props/delivery_scooter.ashfox"
+          },
+          {
+            "name": "barrel_stack",
+            "path": "props/barrel_stack.ashfox"
+          },
+          {
+            "name": "grain_sacks",
+            "path": "props/grain_sacks.ashfox"
+          },
+          {
+            "name": "split_firewood",
+            "path": "props/split_firewood.ashfox"
+          },
+          {
+            "name": "stone_planter",
+            "path": "props/stone_planter.ashfox"
+          },
+          {
+            "name": "flower_trough",
+            "path": "props/flower_trough.ashfox"
+          },
+          {
+            "name": "wall",
+            "path": "props/wall_growth.ashfox"
+          },
+          {
+            "name": "kerb_stone",
+            "path": "props/kerb_stone.ashfox"
+          },
+          {
+            "name": "eave_lantern",
+            "path": "props/eave_lantern.ashfox"
+          },
+          {
+            "name": "bunting",
+            "path": "props/bunting.ashfox"
+          },
+          {
+            "name": "laundry_span",
+            "path": "props/laundry_span.ashfox"
+          },
+          {
+            "name": "market_stall",
+            "path": "props/market_stall.ashfox"
+          },
+          {
+            "name": "stall",
+            "path": "props/stall.ashfox"
+          },
+          {
+            "name": "notice_board",
+            "path": "props/notice_board.ashfox"
+          },
+          {
+            "name": "sign",
+            "path": "props/wall_sign.ashfox"
+          },
+          {
+            "name": "herb_pots",
+            "path": "props/herb_pots.ashfox"
+          },
+          {
+            "name": "laundry_line",
+            "path": "props/laundry_line.ashfox"
+          },
+          {
+            "name": "wheelbarrow",
+            "path": "props/wheelbarrow.ashfox"
+          },
+          {
+            "name": "hitching_rail",
+            "path": "props/hitching_rail.ashfox"
+          },
+          {
+            "name": "village_crates",
+            "path": "props/village_crates.ashfox"
+          },
+          {
+            "name": "village_barrels",
+            "path": "props/village_barrels.ashfox"
+          },
+          {
+            "name": "village_cart",
+            "path": "props/village_cart.ashfox"
+          },
+          {
+            "name": "village_garden",
+            "path": "props/village_garden.ashfox"
+          },
+          {
+            "name": "village_woodpile",
+            "path": "props/village_woodpile.ashfox"
+          },
+          {
+            "name": "village",
+            "path": "props/village_yard.ashfox"
+          },
+          {
+            "name": "village_sign",
+            "path": "props/village_sign.ashfox"
+          },
+          {
+            "name": "village_fence",
+            "path": "props/village_fence.ashfox"
+          },
+          {
+            "name": "village_gate",
+            "path": "props/village_gate.ashfox"
+          },
+          {
+            "name": "crop",
+            "path": "props/crop_bed.ashfox"
           }
         ],
         "modules": [],
@@ -1260,6 +1372,22 @@
           {
             "subpath": "./prop_glow",
             "path": "prop_glow.ashfox"
+          },
+          {
+            "subpath": "./street_skins",
+            "path": "street_skins.ashfox"
+          },
+          {
+            "subpath": "./market_skins",
+            "path": "market_skins.ashfox"
+          },
+          {
+            "subpath": "./craft_skins",
+            "path": "craft_skins.ashfox"
+          },
+          {
+            "subpath": "./yard_skins",
+            "path": "yard_skins.ashfox"
           }
         ],
         "dependencies": []
@@ -4029,6 +4157,357 @@
       },
       "format": "glb",
       "directory": "dist/models/delivery_scooter"
+    },
+    {
+      "name": "barrel_stack",
+      "entry": {
+        "packageName": "models",
+        "entryName": "barrel_stack"
+      },
+      "format": "glb",
+      "directory": "dist/models/barrel_stack"
+    },
+    {
+      "name": "grain_sacks",
+      "entry": {
+        "packageName": "models",
+        "entryName": "grain_sacks"
+      },
+      "format": "glb",
+      "directory": "dist/models/grain_sacks"
+    },
+    {
+      "name": "split_firewood",
+      "entry": {
+        "packageName": "models",
+        "entryName": "split_firewood"
+      },
+      "format": "glb",
+      "directory": "dist/models/split_firewood"
+    },
+    {
+      "name": "stone_planter",
+      "entry": {
+        "packageName": "models",
+        "entryName": "stone_planter"
+      },
+      "format": "glb",
+      "directory": "dist/models/stone_planter"
+    },
+    {
+      "name": "flower_trough",
+      "entry": {
+        "packageName": "models",
+        "entryName": "flower_trough"
+      },
+      "format": "glb",
+      "directory": "dist/models/flower_trough"
+    },
+    {
+      "name": "wall_ivy",
+      "entry": {
+        "packageName": "models",
+        "entryName": "wall_ivy"
+      },
+      "format": "glb",
+      "directory": "dist/models/wall_ivy"
+    },
+    {
+      "name": "wall_moss",
+      "entry": {
+        "packageName": "models",
+        "entryName": "wall_moss"
+      },
+      "format": "glb",
+      "directory": "dist/models/wall_moss"
+    },
+    {
+      "name": "wall_weeds",
+      "entry": {
+        "packageName": "models",
+        "entryName": "wall_weeds"
+      },
+      "format": "glb",
+      "directory": "dist/models/wall_weeds"
+    },
+    {
+      "name": "kerb_stone",
+      "entry": {
+        "packageName": "models",
+        "entryName": "kerb_stone"
+      },
+      "format": "glb",
+      "directory": "dist/models/kerb_stone"
+    },
+    {
+      "name": "eave_lantern",
+      "entry": {
+        "packageName": "models",
+        "entryName": "eave_lantern"
+      },
+      "format": "glb",
+      "directory": "dist/models/eave_lantern"
+    },
+    {
+      "name": "bunting_short",
+      "entry": {
+        "packageName": "models",
+        "entryName": "bunting_short"
+      },
+      "format": "glb",
+      "directory": "dist/models/bunting_short"
+    },
+    {
+      "name": "bunting_long",
+      "entry": {
+        "packageName": "models",
+        "entryName": "bunting_long"
+      },
+      "format": "glb",
+      "directory": "dist/models/bunting_long"
+    },
+    {
+      "name": "laundry_span",
+      "entry": {
+        "packageName": "models",
+        "entryName": "laundry_span"
+      },
+      "format": "glb",
+      "directory": "dist/models/laundry_span"
+    },
+    {
+      "name": "market_stall",
+      "entry": {
+        "packageName": "models",
+        "entryName": "market_stall"
+      },
+      "format": "glb",
+      "directory": "dist/models/market_stall"
+    },
+    {
+      "name": "stall_cloth",
+      "entry": {
+        "packageName": "models",
+        "entryName": "stall_cloth"
+      },
+      "format": "glb",
+      "directory": "dist/models/stall_cloth"
+    },
+    {
+      "name": "stall_bakery",
+      "entry": {
+        "packageName": "models",
+        "entryName": "stall_bakery"
+      },
+      "format": "glb",
+      "directory": "dist/models/stall_bakery"
+    },
+    {
+      "name": "notice_board",
+      "entry": {
+        "packageName": "models",
+        "entryName": "notice_board"
+      },
+      "format": "glb",
+      "directory": "dist/models/notice_board"
+    },
+    {
+      "name": "sign_tavern",
+      "entry": {
+        "packageName": "models",
+        "entryName": "sign_tavern"
+      },
+      "format": "glb",
+      "directory": "dist/models/sign_tavern"
+    },
+    {
+      "name": "sign_forge",
+      "entry": {
+        "packageName": "models",
+        "entryName": "sign_forge"
+      },
+      "format": "glb",
+      "directory": "dist/models/sign_forge"
+    },
+    {
+      "name": "sign_shop",
+      "entry": {
+        "packageName": "models",
+        "entryName": "sign_shop"
+      },
+      "format": "glb",
+      "directory": "dist/models/sign_shop"
+    },
+    {
+      "name": "herb_pots",
+      "entry": {
+        "packageName": "models",
+        "entryName": "herb_pots"
+      },
+      "format": "glb",
+      "directory": "dist/models/herb_pots"
+    },
+    {
+      "name": "laundry_line",
+      "entry": {
+        "packageName": "models",
+        "entryName": "laundry_line"
+      },
+      "format": "glb",
+      "directory": "dist/models/laundry_line"
+    },
+    {
+      "name": "wheelbarrow",
+      "entry": {
+        "packageName": "models",
+        "entryName": "wheelbarrow"
+      },
+      "format": "glb",
+      "directory": "dist/models/wheelbarrow"
+    },
+    {
+      "name": "hitching_rail",
+      "entry": {
+        "packageName": "models",
+        "entryName": "hitching_rail"
+      },
+      "format": "glb",
+      "directory": "dist/models/hitching_rail"
+    },
+    {
+      "name": "village_crates",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_crates"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_crates"
+    },
+    {
+      "name": "village_barrels",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_barrels"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_barrels"
+    },
+    {
+      "name": "village_cart",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_cart"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_cart"
+    },
+    {
+      "name": "village_garden",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_garden"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_garden"
+    },
+    {
+      "name": "village_woodpile",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_woodpile"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_woodpile"
+    },
+    {
+      "name": "village_hay",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_hay"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_hay"
+    },
+    {
+      "name": "village_trough",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_trough"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_trough"
+    },
+    {
+      "name": "village_coal",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_coal"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_coal"
+    },
+    {
+      "name": "village_anvil",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_anvil"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_anvil"
+    },
+    {
+      "name": "village_sign",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_sign"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_sign"
+    },
+    {
+      "name": "village_fence",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_fence"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_fence"
+    },
+    {
+      "name": "village_wall",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_wall"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_wall"
+    },
+    {
+      "name": "village_gate",
+      "entry": {
+        "packageName": "models",
+        "entryName": "village_gate"
+      },
+      "format": "glb",
+      "directory": "dist/models/village_gate"
+    },
+    {
+      "name": "crop_grain",
+      "entry": {
+        "packageName": "models",
+        "entryName": "crop_grain"
+      },
+      "format": "glb",
+      "directory": "dist/models/crop_grain"
+    },
+    {
+      "name": "crop_greens",
+      "entry": {
+        "packageName": "models",
+        "entryName": "crop_greens"
+      },
+      "format": "glb",
+      "directory": "dist/models/crop_greens"
     }
   ],
   "packs": [

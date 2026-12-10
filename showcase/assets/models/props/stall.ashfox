@@ -1,0 +1,15 @@
+ashfox 1
+// Bakery and cloth merchant market stall variants from the shared std/model/prop library.
+model stall {
+  import "std/model/prop/market_craft" as prop;
+  import "prop_modules/market_skins" as market;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.MarketPropSkeleton;
+  use prop.MarketStall as part { skeleton = prop.MarketPropRig; skin = finish; }
+
+  variant bakery { part = stall; finish = market.stall_bread; }
+  variant cloth { part = stall; finish = market.stall_drapery; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

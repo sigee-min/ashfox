@@ -1,0 +1,12 @@
+ashfox 1
+// Dressed-stone alley planter with herbs from the shared std/model/prop library.
+model stone_planter {
+  import "std/model/prop/village" as prop;
+  import "prop_modules/street_skins" as street;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use prop.Planter(w = 20u, h = 6u, d = 8u) as planter { skeleton = prop.VillagePropRig; skin = street.planter_stone; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

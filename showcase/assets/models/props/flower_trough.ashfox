@@ -1,0 +1,12 @@
+ashfox 1
+// Narrow oak flower trough in bloom from the shared std/model/prop library.
+model flower_trough {
+  import "std/model/prop/village" as prop;
+  import "prop_modules/street_skins" as street;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use prop.Planter(w = 18u, h = 4u, d = 6u) as trough { skeleton = prop.VillagePropRig; skin = street.planter_flower; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

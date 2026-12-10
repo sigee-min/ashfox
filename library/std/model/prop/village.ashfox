@@ -75,4 +75,163 @@ module village {
       }
     }
   }
+
+  export surface contract PlanterSurface {
+    chart basin box { coverage = opaque; }
+    chart soil box { coverage = opaque; }
+    chart sprig box { coverage = opaque; }
+    chart bloom box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Planting bed: basin of any material, soil fill, paired sprigs and a centre bloom.
+  export component Planter(param w: unit, param h: unit, param d: unit) {
+    requires rig skeleton: VillagePropRig;
+    requires surface skin: PlanterSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube basin { origin = box_origin((0u, 0u, 0u), vec3(w, h, d), (0.5, 0, 0.5)); size = vec3(w, h, d); surface = skin.basin; }
+        cube soil { origin = box_origin(vec3(0u, h, 0u), vec3(w - 2u, 1u, d - 2u), (0.5, 0, 0.5)); size = vec3(w - 2u, 1u, d - 2u); surface = skin.soil; }
+        taper sprig_l { origin = (1u, 1u, -2u) + vec3(0u, h, 0u) - vec3(w / 2, 0u, 0u); size = (4u, 5u, 4u); top_scale = (1.3, 1.3); axis = y; mirror_x = sprig_r; surface = skin.sprig; }
+        taper bloom { origin = (-2.5u, 0u, -2.5u) + vec3(0u, h + 1u, 0u); size = (5u, 6u, 5u); top_scale = (1.2, 1.2); axis = y; surface = skin.bloom; }
+      }
+    }
+  }
+
+  export surface contract WallGrowthSurface {
+    chart mat box { coverage = opaque; }
+    chart tuft box { coverage = opaque; }
+    chart sprout box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Wall-foot growth: a flat mat (ivy sheet, moss bed, weed strip) with three leaning tufts and two sprouts.
+  export component WallGrowth(param w: unit, param h: unit, param t: unit, param tuft_w: unit, param tuft_h: unit) {
+    requires rig skeleton: VillagePropRig;
+    requires surface skin: WallGrowthSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube mat { origin = box_origin((0u, 0u, 0u), vec3(w, h, t), (0.5, 0, 0.5)); size = vec3(w, h, t); surface = skin.mat; }
+        taper tuft_l { origin = vec3(1u, 0u, 0u) - vec3(w / 2, 0u, tuft_w / 2); size = vec3(tuft_w, tuft_h, tuft_w); top_scale = (0.6, 0.6); axis = y; pivot = vec3(1u, 0u, 0u) - vec3(w / 2, 0u, 0u); rotation = (0deg, 0deg, 12deg); mirror_x = tuft_r; surface = skin.tuft; }
+        taper tuft_m { origin = (-1u, 0u, -1u) - vec3(w / 4, 0u, 0u); size = (2u, 3u, 2u); top_scale = (0.6, 0.6); axis = y; pivot = (0u, 0u, 0u) - vec3(w / 4, 0u, 0u); rotation = (0deg, 0deg, -10deg); mirror_x = tuft_mr; surface = skin.sprout; }
+        taper tuft_c { origin = (0u, 0u, 0u) - vec3(tuft_w / 2, 0u, tuft_w / 2); size = vec3(tuft_w, tuft_h, tuft_w); top_scale = (0.6, 0.6); axis = y; surface = skin.tuft; }
+      }
+    }
+  }
+
+  export surface contract KerbSurface {
+    chart block box { coverage = opaque; }
+    chart cap box { coverage = opaque; }
+    chart sett box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Three dressed, slightly settled kerb blocks with chamfered caps and gutter setts.
+  export component KerbRun {
+    requires rig skeleton: VillagePropRig;
+    requires surface skin: KerbSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube block_l { origin = (-7.5u, 0u, -2u); size = (5u, 2u, 3u); pivot = (-5u, 0u, -0.5u); rotation = (0deg, 3deg, 0deg); mirror_x = block_r; surface = skin.block; }
+        cube block_c { origin = (-2.5u, 0u, -2u); size = (5u, 2u, 3u); surface = skin.block; }
+        wedge cap_l { origin = (-7.5u, 2u, -2u); size = (5u, 1u, 3u); slope = north; pivot = (-5u, 2u, -0.5u); rotation = (0deg, 3deg, 0deg); mirror_x = cap_r; surface = skin.cap; }
+        wedge cap_c { origin = (-2.5u, 2u, -2u); size = (5u, 1u, 3u); slope = north; surface = skin.cap; }
+        cube sett_o { origin = (-7u, 0u, 1.2u); size = (2u, 1u, 1u); pivot = (-6u, 0u, 1.7u); rotation = (0deg, 12deg, 0deg); mirror_x = sett_or; surface = skin.sett; }
+        cube sett_i { origin = (-3u, 0u, 1.2u); size = (2u, 1u, 1u); pivot = (-2u, 0u, 1.7u); rotation = (0deg, -9deg, 0deg); mirror_x = sett_ir; surface = skin.sett; }
+      }
+    }
+  }
+
+  export surface contract EaveLanternSurface {
+    chart plate box { coverage = opaque; }
+    chart arm box { coverage = opaque; }
+    chart rod box { coverage = opaque; }
+    chart base box { coverage = opaque; }
+    chart hood box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Eave-hung lantern: wall plate, forged arm, hanger rod and a glowing cage under a hood.
+  export component EaveLantern {
+    requires rig skeleton: VillagePropRig;
+    requires surface skin: EaveLanternSurface;
+    requires surface glow: VillageGlowSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube plate { origin = (-1.5u, 4u, -6u); size = (3u, 8u, 1u); surface = skin.plate; }
+        cube arm { origin = (-0.5u, 10u, -5u); size = (1u, 1u, 8u); surface = skin.arm; }
+        cube rod { origin = (-0.5u, 7u, 1.5u); size = (1u, 3u, 1u); surface = skin.rod; }
+        cube base { origin = (-2u, 0u, 0u); size = (4u, 1u, 4u); surface = skin.base; }
+        cube core { origin = (-1.5u, 1u, 0.5u); size = (3u, 4u, 3u); surface = glow.glow; }
+        taper hood { origin = (-2.5u, 5u, -0.5u); size = (5u, 2u, 5u); top_scale = (0.4, 0.4); axis = y; surface = skin.hood; }
+      }
+    }
+  }
+
+  export surface contract BuntingSurface {
+    chart rope box { coverage = opaque; }
+    chart flag_a box { coverage = opaque; }
+    chart flag_b box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Festival bunting: a rope of any span with seven alternating pennants.
+  export component Bunting(param span: unit) {
+    requires rig skeleton: VillagePropRig;
+    requires surface skin: BuntingSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube rope { origin = box_origin((0u, 3u, 0u), vec3(span, 1u, 1u), (0.5, 0, 0.5)); size = vec3(span, 1u, 1u); surface = skin.rope; }
+        cube flag_o { origin = (-1.5u, 0u, -0.5u) - vec3(span * 3 / 8, 0u, 0u); size = (3u, 3u, 1u); mirror_x = flag_or; surface = skin.flag_a; }
+        cube flag_m { origin = (-1.5u, 0u, -0.5u) - vec3(span / 4, 0u, 0u); size = (3u, 3u, 1u); mirror_x = flag_mr; surface = skin.flag_b; }
+        cube flag_i { origin = (-1.5u, 0u, -0.5u) - vec3(span / 8, 0u, 0u); size = (3u, 3u, 1u); mirror_x = flag_ir; surface = skin.flag_a; }
+        cube flag_c { origin = (-1.5u, 0u, -0.5u); size = (3u, 3u, 1u); surface = skin.flag_b; }
+      }
+    }
+  }
+
+  export surface contract ClothLineSurface {
+    chart line box { coverage = opaque; }
+    chart sheet box { coverage = opaque; }
+    chart shirt box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Washing line of any span with two sheets and two shirts pegged on.
+  export component ClothLine(param span: unit, param at: vec3<unit> = (0u, 0u, 0u)) {
+    requires rig skeleton: VillagePropRig;
+    requires surface skin: ClothLineSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube line { origin = box_origin(at + (0u, 7u, 0u), vec3(span, 1u, 1u), (0.5, 0, 0.5)); size = vec3(span, 1u, 1u); surface = skin.line; }
+        cube sheet_l { origin = at + (-3u, 0u, -0.5u) - vec3(span * 3 / 10, 0u, 0u); size = (6u, 7u, 1u); mirror_x = sheet_r; surface = skin.sheet; }
+        cube shirt_l { origin = at + (-2u, 2u, -0.5u) - vec3(span / 10, 0u, 0u); size = (4u, 5u, 1u); mirror_x = shirt_r; surface = skin.shirt; }
+      }
+    }
+  }
+
+  export surface contract LinePostSurface {
+    chart post box { coverage = opaque; }
+    chart foot box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Pair of footed line posts standing `span` apart.
+  export component LinePosts(param span: unit, param h: unit) {
+    requires rig skeleton: VillagePropRig;
+    requires surface skin: LinePostSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube post_l { origin = (-1u, 0u, -1u) - vec3(span / 2, 0u, 0u); size = vec3(2u, h, 2u); mirror_x = post_r; surface = skin.post; }
+        cube foot_l { origin = (-2u, 0u, -3u) - vec3(span / 2, 0u, 0u); size = (4u, 1u, 6u); mirror_x = foot_r; surface = skin.foot; }
+      }
+    }
+  }
 }

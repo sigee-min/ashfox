@@ -1,0 +1,12 @@
+ashfox 1
+// Plank-edged kitchen garden bed from the shared std/model/prop library.
+model village_garden {
+  import "std/model/prop/village" as prop;
+  import "prop_modules/street_skins" as street;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use prop.Planter(w = 34u, h = 3u, d = 20u) as garden { skeleton = prop.VillagePropRig; skin = street.planter_garden; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

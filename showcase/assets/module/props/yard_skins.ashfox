@@ -1,0 +1,272 @@
+ashfox 1
+// Shared crate, barrel, sack, log, hay, trough, coal, anvil, fence, gate, wall and crop prop skins for the std/model/prop component library.
+module yard_skins {
+  import "std/model/prop/market_craft" as market;
+  import "std/model/prop/village" as village;
+  import "std/model/prop/yard_farm" as yard;
+
+  // Iron-banded pine crates.
+  export surface crate_pine: yard.YardCrateSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #9a7a50;
+        split = (#9a7a50, #c4a072, #e6c898);
+        stave = (yard.YardFarmParams.stave_shadow, yard.YardFarmParams.stave_base, yard.YardFarmParams.stave_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        coal = (yard.YardFarmParams.coal_shadow, yard.YardFarmParams.coal_base, yard.YardFarmParams.coal_highlight);
+        bronze = (village.VillagePropParams.bronze_shadow, village.VillagePropParams.bronze_base, village.VillagePropParams.bronze_highlight);
+      }
+      chart stave box { fill = split; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = stave; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.4u; } }
+      chart band box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = coal; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.4u; } }
+      tone painterly;
+    }
+  }
+
+  // Hooped oak barrels.
+  export surface barrel_oak: yard.YardCrateSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.oak_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        stave = (yard.YardFarmParams.stave_shadow, yard.YardFarmParams.stave_base, yard.YardFarmParams.stave_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        bronze = (village.VillagePropParams.bronze_shadow, village.VillagePropParams.bronze_base, village.VillagePropParams.bronze_highlight);
+      }
+      chart stave box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = stave; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart band box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Burlap grain sacks.
+  export surface sack_burlap: yard.GrainSackSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #7a6a4a;
+        sack = (#7a6a4a, #a8946a, #cdbb91);
+        hay = (yard.YardFarmParams.hay_shadow, yard.YardFarmParams.hay_base, yard.YardFarmParams.hay_highlight);
+        linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
+        rope = (#6e5a3a, #9a8256, #c2a97a);
+      }
+      chart body box { fill = sack; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = hay; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart tie box { fill = rope; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = sack; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Corded logs.
+  export surface log_cord: yard.LogStackSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.spruce_shadow;
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        split = (#9a7a50, #c4a072, #e6c898);
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+      }
+      chart log box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = split; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Golden hay.
+  export surface hay_bale: yard.HayBaleSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = yard.YardFarmParams.hay_shadow;
+        hay = (yard.YardFarmParams.hay_shadow, yard.YardFarmParams.hay_base, yard.YardFarmParams.hay_highlight);
+        crop = (yard.YardFarmParams.crop_shadow, yard.YardFarmParams.crop_base, yard.YardFarmParams.crop_highlight);
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+        rope = (#6e5a3a, #9a8256, #c2a97a);
+        linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
+      }
+      chart bale box { fill = hay; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = crop; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart twine box { fill = rope; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = hay; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Plank water trough.
+  export surface trough_plank: yard.TroughSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.spruce_shadow;
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        stave = (yard.YardFarmParams.stave_shadow, yard.YardFarmParams.stave_base, yard.YardFarmParams.stave_highlight);
+        water = (#2f5f7a, #4f8fae, #8cc4dc);
+        linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+      }
+      chart leg box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart body box { fill = stave; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart water box { fill = water; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = linen; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Coal heap.
+  export surface coal_heap: yard.CoalPileSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = yard.YardFarmParams.coal_shadow;
+        coal = (yard.YardFarmParams.coal_shadow, yard.YardFarmParams.coal_base, yard.YardFarmParams.coal_highlight);
+        anvil = (yard.YardFarmParams.anvil_shadow, yard.YardFarmParams.anvil_base, yard.YardFarmParams.anvil_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        ember = (#8a2e12, #c8531e, #f08a3c);
+      }
+      chart mound box { fill = coal; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = anvil; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart lump box { fill = coal; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = ember; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Forge anvil.
+  export surface anvil_forge: yard.AnvilSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.oak_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        anvil = (yard.YardFarmParams.anvil_shadow, yard.YardFarmParams.anvil_base, yard.YardFarmParams.anvil_highlight);
+        bronze = (village.VillagePropParams.bronze_shadow, village.VillagePropParams.bronze_base, village.VillagePropParams.bronze_highlight);
+        stave = (yard.YardFarmParams.stave_shadow, yard.YardFarmParams.stave_base, yard.YardFarmParams.stave_highlight);
+      }
+      chart stump box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart waist box { fill = anvil; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart face box { fill = anvil; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart horn box { fill = anvil; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bucket box { fill = stave; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Weathered picket fence.
+  export surface fence_picket: yard.FenceSpanSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.spruce_shadow;
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        split = (#9a7a50, #c4a072, #e6c898);
+      }
+      chart post box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart rail box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart slat box { fill = split; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart brace box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = split; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Iron-strapped boarded gate.
+  export surface gate_boarded: yard.FenceSpanSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.iron_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        bronze = (village.VillagePropParams.bronze_shadow, village.VillagePropParams.bronze_base, village.VillagePropParams.bronze_highlight);
+        stave = (yard.YardFarmParams.stave_shadow, yard.YardFarmParams.stave_base, yard.YardFarmParams.stave_highlight);
+      }
+      chart post box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart rail box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart slat box { fill = stave; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart brace box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Fieldstone wall.
+  export surface wall_fieldstone: yard.DryStoneWallSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.stone_shadow;
+        stone = (village.VillagePropParams.stone_shadow, village.VillagePropParams.stone_base, village.VillagePropParams.stone_highlight);
+        moss = (#3e5a2a, #5c7d3a, #84a557);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+      }
+      chart course box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = moss; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart upper box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart cap box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = moss; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart stone box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Ripening wheat.
+  export surface crop_wheat: yard.CropBedSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #3b2a1d;
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        leaf = (#2c4a22, #3f6b31, #5f9147);
+        hay = (yard.YardFarmParams.hay_shadow, yard.YardFarmParams.hay_base, yard.YardFarmParams.hay_highlight);
+        crop = (yard.YardFarmParams.crop_shadow, yard.YardFarmParams.crop_base, yard.YardFarmParams.crop_highlight);
+      }
+      chart soil box { fill = soil; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = spruce; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart plant box { fill = hay; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = crop; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Leafy greens.
+  export surface crop_cabbage: yard.CropBedSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = #3b2a1d;
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        leaf = (#2c4a22, #3f6b31, #5f9147);
+        crop = (yard.YardFarmParams.crop_shadow, yard.YardFarmParams.crop_base, yard.YardFarmParams.crop_highlight);
+      }
+      chart soil box { fill = soil; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = spruce; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart plant box { fill = crop; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = leaf; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+}

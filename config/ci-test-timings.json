@@ -92,7 +92,7 @@
       "packages/engine-core/tests/export/vfxclip.test.ts": 768,
       "packages/engine-core/tests/export/vfxpipe.test.ts": 133,
       "packages/engine-core/tests/export/visiblebounds.test.ts": 132,
-      "packages/engine-core/tests/export/worldmodelprop.test.ts": 5376,
+      "packages/engine-core/tests/export/worldmodelprop.test.ts": 8521,
       "packages/engine-core/tests/export/worldwire.test.ts": 13544,
       "packages/engine-core/tests/program/ashfox1.test.ts": 49,
       "packages/engine-core/tests/program/asset/anchors.test.ts": 519,

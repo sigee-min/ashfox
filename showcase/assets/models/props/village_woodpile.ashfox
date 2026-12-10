@@ -1,0 +1,12 @@
+ashfox 1
+// Corded woodpile of round logs from the shared std/model/prop library.
+model village_woodpile {
+  import "std/model/prop/yard_farm" as prop;
+  import "prop_modules/yard_skins" as yard;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.YardPropSkeleton;
+  use prop.LogStack(len = 24u, r = 1.75u) as pile { skeleton = prop.YardPropRig; skin = yard.log_cord; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

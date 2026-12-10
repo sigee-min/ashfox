@@ -1,0 +1,12 @@
+ashfox 1
+// Pair of chamfered granite kerb stones from the shared std/model/prop library.
+model kerb_stone {
+  import "std/model/prop/village" as prop;
+  import "prop_modules/street_skins" as street;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use prop.KerbRun as kerb { skeleton = prop.VillagePropRig; skin = street.kerb_granite; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

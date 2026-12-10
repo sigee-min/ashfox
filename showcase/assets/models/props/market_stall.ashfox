@@ -1,0 +1,12 @@
+ashfox 1
+// Greengrocer market stall from the shared std/model/prop library.
+model market_stall {
+  import "std/model/prop/market_craft" as prop;
+  import "prop_modules/market_skins" as market;
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.MarketPropSkeleton;
+  use prop.MarketStall as stall { skeleton = prop.MarketPropRig; skin = market.stall_produce; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

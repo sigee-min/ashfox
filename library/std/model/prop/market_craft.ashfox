@@ -64,4 +64,146 @@ module market_craft {
       }
     }
   }
+
+  export surface contract MarketStallSurface {
+    chart counter box { coverage = opaque; }
+    chart post box { coverage = opaque; }
+    chart awning box { coverage = opaque; }
+    chart valance box { coverage = opaque; }
+    chart goods box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Market stall: counter, four posts, sloped awning with valance and three piles of goods.
+  export component MarketStall {
+    requires rig skeleton: MarketPropRig;
+    requires surface skin: MarketStallSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube counter { origin = (-15u, 0u, -6u); size = (30u, 8u, 12u); surface = skin.counter; }
+        cube post_fl { origin = (-15u, 8u, -6u); size = (2u, 7u, 2u); mirror_x = post_fr; surface = skin.post; }
+        cube post_bl { origin = (-15u, 8u, 4u); size = (2u, 7u, 2u); mirror_x = post_br; surface = skin.post; }
+        wedge awning { origin = (-16u, 15u, -10u); size = (32u, 2u, 20u); slope = north; surface = skin.awning; }
+        cube valance { origin = (-16u, 13u, -11u); size = (32u, 2u, 1u); surface = skin.valance; }
+        taper goods_l { origin = (-12u, 8u, -4u); size = (6u, 3u, 6u); top_scale = (0.7, 0.7); axis = y; mirror_x = goods_r; surface = skin.goods; }
+        taper goods_c { origin = (-3u, 8u, -4u); size = (6u, 3u, 6u); top_scale = (0.7, 0.7); axis = y; surface = skin.goods; }
+      }
+    }
+  }
+
+  export surface contract WallSignSurface {
+    chart plate box { coverage = opaque; }
+    chart arm box { coverage = opaque; }
+    chart chain box { coverage = opaque; }
+    chart panel box { coverage = opaque; }
+    chart emblem box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Wall-bracket trade sign: plate, arm, chains and a hanging panel with a raised emblem.
+  export component WallSign {
+    requires rig skeleton: MarketPropRig;
+    requires surface skin: WallSignSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube plate { origin = (-1u, 4u, -8u); size = (2u, 8u, 1u); surface = skin.plate; }
+        cube arm { origin = (-0.5u, 11u, -7u); size = (1u, 1u, 14u); surface = skin.arm; }
+        cube chain_b { origin = (-0.5u, 8u, -4u); size = (1u, 3u, 1u); surface = skin.chain; }
+        cube chain_f { origin = (-0.5u, 8u, 4u); size = (1u, 3u, 1u); surface = skin.chain; }
+        cube panel { origin = (-0.5u, 0u, -5u); size = (1u, 8u, 11u); surface = skin.panel; }
+        cube emblem { origin = (-1u, 2u, -2u); size = (2u, 4u, 5u); surface = skin.emblem; }
+      }
+    }
+  }
+
+  export surface contract NoticeBoardSurface {
+    chart post box { coverage = opaque; }
+    chart board box { coverage = opaque; }
+    chart roof box { coverage = opaque; }
+    chart note box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Two-post roofed board of any width and height with three pinned notes.
+  export component NoticeBoard(param w: unit, param top: unit, param board_h: unit) {
+    requires rig skeleton: MarketPropRig;
+    requires surface skin: NoticeBoardSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube post_l { origin = (-1u, 0u, -1u) - vec3(w / 2 + 1u, 0u, 0u); size = vec3(2u, top - 2u, 2u); mirror_x = post_r; surface = skin.post; }
+        cube board { origin = (0u, -2u, -0.5u) + vec3(0u, top - board_h, 0u) - vec3(w / 2, 0u, 0u); size = vec3(w, board_h, 1u); surface = skin.board; }
+        cube roof { origin = (-2u, -2u, -2.5u) + vec3(0u, top, 0u) - vec3(w / 2, 0u, 0u); size = vec3(w + 4u, 2u, 5u); surface = skin.roof; }
+        cube note_l { origin = (-1.5u, -1u, 0.5u) + vec3(0u, top - board_h, 0u) - vec3(w / 4, 0u, 0u); size = (3u, 4u, 1u); mirror_x = note_r; surface = skin.note; }
+        cube note_c { origin = (-1.5u, 2u, 0.5u) + vec3(0u, top - board_h, 0u); size = (3u, 4u, 1u); surface = skin.note; }
+      }
+    }
+  }
+
+  export surface contract HerbPotSurface {
+    chart pot box { coverage = opaque; }
+    chart herb box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Row of three clay pots with bushy herbs.
+  export component HerbPots {
+    requires rig skeleton: MarketPropRig;
+    requires surface skin: HerbPotSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        taper pot_l { origin = (-4.5u, 0u, -1.5u); size = (3u, 3u, 3u); top_scale = (1.2, 1.2); axis = y; mirror_x = pot_r; surface = skin.pot; }
+        taper pot_c { origin = (-1.5u, 0u, -1.5u); size = (3u, 3u, 3u); top_scale = (1.2, 1.2); axis = y; surface = skin.pot; }
+        taper herb_l { origin = (-4u, 3u, -1u); size = (2u, 6u, 2u); top_scale = (1.6, 1.6); axis = y; pivot = (-3u, 3u, 0u); rotation = (0deg, 0deg, 10deg); mirror_x = herb_r; surface = skin.herb; }
+        taper herb_c { origin = (-1u, 3u, -1u); size = (2u, 6u, 2u); top_scale = (1.6, 1.6); axis = y; surface = skin.herb; }
+      }
+    }
+  }
+
+  export surface contract WheelbarrowSurface {
+    chart tray box { coverage = opaque; }
+    chart wheel box { coverage = opaque; }
+    chart handle box { coverage = opaque; }
+    chart leg box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Single-wheel barrow: flared tray, wheel, paired handles and rest legs.
+  export component Wheelbarrow {
+    requires rig skeleton: MarketPropRig;
+    requires surface skin: WheelbarrowSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        taper tray { origin = (-4u, 4u, -6u); size = (8u, 5u, 12u); top_scale = (1.25, 1.15); axis = y; surface = skin.tray; }
+        cylinder wheel { origin = (-1u, 3u, -9u); radius = 3u; radius_top = 3u; height = 2u; sides = 8; axis = x; surface = skin.wheel; }
+        cube handle_l { origin = (-4.5u, 6u, -9u); size = (1u, 1u, 20u); mirror_x = handle_r; surface = skin.handle; }
+        cube leg_l { origin = (-4u, 0u, 4u); size = (1u, 4u, 1u); mirror_x = leg_r; surface = skin.leg; }
+      }
+    }
+  }
+
+  export surface contract HitchingRailSurface {
+    chart post box { coverage = opaque; }
+    chart rail box { coverage = opaque; }
+    chart ring box { coverage = opaque; }
+    material = opaque;
+  }
+
+  // Two-post hitching rail with iron tether rings.
+  export component HitchingRail {
+    requires rig skeleton: MarketPropRig;
+    requires surface skin: HitchingRailSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube post_l { origin = (-13u, 0u, -1u); size = (2u, 14u, 2u); mirror_x = post_r; surface = skin.post; }
+        cube rail { origin = (-14u, 12u, -1.5u); size = (28u, 2u, 3u); surface = skin.rail; }
+        cylinder ring_l { origin = (-5u, 11u, 1.5u); radius = 1.2u; radius_top = 1.2u; height = 0.5u; sides = 8; axis = z; mirror_x = ring_r; surface = skin.ring; }
+      }
+    }
+  }
 }

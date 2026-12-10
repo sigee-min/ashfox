@@ -1,0 +1,207 @@
+ashfox 1
+// Shared trade sign, notice board and market stall prop skins for the std/model/prop component library.
+module market_skins {
+  import "std/model/prop/market_craft" as market;
+  import "std/model/prop/village" as village;
+  import "std/model/prop/yard_farm" as yard;
+
+  // Tavern sign with an ale tankard.
+  export surface sign_tavern: market.WallSignSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.oak_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        bronze = (village.VillagePropParams.bronze_shadow, village.VillagePropParams.bronze_base, village.VillagePropParams.bronze_highlight);
+        sign = (market.MarketCraftParams.sign_shadow, market.MarketCraftParams.sign_base, market.MarketCraftParams.sign_highlight);
+        gold = (#8a6a1e, #c49a32, #e8c766);
+        ale = (#5a3410, #8a5a1e, #c08a3a);
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+      }
+      chart plate box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart arm box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart chain box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart panel box { fill = sign; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = gold; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart emblem box { fill = ale; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Smithy sign with a glowing anvil mark.
+  export surface sign_forge: market.WallSignSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.oak_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        bronze = (village.VillagePropParams.bronze_shadow, village.VillagePropParams.bronze_base, village.VillagePropParams.bronze_highlight);
+        anvil = (yard.YardFarmParams.anvil_shadow, yard.YardFarmParams.anvil_base, yard.YardFarmParams.anvil_highlight);
+        ember = (#8a2e12, #c8531e, #f08a3c);
+      }
+      chart plate box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart arm box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart chain box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart panel box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart emblem box { fill = anvil; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = ember; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // General shop sign with a purse mark.
+  export surface sign_shop: market.WallSignSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.oak_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        bronze = (village.VillagePropParams.bronze_shadow, village.VillagePropParams.bronze_base, village.VillagePropParams.bronze_highlight);
+        linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
+        sign = (market.MarketCraftParams.sign_shadow, market.MarketCraftParams.sign_base, market.MarketCraftParams.sign_highlight);
+        gold = (#8a6a1e, #c49a32, #e8c766);
+      }
+      chart plate box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = iron; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart arm box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart chain box { fill = iron; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart panel box { fill = linen; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = sign; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart emblem box { fill = gold; roughness = 0.46; metallic = 0.52; grain = brushed; pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Village notice board.
+  export surface notice_oak: market.NoticeBoardSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.oak_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        sign = (market.MarketCraftParams.sign_shadow, market.MarketCraftParams.sign_base, market.MarketCraftParams.sign_highlight);
+        paper = (#b8ab8a, #ddd2b4, #f3ecd6);
+        linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
+      }
+      chart post box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart board box { fill = sign; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart roof box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart note box { fill = paper; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = sign; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Painted yard shop sign.
+  export surface notice_shop: market.NoticeBoardSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.spruce_shadow;
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        indigo = (#2a3f6e, #3f5c9c, #6f8fd0);
+        gold = (#8a6a1e, #c49a32, #e8c766);
+        linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
+      }
+      chart post box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart board box { fill = indigo; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = gold; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart roof box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart note box { fill = gold; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = indigo; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Greengrocer stall.
+  export surface stall_produce: market.MarketStallSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.oak_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        canvas = (market.MarketCraftParams.canvas_shadow, market.MarketCraftParams.canvas_base, market.MarketCraftParams.canvas_highlight);
+        linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
+        rope = (#6e5a3a, #9a8256, #c2a97a);
+        apple = (#7a1e1e, #b03a2e, #de6a55);
+        crop = (yard.YardFarmParams.crop_shadow, yard.YardFarmParams.crop_base, yard.YardFarmParams.crop_highlight);
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+      }
+      chart counter box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart post box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart awning box { fill = canvas; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = linen; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart valance box { fill = linen; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = canvas; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart goods box { fill = apple; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = crop; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Cloth merchant stall.
+  export surface stall_drapery: market.MarketStallSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.spruce_shadow;
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        indigo = (#2a3f6e, #3f5c9c, #6f8fd0);
+        gold = (#8a6a1e, #c49a32, #e8c766);
+        linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
+        canvas = (market.MarketCraftParams.canvas_shadow, market.MarketCraftParams.canvas_base, market.MarketCraftParams.canvas_highlight);
+      }
+      chart counter box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart post box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart awning box { fill = indigo; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = gold; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart valance box { fill = gold; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = indigo; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart goods box { fill = indigo; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = canvas; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  // Bakery stall.
+  export surface stall_bread: market.MarketStallSurface {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = village.VillagePropParams.oak_shadow;
+        oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
+        wicker = (market.MarketCraftParams.wicker_shadow, market.MarketCraftParams.wicker_base, market.MarketCraftParams.wicker_highlight);
+        spruce = (village.VillagePropParams.spruce_shadow, village.VillagePropParams.spruce_base, village.VillagePropParams.spruce_highlight);
+        iron = (village.VillagePropParams.iron_shadow, village.VillagePropParams.iron_base, village.VillagePropParams.iron_highlight);
+        gold = (#8a6a1e, #c49a32, #e8c766);
+        linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
+        rope = (#6e5a3a, #9a8256, #c2a97a);
+        bread = (#7a4a1e, #b0743a, #dba66a);
+        soil = (#3b2a1d, #5a4030, #7a5a44);
+      }
+      chart counter box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = wicker; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart post box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = oak; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart awning box { fill = gold; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = linen; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart valance box { fill = linen; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = gold; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart goods box { fill = bread; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = wicker; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+}
