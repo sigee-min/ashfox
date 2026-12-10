@@ -1,3 +1,4 @@
+import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import * as THREE from 'three';
 import { vfxFlipbookFrameTime, type ProjectDocument } from '@ashfox/engine-core';
 import { GifFrameRecorder } from '../capture/gifRecorder';
@@ -12,7 +13,6 @@ import {
 import { loadVfxGlbScene, type VfxGlbHandle, type VfxObservationPayload } from '../glbVfx';
 import type { ViewOptions } from './contract';
 import {
-  base64Bytes,
   computeTargetFraming,
   createCanvas2d,
   fillBackground,
@@ -145,7 +145,7 @@ const encodeVfxGifFrames = (
     output.context.drawImage(surface.renderCanvas, 0, 0);
     recorder.addFrame(output.context, plan.delaysMs[i]!);
   }
-  return { mime: 'image/gif', data: base64Bytes(recorder.finish()) };
+  return { mime: 'image/gif', data: encodeBase64Bytes(recorder.finish()) };
 };
 
 export const captureVfxMedia = async (

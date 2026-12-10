@@ -5,18 +5,6 @@
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const canReveal = !reducedMotion.matches && 'IntersectionObserver' in window;
 
-  const waitForLandingViewer = () => {
-    if (window.ashfoxViewer) return Promise.resolve(window.ashfoxViewer);
-    if (window.ashfoxViewerReady) return window.ashfoxViewerReady;
-    return new Promise((resolve) => {
-      window.addEventListener(
-        'ashfox:viewer-ready',
-        (event) => resolve(event.detail ?? window.ashfoxViewer),
-        { once: true },
-      );
-    });
-  };
-
   const readStructures = (el) => {
     try {
       return el.dataset.worldStructures ? JSON.parse(el.dataset.worldStructures) : undefined;
@@ -61,7 +49,7 @@
     const host = document.querySelector('[data-hero-world]');
     const src = host?.dataset.worldSrc;
     if (!host || !src || fastLayout || lightweightClient()) return;
-    const viewer = await waitForLandingViewer();
+    const viewer = await window.ashfoxWhenViewer();
     await viewer?.mountBackdrop?.(host, src, { structures: readStructures(host) });
   };
 
@@ -105,7 +93,7 @@
   };
 
   const mountScene = async (host) => {
-    const viewer = await waitForLandingViewer();
+    const viewer = await window.ashfoxWhenViewer();
     if (!viewer?.mountScene) return;
     setLoadStatus(host, 'loading', 0.02);
     const controller = await viewer.mountScene(host, host.dataset.stageModel, {

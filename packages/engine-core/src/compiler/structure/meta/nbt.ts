@@ -1,6 +1,5 @@
-import { compareText, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
+import { compareText, crc32, decodeUtf8, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { HooksDocument } from '../../../hooks/contract';
-import { crc32 } from '../../../math/crc32';
 import { parseBlockState } from '../../../project/structure/state';
 import type { DecodedStructureNbt, StructureGrid } from '../contract';
 import { collectJigsawEntities, type JigsawBlockEntity } from '../ops/jigsaw';

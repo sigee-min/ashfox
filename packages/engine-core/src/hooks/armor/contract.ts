@@ -1,6 +1,9 @@
 /**
  * Closed single source of truth (SSOT) for canonical Native Armor slot contracts across
  * humanoid (`BipedRig`) and quadruped (`QuadrupedRig`) rigs, plus exterior shell clearance rules.
+ * `library/std/model/rig/{biped,quadruped}.ashfox` declare the same `armor_*` sockets;
+ * `tests/program/asset/armorslots.test.ts` compiles both rigs and asserts exact bidirectional
+ * slot-to-joint parity against `ARMOR_RIG_SLOTS`, so neither side can drift.
  */
 
 export const ARMOR_MIN_CLEARANCE_U = 0.25;

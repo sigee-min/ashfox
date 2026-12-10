@@ -64,6 +64,27 @@ const compileWithStd = (entry: string, files: readonly { path: string; source: s
 const diagCodes = (res: ReturnType<typeof compileWithStd>): string[] =>
   res.ok ? [] : res.diagnostics.map((d) => d.code);
 
+type RigSocket = {
+  readonly id: string;
+  readonly jointId: string;
+  readonly origin: readonly number[];
+};
+
+/** Exact bidirectional parity: the rig's `armor_*` sockets equal the canonical slot table. */
+const assertArmorParity = (
+  rig: string,
+  sockets: ReadonlyMap<string, RigSocket>,
+  table: Readonly<Record<string, string>>,
+): void => {
+  const declared = [...sockets.values()]
+    .filter((sock) => sock.id.startsWith('armor_'))
+    .map((sock) => [sock.id, sock.jointId] as const)
+    .sort(([a], [b]) => a.localeCompare(b));
+  const canonical = Object.entries(table).sort(([a], [b]) => a.localeCompare(b));
+  assert.deepEqual(declared, canonical, `${rig} armor_* sockets drift from ARMOR_RIG_SLOTS.${rig}`);
+  for (const [slotId] of canonical) assert.deepEqual(sockets.get(slotId)?.origin, [0, 0, 0]);
+};
+
 // 1. Closed SSOT contract table & schema verification.
 assert.equal(ARMOR_MIN_CLEARANCE_U, 0.25);
 assert.equal(Object.keys(BIPED_ARMOR_SLOTS).length, 14);
@@ -90,7 +111,7 @@ const SURFACE_DEF = `
   }
 `;
 
-// 2. BipedRig declares all 14 armor_* sockets + 4 existing sockets on canonical joints.
+// 2. BipedRig armor_* sockets match BIPED_ARMOR_SLOTS exactly (both directions) + 4 existing sockets.
 const bipedHost = `ashfox 1
 model biped_host {
   import "std/model/rig/biped" as biped;
@@ -119,14 +140,9 @@ const bipedSockets = new Map(
 for (const existing of ['main_hand', 'off_hand', 'back_mount', 'head_mount']) {
   assert.ok(bipedSockets.has(existing), `BipedRig lost existing socket "${existing}"`);
 }
-for (const [slotId, jointId] of Object.entries(BIPED_ARMOR_SLOTS)) {
-  const sock = bipedSockets.get(slotId);
-  assert.ok(sock, `BipedRig missing armor socket "${slotId}"`);
-  assert.equal(sock.jointId, jointId, `BipedRig socket "${slotId}" bound to wrong joint`);
-  assert.deepEqual(sock.origin, [0, 0, 0]);
-}
+assertArmorParity('BipedRig', bipedSockets, BIPED_ARMOR_SLOTS);
 
-// 3. QuadrupedRig declares all 9 armor_* sockets + existing saddle socket on canonical joints.
+// 3. QuadrupedRig armor_* sockets match QUADRUPED_ARMOR_SLOTS exactly + existing saddle socket.
 const quadHost = `ashfox 1
 model quad_host {
   import "std/model/rig/quadruped" as quad;
@@ -153,12 +169,7 @@ const quadSockets = new Map(
   ).map((s) => [s.id, s]),
 );
 assert.ok(quadSockets.has('saddle'), 'QuadrupedRig lost existing socket "saddle"');
-for (const [slotId, jointId] of Object.entries(QUADRUPED_ARMOR_SLOTS)) {
-  const sock = quadSockets.get(slotId);
-  assert.ok(sock, `QuadrupedRig missing armor socket "${slotId}"`);
-  assert.equal(sock.jointId, jointId, `QuadrupedRig socket "${slotId}" bound to wrong joint`);
-  assert.deepEqual(sock.origin, [0, 0, 0]);
-}
+assertArmorParity('QuadrupedRig', quadSockets, QUADRUPED_ARMOR_SLOTS);
 
 // 4. Standalone ArmorPieceRig models compile validly for both BipedRig and QuadrupedRig.
 const standalonePiece = (rig: string, slot: string, clearance: string, extra = '') => `ashfox 1

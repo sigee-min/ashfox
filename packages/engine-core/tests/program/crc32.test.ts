@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { crc32 } from '../../src/math/crc32';
+import { crc32 } from '@ashfox/internal-contracts';
 
 assert.equal(crc32(new Uint8Array(0)), 0x00000000);
 

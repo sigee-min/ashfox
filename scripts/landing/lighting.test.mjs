@@ -65,6 +65,22 @@ for (const rel of ['scripts/landing/viewer/scene.js']) {
     /setPlaying\?\.\(false\)/,
     'stage3d stop must use canonical controller.stop()',
   );
+  // #301: one shared waiter; no ashfoxViewerReady promise or per-page copies remain.
+  const handshake = await read('apps/site/src/viewerReady.js');
+  assert.match(handshake, /window\.ashfoxWhenViewer = /, 'viewerReady.js owns the waiter');
+  for (const [rel, text] of [
+    ['stage3d.js', stage3d],
+    ['landing.js', landingJs],
+    ['viewer.js', viewerEntry],
+  ]) {
+    assert.doesNotMatch(
+      text,
+      /ashfoxViewerReady|addEventListener\(\s*'ashfox:viewer-ready'/,
+      `${rel} must not re-own the handshake`,
+    );
+  }
+  assert.match(stage3d, /window\.ashfoxWhenViewer\(\)/, 'stage3d awaits the shared waiter');
+  assert.match(landingJs, /window\.ashfoxWhenViewer\(\)/, 'landing awaits the shared waiter');
 }
 
 // #84: backdrop requires canonical cameraSpawn.target (no heightMin/heightMax * 0.35 fallback)

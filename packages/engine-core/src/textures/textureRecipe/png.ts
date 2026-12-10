@@ -1,4 +1,4 @@
-import { crc32 } from '../../math/crc32';
+import { crc32 } from '@ashfox/internal-contracts';
 import { sha256ByteDigest } from '../../provenance/digest';
 import { zlibDeflateFixed } from './pngDeflate';
 import {

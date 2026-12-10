@@ -210,6 +210,7 @@ const scriptReachabilityRoots = (repoRoot, jsFiles) => {
   const roots = new Set([
     'packages/internal-contracts/src/index.js',
     'apps/site/src/site.js',
+    'apps/site/src/viewerReady.js',
     'apps/site/src/landing.js',
     'apps/site/src/docs-client.js',
     'apps/site/src/studio/index.js',

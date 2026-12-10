@@ -1,3 +1,4 @@
+import { SHORT_TO_DESIGN_UNIT } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { docsHint, suggestUnit } from '../../source/suggest';
 import type {
@@ -39,23 +40,6 @@ import {
 import type { ProgramBinaryOperator } from './contract';
 import { parseBinaryExpr } from './exprCore';
 
-const UNITS: Readonly<Partial<Record<string, AshfoxUnit>>> = freeze({
-  '': 'plain',
-  s: 'second',
-  ms: 'millisecond',
-  deg: 'degree',
-  u: 'unit',
-  px: 'texel',
-  b: 'block',
-  hz: 'hertz',
-  khz: 'hertz',
-  db: 'decibel',
-  lufs: 'lufs',
-  st: 'semitone',
-  cents: 'cent',
-  '%': 'ratio',
-});
-
 const exactDecimal = (
   text: string,
 ): { readonly numerator: bigint; readonly denominator: bigint } | null => {
@@ -74,11 +58,11 @@ const parseNumberExpr = (s: BlockParserState): AshfoxNumberExpr => {
   const match = /^([0-9]+(?:\.[0-9]+)?|\.[0-9]+)([A-Za-z%]*)$/.exec(tok.value);
   const parsed = match === null ? null : exactDecimal(match[1]!);
   const rawUnit = match?.[2] ?? '';
-  const unit = UNITS[rawUnit];
+  const unit: AshfoxUnit | undefined = SHORT_TO_DESIGN_UNIT[rawUnit];
   if (match === null || parsed === null) {
     failAt(s, 'program.invalid-number', 'Numeric literals must be finite.', tok);
   } else if (unit === undefined) {
-    const suggested = suggestUnit(rawUnit, Object.keys(UNITS).filter(Boolean));
+    const suggested = suggestUnit(rawUnit, Object.keys(SHORT_TO_DESIGN_UNIT).filter(Boolean));
     failAt(
       s,
       'program.invalid-number-unit',

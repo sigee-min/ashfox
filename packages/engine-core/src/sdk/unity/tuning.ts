@@ -7,7 +7,12 @@ import {
 } from '../../settings';
 import { VFX_BURST_MATERIAL_PREFIX, VFX_ELEMENT_MATERIAL_PREFIX } from '../../vfx/blendRuntime';
 import { VFX_RUNTIME_BLEND } from '../../../../../library/sdk/spec/vfx';
-import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../../../../../library/sdk/spec/runtime';
+import {
+  ENCOUNTER_SEED_MIX,
+  ENCOUNTER_XORSHIFT,
+  OFFHAND_IK_CHAINS,
+  OFFHAND_IK_GRIP_ANCHOR,
+} from '../../../../../library/sdk/spec/runtime';
 
 const T = WORLD_WATER_TUNING;
 const A = WORLD_ATMO_TUNING;
@@ -148,6 +153,18 @@ const unityAtmoConstLines = (): readonly string[] => [
   `        public const float GradeVignette = ${cFloat(A.gradeVignette)};`,
 ];
 
+/** `AshfoxSdkTuning` offhand IK grip anchor and chain tuples projected from the spec. */
+const unityOffhandIkLines = (): readonly string[] => [
+  `        public const string OffhandIkGrip = ${JSON.stringify(OFFHAND_IK_GRIP_ANCHOR)};`,
+  '        public static readonly (string WeaponSocket, string FreeSocket, string UpperBone, string LowerBone, string HandBone, Vector3 Pole)[] OffhandIkChains =',
+  '        {',
+  ...OFFHAND_IK_CHAINS.map(
+    (c) =>
+      `            (${[c.weaponSocket, c.freeSocket, c.upperBone, c.lowerBone, c.handBone].map((id) => JSON.stringify(id)).join(', ')}, new Vector3(${c.pole.map(cFloat).join(', ')})),`,
+  ),
+  '        };',
+];
+
 export const buildUnityRuntimeTuningBlock = (
   crowdShader: string,
   terrainArrayShader: string,
@@ -164,6 +181,7 @@ export const buildUnityRuntimeTuningBlock = (
     `        public const int EncounterXa = ${xa};`,
     `        public const int EncounterXb = ${xb};`,
     `        public const int EncounterXc = ${xc};`,
+    ...unityOffhandIkLines(),
     '        public static bool TryResolveVfxDstBlend(string mode, out int blend)',
     '        {',
     '            switch (mode)',

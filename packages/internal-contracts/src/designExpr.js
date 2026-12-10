@@ -55,7 +55,6 @@ const SHORT_TO_DESIGN_UNIT = Object.freeze({
   st: 'semitone',
   cents: 'cent',
   '%': 'ratio',
-  ratio: 'ratio',
 });
 
 const evalEqual = (left, right) => {

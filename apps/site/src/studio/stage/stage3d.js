@@ -1,17 +1,5 @@
 import { rebuildMotionClips } from './hud.js';
 
-const waitForViewer = () => {
-  if (window.ashfoxViewer) return Promise.resolve(window.ashfoxViewer);
-  if (window.ashfoxViewerReady) return window.ashfoxViewerReady;
-  return new Promise((resolve) => {
-    window.addEventListener(
-      'ashfox:viewer-ready',
-      (event) => resolve(event.detail ?? window.ashfoxViewer),
-      { once: true },
-    );
-  });
-};
-
 const setStageLoading = (els, visible, progress = 0) => {
   if (els.loadingEl) els.loadingEl.hidden = !visible;
   if (els.progressBarEl) {
@@ -87,7 +75,7 @@ const loadStage3dEntry = async (ctx, entry) => {
   const { els, state, hud, syncHud, getActiveEntry } = ctx;
   const seq = prepareStage3dEntry(els, state, hud, syncHud, getActiveEntry, entry);
   if (!seq) return;
-  const viewer = await waitForViewer();
+  const viewer = await window.ashfoxWhenViewer();
   if (seq !== state.loadSeq || !viewer) {
     setStageLoading(els, false);
     return;

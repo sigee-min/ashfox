@@ -7,6 +7,7 @@ const { fork } = require('node:child_process');
 const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 
+const { runParallelPool } = require('../../scripts/tests/pool');
 const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
 
 // Tests run in one persistent forked worker pool sized to the CPUs; `npm run typecheck`
@@ -254,35 +255,6 @@ const createPoolWorker = (state, compileCacheDir) => {
   return { child, dispatchNext };
 };
 
-const runParallelPool = (tests, workerCount, compileCacheDir, weight, recorder) =>
-  new Promise((resolve, reject) => {
-    const queue = [...tests].sort((left, right) => weight(right) - weight(left));
-    const workers = [];
-    let closed = 0;
-    const state = {
-      queue,
-      recorder,
-      total: queue.length,
-      completed: 0,
-      failed: false,
-      workerClosed: () => {
-        closed += 1;
-        if (closed < workers.length) return;
-        if (state.completed === state.total) resolve();
-        else state.fail(new Error(`Only ${state.completed}/${state.total} CLI tests completed.`));
-      },
-      fail: (error) => {
-        if (state.failed) return;
-        state.failed = true;
-        for (const w of workers) w.child.kill();
-        reject(error);
-      },
-    };
-    const count = Math.min(workerCount, queue.length);
-    for (let i = 0; i < count; i += 1) workers.push(createPoolWorker(state, compileCacheDir));
-    for (const worker of workers) worker.dispatchNext();
-  });
-
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
   const weight = timingWeight('cli');
@@ -320,7 +292,14 @@ const main = async () => {
   // A capture group runs one capture file, so its unit is `<file>#<group>`.
   const recorder = createTimingRecorder('cli', group ? `#${group}` : '');
   if (tests.length > 0) {
-    await runParallelPool(tests, options.jobs, compileCacheDir, weight, recorder);
+    await runParallelPool({
+      tests,
+      workerCount: options.jobs,
+      weight,
+      recorder,
+      unitLabel: 'CLI tests',
+      createWorker: (state) => createPoolWorker(state, compileCacheDir),
+    });
   }
   recorder.write();
   const workers = Math.min(options.jobs, tests.length);

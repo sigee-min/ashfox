@@ -1,3 +1,4 @@
+import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import * as THREE from 'three';
 
 import { collectStructureCutBands } from '@ashfox/engine-core';
@@ -19,7 +20,7 @@ import { createViewportEnvironment } from '../viewportEnvironment';
 import type { ViewOptions } from './contract';
 import { GifFrameRecorder } from '../capture/gifRecorder';
 import { planReplayFrames, type ReplayFramePlan } from '../capture/replayTiming';
-import { base64Bytes, createCanvas2d, fillBackground } from './modelRender';
+import { createCanvas2d, fillBackground } from './modelRender';
 import {
   computeInteriorCameras,
   detectFrontAzimuth,
@@ -399,7 +400,7 @@ export const captureStructureGif = async (
     frameStructureShadows(surface.scene, handle.bounds, twilight);
     const clipPlane = prepareBuildClip(surface, handle.root, v);
     const bytes = renderStructureGifFrames(payload, surface, output, handle, v, plan, clipPlane);
-    return { mime: 'image/gif', data: base64Bytes(bytes) };
+    return { mime: 'image/gif', data: encodeBase64Bytes(bytes) };
   } finally {
     disposeBackdrop?.();
     surface.scene.remove(handle.root);

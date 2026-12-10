@@ -7,6 +7,7 @@ import {
 import { readSdkLibraryFile } from '../library';
 import { emitGodotHookSchemas } from './hookSchemas';
 import {
+  buildGodotOffhandIkConsts,
   buildGodotRuntimeTuningConsts,
   buildGodotSkyDefines,
   buildGodotTerrainArrDefines,
@@ -76,7 +77,12 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     'ashfox_runtime.gd',
   );
   const hookSuffix = hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '';
-  const actorRaw = readSdkLibraryFile('godot', major, 'ashfox_actor.gd');
+  const actorRaw = injectRequiredMarker(
+    readSdkLibraryFile('godot', major, 'ashfox_actor.gd'),
+    '# @ashfox:offhand-ik',
+    buildGodotOffhandIkConsts(),
+    'ashfox_actor.gd',
+  );
   return Object.freeze([
     Object.freeze({
       target: 'godot',
