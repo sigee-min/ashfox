@@ -21,6 +21,7 @@ const POOL_SUBJECT_TESTS = new Set([
   'build.test.ts',
   'perfcaching.test.ts',
   'worldparallel.test.ts',
+  'worldparallel2.test.ts',
 ]);
 const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file));
 
