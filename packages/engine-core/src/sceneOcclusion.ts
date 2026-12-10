@@ -73,10 +73,10 @@ const contains = (outer: AxisBox, inner: AxisBox): boolean =>
   outer.max[1] >= inner.max[1] - EPSILON &&
   outer.max[2] >= inner.max[2] - EPSILON;
 
+/** Strict total order for occlusion eligibility: larger volume first, then lower ID. */
 const canOcclude = (outer: OcclusionEntry, inner: OcclusionEntry): boolean =>
-  outer.id !== inner.id &&
-  !(outer.volume < inner.volume - EPSILON) &&
-  !(Math.abs(outer.volume - inner.volume) <= EPSILON && outer.id >= inner.id);
+  outer.volume > inner.volume ||
+  (outer.volume === inner.volume && compareText(outer.id, inner.id) < 0);
 
 /** Total ranking order: smaller volume first, then stable ID order. */
 const ranksBefore = (left: OcclusionEntry, right: OcclusionEntry): boolean =>

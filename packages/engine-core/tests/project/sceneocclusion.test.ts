@@ -162,7 +162,7 @@ const expected = [
   { innerId: 'a_middle', outerId: 'z_outer' },
   { innerId: 'b_middle', outerId: 'a_middle' },
   { innerId: 'epsilon_inner', outerId: 'epsilon_outer' },
-  { innerId: 'near_volume_b', outerId: 'near_volume_a' },
+  { innerId: 'near_volume_a', outerId: 'near_volume_b' },
   { innerId: 'touching', outerId: 'a_middle' },
   { innerId: 'transparent_inner', outerId: 'z_outer' },
   { innerId: 'transparent_outer', outerId: 'a_middle' },
@@ -271,9 +271,8 @@ const pairwise = (cubes: readonly AxisCubeNode[]) => {
             candidate.node.parentId === inner.node.parentId &&
             candidate.node.id !== inner.node.id &&
             candidate.node.faces.up.textureId === 'solid' &&
-            candidate.volume >= inner.volume - EPSILON &&
-            (Math.abs(candidate.volume - inner.volume) > EPSILON ||
-              candidate.node.id < inner.node.id) &&
+            (candidate.volume > inner.volume ||
+              (candidate.volume === inner.volume && byId(candidate.node.id, inner.node.id) < 0)) &&
             candidate.min.every((low, axis) => low <= inner.min[axis]! + EPSILON) &&
             candidate.max.every((high, axis) => high >= inner.max[axis]! - EPSILON),
         )
@@ -384,6 +383,102 @@ const clusteredReference = pairwise(clustered);
 assert.ok(clusteredReference.length > 200);
 assert.deepEqual(findFullyOccludedCubes(documentOf(clustered)), clusteredReference);
 assert.deepEqual(findFullyOccludedCubes(documentOf([...clustered].reverse())), clusteredReference);
+
+const assertAcyclic = (edges: readonly { innerId: string; outerId: string }[]): void => {
+  const next = new Map(edges.map(({ innerId, outerId }) => [innerId, outerId]));
+  for (const start of next.keys()) {
+    const seen = new Set<string>();
+    let current: string | undefined = start;
+    while (current !== undefined) {
+      assert.equal(seen.has(current), false, `occlusion cycle detected at ${current}`);
+      seen.add(current);
+      current = next.get(current);
+    }
+  }
+};
+
+const permutations3 = <T>(items: readonly [T, T, T]): readonly (readonly T[])[] => [
+  [items[0], items[1], items[2]],
+  [items[0], items[2], items[1]],
+  [items[1], items[0], items[2]],
+  [items[1], items[2], items[0]],
+  [items[2], items[0], items[1]],
+  [items[2], items[1], items[0]],
+];
+
+const assertClusterContract = (
+  cubes: readonly [AxisCubeNode, AxisCubeNode, AxisCubeNode],
+  expectedEdges: readonly { innerId: string; outerId: string }[],
+  survivorId: string,
+): void => {
+  assertAcyclic(expectedEdges);
+  for (const order of permutations3(cubes)) {
+    const actual = findFullyOccludedCubes(documentOf(order));
+    assert.deepEqual(actual, expectedEdges);
+    assert.equal(
+      actual.some((edge) => edge.innerId === survivorId),
+      false,
+      `expected ${survivorId} to survive unflagged`,
+    );
+  }
+};
+
+assertAcyclic(reference);
+assertAcyclic(clusteredReference);
+
+// 3-cube stepped-epsilon (0, 0.75e, 1.5e) cluster stays acyclic and preserves the largest cube.
+assertClusterContract(
+  [
+    cube('a', [0, 0, 0], [1, 1, 1]),
+    cube('b', [-0.375 * EPSILON, 0, 0], [1 + 0.375 * EPSILON, 1, 1]),
+    cube('c', [-0.75 * EPSILON, 0, 0], [1 + 0.75 * EPSILON, 1, 1]),
+  ],
+  [
+    { innerId: 'a', outerId: 'b' },
+    { innerId: 'b', outerId: 'c' },
+  ],
+  'c',
+);
+
+// Exact-coincident cluster retains its lowest-ID opaque representative across all permutations.
+assertClusterContract(
+  [
+    cube('z', [0, 0, 0], [2, 2, 2]),
+    cube('a', [0, 0, 0], [2, 2, 2]),
+    cube('m', [0, 0, 0], [2, 2, 2]),
+  ],
+  [
+    { innerId: 'm', outerId: 'a' },
+    { innerId: 'z', outerId: 'a' },
+  ],
+  'a',
+);
+
+// Nested and distinct-volume clusters remain acyclic and permutation-invariant.
+assertClusterContract(
+  [
+    cube('inner', [2, 2, 2], [3, 3, 3]),
+    cube('mid', [1, 1, 1], [4, 4, 4]),
+    cube('outer', [0, 0, 0], [5, 5, 5]),
+  ],
+  [
+    { innerId: 'inner', outerId: 'mid' },
+    { innerId: 'mid', outerId: 'outer' },
+  ],
+  'outer',
+);
+assertClusterContract(
+  [
+    cube('small', [0, 0, 0], [1, 1, 1]),
+    cube('medium', [0, 0, 0], [1.5, 1, 1]),
+    cube('large', [0, 0, 0], [2, 1, 1]),
+  ],
+  [
+    { innerId: 'medium', outerId: 'large' },
+    { innerId: 'small', outerId: 'medium' },
+  ],
+  'large',
+);
 
 // A transparent lowest-ID cube never wins, and no equal-volume cube may occlude a lower ID.
 assert.deepEqual(
