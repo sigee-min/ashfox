@@ -397,7 +397,7 @@ const resolveWorldEdge = (
 
 /**
  * Binds a design look preset (`preset = alias.Design`) to its import, which then leaves the
- * structure imports; a world without a `look` block gets the default std preset.
+ * entry imports; a world without a `look` block gets the default std preset.
  */
 const bindWorldLook = (
   draft: WorldDraft,
@@ -431,7 +431,11 @@ export const worldSourceImports = (unit: WorldSourceUnit): readonly { readonly p
   { path: WORLD_LOOK_STD_MODULE },
 ];
 
-/** Parses and validates a native `ashfox 1` `world <id> { ... }` source into an immutable `WorldSourceUnit`. */
+/**
+ * Parses and validates a native `ashfox 1` `world <id> { ... }` source into an immutable `WorldSourceUnit`.
+ * Worlds importing resident models must use their canonical workspace-relative file path so
+ * imports resolve against the workspace asset buckets, not the host filesystem.
+ */
 export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSourceUnit => {
   const top = parseTopWorldDecl(source, file);
   const draft = createEmptyDraft(file);
