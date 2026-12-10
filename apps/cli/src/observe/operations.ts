@@ -15,16 +15,19 @@ import {
   formatDidYouMean,
   rasterizeTexture,
   renderWorldTopMapPng,
-  resolveWorldCameraFraming,
+  selectVisibleSettlementStructures,
   spriteInspectSheetPng,
   type CanonicalTextureRaster,
-  type DeclaredPreviewSpec,
+  type WorldGltfBundle,
+  type WorldProduct,
 } from '@ashfox/engine-core';
 import { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/contract';
 import { ChromeRenderer } from './chrome';
 import type { Media, Prepared } from './contract';
 import { assertWorldWeatherOptions } from './weather';
 import { startWorldAssetServer } from './worldServer';
+import { buildPreviewView, resolveWorldViewCamera, WORLD_DIRECTIONAL_AZIMUTH } from './worldView';
+import { traceRender } from './trace';
 
 const MEDIA_LIMIT_MIB = 32;
 
@@ -219,12 +222,6 @@ const assertNonModelViewDefaults = (v: ViewOptions, allowVfx: boolean): void => 
 };
 
 const STRUCTURE_ONLY_SHEETS = new Set(['exterior', 'cutaway', 'interior']);
-const WORLD_DIRECTIONAL_AZIMUTH: Partial<Record<ViewOptions['camera'], number>> = {
-  front: 0,
-  right: 90,
-  back: 180,
-  left: 270,
-};
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
 const SPRITE_STAGES = new Set<ViewOptions['stage']>(['final', 'silhouette', 'shade', 'grain']);
 const WORLD_STAGES = new Set<ViewOptions['stage']>(['dawn', 'noon', 'golden_hour', 'night']);
@@ -319,12 +316,6 @@ const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): voi
     throw new BuildFailure('observe.option', 'variant requires a sound source', 2);
 };
 
-const buildPreviewView = (spec?: DeclaredPreviewSpec): ViewOptions => {
-  if (!spec) return DEFAULT_VIEW;
-  const { name: _name, kind: _kind, ...fields } = spec;
-  return { ...DEFAULT_VIEW, ...fields };
-};
-
 /** Synchronous 2D top-down world diagnostic map capture. */
 export const renderWorldTopMedia = (
   world: Parameters<typeof renderWorldTopMapPng>[0],
@@ -367,8 +358,11 @@ const captureChromeMedia = async (
   signal.addEventListener('abort', abort, { once: true });
   try {
     if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+    traceRender('browser start');
     await renderer.start();
+    traceRender('browser ready');
     await renderer.evaluate('AshfoxObserver.load(' + encodeTransportJson(loadPayload) + ')');
+    traceRender('payload loaded');
     const reply = await renderer.evaluate(
       'AshfoxObserver.capture(' + JSON.stringify(v) + ',' + gif + ')',
     );
@@ -379,25 +373,32 @@ const captureChromeMedia = async (
   }
 };
 
+interface WorldObserveSource {
+  readonly world: WorldProduct;
+  readonly bundle?: WorldGltfBundle;
+  readonly sourcePath: string;
+}
+
 const renderWorldWebglMedia = async (
-  world: Parameters<typeof renderWorldTopMapPng>[0],
-  sourcePath: string,
+  { world, bundle, sourcePath }: WorldObserveSource,
   sourceFiles: Prepared['files'],
   v: ViewOptions,
   renderer: ChromeRenderer,
   signal: AbortSignal,
 ): Promise<Media> => {
-  const presetAzimuth = WORLD_DIRECTIONAL_AZIMUTH[v.camera];
-  const { camPos, lookAt } =
-    v.position && v.target
-      ? { camPos: v.position, lookAt: v.target }
-      : resolveWorldCameraFraming(world, {
-          azimuth: v.azimuth ?? presetAzimuth,
-          elevation: v.elevation ?? (presetAzimuth !== undefined ? 14 : undefined),
-          zoom: v.zoom,
-          transparent: v.background === 'transparent',
-        });
-  const server = await startWorldAssetServer(world, sourcePath, sourceFiles);
+  if (!bundle) {
+    throw new BuildFailure('observe.world', 'World view bundle was not prepared', 3);
+  }
+  const view = resolveWorldViewCamera(world, v);
+  const { camPos, lookAt } = view;
+  const server = await startWorldAssetServer(
+    world,
+    bundle,
+    sourcePath,
+    sourceFiles,
+    selectVisibleSettlementStructures(world, view),
+  );
+  traceRender('world asset server up');
   try {
     return await captureChromeMedia(
       renderer,
@@ -422,7 +423,7 @@ const renderWorldWebglMedia = async (
 };
 
 const renderWorldObserveMedia = (
-  product: Extract<NonNullable<Prepared['product']>, { kind: 'world' }>,
+  product: WorldObserveSource,
   sourceFiles: Prepared['files'],
   v: ViewOptions,
   renderer: ChromeRenderer,
@@ -430,7 +431,7 @@ const renderWorldObserveMedia = (
 ): Promise<Media> | Media =>
   v.camera === 'top'
     ? { mime: 'image/png', bytes: renderWorldTopMedia(product.world, v) }
-    : renderWorldWebglMedia(product.world, product.sourcePath, sourceFiles, v, renderer, signal);
+    : renderWorldWebglMedia(product, sourceFiles, v, renderer, signal);
 
 export const renderMedia = async (
   asset: Prepared,
@@ -475,6 +476,8 @@ export const renderMedia = async (
       bytes: encodeRgbaBufferPng(sheet.rgba, sheet.width, sheet.height),
     };
   }
+  if (asset.worldView)
+    return renderWorldObserveMedia(asset.worldView, asset.files, v, renderer, signal);
   if (asset.product?.kind === 'world')
     return renderWorldObserveMedia(asset.product, asset.files, v, renderer, signal);
   return captureChromeMedia(renderer, mediaPayload(asset, v), v, gif, signal);

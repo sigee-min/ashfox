@@ -128,6 +128,7 @@ const testWorldTextures = async (): Promise<void> => {
   await waitForMeshoptEncoder();
   const server = await startWorldAssetServer(
     prepared.product.world,
+    prepared.product.bundle,
     prepared.product.sourcePath,
     prepared.files,
   );
@@ -230,20 +231,42 @@ const testWorldTextures = async (): Promise<void> => {
   }
 };
 
-const measureFrame = (bytes: Buffer): { readonly meanLum: number; readonly neonPx: number } => {
+interface FrameMetrics {
+  readonly meanLum: number;
+  readonly neonPx: number;
+  /** Leaf-hue pixels inside STREET_TREE_CROP. */
+  readonly leafPx: number;
+}
+
+/**
+ * night_neon frame crop (x0, y0, x1, y1) around the canopy of metro_crossing's arterial
+ * `urban_street_tree` at (-5.5, 15.5): the only street tree the suite's views show unoccluded.
+ */
+const STREET_TREE_CROP = [350, 180, 470, 310] as const;
+/** Measured night_neon baseline: 5790 leaf px in STREET_TREE_CROP; the floor keeps 60% of it. */
+const MIN_STREET_TREE_LEAF_PX = 3500;
+
+const isLeafHue = (r: number, g: number, b: number): boolean =>
+  g >= 20 && g > r * 1.3 && g > b * 1.3;
+
+const measureFrame = (bytes: Buffer): FrameMetrics => {
   const image = decodePngBytesRgba(bytes);
   assert.ok(image, 'rendered PNG must decode to RGBA');
   const { rgba, width, height } = image;
+  const [x0, y0, x1, y1] = STREET_TREE_CROP;
   let lumSum = 0;
   let neonPx = 0;
+  let leafPx = 0;
   for (let i = 0; i < rgba.length; i += 4) {
     const [r, g, b] = [rgba[i]!, rgba[i + 1]!, rgba[i + 2]!];
     lumSum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
     const mx = Math.max(r, g, b);
     const mn = Math.min(r, g, b);
     if (mx >= 140 && mx - mn >= 65) neonPx += 1;
+    const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)];
+    if (x >= x0 && x < x1 && y >= y0 && y < y1 && isLeafHue(r, g, b)) leafPx += 1;
   }
-  return { meanLum: lumSum / (width * height), neonPx };
+  return { meanLum: lumSum / (width * height), neonPx, leafPx };
 };
 
 const testMetroCrossingCaptures = async (): Promise<void> => {
@@ -254,7 +277,7 @@ const testMetroCrossingCaptures = async (): Promise<void> => {
     { name: 'back_alley', width: 960, height: 600 },
     { name: 'night_neon', width: 960, height: 600 },
   ] as const;
-  const metrics = new Map<string, { readonly meanLum: number; readonly neonPx: number }>();
+  const metrics = new Map<string, FrameMetrics>();
   const runView = async (view: (typeof views)[number]) => {
     const result = await runAsync(['render', source, '--view', view.name], {
       timeoutMs: 180_000,
@@ -275,6 +298,10 @@ const testMetroCrossingCaptures = async (): Promise<void> => {
   assert.ok(
     night.neonPx > 120,
     `night_neon must contain saturated emissive neon/headlight pixels (got ${night.neonPx})`,
+  );
+  assert.ok(
+    night.leafPx >= MIN_STREET_TREE_LEAF_PX,
+    `night_neon street-tree crop must show the catalog urban_street_tree canopy (got ${night.leafPx} leaf px)`,
   );
 };
 

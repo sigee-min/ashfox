@@ -20,6 +20,7 @@ import {
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { compileShowcaseCoreCached } from '../support/showcasecache';
+import { VILLAGE_TREE_IMPORTS, testWorldTrees } from '../support/world';
 
 const validator = require('gltf-validator') as {
   validateBytes: (data: Uint8Array) => Promise<{
@@ -221,6 +222,7 @@ structure cozy_hall {
   const source = parseWorldSource(
     `ashfox 1
 world shell_probe {
+${VILLAGE_TREE_IMPORTS}
   import "./cozy_hall.ashfox" as cozy_hall;
   terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 17; }
   region valley { landform = continent; at = (0, 0); radius = 62; elevation = 40; climate = temperate; }
@@ -232,6 +234,7 @@ world shell_probe {
     file,
   );
   const world = compileWorld(source, {
+    trees: testWorldTrees(source),
     structures: new Map([['cozy_hall', { id: base.id, size: base.grid.size, grid: base.grid }]]),
     file,
   });
@@ -316,6 +319,7 @@ const testInfillCatalogKeyAndBasements = (): void => {
   const unit = parseWorldSource(
     `ashfox 1
 world alias_hamlet {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/thatch_cottage.ashfox" as cottage_alias;
   terrain { size = 128u; chunk_size = 64u; seed = 5; hydrology { rivers = 0; lakes = false; } }
   region vale { landform = continent; at = (0, 0); radius = 120; elevation = 12; climate = temperate; blend = 10; }
@@ -324,6 +328,7 @@ world alias_hamlet {
     'alias_hamlet.ashfox',
   );
   const { settlements, structures } = compileWorld(unit, {
+    trees: testWorldTrees(unit),
     structures: new Map([['cottage_alias', ref]]),
     file: 'alias_hamlet.ashfox',
   });

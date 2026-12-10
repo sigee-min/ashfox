@@ -48,7 +48,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldWindowLod';
 import { parseWorldSource } from '../../src/project/world';
 import { ATMOSPHERE_DEFAULTS } from '../../src/project/world/parseBlocks';
-import { compileTestWorld } from '../support/world';
+import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { parseGlb } from './blockglb';
 
 const STRUCT_DIR = path.resolve(__dirname, '../../../../showcase/assets/structures');
@@ -161,6 +161,7 @@ const run = async (): Promise<void> => {
   // End-to-end modern_urban chunk GLB emits multi-tone window materials and validates cleanly.
   const urbanWorldSrc = `ashfox 1
 world modern_skyline_probe {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/modern_transit_hub.ashfox" as modern_transit_hub;
   import "../structures/modern_office_tower.ashfox" as modern_office_tower;
   import "../structures/modern_midrise_mixed.ashfox" as modern_midrise_mixed;

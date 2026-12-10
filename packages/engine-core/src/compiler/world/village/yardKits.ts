@@ -119,7 +119,8 @@ const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): void
 };
 
 const MEDIUM_ITEMS = 3;
-const YARD_TREES = ['apple_tree', 'pear_tree', 'birch_tree', 'oak_tree'] as const;
+/** Catalog species a fenced yard grows: fruit trees, or a slender birch where it shades. */
+const YARD_TREES = ['orchard_tree', 'orchard_tree', 'silver_birch'] as const;
 
 const dressYard = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit, lit: boolean): void => {
   const p = yard.entry.placement;

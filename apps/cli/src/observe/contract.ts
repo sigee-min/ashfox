@@ -6,6 +6,8 @@ import type {
   DirectoryFile,
   SpriteProfile,
   SpriteProduct,
+  WorldGltfBundle,
+  WorldProduct,
   evaluateSpriteQuality,
 } from '@ashfox/engine-core';
 import type { ModelEquipmentInput } from '@ashfox/render-core';
@@ -20,6 +22,11 @@ export interface PrepareOptions {
   readonly spriteAudit?: boolean;
   readonly previewView?: string;
 }
+export interface WorldViewPrepared {
+  readonly world: WorldProduct;
+  readonly bundle?: WorldGltfBundle;
+  readonly sourcePath: string;
+}
 export interface Prepared {
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
   readonly revision: string;
@@ -30,6 +37,7 @@ export interface Prepared {
   }[];
   readonly files: readonly DirectoryFile[];
   readonly product?: DirectoryProduct;
+  readonly worldView?: WorldViewPrepared;
   readonly project?: AssetProject;
   readonly document?: ProjectDocument;
   readonly equipment?: Readonly<Record<string, ModelEquipmentInput>>;

@@ -40,9 +40,9 @@ assert.equal(leafMat.normalTexture, undefined);
 
 // 3. Terrain-fused Z^3 voxel block trees & cutout leaf blocks across LOD0 / LOD1 / LOD2.
 const speciesAssets = [
-  'oak_tree',
-  'pine_tree',
-  'birch_tree',
+  'english_oak',
+  'scots_pine',
+  'silver_birch',
   'savanna_cypress',
   'berry_shrub',
   'village_hedge',

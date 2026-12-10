@@ -255,6 +255,7 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
     },
     buildings,
     ...(village ? { village } : {}),
+    span: stmt.span,
   };
 };
 

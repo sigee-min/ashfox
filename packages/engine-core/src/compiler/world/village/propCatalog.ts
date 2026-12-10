@@ -93,7 +93,6 @@ export const WORLD_PROP_CATALOG = {
   modern_bollard: spec('bollard', 0.2, 0.2, { ...LIT, ...MODERN }),
   traffic_signal: spec('traffic_signal', 0.4, 0.85, { ...MODERN, solidM: 4.0 }),
   bus_shelter: spec('bus_shelter', 1.45, 0.65, { ...MODERN, solidM: 2.5 }),
-  street_tree_grate: spec('street_tree_grate', 0.7, 0.7, { ...MODERN, solidM: 3.0 }),
   vending_machine: spec('vending_machine', 0.55, 0.4, { ...LIT, ...MODERN, solidM: 1.9 }),
   urban_trash_bin: spec('urban_trash_bin', 0.32, 0.32, { ...MODERN, solidM: 1.0 }),
   cafe_table_set: spec('cafe_table_set', 0.85, 0.85, { ...MODERN, solidM: 2.2 }),

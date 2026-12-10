@@ -9,7 +9,7 @@ import { generateRuntimeSdk, parseWorldSource, type SdkManifestInput } from '../
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { prepareAshfoxTemplate } from '../../../../library/sdk/three/v185/glbPrepare';
-import { compileTestWorld } from '../support/world';
+import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -43,6 +43,7 @@ const readGlbJson = (bytes: Uint8Array): GltfJsonDoc => {
 // 1. High-dressing village + forest world: chunk scatter coalesces to <=3 prims/tier & flora is LOD0-only
 const VILLAGE_SRC = `ashfox 1
 world perf_village {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/tavern.ashfox" as tavern;
   import "../structures/timber_house.ashfox" as timber_house;
@@ -59,7 +60,7 @@ world perf_village {
       timber_house;
     }
   }
-  scatter pines { asset = pine_tree; biome = any; density = 0.7; min_spacing = 5; avoid = [settlements, water]; }
+  scatter pines { asset = scots_pine; biome = any; density = 0.7; min_spacing = 5; avoid = [settlements, water]; }
 }`;
 
 const unit = parseWorldSource(VILLAGE_SRC, 'perf_village.ashfox');

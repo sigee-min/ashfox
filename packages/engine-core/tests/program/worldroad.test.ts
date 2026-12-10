@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { compileTestWorld, testWorldStructures } from '../support/world';
+import { compileTestWorld, testWorldStructures, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { createRoadProfile, resolveRoadProfileKind } from '../../src/compiler/world/roadGrade';
 import { applyTerrainErosion } from '../../src/compiler/world/erosion';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
@@ -20,6 +20,7 @@ const testSplineRoadsAndThreeBandGrading = (): void => {
   const unit = parseWorldSource(
     `ashfox 1
 world spline_probe {
+${VILLAGE_TREE_IMPORTS}
   import "./keep.ashfox" as keep;
   import "./tower.ashfox" as tower;
   terrain { size = 128u; chunk_size = 64u; seed = 14; hydrology { rivers = 0; lakes = false; } }
@@ -294,7 +295,7 @@ world texel_probe {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   terrain { size = 64u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }
   region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 16; climate = temperate; blend = 0; }
-  scatter pines { asset = pine_tree; biome = any; density = 0.5; min_spacing = 6; avoid = [water]; }
+  scatter pines { asset = scots_pine; biome = any; density = 0.5; min_spacing = 6; avoid = [water]; }
 }`,
     'texel_probe.ashfox',
   );

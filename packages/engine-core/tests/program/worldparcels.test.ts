@@ -9,7 +9,7 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
 import { WALLED_CITY_WORLD } from '../support/towns';
-import { compileTestWorld } from '../support/world';
+import { VILLAGE_TREE_IMPORTS, compileTestWorld, testWorldTrees } from '../support/world';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -123,6 +123,7 @@ const runChecks = async () => {
 // 2. Genre-agnostic sci-fi / modern metropolis palette compiles cleanly with real Structure assets.
 const SCIFI_METROPOLIS = `ashfox 1
 world metro_sector {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/tower_block.ashfox" as tower_block;
   terrain { size = 256u; chunk_size = 64u; seed = 42; sea_level = 0; ocean_floor = -16; hydrology { rivers = 1; lakes = false; } }
   region plateau { landform = continent; at = (0, 0); radius = 110; elevation = 48; climate = arid; blend = 16; ruggedness = 0.35; }
@@ -157,7 +158,9 @@ structure tower_block {
   {},
   (_o, spec) => spec,
 );
-const metroProd = compileWorld(parseWorldSource(SCIFI_METROPOLIS, 'metro.ashfox'), {
+const metroUnit = parseWorldSource(SCIFI_METROPOLIS, 'metro.ashfox');
+const metroProd = compileWorld(metroUnit, {
+  trees: testWorldTrees(metroUnit),
   structures: new Map([
     [
       'tower_block',
@@ -238,6 +241,7 @@ for (let t = 0; t < parcelMesh.terrain.indices.length; t += 3) {
 // 5. Gatehouses from mid-edge road approaches intersect actual perimeter segments cleanly.
 const MID_EDGE_WORLD = `ashfox 1
 world gate_ray_test {
+${VILLAGE_TREE_IMPORTS}
   terrain { size = 256u; chunk_size = 64u; seed = 7; sea_level = 0; ocean_floor = -16; hydrology { rivers = 0; lakes = false; } }
   region ground { landform = continent; at = (0, 0); radius = 110; elevation = 24; climate = temperate; blend = 12; ruggedness = 0.2; }
   settlement bastion { at = (0, 0); radius = 44; safe_zone = 48; tier = walled_city; fortified = true; plan = plaza_ring; center = fountain; }

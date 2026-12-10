@@ -246,9 +246,9 @@ world canopy_sway_probe {
   import "../structures/trees/savanna_cypress.ashfox" as savanna_cypress;
   terrain { size = 64u; chunk_size = 64u; seed = 17; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
-  scatter oaks { asset = oak_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
-  scatter pines { asset = pine_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
-  scatter birches { asset = birch_tree; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter oaks { asset = english_oak; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter pines { asset = scots_pine; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter birches { asset = silver_birch; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
   scatter palms { asset = savanna_cypress; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
   scatter shrubs { asset = berry_shrub; biome = any; density = 0.25; min_spacing = 6; avoid = []; }
 }`;

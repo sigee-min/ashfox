@@ -21,12 +21,11 @@ import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/w
 import { buildWorldPropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';
 import { parseWorldSource } from '../../src/project/world';
 import { TOWN_SRC } from '../support/towns';
-import { compileTestWorld } from '../support/world';
+import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 
 const MODERN_PHASE2_PROPS = [
   'traffic_signal',
   'bus_shelter',
-  'street_tree_grate',
   'vending_machine',
   'urban_trash_bin',
   'cafe_table_set',
@@ -75,6 +74,7 @@ const TRAVEL_LANE_CODES: ReadonlySet<number> = new Set([
 
 const MODERN_CITY_SRC = `ashfox 1
 world urban_phase2_probe {
+${VILLAGE_TREE_IMPORTS}
   import "../structures/timber_house.ashfox" as timber_house;
   terrain { size = 384u; chunk_size = 96u; sea_level = 0; seed = 88; hydrology { rivers = 1; lakes = false; } }
   region plain { landform = continent; at = (0, 0); radius = 180; elevation = 48; climate = temperate; blend = 28; }
@@ -159,7 +159,7 @@ const validateGlbsClean = async (bundle: Bundle, label: string): Promise<void> =
 };
 
 const run = async (): Promise<void> => {
-  // 1. All 13 catalog entries, metadata, voxel grids, footprint bounds, and emissive accents.
+  // 1. All 12 catalog entries, metadata, voxel grids, footprint bounds, and emissive accents.
   for (const asset of MODERN_PHASE2_PROPS) {
     assert.ok(isWorldPropAsset(asset), `${asset} registered in WORLD_PROP_CATALOG`);
     const spec = WORLD_PROP_CATALOG[asset];
@@ -206,17 +206,17 @@ const run = async (): Promise<void> => {
     assert.equal(propSpecOf(asset).hangs, true, `${asset} has hangs=true`);
   }
 
-  // 2. All 13 props compile into multi-chunk GLBs with 0 glTF errors and 0 warnings (K >= 2 chunks, 0/90/180/270 deg).
+  // 2. All 12 props compile into multi-chunk GLBs with 0 glTF errors and 0 warnings (K >= 2 chunks, 0/90/180/270 deg).
   const poiProd = compileTestWorld(
     parseWorldSource(ALL_PROPS_POI_SRC, 'urban_prop_kit_probe.ashfox'),
   );
   const poiBundle = buildWorldGltfBundle(poiProd);
-  assert.ok(poiBundle.chunks.length >= 4, 'multi-chunk K >= 4 export for all 13 props');
+  assert.ok(poiBundle.chunks.length >= 4, 'multi-chunk K >= 4 export for all 12 props');
   const scatterChunks = poiBundle.chunks.filter((c) =>
     Buffer.from(c.glbBytes).includes('_lod0_scatter'),
   );
   assert.ok(scatterChunks.length >= 2, 'scatter meshes emitted across multiple chunks');
-  await validateGlbsClean(poiBundle, 'all-13-props');
+  await validateGlbsClean(poiBundle, 'all-12-props');
 
   // 3. dressModernUrban populates avenues, alleys, frontages, and plazas deterministically.
   const src = parseWorldSource(MODERN_CITY_SRC, 'urban_phase2_probe.ashfox');
@@ -234,7 +234,7 @@ const run = async (): Promise<void> => {
   for (const expected of [
     'traffic_signal',
     'modern_streetlight',
-    'street_tree_grate',
+    'urban_street_tree',
     'modern_bollard',
     'bus_shelter',
     'urban_trash_bin',

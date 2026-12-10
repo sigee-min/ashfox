@@ -42,14 +42,23 @@ const TESTS_PREFIX = path.join(__dirname, 'tests') + path.sep;
 // fan-out. Files whose subject is the parallel asset-build pool (build, perfcaching,
 // worldparallel) set ASHFOX_JOBS to os.availableParallelism() themselves.
 
+/** Headless WebGL capture units: they need Chrome and run only in the `capture` profile. */
+const CAPTURE_TESTS = new Set(['capture.test.ts', 'treecapture.test.ts', 'forestcapture.test.ts']);
+const isCapture = (file) => CAPTURE_TESTS.has(path.basename(file));
+
 const profiles = {
-  default: (file) => path.basename(file) !== 'capture.test.ts',
-  core: (file) =>
-    path.basename(file) !== 'capture.test.ts' && path.basename(file) !== 'perfcaching.test.ts',
+  default: (file) => !isCapture(file),
+  core: (file) => !isCapture(file) && path.basename(file) !== 'perfcaching.test.ts',
   perf: (file) => path.basename(file) === 'perfcaching.test.ts',
   packs: (file) => ['packs.test.ts', 'packaudio.test.ts'].includes(path.basename(file)),
-  capture: (file) => path.basename(file) === 'capture.test.ts',
+  capture: isCapture,
 };
+
+/*
+ * Capture units run one at a time: each `ashfox render` already fans world chunk export out
+ * across every core, so parallel capture units oversubscribe the runner and starve each render.
+ */
+const PROFILE_JOBS = { capture: 1 };
 
 const parseArgs = (argv) => {
   let profile = 'default';
@@ -69,7 +78,7 @@ const parseArgs = (argv) => {
     }
   }
   const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 2;
-  const jobCount = jobs ? Number(jobs) : Math.max(2, Math.min(4, cpus));
+  const jobCount = jobs ? Number(jobs) : (PROFILE_JOBS[profile] ?? Math.max(2, Math.min(4, cpus)));
   if (!Number.isInteger(jobCount) || jobCount < 1) throw new Error(`Invalid --jobs value: ${jobs}`);
   return { profile, shard: shard ? parseShardSpec(shard) : undefined, jobs: jobCount };
 };

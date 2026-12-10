@@ -96,6 +96,8 @@ export interface GameplayAnchor {
 
 export interface PlannedVillage {
   readonly name: string;
+  /** The authored `settlement` block, where dressing failures point. */
+  readonly span: SourceSpan;
   readonly at: Xz;
   readonly radius: number;
   readonly safeZone: number;

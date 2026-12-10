@@ -161,8 +161,8 @@ assert.ok(wetColumns > 0 && edgeColumns > 0, 'probe world has water at chunk edg
 const species = (asset: string) => classifyPropAsset(asset).species;
 assert.equal(species('std/wild_bush'), 'shrub');
 assert.equal(species('std/beach_palm'), 'marker', 'trees resolve only via TreeSpeciesMeta');
-assert.equal(species('std/birch_tree'), 'tree');
-assert.equal(species('std/pine_tree'), 'tree');
+assert.equal(species('std/silver_birch'), 'tree');
+assert.equal(species('std/scots_pine'), 'tree');
 assert.equal(species('english_oak'), 'tree');
 assert.equal(species('wild_tree'), 'tree');
 assert.equal(species('std/granite_boulder'), 'rock');

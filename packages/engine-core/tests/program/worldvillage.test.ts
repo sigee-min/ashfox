@@ -14,7 +14,8 @@ import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQ
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { DEFAULT_ASHFOX_SETTINGS, validateSettingsLayer } from '../../src/settings';
 import { findWorldPath } from '../support/navpath';
-import { compileTestWorld } from '../support/world';
+import { testTreePackage } from '../support/trees';
+import { VILLAGE_TREE_IMPORTS, compileTestWorld, testWorldTrees } from '../support/world';
 
 const sha256 = (bytes: Uint8Array): string =>
   crypto.createHash('sha256').update(bytes).digest('hex');
@@ -44,6 +45,7 @@ const wrapWorld = (
   `ashfox 1
 world village_probe {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
+${VILLAGE_TREE_IMPORTS}
   ${imports}
   terrain { size = 192u; chunk_size = 64u; seed = 21; sea_level = 0; ocean_floor = -16; hydrology { ${hydro} } }
   region slope_hills { landform = continent; at = (0, 0); radius = 92; elevation = 48; climate = temperate; blend = 18; ruggedness = 0.55; }
@@ -215,7 +217,7 @@ for (const [plan, center] of [
     buildings { thatch_cottage as watch_hut; }
   }
   road trade_road { from = oakford; to = outpost; width = 5; max_slope = 0.35; surface = cobble; }
-  scatter pines { asset = pine_tree; biome = any; density = 0.5; min_spacing = 5; avoid = [settlements, roads, water]; }
+  scatter pines { asset = scots_pine; biome = any; density = 0.5; min_spacing = 5; avoid = [settlements, roads, water]; }
   `);
   const unit = parseWorldSource(src, `${plan}.ashfox`);
   const prod = compileTestWorld(unit, VILLAGE_SIZES);
@@ -305,26 +307,17 @@ const slopeUnit = parseWorldSource(
   ),
   'slope.ashfox',
 );
-const lowProd = compileWorld(slopeUnit, {
-  structures: new Map(
-    Object.entries(VILLAGE_SIZES).map(([k, size]) => [
-      k,
-      { id: k, size: [size[0], size[1], size[2]] },
-    ]),
-  ),
-  file: 'slope.ashfox',
-  settings: { world: { village: { dressing: 'low' } } },
-});
-const highProd = compileWorld(slopeUnit, {
-  structures: new Map(
-    Object.entries(VILLAGE_SIZES).map(([k, size]) => [
-      k,
-      { id: k, size: [size[0], size[1], size[2]] },
-    ]),
-  ),
-  file: 'slope.ashfox',
-  settings: { world: { village: { dressing: 'high' } } },
-});
+const compileSlope = (dressing: 'low' | 'high') =>
+  compileWorld(slopeUnit, {
+    trees: testWorldTrees(slopeUnit),
+    structures: new Map(
+      Object.entries(VILLAGE_SIZES).map(([k, size]) => [k, { id: k, size: [...size] }]),
+    ),
+    file: 'slope.ashfox',
+    settings: { world: { village: { dressing } } },
+  });
+const lowProd = compileSlope('low');
+const highProd = compileSlope('high');
 const lowVillage = lowProd.settlements[0]!.village!;
 const highVillage = highProd.settlements[0]!.village!;
 assert.equal(lowVillage.dressing, 'low');
@@ -438,6 +431,7 @@ for (const edge of curvedNav.edges) {
 assert.equal(findWorldPath(curvedNav, [0, 26], [0, 0]).found, true);
 
 // 6. Production directory/entry world compilers honor workspace config.settings and runtime settings override.
+const VILLAGE_TREES = testTreePackage();
 const dirConfig = JSON.stringify({
   format: 'ashfox-workspace',
   version: 2,
@@ -454,6 +448,7 @@ const dirConfig = JSON.stringify({
         modules: [],
       },
     },
+    VILLAGE_TREES.package,
   ],
   include: ['assets/**/*.ashfox'],
   ignore: [],
@@ -466,6 +461,7 @@ const dirFiles = [
     path: 'assets/worlds/village_dir.ashfox',
     source: `ashfox 1
 world village_dir {
+${VILLAGE_TREE_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 21; sea_level = 0; ocean_floor = -16; hydrology { rivers = 1; lakes = true; } }
   region slope_hills { landform = continent; at = (0, 0); radius = 60; elevation = 42; climate = temperate; blend = 12; ruggedness = 0.5; }
   settlement ridge_hamlet {
@@ -475,25 +471,26 @@ world village_dir {
   }
 }`,
   },
+  ...VILLAGE_TREES.files,
 ];
-const dirLow = compileDirectoryWorkspace(dirConfig, dirFiles);
-assert.equal(dirLow.ok, true);
+const dirLow = compileDirectoryWorkspace(dirConfig, dirFiles, VILLAGE_TREES.libs);
+assert.equal(dirLow.ok, true, JSON.stringify(dirLow.ok ? '' : dirLow.diagnostics));
 const dirLowProd = dirLow.products.find((p) => p.kind === 'world')!;
 assert.equal(dirLowProd.world.settlements[0]!.village!.dressing, 'low');
-const dirHigh = compileDirectoryWorkspace(dirConfig, dirFiles, undefined, {
+const dirHigh = compileDirectoryWorkspace(dirConfig, dirFiles, VILLAGE_TREES.libs, {
   world: { village: { dressing: 'high' } },
 });
-assert.equal(dirHigh.ok, true);
+assert.equal(dirHigh.ok, true, JSON.stringify(dirHigh.ok ? '' : dirHigh.diagnostics));
 const dirHighProd = dirHigh.products.find((p) => p.kind === 'world')!;
 assert.equal(dirHighProd.world.settlements[0]!.village!.dressing, 'high');
 assert.ok(
   dirHighProd.world.settlements[0]!.village!.props.length >
     dirLowProd.world.settlements[0]!.village!.props.length,
 );
-const prepHigh = prepareWorldWorkspaceEntry(dirConfig, dirFiles, undefined, {
+const prepHigh = prepareWorldWorkspaceEntry(dirConfig, dirFiles, VILLAGE_TREES.libs, {
   world: { village: { dressing: 'high' } },
 });
-assert.equal(prepHigh.ok, true);
+assert.equal(prepHigh.ok, true, JSON.stringify(prepHigh.ok ? '' : prepHigh));
 assert.equal(prepHigh.world.settlements[0]!.village!.dressing, 'high');
 
 console.log('worldvillage tests ok');

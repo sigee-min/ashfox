@@ -185,7 +185,7 @@ world frostspire_basin {
     scale = 1.2;
   }
   scatter oak_grove {
-    asset = oak_tree;
+    asset = english_oak;
     biome = [temperate_forest, temperate_grass];
     density = 0.16;
     min_spacing = 7;
@@ -230,7 +230,7 @@ world shattered_realms {
   bridge west_bridge { on = west_tradeway; at = (-133.7, 2.8); span = 16; width = 6; style = timber; }
   route sea_ferry { kind = ferry; from = port_haven; to = palm_atoll; width = 8; }
   scatter tropical_palms { asset = savanna_cypress; biome = [tropical_rainforest, beach_sand, savanna]; density = 0.12; min_spacing = 10; avoid = [settlements, roads, water, cliffs]; }
-  scatter temperate_oaks { asset = oak_tree; biome = [temperate_forest, temperate_grass]; density = 0.14; min_spacing = 9; avoid = [settlements, roads, water, cliffs]; }
+  scatter temperate_oaks { asset = english_oak; biome = [temperate_forest, temperate_grass]; density = 0.14; min_spacing = 9; avoid = [settlements, roads, water, cliffs]; }
 }`;
 
 const assertAoAndFeatureGates = (
@@ -387,7 +387,7 @@ world odd_extent {
     'wide_hills',
     `import "../structures/trees/scots_pine.ashfox" as scots_pine; terrain { size = 512u; chunk_size = 128u; streaming = true; seed = 19; }
   region hills { landform = alpine_valley; at = (0, 0); radius = 220; elevation = 84; climate = temperate; }
-  scatter pines { asset = pine_tree; biome = [temperate_forest, temperate_grass, alpine_rock]; density = 0.25; min_spacing = 12; avoid = [water, cliffs]; }`,
+  scatter pines { asset = scots_pine; biome = [temperate_forest, temperate_grass, alpine_rock]; density = 0.25; min_spacing = 12; avoid = [water, cliffs]; }`,
   );
   assert.ok(wideProd.scatters.length >= 20, 'wide world should place scatter props');
   for (const inst of wideProd.scatters) {
@@ -426,7 +426,7 @@ world odd_extent {
     quickWorld(
       'flat_bounds',
       `import "../structures/trees/english_oak.ashfox" as english_oak; terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
-  region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 10; climate = temperate; blend = 0; } scatter oaks { asset = oak_tree; biome = any; density = 0.4; min_spacing = 8; avoid = [water]; }`,
+  region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 10; climate = temperate; blend = 0; } scatter oaks { asset = english_oak; biome = any; density = 0.4; min_spacing = 8; avoid = [water]; }`,
     ),
   ).chunks[0]!.meta;
   assert.ok(flatMeta.scatterCount >= 1);

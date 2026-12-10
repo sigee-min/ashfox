@@ -39,16 +39,13 @@ export const planTreeStamp = (
   bx: number,
   bz: number,
 ): TreeStampPlan | null => {
-  const ref = resolveTreeAsset(asset);
-  const variants = ref ? product.trees?.[ref.speciesId] : undefined;
-  if (!ref || !variants || variants.length === 0) return null;
-  const h = worldBlockHash(bx, 0, bz, product.source.terrain.seed + speciesSalt(ref.speciesId));
-  const index =
-    ref.design === null ? h % variants.length : variants.findIndex((v) => v.design === ref.design);
-  if (index < 0) return null;
+  const speciesId = resolveTreeAsset(asset);
+  const variants = speciesId ? product.trees?.[speciesId] : undefined;
+  if (!speciesId || !variants || variants.length === 0) return null;
+  const h = worldBlockHash(bx, 0, bz, product.source.terrain.seed + speciesSalt(speciesId));
   return {
-    speciesId: ref.speciesId,
-    variant: variants[index]!,
+    speciesId,
+    variant: variants[h % variants.length]!,
     rotSteps: ((h >>> 10) & 3) as 0 | 1 | 2 | 3,
     mirrorX: ((h >>> 12) & 1) === 1,
     yEmbed: ((h >>> 13) & 3) === 0 ? -1 : 0,

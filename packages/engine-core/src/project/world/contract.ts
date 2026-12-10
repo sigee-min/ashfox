@@ -267,6 +267,7 @@ export interface WorldSettlementSpec {
   readonly flatten: WorldFlattenSpec;
   readonly buildings: readonly WorldVillageBuildingSpec[];
   readonly village?: WorldVillageSpec;
+  readonly span: SourceSpan;
 }
 
 export type WorldWaypointRef =

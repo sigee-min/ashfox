@@ -8,6 +8,7 @@ import {
   TREE_PALETTE_ASSET,
   TREE_SPECIES_IDS,
   TREE_SPECIES_META,
+  classifyTreeAsset,
   pickTreePaletteSpecies,
   resolveTreeAsset,
   treeCrownRadiusM,
@@ -21,32 +22,28 @@ import { loadStdLibsCached } from '../support/showcasecache';
 import { loadTestTreeCatalog } from '../support/trees';
 import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
 
-// 1. TreeSpeciesMeta asset registry: species ids and village aliases resolve, nothing else does.
+// 1. TreeSpeciesMeta asset registry: species ids resolve; the retired village aliases do not.
 for (const id of TREE_SPECIES_IDS) {
   const meta = TREE_SPECIES_META[id];
-  assert.deepEqual(resolveTreeAsset(id), { speciesId: id, design: null }, `${id} resolves`);
-  assert.deepEqual(resolveTreeAsset(`std/${id}`), { speciesId: id, design: null }, 'pkg prefix');
+  assert.equal(resolveTreeAsset(id), id, `${id} resolves`);
+  assert.equal(resolveTreeAsset(`std/${id}`), id, 'pkg prefix');
   assert.equal(treeCrownRadiusM(id), meta.maxSpreadM / 2, `${id} crown radius = spread / 2`);
   assert.equal(scatterPropRadius(id), meta.maxSpreadM / 2, `${id} scatter clearance from meta`);
-  for (const [alias, design] of Object.entries(meta.assetAliases)) {
-    assert.deepEqual(resolveTreeAsset(alias), { speciesId: id, design });
-    if (design !== null) assert.ok(meta.variants.includes(design), `${alias} pins a real design`);
-  }
 }
-const ALIASES = TREE_SPECIES_IDS.flatMap((id) => Object.keys(TREE_SPECIES_META[id].assetAliases));
-assert.deepEqual(
-  [...ALIASES].sort(),
-  [
-    'apple_tree',
-    'birch_tree',
-    'grand_linden_tree',
-    'grand_oak_tree',
-    'oak_tree',
-    'pear_tree',
-    'pine_tree',
-  ],
-  'exactly the village/settlement asset aliases stay mapped',
-);
+const RETIRED_ALIASES = [
+  'apple_tree',
+  'birch_tree',
+  'grand_linden_tree',
+  'grand_oak_tree',
+  'oak_tree',
+  'pear_tree',
+  'pine_tree',
+];
+for (const alias of RETIRED_ALIASES) {
+  assert.equal(resolveTreeAsset(alias), null, `retired village alias ${alias} is not a species`);
+  assert.deepEqual(classifyTreeAsset(alias), { kind: 'unknown_tree', id: alias });
+  assert.ok(!isBlockStampedAsset(alias), `retired village alias ${alias} stamps nothing`);
+}
 for (const retired of ['palm_tree', 'dead_tree', 'spruce_tree', 'maple_tree', 'unknown_species']) {
   assert.equal(resolveTreeAsset(retired), null, `${retired} is not a catalog tree`);
 }
@@ -147,9 +144,9 @@ ${ALL_TREE_IMPORTS}
 const paletteProd = compileTestWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox'));
 assert.ok(paletteProd.scatters.length >= 10, 'palette places trees');
 for (const s of paletteProd.scatters) {
-  const ref = resolveTreeAsset(s.asset);
-  assert.ok(ref && ref.design === null, `${s.asset} is a concrete species id`);
-  assert.ok((TREE_SPECIES_META[ref.speciesId].biomeWeights[s.biome] ?? 0) > 0, 'biome hosts it');
+  const speciesId = resolveTreeAsset(s.asset);
+  assert.ok(speciesId, `${s.asset} is a concrete species id`);
+  assert.ok((TREE_SPECIES_META[speciesId].biomeWeights[s.biome] ?? 0) > 0, 'biome hosts it');
 }
 assert.ok(new Set(paletteProd.scatters.map((s) => s.asset)).size >= 2, 'a multi-species palette');
 const again = compileTestWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox'));
@@ -184,7 +181,7 @@ for (let bz = -12; bz < 12; bz += 1) {
     designs.add(plan.variant.design);
     const other = planTreeStamp(reseeded, 'english_oak', bx, bz)!;
     if (other.variant !== plan.variant || other.rotSteps !== plan.rotSteps) reseedDiffers += 1;
-    assert.equal(planTreeStamp(planProd, 'grand_oak_tree', bx, bz)!.variant.design, 'grand_oak');
+    assert.equal(planTreeStamp(planProd, 'grand_oak_tree', bx, bz), null, 'no alias pin stamps');
   }
 }
 assert.equal(combos.size, 16, '4 rotations x X-mirror x root embed all occur');

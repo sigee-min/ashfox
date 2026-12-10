@@ -18,7 +18,6 @@ const gridOffsets = (span: number, pitch: number): readonly number[] => {
 
 const CROP_TILE_M = 2.2;
 const ORCHARD_PITCH_M = 4.2;
-const FRUIT_TREES = ['apple_tree', 'apple_tree', 'pear_tree'] as const;
 
 const sowCrop = (
   ctx: DressingCtx,
@@ -35,10 +34,10 @@ const sowCrop = (
 };
 
 const plantOrchard = (ctx: DressingCtx, plot: WorldCompiledFarmPlot): void => {
-  for (const [row, z] of gridOffsets(plot.size[1], ORCHARD_PITCH_M).entries()) {
-    for (const [col, x] of gridOffsets(plot.size[0], ORCHARD_PITCH_M).entries()) {
-      const asset = FRUIT_TREES[(row + col) % FRUIT_TREES.length]!;
-      placeTree(ctx, { id: `orchard_${plot.id}_${x}_${z}`, asset }, [plotPoint(plot, x, z)]);
+  for (const z of gridOffsets(plot.size[1], ORCHARD_PITCH_M)) {
+    for (const x of gridOffsets(plot.size[0], ORCHARD_PITCH_M)) {
+      const id = `orchard_${plot.id}_${x}_${z}`;
+      placeTree(ctx, { id, asset: 'orchard_tree' }, [plotPoint(plot, x, z)]);
     }
   }
 };

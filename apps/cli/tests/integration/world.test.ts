@@ -129,7 +129,7 @@ world greenvale {
     style = arch;
   }
   scatter pines {
-    asset = pine_tree;
+    asset = scots_pine;
     biome = [temperate_forest, temperate_grass];
     density = 0.08;
     min_spacing = 8;
@@ -149,6 +149,7 @@ const verifyWorldServerStructures = async (worldPath: string): Promise<void> => 
   assert.equal(prepared.product?.kind, 'world');
   const server = await startWorldAssetServer(
     prepared.product.world,
+    prepared.product.bundle,
     prepared.product.sourcePath,
     prepared.files,
   );

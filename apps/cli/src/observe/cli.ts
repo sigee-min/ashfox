@@ -8,6 +8,7 @@ import { inspect } from './inspect';
 import { renderMedia } from './operations';
 import { readInput } from './read';
 import { prepareWorker } from './worker';
+import { traceRender } from './trace';
 
 const FATAL_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
@@ -216,8 +217,10 @@ export const runMediaCommand = async (
   const rawInput = await loadSourceInput(parsed);
   const mergedEquipment = mergeEquipmentSpecs(rawInput.equipment, parsed.equipment);
   const input = mergedEquipment ? { ...rawInput, equipment: mergedEquipment } : rawInput;
+  traceRender('prepare');
   const asset = await prepareWorker(executable, input, signal, { previewView: parsed.view });
   const equipment = await resolveRenderEquipment(input, executable, signal);
+  traceRender('prepared');
   const renderer = new ChromeRenderer();
   try {
     const media = await renderMedia(
@@ -226,6 +229,7 @@ export const runMediaCommand = async (
       renderer,
       signal,
     );
+    traceRender(`captured ${media.bytes.length} bytes`);
     if (media.bytes.length === 0) throw new BuildFailure('observe.output', 'Empty media', 3);
     if (!parsed.output && process.stdout.isTTY)
       throw new BuildFailure(

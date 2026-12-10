@@ -155,9 +155,9 @@ const seenCombos = new Set<string>();
 for (let r = 0; r <= 4 && seenCombos.size < 8; r += 1) {
   for (let bz = -1 - r; bz <= r && seenCombos.size < 8; bz += 1) {
     for (let bx = -1 - r; bx <= r && seenCombos.size < 8; bx += 1) {
-      const plan = planTreeStamp(base, 'grand_oak_tree', bx, bz)!;
+      const plan = planTreeStamp(base, 'english_oak', bx, bz)!;
       const combo = `${plan.rotSteps}:${plan.mirrorX}`;
-      if (!seenCombos.has(combo)) seenCombos.add(assertSeamless('grand_oak_tree', bx, bz, 4));
+      if (!seenCombos.has(combo)) seenCombos.add(assertSeamless('english_oak', bx, bz, 4));
     }
   }
 }
@@ -179,9 +179,9 @@ assertSeamless('weeping_willow', 8, farWillow, 2);
 //    so no bark voxel at or below the ground plane hangs over air.
 const SLOPE_X = 20;
 const SLOPE_Z = -20;
-const slopeTree = treeAt('oak_tree', SLOPE_X, SLOPE_Z);
+const slopeTree = treeAt('english_oak', SLOPE_X, SLOPE_Z);
 const slopeProd: WorldProduct = { ...base, scatters: [slopeTree] };
-const slopePlan = planTreeStamp(slopeProd, 'oak_tree', SLOPE_X, SLOPE_Z)!;
+const slopePlan = planTreeStamp(slopeProd, 'english_oak', SLOPE_X, SLOPE_Z)!;
 const gy = slopeTree.position[1];
 const slope = stampChunk(slopeProd, 0, -64, (vol) => {
   for (let wz = SLOPE_Z - 9; wz <= SLOPE_Z + 9; wz += 1) {
@@ -201,9 +201,9 @@ assert.ok(grounded > 0, 'the root flare crosses the 3m drop');
 
 // 3. No clip: bark never overwrites architecture blocks, leaves never fill architecture or
 //    sub-voxel cells (walls, roofs, curbs, lamps).
-const clipTree = treeAt('oak_tree', -20, 20);
+const clipTree = treeAt('english_oak', -20, 20);
 const clipProd: WorldProduct = { ...base, scatters: [clipTree] };
-const clipPlan = planTreeStamp(clipProd, 'oak_tree', -20, 20)!;
+const clipPlan = planTreeStamp(clipProd, 'english_oak', -20, 20)!;
 const clipCells = plannedCells(clipPlan, clipTree);
 const WALL = resolveAnyTileLayer('arch_stone_brick');
 const walls = [...clipCells.bark.values()].filter((_, i) => i % 3 === 0);

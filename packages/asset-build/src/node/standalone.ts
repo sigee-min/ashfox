@@ -245,8 +245,13 @@ const collectSettlementStructureEntries = (
   world: WorldProduct,
   ownerDir: string,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
+  allowedStructures?: ReadonlySet<string>,
 ) => {
-  const needed = new Set(world.settlements.flatMap((s) => s.placements.map((p) => p.structure)));
+  const needed = new Set(
+    world.settlements
+      .flatMap((s) => s.placements.map((p) => p.structure))
+      .filter((id) => !allowedStructures || allowedStructures.has(id)),
+  );
   const entries: { readonly name: string; readonly path: string }[] = [];
   const seenIds = new Set<string>();
   const entryPaths = new Set<string>();
@@ -292,6 +297,7 @@ export const compileWorldSettlementStructures = (
   world: WorldProduct,
   sourcePath?: string,
   sourceFiles?: readonly DirectoryFile[],
+  allowedStructures?: ReadonlySet<string>,
 ): ReadonlyMap<string, Uint8Array> => {
   const glbs = new Map<string, Uint8Array>();
   if (!sourcePath || !sourceFiles?.length) return glbs;
@@ -300,6 +306,7 @@ export const compileWorldSettlementStructures = (
     world,
     path.posix.dirname(sourcePath),
     filesByPath,
+    allowedStructures,
   );
   if (entries.length === 0) return glbs;
   const stdLibraries = loadBundledStdLibrary();
@@ -320,7 +327,10 @@ export const compileWorldSettlementStructures = (
   if (!compiled.ok) throw new Error(compiled.diagnostics.map((d) => d.message).join('; '));
   for (const product of compiled.products) {
     if (product.kind === 'structure') {
-      glbs.set(product.structure.id, buildStructureGlbBytes(product.structure));
+      glbs.set(
+        product.structure.id,
+        buildStructureGlbBytes(product.structure, { includeLods: false }),
+      );
     }
   }
   return glbs;

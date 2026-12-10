@@ -1,4 +1,8 @@
-import { compileDirectoryWorkspace, type AshfoxSettingsOverride } from '@ashfox/engine-core';
+import {
+  compileDirectoryWorkspace,
+  prepareWorldWorkspaceEntry,
+  type AshfoxSettingsOverride,
+} from '@ashfox/engine-core';
 import type { Snapshot } from './contract';
 import { failureFromDiagnostics } from './failure';
 
@@ -11,4 +15,16 @@ export const checkSnapshot = (snapshot: Snapshot, settings?: AshfoxSettingsOverr
   );
   if (!compiled.ok) throw failureFromDiagnostics(compiled.diagnostics);
   return compiled;
+};
+
+/** Compiles a single-entry world snapshot without exporting all chunks or running full audit. */
+export const prepareWorldSnapshot = (snapshot: Snapshot, settings?: AshfoxSettingsOverride) => {
+  const prepared = prepareWorldWorkspaceEntry(
+    snapshot.configuration,
+    snapshot.files,
+    undefined,
+    settings,
+  );
+  if (!prepared.ok) throw failureFromDiagnostics(prepared.diagnostics);
+  return prepared;
 };

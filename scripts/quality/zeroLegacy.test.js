@@ -379,6 +379,38 @@ try {
   } finally {
     fs.rmSync(treeFixture, { recursive: true, force: true });
   }
+
+  // 6. #345 village tree aliases and the micro-voxel street tree prop stay deleted, in code and
+  //    in authored `.ashfox` sources, while the catalog species ids stay legal.
+  const aliasFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-zero-legacy-aliases-'));
+  try {
+    writeFile(
+      aliasFixture,
+      'packages/engine-core/src/compiler/world/village/revived.ts',
+      "const t = ['oak_tree', 'grand_linden_tree']; buildStreetTreeGrate(); m.assetAliases;\n" +
+        "const ok = ['english_oak', 'orchard_tree', 'urban_street_tree'];\n",
+    );
+    writeFile(
+      aliasFixture,
+      'showcase/assets/worlds/revived.ashfox',
+      'poi p { asset = pear_tree; }\npoi q { asset = street_tree_grate; }\n',
+    );
+    const found = retiredTokenViolations(aliasFixture).map((v) => v.token);
+    assert.deepStrictEqual(
+      [...found].sort(),
+      [
+        'assetAliases',
+        'buildStreetTreeGrate',
+        'grand_linden_tree',
+        'oak_tree',
+        'pear_tree',
+        'street_tree_grate',
+      ],
+      'retired village tree tokens are rejected and catalog species ids are not',
+    );
+  } finally {
+    fs.rmSync(aliasFixture, { recursive: true, force: true });
+  }
 } finally {
   fs.rmSync(fixture, { recursive: true, force: true });
 }

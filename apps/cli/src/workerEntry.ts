@@ -3,18 +3,22 @@ import { failureMessage, type Snapshot } from '@ashfox/asset-build';
 import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { buildDevView } from './dev/viewerState';
 import type { PrepareOptions } from './observe/contract';
-import { prepare } from './observe/prepare';
+import { prepareObservation } from './observe/prepare';
 
 const postWorkerFailure = (error: unknown, defaultCode: string, defaultExit: number): void => {
   parentPort!.postMessage({ ok: false, ...failureMessage(error, defaultCode, defaultExit) });
 };
 
-const runObserveWorker = (
-  observe: Parameters<typeof prepare>[0],
-  options?: PrepareOptions,
-): void => {
+const runObserveWorker = async (
+  observe: Parameters<typeof prepareObservation>[0],
+  options: PrepareOptions | undefined,
+  signal: AbortSignal,
+): Promise<void> => {
   try {
-    parentPort!.postMessage({ ok: true, value: prepare(observe, options) });
+    parentPort!.postMessage({
+      ok: true,
+      value: await prepareObservation(observe, options, signal),
+    });
   } catch (error) {
     postWorkerFailure(error, 'observe.compile', 1);
   }
@@ -38,10 +42,10 @@ export const isPoolWorker = (): boolean =>
   );
 
 /** Dispatches a single-shot worker thread task for observation or dev preview. */
-export const executeWorker = async (_signal: AbortSignal): Promise<void> => {
+export const executeWorker = async (signal: AbortSignal): Promise<void> => {
   await waitForMeshoptEncoder();
   if (workerData.observe) {
-    runObserveWorker(workerData.observe, workerData.observeOptions);
+    await runObserveWorker(workerData.observe, workerData.observeOptions, signal);
     return;
   }
   if (workerData.devView) {

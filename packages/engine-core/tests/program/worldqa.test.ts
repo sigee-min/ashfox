@@ -54,7 +54,7 @@ world frostspire_basin {
   bridge west_arch { on = king_road; at = (-38, 38); span = 12; style = arch; }
   cave frost_grotto { entrance = (-18, 18); path = [(-6, 8), (4, 0)]; radius = 4; profile = karst_cavern; lighting = crystal; }
   poi waystone_west { asset = rune_pillar; at = (-36, 38); facing = east; scale = 1.2; }
-  scatter oak_grove { asset = oak_tree; biome = [temperate_forest, temperate_grass]; density = 0.16; min_spacing = 7; avoid = [settlements, roads, water, cliffs]; cluster { radius = 14; count = 4; spacing = 5; } }
+  scatter oak_grove { asset = english_oak; biome = [temperate_forest, temperate_grass]; density = 0.16; min_spacing = 7; avoid = [settlements, roads, water, cliffs]; cluster { radius = 14; count = 4; spacing = 5; } }
 }`;
 
 const ARCHIPELAGO_WORLD = `ashfox 1

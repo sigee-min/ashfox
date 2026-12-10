@@ -56,7 +56,7 @@ const testSquareIsFurnished = (): void => {
   assert.ok(stalls.length >= 3 && new Set(stalls).size === stalls.length, 'no two stalls alike');
   assert.equal(ofKind('notice_board').length, 1);
   const tree = village.props.find((p) => p.id === 'tree_plaza')!;
-  assert.ok(tree.asset.startsWith('grand_'), 'an old tree shades the green');
+  assert.ok(['english_oak', 'blossom_maple'].includes(tree.asset), 'an old tree shades the green');
   for (const kind of ['herb_pots', 'laundry', 'wheelbarrow', 'hitching_rail', 'bush', 'hedge']) {
     assert.ok(ofKind(kind).length > 0, `thornhold has ${kind}`);
   }
