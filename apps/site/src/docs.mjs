@@ -9,23 +9,28 @@ import { Marked } from 'marked';
 // A relative destination cannot contain a scheme delimiter or entity before its path.
 const isSafeDestination = (href) => /^(?:https?:|mailto:|tel:|[^:/?#&]*(?:[/?#]|$))/i.test(href);
 
-const documentationMarkdown = new Marked({
-  gfm: true,
-  renderer: {
-    html({ text }) {
-      return text.startsWith('<!--') ? '' : escapeHtml(text);
+const documentationMarkdown = (relativePath, routes) =>
+  new Marked({
+    gfm: true,
+    renderer: {
+      html({ text }) {
+        return text.startsWith('<!--') ? '' : escapeHtml(text);
+      },
+      text(token) {
+        return token.escaped ? escapeHtml(token.text) : false;
+      },
+      link(token) {
+        if (!isSafeDestination(token.href)) return this.parser.parseInline(token.tokens);
+        token.href = resolveDestination(token.href, relativePath, routes);
+        return false;
+      },
+      image(token) {
+        if (!isSafeDestination(token.href)) return escapeHtml(token.text);
+        token.href = resolveDestination(token.href, relativePath, routes);
+        return false;
+      },
     },
-    text(token) {
-      return token.escaped ? escapeHtml(token.text) : false;
-    },
-    link({ href, tokens }) {
-      return isSafeDestination(href) ? false : this.parser.parseInline(tokens);
-    },
-    image({ href, text }) {
-      return isSafeDestination(href) ? false : escapeHtml(text);
-    },
-  },
-});
+  });
 
 const toPosix = (value) => value.split(path.sep).join('/');
 
@@ -61,22 +66,23 @@ const descriptionFromMarkdown = (markdown) => {
     .replace(/[*_`]/g, '');
 };
 
-const rewriteMarkdownLinks = (markdown, relativePath, routes) =>
-  markdown.replace(/\]\(([^)\s#]+)(#[^)]+)?\)/g, (_match, targetPath, hash = '') => {
-    if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(targetPath)) return _match;
-    const resolved = path.posix.normalize(
-      path.posix.join(path.posix.dirname(toPosix(relativePath)), targetPath),
-    );
-    if (resolved.startsWith('../showcase/')) {
-      return `](/${resolved.slice(3)}${hash})`;
-    }
-    if (!/\.md$/i.test(targetPath)) return _match;
-    const anchor = hash ? `#${slugify(decodeURIComponent(hash.slice(1)))}` : '';
-    const route = routes.get(resolved);
-    if (!route)
-      throw new Error(`Public document ${relativePath} links to unpublished ${resolved}.`);
-    return `](${route}${anchor})`;
-  });
+const resolveDestination = (href, relativePath, routes) => {
+  if (!href || /^(?:[a-z][a-z0-9+.-]*:|[/?#])/i.test(href)) return href;
+  const fragment = href.indexOf('#');
+  const targetPath = fragment < 0 ? href : href.slice(0, fragment);
+  const hash = fragment < 0 ? '' : href.slice(fragment);
+  const resolved = path.posix.normalize(
+    path.posix.join(path.posix.dirname(toPosix(relativePath)), targetPath),
+  );
+  if (resolved.startsWith('../showcase/')) {
+    return `/${resolved.slice(3)}${hash}`;
+  }
+  if (!/\.md$/i.test(targetPath)) return href;
+  const anchor = hash ? `#${slugify(decodeURIComponent(hash.slice(1)))}` : '';
+  const route = routes.get(resolved);
+  if (!route) throw new Error(`Public document ${relativePath} links to unpublished ${resolved}.`);
+  return route + anchor;
+};
 
 const addHeadingIds = (html, originalHtml) => {
   const original = originalHtml ? [...originalHtml.matchAll(/<h([1-4])>([\s\S]*?)<\/h\1>/g)] : null;
@@ -160,9 +166,10 @@ const loadDocumentationPage = async (
       return codeBlocks[Number(index)];
     });
   }
+  const parser = documentationMarkdown(page.source, routes);
   const rendered = addHeadingIds(
-    documentationMarkdown.parse(rewriteMarkdownLinks(markdown, page.source, routes)),
-    isTranslatedLocale ? documentationMarkdown.parse(original) : null,
+    parser.parse(markdown),
+    isTranslatedLocale ? parser.parse(original) : null,
   );
   return {
     relativePath: page.source,

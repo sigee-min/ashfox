@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDocumentation } from '../src/docs.mjs';
+import { localeRegistry } from '../src/locales.mjs';
 
 const fixture = await mkdtemp(path.join(tmpdir(), 'ashfox-docs-'));
 try {
@@ -21,28 +23,67 @@ try {
       },
     ]),
   );
-  await writeFile(
-    path.join(fixture, 'README.md'),
-    '# Start\n\nRead [syntax](architecture/syntax.md#units).',
-  );
+  const literal = '[public](architecture/syntax.md) [private](architecture/internal.md)';
+  const fence = `\`\`\`md\n${literal}\n\`\`\``;
+  const readme = [
+    '# Start',
+    '[inline](architecture/syntax.md#Unit%20Types)',
+    '[reference][syntax]',
+    '![preview][syntax]',
+    '[syntax]: architecture/syntax.md#Unit%20Types "Details"',
+    `\`${literal}\``,
+    fence,
+  ].join('\n\n');
+  await writeFile(path.join(fixture, 'README.md'), readme);
   await writeFile(
     path.join(fixture, 'architecture/syntax.md'),
     '# Syntax\n\n## Units\n\n[Example](../../showcase/assets/models/griffin_boss.ashfox)\n\n[External](https://example.com/readme.md)',
   );
   await writeFile(path.join(fixture, 'architecture/internal.md'), '# Private codebase');
+  const ko = localeRegistry.locales.find((locale) => locale.code === 'ko');
+  const translated = path.join(fixture, 'translations', 'ko');
+  await mkdir(path.join(translated, 'architecture'), { recursive: true });
+  const revisions = {};
+  for (const source of ['README.md', 'architecture/syntax.md']) {
+    const original = await readFile(path.join(fixture, source), 'utf8');
+    revisions[source] = createHash('sha256').update(original).digest('hex');
+    await writeFile(path.join(translated, source), original.replace(fence, '{{source-code:0}}'));
+  }
+  await writeFile(path.join(translated, 'revisions.json'), JSON.stringify(revisions));
   const pages = await loadDocumentation(fixture);
   assert.deepEqual(
     pages.map((page) => page.route),
     ['/docs/', '/docs/language/syntax/'],
   );
-  assert.match(pages[0].html, /href="\/docs\/language\/syntax\/#units"/);
+  for (const [page, prefix] of [
+    [pages[0], ''],
+    [(await loadDocumentation(fixture, ko))[0], '/ko'],
+  ]) {
+    const route = `${prefix}/docs/language/syntax/#unit-types`;
+    assert.ok(page.html.includes(`href="${route}">inline</a>`));
+    assert.ok(page.html.includes(`href="${route}" title="Details">reference</a>`));
+    assert.ok(page.html.includes(`src="${route}"`));
+    assert.ok(page.html.includes(`<code>${literal}</code>`));
+    assert.ok(page.html.includes(`<code class="language-md">${literal}\n</code>`));
+  }
   assert.match(pages[1].html, /href="\/showcase\/assets\/models\/griffin_boss\.ashfox"/);
   assert.match(pages[1].html, /href="https:\/\/example.com\/readme.md"/);
-  await writeFile(
-    path.join(fixture, 'README.md'),
-    '# Start\n\n[Internal](architecture/internal.md)',
-  );
-  await assert.rejects(loadDocumentation(fixture), /links to unpublished/);
+  for (const link of [
+    '[Internal](architecture/internal.md)',
+    '[Internal][private]\n\n[private]: architecture/internal.md',
+  ]) {
+    await writeFile(path.join(translated, 'README.md'), link);
+    await assert.rejects(
+      loadDocumentation(fixture, ko),
+      /links to unpublished architecture\/internal.md/,
+    );
+    await writeFile(path.join(fixture, 'README.md'), link);
+    await assert.rejects(
+      loadDocumentation(fixture),
+      /links to unpublished architecture\/internal.md/,
+    );
+    await writeFile(path.join(fixture, 'README.md'), readme);
+  }
 } finally {
   await rm(fixture, { recursive: true, force: true });
 }
