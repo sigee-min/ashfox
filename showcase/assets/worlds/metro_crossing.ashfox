@@ -46,6 +46,16 @@ world metro_crossing {
     width = 960;
     height = 600;
   }
+  // Noon's deterministic resident_central_crossing_neon_ramen_shop stop, seen three-quarter from four metres.
+  preview npc_closeup {
+    camera = perspective;
+    stage = noon;
+    position = (-5.53, 9.2, -11.17);
+    target = (-8.5, 8.95, -8.5);
+    fov = 36;
+    width = 960;
+    height = 600;
+  }
   preview overview { camera = top; width = 512; height = 512; }
 
   terrain {

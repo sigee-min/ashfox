@@ -6,6 +6,7 @@ import { Worker } from 'node:worker_threads';
 import {
   joinPackagePath,
   waitForMeshoptEncoder,
+  worldNpcFile,
   type WorldGltfBundle,
   type WorldProduct,
 } from '@ashfox/engine-core';
@@ -30,6 +31,8 @@ export interface WorldShot {
   readonly fovDeg?: number;
   readonly width: number;
   readonly height: number;
+  /** Test-only control frame hides world life while preserving the scene and camera. */
+  readonly withoutLife?: boolean;
 }
 
 type Prepared = ReturnType<typeof prepare>;
@@ -61,22 +64,29 @@ const bundleWorldRender = async (atlasAudit: boolean): Promise<string> => {
     write: false,
     plugins: [
       {
-        name: 'world-atlas-audit',
+        name: 'world-capture-audits',
         setup(bundle) {
           bundle.onLoad({ filter: /[/\\]worldRender\.ts$/ }, ({ path: file }) => {
             const audit = path.join(__dirname, 'worldatlasaudit.ts');
             const lifeShadow = path.join(__dirname, 'worldlifeshadow.ts');
             const source = fs.readFileSync(file, 'utf8');
             const insertion = 'atmo.update(camera, 0);';
-            assert.ok(source.includes(insertion));
+            const signature = 'height: number,\n): Promise<{ readonly mime:';
+            assert.ok(source.includes(insertion) && source.includes(signature));
+            const instrumented = source.replace(
+              signature,
+              `height: number, withoutLife = false,\n): Promise<{ readonly mime:`,
+            );
+            const auditInsertion = `${insertion} if (withoutLife) life.group.visible = false;`;
+            const update = atlasAudit
+              ? `${auditInsertion} auditWorldAtlas(worldRoot);`
+              : auditInsertion;
             return {
               loader: 'ts',
               contents:
                 `import { auditWorldAtlas } from ${JSON.stringify(audit)};\n` +
                 `export { auditLifeShadow } from ${JSON.stringify(lifeShadow)};\n` +
-                (atlasAudit
-                  ? source.replace(insertion, `${insertion} auditWorldAtlas(worldRoot);`)
-                  : source),
+                instrumented.replace(insertion, update),
             };
           });
         },
@@ -125,6 +135,23 @@ const compileImportedStructures = (
         }),
     ),
   ).then((parts) => new Map(parts.flat()));
+
+/** Assert the compiled resident list and each canonical BAT sidecar agree before serving. */
+const verifyNpcSidecars = (
+  world: WorldProduct,
+  npcs: readonly { readonly path: string; readonly bytes: Uint8Array }[],
+): void => {
+  const life = world.worldState.life;
+  const archetypes = [...new Set(life?.residents.map((resident) => resident.archetype))].sort();
+  assert.deepEqual(archetypes, life?.archetypes ?? []);
+  const paths = new Set(npcs.filter((npc) => npc.bytes.length > 0).map((npc) => npc.path));
+  for (const archetype of archetypes) {
+    for (const kind of ['glb', 'bat', 'batMeta'] as const) {
+      const file = worldNpcFile(archetype, kind);
+      assert.ok(paths.has(file), `Missing compiled resident BAT sidecar ${file}`);
+    }
+  }
+};
 
 /**
  * Serves the world GLB bundle the world compile already built, its placed structure GLBs and
@@ -177,7 +204,7 @@ const serveWorld = async (
 /** Renders one shot in a started browser against the shared world and structure servers. */
 const renderShot = async (
   browser: ChromeRenderer,
-  { width, height, ...view }: WorldShot,
+  { width, height, withoutLife = false, ...view }: WorldShot,
   servers: { readonly manifestUrl: string; readonly structures: Record<string, string> },
   lifeShadow: boolean,
 ): Promise<Buffer> => {
@@ -187,10 +214,34 @@ const renderShot = async (
     );
   const payload = { ...view, ...servers };
   const frame = (await browser.evaluate(
-    `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height})`,
+    `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife})`,
   )) as { readonly data?: unknown };
   assert.ok(typeof frame?.data === 'string', 'world render must return PNG data');
   return Buffer.from(frame.data, 'base64');
+};
+
+/** Shots share the compile, but each lane owns its browser until every lane settles. */
+const renderPlannedShots = async (
+  planned: readonly WorldShot[],
+  servers: Parameters<typeof renderShot>[2],
+  browsers: ChromeRenderer[],
+  auditLife: boolean,
+): Promise<Buffer[]> => {
+  const frames: Buffer[] = new Array(planned.length);
+  const lanes = Math.min(SHOT_BROWSERS, planned.length);
+  const settled = await Promise.allSettled(
+    Array.from({ length: lanes }, async (_, lane) => {
+      const browser = new ChromeRenderer();
+      browsers.push(browser);
+      await browser.start();
+      for (let i = lane; i < planned.length; i += lanes) {
+        frames[i] = await renderShot(browser, planned[i]!, servers, i === 0 && auditLife);
+      }
+    }),
+  );
+  const failure = settled.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
+  return frames;
 };
 
 /**
@@ -233,26 +284,17 @@ export const captureWorldFrames = async (
       files: snapshot.files,
       workspace: snapshot.config,
     });
+    verifyNpcSidecars(world, npcs);
     const served = await serveWorld(world, bundle, await structures, npcs);
     closers.push(served.handle.close);
     globals.ASHFOX_OBSERVER_BUNDLE = await bundled;
     const servers = { manifestUrl: served.manifestUrl, structures: served.structures };
-    const planned = shots(prepared);
-    const frames: Buffer[] = new Array(planned.length);
-    // Shots deal round-robin over at most SHOT_BROWSERS browsers; each renders its own in turn.
-    const lanes = Math.min(SHOT_BROWSERS, planned.length);
-    await Promise.all(
-      Array.from({ length: lanes }, async (_, lane) => {
-        const browser = new ChromeRenderer();
-        browsers.push(browser);
-        await browser.start();
-        for (let i = lane; i < planned.length; i += lanes) {
-          const lifeShadow = i === 0 && options.lifeShadow === true;
-          frames[i] = await renderShot(browser, planned[i]!, servers, lifeShadow);
-        }
-      }),
+    return await renderPlannedShots(
+      shots(prepared),
+      servers,
+      browsers,
+      options.lifeShadow === true,
     );
-    return frames;
   } finally {
     if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
     else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
