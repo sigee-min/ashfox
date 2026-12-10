@@ -4,6 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { mock } from 'node:test';
+import { readSnapshot, withOutputLocks, type Snapshot } from '@ashfox/asset-build';
+import { acquireWriterLock } from '../../../../packages/asset-build/src/node/outputLock';
+import { exercisePendingRetirement } from './support/outputretirement';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
@@ -49,8 +53,327 @@ const deadPid = (): number => {
   return Number(child.stdout);
 };
 
+const assertLocked = (directory: string): void => {
+  assert.throws(() => acquireWriterLock(directory), { code: 'output.locked' });
+};
+
+const assertWriteRollback = (directory: string, failAt: (file: string) => boolean): void => {
+  const write = fs.writeFileSync;
+  const fault = mock.method(fs, 'writeFileSync', (...args: Parameters<typeof fs.writeFileSync>) => {
+    const [file] = args;
+    if (typeof file === 'string' && failAt(file)) {
+      write(file, 'partial owner record', { flag: 'wx' });
+      throw new Error('injected owner write failure');
+    }
+    write(...args);
+  });
+  try {
+    assert.throws(() => acquireWriterLock(directory), /injected owner write failure/);
+  } finally {
+    fault.mock.restore();
+  }
+};
+
+const exerciseLockLifecycle = (build: string, cfg: string): void => {
+  const lock = path.join(build, '.writer');
+  const ownerFile = path.join(lock, 'owner.json');
+  const pointer = path.join(build, 'current.json');
+  const before = fs.readFileSync(pointer, 'utf8');
+  const entries = fs.readdirSync(build).sort();
+  const noResidue = (): void => {
+    assert.deepEqual(fs.readdirSync(build).sort(), entries);
+    assert.equal(fs.readFileSync(pointer, 'utf8'), before);
+  };
+
+  // A partial owner record must never become a live lock.
+  assertWriteRollback(build, (file) => path.basename(file) === 'owner.json');
+  noResidue();
+
+  const stale = JSON.stringify({ pid: deadPid(), host: os.hostname(), token: 'faulted' });
+  fs.mkdirSync(lock);
+  fs.writeFileSync(ownerFile, stale);
+  assertWriteRollback(build, (file) => path.dirname(file) === build);
+  assert.equal(fs.readFileSync(ownerFile, 'utf8'), stale);
+  assert.deepEqual(fs.readdirSync(lock), ['owner.json']);
+
+  const rename = fs.renameSync;
+  const fault = mock.method(fs, 'renameSync', (source: fs.PathLike, target: fs.PathLike) => {
+    if (target === ownerFile) throw new Error('injected recovery commit failure');
+    rename(source, target);
+  });
+  try {
+    assert.throws(() => acquireWriterLock(build), /injected recovery commit failure/);
+    assert.equal(fs.readFileSync(ownerFile, 'utf8'), stale);
+    assert.equal(fs.readFileSync(pointer, 'utf8'), before);
+  } finally {
+    fault.mock.restore();
+  }
+
+  // Pause stale recovery at its commit point while an independent CLI publisher competes.
+  let raced = false;
+  const contend = mock.method(fs, 'renameSync', (source: fs.PathLike, target: fs.PathLike) => {
+    if (target === ownerFile) {
+      raced = true;
+      const competing = runCli(['build', cfg, '--json']);
+      assert.notEqual(competing.status, 0);
+      assert.equal(failureCode(competing), 'output.locked');
+      assert.equal(fs.readFileSync(ownerFile, 'utf8'), stale);
+    }
+    rename(source, target);
+  });
+  try {
+    const release = acquireWriterLock(build);
+    assert.ok(raced);
+    assertLocked(build);
+    release();
+  } finally {
+    contend.mock.restore();
+  }
+  noResidue();
+};
+
+const exerciseTransitionCleanup = (build: string): void => {
+  const lock = path.join(build, '.writer');
+  const mutex = path.join(build, '.writer-transition');
+  const ownerFile = path.join(lock, 'owner.json');
+  const entries = fs.readdirSync(build).sort();
+  const pointer = fs.readFileSync(path.join(build, 'current.json'), 'utf8');
+  const assertCommitted = (): void => {
+    const owner = JSON.parse(fs.readFileSync(ownerFile, 'utf8')) as { pid: number };
+    assert.equal(owner.pid, process.pid);
+  };
+  const assertRecovered = (): void => {
+    assert.deepEqual(fs.readdirSync(build).sort(), entries);
+    assert.equal(fs.readFileSync(path.join(build, 'current.json'), 'utf8'), pointer);
+    acquireWriterLock(build)();
+    assert.deepEqual(fs.readdirSync(build).sort(), entries);
+  };
+
+  // Fresh ownership commits before retiring the transition pathname.
+  const rename = fs.renameSync;
+  let failed = false;
+  const retire = mock.method(fs, 'renameSync', (source: fs.PathLike, target: fs.PathLike) => {
+    if (source === mutex) {
+      assertCommitted();
+      failed = true;
+      throw new Error('injected transition retirement failure');
+    }
+    rename(source, target);
+  });
+  let release: (() => void) | undefined;
+  try {
+    release = acquireWriterLock(build);
+    assert.ok(failed);
+    assertCommitted();
+    assert.ok(fs.existsSync(mutex));
+  } finally {
+    retire.mock.restore();
+  }
+  assertLocked(build);
+  release();
+  assertRecovered();
+
+  // Stale-owner recovery commits before cleaning the private retired transition.
+  fs.mkdirSync(lock);
+  fs.writeFileSync(
+    ownerFile,
+    JSON.stringify({ pid: deadPid(), host: os.hostname(), token: 'stale' }),
+  );
+  const remove = fs.rmSync;
+  failed = false;
+  const clean = mock.method(fs, 'rmSync', (...args: Parameters<typeof fs.rmSync>) => {
+    const [file] = args;
+    if (
+      typeof file === 'string' &&
+      path.basename(file).startsWith('.writer-stage-') &&
+      fs.existsSync(file) &&
+      fs.readdirSync(file).some((name) => name.startsWith('owner-'))
+    ) {
+      assertCommitted();
+      assert.ok(!fs.existsSync(mutex));
+      failed = true;
+      throw new Error('injected transition cleanup failure');
+    }
+    remove(...args);
+  });
+  try {
+    release = acquireWriterLock(build);
+    assert.ok(failed);
+    assertCommitted();
+  } finally {
+    clean.mock.restore();
+  }
+  assertLocked(build);
+  release();
+  assertRecovered();
+};
+
+const exerciseLockOwnership = (build: string): void => {
+  const lock = path.join(build, '.writer');
+  const ownerFile = path.join(lock, 'owner.json');
+  const entries = fs.readdirSync(build).sort();
+  const noResidue = (): void => assert.deepEqual(fs.readdirSync(build).sort(), entries);
+
+  // Even a first release attempt must verify its token, not just track whether it ran before.
+  const previous = acquireWriterLock(build);
+  fs.rmSync(lock, { recursive: true }); // Fixture: the previous acquisition has been retired.
+  const current = acquireWriterLock(build);
+  const record = fs.readFileSync(ownerFile, 'utf8');
+  previous();
+  previous();
+  assert.equal(fs.readFileSync(ownerFile, 'utf8'), record);
+  assertLocked(build);
+  current();
+  current();
+  noResidue();
+
+  // Fresh ownerless locks and remote owners fail closed; old ownerless locks recover.
+  fs.mkdirSync(lock);
+  assertLocked(build);
+  const old = new Date(Date.now() - 120_000);
+  fs.utimesSync(lock, old, old);
+  acquireWriterLock(build)();
+  noResidue();
+  fs.mkdirSync(lock);
+  const remote = JSON.stringify({ pid: deadPid(), host: 'other-host.invalid', token: 'remote' });
+  fs.writeFileSync(ownerFile, remote);
+  assertLocked(build);
+  assert.equal(fs.readFileSync(ownerFile, 'utf8'), remote);
+  fs.rmSync(lock, { recursive: true });
+  noResidue();
+};
+
+const exerciseTransitionRace = (build: string): void => {
+  const mutex = path.join(build, '.writer-transition');
+  const token = 'a'.repeat(32);
+  const marker = path.join(mutex, `owner-${token}.json`);
+  fs.mkdirSync(mutex);
+  fs.writeFileSync(marker, JSON.stringify({ pid: deadPid(), host: os.hostname(), token }));
+  const unlink = fs.unlinkSync;
+  let winner: (() => void) | undefined;
+  let entered = false;
+  const contend = mock.method(fs, 'unlinkSync', (file: fs.PathLike) => {
+    if (file === marker && !entered) {
+      entered = true;
+      winner = acquireWriterLock(build);
+    }
+    unlink(file);
+  });
+  try {
+    assertLocked(build);
+    assert.ok(winner, 'the competing reclaimer obtained the writer lock');
+    assertLocked(build);
+  } finally {
+    contend.mock.restore();
+    winner?.();
+  }
+  assert.ok(!fs.existsSync(path.join(build, '.writer')));
+  assert.ok(!fs.existsSync(mutex));
+};
+
+const exerciseOutputCleanup = async (base: Snapshot): Promise<void> => {
+  const directories = ['dist/locks-a', 'dist/locks-b', 'dist/locks-c'];
+  const snapshot: Snapshot = {
+    ...base,
+    config: {
+      ...base.config,
+      build: { directory: directories[0]! },
+      exports: directories
+        .slice(1)
+        .reverse()
+        .map((directory, index) => ({
+          name: `mirror-${index}`,
+          entry: { packageName: 'models', entryName: 'wall_lantern' },
+          format: 'glb',
+          directory,
+        })),
+    },
+  };
+  const outputs = directories.map((directory) => path.join(snapshot.root, directory));
+  const assertHeld = (): void => {
+    for (const output of outputs) assert.ok(fs.existsSync(path.join(output, '.writer')));
+  };
+  const assertReleased = (): void => {
+    for (const output of outputs) assert.deepEqual(fs.readdirSync(output), ['owner.json'], output);
+  };
+
+  // A live competing transition in the last-acquired directory cannot block release.
+  const mutex = path.join(outputs[2]!, '.writer-transition');
+  const token = 'b'.repeat(32);
+  const marker = path.join(mutex, `owner-${token}.json`);
+  const record = JSON.stringify({ pid: process.pid, host: os.hostname(), token });
+  assert.equal(
+    await withOutputLocks(snapshot, async () => {
+      assertHeld();
+      fs.mkdirSync(mutex);
+      fs.writeFileSync(marker, record);
+      assertLocked(outputs[2]!);
+      return 'published';
+    }),
+    'published',
+  );
+  assert.equal(fs.readFileSync(marker, 'utf8'), record, 'the competing transition stays owned');
+  for (const output of outputs) assert.ok(!fs.existsSync(path.join(output, '.writer')));
+  fs.rmSync(mutex, { recursive: true });
+  assertReleased();
+  await withOutputLocks(snapshot, async () => assertHeld());
+  assertReleased();
+
+  // Fail cleanup in two directories, including the first release in reverse lock order.
+  const failures = [new Error('release c failed'), new Error('release b failed')];
+  const injected: Error[] = [];
+  const rename = fs.renameSync;
+  const retire = mock.method(fs, 'renameSync', (source: fs.PathLike, target: fs.PathLike) => {
+    if (source === path.join(outputs[2]!, '.writer') && !injected.includes(failures[0]!)) {
+      injected.push(failures[0]!);
+      throw failures[0];
+    }
+    rename(source, target);
+  });
+  const rm = fs.rmSync;
+  const fault = mock.method(fs, 'rmSync', (...args: Parameters<typeof fs.rmSync>) => {
+    const [file] = args;
+    if (typeof file === 'string' && path.basename(file).startsWith('.writer-stage-')) {
+      if (
+        path.dirname(file) === outputs[1] &&
+        !injected.includes(failures[1]!) &&
+        fs.existsSync(path.join(file, 'owner.json'))
+      ) {
+        injected.push(failures[1]!);
+        throw failures[1];
+      }
+    }
+    rm(...args);
+  });
+  const actionFailure = new Error('publication failed');
+  try {
+    for (const primary of [undefined, actionFailure]) {
+      injected.length = 0;
+      await assert.rejects(
+        withOutputLocks(snapshot, async () => {
+          assertHeld();
+          if (primary) throw primary;
+        }),
+        (error: unknown) => {
+          assert.ok(error instanceof AggregateError);
+          assert.deepEqual(error.errors, primary ? [primary, ...failures] : failures);
+          return true;
+        },
+      );
+      assert.deepEqual(injected, failures);
+      assertReleased();
+    }
+  } finally {
+    retire.mock.restore();
+    fault.mock.restore();
+  }
+  await withOutputLocks(snapshot, async () => assertHeld());
+  assertReleased();
+  await exercisePendingRetirement(snapshot, outputs);
+};
+
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-output-integrity-'));
-try {
+const main = async (): Promise<void> => {
   const ws = path.join(temp, 'ws');
   fs.mkdirSync(path.join(ws, 'assets/models'), { recursive: true });
   const lantern = path.join(REPO_ROOT, 'showcase/assets/models/wall_lantern.ashfox');
@@ -122,6 +445,11 @@ try {
   assert.match(locked.stdout, new RegExp(`pid ${process.pid}`));
   assert.ok(fs.existsSync(lock), 'a live writer lock is never removed');
   fs.rmSync(lock, { recursive: true });
+  exerciseLockLifecycle(build, cfg);
+  exerciseTransitionCleanup(build);
+  exerciseLockOwnership(build);
+  exerciseTransitionRace(build);
+  await exerciseOutputCleanup(readSnapshot(cfg));
 
   // R4-25: the metadata index tracks only the current snapshot, and the cache honours its budget.
   const cache = path.join(ws, '.ashfox-cache');
@@ -162,6 +490,10 @@ try {
   assert.equal(fs.readFileSync(pointer, 'utf8'), before, 'the owner keeps its publication');
   assert.equal(runCli(['build', first, '--json']).status, 0);
   console.log('build output integrity: generated dirs, writer lock, cache bounds, ownership ok');
-} finally {
-  fs.rmSync(temp, { recursive: true, force: true });
-}
+};
+void main()
+  .finally(() => fs.rmSync(temp, { recursive: true, force: true }))
+  .catch((error: unknown) => {
+    process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`);
+    process.exitCode = 1;
+  });

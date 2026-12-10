@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { BuildFailure, type CompiledBundle, type Snapshot } from '../bundle/contract';
 import { BUNDLE_CURRENT, BUNDLE_OUTPUT_OWNER } from '../bundle/receipt';
 import { digest, json } from '../shared/digest';
-import { acquireWriterLock } from './outputLock';
+import { acquireWriterLock, isWriterLockEntry } from './outputLock';
 import { contained, noLinks, listFiles } from './paths';
 import { assertSnapshot } from './snapshot';
 import { verifyBundle } from './verify';
@@ -14,7 +14,7 @@ const outputMarker = (source?: string): string =>
 const claimOutput = (directory: string, source: string | undefined): void => {
   const marker = outputMarker(source);
   const owner = path.join(directory, 'owner.json');
-  const entries = fs.readdirSync(directory).filter((name) => name !== '.writer');
+  const entries = fs.readdirSync(directory).filter((name) => !isWriterLockEntry(name));
   if (entries.length === 0) return fs.writeFileSync(owner, marker, { flag: 'wx' });
   noLinks(owner);
   const existing = fs.existsSync(owner) ? fs.readFileSync(owner, 'utf8') : undefined;
@@ -28,32 +28,45 @@ const claimOutput = (directory: string, source: string | undefined): void => {
     'Give each source a distinct asset id or output directory.',
   );
 };
-const lockOutput = (directory: string, source: string | undefined): (() => void) => {
-  const lock = acquireWriterLock(directory);
-  try {
-    claimOutput(directory, source);
-    return () => fs.rmSync(lock, { recursive: true });
-  } catch (error) {
-    fs.rmSync(lock, { recursive: true });
-    throw error;
+const releaseOutputs = (releases: (() => void)[]): unknown[] => {
+  const errors: unknown[] = [];
+  for (const release of releases.reverse()) {
+    try {
+      release();
+    } catch (error) {
+      errors.push(error);
+    }
   }
+  return errors;
 };
+
 export const withOutputLocks = async <T>(
   snapshot: Snapshot,
   action: () => Promise<T>,
 ): Promise<T> => {
   const releases: (() => void)[] = [];
+  let failure: { readonly error: unknown } | undefined;
   try {
     const directories = [
       snapshot.config.build.directory,
       ...snapshot.config.exports.map((e) => e.directory),
       ...(snapshot.config.packs ?? []).map((p) => p.directory),
     ].sort();
-    for (const directory of directories)
-      releases.push(lockOutput(contained(snapshot.root, directory), snapshot.outputSource));
+    for (const directory of directories) {
+      const output = contained(snapshot.root, directory);
+      releases.push(acquireWriterLock(output));
+      claimOutput(output, snapshot.outputSource);
+    }
     return await action();
+  } catch (error) {
+    failure = { error };
+    throw error;
   } finally {
-    for (const release of releases.reverse()) release();
+    const errors = releaseOutputs(releases);
+    if (errors.length > 0) {
+      if (failure) errors.unshift(failure.error);
+      throw new AggregateError(errors, 'Output lock cleanup failed');
+    }
   }
 };
 const write = (directory: string, relative: string, bytes: string | Uint8Array): void => {
