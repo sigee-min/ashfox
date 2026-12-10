@@ -79,6 +79,9 @@ export interface AshfoxOffhandIkChain {
 /** Weapon anchor the free hand grips; every engine actor resolves it by this name. */
 export const OFFHAND_IK_GRIP_ANCHOR = 'offhand_grip';
 
+/** Canonical equipment alignment anchor order: `anchor_mount` first, falling back to `anchor_grip`. */
+export const EQUIP_ALIGNMENT_ANCHORS: readonly [string, string] = Object.freeze(['mount', 'grip']);
+
 /** Canonical offhand IK chains Three.js, Godot and Unity actors solve, in evaluation order. */
 export const OFFHAND_IK_CHAINS: readonly AshfoxOffhandIkChain[] = Object.freeze([
   Object.freeze({

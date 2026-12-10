@@ -10,6 +10,7 @@ import { VFX_RUNTIME_BLEND } from '../../../../../library/sdk/spec/vfx';
 import {
   ENCOUNTER_SEED_MIX,
   ENCOUNTER_XORSHIFT,
+  EQUIP_ALIGNMENT_ANCHORS,
   OFFHAND_IK_CHAINS,
   OFFHAND_IK_GRIP_ANCHOR,
 } from '../../../../../library/sdk/spec/runtime';
@@ -173,4 +174,5 @@ export const buildGodotOffhandIkConsts = (): string =>
   [
     `const OFFHAND_IK_GRIP := ${JSON.stringify(OFFHAND_IK_GRIP_ANCHOR)}`,
     `const OFFHAND_IK_CHAINS := ${JSON.stringify(OFFHAND_IK_CHAINS)}`,
+    `const EQUIP_ALIGNMENT_ANCHORS := ${JSON.stringify(EQUIP_ALIGNMENT_ANCHORS)}`,
   ].join('\n');

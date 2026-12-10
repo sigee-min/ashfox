@@ -10,6 +10,8 @@ signal cue_triggered(cue_name: String, world_position: Vector3, payload: Diction
 var asset_id: String = ""
 var damage_state: String = "intact"
 var lifecycle_state: String = "alive"
+var rig: Dictionary = {}
+var armor: Dictionary = {}
 var anchors: Dictionary = {}
 var _bones: Dictionary = {}
 var hooks: Dictionary = {}
@@ -40,6 +42,11 @@ func setup(runtime: AshfoxRuntime, id: String, hooks_doc: Dictionary, colliders:
 	_runtime = runtime
 	asset_id = id
 	hooks = hooks_doc
+	var asset_entry: Dictionary = _runtime.get_asset_entry(id) if _runtime != null else {}
+	var raw_rig = hooks_doc.get("rig", asset_entry.get("rig", {}))
+	rig = raw_rig if typeof(raw_rig) == TYPE_DICTIONARY else {}
+	var raw_armor = hooks_doc.get("armor", asset_entry.get("armor", {}))
+	armor = raw_armor if typeof(raw_armor) == TYPE_DICTIONARY else {}
 	var ds: Dictionary = hooks_doc.get("damageState", {})
 	if ds.has("state"):
 		damage_state = str(ds.get("state", "intact"))
@@ -101,18 +108,58 @@ func set_damage_state(state: String) -> void:
 		if not sfx_id.is_empty():
 			_runtime.configure_audio_player(sfx_id, _ensure_audio_player())
 
+func _equip_metadata(equip_id: String, hooks_doc: Dictionary) -> Dictionary:
+	if hooks_doc.has("armor"):
+		return hooks_doc
+	if _runtime != null and not equip_id.is_empty():
+		return _runtime.get_asset_entry(equip_id)
+	return {}
+
+func _validate_equip_binding(socket: String, metadata: Dictionary) -> Node3D:
+	var mount := _resolve_socket_mount(socket)
+	if mount == null:
+		return null
+	if not metadata.has("armor"):
+		return mount
+	var child_armor: Variant = metadata["armor"]
+	if typeof(child_armor) != TYPE_DICTIONARY:
+		push_error("Malformed armor metadata on socket %s: expected dictionary with rig and slot." % socket)
+		return null
+	var piece: Dictionary = child_armor
+	var piece_rig: Variant = piece.get("rig")
+	var piece_slot: Variant = piece.get("slot")
+	if not (piece_rig is String and piece_slot is String) or piece_rig.is_empty() or piece_slot.is_empty():
+		push_error("Malformed armor metadata on socket %s: rig and slot must be nonempty strings." % socket)
+		return null
+	var host_contract := str(rig.get("contract", ""))
+	if host_contract.is_empty():
+		push_error("Cannot equip armor for rig %s onto socket %s: host actor declares no rig contract." % [piece_rig, socket])
+		return null
+	if host_contract != piece_rig:
+		push_error("Armor rig mismatch on socket %s: piece targets %s, but host rig is %s." % [socket, piece_rig, host_contract])
+		return null
+	if socket != piece_slot:
+		push_error("Armor slot mismatch: piece is authored for %s, cannot equip onto %s." % [piece_slot, socket])
+		return null
+	return mount
+
 func equip(socket: String, scene_res: PackedScene, equip_id: String = "", hooks_doc: Dictionary = {}) -> AshfoxActor:
+	if scene_res == null:
+		if _equipped.has(socket):
+			var prev_unequip: Node = _equipped[socket]
+			if is_instance_valid(prev_unequip):
+				prev_unequip.queue_free()
+			_equipped.erase(socket)
+		_apply_equipped_offhand_ik()
+		return null
+	var mount := _validate_equip_binding(socket, _equip_metadata(equip_id, hooks_doc))
+	if mount == null:
+		return null
 	if _equipped.has(socket):
 		var prev: Node = _equipped[socket]
 		if is_instance_valid(prev):
 			prev.queue_free()
 		_equipped.erase(socket)
-	if scene_res == null:
-		_apply_equipped_offhand_ik()
-		return null
-	var mount := _resolve_socket_mount(socket)
-	if mount == null:
-		return null
 	var child := AshfoxActor.new()
 	child.name = equip_id if not equip_id.is_empty() else socket
 	child.add_child(scene_res.instantiate())
@@ -140,12 +187,15 @@ func _relative_to_ancestor(node: Node3D, ancestor: Node3D) -> Transform3D:
 	return t
 
 func _align_grip_to_mount(child: AshfoxActor) -> void:
-	if not child.anchors.has("grip"):
+	child.transform = Transform3D.IDENTITY
+	var anchor_node: Node3D = null
+	for anchor_key in EQUIP_ALIGNMENT_ANCHORS:
+		if child.anchors.has(anchor_key) and child.anchors[anchor_key] is Node3D:
+			anchor_node = child.anchors[anchor_key] as Node3D
+			break
+	if anchor_node == null:
 		return
-	var grip_node := child.anchors["grip"] as Node3D
-	if grip_node == null:
-		return
-	var rel := _relative_to_ancestor(grip_node, child)
+	var rel := _relative_to_ancestor(anchor_node, child)
 	child.transform = rel.affine_inverse()
 
 func _apply_equipped_offhand_ik() -> void:

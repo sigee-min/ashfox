@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { EQUIP_ALIGNMENT_ANCHORS } from '../../spec/runtime';
 import type { AshfoxArmorMeta, AshfoxRigMeta } from './types';
 
 type AshfoxEquipErrorCode =
@@ -120,7 +121,7 @@ export function validateEquipBinding(
   socket: string,
   childArmor: AshfoxArmorMeta | undefined,
 ): THREE.Object3D {
-  const mount = hostAnchors[socket];
+  const mount = Object.hasOwn(hostAnchors, socket) ? hostAnchors[socket] : undefined;
   if (!mount) {
     throw new AshfoxEquipError(
       'equip.unknown-socket',
@@ -179,7 +180,13 @@ export function alignEquipNodeToMount(
   childRoot.position.set(0, 0, 0);
   childRoot.quaternion.identity();
   childRoot.scale.set(1, 1, 1);
-  const anchor = childAnchors.mount ?? childAnchors.grip;
+  let anchor: THREE.Object3D | undefined;
+  for (const key of EQUIP_ALIGNMENT_ANCHORS) {
+    if (Object.hasOwn(childAnchors, key) && childAnchors[key]) {
+      anchor = childAnchors[key];
+      break;
+    }
+  }
   if (!anchor) {
     childRoot.updateMatrixWorld(true);
     return;

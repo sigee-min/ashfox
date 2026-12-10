@@ -33,12 +33,17 @@ namespace Ashfox.Runtime
         public string LifecycleState { get; private set; } = "alive";
         public bool IsDead => LifecycleState != "alive";
         public AshfoxHooksDocument Hooks { get; private set; }
+        public AshfoxRigMeta Rig { get; private set; }
+        public AshfoxArmorMeta Armor { get; private set; }
         public AshfoxCueUnityEvent onCueTriggered = new AshfoxCueUnityEvent();
         public event Action<AshfoxCuePayload> OnCue;
 
         public void Initialize(AshfoxRuntime runtime, string assetId, AshfoxHooksDocument hooks, AshfoxColliderSet colliders)
         {
             _runtime = runtime; AssetId = assetId; Hooks = hooks;
+            var entry = runtime != null ? runtime.GetAssetEntry(assetId) : null;
+            Rig = (hooks?.rig != null && !string.IsNullOrEmpty(hooks.rig.contract)) ? hooks.rig : entry?.rig;
+            Armor = hooks?.armor ?? entry?.armor;
             if (hooks?.damageState != null && !string.IsNullOrEmpty(hooks.damageState.state)) DamageState = hooks.damageState.state;
             _animator = GetComponent<Animator>(); _lodGroup = GetComponent<LODGroup>();
             IndexHierarchy(); ValidateAnchors(hooks); AttachColliders(colliders);
@@ -196,28 +201,49 @@ namespace Ashfox.Runtime
             }
         }
 
+        private void ValidateArmorBinding(string socket, AshfoxArmorMeta childArmor)
+        {
+            if (childArmor == null) return;
+            if (string.IsNullOrEmpty(childArmor.rig) || string.IsNullOrEmpty(childArmor.slot))
+                throw new System.ArgumentException($"Malformed armor metadata on socket {socket}: rig and slot must be nonempty strings.", nameof(socket));
+            if (Rig == null || string.IsNullOrEmpty(Rig.contract))
+                throw new System.InvalidOperationException($"Cannot equip armor for rig {childArmor.rig} onto socket {socket}: host actor declares no rig contract.");
+            if (!string.Equals(Rig.contract, childArmor.rig, StringComparison.Ordinal))
+                throw new System.ArgumentException($"Armor rig mismatch on socket {socket}: piece targets {childArmor.rig}, but host rig is {Rig.contract}.", nameof(socket));
+            if (!string.Equals(socket, childArmor.slot, StringComparison.Ordinal))
+                throw new System.ArgumentException($"Armor slot mismatch: piece is authored for {childArmor.slot}, cannot equip onto {socket}.", nameof(socket));
+        }
+
         public AshfoxAssetActor Equip(string socket, GameObject prefab, string assetId = null, string hooksJson = null)
         {
-            if (_equipped.TryGetValue(socket, out var prev) && prev != null) { Destroy(prev.gameObject); _equipped.Remove(socket); }
-            if (prefab == null) { ApplyEquippedOffhandIk(); return null; }
+            if (prefab == null) { if (_equipped.TryGetValue(socket, out var prevNull) && prevNull != null) { Destroy(prevNull.gameObject); _equipped.Remove(socket); } ApplyEquippedOffhandIk(); return null; }
             if (!_anchors.TryGetValue(socket, out var mount)) throw new System.ArgumentException($"Unknown socket {socket}: the rig declares no anchor or socket with that id.", nameof(socket));
+            var hooks = string.IsNullOrEmpty(hooksJson) ? null : AshfoxRuntime.LoadHooksFromJson(hooksJson);
+            ValidateArmorBinding(socket, hooks?.armor ?? _runtime?.GetAssetEntry(assetId)?.armor);
+            if (_equipped.TryGetValue(socket, out var prev) && prev != null) { Destroy(prev.gameObject); _equipped.Remove(socket); }
             var go = Instantiate(prefab, mount, false);
             var child = go.GetComponent<AshfoxAssetActor>() ?? go.AddComponent<AshfoxAssetActor>();
-            var hooks = string.IsNullOrEmpty(hooksJson) ? null : AshfoxRuntime.LoadHooksFromJson(hooksJson);
             child.Initialize(_runtime, assetId ?? socket, hooks, hooks?.colliders);
-            AlignGripToMount(child, go.transform, mount);
+            AlignGripToMount(child, go.transform);
             _equipped[socket] = child;
             ApplyEquippedOffhandIk();
             return child;
         }
 
-        private static void AlignGripToMount(AshfoxAssetActor child, Transform rootTr, Transform mount)
+        private static void AlignGripToMount(AshfoxAssetActor child, Transform rootTr)
         {
-            if (!child._anchors.TryGetValue("grip", out var gripTr) || gripTr == null) return;
-            var relRot = Quaternion.Inverse(rootTr.rotation) * gripTr.rotation;
-            var relPos = rootTr.InverseTransformPoint(gripTr.position);
-            rootTr.localRotation = Quaternion.Inverse(relRot);
-            rootTr.localPosition = -(rootTr.localRotation * relPos);
+            rootTr.localPosition = Vector3.zero;
+            rootTr.localRotation = Quaternion.identity;
+            rootTr.localScale = Vector3.one;
+            Transform anchorTr = null;
+            foreach (var key in AshfoxSdkTuning.EquipAlignmentAnchors)
+                if (child._anchors.TryGetValue(key, out var found) && found != null) { anchorTr = found; break; }
+            if (anchorTr == null) return;
+            var inverse = anchorTr.worldToLocalMatrix * rootTr.localToWorldMatrix;
+            Vector3 x = inverse.GetColumn(0), y = inverse.GetColumn(1), z = inverse.GetColumn(2);
+            rootTr.localPosition = inverse.GetColumn(3);
+            rootTr.localRotation = Quaternion.LookRotation(z, y);
+            rootTr.localScale = new Vector3(inverse.determinant < 0f ? -x.magnitude : x.magnitude, y.magnitude, z.magnitude);
         }
 
         private void ApplyEquippedOffhandIk()

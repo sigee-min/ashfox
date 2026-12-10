@@ -147,11 +147,49 @@ export function holdPosedLod(lod: THREE.LOD | undefined, hold: boolean): void {
   }
 }
 
+interface AshfoxGenerationTracker {
+  next(key: string): number;
+  invalidate(key: string): void;
+  invalidateMatching(predicate: (key: string) => boolean): void;
+  invalidateAll(): void;
+  isCurrent(key: string, token: number): boolean;
+}
+
+/** Monotonic keyed generation tracker (SSOT) for cancelling stale async equips, swaps, and decodes. */
+export function createGenerationTracker(): AshfoxGenerationTracker {
+  let seq = 0;
+  let epoch = 0;
+  const active = new Map<string, { readonly epoch: number; readonly seq: number }>();
+  return {
+    next(key) {
+      seq += 1;
+      active.set(key, { epoch, seq });
+      return seq;
+    },
+    invalidate(key) {
+      active.delete(key);
+    },
+    invalidateMatching(predicate) {
+      for (const key of [...active.keys()]) {
+        if (predicate(key)) active.delete(key);
+      }
+    },
+    invalidateAll() {
+      epoch += 1;
+      active.clear();
+    },
+    isCurrent(key, token) {
+      const entry = active.get(key);
+      return entry !== undefined && entry.epoch === epoch && entry.seq === token;
+    },
+  };
+}
+
 export function collectAnchors(
   root: THREE.Object3D,
   hooks?: AshfoxHooksDoc,
 ): Record<string, THREE.Object3D> {
-  const anchors: Record<string, THREE.Object3D> = {};
+  const anchors: Record<string, THREE.Object3D> = Object.create(null);
   root.traverse((obj) => {
     const hook = (obj.userData as { ashfox?: { hook?: { kind?: string; id?: string } } })?.ashfox
       ?.hook;
@@ -159,7 +197,7 @@ export function collectAnchors(
     else if (obj.name.startsWith('anchor_')) anchors[obj.name.slice(7)] = obj;
   });
   for (const decl of hooks?.anchors ?? []) {
-    if (!anchors[decl.id]) {
+    if (!Object.hasOwn(anchors, decl.id)) {
       throw new Error(
         `ashfox: ${root.name || 'asset'} has no GLB node "anchor_${decl.id}"; anchors resolve only from the exported GLB nodes`,
       );
@@ -172,7 +210,7 @@ export function resolveSocketMount(
   anchors: Record<string, THREE.Object3D>,
   socket: string,
 ): THREE.Object3D {
-  const mount = anchors[socket];
+  const mount = Object.hasOwn(anchors, socket) ? anchors[socket] : undefined;
   if (!mount) {
     throw new AshfoxEquipError(
       'equip.unknown-socket',

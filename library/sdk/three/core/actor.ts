@@ -15,6 +15,7 @@ import {
   animLodInterval,
   buildLodGroup,
   collectAnchors,
+  createGenerationTracker,
   holdPosedLod,
   matchHitZone,
   resolveRelUrl,
@@ -63,6 +64,9 @@ export function createActorInstance(
   let mixer = new THREE.AnimationMixer(root);
   const listeners = new Map<string, Set<AshfoxCueCallback>>();
   const equipped = new Map<string, AshfoxActor>();
+  const equipGen = createGenerationTracker();
+  const damageGen = createGenerationTracker();
+  let armorUnequipSeq = 0;
   let currentDamageState: AshfoxDamageStateKind =
     hooks?.damageState?.state ?? asset.damageState?.state ?? 'intact';
   let activeTemplate = instance.template;
@@ -86,7 +90,8 @@ export function createActorInstance(
   let animFrame = 0;
 
   const emitCue = (cue: AshfoxCueRecord): void => {
-    const anchorObj = (cue.anchor ? anchors[cue.anchor] : undefined) ?? root;
+    const anchorObj =
+      (cue.anchor && Object.hasOwn(anchors, cue.anchor) ? anchors[cue.anchor] : undefined) ?? root;
     if (cue.kind === 'vfx') {
       void services.spawnVfx(cue.name, anchorObj, soundOwner);
       return;
@@ -173,11 +178,59 @@ export function createActorInstance(
   };
 
   const unequipSocket = (socket: string): void => {
+    equipGen.invalidate(socket);
     const prev = equipped.get(socket);
     if (!prev) return;
     prev.dispose();
     equipped.delete(socket);
     applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
+  };
+
+  const disposeStaged = (staged: readonly { readonly child: AshfoxActor | null }[]): void => {
+    for (const item of staged) item.child?.dispose();
+  };
+
+  const toggleDamageVisibility = (nextState: AshfoxDamageStateKind): void => {
+    root.traverse((obj) => {
+      const m = /^(?:damage_|.+_)(intact|damaged|destroyed)$/.exec(obj.name);
+      if (m) obj.visible = m[1] === nextState;
+    });
+  };
+
+  const commitDamageTemplate = (
+    next: AshfoxInstance,
+    target: AshfoxManifestAsset,
+    nextAnchors: Record<string, THREE.Object3D>,
+  ): void => {
+    const saved = [...equipped.entries()];
+    for (const [, ch] of saved) ch.root.removeFromParent();
+    for (const ch of [...root.children]) root.remove(ch);
+    for (const ch of [...next.root.children]) root.add(ch);
+    services.templates.release(activeTemplate);
+    activeTemplate = next.template;
+    hostRig = readAshfoxRigMeta(next.root, target.rig ?? hostRig);
+    mixer.stopAllAction();
+    activeClips = activeTemplate.animations;
+    mixer = new THREE.AnimationMixer(root);
+    pendingAnimDt = 0;
+    animFrame = 0;
+    lod = buildLodGroup(root);
+    holdPosedLod(
+      lod,
+      lifecycle === 'dying' || lifecycle === 'dead' || (activeClip !== null && !isLoop),
+    );
+    anchors = nextAnchors;
+    for (const [s, ch] of saved) {
+      const survivingMount = Object.hasOwn(anchors, s) ? anchors[s] : undefined;
+      if (survivingMount) {
+        survivingMount.add(ch.root);
+        alignEquipNodeToMount(ch.root, ch.anchors);
+      } else {
+        ch.dispose();
+        equipped.delete(s);
+      }
+    }
+    if (equipped.size > 0) applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
   };
 
   const colliders = hooks?.colliders ?? asset.colliders;
@@ -207,17 +260,15 @@ export function createActorInstance(
     get isDead() {
       return lifecycle !== 'alive';
     },
-    getAnchor: (name) => anchors[name],
+    getAnchor: (name) => (Object.hasOwn(anchors, name) ? anchors[name] : undefined),
     getHitZone: (collider) =>
       lifecycle === 'alive' ? matchHitZone(root, colliders?.hitzones, collider) : undefined,
     async setDamageState(nextState) {
-      currentDamageState = nextState;
-      root.traverse((obj) => {
-        const m = /^(?:damage_|.+_)(intact|damaged|destroyed)$/.exec(obj.name);
-        if (m) obj.visible = m[1] === nextState;
-      });
+      if (actorDisposed) return;
+      const gen = damageGen.next('state');
       const meta = hooks?.damageState ?? asset.damageState;
       const manifest = await getManifest();
+      if (actorDisposed || !damageGen.isCurrent('state', gen)) return;
       const baseId = meta?.baseId ?? id.replace(/_(intact|damaged|destroyed)$/, '');
       const variantId = meta?.variants?.[nextState];
       const target = manifest.assets.find(
@@ -229,41 +280,21 @@ export function createActorInstance(
       const targetMeta = target?.damageState ?? (meta?.state === nextState ? meta : undefined);
       if (target?.model && target.id !== id) {
         const next = await services.templates.instantiate(resolveRelUrl(target.model, baseUrl));
-        if (actorDisposed) {
+        if (actorDisposed || !damageGen.isCurrent('state', gen)) {
           services.templates.release(next.template);
           return;
         }
-        const saved = [...equipped.entries()];
-        for (const [, ch] of saved) ch.root.removeFromParent();
-        for (const ch of [...root.children]) root.remove(ch);
-        for (const ch of [...next.root.children]) root.add(ch);
-        services.templates.release(activeTemplate);
-        activeTemplate = next.template;
-        hostRig = readAshfoxRigMeta(next.root, target.rig ?? hostRig);
-        mixer.stopAllAction();
-        activeClips = activeTemplate.animations;
-        mixer = new THREE.AnimationMixer(root);
-        pendingAnimDt = 0;
-        animFrame = 0;
-        lod = buildLodGroup(root);
-        holdPosedLod(
-          lod,
-          lifecycle === 'dying' || lifecycle === 'dead' || (activeClip !== null && !isLoop),
-        );
-        anchors = collectAnchors(root, hooks);
-        for (const [s, ch] of saved) {
-          const survivingMount = anchors[s];
-          if (survivingMount) {
-            survivingMount.add(ch.root);
-            alignEquipNodeToMount(ch.root, ch.anchors);
-          } else {
-            ch.dispose();
-            equipped.delete(s);
-          }
+        let nextAnchors: Record<string, THREE.Object3D>;
+        try {
+          nextAnchors = collectAnchors(next.root, hooks);
+        } catch (err) {
+          services.templates.release(next.template);
+          throw err;
         }
-        if (equipped.size > 0)
-          applyEquippedOffhandIk(root, anchors, indexActorBones(root), equipped);
+        commitDamageTemplate(next, target, nextAnchors);
       }
+      currentDamageState = nextState;
+      toggleDamageVisibility(nextState);
       if (nextState !== 'intact') {
         if (targetMeta?.breakVfx) void services.spawnVfx(targetMeta.breakVfx, root, soundOwner);
         if (targetMeta?.breakSound)
@@ -283,15 +314,24 @@ export function createActorInstance(
         unequipSocket(socket);
         return null;
       }
+      const gen = equipGen.next(socket);
+      const armorEpoch = armorUnequipSeq;
       const child = await spawnChild(assetId);
       try {
         assertNotDisposed(socket);
-        const targetMount = validateEquipBinding(
-          anchors,
-          hostRig,
-          socket,
-          readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor,
-        );
+        if (!equipGen.isCurrent(socket, gen)) {
+          child.dispose();
+          return null;
+        }
+        const childArmor = readAshfoxArmorMeta(child.root, undefined, socket) ?? child.armor;
+        if (
+          armorEpoch !== armorUnequipSeq &&
+          isArmorEquippedEntry(socket, child.root, childArmor)
+        ) {
+          child.dispose();
+          return null;
+        }
+        const targetMount = validateEquipBinding(anchors, hostRig, socket, childArmor);
         commitEquippedChild(socket, targetMount, child);
       } catch (err) {
         child.dispose();
@@ -304,6 +344,12 @@ export function createActorInstance(
       const entries = Object.entries(pieces);
       assertNotDisposed(entries[0]?.[0] ?? 'armor_set');
       for (const [socket] of entries) resolveSocketMount(anchors, socket);
+      const tokens = new Map<string, number>();
+      for (const [socket] of entries) tokens.set(socket, equipGen.next(socket));
+      const armorEpoch = armorUnequipSeq;
+      const isSetCurrent = (): boolean =>
+        entries.every(([s]) => equipGen.isCurrent(s, tokens.get(s)!)) &&
+        armorEpoch === armorUnequipSeq;
       const staged: { socket: string; child: AshfoxActor | null }[] = [];
       let committed: { socket: string; mount: THREE.Object3D; child: AshfoxActor | null }[];
       try {
@@ -315,6 +361,10 @@ export function createActorInstance(
           const child = await spawnChild(assetId);
           staged.push({ socket, child });
           assertNotDisposed(socket);
+          if (!isSetCurrent()) {
+            disposeStaged(staged);
+            return {};
+          }
           validateEquipBinding(
             anchors,
             hostRig,
@@ -323,6 +373,10 @@ export function createActorInstance(
           );
         }
         assertNotDisposed(entries[0]?.[0] ?? 'armor_set');
+        if (!isSetCurrent()) {
+          disposeStaged(staged);
+          return {};
+        }
         committed = staged.map(({ socket, child }) => ({
           socket,
           mount: child
@@ -336,7 +390,7 @@ export function createActorInstance(
           child,
         }));
       } catch (err) {
-        for (const item of staged) item.child?.dispose();
+        disposeStaged(staged);
         throw err;
       }
       const result: Record<string, AshfoxActor | null> = {};
@@ -351,9 +405,12 @@ export function createActorInstance(
       unequipSocket(socket);
     },
     unequipAllArmor() {
+      armorUnequipSeq += 1;
+      equipGen.invalidateMatching((s) => s.startsWith('armor_'));
       let removed = false;
       for (const [socket, child] of [...equipped.entries()]) {
         if (!isArmorEquippedEntry(socket, child.root, child.armor)) continue;
+        equipGen.invalidate(socket);
         child.dispose();
         equipped.delete(socket);
         removed = true;
@@ -477,6 +534,8 @@ export function createActorInstance(
       lifecycle = 'disposed';
       if (actorDisposed) return;
       actorDisposed = true;
+      equipGen.invalidateAll();
+      damageGen.invalidateAll();
       for (const ch of equipped.values()) ch.dispose();
       equipped.clear();
       activeAction?.stop();

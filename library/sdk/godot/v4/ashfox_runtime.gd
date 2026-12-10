@@ -56,6 +56,9 @@ func load_json_doc(path: String) -> Dictionary:
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
 	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
 
+func get_asset_entry(asset_id: String) -> Dictionary:
+	return _assets_by_id.get(asset_id, {}) if not asset_id.is_empty() else {}
+
 func register_audio_stream(sound_id: String, stream: AudioStream) -> void:
 	_audio_streams[sound_id] = stream
 
@@ -675,7 +678,7 @@ func create_crowd(asset_id: String, mesh: Mesh, bat_bytes: PackedByteArray, widt
 		else:
 			var lo := rest_aabb.position - anim_aabb.position
 			var hi := (anim_aabb.position + anim_aabb.size) - (rest_aabb.position + rest_aabb.size)
-			cull_margin = maxf(0.0, maxf(maxf(lo.x, lo.y), maxf(lo.z, maxf(hi.x, hi.y, hi.z))))
+			cull_margin = maxf(0.0, maxf(maxf(lo.x, lo.y), maxf(lo.z, maxf(hi.x, maxf(hi.y, hi.z)))))
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
