@@ -2,7 +2,7 @@ import type {
   WorldCompiledFortification,
   WorldCompiledRetainingWall,
   WorldInfrastructureCollider,
-} from '../contract';
+} from '../contractCivil';
 import type { Xz } from './contract';
 
 const segCollider = (

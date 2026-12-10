@@ -1,4 +1,4 @@
-import type { WorldCompiledFarmPlot } from '../contract';
+import type { WorldCompiledFarmPlot } from '../contractCivil';
 import { hash2d, type Xz } from './contract';
 import { placePlant, type DressingCtx } from './propSite';
 import { yardPoint, type BuildingYard } from './yardAnchors';
@@ -51,7 +51,11 @@ export const plantHedgerow = (ctx: DressingCtx, plot: WorldCompiledFarmPlot): vo
   const n = Math.max(1, Math.floor((hw * 2) / HEDGE_PITCH_M));
   for (let i = 0; i < n; i += 1) {
     const spot = at((i - (n - 1) * 0.5) * HEDGE_PITCH_M, far);
-    const hedge = { id: `hedge_${plot.id}_${i + 1}`, kind: 'hedge', asset: 'field_hedge' };
+    const hedge = {
+      id: `hedge_${plot.id}_${i + 1}`,
+      kind: 'hedge',
+      asset: 'field_hedge',
+    };
     placePlant(ctx, { ...hedge, alongDeg: plot.facingDeg }, [spot]);
   }
 };
