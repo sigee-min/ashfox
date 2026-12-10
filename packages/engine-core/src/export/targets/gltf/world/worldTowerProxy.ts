@@ -178,6 +178,10 @@ const appendSilhouette = (dst: Buffers, t: TowerProxy): void => {
  * Builds the merged far-field tower silhouettes: one setback proxy per stacked placement, read
  * from the compiled stack (no second height authority). Returns `null` for a world without towers.
  */
+/** True when the horizon export carries the merged far-field tower proxy draw. */
+export const hasTowerProxies = (product: WorldProduct): boolean =>
+  collectTowerProxies(product).length > 0;
+
 export const buildTowerProxyMesh = (product: WorldProduct): TowerProxyMesh | null => {
   const towers = collectTowerProxies(product);
   if (towers.length === 0) return null;

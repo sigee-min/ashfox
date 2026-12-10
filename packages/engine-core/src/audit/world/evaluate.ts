@@ -10,6 +10,7 @@ import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/worl
 import { sampleRoadTunnelFloorAt } from '../../compiler/world/tunnelRoute';
 import { auditVillageSettlements } from '../../compiler/world/village';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
+import { hasTowerProxies } from '../../export/targets/gltf/world/worldTowerProxy';
 import type { WorldScatterSpec } from '../../project/world/contract';
 import {
   checkTerrainWatertightness,
@@ -82,8 +83,11 @@ export interface WorldAuditReport {
 
 const PAD_TOLERANCE_M = 0.05;
 const MAX_CHUNK_DRAW_CALLS = 16;
-/** Horizon: one opaque terrain draw plus one separate water draw. */
-const MAX_HORIZON_DRAW_CALLS = 2;
+/** Horizon layers: one opaque terrain draw plus one separate water draw. */
+const HORIZON_LAYER_DRAW_CALLS = 2;
+/** The merged far-field tower proxy adds one draw only when the world has stacked towers. */
+const horizonDrawBudget = (product: WorldProduct): number =>
+  HORIZON_LAYER_DRAW_CALLS + (hasTowerProxies(product) ? 1 : 0);
 /** Single terrain primitive per chunk LOD (u16 on 64m chunks, u32 on >=128m chunks). */
 const MAX_CHUNK_PRIMITIVE_VERTICES = 262144;
 
@@ -262,7 +266,7 @@ const checkHeightIntegrity = (product: WorldProduct) => {
   };
 };
 
-const checkChunkDrawBudget = (bundle: WorldGltfBundle | undefined) => {
+const checkChunkDrawBudget = (product: WorldProduct, bundle: WorldGltfBundle | undefined) => {
   if (!bundle) {
     return {
       maxChunkDrawCalls: 0,
@@ -275,18 +279,19 @@ const checkChunkDrawBudget = (bundle: WorldGltfBundle | undefined) => {
       },
     };
   }
+  const horizonBudget = horizonDrawBudget(product);
   let maxChunkDrawCalls = 0;
   const bad: string[] = [];
   for (const c of bundle.chunks) {
     maxChunkDrawCalls = Math.max(maxChunkDrawCalls, c.meta.drawCallsLod0);
     if (c.meta.drawCallsLod0 > MAX_CHUNK_DRAW_CALLS) bad.push(c.glbPath);
   }
-  if (bundle.horizonDrawCalls < 1 || bundle.horizonDrawCalls > MAX_HORIZON_DRAW_CALLS) {
+  if (bundle.horizonDrawCalls < 1 || bundle.horizonDrawCalls > horizonBudget) {
     bad.push(bundle.horizonGlbPath);
   }
   const message =
     bad.length === 0
-      ? `All chunks within <= ${MAX_CHUNK_DRAW_CALLS} LOD0 draw calls (peak ${maxChunkDrawCalls}) and <= ${MAX_HORIZON_DRAW_CALLS} horizon draws.`
+      ? `All chunks within <= ${MAX_CHUNK_DRAW_CALLS} LOD0 draw calls (peak ${maxChunkDrawCalls}) and <= ${horizonBudget} horizon draws.`
       : `Draw-call budget exceeded on ${bad.join(', ')}.`;
   return {
     maxChunkDrawCalls,
@@ -431,7 +436,7 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
   const road = checkRoadSlopes(product);
   const scatter = checkScatterAvoidance(product);
   const integrity = checkHeightIntegrity(product);
-  const budget = checkChunkDrawBudget(bundle);
+  const budget = checkChunkDrawBudget(product, bundle);
   const vertexBudget = checkChunkVertexBudget(bundle);
   const quantDraws = checkWorldQuantAndDraws(bundle);
   const byteBudget = checkWorldChunkByteBudget(bundle);

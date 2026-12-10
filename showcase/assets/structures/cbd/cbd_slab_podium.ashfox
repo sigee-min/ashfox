@@ -47,6 +47,11 @@ structure cbd_slab_podium {
     }
     facade slab_lobby.south {
       door { at = center; width = 2b; height = 3b; block = podium.Palette.door; hinge = left; frame = podium.Palette.mullion; lintel = podium.Palette.mullion; }
+      // Storefront bays flank the entry so the 28b street elevation reads as glazed retail frontage.
+      window { at = 2b; width = 3b; height = 5b; y_offset = 1b; glass = podium.Palette.glass; frame = podium.Palette.mullion; lintel = podium.Palette.mullion; }
+      window { at = 7b; width = 3b; height = 5b; y_offset = 1b; glass = podium.Palette.glass; frame = podium.Palette.mullion; lintel = podium.Palette.mullion; }
+      window { at = 18b; width = 3b; height = 5b; y_offset = 1b; glass = podium.Palette.glass; frame = podium.Palette.mullion; lintel = podium.Palette.mullion; }
+      window { at = 23b; width = 3b; height = 5b; y_offset = 1b; glass = podium.Palette.glass; frame = podium.Palette.mullion; lintel = podium.Palette.mullion; }
     }
     facade lobby_glazing {
       on = [slab_lobby.north, slab_lobby.east, slab_lobby.west];

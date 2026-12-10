@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
+import type { WorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { worldLodDistances } from '../../src/export/targets/gltf/world/worldLodRing';
 import {
@@ -100,12 +102,13 @@ const loadedChunks = (product: WorldProduct, camera: readonly [number, number]):
   return loaded;
 };
 
-const testZeroTowers = (): void => {
+const testZeroTowers = (): WorldProduct => {
   const product = compileTestWorld(parseWorldSource(world(''), 'w.ashfox'));
   assert.equal(buildTowerProxyMesh(product), null, 'no towers, no proxy');
   const json = glbJson(buildWorldHorizonGlb(product));
   assert.ok(!json.meshes.some((m) => m.name.endsWith('_tower_proxy')), 'no proxy mesh');
   assert.ok(!json.materials.some((m) => m.name === 'world_tower_proxy'), 'no proxy material');
+  return product;
 };
 
 const testSingleDraw = (product: WorldProduct, mesh: TowerProxyMesh): void => {
@@ -150,10 +153,35 @@ const testFarFieldVisibility = (product: WorldProduct, mesh: TowerProxyMesh): vo
   assert.ok(far > 0, 'proxies beyond the LOD ring range are present');
 };
 
+/** The horizon budget is terrain + water, plus one draw only when the world has tower proxies. */
+const horizonGatePassed = (product: WorldProduct, horizonDrawCalls: number): boolean => {
+  const bundle: WorldGltfBundle = {
+    chunks: [],
+    horizonGlbPath: 'world_horizon.glb',
+    horizonGlbBytes: buildWorldHorizonGlb(product),
+    horizonDrawCalls,
+    textures: [],
+    manifestPath: '',
+    manifestJson: '',
+  };
+  const gate = evaluateWorldAudit(product, bundle).hardGates.find(
+    (g) => g.id === 'chunk_draw_budget',
+  );
+  return gate!.passed;
+};
+
+const testHorizonDrawBudget = (towers: WorldProduct, bare: WorldProduct): void => {
+  assert.equal(horizonGatePassed(towers, 3), true, 'terrain + water + proxy fits');
+  assert.equal(horizonGatePassed(towers, 4), false, 'proxy plus one extra primitive fails');
+  assert.equal(horizonGatePassed(bare, 2), true, 'terrain + water fits without towers');
+  assert.equal(horizonGatePassed(bare, 3), false, 'no proxy allowance without towers');
+};
+
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
-  testZeroTowers();
+  const bare = testZeroTowers();
   const product = compileTestWorld(parseWorldSource(world(WALL), 'w.ashfox'), STUB_SIZES);
+  testHorizonDrawBudget(product, bare);
   const mesh = buildTowerProxyMesh(product)!;
   testSingleDraw(product, mesh);
   testFarFieldVisibility(product, mesh);
