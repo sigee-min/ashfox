@@ -102,6 +102,7 @@ interface VoiceParams {
   readonly widthDelay: number;
 }
 
+// Sample-rate guard for resolved formants, including the synthesized fourth formant.
 const clampFormantHz = (hz: number, rate: number): number =>
   Math.max(60, Math.min(rate * 0.44, hz));
 
@@ -168,11 +169,10 @@ const createRattlePool = (): RattleGrain[] =>
 
 const updateNodeCoeffs = (node: CascadeNode, hz: number, bw: number, rate: number): void => {
   const clampedHz = clampFormantHz(hz, rate);
-  const clampedBw = Math.max(30, Math.min(800, bw));
-  if (clampedHz === node.lastHz && clampedBw === node.lastBw) return;
+  if (clampedHz === node.lastHz && bw === node.lastBw) return;
   node.lastHz = clampedHz;
-  node.lastBw = clampedBw;
-  const radius = Math.exp((-Math.PI * clampedBw) / rate);
+  node.lastBw = bw;
+  const radius = Math.exp((-Math.PI * bw) / rate);
   const b = 2 * radius * Math.cos((TAU * clampedHz) / rate);
   const c = radius * radius;
   node.b = b;
