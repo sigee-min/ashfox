@@ -5,6 +5,7 @@ import type {
   RigJoint,
   SkinBonePoints,
 } from '../../animation/contract';
+import { sampleBakedQuatChannel } from '../../animation/numericChannel';
 import {
   IDENTITY_QUAT,
   mirrorQuatAcrossX,
@@ -18,7 +19,6 @@ import {
   findMatchingAnimClip,
   minSkinYAt,
   resolveBakedJointWorld,
-  sampleBakedQuat,
   type MotionGateContext,
   type WorldPose,
 } from './motionDeathGate';
@@ -137,8 +137,8 @@ const checkBilateralSymmetry = (clip: BakedClip, failures: string[]): void => {
     let maxDiff = 0;
     for (let s = 0; s < 24; s += 1) {
       const u = s / 24;
-      const qL = sampleBakedQuat(chL, u * clip.duration, IDENTITY_QUAT);
-      const qR = sampleBakedQuat(chR, ((u + 0.5) % 1) * clip.duration, IDENTITY_QUAT);
+      const qL = sampleBakedQuatChannel(chL, u * clip.duration, IDENTITY_QUAT);
+      const qR = sampleBakedQuatChannel(chR, ((u + 0.5) % 1) * clip.duration, IDENTITY_QUAT);
       const diff = quatAngleDeg(qL, mirrorQuatAcrossX(qR));
       if (diff > maxDiff) maxDiff = diff;
     }

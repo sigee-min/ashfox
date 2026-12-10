@@ -13,14 +13,8 @@ import type {
 } from '../../animation/contract';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
-import {
-  IDENTITY_QUAT,
-  conjugateQuat,
-  mulQuat,
-  quatAngleDeg,
-  quatToRotVec,
-  slerpQuat,
-} from '../../animation/quat';
+import { sampleBakedQuatChannel, sampleBakedVec3Channel } from '../../animation/numericChannel';
+import { conjugateQuat, mulQuat, quatAngleDeg, quatToRotVec } from '../../animation/quat';
 import { evaluateHardMotionGates } from './motionGates';
 import type { AuditObb } from './primObb';
 
@@ -42,46 +36,6 @@ interface MotionAuditInput {
   readonly threshold?: number;
 }
 
-const sampleBakedVec3 = (ch: BakedChannel, time: number, fallback: Vec3): Vec3 => {
-  const keys = ch.keys;
-  if (keys.length === 0) return fallback;
-  if (time <= keys[0]!.time + EPS) return keys[0]!.value as Vec3;
-  if (time >= keys[keys.length - 1]!.time - EPS) return keys[keys.length - 1]!.value as Vec3;
-  for (let i = 0; i < keys.length - 1; i += 1) {
-    const a = keys[i]!;
-    const b = keys[i + 1]!;
-    if (time <= b.time + EPS) {
-      if (a.interpolation === 'step' || b.time - a.time <= EPS) return a.value as Vec3;
-      const u = (time - a.time) / (b.time - a.time);
-      const va = a.value as Vec3;
-      const vb = b.value as Vec3;
-      return [
-        va[0] + (vb[0] - va[0]) * u,
-        va[1] + (vb[1] - va[1]) * u,
-        va[2] + (vb[2] - va[2]) * u,
-      ];
-    }
-  }
-  return keys[keys.length - 1]!.value as Vec3;
-};
-
-const sampleBakedQuat = (ch: BakedChannel, time: number): Quat => {
-  const keys = ch.keys;
-  if (keys.length === 0) return IDENTITY_QUAT;
-  if (time <= keys[0]!.time + EPS) return keys[0]!.value as Quat;
-  if (time >= keys[keys.length - 1]!.time - EPS) return keys[keys.length - 1]!.value as Quat;
-  for (let i = 0; i < keys.length - 1; i += 1) {
-    const a = keys[i]!;
-    const b = keys[i + 1]!;
-    if (time <= b.time + EPS) {
-      if (a.interpolation === 'step' || b.time - a.time <= EPS) return a.value as Quat;
-      const u = (time - a.time) / (b.time - a.time);
-      return slerpQuat(a.value as Quat, b.value as Quat, u);
-    }
-  }
-  return keys[keys.length - 1]!.value as Quat;
-};
-
 const evaluateLoopContinuity = (
   clips: readonly BakedClip[],
 ): { readonly ratio: number; readonly maxVelDiff: number } => {
@@ -92,10 +46,10 @@ const evaluateLoopContinuity = (
     const dt = Math.min(0.02, clip.duration * 0.05);
     for (const ch of clip.channels) {
       if (ch.property !== 'rotation' || ch.keys.length < 2) continue;
-      const q0 = sampleBakedQuat(ch, 0);
-      const q1 = sampleBakedQuat(ch, dt);
-      const qPrev = sampleBakedQuat(ch, clip.duration - dt);
-      const qEnd = sampleBakedQuat(ch, clip.duration);
+      const q0 = sampleBakedQuatChannel(ch, 0);
+      const q1 = sampleBakedQuatChannel(ch, dt);
+      const qPrev = sampleBakedQuatChannel(ch, clip.duration - dt);
+      const qEnd = sampleBakedQuatChannel(ch, clip.duration);
       const poseGap = quatAngleDeg(q0, qEnd);
       const radToDegPerSec = 180 / Math.PI / Math.max(EPS, dt);
       const omegaStart = scale3(quatToRotVec(mulQuat(conjugateQuat(q0), q1)), radToDegPerSec);
@@ -139,14 +93,14 @@ const evaluateWeightAndRoot = (
 };
 
 const sampleAngleSeries = (ch: BakedChannel, duration: number, count: number): number[] => {
-  const qBase = sampleBakedQuat(ch, 0);
+  const qBase = sampleBakedQuatChannel(ch, 0);
   const invBase = conjugateQuat(qBase);
   const vecs: Vec3[] = [];
   let maxVec: Vec3 = [1, 0, 0];
   let maxLen = 0;
   for (let i = 0; i < count; i += 1) {
     const t = (i / Math.max(1, count - 1)) * duration;
-    const rv = quatToRotVec(mulQuat(invBase, sampleBakedQuat(ch, t)));
+    const rv = quatToRotVec(mulQuat(invBase, sampleBakedQuatChannel(ch, t)));
     vecs.push(rv);
     const l = length3(rv);
     if (l > maxLen) {
@@ -259,7 +213,7 @@ const collectChannelSpeeds = (ch: BakedChannel, duration: number, out: number[])
   const dt = duration / steps;
   for (let i = 0; i < steps; i += 1) {
     out.push(
-      quatAngleDeg(sampleBakedQuat(ch, i * dt), sampleBakedQuat(ch, (i + 1) * dt)) /
+      quatAngleDeg(sampleBakedQuatChannel(ch, i * dt), sampleBakedQuatChannel(ch, (i + 1) * dt)) /
         Math.max(EPS, dt),
     );
   }
@@ -334,7 +288,7 @@ const channelRotSpan = (ch: BakedChannel): number => {
 };
 
 const channelPosSpan = (ch: BakedChannel): number => {
-  const p0 = sampleBakedVec3(ch, 0, [0, 0, 0]);
+  const p0 = sampleBakedVec3Channel(ch, 0, [0, 0, 0]);
   let chMax = 0;
   for (const k of ch.keys) chMax = Math.max(chMax, length3(sub3(k.value as Vec3, p0)));
   return chMax;

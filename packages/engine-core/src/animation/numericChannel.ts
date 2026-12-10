@@ -1,6 +1,13 @@
 import type { AnimationScalar, AnimationVec3, TransformChannel } from '../model';
-import type { CurveSpec, Quat } from './contract';
-import { mulQuat, normalizeQuat, quatFromEulerXyzDeg, sampleQuatKeys, type QuatKey } from './quat';
+import type { BakedChannel, CurveSpec, Quat } from './contract';
+import {
+  IDENTITY_QUAT,
+  mulQuat,
+  normalizeQuat,
+  quatFromEulerXyzDeg,
+  sampleQuatKeys,
+  type QuatKey,
+} from './quat';
 
 const EPSILON = 0.000001;
 
@@ -86,6 +93,46 @@ const numericKeys = (channel: TransformChannel): readonly NumericKey[] | null =>
   return keys;
 };
 
+const findSegmentIndex = (keys: readonly NumericKey[], timeSeconds: number): number => {
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    if (keys[i + 1]!.timeSeconds > timeSeconds) return i;
+  }
+  return keys.length - 2;
+};
+
+const sampleVec3Keys = (
+  keys: readonly NumericKey[],
+  timeSeconds: number,
+): NumericAnimationVec3 | null => {
+  if (keys.length === 0) return null;
+  if (keys.length === 1 || timeSeconds <= keys[0]!.timeSeconds) {
+    return keys[0]!.value;
+  }
+  const last = keys.length - 1;
+  if (timeSeconds >= keys[last]!.timeSeconds) {
+    return keys[last]!.value;
+  }
+
+  const startIndex = findSegmentIndex(keys, timeSeconds);
+  const endIndex = startIndex + 1;
+  const start = keys[startIndex]!;
+  const end = keys[endIndex]!;
+  const duration = end.timeSeconds - start.timeSeconds;
+  if (start.interpolation === 'step' || duration <= EPSILON) return start.value;
+
+  const progress = Math.min(1, Math.max(0, (timeSeconds - start.timeSeconds) / duration));
+  if (start.interpolation === 'catmullrom') {
+    return interpolateCatmullRom(
+      keys[Math.max(0, startIndex - 1)]!.value,
+      start.value,
+      end.value,
+      keys[Math.min(last, endIndex + 1)]!.value,
+      progress,
+    );
+  }
+  return interpolateLinear(start.value, end.value, progress);
+};
+
 export const sampleNumericTransformChannel = (
   channel: TransformChannel,
   timeSeconds: number,
@@ -93,35 +140,7 @@ export const sampleNumericTransformChannel = (
   if (!Number.isFinite(timeSeconds)) return null;
   const keys = numericKeys(channel);
   if (!keys || keys.length === 0) return null;
-  if (timeSeconds <= keys[0].timeSeconds + EPSILON) {
-    return keys[0].value;
-  }
-
-  const endIndex = keys.findIndex((key) => key.timeSeconds >= timeSeconds - EPSILON);
-  if (endIndex < 0) return keys.at(-1)?.value ?? null;
-  if (endIndex === 0) return keys[0].value;
-
-  const startIndex = endIndex - 1;
-  const start = keys[startIndex];
-  const end = keys[endIndex];
-  if (Math.abs(timeSeconds - end.timeSeconds) <= EPSILON) {
-    return end.value;
-  }
-  if (start.interpolation === 'step') return start.value;
-
-  const duration = end.timeSeconds - start.timeSeconds;
-  const progress =
-    duration <= 0 ? 0 : Math.min(1, Math.max(0, (timeSeconds - start.timeSeconds) / duration));
-  if (start.interpolation === 'catmullrom') {
-    return interpolateCatmullRom(
-      keys[Math.max(0, startIndex - 1)].value,
-      start.value,
-      end.value,
-      keys[Math.min(keys.length - 1, endIndex + 1)].value,
-      progress,
-    );
-  }
-  return interpolateLinear(start.value, end.value, progress);
+  return sampleVec3Keys(keys, timeSeconds);
 };
 
 export const quaternionToEulerXyzDegrees = (quaternion: Quat): NumericAnimationVec3 => {
@@ -210,4 +229,42 @@ export const sampleComposedQuaternionChannel = (
   if (!keys || keys.length === 0) return null;
   const rel = sampleQuatKeys(keys, timeSeconds, linearQuatCurve, false);
   return mulQuat(quatFromEulerXyzDeg(restEulerDeg), rel);
+};
+
+const bakedVec3Keys = (channel: BakedChannel): readonly NumericKey[] =>
+  [...channel.keys]
+    .sort((left, right) => left.time - right.time)
+    .map((key) => ({
+      timeSeconds: key.time,
+      value: key.value as NumericAnimationVec3,
+      interpolation: key.interpolation,
+    }));
+
+const bakedQuatKeys = (channel: BakedChannel): readonly QuatKey[] =>
+  [...channel.keys]
+    .sort((left, right) => left.time - right.time)
+    .map((key) => ({
+      time: key.time,
+      quat: normalizeQuat(key.value as Quat),
+      curve: toQuatCurve(key.interpolation),
+    }));
+
+/** Sample an absolute baked vec3 channel using the canonical segment evaluator. */
+export const sampleBakedVec3Channel = (
+  channel: BakedChannel | undefined,
+  timeSeconds: number,
+  fallback: NumericAnimationVec3,
+): NumericAnimationVec3 => {
+  if (!channel || channel.keys.length === 0 || !Number.isFinite(timeSeconds)) return fallback;
+  return sampleVec3Keys(bakedVec3Keys(channel), timeSeconds) ?? fallback;
+};
+
+/** Sample an absolute baked quaternion channel using the canonical quaternion evaluator. */
+export const sampleBakedQuatChannel = (
+  channel: BakedChannel | undefined,
+  timeSeconds: number,
+  fallback: Quat = IDENTITY_QUAT,
+): Quat => {
+  if (!channel || channel.keys.length === 0 || !Number.isFinite(timeSeconds)) return fallback;
+  return sampleQuatKeys(bakedQuatKeys(channel), timeSeconds, linearQuatCurve, false);
 };

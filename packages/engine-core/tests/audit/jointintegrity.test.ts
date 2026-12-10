@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace, evaluateAssetQuality } from '../../src';
+import {
+  compileDirectoryWorkspace,
+  evaluateAssetQuality,
+  sampleComposedQuaternionChannel,
+} from '../../src';
+import { quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
+import { buildChannelLookup, poseBonesAt } from '../../src/audit/model/poseObb';
 import { loadStdLibsCached, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 const virtualLibs = loadStdLibsCached();
@@ -252,4 +258,93 @@ const straightGate = straightReport.hardGates.find((g) => g.id === 'articulated_
 assert.equal(straightGate?.passed, false, 'Expected straight hind leg pillar to fail');
 assert.match(straightGate?.message ?? '', /sculpted angled thigh\/hock/i);
 
-console.log('jointintegrity: 6 quadrupeds + 8 non-quadrupeds + 5 adversarial checks passed');
+// 7. Interior STEP quaternion keyframe triggers jointIntegrity and matches canonical reference pose.
+{
+  const stepSource = makeBrokenQuadSource({
+    clipMotion: `track front_left_upper.rotation { key 0s = (0deg, 0deg, 0deg) step; key 0.4s = (0deg, 0deg, 75deg) step; key 0.8s = (0deg, 0deg, 0deg) step; }
+    track front_left_lower.rotation { key 0s = (0deg, 0deg, 0deg) step; key 0.4s = (0deg, 0deg, 35deg) step; key 0.8s = (0deg, 0deg, 0deg) step; }`,
+  });
+  const cfg = JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name: 'joint-integrity-step',
+    packages: [
+      {
+        name: 'test',
+        root: 'assets/models',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          dependencies: [],
+          entries: [{ name: 'test_quad', path: 'test_quad.ashfox' }],
+          modules: [],
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  const res = compileDirectoryWorkspace(
+    cfg,
+    [{ path: 'assets/models/test_quad.ashfox', source: stepSource }],
+    virtualLibs,
+  );
+  assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
+  const prod = res.products[0];
+  assert.equal(prod?.kind, 'model');
+  const clip = Object.values(prod.model.animations)[0]!;
+  const withQuatKeys = {
+    ...prod.model,
+    animations: {
+      ...prod.model.animations,
+      [clip.id]: {
+        ...clip,
+        channels: Object.fromEntries(
+          Object.entries(clip.channels).map(([cid, ch]) => [
+            cid,
+            ch.property === 'rotation'
+              ? {
+                  ...ch,
+                  keys: ch.keys.map((k) => ({
+                    ...k,
+                    quaternion: quatFromEulerXyzDeg(k.value as readonly [number, number, number]),
+                  })),
+                }
+              : ch,
+          ]),
+        ),
+      },
+    },
+  };
+  const stepClip = withQuatKeys.animations[clip.id]!;
+  const upperCh = Object.values(stepClip.channels).find(
+    (c) => c.property === 'rotation' && c.targetNodeId.endsWith('front_left_upper'),
+  )!;
+  const upperNode = withQuatKeys.scene.nodes[upperCh.targetNodeId]!;
+  const posedAtStep = poseBonesAt(withQuatKeys.scene.nodes, buildChannelLookup(stepClip), 0.4).get(
+    upperCh.targetNodeId,
+  )!;
+  const parentPose = upperNode.parentId
+    ? poseBonesAt(withQuatKeys.scene.nodes, buildChannelLookup(stepClip), 0.4).get(
+        upperNode.parentId,
+      )!
+    : null;
+  const canonicalUpper = sampleComposedQuaternionChannel(
+    upperCh,
+    0.4,
+    upperNode.transform.rotation,
+  )!;
+  assert.ok(parentPose);
+  assert.ok(
+    quatAngleDeg(posedAtStep.quat, canonicalUpper) < 1e-4,
+    'jointIntegrity pose at interior STEP key must match canonical reference sampler',
+  );
+  const stepReport = evaluateAssetQuality({ model: withQuatKeys, telemetry: prod.telemetry });
+  const stepGate = stepReport.hardGates.find((g) => g.id === 'articulated_joint_integrity');
+  assert.equal(stepGate?.passed, false, 'Expected interior STEP limb-torso clip to fail');
+  assert.match(stepGate?.message ?? '', /Limb-torso clip/i);
+}
+
+console.log('jointintegrity: 6 quadrupeds + 8 non-quadrupeds + 6 adversarial checks passed');

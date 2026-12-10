@@ -6,7 +6,8 @@ import type {
   SkinBonePoints,
 } from '../../animation/contract';
 import { isBodySupportBone, isCoreMassBone, isDeathCollapseClip } from '../../animation/deathPin';
-import { IDENTITY_QUAT, mulQuat, rotateVec3ByQuat, slerpQuat } from '../../animation/quat';
+import { sampleBakedQuatChannel, sampleBakedVec3Channel } from '../../animation/numericChannel';
+import { IDENTITY_QUAT, mulQuat, rotateVec3ByQuat } from '../../animation/quat';
 import { add3, mul3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
@@ -14,7 +15,6 @@ import type { AnimationClip } from '../../model/motion';
 import { buildChannelLookup, poseBonesAt, transformObb, type PosedTransform } from './poseObb';
 import type { AuditObb } from './primObb';
 
-const EPS = 1e-6;
 /** Max allowed upward pelvis pop above rest during death/collapse (+0.02m = +0.32u). */
 const MAX_DEATH_PELVIS_POP_U = 0.32;
 /** Settled death clip posed minY bounds and core/levitation thresholds (in Ashfox units). */
@@ -40,46 +40,6 @@ export interface WorldPose {
 
 const IDENTITY_WORLD: WorldPose = { pos: [0, 0, 0], quat: IDENTITY_QUAT, scale: [1, 1, 1] };
 
-/** Sample a baked vec3 channel cleanly with linear or step interpolation. */
-const sampleBakedVec3 = (ch: BakedChannel | undefined, time: number, fallback: Vec3): Vec3 => {
-  if (!ch || ch.keys.length === 0) return fallback;
-  const keys = ch.keys;
-  if (time <= keys[0]!.time + EPS) return keys[0]!.value as Vec3;
-  if (time >= keys[keys.length - 1]!.time - EPS) return keys[keys.length - 1]!.value as Vec3;
-  for (let i = 0; i < keys.length - 1; i += 1) {
-    const a = keys[i]!;
-    const b = keys[i + 1]!;
-    if (time > b.time) continue;
-    if (a.interpolation === 'step') return a.value as Vec3;
-    const u = Math.max(0, Math.min(1, (time - a.time) / Math.max(EPS, b.time - a.time)));
-    const va = a.value as Vec3;
-    const vb = b.value as Vec3;
-    return [va[0] + (vb[0] - va[0]) * u, va[1] + (vb[1] - va[1]) * u, va[2] + (vb[2] - va[2]) * u];
-  }
-  return fallback;
-};
-
-/** Sample a baked quaternion channel cleanly with slerp or step interpolation. */
-export const sampleBakedQuat = (
-  ch: BakedChannel | undefined,
-  time: number,
-  fallback: Quat,
-): Quat => {
-  if (!ch || ch.keys.length === 0) return fallback;
-  const keys = ch.keys;
-  if (time <= keys[0]!.time + EPS) return keys[0]!.value as Quat;
-  if (time >= keys[keys.length - 1]!.time - EPS) return keys[keys.length - 1]!.value as Quat;
-  for (let i = 0; i < keys.length - 1; i += 1) {
-    const a = keys[i]!;
-    const b = keys[i + 1]!;
-    if (time > b.time) continue;
-    if (a.interpolation === 'step') return a.value as Quat;
-    const u = Math.max(0, Math.min(1, (time - a.time) / Math.max(EPS, b.time - a.time)));
-    return slerpQuat(a.value as Quat, b.value as Quat, u);
-  }
-  return fallback;
-};
-
 /** Resolve posed world transform for one baked joint at a given time. */
 export const resolveBakedJointWorld = (
   id: string,
@@ -93,9 +53,9 @@ export const resolveBakedJointWorld = (
   if (cached) return cached;
   const joint = jointMap.get(id);
   if (!joint || visiting.has(id)) return IDENTITY_WORLD;
-  const lPos = sampleBakedVec3(chMap.get(`${id}:position`), time, joint.restPosition);
-  const lQuat = sampleBakedQuat(chMap.get(`${id}:rotation`), time, joint.restRotation);
-  const lScale = sampleBakedVec3(chMap.get(`${id}:scale`), time, joint.restScale);
+  const lPos = sampleBakedVec3Channel(chMap.get(`${id}:position`), time, joint.restPosition);
+  const lQuat = sampleBakedQuatChannel(chMap.get(`${id}:rotation`), time, joint.restRotation);
+  const lScale = sampleBakedVec3Channel(chMap.get(`${id}:scale`), time, joint.restScale);
   if (!joint.parentId) {
     const val: WorldPose = { pos: lPos, quat: lQuat, scale: lScale };
     world.set(id, val);
