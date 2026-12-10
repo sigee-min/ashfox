@@ -395,7 +395,8 @@ export const planWorkspaceExecution = (
   cache: DiskCacheContext,
 ): WorkspaceExecutionPlan => {
   const config = readDirectoryWorkspace(snapshot.configuration);
-  const files = resolveStdLibraryFiles(snapshot.files, undefined, snapshot.root, cache);
+  // Snapshot sources already own the resolved workspace overrides.
+  const files = resolveStdLibraryFiles(snapshot.files, undefined, undefined, cache);
   const filesByPath = validateDeclaredSnapshotFiles(config, files);
   const fileHashByPath = new Map(files.map((f) => [f.path, digest(f.source)]));
   const filesDigest = computeFilesDigest(files, fileHashByPath);

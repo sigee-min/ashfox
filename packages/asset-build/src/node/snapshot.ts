@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import {
   canonicalSourceNewlines,
   isDirectorySource,
+  isStdLibraryLogicalPath,
   readDirectoryWorkspace,
 } from '@ashfox/engine-core';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
@@ -20,7 +21,7 @@ import { contained, noLinks } from './paths';
 import { safeRelative } from '../shared/path';
 import { evaluateConfiguration } from './configuration';
 import { readStandalone } from './standalone';
-import { resolveStdLibraryFiles } from './stdlib';
+import { LOCAL_STD_ROOT, collectLocalStdOverrides, resolveStdLibraryFiles } from './stdlib';
 
 const EXECUTABLE_WORKSPACE_FILE = '.ashfoxworkspace.mjs';
 
@@ -139,16 +140,51 @@ interface WorkspaceScanState {
   readonly config: Snapshot['config'];
   readonly exclusions: WorkspaceExclusions;
   readonly files: { path: string; source: string }[];
+  localOverrides: ReadonlyMap<string, string> | null;
   visited: number;
   total: number;
 }
 
-const appendWorkspaceSourceFile = (state: WorkspaceScanState, next: string): void => {
-  const source = readText(contained(state.root, next), 8 * 1024 * 1024);
+const appendWorkspaceSource = (state: WorkspaceScanState, next: string, source: string): void => {
   state.total += Buffer.byteLength(source);
   if (state.total > 8 * 1024 * 1024 || state.files.length >= 512)
     throw new BuildFailure('source.budget', 'Source budget exceeded');
   state.files.push({ path: next, source });
+};
+
+const appendWorkspaceSourceFile = (state: WorkspaceScanState, next: string): void =>
+  appendWorkspaceSource(state, next, readText(contained(state.root, next), 8 * 1024 * 1024));
+
+const includeWorkspaceEntry = (
+  state: WorkspaceScanState,
+  next: string,
+  entry: fs.Dirent,
+): boolean => {
+  if (++state.visited > 20000)
+    throw new BuildFailure('source.budget', 'Directory scan exceeds 20000 entries');
+  if (isExcludedWorkspaceSubtree(next, state.exclusions)) return false;
+  if (!safeRelative(next)) throw new BuildFailure('source.path', next);
+  if (entry.isSymbolicLink()) throw new BuildFailure('source.symlink', next);
+  return true;
+};
+
+// The stdlib reader owns this subtree. Observe the same walk for workspace
+// scan budgets and explicitly included files, without reopening overrides.
+const visitWorkspaceStdDirectory = (state: WorkspaceScanState): void => {
+  let excluded: string | undefined;
+  state.localOverrides = collectLocalStdOverrides(state.root, (next, entry) => {
+    if (excluded && next.startsWith(excluded + '/')) return;
+    excluded = undefined;
+    if (!includeWorkspaceEntry(state, next, entry)) {
+      if (entry.isDirectory()) excluded = next;
+      return;
+    }
+    if (entry.isDirectory() || !isDirectorySource(state.config, next)) return;
+    if (entry.isFile() && isStdLibraryLogicalPath(next)) {
+      return (source) => appendWorkspaceSource(state, next, source);
+    }
+    appendWorkspaceSourceFile(state, next);
+  });
 };
 
 const visitWorkspaceEntry = (
@@ -157,12 +193,9 @@ const visitWorkspaceEntry = (
   entry: fs.Dirent,
 ): void => {
   const next = relative ? `${relative}/${entry.name}` : entry.name;
-  if (++state.visited > 20000)
-    throw new BuildFailure('source.budget', 'Directory scan exceeds 20000 entries');
-  if (isExcludedWorkspaceSubtree(next, state.exclusions)) return;
-  if (!safeRelative(next)) throw new BuildFailure('source.path', next);
-  if (entry.isSymbolicLink()) throw new BuildFailure('source.symlink', next);
-  if (entry.isDirectory()) visitWorkspaceDirectory(state, next);
+  if (!includeWorkspaceEntry(state, next, entry)) return;
+  if (next === LOCAL_STD_ROOT && entry.isDirectory()) visitWorkspaceStdDirectory(state);
+  else if (entry.isDirectory()) visitWorkspaceDirectory(state, next);
   else if (isDirectorySource(state.config, next)) appendWorkspaceSourceFile(state, next);
 };
 
@@ -187,9 +220,18 @@ export const readSnapshot = (input: string): Snapshot => {
   exclusions.prefixes.forEach((directory) => {
     if (directory !== '.git') noLinks(contained(root, directory));
   });
-  const state: WorkspaceScanState = { root, config, exclusions, files: [], visited: 0, total: 0 };
+  const state: WorkspaceScanState = {
+    root,
+    config,
+    exclusions,
+    files: [],
+    localOverrides: null,
+    visited: 0,
+    total: 0,
+  };
   visitWorkspaceDirectory(state, '');
-  const files = resolveStdLibraryFiles(state.files, undefined, root);
+  const localOverrides = state.localOverrides ?? collectLocalStdOverrides(root);
+  const files = resolveStdLibraryFiles(state.files, undefined, localOverrides);
   return {
     input: selectedFile,
     root,
