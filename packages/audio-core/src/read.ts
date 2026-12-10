@@ -343,7 +343,7 @@ const readRecipeOutput = (raw: unknown, channels: 1 | 2): MasterSpec => {
   if (targetLufs !== undefined && gainDb !== 0) {
     fail(
       'recipe.output.gainDb',
-      'gain cannot be combined with target: target sets the delivered loudness after the limiter',
+      'gain cannot be combined with target: target sets the loudness of the delivered PCM',
       'Remove `gain` from `master { ... }` or drop `target` to use a fixed gain.',
     );
   }
