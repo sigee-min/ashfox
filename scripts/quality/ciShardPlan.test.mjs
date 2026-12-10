@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -15,10 +16,12 @@ import {
   qualitySkippableJobs,
   readCaptureGroups,
   readPoolSubjects,
+  readVolatileUnits,
   spreadPercent,
   workflowCheckRecords,
 } from './ciShardPlan.mjs';
 import { jobPhases } from './ciTestJob.mjs';
+import unitTimings from '../tests/unitTimings.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
@@ -74,7 +77,8 @@ assert.throws(
 );
 
 // LPT packs every unit into exactly one job; unaffected tracks contribute nothing.
-const packed = packTestJobs(units, ALL);
+const noVolatile = new Set();
+const packed = packTestJobs(units, ALL, noVolatile);
 assert.equal(packed.length, CI_PLAN.testJobs);
 assertExactPartition(
   'engine',
@@ -95,12 +99,77 @@ assert.deepEqual(
   packed.map((job) => job.load),
   [3000, 2000, 1000, 1000, 1000, 500, 0],
 );
-assert.ok(packTestJobs(units, { ...NONE, engine: true }).every((job) => !job.cli.length));
-assert.ok(packTestJobs(units, NONE).every((job) => job.load === 0));
+assert.ok(
+  packTestJobs(units, { ...NONE, engine: true }, noVolatile).every((job) => !job.cli.length),
+);
+assert.ok(packTestJobs(units, NONE, noVolatile).every((job) => job.load === 0));
 // At most one parallel-pool subject per job.
 const exclusive = units.map((unit) => ({ ...unit, exclusive: true }));
 const extra = ['y', 'z'].map((id) => ({ ...exclusive[0], id }));
-assert.throws(() => packTestJobs([...exclusive, ...extra], ALL), /exclusive/);
+assert.throws(() => packTestJobs([...exclusive, ...extra], ALL, noVolatile), /exclusive/);
+
+// The variance list comes from configuration rather than planner constants.
+const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-volatile-'));
+try {
+  const file = path.join(scratch, 'config/ci-test-volatile.json');
+  mkdirSync(path.dirname(file));
+  const fixtureKeys = ['cli:c/x.test.ts', 'capture:tree'];
+  writeFileSync(file, JSON.stringify(fixtureKeys));
+  const fromFile = readVolatileUnits(scratch);
+  assert.deepEqual([...fromFile], fixtureKeys);
+  const seeded = packTestJobs(units, ALL, fromFile);
+  assert.deepEqual(seeded[0].capture, ['tree']);
+  assert.deepEqual(seeded[1].cli, ['c/x.test.ts']);
+  writeFileSync(file, JSON.stringify(['cli:c/x.test.ts', 'cli:c/x.test.ts']));
+  assert.throws(() => readVolatileUnits(scratch), /unique kind:id unit keys/);
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}
+assert.throws(() => packTestJobs(units, ALL, new Set(['cli:missing'])), /unknown units/);
+
+// Real measured weights: every consecutive seven flagged units are placed in distinct
+// jobs, with no job owning more than ceil(flagged / jobs). LPT cannot move those units.
+const volatile = readVolatileUnits();
+assert.deepEqual(
+  [...volatile],
+  JSON.parse(readFileSync(path.join(ROOT, 'config/ci-test-volatile.json'), 'utf8')),
+);
+const flaggedLists = {
+  engine: [...volatile].filter((key) => key.startsWith('engine:')).map((key) => key.slice(7)),
+  cli: [...volatile].filter((key) => key.startsWith('cli:')).map((key) => key.slice(4)),
+};
+const flaggedGroups = Object.fromEntries(
+  Object.entries(readCaptureGroups()).filter(([group]) => volatile.has(`capture:${group}`)),
+);
+const flaggedUnits = buildTestUnits(
+  flaggedLists,
+  unitTimings.readTimingManifest(),
+  flaggedGroups,
+  readPoolSubjects(),
+);
+const ranked = [...flaggedUnits].sort(
+  (a, b) => b.cost - a.cost || (`${a.kind}:${a.id}` < `${b.kind}:${b.id}` ? -1 : 1),
+);
+assert.ok(ranked.length >= CI_PLAN.testJobs);
+assert.equal(ranked.length, volatile.size);
+const unflaggedUnits = units.filter((unit) => !volatile.has(`${unit.kind}:${unit.id}`));
+const volatileJobs = packTestJobs([...unflaggedUnits, ...flaggedUnits], ALL, volatile);
+const placements = ranked.map((unit) =>
+  volatileJobs.findIndex((job) => job[unit.kind].includes(unit.id)),
+);
+assert.equal(new Set(placements.slice(0, CI_PLAN.testJobs)).size, CI_PLAN.testJobs);
+assert.deepEqual(
+  placements,
+  ranked.map((_, rank) => rank % CI_PLAN.testJobs),
+);
+for (const job of volatileJobs) {
+  const keys = ['engine', 'cli', 'capture'].flatMap((kind) =>
+    job[kind].map((id) => `${kind}:${id}`),
+  );
+  assert.ok(
+    keys.filter((key) => volatile.has(key)).length <= Math.ceil(volatile.size / CI_PLAN.testJobs),
+  );
+}
 
 // Spread rule.
 assert.equal(spreadPercent([100, 85]), 15);
@@ -110,7 +179,7 @@ assert.throws(() => assertBalanced([{ load: 100 }, { load: 84 }]), /exceeds 15%/
 // Skippable quality jobs follow the classifier; outputs publish whether each job runs.
 assert.deepEqual(qualitySkippableJobs(ALL), []);
 assert.deepEqual(qualitySkippableJobs(NONE), ['products', 'site']);
-const output = formatPlanOutput(NONE, packTestJobs(units, NONE));
+const output = formatPlanOutput(NONE, packTestJobs(units, NONE, noVolatile));
 assert.match(output, /^test_1_run=false$/m);
 assert.match(output, /^quality_skippable=\["products","site"\]$/m);
 assert.match(formatPlanOutput(ALL, packed), /^test_4_run=true$/m);

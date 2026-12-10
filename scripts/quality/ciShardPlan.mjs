@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import discovery from '../tests/discovery.js';
+import shared from '../shared/index.js';
 import unitTimings from '../tests/unitTimings.js';
 import { assertWorkflowGuards, jobBlocks } from './ciWorkflow.mjs';
 
@@ -20,8 +20,8 @@ const WORKFLOW_PATH = '.github/workflows/ci.yml';
 /**
  * Single source of the PR CI shape (#641): seven plain `tests (k)` jobs, each on a 4-vCPU
  * runner, inside exactly 12 check records per workflow run. Test units are packed into the
- * seven jobs by LPT over the measured timing manifest; the packed spread must stay within
- * `maxSpreadPercent`.
+ * seven jobs by placing volatile units round-robin, then LPT over the measured timing
+ * manifest; the packed spread must stay within `maxSpreadPercent`.
  */
 export const CI_PLAN = Object.freeze({
   testJobs: 7,
@@ -42,6 +42,7 @@ export const CHECK_RECORDS = Object.freeze([
 const CAPTURE_GROUPS_PATH = 'apps/cli/tests/integration/captureGroups.json';
 const CAPTURE_DIR = 'apps/cli/tests/integration';
 const CLI_RUNNER_PATH = 'apps/cli/run.js';
+const VOLATILE_UNITS_PATH = 'config/ci-test-volatile.json';
 
 /** Quality jobs a required gate may accept as `skipped`, keyed by the track that skips them. */
 const QUALITY_TRACK_JOBS = Object.freeze({ products: ['products'], site: ['site'] });
@@ -56,6 +57,19 @@ export const readPoolSubjects = (root = ROOT) => {
   const match = /POOL_SUBJECT_TESTS = new Set\(\[([^\]]+)\]\)/.exec(source);
   if (!match) throw new Error(`${CLI_RUNNER_PATH} must declare POOL_SUBJECT_TESTS`);
   return new Set([...match[1].matchAll(/'([^']+)'/g)].map((entry) => entry[1]));
+};
+
+/** Planner unit keys flagged for variance isolation by measured CI runs. */
+export const readVolatileUnits = (root = ROOT) => {
+  const keys = JSON.parse(readFileSync(path.join(root, VOLATILE_UNITS_PATH), 'utf8'));
+  if (
+    !Array.isArray(keys) ||
+    keys.some((key) => typeof key !== 'string' || !/^(engine|cli|capture):.+$/.test(key)) ||
+    new Set(keys).size !== keys.length
+  ) {
+    throw new Error(`${VOLATILE_UNITS_PATH}: expected unique kind:id unit keys`);
+  }
+  return new Set(keys);
 };
 
 /** Job ids the `quality` gate may accept as skipped for these flags. */
@@ -134,23 +148,55 @@ export const spreadPercent = (loads) => {
 
 const TRACK_OF_KIND = Object.freeze({ engine: 'engine', cli: 'cli', capture: 'cli' });
 
-/** LPT-packs the units of the affected tracks into the fixed `tests (k)` jobs. */
-export const packTestJobs = (units, flags, plan = CI_PLAN) => {
+const unitKey = (unit) => `${unit.kind}:${unit.id}`;
+
+const assertKnownVolatile = (units, volatileUnits) => {
+  const known = new Set(units.map(unitKey));
+  const unknown = [...volatileUnits].filter((key) => !known.has(key));
+  if (unknown.length)
+    throw new Error(`${VOLATILE_UNITS_PATH}: unknown units [${unknown.join(', ')}]`);
+};
+
+const addToBucket = (bucket, { unit, weight }, total) => {
+  if (!bucket || (unit.exclusive && bucket.exclusive)) {
+    throw new Error(`Cannot place exclusive test unit ${unitKey(unit)} over ${total} shards.`);
+  }
+  bucket.load += weight;
+  bucket.items.push(unit);
+  if (unit.exclusive) bucket.exclusive = true;
+};
+
+const packConstrained = (units, volatileUnits, total) => {
+  const buckets = Array.from({ length: total }, () => ({ load: 0, items: [], exclusive: false }));
+  const ordered = units
+    .map((unit) => ({ unit, weight: Math.max(1, unit.cost) }))
+    .sort((a, b) => b.weight - a.weight || shared.compareText(unitKey(a.unit), unitKey(b.unit)));
+  const flagged = ordered.filter(({ unit }) => volatileUnits.has(unitKey(unit)));
+  flagged.forEach((entry, rank) => addToBucket(buckets[rank % total], entry, total));
+  for (const entry of ordered) {
+    if (volatileUnits.has(unitKey(entry.unit))) continue;
+    const candidates = entry.unit.exclusive
+      ? buckets.filter((bucket) => !bucket.exclusive)
+      : buckets;
+    const target = candidates.reduce(
+      (best, bucket) => (!best || bucket.load < best.load ? bucket : best),
+      undefined,
+    );
+    addToBucket(target, entry, total);
+  }
+  return buckets;
+};
+
+/** Round-robin the volatile units first, then LPT-pack the affected tracks. */
+export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN) => {
+  assertKnownVolatile(units, volatileUnits);
   const selected = units.filter((unit) => flags[TRACK_OF_KIND[unit.kind]]);
-  return discovery
-    .packByWeight(
-      selected,
-      plan.testJobs,
-      (unit) => unit.cost,
-      (unit) => unit.exclusive,
-      (unit) => `${unit.kind}:${unit.id}`,
-    )
-    .map(({ load, items }) => {
-      const job = { load: Math.round(load), engine: [], cli: [], capture: [] };
-      for (const unit of items) job[unit.kind].push(unit.id);
-      for (const kind of ['engine', 'cli', 'capture']) job[kind].sort();
-      return job;
-    });
+  return packConstrained(selected, volatileUnits, plan.testJobs).map(({ load, items }) => {
+    const job = { load: Math.round(load), engine: [], cli: [], capture: [] };
+    for (const unit of items) job[unit.kind].push(unit.id);
+    for (const kind of ['engine', 'cli', 'capture']) job[kind].sort();
+    return job;
+  });
 };
 
 const matrixValues = (id, text) => {
@@ -341,10 +387,11 @@ const main = () => {
     captureGroups,
     readPoolSubjects(),
   );
-  const full = packTestJobs(units, ALL_FLAGS);
+  const volatileUnits = readVolatileUnits();
+  const full = packTestJobs(units, ALL_FLAGS, volatileUnits);
   verifyJobCoverage(lists, captureGroups, full);
   const fullSpread = assertBalanced(full);
-  const jobs = packTestJobs(units, flags);
+  const jobs = packTestJobs(units, flags, volatileUnits);
   const plan = { checkRecords: records, spread: Number(fullSpread.toFixed(2)), jobs };
   if (options.planOut) {
     mkdirSync(path.dirname(options.planOut), { recursive: true });
