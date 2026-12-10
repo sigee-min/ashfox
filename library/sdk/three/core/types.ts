@@ -8,7 +8,7 @@ import type {
   AshfoxTextureLoaderLike,
 } from './spriteTypes';
 import type { AshfoxWorldHandle, AshfoxWorldLoadOptions } from './worldTypes';
-import type { GameAssetsWire, GameFileWire } from '../../spec/gameManifest';
+import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/gameManifest';
 
 type AshfoxCueKind = 'vfx' | 'sound' | 'event';
 
@@ -103,21 +103,7 @@ export interface AshfoxHooksDoc {
   readonly damageState?: AshfoxDamageStateMeta;
 }
 
-export interface AshfoxSoundVariant {
-  readonly id: string;
-  readonly file: string;
-  readonly durationSeconds?: number;
-  readonly sampleRate?: number;
-  readonly channels?: number;
-  readonly frames?: number;
-  readonly playback?: {
-    readonly kind: string;
-    readonly startFrame?: number;
-    readonly endFrame?: number;
-  };
-  readonly stream?: boolean;
-  readonly codec?: 'wav' | 'ogg';
-}
+export type AshfoxSoundVariant = GameSoundVariant;
 
 export interface AshfoxCrowdClipMeta {
   readonly id: number;

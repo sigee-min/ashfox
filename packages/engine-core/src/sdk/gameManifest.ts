@@ -17,6 +17,7 @@ export {
   isStreamedSoundVariant,
   readGameAssetsManifest,
   type GameAssetWire,
+  type GameSoundVariant,
 } from '../../../../library/sdk/spec/gameManifest';
 export {
   SPRITE_ATLAS_FORMAT,

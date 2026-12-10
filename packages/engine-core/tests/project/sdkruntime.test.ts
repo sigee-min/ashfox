@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
+import { generateRuntimeSdk, type GameSoundVariant, type SdkManifestInput } from '../../src';
 import { gameWireFixture } from '../support/gamewire';
 
 // Behavioural checks for the generated web runtime SDK: shared templates,
@@ -12,7 +12,7 @@ import { gameWireFixture } from '../support/gamewire';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 type Vec3 = readonly [number, number, number];
 
-const variant = (id: string, file: string, loop: boolean, stream: boolean) => ({
+const variant = (id: string, file: string, loop: boolean, stream: boolean): GameSoundVariant => ({
   id,
   file,
   durationSeconds: loop ? 8 : 0.5,
@@ -102,9 +102,9 @@ const fnBody = (name: string): string => {
   assert.doesNotMatch(vfx, /splice/);
   assert.match(vfx, /activeVfx\.pop\(\)!;\s+if \(last !== inst\) activeVfx\[index\] = last;/);
   assert.match(fnBody('cloneAshfoxScene'), /dst\.bind\(skeleton, src\.bindMatrix\)/);
-  assert.match(source, /readonly stream\?: boolean;\s+readonly codec\?: 'wav' \| 'ogg';/);
+  assert.match(source, /readonly stream: boolean;\s+readonly codec\?: 'ogg';/);
   assert.match(source, /setMediaElementSource\(el\)/);
-  assert.match(source, /loadBuffer\(url, variant\.stream !== true\)/);
+  assert.match(source, /loadBuffer\(url, !variant\.stream\)/);
   assert.doesNotMatch(source, /new THREE\.PositionalAudio\(opts\.audioListener\)/);
 }
 

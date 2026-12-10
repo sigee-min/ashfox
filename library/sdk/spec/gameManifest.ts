@@ -23,7 +23,12 @@ import {
   wireRequired,
   type WireTable,
 } from './wire.ts';
-import { BAKED_PLAYBACK_WIRES, bakedPlaybackError, MIN_BAKED_LOOP_FRAMES } from './playback.ts';
+import {
+  BAKED_PLAYBACK_WIRES,
+  bakedPlaybackError,
+  MIN_BAKED_LOOP_FRAMES,
+  type SoundPlayback,
+} from './playback.ts';
 
 export const GAME_ASSETS_FORMAT = 'ashfox-game-assets';
 export const GAME_ASSETS_VERSION = 1;
@@ -245,6 +250,19 @@ export const GAME_NESTED_WIRES = {
   },
   ...BAKED_PLAYBACK_WIRES,
 } as const satisfies Readonly<Record<string, WireTable>>;
+
+/** Delivered sound variant accepted by the canonical manifest reader. */
+export interface GameSoundVariant {
+  readonly id: string;
+  readonly file: string;
+  readonly durationSeconds: number;
+  readonly sampleRate: typeof GAME_SOUND_SAMPLE_RATE;
+  readonly channels: 1 | 2;
+  readonly frames: number;
+  readonly playback: SoundPlayback;
+  readonly stream: boolean;
+  readonly codec?: 'ogg';
+}
 
 export type GameAssetKind = keyof typeof GAME_ASSET_WIRES;
 

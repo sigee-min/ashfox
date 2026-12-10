@@ -74,6 +74,8 @@ export {
   SPRITE_ATLAS_UV_ORIGIN,
   SPRITE_ATLAS_VERSION,
   type GameAssetWire,
+  type GameSoundVariant,
+  GAME_WIRE_LIMITS,
   type SpriteAtlasFrame,
   type SpriteAtlasWire,
 } from '../sdk/gameManifest';
