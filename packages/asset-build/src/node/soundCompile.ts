@@ -53,13 +53,6 @@ const collectSoundVariantTasks = (entries: readonly PlannedEntry[]) => {
   return jobs.sort((a, b) => b.weight - a.weight);
 };
 
-const shouldRunSoundSequential = (uncached: readonly PlannedEntry[], jobCount: number): boolean => {
-  if (jobCount <= 1) return true;
-  if (uncached.length !== 1 || jobCount > 2) return false;
-  const weighted = uncached[0]?.preparedSound?.budget.weightedFrames ?? 0;
-  return weighted <= 4_000_000;
-};
-
 export const compileUncachedSounds = async (
   uncached: readonly PlannedEntry[],
   pool: WorkerPoolHandle,
@@ -67,20 +60,11 @@ export const compileUncachedSounds = async (
 ): Promise<ReadonlyMap<string, readonly SoundProduct[]>> => {
   const jobs = collectSoundVariantTasks(uncached);
   if (jobs.length === 0) return new Map();
-  const replies = shouldRunSoundSequential(uncached, jobs.length)
-    ? await Promise.all(
-        jobs.map(async (j) => {
-          if (signal?.aborted) {
-            throw new BuildFailure('build.cancelled', 'Compilation cancelled', 130);
-          }
-          return executeWorkerTask(j.task);
-        }),
-      )
-    : await pool.run(
-        jobs.map((j) => j.task),
-        executeWorkerTask,
-        signal,
-      );
+  const replies = await pool.run(
+    jobs.map((j) => j.task),
+    executeWorkerTask,
+    signal,
+  );
   const byEntry = new Map<string, SoundProduct[]>();
   jobs.forEach((job, idx) => {
     const reply = replies[idx];
