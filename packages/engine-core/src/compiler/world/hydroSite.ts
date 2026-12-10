@@ -5,6 +5,8 @@ import { gridWorldCoord } from './noise';
 const WATER_FLUSH_OFFSET = 0.88;
 const FLOOD_DATUM_CLEARANCE_M = 1.25;
 const FLOOD_SCAN_RADIUS_M = 3.0;
+const FLOOD_DRY_SENTINEL = -1e6;
+const FLOOD_VALID_MIN = -1e5;
 
 const quinticFade = (edge0: number, edge1: number, x: number): number => {
   if (edge0 === edge1) return x >= edge1 ? 1 : 0;
@@ -291,29 +293,154 @@ const wetCellWaterSurface = (
   return snappedWaterSurface(wl, nh, seaLevel);
 };
 
-const maxNeighborWaterSurface = (
-  gx: number,
-  gz: number,
+interface DiskSpanGroup {
+  readonly halfSpan: number;
+  readonly absDzList: number[];
+}
+
+const buildDiskSpanGroups = (
   radCells: number,
-  heights: Float32Array,
-  waterLevel: Float32Array,
-  _riverMask: Float32Array,
-  seaLevel: number,
   gridSize: number,
   cellSize: number,
-): number => {
-  let maxWater = -Infinity;
-  for (let dz = -radCells; dz <= radCells; dz += 1) {
-    const nz = gz + dz;
-    if (nz < 0 || nz >= gridSize) continue;
-    const row = nz * gridSize;
-    for (let dx = -radCells; dx <= radCells; dx += 1) {
-      const nx = gx + dx;
-      if (nx < 0 || nx >= gridSize || Math.hypot(dx, dz) * cellSize > FLOOD_SCAN_RADIUS_M) continue;
-      maxWater = Math.max(maxWater, wetCellWaterSurface(heights, waterLevel, seaLevel, row + nx));
+): readonly DiskSpanGroup[] => {
+  const maxDz = Math.min(radCells, gridSize - 1);
+  const maxDx = Math.min(radCells, gridSize - 1);
+  const groups: DiskSpanGroup[] = [];
+  let cursor = maxDx;
+  for (let absDz = 0; absDz <= maxDz; absDz += 1) {
+    while (cursor >= 0 && Math.hypot(cursor, absDz) * cellSize > FLOOD_SCAN_RADIUS_M) {
+      cursor -= 1;
+    }
+    if (cursor < 0) break;
+    const prev = groups[groups.length - 1];
+    if (prev && prev.halfSpan === cursor) {
+      prev.absDzList.push(absDz);
+    } else {
+      groups.push({ halfSpan: cursor, absDzList: [absDz] });
     }
   }
-  return maxWater;
+  return groups;
+};
+
+const fillWetFloodRow = (
+  heights: Float32Array,
+  waterLevel: Float32Array,
+  seaLevel: number,
+  rowOffset: number,
+  gridSize: number,
+  rowOut: Float32Array,
+): readonly [number, number] => {
+  let minWetX = gridSize;
+  let maxWetX = -1;
+  for (let x = 0; x < gridSize; x += 1) {
+    const v = wetCellWaterSurface(heights, waterLevel, seaLevel, rowOffset + x);
+    if (v > FLOOD_VALID_MIN) {
+      rowOut[x] = v + FLOOD_DATUM_CLEARANCE_M;
+      if (x < minWetX) minWetX = x;
+      maxWetX = x;
+    } else {
+      rowOut[x] = FLOOD_DRY_SENTINEL;
+    }
+  }
+  return [minWetX, maxWetX];
+};
+
+const buildRowSparseTable = (table: Float32Array, gridSize: number, maxLog: number): void => {
+  for (let k = 1; k <= maxLog; k += 1) {
+    const step = 1 << (k - 1);
+    const limit = gridSize - (1 << k);
+    const prevBase = (k - 1) * gridSize;
+    const currBase = k * gridSize;
+    for (let x = 0; x <= limit; x += 1) {
+      table[currBase + x] = Math.max(table[prevBase + x]!, table[prevBase + x + step]!);
+    }
+  }
+};
+
+const queryRowRangeMax = (
+  table: Float32Array,
+  gridSize: number,
+  left: number,
+  right: number,
+): number => {
+  const len = right - left + 1;
+  const k = 31 - Math.clz32(len);
+  const base = k * gridSize;
+  return Math.max(table[base + left]!, table[base + right - (1 << k) + 1]!);
+};
+
+const computeRowWindowMax = (
+  table: Float32Array,
+  gridSize: number,
+  halfSpan: number,
+  xStart: number,
+  xEnd: number,
+  rowMax: Float32Array,
+): void => {
+  if (halfSpan === 0) {
+    for (let x = xStart; x <= xEnd; x += 1) rowMax[x] = table[x]!;
+    return;
+  }
+  const interiorStart = Math.max(xStart, halfSpan);
+  const interiorEnd = Math.min(xEnd, gridSize - 1 - halfSpan);
+  if (interiorStart > interiorEnd) {
+    for (let x = xStart; x <= xEnd; x += 1) {
+      const left = x > halfSpan ? x - halfSpan : 0;
+      const right = x + halfSpan < gridSize ? x + halfSpan : gridSize - 1;
+      rowMax[x] = queryRowRangeMax(table, gridSize, left, right);
+    }
+    return;
+  }
+  for (let x = xStart; x < interiorStart; x += 1) {
+    rowMax[x] = queryRowRangeMax(table, gridSize, 0, x + halfSpan);
+  }
+  const k = 31 - Math.clz32(2 * halfSpan + 1);
+  const base = k * gridSize;
+  const rightShift = halfSpan - (1 << k) + 1;
+  for (let x = interiorStart; x <= interiorEnd; x += 1) {
+    rowMax[x] = Math.max(table[base + x - halfSpan]!, table[base + x + rightShift]!);
+  }
+  for (let x = interiorEnd + 1; x <= xEnd; x += 1) {
+    rowMax[x] = queryRowRangeMax(table, gridSize, x - halfSpan, gridSize - 1);
+  }
+};
+
+const applyRowMaxToTarget = (
+  out: Float32Array,
+  dstRowOffset: number,
+  rowMax: Float32Array,
+  xStart: number,
+  xEnd: number,
+): void => {
+  for (let gx = xStart; gx <= xEnd; gx += 1) {
+    const v = rowMax[gx]!;
+    if (v > out[dstRowOffset + gx]!) out[dstRowOffset + gx] = v;
+  }
+};
+
+const scatterRowSpans = (
+  out: Float32Array,
+  table: Float32Array,
+  rowMax: Float32Array,
+  groups: readonly DiskSpanGroup[],
+  z: number,
+  gridSize: number,
+  minWetX: number,
+  maxWetX: number,
+): void => {
+  for (const group of groups) {
+    const xStart = Math.max(0, minWetX - group.halfSpan);
+    const xEnd = Math.min(gridSize - 1, maxWetX + group.halfSpan);
+    computeRowWindowMax(table, gridSize, group.halfSpan, xStart, xEnd, rowMax);
+    for (const absDz of group.absDzList) {
+      if (z - absDz >= 0) {
+        applyRowMaxToTarget(out, (z - absDz) * gridSize, rowMax, xStart, xEnd);
+      }
+      if (absDz > 0 && z + absDz < gridSize) {
+        applyRowMaxToTarget(out, (z + absDz) * gridSize, rowMax, xStart, xEnd);
+      }
+    }
+  }
 };
 
 /**
@@ -323,29 +450,32 @@ const maxNeighborWaterSurface = (
 export const computeFloodFloorGrid = (
   heights: Float32Array,
   waterLevel: Float32Array,
-  riverMask: Float32Array,
+  _riverMask: Float32Array,
   seaLevel: number,
   gridSize: number,
   cellSize: number,
 ): Float32Array => {
-  const out = new Float32Array(gridSize * gridSize).fill(-1e6);
+  if (gridSize <= 0) return new Float32Array(0);
+  const out = new Float32Array(gridSize * gridSize).fill(FLOOD_DRY_SENTINEL);
   const radCells = Math.max(1, Math.ceil(FLOOD_SCAN_RADIUS_M / cellSize));
-  for (let gz = 0; gz < gridSize; gz += 1) {
-    const row = gz * gridSize;
-    for (let gx = 0; gx < gridSize; gx += 1) {
-      const maxW = maxNeighborWaterSurface(
-        gx,
-        gz,
-        radCells,
-        heights,
-        waterLevel,
-        riverMask,
-        seaLevel,
-        gridSize,
-        cellSize,
-      );
-      if (maxW > -1e5) out[row + gx] = maxW + FLOOD_DATUM_CLEARANCE_M;
-    }
+  const groups = buildDiskSpanGroups(radCells, gridSize, cellSize);
+  if (groups.length === 0) return out;
+  const maxWin = Math.min(gridSize, 2 * groups[0]!.halfSpan + 1);
+  const maxLog = 31 - Math.clz32(maxWin);
+  const table = new Float32Array((maxLog + 1) * gridSize);
+  const rowMax = new Float32Array(gridSize);
+  for (let z = 0; z < gridSize; z += 1) {
+    const [minWetX, maxWetX] = fillWetFloodRow(
+      heights,
+      waterLevel,
+      seaLevel,
+      z * gridSize,
+      gridSize,
+      table,
+    );
+    if (minWetX > maxWetX) continue;
+    if (maxLog > 0) buildRowSparseTable(table, gridSize, maxLog);
+    scatterRowSpans(out, table, rowMax, groups, z, gridSize, minWetX, maxWetX);
   }
   return out;
 };
