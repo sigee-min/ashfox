@@ -106,9 +106,7 @@ export interface InteriorPropAst {
   readonly organic_jitter?: number;
   readonly mount_on?: string;
   readonly asset_alias?: string;
-  readonly variant?: string;
   readonly drop?: number;
-  readonly color?: string;
   readonly on?: InteriorAnchor;
 }
 

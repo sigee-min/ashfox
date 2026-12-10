@@ -17,6 +17,7 @@ import {
   renderWorldTopMapPng,
   selectVisibleSettlementStructures,
   spriteInspectSheetPng,
+  validateModelBuildPreview,
   type CanonicalTextureRaster,
   type WorldGltfBundle,
   type WorldProduct,
@@ -145,15 +146,18 @@ const structurePayload = (
   };
 };
 
+/** Extracts compiled GLB hook/rig-socket metadata for model observation and dev viewer reloads. */
+export const extractModelGlbMeta = (asset: Prepared) =>
+  asset.product?.kind === 'model'
+    ? {
+        hooks: asset.product.hooks,
+        rigContract: asset.product.telemetry?.rigContract,
+        rigSockets: asset.product.telemetry?.rigSockets,
+      }
+    : undefined;
+
 const modelMediaPayload = (asset: Prepared): unknown => {
-  const glbMeta =
-    asset.product?.kind === 'model'
-      ? {
-          hooks: asset.product.hooks,
-          rigContract: asset.product.telemetry?.rigContract,
-          rigSockets: asset.product.telemetry?.rigSockets,
-        }
-      : undefined;
+  const glbMeta = extractModelGlbMeta(asset);
   return {
     document: asset.document,
     ...(glbMeta ? { glbMeta } : {}),
@@ -307,6 +311,10 @@ const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): voi
   if (v.cutaway !== undefined && asset.kind !== 'structure')
     throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
   assertSheetOptions(asset, v, gif);
+  if (asset.kind === 'model' && v.mode === 'build') {
+    const err = validateModelBuildPreview({ ...v, gif });
+    if (err) throw new BuildFailure('observe.option', err, 2);
+  }
   if (asset.kind === 'world') assertWorldRenderOptions(v, gif);
   if (asset.kind !== 'model' && asset.equipment)
     throw new BuildFailure('observe.option', 'equipment requires a model source', 2);

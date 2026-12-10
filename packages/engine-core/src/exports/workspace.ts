@@ -66,6 +66,11 @@ export {
 } from '../project/directory/declarations';
 export type { DeclaredAssetKind, DeclaredPreviewSpec } from '../project/directory/previewDecl';
 export {
+  MODEL_BUILD_PREVIEW_CONTRACT,
+  isModelBuildCamera,
+  validateModelBuildPreview,
+} from '../project/directory/buildPreview';
+export {
   entryBucketViolation,
   moduleOnlyViolation,
   sharedModuleViolation,

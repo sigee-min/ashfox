@@ -361,7 +361,7 @@ const main = async (): Promise<void> => {
   });
   await assertValidGlb(quadPiece.bytes, 'barding_head');
 
-  // 4. Direct appendHooksToGltfDocument: custom rigSockets suppress AUTO_HUMANOID_SOCKETS & emit exact bone-local pose.
+  // 4. Direct appendHooksToGltfDocument: custom rigSockets emit exact bone-local pose.
   const SIN45 = Math.SQRT1_2;
   const customDoc = {
     asset: { version: '2.0', generator: 'test' },
@@ -390,7 +390,7 @@ const main = async (): Promise<void> => {
   assert.equal(
     customOut.nodes.some((n) => n.name === 'anchor_main_hand'),
     false,
-    'AUTO_HUMANOID_SOCKETS must not run when rigSockets is provided',
+    'only compiled rigSockets may emit anchor nodes',
   );
   const crestNode = customOut.nodes.find((n) => n.name === 'anchor_armor_crest')!;
   assert.ok(Math.abs((crestNode.translation?.[1] ?? 0) - 0.25) < 1e-6);
@@ -399,15 +399,14 @@ const main = async (): Promise<void> => {
     slots: ['armor_crest'],
   });
 
-  // Legacy fallback: when rigSockets is absent on a humanoid rig, AUTO_HUMANOID_SOCKETS still runs.
-  const legacyOut = appendHooksToGltfDocument(customDoc, undefined, { unitScale: 1 / 16 });
-  assertNoDuplicateAnchors(legacyOut, 'legacy-humanoid');
-  for (const id of ['main_hand', 'off_hand', 'back_mount', 'head_mount']) {
-    assert.ok(
-      legacyOut.nodes.some((n) => n.name === `anchor_${id}`),
-      `legacy missing anchor_${id}`,
-    );
-  }
+  // Zero bone-name heuristic fallback: absent rigSockets on humanoid bone names emits nothing.
+  const noSocketOut = appendHooksToGltfDocument(customDoc, undefined, { unitScale: 1 / 16 });
+  assert.equal(noSocketOut, customDoc, 'absent rigSockets must return input document unchanged');
+  assert.equal(
+    noSocketOut.nodes.some((n) => n.name?.startsWith('anchor_')),
+    false,
+    'bone-name heuristics must not synthesize anchor nodes',
+  );
 
   // 5. GameAssetManifest propagation & closed-contract validation.
   const catalogAssets: CatalogAsset[] = [

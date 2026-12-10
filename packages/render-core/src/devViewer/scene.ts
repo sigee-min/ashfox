@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ProjectDocument } from '@ashfox/engine-core';
 import { computeRenderedSceneBounds } from '../../../../library/sdk/three/v185/bounds';
-import { loadModelGlbScene } from '../glbModel';
+import { loadModelGlbScene, type ModelGlbMetaOptions } from '../glbModel';
 import { buildStructureScene, type StructureObservationPayload } from '../glbStruct';
 import { loadVfxGlbScene, type VfxObservationPayload } from '../glbVfx';
 import {
@@ -163,6 +163,7 @@ export const mountModelContent = async (
   inspectRefs: readonly DevInspectRef[],
   token: number,
   loaders: SceneMountLoaders = DEFAULT_SCENE_LOADERS,
+  glbMeta?: ModelGlbMetaOptions,
 ): Promise<void> => {
   const loadModelGlbScene = loaders.loadModel;
   const model = await loadModelGlbScene(doc, {
@@ -170,6 +171,7 @@ export const mountModelContent = async (
     showTextures: true,
     showWireframe: false,
     preservePartNodes: true,
+    ...(glbMeta ? { glbMeta } : {}),
   });
   if (!isCurrentLoad(ctx, token)) {
     model.dispose();

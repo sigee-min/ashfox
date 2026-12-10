@@ -9,7 +9,7 @@ import {
 } from '@ashfox/engine-core';
 import type { DevViewerState } from '@ashfox/render-core';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
-import { renderWorldTopMedia, soundWaveBins } from '../observe/operations';
+import { extractModelGlbMeta, renderWorldTopMedia, soundWaveBins } from '../observe/operations';
 import { prepare } from '../observe/prepare';
 
 const WAVE_BINS = 128;
@@ -46,8 +46,10 @@ const attachViewerPayload = (
   prepared: ReturnType<typeof prepare>,
 ): DevView => {
   const product = prepared.product;
-  if (prepared.kind === 'model' && prepared.document)
-    return { ...base, document: prepared.document };
+  if (prepared.kind === 'model' && prepared.document) {
+    const glbMeta = extractModelGlbMeta(prepared);
+    return { ...base, document: prepared.document, ...(glbMeta ? { glbMeta } : {}) };
+  }
   if (product?.kind === 'structure') {
     const s = product.structure;
     return {
