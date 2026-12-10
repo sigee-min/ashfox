@@ -43,7 +43,7 @@ export {
 } from '../project/program/asset/variants';
 export type { AssetProject } from '../project/asset';
 export { compiledModelToProjectDocument } from '../project/create';
-export { openAssetProject } from '../commands/workspace/open';
+export { openAssetProject, openCompiledModelProject } from '../commands/workspace/open';
 export { registerSha256ByteHasher, sha256ByteDigest, sha256Digest } from '../provenance/digest';
 export { effectivelyVisibleSceneNodeIds, isSceneNodeEffectivelyVisible } from '../sceneVisibility';
 export {

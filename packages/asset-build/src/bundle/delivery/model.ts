@@ -6,7 +6,7 @@ import {
   hasHooksContent,
   javaBlockModelOptions,
   modelPerformanceKind,
-  openAssetProject,
+  openCompiledModelProject,
   rasterizeTexture,
   type ExportAdapterInput,
 } from '@ashfox/engine-core';
@@ -25,10 +25,10 @@ export const openModelProject = (
   product: ProductByKind['model'],
   revision: string,
 ): OpenedProject => {
-  const opened = openAssetProject({
-    workspace: product.workspace,
-    entry: product.entry,
-    identity: { id: 'cli', revision, createdAt: '2000-01-01T00:00:00.000Z' },
+  const opened = openCompiledModelProject(product, {
+    id: 'cli',
+    revision,
+    createdAt: '2000-01-01T00:00:00.000Z',
   });
   if (!opened.ok) throw new BuildFailure('export.project', JSON.stringify(opened));
   return opened;

@@ -29,6 +29,9 @@ import {
 } from '../../project/workspace';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
+import { deepFreeze } from '../../immutable';
+import type { TextureAsset, TexturePbrMapRaster } from '../../model/texture';
+import type { AssetBuildIdentity } from '../../project/asset';
 import type { ModelDamageStateMeta } from '../../model/hitzone';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import { compileWorkspaceCandidate } from '../program/asset/workspaceCompile';
@@ -47,7 +50,10 @@ interface ModelCompileEntry {
   readonly path: string;
 }
 
-interface ModelCompileProduct {
+const modelProductBrand: unique symbol = Symbol('compiled-directory-model');
+
+export interface ModelCompileProduct {
+  readonly [modelProductBrand]: true;
   readonly kind: 'model';
   readonly entry: WorkspaceEntrySelector;
   readonly sourcePath: string;
@@ -57,6 +63,65 @@ interface ModelCompileProduct {
   readonly hooks?: HooksDocument;
   readonly telemetry?: AssetAuthoringTelemetry;
 }
+
+interface CompiledModelAuthority {
+  readonly workspace: AuthoredAssetWorkspace;
+  readonly model: CompiledModel;
+  readonly build: AssetBuildIdentity;
+}
+
+// Keep the original hashed model, not a delivery-time variant metadata overlay.
+const compiledModelAuthorities = new WeakMap<ModelCompileProduct, CompiledModelAuthority>();
+
+const copyPbrRaster = (raster: TexturePbrMapRaster): TexturePbrMapRaster =>
+  Object.freeze({ ...raster, rgba: new Uint8Array(raster.rgba) });
+
+const copyTextureRasterBytes = (texture: TextureAsset): TextureAsset => {
+  const pbr = texture.pbr;
+  if (!pbr?.baseColor && !pbr?.metallicRoughness && !pbr?.normal) return texture;
+  return deepFreeze({
+    ...texture,
+    pbr: {
+      ...pbr,
+      ...(pbr.baseColor ? { baseColor: copyPbrRaster(pbr.baseColor) } : {}),
+      ...(pbr.metallicRoughness ? { metallicRoughness: copyPbrRaster(pbr.metallicRoughness) } : {}),
+      ...(pbr.normal ? { normal: copyPbrRaster(pbr.normal) } : {}),
+    },
+  });
+};
+
+// Typed arrays cannot be frozen. Isolate just those mutable buffers, retaining
+// the compiler's sealed geometry, texture recipes, motions and provenance.
+const copyModelRasterBytes = (model: CompiledModel): CompiledModel => {
+  const entries = Object.entries(model.textures);
+  const textures = entries.map(([key, texture]) => [key, copyTextureRasterBytes(texture)] as const);
+  if (textures.every(([, texture], index) => texture === entries[index]![1])) return model;
+  return deepFreeze({ ...model, textures: Object.fromEntries(textures) });
+};
+
+export const readCompiledModelAuthority = (
+  product: ModelCompileProduct,
+): CompiledModelAuthority | undefined => {
+  const authority = compiledModelAuthorities.get(product);
+  return authority && { ...authority, model: copyModelRasterBytes(authority.model) };
+};
+
+const sealModelProduct = (
+  projection: Omit<ModelCompileProduct, typeof modelProductBrand>,
+  build: AssetBuildIdentity,
+  model: CompiledModel,
+): ModelCompileProduct => {
+  const product = Object.freeze({
+    ...projection,
+    [modelProductBrand]: true as const,
+    model: copyModelRasterBytes(projection.model),
+  });
+  compiledModelAuthorities.set(
+    product,
+    Object.freeze({ workspace: projection.workspace, model, build }),
+  );
+  return product;
+};
 
 interface ModelWorkspaceSelection {
   readonly nonModelPaths: Set<string>;
@@ -153,16 +218,26 @@ const pushModelProducts = (
     }
     const hooks = mergeModelHooks(model, framed.hooks, result.telemetry, damageState);
     const telemetry = attachWeaponMetaTelemetry(result.telemetry, hooks);
-    output.products.push({
-      kind: 'model',
-      entry: result.entry,
-      sourcePath,
-      model,
-      workspace: checkedProducts.workspace,
-      declarations: validateAssetDeclarations('model', result.outputs, result.previews, sourcePath),
-      ...(hooks ? { hooks } : {}),
-      ...(telemetry !== undefined ? { telemetry } : {}),
-    });
+    const product = sealModelProduct(
+      {
+        kind: 'model',
+        entry: result.entry,
+        sourcePath,
+        model,
+        workspace: checkedProducts.workspace,
+        declarations: validateAssetDeclarations(
+          'model',
+          result.outputs,
+          result.previews,
+          sourcePath,
+        ),
+        ...(hooks ? { hooks } : {}),
+        ...(telemetry !== undefined ? { telemetry } : {}),
+      },
+      result.build,
+      result.model,
+    );
+    output.products.push(product);
   }
   return null;
 };

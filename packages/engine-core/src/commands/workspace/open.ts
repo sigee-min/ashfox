@@ -4,6 +4,11 @@ import {
   isClosedContractRecord,
 } from '@ashfox/internal-contracts';
 
+import {
+  readCompiledModelAuthority,
+  type ModelCompileProduct,
+} from '../../compiler/directory/models';
+import type { CompiledModel } from '../../model/compiled';
 import { compileAssetWorkspaceEntry } from '../../compiler/program/asset/compile';
 import { deepFreeze } from '../../immutable';
 import { compiledModelToProjectDocument } from '../../project/create';
@@ -136,6 +141,58 @@ const sealOpenedAssetProject = (project: AssetProject): OpenAssetProjectResult =
   return result;
 };
 
+type OpenAssetProjectFailure = Extract<OpenAssetProjectResult, { readonly ok: false }>;
+
+const projectFailure = (code: string, message: string): OpenAssetProjectFailure =>
+  deepFreeze({ ok: false as const, diagnostics: [errorDiagnostic(code, message)] });
+
+const materializationFailure = (): OpenAssetProjectResult =>
+  projectFailure('asset-project.failure', 'Asset project materialization failed closed.');
+
+const validatedIdentity = (
+  input: AssetProjectIdentitySeed,
+): { readonly ok: true; readonly identity: AssetProjectIdentitySeed } | OpenAssetProjectFailure => {
+  const identity = snapshotIdentitySeed(input);
+  if (identity === null)
+    return projectFailure(
+      'asset-project.invalid-identity',
+      'Asset project identity must be an object.',
+    );
+  const message = invalidIdentity(identity);
+  if (message !== null) return projectFailure('asset-project.invalid-identity', message);
+  return { ok: true, identity };
+};
+
+const materializeAssetProject = (
+  workspace: AuthoredAssetWorkspace,
+  model: CompiledModel,
+  build: AssetBuildIdentity,
+  identity: AssetProjectIdentitySeed,
+): OpenAssetProjectResult => {
+  const document = compiledModelToProjectDocument(model, {
+    ...identity,
+    sealBones: false,
+    copyTextures: false,
+  });
+  const diagnostics = documentValidationDiagnostics(
+    document,
+    workspace,
+    build.packageName,
+    build.path,
+  );
+  if (diagnostics.length > 0) return deepFreeze({ ok: false as const, diagnostics });
+  return sealOpenedAssetProject({
+    id: identity.id,
+    revision: identity.revision,
+    createdAt: identity.createdAt,
+    updatedAt: identity.updatedAt ?? identity.createdAt,
+    workspace,
+    entry: { packageName: build.packageName, entryName: build.entryName },
+    build,
+    document,
+  });
+};
+
 /** Build one selected entry into a transient host session. */
 export const openAssetProject = (input: OpenAssetProjectInput): OpenAssetProjectResult => {
   try {
@@ -143,57 +200,43 @@ export const openAssetProject = (input: OpenAssetProjectInput): OpenAssetProject
       !isClosedContractRecord(input) ||
       !hasExactContractKeys(input, new Set(['workspace', 'entry', 'identity']))
     )
-      return deepFreeze({
-        ok: false as const,
-        diagnostics: [
-          errorDiagnostic('asset-project.invalid-input', 'Asset project input must be an object.'),
-        ],
-      });
-    const identity = snapshotIdentitySeed(input.identity);
-    const identityFailure =
-      identity === null ? 'Asset project identity must be an object.' : invalidIdentity(identity);
-    if (identity === null || identityFailure !== null)
-      return deepFreeze({
-        ok: false as const,
-        diagnostics: [errorDiagnostic('asset-project.invalid-identity', identityFailure!)],
-      });
+      return projectFailure(
+        'asset-project.invalid-input',
+        'Asset project input must be an object.',
+      );
+    const seed = validatedIdentity(input.identity);
+    if (!seed.ok) return seed;
     const opened = readAuthoredAssetWorkspace(input.workspace);
     if (!opened.ok) return deepFreeze({ ok: false as const, diagnostics: opened.diagnostics });
     const compiled = compileAssetWorkspaceEntry(opened.value, input.entry);
     if (!compiled.ok) return deepFreeze({ ok: false as const, diagnostics: compiled.diagnostics });
-    const document = compiledModelToProjectDocument(compiled.model, {
-      ...identity,
-      sealBones: false,
-      copyTextures: false,
-    });
-    const validationDiagnostics = documentValidationDiagnostics(
-      document,
-      opened.value,
-      compiled.build.packageName,
-      compiled.build.path,
-    );
-    if (validationDiagnostics.length > 0)
-      return deepFreeze({ ok: false as const, diagnostics: validationDiagnostics });
-    const project: AssetProject = {
-      id: identity.id,
-      revision: identity.revision,
-      createdAt: identity.createdAt,
-      updatedAt: identity.updatedAt ?? identity.createdAt,
-      workspace: opened.value,
-      entry: deepFreeze({
-        packageName: compiled.build.packageName,
-        entryName: compiled.build.entryName,
-      }),
-      build: compiled.build,
-      document: deepFreeze(document),
-    };
-    return sealOpenedAssetProject(project);
+    return materializeAssetProject(opened.value, compiled.model, compiled.build, seed.identity);
   } catch {
-    return deepFreeze({
-      ok: false as const,
-      diagnostics: [
-        errorDiagnostic('asset-project.failure', 'Asset project materialization failed closed.'),
-      ],
-    });
+    return materializationFailure();
+  }
+};
+
+/** Materialize the exact validated compilation, without reopening or hashing its source. */
+export const openCompiledModelProject = (
+  product: ModelCompileProduct,
+  identity: AssetProjectIdentitySeed,
+): OpenAssetProjectResult => {
+  try {
+    const seed = validatedIdentity(identity);
+    if (!seed.ok) return seed;
+    const authority = readCompiledModelAuthority(product);
+    if (!authority)
+      return projectFailure(
+        'asset-project.unsealed-product',
+        'Model product was not sealed by directory compilation.',
+      );
+    return materializeAssetProject(
+      authority.workspace,
+      authority.model,
+      authority.build,
+      seed.identity,
+    );
+  } catch {
+    return materializationFailure();
   }
 };
