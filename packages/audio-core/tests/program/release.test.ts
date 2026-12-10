@@ -63,6 +63,24 @@ const targetMean = energyMean(
   loudness(compileSoundRecipe(varied({ gainDb: 0, peakDb: -1, targetLufs: -14, limit: true }))),
 );
 assert.ok(Math.abs(targetMean + 14) <= 1, `target -14 must land within 1 LU (${targetMean})`);
+
+// The alternate seed selects a gain low enough to survive PCM16 but fall below the LUFS gate.
+const mixedBase = fixture();
+const mixedSequence = mixedBase.sequences[0]!;
+const mixedProducts = compileSoundRecipe({
+  ...mixedBase,
+  sequences: [
+    { ...mixedSequence, steps: [{ ...mixedSequence.steps[0]!, vary: { gain: [0, 1] } }] },
+  ],
+  variants: [mixedBase.variants[0]!, { id: 'alternate', seed: 14814 }],
+  output: { gainDb: 0, peakDb: -1, targetLufs: -18 },
+});
+const mixedLevels = loudness(mixedProducts);
+assert.ok(mixedProducts.every((product) => product.rms > 0));
+assert.equal(mixedLevels.filter((value) => value === -Infinity).length, 1);
+const mixedMean = energyMean(mixedLevels);
+assert.ok(Math.abs(mixedMean + 18) <= 1, `decoded mixed variant set measured ${mixedMean} LUFS`);
+
 assert.throws(
   () => compileSoundRecipe(varied({ gainDb: -3, peakDb: -1, targetLufs: -14, limit: true })),
   /gain cannot be combined with target/,

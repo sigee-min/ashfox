@@ -49,13 +49,8 @@ export const conditionMaster = (
 
 const energyMeanLufs = (values: readonly number[]): number => {
   let energy = 0;
-  let count = 0;
-  for (const lufs of values) {
-    if (!Number.isFinite(lufs)) continue;
-    energy += 10 ** (lufs / 10);
-    count += 1;
-  }
-  return count === 0 ? Number.NaN : 10 * Math.log10(energy / count);
+  for (const lufs of values) energy += 10 ** (lufs / 10);
+  return 10 * Math.log10(energy / values.length);
 };
 
 const checkTrim = (trimDb: number, target: number, scope: string): void => {
