@@ -1,9 +1,10 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { checkNodeSnapshot, readSnapshot, verifyCurrent } from '@ashfox/asset-build';
+import { hasSettingsOverride } from '@ashfox/engine-core';
 import { writeCliResult } from '../diagnostics';
 import { parseCheckArgs, runAssetCheck } from '../observe/cli';
-import { hasSettingsOverride, parseEnvSettings } from '../settings/env';
+import { parseEnvSettings } from '../settings/env';
 
 const hasAncestorWorkspace = (file: string): boolean => {
   let directory = path.dirname(fs.realpathSync(file));

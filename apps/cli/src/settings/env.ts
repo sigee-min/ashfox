@@ -2,7 +2,6 @@ import { BuildFailure } from '@ashfox/asset-build';
 import {
   SETTINGS_DESCRIPTORS,
   SettingsInputError,
-  hasSettingsOverride,
   mergeSettingsOverrides,
   validateSettingsLayer,
   type AshfoxSettingsOverride,
@@ -58,7 +57,7 @@ export const parseEnvSettings = (
 };
 
 /** Parses repeatable `--set section.key=value` entries into a validated settings layer. */
-export const parseSetOverrides = (entries: readonly string[]): AshfoxSettingsOverride => {
+const parseSetOverrides = (entries: readonly string[]): AshfoxSettingsOverride => {
   const draft = Object.create(null) as Record<string, unknown>;
   for (const entry of entries) {
     const eq = entry.indexOf('=');
@@ -88,12 +87,9 @@ export const parseSetOverrides = (entries: readonly string[]): AshfoxSettingsOve
   return withSettingsDiagnostic(() => validateSettingsLayer(draft, '--set'));
 };
 
-export { hasSettingsOverride };
-
-/** Resolves effective settings overrides in precedence order: workspace < `ASHFOX_*` env < `--set`. */
-export const resolveCliSettings = (
+/** Parses the external override layers in precedence order: `ASHFOX_*` env < `--set`. */
+export const parseCliSettings = (
   env: Readonly<Record<string, string | undefined>>,
   setEntries: readonly string[],
-  workspaceSettings?: AshfoxSettingsOverride,
 ): AshfoxSettingsOverride =>
-  mergeSettingsOverrides(workspaceSettings, parseEnvSettings(env), parseSetOverrides(setEntries));
+  mergeSettingsOverrides(parseEnvSettings(env), parseSetOverrides(setEntries));
