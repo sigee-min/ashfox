@@ -19,6 +19,19 @@ import {
   paintModelFrames,
 } from './modelRender';
 
+const VFX_CAMERA_ANGLES = {
+  perspective: [35, 22],
+  native: [35, 22],
+  front: [0, 8],
+  back: [180, 8],
+  left: [-90, 8],
+  right: [90, 8],
+  top: [35, 85],
+  bottom: [35, -85],
+} as const satisfies Readonly<
+  Record<ViewOptions['camera'], readonly [azimuth: number, elevation: number]>
+>;
+
 const sampleVfxBounds = (
   vfx: VfxObservationPayload,
   state: VfxGlbHandle,
@@ -55,16 +68,9 @@ const setupVfxCamera = (
   surface.camera.near = Math.min(surface.camera.near, 0.05);
   surface.camera.far = Math.max(surface.camera.far, dist * 10);
   surface.camera.updateProjectionMatrix();
-  const defaultAz =
-    v.camera === 'left' ? -90 : v.camera === 'right' ? 90 : v.camera === 'front' ? 0 : 35;
-  const defaultEl =
-    v.camera === 'top'
-      ? 85
-      : v.camera === 'front' || v.camera === 'left' || v.camera === 'right'
-        ? 8
-        : 22;
-  const a = THREE.MathUtils.degToRad(v.azimuth ?? defaultAz);
-  const e = THREE.MathUtils.degToRad(v.elevation ?? defaultEl);
+  const [azimuth, elevation] = VFX_CAMERA_ANGLES[v.camera];
+  const a = THREE.MathUtils.degToRad(v.azimuth ?? azimuth);
+  const e = THREE.MathUtils.degToRad(v.elevation ?? elevation);
   surface.camera.up.set(0, 1, 0);
   surface.camera.position
     .copy(target)

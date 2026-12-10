@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import {
   clipPlaybackTime,
   compileVfxRecipe,
+  emitVfxGlb,
   VFX_PALETTES,
   vfxFlipbookFrameTime,
   type ProjectDocument,
@@ -20,8 +21,12 @@ import { GifFrameRecorder } from '../../../../packages/render-core/src/capture/g
 import { renderBuildGif } from '../../../../packages/render-core/src/capture/renderBuildGif';
 import { planReplayFrames } from '../../../../packages/render-core/src/capture/replayTiming';
 import { capture, load } from '../../../../packages/render-core/src/observation/browser';
-import { DEFAULT_VIEW } from '../../../../packages/render-core/src/observation/contract';
+import {
+  DEFAULT_VIEW,
+  type ViewOptions,
+} from '../../../../packages/render-core/src/observation/contract';
 import { paintModelFrames } from '../../../../packages/render-core/src/observation/modelRender';
+import { captureVfxMedia } from '../../../../packages/render-core/src/observation/vfxSheet';
 import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel';
 
 // Previews and captures play clips and flipbooks on the engine's time base (#R3-17..19).
@@ -264,6 +269,79 @@ for (const recipe of vfxFixtures) {
     'a clamped sheet plays in 2 s, not 1.2 s',
   );
 }
+
+const expectedVfxAngles: Readonly<Record<ViewOptions['camera'], readonly [number, number]>> = {
+  perspective: [35, 22],
+  native: [35, 22],
+  front: [0, 8],
+  back: [180, 8],
+  left: [-90, 8],
+  right: [90, 8],
+  top: [35, 85],
+  bottom: [35, -85],
+};
+
+test('VFX stills, flipbooks, and replays use the declared camera presets and overrides', async (t) => {
+  const captureSurface: typeof import('../../../../packages/render-core/src/captureSurface') = require('../../../../packages/render-core/src/captureSurface');
+  const modelRender: typeof import('../../../../packages/render-core/src/observation/modelRender') = require('../../../../packages/render-core/src/observation/modelRender');
+  const directions: THREE.Vector3[] = [];
+  t.mock.getter(captureSurface, 'createCaptureSurface', () => () => ({
+    scene: new THREE.Scene(),
+    camera: new THREE.PerspectiveCamera(),
+    renderCanvas: {},
+    renderer: {
+      render: (_scene: THREE.Scene, camera: THREE.PerspectiveCamera) =>
+        directions.push(camera.getWorldDirection(new THREE.Vector3())),
+    },
+  }));
+  t.mock.getter(captureSurface, 'disposeCaptureSurface', () => () => {});
+  t.mock.getter(modelRender, 'createCanvas2d', () => (width: number, height: number) => ({
+    canvas: { width, height, toDataURL: () => 'data:image/png;base64,AA==' },
+    context: {
+      clearRect() {},
+      fillRect() {},
+      drawImage() {},
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+      }),
+    },
+  }));
+  const compiled = compileVfxRecipe(vfxFixtures[0]!);
+  const { durationSeconds, loop, flipbookManifest } = compiled;
+  const glb = emitVfxGlb(compiled);
+  const payload = { glb, durationSeconds, loop, flipbookManifest };
+  const framesByMode = {
+    still: 1,
+    flipbook: flipbookManifest.frameCount,
+    replay: planReplayFrames(durationSeconds, DEFAULT_VIEW.fps).frames,
+  };
+
+  for (const mode of ['still', 'flipbook', 'replay'] as const) {
+    const view: ViewOptions = {
+      ...DEFAULT_VIEW,
+      width: 16,
+      height: 16,
+      sheet: mode === 'flipbook' ? mode : undefined,
+    };
+    const assertCamera = async (options: ViewOptions, azimuth: number, elevation: number) => {
+      directions.length = 0;
+      await captureVfxMedia(payload, options, mode === 'replay');
+      const label = `${mode}/${options.camera} (${azimuth}°, ${elevation}°)`;
+      assert.equal(directions.length, framesByMode[mode], `${label}: captured frames`);
+      for (const { x, y, z } of directions) {
+        const az = THREE.MathUtils.radToDeg(Math.atan2(-x, z));
+        const el = THREE.MathUtils.radToDeg(Math.asin(-y));
+        assert.ok(Math.abs(((az - azimuth + 540) % 360) - 180) < 1e-6, `${label}: azimuth ${az}`);
+        assert.ok(Math.abs(el - elevation) < 1e-6, `${label}: elevation ${el}`);
+      }
+    };
+    for (const [camera, [azimuth, elevation]] of Object.entries(expectedVfxAngles)) {
+      await assertCamera({ ...view, camera: camera as ViewOptions['camera'] }, azimuth, elevation);
+    }
+    await assertCamera({ ...view, camera: 'back', azimuth: 0 }, 0, 8);
+    await assertCamera({ ...view, camera: 'bottom', elevation: 0 }, 35, 0);
+  }
+});
 
 // The timing grid calls Math.floor for every frame boundary.
 const assertModelReplayPreflight = async (document: ProjectDocument): Promise<void> => {
