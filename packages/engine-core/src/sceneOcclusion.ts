@@ -73,10 +73,11 @@ const contains = (outer: AxisBox, inner: AxisBox): boolean =>
   outer.max[1] >= inner.max[1] - EPSILON &&
   outer.max[2] >= inner.max[2] - EPSILON;
 
-/** Strict total order for occlusion eligibility: larger volume first, then lower ID. */
+/** Strict total order for occlusion eligibility: distinct IDs, larger volume first, then lower ID. */
 const canOcclude = (outer: OcclusionEntry, inner: OcclusionEntry): boolean =>
-  outer.volume > inner.volume ||
-  (outer.volume === inner.volume && compareText(outer.id, inner.id) < 0);
+  outer.id !== inner.id &&
+  (outer.volume > inner.volume ||
+    (outer.volume === inner.volume && compareText(outer.id, inner.id) < 0));
 
 /** Total ranking order: smaller volume first, then stable ID order. */
 const ranksBefore = (left: OcclusionEntry, right: OcclusionEntry): boolean =>
@@ -131,7 +132,18 @@ const searchEnclosure = (tree: RankedTree, search: EnclosureSearch): void => {
   }
 };
 
+const collectAmbiguousNodeIds = (document: ProjectDocument): ReadonlySet<string> => {
+  const seen = new Set<string>();
+  const ambiguous = new Set<string>();
+  for (const node of Object.values(document.scene.nodes)) {
+    if (seen.has(node.id)) ambiguous.add(node.id);
+    else seen.add(node.id);
+  }
+  return ambiguous;
+};
+
 const collectOcclusionEntries = (document: ProjectDocument) => {
+  const ambiguousNodeIds = collectAmbiguousNodeIds(document);
   const visibleNodeIds = effectivelyVisibleSceneNodeIds(document);
   const animatedNodeIds = collectAnimatedNodeIds(document);
   const isFaceOpaque = createFaceOpacityCheck(document);
@@ -141,6 +153,7 @@ const collectOcclusionEntries = (document: ProjectDocument) => {
   for (const node of Object.values(document.scene.nodes)) {
     if (
       node.kind !== 'cube' ||
+      ambiguousNodeIds.has(node.id) ||
       !visibleNodeIds.has(node.id) ||
       animatedNodeIds.has(node.id) ||
       !hasIdentityRotationAndScale(node)

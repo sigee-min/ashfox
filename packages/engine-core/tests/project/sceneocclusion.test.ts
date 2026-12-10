@@ -397,86 +397,63 @@ const assertAcyclic = (edges: readonly { innerId: string; outerId: string }[]): 
   }
 };
 
-const permutations3 = <T>(items: readonly [T, T, T]): readonly (readonly T[])[] => [
-  [items[0], items[1], items[2]],
-  [items[0], items[2], items[1]],
-  [items[1], items[0], items[2]],
-  [items[1], items[2], items[0]],
-  [items[2], items[0], items[1]],
-  [items[2], items[1], items[0]],
-];
-
-const assertClusterContract = (
+const assertCluster = (
   cubes: readonly [AxisCubeNode, AxisCubeNode, AxisCubeNode],
-  expectedEdges: readonly { innerId: string; outerId: string }[],
+  expectedSpecs: readonly string[],
   survivorId: string,
 ): void => {
+  const expectedEdges = expectedSpecs.map((spec) => {
+    const [innerId = '', outerId = ''] = spec.split('->');
+    return { innerId, outerId };
+  });
   assertAcyclic(expectedEdges);
-  for (const order of permutations3(cubes)) {
-    const actual = findFullyOccludedCubes(documentOf(order));
-    assert.deepEqual(actual, expectedEdges);
-    assert.equal(
-      actual.some((edge) => edge.innerId === survivorId),
-      false,
-      `expected ${survivorId} to survive unflagged`,
-    );
+  for (const i of [0, 1, 2] as const) {
+    for (const j of [0, 1, 2].filter((index) => index !== i)) {
+      const actual = findFullyOccludedCubes(documentOf([cubes[i]!, cubes[j]!, cubes[3 - i - j]!]));
+      assert.deepEqual(actual, expectedEdges);
+      assert.ok(!actual.some((edge) => edge.innerId === survivorId));
+    }
   }
 };
 
 assertAcyclic(reference);
 assertAcyclic(clusteredReference);
 
-// 3-cube stepped-epsilon (0, 0.75e, 1.5e) cluster stays acyclic and preserves the largest cube.
-assertClusterContract(
+// Stepped-epsilon, exact-coincident, nested, and distinct-volume clusters stay acyclic and invariant.
+assertCluster(
   [
     cube('a', [0, 0, 0], [1, 1, 1]),
     cube('b', [-0.375 * EPSILON, 0, 0], [1 + 0.375 * EPSILON, 1, 1]),
     cube('c', [-0.75 * EPSILON, 0, 0], [1 + 0.75 * EPSILON, 1, 1]),
   ],
-  [
-    { innerId: 'a', outerId: 'b' },
-    { innerId: 'b', outerId: 'c' },
-  ],
+  ['a->b', 'b->c'],
   'c',
 );
-
-// Exact-coincident cluster retains its lowest-ID opaque representative across all permutations.
-assertClusterContract(
+assertCluster(
   [
     cube('z', [0, 0, 0], [2, 2, 2]),
     cube('a', [0, 0, 0], [2, 2, 2]),
     cube('m', [0, 0, 0], [2, 2, 2]),
   ],
-  [
-    { innerId: 'm', outerId: 'a' },
-    { innerId: 'z', outerId: 'a' },
-  ],
+  ['m->a', 'z->a'],
   'a',
 );
-
-// Nested and distinct-volume clusters remain acyclic and permutation-invariant.
-assertClusterContract(
+assertCluster(
   [
     cube('inner', [2, 2, 2], [3, 3, 3]),
     cube('mid', [1, 1, 1], [4, 4, 4]),
     cube('outer', [0, 0, 0], [5, 5, 5]),
   ],
-  [
-    { innerId: 'inner', outerId: 'mid' },
-    { innerId: 'mid', outerId: 'outer' },
-  ],
+  ['inner->mid', 'mid->outer'],
   'outer',
 );
-assertClusterContract(
+assertCluster(
   [
     cube('small', [0, 0, 0], [1, 1, 1]),
     cube('medium', [0, 0, 0], [1.5, 1, 1]),
     cube('large', [0, 0, 0], [2, 1, 1]),
   ],
-  [
-    { innerId: 'medium', outerId: 'large' },
-    { innerId: 'small', outerId: 'medium' },
-  ],
+  ['medium->large', 'small->medium'],
   'large',
 );
 
@@ -490,6 +467,30 @@ assert.deepEqual(
     ]),
   ),
   [{ innerId: 'c', outerId: 'b' }],
+);
+
+// Structurally valid duplicate-ID entries are excluded so no self-edge or ID-collapse cycle occurs.
+const dupBase = documentOf([
+  cube('dup', [0, 0, 0], [1, 1, 1]),
+  cube('mid', [0, 0, 0], [2, 2, 2]),
+  cube('clear_inner', [10, 0, 0], [11, 1, 1]),
+  cube('clear_outer', [9, -1, -1], [12, 2, 2]),
+]);
+const duplicateIdDoc: ProjectDocument = {
+  ...dupBase,
+  scene: {
+    ...dupBase.scene,
+    nodes: { ...dupBase.scene.nodes, dup_outer: cube('dup', [0, 0, 0], [3, 3, 3]) },
+  },
+};
+const duplicateEdges = findFullyOccludedCubes(duplicateIdDoc);
+assertAcyclic(duplicateEdges);
+assert.deepEqual(duplicateEdges, [{ innerId: 'clear_inner', outerId: 'clear_outer' }]);
+const duplicateReport = validateProjectDocument(duplicateIdDoc);
+assert.equal(duplicateReport.valid, false);
+assert.deepEqual(
+  duplicateReport.findings.filter((f) => f.code === 'cube.fully_occluded').map((f) => f.entityIds),
+  [['clear_inner', 'clear_outer']],
 );
 
 console.log(
