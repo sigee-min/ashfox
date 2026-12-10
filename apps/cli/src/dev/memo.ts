@@ -18,8 +18,12 @@ export const toViewerDiagnostics = (error: unknown): readonly DevDiagnostic[] =>
   ];
 };
 
-/** Worker crashes, OOM and cancellations are not a function of the source; the next revision retries. */
-const TRANSIENT_FAILURE_CODES: ReadonlySet<string> = new Set(['build.cancelled', 'build.worker']);
+/** Worker crashes, OOM, cancellations and timeouts are independent of the source; the next request retries. */
+const TRANSIENT_FAILURE_CODES: ReadonlySet<string> = new Set([
+  'build.cancelled',
+  'build.worker',
+  'build.timeout',
+]);
 const isSourceFailure = (error: unknown): boolean =>
   error instanceof BuildFailure && !TRANSIENT_FAILURE_CODES.has(error.code);
 
