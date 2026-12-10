@@ -10,16 +10,23 @@ import {
   type ProductDeliveryStrategy,
 } from './contract';
 
+export const structureArtifactPaths = (name: string) => ({
+  nbt: `${name}.nbt`,
+  glb: `${name}.glb`,
+  sidecar: `${name}.structure.json`,
+});
+
 const compileStructureArtifacts = async (
   target: DeliveryTarget,
   product: ProductByKind['structure'],
   context: DeliveryCompileContext,
 ): Promise<DeliveryArtifacts> => {
   const hooks = product.structure.hooks;
+  const paths = structureArtifactPaths(target.name);
   if (target.format === 'java_structure') {
     return {
       files: appendHooksArtifact(
-        [{ path: `${target.name}.nbt`, bytes: product.structure.nbt }],
+        [{ path: paths.nbt, bytes: product.structure.nbt }],
         target.name,
         hooks,
       ),
@@ -37,9 +44,10 @@ const compileStructureArtifacts = async (
     Boolean(context.extractLineage),
     target.name,
   );
-  const metaPath = `${target.name}.structure.json`;
-  if (!files.some((file) => file.path === metaPath)) {
-    throw new BuildFailure('export.missing', `Missing required structure sidecar "${metaPath}".`);
+  for (const path of [paths.glb, paths.sidecar]) {
+    if (!files.some((file) => file.path === path)) {
+      throw new BuildFailure('export.missing', `Missing required structure artifact "${path}".`);
+    }
   }
   appendHooksArtifact(files, target.name, hooks);
   return { files, lineageTemplate, ...(diagnostics ? { diagnostics } : {}) };

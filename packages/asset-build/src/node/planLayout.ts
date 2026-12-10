@@ -20,6 +20,7 @@ import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
+import { cacheJson } from './cacheSchema';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 
 export { joinPackagePath, type DeclaredAssetKind as AssetEntryKind, type NativeSourceMetadata };
@@ -37,7 +38,7 @@ export const loadSourceMetadata = (
 ): ReadonlyMap<string, NativeSourceMetadata> => {
   const indexKey = `meta-${cache.fingerprint}`;
   const cached = cache.enabled
-    ? (readCacheJson<Record<string, NativeSourceMetadata>>(cache, indexKey) ?? {})
+    ? (readCacheJson(cache, indexKey, cacheJson.sourceMetadata) ?? {})
     : {};
   const nextIndex: Record<string, NativeSourceMetadata> = {};
   const result = new Map<string, NativeSourceMetadata>();

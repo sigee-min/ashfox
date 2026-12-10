@@ -17,6 +17,7 @@ import { checkSnapshot } from '../bundle/compile';
 import type { Snapshot } from '../bundle/contract';
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
+import { cacheJson } from './cacheSchema';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
 import type { PlannedEntry } from './entryPlan';
 import { joinPackagePath } from './planLayout';
@@ -201,7 +202,7 @@ const resolvePackageInterfaceHash = (
   const known = knownInterfaces.get(pkg.name);
   if (known) return known;
   const key = packageModuleCacheKey(pkg, filesByPath, cache);
-  const cached = readCacheJson<{ interfaceHash: Sha256Digest }>(cache, key);
+  const cached = readCacheJson(cache, key, cacheJson.packageInterface);
   if (cached) return cached.interfaceHash;
   const probed = probePackageInterfaceHash(pkg, allModelPkgs, config, filesByPath);
   writeCacheJson(cache, key, { interfaceHash: probed });
@@ -247,7 +248,7 @@ export const computeModelWorkspaceHash = (
       known: [...knownInterfaces.entries()].sort((a, b) => compareText(a[0], b[0])),
     }),
   )}-${cache.fingerprint}`;
-  const cached = readCacheJson<{ readonly hash: Sha256Digest }>(cache, mwhKey);
+  const cached = readCacheJson(cache, mwhKey, cacheJson.modelWorkspace);
   if (cached) return cached.hash;
   const interfaces = resolvePackageInterfaceHashes(
     modelPkgs,

@@ -15,6 +15,7 @@ const {
 
 register();
 const diskCache = require('../../packages/asset-build/src/node/diskCache');
+const { cacheJson, validateOggEntry } = require('../../packages/asset-build/src/node/cacheSchema');
 
 const MIB = 1024 * 1024;
 const quiet = { log: () => {}, error: () => {} };
@@ -43,12 +44,14 @@ try {
   const cache = diskCache.createDiskCache(scratch, 'seed-test');
   const dir = cache.directory;
   const env = diskCache.DISK_CACHE_TOUCH_LOG_ENV;
+  const initial = { interfaceHash: `sha256:${'a'.repeat(64)}` };
+  const rewritten = { interfaceHash: `sha256:${'b'.repeat(64)}` };
 
   // Restored archive: a warm hit, an entry rewritten this run, and two stale entries.
-  diskCache.writeCacheJson(cache, 'hit', { v: 1 });
-  diskCache.writeCacheJson(cache, 'rewrite', { v: 1 });
-  diskCache.writeCacheJson(cache, 'stale-old', { v: 1 });
-  diskCache.writeCacheBinary(cache, 'stale-new', { ok: true }, [new Uint8Array(64)]);
+  diskCache.writeCacheJson(cache, 'hit', initial);
+  diskCache.writeCacheJson(cache, 'rewrite', initial);
+  diskCache.writeCacheJson(cache, 'stale-old', initial);
+  diskCache.writeCacheBinary(cache, 'stale-new', { ok: true, byteCount: 64 }, [new Uint8Array(64)]);
   // Warm mtime throttling: the hit was used seconds ago, so reading it leaves its mtime alone,
   // while one stale entry is newer than every touched entry. Mtimes cannot pick the seed.
   setMtime(path.join(dir, 'hit.json'), 10_000);
@@ -62,10 +65,10 @@ try {
   ]);
 
   const logDir = startTouchLog(env);
-  assert.deepEqual(diskCache.readCacheJson(cache, 'hit'), { v: 1 });
-  assert.equal(diskCache.readCacheJson(cache, 'absent'), null);
-  diskCache.writeCacheJson(cache, 'rewrite', { v: 2 });
-  diskCache.writeCacheBinary(cache, 'fresh', { ok: true }, [new Uint8Array(32)]);
+  assert.deepEqual(diskCache.readCacheJson(cache, 'hit', cacheJson.packageInterface), initial);
+  assert.equal(diskCache.readCacheJson(cache, 'absent', cacheJson.packageInterface), null);
+  diskCache.writeCacheJson(cache, 'rewrite', rewritten);
+  diskCache.writeCacheBinary(cache, 'fresh', { ok: true, byteCount: 32 }, [new Uint8Array(32)]);
   delete process.env[env];
   assert.ok(fs.statSync(path.join(dir, 'hit.json')).mtimeMs < Date.now() - 5_000);
 
@@ -96,8 +99,15 @@ try {
   const seed = listCacheEntries(dir);
   const seedBytes = [...seed.values()].reduce((sum, size) => sum + size, 0);
   const warmLog = startTouchLog(env);
-  for (const key of ['hit', 'rewrite']) assert.ok(diskCache.readCacheJson(cache, key));
-  assert.ok(diskCache.readCacheBinary(cache, 'fresh'));
+  assert.deepEqual(diskCache.readCacheJson(cache, 'hit', cacheJson.packageInterface), initial);
+  assert.deepEqual(
+    diskCache.readCacheJson(cache, 'rewrite', cacheJson.packageInterface),
+    rewritten,
+  );
+  assert.deepEqual(diskCache.readCacheBinary(cache, 'fresh', validateOggEntry)?.meta, {
+    ok: true,
+    byteCount: 32,
+  });
   delete process.env[env];
   withEnv('ASHFOX_CACHE_BUDGET_MB', String(seedBytes / MIB), () => diskCache.pruneDiskCache(cache));
   const warm = classifySeed({
