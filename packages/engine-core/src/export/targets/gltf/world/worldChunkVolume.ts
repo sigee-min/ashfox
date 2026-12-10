@@ -225,7 +225,7 @@ const computeVolumeYRange = (
   }
   range[0] = Math.min(range[0] - 4, Math.floor(product.heightfield.heightMin) - 4);
   range[1] += 4;
-  expandVolumeWorldYRange(product, originX, originZ, n * stepM, range);
+  expandVolumeWorldYRange(product, originX, originZ, n * stepM, stepM, range);
   const unit = Math.max(1, alignFactor * stepY);
   const minY = Math.floor(range[0] / unit) * unit;
   const maxY = Math.ceil((range[1] + 1) / unit) * unit;
