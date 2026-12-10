@@ -28,10 +28,7 @@ const collectSoundVariantTasks = (entries: readonly PlannedEntry[]) => {
   for (const entry of entries) {
     if (entry.kind !== 'sound' || !entry.preparedSound) continue;
     const { resolvedRecipe, budget } = entry.preparedSound;
-    const rawVariants = resolvedRecipe.variants;
-    const variants = Array.isArray(rawVariants)
-      ? (rawVariants as readonly { readonly id: string }[])
-      : [];
+    const variants = budget.variantWork;
     if (hasSharedTarget(resolvedRecipe) || variants.length <= 1) {
       jobs.push({
         entryKey: entrySelectorKey(entry.entry),
@@ -40,11 +37,10 @@ const collectSoundVariantTasks = (entries: readonly PlannedEntry[]) => {
       });
       continue;
     }
-    const perVarWeight = budget.weightedFrames / variants.length;
     for (const v of variants) {
       jobs.push({
         entryKey: entrySelectorKey(entry.entry),
-        weight: perVarWeight,
+        weight: v.weightedFrames,
         task: {
           kind: 'sound-variant',
           entryPath: entry.sourcePath,
