@@ -194,8 +194,11 @@ const createAudioActions = (els, state, copy) => {
   };
   const setVariant = (nextVariant, autoplay = false) => {
     if (!state.activeEntry || !els.audio) return;
-    state.variant =
+    const variant =
       nextVariant === 'alternate' && state.activeEntry.alternateHref ? 'alternate' : 'base';
+    if (variant === state.variant) return;
+    state.variant = variant;
+    state.pendingSeekRatio = null;
     els.audio.src =
       state.variant === 'alternate'
         ? state.activeEntry.alternateHref
@@ -213,7 +216,7 @@ export const initStageAudio = (root, copy) => {
   const state = {
     activeEntry: null,
     geometry: null,
-    variant: 'base',
+    variant: null,
     looping: false,
     rafId: 0,
     pendingSeekRatio: null,
@@ -224,7 +227,8 @@ export const initStageAudio = (root, copy) => {
 
   const show = (entry) => {
     state.activeEntry = entry;
-    state.pendingSeekRatio = null;
+    // A newly shown asset has no selected media variant yet.
+    state.variant = null;
     if (!els.stage || !els.audio) return;
     els.stage.hidden = false;
     els.audio.pause();
