@@ -5,7 +5,12 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
-import { testBardingArmorCapture, testKnightArmorCapture } from './support/armorcapture';
+import {
+  testBardingArmorCapture,
+  testBardingFlipbookCapture,
+  testKnightArmorCapture,
+  testKnightFlipbookCapture,
+} from './support/armorcapture';
 import { captureWorldFrames, declaredWorldShot } from './support/worldcapture';
 
 const root = path.resolve(__dirname, '../../../..'),
@@ -377,7 +382,9 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
     await testCliCancellation();
   },
   knight: () => testKnightArmorCapture(armorTools),
+  'knight-flipbook': () => testKnightFlipbookCapture(armorTools),
   horse: () => testBardingArmorCapture(armorTools),
+  'horse-flipbook': () => testBardingFlipbookCapture(armorTools),
   'world-road': () => testWorldTextures('road'),
   'world-barn': () => testWorldTextures('barn'),
   'world-tavern': () => testWorldTextures('tavern'),

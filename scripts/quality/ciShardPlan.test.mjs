@@ -27,7 +27,8 @@ assert.equal(new Set(names).size, names.length);
 assert.equal(new Set(full.flat().map((entry) => entry.slot)).size, names.length);
 assert.ok(full.every((quarter) => quarter.length > 0));
 assert.ok(SHARD_PLAN.engine === 16 && SHARD_PLAN.cli === 4 && SHARD_PLAN.productGlb >= 8);
-assert.ok(groups.length >= 2 && groups.length <= 2 * SHARD_PLAN.quarters);
+// Capture groups split (knight/horse turnaround vs flipbooks) to keep each unit under 120 s.
+assert.ok(groups.length >= 2 && groups.length <= 3 * SHARD_PLAN.quarters);
 assert.deepEqual(full[0][0], {
   name: 'engine 1/16',
   kind: 'engine',
