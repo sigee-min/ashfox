@@ -1,5 +1,6 @@
 import { freeze } from '../immutable';
 import { add3, mul3, sub3 } from '../math/vec3';
+import { effectivelyVisibleGraphNodeIds } from '../sceneVisibility';
 import { compareText } from '@ashfox/internal-contracts';
 import { runGreedyMergePass, type GreedyCluster } from './colliderHeap';
 import type { CompiledModel } from './compiled';
@@ -57,21 +58,6 @@ export interface ModelColliderSet {
 
 const UNIT_SCALE = 1 / 16;
 const roundMetric = (v: number): number => Math.round(v * 10000) / 10000;
-
-const isNodeVisible = (
-  nodes: Readonly<Record<string, SceneNode>>,
-  node: SceneNode,
-  seen: Set<string>,
-): boolean => {
-  if (!node.visible || seen.has(node.id)) return false;
-  if (node.parentId === null) return true;
-  const parent = nodes[node.parentId];
-  if (!parent) return false;
-  seen.add(node.id);
-  const res = isNodeVisible(nodes, parent, seen);
-  seen.delete(node.id);
-  return res;
-};
 
 const cubeLocalVerts = (node: CubeNode): readonly Vec3[] => {
   const b = cubeUnrotatedBounds(node);
@@ -387,13 +373,14 @@ export const computeModelColliders = (
   telemetry?: AssetAuthoringTelemetry,
 ): ModelColliderSet => {
   const partEntries: VisiblePartBox[] = [];
+  const visible = effectivelyVisibleGraphNodeIds(model.scene);
   const ordered = Object.values(model.scene.nodes).sort((a, b) => compareText(a.id, b.id));
   for (const node of ordered) {
     if (node.kind === 'bone' || node.kind === 'locator') continue;
     if (isExpressionVariantNode(node) && node.transform.scale.some((s) => Math.abs(s) <= 1e-6)) {
       continue;
     }
-    if (!isNodeVisible(model.scene.nodes, node, new Set())) continue;
+    if (!visible.has(node.id)) continue;
     const box = nodeWorldAabb(node, model.scene.nodes, UNIT_SCALE);
     if (box !== null) partEntries.push({ node, box });
   }

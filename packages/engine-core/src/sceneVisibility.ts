@@ -1,7 +1,8 @@
-import type { ProjectDocument, SceneNode } from './model';
+import type { ProjectDocument } from './model/document';
+import type { SceneGraph, SceneNode } from './model/scene';
 
 const resolveSceneNodeEffectiveVisibility = (
-  document: ProjectDocument,
+  nodes: SceneGraph['nodes'],
   startNodeId: string,
   memo: Map<string, boolean>,
   visiting: Set<string>,
@@ -23,7 +24,9 @@ const resolveSceneNodeEffectiveVisibility = (
       visible = false;
       break;
     }
-    const node: SceneNode | undefined = document.scene.nodes[currentId];
+    const node: SceneNode | undefined = Object.hasOwn(nodes, currentId)
+      ? nodes[currentId]
+      : undefined;
     if (!node || !node.visible) {
       memo.set(currentId, false);
       visible = false;
@@ -47,16 +50,19 @@ const resolveSceneNodeEffectiveVisibility = (
 };
 
 export const isSceneNodeEffectivelyVisible = (document: ProjectDocument, nodeId: string): boolean =>
-  resolveSceneNodeEffectiveVisibility(document, nodeId, new Map(), new Set());
+  resolveSceneNodeEffectiveVisibility(document.scene.nodes, nodeId, new Map(), new Set());
 
-export const effectivelyVisibleSceneNodeIds = (document: ProjectDocument): ReadonlySet<string> => {
+export const effectivelyVisibleGraphNodeIds = (scene: SceneGraph): ReadonlySet<string> => {
   const memo = new Map<string, boolean>();
   const visiting = new Set<string>();
   const visibleIds = new Set<string>();
-  for (const nodeId of Object.keys(document.scene.nodes)) {
-    if (resolveSceneNodeEffectiveVisibility(document, nodeId, memo, visiting)) {
+  for (const nodeId of Object.keys(scene.nodes)) {
+    if (resolveSceneNodeEffectiveVisibility(scene.nodes, nodeId, memo, visiting)) {
       visibleIds.add(nodeId);
     }
   }
   return visibleIds;
 };
+
+export const effectivelyVisibleSceneNodeIds = (document: ProjectDocument): ReadonlySet<string> =>
+  effectivelyVisibleGraphNodeIds(document.scene);

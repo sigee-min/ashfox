@@ -17,6 +17,7 @@ import {
 import { expressionSlotPlacement, isExpressionVariantNode } from '../../model/expression';
 import { canonicalRotatePoint } from '../../model/transform';
 import type { TextureAsset } from '../../model/texture';
+import { effectivelyVisibleGraphNodeIds } from '../../sceneVisibility';
 import {
   buildObbFromBasisPoints,
   buildTextureOpacityCache,
@@ -30,41 +31,6 @@ import {
   type AuditObb,
   type TextureOpacityInfo,
 } from './primObb';
-
-const isVisibleNode = (
-  nodes: Readonly<Record<string, SceneNode>>,
-  nodeId: string,
-  memo: Map<string, boolean>,
-  visiting: Set<string>,
-): boolean => {
-  const cached = memo.get(nodeId);
-  if (cached !== undefined) return cached;
-  if (visiting.has(nodeId)) return false;
-  const node = Object.prototype.hasOwnProperty.call(nodes, nodeId) ? nodes[nodeId] : undefined;
-  if (!node || !node.visible) {
-    memo.set(nodeId, false);
-    return false;
-  }
-  if (node.parentId === null) {
-    memo.set(nodeId, true);
-    return true;
-  }
-  visiting.add(nodeId);
-  const visible = isVisibleNode(nodes, node.parentId, memo, visiting);
-  visiting.delete(nodeId);
-  memo.set(nodeId, visible);
-  return visible;
-};
-
-const collectVisibleNodeIds = (scene: SceneGraph): ReadonlySet<string> => {
-  const memo = new Map<string, boolean>();
-  const visiting = new Set<string>();
-  const visible = new Set<string>();
-  for (const id of Object.keys(scene.nodes)) {
-    if (isVisibleNode(scene.nodes, id, memo, visiting)) visible.add(id);
-  }
-  return visible;
-};
 
 const boneChain = (
   nodes: Readonly<Record<string, SceneNode>>,
@@ -274,7 +240,7 @@ export const analyzeSceneGeometry = (
   scene: SceneGraph,
   textures: Readonly<Record<string, TextureAsset>>,
 ): AuditSceneGeometry => {
-  const visible = collectVisibleNodeIds(scene);
+  const visible = effectivelyVisibleGraphNodeIds(scene);
   const nodes = Object.values(scene.nodes).sort((a, b) => compareText(a.id, b.id));
   const opacityCache = buildTextureOpacityCache(textures);
   const chainCache = new Map<string, readonly SceneNode[]>();
