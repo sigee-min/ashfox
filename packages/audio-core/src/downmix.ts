@@ -1,7 +1,7 @@
 import { measureLufs } from './loudness';
-import { levelToTarget } from './master';
+import { masterVariants } from './master';
 import { fail } from './validate';
-import { encodeWav } from './wav';
+import { encodeWav, quantizePcm16 } from './wav';
 
 const HEADER_BYTES = 44;
 
@@ -11,8 +11,9 @@ const HEADER_BYTES = 44;
  * back to the stereo source's own BS.1770 loudness, under a true-peak limiter
  * whose ceiling is the source's sample peak, so the delivered mono file keeps
  * the master's loudness contract and never exceeds its ceiling. A result more
- * than `LOUDNESS_TOLERANCE_LU` off fails instead of shipping quieter. Mono
- * input is returned unchanged.
+ * than the mastering tolerance off fails instead of shipping quieter. Loudness
+ * is measured after PCM16 quantization, including cancellation to silence.
+ * Mono input is returned unchanged.
  */
 export const downmixWavToMono = (wav: Uint8Array): Uint8Array => {
   if (wav.length < HEADER_BYTES) fail('wav', 'expected a PCM16 WAV');
@@ -35,7 +36,11 @@ export const downmixWavToMono = (wav: Uint8Array): Uint8Array => {
     mono[i] = (l + r) * Math.SQRT1_2;
   }
   const targetLufs = measureLufs(stereo, 2, rate);
-  if (!Number.isFinite(targetLufs) || peak === 0) return encodeWav(mono, rate, 1);
+  if (!Number.isFinite(targetLufs)) return encodeWav(mono, rate, 1);
   const policy = { gainDb: 0, peakDb: 20 * Math.log10(Math.min(1, peak)), targetLufs, limit: true };
-  return encodeWav(levelToTarget(mono, policy, 1, rate, 'downmix').pcm, rate, 1);
+  const [pcm] = masterVariants([{ work: mono, padded: null }], policy, 1, rate, {
+    scope: 'downmix',
+    finalize: quantizePcm16,
+  });
+  return encodeWav(pcm!, rate, 1);
 };

@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { decodeCanonicalPcm16Wav, downmixWavToMono, encodeWav, inspectWav } from '../../src';
+import {
+  decodeCanonicalPcm16Samples,
+  decodeCanonicalPcm16Wav,
+  downmixWavToMono,
+  encodeWav,
+  inspectWav,
+} from '../../src';
 import { measureLufs } from '../../src/loudness';
 import { random } from '../../src/random';
 
@@ -7,13 +13,7 @@ import { random } from '../../src/random';
 // both correlated (centered) and decorrelated material, and fails loudly when
 // it cannot instead of shipping a quieter file.
 const RATE = 48000;
-const decode = (wav: Uint8Array): { pcm: Float64Array; channels: 1 | 2 } => {
-  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
-  const channels = view.getUint16(22, true) as 1 | 2;
-  const pcm = new Float64Array((wav.length - 44) / 2);
-  for (let i = 0; i < pcm.length; i += 1) pcm[i] = view.getInt16(44 + i * 2, true) / 32767;
-  return { pcm, channels };
-};
+const decode = decodeCanonicalPcm16Samples;
 const peakOf = (pcm: Float64Array): number => pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
 const checkDownmix = (stereoWav: Uint8Array, label: string): void => {
   const source = decode(stereoWav);
@@ -45,6 +45,42 @@ assert.equal(downmixWavToMono(monoWav), monoWav, 'mono input passes through');
 const square = new Float64Array(RATE * 2);
 for (let i = 0; i < RATE; i += 1) square[i * 2] = square[i * 2 + 1] = i % 96 < 48 ? 0.89 : -0.89;
 assert.throws(() => downmixWavToMono(encodeWav(square, RATE, 2)), /misses target/);
+
+// The finite stereo target cannot be satisfied by a cancelled or gated-out mono signal.
+for (const residual of [0, 1]) {
+  const opposed = new Float64Array(RATE * 2);
+  for (let i = 0; i < RATE; i += 1) {
+    const phase = (2 * Math.PI * (i % 48)) / 48;
+    const sample = Math.round(9000 * Math.sin(phase));
+    opposed[i * 2] = sample / 32767;
+    opposed[i * 2 + 1] = (-sample + residual * Math.sign(sample)) / 32767;
+  }
+  const wav = encodeWav(opposed, RATE, 2);
+  assert.ok(Number.isFinite(measureLufs(decode(wav).pcm, 2, RATE)));
+  assert.throws(
+    () => downmixWavToMono(wav),
+    /downmix: delivered signal has no measurable loudness/,
+  );
+}
+
+// A source without measurable loudness does not impose a finite target.
+const silence = downmixWavToMono(encodeWav(new Float64Array(RATE * 2), RATE, 2));
+assert.equal(decode(silence).channels, 1);
+assert.equal(peakOf(decode(silence).pcm), 0);
+
+// Short signals are measurable below the absolute gate. An eight-LSB tone
+// previously passed the floating-point solve but the encoded PCM missed by 1.1 LU.
+const quietWav = (amplitude: number): Uint8Array => {
+  const pcm = new Float64Array(480 * 2);
+  for (let i = 0; i < 480; i += 1) {
+    const phase = (2 * Math.PI * (i % 48)) / 48;
+    pcm[i * 2] = Math.round(amplitude * Math.sin(phase)) / 32767;
+    pcm[i * 2 + 1] = Math.round(2 * Math.cos(phase)) / 32767;
+  }
+  return encodeWav(pcm, RATE, 2);
+};
+assert.throws(() => downmixWavToMono(quietWav(8)), /downmix: delivered loudness .* misses target/);
+checkDownmix(quietWav(10), 'just inside PCM16 loudness tolerance');
 
 const truncatedWav = monoWav.subarray(0, monoWav.length - 8);
 const truncatedInfo = inspectWav(truncatedWav);

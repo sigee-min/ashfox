@@ -162,26 +162,6 @@ export const masterVariants = (
   return finishAll(trimDb);
 };
 
-/**
- * Levels a pre-conditioned PCM buffer to `policy.targetLufs` (re-measured after the limiter),
- * failing on `scope` if the trim or residual error exceeds bounds.
- */
-export const levelToTarget = (
-  work: Float64Array,
-  policy: MasterSpec,
-  channels: 1 | 2,
-  rate: number,
-  scope: string,
-  from = 0,
-  to = work.length / channels,
-): { readonly pcm: Float64Array } => {
-  const sliced =
-    from === 0 && to === work.length / channels ? work : work.slice(from * channels, to * channels);
-  return {
-    pcm: masterVariants([{ work: sliced, padded: null }], policy, channels, rate, { scope })[0]!,
-  };
-};
-
 /** 7-stage deterministic mastering bus for a single signal (its own loudness trim). */
 export const applyMasterBus = (
   pcm: Float64Array,
