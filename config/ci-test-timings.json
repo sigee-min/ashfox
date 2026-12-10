@@ -432,6 +432,7 @@
       "apps/cli/tests/integration/cuelinker.test.ts": 12983,
       "apps/cli/tests/integration/devloop.test.ts": 15328,
       "apps/cli/tests/integration/devmemo.test.ts": 10,
+      "apps/cli/tests/integration/devmetadata.test.ts": 3611,
       "apps/cli/tests/integration/devsockets.test.ts": 11738,
       "apps/cli/tests/integration/devspriteaudit.test.ts": 3378,
       "apps/cli/tests/integration/devviewer.test.ts": 44,

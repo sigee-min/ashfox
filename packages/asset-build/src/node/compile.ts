@@ -1,8 +1,6 @@
 import {
   collectWorkspaceHookSchemas,
-  hasSettingsOverride,
   hookSourceFailure,
-  resolveSettings,
   summarizeHookSchemas,
   type HookSchemaDecl,
   type HookSchemaSummary,
@@ -42,7 +40,7 @@ import {
   type PlannedEntry,
   type WorkspaceExecutionPlan,
 } from './entryPlan';
-import { entrySelectorKey } from './planLayout';
+import { entrySelectorKey, resolveBuildOptions } from './planLayout';
 import { compileUncachedSounds, resolveUncachedSoundBuilds } from './soundCompile';
 import { verifyWorkspaceCueLinks } from './verifyMeta';
 import { createWorkerPool } from './workerPool';
@@ -254,20 +252,6 @@ const resolveUncachedCheckSounds = async (
     results.set(entrySelectorKey(entry.entry), product);
     writeCacheJson(cache, `check-${entry.closureHash}-${cache.fingerprint}`, product);
   }
-};
-
-/** Resolves defaults, workspace settings, and external overrides before cache and worker dispatch. */
-const resolveBuildOptions = (
-  snapshot: Snapshot,
-  options?: NodeBuildOptions,
-): NodeBuildOptions | undefined => {
-  const hasOverride =
-    hasSettingsOverride(snapshot.config.settings) || hasSettingsOverride(options?.settings);
-  if (!hasOverride) return options;
-  return {
-    ...(options ?? {}),
-    settings: resolveSettings(snapshot.config.settings, options?.settings),
-  };
 };
 
 export const checkNodeSnapshot = async (
