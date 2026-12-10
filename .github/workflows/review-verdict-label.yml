@@ -16,7 +16,7 @@ concurrency:
 # label fails the step. GitHub emits no `labeled` event for a label already present, so a
 # verdict whose label is still on the PR removes it first and adds it again: every verdict emits
 # exactly one fresh `labeled` event. `ci.yml` review-reset clears both verdicts with
-# `ready-for-review` on every new head, and `scripts/quality/ciShardPlan.mjs` asserts the shared
+# `ready-for-review` on every new head, and `scripts/quality/ciReviewVerdict.mjs` asserts the shared
 # label names, the verdict markers and the remove-then-add path. Changes Requested matches any
 # letter case with a space or underscore (`CHANGES_REQUESTED`); LGTM is the exact literal.
 jobs:

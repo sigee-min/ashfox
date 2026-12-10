@@ -80,6 +80,8 @@ jobs:
             --plan-out ci-plan/test-plan.json \
             --flags "engine=${{ steps.detect.outputs.engine }},cli=${{ steps.detect.outputs.cli }},products=${{ steps.detect.outputs.products }},site=${{ steps.detect.outputs.site }},sound=${{ steps.detect.outputs.sound }}" \
             --github-output "$GITHUB_OUTPUT"
+          node scripts/quality/ciReviewVerdict.mjs
+          node scripts/quality/ciReviewVerdict.test.mjs
       - uses: actions/upload-artifact@v7.0.1
         with:
           name: ci-timing-manifest
