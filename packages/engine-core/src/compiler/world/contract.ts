@@ -46,7 +46,7 @@ import type {
   WorldZ3CivilBlocks,
   WorldZ3VoxelBlock,
 } from './contractWorldEnv';
-import type { WorldPlacementStackFrame, WorldPlacementStackLevel } from './contractTowerStack';
+import type { WorldPlacementStack } from './contractTowerStack';
 
 export type {
   WorldCameraSpawn,
@@ -213,10 +213,8 @@ export interface WorldCompiledPlacement extends WorldPlacementFrame {
   readonly parcelId?: string;
   readonly subterraneanVolumes?: readonly WorldPlacementBasement[];
   readonly subterraneanSockets?: readonly WorldSubterraneanSocket[];
-  /** Tower shaft repeats and crown stacked on this podium, bottom to top (`tower` entries). */
-  readonly stack?: readonly WorldPlacementStackLevel[];
-  /** Shaft/crown frame on the podium (`tower` entries). */
-  readonly stackFrame?: WorldPlacementStackFrame;
+  /** Sealed tower stack (shaft repeats, crown, and shared podium frame) for `tower` entries. */
+  readonly stack?: WorldPlacementStack;
 }
 
 export interface WorldCompiledPlinth {

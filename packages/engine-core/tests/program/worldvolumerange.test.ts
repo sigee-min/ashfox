@@ -63,8 +63,7 @@ const placement: WorldCompiledPlacement = {
   footprint: [4, 8],
   padElevation: 96,
   maxClearanceDelta: 0,
-  stack: tower.levels,
-  stackFrame: tower.frame,
+  stack: { levels: tower.levels, frame: tower.frame },
   subterraneanVolumes: [
     {
       alias: 'offset_basement',

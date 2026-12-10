@@ -1,3 +1,4 @@
+import type { WorldTimeStage } from '../../../../../library/sdk/spec/worldManifest';
 import type { Vec3 } from '../../model/identity';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type {
@@ -13,7 +14,7 @@ import type {
 import type { WorldLifeState } from './village/lifeTypes';
 
 export interface WorldTimeStageSpec {
-  readonly stage: 'dawn' | 'noon' | 'golden_hour' | 'night';
+  readonly stage: WorldTimeStage;
   readonly sunElevationDeg: number;
   readonly sunAzimuthDeg: number;
   readonly skyColor: string;
@@ -69,7 +70,7 @@ export interface WorldSunShaft {
 
 export interface WorldLivingState {
   /** Time stage the authored atmosphere anchors; runtimes start here. */
-  readonly defaultStage: WorldTimeStageSpec['stage'];
+  readonly defaultStage: WorldTimeStage;
   readonly timeStages: readonly WorldTimeStageSpec[];
   readonly weatherPresets: readonly WorldWeatherPresetSpec[];
   readonly interiorLights?: readonly WorldNightLight[];
