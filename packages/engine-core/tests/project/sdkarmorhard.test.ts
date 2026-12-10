@@ -4,6 +4,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
+import { gameWireFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -204,7 +205,11 @@ const main = async (): Promise<void> => {
     },
   };
 
-  const runtime = createAshfoxRuntime({ scene: new THREE.Scene(), manifest: MANIFEST, loader });
+  const runtime = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    manifest: gameWireFixture(MANIFEST.assets),
+    loader,
+  });
   const guard = await runtime.spawn('biped.guard');
   const origHelm = (await guard.equip('armor_head', 'armor.iron_helm'))!;
 

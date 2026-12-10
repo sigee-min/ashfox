@@ -12,7 +12,6 @@ import type {
   AshfoxCrowdHandle,
   AshfoxCrowdOptions,
   AshfoxGltfLoaderLike,
-  AshfoxHooksDoc,
   AshfoxHotReloadHandle,
   AshfoxInstancedGroup,
   AshfoxManifest,
@@ -22,12 +21,28 @@ import type {
 } from './types';
 import { createServices } from './vfx';
 import { createWorldLoader } from './world';
+import { readGameAssetsManifest } from '../../spec/gameManifest';
 import type { AshfoxWorldHandle } from './worldTypes';
 
 type MeshoptDecoderLike = { useWorkers?: (n: number) => void };
 const meshoptDecoder = (MeshoptModule as { MeshoptDecoder?: MeshoptDecoderLike })
   .MeshoptDecoder;
 let meshoptWorkersInitialized = false;
+
+/**
+ * Validates a game asset manifest through the canonical wire schema before any
+ * asset is resolved. A caller-supplied manifest may carry the host-only
+ * `baseUrl`; every other key must match the `assets.json` wire.
+ */
+function readAshfoxManifest(doc: unknown, supplied: boolean): AshfoxManifest {
+  const wire =
+    supplied && typeof doc === 'object' && doc !== null
+      ? Object.fromEntries(Object.entries(doc).filter(([key]) => key !== 'baseUrl'))
+      : doc;
+  readGameAssetsManifest(wire);
+  // Kind payloads beyond the wire envelope are typed by the SDK view, not re-validated here.
+  return doc as AshfoxManifest;
+}
 
 export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   if (!meshoptWorkersInitialized && typeof Worker !== 'undefined' && typeof navigator !== 'undefined') {
@@ -44,17 +59,22 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     Boolean(opts.manifestUrl || opts.manifest?.baseUrl || typeof location !== 'undefined')
       ? fetch
       : undefined);
-  let manifestPromise: Promise<AshfoxManifest> | null = opts.manifest
-    ? Promise.resolve(opts.manifest)
-    : null;
+  let manifestPromise: Promise<AshfoxManifest> | null = null;
+  // A supplied manifest wins until hot reload invalidates it in favour of `manifestUrl`.
+  let readSupplied = true;
   const getManifest = (): Promise<AshfoxManifest> => {
     if (manifestPromise) return manifestPromise;
+    const supplied = opts.manifest;
+    if (supplied && readSupplied) {
+      manifestPromise = Promise.resolve().then(() => readAshfoxManifest(supplied, true));
+      return manifestPromise;
+    }
     if (!opts.manifestUrl || !fetchFn) {
       return Promise.reject(new Error('Missing manifest or manifestUrl'));
     }
     manifestPromise = fetchFn(opts.manifestUrl).then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json() as Promise<AshfoxManifest>;
+      return r.json().then((doc: unknown) => readAshfoxManifest(doc, false));
     });
     return manifestPromise;
   };
@@ -65,21 +85,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const crowds = new Set<AshfoxCrowdHandle>();
   const worlds = new Set<AshfoxWorldHandle>();
   const hotReloadHandles = new Set<AshfoxHotReloadHandle>();
-  const hooksCache = new Map<string, Promise<AshfoxHooksDoc | undefined>>();
   let disposed = false;
-
-  const loadHooks = (url: string): Promise<AshfoxHooksDoc | undefined> => {
-    const hit = hooksCache.get(url);
-    if (hit) return hit;
-    const pending = fetchFn
-      ? fetchFn(url).then((r) => (r.ok ? (r.json() as Promise<AshfoxHooksDoc>) : undefined))
-      : Promise.resolve(undefined);
-    hooksCache.set(url, pending);
-    pending.catch(() => {
-      if (hooksCache.get(url) === pending) hooksCache.delete(url);
-    });
-    return pending;
-  };
 
   const findModel = async (id: string) => {
     const manifest = await getManifest();
@@ -97,9 +103,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
     const { asset, base, url } = await findModel(id);
     const instance = await templates.instantiate(url);
     try {
-      const hooks =
-        instance.template.hooks ??
-        (asset.hooks ? await loadHooks(resolveRelUrl(asset.hooks, base)) : undefined);
+      const hooks = instance.template.hooks;
       if (disposed) throw new Error('Ashfox runtime disposed');
       if (attach) {
         applySpawnTransform(instance.root, spawnOpts);
@@ -173,8 +177,10 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
         fetchFn,
         handles: hotReloadHandles,
         onInvalidate: () => {
-          if (opts.manifestUrl && fetchFn) manifestPromise = null;
-          hooksCache.clear();
+          if (opts.manifestUrl && fetchFn) {
+            manifestPromise = null;
+            readSupplied = false;
+          }
           templates.invalidate();
           services.invalidateSounds();
           services.invalidateVfx();
@@ -271,7 +277,6 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
       for (const crowd of [...crowds]) crowd.dispose();
       crowds.clear();
       services.dispose();
-      hooksCache.clear();
     },
   };
 }

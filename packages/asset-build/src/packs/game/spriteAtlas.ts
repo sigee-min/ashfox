@@ -1,4 +1,14 @@
-import { blitPaddedRgba, readPngBytesDimensions, validatePngBytes } from '@ashfox/engine-core';
+import {
+  blitPaddedRgba,
+  readPngBytesDimensions,
+  readSpriteAtlas,
+  SPRITE_ATLAS_FORMAT,
+  SPRITE_ATLAS_UV_ORIGIN,
+  SPRITE_ATLAS_VERSION,
+  validatePngBytes,
+  type SpriteAtlasFrame,
+  type SpriteAtlasWire,
+} from '@ashfox/engine-core';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../../bundle/contract';
 import {
@@ -33,32 +43,9 @@ interface SpriteAtlasOptions {
   readonly atlasManifestPath?: string;
 }
 
-interface SpriteAtlasFrame {
-  readonly frame: {
-    readonly x: number;
-    readonly y: number;
-    readonly w: number;
-    readonly h: number;
-  };
-  readonly uv: readonly [number, number, number, number];
-  readonly nineSlice?: SpriteNineSliceMargins;
-}
-
-interface SpriteAtlasManifest {
-  readonly format: 'ashfox-sprite-atlas';
-  readonly version: 1;
-  /** `uv` and `frame` are measured from the image's top-left texel (V grows downward). */
-  readonly uvOrigin: 'top-left';
-  readonly image: string;
-  readonly width: number;
-  readonly height: number;
-  readonly padding: number;
-  readonly sprites: Readonly<Record<string, SpriteAtlasFrame>>;
-}
-
 interface SpriteAtlasResult {
   readonly files: readonly Artifact[];
-  readonly manifest: SpriteAtlasManifest | null;
+  readonly manifest: SpriteAtlasWire | null;
   readonly imageArtifact: Artifact | null;
   readonly manifestArtifact: Artifact | null;
 }
@@ -198,16 +185,17 @@ export const packGameSpriteAtlas = (
     path: atlasImagePath,
     bytes: encodePackPng(packed.width, packed.height, atlasRgba),
   };
-  const manifest: SpriteAtlasManifest = {
-    format: 'ashfox-sprite-atlas',
-    version: 1,
-    uvOrigin: 'top-left',
+  // The packer writes through the canonical envelope reader so the SDK contract cannot drift.
+  const manifest = readSpriteAtlas({
+    format: SPRITE_ATLAS_FORMAT,
+    version: SPRITE_ATLAS_VERSION,
+    uvOrigin: SPRITE_ATLAS_UV_ORIGIN,
     image: atlasImagePath,
     width: packed.width,
     height: packed.height,
     padding,
     sprites: frameMap,
-  };
+  });
   const manifestArtifact: Artifact = { path: atlasManifestPath, bytes: encodeUtf8(json(manifest)) };
   const files: Artifact[] = [imageArtifact, manifestArtifact];
   return { files, manifest, imageArtifact, manifestArtifact };

@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { GLTF, GLTFParser, GLTFLoaderPlugin } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AshfoxSprite, AshfoxSpriteAtlas, AshfoxSpriteFilter, AshfoxNineSlice, AshfoxTextureLoaderLike } from './spriteTypes';
 import type { AshfoxWorldHandle, AshfoxWorldLoadOptions } from './worldTypes';
+import type { GameAssetsWire, GameFileWire } from '../../spec/gameManifest';
 
 type AshfoxCueKind = 'vfx' | 'sound' | 'event';
 
@@ -143,11 +144,10 @@ export interface AshfoxArmorMeta {
 export interface AshfoxManifestAsset {
   readonly id: string;
   readonly kind: 'model' | 'structure' | 'sprite' | 'sound' | 'vfx' | 'world';
-  readonly path?: string;
+  readonly files: readonly GameFileWire[];
   readonly meta?: string;
   readonly model?: string;
   readonly image?: string;
-  readonly hooks?: string;
   readonly vfxSpec?: string;
   readonly loop?: 'once' | 'loop';
   readonly durationSeconds?: number;
@@ -165,15 +165,14 @@ export interface AshfoxManifestAsset {
   readonly nineSlice?: AshfoxNineSlice;
 }
 
-export interface AshfoxManifest {
-  readonly format?: string;
-  readonly version?: number;
+/**
+ * Typed SDK view of a game asset manifest validated by `readGameAssetsManifest`
+ * (`spec/gameManifest.ts`). `baseUrl` is a host-only option for caller-supplied
+ * manifests and is never part of the `assets.json` wire.
+ */
+export interface AshfoxManifest extends GameAssetsWire {
   readonly baseUrl?: string;
   readonly assets: readonly AshfoxManifestAsset[];
-  readonly spriteAtlas?: {
-    readonly image: { readonly path: string };
-    readonly manifest: { readonly path: string };
-  };
 }
 
 export interface AshfoxGltfLoaderLike {

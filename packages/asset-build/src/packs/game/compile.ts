@@ -2,6 +2,8 @@ import { isStreamedVariant, readGameAssetManifest } from './read';
 import {
   readGlbAshfoxMeta,
   readGlbRequiredExtensions,
+  GAME_ASSETS_FORMAT,
+  GAME_ASSETS_VERSION,
   type GameAssetPack,
 } from '@ashfox/engine-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
@@ -340,8 +342,8 @@ const finalizeGamePack = (
         }
       : undefined;
   const manifest: GameAssetManifest = {
-    format: 'ashfox-game-assets',
-    version: 1,
+    format: GAME_ASSETS_FORMAT,
+    version: GAME_ASSETS_VERSION,
     ...(sharedRecords.length > 0 ? { sharedTextures: sharedRecords } : {}),
     ...(spriteAtlasRecord ? { spriteAtlas: spriteAtlasRecord } : {}),
     assets: runtime,

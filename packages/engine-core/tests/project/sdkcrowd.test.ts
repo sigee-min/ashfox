@@ -11,6 +11,7 @@ import {
   type ProjectDocument,
   type SdkManifestInput,
 } from '../../src';
+import { gameWireFixture } from '../support/gamewire';
 
 // Verifies 3-engine createCrowd() SDK generation, GPU BAT DataTexture upload,
 // per-instance clip/phase attributes, shader injection, and clean disposal.
@@ -207,7 +208,7 @@ const runCrowdChecks = async () => {
   const scene = new THREE.Scene();
   const runtime = sdk.createAshfoxRuntime({
     scene,
-    manifest,
+    manifest: gameWireFixture(manifest.assets),
     loader: { loadAsync: async () => ({ scene: templateRoot, animations: [] }) },
     fetchFn: async (url: string) =>
       ({

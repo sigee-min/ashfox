@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { resolveRelUrl } from './helpers';
+import { readSpriteAtlas, type SpriteAtlasWire } from '../../spec/spriteAtlas';
 import type {
   AshfoxSprite,
   AshfoxSpriteAtlas,
-  AshfoxSpriteAtlasDoc,
   AshfoxSpriteFilter,
   AshfoxTextureLoaderLike,
 } from './spriteTypes';
@@ -30,13 +30,10 @@ function applyAshfoxSpriteFilter(
 
 /** Convert a top-left-origin atlas `uv` rect into three.js UV space for a `flipY` texture. */
 function ashfoxAtlasUv(
-  doc: AshfoxSpriteAtlasDoc,
+  doc: SpriteAtlasWire,
   id: string,
 ): readonly [number, number, number, number] | undefined {
-  if (doc.uvOrigin !== 'top-left') {
-    throw new Error(`Unsupported Ashfox atlas uvOrigin: ${String(doc.uvOrigin)}`);
-  }
-  const uv = doc.sprites[id]?.uv;
+  const uv = Object.hasOwn(doc.sprites, id) ? doc.sprites[id]!.uv : undefined;
   return uv ? [uv[0], 1 - uv[3], uv[2], 1 - uv[1]] : undefined;
 }
 
@@ -88,12 +85,14 @@ export function createSpriteHandlers(
     const base = manifest.baseUrl ?? opts.manifestUrl;
     const res = await fetchFn(resolveRelUrl(record.manifest.path, base));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const doc = (await res.json()) as AshfoxSpriteAtlasDoc;
+    // The envelope (format, version, uvOrigin, frames) is validated before any texture loads.
+    const doc = readSpriteAtlas(await res.json());
     const filters = new Set(
-      manifest.assets.filter((a) => a.kind === 'sprite' && doc.sprites[a.id]).map(spriteFilterOf),
+      manifest.assets
+        .filter((a) => a.kind === 'sprite' && Object.hasOwn(doc.sprites, a.id))
+        .map(spriteFilterOf),
     );
     if (filters.size !== 1) throw new Error('Ashfox sprite atlas needs one shared filter hint');
-    ashfoxAtlasUv(doc, '');
     const texUrl = resolveRelUrl(record.image.path, base);
     const texture = applyAshfoxSpriteFilter(await textureLoader.loadAsync(texUrl), [...filters][0]!);
     return { texture, doc, frameUv: (id: string) => ashfoxAtlasUv(doc, id) };

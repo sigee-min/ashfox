@@ -12,6 +12,7 @@ import {
   type SdkManifestInput,
 } from '../../src';
 import { WORLD_WATER_TUNING, formatShaderFloat } from '../../src/settings';
+import { gameWireFixture } from '../support/gamewire';
 
 const smoothstep = (edge0: number, edge1: number, x: number): number => {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -78,7 +79,7 @@ const MANIFEST: SdkManifestInput = {
       model: 'models/scout_damaged.glb',
       damageState: { state: 'damaged', baseId: 'scout' },
     },
-    { id: 'world.valley', kind: 'world', path: 'worlds/valley.world.json' },
+    { id: 'world.valley', kind: 'world', meta: 'worlds/valley.world.json' },
   ],
 };
 
@@ -340,7 +341,7 @@ const run = async (): Promise<void> => {
 
     const runtime = mod.createAshfoxRuntime({
       scene: new THREE.Scene(),
-      manifest: MANIFEST,
+      manifest: gameWireFixture(MANIFEST.assets),
       loader,
     });
 
@@ -402,7 +403,7 @@ const run = async (): Promise<void> => {
     const expWorld = await mod
       .createAshfoxRuntime({
         scene: new THREE.Scene(),
-        manifest: MANIFEST,
+        manifest: gameWireFixture(MANIFEST.assets),
         loader: {
           setMeshoptDecoder: function () {
             return this;

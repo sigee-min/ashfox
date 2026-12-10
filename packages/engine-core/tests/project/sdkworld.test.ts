@@ -14,6 +14,7 @@ import {
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { rollWorldEncounter } from '../../src/sdk/encounterRoll';
 import { compileTestWorld } from '../support/world';
+import { gameWireFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -277,7 +278,7 @@ const runThreeWorldRuntimeTest = async (
   const scene = new THREE.Scene();
   const runtime = createAshfoxRuntime({
     scene,
-    manifest,
+    manifest: gameWireFixture(manifest.assets),
     loader: mockLoader,
     fetchFn: mockFetch,
   });
@@ -465,9 +466,7 @@ const manifest: SdkManifestInput = {
     {
       id: 'world.skyward',
       kind: 'world',
-      path: 'assets/skyward/skyward_vale.world.json',
       meta: 'assets/skyward/skyward_vale.world.json',
-      model: 'assets/skyward/world_horizon.glb',
     },
   ],
 };

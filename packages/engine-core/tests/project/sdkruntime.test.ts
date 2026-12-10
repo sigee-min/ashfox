@@ -4,6 +4,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
+import { gameWireFixture } from '../support/gamewire';
 
 // Behavioural checks for the generated web runtime SDK: shared templates,
 // pooled audio, allocation-free hit tests, VFX pooling and instancing.
@@ -332,7 +333,7 @@ const runRuntimeChecks = async (): Promise<void> => {
   const scene = new THREE.Scene();
   const runtime = sdk.createAshfoxRuntime({
     scene,
-    manifest: MANIFEST,
+    manifest: gameWireFixture(MANIFEST.assets),
     loader,
     audioListener: audio.listener,
     fetchFn: audio.fetchFn,

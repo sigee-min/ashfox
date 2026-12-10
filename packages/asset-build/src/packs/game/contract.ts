@@ -1,6 +1,8 @@
 import type { SoundProduct } from '@ashfox/audio-core';
 import type {
   CrowdBatClipMeta,
+  GAME_ASSETS_FORMAT,
+  GAME_ASSETS_VERSION,
   ModelArmorMeta,
   ModelColliderSet,
   ModelDamageStateMeta,
@@ -120,8 +122,8 @@ interface GameSpriteAtlasRecord {
   readonly manifest: FileRecord;
 }
 export interface GameAssetManifest {
-  readonly format: 'ashfox-game-assets';
-  readonly version: 1;
+  readonly format: typeof GAME_ASSETS_FORMAT;
+  readonly version: typeof GAME_ASSETS_VERSION;
   readonly sharedTextures?: readonly FileRecord[];
   readonly spriteAtlas?: GameSpriteAtlasRecord;
   readonly assets: readonly RuntimeAsset[];
