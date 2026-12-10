@@ -93,18 +93,120 @@ const CAVE_MASK_RADIUS_PAD = 1.2;
 
 type CaveSegment = WorldProduct['caves'][number]['segments'][number];
 
-const segmentCoversColumn = (s: CaveSegment, wx: number, wz: number): boolean =>
-  Math.hypot(wx - s.center[0], wz - s.center[2]) <= s.radius + CAVE_MASK_RADIUS_PAD;
+const CAVE_CELL_SIZE = 16;
+const CAVE_CELL_BIAS = 32768;
+const CAVE_CELL_STRIDE = 65536;
+/**
+ * Segments whose padded footprint spans more cells than this are not bucketed: they go to the
+ * wide tier that every query scans, so index memory stays O(segments) for any authored radius.
+ */
+const CAVE_MAX_INDEXED_CELLS = 256;
 
-const isPointInsideCave = (
-  cave: WorldProduct['caves'][number],
+interface IndexedCaveSeg {
+  readonly cx: number;
+  readonly cz: number;
+  readonly r: number;
+  readonly maxY: number;
+}
+
+interface CaveSegmentIndex {
+  readonly grid: ReadonlyMap<number, readonly IndexedCaveSeg[]>;
+  readonly wide: readonly IndexedCaveSeg[];
+}
+
+const CAVE_INDEX_CACHE = new WeakMap<WorldProduct['caves'], CaveSegmentIndex>();
+
+const cellInKeyRange = (g: number): boolean => g >= -CAVE_CELL_BIAS && g < CAVE_CELL_BIAS;
+
+const caveCellKey = (gx: number, gz: number): number =>
+  (gx + CAVE_CELL_BIAS) * CAVE_CELL_STRIDE + (gz + CAVE_CELL_BIAS);
+
+/** Inclusive column predicate shared by the indexed point query and the column mask. */
+const coversColumn = (cx: number, cz: number, r: number, wx: number, wz: number): boolean =>
+  Math.hypot(wx - cx, wz - cz) <= r;
+
+const indexCaveSeg = (
+  grid: Map<number, IndexedCaveSeg[]>,
+  wide: IndexedCaveSeg[],
+  s: CaveSegment,
+): void => {
+  const r = s.radius + CAVE_MASK_RADIUS_PAD;
+  const cx = s.center[0];
+  const cz = s.center[2];
+  const entry: IndexedCaveSeg = { cx, cz, r, maxY: s.ceilingY + CAVE_MASK_CEILING_PAD };
+  // One guard cell on each side keeps the bucket range conservative against rounding in
+  // `Math.hypot` and in the cell division, so the inclusive predicate never loses a candidate.
+  const x0 = Math.floor((cx - r) / CAVE_CELL_SIZE) - 1;
+  const x1 = Math.floor((cx + r) / CAVE_CELL_SIZE) + 1;
+  const z0 = Math.floor((cz - r) / CAVE_CELL_SIZE) - 1;
+  const z1 = Math.floor((cz + r) / CAVE_CELL_SIZE) + 1;
+  const bucketable =
+    cellInKeyRange(x0) &&
+    cellInKeyRange(x1) &&
+    cellInKeyRange(z0) &&
+    cellInKeyRange(z1) &&
+    (x1 - x0 + 1) * (z1 - z0 + 1) <= CAVE_MAX_INDEXED_CELLS;
+  if (!bucketable) {
+    wide.push(entry);
+    return;
+  }
+  for (let gz = z0; gz <= z1; gz += 1) {
+    for (let gx = x0; gx <= x1; gx += 1) {
+      const key = caveCellKey(gx, gz);
+      let bucket = grid.get(key);
+      if (!bucket) {
+        bucket = [];
+        grid.set(key, bucket);
+      }
+      bucket.push(entry);
+    }
+  }
+};
+
+const getCaveSegmentIndex = (caves: WorldProduct['caves']): CaveSegmentIndex => {
+  const hit = CAVE_INDEX_CACHE.get(caves);
+  if (hit) return hit;
+  const grid = new Map<number, IndexedCaveSeg[]>();
+  const wide: IndexedCaveSeg[] = [];
+  for (const c of caves) {
+    for (const s of c.segments) indexCaveSeg(grid, wide, s);
+  }
+  const index: CaveSegmentIndex = { grid, wide };
+  CAVE_INDEX_CACHE.set(caves, index);
+  return index;
+};
+
+const segmentCoversColumn = (s: CaveSegment, wx: number, wz: number): boolean =>
+  coversColumn(s.center[0], s.center[2], s.radius + CAVE_MASK_RADIUS_PAD, wx, wz);
+
+const anyIndexedSegCovers = (
+  segs: readonly IndexedCaveSeg[],
   wx: number,
   wy: number,
   wz: number,
-): boolean =>
-  cave.segments.some(
-    (s) => wy <= s.ceilingY + CAVE_MASK_CEILING_PAD && segmentCoversColumn(s, wx, wz),
-  );
+): boolean => {
+  for (let i = 0; i < segs.length; i += 1) {
+    const e = segs[i]!;
+    if (wy <= e.maxY && coversColumn(e.cx, e.cz, e.r, wx, wz)) return true;
+  }
+  return false;
+};
+
+const isPointInsideAnyCave = (
+  caves: WorldProduct['caves'],
+  wx: number,
+  wy: number,
+  wz: number,
+): boolean => {
+  const { grid, wide } = getCaveSegmentIndex(caves);
+  if (anyIndexedSegCovers(wide, wx, wy, wz)) return true;
+  const gx = Math.floor(wx / CAVE_CELL_SIZE);
+  const gz = Math.floor(wz / CAVE_CELL_SIZE);
+  // Every bucketed segment lies inside the key range, so a query outside it can only hit `wide`.
+  if (!cellInKeyRange(gx) || !cellInKeyRange(gz)) return false;
+  const bucket = grid.get(caveCellKey(gx, gz));
+  return bucket !== undefined && anyIndexedSegCovers(bucket, wx, wy, wz);
+};
 
 /** Cave segments whose mask can reach the XZ box `[minX, maxX] x [minZ, maxZ]`. */
 export const collectCaveMaskSegments = (
@@ -173,7 +275,7 @@ export const computePointSkyAccess = (
 ): number => {
   const caves = product.caves;
   if (!forceSubterranean && caves.length === 0) return 1.0;
-  const inSub = forceSubterranean || caves.some((c) => isPointInsideCave(c, wx, wy, wz));
+  const inSub = forceSubterranean || isPointInsideAnyCave(caves, wx, wy, wz);
   if (!inSub) return 1.0;
   const bestDist = minCaveOpeningDist(caves, wx, wy, wz);
   if (!Number.isFinite(bestDist)) return 0.03;

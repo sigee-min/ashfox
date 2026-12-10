@@ -1,20 +1,30 @@
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWorld } from '../../src/compiler/world';
 import { unpackWaterDepth } from '../support/winding';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import { compileTestWorld } from '../support/world';
+import {
+  ARCHIPELAGO_WORLD,
+  FROSTSPIRE_WORLD,
+  quickWorld,
+  sampleWorldHeightAt,
+  sampleWorldSurfaceAt,
+  sha256,
+} from '../support/worldqa';
 import {
   buildDeclaredCanopyGlb,
   buildDeclaredCanopyMesh,
 } from '../../src/export/targets/gltf/world/worldCanopy';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import {
+  caveMaskCeilingAt,
+  computePointSkyAccess,
+} from '../../src/export/targets/gltf/world/worldSkyLight';
 import {
   atlasSlotAlbedoSrgb,
   atlasSlotIndex,
@@ -27,48 +37,7 @@ import {
   resolveWorldCameraSpawn,
 } from '../../src/export/targets/gltf/world/worldQaCam';
 
-const sha256 = (data: Uint8Array): string => crypto.createHash('sha256').update(data).digest('hex');
-
 const QA_DIR = process.env.ASHFOX_WORLD_QA_DIR ?? '';
-
-const FROSTSPIRE_WORLD = `ashfox 1
-world frostspire_basin {
-  import "../structures/trees/english_oak.ashfox" as english_oak;
-  import "./tavern.ashfox" as tavern;
-  import "./watchtower.ashfox" as watchtower;
-  terrain { size = 256u; chunk_size = 64u; streaming = true; sea_level = 0; ocean_floor = -20; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 4; lakes = true; } }
-  atmosphere { preset = golden_hour; sun_elevation = 12deg; sun_azimuth = 235deg; clouds { altitude = 92; coverage = 0.42; } valley_mist { altitude = 18; density = 0.35; } }
-  region valley_basin { landform = basin; at = (0, 0); radius = 124; elevation = 64; climate = temperate; blend = 24; }
-  region frost_spire { landform = ridged_spire; at = (8, -14); radius = 60; elevation = 116; climate = tundra; blend = 18; }
-  settlement greenvale {
-    at = (-56, 46); radius = 22; safe_zone = 26; flatten { blend = 14; }
-    plan = main_street; center = none; dressing = low; infill = false;
-    buildings { tavern as north_tavern { offset = (-4, 0, -4); facing = south; } }
-  }
-  settlement spire_outpost {
-    at = (64, -44); radius = 16; safe_zone = 20; flatten { blend = 10; }
-    plan = main_street; center = none; dressing = low; infill = false;
-    buildings { watchtower as gate_tower { offset = (0, 0, 0); facing = south; } }
-  }
-  road king_road { from = greenvale; through = [(-16, 30), (26, 8)]; to = spire_outpost; width = 5; max_slope = 0.24; surface = cobble; }
-  bridge west_arch { on = king_road; at = (-38, 38); span = 12; style = arch; }
-  cave frost_grotto { entrance = (-18, 18); path = [(-6, 8), (4, 0)]; radius = 4; profile = karst_cavern; lighting = crystal; }
-  poi waystone_west { asset = rune_pillar; at = (-36, 38); facing = east; scale = 1.2; }
-  scatter oak_grove { asset = english_oak; biome = [temperate_forest, temperate_grass]; density = 0.16; min_spacing = 7; avoid = [settlements, roads, water, cliffs]; cluster { radius = 14; count = 4; spacing = 5; } }
-}`;
-
-const ARCHIPELAGO_WORLD = `ashfox 1
-world shattered_realms {
-  terrain { size = 512u; chunk_size = 128u; streaming = true; sea_level = 0; ocean_floor = -28; seed = 314; erosion { hydraulic = 0.55; thermal = 0.35; } hydrology { rivers = 5; lakes = true; } }
-  atmosphere { preset = clear_day; }
-  region sun_continent { landform = continent; at = (-125, -105); radius = 125; elevation = 88; climate = temperate; blend = 36; }
-  region palm_atoll { landform = archipelago; at = (115, -90); radius = 110; elevation = 52; climate = tropical; blend = 30; }
-  region ember_caldera { landform = caldera; at = (110, 118); radius = 95; elevation = 108; climate = volcanic; blend = 28; }
-  region red_canyon { landform = canyon; at = (-115, 115); radius = 110; elevation = 78; climate = arid; blend = 32; }
-}`;
-
-const quickWorld = (id: string, body: string) =>
-  compileTestWorld(parseWorldSource(`ashfox 1\nworld ${id} { ${body} }`, `${id}.ashfox`));
 
 const runQaTests = (): void => {
   const frostProd = compileTestWorld(parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox'));
@@ -97,13 +66,6 @@ const runQaTests = (): void => {
   assert.equal(pngDv.getUint32(20, false), 200);
   assert.notEqual(sha256(renderWorldTopMapPng(archProd, 320, 200, true)), sha256(wideTop));
 
-  const sampleHeightAt = (prod: typeof frostProd, wx: number, wz: number): number => {
-    const hf = prod.heightfield;
-    const half = hf.size * 0.5;
-    const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
-    const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
-    return hf.heights[gz * hf.gridSize + gx]!;
-  };
   const frostHalf = frostProd.heightfield.size * 0.5;
   for (const opts of [undefined, { azimuth: 32, elevation: 24, zoom: 1.05 }, { zoom: 0.1 }]) {
     const framing = resolveWorldCameraFraming(frostProd, opts);
@@ -111,7 +73,7 @@ const runQaTests = (): void => {
       Math.abs(framing.camPos[0]) < frostHalf && Math.abs(framing.camPos[2]) < frostHalf,
       'landlocked camera must sit strictly inside terrain bounds',
     );
-    const localH = sampleHeightAt(frostProd, framing.camPos[0], framing.camPos[2]);
+    const localH = sampleWorldHeightAt(frostProd, framing.camPos[0], framing.camPos[2]);
     assert.ok(framing.camPos[1] > localH + 6, 'landlocked camera must clear local terrain');
   }
   const oceanProd = quickWorld(
@@ -163,7 +125,9 @@ const runMeshAndHorizonChecks = (): void => {
     Buffer.from(grassHorizon.buffer, grassHorizon.byteOffset + 20, ghJsonLen).toString('utf8'),
   ) as {
     meshes: { primitives: { attributes: Record<string, number> }[] }[];
-    materials: { pbrMetallicRoughness: { baseColorTexture?: { index: number } } }[];
+    materials: {
+      pbrMetallicRoughness: { baseColorTexture?: { index: number } };
+    }[];
   };
   const ghAttrs = ghDoc.meshes[0]!.primitives[0]!.attributes;
   assert.equal(ghAttrs.COLOR_0, undefined, 'horizon carries no vertex colour (no baked light)');
@@ -369,6 +333,31 @@ const runCaveAndMistChecks = (): void => {
   );
   assert.ok(Date.now() - t0 < 1500, 'mega cave radius must stay bounded by gridSize');
   assert.equal(megaCaveWorld.heightfield.cavePortalMask[0], 1);
+  // A finite but world-dwarfing cave radius must not explode the sky-light cave mask index.
+  const megaSkyStart = Date.now();
+  const megaSegs = megaCaveWorld.caves.flatMap((c) => c.segments);
+  assert.ok(Number.isFinite(caveMaskCeilingAt(megaSegs, 31, -31)), 'mega cave masks the world');
+  // The huge entrance rim is the nearest opening, so every in-world column sees full sky.
+  assert.equal(computePointSkyAccess(megaCaveWorld, 0, 8, 0), 1.0);
+  assert.equal(computePointSkyAccess(megaCaveWorld, 31, 8, -31), 1.0);
+  const megaRegion = buildVoxelRegionMesh(megaCaveWorld, -32, -32, 64, 1);
+  assert.ok(megaRegion.terrain.indices.length > 0, 'mega cave region still exports');
+  assert.ok(Date.now() - megaSkyStart < 5000, 'mega cave sky queries must stay bounded');
+
+  // The cave mask is inclusive at the padded radius in both the point and the column query.
+  const rimSeg = {
+    center: [0, 10, 0],
+    radius: 4.882762530298218,
+    ceilingY: 20,
+  };
+  const rimProduct = {
+    caves: [{ segments: [rimSeg], openings: [] }],
+  } as unknown as WorldProduct;
+  const rimSegs = rimProduct.caves[0]!.segments;
+  assert.equal(computePointSkyAccess(rimProduct, 1, 10, 6), 0.03, 'rim column (1, 6) is inside');
+  assert.equal(computePointSkyAccess(rimProduct, 1, 10, 6.001), 1.0, 'beyond rim is open sky');
+  assert.ok(Number.isFinite(caveMaskCeilingAt(rimSegs, 1, 6)), 'rim column carries the mask');
+  assert.equal(caveMaskCeilingAt(rimSegs, 1, 6.001), -Infinity, 'beyond rim has no mask');
 
   const zeroMistWorld = quickWorld(
     'zero_mist',
@@ -423,13 +412,6 @@ const runCaveAndMistChecks = (): void => {
 };
 
 const runCameraSpawnAndPlayableBoundsChecks = (): void => {
-  const sampleH = (prod: WorldProduct, wx: number, wz: number): number => {
-    const hf = prod.heightfield;
-    const half = hf.size * 0.5;
-    const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wx + half) / hf.cellSize)));
-    const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
-    return Math.max(hf.heights[gz * hf.gridSize + gx]!, hf.waterLevel[gz * hf.gridSize + gx]!);
-  };
   const fixtures: readonly [string, WorldProduct][] = [
     ['basin', compileTestWorld(parseWorldSource(FROSTSPIRE_WORLD, 'frostspire.ashfox'))],
     [
@@ -470,7 +452,7 @@ const runCameraSpawnAndPlayableBoundsChecks = (): void => {
       spawn.position[2] - spawn.target[2],
     );
     assert.ok(dist >= 38 && dist <= 72, `${label} spawn distance ${dist.toFixed(2)}m in 38..72m`);
-    const camGround = sampleH(prod, spawn.position[0], spawn.position[2]);
+    const camGround = sampleWorldSurfaceAt(prod, spawn.position[0], spawn.position[2]);
     assert.ok(spawn.position[1] >= camGround + 6, `${label} camera clears terrain by >= 6m`);
     assert.ok(
       spawn.position[1] >= prod.heightfield.seaLevel + 4,
@@ -481,7 +463,10 @@ const runCameraSpawnAndPlayableBoundsChecks = (): void => {
       const sx = spawn.position[0] + (spawn.target[0] - spawn.position[0]) * t;
       const sy = spawn.position[1] + (spawn.target[1] - spawn.position[1]) * t;
       const sz = spawn.position[2] + (spawn.target[2] - spawn.position[2]) * t;
-      assert.ok(sy >= sampleH(prod, sx, sz) + 2.5 - 1e-3, `${label} sightline step ${s} clear`);
+      assert.ok(
+        sy >= sampleWorldSurfaceAt(prod, sx, sz) + 2.5 - 1e-3,
+        `${label} sightline step ${s} clear`,
+      );
     }
   }
 };

@@ -199,6 +199,7 @@ export const compileDirectoryStructure = (
       relativePath,
       evaluateAudit,
       resolveHooks,
+      cache?.tileTextures,
     ),
   );
   const hookSet = hookPaths.filter((p) => !state.customModelPaths.has(p));

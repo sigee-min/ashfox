@@ -20,18 +20,18 @@ export const scaleRgb = (c: LinearTriple, k: number): LinearTriple => [
 
 /** Seamless periodic 2D value noise over `[0, 1)^2` with integer lattice periods `(px, py)`. */
 const periodicValue2 = (u: number, v: number, px: number, py: number, seed: number): number => {
-  const fx = fract(u) * px;
-  const fy = fract(v) * py;
+  const fx = (u - Math.floor(u)) * px;
+  const fy = (v - Math.floor(v)) * py;
   const x0 = Math.floor(fx);
   const y0 = Math.floor(fy);
   const tx = fx - x0;
   const ty = fy - y0;
   const sx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
   const sy = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
-  const ix0 = modInt(x0, px);
-  const ix1 = modInt(x0 + 1, px);
-  const iy0 = modInt(y0, py);
-  const iy1 = modInt(y0 + 1, py);
+  const ix0 = x0 >= px ? 0 : x0;
+  const ix1 = ix0 + 1 >= px ? 0 : ix0 + 1;
+  const iy0 = y0 >= py ? 0 : y0;
+  const iy1 = iy0 + 1 >= py ? 0 : iy0 + 1;
   const a = hash2d(ix0, iy0, seed);
   const b = hash2d(ix1, iy0, seed);
   const c = hash2d(ix0, iy1, seed);
@@ -86,13 +86,15 @@ interface VoronoiSample {
   readonly cellHash2: number;
 }
 
-const mirrorCoord = (i: number, n: number): readonly [number, number] => {
-  if (i === 0) return [0, 0];
-  if (i === n - 1) return [1, -1];
-  return [i, 1];
+const wrapCell = (v: number, n: number): number => {
+  if (v < 0) return v + n;
+  return v >= n ? v - n : v;
 };
 
-const voronoiOffset = (
+const mirrorIndex = (i: number, n: number): number => (i === 0 ? 0 : i === n - 1 ? 1 : i);
+const mirrorSign = (i: number, n: number): number => (i === 0 ? 0 : i === n - 1 ? -1 : 1);
+
+const voronoiAxisJitter = (
   ix: number,
   iy: number,
   cellsX: number,
@@ -100,18 +102,14 @@ const voronoiOffset = (
   jitter: number,
   seed: number,
   borderSafe: boolean,
-): readonly [number, number] => {
-  if (!borderSafe) {
-    return [
-      0.5 + (hash2d(ix, iy, seed) - 0.5) * jitter,
-      0.5 + (hash2d(ix, iy, seed + 79) - 0.5) * jitter,
-    ];
-  }
-  const [rx, sx] = mirrorCoord(ix, cellsX);
-  const [ry, sy] = mirrorCoord(iy, cellsY);
-  const dx = sx === 0 ? 0 : (hash2d(rx, ry, seed) - 0.5) * jitter * sx;
-  const dy = sy === 0 ? 0 : (hash2d(rx, ry, seed + 79) - 0.5) * jitter * sy;
-  return [0.5 + dx, 0.5 + dy];
+  axis: 0 | 1,
+): number => {
+  if (!borderSafe) return 0.5 + (hash2d(ix, iy, seed) - 0.5) * jitter;
+  const sign = axis === 0 ? mirrorSign(ix, cellsX) : mirrorSign(iy, cellsY);
+  if (sign === 0) return 0.5;
+  return (
+    0.5 + (hash2d(mirrorIndex(ix, cellsX), mirrorIndex(iy, cellsY), seed) - 0.5) * jitter * sign
+  );
 };
 
 /** Seamless toroidal Voronoi cellular field over `[0, 1)^2`. */
@@ -124,26 +122,47 @@ export const periodicVoronoi2 = (
   seed: number,
   borderSafe = false,
 ): VoronoiSample => {
-  const gx = fract(borderSafe ? u + 0.5 / cellsX : u) * cellsX;
-  const gy = fract(borderSafe ? v + 0.5 / cellsY : v) * cellsY;
+  const su = borderSafe ? u + 0.5 / cellsX : u;
+  const sv = borderSafe ? v + 0.5 / cellsY : v;
+  const gx = (su - Math.floor(su)) * cellsX;
+  const gy = (sv - Math.floor(sv)) * cellsY;
   const cx = Math.floor(gx);
   const cy = Math.floor(gy);
-  let [f1, f2, cellHash, cellHash2] = [9, 9, 0, 0];
+  let f1Sq = 81;
+  let f2Sq = 81;
+  let f1Dx = 9;
+  let f1Dy = 0;
+  let f2Dx = 9;
+  let f2Dy = 0;
+  let cellHash = 0;
+  let cellHash2 = 0;
   for (let oy = -1; oy <= 1; oy += 1) {
-    const iy = modInt(cy + oy, cellsY);
+    const iy = wrapCell(cy + oy, cellsY);
     for (let ox = -1; ox <= 1; ox += 1) {
-      const ix = modInt(cx + ox, cellsX);
-      const [jx, jy] = voronoiOffset(ix, iy, cellsX, cellsY, jitter, seed, borderSafe);
-      const d = Math.hypot(cx + ox + jx - gx, cy + oy + jy - gy);
-      if (d < f1) {
-        [f2, f1] = [f1, d];
+      const ix = wrapCell(cx + ox, cellsX);
+      const jx = voronoiAxisJitter(ix, iy, cellsX, cellsY, jitter, seed, borderSafe, 0);
+      const jy = voronoiAxisJitter(ix, iy, cellsX, cellsY, jitter, seed + 79, borderSafe, 1);
+      const dx = cx + ox + jx - gx;
+      const dy = cy + oy + jy - gy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < f1Sq) {
+        f2Sq = f1Sq;
+        f2Dx = f1Dx;
+        f2Dy = f1Dy;
+        f1Sq = d2;
+        f1Dx = dx;
+        f1Dy = dy;
         cellHash = hash2d(ix, iy, seed + 193);
         cellHash2 = hash2d(ix, iy, seed + 311);
-      } else if (d < f2) {
-        f2 = d;
+      } else if (d2 < f2Sq) {
+        f2Sq = d2;
+        f2Dx = dx;
+        f2Dy = dy;
       }
     }
   }
+  const f1 = Math.hypot(f1Dx, f1Dy);
+  const f2 = Math.hypot(f2Dx, f2Dy);
   return { f1, f2, edge: f2 - f1, cellHash, cellHash2 };
 };
 

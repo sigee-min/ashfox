@@ -4,6 +4,7 @@ import { evaluateScalarExpr } from '../../project/structure/expr';
 import { compileStructureUnits } from './compile';
 import { evaluateStructure } from './eval';
 import { resolveOwnStructureDesigns, resolveStructureUnitDesigns } from './designResolve';
+import type { TextureAsset } from '../../model/texture';
 import type { HooksDocument } from '../../hooks/contract';
 import type { StructureAuditEvaluator, StructureGrid, StructureProduct } from './contract';
 import { failEval } from './weather/weathering';
@@ -100,6 +101,7 @@ export const compileStructureDesignVariants = (
   relative: (owner: string, specifier: string) => string,
   evaluateAudit: StructureAuditEvaluator,
   resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
+  tileTextureCache?: Map<string, TextureAsset>,
 ): ReadonlyMap<string, StructureProduct> => {
   const out = new Map<string, StructureProduct>();
   for (const [designName, variantUnits] of designVariantUnitMaps(rootPath, units, relative)) {
@@ -114,6 +116,7 @@ export const compileStructureDesignVariants = (
         evaluateAudit,
         undefined,
         resolveHooks,
+        tileTextureCache,
       ),
     );
   }

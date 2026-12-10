@@ -3,8 +3,8 @@ import { DEFAULT_ASHFOX_SETTINGS } from '../../../settings';
 import { SRGB_BYTE_TO_LINEAR, linearChannelToSrgb } from '../../../textures/colorSpace';
 import {
   STRUCTURE_TILE_IDS,
+  cachedProceduralStructureTile,
   isSeedInvariantStructureTile,
-  synthesizeProceduralStructureTile,
 } from '../../../textures/procedural/structure';
 import type { PlayableCollider } from '../contract';
 import { TREE_LEAF_BLOCKS } from './treeBlocks';
@@ -174,7 +174,7 @@ export const tileMeanSrgb = (tileId: string, seed: number): Vec3 | null => {
   const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
   const key = `${tileId}|${effSeed}`;
   if (ALBEDO_CACHE.has(key)) return ALBEDO_CACHE.get(key)!;
-  const surf = synthesizeProceduralStructureTile(
+  const surf = cachedProceduralStructureTile(
     tileId,
     DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
     effSeed,

@@ -81,7 +81,11 @@ export const isPointInPlacement = (
   wz: number,
   margin = 0,
 ): boolean => {
-  const [lx, lz] = toLocal(p, wx, wz);
+  const yaw = yawOf(p);
+  const dx = wx - p.position[0];
+  const dz = wz - p.position[2];
+  const lx = yaw[0] * dx - yaw[1] * dz;
+  const lz = yaw[1] * dx + yaw[0] * dz;
   return (
     Math.abs(lx) <= p.footprint[0] * 0.5 + margin && Math.abs(lz) <= p.footprint[1] * 0.5 + margin
   );

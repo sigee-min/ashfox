@@ -1,4 +1,4 @@
-import { clamp, clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
+import { clamp01, lerp, smoothstep } from '@ashfox/internal-contracts';
 import { hash2d } from '../../math/noise';
 import { hexToLinear } from '../colorSpace';
 import type { LinearTriple } from './contract';
@@ -14,6 +14,9 @@ export interface StructureTexel {
 
 export type StructureTileFn = (u: number, v: number, seed: number) => StructureTexel;
 
+const clampUnit = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+const clampRough = (v: number): number => (v < 0.04 ? 0.04 : v > 1 ? 1 : v);
+
 export const texel = (
   rgb: LinearTriple,
   height: number,
@@ -22,13 +25,22 @@ export const texel = (
   alpha: 0 | 255 = 255,
 ): StructureTexel => ({
   rgb,
-  height: clamp01(height),
-  roughness: clamp(roughness, 0.04, 1),
-  ...(metallic !== undefined ? { metallic } : {}),
+  height: clampUnit(height),
+  roughness: clampRough(roughness),
+  metallic,
   alpha,
 });
 
-export const hex = (code: string): LinearTriple => hexToLinear(code);
+const HEX_LINEAR_CACHE = new Map<string, LinearTriple>();
+
+export const hex = (code: string): LinearTriple => {
+  let hit = HEX_LINEAR_CACHE.get(code);
+  if (!hit) {
+    hit = hexToLinear(code);
+    if (HEX_LINEAR_CACHE.size < 512) HEX_LINEAR_CACHE.set(code, hit);
+  }
+  return hit;
+};
 
 interface MasonryParams {
   readonly dark: LinearTriple;
