@@ -14,7 +14,7 @@ import { json } from '../../shared/digest';
 import {
   BuildFailure,
   type Artifact,
-  type AssetMetadata,
+  type MetadataByKind,
   type FailureDiagnostic,
 } from '../contract';
 
@@ -65,7 +65,10 @@ export interface ProductDeliveryStrategy<TProduct extends CompiledProduct> {
     product: TProduct,
     context: DeliveryCompileContext,
   ) => Promise<DeliveryArtifacts> | DeliveryArtifacts;
-  readonly buildMetadata: (product: TProduct, performance?: GlbPerformanceMetrics) => AssetMetadata;
+  readonly buildMetadata: (
+    product: TProduct,
+    performance?: GlbPerformanceMetrics,
+  ) => MetadataByKind[TProduct['kind']];
   readonly performanceKind?: (product: TProduct) => GlbPerformanceKind | undefined;
 }
 

@@ -1,7 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import { measureVerifiedPcm, verifyPcm } from '../bundle/audio';
-import type { AssetMetadata, CatalogAsset, FileRecord } from '../bundle/contract';
+import type { MetadataByKind, CatalogAsset, FileRecord } from '../bundle/contract';
 import { readGameAssetManifest } from '../packs/game/read';
 import { digest } from '../shared/digest';
 import { contained, listFiles, noLinks } from './paths';
@@ -63,7 +63,7 @@ export const verifyReceiptFiles = (
 
 const verifySoundCoverage = (
   directory: string,
-  details: Extract<AssetMetadata, { readonly variants: readonly unknown[] }>,
+  details: MetadataByKind['sound'],
   assetFiles: readonly FileRecord[],
   cache: Map<string, Buffer>,
 ): void => {
@@ -148,7 +148,7 @@ export const verifyOggStream = (bytes: Uint8Array): void => {
 const verifyPackCoverage = (
   directory: string,
   assetId: string,
-  details: Extract<AssetMetadata, { readonly resourceRoot: string }>,
+  details: MetadataByKind['pack'],
   assetFiles: readonly FileRecord[],
   cache: Map<string, Buffer>,
 ): void => {
@@ -179,9 +179,6 @@ export const verifyCatalogAsset = (
     typeof asset.id !== 'string' ||
     !/^[a-z][a-z0-9_]{0,47}$/u.test(asset.id) ||
     ids.has(asset.id) ||
-    !['model', 'sprite', 'sound', 'structure', 'vfx', 'world', 'pack'].includes(
-      String(asset.kind),
-    ) ||
     typeof asset.directory !== 'string' ||
     !safeRelative(asset.directory) ||
     !Array.isArray(asset.files)
@@ -203,15 +200,13 @@ export const verifyCatalogAsset = (
     assetFiles.push(match);
   }
   const details = verifyAssetMetadata(asset.kind, asset.metadata);
-  if (asset.kind === 'sound' && 'variants' in details)
-    verifySoundCoverage(directory, details, assetFiles, cache);
-  if (asset.kind === 'pack' && 'resourceRoot' in details)
-    verifyPackCoverage(directory, asset.id as string, details, assetFiles, cache);
+  if (details.kind === 'sound') verifySoundCoverage(directory, details.metadata, assetFiles, cache);
+  if (details.kind === 'pack')
+    verifyPackCoverage(directory, asset.id as string, details.metadata, assetFiles, cache);
   return {
     id: asset.id as string,
-    kind: asset.kind as CatalogAsset['kind'],
+    ...details,
     directory: asset.directory as string,
     files: assetFiles,
-    metadata: details,
   };
 };

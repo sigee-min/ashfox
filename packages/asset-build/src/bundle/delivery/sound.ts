@@ -3,7 +3,7 @@ import {
   formatSoundGateFailure,
   type SoundProduct,
 } from '@ashfox/audio-core';
-import { BuildFailure, type AssetMetadata } from '../contract';
+import { BuildFailure, type MetadataByKind } from '../contract';
 import { appendHooksArtifact, type ProductByKind, type ProductDeliveryStrategy } from './contract';
 
 export const assertSoundGate = (targetName: string, sounds: readonly SoundProduct[]): void => {
@@ -13,7 +13,7 @@ export const assertSoundGate = (targetName: string, sounds: readonly SoundProduc
   }
 };
 
-export const buildSoundMetadata = (sounds: readonly SoundProduct[]): AssetMetadata => ({
+export const buildSoundMetadata = (sounds: readonly SoundProduct[]): MetadataByKind['sound'] => ({
   variants: sounds.map((sound) => ({
     id: sound.variant,
     frames: sound.frames,

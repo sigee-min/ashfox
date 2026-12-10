@@ -417,10 +417,20 @@ const assertSoundBuilds = async (probe: Probe): Promise<void> => {
     assert.equal(payload.kind, 'build-sound');
     assert.equal(payload.auditTarget, 'primary');
     assert.equal(Object.hasOwn(payload, 'sounds'), false);
+    const result = resolved.get(entrySelectorKey(good.entry));
+    assert.ok(result?.state === 'built' && result.productKind === 'sound');
     assert.deepEqual(
-      resolved.get(entrySelectorKey(good.entry))!.sounds!.map((s) => digest(s.wav)),
+      result.sounds.map((s) => digest(s.wav)),
       first.expected.map((s) => digest(s.wav)),
     );
+    post.mock.resetCalls();
+    await resolveUncachedSoundBuilds([bad], new Map(), cache, resolved, pool);
+    const check = resolved.get(entrySelectorKey(bad.entry));
+    assert.ok(check?.state === 'checked' && check.productKind === 'sound');
+    assert.equal(Object.hasOwn(check, 'metadata'), false);
+    assert.equal(Object.hasOwn(check, 'targets'), false);
+    assert.equal(Object.hasOwn(check, 'sounds'), false);
+    resolved.delete(entrySelectorKey(bad.entry));
     post.mock.resetCalls();
     await assert.rejects(resolveUncachedSoundBuilds([bad], targets, cache, resolved, pool), {
       code: 'quality.gate',

@@ -24,7 +24,14 @@ import {
 } from '../../../../packages/asset-build/src/node/bundleCache';
 import { createDiskCache } from '../../../../packages/asset-build/src/node/diskCache';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
-import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
+import { resolveUncachedOtherBuilds } from '../../../../packages/asset-build/src/node/entryBuild';
+import { entrySelectorKey } from '../../../../packages/asset-build/src/node/planLayout';
+import { createWorkerPool } from '../../../../packages/asset-build/src/node/workerPool';
+import { verifyCatalogAsset } from '../../../../packages/asset-build/src/node/verifyAssets';
+import {
+  executeWorkerTask,
+  poolWorkerModulePath,
+} from '../../../../packages/asset-build/src/node/workerTask';
 
 // Regression (#R2-21): export validation findings become build warnings and survive the disk cache.
 // Sequential builds keep the planned path in-process, so the delivery hook below reaches it.
@@ -297,23 +304,38 @@ const assertStructureDelivery = async (
   }
 };
 
+const assertCatalogRoundTrip = (bundle: CompiledBundle): void => {
+  const assets = bundle.catalog.assets;
+  assert.deepEqual(assets.map((asset) => asset.kind).sort(), ['model', 'structure']);
+  const files = new Map(bundle.receipt.files.map((file) => [file.path, file]));
+  for (const asset of assets) {
+    const verified = verifyCatalogAsset(temp, asset, files, new Set(), [], new Map());
+    assert.deepEqual(verified, asset);
+    if (asset.kind === 'structure') {
+      assert.ok(asset.metadata.performance, 'GLB catalog metadata carries target performance');
+      assert.equal(asset.metadata.zoneCount, 0);
+      assert.equal(asset.metadata.lightCount, 0);
+      assert.equal(asset.metadata.interactableCount, 0);
+    }
+  }
+};
+
 const runEndToEnd = async (snapshot: ReturnType<typeof readSnapshot>): Promise<void> => {
   await assertStructureDelivery(snapshot);
   const hook = injectExportWarning();
   try {
     // Planned path, cold: model and structure worker tasks carry diagnostics into the cache.
     const cacheDir = path.join(temp, 'cache');
-    assertWarnings(
-      'cold compileNodeBundle',
-      await compileNodeBundle(snapshot, 'exportwarn-e2e', undefined, { cacheDir }),
-    );
+    const cold = await compileNodeBundle(snapshot, 'exportwarn-e2e', undefined, { cacheDir });
+    assertWarnings('cold compileNodeBundle', cold);
+    assertCatalogRoundTrip(cold);
     assert.equal(hook.calls(), 2, 'cold build must deliver both targets');
 
     // Planned path, warm: no delivery runs, warnings come back from the disk cache.
-    assertWarnings(
-      'warm compileNodeBundle',
-      await compileNodeBundle(snapshot, 'exportwarn-e2e', undefined, { cacheDir }),
-    );
+    const warm = await compileNodeBundle(snapshot, 'exportwarn-e2e', undefined, { cacheDir });
+    assertWarnings('warm compileNodeBundle', warm);
+    assertCatalogRoundTrip(warm);
+    assert.deepEqual(warm.catalog, cold.catalog);
     assert.equal(hook.calls(), 2, 'warm build must be served from the cache');
   } finally {
     hook.restore();
@@ -340,6 +362,7 @@ const assertWarningCacheRoundTrip = async (
   assert.ok(reply.kind === 'build-entry' && reply.productKind === 'model');
   const resolved: ResolvedBuildEntry = {
     entry,
+    state: 'built',
     productKind: reply.productKind,
     metadata: reply.metadata,
     pkgInterfaces: reply.pkgInterfaces,
@@ -349,8 +372,35 @@ const assertWarningCacheRoundTrip = async (
   // A warm cache hit must report the same warnings as the cold build that wrote it.
   writeCachedBuildEntry(resolved, targets, cache);
   const hit = readCachedBuildEntry(entry, targets, cache);
-  assert.ok(hit, 'cache hit expected');
+  assert.ok(hit?.state === 'built', 'cache hit expected');
   assert.deepEqual(hit.targets[0]!.diagnostics, diagnostics);
+};
+
+const assertCheckOnlyRoundTrip = async (
+  snapshot: ReturnType<typeof readSnapshot>,
+): Promise<void> => {
+  const cache = createDiskCache(path.join(temp, 'check-only'), 'catalog-meta');
+  const plan = planWorkspaceExecution(snapshot, cache);
+  const resolved = new Map<string, ResolvedBuildEntry>();
+  const pool = createWorkerPool(poolWorkerModulePath(), plan.entries.length);
+  try {
+    await resolveUncachedOtherBuilds(plan.entries, new Map(), cache, resolved, pool);
+    assert.deepEqual(plan.entries.map((entry) => entry.kind).sort(), ['model', 'structure']);
+    for (const entry of plan.entries) {
+      const cold = resolved.get(entrySelectorKey(entry.entry));
+      const warm = readCachedBuildEntry(entry, [], cache);
+      for (const result of [cold, warm]) {
+        assert.ok(result?.state === 'checked');
+        assert.equal(result.productKind, entry.kind);
+        assert.equal(Object.hasOwn(result, 'metadata'), false);
+        assert.equal(Object.hasOwn(result, 'targets'), false);
+      }
+      assert.deepEqual(warm?.pkgInterfaces, cold?.pkgInterfaces);
+      assert.deepEqual(warm?.cueSummary, cold?.cueSummary);
+    }
+  } finally {
+    await pool.close();
+  }
 };
 
 const run = async (): Promise<void> => {
@@ -397,6 +447,7 @@ const run = async (): Promise<void> => {
 
   const snapshot = readSnapshot(writeWorkspace(path.join(temp, 'workspace')));
   await assertWarningCacheRoundTrip(snapshot, collected.diagnostics);
+  await assertCheckOnlyRoundTrip(snapshot);
   await runEndToEnd(snapshot);
   console.log('exportwarn tests passed');
 };

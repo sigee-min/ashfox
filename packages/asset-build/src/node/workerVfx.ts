@@ -3,7 +3,7 @@ import { checkSnapshot } from '../bundle/compile';
 import {
   BuildFailure,
   type Artifact,
-  type AssetMetadata,
+  type MetadataByKind,
   type FailureDiagnostic,
   type Snapshot,
 } from '../bundle/contract';
@@ -25,7 +25,7 @@ export const runBuildVfxTask = async (task: {
 }): Promise<{
   readonly kind: 'build-entry';
   readonly productKind: 'vfx';
-  readonly metadata: AssetMetadata;
+  readonly metadata: MetadataByKind['vfx'];
   readonly warnings: readonly FailureDiagnostic[];
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
 }> => {

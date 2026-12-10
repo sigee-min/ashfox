@@ -42,14 +42,14 @@ export const compileVfxGameAsset = (
 /** World entries ship the `.world.json` and every sidecar at its delivered relative path. */
 export const compileWorldGameAsset = (
   bindingId: string,
-  source: CatalogAsset,
+  source: CatalogAsset<'world'>,
   sourceFiles: IndexedCatalogAssetFiles,
   readBytes: (path: string) => Uint8Array,
   add: AddPackFile,
 ): WorldDetail => {
   const metaPath = sourceFiles.worldMetaPath;
   const metadata = source.metadata;
-  if (!metaPath || !('chunkCount' in metadata)) {
+  if (!metaPath) {
     throw new BuildFailure('pack.source', `${source.id}: expected .world.json world metadata`);
   }
   const prefix = `assets/${source.id}/`;

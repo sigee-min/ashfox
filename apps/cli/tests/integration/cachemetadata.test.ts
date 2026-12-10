@@ -351,15 +351,15 @@ const assertDeliveryRecovery = async (
   const metadata = structure.meta.metadata;
   assert.ok(cacheShape.object(metadata));
   const options = { cacheDir: cache.directory, sdk: ['three'] as const };
-  for (const field of ['zoneCount', 'lightCount', 'interactableCount']) {
+  const incomplete = ['zoneCount', 'lightCount', 'interactableCount'].map((field) => {
     assert.ok(Object.hasOwn(metadata, field));
-    const incomplete = Object.fromEntries(
-      Object.entries(metadata).filter(([key]) => key !== field),
-    );
+    return Object.fromEntries(Object.entries(metadata).filter(([key]) => key !== field));
+  });
+  for (const malformed of [...incomplete, { width: 64, height: 64, profile: 'item' }]) {
     writeCacheBinary(
       cache,
       structure.key,
-      { ...structure.meta, metadata: incomplete },
+      { ...structure.meta, metadata: malformed },
       structure.blobs,
     );
     assertBundleParity(await compileNodeBundle(snapshot, TOOLCHAIN, undefined, options), baseline);

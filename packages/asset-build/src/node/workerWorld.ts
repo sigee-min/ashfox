@@ -6,7 +6,7 @@ import {
   type DirectoryFile,
 } from '@ashfox/engine-core';
 import { failureFromDiagnostics } from '../bundle/failure';
-import type { Artifact, AssetMetadata } from '../bundle/contract';
+import type { Artifact, MetadataByKind } from '../bundle/contract';
 import type { ProductByKind } from '../bundle/delivery/contract';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
 import { compileWorldBundleParallel } from './worldChunkPool';
@@ -53,7 +53,7 @@ export const runBuildWorldTask = async (task: {
   readonly kind: 'build-world';
   readonly archetypes: readonly string[];
   readonly productKind: 'world';
-  readonly metadata: AssetMetadata;
+  readonly metadata: MetadataByKind['world'];
   readonly targets: readonly { readonly targetName: string; readonly files: readonly Artifact[] }[];
 }> => {
   const product = await buildWorldEntryProduct(

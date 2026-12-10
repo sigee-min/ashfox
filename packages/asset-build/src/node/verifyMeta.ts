@@ -7,7 +7,12 @@ import {
 } from '@ashfox/engine-core';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { readPlayback } from '../bundle/audio';
-import { BuildFailure, type AssetMetadata, type FailureDiagnostic } from '../bundle/contract';
+import {
+  BuildFailure,
+  type CatalogMetadata,
+  type MetadataByKind,
+  type FailureDiagnostic,
+} from '../bundle/contract';
 import { safeRelative } from '../shared/path';
 import { verifyPerformanceMetrics } from './perfRead';
 import { fail, record } from './verifyIo';
@@ -16,7 +21,7 @@ const isArchiveField = (archive: unknown): archive is string | null =>
   archive === null ||
   (typeof archive === 'string' && safeRelative(archive) && archive.endsWith('.zip'));
 
-const verifyPackMetadata = (value: unknown): AssetMetadata => {
+const verifyPackMetadata = (value: unknown): MetadataByKind['pack'] => {
   if (isClosedContractRecord(value) && value.resourceRoot === 'game-assets') {
     const r = record(value, ['resourceRoot', 'manifest', 'archive']);
     if (r.manifest !== 'assets.json' || !isArchiveField(r.archive))
@@ -42,7 +47,7 @@ const verifyPackMetadata = (value: unknown): AssetMetadata => {
   };
 };
 
-const verifyModelMetadata = (value: unknown): AssetMetadata => {
+const verifyModelMetadata = (value: unknown): MetadataByKind['model'] => {
   const hasPerf = isClosedContractRecord(value) && 'performance' in value;
   const r = record(value, hasPerf ? ['clips', 'performance'] : ['clips']);
   if (!Array.isArray(r.clips)) return fail('Invalid clips');
@@ -101,8 +106,7 @@ const verifyAudioVariantMetadata = (raw: unknown) => {
   };
 };
 
-const STRUCTURE_META_BASE_KEYS = ['size', 'blockCount', 'interiorCells'] as const;
-const STRUCTURE_META_PLAYABLE_KEYS = [
+const STRUCTURE_META_KEYS = [
   'size',
   'blockCount',
   'interiorCells',
@@ -118,13 +122,9 @@ const requireNonNegativeInt = (value: unknown): number => {
   return value as number;
 };
 
-const verifyStructureMetadata = (value: unknown): AssetMetadata => {
-  const hasPlayable =
-    isClosedContractRecord(value) &&
-    ('zoneCount' in value || 'lightCount' in value || 'interactableCount' in value);
+const verifyStructureMetadata = (value: unknown): MetadataByKind['structure'] => {
   const hasPerf = isClosedContractRecord(value) && 'performance' in value;
-  const baseKeys = hasPlayable ? STRUCTURE_META_PLAYABLE_KEYS : STRUCTURE_META_BASE_KEYS;
-  const r = record(value, hasPerf ? [...baseKeys, 'performance'] : baseKeys);
+  const r = record(value, hasPerf ? [...STRUCTURE_META_KEYS, 'performance'] : STRUCTURE_META_KEYS);
   if (
     !Array.isArray(r.size) ||
     r.size.length !== 3 ||
@@ -136,7 +136,6 @@ const verifyStructureMetadata = (value: unknown): AssetMetadata => {
   const blockCount = requireNonNegativeInt(r.blockCount);
   const interiorCells = requireNonNegativeInt(r.interiorCells);
   const perf = hasPerf ? { performance: verifyPerformanceMetrics(r.performance) } : {};
-  if (!hasPlayable) return { size: [s[0], s[1], s[2]], blockCount, interiorCells, ...perf };
   return {
     size: [s[0], s[1], s[2]],
     blockCount,
@@ -148,7 +147,7 @@ const verifyStructureMetadata = (value: unknown): AssetMetadata => {
   };
 };
 
-const verifyVfxMetadata = (value: unknown): AssetMetadata => {
+const verifyVfxMetadata = (value: unknown): MetadataByKind['vfx'] => {
   const r = record(value, ['durationSeconds', 'fps', 'drawCalls', 'triangles', 'particleCount']);
   if (
     typeof r.durationSeconds !== 'number' ||
@@ -168,7 +167,7 @@ const verifyVfxMetadata = (value: unknown): AssetMetadata => {
   };
 };
 
-const verifyWorldMetadata = (value: unknown): AssetMetadata => {
+const verifyWorldMetadata = (value: unknown): MetadataByKind['world'] => {
   const r = record(value, [
     'size',
     'chunkSize',
@@ -179,16 +178,12 @@ const verifyWorldMetadata = (value: unknown): AssetMetadata => {
     'riverCount',
     'scatterCount',
   ]);
-  if (
-    typeof r.size !== 'number' ||
-    typeof r.chunkSize !== 'number' ||
-    typeof r.seaLevel !== 'number'
-  ) {
+  if (typeof r.seaLevel !== 'number' || !Number.isFinite(r.seaLevel)) {
     return fail('Invalid world metadata');
   }
   return {
-    size: r.size as number,
-    chunkSize: r.chunkSize as number,
+    size: requireNonNegativeInt(r.size),
+    chunkSize: requireNonNegativeInt(r.chunkSize),
     chunkCount: requireNonNegativeInt(r.chunkCount),
     seaLevel: r.seaLevel as number,
     settlementCount: requireNonNegativeInt(r.settlementCount),
@@ -200,30 +195,47 @@ const verifyWorldMetadata = (value: unknown): AssetMetadata => {
 
 const SPRITE_PROFILE_SET = new Set<string>(SPRITE_PROFILES);
 
-/** Validate closed asset metadata records by asset kind. */
-export const verifyAssetMetadata = (kind: unknown, value: unknown): AssetMetadata => {
-  if (kind === 'pack') return verifyPackMetadata(value);
-  if (kind === 'sprite') {
-    const r = record(value, ['width', 'height', 'profile']);
-    if (![64, 128, 256].includes(r.width as number) || r.width !== r.height) {
-      fail('Invalid sprite dimensions');
-    }
-    if (typeof r.profile !== 'string' || !SPRITE_PROFILE_SET.has(r.profile)) {
-      fail('Invalid sprite profile');
-    }
-    return {
-      width: r.width as number,
-      height: r.height as number,
-      profile: r.profile as SpriteProfile,
-    };
+const verifySpriteMetadata = (value: unknown): MetadataByKind['sprite'] => {
+  const r = record(value, ['width', 'height', 'profile']);
+  if (![64, 128, 256].includes(r.width as number) || r.width !== r.height) {
+    fail('Invalid sprite dimensions');
   }
-  if (kind === 'model') return verifyModelMetadata(value);
-  if (kind === 'structure') return verifyStructureMetadata(value);
-  if (kind === 'vfx') return verifyVfxMetadata(value);
-  if (kind === 'world') return verifyWorldMetadata(value);
+  if (typeof r.profile !== 'string' || !SPRITE_PROFILE_SET.has(r.profile)) {
+    fail('Invalid sprite profile');
+  }
+  return {
+    width: r.width as number,
+    height: r.height as number,
+    profile: r.profile as SpriteProfile,
+  };
+};
+
+const verifySoundMetadata = (value: unknown): MetadataByKind['sound'] => {
   const r = record(value, ['variants']);
   if (!Array.isArray(r.variants)) return fail('Invalid variants');
   return { variants: r.variants.map(verifyAudioVariantMetadata) };
+};
+
+/** Validate closed metadata and return its correlated kind. */
+export const verifyAssetMetadata = (kind: unknown, value: unknown): CatalogMetadata => {
+  switch (kind) {
+    case 'pack':
+      return { kind, metadata: verifyPackMetadata(value) };
+    case 'sprite':
+      return { kind, metadata: verifySpriteMetadata(value) };
+    case 'model':
+      return { kind, metadata: verifyModelMetadata(value) };
+    case 'structure':
+      return { kind, metadata: verifyStructureMetadata(value) };
+    case 'vfx':
+      return { kind, metadata: verifyVfxMetadata(value) };
+    case 'world':
+      return { kind, metadata: verifyWorldMetadata(value) };
+    case 'sound':
+      return { kind, metadata: verifySoundMetadata(value) };
+    default:
+      return fail('Invalid asset');
+  }
 };
 
 /** Validates cross-domain cue references across workspace sound, vfx, and model entries. */
