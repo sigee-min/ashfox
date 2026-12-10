@@ -305,6 +305,26 @@ export const parseRouteBlock = (stmt: AshfoxNamedBlock, file: string): WorldRout
   };
 };
 
+const readScatterScaleRange = (
+  expr: AshfoxExpr | undefined,
+  file: string,
+): readonly [number, number] => {
+  if (!expr) return [0.85, 1.15];
+  if (expr.kind !== 'tuple') {
+    const scale = readPositiveNum(expr, file, 'scale');
+    return [scale, scale];
+  }
+  if (expr.elements.length !== 2) {
+    return failWorld(file, expr.span, 'scale (min, max) tuple', `${expr.elements.length} elements`);
+  }
+  const min = readPositiveNum(expr.elements[0]!, file, 'scale minimum');
+  const max = readPositiveNum(expr.elements[1]!, file, 'scale maximum');
+  if (min > max) {
+    return failWorld(file, expr.span, 'scale minimum <= maximum', `${min} > ${max}`);
+  }
+  return [min, max];
+};
+
 /** Parses a named `scatter` block distributing prop assets across biomes and climates. */
 export const parseScatterBlock = (
   stmt: AshfoxNamedBlock,
@@ -318,12 +338,7 @@ export const parseScatterBlock = (
   if (!Number.isFinite(density) || density < 0 || density > 1) {
     return failWorld(file, stmt.span, 'density in [0, 1]', String(density));
   }
-  const scaleExpr = exprs.get('scale');
-  const scaleRange: readonly [number, number] = !scaleExpr
-    ? [0.85, 1.15]
-    : scaleExpr.kind === 'tuple'
-      ? readVec2(scaleExpr, file)
-      : [readPositiveNum(scaleExpr, file, 'scale'), readPositiveNum(scaleExpr, file, 'scale')];
+  const scaleRange = readScatterScaleRange(exprs.get('scale'), file);
   return {
     name,
     asset: exprs.has('asset')
