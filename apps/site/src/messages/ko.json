@@ -89,6 +89,7 @@
   "stageLoading": "3D 씬 불러오는 중...",
   "backdropChecker": "체커보드",
   "pixelGrid": "픽셀 그리드",
+  "pixelZoom": "확대/축소",
   "nineSliceLabel": "실시간 9-슬라이스 크기 조절",
   "nineSliceWidth": "너비",
   "nineSliceHeight": "높이",
@@ -175,5 +176,6 @@
   "studioPrev": "이전 에셋",
   "studioNext": "다음 에셋",
   "hudView": "보기",
+  "motionSpeed": "재생 속도",
   "motionTimeline": "애니메이션 타임라인"
 }
