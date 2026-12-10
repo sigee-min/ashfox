@@ -4,14 +4,14 @@ interface ChunkFailureRecord {
   readonly retryAtMs: number;
 }
 
-export interface ChunkRetryBackoff {
-  canAttempt(key: string, nowMs?: number): boolean;
-  recordFailure(key: string, nowMs?: number): ChunkFailureRecord;
-  recordSuccess(key: string): void;
-  evict(key: string): void;
+export interface ChunkRetryBackoff<Key> {
+  canAttempt(key: Key, nowMs?: number): boolean;
+  recordFailure(key: Key, nowMs?: number): ChunkFailureRecord;
+  recordSuccess(key: Key): void;
+  evictWhere(shouldEvict: (key: Key) => boolean): void;
   dispose(): void;
   size(): number;
-  get(key: string): ChunkFailureRecord | undefined;
+  get(key: Key): ChunkFailureRecord | undefined;
 }
 
 interface ChunkRetryBackoffOptions {
@@ -27,13 +27,13 @@ const CHUNK_RETRY_MAX_MS = 30_000;
  * Tracks per-chunk fetch/decode failures with bounded exponential backoff so
  * failing chunks do not hammer the loader on every LOD tick.
  */
-export const createChunkRetryBackoff = (
+export const createChunkRetryBackoff = <Key = string>(
   options: ChunkRetryBackoffOptions = {},
-): ChunkRetryBackoff => {
+): ChunkRetryBackoff<Key> => {
   const baseMs = Math.max(1, options.baseMs ?? CHUNK_RETRY_BASE_MS);
   const maxMs = Math.max(baseMs, options.maxMs ?? CHUNK_RETRY_MAX_MS);
   const now = options.now ?? (() => Date.now());
-  const failures = new Map<string, ChunkFailureRecord>();
+  const failures = new Map<Key, ChunkFailureRecord>();
 
   return {
     canAttempt(key, nowMs = now()) {
@@ -55,8 +55,10 @@ export const createChunkRetryBackoff = (
     recordSuccess(key) {
       failures.delete(key);
     },
-    evict(key) {
-      failures.delete(key);
+    evictWhere(shouldEvict) {
+      for (const key of failures.keys()) {
+        if (shouldEvict(key)) failures.delete(key);
+      }
     },
     dispose() {
       failures.clear();

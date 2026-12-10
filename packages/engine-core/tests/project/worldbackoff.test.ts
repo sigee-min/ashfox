@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createChunkRetryBackoff } from '../../../../packages/render-core/src/chunkBackoff';
-import { disposeGlbTree } from '../../../../packages/render-core/src/glbLoad';
-import { loadWorldFromManifestUrl } from '../../../../packages/render-core/src/worldLoader';
+import { createChunkRetryBackoff } from '../../../render-core/src/chunkBackoff';
+import type { ChunkStreamEntry } from '../../../render-core/src/chunkGrid';
+import { disposeGlbTree } from '../../../render-core/src/glbLoad';
+import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
+import { createProgressTracker } from '../../../render-core/src/worldProgress';
+import { attachDynamicChunkStreamer } from '../../../render-core/src/worldStreamer';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 interface ChunkStreamerHandle {
@@ -56,7 +59,7 @@ const testBackoffUnit = (): void => {
   assert.equal(backoff.size(), 1);
   assert.equal(backoff.canAttempt('0_0'), true);
 
-  backoff.evict('1_0');
+  backoff.evictWhere((key) => key === '1_0');
   assert.equal(backoff.size(), 0);
 
   backoff.recordFailure('0_1');
@@ -161,10 +164,10 @@ const testWorldLoaderBackoff = async (): Promise<void> => {
     streamer.requestInRadius(new THREE.Vector3(500, 0, 500));
     assert.equal(streamer.failureCount(), 0, 'evicted out-of-radius chunk pruned from backoff map');
 
-    // Fail chunk 1_0 again, then disposeGlbTree clears backoff map and disables future requests.
-    clock = 10_000;
+    // Revisit before the old retry deadline. Eviction must make the attempt eligible immediately.
     streamer.requestInRadius(nearChunk10);
     await flushMicrotasks();
+    assert.equal(attempts.get('1_0'), 2);
     assert.equal(streamer.failureCount(), 1);
 
     disposeGlbTree(scene);
@@ -178,9 +181,109 @@ const testWorldLoaderBackoff = async (): Promise<void> => {
   }
 };
 
+const testInterleavedProgress = (totalCount: number): void => {
+  const original = globalThis.Float64Array;
+  const values: number[] = [];
+  let reads = 0;
+  let writes = 0;
+  globalThis.Float64Array = new Proxy(original, {
+    construct(target, args, newTarget) {
+      const slots = Reflect.construct(target, args, newTarget) as Float64Array;
+      return new Proxy(slots, {
+        get(array, key) {
+          if (typeof key === 'string' && /^\d+$/.test(key)) reads += 1;
+          return Reflect.get(array, key, array);
+        },
+        set(array, key, value) {
+          if (typeof key === 'string' && /^\d+$/.test(key)) writes += 1;
+          return Reflect.set(array, key, value, array);
+        },
+      });
+    },
+  });
+  try {
+    const report = createProgressTracker(totalCount, (p) => values.push(p));
+    report(totalCount - 1, 0.25);
+    report(0, 0.5);
+    report(totalCount - 1, 0.125);
+    report(1, 0.25);
+    report(0, 1);
+    report(totalCount - 1, 1);
+    const sums = [0.25, 0.75, 0.625, 0.875, 1.375, 2.25];
+    assert.deepEqual(
+      values,
+      sums.map((sum) => 0.08 + 0.92 * (sum / totalCount)),
+    );
+    assert.equal(reads, sums.length, 'one previous slot read per progress callback');
+    assert.equal(writes, sums.length, 'one slot write per progress callback');
+  } finally {
+    globalThis.Float64Array = original;
+  }
+};
+
+const testStationaryStreamer = async (distantCount: number): Promise<void> => {
+  let inspections = 0;
+  const makeEntry = (cx: number, cz: number): ChunkStreamEntry =>
+    new Proxy<ChunkStreamEntry>(
+      {
+        cx,
+        cz,
+        key: `${cx}_${cz}`,
+        name: `c_${cx}_${cz}`,
+        url: `${cx}_${cz}`,
+        minX: cx * 10,
+        maxX: (cx + 1) * 10,
+        minZ: cz * 10,
+        maxZ: (cz + 1) * 10,
+        state: 'unloaded',
+      },
+      {
+        get(entry, key) {
+          inspections += 1;
+          return Reflect.get(entry, key);
+        },
+      },
+    );
+  const entries = [makeEntry(2, 1), makeEntry(0, 0), makeEntry(1, 1), makeEntry(0, 1)];
+  for (let i = 0; i < distantCount; i += 1) {
+    entries.push(makeEntry(1000 + i, i % 2 === 0 ? 1 : 1000 + i));
+  }
+  const root = new THREE.Group();
+  const activeKeys = new Set<string>();
+  attachDynamicChunkStreamer(entries, {
+    root,
+    viewRadius: 5,
+    activeKeys,
+    loadGlb: async () => ({ scene: new THREE.Group() }),
+    commitPart: ({ scene }) => root.add(scene),
+    refreshHorizon: () => {},
+  });
+  const streamer = root.userData.__ashfoxChunkStreamer as ChunkStreamerHandle;
+  const camera = new THREE.Vector3(15, 0, 15);
+  streamer.requestInRadius(camera);
+  await flushMicrotasks();
+  assert.deepEqual(
+    [...activeKeys].sort(),
+    ['0_1', '1_1', '2_1'],
+    'include tangencies on both radius edges and exclude the diagonal corner',
+  );
+  inspections = 0;
+  for (let frame = 0; frame < 20; frame += 1) streamer.requestInRadius(camera);
+  assert.equal(
+    inspections,
+    20 * (4 + 4), // Four state reads and four bounds reads for the unloaded corner.
+    `only local candidates inspected with ${distantCount} distant entries`,
+  );
+  disposeGlbTree(root);
+};
+
 const run = async (): Promise<void> => {
   testBackoffUnit();
   await testWorldLoaderBackoff();
+  testInterleavedProgress(4);
+  testInterleavedProgress(4096);
+  await testStationaryStreamer(0);
+  await testStationaryStreamer(1024);
   console.log('worldLoader chunk backoff tests passed');
 };
 

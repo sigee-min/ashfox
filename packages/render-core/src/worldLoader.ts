@@ -19,7 +19,9 @@ import {
   resolveRelUrl,
 } from '../../../library/sdk/three/adapters/v185';
 import { loadWorldHeightBins, runWithConcurrency } from './worldBins';
-import { attachDynamicChunkStreamer, chunkDistSqXZ, type ChunkStreamEntry } from './worldStreamer';
+import { chunkDistSqXZ, type ChunkStreamEntry } from './chunkGrid';
+import { createProgressTracker } from './worldProgress';
+import { attachDynamicChunkStreamer } from './worldStreamer';
 import {
   placeSettlementStructures,
   type SettlementLoadOptions,
@@ -260,17 +262,6 @@ const createBaseWorldRoot = (manifest: WorldManifestDoc): THREE.Group => {
   return root;
 };
 
-const createProgressTracker = (totalCount: number, onProgress?: (p: number) => void) => {
-  const progress = new Float64Array(Math.max(1, totalCount));
-  return (index: number, p: number): void => {
-    progress[index] = p;
-    if (!onProgress || totalCount === 0) return;
-    let sum = 0;
-    for (let i = 0; i < totalCount; i += 1) sum += progress[i]!;
-    onProgress(0.08 + 0.92 * (sum / totalCount));
-  };
-};
-
 const bindWorldHorizonTiles = (root: THREE.Group, manifest: WorldManifestDoc) => {
   const hz = root.getObjectByName('world_horizon');
   if (!hz) return null;
@@ -339,9 +330,8 @@ const loadWorldManifestParts = async (
   await commitPartsWithBudget(chunkParts, root, floraUniforms, opts, activeKeys);
   const refreshHorizon = () => horizonTiles?.refresh(activeKeys);
   refreshHorizon();
-  attachDynamicChunkStreamer({
+  attachDynamicChunkStreamer(chunkEntries, {
     root,
-    entries: chunkEntries,
     viewRadius,
     activeKeys,
     signal: opts.signal,
