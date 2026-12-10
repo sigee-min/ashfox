@@ -9,8 +9,6 @@ import {
   type QuatKey,
 } from './quat';
 
-const EPSILON = 0.000001;
-
 export type NumericAnimationVec3 = readonly [number, number, number];
 
 interface NumericTransformCompositionOptions {
@@ -118,7 +116,7 @@ const sampleVec3Keys = (
   const start = keys[startIndex]!;
   const end = keys[endIndex]!;
   const duration = end.timeSeconds - start.timeSeconds;
-  if (start.interpolation === 'step' || duration <= EPSILON) return start.value;
+  if (start.interpolation === 'step') return start.value;
 
   const progress = Math.min(1, Math.max(0, (timeSeconds - start.timeSeconds) / duration));
   if (start.interpolation === 'catmullrom') {

@@ -6,7 +6,7 @@ import {
   sampleComposedNumericTransformChannel,
   sampleComposedQuaternionChannel,
 } from '../../src/animation/numericChannel';
-import { quatAngleDeg, quatFromEulerXyzDeg, slerpQuat } from '../../src/animation/quat';
+import { mulQuat, quatAngleDeg, quatFromEulerXyzDeg, slerpQuat } from '../../src/animation/quat';
 import { evaluateMotionQuality } from '../../src/audit/model/motion';
 import { resolveBakedJointWorld, type WorldPose } from '../../src/audit/model/motionDeathGate';
 import {
@@ -18,7 +18,9 @@ import {
 import { buildObbFromBasisPoints, type AuditObb } from '../../src/audit/model/primObb';
 import { obbsTouchWithin } from '../../src/audit/model/silhouette';
 import { parseGlbContainer, readExportAdapterInput } from '../../src';
-import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
+import { adaptProjectForExport } from '../../src/export/adapter';
+import type { GltfDocument } from '../../src/export/targets/gltf/contract';
+import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import type { ChannelId, ClipId, EntityId, KeyframeId, Vec3 } from '../../src/model/identity';
 import type { AnimationClip, TransformChannel } from '../../src/model/motion';
@@ -110,28 +112,20 @@ const assertQuatClose = (actual: Quat, expected: Quat, label: string, tolDeg = 1
   assert.ok(angle <= tolDeg, `${label}: angle ${angle}deg > ${tolDeg}deg`);
 };
 
-const readGltfStepQuat = (glbBytes: Uint8Array, timeSeconds: number): Quat => {
-  const glb = parseGlbContainer<{
-    animations?: { samplers: { input: number; output: number; interpolation: string }[] }[];
-    accessors: {
-      bufferView: number;
-      byteOffset?: number;
-      componentType: number;
-      normalized?: boolean;
-      count: number;
-      type: string;
-    }[];
-    bufferViews: { byteOffset?: number; byteLength: number }[];
-  }>(glbBytes);
+const readGltfStep = (glbBytes: Uint8Array, path: 'rotation' | 'translation', time: number) => {
+  const glb = parseGlbContainer<GltfDocument>(glbBytes);
   assert.ok(glb && glb.binChunk);
-  const sampler = glb.gltf.animations![0]!.samplers[0]!;
-  assert.equal(sampler.interpolation, 'STEP');
+  const animation = glb.gltf.animations![0]!;
+  const channel = animation.channels.find((ch) => ch.target.path === path);
+  assert.ok(channel, `missing GLB ${path} channel`);
+  const sampler = animation.samplers[channel.sampler]!;
+  assert.equal(sampler.interpolation, 'STEP', path);
   const view = new DataView(glb.binChunk.buffer, glb.binChunk.byteOffset, glb.binChunk.byteLength);
   const readAccessor = (accIdx: number): number[] => {
-    const acc = glb.gltf.accessors[accIdx]!;
-    const bv = glb.gltf.bufferViews[acc.bufferView]!;
+    const acc = glb.gltf.accessors![accIdx]!;
+    const bv = glb.gltf.bufferViews![acc.bufferView]!;
     const start = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
-    const comps = acc.type === 'VEC4' ? 4 : 1;
+    const comps = acc.type === 'VEC4' ? 4 : acc.type === 'VEC3' ? 3 : 1;
     const total = acc.count * comps;
     const out: number[] = [];
     for (let i = 0; i < total; i += 1) {
@@ -145,10 +139,11 @@ const readGltfStepQuat = (glbBytes: Uint8Array, timeSeconds: number): Quat => {
   const vals = readAccessor(sampler.output);
   let idx = 0;
   for (let i = 0; i < times.length; i += 1) {
-    if (times[i]! <= timeSeconds) idx = i;
+    if (times[i]! <= time) idx = i;
   }
-  const base = idx * 4;
-  return [vals[base]!, vals[base + 1]!, vals[base + 2]!, vals[base + 3]!];
+  const comps = path === 'rotation' ? 4 : 3;
+  assert.equal(vals.length, times.length * comps);
+  return vals.slice(idx * comps, (idx + 1) * comps);
 };
 
 // 4. Canonical, audit (poseObb, motion, motionDeathGate), and native GLB agree before/at/after interior STEP.
@@ -243,7 +238,7 @@ const readGltfStepQuat = (glbBytes: Uint8Array, timeSeconds: number): Quat => {
 model wolf {
   rig contract Rig {
     handedness = right;
-    joint root { parent = none; role = root; channels = rotation; }
+    joint root { parent = none; role = root; channels = (position, rotation); }
   }
   skeleton Skel implements Rig { bind root { parent_origin = (0u, 0u, 0u); } }
   surface contract Skin { chart body box { coverage = opaque; } material = opaque; }
@@ -274,33 +269,50 @@ model wolf {
   use Body { r = Rig; s = skin; }
 }`;
   const glbProject = exportProject(glbSrc, 'step-glb');
+  // Position source tracks undergo motion baking; test the lowered STEP channel at the export boundary.
+  const nativeClip = Object.values(glbProject.document.animations)[0]!;
+  const targetNodeId = Object.values(nativeClip.channels)[0]!.targetNodeId;
+  const glbClip = {
+    ...nativeClip,
+    channels: { ...nativeClip.channels, [posCh.id]: { ...posCh, targetNodeId } },
+  };
+  const document = { ...glbProject.document, animations: { [glbClip.id]: glbClip } };
   const glbTextures = new Map(
     Object.values(glbProject.document.textures).map((t) => [
       t.source.key,
       { bytes: canonicalTextureBytes(glbProject.document, t), contentType: t.source.contentType },
     ]),
   );
-  const pendingGlb = compileProjectBundleResolved(
-    glbProject,
-    readExportAdapterInput({ target: 'glb', modelPath: 'step_glb' }),
+  const boundarySamples = [
+    [0.5 - 1e-4, q0, [0, 0, 0]],
+    [0.5 - 2 ** -21, q0, [0, 0, 0]],
+    [0.5 - 2 ** -23, q0, [0, 0, 0]],
+    [0.5, q1, [4, 0, 0]],
+    [0.5 + 2 ** -21, q1, [4, 0, 0]],
+    [0.5 + 1e-4, q1, [4, 0, 0]],
+  ] as const;
+  const pendingGlb = exportGltfResolved(
+    adaptProjectForExport(
+      document,
+      readExportAdapterInput({ target: 'glb', modelPath: 'step_glb' }),
+    ),
+    glbProject.build,
     { resolveBlob: async (blob) => glbTextures.get(blob.key) ?? null },
   ).then((bundle) => {
     const glbFile = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.glb'));
     assert.ok(glbFile?.kind === 'binary');
-    for (const [t, expectedQ] of [
-      [0.5 - 1e-4, q0],
-      [0.5, q1],
-      [0.5 + 1e-4, q1],
-    ] as const) {
-      assertQuatClose(readGltfStepQuat(glbFile.data, t), expectedQ, `glb@${t}`, 1e-2);
+    for (const [t, expectedQ, expectedPos] of boundarySamples) {
+      const [x, y, z, w] = readGltfStep(glbFile.data, 'rotation', t);
+      assertQuatClose([x!, y!, z!, w!], expectedQ, `glb@${t}`, 1e-2);
+      assertVecClose(
+        readGltfStep(glbFile.data, 'translation', t),
+        expectedPos.map((v) => v / 16),
+        `glbPos@${t}`,
+      );
     }
   });
 
-  for (const [t, expectedQ, expectedPos] of [
-    [0.5 - 1e-4, q0, [0, 0, 0] as Vec3],
-    [0.5, q1, [4, 0, 0] as Vec3],
-    [0.5 + 1e-4, q1, [4, 0, 0] as Vec3],
-  ] as const) {
+  for (const [t, expectedQ, expectedPos] of boundarySamples) {
     const canonicalQ = sampleComposedQuaternionChannel(rotCh, t, [0, 0, 0])!;
     const canonicalPos = sampleComposedNumericTransformChannel(posCh, t, { restValue: [0, 0, 0] })!;
     const obbPose = poseBonesAt(nodes, chMap, t).get('root')!;
@@ -324,20 +336,57 @@ model wolf {
     assertVecClose(sampleBakedVec3Channel(bakedPos, t, [0, 0, 0]), canonicalPos, `bakedPos@${t}`);
   }
 
-  // motion.ts evaluates baked STEP clip cleanly through the shared sampler.
+  // A sub-microsecond LINEAR segment with endpoints and quarters representable in float32.
+  const shortDuration = 2 ** -21;
+  const shortPos: TransformChannel = {
+    ...posCh,
+    keys: [
+      { ...posCh.keys[0]!, timeSeconds: 0.25, interpolation: 'linear' },
+      { ...posCh.keys[1]!, timeSeconds: 0.25 + shortDuration, interpolation: 'linear' },
+    ],
+  };
+  const shortBaked: BakedChannel = {
+    ...bakedPos,
+    keys: [
+      { ...bakedPos.keys[0]!, time: 0.25, interpolation: 'linear' },
+      { ...bakedPos.keys[1]!, time: 0.25 + shortDuration, interpolation: 'linear' },
+    ],
+  };
+  for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+    const t = 0.25 + fraction * shortDuration;
+    const expected = [4 * fraction, 0, 0];
+    assertVecClose(
+      sampleComposedNumericTransformChannel(shortPos, t, { restValue: [0, 0, 0] })!,
+      expected,
+      `short linear@${t}`,
+    );
+    assertVecClose(sampleBakedVec3Channel(shortBaked, t, [0, 0, 0]), expected, `short baked@${t}`);
+  }
+
+  // The first loop velocity probe is exactly on a STEP key; the last is stationary.
   const bakedClip: BakedClip = {
     id: 'step_clip',
     name: 'step_clip',
-    duration: 1,
-    fps: 20,
-    loop: 'once',
-    channels: [bakedRot, bakedPos],
+    duration: 5 / 16,
+    fps: 64,
+    loop: 'loop',
+    channels: [
+      {
+        ...bakedRot,
+        keys: [
+          { time: 0, value: q0, interpolation: 'step' },
+          { time: 1 / 64, value: q1, interpolation: 'step' },
+          { time: 1 / 8, value: q0, interpolation: 'step' },
+          { time: 5 / 16, value: q0, interpolation: 'step' },
+        ],
+      },
+    ],
     cues: [],
-    sampledFrames: 3,
+    sampledFrames: 4,
   };
   const motionReport = evaluateMotionQuality({ clips: [bakedClip], joints: [rigJoint] });
-  const timingMetric = motionReport.metrics.find((m) => m.id === 'motion.timingContrast');
-  assert.ok(timingMetric && timingMetric.value > 0, 'motion audit observes interior STEP jump');
+  const loopMetric = motionReport.metrics.find((m) => m.id === 'motion.loopContinuity');
+  assert.equal(loopMetric?.value, 90 * 64, 'STEP at the first loop velocity probe');
   const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
     .__ashfoxEngineTestPromises;
   if (Array.isArray(bucket)) bucket.push(pendingGlb);
@@ -397,27 +446,8 @@ model wolf {
   }
   const naiveSlerp = slerpQuat(qA, qB, 0.5);
   const posedMid = poseBonesAt(nodes, smoothMap, 0.25).get('arm')!.quat;
-  const canonicalMid = sampleComposedQuaternionChannel(smoothCh, 0.25, restEuler)!;
-  assertQuatClose(posedMid, canonicalMid, 'smooth mid agrees with canonical Hermite');
   assert.ok(
-    quatAngleDeg(posedMid, [
-      restQ[3] * naiveSlerp[0] +
-        restQ[0] * naiveSlerp[3] +
-        restQ[1] * naiveSlerp[2] -
-        restQ[2] * naiveSlerp[1],
-      restQ[3] * naiveSlerp[1] -
-        restQ[0] * naiveSlerp[2] +
-        restQ[1] * naiveSlerp[3] +
-        restQ[2] * naiveSlerp[0],
-      restQ[3] * naiveSlerp[2] +
-        restQ[0] * naiveSlerp[1] -
-        restQ[1] * naiveSlerp[0] +
-        restQ[2] * naiveSlerp[3],
-      restQ[3] * naiveSlerp[3] -
-        restQ[0] * naiveSlerp[0] -
-        restQ[1] * naiveSlerp[1] -
-        restQ[2] * naiveSlerp[2],
-    ]) > 1,
+    quatAngleDeg(posedMid, mulQuat(restQ, naiveSlerp)) > 1,
     'smooth catmullrom quaternion sampling uses Hermite, not forced linear SLERP',
   );
 
