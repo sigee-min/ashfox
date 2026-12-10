@@ -125,6 +125,13 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'stampShrubOrHedgeLeaves',
   'TREE_CHUNK_MARGIN_M',
   'OakPlan',
+  // #542 pass-local lamp spacing (village `fixtureSpacing.ts` is the one fixture-spacing authority)
+  'MIN_LAMP_SPACING_M',
+  'crowdsLamp',
+  'spacedLampPoses',
+  'LAMP_REACH_M',
+  'STREET_LAMPS',
+  'isLit',
   // #01-#90 DSL, core, exporter, SDK, viewer & site hard-cut tokens
   'parseTopPlaceStmt',
   'parsePlacementStmt',

@@ -17,6 +17,7 @@ import { landUseAt } from '../landUse';
 import { sampleGridBilinear } from '../noise';
 import { expandBounds, pointBounds, type createDressingClearance } from './clearance';
 import { distToSegment2d, type PlannedVillage, type VillageTerrainEnv, type Xz } from './contract';
+import { crowdsFixture } from './fixtureSpacing';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { buildingAt, isUnbuiltGround } from './shell';
@@ -380,6 +381,7 @@ export const placeProp = (
     const levelY = req.levelY ?? groundY(ctx.env, pose.at);
     const gapM = req.joins ? JOINT_GAP_M : PROP_GAP_M;
     if (!isSiteClear(ctx, box, req.zone ?? 'ground', levelY, gapM, req.flush)) continue;
+    if (crowdsFixture(ctx.clearance, req.asset, [box.position[0], box.position[2]])) continue;
     pushProp(
       ctx,
       {

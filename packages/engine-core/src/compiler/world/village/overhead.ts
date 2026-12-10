@@ -142,7 +142,7 @@ const EAVE_LAMPS: Readonly<Record<YardKit, number>> = {
   farm: 1,
   none: 0,
 };
-const LAMP_REACH_M = 0.4;
+const EAVE_LAMP_OFFSET_M = 0.4;
 const LAMP_SPACING_M = 1.8;
 
 /** Hangs lanterns from the front wall; returns whether the door is lit without a lamp post. */
@@ -165,7 +165,7 @@ export const hangEaveLamps = (ctx: DressingCtx, yard: BuildingYard): boolean => 
         levelY: p.padElevation,
       },
       {
-        at: yardPoint(yard, m[0], m[1] + LAMP_REACH_M),
+        at: yardPoint(yard, m[0], m[1] + EAVE_LAMP_OFFSET_M),
         facingDeg: p.facingDeg,
       },
     );
