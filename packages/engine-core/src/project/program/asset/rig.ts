@@ -27,6 +27,7 @@ import {
   qualifiedFromName,
   readBraced,
   readProperty,
+  readSingleEntry,
   readUniqueFrame,
   valueName,
   type AssetReader,
@@ -71,34 +72,46 @@ const readJointChannels = (
   return Object.freeze(channels);
 };
 
-const readRangeExpr = (reader: AssetReader): readonly [ProgramExpr, ProgramExpr] => {
+const JOINT_LIMIT_AXES = ['pitch', 'yaw', 'roll'] as const;
+type JointLimitAxis = (typeof JOINT_LIMIT_AXES)[number];
+type JointLimitRanges = Record<JointLimitAxis, AssetJointLimitsDecl[JointLimitAxis]>;
+
+const readLimitRange = (reader: AssetReader): readonly [ProgramExpr, ProgramExpr] => {
+  reader.expect('=', 'Expected = in joint limit.');
   const min = reader.expression();
   reader.expect('..', 'Expected .. in limits range.');
   const max = reader.expression();
+  reader.finish();
   return Object.freeze([min, max] as const);
+};
+
+const readJointLimit = (reader: AssetReader, ranges: JointLimitRanges): void => {
+  const axis = reader.id('Expected pitch, yaw, or roll in joint limits.');
+  if (!isOneOf(JOINT_LIMIT_AXES, axis.value)) {
+    readLimitRange(reader);
+    reader.fail('asset.invalid-property', `Unknown joint limit axis "${axis.value}".`, axis);
+    return;
+  }
+  ranges[axis.value] = readSingleEntry(
+    reader,
+    ranges[axis.value],
+    'asset.duplicate-limit-axis',
+    `Joint limit axis "${axis.value}" may be declared only once per limits block.`,
+    () => readLimitRange(reader),
+    axis,
+  );
 };
 
 const readJointLimits = (reader: AssetReader): AssetJointLimitsDecl => {
   const start = reader.expectWord('limits', 'Expected limits.');
-  let pitch: readonly [ProgramExpr, ProgramExpr] | null = null;
-  let yaw: readonly [ProgramExpr, ProgramExpr] | null = null;
-  let roll: readonly [ProgramExpr, ProgramExpr] | null = null;
+  const ranges: JointLimitRanges = { pitch: null, yaw: null, roll: null };
   const close = readBraced(
     reader,
     'Expected { to begin joint limits.',
     'Expected } to close joint limits.',
-    () => {
-      const axis = reader.id('Expected pitch, yaw, or roll in joint limits.');
-      reader.expect('=', 'Expected = in joint limit.');
-      const range = readRangeExpr(reader);
-      reader.finish();
-      if (axis.value === 'pitch') pitch = range;
-      else if (axis.value === 'yaw') yaw = range;
-      else if (axis.value === 'roll') roll = range;
-      else reader.fail('asset.invalid-property', `Unknown joint limit axis "${axis.value}".`, axis);
-    },
+    () => readJointLimit(reader, ranges),
   );
-  return Object.freeze({ kind: 'limits', pitch, yaw, roll, span: join(start.span, close.span) });
+  return Object.freeze({ kind: 'limits', ...ranges, span: join(start.span, close.span) });
 };
 
 const readJoint = (reader: AssetReader): AssetJointDecl => {
@@ -113,8 +126,15 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
     'Expected } to close a rig joint.',
     () => {
       if (reader.checkWord('frame')) frame = readUniqueFrame(reader, frame);
-      else if (reader.checkWord('limits')) limits = readJointLimits(reader);
-      else if (reader.assignment()) values.push(readProperty(reader));
+      else if (reader.checkWord('limits')) {
+        limits = readSingleEntry(
+          reader,
+          limits,
+          'asset.duplicate-joint-limits',
+          'A joint may contain only one limits block.',
+          () => readJointLimits(reader),
+        );
+      } else if (reader.assignment()) values.push(readProperty(reader));
       else reader.scopeError('rig contract joint');
     },
   );

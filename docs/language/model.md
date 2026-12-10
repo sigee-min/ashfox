@@ -231,7 +231,9 @@ export skeleton CreatureSkeleton implements CreatureRig {
 
 Each joint declares `position`, `rotation`, and/or `scale` channels (for example
 `channels = (position, rotation);`), plus optional `limits`, `chain`, `ik_limb`,
-and `anchor` blocks. A motion can only use channels allowed by its joint. `parent` and
+and `anchor` blocks. A joint may contain at most one `limits` block, and each
+`pitch`, `yaw`, or `roll` range may appear once in that block.
+A motion can only use channels allowed by its joint. `parent` and
 `mirror` name joints (omit `mirror` or set `mirror = none;` when absent; identity `handedness = right` and `frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }` may be omitted). Frames
 use signed orthogonal axes, and each skeleton bind supplies its rest `parent_origin`
 and any non-identity frame explicitly.

@@ -6,6 +6,8 @@ with identical fields but different declaration identities are not interchangeab
 You can import shared rigs and skeletons directly from `"std/model/rig/..."` (`ashfox library std list model/rig`),
 or start from the [complete model](model.md#complete-source) for rig contracts (`joint`, `channels`, `limits`, `chain`, `ik_limb`, `anchor`), skeleton `parent_origin` binds, and surfaces.
 
+A component may contain at most one `geometry` block. Put all its geometry statements inside that block.
+
 ## Parameters
 
 Declare parameters either inside a component body (`param name: type;` or `param name: type = default;`) or in its parenthesized header (`component Name(param height_scale: number = 1.0, ...) { ... }`). `number` is accepted as an alias for `ratio` and scales dimensional `unit` values and vectors cleanly. Every `use` supplies required (default-free) parameters and required ports via `use alias.Name(p = val) as inst { ... };` or property assignments inside `{ ... }`; omitted parameters with defaults use their declared fallback. Unknown parameter names fail closed with `Did you mean` hints, as do missing required parameters, duplicates, and type mismatches. Use a [closed value type](values.md#closed-value-types), not a stringly typed record.

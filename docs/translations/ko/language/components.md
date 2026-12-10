@@ -2,6 +2,8 @@
 
 component는 명시적 매개변수·타입 포트와 함께 모델 형상을 묶습니다. 조립에서 `use`로 인스턴스화합니다. 계약은 명목적이므로 필드가 같아도 선언 식별자가 다르면 교환할 수 없습니다. `"std/model/rig/..."`(`ashfox library std list model/rig`)에서 표준 리그와 스켈레톤을 바로 가져오거나, [완전한 모델](model.md#complete-source)에서 `rig contract`(`joint`, `channels`, `limits`, `chain`, `ik_limb`, `anchor`), `skeleton`의 `parent_origin` 바인딩, `surface`를 참고하세요.
 
+컴포넌트에는 `geometry` 블록을 하나만 선언할 수 있습니다. 모든 형상 구문을 그 블록 안에 작성하세요.
+
 ## 매개변수
 
 component 본문(`param name: type;` 또는 `param name: type = default;`)이나 괄호 헤더(`component Name(param height_scale: number = 1.0, ...) { ... }`)에 매개변수를 선언합니다. `number`는 `ratio`의 별칭으로 허용되며 `unit` 스칼라 및 벡터의 배율 연산에 사용할 수 있습니다. `use alias.Name(p = val) as inst { ... };` 또는 `{ ... }` 블록 안의 대입문으로 required 포트와 매개변수를 전달하며, 기본값이 있는 매개변수를 생략하면 선언된 기본값을 사용합니다. 알 수 없는 매개변수 이름(`Did you mean` 제안 포함)·누락된 필수 매개변수·중복·타입 불일치는 컴파일 오류로 차단됩니다. 문자열 기반 레코드 대신 [닫힌 값 타입](values.md#closed-value-types)을 쓰세요.
