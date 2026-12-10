@@ -102,9 +102,6 @@ Distant alpine cliffs use shaded rock strata, and the Three.js atmosphere blends
 ```ashfox
 ashfox 1
 world greenvale {
-  import "../structures/nature/natural_boulder.ashfox" as natural_boulder;
-  import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
-
   terrain {
     size = 256u;
     chunk_size = 64u;
@@ -113,7 +110,7 @@ world greenvale {
     ocean_floor = -18;
     seed = 7;
     erosion { hydraulic = 0.5; thermal = 0.35; }
-    hydrology { rivers = 3; lakes = true; }
+    hydrology { rivers = 0; lakes = true; }
   }
   region valley {
     landform = alpine_valley;
@@ -136,20 +133,6 @@ world greenvale {
     width = 5;
     max_slope = 0.28;
     surface = cobble;
-  }
-  bridge valley_arch {
-    on = king_road;
-    at = (14.6, 5.3);
-    span = 14;
-    width = 5;
-    style = arch;
-  }
-  scatter boulders {
-    asset = granite_boulder;
-    biome = [temperate_forest, temperate_grass];
-    density = 0.08;
-    min_spacing = 8;
-    avoid = [settlements, roads, water, cliffs];
   }
 }
 ```
