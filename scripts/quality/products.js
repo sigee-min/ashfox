@@ -402,17 +402,8 @@ const main = async () => {
   const engine = require('@ashfox/engine-core');
   await engine.waitForMeshoptEncoder();
   const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
-  // Pass 2 never reads pass 1 (it compiles without the disk cache), so both passes run at
-  // once and the comparison waits for both.
-  const pass2 = options.determinism
-    ? timed('pass 2 (no cache)', () =>
-        collectAllDomains(build, engine, {
-          subset: !options.fullDeterminism,
-          noCache: true,
-        }),
-      )
-    : null;
-  pass2?.catch(() => {});
+  // The passes run one after the other: each owns the runner's full compile pool, and pass 2
+  // starts only after pass 1 and the glTF gate succeed, so a failure leaves no pass in flight.
   const pass1 = await timed('pass 1', () =>
     collectAllDomains(build, engine, { noCache: forceNoCache }),
   );
@@ -423,9 +414,11 @@ const main = async () => {
     process.exitCode = 1;
     return;
   }
-  if (pass2 && !runDeterminism(pass1, await pass2, options.fullDeterminism)) {
-    process.exitCode = 1;
-  }
+  if (!options.determinism) return;
+  const pass2 = await timed('pass 2 (no cache)', () =>
+    collectAllDomains(build, engine, { subset: !options.fullDeterminism, noCache: true }),
+  );
+  if (!runDeterminism(pass1, pass2, options.fullDeterminism)) process.exitCode = 1;
 };
 
 if (require.main === module) {
