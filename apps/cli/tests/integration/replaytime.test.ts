@@ -21,7 +21,7 @@ import { renderBuildGif } from '../../../../packages/render-core/src/capture/ren
 import { planReplayFrames } from '../../../../packages/render-core/src/capture/replayTiming';
 import { capture, load } from '../../../../packages/render-core/src/observation/browser';
 import { DEFAULT_VIEW } from '../../../../packages/render-core/src/observation/contract';
-import { renderModelFrames } from '../../../../packages/render-core/src/observation/modelRender';
+import { paintModelFrames } from '../../../../packages/render-core/src/observation/modelRender';
 import { loadModelGlbScene } from '../../../../packages/render-core/src/glbModel';
 
 // Previews and captures play clips and flipbooks on the engine's time base (#R3-17..19).
@@ -110,7 +110,7 @@ const runReplayWiring = async () => {
     camera: new THREE.PerspectiveCamera(),
     renderCanvas: {},
     renderer: { render: () => poses.push(posedNode.getWorldPosition(worldPos).y) },
-  } as unknown as Parameters<typeof renderModelFrames>[1];
+  } as unknown as Parameters<typeof paintModelFrames>[1];
   const context = new Proxy(
     {
       getImageData: (_x: number, _y: number, w: number, h: number) => ({
@@ -119,20 +119,19 @@ const runReplayWiring = async () => {
     },
     { get: (target, key) => (key in target ? target[key as 'getImageData'] : () => {}) },
   );
-  const output = { canvas: {}, context } as unknown as Parameters<typeof renderModelFrames>[2];
+  const drawingContext = context as unknown as Parameters<typeof paintModelFrames>[2];
   const view = { ...DEFAULT_VIEW, width: 4, height: 4, wireframe: true, clip: 'die', duration: 2 };
   const plan = planReplayFrames(2, view.fps);
   const clip = document.animations.die!;
-  const gif = renderModelFrames(
+  const recorder = new GifFrameRecorder({ width: view.width, height: view.height });
+  paintModelFrames(
     modelHandle,
     surface,
-    output,
+    drawingContext,
     view,
-    true,
     clip,
-    plan,
-    new THREE.Vector3(),
-    5,
+    { target: new THREE.Vector3(), distance: 5 },
+    { plan, onFrame: (delayMs) => recorder.addFrame(drawingContext, delayMs) },
   );
   modelHandle.dispose();
   assert.equal(poses.length, plan.frames);
@@ -144,8 +143,11 @@ const runReplayWiring = async () => {
     Math.abs(poses.at(-1)! - 10) < 1e-3,
     'a hold clip stays on its last frame instead of looping',
   );
-  const bytes = Buffer.from(gif.data, 'base64');
-  assert.deepEqual(gifDelays(bytes), plan.delaysMs, 'model replay GIF delays come from the plan');
+  assert.deepEqual(
+    gifDelays(recorder.finish()),
+    plan.delaysMs,
+    'model replay GIF delays come from the plan',
+  );
 };
 void runReplayWiring();
 
