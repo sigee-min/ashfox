@@ -254,6 +254,8 @@ export const buildLeaseBundle = async (tempDir) => {
           applyStudioEnvironment,
           resetStudioEnvironmentCache,
         } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
+        export { readWorldManifest } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/spec/worldManifest.ts'))};
+        export { WORLD_WIRE_FIXTURE } from ${JSON.stringify(path.join(repoRoot, 'packages/engine-core/tests/project/worldwirefix.ts'))};
         import ${JSON.stringify(path.join(repoRoot, 'scripts/landing/viewer.js'))};
       `,
       resolveDir: repoRoot,

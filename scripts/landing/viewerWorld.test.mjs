@@ -33,6 +33,8 @@ try {
     MeshoptDecoder,
     sharedTexturePlugin,
     loadWorldFromManifestUrl,
+    readWorldManifest,
+    WORLD_WIRE_FIXTURE,
     MAX_CACHE_BYTES,
     clearGlbCache,
     fetchGlbBuffer,
@@ -52,6 +54,8 @@ try {
     export { MAX_CACHE_BYTES, clearGlbCache, fetchGlbBuffer, getGlbCacheStats } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/glbCache.ts'))};
     export { createLodController } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/lodController.ts'))};
     export { loadWorldFromManifestUrl } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldLoader.ts'))};
+    export { readWorldManifest } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/spec/worldManifest.ts'))};
+    export { WORLD_WIRE_FIXTURE } from ${JSON.stringify(path.join(repoRoot, 'packages/engine-core/tests/project/worldwirefix.ts'))};
     export { createAshfoxWorldPost as createWorldPost } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/v185/worldPost.ts'))};
     export { createAshfoxWorldAtmosphere as createWorldAtmosphere } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/v185/worldAtmo.ts'))};
   `,
@@ -64,17 +68,23 @@ try {
     seenFetch.push(String(url));
     if (String(url).includes('a.world.json')) {
       return new Response(
-        JSON.stringify({
-          id: 'a',
-          size: 64,
-          chunkSize: 64,
-          horizonFile: 'world_horizon.glb',
-          chunks: [{ cx: 0, cz: 0 }],
-        }),
+        JSON.stringify(
+          readWorldManifest({
+            ...WORLD_WIRE_FIXTURE,
+            id: 'a',
+            size: 64,
+            chunkSize: 64,
+            chunksPerAxis: 1,
+            horizonFile: 'world_horizon.glb',
+            chunks: [{ cx: 0, cz: 0 }],
+          }),
+        ),
         { status: 200 },
       );
     }
-    return new Response(new Uint8Array(0), { status: 200 });
+    return new Response(new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2), {
+      status: 200,
+    });
   };
   let bundleRes;
   try {
@@ -153,18 +163,24 @@ try {
     globalThis.fetch = async (url) => {
       if (String(url).includes('stream.world.json')) {
         return new Response(
-          JSON.stringify({
-            id: 'stream',
-            size: 192,
-            chunkSize: 64,
-            horizonFile: 'world_horizon.glb',
-            canopyFile: 'world_canopy.glb',
-            chunks: manifestChunks,
-          }),
+          JSON.stringify(
+            readWorldManifest({
+              ...WORLD_WIRE_FIXTURE,
+              id: 'stream',
+              size: 192,
+              chunkSize: 64,
+              chunksPerAxis: 3,
+              horizonFile: 'world_horizon.glb',
+              canopyFile: 'world_canopy.glb',
+              chunks: manifestChunks,
+            }),
+          ),
           { status: 200 },
         );
       }
-      return new Response(new Uint8Array(0), { status: 200 });
+      return new Response(new Uint8Array(WORLD_WIRE_FIXTURE.heightBin.samplesPerAxis ** 2 * 2), {
+        status: 200,
+      });
     };
     const cam = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
     cam.position.set(-64, 10, -64);
@@ -405,14 +421,18 @@ try {
   {
     const prevFetch = globalThis.fetch;
     globalThis.fetch = async (url) => {
-      assert.ok(String(url).endsWith('pillar1.world.json'));
-      const manifest = {
-        id: 'pillar1',
-        size: 128,
-        chunkSize: 64,
-        chunks: [{ cx: 0, cz: 0, file: 'c_0_0.glb' }],
-      };
-      return new Response(JSON.stringify(manifest), { status: 200 });
+      if (String(url).endsWith('pillar1.world.json')) {
+        const manifest = readWorldManifest({
+          ...WORLD_WIRE_FIXTURE,
+          id: 'pillar1',
+          size: 128,
+          chunkSize: 64,
+          chunksPerAxis: 2,
+          chunks: [{ cx: 0, cz: 0, file: 'c_0_0.glb' }],
+        });
+        return new Response(JSON.stringify(manifest), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
     };
     try {
       const atlas = new THREE.DataTexture(
