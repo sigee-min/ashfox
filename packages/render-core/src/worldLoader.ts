@@ -223,21 +223,17 @@ const commitPartsWithBudget = async (
   let idx = 0;
   while (idx < parts.length) {
     if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => {
-        const t0 = performance.now();
-        let committed = 0;
-        while (
-          idx < parts.length &&
-          committed < MAX_CHUNKS_PER_FRAME &&
-          (committed === 0 || performance.now() - t0 < FRAME_COMMIT_BUDGET_MS)
-        ) {
-          commitItem(parts[idx++]!);
-          committed += 1;
-        }
-        resolve();
-      }),
-    );
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const t0 = performance.now();
+    let committed = 0;
+    while (
+      idx < parts.length &&
+      committed < MAX_CHUNKS_PER_FRAME &&
+      (committed === 0 || performance.now() - t0 < FRAME_COMMIT_BUDGET_MS)
+    ) {
+      commitItem(parts[idx++]!);
+      committed += 1;
+    }
   }
 };
 
