@@ -30,6 +30,7 @@ import {
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
 import { deepFreeze } from '../../immutable';
+import { ownedCopy, publishReadonly } from '../../readonlyBuffer';
 import type { TextureAsset, TexturePbrMapRaster } from '../../model/texture';
 import type { AssetBuildIdentity } from '../../project/asset';
 import type { ModelDamageStateMeta } from '../../model/hitzone';
@@ -74,7 +75,7 @@ interface CompiledModelAuthority {
 const compiledModelAuthorities = new WeakMap<ModelCompileProduct, CompiledModelAuthority>();
 
 const copyPbrRaster = (raster: TexturePbrMapRaster): TexturePbrMapRaster =>
-  Object.freeze({ ...raster, rgba: new Uint8Array(raster.rgba) });
+  Object.freeze({ ...raster, rgba: publishReadonly(ownedCopy(raster.rgba)) });
 
 const copyTextureRasterBytes = (texture: TextureAsset): TextureAsset => {
   const pbr = texture.pbr;
@@ -90,8 +91,8 @@ const copyTextureRasterBytes = (texture: TextureAsset): TextureAsset => {
   });
 };
 
-// Typed arrays cannot be frozen. Isolate just those mutable buffers, retaining
-// the compiler's sealed geometry, texture recipes, motions and provenance.
+// Published typed arrays retain native backing storage. Isolate the raster bytes,
+// retaining the compiler's sealed geometry, texture recipes, motions and provenance.
 const copyModelRasterBytes = (model: CompiledModel): CompiledModel => {
   const entries = Object.entries(model.textures);
   const textures = entries.map(([key, texture]) => [key, copyTextureRasterBytes(texture)] as const);

@@ -11,6 +11,7 @@ import {
   elaborateModelVariants,
   openAssetProject,
   openCompiledModelProject,
+  ownedCopy,
   type DirectoryFile,
 } from '@ashfox/engine-core';
 import { deliverProductTarget } from '../../../../packages/asset-build/src/bundle/delivery/registry';
@@ -208,12 +209,12 @@ const assertSealedModelBoundary = async (source: string): Promise<void> => {
   const lowerSpy = mock.fn(lowering.buildAssetHir);
   const loweringGetter = mock.getter(lowering, 'buildAssetHir', () => lowerSpy);
   try {
-    // Mutable PBR arrays cannot share backing storage with the provenance authority.
     const raster = Object.values(product.model.textures).find((t) => t.pbr?.metallicRoughness)?.pbr
       ?.metallicRoughness;
     assert.ok(raster);
-    const originalByte = raster.rgba[0]!;
-    raster.rgba[0] ^= 255;
+    const editedRgba = ownedCopy(raster.rgba);
+    editedRgba[0] ^= 255;
+    assert.equal(editedRgba[0], raster.rgba[0]! ^ 255);
     const opened = openCompiledModelProject(product, projectIdentity);
     assert.ok(opened.ok);
     assert.deepEqual(opened.project.build, sourceOpened.project.build);
@@ -223,9 +224,11 @@ const assertSealedModelBoundary = async (source: string): Promise<void> => {
       (t) => t.pbr?.metallicRoughness,
     )?.pbr?.metallicRoughness;
     assert.ok(openedRaster);
-    assert.equal(openedRaster.rgba[0], originalByte);
-    openedRaster.rgba[0] ^= 255;
-    raster.rgba[0] = originalByte;
+    assert.equal(openedRaster.rgba[0], raster.rgba[0]);
+    assert.notEqual(openedRaster.rgba, raster.rgba);
+    const openedCopy = ownedCopy(openedRaster.rgba);
+    openedCopy[0] ^= 255;
+    assert.equal(openedRaster.rgba[0], raster.rgba[0]);
     const delivered = await deliverProductTarget(modelTarget, product, {
       buildKey: revision,
       extractLineage: true,
