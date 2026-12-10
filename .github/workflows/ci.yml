@@ -283,16 +283,20 @@ jobs:
         shard: ${{ fromJSON(needs.prepare.outputs.product_shards) }}
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-workspace
+      - id: workspace
+        uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Restore showcase product oracle build
         uses: actions/cache/restore@v6.1.0
         with:
           path: showcase/.ashfox-cache
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
+          # The disk-cache compiler fingerprint includes process.version, so the key carries the exact
+          # resolved Node; a major-only key restored entries that all miss on a newer runner Node.
+          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
           restore-keys: |
-            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-
+            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-
+            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
       - name: Validate GLB shard ${{ matrix.shard }}
         run: node scripts/quality/products.js --glb-shard ${{ matrix.shard }}
 
@@ -303,7 +307,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-workspace
+      - id: workspace
+        uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Restore showcase product oracle build
@@ -311,9 +316,12 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: showcase/.ashfox-cache
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
+          # The disk-cache compiler fingerprint includes process.version, so the key carries the exact
+          # resolved Node; a major-only key restored entries that all miss on a newer runner Node.
+          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
           restore-keys: |
-            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-
+            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-
+            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
       - name: Test product oracle and check determinism
         run: node scripts/quality/products.test.js && node scripts/quality/products.js --determinism-only
       - name: Save showcase product oracle build
@@ -330,7 +338,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-workspace
+      - id: workspace
+        uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: actions/download-artifact@v8.0.1
@@ -341,9 +350,12 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: showcase/.ashfox-cache
-          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
+          # The disk-cache compiler fingerprint includes process.version, so the key carries the exact
+          # resolved Node; a major-only key restored entries that all miss on a newer runner Node.
+          key: ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
           restore-keys: |
-            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-
+            ${{ runner.os }}-node-${{ steps.workspace.outputs.node-version }}-oracle-
+            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
       - name: Restore landing build outputs
         id: landing-cache
         uses: actions/cache/restore@v6.1.0
