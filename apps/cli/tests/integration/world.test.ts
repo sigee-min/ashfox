@@ -6,8 +6,8 @@ import { runCli, runJson } from './support/clispawn';
 import { isPngBytes, writeGreenvaleWorkspace } from './support/greenvale';
 
 // World CLI docs, check, the top_wide render and invalid previews. Split by case: the
-// default top render (worldtop) and each perspective view render in their own files
-// (worldrender, worldrear, worldtrans, worldviews, worldback), builds in worldbuild.test.ts.
+// default top render (worldtop) and paired/single view renders in their own files
+// (worldrender, worldtrans, worldviews), builds in worldbuild.test.ts.
 const runTests = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-world-cli-'));
   try {

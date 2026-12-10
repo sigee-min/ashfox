@@ -1,4 +1,7 @@
-import { checkGreenvaleRender } from './support/greenvale';
+import { checkGreenvaleRenderPair } from './support/greenvale';
 
-// World CLI `front_view` render; split from world.test.ts by view, one render per file.
-checkGreenvaleRender('front_view', 160, 100);
+// World CLI `front_view` vs `back_view` paired render; verifies distinct frames within 120s.
+checkGreenvaleRenderPair('front_view', 'back_view', 160, 100).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
