@@ -244,8 +244,8 @@ const bindInspectorEvents = (els, state, lang, copy, setTab) => {
       source.text,
       copy.copied || 'Copied',
       copy.copy || 'Copy',
+      () => state.source === source,
     );
-    if (state.source.status !== 'ready') els.copySourceBtn.textContent = copy.copy || 'Copy';
   });
   els.retrySourceBtn?.addEventListener('click', () => {
     if (state.source.status !== 'error' || !state.activeEntry) return;

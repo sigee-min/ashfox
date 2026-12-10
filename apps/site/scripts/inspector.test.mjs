@@ -25,14 +25,23 @@ const element = () => {
   };
 };
 
-const withInspector = async (locale, exercise) => {
+const withInspector = async (locale, exercise, { deferClipboard = false } = {}) => {
   const copy = siteMessages(locale);
   const requests = [];
   const writes = [];
+  const pendingWrites = [];
+  const flashTimers = [];
   const globals = {
     fetch: (href) => new Promise((resolve, reject) => requests.push({ href, resolve, reject })),
-    navigator: { clipboard: { writeText: async (text) => writes.push(text) } },
-    window: { clearTimeout() {}, setTimeout: () => 1 },
+    navigator: {
+      clipboard: {
+        writeText: async (text) => {
+          writes.push(text);
+          if (deferClipboard) await new Promise((resolve) => pendingWrites.push(resolve));
+        },
+      },
+    },
+    window: { clearTimeout() {}, setTimeout: (fn) => flashTimers.push(fn) },
   };
   const descriptors = Object.keys(globals).map((key) => [
     key,
@@ -58,7 +67,18 @@ const withInspector = async (locale, exercise) => {
       querySelectorAll: () => [],
     };
     const inspector = initInspector(root, { lang: locale.code, copy });
-    await exercise({ inspector, copy, code, button, raw, retry, requests, writes });
+    await exercise({
+      inspector,
+      copy,
+      code,
+      button,
+      raw,
+      retry,
+      requests,
+      writes,
+      pendingWrites,
+      flashTimers,
+    });
   } finally {
     for (const [key, descriptor] of descriptors) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);
@@ -170,6 +190,41 @@ const exerciseStale = async (fixture) => {
   assert.deepEqual(writes, ['', '', 'second source\n']);
 };
 
+const exerciseDeferredClipboard = async (fixture) => {
+  const { inspector, copy, button, requests, writes, pendingWrites, flashTimers } = fixture;
+  const first = entry('fox');
+  const second = entry('wolf');
+  const prime = inspector.render(second);
+  requests[0].resolve(new Response('second source'));
+  await prime;
+  const initial = inspector.render(first);
+  requests[1].resolve(new Response('first source'));
+  await initial;
+
+  const pending = button.click();
+  await inspector.render(second);
+  assert.equal(requests.length, 2, 'the second source is already cached');
+  assert.equal(button.disabled, false);
+  pendingWrites[0]();
+  await pending;
+  assert.equal(button.textContent, copy.copy, 'a stale copy must not flash on the ready asset');
+  assert.equal(flashTimers.length, 0, 'a stale copy must not schedule a success flash');
+
+  await inspector.render(first);
+  const older = button.click();
+  await inspector.render(second);
+  const newer = button.click();
+  pendingWrites[2]();
+  await newer;
+  assert.equal(button.textContent, copy.copied);
+  assert.equal(flashTimers.length, 1);
+  pendingWrites[1]();
+  await older;
+  assert.equal(button.textContent, copy.copied, 'a stale copy must preserve newer feedback');
+  assert.equal(flashTimers.length, 1, 'a stale copy must not restart the newer flash');
+  assert.deepEqual(writes, ['first source', 'first source', 'second source']);
+};
+
 for (const locale of localeRegistry.locales) {
   const html = renderAssetsPage({
     assets: {
@@ -186,5 +241,6 @@ for (const locale of localeRegistry.locales) {
   assert.match(html, /<button[^>]*data-source-retry hidden>/u);
   await withInspector(locale, exerciseFailure);
   await withInspector(locale, exerciseStale);
+  await withInspector(locale, exerciseDeferredClipboard, { deferClipboard: true });
 }
 console.log('inspector source tests passed');
