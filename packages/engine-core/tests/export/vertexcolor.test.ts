@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
@@ -194,7 +195,7 @@ const loneGrid: StructureGrid = {
   seed: 1,
   size: [gw, gh, gd],
   states: ['minecraft:air', 'minecraft:stone', 'minecraft:lantern'],
-  voxels,
+  voxels: publishReadonly(voxels),
   customTags: new Array(cells).fill(null),
   customPlacements: [],
   floors: [],

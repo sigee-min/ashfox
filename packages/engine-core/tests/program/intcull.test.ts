@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +40,7 @@ const makeRoomGrid = (
     density: 1,
     seed: 1,
     states,
-    voxels,
+    voxels: publishReadonly(voxels),
     customTags: new Array(w * h * d).fill(null),
     customPlacements: [],
     rooms: [],
@@ -399,7 +400,7 @@ const testShowcaseInteriorReductionBand = (): void => {
   const unculledBatches = new BatchStore();
   const emptyGrid = {
     ...tavern.structure.grid,
-    voxels: new Int32Array(tavern.structure.grid.voxels.length),
+    voxels: publishReadonly(new Int32Array(tavern.structure.grid.voxels.length)),
   };
   emitInteriorBakedMeshes(
     emptyGrid,

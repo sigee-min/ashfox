@@ -53,11 +53,13 @@ const unitsOf = (src: string, file = FILE): Map<string, StructureSourceUnit> =>
 const compile = (src: string): StructureProduct =>
   compileStructureUnits(FILE, unitsOf(src), {}, relPosix);
 
-const voxelDigest = (p: StructureProduct): string =>
-  createHash('sha256')
+const voxelDigest = (p: StructureProduct): string => {
+  assert.ok(p.grid.voxels instanceof Int32Array);
+  return createHash('sha256')
     .update(Buffer.from(p.grid.voxels.buffer))
     .update(p.grid.states.join('|'))
     .digest('hex');
+};
 
 const stateAt = (p: StructureProduct, x: number, y: number, z: number): string => {
   const [w, , d] = p.grid.size;

@@ -1,4 +1,9 @@
-import type { WorldProduct } from '@ashfox/engine-core';
+import {
+  publishReadonly,
+  readonlyCache,
+  type ReadonlyInt32Array,
+  type WorldProduct,
+} from '@ashfox/engine-core';
 import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
 
 interface BufferSliceSpec {
@@ -54,7 +59,7 @@ type WorldScalarMeta = Omit<WorldProduct, 'heightfield' | 'structures' | 'landUs
   readonly structures?: Readonly<Record<string, SerializedStructureRef>>;
 };
 
-type WorldTypedSlice = Float32Array | Uint8Array | Int32Array;
+type WorldTypedSlice = Float32Array | Uint8Array | ReadonlyInt32Array;
 type AllocateSlice = (array: WorldTypedSlice) => BufferSliceSpec;
 
 const serializeStructures = (
@@ -88,7 +93,7 @@ const restoreStructures = (
       const { offset, length } = ref.grid.voxels;
       out[key] = {
         ...ref,
-        grid: { ...ref.grid, voxels: new Int32Array(buffer, offset, length) },
+        grid: { ...ref.grid, voxels: publishReadonly(new Int32Array(buffer, offset, length)) },
       };
     } else {
       const { grid: _unused, ...rest } = ref;
@@ -99,8 +104,9 @@ const restoreStructures = (
 };
 
 const utf8Decoder = new TextDecoder();
-let cachedWorldKey = '';
-let cachedWorldProduct: WorldProduct | null = null;
+const cachedWorld = readonlyCache(new Map<string, WorldProduct>(), (product) =>
+  Object.values(product.structures ?? {}).flatMap((ref) => (ref.grid ? [ref.grid.voxels] : [])),
+);
 
 const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8Array => {
   const hf = product.heightfield;
@@ -165,7 +171,9 @@ const createSliceAllocator = () => {
     alignedEnd: () => align4(cursor),
     copyInto: (dst: Uint8Array) => {
       for (const { offset, source } of slices) {
-        dst.set(new Uint8Array(source.buffer, source.byteOffset, source.byteLength), offset);
+        if (source instanceof Float32Array || source instanceof Uint8Array)
+          dst.set(new Uint8Array(source.buffer, source.byteOffset, source.byteLength), offset);
+        else new Int32Array(dst.buffer, dst.byteOffset + offset, source.length).set(source);
       }
     },
   };
@@ -222,7 +230,8 @@ export const unpackWorldFromBuffer = (
   buffer: SharedArrayBuffer | ArrayBuffer,
   layout: WorldSharedLayout,
 ): WorldProduct => {
-  if (cachedWorldProduct && cachedWorldKey === worldKey) return cachedWorldProduct;
+  const cached = cachedWorld.get(worldKey);
+  if (cached) return cached;
   const metaJson = utf8Decoder.decode(new Uint8Array(buffer, layout.metaOffset, layout.metaLength));
   const meta = JSON.parse(metaJson) as WorldScalarMeta;
   const { structures: rawStructures, ...restMeta } = meta;
@@ -248,7 +257,7 @@ export const unpackWorldFromBuffer = (
       skylight: viewFloat32(buffer, layout.skylight),
     },
   };
-  cachedWorldKey = worldKey;
-  cachedWorldProduct = product;
+  cachedWorld.clear();
+  cachedWorld.set(worldKey, product);
   return product;
 };

@@ -1,4 +1,5 @@
 import { clamp01, clampByte } from '@ashfox/internal-contracts';
+import { publishReadonly } from '../readonlyBuffer';
 import type { TexturePbrMapRaster } from '../model/texture';
 
 export type NormalGrainKind =
@@ -207,5 +208,5 @@ export const synthesizeNormalMapRgba = (
   for (const region of regions) {
     if (applyRegionNormals(heights, width, height, region, rgba)) hasRelief = true;
   }
-  return hasRelief ? { width, height, rgba } : undefined;
+  return hasRelief ? { width, height, rgba: publishReadonly(rgba) } : undefined;
 };

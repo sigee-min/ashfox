@@ -318,7 +318,7 @@ const isFrozenTextureRaster = (raster: TextureRaster): boolean =>
 export const createCanonicalTextureRaster = (
   width: number,
   height: number,
-  rgba: Uint8Array,
+  rgba: ArrayLike<number>,
 ): CanonicalTextureRaster =>
   Object.freeze({ width, height, rgba: sealCanonicalRgba(new Uint8Array(rgba)) });
 

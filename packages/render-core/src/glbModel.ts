@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   compileModelGlbBytes,
+  publishReadonly,
   type CompileModelGlbOptions,
   type ProjectDocument,
   type TextureAsset,
@@ -116,7 +117,7 @@ const reviveRaster = (raster: TexturePbrMapRaster | undefined): TexturePbrMapRas
   if (!raster || raster.rgba instanceof Uint8Array) return raster;
   return {
     ...raster,
-    rgba: reviveTransportBytes(raster.rgba, raster.width * raster.height * 4),
+    rgba: publishReadonly(reviveTransportBytes(raster.rgba, raster.width * raster.height * 4)),
   };
 };
 

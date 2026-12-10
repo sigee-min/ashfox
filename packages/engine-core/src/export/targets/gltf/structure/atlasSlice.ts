@@ -3,6 +3,11 @@ import {
   createMeshBatchBuffers,
 } from '../../../../compiler/structure/mesh/atlasDemote';
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
+import {
+  publishReadonly,
+  readonlyCache,
+  type ReadonlyUint8Array,
+} from '../../../../readonlyBuffer';
 import { deepFreeze } from '../../../../immutable';
 import type { TextureAsset } from '../../../../model/texture';
 import {
@@ -32,9 +37,9 @@ export interface SourceRgbaSlice {
   readonly width: number;
   readonly height: number;
   readonly pomDepthM: number;
-  readonly base: Uint8Array;
-  readonly mr?: Uint8Array;
-  readonly normal?: Uint8Array;
+  readonly base: ReadonlyUint8Array;
+  readonly mr?: ReadonlyUint8Array;
+  readonly normal?: ReadonlyUint8Array;
   readonly roughness: number;
   readonly metallic: number;
 }
@@ -51,11 +56,11 @@ export interface LayerDrawSource {
   readonly prop?: BakedStaticPropPrimitive;
 }
 
-const decodeBaseSlice = (tex: TextureAsset): Uint8Array | undefined => {
+const decodeBaseSlice = (tex: TextureAsset): ReadonlyUint8Array | undefined => {
   if (tex.pbr?.baseColor) return tex.pbr.baseColor.rgba;
   if (!tex.raster) return undefined;
   const canonical = rasterizeTextureSpec(tex.width, tex.height, tex.raster);
-  return canonicalRgbaBackingBuffer(canonical.rgba) ?? canonical.rgba.copy();
+  return publishReadonly(canonicalRgbaBackingBuffer(canonical.rgba) ?? canonical.rgba.copy());
 };
 
 const extractSlice = (tex: TextureAsset): SourceRgbaSlice | undefined => {
@@ -154,8 +159,13 @@ const resolveCachedSlice = (
   tex: TextureAsset | undefined,
 ): SourceRgbaSlice | undefined => {
   if (!tex) return undefined;
-  if (!sliceCache.has(tex.id)) sliceCache.set(tex.id, extractSlice(tex));
-  return sliceCache.get(tex.id);
+  const boundary = readonlyCache(sliceCache, (slice) =>
+    slice ? [slice.base, slice.mr, slice.normal].filter((view) => view !== undefined) : [],
+  );
+  if (sliceCache.has(tex.id)) return boundary.get(tex.id);
+  const slice = extractSlice(tex);
+  boundary.set(tex.id, slice);
+  return slice;
 };
 
 const propToDrawSource = (

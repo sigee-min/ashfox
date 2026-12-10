@@ -49,7 +49,7 @@ export const OPPOSITE: Readonly<Record<CardinalFacing, CardinalFacing>> = Object
 
 /** Reads a voxel state index from a sized voxel grid, returning `-1` when out of bounds. */
 export const voxelAt = (
-  grid: { readonly size: IntVec3; readonly voxels: Int32Array },
+  grid: { readonly size: IntVec3; readonly voxels: ArrayLike<number> },
   x: number,
   y: number,
   z: number,

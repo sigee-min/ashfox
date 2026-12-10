@@ -284,7 +284,7 @@ export const samePerpNeighbors = (
   safeOcclusionKey(ctx, x0 - cx, y, z0 - cz) === safeOcclusionKey(ctx, nx - cx, y, nz - cz);
 
 export const layerHasMaskMatch = (
-  voxels: readonly number[] | Int16Array | Int32Array | Uint16Array,
+  voxels: ArrayLike<number>,
   mask: Uint8Array,
   start: number,
   end: number,

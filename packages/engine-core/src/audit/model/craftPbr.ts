@@ -11,7 +11,7 @@ interface CachedTexData {
   readonly width: number;
   readonly height: number;
   readonly albedoRgba: Uint8Array;
-  readonly pbrRgba: Uint8Array | null;
+  readonly pbrRgba: ArrayLike<number> | null;
   readonly defaultMetallic: number;
   readonly defaultRoughness: number;
 }

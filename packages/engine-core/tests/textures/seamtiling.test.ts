@@ -26,7 +26,7 @@ interface EdgeDeltas {
 
 const measureSurfaceEdgeDeltas = (
   size: number,
-  rgba: Uint8Array,
+  rgba: ArrayLike<number>,
   height: Float32Array,
 ): EdgeDeltas => {
   let [uRgbSum, vRgbSum, uHeightSum, vHeightSum] = [0, 0, 0, 0];

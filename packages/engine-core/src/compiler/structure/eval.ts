@@ -1,5 +1,6 @@
 import { evaluateScalarInt } from '../../project/structure/expr';
 import type { StructureOp, StructureSourceUnit } from '../../project/structure/contract';
+import { readonlyCache } from '../../readonlyBuffer';
 import { deepFreeze } from '../../immutable';
 import {
   buildCustomPlacementsFromTags,
@@ -240,7 +241,8 @@ export const evaluateStructure = (
   relative: (owner: string, specifier: string) => string,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): EvaluatedStructureResult => {
-  const cached = evaluatedGridCache?.get(rootPath);
+  const cache = readonlyCache(evaluatedGridCache, (result) => [result.grid.voxels]);
+  const cached = cache.get(rootPath);
   if (cached) return cached;
   const designUsedImports = new Map<string, Set<string>>();
   const resolvedUnits = resolveStructureUnitDesigns(units, relative, designUsedImports);
@@ -256,6 +258,6 @@ export const evaluateStructure = (
   const rootCtx = createOpContext(state, rootPath, rootFrame, 0, dispatchOp);
   for (const op of root.ops) rootCtx.evalOp(op);
   const result = finalizeEvalResult(rootPath, root, state, originY);
-  if (evaluatedGridCache) evaluatedGridCache.set(rootPath, deepFreeze(result));
+  if (evaluatedGridCache) cache.set(rootPath, deepFreeze(result));
   return result;
 };

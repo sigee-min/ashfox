@@ -45,7 +45,8 @@ const runTests = async (): Promise<void> => {
       buffer instanceof ArrayBuffer
         ? structuredClone(buffer, { transfer: [buffer] })
         : structuredClone(buffer);
-    const restored = unpackWorldFromBuffer(`land-use-roundtrip-${shared}`, received, layout);
+    const worldKey = `land-use-roundtrip-${shared}`;
+    const restored = unpackWorldFromBuffer(worldKey, received, layout);
     assert.deepEqual(restored.landUse, sealed.landUse);
     assert.deepEqual(restored.boulevards, sealed.boulevards);
     assert.equal(restored.landUse.cells.buffer, received, 'mask is a view over the packed bytes');
@@ -55,8 +56,20 @@ const runTests = async (): Promise<void> => {
     for (const [key, { grid }] of structures) {
       assert.ok(grid);
       assert.deepEqual(grid, sealed.structures?.[key]?.grid);
+      assert.ok(grid.voxels instanceof Int32Array);
       assert.equal(grid.voxels.buffer, received, 'voxels are a view over the packed bytes');
       assert.equal(grid.voxels.byteOffset % Int32Array.BYTES_PER_ELEMENT, 0);
+      const original = grid.voxels[0]!;
+      const voxelAlias = new Int32Array(received, grid.voxels.byteOffset, grid.voxels.length);
+      voxelAlias[0] = original + 1;
+      try {
+        assert.throws(() => unpackWorldFromBuffer(worldKey, received, layout), {
+          message: `Published cache buffer mutated: ${worldKey}`,
+        });
+      } finally {
+        voxelAlias[0] = original;
+      }
+      assert.equal(unpackWorldFromBuffer(worldKey, received, layout), restored);
     }
   }
 

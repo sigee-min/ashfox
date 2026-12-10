@@ -183,7 +183,10 @@ const synthesizeSingleTile = (
   surfaces: Map<string, TileSurface>,
   metallic: Map<string, number>,
 ): void => {
-  let surface = synthesizeProceduralTerrainTile(tile, size);
+  let surface: TileSurface & { readonly metallic: number } = synthesizeProceduralTerrainTile(
+    tile,
+    size,
+  );
   if (tile.startsWith('alpine_cliff')) {
     const fam: readonly string[] = TERRAIN_TILE_FAMILIES.alpine_cliff;
     surface = applyCliffWeatheringStreaks(surface, Math.max(0, fam.indexOf(tile)), fam.length);

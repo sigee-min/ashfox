@@ -44,6 +44,8 @@ const testPlacedJetty = (rotation: 90 | 270, offset: string, west: string): void
   assert.equal(cell(16, 4, 3), 'minecraft:oak_planks');
   assert.equal(cell(16, 3, 3), 'minecraft:oak_stairs[facing=west,half=top,shape=straight]');
   assert.deepEqual(placed.grid.states, direct.grid.states);
+  assert.ok(placed.grid.voxels instanceof Int32Array);
+  assert.ok(direct.grid.voxels instanceof Int32Array);
   assert.equal(
     Buffer.compare(Buffer.from(placed.grid.voxels.buffer), Buffer.from(direct.grid.voxels.buffer)),
     0,

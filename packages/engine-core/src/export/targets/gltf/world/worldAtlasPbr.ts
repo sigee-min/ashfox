@@ -84,7 +84,7 @@ export interface TileSurface {
   /** Texel displacement in metres. */
   readonly height: Float32Array;
   readonly reliefDepthM: number;
-  readonly ao: Float32Array;
+  readonly ao: ArrayLike<number>;
   readonly roughness: Float32Array;
   /** Semantic surface region per pixel. */
   readonly regions: readonly string[];

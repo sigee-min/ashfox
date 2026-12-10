@@ -1,4 +1,5 @@
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../../settings';
+import { ownedCopy, type ReadonlyFloat32Array } from '../../../../readonlyBuffer';
 import { cachedProceduralStructureTile } from '../../../../textures/procedural/structure';
 import { STRUCTURE_TILE_SPECS } from '../../../../textures/procedural/structureSpecs';
 import { LEAF_SPECIES_IDS } from '../../../../textures/procedural/leafBlockAtlas';
@@ -211,7 +212,7 @@ interface ArchTileSurface {
   /** Texel displacement in metres. */
   readonly height: Float32Array;
   readonly reliefDepthM: number;
-  readonly ao: Float32Array;
+  readonly ao: ReadonlyFloat32Array;
   readonly roughness: Float32Array;
   readonly metallic: number;
   readonly emissive?: ArchEmissiveSpec;
@@ -226,9 +227,9 @@ export const synthesizeArchTileSurface = (
 ): ArchTileSurface => {
   const specId = ARCH_ROLE_SPEC[role];
   const raw = cachedProceduralStructureTile(specId, size, 1);
-  const rgba = Uint8Array.from(raw.rgba);
-  const height = Float32Array.from(raw.height);
-  const roughness = Float32Array.from(raw.roughness);
+  const rgba = ownedCopy(raw.rgba);
+  const height = ownedCopy(raw.height);
+  const roughness = ownedCopy(raw.roughness);
   const count = size * size;
   for (let i = 0; i < count; i += 1) {
     if (raw.alphaMask[i] === 0 && role === 'arch_iron_bars') {

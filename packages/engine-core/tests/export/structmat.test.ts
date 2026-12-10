@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
@@ -185,7 +186,7 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
 // scalar factors and is the occlusion map at PBR_OCCLUSION_STRENGTH. The render-core preview
 // asserts the matching projection (apps/cli tests/integration/structmat.test.ts).
 {
-  const px = { width: 1, height: 1, rgba: new Uint8Array([255, 255, 255, 255]) };
+  const px = { width: 1, height: 1, rgba: publishReadonly(new Uint8Array([255, 255, 255, 255])) };
   const tex = makeTexture('orm', {
     pbr: {
       roughness: 0.7,
@@ -237,11 +238,17 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
 //    (including the second atlas packing pass for mixed-depth opaque slices).
 {
   const mkOrmhTex = (id: string, pomDepthM: number, alpha: number) => {
-    const base = { width: 4, height: 4, rgba: new Uint8Array(64).fill(200) };
+    const base = { width: 4, height: 4, rgba: publishReadonly(new Uint8Array(64).fill(200)) };
     const mr = { width: 4, height: 4, rgba: new Uint8Array(64) };
     for (let i = 0; i < 16; i++) mr.rgba.set([255, 180, 0, alpha], i * 4);
     return makeTexture(id, {
-      pbr: { roughness: 0.7, metallic: 0, pomDepthM, baseColor: base, metallicRoughness: mr },
+      pbr: {
+        roughness: 0.7,
+        metallic: 0,
+        pomDepthM,
+        baseColor: base,
+        metallicRoughness: { ...mr, rgba: publishReadonly(mr.rgba) },
+      },
     });
   };
   const deepTex = mkOrmhTex('deep_stone', 0.04, 200);

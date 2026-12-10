@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import type { SubVoxelBoxIR } from '../../src/compiler/structure/interior/contract';
@@ -69,7 +70,7 @@ for (const panesPerRoom of [8, 64]) {
     states: ['minecraft:air', 'minecraft:glass_pane', 'minecraft:iron_bars', 'minecraft:glass'],
     rooms: [],
     interiors,
-    voxels,
+    voxels: publishReadonly(voxels),
   };
 
   paneReads = 0;
@@ -104,7 +105,7 @@ for (const panesPerRoom of [8, 64]) {
     {
       ...grid,
       interiors: interiors.map((interior) => ({ ...interior, window_panes: [] })),
-      voxels: expectedVoxels,
+      voxels: publishReadonly(expectedVoxels),
     },
     built.lighting,
     {},

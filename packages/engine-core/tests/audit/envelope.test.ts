@@ -1,3 +1,4 @@
+import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
@@ -57,7 +58,7 @@ const buildEnvelopeTestGrid = (breached: boolean): StructureGrid => {
     seed: 1,
     size: [w, h, d],
     states,
-    voxels,
+    voxels: publishReadonly(voxels),
     customTags: new Array<string | null>(w * h * d).fill(null),
     customPlacements: [],
     floors: [{ name: 'ground', y: 0, height: 5 }],
