@@ -94,9 +94,9 @@ const verifyPublicationBoundary = (): void => {
     const view = publishReadonly(raw.subarray(1, 3));
     const cache = readonlyCache(new Map<string, ReadonlyInt32Array>(), (value) => [value]);
     cache.set('grid-subview', view);
-    raw[0] = 99; // Adjacent bytes outside the view are not part of its digest.
+    raw[0] = 99; // Adjacent bytes outside the view are not part of its check.
     assert.equal(cache.get('grid-subview'), view);
-    raw[1] = 512; // Changes a non-first byte; digest covers the full view.
+    raw[1] = 512; // Changes a non-first byte; small views are checked in full.
     assert.throws(() => cache.get('grid-subview'), /Published cache buffer mutated: grid-subview/);
     const float = new Float32Array([0.25, 0.5]);
     const floats = readonlyCache(new Map<string, ReadonlyFloat32Array>(), (value) => [value]);
@@ -122,6 +122,51 @@ const verifyPublicationBoundary = (): void => {
       assert.equal(warm, raw, 'no read or write boundary copies the native view');
       assert.equal(warm[0], 17);
     }
+  });
+};
+
+const withDigestMode = (mode: '0' | '1', run: () => void): void => {
+  const previous = process.env.ASHFOX_VERIFY_CACHE_DIGESTS;
+  process.env.ASHFOX_VERIFY_CACHE_DIGESTS = mode;
+  try {
+    withMode('test', run);
+  } finally {
+    if (previous === undefined) delete process.env.ASHFOX_VERIFY_CACHE_DIGESTS;
+    else process.env.ASHFOX_VERIFY_CACHE_DIGESTS = previous;
+  }
+};
+
+const verifyBoundedCacheChecks = (): void => {
+  withDigestMode('0', () => {
+    const raw = new Uint8Array(2 ** 20);
+    const view = publishReadonly(raw);
+    const entries = new Map<string, ReadonlyUint8Array>();
+    const cache = readonlyCache(entries, (value) => [value]);
+    // Even development publication and hits must not digest the entire backing store.
+    Object.defineProperty(raw, 'buffer', {
+      get: () => {
+        throw new Error('Unbounded digest read');
+      },
+    });
+    cache.set('large', view);
+    for (let i = 0; i < 1024; i++) assert.equal(cache.get('large'), view);
+    assertMutationDetected(view, () => cache.get('large'), 'large');
+    Object.defineProperty(raw, 'byteLength', { value: 0, configurable: true });
+    assert.throws(() => cache.get('large'), /Published cache buffer mutated: large/);
+    Reflect.deleteProperty(raw, 'byteLength');
+    entries.set('large', publishReadonly(new Uint8Array(raw.length)));
+    assert.throws(() => cache.get('large'), /Published cache buffer mutated: large/);
+  });
+  withDigestMode('1', () => {
+    const raw = new Uint8Array(2 ** 20);
+    const view = publishReadonly(raw);
+    const cache = readonlyCache(new Map<string, ReadonlyUint8Array>(), (value) => [value]);
+    cache.set('large', view);
+    // Exhaustive checks catch changes outside the bounded sample.
+    raw[12345] = 1;
+    assert.throws(() => cache.get('large'), /Published cache buffer mutated: large/);
+    raw[12345] = 0;
+    assert.equal(cache.get('large'), view);
   });
 };
 
@@ -434,6 +479,7 @@ const runBenchmarks = (): void => {
 
 const main = async (): Promise<void> => {
   verifyPublicationBoundary();
+  verifyBoundedCacheChecks();
   verifyAtlasSliceBoundary();
   await verifyShowcaseBitExact();
   verifyEvalAndTileCacheIsolation();

@@ -43,9 +43,9 @@ export function ownedCopy(view: PublishedView): WritableView {
 }
 
 // The standalone CLI already defines ASHFOX_VERSION at bundle time. Source runs
-// default to development checks; the released bundle defaults to no digest work.
+// default to bounded development checks; the released bundle skips diagnostics.
 declare const ASHFOX_VERSION: string | undefined;
-const checkDigests = (): boolean => {
+const checkCache = (): boolean => {
   if (typeof process === 'undefined') return false;
   const mode = process.env.NODE_ENV;
   if (mode === 'production') return false;
@@ -57,25 +57,61 @@ const digestView = (view: PublishedView): string => {
   return sha256ByteDigest(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
 };
 
-type ViewDigest = { readonly view: PublishedView; readonly digest: string };
-const cacheDigests = new WeakMap<object, Map<string, readonly ViewDigest[]>>();
+// Native views are sealed by the readonly type, with bounded integrity diagnostics
+// for untyped consumers. Opt into exhaustive byte checks at cache publication
+// with ASHFOX_VERIFY_CACHE_DIGESTS=1 when investigating an ownership violation.
+const MAX_SAMPLES = 16;
+type ViewCheck = {
+  readonly view: PublishedView;
+  readonly byteLength: number;
+  readonly samples: readonly number[];
+  readonly digest: string | undefined;
+};
+const cacheChecks = new WeakMap<object, Map<string, readonly ViewCheck[]>>();
 
-const recordDigests = (cache: object, key: string, views: readonly PublishedView[]): void => {
-  const entries = cacheDigests.get(cache) ?? new Map<string, readonly ViewDigest[]>();
-  entries.set(
-    key,
-    views.map((view) => ({ view, digest: digestView(view) })),
-  );
-  cacheDigests.set(cache, entries);
+const sampleIndex = (length: number, count: number, index: number): number =>
+  Math.floor((index * (length - 1)) / Math.max(1, count - 1));
+
+const captureView = (view: PublishedView, exhaustive: boolean): ViewCheck => {
+  if (!ArrayBuffer.isView(view)) throw new TypeError('Invalid published typed array');
+  const count = Math.min(view.length, MAX_SAMPLES);
+  return {
+    view,
+    byteLength: view.byteLength,
+    samples: Array.from(
+      { length: count },
+      (_, index) => view[sampleIndex(view.length, count, index)]!,
+    ),
+    digest: exhaustive ? digestView(view) : undefined,
+  };
 };
 
-const verifyDigests = (cache: object, key: string, views: readonly PublishedView[]): void => {
-  const entries = cacheDigests.get(cache)?.get(key);
-  if (!entries) throw new Error(`Missing published cache digest for ${key}`);
+const recordChecks = (cache: object, key: string, views: readonly PublishedView[]): void => {
+  const entries = cacheChecks.get(cache) ?? new Map<string, readonly ViewCheck[]>();
+  const exhaustive = process.env.ASHFOX_VERIFY_CACHE_DIGESTS === '1';
+  entries.set(
+    key,
+    views.map((view) => captureView(view, exhaustive)),
+  );
+  cacheChecks.set(cache, entries);
+};
+
+const matchesView = (entry: ViewCheck, view: PublishedView): boolean => {
+  if (entry.view !== view || entry.byteLength !== view.byteLength) return false;
+  const count = entry.samples.length;
+  for (let index = 0; index < count; index += 1) {
+    if (!Object.is(entry.samples[index], view[sampleIndex(view.length, count, index)]))
+      return false;
+  }
+  return entry.digest === undefined || entry.digest === digestView(view);
+};
+
+const verifyChecks = (cache: object, key: string, views: readonly PublishedView[]): void => {
+  const entries = cacheChecks.get(cache)?.get(key);
+  if (!entries) throw new Error(`Missing published cache check for ${key}`);
   if (entries.length !== views.length) throw new Error(`Published cache buffer mutated: ${key}`);
   for (let index = 0; index < entries.length; index += 1) {
-    const { view, digest } = entries[index]!;
-    if (view !== views[index] || digestView(view) !== digest)
+    if (!matchesView(entries[index]!, views[index]!))
       throw new Error(`Published cache buffer mutated: ${key}`);
   }
 };
@@ -88,21 +124,21 @@ export const readonlyCache = <T>(
   get(key: string): T | undefined {
     if (!cache) return undefined;
     const value = cache.get(key);
-    if (!checkDigests()) return value;
-    if (value !== undefined) verifyDigests(cache, key, viewsOf(value));
-    else if (cache.has(key)) verifyDigests(cache, key, []);
+    if (!checkCache()) return value;
+    if (value !== undefined) verifyChecks(cache, key, viewsOf(value));
+    else if (cache.has(key)) verifyChecks(cache, key, []);
     return value;
   },
   set(key: string, value: T): void {
     if (!cache) return;
     const views = viewsOf(value);
     for (const view of views) publishReadonly(view);
-    if (checkDigests()) recordDigests(cache, key, views);
+    if (checkCache()) recordChecks(cache, key, views);
     cache.set(key, value);
   },
   clear(): void {
     if (!cache) return;
-    cacheDigests.delete(cache);
+    cacheChecks.delete(cache);
     cache.clear();
   },
 });
