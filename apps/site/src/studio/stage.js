@@ -99,7 +99,10 @@ export const initStage = (root, options) => {
   bindMotionEvents(els, stage3d, hud, syncHud);
 
   return {
-    setActive: (isActiveMode) => setStageActive(els, stages, isActiveMode),
+    setActive: (isActiveMode) => {
+      if (!isActiveMode) activeEntry = null;
+      setStageActive(els, stages, isActiveMode);
+    },
     setPosition: (index, total) => setStagePosition(els, index, total),
     showAsset: (entry) => {
       activeEntry = entry;
