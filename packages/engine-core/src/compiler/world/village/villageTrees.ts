@@ -221,7 +221,9 @@ const buildPlazaSite = (
     (id) => TREE_SPECIES_META[id].minSpreadM <= r * 1.4 && (!available || available.includes(id)),
   );
   const primaryPool = fitPrimary.length > 0 ? fitPrimary : basePrimary;
-  const grovePool = pool.length > 2 ? pool.slice(2) : pool;
+  const rawGrove = pool.length > 2 ? pool.slice(2) : pool;
+  const grovePool =
+    available && rawGrove.some((id) => available.includes(id)) ? rawGrove : pool;
   const roll = hash2d(px + index * 7, pz - index * 11, seed + 577);
   const asset = pickSpecies(
     index === 0 ? primaryPool : grovePool,
@@ -464,6 +466,13 @@ export const stampVillageTrees = (
     if (site.space !== space) continue;
     if (placed >= density.maxCount) break;
     if (placed >= density.minCount && area > 0 && canopyArea / area >= targetCov) break;
+    if (
+      placed >= density.minCount &&
+      area > 0 &&
+      (canopyArea + treeCanopyAreaM2(site.asset)) / area > maxCov
+    ) {
+      continue;
+    }
     const added = stampOneSite(ctx, site);
     if (added > 0) {
       placed += 1;
