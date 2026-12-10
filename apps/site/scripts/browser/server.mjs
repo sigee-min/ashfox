@@ -1,5 +1,9 @@
+import { readdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import path from 'node:path';
+import { PAGE_SIZE } from '../../src/studio/gallery.js';
+import { renderAssetsPage } from '../../src/templates/assets.mjs';
 import { docsHarness } from './docs.mjs';
 import { landingHarness } from './landing.mjs';
 import { studioDeeplinkHarness, studioHarness } from './studio.mjs';
@@ -14,21 +18,66 @@ const HARNESS_BY_MODE = {
   docs: docsHarness,
 };
 
-export const createTestServer = (root) => {
-  const state = {
-    testMode: 'landing',
-    viewportWidth: 1440,
-    missingModel: false,
-    fastLayout: false,
-    localePath: '/',
-    hold: undefined,
-    onDone: undefined,
-    catalog404s: [],
+// Exercise PNG-backed Studio even when the real site build uses client WebGL thumbnails.
+const renderPrebuiltFixture = async (root) => {
+  const [files, raw] = await Promise.all([
+    readdir(path.join(root, 'static')),
+    readFile(path.join(root, 'media/catalog/catalog.json'), 'utf8'),
+  ]);
+  const asset = (prefix, suffix = '.js') => {
+    const name = files.find((file) => file.startsWith(prefix) && file.endsWith(suffix));
+    if (!name) throw new Error(`Missing compiled fixture asset: ${prefix}`);
+    return `/static/${name}`;
   };
+  const records = JSON.parse(raw);
+  const models = ['model', 'structure'].map((domain) =>
+    records.find((item) => item.domain === domain),
+  );
+  const png = records.find((item) => item.domain === 'sprite').thumbHref;
+  const catalog = Array.from({ length: PAGE_SIZE * 3 + 1 }, (_, i) => {
+    const href = new URL(png, 'http://localhost');
+    href.searchParams.set('fixture', String(i));
+    return {
+      ...models[i % models.length],
+      id: `fixture-${i}`,
+      name: { en: `Asset ${i}` },
+      thumbHref: href.pathname + href.search,
+    };
+  });
+  return renderAssetsPage({
+    assets: {
+      css: asset('tokens-', '.css'),
+      js: asset('site-'),
+      viewerJs: asset('viewer-'),
+      studioJs: asset('studio-'),
+      social: { landing: '/og.png' },
+    },
+    catalog,
+    config: { siteOrigin: 'http://localhost' },
+  });
+};
 
+const createTestState = () => ({
+  testMode: 'landing',
+  viewportWidth: 1440,
+  missingModel: false,
+  fastLayout: false,
+  localePath: '/',
+  hold: undefined,
+  onDone: undefined,
+  catalog404s: [],
+});
+
+export const createTestServer = (root) => {
+  const state = createTestState();
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://localhost');
+      if (url.pathname === '/test/studio-thumbnails') {
+        response.setHeader('Content-Type', 'text/html');
+        response.end(await renderPrebuiltFixture(root));
+        return;
+      }
       if (state.missingModel && /^\/media\/catalog\/goblin-wolf-rider\.glb$/.test(url.pathname)) {
         response.writeHead(404).end();
         return;

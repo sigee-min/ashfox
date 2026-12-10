@@ -4,10 +4,63 @@ const openCard = (q, id) => {
   q(`[data-gallery-card="${id}"]`).click();
 };
 
-const checkPager = async ({ w, q, qa, check, total, pageSize, visibleCards }) => {
+const checkVisiblePrebuiltThumbs = async ({ until, check }, prebuilt) => {
+  const visible = prebuilt.filter(({ card }) => !card.hidden);
+  for (const { card, img, href } of visible) {
+    check(
+      !img.hidden && img.getAttribute('src') === href && !img.hasAttribute('data-thumb-png'),
+      `Prebuilt thumbnail for ${card.dataset.galleryCard} was not activated`,
+    );
+  }
+  await until(
+    () => visible.every(({ img }) => img.complete && img.naturalWidth > 0),
+    'Visible prebuilt thumbnails did not load',
+  );
+};
+
+const checkInitialPrebuiltThumbs = async (ctx, catalog) => {
+  const { w, qa, check } = ctx;
+  const hrefs = new Map(catalog.map((entry) => [entry.id, entry.thumbHref]));
+  const prebuilt = qa('[data-gallery-card]').flatMap((card) => {
+    const img = card.querySelector('img[data-thumb-src]');
+    const href = hrefs.get(card.dataset.galleryCard);
+    return img && href ? [{ card, img, href }] : [];
+  });
+  // Without prebuilt PNGs the existing WebGL thumbnail assertions cover the fallback.
+  if (!prebuilt.length) return prebuilt;
+  const deferred = prebuilt.filter(({ card }) => card.hidden);
+  check(deferred.length > 0, 'Expected prebuilt thumbnails beyond the active page');
+  await checkVisiblePrebuiltThumbs(ctx, prebuilt);
+  for (const { card, img, href } of deferred) {
+    check(
+      img.hidden && !img.hasAttribute('src') && img.dataset.thumbPng === href,
+      `Off-page thumbnail for ${card.dataset.galleryCard} was attached early`,
+    );
+    const url = new w.URL(href, w.location.href).href;
+    check(
+      w.performance.getEntriesByName(url, 'resource').length === 0,
+      `Off-page thumbnail fetched on initial load: ${url}`,
+    );
+  }
+  return prebuilt;
+};
+
+const checkPager = async (ctx, { total, pageSize, visibleCards, prebuilt }) => {
+  const { w, q, qa, check } = ctx;
   const pages = Math.ceil(total / pageSize);
   const current = () => q('[data-gallery-page][aria-current="page"]')?.dataset.galleryPage;
   check(!q('[data-gallery-pager]').hidden && current() === '1', 'Pager must start on page 1');
+  if (prebuilt.length) {
+    q('[data-gallery-page="2"]').click();
+    check(current() === '2' && visibleCards() === pageSize, 'Pager did not open page 2');
+    await checkVisiblePrebuiltThumbs(ctx, prebuilt);
+    const linkedPage = new w.URL(w.location.href);
+    linkedPage.searchParams.set('page', '3');
+    w.history.pushState(null, '', linkedPage);
+    w.dispatchEvent(new w.PopStateEvent('popstate'));
+    check(current() === '3' && visibleCards() === pageSize, 'Linked gallery page was not restored');
+    await checkVisiblePrebuiltThumbs(ctx, prebuilt);
+  }
   q(`[data-gallery-page="${pages}"]`).click();
   check(
     current() === String(pages) &&
@@ -15,6 +68,7 @@ const checkPager = async ({ w, q, qa, check, total, pageSize, visibleCards }) =>
       w.location.search.includes(`page=${pages}`),
     'Pager did not open the last page',
   );
+  await checkVisiblePrebuiltThumbs(ctx, prebuilt);
   q('[data-domain-tab="all"]').click();
   const search = q('[data-studio-search]');
   search.value = 'a';
@@ -28,7 +82,56 @@ const checkPager = async ({ w, q, qa, check, total, pageSize, visibleCards }) =>
   check(qa('[data-gallery-page]').length <= 7, 'Pager must collapse long page lists');
 };
 
-const checkGalleryAndFilters = async ({ w, q, qa, until, check }) => {
+const checkPrebuiltGalleryFixture = async ({ w, until, check }) => {
+  const frame = document.createElement('iframe');
+  frame.style.width = `${w.innerWidth}px`;
+  frame.style.height = '1000px';
+  const load = async (query) => {
+    let loaded = false;
+    frame.onload = () => (loaded = true);
+    frame.src = `/test/studio-thumbnails${query}`;
+    await until(
+      () =>
+        loaded &&
+        frame.contentWindow.location.pathname === '/test/studio-thumbnails' &&
+        frame.contentDocument.readyState === 'complete',
+      'Prebuilt Studio fixture failed to load',
+    );
+    const fixture = createContext(frame.contentWindow, frame.contentDocument);
+    const catalog = JSON.parse(fixture.q('#asset-catalog-data').textContent);
+    const prebuilt = await checkInitialPrebuiltThumbs(fixture, catalog);
+    check(prebuilt.length === catalog.length, 'Fixture must use only prebuilt PNG thumbnails');
+    return { fixture, prebuilt, total: catalog.length };
+  };
+  try {
+    const initial = load('');
+    document.body.append(frame);
+    const { fixture, prebuilt, total } = await initial;
+    const pageSize = 12;
+    const visibleCards = () => prebuilt.filter(({ card }) => !card.hidden).length;
+    check(visibleCards() === pageSize, 'Fixture must start on page 1');
+    await checkPager(fixture, { total, pageSize, visibleCards, prebuilt });
+    fixture.q('[data-domain-tab="structure"]').click();
+    check(visibleCards() === pageSize, 'Filtered fixture must fill the first page');
+    await checkVisiblePrebuiltThumbs(fixture, prebuilt);
+    const linked = await load('?page=2');
+    check(
+      linked.fixture.q('[data-gallery-page][aria-current="page"]').dataset.galleryPage === '2',
+      'Direct page link did not initialize the selected page',
+    );
+    const linkedCards = linked.prebuilt.filter(({ card }) => !card.hidden);
+    check(
+      linkedCards.length === pageSize &&
+        linkedCards.every(({ card }, i) => card.dataset.galleryCard === `fixture-${pageSize + i}`),
+      'Direct page link activated the wrong thumbnails',
+    );
+  } finally {
+    frame.remove();
+  }
+};
+
+const checkGalleryAndFilters = async (ctx) => {
+  const { w, q, qa, until, check } = ctx;
   const catalogData = await (await fetch('/media/catalog/catalog.json')).json();
   const total = catalogData.length;
   check(total >= 114, `Expected at least 114 catalog entries, got ${total}`);
@@ -50,14 +153,16 @@ const checkGalleryAndFilters = async ({ w, q, qa, until, check }) => {
   const pageSize = 12;
   const onPage = (count) => Math.min(count, pageSize);
   check(visibleCards() === onPage(total), `Expected ${onPage(total)} visible cards initially`);
+  const prebuilt = await checkInitialPrebuiltThumbs(ctx, catalogData);
   for (const [domain, expected] of [...domainCounts, ['all', total]]) {
     q(`[data-domain-tab="${domain}"]`).click();
     check(
       visibleCards() === onPage(expected),
       `Expected ${onPage(expected)} cards for domain ${domain}, got ${visibleCards()}`,
     );
+    await checkVisiblePrebuiltThumbs(ctx, prebuilt);
   }
-  await checkPager({ w, q, qa, check, total, pageSize, visibleCards });
+  await checkPager(ctx, { total, pageSize, visibleCards, prebuilt });
   const search = q('[data-studio-search]');
   search.value = 'zzzz_missing_asset';
   search.dispatchEvent(new w.Event('input', { bubbles: true }));
@@ -70,6 +175,7 @@ const checkGalleryAndFilters = async ({ w, q, qa, until, check }) => {
     () => visibleCards() === onPage(total) && q('[data-gallery-empty]').hidden,
     'Reset filters failed',
   );
+  await checkPrebuiltGalleryFixture(ctx);
   return total;
 };
 
@@ -211,6 +317,9 @@ const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
 
 export const studioStageHelpers = {
   openCard,
+  checkVisiblePrebuiltThumbs,
+  checkInitialPrebuiltThumbs,
+  checkPrebuiltGalleryFixture,
   checkPager,
   checkGalleryAndFilters,
   checkGalleryThumbnails,
