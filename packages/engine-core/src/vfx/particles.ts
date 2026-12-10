@@ -164,13 +164,14 @@ const buildScaleVec = (baseSize: number, speed: number, stretch: number): Vec3 =
   return [s, longScale, s];
 };
 
-/** Simulate the whole authored life at <= 1/120 s steps; time and `u` share one parameter. */
+/** Keep the authored timestep and the first sample at or beyond the visible endpoint. */
 const simulateLife = (
   particleIndex: number,
   spec: VfxEmitterSpec,
   spawn: SpawnState,
   birthTime: number,
   life: number,
+  endTime: number,
 ): LifeSample[] => {
   const steps = Math.max(2, Math.ceil(life * SIM_HZ));
   const dt = life / steps;
@@ -178,10 +179,10 @@ const simulateLife = (
   let { pos, vel } = spawn;
   for (let s = 0; s <= steps; s += 1) {
     const u = s / steps;
-    samples.push({ t: birthTime + life * u, u, pos, vel });
-    if (s < steps) {
-      ({ pos, vel } = stepParticleKinematics(pos, vel, spec, dt, spec.seed + particleIndex * 17));
-    }
+    const t = birthTime + life * u;
+    samples.push({ t, u, pos, vel });
+    if (t >= endTime || s === steps) break;
+    ({ pos, vel } = stepParticleKinematics(pos, vel, spec, dt, spec.seed + particleIndex * 17));
   }
   return samples;
 };
@@ -330,8 +331,8 @@ const emitterBirthTime = (
   spec.startTime + (emitterBirthWindow(spec) * (particleIndex + jitter01)) / Math.max(1, count);
 
 /**
- * Bake one particle over its full authored life. `deathTime` is `birthTime + life` and may pass
- * the clip end: `once` cuts the life there, `loop` wraps the overflow to t = 0 (`vfxClipSpans`).
+ * Bake the visible spans of a particle. `deathTime` stays at the authored end of the life
+ * even when `vfxClipSpans` clips or wraps the track.
  */
 const simulateOneParticle = (
   particleIndex: number,
@@ -346,13 +347,17 @@ const simulateOneParticle = (
   const deathTime = birthTime + life;
   const spawn = sampleSpawn(spec, rng);
   const spinVel = ((spec.spinSpeedDeg ?? 0) * (rng() > 0.5 ? 1 : -1) * Math.PI) / 180;
-  const samples = simulateLife(particleIndex, spec, spawn, birthTime, life);
-  const parts = vfxClipSpans(birthTime, deathTime, clip)
+  const spans = vfxClipSpans(birthTime, deathTime, clip)
     .filter(([start, end]) => end - start > PAD_EPS)
     .map(([start, end]) => {
       const shift = start < birthTime ? duration : 0;
-      return segmentKeys(samples, spec, spinVel, start + shift, end + shift, shift);
+      return { from: start + shift, to: end + shift, shift };
     });
+  const endTime = spans.reduce((last, span) => Math.max(last, span.to), birthTime);
+  const samples = simulateLife(particleIndex, spec, spawn, birthTime, life, endTime);
+  const parts = spans.map(({ from, to, shift }) =>
+    segmentKeys(samples, spec, spinVel, from, to, shift),
+  );
   const cutAtEnd = clip.loop === 'once' && deathTime >= duration - PAD_EPS;
   const posTrack = holdKeys(
     parts.map((p) => p.pos),
