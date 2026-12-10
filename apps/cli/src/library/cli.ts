@@ -10,6 +10,12 @@ import {
   searchVirtualLibraries,
   type VirtualModuleDescription,
 } from '@ashfox/engine-core';
+import {
+  LIBRARY_ACTIONS,
+  LIBRARY_OPTIONS,
+  type LibraryAction,
+  type LibraryOptionFlag,
+} from '../commands/usage';
 import { formatCliResult } from '../onboarding/cli';
 import {
   formatModuleListText,
@@ -22,22 +28,27 @@ import {
 } from './format';
 import { buildLibraryCatalog } from './catalog';
 
+const DEFAULT_EJECT_DIR = 'assets/module';
 const DEFAULT_SEARCH_LIMIT = 20;
 
 interface LibraryFlags {
+  readonly supplied: Set<LibraryOptionFlag>;
   json: boolean;
   force: boolean;
-  toDir: string;
+  toDir?: string;
   workspaces: string[];
   domain?: string;
   kind?: string;
   limit?: number;
 }
 
-interface ParsedLibraryArgs {
-  readonly action: 'namespaces' | 'list' | 'catalog' | 'show' | 'eject' | 'search';
+interface ResolvedLibraryPositionals {
+  readonly action: LibraryAction;
   readonly namespace?: string;
   readonly target?: string;
+}
+
+interface ParsedLibraryArgs extends ResolvedLibraryPositionals {
   readonly toDir: string;
   readonly force: boolean;
   readonly json: boolean;
@@ -47,8 +58,12 @@ interface ParsedLibraryArgs {
   readonly limit?: number;
 }
 
-const USAGE =
-  'Usage: ashfox library list [--json] | ashfox library [ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>] [--json] | ashfox library <ns> list [prefix] [--json] | catalog [--workspace <path>] [--json] | show <module> [--json] | eject <module> [--to <dir>] [--force] [--json]';
+const USAGE = `Usage: ${Object.values(LIBRARY_ACTIONS)
+  .map((spec) => spec.usage)
+  .join(' | ')}`;
+
+const isLibraryOptionFlag = (value: string): value is LibraryOptionFlag =>
+  Object.hasOwn(LIBRARY_OPTIONS, value);
 
 const readOptionValue = (args: readonly string[], index: number, flag: string): string => {
   const val = args[index + 1];
@@ -58,43 +73,32 @@ const readOptionValue = (args: readonly string[], index: number, flag: string): 
   return val;
 };
 
-const readSearchFlag = (
-  args: readonly string[],
-  index: number,
-  state: LibraryFlags,
-): number | null => {
-  const arg = args[index]!;
-  if (arg === '--domain' || arg === '--kind') {
-    const field = arg === '--domain' ? 'domain' : 'kind';
-    if (state[field] !== undefined) throw new BuildFailure('cli.arguments', `Duplicate ${arg}`, 2);
-    state[field] = readOptionValue(args, index, arg);
-    return index + 1;
+const readPositiveIntOption = (args: readonly string[], index: number, flag: string): number => {
+  const parsed = Number(readOptionValue(args, index, flag));
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new BuildFailure(
+      'cli.arguments',
+      `Invalid ${flag} value; expected a positive integer`,
+      2,
+    );
   }
-  if (arg === '--limit') {
-    if (state.limit !== undefined) throw new BuildFailure('cli.arguments', 'Duplicate --limit', 2);
-    const parsed = Number(readOptionValue(args, index, arg));
-    if (!Number.isInteger(parsed) || parsed < 1) {
-      throw new BuildFailure(
-        'cli.arguments',
-        'Invalid --limit value; expected a positive integer',
-        2,
-      );
-    }
-    state.limit = parsed;
-    return index + 1;
-  }
-  return null;
+  return parsed;
 };
 
 const readLibraryFlag = (args: readonly string[], index: number, state: LibraryFlags): number => {
   const arg = args[index]!;
+  if (!isLibraryOptionFlag(arg)) {
+    throw new BuildFailure('cli.arguments', `Unknown option "${arg}" for ashfox library`, 2);
+  }
+  if (!LIBRARY_OPTIONS[arg].repeatable && state.supplied.has(arg)) {
+    throw new BuildFailure('cli.arguments', `Duplicate ${arg}`, 2);
+  }
+  state.supplied.add(arg);
   if (arg === '--json') {
-    if (state.json) throw new BuildFailure('cli.arguments', 'Duplicate --json', 2);
     state.json = true;
     return index;
   }
   if (arg === '--force') {
-    if (state.force) throw new BuildFailure('cli.arguments', 'Duplicate --force', 2);
     state.force = true;
     return index;
   }
@@ -106,79 +110,80 @@ const readLibraryFlag = (args: readonly string[], index: number, state: LibraryF
     state.workspaces.push(readOptionValue(args, index, '--workspace'));
     return index + 1;
   }
-  const searchIdx = readSearchFlag(args, index, state);
-  if (searchIdx !== null) return searchIdx;
-  throw new BuildFailure('cli.arguments', `Unknown option "${arg}" for ashfox library`, 2);
+  if (arg === '--domain' || arg === '--kind') {
+    state[arg === '--domain' ? 'domain' : 'kind'] = readOptionValue(args, index, arg);
+    return index + 1;
+  }
+  state.limit = readPositiveIntOption(args, index, '--limit');
+  return index + 1;
 };
 
-const hasSearchFlags = (flags: LibraryFlags): boolean =>
-  flags.domain !== undefined || flags.kind !== undefined || flags.limit !== undefined;
+const NAMESPACED_ARITY: Readonly<
+  Record<Exclude<LibraryAction, 'namespaces'>, readonly [number, number]>
+> = Object.freeze({
+  catalog: [2, 2],
+  search: [3, 3],
+  list: [2, 3],
+  show: [3, 3],
+  eject: [3, 3],
+});
 
-const hasEjectFlags = (flags: LibraryFlags): boolean =>
-  flags.force || flags.toDir !== 'assets/module';
-
-const hasCatalogFlags = (flags: LibraryFlags): boolean => flags.workspaces.length > 0;
-
-const parseNamespacedArgs = (
-  positionals: readonly string[],
-  flags: LibraryFlags,
-): ParsedLibraryArgs => {
-  const [ns, sub, target] = positionals;
-  if (
-    sub === 'catalog' &&
-    positionals.length === 2 &&
-    !hasEjectFlags(flags) &&
-    !hasSearchFlags(flags)
-  ) {
-    return { action: 'catalog', namespace: ns, ...flags };
+const resolveLibraryPositionals = (positionals: readonly string[]): ResolvedLibraryPositionals => {
+  if (positionals.length === 0 || (positionals.length === 1 && positionals[0] === 'list')) {
+    return { action: 'namespaces' };
   }
-  if (hasCatalogFlags(flags)) throw new BuildFailure('cli.arguments', USAGE, 2);
-  if (sub === 'search' && positionals.length === 3 && !hasEjectFlags(flags)) {
-    return { action: 'search', namespace: ns, target, ...flags };
+  if (positionals[0] === 'search') {
+    if (positionals.length !== 2) throw new BuildFailure('cli.arguments', USAGE, 2);
+    return { action: 'search', target: positionals[1] };
   }
-  if (
-    sub === 'list' &&
-    positionals.length <= 3 &&
-    !hasEjectFlags(flags) &&
-    !hasSearchFlags(flags)
-  ) {
-    return { action: 'list', namespace: ns, target, ...flags };
-  }
-  if (
-    sub === 'show' &&
-    positionals.length === 3 &&
-    !hasEjectFlags(flags) &&
-    !hasSearchFlags(flags)
-  ) {
-    return { action: 'show', namespace: ns, target, ...flags };
-  }
-  if (sub === 'eject' && positionals.length === 3 && !hasSearchFlags(flags)) {
-    return { action: 'eject', namespace: ns, target, ...flags };
+  const [namespace, sub, target] = positionals;
+  if (sub && Object.hasOwn(NAMESPACED_ARITY, sub)) {
+    const action = sub as Exclude<LibraryAction, 'namespaces'>;
+    const [minLen, maxLen] = NAMESPACED_ARITY[action];
+    if (positionals.length >= minLen && positionals.length <= maxLen) {
+      return { action, namespace, target };
+    }
   }
   throw new BuildFailure('cli.arguments', USAGE, 2);
 };
 
+const assertAllowedOptions = (
+  action: LibraryAction,
+  supplied: ReadonlySet<LibraryOptionFlag>,
+): void => {
+  const allowed = LIBRARY_ACTIONS[action].options;
+  for (const flag of supplied) {
+    if (!allowed.includes(flag)) {
+      throw new BuildFailure('cli.arguments', USAGE, 2);
+    }
+  }
+};
+
 const parseLibraryArgs = (args: readonly string[]): ParsedLibraryArgs => {
-  const flags: LibraryFlags = { json: false, force: false, toDir: 'assets/module', workspaces: [] };
+  const flags: LibraryFlags = {
+    supplied: new Set(),
+    json: false,
+    force: false,
+    workspaces: [],
+  };
   const positionals: string[] = [];
   for (let i = 1; i < args.length; i += 1) {
     const arg = args[i]!;
     if (arg.startsWith('--')) i = readLibraryFlag(args, i, flags);
     else positionals.push(arg);
   }
-  if (positionals.length === 0 || (positionals.length === 1 && positionals[0] === 'list')) {
-    if (hasEjectFlags(flags) || hasSearchFlags(flags) || hasCatalogFlags(flags)) {
-      throw new BuildFailure('cli.arguments', USAGE, 2);
-    }
-    return { action: 'namespaces', ...flags };
-  }
-  if (positionals[0] === 'search') {
-    if (positionals.length !== 2 || hasEjectFlags(flags) || hasCatalogFlags(flags)) {
-      throw new BuildFailure('cli.arguments', USAGE, 2);
-    }
-    return { action: 'search', target: positionals[1], ...flags };
-  }
-  return parseNamespacedArgs(positionals, flags);
+  const resolved = resolveLibraryPositionals(positionals);
+  assertAllowedOptions(resolved.action, flags.supplied);
+  return {
+    ...resolved,
+    toDir: flags.toDir ?? DEFAULT_EJECT_DIR,
+    force: flags.force,
+    json: flags.json,
+    workspaces: flags.workspaces,
+    domain: flags.domain,
+    kind: flags.kind,
+    limit: flags.limit,
+  };
 };
 
 const listNamespaces = (
