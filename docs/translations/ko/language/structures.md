@@ -52,7 +52,7 @@ structure oak_sapling {
 
 `role = prop` 구조물에는 월드에 배치할 소품이나 키트 조각의 블록 격자를 작성합니다. 쇼케이스의 `assets/structures/nature/`에는 바위(`natural_boulder`), 쓰러진 나무와 그루터기(`deadfall`), 관목과 생울타리(`shrub_hedge`) 구조물이 있습니다. 각 구조물의 `export design` 이름은 월드에서 배치할 수 있는 에셋 ID입니다. 기존 쓰러진 나무 구조물 이름, 파일 이름, 월드 임포트 별칭은 `deadfall`로 바꾸세요. `oak_log`, `spruce_log`, `mossy_stump` 디자인 이름은 그대로 사용합니다.
 
-`assets/structures/civil/`의 `fort_bastion_tower`와 `fort_gatehouse`는 각각 하나의 구조물로 배치됩니다. `bridge_arch`, `bridge_timber`, `bridge_girder`, `bridge_ford`는 `deck_slice`, `abutment`, `pier_shaft` 같은 이름의 디자인으로 반복 배치할 조각을 제공합니다. 월드 컴파일러는 가져온 구조물의 격자를 계획된 위치와 방향에 맞춰 배치합니다. 월드 임포트와 배치 방법은 [월드 소품과 키트](worlds.md#월드-소품과-키트)를 참고하세요.
+`assets/structures/civil/`의 `fort_bastion_tower`와 `fort_gatehouse`는 각각 하나의 구조물로 배치됩니다. `bridge_arch`, `bridge_timber`, `bridge_girder`, `bridge_ford`는 `deck_slice`, `abutment`, `pier_shaft` 같은 이름의 디자인으로 반복 배치할 조각을 제공합니다. 월드 컴파일러는 가져온 구조물의 격자를 계획된 위치와 방향에 맞춰 배치합니다. 월드 임포트와 배치 방법은 [월드 소품과 키트](worlds.md#world-props-and-kits)를 참고하세요.
 
 ## 팔레트, 재질 믹스, 커스텀 모델 결합
 
