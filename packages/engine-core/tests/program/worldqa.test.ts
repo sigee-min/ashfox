@@ -16,6 +16,10 @@ import {
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
+  caveMaskCeilingAt,
+  computePointSkyAccess,
+} from '../../src/export/targets/gltf/world/worldSkyLight';
+import {
   atlasSlotAlbedoSrgb,
   atlasSlotIndex,
 } from '../../src/export/targets/gltf/world/worldAtlas';
@@ -369,6 +373,27 @@ const runCaveAndMistChecks = (): void => {
   );
   assert.ok(Date.now() - t0 < 1500, 'mega cave radius must stay bounded by gridSize');
   assert.equal(megaCaveWorld.heightfield.cavePortalMask[0], 1);
+  // A finite but world-dwarfing cave radius must not explode the sky-light cave mask index.
+  const megaSkyStart = Date.now();
+  const megaSegs = megaCaveWorld.caves.flatMap((c) => c.segments);
+  assert.ok(Number.isFinite(caveMaskCeilingAt(megaSegs, 31, -31)), 'mega cave masks the world');
+  // The huge entrance rim is the nearest opening, so every in-world column sees full sky.
+  assert.equal(computePointSkyAccess(megaCaveWorld, 0, 8, 0), 1.0);
+  assert.equal(computePointSkyAccess(megaCaveWorld, 31, 8, -31), 1.0);
+  const megaRegion = buildVoxelRegionMesh(megaCaveWorld, -32, -32, 64, 1);
+  assert.ok(megaRegion.terrain.indices.length > 0, 'mega cave region still exports');
+  assert.ok(Date.now() - megaSkyStart < 5000, 'mega cave sky queries must stay bounded');
+
+  // The cave mask is inclusive at the padded radius in both the point and the column query.
+  const rimSeg = { center: [0, 10, 0], radius: 4.882762530298218, ceilingY: 20 };
+  const rimProduct = {
+    caves: [{ segments: [rimSeg], openings: [] }],
+  } as unknown as WorldProduct;
+  const rimSegs = rimProduct.caves[0]!.segments;
+  assert.equal(computePointSkyAccess(rimProduct, 1, 10, 6), 0.03, 'rim column (1, 6) is inside');
+  assert.equal(computePointSkyAccess(rimProduct, 1, 10, 6.001), 1.0, 'beyond rim is open sky');
+  assert.ok(Number.isFinite(caveMaskCeilingAt(rimSegs, 1, 6)), 'rim column carries the mask');
+  assert.equal(caveMaskCeilingAt(rimSegs, 1, 6.001), -Infinity, 'beyond rim has no mask');
 
   const zeroMistWorld = quickWorld(
     'zero_mist',
