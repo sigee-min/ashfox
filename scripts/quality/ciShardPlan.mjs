@@ -166,13 +166,36 @@ const addToBucket = (bucket, { unit, weight }, total) => {
   if (unit.exclusive) bucket.exclusive = true;
 };
 
+const packFlagged = (buckets, flagged) => {
+  const total = buckets.length;
+  // Each weight-ordered round owns one slot per shard. If an exclusive unit's
+  // slot already holds an exclusive from an earlier round, swap with a free
+  // non-exclusive or empty slot in this round, preserving the per-shard cap.
+  for (let start = 0; start < flagged.length; start += total) {
+    const round = flagged.slice(start, start + total);
+    const targets = [...buckets];
+    round.forEach(({ unit }, rank) => {
+      if (!unit.exclusive || !targets[rank].exclusive) return;
+      const alternate = targets.findIndex(
+        (bucket, index) => !bucket.exclusive && !round[index]?.unit.exclusive,
+      );
+      // If no slot is eligible, addToBucket fails closed below.
+      if (alternate !== -1) {
+        [targets[rank], targets[alternate]] = [targets[alternate], targets[rank]];
+      }
+    });
+    round.forEach((entry, rank) => addToBucket(targets[rank], entry, total));
+  }
+};
+
 const packConstrained = (units, volatileUnits, total) => {
+  if (!Number.isInteger(total) || total < 1) throw new Error('Expected at least one test shard.');
   const buckets = Array.from({ length: total }, () => ({ load: 0, items: [], exclusive: false }));
   const ordered = units
     .map((unit) => ({ unit, weight: Math.max(1, unit.cost) }))
     .sort((a, b) => b.weight - a.weight || shared.compareText(unitKey(a.unit), unitKey(b.unit)));
   const flagged = ordered.filter(({ unit }) => volatileUnits.has(unitKey(unit)));
-  flagged.forEach((entry, rank) => addToBucket(buckets[rank % total], entry, total));
+  packFlagged(buckets, flagged);
   for (const entry of ordered) {
     if (volatileUnits.has(unitKey(entry.unit))) continue;
     const candidates = entry.unit.exclusive

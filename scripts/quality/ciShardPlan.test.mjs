@@ -107,6 +107,19 @@ assert.ok(packTestJobs(units, NONE, noVolatile).every((job) => job.load === 0));
 const exclusive = units.map((unit) => ({ ...unit, exclusive: true }));
 const extra = ['y', 'z'].map((id) => ({ ...exclusive[0], id }));
 assert.throws(() => packTestJobs([...exclusive, ...extra], ALL, noVolatile), /exclusive/);
+assert.throws(
+  () =>
+    packTestJobs(
+      [...exclusive, ...extra],
+      ALL,
+      new Set([...exclusive, ...extra].map((unit) => `${unit.kind}:${unit.id}`)),
+    ),
+  /exclusive/,
+);
+assert.throws(
+  () => packTestJobs(units, ALL, noVolatile, { ...CI_PLAN, testJobs: 0 }),
+  /at least one test shard/,
+);
 
 // The variance list comes from configuration rather than planner constants.
 const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-volatile-'));
@@ -127,13 +140,14 @@ try {
 }
 assert.throws(() => packTestJobs(units, ALL, new Set(['cli:missing'])), /unknown units/);
 
-// Real measured weights: every consecutive seven flagged units are placed in distinct
-// jobs, with no job owning more than ceil(flagged / jobs). LPT cannot move those units.
+// Every consecutive seven flagged units are placed in distinct jobs, even when a
+// pool subject is flagged. No job gets over ceil(flagged / jobs) or two pool subjects.
 const volatile = readVolatileUnits();
 assert.deepEqual(
   [...volatile],
   JSON.parse(readFileSync(path.join(ROOT, 'config/ci-test-volatile.json'), 'utf8')),
 );
+const allPoolSubjects = readPoolSubjects();
 const flaggedLists = {
   engine: [...volatile].filter((key) => key.startsWith('engine:')).map((key) => key.slice(7)),
   cli: [...volatile].filter((key) => key.startsWith('cli:')).map((key) => key.slice(4)),
@@ -141,35 +155,81 @@ const flaggedLists = {
 const flaggedGroups = Object.fromEntries(
   Object.entries(readCaptureGroups()).filter(([group]) => volatile.has(`capture:${group}`)),
 );
-const flaggedUnits = buildTestUnits(
-  flaggedLists,
+const flaggedAndExclusiveUnits = buildTestUnits(
+  {
+    ...flaggedLists,
+    cli: [
+      ...new Set([
+        ...flaggedLists.cli,
+        ...[...allPoolSubjects].map((subject) => `apps/cli/tests/integration/${subject}`),
+      ]),
+    ],
+  },
   unitTimings.readTimingManifest(),
   flaggedGroups,
-  readPoolSubjects(),
+  allPoolSubjects,
 );
-const ranked = [...flaggedUnits].sort(
-  (a, b) => b.cost - a.cost || (`${a.kind}:${a.id}` < `${b.kind}:${b.id}` ? -1 : 1),
-);
-assert.ok(ranked.length >= CI_PLAN.testJobs);
-assert.equal(ranked.length, volatile.size);
-const unflaggedUnits = units.filter((unit) => !volatile.has(`${unit.kind}:${unit.id}`));
-const volatileJobs = packTestJobs([...unflaggedUnits, ...flaggedUnits], ALL, volatile);
-const placements = ranked.map((unit) =>
-  volatileJobs.findIndex((job) => job[unit.kind].includes(unit.id)),
-);
-assert.equal(new Set(placements.slice(0, CI_PLAN.testJobs)).size, CI_PLAN.testJobs);
-assert.deepEqual(
-  placements,
-  ranked.map((_, rank) => rank % CI_PLAN.testJobs),
-);
-for (const job of volatileJobs) {
-  const keys = ['engine', 'cli', 'capture'].flatMap((kind) =>
-    job[kind].map((id) => `${kind}:${id}`),
+const isFlagged = (unit) => volatile.has(`${unit.kind}:${unit.id}`);
+const flaggedUnits = flaggedAndExclusiveUnits.filter(isFlagged);
+const assertVolatilePlan = (entries) => {
+  const ranked = entries
+    .filter(isFlagged)
+    .sort((a, b) => b.cost - a.cost || (`${a.kind}:${a.id}` < `${b.kind}:${b.id}` ? -1 : 1));
+  assert.ok(ranked.length >= CI_PLAN.testJobs);
+  assert.equal(ranked.length, volatile.size);
+  const jobs = packTestJobs(entries, ALL, volatile);
+  const placements = ranked.map((unit) =>
+    jobs.findIndex((job) => job[unit.kind].includes(unit.id)),
   );
-  assert.ok(
-    keys.filter((key) => volatile.has(key)).length <= Math.ceil(volatile.size / CI_PLAN.testJobs),
+  assert.deepEqual(
+    placements.slice(0, CI_PLAN.testJobs),
+    Array.from({ length: CI_PLAN.testJobs }, (_, index) => index),
   );
-}
+  for (let start = CI_PLAN.testJobs; start < placements.length; start += CI_PLAN.testJobs) {
+    const round = placements.slice(start, start + CI_PLAN.testJobs);
+    assert.equal(new Set(round).size, round.length);
+  }
+  for (const kind of ['engine', 'cli', 'capture']) {
+    assertExactPartition(
+      kind,
+      entries.filter((unit) => unit.kind === kind).map((unit) => unit.id),
+      jobs.map((job) => job[kind]),
+    );
+  }
+  const exclusiveKeys = new Set(
+    entries.filter((unit) => unit.exclusive).map((unit) => `${unit.kind}:${unit.id}`),
+  );
+  for (const job of jobs) {
+    const keys = ['engine', 'cli', 'capture'].flatMap((kind) =>
+      job[kind].map((id) => `${kind}:${id}`),
+    );
+    assert.ok(
+      keys.filter((key) => volatile.has(key)).length <= Math.ceil(volatile.size / CI_PLAN.testJobs),
+    );
+    assert.ok(keys.filter((key) => exclusiveKeys.has(key)).length <= 1);
+  }
+};
+assertVolatilePlan(flaggedAndExclusiveUnits);
+
+// A telemetry overlay can change ranks: put build.test.ts in the same round-robin
+// slot as another exclusive unit in an earlier round, using the entire flagged set.
+const build = flaggedUnits.find((unit) => unit.id === 'apps/cli/tests/integration/build.test.ts');
+assert.ok(build?.exclusive);
+const prior = flaggedUnits.find((unit) => unit.exclusive && unit !== build);
+assert.ok(prior);
+const firstRound = [
+  prior,
+  ...flaggedUnits.filter((unit) => !unit.exclusive).slice(0, CI_PLAN.testJobs - 1),
+];
+const collisionOrder = [
+  ...firstRound,
+  build,
+  ...flaggedUnits.filter((unit) => !firstRound.includes(unit) && unit !== build),
+];
+assertVolatilePlan([
+  ...collisionOrder.map((unit, rank) => ({ ...unit, cost: collisionOrder.length - rank })),
+  ...flaggedAndExclusiveUnits.filter((unit) => !isFlagged(unit)),
+]);
 
 // Spread rule.
 assert.equal(spreadPercent([100, 85]), 15);
