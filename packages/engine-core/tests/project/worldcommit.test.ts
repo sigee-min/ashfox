@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import * as THREE from 'three';
-import { getWorldLighting } from '../../../../library/sdk/three/v185/worldLights';
+import { getWorldLighting } from '../../../../library/sdk/three/core/worldLights';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 
 const MANIFEST = {
