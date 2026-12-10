@@ -204,7 +204,10 @@ assert.match(workflow, /ciTestJob\.mjs --plan ci-plan\/test-plan\.json/);
 // The budget reads the whole timings directory so no record hides behind another (#522).
 assert.match(workflow, /ciTimings\.mjs budget "\$RUNNER_TEMP\/ashfox-timings"/);
 assert.doesNotMatch(workflow, /for record in .*ashfox-timings/);
-assert.match(workflow, /name: timings-tests-\$\{\{ matrix\.shard \}\}/);
+assert.match(
+  workflow,
+  /name: timings-tests-\$\{\{ matrix\.shard \}\}-a\$\{\{ github\.run_attempt \}\}/,
+);
 assert.match(workflow, /runParallelChecks\.js static/);
 assert.match(workflow, /runParallelChecks\.js site/);
 // Tracked config/ci-test-timings.json is never a cache restore or save target.
