@@ -6,12 +6,10 @@ import {
   canonicalJsonString,
   checkWorkspaceModularity,
   collectEntryClosure,
-  elaborateModelVariants,
   readDirectoryWorkspace,
   validateWorkspaceLayout,
   type DirectoryFile,
   type DirectoryWorkspace,
-  type ElaboratedVariantSource,
   type ModelDamageStateMeta,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
@@ -26,9 +24,11 @@ import {
   entrySelectorKey,
   joinPackagePath,
   loadSourceMetadata,
+  sliceModelEntryVariants,
   validateDeclaredSnapshotFiles,
   type AssetEntryKind,
   type NativeSourceMetadata,
+  type VariantEntrySlice,
 } from './planLayout';
 import { prepareNodeSound, type PreparedNodeSound } from './soundPlan';
 import { resolveStdLibraryFiles } from './stdlib';
@@ -205,71 +205,32 @@ const resolvePlannedEntry = (
   };
 };
 
-const variantPaths = (
-  pkgRoot: string,
-  fullPath: string,
-  modelId: string,
-): readonly [string, string] => {
-  const rel =
-    pkgRoot && fullPath.startsWith(`${pkgRoot}/`) ? fullPath.slice(pkgRoot.length + 1) : fullPath;
-  const slash = rel.lastIndexOf('/');
-  const dir = slash >= 0 ? rel.slice(0, slash + 1) : '';
-  const variantRel = `${dir}__variant_${modelId}.ashfox`;
-  return [variantRel, joinPackagePath(pkgRoot, variantRel)];
-};
-
 const buildVariantPlannedEntry = (
-  config: DirectoryWorkspace,
-  item: { readonly entry: WorkspaceEntrySelector; readonly path: string },
+  sourcePath: string,
   closurePaths: readonly string[],
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
   fileHashByPath: ReadonlyMap<string, string>,
-  variant: ElaboratedVariantSource,
+  slice: VariantEntrySlice,
 ): PlannedEntry => {
-  const pkg = config.packages.find((p) => p.name === item.entry.packageName)!;
-  const [variantRel, variantFull] = variantPaths(pkg.root, item.path, variant.modelId);
-  const selector = { packageName: pkg.name, entryName: variant.modelId };
-  const vConfig: DirectoryWorkspace = {
-    ...config,
-    packages: config.packages.map((p) =>
-      p.name === pkg.name
-        ? {
-            ...p,
-            manifest: {
-              ...p.manifest,
-              entries: [
-                ...p.manifest.entries.filter((e) => e.name !== item.entry.entryName),
-                { name: variant.modelId, path: variantRel },
-              ],
-            },
-          }
-        : p,
-    ),
-  };
-  const nextClosure = closurePaths.map((p) => (p === item.path ? variantFull : p));
-  const files = nextClosure.map((p) =>
-    p === variantFull ? { path: variantFull, source: variant.source } : filesByPath.get(p)!,
+  const { entry, variantPath, files, subConfigJson, damageState } = slice;
+  const fileHashes = files.map((file) =>
+    file.path === variantPath ? digest(file.source) : fileHashByPath.get(file.path)!,
   );
-  const fileHashes = nextClosure.map((p) =>
-    p === variantFull ? digest(variant.source) : fileHashByPath.get(p)!,
-  );
-  const subConfigJson = buildSubConfigJson(vConfig, selector, variantFull, new Set(nextClosure));
   return {
     kind: 'model',
-    entry: selector,
-    sourcePath: item.path,
+    entry,
+    sourcePath,
     closurePaths,
     files,
     subConfigJson,
     closureHash: digest(
       json({
-        entry: selector,
+        entry,
         subConfigJson,
         fileHashes,
-        ...(variant.damageState ? { damageState: variant.damageState } : {}),
+        ...(damageState ? { damageState } : {}),
       }),
     ),
-    ...(variant.damageState ? { damageState: variant.damageState } : {}),
+    ...(damageState ? { damageState } : {}),
   };
 };
 
@@ -292,12 +253,10 @@ const resolvePlannedEntriesForItem = (
     soundBudget,
   );
   if (base.kind !== 'model') return [base];
-  const src = filesByPath.get(item.path)?.source;
-  if (!src || !/\bvariant\b/.test(src)) return [base];
-  const variants = elaborateModelVariants(src, item.path);
+  const variants = sliceModelEntryVariants(config, item, base.closurePaths, filesByPath);
   if (variants.length === 0) return [base];
   return variants.map((v) =>
-    buildVariantPlannedEntry(config, item, base.closurePaths, filesByPath, fileHashByPath, v),
+    buildVariantPlannedEntry(item.path, base.closurePaths, fileHashByPath, v),
   );
 };
 

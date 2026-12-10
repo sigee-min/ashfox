@@ -216,13 +216,95 @@ const testEffectiveSourceBudget = (temp: string, kind: 'files' | 'bytes'): void 
   assertDiagnosticParity(wsPath, temp, 'source.budget');
 };
 
+const testVariantGraphBudget = (temp: string): void => {
+  const dir = path.join(temp, 'variant-budget');
+  const modelDir = path.join(dir, 'assets/models');
+  const stdDir = path.join(dir, 'library/std/model/anatomy');
+  fs.mkdirSync(modelDir, { recursive: true });
+  fs.mkdirSync(stdDir, { recursive: true });
+  const wsPath = path.join(dir, '.ashfoxworkspace');
+  fs.writeFileSync(wsPath, singleEntryWorkspaceJson('variant-budget'));
+  // The sealed graph permits at most 256 entries, but check seals each variant separately.
+  const variants = Array.from({ length: 257 }, (_, i) => `v${String(i).padStart(3, '0')}`);
+  fs.writeFileSync(
+    path.join(modelDir, 'probe.ashfox'),
+    `ashfox 1
+model probe {
+  import "std/model/anatomy/human_body" as body;
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = body.S;
+  surface contract SC { chart box_skin box { coverage = opaque; } material = opaque; }
+  surface skin: SC {
+    material = opaque;
+    texture atlas {
+      density = 2; background = bg; background_alpha = 255;
+      palette { bg = #282c34; tone = (#3c4252, #6f7991, #abb6cf); }
+      chart box_skin box { fill = tone; }
+    }
+  }
+  component Body {
+    requires rig r: body.R; requires surface s: SC;
+    bind bone root to r.root;
+    geometry { bone root { cube box_body { origin = (0u, 0u, 0u); size = (4u, h, 4u); surface = s.box_skin; } } }
+  }
+  use Body as main { r = body.R; s = skin; }
+  ${variants.map((v, i) => `variant ${v} { h = ${i % 2 === 0 ? 4 : 8}u; }`).join('\n  ')}
+}`,
+  );
+  fs.writeFileSync(
+    path.join(stdDir, 'human_body.ashfox'),
+    `ashfox 1
+module human_body {
+  export rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+  export skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
+}`,
+  );
+
+  const check = runCli(['check', wsPath, '--json', '--no-cache'], temp);
+  assert.equal(check.status, 0, check.stderr || check.stdout.slice(0, 500));
+  const checked = JSON.parse(check.stdout) as {
+    result: { products: readonly { entry: { entryName: string } }[] };
+  };
+  assert.deepEqual(
+    checked.result.products.map((product) => product.entry.entryName),
+    variants.map((v) => `probe_${v}`),
+  );
+  const catalog = runCli(['library', 'std', 'catalog', '--workspace', wsPath, '--json'], temp);
+  assert.equal(catalog.status, 0, catalog.stderr || catalog.stdout.slice(0, 500));
+  const report = JSON.parse(catalog.stdout) as {
+    result: {
+      modules: readonly {
+        specifier: string;
+        usedBy: readonly {
+          workspace: string;
+          packageName: string;
+          entryName: string;
+          sourcePath: string;
+        }[];
+      }[];
+    };
+  };
+  const body = report.result.modules.find(
+    (module) => module.specifier === 'std/model/anatomy/human_body',
+  );
+  assert.deepEqual(body?.usedBy, [
+    {
+      workspace: 'variant-budget/.ashfoxworkspace',
+      packageName: 'models',
+      entryName: 'probe',
+      sourcePath: 'variant-budget/assets/models/probe.ashfox',
+    },
+  ]);
+};
+
 const main = (): void => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-libcatalog-'));
+  const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-libcatalog-')));
   try {
     testCatalogGraphValidation(temp);
     testCatalogInvalidEdges(temp);
     testEffectiveSourceBudget(temp, 'files');
     testEffectiveSourceBudget(temp, 'bytes');
+    testVariantGraphBudget(temp);
     process.stdout.write('libcatalog: catalog and check diagnostics match\n');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
