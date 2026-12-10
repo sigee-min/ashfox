@@ -202,6 +202,9 @@ const searchFixture = (lang) => {
   nodes.dialog.showModal = () => {
     nodes.dialog.open = true;
   };
+  nodes.open.focus = () => {
+    nodes.open.focused = true;
+  };
   nodes.input.focus = () => {
     nodes.input.focused = true;
   };
@@ -243,6 +246,7 @@ for (const [lang, error, retry] of [
     const ui = searchFixture(lang);
     ui.clickOpen();
     assert.equal(ui.dialog.open, true);
+    assert.equal(ui.open.focused, true);
     assert.equal(ui.input.focused, true);
     ui.clickOpen();
     assert.equal(ui.requests.length, 1);

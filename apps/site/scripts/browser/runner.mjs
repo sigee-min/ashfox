@@ -21,8 +21,9 @@ export const BROWSER_CASES = [
   ['landing', 390, false, false, '/ko/'],
   ['landing', 320, true, true, '/ko/'],
   ['studio-deeplink', 1440, false, false, '/assets/?asset=griffin_boss'],
-  ['docs', 1440, false, false, '/ko/docs/guides/install/'],
-  ['docs', 390, false, false, '/docs/guides/install/'],
+  ...['/docs/guides/install/', '/ko/docs/guides/install/'].flatMap((route) =>
+    [320, 390, 780, 781, 1440].map((width) => ['docs', width, false, false, route]),
+  ),
 ];
 
 export const isFastLayoutCase = (testCase) => {

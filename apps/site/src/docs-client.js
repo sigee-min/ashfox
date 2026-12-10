@@ -57,7 +57,7 @@ const initDocsSearch = () => {
   const trigger = document.querySelector('[data-docs-search-open]');
   const input = document.querySelector('[data-docs-search-input]');
   const results = document.querySelector('[data-docs-search-results]');
-  if (!shell || !dialog || !input || !results) return;
+  if (!shell || !dialog || !trigger || !input || !results) return;
 
   const messages = searchMessages[document.documentElement.lang] ?? searchMessages.en;
   let index = null;
@@ -88,13 +88,17 @@ const initDocsSearch = () => {
     return pending;
   };
 
-  const openModal = () => {
-    if (!dialog.open) dialog.showModal();
+  const openModal = (event) => {
+    if (!dialog.open) {
+      if (event.currentTarget === trigger || document.activeElement === document.body)
+        trigger.focus();
+      dialog.showModal();
+    }
     input.focus();
     return loadIndex();
   };
 
-  trigger?.addEventListener('click', openModal);
+  trigger.addEventListener('click', openModal);
   input.addEventListener('input', render);
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) dialog.close();
@@ -102,7 +106,7 @@ const initDocsSearch = () => {
   document.addEventListener('keydown', (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
-      void openModal();
+      void openModal(event);
     }
   });
 };
