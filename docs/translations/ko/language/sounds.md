@@ -46,6 +46,10 @@
 - **필터 및 EQ**: `highpass = <ctrl>;`, `lowpass = <ctrl>;`, `filter : <lowpass|highpass|bandpass|notch> { cutoff = <ctrl>; [q = <ctrl>;] }`, `eq { [low = (hz, db);] [mid = (hz, db, q);] [high = (hz, db);] }`.
 - **드라이브, 익사이터 및 FX**: `drive : <tape|tube|grit|fold> { amount = <0..10>; }` (또는 `drive = <0..10>;`), `exciter { amount = <0..2>; [freq = <1200..8000hz>;] [air = <0..1>;] }` (4배 오버샘플링 2.5–12 kHz 배음 존재감 익사이터), 반복 가능한 `fx : <chorus|phaser|delay|shimmer> { ... }` (`time_ms`, `ping_pong`, `shift_semitones`, `damping = <hz>`), `pan = <ctrl>;` (`-1..1`), `duck { by = <voice>; amount = <0..1>; release_ms = <5..2000ms>; }`, `drift { target = <gain|cutoff|pitch|pan>; depth = <0..1>; [rate = <0.05..20hz>;] [seed = <int>;] }`.
 
+보이스 FX 범위에는 양 끝값이 포함됩니다. 코러스와 페이저의 `rate`는 `0.05..8hz`입니다.
+페이저의 `stages`는 `2..8` 범위의 정수입니다. 딜레이의 `feedback`은 `0..0.92`,
+`damping`은 `300..18000hz`입니다. 시머의 `feedback`은 `0..0.85`입니다.
+
 ## 시퀀스, 공간, 루프, 오딧
 
 각 `seq <id> { ... }`는 선택 `start = <dur>;`, `repeat { count = <N>; period = <dur>; }`, `step <id> { voice = <voiceRef>; at = <dur>; duration = <dur>; [gain = ...;] [pitch = <cents>;] [vary_timing = a..b;] [vary_pitch = a..b;] [vary_gain = a..b;] [vary_duration = a..b;] }`를 포함합니다.

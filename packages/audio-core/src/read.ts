@@ -14,6 +14,7 @@ import {
   type VoiceExciterSpec,
   type VoiceFxItem,
 } from './contract';
+import { FX_BOUNDS } from './fxBounds';
 import { validatePlan, type SoundBudget } from './plan';
 import { readControl, readGainControl, readVoiceFilter } from './readControl';
 import { readSource } from './readSource';
@@ -200,11 +201,11 @@ const readVoiceExciter = (raw: unknown, path: string): VoiceExciterSpec => {
 
 const readChorusFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
   closed(f, ['kind', 'mix'], path, ['rate', 'depth']);
-  const rate = readOptNum(f, 'rate', 0.05, 10, path);
-  const depth = readOptNum(f, 'depth', 0, 1, path);
+  const rate = readOptNum(f, 'rate', ...FX_BOUNDS.modulationRate, path);
+  const depth = readOptNum(f, 'depth', ...FX_BOUNDS.chorusDepth, path);
   return {
     kind: 'chorus',
-    mix: number(f.mix, 0, 1, `${path}.mix`),
+    mix: number(f.mix, ...FX_BOUNDS.mix, `${path}.mix`),
     ...(rate !== undefined ? { rate } : {}),
     ...(depth !== undefined ? { depth } : {}),
   };
@@ -212,12 +213,14 @@ const readChorusFx = (f: Record<string, unknown>, path: string): VoiceFxItem => 
 
 const readPhaserFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
   closed(f, ['kind', 'mix'], path, ['rate', 'stages']);
-  const rate = readOptNum(f, 'rate', 0.05, 10, path);
+  const rate = readOptNum(f, 'rate', ...FX_BOUNDS.modulationRate, path);
   const stages =
-    f.stages !== undefined ? number(f.stages, 2, 12, `${path}.stages`, true) : undefined;
+    f.stages !== undefined
+      ? number(f.stages, ...FX_BOUNDS.phaserStages, `${path}.stages`, true)
+      : undefined;
   return {
     kind: 'phaser',
-    mix: number(f.mix, 0, 1, `${path}.mix`),
+    mix: number(f.mix, ...FX_BOUNDS.mix, `${path}.mix`),
     ...(rate !== undefined ? { rate } : {}),
     ...(stages !== undefined ? { stages } : {}),
   };
@@ -225,13 +228,13 @@ const readPhaserFx = (f: Record<string, unknown>, path: string): VoiceFxItem => 
 
 const readDelayFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
   closed(f, ['kind', 'mix', 'timeMs'], path, ['feedback', 'damping', 'pingPong']);
-  const feedback = readOptNum(f, 'feedback', 0, 0.95, path);
-  const damping = readOptNum(f, 'damping', 200, 18000, path);
+  const feedback = readOptNum(f, 'feedback', ...FX_BOUNDS.delayFeedback, path);
+  const damping = readOptNum(f, 'damping', ...FX_BOUNDS.delayDamping, path);
   const pingPong = f.pingPong !== undefined ? bool(f.pingPong, `${path}.pingPong`) : undefined;
   return {
     kind: 'delay',
-    mix: number(f.mix, 0, 1, `${path}.mix`),
-    timeMs: number(f.timeMs, 1, 1000, `${path}.timeMs`),
+    mix: number(f.mix, ...FX_BOUNDS.mix, `${path}.mix`),
+    timeMs: number(f.timeMs, ...FX_BOUNDS.delayTimeMs, `${path}.timeMs`),
     ...(feedback !== undefined ? { feedback } : {}),
     ...(damping !== undefined ? { damping } : {}),
     ...(pingPong !== undefined ? { pingPong } : {}),
@@ -240,11 +243,11 @@ const readDelayFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
 
 const readShimmerFx = (f: Record<string, unknown>, path: string): VoiceFxItem => {
   closed(f, ['kind', 'mix'], path, ['feedback', 'shiftSemitones']);
-  const feedback = readOptNum(f, 'feedback', 0, 0.95, path);
-  const shiftSemitones = readOptNum(f, 'shiftSemitones', 0, 24, path);
+  const feedback = readOptNum(f, 'feedback', ...FX_BOUNDS.shimmerFeedback, path);
+  const shiftSemitones = readOptNum(f, 'shiftSemitones', ...FX_BOUNDS.shimmerShiftSemitones, path);
   return {
     kind: 'shimmer',
-    mix: number(f.mix, 0, 1, `${path}.mix`),
+    mix: number(f.mix, ...FX_BOUNDS.mix, `${path}.mix`),
     ...(feedback !== undefined ? { feedback } : {}),
     ...(shiftSemitones !== undefined ? { shiftSemitones } : {}),
   };
