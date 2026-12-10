@@ -319,7 +319,7 @@ try {
   );
   assert.equal(binMiss, null, '1-byte over-budget binary cache file is treated as a miss');
 
-  // Default per-file JSON cap (16 MiB) rejects an oversized file even under default 1024 MiB budget.
+  // Default per-file JSON cap (16 MiB) rejects an oversized file even under the default 768 MiB budget.
   const hugeJsonPath = path.join(cacheDir, 'huge-json.json');
   const hugeFd = fs.openSync(hugeJsonPath, 'w');
   try {

@@ -20,8 +20,12 @@ const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v1';
 const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
 const CACHE_KEY_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/u;
 
-/** Default size budget for one `.ashfox-cache` directory; least recently used entries go first. */
-const DEFAULT_CACHE_BUDGET_MB = 1024;
+/**
+ * Default size budget for one `.ashfox-cache` directory; least recently used entries go first.
+ * The single budget source (#516): 1.5x the measured clean showcase live set (387,911,749 B,
+ * 267 entries, Linux scratch run 48502455931 on main 86db8102), rounded up to 256 MiB.
+ */
+const DEFAULT_CACHE_BUDGET_MB = 768;
 /** Default per-file read limit for one `.ashfox-cache` JSON entry. */
 const DEFAULT_MAX_CACHE_JSON_BYTES = 16 * 1024 * 1024;
 /** Default per-file read limit for one `.ashfox-cache` binary entry. */

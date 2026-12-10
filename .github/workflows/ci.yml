@@ -211,10 +211,7 @@ jobs:
             ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
       - run: node scripts/quality/ciCpuMeter.mjs start
       - name: Test product oracle, check determinism, then validate every GLB
-        env:
-          # Audit observed 878 showcase oracle entries (~1118-1142 MiB) with 74 evictions under
-          # the 1024 MiB default; raise the budget only on main-push seeding so PRs stay unchanged.
-          ASHFOX_CACHE_BUDGET_MB: ${{ env.CI_ON_MAIN_PUSH == 'true' && '1536' || '' }}
+        # The cache budget has one source, the diskCache default; CI sets no override.
         run: node scripts/quality/products.test.js && node scripts/quality/products.js
       - name: Report CPU utilization
         if: ${{ !cancelled() }}
