@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+import { collectCivilAuditGates } from '../../src/audit/world/civilAudit';
 import type { WorldProduct } from '../../src/compiler/world/contract';
+import { distToPlacementBox } from '../../src/compiler/world/footprint';
 import { TREE_SPECIES_IDS, TREE_SPECIES_META } from '../../src/compiler/world/treeCatalog';
 import { WORLD_PROP_CATALOG, isWorldPropAsset } from '../../src/compiler/world/village/propCatalog';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import {
+  VILLAGE_TREE_DENSITY,
+  villageTreeSpaceOf,
+} from '../../src/compiler/world/village/villageTrees';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { planTreeStamp } from '../../src/export/targets/gltf/world/worldTreePlan';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
@@ -67,9 +73,106 @@ assert.ok(['english_oak', 'blossom_maple', 'silver_birch'].includes(plaza.p.asse
 for (const { p } of townTrees.filter(({ p }) => p.id.startsWith('orchard_'))) {
   assert.equal(p.asset, 'orchard_tree', `${p.id} is a fruit tree`);
 }
-for (const { p } of townTrees.filter(({ p }) => /^tree_(?!plaza)/.test(p.id))) {
+for (const { p } of townTrees.filter(({ p }) => p.id.startsWith('tree_yard_'))) {
   assert.ok(['orchard_tree', 'silver_birch'].includes(p.asset), `${p.id} is a yard species`);
 }
+for (const { p } of townTrees.filter(({ p }) => p.id.startsWith('tree_alley_'))) {
+  assert.ok(['silver_birch', 'orchard_tree'].includes(p.asset), `${p.id} is an alley species`);
+}
+
+// 2b. #506: density SSOT is frozen, deterministic across compiles, clears roofs/roads, and fails closed.
+assert.ok(Object.isFrozen(VILLAGE_TREE_DENSITY), 'VILLAGE_TREE_DENSITY is frozen');
+for (const regime of ['rural', 'medieval_town', 'castle_citadel', 'modern_urban'] as const) {
+  assert.ok(Object.isFrozen(VILLAGE_TREE_DENSITY[regime]), `${regime} row is frozen`);
+  for (const space of ['plaza', 'alley', 'yard'] as const) {
+    const r = VILLAGE_TREE_DENSITY[regime][space];
+    assert.ok(Object.isFrozen(r) && Object.isFrozen(r.canopyCoverage), `${regime}.${space} frozen`);
+    assert.ok(r.minCount >= 0 && r.minCount <= r.maxCount, `${regime}.${space} count range`);
+    assert.ok(
+      r.canopyCoverage[0] >= 0 &&
+        r.canopyCoverage[0] <= r.canopyCoverage[1] &&
+        r.canopyCoverage[1] <= 1,
+      `${regime}.${space} canopy range`,
+    );
+  }
+}
+
+const townSecond = compileTestWorld(parseWorldSource(TOWN_SRC, 'medieval_town.ashfox'));
+assert.deepEqual(
+  villageTrees(town).map(({ p }) => [p.id, p.asset, p.position]),
+  villageTrees(townSecond).map(({ p }) => [p.id, p.asset, p.position]),
+  'village tree placement is deterministic across two compiles',
+);
+
+const densityGateOf = (product: WorldProduct) =>
+  collectCivilAuditGates(product).find((g) => g.id === 'village_tree_density')!;
+
+assert.equal(densityGateOf(town).passed, true, 'medieval_town passes village_tree_density');
+assert.ok(
+  townTrees.some(({ p }) => villageTreeSpaceOf(p.id) === 'plaza'),
+  'town plants plaza trees',
+);
+assert.ok(
+  townTrees.some(({ p }) => villageTreeSpaceOf(p.id) === 'yard'),
+  'town plants yard trees',
+);
+
+// Crown-vs-building roof-clearance edge check on every village tree in town.
+for (const { s, p } of townTrees) {
+  const space = villageTreeSpaceOf(p.id);
+  if (!space) continue;
+  const meta = TREE_SPECIES_META[p.asset as keyof typeof TREE_SPECIES_META];
+  const minCrown =
+    p.id === 'tree_plaza' ? Math.min(4.5, meta.minSpreadM * 0.5) : meta.minSpreadM * 0.5;
+  for (const b of s.placements) {
+    const d = distToPlacementBox(b, p.position[0], p.position[2]);
+    assert.ok(
+      d >= minCrown - 1e-6,
+      `${p.id} clears ${b.alias} roof (${d.toFixed(2)} >= ${minCrown})`,
+    );
+  }
+}
+
+// Failure-path regression: density 0 (under-density) and max + 1 (over-density) fail closed.
+const withSettlementProps = (
+  product: WorldProduct,
+  mutate: (
+    props: NonNullable<WorldProduct['settlements'][number]['village']>['props'],
+  ) => NonNullable<WorldProduct['settlements'][number]['village']>['props'],
+): WorldProduct => ({
+  ...product,
+  settlements: product.settlements.map((s) =>
+    s.village ? { ...s, village: { ...s.village, props: mutate(s.village.props) } } : s,
+  ),
+});
+
+const barePlaza = withSettlementProps(town, (props) =>
+  props.filter((p) => villageTreeSpaceOf(p.id) !== 'plaza'),
+);
+const bareGate = densityGateOf(barePlaza);
+assert.equal(bareGate.passed, false, '0 plaza trees fails village_tree_density');
+assert.ok(
+  bareGate.targets.some((t) => t.endsWith(':plaza_count_low')),
+  'reports plaza_count_low',
+);
+
+const overPlaza = withSettlementProps(town, (props) => [
+  ...props,
+  ...Array.from({ length: VILLAGE_TREE_DENSITY.medieval_town.plaza.maxCount + 1 }, (_, i) => ({
+    id: `tree_plaza_extra_${i}`,
+    kind: 'tree',
+    asset: 'silver_birch',
+    position: [0.5 + i * 5, 0, 0.5] as const,
+    facingDeg: 0,
+    scale: 1,
+  })),
+]);
+const overGate = densityGateOf(overPlaza);
+assert.equal(overGate.passed, false, 'exceeding maxCount fails village_tree_density');
+assert.ok(
+  overGate.targets.some((t) => t.endsWith(':plaza_count_high')),
+  'reports plaza_count_high',
+);
 
 // 3. The micro-voxel street tree prop is gone; boulevards plant real `urban_street_tree`s.
 assert.equal(isWorldPropAsset('street_tree_grate'), false);
@@ -113,9 +216,26 @@ const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
   const worlds = ['aethelgard_openworld', 'frostspire_basin', 'thornhold_basin'] as const;
   for (const product of [metro, ...worlds.map((id) => compileShowcaseWorld(id))]) {
+    const gate = densityGateOf(product);
+    assert.equal(gate.passed, true, `${product.id} passes village_tree_density: ${gate.message}`);
+    const trees = villageTrees(product);
+    assert.ok(
+      trees.some(({ p }) => villageTreeSpaceOf(p.id) === 'plaza'),
+      `${product.id} plants plaza trees`,
+    );
+    assert.ok(
+      trees.some(({ p }) => villageTreeSpaceOf(p.id) === 'alley'),
+      `${product.id} plants alley trees`,
+    );
+    if (product.id !== 'metro_crossing') {
+      assert.ok(
+        trees.some(({ p }) => villageTreeSpaceOf(p.id) === 'yard'),
+        `${product.id} plants yard trees`,
+      );
+    }
     const { size, chunkSize } = product.heightfield;
     const chunks = new Set(
-      villageTrees(product).map(({ p }) =>
+      trees.map(({ p }) =>
         [p.position[0], p.position[2]].map((v) => Math.floor((v + size / 2) / chunkSize)).join(':'),
       ),
     );
@@ -132,6 +252,21 @@ const run = async (): Promise<void> => {
       );
     }
   }
+  // Modern urban yard=0 boundary: adding a yard tree to metro_crossing fails closed.
+  const metroBadYard = withSettlementProps(metro, (props) => [
+    ...props,
+    {
+      id: 'tree_yard_illegal_1',
+      kind: 'tree',
+      asset: 'urban_street_tree',
+      position: [10.5, 8, 10.5] as const,
+      facingDeg: 0,
+      scale: 1,
+    },
+  ]);
+  const metroBadGate = densityGateOf(metroBadYard);
+  assert.equal(metroBadGate.passed, false, 'modern_urban yard tree fails village_tree_density');
+  assert.ok(metroBadGate.targets.includes('central_crossing:yard_count_high'));
   console.log('villagetrees: village dressing plants imported catalog species, fail closed');
 };
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })

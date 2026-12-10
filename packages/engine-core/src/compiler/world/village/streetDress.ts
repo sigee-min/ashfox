@@ -4,7 +4,8 @@ import { isLampCovered } from './fixtureSpacing';
 import { dressModernUrban } from './modernDress';
 import type { WorldPropAsset } from './propCatalog';
 import { propSpecOf } from './propCatalog';
-import { placeProp, placeTree, type DressingCtx, type PropPose } from './propSite';
+import { placeProp, type DressingCtx, type PropPose } from './propSite';
+import { stampVillageTrees, type VillageTreeSite } from './villageTrees';
 
 export { dressModernUrban };
 
@@ -85,20 +86,6 @@ const PLAZA_LAMP_RING_M = (r: number): readonly number[] => [r + 0.6, r - 0.4, r
 
 /** Every trader on the square sells something else. */
 const STALLS = ['market_stall', 'stall_bakery', 'stall_cloth'] as const;
-const GRAND_CROWN_M = 4.5;
-
-/** The old oak or blossoming maple the village grew around, or a birch where roofs crowd it. */
-const plantGreenTree = (ctx: DressingCtx, spots: readonly Xz[]): void => {
-  const [x, z] = ctx.village.plazaCenter;
-  const grand = hash2d(x, z, 577) < 0.5 ? 'english_oak' : 'blossom_maple';
-  const req = { id: 'tree_plaza', zone: 'paved' } as const;
-  const old = placeTree(
-    ctx,
-    { ...req, asset: grand, crownM: GRAND_CROWN_M, optional: true },
-    spots,
-  );
-  if (!old) placeTree(ctx, { ...req, asset: 'silver_birch' }, spots);
-};
 
 const pitchStalls = (ctx: DressingCtx): void => {
   const { dressing, plazaRadius: r } = ctx.village;
@@ -126,8 +113,8 @@ const plantSquare = (ctx: DressingCtx): void => {
   }
 };
 
-/** Lamps, seats, stalls, a notice board and one shade tree around the green. */
-export const dressPlaza = (ctx: DressingCtx): void => {
+/** Lamps, seats, stalls, a notice board and shade trees around the green. */
+export const dressPlaza = (ctx: DressingCtx, treeSites: readonly VillageTreeSite[]): void => {
   const { dressing, plazaRadius: r, parcels } = ctx.village;
   const lamps = PLAZA_LAMPS[dressing];
   const lamp: WorldPropAsset = isModern(ctx) ? 'modern_streetlight' : 'village_lantern';
@@ -152,6 +139,7 @@ export const dressPlaza = (ctx: DressingCtx): void => {
     );
   }
   if (isModern(ctx)) {
+    stampVillageTrees(ctx, 'plaza', treeSites);
     const planters = dressing === 'high' ? 4 : 2;
     for (let i = 0; i < planters; i += 1) {
       placeProp(
@@ -162,11 +150,7 @@ export const dressPlaza = (ctx: DressingCtx): void => {
     }
     return;
   }
-  const crown = ringPoses(ctx, 0.5, 4, [r - 1, r, r + 1]).map((p) => p.at);
-  const rest = [1.5, 2.5, 3.5].flatMap((s) =>
-    ringPoses(ctx, s, 4, [r - 1, r, r + 1]).map((p) => p.at),
-  );
-  plantGreenTree(ctx, [...crown, ...rest]);
+  stampVillageTrees(ctx, 'plaza', treeSites);
   placeProp(
     ctx,
     { id: 'notice_board', asset: 'notice_board', zone: 'paved' },
