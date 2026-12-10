@@ -81,9 +81,6 @@ export const encodeGifSurfaceFrame = (
 export const finishGifCaptureSurface = (surface: GifCaptureSurface): Uint8Array =>
   surface.recorder.finish();
 
-export const gifCaptureByteLength = (surface: GifCaptureSurface): number =>
-  surface.recorder.byteLength();
-
 export const disposeGifCaptureSurface = (surface: GifCaptureSurface): void => {
   disposeCaptureSurface(surface);
 };
