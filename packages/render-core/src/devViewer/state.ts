@@ -45,7 +45,7 @@ const applyViewerState = async (
   renderDiagnostics(ctx.dom, state.diagnostics);
   if (!state.ok) return;
   if (state.document)
-    return mountModelContent(ctx, state.document, state.inspectRefs, token, loaders);
+    return mountModelContent(ctx, state.document, state.inspectRefs, token, loaders, state.glbMeta);
   if (state.structure)
     return mountStructureContent(ctx, state.structure, state.inspectRefs, token, loaders);
   if (state.vfx) return mountVfxContent(ctx, state.vfx, state.inspectRefs, token, loaders);

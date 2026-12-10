@@ -5,6 +5,7 @@ import type { SourceSpan } from '../source/contract';
 import { SourceFailureError, sourceLocation } from '../source/failure';
 import { keySourceSpan, noteSourceSpan } from '../source/spans';
 import { formatDidYouMean } from '../source/suggest';
+import { validateModelBuildPreview } from './buildPreview';
 
 export type DeclaredAssetKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
 
@@ -371,6 +372,10 @@ export const validateSinglePreview = (
     failDecl(file, 'preview with kind = "gif" cannot specify sheet');
   }
   if (kind === 'world') assertWorldPreviewSpec(out, file);
+  if (kind === 'model' && out.mode === 'build') {
+    const err = validateModelBuildPreview(out);
+    if (err) failDecl(file, err);
+  }
   if (out.sheet === 'turnaround' && kind !== 'model' && kind !== 'structure') {
     failDecl(file, 'sheet turnaround requires model or structure asset');
   }

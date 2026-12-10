@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { ProjectDocument, SourceLocation } from '@ashfox/engine-core';
+import type { ModelGlbMetaOptions } from '../glbModel';
 import type { StructureObservationPayload } from '../glbStruct';
 import type { VfxObservationPayload } from '../glbVfx';
 
@@ -52,6 +53,7 @@ export interface DevViewerState {
   readonly diagnostics: readonly DevDiagnostic[];
   readonly inspectRefs: readonly DevInspectRef[];
   readonly document?: ProjectDocument;
+  readonly glbMeta?: ModelGlbMetaOptions;
   readonly structure?: StructureObservationPayload;
   readonly vfx?: VfxObservationPayload;
   readonly png?: string;

@@ -58,6 +58,7 @@ const noopCases: readonly {
   { label: 'empty rig sockets', options: { rigSockets: [] } },
   { label: 'empty rig contract', options: { rigContract: '' } },
   { label: 'incomplete humanoid', bones: PARTIAL_HUMANOID },
+  { label: 'humanoid bone names without rigSockets', bones: HUMANOID },
 ];
 for (const { label, bones = [], hooks, options } of noopCases) {
   for (const nodeCount of [0, SCALE_NODE_COUNT]) {
@@ -111,11 +112,6 @@ const emitCases: readonly {
     appended: { name: 'anchor_crest', parent: 'bone_2' },
   },
   { label: 'rig contract', options: { rigContract: 'BossMultiRig' } },
-  {
-    label: 'complete humanoid',
-    bones: HUMANOID,
-    appended: { name: 'anchor_main_hand', parent: 'right_hand' },
-  },
 ];
 for (const { label, bones = [], hooks, options, appended } of emitCases) {
   const { document } = makeTrackedDocument(bones, 9);

@@ -13,10 +13,8 @@ import { identityMat4, multiplyMat4, trsMat4, type Mat4 } from './mesh/transform
 import { quaternionFromEuler } from './spatial';
 import {
   attachNodeChild,
-  collectAutoHumanoidAnchors,
   collectRigSocketAnchors,
   ensureArmorMountAnchor,
-  isHumanoidRig,
   localPoseUnderBone,
   resolveArmorExtras,
   resolveRigExtras,
@@ -287,8 +285,7 @@ const mergeAshfoxHooksExtras = <T extends GltfDocument>(
 
 /**
  * Append `anchor_<id>` Empty Nodes and canonical `extras.ashfox` metadata to a glTF document.
- * Emits all compiled `rigSockets` as bone-parented empty nodes, falling back to
- * `AUTO_HUMANOID_SOCKETS` only when `rigSockets` is absent.
+ * Emits all compiled `rigSockets` and explicit hooks as bone-parented empty nodes.
  */
 export const appendHooksToGltfDocument = <T extends GltfDocument>(
   document: T,
@@ -298,7 +295,7 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
   const boneMap = buildBoneIndexMap(document.nodes);
   const hasRigSockets = (options.rigSockets?.length ?? 0) > 0;
   const hasRigContract = Boolean(options.rigContract);
-  if (!hasGlbHookItems(hooks) && !hasRigSockets && !hasRigContract && !isHumanoidRig(boneMap)) {
+  if (!hasGlbHookItems(hooks) && !hasRigSockets && !hasRigContract) {
     return document;
   }
   const nodes = document.nodes.map((n) => ({
@@ -311,7 +308,7 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
   appendExplicitHookNodes(nodes, scenes, boneMap, worldMats, hooks, options.unitScale, offset);
   const existingHookAnchorIds = new Set((hooks?.anchors ?? []).map((a) => a.id));
   const socketAnchors =
-    options.rigSockets !== undefined
+    options.rigSockets && options.rigSockets.length > 0
       ? collectRigSocketAnchors(
           nodes,
           scenes,
@@ -322,7 +319,7 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
           offset,
           existingHookAnchorIds,
         )
-      : collectAutoHumanoidAnchors(nodes, scenes, boneMap, worldMats, options.unitScale, offset);
+      : [];
   const armor = resolveArmorExtras(hooks);
   const mountAnchors = ensureArmorMountAnchor(
     nodes,

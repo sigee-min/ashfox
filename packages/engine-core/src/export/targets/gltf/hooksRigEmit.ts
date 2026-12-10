@@ -65,77 +65,7 @@ export const attachNodeChild = (
   if (scenes[0]) scenes[0] = { ...scenes[0], nodes: [...scenes[0].nodes, childIdx] };
 };
 
-interface AutoHumanoidSocketSpec {
-  readonly id: string;
-  readonly contract: string;
-  readonly bones: readonly string[];
-  readonly offsets: Readonly<Record<string, readonly [number, number, number]>>;
-}
-
-const AUTO_HUMANOID_SOCKETS: readonly AutoHumanoidSocketSpec[] = [
-  {
-    id: 'main_hand',
-    contract: 'HandGrip',
-    bones: ['weapon', 'right_hand'],
-    offsets: { weapon: [0, 0, 0], right_hand: [0, -1.5, -1] },
-  },
-  {
-    id: 'off_hand',
-    contract: 'HandGrip',
-    bones: ['left_hand'],
-    offsets: { left_hand: [0, -1.5, -1] },
-  },
-  {
-    id: 'back_mount',
-    contract: 'CapeMount',
-    bones: ['chest'],
-    offsets: { chest: [0, 5.5, 2.2] },
-  },
-  {
-    id: 'head_mount',
-    contract: 'HeadMount',
-    bones: ['head'],
-    offsets: { head: [0, 7, 0] },
-  },
-];
-
-export const isHumanoidRig = (boneMap: ReadonlyMap<string, number>): boolean =>
-  boneMap.has('right_hand') &&
-  boneMap.has('left_hand') &&
-  boneMap.has('chest') &&
-  boneMap.has('head');
-
-const buildAutoSocketEmptyNode = (
-  spec: AutoHumanoidSocketSpec,
-  boneName: string,
-  unitScale: number,
-): GltfNode => {
-  const local = spec.offsets[boneName] ?? [0, 0, 0];
-  const translation: [number, number, number] = [
-    local[0] * unitScale,
-    local[1] * unitScale,
-    local[2] * unitScale,
-  ];
-  const hasPos = translation.some((v) => Math.abs(v) > 1e-6);
-  return {
-    name: `anchor_${spec.id}`,
-    ...(hasPos ? { translation } : {}),
-    extras: {
-      ashfox: {
-        hook: {
-          kind: 'anchor',
-          id: spec.id,
-          schema: 'rig.socket',
-          bone: boneName,
-          normal: [0, 1, 0],
-          props: { contract: spec.contract },
-        },
-      },
-    },
-  };
-};
-
-const computeAutoAnchorPos = (
+const computeBoneAnchorPos = (
   mat: Mat4 | undefined,
   local: readonly [number, number, number],
   unitScale: number,
@@ -148,45 +78,6 @@ const computeAutoAnchorPos = (
     (mat[13]! - offset[1]) * inv + local[1],
     (mat[14]! - offset[2]) * inv + local[2],
   ];
-};
-
-export const collectAutoHumanoidAnchors = (
-  nodes: GltfNode[],
-  scenes: GltfDocument['scenes'],
-  boneMap: ReadonlyMap<string, number>,
-  worldMats: readonly Mat4[],
-  unitScale: number,
-  offset: readonly [number, number, number],
-): readonly CompiledAnchor[] => {
-  if (!isHumanoidRig(boneMap)) return [];
-  const existing = new Set(nodes.map((n) => n.name).filter((n): n is string => Boolean(n)));
-  const added: CompiledAnchor[] = [];
-  for (const spec of AUTO_HUMANOID_SOCKETS) {
-    if (existing.has(`anchor_${spec.id}`)) continue;
-    const boneName = spec.bones.find((b) => boneMap.has(b));
-    if (!boneName) continue;
-    const boneIdx = boneMap.get(boneName)!;
-    attachNodeChild(
-      nodes,
-      scenes,
-      boneIdx,
-      nodes.push(buildAutoSocketEmptyNode(spec, boneName, unitScale)) - 1,
-    );
-    existing.add(`anchor_${spec.id}`);
-    const local = spec.offsets[boneName] ?? [0, 0, 0];
-    added.push({
-      id: spec.id,
-      schema: 'rig.socket',
-      position: computeAutoAnchorPos(worldMats[boneIdx], local, unitScale, offset),
-      normal: [0, 1, 0],
-      rotation: [0, 0, 0],
-      space: '3d',
-      parent: { kind: 'bone', id: boneName },
-      bone: boneName,
-      props: { contract: spec.contract },
-    });
-  }
-  return added;
 };
 
 const vec3Close = (
@@ -436,7 +327,7 @@ export const ensureArmorMountAnchor = (
     {
       id: 'mount',
       schema: 'rig.anchor',
-      position: computeAutoAnchorPos(worldMats[rootIdx], [0, 0, 0], unitScale, offset),
+      position: computeBoneAnchorPos(worldMats[rootIdx], [0, 0, 0], unitScale, offset),
       normal: [0, 1, 0],
       rotation: [0, 0, 0],
       space: '3d',

@@ -106,9 +106,7 @@ const PROP_ALLOWED_KEYS = new Set([
   'organic_jitter',
   'mount_on',
   'asset',
-  'variant',
   'drop',
-  'color',
   'on',
 ]);
 
@@ -241,9 +239,7 @@ const readPropMetaAttrs = (
     style_override?: InteriorArchKind;
     mount_on?: string;
     asset_alias?: string;
-    variant?: string;
     drop?: number;
-    color?: string;
     on?: InteriorAnchor;
   } = {};
   const styleRaw = asOptStr(file, span, attrs.style, 'style');
@@ -254,9 +250,7 @@ const readPropMetaAttrs = (
   const assetAlias = asOptStr(file, span, attrs.asset, 'asset');
   if (assetAlias) out.asset_alias = assetAlias;
   if (attrs.mount_on) out.mount_on = asStr(file, span, attrs.mount_on, 'mount_on');
-  if (attrs.variant) out.variant = asStr(file, span, attrs.variant, 'variant');
   if (attrs.drop) out.drop = asNum(file, span, attrs.drop, 'drop');
-  if (attrs.color) out.color = asStr(file, span, attrs.color, 'color');
   if (attrs.on) out.on = asAnchor(file, span, attrs.on);
   return out;
 };

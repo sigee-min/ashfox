@@ -1,4 +1,9 @@
-import type { ProjectDocument } from '@ashfox/engine-core';
+import {
+  MODEL_BUILD_PREVIEW_CONTRACT,
+  isModelBuildCamera,
+  validateModelBuildPreview,
+  type ProjectDocument,
+} from '@ashfox/engine-core';
 import { createCaptureSurface, disposeCaptureSurface } from '../captureSurface';
 import { renderBuildGif } from '../capture/renderBuildGif';
 import { planReplayFrames, STILL_FRAME_PLAN } from '../capture/replayTiming';
@@ -85,26 +90,13 @@ const captureBuildReplay = async (
   model: ProjectDocument,
   v: ViewOptions,
 ): Promise<{ mime: string; data: string }> => {
-  const hasUnsupported =
-    v.azimuth !== undefined ||
-    v.elevation !== undefined ||
-    v.width !== 640 ||
-    v.height !== 360 ||
-    v.fps !== 10 ||
-    v.background !== 'environment' ||
-    v.zoom !== 1 ||
-    v.wireframe ||
-    v.skeleton ||
-    !v.textures ||
-    Boolean(v.clip) ||
-    v.duration !== undefined ||
-    v.time !== 0;
-  if (hasUnsupported)
+  const err = validateModelBuildPreview({ ...v, gif: true });
+  if (err) throw new Error(err);
+  if (!isModelBuildCamera(v.camera)) {
     throw new Error(
-      'Build replay uses fixed 640x360/10fps and canonical timeline; use camera/environment presets',
+      `Build replay camera supports ${MODEL_BUILD_PREVIEW_CONTRACT.cameras.join('/')}`,
     );
-  if (v.camera === 'back' || v.camera === 'bottom')
-    throw new Error('Build replay camera supports perspective/native/front/left/right/top');
+  }
   const result = await renderBuildGif({
     document: model,
     environment: v.environment,
@@ -272,7 +264,13 @@ const captureModelMedia = async (
   replay: boolean,
   equipment?: Readonly<Record<string, ModelEquipmentInput>>,
 ): Promise<{ mime: string; data: string }> => {
-  if (replay && v.mode === 'build') return captureBuildReplay(model, v);
+  if (v.mode === 'build') {
+    if (!replay) {
+      const err = validateModelBuildPreview({ ...v, gif: false });
+      throw new Error(err ?? 'model preview with mode = "build" requires kind = "gif"');
+    }
+    return captureBuildReplay(model, v);
+  }
   const clip = resolveValidatedClip(model, v, replay);
   if (!replay && v.sheet === 'flipbook')
     return captureModelFlipbook(model, v, clip, equipment, loaded.glbMeta);
