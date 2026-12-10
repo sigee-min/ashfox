@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict';
+import type { WorldCompiledSettlement, WorldVillageProp } from '../../src/compiler/world/contract';
+import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
+import type {
+  PlannedVillage,
+  StreetEdge,
+  VillageTerrainEnv,
+  Xz,
+} from '../../src/compiler/world/village/contract';
+import { crowdsFixture } from '../../src/compiler/world/village/fixtureSpacing';
+import type { WorldPropAsset } from '../../src/compiler/world/village/propCatalog';
+import { placeProp, type DressingCtx } from '../../src/compiler/world/village/propSite';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import { dressGates, lightJunctions } from '../../src/compiler/world/village/streetDress';
+import { compileShowcaseWorld } from '../support/showworld';
+
+/** #542 fixture-spacing table, as the issue specifies it (signal to signal is 2 m). */
+const LAMP_TO_LAMP_M = 4.5;
+const LAMP_TO_SIGNAL_M = 3;
+/** `metro_crossing` arterial streetlights per 100 m of arterial lane on `main` before #542. */
+const MAIN_ARTERIAL_LAMPS_PER_100M = 1.389;
+
+const SIZE = 96;
+const CELL_SIZE = 0.5;
+const GRID_SIZE = SIZE / CELL_SIZE + 1;
+const GROUND_Y = 20;
+
+const makeEnv = (): VillageTerrainEnv => {
+  const n = GRID_SIZE * GRID_SIZE;
+  return {
+    heights: new Float32Array(n).fill(GROUND_Y),
+    baseHeights: new Float32Array(n).fill(GROUND_Y),
+    riverMask: new Float32Array(n),
+    waterLevel: new Float32Array(n).fill(-10),
+    lockedPads: new Uint8Array(n),
+    roadMask: new Float32Array(n),
+    roadSurface: new Uint8Array(n).fill(URBAN_ROAD_SURFACE_CODES.sidewalkPaver),
+    gridSize: GRID_SIZE,
+    size: SIZE,
+    cellSize: CELL_SIZE,
+    seaLevel: 0,
+  };
+};
+
+const EDGE: StreetEdge = {
+  id: 'e1',
+  fromId: 'n1',
+  toId: 'n2',
+  rank: 'secondary',
+  width: 4,
+  points: [
+    [-12, 0],
+    [12, 0],
+  ],
+  surface: 0,
+  isStepped: false,
+};
+
+const makeVillage = (streetGraph: Partial<PlannedVillage['streetGraph']>): PlannedVillage => ({
+  name: 'spacing_probe',
+  at: [0, 0],
+  radius: 40,
+  safeZone: 40,
+  regime: 'modern_urban',
+  plan: 'grid',
+  center: 'none',
+  dressing: 'high',
+  tier: 'town',
+  fortified: false,
+  palette: 'concrete_glass',
+  infill: false,
+  plazaCenter: [0, -30],
+  plazaRadius: 4,
+  plazaElevation: GROUND_Y,
+  mainAxisDeg: 0,
+  streetGraph: {
+    nodes: [],
+    edges: [],
+    perimeter: [],
+    gates: [],
+    vistaAxisDeg: 0,
+    waterEdgePoints: [],
+    ...streetGraph,
+  },
+  parcels: [],
+  entries: [],
+  retainingWalls: [],
+  quays: [],
+  farmPlots: [],
+  authoredRadius: 40,
+  placement: { infillCandidates: 0, vacantLots: [] },
+  anchors: [],
+  blendWidth: 4,
+  gradeWidth: 4,
+});
+
+const makeCtx = (streetGraph: Partial<PlannedVillage['streetGraph']> = {}): DressingCtx => {
+  const village = makeVillage(streetGraph);
+  const env = makeEnv();
+  return {
+    village,
+    env,
+    lanes: [],
+    roads: [],
+    landUse: {
+      gridSize: GRID_SIZE,
+      size: SIZE,
+      cellSize: CELL_SIZE,
+      cells: new Uint8Array(GRID_SIZE * GRID_SIZE).fill(1),
+    },
+    ...createDressingClearance(village, [], dressingRoads(env, []), []),
+    masks: [],
+    tally: new Map(),
+  };
+};
+
+const stand = (ctx: DressingCtx, id: string, asset: WorldPropAsset, at: Xz): boolean =>
+  placeProp(ctx, { id, asset, optional: true }, [{ at, facingDeg: 0 }]) !== null;
+
+const xz = (p: WorldVillageProp): Xz => [p.position[0], p.position[2]];
+const gap = (a: Xz, b: Xz): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const propById = (ctx: DressingCtx, id: string) => ctx.props.find((p) => p.id === id);
+
+const testPlacementGateTable = (): void => {
+  const ctx = makeCtx();
+  assert.ok(stand(ctx, 'signal_a', 'traffic_signal', [0, 0]));
+  assert.ok(!stand(ctx, 'lamp_near_signal', 'modern_streetlight', [2.4, 0]), 'lamp 2.4 m off');
+  assert.ok(stand(ctx, 'lamp_a', 'modern_streetlight', [3.2, 0]), 'lamp 3.2 m off a signal');
+  assert.ok(!stand(ctx, 'lamp_doubled', 'village_lantern', [7.2, 0]), 'lantern 4.0 m off a lamp');
+  assert.ok(stand(ctx, 'lamp_b', 'village_lantern', [7.8, 0]), 'lantern 4.6 m off a lamp');
+  assert.ok(!stand(ctx, 'signal_near', 'traffic_signal', [0, -1.8]), 'signal 1.8 m off');
+  assert.ok(stand(ctx, 'signal_b', 'traffic_signal', [0, -2.2]), 'signal 2.2 m off a signal');
+  assert.ok(stand(ctx, 'bench', 'modern_bench', [-1.6, 0]), 'other props ignore the table');
+};
+
+/** The corner case: a signal stands where the junction ring would put its first lamp. */
+const testJunctionLampPose = (): void => {
+  const free = makeCtx({ edges: [EDGE] });
+  lightJunctions(free);
+  const first = propById(free, 'lantern_street_1');
+  assert.ok(first, 'an unlit junction gets a lamp');
+  const signalAt: Xz = [xz(first)[0], xz(first)[1] + 2];
+  for (const [asset, minM] of [
+    ['traffic_signal', LAMP_TO_SIGNAL_M],
+    ['modern_streetlight', LAMP_TO_LAMP_M],
+  ] as const) {
+    const ctx = makeCtx({ edges: [EDGE] });
+    assert.ok(stand(ctx, 'existing', asset, signalAt));
+    lightJunctions(ctx);
+    const lamps = ctx.props.filter((p) => p.id.startsWith('lantern_street_'));
+    for (const lamp of lamps) {
+      assert.ok(gap(xz(lamp), signalAt) >= minM, `${lamp.id} keeps ${minM} m off a ${asset}`);
+      assert.notDeepEqual(xz(lamp), xz(first), `${lamp.id} leaves the crowded junction pose`);
+    }
+  }
+};
+
+const testGateLampSpacing = (): void => {
+  const gates = [
+    { id: 'g1', roadName: 'r', pos: [0, 12] as Xz, y: 20, dir: [0, 1] as Xz, roadWidth: 4 },
+  ];
+  const free = makeCtx({ gates });
+  dressGates(free);
+  const first = propById(free, 'lantern_gate_1');
+  assert.ok(first, 'a high-dressing gate gets a lamp');
+  const lampAt: Xz = [xz(first)[0], xz(first)[1] + 2.5];
+  const ctx = makeCtx({ gates });
+  assert.ok(stand(ctx, 'existing_lamp', 'modern_streetlight', lampAt));
+  dressGates(ctx);
+  const gateLamp = propById(ctx, 'lantern_gate_1');
+  if (gateLamp) assert.ok(gap(xz(gateLamp), lampAt) >= LAMP_TO_LAMP_M, 'gate lamp keeps spacing');
+  assert.notDeepEqual(gateLamp && xz(gateLamp), xz(first), 'the crowded gate pose is rejected');
+};
+
+/** Re-indexes a settlement's pole fixtures and checks every pair against the table. */
+const assertTableHolds = (world: string, s: WorldCompiledSettlement): number => {
+  const { clearance } = createDressingClearance(
+    { entries: [], retainingWalls: [] },
+    [],
+    () => [],
+    [],
+  );
+  let fixtures = 0;
+  for (const prop of s.village?.props ?? []) {
+    if (crowdsFixture(clearance, prop.asset, xz(prop))) {
+      assert.fail(`${world}:${s.name}:${prop.id} crowds another pole fixture`);
+    }
+    clearance.recordGround({ position: prop.position, facingDeg: 0, footprint: [0.1, 0.1] }, prop);
+    if (prop.asset === 'traffic_signal' || prop.emitsLight) fixtures += 1;
+  }
+  return fixtures;
+};
+
+const laneLength = (points: readonly (readonly number[])[]): number =>
+  points.reduce(
+    (sum, p, i) =>
+      i === 0 ? 0 : sum + Math.hypot(p[0]! - points[i - 1]![0]!, p[2]! - points[i - 1]![2]!),
+    0,
+  );
+
+const testShowcaseWorlds = (): void => {
+  for (const world of ['metro_crossing', 'thornhold_basin', 'aethelgard_openworld']) {
+    const settlements = compileShowcaseWorld(world).settlements;
+    const fixtures = settlements.reduce((n, s) => n + assertTableHolds(world, s), 0);
+    assert.ok(fixtures > 0, `${world} carries pole fixtures`);
+    if (world !== 'metro_crossing') continue;
+    const metro = settlements.find((s) => s.name === 'central_crossing')!;
+    const arterial = metro.village!.lanes.filter(
+      (l) => l.targetAlias === undefined && (l.rank === 'avenue' || l.rank === 'ring'),
+    );
+    const lengthM = arterial.reduce((sum, l) => sum + laneLength(l.points), 0);
+    const lamps = metro.village!.props.filter((p) =>
+      p.id.startsWith('arterial_modern_streetlight_'),
+    ).length;
+    const per100 = (lamps * 100) / lengthM;
+    assert.ok(
+      Math.abs(per100 - MAIN_ARTERIAL_LAMPS_PER_100M) <= MAIN_ARTERIAL_LAMPS_PER_100M * 0.1,
+      `metro arterial lamps per 100 m stay within 10% of main (${per100.toFixed(3)})`,
+    );
+  }
+};
+
+testPlacementGateTable();
+testJunctionLampPose();
+testGateLampSpacing();
+testShowcaseWorlds();
+console.log('fixturespacing: one pole-fixture spacing table holds at every placement');

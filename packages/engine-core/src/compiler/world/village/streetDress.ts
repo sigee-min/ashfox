@@ -1,5 +1,6 @@
 import type { WorldVillageDressing } from '../../../project/world/contract';
 import { hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
+import { isLampCovered } from './fixtureSpacing';
 import { dressModernUrban } from './modernDress';
 import type { WorldPropAsset } from './propCatalog';
 import { propSpecOf } from './propCatalog';
@@ -76,6 +77,11 @@ export const placeCenterpiece = (ctx: DressingCtx): void => {
 };
 
 const PLAZA_LAMPS: Readonly<Record<WorldVillageDressing, number>> = { low: 4, medium: 6, high: 8 };
+/**
+ * Plaza lamp radii: the rim first, then further out, so a slot on a street mouth steps outward
+ * instead of crowding its neighbour inside the fixture-spacing table.
+ */
+const PLAZA_LAMP_RING_M = (r: number): readonly number[] => [r + 0.6, r - 0.4, r + 1.6];
 
 /** Every trader on the square sells something else. */
 const STALLS = ['market_stall', 'stall_bakery', 'stall_cloth'] as const;
@@ -129,7 +135,7 @@ export const dressPlaza = (ctx: DressingCtx): void => {
     placeProp(
       ctx,
       { id: `lantern_plaza_${i + 1}`, asset: lamp, zone: 'paved' },
-      ringPoses(ctx, i, lamps, [r + 0.6, r - 0.4]),
+      ringPoses(ctx, i, lamps, PLAZA_LAMP_RING_M(r)),
     );
   }
   if (dressing === 'low') return;
@@ -200,22 +206,6 @@ export const dressGates = (ctx: DressingCtx): void => {
   });
 };
 
-/** Closest a new street lamp may stand to a street or plaza lamp already lighting its spot. */
-const LAMP_REACH_M = 8;
-
-/** Lamps that light a street; eave lanterns, neon and other small glows never suppress one. */
-const STREET_LAMPS: ReadonlySet<string> = new Set<WorldPropAsset>([
-  'village_lantern',
-  'modern_streetlight',
-]);
-
-const isLit = (ctx: DressingCtx, at: Xz): boolean =>
-  ctx.props.some(
-    (p) =>
-      STREET_LAMPS.has(p.asset) &&
-      Math.hypot(p.position[0] - at[0], p.position[2] - at[1]) < LAMP_REACH_M,
-  );
-
 const streetLampAsset = (ctx: DressingCtx): WorldPropAsset =>
   isModern(ctx) ? 'modern_streetlight' : 'village_lantern';
 
@@ -224,7 +214,22 @@ const streetEnds = (edge: StreetEdge): readonly Xz[] => [
   edge.points[edge.points.length - 1]!,
 ];
 
-/** Lights the corners where streets meet or end, unless a door or plaza lamp already does. */
+/** Ring poses around a street end, each looking back at the corner it lights. */
+const junctionLampPoses = (edge: StreetEdge, at: Xz): readonly PropPose[] => {
+  const turn = hash2d(at[0], at[1], 571) * Math.PI;
+  return [edge.width * 0.5 + 0.8, edge.width * 0.5 + 1.8, edge.width + 2].flatMap((r) =>
+    Array.from({ length: 12 }, (_, i): PropPose => {
+      const ang = turn + (i / 12) * Math.PI * 2;
+      const spot: Xz = [at[0] + Math.sin(ang) * r, at[1] + Math.cos(ang) * r];
+      return { at: spot, facingDeg: towardDeg(spot, at) };
+    }),
+  );
+};
+
+/**
+ * Lights the corners where streets meet or end, on a pose no street or plaza lamp already
+ * lights; `placeProp` keeps the chosen pose clear of every other pole fixture.
+ */
 export const lightJunctions = (ctx: DressingCtx): void => {
   const { dressing, streetGraph } = ctx.village;
   if (dressing === 'low') return;
@@ -232,15 +237,10 @@ export const lightJunctions = (ctx: DressingCtx): void => {
   let seq = 0;
   for (const edge of streetGraph.edges) {
     for (const at of streetEnds(edge)) {
-      if (isLit(ctx, at)) continue;
-      const turn = hash2d(at[0], at[1], 571) * Math.PI;
-      const poses = [edge.width * 0.5 + 0.8, edge.width * 0.5 + 1.8, edge.width + 2].flatMap((r) =>
-        Array.from({ length: 12 }, (_, i): PropPose => {
-          const ang = turn + (i / 12) * Math.PI * 2;
-          const spot: Xz = [at[0] + Math.sin(ang) * r, at[1] + Math.cos(ang) * r];
-          return { at: spot, facingDeg: towardDeg(spot, at) };
-        }),
+      const poses = junctionLampPoses(edge, at).filter(
+        (pose) => !isLampCovered(ctx.clearance, pose.at),
       );
+      if (poses.length === 0) continue;
       seq += 1;
       placeProp(ctx, { id: `lantern_street_${seq}`, asset }, poses);
     }
@@ -294,7 +294,7 @@ export const lightStreets = (ctx: DressingCtx): void => {
     const [x0, z0] = edge.points[0]!;
     const pitch = STREET_LAMP_PITCH_M + hash2d(x0, z0, 587) * STREET_LAMP_JITTER_M;
     spanPoints(edge.points, pitch).forEach((p, i) => {
-      if (isLit(ctx, p.at)) return;
+      if (isLampCovered(ctx.clearance, p.at)) return;
       const side: 1 | -1 = i % 2 === 0 ? 1 : -1;
       seq += 1;
       placeProp(ctx, { id: `lantern_span_${seq}`, asset, optional: true }, [

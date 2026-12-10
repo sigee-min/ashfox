@@ -6,8 +6,8 @@ import type {
   WorldVillageProp,
 } from '../../src/compiler/world/contract';
 import { createDressingClearance } from '../../src/compiler/world/village/clearance';
+import { crowdsFixture } from '../../src/compiler/world/village/fixtureSpacing';
 import { curbPoses } from '../../src/compiler/world/village/modernLane';
-import { MIN_LAMP_SPACING_M, spacedLampPoses } from '../../src/compiler/world/village/modernLamps';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
@@ -64,6 +64,9 @@ world urban_lamp_probe {
     }
   }
 }`;
+
+/** The fixture-spacing table's lamp-to-lamp minimum (#542). */
+const LAMP_TO_LAMP_M = 4.5;
 
 const settlementOf = (prod: WorldProduct, name: string): WorldCompiledSettlement =>
   prod.settlements.find((s) => s.name === name)!;
@@ -181,8 +184,8 @@ const testModernArterials = (prod: WorldProduct): void => {
   for (const a of passLamps) {
     for (const b of streetlights.filter((p) => p !== a)) {
       assert.ok(
-        xzDist(a.position, b.position) >= MIN_LAMP_SPACING_M,
-        `${a.id} and ${b.id} keep ${MIN_LAMP_SPACING_M} m apart`,
+        xzDist(a.position, b.position) >= LAMP_TO_LAMP_M,
+        `${a.id} and ${b.id} keep ${LAMP_TO_LAMP_M} m apart`,
       );
     }
   }
@@ -201,7 +204,8 @@ const testModernArterials = (prod: WorldProduct): void => {
 
 /**
  * A kerb whose preferred pose clears an existing streetlight by 4.59 m: had that pose been blocked
- * by other furniture, `placeProp` would fall back to poses 4.24, 3.84 and 3.44 m from the lamp.
+ * by other furniture, `placeProp` would fall back to poses 4.24, 3.84 and 3.44 m from the lamp,
+ * which the fixture-spacing gate rejects.
  */
 const testBlockedKerbFallbackSpacing = (): void => {
   const { clearance } = createDressingClearance(
@@ -226,10 +230,12 @@ const testBlockedKerbFallbackSpacing = (): void => {
   );
   const gap = (at: readonly [number, number]) => Math.hypot(at[0] - lampAt[0], at[1] - lampAt[1]);
   assert.ok(
-    curb.some((pose) => gap(pose.at) < MIN_LAMP_SPACING_M),
+    curb.some((pose) => gap(pose.at) < LAMP_TO_LAMP_M),
     'the kerb holds fallbacks inside the spacing',
   );
-  const spaced = spacedLampPoses({ clearance }, curb);
+  const spacedOf = (poses: typeof curb) =>
+    poses.filter((pose) => !crowdsFixture(clearance, 'modern_streetlight', pose.at));
+  const spaced = spacedOf(curb);
   assert.deepEqual(spaced, [curb[0]], 'only the pose that keeps its spacing remains');
   // Rotated kerbs: the same rule holds whichever way the lane runs.
   for (const dir of [
@@ -238,8 +244,8 @@ const testBlockedKerbFallbackSpacing = (): void => {
     [0, -1],
   ] as const) {
     const turned = curbPoses({ ...sample, dir }, 6, 0.68, -1);
-    for (const pose of spacedLampPoses({ clearance }, turned)) {
-      assert.ok(gap(pose.at) >= MIN_LAMP_SPACING_M, 'every remaining fallback keeps its spacing');
+    for (const pose of spacedOf(turned)) {
+      assert.ok(gap(pose.at) >= LAMP_TO_LAMP_M, 'every remaining fallback keeps its spacing');
     }
   }
 };
