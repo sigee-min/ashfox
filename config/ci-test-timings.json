@@ -148,6 +148,7 @@
       "packages/engine-core/tests/program/exprcore.test.ts": 6,
       "packages/engine-core/tests/program/exprplace.test.ts": 453,
       "packages/engine-core/tests/program/fixturespacing.test.ts": 22646,
+      "packages/engine-core/tests/program/floraatlas.test.ts": 1500,
       "packages/engine-core/tests/program/gameaudio.test.ts": 276,
       "packages/engine-core/tests/program/genrestdlib.test.ts": 7744,
       "packages/engine-core/tests/program/glbbudget.test.ts": 1988,
