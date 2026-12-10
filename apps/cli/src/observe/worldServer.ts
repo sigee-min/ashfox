@@ -38,7 +38,7 @@ export const startWorldAssetServer = async (
   for (const [id, bytes] of structureGlbs) files.set(`structures/${id}.glb`, bytes);
 
   const handle = await startLoopbackServer({
-    corsMode: 'opaque',
+    requireCapability: true,
     onRequest: (_req, res, url, cors) => {
       const rawPath = url.pathname.replace(/^\/+/, '');
       const bytes = files.get(rawPath);

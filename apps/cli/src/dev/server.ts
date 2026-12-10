@@ -183,7 +183,6 @@ export const startDevServer = async (
 
   const handle = await startLoopbackServer({
     requestedPort,
-    corsMode: 'loopback',
     onBeforeClose: () => {
       for (const client of sseClients) client.end();
       sseClients.clear();
