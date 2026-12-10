@@ -89,6 +89,7 @@
   "stageLoading": "Loading 3D scene...",
   "backdropChecker": "Checkerboard",
   "pixelGrid": "Pixel Grid",
+  "pixelZoom": "Zoom",
   "nineSliceLabel": "Live 9-Slice Resize",
   "nineSliceWidth": "Width",
   "nineSliceHeight": "Height",
@@ -175,5 +176,6 @@
   "studioPrev": "Previous asset",
   "studioNext": "Next asset",
   "hudView": "View",
+  "motionSpeed": "Speed",
   "motionTimeline": "Animation timeline"
 }

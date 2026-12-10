@@ -172,7 +172,7 @@ const render3dStage = (t) => `
           <div class="motion-clips" data-motion-clips></div>
           <input class="motion-scrub" type="range" min="0" max="1000" value="0" data-motion-scrub aria-label="${t('motionTimeline')}">
           ${segmented(
-            'Speed',
+            t('motionSpeed'),
             'data-motion-speed',
             [
               ['0.5', '0.5x'],
@@ -199,7 +199,7 @@ const render2dStage = (t) => `
             'checker',
           )}
           ${segmented(
-            'Zoom',
+            t('pixelZoom'),
             'data-2d-zoom',
             [
               ['1', '1x'],

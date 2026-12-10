@@ -150,6 +150,25 @@ for (const [label, html] of [
   );
 }
 assert.match(koreanStudio, /에셋 스튜디오/);
+for (const [control, en, ko] of [
+  ['data-domain-tab', 'Filter by asset domain', '에셋 도메인 필터'],
+  ['data-hud-backdrop', 'Backdrop', '배경'],
+  ['data-hud-cam-mode', 'Camera', '카메라'],
+  ['data-hud-cam', 'Camera', '카메라'],
+  ['data-hud-lod', 'LOD', 'LOD'],
+  ['data-motion-speed', 'Speed', '재생 속도'],
+  ['data-2d-backdrop', 'Backdrop', '배경'],
+  ['data-2d-zoom', 'Zoom', '확대/축소'],
+  ['data-crosshair-bg', 'Backdrop', '배경'],
+]) {
+  for (const [html, label] of [
+    [englishStudio, en],
+    [koreanStudio, ko],
+  ]) {
+    const group = new RegExp(`role="group" aria-label="${label}">\\s*<button [^>]* ${control}="`);
+    assert.match(html, group, `Expected ${control} group to be labelled "${label}"`);
+  }
+}
 for (const [label, html, tabs] of [
   ['en', englishStudio, ['All', 'Models', 'Structures', 'VFX', 'Sprites', 'Tiles', 'SFX']],
   ['ko', koreanStudio, ['전체', '모델', '건축물', 'VFX', '스프라이트', '타일', 'SFX']],
