@@ -58,10 +58,10 @@ try {
       export {
         computeRenderedSceneBounds,
         framePerspectiveOptically,
-      } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/v185/bounds.ts'))};
+      } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/adapters/v185/index.ts'))};
       export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
       export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-      export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/v185/assets.ts'))};
+      export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'library/sdk/three/adapters/v185/index.ts'))};
     `,
   );
 

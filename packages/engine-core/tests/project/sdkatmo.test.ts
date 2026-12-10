@@ -11,10 +11,6 @@ import {
   WORLD_SKY_FRAGMENT_GLSL,
   WORLD_WATER_TUNING,
 } from '../../src/exports/worldSdk';
-import {
-  SDK_DEFAULT_ATMO_TUNING,
-  SDK_DEFAULT_WATER_TUNING,
-} from '../../../../library/sdk/three/v185/tuning';
 import { formatShaderFloat } from '../../src/settings';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
@@ -83,20 +79,16 @@ const run = async (): Promise<void> => {
   assert.match(gdRuntime, /glow_enabled = true/);
 
   // 1b. 4-way tuning SSOT parity across engine-core, Three SDK, Unity SDK, and Godot SDK (#091)
-  for (const [k, v] of Object.entries(SDK_DEFAULT_ATMO_TUNING)) {
-    assert.deepEqual(
-      v,
-      (WORLD_ATMO_TUNING as unknown as Record<string, unknown>)[k],
-      `SDK_DEFAULT_ATMO_TUNING.${k} must match WORLD_ATMO_TUNING`,
-    );
-  }
-  for (const [k, v] of Object.entries(SDK_DEFAULT_WATER_TUNING)) {
-    assert.deepEqual(
-      v,
-      (WORLD_WATER_TUNING as unknown as Record<string, unknown>)[k],
-      `SDK_DEFAULT_WATER_TUNING.${k} must match WORLD_WATER_TUNING`,
-    );
-  }
+  assert.match(
+    threeTs,
+    /export const WORLD_ATMO_TUNING\b/,
+    'three SDK inlines the spec atmo tuning',
+  );
+  assert.match(
+    threeTs,
+    /export const WORLD_WATER_TUNING\b/,
+    'three SDK inlines the spec water tuning',
+  );
   const gdAtmo = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   assert.ok(gdAtmo.includes(String(WORLD_ATMO_TUNING.csmMaxFar)));
   assert.ok(gdAtmo.includes(String(WORLD_WATER_TUNING.reflMaxResolutionPx)));
@@ -122,9 +114,10 @@ const run = async (): Promise<void> => {
     path.join(REPO_ROOT, 'packages/render-core/src/worldRender.ts'),
     'utf8',
   );
-  assert.match(renderWorldSrc, /library\/sdk\/three\/v185\/worldAtmo/);
-  assert.match(renderWorldSrc, /library\/sdk\/three\/v185\/worldPost/);
-  assert.match(renderWorldSrc, /library\/sdk\/three\/v185\/worldWaterMount/);
+  assert.match(renderWorldSrc, /library\/sdk\/three\/adapters\/v185/);
+  assert.match(renderWorldSrc, /\bcreateAshfoxWorldAtmosphere\b/);
+  assert.match(renderWorldSrc, /\bcreateAshfoxWorldPost\b/);
+  assert.match(renderWorldSrc, /\bmountAshfoxWorldWater\b/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /uVibrance/);
 
   // 3. Three.js atmosphere executes cleanly in Node without WebGL renderer
@@ -249,7 +242,7 @@ const verifyLegacyAtmoTuningInput = (exportsObj: Record<string, unknown>): void 
   const normalize = exportsObj.normalizeAshfoxAtmoTuning as (
     t?: Record<string, unknown>,
   ) => Record<string, unknown>;
-  const { cloudShadeMix: canonical, ...legacy } = SDK_DEFAULT_ATMO_TUNING;
+  const { cloudShadeMix: canonical, ...legacy } = WORLD_ATMO_TUNING;
   assert.equal(canonical, 0.46);
   assert.equal(WORLD_ATMO_TUNING.cloudShadeMix, canonical);
   assert.equal('cloudShadeMix' in legacy, false);

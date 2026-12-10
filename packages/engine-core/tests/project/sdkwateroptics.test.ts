@@ -13,8 +13,7 @@ import {
   WORLD_ATMO_TUNING,
   WORLD_WATER_TUNING,
 } from '../../../../library/sdk/spec';
-import { createAshfoxWaterMaterial } from '../../../../library/sdk/three/v185/worldWater';
-import { SDK_DEFAULT_WATER_TUNING } from '../../../../library/sdk/three/v185/tuning';
+import { createAshfoxWaterMaterial } from '../../../../library/sdk/three/adapters/v185';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 
 // #361: write-once water optics adopted by Three.js, Godot 4 and Unity 6 water shaders.
@@ -24,7 +23,7 @@ const coreSource = (module: ShaderCoreModule): string =>
   readRepo(`library/sdk/shader-core/${module}.core.glsl`);
 
 const WATER_SHADERS = [
-  ['library/sdk/three/v185/shaders/worldWater.frag.glsl', 'glsl'],
+  ['library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl', 'glsl'],
   ['library/sdk/godot/v4/shaders/ashfox_world_water.gdshader', 'gdshader'],
   ['library/sdk/unity/v6/shaders/AshfoxWorldWater.shader', 'hlsl'],
 ] as const;
@@ -103,7 +102,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
 
 // 2. Three.js removes the 0.38 alpha floor, 0.72 Fresnel cap, night glow floor and Blinn-Phong.
 {
-  const frag = readRepo('library/sdk/three/v185/shaders/worldWater.frag.glsl');
+  const frag = readRepo('library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl');
   assert.doesNotMatch(frag, /0\.38, 0\.97/);
   assert.doesNotMatch(frag, /fresnel \* 0\.72/);
   assert.doesNotMatch(frag, /0\.02, 0\.94\)/);
@@ -152,10 +151,10 @@ for (const [rel, dialect] of WATER_SHADERS) {
   const defaults = createAshfoxWaterMaterial(new Set([mesh]));
   const rgb = (name: string, mat = defaults) =>
     (mat.uniforms[name]!.value as THREE.Vector3).toArray();
-  assert.deepEqual(rgb('uWaterShallowCol'), [...SDK_DEFAULT_WATER_TUNING.shallowScatter]);
-  assert.deepEqual(rgb('uWaterDeepCol'), [...SDK_DEFAULT_WATER_TUNING.deepScatter]);
-  assert.deepEqual(rgb('uWaterAbsorbCoeff'), [...SDK_DEFAULT_WATER_TUNING.extinctionPerMeter]);
-  assert.deepEqual(rgb('uWaterSssTint'), [...SDK_DEFAULT_WATER_TUNING.sssTint]);
+  assert.deepEqual(rgb('uWaterShallowCol'), [...WORLD_WATER_TUNING.shallowScatter]);
+  assert.deepEqual(rgb('uWaterDeepCol'), [...WORLD_WATER_TUNING.deepScatter]);
+  assert.deepEqual(rgb('uWaterAbsorbCoeff'), [...WORLD_WATER_TUNING.extinctionPerMeter]);
+  assert.deepEqual(rgb('uWaterSssTint'), [...WORLD_WATER_TUNING.sssTint]);
   assert.match(defaults.fragmentShader, /#define ASHFOX_WATER_MIN_ALPHA 0\.06\n/);
   assert.match(defaults.fragmentShader, /#define ASHFOX_FRESNEL_MAX 0\.96\n/);
   const alpine = WATER_OPTICAL_PRESETS.alpine_stream;
@@ -167,7 +166,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
   });
   assert.deepEqual(rgb('uWaterAbsorbCoeff', overridden), [...alpine.extinctionPerMeter]);
   assert.deepEqual(rgb('uWaterShallowCol', overridden), [...alpine.scatterAlbedo]);
-  assert.deepEqual(rgb('uWaterDeepCol', overridden), [...SDK_DEFAULT_WATER_TUNING.deepScatter]);
+  assert.deepEqual(rgb('uWaterDeepCol', overridden), [...WORLD_WATER_TUNING.deepScatter]);
 }
 
 // 5. Generated Godot/Unity water shaders carry the spec optical defines.
@@ -209,7 +208,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
       /\/\/ @ashfox:generated-start (\w+)[\s\S]*?\/\/ @ashfox:generated-end \1/g,
       '',
     );
-  const three = authoredOf('library/sdk/three/v185/shaders/worldWater.frag.glsl');
+  const three = authoredOf('library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl');
   assert.match(
     three,
     /body = ashfoxBeerLambertBody\(texture2D\(uSceneColorMap, safeRefrUv\)\.rgb, inScatter, transmit\);/,

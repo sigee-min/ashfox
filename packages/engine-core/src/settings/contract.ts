@@ -1,5 +1,5 @@
 import { deepFreeze } from '../immutable';
-import { WORLD_WATER_TUNING } from './waterTuning';
+import { WORLD_WATER_DEFAULT_SETTINGS } from '../../../../library/sdk/spec/water';
 
 export type BlockTilePx = 16 | 32 | 64 | 128;
 export type VillageDressingLevel = 'low' | 'medium' | 'high';
@@ -80,16 +80,7 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
     normalStrength: 0.35,
     seamNormalStrength: 0.6,
   },
-  water: {
-    flowSpeed: WORLD_WATER_TUNING.defaultFlowSpeed,
-    clarity: WORLD_WATER_TUNING.defaultClarity,
-    waveHeight: WORLD_WATER_TUNING.defaultWaveHeight,
-    refraction: WORLD_WATER_TUNING.defaultRefraction,
-    foamStrength: WORLD_WATER_TUNING.defaultFoamStrength,
-    causticsStrength: WORLD_WATER_TUNING.defaultCausticsStrength,
-    godRayStrength: WORLD_WATER_TUNING.defaultGodRayStrength,
-    underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
-  },
+  water: { ...WORLD_WATER_DEFAULT_SETTINGS },
   audit: {
     maxBlockColors: 6,
     maxConfettiRatio: 0.04,

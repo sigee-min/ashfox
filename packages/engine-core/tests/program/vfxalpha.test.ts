@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { emitVfxGlb } from '../../src/export/targets/gltf/vfx/vfxGltf';
 import { generateRuntimeSdk } from '../../src/sdk';
-import { VFX_RUNTIME_BLEND } from '../../src/vfx/blendRuntime';
+import { VFX_RUNTIME_BLEND } from '../../../../library/sdk/spec/vfx';
 import { compileVfxRecipe } from '../../src/vfx/compile';
 import type {
   VfxBakedBurst,

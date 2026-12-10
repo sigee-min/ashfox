@@ -5,12 +5,9 @@ import {
   WORLD_WATER_TUNING,
   formatShaderFloat,
 } from '../../settings';
-import {
-  VFX_BURST_MATERIAL_PREFIX,
-  VFX_ELEMENT_MATERIAL_PREFIX,
-  VFX_RUNTIME_BLEND,
-} from '../../vfx/blendRuntime';
-import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../encounterRoll';
+import { VFX_BURST_MATERIAL_PREFIX, VFX_ELEMENT_MATERIAL_PREFIX } from '../../vfx/blendRuntime';
+import { VFX_RUNTIME_BLEND } from '../../../../../library/sdk/spec/vfx';
+import { ENCOUNTER_SEED_MIX, ENCOUNTER_XORSHIFT } from '../../../../../library/sdk/spec/runtime';
 
 const T = WORLD_WATER_TUNING;
 const A = WORLD_ATMO_TUNING;

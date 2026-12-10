@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ProjectDocument } from '@ashfox/engine-core';
-import { computeRenderedSceneBounds } from '../../../../library/sdk/three/v185/bounds';
+import { computeRenderedSceneBounds } from '../../../../library/sdk/three/adapters/v185';
 import { loadModelGlbScene, type ModelGlbMetaOptions } from '../glbModel';
 import { buildStructureScene, type StructureObservationPayload } from '../glbStruct';
 import { loadVfxGlbScene, type VfxObservationPayload } from '../glbVfx';

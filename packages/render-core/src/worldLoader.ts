@@ -5,17 +5,19 @@ import {
   type WorldHeightField,
   type WorldManifestWire,
 } from '@ashfox/engine-core/exports/worldSdk';
-import { applyWorldInitialLod0, resolveRelUrl } from '../../../library/sdk/three/v185/helpers';
 import {
+  type AshfoxWorldStateMeta,
+  applyWorldInitialLod0,
   assignLoaderReflectionLayers,
   attachFloraWindHook,
+  bindHorizonTiles,
+  bindWorldRootPom,
+  createWorldLighting,
   deduplicateWorldMaterials,
+  getWorldLighting,
   initPartTextures,
-} from '../../../library/sdk/three/v185/worldFlora';
-import { createWorldLighting, getWorldLighting } from '../../../library/sdk/three/v185/worldLights';
-import type { AshfoxWorldStateMeta } from '../../../library/sdk/three/v185/worldTypes';
-import { bindHorizonTiles } from '../../../library/sdk/three/v185/worldQuery';
-import { bindWorldRootPom } from '../../../library/sdk/three/v185/worldWaterPom';
+  resolveRelUrl,
+} from '../../../library/sdk/three/adapters/v185';
 import { loadWorldHeightBins, runWithConcurrency } from './worldBins';
 import { attachDynamicChunkStreamer, chunkDistSqXZ, type ChunkStreamEntry } from './worldStreamer';
 import {

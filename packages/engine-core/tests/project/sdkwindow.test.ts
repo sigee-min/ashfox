@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { createAshfoxRuntime } from '../../../../library/sdk/three/v185/runtime';
-import { getWorldLighting } from '../../../../library/sdk/three/v185/worldLights';
-import type { AshfoxWorldManifest } from '../../../../library/sdk/three/v185/worldTypes';
+import {
+  type AshfoxWorldManifest,
+  createAshfoxRuntime,
+  getWorldLighting,
+} from '../../../../library/sdk/three/adapters/v185';
 import { disposeGlbTree } from '../../../render-core/src/glbLoad';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 

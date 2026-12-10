@@ -9,8 +9,10 @@ import {
   type ModelEquipmentInput,
   type ModelGlbMetaOptions,
 } from '@ashfox/render-core';
-import { readAshfoxArmorMeta } from '../../../../../library/sdk/three/v185/armor';
-import { collectAnchors } from '../../../../../library/sdk/three/v185/helpers';
+import {
+  collectAnchors,
+  readAshfoxArmorMeta,
+} from '../../../../../library/sdk/three/adapters/v185';
 import { resolveRenderEquipment } from '../../../src/observe/equipment';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import { assertMountedPoseClearance, verifyFlushClearanceNegative } from './armorclearance';

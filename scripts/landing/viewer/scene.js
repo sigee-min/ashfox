@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { computeRenderedSceneBounds } from '../../../library/sdk/three/v185/bounds.ts';
-import { computePlayableWorldBounds } from '../../../library/sdk/three/v185/helpers.ts';
-import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/v185/worldAtmo.ts';
-import { createAshfoxWorldPost } from '../../../library/sdk/three/v185/worldPost.ts';
+import { computeRenderedSceneBounds } from '../../../library/sdk/three/adapters/v185/index.ts';
+import { computePlayableWorldBounds } from '../../../library/sdk/three/adapters/v185/index.ts';
+import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/adapters/v185/index.ts';
+import { createAshfoxWorldPost } from '../../../library/sdk/three/adapters/v185/index.ts';
 import { disposeGlbTree as disposeObjectResources } from '../../../packages/render-core/src/glbLoad.ts';
 import {
   STUDIO_LIGHTING_PROFILE,

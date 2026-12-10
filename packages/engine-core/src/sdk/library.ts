@@ -16,14 +16,7 @@ const readEmbeddedSdkLibrary = (): Readonly<Record<string, string>> => {
   return map;
 };
 
-/** Reads a required virtual SDK library file for `target` and `major` from `ASHFOX_SDK_LIBRARY`. */
-export const readSdkLibraryFile = <T extends SdkTarget>(
-  target: T,
-  major: SdkMajor<T>,
-  relativePath: string,
-): string => {
-  const normalized = relativePath.replace(/^\/+/, '');
-  const key = `${target}/${major}/${normalized}`;
+const readSdkLibraryEntry = (key: string): string => {
   const source = readEmbeddedSdkLibrary()[key];
   if (typeof source !== 'string') {
     throw new Error(`Missing SDK library file "${key}" in ASHFOX_SDK_LIBRARY.`);
@@ -31,12 +24,23 @@ export const readSdkLibraryFile = <T extends SdkTarget>(
   return source;
 };
 
+const normalizeRelative = (relativePath: string): string => relativePath.replace(/^\/+/, '');
+
+/** Reads a required virtual Unity/Godot SDK library file for `target` and `major`. */
+export const readSdkLibraryFile = <T extends Exclude<SdkTarget, 'three'>>(
+  target: T,
+  major: SdkMajor<T>,
+  relativePath: string,
+): string => readSdkLibraryEntry(`${target}/${major}/${normalizeRelative(relativePath)}`);
+
 /** Reads a host-neutral `library/sdk/spec/` module that generators project into every engine SDK. */
-export const readSdkSpecFile = (relativePath: string): string => {
-  const key = `spec/${relativePath.replace(/^\/+/, '')}`;
-  const source = readEmbeddedSdkLibrary()[key];
-  if (typeof source !== 'string') {
-    throw new Error(`Missing SDK spec file "${key}" in ASHFOX_SDK_LIBRARY.`);
-  }
-  return source;
-};
+export const readSdkSpecFile = (relativePath: string): string =>
+  readSdkLibraryEntry(`spec/${normalizeRelative(relativePath)}`);
+
+/** Reads a version-agnostic Three.js runtime module under `library/sdk/three/core/`. */
+export const readThreeCoreFile = (relativePath: string): string =>
+  readSdkLibraryEntry(`three/core/${normalizeRelative(relativePath)}`);
+
+/** Reads a Three.js revision bridge file under `library/sdk/three/adapters/<major>/`. */
+export const readThreeAdapterFile = (major: SdkMajor<'three'>, relativePath: string): string =>
+  readSdkLibraryEntry(`three/adapters/${major}/${normalizeRelative(relativePath)}`);

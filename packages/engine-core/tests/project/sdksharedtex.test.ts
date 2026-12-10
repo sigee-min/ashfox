@@ -13,7 +13,7 @@ import {
 } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { createLodController } from '../../../render-core/src/lodController';
-import { registerSharedTextures } from '../../../../library/sdk/three/v185/assets';
+import { registerSharedTextures } from '../../../../library/sdk/three/adapters/v185';
 import { gameWireFixture } from '../support/gamewire';
 
 // Every terrain chunk references the same atlas PNGs by URI. The generated web runtime

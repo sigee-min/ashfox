@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { computeWorldFrustumPlanes } from '../../../library/sdk/three/v185/helpers.ts';
-import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/v185/worldAtmo.ts';
-import { createAshfoxWorldPost } from '../../../library/sdk/three/v185/worldPost.ts';
-import { mountAshfoxWorldWater } from '../../../library/sdk/three/v185/worldWaterMount.ts';
+import { computeWorldFrustumPlanes } from '../../../library/sdk/three/adapters/v185/index.ts';
+import { createAshfoxWorldAtmosphere } from '../../../library/sdk/three/adapters/v185/index.ts';
+import { createAshfoxWorldPost } from '../../../library/sdk/three/adapters/v185/index.ts';
+import { mountAshfoxWorldWater } from '../../../library/sdk/three/adapters/v185/index.ts';
 import { loadGlbFromCache } from '../../../packages/render-core/src/glbCache.ts';
 import { disposeGlbTree } from '../../../packages/render-core/src/glbLoad.ts';
 import { loadWorldFromManifestUrl } from '../../../packages/render-core/src/worldLoader.ts';

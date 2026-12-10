@@ -32,7 +32,7 @@ try {
           prepareAshfoxTemplate,
           isAshfoxLoopClip as sdkIsAshfoxLoopClip,
           applyAshfoxLoop as sdkApplyAshfoxLoop,
-        } from ${src('library/sdk/three/v185/glbPrepare.ts')};
+        } from ${src('library/sdk/three/adapters/v185/index.ts')};
         export { createMotionController } from ${src('scripts/landing/viewer/controls.js')};
         export { loadGlbFromCache } from ${src('packages/render-core/src/glbCache.ts')};
         export { loadVfxGlbScene } from ${src('packages/render-core/src/glbVfx.ts')};

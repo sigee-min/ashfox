@@ -1,0 +1,169 @@
+import * as THREE from 'three';
+import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
+import {
+  WORLD_WATER_DEFAULT_SETTINGS,
+  WORLD_WATER_TUNING,
+  type WaterTuningSpec,
+} from '../../spec/water';
+import { threeAdapter } from './adapter';
+import type { AshfoxExportedWaterConfig } from './worldTypes';
+
+type WaterRgb = readonly [number, number, number];
+
+/** Optional per-body optical overrides (e.g. a spec optical preset); defaults follow the water tuning. */
+interface WaterOpticalOverrides {
+  readonly shallowCol?: WaterRgb;
+  readonly deepCol?: WaterRgb;
+  readonly absorbCoeff?: WaterRgb;
+  readonly sssTint?: WaterRgb;
+}
+
+interface WaterShaderOptions {
+  readonly waterTuning?: WaterTuningSpec;
+  readonly atmoTuning?: AtmoTuningSpec;
+  readonly optics?: WaterOpticalOverrides;
+}
+
+const rgbUniform = (value: WaterRgb): THREE.IUniform<THREE.Vector3> => ({
+  value: new THREE.Vector3(value[0], value[1], value[2]),
+});
+
+function buildWaterOpticsUniforms(opts?: WaterShaderOptions): Record<string, THREE.IUniform> {
+  const water = opts?.waterTuning ?? WORLD_WATER_TUNING;
+  const optics = opts?.optics;
+  return {
+    uWaterShallowCol: rgbUniform(optics?.shallowCol ?? water.shallowScatter),
+    uWaterDeepCol: rgbUniform(optics?.deepCol ?? water.deepScatter),
+    uWaterAbsorbCoeff: rgbUniform(optics?.absorbCoeff ?? water.extinctionPerMeter),
+    uWaterSssTint: rgbUniform(optics?.sssTint ?? water.sssTint),
+  };
+}
+
+export function extractWaterRippleMap(meshes: Set<THREE.Mesh>): THREE.Texture | null {
+  for (const mesh of meshes) {
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      const std = m as THREE.MeshStandardMaterial;
+      if (std?.normalMap) return std.normalMap;
+    }
+  }
+  return null;
+}
+
+function extractWaterEnvMap(meshes: Set<THREE.Mesh>): THREE.Texture | null {
+  for (const mesh of meshes) {
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      const std = m as THREE.MeshStandardMaterial;
+      if (std?.envMap) return std.envMap;
+    }
+  }
+  return null;
+}
+
+export function applyWaterEnvMap(
+  uniforms: Record<string, THREE.IUniform>,
+  envMap?: THREE.Texture | null,
+): void {
+  const isEquirect = Boolean(envMap && envMap.mapping === THREE.EquirectangularReflectionMapping);
+  uniforms.uEnvMap!.value = isEquirect ? envMap : null;
+  uniforms.uHasEnvMap!.value = isEquirect ? 1 : 0;
+}
+
+export function applyWaterUniformConfig(
+  uniforms: Record<string, THREE.IUniform>,
+  cfg?: AshfoxExportedWaterConfig,
+): void {
+  const d = WORLD_WATER_DEFAULT_SETTINGS;
+  uniforms.uFlowSpeed!.value = typeof cfg?.flowSpeed === 'number' ? cfg.flowSpeed : d.flowSpeed;
+  uniforms.uClarity!.value = typeof cfg?.clarity === 'number' ? cfg.clarity : d.clarity;
+  uniforms.uWaveHeight!.value = typeof cfg?.waveHeight === 'number' ? cfg.waveHeight : d.waveHeight;
+  uniforms.uRefraction!.value = typeof cfg?.refraction === 'number' ? cfg.refraction : d.refraction;
+  uniforms.uFoamStrength!.value =
+    typeof cfg?.foamStrength === 'number' ? cfg.foamStrength : d.foamStrength;
+  uniforms.uCausticsStrength!.value =
+    typeof cfg?.causticsStrength === 'number' ? cfg.causticsStrength : d.causticsStrength;
+  uniforms.uGodRayStrength!.value =
+    typeof cfg?.godRayStrength === 'number' ? cfg.godRayStrength : d.godRayStrength;
+  uniforms.uUnderwaterClarity!.value =
+    typeof cfg?.underwaterClarity === 'number' ? cfg.underwaterClarity : d.underwaterClarity;
+}
+
+function buildWorldWaterFragmentShader(opts?: WaterShaderOptions): string {
+  const water = opts?.waterTuning ?? WORLD_WATER_TUNING;
+  const atmo = opts?.atmoTuning ?? WORLD_ATMO_TUNING;
+  return `${threeAdapter().shaders.waterHeader(water, atmo)}${threeAdapter().shaders.worldWaterFrag}`;
+}
+
+export function createAshfoxWaterMaterial(
+  meshes: Set<THREE.Mesh>,
+  cfg?: AshfoxExportedWaterConfig,
+  opts?: WaterShaderOptions,
+): THREE.ShaderMaterial {
+  const ripple = extractWaterRippleMap(meshes);
+  const hasDepth = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
+  const hasSkyAccess = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_sky_access')));
+  const d = WORLD_WATER_DEFAULT_SETTINGS;
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: threeAdapter().shaders.worldWaterVert,
+    fragmentShader: buildWorldWaterFragmentShader(opts),
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uFlowSpeed: { value: d.flowSpeed },
+      uClarity: { value: d.clarity },
+      uWaveHeight: { value: d.waveHeight },
+      uRefraction: { value: d.refraction },
+      uFoamStrength: { value: d.foamStrength },
+      uCausticsStrength: { value: d.causticsStrength },
+      uGodRayStrength: { value: d.godRayStrength },
+      uUnderwaterClarity: { value: d.underwaterClarity },
+      uHasRippleMap: { value: ripple ? 1 : 0 },
+      uRippleMap: { value: ripple },
+      uHasEnvMap: { value: 0 },
+      uEnvMap: { value: null },
+      uHasPlanarRefl: { value: 0 },
+      uPlanarReflMap: { value: null },
+      uHasSceneDepth: { value: 0 },
+      uSceneColorMap: { value: null },
+      uSceneDepthMap: { value: null },
+      uCameraNear: { value: 0.25 },
+      uCameraFar: { value: 1000 },
+      uResolution: { value: new THREE.Vector2(1, 1) },
+      uReflMatrix: { value: new THREE.Matrix4() },
+      uWaterY: { value: 0 },
+      uIsUnderwater: { value: 0 },
+      uHasDepth: { value: hasDepth ? 1 : 0 },
+      uHasSkyAccess: { value: hasSkyAccess ? 1 : 0 },
+      uCameraSubterraneanFactor: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
+      uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
+      uSkyColor: { value: new THREE.Color('#5c93d4') },
+      uHorizonColor: { value: new THREE.Color('#c6dff4') },
+      uFogColor: { value: new THREE.Color('#cfe4f7') },
+      uFogDensity: { value: 0.0012 },
+      ...buildWaterOpticsUniforms(opts),
+    },
+  });
+  applyWaterUniformConfig(mat.uniforms, cfg);
+  applyWaterEnvMap(mat.uniforms, extractWaterEnvMap(meshes));
+  mat.name = 'world_water';
+  return mat;
+}
+
+export function createAshfoxWaterCascadeMaterial(
+  baseMat: THREE.ShaderMaterial,
+): THREE.ShaderMaterial {
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: baseMat.vertexShader,
+    fragmentShader: baseMat.fragmentShader,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    uniforms: baseMat.uniforms,
+  });
+  mat.name = 'world_water_cascade';
+  return mat;
+}

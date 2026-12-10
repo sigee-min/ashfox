@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createAshfoxRuntime } from '../../../../library/sdk/three/v185/runtime';
+import { createAshfoxRuntime } from '../../../../library/sdk/three/adapters/v185';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 
 // #300 A4: the Three.js SDK and render-core world loaders validate the canonical wire schema

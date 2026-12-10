@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
-import { createAshfoxWorldAtmosphere } from '../../../../library/sdk/three/v185/worldAtmo';
-import { createWorldLighting } from '../../../../library/sdk/three/v185/worldLights';
-import type { AshfoxWorldNightLight } from '../../../../library/sdk/three/v185/worldTypes';
+import {
+  type AshfoxWorldNightLight,
+  createAshfoxWorldAtmosphere,
+  createWorldLighting,
+} from '../../../../library/sdk/three/adapters/v185';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
