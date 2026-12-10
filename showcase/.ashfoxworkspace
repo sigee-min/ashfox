@@ -972,6 +972,10 @@
             "path": "cbd/cbd_crown.ashfox"
           },
           {
+            "name": "cbd_slab_podium",
+            "path": "cbd/cbd_slab_podium.ashfox"
+          },
+          {
             "name": "modern_transit_hub",
             "path": "modern_transit_hub.ashfox"
           },
@@ -1874,6 +1878,15 @@
       },
       "format": "glb",
       "directory": "dist/structures/cbd_crown"
+    },
+    {
+      "name": "cbd_slab_podium",
+      "entry": {
+        "packageName": "structures",
+        "entryName": "cbd_slab_podium"
+      },
+      "format": "glb",
+      "directory": "dist/structures/cbd_slab_podium"
     },
     {
       "name": "modern_transit_hub",

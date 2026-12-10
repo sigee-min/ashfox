@@ -192,6 +192,16 @@ const STRUCTURE_ENTRIES = [
     ['city', 'tower', 'office'],
   ],
   [
+    'cbd_slab_podium',
+    'modern',
+    false,
+    'Streetwall Slab Podium',
+    '스트리트월 슬래브 포디움',
+    'Thirty-two-block glazed lobby podium on piloti columns that carries a curtain-wall tower along a boulevard streetwall.',
+    '필로티 기둥 위 32블록 폭의 유리 로비 포디움으로, 대로 스트리트월을 따라 커튼월 타워를 받칩니다.',
+    ['city', 'tower', 'podium'],
+  ],
+  [
     'modern_transit_hub',
     'modern',
     false,

@@ -408,7 +408,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     edge: resolveWorldEdge(baseTerrain.edge, regions),
   };
   validateAllRoutes(draft, regions);
-  validateStructureImports(draft.structureImports, draft.settlements, file);
+  validateStructureImports(draft.structureImports, draft.settlements, draft.boulevards, file);
   const fallbackSpan = top.span;
   validateWorldBounds(
     { ...draft, terrain, regions, atmosphere: draft.atmosphere ?? ATMOSPHERE_DEFAULTS.clear_day },

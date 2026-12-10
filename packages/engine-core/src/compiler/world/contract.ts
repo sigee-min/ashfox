@@ -218,6 +218,8 @@ export interface WorldCompiledPlacement extends WorldPlacementFrame {
   readonly subterraneanSockets?: readonly WorldSubterraneanSocket[];
   /** Tower shaft repeats and crown stacked on this podium, bottom to top (`tower` entries). */
   readonly stack?: readonly WorldPlacementStackLevel[];
+  /** Shaft/crown frame on the podium: local x offset to the shaft centre and shared footprint. */
+  readonly stackFrame?: { readonly offsetX: number; readonly footprint: readonly [number, number] };
 }
 
 export interface WorldCompiledPlinth {

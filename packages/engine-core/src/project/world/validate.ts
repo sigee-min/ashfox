@@ -2,6 +2,7 @@ import type { SourceSpan } from '../source/contract';
 import {
   TREE_SPECIES_IDS,
   type WorldSourceUnit,
+  type WorldBoulevardSpec,
   type WorldStructureImport,
   type WorldVillageBuildingSpec,
   type WorldWaypointRef,
@@ -135,27 +136,48 @@ const buildingImportAliases = (b: WorldVillageBuildingSpec): readonly string[] =
   return modules.map((name) => name.split('.')[0]!);
 };
 
+/** Import aliases a boulevard `streetwall` consumes: its podiums, shaft variants and crown. */
+const streetwallImportAliases = (b: WorldBoulevardSpec): readonly string[] =>
+  b.streetwall
+    ? [...b.streetwall.podiums, ...b.streetwall.variants, b.streetwall.crown].map(
+        (name) => name.split('.')[0]!,
+      )
+    : [];
+
+const useAlias = (
+  aliases: ReadonlySet<string>,
+  used: Set<string>,
+  alias: string,
+  span: SourceSpan,
+  file: string,
+): void => {
+  if (!aliases.has(alias))
+    failWorldImport(file, span, 'imported structure alias', alias, [...aliases]);
+  used.add(alias);
+};
+
 /**
  * World imports name structure sources only: each must be a relative `.ashfox` path and be
- * consumed by at least one settlement `buildings` entry, unless its alias names a catalog tree
+ * consumed by at least one settlement `buildings` entry or boulevard `streetwall`, unless its alias names a catalog tree
  * species (`TREE_SPECIES_IDS`), which world tree stamping consumes; every entry must name an
  * imported alias.
  */
 export const validateStructureImports = (
   imports: readonly WorldStructureImport[],
   settlements: WorldSourceUnit['settlements'],
+  boulevards: WorldSourceUnit['boulevards'],
   file: string,
 ): void => {
   const aliases = collectImportAliases(imports, file);
   const used = new Set<string>();
   for (const s of settlements) {
     for (const b of s.buildings) {
-      for (const alias of buildingImportAliases(b)) {
-        if (!aliases.has(alias)) {
-          failWorldImport(file, b.span, 'imported structure alias', alias, [...aliases]);
-        }
-        used.add(alias);
-      }
+      for (const alias of buildingImportAliases(b)) useAlias(aliases, used, alias, b.span, file);
+    }
+  }
+  for (const b of boulevards) {
+    for (const alias of streetwallImportAliases(b)) {
+      useAlias(aliases, used, alias, b.streetwall!.span, file);
     }
   }
   for (const imp of imports) {
@@ -163,7 +185,7 @@ export const validateStructureImports = (
       failWorldImport(
         file,
         imp.span,
-        'structure import consumed by a settlement building',
+        'structure import consumed by a settlement building or streetwall',
         imp.alias,
       );
     }

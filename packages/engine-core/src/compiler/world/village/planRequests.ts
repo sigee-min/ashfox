@@ -64,7 +64,7 @@ const makePlacementEntry = (
       ...(parcelId ? { parcelId } : {}),
       ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
       ...(subSocks.length > 0 ? { subterraneanSockets: subSocks } : {}),
-      ...(req.towerStack ? { stack: req.towerStack.levels } : {}),
+      ...(req.towerStack ? { stack: req.towerStack.levels, stackFrame: req.towerStack.frame } : {}),
     },
     doorThreshold: door,
     ...(req.structureRef ? { structureRef: req.structureRef } : {}),
