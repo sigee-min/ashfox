@@ -22,13 +22,8 @@ interface DuplicateCase {
 
 const DUPLICATE_CASES: readonly DuplicateCase[] = [
   {
-    label: 'atmosphere (splitBlockSubBlocks)',
-    source: wrapWorld([
-      '  atmosphere {',
-      '    fog_density = 0.001;',
-      '    fog_density = 0.2;',
-      '  }',
-    ]),
+    label: 'look (splitBlockSubBlocks)',
+    source: wrapWorld(['  look {', '    fog_density = 0.001;', '    fog_density = 0.2;', '  }']),
     key: 'fog_density',
     line: 7,
     column: 5,
@@ -137,7 +132,7 @@ const DUPLICATE_CASES: readonly DuplicateCase[] = [
   {
     label: 'clouds sub-block (collectWorldProps)',
     source: wrapWorld([
-      '  atmosphere {',
+      '  look {',
       '    clouds {',
       '      coverage = 0.3;',
       '      coverage = 0.7;',
@@ -170,7 +165,8 @@ for (const testCase of DUPLICATE_CASES) {
 // Valid single assignments across every collector preserve existing parsed values.
 const validWorld = parseWorldSource(
   wrapWorld([
-    '  atmosphere {',
+    '  look {',
+    '    preset = sunlit_voxel;',
     '    fog_density = 0.004;',
     '    clouds { coverage = 0.45; }',
     '  }',
@@ -205,8 +201,8 @@ const validWorld = parseWorldSource(
 );
 
 assert.equal(validWorld.terrain.seed, 7);
-assert.equal(validWorld.atmosphere.fogDensity, 0.004);
-assert.equal(validWorld.atmosphere.clouds?.coverage, 0.45);
+assert.equal(validWorld.look.fogDensity, 0.004);
+assert.equal(validWorld.look.clouds?.coverage, 0.45);
 assert.equal(validWorld.regions[0]?.radius, 80);
 assert.equal(validWorld.settlements[0]?.radius, 32);
 assert.equal(validWorld.scatters[0]?.density, 0.12);

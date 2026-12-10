@@ -12,7 +12,7 @@ world frostspire_basin {
   import "./tavern.ashfox" as tavern;
   import "./watchtower.ashfox" as watchtower;
   terrain { size = 256u; chunk_size = 64u; streaming = true; sea_level = 0; ocean_floor = -20; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 4; lakes = true; } }
-  atmosphere { preset = golden_hour; sun_elevation = 12deg; sun_azimuth = 235deg; clouds { altitude = 92; coverage = 0.42; } valley_mist { altitude = 18; density = 0.35; } }
+  look { preset = golden_hour; sun_elevation = 12deg; sun_azimuth = 235deg; clouds { altitude = 92; coverage = 0.42; } valley_mist { altitude = 18; density = 0.35; } }
   region valley_basin { landform = basin; at = (0, 0); radius = 124; elevation = 64; climate = temperate; blend = 24; }
   region frost_spire { landform = ridged_spire; at = (8, -14); radius = 60; elevation = 116; climate = tundra; blend = 18; }
   settlement greenvale {
@@ -35,7 +35,7 @@ world frostspire_basin {
 export const ARCHIPELAGO_WORLD = `ashfox 1
 world shattered_realms {
   terrain { size = 512u; chunk_size = 128u; streaming = true; sea_level = 0; ocean_floor = -28; seed = 314; erosion { hydraulic = 0.55; thermal = 0.35; } hydrology { rivers = 5; lakes = true; } }
-  atmosphere { preset = clear_day; }
+  look { preset = sunlit_voxel; }
   region sun_continent { landform = continent; at = (-125, -105); radius = 125; elevation = 88; climate = temperate; blend = 36; }
   region palm_atoll { landform = archipelago; at = (115, -90); radius = 110; elevation = 52; climate = tropical; blend = 30; }
   region ember_caldera { landform = caldera; at = (110, 118); radius = 95; elevation = 108; climate = volcanic; blend = 28; }

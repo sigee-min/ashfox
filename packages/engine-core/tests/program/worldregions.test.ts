@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { compileWorld } from '../../src/compiler/world';
 import { generatePhysicalFields } from '../../src/compiler/world/fields';
 import { hasHighReliefRegion } from '../../src/compiler/world/relief';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_CLIMATES } from '../../src/project/world/contract';
 import { WORLD_GRID_MAX_SAMPLES, WORLD_MAX_REGIONS } from '../../src/project/world/limits';
+import { compileWithStdLook } from '../support/look';
 
 // Field generation evaluates every region at every heightfield sample, so the parser bounds the
 // region count. Both sides of the limit are exercised at the largest supported terrain grid.
@@ -90,7 +90,7 @@ assert.equal(
 );
 
 const compileDigest = (): string => {
-  const { heightfield } = compileWorld(source);
+  const { heightfield } = compileWithStdLook(source);
   assert.equal(heightfield.gridSize, WORLD_GRID_MAX_SAMPLES);
   return digest(heightfield.heights, heightfield.biomes);
 };
@@ -138,7 +138,7 @@ for (const probe of reliefCases) {
     probe.fields,
     `physical fields at ${probe.elevation}`,
   );
-  const { heightfield, rivers } = compileWorld(world);
+  const { heightfield, rivers } = compileWithStdLook(world);
   assert.equal(heightfield.chunksPerAxis, 2);
   assert.equal(rivers.length, 3);
   assert.equal(

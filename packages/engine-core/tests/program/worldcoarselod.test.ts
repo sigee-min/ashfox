@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { compileWorld, type WorldProduct } from '../../src/compiler/world';
+import type { WorldProduct } from '../../src/compiler/world';
 import {
   ensureChunkColumnScratch,
   lodColumnHeight,
@@ -15,8 +15,9 @@ import {
 import { parseWorldSource } from '../../src/project/world';
 import { chunkTerrainMesh } from './blockglb';
 import { borderFaces, seamHoles, type ChunkBorder } from './blockseam';
+import { compileWithStdLook } from '../support/look';
 
-const world = compileWorld(
+const world = compileWithStdLook(
   parseWorldSource(
     `ashfox 1
 world coarse_seam {

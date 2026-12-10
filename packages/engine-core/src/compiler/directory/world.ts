@@ -16,6 +16,7 @@ import {
 } from '../../project/structure/expr';
 import type { CardinalFacing, StructureSourceUnit } from '../../project/structure/contract';
 import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
+import { resolveWorldLook } from '../world/atmoLook';
 import { isWorldStampKitAlias } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
 import type { AshfoxSettingsOverride } from '../../settings';
@@ -422,19 +423,23 @@ export const prepareDirectoryWorld = (
   const file = filesByPath.get(entryPath);
   if (!file) throw new Error(`Missing world entry file: ${entryPath}`);
   const unit = parseWorldSource(file.source, entryPath);
+  const readSource = (path: string) => filesByPath.get(path)?.source;
   const resolved = resolveWorldStructures(
     unit,
     entryPath,
-    (path) => filesByPath.get(path)?.source,
+    readSource,
     evaluatedGridCache ?? new Map<string, EvaluatedStructureResult>(),
   );
   const flora = resolveWorldFloraSprites(filesByPath);
+  const { look, modulePath } = resolveWorldLook(unit, entryPath, readSource);
   const paths: ReadonlySet<string> = new Set([
     entryPath,
+    modulePath,
     ...collectStructureDependencyPaths(filesByPath, resolved.paths),
     ...flora.paths,
   ]);
   const world = compileWorld(unit, {
+    look,
     structures: resolved.structures,
     trees: resolved.trees,
     naturalProps: resolved.naturalProps,

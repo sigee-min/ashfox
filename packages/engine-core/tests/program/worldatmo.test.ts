@@ -3,14 +3,13 @@ import * as path from 'node:path';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
-import { WORLD_LIGHT_PRESETS } from '../../src/compiler/world/atmoLook';
 import { WORLD_ATMO_TUNING } from '../../src/settings';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { sampleVoxelColumnWater } from '../../src/export/targets/gltf/world/worldColumns';
 
-const worldSource = (atmosphere: string, climate = 'temperate'): string => `ashfox 1
+const worldSource = (look: string, climate = 'temperate'): string => `ashfox 1
 world atmo_probe {
   terrain {
     size = 128u;
@@ -20,7 +19,7 @@ world atmo_probe {
     seed = 9;
     hydrology { rivers = 2; lakes = true; }
   }
-  ${atmosphere}
+  ${look}
   region core {
     landform = basin;
     at = (0, 0);
@@ -31,31 +30,33 @@ world atmo_probe {
   }
 }`;
 
-const compile = (atmosphere: string, climate?: string) =>
-  compileTestWorld(parseWorldSource(worldSource(atmosphere, climate), 'atmo_probe.ashfox'));
+const compile = (look: string, climate?: string) =>
+  compileTestWorld(parseWorldSource(worldSource(look, climate), 'atmo_probe.ashfox'));
 
 const anchorOf = (prod: ReturnType<typeof compile>) =>
   prod.worldState.timeStages.find((s) => s.stage === prod.worldState.defaultStage)!;
 
-// Authored atmosphere is the authority the runtime time stages derive from.
-const golden = compile('atmosphere { preset = golden_hour; }');
-const twilight = compile('atmosphere { preset = twilight; }');
+// The resolved look is the authority the runtime time stages derive from.
+const golden = compile('look { preset = golden_hour; }');
+const moonlit = compile('look { preset = moonlit_lantern; }');
 const tuned = compile(
-  'atmosphere { preset = clear_day; sun_elevation = 40deg; sun_azimuth = 180deg; fog_color = #112233; fog_density = 0.004; }',
+  'look { preset = sunlit_voxel; sun_elevation = 40deg; sun_azimuth = 180deg; fog_color = #112233; fog_density = 0.004; }',
 );
 const implicit = compile('');
 
 assert.equal(golden.worldState.defaultStage, 'golden_hour');
+assert.equal(moonlit.worldState.defaultStage, 'night');
 assert.equal(tuned.worldState.defaultStage, 'noon');
-assert.equal(implicit.worldState.defaultStage, WORLD_LIGHT_PRESETS.clear_day.anchorStage);
-assert.notDeepEqual(golden.worldState.timeStages, twilight.worldState.timeStages);
-for (const prod of [golden, twilight, tuned, implicit]) {
+assert.equal(implicit.look.preset, 'sunlit_voxel');
+assert.equal(implicit.worldState.defaultStage, implicit.look.anchorStage);
+assert.notDeepEqual(anchorOf(golden), anchorOf(moonlit));
+for (const prod of [golden, moonlit, tuned, implicit]) {
   const anchor = anchorOf(prod);
-  const atmo = prod.source.atmosphere;
-  assert.equal(anchor.sunElevationDeg, atmo.sunElevationDeg);
-  assert.equal(anchor.fogColor, atmo.fogColor);
-  assert.equal(anchor.fogDensity, atmo.fogDensity);
-  assert.deepEqual(anchor.ambientRgb, WORLD_LIGHT_PRESETS[atmo.preset].ambientRgb);
+  const { look } = prod;
+  assert.equal(anchor.sunElevationDeg, look.sun.elevationDeg);
+  assert.equal(anchor.fogColor, look.fog.color);
+  assert.equal(anchor.fogDensity, look.fog.density);
+  assert.deepEqual(anchor.ambientRgb, look.bounce.ambientRgb);
 }
 assert.equal(anchorOf(tuned).fogColor, '#112233');
 assert.equal(anchorOf(tuned).sunAzimuthDeg, 180);
@@ -64,15 +65,24 @@ const dawnOf = (prod: ReturnType<typeof compile>) =>
   prod.worldState.timeStages.find((s) => s.stage === 'dawn')!;
 assert.notEqual(dawnOf(tuned).sunAzimuthDeg, dawnOf(implicit).sunAzimuthDeg);
 assert.ok(dawnOf(tuned).fogDensity > dawnOf(implicit).fogDensity);
-// A stage name has one look: a clear_day world's golden_hour is the golden_hour preset's anchor,
-// and a golden_hour world's noon is the clear_day preset's anchor (default azimuth and fog).
+// A stage name has one canonical look: a noon-anchored world's golden_hour is the default
+// golden_hour preset's anchor, and a golden_hour world's noon is the canonical noon stage.
 const stageOf = (prod: ReturnType<typeof compile>, stage: string) =>
   prod.worldState.timeStages.find((s) => s.stage === stage)!;
 assert.deepEqual(stageOf(implicit, 'golden_hour'), anchorOf(golden));
-assert.deepEqual(stageOf(golden, 'noon'), anchorOf(implicit));
-const rotated = compile('atmosphere { preset = golden_hour; sun_azimuth = 255deg; }');
+assert.deepEqual(stageOf(golden, 'noon'), {
+  stage: 'noon',
+  sunElevationDeg: 52,
+  sunAzimuthDeg: 210,
+  skyColor: '#4880ca',
+  horizonColor: '#cfe4f7',
+  fogColor: '#cfe4f7',
+  fogDensity: 0.0012,
+  ambientRgb: [0.88, 0.91, 0.96],
+});
+const rotated = compile('look { preset = golden_hour; sun_azimuth = 255deg; }');
 assert.equal(stageOf(rotated, 'noon').sunAzimuthDeg, stageOf(golden, 'noon').sunAzimuthDeg + 20);
-assert.equal(stageOf(rotated, 'noon').skyColor, stageOf(implicit, 'noon').skyColor);
+assert.equal(stageOf(rotated, 'noon').skyColor, stageOf(golden, 'noon').skyColor);
 
 // The manifest carries the same descriptor the runtimes read.
 const manifest = JSON.parse(buildWorldGltfBundle(golden).manifestJson) as {
@@ -80,8 +90,8 @@ const manifest = JSON.parse(buildWorldGltfBundle(golden).manifestJson) as {
   worldState: typeof golden.worldState;
 };
 assert.deepEqual(manifest.worldState, JSON.parse(JSON.stringify(golden.worldState)));
-assert.equal(manifest.atmosphere.alpenglow, WORLD_LIGHT_PRESETS.golden_hour.alpenglow);
-assert.equal(manifest.atmosphere.mieHalo, WORLD_LIGHT_PRESETS.golden_hour.mieHalo);
+assert.equal(manifest.atmosphere.alpenglow, 0.85);
+assert.equal(manifest.atmosphere.mieHalo, 0.72);
 
 // Weather presets ship only for climates the world contains.
 assert.deepEqual(

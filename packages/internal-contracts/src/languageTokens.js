@@ -98,7 +98,7 @@ const ASHFOX_LANGUAGE_KEYWORDS = Object.freeze([
   'biome',
   'hydrology',
   'erosion',
-  'atmosphere',
+  'look',
   'scatter',
   'road',
   'route',

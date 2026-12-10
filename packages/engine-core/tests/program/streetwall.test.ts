@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
-import { compileWorld } from '../../src/compiler/world';
 import type {
   WorldCompiledSettlement,
   WorldProduct,
@@ -17,6 +16,7 @@ import { waitForMeshoptEncoder } from '../../src/index';
 import type { WorldTowerStackSpec } from '../../src/project/world/contract';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
+import { compileWithStdLook } from '../support/look';
 
 // #503: a boulevard `streetwall` lines both frontages with stacked towers on 16b and 32b podiums.
 
@@ -100,8 +100,8 @@ const assertClearOfSection = (section: BoulevardSection, wall: WorldCompiledSett
 const testShowcaseStreetwall = (): WorldProduct => {
   const unit = parseWorldSource(readAsset(SHOWCASE)!, SHOWCASE);
   const { structures, trees } = resolveWorldStructures(unit, SHOWCASE, readAsset);
-  const product = compileWorld(unit, { structures, trees, file: SHOWCASE });
-  const again = compileWorld(unit, { structures, trees, file: SHOWCASE });
+  const product = compileWithStdLook(unit, { structures, trees, file: SHOWCASE });
+  const again = compileWithStdLook(unit, { structures, trees, file: SHOWCASE });
   assert.equal(JSON.stringify(wallOf(product)), JSON.stringify(wallOf(again)), 'deterministic');
   const section = product.boulevards[0]!;
   assert.ok(section.length >= 640, '640 m+ boulevard');

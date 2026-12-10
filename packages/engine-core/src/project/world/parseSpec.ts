@@ -8,7 +8,6 @@ import {
 } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import {
-  WORLD_ATMOSPHERE_PRESETS,
   WORLD_BRIDGE_STYLES,
   WORLD_CAVE_LIGHTINGS,
   WORLD_CAVE_PROFILES,
@@ -27,7 +26,6 @@ import {
   WORLD_VILLAGE_DRESSINGS,
   WORLD_VILLAGE_PLANS,
   WorldInputError,
-  type WorldAtmospherePreset,
   type WorldBridgeStyle,
   type WorldCaveLighting,
   type WorldCaveProfile,
@@ -260,16 +258,6 @@ export const readClimate = (expr: AshfoxExpr, file: string): WorldClimate =>
     file,
     expr.span,
     'world climate',
-    failWorld,
-  );
-
-export const readAtmospherePreset = (expr: AshfoxExpr, file: string): WorldAtmospherePreset =>
-  assertClosedChoice(
-    readIdent(expr, file, 'atmosphere preset'),
-    WORLD_ATMOSPHERE_PRESETS,
-    file,
-    expr.span,
-    'atmosphere preset',
     failWorld,
   );
 

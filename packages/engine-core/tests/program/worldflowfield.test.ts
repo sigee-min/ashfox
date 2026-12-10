@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
-import { compileWorld } from '../../src/compiler/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { WorldSpatialBins } from '../../src/compiler/world/spatialBins';
 import {
@@ -9,11 +8,12 @@ import {
 } from '../../src/export/targets/gltf/world/worldFlowField';
 import { buildWaterGrid, cellSampleAt } from '../../src/export/targets/gltf/world/worldWaterChutes';
 import { parseWorldSource } from '../../src/project/world';
+import { compileWithStdLook } from '../support/look';
 
 type Point = readonly [number, number, number];
 
 const CHUNK = 64;
-const compiled = compileWorld(
+const compiled = compileWithStdLook(
   parseWorldSource(
     'ashfox 1\nworld flow_field { terrain { size = 128u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; seed = 77; } }',
     'flow_field.ashfox',

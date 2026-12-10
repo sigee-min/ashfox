@@ -70,7 +70,7 @@ const emitValleyMistQuad = (
 
 /** Emits optional 1-draw-call valley-mist sheet when declared (clouds hard-cut to zero). */
 export const buildDeclaredCanopyMesh = (product: WorldProduct): GreedyMeshBuffers | null => {
-  const { valleyMist } = product.source.atmosphere;
+  const { valleyMist } = product.look;
   if (!valleyMist || valleyMist.density <= 0) return null;
   const buf: GreedyMeshBuffers = {
     positions: [],

@@ -113,7 +113,7 @@ world flora_ao_probe {
     erosion { hydraulic = 0.5; thermal = 0.35; }
     hydrology { rivers = 3; lakes = true; }
   }
-  atmosphere { preset = golden_hour; sun_elevation = ${sunElev}; sun_azimuth = ${sunAzim}; }
+  look { preset = golden_hour; sun_elevation = ${sunElev}; sun_azimuth = ${sunAzim}; }
   region meadow { landform = basin; at = (-18, 12); radius = 78; elevation = 26; climate = temperate; blend = 16; }
   region highland { landform = ridged_spire; at = (32, -26); radius = 38; elevation = 58; climate = tundra; blend = 12; }
   settlement hamlet {

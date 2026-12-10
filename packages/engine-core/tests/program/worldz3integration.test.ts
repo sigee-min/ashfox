@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { compileWorld } from '../../src/compiler/world';
 import { placementBounds } from '../../src/compiler/world/footprint';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
@@ -24,6 +23,7 @@ import { downsampleChunkVolume } from '../../src/export/targets/gltf/world/world
 import { parseWorldSource } from '../../src/project/world';
 import { chunkTerrainMesh, decodePrimitive, parseGlb } from './blockglb';
 import { VILLAGE_TREE_IMPORTS, testWorldKits, testWorldTrees } from '../support/world';
+import { compileWithStdLook } from '../support/look';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -123,7 +123,7 @@ ${VILLAGE_TREE_IMPORTS}
 
 const unit = parseWorldSource(Z3_WORLD_SRC, 'z3_grand_finale.ashfox');
 const houseRef = buildTestHouseRef();
-const prod = compileWorld(unit, {
+const prod = compileWithStdLook(unit, {
   trees: testWorldTrees(unit),
   file: 'z3_grand_finale.ashfox',
   structures: new Map([...testWorldKits(), ['house_voxel_test', houseRef]]),
@@ -281,7 +281,7 @@ ${VILLAGE_TREE_IMPORTS}
   }
 }`;
   const unit128 = parseWorldSource(src128, 'z3_chunk128.ashfox');
-  const prod128 = compileWorld(unit128, {
+  const prod128 = compileWithStdLook(unit128, {
     trees: testWorldTrees(unit128),
     file: 'z3_chunk128.ashfox',
     structures: new Map([...testWorldKits(), ['house_voxel_test', houseRef]]),
@@ -319,7 +319,7 @@ world z3_sub_pool {
   terrain { size = 64u; chunk_size = 64u; seed = 5; sea_level = -8; ocean_floor = -16; hydrology { rivers = 0; lakes = false; } }
   region plain { landform = continent; at = (0, 0); radius = 64; elevation = 8; climate = temperate; blend = 0; }
 }`;
-  const flatProd = compileWorld(parseWorldSource(flatSrc, 'z3_sub_pool.ashfox'));
+  const flatProd = compileWithStdLook(parseWorldSource(flatSrc, 'z3_sub_pool.ashfox'));
   const sc0 = ensureChunkColumnScratch(null, 66 * 66);
   fillChunkColumnScratch(flatProd, -32, -32, 1, 64, sc0);
   const vol0 = buildChunkVoxelVolume(flatProd, sc0, -32, -32, 64, 1, 1);

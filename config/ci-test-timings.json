@@ -293,6 +293,7 @@
       "packages/engine-core/tests/program/worldlightfrost.test.ts": 45854,
       "packages/engine-core/tests/program/worldlighting.test.ts": 56498,
       "packages/engine-core/tests/program/worldlimits.test.ts": 25804,
+      "packages/engine-core/tests/program/worldlook.test.ts": 793,
       "packages/engine-core/tests/program/worldmorph.test.ts": 9401,
       "packages/engine-core/tests/program/worldnav.test.ts": 4510,
       "packages/engine-core/tests/program/worldnavbins.test.ts": 38,

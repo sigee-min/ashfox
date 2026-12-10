@@ -282,7 +282,7 @@ const builtCatalog = JSON.parse(
     'settlement',
     'biome',
     'hydrology',
-    'atmosphere',
+    'look',
     'scatter',
     'road',
     'route',

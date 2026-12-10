@@ -35,7 +35,7 @@ world frostspire_basin {
     hydrology { rivers = 4; lakes = true; }
   }
 
-  atmosphere {
+  look {
     preset = golden_hour;
     sun_elevation = 16deg;
     sun_azimuth = 235deg;

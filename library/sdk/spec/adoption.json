@@ -54,6 +54,21 @@
         "uAshfoxPuddleCoverage",
         "uAshfoxRippleTime",
         "uAshfoxReflectionTier"
+      ],
+      "look": [
+        "csmCascades",
+        "csmMapSize",
+        "csmMaxFar",
+        "shadowFilter",
+        "pomSteps",
+        "cloudLayers",
+        "gtaoScale",
+        "bloomMips",
+        "msaaSamples",
+        "alphaToCoverage",
+        "maxPointLights",
+        "shadowedPointLights",
+        "renderScale"
       ]
     },
     "godot": {
@@ -131,6 +146,21 @@
         "uAshfoxPuddleCoverage",
         "uAshfoxRippleTime",
         "uAshfoxReflectionTier"
+      ],
+      "look": [
+        "csmCascades",
+        "csmMapSize",
+        "csmMaxFar",
+        "shadowFilter",
+        "pomSteps",
+        "cloudLayers",
+        "gtaoScale",
+        "bloomMips",
+        "msaaSamples",
+        "alphaToCoverage",
+        "maxPointLights",
+        "shadowedPointLights",
+        "renderScale"
       ]
     },
     "unity": {
@@ -203,6 +233,21 @@
         "uAshfoxPuddleCoverage",
         "uAshfoxRippleTime",
         "uAshfoxReflectionTier"
+      ],
+      "look": [
+        "csmCascades",
+        "csmMapSize",
+        "csmMaxFar",
+        "shadowFilter",
+        "pomSteps",
+        "cloudLayers",
+        "gtaoScale",
+        "bloomMips",
+        "msaaSamples",
+        "alphaToCoverage",
+        "maxPointLights",
+        "shadowedPointLights",
+        "renderScale"
       ]
     }
   }

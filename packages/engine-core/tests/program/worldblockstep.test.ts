@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { compileWorld } from '../../src/compiler/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
 import { chunkTerrainMesh, type BlockMesh } from './blockglb';
 import { borderFaces, seamHoles, type ChunkBorder } from './blockseam';
+import { compileWithStdLook } from '../support/look';
 
 /*
  * G4 on a world whose chunk size is not a multiple of every LOD step (50 m chunks: LOD2 meshes
@@ -22,7 +22,7 @@ world odd_step {
     seed = 12;
     hydrology { rivers = 0; lakes = false; }
   }
-  atmosphere { preset = clear_day; sun_elevation = 40deg; sun_azimuth = 135deg; }
+  look { preset = sunlit_voxel; sun_elevation = 40deg; sun_azimuth = 135deg; }
   region meadow { landform = continent; at = (-10, 5); radius = 80; elevation = 12; climate = temperate; blend = 20; }
   region crag { landform = ridged_spire; at = (8, -6); radius = 30; elevation = 50; climate = tundra; blend = 12; }
 }`;
@@ -30,7 +30,7 @@ world odd_step {
 const LODS = [0, 1, 2] as const;
 
 const runTests = async (): Promise<void> => {
-  const product = compileWorld(parseWorldSource(SOURCE, 'odd_step.ashfox'));
+  const product = compileWithStdLook(parseWorldSource(SOURCE, 'odd_step.ashfox'));
   const hf = product.heightfield;
   // Nominal LOD2 step 4 m does not divide 50 m chunks: LOD2 meshes 13 columns of 50/13 m.
   assert.equal(hf.chunkSize % 4, 2, 'fixture chunk size is not a multiple of the LOD2 step');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { compileWorld, parseWorldSource } from '../../src';
+import { parseWorldSource } from '../../src';
 import type {
   WorldCompiledPlacement,
   WorldCompiledSettlement,
@@ -24,9 +24,10 @@ import {
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildTowerProxyMesh } from '../../src/export/targets/gltf/world/worldTowerProxy';
 import { testWorldKits } from '../support/world';
+import { compileWithStdLook } from '../support/look';
 
 const file = 'volume_range.ashfox';
-const base = compileWorld(
+const base = compileWithStdLook(
   parseWorldSource(
     `ashfox 1
 world volume_range {

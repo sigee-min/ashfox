@@ -1,10 +1,5 @@
 import assert from 'node:assert/strict';
-import {
-  compileStructureUnits,
-  compileWorld,
-  parseStructureSource,
-  parseWorldSource,
-} from '../../src';
+import { compileStructureUnits, parseStructureSource, parseWorldSource } from '../../src';
 import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
 import {
   type WorldBoxCollider,
@@ -29,6 +24,7 @@ import {
   type WorldGltfBundle,
 } from '../../src/export/targets/gltf/world/worldGltf';
 import { testWorldNaturalProps } from '../support/world';
+import { compileWithStdLook } from '../support/look';
 
 const house = (id: string, w: number, d: number) => {
   const file = `${id}.ashfox`;
@@ -79,7 +75,7 @@ world frame_probe {
 }`,
     'frame_probe.ashfox',
   );
-  return compileWorld(source, {
+  return compileWithStdLook(source, {
     structures: new Map([['house', ref]]),
     naturalProps: testWorldNaturalProps(source),
     file: 'frame_probe.ashfox',

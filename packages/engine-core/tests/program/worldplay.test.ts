@@ -25,7 +25,7 @@ world eldermere {
     erosion { hydraulic = 0.45; thermal = 0.35; }
     hydrology { rivers = 3; lakes = true; }
   }
-  atmosphere {
+  look {
     preset = golden_hour;
   }
   region central_basin {

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { parseWorldSource } from '../../src/project/world';
-import { compileWorld } from '../../src/compiler/world';
 import { unpackWaterDepth } from '../support/winding';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { worldHorizonStep } from '../../src/project/world/limits';
@@ -18,6 +17,7 @@ import type {
   TerrainMeshBuffers,
 } from '../../src/export/targets/gltf/world/worldBuffer';
 import { assertGlbWindingMatchesNormals } from '../support/winding';
+import { compileWithStdLook } from '../support/look';
 
 const validator = require('gltf-validator') as {
   validateBytes: (
@@ -132,7 +132,9 @@ const BODY = (size: number) =>
   `terrain { size = ${size}u; chunk_size = 64u; sea_level = 0; ocean_floor = -18; seed = 77; erosion { hydraulic = 0.7; thermal = 0.45; } hydrology { rivers = 3; lakes = true; } } region basin { landform = basin; at = (0, 0); radius = 60; elevation = 40; climate = temperate; blend = 20; } region spire { landform = ridged_spire; at = (10, -10); radius = 30; elevation = 90; climate = tundra; blend = 12; } region coast { landform = basin; at = (50, 50); radius = 20; elevation = -10; climate = temperate; blend = 8; }`;
 
 const worldOfSize = (size: number): WorldProduct =>
-  compileWorld(parseWorldSource(`ashfox 1\nworld water_glb { ${BODY(size)} }`, 'water_glb.ashfox'));
+  compileWithStdLook(
+    parseWorldSource(`ashfox 1\nworld water_glb { ${BODY(size)} }`, 'water_glb.ashfox'),
+  );
 
 const world: WorldProduct = worldOfSize(128);
 
@@ -247,7 +249,7 @@ const runGlbChecks = async (): Promise<void> => {
   assert.equal(horizonRep.issues.numErrors, 0, JSON.stringify(horizonRep.issues));
   assert.equal(horizonRep.issues.numWarnings, 0, JSON.stringify(horizonRep.issues));
 
-  const oceanWorld = compileWorld(
+  const oceanWorld = compileWithStdLook(
     parseWorldSource(
       `ashfox 1\nworld water_ocean_glb { ${BODY(128).replace('seed = 77;', 'seed = 77; edge = ocean;')} }`,
       'water_ocean_glb.ashfox',

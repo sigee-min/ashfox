@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { compileStructureUnits, parseStructureSource } from '../../src';
-import { compileWorld } from '../../src/compiler/world';
 import { buildWorldLandUseMask, landUseAt } from '../../src/compiler/world/landUse';
 import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
 import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { parseWorldSource } from '../../src/project/world';
+import { compileWithStdLook } from '../support/look';
 
 const worldPath = 'review_fixture.ashfox';
 const structurePath = 'hall.ashfox';
@@ -38,7 +38,7 @@ structure hall {
   {},
   (_, path) => path,
 );
-const world = compileWorld(
+const world = compileWithStdLook(
   parseWorldSource(
     `ashfox 1
 world review_fixture {
@@ -87,7 +87,7 @@ const bareEdgeSettlement = {
   padElevation: 20,
   placements: [],
 };
-const edgeWorld = compileWorld(
+const edgeWorld = compileWithStdLook(
   parseWorldSource(
     `ashfox 1
 world edge_world {

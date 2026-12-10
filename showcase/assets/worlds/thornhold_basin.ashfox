@@ -47,8 +47,8 @@ world thornhold_basin {
     hydrology { rivers = 3; lakes = false; }
   }
 
-  atmosphere {
-    preset = clear_day;
+  look {
+    preset = sunlit_voxel;
     sun_elevation = 32deg;
     sun_azimuth = 215deg;
     fog_color = #c8ddf0;

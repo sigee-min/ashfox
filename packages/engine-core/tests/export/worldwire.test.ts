@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { generateRuntimeSdk } from '../../src';
-import { compileWorld } from '../../src/compiler/world';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   WORLD_CHUNK_WIRE,
@@ -13,6 +12,7 @@ import {
   type WorldHeightBinFormat,
 } from '../../src/export/targets/gltf/world/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
+import { compileWithStdLook } from '../support/look';
 
 // #300 A4: one fail-closed `.world.json` wire schema shared by the exporter, render-core, the
 // site build and every engine SDK, plus the explicit little-endian `.height.bin` decoder.
@@ -36,7 +36,7 @@ world wire_vale {
   }
 }`;
 
-const bundle = buildWorldGltfBundle(compileWorld(parseWorldSource(SOURCE, 'wire.ashfox')));
+const bundle = buildWorldGltfBundle(compileWithStdLook(parseWorldSource(SOURCE, 'wire.ashfox')));
 const exported = JSON.parse(bundle.manifestJson) as Record<string, unknown>;
 
 type Doc = Record<string, unknown>;

@@ -86,7 +86,7 @@ world parallel_vale {
     erosion { hydraulic = 0.4; thermal = 0.25; }
     hydrology { rivers = 3; lakes = true; }
   }
-  atmosphere {
+  look {
     preset = golden_hour;
     clouds { altitude = 84; coverage = 0.38; }
     valley_mist { altitude = 10; density = 0.25; }

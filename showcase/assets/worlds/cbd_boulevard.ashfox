@@ -42,8 +42,8 @@ world cbd_boulevard {
     hydrology { rivers = 0; lakes = false; }
   }
 
-  atmosphere {
-    preset = clear_day;
+  look {
+    preset = modern_daylight;
     sun_elevation = 40deg;
     sun_azimuth = 208deg;
     fog_color = #c6d8ea;

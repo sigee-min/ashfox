@@ -2,6 +2,7 @@ import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { RawDeclaredOutput } from '../directory/declarations';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { SourceSpan } from '../source/contract';
+import type { LookPresetId } from '../../../../../library/sdk/spec/look';
 import type { WorldBoulevardSpec } from './boulevard/contract';
 
 export const WORLD_LANDFORMS = [
@@ -99,14 +100,6 @@ export type WorldScatterBiome = (typeof WORLD_SCATTER_BIOMES)[number];
 
 export const WORLD_SCATTER_AVOIDS = ['settlements', 'roads', 'routes', 'water', 'cliffs'] as const;
 export type WorldScatterAvoid = (typeof WORLD_SCATTER_AVOIDS)[number];
-
-export const WORLD_ATMOSPHERE_PRESETS = [
-  'golden_hour',
-  'clear_day',
-  'overcast',
-  'twilight',
-] as const;
-export type WorldAtmospherePreset = (typeof WORLD_ATMOSPHERE_PRESETS)[number];
 
 export const WORLD_CAVE_PROFILES = [
   'karst_cavern',
@@ -228,12 +221,26 @@ export interface WorldValleyMistSpec {
   readonly density: number;
 }
 
-export interface WorldAtmosphereSpec {
-  readonly preset: WorldAtmospherePreset;
-  readonly sunElevationDeg: number;
-  readonly sunAzimuthDeg: number;
-  readonly fogColor: string;
-  readonly fogDensity: number;
+/** `look { preset = ... }` target: a std `presets` design id or an imported user design. */
+export type WorldLookPresetRef =
+  | { readonly kind: 'std'; readonly id: LookPresetId }
+  | {
+      readonly kind: 'design';
+      readonly alias: string;
+      readonly design: string;
+      /** Import specifier of the module that exports `design`. */
+      readonly path: string;
+    };
+
+/** Authored `look` block: one preset plus the world's overrides (absent = preset value). */
+export interface WorldLookSpec {
+  readonly preset: WorldLookPresetRef;
+  /** `preset` value span (world header when `look` is omitted), for resolution diagnostics. */
+  readonly span: SourceSpan;
+  readonly sunElevationDeg?: number;
+  readonly sunAzimuthDeg?: number;
+  readonly fogColor?: string;
+  readonly fogDensity?: number;
   readonly clouds?: WorldCloudsSpec;
   readonly valleyMist?: WorldValleyMistSpec;
 }
@@ -474,7 +481,7 @@ export interface WorldSourceUnit {
   readonly previews: readonly RawDeclaredPreview[];
   readonly structureImports: readonly WorldStructureImport[];
   readonly terrain: WorldTerrainSpec;
-  readonly atmosphere: WorldAtmosphereSpec;
+  readonly look: WorldLookSpec;
   readonly regions: readonly WorldRegionSpec[];
   readonly settlements: readonly WorldSettlementSpec[];
   readonly roads: readonly WorldRoadSpec[];

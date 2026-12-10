@@ -248,6 +248,12 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'MeadowWater',
   'AssetSlotDecl',
   'AssetAtlasDecl',
+  // #687: compiler-only world light tables and the `clear_day` preset, replaced by the std
+  // `std/core/look/presets` designs resolved into `ResolvedLook` (`compiler/world/atmoLook.ts`).
+  'WORLD_LIGHT_PRESETS',
+  'WORLD_ATMOSPHERE_PRESETS',
+  'ATMOSPHERE_DEFAULTS',
+  'clear_day',
 ]);
 
 const GLOBAL_LEGACY_TOKEN_RE = new RegExp(`\\b(?:${GLOBAL_LEGACY_TOKENS.join('|')})\\b`, 'g');
@@ -322,6 +328,8 @@ const RETIRED_UNIVERSAL_STATEMENT_SYNTAX = Object.freeze([
   /(^|\n)[ \t]*continuity\s*=(?!=)/iu,
   /(^|\n)[ \t]*(?:pixel|rect)\s*\(/u,
   /(^|\n)[ \t]*(?:annotate|assert)\b/iu,
+  // #687: world `atmosphere { preset = ... }`, replaced by `look { preset = ... }`.
+  /(^|\n)[ \t]*atmosphere\s*\{/u,
 ]);
 
 /** Enforced on model `.ashfox` units and model fenced code blocks (other domains legitimately own these keywords). */

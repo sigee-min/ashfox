@@ -1,4 +1,4 @@
-import { compileWorld, type WorldProduct, type WorldTreeCatalog } from '../../src/compiler/world';
+import type { WorldProduct, WorldTreeCatalog } from '../../src/compiler/world';
 import type { WorldStructureCatalog } from '../../src/compiler/world/contract';
 import type { WorldNaturalCatalog } from '../../src/compiler/world/naturalCatalog';
 import {
@@ -10,6 +10,7 @@ import {
 
 import type { StructureRole } from '../../src/project/structure/contract';
 import { VILLAGE_TREE_SPECIES, loadTestShowcaseCatalog } from './trees';
+import { compileWithStdLook } from './look';
 
 type Size3 = readonly [number, number, number];
 
@@ -82,7 +83,7 @@ export const compileTestWorld = (
   sizes: Readonly<Record<string, Size3>> = {},
   roles: Readonly<Record<string, StructureRole>> = {},
 ): WorldProduct =>
-  compileWorld(unit, {
+  compileWithStdLook(unit, {
     structures: testWorldStructures(unit, sizes, roles),
     trees: testWorldTrees(unit),
     naturalProps: testWorldNaturalProps(unit),

@@ -6,6 +6,7 @@ import {
   unpackWorldFromBuffer,
 } from '../../../../packages/asset-build/src/node/worldShared';
 import { resolveWorldStructures } from '../../../../packages/engine-core/src/compiler/directory/world';
+import { resolveWorldLook } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
 import {
   assertBundlesBitIdentical,
   MULTI_CHUNK_WORLD,
@@ -25,6 +26,7 @@ const runTests = async (): Promise<void> => {
   const unit = parseWorldSource(MULTI_CHUNK_WORLD, 'parallel_vale.ashfox');
   const resolved = resolveWorldStructures(unit, WORLD_ENTRY, readWorldSource);
   const product = compileWorld(unit, {
+    look: resolveWorldLook(unit, WORLD_ENTRY, readWorldSource).look,
     structures: resolved.structures,
     trees: resolved.trees,
     file: 'parallel_vale.ashfox',
@@ -96,7 +98,9 @@ const runTests = async (): Promise<void> => {
   assertBundlesBitIdentical(singleBundle, sabBundle, 'SharedArrayBuffer');
   assertBundlesBitIdentical(singleBundle, transferBundle, 'Transferable fallback');
 
-  const smallProduct = compileWorld(parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox'), {
+  const smallUnit = parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox');
+  const smallProduct = compileWorld(smallUnit, {
+    look: resolveWorldLook(smallUnit, 'tiny_isle.ashfox', readWorldSource).look,
     structures: new Map(),
     file: 'tiny_isle.ashfox',
   });

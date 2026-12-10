@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
-import { compileWorld } from '../../src/compiler/world';
 import type {
   WorldCompiledPlacement,
   WorldProduct,
@@ -23,6 +22,7 @@ import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { loadStdLibsCached } from '../support/showcasecache';
 import { compileShowcaseStructure } from '../support/showworld';
 import { compileTestWorld } from '../support/world';
+import { compileWithStdLook } from '../support/look';
 
 // #502: a `tower` building stacks a podium, `floors` shaft repeats and a crown on one footprint
 // through the existing structure stamping path, and fails closed at the tower's source span.
@@ -164,7 +164,11 @@ const testDesignCatalog = (): void => {
   const bronze = structures.get('cbd_curtain_shaft.bronze');
   assert.equal(bronze?.id, 'cbd_curtain_shaft.bronze');
   assert.ok(bronze?.grid, 'design variants carry their evaluated grid');
-  const product = compileWorld(unit, { structures, trees, file: 'worlds/tower_probe.ashfox' });
+  const product = compileWithStdLook(unit, {
+    structures,
+    trees,
+    file: 'worlds/tower_probe.ashfox',
+  });
   const podium = towerPlacement(product);
   assert.equal(podium.stack?.levels[0]?.structure, 'cbd_curtain_shaft.bronze');
   assert.ok(product.structures?.['cbd_curtain_shaft.bronze'], 'variant ships in the catalog');
@@ -213,7 +217,11 @@ const testSubterraneanOriginY = (): void => {
       },
     ],
   ]);
-  const compiled = compileWorld(unit, { structures: withBasementPodium, trees, file: 'w.ashfox' });
+  const compiled = compileWithStdLook(unit, {
+    structures: withBasementPodium,
+    trees,
+    file: 'w.ashfox',
+  });
   assert.deepEqual(
     towerPlacement(compiled).stack!.levels.map((l) => l.yOffset),
     [9, 14, 19],
@@ -224,7 +232,7 @@ const testSubterraneanOriginY = (): void => {
     ['cbd_curtain_shaft', { ...baseShaft, grid: { ...baseShaft.grid!, originY: -2 } }],
   ]);
   assert.throws(
-    () => compileWorld(unit, { structures: badShaft, trees, file: 'w.ashfox' }),
+    () => compileWithStdLook(unit, { structures: badShaft, trees, file: 'w.ashfox' }),
     failsWith('world.layout'),
     'shaft with originY < 0 fails closed',
   );
@@ -233,7 +241,7 @@ const testSubterraneanOriginY = (): void => {
     ['cbd_crown', { ...baseCrown, grid: { ...baseCrown.grid!, originY: -2 } }],
   ]);
   assert.throws(
-    () => compileWorld(unit, { structures: badCrown, trees, file: 'w.ashfox' }),
+    () => compileWithStdLook(unit, { structures: badCrown, trees, file: 'w.ashfox' }),
     failsWith('world.layout'),
     'crown with originY < 0 fails closed',
   );
@@ -254,8 +262,8 @@ const testFortyFloorStampedEquivalenceAndDeterminism = (): void => {
     'worlds/tower_probe.ashfox',
     readAsset,
   );
-  const a = compileWorld(unit, { structures, trees, file: 'worlds/tower_probe.ashfox' });
-  const b = compileWorld(unit, { structures, trees, file: 'worlds/tower_probe.ashfox' });
+  const a = compileWithStdLook(unit, { structures, trees, file: 'worlds/tower_probe.ashfox' });
+  const b = compileWithStdLook(unit, { structures, trees, file: 'worlds/tower_probe.ashfox' });
   assert.equal(JSON.stringify(a.settlements), JSON.stringify(b.settlements), 'deterministic');
 
   const glbA = buildSingleChunkGlb(a, 1, 1, -32, -32, 0, 260, []);
@@ -300,7 +308,7 @@ const testCbdShowcaseChunkBudget = (): void => {
   assert.equal(Math.max(...floors), 40);
 
   const { structures, trees } = resolveWorldStructures(unit, 'worlds/cbd_towers.ashfox', readAsset);
-  const product = compileWorld(unit, { structures, trees, file: 'worlds/cbd_towers.ashfox' });
+  const product = compileWithStdLook(unit, { structures, trees, file: 'worlds/cbd_towers.ashfox' });
   const baseline: WorldProduct = {
     ...product,
     settlements: product.settlements.map((s) => ({

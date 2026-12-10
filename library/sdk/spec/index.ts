@@ -5,6 +5,18 @@ export {
   type WorldGradeShaderSpec,
 } from './atmo.ts';
 export {
+  DEFAULT_LOOK_PRESET,
+  LOOK_PRESET_IDS,
+  LOOK_QUALITY_TIERS,
+  type LookAnchorStage,
+  type LookPresetId,
+  type LookQualitySpec,
+  type LookQualityTier,
+  type LookRgb,
+  type LookRgb8,
+  type ResolvedLook,
+} from './look.ts';
+export {
   ASHFOX_REFL_DETAIL_LAYER,
   ASHFOX_WATER_COMPOSITE_LAYER,
   WATER_OPTICAL_PRESETS,

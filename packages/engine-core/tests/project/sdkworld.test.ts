@@ -27,7 +27,7 @@ world skyward_vale {
     erosion { hydraulic = 0.35; thermal = 0.25; }
     hydrology { rivers = 2; lakes = true; }
   }
-  atmosphere {
+  look {
     preset = golden_hour;
     clouds { altitude = 72; coverage = 0.4; }
     valley_mist { altitude = 12; density = 0.3; }

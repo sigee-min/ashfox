@@ -44,17 +44,17 @@ const runQaTests = (): void => {
   const archProd = compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox'));
   const defaultFogWorld = quickWorld(
     'default_fog',
-    'terrain { size = 64u; chunk_size = 64u; seed = 2; } atmosphere { preset = twilight; fog_density = 0.01; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }',
+    'terrain { size = 64u; chunk_size = 64u; seed = 2; } look { preset = moonlit_lantern; fog_density = 0.01; } region core { landform = continent; at = (0, 0); radius = 40; elevation = 18; climate = temperate; }',
   );
-  const withAtmos = (patch: Partial<typeof defaultFogWorld.source.atmosphere>) => ({
+  const withSun = (elevationDeg: number, azimuthDeg: number) => ({
     ...defaultFogWorld,
-    source: {
-      ...defaultFogWorld.source,
-      atmosphere: { ...defaultFogWorld.source.atmosphere, ...patch },
+    look: {
+      ...defaultFogWorld.look,
+      sun: { ...defaultFogWorld.look.sun, elevationDeg, azimuthDeg },
     },
   });
-  const lowSun = withAtmos({ sunElevationDeg: 10, sunAzimuthDeg: 0 });
-  const highSun = withAtmos({ sunElevationDeg: 80, sunAzimuthDeg: 180 });
+  const lowSun = withSun(10, 0);
+  const highSun = withSun(80, 180);
   assert.notEqual(
     sha256(renderWorldTopMapPng(lowSun, 128)),
     sha256(renderWorldTopMapPng(highSun, 128)),
@@ -239,7 +239,7 @@ const runSkylightCheck = (): void => {
   const baseSkyMesh = buildVoxelRegionMesh(flatWorld, -32, -32, 64, 1).terrain;
   const relitWorld = quickWorld(
     'sky_flat_relit',
-    'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } atmosphere { sun_elevation = 55deg; sun_azimuth = 45deg; } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 0; }',
+    'terrain { size = 64u; chunk_size = 64u; seed = 4; hydrology { rivers = 0; lakes = false; } } look { preset = sunlit_voxel; sun_elevation = 55deg; sun_azimuth = 45deg; } region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 14; climate = temperate; blend = 0; }',
   );
   const relitMesh = buildVoxelRegionMesh(relitWorld, -32, -32, 64, 1).terrain;
   const darkSky = new Float32Array(flatWorld.heightfield.skylight);
@@ -361,14 +361,14 @@ const runCaveAndMistChecks = (): void => {
 
   const zeroMistWorld = quickWorld(
     'zero_mist',
-    'terrain { size = 64u; chunk_size = 64u; seed = 4; } atmosphere { preset = clear_day; valley_mist { altitude = 12; density = 0; } } region plateau { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }',
+    'terrain { size = 64u; chunk_size = 64u; seed = 4; } look { preset = sunlit_voxel; valley_mist { altitude = 12; density = 0; } } region plateau { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }',
   );
   assert.equal(buildDeclaredCanopyMesh(zeroMistWorld), null);
   assert.equal(buildDeclaredCanopyGlb(zeroMistWorld), undefined);
 
   const lowMistWorld = quickWorld(
     'low_mist',
-    'terrain { size = 64u; chunk_size = 64u; seed = 4; } atmosphere { preset = clear_day; valley_mist { altitude = 12; density = 0.25; } clouds { altitude = 80; coverage = 0.5; } } region plateau { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }',
+    'terrain { size = 64u; chunk_size = 64u; seed = 4; } look { preset = sunlit_voxel; valley_mist { altitude = 12; density = 0.25; } clouds { altitude = 80; coverage = 0.5; } } region plateau { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }',
   );
   const lowMistMesh = buildDeclaredCanopyMesh(lowMistWorld)!;
   assert.ok(Math.abs(lowMistMesh.colors[3]! - 0.25) < 1e-4, 'mist alpha must reflect density');

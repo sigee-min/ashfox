@@ -6,7 +6,6 @@ import path from 'node:path';
 import * as THREE from 'three';
 import {
   compileStructureUnits,
-  compileWorld,
   generateAllRuntimeSdks,
   generateRuntimeSdk,
   parseStructureSource,
@@ -33,6 +32,7 @@ import {
   THROUGH_WORLD,
 } from '../support/subworld';
 import { gameWireFixture } from '../support/gamewire';
+import { compileWithStdLook } from '../support/look';
 
 const testGrammarAndProfiles = (): void => {
   assert.throws(
@@ -253,7 +253,7 @@ const testBasementExcavationCoupling = (): void => {
   assert.ok(subSockets.length > 0, 'exports subterranean socket flag');
 
   const worldUnit = parseWorldSource(BASEMENT_WORLD, 'cellar_keep.ashfox');
-  const prod = compileWorld(worldUnit, {
+  const prod = compileWithStdLook(worldUnit, {
     structures: new Map([
       [
         'keep_cellar',
