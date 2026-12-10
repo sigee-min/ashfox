@@ -6,6 +6,7 @@ import type { Vec3 } from '../../../../model/identity';
 import type { SceneObb } from './contract';
 import { properties, type TextureExpressionContext } from './expressions';
 import {
+  MAX_TEXTURE_WORK,
   sampleBudget,
   type PaintGrid,
   type TextureRegion,
@@ -51,11 +52,11 @@ const distanceToObb = (
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 };
 
-const filterNearbyObbs = (
+function* nearbyObbs(
   owner: SceneObb,
   obbs: readonly SceneObb[],
   radius: number,
-): readonly SceneObb[] => {
+): IterableIterator<SceneObb> {
   const pad = radius + 0.08;
   const minX = owner.aabbMin[0] - pad;
   const minY = owner.aabbMin[1] - pad;
@@ -63,17 +64,20 @@ const filterNearbyObbs = (
   const maxX = owner.aabbMax[0] + pad;
   const maxY = owner.aabbMax[1] + pad;
   const maxZ = owner.aabbMax[2] + pad;
-  return obbs.filter(
-    (other) =>
+  for (const other of obbs) {
+    if (
       other.id !== owner.id &&
       other.aabbMax[0] >= minX &&
       other.aabbMin[0] <= maxX &&
       other.aabbMax[1] >= minY &&
       other.aabbMin[1] <= maxY &&
       other.aabbMax[2] >= minZ &&
-      other.aabbMin[2] <= maxZ,
-  );
-};
+      other.aabbMin[2] <= maxZ
+    ) {
+      yield other;
+    }
+  }
+}
 
 const aoStepAt = (
   surface: Readonly<{ readonly point: Vec3; readonly normal: Vec3 }>,
@@ -217,7 +221,7 @@ export const applyAoPattern = (
   }
   const owner = scene?.byChart.get(chartKey)?.[0];
   if (owner === undefined || scene === undefined) return true;
-  const nearby = filterNearbyObbs(owner, scene.obbs, params.radius);
+  const nearby = [...nearbyObbs(owner, scene.obbs, params.radius)];
   if (nearby.length === 0) return true;
   for (const region of regions)
     applyAoRegion(grid, region, owner, nearby, params.radius, params.strength);
@@ -243,6 +247,27 @@ const bentAoAtTexel = (
   return 1 - nearest / radius;
 };
 
+const collectBentAoNeighbors = (
+  owner: SceneObb,
+  obbs: readonly SceneObb[],
+  radius: number,
+  regions: readonly TextureRegion[],
+): readonly SceneObb[] | undefined => {
+  const texels = sampleBudget(regions, 1);
+  if (texels === null || texels === 0) return undefined;
+
+  // Charge six units for surface setup and one for each possible OBB visit per texel.
+  const maxNeighbors = Math.floor(MAX_TEXTURE_WORK / texels) - 6;
+  if (maxNeighbors < 1) return undefined;
+
+  const nearby: SceneObb[] = [];
+  for (const other of nearbyObbs(owner, obbs, radius)) {
+    if (nearby.length === maxNeighbors) return undefined;
+    nearby.push(other);
+  }
+  return nearby;
+};
+
 /** Compute continuous pure-CPU 3D Bent-AO values in [0, 1] for a single-owner chart when neighboring OBBs exist. */
 export const computeBentAoForChart = (
   chartKey: string,
@@ -251,13 +276,13 @@ export const computeBentAoForChart = (
   regions: readonly TextureRegion[],
   scene: TextureSceneContext | undefined,
 ): Float32Array | undefined => {
-  if (scene === undefined || sampleBudget(regions, 6) === null) return undefined;
+  if (scene === undefined) return undefined;
   const owners = scene.byChart.get(chartKey);
   if (owners === undefined || owners.length !== 1) return undefined;
   const owner = owners[0]!;
   const radius = 1.6;
-  const nearby = filterNearbyObbs(owner, scene.obbs, radius);
-  if (nearby.length === 0) return undefined;
+  const nearby = collectBentAoNeighbors(owner, scene.obbs, radius, regions);
+  if (nearby === undefined || nearby.length === 0) return undefined;
   const out = new Float32Array(width * height);
   for (const region of regions) {
     for (let y = 0; y < region.height; y += 1) {
