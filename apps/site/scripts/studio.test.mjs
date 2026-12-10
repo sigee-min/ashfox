@@ -145,6 +145,33 @@ const builtCatalog = JSON.parse(
   }
 }
 
+// Godot GLB playback belongs to the imported scene and requires both a player and its clip.
+{
+  const godot = (animation) =>
+    buildUseSnippets(
+      { domain: 'model', outputHref: '/media/catalog/model.glb', ...animation },
+      'en',
+      {},
+    ).find((snippet) => snippet.id === 'godot').code;
+  const staticCode = godot({});
+  assert.ok(staticCode.endsWith('\tvar instance := scene.instantiate()\n\tadd_child(instance)'));
+  assert.doesNotMatch(staticCode, /AnimationPlayer|\.play\(/u);
+  for (const [animation, clip] of [
+    [{ motions: ['walk'], meta: { clips: ['idle'] } }, 'walk'],
+    [{ motions: [], meta: { clips: ['idle'] } }, 'idle'],
+  ]) {
+    assert.equal(
+      godot(animation),
+      [
+        staticCode,
+        '\tvar player := instance.find_child("AnimationPlayer", true, false) as AnimationPlayer',
+        `\tif player != null and player.has_animation("${clip}"):`,
+        `\t\tplayer.play("${clip}")`,
+      ].join('\n'),
+    );
+  }
+}
+
 // R7-22: the waveform follows the playing variant, and the build emits both peak arrays.
 {
   const entry = { peaks: [0.1, 0.2], alternatePeaks: [0.9, 0.8] };
