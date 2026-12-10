@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import v8 from 'node:v8';
 import {
@@ -11,10 +10,10 @@ import {
 } from '../../src/index';
 import type { VfxRecipe } from '../../src/vfx/contract';
 import { deepFreeze } from '../../src/immutable';
+import { fixtureKey, sharedFixture, type FixtureCodec } from './fixturecache';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CACHE_SCHEMA_VERSION = 'v3';
-const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 const BYTES_TAG = '__ashfoxImmutableBytes';
 
 export type DirectorySuccess = Extract<ReturnType<typeof compileDirectoryWorkspace>, { ok: true }>;
@@ -24,10 +23,6 @@ let cachedStdLibs: ReadonlyMap<string, string> | undefined;
 let cachedShowcaseInput:
   { readonly cfg: string; readonly files: readonly DirectoryFile[] } | undefined;
 const memoryCache = new Map<string, DirectorySuccess>();
-
-const sleepMs = (ms: number): void => {
-  Atomics.wait(SLEEP_BUFFER, 0, 0, ms);
-};
 
 const freezeBytes = (bytes: Uint8Array) =>
   Object.freeze({
@@ -211,13 +206,12 @@ export const loadShowcaseWorkspaceCached = (): {
   return cachedShowcaseInput;
 };
 
-const computeInputDigest = (
+const computeContentDigest = (
   configText: string,
   files: readonly DirectoryFile[],
   stdLibs: ReadonlyMap<string, string>,
 ): string => {
   const hash = crypto.createHash('sha256');
-  hash.update(getCompilerSourceHash());
   hash.update('\0cfg\0');
   hash.update(configText);
   hash.update('\0files\0');
@@ -238,123 +232,46 @@ const computeInputDigest = (
   return hash.digest('hex');
 };
 
-const tryReadDiskCache = (cacheFile: string): DirectorySuccess | null => {
-  if (!fs.existsSync(cacheFile)) return null;
-  try {
-    const raw = v8.deserialize(fs.readFileSync(cacheFile));
-    const decoded = rehydrateFromV8(raw, new WeakMap()) as DirectorySuccess;
-    return decoded && decoded.ok === true ? decoded : null;
-  } catch {
-    return null;
-  }
+const DIRECTORY_CODEC: FixtureCodec<DirectorySuccess> = {
+  encode: (compiled) => v8.serialize(dehydrateForV8(compiled, new WeakMap())),
+  decode: (bytes) => {
+    const decoded = rehydrateFromV8(v8.deserialize(bytes), new WeakMap()) as DirectorySuccess;
+    assert.equal(decoded?.ok, true, 'Published fixture is not a successful directory compile');
+    return decoded;
+  },
 };
 
-const writeDiskCacheAtomic = (cacheFile: string, compiled: DirectorySuccess): void => {
-  const tmpFile = `${cacheFile}.tmp.${process.pid}.${Math.random().toString(16).slice(2)}`;
-  try {
-    const payload = dehydrateForV8(compiled, new WeakMap());
-    fs.writeFileSync(tmpFile, v8.serialize(payload));
-    fs.renameSync(tmpFile, cacheFile);
-  } finally {
-    if (fs.existsSync(tmpFile)) {
-      try {
-        fs.unlinkSync(tmpFile);
-      } catch {
-        // Ignore best-effort cleanup failure.
-      }
-    }
-  }
-};
-
-const isPidAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code !== 'ESRCH';
-  }
-};
-
-const tryReapDeadLock = (lockFile: string): void => {
-  try {
-    const raw = fs.readFileSync(lockFile, 'utf8').trim();
-    if (raw.length === 0) {
-      if (Date.now() - fs.statSync(lockFile).mtimeMs > 2_000) fs.unlinkSync(lockFile);
-      return;
-    }
-    const holderPid = Number(raw);
-    if (!Number.isInteger(holderPid) || holderPid <= 0 || !isPidAlive(holderPid)) {
-      fs.unlinkSync(lockFile);
-    }
-  } catch {
-    // Lock vanished or became unreadable while checking liveness.
-  }
-};
-
-const compileWithLock = (
-  cacheFile: string,
+const compileDirectoryOrThrow = (
   configText: string,
   files: readonly DirectoryFile[],
   stdLibs: ReadonlyMap<string, string>,
 ): DirectorySuccess => {
-  const lockFile = `${cacheFile}.lock`;
-  while (true) {
-    const existing = tryReadDiskCache(cacheFile);
-    if (existing) return existing;
-    let fd: number | null = null;
-    try {
-      fd = fs.openSync(lockFile, 'wx');
-      fs.writeFileSync(fd, String(process.pid));
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === 'EEXIST') {
-        tryReapDeadLock(lockFile);
-        sleepMs(50);
-        continue;
-      }
-      throw err;
-    }
-    try {
-      const raced = tryReadDiskCache(cacheFile);
-      if (raced) return raced;
-      const compiled = compileDirectoryWorkspace(configText, files, stdLibs);
-      assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
-      if (!compiled.ok) throw new Error('Expected directory compilation to succeed');
-      writeDiskCacheAtomic(cacheFile, compiled);
-      return compiled;
-    } finally {
-      fs.closeSync(fd);
-      try {
-        fs.unlinkSync(lockFile);
-      } catch {
-        // Ignore best-effort lock cleanup.
-      }
-    }
-  }
+  const compiled = compileDirectoryWorkspace(configText, files, stdLibs);
+  assert.equal(compiled.ok, true, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  if (!compiled.ok) throw new Error('Expected directory compilation to succeed');
+  return compiled;
 };
 
+/** One compile per process and, under `ciTestJob.mjs`, one per CI job (`fixturecache.ts`). */
 export const compileDirectoryDiskCached = (
   configText: string,
   files: readonly DirectoryFile[],
   stdLibs: ReadonlyMap<string, string> = loadStdLibsCached(),
 ): DirectorySuccess => {
-  const digest = computeInputDigest(configText, files, stdLibs);
-  const inMemory = memoryCache.get(digest);
+  const key = fixtureKey({
+    content: computeContentDigest(configText, files, stdLibs),
+    compiler: getCompilerSourceHash(),
+    flags: { compile: 'compileDirectoryWorkspace', settings: null },
+  });
+  const inMemory = memoryCache.get(key);
   if (inMemory) return inMemory;
-  const cacheDir = path.join(os.tmpdir(), 'ashfox-showcase-cache');
-  fs.mkdirSync(cacheDir, { recursive: true });
-  const cacheFile = path.join(cacheDir, `${digest}.v8`);
-  const compiled =
-    process.env.ASHFOX_NO_SHOWCASE_CACHE === '1'
-      ? (() => {
-          const out = compileDirectoryWorkspace(configText, files, stdLibs);
-          assert.equal(out.ok, true, out.ok ? '' : JSON.stringify(out.diagnostics));
-          if (!out.ok) throw new Error('Expected directory compilation to succeed');
-          return out;
-        })()
-      : (tryReadDiskCache(cacheFile) ?? compileWithLock(cacheFile, configText, files, stdLibs));
+  const compiled = sharedFixture(
+    key,
+    () => compileDirectoryOrThrow(configText, files, stdLibs),
+    DIRECTORY_CODEC,
+  );
   const frozen = deepFreeze(compiled);
-  memoryCache.set(digest, frozen);
+  memoryCache.set(key, frozen);
   return frozen;
 };
 

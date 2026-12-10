@@ -62,17 +62,34 @@ const cpuTimes = () =>
     { busy: 0, total: 0 },
   );
 
+const FIXTURE_FIELDS = ['compileMs', 'compileCpuMs', 'waitMs', 'loadMs'];
+
+/** A unit's fixture compile/wait/load ms, rounded; `undefined` when it touched no fixture. */
+const roundFixture = (fixture) => {
+  if (!fixture) return undefined;
+  const rounded = Object.fromEntries(
+    FIXTURE_FIELDS.map((field) => [field, Math.round(fixture[field] ?? 0)]),
+  );
+  return Object.values(rounded).some((ms) => ms > 0) ? rounded : undefined;
+};
+
 /**
  * Records per-unit wall time and machine CPU utilization for one runner invocation. When
  * `ASHFOX_TEST_TIMINGS_OUT` is set, `write()` emits the CI timing artifact for that shard.
+ * `fixtures` reports each unit's share of shared fixture compiles separately; that time is
+ * already inside the unit's wall time and counts toward its budget.
  */
 const createTimingRecorder = (suite, unitSuffix = '') => {
   const started = Date.now();
   const cpuStart = cpuTimes();
   const units = {};
+  const fixtures = {};
   return {
-    unit: (file, ms) => {
-      units[`${repoRelative(file)}${unitSuffix}`] = Math.round(ms);
+    unit: (file, ms, fixture) => {
+      const unit = `${repoRelative(file)}${unitSuffix}`;
+      units[unit] = Math.round(ms);
+      const rounded = roundFixture(fixture);
+      if (rounded) fixtures[unit] = rounded;
     },
     write: () => {
       const out = process.env.ASHFOX_TEST_TIMINGS_OUT;
@@ -86,6 +103,7 @@ const createTimingRecorder = (suite, unitSuffix = '') => {
         cpus: os.availableParallelism(),
         cpuUtilization: total > 0 ? Number(((cpuEnd.busy - cpuStart.busy) / total).toFixed(3)) : 0,
         units,
+        fixtures,
       };
       fs.mkdirSync(path.dirname(out), { recursive: true });
       fs.writeFileSync(out, `${JSON.stringify(record, null, 2)}\n`);

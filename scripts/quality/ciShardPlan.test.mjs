@@ -130,6 +130,7 @@ const phases = jobPhases(
   2,
   '/t',
   '/l',
+  '/f',
 );
 assert.deepEqual(
   phases.map((phase) => [phase.slot, phase.args.slice(1).join(' ')]),
@@ -143,7 +144,8 @@ assert.deepEqual(
 assert.equal(phases[0].env.ASHFOX_TEST_FILES, '/l/tests-2-engine.json');
 assert.equal(phases[3].env.ASHFOX_CAPTURE_GROUP, 'tree');
 assert.equal(phases[3].env.ASHFOX_TEST_TIMINGS_OUT, '/t/tests-2-capture-tree.json');
-assert.deepEqual(jobPhases({ engine: [], cli: [], capture: [] }, 1, '/t', '/l'), []);
+assert.ok(phases.every((phase) => phase.env.ASHFOX_FIXTURE_CACHE_DIR === '/f'));
+assert.deepEqual(jobPhases({ engine: [], cli: [], capture: [] }, 1, '/t', '/l', '/f'), []);
 
 // The job-count guard expands matrices and counts event-gated jobs as skipped check records.
 const sample = [

@@ -318,6 +318,7 @@
       "packages/engine-core/tests/project/digest.test.ts": 158,
       "packages/engine-core/tests/project/directory.test.ts": 42488,
       "packages/engine-core/tests/project/factory.test.ts": 8,
+      "packages/engine-core/tests/project/fixturecache.test.ts": 2226,
       "packages/engine-core/tests/project/inspectrefs.test.ts": 45,
       "packages/engine-core/tests/project/measurement.test.ts": 24,
       "packages/engine-core/tests/project/npccrowd.test.ts": 17550,

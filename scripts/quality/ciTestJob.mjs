@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,12 +10,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
  * so exactly one worker pool owns the runner at a time: the engine-core pool, then the CLI
  * core pool, then each capture group alone (a capture render fans out across every core).
  */
-export const jobPhases = (job, k, timingsDir, listDir) => {
+export const jobPhases = (job, k, timingsDir, listDir, fixtureDir) => {
   const phase = (slot, runner, args, env) => ({
     slot,
     args: [runner, ...args],
     env: {
       ...env,
+      ASHFOX_FIXTURE_CACHE_DIR: fixtureDir,
       ASHFOX_TEST_SLOT: slot,
       ASHFOX_TEST_TIMINGS_OUT: path.join(timingsDir, `${slot}.json`),
     },
@@ -81,6 +82,11 @@ const main = async () => {
   // Outside the timings dir: `ciTimings.mjs` reads every JSON file under it as a record.
   const listDir = path.join(path.dirname(path.resolve(options.timingsDir)), 'ashfox-test-lists');
   mkdirSync(listDir, { recursive: true });
+  // Same-job fixture sharing (engine-core tests/support/fixturecache.ts): emptied here so a
+  // fixture is compiled inside this job's measured units and never carried in from elsewhere.
+  const fixtureDir = path.join(path.dirname(listDir), 'ashfox-fixture-cache');
+  rmSync(fixtureDir, { recursive: true, force: true });
+  mkdirSync(fixtureDir, { recursive: true });
   for (const kind of ['engine', 'cli']) {
     writeFileSync(
       path.join(listDir, `tests-${options.job}-${kind}.json`),
@@ -89,7 +95,7 @@ const main = async () => {
   }
   // Every phase runs even after a failure, so one red run reports each failing unit.
   const results = [];
-  for (const phase of jobPhases(job, options.job, options.timingsDir, listDir)) {
+  for (const phase of jobPhases(job, options.job, options.timingsDir, listDir, fixtureDir)) {
     results.push(await runPhase(phase));
   }
   for (const result of results) {

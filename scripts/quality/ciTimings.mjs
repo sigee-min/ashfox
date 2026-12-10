@@ -63,6 +63,16 @@ export const mergeTimings = (manifest, records, exists = () => true) => {
 const percent = (value) => `${Math.round(value * 100)}%`;
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
+/** One line per unit that compiled, loaded or waited on a shared fixture (`fixtures`). */
+export const fixtureLines = (record) =>
+  Object.entries(record.fixtures ?? {})
+    .sort(([, left], [, right]) => right.compileMs + right.waitMs - left.compileMs - left.waitMs)
+    .map(
+      ([unit, f]) =>
+        `fixture ${unit}: compile ${seconds(f.compileMs)} (CPU ${seconds(f.compileCpuMs)}), ` +
+        `wait ${seconds(f.waitMs)}, load ${seconds(f.loadMs)} of ${seconds(record.units[unit] ?? 0)}`,
+    );
+
 export const formatReport = (records) => {
   const units = records
     .flatMap((record) => Object.entries(record.units).map(([unit, ms]) => ({ unit, ms })))
@@ -82,6 +92,11 @@ export const formatReport = (records) => {
       `| ${record.slot} | ${seconds(record.wallMs)} | ${seconds(sum)} | ${percent(record.cpuUtilization)} |`,
     );
   }
+  const fixtures = records.flatMap(fixtureLines);
+  if (fixtures.length > 0) {
+    lines.push('', 'Shared fixture compiles (inside unit wall time)');
+    for (const line of fixtures.slice(0, 10)) lines.push(`- ${line}`);
+  }
   lines.push('', 'Shard spread (slowest vs fastest test wall, per kind)');
   const kinds = Map.groupBy(ordered, (record) => record.slot.replace(/-.*$/, ''));
   for (const [kind, group] of kinds) {
@@ -99,6 +114,7 @@ export const formatReport = (records) => {
 const runBudget = (file) => {
   const record = readJson(file);
   const { blocked, slow } = budgetViolations(record);
+  for (const line of fixtureLines(record)) console.log(line);
   for (const [unit, ms] of slow) {
     console.log(`::warning title=Slow test unit::${unit} took ${seconds(ms)} (target 90 s)`);
   }

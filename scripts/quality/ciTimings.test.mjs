@@ -6,6 +6,7 @@ import unitTimings from '../tests/unitTimings.js';
 import {
   UNIT_BUDGET_MS,
   budgetViolations,
+  fixtureLines,
   formatReport,
   mergeTimings,
   readShardTimings,
@@ -47,6 +48,20 @@ assert.deepEqual(budgetViolations(record), {
   slow: [['slow', 95_000]],
 });
 
+// Shared fixture compile and wait are reported per unit, beside (and inside) its wall time.
+const fixtureRecord = {
+  units: { a: 60_000, b: 30_000 },
+  fixtures: {
+    b: { compileMs: 0, compileCpuMs: 0, waitMs: 9_000, loadMs: 200 },
+    a: { compileMs: 20_000, compileCpuMs: 19_000, waitMs: 0, loadMs: 0 },
+  },
+};
+assert.deepEqual(fixtureLines(fixtureRecord), [
+  'fixture a: compile 20.0 s (CPU 19.0 s), wait 0.0 s, load 0.0 s of 60.0 s',
+  'fixture b: compile 0.0 s (CPU 0.0 s), wait 9.0 s, load 0.2 s of 30.0 s',
+]);
+assert.deepEqual(fixtureLines({ units: {} }), []);
+
 // Merge averages re-measured units, adds new ones, keeps unmeasured ones, prunes deleted files.
 const merged = mergeTimings(
   { version: 1, suites: { s: { keep: 10, both: 100, gone: 5 } } },
@@ -75,12 +90,16 @@ try {
   );
   writeFileSync(
     path.join(dir, 'b.json'),
-    JSON.stringify(shard('engine-2-of-2', 80_000, { y: 70_000 })),
+    JSON.stringify({
+      ...shard('engine-2-of-2', 80_000, { y: 70_000 }),
+      fixtures: { y: { compileMs: 5_000, compileCpuMs: 4_000, waitMs: 0, loadMs: 0 } },
+    }),
   );
   const records = readShardTimings(dir);
   assert.equal(records.length, 2);
   const report = formatReport(records);
   assert.match(report, /\| `x` \| 90\.0 s \|/);
+  assert.match(report, /- fixture y: compile 5\.0 s \(CPU 4\.0 s\)/);
   assert.match(report, /- engine: 2 shards, spread 20%, mean CPU 80%/);
   assert.deepEqual(readShardTimings(path.join(dir, 'absent')), []);
 } finally {

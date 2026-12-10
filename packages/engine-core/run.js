@@ -69,13 +69,20 @@ const runChildWorker = () => {
     }
     if (msg.type !== 'run') return;
     globalThis.__ashfoxEngineTestPromises = [];
+    // Fixture compile, load and wait time of this unit (tests/support/fixturecache.ts).
+    globalThis.__ashfoxFixtureStats = { compileMs: 0, compileCpuMs: 0, waitMs: 0, loadMs: 0 };
     try {
       await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
       require(msg.file);
       await Promise.all(globalThis.__ashfoxEngineTestPromises);
       const code = failedExitCode();
       if (code !== null) throw new Error(`test set process.exitCode=${code}`);
-      process.send({ type: 'done', file: msg.file, ok: true });
+      process.send({
+        type: 'done',
+        file: msg.file,
+        ok: true,
+        fixture: globalThis.__ashfoxFixtureStats,
+      });
     } catch (error) {
       const detail = error && error.stack ? error.stack : String(error);
       process.exitCode = 1;
@@ -137,7 +144,7 @@ const createPoolWorker = (state) => {
       state.fail(new Error(`Test failed (${msg.file}):\n${msg.error}`));
       return;
     }
-    state.recorder.unit(msg.file, performance.now() - startedAt);
+    state.recorder.unit(msg.file, performance.now() - startedAt, msg.fixture);
     state.completed += 1;
     dispatchNext();
   });
