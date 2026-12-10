@@ -424,6 +424,7 @@
       "apps/cli/tests/integration/capture.test.ts#model-sheet-encodes": 25061,
       "apps/cli/tests/integration/capture.test.ts#world-atmo-night": 83231,
       "apps/cli/tests/integration/capture.test.ts#world-barn": 78156,
+      "apps/cli/tests/integration/capture.test.ts#world-npc-closeup": 83231,
       "apps/cli/tests/integration/capture.test.ts#world-road": 62024,
       "apps/cli/tests/integration/capture.test.ts#world-tavern": 84448,
       "apps/cli/tests/integration/cdpframes.test.ts": 13,

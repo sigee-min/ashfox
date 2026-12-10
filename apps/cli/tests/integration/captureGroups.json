@@ -9,6 +9,7 @@
   "world-barn": "capture.test.ts",
   "world-tavern": "capture.test.ts",
   "world-atmo-night": "capture.test.ts",
+  "world-npc-closeup": "capture.test.ts",
   "metro": "capture.test.ts",
   "metro-night": "capture.test.ts",
   "tree": "treecapture.test.ts",

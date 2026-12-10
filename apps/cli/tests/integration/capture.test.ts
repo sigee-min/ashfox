@@ -16,8 +16,14 @@ import {
   testKnightArmorCapture,
   testKnightFlipbookCapture,
 } from './support/armorcapture';
-import { captureWorldFrames, declaredWorldShot, type WorldShot } from './support/worldcapture';
-import { measureFrame, verifyNightGrade } from './support/nightgrade';
+import { captureWorldFrames } from './support/worldcapture';
+import { measureFrame, verifyLitStreet } from './support/nightgrade';
+import {
+  saveWorldCaptureArtifacts,
+  testMetroNightCaptures,
+  testThornholdNpc,
+  testThornholdPlaza,
+} from './support/worldgates';
 
 const root = path.resolve(__dirname, '../../../..'),
   cli = path.join(__dirname, '../../dist/ashfox.cjs');
@@ -166,15 +172,6 @@ const WORLD_TEXTURE_VIEWS: Readonly<Record<string, WorldTextureView>> = {
   },
 };
 
-// Same plaza framing and aspect for both stages; a smaller raster bounds capture-unit cost.
-const PLAZA_SHOT = {
-  camPos: [-34, 42.3, -25.5],
-  lookAt: [0, 41.6, -28],
-  fovDeg: 64,
-  width: 640,
-  height: 400,
-} as const satisfies WorldShot;
-
 /** Renders one Thornhold view in-process; the `road` group also audits life shadows. */
 const testWorldTextures = async (viewName: string): Promise<void> => {
   const { patches, ...view } = WORLD_TEXTURE_VIEWS[viewName]!;
@@ -186,21 +183,6 @@ const testWorldTextures = async (viewName: string): Promise<void> => {
   png(frame!, 1152, 720);
   verifyTexturePatches(frame!, patches);
 };
-
-/** Compare identical framing and one world build, with no dependency on new authored previews. */
-const testThornholdNightGrade = async (): Promise<void> => {
-  const source = path.join(root, 'showcase/assets/worlds/thornhold_basin.ashfox');
-  const [day, night] = await captureWorldFrames(source, () => [
-    { ...PLAZA_SHOT, stage: 'noon' },
-    { ...PLAZA_SHOT, stage: 'night' },
-  ]);
-  png(day!, PLAZA_SHOT.width, PLAZA_SHOT.height);
-  png(night!, PLAZA_SHOT.width, PLAZA_SHOT.height);
-  verifyNightGrade(measureFrame(day!), measureFrame(night!), 'Thornhold plaza');
-};
-
-/** Measured night_neon baseline: 5790 leaf px; the floor keeps 60% of it. */
-const MIN_STREET_TREE_LEAF_PX = 3500;
 
 const METRO_SOURCE = path.join(root, 'showcase/assets/worlds/metro_crossing.ashfox');
 const METRO_CLI_VIEWS = {
@@ -217,34 +199,15 @@ const testMetroCrossingCliCaptures = async (): Promise<void> => {
     assert.equal(result.status, 0, `${name} CLI render failed: ${result.stderr.toString()}`);
     assert.equal(result.stderr.length, 0, `${name} CLI render emitted stderr`);
     png(result.stdout, METRO_CLI_VIEWS[name].width, METRO_CLI_VIEWS[name].height);
-    measureFrame(result.stdout);
+    const metrics = measureFrame(result.stdout);
+    if (name === 'back_alley') {
+      saveWorldCaptureArtifacts('metro_crossing', [name], [result.stdout]);
+      console.log('Metro golden-hour street metrics', metrics);
+      verifyLitStreet(metrics, name);
+    }
   };
   await Promise.all(
     (Object.keys(METRO_CLI_VIEWS) as (keyof typeof METRO_CLI_VIEWS)[]).map(runView),
-  );
-};
-
-/**
- * Renders the declared day_avenue and night_neon views from one Metro Crossing build, so
- * the night frame is compared against the day frame of the same build.
- */
-const testMetroNightCaptures = async (): Promise<void> => {
-  const [day, night] = (
-    await captureWorldFrames(METRO_SOURCE, (prepared) =>
-      ['day_avenue', 'night_neon'].map((name) => declaredWorldShot(prepared, name)),
-    )
-  ).map((frame) => {
-    png(frame, 960, 600);
-    return measureFrame(frame);
-  });
-  verifyNightGrade(day!, night!, 'Metro avenue/night neon');
-  assert.ok(
-    night!.neonPx > 120,
-    `night_neon must contain saturated emissive neon/headlight pixels (got ${night!.neonPx})`,
-  );
-  assert.ok(
-    night!.leafPx >= MIN_STREET_TREE_LEAF_PX,
-    `night_neon street-tree crop must show the catalog urban_street_tree canopy (got ${night!.leafPx} leaf px)`,
   );
 };
 
@@ -445,7 +408,8 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'world-road': () => testWorldTextures('road'),
   'world-barn': () => testWorldTextures('barn'),
   'world-tavern': () => testWorldTextures('tavern'),
-  'world-atmo-night': testThornholdNightGrade,
+  'world-atmo-night': testThornholdPlaza,
+  'world-npc-closeup': testThornholdNpc,
   metro: testMetroCrossingCliCaptures,
   'metro-night': testMetroNightCaptures,
 };
