@@ -55,6 +55,7 @@ structure oak_sapling {
 {{source-code:0}}
 
 - 모든 블록 상태는 `namespace:block_id[key=value,...]` 형식을 따릅니다. 솔버가 모서리 계단(`inner_left|inner_right|outer_left|outer_right`)과 울타리·담장·유리판 연결(`north|east|south|west`)을 자동 계산하며 `std.entry`, `std.road`, `std.wall_join` `anchor` 커넥터를 `.nbt` `minecraft:jigsaw` 블록 엔티티로 기록합니다.
+- 각 속성 키는 블록 상태마다 한 번만 쓸 수 있습니다. 믹스 항목과 에셋 폴백에도 같은 규칙이 적용됩니다.
 - `key = alias.Design.field;`는 가져온 `export design` 문자열 필드에서 블록 상태를 가져옵니다(예: `"std/structure/tree/palette"`).
 - `mix("block" * weight, ...)`는 복셀마다 결정론적 시드 기반 표면 변주를 선택합니다(소수 비율 또는 `%` 지원).
 - `asset(alias, "fallback")`은 GLB·`render` 미리보기에서는 import한 커스텀 `.ashfox` 모델(`model Name { … }`)을 인스턴싱 배치하고 `.nbt`에서는 지정한 Minecraft 폴백 상태로 기록합니다.

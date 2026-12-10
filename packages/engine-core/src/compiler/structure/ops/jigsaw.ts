@@ -1,5 +1,5 @@
 import type { CardinalFacing, IntVec3, StructureOp } from '../../../project/structure/contract';
-import { isValidMinecraftState } from '../../../project/structure/state';
+import { minecraftStateError } from '../../../project/structure/state';
 import type {
   StructureFloorMeta,
   StructureGrid,
@@ -334,8 +334,9 @@ export const resolvePaletteEntry = (
   pos: IntVec3 = [0, 0, 0],
 ): { readonly state: string; readonly assetAlias: string | null } => {
   if (keyOrState.includes(':')) {
-    if (!isValidMinecraftState(keyOrState)) {
-      return failEval(ownerPath, 'structure.invalid-block', `Invalid "${keyOrState}"`);
+    const error = minecraftStateError(keyOrState);
+    if (error !== null) {
+      return failEval(ownerPath, 'structure.invalid-block', `Invalid "${keyOrState}": ${error}`);
     }
     assertCatalogBlock(ownerPath, keyOrState);
     return { state: keyOrState, assetAlias: null };

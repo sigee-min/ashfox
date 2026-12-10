@@ -40,7 +40,7 @@ import {
 import { evaluateScalarExpr } from './expr';
 import { exprToNumber, exprToScalar, failAst } from './grammar';
 import { STRUCTURE_OP_KINDS, parseOpStatements, parseSingleOp } from './ops';
-import { formatBlockState, isValidMinecraftState, parseBlockState } from './state';
+import { formatBlockState, minecraftStateError, parseBlockState } from './state';
 
 interface StructureDraft {
   readonly file: string;
@@ -66,24 +66,30 @@ interface StructureDraft {
   dataVersion: number | null;
 }
 
+const readBlockState = (
+  expr: Extract<AshfoxExpr, { kind: 'string' }>,
+  file: string,
+  expected = 'minecraft block state',
+): string => {
+  const error = minecraftStateError(expr.value);
+  if (error !== null) return failAst(file, expr.span, expected, `${error} in "${expr.value}"`);
+  return formatBlockState(parseBlockState(expr.value));
+};
+
 const readMixEntry = (
   expr: AshfoxExpr,
   file: string,
 ): { readonly state: string; readonly weight: number } => {
   if (expr.kind === 'string') {
-    if (!isValidMinecraftState(expr.value))
-      return failAst(file, expr.span, 'minecraft block state', expr.value);
-    return { state: formatBlockState(parseBlockState(expr.value)), weight: 1 };
+    return { state: readBlockState(expr, file), weight: 1 };
   }
   if (expr.kind === 'binary' && expr.operator === '*' && expr.left.kind === 'string') {
-    if (!isValidMinecraftState(expr.left.value)) {
-      return failAst(file, expr.left.span, 'minecraft block state', expr.left.value);
-    }
+    const state = readBlockState(expr.left, file);
     const weight = exprToNumber(expr.right, file, true);
     if (!Number.isFinite(weight) || weight <= 0) {
       return failAst(file, expr.right.span, 'positive mix weight', String(weight));
     }
-    return { state: formatBlockState(parseBlockState(expr.left.value)), weight };
+    return { state, weight };
   }
   return failAst(file, expr.span, '"minecraft:..." [* weight]', expr.kind);
 };
@@ -97,21 +103,19 @@ const readAssetPaletteEntry = (
     return failAst(file, aliasExpr.span, 'import alias', aliasExpr.kind);
   }
   const fallbackExpr = args[1]!;
-  if (fallbackExpr.kind !== 'string' || !isValidMinecraftState(fallbackExpr.value)) {
+  if (fallbackExpr.kind !== 'string') {
     return failAst(file, fallbackExpr.span, 'valid minecraft fallback state', fallbackExpr.kind);
   }
   return {
     kind: 'asset',
     alias: aliasExpr.value,
-    fallback: formatBlockState(parseBlockState(fallbackExpr.value)),
+    fallback: readBlockState(fallbackExpr, file, 'valid minecraft fallback state'),
   };
 };
 
 const readPaletteExpr = (expr: AshfoxExpr, file: string): StructurePaletteEntry => {
   if (expr.kind === 'string') {
-    if (!isValidMinecraftState(expr.value))
-      return failAst(file, expr.span, 'minecraft block state', expr.value);
-    return { kind: 'block', state: formatBlockState(parseBlockState(expr.value)) };
+    return { kind: 'block', state: readBlockState(expr, file) };
   }
   if (expr.kind === 'call' && expr.callee === 'mix' && expr.args.length > 0) {
     return { kind: 'mix', entries: expr.args.map((arg) => readMixEntry(arg, file)) };
