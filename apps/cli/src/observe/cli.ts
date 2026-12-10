@@ -10,6 +10,8 @@ import { readInput } from './read';
 import { prepareWorker } from './worker';
 import { traceRender } from './trace';
 
+export const STDIN_LIMIT_BYTES = 16 * 1024 * 1024;
+
 const FATAL_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
 const inputBytes = async (): Promise<Buffer> => {
@@ -18,8 +20,12 @@ const inputBytes = async (): Promise<Buffer> => {
   for await (const chunk of process.stdin) {
     const bytes = Buffer.from(chunk);
     length += bytes.length;
-    if (length > 16 * 1024 * 1024)
-      throw new BuildFailure('observe.budget', 'stdin exceeds 16 MiB', 2);
+    if (length > STDIN_LIMIT_BYTES)
+      throw new BuildFailure(
+        'observe.budget',
+        `stdin exceeds ${STDIN_LIMIT_BYTES / (1024 * 1024)} MiB`,
+        2,
+      );
     chunks.push(bytes);
   }
   return Buffer.concat(chunks);

@@ -38,7 +38,7 @@ export {
 export { readSingleSnapshot } from './node/snapshot';
 export { loadBundledStdLibrary } from './node/stdlib';
 
-export { runJob } from './node/job';
+export { runJob, WORKER_JOB_TIMEOUT_SECONDS } from './node/job';
 export { startPoolWorker } from './node/workerTask';
 export { compileWorldBundleParallel } from './node/worldChunkPool';
 export { createVorbisEncoder, decodeVorbis, readVorbisComments } from './node/vorbis';

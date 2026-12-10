@@ -1,11 +1,14 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { AUDIO_POLICY, SOUND_PROFILES } from '@ashfox/audio-core';
-import { BuildFailure } from '@ashfox/asset-build';
-import { SDK_TARGETS, SPRITE_PROFILES } from '@ashfox/engine-core';
+import { AUDIO_POLICY, SOUND_PROFILES, SOUND_SOURCE_KINDS } from '@ashfox/audio-core';
+import { BuildFailure, WORKER_JOB_TIMEOUT_SECONDS } from '@ashfox/asset-build';
+import { SDK_TARGETS, SPRITE_PROFILES, SPRITE_SIZES } from '@ashfox/engine-core';
 import { CLI_VERBS, commandList, formatVerbHelp, isCliVerb, usageSummary } from '../commands/usage';
-import { renderCapabilities } from '../observe/operations';
+import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
+import { CHROME_COMMAND_TIMEOUT_SECONDS } from '../observe/chrome';
+import { STDIN_LIMIT_BYTES } from '../observe/cli';
+import { MEDIA_LIMIT_BYTES } from '../observe/operations';
 import { findChromeExecutable } from '../../../../scripts/shared/chrome';
 
 declare const ASHFOX_VERSION: string;
@@ -80,7 +83,7 @@ const init = (folder: string, json: boolean): void => {
 const SOUND_CAPABILITIES = {
   contract: AUDIO_POLICY,
   profiles: [...SOUND_PROFILES],
-  sources: ['noise', 'osc', 'fm', 'vocal', 'chirp', 'material', 'granular', 'whoosh', 'waveguide'],
+  sources: SOUND_SOURCE_KINDS,
   features: [
     'curves',
     'envelopes',
@@ -117,7 +120,7 @@ const SOUND_CAPABILITIES = {
 
 const SPRITE_CAPABILITIES = {
   profiles: [...SPRITE_PROFILES],
-  sizes: [16, 32, 64],
+  sizes: [...SPRITE_SIZES],
   features: [
     'oklch-ramps',
     'shapes',
@@ -127,6 +130,20 @@ const SPRITE_CAPABILITIES = {
     'cpu-audit',
     'inspect-sheet',
   ],
+};
+
+const RENDER_CAPABILITIES = {
+  format: 'ashfox-render',
+  version: 2,
+  inputs: ['ashfox-file', 'memory-source-graph'],
+  media: ['image/png', 'image/gif'],
+  viewDefaults: DEFAULT_VIEW,
+  limits: {
+    stdinBytes: STDIN_LIMIT_BYTES,
+    workerJobSeconds: WORKER_JOB_TIMEOUT_SECONDS,
+    chromeCommandSeconds: CHROME_COMMAND_TIMEOUT_SECONDS,
+    mediaBytes: MEDIA_LIMIT_BYTES,
+  },
 };
 
 const PACK_CAPABILITIES = {
@@ -147,7 +164,7 @@ const doctorPayload = (capture: boolean, chrome: string | null) => ({
   exports: { glb: true, png: true, wav: true, ogg: true, java_structure: true },
   capture: { available: capture, executable: chrome },
   ogg: { available: true, builtin: true },
-  render: renderCapabilities,
+  render: RENDER_CAPABILITIES,
   workspace: {
     file: '.ashfoxworkspace',
     executableFile: '.ashfoxworkspace.mjs',

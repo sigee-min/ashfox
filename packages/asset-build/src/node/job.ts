@@ -2,6 +2,9 @@ import { Worker } from 'node:worker_threads';
 import { BuildFailure } from '../bundle/contract';
 import { fromFailureMessage, type FailureMessage } from '../bundle/failure';
 
+/** Deadline for a whole runJob, before cancellation and worker/encoder cleanup. */
+export const WORKER_JOB_TIMEOUT_SECONDS = 300;
+
 interface WorkerMessage<T> extends Partial<FailureMessage> {
   phase?: string;
   ok?: boolean;
@@ -33,8 +36,15 @@ const createJobState = <T>(
     encoding: false,
     stopping: undefined,
     timer: setTimeout(
-      () => state.stop(new BuildFailure('build.timeout', 'Compilation exceeded 300 seconds', 3)),
-      300000,
+      () =>
+        state.stop(
+          new BuildFailure(
+            'build.timeout',
+            `Worker job exceeded ${WORKER_JOB_TIMEOUT_SECONDS} seconds`,
+            3,
+          ),
+        ),
+      WORKER_JOB_TIMEOUT_SECONDS * 1000,
     ),
     finish: (error?: Error, value?: T) => {
       if (state.settled) return;

@@ -8,6 +8,10 @@ import * as path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { BuildFailure } from '@ashfox/asset-build';
 declare const ASHFOX_OBSERVER_BUNDLE: string;
+
+/** Each CDP request receives its own deadline, not the whole render. */
+export const CHROME_COMMAND_TIMEOUT_SECONDS = 120;
+
 interface Reply {
   id?: number;
   result?: Record<string, unknown>;
@@ -146,9 +150,15 @@ export class ChromeRenderer {
       const id = ++this.serial;
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new BuildFailure('capture.timeout', 'Renderer exceeded 120 seconds', 3));
+        reject(
+          new BuildFailure(
+            'capture.timeout',
+            `Chrome command exceeded ${CHROME_COMMAND_TIMEOUT_SECONDS} seconds`,
+            3,
+          ),
+        );
         void this.close();
-      }, 120000);
+      }, CHROME_COMMAND_TIMEOUT_SECONDS * 1000);
       this.pending.set(id, { resolve, reject, timer });
       this.pipe!.write(
         JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0',
