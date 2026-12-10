@@ -1,0 +1,61 @@
+ashfox 1
+// Steel alley dumpster with split rubber lids, fork pockets and casters from std/model/prop/modern_urban.
+model alley_dumpster {
+  import "std/model/prop/modern_urban" as prop;
+
+  surface contract DumpsterFrame {
+    chart caster box { coverage = opaque; }
+    chart body box { coverage = opaque; }
+    chart rim box { coverage = opaque; }
+    chart lid box { coverage = opaque; }
+    chart pocket box { coverage = opaque; }
+    chart label box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: DumpsterFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        paint = (#1c3b26, #2a5a39, #467f58);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart caster box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart body box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart rim box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart lid box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart pocket box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart label box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component AlleyDumpster {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: DumpsterFrame;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube caster_fl { origin = (-11u, 0u, -7u); size = (2u, 2u, 2u); mirror_x = caster_fr; surface = skin.caster; }
+        cube caster_bl { origin = (-11u, 0u, 5u); size = (2u, 2u, 2u); mirror_x = caster_br; surface = skin.caster; }
+        cube body { origin = (-12.5u, 2u, -7.5u); size = (25u, 13u, 15u); surface = skin.body; }
+        cube rim { origin = (-13u, 15u, -8u); size = (26u, 2u, 16u); surface = skin.rim; }
+        wedge lid_l { origin = (-13u, 17u, -8.5u); size = (13u, 2u, 17u); slope = north; mirror_x = lid_r; surface = skin.lid; }
+        cube pocket_l { origin = (-13.5u, 6u, -6u); size = (1u, 3u, 12u); mirror_x = pocket_r; surface = skin.pocket; }
+        cube label { origin = (-6u, 8u, -8u); size = (12u, 3u, 1u); surface = skin.label; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use AlleyDumpster as body { skeleton = prop.UrbanPropRig; skin = frame_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

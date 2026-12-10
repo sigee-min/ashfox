@@ -1,0 +1,87 @@
+ashfox 1
+// 4m mast-arm traffic signal with black housing and emissive red, amber and green lenses from std/model/prop/modern_urban.
+model traffic_signal {
+  import "std/model/prop/modern_urban" as prop;
+
+  surface contract SignalFrame {
+    chart footing box { coverage = opaque; }
+    chart pole box { coverage = opaque; }
+    chart arm box { coverage = opaque; }
+    chart housing box { coverage = opaque; }
+    chart button box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface contract SignalFrameGlow {
+    chart stop box { coverage = opaque; }
+    chart caution box { coverage = opaque; }
+    chart go box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: SignalFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        paint = (#9c7a0c, #d9a91a, #f2cf5c);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart footing box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart pole box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart arm box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart housing box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern stripe { paint = steel; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart button box { fill = enamel; roughness = 0.32; metallic = 0.12; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  surface glow_skin: SignalFrameGlow {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      render_mode = emissive;
+      background = void; background_alpha = 255;
+      palette {
+        void = #e23a2e;
+        stop_tone = (#8a1414, #e23a2e, #ff9a8a);
+        caution_tone = (#a85a08, #f2a01c, #ffd780);
+        go_tone = (#0e6b3a, #26c46a, #a6f5c4);
+      }
+      chart stop box { fill = stop_tone; roughness = 0.18; metallic = 0.00; grain = soft; pattern gradient { to = stop_tone; axis = y; space = local; soft = 0.30; } }
+      chart caution box { fill = caution_tone; roughness = 0.18; metallic = 0.00; grain = soft; pattern gradient { to = caution_tone; axis = y; space = local; soft = 0.30; } }
+      chart go box { fill = go_tone; roughness = 0.18; metallic = 0.00; grain = soft; pattern gradient { to = go_tone; axis = y; space = local; soft = 0.30; } }
+      tone painterly;
+    }
+  }
+
+  component TrafficSignal {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: SignalFrame;
+    requires surface glow: SignalFrameGlow;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder footing { origin = (0u, 0u, 0u); radius = 4u; radius_top = 3u; height = 3u; sides = 8; axis = y; surface = skin.footing; }
+        cylinder pole { origin = (0u, 3u, 0u); radius = 1.6u; radius_top = 1.3u; height = 61u; sides = 8; axis = y; surface = skin.pole; }
+        cube arm { origin = (-1u, 56u, -12.5u); size = (2u, 2u, 14u); surface = skin.arm; }
+        cube housing { origin = (-3u, 40u, -12.5u); size = (6u, 16u, 4u); surface = skin.housing; }
+        cube button { origin = (-1.5u, 14u, -3.4u); size = (3u, 4u, 2u); surface = skin.button; }
+        cube lens_stop { origin = (-2u, 51u, -13.1u); size = (4u, 4u, 1u); surface = glow.stop; }
+        cube lens_caution { origin = (-2u, 46u, -13.1u); size = (4u, 4u, 1u); surface = glow.caution; }
+        cube lens_go { origin = (-2u, 41u, -13.1u); size = (4u, 4u, 1u); surface = glow.go; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use TrafficSignal as body { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

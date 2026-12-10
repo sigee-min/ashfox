@@ -1,0 +1,68 @@
+ashfox 1
+// Glazed steel bus shelter with enamel roof, bench and emissive advertising panel from std/model/prop/modern_urban.
+model bus_shelter {
+  import "std/model/prop/modern_urban" as prop;
+  import "prop_modules/prop_glow" as glow_kit;
+
+  surface contract ShelterFrame {
+    chart slab box { coverage = opaque; }
+    chart post box { coverage = opaque; }
+    chart roof box { coverage = opaque; }
+    chart back_glass box { coverage = opaque; }
+    chart side_glass box { coverage = opaque; }
+    chart bench box { coverage = opaque; }
+    chart frame box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: ShelterFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        glass = (prop.ModernUrbanParams.glass_shadow, prop.ModernUrbanParams.glass_base, prop.ModernUrbanParams.glass_highlight);
+        paint = (#7a1f1f, #a83232, #d05a50);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart slab box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern stripe { paint = rubber; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart post box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart roof box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart back_glass box { fill = glass; roughness = 0.10; metallic = 0.05; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart side_glass box { fill = glass; roughness = 0.10; metallic = 0.05; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bench box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern stripe { paint = steel; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart frame box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component BusShelter {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: ShelterFrame;
+    requires surface glow: prop.UrbanLedSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube slab { origin = (-23u, 0u, -10u); size = (46u, 1u, 20u); surface = skin.slab; }
+        cube post_fl { origin = (-22u, 1u, -9u); size = (2u, 37u, 2u); mirror_x = post_fr; surface = skin.post; }
+        cube post_bl { origin = (-22u, 1u, 7u); size = (2u, 37u, 2u); mirror_x = post_br; surface = skin.post; }
+        cube roof { origin = (-23u, 38u, -10u); size = (46u, 2u, 20u); surface = skin.roof; }
+        cube back_glass { origin = (-20u, 4u, 8u); size = (30u, 30u, 1u); surface = skin.back_glass; }
+        cube side_l { origin = (-22.5u, 4u, -6u); size = (1u, 30u, 13u); mirror_x = side_r; surface = skin.side_glass; }
+        cube bench { origin = (-14u, 9u, 4u); size = (24u, 2u, 4u); surface = skin.bench; }
+        cube ad_frame { origin = (10u, 5u, 8.5u); size = (11u, 28u, 1u); surface = skin.frame; }
+        cube ad_panel { origin = (10.5u, 6u, 7.5u); size = (10u, 26u, 1u); surface = glow.led; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use BusShelter as body { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_kit.urban_led_glow; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

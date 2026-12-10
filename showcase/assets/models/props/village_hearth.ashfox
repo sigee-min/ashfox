@@ -1,0 +1,61 @@
+ashfox 1
+// Open stone fire ring with crossed oak logs and an emissive fire core from std/model/prop/village.
+model village_hearth {
+  import "std/model/prop/village" as prop;
+  import "prop_modules/prop_glow" as glow_kit;
+
+  surface contract HearthFrame {
+    chart ring_ns box { coverage = opaque; }
+    chart ring_ew box { coverage = opaque; }
+    chart log_a box { coverage = opaque; }
+    chart log_b box { coverage = opaque; }
+    chart coals box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: HearthFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.VillagePropParams.spruce_shadow;
+        iron = (prop.VillagePropParams.iron_shadow, prop.VillagePropParams.iron_base, prop.VillagePropParams.iron_highlight);
+        oak = (prop.VillagePropParams.oak_shadow, prop.VillagePropParams.oak_base, prop.VillagePropParams.oak_highlight);
+        paint = (#2a2522, #3d3530, #574c44);
+        spruce = (prop.VillagePropParams.spruce_shadow, prop.VillagePropParams.spruce_base, prop.VillagePropParams.spruce_highlight);
+        stone = (prop.VillagePropParams.stone_shadow, prop.VillagePropParams.stone_base, prop.VillagePropParams.stone_highlight);
+      }
+      chart ring_ns box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern gradient { to = iron; axis = y; space = model; soft = 0.35; } pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart ring_ew box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern gradient { to = iron; axis = y; space = model; soft = 0.35; } pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart log_a box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern gradient { to = spruce; axis = y; space = model; soft = 0.35; } pattern stripe { paint = spruce; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart log_b box { fill = oak; roughness = 0.74; metallic = 0.00; grain = wood; pattern gradient { to = spruce; axis = y; space = model; soft = 0.35; } pattern stripe { paint = spruce; axis = z; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart coals box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = iron; axis = y; space = model; soft = 0.35; } pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component VillageHearth {
+    requires rig skeleton: prop.VillagePropRig;
+    requires surface skin: HearthFrame;
+    requires surface glow: prop.VillageGlowSurface;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube ring_n { origin = (-10u, 0u, -10u); size = (20u, 4u, 4u); surface = skin.ring_ns; }
+        cube ring_s { origin = (-10u, 0u, 6u); size = (20u, 4u, 4u); surface = skin.ring_ns; }
+        cube ring_w { origin = (-10u, 0u, -6u); size = (4u, 4u, 12u); mirror_x = ring_e; surface = skin.ring_ew; }
+        cube log_a { origin = (-7u, 1u, -1.5u); size = (14u, 3u, 3u); surface = skin.log_a; }
+        cube log_b { origin = (-1.5u, 1.5u, -7u); size = (3u, 3u, 14u); surface = skin.log_b; }
+        cube coals { origin = (-5u, 0.5u, -5u); size = (10u, 1u, 10u); surface = skin.coals; }
+        taper flame { origin = (-4u, 2u, -4u); size = (8u, 7u, 8u); top_scale = (0.3, 0.3); axis = y; surface = glow.glow; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use VillageHearth as body { skeleton = prop.VillagePropRig; skin = frame_skin; glow = glow_kit.village_amber_glow; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

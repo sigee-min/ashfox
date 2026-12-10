@@ -1,0 +1,81 @@
+ashfox 1
+// Wall fascia sign board with steel rails and emissive pink and cyan neon lettering from std/model/prop/modern_urban.
+model neon_sign_horizontal {
+  import "std/model/prop/modern_urban" as prop;
+
+  surface contract FasciaSignFrame {
+    chart board box { coverage = opaque; }
+    chart rail box { coverage = opaque; }
+    chart mount box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface contract FasciaSignFrameGlow {
+    chart outline box { coverage = opaque; }
+    chart stroke box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: FasciaSignFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        paint = (#141c33, #1f2b4d, #34466e);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart board box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern stripe { paint = enamel; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart rail box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart mount box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  surface glow_skin: FasciaSignFrameGlow {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      render_mode = emissive;
+      background = void; background_alpha = 255;
+      palette {
+        void = #ff3fa4;
+        outline_tone = (#a3165e, #ff3fa4, #ffb3dc);
+        stroke_tone = (#0f6e8a, #2fd8ff, #b8f3ff);
+      }
+      chart outline box { fill = outline_tone; roughness = 0.18; metallic = 0.00; grain = soft; pattern gradient { to = outline_tone; axis = y; space = local; soft = 0.30; } }
+      chart stroke box { fill = stroke_tone; roughness = 0.18; metallic = 0.00; grain = soft; pattern gradient { to = stroke_tone; axis = y; space = local; soft = 0.30; } }
+      tone painterly;
+    }
+  }
+
+  component NeonFasciaSign {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: FasciaSignFrame;
+    requires surface glow: FasciaSignFrameGlow;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cube board { origin = (-14u, 1u, -2u); size = (28u, 10u, 2u); surface = skin.board; }
+        cube rail_top { origin = (-14.5u, 11u, -2.5u); size = (29u, 1u, 3u); surface = skin.rail; }
+        cube rail_low { origin = (-14.5u, 0u, -2.5u); size = (29u, 1u, 3u); surface = skin.rail; }
+        cube mount_l { origin = (-10u, 4u, 0u); size = (2u, 4u, 3u); mirror_x = mount_r; surface = skin.mount; }
+        cube outline_top { origin = (-12u, 8u, -3u); size = (24u, 1u, 1u); surface = glow.outline; }
+        cube outline_low { origin = (-12u, 3u, -3u); size = (24u, 1u, 1u); surface = glow.outline; }
+        cube stroke_a { origin = (-9u, 4u, -3u); size = (1u, 4u, 1u); surface = glow.stroke; }
+        cube stroke_b { origin = (-4u, 4u, -3u); size = (1u, 4u, 1u); surface = glow.stroke; }
+        cube stroke_c { origin = (1u, 4u, -3u); size = (1u, 4u, 1u); surface = glow.stroke; }
+        cube stroke_d { origin = (6u, 4u, -3u); size = (1u, 4u, 1u); surface = glow.stroke; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use NeonFasciaSign as body { skeleton = prop.UrbanPropRig; skin = frame_skin; glow = glow_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

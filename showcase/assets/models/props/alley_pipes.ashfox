@@ -1,0 +1,62 @@
+ashfox 1
+// Wall-run alley drain and service pipes with crossover, clamps and valve from std/model/prop/modern_urban.
+model alley_pipes {
+  import "std/model/prop/modern_urban" as prop;
+
+  surface contract AlleyPipeFrame {
+    chart pipe_a box { coverage = opaque; }
+    chart pipe_b box { coverage = opaque; }
+    chart cross box { coverage = opaque; }
+    chart clamp box { coverage = opaque; }
+    chart valve box { coverage = opaque; }
+    chart shoe box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: AlleyPipeFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        paint = (#5a2e1a, #844427, #ad6640);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart pipe_a box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart pipe_b box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart cross box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart clamp box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart valve box { fill = enamel; roughness = 0.32; metallic = 0.12; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart shoe box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component AlleyPipes {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: AlleyPipeFrame;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder pipe_a { origin = (-3.5u, 0u, 0u); radius = 1.6u; radius_top = 1.6u; height = 44u; sides = 8; axis = y; surface = skin.pipe_a; }
+        cylinder pipe_b { origin = (1.5u, 0u, 0.5u); radius = 1.1u; radius_top = 1.1u; height = 40u; sides = 8; axis = y; surface = skin.pipe_b; }
+        cube cross { origin = (-3.5u, 30u, -1u); size = (8u, 2u, 2u); surface = skin.cross; }
+        cube clamp_low { origin = (-5.5u, 10u, 1.4u); size = (10u, 1u, 1u); surface = skin.clamp; }
+        cube clamp_mid { origin = (-5.5u, 24u, 1.4u); size = (10u, 1u, 1u); surface = skin.clamp; }
+        cube clamp_top { origin = (-5.5u, 38u, 1.4u); size = (10u, 1u, 1u); surface = skin.clamp; }
+        cube valve { origin = (0.5u, 14u, -1.5u); size = (2u, 2u, 1u); surface = skin.valve; }
+        cube shoe { origin = (-5.5u, 0u, -2u); size = (4u, 2u, 4u); surface = skin.shoe; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use AlleyPipes as body { skeleton = prop.UrbanPropRig; skin = frame_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

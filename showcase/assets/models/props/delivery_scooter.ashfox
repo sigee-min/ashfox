@@ -1,0 +1,68 @@
+ashfox 1
+// Parked delivery scooter with enamel body, rubber seat and rear cargo box from std/model/prop/modern_urban.
+model delivery_scooter {
+  import "std/model/prop/modern_urban" as prop;
+
+  surface contract ScooterFrame {
+    chart wheel box { coverage = opaque; }
+    chart deck box { coverage = opaque; }
+    chart body box { coverage = opaque; }
+    chart seat box { coverage = opaque; }
+    chart cargo box { coverage = opaque; }
+    chart column box { coverage = opaque; }
+    chart bar box { coverage = opaque; }
+    chart fairing box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: ScooterFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        glass = (prop.ModernUrbanParams.glass_shadow, prop.ModernUrbanParams.glass_base, prop.ModernUrbanParams.glass_highlight);
+        paint = (#9a4a0e, #d26c1a, #f29a4a);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart wheel box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart deck box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart body box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart seat box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart cargo box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern stripe { paint = enamel; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart column box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bar box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart fairing box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = glass; axis = y; space = model; soft = 0.35; } pattern border { paint = glass; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component DeliveryScooter {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: ScooterFrame;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder wheel_f { origin = (-1u, 2.4u, -9u); radius = 2.4u; radius_top = 2.4u; height = 2u; sides = 6; axis = x; surface = skin.wheel; }
+        cylinder wheel_r { origin = (-1u, 2.4u, 9u); radius = 2.4u; radius_top = 2.4u; height = 2u; sides = 6; axis = x; surface = skin.wheel; }
+        cube deck { origin = (-2.5u, 3u, -8u); size = (5u, 2u, 16u); surface = skin.deck; }
+        cube body { origin = (-3u, 5u, 0u); size = (6u, 5u, 9u); surface = skin.body; }
+        cube seat { origin = (-2.5u, 10u, 0.5u); size = (5u, 2u, 7u); surface = skin.seat; }
+        cube cargo { origin = (-4.5u, 12u, 4u); size = (9u, 8u, 8u); surface = skin.cargo; }
+        cube column { origin = (-1u, 4u, -11u); size = (2u, 13u, 2u); surface = skin.column; }
+        cube bar { origin = (-5u, 16.5u, -11u); size = (10u, 1u, 2u); surface = skin.bar; }
+        cube fairing { origin = (-2.5u, 4.5u, -10u); size = (5u, 7u, 3u); surface = skin.fairing; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use DeliveryScooter as body { skeleton = prop.UrbanPropRig; skin = frame_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

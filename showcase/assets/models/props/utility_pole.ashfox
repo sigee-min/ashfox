@@ -1,0 +1,63 @@
+ashfox 1
+// 5.4m street utility pole with crossarm, insulators, pole-top transformer and step pegs from std/model/prop/modern_urban.
+model utility_pole {
+  import "std/model/prop/modern_urban" as prop;
+
+  surface contract UtilityPoleFrame {
+    chart pole box { coverage = opaque; }
+    chart crossarm box { coverage = opaque; }
+    chart insulator box { coverage = opaque; }
+    chart transformer box { coverage = opaque; }
+    chart peg_x box { coverage = opaque; }
+    chart peg_z box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: UtilityPoleFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.ModernUrbanParams.rubber_base;
+        aluminum = (prop.ModernUrbanParams.aluminum_shadow, prop.ModernUrbanParams.aluminum_base, prop.ModernUrbanParams.aluminum_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        glass = (prop.ModernUrbanParams.glass_shadow, prop.ModernUrbanParams.glass_base, prop.ModernUrbanParams.glass_highlight);
+        paint = (#3a2a1e, #5a4330, #7d6048);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+      }
+      chart pole box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern stripe { paint = rubber; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart crossarm box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart insulator box { fill = glass; roughness = 0.10; metallic = 0.05; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart transformer box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern border { paint = enamel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart peg_x box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart peg_z box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern border { paint = rubber; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component UtilityPole {
+    requires rig skeleton: prop.UrbanPropRig;
+    requires surface skin: UtilityPoleFrame;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder pole { origin = (0u, 0u, 0u); radius = 2.2u; radius_top = 1.6u; height = 84u; sides = 8; axis = y; surface = skin.pole; }
+        cube crossarm { origin = (-12u, 78u, -1u); size = (24u, 2u, 2u); surface = skin.crossarm; }
+        cube ins_outer_l { origin = (-11u, 80u, -0.5u); size = (1u, 2u, 1u); mirror_x = ins_outer_r; surface = skin.insulator; }
+        cube ins_inner_l { origin = (-5u, 80u, -0.5u); size = (1u, 2u, 1u); mirror_x = ins_inner_r; surface = skin.insulator; }
+        cube ins_top { origin = (-0.5u, 84u, -0.5u); size = (1u, 2u, 1u); surface = skin.insulator; }
+        cube transformer { origin = (2u, 58u, -2u); size = (4u, 8u, 4u); surface = skin.transformer; }
+        cube peg_x { origin = (-3.5u, 30u, -0.5u); size = (7u, 1u, 1u); surface = skin.peg_x; }
+        cube peg_z { origin = (-0.5u, 36u, -3.5u); size = (1u, 1u, 7u); surface = skin.peg_z; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.UrbanPropSkeleton;
+  use UtilityPole as body { skeleton = prop.UrbanPropRig; skin = frame_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}

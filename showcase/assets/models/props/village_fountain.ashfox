@@ -1,0 +1,57 @@
+ashfox 1
+// Tiered stone plaza fountain with bronze spout and pooled water from std/model/prop/village.
+model village_fountain {
+  import "std/model/prop/village" as prop;
+
+  surface contract FountainFrame {
+    chart basin box { coverage = opaque; }
+    chart pool box { coverage = opaque; }
+    chart pedestal box { coverage = opaque; }
+    chart bowl box { coverage = opaque; }
+    chart spout box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface frame_skin: FountainFrame {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = void; background_alpha = 255;
+      palette {
+        void = prop.VillagePropParams.spruce_shadow;
+        bronze = (prop.VillagePropParams.bronze_shadow, prop.VillagePropParams.bronze_base, prop.VillagePropParams.bronze_highlight);
+        iron = (prop.VillagePropParams.iron_shadow, prop.VillagePropParams.iron_base, prop.VillagePropParams.iron_highlight);
+        paint = (#3f6b5e, #5d9483, #8cc2ae);
+        stone = (prop.VillagePropParams.stone_shadow, prop.VillagePropParams.stone_base, prop.VillagePropParams.stone_highlight);
+        water = (#2f5f7a, #4f8fae, #8cc4dc);
+      }
+      chart basin box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern gradient { to = iron; axis = y; space = model; soft = 0.35; } pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart pool box { fill = water; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = stone; axis = y; space = model; soft = 0.35; } pattern border { paint = stone; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart pedestal box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern gradient { to = bronze; axis = y; space = model; soft = 0.35; } pattern border { paint = bronze; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bowl box { fill = stone; roughness = 0.86; metallic = 0.00; grain = soft; pattern gradient { to = iron; axis = y; space = model; soft = 0.35; } pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart spout box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = iron; axis = y; space = model; soft = 0.35; } pattern border { paint = iron; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      tone painterly;
+    }
+  }
+
+  component VillageFountain {
+    requires rig skeleton: prop.VillagePropRig;
+    requires surface skin: FountainFrame;
+    bind bone root to skeleton.root;
+    geometry {
+      bone root {
+        cylinder basin { origin = (0u, 0u, 0u); radius = 18u; radius_top = 17u; height = 6u; sides = 8; axis = y; surface = skin.basin; }
+        cylinder pool { origin = (0u, 5.5u, 0u); radius = 15.5u; radius_top = 15.5u; height = 1u; sides = 8; axis = y; surface = skin.pool; }
+        cylinder pedestal { origin = (0u, 6u, 0u); radius = 4u; radius_top = 2.6u; height = 8u; sides = 8; axis = y; surface = skin.pedestal; }
+        taper bowl { origin = (-8u, 13u, -8u); size = (16u, 3u, 16u); top_scale = (1.0, 1.0); axis = y; surface = skin.bowl; }
+        cylinder spout { origin = (0u, 16u, 0u); radius = 1.6u; radius_top = 0.8u; height = 3.2u; sides = 8; axis = y; surface = skin.spout; }
+      }
+    }
+  }
+
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = prop.VillagePropSkeleton;
+  use VillageFountain as body { skeleton = prop.VillagePropRig; skin = frame_skin; }
+
+  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+}
