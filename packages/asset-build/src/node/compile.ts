@@ -1,4 +1,4 @@
-import { resolveSettings, type WorkspaceCueModelTarget } from '@ashfox/engine-core';
+import { resolveSettings, type SdkTarget, type WorkspaceCueModelTarget } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { generateBundleRuntimeSdk, normalizeSdkTargets } from '../bundle/sdk';
 import type { CompiledBundle, FailureDiagnostic, Snapshot } from '../bundle/contract';
@@ -245,7 +245,7 @@ export const compileNodeBundle = async (
   snapshot: Snapshot,
   toolchain: string,
   signal?: AbortSignal,
-  options?: NodeBuildOptions,
+  options?: NodeBuildOptions & { readonly sdk?: readonly [SdkTarget, ...SdkTarget[]] },
 ): Promise<CompiledBundle> => {
   const effectiveOptions = resolveBuildOptions(snapshot, options);
   const cache = createDiskCache(snapshot.root, toolchain, effectiveOptions);
