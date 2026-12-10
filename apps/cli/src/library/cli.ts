@@ -269,6 +269,37 @@ const executeShow = (namespace: string, desc: VirtualModuleDescription, json: bo
   process.stdout.write(desc.source.endsWith('\n') ? desc.source : `${desc.source}\n`);
 };
 
+const publishEjectedSource = (destination: string, source: string, force: boolean): boolean => {
+  const parent = path.dirname(destination);
+  fs.mkdirSync(parent, { recursive: true });
+  const staging = fs.mkdtempSync(path.join(parent, '.ashfox-eject-'));
+  const staged = path.join(staging, 'source');
+  try {
+    fs.writeFileSync(staged, source, { encoding: 'utf8', flag: 'wx', flush: true });
+    if (force) {
+      const existed = fs.lstatSync(destination, { throwIfNoEntry: false }) !== undefined;
+      fs.renameSync(staged, destination);
+      return existed;
+    }
+    try {
+      // The hard link publishes complete bytes without a check-then-create race.
+      fs.linkSync(staged, destination);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      throw new BuildFailure(
+        'library.eject-exists',
+        `Destination file already exists: ${destination}`,
+        2,
+        undefined,
+        'Hint: pass --force to overwrite or choose a different --to directory',
+      );
+    }
+    return false;
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+};
+
 const executeEject = (
   namespace: string,
   desc: VirtualModuleDescription,
@@ -278,18 +309,7 @@ const executeEject = (
 ): void => {
   const name = path.posix.basename(desc.id);
   const destination = path.resolve(toDir, `${name}.ashfox`);
-  const existed = fs.existsSync(destination);
-  if (existed && !force) {
-    throw new BuildFailure(
-      'library.eject-exists',
-      `Destination file already exists: ${destination}`,
-      2,
-      undefined,
-      'Hint: pass --force to overwrite or choose a different --to directory',
-    );
-  }
-  fs.mkdirSync(path.dirname(destination), { recursive: true });
-  fs.writeFileSync(destination, desc.source, { encoding: 'utf8', flag: force ? 'w' : 'wx' });
+  const existed = publishEjectedSource(destination, desc.source, force);
   if (json) {
     process.stdout.write(
       formatCliResult('library', true, {

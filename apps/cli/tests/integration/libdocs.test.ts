@@ -9,8 +9,8 @@ import type { inspectNativeSource } from '@ashfox/engine-core';
 const root = path.resolve(__dirname, '../../../..');
 const cli = path.join(root, 'apps/cli/dist/ashfox.cjs');
 
-const runCli = (args: string[], cwd = root) =>
-  spawnSync(process.execPath, [cli, ...args], {
+const runCli = (args: string[], cwd = root, nodeArgs: string[] = []) =>
+  spawnSync(process.execPath, [...nodeArgs, cli, ...args], {
     cwd,
     encoding: 'utf8',
     timeout: 60000,
@@ -178,7 +178,7 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
   );
   assert.equal(firstEject.status, 0, firstEject.stderr);
   const ejectedPath = path.join(ejectDir, 'slash.ashfox');
-  assert.equal(fs.existsSync(ejectedPath), true);
+  const ejectedSource = fs.readFileSync(ejectedPath);
 
   const secondEject = runCli(
     ['library', 'std', 'eject', 'vfx/melee/slash', '--to', ejectDir],
@@ -186,7 +186,7 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
   );
   assert.equal(secondEject.status, 2);
   assert.match(secondEject.stderr, /already exists/);
-
+  fs.writeFileSync(ejectedPath, 'user content');
   const forcedEject = runCli(
     ['library', 'std', 'eject', 'vfx/melee/slash', '--to', ejectDir, '--force', '--json'],
     temp,
@@ -194,6 +194,7 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
   assert.equal(forcedEject.status, 0, forcedEject.stderr);
   const forcedParsed = JSON.parse(forcedEject.stdout) as { result: { overwritten: boolean } };
   assert.equal(forcedParsed.result.overwritten, true);
+  assert.deepEqual(fs.readFileSync(ejectedPath), ejectedSource);
 
   // Standalone file importing "std/..." must check cleanly via CLI.
   const standaloneDir = path.join(temp, 'standalone-std');
@@ -427,11 +428,68 @@ const testCatalogWorkspaceFormats = (temp: string): void => {
   );
 };
 
+const testAtomicEject = (temp: string): void => {
+  const dir = path.join(temp, 'atomic-eject');
+  const target = path.join(dir, 'bow.ashfox');
+  const source = fs.readFileSync(path.join(root, 'library/std/model/weapon/bow.ashfox'), 'utf8');
+  const winner = fs.readFileSync(path.join(root, 'library/std/model/motion/humanoid/bow.ashfox'));
+  const args = ['library', 'std', 'eject', 'model/weapon/bow', '--to', dir, '--json'];
+  const preload = path.join(temp, 'eject-injection.cjs');
+  const hook = `
+    const fs = require('node:fs');
+    const write = fs.writeFileSync;
+    fs.writeFileSync = (file, data, options) => {
+      if (data !== ${JSON.stringify(source)}) return write(file, data, options);
+  `;
+  fs.writeFileSync(
+    preload,
+    hook +
+      `
+      write(file, data.slice(0, 17), options);
+      throw Object.assign(new Error('injected write failure'), { code: 'ENOSPC' });
+    };
+  `,
+  );
+  const fail = (flags: string[]) => {
+    const result = runCli([...args, ...flags], temp, ['--require', preload]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr + result.stdout, /injected write failure/);
+  };
+  fail([]);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  const original = Buffer.from([0, 255, 1, 10]);
+  fs.writeFileSync(target, original);
+  fail(['--force']);
+  assert.deepEqual(fs.readFileSync(target), original);
+  assert.deepEqual(fs.readdirSync(dir), ['bow.ashfox']);
+  fs.unlinkSync(target);
+
+  // Let a competing process publish while the first is preparing its bytes.
+  fs.writeFileSync(
+    preload,
+    hook +
+      `
+      const result = require('node:child_process').spawnSync(process.execPath,
+        process.argv.slice(1).map(arg => arg === 'model/weapon/bow' ? 'model/motion/humanoid/bow' : arg),
+        { encoding: 'utf8', timeout: 60000 });
+      require('node:assert/strict').equal(result.status, 0, result.stderr + result.stdout);
+      return write(file, data, options);
+    };
+  `,
+  );
+  const collision = runCli(args, temp, ['--require', preload]);
+  assert.equal(collision.status, 2, collision.stderr + collision.stdout);
+  assert.equal(JSON.parse(collision.stdout).diagnostics[0].code, 'library.eject-exists');
+  assert.deepEqual(fs.readFileSync(target), winner);
+  assert.deepEqual(fs.readdirSync(dir), ['bow.ashfox']);
+};
+
 const main = (): void => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-libdocs-'));
   try {
     testDocsCommand();
     testLibraryAndStandaloneStd(temp);
+    testAtomicEject(temp);
     testCatalogWorkspaceFormats(temp);
     process.stdout.write('libdocs: ashfox docs, library, and standalone std imports passed\n');
   } finally {
