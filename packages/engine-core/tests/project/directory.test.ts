@@ -22,8 +22,9 @@ assert.ok(isDirectorySource(config, 'assets/sprites/iron_sword.ashfox'));
 assert.ok(!isDirectorySource(config, 'assets/drafts/iron_sword.ashfox'));
 assert.ok(!isDirectorySource(config, 'build/iron_sword.ashfox'));
 assert.ok(!isDirectorySource(config, 'exports/iron_sword/iron_sword.ashfox'));
-// Every showcase asset file outside module-only packages must be registered as
-// exactly one manifest entry; the file tree on disk is the source of truth.
+// Every showcase asset file under an entry-bearing package must be declared
+// exactly once as either a manifest entry or a manifest module (partition:
+// entries ∪ modules == on-disk files, entries ∩ modules == ∅).
 const entryPackages = config.packages.filter((p) => p.manifest.entries.length > 0);
 for (const pkg of entryPackages) {
   const prefix = `${pkg.root}/`;
@@ -31,8 +32,17 @@ for (const pkg of entryPackages) {
     .filter((f) => f.path.startsWith(prefix))
     .map((f) => f.path.slice(prefix.length))
     .sort();
-  const registered = pkg.manifest.entries.map((e) => e.path).sort();
-  assert.deepEqual(registered, onDisk, `package ${pkg.name} entries must match ${pkg.root}`);
+  const entryPaths = pkg.manifest.entries.map((e) => e.path);
+  const modulePaths = pkg.manifest.modules.map((m) => m.path);
+  const entrySet = new Set(entryPaths);
+  const overlap = modulePaths.filter((p) => entrySet.has(p));
+  assert.deepEqual(overlap, [], `package ${pkg.name} entries and modules must be disjoint`);
+  const declared = [...entryPaths, ...modulePaths].sort();
+  assert.deepEqual(
+    declared,
+    onDisk,
+    `package ${pkg.name} entries and modules must partition ${pkg.root}`,
+  );
 }
 for (const pkgName of ['models', 'sprites', 'sounds', 'worlds']) {
   assert.ok(
@@ -41,7 +51,7 @@ for (const pkgName of ['models', 'sprites', 'sounds', 'worlds']) {
   );
 }
 assert.equal(
-  config.packages.reduce((sum, p) => sum + p.manifest.entries.length, 0),
+  entryPackages.reduce((sum, p) => sum + p.manifest.entries.length + p.manifest.modules.length, 0),
   entryPackages.reduce(
     (sum, p) => sum + files.filter((f) => f.path.startsWith(`${p.root}/`)).length,
     0,
