@@ -6,7 +6,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { mock } from 'node:test';
 import { BuildFailure, readSnapshot, type Snapshot } from '@ashfox/asset-build';
-import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '@ashfox/engine-core';
+import {
+  DEFAULT_ASHFOX_SETTINGS,
+  SETTINGS_DESCRIPTORS,
+  SettingsInputError,
+  resolveSettings,
+} from '@ashfox/engine-core';
 import { createDiskCache } from '../../../../packages/asset-build/src/node/diskCache';
 import { runBuildCommand } from '../../src/commands/build';
 import { parseCliSettings, parseEnvSettings } from '../../src/settings/env';
@@ -31,6 +36,42 @@ const assertSettingsFailure = (fn: () => unknown, pattern: RegExp): void => {
       error.exitCode === 2 &&
       pattern.test(error.message),
   );
+};
+
+const verifyDocumentedSettings = (): void => {
+  const expected = SETTINGS_DESCRIPTORS.map(({ envVar, path, validate }) => {
+    // The closed validator reports its canonical accepted domain on invalid input.
+    try {
+      validate(null, 'docs', path);
+    } catch (error) {
+      assert.ok(error instanceof SettingsInputError);
+      return [envVar, path, error.expected];
+    }
+    assert.fail(`${path} must reject null`);
+  }).sort();
+  const guides = ['docs/guides/cli.md', 'docs/translations/ko/guides/cli.md'];
+  const documents = guides.map((guide) => fs.readFileSync(path.join(root, guide), 'utf8'));
+  for (const [index, markdown] of documents.entries()) {
+    const documented = [
+      ...markdown.matchAll(/^\| `(ASHFOX_[A-Z0-9_]+)` \| `([^`]+)` \| `([^`]+)` \|$/gm),
+    ].map(([, envVar, key, values]) => [envVar, key, values!.replaceAll('\\|', '|')]);
+    assert.deepEqual(documented.sort(), expected, `${guides[index]}: settings registry parity`);
+  }
+
+  const [english, korean] = documents;
+  const blocks = english!.match(/^```[^\n]*\n[\s\S]*?^```$/gm) ?? [];
+  const index = blocks.findIndex((block) => block.includes('ashfox build .ashfoxworkspace --set'));
+  assert.ok(index >= 0, 'missing settings build example');
+  assert.ok(korean!.includes(`{{source-code:${index}}}`), 'missing shared Korean settings example');
+  const example = blocks[index]!.match(
+    /^ASHFOX_WATER_CLARITY=(\S+) npx --no-install ashfox build \.ashfoxworkspace (.+)$/m,
+  );
+  assert.ok(example);
+  const entries = [...example[2]!.matchAll(/--set (\S+)/g)].map(([, entry]) => entry!);
+  const settings = parseCliSettings({ ASHFOX_WATER_CLARITY: example[1] }, entries);
+  assert.equal(settings.world?.village?.dressing, 'high');
+  assert.equal(settings.blocks?.tilePx, 128);
+  assert.equal(settings.water?.clarity, 0.85);
 };
 
 const verifySinglePass = async (snapshot: Snapshot): Promise<void> => {
@@ -210,7 +251,17 @@ const verifyIntegration = (): Snapshot => {
   });
 
   // 2. Unknown prefixed env vars and invalid values fail fast with exit 2.
+  for (const tilePx of [16, 32, 64, 128]) {
+    assert.equal(
+      parseEnvSettings({ ASHFOX_BLOCKS_TILE_PX: String(tilePx) }).blocks?.tilePx,
+      tilePx,
+    );
+    assert.equal(parseCliSettings({}, [`blocks.tilePx=${tilePx}`]).blocks?.tilePx, tilePx);
+  }
   assertSettingsFailure(() => parseEnvSettings({ ASHFOX_BLOCKS_TILE_PX: '24' }), /tilePx/);
+  assertSettingsFailure(() => parseCliSettings({}, ['blocks.tilePx=129']), /tilePx/);
+  assertSettingsFailure(() => parseEnvSettings({ ASHFOX_WORLD_BOGUS: '1' }), /ASHFOX_WORLD_BOGUS/);
+  assertSettingsFailure(() => parseCliSettings({}, ['world.village.dressing=extreme']), /dressing/);
   assertSettingsFailure(
     () => parseEnvSettings({ ASHFOX_WATER_STYLE: 'voxel_block' }),
     /ASHFOX_WATER_STYLE/,
@@ -327,8 +378,10 @@ const verifyIntegration = (): Snapshot => {
       'water.waveHeight=1.4',
       '--set',
       'blocks.normalStrength=0.2',
+      '--set',
+      'world.village.dressing=high',
     ],
-    { ASHFOX_BLOCKS_TILE_PX: '64' },
+    { ASHFOX_BLOCKS_TILE_PX: '128' },
   );
   assert.equal(buildOk.status, 0, buildOk.stdout + buildOk.stderr);
   assert.equal(JSON.parse(buildOk.stdout).ok, true);
@@ -425,6 +478,7 @@ sprite noisy_tile {
 
 const main = async (): Promise<void> => {
   try {
+    verifyDocumentedSettings();
     await verifySinglePass(verifyIntegration());
     console.log('CLI settings integration tests ok');
   } finally {
