@@ -34,6 +34,7 @@ const createStudioController = (host, initialOptions = {}) => {
   let onStateCb = typeof initialOptions.onState === 'function' ? initialOptions.onState : null;
   let loading = false;
   let ready = false;
+  let pendingCameraMode = null;
   let errorMsg = null;
   let contextLost = false;
   let disposed = false;
@@ -117,21 +118,30 @@ const createStudioController = (host, initialOptions = {}) => {
   studioControls = createStudioControls(host, host, reducedQuery, () => emitState());
   section = createSectionCut(renderer);
 
-  const getState = () => ({
-    src: currentSrc,
-    domain: currentDomain,
-    loading,
-    ready,
-    error: errorMsg,
-    contextLost,
-    fullscreen: document.fullscreenElement === host,
-    renderedFrames,
-    sectionCut: section.getCurrent(),
-    ...motion.getState(),
-    ...stage.getState(),
-    ...studioControls.getState(),
-    ...lod.getState(),
-  });
+  const getState = () => {
+    const controlsState = studioControls.getState();
+    return {
+      src: currentSrc,
+      domain: currentDomain,
+      loading,
+      ready,
+      error: errorMsg,
+      contextLost,
+      fullscreen: document.fullscreenElement === host,
+      renderedFrames,
+      sectionCut: section.getCurrent(),
+      ...motion.getState(),
+      ...stage.getState(),
+      ...controlsState,
+      ...(ready
+        ? {}
+        : {
+            cameraMode: pendingCameraMode || controlsState.cameraMode,
+            pointerLocked: false,
+          }),
+      ...lod.getState(),
+    };
+  };
 
   const emitState = () => {
     if (disposed || !onStateCb) return;
@@ -171,6 +181,8 @@ const createStudioController = (host, initialOptions = {}) => {
 
     currentSrc = src;
     currentDomain = domain;
+    pendingCameraMode = opts.cameraMode || (domain === 'world' ? 'fly' : 'orbit');
+    clearCurrentModel();
     vp.setPixelRatio(
       Math.min(
         window.devicePixelRatio || 1,
@@ -232,13 +244,19 @@ const createStudioController = (host, initialOptions = {}) => {
         worldLife = createWorldLifeController(currentModel, worldState.life);
       }
       lod.attachModel(currentModel, bounds);
-      motion.attach(currentModel, gltf.animations, opts.previewClip ?? initialOptions.previewClip);
+      motion.attach(
+        currentModel,
+        gltf.animations,
+        opts.previewClip ?? initialOptions.previewClip,
+        opts.playing,
+      );
 
       if (fallback) fallback.hidden = true;
       host.dataset.ready = 'true';
       if (status) status.textContent = siteCopy.dragModel || '';
       loading = false;
       ready = true;
+      pendingCameraMode = null;
       emitState();
       vp.renderNow(0);
       return getState();

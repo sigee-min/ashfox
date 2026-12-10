@@ -25,82 +25,56 @@ export const bindMenuDismiss = (menu) => {
   );
 };
 
-export const bindHudEvents = (els, stage3d, hud, syncHud) => {
-  const controller = () => stage3d.state.controller;
+export const bindHudEvents = (els, stage3d, hud) => {
   els.wireframeBtn?.addEventListener('click', () => {
-    hud.wireframe = !hud.wireframe;
-    controller()?.setWireframe?.(hud.wireframe);
-    syncHud();
+    stage3d.setWireframe(!hud.wireframe);
   });
   els.gridBtn?.addEventListener('click', () => {
-    hud.grid = !hud.grid;
-    controller()?.setGrid?.(hud.grid);
-    syncHud();
+    stage3d.setGrid(!hud.grid);
   });
   els.rotateBtn?.addEventListener('click', () => {
-    hud.autoRotate = !hud.autoRotate;
-    controller()?.setAutoRotate?.(hud.autoRotate);
-    syncHud();
+    stage3d.setAutoRotate(!hud.autoRotate);
   });
   for (const btn of els.backdropBtns) {
     btn.addEventListener('click', () => {
-      hud.backdrop = btn.dataset.hudBackdrop;
-      controller()?.setBackdrop?.(hud.backdrop);
-      syncHud();
+      stage3d.setBackdrop(btn.dataset.hudBackdrop);
     });
   }
   for (const btn of els.camModeBtns) {
     btn.addEventListener('click', () => {
-      hud.cameraMode = btn.dataset.hudCamMode === 'fly' ? 'fly' : 'orbit';
-      controller()?.setCameraMode?.(hud.cameraMode);
-      syncHud(controller()?.getState?.() || {});
+      stage3d.setCameraMode(btn.dataset.hudCamMode);
       btn.blur();
     });
   }
   for (const btn of els.camBtns) {
     btn.addEventListener('click', () => {
-      controller()?.setCameraPreset?.(btn.dataset.hudCam);
-      syncHud(controller()?.getState?.() || {});
+      stage3d.setCameraPreset(btn.dataset.hudCam);
     });
   }
   for (const btn of els.lodBtns) {
     btn.addEventListener('click', () => {
-      hud.activeLod = btn.dataset.hudLod;
-      controller()?.setLod?.(hud.activeLod);
-      syncHud(controller()?.getState?.() || {});
+      stage3d.setLod(btn.dataset.hudLod);
     });
   }
   els.fullscreenBtn?.addEventListener('click', () => {
-    if (typeof controller()?.toggleFullscreen === 'function') {
-      controller().toggleFullscreen();
-      return;
-    }
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    else void els.stage3d?.requestFullscreen?.().catch(() => {});
+    stage3d.toggleFullscreen();
   });
 };
 
-export const bindMotionEvents = (els, stage3d, hud, syncHud) => {
-  const controller = () => stage3d.state.controller;
+export const bindMotionEvents = (els, stage3d, hud) => {
   els.motionPlayBtn?.addEventListener('click', () => {
-    hud.playing = !hud.playing;
-    controller()?.setPlaying?.(hud.playing);
-    syncHud();
+    stage3d.setPlaying(!hud.playing);
   });
   for (const btn of els.speedBtns) {
     btn.addEventListener('click', () => {
-      hud.speed = Number(btn.dataset.motionSpeed);
-      controller()?.setSpeed?.(hud.speed);
-      syncHud();
+      stage3d.setSpeed(Number(btn.dataset.motionSpeed));
     });
   }
   els.scrubInput?.addEventListener('input', (e) => {
-    controller()?.seek?.(Number(e.target.value) / 1000);
+    stage3d.seek(Number(e.target.value) / 1000);
   });
   els.vfxReplayBtn?.addEventListener('click', () => {
-    hud.playing = true;
-    controller()?.replay?.();
-    syncHud();
+    stage3d.replay();
   });
 };
 
@@ -120,7 +94,7 @@ export const handleStageShortcut = (e, { activeEntry, els, hud, stage3d, stageAu
     }
     if (key === 'w') els.wireframeBtn?.click();
     else if (key === 'g') els.gridBtn?.click();
-    else if (key === 'r') stage3d.state.controller?.setCameraPreset?.('reset');
+    else if (key === 'r') stage3d.setCameraPreset('reset');
     else if (key === 'f') els.fullscreenBtn?.click();
     else if (e.key === ' ') {
       e.preventDefault();

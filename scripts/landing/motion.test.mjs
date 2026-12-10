@@ -408,6 +408,22 @@ const runLiveLandingCase = async (tempDir, landingSource, glbByUrl, initialReduc
   }
 };
 
+const testAttachExplicitPlayingState = (THREE, createMotionController, modelClips) => {
+  const normal = createMotionController(makeReducedQuery(false));
+  normal.attach(makeRigRoot(THREE), modelClips, 'mounted_gallop', false);
+  assert.equal(normal.getState().activeClip, 'mounted_gallop');
+  assert.equal(normal.getState().playing, false);
+  normal.update(0.2);
+  assert.equal(normal.getState().time, 0);
+
+  const reduced = createMotionController(makeReducedQuery(true));
+  reduced.attach(makeRigRoot(THREE), modelClips, 'mounted_gallop', true);
+  assert.equal(reduced.getState().activeClip, 'mounted_gallop');
+  assert.equal(reduced.getState().playing, true);
+  reduced.update(0.2);
+  assert.ok(reduced.getState().time > 0);
+};
+
 const tempDir = await mkdtemp(path.join(tmpdir(), 'ashfox-motion-reduced-'));
 try {
   const { THREE, createMotionController } = await bundleMotion(tempDir);
@@ -420,6 +436,7 @@ try {
   testUnitToggleAndUserOverride(THREE, createMotionController, modelClips, vfxClips);
   testAutomaticReplayAfterExplicit(THREE, createMotionController, vfxClips);
   testCompletedOneShotPreferenceToggle(THREE, createMotionController, vfxClips);
+  testAttachExplicitPlayingState(THREE, createMotionController, modelClips);
 
   const landingSource = await readFile(path.join(repoRoot, 'apps/site/src/landing.js'), 'utf8');
   const glbByUrl = new Map([
