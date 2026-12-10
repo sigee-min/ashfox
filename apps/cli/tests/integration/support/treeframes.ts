@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import fs from 'node:fs';
 import path from 'node:path';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 
@@ -87,29 +86,3 @@ export const frameStats = (bytes: Buffer): FrameStats => {
 };
 
 export const foliage = (s: FrameStats): number => s.counts.green + s.counts.teal;
-
-/**
- * Writes a small capture world `<name>.ashfox` under `cwd/assets/worlds`, beside copies of the
- * showcase catalog species it imports, so a capture unit compiles a 128u fixture instead of a
- * whole showcase open world (#539: the aethelgard render outlived the CI render timeout).
- */
-export const writeTreeWorld = (
-  cwd: string,
-  name: string,
-  species: readonly string[],
-  body: string,
-): string => {
-  const trees = path.join(cwd, 'assets/structures/trees');
-  fs.mkdirSync(trees, { recursive: true });
-  for (const id of species) {
-    fs.copyFileSync(
-      showcasePath(`structures/trees/${id}.ashfox`),
-      path.join(trees, `${id}.ashfox`),
-    );
-  }
-  const imports = species.map((id) => `  import "../structures/trees/${id}.ashfox" as ${id};`);
-  const world = path.join(cwd, `assets/worlds/${name}.ashfox`);
-  fs.mkdirSync(path.dirname(world), { recursive: true });
-  fs.writeFileSync(world, `ashfox 1\nworld ${name} {\n${imports.join('\n')}\n${body}}\n`);
-  return world;
-};

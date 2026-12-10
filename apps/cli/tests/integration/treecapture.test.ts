@@ -8,14 +8,13 @@ import {
   frameStats,
   renderPng,
   showcasePath,
-  writeTreeWorld,
   type FrameStats,
 } from './support/treeframes';
 
 /*
  * #345 WebGL capture gates for catalog trees: standalone species renders keep their foliage and
- * species-true silhouettes, and an `alpine_slope_trees` view of a 128u tundra fixture shows the
- * frostspire conifers grounded up a slope. Every frame goes through the real CLI render path.
+ * species-true silhouettes, and the frostspire `alpine_slope_trees` showcase preview shows conifers
+ * grounded up a steep slope. Every frame goes through the real CLI render path.
  */
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-tree-capture-'));
@@ -49,19 +48,13 @@ const testStandaloneSpecies = async (): Promise<void> => {
   );
 };
 
-const SLOPE_SPECIES = ['norway_spruce', 'scots_pine', 'alpine_snag'] as const;
-const SLOPE_BODY = `  outputs = [glb];
-  preview alpine_slope_trees { camera = perspective; stage = noon; position = (-56, 14, 0); target = (20, 30, 0); fov = 60; width = 960; height = 600; }
-  terrain { size = 128u; chunk_size = 64u; seed = 77; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
-  region slope { landform = basin; at = (-40, 0); radius = 110; elevation = 36; climate = tundra; blend = 0; ruggedness = 0.3; }
-  scatter alpine_spruces { asset = norway_spruce; biome = any; density = 0.35; min_spacing = 6; avoid = [cliffs]; }
-  scatter alpine_pines { asset = wild_tree; biome = any; density = 0.2; min_spacing = 7; avoid = [cliffs]; }
-`;
-
-/** A steep tundra slope: conifer stands stay grounded up the ridge under the sky line. */
+/** frostspire_basin `alpine_slope_trees`: catalog conifers grounded up a steep slope. */
 const testAlpineSlope = async (): Promise<void> => {
-  const world = writeTreeWorld(temp, 'alpine_slope_probe', SLOPE_SPECIES, SLOPE_BODY);
-  const png = await renderPng(temp, [world, '--view', 'alpine_slope_trees']);
+  const png = await renderPng(temp, [
+    showcasePath('worlds/frostspire_basin.ashfox'),
+    '--view',
+    'alpine_slope_trees',
+  ]);
   const slope = frameStats(png);
   assert.ok(slope.counts.teal > 40_000, 'alpine_slope_trees shows grounded conifer stands');
   assert.ok(slope.counts.sky > 1000, 'alpine_slope_trees keeps the ridge sky line');
