@@ -72,9 +72,12 @@ export {
 export {
   buildHooksBoneContext,
   collectUsedHookAliases,
+  collectWorkspaceHookSchemas,
   compileHooksForWorkspaceFile,
   emptyHooksDocument,
   hasHooksContent,
+  summarizeHookSchemas,
   type CompiledWorkspaceHooksResult,
+  type HookSchemaSummary,
   type WorkspaceHookFile,
 } from './resolve';

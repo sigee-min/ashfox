@@ -52,6 +52,7 @@ export interface WorkspaceExecutionPlan {
   readonly sourceHash: string;
   readonly buildKey: string;
   readonly entries: readonly PlannedEntry[];
+  readonly fileHashByPath: ReadonlyMap<string, string>;
 }
 
 const EXPORT_FORMATS_BY_KIND: Readonly<Record<AssetEntryKind, readonly string[]>> = {
@@ -406,6 +407,14 @@ const resolveBuildIdentityCached = (
   return identity;
 };
 
+const workspaceEntryDeclarations = (config: DirectoryWorkspace) =>
+  config.packages.flatMap((p) =>
+    p.manifest.entries.map((e) => ({
+      entry: { packageName: p.name, entryName: e.name },
+      path: joinPackagePath(p.root, e.path),
+    })),
+  );
+
 export const planWorkspaceExecution = (
   snapshot: Snapshot,
   cache: DiskCacheContext,
@@ -416,12 +425,7 @@ export const planWorkspaceExecution = (
   const fileHashByPath = new Map(files.map((f) => [f.path, digest(f.source)]));
   const filesDigest = computeFilesDigest(files, fileHashByPath);
   assertModularityCached(files, fileHashByPath, filesDigest, cache);
-  const rawEntries = config.packages.flatMap((p) =>
-    p.manifest.entries.map((e) => ({
-      entry: { packageName: p.name, entryName: e.name },
-      path: joinPackagePath(p.root, e.path),
-    })),
-  );
+  const rawEntries = workspaceEntryDeclarations(config);
   if (!rawEntries.length) {
     throw new BuildFailure('source.entry', 'Workspace must declare an entry', 1, [
       { severity: 'error', code: 'source.entry', message: 'Workspace must declare an entry' },
@@ -460,5 +464,13 @@ export const planWorkspaceExecution = (
     filesDigest,
     cache,
   );
-  return { ok: true, config, files, sourceHash, buildKey, entries: resolved.planned };
+  return {
+    ok: true,
+    config,
+    files,
+    sourceHash,
+    buildKey,
+    entries: resolved.planned,
+    fileHashByPath,
+  };
 };

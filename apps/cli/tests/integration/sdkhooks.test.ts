@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { mock } from 'node:test';
+import { BuildFailure, compileNodeBundle, readSnapshot } from '@ashfox/asset-build';
+import { summarizeHookSchemas } from '@ashfox/engine-core';
+import * as hookParser from '../../../../packages/engine-core/src/hooks/parse';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
@@ -21,6 +25,7 @@ interface CliFailureJson {
     readonly code: string;
     readonly file?: string;
     readonly message: string;
+    readonly location?: { readonly file: string; readonly line: number; readonly column: number };
   }[];
 }
 
@@ -179,6 +184,9 @@ const assertConflictRejected = (
     assert.match(diag.message, /shared\.Rule/);
     assert.match(diag.message, /assets\/module\/alpha\/rules\.ashfox/);
     assert.match(diag.message, /assets\/module\/beta\/rules\.ashfox/);
+    assert.equal(diag.location?.file, diag.file);
+    assert.equal(diag.location?.line, 3);
+    assert.equal(diag.location?.column, 10);
   }
   const files = parsed.diagnostics.map((d) => d.file);
   assert.deepEqual(files, ['assets/module/alpha/rules.ashfox', 'assets/module/beta/rules.ashfox']);
@@ -226,14 +234,15 @@ const assertValidSdkContracts = (temp: string): void => {
   }
 };
 
-const assertIdenticalSchemasAccepted = (temp: string): void => {
+const assertIdenticalSchemasAccepted = (temp: string): string => {
   const wsDir = path.join(temp, 'identical_shared_schema');
-  const sharedRule =
-    'ashfox 1\nmodule shared {\n  export schema Rule : meta {\n    field tier : string;\n  }\n}\n';
+  const sharedRule = (fields: readonly string[]) =>
+    `ashfox 1\nmodule shared {\n  export schema Rule : meta {\n    ${fields.join('\n    ')}\n  }\n}\n`;
+  const fields = ['field tier : string;', 'field level? : int(1..8) = 3;'];
   writeFiles(wsDir, {
     '.ashfoxworkspace': makeWorkspaceConfig(false),
-    'assets/module/alpha/rules.ashfox': sharedRule,
-    'assets/module/beta/rules.ashfox': sharedRule,
+    'assets/module/alpha/rules.ashfox': sharedRule(fields),
+    'assets/module/beta/rules.ashfox': sharedRule([...fields].reverse()),
     'assets/models/lantern_a.ashfox': modelEntrySource(
       'lantern_a',
       'shared_modules/alpha/rules',
@@ -260,11 +269,106 @@ const assertIdenticalSchemasAccepted = (temp: string): void => {
     const text = fs.readFileSync(path.join(sdkDir, file), 'utf8');
     assert.match(text, /shared\.Rule/);
     assert.match(text, /tier/);
+    assert.match(text, /level/);
+    assert.equal(text.match(/(?:interface|class) SharedRule\b/g)?.length, 1, file);
+  }
+  return wsDir;
+};
+
+const assertInvalidSchemaSummary = (): void => {
+  const file = 'assets/module/rules.ashfox';
+  for (const [field, expectedCode] of [
+    ['field tier : nonexistent;', 'hooks.syntax'],
+    ['field tier : int(8..1);', 'hooks.invalid-schema-range'],
+  ] as const) {
+    const result = summarizeHookSchemas({
+      path: file,
+      source: `ashfox 1\nmodule shared {\n  export schema Rule : meta {\n    ${field}\n  }\n}\n`,
+    });
+    assert.equal(result.ok, false);
+    if (result.ok) assert.fail('invalid declarations must not produce a cacheable summary');
+    assert.ok(
+      result.diagnostics.some(
+        (diag) => diag.code === expectedCode && diag.file === file && diag.span.start.line === 4,
+      ),
+    );
   }
 };
 
-const main = (): void => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-hooks-'));
+const assertWarmSchemaCache = async (temp: string, wsDir: string): Promise<void> => {
+  const cfg = path.join(wsDir, '.ashfoxworkspace');
+  const snapshot = readSnapshot(cfg);
+  const options = {
+    cacheDir: path.join(temp, 'hook-summary-cache'),
+    sdk: ['three', 'unity', 'godot'] as const,
+  };
+  const mutable = hookParser as { parseHooksSource: typeof hookParser.parseHooksSource };
+  const originalParse = mutable.parseHooksSource;
+  const parse = mock.fn(originalParse);
+  mutable.parseHooksSource = parse;
+  try {
+    const cold = await compileNodeBundle(snapshot, 'sdk-hook-cache', undefined, options);
+    const coldCalls = parse.mock.callCount();
+    assert.ok(coldCalls > 0, 'cold build must parse hooks');
+    assert.ok(cold.sdk?.length, 'cold build must emit SDKs');
+    parse.mock.resetCalls();
+    const reversed = { ...snapshot, files: [...snapshot.files].reverse() };
+    const warm = await compileNodeBundle(reversed, 'sdk-hook-cache', undefined, options);
+    assert.deepEqual(warm.sdk, cold.sdk, 'warm SDK bytes must match cold output for every target');
+    assert.equal(parse.mock.callCount(), 0, 'warm build must not parse unchanged hook sources');
+
+    const beta = 'assets/module/beta/rules.ashfox';
+    const alpha = 'assets/module/alpha/rules.ashfox';
+    const betaPath = path.join(wsDir, beta);
+    const original = fs.readFileSync(betaPath, 'utf8');
+    fs.writeFileSync(
+      betaPath,
+      original
+        .replace('module shared {\n', 'module shared {\n\n')
+        .replace('int(1..8) = 3', 'int(1..8) = 4'),
+    );
+    const edited = readSnapshot(cfg);
+    parse.mock.resetCalls();
+    await assert.rejects(
+      () => compileNodeBundle(edited, 'sdk-hook-cache', undefined, options),
+      (error: unknown) => {
+        assert.ok(error instanceof BuildFailure);
+        assert.equal(error.code, 'hooks.schema.conflict');
+        assert.deepEqual(
+          error.diagnostics?.map((d) => ({
+            file: d.location?.file,
+            line: d.location?.line,
+            column: d.location?.column,
+          })),
+          [
+            { file: alpha, line: 3, column: 10 },
+            { file: beta, line: 4, column: 10 },
+          ],
+        );
+        return true;
+      },
+    );
+    assert.deepEqual(
+      parse.mock.calls.map((call) => call.arguments[1]),
+      [beta],
+      'only the edited source must be parsed to detect a conflict',
+    );
+    fs.writeFileSync(betaPath, original);
+    parse.mock.resetCalls();
+    const repaired = await compileNodeBundle(snapshot, 'sdk-hook-cache', undefined, options);
+    assert.deepEqual(repaired.sdk, cold.sdk);
+    assert.equal(
+      parse.mock.callCount(),
+      0,
+      'a failed edit must not replace valid cached summaries',
+    );
+  } finally {
+    mutable.parseHooksSource = originalParse;
+  }
+};
+
+const main = async (): Promise<void> => {
+  const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-hooks-')));
   try {
     // 1. Conflicting schema IDs in normal source order fail closed with both paths reported.
     assertConflictRejected(
@@ -291,11 +395,13 @@ const main = (): void => {
     // 3. Valid distinct workspace schemas emit cleanly across TS, Unity, and Godot SDKs.
     assertValidSdkContracts(temp);
     // 4. Identical schema definitions across modules remain accepted and emit cleanly.
-    assertIdenticalSchemasAccepted(temp);
+    const identical = assertIdenticalSchemasAccepted(temp);
+    assertInvalidSchemaSummary();
+    await assertWarmSchemaCache(temp, identical);
     console.log('ashfox workspace hook schema SDK integration tests ok');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
 };
 
-main();
+void main();

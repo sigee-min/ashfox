@@ -1,7 +1,18 @@
-import { resolveSettings, type SdkTarget, type WorkspaceCueModelTarget } from '@ashfox/engine-core';
+import {
+  collectWorkspaceHookSchemas,
+  hookSourceFailure,
+  resolveSettings,
+  summarizeHookSchemas,
+  type HookSchemaDecl,
+  type HookSchemaSummary,
+  type SdkTarget,
+  type WorkspaceCueModelTarget,
+} from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { generateBundleRuntimeSdk, normalizeSdkTargets } from '../bundle/sdk';
 import type { CompiledBundle, FailureDiagnostic, Snapshot } from '../bundle/contract';
+import { failureFromDiagnostics } from '../bundle/failure';
+import { digest, json } from '../shared/digest';
 import {
   assertNoLoopPackBindings,
   finalizeNodeBundle,
@@ -178,23 +189,51 @@ const partitionBuildEntries = (
   return { resolved, uncachedSounds, uncachedOther };
 };
 
+/** Cache only successful source-owned summaries, sharing them across all entry closures. */
+const resolveWorkspaceHookSchemas = (
+  plan: WorkspaceExecutionPlan,
+  cache: DiskCacheContext,
+): readonly HookSchemaDecl[] => {
+  type SchemaIndex = Record<string, readonly HookSchemaSummary[]>;
+  const indexKey = `hook-schema-${cache.fingerprint}`;
+  const cached = readCacheJson<SchemaIndex>(cache, indexKey) ?? {};
+  const next: SchemaIndex = {};
+  const summaries: HookSchemaSummary[] = [];
+  let dirty = false;
+  for (const file of [...plan.files].sort((a, b) => compareText(a.path, b.path))) {
+    const key = digest(json([file.path, plan.fileHashByPath.get(file.path)]));
+    let schemas = Object.hasOwn(cached, key) ? cached[key] : undefined;
+    if (!schemas) {
+      const result = summarizeHookSchemas(file);
+      if (!result.ok) throw failureFromDiagnostics(result.diagnostics.map(hookSourceFailure));
+      schemas = result.schemas;
+      dirty = true;
+    }
+    next[key] = schemas;
+    summaries.push(...schemas);
+  }
+  const merged = collectWorkspaceHookSchemas(summaries);
+  if (!merged.ok) throw failureFromDiagnostics(merged.diagnostics.map(hookSourceFailure));
+  if (dirty || Object.keys(cached).length !== Object.keys(next).length) {
+    writeCacheJson(cache, indexKey, next);
+  }
+  return merged.schemas;
+};
+
 const attachNodeBundleExtras = (
-  snapshot: Snapshot,
+  plan: WorkspaceExecutionPlan,
   bundle: CompiledBundle,
-  options?: NodeBuildOptions,
+  effectiveSdk: readonly SdkTarget[],
+  hookSchemas: readonly HookSchemaDecl[],
 ): CompiledBundle => {
-  const effectiveSdk = normalizeSdkTargets([
-    ...(snapshot.config.sdk ?? []),
-    ...(options?.sdk ?? []),
-  ]);
   const sdk =
     effectiveSdk.length > 0
       ? generateBundleRuntimeSdk(
-          snapshot.config.name,
+          plan.config.name,
           bundle.catalog,
           bundle.artifacts,
           effectiveSdk,
-          snapshot.files,
+          hookSchemas,
         )
       : undefined;
   return {
@@ -249,7 +288,12 @@ export const compileNodeBundle = async (
 ): Promise<CompiledBundle> => {
   const effectiveOptions = resolveBuildOptions(snapshot, options);
   const cache = createDiskCache(snapshot.root, toolchain, effectiveOptions);
+  const effectiveSdk = normalizeSdkTargets([
+    ...(snapshot.config.sdk ?? []),
+    ...(options?.sdk ?? []),
+  ]);
   const plan = planWorkspaceExecution(snapshot, cache);
+  const hookSchemas = effectiveSdk.length > 0 ? resolveWorkspaceHookSchemas(plan, cache) : [];
   const resolved = await resolvePlannedEntryBuilds(
     plan,
     toTargetSpecs(plan),
@@ -269,7 +313,7 @@ export const compileNodeBundle = async (
     cache,
     signal,
   );
-  const finalized = attachNodeBundleExtras(snapshot, bundle, options);
+  const finalized = attachNodeBundleExtras(plan, bundle, effectiveSdk, hookSchemas);
   pruneDiskCache(cache);
   const allWarnings = [...warnings, ...collectExportWarnings(plan.entries, resolved)];
   return allWarnings.length > 0 ? { ...finalized, warnings: allWarnings } : finalized;
