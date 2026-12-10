@@ -8,6 +8,7 @@ export { publishBundle, withOutputLocks } from './node/publish';
 export type { Snapshot, CompiledBundle, FailureDiagnostic } from './bundle/contract';
 
 export { checkNodeSnapshot, compileNodeBundle } from './node/compile';
+export { DISK_CACHE_TOUCH_LOG_ENV, diskCacheBudgetBytes } from './node/diskCache';
 export { compileGamePack } from './packs/game/compile';
 export { readGameAssetManifest } from './packs/game/read';
 export { packGameSpriteAtlas } from './packs/game/spriteAtlas';

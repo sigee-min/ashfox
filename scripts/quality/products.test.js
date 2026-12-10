@@ -175,6 +175,7 @@ const main = async () => {
   assert.deepEqual([...selectGlbShard(shardPaths, null)].sort(), unique);
   assert.equal(selectGlbShard(shardPaths, { index: 2, total: 2 }).size, 2);
   console.log('ashfox product oracle tests ok');
+  require('./oracleCacheSeed.test');
 };
 
 main().catch((error) => {

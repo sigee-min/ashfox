@@ -11,6 +11,7 @@ const { register } = require('../tests/tsRegister');
 const { parseShardSpec } = require('../tests/discovery');
 const { compareText, sha256 } = require('../shared');
 const { determinismSubsetSnapshot } = require('./productSubset');
+const { finishSeed, listCacheEntries, startTouchLog } = require('./oracleCacheSeed');
 const {
   KNOWN_ISSUES,
   formatGateReport,
@@ -22,6 +23,7 @@ const {
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TOOLCHAIN = 'ashfox-product-oracle:2';
+const SHOWCASE_CACHE_DIR = path.join(ROOT, 'showcase', '.ashfox-cache');
 const DOMAINS = Object.freeze([
   'models',
   'sprites',
@@ -363,7 +365,7 @@ const runGlbGate = async (artifacts, shard) => {
 /** Showcase disk cache file names; pass 1 logs what it reused against what it rebuilt. */
 const diskCacheFiles = () => {
   try {
-    return new Set(fs.readdirSync(path.join(ROOT, 'showcase', '.ashfox-cache')));
+    return new Set(fs.readdirSync(SHOWCASE_CACHE_DIR));
   } catch {
     return new Set();
   }
@@ -394,6 +396,18 @@ const timed = async (label, work) => {
     `ashfox product oracle: ${label} took ${((Date.now() - started) / 1000).toFixed(1)} s`,
   );
   return result;
+};
+
+/** Validates the touched-entry seed; main push (`ASHFOX_ORACLE_SEED_CACHE=1`) trims to it. */
+const finishOracleSeed = (build, logDir, restored) => {
+  delete process.env[build.DISK_CACHE_TOUCH_LOG_ENV];
+  return finishSeed({
+    cacheDir: SHOWCASE_CACHE_DIR,
+    logDir,
+    restored,
+    budgetBytes: build.diskCacheBudgetBytes(),
+    trim: process.env.ASHFOX_ORACLE_SEED_CACHE === '1',
+  });
 };
 
 const runDeterminism = (pass1, pass2, fullDeterminism) => {
@@ -431,10 +445,16 @@ const main = async () => {
   // The passes run one after the other: each owns the runner's full compile pool, and pass 2
   // starts only after pass 1 and the glTF gate succeed, so a failure leaves no pass in flight.
   const cachedBefore = diskCacheFiles();
+  const restored = listCacheEntries(SHOWCASE_CACHE_DIR);
+  const logDir = forceNoCache ? null : startTouchLog(build.DISK_CACHE_TOUCH_LOG_ENV);
   const pass1 = await timed('pass 1', () =>
     collectAllDomains(build, engine, { noCache: forceNoCache }),
   );
   logDiskCacheReuse(cachedBefore, diskCacheFiles());
+  if (logDir && !finishOracleSeed(build, logDir, restored)) {
+    process.exitCode = 1;
+    return;
+  }
   if (
     options.glb &&
     !(await timed('glTF validator gate', () => runGlbGate(pass1.artifacts, options.glbShard)))

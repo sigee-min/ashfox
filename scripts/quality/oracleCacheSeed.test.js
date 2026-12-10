@@ -1,0 +1,175 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { register } = require('../tests/tsRegister');
+const {
+  classifySeed,
+  finishSeed,
+  listCacheEntries,
+  readTouchedEntries,
+  startTouchLog,
+} = require('./oracleCacheSeed');
+
+register();
+const diskCache = require('../../packages/asset-build/src/node/diskCache');
+
+const MIB = 1024 * 1024;
+const quiet = { log: () => {}, error: () => {} };
+const captured = () => {
+  const lines = { log: [], error: [] };
+  return { lines, log: (line) => lines.log.push(line), error: (line) => lines.error.push(line) };
+};
+const setMtime = (file, msAgo) => {
+  const when = new Date(Date.now() - msAgo);
+  fs.utimesSync(file, when, when);
+};
+const withEnv = (name, value, work) => {
+  const previous = process.env[name];
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
+  try {
+    return work();
+  } finally {
+    if (previous === undefined) delete process.env[name];
+    else process.env[name] = previous;
+  }
+};
+
+const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-seed-test-')));
+try {
+  const cache = diskCache.createDiskCache(scratch, 'seed-test');
+  const dir = cache.directory;
+  const env = diskCache.DISK_CACHE_TOUCH_LOG_ENV;
+
+  // Restored archive: a warm hit, an entry rewritten this run, and two stale entries.
+  diskCache.writeCacheJson(cache, 'hit', { v: 1 });
+  diskCache.writeCacheJson(cache, 'rewrite', { v: 1 });
+  diskCache.writeCacheJson(cache, 'stale-old', { v: 1 });
+  diskCache.writeCacheBinary(cache, 'stale-new', { ok: true }, [new Uint8Array(64)]);
+  // Warm mtime throttling: the hit was used seconds ago, so reading it leaves its mtime alone,
+  // while one stale entry is newer than every touched entry. Mtimes cannot pick the seed.
+  setMtime(path.join(dir, 'hit.json'), 10_000);
+  setMtime(path.join(dir, 'stale-old.json'), 3_600_000);
+  const restored = listCacheEntries(dir);
+  assert.deepEqual([...restored.keys()].sort(), [
+    'hit.json',
+    'rewrite.json',
+    'stale-new.bin',
+    'stale-old.json',
+  ]);
+
+  const logDir = startTouchLog(env);
+  assert.deepEqual(diskCache.readCacheJson(cache, 'hit'), { v: 1 });
+  assert.equal(diskCache.readCacheJson(cache, 'absent'), null);
+  diskCache.writeCacheJson(cache, 'rewrite', { v: 2 });
+  diskCache.writeCacheBinary(cache, 'fresh', { ok: true }, [new Uint8Array(32)]);
+  delete process.env[env];
+  assert.ok(fs.statSync(path.join(dir, 'hit.json')).mtimeMs < Date.now() - 5_000);
+
+  // A concurrent worker thread logs to its own file; entries of other caches are ignored.
+  fs.writeFileSync(
+    path.join(logDir, 'touch-1-7.log'),
+    `${path.join(dir, 'hit.json')}\n${path.join(scratch, 'other', 'x.json')}\n`,
+  );
+  assert.deepEqual([...readTouchedEntries(logDir, dir)].sort(), [
+    'fresh.bin',
+    'hit.json',
+    'rewrite.json',
+  ]);
+
+  // Main push trims to exactly the touched entries, whatever their mtimes.
+  const out = captured();
+  assert.equal(
+    finishSeed({ cacheDir: dir, logDir, restored, budgetBytes: 768 * MIB, trim: true, log: out }),
+    true,
+  );
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['fresh.bin', 'hit.json', 'rewrite.json']);
+  assert.match(out.lines.log[0], /cache seed 3 entries .*restore within-budget 4 entries/u);
+  assert.match(out.lines.log[0], /2 hits, 1 written, 0 evicted; 2 stale .*exact warm no$/u);
+  assert.equal(fs.existsSync(logDir), false);
+
+  // Exact-seed validation: restoring the seed and rebuilding the same inputs touches every entry,
+  // writes nothing and, with the seed inside the budget, prune evicts nothing.
+  const seed = listCacheEntries(dir);
+  const seedBytes = [...seed.values()].reduce((sum, size) => sum + size, 0);
+  const warmLog = startTouchLog(env);
+  for (const key of ['hit', 'rewrite']) assert.ok(diskCache.readCacheJson(cache, key));
+  assert.ok(diskCache.readCacheBinary(cache, 'fresh'));
+  delete process.env[env];
+  withEnv('ASHFOX_CACHE_BUDGET_MB', String(seedBytes / MIB), () => diskCache.pruneDiskCache(cache));
+  const warm = classifySeed({
+    restored: seed,
+    after: listCacheEntries(dir),
+    touched: readTouchedEntries(warmLog, dir),
+    budgetBytes: seedBytes,
+  });
+  assert.deepEqual(
+    [warm.hits, warm.written, warm.evicted, warm.stale.length, warm.exactWarm, warm.problems],
+    [3, 0, 0, 0, true, []],
+  );
+  // One byte under the seed is a budget eviction, never an exact seed; PR runs skip the trim.
+  const tight = captured();
+  assert.equal(
+    finishSeed({
+      cacheDir: dir,
+      logDir: warmLog,
+      restored: seed,
+      budgetBytes: seedBytes - 1,
+      trim: true,
+      log: tight,
+    }),
+    false,
+  );
+  assert.match(tight.lines.error[0], /seed \d+ B exceeds the \d+ B budget/u);
+  assert.equal(fs.readdirSync(dir).length, 3);
+} finally {
+  fs.rmSync(scratch, { recursive: true, force: true });
+}
+
+// A legacy archive larger than the budget is classified apart: evicting its untouched entries
+// is expected, while an evicted touched entry invalidates the seed.
+const legacy = classifySeed({
+  restored: new Map([
+    ['a.json', 6],
+    ['old.bin', 10],
+  ]),
+  after: new Map([['a.json', 6]]),
+  touched: new Set(['a.json', 'b.json']),
+  budgetBytes: 8,
+});
+assert.equal(legacy.restore, 'legacy-oversized');
+assert.equal(legacy.evicted, 1);
+assert.deepEqual(legacy.seed, ['a.json']);
+assert.deepEqual(legacy.problems, ['1 touched entries were evicted (b.json)']);
+const legacyOk = classifySeed({
+  restored: new Map([
+    ['a.json', 6],
+    ['old.bin', 10],
+  ]),
+  after: new Map([
+    ['a.json', 6],
+    ['b.json', 2],
+  ]),
+  touched: new Set(['a.json', 'b.json']),
+  budgetBytes: 8,
+});
+assert.deepEqual(
+  [legacyOk.restore, legacyOk.seedBytes, legacyOk.problems],
+  ['legacy-oversized', 8, []],
+);
+assert.equal(
+  finishSeed({
+    cacheDir: path.join(os.tmpdir(), 'ashfox-seed-missing'),
+    logDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-seed-log-')),
+    restored: new Map(),
+    budgetBytes: 1,
+    trim: false,
+    log: quiet,
+  }),
+  true,
+);
+
+console.log('oracle cache seed: touched-entry trim, exact warm seed and legacy restore ok');

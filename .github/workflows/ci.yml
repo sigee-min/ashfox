@@ -211,7 +211,10 @@ jobs:
             ${{ runner.os }}-node-${{ env.NODE_VERSION }}-oracle-${{ hashFiles('showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'library/**') }}
       - run: node scripts/quality/ciCpuMeter.mjs start
       - name: Test product oracle, check determinism, then validate every GLB
-        # The cache budget has one source, the diskCache default; CI sets no override.
+        # The cache budget has one source, the diskCache default; CI sets no override. Main push
+        # trims the cache to exactly the entries this oracle run read or wrote before saving it.
+        env:
+          ASHFOX_ORACLE_SEED_CACHE: ${{ env.CI_ON_MAIN_PUSH == 'true' && '1' || '' }}
         run: node scripts/quality/products.test.js && node scripts/quality/products.js
       - name: Report CPU utilization
         if: ${{ !cancelled() }}

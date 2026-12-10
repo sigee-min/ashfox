@@ -145,6 +145,24 @@ const cacheFilePath = (cache: DiskCacheContext, key: string, ext: string): strin
   return path.join(cache.directory, `${safeKey}.${ext}`);
 };
 
+/**
+ * Names a directory that records every cache entry this process reads or writes (#516).
+ * Each thread appends absolute entry paths to its own log file, so concurrent worker threads
+ * never interleave lines; workers inherit the variable from the process environment.
+ */
+export const DISK_CACHE_TOUCH_LOG_ENV = 'ASHFOX_CACHE_TOUCH_LOG';
+
+const recordTouch = (target: string): void => {
+  const logDir = process.env[DISK_CACHE_TOUCH_LOG_ENV];
+  if (!logDir) return;
+  try {
+    const log = path.join(logDir, `touch-${process.pid}-${threadId}.log`);
+    fs.appendFileSync(log, `${path.resolve(target)}\n`);
+  } catch {
+    // A missing log only weakens cache seeding; compilation output remains valid.
+  }
+};
+
 const writeFileAtomic = (directory: string, target: string, payload: Buffer | string): void => {
   try {
     fs.mkdirSync(directory, { recursive: true });
@@ -155,6 +173,7 @@ const writeFileAtomic = (directory: string, target: string, payload: Buffer | st
     try {
       fs.writeFileSync(tmp, payload);
       fs.renameSync(tmp, target);
+      recordTouch(target);
     } finally {
       if (fs.existsSync(tmp)) fs.rmSync(tmp, { force: true });
     }
@@ -184,7 +203,7 @@ const readRegularCacheFile = (
   return result.status === 'ok' ? { bytes: result.bytes, mtimeMs: result.mtimeMs } : null;
 };
 
-const cacheBudgetBytes = (): number => {
+export const diskCacheBudgetBytes = (): number => {
   const raw = process.env.ASHFOX_CACHE_BUDGET_MB;
   const configured = raw !== undefined && raw.trim() !== '' ? Number(raw) : Number.NaN;
   const megabytes =
@@ -193,7 +212,7 @@ const cacheBudgetBytes = (): number => {
 };
 
 const cacheReadLimitBytes = (perFileLimit: number): number =>
-  Math.min(perFileLimit, cacheBudgetBytes());
+  Math.min(perFileLimit, diskCacheBudgetBytes());
 
 /** Bounds the cache directory: evicts least recently used entries until it fits its budget. */
 export const pruneDiskCache = (cache: DiskCacheContext): void => {
@@ -209,7 +228,7 @@ export const pruneDiskCache = (cache: DiskCacheContext): void => {
       })
       .sort((a, b) => a.used - b.used || compareText(a.file, b.file));
     let total = entries.reduce((sum, entry) => sum + entry.size, 0);
-    const budget = cacheBudgetBytes();
+    const budget = diskCacheBudgetBytes();
     for (const entry of entries) {
       if (total <= budget) break;
       fs.rmSync(entry.file, { force: true });
@@ -228,6 +247,7 @@ export const readCacheJson = <T>(cache: DiskCacheContext, key: string): T | null
     if (!file) return null;
     const value = JSON.parse(file.bytes.toString('utf8')) as T;
     markUsedIfStale(target, file.mtimeMs);
+    recordTouch(target);
     return value;
   } catch {
     return null;
@@ -299,7 +319,10 @@ export const readCacheBinary = <M>(
     const file = readRegularCacheFile(target, cacheReadLimitBytes(DEFAULT_MAX_CACHE_BINARY_BYTES));
     if (!file) return null;
     const decoded = decodeBinaryEnvelope<M>(file.bytes);
-    if (decoded) markUsedIfStale(target, file.mtimeMs);
+    if (decoded) {
+      markUsedIfStale(target, file.mtimeMs);
+      recordTouch(target);
+    }
     return decoded;
   } catch {
     return null;
