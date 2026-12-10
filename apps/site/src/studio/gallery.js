@@ -58,6 +58,14 @@ const renderPager = (pagerEl, { page, pages, total }, copy) => {
   pagerEl.replaceChildren(range, list);
 };
 
+const activateThumbnail = (card) => {
+  const img = card.querySelector('img[data-thumb-png]');
+  if (!img) return;
+  img.src = img.dataset.thumbPng;
+  delete img.dataset.thumbPng;
+  img.hidden = false;
+};
+
 export const initGallery = (root, { copy, onOpenAsset, onResetFilters, onPage }) => {
   const section = root.querySelector('[data-studio-gallery]');
   const cards = [...root.querySelectorAll('[data-gallery-card]')];
@@ -82,14 +90,13 @@ export const initGallery = (root, { copy, onOpenAsset, onResetFilters, onPage })
     const pageIds = new Set(
       entries.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((entry) => entry.id),
     );
-    for (const card of cards) card.hidden = !pageIds.has(card.dataset.galleryCard);
+    for (const card of cards) {
+      card.hidden = !pageIds.has(card.dataset.galleryCard);
+      if (isActiveMode && !card.hidden) activateThumbnail(card);
+    }
     if (emptyEl) emptyEl.hidden = entries.length > 0;
     renderPager(pagerEl, { page, pages: pageCount(entries.length), total: entries.length }, copy);
-    if (
-      isActiveMode &&
-      section &&
-      new URLSearchParams(window.location.search).get('fastLayout') !== '1'
-    ) {
+    if (isActiveMode && section) {
       window.ashfoxViewer?.observeThumbnails?.(section);
     }
   };

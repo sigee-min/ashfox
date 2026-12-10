@@ -2,6 +2,7 @@ import { escapeHtml } from '@ashfox/internal-contracts';
 import { formatThumbAttrs } from '../../../../scripts/landing/viewer/thumbSpec.js';
 import { defaultLocale, localeRegistry } from '../locales.mjs';
 import { siteMessages } from '../messages.mjs';
+import { PAGE_SIZE } from '../studio/gallery.js';
 import { pageShell } from './shell.mjs';
 
 const DOMAIN_ORDER = ['all', 'model', 'structure', 'world', 'vfx', 'sprite', 'tile', 'sound'];
@@ -50,15 +51,19 @@ const thumbClass = (domain) => {
 
 const THREE_D_DOMAINS = new Set(['model', 'structure', 'vfx', 'world']);
 
-const renderThumbImg = (entry, lang, eager = false) => {
+const renderThumbImg = (entry, lang) => {
   const src = thumbSource(entry);
   const is3d = THREE_D_DOMAINS.has(entry.domain);
   if (!src && !is3d) return `<span class="thumb-fallback">${escapeHtml(entry.domain)}</span>`;
-  const loadingAttr = eager || is3d ? '' : ' loading="lazy"';
   const alt = escapeHtml(entry.name?.[lang] || entry.name?.en || entry.id);
   const threeDAttrs = is3d ? formatThumbAttrs(entry, escapeHtml) : '';
-  const srcAttr = src ? ` src="${escapeHtml(src)}"` : ' data-thumb-pending="true"';
-  return `<img class="${thumbClass(entry.domain)}"${srcAttr} alt="${alt}"${loadingAttr}${threeDAttrs}>`;
+  // Hide unactivated prebuilt images from the viewer's initial client-render observer.
+  const srcAttr = !src
+    ? ' data-thumb-pending="true"'
+    : is3d
+      ? ` data-thumb-png="${escapeHtml(src)}" hidden`
+      : ` src="${escapeHtml(src)}" loading="lazy"`;
+  return `<img class="${thumbClass(entry.domain)}"${srcAttr} alt="${alt}"${threeDAttrs}>`;
 };
 
 const renderDomainTabs = (t, counts) =>
@@ -69,12 +74,12 @@ const renderDomainTabs = (t, counts) =>
 
 const renderGalleryCards = (catalog, t, lang) =>
   catalog
-    .map((entry) => {
+    .map((entry, index) => {
       const title = escapeHtml(entry.name?.[lang] || entry.name?.en || entry.id);
       const specs = escapeHtml(entry.specs?.[lang] || entry.specs?.en || '');
       return `
-      <button type="button" class="asset-card" data-gallery-card="${escapeHtml(entry.id)}" data-domain="${escapeHtml(entry.domain)}" title="${specs}">
-        <span class="asset-card-media">${renderThumbImg(entry, lang, false)}</span>
+      <button type="button" class="asset-card" data-gallery-card="${escapeHtml(entry.id)}" data-domain="${escapeHtml(entry.domain)}" title="${specs}"${index >= PAGE_SIZE ? ' hidden' : ''}>
+        <span class="asset-card-media">${renderThumbImg(entry, lang)}</span>
         <span class="asset-card-body">
           <strong>${title}</strong>
           <span class="asset-card-kicker">${domainLabel(t, entry.domain)}</span>

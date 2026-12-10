@@ -9,7 +9,7 @@ import {
 } from '../src/studio/app/controller.js';
 import { queryStudioElements } from '../src/studio/app/header.js';
 import { bindStudioEvents } from '../src/studio/app/shortcuts.js';
-import { initGallery } from '../src/studio/gallery.js';
+import { initGallery, PAGE_SIZE } from '../src/studio/gallery.js';
 import { initStage } from '../src/studio/stage.js';
 import { buildCatalogIndex, readInitialState } from '../src/studio/state.js';
 
@@ -35,8 +35,30 @@ const element = (dataset = {}) => {
   };
 };
 
+const galleryCard = (entry) => {
+  const card = element({ galleryCard: entry.id });
+  const image = element(
+    entry.thumbHref
+      ? { thumbPng: entry.thumbHref }
+      : { thumbSrc: entry.outputHref, thumbPending: 'true' },
+  );
+  image.hidden = Boolean(entry.thumbHref);
+  const requests = [];
+  Object.defineProperty(image, 'src', {
+    get: () => requests.at(-1),
+    set: (url) => requests.push(url),
+  });
+  return {
+    ...card,
+    image,
+    requests,
+    querySelector: (sel) =>
+      sel === 'img[data-thumb-png]' && image.dataset.thumbPng ? image : null,
+  };
+};
+
 const createRoot = (entries) => {
-  const cards = entries.map((entry) => element({ galleryCard: entry.id }));
+  const cards = entries.map(galleryCard);
   const domains = ['all', 'model', 'sprite'].map((domainTab) => element({ domainTab }));
   const elements = new Map(
     [
@@ -222,14 +244,92 @@ withStudio(catalog, '?asset=fox', ({ ctx, shown, navigate, historyCalls }) => {
   assert.ok(historyCalls.every((method) => method === 'replaceState'));
 });
 
-const paged = Array.from({ length: 13 }, (_, i) => ({ id: `asset-${i}`, domain: 'model' }));
-withStudio(paged, '?asset=asset-12', ({ ctx }) => {
-  assertStage(ctx, 'asset-12', 13, 13);
+const paged = Array.from({ length: PAGE_SIZE * 2 + 1 }, (_, i) => ({
+  id: `asset-${i}`,
+  domain: 'model',
+  thumbHref: `/media/catalog/thumbs/asset-${i}.png`,
+}));
+const assertAttached = (cards, indices) => {
+  for (const [index, card] of cards.entries()) {
+    const expected = indices.includes(index);
+    assert.deepEqual(card.requests, expected ? [paged[index].thumbHref] : [], paged[index].id);
+    assert.equal(card.image.hidden, !expected);
+    assert.equal(card.image.dataset.thumbPng, expected ? undefined : paged[index].thumbHref);
+  }
+};
+const pageOne = paged.slice(0, PAGE_SIZE).map((_, i) => i);
+const pageTwo = pageOne.map((i) => i + PAGE_SIZE);
+const finalIndex = paged.length - 1;
+
+withStudio(paged, '', ({ ctx, cards }) => {
+  assertAttached(cards, pageOne);
+  goToPage(ctx, 2);
+  assertAttached(cards, [...pageOne, ...pageTwo]);
+  goToPage(ctx, 1);
+  assertAttached(cards, [...pageOne, ...pageTwo]); // No duplicate requests on revisit.
+  const search = ctx.els.searchInput;
+  search.value = 'unmatched';
+  search.emit('input');
+  assertAttached(cards, [...pageOne, ...pageTwo]);
+  search.value = `asset-${finalIndex}`;
+  search.emit('input');
+  assertAttached(cards, [...pageOne, ...pageTwo, finalIndex]);
+  assert.deepEqual(
+    cards.filter((card) => !card.hidden),
+    [cards[finalIndex]],
+  );
+});
+
+withStudio(paged, '?page=2', ({ cards, navigate }) => {
+  assertAttached(cards, pageTwo);
+  navigate('?page=99');
+  assertAttached(cards, [...pageTwo, finalIndex]);
+  navigate('?q=asset-0');
+  assertAttached(cards, [...pageTwo, finalIndex, 0]);
+});
+
+withStudio(paged, `?asset=asset-${finalIndex}`, ({ ctx, cards }) => {
+  assertStage(ctx, `asset-${finalIndex}`, paged.length, paged.length);
+  assertAttached(cards, []); // Detail mode does not fetch hidden gallery previews.
   closeDetail(ctx);
   assertGallery(
     ctx,
     paged.map((entry) => entry.id),
-    '?page=2',
+    '?page=3',
   );
-  assert.equal(ctx.state.page, 2, 'closing a valid detail returns to its gallery page');
+  assert.equal(ctx.state.page, 3, 'closing a valid detail returns to its gallery page');
+  assertAttached(cards, [finalIndex]);
 });
+
+// The viewer must re-observe a newly revealed fallback card, not receive a
+// prebuilt image with an unassigned src or run while the detail stage is open.
+{
+  const fallback = { id: 'fallback', domain: 'model', outputHref: '/media/catalog/fallback.glb' };
+  const entries = [...paged.slice(0, PAGE_SIZE), paged[PAGE_SIZE], fallback];
+  const { root, cards } = createRoot(entries);
+  const observed = [];
+  globalThis.window = {
+    ashfoxViewer: {
+      observeThumbnails(section) {
+        assert.equal(section.hidden, false);
+        const visible = cards.filter((card) => !card.hidden);
+        assert.ok(visible.every((card) => !card.image.dataset.thumbPng));
+        observed.push(visible.map((card) => card.dataset.galleryCard));
+      },
+    },
+    location: new URL('https://ashfox.test/assets/?fastLayout=1'),
+  };
+  try {
+    const gallery = initGallery(root, {});
+    gallery.update(entries, 2, false);
+    assert.deepEqual(observed, []);
+    assert.deepEqual(cards[PAGE_SIZE].requests, []);
+    gallery.update(entries, 2, true);
+    assert.deepEqual(observed, [[paged[PAGE_SIZE].id, fallback.id]]);
+    assert.deepEqual(cards[PAGE_SIZE].requests, [paged[PAGE_SIZE].thumbHref]);
+    assert.deepEqual(cards.at(-1).requests, []);
+    assert.equal(cards.at(-1).image.dataset.thumbPending, 'true');
+  } finally {
+    delete globalThis.window;
+  }
+}

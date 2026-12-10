@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localeRegistry } from '../src/locales.mjs';
+import { PAGE_SIZE } from '../src/studio/gallery.js';
 import { renderAssetsPage } from '../src/templates/assets.mjs';
 import { renderLandingPage } from '../src/templates/landing.mjs';
 
@@ -59,6 +60,48 @@ const makeWorldEntry = (id, structures) => ({
   outputHref: `/media/catalog/worlds/${id}/world.json?v=abc123`,
   ...(structures ? { structures } : {}),
 });
+
+// Initial HTML must not let the preload scanner fetch prebuilt 3D PNGs before
+// the client resolves its active page (including page/filter/asset deep links).
+{
+  const prebuilt = Array.from({ length: PAGE_SIZE * 2 + 1 }, (_, index) => ({
+    ...makeWorldEntry(`asset-${index}`),
+    domain: ['model', 'structure', 'vfx', 'world'][index % 4],
+    thumbHref: `/media/catalog/thumbs/asset-${index}.png?v=abc&size=1`,
+  }));
+  const fallback = makeWorldEntry('without-png');
+  const sprite = {
+    ...makeWorldEntry('sprite'),
+    domain: 'sprite',
+    thumbHref: '/media/catalog/sprite.png',
+  };
+  const catalog = [...prebuilt, fallback, sprite];
+  const html = renderAssetsPage({
+    assets: SITE_ASSETS,
+    catalog,
+    config: SITE_CONFIG,
+    locale: localeRegistry.locales[0],
+  });
+  const cards = [
+    ...html.matchAll(/(<button[^>]*data-gallery-card="[^"]+"[^>]*>)[\s\S]*?(<img[^>]*>)/gu),
+  ];
+  assert.equal(cards.length, catalog.length);
+  for (const [index, [, button, img]] of cards.entries()) {
+    assert.equal(/\shidden>/u.test(button), index >= PAGE_SIZE, catalog[index].id);
+    if (index >= prebuilt.length) continue;
+    assert.doesNotMatch(img, /\ssrc=/u, 'prebuilt PNGs activate only in the client');
+    assert.match(img, /\shidden(?:\s|>)/u, 'viewer must not schedule deferred PNGs');
+    assert.equal(extractImgDataset(img).thumbPng, prebuilt[index].thumbHref);
+    assert.equal(extractImgDataset(img).thumbSrc, prebuilt[index].outputHref);
+  }
+  const fallbackTag = cards[prebuilt.length][2];
+  assert.doesNotMatch(fallbackTag, /\ssrc=|\sdata-thumb-png=|\shidden(?:\s|>)/u);
+  assert.equal(extractImgDataset(fallbackTag).thumbPending, 'true');
+  assert.equal(extractImgDataset(fallbackTag).thumbSrc, fallback.outputHref);
+  const spriteTag = cards.at(-1)[2];
+  assert.match(spriteTag, /\ssrc="\/media\/catalog\/sprite\.png"/u);
+  assert.match(spriteTag, /\sloading="lazy"/u);
+}
 
 // 1. assets.mjs: worlds with and without settlements match buildThumbItems structures identically.
 {
