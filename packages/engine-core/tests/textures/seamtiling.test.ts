@@ -68,7 +68,11 @@ const tileTextures = buildStructureTileTextures(
 const measuredReports: string[] = [];
 for (const tileId of structureTiles) {
   const surf = synthesizeProceduralStructureTile(tileId, 128, 7);
-  const d = measureSurfaceEdgeDeltas(surf.size, surf.rgba, surf.height);
+  const d = measureSurfaceEdgeDeltas(
+    surf.size,
+    surf.rgba,
+    surf.height.map((h) => h / surf.reliefDepthM),
+  );
   assert.ok(d.uRgb < EDGE_DELTA_LIMIT, `${tileId} u-RGB delta ${d.uRgb.toFixed(4)}`);
   assert.ok(d.vRgb < EDGE_DELTA_LIMIT, `${tileId} v-RGB delta ${d.vRgb.toFixed(4)}`);
   assert.ok(d.uHeight < EDGE_DELTA_LIMIT, `${tileId} u-height delta ${d.uHeight.toFixed(4)}`);
@@ -97,7 +101,11 @@ for (const tileId of structureTiles) {
 // 2. Terrain cobble_road & alpine_rock 1x1 toroidal edge deltas (< 0.04).
 for (const tileId of ['cobble_road', 'alpine_rock'] as const) {
   const surf = synthesizeProceduralTerrainTile(tileId, 128);
-  const d = measureSurfaceEdgeDeltas(surf.size, surf.rgba, surf.height);
+  const d = measureSurfaceEdgeDeltas(
+    surf.size,
+    surf.rgba,
+    surf.height.map((h) => h / surf.reliefDepthM),
+  );
   assert.ok(d.uRgb < EDGE_DELTA_LIMIT, `${tileId} u-RGB delta ${d.uRgb.toFixed(4)}`);
   assert.ok(d.vRgb < EDGE_DELTA_LIMIT, `${tileId} v-RGB delta ${d.vRgb.toFixed(4)}`);
   assert.ok(d.uHeight < EDGE_DELTA_LIMIT, `${tileId} u-height delta ${d.uHeight.toFixed(4)}`);

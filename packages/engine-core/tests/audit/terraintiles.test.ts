@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { LEAF_SPECIES_IDS } from '../../src/textures/procedural/leafBlockAtlas';
+import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
+import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
+import { atlasTileIndex } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
   STRUCTURE_TILE_IDS,
   synthesizeProceduralStructureTile,
@@ -12,7 +16,6 @@ import {
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
   TERRAIN_TILE_FAMILIES,
-  TILE_NORMAL_DEPTH_M,
   resolveTileTexel,
   tileSurfaceNormals,
   type TileSurface,
@@ -24,7 +27,7 @@ const HARD_MODULES = new Set(['stone', 'gravel', 'cliff', 'basalt', 'cave', 'woo
 const styleSurface = (s: TileSurface): TileStyleSurface => ({
   size: s.size,
   rgba: s.rgba,
-  height: s.authored.height ? s.height : null,
+  height: s.authored.height ? s.height.map((h) => h / s.reliefDepthM) : null,
   roughness: s.authored.roughness ? s.roughness : null,
   regions: s.regions,
 });
@@ -96,7 +99,7 @@ for (const id of ['palette_tones', 'outline_lines', 'authored_height', 'pixel_ro
   assert.ok(failedIds.includes(id as never), `outlined flat tile must fail ${id}`);
 }
 
-// 3. Normals come from the height field (OpenGL +Y, 0.025 m depth), never from the albedo.
+// 3. Normals come from the height field (OpenGL +Y, heights in metres), never from the albedo.
 const n = 128;
 const wave = Float32Array.from({ length: n * n }, (_, i) =>
   Math.sin((2 * Math.PI * Math.floor(i / n)) / n),
@@ -104,7 +107,8 @@ const wave = Float32Array.from({ length: n * n }, (_, i) =>
 const probe: TileSurface = {
   size: n,
   rgba: new Uint8Array(n * n * 4),
-  height: wave,
+  reliefDepthM: 0.04,
+  height: wave.map((value) => value * 0.04),
   ao: new Float32Array(n * n).fill(1),
   roughness: new Float32Array(n * n),
   regions: [],
@@ -114,7 +118,7 @@ const normals = tileSurfaceNormals('probe', new Map([['probe', probe]]));
 const slope = (Math.sin((2 * Math.PI) / n) - Math.sin((-2 * Math.PI) / n)) / 2;
 assert.ok(normals[1]! > 0, 'OpenGL +Y: height increasing downward tilts the normal to +Y');
 assert.ok(Math.abs(normals[0]!) < 1e-9, 'no X tilt without an X slope');
-assert.ok(Math.abs(normals[1]! / normals[2]! - slope * TILE_NORMAL_DEPTH_M * n) < 1e-6);
+assert.ok(Math.abs(normals[1]! / normals[2]! - slope * probe.reliefDepthM * n) < 1e-6);
 const recoloured = { ...probe, rgba: new Uint8Array(n * n * 4).fill(200) };
 assert.deepEqual(tileSurfaceNormals('probe', new Map([['probe', recoloured]])), normals);
 
@@ -181,3 +185,131 @@ for (const tileId of ['plaster_white', 'plaster_cream', 'terracotta', 'red_terra
 }
 
 console.log(`terraintiles: ${TERRAIN_ATLAS_TILES.length} continuous 128px PBR tiles pass gates`);
+
+// Baseline mean Euclidean deviations on main 63e6040, at seed 1 and 128 px.
+const reliefCases = [
+  { id: 'stone', baseline: 0.172751719 },
+  { id: 'cobblestone', baseline: 0.28334563, joint: 0x464a50 },
+  { id: 'bricks', baseline: 0.275053315, joint: 0xafa392 },
+  { id: 'oak_planks', joint: 0x5a3e1f },
+  ...LEAF_SPECIES_IDS.map((species) => ({ id: 'leaf_' + species })),
+  { id: 'leaves' },
+  { id: 'spruce_log_side' },
+  { id: 'timber_trim' },
+  { id: 'light_gray_concrete' },
+  { id: 'plaster_cream' },
+] as const;
+
+function checkRelief(
+  surface: Pick<TileSurface, 'height' | 'roughness' | 'rgba' | 'reliefDepthM'>,
+  id: string,
+) {
+  const solid = Array.from(surface.height.keys())
+    .filter((i) => surface.rgba[4 * i + 3] === 255)
+    .sort((a, b) => surface.height[a]! - surface.height[b]!);
+  const range = surface.height[solid[solid.length - 1]!]! - surface.height[solid[0]!]!;
+  assert.ok(
+    range >= 0.85 * surface.reliefDepthM,
+    id + ' height range ' + range / surface.reliefDepthM,
+  );
+  const q = Math.floor(solid.length / 4);
+  const mean = (indices: number[]) => indices.reduce((s, i) => s + surface.roughness[i]!, 0) / q;
+  assert.ok(mean(solid.slice(0, q)) >= mean(solid.slice(-q)) + 0.12, id + ' quartile roughness');
+  assert.ok(
+    solid.every(
+      (i) =>
+        surface.roughness[i]! >= Math.fround(0.35) && surface.roughness[i]! <= Math.fround(0.98),
+    ),
+    id + ' roughness bounds',
+  );
+}
+
+for (const material of reliefCases) {
+  const s = synthesizeProceduralStructureTile(material.id, 128, 1);
+  checkRelief(s, material.id);
+  if ('joint' in material) {
+    let count = 0;
+    for (let i = 0; i < s.height.length; i++) {
+      const rgb = s.rgba[4 * i]! * 65536 + s.rgba[4 * i + 1]! * 256 + s.rgba[4 * i + 2]!;
+      if (rgb !== material.joint) continue;
+      count++;
+      assert.ok(s.height[i]! <= s.reliefDepthM * 0.15, material.id + ' recessed joints');
+    }
+    assert.ok(count > 10, material.id + ' independent mortar mask');
+  }
+  if ('baseline' in material) {
+    const deviation =
+      s.height.reduce(
+        (sum, _, i) =>
+          sum + Math.hypot(s.normals[3 * i]!, s.normals[3 * i + 1]!, 1 - s.normals[3 * i + 2]!),
+        0,
+      ) / s.height.length;
+    assert.ok(deviation >= 1.8 * material.baseline, material.id + ' normal deviation ' + deviation);
+  }
+}
+for (const tile of [
+  'grass_top',
+  'cobble_road',
+  'bridge_timber',
+  'alpine_rock',
+  'bridge_arch',
+  'riverbed_pebble',
+  'sidewalk_paver',
+  'curb_stone',
+  'alpine_cliff',
+  'cave_stone',
+  'dark_basalt',
+  'concrete_slab',
+]) {
+  checkRelief(surfaces.get(tile)!, tile);
+}
+
+const terrainMeta = buildTerrainPbrMaterial(1).extras?.ashfoxTerrainArray;
+assert.ok(
+  terrainMeta &&
+    typeof terrainMeta === 'object' &&
+    'pomDepthM' in terrainMeta &&
+    Array.isArray(terrainMeta.pomDepthM),
+);
+assert.ok('layerCount' in terrainMeta && terrainMeta.pomDepthM.length === terrainMeta.layerCount);
+for (const tile of ['cobble_road', 'alpine_rock', 'bridge_timber'] as const) {
+  assert.equal(terrainMeta.pomDepthM[atlasTileIndex(tile)], surfaces.get(tile)!.reliefDepthM);
+}
+const mixedMaterials = ['bricks', 'oak_planks'];
+const packed = buildPackedStructureAtlases(
+  mixedMaterials.map((tileId) => ({ tileId, layer: 'opaque' })),
+  2,
+  1,
+);
+for (const id of mixedMaterials) {
+  const rect = packed.rects.get('opaque:' + id)!;
+  const texture = packed.textures[rect.textureId]!;
+  assert.equal(texture.pbr?.pomDepthM, 0.03);
+  const ormh = texture.pbr!.metallicRoughness!;
+  const surface = synthesizeProceduralStructureTile(id, 128, 1);
+  for (let i = 0; i < surface.height.length; i++) {
+    const x = Math.round(rect.u0 * texture.width) + (i % 128);
+    const y = Math.round(rect.v0 * texture.height) + Math.floor(i / 128);
+    const metres = (ormh.rgba[4 * (y * texture.width + x) + 3]! * texture.pbr!.pomDepthM!) / 255;
+    assert.ok(Math.abs(metres - surface.height[i]!) <= 0.03 / 510 + 1e-7);
+  }
+}
+
+// Terrain uses an adjacent family window for Sobel samples at a tile edge.
+for (const [tile, baseline] of Object.entries({
+  alpine_rock: 0.1973793304,
+  cobble_road: 0.2489664479,
+  arch_stone_brick: 0.1866088461,
+  arch_chimney_brick: 0.25551499,
+  arch_cobblestone: 0.2464572207,
+  alpine_cliff: 0.2280219155,
+  dark_basalt: 0.176926128,
+  cave_stone: 0.0950422945,
+})) {
+  const normals = tileSurfaceNormals(tile, surfaces);
+  let sum = 0;
+  for (let i = 0; i < normals.length; i += 3) {
+    sum += Math.hypot(normals[i]!, normals[i + 1]!, 1 - normals[i + 2]!);
+  }
+  assert.ok((3 * sum) / normals.length >= 1.8 * baseline, tile + ' normal deviation');
+}

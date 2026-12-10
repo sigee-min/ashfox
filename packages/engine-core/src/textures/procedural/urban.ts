@@ -61,7 +61,7 @@ export const sampleSidewalkPaver = (u: number, v: number): TexelSample => {
   let face = mixRgb(blockTone, S.paverLight, smoothstep(0.35, 0.85, grain * 0.65 + fine * 0.35));
   face = mixRgb(face, S.concreteWarm, ((col + row) % 2) * 0.18);
   const rgb = mixRgb(S.paverJoint, face, 0.35 + 0.65 * seam);
-  const height = clamp(0.22 + seam * (0.42 + grain * 0.18 + fine * 0.1), 0, 1);
+  const height = clamp(seam * (0.48 + grain * 0.42 + fine * 0.18), 0, 1);
   const roughness = clamp(0.86 - seam * 0.1 - fine * 0.06, 0.64, 0.92);
   return { rgb, height, roughness, region: 'sidewalk' };
 };
@@ -78,7 +78,7 @@ export const sampleCurbStone = (u: number, v: number): TexelSample => {
   stone = mixRgb(stone, S.curbLight, band * 0.38 + smoothstep(0.6, 0.92, speck) * 0.24);
   stone = mixRgb(stone, S.curbShadow, bevel * 0.28);
   const rgb = mixRgb(S.curbJoint, stone, 0.35 + 0.65 * jointU);
-  const height = clamp(0.24 + jointU * (0.34 + band * 0.26 + grain * 0.1 - bevel * 0.08), 0, 1);
+  const height = clamp(jointU * (0.42 + band * 0.32 + grain * 0.32 - bevel * 0.08), 0, 1);
   const roughness = clamp(0.84 - band * 0.1 - speck * 0.06, 0.62, 0.9);
   return { rgb, height, roughness, region: 'curb' };
 };

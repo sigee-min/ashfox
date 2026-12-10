@@ -18,7 +18,7 @@ const sampleTurf = (u: number, v: number, damp: boolean): TexelSample => {
   rgb = mixRgb(rgb, damp ? P.soilDark : P.grassDry, smoothstep(0.65, 0.94, thatch) * 0.26);
   return {
     rgb,
-    height: 0.42 + tuft * 0.19 + leaf * 0.19,
+    height: tuft * 0.45 + leaf * 0.55,
     roughness: 0.92 - leaf * 0.07 - thatch * 0.04,
     region: damp ? 'moss' : 'turf',
   };

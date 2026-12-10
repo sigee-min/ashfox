@@ -9,6 +9,7 @@ import {
   isSeedInvariantStructureTile,
   type StructureProceduralSurface,
 } from '../../../textures/procedural/structure';
+import { STRUCTURE_TILE_SPECS } from '../../../textures/procedural/structureSpecs';
 import { sha256ByteDigest } from '../../../provenance/digest';
 import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import type { BlockRenderLayer } from '../tiles/blocks';
@@ -75,6 +76,7 @@ const cachedSurface = (tileId: string, seed: number): StructureProceduralSurface
 const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
 
 interface SheetBuffers {
+  readonly pomDepthM: number;
   readonly width: number;
   readonly height: number;
   readonly baseRgba: Uint8Array;
@@ -82,7 +84,12 @@ interface SheetBuffers {
   readonly normRgba: Uint8Array;
 }
 
-const createSheetBuffers = (width: number, height: number, alpha: 0 | 255): SheetBuffers => {
+const createSheetBuffers = (
+  width: number,
+  height: number,
+  alpha: 0 | 255,
+  pomDepthM: number,
+): SheetBuffers => {
   const len = width * height * 4;
   const baseRgba = new Uint8Array(len);
   const mrRgba = new Uint8Array(len);
@@ -97,7 +104,7 @@ const createSheetBuffers = (width: number, height: number, alpha: 0 | 255): Shee
     normRgba[i + 2] = 255;
     normRgba[i + 3] = 255;
   }
-  return { width, height, baseRgba, mrRgba, normRgba };
+  return { pomDepthM, width, height, baseRgba, mrRgba, normRgba };
 };
 
 const blitSurface = (
@@ -123,7 +130,7 @@ const blitSurface = (
       dst.mrRgba[di] = clampByte(src.ao[si]! * 255);
       dst.mrRgba[di + 1] = clampByte(src.roughness[si]! * 255);
       dst.mrRgba[di + 2] = clampByte(src.metallic[si]! * 255);
-      dst.mrRgba[di + 3] = clampByte(clamp01(src.height[si]!) * 255);
+      dst.mrRgba[di + 3] = clampByte(clamp01(src.height[si]! / dst.pomDepthM) * 255);
       dst.normRgba[di] = packUnit(src.normals[si * 3]!);
       dst.normRgba[di + 1] = packUnit(src.normals[si * 3 + 1]!);
       dst.normRgba[di + 2] = packUnit(src.normals[si * 3 + 2]!);
@@ -140,6 +147,7 @@ const encodeSheetAsset = (
 ): TextureAsset => {
   const { width, height } = sheet;
   const pbr: TexturePbrMaterial = deepFreeze({
+    pomDepthM: sheet.pomDepthM,
     roughness: 1,
     metallic: 1,
     baseColor: { width, height, rgba: sheet.baseRgba },
@@ -198,7 +206,12 @@ const buildPackedLayerAtlas = (
   );
   const { width, height } = layout;
   const textureId = structureAtlasTextureId(layer, atlasPrefix);
-  const sheet = createSheetBuffers(width, height, layer === 'cutout' ? 0 : 255);
+  const sheet = createSheetBuffers(
+    width,
+    height,
+    layer === 'cutout' ? 0 : 255,
+    Math.max(...sorted.map((id) => STRUCTURE_TILE_SPECS[id]!.reliefDepthM)),
+  );
   const layerRects: [string, AtlasSubRect][] = [];
   for (const tileId of sorted) {
     const { x: px0, y: py0 } = layout.placements.get(tileId)!;
@@ -249,8 +262,14 @@ const buildSingleTileTexture = (
   if (cached) return cloneTex(cached);
   const tilePx = STRUCTURE_TILE_PX;
   const textureId = structureTileTextureId(layer, tileId);
-  const sheet = createSheetBuffers(tilePx, tilePx, layer === 'cutout' ? 0 : 255);
-  blitSurface(sheet, cachedSurface(tileId, effSeed), 0, 0, 0);
+  const surface = cachedSurface(tileId, effSeed);
+  const sheet = createSheetBuffers(
+    tilePx,
+    tilePx,
+    layer === 'cutout' ? 0 : 255,
+    surface.reliefDepthM,
+  );
+  blitSurface(sheet, surface, 0, 0, 0);
   const asset = encodeSheetAsset(textureId, layer, sheet, false);
   if (TILE_TEX_CACHE.size < 256) TILE_TEX_CACHE.set(cacheKey, asset);
   return cloneTex(asset);

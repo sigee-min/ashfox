@@ -236,11 +236,15 @@ const computeHeightCavityAo = (height: Float32Array, n: number, strength = 1.0):
   return ao;
 };
 
+export const wornRoughness = (roughness: number, height: number): number =>
+  clamp(0.72 + 0.26 * roughness - 0.52 * height, 0.35, 0.98);
+
 /** Bakes a continuous procedural texel sampler into RGBA8 sRGB, height, cavity AO, and roughness. */
 export const bakeProceduralSurface = (
   size: BlockTilePx,
   metallic: number,
   defaultRegion: string,
+  reliefDepthM: number,
   sample: ProceduralTileFn,
   aoStrength = 1.0,
 ): ProceduralSurface => {
@@ -260,11 +264,12 @@ export const bakeProceduralSurface = (
       rgba[i * 4 + 2] = Math.round(linearChannelToSrgb(px.rgb[2]) * 255);
       rgba[i * 4 + 3] = Math.round(clamp01(px.alpha ?? 1) * 255);
       height[i] = clamp01(px.height);
-      roughness[i] = clamp(px.roughness, 0.04, 1);
+      roughness[i] = metallic > 0 ? px.roughness : wornRoughness(px.roughness, height[i]!);
       regions[i] = px.region ?? defaultRegion;
     }
   }
   const ao = computeHeightCavityAo(height, size, aoStrength);
+  for (let i = 0; i < count; i++) height[i] = height[i]! * reliefDepthM;
   return {
     size,
     rgba,
@@ -272,6 +277,7 @@ export const bakeProceduralSurface = (
     ao,
     roughness,
     metallic,
+    reliefDepthM,
     regions,
     authored: { height: true, roughness: true },
   };

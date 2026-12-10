@@ -90,7 +90,13 @@ export const sampleMasonryCourse = (
   stone = scaleRgb(stone, 0.92 + 0.1 * faceFlat - pitDip * 0.35);
 
   let rgb = mixRgb(p.mortar, stone, bevel);
-  let h = 0.14 + bevel * (0.42 + faceFlat * 0.26 + grain * 0.14) - pitDip;
+  let h =
+    bevel *
+    (0.55 +
+      faceFlat * 0.1 +
+      grain * 0.12 -
+      pitDip +
+      0.32 * Math.sin(localU * Math.PI * 10 + grain * 5) * Math.cos(localV * Math.PI * 6));
   let r = p.roughBase - bevel * 0.1 - grain * 0.06 + pitDip * 0.15;
 
   if (p.moss) {
@@ -140,7 +146,7 @@ export const sampleCobbleKernel = (
   const stoneTone = vor.cellHash < 0.32 ? p.dark : vor.cellHash < 0.72 ? p.mid : p.light;
   const stone = scaleRgb(mixRgb(stoneTone, p.light, grain * 0.28), 0.86 + dome * 0.18);
   let rgb = mixRgb(p.mortar, stone, mask);
-  const h = 0.12 + mask * (0.28 + dome * 0.48 + grain * 0.08);
+  const h = mask * (0.08 + dome * 0.82 + grain * 0.15);
   let r = 0.93 - mask * (0.12 + dome * 0.08) - grain * 0.04;
 
   if (p.moss) {
@@ -197,7 +203,7 @@ export const sampleWoodPlanks = (
   const grained = mixRgb(base, p.light, smoothstep(0.22, 0.88, ring * 0.58 + fiber * 0.42) * 0.48);
 
   const rgb = mixRgb(p.seam, grained, seam);
-  const h = 0.14 + seam * (0.44 + ring * 0.24 + fiber * 0.14);
+  const h = seam * (0.63 + ring * 0.3 + fiber * 0.07);
   const r = 0.88 - seam * 0.1 - ring * 0.06;
   return texel(rgb, h, r);
 };

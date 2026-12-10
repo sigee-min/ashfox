@@ -16,7 +16,9 @@ export interface TexelSample {
 export interface ProceduralSurface {
   readonly size: number;
   readonly rgba: Uint8Array;
+  /** Texel displacement in metres. */
   readonly height: Float32Array;
+  readonly reliefDepthM: number;
   readonly ao: Float32Array;
   readonly roughness: Float32Array;
   readonly metallic: number;

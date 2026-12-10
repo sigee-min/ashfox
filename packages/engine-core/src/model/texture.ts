@@ -57,6 +57,8 @@ export interface TexturePbrMapRaster {
 }
 
 export interface TexturePbrMaterial {
+  /** Physical height represented by ORMH alpha 1. */
+  readonly pomDepthM?: number;
   readonly roughness: number;
   readonly metallic: number;
   /** Synthesized sRGB RGBA8 BaseColor raster for procedural structure atlases. */

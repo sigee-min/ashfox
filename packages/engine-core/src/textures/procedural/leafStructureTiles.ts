@@ -2,6 +2,7 @@ import { srgbChannelToLinear } from '../colorSpace';
 import {
   LEAF_SPECIES_IDS,
   LEAF_TILE_PX,
+  leafLayerHeight,
   rasterizeLeafSpeciesTile,
   type LeafBlockSpecies,
 } from './leafBlockAtlas';
@@ -30,7 +31,7 @@ const leafSpeciesSampler = (species: LeafBlockSpecies): StructureTileFn => {
     const luma = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
     return texel(
       [srgbChannelToLinear(r / 255), srgbChannelToLinear(g / 255), srgbChannelToLinear(b / 255)],
-      alpha === 255 ? 0.35 + luma * 0.5 : 0,
+      leafLayerHeight(species, x, y),
       0.82 - luma * 0.2,
       undefined,
       alpha,

@@ -17,7 +17,7 @@ export interface AshfoxTerrainArrayMeta {
   readonly tilePx: number;
   readonly layerCount: number;
   readonly uvScale?: number;
-  readonly pomDepthM?: number;
+  readonly pomDepthM: readonly number[];
   readonly macroScaleM?: readonly [number, number];
   readonly emissiveLayers?: readonly AshfoxTerrainEmissiveLayer[];
 }

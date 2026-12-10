@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -54,14 +56,31 @@ for (const mod of NON_WORLD_TILE_MODULES) {
 }
 
 const atlas = buildTerrainPbrAtlas();
-const atlasRepeat = buildTerrainPbrAtlas({ blocks: { tilePx: 128 } });
-assert.deepEqual(atlas.baseColorPng, atlasRepeat.baseColorPng, 'deterministic baseColorPng');
-assert.deepEqual(atlas.normalPng, atlasRepeat.normalPng, 'deterministic normalPng');
-assert.deepEqual(
-  atlas.metallicRoughnessPng,
-  atlasRepeat.metallicRoughnessPng,
-  'deterministic ORMH',
+// Start with empty module and surface caches for the second bake.
+const coldAtlasHashes = execFileSync(
+  process.execPath,
+  [
+    '-r',
+    require.resolve('../../../../scripts/tests/tsRegister'),
+    '-e',
+    [
+      'const { createHash } = require("node:crypto");',
+      'const { buildTerrainPbrAtlas } = require(process.argv[1]);',
+      'const atlas = buildTerrainPbrAtlas();',
+      'const hashes = process.argv.slice(2).map(key => createHash("sha256").update(atlas[key]).digest("hex"));',
+      'process.stdout.write(JSON.stringify(hashes));',
+    ].join('\n'),
+    require.resolve('../../src/export/targets/gltf/world/worldAtlas'),
+    'baseColorPng',
+    'metallicRoughnessPng',
+    'normalPng',
+  ],
+  { encoding: 'utf8' },
 );
+const hashes = [atlas.baseColorPng, atlas.metallicRoughnessPng, atlas.normalPng].map((data) =>
+  createHash('sha256').update(data).digest('hex'),
+);
+assert.deepEqual(hashes, JSON.parse(coldAtlasHashes), 'cold atlas PNGs are byte-identical');
 assert.ok(atlas.baseColorPng.byteLength > 8192);
 assert.ok(atlas.normalPng.byteLength > 8192);
 assert.ok(atlas.metallicRoughnessPng.byteLength > 4096);

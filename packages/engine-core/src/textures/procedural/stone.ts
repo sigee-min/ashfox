@@ -34,7 +34,7 @@ export const sampleRiverbedPebble = (u: number, v: number): TexelSample => {
   const baseTone = pebbleTint(active.cellHash);
   const stoneColor = mixRgb(baseTone, scaleRgb(baseTone, 1.08), speck * 0.4);
   const rgb = mixRgb(S.pebbleSilt, stoneColor, mask);
-  const height = clamp(0.12 + mask * (0.28 + dome * 0.58) + speck * 0.05, 0, 1);
+  const height = clamp(mask * (0.2 + dome * 0.74 + speck * 0.08), 0, 1);
   const roughness = clamp(0.88 - mask * (0.14 + dome * 0.18), 0.52, 0.92);
   return { rgb, height, roughness, region: 'pebble' };
 };
@@ -45,7 +45,7 @@ export const sampleCobbleRoad = (u: number, v: number): TexelSample => {
     mid: S.cobbleMid,
     light: S.cobbleLight,
     mortar: S.mortarDark,
-    cells: 5,
+    cells: 7,
     jitter: 0.68,
     baseSeed: 1213,
   });
@@ -53,14 +53,14 @@ export const sampleCobbleRoad = (u: number, v: number): TexelSample => {
 };
 
 export const sampleAlpineRock = (u: number, v: number): TexelSample => {
-  const mass = warpedFbm2(u + 0.11, v + 0.07, 4, 4, 0.1, 4, 1301);
-  const vor = periodicVoronoi2(u + 0.11, v + 0.07, 5, 5, 0.85, 1327);
+  const mass = warpedFbm2(u + 0.11, v + 0.125, 4, 4, 0.1, 4, 1301);
+  const vor = periodicVoronoi2(u + 0.11, v + 0.125, 5, 5, 0.85, 1327);
   const fracture = smoothstep(0.03, 0.12, vor.edge);
-  const speck = periodicFbm2(u + 0.11, v + 0.07, 20, 20, 2, 1367);
+  const speck = periodicFbm2(u + 0.11, v + 0.125, 20, 20, 2, 1367);
   let rgb = mixRgb(S.rockDark, S.rockMid, smoothstep(0.22, 0.76, mass));
   rgb = mixRgb(rgb, S.rockLight, smoothstep(0.55, 0.92, mass * 0.65 + speck * 0.35) * 0.75);
   rgb = mixRgb(S.rockDark, rgb, 0.45 + 0.55 * fracture);
-  const height = clamp(0.16 + fracture * (0.3 + mass * 0.45) + speck * 0.08, 0, 1);
+  const height = clamp(fracture * (0.42 + mass * 0.56 + speck * 0.13), 0, 1);
   const roughness = clamp(0.88 - mass * 0.14 - (1 - fracture) * 0.05, 0.66, 0.92);
   return { rgb, height, roughness, region: 'rock' };
 };
@@ -88,7 +88,7 @@ export const sampleBridgeArch = (u: number, v: number): TexelSample => {
   const tone = (row * 7 + col * 13) % 3 === 0 ? S.archDark : S.archMid;
   const blockCol = mixRgb(tone, S.archLight, smoothstep(0.4, 0.88, chisel) * 0.65);
   const rgb = mixRgb(S.archMortar, blockCol, mask);
-  const height = clamp(0.16 + mask * (0.45 + chisel * 0.35), 0, 1);
+  const height = clamp(mask * (0.64 + chisel * 0.44), 0, 1);
   const roughness = clamp(0.9 - mask * 0.14 - chisel * 0.06, 0.68, 0.94);
   return { rgb, height, roughness, region: 'masonry' };
 };
@@ -111,7 +111,7 @@ export const sampleBridgeTimber = (u: number, v: number): TexelSample => {
     smoothstep(0.2, 0.8, grain * 0.6 + fiber * 0.4),
   );
   const rgb = mixRgb(S.timberSeam, mixRgb(plankCol, S.timberLight, grain * 0.35), seam);
-  const height = clamp(0.14 + seam * (0.44 + grain * 0.28 + fiber * 0.12), 0, 1);
+  const height = clamp(seam * (0.64 + grain * 0.28 + fiber * 0.08), 0, 1);
   const roughness = clamp(0.88 - seam * 0.1 - grain * 0.06, 0.68, 0.92);
   return { rgb, height, roughness, region: 'timber' };
 };
@@ -134,7 +134,7 @@ export const sampleAlpineCliff =
     rgb = mixRgb(rgb, S.cliffLimestone, smoothstep(0.48, 0.92, strata) * 0.72);
     rgb = mixRgb(rgb, S.cliffOchre, smoothstep(0.65, 0.95, detail) * 0.42);
     rgb = mixRgb(S.cliffShadow, rgb, 0.45 + 0.55 * jointMask);
-    const height = clamp(0.14 + jointMask * (0.28 + strata * 0.38 + detail * 0.18), 0, 1);
+    const height = clamp(jointMask * (0.38 + strata * 0.45 + detail * 0.25), 0, 1);
     const roughness = clamp(0.88 - strata * 0.12 - (1 - jointMask) * 0.05, 0.68, 0.93);
     return { rgb, height, roughness, region: 'cliff' };
   };
@@ -151,7 +151,7 @@ export const sampleDarkBasalt =
     let rgb = mixRgb(S.basaltDeep, S.basaltMid, smoothstep(0.25, 0.78, grain));
     rgb = mixRgb(rgb, S.basaltLight, smoothstep(0.6, 0.94, grain) * 0.55);
     rgb = mixRgb(S.basaltDeep, rgb, 0.4 + 0.6 * colMask);
-    const height = clamp(0.14 + colMask * (0.36 + grain * 0.42), 0, 1);
+    const height = clamp(colMask * (0.48 + grain * 0.6), 0, 1);
     const roughness = clamp(0.86 - colMask * 0.12 - grain * 0.06, 0.66, 0.92);
     return { rgb, height, roughness, region: 'basalt' };
   };
@@ -165,7 +165,7 @@ export const sampleCaveStone =
     const slab = Math.sin((fy + bedding * 0.16) * 4 * Math.PI * 2) * 0.5 + 0.5;
     let rgb = mixRgb(S.caveDark, S.caveMid, smoothstep(0.22, 0.78, slab * 0.55 + bedding * 0.45));
     rgb = mixRgb(rgb, S.caveLight, smoothstep(0.62, 0.95, bedding) * 0.55);
-    const height = clamp(0.18 + slab * 0.42 + bedding * 0.34, 0, 1);
+    const height = smoothstep(0.22, 0.78, slab) * (0.92 + bedding * 0.08);
     const roughness = clamp(0.76 - slab * 0.16 - bedding * 0.1, 0.48, 0.84);
     return { rgb, height, roughness, region: 'cave' };
   };
@@ -210,7 +210,7 @@ export const sampleConcreteSlab = (u: number, v: number): TexelSample => {
   slab = mixRgb(slab, S.concreteWarm, smoothstep(0.42, 0.84, mottle) * 0.32);
   const toned = mixRgb(slab, S.concreteLight, smoothstep(0.55, 0.92, grain) * 0.44);
   const rgb = mixRgb(toned, S.concreteSeam, (1 - seam) * 0.36 + pitDip * 0.45);
-  const height = clamp(0.5 - (1 - seam) * 0.18 + trowel * 0.18 + grain * 0.12 - pitDip, 0, 1);
+  const height = clamp(seam * (0.5 + trowel * 0.42 + grain * 0.2 - pitDip), 0, 1);
   const roughness = clamp(0.84 - seam * 0.08 - grain * 0.06 + pitDip * 0.1, 0.62, 0.9);
   return { rgb, height, roughness, region: 'concrete' };
 };

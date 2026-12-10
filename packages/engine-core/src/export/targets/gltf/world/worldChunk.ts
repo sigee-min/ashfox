@@ -18,13 +18,13 @@ import type {
 import type { GltfBinaryWriter } from '../mesh/binary';
 import {
   ATLAS_EMISSIVE_LAYERS,
+  ATLAS_POM_DEPTH_M,
   ATLAS_SLOT_COUNT,
   ATLAS_TILE_UV_RECTS,
   TERRAIN_ATLAS_SPEC,
   atlasTileIndex,
   buildTerrainPbrAtlas,
 } from './worldAtlas';
-import { TILE_NORMAL_DEPTH_M } from './worldAtlasPbr';
 import type { WorldBoxCollider } from '../../../../compiler/world/contract';
 import { buildFloraAtlasPng } from './worldFloraTex';
 import { TERRAIN_TEXTURE_URIS, buildChunkMediaArrays, buildLeafAtlasPng } from './worldLeafTex';
@@ -381,7 +381,7 @@ export const buildTerrainPbrMaterial = (
       layerCount: ATLAS_SLOT_COUNT,
       uvScale: TERRAIN_UV_TRANSFORM_SCALE,
       hasOrmhHeight: true,
-      pomDepthM: TILE_NORMAL_DEPTH_M,
+      pomDepthM: ATLAS_POM_DEPTH_M,
       macroScaleM: [24, 96],
       normalUri: 'textures/terrain_normal.png',
       emissiveLayers: ATLAS_EMISSIVE_LAYERS,

@@ -47,6 +47,7 @@ const writeAtlasTexel = (
   dst: number,
   surface: TileSurface,
   source: AtlasSource,
+  heightScale: number,
   p: number,
   tintBytes: readonly [Uint8Array, Uint8Array, Uint8Array],
 ): void => {
@@ -60,7 +61,7 @@ const writeAtlasTexel = (
   raw.mrRgba[dst] = Math.round(clamp01(surface.ao[p]!) * 255);
   raw.mrRgba[dst + 1] = Math.round(Math.max(0.04, Math.min(1, surface.roughness[p]!)) * 255);
   raw.mrRgba[dst + 2] = Math.round(clamp01(source.metallic) * 255);
-  raw.mrRgba[dst + 3] = Math.round(clamp01(surface.height[p]!) * 255);
+  raw.mrRgba[dst + 3] = Math.round(clamp01(surface.height[p]! * heightScale) * 255);
   raw.normRgba[dst] = packUnit(source.normals[p * 3]!);
   raw.normRgba[dst + 1] = packUnit(source.normals[p * 3 + 1]!);
   raw.normRgba[dst + 2] = packUnit(source.normals[p * 3 + 2]!);
@@ -84,7 +85,8 @@ const writeTileSlot = (
   raw: AtlasPixels,
 ): AtlasRgb => {
   const { tile } = entry;
-  const n = surfaces.get(tile)!.size;
+  const { size: n, reliefDepthM } = surfaces.get(tile)!;
+  const heightScale = 1 / reliefDepthM;
   const tx = (slotIdx % spec.cols) * spec.slotPx;
   const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx;
   const tintBytes: readonly [Uint8Array, Uint8Array, Uint8Array] = [
@@ -103,7 +105,7 @@ const writeTileSlot = (
       const [t, lx, ly] = resolveTileTexel(tile, px, py, n);
       const surface = surfaces.get(t)!;
       const p = ly * surface.size + lx;
-      writeAtlasTexel(raw, rowDst + sx * 4, surface, sources.get(t)!, p, tintBytes);
+      writeAtlasTexel(raw, rowDst + sx * 4, surface, sources.get(t)!, heightScale, p, tintBytes);
       if (!isSlotInterior(spec, sx, sy)) continue;
       sum0 += SRGB_BYTE_TO_LINEAR[surface.rgba[p * 4]!]! * tint[0];
       sum1 += SRGB_BYTE_TO_LINEAR[surface.rgba[p * 4 + 1]!]! * tint[1];
@@ -126,7 +128,7 @@ export const renderTerrainAtlasRaw = (
   tiles: readonly string[],
   surfaces: ReadonlyMap<string, TileSurface>,
   metallic: ReadonlyMap<string, number>,
-  normalDepthM: number,
+  normalStrength: number,
 ): TerrainAtlasRaw => {
   const byteLen = spec.width * spec.height * 4;
   const raw = {
@@ -138,7 +140,7 @@ export const renderTerrainAtlasRaw = (
   for (const tile of tiles) {
     sources.set(tile, {
       metallic: metallic.get(tile)!,
-      normals: tileSurfaceNormals(tile, surfaces, normalDepthM),
+      normals: tileSurfaceNormals(tile, surfaces, normalStrength),
     });
   }
   const albedoSrgb = slots.map((entry, i) =>
@@ -192,7 +194,7 @@ export const applyCliffWeatheringStreaks = (
         Math.min(255, Math.round(rgba[idx * 4 + 2]! * (shade * 0.99))),
       );
       ao[idx] = clamp01(ao[idx]! * (0.88 + 0.12 * (1 - streak)));
-      roughness[idx] = clamp01(roughness[idx]! + (streak - 0.5) * 0.08);
+      roughness[idx] = Math.max(0.35, Math.min(0.98, roughness[idx]! + (streak - 0.5) * 0.08));
     }
   }
   return { ...surface, rgba, ao, roughness };

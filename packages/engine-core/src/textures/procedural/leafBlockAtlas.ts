@@ -90,6 +90,18 @@ const patternCell = (spec: LeafTileSpec, x: number, y: number): string => {
   return spec.pattern[y]![x]!;
 };
 
+/** Relief levels follow the authored leaf layers independently of species colour. */
+const LEAF_LAYER_HEIGHT: Readonly<Record<string, number>> = {
+  d: 0,
+  m: 0.38,
+  l: 0.72,
+  h: 1,
+  g: 0.5,
+  b: 0.9,
+};
+export const leafLayerHeight = (species: LeafBlockSpecies, x: number, y: number): number =>
+  LEAF_LAYER_HEIGHT[patternCell(LEAF_TILE_SPECS[species], x, y)] ?? 0;
+
 const rasterizeLeafTile = (spec: LeafTileSpec): Uint8Array => {
   const tile = new Uint8Array(LEAF_TILE_PX * LEAF_TILE_PX * 4);
   for (let y = 0; y < LEAF_TILE_PX; y += 1) {

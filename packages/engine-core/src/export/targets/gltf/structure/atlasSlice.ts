@@ -31,6 +31,7 @@ export interface SourceRgbaSlice {
   readonly id: string;
   readonly width: number;
   readonly height: number;
+  readonly pomDepthM: number;
   readonly base: Uint8Array;
   readonly mr?: Uint8Array;
   readonly normal?: Uint8Array;
@@ -63,6 +64,7 @@ const extractSlice = (tex: TextureAsset): SourceRgbaSlice | undefined => {
   const mrDec = tex.pbr?.metallicRoughness;
   const nDec = tex.pbr?.normal;
   return {
+    pomDepthM: tex.pbr?.pomDepthM ?? 0,
     id: tex.id,
     width: tex.width,
     height: tex.height,
@@ -121,6 +123,7 @@ export const makeAtlasTextureAsset = (
   mrPng: Uint8Array | undefined,
   repRoughness: number,
   repMetallic: number,
+  pomDepthM: number,
   doubleSided: boolean,
 ): TextureAsset =>
   deepFreeze({
@@ -141,7 +144,9 @@ export const makeAtlasTextureAsset = (
     renderMode: layer === 'emissive' ? 'emissive' : 'default',
     renderSides: layer === 'cutout' || doubleSided ? 'double' : 'auto',
     packedAtlas: true,
-    pbr: mrPng ? { roughness: 1, metallic: 1 } : { roughness: repRoughness, metallic: repMetallic },
+    pbr: mrPng
+      ? { roughness: 1, metallic: 1, ...(pomDepthM > 0 ? { pomDepthM } : {}) }
+      : { roughness: repRoughness, metallic: repMetallic },
   });
 
 const resolveCachedSlice = (

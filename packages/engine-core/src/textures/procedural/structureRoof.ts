@@ -78,7 +78,7 @@ export const sampleLeaves: StructureTileFn = (u, v, seed) => {
   const dome = smoothstep(0.54, 0.08, vor.f1);
   const alpha: 0 | 255 = vor.edge > 0.065 || vor.f1 < 0.38 ? 255 : 0;
   const tone = mixRgb(hex('#2f5a21'), hex('#568f3c'), clamp01(dome * 0.65 + vein * 0.35));
-  return texel(tone, 0.2 + dome * 0.72, 0.86 - dome * 0.16, 0, alpha);
+  return texel(tone, dome, 0.86 - dome * 0.16, 0, alpha);
 };
 
 export const sampleDirt: StructureTileFn = (u, v, seed) => {

@@ -11,6 +11,7 @@ import {
 } from './worldWaterMath';
 
 interface AshfoxTerrainArrayBundle {
+  readonly pomDepthM: readonly number[];
   readonly base: THREE.DataArrayTexture;
   readonly ormh: THREE.DataArrayTexture | null;
   readonly normal: THREE.DataArrayTexture | null;
@@ -147,6 +148,14 @@ export function resolveAshfoxTerrainArray(
   const meta = (std.userData as { ashfoxTerrainArray?: AshfoxTerrainArrayMeta } | undefined)
     ?.ashfoxTerrainArray;
   if (!meta || !std.map) return null;
+  const depths = meta.pomDepthM;
+  if (
+    !Array.isArray(depths) ||
+    depths.length === 0 ||
+    depths.length !== meta.layerCount ||
+    !depths.every((d) => Number.isFinite(d) && d > 0)
+  )
+    throw new Error('Invalid terrain layer relief depths');
   const base = buildAshfoxArrayTex(std.map, meta, true, worldRoot, 'terrain_base');
   if (!base) return null;
   const ormh = buildAshfoxArrayTex(std.roughnessMap, meta, false, worldRoot, 'terrain_ormh');
@@ -156,6 +165,7 @@ export function resolveAshfoxTerrainArray(
   const normal = buildAshfoxArrayTex(normalSrc, meta, false, worldRoot, 'terrain_normal');
   const ms = meta.macroScaleM;
   return {
+    pomDepthM: depths,
     base,
     ormh,
     normal,

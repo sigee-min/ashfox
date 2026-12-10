@@ -1,9 +1,5 @@
 import { writeSobelNormal } from '../../../../textures/procedural/noise';
-import {
-  DEFAULT_ASHFOX_SETTINGS,
-  type AshfoxBlockSettings,
-  type BlockTilePx,
-} from '../../../../settings';
+import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../../settings';
 import {
   ARCH_SURFACE_ROLES,
   synthesizeArchTileSurface,
@@ -16,15 +12,6 @@ import {
 } from './worldPropTiles';
 
 export { ARCH_SURFACE_ROLES, PROP_SURFACE_ROLES, type ArchSurfaceRole, type PropSurfaceRole };
-
-/** Relief of an authored height of 1 over a tile that spans one metre of texture. */
-export const TILE_NORMAL_DEPTH_M = 0.025;
-
-/** Normal relief depth in metres scaled by `blocks.normalStrength`. */
-export const tileNormalDepthM = (
-  blocks: AshfoxBlockSettings = DEFAULT_ASHFOX_SETTINGS.blocks,
-): number =>
-  TILE_NORMAL_DEPTH_M * (blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength);
 
 const FAMILY_WINDOWS = 4;
 
@@ -94,7 +81,9 @@ export const TILE_STD_MODULE: Readonly<Record<string, TerrainTileModule>> = {
 export interface TileSurface {
   readonly size: number;
   readonly rgba: Uint8Array;
+  /** Texel displacement in metres. */
   readonly height: Float32Array;
+  readonly reliefDepthM: number;
   readonly ao: Float32Array;
   readonly roughness: Float32Array;
   /** Semantic surface region per pixel. */
@@ -160,33 +149,54 @@ export const appendArchTileSurfaces = (
   }
 };
 
+/** Copy each edge once, continuing the same surface into adjacent atlas-family windows. */
+const paddedHeights = (tile: string, surfaces: ReadonlyMap<string, TileSurface>): Float32Array => {
+  const surface = surfaces.get(tile)!;
+  const n = surface.size;
+  const stride = n + 2;
+  const heights = new Float32Array(stride * stride);
+  const edgeHeight = (x: number, y: number): number => {
+    const [id, sx, sy] = resolveTileTexel(tile, x, y, n);
+    return surfaces.get(id)!.height[sy * n + sx]!;
+  };
+  for (let y = 0; y < n; y++) {
+    const offset = (y + 1) * stride;
+    heights.set(surface.height.subarray(y * n, (y + 1) * n), offset + 1);
+    heights[offset] = edgeHeight(-1, y);
+    heights[offset + stride - 1] = edgeHeight(n, y);
+  }
+  for (let x = -1; x <= n; x++) {
+    heights[x + 1] = edgeHeight(x, -1);
+    heights[(n + 1) * stride + x + 1] = edgeHeight(x, n);
+  }
+  return heights;
+};
+
 /** Tangent-space normals (OpenGL +Y) from the procedural height field, Sobel at source resolution. */
 export const tileSurfaceNormals = (
   tile: string,
   surfaces: ReadonlyMap<string, TileSurface>,
-  normalDepthM = TILE_NORMAL_DEPTH_M,
+  strength = 1,
 ): Float32Array => {
   const n = surfaces.get(tile)!.size;
-  const h = (x: number, y: number): number => {
-    const [t, sx, sy] = resolveTileTexel(tile, x, y, n);
-    const s = surfaces.get(t)!;
-    return s.height[sy * s.size + sx]!;
-  };
-  const scale = normalDepthM * n;
+  const heights = paddedHeights(tile, surfaces);
+  const stride = n + 2;
+  const scale = strength * n;
   const out = new Float32Array(n * n * 3);
   for (let y = 0; y < n; y += 1) {
     for (let x = 0; x < n; x += 1) {
+      const i = (y + 1) * stride + x + 1;
       writeSobelNormal(
         out,
         y * n + x,
-        h(x - 1, y - 1),
-        h(x, y - 1),
-        h(x + 1, y - 1),
-        h(x - 1, y),
-        h(x + 1, y),
-        h(x - 1, y + 1),
-        h(x, y + 1),
-        h(x + 1, y + 1),
+        heights[i - stride - 1]!,
+        heights[i - stride]!,
+        heights[i - stride + 1]!,
+        heights[i - 1]!,
+        heights[i + 1]!,
+        heights[i + stride - 1]!,
+        heights[i + stride]!,
+        heights[i + stride + 1]!,
         scale,
       );
     }

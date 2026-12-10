@@ -1,5 +1,5 @@
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../../settings';
-import { synthesizeProceduralStructureTile } from '../../../../textures/procedural/structure';
+import { cachedProceduralStructureTile } from '../../../../textures/procedural/structure';
 import { STRUCTURE_TILE_SPECS } from '../../../../textures/procedural/structureSpecs';
 import { LEAF_SPECIES_IDS } from '../../../../textures/procedural/leafBlockAtlas';
 import { leafStructureTileId } from '../../../../textures/procedural/leafStructureTiles';
@@ -202,10 +202,15 @@ export const ARCH_ROLE_EMISSIVE: Readonly<Partial<Record<ArchSurfaceRole, ArchEm
   arch_neon_amber: { rgb: [1.0, 0.67, 0.22], intensity: 2.0 },
 };
 
+export const archReliefDepthM = (role: ArchSurfaceRole): number =>
+  STRUCTURE_TILE_SPECS[ARCH_ROLE_SPEC[role]]!.reliefDepthM;
+
 interface ArchTileSurface {
   readonly size: number;
   readonly rgba: Uint8Array;
+  /** Texel displacement in metres. */
   readonly height: Float32Array;
+  readonly reliefDepthM: number;
   readonly ao: Float32Array;
   readonly roughness: Float32Array;
   readonly metallic: number;
@@ -220,7 +225,7 @@ export const synthesizeArchTileSurface = (
   size: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
 ): ArchTileSurface => {
   const specId = ARCH_ROLE_SPEC[role];
-  const raw = synthesizeProceduralStructureTile(specId, size, 1);
+  const raw = cachedProceduralStructureTile(specId, size, 1);
   const rgba = Uint8Array.from(raw.rgba);
   const height = Float32Array.from(raw.height);
   const roughness = Float32Array.from(raw.roughness);
@@ -230,7 +235,7 @@ export const synthesizeArchTileSurface = (
       rgba[i * 4] = 36;
       rgba[i * 4 + 1] = 40;
       rgba[i * 4 + 2] = 46;
-      height[i] = 0.2;
+      height[i] = 0.2 * raw.reliefDepthM;
       roughness[i] = 0.62;
     }
     rgba[i * 4 + 3] = role === 'arch_glass' ? raw.rgba[i * 4 + 3]! : 255;
@@ -241,6 +246,7 @@ export const synthesizeArchTileSurface = (
     size,
     rgba,
     height,
+    reliefDepthM: raw.reliefDepthM,
     ao: raw.ao,
     roughness,
     metallic: spec.metallic,

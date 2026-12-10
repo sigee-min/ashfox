@@ -1222,8 +1222,26 @@ namespace Ashfox.Runtime
             if (r == null || IsWaterRenderer(r)) return;
             foreach (var m in r.sharedMaterials) ApplyTerrainArraysToMaterial(m, baseArr, ormhArr, normArr, orientMask, scale, fadeEnd);
         }
-        public void BindTerrainAtlases(Texture2D baseAtlas, Texture2D ormhAtlas, Texture2D normAtlas, int cols, int rows, int tilePx, int layerCount, float[] orientMask = null, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
+        [Serializable] private sealed class TerrainArrayMetadata
         {
+            public int layerCount;
+            public float[] pomDepthM;
+        }
+
+        public IReadOnlyList<float> TerrainReliefDepthsM { get; private set; } = Array.Empty<float>();
+
+        private static IReadOnlyList<float> ReadTerrainDepths(string terrainArrayJson, int layerCount)
+        {
+            var meta = JsonUtility.FromJson<TerrainArrayMetadata>(terrainArrayJson);
+            if (meta?.pomDepthM == null || layerCount <= 0 || meta.layerCount != layerCount || meta.pomDepthM.Length != layerCount ||
+                Array.Exists(meta.pomDepthM, d => !(d > 0f) || float.IsInfinity(d)))
+                throw new InvalidDataException("Invalid terrain layer relief depths");
+            return Array.AsReadOnly(meta.pomDepthM);
+        }
+
+        public void BindTerrainAtlases(string terrainArrayJson, Texture2D baseAtlas, Texture2D ormhAtlas, Texture2D normAtlas, int cols, int rows, int tilePx, int layerCount, float[] orientMask = null, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
+        {
+            TerrainReliefDepthsM = ReadTerrainDepths(terrainArrayJson, layerCount);
             if (_sharedBaseArr == null && baseAtlas != null) _sharedBaseArr = BuildTerrainTexture2DArray(baseAtlas, cols, rows, tilePx, layerCount, false);
             if (_sharedOrmhArr == null && ormhAtlas != null) _sharedOrmhArr = BuildTerrainTexture2DArray(ormhAtlas, cols, rows, tilePx, layerCount, true);
             if (_sharedNormArr == null && normAtlas != null) _sharedNormArr = BuildTerrainTexture2DArray(normAtlas, cols, rows, tilePx, layerCount, true);

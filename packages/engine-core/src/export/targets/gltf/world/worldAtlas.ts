@@ -5,23 +5,24 @@ import {
   type AshfoxSettingsOverride,
   type BlockTilePx,
 } from '../../../../settings';
-import { synthesizeProceduralTerrainTile } from '../../../../textures/procedural';
+import {
+  proceduralReliefDepthM,
+  synthesizeProceduralTerrainTile,
+} from '../../../../textures/procedural';
 import { TERRAIN_TILE_PX, slotTileOrigin, terrainAtlasSpec } from './worldAtlasSpec';
 import {
   ARCH_SURFACE_ROLES,
   PROP_SURFACE_ROLES,
   TERRAIN_TILE_FAMILIES,
-  TILE_NORMAL_DEPTH_M,
   TILE_STD_MODULE,
   appendArchTileSurfaces,
   appendPropTileSurfaces,
-  tileNormalDepthM,
   type ArchSurfaceRole,
   type PropSurfaceRole,
   type TerrainTileModule,
   type TileSurface,
 } from './worldAtlasPbr';
-import { ARCH_ROLE_EMISSIVE, STRUCTURE_TO_ATLAS_TILE } from './worldArchTiles';
+import { archReliefDepthM, ARCH_ROLE_EMISSIVE, STRUCTURE_TO_ATLAS_TILE } from './worldArchTiles';
 import {
   applyCliffWeatheringStreaks,
   encodeTerrainAtlasPngs,
@@ -84,6 +85,7 @@ const TERRAIN_ALBEDO_SLOTS: readonly TerrainAtlasSlot[] = [
 ];
 
 interface AtlasSlotEntry {
+  readonly reliefDepthM: number;
   readonly albedo: number;
   readonly tile: TerrainAtlasTile | PropSurfaceRole | ArchSurfaceRole;
 }
@@ -92,16 +94,23 @@ const albedoTile = (slot: TerrainAtlasSlot): TerrainAtlasTile =>
   TERRAIN_ALBEDO_VARIANTS.find((v) => v.slot === slot)?.tile ?? (slot as TerrainAtlasTile);
 
 const ATLAS_SLOTS: readonly AtlasSlotEntry[] = [
-  ...TERRAIN_ALBEDO_SLOTS.map((s, albedo) => ({ albedo, tile: albedoTile(s) })),
+  ...TERRAIN_ALBEDO_SLOTS.map((s, albedo) => {
+    const tile = albedoTile(s);
+    return { albedo, tile, reliefDepthM: proceduralReliefDepthM(tile) };
+  }),
   ...PROP_SURFACE_ROLES.map((role, idx) => ({
     albedo: TERRAIN_ALBEDO_SLOTS.length + idx,
+    reliefDepthM: proceduralReliefDepthM(role),
     tile: role,
   })),
   ...ARCH_SURFACE_ROLES.map((role, idx) => ({
     albedo: TERRAIN_ALBEDO_SLOTS.length + PROP_SURFACE_ROLES.length + idx,
+    reliefDepthM: archReliefDepthM(role),
     tile: role,
   })),
 ];
+
+export const ATLAS_POM_DEPTH_M = ATLAS_SLOTS.map((slot) => slot.reliefDepthM);
 
 const PROP_SLOT_START = TERRAIN_ALBEDO_SLOTS.length;
 const ARCH_SLOT_START = PROP_SLOT_START + PROP_SURFACE_ROLES.length;
@@ -211,7 +220,7 @@ const getAtlasRaw = createLazyValue<TerrainAtlasRaw>(() => {
     ALL_ATLAS_TILES,
     surfaces,
     metallic,
-    TILE_NORMAL_DEPTH_M,
+    1,
   );
 });
 
@@ -238,7 +247,7 @@ export const buildTerrainPbrAtlas = (settings?: AshfoxSettingsOverride): Terrain
     ALL_ATLAS_TILES,
     surfaces,
     metallic,
-    tileNormalDepthM(blocks),
+    blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength,
   );
   return encodeTerrainAtlasPngs(spec, raw);
 };

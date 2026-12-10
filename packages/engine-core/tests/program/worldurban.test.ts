@@ -108,7 +108,7 @@ for (const tile of [...URBAN_TERRAIN_TILES, 'asphalt_road', 'concrete_slab'] as 
     maxH = Math.max(maxH, a.height[i]!);
   }
   assert.ok(
-    maxH - minH > 0.15,
+    maxH - minH > 0.15 * a.reliefDepthM,
     `${tile} has height relief (${minH.toFixed(2)}..${maxH.toFixed(2)})`,
   );
 }
@@ -177,6 +177,7 @@ const fakeShader = {
 };
 injectAshfoxTerrainArrayShader(fakeShader as never, {
   base: dummyArr,
+  pomDepthM: [0.03],
   ormh: null,
   normal: null,
   uvScale: 1 / 256,

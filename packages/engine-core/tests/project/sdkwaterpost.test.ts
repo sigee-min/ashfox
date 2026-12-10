@@ -294,6 +294,7 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
           cols: 2,
           rows: 1,
           tilePx: 16,
+          pomDepthM: [0.03, 0.03],
           layerCount: 2,
           orientableLayers: [],
           lipLayers: [],
@@ -364,6 +365,7 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
         cols: 2,
         rows: 1,
         tilePx: 16,
+        pomDepthM: [0.03, 0.03],
         layerCount: 2,
         orientableLayers: [],
         lipLayers: [],
@@ -426,6 +428,7 @@ const runOrientMaskAndReflPomTest = (): void => {
     cols: 1,
     rows: 1,
     tilePx: 16,
+    pomDepthM: [0.03],
     layerCount: 1,
   };
   const bundle = resolveAshfoxTerrainArray(
