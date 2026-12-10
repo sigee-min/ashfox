@@ -19,30 +19,43 @@ const hasSharedTarget = (recipe: Readonly<Record<string, unknown>>): boolean => 
   );
 };
 
-const collectSoundVariantTasks = (entries: readonly PlannedEntry[]) => {
+const collectSoundTasks = (
+  entries: readonly PlannedEntry[],
+  targetsByEntry?: ReadonlyMap<string, readonly TargetExportSpec[]>,
+) => {
   const jobs: {
     readonly entryKey: string;
     readonly weight: number;
-    readonly task: WorkerTaskInput;
+    readonly task: Extract<WorkerTaskInput, { readonly kind: 'build-sound' }>;
   }[] = [];
   for (const entry of entries) {
     if (entry.kind !== 'sound' || !entry.preparedSound) continue;
     const { resolvedRecipe, budget } = entry.preparedSound;
     const variants = budget.variantWork;
-    if (hasSharedTarget(resolvedRecipe) || variants.length <= 1) {
+    const entryKey = entrySelectorKey(entry.entry);
+    const auditTarget = targetsByEntry?.get(entryKey)?.[0]?.name ?? null;
+    // Delivery audits and shared mastering both require the complete variant set.
+    // Check-only fixed-gain entries retain their independent variant jobs.
+    if (auditTarget !== null || hasSharedTarget(resolvedRecipe) || variants.length <= 1) {
       jobs.push({
-        entryKey: entrySelectorKey(entry.entry),
+        entryKey,
         weight: budget.weightedFrames,
-        task: { kind: 'sound-variant', entryPath: entry.sourcePath, resolvedRecipe },
+        task: {
+          kind: 'build-sound',
+          entryPath: entry.sourcePath,
+          resolvedRecipe,
+          auditTarget,
+        },
       });
       continue;
     }
     for (const v of variants) {
       jobs.push({
-        entryKey: entrySelectorKey(entry.entry),
+        entryKey,
         weight: v.weightedFrames,
         task: {
-          kind: 'sound-variant',
+          kind: 'build-sound',
+          auditTarget: null,
           entryPath: entry.sourcePath,
           resolvedRecipe,
           variantId: v.id,
@@ -57,8 +70,9 @@ export const compileUncachedSounds = async (
   uncached: readonly PlannedEntry[],
   pool: WorkerPoolHandle,
   signal?: AbortSignal,
+  targetsByEntry?: ReadonlyMap<string, readonly TargetExportSpec[]>,
 ): Promise<ReadonlyMap<string, readonly SoundProduct[]>> => {
-  const jobs = collectSoundVariantTasks(uncached);
+  const jobs = collectSoundTasks(uncached, targetsByEntry);
   if (jobs.length === 0) return new Map();
   const replies = await pool.run(
     jobs.map((j) => j.task),
@@ -68,8 +82,16 @@ export const compileUncachedSounds = async (
   const byEntry = new Map<string, SoundProduct[]>();
   jobs.forEach((job, idx) => {
     const reply = replies[idx];
-    if (reply?.kind !== 'sound-variant') {
+    if (reply?.kind !== 'build-sound') {
       throw new BuildFailure('build.worker', 'Invalid sound reply', 3);
+    }
+    const auditTarget = job.task.auditTarget;
+    if (
+      auditTarget === null
+        ? reply.audit !== null
+        : reply.audit?.targetName !== auditTarget || reply.audit.passed !== true
+    ) {
+      throw new BuildFailure('build.worker', 'Invalid sound audit evidence', 3);
     }
     const list = byEntry.get(job.entryKey) ?? [];
     list.push(...reply.sounds);
@@ -88,18 +110,7 @@ export const resolveUncachedSoundBuilds = async (
   signal?: AbortSignal,
 ): Promise<void> => {
   if (uncachedSounds.length === 0) return;
-  const compiledMap = await compileUncachedSounds(uncachedSounds, pool, signal);
-  const auditEntries = uncachedSounds.filter(
-    (e) => (targetsByEntry.get(entrySelectorKey(e.entry)) ?? []).length > 0,
-  );
-  if (auditEntries.length > 0) {
-    const auditTasks: WorkerTaskInput[] = auditEntries.map((e) => {
-      const key = entrySelectorKey(e.entry);
-      const firstTarget = targetsByEntry.get(key)![0]!.name;
-      return { kind: 'sound-audit', targetName: firstTarget, sounds: compiledMap.get(key)! };
-    });
-    await pool.run(auditTasks, executeWorkerTask, signal);
-  }
+  const compiledMap = await compileUncachedSounds(uncachedSounds, pool, signal, targetsByEntry);
   for (const entry of uncachedSounds) {
     const key = entrySelectorKey(entry.entry);
     const sounds = compiledMap.get(key)!;
