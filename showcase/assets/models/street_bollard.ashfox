@@ -10,9 +10,9 @@ model street_bollard {
       background = void; background_alpha = 255;
       palette {
         void = prop.ModernUrbanParams.rubber_base;
-        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_light);
-        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_light);
-        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_light);
+        steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
+        enamel = (prop.ModernUrbanParams.enamel_shadow, prop.ModernUrbanParams.enamel_base, prop.ModernUrbanParams.enamel_highlight);
+        rubber = (prop.ModernUrbanParams.rubber_shadow, prop.ModernUrbanParams.rubber_base, prop.ModernUrbanParams.rubber_highlight);
       }
       chart steel box { fill = steel; roughness = 0.38; metallic = 0.82; grain = brushed; }
       chart enamel box { fill = enamel; roughness = 0.32; metallic = 0.12; grain = soft; }

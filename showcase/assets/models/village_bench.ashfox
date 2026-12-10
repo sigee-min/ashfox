@@ -10,8 +10,8 @@ model village_bench {
       background = void; background_alpha = 255;
       palette {
         void = prop.VillagePropParams.spruce_shadow;
-        oak = (prop.VillagePropParams.oak_shadow, prop.VillagePropParams.oak_base, prop.VillagePropParams.oak_light);
-        iron = (prop.VillagePropParams.iron_shadow, prop.VillagePropParams.iron_base, prop.VillagePropParams.iron_light);
+        oak = (prop.VillagePropParams.oak_shadow, prop.VillagePropParams.oak_base, prop.VillagePropParams.oak_highlight);
+        iron = (prop.VillagePropParams.iron_shadow, prop.VillagePropParams.iron_base, prop.VillagePropParams.iron_highlight);
       }
       chart leg box { fill = iron; roughness = 0.46; metallic = 0.78; grain = brushed; }
       chart seat box { fill = oak; roughness = 0.74; metallic = 0.0; grain = wood; }

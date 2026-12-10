@@ -10,8 +10,8 @@ model farm_crate {
       background = void; background_alpha = 255;
       palette {
         void = prop.YardFarmParams.stave_shadow;
-        stave = (prop.YardFarmParams.stave_shadow, prop.YardFarmParams.stave_base, prop.YardFarmParams.stave_light);
-        iron = (prop.YardFarmParams.anvil_shadow, prop.YardFarmParams.anvil_base, prop.YardFarmParams.anvil_light);
+        stave = (prop.YardFarmParams.stave_shadow, prop.YardFarmParams.stave_base, prop.YardFarmParams.stave_highlight);
+        iron = (prop.YardFarmParams.anvil_shadow, prop.YardFarmParams.anvil_base, prop.YardFarmParams.anvil_highlight);
       }
       chart stave box { fill = stave; roughness = 0.78; metallic = 0.0; grain = wood; }
       chart band box { fill = iron; roughness = 0.44; metallic = 0.80; grain = brushed; }

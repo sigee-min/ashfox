@@ -10,9 +10,9 @@ model market_signboard {
       background = void; background_alpha = 255;
       palette {
         void = prop.MarketCraftParams.sign_shadow;
-        canvas = (prop.MarketCraftParams.canvas_shadow, prop.MarketCraftParams.canvas_base, prop.MarketCraftParams.canvas_light);
-        linen = (prop.MarketCraftParams.linen_shadow, prop.MarketCraftParams.linen_base, prop.MarketCraftParams.linen_light);
-        board = (prop.MarketCraftParams.sign_shadow, prop.MarketCraftParams.sign_base, prop.MarketCraftParams.sign_light);
+        canvas = (prop.MarketCraftParams.canvas_shadow, prop.MarketCraftParams.canvas_base, prop.MarketCraftParams.canvas_highlight);
+        linen = (prop.MarketCraftParams.linen_shadow, prop.MarketCraftParams.linen_base, prop.MarketCraftParams.linen_highlight);
+        board = (prop.MarketCraftParams.sign_shadow, prop.MarketCraftParams.sign_base, prop.MarketCraftParams.sign_highlight);
       }
       chart post box { fill = board; roughness = 0.78; metallic = 0.0; grain = wood; }
       chart arm box { fill = board; roughness = 0.78; metallic = 0.0; grain = wood; }
