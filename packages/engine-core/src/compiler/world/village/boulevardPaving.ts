@@ -1,7 +1,8 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldCompiledLane } from '../contract';
 import { gridWorldCoord } from '../noise';
-import { sampleBoulevardGradeY, type BoulevardSection } from './boulevard/plan';
+import { sampleBoulevardGradeY } from './boulevard/frame';
+import type { BoulevardSection } from './boulevard/plan';
 import { gridCellIndex, isWetCell, type VillageTerrainEnv } from './contract';
 import { ASPHALT_SURFACE } from './paving';
 import { URBAN_ROAD_SURFACE_CODES } from './regime';
