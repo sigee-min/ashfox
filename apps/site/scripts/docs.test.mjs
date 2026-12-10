@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setImmediate as afterEvents } from 'node:timers/promises';
+import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { loadDocumentation } from '../src/docs.mjs';
 
@@ -133,3 +135,100 @@ for (const [kind, html] of [
   assert.equal(bytes.readUInt32BE(16), 1200);
   assert.equal(bytes.readUInt32BE(20), 630);
 }
+
+const searchClient = await readFile(new URL('../src/docs-client.js', import.meta.url), 'utf8');
+class SearchElement extends EventTarget {
+  children = [];
+  value = '';
+  set textContent(value) {
+    this.children = [value];
+  }
+  get textContent() {
+    return this.children
+      .map((child) => (typeof child === 'string' ? child : child.textContent))
+      .join('');
+  }
+  append(...children) {
+    this.children.push(...children);
+  }
+}
+
+const searchFixture = (lang) => {
+  const nodes = Object.fromEntries(
+    ['url', 'dialog', 'open', 'input', 'results'].map((key) => [key, new SearchElement()]),
+  );
+  nodes.url.dataset = { docsSearchUrl: '/index.json' };
+  nodes.dialog.showModal = () => {
+    nodes.dialog.open = true;
+  };
+  nodes.input.focus = () => {
+    nodes.input.focused = true;
+  };
+  const document = Object.assign(new EventTarget(), {
+    documentElement: { lang },
+    querySelector: (selector) => nodes[selector.slice('[data-docs-search-'.length, -1)],
+    createElement: () => new SearchElement(),
+  });
+  const requests = [];
+  const fetch = (url) => {
+    assert.equal(url, '/index.json');
+    const request = Promise.withResolvers();
+    requests.push(request);
+    return request.promise;
+  };
+  runInNewContext(searchClient, { document, fetch });
+  return { ...nodes, requests, clickOpen: () => nodes.open.dispatchEvent(new Event('click')) };
+};
+
+const entry = {
+  title: 'Sound',
+  route: '/docs/sound/',
+  section: 'Guide',
+  description: 'Audio',
+  headings: [],
+};
+for (const [lang, error, retry] of [
+  ['en', 'Could not load the search index.', 'Try again'],
+  ['ko', '검색 색인을 불러올 수 없습니다.', '다시 시도'],
+]) {
+  for (const failure of [
+    (request) => request.reject(new Error('offline')),
+    (request) => request.resolve(new Response(null, { status: 503 })),
+    (request) => request.resolve(new Response('{')),
+    (request) => request.resolve(Response.json({})),
+    (request) => request.resolve(Response.json([entry, null])),
+    (request) => request.resolve(Response.json([{ ...entry, headings: 'invalid' }])),
+  ]) {
+    const ui = searchFixture(lang);
+    ui.clickOpen();
+    assert.equal(ui.dialog.open, true);
+    assert.equal(ui.input.focused, true);
+    ui.clickOpen();
+    assert.equal(ui.requests.length, 1);
+    failure(ui.requests[0]);
+    await afterEvents();
+    assert.equal(ui.results.textContent, error + retry);
+    if (lang === 'ko') ui.results.children.at(-1).dispatchEvent(new Event('click'));
+    else {
+      ui.dialog.open = false;
+      ui.clickOpen();
+    }
+    assert.equal(ui.requests.length, 2);
+    ui.input.value = 'audio';
+    ui.input.dispatchEvent(new Event('input'));
+    ui.requests[1].resolve(Response.json([entry, { ...entry, title: 'Other', description: '' }]));
+    await afterEvents();
+    assert.equal(ui.results.textContent, 'SoundGuide · Audio');
+    assert.equal(ui.results.children.at(-1).href, entry.route);
+    ui.clickOpen();
+    assert.equal(ui.requests.length, 2);
+  }
+}
+
+const emptySearch = searchFixture('en');
+emptySearch.clickOpen();
+emptySearch.requests[0].resolve(Response.json([]));
+await afterEvents();
+assert.equal(emptySearch.results.textContent, 'No results found.');
+emptySearch.clickOpen();
+assert.equal(emptySearch.requests.length, 1);
