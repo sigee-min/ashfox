@@ -3,6 +3,7 @@ import { formatThumbAttrs } from '../../../../scripts/landing/viewer/thumbSpec.j
 import { defaultLocale, localeRegistry } from '../locales.mjs';
 import { siteMessages } from '../messages.mjs';
 import { PAGE_SIZE } from '../studio/gallery.js';
+import { NINE_SLICE_PREVIEW_BOUNDS } from '../studio/stage2d.js';
 import { pageShell } from './shell.mjs';
 
 const DOMAIN_ORDER = ['all', 'model', 'structure', 'world', 'vfx', 'sprite', 'tile', 'sound'];
@@ -185,7 +186,9 @@ const render3dStage = (t) => `
         </div>
       </div>`;
 
-const render2dStage = (t) => `
+const render2dStage = (t) => {
+  const { width, height } = NINE_SLICE_PREVIEW_BOUNDS;
+  return `
       <div class="studio-2d" data-stage-2d data-backdrop="checker" hidden>
         <div class="hud-top">
           ${segmented(
@@ -226,10 +229,10 @@ const render2dStage = (t) => `
               </div>
             </div>
             <div class="nineslice-toolbar">
-              <label>${t('nineSliceWidth')} <input type="range" min="80" max="400" value="224" data-nineslice-width></label>
-              <label>${t('nineSliceHeight')} <input type="range" min="64" max="260" value="144" data-nineslice-height></label>
-              <span class="nineslice-meta" data-nineslice-size>224 × 144px</span>
-              <span class="nineslice-meta">${t('nineSliceInsets')} <strong data-nineslice-insets>6px / 6px / 6px / 6px</strong></span>
+              <label>${t('nineSliceWidth')} <input type="range" min="${width.min}" max="${width.max}" value="${width.defaultValue}" data-nineslice-width></label>
+              <label>${t('nineSliceHeight')} <input type="range" min="${height.min}" max="${height.max}" value="${height.defaultValue}" data-nineslice-height></label>
+              <span class="nineslice-meta" data-nineslice-size>${width.defaultValue} × ${height.defaultValue}px</span>
+              <span class="nineslice-meta">${t('nineSliceInsets')} <strong data-nineslice-insets></strong></span>
             </div>
           </div>
           <div class="crosshair-stage" data-crosshair-stage hidden>
@@ -249,6 +252,7 @@ const render2dStage = (t) => `
           </div>
         </div>
       </div>`;
+};
 
 const renderAudioStage = (t) => `
       <div class="studio-audio" data-stage-audio hidden>

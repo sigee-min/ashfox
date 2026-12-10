@@ -1,3 +1,14 @@
+export const NINE_SLICE_PREVIEW_BOUNDS = Object.freeze({
+  width: Object.freeze({ min: 80, max: 400, defaultValue: 224 }),
+  height: Object.freeze({ min: 64, max: 260, defaultValue: 144 }),
+});
+
+export const clampNineSliceAxis = (axis, value) => {
+  const bounds = NINE_SLICE_PREVIEW_BOUNDS[axis];
+  if (!Number.isFinite(value)) return bounds.defaultValue;
+  return Math.max(bounds.min, Math.min(bounds.max, Math.round(value)));
+};
+
 // The compiled sprite sidecar is the only 9-slice authority; no invented margins.
 export const readNineSliceInsets = (entry) => {
   if (entry.meta?.spriteProfile !== 'ui_9slice') return null;
@@ -140,8 +151,8 @@ const bindNineSliceDrag = (handle, state, onResize) => {
   const onMove = (moveEvent) => {
     if (!drag || moveEvent.pointerId !== drag.pointerId) return;
     const { startX, startY, origW, origH } = drag;
-    state.nsW = Math.max(80, Math.min(400, Math.round(origW + (moveEvent.clientX - startX) * 2)));
-    state.nsH = Math.max(64, Math.min(260, Math.round(origH + (moveEvent.clientY - startY) * 2)));
+    state.nsW = clampNineSliceAxis('width', origW + (moveEvent.clientX - startX) * 2);
+    state.nsH = clampNineSliceAxis('height', origH + (moveEvent.clientY - startY) * 2);
     onResize();
   };
   const onEnd = (event) => {
@@ -189,11 +200,11 @@ const bindStage2dEvents = (els, state) => {
     applyZoomFactor(els, state, state.zoom);
   });
   els.nineSliceWidth?.addEventListener('input', (e) => {
-    state.nsW = Number(e.target.value);
+    state.nsW = clampNineSliceAxis('width', Number(e.target.value));
     applyNineSlicePreview(els, state);
   });
   els.nineSliceHeight?.addEventListener('input', (e) => {
-    state.nsH = Number(e.target.value);
+    state.nsH = clampNineSliceAxis('height', Number(e.target.value));
     applyNineSlicePreview(els, state);
   });
 };
@@ -228,6 +239,7 @@ const showStage2dEntry = (els, state, entry, lang) => {
   if (els.crosshairStage) els.crosshairStage.hidden = !isCrosshair;
 
   if (isNineSlice) applyNineSlicePreview(els, state);
+  else if (els.nineSliceInsets) els.nineSliceInsets.textContent = '';
   applyZoomFactor(els, state, state.zoom);
 };
 
@@ -238,8 +250,8 @@ export const initStage2d = (root) => {
     zoom: 4,
     showGrid: false,
     showTile3x3: true,
-    nsW: 224,
-    nsH: 144,
+    nsW: NINE_SLICE_PREVIEW_BOUNDS.width.defaultValue,
+    nsH: NINE_SLICE_PREVIEW_BOUNDS.height.defaultValue,
   };
 
   bindStage2dEvents(els, state);
