@@ -220,8 +220,30 @@ const searchFixture = (lang) => {
     requests.push(request);
     return request.promise;
   };
-  runInNewContext(searchClient, { document, fetch });
-  return { ...nodes, requests, clickOpen: () => nodes.open.dispatchEvent(new Event('click')) };
+  // Observe string operations in the isolated client realm rather than timing searches.
+  const calls = { normalize: [], match: [] };
+  runInNewContext(
+    `
+    const lower = String.prototype.toLowerCase;
+    const includes = String.prototype.includes;
+    String.prototype.toLowerCase = function () {
+      calls.normalize.push(String(this));
+      return lower.call(this);
+    };
+    String.prototype.includes = function (...args) {
+      calls.match.push(String(this));
+      return includes.apply(this, args);
+    };
+    ${searchClient}
+    `,
+    { document, fetch, calls },
+  );
+  return {
+    ...nodes,
+    requests,
+    calls,
+    clickOpen: () => nodes.open.dispatchEvent(new Event('click')),
+  };
 };
 
 const entry = {
@@ -253,6 +275,7 @@ for (const [lang, error, retry] of [
     failure(ui.requests[0]);
     await afterEvents();
     assert.equal(ui.results.textContent, error + retry);
+    assert.deepEqual(ui.calls.normalize, []);
     if (lang === 'ko') ui.results.children.at(-1).dispatchEvent(new Event('click'));
     else {
       ui.dialog.open = false;
@@ -277,3 +300,53 @@ await afterEvents();
 assert.equal(emptySearch.results.textContent, 'No results found.');
 emptySearch.clickOpen();
 assert.equal(emptySearch.requests.length, 1);
+
+// Include misses before and between matches, as well as documents beyond the result cap.
+const catalog = Array.from({ length: 30 }, (_, i) => ({
+  title: `Doc ${i}`,
+  route: `/docs/onlyroute/${i}/`,
+  section: i % 3 === 0 ? 'Other' : 'GUIDE',
+  description: i === 29 ? 'Unique Audio' : 'Overview',
+  headings: i < 12 ? ['Limit'] : i === 29 ? ['Wave', 'FoRm'] : [],
+}));
+const haystacks = catalog.map(
+  (doc) => `${doc.title} ${doc.section} ${doc.description} ${doc.headings.join(' ')}`,
+);
+const ui = searchFixture('en');
+ui.clickOpen();
+ui.requests[0].resolve(Response.json(catalog));
+await afterEvents();
+assert.deepEqual(ui.calls.normalize, [...haystacks, '']);
+assert.deepEqual(ui.calls.match, []);
+
+const resultRoutes = () =>
+  ui.results.children.filter((child) => child.href).map((child) => child.href);
+const routesAt = (indices) => indices.map((i) => catalog[i].route);
+const firstTwelve = Array.from({ length: 12 }, (_, i) => i);
+assert.deepEqual(resultRoutes(), routesAt(firstTwelve));
+
+for (const [query, indices, scanCount] of [
+  ['', firstTwelve, 0],
+  ['  \t ', firstTwelve, 0],
+  [' gUiDE ', [1, 2, 4, 5, 7, 8, 10, 11, 13, 14, 16, 17], 18],
+  ['limit', firstTwelve, 12],
+  ['DoC 2', [2, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29], 30],
+  ['UNIQUE audio', [29], 30],
+  ['wave FORM', [29], 30],
+  ['Audio Wave', [29], 30],
+  ['onlyroute', [], 30],
+]) {
+  ui.calls.normalize.length = 0;
+  ui.calls.match.length = 0;
+  ui.input.value = query;
+  ui.input.dispatchEvent(new Event('input'));
+  assert.deepEqual(resultRoutes(), routesAt(indices), query);
+  if (indices.length === 0) assert.equal(ui.results.textContent, 'No results found.');
+  assert.deepEqual(ui.calls.normalize, [query.trim()], query);
+  assert.deepEqual(
+    ui.calls.match,
+    haystacks.slice(0, scanCount).map((hay) => hay.toLowerCase()),
+    query,
+  );
+  assert.equal(ui.requests.length, 1);
+}

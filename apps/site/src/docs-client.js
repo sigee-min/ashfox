@@ -25,19 +25,28 @@ const fetchSearchIndex = async (url) => {
   if (!response.ok) throw new Error('Search index request failed');
   const index = await response.json();
   if (!Array.isArray(index) || !index.every(isSearchDoc)) throw new Error('Invalid search index');
-  return index;
+  return index.map(({ title, section, description, route, headings }) => ({
+    title,
+    section,
+    description,
+    route,
+    hay: `${title} ${section} ${description} ${headings.join(' ')}`.toLowerCase(),
+  }));
 };
 
-const matchesSearchDoc = (doc, query) => {
-  if (!query) return true;
-  const hay =
-    `${doc.title} ${doc.section} ${doc.description} ${doc.headings.join(' ')}`.toLowerCase();
-  return hay.includes(query);
+const matchSearchDocs = (index, query) => {
+  const q = query.trim().toLowerCase();
+  const matches = [];
+  for (const item of index) {
+    if (q && !item.hay.includes(q)) continue;
+    matches.push(item);
+    if (matches.length === 12) break;
+  }
+  return matches;
 };
 
 const renderSearchResults = (results, index, query, messages) => {
-  const q = query.trim().toLowerCase();
-  const matches = index.filter((doc) => matchesSearchDoc(doc, q)).slice(0, 12);
+  const matches = matchSearchDocs(index, query);
   results.textContent = matches.length ? '' : messages.empty;
   for (const item of matches) {
     const a = document.createElement('a');
