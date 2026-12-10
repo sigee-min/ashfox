@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createVoiceFxRack } from '../../src/fx';
 import { applyMasterBus } from '../../src/master';
 import { createMaterial } from '../../src/material';
 import { random } from '../../src/random';
 import { measure } from '../../src/render';
+import { encodeWav } from '../../src/wav';
 import { createWhoosh } from '../../src/whoosh';
 
 const RATE = 48000;
@@ -52,6 +54,39 @@ for (const mode of ['tube', 'grit', 'fold'] as const) {
   assert.ok(alias13500 < fund * 1e-4, `${mode} aliased into 13.5 kHz: ${alias13500 / fund}`);
   assert.ok(Math.abs(measure(settled).dc) < 1e-3, `${mode} left DC offset`);
 }
+
+// PCM16 hashes from the separate drive and exciter implementations, at both cutoff regimes.
+const drivePcmHashes = {
+  tape: 'b223cbdffb81ad53305d8de73adf3d8f69fab175ddc2d55cb76487432c268ee9',
+  tube: '641cc368fa7c475afab41e5ad0e2e4dad9630f6b3171954e2c1c77f55f249979',
+  grit: 'd2672281d93784da96ff9338ab7b01916ed5f56a0bf5655d20bc548084989109',
+  fold: 'b10df388f2a8cc8c4eed55b860dca26106bdeadc2f1d92a51d72ed33fd3ad97f',
+} as const;
+const oversampledPcmHash = (voice: Parameters<typeof createVoiceFxRack>[0]): string => {
+  const hash = createHash('sha256');
+  for (const rate of [24000, RATE]) {
+    const pcm = new Float64Array(512);
+    for (let frame = 0; frame < pcm.length / 2; frame += 1) {
+      pcm[frame * 2] = (((frame * 17) % 31) - 15) / 64;
+      pcm[frame * 2 + 1] = frame < 32 ? 0 : (((frame * 11) % 23) - 11) / 48;
+    }
+    createVoiceFxRack(voice, rate).applyAll(pcm, 2);
+    hash.update(encodeWav(pcm, rate, 2).subarray(44));
+  }
+  return hash.digest('hex');
+};
+for (const mode of ['tape', 'tube', 'grit', 'fold'] as const) {
+  assert.equal(
+    oversampledPcmHash({ drive: { amount: 2.75, mode } }),
+    drivePcmHashes[mode],
+    `${mode} drive PCM16 changed`,
+  );
+}
+assert.equal(
+  oversampledPcmHash({ exciter: { amount: 1.2, freq: 2400, air: 0.7 } }),
+  '9ff90ca2ab2aabeadf6582d970d2ecbfeab577f08f05e88457254875a7bfbe7c',
+  'exciter PCM16 changed',
+);
 
 // 2. Whoosh hard-cut: aerodynamic ceiling <= 4.2 kHz, no 20 kHz screech, and 80-240 Hz sub-air weight.
 const whooshFrames = 24000;
