@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { BuildFailure } from '@ashfox/asset-build';
+import { formatDiagnosticLine } from '../diagnostics';
 import { startDevSession } from './watch';
 
 interface DevCliOptions {
@@ -46,17 +47,34 @@ const parseDevArgs = (args: readonly string[]): DevCliOptions => {
 };
 
 const openBrowserUrl = (url: string): void => {
-  const cmd =
+  const [command, args]: [string, string[]] =
     process.platform === 'darwin'
       ? ['open', [url]]
       : process.platform === 'win32'
         ? ['cmd', ['/c', 'start', '', url]]
         : ['xdg-open', [url]];
-  const child = spawn(cmd[0] as string, cmd[1] as string[], {
-    detached: true,
-    stdio: 'ignore',
-  });
-  child.unref();
+  const warn = (reason: string): void => {
+    process.stderr.write(
+      formatDiagnosticLine(
+        {
+          code: 'dev.browser',
+          message: `Warning: Could not open the browser (${reason}). Open the printed URL manually.`,
+        },
+        'ashfox dev',
+      ),
+    );
+  };
+
+  try {
+    const child = spawn(command, args, { detached: true, stdio: 'ignore' });
+    child.once('error', (error) => warn(error.message));
+    child.once('exit', (code, signal) => {
+      if (code !== 0) warn(signal ? `signal ${signal}` : `exit code ${code}`);
+    });
+    child.unref();
+  } catch (error) {
+    warn(error instanceof Error ? error.message : String(error));
+  }
 };
 
 export const runDevCommand = async (
