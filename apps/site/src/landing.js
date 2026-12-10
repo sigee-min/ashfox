@@ -87,8 +87,8 @@
   // One-shot effects hold their last frame; replay them after a short rest while they are on screen.
   const loopOneShot = (host, controller) => {
     window.setInterval(() => {
-      if (!visibleHosts.has(host) || controller.getState().playing) return;
-      controller.replay?.();
+      if (reducedMotion.matches || !visibleHosts.has(host) || controller.getState().playing) return;
+      controller.replay?.({ auto: true });
     }, VFX_REST_MS);
   };
 
@@ -98,7 +98,8 @@
     setLoadStatus(host, 'loading', 0.02);
     const controller = await viewer.mountScene(host, host.dataset.stageModel, {
       domain: host.dataset.stageDomain,
-      autoRotate: !reducedMotion.matches,
+      autoRotate: true,
+      previewClip: host.dataset.stageMotion || undefined,
       maxFps: 30,
       maxPixelRatio: 1.5,
       cameraMode: 'orbit',
@@ -114,8 +115,7 @@
       return;
     }
     host.dataset.phase = 'ready';
-    if (host.dataset.stageMotion) controller.setClip?.(host.dataset.stageMotion);
-    if (host.dataset.stageDomain === 'vfx' && !reducedMotion.matches) loopOneShot(host, controller);
+    if (host.dataset.stageDomain === 'vfx') loopOneShot(host, controller);
     controllers.set(host, controller);
     syncSection(host.closest('[data-scene]'));
   };

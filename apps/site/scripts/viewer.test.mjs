@@ -3,7 +3,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const tests = ['viewer.test.mjs', 'viewerWorld.test.mjs', 'lighting.test.mjs', 'parity.test.mjs'];
+const tests = [
+  'viewer.test.mjs',
+  'viewerWorld.test.mjs',
+  'lighting.test.mjs',
+  'parity.test.mjs',
+  'motion.test.mjs',
+];
 
 const runTest = (file) =>
   new Promise((resolve, reject) => {

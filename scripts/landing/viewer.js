@@ -232,7 +232,7 @@ const createStudioController = (host, initialOptions = {}) => {
         worldLife = createWorldLifeController(currentModel, worldState.life);
       }
       lod.attachModel(currentModel, bounds);
-      motion.attach(currentModel, gltf.animations);
+      motion.attach(currentModel, gltf.animations, opts.previewClip ?? initialOptions.previewClip);
 
       if (fallback) fallback.hidden = true;
       host.dataset.ready = 'true';
@@ -256,6 +256,7 @@ const createStudioController = (host, initialOptions = {}) => {
 
   const onReducedChange = () => {
     studioControls.syncAutoRotate();
+    motion.syncReducedMotion();
     emitState();
   };
   reducedQuery.addEventListener('change', onReducedChange);
