@@ -1,5 +1,7 @@
 // The compiled sprite sidecar is the only 9-slice authority; no invented margins.
-const normalizeNineSlice = (ns) => {
+export const readNineSliceInsets = (entry) => {
+  if (entry.meta?.spriteProfile !== 'ui_9slice') return null;
+  const ns = entry.meta.nineSlice;
   if (!ns || typeof ns !== 'object' || Array.isArray(ns)) return null;
   const { top, right, bottom, left } = ns;
   return [top, right, bottom, left].every(Number.isInteger) ? { top, right, bottom, left } : null;
@@ -98,7 +100,7 @@ const applyZoomFactor = (els, state, factor) => {
 const applyNineSlicePreview = (els, state) => {
   const { nineSliceBox, nineSliceWidth, nineSliceHeight, nineSliceSize, nineSliceInsets } = els;
   if (!nineSliceBox || !state.activeEntry) return;
-  const ns = normalizeNineSlice(state.activeEntry.meta?.nineSlice);
+  const ns = readNineSliceInsets(state.activeEntry);
   if (!ns) return;
   nineSliceBox.style.width = `${state.nsW}px`;
   nineSliceBox.style.height = `${state.nsH}px`;
@@ -183,8 +185,7 @@ const showStage2dEntry = (els, state, entry, lang) => {
   if (!els.stage) return;
   els.stage.hidden = false;
   const isTile = entry.domain === 'tile';
-  const isNineSlice =
-    entry.meta?.spriteProfile === 'ui_9slice' && normalizeNineSlice(entry.meta?.nineSlice) !== null;
+  const isNineSlice = readNineSliceInsets(entry) !== null;
   const isCrosshair = entry.meta?.spriteProfile === 'crosshair';
   const label = entry.name?.[lang] || entry.name?.en || entry.id;
 
