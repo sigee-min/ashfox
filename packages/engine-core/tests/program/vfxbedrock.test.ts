@@ -180,6 +180,32 @@ const evalShape = (expr: string | number, r: readonly [number, number, number]):
   return new Function('cosd', 'sind', `return ${js};`)(cosd, sind) as number;
 };
 const base = presets.find(([, r]) => r.emitters.length > 0)![1];
+
+// Repeated normalized IDs skip suffixes reserved by authored emitter IDs.
+{
+  const recipe = {
+    ...base,
+    name: 'flame_cleave',
+    emitters: ['sparks', 'Sparks', 'SPARKS', 'sparks_2'].map((id, seed) => ({
+      ...base.emitters[0]!,
+      id,
+      seed,
+    })),
+  };
+  const names = ['sparks', 'sparks_3', 'sparks_4', 'sparks_2'];
+  for (let run = 0; run < 2; run += 1) {
+    const { particles } = lowerBedrockParticles(recipe);
+    assert.deepEqual(
+      particles.map(({ path }) => path),
+      names.map((name) => `particles/flame_cleave_${name}.particle.json`),
+    );
+    assert.deepEqual(
+      particles.map(({ spec }) => spec.particle_effect.description.identifier),
+      names.map((name) => `ashfox:flame_cleave_${name}`),
+    );
+  }
+}
+
 const withShape = (patch: Partial<VfxEmitterSpec>): Record<string, any> => {
   const emitter = { ...base.emitters[0]!, ...patch } as VfxEmitterSpec;
   const pack = lowerBedrockParticles({ ...base, elements: [], emitters: [emitter] });

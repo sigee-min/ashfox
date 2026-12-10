@@ -367,15 +367,41 @@ const appearanceComponents = (
   };
 };
 
-const lowerEmitter = (recipe: VfxRecipe, emitter: VfxEmitterSpec): BedrockParticleFile => {
-  const safeName = safeToken(recipe.name);
-  const safeId = safeToken(emitter.id);
+const allocateEmitters = (emitters: readonly VfxEmitterSpec[]) => {
+  const entries = emitters.map((emitter) => ({ emitter, token: safeToken(emitter.id) }));
+  const reserved = new Set(entries.map(({ token }) => token));
+  const nextSuffix = new Map<string, number>();
+
+  return entries.map(({ emitter, token }) => {
+    let suffix = nextSuffix.get(token);
+    if (suffix === undefined) {
+      nextSuffix.set(token, 2);
+      return { emitter, token };
+    }
+
+    let candidate: string;
+    do {
+      candidate = `${token}_${suffix}`;
+      suffix += 1;
+    } while (reserved.has(candidate));
+    nextSuffix.set(token, suffix);
+    reserved.add(candidate);
+    return { emitter, token: candidate };
+  });
+};
+
+const lowerEmitter = (
+  recipe: VfxRecipe,
+  emitter: VfxEmitterSpec,
+  safeName: string,
+  particleName: string,
+): BedrockParticleFile => {
   const count = bakedParticleCount(emitter);
   const spec: BedrockParticleSpec = {
     format_version: '1.10.0',
     particle_effect: {
       description: {
-        identifier: `ashfox:${safeName}_${safeId}`,
+        identifier: `ashfox:${particleName}`,
         basic_render_parameters: {
           material: bedrockMaterial(emitter.blendMode),
           texture: `textures/particle/${safeName}_${emitter.particle}`,
@@ -393,7 +419,7 @@ const lowerEmitter = (recipe: VfxRecipe, emitter: VfxEmitterSpec): BedrockPartic
       },
     },
   };
-  return Object.freeze({ path: `particles/${safeName}_${safeId}.particle.json`, spec });
+  return Object.freeze({ path: `particles/${particleName}.particle.json`, spec });
 };
 
 /** Deterministically lower a VFX recipe into a self-contained Bedrock resource-pack fragment. */
@@ -406,11 +432,11 @@ export const lowerBedrockParticles = (recipe: VfxRecipe): BedrockParticlePack =>
       detail: 'mesh elements ship only in the GLB; Bedrock particles cannot carry them',
     });
   }
-  const particles = recipe.emitters.map((emitter) => {
-    collectLosses(emitter, losses);
-    return lowerEmitter(recipe, emitter);
-  });
   const safeName = safeToken(recipe.name);
+  const particles = allocateEmitters(recipe.emitters).map(({ emitter, token }) => {
+    collectLosses(emitter, losses);
+    return lowerEmitter(recipe, emitter, safeName, `${safeName}_${token}`);
+  });
   const shapes = [...new Set(recipe.emitters.map((e) => e.particle))].sort();
   const textures = shapes.map((shape) =>
     Object.freeze({
