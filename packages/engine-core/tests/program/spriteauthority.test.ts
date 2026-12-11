@@ -13,6 +13,7 @@ import {
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { bleedTransparentRgb, createCanonicalRaster } from '../../src/compiler/sprite/raster';
 import { encodeCanonicalPng } from '../../src/textures/textureRecipe/png';
+import type { CanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -72,6 +73,68 @@ const bled = bleedTransparentRgb(
   createCanonicalRaster(3, 1, new Uint8Array([200, 100, 50, 255, 0, 0, 0, 0, 0, 0, 0, 0])),
 );
 assert.deepEqual([...bled.rgba.copy()], [200, 100, 50, 255, 200, 100, 50, 0, 200, 100, 50, 0]);
+const verifyBleedZeroAllocations = (): void => {
+  const width = 256;
+  const height = 256;
+  const opaqueBytes = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    opaqueBytes[i * 4] = 120;
+    opaqueBytes[i * 4 + 1] = 160;
+    opaqueBytes[i * 4 + 2] = 200;
+    opaqueBytes[i * 4 + 3] = 255;
+  }
+  const opaque = createCanonicalRaster(width, height, opaqueBytes);
+  const transparent = createCanonicalRaster(width, height, new Uint8Array(width * height * 4));
+  const customOpaque: CanonicalTextureRaster = Object.freeze({
+    width: 4,
+    height: 4,
+    rgba: Object.freeze({
+      length: 64,
+      at: (index: number) => (index % 4 === 3 ? 255 : 42),
+      copy: () => {
+        assert.fail('bleedTransparentRgb must not copy a fully opaque raster');
+      },
+      *[Symbol.iterator]() {
+        for (let i = 0; i < 64; i += 1) yield i % 4 === 3 ? 255 : 42;
+      },
+    }),
+  });
+  const OrigUint8Array = globalThis.Uint8Array;
+  const OrigInt32Array = globalThis.Int32Array;
+  let uint8Allocations = 0;
+  let int32Allocations = 0;
+  globalThis.Uint8Array = new Proxy(OrigUint8Array, {
+    construct(target, args, newTarget) {
+      uint8Allocations += 1;
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  globalThis.Int32Array = new Proxy(OrigInt32Array, {
+    construct(target, args, newTarget) {
+      int32Allocations += 1;
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  try {
+    assert.equal(bleedTransparentRgb(opaque), opaque, 'fully opaque raster preserves identity');
+    assert.equal(
+      bleedTransparentRgb(transparent),
+      transparent,
+      'fully transparent raster preserves identity',
+    );
+    assert.equal(
+      bleedTransparentRgb(customOpaque),
+      customOpaque,
+      'unbacked fully opaque raster preserves identity without copying',
+    );
+    assert.equal(uint8Allocations, 0, 'opaque and transparent rasters allocate zero Uint8Arrays');
+    assert.equal(int32Allocations, 0, 'opaque and transparent rasters allocate zero Int32Arrays');
+  } finally {
+    globalThis.Uint8Array = OrigUint8Array;
+    globalThis.Int32Array = OrigInt32Array;
+  }
+};
+verifyBleedZeroAllocations();
 if (sliced.ok) {
   const { raster } = sliced.products[0]!;
   const rgba = raster.rgba.copy();
