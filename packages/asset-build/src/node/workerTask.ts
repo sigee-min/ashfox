@@ -2,7 +2,6 @@ import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
 import {
   collectModelCueTarget,
-  readDirectoryWorkspace,
   vfxExportWarnings,
   waitForMeshoptEncoder,
   type AshfoxSettingsOverride,
@@ -17,14 +16,13 @@ import {
 if (!isMainThread) {
   void waitForMeshoptEncoder();
 }
-import { checkSnapshot } from '../bundle/compile';
+import { checkSnapshot, makeTransientSnapshot } from '../bundle/compile';
 import { failureMessage } from '../bundle/failure';
 import {
   BuildFailure,
   type Artifact,
   type MetadataByKind,
   type FailureDiagnostic,
-  type Snapshot,
 } from '../bundle/contract';
 import type { DeliveryTarget, ProductKind } from '../bundle/delivery/contract';
 import { openModelProject } from '../bundle/delivery/model';
@@ -144,15 +142,6 @@ type WorkerTaskResult =
 
 const LINEAGE_PLACEHOLDER_KEY = '0000000000000000000000000000000000000000000000000000000000000000';
 
-const makeSubSnapshot = (configuration: string, files: readonly DirectoryFile[]): Snapshot => ({
-  input: '.ashfoxworkspace',
-  root: '',
-  configuration,
-  config: readDirectoryWorkspace(configuration),
-  files,
-  hash: '',
-});
-
 const resolveSoundTaskRecipe = (
   task: Extract<WorkerTaskInput, { readonly kind: 'build-sound' }>,
 ): Readonly<Record<string, unknown>> => {
@@ -183,8 +172,10 @@ const runBuildSoundTask = (
 const runCheckEntryTask = (
   task: Extract<WorkerTaskInput, { readonly kind: 'check-entry' }>,
 ): WorkerTaskResult => {
-  const product = checkSnapshot(makeSubSnapshot(task.configuration, task.files), task.settings)
-    .products[0]!;
+  const product = checkSnapshot(
+    makeTransientSnapshot(task.configuration, task.files),
+    task.settings,
+  ).products[0]!;
   return {
     kind: 'check-entry',
     productKind: product.kind,
@@ -212,7 +203,7 @@ const runCheckEntryTask = (
 const runBuildSpriteTask = async (
   task: Extract<WorkerTaskInput, { readonly kind: 'build-sprite' }>,
 ): Promise<WorkerTaskResult> => {
-  const product = checkSnapshot(makeSubSnapshot(task.configuration, task.files)).products[0]!;
+  const product = checkSnapshot(makeTransientSnapshot(task.configuration, task.files)).products[0]!;
   if (product.kind !== 'sprite') throw new BuildFailure('workspace.compile', 'Expected sprite', 3);
   const targets: TargetOutput[] = [];
   for (const targetName of task.targetNames) {
@@ -233,7 +224,7 @@ const runBuildSpriteTask = async (
 const runBuildStructureTask = async (
   task: Extract<WorkerTaskInput, { readonly kind: 'build-structure' }>,
 ): Promise<WorkerTaskResult> => {
-  const product = checkSnapshot(makeSubSnapshot(task.configuration, task.files)).products[0]!;
+  const product = checkSnapshot(makeTransientSnapshot(task.configuration, task.files)).products[0]!;
   if (product.kind !== 'structure') {
     throw new BuildFailure('workspace.compile', 'Expected structure', 3);
   }
@@ -293,7 +284,8 @@ const withVariantDamageState = <
 const runBuildModelTask = async (
   task: Extract<WorkerTaskInput, { readonly kind: 'build-model' }>,
 ): Promise<WorkerTaskResult> => {
-  const rawProduct = checkSnapshot(makeSubSnapshot(task.configuration, task.files)).products[0]!;
+  const rawProduct = checkSnapshot(makeTransientSnapshot(task.configuration, task.files))
+    .products[0]!;
   if (rawProduct.kind !== 'model') throw new BuildFailure('workspace.compile', 'Expected model', 3);
   const product = withVariantDamageState(rawProduct, task.damageState);
   const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;

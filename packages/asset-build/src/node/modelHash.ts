@@ -3,7 +3,6 @@ import {
   computePackageInterfaceHash,
   computeWorkspaceHash,
   projectLocalWorkspaceLock,
-  readDirectoryWorkspace,
   sliceWorkspace,
   virtualLibrarySpecifierFromPath,
   workspaceFailures,
@@ -13,8 +12,7 @@ import {
   type Sha256Digest,
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
-import { checkSnapshot } from '../bundle/compile';
-import type { Snapshot } from '../bundle/contract';
+import { checkSnapshot, makeTransientSnapshot } from '../bundle/compile';
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { cacheJson } from './cacheSchema';
@@ -125,15 +123,7 @@ const probePackageInterfaceHash = (
     packagesOverride: pkgs,
     appendStd: false,
   }).configJson;
-  const snap: Snapshot = {
-    input: '.ashfoxworkspace',
-    root: '',
-    configuration: subConfig,
-    config: readDirectoryWorkspace(subConfig),
-    files,
-    hash: '',
-  };
-  const checked = checkSnapshot(snap);
+  const checked = checkSnapshot(makeTransientSnapshot(subConfig, files));
   const modelProd = checked.products.find((p) => p.kind === 'model');
   if (!modelProd || modelProd.kind !== 'model') {
     throw new Error(`Missing model workspace lock for ${targetPkg.name}`);
