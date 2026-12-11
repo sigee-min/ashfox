@@ -188,4 +188,120 @@ try {
   readerGetter.mock.restore();
 }
 
+// Valid project materialization must never build a root source line index via sourceRefAt,
+// while invalid project documents lazily resolve it once with exact source locations.
+const diagnosticModule: typeof import('../../src/project/workspace/diagnostic') = require('../../src/project/workspace/diagnostic');
+const validateModule: typeof import('../../src/validation/project/validate') = require('../../src/validation/project/validate');
+const originalSourceRefAt = diagnosticModule.sourceRefAt;
+const sourceRefSpy = mock.fn(originalSourceRefAt);
+const sourceRefGetter = mock.getter(diagnosticModule, 'sourceRefAt', () => sourceRefSpy);
+const validateSpy = mock.fn(validateModule.validateProjectDocument);
+const validateGetter = mock.getter(validateModule, 'validateProjectDocument', () => validateSpy);
+try {
+  const entries = [
+    { selector: entry, path: 'wolf/main.ashfox' },
+    { selector: { packageName: 'wolf', entryName: 'other' }, path: 'wolf/other.ashfox' },
+  ] as const;
+
+  for (const { selector } of entries) {
+    sourceRefSpy.mock.resetCalls();
+    const opened = openAssetProject({ workspace: multipleEntries, entry: selector, identity });
+    assert.ok(opened.ok, opened.ok ? '' : opened.diagnostics[0]?.message);
+    assert.equal(
+      sourceRefSpy.mock.callCount(),
+      0,
+      'valid project materialization executes zero sourceRefAt calls',
+    );
+  }
+
+  // Warning-only validation reports also succeed without invoking sourceRefAt.
+  sourceRefSpy.mock.resetCalls();
+  validateSpy.mock.mockImplementationOnce(() => ({
+    valid: true,
+    findings: [
+      {
+        severity: 'warning',
+        code: 'cube.fully_occluded',
+        path: 'scene.nodes.inner',
+        message: 'non-fatal warning',
+      },
+    ],
+  }));
+  const warningOnly = openAssetProject({ workspace: multipleEntries, entry, identity });
+  assert.ok(warningOnly.ok);
+  assert.equal(
+    sourceRefSpy.mock.callCount(),
+    0,
+    'warning-only validation reports execute zero sourceRefAt calls',
+  );
+
+  // Invalid project documents emit identical error diagnostics with exact root source locations.
+  for (const { selector, path } of entries) {
+    const entryFile = multipleEntries.files.find((file) => file.path === path);
+    assert.ok(entryFile);
+    const expectedRoot = originalSourceRefAt(
+      selector.packageName,
+      path,
+      entryFile.source,
+      0,
+      Math.max(1, entryFile.source.length),
+    );
+    assert.deepEqual(expectedRoot.start, { offset: 0, line: 1, column: 1 });
+    assert.equal(expectedRoot.end.offset, entryFile.source.length);
+    assert.ok(expectedRoot.end.line > 1, 'multiline fixture exercises line-index computation');
+
+    sourceRefSpy.mock.resetCalls();
+    validateSpy.mock.mockImplementationOnce(() => ({
+      valid: false,
+      findings: [
+        {
+          severity: 'warning',
+          code: 'cube.fully_occluded',
+          path: 'scene.nodes.inner',
+          message: 'ignored warning',
+        },
+        {
+          severity: 'error',
+          code: 'scene.root_missing',
+          path: 'scene.nodes.root',
+          message: 'broken root',
+        },
+        {
+          severity: 'error',
+          code: 'cube.texture_missing',
+          path: 'textures.0',
+          message: 'missing albedo',
+        },
+      ],
+    }));
+    const failed = openAssetProject({ workspace: multipleEntries, entry: selector, identity });
+    assert.equal(failed.ok, false);
+    if (!failed.ok) {
+      assert.equal(
+        sourceRefSpy.mock.callCount(),
+        1,
+        'invalid document resolves rootSourceRef lazily once',
+      );
+      assert.deepEqual(failed.diagnostics, [
+        {
+          severity: 'error',
+          code: 'asset.document.scene.root_missing',
+          message: 'scene.nodes.root: broken root',
+          source: expectedRoot,
+        },
+        {
+          severity: 'error',
+          code: 'asset.document.cube.texture_missing',
+          message: 'textures.0: missing albedo',
+          source: expectedRoot,
+        },
+      ]);
+      assert.equal(failed.diagnostics[0]?.source, failed.diagnostics[1]?.source);
+    }
+  }
+} finally {
+  validateGetter.mock.restore();
+  sourceRefGetter.mock.restore();
+}
+
 console.log('workspace project boundary ok');

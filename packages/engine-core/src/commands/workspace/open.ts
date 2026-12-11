@@ -96,16 +96,12 @@ const documentValidationDiagnostics = (
   path: string,
 ): readonly WorkspaceDiagnostic[] => {
   const report = validateProjectDocument(document);
+  const errors = report.findings.filter((finding) => finding.severity === 'error');
+  if (errors.length === 0) return [];
   const root = rootSourceRef(workspace, packageName, path);
-  return report.findings
-    .filter((finding) => finding.severity === 'error')
-    .map((finding) =>
-      errorDiagnostic(
-        `asset.document.${finding.code}`,
-        `${finding.path}: ${finding.message}`,
-        root,
-      ),
-    );
+  return errors.map((finding) =>
+    errorDiagnostic(`asset.document.${finding.code}`, `${finding.path}: ${finding.message}`, root),
+  );
 };
 
 const snapshotIdentitySeed = (
