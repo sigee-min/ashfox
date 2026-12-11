@@ -80,4 +80,5 @@ export {
   type CompiledWorkspaceHooksResult,
   type HookSchemaSummary,
   type WorkspaceHookFile,
+  type WorkspaceHookSourceReader,
 } from './resolve';
