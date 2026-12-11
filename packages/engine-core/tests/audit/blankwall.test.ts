@@ -99,6 +99,7 @@ const testMaxBlankExteriorWallGate = (): void => {
     0,
     emptyLighting([12, 9, 10]),
     emptyMesh,
+    [],
   );
   assert.equal(gateById(blankRep, 'max_blank_exterior_wall').passed, false);
   assert.ok(blankRep.score <= 45);
@@ -123,6 +124,7 @@ const testMaxBlankExteriorWallGate = (): void => {
     0,
     emptyLighting([12, 9, 10]),
     emptyMesh,
+    [],
   );
   assert.equal(
     gateById(fixedRep, 'max_blank_exterior_wall').passed,
@@ -143,7 +145,7 @@ const testSteppedComponentFindsQualifyingRect = (): void => {
     g.set(3, 1, z, 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]');
     g.set(3, 2, z, 'minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]');
   }
-  const rep = evaluateStructureQuality(g.grid, 0, emptyLighting([34, 9, 8]), emptyMesh);
+  const rep = evaluateStructureQuality(g.grid, 0, emptyLighting([34, 9, 8]), emptyMesh, []);
   assert.equal(gateById(rep, 'max_blank_exterior_wall').passed, false);
   assert.ok(
     gateById(rep, 'max_blank_exterior_wall').message.includes('10x6'),
@@ -161,7 +163,13 @@ const testSteppedComponentFindsQualifyingRect = (): void => {
     stone.set(3, 1, z, 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]');
     stone.set(3, 2, z, 'minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]');
   }
-  const stoneRep = evaluateStructureQuality(stone.grid, 0, emptyLighting([34, 7, 8]), emptyMesh);
+  const stoneRep = evaluateStructureQuality(
+    stone.grid,
+    0,
+    emptyLighting([34, 7, 8]),
+    emptyMesh,
+    [],
+  );
   assert.equal(gateById(stoneRep, 'max_blank_exterior_wall').passed, false);
   assert.ok(
     gateById(stoneRep, 'max_blank_exterior_wall').message.includes('10x4'),
@@ -180,7 +188,7 @@ const testCheckerboardElevationBoundedPerformance = (): void => {
     }
   }
   const t0 = performance.now();
-  const rep = evaluateStructureQuality(g.grid, 0, emptyLighting([64, 34, 8]), emptyMesh);
+  const rep = evaluateStructureQuality(g.grid, 0, emptyLighting([64, 34, 8]), emptyMesh, []);
   const elapsedMs = performance.now() - t0;
   assert.equal(gateById(rep, 'max_blank_exterior_wall').passed, true);
   assert.ok(elapsedMs < 500, `Expected checkerboard blankWall scan < 500ms, got ${elapsedMs}ms`);
@@ -212,21 +220,33 @@ const testBlankUnarticulatedGableTriangleFails = (): void => {
   }
   for (let z = 1; z <= 6; z += 1) g.set(5, 8, z, 'minecraft:spruce_slab');
 
-  const unarticulated = evaluateStructureQuality(g.grid, 0, emptyLighting([11, 10, 8]), emptyMesh);
+  const unarticulated = evaluateStructureQuality(
+    g.grid,
+    0,
+    emptyLighting([11, 10, 8]),
+    emptyMesh,
+    [],
+  );
   const blankGate = gateById(unarticulated, 'max_blank_exterior_wall');
   assert.equal(blankGate.passed, false);
   assert.ok(blankGate.message.toLowerCase().includes('gable'), blankGate.message);
 
-  const articulated = evaluateStructureQuality(g.grid, 0, emptyLighting([11, 10, 8]), {
-    ...emptyMesh,
-    trimCount: 32,
-    articulatedGables: ['north:1', 'south:6'],
-  });
+  const articulated = evaluateStructureQuality(
+    g.grid,
+    0,
+    emptyLighting([11, 10, 8]),
+    {
+      ...emptyMesh,
+      trimCount: 32,
+      articulatedGables: ['north:1', 'south:6'],
+    },
+    [],
+  );
   assert.equal(gateById(articulated, 'max_blank_exterior_wall').passed, true);
 
   g.set(5, 5, 1, 'minecraft:glass_pane');
   g.set(5, 5, 6, 'minecraft:glass_pane');
-  const windowed = evaluateStructureQuality(g.grid, 0, emptyLighting([11, 10, 8]), emptyMesh);
+  const windowed = evaluateStructureQuality(g.grid, 0, emptyLighting([11, 10, 8]), emptyMesh, []);
   assert.equal(gateById(windowed, 'max_blank_exterior_wall').passed, true);
 };
 
@@ -342,7 +362,7 @@ const testMonotonicStackMatchesExhaustiveOracle = (): void => {
         for (const hasTrim of [false, true]) {
           const mesh = hasTrim ? { ...emptyMesh, trimCount: 24 } : emptyMesh;
           const gate = gateById(
-            evaluateStructureQuality(grid, 0, lighting, mesh),
+            evaluateStructureQuality(grid, 0, lighting, mesh, []),
             'max_blank_exterior_wall',
           );
           const expected = exhaustiveProfileOracle(profile, isLight, hasOpening, hasTrim);
@@ -367,7 +387,7 @@ const testWideFlatWallLinearScaling = (): void => {
   fillBox(g.set, [1, 1, 1], [94, 24, 4], 'minecraft:white_terracotta');
   fillBox(g.set, [2, 1, 2], [93, 24, 3], 'minecraft:air');
   const t0 = performance.now();
-  const rep = evaluateStructureQuality(g.grid, 0, emptyLighting([96, 26, 6]), emptyMesh);
+  const rep = evaluateStructureQuality(g.grid, 0, emptyLighting([96, 26, 6]), emptyMesh, []);
   const elapsedMs = performance.now() - t0;
   const gate = gateById(rep, 'max_blank_exterior_wall');
   assert.equal(gate.passed, false);

@@ -129,7 +129,7 @@ export const compileStructureUnits = (
   const playableMeta = buildPlayableStructureMeta(grid, lights, descriptors);
   const nbt = encodeStructureNbt(grid, gridHooks);
   const document = buildStubStructureDocument(grid, customModels);
-  const audit = evaluateAudit(grid, prefabUses, lighting, bakedMesh);
+  const audit = evaluateAudit(grid, prefabUses, lighting, bakedMesh, playableMeta.lights);
   return {
     id: root.id,
     grid,

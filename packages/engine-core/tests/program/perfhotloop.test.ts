@@ -356,6 +356,7 @@ const verifyStructureAudit = () => {
     tavern.audit.metrics.prefabUses,
     tavern.lighting,
     tavern.bakedMesh,
+    tavern.playableMeta.lights,
   );
   assert.deepEqual(report, tavern.audit);
   assert.equal(report.passed, true);
