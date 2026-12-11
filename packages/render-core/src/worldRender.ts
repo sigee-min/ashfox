@@ -145,7 +145,8 @@ class ObservationWorld {
   private attached = false;
   private lastShadowView?: string;
   private readonly staticShadows: boolean;
-  private readonly waterMeshes: THREE.Mesh[] = [];
+  private readonly waterMeshes: Array<readonly [THREE.Mesh, THREE.Material | THREE.Material[]]> =
+    [];
   private water?: ReturnType<typeof mountAshfoxWorldWater>;
 
   constructor(
@@ -158,7 +159,7 @@ class ObservationWorld {
   ) {
     const life = state?.life;
     root.traverse((obj) => {
-      if (isWorldWaterMesh(obj)) this.waterMeshes.push(obj);
+      if (isWorldWaterMesh(obj)) this.waterMeshes.push([obj, obj.material]);
     });
     // Residents, animals and vehicles can animate shadow-casting geometry.
     // Only reuse a static world's exact shadow view.
@@ -270,6 +271,7 @@ class ObservationWorld {
   dispose(): void {
     this.water?.dispose();
     this.water = undefined;
+    for (const [mesh, material] of this.waterMeshes) mesh.material = material;
     this.rainMaterial.dispose();
     this.npcs?.release();
     disposeObservationWorld(this.root);

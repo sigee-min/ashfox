@@ -528,6 +528,7 @@ export function createAshfoxPlanarWaterController(
     updateUnderwater,
     renderReflection,
     invalidateReflection() {
+      lastWaterY = undefined;
       hasCachedRefl = false;
       shadowInvalidated = true;
       reflSkipFrames = 0;

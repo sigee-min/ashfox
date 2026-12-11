@@ -134,6 +134,18 @@ function syncWaterUniforms(
   }
 }
 
+function resetWaterUniforms(mats: Set<THREE.ShaderMaterial>): void {
+  for (const m of mats) {
+    if (!m.uniforms?.uSceneColorMap) continue;
+    m.uniforms.uSceneColorMap.value = null;
+    if (m.uniforms.uSceneDepthMap) m.uniforms.uSceneDepthMap.value = null;
+    if (m.uniforms.uHasSceneDepth) m.uniforms.uHasSceneDepth.value = 0;
+    if (m.uniforms.uCameraNear) m.uniforms.uCameraNear.value = 0.25;
+    if (m.uniforms.uCameraFar) m.uniforms.uCameraFar.value = 1000;
+    if (m.uniforms.uResolution?.value) (m.uniforms.uResolution.value as THREE.Vector2).set(1, 1);
+  }
+}
+
 function createFullscreenTriangle(): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute(
@@ -269,6 +281,7 @@ export function createAshfoxWorldPost(
       renderer.autoClear = false;
       renderer.render(scene, camera);
     } finally {
+      resetWaterUniforms(reg.mats);
       scene.background = prevBg;
     }
   };

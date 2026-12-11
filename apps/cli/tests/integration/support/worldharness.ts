@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import type { WorldObservationPayload } from '@ashfox/render-core/observation/contract';
+import {
+  isWorldWaterMesh,
+  mountAshfoxWorldWater,
+} from '../../../../../library/sdk/three/adapters/v185';
 import { createRainStreaks } from '../../../../../packages/render-core/src/worldLook';
 import { ObservationOutput } from '../../../../../packages/render-core/src/worldOutput';
 import { WorldObservationRenderer } from '../../../../../packages/render-core/src/worldRender';
@@ -104,5 +108,182 @@ export const verifyFoggedRainTransparentSrgb = (): {
     rain.geometry.dispose();
     material.dispose();
     glRenderer.dispose();
+  }
+};
+
+const buildNearbyWaterScene = (): {
+  readonly scene: THREE.Scene;
+  readonly root: THREE.Group;
+  readonly waterA: THREE.Mesh;
+  readonly waterB: THREE.Mesh;
+  readonly dispose: () => void;
+} => {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x5588bb);
+  const root = new THREE.Group();
+  const geo = new THREE.PlaneGeometry(20, 20);
+  geo.rotateX(-Math.PI / 2);
+  const matA = new THREE.MeshStandardMaterial({ name: 'world_water', color: 0x2266aa });
+  const matB = new THREE.MeshStandardMaterial({ name: 'world_water', color: 0x2266aa });
+  const waterA = new THREE.Mesh(geo, matA);
+  waterA.name = 'chunk_a_water';
+  waterA.position.set(-24, 0, 0);
+  const waterB = new THREE.Mesh(geo, matB);
+  waterB.name = 'chunk_b_water';
+  waterB.position.set(24, 0.1, 0);
+  const pillarGeo = new THREE.BoxGeometry(4, 6, 4);
+  const pillarMatA = new THREE.MeshBasicMaterial({ color: 0xdd3333 });
+  const pillarMatB = new THREE.MeshBasicMaterial({ color: 0x22cc55 });
+  const pillarA = new THREE.Mesh(pillarGeo, pillarMatA);
+  pillarA.position.set(-24, 3.2, -6);
+  const pillarB = new THREE.Mesh(pillarGeo, pillarMatB);
+  pillarB.position.set(24, 3.3, -6);
+  root.add(waterA, waterB, pillarA, pillarB);
+  scene.add(root);
+  return {
+    scene,
+    root,
+    waterA,
+    waterB,
+    dispose: () => {
+      geo.dispose();
+      pillarGeo.dispose();
+      matA.dispose();
+      matB.dispose();
+      pillarMatA.dispose();
+      pillarMatB.dispose();
+    },
+  };
+};
+
+/**
+ * Verifies that invalidating planar water reflections resets `lastWaterY` hysteresis so
+ * independent stills over nearby distinct water elevations (< 0.15 m apart) match a fresh mount.
+ */
+export const verifyNearbyWaterElevationParity = (): {
+  readonly waterYA: number;
+  readonly waterYBReused: number;
+  readonly waterYBFresh: number;
+  readonly maxChannelDelta: number;
+} => {
+  const width = 96;
+  const height = 64;
+  const canvas = document.createElement('canvas');
+  const glRenderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    preserveDrawingBuffer: true,
+    alpha: true,
+  });
+  glRenderer.outputColorSpace = THREE.SRGBColorSpace;
+  glRenderer.setPixelRatio(1);
+  glRenderer.setSize(width, height, false);
+
+  const camA = new THREE.PerspectiveCamera(46, width / height, 0.25, 200);
+  camA.position.set(-24, 3, 12);
+  camA.lookAt(-24, 0, 0);
+  camA.updateMatrixWorld(true);
+  camA.updateProjectionMatrix();
+
+  const camB = new THREE.PerspectiveCamera(46, width / height, 0.25, 200);
+  camB.position.set(24, 3, 12);
+  camB.lookAt(24, 0.1, 0);
+  camB.updateMatrixWorld(true);
+  camB.updateProjectionMatrix();
+
+  const readPixels = (): Uint8Array => {
+    const out = new Uint8Array(width * height * 4);
+    const gl = glRenderer.getContext();
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    return out;
+  };
+
+  const reused = buildNearbyWaterScene();
+  const fresh = buildNearbyWaterScene();
+  const reusedWater = mountAshfoxWorldWater(reused.root);
+  const freshWater = mountAshfoxWorldWater(fresh.root);
+  try {
+    reusedWater.update(1.2);
+    reusedWater.renderReflection(glRenderer, reused.scene, camA);
+    glRenderer.render(reused.scene, camA);
+    const waterYA = Number(
+      (reused.waterA.material as THREE.ShaderMaterial).uniforms.uWaterY?.value ?? NaN,
+    );
+
+    reusedWater.invalidateReflection();
+    reusedWater.update(0);
+    reusedWater.renderReflection(glRenderer, reused.scene, camB);
+    glRenderer.render(reused.scene, camB);
+    const waterYBReused = Number(
+      (reused.waterB.material as THREE.ShaderMaterial).uniforms.uWaterY?.value ?? NaN,
+    );
+    const pixelsReused = readPixels();
+
+    freshWater.update(1.2);
+    freshWater.renderReflection(glRenderer, fresh.scene, camB);
+    glRenderer.render(fresh.scene, camB);
+    const waterYBFresh = Number(
+      (fresh.waterB.material as THREE.ShaderMaterial).uniforms.uWaterY?.value ?? NaN,
+    );
+    const pixelsFresh = readPixels();
+
+    let maxChannelDelta = 0;
+    for (let i = 0; i < pixelsFresh.length; i++) {
+      maxChannelDelta = Math.max(maxChannelDelta, Math.abs(pixelsReused[i]! - pixelsFresh[i]!));
+    }
+    return { waterYA, waterYBReused, waterYBFresh, maxChannelDelta };
+  } finally {
+    reusedWater.dispose();
+    freshWater.dispose();
+    reused.dispose();
+    fresh.dispose();
+    glRenderer.dispose();
+  }
+};
+
+/**
+ * Verifies that replacing a water-containing scope on a live WorldObservationRenderer disposes
+ * the borrowed GLB ripple normalMap texture without disposing it during ordinary captures.
+ */
+export const verifyWaterScopeTextureDisposal = async (
+  waterPayload1: WorldObservationPayload,
+  waterPayload2: WorldObservationPayload,
+  otherPayload: WorldObservationPayload,
+): Promise<{
+  readonly hasRipple: boolean;
+  readonly disposedDuringReuse: number;
+  readonly disposedAfterScopeChange: number;
+}> => {
+  const obs = new WorldObservationRenderer(96, 64);
+  let ripple: THREE.Texture | null = null;
+  let disposedCount = 0;
+  try {
+    await obs.capture(waterPayload1, 96, 64, {
+      onPrepared: ({ worldRoot }) => {
+        worldRoot.traverse((obj) => {
+          if (ripple || !isWorldWaterMesh(obj)) return;
+          const mat = (Array.isArray(obj.material) ? obj.material[0] : obj.material) as
+            THREE.ShaderMaterial | undefined;
+          const tex = mat?.uniforms?.uRippleMap?.value as THREE.Texture | null | undefined;
+          if (tex) {
+            ripple = tex;
+            tex.addEventListener('dispose', () => {
+              disposedCount += 1;
+            });
+          }
+        });
+      },
+    });
+    await obs.capture(waterPayload2, 96, 64);
+    const disposedDuringReuse = disposedCount;
+    await obs.capture(otherPayload, 96, 64);
+    const disposedAfterScopeChange = disposedCount;
+    return {
+      hasRipple: Boolean(ripple),
+      disposedDuringReuse,
+      disposedAfterScopeChange,
+    };
+  } finally {
+    obs.dispose();
   }
 };
