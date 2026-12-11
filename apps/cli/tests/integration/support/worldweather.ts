@@ -12,7 +12,7 @@ const perspective = (name: string, options: string): string => `
   preview ${name} {
     camera = perspective;
     position = (40, 32, 64);
-    target = (0, 12, 0);
+    target = (0, 18, 0);
     width = ${WIDTH};
     height = ${HEIGHT};
     ${options}
