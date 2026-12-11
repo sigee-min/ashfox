@@ -37,7 +37,7 @@ const CONTACT_AO_BY_MOOD: Readonly<Record<StyleDnaMood, number>> = {
 export const resolveContactAoStrength = (mood: StyleDnaMood, override?: number): number =>
   override ?? CONTACT_AO_BY_MOOD[mood];
 
-const isEmissiveBox = (b: SubVoxelBoxIR): boolean =>
+export const isEmissiveBox = (b: SubVoxelBoxIR): boolean =>
   b.layer === 'emissive' ||
   'neon,led_strip,strip_light,emissive'
     .split(',')

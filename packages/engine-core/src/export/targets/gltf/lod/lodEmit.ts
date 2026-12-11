@@ -1,4 +1,8 @@
 import type { StructureProduct } from '../../../../compiler/structure/contract';
+import {
+  prepareStructureLightBake,
+  type StructureBatchLight,
+} from '../../../../compiler/structure/mesh/lightBake';
 import type { ProjectDocument } from '../../../../model';
 import type { TextureAsset } from '../../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
@@ -50,7 +54,11 @@ const resolveLod1Texture = (
   return sameHash ? t : { ...t, name: `${product.id}_lod1_${t.name}` };
 };
 
-const buildStructLod1 = (product: StructureProduct, st: LodEmitState): QMesh | undefined => {
+const buildStructLod1 = (
+  product: StructureProduct,
+  st: LodEmitState,
+  sampleLight: StructureBatchLight,
+): QMesh | undefined => {
   const lod1 = product.lodLevels?.lod1;
   const rawActive =
     lod1?.batches.filter((b) => b.indices.length > 0 && b.positions.length > 0) ?? [];
@@ -84,6 +92,10 @@ const buildStructLod1 = (product: StructureProduct, st: LodEmitState): QMesh | u
         ),
       optionalLinearVertexColors(b.colors, 3),
       (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
+      undefined,
+      undefined,
+      undefined,
+      sampleLight(b),
     ),
   );
   return {
@@ -100,11 +112,12 @@ const buildStructLod1 = (product: StructureProduct, st: LodEmitState): QMesh | u
 const collectStructLod1Kids = (
   product: StructureProduct,
   st: LodEmitState,
+  sampleLight: StructureBatchLight,
   customBounds?: ReadonlyMap<string, PositionBounds>,
 ): number[] => {
   const propRes = emitLod1PropNodes(st.nodes, st.meshes, st.writer, product, customBounds);
   if (propRes.usesGpuInstancing) st.usesGpuInstancing = true;
-  const l1Voxel = buildStructLod1(product, st);
+  const l1Voxel = buildStructLod1(product, st, sampleLight);
   const l1Kids = [...propRes.props];
   if (l1Voxel) {
     l1Kids.unshift(
@@ -173,7 +186,7 @@ const assembleStructureHierarchy = (
 export const attachStructureLods = (
   compiled: CompiledGltf,
   product: StructureProduct,
-  options: AttachLodOptions = {},
+  options: AttachLodOptions & { readonly sampleLight?: StructureBatchLight } = {},
 ): CompiledGltfWithLod => {
   const lods = product.lodLevels;
   const rootHasLod = compiled.document.nodes[0]?.extras?.ashfoxLod !== undefined;
@@ -183,7 +196,8 @@ export const attachStructureLods = (
       document: { ...compiled.document, nodes: compiled.document.nodes.map((n) => ({ ...n })) },
     };
   const st = initLodState(compiled, options);
-  const l1Kids = collectStructLod1Kids(product, st, options.customBounds);
+  const sampleLight = options.sampleLight ?? prepareStructureLightBake(product);
+  const l1Kids = collectStructLod1Kids(product, st, sampleLight, options.customBounds);
   const b2 = lods.lod2.batches.find((b) => b.indices.length > 0 && b.positions.length > 0);
   const l2Voxel = b2
     ? buildColorLodMesh(
@@ -194,6 +208,7 @@ export const attachStructureLods = (
         b2.normals,
         b2.indices,
         b2.colors,
+        sampleLight(b2),
       )
     : undefined;
   if (l2Voxel) {

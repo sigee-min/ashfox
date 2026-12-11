@@ -2,6 +2,10 @@ import type {
   StructureBakedBatch,
   StructureProduct,
 } from '../../../../compiler/structure/contract';
+import {
+  prepareStructureLightBake,
+  type StructureBatchLight,
+} from '../../../../compiler/structure/mesh/lightBake';
 import type { CompiledModel } from '../../../../model/compiled';
 import type { TextureAsset } from '../../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
@@ -37,6 +41,7 @@ interface GltfBuildCtx {
   readonly textures: Readonly<Record<string, TextureAsset>>;
   readonly matReg: MaterialRegistry;
   readonly writer: GltfBinaryWriter;
+  readonly sampleLight: StructureBatchLight;
   usesGpuInstancing: boolean;
 }
 
@@ -60,6 +65,10 @@ const compileBakedVoxelMesh = (
       (uvTx) => (tex ? getLayerMaterialIndex(ctx.matReg, tex, batch.layer, uvTx) : undefined),
       optionalLinearVertexColors(batch.colors, 3),
       (matIdx) => matIdx !== undefined && ctx.matReg.materials[matIdx]?.normalTexture !== undefined,
+      undefined,
+      undefined,
+      undefined,
+      ctx.sampleLight(batch),
     );
   });
   return { mesh: { name: `${id}_voxels`, primitives }, bounds };
@@ -128,10 +137,12 @@ const createGltfBuildCtx = (
   mrTexIndexById: ReadonlyMap<string, number>,
   normalTexIndexById: ReadonlyMap<string, number>,
   writer: GltfBinaryWriter,
+  sampleLight: StructureBatchLight,
 ): GltfBuildCtx => ({
   textures,
   matReg: createMaterialRegistry(texIndexById, mrTexIndexById, normalTexIndexById),
   writer,
+  sampleLight,
   usesGpuInstancing: false,
 });
 
@@ -166,6 +177,7 @@ const finalizeBuiltStructureGltf = (
     includeLods && product.lodLevels
       ? attachStructureLods(base, product, {
           customBounds,
+          sampleLight: ctx.sampleLight,
           bakedLod1Prims,
           propTextures,
           deferVertexCache: ctx.writer.deferVertexCache,
@@ -340,6 +352,7 @@ export const buildStructureGltf = (
     enc.mrTexIndexById,
     enc.normalTexIndexById,
     writer,
+    prepareStructureLightBake(product),
   );
   const scene = emitStructureSceneGraph(
     product.id,
