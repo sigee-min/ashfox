@@ -6,11 +6,15 @@ import { BatchStore } from '../../src/compiler/structure/mesh/batch';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
+  type FloorPatternStyle,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/mesh';
+import { resolveShellTiles } from '../../src/compiler/structure/interior/shell';
+import { emitFloorPattern } from '../../src/compiler/structure/interior/shellFloor';
+import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 import {
   compileDirectoryWorkspace,
   compileStructureUnits,
@@ -280,6 +284,65 @@ const testFloorWallAndOpeningCulling = (): void => {
   assert.equal(hasNormalDir(bCut, 0, 1, 0), true, 'Ceiling +y face kept when cutaway removes roof');
 };
 
+const testFloorPatternCulling = (): void => {
+  const room: InteriorRoomInput = { ...baseRoom(), bounds_to: [3, 5, 3] };
+  const tiles = resolveShellTiles('rustic');
+  const bakePattern = (pattern: FloorPatternStyle, cut = new Set<number>()): BatchStore => {
+    const ir: InteriorSubVoxelIR = {
+      room_id: room.room_id,
+      units_per_block: U,
+      boxes: emitFloorPattern(room.bounds_from, room.bounds_to, pattern, tiles, cut),
+      clear_path_cells: [],
+      corbel_blocked_cells: [],
+    };
+    const grid = makeRoomGrid(room, ir, ['minecraft:air', 'minecraft:oak_planks'], (_x, y, z) =>
+      y === 0 || z === 0 ? 1 : 0,
+    );
+    const batches = new BatchStore();
+    emitInteriorBakedMeshes(grid, batches, {}, 6);
+    return batches;
+  };
+
+  // Four cells: every gapped plank/tile piece retains five faces, but not its
+  // floor-covered underside. Tatami borders lose their touching ends and wall faces.
+  for (const [pattern, tris] of [
+    ['plank', 160],
+    ['tile', 160],
+    ['flagstone', 160],
+    ['stone_slab', 72],
+    ['packed_earth', 40], // Ten uncovered base quads plus two raised hay pieces.
+    ['tatami', 68],
+    ['herringbone', 32], // Retain the intentional thin parquet optimization.
+  ] as const) {
+    const batches = bakePattern(pattern);
+    assert.equal(countBatchTris(batches), tris, pattern);
+    for (const sign of [-1, 1]) {
+      assert.equal(hasNormalDir(batches, sign, 0, 0), pattern !== 'herringbone', pattern);
+      assert.equal(hasNormalDir(batches, 0, 0, sign), pattern !== 'herringbone', pattern);
+    }
+  }
+
+  // Grate rails expose their long sides. Flush rails across cell boundaries
+  // and against the north wall omit their ends; an open edge or cut exposes them.
+  for (const cut of [false, true]) {
+    const batches = bakePattern('grate', new Set(cut ? [packCellKey(1, 2)] : []));
+    const rails = batches.get('opaque', 'iron_flue');
+    const normals = rails.normals.toArray();
+    const positions = rails.positions.toArray();
+    const southEnds: number[] = [];
+    for (let i = 0; i < normals.length; i += 12) {
+      if (normals[i + 2] === 0) continue;
+      assert.equal(normals[i + 2], 1, 'north ends must be hidden');
+      southEnds.push(positions[i + 2]!);
+    }
+    assert.deepEqual(
+      southEnds.sort((a, b) => a - b),
+      cut ? [-2, -2, -1, -1] : [-1, -1, -1, -1],
+    );
+    assert.equal(rails.indices.length / 3, cut ? 68 : 88, 'exposed grate rail faces');
+  }
+};
+
 const testPartitionCulling = (): void => {
   const room = baseRoom();
   const makeIr = (boxes: SubVoxelBoxIR[]): InteriorSubVoxelIR => ({
@@ -430,6 +493,7 @@ const testShowcaseInteriorReductionBand = (): void => {
 };
 
 testFloorWallAndOpeningCulling();
+testFloorPatternCulling();
 testPartitionCulling();
 testShowcaseInteriorReductionBand();
 console.log('ashfox interior occluded-face culling tests ok');
