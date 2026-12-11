@@ -272,7 +272,7 @@ Shader "Ashfox/WorldLeafBlock"
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
             fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color * IN.color;
-            if (_IsOpaque < 0.5) clip(c.a - _Cutoff);
+            if (_IsOpaque < 0.5) clip(c.a - 0.5);
             fixed4 mg = tex2D(_MetallicGlossMap, IN.uv_MainTex);
             float3 albedo = c.rgb;
             float rough = 1.0 - mg.a * _Glossiness;
