@@ -247,6 +247,8 @@ const DOCS_BUILD_TASK = node('docs:build', 'scripts/docs/build.js', {
 
 const SITE_CHECKS = [
   node('site:docs', 'apps/site/scripts/docs.test.mjs'),
+  node('site:docsRender', 'apps/site/scripts/docsRender.test.mjs'),
+  node('site:docsFences', 'apps/site/scripts/docsFences.test.mjs'),
   node('site:locales', 'apps/site/scripts/locales.test.mjs'),
   node('site:viewer', 'apps/site/scripts/viewer.test.mjs'),
   node('site:studio', 'apps/site/scripts/studio.test.mjs'),
