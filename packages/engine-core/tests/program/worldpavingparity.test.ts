@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import type { WorldCompiledLane } from '../../src/compiler/world/contract';
+import { distToPolyline2d } from '../../src/compiler/world/landUse';
 import { gridCellIndex, type VillageTerrainEnv } from '../../src/compiler/world/village/contract';
 import { buildRoadCoreLock } from '../../src/compiler/world/village/curbing';
 import { reassertVillagePlazaSurface } from '../../src/compiler/world/village/lanes';
 import {
   ASPHALT_SURFACE,
   COBBLE_SURFACE,
+  GRAVEL_SURFACE,
+  laneSurfaceOf,
+  repaveStreetOrder,
   STONE_SURFACE,
 } from '../../src/compiler/world/village/paving';
 import { parseWorldSource } from '../../src/project/world';
@@ -180,5 +185,274 @@ ${VILLAGE_TREE_IMPORTS}
     'multi-village world has paved roadways',
   );
 }
+
+const makeDenseLine = (
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+): [number, number, number][] => {
+  const steps = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0)));
+  return Array.from({ length: steps + 1 }, (_, i) => [
+    Math.round(x0 + ((x1 - x0) * i) / steps),
+    12,
+    Math.round(z0 + ((z1 - z0) * i) / steps),
+  ]);
+};
+
+// Before indexing, each vertex's samples were checked against the entire polyline.
+const repaveBaseline = (
+  village: ReturnType<typeof makeFixtureVillage>['village'],
+  lanes: readonly WorldCompiledLane[],
+  env: VillageTerrainEnv,
+  buildingsMask: Uint8Array,
+): void => {
+  const ordered = lanes
+    .filter((l) => l.targetAlias === undefined)
+    .sort((a, b) => Number(a.rank === 'avenue') - Number(b.rank === 'avenue'));
+  for (const lane of ordered) {
+    const surface = laneSurfaceOf(village, lane);
+    const halfWidth = lane.width * 0.5;
+    const reach = Math.ceil(halfWidth);
+    for (const [px, , pz] of lane.points) {
+      for (let dz = -reach; dz <= reach; dz += env.cellSize) {
+        for (let dx = -reach; dx <= reach; dx += env.cellSize) {
+          const idx = gridCellIndex(env, px + dx, pz + dz);
+          if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
+          if (distToPolyline2d(px + dx, pz + dz, lane.points) > halfWidth) continue;
+          env.roadSurface[idx] = surface;
+        }
+      }
+    }
+  }
+};
+
+// Compare the junction at both 1 m and 2 m cells in a 64 m chunk.
+for (const quads of [64, 32]) {
+  const env = makeEnv(quads + 1, 64);
+  env.roadMask.fill(0.94);
+  env.roadSurface.fill(GRAVEL_SURFACE);
+  env.roadMask[gridCellIndex(env, 0, 0)] = 0.89;
+  const buildingsMask = new Uint8Array(env.roadMask.length);
+  buildingsMask[gridCellIndex(env, 4, 0)] = 1;
+  const { village } = makeFixtureVillage('medieval_town', 0, 0);
+  const lanes: readonly WorldCompiledLane[] = [
+    {
+      id: 'avenue_cross',
+      rank: 'avenue',
+      isStepped: false,
+      width: 4.5,
+      points: makeDenseLine(-18, 0, 18, 0),
+    },
+    {
+      id: 'secondary_cross',
+      rank: 'secondary',
+      isStepped: false,
+      width: 4,
+      points: makeDenseLine(0, -14, 0, 14),
+    },
+    {
+      id: 'bent_side',
+      rank: 'secondary',
+      isStepped: false,
+      width: 4,
+      points: [...makeDenseLine(6, -16, 12, -8), [20, 12, 14]],
+    },
+    {
+      id: 'fractional_clipped',
+      rank: 'avenue',
+      isStepped: false,
+      width: 4.5,
+      points: [
+        [30.4, 12, -30.6],
+        [33.6, 12, -33.2],
+        [27.8, 12, -27.2],
+      ],
+    },
+    { id: 'singleton', rank: 'secondary', isStepped: false, width: 3, points: [[16, 12, -16]] },
+    { id: 'empty', rank: 'avenue', isStepped: false, width: 4, points: [] },
+    {
+      id: 'door_path',
+      rank: 'alley',
+      isStepped: false,
+      width: 3,
+      targetAlias: 'hall',
+      points: makeDenseLine(0, -10, 0, 10),
+    },
+  ];
+  const refEnv = cloneEnv(env);
+  repaveStreetOrder(village, lanes, env, buildingsMask);
+  repaveBaseline(village, lanes, refEnv, buildingsMask);
+  assert.deepEqual(env.roadSurface, refEnv.roadSurface, `repave parity at ${quads} chunk quads`);
+  assert.equal(env.roadSurface[gridCellIndex(env, 0, 0)], GRAVEL_SURFACE, 'mask < 0.9 preserved');
+  assert.equal(
+    env.roadSurface[gridCellIndex(env, 4, 0)],
+    GRAVEL_SURFACE,
+    'building cell preserved',
+  );
+  assert.equal(
+    env.roadSurface[gridCellIndex(env, 0, 2)],
+    STONE_SURFACE,
+    'avenue takes precedence where its samples reach the crossing',
+  );
+  // At 2 m spacing, the avenue samples z = -3, -1, 1, 3. The in-range samples round to 0 and 2.
+  assert.equal(
+    env.roadSurface[gridCellIndex(env, 0, -2)],
+    quads === 32 ? COBBLE_SURFACE : STONE_SURFACE,
+    'secondary cobble survives at z = -2 only on the coarse grid',
+  );
+}
+
+// Near-linear scaling with polyline length at fixed width (no O(P^2) full-polyline scan).
+{
+  const measureRepave = (
+    pointCount: number,
+  ): { readonly pointReads: number; readonly maskReads: number } => {
+    const env = makeEnv(257, 256);
+    env.roadMask.fill(0.94);
+    env.roadSurface.fill(GRAVEL_SURFACE);
+    const buildingsMask = new Uint8Array(env.roadMask.length);
+    const { village } = makeFixtureVillage('medieval_town', 0, 0);
+    let pointReads = 0;
+    const points = Array.from({ length: pointCount }, (_, i) => {
+      const point: [number, number, number] = [-100 + i, 12, i % 4 === 0 ? 1 : 0];
+      return new Proxy(point, {
+        get(target, prop, receiver) {
+          if (prop === '0' || prop === '2') pointReads += 1;
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+    });
+    let maskReads = 0;
+    const roadMask = new Proxy(env.roadMask, {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) maskReads += 1;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const lane: WorldCompiledLane = {
+      id: `long_${pointCount}`,
+      rank: 'avenue',
+      isStepped: false,
+      width: 4,
+      points,
+    };
+    repaveStreetOrder(village, [lane], { ...env, roadMask }, buildingsMask);
+    return { pointReads, maskReads };
+  };
+
+  const shortRun = measureRepave(20);
+  const longRun = measureRepave(160);
+  const pointRatio = longRun.pointReads / shortRun.pointReads;
+  const maskRatio = longRun.maskReads / shortRun.maskReads;
+  assert.ok(
+    pointRatio < 12,
+    `8x longer lane must scale linearly in polyline reads, got ${pointRatio.toFixed(2)}x (${shortRun.pointReads} -> ${longRun.pointReads})`,
+  );
+  assert.ok(
+    maskRatio < 12,
+    `8x longer lane must scale linearly in grid reads, got ${maskRatio.toFixed(2)}x (${shortRun.maskReads} -> ${longRun.maskReads})`,
+  );
+}
+
+// The crossing lane makes the avenue's corner samples eligible even though they miss.
+const measureOverlappingRepave = (
+  points: WorldCompiledLane['points'],
+  { width = 4, extraHitX }: { width?: number; extraHitX?: number } = {},
+): number => {
+  const env = makeEnv(17, 16);
+  const { village } = makeFixtureVillage('medieval_town', 0, 0);
+  const buildingsMask = new Uint8Array(env.roadMask.length);
+  paintRoadLine(env, -3, 2, 3, 2, 1, 0.94, COBBLE_SURFACE);
+  const lanes: readonly WorldCompiledLane[] = [
+    {
+      id: 'crossing',
+      rank: 'secondary',
+      width: 2,
+      points: makeDenseLine(-3, 2, 3, 2),
+    },
+    {
+      id: 'doubled_back',
+      rank: 'avenue',
+      width,
+      points,
+    },
+  ];
+  const refEnv = cloneEnv(env);
+  repaveBaseline(village, lanes, refEnv, buildingsMask);
+  let checks = 0;
+  const hypot = Math.hypot;
+  Math.hypot = (...values) => {
+    checks += 1;
+    return hypot(...values);
+  };
+  try {
+    repaveStreetOrder(village, lanes, env, buildingsMask);
+  } finally {
+    Math.hypot = hypot;
+  }
+  const miss = gridCellIndex(env, -2, 2);
+  assert.ok(env.roadMask[miss]! >= 0.9, 'crossing makes the missed corner eligible');
+  assert.equal(env.roadSurface[miss], COBBLE_SURFACE, 'eligible miss keeps the crossing surface');
+  assert.equal(
+    env.roadSurface[gridCellIndex(env, 0, 2)],
+    STONE_SURFACE,
+    'avenue still repaves an eligible hit',
+  );
+  if (extraHitX !== undefined) {
+    assert.equal(
+      env.roadSurface[gridCellIndex(env, extraHitX, 2)],
+      STONE_SURFACE,
+      'a later sample can cover the cell after the first sample misses',
+    );
+  }
+  assert.deepEqual(env.roadSurface, refEnv.roadSurface, 'overlapping lane matches baseline');
+  assert.deepEqual(bytesOf(env.roadMask), bytesOf(refEnv.roadMask));
+  return checks;
+};
+
+const diagonalPoints = (count: number): WorldCompiledLane['points'] =>
+  Array.from({ length: count }, (_, i) => [i % 2, 12, i % 2]);
+const shortOverlapping = measureOverlappingRepave(diagonalPoints(20));
+const longOverlapping = measureOverlappingRepave(diagonalPoints(160));
+assert.ok(
+  shortOverlapping > 0 && longOverlapping <= shortOverlapping * 8,
+  `8x more overlapping points must scale at most linearly in distance checks (${shortOverlapping} -> ${longOverlapping})`,
+);
+
+// Every avenue vertex contributes a distinct (-2, +2) sample to the same missed 1 m cell.
+const fractionalPoints = (count: number): WorldCompiledLane['points'] =>
+  Array.from({ length: count }, (_, i) => [(i + 1) / (8 * (count + 1)), 12, 0]);
+const sparseFractional = measureOverlappingRepave(fractionalPoints(32));
+const denseFractional = measureOverlappingRepave(fractionalPoints(64));
+assert.ok(
+  sparseFractional > 0 && denseFractional <= 2.2 * sparseFractional,
+  `2x more distinct overlapping points must scale linearly in distance checks (${sparseFractional} -> ${denseFractional})`,
+);
+
+// The cell's overall bounds reach the diagonal, but each (-2, +2) sample misses.
+const measureFractionalDiagonal = (count: number): number => {
+  const points: WorldCompiledLane['points'] = Array.from({ length: count }, (_, i) => {
+    const t = (i / (count - 1) - 0.5) * 0.25;
+    return [t, 12, t];
+  });
+  return measureOverlappingRepave(points, { width: 5.5 });
+};
+const sparseDiagonal = measureFractionalDiagonal(32);
+const denseDiagonal = measureFractionalDiagonal(256);
+assert.ok(
+  sparseDiagonal > 0 && denseDiagonal <= 10 * sparseDiagonal,
+  `8x more diagonal points must scale near-linearly in distance checks (${sparseDiagonal} -> ${denseDiagonal})`,
+);
+
+// The (-1, +2) samples of the first two vertices round to the same cell. Only the second hits.
+measureOverlappingRepave(
+  [
+    [0, 12, 0],
+    [0.4, 12, -0.4],
+    [0.4, 12, 0.4],
+  ],
+  { extraHitX: -1 },
+);
 
 console.log('worldpavingparity: ok');

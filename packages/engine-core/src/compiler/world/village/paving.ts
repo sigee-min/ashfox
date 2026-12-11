@@ -1,5 +1,4 @@
 import type { WorldCompiledLane } from '../contract';
-import { distToPolyline2d } from '../landUse';
 import {
   gridCellIndex,
   type PlannedVillage,
@@ -8,6 +7,7 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
+import { repaveLane } from './pavingIndex';
 import { CIVIL_REGIME_PROFILES, URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { buildingRoleProfile } from './roles';
 
@@ -73,25 +73,6 @@ export const isPlazaCobble = (village: PlannedVillage, dx: number, dz: number): 
   const eighth = Math.PI / 4;
   const off = turn - Math.round(turn / eighth) * eighth;
   return Math.abs(Math.sin(off)) * dist <= DRAIN_HALF_M;
-};
-
-const repaveLane = (
-  lane: WorldCompiledLane,
-  surface: number,
-  env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
-): void => {
-  const reach = Math.ceil(lane.width * 0.5);
-  for (const [px, , pz] of lane.points) {
-    for (let dz = -reach; dz <= reach; dz += env.cellSize) {
-      for (let dx = -reach; dx <= reach; dx += env.cellSize) {
-        const idx = gridCellIndex(env, px + dx, pz + dz);
-        if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
-        if (distToPolyline2d(px + dx, pz + dz, lane.points) > lane.width * 0.5) continue;
-        env.roadSurface[idx] = surface;
-      }
-    }
-  }
 };
 
 /** Lays the square's pattern over every street and road that crosses it. */
