@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import shared from '../shared/index.js';
 import unitTimings from '../tests/unitTimings.js';
+import { ALWAYS_UNIT_BUDGET, selectTestUnits } from './ciTestClosure.mjs';
 import { assertWorkflowGuards, jobBlocks } from './ciWorkflow.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -211,9 +212,9 @@ const packConstrained = (units, volatileUnits, total) => {
 };
 
 /** Round-robin the volatile units first, then LPT-pack the affected tracks. */
-export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN) => {
+export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affected = units) => {
   assertKnownVolatile(units, volatileUnits);
-  const selected = units.filter((unit) => flags[TRACK_OF_KIND[unit.kind]]);
+  const selected = affected.filter((unit) => flags[TRACK_OF_KIND[unit.kind]]);
   return packConstrained(selected, volatileUnits, plan.testJobs).map(({ load, items }) => {
     const job = { load: Math.round(load), engine: [], cli: [], capture: [] };
     for (const unit of items) job[unit.kind].push(unit.id);
@@ -380,6 +381,46 @@ export const assertBalanced = (jobs, plan = CI_PLAN) => {
   return spread;
 };
 
+export const readChangedFiles = (eventName, raw) => {
+  if (eventName !== 'pull_request') return null;
+  try {
+    const files = JSON.parse(raw);
+    return Array.isArray(files) &&
+      files.length &&
+      files.every((file) => typeof file === 'string' && file.length > 0)
+      ? files
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+export const planAffectedJobs = (
+  units,
+  flags,
+  volatileUnits,
+  changedFiles,
+  captureGroups,
+  closureIndex,
+) => {
+  const selection = selectTestUnits(units, changedFiles, captureGroups, closureIndex);
+  const eligibleFlags = changedFiles === null ? ALL_FLAGS : flags;
+  const jobs = packTestJobs(units, eligibleFlags, volatileUnits, CI_PLAN, selection.selectedUnits);
+  for (const kind of Object.keys(TRACK_OF_KIND)) {
+    const expected = selection.selectedUnits
+      .filter((unit) => unit.kind === kind && eligibleFlags[TRACK_OF_KIND[kind]])
+      .map((unit) => unit.id);
+    assertExactPartition(
+      kind,
+      expected,
+      jobs.map((job) => job[kind]),
+    );
+    selection.selectedByKind[kind] = expected.length;
+  }
+  const { selectedUnits: _selectedUnits, ...summary } = selection;
+  return { jobs, summary };
+};
+
 const parseArgs = (argv) => {
   const options = { eventName: '', flags: '', githubOutput: '', planOut: '', timings: '' };
   for (let i = 0; i < argv.length; i += 1) {
@@ -415,8 +456,24 @@ const main = () => {
   const full = packTestJobs(units, ALL_FLAGS, volatileUnits);
   verifyJobCoverage(lists, captureGroups, full);
   const fullSpread = assertBalanced(full);
-  const jobs = packTestJobs(units, flags, volatileUnits);
-  const plan = { checkRecords: records, spread: Number(fullSpread.toFixed(2)), jobs };
+  const changedFiles = readChangedFiles(options.eventName, process.env.ASHFOX_CI_CHANGED_FILES);
+  const { jobs, summary } = planAffectedJobs(
+    units,
+    flags,
+    volatileUnits,
+    changedFiles,
+    captureGroups,
+  );
+  for (const [kind, cap] of Object.entries(ALWAYS_UNIT_BUDGET)) {
+    if (summary.alwaysCounts[kind] > cap)
+      throw new Error(`${kind} always count ${summary.alwaysCounts[kind]} exceeds ratchet ${cap}`);
+  }
+  const plan = {
+    checkRecords: records,
+    spread: Number(fullSpread.toFixed(2)),
+    selection: summary,
+    jobs,
+  };
   if (options.planOut) {
     mkdirSync(path.dirname(options.planOut), { recursive: true });
     writeFileSync(options.planOut, `${JSON.stringify(plan, null, 2)}\n`);
@@ -431,6 +488,9 @@ const main = () => {
       `capture ${Object.keys(captureGroups).length} groups over ${CI_PLAN.testJobs} tests jobs; ` +
       `full LPT loads [${full.map((job) => (job.load / 1000).toFixed(1)).join(', ')}] s, ` +
       `spread ${fullSpread.toFixed(1)}%; ${records.length} check records per run`,
+  );
+  console.log(
+    `Closure: ${summary.closureMs} ms; selected ${JSON.stringify(summary.selectedByKind)} of ${JSON.stringify(summary.totalByKind)}; always ${JSON.stringify(summary.alwaysCounts)}`,
   );
   process.stdout.write(output);
 };

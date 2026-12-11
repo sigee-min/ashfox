@@ -1,0 +1,202 @@
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { normRel, toRepoRel, scanRuntimeReads } from './ciRuntimeReads.mjs';
+
+const require = createRequire(import.meta.url);
+const {
+  affectedEffectfulModules,
+  loadModuleClosureIndex,
+  resolveModuleClosure,
+} = require('./moduleGraph');
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const CAPTURE_DIR = 'apps/cli/tests/integration';
+const CLI_ENTRIES =
+  'apps/cli/src/main.ts packages/render-core/src/observation/browser.ts packages/render-core/src/devViewer.ts'.split(
+    ' ',
+  );
+const CLI_ROOTS =
+  'apps/cli/build.js apps/cli/run.js scripts/release/stable.js scripts/release/project docs library/std library/sdk'.split(
+    ' ',
+  );
+export const ALWAYS_UNIT_BUDGET = Object.freeze({ engine: 15, cli: 91, capture: 16 });
+// Only changed paths can have a different base AST. The merge base matches the classifier's three-dot diff.
+const readChangedBaseSources = (
+  root,
+  files,
+  baseRef = process.env.ASHFOX_CI_BASE_SHA ?? (process.env.GITHUB_ACTIONS ? '' : 'HEAD'),
+) => {
+  const candidates = (files ?? []).filter((file) => /\.[cm]?[jt]sx?$/.test(file));
+  if (!candidates.length) return new Map();
+  if (baseRef !== 'HEAD' && !/^[a-f0-9]{40,64}$/i.test(baseRef ?? '')) return null;
+  const run = (args) =>
+    execFileSync('git', args, {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...process.env, GIT_LITERAL_PATHSPECS: '1' },
+    });
+  try {
+    const base = run(['merge-base', baseRef, 'HEAD']).trim();
+    const present = run(['ls-tree', '-r', '--name-only', '-z', base, '--', ...candidates])
+      .split('\0')
+      .filter(Boolean);
+    return new Map(
+      present.map((file) => [path.resolve(root, file), run(['show', `${base}:${file}`])]),
+    );
+  } catch {
+    return null;
+  }
+};
+const entryTargets = (value) =>
+  typeof value === 'string' ? [value] : Object.values(value ?? {}).flatMap(entryTargets);
+const readWorkspaceEntries = (root) => {
+  const { workspaces } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  return new Map(
+    workspaces
+      .filter((pkg) => pkg.startsWith('packages/'))
+      .flatMap((pkg) => {
+        const manifest = path.join(root, pkg, 'package.json');
+        if (!fs.existsSync(manifest)) return [];
+        const { main, types, exports } = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+        const targets = entryTargets([main, types, exports])
+          .map((entry) =>
+            path.relative(root, path.resolve(root, pkg, entry)).replaceAll(path.sep, '/'),
+          )
+          .filter(Boolean);
+        return [[pkg, targets]];
+      }),
+  );
+};
+
+export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
+  const cfg = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile);
+  const compilerOptions = ts.parseJsonConfigFileContent(cfg.config, ts.sys, root).options;
+  const dirs = [
+    'packages',
+    'apps/cli',
+    'library/sdk',
+    'scripts/shared',
+    'scripts/tests',
+    'scripts/release',
+  ].map((d) => path.join(root, d));
+  const graphIndex = loadModuleClosureIndex(dirs, root, compilerOptions);
+  const { sources } = graphIndex;
+  const scanCache = new Map();
+  const getScan = (abs) => {
+    if (!sources.has(abs)) return null;
+    if (!scanCache.has(abs)) scanCache.set(abs, scanRuntimeReads(abs, sources.get(abs), root));
+    return scanCache.get(abs);
+  };
+  const cliEntries = CLI_ENTRIES.map((rel) => path.resolve(root, rel));
+  const cliClosures = cliEntries.map((entry) => resolveModuleClosure(graphIndex, entry));
+  const cliFiles = new Set(
+    cliClosures.flatMap(({ files }) =>
+      [...files].map((file) => toRepoRel(file, root)).filter(Boolean),
+    ),
+  );
+  const cliEager = cliClosures.flatMap(({ eager }) => [...eager]);
+  const unitCache = new Map();
+  const resolveUnit = (unit, captureGroups) => {
+    const key = `${unit.kind}:${unit.id}`;
+    if (unitCache.has(key)) return unitCache.get(key);
+    const relEntry = unit.kind === 'capture' ? `${CAPTURE_DIR}/${captureGroups[unit.id]}` : unit.id;
+    const entry = path.resolve(root, relEntry);
+    const closure = resolveModuleClosure(graphIndex, entry);
+    const { eager } = closure;
+    const relFiles = new Set(unit.kind === 'capture' ? [`${CAPTURE_DIR}/captureGroups.json`] : []);
+    const dataRoots = new Set();
+    let spawnsCli = false;
+    let always = closure.hasDynamicSpecifier;
+    for (const absDep of closure.files) {
+      const rel = toRepoRel(absDep, root);
+      if (!rel) continue;
+      relFiles.add(rel);
+      if (rel === 'packages/engine-core/src/sdk/library.ts') dataRoots.add('library/sdk');
+      if (rel === 'packages/asset-build/src/node/stdlib.ts') dataRoots.add('library/std');
+      const scan = /^(?:packages\/engine-core|apps\/cli)\/tests\//.test(rel)
+        ? getScan(absDep)
+        : null;
+      if (!scan) continue;
+      scan.roots.forEach((r) => dataRoots.add(r));
+      spawnsCli ||= scan.spawnsCli;
+      always ||= scan.always;
+    }
+    if (spawnsCli) {
+      cliFiles.forEach((f) => relFiles.add(f));
+      cliEager.forEach((f) => eager.add(f));
+      CLI_ROOTS.forEach((r) => dataRoots.add(r));
+      always ||= cliClosures.some((closure) => closure.hasDynamicSpecifier);
+    }
+    unitCache.set(key, { files: relFiles, dataRoots, always, eager });
+    return unitCache.get(key);
+  };
+  const affectedEffects = (files) =>
+    baseSources &&
+    affectedEffectfulModules(
+      graphIndex,
+      files.map((file) => path.resolve(root, file)),
+      baseSources,
+    );
+  return {
+    packageEntries: readWorkspaceEntries(root),
+    resolveUnit,
+    affectedEffects,
+  };
+};
+
+export const selectTestUnits = (units, changedFiles, captureGroups, closureIndex) => {
+  const startedAt = Date.now();
+  closureIndex ??= buildTestClosureIndex(ROOT, readChangedBaseSources(ROOT, changedFiles));
+  const alwaysCounts = { engine: 0, cli: 0, capture: 0 };
+  const totalByKind = { ...alwaysCounts };
+  const selectedByKind = { ...alwaysCounts };
+  const selectedUnits = [];
+  const normalized = (changedFiles ?? []).map(normRel);
+  const effective = new Set(normalized);
+  const effects = normalized.length ? closureIndex.affectedEffects(normalized) : new Set();
+  for (const [pkg, entries] of closureIndex.packageEntries) {
+    if (effective.has(`${pkg}/package.json`) || entries.some((entry) => effective.has(entry))) {
+      entries.forEach((entry) => effective.add(entry));
+    }
+  }
+  const allEngine = normalized.some(
+    (file) => file.startsWith('scripts/tests/') || file === 'packages/engine-core/run.js',
+  );
+  const allCli = normalized.some(
+    (file) =>
+      file.startsWith('scripts/tests/') ||
+      /^apps\/cli\/(?:run\.js|build\.js|package\.json)$/.test(file),
+  );
+  for (const unit of units) {
+    totalByKind[unit.kind] += 1;
+    const info = closureIndex.resolveUnit(unit, captureGroups);
+    if (info.always) alwaysCounts[unit.kind] += 1;
+    if (
+      !normalized.length ||
+      info.always ||
+      (unit.kind === 'engine' ? allEngine : allCli) ||
+      [...effective].some((file) => info.files.has(file)) ||
+      effects === null ||
+      [...effects].some((file) => info.eager.has(file)) ||
+      normalized.some((file) =>
+        [...info.dataRoots].some((root) => file === root || file.startsWith(`${root}/`)),
+      )
+    ) {
+      selectedUnits.push(unit);
+      selectedByKind[unit.kind] += 1;
+    }
+  }
+  return {
+    selectedUnits,
+    alwaysCounts,
+    totalByKind,
+    selectedByKind,
+    closureMs: Date.now() - startedAt,
+  };
+};

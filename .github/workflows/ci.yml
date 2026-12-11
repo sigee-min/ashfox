@@ -135,6 +135,9 @@ jobs:
       - name: Plan tests jobs, verify coverage and the job cap
         id: plan
         shell: bash
+        env:
+          ASHFOX_CI_CHANGED_FILES: ${{ steps.detect.outputs.static_tasks == 'all' && 'null' || steps.detect.outputs.changed_files }}
+          ASHFOX_CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           node scripts/quality/ciTimings.mjs overlay \
             "$RUNNER_TEMP/ashfox-ci-timings/telemetry.json" \
