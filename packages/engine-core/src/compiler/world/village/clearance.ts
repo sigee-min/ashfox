@@ -14,7 +14,7 @@ import {
   type StreetOrCourtyardSpeciesId,
 } from '../treeCatalog';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
-import { streetPitBox } from './streetTreeSite';
+import { streetPitBox } from './streetTreeObstacles';
 
 const BIN_SPAN_M = 16;
 const PATH_GAP_M = 0.1;

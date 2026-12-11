@@ -24,7 +24,7 @@ import {
   createStreetTreeObstacleIndex,
   scatterStreetObstacle,
   type StreetTreeObstacleIndex,
-} from './village/streetTreeSite';
+} from './village/streetTreeObstacles';
 import { worldGridIndex } from './walkability';
 
 /** Seeded biome palette draw for `wild_tree` rules: the placed species id, `null` for none. */
