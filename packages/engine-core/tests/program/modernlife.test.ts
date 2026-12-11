@@ -16,7 +16,7 @@ import { syntheticNpcKit } from '../support/npckit';
 import { compileShowcaseWorld } from '../support/showworld';
 
 const MODERN_LIFE: AshfoxWorldLifeMeta = {
-  smoke: [],
+  ambientEmitters: [],
   residents: [
     {
       id: 'commuter_1',
@@ -201,7 +201,7 @@ const decomposeInstance = (
 };
 
 const OPEN_AND_CLOSED_LIFE: AshfoxWorldLifeMeta = {
-  smoke: [],
+  ambientEmitters: [],
   residents: [],
   archetypes: [],
   animals: [],

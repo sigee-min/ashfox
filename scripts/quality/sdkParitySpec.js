@@ -27,6 +27,7 @@ const keySpec = (source, specType, specFile, obj) => ({
 });
 
 const loadSpecContract = () => {
+  const { WORLD_AMBIENT_TUNING } = loadTs('library/sdk/spec/ambient.ts');
   const { WORLD_ATMO_TUNING } = loadTs('library/sdk/spec/atmo.ts');
   const { WORLD_WATER_TUNING } = loadTs('library/sdk/spec/water.ts');
   const { WETNESS_TUNING, WETNESS_UNIFORMS } = loadTs('library/sdk/spec/wetness.ts');
@@ -35,6 +36,12 @@ const loadSpecContract = () => {
     path.join(REPO_ROOT, 'library/sdk/spec/worldManifest.ts'),
   );
   return {
+    ambient: keySpec(
+      'WORLD_AMBIENT_TUNING',
+      'AmbientTuningSpec',
+      'library/sdk/spec/ambient.ts',
+      WORLD_AMBIENT_TUNING,
+    ),
     atmo: keySpec(
       'WORLD_ATMO_TUNING',
       'AtmoTuningSpec',

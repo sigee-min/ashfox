@@ -1,5 +1,6 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
+import { worldChunkIndex, worldChunkOrigin } from '../../../../compiler/world/walkability';
 import { computeWorldBaseStep } from '../../../../project/world/limits';
 import {
   BIOME_TILE_IDX,
@@ -222,9 +223,7 @@ export const lodColumnCentre = (
   w: number,
   stepM: number,
 ): number => {
-  const half = hf.size * 0.5;
-  const chunk = Math.max(0, Math.min(hf.chunksPerAxis - 1, Math.floor((w + half) / hf.chunkSize)));
-  const origin = -half + chunk * hf.chunkSize;
+  const origin = worldChunkOrigin(hf, worldChunkIndex(hf, w));
   const n = Math.max(1, Math.round(hf.chunkSize / stepM));
   const i = Math.max(0, Math.min(n - 1, Math.floor((w - origin) / stepM + 1e-9)));
   return origin + (i + 0.5) * stepM;

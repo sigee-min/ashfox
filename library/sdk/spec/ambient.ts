@@ -1,0 +1,77 @@
+/**
+ * Canonical engine-agnostic ambient emitter contract (Layer 1 spec SSOT).
+ *
+ * Two authorities, never duplicated:
+ * - Declarative ambient effect presets and auto-attach rules are authored once
+ *   in `library/std/core/vfx/ambient.ashfox`; `AMBIENT_PRESET_IDS` names the
+ *   shipped presets.
+ * - Tier-invariant simulation and culling constants live only in
+ *   `WORLD_AMBIENT_TUNING`; every engine SDK binds them or stages them in
+ *   `library/sdk/spec/adoption.json`.
+ *
+ * Module has zero imports so Node and every SDK generator load it as-is.
+ */
+
+/** Shipped `std/core/vfx/ambient` effect preset ids. */
+export const AMBIENT_PRESET_IDS = [
+  'hearth_flame',
+  'ember',
+  'chimney_smoke',
+  'firefly',
+  'sun_dust',
+  'leaf_fall',
+  'petal_fall',
+  'fountain_mist',
+  'shore_mist',
+  'splash',
+  'rain',
+  'snow',
+] as const;
+export type AmbientPresetId = (typeof AMBIENT_PRESET_IDS)[number];
+
+/** Geometric emitter volume shapes supported by `WorldAmbientEmitter`. */
+export const AMBIENT_EMITTER_SHAPES = ['point', 'box', 'surface'] as const;
+export type AmbientEmitterShape = (typeof AMBIENT_EMITTER_SHAPES)[number];
+
+/** Ambient particle blend modes declared by `std/core/vfx/ambient` presets. */
+export const AMBIENT_BLEND_MODES = ['additive', 'alpha'] as const;
+export type AmbientBlendMode = (typeof AMBIENT_BLEND_MODES)[number];
+
+/** Bitmask flags over `WORLD_TIME_STAGES` (`dawn=1`, `noon=2`, `golden_hour=4`, `night=8`). */
+export const AMBIENT_STAGE_BITS = Object.freeze({
+  dawn: 1,
+  noon: 2,
+  golden_hour: 4,
+  night: 8,
+  day: 3,
+  dusk: 4,
+  all: 15,
+});
+
+/** Tier-invariant constants shared by every ambient runtime and the compiler collector. */
+export interface AmbientTuningSpec {
+  /** Global multiplier on each preset's `windCoupling` against world wind speed. */
+  readonly windCouplingScale: number;
+  /** Spatial/temporal frequency of curl-noise turbulence (rad/m). */
+  readonly curlFrequency: number;
+  /** Near-depth soft-fade start distance in metres. */
+  readonly softFadeStartM: number;
+  /** Near-depth soft-fade full-opacity distance in metres. */
+  readonly softFadeEndM: number;
+  /** Distance from viewer (metres) where ambient emitters begin fading out. */
+  readonly distanceFadeStartM: number;
+  /** Distance from viewer (metres) where ambient emitters reach zero opacity. */
+  readonly distanceFadeEndM: number;
+  /** Hard cap on `WorldAmbientEmitter` entries assigned to any single world chunk. */
+  readonly maxEmittersPerChunk: number;
+}
+
+export const WORLD_AMBIENT_TUNING: AmbientTuningSpec = Object.freeze({
+  windCouplingScale: 1,
+  curlFrequency: 0.35,
+  softFadeStartM: 0.25,
+  softFadeEndM: 1.5,
+  distanceFadeStartM: 48,
+  distanceFadeEndM: 96,
+  maxEmittersPerChunk: 32,
+});

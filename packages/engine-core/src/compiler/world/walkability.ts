@@ -6,7 +6,7 @@ import type {
 } from './contract';
 import { bridgeDeckHeightAt, findBridgeDeckAt } from './bridgeDeck';
 import { isPointInPlacement, placementBounds } from './footprint';
-import { sampleVoxelColumnElevation } from './noise';
+import { gridWorldCoord, sampleVoxelColumnElevation } from './noise';
 
 /** Water surface must exceed the ground by this much before a cell counts as submerged. */
 const WATER_SURFACE_EPS = 0.05;
@@ -34,6 +34,25 @@ export const worldGridIndex = (
   const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((wz + half) / hf.cellSize)));
   return gz * hf.gridSize + gx;
 };
+
+/** World-space origin of a chunk along either axis. */
+export const worldChunkOrigin = (
+  hf: Pick<WorldHeightfield, 'size' | 'chunksPerAxis'>,
+  chunk: number,
+): number => gridWorldCoord(chunk, hf.chunksPerAxis + 1, hf.size);
+
+/** Chunk owning a world-space coordinate, clamped to the terrain extent. */
+export const worldChunkIndex = (
+  hf: Pick<WorldHeightfield, 'size' | 'chunksPerAxis' | 'chunkSize'>,
+  coordinate: number,
+): number =>
+  Math.max(
+    0,
+    Math.min(
+      hf.chunksPerAxis - 1,
+      Math.floor((coordinate - worldChunkOrigin(hf, 0)) / hf.chunkSize),
+    ),
+  );
 
 /** Compiled world state every walkability query reads. */
 export interface WorldWalkContext {

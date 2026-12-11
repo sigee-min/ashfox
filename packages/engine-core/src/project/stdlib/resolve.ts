@@ -8,6 +8,13 @@ const STD_LIBRARY_PREFIX = 'std/';
 
 /** Std look presets module every `world` depends on implicitly (its look resolves there). */
 export const WORLD_LOOK_STD_MODULE = 'std/core/look/presets';
+/** Std ambient VFX presets & auto-attach rules module every `world` depends on implicitly. */
+export const WORLD_AMBIENT_STD_MODULE = 'std/core/vfx/ambient';
+/** Canonical list of std modules every `world` depends on implicitly. */
+export const WORLD_IMPLICIT_STD_MODULES: readonly string[] = Object.freeze([
+  WORLD_LOOK_STD_MODULE,
+  WORLD_AMBIENT_STD_MODULE,
+]);
 const STD_LOGICAL_ROOT = 'library/std/';
 
 const VIRTUAL_SPECIFIER_RE = /^std\/[a-z][a-z0-9_]*(?:\/[a-z][a-z0-9_]*){1,3}$/;
@@ -222,10 +229,10 @@ export const filterVirtualLibraries = (
 
 /**
  * Extracts top-level `import "<specifier>" as <alias>;` paths using the shared program lexer,
- * plus the implicit std look presets dependency of a `world` unit.
+ * plus the canonical implicit std dependencies of a `world` unit.
  */
 export const extractSourceImports = (source: string): readonly string[] =>
-  projectSourceImports(lexSourceTokens(source), WORLD_LOOK_STD_MODULE);
+  projectSourceImports(lexSourceTokens(source), WORLD_IMPLICIT_STD_MODULES);
 
 const enqueueVirtualDeps = <T extends { readonly path: string; readonly source: string }>(
   current: T,

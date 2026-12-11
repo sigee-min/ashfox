@@ -11,17 +11,7 @@ import {
   type LifeVector,
 } from './worldLifeWalk';
 import { LifeVehicles, type AshfoxWorldVehicleLoop } from './worldVehicles';
-import { WORLD_TIME_STAGES } from '../../spec/worldManifest';
-
-type LifeLevels = Readonly<Record<string, number>>;
-
-export interface AshfoxWorldSmokeEmitter {
-  readonly id: string;
-  readonly kind: 'forge' | 'hearth';
-  readonly position: LifeVector;
-  readonly radius: number;
-  readonly levels: LifeLevels;
-}
+import { WORLD_TIME_STAGES, type WorldAmbientEmitter } from '../../spec/worldManifest';
 
 export interface AshfoxWorldBirdFlock {
   readonly id: string;
@@ -33,7 +23,7 @@ export interface AshfoxWorldBirdFlock {
 
 /** The moving part of `manifest.worldState.life`. */
 export interface AshfoxWorldLifeMeta {
-  readonly smoke: readonly AshfoxWorldSmokeEmitter[];
+  readonly ambientEmitters: readonly WorldAmbientEmitter[];
   readonly residents: readonly {
     readonly id: string;
     readonly trade: string;
@@ -237,8 +227,11 @@ function lifeShaderMesh(
   return mesh;
 }
 
+const CHIMNEY_HEARTH_LEVELS = [1, 0.4, 0.95, 0.8] as const;
+const CHIMNEY_FORGE_LEVELS = [0.9, 0.75, 1, 0.85] as const;
+
 function createLifeSmoke(
-  emitters: readonly AshfoxWorldSmokeEmitter[],
+  emitters: readonly Extract<WorldAmbientEmitter, { preset: 'chimney_smoke' }>[],
   puffs: number,
   uniforms: LifeUniforms,
 ): THREE.Mesh {
@@ -246,11 +239,15 @@ function createLifeSmoke(
   const puff: number[] = [];
   const levels: number[] = [];
   for (const e of emitters) {
+    const forge = e.rateScale > 1.05 ? 1 : 0;
+    const stageLevels = forge ? CHIMNEY_FORGE_LEVELS : CHIMNEY_HEARTH_LEVELS;
     for (let i = 0; i < puffs; i += 1) {
-      const seed = lifeHash(e.id, i);
+      const seed = lifeHash(e.seed, i);
       origin.push(...e.position);
-      puff.push((i + seed * 0.6) / puffs, seed, e.radius, e.kind === 'forge' ? 1 : 0);
-      for (const stage of WORLD_TIME_STAGES) levels.push(e.levels[stage] ?? 0);
+      puff.push((i + seed * 0.6) / puffs, seed, e.radius, forge);
+      for (let s = 0; s < WORLD_TIME_STAGES.length; s += 1) {
+        levels.push((e.stageMask & (1 << s)) !== 0 ? stageLevels[s]! : 0);
+      }
     }
   }
   const quad = new THREE.PlaneGeometry(2, 2);
@@ -401,9 +398,10 @@ export function createWorldLifeController(
     npcs = proxies ? createLifeNpcs(residents, unusedKit) : undefined;
     if (!npcs) unusedKit?.release();
     unusedKit = undefined;
-    if (life?.smoke.length) {
+    const chimneySmoke = life?.ambientEmitters.filter((e) => e.preset === 'chimney_smoke');
+    if (chimneySmoke?.length) {
       const count = Math.max(4, Math.min(64, Math.floor(puffs) || 16));
-      drifting.push(createLifeSmoke(life.smoke, count, uniforms));
+      drifting.push(createLifeSmoke(chimneySmoke, count, uniforms));
     }
     if (life?.flocks.length) drifting.push(createLifeBirds(life.flocks, uniforms));
     cast = proxies && animals.length > 0 ? new LifeCast(animals) : undefined;

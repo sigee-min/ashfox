@@ -154,7 +154,7 @@ const auditResidentShadows = async (manifestUrl: string): Promise<void> => {
   scene.add(new THREE.AmbientLight(0xffffff, 1));
   const life = createWorldLifeController(
     scene,
-    { archetypes, residents, smoke: [], flocks: [], animals: [] },
+    { archetypes, residents, ambientEmitters: [], flocks: [], animals: [] },
     { npcs: kit },
   );
   const renderer = new THREE.WebGLRenderer({ alpha: true });

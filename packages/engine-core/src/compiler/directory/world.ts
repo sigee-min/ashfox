@@ -12,6 +12,7 @@ import {
 } from '../../project/structure/expr';
 import type { CardinalFacing, StructureSourceUnit } from '../../project/structure/contract';
 import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
+import { resolveWorldAmbient } from '../world/ambientDesign';
 import { resolveWorldLook } from '../world/atmoLook';
 import { isWorldStampKitAlias } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
@@ -427,9 +428,11 @@ export const prepareDirectoryWorld = (
   const residentModels = resolveWorldModelImports(unit, entryPath, readSource);
   const flora = resolveWorldFloraSprites(filesByPath);
   const { look, modulePath } = resolveWorldLook(unit, entryPath, readSource);
+  const { ambient, modulePath: ambientModulePath } = resolveWorldAmbient(entryPath, readSource);
   const paths: ReadonlySet<string> = new Set([
     entryPath,
     modulePath,
+    ambientModulePath,
     ...collectImportDependencyPaths(
       filesByPath,
       [...resolved.paths, ...residentModels.paths],
@@ -439,6 +442,7 @@ export const prepareDirectoryWorld = (
   ]);
   const world = compileWorld(unit, {
     look,
+    ambient,
     structures: resolved.structures,
     trees: resolved.trees,
     naturalProps: resolved.naturalProps,

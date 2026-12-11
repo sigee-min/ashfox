@@ -1,3 +1,4 @@
+import { resolveWorldAmbient } from '../../../../packages/engine-core/src/compiler/world/ambientDesign';
 import assert from 'node:assert/strict';
 import { compileWorldBundleParallel } from '@ashfox/asset-build';
 import { compileWorld, parseWorldSource } from '@ashfox/engine-core';
@@ -27,6 +28,7 @@ const runTests = async (): Promise<void> => {
   const resolved = resolveWorldStructures(unit, WORLD_ENTRY, readWorldSource);
   const product = compileWorld(unit, {
     look: resolveWorldLook(unit, WORLD_ENTRY, readWorldSource).look,
+    ambient: resolveWorldAmbient(WORLD_ENTRY, readWorldSource).ambient,
     structures: resolved.structures,
     trees: resolved.trees,
     file: 'parallel_vale.ashfox',
@@ -114,6 +116,7 @@ const runTests = async (): Promise<void> => {
   const smallUnit = parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox');
   const smallProduct = compileWorld(smallUnit, {
     look: resolveWorldLook(smallUnit, 'tiny_isle.ashfox', readWorldSource).look,
+    ambient: resolveWorldAmbient('tiny_isle.ashfox', readWorldSource).ambient,
     structures: new Map(),
     file: 'tiny_isle.ashfox',
   });

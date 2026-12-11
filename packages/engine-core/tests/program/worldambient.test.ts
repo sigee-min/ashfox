@@ -77,25 +77,30 @@ const testAnimalsStayHome = (w: WorldProduct): void => {
 };
 
 const testSmokeLeavesRealChimneys = (w: WorldProduct): void => {
-  const { smoke } = lifeOf(w);
+  const smoke = lifeOf(w).ambientEmitters.filter((e) => e.preset === 'chimney_smoke');
   let chimneys = 0;
-  for (const e of smoke.filter((x) => x.building)) {
-    const p = settlementOf(w, e.settlement).placements.find((q) => q.alias === e.building)!;
-    assert.equal(e.kind, p.role === 'forge' ? 'forge' : 'hearth');
-    const { grid } = w.structures![p.structure]!;
+  for (const e of smoke) {
+    assert.equal(e.shape, 'point');
+    assert.ok(e.position, 'chimney_smoke emitter has point position');
+    const owner = settlementOf(w, 'thornhold').placements.find((q) => {
+      const [lx, lz] = placementLocalOffset(q, e.position![0], e.position![2]);
+      return Math.abs(lx) <= q.footprint[0] * 0.5 + 1 && Math.abs(lz) <= q.footprint[1] * 0.5 + 1;
+    });
+    if (!owner) continue;
+    assert.equal(e.rateScale > 1.05, owner.role === 'forge');
+    const { grid } = w.structures![owner.structure]!;
     const [ox, oy, oz] = structureFrameOffset(grid!);
-    const [lx, lz] = placementLocalOffset(p, e.position[0], e.position[2]);
+    const [lx, lz] = placementLocalOffset(owner, e.position![0], e.position![2]);
     const [x, z] = [Math.floor(lx - ox - 0.01), Math.floor(lz - oz - 0.01)];
-    const mouth = Math.floor(e.position[1] - p.position[1] - oy);
-    // A campfire's smoke starts inside the fire's own block.
+    const mouth = Math.floor(e.position![1] - owner.position[1] - oy);
     for (let y = grid!.chimneyTops ? mouth : mouth + 1; y < grid!.size[1]; y += 1) {
-      assert.ok(voxelAt(grid!, x, y, z) < 1, `${e.id} rises freely`);
+      assert.ok(voxelAt(grid!, x, y, z) < 1, `${owner.alias} chimney rises freely`);
     }
     if (!grid!.chimneyTops) continue;
     chimneys += 1;
     const isStack = [mouth - 1, mouth - 2].some((y) => voxelAt(grid!, x, y, z) > 0);
-    assert.ok(isStack, `${e.id} leaves a chimney`);
-    assert.ok(e.levels.dawn > e.levels.noon && e.levels.night > e.levels.noon);
+    assert.ok(isStack, `${owner.alias} smoke leaves a chimney`);
+    assert.equal(e.stageMask, 15);
   }
   assert.ok(chimneys >= 8, `${chimneys} chimneys smoke`);
   for (const structure of ['artisan_shop', 'slate_row_house']) {
@@ -105,13 +110,13 @@ const testSmokeLeavesRealChimneys = (w: WorldProduct): void => {
     assert.ok(placements.length > 0, `Thornhold places ${structure}`);
     for (const placement of placements) {
       assert.ok(
-        smoke.some((e) => e.settlement === 'thornhold' && e.building === placement.alias),
+        smoke.some((e) => e.lightRef?.startsWith(`thornhold/${placement.alias}/`)),
         `${placement.alias} vents its hearth through its chimney`,
       );
     }
   }
   const cold = settlementOf(w, 'thornhold').placements.filter(
-    (p) => !smoke.some((e) => e.building === p.alias),
+    (p) => !smoke.some((e) => e.lightRef?.startsWith(`thornhold/${p.alias}/`)),
   );
   const lit = new Set(
     (w.worldState.interiorLights ?? [])
@@ -166,7 +171,11 @@ const roughTown = (): WorldProduct =>
 const rough = roughTown();
 assertEveryoneWalks(rough, lifeOf(rough));
 assert.ok(lifeOf(rough).residents.length >= 5, 'rough ground still has neighbours');
-assert.deepEqual(lifeOf(rough).smoke, [], 'a footprint without a compiled fire has no smoke');
+assert.deepEqual(
+  lifeOf(rough).ambientEmitters.filter((e) => e.preset === 'chimney_smoke'),
+  [],
+  'a footprint without a compiled fire has no smoke',
+);
 assert.deepEqual(
   roughTown().worldState.life,
   rough.worldState.life,
@@ -177,5 +186,18 @@ const wild = parseWorldSource(
   'ashfox 1\nworld wild { terrain { size = 128u; chunk_size = 64u; seed = 9; } }',
   'wild.ashfox',
 );
-assert.equal(compileTestWorld(wild).worldState.life, undefined);
+const wildLife = lifeOf(compileTestWorld(wild));
+assert.deepEqual(wildLife.residents, [], 'no settlement residents in the wilderness');
+assert.deepEqual(wildLife.archetypes, []);
+assert.deepEqual(wildLife.animals, []);
+assert.deepEqual(wildLife.flocks, []);
+assert.deepEqual(wildLife.soundZones, []);
+assert.ok(
+  wildLife.ambientEmitters.some((e) => e.preset === 'rain'),
+  'world weather exists without settlements',
+);
+assert.ok(
+  wildLife.ambientEmitters.every((e) => e.shape !== 'point'),
+  'no settlement point effects',
+);
 console.log('worldambient tests ok');

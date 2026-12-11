@@ -51,7 +51,7 @@ import {
   validateWorldImportAliases,
   worldImportKind,
 } from './validate';
-import { WORLD_LOOK_STD_MODULE } from '../stdlib/resolve';
+import { WORLD_IMPLICIT_STD_MODULES } from '../stdlib/resolve';
 
 interface WorldDraft {
   readonly file: string;
@@ -424,11 +424,11 @@ const bindWorldLook = (
   };
 };
 
-/** Every module a world depends on: its imports and the std look presets every look resolves from. */
+/** Every module a world depends on: its imports and the canonical implicit world std modules. */
 export const worldSourceImports = (unit: WorldSourceUnit): readonly { readonly path: string }[] => [
   ...unit.entryImports,
   ...(unit.look.preset.kind === 'design' ? [{ path: unit.look.preset.path }] : []),
-  { path: WORLD_LOOK_STD_MODULE },
+  ...WORLD_IMPLICIT_STD_MODULES.map((path) => ({ path })),
 ];
 
 /**

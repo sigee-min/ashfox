@@ -6,6 +6,7 @@ import type { AshfoxSettingsOverride } from '../../settings';
 import type { WorldStructureCatalog, WorldStructureRef } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
+import type { ResolvedWorldAmbient } from './ambientDesign';
 
 const serializeWorldStructures = (
   catalog: WorldStructureCatalog,
@@ -52,4 +53,6 @@ export interface WorldCompileInputs {
   readonly settings?: AshfoxSettingsOverride;
   /** The world's resolved look (`resolveWorldLook`), the one authority every look reader reads. */
   readonly look: ResolvedLook;
+  /** Resolved `std/core/vfx/ambient` presets and attachment rules (`resolveWorldAmbient`). */
+  readonly ambient: ResolvedWorldAmbient;
 }

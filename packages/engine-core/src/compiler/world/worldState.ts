@@ -4,6 +4,7 @@ import { structureFrameOffset } from '../structure/meta/frame';
 import { computeStructureLighting } from '../structure/mesh/lighting';
 import { describeBlockState } from '../structure/tiles/blocks';
 import type { Vec3 } from '../../model/identity';
+import type { ResolvedWorldAmbient } from './ambientDesign';
 import { climateAt } from './biome';
 import { deriveTimeStages } from './atmoLook';
 import type {
@@ -15,6 +16,7 @@ import type {
   WorldNightLight,
   WorldCompiledPlacement,
   WorldStructureRef,
+  WorldScatterInstance,
 } from './contract';
 import type { WorldSunShaft } from './contractWorldEnv';
 import {
@@ -27,7 +29,7 @@ import { lightEnclosure, placedBox, roomFrameBox, type StructureGrid } from './l
 import { collectCaveSubterraneanLights } from './subExtras';
 import { compileWorldLife } from './village/life';
 import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
-import type { LitBuilding } from './village/smoke';
+import type { LitBuilding } from './village/ambient';
 import type { WorldWalkContext } from './walkability';
 import { WORLD_WEATHER_PRESETS } from './weather';
 
@@ -177,28 +179,33 @@ const placeStructureLights = (
 
 /** Finds the compiled buildings of a settlement, lighting each distinct structure once. */
 const createBuildingIndex = (
+  settlements: readonly WorldCompiledSettlement[],
   structures: Readonly<Record<string, WorldStructureRef>> | undefined,
-): ((s: WorldCompiledSettlement) => readonly LitBuilding[]) => {
+): ReadonlyMap<string, readonly LitBuilding[]> => {
   const localLights = new Map<WorldStructureRef, LitBuilding['lights']>();
-  return (s) =>
-    s.placements.flatMap((placement) => {
-      const ref = structures?.[placement.structure];
-      if (!ref?.grid) return [];
-      const lights = localLights.get(ref) ?? localStructureLights(ref);
-      localLights.set(ref, lights);
-      return [{ placement, grid: ref.grid, lights }];
-    });
+  return new Map(
+    settlements.map((s) => [
+      s.name,
+      s.placements.flatMap((placement) => {
+        const ref = structures?.[placement.structure];
+        if (!ref?.grid) return [];
+        const lights = localLights.get(ref) ?? localStructureLights(ref);
+        localLights.set(ref, lights);
+        return [{ placement, grid: ref.grid, lights }];
+      }),
+    ]),
+  );
 };
 
 const collectStructureLighting = (
   settlements: readonly WorldCompiledSettlement[],
-  buildingsOf: ReturnType<typeof createBuildingIndex>,
+  buildingsBySettlement: ReturnType<typeof createBuildingIndex>,
 ): Pick<WorldLivingState, 'interiorLights' | 'sunShafts'> => {
   const interiorLights: WorldNightLight[] = [];
   const sunShafts: WorldSunShaft[] = [];
   for (const settlement of settlements) {
     const modernUrban = settlement.regime === 'modern_urban';
-    for (const building of buildingsOf(settlement)) {
+    for (const building of buildingsBySettlement.get(settlement.name) ?? []) {
       const prefix = `${settlement.name}/${building.placement.alias}`;
       placeStructureLights(prefix, building, interiorLights, modernUrban);
       appendSunShafts(sunShafts, building.placement, building.grid);
@@ -223,27 +230,38 @@ const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
  */
 export const compileLivingWorldState = (
   look: ResolvedLook,
-  climates: Uint8Array,
-  settlements: readonly WorldCompiledSettlement[],
+  ambient: ResolvedWorldAmbient,
+  walk: WorldWalkContext,
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],
+  scatters: readonly WorldScatterInstance[],
   caves: readonly WorldCompiledCave[] = [],
   structures?: Readonly<Record<string, WorldStructureRef>>,
-  walk?: WorldWalkContext,
 ): WorldLivingState => {
-  const present = presentClimates(climates);
-  const buildingsOf = createBuildingIndex(structures);
-  const life = walk && compileWorldLife(walk, buildingsOf);
+  const { settlements, heightfield } = walk;
+  const present = presentClimates(heightfield.climates);
+  const buildingsBySettlement = createBuildingIndex(settlements, structures);
+  const weatherPresets = Object.values(WORLD_WEATHER_PRESETS).filter((w) =>
+    w.climates.some((c) => present.has(c)),
+  );
+  const structureLighting = collectStructureLighting(settlements, buildingsBySettlement);
+  const life = compileWorldLife(
+    walk,
+    buildingsBySettlement,
+    ambient,
+    pois,
+    scatters,
+    structureLighting.sunShafts,
+    weatherPresets,
+  );
   const subterraneanLights = collectCaveSubterraneanLights(caves);
   const isModernUrban = settlements.some((s) => s.regime === 'modern_urban');
   return {
     defaultStage: look.anchorStage,
     timeStages: deriveTimeStages(look, isModernUrban),
-    weatherPresets: Object.values(WORLD_WEATHER_PRESETS).filter((w) =>
-      w.climates.some((c) => present.has(c)),
-    ),
+    weatherPresets,
     nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
-    ...collectStructureLighting(settlements, buildingsOf),
+    ...structureLighting,
     ...(subterraneanLights.length > 0 ? { subterraneanLights } : {}),
     ...(isModernUrban ? { atmosphereProfile: 'modern_urban' as const, maxPointLights: 24 } : {}),
     ...(life ? { life } : {}),

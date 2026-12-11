@@ -1,25 +1,13 @@
 import type { Vec3 } from '../../../model/identity';
 import type { AcousticSpace } from '../../../project/structure/contract';
 import type {
+  WorldAmbientEmitter,
   WorldNpcArchetype,
   WorldTimeStage,
 } from '../../../../../../library/sdk/spec/worldManifest';
 
 /** Strength from 0 to 1 at each time stage. */
 export type WorldStageLevels = Readonly<Record<WorldTimeStage, number>>;
-
-/** A plume rising from a burning fire, at the mouth of its chimney or over an open hearth. */
-export interface WorldSmokeEmitter {
-  readonly id: string;
-  readonly settlement: string;
-  readonly building?: string;
-  /** `forge` rolls dark and amber-lit; `hearth` is a thin pale wisp. */
-  readonly kind: 'forge' | 'hearth';
-  readonly position: Vec3;
-  /** Half width of the opening the smoke leaves through. */
-  readonly radius: number;
-  readonly levels: WorldStageLevels;
-}
 
 export type WorldSoundCue =
   | 'anvil_strike'
@@ -136,7 +124,7 @@ export interface WorldVehicleLoop {
 }
 
 export interface WorldLifeState {
-  readonly smoke: readonly WorldSmokeEmitter[];
+  readonly ambientEmitters: readonly WorldAmbientEmitter[];
   readonly soundZones: readonly WorldSoundZone[];
   readonly residents: readonly WorldResident[];
   /** Sorted unique archetypes the residents reference; each ships `npcs/<archetype>.*` sidecars. */

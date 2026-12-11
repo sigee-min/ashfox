@@ -1,10 +1,12 @@
 import { round2 } from '@ashfox/internal-contracts';
-import type { WorldCompiledSettlement } from '../contract';
+import type { ResolvedWorldAmbient } from '../ambientDesign';
+import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
+import type { WorldSunShaft, WorldWeatherPresetSpec } from '../contractWorldEnv';
 import type { WorldWalkContext } from '../walkability';
+import { collectAmbientEmitters, type LitBuilding } from './ambient';
 import { planAnimals } from './fauna';
 import type { WorldBirdFlock, WorldLifeState } from './lifeTypes';
 import { planResidents } from './residents';
-import { collectSmoke, type LitBuilding } from './smoke';
 import { collectSoundZones } from './soundscape';
 import { planVehicles } from './vehicles';
 import { createVillageWalk } from './walkGrid';
@@ -42,14 +44,18 @@ const birdsOver = (
  */
 export const compileWorldLife = (
   walkCtx: WorldWalkContext,
-  buildingsOf: (s: WorldCompiledSettlement) => readonly LitBuilding[],
+  buildingsBySettlement: ReadonlyMap<string, readonly LitBuilding[]>,
+  ambient: ResolvedWorldAmbient,
+  pois: readonly WorldCompiledPoi[],
+  scatters: readonly WorldScatterInstance[],
+  sunShafts: readonly WorldSunShaft[] = [],
+  weatherPresets: readonly WorldWeatherPresetSpec[] = [],
 ): WorldLifeState | undefined => {
   const parts = walkCtx.settlements.map((s) => {
-    const buildings = buildingsOf(s);
+    const buildings = buildingsBySettlement.get(s.name) ?? [];
     const walk = createVillageWalk(walkCtx, s);
     const animals = planAnimals(s, walk);
     return {
-      smoke: collectSmoke(s, buildings),
       soundZones: collectSoundZones(s, buildings, animals),
       residents: planResidents(s, walk),
       animals,
@@ -57,11 +63,21 @@ export const compileWorldLife = (
       vehicles: planVehicles(s),
     };
   });
-  if (parts.length === 0) return undefined;
+  const ambientEmitters = collectAmbientEmitters({
+    ambient,
+    heightfield: walkCtx.heightfield,
+    settlements: walkCtx.settlements,
+    buildingsBySettlement,
+    pois,
+    scatters,
+    sunShafts,
+    weatherPresets,
+  });
+  if (parts.length === 0 && ambientEmitters.length === 0) return undefined;
   const vehicles = parts.flatMap((p) => p.vehicles);
   const residents = parts.flatMap((p) => p.residents);
   return {
-    smoke: parts.flatMap((p) => p.smoke),
+    ambientEmitters,
     soundZones: parts.flatMap((p) => p.soundZones),
     residents,
     archetypes: [...new Set(residents.map((r) => r.archetype))].sort(),
