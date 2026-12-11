@@ -1,7 +1,24 @@
 import { type WorldProduct } from '../../compiler/world/contract';
-import { borderWallBottom } from '../../export/targets/gltf/world/worldBorder';
+import {
+  collectTerrainSeamGaps,
+  formatSeamGapRect,
+} from '../../export/targets/gltf/world/worldSeal';
 import { parseGlbContainer } from '../../export/targets/gltf/mesh/glb';
-import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
+import type {
+  WorldChunkArtifact,
+  WorldGltfBundle,
+} from '../../export/targets/gltf/world/worldGltf';
+import terrainGapBaselineData from './terrainGapBaseline.json';
+
+export interface TerrainGapBaseline {
+  readonly ownerIssue: string;
+  readonly description: string;
+  readonly worlds: Readonly<
+    Record<string, Readonly<Record<string, Readonly<Record<string, readonly string[]>>>>>
+  >;
+}
+
+const DEFAULT_TERRAIN_GAP_BASELINE: TerrainGapBaseline = terrainGapBaselineData;
 
 interface ParsedChunkGltf {
   readonly extensionsUsed?: readonly string[];
@@ -148,21 +165,17 @@ export const checkWorldChunkByteBudget = (bundle: WorldGltfBundle | undefined) =
   };
 };
 
-export const checkTerrainWatertightness = (product: WorldProduct) => {
-  const hf = product.heightfield;
+export const checkCaveMetadata = (product: WorldProduct) => {
   const bad: string[] = [];
-  const half = hf.size * 0.5;
-  const rimBottom = borderWallBottom(hf, hf.cellSize, 'x', -1, -half, -1, 0, hf.heightMax);
-  const maxSafeBottom = Math.min(hf.heightMin - 4, hf.seaLevel - 24, hf.oceanFloor - 4);
-  if (!Number.isFinite(rimBottom) || rimBottom > maxSafeBottom + 1e-4) {
-    bad.push('border_rim_seal');
-  }
   for (const cave of product.caves) {
-    if (!(cave.radius > 0) || cave.segments.length < 2) bad.push(`cave_${cave.name}_geometry`);
+    if (!Number.isFinite(cave.radius) || cave.radius <= 0 || cave.segments.length < 2) {
+      bad.push(`cave_${cave.name}_geometry`);
+    }
     for (const seg of cave.segments) {
       if (
         !seg.center.every(Number.isFinite) ||
-        !(seg.radius > 0) ||
+        !Number.isFinite(seg.radius) ||
+        seg.radius <= 0 ||
         !Number.isFinite(seg.floorY) ||
         !Number.isFinite(seg.ceilingY) ||
         seg.floorY >= seg.ceilingY
@@ -174,11 +187,122 @@ export const checkTerrainWatertightness = (product: WorldProduct) => {
   }
   const passed = bad.length === 0;
   return {
-    id: 'terrain_watertightness' as const,
+    id: 'cave_metadata' as const,
     passed,
     message: passed
-      ? `Terrain perimeter rim (y<=${rimBottom.toFixed(1)}m) and ${product.caves.length} watertight cave(s) sealed.`
-      : `Terrain watertightness violation(s): ${bad.join(', ')}.`,
+      ? `Cave metadata is valid for ${product.caves.length} cave(s).`
+      : `Invalid cave metadata: ${bad.join(', ')}.`,
+    targets: bad,
+  };
+};
+
+const chunkKey = (x: number, z: number): string => `${x}:${z}`;
+
+const chunkId = (chunk: WorldChunkArtifact): string => `c_${chunk.cx}_${chunk.cz}`;
+
+const fnv1a32 = (text: string): string => {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+};
+
+const baselineWorldKey = (product: WorldProduct): string => {
+  const { terrain, regions, settlements, roads, routes, boulevards, caves } = product.source;
+  const sig = fnv1a32(
+    JSON.stringify({ terrain, regions, settlements, roads, routes, boulevards, caves }),
+  );
+  return `${product.id}@${product.heightfield.size}x${product.heightfield.chunkSize}#${sig}`;
+};
+
+const collectBoundaryGaps = (
+  chunk: WorldChunkArtifact,
+  neighbor: WorldChunkArtifact,
+  side: 1 | 3,
+  bad: string[],
+  actual: Set<string>,
+): void => {
+  const boundary = `${chunkId(chunk)}:${chunkId(neighbor)}`;
+  const { aligned, spans } = collectTerrainSeamGaps(chunk.terrainSeal, neighbor.terrainSeal, side);
+  if (!aligned) bad.push(`${chunk.glbPath}:${neighbor.glbPath}:seam_unaligned`);
+  for (const span of spans) {
+    actual.add(`${boundary}:${span.lodA}:${span.lodB}:${formatSeamGapRect(span)}`);
+  }
+};
+
+const checkChunkSeals = (
+  chunk: WorldChunkArtifact,
+  chunks: ReadonlyMap<string, WorldChunkArtifact>,
+  bad: string[],
+  actual: Set<string>,
+): void => {
+  chunk.terrainSeal.forEach((seal, tier) => {
+    const label = `${chunk.glbPath}:lod${tier}`;
+    if (seal.openRim) bad.push(`${label}:rim`);
+    if (seal.invalidMesh || seal.missingFaces !== 0) bad.push(`${label}:exposed_faces`);
+  });
+  const east = chunks.get(chunkKey(chunk.cx + 1, chunk.cz));
+  const south = chunks.get(chunkKey(chunk.cx, chunk.cz + 1));
+  if (east) collectBoundaryGaps(chunk, east, 1, bad, actual);
+  if (south) collectBoundaryGaps(chunk, south, 3, bad, actual);
+};
+
+const expectedBaselineSpans = (
+  worldBaseline: TerrainGapBaseline['worlds'][string] | undefined,
+): ReadonlySet<string> => {
+  const expected = new Set<string>();
+  if (!worldBaseline) return expected;
+  for (const [boundary, pairings] of Object.entries(worldBaseline)) {
+    for (const [pairing, rects] of Object.entries(pairings)) {
+      for (const rect of rects) expected.add(`${boundary}:${pairing}:${rect}`);
+    }
+  }
+  return expected;
+};
+
+const compareSeamBaseline = (
+  actual: ReadonlySet<string>,
+  expected: ReadonlySet<string>,
+  bad: string[],
+): void => {
+  for (const span of [...actual].sort()) {
+    if (!expected.has(span)) bad.push(`seam_gap:${span}`);
+  }
+  for (const span of [...expected].sort()) {
+    if (!actual.has(span)) bad.push(`stale_baseline:${span}`);
+  }
+};
+
+export const checkTerrainWatertightness = (
+  product: WorldProduct,
+  bundle: WorldGltfBundle,
+  baseline: TerrainGapBaseline = DEFAULT_TERRAIN_GAP_BASELINE,
+) => {
+  const id = 'terrain_watertightness' as const;
+  const chunks = new Map(bundle.chunks.map((chunk) => [chunkKey(chunk.cx, chunk.cz), chunk]));
+  const n = product.heightfield.chunksPerAxis;
+  const bad: string[] = [];
+  const actual = new Set<string>();
+  if (bundle.chunks.length !== n * n || chunks.size !== n * n) bad.push('chunk_coverage');
+  for (let z = 0; z < n; z += 1) {
+    for (let x = 0; x < n; x += 1) {
+      const chunk = chunks.get(chunkKey(x, z));
+      if (chunk) checkChunkSeals(chunk, chunks, bad, actual);
+      else bad.push(`c_${x}_${z}:missing_mesh`);
+    }
+  }
+  const expected = expectedBaselineSpans(baseline.worlds[baselineWorldKey(product)]);
+  compareSeamBaseline(actual, expected, bad);
+  const passed = bad.length === 0;
+  const okMsg =
+    expected.size === 0
+      ? 'Emitted terrain faces cover the perimeter rim, cave surfaces, and chunk seams across LODs.'
+      : `Emitted terrain faces cover the perimeter rim and cave surfaces; ${expected.size} baselined mixed-LOD seam span(s) matched (${baseline.ownerIssue}).`;
+  return {
+    id,
+    passed,
+    message: passed ? okMsg : `Terrain watertightness violation(s): ${bad.join(', ')}.`,
     targets: bad,
   };
 };

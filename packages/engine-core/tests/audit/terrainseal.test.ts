@@ -1,0 +1,367 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import {
+  checkTerrainWatertightness,
+  type TerrainGapBaseline,
+} from '../../src/audit/world/chunkPerf';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
+import terrainGapBaseline from '../../src/audit/world/terrainGapBaseline.json';
+import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+import {
+  createTerrainMeshBuffers,
+  type TerrainMeshBuffers,
+} from '../../src/export/targets/gltf/world/worldBuffer';
+import {
+  clearVoxelLocal,
+  getLayerLocal,
+  setVoxelLocal,
+} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { getLeafLocal } from '../../src/export/targets/gltf/world/worldLeafVolume';
+import { planTreeStamp } from '../../src/export/targets/gltf/world/worldTreePlan';
+import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
+import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
+import {
+  buildWorldChunkArtifact,
+  buildWorldGltfBundle,
+} from '../../src/export/targets/gltf/world/worldGltf';
+import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
+import {
+  collectTerrainSeal,
+  collectTerrainSeamGaps,
+  formatSeamGapRect,
+} from '../../src/export/targets/gltf/world/worldSeal';
+import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldSkyExposure';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
+import { parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
+
+const compileFixture = (withCave: boolean) =>
+  compileTestWorld(
+    parseWorldSource(
+      `ashfox 1
+world seal_test {
+  terrain { size = 64u; chunk_size = 32u; seed = 3; hydrology { rivers = 0; lakes = false; } }
+  region ground { landform = continent; at = (0, 0); radius = 32; elevation = 20; climate = temperate; blend = 0; }
+  ${withCave ? 'cave grotto { entrance = (-14, 9); path = [(-4, 8), (7, 6)]; radius = 3; profile = karst_cavern; }' : ''}
+}`,
+      'seal.ashfox',
+    ),
+  );
+
+const world = compileFixture(true);
+const stone = resolveAnyTileLayer('arch_stone_brick');
+const minY = 0;
+const maxY = 40;
+
+const meshFixture = (
+  originX: number,
+  step: number,
+  isSolid: (x: number, y: number, z: number, n: number) => boolean,
+) => {
+  const n = 8 / step;
+  const scratch = ensureChunkColumnScratch(null, (n + 2) ** 2);
+  const vol = buildChunkVoxelVolume(world, scratch, originX, -8, n, step, 1, { minY, maxY }, step);
+  for (let z = -1; z <= n; z += 1) {
+    for (let x = -1; x <= n; x += 1) {
+      for (let y = 0; y < vol.height; y += 1) {
+        clearVoxelLocal(vol, x, y, z);
+        if (isSolid(x, y * step, z, n)) setVoxelLocal(vol, x, y, z, stone);
+      }
+    }
+  }
+  const mesh = createTerrainMeshBuffers();
+  const field = bakeSkyExposureField(vol, world);
+  emitBitboardGreedyMesh(vol, world, mesh, 8, true, field);
+  const seal = collectTerrainSeal(vol, mesh, true, world.heightfield);
+  assert.ok(seal);
+  assert.equal(seal.invalidMesh, false);
+  assert.equal(seal.missingFaces, 0);
+  assert.equal(seal.openRim, false);
+  return { vol, mesh, seal };
+};
+
+const omitQuad = (
+  mesh: TerrainMeshBuffers,
+  predicate: (positions: readonly number[], normals: readonly number[]) => boolean,
+): TerrainMeshBuffers => {
+  const at = mesh.positions.findIndex(
+    (_, i) =>
+      i % 12 === 0 && predicate(mesh.positions.slice(i, i + 12), mesh.normals.slice(i, i + 12)),
+  );
+  assert.ok(at >= 0, 'fixture contains the face to remove');
+  const firstVertex = at / 3;
+  const firstIndex = (firstVertex / 4) * 6;
+  return {
+    ...mesh,
+    positions: [...mesh.positions.slice(0, at), ...mesh.positions.slice(at + 12)],
+    indices: [
+      ...mesh.indices.slice(0, firstIndex),
+      ...mesh.indices.slice(firstIndex + 6).map((index) => index - 4),
+    ],
+  };
+};
+
+// A channel opens intentionally at the outside rim and occupies a cave under the top slab.
+// Place its ceiling on a word boundary so downward-face evidence spans bitboard words.
+const cave = meshFixture(
+  -32,
+  1,
+  (x, y, z) => x >= 0 && y < 38 && !(x < 5 && z >= 2 && z < 6 && y >= 29 && y < 32),
+);
+const lostRim = omitQuad(cave.mesh, (p, n) => p[0] === -32 && n[0] === -1);
+const rimFailure = collectTerrainSeal(cave.vol, lostRim, true, world.heightfield);
+assert.ok(rimFailure.openRim);
+assert.ok(rimFailure.missingFaces > 0);
+assert.equal(rimFailure.invalidMesh, false);
+
+const lostCeiling = omitQuad(cave.mesh, (p, n) => p[1] === 32 && n[1] === -1);
+const caveFailure = collectTerrainSeal(cave.vol, lostCeiling, true, world.heightfield);
+assert.ok(caveFailure.missingFaces > 0);
+assert.equal(caveFailure.invalidMesh, false);
+assert.equal(caveFailure.openRim, false);
+
+const matchedFine = meshFixture(-8, 1, (x, y, _, n) => y < (x === n ? 6 : 10));
+const mismatchedFine = meshFixture(-8, 1, (_, y) => y < 10);
+const coarse = meshFixture(0, 2, (_, y) => y < 6);
+const coarseLods = [coarse.seal, coarse.seal, coarse.seal] as const;
+const seamSeals = (
+  a: Parameters<typeof collectTerrainSeamGaps>[0],
+  b: Parameters<typeof collectTerrainSeamGaps>[1],
+  side: 1 | 3,
+): boolean => {
+  const result = collectTerrainSeamGaps(a, b, side);
+  return result.aligned && result.spans.length === 0;
+};
+assert.equal(
+  seamSeals([matchedFine.seal, matchedFine.seal, matchedFine.seal], coarseLods, 1),
+  true,
+);
+assert.equal(
+  seamSeals([matchedFine.seal, mismatchedFine.seal, matchedFine.seal], coarseLods, 1),
+  false,
+);
+assert.equal(
+  seamSeals(
+    [mismatchedFine.seal, mismatchedFine.seal, mismatchedFine.seal],
+    [mismatchedFine.seal, mismatchedFine.seal, mismatchedFine.seal],
+    1,
+  ),
+  true,
+);
+
+const gate = (
+  report: ReturnType<typeof evaluateWorldAudit>,
+  id: 'terrain_watertightness' | 'cave_metadata',
+) => {
+  const result = report.hardGates.find((item) => item.id === id);
+  assert.ok(result);
+  return result;
+};
+
+const productOnly = evaluateWorldAudit(world);
+assert.ok(!productOnly.hardGates.some((item) => item.id === 'terrain_watertightness'));
+assert.equal(productOnly.unverifiedGates[0]?.id, 'terrain_watertightness');
+assert.match(productOnly.unverifiedGates[0]?.message ?? '', /topology was not verified/);
+assert.equal(world.caves.length, 1);
+assert.ok(gate(productOnly, 'cave_metadata').passed);
+const invalid = { ...world, caves: [{ ...world.caves[0]!, radius: Infinity }] };
+assert.equal(gate(evaluateWorldAudit(invalid), 'cave_metadata').passed, false);
+
+const dupQuad = (mesh: TerrainMeshBuffers): TerrainMeshBuffers => {
+  const base = mesh.positions.length / 3;
+  return {
+    ...mesh,
+    positions: [...mesh.positions, ...mesh.positions.slice(0, 12)],
+    normals: [...mesh.normals, ...mesh.normals.slice(0, 12)],
+    indices: [...mesh.indices, base, base + 1, base + 2, base, base + 2, base + 3],
+  };
+};
+assert.equal(
+  collectTerrainSeal(cave.vol, dupQuad(cave.mesh), true, world.heightfield).invalidMesh,
+  true,
+);
+
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+const caveBundle = buildWorldGltfBundle(world);
+const caveBundle2 = buildWorldGltfBundle(compileFixture(true));
+const caveReport = evaluateWorldAudit(world, caveBundle);
+assert.deepEqual(caveReport.unverifiedGates, []);
+for (let i = 0; i < caveBundle.chunks.length; i += 1) {
+  const chunk = caveBundle.chunks[i]!;
+  assert.equal(sha256(chunk.glbBytes), sha256(caveBundle2.chunks[i]!.glbBytes));
+  for (const seal of chunk.terrainSeal) {
+    assert.equal(seal.invalidMesh, false);
+    assert.equal(seal.missingFaces, 0);
+    assert.equal(seal.openRim, false);
+  }
+}
+const isolated = buildWorldChunkArtifact(compileFixture(true), 1, 1);
+assert.equal(sha256(isolated.glbBytes), sha256(caveBundle.chunks[3]!.glbBytes));
+
+// Cave crossing x = 0 exposes real mixed-LOD seam gaps until #1300 skirts land.
+const caveGate = gate(caveReport, 'terrain_watertightness');
+assert.equal(caveGate.passed, false);
+assert.ok(caveGate.targets.length > 0);
+assert.ok(caveGate.targets.every((t) => t.startsWith('seam_gap:c_0_1:c_1_1:')));
+
+const worldWithoutCave = compileFixture(false);
+const bundle = buildWorldGltfBundle(worldWithoutCave);
+const healthy = gate(evaluateWorldAudit(worldWithoutCave, bundle), 'terrain_watertightness');
+assert.ok(healthy.passed, healthy.message);
+const first = bundle.chunks[0]!;
+for (const [seal, reason] of [
+  [rimFailure, 'rim'],
+  [caveFailure, 'exposed_faces'],
+] as const) {
+  const damaged = {
+    ...first,
+    terrainSeal: [seal, first.terrainSeal[1], first.terrainSeal[2]] as const,
+  };
+  const modified = { ...bundle, chunks: [damaged, ...bundle.chunks.slice(1)] };
+  const failure = gate(evaluateWorldAudit(worldWithoutCave, modified), 'terrain_watertightness');
+  assert.equal(failure.passed, false);
+  assert.ok(failure.targets.includes(`${first.glbPath}:lod0:${reason}`), failure.message);
+}
+
+// Stripping an interior wall on a healthy seam fails the gate.
+const leftChunk = bundle.chunks[2]!;
+const rightChunk = bundle.chunks[3]!;
+const strippedLeft = {
+  ...leftChunk,
+  terrainSeal: [
+    {
+      ...leftChunk.terrainSeal[0],
+      edges: leftChunk.terrainSeal[0].edges.map((side, s) =>
+        s === 1 ? side.map(() => ({ solid: [], wall: [] })) : side,
+      ),
+    },
+    leftChunk.terrainSeal[1],
+    leftChunk.terrainSeal[2],
+  ] as const,
+};
+const brokenBundle = {
+  ...bundle,
+  chunks: [bundle.chunks[0]!, bundle.chunks[1]!, strippedLeft, rightChunk],
+};
+const brokenSeam = gate(
+  evaluateWorldAudit(worldWithoutCave, brokenBundle),
+  'terrain_watertightness',
+);
+assert.equal(brokenSeam.passed, false);
+assert.ok(brokenSeam.targets.length > 0);
+assert.ok(brokenSeam.targets.every((t) => t.startsWith('seam_gap:c_0_1:c_1_1:')));
+
+// Ratcheting known-gap baseline: exact spans pass, new spans fail, and stale entries fail.
+const exactWorldKeys = Object.keys(terrainGapBaseline.worlds);
+assert.equal(terrainGapBaseline.ownerIssue, '#1300');
+assert.ok(exactWorldKeys.some((k) => k.startsWith('frostspire_basin@256x64#')));
+assert.ok(exactWorldKeys.some((k) => k.startsWith('shattered_realms@512x128#')));
+const caveSpans = collectTerrainSeamGaps(
+  caveBundle.chunks[2]!.terrainSeal,
+  caveBundle.chunks[3]!.terrainSeal,
+  1,
+);
+assert.equal(caveSpans.aligned, true);
+assert.ok(caveSpans.spans.length > 0);
+const byPairing: Record<string, string[]> = {};
+for (const span of caveSpans.spans) {
+  const key = `${span.lodA}:${span.lodB}`;
+  (byPairing[key] ??= []).push(formatSeamGapRect(span));
+}
+const { terrain, regions, settlements, roads, routes, boulevards, caves } = world.source;
+const sigText = JSON.stringify({ terrain, regions, settlements, roads, routes, boulevards, caves });
+let sigHash = 0x811c9dc5;
+for (let i = 0; i < sigText.length; i += 1) {
+  sigHash = Math.imul(sigHash ^ sigText.charCodeAt(i), 0x01000193);
+}
+const testWorldKey = `${world.id}@${world.heightfield.size}x${world.heightfield.chunkSize}#${(sigHash >>> 0).toString(16).padStart(8, '0')}`;
+const matchingBaseline: TerrainGapBaseline = {
+  ownerIssue: '#1300',
+  description: 'test baseline',
+  worlds: { [testWorldKey]: { 'c_0_1:c_1_1': byPairing } },
+};
+const matchedGate = checkTerrainWatertightness(world, caveBundle, matchingBaseline);
+assert.equal(matchedGate.passed, true, matchedGate.message);
+assert.match(matchedGate.message, /#1300/);
+
+const staleBaseline: TerrainGapBaseline = {
+  ownerIssue: '#1300',
+  description: 'stale baseline',
+  worlds: {
+    [testWorldKey]: {
+      'c_0_1:c_1_1': { ...byPairing, '2:2': ['0..1:0..1'] },
+    },
+  },
+};
+const staleGate = checkTerrainWatertightness(world, caveBundle, staleBaseline);
+assert.equal(staleGate.passed, false);
+assert.deepEqual(staleGate.targets, ['stale_baseline:c_0_1:c_1_1:2:2:0..1:0..1']);
+const missingEntryKey = Object.keys(byPairing)[0]!;
+const partialBaseline: TerrainGapBaseline = {
+  ownerIssue: '#1300',
+  description: 'partial baseline',
+  worlds: {
+    [testWorldKey]: {
+      'c_0_1:c_1_1': { ...byPairing, [missingEntryKey]: byPairing[missingEntryKey]!.slice(1) },
+    },
+  },
+};
+const newGapGate = checkTerrainWatertightness(world, caveBundle, partialBaseline);
+assert.equal(newGapGate.passed, false);
+assert.ok(newGapGate.targets.every((t) => t.startsWith('seam_gap:c_0_1:c_1_1:')));
+
+// Tree stamped on the -X world border: out-of-bounds halo voxels are dropped, in-bounds kept.
+const borderTreeWorld = {
+  ...worldWithoutCave,
+  trees: {
+    english_oak: [
+      {
+        design: 'border_oak',
+        palette: ['minecraft:oak_log', 'minecraft:oak_leaves'],
+        cells: [
+          0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, -1, 2, 0, 0, 1, 2, 0, 0, 0, 2, -1, 0, 0, 2, 1, 0, -1,
+          3, 0, 1, 0, 3, 0, 1, 1, 3, 0, 1, 0, 3, -1, 1, 0, 3, 1, 1,
+        ],
+        trunk: [0, 0, 2],
+        heightM: 4,
+        maxRadius: 1,
+      },
+    ],
+  },
+  scatters: [
+    ...worldWithoutCave.scatters,
+    {
+      scatterName: 'border_trees',
+      asset: 'english_oak',
+      position: [-32, 20, -16] as const,
+      rotationY: 0,
+      scale: 1,
+      biome: 'temperate_forest' as const,
+    },
+  ],
+};
+const borderPlan = planTreeStamp(borderTreeWorld, 'english_oak', -32, -16);
+assert.ok(borderPlan);
+const borderBaseY = 20 + borderPlan.yEmbed;
+const borderScratch = ensureChunkColumnScratch(null, 34 * 34);
+const borderVol = buildChunkVoxelVolume(borderTreeWorld, borderScratch, -32, -32, 32, 1, 1, {
+  minY: 0,
+  maxY: 32,
+});
+const borderLeaves = stampWorldTrees(borderVol, borderTreeWorld, borderScratch);
+for (let ly = borderBaseY; ly < borderVol.height; ly += 1) {
+  for (let cz = 0; cz < borderVol.n; cz += 1) {
+    assert.equal(getLayerLocal(borderVol, -1, ly, cz), -1, 'no bark stamped outside -X border');
+    assert.equal(getLeafLocal(borderLeaves, -1, ly, cz), 0, 'no leaf stamped outside -X border');
+  }
+}
+assert.ok(getLayerLocal(borderVol, 0, borderBaseY + 2, 16) >= 0, 'in-bounds trunk voxel kept');
+assert.ok(getLayerLocal(borderVol, 1, borderBaseY + 2, 16) >= 0, 'in-bounds branch voxel kept');
+assert.ok(getLeafLocal(borderLeaves, 0, borderBaseY + 3, 16) > 0, 'in-bounds leaf voxel kept');
+const borderBundle = buildWorldGltfBundle(borderTreeWorld);
+const borderAudit = gate(
+  evaluateWorldAudit(borderTreeWorld, borderBundle),
+  'terrain_watertightness',
+);
+assert.equal(borderAudit.passed, true, borderAudit.message);

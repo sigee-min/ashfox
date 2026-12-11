@@ -28,6 +28,7 @@ import {
 } from './worldColumns';
 import { buildChunkFloraMesh, type FloraMeshBuffer } from './worldFlora';
 import { emitBitboardGreedyMesh } from './worldGreedyMesh';
+import { collectTerrainSeal, type ChunkTerrainSeal } from './worldSeal';
 import {
   attenuateSkyLightUnderLeaves,
   emitLeafBlockMesh,
@@ -67,6 +68,7 @@ export interface VoxelRegionMesh {
   readonly windows: TerrainMeshBuffers;
   readonly windowTones?: Readonly<WindowToneBufferMap>;
   readonly trimCount: number;
+  readonly seal: ChunkTerrainSeal[number] | null;
   readonly water: GreedyMeshBuffers | null;
   readonly flora: FloraMeshBuffer | null;
   readonly leaves: LeafBlockMeshBuffer | null;
@@ -78,6 +80,7 @@ interface VoxelRegionOptions {
   readonly downsample?: RegionDownsample;
   readonly settings?: AshfoxSettingsOverride;
   readonly lightBake?: boolean;
+  readonly verifySeal?: boolean;
   readonly skyExposureSampler?: PointExposureSampler;
 }
 
@@ -160,6 +163,15 @@ const attachLightBake = (
   return light;
 };
 
+const finishTerrainMesh = (
+  product: WorldProduct,
+  vol: ChunkVoxelVolume,
+  terrain: TerrainMeshBuffers,
+  includeDown: boolean,
+  opts: VoxelRegionOptions,
+): VoxelRegionMesh['seal'] =>
+  opts.verifySeal ? collectTerrainSeal(vol, terrain, includeDown, product.heightfield) : null;
+
 const emitLodVolumeMesh = (
   product: WorldProduct,
   originX: number,
@@ -170,10 +182,11 @@ const emitLodVolumeMesh = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   windowTones: WindowToneBufferMap,
-  lightBake: boolean,
+  options: VoxelRegionOptions,
 ): {
   readonly scratch: ChunkColumnScratch;
   readonly leaves: LeafBlockMeshBuffer | null;
+  readonly seal: VoxelRegionMesh['seal'];
 } => {
   const sampling = resolveCoarseFeatureSampling(downsample, stepM, n);
   const pipeline = coarsePipeline(product, n, stepM, downsample, sampling);
@@ -186,13 +199,16 @@ const emitLodVolumeMesh = (
   const field = bakeSkyExposureField(vol, product);
   if (!leaves) {
     emitBitboardGreedyMesh(vol, product, terrain, 8, false, field);
-    return { scratch, leaves: null };
+    return { scratch, leaves: null, seal: null };
   }
-  const light = lightBake ? attachLightBake(product, pipeline, region, terrain) : undefined;
+  const light =
+    options.lightBake === false ? undefined : attachLightBake(product, pipeline, region, terrain);
   emitBitboardGreedyMesh(vol, product, terrain, 8, false, field, light);
+  const seal = finishTerrainMesh(product, vol, terrain, product.caves.length > 0, options);
   emitDistantWindows(product, vol, windows, windowTones);
   return {
     scratch,
+    seal,
     leaves: emitLeafBlockMesh(vol, leaves, product.source.terrain.seed, light),
   };
 };
@@ -266,6 +282,37 @@ const buildSeamRing = (
   };
 };
 
+const emitFineTerrainDetails = (
+  product: WorldProduct,
+  vol: ChunkVoxelVolume,
+  terrain: TerrainMeshBuffers,
+  windows: TerrainMeshBuffers,
+  windowTones: WindowToneBufferMap,
+  skyExposure: ReturnType<typeof bakeSkyExposureField>,
+): number => {
+  const exposure = faceSkyExposureSampler(vol, skyExposure);
+  emitChunkSubVoxels(
+    emitWorldGlass(vol, terrain, windows, windowTones, exposure),
+    product,
+    terrain,
+    skyExposure,
+  );
+  const span = vol.n * vol.stepM;
+  return emitChunkArchTrims(
+    product,
+    terrain,
+    windows,
+    {
+      minX: vol.originX,
+      maxX: vol.originX + span,
+      minZ: vol.originZ,
+      maxZ: vol.originZ + span,
+    },
+    makeTrimGlassResolver(windows, windowTones),
+    exposure,
+  );
+};
+
 const emitFineVolumeMesh = (
   product: WorldProduct,
   originX: number,
@@ -275,9 +322,10 @@ const emitFineVolumeMesh = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   windowTones: WindowToneBufferMap,
-  lightBake: boolean,
+  options: VoxelRegionOptions,
 ): {
   readonly scratch: ChunkColumnScratch;
+  readonly seal: VoxelRegionMesh['seal'];
   readonly overhangColliders: readonly OverhangColliderBox[];
   readonly trimCount: number;
   readonly leaves: LeafBlockMeshBuffer | null;
@@ -289,30 +337,21 @@ const emitFineVolumeMesh = (
   const leafVol = region.leaves!;
   const ring = lazySeamRing(() => buildSeamRing(product, vol, n));
   const skyExposure = bakeSkyExposureField(vol, product, ring);
-  const exposure = faceSkyExposureSampler(vol, skyExposure);
-  const light = lightBake ? attachLightBake(product, pipeline, region, terrain) : undefined;
+  const light =
+    options.lightBake === false ? undefined : attachLightBake(product, pipeline, region, terrain);
   emitBitboardGreedyMesh(vol, product, terrain, 8, true, skyExposure, light);
-  emitChunkSubVoxels(
-    emitWorldGlass(vol, terrain, windows, windowTones, exposure),
+  const seal = finishTerrainMesh(product, vol, terrain, true, options);
+  const trimCount = emitFineTerrainDetails(
     product,
-    terrain,
-    skyExposure,
-  );
-  const trimCount = emitChunkArchTrims(
-    product,
+    vol,
     terrain,
     windows,
-    {
-      minX: originX,
-      maxX: originX + n * actualStep,
-      minZ: originZ,
-      maxZ: originZ + n * actualStep,
-    },
-    makeTrimGlassResolver(windows, windowTones),
-    exposure,
+    windowTones,
+    skyExposure,
   );
   return {
     scratch,
+    seal,
     overhangColliders: vol.overhangColliders,
     trimCount,
     leaves: emitLeafBlockMesh(vol, leafVol, product.source.terrain.seed, light),
@@ -330,7 +369,7 @@ const emitRegionVolume = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   windowTones: WindowToneBufferMap,
-  lightBake: boolean,
+  options: VoxelRegionOptions,
 ) =>
   downsample
     ? {
@@ -344,7 +383,7 @@ const emitRegionVolume = (
           terrain,
           windows,
           windowTones,
-          lightBake,
+          options,
         ),
         overhangColliders: [] as readonly OverhangColliderBox[],
         trimCount: 0,
@@ -358,7 +397,7 @@ const emitRegionVolume = (
         terrain,
         windows,
         windowTones,
-        lightBake,
+        options,
       );
 
 const emitRegionFlora = (
@@ -409,7 +448,7 @@ export const buildVoxelRegionMesh = (
     terrain,
     windows,
     windowTones,
-    options.lightBake ?? true,
+    options,
   );
   const water = emitWaterSurfaceFromArrays(
     product,

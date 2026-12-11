@@ -62,6 +62,7 @@
       "packages/engine-core/tests/audit/structure.test.ts": 175,
       "packages/engine-core/tests/audit/structurescore.test.ts": 360,
       "packages/engine-core/tests/audit/suggestedfix.test.ts": 496,
+      "packages/engine-core/tests/audit/terrainseal.test.ts": 4236,
       "packages/engine-core/tests/audit/terraintiles.test.ts": 5300,
       "packages/engine-core/tests/audit/threshold.test.ts": 1305,
       "packages/engine-core/tests/audit/uvdensity.test.ts": 15,
