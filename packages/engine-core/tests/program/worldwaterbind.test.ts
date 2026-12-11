@@ -17,6 +17,7 @@ import { readWorldManifest } from '../../src/export/targets/gltf/world/worldMani
 import { parseWorldSource } from '../../src/project/world';
 import { evaluateKernel } from '../support/glslkernel';
 import { compileWithStdLook, testWorldWater } from '../support/look';
+import { readGlbWaterVertices } from '../support/winding';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -36,7 +37,10 @@ const parseGlbJson = (glb: Uint8Array) => {
       name?: string;
       extras?: { ashfoxWater?: { bodyIndex?: number; flowSpeed?: number } };
     }[];
-    meshes?: { name?: string; primitives: { material?: number }[] }[];
+    meshes?: {
+      name?: string;
+      primitives: { attributes?: Record<string, number>; material?: number }[];
+    }[];
   };
 };
 
@@ -45,20 +49,25 @@ const testMultiBodyExportAndThreeBinding = (): void => {
   const baseWorld = (extra = ''): string => `ashfox 1
 world multibody_probe {
   terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }
-  region peak { landform = ridged_spire; at = (0, 0); radius = 28; elevation = 24; climate = tundra; blend = 10; }
+  region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 48; climate = tundra; blend = 6; }
   region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
 ${extra}}
 `;
   const probe = compileWithStdLook(parseWorldSource(baseWorld(), 'multibody_probe.ashfox'));
   const seaIdx = probe.water.findIndex((w) => w.id === 'sea');
-  const otherBody = probe.water.find((w) => w.id !== 'sea');
-  assert.ok(seaIdx >= 0 && otherBody, 'fixture has sea and at least one inland water body');
+  const riverBody = probe.water.find((w) => w.kind === 'stream' || w.kind === 'river');
+  const fallBody = probe.water.find((w) => w.kind === 'waterfall');
+  assert.ok(
+    seaIdx >= 0 && riverBody && fallBody,
+    'fixture has sea, feeding river, and real waterfall',
+  );
 
   const tuned = compileWithStdLook(
     parseWorldSource(
       baseWorld(
         `  water sea { preset = deep_ocean; foam_style = surf; choppiness = 0.85; }\n` +
-          `  water ${otherBody.id} { preset = swamp; clarity = 0.25; foam_strength = 0.75; }\n`,
+          `  water ${riverBody.id} { preset = swamp; clarity = 0.25; foam_strength = 0.75; }\n` +
+          `  water ${fallBody.id} { preset = alpine_stream; foam_style = rapids; foam_strength = 0.9; }\n`,
       ),
       'multibody_probe.ashfox',
     ),
@@ -66,9 +75,10 @@ ${extra}}
   const bundle = buildWorldGltfBundle(tuned, { water: { flowSpeed: 0 } });
   const manifest = readWorldManifest(JSON.parse(bundle.manifestJson));
   const mSeaIdx = manifest.water!.findIndex((w) => w.id === 'sea');
-  const mOtherIdx = manifest.water!.findIndex((w) => w.id === otherBody.id);
+  const mRiverIdx = manifest.water!.findIndex((w) => w.id === riverBody.id);
+  const mFallIdx = manifest.water!.findIndex((w) => w.id === fallBody.id);
   assert.equal(manifest.waterFlowSpeed, 0);
-  assert.notEqual(mSeaIdx, mOtherIdx);
+  assert.equal(new Set([mSeaIdx, mRiverIdx, mFallIdx]).size, 3);
 
   // Chunk GLB carries distinct water materials with distinct bodyIndex values across LODs.
   const chunkGltf = parseGlbJson(bundle.chunks[0]!.glbBytes);
@@ -78,96 +88,146 @@ ${extra}}
       .map((m) => m.extras?.ashfoxWater?.bodyIndex),
   );
   assert.ok(
-    chunkWaterBodyIndices.has(mSeaIdx) && chunkWaterBodyIndices.has(mOtherIdx),
-    `chunk GLB must export both bodyIndex=${mSeaIdx} and ${mOtherIdx}, got ${[...chunkWaterBodyIndices]}`,
+    chunkWaterBodyIndices.has(mSeaIdx) &&
+      chunkWaterBodyIndices.has(mRiverIdx) &&
+      chunkWaterBodyIndices.has(mFallIdx),
+    `chunk GLB must export sea=${mSeaIdx}, river=${mRiverIdx}, fall=${mFallIdx}, got ${[...chunkWaterBodyIndices]}`,
   );
-  const waterPrimitiveMaterials = (doc: ReturnType<typeof parseGlbJson>, meshName: string) => {
+  const waterPrimitives = (doc: ReturnType<typeof parseGlbJson>, meshName: string) => {
     const mesh = doc.meshes?.find((m) => m.name === meshName);
     assert.ok(mesh, meshName);
     return mesh.primitives.map((p) => {
       const material = doc.materials?.[p.material ?? -1];
       assert.ok(material?.extras?.ashfoxWater);
-      return material;
+      return { material, attributes: p.attributes ?? {} };
     });
   };
   for (const lod of ['lod0', 'lod1', 'lod2']) {
-    const indices = waterPrimitiveMaterials(chunkGltf, `c_0_0_${lod}_water`).map(
-      (m) => m.extras!.ashfoxWater!.bodyIndex,
+    const indices = waterPrimitives(chunkGltf, `c_0_0_${lod}_water`).map(
+      (p) => p.material.extras!.ashfoxWater!.bodyIndex,
     );
     assert.ok(indices.includes(mSeaIdx), `chunk ${lod} preserves sea bodyIndex=${mSeaIdx}`);
   }
 
   const horizonGltf = parseGlbJson(bundle.horizonGlbBytes);
   const makeWaterMesh = ({
-    name,
-    extras,
-  }: ReturnType<typeof waterPrimitiveMaterials>[number]): THREE.Mesh => {
+    material: { name, extras },
+  }: ReturnType<typeof waterPrimitives>[number]): THREE.Mesh => {
     const mat = new THREE.MeshStandardMaterial({ name });
     mat.userData.ashfoxWater = extras!.ashfoxWater;
     return new THREE.Mesh(new THREE.PlaneGeometry(4, 4), mat);
   };
-  const findBody = (materials: ReturnType<typeof waterPrimitiveMaterials>, bodyIndex: number) => {
-    const m = materials.find((mat) => mat.extras?.ashfoxWater?.bodyIndex === bodyIndex);
-    assert.ok(m, `water mesh for body ${bodyIndex}`);
-    return m;
+  const findPrim = (
+    prims: ReturnType<typeof waterPrimitives>,
+    bodyIndex: number,
+    matName?: string,
+  ) => {
+    const found = prims.find(
+      (p) =>
+        p.material.extras?.ashfoxWater?.bodyIndex === bodyIndex &&
+        (!matName || p.material.name === matName),
+    );
+    assert.ok(found, `water primitive for body ${bodyIndex} (${matName ?? 'any'})`);
+    return found;
   };
-  const horizon = waterPrimitiveMaterials(horizonGltf, 'multibody_probe_horizon_water');
+  const horizon = waterPrimitives(horizonGltf, 'multibody_probe_horizon_water');
+  const lod0 = waterPrimitives(chunkGltf, 'c_0_0_lod0_water');
+  const horizonFallPrim = findPrim(horizon, mFallIdx, 'world_water_cascade');
+  const lod0FallPrim = findPrim(lod0, mFallIdx, 'world_water_cascade');
+  assert.ok(
+    horizonFallPrim.attributes._WATER_CASCADE !== undefined,
+    'horizon waterfall primitive carries _WATER_CASCADE',
+  );
+  assert.ok(
+    lod0FallPrim.attributes._WATER_CASCADE !== undefined,
+    'chunk LOD0 waterfall primitive carries _WATER_CASCADE',
+  );
+  for (const [label, verts] of [
+    ['horizon', readGlbWaterVertices(bundle.horizonGlbBytes, '_horizon_water')],
+    ['chunk LOD0', readGlbWaterVertices(bundle.chunks[0]!.glbBytes, '_LOD0_water')],
+  ] as const) {
+    assert.ok(
+      verts.some((v) => v.cascY > 0.05),
+      `${label} preserves positive cascade fall mask`,
+    );
+    assert.ok(
+      verts.some((v) => v.cascX > 0.05),
+      `${label} preserves positive cascade crest mask`,
+    );
+  }
+  const outerOceanVerts = readGlbWaterVertices(bundle.horizonGlbBytes, '_horizon_water').filter(
+    (v) => Math.abs(v.x) > 32 || Math.abs(v.z) > 32,
+  );
+  assert.ok(outerOceanVerts.length > 0, 'horizon includes added outer ocean geometry');
+  assert.ok(
+    outerOceanVerts.every((v) => v.cascX === 0 && v.cascY === 0),
+    'added horizon ocean geometry carries zero cascade masks',
+  );
+
   const root = new THREE.Group();
   root.userData.worldMeta = manifest;
-  const horizonSea = makeWaterMesh(findBody(horizon, mSeaIdx));
-  const horizonOther = makeWaterMesh(findBody(horizon, mOtherIdx));
-  root.add(horizonSea, horizonOther);
+  const horizonSea = makeWaterMesh(findPrim(horizon, mSeaIdx, 'world_water'));
+  const horizonRiver = makeWaterMesh(findPrim(horizon, mRiverIdx, 'world_water'));
+  const horizonFall = makeWaterMesh(horizonFallPrim);
+  root.add(horizonSea, horizonRiver, horizonFall);
   const mounted = mountAshfoxWorldWater(root);
   const seaMat = horizonSea.material as THREE.ShaderMaterial;
-  const otherMat = horizonOther.material as THREE.ShaderMaterial;
-  assert.notEqual(seaMat, otherMat, 'distinct water bodies receive distinct ShaderMaterials');
+  const riverMat = horizonRiver.material as THREE.ShaderMaterial;
+  const fallMat = horizonFall.material as THREE.ShaderMaterial;
+  assert.notEqual(seaMat, riverMat, 'distinct water bodies receive distinct ShaderMaterials');
+  assert.notEqual(fallMat.uniforms, riverMat.uniforms, 'waterfall has its own look uniforms');
+  assert.equal(fallMat.name, 'world_water_cascade');
   assert.deepEqual((seaMat.uniforms.uWaterAbsorbCoeff!.value as THREE.Vector3).toArray(), [
     ...manifest.water![mSeaIdx]!.extinctionPerMeter,
   ]);
-  assert.deepEqual((otherMat.uniforms.uWaterAbsorbCoeff!.value as THREE.Vector3).toArray(), [
-    ...manifest.water![mOtherIdx]!.extinctionPerMeter,
+  assert.deepEqual((riverMat.uniforms.uWaterAbsorbCoeff!.value as THREE.Vector3).toArray(), [
+    ...manifest.water![mRiverIdx]!.extinctionPerMeter,
+  ]);
+  assert.deepEqual((fallMat.uniforms.uWaterAbsorbCoeff!.value as THREE.Vector3).toArray(), [
+    ...manifest.water![mFallIdx]!.extinctionPerMeter,
   ]);
   assert.equal(seaMat.uniforms.uFoamStyle!.value, 2, 'sea uses surf foam style');
-  assert.equal(otherMat.uniforms.uFoamStyle!.value, 0, 'swamp uses none foam style');
+  assert.equal(riverMat.uniforms.uFoamStyle!.value, 0, 'swamp river uses none foam style');
+  assert.equal(fallMat.uniforms.uFoamStyle!.value, 3, 'waterfall uses rapids foam style');
   assert.equal(seaMat.uniforms.uChoppiness!.value, 0.85, 'sea binds authored choppiness');
 
   assert.equal(seaMat.uniforms.uFlowSpeed!.value, 0, 'horizon honors exported sea flow speed');
-  assert.equal(otherMat.uniforms.uFlowSpeed!.value, 0, 'horizon honors exported inland flow speed');
+  assert.equal(riverMat.uniforms.uFlowSpeed!.value, 0, 'horizon honors exported river flow speed');
+  assert.equal(fallMat.uniforms.uFlowSpeed!.value, 0, 'horizon honors exported fall flow speed');
 
   const streamedChunk = new THREE.Group();
-  const lod0 = waterPrimitiveMaterials(chunkGltf, 'c_0_0_lod0_water');
-  const lod0Sea = makeWaterMesh(findBody(lod0, mSeaIdx));
-  const lod0Other = makeWaterMesh(findBody(lod0, mOtherIdx));
-  const cascadeMat = findBody(lod0, mOtherIdx);
-  const cascade = makeWaterMesh({ ...cascadeMat, name: 'world_water_cascade' });
-  streamedChunk.add(lod0Sea, lod0Other, cascade);
+  const lod0Sea = makeWaterMesh(findPrim(lod0, mSeaIdx, 'world_water'));
+  const lod0River = makeWaterMesh(findPrim(lod0, mRiverIdx, 'world_water'));
+  const lod0Fall = makeWaterMesh(lod0FallPrim);
+  streamedChunk.add(lod0Sea, lod0River, lod0Fall);
   root.add(streamedChunk);
   const mountChunk = (root.userData as { __ashfoxWaterMountChunk?: (c: THREE.Object3D) => void })
     .__ashfoxWaterMountChunk;
   assert.ok(mountChunk, 'mountAshfoxWorldWater exposes __ashfoxWaterMountChunk');
   mountChunk(streamedChunk);
   assert.equal(lod0Sea.material, seaMat, 'streamed sea uses the horizon look and flow speed');
+  assert.equal(lod0River.material, riverMat, 'streamed river uses the horizon look and flow speed');
   assert.equal(
-    lod0Other.material,
-    otherMat,
-    'streamed inland water uses the horizon look and flow speed',
+    lod0Fall.material,
+    fallMat,
+    'streamed waterfall keeps its exact horizon cascade ShaderMaterial and look',
   );
   assert.equal(seaMat.uniforms.uFlowSpeed!.value, 0);
-  assert.equal(otherMat.uniforms.uFlowSpeed!.value, 0);
-  const mountedCascade = cascade.material as THREE.ShaderMaterial;
-  assert.equal(mountedCascade.name, 'world_water_cascade');
-  assert.equal(mountedCascade.uniforms, otherMat.uniforms);
+  assert.equal(riverMat.uniforms.uFlowSpeed!.value, 0);
+  assert.equal(fallMat.uniforms.uFlowSpeed!.value, 0);
   mounted.dispose();
 
   // world.ts loader helper bindChunkWaterMeshes preserves per-mesh bodyIndex across material swaps.
   const chunkForWorld = new THREE.Group();
-  const wSea = makeWaterMesh(findBody(lod0, mSeaIdx));
-  const wOther = makeWaterMesh(findBody(lod0, mOtherIdx));
-  chunkForWorld.add(wSea, wOther);
+  const wSea = makeWaterMesh(findPrim(lod0, mSeaIdx, 'world_water'));
+  const wRiver = makeWaterMesh(findPrim(lod0, mRiverIdx, 'world_water'));
+  const wFall = makeWaterMesh(lod0FallPrim);
+  chunkForWorld.add(wSea, wRiver, wFall);
   const set = new Set<THREE.Mesh>();
   bindChunkWaterMeshes(chunkForWorld, set, new THREE.MeshBasicMaterial());
   assert.equal(readMeshWaterConfig(wSea)?.bodyIndex, mSeaIdx);
-  assert.equal(readMeshWaterConfig(wOther)?.bodyIndex, mOtherIdx);
+  assert.equal(readMeshWaterConfig(wRiver)?.bodyIndex, mRiverIdx);
+  assert.equal(readMeshWaterConfig(wFall)?.bodyIndex, mFallIdx);
 };
 
 // 2. Resolved extinction (marine override + freshwater clarity override) and foamStyle/choppiness shader outputs.

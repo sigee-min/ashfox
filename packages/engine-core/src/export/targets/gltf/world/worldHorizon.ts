@@ -75,6 +75,7 @@ const appendInfiniteOceanSkirt = (product: WorldProduct, water: GreedyMeshBuffer
       water.normals.push(0, 1, 0);
       water.uv1!.push(0, 0);
       water.depth!.push(packWaterDepth(12, 1));
+      water.cascade?.push(0, 0, 0);
     }
   }
   for (let i = 0; i < OCEAN_SKIRT_SEGMENTS; i += 1) {
@@ -150,6 +151,11 @@ const appendHorizonWater = (
   for (const v of src.uvs ?? []) dst.uvs.push(v);
   for (const v of src.uv1 ?? []) dst.uv1!.push(v);
   for (const v of src.depth ?? []) dst.depth!.push(v);
+  if (src.cascade && src.cascade.length === src.positions.length) {
+    for (const v of src.cascade) dst.cascade!.push(v);
+  } else {
+    for (let i = 0; i < src.positions.length; i += 1) dst.cascade!.push(0);
+  }
 };
 
 const appendHorizonChunk = (
@@ -208,6 +214,7 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
       uvs: [],
       uv1: [],
       depth: [],
+      cascade: [],
       colors: [],
       skipColors: true,
       indices: [],

@@ -230,6 +230,7 @@ const pushOuterWaterQuad = (
     water.normals.push(0, 1, 0);
     water.uv1!.push(0, 0);
     water.depth!.push(depth);
+    water.cascade?.push(0, 0, 0);
   }
   water.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 };
