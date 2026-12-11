@@ -4,7 +4,7 @@ import { bakeClip } from '../../src/animation/bake';
 import { evaluateHitstop } from '../../src/animation/combat';
 import type { BakedChannel, ClipSpec, JointTrack, RigJoint } from '../../src/animation/contract';
 import { evaluateLayerStack, prepareLayerEvaluator } from '../../src/animation/layers';
-import { sampleBakedQuatChannel, sampleBakedVec3Channel } from '../../src/animation/numericChannel';
+import { prepareBakedChannels } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT } from '../../src/animation/quat';
 import { buildRigJointIndex, computeWorldTransforms } from '../../src/animation/rigIndex';
 import { nextTime } from '../../src/animation/timing';
@@ -59,10 +59,11 @@ const assertPositionParity = (
 ): void => {
   const evaluator = prepareLayerEvaluator(clip);
   const channel = bakedChannel(bakeClip(clip).channels, jointId, 'position');
+  const prepared = prepareBakedChannels([channel]);
   for (const t of probes) {
     const hit = evaluateHitstop(clip.combat?.hitstops, t);
     const expected = evaluateLayerStack(evaluator, hit.evalTime)[jointId]!.position;
-    assertVecClose(sampleBakedVec3Channel(channel, t, [0, 0, 0]), expected, 1e-6, `${label}@${t}`);
+    assertVecClose(prepared.sampleVec3(channel, t, [0, 0, 0]), expected, 1e-6, `${label}@${t}`);
   }
 };
 
@@ -150,9 +151,10 @@ const antiphaseClip = (track: JointTrack): ClipSpec => ({
     ]),
   );
   const right = bakedChannel(bakeClip(clip).channels, 'right', 'position');
-  assertVecClose(sampleBakedVec3Channel(right, 0.4999, [0, 0, 0]), [-1, 3, 0], 1e-9, 'pre-wrap');
-  assertVecClose(sampleBakedVec3Channel(right, 0.5, [0, 0, 0]), [-1, 0, 0], 1e-9, 'at wrap');
-  assertVecClose(sampleBakedVec3Channel(right, 0.6, [0, 0, 0]), [-1, 0, 0], 1e-9, 'post-wrap');
+  const prepared = prepareBakedChannels([right]);
+  assertVecClose(prepared.sampleVec3(right, 0.4999, [0, 0, 0]), [-1, 3, 0], 1e-9, 'pre-wrap');
+  assertVecClose(prepared.sampleVec3(right, 0.5, [0, 0, 0]), [-1, 0, 0], 1e-9, 'at wrap');
+  assertVecClose(prepared.sampleVec3(right, 0.6, [0, 0, 0]), [-1, 0, 0], 1e-9, 'post-wrap');
   assertPositionParity(
     clip,
     'right',
@@ -253,12 +255,13 @@ const antiphaseClip = (track: JointTrack): ClipSpec => ({
   assert.equal(evaluateHitstop([op], op.at).shakeOffset[0], op.shake);
   assert.equal(evaluateHitstop([op], inclusiveEnd).frozen, true);
   assert.equal(evaluateHitstop([op], release).frozen, false);
+  const prepared = prepareBakedChannels([pos]);
   const edges = [entry, ...Array.from({ length: 7 }, (_, k) => op.at + (k / 6) * op.hold), release];
   for (const edge of edges) {
     for (const t of [edge - 1e-8, edge, edge + 1e-8]) {
       // The bake tolerance (0.002) sits far below each 0.1 shake flip and the 0.2 release jump.
       assertVecClose(
-        sampleBakedVec3Channel(pos, t, [0, 0, 0]),
+        prepared.sampleVec3(pos, t, [0, 0, 0]),
         expectedRoot(t),
         0.002,
         `hitstop${edge}@${t}`,
@@ -266,7 +269,7 @@ const antiphaseClip = (track: JointTrack): ClipSpec => ({
     }
   }
   for (const t of [0.1, 0.100001, inclusiveEnd]) {
-    assertVecClose(sampleBakedVec3Channel(pos, t, [0, 0, 0]), expectedRoot(t), 0.002, `grid@${t}`);
+    assertVecClose(prepared.sampleVec3(pos, t, [0, 0, 0]), expectedRoot(t), 0.002, `grid@${t}`);
   }
 }
 
@@ -278,11 +281,12 @@ const antiphaseClip = (track: JointTrack): ClipSpec => ({
     combat: { hitstops: [op] },
   };
   const channel = bakedChannel(bakeClip(clip).channels, 'root', 'position');
+  const prepared = prepareBakedChannels([channel]);
   for (const tick of [-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8]) {
     const edge = op.at + (tick / 6) * op.hold;
     for (const t of [edge - 1e-9, edge, edge + 1e-9]) {
       assertVecClose(
-        sampleBakedVec3Channel(channel, t, [0, 0, 0]),
+        prepared.sampleVec3(channel, t, [0, 0, 0]),
         evaluateHitstop([op], t).shakeOffset,
         1e-6,
         `short hold@${t}`,
@@ -357,18 +361,19 @@ const antiphaseClip = (track: JointTrack): ClipSpec => ({
     ],
   };
   const baked = bakeClip(clip);
+  const prepared = prepareBakedChannels(baked.channels);
   const rigIndex = buildRigJointIndex(clip.rig.joints);
   const footAt = (t: number): Vec3 => {
     const pose = Object.fromEntries(
       clip.rig.joints.map((j) => [
         j.id,
         {
-          position: sampleBakedVec3Channel(
+          position: prepared.sampleVec3(
             bakedChannel(baked.channels, j.id, 'position'),
             t,
             j.restPosition,
           ),
-          rotation: sampleBakedQuatChannel(bakedChannel(baked.channels, j.id, 'rotation'), t),
+          rotation: prepared.sampleQuat(bakedChannel(baked.channels, j.id, 'rotation'), t),
         },
       ]),
     );

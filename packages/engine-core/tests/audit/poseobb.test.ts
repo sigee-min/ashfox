@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import type { BakedChannel, BakedClip, Quat, RigJoint } from '../../src/animation/contract';
 import {
-  sampleBakedQuatChannel,
-  sampleBakedVec3Channel,
+  prepareBakedChannels,
   sampleComposedNumericTransformChannel,
   sampleComposedQuaternionChannel,
 } from '../../src/animation/numericChannel';
@@ -312,6 +311,7 @@ model wolf {
     }
   });
 
+  const preparedBaked = prepareBakedChannels([bakedRot, bakedPos]);
   for (const [t, expectedQ, expectedPos] of boundarySamples) {
     const canonicalQ = sampleComposedQuaternionChannel(rotCh, t, [0, 0, 0])!;
     const canonicalPos = sampleComposedNumericTransformChannel(posCh, t, { restValue: [0, 0, 0] })!;
@@ -328,12 +328,12 @@ model wolf {
     assertQuatClose(canonicalQ, expectedQ, `canonical@${t}`);
     assertQuatClose(obbPose.quat, canonicalQ, `poseObb@${t}`);
     assertQuatClose(bakedWorld.quat, canonicalQ, `motionDeathGate@${t}`);
-    assertQuatClose(sampleBakedQuatChannel(bakedRot, t), canonicalQ, `bakedQuat@${t}`);
+    assertQuatClose(preparedBaked.sampleQuat(bakedRot, t), canonicalQ, `bakedQuat@${t}`);
 
     assertVecClose(canonicalPos, expectedPos, `canonicalPos@${t}`);
     assertVecClose(obbPose.pos, canonicalPos, `poseObbPos@${t}`);
     assertVecClose(bakedWorld.pos, canonicalPos, `motionDeathGatePos@${t}`);
-    assertVecClose(sampleBakedVec3Channel(bakedPos, t, [0, 0, 0]), canonicalPos, `bakedPos@${t}`);
+    assertVecClose(preparedBaked.sampleVec3(bakedPos, t, [0, 0, 0]), canonicalPos, `bakedPos@${t}`);
   }
 
   // A sub-microsecond LINEAR segment with endpoints and quarters representable in float32.
@@ -352,6 +352,7 @@ model wolf {
       { ...bakedPos.keys[1]!, time: 0.25 + shortDuration, interpolation: 'linear' },
     ],
   };
+  const preparedShortBaked = prepareBakedChannels([shortBaked]);
   for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
     const t = 0.25 + fraction * shortDuration;
     const expected = [4 * fraction, 0, 0];
@@ -360,7 +361,11 @@ model wolf {
       expected,
       `short linear@${t}`,
     );
-    assertVecClose(sampleBakedVec3Channel(shortBaked, t, [0, 0, 0]), expected, `short baked@${t}`);
+    assertVecClose(
+      preparedShortBaked.sampleVec3(shortBaked, t, [0, 0, 0]),
+      expected,
+      `short baked@${t}`,
+    );
   }
 
   // The first loop velocity probe is exactly on a STEP key; the last is stationary.

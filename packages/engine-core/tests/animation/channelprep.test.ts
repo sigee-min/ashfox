@@ -14,11 +14,10 @@ import type {
   RigJoint,
 } from '../../src/animation/contract';
 import {
+  prepareBakedChannels,
   prepareBakedQuatChannel,
   prepareComposedNumericTransformChannel,
   prepareComposedQuaternionChannel,
-  sampleBakedQuatChannel,
-  sampleBakedVec3Channel,
   sampleComposedNumericTransformChannel,
   sampleNumericTransformChannel,
 } from '../../src/animation/numericChannel';
@@ -166,9 +165,15 @@ const verifyBakedAndQuatPrep = (): void => {
       ),
     ),
   };
-  assertVecClose(sampleBakedVec3Channel(frozenBakedVec, 0.5, [0, 0, 0]), [1, 0, 0], 'baked vec3');
+  assertVecClose(
+    prepareBakedChannels([frozenBakedVec]).sampleVec3(frozenBakedVec, 0.5, [0, 0, 0]),
+    [1, 0, 0],
+    'baked vec3',
+  );
   const firstBaked = bakedVecReads;
-  for (let i = 0; i < 25; i += 1) sampleBakedVec3Channel(frozenBakedVec, i / 25, [0, 0, 0]);
+  for (let i = 0; i < 25; i += 1) {
+    prepareBakedChannels([frozenBakedVec]).sampleVec3(frozenBakedVec, i / 25, [0, 0, 0]);
+  }
   assert.equal(bakedVecReads, firstBaked, 'frozen baked vec3 channel must cache');
 
   let bakedQuatReads = 0;
@@ -195,7 +200,7 @@ const verifyBakedAndQuatPrep = (): void => {
   Reflect.set(quatBoundary, '0', 999);
   assert.deepEqual(sampleBakedQ(0), expectedQuat);
   assert.deepEqual(sampleBakedQ(Number.NaN), IDENTITY_QUAT);
-  assert.equal(sampleBakedQuatChannel(undefined, 0.5, IDENTITY_QUAT), IDENTITY_QUAT);
+  assert.equal(prepareBakedQuatChannel(undefined, IDENTITY_QUAT)(0.5), IDENTITY_QUAT);
 
   let rotReads = 0;
   const preparedRot = prepareComposedQuaternionChannel(

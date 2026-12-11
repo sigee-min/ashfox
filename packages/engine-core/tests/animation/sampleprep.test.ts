@@ -12,7 +12,7 @@ import { bakeClip } from '../../src/animation/bake';
 import { prepareVec3Curve } from '../../src/animation/curves';
 import { evaluateLayerStack, prepareLayerEvaluator } from '../../src/animation/layers';
 import {
-  sampleBakedVec3Channel,
+  prepareBakedChannels,
   sampleComposedNumericTransformChannel,
   sampleNumericTransformChannel,
 } from '../../src/animation/numericChannel';
@@ -368,9 +368,10 @@ const verifyBoundaryIsolation = (): void => {
         sampleComposedNumericTransformChannel(channel, t, { restValue: [1, 0, 0] }),
         [expected[0]! + 1, expected[1], expected[2]],
       );
-      const bakedValue = sampleBakedVec3Channel(baked, t, [0, 0, 0]);
+      const preparedBaked = prepareBakedChannels([baked]);
+      const bakedValue = preparedBaked.sampleVec3(baked, t, [0, 0, 0]);
       Reflect.set(bakedValue, '0', 999);
-      assert.deepEqual(sampleBakedVec3Channel(baked, t, [0, 0, 0]), expected);
+      assert.deepEqual(preparedBaked.sampleVec3(baked, t, [0, 0, 0]), expected);
     }
   }
 };

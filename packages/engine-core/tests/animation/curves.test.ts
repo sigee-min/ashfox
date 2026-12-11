@@ -20,7 +20,7 @@ import type { TransformChannel } from '../../src/model';
 import { scale3, sub3 } from '../../src/math/vec3';
 import { prepareLayerEvaluator, evaluateLayerStack } from '../../src/animation/layers';
 import {
-  sampleBakedQuatChannel,
+  prepareBakedQuatChannel,
   sampleComposedQuaternionChannel,
 } from '../../src/animation/numericChannel';
 import { evaluateBreath, evaluateFlap, evaluatePeriodicSimplex } from '../../src/animation/wave';
@@ -431,11 +431,11 @@ const bakedChannel: BakedChannel = {
   keys: Object.freeze([Object.freeze({ time: 0, value: bakedValue, interpolation: 'linear' })]),
 };
 assertChannelAngle(quaternionChannel, 0, 0);
-assert.ok(quatAngleDeg(sampleBakedQuatChannel(bakedChannel, 0), IDENTITY_QUAT) < 1e-5);
+assert.ok(quatAngleDeg(prepareBakedQuatChannel(bakedChannel)(0), IDENTITY_QUAT) < 1e-5);
 bakedValue[0] = 1;
 bakedValue[3] = 0;
 assertChannelAngle(quaternionChannel, 0, 180);
-assert.ok(quatAngleDeg(sampleBakedQuatChannel(bakedChannel, 0), [1, 0, 0, 0]) < 1e-5);
+assert.ok(quatAngleDeg(prepareBakedQuatChannel(bakedChannel)(0), [1, 0, 0, 0]) < 1e-5);
 
 // Rest + base + override + additive composition
 const qRest = quatFromEulerXyzDeg([10, 0, 0]);

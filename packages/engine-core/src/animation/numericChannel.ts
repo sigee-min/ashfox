@@ -373,17 +373,6 @@ export const sampleComposedQuaternionChannel = (
   return sample ? mulQuat(quatFromEulerXyzDeg(restEulerDeg), sample(timeSeconds)) : null;
 };
 
-/** Sample an absolute baked vec3 channel using the canonical prepared segment evaluator. */
-export const sampleBakedVec3Channel = (
-  channel: BakedChannel | undefined,
-  timeSeconds: number,
-  fallback: NumericAnimationVec3,
-): NumericAnimationVec3 => {
-  if (!channel || channel.keys.length === 0 || !Number.isFinite(timeSeconds)) return fallback;
-  const sample = bakedVec3Sampler(channel);
-  return (sample ? sample(timeSeconds) : null) ?? fallback;
-};
-
 /** Prepare an absolute baked quaternion channel sampler once for repeated timestamp queries. */
 export const prepareBakedQuatChannel = (
   channel: BakedChannel | undefined,
@@ -393,17 +382,6 @@ export const prepareBakedQuatChannel = (
   const sample = bakedQuatSampler(channel);
   if (!sample) return () => fallback;
   return (timeSeconds) => (Number.isFinite(timeSeconds) ? sample(timeSeconds) : fallback);
-};
-
-/** Sample an absolute baked quaternion channel using the canonical quaternion evaluator. */
-export const sampleBakedQuatChannel = (
-  channel: BakedChannel | undefined,
-  timeSeconds: number,
-  fallback: Quat = IDENTITY_QUAT,
-): Quat => {
-  if (!channel || channel.keys.length === 0 || !Number.isFinite(timeSeconds)) return fallback;
-  const sample = bakedQuatSampler(channel);
-  return sample ? sample(timeSeconds) : fallback;
 };
 
 const bakedVec3Sampler = (channel: BakedChannel): NumericVec3Sampler | null =>
