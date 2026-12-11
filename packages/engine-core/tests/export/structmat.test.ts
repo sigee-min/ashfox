@@ -6,7 +6,14 @@ import { resolveStructureLayerMaterial } from '../../src/compiler/structure/laye
 import type { StructureBakedBatch } from '../../src/compiler/structure/contract';
 import type { TextureAsset } from '../../src/model/texture';
 import { PBR_OCCLUSION_STRENGTH } from '../../src/model';
-import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
+import {
+  buildPackedStructureAtlases,
+  packStructureBatches,
+  structureTileTextureId,
+} from '../../src/compiler/structure/mesh/atlas';
+import { createBatchDraft } from '../../src/compiler/structure/mesh/batch';
+import { collectLayerSources } from '../../src/export/targets/gltf/structure/atlasSlice';
+import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
 import {
   readGltfTextureFilter,
   resolveAssetTextureFilter,
@@ -364,6 +371,109 @@ structure pom_lod_box {
   const lod1Mesh = doc.meshes.find((m) => m.name === `${product.id}_lod1`);
   checkTier(lod0Mesh, 'LOD0');
   checkTier(lod1Mesh, 'LOD1');
+
+  // 6. Direct demoted-quad streaming in compile atlas packing and glTF collapse.
+  const pushTestQuad = (
+    draft: ReturnType<typeof createBatchDraft>,
+    x0: number,
+    mw: number,
+    mh: number,
+    flip = false,
+  ): void => {
+    const base = draft.positions.length / 3;
+    draft.positions.pushArray([x0, 0, 0, x0 + mw, 0, 0, x0 + mw, mh, 0, x0, mh, 0]);
+    draft.normals.pushArray([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
+    draft.colors.pushArray([0.2, 0.4, 0.6, 0.8, 0.4, 0.6, 0.8, 1, 0.6, 0.2, 1, 0.6]);
+    draft.uvs.pushArray([0, mh, mw, mh, mw, 0, 0, 0]);
+    draft.indices.pushQuadIndices(base, flip);
+  };
+  const fullBatches = new Map<string, ReturnType<typeof createBatchDraft>>();
+  const nonRepBatches = new Map<string, ReturnType<typeof createBatchDraft>>();
+  const repeatingKeys = new Set<string>();
+  const addFull = (
+    layer: StructureBakedBatch['layer'],
+    tileId: string,
+    x0: number,
+    mw: number,
+    mh: number,
+    flip = false,
+  ) => {
+    const texId = structureTileTextureId(layer, tileId);
+    const key = `${layer}:${texId}`;
+    const draft = createBatchDraft(layer, tileId, texId);
+    pushTestQuad(draft, x0, mw, mh, flip);
+    fullBatches.set(key, draft);
+    repeatingKeys.add(key);
+  };
+  addFull('opaque', 'stone_bricks', 0, 2, 3, true); // savings 5 -> demoted
+  addFull('opaque', 'oak_planks', 10, 2, 1); // savings 1 -> demoted
+  addFull('opaque', 'cobblestone', 20, 4, 4); // savings 15 -> promoted
+  addFull('translucent', 'glass', 30, 2, 1); // translucent -> activeSpecial
+  const nrTex = structureTileTextureId('opaque', 'stone_bricks');
+  const nrDraft = createBatchDraft('opaque', 'stone_bricks', nrTex);
+  pushTestQuad(nrDraft, 50, 1, 1);
+  nonRepBatches.set(`opaque:${nrTex}`, nrDraft);
+
+  const packedA = packStructureBatches(fullBatches, repeatingKeys, nonRepBatches, compiled.grid);
+  const packedB = packStructureBatches(fullBatches, repeatingKeys, nonRepBatches, compiled.grid);
+  assert.deepEqual(packedA.batches, packedB.batches);
+  assert.equal(nonRepBatches.size, 1, 'demoted opaque batches do not materialize in nonRepBatches');
+  assert.equal(nrDraft.indices.length, 6, 'pre-existing non-rep draft is not mutated by demotion');
+  assert.deepEqual(
+    packedA.batches.map((b) => `${b.layer}:${b.textureId}`),
+    [
+      'opaque:struct_atlas_opaque',
+      'opaque:struct_opaque_cobblestone',
+      'translucent:struct_translucent_glass',
+    ],
+  );
+  const atlasBatch = packedA.batches[0]!;
+  assert.equal(atlasBatch.indices.length, 9 * 6);
+  assert.equal(atlasBatch.positions[0], 10);
+  assert.equal(atlasBatch.positions[2 * 4 * 3], 50);
+  assert.equal(atlasBatch.positions[3 * 4 * 3], 0);
+  assert.equal(atlasBatch.indices[3 * 6], 3 * 4 + 1);
+  const glassBatch = packedA.batches[2]!;
+  assert.equal(glassBatch.indices.length, 12);
+  assert.ok(packedA.textures.struct_translucent_glass);
+  assert.ok(glassBatch.uvs.every((v) => v >= 0 && v <= 1));
+
+  const texA = makeTexture('tile_a');
+  const texB = makeTexture('tile_b');
+  const nz4 = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1];
+  const one4 = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
+  const repBatch: StructureBakedBatch = Object.freeze({
+    layer: 'opaque',
+    textureId: texA.id,
+    positions: Object.freeze([
+      0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0, 4, 0, 0, 5, 0, 0, 5, 1, 0, 4, 1, 0,
+    ]),
+    normals: Object.freeze([...nz4, ...nz4]),
+    uvs: Object.freeze([0, 2, 2, 2, 2, 0, 0, 0, 1, 2, 2, 2, 2, 1, 1, 1]),
+    colors: Object.freeze([1, 0.5, 0, 0.5, 1, 0, 0.5, 0.5, 1, 1, 1, 1, ...one4]),
+    indices: Object.freeze([1, 2, 3, 1, 3, 0, 4, 5, 6, 4, 6, 7]),
+  });
+  const unitBatch: StructureBakedBatch = Object.freeze({
+    layer: 'opaque',
+    textureId: texB.id,
+    positions: Object.freeze([8, 0, 0, 9, 0, 0, 9, 1, 0, 8, 1, 0]),
+    normals: Object.freeze([...nz4]),
+    uvs: Object.freeze([0, 1, 1, 1, 1, 0, 0, 0]),
+    colors: Object.freeze([...one4]),
+    indices: Object.freeze([0, 1, 2, 0, 2, 3]),
+  });
+  const texMap = { [texA.id]: texA, [texB.id]: texB };
+  const sources = collectLayerSources([repBatch, unitBatch], [], texMap);
+  assert.equal(sources[0]!.positions, repBatch.positions);
+  assert.equal(sources[0]!.needsDemote, true);
+  assert.equal(sources[1]!.needsDemote, undefined);
+  const collapsed = collapseStructureBatches([repBatch, unitBatch], texMap, [], 'demote_test');
+  assert.equal(collapsed.batches.length, 1);
+  const merged = collapsed.batches[0]!;
+  assert.equal(merged.indices.length, 6 * 6);
+  assert.equal(merged.indices[0], 1);
+  assert.equal(merged.indices[4 * 6], 16);
+  assert.ok(merged.uvs.every((v) => v >= 0 && v <= 1));
 }
 
 console.log('structure layer materials match across LOD tiers and descriptor; samplers mip');

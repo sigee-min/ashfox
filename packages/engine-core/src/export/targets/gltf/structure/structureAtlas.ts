@@ -1,5 +1,9 @@
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
-import { GrowableFloat64, GrowableUint32 } from '../../../../math/typedBuffer';
+import {
+  appendDemotedFullBatch,
+  createMeshBatchBuffers,
+  finalizeMeshBatchBuffers,
+} from '../../../../compiler/structure/mesh/atlasDemote';
 import type { TextureAsset } from '../../../../model/texture';
 import type { PackedAtlasLayout } from '../../../../textures/atlas/contract';
 import { packShelfAtlas } from '../../../../textures/atlas/pack';
@@ -115,34 +119,30 @@ const mergeLayerGeometry = (
   sources: readonly LayerDrawSource[],
   rects: ReadonlyMap<string, { u0: number; v0: number; uSpan: number; vSpan: number }>,
 ): StructureBakedBatch => {
-  const positions = new GrowableFloat64();
-  const normals = new GrowableFloat64();
-  const uvs = new GrowableFloat64();
-  const colors = new GrowableFloat64();
-  const indices = new GrowableUint32();
+  const dst = createMeshBatchBuffers();
   for (const src of sources) {
-    const base = positions.length / 3;
-    positions.pushArray(src.positions);
-    normals.pushArray(src.normals);
-    colors.pushArray(src.colors);
     const rect = rects.get(src.texId);
     if (!rect) throw new Error(`Missing structure atlas rectangle for ${src.texId}`);
-    uvs.ensure(src.uvs.length);
+    if (src.needsDemote) {
+      appendDemotedFullBatch(dst, src, rect);
+      continue;
+    }
+    const base = dst.positions.length / 3;
+    dst.positions.pushArray(src.positions);
+    dst.normals.pushArray(src.normals);
+    dst.colors.pushArray(src.colors);
+    dst.uvs.ensure(src.uvs.length);
     for (let i = 0; i < src.uvs.length; i += 2) {
       const u = src.uvs[i]!;
       const v = src.uvs[i + 1]!;
-      uvs.push2(rect.u0 + u * rect.uSpan, rect.v0 + v * rect.vSpan);
+      dst.uvs.push2(rect.u0 + u * rect.uSpan, rect.v0 + v * rect.vSpan);
     }
-    indices.pushOffset(src.indices, base);
+    dst.indices.pushOffset(src.indices, base);
   }
   return {
     layer,
     textureId: atlasId,
-    positions: positions.toArray(),
-    normals: normals.toArray(),
-    uvs: uvs.toArray(),
-    colors: colors.toArray(),
-    indices: indices.toArray(),
+    ...finalizeMeshBatchBuffers(dst),
   };
 };
 

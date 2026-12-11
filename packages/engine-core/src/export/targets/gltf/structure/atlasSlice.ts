@@ -1,7 +1,3 @@
-import {
-  appendDemotedFullBatch,
-  createMeshBatchBuffers,
-} from '../../../../compiler/structure/mesh/atlasDemote';
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import {
   publishReadonly,
@@ -51,6 +47,7 @@ export interface LayerDrawSource {
   readonly uvs: ArrayLike<number>;
   readonly colors: ArrayLike<number>;
   readonly indices: ArrayLike<number>;
+  readonly needsDemote?: boolean;
   readonly slice?: SourceRgbaSlice;
   readonly rawBatch?: StructureBakedBatch;
   readonly prop?: BakedStaticPropPrimitive;
@@ -78,26 +75,6 @@ const extractSlice = (tex: TextureAsset): SourceRgbaSlice | undefined => {
     ...(nDec ? { normal: nDec.rgba } : {}),
     roughness: tex.pbr?.roughness ?? 0.88,
     metallic: tex.pbr?.metallic ?? 0,
-  };
-};
-
-const demoteRepeatingBatch = (batch: StructureBakedBatch): StructureBakedBatch => {
-  const src = createMeshBatchBuffers();
-  src.positions.pushArray(batch.positions);
-  src.normals.pushArray(batch.normals);
-  src.uvs.pushArray(batch.uvs);
-  src.colors.pushArray(batch.colors);
-  src.indices.pushArray(batch.indices);
-  const dst = createMeshBatchBuffers();
-  appendDemotedFullBatch(dst, src);
-  return {
-    layer: batch.layer,
-    textureId: batch.textureId,
-    positions: dst.positions.toArray(),
-    normals: dst.normals.toArray(),
-    uvs: dst.uvs.toArray(),
-    colors: dst.colors.toArray(),
-    indices: dst.indices.toArray(),
   };
 };
 
@@ -185,7 +162,7 @@ const propToDrawSource = (
   };
 };
 
-/** Collect demoted batches and static props into normalized layer draw sources with cached slices. */
+/** Collect structure batches and static props into normalized layer draw sources with cached slices. */
 export const collectLayerSources = (
   layerBatches: readonly StructureBakedBatch[],
   layerProps: readonly BakedStaticPropPrimitive[],
@@ -193,15 +170,16 @@ export const collectLayerSources = (
 ): LayerDrawSource[] => {
   const sliceCache = new Map<string, SourceRgbaSlice | undefined>();
   const sources: LayerDrawSource[] = layerBatches.map((raw) => {
-    const b = batchNeedsDemote(raw) ? demoteRepeatingBatch(raw) : raw;
+    const needsDemote = batchNeedsDemote(raw);
     return {
-      texId: b.textureId,
-      positions: b.positions,
-      normals: b.normals,
-      uvs: b.uvs.length > 0 ? b.uvs : defaultUvs(b.positions.length / 3),
-      colors: b.colors.length > 0 ? b.colors : buildSolidColors(b.positions.length / 3),
-      indices: b.indices,
-      slice: resolveCachedSlice(sliceCache, textures[b.textureId]),
+      texId: raw.textureId,
+      positions: raw.positions,
+      normals: raw.normals,
+      uvs: raw.uvs.length > 0 ? raw.uvs : defaultUvs(raw.positions.length / 3),
+      colors: raw.colors.length > 0 ? raw.colors : buildSolidColors(raw.positions.length / 3),
+      indices: raw.indices,
+      ...(needsDemote ? { needsDemote: true } : {}),
+      slice: resolveCachedSlice(sliceCache, textures[raw.textureId]),
       rawBatch: raw,
     };
   });
