@@ -19,6 +19,7 @@ import {
   type ScatterEnvironment,
   type ScatterPolicy,
 } from './scatterPolicy';
+import { blockCentre } from './siteGeometry';
 import { classifyTreeAsset, pickTreePaletteSpecies, type TreeSpeciesId } from './treeCatalog';
 import {
   createStreetTreeObstacleIndex,
@@ -122,8 +123,7 @@ const expandClusterGrove = (
     const dist = sampleClusterDistance(cluster.spacing, cluster.radius, rng);
     const wx = Math.max(-half, Math.min(half, seedInst.position[0] + Math.cos(angle) * dist));
     const wz = Math.max(-half, Math.min(half, seedInst.position[2] + Math.sin(angle) * dist));
-    const sx = Math.floor(wx) + 0.5;
-    const sz = Math.floor(wz) + 0.5;
+    const [sx, sz] = blockCentre([wx, wz]);
     if (Math.hypot(sx - seedInst.position[0], sz - seedInst.position[2]) > cluster.radius) {
       continue;
     }
@@ -160,8 +160,7 @@ const tryPlaceCandidate = (
 ): WorldScatterInstance | null => {
   const { size } = ctx.source.terrain;
   const half = size * 0.5;
-  const sx = Math.floor(wx) + 0.5;
-  const sz = Math.floor(wz) + 0.5;
+  const [sx, sz] = blockCentre([wx, wz]);
   const gc = Math.floor((sx + half) / cell);
   const gr = Math.floor((sz + half) / cell);
   const spacing = Math.max(1e-3, spacingOverride ?? ctx.rule.minSpacing);
