@@ -13,6 +13,7 @@ import {
   type SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import { solveRoom } from '../support/interior';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
@@ -20,10 +21,11 @@ const U = SUBVOXEL_UNITS_PER_BLOCK;
 const makeRoom = (
   props: readonly InteriorPropSpec[],
   stories: readonly InteriorStorySpec[],
+  organic = 0,
 ): InteriorRoomInput => ({
   room_id: 'story_pose_room',
   kind: 'tavern',
-  style_dna: { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 },
+  style_dna: { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic },
   architecture: {
     floor_pattern: 'plank',
     baseboard: 'trim',
@@ -146,7 +148,7 @@ const testAllFourCardinalPosesAndFixedAnchorDelta = (): void => {
           surface_y_16: 30,
           center_xz_16: preCenter,
           facing: c.initialFacing,
-          facing_explicit: false,
+          facing_source: 'inherited',
         },
       ],
     );
@@ -197,7 +199,7 @@ const testTranslationAndRotationCompose = (): void => {
         surface_y_16: 30,
         center_xz_16: [32, 72],
         facing: 'south',
-        facing_explicit: false,
+        facing_source: 'inherited',
       },
     ],
   );
@@ -242,8 +244,8 @@ const testAstLoweringImplicitVsExplicitFacing = (): void => {
   const lowered = lowerInteriorAstToInput(op, roomMeta, openings, 7).roomInput;
   const loweredImplicit = lowered.stories?.find((s) => s.id === 'implicit_story');
   const loweredExplicit = lowered.stories?.find((s) => s.id === 'explicit_story');
-  assert.equal(loweredImplicit?.facing_explicit, false, 'omitted story facing must be implicit');
-  assert.equal(loweredExplicit?.facing_explicit, true, 'authored story facing must be explicit');
+  assert.equal(loweredImplicit?.facing_source, 'inherited', 'omitted story facing must inherit');
+  assert.equal(loweredExplicit?.facing_source, 'authored', 'authored story facing must be sealed');
 
   const solved = solveRoom(lowered);
   assert.equal(solved.resolved_room.props?.find((p) => p.id === 'bar_a')?.facing, 'east');
@@ -256,7 +258,152 @@ const testAstLoweringImplicitVsExplicitFacing = (): void => {
   assert.equal(floorStory?.facing, 'west');
 };
 
+const testCompiledSurfacePoseSingleAuthority = (): void => {
+  const jitterRoom = makeRoom(
+    [
+      {
+        id: 'stool_a',
+        kind: 'stool',
+        at: [4, 1, 4],
+        size: [1, 1],
+        facing: 'north',
+        facing_explicit: true,
+      },
+    ],
+    [
+      {
+        id: 'stool_story',
+        kind: 'tea_ceremony',
+        on_target: 'stool_a',
+        surface_y_16: 0,
+        center_xz_16: [0, 0],
+        facing: 'south',
+        facing_source: 'inherited',
+      },
+    ],
+    0.85,
+  );
+  const solvedJitter = solveRoom(jitterRoom);
+  const resolvedStool = solvedJitter.resolved_room.props?.find((p) => p.id === 'stool_a');
+  assert.ok(resolvedStool);
+  const compiledJitter = compileInteriorProps(
+    [resolvedStool],
+    jitterRoom.style_dna,
+    jitterRoom.seed,
+  );
+  const compiledPose = compiledJitter.surface_poses.get('stool_a');
+  assert.ok(compiledPose, 'prop compiler must expose canonical surface pose keyed by prop id');
+  const gridCenter: readonly [number, number] = [
+    (resolvedStool.at[0] + 0.5) * U,
+    (resolvedStool.at[2] + 0.5) * U,
+  ];
+  assert.ok(
+    compiledPose.pivot_16[0] !== gridCenter[0] && compiledPose.pivot_16[2] !== gridCenter[1],
+    'organic jitter must shift compiled surface pose away from unjittered grid center',
+  );
+  const jitterStory = solvedJitter.resolved_room.stories?.find((s) => s.id === 'stool_story');
+  assert.ok(jitterStory);
+  assert.deepEqual(jitterStory.center_xz_16, [compiledPose.pivot_16[0], compiledPose.pivot_16[2]]);
+  assert.equal(jitterStory.surface_y_16, compiledPose.surface_y_16);
+  assert.equal(jitterStory.facing, compiledPose.facing);
+  assertStoryAlignedWithTarget(solvedJitter, 'stool_story', 'stool_a', compiledPose.facing);
+
+  const rotRoom = makeRoom(
+    [
+      {
+        id: 'rot_a',
+        kind: 'counter',
+        at: [2, 1, 4],
+        size: [2, 1],
+        facing: 'south',
+        facing_explicit: true,
+        rotation_deg: 90,
+      },
+      {
+        id: 'rot_b',
+        kind: 'counter',
+        at: [6, 1, 4],
+        size: [2, 1],
+        facing: 'south',
+        facing_explicit: true,
+        rotation_deg: 90,
+      },
+    ],
+    [
+      {
+        id: 'inherited_rot',
+        kind: 'tavern_meal',
+        on_target: 'rot_a',
+        surface_y_16: 0,
+        center_xz_16: [0, 0],
+        facing: 'south',
+        facing_source: 'inherited',
+      },
+      {
+        id: 'authored_rot',
+        kind: 'tavern_meal',
+        on_target: 'rot_b',
+        surface_y_16: 0,
+        center_xz_16: [0, 0],
+        facing: 'north',
+        facing_source: 'authored',
+      },
+    ],
+  );
+  const solvedRot = solveRoom(rotRoom);
+  const compiledRot = compileInteriorProps(
+    solvedRot.resolved_room.props ?? [],
+    rotRoom.style_dna,
+    rotRoom.seed,
+  );
+  const rotPoseA = compiledRot.surface_poses.get('rot_a');
+  const rotPoseB = compiledRot.surface_poses.get('rot_b');
+  const propHookA = compiledRot.hooks.find((h) => h.kind === 'station' && h.id === 'rot_a:station');
+  assert.ok(rotPoseA && rotPoseB && propHookA && propHookA.kind === 'station');
+  assert.equal(
+    rotPoseA.facing,
+    propHookA.facing,
+    'surface pose facing must match prop hook facing',
+  );
+  assert.notEqual(
+    rotPoseA.facing,
+    'south',
+    '90-deg explicit rotation must update effective facing',
+  );
+  assertStoryAlignedWithTarget(solvedRot, 'inherited_rot', 'rot_a', rotPoseA.facing);
+  assertStoryAlignedWithTarget(solvedRot, 'authored_rot', 'rot_b', 'north');
+  const resolvedAuthored = solvedRot.resolved_room.stories?.find((s) => s.id === 'authored_rot');
+  assert.equal(resolvedAuthored?.surface_y_16, rotPoseB.surface_y_16);
+};
+
+// Compile-time type sealing: story facing provenance must be required and closed.
+const _verifyStoryFacingProvenanceSealing = (): void => {
+  // @ts-expect-error missing required facing_source provenance
+  const _missingSource: InteriorStorySpec = {
+    id: 'unsealed',
+    kind: 'tavern_meal',
+    on_target: 'bar',
+    surface_y_16: 30,
+    center_xz_16: [32, 32],
+    facing: 'north',
+  };
+  const _invalidSource: InteriorStorySpec = {
+    id: 'invalid_source',
+    kind: 'tavern_meal',
+    on_target: 'bar',
+    surface_y_16: 30,
+    center_xz_16: [32, 32],
+    facing: 'north',
+    // @ts-expect-error facing_source must be closed to 'authored' | 'inherited'
+    facing_source: 'auto',
+  };
+  void _missingSource;
+  void _invalidSource;
+};
+void _verifyStoryFacingProvenanceSealing;
+
 testAllFourCardinalPosesAndFixedAnchorDelta();
 testTranslationAndRotationCompose();
 testAstLoweringImplicitVsExplicitFacing();
+testCompiledSurfacePoseSingleAuthority();
 console.log('intstorypose tests passed');

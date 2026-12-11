@@ -1,6 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
-import { diningChairPoses, snapRotateFacing } from './propFootprint';
+import type { CardinalFacing } from '../../../project/structure/contract';
+import { diningChairPoses } from './propFootprint';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropKind,
@@ -11,7 +12,7 @@ import {
   type StyleDnaArch,
   type SubVoxelBoxIR,
 } from './contract';
-import { hasPropRole, SEAT_PROP_KINDS } from './facingEnv';
+import { effectivePropFacing, hasPropRole, SEAT_PROP_KINDS } from './facingEnv';
 import {
   NO_JOINS,
   box16,
@@ -27,11 +28,19 @@ import { propDefinition, resolvePropGeometry } from './propsDefinition';
 import { resolveJoinEdges } from './propsJoin';
 import type { CustomPropMount } from './types';
 
+export interface CompiledPropSurfacePose {
+  readonly surface_y_16: number;
+  readonly pivot_16: Vec3;
+  readonly facing: CardinalFacing;
+  readonly rotation_y_deg: number;
+}
+
 interface PropCompileResult {
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly custom_mounts: readonly CustomPropMount[];
   readonly hooks: readonly PlayableInteriorHook[];
   readonly surface_y_16: number;
+  readonly surface_pose: CompiledPropSurfacePose;
 }
 
 interface CompiledPropsBundle {
@@ -39,6 +48,7 @@ interface CompiledPropsBundle {
   readonly custom_mounts: readonly CustomPropMount[];
   readonly hooks: readonly PlayableInteriorHook[];
   readonly surface_y_map: ReadonlyMap<string, number>;
+  readonly surface_poses: ReadonlyMap<string, CompiledPropSurfacePose>;
 }
 
 /** Computes reciprocal neighbor join flags once across all props using a contacting-edge index. */
@@ -220,12 +230,9 @@ const emitLitPropHooks = (
 const collectPropHooks = (
   spec: InteriorPropSpec,
   centerPos: Vec3,
+  hookFacing: CardinalFacing,
   mat: StyleMaterials,
 ): readonly PlayableInteriorHook[] => {
-  const hookFacing =
-    spec.rotation_deg !== undefined
-      ? snapRotateFacing(spec.facing, spec.rotation_deg).facing
-      : spec.facing;
   const hooks: PlayableInteriorHook[] = [];
   if (SEAT_PROP_KINDS.has(spec.kind)) {
     hooks.push({
@@ -280,20 +287,12 @@ const buildCustomMounts = (
   ];
 };
 
-/** Compiles a single parametric 1/16 interior prop with organic micro-jitter and mounts. */
-export const compileInteriorProp = (
-  spec: InteriorPropSpec,
-  styleDna: StyleDna,
-  seed: number,
-  joins: JoinEdges = NO_JOINS,
-): PropCompileResult => {
+const resolveCompiledPropTransform = (spec: InteriorPropSpec, styleDna: StyleDna, seed: number) => {
   const geometry = resolvePropGeometry(spec, styleDna.furn);
-  const { definition, style: arch, variant, poseSizeB, localSizeB } = geometry;
-  const mat = materialsForStyle(arch, styleDna.mood);
   const organic = clamp01(spec.organic_jitter ?? styleDna.organic);
-  const [wB, dB] = poseSizeB;
+  const [wB, dB] = geometry.poseSizeB;
   const [w16, d16] = [wB * SUBVOXEL_UNITS_PER_BLOCK, dB * SUBVOXEL_UNITS_PER_BLOCK];
-  const localD16 = localSizeB[1] * SUBVOXEL_UNITS_PER_BLOCK;
+  const localD16 = geometry.localSizeB[1] * SUBVOXEL_UNITS_PER_BLOCK;
   const tr = computeOrganicTransform(
     seed,
     spec.id,
@@ -311,6 +310,33 @@ export const compileInteriorProp = (
     tr.offset_z_16,
     tr.rotation_y_deg,
   );
+  const surface_pose: CompiledPropSurfacePose = {
+    surface_y_16: resolved.origin16[1] + propSurfaceHeight16(spec.kind, spec.mount_on),
+    pivot_16: resolved.pivot16,
+    facing: effectivePropFacing(spec),
+    rotation_y_deg: resolved.rotationYDeg,
+  };
+  return { geometry, organic, w16, d16, localD16, resolved, surface_pose };
+};
+
+/** Resolves the canonical compiled surface pose (height, geometry pivot, effective facing, yaw). */
+export const resolvePropSurfacePose = (
+  spec: InteriorPropSpec,
+  styleDna: StyleDna,
+  seed: number,
+): CompiledPropSurfacePose => resolveCompiledPropTransform(spec, styleDna, seed).surface_pose;
+
+/** Compiles a single parametric 1/16 interior prop with organic micro-jitter and mounts. */
+export const compileInteriorProp = (
+  spec: InteriorPropSpec,
+  styleDna: StyleDna,
+  seed: number,
+  joins: JoinEdges = NO_JOINS,
+): PropCompileResult => {
+  const { geometry, organic, w16, d16, localD16, resolved, surface_pose } =
+    resolveCompiledPropTransform(spec, styleDna, seed);
+  const { definition, style: arch, variant } = geometry;
+  const mat = materialsForStyle(arch, styleDna.mood);
   const drafts = variant.build({ spec, w16, d16: localD16, mat, joins, style: arch, seed });
   const boxes = [
     ...finalizeLocalBoxes(
@@ -325,7 +351,7 @@ export const compileInteriorProp = (
     ),
     ...buildOrganicDetailBoxes(spec, resolved.origin16, w16, mat, organic, seed),
   ].map((b) => (definition.tagAll ? { ...b, semantic_tag: spec.kind } : b));
-  const hooks = [...collectPropHooks(spec, resolved.anchorPos, mat)];
+  const hooks = [...collectPropHooks(spec, resolved.anchorPos, surface_pose.facing, mat)];
   if (spec.kind === 'dining_set') {
     const chairs = buildDiningChairs(spec, styleDna, seed, organic);
     boxes.push(...chairs.boxes);
@@ -335,7 +361,8 @@ export const compileInteriorProp = (
     boxes,
     custom_mounts: buildCustomMounts(spec, resolved.pivot16, resolved.rotationYDeg),
     hooks,
-    surface_y_16: resolved.origin16[1] + propSurfaceHeight16(spec.kind, spec.mount_on),
+    surface_y_16: surface_pose.surface_y_16,
+    surface_pose,
   };
 };
 
@@ -349,6 +376,7 @@ export const compileInteriorProps = (
   const custom_mounts: CustomPropMount[] = [];
   const hooks: PlayableInteriorHook[] = [];
   const surface_y_map = new Map<string, number>();
+  const surface_poses = new Map<string, CompiledPropSurfacePose>();
   const joinList = resolveInteriorPropJoins(specs, styleDna.furn);
   for (let i = 0; i < specs.length; i += 1) {
     const spec = specs[i]!;
@@ -356,7 +384,8 @@ export const compileInteriorProps = (
     boxes.push(...res.boxes);
     custom_mounts.push(...res.custom_mounts);
     hooks.push(...res.hooks);
-    surface_y_map.set(spec.id, res.surface_y_16);
+    surface_y_map.set(spec.id, res.surface_pose.surface_y_16);
+    surface_poses.set(spec.id, res.surface_pose);
   }
-  return { boxes, custom_mounts, hooks, surface_y_map };
+  return { boxes, custom_mounts, hooks, surface_y_map, surface_poses };
 };

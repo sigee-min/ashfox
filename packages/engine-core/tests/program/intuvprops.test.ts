@@ -313,6 +313,7 @@ const testFurnitureSilhouettesAndVignettes = (): void => {
         surface_y_16: 32,
         center_xz_16: [48, 48],
         facing: 'north',
+        facing_source: 'authored',
       },
       rustic,
       17,

@@ -287,6 +287,7 @@ const testCraftPropsClutterVignettesAndActivities = (): void => {
     surface_y_16: 32,
     center_xz_16: [48, 40] as const,
     facing: 'south' as const,
+    facing_source: 'authored' as const,
   };
   const humble = compileStoryVignette(
     story,

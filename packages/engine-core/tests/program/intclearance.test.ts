@@ -103,6 +103,7 @@ const testWideStationAndStoryAccess = (): void => {
         surface_y_16: 32,
         center_xz_16: [88, 72],
         facing: 'north',
+        facing_source: 'inherited',
       },
     ],
   };
