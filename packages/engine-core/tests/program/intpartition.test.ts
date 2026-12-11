@@ -6,6 +6,12 @@ import {
   type InteriorSubVoxelIR,
   type PartitionVolumeSpec,
 } from '../../src/compiler/structure/interior/contract';
+import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
+import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
+import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
+import { applyFrame, type FrameTransform } from '../../src/compiler/structure/weather/weathering';
+import type { IntVec3 } from '../../src/project/structure/contract';
+import type { InteriorVolumeAst } from '../../src/project/structure/interiorDef';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 
@@ -21,7 +27,7 @@ const partition = (id: string, overrides: Partial<PartitionVolumeSpec>): Partiti
 });
 
 // Non-zero room origin, both axes, rounded default midpoint, clipped doors, width
-// normalization, absent openings/leaves, and both extremes of the slide offset.
+// exact clipped widths, absent openings/leaves, and both extremes of the slide offset.
 const cases: readonly [PartitionVolumeSpec, readonly number[], readonly number[]][] = [
   [partition('default', {}), [4, 5], [4, 5]],
   [
@@ -41,7 +47,7 @@ const cases: readonly [PartitionVolumeSpec, readonly number[], readonly number[]
     [2, 3],
     [2, 3],
   ],
-  [partition('narrow', { at_pos: 10, doorway_width: 1 }), [4, 5], [4, 5]],
+  [partition('single_cell', { at_pos: 10, doorway_width: 1 }), [4], [4]],
   [partition('closed', { at_pos: 11, doorway_width: 0 }), [], []],
   [partition('glass', { at_pos: 12, style: 'glass_wall' }), [4, 5], []],
   [partition('outside_door', { at_pos: 13, doorway_at: 16 }), [], []],
@@ -110,3 +116,140 @@ for (const [spec, , expectedCells] of cases) {
 
 assert.deepEqual(buildSculptedVolumes(room), volumes);
 assert.deepEqual(emitPlayableInteriorMeta(room, ir, [], 'timber_room'), meta);
+
+// Authored coordinates are in local room space, including one-sided defaults.
+// Keep the room asymmetric and off the origin to expose axis swaps and midpoint rounding.
+const localRoom: StructureRoomMeta = {
+  name: 'frame_room',
+  kind: 'living',
+  acousticSpace: 'timber_room',
+  from: [2, 1, 3],
+  to: [13, 7, 12],
+  enclosed: true,
+};
+
+type PartitionAst = Extract<InteriorVolumeAst, { kind: 'partition' }>;
+const authored = (id: string, patch: Partial<PartitionAst>): PartitionAst => ({
+  kind: 'partition',
+  id,
+  style: 'sliding_shoji',
+  axis: 'x',
+  at_pos: 0,
+  ...patch,
+});
+
+const frameCases: readonly [PartitionAst, readonly [number, number], number, readonly number[]][] =
+  [
+    [authored('from_only', { span_from: 6 }), [6, 12], 7, [9, 10]],
+    [authored('to_only', { axis: 'z', at_pos: 8, span_to: 8 }), [4, 8], 8, [6, 7]],
+    [
+      authored('explicit', {
+        at_pos: 9,
+        span_from: 3,
+        span_to: 10,
+        doorway_at: 4,
+        doorway_width: 3,
+      }),
+      [3, 10],
+      9,
+      [4, 5, 6],
+    ],
+    [authored('default_even', {}), [3, 12], 7, [7, 8]],
+    [authored('high_clip', { doorway_at: 12, doorway_width: 3 }), [3, 12], 7, [12]],
+    [authored('low_clip', { axis: 'z', doorway_at: 2, doorway_width: 3 }), [4, 11], 7, [4]],
+    [authored('closed', { doorway_at: 5, doorway_width: 0 }), [3, 12], 7, []],
+    [authored('narrow', { doorway_width: 1 }), [3, 12], 7, [7, 8]],
+    [authored('single_span', { span_from: 5, span_to: 5 }), [5, 5], 7, [5]],
+    [authored('outside_door', { doorway_at: 20 }), [3, 12], 7, []],
+    [authored('empty_from', { span_from: 14 }), [14, 12], 7, []],
+    [authored('empty_to', { axis: 'z', span_to: 2 }), [4, 2], 7, []],
+    [authored('outside_fixed', { at_pos: 20 }), [3, 12], 20, []],
+    [authored('clipped_default', { span_from: 1, span_to: 20 }), [1, 20], 7, [10, 11]],
+  ];
+
+const placeRoom = (frame: FrameTransform): StructureRoomMeta => {
+  const a = applyFrame(localRoom.from, frame);
+  const b = applyFrame(localRoom.to, frame);
+  return {
+    ...localRoom,
+    from: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
+    to: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
+  };
+};
+
+const lowerPartitions = (frame: FrameTransform) => {
+  const placed = placeRoom(frame);
+  const op = transformInteriorOpByFrame(
+    {
+      op: 'interior',
+      room: placed.name,
+      volumes: frameCases.map(([ast]) => ast),
+      props: [],
+      groups: [],
+      stories: [],
+      draperies: [],
+    },
+    frame,
+    placed,
+  );
+  return lowerInteriorAstToInput(op, placed, [], 42).roomInput;
+};
+
+const localCell = (axis: 'x' | 'z', fixed: number, u: number): IntVec3 =>
+  axis === 'x' ? [u, 2, fixed] : [fixed, 2, u];
+
+const assertPartitionFrame = (frame: FrameTransform): void => {
+  const placed = lowerPartitions(frame);
+  assert.equal(placed.volumes.length, frameCases.length);
+  for (const [ast, [lo, hi], fixed, opening] of frameCases) {
+    const spec = placed.volumes.find((v) => v.id === ast.id);
+    assert.ok(spec?.kind === 'partition');
+    const message = `${ast.id}: ${JSON.stringify(frame)}`;
+    const map = (u: number) => applyFrame(localCell(ast.axis, fixed, u), frame);
+    const a = map(lo);
+    const b = map(lo + 1);
+    const k = a[0] === b[0] ? 2 : 0;
+    assert.equal(spec.axis, k === 0 ? 'x' : 'z', message);
+    assert.equal(spec.at_pos, a[k === 0 ? 2 : 0], message);
+    const reversed = b[k] < a[k];
+    assert.deepEqual(
+      [spec.span_from, spec.span_to],
+      reversed ? [map(hi)[k], a[k]] : [a[k], map(hi)[k]],
+      message,
+    );
+    const expected = opening.map(map).sort((p, q) => p[k] - q[k]);
+    assert.equal(spec.doorway_width, expected.length, message);
+    if (expected.length > 0) assert.equal(spec.doorway_at, expected[0]![k], message);
+    const output = buildSculptedVolumes({ ...placed, volumes: [spec] });
+    assert.deepEqual(output.doorway_clearances, expected, message);
+    if (lo > hi || ast.id === 'outside_fixed') assert.equal(output.boxes.length, 0, message);
+  }
+  assert.deepEqual(lowerPartitions(frame), placed);
+};
+
+assertPartitionFrame({ rotate: 0, mirrorX: false, offset: [0, 0, 0] });
+assertPartitionFrame({ rotate: 0, mirrorX: false, offset: [21, 5, 30] });
+for (const rotate of [0, 90, 180, 270] as const) {
+  for (const mirrorX of [false, true]) {
+    assertPartitionFrame({ rotate, mirrorX, offset: [-21, 5, -30] });
+  }
+}
+
+// Lowering must not invent missing world-space defaults for an unframed source partition.
+assert.throws(
+  () =>
+    lowerInteriorAstToInput(
+      {
+        room: localRoom.name,
+        volumes: [authored('unframed', { span_from: 6 })],
+        props: [],
+        groups: [],
+        stories: [],
+        draperies: [],
+      },
+      localRoom,
+      [],
+      42,
+    ),
+  /Partition unframed must be resolved in its placement frame/,
+);

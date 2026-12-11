@@ -170,22 +170,25 @@ const lowerMezzanineVolume = (
 
 const lowerPartitionVolume = (
   v: Extract<InteriorVolumeAst, { kind: 'partition' }>,
-  room: StructureRoomMeta,
 ): Extract<InteriorVolumeSpec, { kind: 'partition' }> => {
-  const ax = v.axis === 'x';
-  const spanFrom = v.span_from ?? (ax ? room.from[0] + 1 : room.from[2] + 1);
-  const spanTo = v.span_to ?? (ax ? room.to[0] - 1 : room.to[2] - 1);
-  const mid = Math.floor((ax ? room.from[2] + room.to[2] : room.from[0] + room.to[0]) / 2);
+  if (
+    v.span_from === undefined ||
+    v.span_to === undefined ||
+    v.doorway_at === undefined ||
+    v.doorway_width === undefined
+  ) {
+    throw new Error(`Partition ${v.id} must be resolved in its placement frame`);
+  }
   return {
     kind: 'partition',
     id: v.id,
     style: v.style as PartitionStyle,
     axis: v.axis,
-    at_pos: v.at_pos > 0 ? v.at_pos : mid,
-    span_from: spanFrom,
-    span_to: spanTo,
-    ...(v.doorway_at !== undefined ? { doorway_at: v.doorway_at } : {}),
-    ...(v.doorway_width !== undefined ? { doorway_width: v.doorway_width } : {}),
+    at_pos: v.at_pos,
+    span_from: v.span_from,
+    span_to: v.span_to,
+    doorway_at: v.doorway_at,
+    doorway_width: v.doorway_width,
     ...(v.open_ratio !== undefined ? { open_ratio: v.open_ratio } : {}),
   };
 };
@@ -215,7 +218,7 @@ export const lowerVolumeAst = (
   } else if (v.kind === 'alcove') {
     volumes.push(convertAlcoveAst(v, room, 'north'));
   } else if (v.kind === 'partition') {
-    volumes.push(lowerPartitionVolume(v, room));
+    volumes.push(lowerPartitionVolume(v));
   }
 };
 
