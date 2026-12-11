@@ -238,6 +238,13 @@ const STATIC_INPUTS = Object.freeze({
   'pr-check': { alwaysOnPr: true, ...mq('prCheck.js commitConvention.js') },
 });
 
+const docsSkip = (env) => (env.ASHFOX_DOCS_DELIVERY_HIT === 'true' ? 'cache-hit' : null);
+const prSkip = (env) => (env.GITHUB_EVENT_NAME !== 'pull_request' ? 'event-not-applicable' : null);
+const DOCS_BUILD_TASK = node('docs:build', 'scripts/docs/build.js', {
+  skipReason: docsSkip,
+  inputs: t('docs'),
+});
+
 const SITE_CHECKS = [
   node('site:docs', 'apps/site/scripts/docs.test.mjs'),
   node('site:locales', 'apps/site/scripts/locales.test.mjs'),
@@ -248,15 +255,22 @@ const SITE_CHECKS = [
   node('public:test', 'scripts/public/test.js', { needs: ['public:build'] }),
 ].map((task) => ({ ...task, needs: ['site:build', ...(task.needs ?? [])], inputs: t('site') }));
 
-const docsSkip = (env) => (env.ASHFOX_DOCS_DELIVERY_HIT === 'true' ? 'cache-hit' : null);
-const prSkip = (env) => (env.GITHUB_EVENT_NAME !== 'pull_request' ? 'event-not-applicable' : null);
+/** Site build and checks; runs in parallel test shard 1 when the `site` track is active. */
+const SITE = Object.freeze([
+  DOCS_BUILD_TASK,
+  node('site:build', 'apps/site/scripts/build.mjs', { needs: ['docs:build'], inputs: t('site') }),
+  ...SITE_CHECKS,
+]);
 
-/** Every static and site gate in one pool; each task declares its own inputs. */
+/** Docs delivery verification; runs in parallel test shard 2 when the `docs` track is active. */
+const DOCS = Object.freeze([
+  DOCS_BUILD_TASK,
+  node('docs:test', 'scripts/docs/test.js', { needs: ['docs:build'], inputs: t('docs') }),
+]);
+
+/** Fast static gates in one pool; site and docs delivery run in parallel test shards. */
 const STATIC = Object.freeze(
   [
-    node('docs:build', 'scripts/docs/build.js', { skipReason: docsSkip, inputs: t('docs') }),
-    node('site:build', 'apps/site/scripts/build.mjs', { needs: ['docs:build'], inputs: t('site') }),
-    node('docs:test', 'scripts/docs/test.js', { needs: ['docs:build'], inputs: t('docs') }),
     ...BASE_GROUPS.deadcode,
     ...BASE_GROUPS.quality,
     node('audit', 'scripts/quality/audit.js'),
@@ -265,7 +279,6 @@ const STATIC = Object.freeze(
     node('pr-check', 'scripts/quality/prCheck.js', { skipReason: prSkip }),
     node('audio-core:test', 'packages/audio-core/run.js', { inputs: t('sound') }),
     node('release:sound', 'scripts/release/sound.js', { inputs: t('sound') }),
-    ...SITE_CHECKS,
   ].map((task) => (task.inputs ? task : { ...task, inputs: STATIC_INPUTS[task.name] })),
 );
 
@@ -284,7 +297,9 @@ const assertStaticTaskInputs = (tasks = STATIC) => {
 };
 
 assertStaticTaskInputs(STATIC);
-const GROUPS = Object.freeze({ ...BASE_GROUPS, static: STATIC });
+assertStaticTaskInputs(SITE);
+assertStaticTaskInputs(DOCS);
+const GROUPS = Object.freeze({ ...BASE_GROUPS, static: STATIC, site: SITE, docs: DOCS });
 
 const parseSelectedTasks = (raw, known) => {
   if (!raw || raw === 'all') return null;

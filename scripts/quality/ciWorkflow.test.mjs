@@ -103,10 +103,29 @@ rejects(
 );
 const landingSave = workflow.slice(
   workflow.indexOf('      - name: Save landing build outputs'),
-  workflow.indexOf('  # Determinism'),
+  workflow.indexOf('  # Required aggregate gate'),
 );
 rejects(swap(workflow, landingSave, landingSave + landingSave), /node-landing-dist has 2 savers/);
 rejects(swap(workflow, landingSave, ''), /node-landing-dist has 0 savers/);
+
+// Prepare cache keys stay identical to the restore templates used in parallel test shards,
+// and tsbuildinfo restore-keys match its primary key prefix so PRs hit main's saved cache.
+for (const [envName, stepName] of [
+  ['DOCS_KEY', 'Restore docs delivery outputs'],
+  ['LANDING_KEY', 'Restore landing build outputs'],
+]) {
+  const envLine = new RegExp(`^ {10}${envName}: (.+)$`, 'm').exec(workflow);
+  const restoreBlock = workflow.slice(workflow.indexOf(`      - name: ${stepName}`));
+  const keyLine = /^ {10}key: (.+)$/m.exec(restoreBlock);
+  assert.ok(envLine && keyLine, `${envName} and ${stepName} key must exist`);
+  assert.equal(envLine[1], keyLine[1], `${envName} must match ${stepName} cache key`);
+}
+const tsbiBlock = workflow.slice(workflow.indexOf('      - name: Restore TypeScript build info'));
+const tsbiKey = /^ {10}key: (.+)$/m.exec(tsbiBlock)?.[1];
+const tsbiRestore = /^ {10}restore-keys: \|\n {12}(.+)$/m.exec(tsbiBlock)?.[1];
+assert.ok(tsbiKey && tsbiRestore && tsbiKey.startsWith(tsbiRestore), 'tsbuildinfo restore prefix');
+assert.match(workflow, /run: node scripts\/quality\/runParallelChecks\.js site/);
+assert.match(workflow, /run: node scripts\/quality\/runParallelChecks\.js docs/);
 
 // Exercise the actual inline workflow control steps, not a parallel test-only implementation.
 // Only GitHub API calls are replaced by a stateful local process with explicit supported calls.
