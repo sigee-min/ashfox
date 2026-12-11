@@ -266,6 +266,7 @@
       "packages/engine-core/tests/program/perfhardcut.test.ts": 10912,
       "packages/engine-core/tests/program/perfhotloop.test.ts": 26212,
       "packages/engine-core/tests/program/roofwatertight.test.ts": 4814,
+      "packages/engine-core/tests/program/scatterbins.test.ts": 206,
       "packages/engine-core/tests/program/seqref.test.ts": 210,
       "packages/engine-core/tests/program/showcasecues.test.ts": 17,
       "packages/engine-core/tests/program/sprite.test.ts": 745,
