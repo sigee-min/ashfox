@@ -410,11 +410,14 @@ export const analyzeEnclosure = (
     leakedCols,
   );
   let interiorCells = 0;
+  const interiorCols = new Set<number>();
   for (let i = 0; i < interiorMask.length; i += 1) {
-    if (interiorMask[i] === 1) interiorCells += 1;
+    if (interiorMask[i] === 1) {
+      interiorCells += 1;
+      interiorCols.add(i % topCoverY.length);
+    }
     if (grid.voxels[i]! > 0 || openingDirections[i] !== 0) outdoorMask[i] = 0;
   }
-  const colDenom = Math.max(1, Math.ceil(interiorCells / 2));
   return {
     topCoverY,
     interiorMask,
@@ -422,7 +425,7 @@ export const analyzeEnclosure = (
     openingDirections,
     interiorCells,
     skyLeakCells: leakedCols.size,
-    skyLeakRate: interiorCells > 0 ? round4(Math.min(1, leakedCols.size / colDenom)) : 0,
+    skyLeakRate: interiorCols.size > 0 ? round4(leakedCols.size / interiorCols.size) : 0,
     leakTargets: [...leakedCols.values()].slice(0, 4),
     roofedInteriorChecked: checkedCells > 0,
     envelopeBreachCells,
