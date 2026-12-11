@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const os = require('node:os');
+const { dependencyGraph, reachableFiles } = require('./moduleGraph');
 const { collectAllDomains } = require('./products');
 const { register } = require('../tests/tsRegister');
 const {
@@ -26,8 +27,31 @@ const {
   resolveDomainBuildEntry,
 } = require('@ashfox/asset-build/entries/table');
 
+const checkTypeOnlyImports = (root) => {
+  const entry = path.join(root, 'entry.ts');
+  const world = path.join(root, 'world.ts');
+  const value = path.join(root, 'value.ts');
+  const files = [entry, world, value];
+  const typeOnly = "import type { T } from './world';";
+  const sources = new Map([
+    [entry, typeOnly + " import './value';"],
+    [world, 'export type T = string;'],
+    [value, 'export const value = 1;'],
+  ]);
+  assert.deepEqual(
+    reachableFiles(dependencyGraph(files, sources), [entry]),
+    new Set([entry, value]),
+  );
+  const sourceGraph = dependencyGraph(files, sources, {}, [], { includeTypes: true });
+  assert.ok(reachableFiles(sourceGraph, [entry]).has(world));
+  sources.set(entry, typeOnly + " import './world';");
+  assert.ok(reachableFiles(dependencyGraph(files, sources), [entry]).has(world));
+};
+
 /** Verifies Phase 4 (#1232) per-domain-kind build entry selection and closure isolation. */
 const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = true) => {
+  checkTypeOnlyImports(root);
+
   // SSOT table selection: narrow per-kind entries for known kinds, fail-closed public index for unknown.
   assert.equal(resolveDomainBuildEntry('model'), DOMAIN_BUILD_ENTRIES.model);
   assert.equal(resolveDomainBuildEntry('world'), DOMAIN_BUILD_ENTRIES.world);

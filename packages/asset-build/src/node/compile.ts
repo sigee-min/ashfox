@@ -6,6 +6,7 @@ import type {
 import { compareText } from '@ashfox/internal-contracts';
 import { generateBundleRuntimeSdk, normalizeSdkTargets } from '../bundle/sdk';
 import type { CompiledBundle, FailureDiagnostic, Snapshot } from '../bundle/contract';
+import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import {
   assertNoLoopPackBindings,
   finalizeNodeBundle,
@@ -251,6 +252,7 @@ export const compileNodeBundle = async (
   toolchain: string,
   signal?: AbortSignal,
   options?: NodeBuildOptions & { readonly sdk?: readonly [SdkTarget, ...SdkTarget[]] },
+  worldAmbience?: WorldAmbienceAdapter,
 ): Promise<CompiledBundle> => {
   const effectiveOptions = resolveBuildOptions(snapshot, options);
   const cache = createDiskCache(snapshot.root, toolchain, effectiveOptions);
@@ -281,6 +283,7 @@ export const compileNodeBundle = async (
     cache,
     signal,
     effectiveOptions?.settings,
+    worldAmbience,
   );
   const finalized = attachNodeBundleExtras(bundle, effectiveSdk, plan.hookSchemas);
   pruneDiskCache(cache);

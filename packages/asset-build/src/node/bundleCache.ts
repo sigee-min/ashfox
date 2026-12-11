@@ -22,6 +22,7 @@ import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/d
 import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { hasVfxArtifacts } from '../bundle/delivery/vfx';
 import { hasWorldArtifacts } from '../bundle/delivery/worldArtifacts';
+import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import { assertJavaSoundNoLoop } from '../packs/minecraft/compile';
 import { digest, json } from '../shared/digest';
 import {
@@ -427,6 +428,7 @@ export const finalizeNodeBundle = async (
   cache: DiskCacheContext,
   signal?: AbortSignal,
   settings?: AshfoxSettingsOverride,
+  worldAmbience?: WorldAmbienceAdapter,
 ): Promise<CompiledBundle> => {
   const { assets, artifacts, hashesByPath } = assembleCatalogAndArtifacts(
     plan,
@@ -441,6 +443,7 @@ export const finalizeNodeBundle = async (
     hashesByPath,
     cache,
     signal,
+    worldAmbience,
   );
   const effectiveToolchain = hasVorbis
     ? json({ compiler: toolchain, vorbis: VORBIS_FINGERPRINT })

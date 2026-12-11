@@ -168,6 +168,7 @@ const buildPackageClosure = (ctx, domain, pkg, root) => {
   if (!pkg) return makeClosureRecord(false, common);
   return makeClosureRecord(traced.proven, [
     ...common,
+    ...(domain === 'worlds' ? ctx.worldCompilerFiles : []),
     'showcase/.ashfoxworkspace',
     ...collectDirRelFiles(root, `showcase/${pkg.root}`),
   ]);
@@ -201,7 +202,9 @@ const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENT
   const entryPaths = new Set(
     allEntries(snapshot.config).map(({ pkg, entry }) => joinPackagePath(pkg.root, entry.path)),
   );
-  const ctx = { snapshot, metaByPath, sharedFiles, workerByKind, entryPaths };
+  // World compiler sources remain world-owned inputs even when reached only by types.
+  const worldCompilerFiles = repoFiles.filter((file) => file.startsWith(WORLD_COMPILER_PREFIX));
+  const ctx = { snapshot, metaByPath, sharedFiles, workerByKind, entryPaths, worldCompilerFiles };
   const domains = Object.fromEntries(
     PACKAGE_DOMAINS.map((domain) => [
       domain,

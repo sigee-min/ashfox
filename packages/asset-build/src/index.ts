@@ -1,3 +1,6 @@
+import { worldAmbience } from './entries/worldAmbience';
+import { compileGamePack as compilePack } from './packs/game/compile';
+
 export { BuildFailure } from './bundle/contract';
 export { failureMessage, toBuildFailure } from './bundle/failure';
 export {
@@ -16,7 +19,8 @@ export { verifyWorkspaceCueLinks } from './node/verifyMeta';
 export { publishBundle, withOutputLocks } from './node/publish';
 export type { Snapshot, CompiledBundle, FailureDiagnostic } from './bundle/contract';
 
-export { checkNodeSnapshot, compileNodeBundle } from './node/compile';
+export { checkNodeSnapshot } from './node/compile';
+export { compileNodeBundle } from './entries/worldAmbience';
 export {
   DOMAIN_BUILD_ENTRIES,
   DOMAIN_NAME_TO_KIND,
@@ -26,7 +30,8 @@ export {
   type DomainBuildKind,
 } from './entries/table';
 export { DISK_CACHE_TOUCH_LOG_ENV, diskCacheBudgetBytes } from './node/diskCache';
-export { compileGamePack } from './packs/game/compile';
+export const compileGamePack: typeof compilePack = (pack, assets, artifacts, encoder, options) =>
+  compilePack(pack, assets, artifacts, encoder, { ...options, worldAmbience });
 export { readGameAssetManifest } from './packs/game/read';
 export { packGameSpriteAtlas } from './packs/game/spriteAtlas';
 export { packSharedWorldPropAtlas } from './packs/game/worldAtlas';

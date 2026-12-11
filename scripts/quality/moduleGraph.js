@@ -4,8 +4,23 @@ const { createRequire, isBuiltin } = require('node:module');
 const ts = require('typescript');
 const { collectTypeScriptFiles } = require('../shared');
 
-const importSpecifiers = (source) =>
-  ts.preProcessFile(source, true, true).importedFiles.map((item) => item.fileName);
+const importSpecifiers = (source, file = 'module.ts', includeTypes = false) => {
+  const { importedFiles } = ts.preProcessFile(source, true, true);
+  if (includeTypes) return importedFiles.map(({ fileName }) => fileName);
+  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  const typeOnlyPositions = new Set();
+  for (const statement of parsed.statements) {
+    if (
+      (ts.isImportDeclaration(statement) && statement.importClause?.isTypeOnly) ||
+      (ts.isExportDeclaration(statement) && statement.isTypeOnly && statement.moduleSpecifier)
+    ) {
+      typeOnlyPositions.add(statement.moduleSpecifier.getStart(parsed));
+    }
+  }
+  return importedFiles
+    .filter(({ pos }) => !typeOnlyPositions.has(pos))
+    .map(({ fileName }) => fileName);
+};
 
 const resolveImport = (fromFile, specifier, knownFiles, compilerOptions, cache) => {
   if (specifier.startsWith('.')) {
@@ -30,7 +45,13 @@ const runtimeTarget = (file, specifier) => {
   }
 };
 
-const dependencyGraph = (files, sources, compilerOptions = {}, sharedFiles = []) => {
+const dependencyGraph = (
+  files,
+  sources,
+  compilerOptions = {},
+  sharedFiles = [],
+  { includeTypes = false } = {},
+) => {
   const knownFiles = new Set([...files, ...sharedFiles]);
   const sourceSet = new Set(files);
   const cache = ts.createModuleResolutionCache(
@@ -41,7 +62,7 @@ const dependencyGraph = (files, sources, compilerOptions = {}, sharedFiles = [])
   const graph = Object.assign(new Map(), { unresolved: new Set() });
   for (const file of files) {
     const targets = new Set();
-    for (const specifier of importSpecifiers(sources.get(file))) {
+    for (const specifier of importSpecifiers(sources.get(file), file, includeTypes)) {
       if (isBuiltin(specifier)) continue;
       if (specifier.startsWith('@ashfox/')) {
         const runtime = runtimeTarget(file, specifier);

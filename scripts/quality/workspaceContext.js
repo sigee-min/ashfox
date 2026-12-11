@@ -106,7 +106,10 @@ const createWorkspaceContext = (repoRoot = path.resolve(__dirname, '..', '..')) 
   const dependencyGraph = (options = compilerConfig().options) => {
     if (!graphCache.has(options)) {
       const files = listSourceFiles();
-      graphCache.set(options, buildDependencyGraph(files, sourcesMap(files), options));
+      graphCache.set(
+        options,
+        buildDependencyGraph(files, sourcesMap(files), options, [], { includeTypes: true }),
+      );
     }
     return graphCache.get(options);
   };
