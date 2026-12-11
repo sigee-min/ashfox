@@ -28,17 +28,23 @@ float ashfoxHeightFogOpticalDepth(
   if (d <= 0.0 || rho <= 0.0) {
     return 0.0;
   }
-  float k = max(heightFalloff, 0.0001);
-  float h0 = max(camY - refY, 0.0);
-  float dh = worldY - camY;
-  float x = clamp(k * dh, -12.0, 12.0);
-  float hTerm = abs(x) > 0.001 ? (1.0 - exp(-x)) / x : 1.0 - 0.5 * x + x * x * 0.1666667;
-  return rho * d * exp(-clamp(k * h0, 0.0, 12.0)) * hTerm;
+  // Density is capped at rho below refY. Sort endpoints so the integral
+  // is orientation independent, then integrate the two actual segment lengths.
+  float lo = min(camY, worldY) - refY;
+  float hi = max(camY, worldY) - refY;
+  if (hi <= 0.0) {
+    return rho * d;
+  }
+  float k = max(heightFalloff, 0.0);
+  float below = lo < 0.0 ? -lo / (hi - lo) : 0.0;
+  float h0 = max(lo, 0.0);
+  float x = k * (hi - h0);
+  float hTerm = x > 0.001 ? (1.0 - exp(-x)) / x : 1.0 - 0.5 * x + x * x * 0.1666667;
+  return rho * d * (below + (1.0 - below) * exp(-k * h0) * hTerm);
 }
 
 // Exponential height fog + optional valley mist combined with sky Rayleigh/Mie in-scatter.
 vec4 ashfoxEvalAerialFog(
-  vec3 viewDir,
   float dist,
   float camY,
   float worldY,
@@ -47,34 +53,17 @@ vec4 ashfoxEvalAerialFog(
   float heightFalloff,
   float mistAltitude,
   float mistDensity,
-  vec3 zenith,
-  vec3 horizon,
-  vec3 fogColor,
-  vec3 sunDir,
-  vec3 sunColor,
-  float mieHalo,
+  vec3 skyScatter,
   float skyAccess,
   float cameraSubterranean
 ) {
   float od = ashfoxHeightFogOpticalDepth(dist, camY, worldY, refY, density, heightFalloff);
-  if (mistDensity > 0.0) {
-    float mistFalloff = max(heightFalloff * 3.0, 0.04);
-    float mistCam = max(camY - mistAltitude, 0.0);
-    float mistDh = max(worldY - mistAltitude, 0.0) - mistCam;
-    float mx = clamp(mistFalloff * mistDh, -12.0, 12.0);
-    float mTerm = abs(mx) > 0.001 ? (1.0 - exp(-mx)) / mx : 1.0 - 0.5 * mx + mx * mx * 0.1666667;
-    od += mistDensity * max(dist, 0.0) * exp(-clamp(mistFalloff * mistCam, 0.0, 12.0)) * mTerm;
-  }
+  od += ashfoxHeightFogOpticalDepth(
+    dist, camY, worldY, mistAltitude, mistDensity, max(heightFalloff * 3.0, 0.04)
+  );
   float fogAlpha = saturate(1.0 - exp(-od));
-  float rayUp = saturate(viewDir.y);
-  float skyLum = saturate(dot(horizon, vec3(0.2126, 0.7152, 0.0722)) * 2.2);
-  vec3 skyGrad = mix(horizon, zenith, 1.0 - exp(-rayUp * 5.0));
-  vec3 inscatter = mix(skyGrad, fogColor, 0.45);
-  float sunDot = max(dot(viewDir, sunDir), 0.0);
-  float miePhase = ashfoxAerialMiePhase(sunDot);
-  inscatter += sunColor * miePhase * (0.14 + clamp(mieHalo, 0.0, 1.5) * 0.42) * skyLum;
   float subMix = ashfoxAerialSubMix(skyAccess, cameraSubterranean);
-  inscatter = ashfoxAerialSubShadow(inscatter, subMix);
+  vec3 inscatter = ashfoxAerialSubShadow(skyScatter, subMix);
   return vec4(inscatter, min(fogAlpha, 0.96));
 }
 

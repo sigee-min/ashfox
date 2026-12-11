@@ -51,10 +51,11 @@ const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
  */
 const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl': ['noise', 'sky'],
+  'library/sdk/three/adapters/v185/shaders/worldSky.vert.glsl': ['noise', 'sky'],
   'library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader': ['noise', 'sky'],
   'library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader': ['noise', 'sky'],
   'library/sdk/three/adapters/v185/shaders/worldPom.glsl': ['terrainPom'],
-  'library/sdk/three/adapters/v185/shaders/worldAerial.glsl': ['aerial'],
+  'library/sdk/three/adapters/v185/shaders/worldAerial.glsl': ['noise', 'sky', 'aerial'],
   'library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader': ['terrainPom', 'aerial'],
   'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader': ['terrainPom', 'aerial'],
   'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl': ['noise', 'waterOptics'],

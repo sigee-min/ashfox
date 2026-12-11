@@ -66,12 +66,12 @@ export interface AshfoxAtmoOptions {
 interface AshfoxAerialUniforms {
   readonly uAerialZenith: { value: THREE.Color };
   readonly uAerialHorizon: { value: THREE.Color };
-  readonly uAerialFog: { value: THREE.Color };
   readonly uAerialSunDir: { value: THREE.Vector3 };
   readonly uAerialSunColor: { value: THREE.Color };
   readonly uAerialFogDensity: { value: number };
   readonly uAerialHeightFalloff: { value: number };
   readonly uAerialMieHalo: { value: number };
+  readonly uAerialAlpenglow: { value: number };
   readonly uAerialRefY: { value: number };
   readonly uAerialMistAltitude: { value: number };
   readonly uAerialMistDensity: { value: number };
@@ -127,12 +127,12 @@ function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
   return {
     uAerialZenith: { value: new THREE.Color(t.fallbackSkyColor) },
     uAerialHorizon: { value: new THREE.Color(t.fallbackHorizonColor) },
-    uAerialFog: { value: new THREE.Color(t.fallbackFogColor) },
     uAerialSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
     uAerialSunColor: { value: new THREE.Color(1, 0.96, 0.88) },
     uAerialFogDensity: { value: t.fallbackFogDensity },
     uAerialHeightFalloff: { value: DEFAULT_FOG_HEIGHT_FALLOFF },
     uAerialMieHalo: { value: DEFAULT_MIE_HALO },
+    uAerialAlpenglow: { value: DEFAULT_ALPENGLOW },
     uAerialRefY: { value: 0 },
     uAerialMistAltitude: { value: 0 },
     uAerialMistDensity: { value: 0 },
@@ -152,7 +152,10 @@ function injectAerialShader(
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\n${aerial.fragPars}`)
     .replace('#include <aomap_fragment>', aerial.lightsBody)
-    .replace('#include <fog_fragment>', aerial.fragBody);
+    // Physical sky radiance is linear HDR. Composite before the common tone map
+    // and output encoding, rather than treating it as already encoded fog color.
+    .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${aerial.fragBody}`)
+    .replace('#include <fog_fragment>', '');
 }
 
 interface AerialMaterialState extends AshfoxAerialMaterialState {
@@ -393,7 +396,9 @@ export function createAshfoxWorldAtmosphere(
   const cloudLayers = qualitySpec.cloudLayers;
   const skyFrag = `${threeAdapter().shaders.skyHeader(tuning)}${threeAdapter().shaders.worldSkyFrag}`;
   const skyMat = createSkyMaterial(tuning, skyFrag, cloudLayers);
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(tuning.skyRadius, 48, 24), skyMat);
+  // Sky radiance and procedural cloud layers are evaluated on this dense angular
+  // mesh, not per pixel; only the sharp solar disc remains fragment-evaluated.
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(tuning.skyRadius, 256, 128), skyMat);
   sky.name = 'ashfoxWorldSky';
   sky.frustumCulled = false;
   sky.renderOrder = 900;
@@ -424,7 +429,6 @@ export function createAshfoxWorldAtmosphere(
   let fog: THREE.FogExp2 | null = null;
   let envRT: THREE.WebGLRenderTarget | null = null;
   let lastBakedKey: string | null = null;
-  let currentStageKey = '';
   let stateSaved = false;
   let savedEnv: THREE.Texture | null = null;
   let savedEnvIntensity = 1;
@@ -447,15 +451,32 @@ export function createAshfoxWorldAtmosphere(
 
   const bakeEnvironment = (force = false): void => {
     if (!renderer) return;
-    if (!force && lastBakedKey === currentStageKey && envRT) return;
+    // Capture the effective shader inputs, not the stage label or weather fog.
+    // Cloud animation is frozen at a deterministic time in every environment bake.
+    const key = JSON.stringify(
+      Object.entries(skyMat.uniforms)
+        .filter(([name]) => name !== 'uTime')
+        .map(([name, { value }]) => [
+          name,
+          value instanceof THREE.Color || value instanceof THREE.Vector3 ? value.toArray() : value,
+        ]),
+    );
+    if (!force && lastBakedKey === key && envRT) return;
     envRT?.dispose();
     envRT = null;
     const envScene = new THREE.Scene();
-    const envSky = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 16), skyMat);
+    const envSky = new THREE.Mesh(sky.geometry, skyMat);
+    envSky.scale.setScalar(10 / tuning.skyRadius);
     envScene.add(envSky);
-    envRT = getCachedAtmoPmrem(renderer).fromScene(envScene, 0, 0.1, 100);
-    envSky.geometry.dispose();
-    lastBakedKey = currentStageKey;
+    const time = skyMat.uniforms.uTime!;
+    const savedTime = time.value;
+    try {
+      time.value = 0;
+      envRT = getCachedAtmoPmrem(renderer).fromScene(envScene, 0, 0.1, 100);
+      lastBakedKey = key;
+    } finally {
+      time.value = savedTime;
+    }
   };
 
   const prepareMeshes = (root: THREE.Object3D): void => {
@@ -565,7 +586,9 @@ export function createAshfoxWorldAtmosphere(
     hemi.groundColor
       .set(tuning.hemiGroundCoolHex)
       .lerp(
-        fillColor.copy(aerial.uAerialFog.value).multiplyScalar(SKY_GROUND_SCALE),
+        fillColor
+          .copy(skyMat.uniforms.uHaze!.value as THREE.Color)
+          .multiplyScalar(SKY_GROUND_SCALE),
         tuning.hemiGroundFogMix,
       )
       .lerp(
@@ -616,14 +639,13 @@ export function createAshfoxWorldAtmosphere(
     (u.uAlpenglow as { value: number }).value = resolved.alpenglow;
     aerial.uAerialZenith.value.copy(u.uZenith!.value as THREE.Color);
     aerial.uAerialHorizon.value.copy(u.uHorizon!.value as THREE.Color);
-    aerial.uAerialFog.value.copy(u.uHaze!.value as THREE.Color);
     aerial.uAerialSunDir.value.copy(sunDir);
     applyStageFill(resolved, sun);
     (u.uSunDir!.value as THREE.Vector3).copy(sunDir);
     (u.uSunColor!.value as THREE.Color)
       .copy(sunColor)
       .multiplyScalar(SKY_NIGHT_SUN_SCALE + (1 - SKY_NIGHT_SUN_SCALE) * sun.daylight);
-    aerial.uAerialSunColor.value.copy(sunColor);
+    aerial.uAerialSunColor.value.copy(u.uSunColor!.value as THREE.Color);
     const metaProfile = meta?.worldState?.atmosphereProfile;
     const aerialProf = resolveAerialPerspectiveProfile(tuning, resolved.stage, metaProfile);
     const density =
@@ -632,10 +654,10 @@ export function createAshfoxWorldAtmosphere(
     aerial.uAerialFogDensity.value = density;
     aerial.uAerialHeightFalloff.value = resolved.fogHeightFalloff;
     aerial.uAerialMieHalo.value = resolved.mieHalo;
+    aerial.uAerialAlpenglow.value = resolved.alpenglow;
     aerial.uAerialRefY.value = typeof meta?.seaLevel === 'number' ? meta.seaLevel : 0;
     aerial.uAerialMistAltitude.value = resolved.valleyMistAltitude;
     aerial.uAerialMistDensity.value = resolved.valleyMistDensity;
-    currentStageKey = `${resolved.stage}|${resolved.sunElevationDeg}|${resolved.sunAzimuthDeg}|${density}|${resolved.cloudCoverage}|${resolved.mieHalo}|${resolved.alpenglow}`;
     const sceneUd = scene.userData as {
       __ashfoxStage?: string;
       __ashfoxAtmosphereProfile?: 'modern_urban';

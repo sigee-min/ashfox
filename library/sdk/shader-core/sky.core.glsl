@@ -44,6 +44,13 @@ vec3 ashfoxEvalPhysicalSky(
   float alpenglow
 ) {
   float mu = clamp(dir.y, 0.001, 1.0);
+  vec3 nightBase = mix(vec3(0.052, 0.068, 0.110), vec3(0.024, 0.036, 0.068), 1.0 - exp(-mu * 3.5));
+  vec3 nightGrad = mix(horizonTint, zenithTint, 1.0 - exp(-mu * 4.0));
+  vec3 nightFloor = nightBase + nightGrad * 0.18;
+  float sunLift = smoothstep(-0.18, 0.06, sunDir.y);
+  if (sunLift <= 0.0) {
+    return max(nightFloor, ashfoxVec3(0.0));
+  }
   float r0 = 6360.2;
   float tMax = ashfoxAtmoRayDist(r0, mu, 6420.0);
   float cosTheta = clamp(dot(dir, sunDir), -1.0, 1.0);
@@ -86,14 +93,10 @@ vec3 ashfoxEvalPhysicalSky(
     sumM += trans * dM;
   }
 
-  float sunLift = smoothstep(-0.18, 0.06, sunDir.y);
   vec3 scatter = (sumR * betaR * phaseR + sumM * (betaMScat * phaseM)) * 18.0 * sunColor * sunLift;
   float lowHorizon = exp(-mu * 5.5) * smoothstep(-0.08, 0.04, sunDir.y) * clamp(alpenglow, 0.0, 1.5);
   scatter += sunColor * vec3(0.24, 0.11, 0.03) * lowHorizon * (0.4 + 0.6 * max(cosTheta, 0.0));
 
-  vec3 nightBase = mix(vec3(0.052, 0.068, 0.110), vec3(0.024, 0.036, 0.068), 1.0 - exp(-mu * 3.5));
-  vec3 nightGrad = mix(horizonTint, zenithTint, 1.0 - exp(-mu * 4.0));
-  vec3 nightFloor = nightBase + nightGrad * 0.18;
   return max(scatter + nightFloor, ashfoxVec3(0.0));
 }
 
@@ -142,7 +145,7 @@ vec4 ashfoxEvalCloudLayers(
     float thr2 = 0.72 - coverage * 0.30;
     float a2 = smoothstep(thr2, thr2 + 0.18, n2) * 0.38;
     vec3 c2 = mix(cloudTop * 1.02, skyHorizon * 1.05, 0.25);
-    accCol = c2;
+    accCol = c2 * a2;
     accAlpha = a2;
   }
 
@@ -167,8 +170,9 @@ vec4 ashfoxEvalCloudLayers(
   accCol = mix(accCol, c0, a0);
   accAlpha = a0 + accAlpha * (1.0 - a0);
 
-  float fade = smoothstep(0.015, 0.12, dir.y);
-  return vec4(accCol, saturate(accAlpha * fade * 0.95));
+  float fade = smoothstep(0.015, 0.12, dir.y) * 0.95;
+  // Premultiplied RGBA: also safe to interpolate across sky mesh vertices.
+  return vec4(accCol * fade, accAlpha * fade);
 }
 
 // Physical solar disc blended smoothly above the horizon.

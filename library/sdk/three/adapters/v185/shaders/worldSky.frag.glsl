@@ -1,16 +1,10 @@
-uniform vec3 uZenith;
-uniform vec3 uHorizon;
 uniform vec3 uHaze;
 uniform vec3 uGround;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
-uniform float uTime;
-uniform float uCloudCover;
-uniform float uCloudAltitude;
-uniform int uCloudLayers;
-uniform float uMieHalo;
-uniform float uAlpenglow;
 varying vec3 vDir;
+varying vec3 vSkyScatter;
+varying vec4 vCloud;
 
 // @ashfox:generated-start noise
 // Generated from library/sdk/shader-core/noise.core.glsl (glsl); do not edit.
@@ -92,6 +86,13 @@ vec3 ashfoxEvalPhysicalSky(
   float alpenglow
 ) {
   float mu = clamp(dir.y, 0.001, 1.0);
+  vec3 nightBase = mix(vec3(0.052, 0.068, 0.110), vec3(0.024, 0.036, 0.068), 1.0 - exp(-mu * 3.5));
+  vec3 nightGrad = mix(horizonTint, zenithTint, 1.0 - exp(-mu * 4.0));
+  vec3 nightFloor = nightBase + nightGrad * 0.18;
+  float sunLift = smoothstep(-0.18, 0.06, sunDir.y);
+  if (sunLift <= 0.0) {
+    return max(nightFloor, vec3(0.0));
+  }
   float r0 = 6360.2;
   float tMax = ashfoxAtmoRayDist(r0, mu, 6420.0);
   float cosTheta = clamp(dot(dir, sunDir), -1.0, 1.0);
@@ -134,14 +135,10 @@ vec3 ashfoxEvalPhysicalSky(
     sumM += trans * dM;
   }
 
-  float sunLift = smoothstep(-0.18, 0.06, sunDir.y);
   vec3 scatter = (sumR * betaR * phaseR + sumM * (betaMScat * phaseM)) * 18.0 * sunColor * sunLift;
   float lowHorizon = exp(-mu * 5.5) * smoothstep(-0.08, 0.04, sunDir.y) * clamp(alpenglow, 0.0, 1.5);
   scatter += sunColor * vec3(0.24, 0.11, 0.03) * lowHorizon * (0.4 + 0.6 * max(cosTheta, 0.0));
 
-  vec3 nightBase = mix(vec3(0.052, 0.068, 0.110), vec3(0.024, 0.036, 0.068), 1.0 - exp(-mu * 3.5));
-  vec3 nightGrad = mix(horizonTint, zenithTint, 1.0 - exp(-mu * 4.0));
-  vec3 nightFloor = nightBase + nightGrad * 0.18;
   return max(scatter + nightFloor, vec3(0.0));
 }
 
@@ -190,7 +187,7 @@ vec4 ashfoxEvalCloudLayers(
     float thr2 = 0.72 - coverage * 0.30;
     float a2 = smoothstep(thr2, thr2 + 0.18, n2) * 0.38;
     vec3 c2 = mix(cloudTop * 1.02, skyHorizon * 1.05, 0.25);
-    accCol = c2;
+    accCol = c2 * a2;
     accAlpha = a2;
   }
 
@@ -215,8 +212,9 @@ vec4 ashfoxEvalCloudLayers(
   accCol = mix(accCol, c0, a0);
   accAlpha = a0 + accAlpha * (1.0 - a0);
 
-  float fade = smoothstep(0.015, 0.12, dir.y);
-  return vec4(accCol, clamp(accAlpha * fade * 0.95, 0.0, 1.0));
+  float fade = smoothstep(0.015, 0.12, dir.y) * 0.95;
+  // Premultiplied RGBA: also safe to interpolate across sky mesh vertices.
+  return vec4(accCol * fade, accAlpha * fade);
 }
 
 // Physical solar disc blended smoothly above the horizon.
@@ -231,31 +229,8 @@ void main() {
   vec3 dir = normalize(vDir);
   float h = dir.y;
 
-  vec3 col = ashfoxEvalPhysicalSky(
-    dir,
-    uSunDir,
-    uSunColor,
-    uZenith,
-    uHorizon,
-    uMieHalo,
-    uAlpenglow
-  );
-  col = mix(col, mix(uHaze, uGround, 0.45), smoothstep(0.0, -0.18, h));
-
-  if (h > 0.01 && uCloudCover > 0.001 && uCloudLayers > 0) {
-    vec4 cloud = ashfoxEvalCloudLayers(
-      uCloudLayers,
-      dir,
-      uSunDir,
-      uSunColor,
-      uHorizon,
-      uZenith,
-      uCloudCover,
-      uCloudAltitude,
-      uTime
-    );
-    col = mix(col, cloud.rgb, cloud.a);
-  }
+  vec3 col = mix(vSkyScatter, mix(uHaze, uGround, 0.45), 1.0 - smoothstep(-0.18, 0.0, h));
+  col = col * (1.0 - vCloud.a) + vCloud.rgb;
 
   col += ashfoxEvalSunDisc(dir, uSunDir, uSunColor);
   gl_FragColor = vec4(col, 1.0);

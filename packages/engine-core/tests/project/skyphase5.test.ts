@@ -169,6 +169,7 @@ const evalCloudLayers = (
   cov: number,
   alt: number,
   time: number,
+  noise = cloudFbm3,
 ): Vec4 => {
   if (dir[1] <= 0.01 || cov <= 0.001 || layers <= 0) return [0, 0, 0, 0];
   const altScale = clamp(alt, 60, 1200) / 220;
@@ -188,16 +189,16 @@ const evalCloudLayers = (
   let accCol: Vec3 = [0, 0, 0];
   let accA = 0;
   if (layers >= 3) {
-    const n2 = cloudFbm3(
+    const n2 = noise(
       (dir[0] / (dir[1] + 0.1)) * (1.45 / (altScale * 2.8)) + time * 0.024 - 5.3,
       (dir[2] / (dir[1] + 0.1)) * (0.55 / (altScale * 2.8)) + time * 0.007 + 4.1,
     );
     accA = smoothstep(0.72 - cov * 0.3, 0.9 - cov * 0.3, n2) * 0.38;
-    accCol = mix3(mul3(cloudTop, 1.02), mul3(skyH, 1.05), 0.25);
+    accCol = mul3(mix3(mul3(cloudTop, 1.02), mul3(skyH, 1.05), 0.25), accA);
   }
   if (layers >= 2) {
     const s1 = 0.72 / (altScale * 1.65);
-    const n1 = cloudFbm3(
+    const n1 = noise(
       (dir[0] / (dir[1] + 0.13)) * s1 + time * 0.015 + 3.7,
       (dir[2] / (dir[1] + 0.13)) * s1 + time * 0.0055 - 2.1,
     );
@@ -212,8 +213,8 @@ const evalCloudLayers = (
   const s0 = 0.42 / altScale;
   const u0x = (dir[0] / (dir[1] + 0.16)) * s0 + time * 0.009;
   const u0z = (dir[2] / (dir[1] + 0.16)) * s0 + time * 0.0035;
-  const n0 = cloudFbm3(u0x, u0z);
-  const n0S = cloudFbm3(u0x + sunDir[0] * 0.06, u0z + sunDir[2] * 0.06);
+  const n0 = noise(u0x, u0z);
+  const n0S = noise(u0x + sunDir[0] * 0.06, u0z + sunDir[2] * 0.06);
   const a0 = smoothstep(0.66 - cov * 0.42, 0.8 - cov * 0.42, n0);
   const shadeW = clamp(
     smoothstep(-0.12, 0.14, n0S - n0) * 0.62 + smoothstep(0.38, 0.78, n0) * 0.38,
@@ -222,7 +223,8 @@ const evalCloudLayers = (
   );
   accCol = mix3(accCol, mix3(cloudTop, cloudShade, shadeW), a0);
   accA = a0 + accA * (1 - a0);
-  return [accCol[0], accCol[1], accCol[2], sat(accA * smoothstep(0.015, 0.12, dir[1]) * 0.95)];
+  const fade = smoothstep(0.015, 0.12, dir[1]) * 0.95;
+  return [...mul3(accCol, fade), accA * fade];
 };
 
 // CPU reference port of aerial.core.glsl.
@@ -235,10 +237,15 @@ const heightFogOd = (
   falloff: number,
 ): number => {
   if (dist <= 0 || rho <= 0) return 0;
-  const k = Math.max(falloff, 0.0001);
-  const x = clamp(k * (worldY - camY), -12, 12);
-  const hTerm = Math.abs(x) > 0.001 ? (1 - Math.exp(-x)) / x : 1 - 0.5 * x + x * x * 0.1666667;
-  return rho * dist * Math.exp(-clamp(k * Math.max(camY - refY, 0), 0, 12)) * hTerm;
+  const lo = Math.min(camY, worldY) - refY;
+  const hi = Math.max(camY, worldY) - refY;
+  if (hi <= 0) return rho * dist;
+  const k = Math.max(falloff, 0);
+  const below = lo < 0 ? -lo / (hi - lo) : 0;
+  const h0 = Math.max(lo, 0);
+  const x = k * (hi - h0);
+  const hTerm = x > 0.001 ? -Math.expm1(-x) / x : 1 - 0.5 * x + (x * x) / 6;
+  return rho * dist * (below + (1 - below) * Math.exp(-k * h0) * hTerm);
 };
 
 const evalAerialFog = (
@@ -253,34 +260,17 @@ const evalAerialFog = (
   mistDens: number,
   zenith: Vec3,
   horizon: Vec3,
-  fogCol: Vec3,
   sunDir: Vec3,
   sunCol: Vec3,
   mieHalo: number,
+  alpenglow: number,
   skyAccess: number,
   camSub: number,
 ): Vec4 => {
-  let od = heightFogOd(dist, camY, worldY, refY, density, falloff);
-  if (mistDens > 0) {
-    const mk = Math.max(falloff * 3, 0.04);
-    const mc = Math.max(camY - mistAlt, 0);
-    const mx = clamp(mk * (Math.max(worldY - mistAlt, 0) - mc), -12, 12);
-    const mt = Math.abs(mx) > 0.001 ? (1 - Math.exp(-mx)) / mx : 1 - 0.5 * mx + mx * mx * 0.1666667;
-    od += mistDens * Math.max(dist, 0) * Math.exp(-clamp(mk * mc, 0, 12)) * mt;
-  }
-  const base = mix3(mix3(horizon, zenith, 1 - Math.exp(-sat(viewDir[1]) * 5)), fogCol, 0.45);
-  const sd = Math.max(dot3(viewDir, sunDir), 0);
-  const m4 = sd * sd * sd * sd;
-  const m8 = m4 * m4;
-  const mieGain =
-    (m4 * 0.42 + m8 * m8 * m8 * 0.38) *
-    (0.14 + clamp(mieHalo, 0, 1.5) * 0.42) *
-    sat(lum(horizon) * 2.2);
-  const lit: Vec3 = [
-    base[0] + sunCol[0] * mieGain,
-    base[1] + sunCol[1] * mieGain,
-    base[2] + sunCol[2] * mieGain,
-  ];
+  const od =
+    heightFogOd(dist, camY, worldY, refY, density, falloff) +
+    heightFogOd(dist, camY, worldY, mistAlt, mistDens, Math.max(falloff * 3, 0.04));
+  const lit = evalPhysicalSky(viewDir, sunDir, sunCol, zenith, horizon, mieHalo, alpenglow);
   const rgb = mix3(lit, [0.0024, 0.0034, 0.0056], sat(Math.max(1 - skyAccess, camSub * 0.85)));
   return [rgb[0], rgb[1], rgb[2], Math.min(sat(1 - Math.exp(-od)), 0.96)];
 };
@@ -321,6 +311,10 @@ const hemisphereMeanLum = (sunDir: Vec3, sunCol: Vec3, zTint: Vec3, hTint: Vec3)
   assert.match(skySrc, /for \(int j = 0; j < 3; j\+\+\)/);
   assert.match(aerialSrc, /ashfoxHeightFogOpticalDepth\(/);
   assert.match(aerialSrc, /ashfoxEvalAerialFog\(/);
+  assert.match(aerialSrc, /ashfoxAerialSubShadow\(skyScatter, subMix\)/);
+  assert.match(aerialSrc, /od \+= ashfoxHeightFogOpticalDepth\(/);
+  assert.match(skySrc, /accCol = c2 \* a2;/);
+  assert.match(skySrc, /vec4\(accCol \* fade, accAlpha \* fade\)/);
 }
 
 // 2. Physical sky invariants (Phase 5 ACs).
@@ -406,10 +400,51 @@ const hemisphereMeanLum = (sunDir: Vec3, sunCol: Vec3, zTint: Vec3, hTint: Vec3)
     'more cloud layers increase coverage',
   );
 
+  // Isolate layer samples: partial cumulus must not attenuate its RGB twice;
+  // transparent cirrus must not change lower layers.
+  const cloudAt = (layers: number, cov: number, samples: number[]): Vec4 =>
+    evalCloudLayers(layers, [0, 0.5, 0.86], sun, sunCol, hCol, zCol, cov, 220, 12, () =>
+      samples.shift()!,
+    );
+  const partial = cloudAt(1, 0.4, [0.56, 0.56]);
+  const opaque = cloudAt(1, 0.9, [0.56, 0.56]);
+  assert.ok(partial[3] > 0 && partial[3] < opaque[3]);
+  assert.ok(
+    partial.slice(0, 3).every((c, i) => Math.abs(c / partial[3] - opaque[i]! / opaque[3]) < 1e-12),
+  );
+  const lower = cloudAt(2, 0.65, [0.62, 0.56, 0.56]);
+  const transparentCirrus = cloudAt(3, 0.65, [0, 0.62, 0.56, 0.56]);
+  assert.deepEqual(transparentCirrus, lower);
+
   assert.equal(heightFogOd(0, 10, 10, 0, 0.002, 0.015), 0);
   assert.equal(heightFogOd(100, 10, 10, 0, 0, 0.015), 0);
   assert.ok(Math.abs(heightFogOd(100, 10, 10, 0, 0.002, 0.015) - 0.2 * Math.exp(-0.15)) < 1e-6);
   assert.ok(heightFogOd(120, 2, 2, 0, 0.002, 0.02) > heightFogOd(120, 80, 80, 0, 0.002, 0.02) * 3);
+  // Compare against numerical integration of the capped density, in both
+  // directions and at both the reference and the valley mist altitude.
+  for (const [ref, k] of [
+    [0, 0.01],
+    [12, 0.045],
+  ] as const) {
+    for (const [lo, hi] of [
+      [-100, 0],
+      [-20, 40],
+      [30, 180],
+      [-100, -20],
+    ] as const) {
+      const d = 200;
+      const rho = 0.002;
+      const expected = Array.from(
+        { length: 10000 },
+        (_, i) =>
+          ((rho * d) / 10000) *
+          Math.exp(-k * Math.max(lo + ((hi - lo) * (i + 0.5)) / 10000 - ref, 0)),
+      ).reduce((a, b) => a + b, 0);
+      const forward = heightFogOd(d, lo, hi, ref, rho, k);
+      assert.equal(forward, heightFogOd(d, hi, lo, ref, rho, k));
+      assert.ok(Math.abs(forward - expected) < 1e-7);
+    }
+  }
   const fogAt = (
     dist: number,
     y: number,
@@ -417,12 +452,13 @@ const hemisphereMeanLum = (sunDir: Vec3, sunCol: Vec3, zTint: Vec3, hTint: Vec3)
     mistDens = 0,
     skyAccess = 1,
     camSub = 0,
+    endY = y,
   ): Vec4 =>
     evalAerialFog(
       [0, 0.05, 1],
       dist,
       y,
-      y,
+      endY,
       0,
       0.002,
       0.015,
@@ -430,10 +466,10 @@ const hemisphereMeanLum = (sunDir: Vec3, sunCol: Vec3, zTint: Vec3, hTint: Vec3)
       mistDens,
       zCol,
       hCol,
-      hCol,
       sun,
       sunCol,
       0.25,
+      0.35,
       skyAccess,
       camSub,
     );
@@ -442,6 +478,15 @@ const hemisphereMeanLum = (sunDir: Vec3, sunCol: Vec3, zTint: Vec3, hTint: Vec3)
   const mist = fogAt(120, 2, 12, 0.012);
   const dry = fogAt(120, 2, 12, 0);
   const cave = fogAt(120, 2, 0, 0, 0, 1);
+  const crossing = fogAt(200, -20, 12, 0.002, 1, 0, 40);
+  assert.equal(crossing[3], fogAt(200, 40, 12, 0.002, 1, 0, -20)[3]);
+  const combinedOd =
+    heightFogOd(200, -20, 40, 0, 0.002, 0.015) + heightFogOd(200, -20, 40, 12, 0.002, 0.045);
+  assert.ok(Math.abs(crossing[3] - (1 - Math.exp(-combinedOd))) < 1e-9);
   assert.ok(far[3] > near[3] && mist[3] > dry[3]);
+  assert.deepEqual(
+    dry.slice(0, 3),
+    evalPhysicalSky([0, 0.05, 1], sun, sunCol, zCol, hCol, 0.25, 0.35),
+  );
   assert.ok(lum([cave[0], cave[1], cave[2]]) < lum([dry[0], dry[1], dry[2]]) * 0.2);
 }

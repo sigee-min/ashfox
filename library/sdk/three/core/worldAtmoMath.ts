@@ -133,7 +133,7 @@ export function resolveWorldAtmoStage(
     cloudAltitude: atmosphere?.clouds.altitude ?? DEFAULT_CLOUD_ALTITUDE,
     alpenglow: atmosphere?.alpenglow ?? DEFAULT_ALPENGLOW,
     mieHalo: atmosphere?.mieHalo ?? DEFAULT_MIE_HALO,
-    fogHeightFalloff: DEFAULT_FOG_HEIGHT_FALLOFF,
+    fogHeightFalloff: atmosphere?.fogHeightFalloff ?? DEFAULT_FOG_HEIGHT_FALLOFF,
     valleyMistAltitude: atmosphere?.valleyMist?.altitude ?? 0,
     valleyMistDensity:
       Math.max(0, atmosphere?.valleyMist?.density ?? 0) * VALLEY_MIST_EXTINCTION_SCALE,

@@ -16,10 +16,7 @@ import {
   patchThreeTerrainArrayShaderSource,
 } from '../../src/exports/worldSdk';
 import {
-  ASHFOX_CLOUD_LUT_SIZE,
   buildChunkLodGroup,
-  createAshfoxCloudLutTexture,
-  generateAshfoxCloudLutBytes,
   updateChunkLodByBounds,
 } from '../../../../library/sdk/three/adapters/v185';
 
@@ -31,7 +28,8 @@ const ASSET_IDS = ['world.demo'];
 // 1. Vertex-hoisted Aerial Perspective (`vAshfoxAerial`) across all 3 engines
 {
   assert.match(WORLD_AERIAL_VERT_BODY, /vAshfoxAerial\s*=/);
-  assert.match(WORLD_AERIAL_VERT_PARS, /m8\s*\*\s*m8\s*\*\s*m8/);
+  assert.match(WORLD_AERIAL_VERT_PARS, /vec3 ashfoxEvalPhysicalSky\(/);
+  assert.match(WORLD_AERIAL_VERT_BODY, /skyScatter = ashfoxEvalPhysicalSky\(/);
   assert.match(WORLD_AERIAL_VERT_BODY, /ashfoxEvalAerialFog\(/);
   assert.equal(/\b(?:length|exp|pow)\s*\(/.test(WORLD_AERIAL_FRAG_BODY), false);
   assert.match(
@@ -147,21 +145,18 @@ const ASSET_IDS = ['world.demo'];
   assert.equal(flora.visible, false, 'ground flora culled beyond 132m');
 }
 
-// 4. Deterministic 256x256 RGBA8 tileable Cloud LUT + 2-tap sky sampling + far-plane z=1.0 LEQUAL
+// 4. Procedural sky layers replace the Three.js LUT; retain far-plane z=1.0 LEQUAL.
 {
-  assert.equal(ASHFOX_CLOUD_LUT_SIZE, 256);
-  const a = generateAshfoxCloudLutBytes();
-  const b = generateAshfoxCloudLutBytes();
-  assert.equal(a.length, 256 * 256 * 4);
-  assert.deepEqual(a, b, 'Cloud LUT bytes must be deterministic');
-  const tex = createAshfoxCloudLutTexture();
-  assert.equal(tex.image.width, 256);
-  assert.equal(tex.image.height, 256);
-  assert.equal(tex.wrapS, THREE.RepeatWrapping);
-  assert.equal(tex.wrapT, THREE.RepeatWrapping);
-  assert.equal(tex.colorSpace, THREE.NoColorSpace);
-  tex.dispose();
-
+  assert.ok(!fs.existsSync(path.join(REPO_ROOT, 'library/sdk/three/core/worldCloudLut.ts')));
+  assert.doesNotMatch(WORLD_SKY_FRAGMENT_GLSL, /sampler2D|texture(?:2D)?\(/);
+  assert.doesNotMatch(WORLD_SKY_VERTEX_GLSL, /sampler2D|texture(?:2D)?\(/);
+  assert.match(WORLD_SKY_VERTEX_GLSL, /vSkyScatter = ashfoxEvalPhysicalSky\(/);
+  assert.match(WORLD_SKY_VERTEX_GLSL, /vCloud = ashfoxEvalCloudLayers\(/);
+  assert.match(WORLD_SKY_FRAGMENT_GLSL, /col = col \* \(1.0 - vCloud.a\) \+ vCloud.rgb/);
+  assert.doesNotMatch(
+    generateAllRuntimeSdks(ASSET_IDS).three[0]!.content,
+    /CloudLut|CLOUD_LUT|uCloudLut/,
+  );
   assert.match(WORLD_SKY_VERTEX_GLSL, /gl_Position\s*=\s*pos\.xyww;/);
   const threeAtmo = readRepo('library/sdk/three/core/worldAtmo.ts');
   assert.match(threeAtmo, /uCloudLayers:\s*\{\s*value:\s*cloudLayers\s*\}/);
@@ -271,7 +266,7 @@ const ASSET_IDS = ['world.demo'];
   const blocks = (src: string): string[] =>
     [...src.matchAll(/\/\/ @ashfox:generated-start (\w+)/g)].map((m) => m[1]!);
   const skies = [
-    ['three', 'library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl', 'uHorizon'],
+    ['three', 'library/sdk/three/adapters/v185/shaders/worldSky.vert.glsl', 'uHorizon'],
     ['godot', 'library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader', 'horizon_color'],
     ['unity', 'library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader', '_HorizonColor.rgb'],
   ] as const;
@@ -293,7 +288,11 @@ const ASSET_IDS = ['world.demo'];
   }
   const terrains = [
     ['three', 'library/sdk/three/adapters/v185/shaders/worldPom.glsl', ['terrainPom']],
-    ['three-aerial', 'library/sdk/three/adapters/v185/shaders/worldAerial.glsl', ['aerial']],
+    [
+      'three-aerial',
+      'library/sdk/three/adapters/v185/shaders/worldAerial.glsl',
+      ['noise', 'sky', 'aerial'],
+    ],
     [
       'godot',
       'library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
@@ -319,4 +318,6 @@ const ASSET_IDS = ['world.demo'];
   }
 }
 
-console.log('sdkshader5x: frequency-domain shader law, cloud LUT, and Unity CBuffer verified');
+console.log(
+  'sdkshader5x: frequency-domain shader law, procedural clouds, and Unity CBuffer verified',
+);

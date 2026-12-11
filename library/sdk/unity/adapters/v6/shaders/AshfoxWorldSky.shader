@@ -144,6 +144,13 @@ Shader "Ashfox/WorldSky"
               float alpenglow
             ) {
               float mu = clamp(dir.y, 0.001, 1.0);
+              float3 nightBase = lerp(float3(0.052, 0.068, 0.110), float3(0.024, 0.036, 0.068), 1.0 - exp(-mu * 3.5));
+              float3 nightGrad = lerp(horizonTint, zenithTint, 1.0 - exp(-mu * 4.0));
+              float3 nightFloor = nightBase + nightGrad * 0.18;
+              float sunLift = smoothstep(-0.18, 0.06, sunDir.y);
+              if (sunLift <= 0.0) {
+                return max(nightFloor, ((float3)(0.0)));
+              }
               float r0 = 6360.2;
               float tMax = ashfoxAtmoRayDist(r0, mu, 6420.0);
               float cosTheta = clamp(dot(dir, sunDir), -1.0, 1.0);
@@ -186,14 +193,10 @@ Shader "Ashfox/WorldSky"
                 sumM += trans * dM;
               }
 
-              float sunLift = smoothstep(-0.18, 0.06, sunDir.y);
               float3 scatter = (sumR * betaR * phaseR + sumM * (betaMScat * phaseM)) * 18.0 * sunColor * sunLift;
               float lowHorizon = exp(-mu * 5.5) * smoothstep(-0.08, 0.04, sunDir.y) * clamp(alpenglow, 0.0, 1.5);
               scatter += sunColor * float3(0.24, 0.11, 0.03) * lowHorizon * (0.4 + 0.6 * max(cosTheta, 0.0));
 
-              float3 nightBase = lerp(float3(0.052, 0.068, 0.110), float3(0.024, 0.036, 0.068), 1.0 - exp(-mu * 3.5));
-              float3 nightGrad = lerp(horizonTint, zenithTint, 1.0 - exp(-mu * 4.0));
-              float3 nightFloor = nightBase + nightGrad * 0.18;
               return max(scatter + nightFloor, ((float3)(0.0)));
             }
 
@@ -242,7 +245,7 @@ Shader "Ashfox/WorldSky"
                 float thr2 = 0.72 - coverage * 0.30;
                 float a2 = smoothstep(thr2, thr2 + 0.18, n2) * 0.38;
                 float3 c2 = lerp(cloudTop * 1.02, skyHorizon * 1.05, 0.25);
-                accCol = c2;
+                accCol = c2 * a2;
                 accAlpha = a2;
               }
 
@@ -267,8 +270,9 @@ Shader "Ashfox/WorldSky"
               accCol = lerp(accCol, c0, a0);
               accAlpha = a0 + accAlpha * (1.0 - a0);
 
-              float fade = smoothstep(0.015, 0.12, dir.y);
-              return float4(accCol, saturate(accAlpha * fade * 0.95));
+              float fade = smoothstep(0.015, 0.12, dir.y) * 0.95;
+              // Premultiplied RGBA: also safe to interpolate across sky mesh vertices.
+              return float4(accCol * fade, accAlpha * fade);
             }
 
             // Physical solar disc blended smoothly above the horizon.
@@ -291,7 +295,7 @@ Shader "Ashfox/WorldSky"
                 if (h > 0.01 && _CloudCover > 0.001)
                 {
                     float4 cloud = ashfoxEvalCloudLayers(2, dir, sdir, _SunColor.rgb, _HorizonColor.rgb, _ZenithColor.rgb, _CloudCover, 220.0, _SkyTime);
-                    col = lerp(col, cloud.rgb, cloud.a);
+                    col = col * (1.0 - cloud.a) + cloud.rgb;
                 }
 
                 col += ashfoxEvalSunDisc(dir, sdir, _SunColor.rgb);

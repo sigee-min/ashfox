@@ -67,7 +67,6 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldWaterPom.ts',
   'worldWaterPlanar.ts',
   'worldWater.ts',
-  'worldCloudLut.ts',
   'worldLights.ts',
   'worldSunShafts.ts',
   'worldAtmo.ts',

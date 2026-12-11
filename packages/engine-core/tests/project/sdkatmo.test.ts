@@ -345,6 +345,7 @@ const verifyPhase5QualityAndAtmo = (exportsObj: Record<string, unknown>): void =
         sunAzimuthDeg: 210,
         fogColor: '#cfe4f7',
         fogDensity: 0.0018,
+        fogHeightFalloff: 0.012,
         alpenglow: 0.75,
         mieHalo: 0.42,
         clouds: { coverage: 0.58, altitude: 340 },
@@ -391,6 +392,14 @@ const verifyPhase5QualityAndAtmo = (exportsObj: Record<string, unknown>): void =
     assert.equal(bakeCount, 2, 'PMREM rebakes once on stage change');
     atmo.setStage(NIGHT, { bake: true });
     assert.equal(bakeCount, 2, 'PMREM skips rebake when stage is unchanged');
+    const palette = { ...NIGHT, skyColor: '#223344', horizonColor: '#445566', fogColor: '#667788' };
+    atmo.setStage(palette, { bake: true });
+    assert.equal(bakeCount, 3, 'changed palette with the same stage name rebakes');
+    atmo.setStage(palette, { bake: true, weatherMultiplier: 2 });
+    assert.equal(bakeCount, 3, 'weather density is not a sky bake input');
+    root.userData.worldMeta.atmosphere.clouds.altitude = 500;
+    atmo.setStage(palette, { bake: true });
+    assert.equal(bakeCount, 4, 'changed cloud altitude rebakes');
     atmo.dispose();
   } finally {
     THREE.PMREMGenerator.prototype.fromScene = origFromScene;
