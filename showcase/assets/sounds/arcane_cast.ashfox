@@ -1,5 +1,6 @@
 ashfox 1
 sound arcane_cast {
+  // AC3 single-domain products probe for #1236.
   import "std/sound/rpg/magic_cast" as magic_kit;
 
   profile = magic;
