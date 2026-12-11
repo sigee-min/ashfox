@@ -54,11 +54,15 @@ const assertProjectAuthority = (
   if (!compiled.ok || canonicalJsonString(compiled.build) !== canonicalJsonString(build)) {
     throw new TypeError('Asset project workspace, entry, and build identity do not agree.');
   }
+  const { updatedAt } = project;
+  if (updatedAt !== document.updatedAt) {
+    throw new TypeError('Asset project and document updatedAt values do not agree.');
+  }
   const expected = compiledModelToProjectDocument(compiled.model, {
     id: project.id,
     revision: project.revision,
     createdAt: project.createdAt,
-    updatedAt: project.updatedAt,
+    updatedAt,
     sealBones: false,
   });
   if (canonicalJsonString(expected) !== canonicalJsonString(document)) {

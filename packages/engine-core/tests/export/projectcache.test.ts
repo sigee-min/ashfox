@@ -22,6 +22,13 @@ assert.notEqual(
 mutable.build.productHash = invalidHash;
 assert.throws(() => snapshotAssetProject(mutable), /build identity do not agree/);
 
+const paddedTimestamp = { ...structuredClone(original), updatedAt: ` ${original.updatedAt} ` };
+assert.throws(
+  () => snapshotAssetProject(paddedTimestamp),
+  /updatedAt values do not agree/,
+  'Export requires the outer update timestamp to match the document exactly.',
+);
+
 const shallow = Object.freeze(structuredClone(original));
 snapshotAssetProject(shallow);
 shallow.document.scene.nodes = {};
