@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { generateAllRuntimeSdks } from '../../src';
 import {
+  SHADER_CORE_MODULES,
   emitShaderCore,
   spliceGeneratedBlocks,
   type ShaderCoreModule,
@@ -19,6 +20,9 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 const coreSource = (module: ShaderCoreModule): string =>
   readRepo(`library/sdk/shader-core/${module}.core.glsl`);
+const CORE_SOURCES = new Map<ShaderCoreModule, string>(
+  SHADER_CORE_MODULES.map((module) => [module, coreSource(module)]),
+);
 
 // Evaluate the actual canonical and projected extinction function at two local clarity inputs.
 {
@@ -125,7 +129,9 @@ const coreSource = (module: ShaderCoreModule): string =>
     const src = readRepo(rel);
     assert.match(src, /\/\/ @ashfox:generated-start wetness\n/, `${rel} embeds wetness`);
     assert.equal(
-      spliceGeneratedBlocks(src, (module) => emitShaderCore(module, coreSource(module), dialect)),
+      spliceGeneratedBlocks(src, (module) =>
+        emitShaderCore(module, CORE_SOURCES.get(module)!, dialect),
+      ),
       src,
       `${rel} generated wetness block is byte-identical to shader-core`,
     );
