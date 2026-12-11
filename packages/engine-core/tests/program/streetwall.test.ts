@@ -9,7 +9,10 @@ import type {
   WorldStructureRef,
 } from '../../src/compiler/world/contract';
 import { placementBounds } from '../../src/compiler/world/footprint';
-import type { BoulevardSection } from '../../src/compiler/world/village/boulevard/contract';
+import type {
+  BoulevardCrossing,
+  BoulevardSection,
+} from '../../src/compiler/world/village/boulevard/contract';
 import { planStreetwall, type StreetwallLot } from '../../src/compiler/world/village/streetwall';
 import { resolveTowerStack } from '../../src/compiler/world/village/towerStack';
 import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
@@ -108,7 +111,10 @@ const testShowcaseStreetwall = (): WorldProduct => {
   assert.ok(section.length >= 640, '640 m+ boulevard');
   const plan = planStreetwall(section, unit.boulevards[0]!.streetwall!, modulesOf(product), 5010);
   for (const [i, continuity] of plan.continuity.entries()) {
-    assert.ok(continuity >= 0.85, `side ${i} podium continuity ${continuity.toFixed(3)} >= 0.85`);
+    assert.ok(
+      continuity >= 0.85 && continuity <= 1,
+      `side ${i} podium continuity ${continuity.toFixed(3)} in [0.85, 1]`,
+    );
   }
   for (const side of ['left', 'right'] as const) {
     assertSideCadence(
@@ -174,6 +180,122 @@ const testChunkBudget = (product: WorldProduct): void => {
   console.log(`streetwall largest chunk ${largest.key}: ${kb} KB, ${largest.draws} LOD0 draws`);
 };
 
+const CROSSING_CASES: readonly {
+  readonly label: string;
+  readonly length: number;
+  readonly spans: readonly (readonly [number, number])[];
+  readonly available: number;
+  readonly expectLots: boolean;
+}[] = [
+  {
+    label: 'disjoint',
+    length: 120,
+    spans: [
+      [40, 8],
+      [80, 8],
+    ],
+    available: 104,
+    expectLots: true,
+  },
+  {
+    label: 'touching',
+    length: 120,
+    spans: [
+      [40, 10],
+      [50, 10],
+    ],
+    available: 100,
+    expectLots: true,
+  },
+  {
+    label: 'overlapping-and-nested',
+    length: 120,
+    spans: [
+      [46, 16],
+      [40, 16],
+      [44, 6],
+    ],
+    available: 98,
+    expectLots: true,
+  },
+  {
+    label: 'heavily-overlapping',
+    length: 80,
+    spans: [
+      [36, 24],
+      [38, 24],
+      [40, 24],
+      [42, 24],
+    ],
+    available: 50,
+    expectLots: true,
+  },
+  {
+    label: 'fully-crossed-union',
+    length: 40,
+    spans: [
+      [10, 24],
+      [30, 24],
+    ],
+    available: 0,
+    expectLots: false,
+  },
+  {
+    label: 'fully-crossed-single',
+    length: 20,
+    spans: [[10, 30]],
+    available: 0,
+    expectLots: false,
+  },
+];
+
+const assertLotsClearCrossings = (
+  label: string,
+  lots: readonly StreetwallLot[],
+  spans: readonly (readonly [number, number])[],
+): void => {
+  for (const lot of lots) {
+    for (const [station, width] of spans) {
+      const [z0, z1] = [station - width / 2, station + width / 2];
+      assert.ok(
+        lot.station[1] <= z0 || lot.station[0] >= z1,
+        `${label} ${lot.side} lot clears crossing [${z0}, ${z1}]`,
+      );
+    }
+  }
+};
+
+const testCrossingContinuity = (
+  base: BoulevardSection,
+  spec: NonNullable<ReturnType<typeof parseWorldSource>['boulevards'][number]['streetwall']>,
+): void => {
+  const template: BoulevardCrossing = base.crossings[0]!;
+  const modules = { podiumWidths: [32, 16], shaftWidth: 16, depth: 16 };
+  for (const c of CROSSING_CASES) {
+    const section: BoulevardSection = {
+      ...base,
+      length: c.length,
+      crossings: c.spans.map(([station, zebraWidth]) => ({ ...template, station, zebraWidth })),
+    };
+    const plan = planStreetwall(section, spec, modules, 7);
+    if (!c.expectLots) {
+      assert.equal(plan.lots.length, 0, `${c.label}: no lots on fully crossed frontage`);
+      assert.deepEqual(plan.continuity, [0, 0], `${c.label}: zero continuity`);
+      continue;
+    }
+    assert.ok(plan.lots.length > 0, `${c.label}: builds lots on available frontage`);
+    assertLotsClearCrossings(c.label, plan.lots, c.spans);
+    for (const [i, side] of (['left', 'right'] as const).entries()) {
+      const covered = plan.lots
+        .filter((l) => l.side === side)
+        .reduce((s, l) => s + l.station[1] - l.station[0], 0);
+      const continuity = plan.continuity[i]!;
+      assert.equal(continuity, covered / c.available, `${c.label} ${side} exact continuity`);
+      assert.ok(continuity >= 0 && continuity <= 1, `${c.label} ${side} continuity in [0, 1]`);
+    }
+  }
+};
+
 const testBoundaries = (): void => {
   const unit = parseWorldSource(world(AXIS, WALL), 'w.ashfox');
   const product = compileTestWorld(unit, STUB_SIZES);
@@ -184,6 +306,7 @@ const testBoundaries = (): void => {
   const empty = planStreetwall(short, spec, modules, 1);
   assert.equal(empty.lots.length, 0, 'no buildable frontage yields no lots');
   assert.deepEqual(empty.continuity, [0, 0]);
+  testCrossingContinuity(section, spec);
   const tall = parseWorldSource(world(AXIS, `${WALL} floors = (100, 110);`), 'w.ashfox');
   assert.throws(() => compileTestWorld(tall, STUB_SIZES), failsWith('world.layout'), 'height');
   const diagonal = parseWorldSource(
