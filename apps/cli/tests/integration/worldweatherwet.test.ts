@@ -2,7 +2,7 @@ import { assertForegroundDifference, captureViews, withWeatherWorld } from './su
 
 const runTests = (): Promise<void> =>
   withWeatherWorld(async (worldPath) => {
-    // Each unit owns its capture lifecycle; the clear frame supplies the same opaque-terrain mask.
+    // Both comparisons reuse the wet frame and the clear frame's opaque-terrain mask.
     const [clear, wet, off, dry] = await captureViews(worldPath, [
       'clear_transparent',
       'wet_view',
@@ -15,7 +15,7 @@ const runTests = (): Promise<void> =>
 
 runTests()
   .then(() => {
-    console.log('world weather wetness and reflections cli test ok');
+    console.log('world weather wetness and reflections capture test ok');
   })
   .catch((error) => {
     console.error(error);

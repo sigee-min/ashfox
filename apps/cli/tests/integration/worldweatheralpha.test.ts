@@ -19,7 +19,7 @@ const runTests = (): Promise<void> =>
 
 runTests()
   .then(() => {
-    console.log('world weather alpha cli test ok');
+    console.log('world weather alpha capture test ok');
   })
   .catch((error) => {
     console.error(error);

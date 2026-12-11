@@ -242,24 +242,38 @@ export const verifyNearbyWaterElevationParity = (): {
   }
 };
 
-/**
- * Verifies that replacing a water-containing scope on a live WorldObservationRenderer disposes
- * the borrowed GLB ripple normalMap texture without disposing it during ordinary captures.
- */
+const readFreshWaterFrame = async (
+  payload: WorldObservationPayload,
+  width: number,
+  height: number,
+): Promise<string> => {
+  const fresh = new WorldObservationRenderer(width, height);
+  try {
+    return (await fresh.capture(payload, width, height)).data;
+  } finally {
+    fresh.dispose();
+  }
+};
+
+/** Shares the opaque/transparent captures between ripple disposal and fresh-frame parity. */
 export const verifyWaterScopeTextureDisposal = async (
-  waterPayload1: WorldObservationPayload,
-  waterPayload2: WorldObservationPayload,
-  otherPayload: WorldObservationPayload,
+  opaquePayload: WorldObservationPayload,
+  transparentPayload: WorldObservationPayload,
+  width: number,
+  height: number,
 ): Promise<{
   readonly hasRipple: boolean;
   readonly disposedDuringReuse: number;
   readonly disposedAfterScopeChange: number;
+  readonly opaquePng: string;
+  readonly reusedPng: string;
+  readonly freshPng: string;
 }> => {
-  const obs = new WorldObservationRenderer(96, 64);
+  const obs = new WorldObservationRenderer(width, height);
   let ripple: THREE.Texture | null = null;
   let disposedCount = 0;
   try {
-    await obs.capture(waterPayload1, 96, 64, {
+    const opaque = await obs.capture(opaquePayload, width, height, {
       onPrepared: ({ worldRoot }) => {
         worldRoot.traverse((obj) => {
           if (ripple || !isWorldWaterMesh(obj)) return;
@@ -275,14 +289,20 @@ export const verifyWaterScopeTextureDisposal = async (
         });
       },
     });
-    await obs.capture(waterPayload2, 96, 64);
+    const reused = await obs.capture(transparentPayload, width, height);
     const disposedDuringReuse = disposedCount;
-    await obs.capture(otherPayload, 96, 64);
-    const disposedAfterScopeChange = disposedCount;
+    const freshPng = await readFreshWaterFrame(transparentPayload, width, height);
+    // The manifest URL identifies a scope. The query selects a new scope on the same asset server.
+    const replacement = new URL(transparentPayload.manifestUrl);
+    replacement.searchParams.set('scope', 'replacement');
+    await obs.capture({ ...transparentPayload, manifestUrl: replacement.href }, width, height);
     return {
       hasRipple: Boolean(ripple),
       disposedDuringReuse,
-      disposedAfterScopeChange,
+      disposedAfterScopeChange: disposedCount,
+      opaquePng: opaque.data,
+      reusedPng: reused.data,
+      freshPng,
     };
   } finally {
     obs.dispose();

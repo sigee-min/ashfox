@@ -15,7 +15,10 @@ import {
 } from '@ashfox/render-core/observation/contract';
 import { build, type BuildOptions } from 'esbuild';
 import { ChromeRenderer } from '../../../src/observe/chrome';
-import { prepare, sealObservation } from '../../../src/observe/prepare';
+import { prepare, prepareObservation, sealObservation } from '../../../src/observe/prepare';
+import { resolveValidatedPreviewView } from '../../../src/observe/viewValidation';
+import { startWorldAssetServer } from '../../../src/observe/worldServer';
+import { resolveWorldViewCamera } from '../../../src/observe/worldView';
 import { startPreparedWorldAssetServer } from '../../../src/observe/worldAssets';
 
 const { SDK_TEXT_LOADERS } = require('../../../../../scripts/shared/sdkLibrary') as {
@@ -157,6 +160,66 @@ export const renderShot = async (
   )) as { readonly data?: unknown };
   assert.ok(typeof frame?.data === 'string', 'world render must return PNG data');
   return Buffer.from(frame.data, 'base64');
+};
+
+/** Starts one browser and serves one shared chunk bundle for a small named-view fixture. */
+export const startWorldCapture = async (file: string, views: readonly [string, ...string[]]) => {
+  const observer = await bundleWorldRender();
+  const prepared = await prepareObservation(sealObservation({ file }), { previewViews: views });
+  assert.ok(prepared.worldView, 'fixture must prepare a world');
+  const { world, bundles, sourcePath, workspace } = prepared.worldView;
+  const bundle = bundles.get(views[0]);
+  assert.ok(
+    bundle && views.every((name) => bundles.get(name) === bundle),
+    'views share one bundle',
+  );
+  const browser = new ChromeRenderer();
+  const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
+  const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
+  try {
+    const structures = new Set<string>();
+    const server = await browser.worldAssets(bundle, structures, () =>
+      startWorldAssetServer(
+        world,
+        bundle,
+        { sourcePath, files: prepared.files, workspace },
+        structures,
+      ),
+    );
+    globals.ASHFOX_OBSERVER_BUNDLE = observer;
+    await browser.start();
+    return {
+      browser,
+      assets: { manifestUrl: server.manifestUrl, structures: server.structures },
+      shot: (name: string): WorldShot => {
+        const { view, gif } = resolveValidatedPreviewView(
+          prepared.kind,
+          prepared.declarations,
+          name,
+          false,
+        );
+        assert.ok(!gif && view.camera === 'perspective', 'expected a perspective still');
+        const { camPos, lookAt, fovDeg } = resolveWorldViewCamera(world, view);
+        return {
+          camPos,
+          lookAt,
+          fovDeg,
+          ...(view.stage !== 'final' ? { stage: view.stage } : {}),
+          look: resolveWorldObservationLook(view),
+          transparent: view.background === 'transparent',
+          width: view.width,
+          height: view.height,
+        };
+      },
+      close: () => browser.close(),
+    };
+  } catch (error) {
+    await browser.close();
+    throw error;
+  } finally {
+    if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
+    else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
+  }
 };
 
 /** Shots share the compile, but each lane owns its browser until every lane settles. */
