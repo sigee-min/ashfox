@@ -10,8 +10,25 @@ const path = require('node:path');
 const { register } = require('../tests/tsRegister');
 const { parseShardSpec } = require('../tests/discovery');
 const { compareText, sha256 } = require('../shared');
-const { determinismSubsetSnapshot } = require('./productSubset');
-const { finishSeed, listCacheEntries, startTouchLog } = require('./oracleCacheSeed');
+const {
+  DOMAINS,
+  SHOWCASE_DOMAINS,
+  buildDomainClosures,
+  determinismSubsetSnapshot,
+  narrowSnapshotToDomains,
+  selectProductScope,
+} = require('./productSubset');
+const {
+  diskCacheFiles,
+  finishOracleSeed,
+  formatDomainSummary,
+  hashDomainClosures,
+  hydrateDomainCaches,
+  listCacheEntries,
+  logDiskCacheReuse,
+  parseChangedFilesEnv,
+  startTouchLog,
+} = require('./oracleCacheSeed');
 const {
   KNOWN_ISSUES,
   formatGateReport,
@@ -24,17 +41,7 @@ const {
 const ROOT = path.resolve(__dirname, '..', '..');
 const TOOLCHAIN = 'ashfox-product-oracle:2';
 const SHOWCASE_CACHE_DIR = path.join(ROOT, 'showcase', '.ashfox-cache');
-const DOMAINS = Object.freeze([
-  'models',
-  'sprites',
-  'vfx',
-  'sounds',
-  'structures',
-  'worlds',
-  'packs',
-  'std',
-]);
-const SHOWCASE_DOMAINS = Object.freeze(DOMAINS.filter((domain) => domain !== 'std'));
+const DOMAIN_CACHE_DIR = path.join(ROOT, 'showcase', '.ashfox-cache-domains');
 const KIND_TO_DOMAIN = Object.freeze({
   model: 'models',
   sprite: 'sprites',
@@ -43,7 +50,6 @@ const KIND_TO_DOMAIN = Object.freeze({
   structure: 'structures',
   world: 'worlds',
 });
-/** The bundle catalog keeps its historical home beside `catalogHash`. */
 const CATALOG_PATH = 'catalog.json';
 const CATALOG_DOMAIN = 'structures';
 
@@ -53,42 +59,26 @@ const domainForKind = (kind) => {
   return domain;
 };
 
-const canonical = (value) => {
-  if (value instanceof Uint8Array) return { bytes: sha256(value) };
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [key, canonical(value[key])]),
-    );
-  }
-  return value;
-};
-
-const digestValue = (value) => sha256(JSON.stringify(canonical(value)));
-
-/** World state holds typed-array fields (heightfield); digest their bytes, not per-index keys. */
 const viewBytes = (value) => new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-const canonicalWithViews = (value) => {
-  if (ArrayBuffer.isView(value)) return { bytes: sha256(viewBytes(value)) };
-  if (Array.isArray(value)) return value.map(canonicalWithViews);
+
+const canonicalize = (value, views = false) => {
+  if (views ? ArrayBuffer.isView(value) : value instanceof Uint8Array) {
+    return { bytes: sha256(views ? viewBytes(value) : value) };
+  }
+  if (Array.isArray(value)) return value.map((item) => canonicalize(item, views));
   if (value && typeof value === 'object') {
     return Object.fromEntries(
       Object.keys(value)
         .sort()
-        .map((key) => [key, canonicalWithViews(value[key])]),
+        .map((key) => [key, canonicalize(value[key], views)]),
     );
   }
   return value;
 };
-const digestWorldValue = (value) => sha256(JSON.stringify(canonicalWithViews(value)));
 
-/** Deterministic stand-in for WASM Vorbis encoding so pack assembly is covered without encoder overhead. */
-const identityEncoder = Object.freeze({
-  fingerprint: 'ashfox-product-oracle:identity-vorbis',
-  encode: async (wav) => Uint8Array.from(wav),
-});
+const canonical = (value) => canonicalize(value, false);
+const digestValue = (value) => sha256(JSON.stringify(canonical(value)));
+const digestWorldValue = (value) => sha256(JSON.stringify(canonicalize(value, true)));
 
 const showcaseInputs = (root = ROOT) => {
   const ws = path.join(root, 'showcase', '.ashfoxworkspace');
@@ -109,40 +99,34 @@ const walkAshfoxFiles = (dir, rel = '', out = []) => {
 
 const productDigest = (product) => {
   const entry = `${product.entry.packageName}/${product.entry.entryName}`;
-  if (product.kind === 'sprite')
-    return { entry, kind: product.kind, sha256: sha256(product.sprite.png) };
-  if (product.kind === 'sound') {
-    return {
-      entry,
-      kind: product.kind,
-      variants: product.sounds.map((sound) => ({ id: sound.variant, sha256: sha256(sound.wav) })),
-    };
+  const kind = product.kind;
+  if (kind === 'sprite') return { entry, kind, sha256: sha256(product.sprite.png) };
+  if (kind === 'sound') {
+    const variants = product.sounds.map((s) => ({ id: s.variant, sha256: sha256(s.wav) }));
+    return { entry, kind, variants };
   }
-  if (product.kind === 'structure') {
+  if (kind === 'structure') {
     return {
       entry,
-      kind: product.kind,
+      kind,
       nbt: sha256(product.structure.nbt),
       playableMeta: digestValue(product.structure.playableMeta),
       document: digestValue(product.structure.document),
     };
   }
-  if (product.kind === 'vfx') {
-    return { entry, kind: product.kind, glb: sha256(product.glb), spec: digestValue(product.spec) };
-  }
-  if (product.kind === 'world') {
+  if (kind === 'vfx')
+    return { entry, kind, glb: sha256(product.glb), spec: digestValue(product.spec) };
+  if (kind === 'world') {
     return {
       entry,
-      kind: product.kind,
+      kind,
       world: digestWorldValue(product.world),
       bundle: digestWorldValue(product.bundle),
       audit: digestWorldValue(product.audit),
     };
   }
-  if (product.kind === 'model') {
-    return { entry, kind: product.kind, sha256: digestValue(product.model) };
-  }
-  throw new Error(`Product oracle cannot digest product kind "${product.kind}"`);
+  if (kind === 'model') return { entry, kind, sha256: digestValue(product.model) };
+  throw new Error(`Product oracle cannot digest product kind "${kind}"`);
 };
 
 const catalogDomainMap = (assets) => {
@@ -162,10 +146,20 @@ const classifyReceiptFile = (filePath, domainMap) => {
   throw new Error(`Product oracle cannot classify receipt file "${filePath}"`);
 };
 
-const buildShowcaseDomainReports = async (build, { subset = false, noCache = false } = {}) => {
+const buildShowcaseDomainReports = async (
+  build,
+  { scope, rawSnapshot, subset = false, noCache = false } = {},
+) => {
   const input = 'showcase/.ashfoxworkspace';
-  const rawSnapshot = build.readSnapshot(path.join(ROOT, input));
-  const { snapshot } = subset ? determinismSubsetSnapshot(rawSnapshot) : { snapshot: rawSnapshot };
+  const baseSnapshot = rawSnapshot ?? build.readSnapshot(path.join(ROOT, input));
+  const selected = scope ? scope.domains : DOMAINS;
+  const narrowed = scope
+    ? narrowSnapshotToDomains(baseSnapshot, selected, scope.packs)
+    : { snapshot: baseSnapshot };
+  if (!narrowed.snapshot) return { reports: {}, artifacts: [], domainMap: new Map() };
+  const { snapshot } = subset
+    ? determinismSubsetSnapshot(narrowed.snapshot)
+    : { snapshot: narrowed.snapshot };
   const bundle = await build.compileNodeBundle(
     snapshot,
     TOOLCHAIN,
@@ -186,42 +180,42 @@ const buildShowcaseDomainReports = async (build, { subset = false, noCache = fal
     const domain = classifyReceiptFile(file.path, domainMap);
     byDomain[domain].files.push({ path: file.path, sha256: file.sha256 });
   }
+  const selectedSet = new Set(selected);
   const reports = Object.fromEntries(
-    Object.entries(byDomain).map(([domain, bucket]) => [
-      domain,
-      {
-        format: 'ashfox-product-oracle',
-        version: 1,
+    Object.entries(byDomain)
+      .filter(([domain]) => selectedSet.has(domain))
+      .map(([domain, bucket]) => [
         domain,
-        toolchain: TOOLCHAIN,
-        inputs: [
-          {
-            input,
-            ok: true,
-            sourceHash: bundle.receipt.sourceHash,
-            ...(domain === CATALOG_DOMAIN ? { catalogHash: bundle.receipt.catalogHash } : {}),
-            assets: bucket.assets.sort((a, b) => compareText(a.id, b.id)),
-            files: bucket.files.sort((a, b) => compareText(a.path, b.path)),
-          },
-        ],
-      },
-    ]),
+        {
+          format: 'ashfox-product-oracle',
+          version: 1,
+          domain,
+          toolchain: TOOLCHAIN,
+          inputs: [
+            {
+              input,
+              ok: true,
+              sourceHash: bundle.receipt.sourceHash,
+              ...(domain === CATALOG_DOMAIN ? { catalogHash: bundle.receipt.catalogHash } : {}),
+              assets: bucket.assets.sort((a, b) => compareText(a.id, b.id)),
+              files: bucket.files.sort((a, b) => compareText(a.path, b.path)),
+            },
+          ],
+        },
+      ]),
   );
-  return { reports, artifacts: bundle.artifacts };
+  return { reports, artifacts: bundle.artifacts, domainMap };
 };
 
 const buildStdDomainReport = (engine) => {
   const stdDir = path.join(ROOT, 'library', 'std');
-  const relFiles = walkAshfoxFiles(stdDir);
-  const virtualLibs = new Map();
   const modules = [];
   const modInputs = [];
-  for (const rel of relFiles) {
+  for (const rel of walkAshfoxFiles(stdDir)) {
     const logicalPath = `library/std/${rel}`;
     const source = fs.readFileSync(path.join(stdDir, rel), 'utf8');
     const spec = engine.virtualLibrarySpecifierFromPath(logicalPath);
     if (!spec) throw new Error(`Non-canonical stdlib path: ${logicalPath}`);
-    virtualLibs.set(spec, source);
     modInputs.push({ path: logicalPath, source });
     const desc = engine.describeVirtualModule(spec, source);
     modules.push({
@@ -233,8 +227,8 @@ const buildStdDomainReport = (engine) => {
       params: desc.params.map((p) => p.name).sort(compareText),
     });
   }
-  const modResult = engine.checkWorkspaceModularity(modInputs);
-  if (!modResult.ok) throw new Error('std modularity check failed');
+  if (!engine.checkWorkspaceModularity(modInputs).ok)
+    throw new Error('std modularity check failed');
   return {
     format: 'ashfox-product-oracle',
     version: 1,
@@ -251,12 +245,12 @@ const buildStdDomainReport = (engine) => {
   };
 };
 
-const collectAllDomains = async (build, engine, options) => {
+const collectAllDomains = async (build, engine, options = {}) => {
+  const selected = options.scope ? options.scope.domains : DOMAINS;
   const showcase = await buildShowcaseDomainReports(build, options);
-  return {
-    reports: { ...showcase.reports, std: buildStdDomainReport(engine) },
-    artifacts: showcase.artifacts,
-  };
+  const reports = { ...showcase.reports };
+  if (selected.includes('std')) reports.std = buildStdDomainReport(engine);
+  return { reports, artifacts: showcase.artifacts, domainMap: showcase.domainMap };
 };
 
 const stripWorkspaceHash = (bytes) => {
@@ -318,24 +312,25 @@ const compareReports = (expected, actual) => {
 };
 
 const ORACLE_USAGE =
-  'Usage: node products.js [--full-determinism] [--glb-shard <index>/<total> | --determinism-only]';
+  'Usage: node products.js [--full-determinism] [--cache-keys] [--hydrate-cache] [--github-output <path>] [--glb-shard <i/n> | --determinism-only]';
 
-/**
- * CI shards the oracle: `--glb-shard k/n` validates one GLB partition and skips determinism;
- * `--determinism-only` runs both passes over every domain without the GLB gate. With no
- * flag one process runs the whole oracle. The union of all shards equals the full run.
- */
 const parseOracleArgs = (argv, env) => {
   const options = {
     fullDeterminism: env.ASHFOX_FULL_DETERMINISM === '1',
     glbShard: null,
     glb: true,
     determinism: true,
+    cacheKeys: false,
+    hydrateCache: false,
+    githubOutput: '',
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--full-determinism') options.fullDeterminism = true;
     else if (arg === '--determinism-only') options.glb = false;
+    else if (arg === '--cache-keys') options.cacheKeys = true;
+    else if (arg === '--hydrate-cache') options.hydrateCache = true;
+    else if (arg === '--github-output') options.githubOutput = argv[++i] ?? '';
     else if (arg === '--glb-shard') {
       options.glbShard = parseShardSpec(argv[++i] ?? '');
       options.determinism = false;
@@ -347,9 +342,21 @@ const parseOracleArgs = (argv, env) => {
   return options;
 };
 
-const runGlbGate = async (artifacts, shard) => {
-  const selected = selectGlbShard(listGlbPaths(artifacts), shard);
-  const rows = await validateGlbArtifacts(artifacts, undefined, selected);
+const filterDomainArtifacts = (artifacts, domainMap, selectedDomains) => {
+  const selected = new Set(selectedDomains);
+  return artifacts.filter(
+    (item) =>
+      item.path === CATALOG_PATH ||
+      (domainMap.size > 0 && selected.has(classifyReceiptFile(item.path, domainMap))),
+  );
+};
+
+const runGlbGate = async (artifacts, shard, domainMap, selectedDomains) => {
+  const scoped = domainMap
+    ? filterDomainArtifacts(artifacts, domainMap, selectedDomains)
+    : artifacts;
+  const selected = selectGlbShard(listGlbPaths(scoped), shard);
+  const rows = await validateGlbArtifacts(scoped, undefined, selected);
   const known = KNOWN_ISSUES.filter((item) => selected.has(item.path));
   const report = formatGateReport(gateIssues(rows, known));
   if (report.length) {
@@ -362,32 +369,6 @@ const runGlbGate = async (artifacts, shard) => {
   return true;
 };
 
-/** Showcase disk cache file names; pass 1 logs what it reused against what it rebuilt. */
-const diskCacheFiles = () => {
-  try {
-    return new Set(fs.readdirSync(SHOWCASE_CACHE_DIR));
-  } catch {
-    return new Set();
-  }
-};
-
-/** Counts pass-1 cache writes by key prefix (`b-wld-…` → `b-wld`): each one is a cache miss. */
-const logDiskCacheReuse = (before, after) => {
-  const counts = {};
-  for (const name of after) {
-    if (before.has(name)) continue;
-    const prefix = name.split('-').slice(0, 2).join('-');
-    counts[prefix] = (counts[prefix] ?? 0) + 1;
-  }
-  const written = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  const evicted = [...before].filter((name) => !after.has(name)).length;
-  const detail = JSON.stringify(Object.fromEntries(Object.entries(counts).sort()));
-  console.log(
-    `ashfox product oracle: disk cache ${before.size} files restored, ${written} written ` +
-      `${detail}, ${evicted} evicted`,
-  );
-};
-
 /** Runs `work` and logs its wall time, so CI logs show where oracle time goes. */
 const timed = async (label, work) => {
   const started = Date.now();
@@ -398,23 +379,11 @@ const timed = async (label, work) => {
   return result;
 };
 
-/** Validates the touched-entry seed; main push (`ASHFOX_ORACLE_SEED_CACHE=1`) trims to it. */
-const finishOracleSeed = (build, logDir, restored) => {
-  delete process.env[build.DISK_CACHE_TOUCH_LOG_ENV];
-  return finishSeed({
-    cacheDir: SHOWCASE_CACHE_DIR,
-    logDir,
-    restored,
-    budgetBytes: build.diskCacheBudgetBytes(),
-    trim: process.env.ASHFOX_ORACLE_SEED_CACHE === '1',
-  });
-};
-
-const runDeterminism = (pass1, pass2, fullDeterminism) => {
+const runDeterminism = (pass1, pass2, fullDeterminism, domains = DOMAINS) => {
   const expArtifacts = new Map(pass1.artifacts.map((a) => [a.path, a.bytes]));
   const actArtifacts = new Map(pass2.artifacts.map((a) => [a.path, a.bytes]));
   const allDiffs = [];
-  for (const domain of DOMAINS) {
+  for (const domain of domains) {
     const diffs = fullDeterminism
       ? compareReports(pass1.reports[domain], pass2.reports[domain])
       : compareSubsetReports(
@@ -431,42 +400,83 @@ const runDeterminism = (pass1, pass2, fullDeterminism) => {
     for (const difference of allDiffs) console.error(`- ${difference}`);
     return false;
   }
-  console.log(`ashfox product oracle ok: ${DOMAINS.length} domains deterministic`);
+  console.log(`ashfox product oracle ok: ${domains.length} domains deterministic`);
   return true;
+};
+
+const emitCacheKeys = (closures, githubOutput) => {
+  const hashes = hashDomainClosures(closures, SHOWCASE_DOMAINS, TOOLCHAIN, ROOT);
+  const lines = `${SHOWCASE_DOMAINS.map((domain) => `${domain}=${hashes[domain]}`).join('\n')}\n`;
+  if (githubOutput) fs.appendFileSync(githubOutput, lines, 'utf8');
+  process.stdout.write(lines);
+};
+
+const writeScopeSummary = (scope) => {
+  const { line, markdown } = formatDomainSummary(scope, DOMAINS);
+  console.log(line);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`, 'utf8');
+  }
+};
+
+const runOraclePasses = async (build, engine, rawSnapshot, scope, options) => {
+  const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
+  if (!forceNoCache) hydrateDomainCaches(DOMAIN_CACHE_DIR, SHOWCASE_CACHE_DIR, SHOWCASE_DOMAINS);
+  const cachedBefore = diskCacheFiles(SHOWCASE_CACHE_DIR);
+  const restored = listCacheEntries(SHOWCASE_CACHE_DIR);
+  const logDir = forceNoCache ? null : startTouchLog(build.DISK_CACHE_TOUCH_LOG_ENV);
+  const pass1 = await timed('pass 1', () =>
+    collectAllDomains(build, engine, { scope, rawSnapshot, noCache: forceNoCache }),
+  );
+  logDiskCacheReuse(cachedBefore, diskCacheFiles(SHOWCASE_CACHE_DIR));
+  if (logDir) {
+    const ok = finishOracleSeed({
+      build,
+      cacheDir: SHOWCASE_CACHE_DIR,
+      domainCacheDir: DOMAIN_CACHE_DIR,
+      domains: SHOWCASE_DOMAINS,
+      logDir,
+      restored,
+      scope,
+    });
+    if (!ok) return false;
+  }
+  if (options.glb) {
+    const glbOk = await timed('glTF validator gate', () =>
+      runGlbGate(pass1.artifacts, options.glbShard, pass1.domainMap, scope.domains),
+    );
+    if (!glbOk) return false;
+  }
+  if (!options.determinism) return true;
+  const pass2 = await timed('pass 2 (no cache)', () =>
+    collectAllDomains(build, engine, {
+      scope,
+      rawSnapshot,
+      subset: !options.fullDeterminism,
+      noCache: true,
+    }),
+  );
+  return runDeterminism(pass1, pass2, options.fullDeterminism, scope.domains);
 };
 
 const main = async () => {
   const options = parseOracleArgs(process.argv.slice(2), process.env);
+  if (options.hydrateCache) {
+    const count = hydrateDomainCaches(DOMAIN_CACHE_DIR, SHOWCASE_CACHE_DIR, SHOWCASE_DOMAINS);
+    console.log(`ashfox product oracle: hydrated ${count} domain cache files`);
+    return;
+  }
   register();
   const build = require('@ashfox/asset-build');
+  const rawSnapshot = build.readSnapshot(path.join(ROOT, 'showcase', '.ashfoxworkspace'));
+  const closures = buildDomainClosures({ root: ROOT, snapshot: rawSnapshot });
+  if (options.cacheKeys) return emitCacheKeys(closures, options.githubOutput);
+  const scope = selectProductScope(parseChangedFilesEnv(process.env), closures);
+  writeScopeSummary(scope);
+  if (scope.domains.length === 0) return;
   const engine = require('@ashfox/engine-core');
   await engine.waitForMeshoptEncoder();
-  const forceNoCache = process.env.ASHFOX_ORACLE_NOCACHE === '1';
-  // The passes run one after the other: each owns the runner's full compile pool, and pass 2
-  // starts only after pass 1 and the glTF gate succeed, so a failure leaves no pass in flight.
-  const cachedBefore = diskCacheFiles();
-  const restored = listCacheEntries(SHOWCASE_CACHE_DIR);
-  const logDir = forceNoCache ? null : startTouchLog(build.DISK_CACHE_TOUCH_LOG_ENV);
-  const pass1 = await timed('pass 1', () =>
-    collectAllDomains(build, engine, { noCache: forceNoCache }),
-  );
-  logDiskCacheReuse(cachedBefore, diskCacheFiles());
-  if (logDir && !finishOracleSeed(build, logDir, restored)) {
-    process.exitCode = 1;
-    return;
-  }
-  if (
-    options.glb &&
-    !(await timed('glTF validator gate', () => runGlbGate(pass1.artifacts, options.glbShard)))
-  ) {
-    process.exitCode = 1;
-    return;
-  }
-  if (!options.determinism) return;
-  const pass2 = await timed('pass 2 (no cache)', () =>
-    collectAllDomains(build, engine, { subset: !options.fullDeterminism, noCache: true }),
-  );
-  if (!runDeterminism(pass1, pass2, options.fullDeterminism)) process.exitCode = 1;
+  if (!(await runOraclePasses(build, engine, rawSnapshot, scope, options))) process.exitCode = 1;
 };
 
 if (require.main === module) {

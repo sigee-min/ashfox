@@ -8,8 +8,100 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { sha256 } = require('../shared');
 
 const CACHE_ENTRY_RE = /\.(json|bin)$/u;
+const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
+const PRODUCT_KIND_DOMAIN = Object.freeze({
+  model: 'models',
+  sprite: 'sprites',
+  vfx: 'vfx',
+  sound: 'sounds',
+  structure: 'structures',
+  world: 'worlds',
+});
+
+const linkOrCopy = (src, dest) => {
+  if (fs.existsSync(dest)) return false;
+  try {
+    fs.linkSync(src, dest);
+  } catch {
+    fs.copyFileSync(src, dest);
+  }
+  return true;
+};
+
+const readBinaryCacheMeta = (filePath) => {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const head = Buffer.alloc(16);
+    if (fs.readSync(fd, head, 0, 16, 0) < 16 || !head.subarray(0, 8).equals(BINARY_MAGIC)) {
+      return null;
+    }
+    const metaLen = head.readUInt32LE(8);
+    const blobCount = head.readUInt32LE(12);
+    const metaOffset = 16 + blobCount * 4;
+    const metaBuf = Buffer.alloc(metaLen);
+    if (fs.readSync(fd, metaBuf, 0, metaLen, metaOffset) < metaLen) return null;
+    return JSON.parse(metaBuf.toString('utf8'));
+  } catch {
+    return null;
+  } finally {
+    fs.closeSync(fd);
+  }
+};
+
+/** Classifies a cache entry file to its owning showcase domain, or `'shared'` for metadata. */
+const classifyCacheDomain = (cacheDir, fileName) => {
+  if (!fileName.endsWith('.bin')) return 'shared';
+  const meta = readBinaryCacheMeta(path.join(cacheDir, fileName));
+  if (!meta || typeof meta !== 'object') return 'shared';
+  if (typeof meta.productKind === 'string' && PRODUCT_KIND_DOMAIN[meta.productKind]) {
+    return PRODUCT_KIND_DOMAIN[meta.productKind];
+  }
+  if (Array.isArray(meta.sounds)) return 'sounds';
+  return 'packs';
+};
+
+/** Stages trimmed cache entries into per-domain directories for independent cache archives. */
+const stageDomainCaches = (cacheDir, domainCacheRoot, domains) => {
+  const counts = Object.fromEntries(domains.map((domain) => [domain, 0]));
+  for (const domain of domains) {
+    const dir = path.join(domainCacheRoot, domain);
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  const entries = [...listCacheEntries(cacheDir).keys()].sort();
+  for (const fileName of entries) {
+    const src = path.join(cacheDir, fileName);
+    const owner = classifyCacheDomain(cacheDir, fileName);
+    const targets = owner === 'shared' ? domains : domains.includes(owner) ? [owner] : [];
+    for (const domain of targets) {
+      if (linkOrCopy(src, path.join(domainCacheRoot, domain, fileName))) counts[domain] += 1;
+    }
+  }
+  for (const domain of domains) {
+    if (counts[domain] === 0) {
+      fs.writeFileSync(path.join(domainCacheRoot, domain, '.domain-seed'), `${domain}\n`);
+    }
+  }
+  return counts;
+};
+
+/** Hydrates `cacheDir` from restored per-domain cache directories before compilation. */
+const hydrateDomainCaches = (domainCacheRoot, cacheDir, domains) => {
+  if (!fs.existsSync(domainCacheRoot)) return 0;
+  fs.mkdirSync(cacheDir, { recursive: true });
+  let hydrated = 0;
+  for (const domain of domains) {
+    const dir = path.join(domainCacheRoot, domain);
+    if (!fs.existsSync(dir)) continue;
+    for (const fileName of [...listCacheEntries(dir).keys()].sort()) {
+      if (linkOrCopy(path.join(dir, fileName), path.join(cacheDir, fileName))) hydrated += 1;
+    }
+  }
+  return hydrated;
+};
 
 /** Creates an empty touch log directory and points every later cache access at it. */
 const startTouchLog = (envName, env = process.env) => {
@@ -135,10 +227,120 @@ const finishSeed = ({ cacheDir, logDir, restored, budgetBytes, trim, log = conso
   return true;
 };
 
+/** Showcase disk cache file names; pass 1 logs what it reused against what it rebuilt. */
+const diskCacheFiles = (cacheDir) => {
+  try {
+    return new Set(fs.readdirSync(cacheDir));
+  } catch {
+    return new Set();
+  }
+};
+
+/** Counts pass-1 cache writes by key prefix (`b-wld-…` → `b-wld`): each one is a cache miss. */
+const logDiskCacheReuse = (before, after, log = console) => {
+  const counts = {};
+  for (const name of after) {
+    if (before.has(name)) continue;
+    const prefix = name.split('-').slice(0, 2).join('-');
+    counts[prefix] = (counts[prefix] ?? 0) + 1;
+  }
+  const written = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  const evicted = [...before].filter((name) => !after.has(name)).length;
+  const detail = JSON.stringify(Object.fromEntries(Object.entries(counts).sort()));
+  log.log(
+    `ashfox product oracle: disk cache ${before.size} files restored, ${written} written ` +
+      `${detail}, ${evicted} evicted`,
+  );
+};
+
+/** Validates the touched-entry seed; main push (`ASHFOX_ORACLE_SEED_CACHE=1`) trims and stages domains. */
+const finishOracleSeed = ({
+  build,
+  cacheDir,
+  domainCacheDir,
+  domains,
+  logDir,
+  restored,
+  scope,
+}) => {
+  delete process.env[build.DISK_CACHE_TOUCH_LOG_ENV];
+  const trim = process.env.ASHFOX_ORACLE_SEED_CACHE === '1' && scope.full;
+  const ok = finishSeed({
+    cacheDir,
+    logDir,
+    restored,
+    budgetBytes: build.diskCacheBudgetBytes(),
+    trim,
+  });
+  if (ok && trim) {
+    const staged = stageDomainCaches(cacheDir, domainCacheDir, domains);
+    console.log(`ashfox product oracle: staged domain caches ${JSON.stringify(staged)}`);
+  }
+  return ok;
+};
+
+/** Computes per-domain cache hashes from each showcase domain's closure files plus `toolchain`. */
+const hashDomainClosures = (closures, domains, toolchain, root) => {
+  const fileDigest = new Map();
+  const digestOf = (relPath) => {
+    let value = fileDigest.get(relPath);
+    if (value === undefined) {
+      const full = path.join(root, relPath);
+      value = fs.existsSync(full) ? sha256(fs.readFileSync(full)) : 'missing';
+      fileDigest.set(relPath, value);
+    }
+    return value;
+  };
+  const hashes = {};
+  for (const domain of domains) {
+    const payload = [
+      `toolchain:${toolchain}`,
+      `domain:${domain}`,
+      ...closures.domains[domain].files.map((file) => `${file}:${digestOf(file)}`),
+    ].join('\n');
+    hashes[domain] = sha256(payload);
+  }
+  return hashes;
+};
+
+const parseChangedFilesEnv = (env = process.env) => {
+  if (env.ASHFOX_CI_EVENT !== 'pull_request') return null;
+  const raw = env.ASHFOX_CI_CHANGED_FILES;
+  if (!raw || raw === 'null') return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const formatDomainSummary = (scope, domains) => {
+  const selected = new Set(scope.domains);
+  const rows = domains.map(
+    (domain) => `| ${domain} | ${selected.has(domain) ? 'affected' : 'unchanged (closure)'} |`,
+  );
+  const skipped = domains.filter((domain) => !selected.has(domain));
+  const line =
+    `ashfox product oracle scope (${scope.reason}): ${scope.domains.length}/${domains.length} domains` +
+    (skipped.length ? `; skipped: ${skipped.join(', ')} [unchanged (closure)]` : ' (all)');
+  const markdown = `### Product oracle domain scope (${scope.reason})\n\n| Domain | Status |\n| --- | --- |\n${rows.join('\n')}\n`;
+  return { line, markdown };
+};
+
 module.exports = Object.freeze({
+  classifyCacheDomain,
   classifySeed,
+  diskCacheFiles,
+  finishOracleSeed,
   finishSeed,
+  formatDomainSummary,
+  hashDomainClosures,
+  hydrateDomainCaches,
   listCacheEntries,
+  logDiskCacheReuse,
+  parseChangedFilesEnv,
   readTouchedEntries,
+  stageDomainCaches,
   startTouchLog,
 });

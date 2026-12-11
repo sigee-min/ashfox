@@ -6,10 +6,13 @@ const os = require('node:os');
 const path = require('node:path');
 const { register } = require('../tests/tsRegister');
 const {
+  classifyCacheDomain,
   classifySeed,
   finishSeed,
+  hydrateDomainCaches,
   listCacheEntries,
   readTouchedEntries,
+  stageDomainCaches,
   startTouchLog,
 } = require('./oracleCacheSeed');
 
@@ -181,5 +184,45 @@ assert.equal(
   }),
   true,
 );
+
+// Per-domain cache classification, staging, and hydration roundtrip (#1081).
+const domainScratch = fs.realpathSync(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-domain-seed-')),
+);
+try {
+  const domainCache = diskCache.createDiskCache(domainScratch, 'domain-test');
+  const srcDir = domainCache.directory;
+  const stagedRoot = path.join(domainScratch, 'domains');
+  const restoredDir = path.join(domainScratch, 'restored');
+  const blob = [new Uint8Array(8)];
+  diskCache.writeCacheBinary(domainCache, 'k-world', { productKind: 'world' }, blob);
+  diskCache.writeCacheBinary(domainCache, 'k-sound', { sounds: [{ id: 'storm' }] }, blob);
+  diskCache.writeCacheBinary(domainCache, 'k-pack', { ok: true, byteCount: 8 }, blob);
+  diskCache.writeCacheBinary(domainCache, 'k-model', { productKind: 'model' }, blob);
+  diskCache.writeCacheBinary(domainCache, 'k-vfx', { productKind: 'vfx' }, blob);
+  diskCache.writeCacheJson(domainCache, 'k-meta', { ok: true });
+  const byDomain = {};
+  for (const file of fs.readdirSync(srcDir).sort()) {
+    const d = classifyCacheDomain(srcDir, file);
+    byDomain[d] = (byDomain[d] ?? 0) + 1;
+  }
+  assert.deepEqual(byDomain, { worlds: 1, sounds: 1, packs: 1, models: 1, vfx: 1, shared: 1 });
+  const domains = ['models', 'sprites', 'vfx', 'sounds', 'structures', 'worlds', 'packs'];
+  const counts = stageDomainCaches(srcDir, stagedRoot, domains);
+  assert.deepEqual(counts, {
+    models: 2,
+    sprites: 1,
+    vfx: 2,
+    sounds: 2,
+    structures: 1,
+    worlds: 2,
+    packs: 2,
+  });
+  const hydrated = hydrateDomainCaches(stagedRoot, restoredDir, domains);
+  assert.equal(hydrated, 6);
+  assert.deepEqual(fs.readdirSync(restoredDir).sort(), fs.readdirSync(srcDir).sort());
+} finally {
+  fs.rmSync(domainScratch, { recursive: true, force: true });
+}
 
 console.log('oracle cache seed: touched-entry trim, exact warm seed and legacy restore ok');

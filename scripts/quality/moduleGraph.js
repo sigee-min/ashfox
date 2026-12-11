@@ -1,4 +1,5 @@
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 const ts = require('typescript');
 const { collectTypeScriptFiles } = require('../shared');
 
@@ -43,8 +44,42 @@ const dependencyGraph = (files, sources, compilerOptions = {}) => {
   );
 };
 
+const readCompilerOptions = (repoRoot, configName = 'tsconfig.json') => {
+  const configPath = path.join(repoRoot, configName);
+  const read = ts.readConfigFile(configPath, ts.sys.readFile);
+  if (read.error) {
+    throw new Error(ts.flattenDiagnosticMessageText(read.error.messageText, '\n'));
+  }
+  return ts.parseJsonConfigFileContent(read.config, ts.sys, path.dirname(configPath)).options;
+};
+
+const loadModuleGraph = (roots, repoRoot, compilerOptions = readCompilerOptions(repoRoot)) => {
+  const files = collectTypeScriptFiles(roots);
+  const sources = new Map(files.map((file) => [file, fs.readFileSync(file, 'utf8')]));
+  return dependencyGraph(files, sources, compilerOptions);
+};
+
+/** Returns all files reachable from `entryFiles` in `graph`, or `null` when an entry is missing. */
+const reachableFiles = (graph, entryFiles) => {
+  const entries = [...entryFiles].map((file) => path.resolve(file));
+  if (entries.length === 0 || entries.some((entry) => !graph.has(entry))) return null;
+  const visited = new Set(entries);
+  const stack = [...entries];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    for (const next of graph.get(current) ?? []) {
+      if (visited.has(next)) continue;
+      visited.add(next);
+      stack.push(next);
+    }
+  }
+  return visited;
+};
+
 module.exports = {
   dependencyGraph,
   importSpecifiers,
+  loadModuleGraph,
+  reachableFiles,
   sourceFiles: collectTypeScriptFiles,
 };

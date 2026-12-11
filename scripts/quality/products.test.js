@@ -9,7 +9,20 @@ const {
   productDigest,
   showcaseInputs,
 } = require('./products');
-const { determinismSubsetSnapshot } = require('./productSubset');
+const {
+  DOMAIN_ENGINE_ENTRIES,
+  SHOWCASE_DOMAINS,
+  assertDomainClosures,
+  buildDomainClosures,
+  determinismSubsetSnapshot,
+  narrowSnapshotToDomains,
+  selectProductScope,
+} = require('./productSubset');
+const {
+  formatDomainSummary,
+  hashDomainClosures,
+  parseChangedFilesEnv,
+} = require('./oracleCacheSeed');
 const {
   KNOWN_ISSUES,
   formatGateReport,
@@ -136,7 +149,112 @@ const main = async () => {
   assert.deepEqual(listGlbPaths([{ path: 'packs/p.zip', bytes: pack }]), ['packs/p.zip!/m/m.glb']);
   register();
   const { readSnapshot } = require('@ashfox/asset-build');
-  const fullSnap = readSnapshot(path.resolve(__dirname, '../../showcase/.ashfoxworkspace'));
+  const root = path.resolve(__dirname, '../..');
+  const fullSnap = readSnapshot(path.join(root, 'showcase/.ashfoxworkspace'));
+  const closures = buildDomainClosures({ root, snapshot: fullSnap });
+  assertDomainClosures(closures, fullSnap);
+
+  // AC1: Per-domain input closure and scope selection (hard-cut #1081).
+  const worldScope = selectProductScope(
+    ['packages/engine-core/src/compiler/world/compile.ts'],
+    closures,
+  );
+  assert.deepEqual(worldScope.domains, [...DOMAINS]);
+  const stormScope = selectProductScope(['showcase/assets/sounds/storm.ashfox'], closures);
+  assert.deepEqual(stormScope.domains, ['sounds', 'packs']);
+  assert.deepEqual(stormScope.packs, ['survival_ogg', 'voxel_game']);
+  const slashScope = selectProductScope(['showcase/assets/sounds/sword_slash.ashfox'], closures);
+  assert.deepEqual(slashScope.domains, ['sounds', 'packs']);
+  assert.deepEqual(slashScope.packs, ['voxel_game']);
+  const unboundScope = selectProductScope(['showcase/assets/sounds/arcane_cast.ashfox'], closures);
+  assert.deepEqual(unboundScope.domains, ['sounds']);
+  assert.deepEqual(unboundScope.packs, []);
+  const presetsScope = selectProductScope(['library/std/core/look/presets.ashfox'], closures);
+  assert.deepEqual(presetsScope.domains, ['worlds', 'std']);
+  const themeScope = selectProductScope(
+    ['library/std/core/theme/medieval_kingdom.ashfox'],
+    closures,
+  );
+  assert.deepEqual(themeScope.domains, ['sounds', 'std']);
+  for (const sharedFile of [
+    'library/sdk/spec/adoption.json',
+    'library/sdk/spec/worldManifest.ts',
+    'packages/internal-contracts/src/index.js',
+  ]) {
+    assert.deepEqual(selectProductScope([sharedFile], closures).domains, [...DOMAINS]);
+  }
+  assert.deepEqual(selectProductScope(null, closures).domains, [...DOMAINS]);
+  const unprovable = buildDomainClosures({
+    root,
+    snapshot: fullSnap,
+    engineEntries: { ...DOMAIN_ENGINE_ENTRIES, sounds: ['packages/asset-build/src/missing.ts'] },
+  });
+  assert.equal(unprovable.unprovable, true);
+  assert.deepEqual(
+    selectProductScope(['showcase/assets/sounds/arcane_cast.ashfox'], unprovable).domains,
+    [...DOMAINS],
+  );
+
+  // AC2: Dropping a domain entry point from its closure fails the guard test.
+  const droppedEngine = {
+    ...closures,
+    domains: {
+      ...closures.domains,
+      sounds: {
+        ...closures.domains.sounds,
+        fileSet: new Set(
+          closures.domains.sounds.files.filter((f) => f !== 'packages/asset-build/src/index.ts'),
+        ),
+      },
+    },
+  };
+  assert.throws(
+    () => assertDomainClosures(droppedEngine, fullSnap),
+    /Domain "sounds" closure is missing engine entry/,
+  );
+  const droppedAsset = {
+    ...closures,
+    packs: {
+      ...closures.packs,
+      survival_ogg: {
+        ...closures.packs.survival_ogg,
+        fileSet: new Set(
+          closures.packs.survival_ogg.files.filter(
+            (f) => f !== 'showcase/assets/sounds/storm.ashfox',
+          ),
+        ),
+      },
+    },
+  };
+  assert.throws(
+    () => assertDomainClosures(droppedAsset, fullSnap),
+    /Pack "survival_ogg" closure is missing bound entry/,
+  );
+
+  // Per-domain snapshot narrowing, summary formatting, and per-domain cache hashes.
+  const soundsOnly = narrowSnapshotToDomains(fullSnap, ['sounds'], []);
+  assert.equal(soundsOnly.narrowed, true);
+  assert.deepEqual(
+    soundsOnly.snapshot.config.packages.map((p) => p.name),
+    ['sounds'],
+  );
+  assert.deepEqual(soundsOnly.snapshot.config.packs, []);
+  const oggPack = narrowSnapshotToDomains(fullSnap, ['sounds', 'packs'], ['survival_ogg']);
+  assert.deepEqual(
+    oggPack.snapshot.config.packs.map((p) => p.name),
+    ['survival_ogg'],
+  );
+  assert.equal(narrowSnapshotToDomains(fullSnap, ['std'], []).snapshot, null);
+  assert.match(formatDomainSummary(unboundScope, DOMAINS).line, /unchanged \(closure\)/);
+  const hashesA = hashDomainClosures(closures, SHOWCASE_DOMAINS, 'tc:1', root);
+  const hashesB = hashDomainClosures(closures, SHOWCASE_DOMAINS, 'tc:2', root);
+  assert.equal(Object.keys(hashesA).length, SHOWCASE_DOMAINS.length);
+  assert.notEqual(hashesA.sounds, hashesB.sounds);
+  assert.equal(new Set(Object.values(hashesA)).size, SHOWCASE_DOMAINS.length);
+
+  // Per-domain subset checks skip unaffected domains on scoped PR runs.
+  const activeScope = selectProductScope(parseChangedFilesEnv(process.env), closures);
+  const activeSet = new Set(activeScope.domains);
   const { subset, snapshot: slicedSnap } = determinismSubsetSnapshot(fullSnap);
   assert.equal(subset, true);
   for (const file of [
@@ -161,31 +279,43 @@ const main = async () => {
       message: 'Unresolved import "std/model/rig/biped" from "assets/models/goblin_raider.ashfox"',
     },
   );
-  assert.deepEqual(
-    slicedSnap.config.packages
-      .find((p) => p.name === 'worlds')
-      .manifest.entries.map((e) => e.name)
-      .sort(),
-    ['metro_crossing', 'thornhold_basin'],
-  );
-  assert.deepEqual(
-    slicedSnap.config.packages.find((p) => p.name === 'sounds').manifest.entries.map((e) => e.name),
-    ['storm'],
-  );
-  assert.deepEqual(
-    slicedSnap.config.packages
-      .find((p) => p.name === 'sprites')
-      .manifest.entries.map((e) => e.name),
-    ['iron_sword'],
-  );
-  assert.deepEqual(
-    slicedSnap.config.packages.find((p) => p.name === 'vfx').manifest.entries.map((e) => e.name),
-    ['flame_cleave'],
-  );
-  assert.deepEqual(
-    slicedSnap.config.packs.map((p) => p.name),
-    ['survival_ogg'],
-  );
+  if (activeSet.has('worlds')) {
+    assert.deepEqual(
+      slicedSnap.config.packages
+        .find((p) => p.name === 'worlds')
+        .manifest.entries.map((e) => e.name)
+        .sort(),
+      ['metro_crossing', 'thornhold_basin'],
+    );
+  }
+  if (activeSet.has('sounds')) {
+    assert.deepEqual(
+      slicedSnap.config.packages
+        .find((p) => p.name === 'sounds')
+        .manifest.entries.map((e) => e.name),
+      ['storm'],
+    );
+  }
+  if (activeSet.has('sprites')) {
+    assert.deepEqual(
+      slicedSnap.config.packages
+        .find((p) => p.name === 'sprites')
+        .manifest.entries.map((e) => e.name),
+      ['iron_sword'],
+    );
+  }
+  if (activeSet.has('vfx')) {
+    assert.deepEqual(
+      slicedSnap.config.packages.find((p) => p.name === 'vfx').manifest.entries.map((e) => e.name),
+      ['flame_cleave'],
+    );
+  }
+  if (activeSet.has('packs')) {
+    assert.deepEqual(
+      slicedSnap.config.packs.map((p) => p.name),
+      ['survival_ogg'],
+    );
+  }
   // CI GLB shards partition every GLB exactly once; an unsharded run selects all of them.
   const shardPaths = ['b.glb', 'a.glb', 'pack.zip!/c.glb', 'd.glb', 'e.glb', 'a.glb'];
   const unique = [...new Set(shardPaths)].sort();
