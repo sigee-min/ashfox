@@ -272,29 +272,15 @@ const placeSeatRelativeToFocal = (
 const lowerFramedWallLineAnchor = (
   entry: FramedWallLineAnchor,
   room: StructureRoomMeta,
-  floorY: number,
-  arch: StyleDnaArch,
   volumes: InteriorVolumeSpec[],
   props: InteriorPropSpec[],
   stories: InteriorStoryAst[],
 ): void => {
+  const fallbackWall = OPPOSITE[ANCHOR_FACING[entry.anchor]];
   for (const sub of entry.items) {
-    if (sub.item !== 'prop') {
-      lowerNestedItems([sub], room, entry.anchor, floorY, arch, undefined, volumes, props, stories);
-      continue;
-    }
-    lowerNestedProp(
-      sub.spec,
-      room,
-      entry.anchor,
-      floorY,
-      arch,
-      undefined,
-      props,
-      stories,
-      undefined,
-      entry.group_id,
-    );
+    if (sub.item === 'alcove') volumes.push(convertAlcoveAst(sub.spec, room, fallbackWall));
+    else if (sub.item === 'story') stories.push(sub.spec);
+    else props.push(sub.spec);
   }
 };
 
@@ -370,9 +356,8 @@ export const lowerGroupProps = (
   arch: StyleDnaArch = 'rustic',
 ): void => {
   if (group.kind === 'wall_line') {
-    const floorY = room.from[1] + 1;
     for (const entry of group.anchors) {
-      lowerFramedWallLineAnchor(entry, room, floorY, arch, volumes, props, stories);
+      lowerFramedWallLineAnchor(entry, room, volumes, props, stories);
     }
     return;
   }

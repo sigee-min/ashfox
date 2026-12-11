@@ -7,6 +7,7 @@ import type {
   InteriorSubItemAst,
   InteriorVolumeAst,
 } from '../../../project/structure/interiorDef';
+import type { InteriorPropSpec, StyleDna } from './contract';
 
 export type VolumeAnchor =
   'north' | 'south' | 'east' | 'west' | 'nw' | 'ne' | 'sw' | 'se' | 'center';
@@ -32,8 +33,10 @@ export type FramedInteriorVolume =
   | Exclude<InteriorVolumeAst, { kind: 'platform' | 'sunken' | 'partition' }>;
 export interface FramedWallLineAnchor {
   readonly anchor: InteriorAnchor;
-  readonly group_id: string;
-  readonly items: readonly InteriorSubItemAst[];
+  readonly items: readonly (
+    | Exclude<InteriorSubItemAst, { item: 'prop' }>
+    | { readonly item: 'prop'; readonly spec: InteriorPropSpec }
+  )[];
 }
 export interface FramedWallLineGroup {
   readonly id: string;
@@ -44,7 +47,8 @@ export type FramedFocalGroup = Omit<InteriorGroupAst, 'kind'> & {
   readonly kind: Exclude<InteriorGroupAst['kind'], 'wall_line'>;
 };
 export type FramedInteriorGroup = FramedWallLineGroup | FramedFocalGroup;
-export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes' | 'groups'> & {
+export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes' | 'groups' | 'dna'> & {
+  readonly dna: StyleDna;
   readonly volumes: readonly FramedInteriorVolume[];
   readonly groups: readonly FramedInteriorGroup[];
 };

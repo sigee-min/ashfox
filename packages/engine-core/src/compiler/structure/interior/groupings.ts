@@ -27,8 +27,10 @@ const COMPOSITE_GROUPING_KINDS: ReadonlySet<string> = new Set([
 export const isCompositeGroupingKind = (kind: string): boolean =>
   COMPOSITE_GROUPING_KINDS.has(kind);
 
+type ExpandedGroupProp = InteriorPropSpec & { readonly size: IntVec2 };
+
 interface GroupingExpandResult {
-  readonly props: readonly InteriorPropSpec[];
+  readonly props: readonly ExpandedGroupProp[];
   readonly stories: readonly InteriorStoryAst[];
 }
 
@@ -67,7 +69,7 @@ const rotateItemFacing = (
   return CW_ROT[itemFacing];
 };
 
-const mapLocalItemToWorld = (
+const mapTemplateItem = (
   item: LocalGroupItem,
   origin: Vec3,
   gw: number,
@@ -75,20 +77,20 @@ const mapLocalItemToWorld = (
   groupFacing: CardinalFacing,
 ): { readonly at: Vec3; readonly facing: CardinalFacing } => {
   const [ox, oy, oz] = origin;
-  const worldFacing = rotateItemFacing(item.facing, groupFacing);
+  const facing = rotateItemFacing(item.facing, groupFacing);
   const [iw, id] = item.size;
   const [subW, subD] = item.facing === 'east' || item.facing === 'west' ? [id, iw] : [iw, id];
   const wy = oy + (item.yOffset ?? 0);
   if (groupFacing === 'north') {
-    return { at: [ox + gw - item.lx - subW, wy, oz + gd - item.lz - subD], facing: worldFacing };
+    return { at: [ox + gw - item.lx - subW, wy, oz + gd - item.lz - subD], facing };
   }
   if (groupFacing === 'east') {
-    return { at: [ox + item.lz, wy, oz + gw - item.lx - subW], facing: worldFacing };
+    return { at: [ox + item.lz, wy, oz + gw - item.lx - subW], facing };
   }
   if (groupFacing === 'west') {
-    return { at: [ox + gd - item.lz - subD, wy, oz + item.lx], facing: worldFacing };
+    return { at: [ox + gd - item.lz - subD, wy, oz + item.lx], facing };
   }
-  return { at: [ox + item.lx, wy, oz + item.lz], facing: worldFacing };
+  return { at: [ox + item.lx, wy, oz + item.lz], facing };
 };
 
 const buildHearthLoungeItems = (
@@ -284,8 +286,8 @@ const buildExpandedPropSpec = (
   gd: number,
   groupFacing: CardinalFacing,
   zoneId?: string,
-): InteriorPropSpec => {
-  const mapped = mapLocalItemToWorld(item, origin, gw, gd, groupFacing);
+): ExpandedGroupProp => {
+  const mapped = mapTemplateItem(item, origin, gw, gd, groupFacing);
   return {
     id: `${ast.id}:${item.key}`,
     kind: item.kind,
@@ -318,7 +320,7 @@ const resolveGroupingOrigin = (
 /** Expands a composite interior grouping into coordinated props and optional tabletop story. */
 export const expandCompositeGrouping = (
   ast: InteriorPropAst,
-  room: StructureRoomMeta,
+  room: Pick<StructureRoomMeta, 'from' | 'to'>,
   onFallback: InteriorAnchor,
   fallbackY: number,
   arch: StyleDnaArch,

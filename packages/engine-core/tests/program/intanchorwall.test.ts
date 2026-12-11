@@ -331,18 +331,56 @@ const testWallLineTranslationPreservesGroupAndSolverDeltas = (): void => {
   assert.equal(sId.placed_props.find((p) => p.id === 't1')?.nudged, true);
 };
 
+const assertWallLineCompositeFrameParity = (
+  op: InteriorRoomOp,
+  identity: InteriorRoomInput,
+  rotated: InteriorRoomInput,
+): void => {
+  const reflection = { rotate: 0 as const, mirrorX: true, offset: [10, 0, 0] as const };
+  const reflected = lowerInteriorAstToInput(
+    transformInteriorOpByFrame(op, reflection, ROOM_META),
+    ROOM_META,
+    [],
+    1,
+  ).roomInput;
+  const poses = (input: InteriorRoomInput, anchor: string) =>
+    input.props
+      ?.filter((p) => p.id.startsWith(`sn@${anchor}:`))
+      .map((p) => [p.id, p.kind, p.at, p.facing]);
+
+  assert.deepEqual(poses(identity, 'nw_2'), [
+    ['sn@nw_2:desk', 'table', [1, 1, 1], 'south'],
+    ['sn@nw_2:chair', 'swivel_chair', [1, 1, 2], 'north'],
+  ]);
+  assert.deepEqual(poses(rotated, 'nw_2'), [
+    ['sn@nw_2:desk', 'table', [14, 1, 4], 'west'],
+    ['sn@nw_2:chair', 'swivel_chair', [13, 1, 4], 'east'],
+  ]);
+  assert.deepEqual(poses(identity, 'north_0'), [
+    ['sn@north_0:desk', 'table', [4, 1, 1], 'south'],
+    ['sn@north_0:chair', 'swivel_chair', [4, 1, 2], 'north'],
+  ]);
+  assert.deepEqual(poses(reflected, 'north_0'), [
+    ['sn@north_0:desk', 'table', [5, 1, 1], 'south'],
+    ['sn@north_0:chair', 'swivel_chair', [6, 1, 2], 'north'],
+  ]);
+  const study = rotated.stories?.find((s) => s.id === 'sn@nw_2:story');
+  assert.equal(study?.on_target, 'sn@nw_2:desk');
+  assert.equal(study?.facing, 'west');
+};
+
 const testWallLineRotatedMultiAnchorPreservesGroupSemantics = (): void => {
   const op: InteriorRoomOp = {
     op: 'interior',
     room: 'hall',
-    dna: { arch: 'rustic', organic: 0 },
+    dna: { arch: 'rustic', furn: 'modern', organic: 0 },
     volumes: [],
     props: [],
     groups: [
       {
         id: 'wl_multi',
         kind: 'wall_line',
-        on: ['north', 'east'],
+        on: ['north', 'east', 'nw'],
         items: [
           { item: 'prop', spec: { id: 't1', kind: 'table', size: [2, 1] } },
           { item: 'prop', spec: { id: 'sn', kind: 'study_nook' } },
@@ -382,8 +420,9 @@ const testWallLineRotatedMultiAnchorPreservesGroupSemantics = (): void => {
   assert.equal(c0.at[2] - t0.at[2], 2);
   assert.deepEqual(
     inRot.stories?.filter((s) => s.kind === 'tea_ceremony').map((s) => s.on_target),
-    ['t1@north_0', 't1@east_1'],
+    ['t1@north_0', 't1@east_1', 't1@nw_2'],
   );
+  assertWallLineCompositeFrameParity(op, inId, inRot);
 };
 
 testLowerPropsAndGroupingAnchors();
