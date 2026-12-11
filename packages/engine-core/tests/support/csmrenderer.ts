@@ -2,7 +2,30 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { WebGLShadowMap } from 'three/src/renderers/webgl/WebGLShadowMap.js';
 
+function mockRenderbufferSamples(
+  colorSamples: readonly number[] = [],
+  depthSamples: readonly number[] = [],
+) {
+  const RENDERBUFFER = 0x8d41;
+  const RGBA16F = 0x881a;
+  const DEPTH_COMPONENT24 = 0x81a6;
+  const SAMPLES = 0x80a9;
+  return {
+    RENDERBUFFER,
+    RGBA16F,
+    DEPTH_COMPONENT24,
+    SAMPLES,
+    getInternalformatParameter: (target: number, format: number, pname: number) => {
+      assert.equal(target, RENDERBUFFER);
+      assert.equal(pname, SAMPLES);
+      assert.ok(format === RGBA16F || format === DEPTH_COMPONENT24);
+      return Int32Array.from(format === RGBA16F ? colorSamples : depthSamples);
+    },
+  };
+}
+
 export const mockFramebufferBlit = (blitFramebuffer: (...args: number[]) => void) => ({
+  ...mockRenderbufferSamples(),
   READ_FRAMEBUFFER_BINDING: 0x8caa,
   DRAW_FRAMEBUFFER_BINDING: 0x8ca6,
   READ_FRAMEBUFFER: 0x8ca8,
@@ -19,7 +42,15 @@ export const mockFramebufferBlit = (blitFramebuffer: (...args: number[]) => void
   blitFramebuffer,
 });
 
-export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
+export function mockRenderer(
+  scene: THREE.Scene,
+  width = 1920,
+  height = 1080,
+  samples: readonly [color: readonly number[], depth: readonly number[]] = [
+    [4, 2],
+    [4, 2],
+  ],
+) {
   let target: THREE.WebGLRenderTarget | null = null;
   let cubeFace = 0;
   let mipLevel = 0;
@@ -44,6 +75,7 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
   const noop = () => undefined;
   const renderer = {
     coordinateSystem: THREE.WebGLCoordinateSystem,
+    capabilities: { maxSamples: 4, maxTextureSize: 16384 },
     toneMapping: THREE.NoToneMapping,
     toneMappingExposure: 1,
     shadowMap: {
@@ -72,6 +104,8 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
       },
     },
     getContext: () => ({
+      ...mockRenderbufferSamples(...samples),
+      COLOR_BUFFER_BIT: 0x4000,
       READ_FRAMEBUFFER: 0x8ca8,
       DRAW_FRAMEBUFFER: 0x8ca9,
       READ_FRAMEBUFFER_BINDING: 0x8caa,

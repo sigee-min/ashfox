@@ -8,6 +8,7 @@ import {
   createAshfoxWorldPost,
 } from '../../../../library/sdk/three/adapters/v185';
 import { mockRenderer, targetBytes } from '../support/csmrenderer';
+import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 import { baseAtmosphere } from '../support/worldatmo';
 
 // Epic #686 limits at the two reference display sizes.
@@ -18,10 +19,15 @@ const tiers = [
   ['mobile', 0, 0, 2, 48],
 ] as const;
 
-function renderPostFixture(quality: LookQualityTier, width: number, height: number) {
+function renderPostFixture(
+  quality: LookQualityTier,
+  width: number,
+  height: number,
+  samples?: Parameters<typeof mockRenderer>[3],
+) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
-  const mock = mockRenderer(scene, width, height);
+  const mock = mockRenderer(scene, width, height, samples);
   const renderer = mock.renderer;
   const draws: { name: string; target: THREE.WebGLRenderTarget | null }[] = [];
   const draw = renderer.render.bind(renderer);
@@ -85,6 +91,122 @@ function testTierGraphs(): void {
   }
 }
 
+function testAttachmentSampleCounts(): void {
+  for (const [color, depth, expected] of [
+    [[2, 1], [4, 2], 2],
+    [[4, 2], [2], 2],
+    [[2], [4], 0],
+    [[], [4, 2], 0],
+  ] as const) {
+    const { renderer, post, draws } = renderPostFixture('high', 64, 64, [color, depth]);
+    assert.equal(renderer.capabilities.maxSamples, 4);
+    assert.equal(draws[0]?.target?.samples, expected);
+    post.dispose();
+  }
+}
+
+interface ScenePixels {
+  color: (number | undefined)[];
+  depth: number[];
+}
+
+function mockResolvedPixels(renderer: THREE.WebGLRenderer) {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const buffers = new Map<WebGLFramebuffer, ScenePixels>();
+  const textures = new Map<THREE.Texture, ScenePixels>();
+  const bindings = new Map<number, WebGLFramebuffer | null>();
+  const buffer = (fbo: WebGLFramebuffer): ScenePixels => {
+    let pixels = buffers.get(fbo);
+    if (!pixels) {
+      pixels = { color: [], depth: [] };
+      buffers.set(fbo, pixels);
+    }
+    return pixels;
+  };
+  gl.bindFramebuffer = (binding, fbo) => {
+    bindings.set(binding, fbo);
+  };
+  gl.getParameter = (name) =>
+    bindings.get(
+      name === gl.READ_FRAMEBUFFER_BINDING ? gl.READ_FRAMEBUFFER : gl.DRAW_FRAMEBUFFER,
+    ) ?? null;
+  gl.blitFramebuffer = (...args) => {
+    const src = buffer(bindings.get(gl.READ_FRAMEBUFFER)!);
+    const dst = buffer(bindings.get(gl.DRAW_FRAMEBUFFER)!);
+    if (args[8]! & gl.COLOR_BUFFER_BIT) dst.color = [...src.color];
+    if (args[8]! & gl.DEPTH_BUFFER_BIT) dst.depth = [...src.depth];
+  };
+  renderer.getContext = () => gl;
+  return {
+    textures,
+    attachment(target: THREE.WebGLRenderTarget): ScenePixels {
+      const props = renderer.properties.get(target) as { __webglFramebuffer: WebGLFramebuffer };
+      const pixels = buffer(props.__webglFramebuffer);
+      textures.set(target.texture, pixels);
+      return pixels;
+    },
+  };
+}
+
+function drawWaterPixels(pixels: ScenePixels, samples: number): void {
+  // The explicit resolve has discarded the source MSAA color renderbuffer.
+  if (samples) pixels.color = [undefined, undefined, undefined];
+  for (const index of [1, 2]) {
+    const waterDepth = 0.5;
+    if (waterDepth >= (pixels.depth[index] ?? 1)) continue;
+    pixels.color[index] = 0.75;
+    pixels.depth[index] = waterDepth;
+  }
+}
+
+function testExplicitResolveWaterPixels(): void {
+  const scene = new THREE.Scene();
+  const water = new THREE.Mesh(
+    new THREE.PlaneGeometry(),
+    new THREE.ShaderMaterial({
+      uniforms: { uSceneColorMap: { value: null }, uSceneDepthMap: { value: null } },
+    }),
+  );
+  water.position.z = -2;
+  scene.add(water);
+  scene.userData.__ashfoxWaterPostRegistry = {
+    meshes: new Set([water]),
+    mats: new Set([water.material]),
+  };
+  const { renderer } = mockRenderer(scene, 64, 64);
+  const { textures, attachment } = mockResolvedPixels(renderer);
+  const opaqueColor = [0.25, 0.5, 1.5];
+  const opaqueDepth = [0.6, 0.3, 0.8];
+  let graded: ScenePixels | undefined;
+  renderer.render = (s) => {
+    if (s === scene) {
+      const target = renderer.getRenderTarget()!;
+      const resolved = attachment(target);
+      if (renderer.autoClear) {
+        assert.equal(target.samples, 4);
+        resolved.color = [...opaqueColor];
+        resolved.depth = [...opaqueDepth];
+      } else {
+        const refraction = textures.get(water.material.uniforms.uSceneColorMap!.value);
+        assert.deepEqual(refraction?.color, opaqueColor);
+        drawWaterPixels(resolved, target.samples);
+      }
+    } else {
+      const { material } = s.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+      if (material.name === 'AshfoxWorldGradeShader') {
+        graded = textures.get(material.uniforms.tDiffuse!.value);
+      }
+    }
+  };
+  const post = createAshfoxWorldPost(renderer, scene, { quality: 'high' });
+  post.setEnabled(true);
+  assert.equal(post.render(new THREE.PerspectiveCamera()), true);
+  assert.deepEqual(graded, { color: [0.25, 0.5, 0.75], depth: [0.6, 0.3, 0.5] });
+  post.dispose();
+  water.geometry.dispose();
+  water.material.dispose();
+}
+
 function readGradeMidpoint(texture: THREE.Data3DTexture): number {
   const { data, width, height, depth } = texture.image;
   assert.ok(data instanceof Uint16Array);
@@ -130,6 +252,65 @@ function authoredAtmosphere(threshold: number, contrast: number, saturation: num
     grade: { warmRgb: [255, 230, 180], coolRgb: [190, 200, 255], contrast, saturation },
     exposureEv: ev,
   });
+}
+
+function bloomFixturePixels(
+  material: THREE.ShaderMaterial,
+  width: number,
+  height: number,
+): readonly GlslValue[] {
+  const { fragmentShader, uniforms } = material;
+  const sourceSize = uniforms.tBloomSource!.value.image;
+  const size = uniforms.uBloomSize!.value.toArray();
+  return [0, 1].map((x) =>
+    evaluateKernel(
+      fragmentShader,
+      'ashfoxBloomPrefilter',
+      [0, [x, 0], size, uniforms.uBloomThreshold!.value],
+      {
+        textureSize: () => [sourceSize.width, sourceSize.height],
+        ivec2: (...coords) => coords.map(Number).map(Math.trunc),
+        texelFetch: (_source, coords, lod) => {
+          assert.ok(Array.isArray(coords));
+          const [sx, sy] = coords as number[];
+          assert.ok(sx! >= 0 && sx! < width && sy! >= 0 && sy! < height);
+          assert.equal(lod, 0);
+          const light = sx! < 4 ? 0.8 : sx === width - 1 && sy === height - 1 ? 2 : 0;
+          return [light, light, light, 1];
+        },
+      },
+    ),
+  );
+}
+
+function testBloomPixels(): void {
+  for (const [width, height, footprintArea] of [
+    [8, 4, 16],
+    [9, 5, 25],
+  ] as const) {
+    const scene = new THREE.Scene();
+    const root = new THREE.Group();
+    root.userData.worldMeta = { atmosphere: authoredAtmosphere(0.88, 1, 1, 0) };
+    const atmo = createAshfoxWorldAtmosphere(scene);
+    atmo.attach(root);
+    atmo.setEnabled(true);
+    const { renderer } = mockRenderer(scene, width, height);
+    const post = createAshfoxWorldPost(renderer, scene, { quality: 'balanced' });
+    let output: readonly GlslValue[] | undefined;
+    renderer.render = (s) => {
+      const mesh = s.children[0];
+      if (!(mesh instanceof THREE.Mesh) || mesh.material.name !== 'AshfoxBloomPrefilter') return;
+      output = bloomFixturePixels(mesh.material, width, height);
+    };
+    post.setEnabled(true);
+    assert.equal(post.render(new THREE.PerspectiveCamera()), true);
+    assert.ok(output);
+    assert.deepEqual(output[0], [0, 0, 0], 'below-threshold white wall');
+    const lantern = (2 - 0.88) / footprintArea;
+    assert.deepEqual(output[1], [lantern, lantern, lantern], 'one-pixel HDR lantern');
+    post.dispose();
+    atmo.dispose();
+  }
 }
 
 function testAuthoredLook(): void {
@@ -219,6 +400,9 @@ function testRetiredTuning(): void {
 }
 
 testTierGraphs();
+testAttachmentSampleCounts();
+testExplicitResolveWaterPixels();
+testBloomPixels();
 testRenderFailure();
 testAuthoredLook();
 testRetiredTuning();

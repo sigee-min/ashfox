@@ -4,7 +4,7 @@ import {
   WORLD_WATER_TUNING,
   type WaterTuningSpec,
 } from '../../spec/water';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
+import { LOOK_QUALITY_TIERS, type LookQualityTier, type LookQualitySpec } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { fitWorldPostSize, WorldPostEffects } from './worldPostFx';
 import type { AshfoxWorldPost } from './worldTypes';
@@ -34,6 +34,16 @@ function isPostObjectVisible(obj: THREE.Object3D): boolean {
   return true;
 }
 
+function waterBounds(mesh: THREE.Mesh, out: THREE.Box3): void {
+  const geometry = mesh.geometry;
+  if (geometry && !geometry.boundingBox) geometry.computeBoundingBox();
+  if (geometry?.boundingBox) {
+    out.copy(geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
+  } else {
+    out.setFromObject(mesh);
+  }
+}
+
 function hasVisibleWaterInFrustum(
   reg: AshfoxWaterPostRegistry | undefined,
   camera: THREE.Camera,
@@ -48,44 +58,35 @@ function hasVisibleWaterInFrustum(
   for (const mesh of reg.meshes) {
     if (!isPostObjectVisible(mesh)) continue;
     mesh.updateWorldMatrix(true, false);
-    if (mesh.geometry) {
-      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      if (mesh.geometry.boundingBox) {
-        boxScratch.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
-      } else {
-        boxScratch.setFromObject(mesh);
-      }
-    } else {
-      boxScratch.setFromObject(mesh);
-    }
+    waterBounds(mesh, boxScratch);
     if (!boxScratch.isEmpty() && frustum.intersectsBox(boxScratch)) return true;
   }
   return false;
 }
 
+function setWaterUniform(material: THREE.ShaderMaterial, name: string, value: unknown): void {
+  const uniform = material.uniforms[name];
+  if (uniform) uniform.value = value;
+}
+
 function syncWaterUniforms(
   mats: Set<THREE.ShaderMaterial>,
   camera: THREE.Camera,
-  refRt: THREE.WebGLRenderTarget,
-  depthTex: THREE.DepthTexture | null | undefined,
-  hasDepth: boolean,
-  w: number,
-  h: number,
+  opaque: THREE.WebGLRenderTarget,
 ): void {
-  const persp = camera as THREE.PerspectiveCamera;
-  const near = typeof persp.near === 'number' ? persp.near : 0.25;
-  const far = typeof persp.far === 'number' ? persp.far : 1000;
-  for (const m of mats) {
-    if (!m.uniforms?.uSceneColorMap) continue;
-    m.uniforms.uSceneColorMap.value = hasDepth ? refRt.texture : null;
-    if (m.uniforms.uSceneDepthMap)
-      m.uniforms.uSceneDepthMap.value = hasDepth ? (depthTex ?? null) : null;
-    if (m.uniforms.uHasSceneDepth) m.uniforms.uHasSceneDepth.value = hasDepth ? 1 : 0;
-    if (m.uniforms.uSceneProjectionInverse)
-      m.uniforms.uSceneProjectionInverse.value = camera.projectionMatrixInverse;
-    if (m.uniforms.uCameraNear) m.uniforms.uCameraNear.value = near;
-    if (m.uniforms.uCameraFar) m.uniforms.uCameraFar.value = far;
-    if (m.uniforms.uResolution?.value) (m.uniforms.uResolution.value as THREE.Vector2).set(w, h);
+  const perspective = camera as THREE.PerspectiveCamera;
+  const near = typeof perspective.near === 'number' ? perspective.near : 0.25;
+  const far = typeof perspective.far === 'number' ? perspective.far : 1000;
+  for (const material of mats) {
+    if (!material.uniforms?.uSceneColorMap) continue;
+    material.uniforms.uSceneColorMap.value = opaque.texture;
+    setWaterUniform(material, 'uSceneDepthMap', opaque.depthTexture);
+    setWaterUniform(material, 'uHasSceneDepth', 1);
+    setWaterUniform(material, 'uSceneProjectionInverse', camera.projectionMatrixInverse);
+    setWaterUniform(material, 'uCameraNear', near);
+    setWaterUniform(material, 'uCameraFar', far);
+    const resolution = material.uniforms.uResolution?.value as THREE.Vector2 | undefined;
+    resolution?.set(opaque.width, opaque.height);
   }
 }
 
@@ -141,49 +142,65 @@ export function createAshfoxWorldPost(
   scene: THREE.Scene,
   options?: AshfoxWorldPostOptions,
 ): AshfoxWorldPost {
-  const quality = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
-  const water = options?.waterTuning ?? WORLD_WATER_TUNING;
-  const effects = new WorldPostEffects(quality, water);
-  let sceneRT: THREE.WebGLRenderTarget | null = null;
-  let refractRT: THREE.WebGLRenderTarget | null = null;
-  let enabled = false;
-  const size = new THREE.Vector2();
-  const frustum = new THREE.Frustum();
-  const projScreenMatrix = new THREE.Matrix4();
-  const boxScratch = new THREE.Box3();
-
-  const ensureSceneRT = (w: number, h: number): THREE.WebGLRenderTarget => {
-    if (sceneRT?.width === w && sceneRT.height === h) return sceneRT;
-    disposeTarget(sceneRT);
-    const bridge = threeAdapter().renderer;
-    const samples = Math.min(
-      quality.msaaSamples,
-      renderer.capabilities?.maxSamples ?? quality.msaaSamples,
-    );
-    sceneRT = bridge.createHdrTarget(w, h, true, samples);
-    effects.setSize(w, h);
-    return sceneRT;
+  const pass = new WorldPostPass(renderer, scene, options);
+  return {
+    render: (camera) => pass.render(camera),
+    setSize: (w, h) => pass.setSize(w, h),
+    setEnabled: (enabled) => pass.setEnabled(enabled),
+    isEnabled: () => pass.isEnabled(),
+    dispose: () => pass.dispose(),
   };
+}
 
-  const ensureRefract = (w: number, h: number): THREE.WebGLRenderTarget => {
-    if (refractRT?.width === w && refractRT.height === h) return refractRT;
-    disposeTarget(refractRT);
+class WorldPostPass implements AshfoxWorldPost {
+  private readonly quality: LookQualitySpec;
+  private readonly water: WaterTuningSpec;
+  private readonly effects: WorldPostEffects;
+  private sceneRT: THREE.WebGLRenderTarget | null = null;
+  private waterRT: THREE.WebGLRenderTarget | null = null;
+  private enabled = false;
+  private readonly size = new THREE.Vector2();
+  private readonly frustum = new THREE.Frustum();
+  private readonly projScreenMatrix = new THREE.Matrix4();
+  private readonly boxScratch = new THREE.Box3();
+
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    private readonly scene: THREE.Scene,
+    options?: AshfoxWorldPostOptions,
+  ) {
+    this.quality = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
+    this.water = options?.waterTuning ?? WORLD_WATER_TUNING;
+    this.effects = new WorldPostEffects(this.quality, this.water);
+  }
+
+  private ensureSceneRT(w: number, h: number): THREE.WebGLRenderTarget {
+    if (this.sceneRT?.width === w && this.sceneRT.height === h) return this.sceneRT;
+    disposeTarget(this.sceneRT);
     const bridge = threeAdapter().renderer;
-    refractRT = bridge.createHdrTarget(w, h, bridge.supportsDepthTexture);
-    return refractRT;
-  };
+    const samples = bridge.selectHdrSamples(this.renderer, this.quality.msaaSamples);
+    this.sceneRT = bridge.createHdrTarget(w, h, samples);
+    this.effects.setSize(w, h);
+    return this.sceneRT;
+  }
 
-  const renderWaterPass = (
+  private ensureWaterTarget(w: number, h: number): THREE.WebGLRenderTarget {
+    if (this.waterRT?.width === w && this.waterRT.height === h) return this.waterRT;
+    disposeTarget(this.waterRT);
+    this.waterRT = threeAdapter().renderer.createHdrTarget(w, h);
+    return this.waterRT;
+  }
+
+  private renderWaterPass(
     reg: AshfoxWaterPostRegistry,
     camera: THREE.Camera,
-    target: THREE.WebGLRenderTarget,
-    w: number,
-    h: number,
-  ): void => {
-    const refRt = ensureRefract(w, h);
-    const blitOk = threeAdapter().renderer.blitTargets(renderer, target, refRt, w, h);
-    const depthTex = refRt.depthTexture ?? target.depthTexture;
-    syncWaterUniforms(reg.mats, camera, refRt, depthTex, blitOk && Boolean(depthTex), w, h);
+    opaque: THREE.WebGLRenderTarget,
+  ): THREE.WebGLRenderTarget {
+    const { renderer, scene } = this;
+    const target = this.ensureWaterTarget(opaque.width, opaque.height);
+    // Explicit MSAA resolve may discard the opaque color renderbuffer.
+    threeAdapter().renderer.blitTargets(renderer, opaque, target);
+    syncWaterUniforms(reg.mats, camera, opaque);
     const prevBg = scene.background;
     const depthWrites = Array.from(
       reg.mats,
@@ -207,9 +224,11 @@ export function createAshfoxWorldPost(
       scene.background = prevBg;
       for (const [material, depthWrite] of depthWrites) material.depthWrite = depthWrite;
     }
-  };
+    return target;
+  }
 
-  const renderFrame = (camera: THREE.Camera): void => {
+  private renderFrame(camera: THREE.Camera): void {
+    const { renderer, scene, size } = this;
     const ud: WorldPostSceneData = scene.userData;
     for (const hook of ud.__ashfoxBeforeRender ?? []) hook(renderer, scene, camera);
     renderer.getSize(size);
@@ -217,19 +236,19 @@ export function createAshfoxWorldPost(
     fitWorldPostSize(
       Math.max(1, size.x * pr),
       Math.max(1, size.y * pr),
-      quality,
-      water,
+      this.quality,
+      this.water,
       renderer.capabilities?.maxTextureSize ?? Infinity,
       size,
     );
-    const target = ensureSceneRT(size.x, size.y);
+    const target = this.ensureSceneRT(size.x, size.y);
     const reg = ud.__ashfoxWaterPostRegistry;
     const waterVisible = hasVisibleWaterInFrustum(
       reg,
       camera,
-      frustum,
-      projScreenMatrix,
-      boxScratch,
+      this.frustum,
+      this.projScreenMatrix,
+      this.boxScratch,
     );
     const prevRT = renderer.getRenderTarget();
     const prevAutoClear = renderer.autoClear;
@@ -239,13 +258,12 @@ export function createAshfoxWorldPost(
     try {
       renderer.toneMapping = THREE.NoToneMapping;
       renderWorldScene(renderer, scene, camera, target);
-      if (waterVisible && reg) renderWaterPass(reg, camera, target, size.x, size.y);
-      // SSR can consume this resolved HDR color (including receiver alpha) and depth after water.
+      const composite = waterVisible && reg ? this.renderWaterPass(reg, camera, target) : target;
       camera.layers.mask = prevCamMask;
-      effects.render(
+      this.effects.render(
         renderer,
         scene,
-        target,
+        composite,
         camera,
         ud.__ashfoxUnderwater ?? 0,
         ud.__ashfoxUnderwaterTime ?? 0,
@@ -257,35 +275,38 @@ export function createAshfoxWorldPost(
       renderer.toneMapping = prevToneMapping;
       restoreWaterLayer(savedWaterMasks);
     }
-  };
+  }
 
-  const clearRefraction = (): void => {
-    const reg = (scene.userData as { __ashfoxWaterPostRegistry?: AshfoxWaterPostRegistry })
-      .__ashfoxWaterPostRegistry;
-    if (reg) resetWaterUniforms(reg.mats);
-  };
+  private clearRefraction(): void {
+    const ud: WorldPostSceneData = this.scene.userData;
+    if (ud.__ashfoxWaterPostRegistry) resetWaterUniforms(ud.__ashfoxWaterPostRegistry.mats);
+  }
 
-  return {
-    render(camera) {
-      if (!enabled || !camera) return false;
-      renderFrame(camera);
-      return true;
-    },
-    setSize(w, h) {
-      size.set(w, h);
-    },
-    setEnabled(next) {
-      enabled = Boolean(next);
-      if (!enabled) clearRefraction();
-    },
-    isEnabled: () => enabled,
-    dispose() {
-      clearRefraction();
-      disposeTarget(sceneRT);
-      disposeTarget(refractRT);
-      sceneRT = null;
-      refractRT = null;
-      effects.dispose();
-    },
-  };
+  render(camera: THREE.Camera): boolean {
+    if (!this.enabled || !camera) return false;
+    this.renderFrame(camera);
+    return true;
+  }
+
+  setSize(w: number, h: number): void {
+    this.size.set(w, h);
+  }
+
+  setEnabled(next: boolean): void {
+    this.enabled = Boolean(next);
+    if (!this.enabled) this.clearRefraction();
+  }
+
+  isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  dispose(): void {
+    this.clearRefraction();
+    disposeTarget(this.sceneRT);
+    disposeTarget(this.waterRT);
+    this.sceneRT = null;
+    this.waterRT = null;
+    this.effects.dispose();
+  }
 }

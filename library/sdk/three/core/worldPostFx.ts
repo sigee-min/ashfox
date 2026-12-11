@@ -7,7 +7,7 @@ import { getActiveWorldPostLook } from './worldAtmo';
 import { WORLD_GRADE_LUT_DEFINES, WorldGradeLut } from './worldGradeLut';
 
 function postBytesPerPixel(tier: LookQualitySpec): number {
-  // HDR and depth per resolved pixel, per MSAA sample, and per refraction pixel.
+  // HDR and depth per resolved opaque pixel, per MSAA sample, and per water composite pixel.
   const sceneAndRefraction = 12 * (2 + tier.msaaSamples);
   // One RGBA16F GTAO/upsample target and a geometric sum of bloom levels at quarter size.
   return sceneAndRefraction + 8 * (tier.gtaoScale ** 2 + 1 / 15);
@@ -91,30 +91,29 @@ export class WorldPostEffects {
     water: WaterTuningSpec,
   ) {
     const shaders = threeAdapter().shaders;
-    const bloomUniforms = () => ({
-      tBloomSource: { value: null },
-      uBloomOffset: { value: new THREE.Vector2() },
-      uBloomThreshold: { value: 0 },
-    });
     this.prefilter = createPostMaterial(
       'AshfoxBloomPrefilter',
       shaders.worldBloomFrag,
-      bloomUniforms(),
+      {
+        tBloomSource: { value: null },
+        uBloomSize: { value: new THREE.Vector2() },
+        uBloomThreshold: { value: 0 },
+      },
       {
         ASHFOX_BLOOM_PREFILTER: 1,
       },
     );
-    this.down = createPostMaterial(
-      'AshfoxBloomDownsample',
-      shaders.worldBloomFrag,
-      bloomUniforms(),
-    );
-    this.up = createPostMaterial('AshfoxBloomUpsample', shaders.worldBloomFrag, bloomUniforms());
+    this.down = createPostMaterial('AshfoxBloomDownsample', shaders.worldBloomFrag, {
+      tBloomSource: { value: null },
+    });
+    this.up = createPostMaterial('AshfoxBloomUpsample', shaders.worldBloomFrag, {
+      tBloomSource: { value: null },
+    });
     // Blend into the previous downsample without reading that draw's destination.
     this.up.blending = THREE.CustomBlending;
     this.up.blendSrc = THREE.OneFactor;
     this.up.blendDst = THREE.OneFactor;
-    this.prefilter.precision = this.down.precision = this.up.precision = 'mediump';
+    this.down.precision = this.up.precision = 'mediump';
     this.ao = tier.gtaoScale ? this.createAo(shaders.worldGtaoFrag) : null;
     this.grade = createPostMaterial(
       'AshfoxWorldGradeShader',
@@ -200,10 +199,8 @@ export class WorldPostEffects {
     threshold: number,
   ): void {
     this.prefilter.uniforms.uBloomThreshold!.value = threshold;
-    this.prefilter.uniforms.uBloomOffset!.value.set(
-      0.25 / this.mips[0]!.width,
-      0.25 / this.mips[0]!.height,
-    );
+    const first = this.mips[0]!;
+    this.prefilter.uniforms.uBloomSize!.value.set(first.width, first.height);
     let input = source;
     for (const [level, mip] of this.mips.entries()) {
       const material = level === 0 ? this.prefilter : this.down;

@@ -59,21 +59,14 @@ export interface ThreePointShadowRenderer {
 /** Renderer, render-target and texture-encoding primitives of one Three.js revision. */
 export interface ThreeRendererBridge {
   readonly halfFloatType: THREE.TextureDataType;
-  readonly supportsDepthTexture: boolean;
   createPointShadowRenderer(): ThreePointShadowRenderer;
-  createHdrTarget(
-    w: number,
-    h: number,
-    withDepth: boolean,
-    samples?: number,
-  ): THREE.WebGLRenderTarget;
+  selectHdrSamples(renderer: THREE.WebGLRenderer, requested: number): number;
+  createHdrTarget(w: number, h: number, samples?: number): THREE.WebGLRenderTarget;
   blitTargets(
     renderer: THREE.WebGLRenderer,
     src: THREE.WebGLRenderTarget,
     dst: THREE.WebGLRenderTarget,
-    w: number,
-    h: number,
-  ): boolean;
+  ): void;
   applyFilmicToneMapping(renderer: THREE.WebGLRenderer, exposure: number): void;
   setColorSpace(texture: THREE.Texture, srgb: boolean): void;
 }
