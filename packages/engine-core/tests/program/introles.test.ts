@@ -193,9 +193,14 @@ assert.ok(WALL_BACKED_KINDS.has('shelving') && !FOCAL_PROP_KINDS.has('shelving')
 assert.deepEqual(compileInteriorProp(accessOnly[0]!, style, 42).hooks, []);
 assert.ok(STATION_ACCESS_KINDS.has('cooking_stove') && !FRONT_ACCESS_KINDS.has('cooking_stove'));
 assert.ok(WALL_BACKED_KINDS.has('cooking_stove'));
+const stoveCompiled = compileInteriorProp(wide[0]!, style, 42);
 assert.deepEqual(
-  compileInteriorProp(wide[0]!, style, 42).hooks.map((h) => h.kind),
-  ['station', 'toggle_light', 'audio_emitter'],
+  stoveCompiled.hooks.map((h) => h.kind),
+  ['station', 'audio_emitter'],
+);
+assert.ok(
+  stoveCompiled.boxes.some((b) => b.layer === 'emissive'),
+  'cooking_stove emits canonical emissive geometry for emitter-derived toggle_light hooks',
 );
 assert.ok(FOCAL_PROP_KINDS.has('dining_set') && !SEAT_PROP_KINDS.has('dining_set'));
 const diningHooks = compileInteriorProp(

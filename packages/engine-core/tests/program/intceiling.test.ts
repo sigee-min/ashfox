@@ -211,35 +211,31 @@ const testExposedCompiledHeadroom = (): void => {
   }
 };
 
-// Rebased pre-ceiling_finish compiler: b317b9f340fffa298903b2c54c9bb8ebe0a9c8c5.
-// Collision-review fixes independently applied to that source: f8eaffd370798a763f75e270908b28da84eb9af9.
-// The only review-correction hash delta is modern_corner_cafe/studio (thin shelf relocation);
-// its metrics are preserved. All other hashes and all 52 metric tuples below are from the
-// historical pre-finish baseline. Reproduction script and both raw snapshots are in
-// review-artifacts/1138, along with the independent baseline compiler history.
+// Rebased for canonical emitter-derived interior lights (#1010); all 52 metric tuples below
+// remain identical to the historical pre-finish baseline.
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'artisan_shop.ashfox': 'f66ef98f50fb6a001b072617e330bc37d28dc86a504b5766bd1f2fce1057b7c4',
-  'blacksmith.ashfox': '95d6780ccd8909db997ee90062093e90bb045a294bb0d036b19b8533ee9ddcf8',
-  'brick_row_house.ashfox': 'e5e1d49f1f677e0de6801db9d2214c4d02fdec6e1d86767bdd68827c3b2cb4d1',
-  'cbd/cbd_crown.ashfox': '8283fe0a6840ee853b5bd1ea0ac15d8e4d1238fb44b0b06ba7ae23becda48336',
+  'artisan_shop.ashfox': '65dbe8a09a9b1cc020c75f16e2b675a7eddd976b00255aabaa6c29d91db814cb',
+  'blacksmith.ashfox': '228fd54a7f5d5456fff5893f87286408a2b352f3d90dcb8f1615a7d1c0fa054a',
+  'brick_row_house.ashfox': 'a98ee8c1b5c97b1fe00f2af58c57bfab14a7dabbb079d6ccb8302b3f09bf4ea5',
+  'cbd/cbd_crown.ashfox': '7885aadf8ba790e268d95ce27d994f6a0ec3e8ec31be0cff4ef4c0d9fb88892d',
   'cbd/cbd_curtain_shaft.ashfox':
-    '8540e1776aeebf161fd01276df40ef1352693b804c4cdbc7815ed9ded906fc78',
-  'cbd/cbd_podium_lobby.ashfox': 'd47dd34793c18239fc4197dfaeea4b05a7d1aba96ec96d89a5bbe77385f00258',
-  'cbd/cbd_slab_podium.ashfox': '8d38b3f49ea46fa1f0dbec14a46aa904dc8fec55169b8995a2508826a4eeb3c0',
-  'dungeon_gate.ashfox': 'a87d881b23b1a72bd304f150659ad59c24b55ae8d8e89945bbcb8798e5ba1eb1',
-  'hay_barn.ashfox': '9c5dcd4adae9faa5cd5bed61e8ffa741db457a029e7240d83b14bd685ccec229',
-  'homestead.ashfox': 'cc027f6769dcbeda0ffeee9b7ebddf8b12f56c76522389ac9fc05e673d61dcc0',
-  'loft_cottage.ashfox': '5ef88217deb326e305a24077836d1918c4573e4926f5c86b3b6b4b78f77d353b',
-  'modern_corner_cafe.ashfox': '539ae2b13f40779cb45684815cac921a7959df2e677d0d516bf5cae446151cfc',
-  'modern_office_tower.ashfox': '4a3cf9848e6ba7c60aafe6ca423f5dc7e623cf40c790d9391a2192e044c7430d',
-  'modern_transit_hub.ashfox': '73f991b9764d4197f9a2827811a875bf36a1beafca1be4aad9cbd3b1717cf6d1',
-  'narrow_cottage.ashfox': 'e3f13bdaa9dfb9ce502fbf5326add1494d4958d47caf50d81b8125f7cce682c4',
-  'slate_row_house.ashfox': '84f6cabfe69939a6f1d80b9c47899b8b7bdf98eb6f4e33c11f2af165518a165d',
-  'stone_chapel.ashfox': '451ee9a34635ac8ccbc4fc604d97150d175c3df419adc4cfdb8772052200479d',
-  'tavern.ashfox': 'add3fd8409db89034bcc6e0736e8e610e4cf9a86f6e454d4ef9d0ae227c83725',
-  'thatch_cottage.ashfox': '7188ffd1f667d70e33978f416d92fee1735544a82fd56c689f3890508116147d',
-  'timber_house.ashfox': '854eb5ce0c357edc75ebd90c77ced173d176858da436467381da9efe50f60928',
-  'watchtower.ashfox': '69d14ddefbb6c06dc4eada08649e7596ca5df03a41b5e154eb079f583590cf1d',
+    '20e8a009f1773374ca4ca3263c10d48f2900dfee2c2e8b47a2b5b54a74f38c81',
+  'cbd/cbd_podium_lobby.ashfox': '4de8deab065de9b29157bbc0d7f0a28085f95f46dbb42c621d66aacdf64f87c2',
+  'cbd/cbd_slab_podium.ashfox': 'e5f6d24f849efd9675cc6169f4ea034a7a38260228616a6e642d3b324afebfc3',
+  'dungeon_gate.ashfox': '7b5120527194ad1ce428a322427c0b66ae9936c9d0e9387687752e3a91e9d2b3',
+  'hay_barn.ashfox': '194480ec157360d948f80c3a28e38d4d307c59bfa2d7d545297d96703f4509e1',
+  'homestead.ashfox': 'c16cc525092741120b3e69381eeb6afdf1cbacc9c2ede1918e451b3f821f49b6',
+  'loft_cottage.ashfox': '2ce896a2e7401b7a39bb86497a4bcf6cbd192f81bc8d23ce72e761172ecc684d',
+  'modern_corner_cafe.ashfox': '25366b2934dce190c2c0d4256e7aac602cba5947abc9a1f1ca4647911174ee36',
+  'modern_office_tower.ashfox': '74159a66ff68fd4a85c60fc178d7656d228c196c80acb608458bc7f054cc9e30',
+  'modern_transit_hub.ashfox': '9356c6d6074510ffa50e5db5a9acffc5b97d3e833f2d972f139bc6ee0112b709',
+  'narrow_cottage.ashfox': '324dc410438a49d7df89caf23ea6c724b83c95535743956846618c34507e2908',
+  'slate_row_house.ashfox': '51403a8610016272dd69b033a56304d6078fce7507654706d8341a53a87d7d3d',
+  'stone_chapel.ashfox': '1bca2f301843d2db4f3f2e4e082d18669a4ad5e781394c13b4875fbca5425ff7',
+  'tavern.ashfox': 'db8cca576bc139cd454f99d0d903a407b957c55e6b3b6155ac6552c5d1d30ae4',
+  'thatch_cottage.ashfox': '5544d0942cf4a5c47838f7a832ed004442de38742fcb6efb20c133b1d6ab125e',
+  'timber_house.ashfox': 'bda9d81577142cba4ff8e5d206967527d9be468d1ece673b705902e2ed88c89f',
+  'watchtower.ashfox': 'd13e7353bae0092cc804a911b2c803c9d74403355d03b9bfdc0256dc6f6cbe02',
 };
 
 const EMPTY_ASSETS = new Set([
@@ -274,14 +270,14 @@ const EXPOSED_ROOMS = new Set([
 
 // A mixed asset cannot use the whole-asset hash. Test each room independently instead.
 const MIXED_ROOM_HASHES: Readonly<Record<string, string>> = {
-  'mercenary_camp/command_tent': '3ad0fe003104af4c9f584cb2296a9e2bfefd5a8ece10701d34847e10275cbca3',
+  'mercenary_camp/command_tent': '6f40d1d87d79a7cc906dd9000b28bed26c8af63bb70de213263f162175f62c39',
   'mercenary_camp/barracks_tent':
-    '8b92c097e0e1264bc1957bb177bae14dc15a5104b89d028ccc6b3ff8e3a03a97',
+    'f9648be491d64bfa6841d34df38838175a8fd545f29a5cae3283d477a35a40c6',
   'modern_alley_shophouse/loft_flat':
-    'f3d8a88c036b6292bc9dc8d0742d08192f80d6fdd0fde7aef32d078659dc5a18',
-  'modern_midrise_mixed/apt_2': '78eeec2a1c22be30eae2553fc82a0d7f5503be90cc66c5a6a4d762dcfd9558d7',
-  'modern_midrise_mixed/apt_3': 'c651ddf6f2920a0d3670ea52c946ad841e04f9c1825e0568e103ddea89a9fda8',
-  'modern_midrise_mixed/apt_5': '29312cc3a9bed2c81fa7a38ad1e7ad321b8c8a31486d062e98a8f69ee3bb3c6d',
+    '51a2403f5a3f05bcc3e7e38f30cf25079c6e7ca19dd41d2c4f04934979b53eae',
+  'modern_midrise_mixed/apt_2': 'ce916139e48c3f4363bd77a5425df2fd609e22183c5f9897b1ebfbbe4952fedd',
+  'modern_midrise_mixed/apt_3': '3063356533bdfe62e2f3d363ef69b11c6a588a523ac0481d38d7434f587883a2',
+  'modern_midrise_mixed/apt_5': '945cda5ec0c73c8e2bf2a71c01beffd3ace081a2f8bee9abdcf401439c28530d',
 };
 
 // Score, physical minimum headroom, reachable cell count and comfort coverage.
