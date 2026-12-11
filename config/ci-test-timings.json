@@ -368,6 +368,7 @@
       "packages/engine-core/tests/program/worldparticleperf.test.ts": 10000,
       "packages/engine-core/tests/program/worldparticles.test.ts": 700,
       "packages/engine-core/tests/program/worldparticleview.test.ts": 300,
+      "packages/engine-core/tests/program/worldpaving.test.ts": 2602,
       "packages/engine-core/tests/program/worldplacement.test.ts": 18373,
       "packages/engine-core/tests/program/worldplay.test.ts": 8835,
       "packages/engine-core/tests/program/worldproplod.test.ts": 2380,
