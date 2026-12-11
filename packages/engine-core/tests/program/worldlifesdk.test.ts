@@ -62,7 +62,10 @@ const testObservationLife = (): void => {
         calls.push('update');
       },
     };
-    assert.equal(updateObservationLife(atmo, state, 'night', look, life, camera), weather.windSpeed);
+    assert.equal(
+      updateObservationLife(atmo, state, 'night', look, life, camera),
+      weather.windSpeed,
+    );
     assert.deepEqual(calls, ['stage', 'enable', 'sky', 'update']);
     if (meta) {
       const { uStage, uWind } = uniformsOf(meshOf(life.group, 'ashfoxWorldParticles_puff_alpha'));
