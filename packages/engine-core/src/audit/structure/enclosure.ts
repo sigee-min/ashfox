@@ -1,6 +1,15 @@
 import { round4 } from '@ashfox/internal-contracts';
-import type { StructureGrid, StructureRoomMeta } from '../../compiler/structure/contract';
-import { classifyRoomCell, isEnclosedRoom } from '../../compiler/structure/ops/octagon';
+import type {
+  StructureGrid,
+  StructureOpeningMeta,
+  StructureRoomMeta,
+} from '../../compiler/structure/contract';
+import { CARDINALS } from '../../compiler/structure/gridQuery';
+import {
+  classifyRoomCell,
+  isEnclosedRoom,
+  isOctagonOutside,
+} from '../../compiler/structure/ops/octagon';
 import { buildBreachSet, scanRoomEnvelopeBreaches } from './envelope';
 import type { PaletteStateMeta } from './paletteMeta';
 
@@ -14,6 +23,8 @@ export interface ConnectivityResult {
 export interface EnclosureResult {
   readonly topCoverY: Int16Array;
   readonly interiorMask: Uint8Array;
+  readonly outdoorMask: Uint8Array;
+  readonly openingDirections: Uint8Array;
   readonly interiorCells: number;
   readonly skyLeakCells: number;
   readonly skyLeakRate: number;
@@ -131,13 +142,13 @@ const tryPushOutdoor2d = (
   queue.push(col);
 };
 
-const compute2dEnclosedAtY = (
+const floodOutdoorAtY = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   y: number,
-): Uint8Array => {
+  outdoor: Uint8Array,
+): void => {
   const [w, _h, d] = grid.size;
-  const outdoor = new Uint8Array(w * d);
   const queue: number[] = [];
   for (let x = 0; x < w; x += 1) {
     tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, x, y, 0);
@@ -156,9 +167,6 @@ const compute2dEnclosedAtY = (
     if (cz > 0) tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx, y, cz - 1);
     if (cz + 1 < d) tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx, y, cz + 1);
   }
-  const enclosed = new Uint8Array(w * d);
-  for (let i = 0; i < enclosed.length; i += 1) enclosed[i] = outdoor[i] === 0 ? 1 : 0;
-  return enclosed;
 };
 
 const recordInteriorCell = (
@@ -226,8 +234,8 @@ const markVoxelEnclosedLayer = (
   interiorMask: Uint8Array,
   leakedCols: Map<number, string>,
   y: number,
-  encCurr: Uint8Array,
-  encAbove: Uint8Array,
+  outdoorCurr: Uint8Array,
+  outdoorAbove: Uint8Array,
 ): number => {
   const w = grid.size[0];
   const d = grid.size[2];
@@ -235,7 +243,7 @@ const markVoxelEnclosedLayer = (
   for (let z = 0; z < d; z += 1) {
     for (let x = 0; x < w; x += 1) {
       const col = z * w + x;
-      if (encCurr[col] === 0 || (encAbove[col] === 0 && topCoverY[col]! <= y)) continue;
+      if (outdoorCurr[col] !== 0 || (outdoorAbove[col] !== 0 && topCoverY[col]! <= y)) continue;
       checked += recordInteriorCell(
         grid,
         paletteMeta,
@@ -257,14 +265,15 @@ const scanVoxelLayers = (
   paletteMeta: readonly PaletteStateMeta[],
   topCoverY: Int16Array,
   interiorMask: Uint8Array,
+  outdoorMask: Uint8Array,
   leakedCols: Map<number, string>,
 ): number => {
-  const h = grid.size[1];
-  if (h <= 2) return 0;
+  const [w, h, d] = grid.size;
+  const layerSize = w * d;
+  const outdoorAt = (y: number) => outdoorMask.subarray(y * layerSize, (y + 1) * layerSize);
+  for (let y = 0; y < h; y += 1) floodOutdoorAtY(grid, paletteMeta, y, outdoorAt(y));
   let checked = 0;
-  let encCurr = compute2dEnclosedAtY(grid, paletteMeta, 1);
   for (let y = 1; y < h - 1; y += 1) {
-    const encAbove = compute2dEnclosedAtY(grid, paletteMeta, y + 1);
     checked += markVoxelEnclosedLayer(
       grid,
       paletteMeta,
@@ -272,12 +281,70 @@ const scanVoxelLayers = (
       interiorMask,
       leakedCols,
       y,
-      encCurr,
-      encAbove,
+      outdoorAt(y),
+      outdoorAt(y + 1),
     );
-    encCurr = encAbove;
   }
   return checked;
+};
+
+/** Authored enclosure footprints include wall planes, even where they are carved through. */
+const markRoomEnvelope = (
+  grid: StructureGrid,
+  room: StructureRoomMeta,
+  outdoorMask: Uint8Array,
+): void => {
+  const [w, h, d] = grid.size;
+  const { from, to } = room;
+  for (let z = Math.max(0, from[2]); z <= Math.min(d - 1, to[2]); z += 1) {
+    for (let x = Math.max(0, from[0]); x <= Math.min(w - 1, to[0]); x += 1) {
+      if (room.shape === 'octagon' && isOctagonOutside(x, z, from, to)) continue;
+      for (let y = Math.max(0, from[1]); y <= Math.min(h - 1, to[1]); y += 1) {
+        outdoorMask[(y * d + z) * w + x] = 0;
+      }
+    }
+  }
+};
+
+const markOpeningAir = (
+  grid: StructureGrid,
+  opening: StructureOpeningMeta,
+  directions: Uint8Array,
+): void => {
+  const [w, h, d] = grid.size;
+  const { from, to } = opening;
+  const face = 1 << CARDINALS.indexOf(opening.wall);
+  for (let y = Math.max(1, from[1]); y <= Math.min(h - 1, to[1]); y += 1) {
+    for (let z = Math.max(0, from[2]); z <= Math.min(d - 1, to[2]); z += 1) {
+      for (let x = Math.max(0, from[0]); x <= Math.min(w - 1, to[0]); x += 1) {
+        const idx = (y * d + z) * w + x;
+        if (grid.voxels[idx] === 0) directions[idx] = directions[idx]! | face;
+      }
+    }
+  }
+};
+
+/** Carved arch/arcade cells are apertures in a wall plane, not neighboring outdoor air. */
+const indexOpeningAir = (grid: StructureGrid): Uint8Array => {
+  const directions = new Uint8Array(grid.voxels.length);
+  for (const opening of grid.openings) {
+    if (opening.kind === 'arch' || opening.kind === 'arcade') {
+      markOpeningAir(grid, opening, directions);
+    }
+  }
+  return directions;
+};
+
+/** Queries lateral exterior exposure, including air beyond the grid boundary. */
+export const isExteriorAir = (
+  grid: StructureGrid,
+  outdoorMask: Uint8Array,
+  x: number,
+  y: number,
+  z: number,
+): boolean => {
+  const [w, , d] = grid.size;
+  return x < 0 || x >= w || z < 0 || z >= d || outdoorMask[(y * d + z) * w + x] === 1;
 };
 
 /** Computes roof coverage, interior room masks, vertical sky leaks, and lateral envelope integrity. */
@@ -287,6 +354,8 @@ export const analyzeEnclosure = (
 ): EnclosureResult => {
   const topCoverY = computeTopCoverY(grid, paletteMeta);
   const interiorMask = new Uint8Array(grid.voxels.length);
+  const outdoorMask = new Uint8Array(grid.voxels.length);
+  const openingDirections = indexOpeningAir(grid);
   const leakedCols = new Map<number, string>();
   const enclosedRooms = grid.rooms.filter(isEnclosedRoom);
   const envelopeBreachTargets: string[] = [];
@@ -294,7 +363,10 @@ export const analyzeEnclosure = (
   let checkedCells = 0;
   let envelopeBreachCells = 0;
   if (enclosedRooms.length > 0) {
+    // Declared room envelopes are authoritative, even across unlabelled wall passages.
+    outdoorMask.fill(1);
     for (const room of enclosedRooms) {
+      markRoomEnvelope(grid, room, outdoorMask);
       checkedCells += markRoomBounds(grid, paletteMeta, room, topCoverY, interiorMask, leakedCols);
       envelopeBreachCells += scanRoomEnvelopeBreaches(
         grid,
@@ -305,16 +377,28 @@ export const analyzeEnclosure = (
       );
     }
   } else if (grid.rooms.length === 0) {
-    checkedCells = scanVoxelLayers(grid, paletteMeta, topCoverY, interiorMask, leakedCols);
+    checkedCells = scanVoxelLayers(
+      grid,
+      paletteMeta,
+      topCoverY,
+      interiorMask,
+      outdoorMask,
+      leakedCols,
+    );
+  } else {
+    outdoorMask.fill(1);
   }
   let interiorCells = 0;
   for (let i = 0; i < interiorMask.length; i += 1) {
     if (interiorMask[i] === 1) interiorCells += 1;
+    if (grid.voxels[i]! > 0 || openingDirections[i] !== 0) outdoorMask[i] = 0;
   }
   const colDenom = Math.max(1, Math.ceil(interiorCells / 2));
   return {
     topCoverY,
     interiorMask,
+    outdoorMask,
+    openingDirections,
     interiorCells,
     skyLeakCells: leakedCols.size,
     skyLeakRate: interiorCells > 0 ? round4(Math.min(1, leakedCols.size / colDenom)) : 0,

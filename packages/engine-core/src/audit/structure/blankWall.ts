@@ -2,6 +2,7 @@ import type { CardinalFacing } from '../../project/structure/contract';
 import type { StructureGrid } from '../../compiler/structure/contract';
 import { collectBeltCourseLevels } from '../../compiler/structure/mesh/subvoxelTrim';
 import { detectBlankGable } from './blankGable';
+import { isExteriorAir } from './enclosure';
 import type { PaletteStateMeta } from './paletteMeta';
 
 export interface BlankWallSummary {
@@ -77,23 +78,10 @@ const classifySurface = (side: string): { readonly group: string; readonly isLig
   return { group, isLight: LIGHT_MONOTONE_GROUPS.has(group) };
 };
 
-const isOutwardExterior = (
-  grid: StructureGrid,
-  interiorMask: Uint8Array,
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const [w, _h, d] = grid.size;
-  if (x < 0 || x >= w || z < 0 || z >= d) return true;
-  const nIdx = (y * d + z) * w + x;
-  return grid.voxels[nIdx]! <= 0 && interiorMask[nIdx] === 0;
-};
-
 const readBlankCellGroup = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
+  outdoorMask: Uint8Array,
   axis: WallDirAxis,
   x: number,
   y: number,
@@ -106,7 +94,7 @@ const readBlankCellGroup = (
   const meta = paletteMeta[st]!;
   const desc = meta.descriptor;
   if (!desc.solidOpaque || desc.framing || desc.light || meta.isOpening) return null;
-  if (!isOutwardExterior(grid, interiorMask, x + axis.ox, y, z + axis.oz)) return null;
+  if (!isExteriorAir(grid, outdoorMask, x + axis.ox, y, z + axis.oz)) return null;
   return classifySurface(desc.side);
 };
 
@@ -198,7 +186,7 @@ const createSliceBuffers = (uLen: number, h: number): SliceBuffers => {
 const fillSliceCell = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
+  outdoorMask: Uint8Array,
   axis: WallDirAxis,
   v: number,
   u: number,
@@ -208,7 +196,7 @@ const fillSliceCell = (
 ): boolean => {
   const x = axis.alongX ? u : v;
   const z = axis.alongX ? v : u;
-  const cell = readBlankCellGroup(grid, paletteMeta, interiorMask, axis, x, y, z);
+  const cell = readBlankCellGroup(grid, paletteMeta, outdoorMask, axis, x, y, z);
   if (!cell) return false;
   const cellIdx = y * uLen + u;
   buf.groups[cellIdx] = cell.group;
@@ -222,7 +210,7 @@ const fillSliceCell = (
 const fillSlice = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
+  outdoorMask: Uint8Array,
   axis: WallDirAxis,
   v: number,
   uLen: number,
@@ -238,7 +226,7 @@ const fillSlice = (
   for (let y = 1; y < h; y += 1) {
     if (beltYSet.has(y)) continue;
     for (let u = 0; u < uLen; u += 1) {
-      if (fillSliceCell(grid, paletteMeta, interiorMask, axis, v, u, y, uLen, buf)) any = true;
+      if (fillSliceCell(grid, paletteMeta, outdoorMask, axis, v, u, y, uLen, buf)) any = true;
     }
   }
   return any;
@@ -464,7 +452,7 @@ const scanSliceWorst = (c: BlankEvalCtx, h: number, worst: BlankWallSummary): Bl
 export const analyzeBlankExteriorWalls = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
+  outdoorMask: Uint8Array,
   trimCount = 0,
   articulatedGables?: readonly string[],
 ): BlankWallSummary => {
@@ -487,7 +475,7 @@ export const analyzeBlankExteriorWalls = (
     const uLen = axis.alongX ? w : d;
     const buf = createSliceBuffers(uLen, h);
     for (let v = 0; v < vLen; v += 1) {
-      if (!fillSlice(grid, paletteMeta, interiorMask, axis, v, uLen, h, buf, beltYSet)) continue;
+      if (!fillSlice(grid, paletteMeta, outdoorMask, axis, v, uLen, h, buf, beltYSet)) continue;
       worst = scanSliceWorst(
         { grid, paletteMeta, axis, v, uLen, buf, hasTrimArticulation, articulatedSet, beltYSet },
         h,

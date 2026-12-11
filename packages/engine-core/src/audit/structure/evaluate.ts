@@ -388,8 +388,7 @@ export const evaluateStructureQuality: StructureAuditEvaluator = (
   const facade = analyzeFacade(
     grid,
     paletteMeta,
-    enc.topCoverY,
-    enc.interiorMask,
+    enc,
     mesh.trimCount ?? 0,
     mesh.articulatedGables,
   );
