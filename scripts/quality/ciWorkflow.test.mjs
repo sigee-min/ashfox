@@ -4,23 +4,20 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import unitTimings from '../tests/unitTimings.js';
 import { assertWorkflowGuards, cacheFamily } from './ciWorkflow.mjs';
-import { classifyChangedFiles, formatGithubOutput } from './classifyCiChanges.mjs';
-import parallelChecks from './runParallelChecks.js';
+import { assertStaticChecks } from './ciStaticAssertions.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const workflow = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
 const action = readFileSync(path.join(ROOT, '.github/actions/setup-workspace/action.yml'), 'utf8');
 
 const families = assertWorkflowGuards(workflow, action);
-assert.deepEqual(Object.keys(families).sort(), [
-  'ci-test-timings-v2',
-  'node-docs-delivery',
-  'node-landing-dist',
-  'node-nm',
-  'node-oracle',
-]);
+assert.deepEqual(
+  Object.keys(families).sort(),
+  'ci-test-timings-v2 node-docs-delivery node-landing-dist node-nm node-oracle node-tsbuildinfo'.split(
+    ' ',
+  ),
+);
 assert.equal(
   cacheFamily('${{ runner.os }}-node-${{ env.X }}-oracle-${{ hashFiles(a) }}'),
   'node-oracle',
@@ -51,6 +48,7 @@ for (const job of ['review-reset', 'quality']) {
     /privileged job cannot execute repo scripts/,
   );
 }
+const staticAnchor = '  static:\n    needs: prepare\n';
 rejects(
   swap(
     workflow,
@@ -60,19 +58,11 @@ rejects(
   /prepare must hold no write permission/,
 );
 rejects(
-  swap(
-    workflow,
-    '  static:\n    needs: prepare\n',
-    '  static:\n    needs: prepare\n    permissions:\n      issues: write\n',
-  ),
+  swap(workflow, staticAnchor, `${staticAnchor}    permissions:\n      issues: write\n`),
   /static must hold no write permission/,
 );
 rejects(
-  swap(
-    workflow,
-    '  static:\n    needs: prepare\n',
-    '  static:\n    needs: prepare\n    permissions: write-all\n',
-  ),
+  swap(workflow, staticAnchor, `${staticAnchor}    permissions: write-all\n`),
   /static must hold no write permission/,
 );
 rejects(
@@ -85,12 +75,9 @@ rejects(
 );
 
 // Cache writes: CI_ON_MAIN_PUSH is the single switch, with one saver per family.
+const cacheHitGuard = "if: steps.oracle-cache.outputs.cache-hit != 'true'";
 rejects(
-  swap(
-    workflow,
-    "if: steps.oracle-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'",
-    "if: steps.oracle-cache.outputs.cache-hit != 'true'",
-  ),
+  swap(workflow, `${cacheHitGuard} && env.CI_ON_MAIN_PUSH == 'true'`, cacheHitGuard),
   /products saves a cache off CI_ON_MAIN_PUSH/,
 );
 rejects(
@@ -313,21 +300,22 @@ const keys = {
   NM_KEY: 'Linux-node-24.22.3-nm-current',
   DOCS_KEY: 'Linux-node-24.22.3-docs-delivery-current',
   LANDING_KEY: 'Linux-node-24.22.3-landing-dist-current',
+  TSBUILDINFO_KEY: 'Linux-node-24.22.3-tsbuildinfo-current',
   ORACLE_KEY: 'Linux-node-v24.22.3-oracle-current',
 };
 const currentEntries = Object.values(keys).map((key, index) => entry(index + 1, key));
 const cacheEntries = [
   ...currentEntries,
-  entry(5, 'Linux-node-v24.22.3-oracle-old', main, old, lateAccess),
-  entry(6, keys.ORACLE_KEY, branch, fresh, lateAccess),
-  entry(7, 'Linux-node-24.22.3-docs-delivery-old', 'refs/pull/7/merge'),
-  entry(8, 'Linux-node-24.22.3-showcase-test-retired'),
-  entry(9, 'ci-test-timings-123'),
-  entry(10, 'ci-test-timings-v2-124', main, old, lateAccess),
-  entry(11, 'ci-test-timings-v2-125'),
-  entry(12, 'ci-test-timings-v2-126', branch, fresh, lateAccess),
-  entry(13, 'node-cache-Linux-x64-npm-unrelated'),
-  entry(14, 'unrelated-pr-cache', 'refs/pull/9/merge'),
+  entry(6, 'Linux-node-v24.22.3-oracle-old', main, old, lateAccess),
+  entry(7, keys.ORACLE_KEY, branch, fresh, lateAccess),
+  entry(8, 'Linux-node-24.22.3-docs-delivery-old', 'refs/pull/7/merge'),
+  entry(9, 'Linux-node-24.22.3-showcase-test-retired'),
+  entry(10, 'ci-test-timings-123'),
+  entry(11, 'ci-test-timings-v2-124', main, old, lateAccess),
+  entry(12, 'ci-test-timings-v2-125'),
+  entry(13, 'ci-test-timings-v2-126', branch, fresh, lateAccess),
+  entry(14, 'node-cache-Linux-x64-npm-unrelated'),
+  entry(15, 'unrelated-pr-cache', 'refs/pull/9/merge'),
 ];
 withController(({ setState, getState, execute }) => {
   const env = {
@@ -341,14 +329,14 @@ withController(({ setState, getState, execute }) => {
   execute(prune, env);
   assert.deepEqual(
     getState().caches.map((cache) => cache.id),
-    [1, 2, 3, 4, 11, 13],
+    [1, 2, 3, 4, 5, 12, 14],
   );
   setState({ live: 'newer', caches: cacheEntries, mutations: [] });
   execute(prune, env);
   assert.deepEqual(getState().mutations, []);
   setState({
     live: 'current',
-    caches: cacheEntries.filter((cache) => cache.id !== 4),
+    caches: cacheEntries.filter((cache) => cache.id !== 5),
     mutations: [],
   });
   execute(prune, env, 1);
@@ -380,66 +368,5 @@ withController(({ execute, temp }) => {
   execute(merge, { SHARD_COUNT: '2' }, 1);
 });
 
-// Both delivery gates consume exactly the classifier's docs closure, including cache hits.
-const whenOf = (name) => parallelChecks.GROUPS.static.find((task) => task.name === name).when;
-const tracks = 'engine=false,cli=false,docs=false,sound=false';
-const env = { ASHFOX_CI_TRACKS: tracks };
-for (const name of ['sdkParity', 'test:skill', 'docs:build', 'docs:test', 'audio-core:test']) {
-  assert.equal(whenOf(name)(env), false, name + ' skips when its track is unaffected');
-  assert.equal(whenOf(name)({}), true, name + ' runs locally without tracks');
-}
-for (const file of [
-  'docs/index.md',
-  'packages/render-core/src/a.ts',
-  'packages/engine-core/src/a.ts',
-  'library/std/a.ashfox',
-  'packages/asset-build/src/a.ts',
-  'apps/cli/src/a.ts',
-  'scripts/tests/pool.js',
-  'apps/site/scripts/build.mjs',
-]) {
-  const flags = classifyChangedFiles([file]);
-  const affectedTracks = formatGithubOutput(flags).trim().replaceAll('\n', ',');
-  const affected = !file.startsWith('scripts/tests/') && !file.startsWith('apps/site/');
-  assert.equal(whenOf('docs:build')({ ASHFOX_CI_TRACKS: affectedTracks }), affected, file);
-  assert.equal(whenOf('docs:test')({ ASHFOX_CI_TRACKS: affectedTracks }), affected, file);
-  assert.equal(
-    whenOf('docs:build')({ ASHFOX_CI_TRACKS: affectedTracks, ASHFOX_DOCS_DELIVERY_HIT: 'true' }),
-    false,
-  );
-  assert.equal(
-    whenOf('docs:test')({ ASHFOX_CI_TRACKS: affectedTracks, ASHFOX_DOCS_DELIVERY_HIT: 'true' }),
-    affected,
-  );
-}
-// The merged work record keeps one pool and a real site artifact dependency graph.
-const staticTasks = parallelChecks.GROUPS.static;
-const build = staticTasks.find((task) => task.name === 'site:build');
-assert.deepEqual(build.needs, ['docs:build']);
-const siteTasks = staticTasks.filter(
-  (task) => task.name.startsWith('site:') || task.name.startsWith('public:'),
-);
-for (const task of siteTasks) {
-  assert.equal(task.when({ ASHFOX_CI_TRACKS: 'site=false' }), false);
-  assert.equal(task.when({ ASHFOX_CI_TRACKS: 'site=true' }), true);
-  if (task !== build) assert.ok(task.needs.includes('site:build'));
-}
-assert.deepEqual(staticTasks.find((task) => task.name === 'public:test').needs, [
-  'site:build',
-  'public:build',
-]);
-assert.equal(
-  whenOf('sdkParity')({ ASHFOX_CI_TRACKS: tracks.replace('engine=false', 'engine=true') }),
-  true,
-);
-assert.throws(() => whenOf('sdkParity')({ ASHFOX_CI_TRACKS: 'cli=true' }), /no engine track/);
-for (const name of ['prettier', 'tsc:main', 'deadcode', 'architecture', 'complexity']) {
-  assert.equal(whenOf(name), undefined, name + ' is repo-wide');
-}
-
-const cpus = os.availableParallelism();
-assert.equal(unitTimings.poolSize('', 64 * 1024 ** 3), cpus);
-assert.equal(unitTimings.poolSize('', 16 * 1024 ** 3), Math.min(cpus, 6));
-assert.equal(unitTimings.poolSize('', 1024 ** 3), 1);
-assert.equal(unitTimings.poolSize('3', 1024 ** 3), 3);
+await assertStaticChecks(ROOT);
 console.log('ciWorkflow tests ok');

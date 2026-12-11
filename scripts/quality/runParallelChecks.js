@@ -1,179 +1,243 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const { poolSize } = require('../tests/unitTimings');
+const { formatTaskSummary, writeTaskTelemetry } = require('./taskTelemetry');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const PRETTIER_BIN = require.resolve('prettier/bin/prettier.cjs');
-const TSC_BIN = require.resolve('typescript/bin/tsc');
+const PRETTIER_IGNORE = 'config/.prettierignore';
+const PRETTIER_SCOPE_FILES = Object.freeze([
+  'config/prettier.config.js',
+  PRETTIER_IGNORE,
+  'config/development-manifest.json',
+  'package.json',
+  'package-lock.json',
+]);
+// The checked-in ignore file uses unanchored literal directories. Reject any new
+// syntax we cannot model so detection falls back to full scope, never under-selects.
+const prettierFilePattern = () => {
+  const dirs = fs
+    .readFileSync(path.join(REPO_ROOT, PRETTIER_IGNORE), 'utf8')
+    .split(/\r?\n/u)
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => {
+      const match = /^(?:\*\*\/([\w.-]+(?:\/[\w.-]+)*)|([\w.-]+))\/$/u.exec(line);
+      if (!match) throw new Error(`Unsupported Prettier directory ignore: ${line}`);
+      return (match[1] ?? match[2]).replaceAll('.', '\\.');
+    });
+  const excluded = dirs.length ? `(?!(?:.*/)?(?:${dirs.join('|')})/)` : '';
+  return new RegExp(
+    `^${excluded}(?:apps|packages|scripts|config)/.+\\.(?:ts|tsx|js|mjs|cjs)$`,
+    'u',
+  );
+};
+const TS_FILE_RE = /\.(?:ts|mts|cts|tsx)$/u;
+const w = (s) => s.split(' ');
+const q = (s) => w(s).map((name) => `scripts/quality/${name}`);
+const f = (...files) => ({ files });
+const qf = (s) => ({ files: q(s) });
+const t = (...tracks) => ({ tracks });
+const M = Object.freeze(
+  w('config/development-manifest.json config/development-manifest.schema.json'),
+);
+const MANIFEST_PREFIX = 'scripts/quality/manifest/';
+const UNIT_TIMINGS = 'scripts/tests/unitTimings.js';
+const TS_REGISTER = 'scripts/tests/tsRegister.js';
+const pf = (prefixes, files) => ({ prefixes, files });
+const mf = (...files) => pf([MANIFEST_PREFIX], [...files, ...M]);
+const mq = (s, ...extra) => mf(...q(s), ...extra);
+const qu = (s, ...extra) => f(...q(s), ...extra, UNIT_TIMINGS);
+const pre = (s) => w(s).map((name) => `scripts/preview/${name}`);
+const rel = (s) => w(s).map((name) => `scripts/release/${name}`);
+const doc = (s) => ({
+  tracks: ['docs'],
+  prefixes: ['skills/ashfox/'],
+  files: [...q(s), TS_REGISTER],
+});
+const sdk = (s = '') => ({ tracks: ['engine'], files: [...SDK_FILES, ...(s ? q(s) : [])] });
+
+const resolvePrettierArgs = (baseArgs) => (env) => {
+  const raw = env.ASHFOX_CI_STATIC_TASKS;
+  if (!raw || raw === 'all' || env.ASHFOX_CI_PRETTIER_ALL === 'true') return baseArgs;
+  if (!env.ASHFOX_CI_CHANGED_FILES) return baseArgs;
+  const changed = JSON.parse(env.ASHFOX_CI_CHANGED_FILES);
+  if (!Array.isArray(changed)) return baseArgs;
+  const pattern = prettierFilePattern();
+  const matching = changed.filter((file) => pattern.test(file));
+  if (matching.length === 0) return null;
+  const targets = matching.filter((file) => fs.existsSync(path.join(REPO_ROOT, file)));
+  return targets.length === 0
+    ? { skip: 'deleted-only-inputs' }
+    : [...baseArgs.slice(0, -1), ...targets];
+};
+
+const resolveTscArgs = (baseArgs, buildInfoName) => (env) => {
+  const dir = env.ASHFOX_TSBUILDINFO_DIR;
+  if (!dir) return baseArgs;
+  fs.mkdirSync(dir, { recursive: true });
+  return [...baseArgs, '--incremental', '--tsBuildInfoFile', path.join(dir, buildInfoName)];
+};
+
+const PRETTIER_ARGS = Object.freeze(
+  w(
+    '--config config/prettier.config.js --ignore-path config/.prettierignore --check {apps,packages,scripts,config}/**/*.{ts,tsx,js,mjs,cjs}',
+  ),
+);
+const TSC_MAIN_ARGS = Object.freeze(['-p', 'tsconfig.json', '--noEmit']);
+const TSC_TESTS_ARGS = Object.freeze(['-p', 'config/tsconfig.tests.json', '--noEmit']);
+// Keep executable paths literal so the deadcode gate can discover runner entrypoints.
+const node = (name, file, extra = {}) => ({ name, cmd: process.execPath, args: [file], ...extra });
+const bin = (name, tool, args, resolveArgs) => ({
+  name,
+  cmd: process.execPath,
+  bin: tool,
+  args: [...args],
+  resolveArgs,
+});
 
 const BASE_GROUPS = Object.freeze({
   quality: [
-    {
-      name: 'prettier',
-      cmd: process.execPath,
-      args: [
-        PRETTIER_BIN,
-        '--config',
-        'config/prettier.config.js',
-        '--ignore-path',
-        'config/.prettierignore',
-        '--check',
-        '{apps,packages,scripts,config}/**/*.{ts,tsx,js,mjs,cjs}',
-      ],
-    },
-    { name: 'tsc:main', cmd: process.execPath, args: [TSC_BIN, '-p', 'tsconfig.json', '--noEmit'] },
-    {
-      name: 'tsc:tests',
-      cmd: process.execPath,
-      args: [TSC_BIN, '-p', 'config/tsconfig.tests.json', '--noEmit'],
-    },
-    { name: 'doctest', cmd: process.execPath, args: ['scripts/quality/doctest.js'] },
-    { name: 'doctest:test', cmd: process.execPath, args: ['scripts/quality/doctest.test.js'] },
-    { name: 'tests:test', cmd: process.execPath, args: ['scripts/tests/test.js'] },
-    { name: 'complexity', cmd: process.execPath, args: ['scripts/quality/complexity.js'] },
-    {
-      name: 'complexity:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/complexity.test.js'],
-    },
-    { name: 'architecture', cmd: process.execPath, args: ['scripts/quality/architecture.js'] },
-    {
-      name: 'architecture:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/architecture.test.js'],
-    },
-    { name: 'manifest', cmd: process.execPath, args: ['scripts/quality/manifest/index.js'] },
-    { name: 'manifest:test', cmd: process.execPath, args: ['scripts/quality/manifest/test.js'] },
-    { name: 'check', cmd: process.execPath, args: ['scripts/quality/check.js'] },
-    { name: 'check:test', cmd: process.execPath, args: ['scripts/quality/check.test.js'] },
-    { name: 'scriptArch', cmd: process.execPath, args: ['scripts/quality/scriptArchitecture.js'] },
-    {
-      name: 'scriptArch:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/scriptArchitecture.test.js'],
-    },
-    { name: 'commit', cmd: process.execPath, args: ['scripts/quality/commitConvention.js'] },
-    {
-      name: 'commit:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/commitConvention.test.js'],
-    },
-    { name: 'prCheck:test', cmd: process.execPath, args: ['scripts/quality/prCheck.test.js'] },
-    {
-      name: 'ciClassify:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/classifyCiChanges.test.mjs'],
-    },
-    {
-      name: 'previewGate:test',
-      cmd: process.execPath,
-      args: ['scripts/preview/prPreviewGate.test.mjs'],
-    },
-    {
-      name: 'previewPublish:test',
-      cmd: process.execPath,
-      args: ['scripts/preview/prPreviewPublish.test.mjs'],
-    },
-    {
-      name: 'ciShardPlan:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/ciShardPlan.test.mjs'],
-    },
-    {
-      name: 'ciTimings:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/ciTimings.test.mjs'],
-    },
-    {
-      name: 'ciWorkflow:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/ciWorkflow.test.mjs'],
-    },
-    {
-      name: 'ciCpuMeter:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/ciCpuMeter.test.mjs'],
-    },
-    { name: 'zeroLegacy', cmd: process.execPath, args: ['scripts/quality/zeroLegacy.js'] },
-    {
-      name: 'zeroLegacy:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/zeroLegacy.test.js'],
-    },
-    { name: 'sdkParity', cmd: process.execPath, args: ['scripts/quality/sdkParity.js'] },
-    {
-      name: 'sdkParity:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/sdkParity.test.js'],
-    },
-    {
-      name: 'sdkParityEmitted:test',
-      cmd: process.execPath,
-      args: ['scripts/quality/sdkParityEmitted.test.js'],
-    },
+    bin('prettier', 'prettier/bin/prettier.cjs', PRETTIER_ARGS, resolvePrettierArgs(PRETTIER_ARGS)),
+    bin(
+      'tsc:main',
+      'typescript/bin/tsc',
+      TSC_MAIN_ARGS,
+      resolveTscArgs(TSC_MAIN_ARGS, 'main.tsbuildinfo'),
+    ),
+    bin(
+      'tsc:tests',
+      'typescript/bin/tsc',
+      TSC_TESTS_ARGS,
+      resolveTscArgs(TSC_TESTS_ARGS, 'tests.tsbuildinfo'),
+    ),
+    node('doctest', 'scripts/quality/doctest.js'),
+    node('doctest:test', 'scripts/quality/doctest.test.js'),
+    node('tests:test', 'scripts/tests/test.js'),
+    node('complexity', 'scripts/quality/complexity.js'),
+    node('complexity:test', 'scripts/quality/complexity.test.js'),
+    node('architecture', 'scripts/quality/architecture.js'),
+    node('architecture:test', 'scripts/quality/architecture.test.js'),
+    node('manifest', 'scripts/quality/manifest/index.js'),
+    node('manifest:test', 'scripts/quality/manifest/test.js'),
+    node('check', 'scripts/quality/check.js'),
+    node('check:test', 'scripts/quality/check.test.js'),
+    node('scriptArch', 'scripts/quality/scriptArchitecture.js'),
+    node('scriptArch:test', 'scripts/quality/scriptArchitecture.test.js'),
+    node('commit', 'scripts/quality/commitConvention.js'),
+    node('commit:test', 'scripts/quality/commitConvention.test.js'),
+    node('prCheck:test', 'scripts/quality/prCheck.test.js'),
+    node('ciClassify:test', 'scripts/quality/classifyCiChanges.test.mjs'),
+    node('previewGate:test', 'scripts/preview/prPreviewGate.test.mjs'),
+    node('previewPublish:test', 'scripts/preview/prPreviewPublish.test.mjs'),
+    node('ciShardPlan:test', 'scripts/quality/ciShardPlan.test.mjs'),
+    node('ciTimings:test', 'scripts/quality/ciTimings.test.mjs'),
+    node('ciWorkflow:test', 'scripts/quality/ciWorkflow.test.mjs'),
+    node('ciCpuMeter:test', 'scripts/quality/ciCpuMeter.test.mjs'),
+    node('zeroLegacy', 'scripts/quality/zeroLegacy.js'),
+    node('zeroLegacy:test', 'scripts/quality/zeroLegacy.test.js'),
+    node('sdkParity', 'scripts/quality/sdkParity.js'),
+    node('sdkParity:test', 'scripts/quality/sdkParity.test.js'),
+    node('sdkParityEmitted:test', 'scripts/quality/sdkParityEmitted.test.js'),
   ],
   deadcode: [
-    { name: 'deadcode', cmd: process.execPath, args: ['scripts/quality/deadcode.js'] },
-    { name: 'deadcode:test', cmd: process.execPath, args: ['scripts/quality/deadcode.test.js'] },
+    node('deadcode', 'scripts/quality/deadcode.js'),
+    node('deadcode:test', 'scripts/quality/deadcode.test.js'),
   ],
   release: [
-    { name: 'release:validate', cmd: process.execPath, args: ['scripts/release/validate.js'] },
-    {
-      name: 'release:validate:test',
-      cmd: process.execPath,
-      args: ['scripts/release/validate.test.js'],
-    },
-    {
-      name: 'release:publish:test',
-      cmd: process.execPath,
-      args: ['scripts/release/publish.test.js'],
-    },
-    {
-      name: 'release:stable:test',
-      cmd: process.execPath,
-      args: ['scripts/release/stable.test.js'],
-    },
+    node('release:validate', 'scripts/release/validate.js'),
+    node('release:validate:test', 'scripts/release/validate.test.js'),
+    node('release:publish:test', 'scripts/release/publish.test.js'),
+    node('release:stable:test', 'scripts/release/stable.test.js'),
   ],
 });
 
-const node = (name, script, extra = {}) => ({
-  name,
-  cmd: process.execPath,
-  args: [script],
-  ...extra,
-});
-
-/**
- * Affected tracks for the `static` job, published by `classifyCiChanges.mjs` (the only
- * affected-change detector) through prepare as `ASHFOX_CI_TRACKS=engine=true,cli=false,...`.
- * Unset (a local run) means every track; a push to main and every repo-wide input set all true.
- */
-const trackOn = (track) => (env) => {
-  if (!env.ASHFOX_CI_TRACKS) return true;
-  const flags = new Map(env.ASHFOX_CI_TRACKS.split(',').map((pair) => pair.split('=')));
-  if (!flags.has(track)) throw new Error(`ASHFOX_CI_TRACKS has no ${track} track`);
-  return flags.get(track) === 'true';
-};
-
-/** Workspace-scoped static gates and the classifier track whose closure owns their inputs. */
-const STATIC_TRACKS = Object.freeze({
-  sdkParity: 'engine',
-  'sdkParity:test': 'engine',
-  'sdkParityEmitted:test': 'engine',
-});
-
-const scoped = (task) =>
-  STATIC_TRACKS[task.name] ? { ...task, when: trackOn(STATIC_TRACKS[task.name]) } : task;
-
-/** Site consumers share the static job's pool and depend on its actual delivery artifacts. */
-const siteTask = (task) => ({ ...task, when: trackOn('site') });
-const SITE_BUILD = siteTask(
-  node('site:build', 'apps/site/scripts/build.mjs', {
-    needs: ['docs:build'],
-  }),
+const ARCH_FILES = q(
+  'architecture.js layout.js fitness.js sourceSizeRatchet.js source-size-baseline.json repositoryPolicyGate.js moduleGraph.js',
 );
+const CTX_FILES = q('workspaceContext.js astCache.js moduleGraph.js');
+const DC_BASE = [
+  'config/tsconfig.deadcode.json',
+  ...q('deadcode.js deadcodeAst.js deadcodeReach.js deadcodeScope.js'),
+  ...CTX_FILES,
+];
+const SDK_FILES = q('sdkParity.js sdkParitySources.js sdkParitySpec.js');
+const CHECK_FILES = [...q('check.js patterns.js repositoryPolicyGate.js'), ...CTX_FILES];
+const REL_BASE = [...rel('validate.js stable.js instructions.js'), ...M];
+const COMP_BASE = [...q('complexity.js complexity-baseline.json'), ...CTX_FILES];
+const COMP_ROOTS = w(
+  'apps/cli/src/ packages/asset-build/src/ packages/audio-core/src/ packages/engine-core/src/ packages/render-core/src/',
+);
+const ZL_ROOTS = w('apps/ packages/ library/ showcase/ docs/ skills/ashfox/ scripts/landing/');
+const ARCH_ALL = [...ARCH_FILES, ...CTX_FILES];
+const RUNNER_FILES = q('runParallelChecks.js taskTelemetry.js');
+
+/** Per-task declared inputs for `static`; `classifyCiChanges.mjs` is the sole evaluator. */
+const STATIC_INPUTS = Object.freeze({
+  prettier: {
+    get patterns() {
+      return [prettierFilePattern()];
+    },
+    files: PRETTIER_SCOPE_FILES,
+  },
+  'tsc:main': { patterns: [TS_FILE_RE], files: ['tsconfig.json', 'config/tsconfig.json'] },
+  'tsc:tests': { patterns: [TS_FILE_RE], files: ['tsconfig.json', 'config/tsconfig.tests.json'] },
+  doctest: doc('doctest.js'),
+  'doctest:test': doc('doctest.js doctest.test.js'),
+  'tests:test': { prefixes: ['scripts/tests/'] },
+  complexity: pf([...COMP_ROOTS, MANIFEST_PREFIX], [...COMP_BASE, ...M]),
+  'complexity:test': mq('complexity.test.js', ...COMP_BASE),
+  architecture: pf(w('apps/ packages/ scripts/ library/ showcase/'), [...ARCH_ALL, ...M]),
+  'architecture:test': mq('architecture.test.js', ...ARCH_ALL),
+  manifest: mf(),
+  'manifest:test': mf(...RUNNER_FILES, UNIT_TIMINGS),
+  check: pf([...w('apps/ packages/ library/sdk/three/'), MANIFEST_PREFIX], [...CHECK_FILES, ...M]),
+  'check:test': mq('check.test.js fitness.js', ...CHECK_FILES, 'config/prettier.config.js'),
+  scriptArch: pf(w('scripts/ apps/'), [...q('scriptArchitecture.js'), ...M]),
+  'scriptArch:test': f(...q('scriptArchitecture.js scriptArchitecture.test.js'), ...M),
+  commit: { alwaysOnPr: true, ...mq('commitConvention.js') },
+  'commit:test': mq('commitConvention.js commitConvention.test.js'),
+  'prCheck:test': mq('prCheck.js prCheck.test.js commitConvention.js'),
+  'ciClassify:test': qu('classifyCiChanges.mjs classifyCiChanges.test.mjs', ...RUNNER_FILES),
+  'previewGate:test': f(
+    ...pre('prPreviewGate.mjs prPreviewGate.test.mjs'),
+    ...q('classifyCiChanges.mjs'),
+  ),
+  'previewPublish:test': f(...pre('prPreviewPublish.mjs prPreviewPublish.test.mjs')),
+  'ciShardPlan:test': qu(
+    'ciShardPlan.mjs ciShardPlan.test.mjs ciTestJob.mjs ciWorkflow.mjs',
+    ...RUNNER_FILES,
+  ),
+  'ciTimings:test': qu('ciTimings.mjs ciTimings.test.mjs classifyCiChanges.mjs'),
+  'ciWorkflow:test': qu(
+    'ciWorkflow.mjs ciWorkflow.test.mjs ciStaticAssertions.mjs classifyCiChanges.mjs',
+    ...RUNNER_FILES,
+  ),
+  'ciCpuMeter:test': qu('ciCpuMeter.mjs ciCpuMeter.test.mjs', ...RUNNER_FILES),
+  zeroLegacy: pf(ZL_ROOTS, [
+    ...q('zeroLegacy.js retiredRegistry.js astCache.js'),
+    'README.md',
+    ...M,
+  ]),
+  'zeroLegacy:test': qf('zeroLegacy.js zeroLegacy.test.js retiredRegistry.js astCache.js'),
+  sdkParity: sdk(),
+  'sdkParity:test': sdk('sdkParity.test.js'),
+  'sdkParityEmitted:test': sdk('sdkParityEmitted.test.js'),
+  deadcode: pf(w('apps/ packages/ library/sdk/ scripts/'), [...DC_BASE, ...M, ...RUNNER_FILES]),
+  'deadcode:test': mq('deadcode.test.js', ...DC_BASE),
+  audit: {
+    files: ['package.json', 'package-lock.json', ...q('audit.js')],
+    patterns: [/^(?:apps|packages)\/[^/]+\/package\.json$/u],
+  },
+  'release:validate': pf(['scripts/release/', MANIFEST_PREFIX], ['package.json', ...M]),
+  'release:validate:test': mf(...REL_BASE, ...rel('validate.test.js')),
+  'release:publish:test': mf(...REL_BASE, ...rel('publish.js publish.test.js artifacts.js')),
+  'release:stable:test': mf(...REL_BASE, ...rel('stable.test.js promote.js artifacts.js')),
+  'test:skill': { tracks: ['cli'], prefixes: w('scripts/skill/ skills/') },
+  'pr-check': { alwaysOnPr: true, ...mq('prCheck.js commitConvention.js') },
+});
+
 const SITE_CHECKS = [
   node('site:docs', 'apps/site/scripts/docs.test.mjs'),
   node('site:locales', 'apps/site/scripts/locales.test.mjs'),
@@ -182,74 +246,157 @@ const SITE_CHECKS = [
   node('site:check', 'apps/site/scripts/check.mjs'),
   node('public:build', 'scripts/public/build.js'),
   node('public:test', 'scripts/public/test.js', { needs: ['public:build'] }),
-].map((task) => siteTask({ ...task, needs: ['site:build', ...(task.needs ?? [])] }));
+].map((task) => ({ ...task, needs: ['site:build', ...(task.needs ?? [])], inputs: t('site') }));
 
-/**
- * The CI `static` job: every static and site gate in one pool. Tasks with `needs` wait for a real
- * artifact dependency; `when` drops a task that does not apply to this event or the PR's
- * affected tracks. Repo-wide gates (format, typecheck, deadcode, architecture) always run.
- */
-// The classifier's docs track owns the full delivery-input closure, not just doc edits.
-const STATIC = Object.freeze([
-  node('docs:build', 'scripts/docs/build.js', {
-    when: (env) => env.ASHFOX_DOCS_DELIVERY_HIT !== 'true' && trackOn('docs')(env),
-  }),
-  SITE_BUILD,
-  node('docs:test', 'scripts/docs/test.js', { needs: ['docs:build'], when: trackOn('docs') }),
-  ...BASE_GROUPS.deadcode,
-  ...BASE_GROUPS.quality.map(scoped),
-  node('audit', 'scripts/quality/audit.js'),
-  ...BASE_GROUPS.release,
-  node('test:skill', 'scripts/skill/test.js', { when: trackOn('cli') }),
-  node('pr-check', 'scripts/quality/prCheck.js', {
-    when: (env) => env.GITHUB_EVENT_NAME === 'pull_request',
-  }),
-  node('audio-core:test', 'packages/audio-core/run.js', { when: trackOn('sound') }),
-  node('release:sound', 'scripts/release/sound.js', { when: trackOn('sound') }),
-  ...SITE_CHECKS,
-]);
+const docsSkip = (env) => (env.ASHFOX_DOCS_DELIVERY_HIT === 'true' ? 'cache-hit' : null);
+const prSkip = (env) => (env.GITHUB_EVENT_NAME !== 'pull_request' ? 'event-not-applicable' : null);
 
+/** Every static and site gate in one pool; each task declares its own inputs. */
+const STATIC = Object.freeze(
+  [
+    node('docs:build', 'scripts/docs/build.js', { skipReason: docsSkip, inputs: t('docs') }),
+    node('site:build', 'apps/site/scripts/build.mjs', { needs: ['docs:build'], inputs: t('site') }),
+    node('docs:test', 'scripts/docs/test.js', { needs: ['docs:build'], inputs: t('docs') }),
+    ...BASE_GROUPS.deadcode,
+    ...BASE_GROUPS.quality,
+    node('audit', 'scripts/quality/audit.js'),
+    ...BASE_GROUPS.release,
+    node('test:skill', 'scripts/skill/test.js'),
+    node('pr-check', 'scripts/quality/prCheck.js', { skipReason: prSkip }),
+    node('audio-core:test', 'packages/audio-core/run.js', { inputs: t('sound') }),
+    node('release:sound', 'scripts/release/sound.js', { inputs: t('sound') }),
+    ...SITE_CHECKS,
+  ].map((task) => (task.inputs ? task : { ...task, inputs: STATIC_INPUTS[task.name] })),
+);
+
+const hasDeclaredInput = (inputs) =>
+  Boolean(
+    inputs &&
+    w('tracks prefixes files patterns').some(
+      (k) => Array.isArray(inputs[k]) && inputs[k].length > 0,
+    ),
+  );
+
+const assertStaticTaskInputs = (tasks = STATIC) => {
+  const missing = tasks.filter((task) => !hasDeclaredInput(task.inputs)).map((task) => task.name);
+  if (missing.length > 0)
+    throw new Error(`STATIC task(s) missing declared inputs: ${missing.join(', ')}`);
+};
+
+assertStaticTaskInputs(STATIC);
 const GROUPS = Object.freeze({ ...BASE_GROUPS, static: STATIC });
 
-const runTask = (task) =>
+const parseSelectedTasks = (raw, known) => {
+  if (!raw || raw === 'all') return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`Invalid ASHFOX_CI_STATIC_TASKS JSON: ${error.message}`);
+  }
+  if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string'))
+    throw new Error('ASHFOX_CI_STATIC_TASKS must be "all" or a JSON array of task names');
+  const unknown = parsed.filter((name) => !known.has(name));
+  if (unknown.length > 0)
+    throw new Error(`ASHFOX_CI_STATIC_TASKS names unknown task(s): ${unknown.join(', ')}`);
+  return new Set(parsed);
+};
+
+const makeResult = (name, status, code, extra = {}) => ({
+  name,
+  status,
+  code,
+  durationMs: 0,
+  stdout: '',
+  stderr: '',
+  ...extra,
+});
+const skipResult = (name, skipReason) => makeResult(name, 'skipped', 0, { skipReason });
+const failResult = (name, message) => makeResult(name, 'failed', 1, { stderr: `${message}\n` });
+
+const resolveCommandArgs = (task, env) => {
+  try {
+    return { args: task.resolveArgs ? task.resolveArgs(env) : task.args };
+  } catch (error) {
+    return { error: `argument resolution failed: ${error.message}` };
+  }
+};
+
+const runTask = (task, env = process.env) =>
   new Promise((resolve) => {
-    const child = spawn(task.cmd, task.args, {
+    const startedAt = Date.now();
+    const { args, error } = resolveCommandArgs(task, env);
+    if (error) return resolve(failResult(task.name, error));
+    if (args && typeof args === 'object' && !Array.isArray(args)) {
+      return resolve(
+        typeof args.skip === 'string' && args.skip.length > 0
+          ? skipResult(task.name, args.skip)
+          : failResult(task.name, 'task argument resolution returned invalid skip'),
+      );
+    }
+    if (!Array.isArray(args)) {
+      return resolve(failResult(task.name, 'task argument resolution returned no command'));
+    }
+    const spawnArgs = task.bin ? [require.resolve(task.bin), ...args] : args;
+    const child = spawn(task.cmd, spawnArgs, {
       cwd: REPO_ROOT,
-      env: process.env,
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
     let stderr = '';
-    child.stdout.setEncoding('utf8').on('data', (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.setEncoding('utf8').on('data', (chunk) => {
-      stderr += chunk;
-    });
-    child.on('error', (error) => {
-      resolve({ name: task.name, code: 1, stdout, stderr: `${stderr}${error.message}\n` });
-    });
-    child.on('close', (code, signal) => {
-      const exitCode = code ?? (signal ? 1 : 0);
-      resolve({ name: task.name, code: exitCode, signal, stdout, stderr });
-    });
+    child.stdout.setEncoding('utf8').on('data', (chunk) => (stdout += chunk));
+    child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk));
+    const done = (code, signal, extraErr = '') =>
+      resolve(
+        makeResult(task.name, code === 0 ? 'passed' : 'failed', code, {
+          signal,
+          durationMs: Date.now() - startedAt,
+          stdout,
+          stderr: `${stderr}${extraErr}`,
+        }),
+      );
+    child.on('error', (err) => done(1, undefined, `${err.message}\n`));
+    child.on('close', (code, signal) => done(code ?? (signal ? 1 : 0), signal));
   });
 
-/**
- * Runs one group in a single pool sized to the CPUs. A task starts once every task it
- * `needs` passed; a failed dependency fails its dependents without running them.
- */
-const runTasks = async (tasks, env = process.env) => {
-  const active = tasks.filter((task) => !task.when || task.when(env));
-  const dropped = new Set(tasks.filter((task) => !active.includes(task)).map((task) => task.name));
+const selectActiveTasks = (tasks, env) => {
   const known = new Set(tasks.map((task) => task.name));
+  const selected = parseSelectedTasks(env.ASHFOX_CI_STATIC_TASKS, known);
+  const expected = [];
+  const active = [];
+  const skipped = new Map();
+  const dropped = new Set();
+  for (const task of tasks) {
+    if (selected && !selected.has(task.name)) continue;
+    if (task.when && !task.when(env)) {
+      dropped.add(task.name);
+      continue;
+    }
+    expected.push(task.name);
+    const reason = task.skipReason ? task.skipReason(env) : null;
+    if (reason) skipped.set(task.name, reason);
+    else active.push(task);
+  }
+  const activeNames = new Set(active.map((task) => task.name));
   for (const task of active) {
     for (const need of task.needs ?? []) {
       if (!known.has(need)) throw new Error(`${task.name} needs unknown task ${need}`);
+      if (!activeNames.has(need) && !dropped.has(need) && skipped.get(need) !== 'cache-hit') {
+        throw new Error(`${task.name} requires missing prerequisite ${need}`);
+      }
     }
   }
-  const state = new Map([...dropped].map((name) => [name, 'passed']));
-  const results = [];
+  return { expected, active, skipped, dropped };
+};
+
+const runTasks = async (tasks, env = process.env, execTask = runTask) => {
+  const { expected, active, skipped, dropped } = selectActiveTasks(tasks, env);
+  const state = new Map([
+    ...[...dropped].map((name) => [name, 'passed']),
+    ...[...skipped].map(([name, reason]) => [name, reason === 'cache-hit' ? 'passed' : 'skipped']),
+  ]);
+  const results = [...skipped].map(([name, reason]) => skipResult(name, reason));
   const pending = [...active];
   const cpus = poolSize('');
   let running = 0;
@@ -261,7 +408,7 @@ const runTasks = async (tasks, env = process.env) => {
         if (needs.some((status) => status === 'failed')) {
           pending.splice(i, 1);
           state.set(task.name, 'failed');
-          results.push({ name: task.name, code: 1, stdout: '', stderr: 'dependency failed\n' });
+          results.push(failResult(task.name, 'dependency failed'));
           continue;
         }
         if (needs.some((status) => status !== 'passed')) {
@@ -270,56 +417,64 @@ const runTasks = async (tasks, env = process.env) => {
         }
         pending.splice(i, 1);
         running += 1;
-        runTask(task).then((result) => {
+        Promise.resolve(execTask(task, env)).then((result) => {
           running -= 1;
-          state.set(task.name, result.code === 0 ? 'passed' : 'failed');
-          results.push(result);
+          const recorded =
+            result && typeof result.code === 'number'
+              ? result
+              : failResult(task.name, 'selected task never ran');
+          state.set(task.name, recorded.code === 0 ? 'passed' : 'failed');
+          results.push(recorded);
           pump();
         });
       }
       if (running > 0) return;
-      for (const task of pending.splice(0)) {
-        results.push({ name: task.name, code: 1, stdout: '', stderr: 'needs never passed\n' });
-      }
+      for (const task of pending.splice(0))
+        results.push(failResult(task.name, 'needs never passed'));
       resolve();
     };
     pump();
   });
+  const recorded = new Map(results.map((result) => [result.name, result]));
+  for (const name of expected) {
+    const entry = recorded.get(name);
+    if (!entry) results.push(failResult(name, 'selected task never ran'));
+    else if (entry.status === 'skipped' && !entry.skipReason) {
+      results.push(failResult(name, 'selected task skipped without reason'));
+    }
+  }
   return results;
 };
 
 const runGroup = async (groupName) => {
   const tasks = GROUPS[groupName];
-  if (!tasks) {
-    throw new Error(
-      `Unknown check group "${groupName}". Expected: ${Object.keys(GROUPS).join(', ')}`,
-    );
-  }
+  if (!tasks) throw new Error(`Unknown check group "${groupName}"`);
   const results = await runTasks(tasks);
+  writeTaskTelemetry(groupName, results);
   let failed = false;
   for (const res of results) {
     if (res.stdout) process.stdout.write(res.stdout);
     if (res.stderr) process.stderr.write(res.stderr);
-    if (res.code !== 0) {
-      failed = true;
-      console.error(
-        `[${res.name}] failed with exit ${res.code}${res.signal ? ` (${res.signal})` : ''}`,
-      );
-    }
+    if (res.code === 0) continue;
+    failed = true;
+    console.error(
+      `[${res.name}] failed with exit ${res.code}${res.signal ? ` (${res.signal})` : ''}`,
+    );
   }
   if (failed) process.exitCode = 1;
 };
 
-const main = async () => {
-  const group = process.argv[2] || 'quality';
-  await runGroup(group);
-};
-
 if (require.main === module) {
-  main().catch((error) => {
-    console.error(error);
+  runGroup(process.argv[2] || 'quality').catch((err) => {
+    console.error(err);
     process.exitCode = 1;
   });
 }
 
-module.exports = Object.freeze({ GROUPS, runTasks });
+module.exports = Object.freeze({
+  GROUPS,
+  assertStaticTaskInputs,
+  formatTaskSummary,
+  parseSelectedTasks,
+  runTasks,
+});

@@ -90,6 +90,8 @@ jobs:
       sound: ${{ steps.detect.outputs.sound }}
       docs: ${{ steps.detect.outputs.docs }}
       changed_files: ${{ steps.detect.outputs.changed_files }}
+      static_tasks: ${{ steps.detect.outputs.static_tasks }}
+      prettier_all: ${{ steps.detect.outputs.prettier_all }}
       test_1_run: ${{ steps.plan.outputs.test_1_run }}
       test_2_run: ${{ steps.plan.outputs.test_2_run }}
       test_3_run: ${{ steps.plan.outputs.test_3_run }}
@@ -172,6 +174,7 @@ jobs:
     outputs:
       docs_key: ${{ steps.docs-delivery-cache.outputs.cache-primary-key }}
       landing_key: ${{ steps.landing-cache.outputs.cache-primary-key }}
+      tsbuildinfo_key: ${{ steps.tsbuildinfo-cache.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -209,6 +212,14 @@ jobs:
           key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-${{ hashFiles('package.json', 'package-lock.json', 'showcase/**/*.ashfox', 'showcase/**/.ashfoxworkspace', 'packages/engine-core/src/**', 'packages/asset-build/src/**', 'packages/audio-core/src/**', 'packages/internal-contracts/src/**', 'packages/render-core/src/**', 'apps/cli/build.js', 'apps/cli/src/**', 'library/**', 'scripts/landing/catalog.js', 'scripts/landing/catalog/**', 'scripts/landing/build.js', 'scripts/landing/build/**', 'scripts/landing/viewer/**', 'scripts/release/**') }}
           restore-keys: |
             ${{ runner.os }}-node-${{ env.NODE_VERSION }}-landing-dist-
+      - name: Restore TypeScript build info
+        id: tsbuildinfo-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/ashfox-tsbuildinfo
+          key: ${{ runner.os }}-node-${{ env.NODE_VERSION }}-tsbuildinfo-${{ hashFiles('package-lock.json', 'tsconfig.json', 'config/tsconfig.tests.json', 'packages/**/*.ts', 'apps/cli/**/*.ts', 'library/sdk/**/*.ts') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.NODE_VERSION }}-tsbuildinfo-
       - run: node scripts/quality/ciCpuMeter.mjs start
       - name: Run static and site gates
         env:
@@ -217,10 +228,28 @@ jobs:
           ASHFOX_USE_PREBUILT_DOCS: '1'
           ASHFOX_COMMIT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           ASHFOX_DOCS_DELIVERY_HIT: ${{ steps.docs-delivery-cache.outputs.cache-hit }}
-          ASHFOX_CI_TRACKS: engine=${{ needs.prepare.outputs.engine }},cli=${{ needs.prepare.outputs.cli }},docs=${{ needs.prepare.outputs.docs }},sound=${{ needs.prepare.outputs.sound }},site=${{ needs.prepare.outputs.site }}
+          ASHFOX_CI_STATIC_TASKS: ${{ needs.prepare.outputs.static_tasks }}
+          ASHFOX_CI_CHANGED_FILES: ${{ needs.prepare.outputs.changed_files }}
+          ASHFOX_CI_PRETTIER_ALL: ${{ needs.prepare.outputs.prettier_all }}
+          ASHFOX_TSBUILDINFO_DIR: ${{ runner.temp }}/ashfox-tsbuildinfo
+          ASHFOX_STATIC_TIMINGS_OUT: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
         run: node scripts/quality/runParallelChecks.js static
       - if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report static
+      - name: Upload static task timings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: timings-static-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
+          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
+          retention-days: 14
+      - name: Save TypeScript build info
+        if: steps.tsbuildinfo-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ runner.temp }}/ashfox-tsbuildinfo
+          key: ${{ steps.tsbuildinfo-cache.outputs.cache-primary-key }}
       - name: Save docs delivery outputs
         if: steps.docs-delivery-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
         uses: actions/cache/save@v6.1.0
@@ -541,18 +570,19 @@ jobs:
           NM_KEY: ${{ needs.prepare.outputs.nm_key }}
           DOCS_KEY: ${{ needs.static.outputs.docs_key }}
           LANDING_KEY: ${{ needs.static.outputs.landing_key }}
+          TSBUILDINFO_KEY: ${{ needs.static.outputs.tsbuildinfo_key }}
           ORACLE_KEY: ${{ needs.products.outputs.oracle_key }}
         run: |
           node --input-type=module <<'NODE' >> "$GITHUB_STEP_SUMMARY"
           import { execFileSync } from 'node:child_process';
-          const { REPO, RUN_HEAD, FAMILIES, NM_KEY, DOCS_KEY, LANDING_KEY, ORACLE_KEY } = process.env;
+          const { REPO, RUN_HEAD, FAMILIES, NM_KEY, DOCS_KEY, LANDING_KEY, TSBUILDINFO_KEY, ORACLE_KEY } = process.env;
           const gh = args => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
           const live = gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim();
           if (live !== RUN_HEAD) process.exit(0);
           const main = 'refs/heads/main';
           const retired = [/(^|-)showcase-test-/, /^ci-test-timings-(?!v2-)/];
           const families = Object.entries(JSON.parse(FAMILIES)).map(([family, pattern]) => [family, new RegExp(pattern)]);
-          const currentKeys = [NM_KEY, DOCS_KEY, LANDING_KEY, ORACLE_KEY];
+          const currentKeys = [NM_KEY, DOCS_KEY, LANDING_KEY, TSBUILDINFO_KEY, ORACLE_KEY];
           const telemetryFamily = 'ci-test-timings-v2';
           const current = new Map();
           for (const [family, pattern] of families) {
