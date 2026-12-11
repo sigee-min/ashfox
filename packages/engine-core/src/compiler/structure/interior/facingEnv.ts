@@ -208,15 +208,20 @@ export const findFocalAlongRay = (
   maxDist = 2,
 ): { readonly prop: InteriorPropSpec; readonly dist: number } | null => {
   const [dx, dz] = FACING_DIR[facing];
-  const baseFront = frontCellsOfRect(rect, facing);
-  for (let dist = 1; dist <= maxDist; dist += 1) {
+  let openRays = frontCellsOfRect(rect, facing);
+  for (let dist = 1; dist <= maxDist && openRays.length > 0; dist += 1) {
     const step = dist - 1;
-    for (const [bx, bz] of baseFront) {
+    const nextRays: (readonly [number, number])[] = [];
+    for (const ray of openRays) {
+      const [bx, bz] = ray;
       const [cx, cz] = [bx + dx * step, bz + dz * step];
       if (isWallOrPartitionCell(env, cx, cz, y)) continue;
       const hit = findPropAtCell(cx, cz, y, selfId, props);
       if (hit && FOCAL_PROP_KINDS.has(hit.kind)) return { prop: hit, dist };
+      // Only an empty cell lets this ray advance; wall and furniture hits end it.
+      if (!hit) nextRays.push(ray);
     }
+    openRays = nextRays;
   }
   return null;
 };

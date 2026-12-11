@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import type { InteriorRoomInput } from '../../src/compiler/structure/interior/contract';
+import type {
+  InteriorPropSpec,
+  InteriorRoomInput,
+} from '../../src/compiler/structure/interior/contract';
+import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
+import { findFocalAlongRay, propCellRect } from '../../src/compiler/structure/interior/facingEnv';
 import { solvePropFacings } from '../../src/compiler/structure/interior/facingSolver';
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import {
   compileStructureUnits,
   parseStructureSource,
@@ -97,6 +103,107 @@ const testFacingSolverAndExplicitPreservation = (): void => {
   );
   const partSolved = solvePropFacings(partRoom, partRoom.props!, structureOf(partRoom));
   assert.notEqual(partSolved[0]?.facing, 'north', 'Auto chair must avoid facing solid partition');
+};
+
+const focalSeat: InteriorPropSpec = {
+  id: 'seat',
+  kind: 'bench',
+  group_id: 'pair',
+  at: [4, 1, 4],
+  facing: 'north',
+};
+const focalTable: InteriorPropSpec = {
+  id: 'table',
+  kind: 'table',
+  group_id: 'pair',
+  at: [4, 1, 2],
+  facing: 'north',
+};
+const focalBlocker: InteriorPropSpec = {
+  id: 'cabinet',
+  kind: 'cabinet',
+  at: [4, 1, 3],
+  facing: 'north',
+};
+const focalPartition: InteriorRoomInput['volumes'] = [
+  {
+    kind: 'partition',
+    id: 'screen',
+    style: 'screen',
+    axis: 'x',
+    at_pos: 3,
+    span_from: 4,
+    span_to: 4,
+    doorway_width: 0,
+  },
+];
+
+const assertFocalVisibility = (
+  seat: InteriorPropSpec,
+  room: InteriorRoomInput,
+  expected: InteriorPropSpec | null,
+): void => {
+  const structure = structureOf(room);
+  const props = room.props!;
+  const env = { room, ...structure };
+  const rect = propCellRect(seat);
+  assert.deepEqual(
+    findFocalAlongRay(rect, seat.facing, seat.at[1], seat.id, env, props),
+    expected === null ? null : { prop: expected, dist: 2 },
+  );
+  assert.equal(findFocalAlongRay(rect, seat.facing, seat.at[1], seat.id, env, props, 1), null);
+  const alignment = evaluateInteriorSemanticGates(
+    room,
+    buildCirculationSnapshot(room, structure, []),
+  ).find((gate) => gate.id === 'unpaired_seat_misaligned');
+  assert.ok(alignment);
+  assert.equal(alignment.passed, expected !== null);
+  assert.deepEqual(alignment.targets, expected === null ? [seat.id] : []);
+};
+
+const testFocalOcclusion = (): void => {
+  const seat = focalSeat;
+  const table = focalTable;
+  assertFocalVisibility(seat, makeRoom([seat, table]), table);
+  assertFocalVisibility(seat, makeRoom([seat, table], focalPartition), null);
+  assertFocalVisibility(seat, makeRoom([seat, focalBlocker, table]), null);
+
+  const wide: InteriorPropSpec = { ...seat, size: [2, 1] };
+  const visible: InteriorPropSpec = { ...table, id: 'visible', at: [5, 1, 2] };
+  // The second ray stays open, but must not make a target on the first ray visible.
+  assertFocalVisibility(wide, makeRoom([wide, table], focalPartition), null);
+  assertFocalVisibility(wide, makeRoom([wide, focalBlocker, table]), null);
+  assertFocalVisibility(wide, makeRoom([wide, table, visible], focalPartition), visible);
+  assertFocalVisibility(wide, makeRoom([wide, focalBlocker, table, visible]), visible);
+
+  const auto: InteriorPropSpec = { ...wide, facing: 'south', facing_explicit: false };
+  const solve = (props: readonly InteriorPropSpec[]) => {
+    const room = makeRoom([auto, ...props]);
+    return solvePropFacings(room, room.props!, structureOf(room))[0]?.facing;
+  };
+  assert.equal(solve([table]), 'north');
+  assert.equal(solve([focalBlocker, table]), 'south');
+  assert.equal(solve([focalBlocker, table, visible]), 'north');
+};
+
+const testNearestFocalRay = (): void => {
+  const seat: InteriorPropSpec = { ...focalSeat, facing: 'east', size: [2, 1] };
+  const far: InteriorPropSpec = { ...focalTable, at: [6, 1, 4] };
+  const near: InteriorPropSpec = { ...focalTable, id: 'near', at: [5, 1, 5] };
+  const blocker: InteriorPropSpec = { ...focalBlocker, at: [5, 1, 4] };
+  const room = makeRoom([seat, far, near, blocker]);
+  const env = { room, ...structureOf(room) };
+  const rect = propCellRect(seat);
+  assert.deepEqual(
+    findFocalAlongRay(rect, 'east', 1, seat.id, env, [seat, far, near]),
+    { prop: near, dist: 1 },
+    'Nearest visible focal wins even when its ray is later in front-cell order',
+  );
+  assert.deepEqual(
+    findFocalAlongRay(rect, 'east', 1, seat.id, env, room.props!, 1),
+    { prop: near, dist: 1 },
+    'An occluded first ray must not suppress a visible adjacent focal',
+  );
 };
 
 const testCompositeGroupingsAndCenterpieceRelative = (): void => {
@@ -258,5 +365,7 @@ structure cp_test {
 };
 
 testFacingSolverAndExplicitPreservation();
+testFocalOcclusion();
+testNearestFocalRay();
 testCompositeGroupingsAndCenterpieceRelative();
 console.log('ashfox interior facing solver & composite groupings tests ok');
