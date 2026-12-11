@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import type {
+  InteriorPropSpec,
+  InteriorVolumeSpec,
+} from '../../src/compiler/structure/interior/contract';
+import {
+  evaluateInteriorAccess,
+  evaluateStationAccess,
+  hasSeatEntryAccess,
+  isWallBackedFrontBlockedWithOpenBack,
+} from '../../src/compiler/structure/interior/facingAccess';
+import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
+import { propCellRect } from '../../src/compiler/structure/interior/facingEnv';
+import { solvePropFacings } from '../../src/compiler/structure/interior/facingSolver';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
+import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
+import { makeRoom, openGridOf, propAt } from '../support/facing';
+import { structureOf } from '../support/interior';
+
+const testWideSeatSemanticGate = (): void => {
+  // Competing-candidate regression: adjacent same-group focal + partially open north front used to
+  // win despite blocked back/side entry; solver must pick the accessible east-facing alternative.
+  const wideSeat: InteriorPropSpec = {
+    id: 'wide_seat',
+    kind: 'sofa',
+    group_id: 'g1',
+    at: [4, 1, 4],
+    size: [2, 2],
+    facing: 'north',
+    facing_explicit: false,
+  };
+  const competingProps: InteriorPropSpec[] = [
+    wideSeat,
+    { ...propAt('focal_n', 4, 3, 'table'), group_id: 'g1' },
+    propAt('focal_e', 6, 4, 'table'),
+    propAt('e1', 6, 5),
+    propAt('s0', 4, 6),
+    propAt('s1', 5, 6),
+    propAt('w0', 3, 4),
+    propAt('w1', 3, 5),
+  ];
+  const competingInitial = makeRoom(competingProps);
+  const { grid: initialGrid, open: initialOpen } = openGridOf(competingInitial);
+  assert.equal(
+    hasSeatEntryAccess(propCellRect(wideSeat), 'north', true, initialOpen),
+    false,
+    'north facing with adjacent focal and blocked back/sides is inaccessible',
+  );
+  assert.deepEqual(evaluateInteriorAccess(competingInitial, initialGrid).blocked_seat_ids, [
+    'wide_seat',
+  ]);
+  const competingSolved = solvePropFacings(
+    competingInitial,
+    competingProps,
+    structureOf(competingInitial),
+  );
+  assert.equal(competingSolved[0]?.facing, 'east');
+  const competingRoom = makeRoom(competingSolved);
+  assert.deepEqual(
+    evaluateInteriorAccess(competingRoom, openGridOf(competingRoom).grid).blocked_seat_ids,
+    [],
+  );
+  const competingCompiled = compileInteriorProps(
+    competingSolved,
+    competingRoom.style_dna,
+    competingRoom.seed,
+  );
+  const competingSnapshot = buildCirculationSnapshot(
+    competingRoom,
+    structureOf(competingRoom),
+    competingCompiled.boxes,
+  );
+  const seatEntryGate = evaluateInteriorSemanticGates(competingRoom, competingSnapshot).find(
+    (g) => g.id === 'blocked_seat_entry',
+  );
+  assert.ok(seatEntryGate && seatEntryGate.passed, `wide_seat: ${seatEntryGate?.message}`);
+};
+
+const testStationSemanticGates = (): void => {
+  // Full semantic audit gate passes after solvePropFacings on previously divergent rooms.
+  for (const [id, kind, blockSides] of [
+    ['desk_c', 'counter', true],
+    ['rack_b', 'barrel_rack', false],
+    ['holo_h', 'holo_screen', false],
+  ] as const) {
+    const props: InteriorPropSpec[] = [
+      { id, kind, at: [4, 1, 4], size: [1, 1], facing: 'north', facing_explicit: false },
+      propAt('seat_n', 4, 3, 'chair'),
+      ...(blockSides
+        ? [propAt('side_w', 3, 4, 'woodpile'), propAt('side_e', 5, 4, 'woodpile')]
+        : []),
+    ];
+    const initial = makeRoom(props);
+    const solved = solvePropFacings(initial, props, structureOf(initial));
+    const room = makeRoom(solved);
+    const compiled = compileInteriorProps(solved, room.style_dna, room.seed);
+    const snapshot = buildCirculationSnapshot(room, structureOf(room), compiled.boxes);
+    const gate = evaluateInteriorSemanticGates(room, snapshot).find(
+      (g) => g.id === 'blocked_station_access',
+    );
+    assert.ok(gate && gate.passed, `${id}: ${gate?.message}`);
+  }
+
+  // Partially wall-backed perimeter station (2x2 stove) with blocked north front and one open
+  // south-back cell preserves perimeter_open access while rotating away from north so
+  // backwards_wall_furniture and blocked_station_access both pass.
+  const stove: InteriorPropSpec = {
+    id: 'stove_wb',
+    kind: 'cooking_stove',
+    at: [4, 1, 4],
+    size: [2, 2],
+    facing: 'north',
+    facing_explicit: false,
+  };
+  const stoveProps: InteriorPropSpec[] = [
+    stove,
+    propAt('front_w', 4, 3, 'woodpile'),
+    propAt('front_e', 5, 3, 'woodpile'),
+  ];
+  const stoveVolumes: InteriorVolumeSpec[] = [
+    {
+      kind: 'partition',
+      id: 'part_back',
+      style: 'screen',
+      axis: 'x',
+      at_pos: 6,
+      span_from: 4,
+      span_to: 4,
+      doorway_width: 0,
+    },
+  ];
+  const stoveInitial = makeRoom(stoveProps, stoveVolumes);
+  const { structure: stoveStruct, open: stoveOpen } = openGridOf(stoveInitial);
+  assert.equal(stoveStruct.partitionCells.has(packCellKey(4, 6)), true);
+  assert.equal(stoveStruct.partitionCells.has(packCellKey(5, 6)), false);
+  assert.deepEqual(
+    evaluateStationAccess(stove, propCellRect(stove), 'north', stoveProps, stoveOpen),
+    { accessible: true, mode: 'perimeter_open', pairedSeat: false },
+  );
+  assert.equal(
+    isWallBackedFrontBlockedWithOpenBack(stove, propCellRect(stove), 'north', stoveOpen),
+    true,
+  );
+  const stoveSolved = solvePropFacings(stoveInitial, stoveProps, stoveStruct);
+  const stoveFacing = stoveSolved[0]?.facing;
+  assert.ok(
+    stoveFacing === 'east' || stoveFacing === 'west',
+    `expected open-front east/west facing, got ${stoveFacing}`,
+  );
+  const stoveRoom = makeRoom(stoveSolved, stoveVolumes);
+  const stoveCompiled = compileInteriorProps(stoveSolved, stoveRoom.style_dna, stoveRoom.seed);
+  const stoveSnapshot = buildCirculationSnapshot(
+    stoveRoom,
+    structureOf(stoveRoom),
+    stoveCompiled.boxes,
+  );
+  const stoveGates = evaluateInteriorSemanticGates(stoveRoom, stoveSnapshot);
+  for (const gateId of ['backwards_wall_furniture', 'blocked_station_access'] as const) {
+    const gate = stoveGates.find((g) => g.id === gateId);
+    assert.ok(gate && gate.passed, `${gateId}: ${gate?.message}`);
+  }
+};
+
+testWideSeatSemanticGate();
+testStationSemanticGates();
+console.log('ashfox interior facing solver semantic gate tests ok');
