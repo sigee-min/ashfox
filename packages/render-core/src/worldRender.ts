@@ -293,7 +293,8 @@ export const renderWorldObservation = async (
     applyWorldObservationWetness(worldRoot, look, scene);
     rainStreaks = createRainStreaks(camera, look.rain, windSpeed);
     if (rainStreaks) scene.add(rainStreaks);
-    life.update(1, stageName, { x: windSpeed, z: 0 }, camera.position);
+    const wind = { x: windSpeed * 0.82, z: windSpeed * 0.57 };
+    life.update(1, stageName, wind, camera.position, camera, atmo.getWaterEnv().skyColor);
     atmo.update(camera, 0);
     water = mountAshfoxWorldWater(worldRoot);
     water.update(1.2, atmo.getWaterEnv());

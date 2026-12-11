@@ -83,7 +83,10 @@ function createWorldHandle(
     seaLevel: manifest.seaLevel,
     worldState: manifest.worldState,
   };
-  const life = createWorldLifeController(root, manifest.worldState?.life, { npcs });
+  const life = createWorldLifeController(root, manifest.worldState?.life, {
+    npcs,
+    ...(worldOpts?.quality ? { quality: worldOpts.quality } : {}),
+  });
   rollback.push(() => life.dispose());
   const horizon = cloneAshfoxScene(horizonTpl.scene);
   horizon.name = 'world_horizon';
@@ -175,9 +178,10 @@ function createWorldHandle(
 
   let activeTime = manifest.worldState?.defaultStage ?? '';
   let activeWeather = manifest.worldState?.weatherPresets[0]?.preset ?? 'clear';
+  const initWindSpeed = manifest.worldState?.weatherPresets[0]?.windSpeed ?? 0;
   const windVec = {
-    x: manifest.worldState?.weatherPresets[0]?.windSpeed ?? 0,
-    z: 0,
+    x: initWindSpeed * 0.82,
+    z: initWindSpeed * 0.57,
   };
   let disposed = false;
   let atmosphere: AshfoxWorldAtmosphere | undefined;
@@ -333,7 +337,8 @@ function createWorldHandle(
       const hit = manifest.worldState?.weatherPresets.find((w) => w.preset === preset);
       if (!hit) return undefined;
       activeWeather = preset;
-      windVec.x = hit.windSpeed;
+      windVec.x = hit.windSpeed * 0.82;
+      windVec.z = hit.windSpeed * 0.57;
       applyAtmo();
       return hit;
     },
@@ -356,7 +361,15 @@ function createWorldHandle(
     },
     update(dt, camera) {
       if (disposed) return;
-      life.update(dt, activeTime, windVec, camera?.position);
+      life.update(
+        dt,
+        activeTime,
+        windVec,
+        camera?.position,
+        camera,
+        atmosphere?.getWaterEnv().skyColor,
+        activeWeather,
+      );
       updateWater(dt);
       const uwClarity =
         exportedWaterCfg?.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;

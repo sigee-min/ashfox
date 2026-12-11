@@ -80,6 +80,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldLifeCast.ts',
   'worldLifeNpcs.ts',
   'worldVehicles.ts',
+  'worldParticles.ts',
   'worldLife.ts',
   'world.ts',
   'runtime.ts',

@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as THREE from 'three';
 import { WORLD_AMBIENT_TUNING } from '../../../../library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../library/sdk/spec/worldManifest';
-import { createWorldLifeController } from '../../../../library/sdk/three/core/worldLife';
+import { createWorldLifeController } from '../../../../library/sdk/three/adapters/v185';
 import type { WorldCompileInputs } from '../../src/compiler/world/compileCatalogs';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import {
@@ -124,9 +124,11 @@ world ambient_only {
   );
   const terrainLife = createWorldLifeController(new THREE.Group(), life, {
     proxies: false,
-    puffs: 4,
   });
   assert.equal(terrainLife.group.getObjectByName('ashfoxWorldSmoke'), undefined);
+  assert.ok(terrainLife.particles, 'ambient particle runtime mounts all non-chimney emitters');
+  terrainLife.update(0.016, 'noon');
+  assert.ok(terrainLife.particles.getStats().visibleParticles > 0);
   terrainLife.dispose();
   const doc = JSON.parse(buildWorldManifestJson(w, [], false, []));
   readWorldManifest(doc);
@@ -345,33 +347,32 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
   const life = createWorldLifeController(
     new THREE.Group(),
     { ambientEmitters: emitters, archetypes: [], residents: [], animals: [], flocks: [] },
-    { proxies: false, puffs: 4 },
+    { proxies: false },
   );
-  const mesh = life.group.getObjectByName('ashfoxWorldSmoke');
+  assert.equal(life.group.getObjectByName('ashfoxWorldSmoke'), undefined);
+  life.update(0.016, 'noon');
+  const mesh = life.group.getObjectByName('ashfoxWorldParticles_puff_alpha');
   assert.ok(mesh instanceof THREE.Mesh);
   const geometry = mesh.geometry;
   assert.ok(geometry instanceof THREE.InstancedBufferGeometry);
-  assert.equal(geometry.instanceCount, 12);
-  // Values harvested from the pre-cut main runtime for these exact emitters (4 puffs each).
-  const expected = MAIN_PUFFS;
-  assert.deepEqual(Array.from(geometry.getAttribute('aPuff').array), expected);
-  const levels = [
-    [1, 0.4, 0.95, 0.8],
-    [0.9, 0.75, 1, 0.85],
-    [1, 0.4, 0.95, 0.8],
-  ];
-  assert.deepEqual(
-    Array.from(geometry.getAttribute('aLevels').array),
-    Array.from(
-      new Float32Array(levels.flatMap((row) => Array.from({ length: 4 }, () => row).flat())),
-    ),
-  );
-  assert.deepEqual(
-    Array.from(geometry.getAttribute('aOrigin').array),
-    Array.from(
-      new Float32Array(smoke.flatMap((e) => Array.from({ length: 4 }, () => e.position).flat())),
-    ),
-  );
+  assert.ok(geometry.instanceCount > 0, 'chimney smoke renders through the particle runtime');
+  const material = mesh.material as THREE.ShaderMaterial;
+  const emitterTex = material.uniforms.uEmitterTex?.value as THREE.DataTexture;
+  assert.ok(emitterTex instanceof THREE.DataTexture);
+  const data = emitterTex.image.data as Float32Array;
+  for (let row = 0; row < smoke.length; row += 1) {
+    const base = row * 8 * 4;
+    const expected = smoke[row]!;
+    assert.deepEqual(
+      [
+        Math.round(data[base]! * 100) / 100,
+        Math.round(data[base + 1]! * 100) / 100,
+        Math.round(data[base + 2]! * 100) / 100,
+      ],
+      expected.position,
+    );
+    assert.ok(Math.abs(data[base + 4]! - expected.radius) < 1e-5);
+  }
   life.dispose();
   const plazaSettlement: WorldCompiledSettlement = {
     ...settlement,
@@ -426,18 +427,6 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
     ],
   );
 };
-
-const MAIN_PUFFS: readonly number[] = [
-  0.055537812411785126, 0.3702521026134491, 1.0499999523162842, 0, 0.257668137550354,
-  0.05112093687057495, 1.0499999523162842, 0, 0.616753101348877, 0.7783538699150085,
-  1.0499999523162842, 0, 0.8274345397949219, 0.5162302851676941, 1.0499999523162842, 0,
-  0.024301156401634216, 0.16200770437717438, 0.3499999940395355, 1, 0.38620442152023315,
-  0.9080295562744141, 0.3499999940395355, 1, 0.5353147387504578, 0.23543161153793335,
-  0.3499999940395355, 1, 0.8071685433387756, 0.38112369179725647, 0.3499999940395355, 1,
-  0.03991948068141937, 0.26612985134124756, 0.3499999940395355, 0, 0.2683756947517395,
-  0.12250453978776932, 0.3499999940395355, 0, 0.5489035844802856, 0.3260239064693451,
-  0.3499999940395355, 0, 0.8635595440864563, 0.7570638060569763, 0.3499999940395355, 0,
-];
 
 const hf = testTerrainOnly();
 testChunkCoordinates(hf);

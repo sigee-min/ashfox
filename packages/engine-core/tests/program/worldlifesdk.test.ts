@@ -140,30 +140,24 @@ const run = (
 };
 
 const testSmokeFollowsHourAndWind = (): void => {
-  const life = lifeOf(LIFE, { puffs: 10 });
-  const smoke = meshOf(life.group, 'ashfoxWorldSmoke');
+  const life = lifeOf(LIFE);
+  assert.equal(life.group.getObjectByName('ashfoxWorldSmoke'), undefined);
+  const smoke = meshOf(life.group, 'ashfoxWorldParticles_puff_alpha');
   const geometry = smoke.geometry as THREE.InstancedBufferGeometry;
-  assert.equal(geometry.instanceCount, 20, 'ten puffs over each chimney');
-  const origin = geometry.getAttribute('aOrigin');
-  assert.deepEqual([origin.getX(0), origin.getY(0), origin.getZ(0)], [4, 12, 6]);
-  const puff = geometry.getAttribute('aPuff');
-  assert.deepEqual([puff.getW(0), puff.getW(10)], [0, 1], 'a forge smokes differently');
-  const births = Array.from({ length: 10 }, (_, i) => puff.getX(i));
-  assert.ok(
-    births.every((b, i) => b >= i / 10 && b < (i + 1) / 10),
-    'puffs leave one by one',
-  );
-
-  const { uTime, uStage, uWind, uLight } = uniformsOf(smoke);
+  const { uTime, uStage, uWind, uSkyTint } = uniformsOf(smoke);
   life.update(0.016, 'noon', { x: 2, z: 0 });
+  assert.ok(geometry.instanceCount > 0, 'chimney puffs render through the particle bucket');
   assert.deepEqual(uStage!.value.toArray(), [0, 1, 0, 0], 'opens at the right hour');
   assert.equal(uWind!.value.x, 2);
-  life.update(0.1, 'night', { x: -2, z: 0 });
-  assert.ok(uStage!.value.w > 0 && uStage!.value.w < 0.2, 'dusk falls gradually');
-  assert.ok(uWind!.value.x > 1.5, 'a gust bends the plume instead of teleporting it');
+  life.update(0.5, 'night', { x: -2, z: 0 });
+  assert.ok(
+    Math.abs(uStage!.value.w - 0.25) < 1e-6 && Math.abs(uStage!.value.y - 0.75) < 1e-6,
+    'stage transitions fade linearly over 2 seconds',
+  );
+  assert.ok(uWind!.value.x > 1.0, 'a gust bends the plume instead of teleporting it');
   for (let i = 0; i < 400; i += 1) life.update(0.1, 'night', { x: -2, z: 0 });
   assert.ok(uStage!.value.w > 0.99 && uWind!.value.x < -1.99);
-  assert.ok(uLight!.value.x < 0.2, 'smoke is not lit at night');
+  assert.ok(uSkyTint!.value.x < 0.2, 'smoke is darkened by sky tint at night');
   for (let i = 0; i < 7000; i += 1) life.update(1, 'night');
   assert.ok(uTime!.value < 6300, 'shader time stays small enough to be exact');
   life.dispose();
@@ -398,7 +392,8 @@ const crowdResources = (
   return resources;
 };
 
-const BOX_MAN = /PERSON_BOXES|ashfoxWorldLife_person|aOutfit|aAccent/;
+const BOX_MAN =
+  /PERSON_BOXES|ashfoxWorldLife_person|aOutfit|aAccent|createLifeSmoke|ashfoxWorldSmoke/;
 
 const testNoBoxManResidue = (): void => {
   const sdk = path.resolve(__dirname, '../../../../library/sdk/three');
