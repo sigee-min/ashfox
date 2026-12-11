@@ -112,6 +112,7 @@
       "packages/engine-core/tests/export/structglb.test.ts": 1049,
       "packages/engine-core/tests/export/structinterior.test.ts": 67602,
       "packages/engine-core/tests/export/structmat.test.ts": 129,
+      "packages/engine-core/tests/export/structurelight.test.ts": 8196,
       "packages/engine-core/tests/export/subcuts.test.ts": 591,
       "packages/engine-core/tests/export/targetvis.test.ts": 706,
       "packages/engine-core/tests/export/uvorigin.test.ts": 28,

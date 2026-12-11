@@ -195,10 +195,9 @@ export const doorBoxes = (
       bx(hx, 12, -0.4, hx + 1.5, 14, 3.4, isIron ? 'iron_flue' : 'gold_block'),
     );
   }
-  const open = props.open === 'true';
   return raw.map((b) => {
     const leaf = toLeafSlot(b);
-    return rotateBox(open ? openDoorLeaf(leaf, hingeLeft) : leaf, facing);
+    return rotateBox(desc.doorOpen ? openDoorLeaf(leaf, hingeLeft) : leaf, facing);
   });
 };
 

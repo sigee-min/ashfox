@@ -1,3 +1,4 @@
+import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../library/sdk/spec/worldManifest';
 import type { TextureAsset } from '../../../../model/texture';
 import type { CompiledGltf } from '../build';
 import type {
@@ -26,6 +27,7 @@ const ATTR_KEYS = [
   'COLOR_0',
   'JOINTS_0',
   'WEIGHTS_0',
+  WORLD_LIGHT_BAKE_ATTRIBUTE,
 ] as const;
 
 interface AshfoxLodMetadata {
@@ -124,6 +126,7 @@ export const buildColorLodMesh = (
   n: readonly number[],
   idx: readonly number[],
   col?: readonly number[],
+  lightBake?: readonly number[],
 ): QMesh | undefined => {
   if (idx.length === 0 || p.length === 0) return undefined;
   let mid = st.materials.findIndex(
@@ -145,6 +148,11 @@ export const buildColorLodMesh = (
     bounds,
     () => mid,
     optionalLinearVertexColors(col, 3),
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    lightBake,
   );
   return { meshIdx: st.meshes.push({ name, primitives: [prim] }) - 1, bounds };
 };
