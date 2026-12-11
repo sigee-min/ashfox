@@ -248,7 +248,7 @@ assert.equal(legacyHeader.ok, false);
 assert.equal(legacyHeader.diagnostics[0]?.code, 'hooks.legacy-header-forbidden');
 
 // Standard library schemas.
-assert.equal(STD_SCHEMAS.length, 9);
+assert.equal(STD_SCHEMAS.length, 12);
 for (const id of [
   'std.entry',
   'std.road',
@@ -256,6 +256,9 @@ for (const id of [
   'std.courtyard',
   'std.sit',
   'std.door_hinge',
+  'std.door_slide',
+  'std.toggle_light',
+  'std.station',
   'std.hitbox',
   'std.sfx',
   'std.ArmorPieceMeta',

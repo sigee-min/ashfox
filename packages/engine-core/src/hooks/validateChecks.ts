@@ -1,10 +1,12 @@
 import { compareText } from '@ashfox/internal-contracts';
+import type { Vec2, Vec3 } from '../model/identity';
 import { ASHFOX_UNITS, docsHint, formatDidYouMean, suggestUnit } from '../project/source/suggest';
 import type {
   HookAstValue,
   HookCompiledValue,
   HookDiagnostic,
   HookFieldType,
+  HookNumberUnit,
   HookParentRef,
   HookPropAssignment,
   HookSchemaDecl,
@@ -174,6 +176,19 @@ const checkUnionValue = (
   return true;
 };
 
+const pushInvalidUnit = (
+  ctx: ValidationContext,
+  field: HookSchemaField,
+  got: HookNumberUnit,
+  span: HookSourceSpan,
+): undefined => {
+  const suggested = suggestUnit(got, [field.unit!, ...ASHFOX_UNITS]);
+  const didYouMean = suggested ? ` Did you mean "${suggested}"?` : '';
+  const msg = `Property "${field.name}" expects unit ${field.unit}, got ${got}.${didYouMean}`;
+  pushDiag(ctx, 'hooks.invalid-property-unit', msg, span, field.name);
+  return undefined;
+};
+
 /** Validate a numeric literal and return its magnitude in the field's declared unit. */
 const resolveNumberValue = (
   ctx: ValidationContext,
@@ -184,14 +199,26 @@ const resolveNumberValue = (
   const value = field.unit
     ? convertHookNumber(val.raw ?? val.value, val.unit, field.unit)
     : val.value;
-  if (value === undefined) {
-    const suggested = suggestUnit(val.unit, [field.unit!, ...ASHFOX_UNITS]);
-    const didYouMean = suggested ? ` Did you mean "${suggested}"?` : '';
-    const msg = `Property "${field.name}" expects unit ${field.unit}, got ${val.unit}.${didYouMean}`;
-    pushDiag(ctx, 'hooks.invalid-property-unit', msg, val.span, field.name);
-    return undefined;
-  }
+  if (value === undefined) return pushInvalidUnit(ctx, field, val.unit, val.span);
   return checkNumberBounds(ctx, value, type, val.span, field.name) ? value : undefined;
+};
+
+/** Validate a vector literal and convert its components to the field's declared unit. */
+const resolveVectorValue = (
+  ctx: ValidationContext,
+  field: HookSchemaField,
+  val: Extract<HookAstValue, { kind: 'vec2' | 'vec3' }>,
+): Vec2 | Vec3 | undefined => {
+  if (!field.unit) return val.value;
+  const converted: number[] = [];
+  for (const component of val.value) {
+    const next = convertHookNumber(component, val.unit, field.unit);
+    if (next === undefined) return pushInvalidUnit(ctx, field, val.unit, val.span);
+    converted.push(next);
+  }
+  return val.kind === 'vec2'
+    ? Object.freeze([converted[0]!, converted[1]!] as const)
+    : Object.freeze([converted[0]!, converted[1]!, converted[2]!] as const);
 };
 
 /** Validate a literal against its field and return the compiled value, or `undefined` if rejected. */
@@ -207,6 +234,8 @@ const resolveFieldValue = (
   if (type.kind === 'asset') return checkAssetValue(ctx, val, field.name) ? val.value : undefined;
   if (type.kind === 'int' || type.kind === 'float') {
     if (val.kind === 'number') return resolveNumberValue(ctx, field, type, val);
+  } else if (type.kind === 'vec2' || type.kind === 'vec3') {
+    if (val.kind === type.kind) return resolveVectorValue(ctx, field, val);
   } else if (val.kind === type.kind) return val.value;
   pushDiag(
     ctx,
