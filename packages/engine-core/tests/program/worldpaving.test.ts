@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
-import { gridCellIndex, type VillageTerrainEnv } from '../../src/compiler/world/village/contract';
-import { buildRoadCoreLock } from '../../src/compiler/world/village/curbing';
+import { createHash } from 'node:crypto';
+import {
+  gridCellIndex,
+  type VillageTerrainEnv,
+  type Xz,
+} from '../../src/compiler/world/village/contract';
+import { bakeLaneCurbBorders, buildRoadCoreLock } from '../../src/compiler/world/village/curbing';
+import { compileVillageLanes } from '../../src/compiler/world/village/lanes';
 import {
   ASPHALT_SURFACE,
   COBBLE_SURFACE,
@@ -118,6 +124,141 @@ for (const regime of ['medieval_town', 'modern_urban'] as const) {
   const saved = keepRoadway(emptyEnv, village, lanes);
   saved.restore();
   saved.restore(new Uint8Array(0));
+}
+
+const pavingDigest = ({ roadMask, roadSurface }: VillageTerrainEnv): string => {
+  // Encode Float32 masks in a fixed byte order so the fixture is portable.
+  const masks = Buffer.alloc(roadMask.byteLength);
+  for (let i = 0; i < roadMask.length; i += 1) masks.writeFloatLE(roadMask[i]!, i * 4);
+  return createHash('sha256').update(masks).update(roadSurface).digest('hex');
+};
+
+// Digests of every mask and surface cell from the three original paving passes.
+const segmentFixtures = [
+  {
+    name: 'cardinal caps and drain spacing',
+    width: 2,
+    points: [
+      [-8, 0],
+      [8, 0],
+    ],
+    street: '913fc796a23c4f9f75f89670594da1981d6237b16fb6671d8930a9bcf16a2b42',
+    door: '54e3886687a3982e3e1f5e3630d65cae723e557d80da7b28ccafe8118869b6f7',
+    urban: '5f71cf228e36e6211e1320cc3f2518d7fe33041068276633cb3a1e1e9b14d7ec',
+  },
+  {
+    name: 'diagonal padding',
+    width: 1.25,
+    points: [
+      [-7, -7],
+      [7, 7],
+    ],
+    street: '24fdaff5488edf5b517ed60a1618fde55a831dd554663ebdb6c4f469fd8a7046',
+    door: '753e9bff6d4403186cc8ee9a55369c33da8cf2ad506ad1470822bd7de1d17e5f',
+    urban: '9ac510055ea0cdfcfe80f03b4a23c584449c4d81cd468295ab2bce7e947129f9',
+  },
+  {
+    name: 'bend and overlapping bands',
+    width: 2.4,
+    points: [
+      [-8, -4],
+      [-1, -4],
+      [5, 2],
+      [5, 9],
+    ],
+    street: '9f4aeec61190a96adb7d61a554f6acbf24654f108bed1ae3f65daa6b8f307ac8',
+    door: 'd914030edf99cf83ab519f27425e409a08c3f2d40760f4a0b4fe39d01f0e0658',
+    urban: '64a33f3336755828752f0f0f61c702fed07652233522c232983e45e2eab94f15',
+  },
+  {
+    name: 'clips against both edges',
+    width: 2.4,
+    points: [
+      [-19, -13],
+      [-13, -13],
+      [15, 15],
+      [19, 18],
+    ],
+    street: '5a3182468397a088e05ad4bac5ecf1ef7930959b981fd9f35e0cb2e92c2ca9ae',
+    door: '4144023a956d40dd1b335fd0e65e03d77466948b23e92ee7c49314c88179fdce',
+    urban: '460996d48e214e33717047302831950e23a19c1fe63084afacf718e3f41ea27b',
+  },
+  {
+    name: 'coincident endpoints',
+    width: 2,
+    points: [
+      [0, 0],
+      [0, 0],
+    ],
+    street: 'bc20ecc94e5d5745a5115393f5b3693a19fc22f459f5f82608f597ed76d108a0',
+    door: '7e02cae14b925ceaa76d19bb561821be7fc25ba6a411f0bb635d2b5d7076e7e8',
+    urban: 'ba927ab3b6137d4366296903ffe21af042e5b9e24a1ac35caa587c42bff26758',
+  },
+  {
+    name: 'fully outside the grid',
+    width: 2,
+    points: [
+      [-20, 2],
+      [-20, 6],
+    ],
+    street: '1ad8be8c632e25a36a38c2aeb6400fc88249e705ff0b0965bcf498879631eca7',
+    door: '1ad8be8c632e25a36a38c2aeb6400fc88249e705ff0b0965bcf498879631eca7',
+    urban: '1ad8be8c632e25a36a38c2aeb6400fc88249e705ff0b0965bcf498879631eca7',
+  },
+] as const;
+
+const makeSegmentEnv = (): VillageTerrainEnv => {
+  const env = makeEnv(33, 32);
+  env.waterLevel[gridCellIndex(env, 0, 0)] = 13;
+  const paved = gridCellIndex(env, 1, 1);
+  env.roadMask[paved] = 0.98;
+  env.roadSurface[paved] = COBBLE_SURFACE;
+  return env;
+};
+
+const paintStreetFixture = (points: readonly Xz[], width: number): VillageTerrainEnv => {
+  const env = makeSegmentEnv();
+  const { village } = makeFixtureVillage('medieval_town', 0, 0);
+  const edge = { ...village.streetGraph.edges[0]!, surface: COBBLE_SURFACE, width, points };
+  compileVillageLanes(
+    {
+      ...village,
+      entries: [],
+      plazaCenter: [-200, -200],
+      streetGraph: { ...village.streetGraph, edges: [edge] },
+    },
+    env,
+  );
+  return env;
+};
+
+const paintCurbFixture = (
+  points: readonly Xz[],
+  width: number,
+  targetAlias?: string,
+): VillageTerrainEnv => {
+  const env = makeSegmentEnv();
+  const buildingsMask = new Uint8Array(env.roadMask.length);
+  buildingsMask[gridCellIndex(env, -2, 1)] = 1;
+  bakeLaneCurbBorders(
+    { regime: 'modern_urban', entries: [] },
+    {
+      id: 'segment_fixture',
+      rank: 'alley',
+      width,
+      points: points.map(([x, z]) => [x, 12, z]),
+      ...(targetAlias ? { targetAlias } : { sidewalkWidthM: 1.5 }),
+    },
+    env,
+    buildingsMask,
+  );
+  return env;
+};
+
+for (const { name, points, width, street, door, urban } of segmentFixtures) {
+  assert.equal(pavingDigest(paintStreetFixture(points, width)), street, `${name}: street core`);
+  assert.equal(pavingDigest(paintCurbFixture(points, width, 'hall')), door, `${name}: door border`);
+  assert.equal(pavingDigest(paintCurbFixture(points, width)), urban, `${name}: urban curb`);
 }
 
 console.log('worldpaving: ok');

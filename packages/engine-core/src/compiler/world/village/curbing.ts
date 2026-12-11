@@ -1,9 +1,8 @@
-import { clamp01 } from '@ashfox/internal-contracts';
 import type { CivilRegime, WorldCompiledLane, WorldCompiledRoad } from '../contract';
 import { gridWorldCoord } from '../noise';
 import { enforceVoxelStepAlongLane } from './padSeal';
 import { URBAN_ROAD_SURFACE_CODES } from './regime';
-import { bakeModernUrbanCurbBorders } from './urbanCurb';
+import { bakeModernUrbanCurbBorders, rasterizePavingSegment } from './urbanCurb';
 import {
   COBBLE_SURFACE,
   GRAVEL_SURFACE,
@@ -366,51 +365,30 @@ const applyLaneCurbIdx = (
   buildingsMask: Uint8Array,
   idx: number,
   isCurb: boolean,
-  isSpine: boolean,
-  curbSurface: number,
 ): void => {
   if (buildingsMask[idx] || isWetCell(env, idx)) return;
-  const curbMask = isSpine ? 0.78 : 0.72;
-  const targetMask = isCurb ? curbMask : 0.24;
+  const targetMask = isCurb ? 0.72 : 0.24;
   if (env.roadMask[idx]! >= targetMask) return;
   env.roadMask[idx] = targetMask;
-  env.roadSurface[idx] = curbSurface;
+  env.roadSurface[idx] = URBAN_ROAD_SURFACE_CODES.sidewalkPaver;
 };
 
 const stampLaneCurbSegment = (
   a: readonly [number, number, number],
   b: readonly [number, number, number],
   halfW: number,
-  isSpine: boolean,
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
   sidewalkW: number,
-  curbSurface: number,
 ): void => {
-  const [vx, vz] = [b[0] - a[0], b[2] - a[2]];
-  const len2 = vx * vx + vz * vz;
-  const len = Math.sqrt(len2);
-  const diagPad = len > 1e-4 ? 0.22 * ((Math.abs(vx) + Math.abs(vz)) / len - 1) * env.cellSize : 0;
-  const innerW = halfW + diagPad;
-  const curbEnd = innerW + Math.max(env.cellSize * 1.08, sidewalkW);
-  const outer = curbEnd + 0.55;
-  const half = env.size * 0.5;
-  const maxG = env.gridSize - 1;
-  const minX = Math.max(0, Math.floor((Math.min(a[0], b[0]) - outer + half) / env.cellSize));
-  const maxX = Math.min(maxG, Math.ceil((Math.max(a[0], b[0]) + outer + half) / env.cellSize));
-  const minZ = Math.max(0, Math.floor((Math.min(a[2], b[2]) - outer + half) / env.cellSize));
-  const maxZ = Math.min(maxG, Math.ceil((Math.max(a[2], b[2]) + outer + half) / env.cellSize));
-  for (let gz = minZ; gz <= maxZ; gz += 1) {
-    const wz = gridWorldCoord(gz, env.gridSize, env.size);
-    const row = gz * env.gridSize;
-    for (let gx = minX; gx <= maxX; gx += 1) {
-      const wx = gridWorldCoord(gx, env.gridSize, env.size);
-      const t = len2 > 1e-8 ? clamp01(((wx - a[0]) * vx + (wz - a[2]) * vz) / len2) : 0;
-      const dist = Math.hypot(wx - (a[0] + vx * t), wz - (a[2] + vz * t));
-      if (dist < innerW - 0.12 || dist > outer) continue;
-      applyLaneCurbIdx(env, buildingsMask, row + gx, dist <= curbEnd, isSpine, curbSurface);
-    }
-  }
+  rasterizePavingSegment(env, a[0], a[2], b[0], b[2], halfW, (innerW) => {
+    const curbEnd = innerW + Math.max(env.cellSize * 1.08, sidewalkW);
+    return {
+      minDistance: innerW - 0.12,
+      maxDistance: curbEnd + 0.55,
+      paint: (idx, dist) => applyLaneCurbIdx(env, buildingsMask, idx, dist <= curbEnd),
+    };
+  });
 };
 
 /** Lays the kerb or gutter course and the verge along a village lane, cardinal or diagonal. */
@@ -421,23 +399,20 @@ export const bakeLaneCurbBorders = (
   buildingsMask: Uint8Array,
 ): void => {
   if (village.regime !== 'modern_urban') return;
-  const halfW = lane.width * 0.5;
-  const sidewalkW = lane.sidewalkWidthM ?? 0;
-  const isSpine = !lane.targetAlias;
-  if (isSpine) {
+  if (!lane.targetAlias) {
     bakeModernUrbanCurbBorders(lane, env, buildingsMask);
     return;
   }
+  const halfW = lane.width * 0.5;
+  const sidewalkW = lane.sidewalkWidthM ?? 0;
   for (let i = 1; i < lane.points.length; i += 1) {
     stampLaneCurbSegment(
       lane.points[i - 1]!,
       lane.points[i]!,
       halfW,
-      isSpine,
       env,
       buildingsMask,
       sidewalkW,
-      URBAN_ROAD_SURFACE_CODES.sidewalkPaver,
     );
   }
 };
