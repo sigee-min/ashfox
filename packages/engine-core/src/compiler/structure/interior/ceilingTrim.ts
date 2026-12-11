@@ -5,54 +5,67 @@ import { packCellKey } from '../tiles/voxelKey';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
-const spanOverlapsStair = (
-  stairHeadroomCells: ReadonlySet<number>,
-  alongX: boolean,
-  u: number,
-  otherLo: number,
-  otherHi: number,
-): boolean => {
-  const fc0 = Math.floor(otherLo / U);
-  const fc1 = Math.floor((otherHi - 0.01) / U);
-  for (let fc = fc0; fc <= fc1; fc += 1) {
-    if (stairHeadroomCells.has(alongX ? packCellKey(u, fc) : packCellKey(fc, u))) return true;
+const boundsOverlapHeadroom = (b: BoxBounds6, stairHeadroomCells: ReadonlySet<number>): boolean => {
+  if (stairHeadroomCells.size === 0) return false;
+  const cx0 = Math.floor(b[0] / U);
+  const cx1 = Math.floor((b[3] - 0.01) / U);
+  const cz0 = Math.floor(b[2] / U);
+  const cz1 = Math.floor((b[5] - 0.01) / U);
+  for (let cx = cx0; cx <= cx1; cx += 1) {
+    for (let cz = cz0; cz <= cz1; cz += 1) {
+      if (stairHeadroomCells.has(packCellKey(cx, cz))) return true;
+    }
   }
   return false;
 };
 
-const pushSegmentedSpan = (
+const pushMaskedBox = (
+  out: SubVoxelBoxIR[],
+  id: string,
+  bounds: BoxBounds6,
+  tile: string,
+  tag: string,
+  stairHeadroomCells: ReadonlySet<number>,
+): void => {
+  if (!boundsOverlapHeadroom(bounds, stairHeadroomCells)) {
+    out.push(subvoxelBox(id, bounds, tile, tag));
+  }
+};
+
+const pushClippedSpan = (
   out: SubVoxelBoxIR[],
   id: string,
   alongX: boolean,
-  _fixedCell: number,
-  u0: number,
-  u1: number,
-  otherLo: number,
-  otherHi: number,
-  yLo: number,
-  yHi: number,
+  bounds: BoxBounds6,
   tile: string,
   tag: string,
   stairHeadroomCells: ReadonlySet<number>,
   layer: SubVoxelBoxIR['layer'] = 'opaque',
   tint?: string,
 ): void => {
+  const [spanLo, spanHi] = alongX ? [bounds[0], bounds[3]] : [bounds[2], bounds[5]];
+  if (spanHi <= spanLo) return;
   if (stairHeadroomCells.size === 0) {
-    const b: BoxBounds6 = alongX
-      ? [u0 * U, yLo, otherLo, (u1 + 1) * U, yHi, otherHi]
-      : [otherLo, yLo, u0 * U, otherHi, yHi, (u1 + 1) * U];
-    out.push(subvoxelBox(id, b, tile, tag, layer, tint));
+    out.push(subvoxelBox(id, bounds, tile, tag, layer, tint));
     return;
   }
+  const u0 = Math.floor(spanLo / U);
+  const u1 = Math.floor((spanHi - 0.01) / U);
   let runStart: number | null = null;
   for (let u = u0; u <= u1 + 1; u += 1) {
-    const blocked = u > u1 || spanOverlapsStair(stairHeadroomCells, alongX, u, otherLo, otherHi);
+    const segLo = Math.max(spanLo, u * U);
+    const segHi = Math.min(spanHi, (u + 1) * U);
+    const slice: BoxBounds6 = alongX
+      ? [segLo, bounds[1], bounds[2], segHi, bounds[4], bounds[5]]
+      : [bounds[0], bounds[1], segLo, bounds[3], bounds[4], segHi];
+    const blocked = u > u1 || boundsOverlapHeadroom(slice, stairHeadroomCells);
     if (!blocked && runStart === null) runStart = u;
     else if (blocked && runStart !== null) {
-      const segEnd = u - 1;
+      const lo = Math.max(spanLo, runStart * U);
+      const hi = Math.min(spanHi, u * U);
       const b: BoxBounds6 = alongX
-        ? [runStart * U, yLo, otherLo, (segEnd + 1) * U, yHi, otherHi]
-        : [otherLo, yLo, runStart * U, otherHi, yHi, (segEnd + 1) * U];
+        ? [lo, bounds[1], bounds[2], hi, bounds[4], bounds[5]]
+        : [bounds[0], bounds[1], lo, bounds[3], bounds[4], hi];
       out.push(subvoxelBox(`${id}_${runStart}`, b, tile, tag, layer, tint));
       runStart = null;
     }
@@ -68,77 +81,69 @@ const emitBeamCorbels = (
   out: SubVoxelBoxIR[],
   stairHeadroomCells: ReadonlySet<number>,
   from: IntVec3,
-  to: IntVec3,
   beamDrop: number,
 ): void => {
-  const [uA, uB] = ax ? [from[0] + 1, to[0] - 1] : [from[2] + 1, to[2] - 1];
   const fy = (from[1] + 1) * U;
   const kneeY = cy - beamDrop;
-  if (!spanOverlapsStair(stairHeadroomCells, ax, uA, b0 + 0.5, b0 + 3.5)) {
-    const corbA: BoxBounds6 = ax
-      ? [ix0, kneeY - 2.6, b0 + 0.6, ix0 + 3.2, kneeY, b0 + 3.4]
-      : [b0 + 0.6, kneeY - 2.6, iz0, b0 + 3.4, kneeY, iz0 + 3.2];
-    const braceA: BoxBounds6 = ax
-      ? [ix0, kneeY - 5.4, b0 + 0.9, ix0 + 1.8, kneeY - 2.6, b0 + 3.1]
-      : [b0 + 0.9, kneeY - 5.4, iz0, b0 + 3.1, kneeY - 2.6, iz0 + 1.8];
-    const pilA: BoxBounds6 = ax
-      ? [ix0, fy + 4.0, b0 + 1.0, ix0 + 1.1, kneeY - 5.4, b0 + 3.0]
-      : [b0 + 1.0, fy + 4.0, iz0, b0 + 3.0, kneeY - 5.4, iz0 + 1.1];
-    out.push(
-      subvoxelBox(`cl_cb_a_${u}`, corbA, p[2], 'ceiling_beamed'),
-      subvoxelBox(`cl_kb_a_${u}`, braceA, p[2], 'ceiling_beamed'),
-      subvoxelBox(`cl_pl_a_${u}`, pilA, p[2], 'corner_post_pilaster'),
-    );
-  }
-  if (!spanOverlapsStair(stairHeadroomCells, ax, uB, b0 + 0.5, b0 + 3.5)) {
-    const corbB: BoxBounds6 = ax
-      ? [ix1 - 3.2, kneeY - 2.6, b0 + 0.6, ix1, kneeY, b0 + 3.4]
-      : [b0 + 0.6, kneeY - 2.6, iz1 - 3.2, b0 + 3.4, kneeY, iz1];
-    const braceB: BoxBounds6 = ax
-      ? [ix1 - 1.8, kneeY - 5.4, b0 + 0.9, ix1, kneeY - 2.6, b0 + 3.1]
-      : [b0 + 0.9, kneeY - 5.4, iz1 - 1.8, b0 + 3.1, kneeY - 2.6, iz1];
-    const pilB: BoxBounds6 = ax
-      ? [ix1 - 1.1, fy + 4.0, b0 + 1.0, ix1, kneeY - 5.4, b0 + 3.0]
-      : [b0 + 1.0, fy + 4.0, iz1 - 1.1, b0 + 3.0, kneeY - 5.4, iz1];
-    out.push(
-      subvoxelBox(`cl_cb_b_${u}`, corbB, p[2], 'ceiling_beamed'),
-      subvoxelBox(`cl_kb_b_${u}`, braceB, p[2], 'ceiling_beamed'),
-      subvoxelBox(`cl_pl_b_${u}`, pilB, p[2], 'corner_post_pilaster'),
-    );
+  const box = (
+    u0: number,
+    u1: number,
+    y0: number,
+    y1: number,
+    o0: number,
+    o1: number,
+  ): BoxBounds6 => (ax ? [u0, y0, o0, u1, y1, o1] : [o0, y0, u0, o1, y1, u1]);
+  const [a0, b1] = ax ? [ix0, ix1] : [iz0, iz1];
+  const specs: readonly (readonly [string, BoxBounds6, string])[] = [
+    [`cl_cb_a_${u}`, box(a0, a0 + 3.2, kneeY - 2.6, kneeY, b0 + 0.6, b0 + 3.4), 'ceiling_beamed'],
+    [
+      `cl_kb_a_${u}`,
+      box(a0, a0 + 1.8, kneeY - 5.4, kneeY - 2.6, b0 + 0.9, b0 + 3.1),
+      'ceiling_beamed',
+    ],
+    [
+      `cl_pl_a_${u}`,
+      box(a0, a0 + 1.1, fy + 4.0, kneeY - 5.4, b0 + 1.0, b0 + 3.0),
+      'corner_post_pilaster',
+    ],
+    [`cl_cb_b_${u}`, box(b1 - 3.2, b1, kneeY - 2.6, kneeY, b0 + 0.6, b0 + 3.4), 'ceiling_beamed'],
+    [
+      `cl_kb_b_${u}`,
+      box(b1 - 1.8, b1, kneeY - 5.4, kneeY - 2.6, b0 + 0.9, b0 + 3.1),
+      'ceiling_beamed',
+    ],
+    [
+      `cl_pl_b_${u}`,
+      box(b1 - 1.1, b1, fy + 4.0, kneeY - 5.4, b0 + 1.0, b0 + 3.0),
+      'corner_post_pilaster',
+    ],
+  ];
+  for (const [id, bounds, tag] of specs) {
+    pushMaskedBox(out, id, bounds, p[2], tag, stairHeadroomCells);
   }
 };
 
 const emitCofferedCoves = (
-  from: IntVec3,
-  to: IntVec3,
   [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
   stripColor: string,
   stairHeadroomCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
   const cv = 'ceiling_coffered_cove';
-  if (!stairHeadroomCells.has(packCellKey(from[0] + 1, from[2] + 1))) {
-    out.push(
-      subvoxelBox(
-        'cl_cove_n',
-        [ix0 + 4, cy - 1.2, iz0 + 4, ix1 - 4, cy - 0.5, iz0 + 5],
-        'stained_glass',
-        cv,
-        'emissive',
-        stripColor,
-      ),
-    );
-  }
-  if (!stairHeadroomCells.has(packCellKey(from[0] + 1, to[2] - 1))) {
-    out.push(
-      subvoxelBox(
-        'cl_cove_s',
-        [ix0 + 4, cy - 1.2, iz1 - 5, ix1 - 4, cy - 0.5, iz1 - 4],
-        'stained_glass',
-        cv,
-        'emissive',
-        stripColor,
-      ),
+  for (const [id, zLo, zHi] of [
+    ['cl_cove_n', iz0 + 4, iz0 + 5],
+    ['cl_cove_s', iz1 - 5, iz1 - 4],
+  ] as const) {
+    pushClippedSpan(
+      out,
+      id,
+      true,
+      [ix0 + 4, cy - 1.2, zLo, ix1 - 4, cy - 0.5, zHi],
+      'stained_glass',
+      cv,
+      stairHeadroomCells,
+      'emissive',
+      stripColor,
     );
   }
 };
@@ -155,23 +160,13 @@ const emitCrossBeams = (
 ): void => {
   const [cu0, cu1] = ax ? [from[0] + 2, to[0] - 1] : [from[2] + 2, to[2] - 1];
   const [cs0, cs1] = ax ? [from[2] + 1, to[2] - 1] : [from[0] + 1, to[0] - 1];
+  const [sLo, sHi] = [cs0 * U, (cs1 + 1) * U];
   for (let c = cu0; c <= cu1; c += 3) {
     const c0 = c * U - 1.2;
-    pushSegmentedSpan(
-      out,
-      `cl_cr_${c}`,
-      !ax,
-      c,
-      cs0,
-      cs1,
-      c0,
-      c0 + 2.4,
-      cy - 2.6,
-      cy - 0.5,
-      p[2],
-      `ceiling_${style}`,
-      stairHeadroomCells,
-    );
+    const bounds: BoxBounds6 = !ax
+      ? [sLo, cy - 2.6, c0, sHi, cy - 0.5, c0 + 2.4]
+      : [c0, cy - 2.6, sLo, c0 + 2.4, cy - 0.5, sHi];
+    pushClippedSpan(out, `cl_cr_${c}`, !ax, bounds, p[2], `ceiling_${style}`, stairHeadroomCells);
   }
 };
 
@@ -189,48 +184,26 @@ const emitBeamedOrCoffered = (
   const out: SubVoxelBoxIR[] = [];
   const ax = ix1 - ix0 <= iz1 - iz0;
   const [u0, u1] = ax ? [from[2] + 2, to[2] - 1] : [from[0] + 2, to[0] - 1];
-  const [s0, s1] = ax ? [from[0] + 1, to[0] - 1] : [from[2] + 1, to[2] - 1];
+  const [sLo, sHi] = ax ? [ix0, ix1] : [iz0, iz1];
   const beamDrop = tall ? 4.5 : 2.5;
   for (let u = u0; u <= u1; u += 2) {
     const b0 = u * U - 2;
-    pushSegmentedSpan(
-      out,
-      `cl_bm_${u}`,
-      ax,
-      u,
-      s0,
-      s1,
-      b0,
-      b0 + 4,
-      cy - beamDrop,
-      cy - 0.5,
-      p[2],
-      `ceiling_${style}`,
-      stairHeadroomCells,
-    );
+    const bmBounds: BoxBounds6 = ax
+      ? [sLo, cy - beamDrop, b0, sHi, cy - 0.5, b0 + 4]
+      : [b0, cy - beamDrop, sLo, b0 + 4, cy - 0.5, sHi];
+    pushClippedSpan(out, `cl_bm_${u}`, ax, bmBounds, p[2], `ceiling_${style}`, stairHeadroomCells);
     // Chamfered lower bevel lip on primary beams
-    pushSegmentedSpan(
-      out,
-      `cl_bf_${u}`,
-      ax,
-      u,
-      s0,
-      s1,
-      b0 + 0.6,
-      b0 + 3.4,
-      cy - beamDrop - 0.7,
-      cy - beamDrop,
-      p[1],
-      `ceiling_${style}`,
-      stairHeadroomCells,
-    );
+    const bfBounds: BoxBounds6 = ax
+      ? [sLo, cy - beamDrop - 0.7, b0 + 0.6, sHi, cy - beamDrop, b0 + 3.4]
+      : [b0 + 0.6, cy - beamDrop - 0.7, sLo, b0 + 3.4, cy - beamDrop, sHi];
+    pushClippedSpan(out, `cl_bf_${u}`, ax, bfBounds, p[1], `ceiling_${style}`, stairHeadroomCells);
     if (style === 'beamed' && cy - (from[1] + 1) * U >= 40) {
-      emitBeamCorbels(u, b0, ax, rect, p, out, stairHeadroomCells, from, to, beamDrop);
+      emitBeamCorbels(u, b0, ax, rect, p, out, stairHeadroomCells, from, beamDrop);
     }
   }
   emitCrossBeams(from, to, cy, ax, style, p, stairHeadroomCells, out);
   if (style === 'coffered' && stripColor) {
-    emitCofferedCoves(from, to, [ix0, ix1, iz0, iz1, cy], stripColor, stairHeadroomCells, out);
+    emitCofferedCoves(rect, stripColor, stairHeadroomCells, out);
   }
   return out;
 };
@@ -238,8 +211,6 @@ const emitBeamedOrCoffered = (
 const emitVaultCorbels = (
   z: number,
   zb: number,
-  x0: number,
-  x1: number,
   ix0: number,
   ix1: number,
   cy: number,
@@ -247,45 +218,41 @@ const emitVaultCorbels = (
   stairHeadroomCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
-  for (const [id, x, bx0, bx1] of [
-    [`cl_vcw_${z}`, x0, ix0, ix0 + 2],
-    [`cl_vce_${z}`, x1, ix1 - 2, ix1],
+  for (const [id, bx0, bx1] of [
+    [`cl_vcw_${z}`, ix0, ix0 + 2],
+    [`cl_vce_${z}`, ix1 - 2, ix1],
   ] as const) {
-    if (!stairHeadroomCells.has(packCellKey(x, z))) {
-      out.push(
-        subvoxelBox(id, [bx0, cy - 8.2, zb + 0.3, bx1, cy - 5.2, zb + 2.7], p[4], 'ceiling_vault'),
-      );
-    }
+    pushMaskedBox(
+      out,
+      id,
+      [bx0, cy - 8.2, zb + 0.3, bx1, cy - 5.2, zb + 2.7],
+      p[4],
+      'ceiling_vault',
+      stairHeadroomCells,
+    );
   }
 };
 
 const emitVaultRibs = (
   from: IntVec3,
   to: IntVec3,
-  [ix0, ix1, , , cy]: readonly [number, number, number, number, number],
+  [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
   p: TileTuple,
   tall: boolean,
   stairHeadroomCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   const [mx, d, rd] = [(ix0 + ix1) * 0.5, tall ? 6 : 3, tall ? 5.2 : 2.8];
-  const [x0, x1, z0, z1] = [from[0] + 1, to[0] - 1, from[2] + 1, to[2] - 1];
   const out: SubVoxelBoxIR[] = [];
-  for (const [id, ux, s0, s1, dep] of [
-    ['cl_vw', x0, ix0, ix0 + 8, d],
-    ['cl_ve', x1, ix1 - 8, ix1, d],
-    ['cl_vr', Math.floor((x0 + x1) / 2), mx - 1.5, mx + 1.5, 3.0],
+  for (const [id, s0, s1, dep] of [
+    ['cl_vw', ix0, ix0 + 8, d],
+    ['cl_ve', ix1 - 8, ix1, d],
+    ['cl_vr', mx - 1.5, mx + 1.5, 3.0],
   ] as const) {
-    pushSegmentedSpan(
+    pushClippedSpan(
       out,
       id,
       false,
-      ux,
-      z0,
-      z1,
-      s0,
-      s1,
-      cy - dep,
-      cy - 0.5,
+      [s0, cy - dep, iz0, s1, cy - 0.5, iz1],
       p[4],
       'ceiling_vault',
       stairHeadroomCells,
@@ -293,64 +260,43 @@ const emitVaultRibs = (
   }
   for (let z = from[2] + 2; z <= to[2] - 1; z += 2) {
     const zb = z * U - 1.5;
-    pushSegmentedSpan(
+    pushClippedSpan(
       out,
       `cl_vrib_${z}`,
       true,
-      z,
-      x0,
-      x1,
-      zb,
-      zb + 3,
-      cy - rd,
-      cy - 0.5,
+      [ix0, cy - rd, zb, ix1, cy - 0.5, zb + 3],
       p[4],
       'ceiling_vault',
       stairHeadroomCells,
     );
-    if (tall) emitVaultCorbels(z, zb, x0, x1, ix0, ix1, cy, p, stairHeadroomCells, out);
+    if (tall) emitVaultCorbels(z, zb, ix0, ix1, cy, p, stairHeadroomCells, out);
   }
   return out;
 };
 
 const emitSlattedCeiling = (
-  from: IntVec3,
-  to: IntVec3,
-  [ix0, ix1, , , cy]: readonly [number, number, number, number, number],
+  [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
   p: TileTuple,
   stairHeadroomCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   const out: SubVoxelBoxIR[] = [];
-  const [x0, x1, z0, z1] = [from[0] + 1, to[0] - 1, from[2] + 1, to[2] - 1];
-  const mz = (z0 * U + (z1 + 1) * U) * 0.5;
+  const mz = (iz0 + iz1) * 0.5;
   for (let u = ix0 + 2; u < ix1 - 1; u += 4) {
-    pushSegmentedSpan(
+    pushClippedSpan(
       out,
       `cl_sl_${u}`,
       false,
-      Math.floor(u / U),
-      z0,
-      z1,
-      u,
-      u + 1.5,
-      cy - 2,
-      cy - 0.5,
+      [u, cy - 2, iz0, u + 1.5, cy - 0.5, iz1],
       p[2],
       'ceiling_slatted',
       stairHeadroomCells,
     );
   }
-  pushSegmentedSpan(
+  pushClippedSpan(
     out,
     'cl_sl_tie',
     true,
-    Math.floor((z0 + z1) / 2),
-    x0,
-    x1,
-    mz - 1,
-    mz + 1,
-    cy - 2.5,
-    cy - 1.8,
+    [ix0, cy - 2.5, mz - 1, ix1, cy - 1.8, mz + 1],
     p[2],
     'ceiling_slatted',
     stairHeadroomCells,
@@ -371,41 +317,24 @@ const emitCeilingRibs = (
   if (style === 'beamed' || style === 'coffered') {
     return emitBeamedOrCoffered(from, to, rect, style, p, tall, stairHeadroomCells, stripColor);
   }
-  if (style === 'slatted') return emitSlattedCeiling(from, to, rect, p, stairHeadroomCells);
+  if (style === 'slatted') return emitSlattedCeiling(rect, p, stairHeadroomCells);
   if (style === 'vault') return emitVaultRibs(from, to, rect, p, tall, stairHeadroomCells);
   return [];
 };
 
 const emitOpenTrussPlates = (
-  from: IntVec3,
-  to: IntVec3,
   [ix0, ix1, iz0, iz1, cy]: readonly [number, number, number, number, number],
   p: TileTuple,
   stairHeadroomCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
-  const [x0, x1, z0, z1] = [from[0] + 1, to[0] - 1, from[2] + 1, to[2] - 1];
   const out: SubVoxelBoxIR[] = [];
-  for (const [id, xAxis, u, s0, s1, b0, b1] of [
-    ['cl_pn', true, z0, x0, x1, iz0, iz0 + 3],
-    ['cl_ps', true, z1, x0, x1, iz1 - 3, iz1],
-    ['cl_pw', false, x0, z0, z1, ix0, ix0 + 2.5],
-    ['cl_pe', false, x1, z0, z1, ix1 - 2.5, ix1],
+  for (const [id, xAxis, bounds] of [
+    ['cl_pn', true, [ix0, cy - 3, iz0, ix1, cy, iz0 + 3] as const],
+    ['cl_ps', true, [ix0, cy - 3, iz1 - 3, ix1, cy, iz1] as const],
+    ['cl_pw', false, [ix0, cy - 3, iz0, ix0 + 2.5, cy, iz1] as const],
+    ['cl_pe', false, [ix1 - 2.5, cy - 3, iz0, ix1, cy, iz1] as const],
   ] as const) {
-    pushSegmentedSpan(
-      out,
-      id,
-      xAxis,
-      u,
-      s0,
-      s1,
-      b0,
-      b1,
-      cy - 3,
-      cy,
-      p[2],
-      'ceiling_open_truss',
-      stairHeadroomCells,
-    );
+    pushClippedSpan(out, id, xAxis, bounds, p[2], 'ceiling_open_truss', stairHeadroomCells);
   }
   return out;
 };
@@ -423,17 +352,11 @@ const emitCeilingSkin = (
   }
   const skin: SubVoxelBoxIR[] = [];
   for (let z = from[2] + 1; z <= to[2] - 1; z += 1) {
-    pushSegmentedSpan(
+    pushClippedSpan(
       skin,
       `cl_skin_${z}`,
       true,
-      z,
-      from[0] + 1,
-      to[0] - 1,
-      z * U,
-      (z + 1) * U,
-      cy - 0.5,
-      cy,
+      [ix0, cy - 0.5, z * U, ix1, cy, (z + 1) * U],
       p[5],
       `ceiling_${style}`,
       stairHeadroomCells,
@@ -451,7 +374,7 @@ export const emitCeiling = (
   stairHeadroomCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const rect = [(from[0] + 1) * U, to[0] * U, (from[2] + 1) * U, to[2] * U, to[1] * U] as const;
-  if (style === 'open_truss') return emitOpenTrussPlates(from, to, rect, p, stairHeadroomCells);
+  if (style === 'open_truss') return emitOpenTrussPlates(rect, p, stairHeadroomCells);
   return [
     ...emitCeilingSkin(from, to, rect, style, p, stairHeadroomCells),
     ...emitCeilingRibs(from, to, rect, style, p, stairHeadroomCells, stripColor),
