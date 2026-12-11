@@ -101,7 +101,7 @@ export const evaluateAssetQuality = (
     threshold,
     passed,
     score,
-    grade: gradeForAudit(allGatesPassed, score, passed),
+    grade: gradeForAudit(allGatesPassed, score, passed, threshold),
     hardGates,
     pillars: [form.pillar, texture.pillar, rig.pillar],
     topDeductions: buildTopDeductions(hardGates, [

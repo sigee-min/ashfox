@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import { DEFAULT_AUDIT_THRESHOLD } from '@ashfox/internal-contracts';
+import {
+  compileDirectoryWorkspace,
+  compileSpriteDocument,
+  evaluateAssetQuality,
+  evaluateSpriteQuality,
+  parseSpriteSource,
+} from '../../src';
+
+const compileSprite = (contrast: number) => {
+  const source = `ashfox 1
+sprite threshold_item {
+  export material paint { ramp { mode = auto; base = #7e99b5; preset = gem; } }
+  profile = item;
+  canvas = (64px, 64px);
+  ellipse body {
+    cx = 32px; cy = 32px; rx = 22px; ry = 22px;
+    material = paint;
+    shade { form = round; light = top_left; contrast = ${contrast}; }
+  }
+  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
+}`;
+  const parsed = parseSpriteSource(source, 'threshold.ashfox');
+  assert.ok(parsed.item);
+  const compiled = compileSpriteDocument(
+    { masks: parsed.masks, materials: parsed.materials, item: parsed.item },
+    'threshold.ashfox',
+  );
+  assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  const sprite = compiled.products[0];
+  assert.ok(sprite);
+  return sprite;
+};
+
+const modelSource = (y: number, detailed: boolean): string => `ashfox 1
+model threshold_block {
+  rig contract R {
+    handedness = right;
+    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+  }
+  skeleton S implements R {
+    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+  }
+  surface contract Skin {
+    chart body box { coverage = opaque; }
+    material = opaque;
+  }
+  surface stone: Skin {
+    material = opaque;
+    texture atlas {
+      atlas = (64px, 64px);
+      density = 1;
+      background = base;
+      background_alpha = 255;
+      palette {
+        base = (#51565e, #7c828a, #aeb5bf);
+        trim = (#3f444c, #5f6670, #c2c8d1);
+        ${detailed ? 'moss = (#3a592b, #5b8242, #87b563);' : ''}
+      }
+      ${detailed ? 'stamp crest { pixels = ".mm./mmmm/.mm."; m = moss; }' : ''}
+      chart body box {
+        fill = base;
+        grain = clustered;
+        pattern border { paint = trim; width = 1px; edges = all; }
+        pattern ao { strength = 0.25; radius = 0.5u; }
+        ${detailed ? 'face north { stamp crest { at = (5px, 6px); protect = true; } }' : ''}
+      }
+      grain clustered { seed = 101; }
+      tone painterly;
+    }
+  }
+  component Body {
+    requires rig skel: R;
+    requires surface skin: Skin;
+    bind bone root to skel.root;
+    geometry {
+      bone root {
+        cube body { origin = (-8u, ${y}u, -8u); size = (16u, 16u, 16u); surface = skin.body; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = block; }
+  skeleton = S;
+  use Body as body { skel = R; skin = stone; }
+}`;
+
+const compileModel = (y: number, detailed = false) => {
+  const config = JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name: 'audit-threshold',
+    packages: [
+      {
+        name: 'audit-threshold',
+        root: 'assets/models',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          dependencies: [],
+          entries: [{ name: 'threshold_block', path: 'main.ashfox' }],
+          modules: [],
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  const compiled = compileDirectoryWorkspace(config, [
+    { path: 'assets/models/main.ashfox', source: modelSource(y, detailed) },
+  ]);
+  assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  const product = compiled.products[0];
+  assert.ok(product?.kind === 'model');
+  return { model: product.model, telemetry: product.telemetry };
+};
+
+type EvaluateAudit = (
+  threshold?: number,
+) => ReturnType<typeof evaluateSpriteQuality> | ReturnType<typeof evaluateAssetQuality>;
+
+const assertThresholds = (evaluate: EvaluateAudit, defaultPass: boolean): void => {
+  const baseline = evaluate();
+  const { score, hardGates } = baseline;
+  // Both fixtures must exercise the pass/needs_work band, not the hard fail or excellent band.
+  assert.ok(
+    score >= 50 && score < 85,
+    `fixture score ${score} escaped the intermediate grade band`,
+  );
+  assert.ok(
+    hardGates.every((gate) => gate.passed),
+    JSON.stringify(hardGates),
+  );
+  assert.equal(score >= DEFAULT_AUDIT_THRESHOLD, defaultPass);
+  assert.equal(baseline.threshold, DEFAULT_AUDIT_THRESHOLD);
+  assert.equal(baseline.passed, defaultPass);
+  assert.equal(baseline.grade, defaultPass ? 'pass' : 'needs_work');
+  assert.deepEqual(evaluate(DEFAULT_AUDIT_THRESHOLD), baseline);
+
+  // In particular, a gate-passing score below 75 is a pass at an explicit inclusive threshold.
+  for (const [threshold, passed, grade] of [
+    [score - 1, true, 'pass'],
+    [score, true, 'pass'],
+    [score + 1, false, 'needs_work'],
+  ] as const) {
+    const report = evaluate(threshold);
+    assert.equal(report.threshold, threshold);
+    assert.equal(report.score, score);
+    assert.deepEqual(report.hardGates, hardGates);
+    assert.equal(report.passed, passed);
+    assert.equal(report.grade, grade, `score ${score}, threshold ${threshold}`);
+  }
+};
+
+const assertFailedHardGate = (evaluate: EvaluateAudit, gateId: string): void => {
+  const report = evaluate(50);
+  assert.equal(report.threshold, 50);
+  assert.ok(report.score >= report.threshold, 'fixture must meet the explicit threshold');
+  assert.ok(report.hardGates.some((gate) => gate.id === gateId && !gate.passed));
+  assert.equal(report.passed, false);
+  assert.equal(report.grade, 'fail');
+};
+
+const simpleSprite = compileSprite(0);
+const shadedSprite = compileSprite(1);
+for (const [sprite, defaultPass] of [
+  [simpleSprite, false],
+  [shadedSprite, true],
+] as const) {
+  assertThresholds((threshold) => evaluateSpriteQuality(sprite, { threshold }), defaultPass);
+}
+const overflowingSprite = {
+  ...simpleSprite,
+  telemetry: { ...simpleSprite.telemetry, clipOverflowCount: 1 },
+};
+assertFailedHardGate(
+  (threshold) => evaluateSpriteQuality(overflowingSprite, { threshold }),
+  'clip_containment',
+);
+
+const simpleModel = compileModel(0);
+const detailedModel = compileModel(0, true);
+for (const [input, defaultPass] of [
+  [simpleModel, false],
+  [detailedModel, true],
+] as const) {
+  assertThresholds((threshold) => evaluateAssetQuality(input, { threshold }), defaultPass);
+}
+const ungroundedModel = compileModel(2);
+assertFailedHardGate(
+  (threshold) => evaluateAssetQuality(ungroundedModel, { threshold }),
+  'ground_contact',
+);
+console.log('sprite and model audit threshold boundaries ok');

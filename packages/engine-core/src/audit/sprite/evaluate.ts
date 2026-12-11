@@ -473,7 +473,7 @@ export const evaluateSpriteQuality = (
     threshold,
     passed,
     score,
-    grade: gradeForAudit(allGates, score, passed),
+    grade: gradeForAudit(allGates, score, passed, threshold),
     hardGates,
     pillars: [sil.pillar, col.pillar, surf.pillar],
     topDeductions: rankTopAuditDeductions(gateDeductions, [
