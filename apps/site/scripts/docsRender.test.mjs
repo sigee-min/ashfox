@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { loadAllDocumentation } from '../src/docs.mjs';
+import { loadAllDocumentation, loadDocumentation } from '../src/docs.mjs';
 import headingEntities from '../src/htmlEntities.json' with { type: 'json' };
 import { renderDocumentationPage } from '../src/templates/docs.mjs';
 import { buildDocsSearch } from './build/assets.mjs';
@@ -418,6 +418,62 @@ const verifyStudioMetadata = async () => {
   }
 };
 
+const assertQueryLinkHtml = (doc) => {
+  const b = `${doc.locale.prefix}/docs/target/`;
+  const checks =
+    doc.relativePath === 'README.md'
+      ? `href="${b}#unit-types">frag</a> href="${b}?mode=one">qonly</a> href="${b}?mode=one#unit-types">qfrag</a> href="${b}?hash=%23&q=%3F#unit-types">enc</a> href="${b}?hash=%23&q=%3F">encq</a> href="${b}?a=1?b=2#unit-types">litq</a> href="${b}#unit-types-extra-1">fragq</a> href="${b}?mode=one#unit-types">ref</a> src="${b}?mode=one#unit-types"`.split(
+          ' ',
+        )
+      : `href="${doc.locale.prefix}/docs/?tab=cli#start">back</a> href="/showcase/assets/models/griffin_boss.ashfox?v=1#top">show</a> href="https://example.com/b.md?mode=one#Head">ext</a> href="/docs/target/?mode=one#Unit%20Types">root</a> href="?mode=one#Head">q</a> href="?hash=%23&q=%3F">qenc</a> href="#Units">f</a> href="diagram.png?from=target.md#top">asset</a>`.split(
+          ' ',
+        );
+  for (const snippet of checks) assert.ok(doc.html.includes(snippet), snippet);
+};
+
+const verifyQueryLinks = async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ashfox-docs-query-'));
+  try {
+    const koRoot = path.join(root, 'translations/ko');
+    await Promise.all([root, koRoot].map((d) => mkdir(path.join(d, 'sub'), { recursive: true })));
+    const readme = `# Start\n\n[frag](sub/target.md#Unit%20Types) [qonly](sub/target.md?mode=one) [qfrag](sub/target.md?mode=one#Unit%20Types)\n\n[enc](sub/target.md?hash=%23&q=%3F#Unit%20Types) [encq](sub/target.md?hash=%23&q=%3F) [litq](sub/target.md?a=1?b=2#Unit%20Types)\n\n[fragq](sub/target.md#Unit%20Types?extra=1) [ref][t] ![img][t]\n\n[t]: sub/target.md?mode=one#Unit%20Types`;
+    const target = `# Target\n\n## Unit Types\n\n[back](../README.md?tab=cli#Start) [show](../../showcase/assets/models/griffin_boss.ashfox?v=1#top)\n\n[ext](https://example.com/b.md?mode=one#Head) [root](/docs/target/?mode=one#Unit%20Types)\n\n[q](?mode=one#Head) [qenc](?hash=%23&q=%3F) [f](#Units) [asset](diagram.png?from=target.md#top)`;
+    const pages = [
+      { source: 'README.md', route: '/docs/' },
+      { source: 'sub/target.md', route: '/docs/target/' },
+    ];
+    const sha = (s) => createHash('sha256').update(s).digest('hex');
+    const revs = JSON.stringify({ 'README.md': sha(readme), 'sub/target.md': sha(target) });
+    const files = {
+      'public.json': JSON.stringify([{ id: 'learn', label: 'Learn', pages }]),
+      'README.md': readme,
+      'translations/ko/README.md': readme,
+      'sub/target.md': target,
+      'translations/ko/sub/target.md': target,
+      'sub/private.md': '# Private',
+      'translations/ko/revisions.json': revs,
+    };
+    await Promise.all(Object.entries(files).map(([r, v]) => writeFile(path.join(root, r), v)));
+    for (const doc of await loadAllDocumentation(root)) assertQueryLinkHtml(doc);
+    const bads =
+      'sub/private.md sub/private.md?mode=one sub/private.md?mode=one#sec sub/private.md?hash=%23&q=%3F#sec'.split(
+        ' ',
+      );
+    for (const bad of bads) {
+      for (const md of [`[p](${bad})`, `[p][r]\n\n[r]: ${bad}`]) {
+        await writeFile(path.join(koRoot, 'README.md'), md);
+        await assert.rejects(loadAllDocumentation(root), /links to unpublished sub\/private\.md/);
+        await writeFile(path.join(root, 'README.md'), md);
+        await assert.rejects(loadDocumentation(root), /links to unpublished sub\/private\.md/);
+        await writeFile(path.join(root, 'README.md'), readme);
+      }
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+};
+
+await verifyQueryLinks();
 await verifyStudioMetadata();
 const published = await loadAllDocumentation(
   fileURLToPath(new URL('../../../docs/', import.meta.url)),
