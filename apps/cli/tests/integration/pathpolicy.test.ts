@@ -11,7 +11,14 @@ import {
   type DirectoryFile,
   type DirectoryWorkspace,
 } from '@ashfox/engine-core';
-import { readSingleSnapshot, readSnapshot } from '@ashfox/asset-build';
+import {
+  compileNodeBundle,
+  publishBundle,
+  readSingleSnapshot,
+  readSnapshot,
+  verifyCurrent,
+  withOutputLocks,
+} from '@ashfox/asset-build';
 import { makeTransientSnapshot } from '../../../../packages/asset-build/src/bundle/compile';
 import { collectLocalStdOverrides } from '../../../../packages/asset-build/src/node/stdlib';
 import { createPackBuilder } from '../../../../packages/asset-build/src/packs/builder';
@@ -230,4 +237,133 @@ try {
   fs.rmSync(root, { recursive: true, force: true });
 }
 
-process.stdout.write('pathpolicy: source, glob and delivery policy parity passed\n');
+const assertNonSourceEntries = (): void => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-path-traversal-')));
+  try {
+    const write = (relative: string, content: string): void => {
+      const target = path.join(root, relative);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content);
+    };
+    const input = path.join(root, '.ashfoxworkspace');
+    write('.ashfoxworkspace', JSON.stringify(config));
+    write(normalPath, source);
+    write('library/std/test/module.ashfox', 'ashfox 1\nmodule module {}');
+    const initial = readSnapshot(input);
+    const overrides = collectLocalStdOverrides(root).entries;
+    assert.equal(overrides.size, 1);
+
+    write('assets/models/read me.md', 'documentation');
+    write('notes folder/read#me.md', 'documentation');
+    write('notes folder/unselected.ashfox', 'not a selected source');
+    write('library/std/test/read me.md', 'documentation');
+    write('library/std/notes folder/read#me.md', 'documentation');
+    assert.deepEqual(collectLocalStdOverrides(root).entries, overrides);
+    const after = readSnapshot(input);
+    assert.deepEqual(after.files, initial.files);
+    assert.equal(after.hash, initial.hash);
+
+    // Traversing a portable name does not make its descendants valid authored paths.
+    const badSource = 'assets/models/bad folder/main.ashfox';
+    write(badSource, source);
+    assert.throws(() => readSnapshot(input), {
+      code: 'source.path',
+      message: badSource,
+    });
+    fs.unlinkSync(path.join(root, badSource));
+    const badStdSource = 'library/std/test/bad folder/main.ashfox';
+    write(badStdSource, source);
+    assert.throws(() => collectLocalStdOverrides(root), {
+      code: 'source.path',
+      message: badStdSource,
+    });
+    assert.throws(() => readSnapshot(input), {
+      code: 'source.path',
+      message: badStdSource,
+    });
+    fs.unlinkSync(path.join(root, badStdSource));
+
+    // Non-source symlinks remain forbidden even when their names are portable literal paths.
+    const stdLink = 'library/std/test/linked note.md';
+    fs.symlinkSync(path.join(root, normalPath), path.join(root, stdLink));
+    assert.throws(() => collectLocalStdOverrides(root), {
+      code: 'source.symlink',
+      message: stdLink,
+    });
+    assert.throws(() => readSnapshot(input), {
+      code: 'source.symlink',
+      message: stdLink,
+    });
+    fs.unlinkSync(path.join(root, stdLink));
+    const workspaceLink = 'assets/models/linked note.md';
+    fs.symlinkSync(path.join(root, normalPath), path.join(root, workspaceLink));
+    assert.throws(() => readSnapshot(input), {
+      code: 'source.symlink',
+      message: workspaceLink,
+    });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+};
+
+const assertDeliveryRebuild = async (): Promise<void> => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-path-delivery-')));
+  try {
+    const input = path.join(root, '.ashfoxworkspace');
+    const delivery = 'build output/models';
+    const spriteRoot = 'assets/sprites';
+    const spriteSource = `ashfox 1
+sprite main {
+  import "std/sprite/item/currency" as cur;
+  profile = item;
+  canvas = (64px, 64px);
+  circle disc { cx = 32px; cy = 32px; radius = 22px; material = cur.gold_coin; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 4px; } }
+  star emblem { cx = 32px; cy = 32px; outer_r = 12px; inner_r = 6px; points = 6; material = cur.sun_crest; shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; axis = [(20px, 20px), (44px, 44px)]; } }
+  outline edge { mode = sel_out; strength = 2; inner_rim = true; }
+}`;
+    fs.mkdirSync(path.join(root, spriteRoot), { recursive: true });
+    fs.writeFileSync(path.join(root, spriteRoot, 'main.ashfox'), spriteSource);
+    fs.writeFileSync(
+      input,
+      JSON.stringify({
+        ...config,
+        packages: [{ ...config.packages[0]!, root: spriteRoot }],
+        build: { directory: delivery },
+        exports: [
+          {
+            name: 'main',
+            entry: { packageName: config.packages[0]!.name, entryName: 'main' },
+            format: 'png',
+            directory: 'build output/sprites',
+          },
+        ],
+      }),
+    );
+    const snapshot = readSnapshot(input);
+    const first = await compileNodeBundle(snapshot, 'path-policy-test', undefined, {
+      noCache: true,
+    });
+    await withOutputLocks(snapshot, async () => publishBundle(snapshot, first));
+    assert.equal(verifyCurrent(path.join(root, delivery)).bundleHash, first.bundleHash);
+
+    const rebuiltSnapshot = readSnapshot(input);
+    assert.equal(rebuiltSnapshot.hash, snapshot.hash);
+    assert.deepEqual(rebuiltSnapshot.files, snapshot.files);
+    const rebuilt = await compileNodeBundle(rebuiltSnapshot, 'path-policy-test', undefined, {
+      noCache: true,
+    });
+    assert.equal(rebuilt.bundleHash, first.bundleHash);
+    await withOutputLocks(rebuiltSnapshot, async () => publishBundle(rebuiltSnapshot, rebuilt));
+    assert.equal(verifyCurrent(path.join(root, delivery)).bundleHash, first.bundleHash);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+};
+
+assertNonSourceEntries();
+assertDeliveryRebuild()
+  .then(() => process.stdout.write('pathpolicy: source, glob and delivery policy parity passed\n'))
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
