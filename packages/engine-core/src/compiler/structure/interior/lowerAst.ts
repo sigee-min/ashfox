@@ -19,7 +19,7 @@ import {
 import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
 import { lowerGroupProps, lowerVolumeAst } from './lowerItems';
 import { convertPropAst, expandDraperyForRoom } from './lowerProps';
-import { propSurfaceHeight16 } from './props';
+import { resolvePropSurfacePose } from './props';
 import { resolveInteriorArchitecture } from './shell';
 
 interface LoweredInteriorContext {
@@ -77,40 +77,30 @@ const extractShaftConfig = (op: InteriorRoomOp) => {
   };
 };
 
-const storyTargetCenter = (
-  target: InteriorPropSpec | undefined,
-  room: StructureRoomMeta,
-): readonly [number, number] => {
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  if (!target) {
-    return [((room.from[0] + room.to[0] + 1) * u) / 2, ((room.from[2] + room.to[2] + 1) * u) / 2];
-  }
-  const [rawW, rawD] = target.size ?? [1, 1];
-  const [wB, dB] =
-    target.facing === 'east' || target.facing === 'west' ? [rawD, rawW] : [rawW, rawD];
-  return [(target.at[0] + wB * 0.5) * u, (target.at[2] + dB * 0.5) * u];
-};
-
 const lowerSingleStory = (
   s: InteriorStoryAst,
   props: readonly InteriorPropSpec[],
   room: StructureRoomMeta,
+  dna: StyleDna,
+  seed: number,
 ): InteriorStorySpec => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
   const target = s.on_target
     ? props.find((p) => p.id === s.on_target || p.kind === s.on_target)
     : props[0];
-  const [cx, cz] = storyTargetCenter(target, room);
-  const surfaceY = target
-    ? target.at[1] * u + propSurfaceHeight16(target.kind, target.mount_on)
-    : (room.from[1] + 1) * u + 16;
+  const targetPose = target ? resolvePropSurfacePose(target, dna, seed) : undefined;
+  const center_xz_16: readonly [number, number] = targetPose
+    ? [targetPose.pivot_16[0], targetPose.pivot_16[2]]
+    : [((room.from[0] + room.to[0] + 1) * u) / 2, ((room.from[2] + room.to[2] + 1) * u) / 2];
+  const surface_y_16 = targetPose ? targetPose.surface_y_16 : (room.from[1] + 1) * u + 16;
   return {
     id: s.id,
     kind: s.kind as InteriorStoryKind,
     on_target: target?.id ?? s.on_target ?? 'floor',
-    surface_y_16: surfaceY,
-    center_xz_16: [cx, cz],
-    facing: s.facing ?? target?.facing ?? 'south',
+    surface_y_16,
+    center_xz_16,
+    facing: s.facing ?? targetPose?.facing ?? 'south',
+    facing_source: s.facing !== undefined ? 'authored' : 'inherited',
     ...(s.seed !== undefined ? { seed: s.seed } : {}),
   };
 };
@@ -119,7 +109,9 @@ const lowerStories = (
   stories: readonly InteriorStoryAst[],
   props: readonly InteriorPropSpec[],
   room: StructureRoomMeta,
-): readonly InteriorStorySpec[] => stories.map((s) => lowerSingleStory(s, props, room));
+  dna: StyleDna,
+  seed: number,
+): readonly InteriorStorySpec[] => stories.map((s) => lowerSingleStory(s, props, room, dna, seed));
 
 const maybePushDefaultTruss = (
   architecture: InteriorArchitectureSpec,
@@ -177,7 +169,7 @@ export const lowerInteriorAstToInput = (
       volumes,
       ...(roomStairs.length > 0 ? { stairs: roomStairs } : {}),
       props,
-      stories: lowerStories(storyAsts, props, room),
+      stories: lowerStories(storyAsts, props, room, dna, seed),
       draperies: op.draperies.flatMap((d) => expandDraperyForRoom(d, room, openings)),
       seed,
     },

@@ -181,6 +181,7 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
       surface_y_16: 32,
       center_xz_16: [64, 56],
       facing: 'south',
+      facing_source: 'inherited',
     },
   ]);
   const { solved, ir, audit } = auditSolvedRoom(room);

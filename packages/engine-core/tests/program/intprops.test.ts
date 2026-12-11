@@ -199,6 +199,7 @@ const testStoryVignettes = (): void => {
         surface_y_16: lowTableSurf,
         center_xz_16: [40, 40],
         facing: 'north',
+        facing_source: 'authored',
       },
       SCIFI_DNA,
       99,
@@ -323,6 +324,7 @@ const testBfsSolverAndClearPath = (): void => {
         surface_y_16: 0,
         center_xz_16: [80, 72],
         facing: 'north',
+        facing_source: 'inherited',
       },
     ],
     draperies: [
@@ -427,6 +429,7 @@ const testBfsSolverAndClearPath = (): void => {
         surface_y_16: 24,
         center_xz_16: [5.5 * 16, 8.5 * 16],
         facing: 'north',
+        facing_source: 'inherited',
       },
     ],
     draperies: [],

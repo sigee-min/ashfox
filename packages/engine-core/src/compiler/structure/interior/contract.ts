@@ -204,6 +204,8 @@ export type InteriorStoryKind =
   | 'hearth_prep'
   | 'alchemy_brew';
 
+type StoryFacingSource = 'authored' | 'inherited';
+
 export interface InteriorStorySpec {
   readonly id: string;
   readonly kind: InteriorStoryKind;
@@ -211,6 +213,7 @@ export interface InteriorStorySpec {
   readonly surface_y_16: number;
   readonly center_xz_16: Vec2;
   readonly facing: CardinalFacing;
+  readonly facing_source: StoryFacingSource;
   readonly seed?: number;
 }
 

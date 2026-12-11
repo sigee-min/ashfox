@@ -1,18 +1,17 @@
 import type { Vec3 } from '../../../model/identity';
-import {
-  SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorPropSpec,
-  type InteriorRoomInput,
-  type InteriorStorySpec,
-  type PlayableInteriorHook,
-  type SubVoxelBoxIR,
+import type {
+  InteriorPropSpec,
+  InteriorRoomInput,
+  InteriorStorySpec,
+  PlayableInteriorHook,
+  SubVoxelBoxIR,
 } from './contract';
 import { buildCirculationSpine } from './circulation';
 import { compileRoomSurfaceClutter } from './clutter';
 import { compileAllDraperies } from './drapery';
 import { WALL_BACKED_KINDS } from './facingEnv';
 import { solvePropFacings } from './facingSolver';
-import { compileInteriorProps } from './props';
+import { compileInteriorProps, type CompiledPropSurfacePose } from './props';
 import { cloneOccupied, withShellSolids, type StructuralOccupancy } from './occupancy';
 import { deriveHouseholdProfile } from './roomProfile';
 import { buildCirculationSnapshot, type CirculationSnapshot } from './solverPath';
@@ -139,30 +138,27 @@ const resolvePropSpecs = (
 
 const resolveStoryForPlacement = (
   story: InteriorStorySpec,
-  placementById: ReadonlyMap<string, Omit<ResolvedPropPlacement, 'surface_y_16'>>,
-  surfaceMap: ReadonlyMap<string, number>,
+  surfacePoses: ReadonlyMap<string, CompiledPropSurfacePose>,
 ): InteriorStorySpec => {
-  const p = placementById.get(story.on_target);
-  const dx16 = p ? (p.resolved_at[0] - p.original_at[0]) * SUBVOXEL_UNITS_PER_BLOCK : 0;
-  const dz16 = p ? (p.resolved_at[2] - p.original_at[2]) * SUBVOXEL_UNITS_PER_BLOCK : 0;
-  const targetSurface = surfaceMap.get(story.on_target);
+  const pose = surfacePoses.get(story.on_target);
+  if (!pose) return story;
   return {
     ...story,
-    center_xz_16: [story.center_xz_16[0] + dx16, story.center_xz_16[1] + dz16],
-    ...(targetSurface !== undefined ? { surface_y_16: targetSurface } : {}),
+    center_xz_16: [pose.pivot_16[0], pose.pivot_16[2]],
+    surface_y_16: pose.surface_y_16,
+    facing: story.facing_source === 'authored' ? story.facing : pose.facing,
   };
 };
 
 const compileStoriesAndClutter = (
   room: InteriorRoomInput,
   facingSpecs: readonly InteriorPropSpec[],
-  placements: readonly Omit<ResolvedPropPlacement, 'surface_y_16'>[],
   surfaceYMap: ReadonlyMap<string, number>,
+  surfacePoses: ReadonlyMap<string, CompiledPropSurfacePose>,
   boxes: SubVoxelBoxIR[],
   hooks: PlayableInteriorHook[],
 ): readonly InteriorStorySpec[] => {
   const resolvedStories: InteriorStorySpec[] = [];
-  const pMap = new Map(placements.map((p) => [p.id, p]));
   const area = Math.max(
     1,
     (room.bounds_to[0] - room.bounds_from[0] - 1) * (room.bounds_to[2] - room.bounds_from[2] - 1),
@@ -185,7 +181,7 @@ const compileStoriesAndClutter = (
     ),
   );
   for (const story of room.stories ?? []) {
-    const resolvedStory = resolveStoryForPlacement(story, pMap, surfaceYMap);
+    const resolvedStory = resolveStoryForPlacement(story, surfacePoses);
     resolvedStories.push(resolvedStory);
     const res = compileStoryVignette(resolvedStory, room.style_dna, room.seed, household);
     boxes.push(...res.boxes);
@@ -209,15 +205,15 @@ export const solveInteriorLayout = (
   const compiledProps = compileInteriorProps(facingSpecs, room.style_dna, room.seed);
   const placed_props: ResolvedPropPlacement[] = placements.map((p) => ({
     ...p,
-    surface_y_16: compiledProps.surface_y_map.get(p.id) ?? 0,
+    surface_y_16: compiledProps.surface_poses.get(p.id)?.surface_y_16 ?? 0,
   }));
   const boxes: SubVoxelBoxIR[] = [...compiledProps.boxes];
   const hooks: PlayableInteriorHook[] = [...compiledProps.hooks];
   const resolvedStories = compileStoriesAndClutter(
     room,
     facingSpecs,
-    placements,
     compiledProps.surface_y_map,
+    compiledProps.surface_poses,
     boxes,
     hooks,
   );
