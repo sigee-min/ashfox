@@ -75,6 +75,8 @@ const clr = (s: string): string =>
     .replace(/\bArray\.FindIndex\(/g, 'csFindIndex(')
     .replace(/\bArray\.IndexOf\(/g, 'csIndexOf(')
     .replace(/\bMath\.Floor\(/g, 'Math.floor(')
+    .replace(/\bMath\.Round\(/g, 'csRound(')
+    .replace(/\bMidpointRounding\.AwayFromZero\b/g, '"AwayFromZero"')
     .replace(/\bMath\.Abs\(/g, 'Math.abs(')
     .replace(new RegExp(`(${receiver})\\.Substring\\(`, 'g'), 'csSubstring($1, ')
     .replace(/\.IndexOf\(/g, '.indexOf(')
@@ -250,7 +252,7 @@ const parseMembers = (source: string, instance = false): Members => {
 const parseMethod = (source: string, instance: boolean) => {
   const signature = instance
     ? /^(?:private|public) (?:(?:object|bool|string|double|void|FormatException|__dict|__list) )?(\w+)\(([^)]*)\)\s*/
-    : /^(?:private|public|internal) static (?:bool|string) (\w+)\(([^)]*)\)\s*/;
+    : /^(?:private|public|internal) static (?:bool|string|double) (\w+)\(([^)]*)\)\s*/;
   const method = signature.exec(source);
   assert.ok(method, `Unsupported C# member: ${source.slice(0, 100)}`);
   const name = method[1] === 'JsonCursor' ? 'constructor' : method[1]!;

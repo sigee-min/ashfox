@@ -8,7 +8,9 @@ class AshfoxWorldWire:
 		return (typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT) and is_finite(float(v))
 
 	static func _whole(v, lo: float) -> bool:
-		return _is_num(v) and float(v) == floorf(float(v)) and float(v) >= lo and float(v) <= 9007199254740991.0
+		# Godot's decimal float parser rounds 9007199254740991.0 down by one.
+		# Convert the exact integer literal to a float instead.
+		return _is_num(v) and float(v) == floorf(float(v)) and float(v) >= lo and float(v) <= float(9007199254740991)
 
 	static func _texts(v) -> bool:
 		if typeof(v) != TYPE_ARRAY:
@@ -280,7 +282,7 @@ class AshfoxGameWire:
 		if frames > max_f:
 			return "%s.frames must not exceed %d" % [label, max_f]
 		var rate: float = float(GAME_LIMITS["soundSampleRate"])
-		if float(raw["durationSeconds"]) != float(frames) / rate:
+		if roundf(float(raw["durationSeconds"]) * rate) != float(frames):
 			return "%s.durationSeconds must equal frames / %d" % [label, int(rate)]
 		err = _playback_error(raw["playback"], frames, label + ".playback")
 		if err != "":
@@ -342,7 +344,8 @@ class AshfoxGameWire:
 			err = AshfoxWorldWire._record_error(atlas["manifest"], GAME_FILE, "spriteAtlas.manifest", true)
 		return err
 
-	## Returns "" for a valid game asset manifest, else the first wire violation.
+	## Returns "" and normalizes sound durations from frames for a valid game asset manifest,
+	## else returns the first wire violation without modifying the document.
 	static func manifest_error(doc) -> String:
 		var err := AshfoxWorldWire._record_error(doc, GAME_MANIFEST, "manifest", true)
 		if err == "" and doc.has("sharedTextures"):
@@ -355,9 +358,16 @@ class AshfoxGameWire:
 		if assets.is_empty():
 			return "manifest.assets must be non-empty"
 		var ids := {}
+		var sound_variants: Array = []
 		for i in range(assets.size()):
 			err = _asset_error(assets[i], "assets[%d]" % i, ids)
 			if err != "":
 				return err
+			if assets[i]["kind"] == "sound":
+				sound_variants.append(assets[i]["variants"])
+		var rate: float = float(GAME_LIMITS["soundSampleRate"])
+		for variants in sound_variants:
+			for variant in variants:
+				variant["durationSeconds"] = float(variant["frames"]) / rate
 		return ""
 # @ashfox:wire-end

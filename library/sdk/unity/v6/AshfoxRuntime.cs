@@ -1472,7 +1472,12 @@ namespace Ashfox.Runtime
             var document = (Dictionary<string, object>)new AshfoxWorldWire.JsonCursor(json).ReadDocument();
             var entries = (List<object>)document["assets"];
             for (int i = 0; i < entries.Count; i++)
-                manifest.assets[i].armor = ReadArmor((Dictionary<string, object>)entries[i], manifest.assets[i].armor);
+            {
+                var entry = (Dictionary<string, object>)entries[i];
+                manifest.assets[i].armor = ReadArmor(entry, manifest.assets[i].armor);
+                if ((string)entry["kind"] == "sound")
+                    DeriveSoundDurations(entry, manifest.assets[i].variants);
+            }
             Manifest = manifest;
             _assets.Clear(); _crowdClips.Clear();
             foreach (var entry in Manifest.assets) { _assets[entry.id] = entry; IndexManifestCrowdClips(json, entry); }
@@ -1483,6 +1488,15 @@ namespace Ashfox.Runtime
             string full = Path.Combine(Application.streamingAssetsPath, relativePath);
             _manifestDir = Path.GetDirectoryName(full) ?? "";
             return LoadManifestFromJson(File.ReadAllText(full));
+        }
+        private static void DeriveSoundDurations(Dictionary<string, object> entry, AshfoxSoundVariant[] variants)
+        {
+            var raw = (List<object>)entry["variants"];
+            for (int i = 0; i < raw.Count; i++)
+            {
+                var variant = (Dictionary<string, object>)raw[i];
+                variants[i].durationSeconds = (float)AshfoxGameWire.SoundDurationSeconds((double)variant["frames"]);
+            }
         }
         private static AshfoxArmorMeta ReadArmor(Dictionary<string, object> document, AshfoxArmorMeta armor)
         {

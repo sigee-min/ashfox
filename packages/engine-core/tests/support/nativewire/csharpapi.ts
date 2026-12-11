@@ -117,6 +117,10 @@ export const csBindings = {
     left.slice(li, li + len) === right.slice(ri, ri + len) ? 0 : -1,
   csIsWhiteSpace: (v: string) => /^\s$/u.test(v),
   csIsInfinity: (v: number) => v === Infinity || v === -Infinity,
+  csRound: (value: number, mode: string) => {
+    assert.equal(mode, 'AwayFromZero');
+    return Math.sign(value) * Math.round(Math.abs(value));
+  },
   csFindIndex: (v: unknown[], test: (v: unknown) => boolean) => v.findIndex(test),
   csIndexOf: (v: unknown[], item: unknown) => v.indexOf(item),
 };

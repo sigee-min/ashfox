@@ -171,5 +171,5 @@ export const readGameAssetManifest = (value: unknown): GameAssetManifest => {
   for (const asset of wire.assets) validateManifestAsset(asset, allPaths);
   if (wire.sharedTextures) validateSharedTextures(wire.sharedTextures, allPaths);
   if (wire.spriteAtlas) validateSpriteAtlas(wire.spriteAtlas, allPaths);
-  return value as GameAssetManifest;
+  return wire as GameAssetManifest;
 };

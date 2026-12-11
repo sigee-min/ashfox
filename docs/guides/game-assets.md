@@ -114,7 +114,7 @@ inside the game folder. Build receipts remain in the canonical build bundle.
 | `model` | `model` file path, glTF coordinate convention, `unitsPerMeter`, required extensions, clip names and durations, fitted physics `colliders` (`capsule` / `box` + root `aabb`), and optional `crowd` (`settings { crowd = true; }` `.bat.bin`/`.bat.json` paths + clip row metadata) |
 | `structure` | `model` file path, `meta` (`.structure.json`), `unitsPerBlock`, required extensions, `size`, zone/light/interactable counts |
 | `sprite` | `image` file path, width, height, pixels per unit, filter and, for `ui_9slice` sprites, `nineSlice` margins (`left`, `right`, `top`, `bottom` in texels) |
-| `sound` | codec and named variants with file paths, intended durations, `sampleRate`, `channels`, `playback`, gapless OGG loop bounds (`loopStartSample`, `loopEndSample`), and `stream` (loops and variants of 6 s or longer stream; short one-shots preload into memory). In a `wav` pack built with a Vorbis encoder available, streamed variants are transcoded to `.ogg` and carry a variant-level `codec: "ogg"` |
+| `sound` | codec and named variants with file paths, `frames`, `durationSeconds`, `sampleRate`, `channels`, `playback`, gapless OGG loop bounds (`loopStartSample`, `loopEndSample`), and `stream` (loops and variants of 6 s or longer stream; short one-shots preload into memory). In a `wav` pack built with a Vorbis encoder available, streamed variants are transcoded to `.ogg` and carry a variant-level `codec: "ogg"` |
 | `vfx` | `model` file path, `vfxSpec` (`.vfx.json`), required extensions, `loop` (`once` or `loop`) and `durationSeconds` copied from the compiled spec, so runtimes retire `once` effects at their end and keep `loop` effects until stopped |
 | `world` | `meta` (`.world.json`), `size`, `chunkSize` and `chunkCount`; the horizon, canopy and chunk sidecars ship beside it at the relative paths the `.world.json` names |
 
@@ -157,8 +157,11 @@ file size, and 3-tier LOD (`*_LOD0`, `*_LOD1`, `*_LOD2` with `ashfoxTier`/`ashfo
 | `structure` | `<= 18` | `<= 55,000` | `<= 6 MB` | `<= 25%` | `1` |
 
 Every entry also has `id` and `files` with exact byte lengths and SHA-256 hashes.
-For OGG, duration is the source's intended duration; decoding may add or remove a
-small encoder-padding interval, checked by the encoding adapter.
+Sound duration is derived from the authoritative delivered `frames` count at
+48,000 Hz. Readers require `round(durationSeconds * sampleRate) == frames`
+(positive half-frame ties round up) and expose `frames / sampleRate`, not the
+parsed decimal value. For OGG, decoding may add or remove a small encoder-padding
+interval, checked by the encoding adapter.
 
 A web game can resolve the file to hand to its own GLB loader as follows:
 

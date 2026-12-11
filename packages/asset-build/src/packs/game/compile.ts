@@ -349,12 +349,12 @@ const finalizeGamePack = (
     ...(spriteAtlasRecord ? { spriteAtlas: spriteAtlasRecord } : {}),
     assets: runtime,
   };
-  readGameAssetManifest(manifest);
+  const normalizedManifest = readGameAssetManifest(manifest);
   const outputFiles: Artifact[] = [
     ...transformed.files,
     ...sharedFiles,
     ...(spritePacked ? spritePacked.files : []),
-    { path: 'assets.json', bytes: encodeUtf8(json(manifest)) },
+    { path: 'assets.json', bytes: encodeUtf8(json(normalizedManifest)) },
   ];
   return archivePack(pack.name, 'game-assets', pack.archive, outputFiles, precedingAssetFiles);
 };

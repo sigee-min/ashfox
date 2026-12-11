@@ -448,7 +448,7 @@ const gameSoundVariantError = (
   if (frames > GAME_SOUND_MAX_FRAMES) {
     return `${label}.frames must not exceed ${GAME_SOUND_MAX_FRAMES}`;
   }
-  if (Number(raw.durationSeconds) !== frames / GAME_SOUND_SAMPLE_RATE) {
+  if (Math.round(Number(raw.durationSeconds) * GAME_SOUND_SAMPLE_RATE) !== frames) {
     return `${label}.durationSeconds must equal frames / ${GAME_SOUND_SAMPLE_RATE}`;
   }
   const playbackErr = bakedPlaybackError(raw.playback, frames, `${label}.playback`);
@@ -514,18 +514,26 @@ const gameSpriteAtlasError = (atlas: unknown): string | null =>
       wireRecordError(atlas.manifest, GAME_FILE_WIRE, 'spriteAtlas.manifest', true))
     : null);
 
-const gameAssetListError = (assets: unknown): string | null => {
+type SoundAssetWire = GameAssetWire & {
+  readonly variants: readonly GameSoundVariant[];
+};
+
+const gameAssetListError = (assets: unknown, soundAssets: number[]): string | null => {
   if (!Array.isArray(assets) || assets.length === 0) return 'manifest.assets must be non-empty';
   const ids = new Set<string>();
   for (let i = 0; i < assets.length; i += 1) {
-    const error = gameAssetError(assets[i], `assets[${i}]`, ids);
+    const asset: unknown = assets[i];
+    const error = gameAssetError(asset, `assets[${i}]`, ids);
     if (error !== null) return error;
+    if (isWireRecord(asset) && asset.kind === 'sound') {
+      soundAssets.push(i);
+    }
   }
   return null;
 };
 
 /** Returns null for a valid game asset manifest, else the first wire violation. */
-const gameAssetsWireError = (value: unknown): string | null => {
+const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | null => {
   const error = wireRecordError(value, GAME_ASSETS_WIRE, 'manifest', true);
   if (error !== null || !isWireRecord(value)) return error;
   if (Object.hasOwn(value, 'sharedTextures')) {
@@ -536,7 +544,7 @@ const gameAssetsWireError = (value: unknown): string | null => {
     const atlas = gameSpriteAtlasError(value.spriteAtlas);
     if (atlas !== null) return atlas;
   }
-  return gameAssetListError(value.assets);
+  return gameAssetListError(value.assets, soundAssets);
 };
 
 const failGameAssets = (message: string): never => {
@@ -546,20 +554,41 @@ const failGameAssets = (message: string): never => {
 function assertGameAssetsManifest(
   value: unknown,
   onFail: (message: string) => never,
+  soundAssets: number[],
 ): asserts value is GameAssetsWire {
-  const error = gameAssetsWireError(value);
+  const error = gameAssetsWireError(value, soundAssets);
   if (error !== null) onFail(error);
 }
 
 /**
  * Validates a parsed `assets.json` against the canonical wire and nested
  * semantic schema. Any violation goes to `onFail`, which throws
- * `Game asset manifest: ...` by default.
+ * `Game asset manifest: ...` by default. After successful validation, normalize
+ * delivered sound durations to their authoritative frame counts without
+ * modifying the supplied document.
  */
 export const readGameAssetsManifest = (
   value: unknown,
   onFail: (message: string) => never = failGameAssets,
 ): GameAssetsWire => {
-  assertGameAssetsManifest(value, onFail);
-  return value;
+  const soundAssets: number[] = [];
+  assertGameAssetsManifest(value, onFail, soundAssets);
+  let assets: GameAssetWire[] | undefined;
+  for (const i of soundAssets) {
+    const asset = value.assets[i] as SoundAssetWire;
+    let variants: GameSoundVariant[] | undefined;
+    for (let j = 0; j < asset.variants.length; j += 1) {
+      const variant = asset.variants[j];
+      const duration = variant.frames / GAME_SOUND_SAMPLE_RATE;
+      if (variant.durationSeconds === duration) continue;
+      variants ??= [...asset.variants];
+      variants[j] = { ...variant, durationSeconds: duration };
+    }
+    if (variants) {
+      assets ??= [...value.assets];
+      const normalized: SoundAssetWire = { ...asset, variants };
+      assets[i] = normalized;
+    }
+  }
+  return assets ? { ...value, assets } : value;
 };
