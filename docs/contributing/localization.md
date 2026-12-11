@@ -37,7 +37,12 @@ file is an error. Keep repository contributor documents outside the public catal
 4. Keep relative links relative to the original source ID, not the deeper physical
    translation directory. They automatically resolve within the chosen locale.
 5. Use `{{source-code:0}}`, `{{source-code:1}}`, etc. to reuse zero-based fenced code
-   blocks from English. Do not translate executable code or duplicate release URLs.
+   blocks from English, in document order. Only top-level fenced blocks count;
+   code inside lists or blockquotes and ordinary indented code do not consume an
+   index. Backtick and tilde fences follow the Markdown renderer, including up to
+   three leading spaces and closing fences at least as long as the opening fence.
+   The original code and language tag are reused unchanged. Do not translate
+   executable code or duplicate release URLs.
    The build rejects nonexistent references. Fully localized prose prompts can be
    regular fenced text blocks instead.
 6. After reviewing the translation against the English source, acknowledge exactly

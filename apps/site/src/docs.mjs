@@ -191,11 +191,25 @@ const loadRevisions = async (translationRoot, locale, routes) => {
   return revisions;
 };
 
+const serializeCodeFence = ({ text, lang = '' }) => {
+  const marker = lang.includes('`') ? '~' : '`';
+  let longestRun = 0;
+  for (const [run] of text.matchAll(marker === '~' ? /~+/g : /`+/g)) {
+    if (run.length > longestRun) longestRun = run.length;
+  }
+  const fence = marker.repeat(Math.max(3, longestRun + 1));
+  // Marked already unescaped the info string when it created the token.
+  const info = lang.replaceAll('\\', '\\\\');
+  const opener = info ? `${fence} ${info}` : fence;
+  return text.length > 0 ? `${opener}\n${text}\n${fence}` : `${opener}\n${fence}`;
+};
+
 const loadDocumentationPage = async (
   page,
   { docsRoot, locale, revisions, routes, translationRoot },
 ) => {
   const original = await readFile(path.join(docsRoot, page.source), 'utf8');
+  const parser = documentationMarkdown(page.source, routes);
   let markdown = original;
   const isTranslatedLocale = locale.code !== defaultLocale.code;
   if (isTranslatedLocale) {
@@ -210,7 +224,11 @@ const loadDocumentationPage = async (
       );
     }
     markdown = await readFile(path.join(translationRoot, page.source), 'utf8');
-    const codeBlocks = original.match(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\s*$/gm) ?? [];
+    // Only top-level fences participate in source-code indices, not container or indented code.
+    const codeBlocks = parser
+      .lexer(original)
+      .filter((token) => token.type === 'code' && token.codeBlockStyle !== 'indented')
+      .map(serializeCodeFence);
     markdown = markdown.replace(/\{\{source-code:(\d+)\}\}/g, (_match, index) => {
       if (!codeBlocks[Number(index)]) {
         throw new Error(`Unknown source code block: ${page.source}:${index}`);
@@ -218,7 +236,6 @@ const loadDocumentationPage = async (
       return codeBlocks[Number(index)];
     });
   }
-  const parser = documentationMarkdown(page.source, routes);
   const rendered = addHeadingIds(
     parser.parse(markdown),
     isTranslatedLocale ? parser.parse(original) : null,
