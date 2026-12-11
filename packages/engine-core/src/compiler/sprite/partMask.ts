@@ -1,5 +1,5 @@
 import type { MirrorMode, SpriteMask } from '../../project/sprite/contract';
-import { prepareMaskSdf, type PreparedShapeEval } from './sdf';
+import { prepareMaskSdf } from './sdf';
 import { rasterizeSdfLayer, type RasterizedSdf, type SdfScratchBuffers } from './shapes';
 
 /** Evaluates a compound SpriteMask into a full RasterizedSdf layer. */
@@ -17,15 +17,9 @@ export const rasterizePartMaskSdf = (
   scratch?: SdfScratchBuffers,
   retainSdf = false,
   fullSdfDomain = false,
-  sampleMask?: PreparedShapeEval,
 ): RasterizedSdf => {
   const pad = Math.ceil(feather) + 4;
-  const evalMask: PreparedShapeEval = sampleMask
-    ? (px, py) => {
-        const sample = sampleMask((px - atX) / scale, (py - atY) / scale);
-        return { ...sample, dist: sample.dist * scale };
-      }
-    : prepareMaskSdf(mask, atX, atY, scale, mirror);
+  const evalMask = prepareMaskSdf(mask, atX, atY, scale, mirror);
   const paintBounds = [
     atX - pad,
     atY - pad,
@@ -44,5 +38,6 @@ export const rasterizePartMaskSdf = (
     scratch,
     retainSdf,
     fullSdfDomain,
+    scale,
   );
 };

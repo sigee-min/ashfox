@@ -12,8 +12,7 @@ import { applySmoothOutline } from './outline';
 import { rasterizePartMaskSdf } from './partMask';
 import { preparePattern, type PreparedPattern } from './patterns';
 import type { RampLut } from './ramp';
-import { evalShapeSdf, prepareMaskSdf, type PreparedShapeEval } from './sdf';
-import type { PartShadeSpace } from './shade';
+import { evalShapeSdf } from './sdf';
 import {
   createSdfScratchBuffers,
   rasterizeFullCanvasSdf,
@@ -179,7 +178,6 @@ const rasterizeShapeOrPart = (
   inset: number,
   retainSdf: boolean,
   fullSdfDomain: boolean,
-  sampleMask?: PreparedShapeEval,
 ): RasterizedSdf => {
   if (layer.op === 'shape') {
     const bounds = shapeBounds(
@@ -217,20 +215,8 @@ const rasterizeShapeOrPart = (
     geo.scratch,
     retainSdf,
     fullSdfDomain,
-    sampleMask,
   );
 };
-
-const preparePartShadeSpace = (
-  layer: Extract<SpriteLayer, { readonly op: 'part' }>,
-  mask: SpriteMask,
-  sampleMask: PreparedShapeEval,
-): PartShadeSpace => ({
-  at: layer.at,
-  scale: layer.scale ?? 1,
-  size: mask,
-  sampleMask,
-});
 
 const applyShapeOrPartLayer = (
   geo: GeometryState,
@@ -245,20 +231,12 @@ const applyShapeOrPartLayer = (
   const inset = layer.inset ?? 0;
   const retainSdf = shouldRetainLayerSdf(geo, layer.id, idx);
   const fullSdfDomain = retainSdf && geo.fullSdfClipTargets.has(layer.id);
-  const mask = layer.op === 'part' ? geo.masks.get(layer.mask)! : undefined;
-  const sampleMask = layer.op === 'part' ? prepareMaskSdf(mask!, 0, 0, 1, layer.mirror) : undefined;
-  const region = rasterizeShapeOrPart(
-    geo,
-    layer,
-    clipField,
-    inset,
-    retainSdf,
-    fullSdfDomain,
-    sampleMask,
-  );
+  const region = rasterizeShapeOrPart(geo, layer, clipField, inset, retainSdf, fullSdfDomain);
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
   const partSpace =
-    layer.op === 'part' ? preparePartShadeSpace(layer, mask!, sampleMask!) : undefined;
+    layer.op === 'part'
+      ? { at: layer.at, scale: layer.scale ?? 1, size: geo.masks.get(layer.mask)! }
+      : undefined;
   const clipOccupied = layer.op === 'shape' && layer.clip === 'occupied' && !layer.clip_to;
   recordClipTelemetry(canvases, Boolean(clipTo), region, clipField, inset);
   paintSdfRegion(

@@ -229,6 +229,7 @@ const rasterizeSdfCell = (
   y: number,
   feather: number,
   bufs: SdfBufferSet,
+  gradientScale: number,
 ): boolean => {
   const idx = y * width + x;
   const cx = x + 0.5;
@@ -241,10 +242,12 @@ const rasterizeSdfCell = (
     feather > 0 && cov > 0 ? cov * smoothstep01(clamp01(-center.dist / feather)) : cov;
   if (feathered <= 1e-3) return false;
   bufs.coverage[idx] = feathered;
-  const dx = sample(cx + 0.5, cy).dist - sample(cx - 0.5, cy).dist;
-  const dy = sample(cx, cy + 0.5).dist - sample(cx, cy - 0.5).dist;
+  // Use a half-pixel offset in the shape or part's own coordinate space.
+  const step = 0.5 * gradientScale;
+  const dx = sample(cx + step, cy).dist - sample(cx - step, cy).dist;
+  const dy = sample(cx, cy + step).dist - sample(cx, cy - step).dist;
   const gLen = Math.hypot(dx, dy);
-  if (gLen > 1e-6) {
+  if (gLen > 1e-6 * gradientScale) {
     bufs.gradX[idx] = dx / gLen;
     bufs.gradY[idx] = dy / gLen;
   }
@@ -390,6 +393,7 @@ export const rasterizeSdfLayer = (
   scratch?: SdfScratchBuffers,
   retainSdf = false,
   fullSdfDomain = false,
+  gradientScale = 1,
 ): RasterizedSdf => {
   const clampedBounds = clampBounds(paintBounds, width, height);
   const bufs = acquireSdfBuffers(width, height, clampedBounds, trackSpine, scratch, retainSdf);
@@ -398,7 +402,7 @@ export const rasterizeSdfLayer = (
   const box = [width, height, 0, 0];
   for (let y = y0; y < y1; y += 1) {
     for (let x = x0; x < x1; x += 1) {
-      if (rasterizeSdfCell(sample, width, x, y, feather, bufs)) {
+      if (rasterizeSdfCell(sample, width, x, y, feather, bufs, gradientScale)) {
         recordActiveCoord(box, x, y);
       }
     }

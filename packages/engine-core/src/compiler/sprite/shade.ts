@@ -17,7 +17,6 @@ import {
   type ShadeResult,
   type ShadeSampleInput,
 } from './shaderModels';
-import type { SdfSample } from './sdf';
 
 const normalize = (x: number, y: number, z: number): readonly [number, number, number] =>
   normalize3([x, y, z], 1e-6, [x / 1e-6, y / 1e-6, z / 1e-6]);
@@ -155,7 +154,6 @@ export interface PartShadeSpace {
   readonly at: readonly [number, number];
   readonly scale: number;
   readonly size: Pick<SpriteMask, 'width' | 'height'>;
-  readonly sampleMask: (x: number, y: number) => SdfSample;
 }
 
 export interface PreparedShadeLight {
@@ -181,18 +179,6 @@ type MaterialShadeInput = Omit<ShadeSampleInput, 'lightVec' | 'halfVec' | 'shade
   readonly preparedLight?: PreparedShadeLight | null;
 };
 
-const maskGradient = (
-  sample: PartShadeSpace['sampleMask'],
-  cx: number,
-  cy: number,
-): readonly [number, number] => {
-  const halfMaskPixel = 0.5;
-  const dx = sample(cx + halfMaskPixel, cy).dist - sample(cx - halfMaskPixel, cy).dist;
-  const dy = sample(cx, cy + halfMaskPixel).dist - sample(cx, cy - halfMaskPixel).dist;
-  const length = Math.hypot(dx, dy);
-  return length > 1e-6 ? [dx / length, dy / length] : [0, 0];
-};
-
 const prepareShadeSample = (
   input: MaterialShadeInput,
   shade: LitSpriteShade,
@@ -200,13 +186,12 @@ const prepareShadeSample = (
 ): ShadeSampleInput => {
   const { lightVec, halfVec, partSpace } = light;
   if (!partSpace) return { ...input, shade, lightVec, halfVec };
-  const { at, scale, size, sampleMask } = partSpace;
+  const { at, scale, size } = partSpace;
   const cx = (input.x + 0.5 - at[0]) / scale;
   const cy = (input.y + 0.5 - at[1]) / scale;
   // Axis and bounds-relative coordinates both start at the mask origin.
   const x = cx - 0.5;
   const y = cy - 0.5;
-  const [gradX, gradY] = maskGradient(sampleMask, cx, cy);
   return {
     ...input,
     shade,
@@ -219,8 +204,6 @@ const prepareShadeSample = (
     bw: size.width,
     bh: size.height,
     sdfDist: input.sdfDist / scale,
-    gradX,
-    gradY,
     spinePerp: input.spinePerp / scale,
   };
 };
