@@ -5,11 +5,22 @@ import type { BakedClip, ClipSpec, JointTrack, Quat, RigJoint } from '../../src/
 import { sampleBakedQuatChannel, sampleBakedVec3Channel } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatFromEulerXyzDeg, rotateVec3ByQuat } from '../../src/animation/quat';
 import { buildRigJointIndex, computeWorldTransforms } from '../../src/animation/rigIndex';
-import { localVectorOf, worldPointOf } from '../../src/animation/worldPose';
+import {
+  composeWorldPose,
+  invertMat3,
+  localVectorOf,
+  mulMat3Vec3,
+  worldPointOf,
+  worldPoseFromTrs,
+} from '../../src/animation/worldPose';
 import { multiplyMat4, trsMat4 } from '../../src/export/targets/gltf/mesh/transform';
 import type { Vec3 } from '../../src/model/identity';
 
-type LocalTrs = { readonly position: Vec3; readonly rotation: Quat; readonly scale: Vec3 };
+type LocalTrs = {
+  readonly position: Vec3;
+  readonly rotation: Quat;
+  readonly scale: Vec3;
+};
 type LocalPose = Readonly<Record<string, LocalTrs>>;
 
 const joint = (
@@ -79,7 +90,10 @@ const assertMatchesTrs = (joints: readonly RigJoint[], pose: LocalPose, label: s
 // 1. Issue repro: identity rotation, parent uniform rest scale 2, child offset length 1 => 2.
 {
   const joints = [joint('root', null, [0, 0, 0], [2, 2, 2]), joint('child', 'root', [0, 1, 0])];
-  const pose: LocalPose = { root: trs([0, 0, 0], [0, 0, 0], [2, 2, 2]), child: trs([0, 1, 0]) };
+  const pose: LocalPose = {
+    root: trs([0, 0, 0], [0, 0, 0], [2, 2, 2]),
+    child: trs([0, 1, 0]),
+  };
   assertMatchesTrs(joints, pose, 'rest-scale');
   const world = computeWorldTransforms(buildRigJointIndex(joints), pose);
   assert.deepEqual(world.get('child')!.pos, [0, 2, 0]);
@@ -197,7 +211,11 @@ const track = (
 ): JointTrack => ({
   jointId,
   property,
-  keys: keys.map(([time, value]) => ({ time, value, curve: { kind: 'linear' } })),
+  keys: keys.map(([time, value]) => ({
+    time,
+    value,
+    curve: { kind: 'linear' },
+  })),
 });
 
 /** Exported world matrices of a baked clip at time `t` (absent channels hold rest). */
@@ -418,6 +436,50 @@ assertNonUniformIkPlanted(
   [0, 0, 1],
 );
 
+// 7d. Non-uniform upper limb with stretch axis outside the rest-selected bend plane:
+// identity parent, unit -Y offsets, upper scale [1,1,4], pole +X, ground target 3u below hip.
+// The XY rest bend plane has max reach 2, but rotating lower toward Z reaches 3u while twisting knee to +X.
+assertNonUniformIkPlanted(
+  {
+    id: 'ik_nonuniform_out_of_plane_stretch',
+    name: 'ik_nonuniform_out_of_plane_stretch',
+    duration: 1,
+    fps: 20,
+    loop: 'once',
+    rig: {
+      joints: [
+        joint('hip', null, [0, 3, 0]),
+        joint('thigh', 'hip', [0, 0, 0], [1, 1, 4]),
+        joint('shin', 'thigh', [0, -1, 0]),
+        joint('foot', 'shin', [0, -1, 0]),
+      ],
+      ikLimbs: [
+        {
+          id: 'leg',
+          chain: ['thigh', 'shin'],
+          endEffectorId: 'foot',
+          pole: [1, 0, 0],
+          ground: 0,
+          footLockWindows: [{ start: 0, end: 1 }],
+        },
+      ],
+    },
+    layers: [
+      {
+        id: 'base',
+        mode: 'base',
+        tracks: [
+          track('hip', 'position', [
+            [0, [0, 0, 0]],
+            [1, [0, 0, 0.25]],
+          ]),
+        ],
+      },
+    ],
+  },
+  [1, 0, 0],
+);
+
 // 8. Secondary forcing reads the scaled parent motion: a parent offset scaled by 2 forces the
 // chain exactly like the same world motion authored unscaled.
 {
@@ -451,7 +513,13 @@ assertNonUniformIkPlanted(
       },
     ],
     secondaries: [
-      { id: 'tail', targetKind: 'chain', targetId: 'tail', stiffness: 40, damping: 0.4 },
+      {
+        id: 'tail',
+        targetKind: 'chain',
+        targetId: 'tail',
+        stiffness: 40,
+        damping: 0.4,
+      },
     ],
   });
   const rotations = (clip: ClipSpec) =>
@@ -464,8 +532,90 @@ assertNonUniformIkPlanted(
   assert.notDeepEqual(scaled, rotations(secondaryClip(2, 1)));
 }
 
-// 9. Singular (zero-axis) ancestor scale degrades cleanly without producing NaN/Infinity.
+// 9. Small nonsingular accumulated scale (det = 1.25e-13) remains invertible for local vectors and IK.
 {
+  const rootPose = worldPoseFromTrs([0, 0, 0], IDENTITY_QUAT, [0.01, 0.01, 0.01]);
+  const childPose = composeWorldPose(rootPose, [0, 0, 0], IDENTITY_QUAT, [0.005, 0.005, 0.005]);
+  const inv = invertMat3(childPose.linear);
+  assert.ok(inv !== null, 'small uniform scale 0.00005 must remain invertible');
+  const probe: Vec3 = [1.5, -2.5, 0.75];
+  const worldDelta = mulMat3Vec3(childPose.linear, probe);
+  assertVecClose(localVectorOf(childPose, worldDelta), probe, 1e-9, 'small-scale localVectorOf');
+
+  const smallClip: ClipSpec = {
+    id: 'ik_small_nonsingular_scale',
+    name: 'ik_small_nonsingular_scale',
+    duration: 1,
+    fps: 20,
+    loop: 'once',
+    rig: {
+      joints: [
+        joint('root', null, [0, 0, 0], [0.01, 0.01, 0.01]),
+        joint('hip', 'root', [0, 0.008, 0], [0.005, 0.005, 0.005]),
+        joint('thigh', 'hip', [0, 0, 0]),
+        joint('shin', 'thigh', [0, -1, 0]),
+        joint('foot', 'shin', [0, -1, 0]),
+      ],
+      ikLimbs: [
+        {
+          id: 'leg',
+          chain: ['thigh', 'shin'],
+          endEffectorId: 'foot',
+          pole: [0, 0, 1],
+          ground: 0,
+          footLockWindows: [{ start: 0, end: 1 }],
+        },
+      ],
+    },
+    layers: [
+      {
+        id: 'base',
+        mode: 'base',
+        tracks: [
+          track('hip', 'position', [
+            [0, [0, 0, 0]],
+            [1, [0, 0, 0.001]],
+          ]),
+        ],
+      },
+    ],
+  };
+  const baked = bakeClip(smallClip);
+  const footAt = (t: number) =>
+    matPoint(bakedExportedWorld(smallClip, baked, t).get('foot')!, [0, 0, 0]);
+  const anchor = footAt(0.2);
+  assert.ok(Math.abs(anchor[1]) < 1e-6, `small-scale IK foot planted on ground (${anchor[1]})`);
+  for (const t of [0.2, 0.5, 0.8]) {
+    assertVecClose(footAt(t), anchor, 2e-6, `small-scale IK foot@${t}`);
+  }
+}
+
+// 10. Singular (zero-axis) pose preserves exact inverse scale on surviving axes and keeps IK finite.
+{
+  const singularDiag = worldPoseFromTrs([0, 0, 0], IDENTITY_QUAT, [0, 2, 2]);
+  assert.equal(invertMat3(singularDiag.linear), null, 'zero-axis matrix is singular');
+  assertVecClose(
+    localVectorOf(singularDiag, [0, 2, 0]),
+    [0, 1, 0],
+    1e-9,
+    'singular diagonal preserves Y scale',
+  );
+  assertVecClose(
+    localVectorOf(singularDiag, [5, 2, 4]),
+    [0, 1, 2],
+    1e-9,
+    'singular diagonal preserves surviving Y/Z and zeros collapsed X',
+  );
+  const rotatedSingular = worldPoseFromTrs([0, 0, 0], quatFromEulerXyzDeg([0, 0, 90]), [0, 2, 3]);
+  const recovered = localVectorOf(rotatedSingular, [-2, 0, 6]);
+  assertVecClose(recovered, [0, 1, 2], 1e-9, 'rotated singular preserves surviving axes');
+  assertVecClose(
+    mulMat3Vec3(rotatedSingular.linear, recovered),
+    [-2, 0, 6],
+    1e-9,
+    'rotated singular forward map matches world delta',
+  );
+
   const baked = bakeClip(legClip('ik_singular_scale', [0, 2, 2], []));
   for (const ch of baked.channels) {
     for (const key of ch.keys) {

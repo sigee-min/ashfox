@@ -1,9 +1,9 @@
 import { add3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { Quat } from './contract';
-import { IDENTITY_QUAT, conjugateQuat, mulQuat, rotateVec3ByQuat } from './quat';
+import { IDENTITY_QUAT, mulQuat } from './quat';
 
-const DET_EPS = 1e-12;
+const REL_SINGULAR_EPS = 1e-9;
 
 /** Column-major 3x3 linear transform matrix `[c0x, c0y, c0z, c1x, c1y, c1z, c2x, c2y, c2z]`. */
 export type Mat3 = readonly [
@@ -86,7 +86,7 @@ export const mulMat3Vec3 = (m: Mat3, v: Vec3): Vec3 => [
   m[2] * v[0] + m[5] * v[1] + m[8] * v[2],
 ];
 
-/** Invert a column-major 3x3 matrix, returning `null` when singular. */
+/** Invert a column-major 3x3 matrix using a scale-relative singularity test; `null` when singular. */
 export const invertMat3 = (m: Mat3): Mat3 | null => {
   const a00 = m[0];
   const a10 = m[1];
@@ -97,6 +97,18 @@ export const invertMat3 = (m: Mat3): Mat3 | null => {
   const a02 = m[6];
   const a12 = m[7];
   const a22 = m[8];
+  const n0 = Math.hypot(a00, a10, a20);
+  const n1 = Math.hypot(a01, a11, a21);
+  const n2 = Math.hypot(a02, a12, a22);
+  const maxN = Math.max(n0, n1, n2);
+  if (
+    !(maxN > 0) ||
+    n0 <= REL_SINGULAR_EPS * maxN ||
+    n1 <= REL_SINGULAR_EPS * maxN ||
+    n2 <= REL_SINGULAR_EPS * maxN
+  ) {
+    return null;
+  }
   const c00 = a11 * a22 - a12 * a21;
   const c01 = a02 * a21 - a01 * a22;
   const c02 = a01 * a12 - a02 * a11;
@@ -107,9 +119,111 @@ export const invertMat3 = (m: Mat3): Mat3 | null => {
   const c21 = a01 * a20 - a00 * a21;
   const c22 = a00 * a11 - a01 * a10;
   const det = a00 * c00 + a01 * c10 + a02 * c20;
-  if (Math.abs(det) <= DET_EPS) return null;
+  const vol = n0 * n1 * n2;
+  if (!(Math.abs(det) > REL_SINGULAR_EPS * vol) || !Number.isFinite(1 / det)) return null;
   const d = 1 / det;
-  return [c00 * d, c10 * d, c20 * d, c01 * d, c11 * d, c21 * d, c02 * d, c12 * d, c22 * d];
+  const inv: Mat3 = [
+    c00 * d,
+    c10 * d,
+    c20 * d,
+    c01 * d,
+    c11 * d,
+    c21 * d,
+    c02 * d,
+    c12 * d,
+    c22 * d,
+  ];
+  return inv.every(Number.isFinite) ? inv : null;
+};
+
+const JACOBI_PAIRS: readonly (readonly [0 | 1 | 2, 0 | 1 | 2])[] = [
+  [0, 1],
+  [0, 2],
+  [1, 2],
+];
+
+/**
+ * Moore-Penrose pseudoinverse action `M^+ v` for singular 3x3 matrices, preserving exact
+ * inverse scaling on every surviving axis and zeroing collapsed directions.
+ */
+const pseudoinverseMat3Vec3 = (m: Mat3, v: Vec3): Vec3 => {
+  let maxAbs = 0;
+  for (let i = 0; i < 9; i += 1) {
+    const a = Math.abs(m[i]!);
+    if (a > maxAbs) maxAbs = a;
+  }
+  if (!(maxAbs > 0) || !Number.isFinite(1 / maxAbs)) return [0, 0, 0];
+  const invScale = 1 / maxAbs;
+  const s0 = m[0] * invScale;
+  const s1 = m[1] * invScale;
+  const s2 = m[2] * invScale;
+  const s3 = m[3] * invScale;
+  const s4 = m[4] * invScale;
+  const s5 = m[5] * invScale;
+  const s6 = m[6] * invScale;
+  const s7 = m[7] * invScale;
+  const s8 = m[8] * invScale;
+  const a: [[number, number, number], [number, number, number], [number, number, number]] = [
+    [s0 * s0 + s1 * s1 + s2 * s2, s0 * s3 + s1 * s4 + s2 * s5, s0 * s6 + s1 * s7 + s2 * s8],
+    [s0 * s3 + s1 * s4 + s2 * s5, s3 * s3 + s4 * s4 + s5 * s5, s3 * s6 + s4 * s7 + s5 * s8],
+    [s0 * s6 + s1 * s7 + s2 * s8, s3 * s6 + s4 * s7 + s5 * s8, s6 * s6 + s7 * s7 + s8 * s8],
+  ];
+  const vec: [[number, number, number], [number, number, number], [number, number, number]] = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ];
+  for (let sweep = 0; sweep < 12; sweep += 1) {
+    let off = 0;
+    for (const [p, q] of JACOBI_PAIRS) {
+      const apq = a[p][q];
+      off = Math.max(off, Math.abs(apq));
+      if (Math.abs(apq) <= 1e-15) continue;
+      const tau = (a[q][q] - a[p][p]) / (2 * apq);
+      const t = (tau >= 0 ? 1 : -1) / (Math.abs(tau) + Math.hypot(1, tau));
+      const c = 1 / Math.hypot(1, t);
+      const s = t * c;
+      a[p][p] -= t * apq;
+      a[q][q] += t * apq;
+      a[p][q] = 0;
+      a[q][p] = 0;
+      const r = (3 - p - q) as 0 | 1 | 2;
+      const arp = a[r][p];
+      const arq = a[r][q];
+      a[r][p] = c * arp - s * arq;
+      a[p][r] = a[r][p];
+      a[r][q] = s * arp + c * arq;
+      a[q][r] = a[r][q];
+      for (let i = 0; i < 3; i += 1) {
+        const vip = vec[i]![p];
+        const viq = vec[i]![q];
+        vec[i]![p] = c * vip - s * viq;
+        vec[i]![q] = s * vip + c * viq;
+      }
+    }
+    if (off <= 1e-15) break;
+  }
+  const mtv0 = s0 * v[0] + s1 * v[1] + s2 * v[2];
+  const mtv1 = s3 * v[0] + s4 * v[1] + s5 * v[2];
+  const mtv2 = s6 * v[0] + s7 * v[1] + s8 * v[2];
+  const maxLam = Math.max(a[0][0], a[1][1], a[2][2]);
+  const lamEps = REL_SINGULAR_EPS * REL_SINGULAR_EPS * maxLam;
+  let ox = 0;
+  let oy = 0;
+  let oz = 0;
+  for (let k = 0; k < 3; k += 1) {
+    const lam = a[k]![k]!;
+    if (lam <= lamEps) continue;
+    const vx = vec[0][k]!;
+    const vy = vec[1][k]!;
+    const vz = vec[2][k]!;
+    const coeff = (vx * mtv0 + vy * mtv1 + vz * mtv2) / lam;
+    ox += vx * coeff;
+    oy += vy * coeff;
+    oz += vz * coeff;
+  }
+  const out: Vec3 = [ox * invScale, oy * invScale, oz * invScale];
+  return out.every(Number.isFinite) ? out : [0, 0, 0];
 };
 
 /** Build a root world pose from its local TRS. */
@@ -135,8 +249,12 @@ export const composeWorldPose = (
   linear: mulMat3(p.linear, linearFromQuatScale(lQuat, lScale)),
 });
 
-/** Map a world-space direction/offset into a pose's local space via its inverse linear matrix. */
+/**
+ * Map a world-space direction/offset into a pose's local space via its inverse linear matrix,
+ * falling back to the Moore-Penrose pseudoinverse on singular transforms so surviving axes
+ * retain their exact inverse scale.
+ */
 export const localVectorOf = (pose: WorldPose, v: Vec3): Vec3 => {
   const inv = invertMat3(pose.linear);
-  return inv ? mulMat3Vec3(inv, v) : rotateVec3ByQuat(v, conjugateQuat(pose.quat));
+  return inv ? mulMat3Vec3(inv, v) : pseudoinverseMat3Vec3(pose.linear, v);
 };

@@ -13,7 +13,7 @@ import {
   worldPoseFromTrs,
   type WorldPose,
 } from '../../animation/worldPose';
-import { add3, scale3, sub3 } from '../../math/vec3';
+import { add3, cross3, dot3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip, TransformChannel } from '../../model/motion';
 import { nodeOrigin, type SceneNode } from '../../model/scene';
@@ -162,7 +162,10 @@ const transformBasisAxis = (
   const worldVec = mulMat3Vec3(pw.linear, localVec);
   const len = Math.hypot(worldVec[0], worldVec[1], worldVec[2]);
   if (len <= 1e-6) return { dir: axis, half: 0 };
-  return { dir: [worldVec[0] / len, worldVec[1] / len, worldVec[2] / len], half: len };
+  return {
+    dir: [worldVec[0] / len, worldVec[1] / len, worldVec[2] / len],
+    half: len,
+  };
 };
 
 /** Transform a rest-pose OBB into posed world coordinates using its owning bone transform. */
@@ -194,7 +197,7 @@ export const transformObb = (
     corners,
     aabbMin,
     aabbMax,
-    volume: Math.max(0, ax.half * ay.half * az.half * 8),
+    volume: Math.abs(dot3(vx, cross3(vy, vz))),
   };
 };
 

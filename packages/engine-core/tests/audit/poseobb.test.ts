@@ -6,7 +6,7 @@ import {
   sampleComposedQuaternionChannel,
 } from '../../src/animation/numericChannel';
 import { mulQuat, quatAngleDeg, quatFromEulerXyzDeg, slerpQuat } from '../../src/animation/quat';
-import { worldPoseFromTrs, type WorldPose } from '../../src/animation/worldPose';
+import { composeWorldPose, worldPoseFromTrs, type WorldPose } from '../../src/animation/worldPose';
 import { evaluateMotionQuality } from '../../src/audit/model/motion';
 import { resolveBakedJointWorld } from '../../src/audit/model/motionDeathGate';
 import {
@@ -16,7 +16,7 @@ import {
   type PosedTransform,
 } from '../../src/audit/model/poseObb';
 import { buildObbFromBasisPoints, type AuditObb } from '../../src/audit/model/primObb';
-import { obbsTouchWithin } from '../../src/audit/model/silhouette';
+import { obbPenetrationDepth, obbsTouchWithin } from '../../src/audit/model/silhouette';
 import { parseGlbContainer, readExportAdapterInput } from '../../src';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
@@ -104,7 +104,12 @@ const makeBone = (id: string, rotation: Vec3 = [0, 0, 0]): BoneNode => ({
   kind: 'bone',
   parentId: null,
   visible: true,
-  transform: { position: [0, 0, 0], pivot: [0, 0, 0], rotation, scale: [1, 1, 1] },
+  transform: {
+    position: [0, 0, 0],
+    pivot: [0, 0, 0],
+    rotation,
+    scale: [1, 1, 1],
+  },
 });
 
 const assertQuatClose = (actual: Quat, expected: Quat, label: string, tolDeg = 1e-4) => {
@@ -185,9 +190,24 @@ const readGltfStep = (glbBytes: Uint8Array, path: 'rotation' | 'translation', ti
     targetNodeId: 'root' as EntityId,
     property: 'position',
     keys: [
-      { id: 'p0' as KeyframeId, timeSeconds: 0, value: [0, 0, 0], interpolation: 'step' },
-      { id: 'p1' as KeyframeId, timeSeconds: 0.5, value: [4, 0, 0], interpolation: 'step' },
-      { id: 'p2' as KeyframeId, timeSeconds: 1, value: [8, 0, 0], interpolation: 'step' },
+      {
+        id: 'p0' as KeyframeId,
+        timeSeconds: 0,
+        value: [0, 0, 0],
+        interpolation: 'step',
+      },
+      {
+        id: 'p1' as KeyframeId,
+        timeSeconds: 0.5,
+        value: [4, 0, 0],
+        interpolation: 'step',
+      },
+      {
+        id: 'p2' as KeyframeId,
+        timeSeconds: 1,
+        value: [8, 0, 0],
+        interpolation: 'step',
+      },
     ],
   };
   const clip: AnimationClip = {
@@ -274,13 +294,22 @@ model wolf {
   const targetNodeId = Object.values(nativeClip.channels)[0]!.targetNodeId;
   const glbClip = {
     ...nativeClip,
-    channels: { ...nativeClip.channels, [posCh.id]: { ...posCh, targetNodeId } },
+    channels: {
+      ...nativeClip.channels,
+      [posCh.id]: { ...posCh, targetNodeId },
+    },
   };
-  const document = { ...glbProject.document, animations: { [glbClip.id]: glbClip } };
+  const document = {
+    ...glbProject.document,
+    animations: { [glbClip.id]: glbClip },
+  };
   const glbTextures = new Map(
     Object.values(glbProject.document.textures).map((t) => [
       t.source.key,
-      { bytes: canonicalTextureBytes(glbProject.document, t), contentType: t.source.contentType },
+      {
+        bytes: canonicalTextureBytes(glbProject.document, t),
+        contentType: t.source.contentType,
+      },
     ]),
   );
   const boundarySamples = [
@@ -315,7 +344,9 @@ model wolf {
   const preparedBaked = prepareBakedChannels([bakedRot, bakedPos]);
   for (const [t, expectedQ, expectedPos] of boundarySamples) {
     const canonicalQ = sampleComposedQuaternionChannel(rotCh, t, [0, 0, 0])!;
-    const canonicalPos = sampleComposedNumericTransformChannel(posCh, t, { restValue: [0, 0, 0] })!;
+    const canonicalPos = sampleComposedNumericTransformChannel(posCh, t, {
+      restValue: [0, 0, 0],
+    })!;
     const obbPose = poseBonesAt(nodes, chMap, t).get('root')!;
     const bakedWorld = resolveBakedJointWorld(
       'root',
@@ -343,14 +374,22 @@ model wolf {
     ...posCh,
     keys: [
       { ...posCh.keys[0]!, timeSeconds: 0.25, interpolation: 'linear' },
-      { ...posCh.keys[1]!, timeSeconds: 0.25 + shortDuration, interpolation: 'linear' },
+      {
+        ...posCh.keys[1]!,
+        timeSeconds: 0.25 + shortDuration,
+        interpolation: 'linear',
+      },
     ],
   };
   const shortBaked: BakedChannel = {
     ...bakedPos,
     keys: [
       { ...bakedPos.keys[0]!, time: 0.25, interpolation: 'linear' },
-      { ...bakedPos.keys[1]!, time: 0.25 + shortDuration, interpolation: 'linear' },
+      {
+        ...bakedPos.keys[1]!,
+        time: 0.25 + shortDuration,
+        interpolation: 'linear',
+      },
     ],
   };
   const preparedShortBaked = prepareBakedChannels([shortBaked]);
@@ -358,7 +397,9 @@ model wolf {
     const t = 0.25 + fraction * shortDuration;
     const expected = [4 * fraction, 0, 0];
     assertVecClose(
-      sampleComposedNumericTransformChannel(shortPos, t, { restValue: [0, 0, 0] })!,
+      sampleComposedNumericTransformChannel(shortPos, t, {
+        restValue: [0, 0, 0],
+      })!,
       expected,
       `short linear@${t}`,
     );
@@ -390,12 +431,171 @@ model wolf {
     cues: [],
     sampledFrames: 4,
   };
-  const motionReport = evaluateMotionQuality({ clips: [bakedClip], joints: [rigJoint] });
+  const motionReport = evaluateMotionQuality({
+    clips: [bakedClip],
+    joints: [rigJoint],
+  });
   const loopMetric = motionReport.metrics.find((m) => m.id === 'motion.loopContinuity');
   assert.equal(loopMetric?.value, 90 * 64, 'STEP at the first loop velocity probe');
   const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
     .__ashfoxEngineTestPromises;
   if (Array.isArray(bucket)) bucket.push(pendingGlb);
+}
+
+// 5. Smooth/catmullrom quaternion sampling and mixed/Euler-backed keys match canonical evaluation.
+{
+  const restEuler: Vec3 = [15, -20, 10];
+  const nodes: Record<string, SceneNode> = { arm: makeBone('arm', restEuler) };
+  const qA = quatFromEulerXyzDeg([0, 0, 0]);
+  const qB = quatFromEulerXyzDeg([0, 90, 0]);
+  const qC = quatFromEulerXyzDeg([90, 90, 0]);
+
+  const smoothCh: TransformChannel = {
+    id: 'arm_smooth' as ChannelId,
+    targetNodeId: 'arm' as EntityId,
+    property: 'rotation',
+    keys: [
+      {
+        id: 's0' as KeyframeId,
+        timeSeconds: 0,
+        value: [0, 0, 0],
+        quaternion: qA,
+        interpolation: 'catmullrom',
+      },
+      {
+        id: 's1' as KeyframeId,
+        timeSeconds: 0.5,
+        value: [0, 90, 0],
+        quaternion: qB,
+        interpolation: 'catmullrom',
+      },
+      {
+        id: 's2' as KeyframeId,
+        timeSeconds: 1,
+        value: [90, 90, 0],
+        quaternion: qC,
+        interpolation: 'catmullrom',
+      },
+    ],
+  };
+  const smoothClip: AnimationClip = {
+    id: 'smooth_clip' as ClipId,
+    name: 'smooth_clip',
+    durationSeconds: 1,
+    fps: 24,
+    loop: 'once',
+    channels: { arm_smooth: smoothCh },
+    triggers: {},
+  };
+  const smoothMap = buildChannelLookup(smoothClip);
+  const restQ = quatFromEulerXyzDeg(restEuler);
+  for (const t of [0.25, 0.5, 0.75]) {
+    const canonical = sampleComposedQuaternionChannel(smoothCh, t, restEuler)!;
+    const posed = poseBonesAt(nodes, smoothMap, t).get('arm')!.quat;
+    assertQuatClose(posed, canonical, `smooth@${t}`);
+  }
+  const naiveSlerp = slerpQuat(qA, qB, 0.5);
+  const posedMid = poseBonesAt(nodes, smoothMap, 0.25).get('arm')!.quat;
+  assert.ok(
+    quatAngleDeg(posedMid, mulQuat(restQ, naiveSlerp)) > 1,
+    'smooth catmullrom quaternion sampling uses Hermite, not forced linear SLERP',
+  );
+
+  // Mixed partial quaternion + Euler-backed key must convert Euler instead of substituting identity.
+  const mixedCh: TransformChannel = {
+    id: 'arm_mixed' as ChannelId,
+    targetNodeId: 'arm' as EntityId,
+    property: 'rotation',
+    keys: [
+      {
+        id: 'm0' as KeyframeId,
+        timeSeconds: 0,
+        value: [0, 0, 0],
+        quaternion: qA,
+        interpolation: 'linear',
+      },
+      {
+        id: 'm1' as KeyframeId,
+        timeSeconds: 0.5,
+        value: [0, 90, 0],
+        interpolation: 'linear',
+      },
+      {
+        id: 'm2' as KeyframeId,
+        timeSeconds: 1,
+        value: [90, 90, 0],
+        quaternion: qC,
+        interpolation: 'linear',
+      },
+    ],
+  };
+  const mixedClip: AnimationClip = {
+    id: 'mixed_clip' as ClipId,
+    name: 'mixed_clip',
+    durationSeconds: 1,
+    fps: 24,
+    loop: 'once',
+    channels: { arm_mixed: mixedCh },
+    triggers: {},
+  };
+  const mixedMap = buildChannelLookup(mixedClip);
+  for (const t of [0.25, 0.5, 0.75]) {
+    const canonical = sampleComposedQuaternionChannel(mixedCh, t, restEuler)!;
+    const posed = poseBonesAt(nodes, mixedMap, t).get('arm')!.quat;
+    assertQuatClose(posed, canonical, `mixed@${t}`);
+  }
+  assert.ok(
+    quatAngleDeg(poseBonesAt(nodes, mixedMap, 0.5).get('arm')!.quat, restQ) > 80,
+    'missing quaternion on mixed key converts Euler rather than collapsing to identity',
+  );
+}
+
+// 3b. Sheared affine boxes (non-uniform parent scale + rotated descendant) use exact volume,
+// conservative bounds, and true face normals in SAT penetration and touch queries.
+{
+  const rest = new Map<string, PosedTransform>([
+    ['childA', worldPoseFromTrs([0, 0, 0], IDENTITY, [1, 1, 1])],
+    ['childB', worldPoseFromTrs([0, 0, 0], IDENTITY, [1, 1, 1])],
+  ]);
+  const parentA = worldPoseFromTrs([0, 0, 0], IDENTITY, [3, 1, 1]);
+  const parentB = worldPoseFromTrs([7, 0, 0], IDENTITY, [3, 1, 1]);
+  const rot45Z = quatFromEulerXyzDeg([0, 0, 45]);
+  const posed = new Map<string, PosedTransform>([
+    ['childA', composeWorldPose(parentA, [0, 0, 0], rot45Z, [1, 1, 1])],
+    ['childB', composeWorldPose(parentB, [0, 0, 0], rot45Z, [1, 1, 1])],
+  ]);
+  const boxA = transformObb(box('door', 'childA', [-1, -1, -1], [1, 1, 1]), rest, posed);
+  const boxB = transformObb(box('cab', 'childB', [-1, -1, -1], [1, 1, 1]), rest, posed);
+
+  // Exact parallelepiped volume = |det(D * R)| * 8 = 3 * 8 = 24 (not 8 * sqrt(5) * sqrt(5) * 1 = 40).
+  assert.ok(Math.abs(boxA.volume - 24) < 1e-6, `sheared volume ${boxA.volume} != 24`);
+
+  // Centers separated by 7 along X exceed 2*sqrt(11) (~6.63), but actual X half-span is 3*sqrt(2) (~4.24).
+  // Minimum face-normal overlap is (6*sqrt(2) - 7) / sqrt(10) ~= 0.4697.
+  const sqrt10 = Math.sqrt(10);
+  const expectedDepth = (6 * Math.SQRT2 - 7) / sqrt10;
+  const depth = obbPenetrationDepth(boxA, boxB);
+  assert.ok(
+    Math.abs(depth - expectedDepth) < 1e-6,
+    `sheared penetration ${depth} != ${expectedDepth}`,
+  );
+  assert.equal(obbsTouchWithin(boxA, boxB, 0), true);
+
+  // Separated along a true face normal while AABBs still overlap: must report 0 penetration / not touching.
+  const faceNormalShift = 2 * (3 / Math.sqrt(5)) + 0.1;
+  const parentSep = worldPoseFromTrs(
+    [(faceNormalShift * 1) / sqrt10, (faceNormalShift * 3) / sqrt10, 0],
+    IDENTITY,
+    [3, 1, 1],
+  );
+  const posedSep = new Map<string, PosedTransform>([
+    ['childA', composeWorldPose(parentA, [0, 0, 0], rot45Z, [1, 1, 1])],
+    ['childB', composeWorldPose(parentSep, [0, 0, 0], rot45Z, [1, 1, 1])],
+  ]);
+  const boxSep = transformObb(box('cab_sep', 'childB', [-1, -1, -1], [1, 1, 1]), rest, posedSep);
+  assert.ok(boxA.aabbMax[0] > boxSep.aabbMin[0] && boxA.aabbMax[1] > boxSep.aabbMin[1]);
+  assert.equal(obbPenetrationDepth(boxA, boxSep), 0);
+  assert.equal(obbsTouchWithin(boxA, boxSep, 0), false);
 }
 
 console.log('posed OBB bounds ok');

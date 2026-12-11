@@ -43,6 +43,13 @@ const isSeparatingAxisScalar = (
 const obbAxisVec = (obb: AuditObb, index: number): Vec3 =>
   index === 0 ? obb.ax : index === 1 ? obb.ay : obb.az;
 
+/** Unnormalized face normal of a (possibly sheared) affine box: cross product of the two face edge directions. */
+const obbFaceNormal = (obb: AuditObb, index: number): Vec3 => {
+  const u = obbAxisVec(obb, (index + 1) % 3);
+  const v = obbAxisVec(obb, (index + 2) % 3);
+  return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+};
+
 const hasCrossSeparatingAxis = (
   a: AuditObb,
   b: AuditObb,
@@ -110,24 +117,31 @@ const minPrimaryOverlap = (
 ): number => {
   let best = Infinity;
   for (let i = 0; i < 3; i += 1) {
-    const ua = obbAxisVec(a, i);
-    best = minAxisOverlap(a, b, dx, dy, dz, ua[0], ua[1], ua[2], best);
+    const na = obbFaceNormal(a, i);
+    best = minAxisOverlap(a, b, dx, dy, dz, na[0], na[1], na[2], best);
     if (best <= 0) return 0;
-    const ub = obbAxisVec(b, i);
-    best = minAxisOverlap(a, b, dx, dy, dz, ub[0], ub[1], ub[2], best);
+    const nb = obbFaceNormal(b, i);
+    best = minAxisOverlap(a, b, dx, dy, dz, nb[0], nb[1], nb[2], best);
     if (best <= 0) return 0;
   }
   return best;
 };
 
-/** Exact 15-axis SAT penetration depth between two OBBs in world units (0 when separated). */
+/** Exact 15-axis SAT penetration depth between two affine boxes (parallelepipeds) in world units (0 when separated). */
 export const obbPenetrationDepth = (a: AuditObb, b: AuditObb): number => {
+  if (
+    a.aabbMax[0] <= b.aabbMin[0] ||
+    b.aabbMax[0] <= a.aabbMin[0] ||
+    a.aabbMax[1] <= b.aabbMin[1] ||
+    b.aabbMax[1] <= a.aabbMin[1] ||
+    a.aabbMax[2] <= b.aabbMin[2] ||
+    b.aabbMax[2] <= a.aabbMin[2]
+  ) {
+    return 0;
+  }
   const dx = b.center[0] - a.center[0];
   const dy = b.center[1] - a.center[1];
   const dz = b.center[2] - a.center[2];
-  const maxR =
-    Math.hypot(a.half[0], a.half[1], a.half[2]) + Math.hypot(b.half[0], b.half[1], b.half[2]);
-  if (dx * dx + dy * dy + dz * dz >= maxR * maxR) return 0;
   let minOverlap = minPrimaryOverlap(a, b, dx, dy, dz);
   if (minOverlap <= 0) return 0;
   for (let i = 0; i < 3; i += 1) {
@@ -166,15 +180,11 @@ export const obbsTouchWithin = (a: AuditObb, b: AuditObb, margin: number): boole
   const dx = b.center[0] - a.center[0];
   const dy = b.center[1] - a.center[1];
   const dz = b.center[2] - a.center[2];
-  if (
-    isSeparatingAxisScalar(a, b, dx, dy, dz, pad, a.ax[0], a.ax[1], a.ax[2]) ||
-    isSeparatingAxisScalar(a, b, dx, dy, dz, pad, a.ay[0], a.ay[1], a.ay[2]) ||
-    isSeparatingAxisScalar(a, b, dx, dy, dz, pad, a.az[0], a.az[1], a.az[2]) ||
-    isSeparatingAxisScalar(a, b, dx, dy, dz, pad, b.ax[0], b.ax[1], b.ax[2]) ||
-    isSeparatingAxisScalar(a, b, dx, dy, dz, pad, b.ay[0], b.ay[1], b.ay[2]) ||
-    isSeparatingAxisScalar(a, b, dx, dy, dz, pad, b.az[0], b.az[1], b.az[2])
-  ) {
-    return false;
+  for (let i = 0; i < 3; i += 1) {
+    const na = obbFaceNormal(a, i);
+    if (isSeparatingAxisScalar(a, b, dx, dy, dz, pad, na[0], na[1], na[2])) return false;
+    const nb = obbFaceNormal(b, i);
+    if (isSeparatingAxisScalar(a, b, dx, dy, dz, pad, nb[0], nb[1], nb[2])) return false;
   }
   return !hasCrossSeparatingAxis(a, b, dx, dy, dz, pad);
 };

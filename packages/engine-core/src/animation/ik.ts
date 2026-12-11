@@ -136,7 +136,10 @@ const activeWindowWeight = (
 
 /** Resolve per-frame ground-clamped, stance-anchored foot-lock targets and window weights. */
 export const resolveFootLockTargets = (
-  samples: readonly { readonly phase: number; readonly desiredFootWorldPos: Vec3 }[],
+  samples: readonly {
+    readonly phase: number;
+    readonly desiredFootWorldPos: Vec3;
+  }[],
   windows: readonly FootLockWindow[],
   groundY: number,
   margin = 0.04,
@@ -269,38 +272,24 @@ const solveUniformUpperLimb = (
     normalize3(lowerScaledVec),
     ik.lowerDir,
   );
-  return { upperLocalQuat, lowerLocalQuat: mulQuat(conjugateQuat(upperLocalQuat), lowerInParent) };
+  return {
+    upperLocalQuat,
+    lowerLocalQuat: mulQuat(conjugateQuat(upperLocalQuat), lowerInParent),
+  };
 };
 
-const solveKneeBendAngle = (
-  reachLenAt: (theta: number) => number,
-  dist: number,
-  softScale: number,
+const bisectRoot = (
+  fn: (x: number) => number,
+  loInit: number,
+  hiInit: number,
+  fLoInit: number,
 ): number => {
-  const step = Math.PI / NON_UNIFORM_CURVE_STEPS;
-  const lens = Array.from({ length: NON_UNIFORM_CURVE_STEPS + 1 }, (_, k) => reachLenAt(k * step));
-  let minLen = lens[0]!;
-  let maxLen = lens[0]!;
-  let maxIdx = 0;
-  for (let k = 1; k <= NON_UNIFORM_CURVE_STEPS; k += 1) {
-    if (lens[k]! < minLen) minLen = lens[k]!;
-    if (lens[k]! > maxLen) {
-      maxLen = lens[k]!;
-      maxIdx = k;
-    }
-  }
-  if (maxLen - minLen <= 2e-4) return maxIdx * step;
-  const { reach } = computeSoftReach(dist, minLen + 1e-4, maxLen - 1e-4, softScale);
-  const bracket = lens.findIndex(
-    (v, k) => k < NON_UNIFORM_CURVE_STEPS && (v - reach) * (lens[k + 1]! - reach) <= 0,
-  );
-  if (bracket < 0) return maxIdx * step;
-  let lo = bracket * step;
-  let hi = (bracket + 1) * step;
-  let fLo = lens[bracket]! - reach;
+  let lo = loInit;
+  let hi = hiInit;
+  let fLo = fLoInit;
   for (let iter = 0; iter < NON_UNIFORM_BISECT_ITERS; iter += 1) {
     const mid = 0.5 * (lo + hi);
-    const fMid = reachLenAt(mid) - reach;
+    const fMid = fn(mid);
     if (fLo * fMid <= 0) hi = mid;
     else {
       lo = mid;
@@ -308,6 +297,154 @@ const solveKneeBendAngle = (
     }
   }
   return 0.5 * (lo + hi);
+};
+
+/**
+ * Global minimizer or maximizer of `||c + diag(a) * d||` over `||d|| = 1` via the
+ * Moré-Sorensen trust-region secular equation `(diag(a^2) - lambda I) d = -diag(a) c`.
+ */
+const solveEllipsoidReachExtremum = (
+  c: Vec3,
+  a: Vec3,
+  mode: 'min' | 'max',
+  poleHint: Vec3,
+): Vec3 => {
+  const h: readonly [number, number, number] = [a[0] * a[0], a[1] * a[1], a[2] * a[2]];
+  const b: readonly [number, number, number] = [a[0] * c[0], a[1] * c[1], a[2] * c[2]];
+  const hMax = Math.max(h[0], h[1], h[2]);
+  const hMin = Math.min(h[0], h[1], h[2]);
+  const hBound = mode === 'max' ? hMax : hMin;
+  const bNorm = Math.hypot(b[0], b[1], b[2]);
+  const tieTol = 1e-12 * Math.max(1, hMax);
+  const tied: (0 | 1 | 2)[] = [];
+  const other: (0 | 1 | 2)[] = [];
+  for (const i of [0, 1, 2] as const) {
+    if (Math.abs(h[i] - hBound) <= tieTol) tied.push(i);
+    else other.push(i);
+  }
+  const tiedBNormSq = tied.reduce<number>((sum, i) => sum + b[i] * b[i], 0);
+  if (tiedBNormSq <= 1e-24 * Math.max(1, bNorm * bNorm)) {
+    const d: [number, number, number] = [0, 0, 0];
+    let sumSq = 0;
+    for (const i of other) {
+      d[i] = -b[i] / (h[i] - hBound);
+      sumSq += d[i] * d[i];
+    }
+    if (sumSq <= 1 + 1e-12) {
+      let pick = tied[0]!;
+      for (const i of tied) {
+        if (Math.abs(poleHint[i]) > Math.abs(poleHint[pick])) pick = i;
+      }
+      const sign = poleHint[pick] >= 0 ? 1 : -1;
+      d[pick] = sign * Math.sqrt(Math.max(0, 1 - sumSq));
+      return normalize3(d);
+    }
+  }
+  const normSqAt = (lam: number): number => {
+    const d0 = b[0] / (h[0] - lam);
+    const d1 = b[1] / (h[1] - lam);
+    const d2 = b[2] / (h[2] - lam);
+    return d0 * d0 + d1 * d1 + d2 * d2;
+  };
+  const stepBound = Math.max(bNorm, 1e-9);
+  const minDelta = 1e-15 * Math.max(1, hMax);
+  let lo: number;
+  let hi: number;
+  if (mode === 'max') {
+    hi = hMax + stepBound;
+    let delta = stepBound;
+    for (let i = 0; i < 80 && normSqAt(hMax + delta) < 1 && delta > minDelta; i += 1) delta *= 0.5;
+    lo = hMax + delta;
+  } else {
+    lo = hMin - stepBound;
+    let delta = stepBound;
+    for (let i = 0; i < 80 && normSqAt(hMin - delta) < 1 && delta > minDelta; i += 1) delta *= 0.5;
+    hi = hMin - delta;
+  }
+  for (let iter = 0; iter < 60; iter += 1) {
+    const mid = 0.5 * (lo + hi);
+    const above = normSqAt(mid) > 1;
+    if (mode === 'max') {
+      if (above) lo = mid;
+      else hi = mid;
+    } else if (above) hi = mid;
+    else lo = mid;
+  }
+  const lam = 0.5 * (lo + hi);
+  return normalize3([-b[0] / (h[0] - lam), -b[1] / (h[1] - lam), -b[2] / (h[2] - lam)]);
+};
+
+const slerpUnitDir = (from: Vec3, to: Vec3, s: number, fallbackAxis: Vec3): Vec3 => {
+  const cosA = clampCos(dot3(from, to));
+  if (cosA > 1 - 1e-12) return from;
+  if (cosA < -1 + 1e-6) {
+    const mid = orthogonalPole(from, fallbackAxis);
+    const ang = s * Math.PI;
+    return add3(scale3(from, Math.cos(ang)), scale3(mid, Math.sin(ang)));
+  }
+  const theta = Math.acos(cosA);
+  const sinT = Math.sin(theta);
+  return normalize3(
+    add3(scale3(from, Math.sin((1 - s) * theta) / sinT), scale3(to, Math.sin(s * theta) / sinT)),
+  );
+};
+
+const solveLowerDirectionForReach = (
+  lowerDirAt: (theta: number) => Vec3,
+  reachLenFor: (dir: Vec3) => number,
+  dMin: Vec3,
+  dMax: Vec3,
+  dist: number,
+  softScale: number,
+  fallbackAxis: Vec3,
+): Vec3 => {
+  const globalMin = reachLenFor(dMin);
+  const globalMax = reachLenFor(dMax);
+  if (globalMax - globalMin <= 2e-4) return dMax;
+  const { reach } = computeSoftReach(dist, globalMin + 1e-4, globalMax - 1e-4, softScale);
+  const step = Math.PI / NON_UNIFORM_CURVE_STEPS;
+  const lens = Array.from({ length: NON_UNIFORM_CURVE_STEPS + 1 }, (_, k) =>
+    reachLenFor(lowerDirAt(k * step)),
+  );
+  let planeMin = lens[0]!;
+  let planeMax = lens[0]!;
+  let planeMinIdx = 0;
+  let planeMaxIdx = 0;
+  for (let k = 1; k <= NON_UNIFORM_CURVE_STEPS; k += 1) {
+    if (lens[k]! < planeMin) {
+      planeMin = lens[k]!;
+      planeMinIdx = k;
+    }
+    if (lens[k]! > planeMax) {
+      planeMax = lens[k]!;
+      planeMaxIdx = k;
+    }
+  }
+  const bracket = lens.findIndex(
+    (v, k) => k < NON_UNIFORM_CURVE_STEPS && (v - reach) * (lens[k + 1]! - reach) <= 0,
+  );
+  if (bracket >= 0) {
+    const theta = bisectRoot(
+      (t) => reachLenFor(lowerDirAt(t)) - reach,
+      bracket * step,
+      (bracket + 1) * step,
+      lens[bracket]! - reach,
+    );
+    return lowerDirAt(theta);
+  }
+  const fromDir =
+    reach > planeMax ? lowerDirAt(planeMaxIdx * step) : lowerDirAt(planeMinIdx * step);
+  const toDir = reach > planeMax ? dMax : dMin;
+  const f0 = reachLenFor(fromDir) - reach;
+  const f1 = reachLenFor(toDir) - reach;
+  if (f0 * f1 > 0) return toDir;
+  const s = bisectRoot(
+    (u) => reachLenFor(slerpUnitDir(fromDir, toDir, u, fallbackAxis)) - reach,
+    0,
+    1,
+    f0,
+  );
+  return slerpUnitDir(fromDir, toDir, s, fallbackAxis);
 };
 
 const alignKneeTwist = (
@@ -345,26 +482,33 @@ const solveNonUniformUpperLimb = (
   ]);
   const lowerDirAt = (t: number): Vec3 =>
     sub3(scale3(boneAxis, Math.cos(t)), scale3(bendDir, Math.sin(t)));
-  const reachVecAt = (t: number): Vec3 =>
-    mul3(su, add3(sample.lowerLocalPos, scale3(lowerDirAt(t), lowerRawLen)));
+  const reachVecFor = (dir: Vec3): Vec3 =>
+    mul3(su, add3(sample.lowerLocalPos, scale3(dir, lowerRawLen)));
+  const aVec = scale3(su, lowerRawLen);
+  const dMin = solveEllipsoidReachExtremum(upperLocalVec, aVec, 'min', poleAtRest);
+  const dMax = solveEllipsoidReachExtremum(upperLocalVec, aVec, 'max', poleAtRest);
   const dist = length3(deltaLocal);
-  const theta = solveKneeBendAngle((t) => length3(reachVecAt(t)), dist, 0.97);
+  const lowerDir = solveLowerDirectionForReach(
+    lowerDirAt,
+    (dir) => length3(reachVecFor(dir)),
+    dMin,
+    dMax,
+    dist,
+    0.97,
+    bendDir,
+  );
   const aimDir =
     dist > EPS
       ? scale3(deltaLocal, 1 / dist)
-      : normalize3(rotateVec3ByQuat(reachVecAt(0), geo.upperJoint.restRotation));
+      : normalize3(rotateVec3ByQuat(reachVecFor(boneAxis), geo.upperJoint.restRotation));
   const swingQuat = alignFromRest(
     geo.upperJoint.restRotation,
-    normalize3(reachVecAt(theta)),
+    normalize3(reachVecFor(lowerDir)),
     aimDir,
   );
   return {
     upperLocalQuat: alignKneeTwist(swingQuat, upperLocalVec, aimDir, poleLocal),
-    lowerLocalQuat: alignFromRest(
-      geo.lowerJoint.restRotation,
-      normalize3(lowerVec),
-      lowerDirAt(theta),
-    ),
+    lowerLocalQuat: alignFromRest(geo.lowerJoint.restRotation, normalize3(lowerVec), lowerDir),
   };
 };
 
@@ -429,7 +573,10 @@ type ResolvedLimbGeo = NonNullable<ReturnType<typeof resolveLimbJoints>>;
 export const ikLimbDependencies = (
   rigIndex: RigJointIndex,
   limb: IkLimbSpec,
-): { readonly inputs: readonly string[]; readonly outputs: readonly string[] } | null => {
+): {
+  readonly inputs: readonly string[];
+  readonly outputs: readonly string[];
+} | null => {
   const geo = resolveLimbJoints(rigIndex, limb);
   if (!geo) return null;
   const inputs = [geo.upperJoint.id, geo.lowerJoint.id, geo.endJoint.id];
@@ -445,7 +592,10 @@ export const ikLimbDependencies = (
 
 const blendRotation = (frame: IkSampledFrame, id: string, solved: Quat, weight: number): void => {
   const curr = frame.pose[id]!;
-  frame.pose[id] = { ...curr, rotation: slerpQuat(curr.rotation, solved, weight) };
+  frame.pose[id] = {
+    ...curr,
+    rotation: slerpQuat(curr.rotation, solved, weight),
+  };
 };
 
 const applyConstraint = (
