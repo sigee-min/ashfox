@@ -35,6 +35,7 @@
       "packages/engine-core/tests/audit/poseobb.test.ts": 8,
       "packages/engine-core/tests/audit/profiles.test.ts": 479,
       "packages/engine-core/tests/audit/roofaudit.test.ts": 61,
+      "packages/engine-core/tests/audit/scatteravoid.test.ts": 1363,
       "packages/engine-core/tests/audit/spriteaudit.test.ts": 1515,
       "packages/engine-core/tests/audit/spritehue.test.ts": 9,
       "packages/engine-core/tests/audit/structure.test.ts": 175,

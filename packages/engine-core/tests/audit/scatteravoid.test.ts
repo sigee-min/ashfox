@@ -1,0 +1,340 @@
+import assert from 'node:assert/strict';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
+import type {
+  WorldCompiledCave,
+  WorldCompiledRoad,
+  WorldCompiledSettlement,
+  WorldHeightfield,
+  WorldProduct,
+  WorldScatterInstance,
+} from '../../src/compiler/world/contract';
+import { scatterPropRadius } from '../../src/compiler/world/landUse';
+import { generateWorldScatter } from '../../src/compiler/world/scatter';
+import { worldGridIndex } from '../../src/compiler/world/walkability';
+import { parseWorldSource } from '../../src/project/world';
+import {
+  WORLD_BIOME_IDS,
+  WORLD_SCATTER_AVOIDS,
+  type WorldScatterSpec,
+} from '../../src/project/world/contract';
+import { compileWithStdLook } from '../support/look';
+
+const generate = (product: WorldProduct, rule: WorldScatterSpec) => {
+  const { heightfield: hf } = product;
+  return generateWorldScatter(
+    { ...product.source, scatters: [rule] },
+    product.settlements,
+    product.roads,
+    hf.heights,
+    hf.normals,
+    hf.biomes,
+    hf.climates,
+    hf.riverMask,
+    hf.waterLevel,
+    hf.gridSize,
+    product.landUse,
+    product.caves,
+    hf.cavePortalMask,
+    ['silver_birch'],
+  );
+};
+
+interface Fixture {
+  readonly product: WorldProduct;
+  readonly rule: WorldScatterSpec;
+  readonly probe: WorldScatterInstance;
+  readonly x: number;
+  readonly z: number;
+  readonly idx: number;
+}
+
+const fixture = (seed: number, chunkQuads: number): Fixture => {
+  const source = parseWorldSource(
+    `ashfox 1
+world scatter_audit {
+  terrain { size = 64u; chunk_size = 32u; chunk_quads = ${chunkQuads}; sea_level = 0; seed = ${seed}; hydrology { rivers = 0; lakes = false; } }
+  region meadow { landform = continent; at = (0, 0); radius = 40; elevation = 10; climate = temperate; }
+  scatter props { asset = crystal_prop; density = 0.01; avoid = []; scale = (0.5, 2); }
+}`,
+    'scatter_audit.ashfox',
+  );
+  const rule = source.scatters[0]!;
+  const base = compileWithStdLook({ ...source, scatters: [] });
+  const hf = base.heightfield;
+  const count = hf.heights.length;
+  const normals = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) normals[i * 3 + 1] = 1;
+  const product: WorldProduct = {
+    ...base,
+    source,
+    heightfield: {
+      ...hf,
+      heights: new Float32Array(count).fill(10),
+      normals,
+      biomes: new Uint8Array(count).fill(WORLD_BIOME_IDS.indexOf('temperate_forest')),
+      riverMask: new Float32Array(count),
+      waterLevel: new Float32Array(count).fill(-10),
+      cavePortalMask: new Uint8Array(count),
+    },
+    landUse: { ...base.landUse, cells: new Uint8Array(count) },
+  };
+  const instances = generate(product, rule);
+  assert.equal(instances.length, 1);
+  const probe = instances[0]!;
+  const [x, , z] = probe.position;
+  return { product, rule, probe, x, z, idx: worldGridIndex(hf, x, z) };
+};
+
+const assertAudit = (
+  product: WorldProduct,
+  rule: WorldScatterSpec,
+  scatters: readonly WorldScatterInstance[],
+  reason: string | null,
+): void => {
+  const audit = evaluateWorldAudit({
+    ...product,
+    source: { ...product.source, scatters: [rule] },
+    scatters,
+  });
+  const gate = audit.hardGates.find((g) => g.id === 'scatter_avoidance')!;
+  assert.equal(gate.passed, reason === null, gate.message);
+  assert.equal(audit.metrics.scatterViolations, reason === null ? 0 : 1);
+  assert.deepEqual(gate.targets, reason === null ? [] : [rule.name]);
+  if (reason !== null) assert.ok(gate.message.includes(`${rule.name} (${reason})`), gate.message);
+};
+
+// The unobstructed seed's first candidate is replayed against each modified input.
+// The audit receives that same candidate even when generation now refuses to place it.
+const assertParity = (
+  f: Fixture,
+  product: WorldProduct,
+  rule: WorldScatterSpec,
+  reason: string | null,
+): void => {
+  const generated = generate(product, rule);
+  const containsProbe = generated.some((i) => i.position[0] === f.x && i.position[2] === f.z);
+  assert.equal(containsProbe, reason === null, `${reason ?? 'allowed'} at ${f.x},${f.z}`);
+  const original = generate(f.product, rule)[0]!;
+  assert.deepEqual(original.position, f.probe.position);
+  assertAudit(product, rule, [original], reason);
+  assertAudit(product, rule, generated, null);
+};
+
+const withHeightfield = (f: Fixture, patch: Partial<WorldHeightfield>): WorldProduct => ({
+  ...f.product,
+  heightfield: { ...f.product.heightfield, ...patch },
+});
+
+const withGridValue = (
+  f: Fixture,
+  field: 'heights' | 'riverMask' | 'waterLevel' | 'normals',
+  value: number,
+): WorldProduct => {
+  const values = new Float32Array(f.product.heightfield[field]);
+  values[field === 'normals' ? f.idx * 3 + 1 : f.idx] = value;
+  return withHeightfield(f, { [field]: values });
+};
+
+const roadAt = (
+  f: Fixture,
+  kind: WorldCompiledRoad['kind'],
+  offset: number,
+): WorldCompiledRoad => ({
+  name: kind,
+  kind,
+  width: 4,
+  surface: 'stone',
+  actualMaxSlope: 0,
+  maxSlopeLimit: 1,
+  points: [
+    [f.x + offset, 10, f.z - 5],
+    [f.x + offset, 10, f.z + 5],
+  ],
+});
+
+const settlementAt = (f: Fixture, offset: number): WorldCompiledSettlement => ({
+  name: 'town',
+  at: [f.x + offset, f.z],
+  radius: 4,
+  safeZone: 4,
+  padElevation: 10,
+  placements: [],
+});
+
+const withSettlement = (f: Fixture, settlement: WorldCompiledSettlement): WorldProduct => ({
+  ...f.product,
+  settlements: [settlement],
+});
+
+const withRotatedMask = (f: Fixture, offset: number): WorldProduct => {
+  const angle = 37;
+  const rad = (angle * Math.PI) / 180;
+  const center = [f.x - Math.cos(rad) * offset, f.z + Math.sin(rad) * offset] as const;
+  const settlement = settlementAt(f, 20);
+  return withSettlement(f, {
+    ...settlement,
+    village: {
+      plan: 'plaza_ring',
+      center: 'none',
+      dressing: 'low',
+      plazaCenter: settlement.at,
+      plazaRadius: 1,
+      plazaElevation: 10,
+      lanes: [],
+      plinths: [],
+      props: [],
+      exclusionMasks: [{ kind: 'parcel', center, halfSize: [1, 3], rotationDeg: angle }],
+    },
+  });
+};
+
+type Boundary = { readonly product: WorldProduct; readonly blocked: boolean };
+const casesForPath = (f: Fixture, kind: WorldCompiledRoad['kind']): Boundary[] =>
+  [3.49, 3.5, 3.51].map((offset) => ({
+    product: { ...f.product, roads: [roadAt(f, kind, offset)] },
+    blocked: offset <= 3.5,
+  }));
+
+const casesForSettlement = (f: Fixture): Boundary[] => [
+  ...[5.49, 5.5, 5.51].map((offset) => ({
+    product: withSettlement(f, settlementAt(f, offset)),
+    blocked: offset <= 5.5,
+  })),
+  { product: withRotatedMask(f, 1.99), blocked: true },
+  { product: withRotatedMask(f, 2.01), blocked: false },
+];
+
+const casesForWater = (f: Fixture): Boundary[] => [
+  { product: withGridValue(f, 'heights', 0.39), blocked: true },
+  { product: withGridValue(f, 'heights', 0.41), blocked: false },
+  { product: withGridValue(f, 'riverMask', 0.101), blocked: true },
+  { product: withGridValue(f, 'riverMask', 0.099), blocked: false },
+  { product: withGridValue(f, 'waterLevel', 9.91), blocked: true },
+  { product: withGridValue(f, 'waterLevel', 9.89), blocked: false },
+];
+
+const assertAuthoredParity = (f: Fixture): void => {
+  const cases = {
+    roads: casesForPath(f, 'road'),
+    routes: casesForPath(f, 'route'),
+    settlements: casesForSettlement(f),
+    water: casesForWater(f),
+    cliffs: [
+      { product: withGridValue(f, 'normals', 0.779), blocked: true },
+      { product: withGridValue(f, 'normals', 0.781), blocked: false },
+    ],
+  };
+  for (const avoid of WORLD_SCATTER_AVOIDS) {
+    for (const { product, blocked } of cases[avoid]) {
+      assertParity(f, product, { ...f.rule, avoid: [avoid] }, blocked ? avoid : null);
+      assertParity(f, product, f.rule, null);
+    }
+  }
+  // Roads and routes are independent authoring options even inside the same safety margin.
+  assertParity(f, cases.roads[0]!.product, { ...f.rule, avoid: ['routes'] }, null);
+  assertParity(f, cases.routes[0]!.product, { ...f.rule, avoid: ['roads'] }, null);
+};
+
+const withBuilding = (f: Fixture, offset: number): WorldProduct =>
+  withSettlement(f, {
+    ...settlementAt(f, 20),
+    placements: [
+      {
+        settlement: 'town',
+        structure: 'house',
+        alias: 'house',
+        position: [f.x + offset, 10, f.z],
+        facingDeg: 90,
+        footprint: [2, 4],
+        padElevation: 10,
+        maxClearanceDelta: 0,
+      },
+    ],
+  });
+
+const withCaveOpening = (
+  f: Fixture,
+  offset: number,
+  kind: WorldCompiledCave['openings'][number]['kind'],
+): WorldProduct => ({
+  ...f.product,
+  caves: [
+    {
+      name: 'cave',
+      profile: 'karst_cavern',
+      lighting: 'none',
+      connectRoads: false,
+      entrance: [f.x + offset, 10, f.z],
+      direction: [1, 0],
+      radius: 2,
+      height: 4,
+      portals: [],
+      chambers: [],
+      openings: [{ position: [f.x + offset, 10, f.z], radius: 2, kind }],
+      segments: [],
+      walkableCells: 0,
+    },
+  ],
+});
+
+const assertPaletteClearance = (f: Fixture): void => {
+  // The wild_tree rule reserves the palette's maximum crown, not the resolved species' crown.
+  const rule = { ...f.rule, asset: 'wild_tree' };
+  const placed = generate(f.product, rule)[0]!;
+  assert.equal(placed.asset, 'silver_birch');
+  const paletteRadius = scatterPropRadius(rule.asset);
+  assert.ok(paletteRadius > scatterPropRadius(placed.asset));
+  const limit = 2 + paletteRadius + 0.75;
+  assertParity(f, withBuilding(f, limit - 0.01), rule, 'building clearance');
+  assertParity(f, withBuilding(f, limit + 0.01), rule, null);
+};
+
+const assertMandatoryParity = (f: Fixture): void => {
+  // No authored avoid flags: radius 1.5 * maxScale 2 + 0.75 m, measured from a rotated box.
+  for (const offset of [5.74, 5.75, 5.76]) {
+    assertParity(f, withBuilding(f, offset), f.rule, offset < 5.75 ? 'building clearance' : null);
+  }
+  // A block-stamped natural prop reserves its unscaled radius despite the authored scale range.
+  const stamped = { ...f.rule, asset: 'granite_boulder' };
+  for (const offset of [4.24, 4.25, 4.26]) {
+    assertParity(f, withBuilding(f, offset), stamped, offset < 4.25 ? 'building clearance' : null);
+  }
+  // Both portal and skylight openings require 2 + 3 + 2.2 m clearance.
+  for (const kind of ['portal', 'skylight'] as const) {
+    assertParity(f, withCaveOpening(f, 7.19, kind), f.rule, 'cave clearance');
+    assertParity(f, withCaveOpening(f, 7.21, kind), f.rule, null);
+  }
+  for (const flag of [1, 2, 4]) {
+    const cavePortalMask = new Uint8Array(f.product.heightfield.cavePortalMask);
+    cavePortalMask[f.idx] = flag;
+    assertParity(
+      f,
+      withHeightfield(f, { cavePortalMask }),
+      f.rule,
+      flag === 4 ? null : 'cave clearance',
+    );
+  }
+  // Stable land-use mask codes: wild, yard, plaza, road, footprint, water.
+  for (const code of [0, 1, 2, 3, 4, 5]) {
+    const cells = new Uint8Array(f.product.landUse.cells);
+    cells[f.idx] = code;
+    const product = { ...f.product, landUse: { ...f.product.landUse, cells } };
+    assertParity(f, product, f.rule, code >= 1 && code <= 4 ? 'land use' : null);
+  }
+};
+
+const fixtures = [fixture(3, 16), fixture(17, 32)];
+// Probes straddle a chunk boundary across two heightfield resolutions, including a grid-cell tie.
+assert.deepEqual(
+  fixtures.map((f) => [f.x, f.z, f.idx]),
+  [
+    [0.5, 0.5, 16 * 33 + 16],
+    [-24.5, 10.5, 43 * 65 + 8],
+  ],
+);
+for (const f of fixtures) {
+  assertAuthoredParity(f);
+  assertMandatoryParity(f);
+  assertPaletteClearance(f);
+}
+console.log('Scatter placement and audit avoidance parity tests passed.');

@@ -5,13 +5,13 @@ import {
   type WorldProduct,
 } from '../../compiler/world/contract';
 import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
-import { placementCorners, placementLocalOffset } from '../../compiler/world/footprint';
+import { placementCorners } from '../../compiler/world/footprint';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
+import { createScatterPolicy } from '../../compiler/world/scatter';
 import { sampleRoadTunnelFloorAt } from '../../compiler/world/tunnelRoute';
 import { auditVillageSettlements } from '../../compiler/world/village';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import { checkChunkDrawBudget } from './drawBudget';
-import type { WorldScatterSpec } from '../../project/world/contract';
 import {
   checkTerrainWatertightness,
   checkWorldChunkByteBudget,
@@ -158,56 +158,19 @@ const checkRoadSlopes = (product: WorldProduct) => {
   };
 };
 
-const isInVillageMask = (x: number, z: number, product: WorldProduct): boolean => {
-  for (const s of product.settlements) {
-    if (Math.hypot(x - s.at[0], z - s.at[1]) <= s.safeZone) return true;
-    for (const m of s.village?.exclusionMasks ?? []) {
-      const [lx, lz] = placementLocalOffset(
-        {
-          position: [m.center[0], 0, m.center[1]],
-          facingDeg: m.rotationDeg,
-          footprint: [m.halfSize[0] * 2, m.halfSize[1] * 2],
-        },
-        x,
-        z,
-      );
-      if (Math.abs(lx) <= m.halfSize[0] && Math.abs(lz) <= m.halfSize[1]) return true;
-    }
-  }
-  return false;
-};
-
-const isScatterViolation = (
-  x: number,
-  z: number,
-  rule: WorldScatterSpec,
-  product: WorldProduct,
-): boolean => {
-  if (rule.avoid.includes('settlements') && isInVillageMask(x, z, product)) {
-    return true;
-  }
-  if (!rule.avoid.includes('water')) return false;
-  const hf = product.heightfield;
-  const half = hf.size * 0.5;
-  const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((x + half) / hf.cellSize)));
-  const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((z + half) / hf.cellSize)));
-  const idx = gz * hf.gridSize + gx;
-  return (
-    hf.heights[idx]! <= hf.seaLevel ||
-    hf.riverMask[idx]! > 0.1 ||
-    hf.waterLevel[idx]! >= hf.heights[idx]!
-  );
-};
-
 const checkScatterAvoidance = (product: WorldProduct) => {
   let violations = 0;
   const bad = new Set<string>();
-  const ruleMap = new Map(product.source.scatters.map((r) => [r.name, r]));
+  const reasons = new Set<string>();
+  const policies = new Map(
+    product.source.scatters.map((rule) => [rule.name, createScatterPolicy(rule, product)]),
+  );
   for (const inst of product.scatters) {
-    const rule = ruleMap.get(inst.scatterName);
-    if (rule && isScatterViolation(inst.position[0], inst.position[2], rule, product)) {
+    const reason = policies.get(inst.scatterName)?.exclusionAt(inst.position[0], inst.position[2]);
+    if (reason) {
       violations += 1;
       bad.add(inst.scatterName);
+      reasons.add(`${inst.scatterName} (${reason})`);
     }
   }
   return {
@@ -217,8 +180,8 @@ const checkScatterAvoidance = (product: WorldProduct) => {
       passed: violations === 0,
       message:
         violations === 0
-          ? 'Zero scatter instances overlap avoided settlements, roads, or water.'
-          : `Detected ${violations} scatter overlap violation(s).`,
+          ? 'All scatter instances satisfy mandatory clearance and authored avoidance rules.'
+          : `Detected ${violations} scatter overlap violation(s): ${[...reasons].join(', ')}.`,
       targets: [...bad],
     },
   };
