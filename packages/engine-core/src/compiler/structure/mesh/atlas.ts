@@ -1,12 +1,7 @@
-import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
-import { publishReadonly, readonlyByteCache, readonlyCache } from '../../../readonlyBuffer';
+import { compareText } from '@ashfox/internal-contracts';
+import { readonlyByteCache, readonlyCache } from '../../../readonlyBuffer';
 import { deepFreeze } from '../../../immutable';
-import {
-  sealCanonicalTextureRaster,
-  type TextureAsset,
-  type TexturePbrMaterial,
-  type TextureRaster,
-} from '../../../model/texture';
+import type { TextureAsset } from '../../../model/texture';
 import type { StructureDensity } from '../../../project/structure/contract';
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../settings';
 import { packUniformGridAtlas } from '../../../textures/atlas/pack';
@@ -15,7 +10,6 @@ import {
   isSeedInvariantStructureTile,
 } from '../../../textures/procedural/structure';
 import { STRUCTURE_TILE_SPECS } from '../../../textures/procedural/structureSpecs';
-import { sha256ByteDigest } from '../../../provenance/digest';
 import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import type { BlockRenderLayer } from '../tiles/blocks';
 import type { StructureBakedBatch, StructureGrid } from '../contract';
@@ -26,6 +20,7 @@ import {
   finalizeMeshBatchBuffers,
   readableMeshBatch,
 } from './atlasDemote';
+import { createStructureTextureSheet } from './atlasSheet';
 
 type AtlasBatchLayer = StructureBakedBatch['layer'];
 interface AtlasBatchDraft {
@@ -61,15 +56,6 @@ export const structureTileTextureId = (layer: AtlasBatchLayer, tileId: string): 
 const structureAtlasTextureId = (layer: BlockRenderLayer, prefix = 'struct_atlas'): string =>
   `${prefix}_${layer}`;
 
-const renderModeForLayer = (layer: AtlasBatchLayer): TextureAsset['renderMode'] => {
-  if (layer === 'emissive') return 'emissive';
-  if (layer === 'translucent') return 'layered';
-  return 'default';
-};
-
-const renderSidesForLayer = (layer: AtlasBatchLayer): TextureAsset['renderSides'] =>
-  layer === 'cutout' || layer === 'translucent' ? 'double' : 'auto';
-
 const TILE_TEX_CACHE = new Map<string, TextureAsset>();
 const PACKED_ATLAS_CACHE_BYTES = 64 * 1024 * 1024;
 
@@ -86,115 +72,6 @@ const packedCacheBoundary = readonlyByteCache<{
 
 const cachedSurface = (tileId: string, seed: number) =>
   cachedProceduralStructureTile(tileId, STRUCTURE_TILE_PX, seed);
-
-const packUnit = (v: number): number => Math.round((v * 0.5 + 0.5) * 255);
-
-interface SheetBuffers {
-  readonly pomDepthM: number;
-  readonly width: number;
-  readonly height: number;
-  readonly baseRgba: Uint8Array;
-  readonly mrRgba: Uint8Array;
-  readonly normRgba: Uint8Array;
-}
-
-const createSheetBuffers = (
-  width: number,
-  height: number,
-  alpha: 0 | 255,
-  pomDepthM: number,
-): SheetBuffers => {
-  const len = width * height * 4;
-  const baseRgba = new Uint8Array(len);
-  const mrRgba = new Uint8Array(len);
-  const normRgba = new Uint8Array(len);
-  for (let i = 0; i < len; i += 4) {
-    baseRgba[i + 3] = alpha;
-    mrRgba[i] = 255;
-    mrRgba[i + 1] = 220;
-    mrRgba[i + 3] = 128;
-    normRgba[i] = 128;
-    normRgba[i + 1] = 128;
-    normRgba[i + 2] = 255;
-    normRgba[i + 3] = 255;
-  }
-  return { pomDepthM, width, height, baseRgba, mrRgba, normRgba };
-};
-
-const blitSurface = (
-  dst: SheetBuffers,
-  src: ReturnType<typeof cachedProceduralStructureTile>,
-  px0: number,
-  py0: number,
-  pad: number,
-): void => {
-  const n = src.size;
-  for (let dy = -pad; dy < n + pad; dy += 1) {
-    const sy = dy < 0 ? dy + n : dy >= n ? dy - n : dy;
-    const dstRow = (py0 + dy) * dst.width;
-    const srcRow = sy * n;
-    for (let dx = -pad; dx < n + pad; dx += 1) {
-      const sx = dx < 0 ? dx + n : dx >= n ? dx - n : dx;
-      const si = srcRow + sx;
-      const di = (dstRow + px0 + dx) * 4;
-      dst.baseRgba[di] = src.rgba[si * 4]!;
-      dst.baseRgba[di + 1] = src.rgba[si * 4 + 1]!;
-      dst.baseRgba[di + 2] = src.rgba[si * 4 + 2]!;
-      dst.baseRgba[di + 3] = src.rgba[si * 4 + 3]!;
-      dst.mrRgba[di] = clampByte(src.ao[si]! * 255);
-      dst.mrRgba[di + 1] = clampByte(src.roughness[si]! * 255);
-      dst.mrRgba[di + 2] = clampByte(src.metallic[si]! * 255);
-      dst.mrRgba[di + 3] = clampByte(clamp01(src.height[si]! / dst.pomDepthM) * 255);
-      dst.normRgba[di] = packUnit(src.normals[si * 3]!);
-      dst.normRgba[di + 1] = packUnit(src.normals[si * 3 + 1]!);
-      dst.normRgba[di + 2] = packUnit(src.normals[si * 3 + 2]!);
-      dst.normRgba[di + 3] = 255;
-    }
-  }
-};
-
-const encodeSheetAsset = (
-  id: string,
-  layer: AtlasBatchLayer,
-  sheet: SheetBuffers,
-  packedAtlas: boolean,
-): TextureAsset => {
-  const { width, height } = sheet;
-  const pbr: TexturePbrMaterial = deepFreeze({
-    pomDepthM: sheet.pomDepthM,
-    roughness: 1,
-    metallic: 1,
-    baseColor: { width, height, rgba: publishReadonly(sheet.baseRgba) },
-    metallicRoughness: { width, height, rgba: publishReadonly(sheet.mrRgba) },
-    normal: { width, height, rgba: publishReadonly(sheet.normRgba) },
-  });
-  const raster: TextureRaster = sealCanonicalTextureRaster({
-    background: '#000000',
-    backgroundAlpha: (layer === 'cutout' ? 0 : 255) as 0 | 255,
-    canvasDetails: [],
-  });
-  return {
-    id,
-    name: id,
-    width,
-    height,
-    source: {
-      bucket: 'structure',
-      key: `${id}.png`,
-      contentType: 'image/png',
-      contentHash: sha256ByteDigest(sheet.baseRgba),
-      byteLength: sheet.baseRgba.byteLength,
-    },
-    visible: true,
-    sampling: 'nearest',
-    colorSpace: 'srgb',
-    renderMode: renderModeForLayer(layer),
-    renderSides: renderSidesForLayer(layer),
-    ...(packedAtlas ? { packedAtlas: true as const } : {}),
-    pbr,
-    raster,
-  };
-};
 
 const cloneTex = (asset: TextureAsset): TextureAsset => ({ ...asset, source: { ...asset.source } });
 
@@ -220,7 +97,7 @@ const buildPackedLayerAtlas = (
   );
   const { width, height } = layout;
   const textureId = structureAtlasTextureId(layer, atlasPrefix);
-  const sheet = createSheetBuffers(
+  const sheet = createStructureTextureSheet(
     width,
     height,
     layer === 'cutout' ? 0 : 255,
@@ -239,9 +116,9 @@ const buildPackedLayerAtlas = (
     };
     rects.set(rectKey, subRect);
     layerRects.push([rectKey, subRect]);
-    blitSurface(sheet, cachedSurface(tileId, seed), px0, py0, 1);
+    sheet.blit(cachedSurface(tileId, seed), px0, py0, 1);
   }
-  const asset = encodeSheetAsset(textureId, layer, sheet, true);
+  const asset = sheet.encode(textureId, layer, true);
   packedCacheBoundary.set(cacheKey, { asset, rects: layerRects });
   return cloneTex(asset);
 };
@@ -277,14 +154,14 @@ const buildSingleTileTexture = (
   const tilePx = STRUCTURE_TILE_PX;
   const textureId = structureTileTextureId(layer, tileId);
   const surface = cachedSurface(tileId, effSeed);
-  const sheet = createSheetBuffers(
+  const sheet = createStructureTextureSheet(
     tilePx,
     tilePx,
     layer === 'cutout' ? 0 : 255,
     surface.reliefDepthM,
   );
-  blitSurface(sheet, surface, 0, 0, 0);
-  const asset = encodeSheetAsset(textureId, layer, sheet, false);
+  sheet.blit(surface, 0, 0, 0);
+  const asset = sheet.encode(textureId, layer, false);
   if (TILE_TEX_CACHE.size < 256) tileCacheBoundary.set(cacheKey, asset);
   return cloneTex(asset);
 };
