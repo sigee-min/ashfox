@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { repositoryUrl } = require('./repository');
 const { readJson } = require('../shared');
 const { isStrictSemVer } = require('./validate');
 
@@ -37,7 +38,7 @@ const packageCli = (root, out) => {
           engines,
           bin: { ashfox: 'dist/ashfox.cjs' },
           files: ['dist/ashfox.cjs', 'README.md', 'LICENSE'],
-          repository: { type: 'git', url: 'https://github.com/sigee-min/ashfox.git' },
+          repository: { type: 'git', url: `${repositoryUrl}.git` },
         },
         null,
         2,
