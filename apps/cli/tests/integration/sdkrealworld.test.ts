@@ -98,13 +98,7 @@ const checkVfxDataContract = (packDir: string, sdkDir: string, manifest: any) =>
 
 withRealPack(
   {
-    sources: [
-      ['models', 'coin_pouch'],
-      ['vfx', 'gold_burst'],
-      ['vfx', 'hearth_embers'],
-    ],
-    deps: [],
-    modules: [],
+    sources: ['models/coin_pouch', 'vfx/gold_burst', 'vfx/hearth_embers'],
     assets: [
       {
         kind: 'model',
