@@ -29,7 +29,7 @@ import {
   type ZoneFootprint,
 } from './zoneRect';
 
-export interface RegionGrid {
+interface RegionGrid {
   readonly bounds: InteriorBounds;
   readonly regions: Int32Array;
 }
