@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assertForegroundDifference, capture, withWeatherWorld } from './support/worldweather';
+import { assertForegroundDifference, captureViews, withWeatherWorld } from './support/worldweather';
 
 const assertTransparentWeather = (clear: Uint8Array, snow: Uint8Array): void => {
   let transparentPixels = 0;
@@ -13,10 +13,7 @@ const assertTransparentWeather = (clear: Uint8Array, snow: Uint8Array): void => 
 
 const runTests = (): Promise<void> =>
   withWeatherWorld(async (worldPath) => {
-    const [clear, snow] = await Promise.all([
-      capture(worldPath, 'clear_transparent'),
-      capture(worldPath, 'snow_transparent'),
-    ]);
+    const [clear, snow] = await captureViews(worldPath, ['clear_transparent', 'snow_transparent']);
     assertTransparentWeather(clear, snow);
   });
 

@@ -72,7 +72,7 @@ const verifyFixture = async (fixture: Fixture): Promise<void> => {
   const emit = mock.fn(exporter.emitVfxGlb);
   const emitter = mock.getter(exporter, 'emitVfxGlb', () => emit);
   try {
-    const prepared = await prepareObservation(snapshot, { previewView: fixture.view });
+    const prepared = await prepareObservation(snapshot, { previewViews: [fixture.view] });
     const product = prepared.product;
     assert.ok(product?.kind === 'vfx');
     assert.equal(emit.mock.callCount(), 1);

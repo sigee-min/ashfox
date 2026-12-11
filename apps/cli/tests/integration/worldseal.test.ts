@@ -209,24 +209,25 @@ const verifyAbsentCanopy = async (bundle: WorldGltfBundle): Promise<void> => {
 };
 
 const assertPreparedFromSealed = async (disk: Snapshot, inline: Snapshot): Promise<void> => {
-  const options = { previewView: 'top_wide' };
-  const sync = prepare(disk, options);
-  const async = await prepareObservation(inline, options);
-  const asyncDisk = await prepareObservation(disk, options);
-  assert.equal(sync.kind, 'world');
-  assert.equal(async.kind, 'world');
-  assert.equal(sync.revision, disk.hash);
-  assert.equal(async.revision, inline.hash);
-  assert.equal(sync.files, disk.files);
-  assert.equal(async.files, inline.files);
-  assert.equal(asyncDisk.files, disk.files);
-  assert.equal(asyncDisk.revision, disk.hash);
-  assert.equal(sync.worldView?.world.heightfield.chunksPerAxis, 2);
-  assert.deepEqual(sync.worldView?.world.settlements, async.worldView?.world.settlements);
+  const options = { previewViews: ['top_wide'] } as const;
+  const diskPrepared = await prepareObservation(disk, options);
+  const inlinePrepared = await prepareObservation(inline, options);
+  assert.equal(diskPrepared.kind, 'world');
+  assert.equal(inlinePrepared.kind, 'world');
+  assert.equal(diskPrepared.revision, disk.hash);
+  assert.equal(inlinePrepared.revision, inline.hash);
+  assert.equal(diskPrepared.files, disk.files);
+  assert.equal(inlinePrepared.files, inline.files);
+  assert.equal(diskPrepared.worldView?.world.heightfield.chunksPerAxis, 2);
+  assert.deepEqual(
+    diskPrepared.worldView?.world.settlements,
+    inlinePrepared.worldView?.world.settlements,
+  );
   const full = prepare(disk);
   assert.equal(full.files, disk.files);
   assert.equal(full.product?.kind, 'world');
   const { world, bundle, sourcePath } = full.product;
+  assert.deepEqual(world.settlements, diskPrepared.worldView?.world.settlements);
   const server = await startWorldAssetServer(world, bundle, {
     sourcePath,
     files: full.files,

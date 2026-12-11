@@ -1,5 +1,6 @@
 import { CdpFrameBuffer } from './cdpFrames';
 import { chromeShutdown } from './shutdown';
+import { traceRender } from './trace';
 import { findChromeExecutable } from '../../../../scripts/shared/chrome';
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -44,11 +45,13 @@ export class ChromeRenderer {
         'Chrome/Chromium is required for rendering. Set ASHFOX_CHROME_PATH to its executable.',
         3,
       );
+    traceRender('browser start');
     this.profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-render-'));
     const child = this.spawnProcess(executable, this.profile);
     this.attachPipes(child);
     try {
       await this.initializeObserver();
+      traceRender('browser ready');
     } catch (error) {
       await this.close();
       throw error;
@@ -194,7 +197,10 @@ export class ChromeRenderer {
     this.child = undefined;
     this.session = undefined;
     this.fail(new BuildFailure('capture.cancelled', 'Renderer stopped', 130));
-    await this.shutdown?.();
+    if (this.shutdown) {
+      await this.shutdown();
+      traceRender('browser closed');
+    }
     this.shutdown = undefined;
     this.pipe = undefined;
     if (this.profile) {

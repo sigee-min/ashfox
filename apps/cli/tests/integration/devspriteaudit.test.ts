@@ -106,7 +106,7 @@ const verifyFixture = async (fixture: (typeof FIXTURES)[number]): Promise<void> 
   assert.equal(dev.value.png, Buffer.from(sprite.png).toString('base64'));
 
   const preview = await tracePreparation(rgbaBytes, () =>
-    prepare(snapshot, { previewView: 'default' }),
+    prepare(snapshot, { previewViews: ['default'] }),
   );
   assert.equal(preview.encodes, 0);
   assert.equal(preview.audits, 0);
@@ -127,7 +127,9 @@ const verifyStagePreview = async (
   assert.ok(product?.kind === 'sprite');
   const sprite = product.sprite;
   const rgbaBytes = sprite.receipt.width * sprite.receipt.height * 4;
-  const prepared = await tracePreparation(rgbaBytes, () => prepare(input, { previewView: name }));
+  const prepared = await tracePreparation(rgbaBytes, () =>
+    prepare(input, { previewViews: [name] }),
+  );
   const cloned = structuredClone(prepared.value);
   assert.ok(cloned.sprite?.kind === 'stage');
   assert.equal(cloned.sprite.stage, stage);
@@ -208,14 +210,14 @@ const verifyPreviewIntents = async (fixture: PreviewFixture): Promise<void> => {
 const verifyInspectSheet = async (fixture: PreviewFixture): Promise<void> => {
   const { input, snapshot, sprite, rgbaBytes, expectedAudit, compiled } = fixture;
   const sheet = await tracePreparation(rgbaBytes, () =>
-    prepare(snapshot, { previewView: 'inspect_sheet' }),
+    prepare(snapshot, { previewViews: ['inspect_sheet'] }),
   );
   assert.equal(sheet.encodes, 0);
   assert.equal(sheet.audits, 1);
   assert.equal(sheet.allocations, compiled.allocations + 1);
   const signal = new AbortController().signal;
   const worker = path.join(root, 'apps/cli/dist/ashfox.cjs');
-  const cloned = await prepareWorker(worker, input, signal, { previewView: 'inspect_sheet' });
+  const cloned = await prepareWorker(worker, input, signal, { previewViews: ['inspect_sheet'] });
   assert.ok(cloned.sprite?.kind === 'inspect-sheet');
   assert.deepEqual(Object.keys(cloned.sprite).sort(), [
     'audit',
@@ -251,7 +253,7 @@ const verifyRenderFailures = async (fixture: PreviewFixture): Promise<void> => {
   // Unknown views must not eagerly encode a fallback stage, and mismatched payloads
   // must fail closed instead of silently rendering another stage or sheet.
   const missing = await tracePreparation(rgbaBytes, () =>
-    prepare(snapshot, { previewView: 'missing' }),
+    prepare(snapshot, { previewViews: ['missing'] }),
   );
   assert.equal(missing.value.sprite, undefined);
   assert.equal(missing.encodes, 0);
@@ -265,7 +267,7 @@ const verifyRenderFailures = async (fixture: PreviewFixture): Promise<void> => {
   assert.ok(checked.sprite?.kind === 'evidence');
   assert.deepEqual(Object.keys(checked.sprite).sort(), ['audit', 'evidence', 'kind', 'receipt']);
   assert.deepEqual(checked.sprite.audit, expectedAudit);
-  const shade = prepare(snapshot, { previewView: 'shade_only' });
+  const shade = prepare(snapshot, { previewViews: ['shade_only'] });
   await assert.rejects(() => renderMedia(shade, 'default', renderer, signal), {
     code: 'observe.stage',
   });

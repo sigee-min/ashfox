@@ -8,7 +8,7 @@ import { prepare, readObservationFileSnapshot } from '../../src/observe/prepare'
 
 const verifyMediaBudget = async (): Promise<void> => {
   const source = path.resolve(__dirname, '../../../../showcase/assets/sprites/arcane_ingot.ashfox');
-  const asset = prepare(readObservationFileSnapshot(source), { previewView: 'default' });
+  const asset = prepare(readObservationFileSnapshot(source), { previewViews: ['default'] });
   const renderer = new ChromeRenderer();
   mock.method(renderer, 'start', async () => {});
   let reply: unknown;

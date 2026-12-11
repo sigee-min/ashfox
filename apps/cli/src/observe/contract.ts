@@ -22,9 +22,13 @@ export interface SourceInput {
   readonly equipment?: Readonly<Record<string, string>>;
 }
 export type PrepareOptions = { readonly settings?: AshfoxSettingsOverride } & (
-  | { readonly spriteAudit: true; readonly previewView?: never; readonly devView?: never }
-  | { readonly previewView: string; readonly spriteAudit?: never; readonly devView?: never }
-  | { readonly devView: true; readonly spriteAudit?: never; readonly previewView?: never }
+  | { readonly spriteAudit: true; readonly previewViews?: never; readonly devView?: never }
+  | {
+      readonly previewViews: readonly [string, ...string[]];
+      readonly spriteAudit?: never;
+      readonly devView?: never;
+    }
+  | { readonly devView: true; readonly spriteAudit?: never; readonly previewViews?: never }
 );
 
 export type ObservationAction =
@@ -65,7 +69,7 @@ type SpritePrepared =
     };
 export interface WorldViewPrepared {
   readonly world: WorldProduct;
-  readonly bundle?: WorldGltfBundle;
+  readonly bundles: ReadonlyMap<string, WorldGltfBundle>;
   readonly sourcePath: string;
   /** Workspace the world's imported structures and resident models resolve their imports in. */
   readonly workspace: DirectoryWorkspace;

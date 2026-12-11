@@ -12,7 +12,6 @@ import {
   type Snapshot,
 } from '@ashfox/asset-build';
 import {
-  buildWorldViewGltfBundle,
   openAssetProject,
   selectVisibleWorldChunks,
   SourceFailureError,
@@ -23,6 +22,7 @@ import {
   joinPackagePath,
   mergeSettingsOverrides,
   type SpriteProduct,
+  type WorldGltfBundle,
 } from '@ashfox/engine-core';
 import type { Prepared, PrepareOptions, SourceInput, WorldViewPrepared } from './contract';
 import { traceRender } from './trace';
@@ -145,9 +145,9 @@ const prepareSpritePreview = (
   sprite: SpriteProduct,
   declarations: Prepared['declarations'],
   snapshot: Snapshot,
-  options: Extract<PrepareOptions, { readonly previewView: string }>,
+  options: Extract<PrepareOptions, { readonly previewViews: readonly string[] }>,
 ): Prepared['sprite'] => {
-  const viewName = options.previewView;
+  const viewName = options.previewViews[0];
   const spec = declarations.previews.find((p) => p.name === viewName);
   // Preserve the render adapter's unknown-view diagnostic without preparing any media.
   if (!spec && viewName !== 'default') return undefined;
@@ -217,14 +217,14 @@ const isSingleWorldSnapshot = (snapshot: Snapshot): boolean => {
   return Boolean(entryFile && inspectNativeSource(entryFile.source, entryPath).kind === 'world');
 };
 
-const prepareWorldView = (snapshot: Snapshot, previewView: string): Prepared => {
+const prepareWorldView = async (
+  snapshot: Snapshot,
+  previewViews: readonly string[],
+  signal?: AbortSignal,
+): Promise<Prepared> => {
   const prepared = prepareWorldSnapshot(snapshot);
-  const spec = prepared.declarations.previews.find((p) => p.name === previewView);
-  const view = spec || previewView === 'default' ? buildPreviewView(spec) : null;
-  const bundle =
-    view && view.camera !== 'top'
-      ? buildWorldViewGltfBundle(prepared.world, resolveWorldViewCamera(prepared.world, view))
-      : undefined;
+  traceRender('world compiled');
+  const bundles = await prepareWorldBundles(prepared, previewViews, signal);
   return {
     kind: 'world',
     revision: snapshot.hash,
@@ -232,7 +232,7 @@ const prepareWorldView = (snapshot: Snapshot, previewView: string): Prepared => 
     products: [{ kind: 'world', entry: prepared.entry }],
     worldView: {
       world: prepared.world,
-      bundle,
+      bundles,
       sourcePath: prepared.sourcePath,
       workspace: snapshot.config,
     },
@@ -240,38 +240,30 @@ const prepareWorldView = (snapshot: Snapshot, previewView: string): Prepared => 
   };
 };
 
-const prepareWorldViewAsync = async (
-  snapshot: Snapshot,
-  previewView: string,
+const prepareWorldBundles = async (
+  { world, declarations }: ReturnType<typeof prepareWorldSnapshot>,
+  previewViews: readonly string[],
   signal?: AbortSignal,
-): Promise<Prepared> => {
-  const prepared = prepareWorldSnapshot(snapshot);
-  traceRender('world compiled');
-  const spec = prepared.declarations.previews.find((p) => p.name === previewView);
-  const view = spec || previewView === 'default' ? buildPreviewView(spec) : null;
-  let bundle: WorldViewPrepared['bundle'];
-  if (view && view.camera !== 'top') {
-    const coords = selectVisibleWorldChunks(
-      prepared.world.heightfield,
-      resolveWorldViewCamera(prepared.world, view),
-    );
-    bundle = await compileWorldBundleParallel(prepared.world, { signal, coordinates: coords });
-    const total = prepared.world.heightfield.chunksPerAxis ** 2;
-    traceRender(`world chunks ${coords.length}/${total}`);
+): Promise<WorldViewPrepared['bundles']> => {
+  const byChunks = new Map<string, WorldGltfBundle>();
+  const byView = new Map<string, WorldGltfBundle>();
+  const specs = new Map(declarations.previews.map((spec) => [spec.name, spec]));
+  for (const name of previewViews) {
+    const spec = specs.get(name);
+    if (!spec && name !== 'default') continue;
+    const view = buildPreviewView(spec);
+    if (view.camera === 'top') continue;
+    const coords = selectVisibleWorldChunks(world.heightfield, resolveWorldViewCamera(world, view));
+    const key = JSON.stringify([...coords].sort(([ax, az], [bx, bz]) => az - bz || ax - bx));
+    let bundle = byChunks.get(key);
+    if (!bundle) {
+      bundle = await compileWorldBundleParallel(world, { signal, coordinates: coords });
+      byChunks.set(key, bundle);
+      traceRender(`world chunks ${coords.length}/${world.heightfield.chunksPerAxis ** 2}`);
+    }
+    byView.set(name, bundle);
   }
-  return {
-    kind: 'world',
-    revision: snapshot.hash,
-    declarations: prepared.declarations,
-    products: [{ kind: 'world', entry: prepared.entry }],
-    worldView: {
-      world: prepared.world,
-      bundle,
-      sourcePath: prepared.sourcePath,
-      workspace: snapshot.config,
-    },
-    files: snapshot.files,
-  };
+  return byView;
 };
 
 /** Async observation preparation that builds view-scoped world chunks in parallel across cores. */
@@ -280,31 +272,16 @@ export const prepareObservation = async (
   options?: PrepareOptions,
   signal?: AbortSignal,
 ): Promise<Prepared> => {
-  if (options?.previewView !== undefined && isSingleWorldSnapshot(snapshot)) {
-    return prepareWorldViewAsync(snapshot, options.previewView, signal);
+  if (options?.previewViews !== undefined && isSingleWorldSnapshot(snapshot)) {
+    return prepareWorldView(snapshot, options.previewViews, signal);
   }
   return prepare(snapshot, options);
 };
 
 /** Compiles a single-entry observation snapshot; callers narrow the snapshot, never select here. */
-type CheckedProduct = ReturnType<typeof checkSnapshot>['products'][number];
-
-/** World products carry their world view and its workspace. */
-const productWorldView = (product: CheckedProduct, snapshot: Snapshot) =>
-  product.kind === 'world'
-    ? {
-        worldView: {
-          world: product.world,
-          bundle: product.bundle,
-          sourcePath: product.sourcePath,
-          workspace: snapshot.config,
-        },
-      }
-    : {};
-
 export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared => {
-  if (options?.previewView !== undefined && isSingleWorldSnapshot(snapshot)) {
-    return prepareWorldView(snapshot, options.previewView);
+  if (options?.previewViews && options.previewViews.length > 1) {
+    throw new BuildFailure('observe.arguments', 'Multiple --view values require a world source', 2);
   }
   const compiled = checkSnapshot(snapshot, options?.settings),
     product = compiled.products[0],
@@ -332,7 +309,6 @@ export const prepare = (snapshot: Snapshot, options?: PrepareOptions): Prepared 
       products,
       product,
       files: snapshot.files,
-      ...productWorldView(product, snapshot),
     };
   const opened = openAssetProject({
     workspace: product.workspace,

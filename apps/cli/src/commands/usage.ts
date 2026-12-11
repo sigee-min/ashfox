@@ -151,11 +151,18 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
   },
   render: {
     synopsis:
-      'render <input> [--view <name>] [--output <file>] [--stdin] [--input-json] [--name <name>]',
+      'render <input> [--view <name> ...] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]',
     summary: 'Render declared PNG/GIF preview views',
     options: [
-      { flag: '--view <name>', description: 'Declared preview block to render (default: default)' },
-      { flag: '--output <file>', description: 'Write media to a new file instead of stdout' },
+      {
+        flag: '--view <name>',
+        description: 'Declared preview block (default: default; repeatable for worlds only)',
+      },
+      {
+        flag: '--output <file-or-dir>',
+        description:
+          'One view: new file instead of stdout; several views: required directory of <view>.png files',
+      },
       ...SINGLE_ASSET,
     ],
   },

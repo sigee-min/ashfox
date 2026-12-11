@@ -356,9 +356,7 @@ const captureChromeMedia = async (
   signal.addEventListener('abort', abort, { once: true });
   try {
     if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-    traceRender('browser start');
     await renderer.start();
-    traceRender('browser ready');
     await renderer.evaluate(
       'AshfoxObserver.load(JSON.parse(' + JSON.stringify(encodeTransportJson(loadPayload)) + '))',
     );
@@ -374,12 +372,14 @@ const captureChromeMedia = async (
 };
 
 const renderWorldWebglMedia = async (
-  { world, bundle, sourcePath, workspace }: WorldViewPrepared,
+  { world, bundles, sourcePath, workspace }: WorldViewPrepared,
+  viewName: string,
   sourceFiles: Prepared['files'],
   v: ViewOptions,
   renderer: ChromeRenderer,
   signal: AbortSignal,
 ): Promise<Media> => {
+  const bundle = bundles.get(viewName);
   if (!bundle) {
     throw new BuildFailure('observe.world', 'World view bundle was not prepared', 3);
   }
@@ -418,6 +418,7 @@ const renderWorldWebglMedia = async (
 
 const renderWorldObserveMedia = (
   product: WorldViewPrepared,
+  viewName: string,
   sourceFiles: Prepared['files'],
   v: ViewOptions,
   renderer: ChromeRenderer,
@@ -425,7 +426,7 @@ const renderWorldObserveMedia = (
 ): Promise<Media> | Media =>
   v.camera === 'top'
     ? { mime: 'image/png', bytes: renderWorldTopMedia(product.world, v) }
-    : renderWorldWebglMedia(product, sourceFiles, v, renderer, signal);
+    : renderWorldWebglMedia(product, viewName, sourceFiles, v, renderer, signal);
 
 export const renderMedia = async (
   asset: Prepared,
@@ -472,6 +473,6 @@ export const renderMedia = async (
     };
   }
   if (asset.worldView)
-    return renderWorldObserveMedia(asset.worldView, asset.files, v, renderer, signal);
+    return renderWorldObserveMedia(asset.worldView, viewName, asset.files, v, renderer, signal);
   return captureChromeMedia(renderer, mediaPayload(asset, v), v, gif, signal);
 };
