@@ -9,7 +9,7 @@ import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import type { AssetExactNumber } from './value/contract';
 import { lowerBones } from './canonicalBones';
 import { bakeInstantiatedMotion, shouldUseMotionBake } from './canonicalBake';
-import { lowerChannel, lowerStaticChannels, type MotionTiming } from './canonicalChannels';
+import { lowerStaticChannels, type MotionTiming } from './canonicalChannels';
 import { retargetHumanoidClip } from '../../../animation/retarget';
 import { compareDiagnostics } from './diagnostics';
 import {
@@ -204,16 +204,6 @@ const lowerMotion = (
         semanticToId,
         seenIds,
         diagnostics,
-        (c) =>
-          lowerChannel(
-            c,
-            motion.symbol.key,
-            timing,
-            location.path,
-            semanticToId,
-            seenIds,
-            diagnostics,
-          ),
       )
     : buildStaticMotionClip(
         motion,

@@ -13,6 +13,90 @@ import type {
   AnimationExportTarget,
 } from './types';
 
+/** Maximum pre-step ramp duration (seconds) when lowering mixed STEP/LINEAR channels to glTF LINEAR. */
+const GLTF_MIXED_STEP_MAX_RAMP_SECONDS = 0.0001;
+const GLTF_MIXED_STEP_RAMP_TOL = 1e-7;
+
+const F32_BITS = new Float32Array(1);
+const U32_BITS = new Uint32Array(F32_BITS.buffer);
+
+/** Smallest Float32 strictly greater than the non-negative Float32 `value`. */
+const nextFloat32Up = (value: number): number => {
+  F32_BITS[0] = value;
+  U32_BITS[0] = U32_BITS[0]! + 1;
+  return F32_BITS[0]!;
+};
+
+/**
+ * Computes the serialized (Float32) pre-step timestamp strictly inside the serialized
+ * `(fround(startTime), fround(endTime))` interval such that the serialized ramp
+ * `fround(endTime) - preTime` stays within `GLTF_MIXED_STEP_MAX_RAMP_SECONDS`, or `null`
+ * when Float32 precision cannot represent that bounded hold transition.
+ */
+export const gltfMixedStepPreTime = (startTime: number, endTime: number): number | null => {
+  if (!(endTime > startTime) || startTime < 0) return null;
+  const fStart = Math.fround(startTime);
+  const fEnd = Math.fround(endTime);
+  if (!(fEnd > fStart)) return null;
+  const maxRamp = GLTF_MIXED_STEP_MAX_RAMP_SECONDS + GLTF_MIXED_STEP_RAMP_TOL;
+  let candidate = Math.fround(Math.max(fStart, fEnd - GLTF_MIXED_STEP_MAX_RAMP_SECONDS));
+  if (fEnd - candidate > maxRamp || candidate <= fStart) candidate = nextFloat32Up(candidate);
+  return candidate > fStart && candidate < fEnd && fEnd - candidate <= maxRamp ? candidate : null;
+};
+
+/** One lowered STEP hold: the old value holds until `preTime`, then ramps to `jumpTime`. */
+interface GltfMixedStepTransition {
+  readonly stepKeyIndex: number;
+  readonly preTime: number;
+  readonly jumpTime: number;
+}
+
+/**
+ * The single owner of mixed STEP/LINEAR lowering: each `step` key followed by another key
+ * yields its Float32 pre-step time and the jump key time. Throws when the bound cannot hold.
+ */
+export const gltfMixedStepTransitions = (
+  channel: TransformChannel,
+): readonly GltfMixedStepTransition[] => {
+  const transitions: GltfMixedStepTransition[] = [];
+  const keys = channel.keys;
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    if (keys[i]!.interpolation !== 'step') continue;
+    const jumpTime = keys[i + 1]!.timeSeconds;
+    const preTime = gltfMixedStepPreTime(keys[i]!.timeSeconds, jumpTime);
+    if (preTime === null) {
+      throw new Error(
+        `Mixed STEP/LINEAR glTF transition [${keys[i]!.timeSeconds}, ${jumpTime}] exceeds the Float32 transition bound.`,
+      );
+    }
+    transitions.push({ stepKeyIndex: i, preTime, jumpTime });
+  }
+  return transitions;
+};
+
+/** True when a channel mixes only `step` and `linear` outgoing keyframe interpolations. */
+export const isMixedStepLinearChannel = (channel: TransformChannel): boolean => {
+  let hasStep = false;
+  let hasLinear = false;
+  for (const key of channel.keys) {
+    if (key.interpolation === 'step') hasStep = true;
+    else if (key.interpolation === 'linear') hasLinear = true;
+    else return false;
+  }
+  return hasStep && hasLinear;
+};
+
+const canApproximateMixedStepLinear = (channel: TransformChannel): boolean => {
+  const keys = channel.keys;
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    if (keys[i]!.interpolation !== 'step') continue;
+    if (gltfMixedStepPreTime(keys[i]!.timeSeconds, keys[i + 1]!.timeSeconds) === null) {
+      return false;
+    }
+  }
+  return true;
+};
+
 const channelIssues = (
   clip: AnimationClip,
   targetId: AnimationExportTarget,
@@ -47,16 +131,21 @@ const channelIssues = (
   }
   const firstInterpolation = channel.keys[0].interpolation;
   if (channel.keys.some((keyframe) => keyframe.interpolation !== firstInterpolation)) {
-    issues.push(
-      exportIssue(
-        targetId,
-        clip,
-        'mixed_interpolation',
-        `${channelPath}.keys`,
-        'A glTF sampler requires one interpolation mode per channel.',
-        ids,
-      ),
-    );
+    const mixedStepLinear = isMixedStepLinearChannel(channel);
+    if (!mixedStepLinear || !canApproximateMixedStepLinear(channel)) {
+      issues.push(
+        exportIssue(
+          targetId,
+          clip,
+          'mixed_interpolation',
+          `${channelPath}.keys`,
+          mixedStepLinear
+            ? 'A mixed STEP/LINEAR channel cannot be approximated in glTF within the 0.1ms Float32 transition bound.'
+            : 'A glTF sampler requires one interpolation mode per channel.',
+          ids,
+        ),
+      );
+    }
   }
   return issues;
 };
@@ -204,6 +293,30 @@ const emptyChannelOmissions = (
       ),
     );
 
+const mixedInterpolationAdaptations = (
+  clip: AnimationClip,
+  targetId: AnimationExportTarget,
+  clipPath: string,
+): readonly AnimationExportAdaptation[] =>
+  sortedById(Object.values(clip.channels))
+    .filter(
+      (channel) =>
+        channel.keys.length > 0 &&
+        isMixedStepLinearChannel(channel) &&
+        canApproximateMixedStepLinear(channel),
+    )
+    .map((channel) =>
+      exportAdaptation(
+        targetId,
+        clip,
+        'converted',
+        'mixed_interpolation',
+        `${clipPath}.channels.${channel.id}.keys`,
+        'Core glTF samplers allow one interpolation mode per channel; mixed STEP/LINEAR segments are lowered to LINEAR with <=0.1ms pre-step hold keys.',
+        { channelId: channel.id },
+      ),
+    );
+
 export const analyzeGltfClipAdaptations = (
   clip: AnimationClip,
   targetId: AnimationExportTarget,
@@ -224,5 +337,6 @@ export const analyzeGltfClipAdaptations = (
     ...clipOmissions,
     ...triggerOmissions(clip, targetId, clipPath),
     ...emptyChannelOmissions(clip, targetId, clipPath),
+    ...mixedInterpolationAdaptations(clip, targetId, clipPath),
   ];
 };

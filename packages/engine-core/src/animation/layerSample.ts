@@ -11,6 +11,7 @@ import type {
 } from './contract';
 import type { Vec3 } from '../model/identity';
 import { evaluateCurve, sampleVec3Keys } from './curves';
+import { keySample, trackClock, type TrackSample } from './timing';
 import {
   IDENTITY_QUAT,
   mirrorQuatAcrossX,
@@ -85,7 +86,11 @@ export const preparePoseRotations = (
     for (const [jointId, pose] of Object.entries(posesById.get(pk.poseId)?.joints ?? {})) {
       if (!pose.rotationDeg) continue;
       const keys = grouped.get(jointId) ?? [];
-      keys.push({ time: pk.time, quat: quatFromEulerXyzDeg(pose.rotationDeg), curve: pk.curve });
+      keys.push({
+        time: pk.time,
+        quat: quatFromEulerXyzDeg(pose.rotationDeg),
+        curve: pk.curve,
+      });
       grouped.set(jointId, keys);
     }
   }
@@ -98,7 +103,11 @@ const sampleWaveVec = (
   prop: JointTrack['property'],
   time: number,
   duration: number,
-): { readonly vec: Vec3; readonly hasWave: boolean; readonly comLift: number } => {
+): {
+  readonly vec: Vec3;
+  readonly hasWave: boolean;
+  readonly comLift: number;
+} => {
   if (!waves) return { vec: [0, 0, 0], hasWave: false, comLift: 0 };
   let x = 0;
   let y = 0;
@@ -124,11 +133,20 @@ const sampleWaveVec = (
   return { vec: [x, y, z], hasWave, comLift };
 };
 
-const mirrorTime = (layer: LayerSpec, time: number, duration: number, loop: boolean): number => {
-  if (layer.mirrorMode !== 'antiphase') return time;
-  const shifted = time + 0.5 * duration;
-  if (loop && duration > 1e-6) return shifted % duration;
-  return Math.min(duration, shifted);
+/** The evaluator and schedule resolve the same source tracks and playback phase. */
+export const resolveTrackSource = (
+  layer: Pick<PreparedLayer, 'spec' | 'tracksByKey'>,
+  joint: RigJoint,
+): { readonly sourceId: string; readonly mirrored: boolean; readonly antiphase: boolean } => {
+  const hasOwn = (['position', 'rotation', 'scale'] as const).some((prop) =>
+    layer.tracksByKey.has(trackKey(joint.id, prop)),
+  );
+  const mirrored = !hasOwn && Boolean(joint.mirror) && Boolean(layer.spec.mirrorMode);
+  return {
+    sourceId: mirrored ? joint.mirror! : joint.id,
+    mirrored,
+    antiphase: mirrored && layer.spec.mirrorMode === 'antiphase',
+  };
 };
 
 /**
@@ -148,43 +166,16 @@ export const hasLargeEulerStep = (
   return false;
 };
 
-const wrapEulerTime = (
-  keys: readonly JointTrack['keys'][number][],
-  time: number,
-  loop: boolean,
-  duration: number,
-): number => {
-  const total = duration > 1e-8 ? duration : keys[keys.length - 1]!.time;
-  if (!loop || total <= 1e-8) return time;
-  if (Math.abs(time - total) <= 1e-8 && time > 0) return total;
-  return ((time % total) + total) % total;
-};
-
 const sampleContinuousEulerQuat = (
   sorted: readonly JointTrack['keys'][number][],
-  time: number,
-  loop: boolean,
-  duration: number,
+  sample: TrackSample,
 ): Quat => {
   if (sorted.length === 0) return IDENTITY_QUAT;
-  if (sorted.length === 1) return quatFromEulerXyzDeg(sorted[0]!.value);
-  const t = wrapEulerTime(sorted, time, loop, duration);
-  if (t <= sorted[0]!.time + 1e-8) return quatFromEulerXyzDeg(sorted[0]!.value);
-  const last = sorted[sorted.length - 1]!;
-  if (t >= last.time - 1e-8) return quatFromEulerXyzDeg(last.value);
-  let idx = sorted.length - 2;
-  for (let i = 0; i < sorted.length - 1; i += 1) {
-    if (sorted[i + 1]!.time >= t) {
-      idx = i;
-      break;
-    }
-  }
-  const a = sorted[idx]!;
-  const b = sorted[idx + 1]!;
-  const dt = b.time - a.time;
-  if (dt <= 1e-8 || a.curve?.kind === 'step') return quatFromEulerXyzDeg(a.value);
-  const u = (t - a.time) / dt;
-  const eased = evaluateCurve(a.curve, u);
+  const { index, progress } = keySample(sorted, sample);
+  const a = sorted[index]!;
+  if (progress === 0 || a.curve?.kind === 'step') return quatFromEulerXyzDeg(a.value);
+  const b = sorted[index + 1]!;
+  const eased = evaluateCurve(a.curve, progress);
   return quatFromEulerXyzDeg([
     a.value[0] + (b.value[0] - a.value[0]) * eased,
     a.value[1] + (b.value[1] - a.value[1]) * eased,
@@ -195,7 +186,10 @@ const sampleContinuousEulerQuat = (
 const prepareRotationTrack = (track: JointTrack, loop: boolean, duration: number): QuatSampler => {
   const sorted = [...track.keys].sort((a, b) => a.time - b.time);
   if (hasLargeEulerStep(sorted)) {
-    return (time) => sampleContinuousEulerQuat(sorted, time, loop, duration);
+    const directClock = trackClock(duration, loop);
+    const mirroredClock = trackClock(duration, loop, true);
+    return (time, antiphase) =>
+      sampleContinuousEulerQuat(sorted, (antiphase ? mirroredClock : directClock).sample(time));
   }
   return prepareQuatCurve(
     sorted.map((k) => ({
@@ -229,28 +223,19 @@ export const sampleLayerTracks = (
   dur: number,
   loop: boolean,
 ): { position: Vec3; rotation: Quat; scale: Vec3 } => {
-  const hasOwn =
-    layer.tracksByKey.has(trackKey(joint.id, 'position')) ||
-    layer.tracksByKey.has(trackKey(joint.id, 'rotation')) ||
-    layer.tracksByKey.has(trackKey(joint.id, 'scale'));
-  const useMirror = !hasOwn && Boolean(joint.mirror) && Boolean(layer.spec.mirrorMode);
-  const srcId = useMirror ? joint.mirror! : joint.id;
-  const evalTime = useMirror ? mirrorTime(layer.spec, time, dur, loop) : time;
+  const { sourceId: srcId, mirrored, antiphase } = resolveTrackSource(layer, joint);
+  const options = { loop, duration: dur, antiphase };
 
   const srcPos = layer.tracksByKey.get(trackKey(srcId, 'position'));
   const srcRot = layer.rotationsByKey.get(trackKey(srcId, 'rotation'));
   const srcScale = layer.tracksByKey.get(trackKey(srcId, 'scale'));
-  const rawPos: Vec3 = srcPos
-    ? sampleVec3Keys(srcPos.keys, evalTime, [0, 0, 0], { loop, duration: dur })
-    : [0, 0, 0];
-  const rawRot = srcRot ? srcRot(evalTime) : IDENTITY_QUAT;
-  const scl: Vec3 = srcScale
-    ? sampleVec3Keys(srcScale.keys, evalTime, [1, 1, 1], { loop, duration: dur })
-    : [1, 1, 1];
+  const rawPos: Vec3 = srcPos ? sampleVec3Keys(srcPos.keys, time, [0, 0, 0], options) : [0, 0, 0];
+  const rawRot = srcRot ? srcRot(time, antiphase) : IDENTITY_QUAT;
+  const scl: Vec3 = srcScale ? sampleVec3Keys(srcScale.keys, time, [1, 1, 1], options) : [1, 1, 1];
 
   return {
-    position: useMirror ? [-rawPos[0], rawPos[1], rawPos[2]] : rawPos,
-    rotation: useMirror ? mirrorQuatAcrossX(rawRot) : rawRot,
+    position: mirrored ? [-rawPos[0], rawPos[1], rawPos[2]] : rawPos,
+    rotation: mirrored ? mirrorQuatAcrossX(rawRot) : rawRot,
     scale: scl,
   };
 };
@@ -262,7 +247,11 @@ export const applyLayerWaves = (
   time: number,
   dur: number,
   acc: { position: Vec3; rotation: Quat; scale: Vec3 },
-): { readonly position: Vec3; readonly rotation: Quat; readonly scale: Vec3 } => {
+): {
+  readonly position: Vec3;
+  readonly rotation: Quat;
+  readonly scale: Vec3;
+} => {
   const posWave = sampleWaveVec(waves, jointId, 'position', time, dur);
   const rotWave = sampleWaveVec(waves, jointId, 'rotation', time, dur);
   const sclWave = sampleWaveVec(waves, jointId, 'scale', time, dur);

@@ -151,7 +151,7 @@ const validateChannelMeta = (
 };
 
 /** Validates and lowers one instantiated bone transform channel to canonical keyframes. */
-export const lowerChannel = (
+const lowerChannel = (
   channel: InstantiatedMotionChannel,
   symbolKey: string,
   timing: MotionTiming,
