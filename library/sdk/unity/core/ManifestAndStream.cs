@@ -112,6 +112,7 @@ namespace Ashfox.Runtime
     // @ashfox:crowd-core
 
     [Serializable] public sealed class AshfoxWorldTimeStage { public string stage = ""; public float sunElevationDeg; public float sunAzimuthDeg; public string skyColor = ""; public string horizonColor = ""; public string fogColor = ""; public float fogDensity; public float[] ambientRgb = Array.Empty<float>(); }
+    [Serializable] public struct AshfoxWetnessState { public float rainIntensity; public float surfaceWetness; public float puddleCoverage; public string reflectionTier; }
     [Serializable] public sealed class AshfoxWorldWeatherPreset { public string preset = "clear"; public string[] climates = Array.Empty<string>(); public float fogMultiplier = 1f; public float windSpeed; public float precipIntensity; }
     [Serializable] public sealed class AshfoxWorldNightLight { public string id = ""; public string sourceKind = ""; public float[] position = Array.Empty<float>(); public string color = ""; public float radius = 10f; public float intensity = 1f; }
     [Serializable] public sealed class AshfoxWorldState { public string defaultStage = ""; public AshfoxWorldTimeStage[] timeStages = Array.Empty<AshfoxWorldTimeStage>(); public AshfoxWorldWeatherPreset[] weatherPresets = Array.Empty<AshfoxWorldWeatherPreset>(); public AshfoxWorldNightLight[] nightLights = Array.Empty<AshfoxWorldNightLight>(); public AshfoxWorldNightLight[] subterraneanLights = Array.Empty<AshfoxWorldNightLight>(); }
@@ -610,6 +611,7 @@ namespace Ashfox.Runtime
         private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private float _waterTime;
         private bool _waterSceneColorWarned; private bool _hasWaterAtmosphere; private Vector3 _waterSunDir; private Color _waterSunColor, _waterSkyColor, _waterHorizonColor;
         private float _floraTime;
+        private float _wetRainIntensity; private float _wetTargetRain; private float _wetSurface; private float _wetPuddle; private float _wetRippleTime; private string _wetReflectionTier = "puddle_env"; private float _wetWaterLevel = -1000000f;
         private bool _hasColliderFocus; private Vector3 _colliderFocus;
         private readonly List<Renderer> _waterRenderers = new List<Renderer>();
         private readonly List<Material> _waterMaterials = new List<Material>();

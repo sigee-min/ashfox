@@ -39,6 +39,23 @@ export const WETNESS_TUNING = Object.freeze({
   skyExposureDryCutoff: 0.02,
 });
 
+/** Canonical engine-agnostic wetness tuning contract (Layer 1 spec SSOT). */
+export type WetnessTuningSpec = typeof WETNESS_TUNING;
+
+/** Integration time constants and puddle curve projected from `WETNESS_TUNING` for runtime controllers. */
+export const WETNESS_DYNAMICS = Object.freeze({
+  wetSaturationRain: WETNESS_TUNING.wetSaturationRain,
+  puddleThreshold: WETNESS_TUNING.puddleThreshold,
+  puddleMaxCoverage: WETNESS_TUNING.puddleMaxCoverage,
+  rainRampSec: WETNESS_TUNING.rainRampSec,
+  wettingSec: WETNESS_TUNING.wettingSec,
+  dryingSec: WETNESS_TUNING.dryingSec,
+  puddleFillSec: WETNESS_TUNING.puddleFillSec,
+  puddleDrainSec: WETNESS_TUNING.puddleDrainSec,
+});
+
+export type WetnessDynamicsSpec = typeof WETNESS_DYNAMICS;
+
 /** Canonical uniform names every engine binds for the wetness shader core. */
 export const WETNESS_UNIFORMS = Object.freeze({
   rainIntensity: 'uAshfoxRainIntensity',
@@ -50,9 +67,21 @@ export const WETNESS_UNIFORMS = Object.freeze({
 
 const REFLECTION_TIERS: readonly AshfoxReflectionTier[] = ['off', 'puddle_env', 'ssr'];
 
+/** Maps a reflection tier to its shader uniform scalar (`0 = off`, `1 = puddle_env`, `2 = ssr`). */
+export const reflectionTierIndex = (tier: AshfoxReflectionTier): number => {
+  const idx = REFLECTION_TIERS.indexOf(tier);
+  return idx >= 0 ? idx : 1;
+};
+
 const toUnit = (value: unknown, fallback: number): number => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
   return Math.min(1, Math.max(0, value));
+};
+
+/** Maps a world weather preset name and precipitation intensity to target liquid-rain intensity. */
+export const weatherRainTarget = (preset: string, precipIntensity = 0): number => {
+  if (preset !== 'rain') return 0;
+  return precipIntensity > 0 ? toUnit(precipIntensity, 1) : 1;
 };
 
 /** Largest internal sub-step; caps partition error far below perceptible levels. */
@@ -87,24 +116,27 @@ const approachAsymmetric = (
   fallSec: number,
 ): number => approachMoving(y0, g0, g1, dt, (g0 + g1) / 2 > y0 ? riseSec : fallSec);
 
-const puddleTargetFor = (wetness: number): number => {
-  const t = WETNESS_TUNING;
-  return (Math.max(0, wetness - t.puddleThreshold) / (1 - t.puddleThreshold)) * t.puddleMaxCoverage;
-};
+const puddleTargetFor = (wetness: number, t: WetnessDynamicsSpec): number =>
+  (Math.max(0, wetness - t.puddleThreshold) / (1 - t.puddleThreshold)) * t.puddleMaxCoverage;
 
 /**
  * Advances puddle coverage while surface wetness moves linearly from `w0` to
  * `w1`, splitting the interval where wetness crosses the puddle threshold so
  * the piecewise-linear puddle target is integrated exactly on each side.
  */
-const advancePuddles = (p0: number, w0: number, w1: number, dt: number): number => {
-  const t = WETNESS_TUNING;
+const advancePuddles = (
+  p0: number,
+  w0: number,
+  w1: number,
+  dt: number,
+  t: WetnessDynamicsSpec,
+): number => {
   const advance = (p: number, wa: number, wb: number, h: number): number =>
     h > 0
       ? approachAsymmetric(
           p,
-          puddleTargetFor(wa),
-          puddleTargetFor(wb),
+          puddleTargetFor(wa, t),
+          puddleTargetFor(wb, t),
           h,
           t.puddleFillSec,
           t.puddleDrainSec,
@@ -145,10 +177,11 @@ export const stepWetnessState = (
   state: AshfoxWetnessState,
   targetRainIntensity: number,
   dt: number,
+  dynamics: WetnessDynamicsSpec = WETNESS_DYNAMICS,
 ): AshfoxWetnessState => {
   const current = normalizeWetnessState(state);
   if (!Number.isFinite(dt) || dt <= 0) return current;
-  const t = WETNESS_TUNING;
+  const t = dynamics;
   const targetRain = toUnit(targetRainIntensity, 0);
   const rainAt = (elapsed: number): number =>
     targetRain + (current.rainIntensity - targetRain) * Math.exp(-elapsed / t.rainRampSec);
@@ -168,7 +201,7 @@ export const stepWetnessState = (
       t.wettingSec,
       t.dryingSec,
     );
-    puddles = advancePuddles(puddles, w0, wetness, h);
+    puddles = advancePuddles(puddles, w0, wetness, h, t);
   }
   return Object.freeze({
     rainIntensity: rainAt(dt),
@@ -177,3 +210,58 @@ export const stepWetnessState = (
     reflectionTier: current.reflectionTier,
   });
 };
+
+const WETNESS_RIPPLE_WRAP_SEC = 3600;
+
+/**
+ * Canonical global rain wetness runtime controller shared across worlds and downstream rain VFX.
+ * Integrates rain ramp, surface wetting/drying, puddle lag/drainage, and ripple phase time.
+ */
+export class WetnessController {
+  private state: AshfoxWetnessState;
+  private targetRain: number;
+  private rippleTime = 0;
+  private readonly dynamics: WetnessDynamicsSpec;
+
+  constructor(
+    initial: Partial<AshfoxWetnessState> = DEFAULT_WETNESS_STATE,
+    dynamics: WetnessDynamicsSpec = WETNESS_DYNAMICS,
+  ) {
+    this.state = normalizeWetnessState(initial);
+    this.targetRain = this.state.rainIntensity;
+    this.dynamics = dynamics;
+  }
+
+  getState(): AshfoxWetnessState {
+    return this.state;
+  }
+
+  getTargetRain(): number {
+    return this.targetRain;
+  }
+
+  getRippleTime(): number {
+    return this.rippleTime;
+  }
+
+  setTargetRain(intensity: number): void {
+    this.targetRain = toUnit(intensity, 0);
+  }
+
+  setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState {
+    this.state = normalizeWetnessState(partial, this.state);
+    if (partial.rainIntensity !== undefined) {
+      this.targetRain = this.state.rainIntensity;
+    }
+    return this.state;
+  }
+
+  update(dt: number): AshfoxWetnessState {
+    if (!Number.isFinite(dt) || dt <= 0) return this.state;
+    this.state = stepWetnessState(this.state, this.targetRain, dt, this.dynamics);
+    if (this.state.rainIntensity > 0 || this.state.surfaceWetness > 0) {
+      this.rippleTime = (this.rippleTime + dt) % WETNESS_RIPPLE_WRAP_SEC;
+    }
+    return this.state;
+  }
+}

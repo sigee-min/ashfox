@@ -33,6 +33,11 @@ uniform vec3 uWaterShallowCol;
 uniform vec3 uWaterDeepCol;
 uniform vec3 uWaterAbsorbCoeff;
 uniform vec3 uWaterSssTint;
+uniform vec3 uSkyIrradiance;
+uniform float uDaylight;
+uniform float uRainIntensity;
+uniform float uWetness;
+uniform float uAshfoxRippleTime;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
 varying vec2 vUv;
@@ -44,6 +49,7 @@ varying float vWaveCrest;
 varying float vMarine;
 varying vec4 vReflCoord;
 varying float vSkyAccess;
+varying float vSkyExposure;
 varying vec4 vAshfoxAerial;
 
 // @ashfox:generated-start noise
@@ -190,6 +196,51 @@ float ashfoxWaterCaustics(vec2 worldXZ, float time, float strength, float depthM
   return c * strength * exp(-0.35 * max(depthMeters, 0.0));
 }
 // @ashfox:generated-end waterOptics
+// @ashfox:generated-start wetness
+// Generated from library/sdk/shader-core/wetness.core.glsl (glsl); do not edit.
+// Global rain wetness PBR; requires noise.
+// Rain is gated strictly by _SKY_EXPOSURE; the cave-only _SKY_ACCESS never gates rain.
+float ashfoxWetSkyMask(float skyExposure, float surfaceWetness, float dryCutoff) {
+  if (surfaceWetness <= 0.0 || skyExposure <= dryCutoff) {
+    return 0.0;
+  }
+  return clamp(surfaceWetness, 0.0, 1.0) * smoothstep(dryCutoff, 1.0, skyExposure);
+}
+
+float ashfoxWetPuddleMask(float wetMask, float puddleCoverage, float cavity, float upFacing) {
+  if (wetMask <= 0.0 || puddleCoverage <= 0.0) {
+    return 0.0;
+  }
+  float level = smoothstep(0.85, 0.97, upFacing);
+  float threshold = 1.0 - puddleCoverage;
+  return wetMask * level * smoothstep(threshold - 0.08, threshold + 0.08, cavity);
+}
+
+vec3 ashfoxWetRippleNormal(vec2 worldXZ, float time, float rainIntensity, vec2 frequencySpeed) {
+  vec2 local = fract(worldXZ) - 0.5;
+  float t = fract(time * frequencySpeed.y + ashfoxHash21(floor(worldXZ)));
+  float r = length(local);
+  float ring = sin((r - t * 0.5) * frequencySpeed.x * 6.2831853) * (1.0 - t) * (1.0 - smoothstep(0.0, 0.5, r));
+  vec2 dir = local / max(r, 0.0001);
+  float amp = ring * clamp(rainIntensity, 0.0, 1.0) * 0.35;
+  return normalize(vec3(dir.x * amp, 1.0, dir.y * amp));
+}
+
+float ashfoxWetVerticalSheen(float wetMask, float upFacing, float viewFresnel, float gain) {
+  float vertical = 1.0 - clamp(abs(upFacing), 0.0, 1.0);
+  return wetMask * vertical * viewFresnel * gain;
+}
+
+void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 normal, float wetMask, float puddleMask, float porosity, vec4 darkenDropMinFlatten) {
+  if (wetMask <= 0.0 && puddleMask <= 0.0) {
+    return;
+  }
+  albedo *= 1.0 - darkenDropMinFlatten.x * clamp(porosity, 0.0, 1.0) * wetMask;
+  float wetRough = max(roughness * (1.0 - darkenDropMinFlatten.y * wetMask), darkenDropMinFlatten.z);
+  roughness = mix(min(roughness, wetRough), darkenDropMinFlatten.z, puddleMask);
+  normal = normalize(mix(normal, vec3(0.0, 1.0, 0.0), vec3(clamp(darkenDropMinFlatten.w * puddleMask, 0.0, 1.0))));
+}
+// @ashfox:generated-end wetness
 
 float fbm2(vec2 p) {
   float v = 0.55 * ashfoxValueNoise(p);
@@ -300,6 +351,13 @@ void main() {
     N = normalize(surfN * tangN.y + rightVec * tangN.x * 0.55 + downVec * tangN.z * 0.55);
   }
 
+  float rainMask = ashfoxWetSkyMask(vSkyExposure, uRainIntensity, ASHFOX_WET_DRY_CUTOFF) * (1.0 - fallMask) * (1.0 - isVert);
+  if (rainMask > 0.001) {
+    float ripT = uAshfoxRippleTime > 0.0 ? uAshfoxRippleTime : uTime;
+    vec3 rainRipN = ashfoxWetRippleNormal(worldXZ * 0.85, ripT, uRainIntensity, vec2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
+    N = normalize(mix(N, rainRipN, clamp(rainMask * 0.48, 0.0, 0.48)));
+  }
+
   vec2 refrOffset = N.xz * (0.028 * max(uRefraction, 0.0) * mix(1.0, 0.75, fallMask));
   vec2 refrUv = clamp(screenUv + refrOffset, vec2(0.002), vec2(0.998));
   float safeSceneZ = centerSceneZ;
@@ -318,8 +376,11 @@ void main() {
   float marine = clamp(vMarine, 0.0, 1.0);
   float skyAccess = clamp(vSkyAccess, 0.03, 1.0);
   vec3 sunIrrad = ashfoxSunIrradiance(uSunColor, L.y) * skyAccess;
-  vec3 ambientIrrad = mix(uHorizonColor, uSkyColor, 0.5) * skyAccess;
-  vec3 waterIrrad = ashfoxWaterIrradiance(ambientIrrad, sunIrrad, L.y);
+  float rainOvercast = clamp(uRainIntensity * 0.55 + uWetness * 0.15, 0.0, 0.65);
+  float daylightScale = mix(0.35, 1.0, clamp(uDaylight, 0.0, 1.0));
+  vec3 skyIrradBase = length(uSkyIrradiance) > 0.001 ? uSkyIrradiance : mix(uHorizonColor, uSkyColor, 0.5);
+  vec3 ambientIrrad = skyIrradBase * skyAccess * daylightScale * (1.0 - rainOvercast * 0.35);
+  vec3 waterIrrad = ashfoxWaterIrradiance(ambientIrrad, sunIrrad * (1.0 - rainOvercast * 0.65), L.y);
   vec3 extinction = ashfoxWaterExtinction(uWaterAbsorbCoeff, vec3(ASHFOX_WATER_MARINE_EXTINCTION_RGB), marine, clarity);
   vec3 transmit = ashfoxBeerLambert(extinction, optDepth);
   vec3 inScatter = ashfoxWaterInScatter(uWaterShallowCol, uWaterDeepCol, waterIrrad, transmit);

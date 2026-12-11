@@ -550,7 +550,7 @@ static func _build_crowd_shader_code(transparency_mode: int = BaseMaterial3D.TRA
 		header += "render_mode cull_disabled;\n"
 	elif cull_mode == BaseMaterial3D.CULL_FRONT:
 		header += "render_mode cull_front;\n"
-	var frag := "void fragment() {\n\tvec4 albedo = (u_has_albedo ? texture(u_albedo_tex, UV) : vec4(1.0)) * u_albedo_color;\n\tALBEDO = albedo.rgb;\n"
+	var frag := "void fragment() {\n\tvec4 albedo = (u_has_albedo ? texture(u_albedo_tex, UV) : vec4(1.0)) * u_albedo_color;\n\tvec3 col = albedo.rgb;\n\tfloat rough = 0.78;\n\tvec3 wn = normalize(v_wet_world_norm);\n\tfloat wet_mask = ashfoxWetSkyMask(v_sky_exposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);\n\tif (wet_mask > 0.0) {\n\t\tashfoxApplyWetnessPbr(col, rough, wn, wet_mask, 0.0, 0.75, vec4(ASHFOX_WET_POROSITY_DARKEN, ASHFOX_WET_ROUGHNESS_DROP, ASHFOX_WET_MIN_ROUGHNESS, ASHFOX_WET_NORMAL_FLATTEN));\n\t}\n\tALBEDO = col;\n\tROUGHNESS = rough;\n"
 	if transparency_mode == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR or transparency_mode == BaseMaterial3D.TRANSPARENCY_ALPHA_HASH:
 		frag += "\tALPHA = albedo.a;\n\tALPHA_SCISSOR_THRESHOLD = u_alpha_cutoff;\n"
 	elif transparency_mode == BaseMaterial3D.TRANSPARENCY_ALPHA or transparency_mode == BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS:
@@ -767,6 +767,13 @@ class AshfoxWorldHandle:
 	var _aerial_horizon_color: Color = Color(0.66, 0.80, 0.95)
 	var _aerial_fog_color: Color = Color(0.68, 0.78, 0.88)
 	var _aerial_fog_density: float = 0.0012
+	var _wet_rain_intensity: float = 0.0
+	var _wet_target_rain: float = 0.0
+	var _wet_surface: float = 0.0
+	var _wet_puddle: float = 0.0
+	var _wet_ripple_time: float = 0.0
+	var _wet_reflection_tier: String = "puddle_env"
+	var _wet_water_level: float = -1000000.0
 	var _disposed: bool = false
 	var _sun_light: DirectionalLight3D = null
 	var _world_env: WorldEnvironment = null
@@ -892,6 +899,7 @@ class AshfoxWorldHandle:
 			_water_shader_mats.append(sm)
 			if _has_aerial_params:
 				_apply_aerial_params_to_mat(sm)
+			_apply_wetness_params_to_mat(sm)
 		elif mat is BaseMaterial3D:
 			_water_base_mats.append(mat as BaseMaterial3D)
 
@@ -904,6 +912,7 @@ class AshfoxWorldHandle:
 				_flora_mats.append(sm)
 				if _has_aerial_params:
 					_apply_aerial_params_to_mat(sm)
+				_apply_wetness_params_to_mat(sm)
 
 	func _track_terrain_arr_mat(mat: Material) -> void:
 		if mat is ShaderMaterial:
@@ -914,6 +923,7 @@ class AshfoxWorldHandle:
 				_terrain_arr_mats.append(sm)
 				if _has_aerial_params:
 					_apply_aerial_params_to_mat(sm)
+				_apply_wetness_params_to_mat(sm)
 
 	func _index_and_share_scope(scope: Node, water_out: Array, flora_out: Array) -> void:
 		if scope == null:

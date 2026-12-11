@@ -12,6 +12,7 @@ import {
   buildUnityRuntimeTuningBlock,
   buildUnitySkyHlslDefines,
   buildUnityWaterHlslDefines,
+  buildUnityWetnessHlslDefines,
 } from './tuning';
 import { buildUnityWire } from './worldWire';
 import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
@@ -37,7 +38,12 @@ const adapterFileName = (major: SdkMajor<'unity'>): string =>
   `Adapter${major[0]!.toUpperCase()}${major.slice(1)}.cs`;
 
 const emitUnityShaders = (major: SdkMajor<'unity'>) => {
-  const crowdShader = readSdkAdapterFile('unity', major, 'shaders/AshfoxCrowdSkin.shader');
+  const wetDefines = buildUnityWetnessHlslDefines();
+  const crowdShader = injectMarker(
+    readSdkAdapterFile('unity', major, 'shaders/AshfoxCrowdSkin.shader'),
+    '      // @ashfox:tuning',
+    wetDefines,
+  );
   const terrainArrayRaw = readSdkAdapterFile(
     'unity',
     major,
@@ -58,7 +64,24 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
     '            // @ashfox:tuning',
     buildUnityWaterHlslDefines(),
   );
-  return { crowdShader, terrainArrayShader, skyShader, waterShader };
+  const foliageMaskShader = injectMarker(
+    readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldFoliageMask.shader'),
+    '            // @ashfox:tuning',
+    wetDefines,
+  );
+  const leafBlockShader = injectMarker(
+    readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldLeafBlock.shader'),
+    '        // @ashfox:tuning',
+    wetDefines,
+  );
+  return {
+    crowdShader,
+    terrainArrayShader,
+    skyShader,
+    waterShader,
+    foliageMaskShader,
+    leafBlockShader,
+  };
 };
 
 const composeUnityRuntime = (
@@ -141,14 +164,8 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     unityFile('AshfoxAssetActor.cs', actorCs),
     unityFile('AshfoxWorldWater.shader', shaders.waterShader),
     unityFile('AshfoxWorldSky.shader', shaders.skyShader),
-    unityFile(
-      'AshfoxWorldFoliageMask.shader',
-      readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldFoliageMask.shader'),
-    ),
-    unityFile(
-      'AshfoxWorldLeafBlock.shader',
-      readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldLeafBlock.shader'),
-    ),
+    unityFile('AshfoxWorldFoliageMask.shader', shaders.foliageMaskShader),
+    unityFile('AshfoxWorldLeafBlock.shader', shaders.leafBlockShader),
   ]);
 };
 

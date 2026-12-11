@@ -161,6 +161,8 @@ export type FaceExposureSampler = (
 ) => number;
 
 /** Exposure in `[0, 1]` of the air cell holding the world point `(wx, wy, wz)`. */
+export type PointExposureSampler = (wx: number, wy: number, wz: number) => number;
+
 const pointSkyExposure = (
   vol: ChunkVoxelVolume,
   field: SkyExposureField,
@@ -175,6 +177,12 @@ const pointSkyExposure = (
     Math.floor((wy - vol.minY) / vol.stepY),
     Math.floor((wz - vol.originZ) / vol.stepM),
   ) / SKY_EXPOSURE_MAX;
+
+/** Point sky-exposure sampler in `[0, 1]` backed by a chunk's baked `SkyExposureField`. */
+export const pointSkyExposureSampler =
+  (vol: ChunkVoxelVolume, field: SkyExposureField): PointExposureSampler =>
+  (wx, wy, wz) =>
+    pointSkyExposure(vol, field, wx, wy, wz);
 
 /** Samples the air half a voxel off a face center, the cell that face looks into. */
 export const faceSkyExposureSampler =

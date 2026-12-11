@@ -41,3 +41,4 @@ export * from '../../core/worldWaterMath';
 export * from '../../core/worldWaterMount';
 export * from '../../core/worldWaterPlanar';
 export * from '../../core/worldWaterPom';
+export * from '../../core/worldWetExposure';

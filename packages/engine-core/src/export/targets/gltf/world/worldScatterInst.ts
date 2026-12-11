@@ -2,7 +2,12 @@ import type { WorldPropAsset } from '../../../../compiler/world/village';
 import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
-import { compilePropPrimitive, instanceScale, type ScatterMaterialSlots } from './worldScatter';
+import {
+  compilePropPrimitive,
+  instanceScale,
+  uniformSkyExposureUv1,
+  type ScatterMaterialSlots,
+} from './worldScatter';
 import {
   resolvePropBundle,
   resolvePropVariant,
@@ -27,13 +32,19 @@ const vertsOf = (asset: WorldPropAsset): number =>
 /** Vertices a chunk stores less by drawing a group from one shared mesh. */
 const vertsSaved = ([asset, group]: AssetGroup): number => vertsOf(asset) * (group.length - 1);
 
-const groupKeyOf = (inst: InstancedWorldProp): string =>
-  `${inst.asset}#${resolvePropVariant(inst)}`;
+const groupKeyOf = (
+  inst: InstancedWorldProp,
+  exposureOf?: (inst: InstancedWorldProp) => number,
+): string => {
+  const level = exposureOf ? Math.round(exposureOf(inst) * 7) : 7;
+  return `${inst.asset}#${resolvePropVariant(inst)}@${level}`;
+};
 
 /** Splits off the repeated props worth a GPU-instanced draw of their own; the rest share one. */
 export const partitionScatterByCost = (
   instances: readonly InstancedWorldProp[],
   hasGlow = false,
+  exposureOf?: (inst: InstancedWorldProp) => number,
 ): {
   readonly instancedGroups: readonly AssetGroup[];
   readonly coalesced: readonly InstancedWorldProp[];
@@ -41,7 +52,7 @@ export const partitionScatterByCost = (
   const byKey = new Map<string, { asset: WorldPropAsset; list: InstancedWorldProp[] }>();
   for (const inst of instances) {
     if (inst.riseY) continue;
-    const key = groupKeyOf(inst);
+    const key = groupKeyOf(inst, exposureOf);
     const entry = byKey.get(key);
     if (entry) entry.list.push(inst);
     else byKey.set(key, { asset: inst.asset, list: [inst] });
@@ -61,7 +72,7 @@ export const partitionScatterByCost = (
   const drawn = new Set(ranked.map(([key]) => key));
   return {
     instancedGroups: ranked.map(([, { asset, list }]) => [asset, list] as const),
-    coalesced: instances.filter((i) => Boolean(i.riseY) || !drawn.has(groupKeyOf(i))),
+    coalesced: instances.filter((i) => Boolean(i.riseY) || !drawn.has(groupKeyOf(i, exposureOf))),
   };
 };
 
@@ -122,11 +133,17 @@ export const emitGpuInstancedGroup = (
   nodes: GltfNode[],
   tierChildren: readonly [number[], number[], number[]],
   mats: ScatterMaterialSlots,
+  skyExposure = 1,
 ): number => {
   const variant = group.length > 0 ? resolvePropVariant(group[0]!) : 0;
   const { trunk } = resolvePropBundle(asset, variant);
   const attributes = buildGroupAttributes(group, writer);
-  const primitive = compilePropPrimitive(writer, trunk, mats.solid);
+  const primitive = compilePropPrimitive(
+    writer,
+    trunk,
+    mats.solid,
+    uniformSkyExposureUv1(trunk.positions.length / 3, skyExposure),
+  );
   const tag = variant > 0 ? `${asset}_v${variant}` : asset;
   for (const tier of [0, 1, 2] as const) {
     const suffix = tier === 0 ? '' : `_LOD${tier}`;

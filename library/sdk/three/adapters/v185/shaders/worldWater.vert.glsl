@@ -4,11 +4,13 @@ attribute vec2 uv1;
 attribute float _water_depth;
 attribute vec3 _water_cascade;
 attribute float _sky_access;
+attribute float _sky_exposure;
 uniform float uTime;
 uniform float uFlowSpeed;
 uniform float uWaveHeight;
 uniform float uHasDepth;
 uniform float uHasSkyAccess;
+uniform float uHasSkyExposure;
 uniform float uCameraSubterraneanFactor;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
@@ -28,6 +30,7 @@ varying float vWaveCrest;
 varying float vMarine;
 varying vec4 vReflCoord;
 varying float vSkyAccess;
+varying float vSkyExposure;
 varying vec4 vAshfoxAerial;
 
 vec3 addGerstnerWave(vec2 xz, vec2 dir, float k, float c, float steep, float amp, float t, inout vec3 dX, inout vec3 dZ) {
@@ -95,6 +98,7 @@ void main() {
   vMarine = marine;
   vCascade = _water_cascade;
   vSkyAccess = uHasSkyAccess > 0.5 ? clamp(_sky_access, 0.03, 1.0) : 1.0;
+  vSkyExposure = uHasSkyExposure > 0.5 ? clamp(_sky_exposure, 0.0, 1.0) : vSkyAccess;
   vec3 aerialVec = wp.xyz - cameraPosition;
   float aerialDist = length(aerialVec);
   vec3 aerialDir = aerialVec / max(aerialDist, 0.0001);

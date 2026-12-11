@@ -41,6 +41,8 @@ import {
   bakeSkyExposureField,
   faceSkyExposureSampler,
   lazySeamRing,
+  pointSkyExposureSampler,
+  type PointExposureSampler,
   type SkyExposureSeamRing,
 } from './worldSkyExposure';
 import { stampWorldTrees } from './worldTreeStamp';
@@ -69,6 +71,7 @@ export interface VoxelRegionMesh {
   readonly flora: FloraMeshBuffer | null;
   readonly leaves: LeafBlockMeshBuffer | null;
   readonly overhangColliders: readonly OverhangColliderBox[];
+  readonly skyExposureSampler?: PointExposureSampler;
 }
 
 interface VoxelRegionOptions {
@@ -261,6 +264,7 @@ const emitFineVolumeMesh = (
   readonly overhangColliders: readonly OverhangColliderBox[];
   readonly trimCount: number;
   readonly leaves: LeafBlockMeshBuffer | null;
+  readonly skyExposureSampler: PointExposureSampler;
 } => {
   const pipeline = finePipeline(product, n, actualStep);
   const region = preparedRegion(product, pipeline, originX, originZ);
@@ -295,6 +299,7 @@ const emitFineVolumeMesh = (
     overhangColliders: vol.overhangColliders,
     trimCount,
     leaves: emitLeafBlockMesh(vol, leafVol, product.source.terrain.seed, light),
+    skyExposureSampler: pointSkyExposureSampler(vol, skyExposure),
   };
 };
 

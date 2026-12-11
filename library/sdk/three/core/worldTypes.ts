@@ -4,6 +4,18 @@ import type { AshfoxWorldLifeMeta } from './worldLife';
 import type { AshfoxSubChunkData } from './worldSubQuery';
 import type { WorldHeightField, WorldManifestWire } from '../../spec/worldManifest';
 import type { LookQualityTier } from '../../spec/look';
+import type { AshfoxWetnessState } from '../../spec/wetness';
+
+export interface AshfoxWetnessUniforms {
+  readonly uAshfoxRainIntensity: { value: number };
+  readonly uAshfoxSurfaceWetness: { value: number };
+  readonly uAshfoxPuddleCoverage: { value: number };
+  readonly uAshfoxRippleTime: { value: number };
+  readonly uAshfoxReflectionTier: { value: number };
+  readonly uAshfoxWaterLevel: { value: number };
+  readonly uAshfoxWetTuning: { value: THREE.Vector4 };
+  readonly uAshfoxWetRipple: { value: THREE.Vector4 };
+}
 
 export interface AshfoxExportedWaterConfig {
   readonly flowSpeed?: number;
@@ -23,6 +35,11 @@ export interface AshfoxWorldWaterEnv {
   readonly horizonColor: THREE.Color;
   readonly fogColor: THREE.Color;
   readonly fogDensity: number;
+  readonly skyIrradiance: THREE.Color;
+  readonly daylight: number;
+  readonly rainIntensity: number;
+  readonly wetness: number;
+  readonly rippleTime: number;
 }
 
 export interface AshfoxWorldAtmosphere {
@@ -41,6 +58,12 @@ export interface AshfoxWorldAtmosphere {
   isActive(): boolean;
   setSkyExposure(exposure: number): void;
   setSubterraneanFactor(factor: number): void;
+  setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
+  getWetness(): AshfoxWetnessState;
+  setRainTarget(intensity: number): void;
+  setWaterLevel(waterY: number): void;
+  syncWetness(): void;
+  getWetnessUniforms(): AshfoxWetnessUniforms;
   getWaterEnv(): AshfoxWorldWaterEnv;
   /** Returns the stable sky zenith colour reference without allocating. */
   getSkyColor(): THREE.Color;
@@ -303,6 +326,9 @@ export interface AshfoxWorldHandle {
   getLoadedChunks(): readonly AshfoxWorldChunkHandle[];
   setTimeStage(stage: string): AshfoxWorldTimeStage | undefined;
   setWeather(preset: string): AshfoxWorldWeatherPreset | undefined;
+  setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState;
+  getWetness(): AshfoxWetnessState;
+  queryWetExposureAt(wx: number, wy: number, wz: number): number;
   getActiveNightLights(): readonly AshfoxWorldNightLight[];
   getActiveSubterraneanLights(): readonly AshfoxWorldNightLight[];
   setWaterMaterial(material: THREE.Material): void;

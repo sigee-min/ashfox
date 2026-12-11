@@ -2,6 +2,15 @@ import * as THREE from 'three';
 import { WORLD_ATMO_TUNING, type AtmoTuningSpec } from '../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { type WaterTuningSpec } from '../../spec/water';
+import {
+  DEFAULT_WETNESS_STATE,
+  WETNESS_DYNAMICS,
+  WETNESS_TUNING,
+  WetnessController,
+  reflectionTierIndex,
+  type AshfoxWetnessState,
+  type WetnessTuningSpec,
+} from '../../spec/wetness';
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 import { threeAdapter, type ThreeCsm } from './adapter';
 import { getWorldLighting } from './worldLights';
@@ -21,6 +30,7 @@ import {
   type ResolvedWorldAtmoStage,
 } from './worldAtmoMath';
 import type {
+  AshfoxWetnessUniforms,
   AshfoxWorldAtmosphere,
   AshfoxWorldStateMeta,
   AshfoxWorldTimeStage,
@@ -32,6 +42,7 @@ import { splitAerialMaterialState, type AshfoxAerialMaterialState } from './help
 const SKY_ZENITH_SCALE = 0.94;
 const SKY_GROUND_SCALE = 0.55;
 const SKY_NIGHT_SUN_SCALE = 0.2;
+const NO_WATER_LEVEL_Y = -1e6;
 
 const SHADOW_EXCLUDE = /water|canopy|vfx|sky|flora|world_leaf_block|horizon|_lod2/i;
 const SHADOW_CAST_ROLES = new Set([
@@ -60,6 +71,8 @@ function getCachedAtmoPmrem(renderer: THREE.WebGLRenderer): THREE.PMREMGenerator
 export interface AshfoxAtmoOptions {
   readonly tuning?: AtmoTuningSpec;
   readonly waterTuning?: WaterTuningSpec;
+  readonly wetnessTuning?: WetnessTuningSpec;
+  readonly wetnessController?: WetnessController;
   readonly quality?: LookQualityTier;
 }
 
@@ -146,17 +159,94 @@ function createAerialUniforms(t: AtmoTuningSpec): AshfoxAerialUniforms {
   };
 }
 
+function createWetnessUniforms(w: WetnessTuningSpec): AshfoxWetnessUniforms {
+  return {
+    uAshfoxRainIntensity: { value: 0 },
+    uAshfoxSurfaceWetness: { value: 0 },
+    uAshfoxPuddleCoverage: { value: 0 },
+    uAshfoxRippleTime: { value: 0 },
+    uAshfoxReflectionTier: { value: reflectionTierIndex(DEFAULT_WETNESS_STATE.reflectionTier) },
+    uAshfoxWaterLevel: { value: NO_WATER_LEVEL_Y },
+    uAshfoxWetTuning: {
+      value: new THREE.Vector4(
+        w.porosityDarkening,
+        w.roughnessDrop,
+        w.minWetRoughness,
+        w.normalFlatten,
+      ),
+    },
+    uAshfoxWetRipple: {
+      value: new THREE.Vector4(
+        w.rippleFrequency,
+        w.rippleSpeed,
+        w.verticalSheenGain,
+        w.skyExposureDryCutoff,
+      ),
+    },
+  };
+}
+
+function syncWetnessUniforms(wu: AshfoxWetnessUniforms, ctrl: WetnessController): void {
+  const st = ctrl.getState();
+  wu.uAshfoxRainIntensity.value = st.rainIntensity;
+  wu.uAshfoxSurfaceWetness.value = st.surfaceWetness;
+  wu.uAshfoxPuddleCoverage.value = st.puddleCoverage;
+  wu.uAshfoxRippleTime.value = ctrl.getRippleTime();
+  wu.uAshfoxReflectionTier.value = reflectionTierIndex(st.reflectionTier);
+}
+
+type WetExposureMode = 'none' | 'attr' | 'scatter' | 'inst';
+
+function materialWetMode(std: THREE.MeshStandardMaterial): WetExposureMode {
+  if (std.defines?.ASHFOX_HAS_SKY_EXPOSURE) return 'attr';
+  if (std.defines?.ASHFOX_SCATTER_SKY_EXPOSURE) return 'scatter';
+  if (std.defines?.ASHFOX_HAS_INST_WET_EXPOSURE) return 'inst';
+  return 'none';
+}
+
+function meshWetMode(mesh: THREE.Mesh, std: THREE.MeshStandardMaterial): WetExposureMode {
+  if (mesh.geometry?.getAttribute('_sky_exposure')) return 'attr';
+  if (
+    (std.name === 'world_scatter' || std.name === 'world_scatter_emissive') &&
+    mesh.geometry?.getAttribute('uv1')
+  ) {
+    return 'scatter';
+  }
+  if (mesh.geometry?.getAttribute('aAshfoxWetExposure')) return 'inst';
+  return 'none';
+}
+
+function applySkyDefines(
+  defines: Record<string, unknown>,
+  hasSky: boolean,
+  wetMode: WetExposureMode,
+): void {
+  if (hasSky) defines.ASHFOX_HAS_SKY_ACCESS = 1;
+  else delete defines.ASHFOX_HAS_SKY_ACCESS;
+  delete defines.ASHFOX_HAS_SKY_EXPOSURE;
+  delete defines.ASHFOX_SCATTER_SKY_EXPOSURE;
+  delete defines.ASHFOX_HAS_INST_WET_EXPOSURE;
+  if (wetMode === 'attr') defines.ASHFOX_HAS_SKY_EXPOSURE = 1;
+  else if (wetMode === 'scatter') defines.ASHFOX_SCATTER_SKY_EXPOSURE = 1;
+  else if (wetMode === 'inst') defines.ASHFOX_HAS_INST_WET_EXPOSURE = 1;
+}
+
 function injectAerialShader(
   shader: THREE.WebGLProgramParametersWithUniforms,
   au: AshfoxAerialUniforms,
+  wu: AshfoxWetnessUniforms,
 ): void {
-  Object.assign(shader.uniforms, au);
+  Object.assign(shader.uniforms, au, wu);
   const aerial = threeAdapter().shaders.aerial;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>\n${aerial.vertPars}`)
     .replace('#include <worldpos_vertex>', aerial.vertBody);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\n${aerial.fragPars}`)
+    .replace(
+      '#include <lights_fragment_begin>',
+      `${aerial.wetnessBody}\n#include <lights_fragment_begin>`,
+    )
     .replace('#include <aomap_fragment>', aerial.lightsBody)
     // Physical sky radiance is linear HDR. Composite before the common tone map
     // and output encoding, rather than treating it as already encoded fog color.
@@ -179,6 +269,7 @@ function bindAerialWorldMaterial(
   mat: THREE.Material,
   csm: ThreeCsm | null,
   au: AshfoxAerialUniforms,
+  wu: AshfoxWetnessUniforms,
 ): void {
   const std = mat as THREE.MeshStandardMaterial;
   if (
@@ -205,11 +296,11 @@ function bindAerialWorldMaterial(
   const csmCompile = csm ? hooks.read(std).compile : undefined;
   hooks.install(std, {
     cacheKey: () =>
-      `${baseKey ? baseKey.call(std) : ''}|${csm ? 'csm' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}|aerial`,
+      `${baseKey ? baseKey.call(std) : ''}|wet:${materialWetMode(std)}|${csm ? 'csm' : ''}|${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky'}|aerial`,
     compile: (shader, r) => {
       if (baseCompile && baseCompile !== csmCompile) baseCompile.call(std, shader, r);
       if (csmCompile) csmCompile.call(std, shader, r);
-      injectAerialShader(shader, au);
+      injectAerialShader(shader, au, wu);
     },
   });
   ud.__ashfoxAerialBound = true;
@@ -217,7 +308,11 @@ function bindAerialWorldMaterial(
   std.needsUpdate = true;
 }
 
-function cloneSkyAccessMaterial(source: THREE.MeshStandardMaterial, hasSky: boolean) {
+function cloneSkyAccessMaterial(
+  source: THREE.MeshStandardMaterial,
+  hasSky: boolean,
+  wetMode: WetExposureMode,
+) {
   const clone = source.clone();
   const { state, baseData } = splitAerialMaterialState(source.userData);
   // Three's clone omits shader callbacks and serializes userData. Keep the terrain
@@ -230,15 +325,14 @@ function cloneSkyAccessMaterial(source: THREE.MeshStandardMaterial, hasSky: bool
     cacheKey: state.__ashfoxBaseKey ?? authored.cacheKey,
   });
   clone.defines = { ...source.defines };
-  if (hasSky) clone.defines.ASHFOX_HAS_SKY_ACCESS = 1;
-  else delete clone.defines.ASHFOX_HAS_SKY_ACCESS;
+  applySkyDefines(clone.defines, hasSky, wetMode);
   return clone;
 }
 
 function resolveSkyAccessMaterials(
   mesh: THREE.Mesh,
-  noSkyMats: Set<THREE.Material>,
-  skyMatClones: Map<THREE.Material, THREE.Material>,
+  assignedSig: Map<THREE.Material, string>,
+  variantClones: Map<THREE.Material, Map<string, THREE.Material>>,
 ): THREE.Material[] {
   const hasSky = Boolean(mesh.geometry?.getAttribute('_sky_access'));
   const raw = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -246,24 +340,33 @@ function resolveSkyAccessMaterials(
   const out = raw.map((m) => {
     const std = m as THREE.MeshStandardMaterial;
     if (!m || !std.isMeshStandardMaterial) return m;
-    const hadSky = Boolean(std.defines?.ASHFOX_HAS_SKY_ACCESS);
-    if (hasSky && !hadSky && noSkyMats.has(m)) {
-      let clone = skyMatClones.get(m);
-      if (!clone) {
-        clone = cloneSkyAccessMaterial(std, true);
-        skyMatClones.set(m, clone);
-      }
-      replaced = true;
-      return clone;
+    const wetMode = meshWetMode(mesh, std);
+    const sig = `${hasSky ? 1 : 0}|${wetMode}`;
+    const existingSig = assignedSig.get(m);
+    const curSig = `${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 1 : 0}|${materialWetMode(std)}`;
+    if (existingSig === sig) return m;
+    if (
+      !existingSig &&
+      (curSig === sig || !(std.userData as AerialMaterialState).__ashfoxAerialBound)
+    ) {
+      std.defines = { ...std.defines };
+      applySkyDefines(std.defines, hasSky, wetMode);
+      assignedSig.set(m, sig);
+      return m;
     }
-    if (hasSky && !hadSky) std.defines = { ...std.defines, ASHFOX_HAS_SKY_ACCESS: 1 };
-    else if (!hasSky && hadSky) {
-      const clone = cloneSkyAccessMaterial(std, false);
-      replaced = true;
-      noSkyMats.add(clone);
-      return clone;
-    } else if (!hasSky) noSkyMats.add(m);
-    return m;
+    let bySig = variantClones.get(m);
+    if (!bySig) {
+      bySig = new Map<string, THREE.Material>();
+      variantClones.set(m, bySig);
+    }
+    let clone = bySig.get(sig);
+    if (!clone) {
+      clone = cloneSkyAccessMaterial(std, hasSky, wetMode);
+      bySig.set(sig, clone);
+      assignedSig.set(clone, sig);
+    }
+    replaced = true;
+    return clone;
   });
   if (replaced) mesh.material = Array.isArray(mesh.material) ? out : out[0]!;
   return out;
@@ -439,9 +542,16 @@ export function createAshfoxWorldAtmosphere(
   scene.add(group);
 
   const aerial = createAerialUniforms(tuning);
+  const wetnessTuning = options?.wetnessTuning ?? WETNESS_TUNING;
+  const wetness =
+    options?.wetnessController ?? new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
+  const wetnessUniforms = createWetnessUniforms(wetnessTuning);
+  syncWetnessUniforms(wetnessUniforms, wetness);
   const sunDir = new THREE.Vector3(0, 1, 0);
   const lightDir = new THREE.Vector3(0, 1, 0);
   const sunColor = new THREE.Color('#fff5e4');
+  const skyIrradiance = new THREE.Color('#91b9e4');
+  let stageDaylight = 1;
   const fillColor = new THREE.Color();
   const neutralFill = new THREE.Color(0xffffff);
   const nightSkyFill = new THREE.Color(tuning.nightSkyFillHex);
@@ -515,12 +625,12 @@ export function createAshfoxWorldAtmosphere(
     });
     syncWorldFloraSunDir(root, sunDir);
     const bound = new Set<THREE.Material>();
-    const skyMatClones = new Map<THREE.Material, THREE.Material>();
-    const noSkyMats = new Set<THREE.Material>();
+    const assignedSig = new Map<THREE.Material, string>();
+    const variantClones = new Map<THREE.Material, Map<string, THREE.Material>>();
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const mats = resolveSkyAccessMaterials(mesh, noSkyMats, skyMatClones);
+      const mats = resolveSkyAccessMaterials(mesh, assignedSig, variantClones);
       const names = `${mesh.parent?.name || ''} ${mesh.name} ${mats.map((m) => m?.name || '').join(' ')}`;
       mesh.castShadow = resolveMeshCastShadow(mesh, mats, names);
       mesh.receiveShadow = !mats.some((m) => m?.blending === THREE.AdditiveBlending);
@@ -534,7 +644,7 @@ export function createAshfoxWorldAtmosphere(
         }
         if (m.blending !== THREE.AdditiveBlending && !bound.has(m)) {
           bound.add(m);
-          bindAerialWorldMaterial(m, csm, aerial);
+          bindAerialWorldMaterial(m, csm, aerial, wetnessUniforms);
         }
       }
     });
@@ -670,7 +780,9 @@ export function createAshfoxWorldAtmosphere(
     aerial.uAerialZenith.value.copy(u.uZenith!.value as THREE.Color);
     aerial.uAerialHorizon.value.copy(u.uHorizon!.value as THREE.Color);
     aerial.uAerialSunDir.value.copy(sunDir);
+    stageDaylight = sun.daylight;
     applyStageFill(resolved, sun);
+    skyIrradiance.copy(u.uHorizon!.value as THREE.Color).lerp(u.uZenith!.value as THREE.Color, 0.5);
     (u.uSunDir!.value as THREE.Vector3).copy(sunDir);
     (u.uSunColor!.value as THREE.Color)
       .copy(sunColor)
@@ -777,6 +889,10 @@ export function createAshfoxWorldAtmosphere(
     update(camera, delta = 0) {
       if (!attached || !enabled) return;
       skyTime.advance(delta);
+      if (delta > 0) {
+        wetness.update(delta);
+        syncWetnessUniforms(wetnessUniforms, wetness);
+      }
       if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta);
       sunShafts?.update(camera, sunDir, sunColor, shaftWeather);
       if (!camera) return;
@@ -820,14 +936,38 @@ export function createAshfoxWorldAtmosphere(
     setSubterraneanFactor: (factor) => {
       aerial.uCameraSubterraneanFactor.value = factor < 0 ? 0 : factor > 1 ? 1 : factor;
     },
-    getWaterEnv: () => ({
-      sunDir,
-      sunColor,
-      skyColor: skyMat.uniforms.uZenith!.value as THREE.Color,
-      horizonColor: skyMat.uniforms.uHorizon!.value as THREE.Color,
-      fogColor: fog?.color ?? (skyMat.uniforms.uHorizon!.value as THREE.Color),
-      fogDensity: attached && enabled && fog ? fog.density : 0,
-    }),
+    setWetness: (partial: Partial<AshfoxWetnessState>) => {
+      const next = wetness.setWetness(partial);
+      syncWetnessUniforms(wetnessUniforms, wetness);
+      return next;
+    },
+    getWetness: () => wetness.getState(),
+    setRainTarget: (intensity: number) => {
+      wetness.setTargetRain(intensity);
+    },
+    setWaterLevel: (waterY: number) => {
+      wetnessUniforms.uAshfoxWaterLevel.value = Number.isFinite(waterY) ? waterY : NO_WATER_LEVEL_Y;
+    },
+    syncWetness: () => {
+      syncWetnessUniforms(wetnessUniforms, wetness);
+    },
+    getWetnessUniforms: () => wetnessUniforms,
+    getWaterEnv: () => {
+      const wet = wetness.getState();
+      return {
+        sunDir,
+        sunColor,
+        skyColor: skyMat.uniforms.uZenith!.value as THREE.Color,
+        horizonColor: skyMat.uniforms.uHorizon!.value as THREE.Color,
+        fogColor: fog?.color ?? (skyMat.uniforms.uHorizon!.value as THREE.Color),
+        fogDensity: attached && enabled && fog ? fog.density : 0,
+        skyIrradiance,
+        daylight: stageDaylight,
+        rainIntensity: wet.rainIntensity,
+        wetness: wet.surfaceWetness,
+        rippleTime: wetness.getRippleTime(),
+      };
+    },
     getSkyColor: () => skyMat.uniforms.uZenith!.value as THREE.Color,
     getSunDirection: () => sunDir.clone(),
     getSunColor: () => sunColor.clone(),

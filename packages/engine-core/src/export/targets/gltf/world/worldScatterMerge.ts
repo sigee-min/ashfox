@@ -7,8 +7,10 @@ import {
   computeLocalPropBox,
   hasScatterGlow,
   instanceScale,
+  samplePropSkyExposure,
   type ScatterMaterialSlots,
 } from './worldScatter';
+import type { PointExposureSampler } from './worldSkyExposure';
 import {
   resolvePropBundle,
   resolvePropVariant,
@@ -20,6 +22,7 @@ interface MergedPartBuffers {
   readonly pos: number[];
   readonly nrm: number[];
   readonly uv: number[];
+  readonly uv1: number[];
   readonly col: number[];
   readonly idx: number[];
 }
@@ -28,6 +31,7 @@ const createMergedBuffers = (): MergedPartBuffers => ({
   pos: [],
   nrm: [],
   uv: [],
+  uv1: [],
   col: [],
   idx: [],
 });
@@ -39,6 +43,7 @@ const appendPartInstance = (
   sx: number,
   sy: number,
   sz: number,
+  skyExposure = 1,
 ): void => {
   const baseV = dst.pos.length / 3;
   const [c, s] = [Math.cos(inst.rotationY), Math.sin(inst.rotationY)];
@@ -72,6 +77,7 @@ const appendPartInstance = (
     dst.nrm.push(rx / nLen, ny0 / nLen, rz / nLen);
   }
   for (let i = 0; i < src.uvs.length; i += 1) dst.uv.push(src.uvs[i]!);
+  for (let v = 0; v < vCount; v += 1) dst.uv1.push(skyExposure, 0);
   for (let i = 0; i < src.colors.values.length; i += 1) dst.col.push(src.colors.values[i]!);
   for (let i = 0; i < src.indices.length; i += 1) dst.idx.push(baseV + src.indices[i]!);
 };
@@ -126,11 +132,13 @@ const compileMergedScatter = (
   all: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
   mats: ScatterMaterialSlots,
+  skyExposureSampler?: PointExposureSampler,
 ): MergedScatter => {
   const solid = createMergedBuffers();
   const glow = createMergedBuffers();
   const append = (dst: MergedPartBuffers, inst: InstancedWorldProp, part: 'trunk' | 'glow') => {
     const [sx, sy, sz] = instanceScale(inst);
+    const skyExp = samplePropSkyExposure(inst, skyExposureSampler);
     appendPartInstance(
       dst,
       resolvePropBundle(inst.asset, resolvePropVariant(inst))[part],
@@ -138,16 +146,31 @@ const compileMergedScatter = (
       sx,
       sy,
       sz,
+      skyExp,
     );
   };
   for (const inst of coalesced) append(solid, inst, 'trunk');
   if (mats.emissive >= 0) for (const inst of all) append(glow, inst, 'glow');
   return {
     ...(solid.idx.length
-      ? { solid: compilePropPrimitive(writer, toPropGeometry(solid), mats.solid) }
+      ? {
+          solid: compilePropPrimitive(
+            writer,
+            toPropGeometry(solid),
+            mats.solid,
+            new Float32Array(solid.uv1),
+          ),
+        }
       : {}),
     ...(glow.idx.length && mats.emissive >= 0
-      ? { glow: compilePropPrimitive(writer, toPropGeometry(glow), mats.emissive) }
+      ? {
+          glow: compilePropPrimitive(
+            writer,
+            toPropGeometry(glow),
+            mats.emissive,
+            new Float32Array(glow.uv1),
+          ),
+        }
       : {}),
   };
 };
@@ -184,18 +207,35 @@ export const appendCoalescedChunkScatter = (
   tierNodes: readonly [number, number, number],
   mats: ScatterMaterialSlots,
   useInstancing = true,
+  skyExposureSampler?: PointExposureSampler,
 ): { readonly usesInstancing: boolean; readonly lod0Draws: number } => {
   if (instances.length === 0 || mats.solid < 0) return { usesInstancing: false, lod0Draws: 0 };
+  const exposureOf = (inst: InstancedWorldProp): number =>
+    samplePropSkyExposure(inst, skyExposureSampler);
   const { instancedGroups, coalesced } = useInstancing
-    ? partitionScatterByCost(instances, mats.emissive >= 0 && instances.some(hasScatterGlow))
+    ? partitionScatterByCost(
+        instances,
+        mats.emissive >= 0 && instances.some(hasScatterGlow),
+        exposureOf,
+      )
     : { instancedGroups: [], coalesced: instances };
   const tierInstChildren: [number[], number[], number[]] = [[], [], []];
   let lod0Draws = 0;
   for (const [asset, group] of instancedGroups) {
-    lod0Draws += emitGpuInstancedGroup(asset, group, writer, meshes, nodes, tierInstChildren, mats);
+    const groupExp = group.length > 0 ? exposureOf(group[0]!) : 1;
+    lod0Draws += emitGpuInstancedGroup(
+      asset,
+      group,
+      writer,
+      meshes,
+      nodes,
+      tierInstChildren,
+      mats,
+      groupExp,
+    );
   }
   // Each tier draws the same prop geometry. Keep tier-specific nodes and shadow flags.
-  const merged = compileMergedScatter(coalesced, instances, writer, mats);
+  const merged = compileMergedScatter(coalesced, instances, writer, mats, skyExposureSampler);
   for (const tier of [0, 1, 2] as const) {
     const added = [
       ...tierInstChildren[tier],

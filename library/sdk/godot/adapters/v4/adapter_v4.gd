@@ -217,12 +217,38 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 				continue
 			_apply_aerial_params_to_mat(sm)
 
+	func _apply_wetness_params_to_mat(sm: ShaderMaterial) -> void:
+		if sm == null or not is_instance_valid(sm):
+			return
+		sm.set_shader_parameter("uAshfoxRainIntensity", _wet_rain_intensity)
+		sm.set_shader_parameter("uAshfoxSurfaceWetness", _wet_surface)
+		sm.set_shader_parameter("uAshfoxPuddleCoverage", _wet_puddle)
+		sm.set_shader_parameter("uAshfoxRippleTime", _wet_ripple_time)
+		sm.set_shader_parameter("uAshfoxReflectionTier", _wet_reflection_tier_index(_wet_reflection_tier))
+		sm.set_shader_parameter("water_level", _water_plane_y if _has_water_grid or not _water_meshes.is_empty() else _wet_water_level)
+
+	func _push_wetness_to_list(mats: Array[ShaderMaterial]) -> void:
+		for i in range(mats.size() - 1, -1, -1):
+			var sm := mats[i]
+			if sm == null or not is_instance_valid(sm):
+				mats.remove_at(i)
+				continue
+			_apply_wetness_params_to_mat(sm)
+
+	func _push_wetness_params() -> void:
+		_push_wetness_to_list(_terrain_arr_mats)
+		_push_wetness_to_list(_flora_mats)
+		if _water_material is ShaderMaterial:
+			_apply_wetness_params_to_mat(_water_material as ShaderMaterial)
+		_push_wetness_to_list(_water_shader_mats)
+
 	func _push_aerial_params() -> void:
 		_push_aerial_to_list(_terrain_arr_mats)
 		_push_aerial_to_list(_flora_mats)
 		if _water_material is ShaderMaterial:
 			_apply_aerial_params_to_mat(_water_material as ShaderMaterial)
 		_push_aerial_to_list(_water_shader_mats)
+		_push_wetness_params()
 
 	func _push_flora_param(param: String, val: Variant) -> void:
 		for i in range(_flora_mats.size() - 1, -1, -1):

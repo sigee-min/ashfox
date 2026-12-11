@@ -103,16 +103,20 @@ function buildVehicleGeometry(boxes: readonly VehicleBox[]): THREE.BufferGeometr
 }
 
 interface VehicleMaterialState {
-  readonly material: THREE.MeshLambertMaterial;
+  readonly material: THREE.MeshStandardMaterial;
   readonly lights: { value: number };
 }
 
 function createVehicleMaterial(): VehicleMaterialState {
   const lights = { value: 0 };
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.42,
+    metalness: 0.25,
+  });
   material.name = 'ashfox_life_vehicle';
-  threeAdapter().materialHooks.install(material, { cacheKey: () => 'ashfox-life-vehicle-v1' });
   threeAdapter().materialHooks.install(material, {
+    cacheKey: () => 'ashfox-life-vehicle-v2',
     compile: (shader) => {
       shader.uniforms.uVehLights = lights;
       shader.vertexShader = shader.vertexShader

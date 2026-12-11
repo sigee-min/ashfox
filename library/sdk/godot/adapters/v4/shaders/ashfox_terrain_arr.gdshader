@@ -19,6 +19,13 @@ uniform vec3 horizon_color : source_color = vec3(0.81, 0.89, 0.97);
 uniform vec3 fog_color : source_color = vec3(0.81, 0.89, 0.97);
 uniform float fog_density = 0.0012;
 uniform float camera_subterranean_factor = 0.0;
+uniform float has_sky_exposure = 0.0;
+uniform float water_level = -1000000.0;
+uniform float uAshfoxRainIntensity = 0.0;
+uniform float uAshfoxSurfaceWetness = 0.0;
+uniform float uAshfoxPuddleCoverage = 0.0;
+uniform float uAshfoxRippleTime = 0.0;
+uniform float uAshfoxReflectionTier = 1.0;
 uniform float sub_opening_count = 0.0;
 uniform vec4 sub_openings[32];
 uniform float sub_zone_count = 0.0;
@@ -26,6 +33,9 @@ uniform vec4 sub_zones_xz[16];
 uniform vec4 sub_zones_y[16];
 
 varying float v_sky_access;
+varying float v_sky_exposure;
+varying vec3 v_wet_world_pos;
+varying vec3 v_wet_world_norm;
 varying float vAshfoxMacroVal;
 varying vec3 vAshfoxTView;
 varying vec3 v_view_t;
@@ -284,6 +294,52 @@ vec3 ashfoxAerialTerrainScatter(vec3 zenith, vec3 horizon, vec3 fogColor, vec3 s
 }
 // @ashfox:generated-end aerial
 
+// @ashfox:generated-start wetness
+// Generated from library/sdk/shader-core/wetness.core.glsl (gdshader); do not edit.
+// Global rain wetness PBR; requires noise.
+// Rain is gated strictly by _SKY_EXPOSURE; the cave-only _SKY_ACCESS never gates rain.
+float ashfoxWetSkyMask(float skyExposure, float surfaceWetness, float dryCutoff) {
+  if (surfaceWetness <= 0.0 || skyExposure <= dryCutoff) {
+    return 0.0;
+  }
+  return clamp(surfaceWetness, 0.0, 1.0) * smoothstep(dryCutoff, 1.0, skyExposure);
+}
+
+float ashfoxWetPuddleMask(float wetMask, float puddleCoverage, float cavity, float upFacing) {
+  if (wetMask <= 0.0 || puddleCoverage <= 0.0) {
+    return 0.0;
+  }
+  float level = smoothstep(0.85, 0.97, upFacing);
+  float threshold = 1.0 - puddleCoverage;
+  return wetMask * level * smoothstep(threshold - 0.08, threshold + 0.08, cavity);
+}
+
+vec3 ashfoxWetRippleNormal(vec2 worldXZ, float time, float rainIntensity, vec2 frequencySpeed) {
+  vec2 local = fract(worldXZ) - 0.5;
+  float t = fract(time * frequencySpeed.y + ashfoxHash21(floor(worldXZ)));
+  float r = length(local);
+  float ring = sin((r - t * 0.5) * frequencySpeed.x * 6.2831853) * (1.0 - t) * (1.0 - smoothstep(0.0, 0.5, r));
+  vec2 dir = local / max(r, 0.0001);
+  float amp = ring * clamp(rainIntensity, 0.0, 1.0) * 0.35;
+  return normalize(vec3(dir.x * amp, 1.0, dir.y * amp));
+}
+
+float ashfoxWetVerticalSheen(float wetMask, float upFacing, float viewFresnel, float gain) {
+  float vertical = 1.0 - clamp(abs(upFacing), 0.0, 1.0);
+  return wetMask * vertical * viewFresnel * gain;
+}
+
+void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 normal, float wetMask, float puddleMask, float porosity, vec4 darkenDropMinFlatten) {
+  if (wetMask <= 0.0 && puddleMask <= 0.0) {
+    return;
+  }
+  albedo *= 1.0 - darkenDropMinFlatten.x * clamp(porosity, 0.0, 1.0) * wetMask;
+  float wetRough = max(roughness * (1.0 - darkenDropMinFlatten.y * wetMask), darkenDropMinFlatten.z);
+  roughness = mix(min(roughness, wetRough), darkenDropMinFlatten.z, puddleMask);
+  normal = normalize(mix(normal, vec3(0.0, 1.0, 0.0), vec3(clamp(darkenDropMinFlatten.w * puddleMask, 0.0, 1.0))));
+}
+// @ashfox:generated-end wetness
+
 void vertex() {
 	UV *= uv_scale;
 	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -314,6 +370,9 @@ void vertex() {
 
 	float sky_access = ashfox_compute_sub_sky_access(world_pos);
 	v_sky_access = sky_access;
+	v_sky_exposure = has_sky_exposure > 0.5 ? clamp(COLOR.r, 0.0, 1.0) : 1.0;
+	v_wet_world_pos = world_pos;
+	v_wet_world_norm = wn;
 
 	float fg_clear = smoothstep(36.0, 210.0, dist);
 	float far_mix = smoothstep(210.0, 860.0, dist);
@@ -365,12 +424,48 @@ void fragment() {
 	float macro = vAshfoxMacroVal;
 	vec3 macro_tint = mix(vec3(0.97, 0.99, 1.02), vec3(1.03, 1.00, 0.96), macro * 0.5 + 0.5);
 	vec3 col = texture(base_arr, vec3(sample_uv, layer)).rgb * (1.0 + 0.07 * macro) * macro_tint * v_sky_access;
+	float rough = clamp(ormh.g * (1.0 - 0.06 * macro), 0.08, 0.98);
+	vec3 wet_n = normalize(v_wet_world_norm);
+	float shore_h = v_wet_world_pos.y - water_level;
+	if (uAshfoxSurfaceWetness > 0.0 || (shore_h >= -0.05 && shore_h <= 0.35)) {
+		float up_facing = clamp(wet_n.y, -1.0, 1.0);
+		float rain_wet = ashfoxWetSkyMask(v_sky_exposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
+		float shore_wet = (shore_h >= -0.05 && shore_h <= 0.35)
+			? (1.0 - smoothstep(0.0, 0.35, max(shore_h, 0.0))) * 0.85 * smoothstep(0.05, 0.45, up_facing)
+			: 0.0;
+		float wet_mask = max(rain_wet, shore_wet);
+		float cavity = 0.65 * ashfoxValueNoise(v_wet_world_pos.xz * 0.22) + 0.35 * ashfoxValueNoise(v_wet_world_pos.xz * 0.78);
+		float puddle_mask = ashfoxWetPuddleMask(rain_wet, uAshfoxPuddleCoverage, cavity, up_facing);
+		if (wet_mask > 0.0 || puddle_mask > 0.0) {
+			float porosity = (1.0 - ormh.b) * clamp(rough, 0.15, 1.0);
+			ashfoxApplyWetnessPbr(
+				col,
+				rough,
+				wet_n,
+				wet_mask,
+				puddle_mask,
+				porosity,
+				vec4(ASHFOX_WET_POROSITY_DARKEN, ASHFOX_WET_ROUGHNESS_DROP, ASHFOX_WET_MIN_ROUGHNESS, ASHFOX_WET_NORMAL_FLATTEN)
+			);
+			if (puddle_mask > 0.001 && uAshfoxRainIntensity > 0.001) {
+				vec3 rip_n = ashfoxWetRippleNormal(v_wet_world_pos.xz * 0.65, uAshfoxRippleTime, uAshfoxRainIntensity, vec2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
+				wet_n = normalize(mix(wet_n, rip_n, clamp(puddle_mask * 0.55, 0.0, 0.55)));
+			}
+			float f1 = 1.0 - clamp(dot(wet_n, normalize(CAMERA_POSITION_WORLD - v_wet_world_pos)), 0.0, 1.0);
+			float f2 = f1 * f1;
+			float sheen = ashfoxWetVerticalSheen(rain_wet, up_facing, f2 * f2, ASHFOX_WET_VERTICAL_SHEEN);
+			rough = clamp(rough - sheen * 0.25, ASHFOX_WET_MIN_ROUGHNESS, 1.0);
+			if (uAshfoxReflectionTier > 0.5) {
+				SPECULAR = mix(0.5, 0.85, clamp(max(puddle_mask, sheen), 0.0, 1.0));
+			}
+		}
+	}
 	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
 	if (!far_tier) {
 		vec3 map_n = texture(norm_arr, vec3(sample_uv, layer)).rgb * 2.0 - 1.0;
 		NORMAL = normalize(mat3(normalize(v_view_t), normalize(v_view_b), normalize(NORMAL)) * map_n);
 	}
-	ROUGHNESS = clamp(ormh.g * (1.0 - 0.06 * macro), 0.08, 0.98);
+	ROUGHNESS = rough;
 	METALLIC = ormh.b;
 	AO = texture(ao_lut, vec2(UV2.x, 0.5)).r * mix(1.0, ormh.r, 0.55) * v_sky_access;
 }

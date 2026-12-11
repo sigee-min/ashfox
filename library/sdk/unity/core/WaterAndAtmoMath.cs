@@ -128,8 +128,77 @@
         public AshfoxWorldWeatherPreset SetWeather(string preset)
         {
             if (Manifest.worldState?.weatherPresets == null) return null;
-            foreach (var w in Manifest.worldState.weatherPresets) if (w.preset == preset) { ActiveWeather = preset; ApplyAtmosphereStage(); return w; }
+            foreach (var w in Manifest.worldState.weatherPresets) if (w.preset == preset)
+            {
+                ActiveWeather = preset;
+                _wetTargetRain = preset == "rain" ? Mathf.Clamp01(w.precipIntensity > 0f ? w.precipIntensity : 1f) : 0f;
+                ApplyAtmosphereStage();
+                PushWetnessGlobals();
+                return w;
+            }
             return null;
+        }
+        private static float WetReflectionTierIndex(string tier) => tier == "off" ? 0f : (tier == "ssr" ? 2f : 1f);
+        private static float WetApproachMoving(float y0, float g0, float g1, float dt, float timeSec)
+        {
+            float decay = Mathf.Exp(-dt / timeSec);
+            float lag = ((g1 - g0) * timeSec * (1f - decay)) / dt;
+            return g1 + (y0 - g0) * decay - lag;
+        }
+        private static float WetApproachAsym(float y0, float g0, float g1, float dt, float riseSec, float fallSec) =>
+            WetApproachMoving(y0, g0, g1, dt, (g0 + g1) * 0.5f > y0 ? riseSec : fallSec);
+        private static float WetPuddleTarget(float wetness) =>
+            (Mathf.Max(0f, wetness - AshfoxSdkTuning.WetPuddleThreshold) / (1f - AshfoxSdkTuning.WetPuddleThreshold)) * AshfoxSdkTuning.WetPuddleMaxCoverage;
+        private static float WetAdvancePuddles(float p0, float w0, float w1, float dt)
+        {
+            bool crosses = (w0 - AshfoxSdkTuning.WetPuddleThreshold) * (w1 - AshfoxSdkTuning.WetPuddleThreshold) < 0f;
+            if (!crosses) return WetApproachAsym(p0, WetPuddleTarget(w0), WetPuddleTarget(w1), dt, AshfoxSdkTuning.WetPuddleFillSec, AshfoxSdkTuning.WetPuddleDrainSec);
+            float split = (dt * (AshfoxSdkTuning.WetPuddleThreshold - w0)) / (w1 - w0);
+            float mid = split > 0f ? WetApproachAsym(p0, WetPuddleTarget(w0), WetPuddleTarget(AshfoxSdkTuning.WetPuddleThreshold), split, AshfoxSdkTuning.WetPuddleFillSec, AshfoxSdkTuning.WetPuddleDrainSec) : p0;
+            return dt - split > 0f ? WetApproachAsym(mid, WetPuddleTarget(AshfoxSdkTuning.WetPuddleThreshold), WetPuddleTarget(w1), dt - split, AshfoxSdkTuning.WetPuddleFillSec, AshfoxSdkTuning.WetPuddleDrainSec) : mid;
+        }
+        public AshfoxWetnessState GetWetness() => new AshfoxWetnessState
+        {
+            rainIntensity = _wetRainIntensity,
+            surfaceWetness = _wetSurface,
+            puddleCoverage = _wetPuddle,
+            reflectionTier = _wetReflectionTier,
+        };
+        public AshfoxWetnessState SetWetness(float? rainIntensity = null, float? surfaceWetness = null, float? puddleCoverage = null, string reflectionTier = null)
+        {
+            if (rainIntensity.HasValue && !float.IsNaN(rainIntensity.Value) && !float.IsInfinity(rainIntensity.Value))
+            {
+                _wetRainIntensity = Mathf.Clamp01(rainIntensity.Value);
+                _wetTargetRain = _wetRainIntensity;
+            }
+            if (surfaceWetness.HasValue && !float.IsNaN(surfaceWetness.Value) && !float.IsInfinity(surfaceWetness.Value)) _wetSurface = Mathf.Clamp01(surfaceWetness.Value);
+            if (puddleCoverage.HasValue && !float.IsNaN(puddleCoverage.Value) && !float.IsInfinity(puddleCoverage.Value)) _wetPuddle = Mathf.Clamp01(puddleCoverage.Value);
+            if (reflectionTier == "off" || reflectionTier == "puddle_env" || reflectionTier == "ssr") _wetReflectionTier = reflectionTier;
+            PushWetnessGlobals();
+            return GetWetness();
+        }
+        public AshfoxWetnessState UpdateWetness(float dt)
+        {
+            if (_disposed || dt <= 0f || float.IsNaN(dt) || float.IsInfinity(dt)) return GetWetness();
+            int steps = Math.Min(2048, Math.Max(1, Mathf.CeilToInt(dt / 0.25f)));
+            float h = dt / steps;
+            float r0 = _wetRainIntensity;
+            float wetness = _wetSurface;
+            float puddles = _wetPuddle;
+            for (int i = 0; i < steps; i++)
+            {
+                float w0 = wetness;
+                float ra = _wetTargetRain + (r0 - _wetTargetRain) * Mathf.Exp(-(i * h) / AshfoxSdkTuning.WetRainRampSec);
+                float rb = _wetTargetRain + (r0 - _wetTargetRain) * Mathf.Exp(-((i + 1) * h) / AshfoxSdkTuning.WetRainRampSec);
+                wetness = WetApproachAsym(w0, Mathf.Min(1f, ra / AshfoxSdkTuning.WetSaturationRain), Mathf.Min(1f, rb / AshfoxSdkTuning.WetSaturationRain), h, AshfoxSdkTuning.WetWettingSec, AshfoxSdkTuning.WetDryingSec);
+                puddles = WetAdvancePuddles(puddles, w0, wetness, h);
+            }
+            _wetRainIntensity = Mathf.Clamp01(_wetTargetRain + (r0 - _wetTargetRain) * Mathf.Exp(-dt / AshfoxSdkTuning.WetRainRampSec));
+            _wetSurface = Mathf.Clamp01(wetness);
+            _wetPuddle = Mathf.Clamp01(puddles);
+            if (_wetRainIntensity > 0f || _wetSurface > 0f) _wetRippleTime = Mathf.Repeat(_wetRippleTime + dt, 3600f);
+            PushWetnessGlobals();
+            return GetWetness();
         }
         private static Color ParseHexColor(string hex, Color fallback) => !string.IsNullOrEmpty(hex) && ColorUtility.TryParseHtmlString(hex, out var c) ? c : fallback;
         private AshfoxWorldTimeStage ResolveActiveTimeStage()
@@ -152,6 +221,7 @@
             if (_disposed || dt <= 0f) return;
             _skyTime += dt;
             PushSkyTime(_skyTime);
+            UpdateWetness(dt);
         }
         public float UpdateUnderwaterOptics(Camera mainCam, float waterY = float.NaN)
         {

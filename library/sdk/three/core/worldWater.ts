@@ -103,6 +103,9 @@ export function createAshfoxWaterMaterial(
   const ripple = extractWaterRippleMap(meshes);
   const hasDepth = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
   const hasSkyAccess = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_sky_access')));
+  const hasSkyExposure = [...meshes].some((m) =>
+    Boolean(m.geometry?.getAttribute('_sky_exposure')),
+  );
   const d = WORLD_WATER_DEFAULT_SETTINGS;
   const mat = new THREE.ShaderMaterial({
     vertexShader: threeAdapter().shaders.worldWaterVert,
@@ -137,6 +140,7 @@ export function createAshfoxWaterMaterial(
       uIsUnderwater: { value: 0 },
       uHasDepth: { value: hasDepth ? 1 : 0 },
       uHasSkyAccess: { value: hasSkyAccess ? 1 : 0 },
+      uHasSkyExposure: { value: hasSkyExposure ? 1 : 0 },
       uCameraSubterraneanFactor: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.45, 0.78, -0.42).normalize() },
       uSunColor: { value: new THREE.Color(1.0, 0.96, 0.88) },
@@ -144,6 +148,11 @@ export function createAshfoxWaterMaterial(
       uHorizonColor: { value: new THREE.Color('#c6dff4') },
       uFogColor: { value: new THREE.Color('#cfe4f7') },
       uFogDensity: { value: 0.0012 },
+      uSkyIrradiance: { value: new THREE.Color('#91b9e4') },
+      uDaylight: { value: 1 },
+      uRainIntensity: { value: 0 },
+      uWetness: { value: 0 },
+      uAshfoxRippleTime: { value: 0 },
       ...buildWaterOpticsUniforms(opts),
     },
   });

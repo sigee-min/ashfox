@@ -7,6 +7,7 @@ import {
 } from '../../settings';
 import { VFX_BURST_MATERIAL_PREFIX, VFX_ELEMENT_MATERIAL_PREFIX } from '../../vfx/blendRuntime';
 import { VFX_RUNTIME_BLEND } from '../../../../../library/sdk/spec/vfx';
+import { WETNESS_TUNING } from '../../../../../library/sdk/spec/wetness';
 import {
   ENCOUNTER_SEED_MIX,
   ENCOUNTER_XORSHIFT,
@@ -17,6 +18,7 @@ import {
 
 const T = WORLD_WATER_TUNING;
 const A = WORLD_ATMO_TUNING;
+const W = WETNESS_TUNING;
 const f = formatShaderFloat;
 
 const hlslDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
@@ -76,10 +78,25 @@ export const buildUnityWaterHlslDefines = (): string =>
     ['ASHFOX_AERIAL_RAYLEIGH_GAIN', f(A.aerialRayleighGain)],
     ['ASHFOX_AERIAL_MIE_GAIN', f(A.aerialMieGain)],
     ['ASHFOX_BLOOM_SAFE_MAX_LUM', f(T.bloomSafeMaxLum)],
+    ['ASHFOX_WET_DRY_CUTOFF', f(W.skyExposureDryCutoff)],
+    ['ASHFOX_WET_RIPPLE_FREQ', f(W.rippleFrequency)],
+    ['ASHFOX_WET_RIPPLE_SPEED', f(W.rippleSpeed)],
+  ]);
+
+export const buildUnityWetnessHlslDefines = (): string =>
+  hlslDefineBlock([
+    ['ASHFOX_WET_POROSITY_DARKEN', f(W.porosityDarkening)],
+    ['ASHFOX_WET_ROUGHNESS_DROP', f(W.roughnessDrop)],
+    ['ASHFOX_WET_MIN_ROUGHNESS', f(W.minWetRoughness)],
+    ['ASHFOX_WET_NORMAL_FLATTEN', f(W.normalFlatten)],
+    ['ASHFOX_WET_RIPPLE_FREQ', f(W.rippleFrequency)],
+    ['ASHFOX_WET_RIPPLE_SPEED', f(W.rippleSpeed)],
+    ['ASHFOX_WET_VERTICAL_SHEEN', f(W.verticalSheenGain)],
+    ['ASHFOX_WET_DRY_CUTOFF', f(W.skyExposureDryCutoff)],
   ]);
 
 export const buildUnityPomHlslDefines = (): string =>
-  hlslDefineBlock([['ASHFOX_POM_MID_TIER_MAX_M', f(T.pomMidTierMaxM)]]);
+  `${hlslDefineBlock([['ASHFOX_POM_MID_TIER_MAX_M', f(T.pomMidTierMaxM)]])}\n${buildUnityWetnessHlslDefines()}`;
 
 const buildVfxSwitchArms = (): string =>
   Object.entries(VFX_RUNTIME_BLEND)
@@ -142,6 +159,17 @@ const unityOffhandIkLines = (): readonly string[] => [
   '        };',
 ];
 
+const unityWetnessConstLines = (): readonly string[] => [
+  `        public const float WetSaturationRain = ${cFloat(W.wetSaturationRain)};`,
+  `        public const float WetPuddleThreshold = ${cFloat(W.puddleThreshold)};`,
+  `        public const float WetPuddleMaxCoverage = ${cFloat(W.puddleMaxCoverage)};`,
+  `        public const float WetRainRampSec = ${cFloat(W.rainRampSec)};`,
+  `        public const float WetWettingSec = ${cFloat(W.wettingSec)};`,
+  `        public const float WetDryingSec = ${cFloat(W.dryingSec)};`,
+  `        public const float WetPuddleFillSec = ${cFloat(W.puddleFillSec)};`,
+  `        public const float WetPuddleDrainSec = ${cFloat(W.puddleDrainSec)};`,
+];
+
 export const buildUnityRuntimeTuningBlock = (
   crowdShader: string,
   terrainArrayShader: string,
@@ -152,6 +180,7 @@ export const buildUnityRuntimeTuningBlock = (
     '    {',
     ...unityWaterConstLines(),
     ...unityAtmoConstLines(),
+    ...unityWetnessConstLines(),
     `        public const string VfxElementPrefix = ${JSON.stringify(VFX_ELEMENT_MATERIAL_PREFIX)};`,
     `        public const string VfxBurstPrefix = ${JSON.stringify(VFX_BURST_MATERIAL_PREFIX)};`,
     `        public const uint EncounterSeedMix = 0x${ENCOUNTER_SEED_MIX.toString(16).toUpperCase()}u;`,

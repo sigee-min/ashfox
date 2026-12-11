@@ -39,12 +39,18 @@ export {
 } from './water.ts';
 export {
   DEFAULT_WETNESS_STATE,
+  WETNESS_DYNAMICS,
   WETNESS_TUNING,
   WETNESS_UNIFORMS,
+  WetnessController,
   normalizeWetnessState,
+  reflectionTierIndex,
   stepWetnessState,
+  weatherRainTarget,
   type AshfoxReflectionTier,
   type AshfoxWetnessState,
+  type WetnessDynamicsSpec,
+  type WetnessTuningSpec,
 } from './wetness.ts';
 export {
   ANIM_CULL_DISTANCE,

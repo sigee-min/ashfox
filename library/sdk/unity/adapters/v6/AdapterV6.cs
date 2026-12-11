@@ -57,6 +57,15 @@
             Shader.SetGlobalFloat("_AshfoxSkyTime", skyTime);
             if (_skyboxMat != null) _skyboxMat.SetFloat("_SkyTime", skyTime);
         }
+        private void PushWetnessGlobals()
+        {
+            Shader.SetGlobalFloat("uAshfoxRainIntensity", _wetRainIntensity);
+            Shader.SetGlobalFloat("uAshfoxSurfaceWetness", _wetSurface);
+            Shader.SetGlobalFloat("uAshfoxPuddleCoverage", _wetPuddle);
+            Shader.SetGlobalFloat("uAshfoxRippleTime", _wetRippleTime);
+            Shader.SetGlobalFloat("uAshfoxReflectionTier", WetReflectionTierIndex(_wetReflectionTier));
+            Shader.SetGlobalFloat("_AshfoxWaterLevel", _hasWaterGridData || _waterRenderers.Count > 0 ? _waterPlaneY : _wetWaterLevel);
+        }
         private void ApplyUnderwaterOptics(float uw)
         {
             Shader.SetGlobalFloat("_AshfoxUnderwater", uw);
@@ -155,6 +164,7 @@
             Shader.SetGlobalVector("_AshfoxSunDir", sunDir); Shader.SetGlobalColor("_AshfoxZenithColor", zenith); Shader.SetGlobalColor("_AshfoxHorizonColor", horizon);
             _hasWaterAtmosphere = true; _waterSunDir = sunDir; _waterSunColor = sunCol * (0.2f + 0.8f * daylight); _waterSkyColor = zenith; _waterHorizonColor = horizon;
             PushWaterAtmosphere();
+            PushWetnessGlobals();
             Shader.SetGlobalFloat("_AshfoxAerialNear", AshfoxSdkTuning.AerialNearM); Shader.SetGlobalFloat("_AshfoxAerialMid", AshfoxSdkTuning.AerialMidM); Shader.SetGlobalFloat("_AshfoxAerialFar", AshfoxSdkTuning.AerialFarM);
             DynamicGI.UpdateEnvironment();
         }

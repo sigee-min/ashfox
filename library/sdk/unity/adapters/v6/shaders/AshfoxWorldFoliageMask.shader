@@ -19,6 +19,7 @@ Shader "Ashfox/WorldFoliageMask"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
+            // @ashfox:tuning
 
             sampler2D _MainTex;
 
@@ -43,6 +44,90 @@ Shader "Ashfox/WorldFoliageMask"
             float _AshfoxSubZoneCount;
             float4 _AshfoxSubZonesXZ[16];
             float4 _AshfoxSubZonesY[16];
+            float _AshfoxHasSkyExposure;
+            float uAshfoxRainIntensity;
+            float uAshfoxSurfaceWetness;
+            float uAshfoxPuddleCoverage;
+            float uAshfoxRippleTime;
+            float uAshfoxReflectionTier;
+
+            // @ashfox:generated-start noise
+            // Generated from library/sdk/shader-core/noise.core.glsl (hlsl); do not edit.
+            // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
+            float ashfoxHash21(float2 p) {
+              float3 p3 = frac(p.xyx * 0.1031);
+              p3 += dot(p3, p3.yzx + 33.33);
+              return frac((p3.x + p3.y) * p3.z);
+            }
+
+            float ashfoxValueNoise(float2 p) {
+              float2 i = floor(p);
+              float2 f = frac(p);
+              float2 u = f * f * (3.0 - 2.0 * f);
+              float a = ashfoxHash21(i);
+              float b = ashfoxHash21(i + float2(1.0, 0.0));
+              float c = ashfoxHash21(i + float2(0.0, 1.0));
+              float d = ashfoxHash21(i + float2(1.0, 1.0));
+              return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            float ashfoxFbm2(float2 p, float gain) {
+              float2 q = p;
+              float sum = 0.0;
+              float amp = 0.5;
+              for (int i = 0; i < 5; i++) {
+                sum += amp * ashfoxValueNoise(q);
+                q = q * 2.02 + float2(17.0, 9.2);
+                amp *= gain;
+              }
+              return sum;
+            }
+            // @ashfox:generated-end noise
+            // @ashfox:generated-start wetness
+            // Generated from library/sdk/shader-core/wetness.core.glsl (hlsl); do not edit.
+            // Global rain wetness PBR; requires noise.
+            // Rain is gated strictly by _SKY_EXPOSURE; the cave-only _SKY_ACCESS never gates rain.
+            float ashfoxWetSkyMask(float skyExposure, float surfaceWetness, float dryCutoff) {
+              if (surfaceWetness <= 0.0 || skyExposure <= dryCutoff) {
+                return 0.0;
+              }
+              return saturate(surfaceWetness) * smoothstep(dryCutoff, 1.0, skyExposure);
+            }
+
+            float ashfoxWetPuddleMask(float wetMask, float puddleCoverage, float cavity, float upFacing) {
+              if (wetMask <= 0.0 || puddleCoverage <= 0.0) {
+                return 0.0;
+              }
+              float level = smoothstep(0.85, 0.97, upFacing);
+              float threshold = 1.0 - puddleCoverage;
+              return wetMask * level * smoothstep(threshold - 0.08, threshold + 0.08, cavity);
+            }
+
+            float3 ashfoxWetRippleNormal(float2 worldXZ, float time, float rainIntensity, float2 frequencySpeed) {
+              float2 local = frac(worldXZ) - 0.5;
+              float t = frac(time * frequencySpeed.y + ashfoxHash21(floor(worldXZ)));
+              float r = length(local);
+              float ring = sin((r - t * 0.5) * frequencySpeed.x * 6.2831853) * (1.0 - t) * (1.0 - smoothstep(0.0, 0.5, r));
+              float2 dir = local / max(r, 0.0001);
+              float amp = ring * saturate(rainIntensity) * 0.35;
+              return normalize(float3(dir.x * amp, 1.0, dir.y * amp));
+            }
+
+            float ashfoxWetVerticalSheen(float wetMask, float upFacing, float viewFresnel, float gain) {
+              float vertical = 1.0 - saturate(abs(upFacing));
+              return wetMask * vertical * viewFresnel * gain;
+            }
+
+            void ashfoxApplyWetnessPbr(inout float3 albedo, inout float roughness, inout float3 normal, float wetMask, float puddleMask, float porosity, float4 darkenDropMinFlatten) {
+              if (wetMask <= 0.0 && puddleMask <= 0.0) {
+                return;
+              }
+              albedo *= 1.0 - darkenDropMinFlatten.x * saturate(porosity) * wetMask;
+              float wetRough = max(roughness * (1.0 - darkenDropMinFlatten.y * wetMask), darkenDropMinFlatten.z);
+              roughness = lerp(min(roughness, wetRough), darkenDropMinFlatten.z, puddleMask);
+              normal = normalize(lerp(normal, float3(0.0, 1.0, 0.0), ((float3)(saturate(darkenDropMinFlatten.w * puddleMask)))));
+            }
+            // @ashfox:generated-end wetness
 
             float ashfoxFloraSkyAccess(float3 wp)
             {
@@ -86,6 +171,7 @@ Shader "Ashfox/WorldFoliageMask"
                 float3 vViewDir : TEXCOORD3;
                 float vFloraFade : TEXCOORD4;
                 float4 vAshfoxAerial : TEXCOORD5;
+                float vSkyExposure : TEXCOORD6;
             };
 
             v2f vert(appdata v)
@@ -160,6 +246,7 @@ Shader "Ashfox/WorldFoliageMask"
                 float fogFactor = unity_FogParams.x * aerialDist;
                 float expFog = 1.0 - exp2(-(fogFactor * fogFactor));
                 o.vAshfoxAerial = float4(scatterCol, clamp(max(rayleighT, expFog), 0.0, 0.96));
+                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 ? saturate(v.color.a) : 1.0;
                 return o;
             }
 
@@ -171,6 +258,20 @@ Shader "Ashfox/WorldFoliageMask"
                 float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
                 float3 viewDirW = normalize(i.vViewDir);
                 float3 n = normalize(i.worldNorm);
+                float wetMask = ashfoxWetSkyMask(i.vSkyExposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
+                if (wetMask > 0.0)
+                {
+                    float wetRough = 0.92;
+                    ashfoxApplyWetnessPbr(
+                        col.rgb,
+                        wetRough,
+                        n,
+                        wetMask,
+                        0.0,
+                        0.45,
+                        float4(ASHFOX_WET_POROSITY_DARKEN, ASHFOX_WET_ROUGHNESS_DROP, ASHFOX_WET_MIN_ROUGHNESS, ASHFOX_WET_NORMAL_FLATTEN)
+                    );
+                }
                 float ndl = saturate(dot(n, sunDir) * 0.5 + 0.5);
                 float hemiUp = 0.5 + 0.5 * n.y;
                 float3 sssHalf = normalize(sunDir + n * 0.45);

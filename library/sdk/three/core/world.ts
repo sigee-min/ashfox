@@ -4,6 +4,12 @@ import {
   ASHFOX_WATER_COMPOSITE_LAYER,
   WORLD_WATER_DEFAULT_SETTINGS,
 } from '../../spec/water';
+import {
+  DEFAULT_WETNESS_STATE,
+  WETNESS_DYNAMICS,
+  WetnessController,
+  weatherRainTarget,
+} from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import type { LookQualityTier } from '../../spec/look';
 import { readWorldManifest } from '../../spec/worldManifest';
@@ -28,6 +34,11 @@ import {
   queryChunkWalkableAt,
   sampleSubVerticalSpanAt,
 } from './worldSubQuery';
+import {
+  prepareDynamicLifeWetExposure,
+  queryChunkWetExposure,
+  syncDynamicLifeWetExposure,
+} from './worldWetExposure';
 import { createWorldStreamer } from './worldStream';
 import type {
   AshfoxExportedWaterConfig,
@@ -88,6 +99,8 @@ function createWorldHandle(
     ...(worldOpts?.quality ? { quality: worldOpts.quality } : {}),
   });
   rollback.push(() => life.dispose());
+  prepareDynamicLifeWetExposure(life.group);
+  const wetness = new WetnessController(DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS);
   const horizon = cloneAshfoxScene(horizonTpl.scene);
   horizon.name = 'world_horizon';
   horizon.userData.ashfoxRole = 'horizon';
@@ -152,6 +165,15 @@ function createWorldHandle(
       ) {
         ownedWaterMat.uniforms.uHasSkyAccess!.value = 1;
       }
+      if (
+        !(ownedWaterMat.uniforms.uHasSkyExposure!.value > 0.5) &&
+        [...waterMeshes].some((m) => Boolean(m.geometry?.getAttribute('_sky_exposure')))
+      ) {
+        ownedWaterMat.uniforms.uHasSkyExposure!.value = 1;
+      }
+    }
+    if (waterMeshes.size > 0 && typeof manifest.seaLevel === 'number') {
+      atmosphere?.setWaterLevel(manifest.seaLevel);
     }
     for (const mesh of waterMeshes) {
       mesh.material =
@@ -188,7 +210,16 @@ function createWorldHandle(
   let disposed = false;
   let atmosphere: AshfoxWorldAtmosphere | undefined;
   let post: AshfoxWorldPost | undefined;
+  const syncWaterWetness = (): void => {
+    if (!ownedWaterMat) return;
+    const wet = wetness.getState();
+    const u = ownedWaterMat.uniforms;
+    u.uRainIntensity!.value = wet.rainIntensity;
+    u.uWetness!.value = wet.surfaceWetness;
+    u.uAshfoxRippleTime!.value = wetness.getRippleTime();
+  };
   const syncWaterAtmo = (): void => {
+    syncWaterWetness();
     if (!atmosphere) return;
     floraSunDirUniform.value.copy(atmosphere.getSunDirection());
     if (!ownedWaterMat) return;
@@ -200,6 +231,8 @@ function createWorldHandle(
     (u.uHorizonColor!.value as THREE.Color).copy(env.horizonColor);
     (u.uFogColor!.value as THREE.Color).copy(env.fogColor);
     u.uFogDensity!.value = env.fogDensity;
+    (u.uSkyIrradiance!.value as THREE.Color).copy(env.skyIrradiance);
+    u.uDaylight!.value = env.daylight;
   };
   let initRenderer = worldOpts?.renderer ?? runtimeRenderer;
   const attachAtmosphere = (
@@ -211,9 +244,13 @@ function createWorldHandle(
     if (!atmosphere) {
       atmosphere = createAshfoxWorldAtmosphere(scene, renderer, {
         quality: worldOpts?.quality,
+        wetnessController: wetness,
       });
       atmosphere.attach(root, camera);
       atmosphere.setEnabled(true);
+      if (waterMeshes.size > 0 && typeof manifest.seaLevel === 'number') {
+        atmosphere.setWaterLevel(manifest.seaLevel);
+      }
       const st = manifest.worldState?.timeStages.find((s) => s.stage === activeTime);
       const weather = manifest.worldState?.weatherPresets.find((w) => w.preset === activeWeather);
       if (
@@ -357,8 +394,25 @@ function createWorldHandle(
       activeWeather = preset;
       windVec.x = hit.windSpeed * 0.82;
       windVec.z = hit.windSpeed * 0.57;
+      wetness.setTargetRain(weatherRainTarget(hit.preset, hit.precipIntensity));
+      atmosphere?.syncWetness();
       applyAtmo();
+      syncWaterWetness();
       return hit;
+    },
+    setWetness(partial) {
+      const next = wetness.setWetness(partial);
+      atmosphere?.syncWetness();
+      syncWaterWetness();
+      return next;
+    },
+    getWetness: () => wetness.getState(),
+    queryWetExposureAt(wx, wy, wz) {
+      const halfSz = manifest.size * 0.5;
+      const cx = Math.floor((wx + halfSz) / manifest.chunkSize);
+      const cz = Math.floor((wz + halfSz) / manifest.chunkSize);
+      const chunk = streamer.loaded.get(`${cx}_${cz}`)?.handle;
+      return queryChunkWetExposure(chunk, manifest, wx, wy, wz);
     },
     getActiveNightLights: () =>
       activeTime === 'night' ? (manifest.worldState?.nightLights ?? []) : [],
@@ -414,8 +468,17 @@ function createWorldHandle(
           ownedWaterMat.uniforms.uCameraSubterraneanFactor.value = subFactor;
         }
       }
-      if (atmosphere) atmosphere.update(camera, dt);
-      else lighting.update(camera, dt);
+      if (atmosphere?.isActive()) atmosphere.update(camera, dt);
+      else {
+        wetness.update(dt);
+        atmosphere?.syncWetness();
+        lighting.update(camera, dt);
+      }
+      syncWaterWetness();
+      const wetState = wetness.getState();
+      if (wetState.surfaceWetness > 0 || wetState.rainIntensity > 0) {
+        syncDynamicLifeWetExposure(life.group, handle.queryWetExposureAt);
+      }
     },
     findPath: (fromPt, toPt) => findWorldPathMultiLayer(manifest.navGraph, fromPt, toPt),
     heightAt(wx, wz, refY) {

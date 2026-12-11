@@ -17,6 +17,7 @@ Shader "Ashfox/CrowdBatLit"
       #pragma fragment frag
       #pragma multi_compile_instancing
       #include "UnityCG.cginc"
+      // @ashfox:tuning
       sampler2D _MainTex;
       sampler2D _AshfoxBatTex;
       CBUFFER_START(UnityPerMaterial)
@@ -26,12 +27,95 @@ Shader "Ashfox/CrowdBatLit"
         float4 _AshfoxBatTex_TexelSize;
       CBUFFER_END
       float _AshfoxBatTime; float4 _AshfoxBatNormScale = float4(1,1,1,0);
+      float _AshfoxHasSkyExposure;
+      float uAshfoxRainIntensity;
+      float uAshfoxSurfaceWetness;
+      float uAshfoxPuddleCoverage;
+      float uAshfoxRippleTime;
+      float uAshfoxReflectionTier;
+      // @ashfox:generated-start noise
+      // Generated from library/sdk/shader-core/noise.core.glsl (hlsl); do not edit.
+      // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
+      float ashfoxHash21(float2 p) {
+        float3 p3 = frac(p.xyx * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return frac((p3.x + p3.y) * p3.z);
+      }
+
+      float ashfoxValueNoise(float2 p) {
+        float2 i = floor(p);
+        float2 f = frac(p);
+        float2 u = f * f * (3.0 - 2.0 * f);
+        float a = ashfoxHash21(i);
+        float b = ashfoxHash21(i + float2(1.0, 0.0));
+        float c = ashfoxHash21(i + float2(0.0, 1.0));
+        float d = ashfoxHash21(i + float2(1.0, 1.0));
+        return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+      }
+
+      float ashfoxFbm2(float2 p, float gain) {
+        float2 q = p;
+        float sum = 0.0;
+        float amp = 0.5;
+        for (int i = 0; i < 5; i++) {
+          sum += amp * ashfoxValueNoise(q);
+          q = q * 2.02 + float2(17.0, 9.2);
+          amp *= gain;
+        }
+        return sum;
+      }
+      // @ashfox:generated-end noise
+      // @ashfox:generated-start wetness
+      // Generated from library/sdk/shader-core/wetness.core.glsl (hlsl); do not edit.
+      // Global rain wetness PBR; requires noise.
+      // Rain is gated strictly by _SKY_EXPOSURE; the cave-only _SKY_ACCESS never gates rain.
+      float ashfoxWetSkyMask(float skyExposure, float surfaceWetness, float dryCutoff) {
+        if (surfaceWetness <= 0.0 || skyExposure <= dryCutoff) {
+          return 0.0;
+        }
+        return saturate(surfaceWetness) * smoothstep(dryCutoff, 1.0, skyExposure);
+      }
+
+      float ashfoxWetPuddleMask(float wetMask, float puddleCoverage, float cavity, float upFacing) {
+        if (wetMask <= 0.0 || puddleCoverage <= 0.0) {
+          return 0.0;
+        }
+        float level = smoothstep(0.85, 0.97, upFacing);
+        float threshold = 1.0 - puddleCoverage;
+        return wetMask * level * smoothstep(threshold - 0.08, threshold + 0.08, cavity);
+      }
+
+      float3 ashfoxWetRippleNormal(float2 worldXZ, float time, float rainIntensity, float2 frequencySpeed) {
+        float2 local = frac(worldXZ) - 0.5;
+        float t = frac(time * frequencySpeed.y + ashfoxHash21(floor(worldXZ)));
+        float r = length(local);
+        float ring = sin((r - t * 0.5) * frequencySpeed.x * 6.2831853) * (1.0 - t) * (1.0 - smoothstep(0.0, 0.5, r));
+        float2 dir = local / max(r, 0.0001);
+        float amp = ring * saturate(rainIntensity) * 0.35;
+        return normalize(float3(dir.x * amp, 1.0, dir.y * amp));
+      }
+
+      float ashfoxWetVerticalSheen(float wetMask, float upFacing, float viewFresnel, float gain) {
+        float vertical = 1.0 - saturate(abs(upFacing));
+        return wetMask * vertical * viewFresnel * gain;
+      }
+
+      void ashfoxApplyWetnessPbr(inout float3 albedo, inout float roughness, inout float3 normal, float wetMask, float puddleMask, float porosity, float4 darkenDropMinFlatten) {
+        if (wetMask <= 0.0 && puddleMask <= 0.0) {
+          return;
+        }
+        albedo *= 1.0 - darkenDropMinFlatten.x * saturate(porosity) * wetMask;
+        float wetRough = max(roughness * (1.0 - darkenDropMinFlatten.y * wetMask), darkenDropMinFlatten.z);
+        roughness = lerp(min(roughness, wetRough), darkenDropMinFlatten.z, puddleMask);
+        normal = normalize(lerp(normal, float3(0.0, 1.0, 0.0), ((float3)(saturate(darkenDropMinFlatten.w * puddleMask)))));
+      }
+      // @ashfox:generated-end wetness
       UNITY_INSTANCING_BUFFER_START(Props)
         UNITY_DEFINE_INSTANCED_PROP(float4, _AshfoxBatClip)
         UNITY_DEFINE_INSTANCED_PROP(float4, _AshfoxBatState)
       UNITY_INSTANCING_BUFFER_END(Props)
       struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; uint4 joints : BLENDINDICES; float4 weights : BLENDWEIGHT; UNITY_VERTEX_INPUT_INSTANCE_ID };
-      struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 normal : TEXCOORD1; };
+      struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 normal : TEXCOORD1; float3 worldPos : TEXCOORD2; float vSkyExposure : TEXCOORD3; };
       float4 SampleBat(int bone, int off, int row) { return tex2Dlod(_AshfoxBatTex, float4((bone * 3 + off + 0.5) * _AshfoxBatTex_TexelSize.x, (row + 0.5) * _AshfoxBatTex_TexelSize.y, 0, 0)); }
       void AccumBone(int bone, float w, int r0, int r1, float f, float4 p4, float3 n3, inout float3 ap, inout float3 an) {
         if (w <= 0.0) return;
@@ -60,9 +144,25 @@ Shader "Ashfox/CrowdBatLit"
           AccumBone((int)v.joints.w, v.weights.w, r0, r1, frac(fr), p4, ln, ap, an);
           lp = ap; float nl = length(an); if (nl > 0.00001) ln = an / nl;
         }
-        o.pos = UnityObjectToClipPos(float4(lp, 1.0)); o.uv = v.uv; o.normal = UnityObjectToWorldNormal(ln); return o;
+        o.pos = UnityObjectToClipPos(float4(lp, 1.0)); o.uv = v.uv; o.normal = UnityObjectToWorldNormal(ln); o.worldPos = mul(unity_ObjectToWorld, float4(lp, 1.0)).xyz; o.vSkyExposure = 1.0; return o;
       }
-      fixed4 frag(v2f i) : SV_Target { fixed4 col = tex2D(_MainTex, i.uv) * _Color; clip(col.a - _Cutoff); col.rgb *= (0.45 + 0.55 * saturate(i.normal.y * 0.5 + 0.5)); return col; }
+      fixed4 frag(v2f i) : SV_Target {
+        fixed4 col = tex2D(_MainTex, i.uv) * _Color;
+        clip(col.a - _Cutoff);
+        float3 wn = normalize(i.normal);
+        float wetMask = ashfoxWetSkyMask(i.vSkyExposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
+        float wetSheen = 0.0;
+        if (wetMask > 0.0) {
+          float rough = 0.78;
+          ashfoxApplyWetnessPbr(col.rgb, rough, wn, wetMask, 0.0, 0.75, float4(ASHFOX_WET_POROSITY_DARKEN, ASHFOX_WET_ROUGHNESS_DROP, ASHFOX_WET_MIN_ROUGHNESS, ASHFOX_WET_NORMAL_FLATTEN));
+          float f1 = 1.0 - saturate(dot(wn, normalize(_WorldSpaceCameraPos - i.worldPos)));
+          float f2 = f1 * f1;
+          wetSheen = ashfoxWetVerticalSheen(wetMask, wn.y, f2 * f2, ASHFOX_WET_VERTICAL_SHEEN);
+        }
+        col.rgb *= (0.45 + 0.55 * saturate(wn.y * 0.5 + 0.5));
+        col.rgb += wetSheen * 0.25;
+        return col;
+      }
       ENDCG
     }
   }

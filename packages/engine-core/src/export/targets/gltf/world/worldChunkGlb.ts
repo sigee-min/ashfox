@@ -306,6 +306,7 @@ const assembleChunkNodes = (
           tierNodes,
           built.scatterMats,
           true,
+          lods.lod0.skyExposureSampler,
         )
       : { usesInstancing: false, lod0Draws: 0 };
   nodes[0]!.children = children;

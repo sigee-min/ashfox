@@ -51,6 +51,13 @@ Shader "Ashfox/WorldTerrainArray"
             float _AshfoxAerialNear;
             float _AshfoxAerialMid;
             float _AshfoxAerialFar;
+            float _AshfoxHasSkyExposure;
+            float _AshfoxWaterLevel;
+            float uAshfoxRainIntensity;
+            float uAshfoxSurfaceWetness;
+            float uAshfoxPuddleCoverage;
+            float uAshfoxRippleTime;
+            float uAshfoxReflectionTier;
 
             float ashfoxComputeSubSkyAccess(float3 wp)
             {
@@ -295,12 +302,59 @@ Shader "Ashfox/WorldTerrainArray"
             }
             // @ashfox:generated-end aerial
 
+            // @ashfox:generated-start wetness
+            // Generated from library/sdk/shader-core/wetness.core.glsl (hlsl); do not edit.
+            // Global rain wetness PBR; requires noise.
+            // Rain is gated strictly by _SKY_EXPOSURE; the cave-only _SKY_ACCESS never gates rain.
+            float ashfoxWetSkyMask(float skyExposure, float surfaceWetness, float dryCutoff) {
+              if (surfaceWetness <= 0.0 || skyExposure <= dryCutoff) {
+                return 0.0;
+              }
+              return saturate(surfaceWetness) * smoothstep(dryCutoff, 1.0, skyExposure);
+            }
+
+            float ashfoxWetPuddleMask(float wetMask, float puddleCoverage, float cavity, float upFacing) {
+              if (wetMask <= 0.0 || puddleCoverage <= 0.0) {
+                return 0.0;
+              }
+              float level = smoothstep(0.85, 0.97, upFacing);
+              float threshold = 1.0 - puddleCoverage;
+              return wetMask * level * smoothstep(threshold - 0.08, threshold + 0.08, cavity);
+            }
+
+            float3 ashfoxWetRippleNormal(float2 worldXZ, float time, float rainIntensity, float2 frequencySpeed) {
+              float2 local = frac(worldXZ) - 0.5;
+              float t = frac(time * frequencySpeed.y + ashfoxHash21(floor(worldXZ)));
+              float r = length(local);
+              float ring = sin((r - t * 0.5) * frequencySpeed.x * 6.2831853) * (1.0 - t) * (1.0 - smoothstep(0.0, 0.5, r));
+              float2 dir = local / max(r, 0.0001);
+              float amp = ring * saturate(rainIntensity) * 0.35;
+              return normalize(float3(dir.x * amp, 1.0, dir.y * amp));
+            }
+
+            float ashfoxWetVerticalSheen(float wetMask, float upFacing, float viewFresnel, float gain) {
+              float vertical = 1.0 - saturate(abs(upFacing));
+              return wetMask * vertical * viewFresnel * gain;
+            }
+
+            void ashfoxApplyWetnessPbr(inout float3 albedo, inout float roughness, inout float3 normal, float wetMask, float puddleMask, float porosity, float4 darkenDropMinFlatten) {
+              if (wetMask <= 0.0 && puddleMask <= 0.0) {
+                return;
+              }
+              albedo *= 1.0 - darkenDropMinFlatten.x * saturate(porosity) * wetMask;
+              float wetRough = max(roughness * (1.0 - darkenDropMinFlatten.y * wetMask), darkenDropMinFlatten.z);
+              roughness = lerp(min(roughness, wetRough), darkenDropMinFlatten.z, puddleMask);
+              normal = normalize(lerp(normal, float3(0.0, 1.0, 0.0), ((float3)(saturate(darkenDropMinFlatten.w * puddleMask)))));
+            }
+            // @ashfox:generated-end wetness
+
             struct appdata
             {
                 float4 vertex : POSITION;
                 float3 normal : NORMAL;
                 float2 uv : TEXCOORD0;
                 float2 uv1 : TEXCOORD1;
+                float2 uv2 : TEXCOORD2;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -314,6 +368,9 @@ Shader "Ashfox/WorldTerrainArray"
                 float vSkyAccess : TEXCOORD4;
                 float camDist : TEXCOORD5;
                 float4 vAshfoxAerial : TEXCOORD6;
+                float3 worldPos : TEXCOORD7;
+                float3 worldNorm : TEXCOORD8;
+                float vSkyExposure : TEXCOORD9;
             };
 
             v2f vert(appdata v)
@@ -351,6 +408,9 @@ Shader "Ashfox/WorldTerrainArray"
                 o.vAshfoxMacroVal = ashfoxMacroValue(worldPos, _MacroScales.xy);
                 float skyAccess = ashfoxComputeSubSkyAccess(worldPos);
                 o.vSkyAccess = skyAccess;
+                o.worldPos = worldPos;
+                o.worldNorm = wn;
+                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 ? saturate(v.uv2.x) : 1.0;
 
                 float nearM = _AshfoxAerialNear > 0.5 ? _AshfoxAerialNear : 36.0;
                 float midM = _AshfoxAerialMid > 0.5 ? _AshfoxAerialMid : 210.0;
@@ -412,6 +472,47 @@ Shader "Ashfox/WorldTerrainArray"
                 float3 macroTint = lerp(float3(0.97, 0.99, 1.02), float3(1.03, 1.00, 0.96), macro * 0.5 + 0.5);
                 float skyAo = tex2D(_AoLut, float2(i.uv1.x, 0.5)).r * lerp(1.0, ormh.r, 0.55);
                 col.rgb *= (1.0 + 0.07 * macro) * macroTint * lerp(0.55, 1.0, skyAo) * i.vSkyAccess;
+                float shoreH = i.worldPos.y - _AshfoxWaterLevel;
+                if (uAshfoxSurfaceWetness > 0.0 || (shoreH >= -0.05 && shoreH <= 0.35))
+                {
+                    float3 wetN = normalize(i.worldNorm);
+                    float upFacing = clamp(wetN.y, -1.0, 1.0);
+                    float rainWet = ashfoxWetSkyMask(i.vSkyExposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
+                    float shoreWet = (shoreH >= -0.05 && shoreH <= 0.35)
+                        ? (1.0 - smoothstep(0.0, 0.35, max(shoreH, 0.0))) * 0.85 * smoothstep(0.05, 0.45, upFacing)
+                        : 0.0;
+                    float wetMask = max(rainWet, shoreWet);
+                    float cavity = 0.65 * ashfoxValueNoise(i.worldPos.xz * 0.22) + 0.35 * ashfoxValueNoise(i.worldPos.xz * 0.78);
+                    float puddleMask = ashfoxWetPuddleMask(rainWet, uAshfoxPuddleCoverage, cavity, upFacing);
+                    if (wetMask > 0.0 || puddleMask > 0.0)
+                    {
+                        float wetRough = clamp(ormh.g * (1.0 - 0.06 * macro), 0.08, 0.98);
+                        float porosity = (1.0 - ormh.b) * clamp(wetRough, 0.15, 1.0);
+                        ashfoxApplyWetnessPbr(
+                            col.rgb,
+                            wetRough,
+                            wetN,
+                            wetMask,
+                            puddleMask,
+                            porosity,
+                            float4(ASHFOX_WET_POROSITY_DARKEN, ASHFOX_WET_ROUGHNESS_DROP, ASHFOX_WET_MIN_ROUGHNESS, ASHFOX_WET_NORMAL_FLATTEN)
+                        );
+                        if (puddleMask > 0.001 && uAshfoxRainIntensity > 0.001)
+                        {
+                            float3 ripN = ashfoxWetRippleNormal(i.worldPos.xz * 0.65, uAshfoxRippleTime, uAshfoxRainIntensity, float2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
+                            wetN = normalize(lerp(wetN, ripN, saturate(puddleMask * 0.55)));
+                        }
+                        float3 wetV = normalize(_WorldSpaceCameraPos - i.worldPos);
+                        float f1 = 1.0 - saturate(dot(wetN, wetV));
+                        float f2 = f1 * f1;
+                        float sheen = ashfoxWetVerticalSheen(rainWet, upFacing, f2 * f2, ASHFOX_WET_VERTICAL_SHEEN);
+                        if (uAshfoxReflectionTier > 0.5)
+                        {
+                            float3 envTint = lerp(_AshfoxHorizonColor.rgb, _AshfoxZenithColor.rgb, 0.45);
+                            col.rgb = lerp(col.rgb, envTint, saturate(puddleMask * (0.18 + 0.42 * f2) + sheen * 0.28));
+                        }
+                    }
+                }
                 col.rgb = lerp(col.rgb, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
                 return col;
             }
