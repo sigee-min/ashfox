@@ -1,6 +1,5 @@
-import { auditSubmetric, ramp, round4, type AuditSubmetricShape } from '@ashfox/internal-contracts';
+import { ramp, round4 } from '@ashfox/internal-contracts';
 import type {
-  StructureAuditDeduction,
   StructureAuditGate,
   StructureGrid,
   StructureLightingField,
@@ -8,6 +7,7 @@ import type {
 import { SEMANTIC_INTERIOR_GATE_IDS } from '../../compiler/structure/interior/facingAudit';
 import type { CirculationResult } from './circulation';
 import type { PaletteStateMeta } from './paletteMeta';
+import { scoreStructureSpecs, structureScoreSpec } from './scoreSpec';
 
 const LIGHT_DIRS: readonly [number, number, number][] = [
   [1, 0, 0],
@@ -111,48 +111,6 @@ export const computeLitInteriorRatio = (
   }
   return interior > 0 ? round4(lit / interior) : 0;
 };
-
-const scoreInteriorSpecs = (
-  specs: readonly {
-    readonly metric: AuditSubmetricShape;
-    readonly fix: string;
-  }[],
-) => {
-  const metrics = specs.map((s) => s.metric);
-  const deductions: StructureAuditDeduction[] = [];
-  for (const s of specs) {
-    const lost = Number((s.metric.maxScore - s.metric.score).toFixed(2));
-    if (lost > 0.25) {
-      deductions.push({
-        metricId: s.metric.id,
-        pillar: 'interior',
-        lostPoints: lost,
-        summary: `${s.metric.label}: ${s.metric.detail}`,
-        targets: [],
-        fix: s.fix,
-      });
-    }
-  }
-  return {
-    score: Number(metrics.reduce((sum, m) => sum + m.score, 0).toFixed(2)),
-    metrics,
-    deductions,
-  };
-};
-
-const interiorItem = (
-  id: string,
-  label: string,
-  ratio: number,
-  maxScore: number,
-  val: number,
-  target: number,
-  detail: string,
-  fix: string,
-) => ({
-  metric: auditSubmetric(id, label, ratio, maxScore, val, target, detail),
-  fix,
-});
 
 const interiorRatios = (
   grid: StructureGrid,
@@ -265,8 +223,8 @@ export const evaluateInteriorPillar = (
     furnitureKinds,
   );
   const furn = furnishingOverride(grid, r.furnish, furnitureCount, furnitureKinds);
-  return scoreInteriorSpecs([
-    interiorItem(
+  return scoreStructureSpecs('interior', [
+    structureScoreSpec(
       'interior.space',
       'Walkable Area & Headroom',
       r.space,
@@ -276,7 +234,7 @@ export const evaluateInteriorPillar = (
       r.spaceDetail,
       'Provide >= 2.5m headroom and generous walkable room footprints.',
     ),
-    interiorItem(
+    structureScoreSpec(
       'interior.circulation',
       'Capsule Connectivity & Doors',
       r.circ,
@@ -286,7 +244,7 @@ export const evaluateInteriorPillar = (
       r.circDetail,
       'Connect all rooms and upper floors via doors and navigable stairs.',
     ),
-    interiorItem(
+    structureScoreSpec(
       'interior.lighting',
       'Warm Interior Lighting',
       r.light,
@@ -296,7 +254,7 @@ export const evaluateInteriorPillar = (
       r.lightDetail,
       'Place lanterns, torches, or lit hearths across dark room corners.',
     ),
-    interiorItem(
+    structureScoreSpec(
       'interior.furnishing',
       'Interior Furnishing & Props',
       furn.ratio,
