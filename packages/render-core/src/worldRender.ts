@@ -192,10 +192,8 @@ const applyWorldObservationWetness = (
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const mat of mats) {
-      if (!mat) continue;
-      const reset = applyMaterialWetness(mat, look, scene, seen);
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const reset = mat && applyMaterialWetness(mat, look, scene, seen);
       if (reset) restore.push(reset);
     }
   });
@@ -233,13 +231,7 @@ const createRainStreaks = (
     const by = camera.position.y + forward.y * depth + right.y * ox + up.y * oy;
     const bz = camera.position.z + forward.z * depth + right.z * ox + up.z * oy;
     const len = 0.7 + rain * 0.8;
-    const idx = i * 6;
-    positions[idx] = bx;
-    positions[idx + 1] = by;
-    positions[idx + 2] = bz;
-    positions[idx + 3] = bx + slant * len;
-    positions[idx + 4] = by - len;
-    positions[idx + 5] = bz;
+    positions.set([bx, by, bz, bx + slant * len, by - len, bz], i * 6);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -256,6 +248,10 @@ const createRainStreaks = (
 };
 
 type Atmosphere = ReturnType<typeof createAshfoxWorldAtmosphere>;
+type WorldPreparedHook = (frame: {
+  readonly worldRoot: THREE.Group;
+  readonly lifeGroup: THREE.Group;
+}) => void;
 
 class ObservationStage {
   private explicitStage?: string;
@@ -272,10 +268,7 @@ class ObservationStage {
     const stage = state?.timeStages.find((entry) => entry.stage === targetStage);
     if (stage && (requestedStage !== undefined || weather.fogMultiplier !== 1)) {
       if (this.explicitStage !== stage.stage || this.multiplier !== weather.fogMultiplier) {
-        atmo.setStage(stage, {
-          weatherMultiplier: weather.fogMultiplier,
-          bake: true,
-        });
+        atmo.setStage(stage, { weatherMultiplier: weather.fogMultiplier, bake: true });
       }
       this.explicitStage = stage.stage;
       this.multiplier = weather.fogMultiplier;
@@ -317,6 +310,13 @@ const captureWater = (root: THREE.Group, atmo: Atmosphere, meshes: readonly THRE
   };
 };
 
+interface WorldRenderHost {
+  readonly scene: THREE.Scene;
+  readonly renderer: THREE.WebGLRenderer;
+  readonly atmo: Atmosphere;
+  readonly post: ReturnType<typeof createAshfoxWorldPost>;
+}
+
 class ObservationWorld {
   private readonly stage = new ObservationStage();
   private attached = false;
@@ -327,6 +327,7 @@ class ObservationWorld {
   constructor(
     readonly manifestUrl: string,
     readonly structuresKey: string,
+    private readonly host: WorldRenderHost,
     private readonly root: THREE.Group,
     private readonly state: AshfoxWorldStateMeta | undefined,
     private readonly npcs: AshfoxWorldNpcKit | undefined,
@@ -346,6 +347,7 @@ class ObservationWorld {
 
   static async load(
     loader: GLTFLoader,
+    host: WorldRenderHost,
     payload: WorldObservationPayload,
   ): Promise<ObservationWorld> {
     const bundle = await loadWorldFromManifestUrl(payload.manifestUrl, {
@@ -358,6 +360,7 @@ class ObservationWorld {
       return new ObservationWorld(
         payload.manifestUrl,
         structureKey(payload),
+        host,
         bundle.scene,
         state,
         npcs,
@@ -368,14 +371,8 @@ class ObservationWorld {
     }
   }
 
-  render(
-    payload: WorldObservationPayload,
-    scene: THREE.Scene,
-    renderer: THREE.WebGLRenderer,
-    atmo: Atmosphere,
-    post: ReturnType<typeof createAshfoxWorldPost>,
-    aspect: number,
-  ): void {
+  render(payload: WorldObservationPayload, aspect: number, onPrepared?: WorldPreparedHook): void {
+    const { scene, renderer, atmo } = this.host;
     if (!this.attached) scene.add(this.root);
     const look = resolveWorldObservationLook(payload.look);
     const camera = buildObservationCamera(this.root, payload, aspect);
@@ -393,13 +390,15 @@ class ObservationWorld {
       const { stageName, windSpeed } = this.stage.apply(atmo, this.state, payload.stage, look);
       life.update(1, stageName, { x: windSpeed, z: 0 }, camera.position);
       atmo.updateStill(camera);
+      onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
       const shadowView = JSON.stringify([
         camera.matrixWorld.elements,
         camera.projectionMatrix.elements,
         stageName,
       ]);
-      renderer.shadowMap.autoUpdate = !this.staticShadows || shadowView !== this.lastShadowView;
-      this.draw(payload, scene, renderer, post, atmo, camera, look, windSpeed);
+      renderer.shadowMap.autoUpdate =
+        Boolean(onPrepared) || !this.staticShadows || shadowView !== this.lastShadowView;
+      this.draw(payload, camera, look, windSpeed);
       this.lastShadowView = shadowView;
     } finally {
       renderer.shadowMap.autoUpdate = true;
@@ -409,14 +408,11 @@ class ObservationWorld {
 
   private draw(
     payload: WorldObservationPayload,
-    scene: THREE.Scene,
-    renderer: THREE.WebGLRenderer,
-    post: ReturnType<typeof createAshfoxWorldPost>,
-    atmo: Atmosphere,
     camera: THREE.PerspectiveCamera,
     look: WorldObservationLook,
     windSpeed: number,
   ): void {
+    const { scene, renderer, atmo, post } = this.host;
     const restoreWetness = applyWorldObservationWetness(this.root, look, scene);
     const rain = createRainStreaks(camera, look.rain, windSpeed);
     if (rain) scene.add(rain);
@@ -449,36 +445,35 @@ const structureKey = (payload: WorldObservationPayload): string =>
 /** Owns WebGL resources for consecutive captures; the manifest and structure URLs identify a scope. */
 export class WorldObservationRenderer {
   private readonly canvas = document.createElement('canvas');
-  private readonly renderer: THREE.WebGLRenderer;
-  private readonly scene = new THREE.Scene();
   private readonly loader = createWorldGlbLoader();
-  private readonly atmo: Atmosphere;
-  private readonly post: ReturnType<typeof createAshfoxWorldPost>;
+  private readonly host: WorldRenderHost;
   private world?: ObservationWorld;
 
   constructor(width: number, height: number) {
-    this.renderer = createWorldRenderer(this.canvas, width, height);
-    this.atmo = createAshfoxWorldAtmosphere(this.scene, this.renderer);
-    this.post = createAshfoxWorldPost(this.renderer, this.scene);
+    const scene = new THREE.Scene();
+    const renderer = createWorldRenderer(this.canvas, width, height);
+    const atmo = createAshfoxWorldAtmosphere(scene, renderer);
+    const post = createAshfoxWorldPost(renderer, scene);
+    this.host = { scene, renderer, atmo, post };
   }
 
   async capture(
     payload: WorldObservationPayload,
     width: number,
     height: number,
+    options?: { readonly onPrepared?: WorldPreparedHook },
   ): Promise<{ readonly mime: 'image/png'; readonly data: string }> {
     try {
       if (
-        !this.world ||
-        this.world.manifestUrl !== payload.manifestUrl ||
+        this.world?.manifestUrl !== payload.manifestUrl ||
         this.world.structuresKey !== structureKey(payload)
       ) {
         this.releaseWorld();
-        this.world = await ObservationWorld.load(this.loader, payload);
+        this.world = await ObservationWorld.load(this.loader, this.host, payload);
       }
       if (this.canvas.width !== width || this.canvas.height !== height)
-        this.renderer.setSize(width, height, false);
-      this.world.render(payload, this.scene, this.renderer, this.atmo, this.post, width / height);
+        this.host.renderer.setSize(width, height, false);
+      this.world.render(payload, width / height, options?.onPrepared);
       return { mime: 'image/png', data: this.canvas.toDataURL('image/png').split(',')[1]! };
     } catch (error) {
       this.releaseWorld();
@@ -487,16 +482,16 @@ export class WorldObservationRenderer {
   }
 
   private releaseWorld(): void {
-    this.atmo.detach();
+    this.host.atmo.detach();
     this.world?.dispose();
     this.world = undefined;
-    this.scene.userData = {};
+    this.host.scene.userData = {};
   }
 
   dispose(): void {
     this.releaseWorld();
-    this.post.dispose();
-    this.atmo.dispose();
-    this.renderer.dispose();
+    this.host.post.dispose();
+    this.host.atmo.dispose();
+    this.host.renderer.dispose();
   }
 }
