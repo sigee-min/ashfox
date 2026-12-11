@@ -1,7 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { GROUPS } = require('./runParallelChecks.js');
 
 export const ALL_CI_FLAGS = Object.freeze({
   engine: true,
@@ -26,18 +30,45 @@ export const EMPTY_CI_FLAGS = Object.freeze({
 const FLAG_ORDER = Object.freeze(Object.keys(ALL_CI_FLAGS));
 
 /**
- * Repo-wide inputs: the lockfile, root manifest, base tsconfigs, lint/format config, every
- * `.github/**` file and every quality script feed every job, so any change runs the full suite.
+ * Repo-wide inputs: root manifests, base tsconfigs, every `.github/**` file, shared script
+ * helpers, and internal contracts feed every job, so any change runs the full suite.
  */
 const FULL_FALLBACK_EXACT = new Set(['package.json', 'package-lock.json', 'tsconfig.json']);
 
 const FULL_FALLBACK_PREFIXES = Object.freeze([
-  'config/',
   '.github/',
   'packages/internal-contracts/',
-  'scripts/quality/',
   'scripts/shared/',
 ]);
+
+/** Input-owner table for non-source config and quality files (anything unlisted falls back full). */
+const PLANNER_ONLY_FILES = new Set(['config/ci-test-timings.json', 'config/ci-test-volatile.json']);
+
+const PRETTIER_ALL_FILES = new Set([
+  'config/prettier.config.js',
+  'config/.prettierignore',
+  'config/development-manifest.json',
+  'package.json',
+  'package-lock.json',
+]);
+
+const PRODUCTS_QUALITY_FILES = new Set([
+  'scripts/quality/products.js',
+  'scripts/quality/products.test.js',
+  'scripts/quality/productSubset.js',
+  'scripts/quality/gltfGate.js',
+  'scripts/quality/oracleCacheSeed.js',
+  'scripts/quality/oracleCacheSeed.test.js',
+]);
+
+const KNOWN_SCOPED_FILES = new Set([
+  ...PLANNER_ONLY_FILES,
+  ...GROUPS.static
+    .flatMap((task) => task.inputs.files ?? [])
+    .filter((file) => file.startsWith('config/') || file.startsWith('scripts/quality/')),
+]);
+
+const KNOWN_QUALITY_PREFIXES = Object.freeze(['scripts/quality/manifest/']);
 
 const META_EXACT = new Set([
   'README.md',
@@ -123,6 +154,10 @@ const applyFlags = (target, patch) => {
 const classifySingleFile = (file) => {
   if (isFullFallback(file)) return ALL_CI_FLAGS;
   if (isMetaOnly(file)) return EMPTY_CI_FLAGS;
+  if (PRODUCTS_QUALITY_FILES.has(file)) return { products: true };
+  if (KNOWN_SCOPED_FILES.has(file) || matchesPrefix(file, KNOWN_QUALITY_PREFIXES)) {
+    return EMPTY_CI_FLAGS;
+  }
   if (SOUND_EXACT.has(file) || matchesPrefix(file, SOUND_PREFIXES)) {
     return { engine: true, cli: true, sound: true, products: true, site: true };
   }
@@ -142,14 +177,7 @@ const classifySingleFile = (file) => {
     return { engine: true, cli: true, products: true, site: true, viewer: true };
   }
   if (file.startsWith('showcase/assets/sounds/')) {
-    return {
-      engine: true,
-      cli: true,
-      sound: true,
-      products: true,
-      site: true,
-      viewer: true,
-    };
+    return { engine: true, cli: true, sound: true, products: true, site: true, viewer: true };
   }
   if (file.startsWith('showcase/')) {
     return { engine: true, cli: true, products: true, site: true, viewer: true };
@@ -169,31 +197,53 @@ const classifySingleFile = (file) => {
   if (file.startsWith('scripts/skill/') || file.startsWith('skills/')) {
     return { cli: true, site: true };
   }
-  // Preview script tests run in the unconditional static job.
   if (file.startsWith('scripts/preview/')) return EMPTY_CI_FLAGS;
-  if (file.startsWith('scripts/tests/')) {
-    return { engine: true, cli: true };
-  }
+  if (file.startsWith('scripts/tests/')) return { engine: true, cli: true };
   return ALL_CI_FLAGS;
 };
 
-const classifyNormalizedFiles = (normalized) => {
-  if (normalized.length === 0) return { ...ALL_CI_FLAGS };
-
-  const result = { ...EMPTY_CI_FLAGS };
-  for (const file of normalized) {
-    const patch = classifySingleFile(file);
-    if (patch === ALL_CI_FLAGS) return { ...ALL_CI_FLAGS };
-    applyFlags(result, patch);
-    if (file === 'LICENSE' || matchesPrefix(file, DOCS_DELIVERY_PREFIXES)) result.docs = true;
-  }
-  return result;
+const matchesTaskInputs = (task, normalized, flags) => {
+  const { inputs } = task;
+  if (inputs.alwaysOnPr) return true;
+  if ((inputs.tracks ?? []).some((track) => Boolean(flags[track]))) return true;
+  const files = inputs.files ?? [];
+  const prefixes = inputs.prefixes ?? [];
+  const patterns = inputs.patterns ?? [];
+  return normalized.some(
+    (file) =>
+      files.includes(file) ||
+      prefixes.some((prefix) => file.startsWith(prefix)) ||
+      patterns.some((pattern) => pattern.test(file)),
+  );
 };
 
-export const classifyChangedFiles = (files, { eventName = 'pull_request' } = {}) =>
+const classifyNormalized = (normalized) => {
+  if (normalized.length === 0) {
+    return { flags: { ...ALL_CI_FLAGS }, staticTasks: 'all', prettierAll: true };
+  }
+  const flags = { ...EMPTY_CI_FLAGS };
+  for (const file of normalized) {
+    const patch = classifySingleFile(file);
+    if (patch === ALL_CI_FLAGS) {
+      return { flags: { ...ALL_CI_FLAGS }, staticTasks: 'all', prettierAll: true };
+    }
+    applyFlags(flags, patch);
+    if (file === 'LICENSE' || matchesPrefix(file, DOCS_DELIVERY_PREFIXES)) flags.docs = true;
+  }
+  const staticTasks = GROUPS.static
+    .filter((task) => matchesTaskInputs(task, normalized, flags))
+    .map((task) => task.name);
+  const prettierAll = normalized.some((file) => PRETTIER_ALL_FILES.has(file));
+  return { flags, staticTasks, prettierAll };
+};
+
+export const classifyStaticTasks = (files, { eventName = 'pull_request' } = {}) =>
   eventName !== 'pull_request' || !Array.isArray(files)
-    ? { ...ALL_CI_FLAGS }
-    : classifyNormalizedFiles(normalizeFiles(files));
+    ? { flags: { ...ALL_CI_FLAGS }, staticTasks: 'all', prettierAll: true }
+    : classifyNormalized(normalizeFiles(files));
+
+export const classifyChangedFiles = (files, options = {}) =>
+  classifyStaticTasks(files, options).flags;
 
 export const formatGithubOutput = (flags) =>
   `${FLAG_ORDER.map((key) => `${key}=${Boolean(flags[key])}`).join('\n')}\n`;
@@ -239,28 +289,45 @@ const readDiffFiles = (baseSha) => {
  */
 export const detectCiChanges = (options, readDiff = readDiffFiles) => {
   if (options.eventName !== 'pull_request') {
-    return { flags: { ...ALL_CI_FLAGS }, changedFiles: null };
+    return {
+      flags: { ...ALL_CI_FLAGS },
+      changedFiles: null,
+      staticTasks: 'all',
+      prettierAll: true,
+    };
   }
   try {
     const changedFiles = normalizeFiles(
       options.files !== null ? options.files : readDiff(options.baseSha),
     );
-    return { flags: classifyNormalizedFiles(changedFiles), changedFiles };
+    const { flags, staticTasks, prettierAll } = classifyNormalized(changedFiles);
+    return { flags, changedFiles, staticTasks, prettierAll };
   } catch (error) {
     console.warn(`::warning::CI change classification failed (${error.message}); running full`);
-    return { flags: { ...ALL_CI_FLAGS }, changedFiles: null };
+    return {
+      flags: { ...ALL_CI_FLAGS },
+      changedFiles: null,
+      staticTasks: 'all',
+      prettierAll: true,
+    };
   }
 };
 
 const main = () => {
   const options = parseArgs(process.argv.slice(2), process.env);
-  const { flags, changedFiles } = detectCiChanges(options);
-  const formatted = `${formatGithubOutput(flags)}changed_files=${JSON.stringify(changedFiles)}\n`;
+  const { flags, changedFiles, staticTasks, prettierAll } = detectCiChanges(options);
+  const serializedTasks = staticTasks === 'all' ? 'all' : JSON.stringify(staticTasks);
+  const formatted =
+    `${formatGithubOutput(flags)}` +
+    `changed_files=${JSON.stringify(changedFiles)}\n` +
+    `static_tasks=${serializedTasks}\n` +
+    `prettier_all=${Boolean(prettierAll)}\n`;
   if (options.githubOutput) {
     appendFileSync(options.githubOutput, formatted, 'utf8');
   }
   const summary = FLAG_ORDER.map((key) => `${key}=${flags[key]}`).join(' ');
-  console.log(`Detected CI flags: ${summary}`);
+  const taskSummary = staticTasks === 'all' ? 'all' : `${staticTasks.length} tasks`;
+  console.log(`Detected CI flags: ${summary} (static_tasks=${taskSummary})`);
 };
 
 const isDirectRun =

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import unitTimings from '../tests/unitTimings.js';
 import { assertWorkflowGuards, cacheFamily } from './ciWorkflow.mjs';
-import { classifyChangedFiles, formatGithubOutput } from './classifyCiChanges.mjs';
+import { classifyStaticTasks } from './classifyCiChanges.mjs';
 import parallelChecks from './runParallelChecks.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -20,6 +20,7 @@ assert.deepEqual(Object.keys(families).sort(), [
   'node-landing-dist',
   'node-nm',
   'node-oracle',
+  'node-tsbuildinfo',
 ]);
 assert.equal(
   cacheFamily('${{ runner.os }}-node-${{ env.X }}-oracle-${{ hashFiles(a) }}'),
@@ -313,21 +314,22 @@ const keys = {
   NM_KEY: 'Linux-node-24.22.3-nm-current',
   DOCS_KEY: 'Linux-node-24.22.3-docs-delivery-current',
   LANDING_KEY: 'Linux-node-24.22.3-landing-dist-current',
+  TSBUILDINFO_KEY: 'Linux-node-24.22.3-tsbuildinfo-current',
   ORACLE_KEY: 'Linux-node-v24.22.3-oracle-current',
 };
 const currentEntries = Object.values(keys).map((key, index) => entry(index + 1, key));
 const cacheEntries = [
   ...currentEntries,
-  entry(5, 'Linux-node-v24.22.3-oracle-old', main, old, lateAccess),
-  entry(6, keys.ORACLE_KEY, branch, fresh, lateAccess),
-  entry(7, 'Linux-node-24.22.3-docs-delivery-old', 'refs/pull/7/merge'),
-  entry(8, 'Linux-node-24.22.3-showcase-test-retired'),
-  entry(9, 'ci-test-timings-123'),
-  entry(10, 'ci-test-timings-v2-124', main, old, lateAccess),
-  entry(11, 'ci-test-timings-v2-125'),
-  entry(12, 'ci-test-timings-v2-126', branch, fresh, lateAccess),
-  entry(13, 'node-cache-Linux-x64-npm-unrelated'),
-  entry(14, 'unrelated-pr-cache', 'refs/pull/9/merge'),
+  entry(6, 'Linux-node-v24.22.3-oracle-old', main, old, lateAccess),
+  entry(7, keys.ORACLE_KEY, branch, fresh, lateAccess),
+  entry(8, 'Linux-node-24.22.3-docs-delivery-old', 'refs/pull/7/merge'),
+  entry(9, 'Linux-node-24.22.3-showcase-test-retired'),
+  entry(10, 'ci-test-timings-123'),
+  entry(11, 'ci-test-timings-v2-124', main, old, lateAccess),
+  entry(12, 'ci-test-timings-v2-125'),
+  entry(13, 'ci-test-timings-v2-126', branch, fresh, lateAccess),
+  entry(14, 'node-cache-Linux-x64-npm-unrelated'),
+  entry(15, 'unrelated-pr-cache', 'refs/pull/9/merge'),
 ];
 withController(({ setState, getState, execute }) => {
   const env = {
@@ -341,14 +343,14 @@ withController(({ setState, getState, execute }) => {
   execute(prune, env);
   assert.deepEqual(
     getState().caches.map((cache) => cache.id),
-    [1, 2, 3, 4, 11, 13],
+    [1, 2, 3, 4, 5, 12, 14],
   );
   setState({ live: 'newer', caches: cacheEntries, mutations: [] });
   execute(prune, env);
   assert.deepEqual(getState().mutations, []);
   setState({
     live: 'current',
-    caches: cacheEntries.filter((cache) => cache.id !== 4),
+    caches: cacheEntries.filter((cache) => cache.id !== 5),
     mutations: [],
   });
   execute(prune, env, 1);
@@ -380,62 +382,78 @@ withController(({ execute, temp }) => {
   execute(merge, { SHARD_COUNT: '2' }, 1);
 });
 
-// Both delivery gates consume exactly the classifier's docs closure, including cache hits.
-const whenOf = (name) => parallelChecks.GROUPS.static.find((task) => task.name === name).when;
-const tracks = 'engine=false,cli=false,docs=false,sound=false';
-const env = { ASHFOX_CI_TRACKS: tracks };
-for (const name of ['sdkParity', 'test:skill', 'docs:build', 'docs:test', 'audio-core:test']) {
-  assert.equal(whenOf(name)(env), false, name + ' skips when its track is unaffected');
-  assert.equal(whenOf(name)({}), true, name + ' runs locally without tracks');
-}
-for (const file of [
-  'docs/index.md',
-  'packages/render-core/src/a.ts',
-  'packages/engine-core/src/a.ts',
-  'library/std/a.ashfox',
-  'packages/asset-build/src/a.ts',
-  'apps/cli/src/a.ts',
-  'scripts/tests/pool.js',
-  'apps/site/scripts/build.mjs',
-]) {
-  const flags = classifyChangedFiles([file]);
-  const affectedTracks = formatGithubOutput(flags).trim().replaceAll('\n', ',');
-  const affected = !file.startsWith('scripts/tests/') && !file.startsWith('apps/site/');
-  assert.equal(whenOf('docs:build')({ ASHFOX_CI_TRACKS: affectedTracks }), affected, file);
-  assert.equal(whenOf('docs:test')({ ASHFOX_CI_TRACKS: affectedTracks }), affected, file);
-  assert.equal(
-    whenOf('docs:build')({ ASHFOX_CI_TRACKS: affectedTracks, ASHFOX_DOCS_DELIVERY_HIT: 'true' }),
-    false,
-  );
-  assert.equal(
-    whenOf('docs:test')({ ASHFOX_CI_TRACKS: affectedTracks, ASHFOX_DOCS_DELIVERY_HIT: 'true' }),
-    affected,
-  );
-}
-// The merged work record keeps one pool and a real site artifact dependency graph.
+// Static task selection is driven solely by classifier `static_tasks`, with fail-closed validation.
 const staticTasks = parallelChecks.GROUPS.static;
+parallelChecks.assertStaticTaskInputs(staticTasks);
+assert.throws(
+  () => parallelChecks.assertStaticTaskInputs([...staticTasks, { name: 'orphan', inputs: {} }]),
+  /missing declared inputs: orphan/,
+);
+assert.throws(
+  () =>
+    parallelChecks.parseSelectedTasks(
+      JSON.stringify(['prettier', 'nonexistent-task']),
+      new Set(staticTasks.map((task) => task.name)),
+    ),
+  /unknown task\(s\): nonexistent-task/,
+);
+const docsBuild = staticTasks.find((task) => task.name === 'docs:build');
+assert.equal(docsBuild.when({ ASHFOX_DOCS_DELIVERY_HIT: 'true' }), false);
+assert.equal(docsBuild.when({}), true);
+const prCheckTask = staticTasks.find((task) => task.name === 'pr-check');
+assert.equal(prCheckTask.when({ GITHUB_EVENT_NAME: 'pull_request' }), true);
+assert.equal(prCheckTask.when({ GITHUB_EVENT_NAME: 'push' }), false);
+
+// The merged work record keeps one pool and a real site artifact dependency graph.
 const build = staticTasks.find((task) => task.name === 'site:build');
 assert.deepEqual(build.needs, ['docs:build']);
 const siteTasks = staticTasks.filter(
   (task) => task.name.startsWith('site:') || task.name.startsWith('public:'),
 );
 for (const task of siteTasks) {
-  assert.equal(task.when({ ASHFOX_CI_TRACKS: 'site=false' }), false);
-  assert.equal(task.when({ ASHFOX_CI_TRACKS: 'site=true' }), true);
   if (task !== build) assert.ok(task.needs.includes('site:build'));
 }
 assert.deepEqual(staticTasks.find((task) => task.name === 'public:test').needs, [
   'site:build',
   'public:build',
 ]);
+
+// Prettier narrows to changed files on PRs and runs repo-wide on config/full scope; tsc uses tsBuildInfo.
+const prettierTask = staticTasks.find((task) => task.name === 'prettier');
+const narrowedPrettier = prettierTask.resolveArgs({
+  ASHFOX_CI_STATIC_TASKS: JSON.stringify(['prettier']),
+  ASHFOX_CI_PRETTIER_ALL: 'false',
+  ASHFOX_CI_CHANGED_FILES: JSON.stringify(['scripts/quality/runParallelChecks.js', 'README.md']),
+});
+assert.deepEqual(narrowedPrettier.slice(-1), ['scripts/quality/runParallelChecks.js']);
 assert.equal(
-  whenOf('sdkParity')({ ASHFOX_CI_TRACKS: tracks.replace('engine=false', 'engine=true') }),
-  true,
+  prettierTask
+    .resolveArgs({
+      ASHFOX_CI_STATIC_TASKS: JSON.stringify(['prettier']),
+      ASHFOX_CI_PRETTIER_ALL: 'true',
+      ASHFOX_CI_CHANGED_FILES: JSON.stringify(['config/prettier.config.js']),
+    })
+    .at(-1),
+  '{apps,packages,scripts,config}/**/*.{ts,tsx,js,mjs,cjs}',
 );
-assert.throws(() => whenOf('sdkParity')({ ASHFOX_CI_TRACKS: 'cli=true' }), /no engine track/);
-for (const name of ['prettier', 'tsc:main', 'deadcode', 'architecture', 'complexity']) {
-  assert.equal(whenOf(name), undefined, name + ' is repo-wide');
+const tscMain = staticTasks.find((task) => task.name === 'tsc:main');
+const tempTs = mkdtempSync(path.join(os.tmpdir(), 'ashfox-tsbi-'));
+try {
+  const tscArgs = tscMain.resolveArgs({ ASHFOX_TSBUILDINFO_DIR: tempTs });
+  assert.ok(tscArgs.includes('--incremental'));
+  assert.ok(tscArgs.includes(path.join(tempTs, 'main.tsbuildinfo')));
+} finally {
+  rmSync(tempTs, { recursive: true, force: true });
 }
+
+// Per-task telemetry table sorts slowest first and includes totals.
+const summary = parallelChecks.formatTaskSummary([
+  { name: 'fast', durationMs: 250, code: 0 },
+  { name: 'slow', durationMs: 4200, code: 0 },
+]);
+assert.ok(summary.indexOf('| slow | 4.20 | 0 |') < summary.indexOf('| fast | 0.25 | 0 |'));
+assert.match(summary, /\*\*Total task wall time:\*\* 4\.45 s \(2 tasks\)/);
+assert.equal(classifyStaticTasks(['docs/index.md'], { eventName: 'push' }).staticTasks, 'all');
 
 const cpus = os.availableParallelism();
 assert.equal(unitTimings.poolSize('', 64 * 1024 ** 3), cpus);

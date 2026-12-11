@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import {
   ALL_CI_FLAGS,
   EMPTY_CI_FLAGS,
   classifyChangedFiles,
   classifyPreviewScope,
+  classifyStaticTasks,
   detectCiChanges,
   formatGithubOutput,
 } from './classifyCiChanges.mjs';
+
+const require = createRequire(import.meta.url);
+const { GROUPS } = require('./runParallelChecks.js');
 
 // Non-PR events always run full verification.
 assert.deepEqual(classifyChangedFiles(['README.md'], { eventName: 'push' }), ALL_CI_FLAGS);
@@ -23,18 +28,12 @@ for (const file of [
   'package-lock.json',
   'tsconfig.json',
   'tsconfig.build.json',
-  'config/development-manifest.json',
   '.github/workflows/ci.yml',
-  'scripts/quality/ciTestJob.mjs',
   '.github/actions/setup-workspace/action.yml',
   'packages/internal-contracts/src/index.js',
   'scripts/shared/index.js',
-  'scripts/quality/classifyCiChanges.mjs',
-  'scripts/quality/ciShardPlan.mjs',
-  'scripts/quality/products.js',
-  'scripts/quality/gltfGate.js',
-  'scripts/quality/deadcode.js',
   'config/eslint.config.js',
+  'scripts/quality/unknownNewGate.js',
   '.github/CONTRIBUTING.md',
   '.github/PULL_REQUEST_TEMPLATE.md',
   '.github/workflows/nightly.yml',
@@ -42,8 +41,8 @@ for (const file of [
   'unknown-top-level-file.txt',
 ]) {
   assert.deepEqual(
-    classifyChangedFiles([file]),
-    ALL_CI_FLAGS,
+    classifyStaticTasks([file]),
+    { flags: ALL_CI_FLAGS, staticTasks: 'all', prettierAll: true },
     `expected full fallback for ${file}`,
   );
 }
@@ -227,27 +226,44 @@ const quiet = (run) => {
 };
 assert.deepEqual(
   detectCiChanges({ ...pr, eventName: 'push' }, () => assert.fail('push reads no diff')),
-  { flags: ALL_CI_FLAGS, changedFiles: null },
+  { flags: ALL_CI_FLAGS, changedFiles: null, staticTasks: 'all', prettierAll: true },
 );
 const failed = quiet(() => detectCiChanges(pr, unreadable));
-assert.deepEqual(failed.result, { flags: ALL_CI_FLAGS, changedFiles: null });
+assert.deepEqual(failed.result, {
+  flags: ALL_CI_FLAGS,
+  changedFiles: null,
+  staticTasks: 'all',
+  prettierAll: true,
+});
 assert.match(failed.warnings[0], /classification failed \(fatal: bad revision\); running full/);
 assert.deepEqual(quiet(() => detectCiChanges({ ...pr, baseSha: '' })).result, {
   flags: ALL_CI_FLAGS,
   changedFiles: null,
+  staticTasks: 'all',
+  prettierAll: true,
 });
+const docsOnly = detectCiChanges(pr, () => ['docs/index.md']);
 assert.deepEqual(
-  detectCiChanges(pr, () => ['docs/index.md']),
-  { flags: { ...EMPTY_CI_FLAGS, site: true, docs: true }, changedFiles: ['docs/index.md'] },
+  { flags: docsOnly.flags, changedFiles: docsOnly.changedFiles, prettierAll: docsOnly.prettierAll },
+  {
+    flags: { ...EMPTY_CI_FLAGS, site: true, docs: true },
+    changedFiles: ['docs/index.md'],
+    prettierAll: false,
+  },
   'a readable docs-only diff scopes to the docs and site tracks',
 );
+assert.ok(
+  docsOnly.staticTasks.includes('doctest') && docsOnly.staticTasks.includes('doctest:test'),
+);
+assert.ok(!docsOnly.staticTasks.includes('tsc:main') && !docsOnly.staticTasks.includes('deadcode'));
 assert.deepEqual(
   detectCiChanges(pr, () => []),
-  { flags: ALL_CI_FLAGS, changedFiles: [] },
+  { flags: ALL_CI_FLAGS, changedFiles: [], staticTasks: 'all', prettierAll: true },
   'an empty diff runs full',
 );
+const renderOnly = detectCiChanges({ ...pr, files: ['packages/render-core/src/a.ts'] }, unreadable);
 assert.deepEqual(
-  detectCiChanges({ ...pr, files: ['packages/render-core/src/a.ts'] }, unreadable),
+  { flags: renderOnly.flags, changedFiles: renderOnly.changedFiles },
   {
     flags: { ...EMPTY_CI_FLAGS, cli: true, site: true, docs: true, viewer: true },
     changedFiles: ['packages/render-core/src/a.ts'],
@@ -262,6 +278,8 @@ assert.deepEqual(
   {
     flags: ALL_CI_FLAGS,
     changedFiles: ['.github/workflows/ci.yml', 'packages/engine-core/tests/program/a.test.ts'],
+    staticTasks: 'all',
+    prettierAll: true,
   },
   'full-track classification still publishes the complete normalized diff',
 );
@@ -314,3 +332,154 @@ assert.deepEqual(
   ]),
   { visual: true },
 );
+
+// Phase 1 input-owner table: timings-only diff sets no track and selects no file/track tasks.
+for (const file of ['config/ci-test-timings.json', 'config/ci-test-volatile.json']) {
+  const result = classifyStaticTasks([file]);
+  assert.deepEqual(result.flags, EMPTY_CI_FLAGS, `${file} sets no track`);
+  assert.deepEqual(result.staticTasks, ['commit', 'pr-check'], `${file} selects PR metadata only`);
+  assert.equal(result.prettierAll, false);
+}
+
+// Engine src + timings file gives exact engine closure without quality self-tests or sound/release.
+const engineWithTimings = classifyStaticTasks([
+  'packages/engine-core/src/compiler/world/compile.ts',
+  'config/ci-test-timings.json',
+]);
+assert.deepEqual(engineWithTimings.flags, {
+  ...EMPTY_CI_FLAGS,
+  engine: true,
+  cli: true,
+  products: true,
+  site: true,
+  docs: true,
+  viewer: true,
+});
+assert.equal(engineWithTimings.prettierAll, false);
+for (const expected of [
+  'prettier',
+  'tsc:main',
+  'tsc:tests',
+  'deadcode',
+  'complexity',
+  'architecture',
+  'check',
+  'zeroLegacy',
+  'sdkParity',
+  'sdkParity:test',
+  'sdkParityEmitted:test',
+  'doctest',
+  'docs:build',
+  'site:build',
+  'test:skill',
+  'commit',
+  'pr-check',
+]) {
+  assert.ok(
+    engineWithTimings.staticTasks.includes(expected),
+    `engine closure includes ${expected}`,
+  );
+}
+for (const skipped of [
+  'deadcode:test',
+  'complexity:test',
+  'architecture:test',
+  'manifest',
+  'manifest:test',
+  'check:test',
+  'scriptArch',
+  'scriptArch:test',
+  'commit:test',
+  'prCheck:test',
+  'ciClassify:test',
+  'ciShardPlan:test',
+  'ciTimings:test',
+  'ciWorkflow:test',
+  'ciCpuMeter:test',
+  'previewGate:test',
+  'previewPublish:test',
+  'release:validate',
+  'release:validate:test',
+  'release:publish:test',
+  'release:stable:test',
+  'audit',
+  'audio-core:test',
+  'release:sound',
+]) {
+  assert.ok(!engineWithTimings.staticTasks.includes(skipped), `engine closure skips ${skipped}`);
+}
+
+// Scoped non-source config and quality gate owners.
+const manifestEdit = classifyStaticTasks(['config/development-manifest.json']);
+assert.deepEqual(manifestEdit.flags, EMPTY_CI_FLAGS);
+assert.equal(manifestEdit.prettierAll, true);
+for (const task of [
+  'architecture',
+  'architecture:test',
+  'manifest',
+  'manifest:test',
+  'check',
+  'check:test',
+  'scriptArch',
+  'scriptArch:test',
+  'deadcode',
+  'deadcode:test',
+  'prettier',
+]) {
+  assert.ok(manifestEdit.staticTasks.includes(task), `manifest edit selects ${task}`);
+}
+
+const prettierCfg = classifyStaticTasks(['config/prettier.config.js']);
+assert.deepEqual(prettierCfg.flags, EMPTY_CI_FLAGS);
+assert.equal(prettierCfg.prettierAll, true);
+assert.ok(
+  prettierCfg.staticTasks.includes('prettier') && !prettierCfg.staticTasks.includes('tsc:main'),
+);
+
+const testsTsconfig = classifyStaticTasks(['config/tsconfig.tests.json']);
+assert.deepEqual(testsTsconfig.flags, EMPTY_CI_FLAGS);
+assert.ok(
+  testsTsconfig.staticTasks.includes('tsc:tests') &&
+    !testsTsconfig.staticTasks.includes('tsc:main'),
+);
+
+const deadcodeTsconfig = classifyStaticTasks(['config/tsconfig.deadcode.json']);
+assert.deepEqual(deadcodeTsconfig.flags, EMPTY_CI_FLAGS);
+assert.ok(
+  deadcodeTsconfig.staticTasks.includes('deadcode') &&
+    !deadcodeTsconfig.staticTasks.includes('tsc:main'),
+);
+
+const deadcodeScript = classifyStaticTasks(['scripts/quality/deadcode.js']);
+assert.deepEqual(deadcodeScript.flags, EMPTY_CI_FLAGS);
+assert.ok(
+  deadcodeScript.staticTasks.includes('deadcode') &&
+    deadcodeScript.staticTasks.includes('deadcode:test'),
+);
+assert.ok(
+  !deadcodeScript.staticTasks.includes('complexity') &&
+    !deadcodeScript.staticTasks.includes('ciWorkflow:test'),
+);
+
+const productsScript = classifyStaticTasks(['scripts/quality/products.js']);
+assert.deepEqual(productsScript.flags, { ...EMPTY_CI_FLAGS, products: true });
+
+// Every STATIC task has at least one concrete input path that selects it.
+const trackProbe = {
+  engine: 'packages/engine-core/src/index.ts',
+  cli: 'apps/cli/src/main.ts',
+  docs: 'docs/index.md',
+  site: 'apps/site/scripts/build.mjs',
+  sound: 'packages/audio-core/src/index.ts',
+};
+for (const task of GROUPS.static) {
+  const { inputs } = task;
+  const sample =
+    inputs.files?.[0] ??
+    (inputs.prefixes?.[0] ? `${inputs.prefixes[0]}probe.ts` : null) ??
+    (inputs.tracks?.[0] ? trackProbe[inputs.tracks[0]] : null) ??
+    'packages/engine-core/src/probe.ts';
+  const result = classifyStaticTasks([sample]);
+  const selected = result.staticTasks === 'all' || result.staticTasks.includes(task.name);
+  assert.ok(selected, `STATIC task ${task.name} must be selectable by ${sample}`);
+}
