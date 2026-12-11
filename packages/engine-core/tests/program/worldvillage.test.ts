@@ -103,50 +103,19 @@ assert.deepEqual(validateSettingsLayer({ world: { village: { dressing: 'high' } 
 });
 assert.throws(() => validateSettingsLayer({ world: { village: { dressing: 'ultra' } } }));
 
-assert.throws(
-  () =>
-    parseWorldSource(
-      wrapWorld(
-        'settlement v { at = (0, 0); plan = spiral; buildings { tavern; } }',
-        SINGLE_IMPORT,
-      ),
-      'v.ashfox',
-    ),
-  failsCode('world.syntax'),
-);
-assert.throws(
-  () =>
-    parseWorldSource(
-      wrapWorld(
-        'settlement v { at = (0, 0); center = obelisk; buildings { tavern; } }',
-        SINGLE_IMPORT,
-      ),
-      'v.ashfox',
-    ),
-  failsCode('world.syntax'),
-);
-assert.throws(
-  () =>
-    parseWorldSource(
-      wrapWorld(
-        'settlement v { at = (0, 0); dressing = extreme; buildings { tavern; } }',
-        SINGLE_IMPORT,
-      ),
-      'v.ashfox',
-    ),
-  failsCode('world.syntax'),
-);
-assert.throws(
-  () =>
-    parseWorldSource(
-      wrapWorld(
-        'settlement v { at = (0, 0); buildings { tavern { at = (0, 0); offset = (2, 0); } } }',
-        SINGLE_IMPORT,
-      ),
-      'v.ashfox',
-    ),
-  failsCode('world.syntax'),
-);
+for (const invalidFields of [
+  'plan = spiral; buildings { tavern; }',
+  'center = obelisk; buildings { tavern; }',
+  'dressing = extreme; buildings { tavern; }',
+  'buildings { tavern { at = (0, 0); offset = (2, 0); } }',
+]) {
+  const source = wrapWorld(`settlement v { at = (0, 0); ${invalidFields} }`, SINGLE_IMPORT);
+  assert.throws(
+    () => parseWorldSource(source, 'v.ashfox'),
+    failsCode('world.syntax'),
+    invalidFields,
+  );
+}
 assert.throws(
   () =>
     parseWorldSource(
