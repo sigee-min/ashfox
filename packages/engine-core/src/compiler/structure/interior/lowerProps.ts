@@ -20,6 +20,7 @@ import {
 } from './contract';
 import { DEFAULT_PROP_SIZE, resolveAnchor, type ZoneFootprint } from './zoneRect';
 
+/** Implicit facing for an anchored prop or interior group. */
 export const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
   north: 'south',
   nw: 'south',

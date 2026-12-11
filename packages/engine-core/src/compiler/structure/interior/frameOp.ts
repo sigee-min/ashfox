@@ -28,24 +28,13 @@ import {
 } from './contract';
 import { resolveRoutingFacing } from './drapery';
 import {
+  ANCHOR_FACING,
   resolveImplicitCeilingSpan,
   resolvePropSize,
   scopeGroupSubItem,
   wallLineStep,
 } from './lowerProps';
 import { resolveLocalPartition } from './zoneRect';
-
-const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
-  north: 'south',
-  nw: 'south',
-  ne: 'south',
-  south: 'north',
-  sw: 'north',
-  se: 'north',
-  west: 'east',
-  east: 'west',
-  center: 'south',
-};
 
 const isIdentityFrame = (f: FrameTransform): boolean =>
   f.rotate === 0 && !f.mirrorX && f.offset[0] === 0 && f.offset[1] === 0 && f.offset[2] === 0;
