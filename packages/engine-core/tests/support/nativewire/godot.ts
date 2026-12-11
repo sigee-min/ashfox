@@ -47,6 +47,10 @@ const bindings = {
   bool: Boolean,
   is_finite: Number.isFinite,
   floorf: Math.floor,
+  roundf: (v: number) => Math.sign(v) * Math.round(Math.abs(v)),
+  gd_append: (v: unknown[], item: unknown) => {
+    v.push(item);
+  },
   absf: Math.abs,
   gd_size: size,
   gd_is_empty: (v: unknown) => size(v) === 0,
@@ -70,7 +74,7 @@ const gdExpression = (input: string): string => {
     .replace(/!=(?!=)/g, '!==')
     .replace(/(__literal\d+) % (\[(?:[^\[\]]|\[[^\[\]]*\])*\]|\w+)/g, 'gd_format($1, $2)')
     .replace(
-      /(String\([^()]+\)|\w+(?:\[[^\[\]]+\])*)\.(size|is_empty|keys|has|get)\(([^()]*)\)/g,
+      /(String\([^()]+\)|\w+(?:\[[^\[\]]+\])*)\.(size|is_empty|keys|has|get|append)\(([^()]*)\)/g,
       (_, receiver: string, method: string, args: string) =>
         `gd_${method}(${receiver}${args ? `, ${args}` : ''})`,
     );
@@ -114,6 +118,7 @@ const gdStatement = (line: string): Statement => {
   if (/^__literal\d+:$/.test(line)) return { js: `case ${line.slice(0, -1)}: {`, close: '}' };
   if (line.startsWith('return ')) return { js: `return ${gdExpression(line.slice(7))}` };
   if (line === 'continue') return { js: line };
+  if (/^\w+\.append\(.+\)$/.test(line)) return { js: gdExpression(line) };
   const assignment = /^(\w+(?:\[[^\]]+\])?) = (.+)$/.exec(line);
   if (assignment) return { js: `${assignment[1]} = ${gdExpression(assignment[2]!)}` };
   throw new Error(`Unsupported GDScript statement: ${line}`);
@@ -139,7 +144,10 @@ const transpileClass = (name: string, lines: readonly string[]): string => {
   return output.join('\n');
 };
 
-export const godotValidator = (source: string): ManifestValidator => {
+export const godotValidator = (
+  source: string,
+  inspect: (doc: unknown) => void = () => {},
+): ManifestValidator => {
   const masked = maskLiterals(source.replace(/^\t*#.*$/gm, ''));
   const parts = masked.code.split(/^class (\w+):$/m);
   assert.equal(parts.length, 5, 'Expected the two emitted Godot wire classes');
@@ -150,8 +158,13 @@ export const godotValidator = (source: string): ManifestValidator => {
   ].join('\n');
   return executeWire(
     masked.restore(translated),
-    bindings,
-    'AshfoxGameWire.manifest_error(JSON.parse(json))',
+    { ...bindings, inspect },
+    `(() => {
+      const doc = JSON.parse(json);
+      const error = AshfoxGameWire.manifest_error(doc);
+      inspect(doc);
+      return error;
+    })()`,
     [],
   );
 };

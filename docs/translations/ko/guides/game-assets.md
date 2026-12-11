@@ -41,7 +41,7 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 | `model` | `model` 경로, glTF 좌표 규칙, `unitsPerMeter`, 필수 확장, 클립 이름·길이, 자동 피팅 물리 `colliders` (`capsule`/`box` + 루트 `aabb`), 선택적 `crowd` (`settings { crowd = true; }` 시 `.bat.bin`·`.bat.json` 경로 및 클립 행 메타데이터) |
 | `structure` | `model` 경로, `meta` (`.structure.json`), `unitsPerBlock`, 필수 확장, `size`, 구역·조명·상호작용 수 |
 | `sprite` | `image` 경로, 너비·높이, 단위당 픽셀, 필터, `ui_9slice` 스프라이트의 `nineSlice` 여백(`left`, `right`, `top`, `bottom`, 텍셀 단위) |
-| `sound` | 코덱, 파일 경로·의도 길이·`sampleRate`·채널 수·`playback` 및 갭리스 OGG 루프 구간(`loopStartSample`, `loopEndSample`), `stream`(루프와 6초 이상 변형은 스트리밍, 짧은 원샷은 메모리에 미리 로드)을 가진 변형. Vorbis 인코더를 사용할 수 있는 `wav` 팩에서는 스트리밍 변형을 `.ogg`로 변환하고 변형 단위 `codec: "ogg"`를 표기 |
+| `sound` | 코덱, 파일 경로·`frames`·`durationSeconds`·`sampleRate`·채널 수·`playback` 및 갭리스 OGG 루프 구간(`loopStartSample`, `loopEndSample`), `stream`(루프와 6초 이상 변형은 스트리밍, 짧은 원샷은 메모리에 미리 로드)을 가진 변형. Vorbis 인코더를 사용할 수 있는 `wav` 팩에서는 스트리밍 변형을 `.ogg`로 변환하고 변형 단위 `codec: "ogg"`를 표기 |
 
 ### 스프라이트 아틀라스
 
@@ -61,7 +61,7 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 | `prop` | `<= 4` (스키닝 `<= 2`) | `<= 2,000` | `<= 192 KB` | `<= 65%` | `1` |
 | `structure` | `<= 18` | `<= 55,000` | `<= 6 MB` | `<= 25%` | `1` |
 
-모든 항목에는 `id`와 정확한 바이트 길이·SHA-256을 기록한 `files`도 있습니다. OGG 길이는 원본의 의도 길이이며 디코딩 중 작은 인코더 패딩이 더해지거나 빠질 수 있습니다. 인코딩 어댑터가 이를 검사합니다.
+모든 항목에는 `id`와 정확한 바이트 길이·SHA-256을 기록한 `files`도 있습니다. 사운드 길이는 48,000Hz에서 전달된 `frames` 수를 기준으로 계산합니다. 리더는 `round(durationSeconds * sampleRate) == frames`(양수의 반 프레임 경계는 올림)를 요구하며, 파싱한 소수 값 대신 `frames / sampleRate`를 노출합니다. OGG는 디코딩 중 작은 인코더 패딩이 더해지거나 빠질 수 있으며 인코딩 어댑터가 이를 검사합니다.
 
 웹 게임은 자체 GLB 로더에 전달할 파일을 다음처럼 찾습니다.
 

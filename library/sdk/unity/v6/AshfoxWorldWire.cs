@@ -310,6 +310,8 @@ namespace Ashfox.Runtime
             return label + ".kind must be 'oneshot' or 'loop'";
         }
 
+        internal static double SoundDurationSeconds(double frames) => frames / GameLimits["soundSampleRate"];
+
         private static string SoundVariantError(object raw, string codec, HashSet<string> ids, string label)
         {
             string err = AshfoxWorldWire.RecordError(raw, GameNested["GameSoundVariant"], label, true); if (err != null) return err;
@@ -318,7 +320,7 @@ namespace Ashfox.Runtime
             if (ids.Contains(id)) return label + " duplicates variant id '" + id + "'";
             double frames = (double)d["frames"], maxF = GameLimits["soundMaxFrames"], rate = GameLimits["soundSampleRate"];
             if (frames > maxF) return label + ".frames must not exceed " + (long)maxF;
-            if ((double)d["durationSeconds"] != frames / rate) return label + ".durationSeconds must equal frames / " + (long)rate;
+            if (Math.Round((double)d["durationSeconds"] * rate, MidpointRounding.AwayFromZero) != frames) return label + ".durationSeconds must equal frames / " + (long)rate;
             if ((err = PlaybackError(d["playback"], frames, label + ".playback")) != null) return err;
             string pkind = (string)((Dictionary<string, object>)d["playback"])["kind"];
             bool wantStream = pkind == "loop" || frames >= GameLimits["soundStreamMinSeconds"] * rate;
