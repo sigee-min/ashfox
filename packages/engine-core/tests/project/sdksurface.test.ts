@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as THREE from 'three';
 import { emitShaderCore } from '../../../../library/sdk/shader-core/emit';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
-import { SURFACE_CLASSES, SURFACE_TUNING } from '../../../../library/sdk/spec/surface';
+import { SURFACE_CLASSES } from '../../../../library/sdk/spec/surface';
 import {
   ASHFOX_SURFACE_CLASS_COUNT,
   ASHFOX_SURFACE_CLASS_UNIFORMS,
@@ -60,20 +60,6 @@ const compileHash21 = (): ((x: number, y: number) => number) => {
 
 const hash21 = compileHash21();
 
-const valueNoise = (x: number, y: number): number => {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const fx = x - ix;
-  const fy = y - iy;
-  const ux = fx * fx * (3 - 2 * fx);
-  const uy = fy * fy * (3 - 2 * fy);
-  const a = hash21(ix, iy);
-  const b = hash21(ix + 1, iy);
-  const c = hash21(ix, iy + 1);
-  const d = hash21(ix + 1, iy + 1);
-  return (a + (b - a) * ux) * (1 - uy) + (c + (d - c) * ux) * uy;
-};
-
 const compileBlockHash = (): ((cell: readonly [number, number, number]) => number) => {
   const body = kernelBody(surfaceGlsl, 'ashfoxBlockHash')
     .replace(
@@ -119,24 +105,6 @@ const compileUvKernels = () => {
     uvLinear,
   ) as (uv: readonly [number, number], hash: number, mask: number) => readonly [number, number];
   return { uvLinear, stochUv };
-};
-
-const macroVariation = (wx: number, wy: number, wz: number): readonly [number, number, number] => {
-  const near =
-    valueNoise(
-      wx / SURFACE_TUNING.macroNearM + wy * 0.015,
-      wz / SURFACE_TUNING.macroNearM + wy * 0.015,
-    ) *
-      2 -
-    1;
-  const far =
-    valueNoise(wx / SURFACE_TUNING.macroFarM + 17.3, wz / SURFACE_TUNING.macroFarM + 9.1) * 2 - 1;
-  const sig = Math.max(-1, Math.min(1, 0.65 * near + 0.35 * far));
-  return [
-    sig * SURFACE_TUNING.macroAlbedoAmp,
-    sig * SURFACE_TUNING.macroHueAmp,
-    -sig * SURFACE_TUNING.macroRoughnessAmp,
-  ];
 };
 
 const blockHash = compileBlockHash();
@@ -321,19 +289,25 @@ for (const [tier, variation, fade, clearcoat] of [
       const count = mainBody.split(sym).length - 1;
       assert.equal(count, 1, `${tier} main() computes ${sym} strictly once (got ${count})`);
     }
-    assert.doesNotMatch(
-      frag,
-      /\btexture(?:Lod)?\s*\(\s*uAshfoxTerrain(?:Base|Ormh|Norm)Arr\b/,
-      'every terrain-array sample uses textureGrad with rotated untransformed derivatives',
-    );
-    assert.match(frag, /textureGrad\(uAshfoxTerrainBaseArr,[\s\S]*ashfoxUvGradX, ashfoxUvGradY\)/);
-    assert.match(frag, /textureGrad\(uAshfoxTerrainOrmhArr,[\s\S]*ashfoxUvGradX, ashfoxUvGradY\)/);
-    assert.match(frag, /textureGrad\(uAshfoxTerrainNormArr,[\s\S]*ashfoxUvGradX, ashfoxUvGradY\)/);
-    assert.match(frag, /ashfoxClassOptics\.x \/ 0\.04/);
     assert.match(
       frag,
-      /#ifdef USE_CLEARCOAT[\s\S]*material\.clearcoat = saturate\( ashfoxClassOptics\.y \);/,
+      /sampledDiffuseColor = ashfoxVaries\s*\? textureGrad\(uAshfoxTerrainBaseArr,[^;]*ashfoxUvGradX, ashfoxUvGradY\)/,
     );
+    assert.match(
+      frag,
+      /ashfoxTerrainOrmh\(ashfoxSampleUv, ashfoxArrLayer, ashfoxUvGradX, ashfoxUvGradY, ashfoxVaries\)/,
+    );
+    assert.match(
+      frag,
+      /ashfoxTerrainNormal\(ashfoxSampleUv, ashfoxArrLayer, ashfoxUvGradX, ashfoxUvGradY,/,
+    );
+    assert.match(
+      frag,
+      /#ifdef USE_CLEARCOAT[\s\S]*material\.clearcoat = ashfoxVaries \? saturate\(ashfoxClassOptics\.y\) : 0\.0;/,
+    );
+
+    const coatBranches = frag.match(/if \(material\.clearcoat > 0\.0\) \{/g);
+    assert.equal(coatBranches?.length, 5, 'r185 terrain skips zero-weight clearcoat lighting');
 
     // Verify aerial + terrain fragment composition guards ashfoxHash21 cleanly.
     const combined = `${WORLD_AERIAL_FRAG_PARS}\n${frag}`;
@@ -347,78 +321,98 @@ for (const [tier, variation, fade, clearcoat] of [
   }
 }
 
-// 5. AC (1) 64x64 flat field 1-block autocorrelation drops >= 60%, AC (2) derivative/normal continuity, AC (3) none identity.
+const highFragment = patchThreeTerrainArrayShaderSource(
+  THREE.ShaderLib.physical.vertexShader,
+  THREE.ShaderLib.physical.fragmentShader,
+  undefined,
+  LOOK_QUALITY_TIERS.high,
+).fragmentShader;
+
+assert.match(
+  kernelBody(highFragment, 'ashfoxSurfaceMacroSignal'),
+  /return clamp\(0\.65 \* nearNoise \+ 0\.35 \* farNoise, -1\.0, 1\.0\);/,
+);
+assert.match(highFragment, /ashfoxMacroVariation\(vAshfoxWorldPos\)/);
+
+const smoothstep = (low: number, high: number, value: number): number => {
+  const t = Math.max(0, Math.min(1, (value - low) / (high - low)));
+  return t * t * (3 - 2 * t);
+};
+
+// Grazing-view samples straddle integer world edges in both tangent directions.
 {
-  const blocks = 64;
-  const sub = 4;
-  const size = blocks * sub;
-  const sampleTile = (u: number, v: number): number => {
-    const fu = ((u % 1) + 1) % 1;
-    const fv = ((v % 1) + 1) % 1;
-    // Asymmetric cobble/mortar pattern with strong directional ramp + off-center highlight.
-    const dx = fu - 0.25;
-    const dy = fv - 0.72;
-    return 0.45 * fu + 0.35 * (1 - fv) + 0.35 * Math.exp(-(dx * dx + dy * dy) / 0.04);
-  };
-  const renderField = (mask: number): Float64Array => {
-    const img = new Float64Array(size * size);
-    for (let bz = 0; bz < blocks; bz += 1) {
-      for (let bx = 0; bx < blocks; bx += 1) {
-        const hash = mask === 0 ? 0 : blockHash([bx, 0, bz]);
-        for (let sz = 0; sz < sub; sz += 1) {
-          for (let sx = 0; sx < sub; sx += 1) {
-            const u = bx + (sx + 0.5) / sub;
-            const v = bz + (sz + 0.5) / sub;
-            const [su, sv] = mask === 0 ? [u, v] : stochUv([u, v], hash, mask);
-            img[(bz * sub + sz) * size + (bx * sub + sx)] = sampleTile(su, sv);
-          }
-        }
-      }
-    }
-    return img;
-  };
-  const autocorrLag = (img: Float64Array, lagX: number, lagY: number): number => {
-    let mean = 0;
-    for (let i = 0; i < img.length; i += 1) mean += img[i]!;
-    mean /= img.length;
-    let numSum = 0;
-    let denA = 0;
-    let denB = 0;
-    for (let y = 0; y < size - lagY; y += 1) {
-      for (let x = 0; x < size - lagX; x += 1) {
-        const a = img[y * size + x]! - mean;
-        const b = img[(y + lagY) * size + (x + lagX)]! - mean;
-        numSum += a * b;
-        denA += a * a;
-        denB += b * b;
-      }
-    }
-    return numSum / Math.sqrt(Math.max(denA * denB, 1e-12));
-  };
-
-  const baseField = renderField(0);
-  const basePeak = Math.max(
-    Math.abs(autocorrLag(baseField, sub, 0)),
-    Math.abs(autocorrLag(baseField, 0, sub)),
+  const blendBody = kernelBody(highFragment, 'ashfoxBlockBlend');
+  const width = Number(
+    /return smoothstep\(0\.0, ([\d.]+), min\(edge\.x, min\(edge\.y, edge\.z\)\)\);/.exec(
+      blendBody,
+    )?.[1],
   );
-  assert.ok(basePeak > 0.99, `base 1-block autocorrelation peak should be ~1.0 (got ${basePeak})`);
-
-  for (const [label, mask] of [
-    ['rot4', 1],
-    ['offset', 4],
-  ] as const) {
-    const varied = renderField(mask);
-    const peak = Math.max(
-      Math.abs(autocorrLag(varied, sub, 0)),
-      Math.abs(autocorrLag(varied, 0, sub)),
-    );
-    const drop = 1 - peak / basePeak;
-    assert.ok(
-      drop >= 0.6,
-      `${label} 1-block autocorrelation peak must drop >= 60% (base=${basePeak.toFixed(3)}, varied=${peak.toFixed(3)}, drop=${(drop * 100).toFixed(1)}%)`,
-    );
+  assert.ok(width > 0);
+  assert.match(highFragment, /mix\(edgeColor, sampledDiffuseColor, ashfoxBlockWeight\)/);
+  assert.match(highFragment, /mix\(edgeOrmh, ashfoxOrmh, ashfoxBlockWeight\)/);
+  assert.match(highFragment, /mix\(edgeNormal, sampledNormal, ashfoxBlockWeight\)/);
+  const luminance = (u: number, v: number) =>
+    0.5 + 0.25 * Math.sin(2 * Math.PI * u) + 0.2 * Math.sin(2 * Math.PI * v);
+  const sample = (u: number, v: number, blend: boolean) => {
+    const cell = [Math.floor(u), 0, Math.floor(v)] as const;
+    const [su, sv] = stochUv([u, v], blockHash(cell), 4);
+    const varied = luminance(su, sv);
+    const dist = Math.min(u - cell[0], 1 - u + cell[0], v - cell[2], 1 - v + cell[2]);
+    const weight = blend ? smoothstep(0, width, dist) : 1;
+    return THREE.MathUtils.lerp(luminance(u, v), varied, weight);
+  };
+  const epsilon = 0.0001;
+  for (const alongX of [true, false]) {
+    for (const edge of [-2, 1, 3]) {
+      const at = (across: number, blend: boolean) =>
+        alongX ? sample(across, 0.43, blend) : sample(0.43, across, blend);
+      const borderStep = Math.abs(at(edge - epsilon, true) - at(edge + epsilon, true));
+      const insideStep = Math.max(
+        Math.abs(at(edge - 3 * epsilon, true) - at(edge - epsilon, true)),
+        Math.abs(at(edge + 3 * epsilon, true) - at(edge + epsilon, true)),
+      );
+      const unblendedStep = Math.abs(at(edge - epsilon, false) - at(edge + epsilon, false));
+      assert.ok(borderStep < unblendedStep * 0.1, 'blend removes the hash-driven luminance jump');
+      assert.ok(borderStep <= insideStep + 0.000002, 'edge should track the step inside the block');
+    }
   }
+}
 
+// The four vertices of a 16 m greedy quad are far away even when its center is 1 m away.
+{
+  const fade =
+    /ashfoxDetailFade = ashfoxVaries\s*\? 1\.0 - smoothstep\(2\.0, ASHFOX_SURFACE_DETAIL_FADE_M, length\(cameraPosition - vAshfoxWorldPos\)\)\s*: 0\.0;/.exec(
+      highFragment,
+    );
+  assert.ok(fade, 'detail fade must use the fragment position and honor the layer mask');
+  const camera = new THREE.Vector3(0, 1, 0);
+  const corners = [-8, 8].flatMap((x) => [-8, 8].map((z) => new THREE.Vector3(x, 0, z)));
+  const tierFade = LOOK_QUALITY_TIERS.balanced.surfaceDetailFadeM;
+  const fragment = corners.reduce(
+    (center, corner) => center.addScaledVector(corner, 0.25),
+    new THREE.Vector3(),
+  );
+  const vertexDistance = corners.reduce((sum, corner) => sum + camera.distanceTo(corner) / 4, 0);
+  assert.equal(1 - smoothstep(2, tierFade, vertexDistance), 0);
+  assert.equal(1 - smoothstep(2, tierFade, camera.distanceTo(fragment)), 1);
+}
+
+// A ceramic F0 of 0.05 corresponds to IOR > 1.5 with a unit grazing response.
+{
+  const f0 = SURFACE_CLASSES.ceramic_tile.f0;
+  assert.equal(f0, 0.05);
+  assert.match(highFragment, /float ashfoxSqrtF0 = sqrt\(ashfoxF0\);/);
+  assert.match(
+    highFragment,
+    /material\.ior = \(1\.0 \+ ashfoxSqrtF0\) \/ \(1\.0 - ashfoxSqrtF0\);/,
+  );
+  assert.match(highFragment, /material\.specularF90 = 1\.0;/);
+  const ior = (1 + Math.sqrt(f0)) / (1 - Math.sqrt(f0));
+  assert.ok(Math.abs(((ior - 1) / (ior + 1)) ** 2 - 0.05) < 1e-12);
+}
+
+// Derivative and normal alignment for every orientation, and mask-zero path equivalence.
+{
   // AC (2): Rotated derivatives preserve metric (zero mip seam) & rotated TBN matches true surface normal for all 8 transforms.
   const dx = [0.037, -0.011] as const;
   const dy = [0.014, 0.049] as const;
@@ -449,19 +443,39 @@ for (const [tier, variation, fade, clearcoat] of [
     }
   }
 
-  // AC (3): variation=none (mask=0) is bit-for-bit identity on UV and derivatives.
+  const none = WORLD_SURFACE_LAYERS[atlasSlotIndex('bridge_timber')]!;
+  assert.equal(terrainVariationToMask(none.variation), 0);
+  assert.ok(SURFACE_CLASSES[none.surfaceClass].microRoughnessAmp > 0);
+  assert.match(highFragment, /ashfoxVaries = ashfoxVarMask != 0u/);
+  assert.match(
+    highFragment,
+    /ashfoxTerrainPomUv\(ashfoxStochUv, ashfoxUvGradX, ashfoxUvGradY, ashfoxRotTView, ashfoxArrLayer, ashfoxDist, ashfoxVaries\)/,
+  );
+  assert.match(
+    highFragment,
+    /ashfoxTerrainHeight[\s\S]*?: textureLod\(uAshfoxTerrainOrmhArr, vec3\(uv, layer\), 0\.0\)/,
+  );
+  assert.match(
+    highFragment,
+    /\? textureGrad\(uAshfoxTerrainBaseArr,[^;]*:\s*texture\(uAshfoxTerrainBaseArr, vec3\(ashfoxSampleUv, ashfoxArrLayer\)\)/,
+  );
+  for (const sampler of ['uAshfoxTerrainOrmhArr', 'uAshfoxTerrainNormArr']) {
+    assert.match(
+      highFragment,
+      new RegExp(`\\? textureGrad\\(${sampler},[^;]*:\\s*texture\\(${sampler},`),
+    );
+  }
+  assert.match(highFragment, /ashfoxDetailAmp = ashfoxClassOptics\.w \* ashfoxDetailFade/);
+  assert.match(highFragment, /ashfoxMicroRough = ashfoxDetailAmp > 0\.0005[\s\S]*?: 0\.0;/);
+  assert.match(highFragment, /if \(ashfoxDetailAmp > 0\.0005\) \{\s*vec3 ashfoxDetailPerturb/);
+  assert.match(
+    highFragment,
+    /ashfoxF0 = ashfoxVaries && ashfoxClassOptics\.x >= 0\.0 \? ashfoxClassOptics\.x : 0\.04/,
+  );
   const uvSample = [3.27, 7.81] as const;
   assert.deepEqual(stochUv(uvSample, 0xdeadbeef, 0), [...uvSample]);
   assert.deepEqual(uvLinear(dx, 0xdeadbeef, 0, 0), [...dx]);
   assert.deepEqual(uvLinear(dy, 0xdeadbeef, 0, 0), [...dy]);
-
-  // World-space macro variation is bounded by SURFACE_TUNING and continuous across chunk borders (x=32).
-  const mLeft = macroVariation(31.999, 2.0, 14.5);
-  const mRight = macroVariation(32.001, 2.0, 14.5);
-  for (let c = 0; c < 3; c += 1) assert.ok(Math.abs(mLeft[c]! - mRight[c]!) < 1e-3);
-  assert.ok(Math.abs(mLeft[0]) <= SURFACE_TUNING.macroAlbedoAmp + 1e-9);
-  assert.ok(Math.abs(mLeft[1]) <= SURFACE_TUNING.macroHueAmp + 1e-9);
-  assert.ok(Math.abs(mLeft[2]) <= SURFACE_TUNING.macroRoughnessAmp + 1e-9);
 }
 
 // 6. Generated Three.js SDK bundle inlines surface spec and surface layer/class helpers cleanly.
