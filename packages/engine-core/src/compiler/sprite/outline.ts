@@ -111,7 +111,13 @@ const sweepDistancePass = (
   }
 };
 
-const computeOuterDistanceField = (
+/**
+ * Build the eight-neighbor chamfer (octile) field with two raster sweeps from pixels
+ * whose alpha is at least 0.5. For absolute offsets dx and dy from one seed, the
+ * metric is max(dx, dy) + (sqrt(2) - 1) * min(dx, dy), not hypot(dx, dy).
+ * Keep these axial/diagonal costs and nearest-source propagation to preserve artwork.
+ */
+const computeOuterChamferField = (
   rgba: Float32Array,
   w: number,
   h: number,
@@ -230,14 +236,17 @@ const blendOutlineCell = (
   }
 };
 
-/** Applies subpixel-smooth Euclidean outer outline and optional top-left inner rim catchlight. */
+/**
+ * Applies a subpixel-smooth eight-neighbor chamfer outer outline and optional
+ * top-left inner rim catchlight.
+ */
 export const applySmoothOutline = (
   canvas: Canvas,
   layer: OutlineLayer,
   owner: SpritePixelEvidence | null,
 ): void => {
   const { rgba, width: w, height: h } = canvas;
-  const { dist, nearest } = computeOuterDistanceField(rgba, w, h);
+  const { dist, nearest } = computeOuterChamferField(rgba, w, h);
   const scaleBias = w >= 128 ? 0.6 : 0;
   const thickness = (layer.strength === 1 ? 1.15 : layer.strength === 2 ? 1.65 : 2.35) + scaleBias;
   for (let y = 0; y < h; y += 1) {

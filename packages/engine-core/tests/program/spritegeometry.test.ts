@@ -5,6 +5,7 @@ import { compileSpriteDocument, readSpriteDocument } from '../../src/index';
 import { sha256ByteDigest } from '../../src/provenance/digest';
 import type { SpriteDocument, SpriteLayer } from '../../src/project/sprite/contract';
 import { SILHOUETTE_RGB, type Canvas } from '../../src/compiler/sprite/canvas';
+import { applySmoothOutline } from '../../src/compiler/sprite/outline';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
@@ -374,5 +375,68 @@ assert.deepEqual(
   },
   PRE_REFACTOR,
 );
+
+// 3. Preserve the eight-neighbor chamfer outline, not a Euclidean disk. Sample the
+// actual blended alpha of isolated solid pixels without exposing the private field.
+const isolatedOutlineAlpha = (size: number, x: number, y: number) => {
+  const rgba = new Float32Array(size * size * 4);
+  rgba.set([120, 80, 40, 255], (y * size + x) * 4);
+  const canvas: Canvas = {
+    width: size,
+    height: size,
+    stage: 'shade',
+    pixelCtx: {
+      width: size,
+      height: size,
+      wrap: false,
+      shadeOnly: true,
+      silhouetteRgb: null,
+      ramps: new Map(),
+    },
+    rgba,
+    evidence: null,
+    baseTones: null,
+    telemetry: null,
+  };
+  applySmoothOutline(
+    canvas,
+    { id: 'edge', op: 'outline', mode: 'dark', strength: 3, inner_rim: false },
+    null,
+  );
+  return (dx: number, dy: number): number => Math.round(rgba[((y + dy) * size + x + dx) * 4 + 3]!);
+};
+
+// Alpha values pin the axial, diagonal, and off-axis coverage on both sides of the
+// 128px scale bias. In particular, (2, 1) has distance 1 + sqrt(2), not sqrt(5),
+// and (3, 1) stays transparent even on the wider outline (sqrt(10) would be covered).
+for (const size of [64, 128]) {
+  const atInterior = isolatedOutlineAlpha(size, 8, 8);
+  const atCorner = isolatedOutlineAlpha(size, 0, 0);
+  for (const [dx, dy, narrow, wide] of [
+    [0, 0, 255, 255],
+    [1, 0, 255, 255],
+    [1, 1, 255, 255],
+    [2, 0, 179, 255],
+    [2, 1, 73, 226],
+    [2, 2, 0, 120],
+    [3, 0, 0, 77],
+    [3, 1, 0, 0],
+  ] as const) {
+    const expected = size === 64 ? narrow : wide;
+    for (const [sx, sy] of [
+      [dx, dy],
+      [-dx, dy],
+      [dx, -dy],
+      [-dx, -dy],
+    ] as const) {
+      assert.equal(atInterior(sx, sy), expected, `${size}px outline at (${sx}, ${sy})`);
+      assert.equal(atInterior(sy, sx), expected, `${size}px outline at (${sy}, ${sx})`);
+    }
+    assert.equal(atCorner(dx, dy), expected);
+    assert.equal(atCorner(dy, dx), expected);
+  }
+  assert.equal(atCorner(size - 1, 0), 0);
+  assert.equal(atCorner(0, size - 1), 0);
+}
 
 console.log('sprite geometry reuse ok');
