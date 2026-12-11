@@ -101,6 +101,8 @@ Declare `loop { at = 0.4s..4.4s; xfade = 80ms; }` in a source whose raw `duratio
 
 WAV contains only PCM, with no embedded loop instruction. Standalone consumers must enable full-buffer looping. Build receipts and `game_assets` manifests carry `{ kind = "loop", startFrame: 0, endFrame: frames }`; one-shots carry `{ kind = "oneshot" }`. When `game_assets` packs use `audio: "ogg"`, loops embed `LOOPSTART` and `LOOPLENGTH` Vorbis comments and emit `loopStartSample`, `loopEndSample`, and `sampleRate` in `assets.json` for gapless playback. Minecraft pack loop targets remain rejected.
 
+Asset Studio’s Godot sound example enables full-stream forward looping for loop entries. It duplicates the imported `AudioStreamWAV` before setting `loop_mode`, `loop_begin`, and `loop_end`, and derives the end frame from the stream’s length and mix rate, not the rounded catalog duration. One-shot examples keep the imported playback settings. With default WAV loop detection, these WAV files play once unless looping is enabled; manually configured Godot loop import settings can also enable it.
+
 ## Listen and inspect
 
 Delivery verification rejects malformed PCM16 WAV headers, including invalid channel counts, format chunk sizes, byte rates, and block alignment. Valid 48 kHz mono and stereo WAV output is unchanged.
