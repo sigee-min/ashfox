@@ -103,6 +103,8 @@ WAV contains only PCM, with no embedded loop instruction. Standalone consumers m
 
 ## Listen and inspect
 
+Delivery verification rejects malformed PCM16 WAV headers, including invalid channel counts, format chunk sizes, byte rates, and block alignment. Valid 48 kHz mono and stereo WAV output is unchanged.
+
 Compare variants at intended output volume, then compare timbre at matched loudness. Audition at least 20 loop cycles for clicks, repetitive swells, harsh upper harmonics, or crossfade dips.
 
 The repository's `showcase/assets/sounds/` and built-in standard library (`ashfox library std list sound`) include blade/hit combat sounds (`sword_slash.ashfox`, `claw_hit.ashfox`), sci-fi energy weapons (`energy.ashfox`), footsteps (`footsteps.ashfox`), creature calls (`griffin_call.ashfox`), storm ambience (`storm.ashfox`), and gapless loops (`fire_loop.ashfox`), alongside `std/sound/{weapon,mech,creature,weather}/*` modules.

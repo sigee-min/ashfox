@@ -134,6 +134,19 @@ for (const channels of [1, 2] as const) {
     wav.subarray(0, wav.length - 1), // truncated payload
     encodeWav(new Float64Array(channels), 44100, channels), // wrong sample rate
   ];
+  for (const [offset, width, value] of [
+    [16, 4, 15],
+    [22, 2, 0],
+    [22, 2, 3],
+    [28, 4, 1],
+    [32, 2, 1],
+  ] as const) {
+    const invalid = padded.slice().subarray(3, 3 + oneFrame.length);
+    const view = new DataView(invalid.buffer, invalid.byteOffset, invalid.byteLength);
+    if (width === 2) view.setUint16(offset, value, true);
+    else view.setUint32(offset, value, true);
+    malformed.push(invalid);
+  }
   // Even if the declared sizes match the byte length, a partial frame is not PCM.
   const partial = Buffer.from(wav.subarray(0, wav.length - channels));
   partial.writeUInt32LE(partial.length - 8, 4);
