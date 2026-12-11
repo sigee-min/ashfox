@@ -208,7 +208,7 @@ const verifyPreviewIntents = async (fixture: PreviewFixture): Promise<void> => {
 };
 
 const verifyInspectSheet = async (fixture: PreviewFixture): Promise<void> => {
-  const { input, snapshot, sprite, rgbaBytes, expectedAudit, compiled } = fixture;
+  const { snapshot, sprite, rgbaBytes, expectedAudit, compiled } = fixture;
   const sheet = await tracePreparation(rgbaBytes, () =>
     prepare(snapshot, { previewViews: ['inspect_sheet'] }),
   );
@@ -217,7 +217,7 @@ const verifyInspectSheet = async (fixture: PreviewFixture): Promise<void> => {
   assert.equal(sheet.allocations, compiled.allocations + 1);
   const signal = new AbortController().signal;
   const worker = path.join(root, 'apps/cli/dist/ashfox.cjs');
-  const cloned = await prepareWorker(worker, input, signal, { previewViews: ['inspect_sheet'] });
+  const cloned = await prepareWorker(worker, snapshot, signal, { previewViews: ['inspect_sheet'] });
   assert.ok(cloned.sprite?.kind === 'inspect-sheet');
   assert.deepEqual(Object.keys(cloned.sprite).sort(), [
     'audit',
@@ -243,7 +243,7 @@ const verifyInspectSheet = async (fixture: PreviewFixture): Promise<void> => {
 };
 
 const verifyRenderFailures = async (fixture: PreviewFixture): Promise<void> => {
-  const { input, snapshot, rgbaBytes, expectedAudit, compiled } = fixture;
+  const { snapshot, rgbaBytes, expectedAudit, compiled } = fixture;
   const worker = path.join(root, 'apps/cli/dist/ashfox.cjs');
   const signal = new AbortController().signal;
   const renderer = new ChromeRenderer();
@@ -263,7 +263,7 @@ const verifyRenderFailures = async (fixture: PreviewFixture): Promise<void> => {
     () => renderMedia(missing.value, 'missing', renderer, signal),
     (err: unknown) => err instanceof BuildFailure && err.code === 'observe.view',
   );
-  const checked = await prepareWorker(worker, input, signal, { spriteAudit: true });
+  const checked = await prepareWorker(worker, snapshot, signal, { spriteAudit: true });
   assert.ok(checked.sprite?.kind === 'evidence');
   assert.deepEqual(Object.keys(checked.sprite).sort(), ['audit', 'evidence', 'kind', 'receipt']);
   assert.deepEqual(checked.sprite.audit, expectedAudit);

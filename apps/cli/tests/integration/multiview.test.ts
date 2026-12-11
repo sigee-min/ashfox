@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,8 @@ import { decodePngBytesRgba, type WorldGltfBundle } from '@ashfox/engine-core';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
 import { runCliAsync } from './support/clispawn';
 import { WORLD } from './support/multiviewworld';
+
+const CLI = path.resolve(__dirname, '../../dist/ashfox.cjs');
 
 const VIEWS = ['east_wet', 'east', 'top_map', 'west'];
 const viewArgs = VIEWS.flatMap((view) => ['--view', view]);
@@ -175,6 +178,217 @@ const checkDistinctSets = async (world: string): Promise<void> => {
   }
 };
 
+const runCliEnv = (
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+): Promise<{ status: number | null; stdout: string; stderr: string }> =>
+  new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [CLI, ...args], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, ...env },
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk: string) => {
+      stderr += chunk;
+    });
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+
+const parseLastErrorJson = (text: string) => {
+  const line = text
+    .trim()
+    .split('\n')
+    .reverse()
+    .find((entry) => entry.startsWith('{'));
+  assert.ok(line, `expected JSON diagnostic line in:\n${text}`);
+  return JSON.parse(line) as {
+    readonly ok: boolean;
+    readonly error: { readonly code: string; readonly message: string };
+  };
+};
+
+const checkChromeUnavailableAndPrecedence = async (world: string, root: string): Promise<void> => {
+  const env = { ASHFOX_CHROME_PATH: path.join(root, 'missing-chrome') };
+  const gear = path.join(root, 'gear.glb');
+  fs.writeFileSync(gear, Uint8Array.of(1, 2, 3));
+  const equipOut = path.join(root, 'equip-rejected.png');
+  const browserOut = path.join(root, 'browser-missing.png');
+  const unknownOut = path.join(root, 'unknown-view.png');
+  const weatherOut = path.join(root, 'invalid-weather.png');
+  const topOut = path.join(root, 'top-no-chrome.png');
+  const [equipRes, unknownRes, weatherRes, browserRes, topRes] = await Promise.all([
+    runCliEnv(
+      ['render', world, '--view', 'east', '--equip', `main_hand=${gear}`, '--output', equipOut],
+      env,
+    ),
+    runCliEnv(['render', world, '--view', 'missing_view', '--output', unknownOut], env),
+    runCliEnv(['render', world, '--view', 'invalid_weather', '--output', weatherOut], env),
+    runCliEnv(['render', world, '--view', 'east', '--output', browserOut], env),
+    runCliEnv(['render', world, '--view', 'top_map', '--output', topOut], env),
+  ]);
+  assert.equal(equipRes.status, 2, equipRes.stdout + equipRes.stderr);
+  const equipErr = parseLastErrorJson(equipRes.stderr);
+  assert.equal(equipErr.error.code, 'observe.option');
+  assert.equal(equipErr.error.message, 'equipment requires a model source');
+  assert.ok(!fs.existsSync(equipOut));
+
+  assert.equal(unknownRes.status, 2, unknownRes.stdout + unknownRes.stderr);
+  assert.equal(parseLastErrorJson(unknownRes.stderr).error.code, 'observe.view');
+  assert.ok(!fs.existsSync(unknownOut));
+
+  assert.equal(weatherRes.status, 2, weatherRes.stdout + weatherRes.stderr);
+  assert.equal(parseLastErrorJson(weatherRes.stderr).error.code, 'observe.option');
+  assert.ok(!fs.existsSync(weatherOut));
+
+  assert.equal(browserRes.status, 3, browserRes.stdout + browserRes.stderr);
+  const browserErr = parseLastErrorJson(browserRes.stderr);
+  assert.equal(browserErr.error.code, 'capture.browser');
+  assert.match(browserErr.error.message, /Chrome\/Chromium is required for rendering/);
+  assert.ok(!fs.existsSync(browserOut));
+
+  assert.equal(topRes.status, 0, topRes.stdout + topRes.stderr);
+  assert.ok(decodePngBytesRgba(fs.readFileSync(topOut)), 'top_map renders without Chrome');
+};
+
+const writeStallingChromeScript = (root: string): string => {
+  const script = path.join(root, 'fake-chrome.js');
+  const shebang = process.execPath.includes(' ') ? '#!/usr/bin/env node' : `#!${process.execPath}`;
+  fs.writeFileSync(
+    script,
+    `${shebang}
+'use strict';
+const fs = require('node:fs');
+const mode = process.env.ASHFOX_FAKE_CHROME_MODE;
+const stateFile = process.env.ASHFOX_FAKE_CHROME_STATE;
+const input = fs.createReadStream('', { fd: 3 });
+const output = fs.createWriteStream('', { fd: 4 });
+const send = (payload) => output.write(JSON.stringify(payload) + '\\0');
+const mark = (stage) => {
+  const tmp = stateFile + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, stage }));
+  fs.renameSync(tmp, stateFile);
+};
+let buf = '';
+input.on('data', (chunk) => {
+  buf += chunk.toString('utf8');
+  for (;;) {
+    const idx = buf.indexOf('\\0');
+    if (idx === -1) break;
+    const raw = buf.slice(0, idx);
+    buf = buf.slice(idx + 1);
+    const msg = JSON.parse(raw);
+    if (msg.method === 'Target.createTarget') {
+      send({ id: msg.id, result: { targetId: 'target-1' } });
+    } else if (msg.method === 'Target.attachToTarget') {
+      send({ id: msg.id, result: { sessionId: 'session-1' } });
+    } else if (msg.method === 'Runtime.enable') {
+      send({ id: msg.id, result: {} });
+    } else if (msg.method === 'Runtime.evaluate') {
+      const expr = String(msg.params && msg.params.expression || '');
+      if (expr.startsWith('AshfoxObserver.warmupWorld(') && mode === 'warmup') {
+        mark('warmup');
+        continue;
+      }
+      if (expr.startsWith('AshfoxObserver.capture(') && mode === 'capture') {
+        mark('capture');
+        continue;
+      }
+      send({ id: msg.id, result: { result: { value: null } } });
+    } else if (msg.method === 'Browser.close') {
+      process.exit(0);
+    }
+  }
+});
+process.on('SIGTERM', () => process.exit(0));
+`,
+  );
+  fs.chmodSync(script, 0o755);
+  return script;
+};
+
+const runSigintAtStage = async (
+  world: string,
+  fakeChrome: string,
+  root: string,
+  mode: 'warmup' | 'capture',
+): Promise<{ readonly status: number | null; readonly code: string }> => {
+  const stateFile = path.join(root, `chrome-state-${mode}.json`);
+  const outPng = path.join(root, `cancelled-${mode}.png`);
+  const child = spawn(
+    process.execPath,
+    [CLI, 'render', world, '--view', 'east', '--output', outPng],
+    {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        ASHFOX_RENDER_TRACE: '1',
+        ASHFOX_CHROME_PATH: fakeChrome,
+        ASHFOX_FAKE_CHROME_MODE: mode,
+        ASHFOX_FAKE_CHROME_STATE: stateFile,
+      },
+    },
+  );
+  let stderr = '';
+  let prepared = false;
+  let signalled = false;
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk: string) => {
+    stderr += chunk;
+    if (stderr.includes(' prepared\n')) prepared = true;
+  });
+  const poll = setInterval(() => {
+    if (signalled || !prepared || !fs.existsSync(stateFile)) return;
+    signalled = true;
+    child.kill('SIGINT');
+  }, 20);
+  const deadline = setTimeout(() => {
+    child.kill('SIGKILL');
+  }, 15_000);
+  try {
+    const status = await new Promise<number | null>((resolve, reject) => {
+      child.on('error', reject);
+      child.on('close', (code) => resolve(code));
+    });
+    assert.equal(signalled, true, `expected SIGINT during ${mode}:\n${stderr}`);
+    assert.ok(!fs.existsSync(outPng), `cancelled ${mode} must not write output`);
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as {
+      readonly pid: number;
+      readonly stage: string;
+    };
+    assert.equal(state.stage, mode);
+    assert.throws(
+      () => process.kill(state.pid, 0),
+      { code: 'ESRCH' },
+      `fake Chrome pid ${state.pid} leaked after SIGINT during ${mode}`,
+    );
+    const diag = parseLastErrorJson(stderr);
+    return { status, code: diag.error.code };
+  } finally {
+    clearInterval(poll);
+    clearTimeout(deadline);
+  }
+};
+
+const checkSigintDuringWarmup = async (world: string, root: string): Promise<void> => {
+  const fakeChrome = writeStallingChromeScript(root);
+  const [warmupCancel, renderCancel] = await Promise.all([
+    runSigintAtStage(world, fakeChrome, root, 'warmup'),
+    runSigintAtStage(world, fakeChrome, root, 'capture'),
+  ]);
+  assert.equal(warmupCancel.status, 130);
+  assert.equal(renderCancel.status, 130);
+  assert.equal(warmupCancel.status, renderCancel.status);
+  assert.equal(warmupCancel.code, 'observe.cancelled');
+  assert.equal(renderCancel.code, 'observe.cancelled');
+};
+
 const runTests = async (): Promise<void> => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-multiview-'));
   try {
@@ -182,6 +396,8 @@ const runTests = async (): Promise<void> => {
     fs.writeFileSync(world, WORLD);
     await checkUsageErrors(world, root);
     await checkDistinctSets(world);
+    await checkChromeUnavailableAndPrecedence(world, root);
+    await checkSigintDuringWarmup(world, root);
     const output = path.join(root, 'views');
     const eastWetSingle = path.join(root, 'east_wet.png');
     const topMapSingle = path.join(root, 'top_map.png');

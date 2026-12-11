@@ -5,8 +5,8 @@ import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
 import { ChromeRenderer } from './chrome';
 import type { Media, ObservationCheckResult, SourceInput } from './contract';
 import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
-import { renderMedia } from './operations';
-import { worldRenderPreviewSize } from './prepare';
+import { renderMedia, worldRenderPreviewSize } from './operations';
+import { sealObservation } from './prepare';
 import { readInput } from './read';
 import { checkWorker, prepareWorker } from './worker';
 import { traceRender } from './trace';
@@ -251,21 +251,27 @@ export const runMediaCommand = async (
   const rawInput = await loadSourceInput(parsed);
   const mergedEquipment = mergeEquipmentSpecs(rawInput.equipment, parsed.equipment);
   const input = mergedEquipment ? { ...rawInput, equipment: mergedEquipment } : rawInput;
+  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+  const sealed = sealObservation(input);
   const renderer = new ChromeRenderer();
   try {
     void traceRender('prepare');
-    const prewarm = worldRenderPreviewSize(input, parsed.views);
-    const warmup = prewarm ? renderer.warmupWorld(prewarm.width, prewarm.height) : undefined;
-    warmup?.catch(() => {});
-    const prepared = await prepareWorker(executable, input, signal, { previewViews: parsed.views });
+    const prewarm = worldRenderPreviewSize(sealed, parsed.views, Boolean(input.equipment));
+    if (prewarm) void renderer.warmupWorld(prewarm.width, prewarm.height, signal);
+    const prepared = await prepareWorker(
+      executable,
+      sealed,
+      signal,
+      { previewViews: parsed.views },
+      input.file,
+    );
     const equipment = await resolveRenderEquipment(input, executable, signal);
     const asset = equipment ? { ...prepared, equipment } : prepared;
     void traceRender('prepared');
-    if (warmup) await warmup;
-    if (directory) fs.mkdirSync(directory, { recursive: true });
     for (const view of parsed.views) {
       void traceRender(`rendering ${view}`);
       const media = await renderMedia(asset, view, renderer, signal);
+      if (directory) fs.mkdirSync(directory, { recursive: true });
       const output = directory ? path.join(directory, `${view}.png`) : parsed.output;
       await writeMedia(media, output, signal);
     }

@@ -15,6 +15,7 @@ import { verifyPcm } from '../../../../packages/asset-build/src/bundle/audio';
 import type { PackEncoder } from '../../../../packages/asset-build/src/bundle/contract';
 import { compileJavaPack } from '../../../../packages/asset-build/src/packs/minecraft/compile';
 import { digest, json } from '../../../../packages/asset-build/src/shared/digest';
+import { sealObservation } from '../../src/observe/prepare';
 import { prepareWorker } from '../../src/observe/worker';
 
 const root = path.resolve(__dirname, '../../../..');
@@ -384,7 +385,13 @@ const main = async () => {
     parentPort.postMessage({ ok: true, value: { kind: 'sound', revision: 'candidate', files: [] } });`,
   );
   await assert.rejects(
-    prepareWorker(staleWorker, { file: input }, new AbortController().signal),
+    prepareWorker(
+      staleWorker,
+      sealObservation({ file: input }),
+      new AbortController().signal,
+      undefined,
+      input,
+    ),
     /Source changed during compilation/,
   );
   verifyPcm(fs.readFileSync(output), 111360, 2);

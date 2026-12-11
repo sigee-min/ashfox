@@ -1,5 +1,5 @@
 import { renderSoundInspectSheet } from '@ashfox/audio-core';
-import { BuildFailure } from '@ashfox/asset-build';
+import { BuildFailure, type Snapshot } from '@ashfox/asset-build';
 import {
   encodeTransportJson,
   hasExactContractKeys,
@@ -12,10 +12,12 @@ import {
   encodeCanonicalPng,
   encodeRgbaBufferPng,
   formatDidYouMean,
+  parseWorldSource,
   rasterizeTexture,
   renderWorldTopMapPng,
   selectVisibleSettlementStructures,
   spriteInspectSheetPng,
+  validateAssetDeclarations,
   validateCapturePreview,
   validateModelBuildPreview,
   type CanonicalTextureRaster,
@@ -28,6 +30,7 @@ import {
 } from '@ashfox/render-core/observation/contract';
 import { ChromeRenderer } from './chrome';
 import type { Media, Prepared, WorldViewPrepared } from './contract';
+import { readSingleWorldEntry } from './prepare';
 import { assertWorldWeatherOptions } from './weather';
 import { startWorldAssetServer } from './worldServer';
 import { buildPreviewView, resolveWorldViewCamera, WORLD_DIRECTIONAL_AZIMUTH } from './worldView';
@@ -264,50 +267,106 @@ const assertWorldRenderOptions = (v: ViewOptions): void => {
   }
 };
 
-const assertSheetOptions = (asset: Prepared, v: ViewOptions): void => {
-  if (v.sheet === 'turnaround' && asset.kind !== 'model' && asset.kind !== 'structure')
+const assertSheetOptions = (kind: Prepared['kind'], v: ViewOptions): void => {
+  if (v.sheet === 'turnaround' && kind !== 'model' && kind !== 'structure')
     throw new BuildFailure('observe.option', 'sheet turnaround requires a model or structure', 2);
-  if (v.sheet && STRUCTURE_ONLY_SHEETS.has(v.sheet) && asset.kind !== 'structure')
+  if (v.sheet && STRUCTURE_ONLY_SHEETS.has(v.sheet) && kind !== 'structure')
     throw new BuildFailure('observe.option', `sheet ${v.sheet} requires a structure source`, 2);
 };
 
-const assertStageAndFramingOptions = (asset: Prepared, v: ViewOptions): void => {
-  if (asset.kind === 'sprite' && !SPRITE_STAGES.has(v.stage)) {
+const assertStageAndFramingOptions = (kind: Prepared['kind'], v: ViewOptions): void => {
+  if (kind === 'sprite' && !SPRITE_STAGES.has(v.stage)) {
     throw new BuildFailure(
       'observe.option',
       `sprite preview does not support stage = "${v.stage}"`,
       2,
     );
   }
-  if (asset.kind !== 'sprite' && asset.kind !== 'world' && v.stage !== 'final') {
+  if (kind !== 'sprite' && kind !== 'world' && v.stage !== 'final') {
     throw new BuildFailure('observe.option', 'stage requires a sprite or world source', 2);
   }
   const hasWorldCam = v.position !== undefined || v.target !== undefined || v.fov !== undefined;
-  if (asset.kind !== 'world' && hasWorldCam) {
+  if (kind !== 'world' && hasWorldCam) {
     throw new BuildFailure('observe.option', 'position, target, and fov require a world source', 2);
   }
 };
 
-const assertRenderOptions = (asset: Prepared, v: ViewOptions, gif: boolean): void => {
-  const captureFailure = validateCapturePreview(asset.kind, gif, v);
+const assertRenderOptions = (
+  kind: Prepared['kind'],
+  hasEquipment: boolean,
+  v: ViewOptions,
+  gif: boolean,
+): void => {
+  const captureFailure = validateCapturePreview(kind, gif, v);
   if (captureFailure) throw new BuildFailure('observe.option', captureFailure.message, 2);
-  if (asset.kind !== 'model' && asset.kind !== 'structure') {
-    assertNonModelViewDefaults(v, asset.kind === 'vfx' || asset.kind === 'world');
+  if (kind !== 'model' && kind !== 'structure') {
+    assertNonModelViewDefaults(v, kind === 'vfx' || kind === 'world');
   }
-  if (v.cutaway !== undefined && asset.kind !== 'structure')
+  if (v.cutaway !== undefined && kind !== 'structure')
     throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
-  assertSheetOptions(asset, v);
-  if (asset.kind === 'model' && v.mode === 'build') {
+  assertSheetOptions(kind, v);
+  if (kind === 'model' && v.mode === 'build') {
     const err = validateModelBuildPreview({ ...v, gif });
     if (err) throw new BuildFailure('observe.option', err, 2);
   }
-  if (asset.kind === 'world') assertWorldRenderOptions(v);
-  if (asset.kind !== 'model' && asset.equipment)
+  if (kind === 'world') assertWorldRenderOptions(v);
+  if (kind !== 'model' && hasEquipment)
     throw new BuildFailure('observe.option', 'equipment requires a model source', 2);
-  assertStageAndFramingOptions(asset, v);
-  assertWorldWeatherOptions(asset.kind, v);
-  if (asset.kind !== 'sound' && v.variant !== undefined)
+  assertStageAndFramingOptions(kind, v);
+  assertWorldWeatherOptions(kind, v);
+  if (kind !== 'sound' && v.variant !== undefined)
     throw new BuildFailure('observe.option', 'variant requires a sound source', 2);
+};
+
+const resolveValidatedPreviewView = (
+  kind: Prepared['kind'],
+  declarations: Prepared['declarations'],
+  viewName: string,
+  hasEquipment: boolean,
+): { readonly view: ViewOptions; readonly gif: boolean } => {
+  const spec = declarations.previews.find((p) => p.name === viewName);
+  if (!spec && viewName !== 'default') {
+    const declared = ['default', ...declarations.previews.map((p) => p.name)];
+    throw new BuildFailure(
+      'observe.view',
+      `Unknown preview view: ${viewName}.${formatDidYouMean(viewName, declared)} Declared views: ${declared.join(', ')}`,
+      2,
+    );
+  }
+  const gif = spec?.kind === 'gif';
+  const view = buildPreviewView(spec);
+  assertRenderOptions(kind, hasEquipment, view, gif);
+  return { view, gif };
+};
+
+/**
+ * Returns the first WebGL preview size when a sealed world snapshot and every requested view
+ * pass render validation and at least one view needs Chrome, or `undefined` otherwise.
+ */
+export const worldRenderPreviewSize = (
+  snapshot: Snapshot,
+  previewViews: readonly string[],
+  hasEquipment: boolean,
+): { readonly width: number; readonly height: number } | undefined => {
+  try {
+    const entryFile = readSingleWorldEntry(snapshot);
+    if (!entryFile) return undefined;
+    const unit = parseWorldSource(entryFile.source, entryFile.path);
+    const declarations = validateAssetDeclarations(
+      'world',
+      unit.outputs,
+      unit.previews,
+      entryFile.path,
+    );
+    let size: { readonly width: number; readonly height: number } | undefined;
+    for (const name of previewViews) {
+      const { view } = resolveValidatedPreviewView('world', declarations, name, hasEquipment);
+      if (view.camera !== 'top' && !size) size = { width: view.width, height: view.height };
+    }
+    return size;
+  } catch {
+    return undefined;
+  }
 };
 
 /** Synchronous 2D top-down world diagnostic map capture. */
@@ -366,6 +425,9 @@ const captureChromeMedia = async (
     );
     if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
     return decodeChromeMedia(reply);
+  } catch (error) {
+    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+    throw error;
   } finally {
     signal.removeEventListener('abort', abort);
   }
@@ -427,18 +489,12 @@ export const renderMedia = async (
   renderer: ChromeRenderer,
   signal: AbortSignal,
 ): Promise<Media> => {
-  const spec = asset.declarations.previews.find((p) => p.name === viewName);
-  if (!spec && viewName !== 'default') {
-    const declared = ['default', ...asset.declarations.previews.map((p) => p.name)];
-    throw new BuildFailure(
-      'observe.view',
-      `Unknown preview view: ${viewName}.${formatDidYouMean(viewName, declared)} Declared views: ${declared.join(', ')}`,
-      2,
-    );
-  }
-  const gif = spec?.kind === 'gif';
-  const v = buildPreviewView(spec);
-  assertRenderOptions(asset, v, gif);
+  const { view: v, gif } = resolveValidatedPreviewView(
+    asset.kind,
+    asset.declarations,
+    viewName,
+    Boolean(asset.equipment),
+  );
   if (v.sheet === 'inspect' && asset.kind === 'sprite') {
     const s = asset.sprite;
     if (s?.kind !== 'inspect-sheet')
