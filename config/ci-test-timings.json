@@ -213,6 +213,7 @@
       "packages/engine-core/tests/program/lightpool.test.ts": 44,
       "packages/engine-core/tests/program/lod.test.ts": 10778,
       "packages/engine-core/tests/program/lodparts.test.ts": 2380,
+      "packages/engine-core/tests/program/lodstair.test.ts": 1280,
       "packages/engine-core/tests/program/lodstructures1.test.ts": 74416,
       "packages/engine-core/tests/program/lodstructures2.test.ts": 83010,
       "packages/engine-core/tests/program/math.test.ts": 9,
