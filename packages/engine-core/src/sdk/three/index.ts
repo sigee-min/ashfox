@@ -83,6 +83,8 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldLights.ts',
   'worldSunShafts.ts',
   'worldAtmo.ts',
+  'worldGradeLut.ts',
+  'worldPostFx.ts',
   'worldPost.ts',
   'worldFlora.ts',
   'worldWaterMount.ts',

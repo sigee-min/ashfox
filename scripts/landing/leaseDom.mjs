@@ -287,11 +287,22 @@ export const buildLeaseBundle = async (tempDir) => {
               this.toneMappingExposure = 1;
               this.outputColorSpace = RealThree.SRGBColorSpace;
               this.localClippingEnabled = false;
-              this.capabilities = { isWebGL2: false };
+              this.capabilities = { isWebGL2: true, maxSamples: 4 };
               this._dpr = 1;
               this._size = { w: 300, h: 150 };
             }
-            getContext() { return { RENDERER: 0x1f01, getParameter: () => 'Apple GPU', getExtension: () => null }; }
+            getContext() {
+              return {
+                RENDERER: 0x1f01,
+                RENDERBUFFER: 0x8d41,
+                RGBA16F: 0x881a,
+                DEPTH_COMPONENT24: 0x81a6,
+                SAMPLES: 0x80a9,
+                getParameter: () => 'Apple GPU',
+                getExtension: () => null,
+                getInternalformatParameter: () => Int32Array.of(4, 2),
+              };
+            }
             getPixelRatio() { return this._dpr; }
             setPixelRatio(v) { this._dpr = v; }
             setSize(w, h) { this._size = { w, h }; this.domElement.width = Math.round(w * this._dpr); this.domElement.height = Math.round(h * this._dpr); }

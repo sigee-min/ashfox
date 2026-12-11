@@ -29,15 +29,6 @@ export interface AtmoTuningSpec {
   readonly aerialFarMeters: number;
   readonly aerialRayleighGain: number;
   readonly aerialMieGain: number;
-  readonly bloomStrength: number;
-  readonly bloomRadius: number;
-  readonly bloomThreshold: number;
-  readonly gradeVibrance: number;
-  readonly gradeContrast: number;
-  readonly gradeShadowTint: string;
-  readonly gradeHighlightTint: string;
-  readonly gradeVignette: number;
-  readonly acesExposure: number;
   readonly fallbackSkyColor: string;
   readonly fallbackHorizonColor: string;
   readonly fallbackFogColor: string;
@@ -49,8 +40,7 @@ export interface AtmoTuningSpec {
 
 /**
  * Single cross-engine tuning authority for sky dome, multi-layered cumulus clouds,
- * Rayleigh/Mie aerial perspective, CSM sunlight + cool GI bounce, bloom,
- * and ACES filmic grading across Three.js, Unity, and Godot runtime SDKs.
+ * Rayleigh/Mie aerial perspective, and CSM sunlight + cool GI bounce across Three.js, Unity, and Godot runtime SDKs.
  */
 export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   skyRadius: 2200,
@@ -85,15 +75,6 @@ export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   aerialFarMeters: 860,
   aerialRayleighGain: 0.88,
   aerialMieGain: 0.28,
-  bloomStrength: 0.14,
-  bloomRadius: 0.38,
-  bloomThreshold: 1.25,
-  gradeVibrance: 0.08,
-  gradeContrast: 1.08,
-  gradeShadowTint: '#d6e4ff',
-  gradeHighlightTint: '#fff2de',
-  gradeVignette: 0.18,
-  acesExposure: 0.98,
   fallbackSkyColor: '#4880ca',
   fallbackHorizonColor: '#cfe4f7',
   fallbackFogColor: '#cfe4f7',
@@ -101,31 +82,4 @@ export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   fallbackAmbientRgb: Object.freeze([0.88, 0.91, 0.96] as const),
   fallbackSunAzimuthDeg: 210,
   fallbackSunElevationDeg: 52,
-});
-
-/** Cinematic grade/bloom pass parameters every engine derives from {@link WORLD_ATMO_TUNING}. */
-export interface WorldGradeShaderSpec {
-  readonly name: string;
-  readonly vibrance: number;
-  readonly contrast: number;
-  readonly shadowTint: string;
-  readonly highlightTint: string;
-  readonly vignette: number;
-  readonly bloomStrength: number;
-  readonly bloomRadius: number;
-  readonly bloomThreshold: number;
-  readonly acesExposure: number;
-}
-
-export const WORLD_GRADE_SHADER_SPEC: WorldGradeShaderSpec = Object.freeze({
-  name: 'AshfoxWorldGradeShader',
-  vibrance: WORLD_ATMO_TUNING.gradeVibrance,
-  contrast: WORLD_ATMO_TUNING.gradeContrast,
-  shadowTint: WORLD_ATMO_TUNING.gradeShadowTint,
-  highlightTint: WORLD_ATMO_TUNING.gradeHighlightTint,
-  vignette: WORLD_ATMO_TUNING.gradeVignette,
-  bloomStrength: WORLD_ATMO_TUNING.bloomStrength,
-  bloomRadius: WORLD_ATMO_TUNING.bloomRadius,
-  bloomThreshold: WORLD_ATMO_TUNING.bloomThreshold,
-  acesExposure: WORLD_ATMO_TUNING.acesExposure,
 });

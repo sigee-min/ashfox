@@ -21,6 +21,13 @@ const A = WORLD_ATMO_TUNING;
 const W = WETNESS_TUNING;
 const f = formatShaderFloat;
 
+// #697: preserve emitted post settings until this SDK adopts the resolved look.
+const STAGED_GODOT_POST_BLOOM_STRENGTH = 0.14;
+const STAGED_GODOT_POST_BLOOM_THRESHOLD = 1.25;
+const STAGED_GODOT_POST_EXPOSURE = 0.98;
+const STAGED_GODOT_POST_CONTRAST = 1.08;
+const STAGED_GODOT_POST_SATURATION = 1.052;
+
 const gdDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
   pairs.map(([k, v]) => `#define ${k} ${v}`).join('\n');
 
@@ -144,11 +151,11 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_ATMO_FALLBACK_HORIZON_COLOR := ${JSON.stringify(A.fallbackHorizonColor)}`,
     `const ASHFOX_ATMO_FALLBACK_FOG_COLOR := ${JSON.stringify(A.fallbackFogColor)}`,
     `const ASHFOX_ATMO_FALLBACK_FOG_DENSITY: float = ${f(A.fallbackFogDensity)}`,
-    `const ASHFOX_ATMO_BLOOM_STRENGTH: float = ${f(A.bloomStrength)}`,
-    `const ASHFOX_ATMO_BLOOM_THRESHOLD: float = ${f(A.bloomThreshold)}`,
-    `const ASHFOX_ATMO_ACES_EXPOSURE: float = ${f(A.acesExposure)}`,
-    `const ASHFOX_ATMO_GRADE_CONTRAST: float = ${f(A.gradeContrast)}`,
-    `const ASHFOX_ATMO_GRADE_SATURATION: float = ${f(1 + A.gradeVibrance * 0.65)}`,
+    `const ASHFOX_ATMO_BLOOM_STRENGTH: float = ${f(STAGED_GODOT_POST_BLOOM_STRENGTH)}`,
+    `const ASHFOX_ATMO_BLOOM_THRESHOLD: float = ${f(STAGED_GODOT_POST_BLOOM_THRESHOLD)}`,
+    `const ASHFOX_ATMO_ACES_EXPOSURE: float = ${f(STAGED_GODOT_POST_EXPOSURE)}`,
+    `const ASHFOX_ATMO_GRADE_CONTRAST: float = ${f(STAGED_GODOT_POST_CONTRAST)}`,
+    `const ASHFOX_ATMO_GRADE_SATURATION: float = ${f(STAGED_GODOT_POST_SATURATION)}`,
     `const ASHFOX_ATMO_CSM_MAX_FAR: float = 145.0`,
     `const ASHFOX_ATMO_SUN_NIGHT_INTENSITY: float = 0.48`,
     `const ASHFOX_ATMO_SUN_DAY_INTENSITY: float = 2.85`,

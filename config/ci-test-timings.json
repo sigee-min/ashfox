@@ -514,6 +514,7 @@
       "packages/engine-core/tests/project/worldcommit.test.ts": 548,
       "packages/engine-core/tests/project/worldlookibl.test.ts": 80,
       "packages/engine-core/tests/project/worldperf5x.test.ts": 347,
+      "packages/engine-core/tests/project/worldpostfx.test.ts": 291,
       "packages/engine-core/tests/project/worldwireload.test.ts": 177,
       "packages/engine-core/tests/textures/atlaspack.test.ts": 61,
       "packages/engine-core/tests/textures/color.test.ts": 4,

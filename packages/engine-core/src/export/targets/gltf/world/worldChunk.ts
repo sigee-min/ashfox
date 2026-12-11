@@ -247,6 +247,8 @@ const worldAtmosphereRecord = (look: ResolvedLook): WorldAtmosphereWire => ({
   alpenglow: look.sky.alpenglow,
   mieHalo: look.sky.mieHalo,
   exposureEv: look.exposureEv,
+  grade: look.grade,
+  bloom: look.bloom,
   blockLightRgb: look.blockLightRgb,
   nightEmissiveGain: look.nightEmissiveGain,
 });

@@ -14,7 +14,9 @@ const clampNum = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo
 const flattenNums = (args: readonly GlslValue[]): number[] =>
   args.flatMap((v) => (typeof v === 'number' ? [v] : [...v]));
 
-const BUILTINS: Record<string, (...a: GlslValue[]) => GlslValue> = {
+type GlslFunctions = Readonly<Record<string, (...args: GlslValue[]) => GlslValue>>;
+
+const BUILTINS: GlslFunctions = {
   dot: (a, b) => (a as number[]).reduce((sum, x, i) => sum + x * (b as number[])[i]!, 0),
   sqrt: (a) => zip(a, 0, Math.sqrt),
   exp: (a) => zip(a, 0, Math.exp),
@@ -68,7 +70,7 @@ const BINARY_OPS: Record<string, (x: number, y: number) => number> = {
 
 const swizzle = (value: GlslValue, prop: string): GlslValue => {
   const arr = value as readonly number[];
-  const idx = (ch: string) => 'xyzw'.indexOf(ch);
+  const idx = (ch: string) => 'xyzwrgba'.indexOf(ch) % 4;
   return prop.length === 1 ? arr[idx(prop)]! : [...prop].map((ch) => arr[idx(ch)]!);
 };
 
@@ -89,7 +91,7 @@ const extractFunction = (kernel: string, name: string) => {
     .split(',')
     .map((p) => p.trim())
     .filter(Boolean)
-    .map((p) => p.split(/\s+/)[1]!);
+    .map((p) => p.split(/\s+/).at(-1)!);
   return { clean, tokens, params };
 };
 
@@ -101,6 +103,7 @@ export const evaluateKernel = (
   kernel: string,
   name: string,
   args: readonly GlslValue[],
+  functions: GlslFunctions = {},
 ): GlslValue => {
   const { clean, tokens, params } = extractFunction(kernel, name);
   const scope = new Map<string, GlslValue>(params.map((param, i) => [param, args[i]!]));
@@ -142,9 +145,8 @@ export const evaluateKernel = (
         if (peek() === ',') take(',');
       }
       take(')');
-      value = BUILTINS[token]
-        ? BUILTINS[token]!(...callArgs)
-        : evaluateKernel(clean, token, callArgs);
+      const fn = functions[token] ?? BUILTINS[token];
+      value = fn ? fn(...callArgs) : evaluateKernel(clean, token, callArgs, functions);
     } else {
       assert.ok(scope.has(token), `bound ${token}`);
       value = scope.get(token)!;

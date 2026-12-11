@@ -17,6 +17,8 @@ import crowdSkinGlsl from './shaders/crowdSkin.glsl';
 import worldAerialGlsl from './shaders/worldAerial.glsl';
 import worldFloraGlsl from './shaders/worldFlora.glsl';
 import worldGradeFragGlsl from './shaders/worldGrade.frag.glsl';
+import worldGtaoFragGlsl from './shaders/worldGtao.frag.glsl';
+import worldBloomFragGlsl from './shaders/worldBloom.frag.glsl';
 import worldGradeVertGlsl from './shaders/worldGrade.vert.glsl';
 import worldParticlesFragGlsl from './shaders/worldParticles.frag.glsl';
 import worldParticlesVertGlsl from './shaders/worldParticles.vert.glsl';
@@ -193,6 +195,8 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   crowdSkin: crowdSkinGlsl,
   worldGradeVert: worldGradeVertGlsl,
   worldGradeFrag: worldGradeFragGlsl,
+  worldGtaoFrag: worldGtaoFragGlsl,
+  worldBloomFrag: worldBloomFragGlsl,
   worldSkyVert: worldSkyVertGlsl,
   worldSkyFrag: worldSkyFragGlsl,
   worldWaterVert: worldWaterVertGlsl,

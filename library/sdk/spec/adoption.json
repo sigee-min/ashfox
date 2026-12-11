@@ -1,5 +1,9 @@
 {
   "description": "Staged adoption manifest for check:sdk-parity: spec symbols each engine SDK has not adopted yet. Remove entries as Phases adopt them; the gate fails on stale entries.",
+  "stagedEmitterConstants": {
+    "unity": { "issue": 696, "prefix": "STAGED_UNITY_POST_" },
+    "godot": { "issue": 697, "prefix": "STAGED_GODOT_POST_" }
+  },
   "pending": {
     "three": {
       "surfaceClassProperties": ["clearcoat", "clearcoatRoughness", "weatheringClass"],
@@ -46,11 +50,7 @@
       ],
       "look": [
         "pomSteps",
-        "gtaoScale",
-        "bloomMips",
-        "msaaSamples",
         "alphaToCoverage",
-        "renderScale",
         "dofScale",
         "dofTaps",
         "exposureMeterScale",
@@ -137,10 +137,6 @@
         "hemiSkyMixWhite",
         "hemiGroundCoolHex",
         "hemiGroundWarmHex",
-        "bloomRadius",
-        "gradeShadowTint",
-        "gradeHighlightTint",
-        "gradeVignette",
         "fallbackAmbientRgb"
       ],
       "water": [
@@ -180,6 +176,7 @@
         "gtaoScale",
         "bloomMips",
         "msaaSamples",
+        "postBudgetMiB",
         "alphaToCoverage",
         "maxPointLights",
         "shadowedPointLights",
@@ -309,8 +306,6 @@
         "hemiGroundFogMix",
         "hemiGroundWarmWhiteMix",
         "hemiGroundWarmHex",
-        "gradeShadowTint",
-        "gradeHighlightTint",
         "fallbackAmbientRgb"
       ],
       "water": [
@@ -350,6 +345,7 @@
         "gtaoScale",
         "bloomMips",
         "msaaSamples",
+        "postBudgetMiB",
         "alphaToCoverage",
         "maxPointLights",
         "shadowedPointLights",

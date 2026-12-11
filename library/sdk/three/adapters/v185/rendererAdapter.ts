@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import type { ThreeRendererBridge } from '../../core/adapter';
 import { createPointShadowRenderer } from './pointShadowFace';
 
-interface RendererFboProps {
-  readonly get?: (target: object) => { __webglFramebuffer?: WebGLFramebuffer } | undefined;
+interface HdrTargetProperties {
+  readonly __webglFramebuffer?: WebGLFramebuffer;
 }
 
 function createDepthTexture(w: number, h: number): THREE.DepthTexture {
@@ -14,56 +14,67 @@ function createDepthTexture(w: number, h: number): THREE.DepthTexture {
   return dt;
 }
 
-function createHdrTarget(w: number, h: number, withDepth: boolean): THREE.WebGLRenderTarget {
-  const dt = withDepth ? createDepthTexture(w, h) : undefined;
+function selectHdrSamples(renderer: THREE.WebGLRenderer, requested: number): number {
+  if (requested === 0) return 0;
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const color: Int32Array = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
+  const depth: Int32Array = gl.getInternalformatParameter(
+    gl.RENDERBUFFER,
+    gl.DEPTH_COMPONENT24,
+    gl.SAMPLES,
+  );
+  // WebGL reports supported counts in descending order.
+  return (
+    color.find(
+      (count) =>
+        count <= requested && count <= renderer.capabilities.maxSamples && depth.includes(count),
+    ) ?? 0
+  );
+}
+
+function createHdrTarget(w: number, h: number, samples = 0): THREE.WebGLRenderTarget {
   return new THREE.WebGLRenderTarget(w, h, {
     type: THREE.HalfFloatType,
-    samples: 0,
+    samples,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
-    depthBuffer: withDepth,
-    ...(dt ? { depthTexture: dt } : {}),
+    depthTexture: createDepthTexture(w, h),
   });
 }
 
-function ensureFramebuffer(
+function resolvedFramebuffer(
   r: THREE.WebGLRenderer,
-  props: Required<RendererFboProps>,
   target: THREE.WebGLRenderTarget,
-): void {
-  if (props.get(target)?.__webglFramebuffer) return;
-  const prev = r.getRenderTarget();
-  r.setRenderTarget(target);
-  r.setRenderTarget(prev);
+): WebGLFramebuffer {
+  const props = r.properties.get(target) as HdrTargetProperties;
+  if (!props.__webglFramebuffer) {
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(target);
+    r.setRenderTarget(prev);
+  }
+  if (!props.__webglFramebuffer) throw new Error('Missing HDR resolve framebuffer');
+  return props.__webglFramebuffer;
 }
 
-// WebGL2 blit of colour (plus depth when `dst` samples it); false when the context cannot.
+// Copy the resolved opaque color and depth to a single-sample draw target.
 function blitTargets(
   r: THREE.WebGLRenderer,
   src: THREE.WebGLRenderTarget,
   dst: THREE.WebGLRenderTarget,
-  w: number,
-  h: number,
-): boolean {
-  const gl =
-    typeof r.getContext === 'function' ? (r.getContext() as WebGL2RenderingContext | null) : null;
-  const props = (r as unknown as { readonly properties?: RendererFboProps }).properties;
-  if (!gl || typeof gl.blitFramebuffer !== 'function' || !props?.get) return false;
-  ensureFramebuffer(r, props as Required<RendererFboProps>, dst);
-  const srcFbo = props.get(src)?.__webglFramebuffer;
-  const dstFbo = props.get(dst)?.__webglFramebuffer;
-  if (!srcFbo || !dstFbo) return false;
+): void {
+  const gl = r.getContext() as WebGL2RenderingContext;
+  const srcFbo = resolvedFramebuffer(r, src);
+  const dstFbo = resolvedFramebuffer(r, dst);
+  const { width: w, height: h } = src;
   const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-  const scissorWasOn = typeof gl.isEnabled === 'function' && gl.isEnabled(gl.SCISSOR_TEST);
+  const scissorWasOn = gl.isEnabled(gl.SCISSOR_TEST);
   if (scissorWasOn) gl.disable(gl.SCISSOR_TEST);
   try {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dstFbo);
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    if (dst.depthTexture)
-      gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-    return true;
+    gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
   } finally {
     if (scissorWasOn) gl.enable(gl.SCISSOR_TEST);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
@@ -75,7 +86,7 @@ function blitTargets(
 export const THREE_V185_RENDERER: ThreeRendererBridge = Object.freeze({
   createPointShadowRenderer,
   halfFloatType: THREE.HalfFloatType,
-  supportsDepthTexture: typeof THREE.DepthTexture === 'function',
+  selectHdrSamples,
   createHdrTarget,
   blitTargets,
   applyFilmicToneMapping(renderer: THREE.WebGLRenderer, exposure: number): void {

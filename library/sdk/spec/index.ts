@@ -39,12 +39,7 @@ export {
   type AmbientPresetId,
   type AmbientTuningSpec,
 } from './ambient.ts';
-export {
-  WORLD_ATMO_TUNING,
-  WORLD_GRADE_SHADER_SPEC,
-  type AtmoTuningSpec,
-  type WorldGradeShaderSpec,
-} from './atmo.ts';
+export { WORLD_ATMO_TUNING, type AtmoTuningSpec } from './atmo.ts';
 export {
   DEFAULT_LOOK_PRESET,
   LOOK_PRESET_IDS,

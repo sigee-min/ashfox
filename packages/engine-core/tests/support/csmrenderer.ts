@@ -2,7 +2,55 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { WebGLShadowMap } from 'three/src/renderers/webgl/WebGLShadowMap.js';
 
-export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
+function mockRenderbufferSamples(
+  colorSamples: readonly number[] = [],
+  depthSamples: readonly number[] = [],
+) {
+  const RENDERBUFFER = 0x8d41;
+  const RGBA16F = 0x881a;
+  const DEPTH_COMPONENT24 = 0x81a6;
+  const SAMPLES = 0x80a9;
+  return {
+    RENDERBUFFER,
+    RGBA16F,
+    DEPTH_COMPONENT24,
+    SAMPLES,
+    getInternalformatParameter: (target: number, format: number, pname: number) => {
+      assert.equal(target, RENDERBUFFER);
+      assert.equal(pname, SAMPLES);
+      assert.ok(format === RGBA16F || format === DEPTH_COMPONENT24);
+      return Int32Array.from(format === RGBA16F ? colorSamples : depthSamples);
+    },
+  };
+}
+
+export const mockFramebufferBlit = (blitFramebuffer: (...args: number[]) => void) => ({
+  ...mockRenderbufferSamples(),
+  READ_FRAMEBUFFER_BINDING: 0x8caa,
+  DRAW_FRAMEBUFFER_BINDING: 0x8ca6,
+  READ_FRAMEBUFFER: 0x8ca8,
+  DRAW_FRAMEBUFFER: 0x8ca9,
+  COLOR_BUFFER_BIT: 0x4000,
+  DEPTH_BUFFER_BIT: 0x0100,
+  NEAREST: 0x2600,
+  SCISSOR_TEST: 0x0c11,
+  getParameter: (_pname: number) => null,
+  isEnabled: () => false,
+  disable: () => undefined,
+  enable: () => undefined,
+  bindFramebuffer: () => undefined,
+  blitFramebuffer,
+});
+
+export function mockRenderer(
+  scene: THREE.Scene,
+  width = 1920,
+  height = 1080,
+  samples: readonly [color: readonly number[], depth: readonly number[]] = [
+    [4, 2],
+    [4, 2],
+  ],
+) {
   let target: THREE.WebGLRenderTarget | null = null;
   let cubeFace = 0;
   let mipLevel = 0;
@@ -27,6 +75,7 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
   const noop = () => undefined;
   const renderer = {
     coordinateSystem: THREE.WebGLCoordinateSystem,
+    capabilities: { maxSamples: 4, maxTextureSize: 16384 },
     toneMapping: THREE.NoToneMapping,
     toneMappingExposure: 1,
     shadowMap: {
@@ -55,6 +104,8 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
       },
     },
     getContext: () => ({
+      ...mockRenderbufferSamples(...samples),
+      COLOR_BUFFER_BIT: 0x4000,
       READ_FRAMEBUFFER: 0x8ca8,
       DRAW_FRAMEBUFFER: 0x8ca9,
       READ_FRAMEBUFFER_BINDING: 0x8caa,
@@ -137,7 +188,6 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
         assert.equal(target, null);
         const mesh = s.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
         exposures.push(Number(mesh.material.uniforms.uExposure!.value));
-        assert.equal(renderer.toneMappingExposure, exposures.at(-1));
       }
     },
     renderBufferDirect: () => {
@@ -196,5 +246,5 @@ export function targetBytes(target: THREE.WebGLRenderTarget): number {
   const color = channels * perChannel;
   const depth = target.depthBuffer ? 4 : 0;
   const faces = (target.texture as THREE.CubeTexture).isCubeTexture ? 6 : 1;
-  return target.width * target.height * (color + depth) * faces;
+  return target.width * target.height * (color + depth) * faces * (1 + target.samples);
 }

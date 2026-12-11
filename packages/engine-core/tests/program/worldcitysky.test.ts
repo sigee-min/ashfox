@@ -8,11 +8,8 @@ const gltfValidator = require('gltf-validator') as {
     options?: { externalResourceFunction?: (uri: string) => Promise<Uint8Array> },
   ): Promise<{ readonly issues: { readonly numErrors: number } }>;
 };
-import {
-  resolveAerialPerspectiveProfile,
-  resolvePostBloomForStage,
-} from '../../../../library/sdk/three/adapters/v185';
-import { WORLD_ATMO_TUNING, WORLD_GRADE_SHADER_SPEC } from '../../../../library/sdk/spec';
+import { resolveAerialPerspectiveProfile } from '../../../../library/sdk/three/adapters/v185';
+import { WORLD_ATMO_TUNING } from '../../../../library/sdk/spec';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { districtAt, type DistrictZoning } from '../../src/compiler/world/village/districts';
@@ -309,36 +306,6 @@ ${VILLAGE_TREE_IMPORTS}
     'urban noon softens coarse LOD',
   );
 
-  const noonBloom = resolvePostBloomForStage(WORLD_GRADE_SHADER_SPEC, 'noon', true);
-  assert.equal(
-    noonBloom.bloomStrength,
-    WORLD_GRADE_SHADER_SPEC.bloomStrength,
-    'noon concrete not washed out',
-  );
-  assert.equal(noonBloom.bloomThreshold, WORLD_GRADE_SHADER_SPEC.bloomThreshold);
-  const nightBloomUrban = resolvePostBloomForStage(WORLD_GRADE_SHADER_SPEC, 'night', true);
-  assert.ok(nightBloomUrban.bloomStrength > noonBloom.bloomStrength, 'night neon bloom stronger');
-  assert.ok(
-    nightBloomUrban.bloomThreshold < noonBloom.bloomThreshold,
-    'night neon bloom threshold lower',
-  );
-  // Medieval worlds bloom their lanterns and hearths at night and golden hour too; a caller's
-  // stronger grade still wins, and noon keeps the caller's grade untouched.
-  const customSpec = { bloomStrength: 0.05, bloomThreshold: 1.8 };
-  const bloomCases = [
-    ['night', false, 0.28, 0.9],
-    ['golden_hour', false, 0.2, 1.05],
-    ['golden_hour', true, 0.2, 1.05],
-    ['night', true, 0.34, 0.82],
-    ['noon', false, 0.05, 1.8],
-  ] as const;
-  for (const [stage, urban, bloomStrength, bloomThreshold] of bloomCases) {
-    const got = resolvePostBloomForStage(customSpec, stage, urban);
-    assert.deepEqual(got, { bloomStrength, bloomThreshold }, `${stage} urban=${urban} bloom`);
-  }
-  const strong = { bloomStrength: 0.5, bloomThreshold: 0.6 };
-  assert.deepEqual(resolvePostBloomForStage(strong, 'night', false), strong);
-
   // Verify compileLivingWorldState directly on a modern settlement with urban props.
   const { worldState: state } = compileLivingWorldState(
     compiledWorld.look,
@@ -376,7 +343,7 @@ ${VILLAGE_TREE_IMPORTS}
   assert.ok(vendPoi && vendPoi.flicker === 0);
 
   console.log(
-    'worldcitysky: 5 modern structures, stepped skyline, mixed windows, neon lights, haze/bloom ok',
+    'worldcitysky: 5 modern structures, stepped skyline, mixed windows, neon lights, haze ok',
   );
 };
 

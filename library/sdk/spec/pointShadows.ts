@@ -1,5 +1,6 @@
 /** Engine-neutral point-shadow cube order: +X, -X, +Y, -Y, +Z, -Z. */
 export const POINT_SHADOW_FACE_COUNT = 6;
+export const POINT_SHADOW_MAP_SIZE = 256;
 export const POINT_SHADOW_MAX_AGE = 4;
 export const POINT_SHADOW_FADE_FRAMES = 4;
 export const POINT_SHADOW_NEAR_M = 0.1;

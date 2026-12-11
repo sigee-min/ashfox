@@ -8,11 +8,7 @@ import {
   spliceGeneratedBlocks,
   type ShaderCoreModule,
 } from '../../../../library/sdk/shader-core/emit';
-import {
-  WATER_PRESET_IDS,
-  WORLD_ATMO_TUNING,
-  WORLD_WATER_TUNING,
-} from '../../../../library/sdk/spec';
+import { WATER_PRESET_IDS, WORLD_WATER_TUNING } from '../../../../library/sdk/spec';
 import { testWorldWater } from '../support/look';
 import { createAshfoxWaterMaterial } from '../../../../library/sdk/three/adapters/v185';
 
@@ -160,7 +156,6 @@ for (const [rel, dialect] of WATER_SHADERS) {
     WORLD_WATER_TUNING.marineExtinctionPerMeter,
     waterLib.presets.deep_ocean.extinctionPerMeter,
   );
-  assert.equal(WORLD_ATMO_TUNING.gradeVibrance, 0.08);
 }
 
 // 4. Three.js optical override uniforms default to the tuning and accept ResolvedWater overrides.

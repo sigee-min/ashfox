@@ -15,26 +15,8 @@ import {
   resolveCameraWaterSample,
 } from '../../../../library/sdk/three/adapters/v185';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
+import { mockFramebufferBlit } from '../support/csmrenderer';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
-
-const createMockBlitGl = (blitCalls: { mask: number; filter: number }[]) => ({
-  READ_FRAMEBUFFER_BINDING: 0x8caa,
-  DRAW_FRAMEBUFFER_BINDING: 0x8ca6,
-  READ_FRAMEBUFFER: 0x8ca8,
-  DRAW_FRAMEBUFFER: 0x8ca9,
-  COLOR_BUFFER_BIT: 0x4000,
-  DEPTH_BUFFER_BIT: 0x0100,
-  NEAREST: 0x2600,
-  SCISSOR_TEST: 0x0c11,
-  RENDERER: 0x1f01,
-  getExtension: () => null,
-  getParameter: (p: number) => (p === 0x1f01 ? 'Metal' : null),
-  isEnabled: () => false,
-  disable: () => {},
-  enable: () => {},
-  bindFramebuffer: () => {},
-  blitFramebuffer: (...a: number[]) => blitCalls.push({ mask: a[8]!, filter: a[9]! }),
-});
 
 const collectDrawn = (obj: THREE.Object3D, cam: THREE.Camera, out: string[]): void => {
   if (obj.visible === false) return;
@@ -47,7 +29,12 @@ export const assertSinglePassWorldPost = (): void => {
   const blitCalls: { mask: number; filter: number }[] = [];
   let activeTarget: unknown = null;
   const fakeFbos = new WeakMap<object, object>();
-  const mockGl = createMockBlitGl(blitCalls);
+  const mockGl = {
+    ...mockFramebufferBlit((...args) => blitCalls.push({ mask: args[8]!, filter: args[9]! })),
+    RENDERER: 0x1f01,
+    getExtension: () => null,
+    getParameter: (p: number) => (p === 0x1f01 ? 'Metal' : null),
+  };
   const postScene = new THREE.Scene();
   const postTerrain = new THREE.Mesh(
     new THREE.BoxGeometry(8, 1, 8),
@@ -115,7 +102,8 @@ export const assertSinglePassWorldPost = (): void => {
       else
         for (const ch of s.children)
           drawn.push(`post_tri_${(ch as THREE.Mesh).geometry?.getAttribute('position')?.count}`);
-      passCalls.push({ kind: s === postScene ? 'render' : 'uber_post', drawn });
+      const kind = s === postScene ? 'render' : activeTarget ? 'fx' : 'uber_post';
+      passCalls.push({ kind, drawn });
     },
     readRenderTargetPixels: noop,
   } as unknown as THREE.WebGLRenderer;
@@ -159,7 +147,7 @@ export const assertSinglePassWorldPost = (): void => {
   assert.equal(postChain.render(postCam), true);
   assert.equal(blitCalls.length, blitsBeforeOff, 'off-frustum skips blit');
   const offPasses = passCalls.slice(passesBeforeOff);
-  assert.equal(offPasses.length, 2, 'off-frustum runs opaque + uber_post only');
+  assert.equal(offPasses.length, 9, 'off-frustum runs opaque and post effects without water');
   assert.equal(offPasses.filter((p) => p.kind === 'uber_post').length, 1);
   assert.equal(
     offPasses.some((p) => p.drawn.includes('c_0_0_lod0_water')),
