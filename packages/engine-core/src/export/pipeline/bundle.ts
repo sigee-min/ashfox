@@ -11,6 +11,7 @@ import { EXPORT_BUNDLE_SCHEMA_VERSION } from '../contract';
 import { sha256ByteDigest, sha256Utf8Summary } from '../../provenance/digest';
 import { snapshotExportData } from './dataSnapshot';
 import { parseGlbContainer } from '../targets/gltf/mesh/glb';
+import { takeOwnedPngFile, type MaterializedTextureFile } from '../texture';
 
 const sealedLineages = new WeakMap<object, ExportBundle['lineage']>();
 const sealedEnvelopes = new WeakMap<object, string>();
@@ -75,11 +76,13 @@ const embeddedGlbImageDigests = (file: ExportFile | undefined): readonly string[
   }
 };
 
-interface ExportBundleContent {
+type ExportContentFile = ExportFile | MaterializedTextureFile;
+
+interface ExportBundleContent<File = ExportFile> {
   target: { id: ExportTargetId; version: string };
   rootPath: string;
   entrypoints: readonly string[];
-  files: readonly ExportFile[];
+  files: readonly File[];
 }
 
 const emittedFileLineage = (file: ExportFile) => {
@@ -106,7 +109,8 @@ const emittedFileLineage = (file: ExportFile) => {
   });
 };
 
-const snapshotExportFile = (file: ExportFile): ExportFile => {
+const snapshotExportFile = (file: ExportContentFile): ExportFile => {
+  if (file.kind === 'owned-png') return takeOwnedPngFile(file);
   if (file.kind === 'binary')
     return Object.freeze({
       ...file,
@@ -229,7 +233,7 @@ export const createExportBundle = (
   document: ExportAdaptedDocument,
   build: AssetBuildIdentity,
   findings: readonly InvariantFinding[],
-  content: ExportBundleContent,
+  content: ExportBundleContent<ExportContentFile>,
   animationCapabilities: ProjectAnimationCapabilityReport,
 ): ExportBundle => {
   const contentFiles = content.files.map(snapshotExportFile);
