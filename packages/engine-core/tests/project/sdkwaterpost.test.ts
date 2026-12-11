@@ -15,26 +15,8 @@ import {
   resolveCameraWaterSample,
 } from '../../../../library/sdk/three/adapters/v185';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
+import { mockFramebufferBlit } from '../support/csmrenderer';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
-
-const createMockBlitGl = (blitCalls: { mask: number; filter: number }[]) => ({
-  READ_FRAMEBUFFER_BINDING: 0x8caa,
-  DRAW_FRAMEBUFFER_BINDING: 0x8ca6,
-  READ_FRAMEBUFFER: 0x8ca8,
-  DRAW_FRAMEBUFFER: 0x8ca9,
-  COLOR_BUFFER_BIT: 0x4000,
-  DEPTH_BUFFER_BIT: 0x0100,
-  NEAREST: 0x2600,
-  SCISSOR_TEST: 0x0c11,
-  RENDERER: 0x1f01,
-  getExtension: () => null,
-  getParameter: (p: number) => (p === 0x1f01 ? 'Metal' : null),
-  isEnabled: () => false,
-  disable: () => {},
-  enable: () => {},
-  bindFramebuffer: () => {},
-  blitFramebuffer: (...a: number[]) => blitCalls.push({ mask: a[8]!, filter: a[9]! }),
-});
 
 const collectDrawn = (obj: THREE.Object3D, cam: THREE.Camera, out: string[]): void => {
   if (obj.visible === false) return;
@@ -47,7 +29,12 @@ export const assertSinglePassWorldPost = (): void => {
   const blitCalls: { mask: number; filter: number }[] = [];
   let activeTarget: unknown = null;
   const fakeFbos = new WeakMap<object, object>();
-  const mockGl = createMockBlitGl(blitCalls);
+  const mockGl = {
+    ...mockFramebufferBlit((...args) => blitCalls.push({ mask: args[8]!, filter: args[9]! })),
+    RENDERER: 0x1f01,
+    getExtension: () => null,
+    getParameter: (p: number) => (p === 0x1f01 ? 'Metal' : null),
+  };
   const postScene = new THREE.Scene();
   const postTerrain = new THREE.Mesh(
     new THREE.BoxGeometry(8, 1, 8),

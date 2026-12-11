@@ -2,6 +2,23 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { WebGLShadowMap } from 'three/src/renderers/webgl/WebGLShadowMap.js';
 
+export const mockFramebufferBlit = (blitFramebuffer: (...args: number[]) => void) => ({
+  READ_FRAMEBUFFER_BINDING: 0x8caa,
+  DRAW_FRAMEBUFFER_BINDING: 0x8ca6,
+  READ_FRAMEBUFFER: 0x8ca8,
+  DRAW_FRAMEBUFFER: 0x8ca9,
+  COLOR_BUFFER_BIT: 0x4000,
+  DEPTH_BUFFER_BIT: 0x0100,
+  NEAREST: 0x2600,
+  SCISSOR_TEST: 0x0c11,
+  getParameter: (_pname: number) => null,
+  isEnabled: () => false,
+  disable: () => undefined,
+  enable: () => undefined,
+  bindFramebuffer: () => undefined,
+  blitFramebuffer,
+});
+
 export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
   let target: THREE.WebGLRenderTarget | null = null;
   let cubeFace = 0;

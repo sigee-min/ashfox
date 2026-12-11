@@ -14,6 +14,7 @@ import {
 } from '../../../../library/sdk/three/adapters/v185';
 import { createLodController } from '../../../render-core/src/lodController';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
+import { mockFramebufferBlit } from '../support/csmrenderer';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -83,24 +84,9 @@ const assertDirectFboAndFrustumGate = (): void => {
   const targets: (THREE.WebGLRenderTarget | null)[] = [];
   const triVertexCounts: number[] = [];
   let activeRt: THREE.WebGLRenderTarget | null = null;
-  const fakeGl = {
-    READ_FRAMEBUFFER_BINDING: 0x8caa,
-    DRAW_FRAMEBUFFER_BINDING: 0x8ca6,
-    READ_FRAMEBUFFER: 0x8ca8,
-    DRAW_FRAMEBUFFER: 0x8ca9,
-    COLOR_BUFFER_BIT: 0x4000,
-    DEPTH_BUFFER_BIT: 0x0100,
-    NEAREST: 0x2600,
-    SCISSOR_TEST: 0x0c11,
-    getParameter: () => null,
-    isEnabled: () => false,
-    disable: () => undefined,
-    enable: () => undefined,
-    bindFramebuffer: () => undefined,
-    blitFramebuffer: () => {
-      blits += 1;
-    },
-  };
+  const fakeGl = mockFramebufferBlit(() => {
+    blits += 1;
+  });
   const fakeFbos = new WeakMap<object, object>();
   const renderer = {
     toneMapping: THREE.ACESFilmicToneMapping,
