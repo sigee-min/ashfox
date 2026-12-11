@@ -142,8 +142,8 @@ const emitPackedEarthCell = (
   }
 };
 
-/** Skip N/S/E/W micro-sliver faces (bits 0..3) on flush floor tiles; keep up (4) and down (5). */
-const FLOOR_SIDE_SKIP_MASK = 15;
+/** Keep the intentional N/S/E/W micro-sliver budget for thin herringbone parquet only. */
+const HERRINGBONE_SIDE_SKIP_MASK = 15;
 
 const emitStoneSlabCell = (
   x0: number,
@@ -173,11 +173,11 @@ const emitFloorCell = (
   out: SubVoxelBoxIR[],
 ): void => {
   const [x0, z0, id] = [x * U, z * U, `fl_${x}_${z}`];
-  const push: BoxPush = (k, b, tl, tg, tn) =>
-    out.push({
-      ...box(`${id}_${k}`, b, tl, tg, 'opaque', tn),
-      skip_mask: FLOOR_SIDE_SKIP_MASK,
-    });
+  const push: BoxPush = (k, b, tl, tg, tn) => {
+    const piece = box(`${id}_${k}`, b, tl, tg, 'opaque', tn);
+    // All other floor pieces use the mesh occlusion pass for actual covered faces.
+    out.push(pat === 'herringbone' ? { ...piece, skip_mask: HERRINGBONE_SIDE_SKIP_MASK } : piece);
+  };
   if (pat === 'tatami') {
     const tint = (x + z) % 2 === 0 ? '#cfd69c' : '#c6ce92';
     push(
