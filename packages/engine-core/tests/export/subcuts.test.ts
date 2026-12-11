@@ -214,8 +214,8 @@ for (const [i, chunk] of chunks.entries()) {
 // Sheltered water now serializes separate cave sky access and above-ground rain exposure.
 // Water materials carry only the resolved body index and flow speed (#1174).
 assert.deepEqual(chunks.map(digestChunk), [
-  '734de2356060afcaaab1f072a2237ca4621ac45c8b211f8436a10d6e5c3dfa3a',
-  '880839b572b94c5d8702bddac6a529fb8b82b9ec020194969aa999bdee072add',
+  'd091fa33cdfee387de37f7daf1a7943659dbf2a9b96903c1cfdde6be731c4f8b',
+  '2dd5186c39c88e1e5e060e9110e72cf46682618f61b8275226ae7474861b1533',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.
