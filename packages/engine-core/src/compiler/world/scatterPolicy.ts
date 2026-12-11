@@ -17,7 +17,7 @@ import {
 } from './landUse';
 import { resolveNaturalPropAsset } from './naturalCatalog';
 import { isTreeAsset } from './treeCatalog';
-import { streetScatterExclusion } from './village/streetTreeSite';
+import { createStreetScatterExclusion } from './village/streetTreeSite';
 import { worldGridIndex } from './walkability';
 
 const avoidedPath = (
@@ -175,38 +175,29 @@ export interface ScatterPolicy {
   readonly exclusionAt: (wx: number, wz: number, asset: string) => ScatterExclusion | null;
 }
 
-/** Placement and audit share the rule's maximum footprint and first failed clearance check. */
-export const createScatterPolicy = (
-  rule: WorldScatterSpec,
-  env: ScatterEnvironment,
-): ScatterPolicy => {
-  const propRadius = scatterPropRadius(rule.asset);
-  const blockStamped = isBlockStampedScatterAsset(rule.asset);
-  const maxScale = blockStamped ? 1 : Math.max(1, rule.scaleRange[1]);
-  const crownRadius = propRadius * maxScale;
-  const pois = env.pois ?? [];
-  return {
-    propRadius,
-    crownRadius,
-    blockStamped,
-    exclusionAt: (wx, wz, asset) => {
-      if (forestCrownIntersectsSettlement(asset, wx, wz, env.settlements))
-        return 'forest crown intersects settlement';
-      const streetHit = streetScatterExclusion(
-        asset,
-        wx,
-        wz,
-        env.settlements,
-        env.roads,
-        pois,
-        maxScale,
-      );
-      if (streetHit) return streetHit;
-      const hIdx = worldGridIndex(env.heightfield, wx, wz);
-      return (
-        mandatoryExclusion(env, wx, wz, hIdx, crownRadius) ??
-        authoredExclusion(env, rule.avoid, wx, wz, hIdx)
-      );
-    },
+/** Placement and audit share the first failed clearance check and fixed obstacle index. */
+export const createScatterPolicies = (env: ScatterEnvironment) => {
+  const streetExclusion = createStreetScatterExclusion(env.settlements, env.roads, env.pois ?? []);
+  return (rule: WorldScatterSpec): ScatterPolicy => {
+    const propRadius = scatterPropRadius(rule.asset);
+    const blockStamped = isBlockStampedScatterAsset(rule.asset);
+    const maxScale = blockStamped ? 1 : Math.max(1, rule.scaleRange[1]);
+    const crownRadius = propRadius * maxScale;
+    return {
+      propRadius,
+      crownRadius,
+      blockStamped,
+      exclusionAt: (wx, wz, asset) => {
+        if (forestCrownIntersectsSettlement(asset, wx, wz, env.settlements))
+          return 'forest crown intersects settlement';
+        const streetHit = streetExclusion(asset, wx, wz, maxScale);
+        if (streetHit) return streetHit;
+        const hIdx = worldGridIndex(env.heightfield, wx, wz);
+        return (
+          mandatoryExclusion(env, wx, wz, hIdx, crownRadius) ??
+          authoredExclusion(env, rule.avoid, wx, wz, hIdx)
+        );
+      },
+    };
   };
 };

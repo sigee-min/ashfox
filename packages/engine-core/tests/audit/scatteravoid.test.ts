@@ -12,6 +12,7 @@ import type {
 } from '../../src/compiler/world/contract';
 import { distToPolyline2d, scatterPropRadius } from '../../src/compiler/world/landUse';
 import { generateWorldScatter } from '../../src/compiler/world/scatter';
+import { createScatterPolicies } from '../../src/compiler/world/scatterPolicy';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { parseWorldSource } from '../../src/project/world';
 import {
@@ -38,6 +39,7 @@ const generate = (product: WorldProduct, rule: WorldScatterSpec) => {
     product.caves,
     hf.cavePortalMask,
     ['silver_birch'],
+    product.pois,
   );
 };
 
@@ -423,7 +425,62 @@ const assertPolylineGeometry = (): void => {
   );
 };
 
+const assertFixedStreetTreeParity = (f: Fixture, populated: boolean): void => {
+  let scans = 0;
+  const tracked = <T>(items: readonly T[]) =>
+    new Proxy(items, {
+      get(target, key, receiver) {
+        if (key === Symbol.iterator) scans += 1;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+  const obstacle = (name: string, x: number, z: number) => ({
+    name,
+    asset: populated ? 'urban_street_tree' : 'silver_birch',
+    position: [x, 10, z] as const,
+    facingDeg: 0,
+    scale: 1,
+  });
+  const template = withRotatedMask(f, 0).settlements[0]!.village!;
+  const settlements = [obstacle('west', -0.1, 0.2), obstacle('south', -16.1, -16.2)].map(
+    (prop) => ({
+      ...settlementAt(f, 20),
+      name: prop.name,
+      village: {
+        ...template,
+        exclusionMasks: [],
+        props: tracked([{ ...prop, id: prop.name, kind: 'tree' }]),
+      },
+    }),
+  );
+  const product = { ...f.product, settlements, pois: tracked([obstacle('east', 15.9, 15.8)]) };
+  const policyFor = createScatterPolicies(product);
+  const lampRule = { ...f.rule, asset: 'modern_streetlight' };
+  const lamp = policyFor(lampRule);
+  const birch = policyFor({ ...f.rule, asset: 'silver_birch' });
+  const hugeLamp = policyFor({ ...lampRule, scaleRange: [1, 1e20] });
+  const clearance = populated ? 'street crown clearance' : null;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    assert.deepEqual(
+      [
+        lamp.exclusionAt(2.95, 0.5, lampRule.asset),
+        lamp.exclusionAt(2.97, 0.5, lampRule.asset),
+        lamp.exclusionAt(-15.5, -16.5, lampRule.asset),
+        lamp.exclusionAt(16.5, 15.5, lampRule.asset),
+        birch.exclusionAt(4.5, 0.5, 'silver_birch'),
+        birch.exclusionAt(5.5, 0.5, 'silver_birch'),
+        hugeLamp.exclusionAt(-30.5, 30.5, lampRule.asset),
+      ],
+      [clearance, null, clearance, clearance, clearance, null, clearance],
+    );
+  }
+  assert.equal(scans, 3, 'each settlement prop list and the POI list are scanned once');
+  assertParity(f, product, lampRule, clearance);
+};
+
 const fixtures = [fixture(3, 16), fixture(17, 32)];
+assertFixedStreetTreeParity(fixtures[0]!, false);
+assertFixedStreetTreeParity(fixtures[0]!, true);
 // Probes straddle a chunk boundary across two heightfield resolutions, including a grid-cell tie.
 assert.deepEqual(
   fixtures.map((f) => [f.x, f.z, f.idx]),
