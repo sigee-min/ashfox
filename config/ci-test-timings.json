@@ -209,6 +209,7 @@
       "packages/engine-core/tests/program/immutable.test.ts": 214,
       "packages/engine-core/tests/program/intacoustic.test.ts": 2549,
       "packages/engine-core/tests/program/intalcove.test.ts": 2377,
+      "packages/engine-core/tests/program/intanchorwall.test.ts": 330,
       "packages/engine-core/tests/program/intceiling.test.ts": 15000,
       "packages/engine-core/tests/program/intceilingmask.test.ts": 118,
       "packages/engine-core/tests/program/intclearance.test.ts": 612,

@@ -14,7 +14,7 @@ import type {
   MountSurface,
   StyleDnaArch,
 } from './contract';
-import { hasAuthoredPosition } from './lowerProps';
+import { ANCHOR_FACING, hasAuthoredPosition } from './lowerProps';
 import { resolveAnchor, type ZoneFootprint } from './zoneRect';
 
 const COMPOSITE_GROUPING_KINDS: ReadonlySet<string> = new Set([
@@ -42,18 +42,6 @@ interface LocalGroupItem {
   readonly mount_on?: MountSurface;
   readonly yOffset?: number;
 }
-
-const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
-  north: 'south',
-  nw: 'south',
-  ne: 'south',
-  south: 'north',
-  sw: 'north',
-  se: 'north',
-  west: 'east',
-  east: 'west',
-  center: 'south',
-};
 
 const CW_ROT: Readonly<Record<CardinalFacing, CardinalFacing>> = {
   north: 'east',
