@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { evaluateCurve, sampleScalarKeys, type ScalarKey } from '../../src/animation/curves';
+import { evaluateCurve, prepareVec3Curve } from '../../src/animation/curves';
 import {
   IDENTITY_QUAT,
   composeJointQuat,
@@ -26,15 +26,16 @@ import {
 import { evaluateBreath, evaluateFlap, evaluatePeriodicSimplex } from '../../src/animation/wave';
 
 // 1. Fritsch-Carlson monotone cubic: zero hold-overshoot
-const holdKeys: ScalarKey[] = [
-  { time: 0, value: 0, curve: { kind: 'smooth' } },
-  { time: 0.25, value: 10, curve: { kind: 'smooth' } },
-  { time: 0.75, value: 10, curve: { kind: 'smooth' } },
-  { time: 1.0, value: 0, curve: { kind: 'smooth' } },
+const holdKeys = [
+  { time: 0, value: [0, 0, 0] as Vec3, curve: { kind: 'smooth' as const } },
+  { time: 0.25, value: [10, 0, 0] as Vec3, curve: { kind: 'smooth' as const } },
+  { time: 0.75, value: [10, 0, 0] as Vec3, curve: { kind: 'smooth' as const } },
+  { time: 1.0, value: [0, 0, 0] as Vec3, curve: { kind: 'smooth' as const } },
 ];
+const sampleHold = prepareVec3Curve(holdKeys, [0, 0, 0], false);
 for (let i = 0; i <= 100; i += 1) {
   const t = i / 100;
-  const v = sampleScalarKeys(holdKeys, t, { loop: false });
+  const v = sampleHold(t)[0];
   assert.ok(v >= -1e-9 && v <= 10 + 1e-9, `hold overshoot at t=${t}: ${v}`);
   if (t >= 0.25 && t <= 0.75) {
     assert.ok(Math.abs(v - 10) <= 1e-9, `flat hold drifted at t=${t}: ${v}`);
@@ -42,22 +43,17 @@ for (let i = 0; i <= 100; i += 1) {
 }
 
 // 2. Cyclic C1 loop velocity continuity <= 1e-4
-const loopKeys: ScalarKey[] = [
-  { time: 0, value: 0, curve: { kind: 'smooth' } },
-  { time: 0.25, value: 12, curve: { kind: 'smooth' } },
-  { time: 0.5, value: 0, curve: { kind: 'smooth' } },
-  { time: 0.75, value: -12, curve: { kind: 'smooth' } },
-  { time: 1.0, value: 0, curve: { kind: 'smooth' } },
+const loopKeys = [
+  { time: 0, value: [0, 0, 0] as Vec3, curve: { kind: 'smooth' as const } },
+  { time: 0.25, value: [12, 0, 0] as Vec3, curve: { kind: 'smooth' as const } },
+  { time: 0.5, value: [0, 0, 0] as Vec3, curve: { kind: 'smooth' as const } },
+  { time: 0.75, value: [-12, 0, 0] as Vec3, curve: { kind: 'smooth' as const } },
+  { time: 1.0, value: [0, 0, 0] as Vec3, curve: { kind: 'smooth' as const } },
 ];
 const dt = 1e-5;
-const vStart =
-  (sampleScalarKeys(loopKeys, dt, { loop: true, duration: 1 }) -
-    sampleScalarKeys(loopKeys, 0, { loop: true, duration: 1 })) /
-  dt;
-const vEnd =
-  (sampleScalarKeys(loopKeys, 1, { loop: true, duration: 1 }) -
-    sampleScalarKeys(loopKeys, 1 - dt, { loop: true, duration: 1 })) /
-  dt;
+const sampleLoop = prepareVec3Curve(loopKeys, [0, 0, 0], true, 1);
+const vStart = (sampleLoop(dt)[0] - sampleLoop(0)[0]) / dt;
+const vEnd = (sampleLoop(1)[0] - sampleLoop(1 - dt)[0]) / dt;
 assert.ok(Math.abs(vStart - vEnd) <= 1e-4, `loop velocity discontinuity: ${vStart} vs ${vEnd}`);
 
 // 3. All CurveKind behaviors

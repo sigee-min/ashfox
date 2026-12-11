@@ -9,8 +9,8 @@ import {
   isMixedStepLinearChannel,
 } from '../../../../animation/capability/gltfExport';
 import {
-  sampleComposedNumericTransformChannel,
-  sampleComposedQuaternionChannel,
+  prepareComposedNumericTransformChannel,
+  prepareComposedQuaternionChannel,
   type NumericAnimationVec3,
 } from '../../../../animation/numericChannel';
 import { assertValidatedExportTargetDocument } from '../../../pipeline/validate';
@@ -132,11 +132,15 @@ const sampleChannel = (
 ): SampledChannel => {
   const interpolation = channel.keys[0].interpolation;
   const restValue = restValueForChannel(channel, options);
+  const prepared = prepareComposedNumericTransformChannel(channel, {
+    restValue,
+    ...(channel.property === 'position' ? { translationScale: options.unitScale } : {}),
+  });
+  if (!prepared) {
+    throw new Error('glTF animation compilation requires numeric keyframe values.');
+  }
   const sampleAt = (timeSeconds: number): NumericAnimationVec3 => {
-    const sampled = sampleComposedNumericTransformChannel(channel, timeSeconds, {
-      restValue,
-      ...(channel.property === 'position' ? { translationScale: options.unitScale } : {}),
-    });
+    const sampled = prepared(timeSeconds);
     if (!sampled) {
       throw new Error('glTF animation compilation requires numeric keyframe values.');
     }
@@ -304,8 +308,12 @@ const compileNativeRotationSamples = (
   const times = mixed
     ? buildMixedNativeRotationTimes(channel, clip)
     : buildRotationTimes(channel, clip);
+  const sampleQuat = prepareComposedQuaternionChannel(channel, restEuler);
+  if (!sampleQuat) {
+    throw new Error('glTF animation compilation requires numeric rotation keyframes.');
+  }
   const quats = times.map((t) => {
-    const q = sampleComposedQuaternionChannel(channel, t, restEuler);
+    const q = sampleQuat(t);
     if (!q) throw new Error('glTF animation compilation requires numeric rotation keyframes.');
     return q;
   });

@@ -26,7 +26,7 @@ import {
   resolveLimbConstraints,
   type EvaluatedJointTransform,
 } from './layers';
-import { sampleBakedQuatChannel } from './numericChannel';
+import { prepareBakedQuatChannel } from './numericChannel';
 import { IDENTITY_QUAT, mulQuat } from './quat';
 import { buildRigJointIndex, computeWorldTransforms, type RigJointIndex } from './rigIndex';
 import { buildTransitionSchedule, type TransitionSchedule } from './schedule';
@@ -88,8 +88,9 @@ const applySecondaryPass = (
 
   for (const ch of solvedChannels) {
     const rest = rigIndex.byId.get(ch.jointId)?.restRotation ?? IDENTITY_QUAT;
+    const sampleQuat = prepareBakedQuatChannel(ch, rest);
     for (const frame of frames) {
-      const q = sampleBakedQuatChannel(ch, frame.time, rest);
+      const q = sampleQuat(frame.time);
       frame.pose[ch.jointId] = { ...frame.pose[ch.jointId]!, rotation: q };
     }
   }
