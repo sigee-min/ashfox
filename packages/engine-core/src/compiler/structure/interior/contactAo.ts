@@ -9,7 +9,7 @@ import {
   type StyleDnaMood,
   type SubVoxelBoxIR,
 } from './contract';
-import { boxYawCosSin, rotateBoxCorner } from './zoneRect';
+import { boxYawCosSin, rotateBoxCorner, rotatedBoxBounds16 } from './zoneRect';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
@@ -68,18 +68,18 @@ interface CasterEntry {
 
 const buildCasterEntry = (box: SubVoxelBoxIR): CasterEntry => {
   const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
-  const pad = Math.abs(box.rotation_y_deg ?? 0) > 0.01 ? 8 : 0;
+  const [minX, minZ, maxX, maxZ] = rotatedBoxBounds16(box);
   return {
     box,
     weight: box.contact_ao ?? 0.55,
     cos,
     negSin: -sin,
-    minX: box.from_16[0] - pad - OCCLUSION_RADIUS_16,
+    minX: minX - OCCLUSION_RADIUS_16,
     minY: box.from_16[1] - OCCLUSION_RADIUS_16,
-    minZ: box.from_16[2] - pad - OCCLUSION_RADIUS_16,
-    maxX: box.to_16[0] + pad + OCCLUSION_RADIUS_16,
+    minZ: minZ - OCCLUSION_RADIUS_16,
+    maxX: maxX + OCCLUSION_RADIUS_16,
     maxY: box.to_16[1] + OCCLUSION_RADIUS_16,
-    maxZ: box.to_16[2] + pad + OCCLUSION_RADIUS_16,
+    maxZ: maxZ + OCCLUSION_RADIUS_16,
   };
 };
 

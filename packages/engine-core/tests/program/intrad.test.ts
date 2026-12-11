@@ -178,6 +178,38 @@ const testSubVoxelContactAoOnly = (): void => {
   assert.ok(aoRot(90) > aoRot(0));
 };
 
+const testRotatedCasterContactAoBounds = (): void => {
+  const ir = { ...makeTavernIr(), boxes: [] as SubVoxelBoxIR[] };
+  const aoOf = (recv: SubVoxelBoxIR, caster: SubVoxelBoxIR) =>
+    bakeSubVoxelContactAo({ ...ir, boxes: [recv, caster] }, 0.8).get(recv.id)!;
+  const fl = (x0: number, z0: number, x1: number, z1: number) =>
+    box('fl', [x0, 15, z0], [x1, 16, z1], 'oak_planks', 'opaque', { semantic_tag: 'floor_plank' });
+  const tb = (x0: number, z0: number, x1: number, z1: number, piv?: IntVec3, deg?: number) =>
+    box('tb', [x0, 16, z0], [x1, 32, z1], 'oak_planks', 'opaque', {
+      semantic_tag: 'furniture_table',
+      ...(piv ? { pivot_16: piv, rotation_y_deg: deg } : {}),
+    });
+  const check90 = (r: SubVoxelBoxIR, rot: SubVoxelBoxIR, aabb: SubVoxelBoxIR, maxTop: number) => {
+    const [a, b] = [aoOf(r, rot), aoOf(r, aabb)];
+    for (let i = 0; i < 24; i += 1) assert.ok(Math.abs(a[i]! - b[i]!) < 1e-5);
+    assert.ok(Math.min(...a.slice(16, 20)) < maxTop);
+  };
+  // Elongated 90-deg caster matches pre-transformed AABB at rotated extremity (z=20, dist=4 < 14).
+  check90(fl(56, 16, 72, 20), tb(32, 48, 96, 64, [64, 16, 56], 90), tb(56, 24, 72, 88), 0.95);
+  // Offset-pivot 90-deg caster matches pre-transformed AABB far outside unrotated bounds.
+  check90(fl(32, 98, 48, 106), tb(80, 48, 96, 64, [48, 16, 48], 90), tb(32, 80, 48, 96), 0.95);
+  // Negative coordinates near OCCLUSION_RADIUS_16 boundary (dist=12 < 14) match pre-transformed AABB.
+  check90(
+    fl(-40, -85, -24, -84),
+    tb(-64, -48, 0, -32, [-32, 16, -40], 90),
+    tb(-40, -72, -24, -8),
+    1,
+  );
+  // Non-cardinal 45-deg yaw with offset pivot occludes near rotated tip (40.6, 56.6).
+  const diag = aoOf(fl(36, 56, 44, 62), tb(0, 0, 64, 16, [-16, 16, 0], 45));
+  assert.ok(Math.min(...diag.slice(16, 20)) < 0.95);
+};
+
 const testSunShaftsPanesAndPlayableHooks = (): void => {
   const room = makeTavernRoom();
   const ir = makeTavernIr();
@@ -453,6 +485,7 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
 };
 
 testSubVoxelContactAoOnly();
+testRotatedCasterContactAoBounds();
 testSunShaftsPanesAndPlayableHooks();
 testInteriorAuditPassAndFailureGates();
 testContactAoPropagationAndOversizedPropRejection();
