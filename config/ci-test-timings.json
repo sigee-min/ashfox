@@ -435,6 +435,7 @@
       "packages/engine-core/tests/project/pack.test.ts": 346,
       "packages/engine-core/tests/project/parity.test.ts": 5,
       "packages/engine-core/tests/project/pointshadows.test.ts": 154,
+      "packages/engine-core/tests/project/pointshadowsplit.test.ts": 255,
       "packages/engine-core/tests/project/previewwx.test.ts": 6,
       "packages/engine-core/tests/project/roofbool.test.ts": 120,
       "packages/engine-core/tests/project/sceneocclusion.test.ts": 454,
