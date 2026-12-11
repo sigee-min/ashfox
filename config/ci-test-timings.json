@@ -211,6 +211,7 @@
       "packages/engine-core/tests/program/intpartition.test.ts": 141,
       "packages/engine-core/tests/program/intplace.test.ts": 176,
       "packages/engine-core/tests/program/intpropjoin.test.ts": 135,
+      "packages/engine-core/tests/program/intproppose.test.ts": 126,
       "packages/engine-core/tests/program/intprops.test.ts": 33,
       "packages/engine-core/tests/program/intrad.test.ts": 1302,
       "packages/engine-core/tests/program/introles.test.ts": 165,

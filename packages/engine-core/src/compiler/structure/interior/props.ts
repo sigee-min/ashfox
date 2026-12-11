@@ -47,8 +47,8 @@ export const resolveInteriorPropJoins = (
   defaultFurn: StyleDnaArch,
 ): readonly JoinEdges[] =>
   resolveJoinEdges(specs, (spec) => {
-    const { variant, sizeB } = resolvePropGeometry(spec, defaultFurn);
-    return variant.joinGroup ? { group: variant.joinGroup, sizeB } : undefined;
+    const { variant, localSizeB } = resolvePropGeometry(spec, defaultFurn);
+    return variant.joinGroup ? { group: variant.joinGroup, localSizeB } : undefined;
   });
 
 interface OrganicTransform {
@@ -287,11 +287,13 @@ export const compileInteriorProp = (
   seed: number,
   joins: JoinEdges = NO_JOINS,
 ): PropCompileResult => {
-  const { definition, style: arch, variant, sizeB } = resolvePropGeometry(spec, styleDna.furn);
+  const geometry = resolvePropGeometry(spec, styleDna.furn);
+  const { definition, style: arch, variant, poseSizeB, localSizeB } = geometry;
   const mat = materialsForStyle(arch, styleDna.mood);
   const organic = clamp01(spec.organic_jitter ?? styleDna.organic);
-  const [wB, dB] = sizeB;
+  const [wB, dB] = poseSizeB;
   const [w16, d16] = [wB * SUBVOXEL_UNITS_PER_BLOCK, dB * SUBVOXEL_UNITS_PER_BLOCK];
+  const localD16 = localSizeB[1] * SUBVOXEL_UNITS_PER_BLOCK;
   const tr = computeOrganicTransform(
     seed,
     spec.id,
@@ -309,7 +311,7 @@ export const compileInteriorProp = (
     tr.offset_z_16,
     tr.rotation_y_deg,
   );
-  const drafts = variant.build({ spec, w16, d16, mat, joins, style: arch, seed });
+  const drafts = variant.build({ spec, w16, d16: localD16, mat, joins, style: arch, seed });
   const boxes = [
     ...finalizeLocalBoxes(
       spec.id,

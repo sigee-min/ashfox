@@ -17,6 +17,7 @@ import {
   type PlatformVolumeSpec,
   type VolumeAnchor,
 } from './contract';
+import { authoredPropSizeB, orientLocalBox16, resolvePropPose } from './propsGeo';
 
 interface VolumeRect {
   readonly ox: number;
@@ -286,23 +287,31 @@ const rotatePointXZ = (
   return [px + (x - px) * cos - (z - pz) * sin, pz + (x - px) * sin + (z - pz) * cos];
 };
 
-/** Resolves a prop's world XZ bounds [x0, z0, x1, z1] in blocks and effective cardinal facing. */
+/** Resolves a local rectangle in the authored prop pose, independent of its actual depth. */
 export const orientedPropFootprint = (
   spec: InteriorPropSpec,
+  localSizeB: readonly [number, number],
   facing: CardinalFacing = spec.facing,
   x: number = spec.at[0],
   z: number = spec.at[2],
-  size: readonly [number, number] = spec.size ?? [1, 1],
 ) => {
-  const [wB, dB] = size;
-  const [rw, rd] = facing === 'east' || facing === 'west' ? [dB, wB] : [wB, dB];
-  const rot = snapRotateFacing(facing, spec.rotation_deg ?? 0);
+  const [wB, dB] = authoredPropSizeB(spec);
   const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const [w16, d16] = [wB * u, dB * u];
+  const pose = resolvePropPose([x, spec.at[1], z], w16, d16, facing, 0, 0, spec.rotation_deg ?? 0);
+  const rot = snapRotateFacing(facing, pose.rotationYDeg);
+  const box = orientLocalBox16(
+    [0, 0, 0],
+    [localSizeB[0] * u, u, localSizeB[1] * u],
+    pose.origin16,
+    w16,
+    d16,
+    facing,
+  );
   const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16({
-    from_16: [x * u, 0, z * u],
-    to_16: [(x + rw) * u, u, (z + rd) * u],
-    pivot_16: [(x + rw / 2) * u, 0, (z + rd / 2) * u],
-    rotation_y_deg: spec.rotation_deg ?? 0,
+    ...box,
+    pivot_16: pose.pivot16,
+    rotation_y_deg: pose.rotationYDeg,
   });
   const bounds = [rx0 / u, rz0 / u, rx1 / u, rz1 / u] as const;
   return { bounds, facing: rot.facing, cardinal: Math.abs(rot.remDeg) <= 1e-4 };
@@ -315,7 +324,13 @@ export const propCellRect = (
   x: number = spec.at[0],
   z: number = spec.at[2],
 ): ZoneFootprint => {
-  const [x0, z0, x1, z1] = orientedPropFootprint(spec, facing, x, z).bounds;
+  const [x0, z0, x1, z1] = orientedPropFootprint(
+    spec,
+    authoredPropSizeB(spec),
+    facing,
+    x,
+    z,
+  ).bounds;
   const eps = 0.01 / SUBVOXEL_UNITS_PER_BLOCK;
   return {
     x0: Math.floor(x0),

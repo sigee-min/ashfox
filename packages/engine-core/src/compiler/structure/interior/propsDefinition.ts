@@ -6,6 +6,7 @@ import type {
   StyleDnaArch,
 } from './contract';
 import {
+  authoredPropSizeB,
   box16,
   buildCounterBoxes,
   buildPewBoxes,
@@ -160,7 +161,10 @@ export const resolvePropGeometry = (spec: InteriorPropSpec, defaultFurn: StyleDn
   const definition = propDefinition(spec.kind);
   const style = spec.style_override ?? defaultFurn;
   const variant = definition.variant(style);
-  const [wB, rawDB] = spec.size ?? [1, 1];
-  const sizeB: readonly [number, number] = [wB, definition.fixedDepthB ?? rawDB];
-  return { definition, style, variant, sizeB };
+  const poseSizeB = authoredPropSizeB(spec);
+  const localSizeB: readonly [number, number] = [
+    poseSizeB[0],
+    definition.fixedDepthB ?? poseSizeB[1],
+  ];
+  return { definition, style, variant, poseSizeB, localSizeB };
 };

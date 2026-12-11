@@ -209,13 +209,21 @@ const testUnequalAuthoredDepthSofasAndTerminals = (): void => {
     keyof JoinEdges,
   ][] = [
     ['north', [1, 2], [3, 1, 2], 0, 2, 48, 'right', 'left'],
-    ['south', [1, 2], [3, 1, 2], 0, 2, 48, 'left', 'right'],
-    ['east', [2, 2], [2, 1, 4], 2, 0, 64, 'right', 'left'],
+    ['south', [1, 2], [3, 1, 3], 0, 2, 48, 'left', 'right'],
+    ['east', [2, 2], [3, 1, 4], 2, 0, 64, 'right', 'left'],
     ['west', [2, 2], [2, 1, 4], 2, 0, 64, 'left', 'right'],
   ];
   for (const [facing, sizeA, posB, seamAxis, depthAxis, seam16, sideA, sideB] of sofaCases) {
     const a = mkProp('sd1', 'sofa', [2, 1, 2], sizeA, facing);
     const b = mkProp('sd2', 'sofa', posB, [1, 1], facing);
+    // East/south flip the local depth inside the larger authored pose.
+    if (facing === 'east' || facing === 'south') {
+      const unaligned = {
+        ...b,
+        at: [facing === 'east' ? 2 : 3, 1, facing === 'east' ? 4 : 2],
+      } as const;
+      assertNoJoinPair(`unaligned authored depth ${facing}`, [a, unaligned]);
+    }
     assert.deepEqual(
       resolveInteriorPropJoins([a, b], 'rustic'),
       [withEdge(sideA), withEdge(sideB)],
@@ -240,7 +248,17 @@ const testUnequalAuthoredDepthSofasAndTerminals = (): void => {
   }
   for (const facing of ['north', 'south'] as const) {
     const t1 = mkProp('td1', 'terminal', [2, 1, 2], [1, 2], facing);
-    const t2 = mkProp('td2', 'console_terminal', [3, 1, 2], [1, 1], facing);
+    const t2 = mkProp(
+      'td2',
+      'console_terminal',
+      [3, 1, facing === 'south' ? 3 : 2],
+      [1, 1],
+      facing,
+    );
+    if (facing === 'south') {
+      const unaligned = { ...t2, at: [3, 1, 2] } as const;
+      assert.deepEqual(resolveInteriorPropJoins([t1, unaligned], 'scifi'), [NO_JOINS, NO_JOINS]);
+    }
     const exp =
       facing === 'north'
         ? [withEdge('right'), withEdge('left')]

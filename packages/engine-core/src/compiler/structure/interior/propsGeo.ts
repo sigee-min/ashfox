@@ -4,6 +4,7 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import {
   DEFAULT_MOOD_BY_ARCH,
   SUBVOXEL_UNITS_PER_BLOCK,
+  type InteriorPropSpec,
   type InteriorRenderLayer,
   type StyleDnaArch,
   type StyleDnaMood,
@@ -150,6 +151,10 @@ export const box16 = (
   ...(colorTint ? { colorTint } : {}),
 });
 
+/** Authored placement dimensions remain the pose envelope even for shallower geometry. */
+export const authoredPropSizeB = (spec: InteriorPropSpec): readonly [number, number] =>
+  spec.size ?? [1, 1];
+
 const rotatePt = ([x, y, z]: Vec3, w16: number, d16: number, facing: CardinalFacing): Vec3 => {
   if (facing === 'east') return [d16 - z, y, x];
   if (facing === 'south') return [w16 - x, y, d16 - z];
@@ -216,6 +221,31 @@ export const resolvePropPose = (
   };
 };
 
+/** Applies the same authored cardinal frame to geometry and footprint boxes. */
+export const orientLocalBox16 = (
+  from: Vec3,
+  to: Vec3,
+  origin16: Vec3,
+  w16: number,
+  d16: number,
+  facing: CardinalFacing,
+): { readonly from_16: Vec3; readonly to_16: Vec3 } => {
+  const a = rotatePt(from, w16, d16, facing);
+  const c = rotatePt(to, w16, d16, facing);
+  return {
+    from_16: [
+      origin16[0] + Math.min(a[0], c[0]),
+      origin16[1] + Math.min(a[1], c[1]),
+      origin16[2] + Math.min(a[2], c[2]),
+    ],
+    to_16: [
+      origin16[0] + Math.max(a[0], c[0]),
+      origin16[1] + Math.max(a[1], c[1]),
+      origin16[2] + Math.max(a[2], c[2]),
+    ],
+  };
+};
+
 export const finalizeLocalBoxes = (
   id: string,
   drafts: readonly LocalBoxDraft[],
@@ -228,27 +258,15 @@ export const finalizeLocalBoxes = (
 ): readonly SubVoxelBoxIR[] => {
   const pivot = resolveBoxPivot16(origin16, w16, d16, facing);
   return drafts.map((b, idx) => {
-    const a = rotatePt(b.from, w16, d16, facing);
-    const c = rotatePt(b.to, w16, d16, facing);
-    const from16: Vec3 = [
-      origin16[0] + Math.min(a[0], c[0]),
-      origin16[1] + Math.min(a[1], c[1]),
-      origin16[2] + Math.min(a[2], c[2]),
-    ];
-    const to16: Vec3 = [
-      origin16[0] + Math.max(a[0], c[0]),
-      origin16[1] + Math.max(a[1], c[1]),
-      origin16[2] + Math.max(a[2], c[2]),
-    ];
+    const bounds = orientLocalBox16(b.from, b.to, origin16, w16, d16, facing);
     return {
       id: `${id}:${b.tag}:${idx}`,
-      from_16: from16,
-      to_16: to16,
+      ...bounds,
       tile_id: b.tile,
       layer: b.layer ?? 'opaque',
       ...(b.colorTint ? { color_tint: b.colorTint } : {}),
       ...(Math.abs(rotationYDeg) > 0.01 ? { rotation_y_deg: rotationYDeg, pivot_16: pivot } : {}),
-      ...(from16[1] === origin16[1] ? { contact_ao: 0.7 } : {}),
+      ...(bounds.from_16[1] === origin16[1] ? { contact_ao: 0.7 } : {}),
       semantic_tag: isMicroDetailTag(b.tag) ? `clutter:${b.tag}` : `prop:${b.tag}`,
       ...(zoneId ? { zone_id: zoneId } : {}),
     };

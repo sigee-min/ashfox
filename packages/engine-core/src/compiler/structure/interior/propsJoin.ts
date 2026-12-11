@@ -7,7 +7,7 @@ export type PropJoinGroup = 'table' | 'sofa' | 'terminal';
 
 interface PropJoinTarget {
   readonly group: PropJoinGroup;
-  readonly sizeB: readonly [number, number];
+  readonly localSizeB: readonly [number, number];
 }
 
 type LocalJoinEdge = keyof JoinEdges;
@@ -95,7 +95,7 @@ const indexPropEdges = (
   outgoing: IndexedJoinEdge[],
 ): void => {
   if (!target || spec.auto_join === false) return;
-  const fp = orientedPropFootprint(spec, spec.facing, spec.at[0], spec.at[2], target.sizeB);
+  const fp = orientedPropFootprint(spec, target.localSizeB);
   if (!fp.cardinal || fp.bounds[2] <= fp.bounds[0] || fp.bounds[3] <= fp.bounds[1]) return;
   const facingIdx = CW_DIRS.indexOf(fp.facing);
   for (const side of GROUP_JOIN_EDGES[target.group]) {
