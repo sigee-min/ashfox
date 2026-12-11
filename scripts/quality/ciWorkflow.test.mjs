@@ -416,9 +416,22 @@ const pEnv = (files, all = 'false') => ({
   ASHFOX_CI_CHANGED_FILES: JSON.stringify(files),
 });
 const pRun = (files, all) => prettierTask.resolveArgs(pEnv(files, all));
-assert.deepEqual(pRun(['scripts/quality/runParallelChecks.js', 'README.md']).slice(-1), [
-  'scripts/quality/runParallelChecks.js',
-]);
+const nonFormatting = [
+  'config/development-manifest.schema.json',
+  'scripts/release/project/assets.mjs',
+];
+assert.deepEqual(
+  pRun(['scripts/quality/runParallelChecks.js', 'README.md', ...nonFormatting]).slice(5),
+  ['scripts/quality/runParallelChecks.js'],
+);
+for (const file of nonFormatting) {
+  const scope = classifyStaticTasks([file]);
+  const env = {
+    ...pEnv([file], String(scope.prettierAll)),
+    ASHFOX_CI_STATIC_TASKS: JSON.stringify(scope.staticTasks.filter((name) => name === 'prettier')),
+  };
+  assert.deepEqual(await parallelChecks.runTasks([prettierTask], env), [], file);
+}
 assert.deepEqual(pRun(['scripts/quality/deleted-file.js']), { skip: 'deleted-only-inputs' });
 assert.equal(pRun(['README.md']), null);
 assert.equal(
@@ -472,6 +485,8 @@ await assert.rejects(
 );
 const [badRes] = await run([okTask('bad', { resolveArgs: () => null })], {});
 assert.deepEqual([badRes.status, badRes.code], ['failed', 1]);
+const [missingPrettier] = await run([prettierTask], pEnv(['README.md']));
+assert.deepEqual([missingPrettier.status, missingPrettier.code], ['failed', 1]);
 const [ghostRes] = await run([okTask('ghost')], {}, async () => null);
 assert.equal(ghostRes.status, 'failed');
 assert.match(ghostRes.stderr, /selected task never ran/);

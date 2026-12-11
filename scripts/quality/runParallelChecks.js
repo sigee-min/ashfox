@@ -6,7 +6,32 @@ const path = require('node:path');
 const { poolSize } = require('../tests/unitTimings');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const PRETTIER_FILE_RE = /^(?:apps|packages|scripts|config)\/.+\.(?:ts|tsx|js|mjs|cjs)$/u;
+const PRETTIER_IGNORE = 'config/.prettierignore';
+const PRETTIER_SCOPE_FILES = Object.freeze([
+  'config/prettier.config.js',
+  PRETTIER_IGNORE,
+  'config/development-manifest.json',
+  'package.json',
+  'package-lock.json',
+]);
+// The checked-in ignore file uses unanchored literal directories. Reject any new
+// syntax we cannot model so detection falls back to full scope, never under-selects.
+const prettierFilePattern = () => {
+  const dirs = fs
+    .readFileSync(path.join(REPO_ROOT, PRETTIER_IGNORE), 'utf8')
+    .split(/\r?\n/u)
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => {
+      const match = /^(?:\*\*\/([\w.-]+(?:\/[\w.-]+)*)|([\w.-]+))\/$/u.exec(line);
+      if (!match) throw new Error(`Unsupported Prettier directory ignore: ${line}`);
+      return (match[1] ?? match[2]).replaceAll('.', '\\.');
+    });
+  const excluded = dirs.length ? `(?!(?:.*/)?(?:${dirs.join('|')})/)` : '';
+  return new RegExp(
+    `^${excluded}(?:apps|packages|scripts|config)/.+\\.(?:ts|tsx|js|mjs|cjs)$`,
+    'u',
+  );
+};
 const TS_FILE_RE = /\.(?:ts|mts|cts|tsx)$/u;
 const w = (s) => s.split(' ');
 const q = (s) => w(s).map((name) => `scripts/quality/${name}`);
@@ -38,9 +63,8 @@ const resolvePrettierArgs = (baseArgs) => (env) => {
   if (!env.ASHFOX_CI_CHANGED_FILES) return baseArgs;
   const changed = JSON.parse(env.ASHFOX_CI_CHANGED_FILES);
   if (!Array.isArray(changed)) return baseArgs;
-  const matching = changed.filter(
-    (file) => PRETTIER_FILE_RE.test(file) && !file.includes('scripts/release/project/'),
-  );
+  const pattern = prettierFilePattern();
+  const matching = changed.filter((file) => pattern.test(file));
   if (matching.length === 0) return null;
   const targets = matching.filter((file) => fs.existsSync(path.join(REPO_ROOT, file)));
   return targets.length === 0
@@ -150,8 +174,10 @@ const ARCH_ALL = [...ARCH_FILES, ...CTX_FILES];
 /** Per-task declared inputs for `static`; `classifyCiChanges.mjs` is the sole evaluator. */
 const STATIC_INPUTS = Object.freeze({
   prettier: {
-    patterns: [PRETTIER_FILE_RE],
-    files: ['config/prettier.config.js', 'config/.prettierignore', ...M],
+    get patterns() {
+      return [prettierFilePattern()];
+    },
+    files: PRETTIER_SCOPE_FILES,
   },
   'tsc:main': { patterns: [TS_FILE_RE], files: ['tsconfig.json', 'config/tsconfig.json'] },
   'tsc:tests': { patterns: [TS_FILE_RE], files: ['tsconfig.json', 'config/tsconfig.tests.json'] },

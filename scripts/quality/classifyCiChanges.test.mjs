@@ -384,6 +384,18 @@ hasAll(
   'architecture architecture:test manifest manifest:test check check:test scriptArch scriptArch:test deadcode deadcode:test prettier',
   'manifest edit',
 );
+const schemaEdit = classifyStaticTasks(['config/development-manifest.schema.json']);
+assert.deepEqual(schemaEdit.flags, EMPTY_CI_FLAGS);
+assert.equal(schemaEdit.prettierAll, false);
+hasAll(schemaEdit, 'manifest architecture check deadcode scriptArch', 'manifest schema');
+hasNone(schemaEdit, 'prettier', 'manifest schema');
+const starterEdit = classifyStaticTasks(['scripts/release/project/assets.mjs']);
+assert.equal(starterEdit.prettierAll, false);
+hasAll(starterEdit, 'release:validate architecture docs:build', 'release starter');
+hasNone(starterEdit, 'prettier', 'release starter');
+for (const dir of ['dist', 'build', 'coverage', 'node_modules', '.ashfox']) {
+  hasNone(classifyStaticTasks([`apps/cli/${dir}/probe.js`]), 'prettier', dir);
+}
 
 // Scan coverage: scripts, landing, showcase, SDK boundaries, and skill docs keep their gates.
 hasAll(

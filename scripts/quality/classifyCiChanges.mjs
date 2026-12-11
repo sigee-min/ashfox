@@ -44,14 +44,6 @@ const FULL_FALLBACK_PREFIXES = Object.freeze([
 /** Input-owner table for non-source config and quality files (anything unlisted falls back full). */
 const PLANNER_ONLY_FILES = new Set(['config/ci-test-timings.json', 'config/ci-test-volatile.json']);
 
-const PRETTIER_ALL_FILES = new Set([
-  'config/prettier.config.js',
-  'config/.prettierignore',
-  'config/development-manifest.json',
-  'package.json',
-  'package-lock.json',
-]);
-
 const PRODUCTS_QUALITY_FILES = new Set([
   'scripts/quality/products.js',
   'scripts/quality/products.test.js',
@@ -208,13 +200,8 @@ const matchesTaskInputs = (task, normalized, flags) => {
   if ((inputs.tracks ?? []).some((track) => Boolean(flags[track]))) return true;
   const files = inputs.files ?? [];
   const prefixes = inputs.prefixes ?? [];
-  const patterns = inputs.patterns ?? [];
-  return normalized.some(
-    (file) =>
-      files.includes(file) ||
-      prefixes.some((prefix) => file.startsWith(prefix)) ||
-      patterns.some((pattern) => pattern.test(file)),
-  );
+  if (normalized.some((file) => files.includes(file) || matchesPrefix(file, prefixes))) return true;
+  return (inputs.patterns ?? []).some((pattern) => normalized.some((file) => pattern.test(file)));
 };
 
 const classifyNormalized = (normalized) => {
@@ -242,7 +229,8 @@ const classifyNormalized = (normalized) => {
   const staticTasks = GROUPS.static
     .filter((task) => selected.has(task.name))
     .map((task) => task.name);
-  const prettierAll = normalized.some((file) => PRETTIER_ALL_FILES.has(file));
+  // Prettier's exact inputs change its configuration, so they require full formatting.
+  const prettierAll = normalized.some((file) => byName.get('prettier').inputs.files.includes(file));
   return { flags, staticTasks, prettierAll };
 };
 
