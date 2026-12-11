@@ -1,4 +1,4 @@
-import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { parentPort } from 'node:worker_threads';
 import { compileSoundRecipe, type SoundProduct } from '@ashfox/audio-core';
 import type {
   AshfoxSettingsOverride,
@@ -145,7 +145,7 @@ export type WorldNpcCompilerFactory = (signal?: AbortSignal) => (
 ) => Promise<readonly Artifact[]>;
 
 export interface DomainBuildExecutor {
-  readonly workerModulePath: () => string;
+  readonly workerModulePath: string;
   readonly executeWorkerTask: (task: EntryWorkerTaskInput) => Promise<EntryWorkerTaskResult>;
   readonly createWorldNpcCompiler?: WorldNpcCompilerFactory;
 }
@@ -200,7 +200,7 @@ export function* replyNonWorldByteViews(
   }
 }
 
-const startEntryPoolWorker = <TTask, TResult>(
+export const startEntryPoolWorker = <TTask, TResult>(
   execute: (task: TTask) => Promise<TResult>,
   byteViews: (value: TResult) => Iterable<Uint8Array>,
 ): void => {
@@ -217,22 +217,4 @@ const startEntryPoolWorker = <TTask, TResult>(
         parentPort!.postMessage({ id: msg.id, ok: false, ...failureMessage(error) }),
     );
   });
-};
-
-export const bootstrapEntryWorker = <TTask, TResult>(
-  moduleFilename: string,
-  execute: (task: TTask) => Promise<TResult>,
-  byteViews: (value: TResult) => Iterable<Uint8Array>,
-): void => {
-  if (
-    !isMainThread &&
-    workerData &&
-    typeof workerData === 'object' &&
-    'ashfoxPoolWorker' in workerData &&
-    (workerData as { ashfoxPoolWorker?: unknown }).ashfoxPoolWorker === true &&
-    (moduleFilename.endsWith('.ts') ||
-      (workerData as { ashfoxPoolEval?: unknown }).ashfoxPoolEval === true)
-  ) {
-    startEntryPoolWorker(execute, byteViews);
-  }
 };

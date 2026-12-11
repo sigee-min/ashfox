@@ -12,11 +12,17 @@ export {
   type DomainBuildKind,
 } from '../entries/table';
 
-const isDomainBuildExecutor = (value: unknown): value is DomainBuildExecutor =>
+type BuildEntry = Omit<DomainBuildExecutor, 'workerModulePath'> & {
+  readonly startPoolWorker: () => void;
+};
+
+const isBuildEntry = (value: unknown): value is BuildEntry =>
   typeof value === 'object' &&
   value !== null &&
-  typeof (value as { workerModulePath?: unknown }).workerModulePath === 'function' &&
-  typeof (value as { executeWorkerTask?: unknown }).executeWorkerTask === 'function';
+  'executeWorkerTask' in value &&
+  typeof value.executeWorkerTask === 'function' &&
+  'startPoolWorker' in value &&
+  typeof value.startPoolWorker === 'function';
 
 /**
  * Loads the runtime executor for `kinds` via `DOMAIN_BUILD_ENTRIES`.
@@ -30,10 +36,15 @@ export const loadDomainBuildExecutor = (kinds: readonly string[]): DomainBuildEx
     if (bundled) return bundled;
   }
   const specifier = selectBundleBuildEntry(kinds);
-  const loaded: unknown = require(specifier);
-  if (isDomainBuildExecutor(loaded)) return loaded;
-  const fallback = getRegisteredFullBuildExecutor();
-  if (fallback) return fallback;
+  const workerModulePath = require.resolve(specifier);
+  const loaded: unknown = require(workerModulePath);
+  if (isBuildEntry(loaded)) {
+    return {
+      workerModulePath,
+      executeWorkerTask: loaded.executeWorkerTask,
+      createWorldNpcCompiler: loaded.createWorldNpcCompiler,
+    };
+  }
   throw new BuildFailure(
     'build.worker',
     `Build entry "${specifier}" does not export a worker executor`,

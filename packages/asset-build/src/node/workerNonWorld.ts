@@ -16,14 +16,11 @@ import {
 import './nodeHash';
 import {
   LINEAGE_PLACEHOLDER_KEY,
-  runBuildSoundTask,
   type EntryWorkerTaskInput,
-  type EntryWorkerTaskResult,
   type NonWorldWorkerTaskInput,
   type NonWorldWorkerTaskResult,
   type TargetOutput,
 } from './workerCore';
-import { runBuildVfxTask } from './workerVfx';
 
 if (!isMainThread) {
   void waitForMeshoptEncoder();
@@ -202,7 +199,7 @@ export type NonWorldTaskHandlerMap = Partial<{
 export const executeNonWorldHandlers = async (
   handlers: NonWorldTaskHandlerMap,
   task: EntryWorkerTaskInput,
-): Promise<EntryWorkerTaskResult> => {
+): Promise<NonWorldWorkerTaskResult> => {
   await waitForMeshoptEncoder();
   const handler =
     task.kind === 'build-world'
@@ -221,14 +218,3 @@ export const executeNonWorldHandlers = async (
   }
   return handler(task);
 };
-
-export const ALL_NON_WORLD_HANDLERS: NonWorldTaskHandlerMap = Object.freeze({
-  'build-sound': runBuildSoundTask,
-  'check-entry': runCheckNonWorldTask,
-  'build-sprite': runBuildSpriteTask,
-  'build-structure': runBuildStructureTask,
-  'build-vfx': runBuildVfxTask,
-  'build-model': runBuildModelTask,
-});
-
-export { runBuildSoundTask, runBuildVfxTask };

@@ -1,4 +1,4 @@
-import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { isMainThread } from 'node:worker_threads';
 import {
   collectModelCueTarget,
   vfxExportWarnings,
@@ -6,12 +6,12 @@ import {
 } from '@ashfox/engine-core/exports/nonWorld';
 import { checkSnapshot, makeTransientSnapshot } from '../bundle/compile';
 import { BuildFailure } from '../bundle/contract';
-import { failureMessage } from '../bundle/failure';
 import './nodeHash';
 import {
   registerFullBuildExecutor,
   replyNonWorldByteViews,
   runBuildSoundTask,
+  startEntryPoolWorker,
   type EntryWorkerTaskInput,
   type EntryWorkerTaskResult,
   type NonWorldWorkerTaskInput,
@@ -19,13 +19,9 @@ import {
   type TargetExportSpec,
   type TargetOutput,
 } from './workerCore';
-import {
-  runBuildModelTask,
-  runBuildSpriteTask,
-  runBuildStructureTask,
-  runBuildVfxTask,
-} from './workerNonWorld';
-import { collectOwnedTransfers, registerPoolWorkerPath } from './workerPool';
+import { runBuildModelTask, runBuildSpriteTask, runBuildStructureTask } from './workerNonWorld';
+import { registerPoolWorkerPath } from './workerPool';
+import { runBuildVfxTask } from './workerVfx';
 import { runBuildWorldTask } from './workerWorld';
 import {
   runBuildWorldChunkTask,
@@ -119,40 +115,14 @@ function* replyByteViews(value: WorkerTaskResult): IterableIterator<Uint8Array> 
   }
 }
 
-export const startPoolWorker = (): void => {
-  if (!parentPort) return;
-  parentPort.on('message', (msg: { id: number; payload: WorkerTaskInput }) => {
-    void executeWorkerTask(msg.payload).then(
-      (value) => {
-        parentPort!.postMessage(
-          { id: msg.id, ok: true, value },
-          collectOwnedTransfers(replyByteViews(value)),
-        );
-      },
-      (error: unknown) =>
-        parentPort!.postMessage({ id: msg.id, ok: false, ...failureMessage(error) }),
-    );
-  });
-};
+export const startPoolWorker = (): void => startEntryPoolWorker(executeWorkerTask, replyByteViews);
 
 export const poolWorkerModulePath = (): string => __filename;
 
 if (__filename !== '[worker eval]') registerPoolWorkerPath(__filename);
 
 registerFullBuildExecutor({
-  workerModulePath: poolWorkerModulePath,
+  workerModulePath: __filename,
   executeWorkerTask: (task) => executeWorkerTask(task) as Promise<EntryWorkerTaskResult>,
   createWorldNpcCompiler,
 });
-
-if (
-  !isMainThread &&
-  workerData &&
-  typeof workerData === 'object' &&
-  'ashfoxPoolWorker' in workerData &&
-  (workerData as { ashfoxPoolWorker?: unknown }).ashfoxPoolWorker === true &&
-  (__filename.endsWith('.ts') ||
-    (workerData as { ashfoxPoolEval?: unknown }).ashfoxPoolEval === true)
-) {
-  startPoolWorker();
-}

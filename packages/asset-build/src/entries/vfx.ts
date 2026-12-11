@@ -1,20 +1,21 @@
 export { checkNodeSnapshot, compileNodeBundle } from '../node/compile';
 export { DISK_CACHE_TOUCH_LOG_ENV, diskCacheBudgetBytes } from '../node/diskCache';
 export { readSnapshot } from '../node/snapshot';
-import type { EntryWorkerTaskInput, NonWorldWorkerTaskResult } from '../node/workerCore';
-import { nonWorldWorkerModulePath } from '../node/nonWorldWorker';
 import {
-  executeNonWorldHandlers,
-  runBuildVfxTask,
-  runCheckNonWorldTask,
-} from '../node/workerNonWorld';
+  startEntryPoolWorker,
+  replyNonWorldByteViews,
+  type EntryWorkerTaskInput,
+} from '../node/workerCore';
+import { executeNonWorldHandlers, runCheckNonWorldTask } from '../node/workerNonWorld';
+import { runBuildVfxTask } from '../node/workerVfx';
 
 const HANDLERS = Object.freeze({
   'build-vfx': runBuildVfxTask,
   'check-entry': runCheckNonWorldTask,
 });
 
-export const workerModulePath = (): string => nonWorldWorkerModulePath();
+export const executeWorkerTask = (task: EntryWorkerTaskInput) =>
+  executeNonWorldHandlers(HANDLERS, task);
 
-export const executeWorkerTask = (task: EntryWorkerTaskInput): Promise<NonWorldWorkerTaskResult> =>
-  executeNonWorldHandlers(HANDLERS, task) as Promise<NonWorldWorkerTaskResult>;
+export const startPoolWorker = (): void =>
+  startEntryPoolWorker(executeWorkerTask, replyNonWorldByteViews);
