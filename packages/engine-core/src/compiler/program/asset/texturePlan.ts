@@ -1,6 +1,6 @@
 import { freeze } from '../../../immutable';
 import type { AssetId, TextureAsset } from '../../../model';
-import type { TextureRaster } from '../../../model/texture';
+import { sealCanonicalTextureRaster, type TextureRaster } from '../../../model/texture';
 import { sha256Digest } from '../../../provenance/digest';
 import { encodeCanonicalPngSummary } from '../../../textures/textureRecipe/png';
 import { rasterizeTextureSpec } from '../../../textures/textureRecipe/raster';
@@ -116,7 +116,7 @@ const buildTextureAsset = (
   prepared: PreparedTexture,
   composed: NonNullable<ReturnType<typeof composeTextureCharts>>,
 ): TextureAsset => {
-  const rasterSpec: TextureRaster = freeze({
+  const rasterSpec: TextureRaster = sealCanonicalTextureRaster({
     background: prepared.background,
     backgroundAlpha: prepared.backgroundAlpha,
     canvasDetails: composed.details,

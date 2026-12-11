@@ -1,4 +1,9 @@
-import { sealCanonicalBoneFrame, type ProjectDocument } from '../../model';
+import {
+  isSealedCanonicalTextureRaster,
+  registerSealedTextureRasterSnapshot,
+  sealCanonicalBoneFrame,
+  type ProjectDocument,
+} from '../../model';
 import { ProjectExportError } from '../contract';
 
 const formatPath = (prefix: string, segment: string | number): string => `${prefix}.${segment}`;
@@ -64,6 +69,10 @@ const assertDensePlainArray = (value: unknown[], path: string, errorMessage: str
   }
 };
 
+interface SnapshotState {
+  hasMutableOrSharedRef: boolean;
+}
+
 const snapshotArray = (
   value: unknown[],
   prefix: string,
@@ -71,6 +80,7 @@ const snapshotArray = (
   errorMessage: string,
   copies: WeakMap<object, unknown>,
   visiting: WeakSet<object>,
+  state?: SnapshotState,
 ): readonly unknown[] => {
   const path = segment === null ? prefix : formatPath(prefix, segment);
   assertDensePlainArray(value, path, errorMessage);
@@ -86,7 +96,16 @@ const snapshotArray = (
       errorMessage,
       'Export array entries must be own enumerable data fields.',
     );
-    copy[index] = snapshotData(descriptor.value, path, index, errorMessage, copies, visiting);
+    copy[index] = snapshotData(
+      descriptor.value,
+      path,
+      index,
+      errorMessage,
+      copies,
+      visiting,
+      'none',
+      state,
+    );
   }
   visiting.delete(value);
   return Object.freeze(copy);
@@ -99,11 +118,6 @@ const nextScope = (scope: SnapshotScope, key: string): SnapshotScope => {
   if (scope === 'textures') return 'texture';
   return 'none';
 };
-
-// Deeply frozen canonical TextureRaster descriptors validated as plain, dense,
-// accessor-free, cycle-free data without typed arrays retain their object
-// identity across per-target snapshots so raster/PNG WeakMap caches hit.
-const certifiedRasters = new WeakSet<object>();
 
 const assignRecordField = (copy: Record<string, unknown>, key: string, snapped: unknown): void => {
   if (key === '__proto__') {
@@ -126,6 +140,7 @@ const snapshotRecord = (
   copies: WeakMap<object, unknown>,
   visiting: WeakSet<object>,
   scope: SnapshotScope,
+  state?: SnapshotState,
 ): Record<string, unknown> => {
   const path = segment === null ? prefix : formatPath(prefix, segment);
   if (Object.getPrototypeOf(value) !== Object.prototype) {
@@ -169,6 +184,7 @@ const snapshotRecord = (
             copies,
             visiting,
             nextScope(scope, key),
+            state,
           );
     assignRecordField(copy, key, snapped);
   }
@@ -183,123 +199,10 @@ const isPrimitiveData = (value: unknown): boolean =>
   typeof value === 'number' ||
   typeof value === 'boolean';
 
-const certifyImmutableArray = (
-  value: unknown[],
-  path: string,
-  errorMessage: string,
-  visiting: WeakSet<object>,
-  verified: WeakSet<object>,
-): boolean => {
-  assertDensePlainArray(value, path, errorMessage);
-  visiting.add(value);
-  let immutable = true;
-  for (let index = 0; index < value.length; index += 1) {
-    const descriptor = ownDataDescriptor(
-      value,
-      String(index),
-      path,
-      index,
-      errorMessage,
-      'Export array entries must be own enumerable data fields.',
-    );
-    if (
-      !tryCertifyImmutable(
-        descriptor.value,
-        formatPath(path, index),
-        errorMessage,
-        visiting,
-        verified,
-      )
-    ) {
-      immutable = false;
-      break;
-    }
-  }
-  visiting.delete(value);
-  if (immutable) verified.add(value);
-  return immutable;
-};
-
-const certifyImmutableRecord = (
-  value: object,
-  path: string,
-  errorMessage: string,
-  visiting: WeakSet<object>,
-  verified: WeakSet<object>,
-): boolean => {
-  if (Object.getPrototypeOf(value) !== Object.prototype) {
-    return snapshotError(
-      errorMessage,
-      path,
-      null,
-      'Export records must use the plain object prototype.',
-    );
-  }
-  visiting.add(value);
-  const keys = Reflect.ownKeys(value);
-  let immutable = true;
-  for (let index = 0; index < keys.length; index += 1) {
-    const key = keys[index];
-    if (typeof key !== 'string') {
-      return snapshotError(
-        errorMessage,
-        path,
-        null,
-        'Export records must not contain symbol keys.',
-      );
-    }
-    const descriptor = ownDataDescriptor(
-      value,
-      key,
-      path,
-      key,
-      errorMessage,
-      'Export fields must be own enumerable data properties.',
-    );
-    if (
-      !tryCertifyImmutable(
-        descriptor.value,
-        formatPath(path, key),
-        errorMessage,
-        visiting,
-        verified,
-      )
-    ) {
-      immutable = false;
-      break;
-    }
-  }
-  visiting.delete(value);
-  if (immutable) verified.add(value);
-  return immutable;
-};
-
-const tryCertifyImmutable = (
-  value: unknown,
-  path: string,
-  errorMessage: string,
-  visiting: WeakSet<object>,
-  verified: WeakSet<object>,
-): boolean => {
-  if (isPrimitiveData(value)) return true;
-  if (typeof value !== 'object' || value === null) {
-    return snapshotError(
-      errorMessage,
-      path,
-      null,
-      'Export fields must contain only canonical data values.',
-    );
-  }
-  if (visiting.has(value)) {
-    return snapshotError(errorMessage, path, null, 'Export data must not contain cycles.');
-  }
-  if (certifiedRasters.has(value) || verified.has(value)) return true;
-  if (value instanceof Uint8Array || !Object.isFrozen(value)) return false;
-  return Array.isArray(value)
-    ? certifyImmutableArray(value, path, errorMessage, visiting, verified)
-    : certifyImmutableRecord(value, path, errorMessage, visiting, verified);
-};
-
+// Zero-copy reuse is restricted to TextureRaster subtrees whose inert ownership
+// was established by engine-core's canonical construction or snapshot authority.
+// Foreign inputs (including frozen Proxies and caller-frozen records) always go
+// through the descriptor-only copy boundary.
 const snapshotTextureRaster = (
   value: unknown,
   prefix: string,
@@ -324,15 +227,30 @@ const snapshotTextureRaster = (
     }
     return existing;
   }
-  if (
-    certifiedRasters.has(value) ||
-    tryCertifyImmutable(value, formatPath(prefix, segment), errorMessage, visiting, new WeakSet())
-  ) {
-    certifiedRasters.add(value);
+  if (isSealedCanonicalTextureRaster(value)) {
     copies.set(value, value);
     return value;
   }
-  return snapshotData(value, prefix, segment, errorMessage, copies, visiting, 'none');
+  const state: SnapshotState = { hasMutableOrSharedRef: false };
+  const snapped = snapshotData(
+    value,
+    prefix,
+    segment,
+    errorMessage,
+    copies,
+    visiting,
+    'none',
+    state,
+  );
+  if (
+    !state.hasMutableOrSharedRef &&
+    typeof snapped === 'object' &&
+    snapped !== null &&
+    !Array.isArray(snapped)
+  ) {
+    registerSealedTextureRasterSnapshot(snapped);
+  }
+  return snapped;
 };
 
 const snapshotData = (
@@ -343,6 +261,7 @@ const snapshotData = (
   copies: WeakMap<object, unknown>,
   visiting: WeakSet<object>,
   scope: SnapshotScope = 'none',
+  state?: SnapshotState,
 ): unknown => {
   if (isPrimitiveData(value)) return value;
   if (typeof value !== 'object' || value === null) {
@@ -358,16 +277,18 @@ const snapshotData = (
     if (visiting.has(value)) {
       return snapshotError(errorMessage, prefix, segment, 'Export data must not contain cycles.');
     }
+    if (state !== undefined) state.hasMutableOrSharedRef = true;
     return existing;
   }
   if (value instanceof Uint8Array && Object.getPrototypeOf(value) === Uint8Array.prototype) {
+    if (state !== undefined) state.hasMutableOrSharedRef = true;
     const copy = new Uint8Array(value);
     copies.set(value, copy);
     return copy;
   }
   return Array.isArray(value)
-    ? snapshotArray(value, prefix, segment, errorMessage, copies, visiting)
-    : snapshotRecord(value, prefix, segment, errorMessage, copies, visiting, scope);
+    ? snapshotArray(value, prefix, segment, errorMessage, copies, visiting, state)
+    : snapshotRecord(value, prefix, segment, errorMessage, copies, visiting, scope, state);
 };
 
 /** Exact descriptor-based copy with no aliases into caller-owned data. */

@@ -1,7 +1,12 @@
 import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
 import { publishReadonly, readonlyByteCache, readonlyCache } from '../../../readonlyBuffer';
 import { deepFreeze } from '../../../immutable';
-import type { TextureAsset, TexturePbrMaterial, TextureRaster } from '../../../model/texture';
+import {
+  sealCanonicalTextureRaster,
+  type TextureAsset,
+  type TexturePbrMaterial,
+  type TextureRaster,
+} from '../../../model/texture';
 import type { StructureDensity } from '../../../project/structure/contract';
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../settings';
 import { packUniformGridAtlas } from '../../../textures/atlas/pack';
@@ -163,7 +168,7 @@ const encodeSheetAsset = (
     metallicRoughness: { width, height, rgba: publishReadonly(sheet.mrRgba) },
     normal: { width, height, rgba: publishReadonly(sheet.normRgba) },
   });
-  const raster: TextureRaster = deepFreeze({
+  const raster: TextureRaster = sealCanonicalTextureRaster({
     background: '#000000',
     backgroundAlpha: (layer === 'cutout' ? 0 : 255) as 0 | 255,
     canvasDetails: [],
