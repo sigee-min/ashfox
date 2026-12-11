@@ -11,7 +11,7 @@
 export type ShaderCoreDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';
 
 export type ShaderCoreModule =
-  'noise' | 'sky' | 'aerial' | 'waterOptics' | 'wetness' | 'terrainPom';
+  'noise' | 'sky' | 'aerial' | 'waterOptics' | 'wetness' | 'terrainPom' | 'particles';
 
 const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
   noise: [],
@@ -20,6 +20,7 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   waterOptics: [],
   wetness: ['noise'],
   terrainPom: [],
+  particles: ['noise'],
 };
 
 export const SHADER_CORE_MODULES = Object.freeze(

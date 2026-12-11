@@ -1,5 +1,6 @@
 import type { Vec3 } from '../../../model/identity';
 import type { AcousticSpace } from '../../../project/structure/contract';
+import type { WorldAmbientPresetMap } from '../../../../../../library/sdk/spec/ambient';
 import type {
   WorldAmbientEmitter,
   WorldNpcArchetype,
@@ -124,6 +125,7 @@ export interface WorldVehicleLoop {
 }
 
 export interface WorldLifeState {
+  readonly ambientPresets?: WorldAmbientPresetMap;
   readonly ambientEmitters: readonly WorldAmbientEmitter[];
   readonly soundZones: readonly WorldSoundZone[];
   readonly residents: readonly WorldResident[];

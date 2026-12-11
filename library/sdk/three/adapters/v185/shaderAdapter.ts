@@ -1,3 +1,4 @@
+import type { AmbientTuningSpec } from '../../../spec/ambient';
 import type { AtmoTuningSpec } from '../../../spec/atmo';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../../spec/water';
 import type { ThreeShaderBridge, ThreeShaderSources } from '../../core/adapter';
@@ -7,6 +8,8 @@ import worldAerialGlsl from './shaders/worldAerial.glsl';
 import worldFloraGlsl from './shaders/worldFlora.glsl';
 import worldGradeFragGlsl from './shaders/worldGrade.frag.glsl';
 import worldGradeVertGlsl from './shaders/worldGrade.vert.glsl';
+import worldParticlesFragGlsl from './shaders/worldParticles.frag.glsl';
+import worldParticlesVertGlsl from './shaders/worldParticles.vert.glsl';
 import worldPomGlsl from './shaders/worldPom.glsl';
 import worldSkyFragGlsl from './shaders/worldSky.frag.glsl';
 import worldSkyVertGlsl from './shaders/worldSky.vert.glsl';
@@ -82,6 +85,15 @@ function buildPomTuningHeader(water: WaterTuningSpec): string {
   return defineBlock([['ASHFOX_POM_MID_TIER_MAX_M', fmtFloat(water.pomMidTierMaxM)]]);
 }
 
+function buildParticlesTuningHeader(ambient: AmbientTuningSpec): string {
+  return defineBlock([
+    ['ASHFOX_PARTICLE_WIND_SCALE', fmtFloat(ambient.windCouplingScale)],
+    ['ASHFOX_PARTICLE_CURL_FREQ', fmtFloat(ambient.curlFrequency)],
+    ['ASHFOX_PARTICLE_SOFT_FADE_START', fmtFloat(ambient.softFadeStartM)],
+    ['ASHFOX_PARTICLE_SOFT_FADE_END', fmtFloat(ambient.softFadeEndM)],
+  ]);
+}
+
 const AERIAL_SECTIONS = parseGlslSections(worldAerialGlsl);
 const FLORA_SECTIONS = parseGlslSections(worldFloraGlsl);
 const POM_SECTIONS = parseGlslSections(worldPomGlsl);
@@ -135,6 +147,8 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   worldSkyFrag: worldSkyFragGlsl,
   worldWaterVert: worldWaterVertGlsl,
   worldWaterFrag: worldWaterFragGlsl,
+  worldParticlesVert: worldParticlesVertGlsl,
+  worldParticlesFrag: worldParticlesFragGlsl,
   aerial: Object.freeze({
     vertPars: WORLD_AERIAL_VERT_PARS,
     vertBody: WORLD_AERIAL_VERT_BODY,
@@ -156,5 +170,6 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   skyHeader: buildSkyTuningHeader,
   waterHeader: buildWaterTuningHeader,
   gradeHeader: buildGradeTuningHeader,
+  particlesHeader: buildParticlesTuningHeader,
   patchTerrainArray: patchThreeTerrainArrayShaderSource,
 });

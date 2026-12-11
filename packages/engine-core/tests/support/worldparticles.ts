@@ -1,0 +1,58 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import * as THREE from 'three';
+import {
+  AMBIENT_PRESET_IDS,
+  type WorldAmbientPresetMap,
+} from '../../../../library/sdk/spec/ambient';
+import type { WorldAmbientEmitter } from '../../../../library/sdk/spec/worldManifest';
+import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
+import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
+import {
+  WORLD_AMBIENT_STD_MODULE,
+  virtualLibraryLogicalPath,
+} from '../../src/project/stdlib/resolve';
+
+export const REPO_ROOT = path.resolve(__dirname, '../../../..');
+export const STD_AMBIENT_PATH = virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE);
+export const STD_AMBIENT_SOURCE = fs.readFileSync(path.join(REPO_ROOT, STD_AMBIENT_PATH), 'utf8');
+const STD_AMBIENT = resolveWorldAmbient('worldparticles.ashfox', (p) =>
+  p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
+).ambient;
+
+export const ALL_STD_PRESETS: WorldAmbientPresetMap = pickWorldAmbientPresets(
+  STD_AMBIENT,
+  AMBIENT_PRESET_IDS.map((preset): WorldAmbientEmitter =>
+    preset === 'chimney_smoke'
+      ? {
+          preset,
+          shape: 'point',
+          position: [0, 0, 0],
+          rateScale: 1,
+          seed: `seed_${preset}`,
+          radius: 0.4,
+          stageMask: 15,
+        }
+      : {
+          preset,
+          shape: 'point',
+          position: [0, 0, 0],
+          rateScale: 1,
+          seed: `seed_${preset}`,
+          stageMask: 15,
+        },
+  ),
+);
+
+export const cameraLookingAt = (
+  pos: readonly [number, number, number],
+  target: readonly [number, number, number],
+  fov = 60,
+): THREE.PerspectiveCamera => {
+  const cam = new THREE.PerspectiveCamera(fov, 16 / 9, 0.25, 400);
+  cam.position.set(pos[0], pos[1], pos[2]);
+  cam.lookAt(target[0], target[1], target[2]);
+  cam.updateMatrixWorld(true);
+  cam.updateProjectionMatrix();
+  return cam;
+};

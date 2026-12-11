@@ -47,7 +47,10 @@ const loadObservationNpcs = async (
     ? loadWorldNpcKit(life.archetypes, {
         resolve: (path) => resolveRelUrl(path, manifestUrl),
         fetchFn: fetch,
-        acquire: async (url) => ({ ...(await loadGlb(loader, url)), animations: [] }),
+        acquire: async (url) => ({
+          ...(await loadGlb(loader, url)),
+          animations: [],
+        }),
         release: (template) => disposeGlbTree(template.scene),
       })
     : undefined;
@@ -231,20 +234,40 @@ const createRainStreaks = (
   return lines;
 };
 
-const applyWorldObservationAtmo = (
-  atmo: ReturnType<typeof createAshfoxWorldAtmosphere>,
+export const updateObservationLife = (
+  atmo: Pick<
+    ReturnType<typeof createAshfoxWorldAtmosphere>,
+    'setStage' | 'setEnabled' | 'getSkyColor' | 'update'
+  >,
   state: AshfoxWorldStateMeta | undefined,
   requestedStage: WorldObservationPayload['stage'],
   look: WorldObservationLook,
-): { readonly stageName: string; readonly windSpeed: number } => {
+  life: ReturnType<typeof createWorldLifeController>,
+  camera: THREE.PerspectiveCamera,
+): number => {
   const weather = WORLD_WEATHER_PRESETS[look.weather];
   const targetStage = requestedStage ?? state?.defaultStage;
   const stage = state?.timeStages.find((entry) => entry.stage === targetStage);
   if (stage && (requestedStage !== undefined || weather.fogMultiplier !== 1)) {
-    atmo.setStage(stage, { weatherMultiplier: weather.fogMultiplier, bake: true });
+    atmo.setStage(stage, {
+      weatherMultiplier: weather.fogMultiplier,
+      bake: true,
+    });
   }
   atmo.setEnabled(true);
-  return { stageName: stage?.stage ?? state?.defaultStage ?? '', windSpeed: weather.windSpeed };
+  const wind = { x: weather.windSpeed * 0.82, z: weather.windSpeed * 0.57 };
+  // The controller is also valid for worlds without life metadata.
+  life.update(
+    1,
+    stage?.stage ?? state?.defaultStage ?? '',
+    wind,
+    camera.position,
+    camera,
+    atmo.getSkyColor(),
+    look.weather,
+  );
+  atmo.update(camera, 0);
+  return weather.windSpeed;
 };
 
 const disposeObservationWorld = (root: THREE.Object3D): void => {
@@ -289,12 +312,10 @@ export const renderWorldObservation = async (
     const npcs = await loadObservationNpcs(loader, payload.manifestUrl, state?.life);
     life = createWorldLifeController(worldRoot, state?.life, { npcs });
     atmo.attach(worldRoot, camera);
-    const { stageName, windSpeed } = applyWorldObservationAtmo(atmo, state, payload.stage, look);
+    const windSpeed = updateObservationLife(atmo, state, payload.stage, look, life, camera);
     applyWorldObservationWetness(worldRoot, look, scene);
     rainStreaks = createRainStreaks(camera, look.rain, windSpeed);
     if (rainStreaks) scene.add(rainStreaks);
-    life.update(1, stageName, { x: windSpeed, z: 0 }, camera.position);
-    atmo.update(camera, 0);
     water = mountAshfoxWorldWater(worldRoot);
     water.update(1.2, atmo.getWaterEnv());
     if (transparent) drawTransparentWorld(renderer, scene, camera, water);
@@ -302,7 +323,10 @@ export const renderWorldObservation = async (
       post.setEnabled(true);
       post.render(camera);
     }
-    return { mime: 'image/png', data: canvas.toDataURL('image/png').split(',')[1]! };
+    return {
+      mime: 'image/png',
+      data: canvas.toDataURL('image/png').split(',')[1]!,
+    };
   } finally {
     if (rainStreaks) {
       rainStreaks.geometry.dispose();

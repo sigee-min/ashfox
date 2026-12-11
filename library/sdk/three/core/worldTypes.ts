@@ -42,6 +42,8 @@ export interface AshfoxWorldAtmosphere {
   setSkyExposure(exposure: number): void;
   setSubterraneanFactor(factor: number): void;
   getWaterEnv(): AshfoxWorldWaterEnv;
+  /** Returns the stable sky zenith colour reference without allocating. */
+  getSkyColor(): THREE.Color;
   getSunDirection(): THREE.Vector3;
   getSunColor(): THREE.Color;
   dispose(): void;

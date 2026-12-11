@@ -120,6 +120,7 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
   let horizon = false;
   let interiors = false;
   const lifeMeshes = new Set<string>();
+  let particleBuckets = 0;
   let npcCrowds = 0;
   root.traverse((node) => {
     if (node.userData.ashfoxRole === 'interior_props') interiors = true;
@@ -128,9 +129,15 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
       npcCrowds += 1;
       verifyNpcProgram(node);
     }
+    if (node.parent?.name === 'ashfoxWorldParticles') {
+      particleBuckets += 1;
+      if (node.castShadow) {
+        throw new Error(`${node.name} particle billboards must not cast bind-pose shadows`);
+      }
+    }
     if (node.parent?.name === 'ashfoxWorldLife') {
       lifeMeshes.add(node.name);
-      if (['ashfoxWorldSmoke', 'ashfoxWorldBirds'].includes(node.name) && node.castShadow) {
+      if (node.name === 'ashfoxWorldBirds' && node.castShadow) {
         throw new Error(`${node.name} shader billboards must not cast bind-pose shadows`);
       }
       const materials = Array.isArray(node.material) ? node.material : [node.material];
@@ -165,10 +172,11 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
       }
     }
   });
-  for (const name of ['ashfoxWorldSmoke', 'ashfoxWorldBirds']) {
-    if (!lifeMeshes.has(name)) {
-      throw new Error(`Thornhold is missing its ${name} life mesh`);
-    }
+  if (!lifeMeshes.has('ashfoxWorldBirds')) {
+    throw new Error('Thornhold is missing its ashfoxWorldBirds life mesh');
+  }
+  if (particleBuckets === 0 || particleBuckets > 8) {
+    throw new Error(`Thornhold ambient particle buckets out of range (${particleBuckets})`);
   }
   if (!npcCrowds) throw new Error('Thornhold residents render no imported NPC crowd');
   if (!['chicken', 'sheep', 'cow'].some((kind) => lifeMeshes.has(`ashfoxWorldLife_${kind}`))) {
