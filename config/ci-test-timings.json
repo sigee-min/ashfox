@@ -44,6 +44,7 @@
       "packages/engine-core/tests/audit/motiongates.test.ts": 7724,
       "packages/engine-core/tests/audit/pngdecode.test.ts": 9019,
       "packages/engine-core/tests/audit/poseobb.test.ts": 8,
+      "packages/engine-core/tests/audit/poseobbquat.test.ts": 8,
       "packages/engine-core/tests/audit/profiles.test.ts": 479,
       "packages/engine-core/tests/audit/roofaudit.test.ts": 61,
       "packages/engine-core/tests/audit/scatteravoid.test.ts": 1363,
