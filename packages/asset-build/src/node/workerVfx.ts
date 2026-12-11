@@ -6,12 +6,13 @@ import {
   type MetadataByKind,
   type FailureDiagnostic,
 } from '../bundle/contract';
+import type { DeliveryTarget } from '../bundle/delivery/contract';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
 
 export const runBuildVfxTask = async (task: {
   readonly configuration: string;
   readonly files: readonly DirectoryFile[];
-  readonly targets: readonly { readonly name: string }[];
+  readonly targets: readonly DeliveryTarget[];
 }): Promise<{
   readonly kind: 'build-entry';
   readonly productKind: 'vfx';
@@ -25,7 +26,7 @@ export const runBuildVfxTask = async (task: {
   const delivered = await Promise.all(
     task.targets.map(async (target) => ({
       targetName: target.name,
-      result: await deliverProductTarget({ name: target.name, format: 'glb' }, product, {
+      result: await deliverProductTarget(target, product, {
         buildKey: '',
       }),
     })),

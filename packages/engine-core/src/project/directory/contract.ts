@@ -1,28 +1,15 @@
 import type { DirectoryPack } from './pack';
-import type { JavaBlockModelOptions } from '../exportInput';
 import type { SdkTarget } from '../../sdk/contract';
 import type { AshfoxSettingsOverride } from '../../settings/contract';
 import type { WorkspacePackage, WorkspaceEntrySelector } from '../workspace';
+import type { DeliveryTargetOptions } from './delivery';
+
 export type DirectoryExport = Readonly<{
   name: string;
   entry: WorkspaceEntrySelector;
   directory: string;
 }> &
-  (
-    | Readonly<{ format: 'png' | 'wav' | 'java_structure' }>
-    | Readonly<{ format: 'glb'; modelPath?: string }>
-    | Readonly<{
-        format: 'geckolib5' | 'bedrock';
-        namespace: string;
-        modelPath: string;
-      }>
-    | (Readonly<{
-        format: 'java_block';
-        namespace: string;
-        modelPath: string;
-      }> &
-        JavaBlockModelOptions)
-  );
+  DeliveryTargetOptions;
 /** Root configuration only. Sources are sibling files; products are never input. */
 export interface DirectoryWorkspace {
   readonly format: 'ashfox-workspace';

@@ -1,5 +1,5 @@
 import { readResourcePacks } from './packRead';
-import { JAVA_BLOCK_MODEL_OPTION_KEYS, readExportAdapterInput } from '../exportInput';
+import { readExportAdapterInput } from '../exportInput';
 import { MAX_DIRECTORY_CONFIG_BYTES, parseDirectoryJson } from './json';
 import {
   ASHFOX_WORKSPACE_FORMAT,
@@ -9,6 +9,7 @@ import {
 } from '../workspace';
 import { isStdLibraryLogicalPath } from '../stdlib/resolve';
 import { deepFreeze } from '../../immutable';
+import { DELIVERY_FORMAT_OPTIONS, isDeliveryFormat, supportsDeliveryOption } from './delivery';
 import type { DirectoryWorkspace } from './contract';
 import type { DirectoryPack } from './pack';
 import { SDK_TARGETS, type SdkTarget } from '../../sdk/contract';
@@ -20,16 +21,6 @@ import {
 import { failWorkspaceConfig, readClosedRecord } from './validate';
 import { isDeliveryPath, isSourceGlob, isSourcePath } from '../workspace/path';
 
-const EXPORT_FORMATS = [
-  'png',
-  'glb',
-  'wav',
-  'java_structure',
-  'java_block',
-  'geckolib5',
-  'bedrock',
-] as const;
-const MINECRAFT_FORMATS = ['java_block', 'geckolib5', 'bedrock'] as const;
 const RESERVED_OUTPUT_ROOTS = ['.git', 'node_modules', '.ashfox', '.ashfoxworkspace'] as const;
 
 export const matchDirectoryPattern = (path: string, glob: string): boolean => {
@@ -66,28 +57,10 @@ export const isDirectorySource = (config: DirectoryWorkspace, path: string): boo
   );
 };
 
-const isMinecraftExport = (value: unknown): boolean =>
-  value !== null &&
-  typeof value === 'object' &&
-  'format' in value &&
-  MINECRAFT_FORMATS.includes(String(value.format) as (typeof MINECRAFT_FORMATS)[number]);
-
-const isGltfExport = (value: unknown): boolean =>
-  value !== null && typeof value === 'object' && 'format' in value && value.format === 'glb';
-
-const javaBlockOptionsOf = (entry: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(
-    JAVA_BLOCK_MODEL_OPTION_KEYS.filter((k) => k in entry).map((k) => [k, entry[k]]),
-  );
-
 const validateExportAdapter = (entry: Record<string, unknown>, pointer: string): void => {
+  const { name: _name, entry: _entry, directory: _directory, format, ...options } = entry;
   try {
-    readExportAdapterInput({
-      target: entry.format,
-      namespace: entry.namespace,
-      modelPath: entry.modelPath,
-      ...(entry.format === 'java_block' ? javaBlockOptionsOf(entry) : {}),
-    });
+    readExportAdapterInput({ target: format, ...options });
   } catch (error) {
     failWorkspaceConfig(
       pointer,
@@ -97,24 +70,18 @@ const validateExportAdapter = (entry: Record<string, unknown>, pointer: string):
   }
 };
 
-const hasGltfField = (value: unknown, field: 'encoding' | 'modelPath'): boolean =>
-  isGltfExport(value) && typeof value === 'object' && value !== null && field in value;
-
 const exportKeysFor = (value: unknown): readonly string[] => {
-  if (isMinecraftExport(value)) {
-    const base = ['name', 'entry', 'format', 'directory', 'namespace', 'modelPath'];
-    const isJavaBlock = (value as { format?: unknown }).format === 'java_block';
-    return isJavaBlock
-      ? [...base, ...JAVA_BLOCK_MODEL_OPTION_KEYS.filter((key) => key in (value as object))]
-      : base;
+  const base = ['name', 'entry', 'format', 'directory'];
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('format' in value) ||
+    !isDeliveryFormat(value.format)
+  ) {
+    return base;
   }
-  return [
-    'name',
-    'entry',
-    'format',
-    'directory',
-    ...(hasGltfField(value, 'modelPath') ? ['modelPath'] : []),
-  ];
+  const { required, optional } = DELIVERY_FORMAT_OPTIONS[value.format];
+  return [...base, ...required, ...optional.filter((key) => key in value)];
 };
 
 const readDirectoryExport = (
@@ -128,7 +95,9 @@ const readDirectoryExport = (
   if ('modelPath' in entry && !isDeliveryPath(entry.modelPath)) {
     failWorkspaceConfig(`${pointer}/modelPath`, 'relative modelPath', entry.modelPath);
   }
-  if (isMinecraftExport(entry)) validateExportAdapter(entry, pointer);
+  if (isDeliveryFormat(entry.format) && supportsDeliveryOption(entry.format, 'namespace')) {
+    validateExportAdapter(entry, pointer);
+  }
   const name = entry.name;
   if (typeof name !== 'string' || !/^[a-z][a-z0-9_]{0,47}$/.test(name) || names.has(name)) {
     return failWorkspaceConfig(`${pointer}/name`, 'unique export id', name);
@@ -138,8 +107,12 @@ const readDirectoryExport = (
   if (!isDeliveryPath(directory)) {
     return failWorkspaceConfig(`${pointer}/directory`, 'relative directory', directory);
   }
-  if (!EXPORT_FORMATS.includes(String(entry.format) as (typeof EXPORT_FORMATS)[number])) {
-    failWorkspaceConfig(`${pointer}/format`, EXPORT_FORMATS.join(' | '), entry.format);
+  if (!isDeliveryFormat(entry.format)) {
+    failWorkspaceConfig(
+      `${pointer}/format`,
+      Object.keys(DELIVERY_FORMAT_OPTIONS).join(' | '),
+      entry.format,
+    );
   }
   const selector = readClosedRecord(entry.entry, ['packageName', 'entryName'], `${pointer}/entry`);
   const pkg = packages.find((candidate) => candidate.name === selector.packageName);

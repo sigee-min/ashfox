@@ -75,10 +75,9 @@ export const hasWorldArtifacts = (
 
 // Terrain worker output: the coordinator joins required NPC sidecars before caching or publishing.
 const compileWorldArtifacts = (
-  target: DeliveryTarget,
+  target: DeliveryTarget<'world'>,
   product: ProductByKind['world'],
 ): DeliveryArtifacts => {
-  if (target.format !== 'glb') throw new BuildFailure('export.format', target.name);
   const { bundle } = product;
   const files: Artifact[] = [
     { path: worldManifestPath(target.name), bytes: encodeUtf8(bundle.manifestJson) },

@@ -8,6 +8,7 @@ import { checkWorkspaceModularity } from '../../hooks/modularityGuard';
 import { normalizeWorkspacePath } from '../../hooks/modularityScan';
 import { compileHooksForWorkspaceFile, hasHooksContent } from '../../hooks/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
+import { supportsDeliveryFormat } from '../../project/directory/delivery';
 import { parseHooksSource } from '../../hooks/parse';
 import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
@@ -86,15 +87,6 @@ export const assertSoundWorkspaceBudget = (
   }
 };
 
-const EXPORT_FORMATS = {
-  sprite: ['png'],
-  model: ['glb', 'java_block', 'geckolib5', 'bedrock'],
-  sound: ['wav'],
-  structure: ['java_structure', 'glb'],
-  vfx: ['glb'],
-  world: ['glb'],
-} as const;
-
 const checkPackSounds = (
   pack: NonNullable<DirectoryWorkspace['packs']>[number],
   exportsByName: ReadonlyMap<string, DirectoryWorkspace['exports'][number]>,
@@ -126,7 +118,7 @@ export const directoryCompilationExportsCheck = (
     if (!p) {
       throw new Error('Missing compiled product for export "' + target.name + '".');
     }
-    if (!EXPORT_FORMATS[p.kind].some((format) => format === target.format)) {
+    if (!supportsDeliveryFormat(p.kind, target.format)) {
       throw new Error('Export format does not match entry kind: ' + target.name);
     }
   }

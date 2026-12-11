@@ -5,6 +5,7 @@ import {
   openAssetProject,
   type AshfoxSettingsOverride,
   type ExportBundle,
+  type DeliveryTargetOptions,
   type GlbPerformanceKind,
   type GlbPerformanceMetrics,
   type HooksDocument,
@@ -29,16 +30,8 @@ export type ProductByKind = {
 };
 export type OpenedProject = Extract<ReturnType<typeof openAssetProject>, { readonly ok: true }>;
 
-export interface DeliveryTarget {
-  readonly name: string;
-  readonly format:
-    'png' | 'glb' | 'wav' | 'java_structure' | 'java_block' | 'geckolib5' | 'bedrock';
-  readonly namespace?: string;
-  readonly modelPath?: string;
-  readonly parent?: string;
-  readonly guiLight?: 'front' | 'side';
-  readonly ambientOcclusion?: boolean;
-}
+export type DeliveryTarget<K extends ProductKind = ProductKind> = Readonly<{ name: string }> &
+  DeliveryTargetOptions<K>;
 
 export interface DeliveryCompileContext {
   readonly buildKey: string;
@@ -61,7 +54,7 @@ export interface ProductDeliveryStrategy<TProduct extends CompiledProduct> {
     settings?: AshfoxSettingsOverride,
   ) => void;
   readonly compileArtifacts: (
-    target: DeliveryTarget,
+    target: DeliveryTarget<TProduct['kind']>,
     product: TProduct,
     context: DeliveryCompileContext,
   ) => Promise<DeliveryArtifacts> | DeliveryArtifacts;
