@@ -1,6 +1,7 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
+  type AlcoveKind,
   type AlcoveVolumeSpec,
   type InteriorRoomInput,
   type SubVoxelBoxIR,
@@ -8,6 +9,58 @@ import {
 import { resolveRoomProfile } from './roomProfile';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
+
+export type ProjectedAlcoveForm = 'fireplace' | 'altar' | 'niche';
+
+export interface ProjectedAlcoveSpan {
+  readonly form: ProjectedAlcoveForm;
+  readonly u0: number;
+  readonly u1: number;
+  readonly y0: number;
+  readonly y1: number;
+  readonly uMin: number;
+  readonly uMax: number;
+  readonly projDepth: number;
+}
+
+const PROJECTED_ALCOVE_MIN_SPAN: Readonly<Record<ProjectedAlcoveForm, readonly [number, number]>> =
+  {
+    fireplace: [14, 16],
+    altar: [12, 27],
+    niche: [4, 6],
+  };
+
+const projectedAlcoveForm = (kind: AlcoveKind): ProjectedAlcoveForm => {
+  if (kind === 'fireplace') return 'fireplace';
+  if (kind === 'altar' || kind === 'shrine') return 'altar';
+  return 'niche';
+};
+
+/** Single canonical clipped-span policy for projected alcove and hearth emitters. */
+export const resolveProjectedAlcoveSpan = (
+  room: InteriorRoomInput,
+  spec: AlcoveVolumeSpec,
+  ax: boolean,
+  u0: number,
+  u1: number,
+  y0: number,
+  y1: number,
+): ProjectedAlcoveSpan | null => {
+  const form = projectedAlcoveForm(spec.alcove_kind);
+  const effY0 =
+    form === 'niche' && (spec.y_offset_16 ?? 0) === 0 && y1 - y0 >= 2 * U ? y0 + 12 : y0;
+  const [minU, minY] = PROJECTED_ALCOVE_MIN_SPAN[form];
+  if (u1 - u0 < minU || y1 - effY0 < minY) return null;
+  const projDepth =
+    form === 'fireplace'
+      ? Math.min(10, Math.max(6, spec.depth_16 ?? 8))
+      : form === 'altar'
+        ? Math.min(10, Math.max(7, spec.depth_16 ?? 8))
+        : Math.min(8, Math.max(6, spec.depth_16 ?? 6));
+  const uMin = ((ax ? room.bounds_from[0] : room.bounds_from[2]) + 1) * U;
+  const uMax = (ax ? room.bounds_to[0] : room.bounds_to[2]) * U;
+  return { form, u0, u1, y0: effY0, y1, uMin, uMax, projDepth };
+};
 
 interface HearthVolCtx {
   readonly room: InteriorRoomInput;
@@ -166,33 +219,37 @@ const emitMantelClutterAndHood = (
   const decorRows: Row[] = [
     ['cbl', u0 + 0.5, jambTop - 3.0, cb0, u0 + 4.0, jambTop, cb1, c.tile],
     ['cbr', u1 - 4.0, jambTop - 3.0, cb0, u1 - 0.5, jambTop, cb1, c.tile],
-    ['cdl', u0 + 1.2, mantelTop, mc0, u0 + 2.8, mantelTop + 2.6, mc1, 'gold_block'],
-    [
-      'cfl',
-      u0 + 1.6,
-      mantelTop + 2.6,
-      mc0 + 0.4,
-      u0 + 2.4,
-      mantelTop + 3.8,
-      mc1 - 0.4,
-      'hearth_ember',
-      'emissive',
-      '#ffe680',
-    ],
-    ['cdr', u1 - 2.8, mantelTop, mc0, u1 - 1.2, mantelTop + 2.6, mc1, 'gold_block'],
-    [
-      'cfr',
-      u1 - 2.4,
-      mantelTop + 2.6,
-      mc0 + 0.4,
-      u1 - 1.6,
-      mantelTop + 3.8,
-      mc1 - 0.4,
-      'hearth_ember',
-      'emissive',
-      '#ffe680',
-    ],
   ];
+  if (mantelTop + 3.8 <= y1) {
+    decorRows.push(
+      ['cdl', u0 + 1.2, mantelTop, mc0, u0 + 2.8, mantelTop + 2.6, mc1, 'gold_block'],
+      [
+        'cfl',
+        u0 + 1.6,
+        mantelTop + 2.6,
+        mc0 + 0.4,
+        u0 + 2.4,
+        mantelTop + 3.8,
+        mc1 - 0.4,
+        'hearth_ember',
+        'emissive',
+        '#ffe680',
+      ],
+      ['cdr', u1 - 2.8, mantelTop, mc0, u1 - 1.2, mantelTop + 2.6, mc1, 'gold_block'],
+      [
+        'cfr',
+        u1 - 2.4,
+        mantelTop + 2.6,
+        mc0 + 0.4,
+        u1 - 1.6,
+        mantelTop + 3.8,
+        mc1 - 0.4,
+        'hearth_ember',
+        'emissive',
+        '#ffe680',
+      ],
+    );
+  }
   const solidRows: Row[] = [['lt', u0, jambTop, m0, u1, mantelTop, m1, c.tile]];
   emitRows(c, spec, ax, solidRows, spec.width_b >= 2 ? undefined : 'molding_hearth');
   const hoodTop = Math.max(y1, c.room.bounds_to[1] * U - 0.5);
@@ -250,12 +307,9 @@ export const emitSculptedFireplaceAlcove = (
   spec: AlcoveVolumeSpec,
   ax: boolean,
   wallB: number,
-  u0: number,
-  u1: number,
-  y0: number,
-  y1: number,
-  projDepth: number,
+  span: ProjectedAlcoveSpan,
 ): void => {
+  const { u0, u1, y0, y1, projDepth } = span;
   const sp = (a: number, b: number) => spanInward(spec.wall, wallB, a, b);
   const jambTop = Math.max(y0 + 12, Math.min(y0 + 24, y1 - 6));
   const [h0, h1] = sp(0, projDepth + 3.0);
@@ -283,7 +337,7 @@ export const emitSculptedFireplaceAlcove = (
     ],
     'molding_hearth',
   );
-  if (u1 - u0 > 10) emitFireboxCore(c, spec, ax, wallB, u0, u1, y0, jambTop, projDepth);
+  if (u1 - u0 >= 14) emitFireboxCore(c, spec, ax, wallB, u0, u1, y0, jambTop, projDepth);
   emitMantelClutterAndHood(c, spec, ax, wallB, u0, u1, jambTop, y1, projDepth);
   emitSmithyForgeExtras(c, spec, ax, wallB, u0, u1, y0, projDepth);
 };
@@ -294,12 +348,9 @@ export const emitSculptedAltarAlcove = (
   spec: AlcoveVolumeSpec,
   ax: boolean,
   wallB: number,
-  u0: number,
-  u1: number,
-  y0: number,
-  y1: number,
-  projDepth: number,
+  span: ProjectedAlcoveSpan,
 ): void => {
+  const { u0, u1, y0, y1, uMin, uMax, projDepth } = span;
   const sp = (a: number, b: number) => spanInward(spec.wall, wallB, a, b);
   const mid = (u0 + u1) * 0.5;
   const [b0, b1] = sp(0, projDepth + 3.0);
@@ -338,10 +389,11 @@ export const emitSculptedAltarAlcove = (
   }
   if (y1 > y0 + 28) {
     const [r0, r1] = sp(0, 2.8);
+    const [rt0, rt1] = sp(0, 3.8);
     rows.push(
       ['rl', u0, y0 + 3, r0, u0 + 2.4, y1, r1, 'stone_bricks'],
       ['rr', u1 - 2.4, y0 + 3, r0, u1, y1, r1, 'stone_bricks'],
-      ['rt', u0 - 1, y1 - 3, r0, u1 + 1, y1, r1 + 1.0, 'stone_bricks'],
+      ['rt', Math.max(uMin, u0 - 1), y1 - 3, rt0, Math.min(uMax, u1 + 1), y1, rt1, 'stone_bricks'],
     );
   }
   emitRows(c, spec, ax, rows);

@@ -10,7 +10,12 @@ import {
   type RailingStyle,
   type SubVoxelBoxIR,
 } from './contract';
-import { emitSculptedAltarAlcove, emitSculptedFireplaceAlcove } from './hearthOps';
+import {
+  emitSculptedAltarAlcove,
+  emitSculptedFireplaceAlcove,
+  resolveProjectedAlcoveSpan,
+  type ProjectedAlcoveSpan,
+} from './hearthOps';
 import { resolvePartitionDoorway, resolvePartitionSpan } from './zoneRect';
 
 export interface VolumeZoneSurface {
@@ -244,20 +249,18 @@ const emitProjectedNiche = (
   spec: AlcoveVolumeSpec,
   ax: boolean,
   wallB: number,
-  u0: number,
-  u1: number,
-  y0: number,
-  y1: number,
-  projDepth: number,
+  projected: ProjectedAlcoveSpan,
 ): void => {
+  const { u0, u1, y0, y1, uMin, uMax, projDepth } = projected;
   const tag = `alcove_${spec.alcove_kind}`;
   const [bTile, bLayer] = ALCOVE_TILE[spec.alcove_kind] ?? [c.tile, 'opaque'];
   const span = (p0: number, p1: number) => alcoveProjectedSpan(spec.wall, wallB, p0, p1);
   const [s0, s1] = span(0, projDepth + 1);
   const [j0, j1] = span(0, projDepth);
   const [p0, p1] = span(0, 2);
+  const [trimU0, trimU1] = [Math.max(uMin, u0 - 1), Math.min(uMax, u1 + 1)];
   const bodyTop = Math.max(y0 + 3, y1 - 3);
-  pushBox(c, `alc_${spec.id}_sl`, axBox(ax, u0 - 1, y0, s0, u1 + 1, y0 + 2, s1), tag, c.tile);
+  pushBox(c, `alc_${spec.id}_sl`, axBox(ax, trimU0, y0, s0, trimU1, y0 + 2, s1), tag, c.tile);
   pushBox(c, `alc_${spec.id}_jl`, axBox(ax, u0, y0 + 2, j0, u0 + 2, bodyTop, j1), tag, c.tile);
   pushBox(c, `alc_${spec.id}_jr`, axBox(ax, u1 - 2, y0 + 2, j0, u1, bodyTop, j1), tag, c.tile);
   if (u1 - u0 > 4 && bodyTop > y0 + 2) {
@@ -271,7 +274,7 @@ const emitProjectedNiche = (
     );
   }
   if (y1 > bodyTop) {
-    pushBox(c, `alc_${spec.id}_lt`, axBox(ax, u0 - 1, bodyTop, s0, u1 + 1, y1, s1), tag, c.tile);
+    pushBox(c, `alc_${spec.id}_lt`, axBox(ax, trimU0, bodyTop, s0, trimU1, y1, s1), tag, c.tile);
   }
 };
 
@@ -285,19 +288,17 @@ const emitProjectedAlcove = (
   y0: number,
   y1: number,
 ): void => {
-  if (spec.alcove_kind === 'fireplace') {
-    const projDepth = Math.min(10, Math.max(6, spec.depth_16 ?? 8));
-    emitSculptedFireplaceAlcove(c, spec, ax, wallB, u0, u1, y0, y1, projDepth);
+  const projected = resolveProjectedAlcoveSpan(c.room, spec, ax, u0, u1, y0, y1);
+  if (!projected) return;
+  if (projected.form === 'fireplace') {
+    emitSculptedFireplaceAlcove(c, spec, ax, wallB, projected);
     return;
   }
-  if (spec.alcove_kind === 'altar' || spec.alcove_kind === 'shrine') {
-    const projDepth = Math.min(10, Math.max(7, spec.depth_16 ?? 8));
-    emitSculptedAltarAlcove(c, spec, ax, wallB, u0, u1, y0, y1, projDepth);
+  if (projected.form === 'altar') {
+    emitSculptedAltarAlcove(c, spec, ax, wallB, projected);
     return;
   }
-  const projDepth = Math.min(8, Math.max(6, spec.depth_16 ?? 6));
-  const nicheY0 = (spec.y_offset_16 ?? 0) === 0 && y1 - y0 >= 2 * U ? y0 + 12 : y0;
-  emitProjectedNiche(c, spec, ax, wallB, u0, u1, nicheY0, y1, projDepth);
+  emitProjectedNiche(c, spec, ax, wallB, projected);
 };
 
 export const emitAlcove = (
