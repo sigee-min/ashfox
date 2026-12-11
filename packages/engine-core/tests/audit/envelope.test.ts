@@ -169,6 +169,7 @@ const compileFootprint = (
   depth: number,
   kind = 'living',
   door = true,
+  afterFloor = '',
 ): StructureGrid => {
   const source = `ashfox 1 structure rooms {
     size = (${width + 5}b, 9b, ${depth + 6}b);
@@ -177,6 +178,7 @@ const compileFootprint = (
       room r { from = (2b, 3b); size = (${width}b, ${depth}b); shape = ${shape}; kind = ${kind}; floor = stone; wall = stone; ceiling = stone; }
       ${door ? 'facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }' : ''}
     }
+    ${afterFloor}
   }`;
   return compileStructureUnits(
     'rooms.ashfox',
@@ -383,6 +385,35 @@ const testRoofExclusions = (
   );
 };
 
+const testPartialRoofCoverage = (): void => {
+  // 39 uncovered columns leaves 222/261 >= 85%; 40 leaves 221/261 < 85%.
+  // All chamfer walls stay intact. Counting them as interior shifts the threshold.
+  for (const [width, depth] of [
+    [17, 21],
+    [21, 17],
+  ] as const) {
+    for (const holes of [39, 40]) {
+      const carve = `carve { from = (7b, 6b, 9b); to = (14b, 6b, 12b); }
+        carve { from = (7b, 6b, 13b); to = (${holes === 39 ? 13 : 14}b, 6b, 13b); }`;
+      const grid = compileFootprint('octagon', width, depth, 'living', false, carve);
+      const room = grid.rooms[0]!;
+      const enc = analyzeEnclosure(grid, buildPaletteMeta(grid.states));
+      const [w, , d] = grid.size;
+      let uncovered = 0;
+      for (let z = 0; z < d; z += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const at = (y: number) => grid.voxels[cellIndex(grid, x, y, z)]!;
+          if (at(1) > 0 && at(4) <= 0 && at(6) <= 0) uncovered += 1;
+        }
+      }
+      assert.equal(uncovered, holes);
+      assert.equal(room.enclosed, holes === 39);
+      assert.equal(enc.interiorCells, holes === 39 ? 261 * 4 : 0);
+      assert.equal(enc.skyLeakCells, holes === 39 ? 39 : 0);
+    }
+  }
+};
+
 const testFootprintAudits = (): void => {
   const oct = compileFootprint('octagon', 17, 21);
   const rect = compileFootprint('rect', 17, 21);
@@ -452,6 +483,7 @@ const run = async (): Promise<void> => {
   testExteriorEnvelopeGate();
   testWallThicknessAwareAlcoves();
   testFootprintAudits();
+  testPartialRoofCoverage();
   await testShowcaseEnvelopesAndGlb();
   console.log('ashfox exterior envelope integrity and showcase audit tests ok');
 };

@@ -1,7 +1,7 @@
 import type { CubeFaceDirection } from '../../model/scene';
 import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
 import type { StructureRoomMeta } from './contract';
-import { isOctagonOutside } from './ops/octagon';
+import { classifyRoomCell } from './ops/octagon';
 
 /** Six axis-aligned cube face directions in canonical mesh order. */
 export const DIRS6: readonly CubeFaceDirection[] = Object.freeze([
@@ -67,17 +67,7 @@ export const isInsideAnyRoom = (
   z: number,
 ): boolean => {
   for (const r of rooms.values()) {
-    if (
-      x > r.from[0] &&
-      x < r.to[0] &&
-      y > r.from[1] &&
-      y < r.to[1] &&
-      z > r.from[2] &&
-      z < r.to[2] &&
-      !(r.shape === 'octagon' && isOctagonOutside(x, z, r.from, r.to))
-    ) {
-      return true;
-    }
+    if (classifyRoomCell(r, x, y, z) === 'interior') return true;
   }
   return false;
 };

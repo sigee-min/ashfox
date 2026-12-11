@@ -79,6 +79,30 @@ export const classifyRoomCell = (
   return role;
 };
 
+/** Projects the strict room interior into inclusive boxes within the requested Z range. */
+export const visitRoomInteriorBoxes = (
+  { from, to, shape }: RoomFootprint,
+  zRange: readonly [number, number],
+  visit: (from: IntVec3, to: IntVec3) => void,
+): void => {
+  const y = from[1] + 1;
+  const z0 = Math.max(from[2] + 1, zRange[0]);
+  const z1 = Math.min(to[2] - 1, zRange[1]);
+  if (z0 > z1) return;
+  const visitRow = (z: number, endZ = z): void => {
+    const dz = Math.min(z - from[2], to[2] - z);
+    const inset = rowInset(from, to, shape, dz) + 1;
+    const x = from[0] + inset;
+    if (classifyRoomCell({ from, to, shape }, x, y, z) !== 'interior') return;
+    visit([x, y, z], [to[0] - inset, to[1] - 1, endZ]);
+  };
+  if (shape !== 'octagon') {
+    visitRow(z0, z1);
+    return;
+  }
+  for (let z = z0; z <= z1; z += 1) visitRow(z);
+};
+
 /** Courtyards have a shell footprint, but are not weatherproof rooms. */
 export const isEnclosedRoom = (room: StructureRoomMeta): boolean =>
   room.enclosed && room.kind !== 'courtyard';

@@ -2,7 +2,7 @@ import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from './contract';
 import { OPPOSITE } from './gridQuery';
-import { isOctagonOutside } from './ops/octagon';
+import { classifyFootprintCell } from './ops/octagon';
 
 const DIRS: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   north: [0, -1],
@@ -385,7 +385,7 @@ const isRoomEnclosed = (room: StructureRoomMeta, voxels: Int32Array, size: IntVe
   let total = 0;
   for (let z = room.from[2] + 1; z <= room.to[2] - 1; z += 1) {
     for (let x = room.from[0] + 1; x <= room.to[0] - 1; x += 1) {
-      if (room.shape === 'octagon' && isOctagonOutside(x, z, room.from, room.to)) continue;
+      if (classifyFootprintCell(x, z, room.from, room.to, room.shape) !== 'interior') continue;
       total += 1;
       if (isColumnCovered(voxels, size, x, room.to[1], z)) covered += 1;
     }
