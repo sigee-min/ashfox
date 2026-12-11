@@ -235,7 +235,7 @@ const testDisconnectedElevatedPlatform = (): void => {
   assert.deepEqual(res.unreachableRooms, ['upper_hall']);
   assert.deepEqual(res.unreachableFloors, ['upper']);
   assert.deepEqual(res.doorToStairDisconnected, ['balcony_stair']);
-  assert.equal(circulationGate(withBalcony)?.passed, false);
+  assert.equal(circulationGate(withBalcony, 0)?.passed, false);
 
   // An upper exterior door opening directly to empty air must not self-seed either.
   const noBalcony = makeTwoStoreyWithBalcony(false);
@@ -243,7 +243,7 @@ const testDisconnectedElevatedPlatform = (): void => {
   assert.equal(bareRes.reachableCells, 12);
   assert.deepEqual(bareRes.unreachableRooms, ['upper_hall']);
   assert.deepEqual(bareRes.unreachableFloors, ['upper']);
-  assert.equal(circulationGate(noBalcony)?.passed, false);
+  assert.equal(circulationGate(noBalcony, 0)?.passed, false);
 };
 
 const testOutdoorStepsBoundary = (): void => {
@@ -261,7 +261,7 @@ const testOutdoorStepsBoundary = (): void => {
   assert.deepEqual(ok.unreachableRooms, []);
   assert.deepEqual(ok.unreachableFloors, []);
   assert.deepEqual(ok.doorToStairDisconnected, []);
-  assert.equal(circulationGate(connected)?.passed, true);
+  assert.equal(circulationGate(connected, 0)?.passed, true);
 
   // Removing the ground-level bottom step leaves a 2-block sheer drop from ground.
   const broken = withGridEdits(base, fullSteps.slice(1));
@@ -286,7 +286,7 @@ const testInteriorRouteReachesElevatedPlatform = (): void => {
   assert.deepEqual(res.unreachableRooms, []);
   assert.deepEqual(res.unreachableFloors, []);
   assert.deepEqual(res.doorToStairDisconnected, []);
-  assert.equal(circulationGate(connected)?.passed, true);
+  assert.equal(circulationGate(connected, 0)?.passed, true);
 };
 
 const testDeclaredEntrySocketValidation = (): void => {
@@ -321,7 +321,7 @@ const testDeclaredEntrySocketValidation = (): void => {
   assert.deepEqual(accepted.unreachableRooms, []);
   assert.deepEqual(accepted.unreachableFloors, []);
   assert.deepEqual(accepted.doorToStairDisconnected, []);
-  assert.equal(circulationGate(validSocket)?.passed, true);
+  assert.equal(circulationGate(validSocket, 0)?.passed, true);
 };
 
 const testSubterraneanAndWalledCourtyard = (): void => {
@@ -393,7 +393,7 @@ const testCourtyardWallCrossReturnToGround = (): void => {
   assert.equal(ok.reachableCells, 6);
   assert.deepEqual(ok.unreachableRooms, []);
   assert.deepEqual(ok.unreachableFloors, []);
-  assert.equal(circulationGate(connected)?.passed, true);
+  assert.equal(circulationGate(connected, 0)?.passed, true);
 
   // Broken: removing the inner step leaves a 2-block sheer drop from the wall top to open ground.
   const missingInnerStep = withGridEdits(base, [...wallEdits, outerStep]);
@@ -401,7 +401,7 @@ const testCourtyardWallCrossReturnToGround = (): void => {
   assert.equal(failDrop.reachableCells, 0);
   assert.deepEqual(failDrop.unreachableRooms, ['inner']);
   assert.deepEqual(failDrop.unreachableFloors, ['ground']);
-  assert.equal(circulationGate(missingInnerStep)?.passed, false);
+  assert.equal(circulationGate(missingInnerStep, 0)?.passed, false);
 
   // Broken: blocking y=2 drop clearance around the inner step prevents returning to open ground.
   const blockedClearance = withGridEdits(base, [
@@ -416,7 +416,7 @@ const testCourtyardWallCrossReturnToGround = (): void => {
   assert.equal(failClearance.reachableCells, 0);
   assert.deepEqual(failClearance.unreachableRooms, ['inner']);
   assert.deepEqual(failClearance.unreachableFloors, ['ground']);
-  assert.equal(circulationGate(blockedClearance)?.passed, false);
+  assert.equal(circulationGate(blockedClearance, 0)?.passed, false);
 };
 
 testMixedReachability();
