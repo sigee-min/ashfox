@@ -7,6 +7,7 @@ import { mock } from 'node:test';
 import workerThreads, { Worker } from 'node:worker_threads';
 import { compileSoundRecipe } from '@ashfox/audio-core';
 import { BuildFailure } from '../../../../packages/asset-build/src/bundle/contract';
+import { loadDomainBuildExecutor } from '../../../../packages/asset-build/src/node/domainEntries';
 import type { PlannedEntry } from '../../../../packages/asset-build/src/node/entryPlan';
 import { compileUncachedSounds } from '../../../../packages/asset-build/src/node/soundCompile';
 import { prepareNodeSound } from '../../../../packages/asset-build/src/node/soundPlan';
@@ -14,7 +15,6 @@ import {
   createWorkerPool,
   type WorkerPoolHandle,
 } from '../../../../packages/asset-build/src/node/workerPool';
-import { poolWorkerModulePath } from '../../../../packages/asset-build/src/node/workerTask';
 
 type FixtureTask =
   | { readonly kind: 'ok'; readonly value: string; readonly delayMs?: number }
@@ -383,7 +383,13 @@ const testSoundOffload = async (): Promise<void> => {
   for (const jobs of ['1', '2']) {
     process.env.ASHFOX_JOBS = jobs;
     // Match the dev evaluator's offload policy, including a one-job worker pool.
-    const pool = createWorkerPool(poolWorkerModulePath(), 2, undefined, undefined, true);
+    const pool = createWorkerPool(
+      loadDomainBuildExecutor(['sound']).workerModulePath,
+      2,
+      undefined,
+      undefined,
+      true,
+    );
     const post = mock.method(Worker.prototype, 'postMessage');
     try {
       for (const [idx, entry] of cases.entries()) {

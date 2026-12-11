@@ -117,8 +117,6 @@ function* replyByteViews(value: WorkerTaskResult): IterableIterator<Uint8Array> 
 
 export const startPoolWorker = (): void => startEntryPoolWorker(executeWorkerTask, replyByteViews);
 
-export const poolWorkerModulePath = (): string => __filename;
-
 if (__filename !== '[worker eval]') registerPoolWorkerPath(__filename);
 
 registerFullBuildExecutor({
