@@ -20,6 +20,8 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 
 상대 import가 포함된 메모리 소스를 파이프할 때는 `{ "name": "main.ashfox", "source": "...", "files": { ... } }` 형태로 `--input-json`을 전달하세요. 기존 `--output` 경로는 덮어쓰지 않고 거부(`wx`)됩니다.
 
+입력 경로(`check ""`, `render ""`)나 출력 경로(`--output ""`)에 빈 문자열을 명시하면 stdin을 읽거나 렌더링하기 전에 `observe.arguments` 오류로 거부합니다. 공백을 포함한 경로는 그대로 유지합니다. 입력을 생략하면 파이프로 전달한 stdin을 읽고, `--output`을 생략하면 리다이렉션 또는 파이프된 stdout에 미디어 바이트를 씁니다. stdin 소스에서 `--name ""`는 기본 이름 `main.ashfox`를 유지합니다.
+
 ## `.ashfox`에 `preview` 뷰 선언하기
 
 에셋별 CLI 플래그 대신 모든 `model`, `sprite`, `sound`, `structure` 진입점 안에 이름 붙은 `preview` 블록을 선언하고 `--view <name>`(기본 `default`)으로 선택합니다.

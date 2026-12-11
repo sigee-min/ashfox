@@ -150,6 +150,10 @@ const parseArgs = (args: readonly string[], mode: 'check' | 'render'): ParsedCom
   for (let i = 1; i < args.length; i++) {
     if (applyCliToken(state, mode, args[i], args[i + 1])) i++;
   }
+  if (state.file === '')
+    throw new BuildFailure('observe.arguments', 'Input path must not be empty', 2);
+  if (state.output === '')
+    throw new BuildFailure('observe.arguments', '--output path must not be empty', 2);
   validateSourceArgs(state);
   return state;
 };

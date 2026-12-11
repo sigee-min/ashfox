@@ -35,6 +35,8 @@ cat graph.json | npx --no-install ashfox check --input-json
 
 When piping memory sources with relative imports, send `--input-json` with `{ "name": "main.ashfox", "source": "...", "files": { ... } }`. Existing `--output` paths are rejected (`wx`), never overwritten.
 
+An explicitly empty input path (`check ""` or `render ""`) or output path (`--output ""`) is rejected with `observe.arguments` before reading stdin or rendering. Paths containing spaces are preserved. Omitting the input still reads piped stdin, and omitting `--output` still writes media bytes to redirected or piped stdout. For stdin sources, `--name ""` retains the default `main.ashfox` name.
+
 ## Declare `preview` views in `.ashfox`
 
 Instead of asset-specific CLI flags, declare one or more named `preview` blocks inside any `model`, `sprite`, `sound`, or `structure` entry and select one with `--view <name>` (defaulting to `default`):
