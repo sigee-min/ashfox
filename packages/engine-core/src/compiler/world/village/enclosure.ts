@@ -61,13 +61,23 @@ const placeBoundary = (
   a: Xz,
   b: Xz,
   gateAt: number | null,
+  plotId?: string,
 ): void => {
   const facingDeg = boundaryFacing(a, b);
   panelRun(a, b).forEach((at, i) => {
     if (isBoundaryShared(ctx, at, facingDeg)) return;
     const asset = i === gateAt ? 'village_gate' : boundaryAsset(ctx);
     const { kind } = propSpecOf(asset);
-    placeProp(ctx, { id: `${kind}_${prefix}_${i + 1}`, asset, joins: true }, [{ at, facingDeg }]);
+    placeProp(
+      ctx,
+      {
+        id: `${kind}_${prefix}_${i + 1}`,
+        asset,
+        joins: true,
+        ...(plotId === undefined ? {} : { farmDressing: { plotId, role: 'boundary' } }),
+      },
+      [{ at, facingDeg }],
+    );
   });
 };
 
@@ -105,6 +115,13 @@ export const encloseField = (ctx: DressingCtx, plot: WorldCompiledFarmPlot): voi
   const gateSide = sides.reduce((best, side) => (toPlaza(side) < toPlaza(best) ? side : best));
   sides.forEach((side, i) => {
     const middle = Math.floor(panelRun(side.a, side.b).length / 2);
-    placeBoundary(ctx, `${plot.id}_${i + 1}`, side.a, side.b, side === gateSide ? middle : null);
+    placeBoundary(
+      ctx,
+      `${plot.id}_${i + 1}`,
+      side.a,
+      side.b,
+      side === gateSide ? middle : null,
+      plot.id,
+    );
   });
 };

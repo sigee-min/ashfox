@@ -32,8 +32,7 @@ export interface PropPose {
   readonly facingDeg: number;
 }
 
-interface PropRequest {
-  readonly id: string;
+interface PropRequest extends Pick<WorldVillageProp, 'id' | 'farmDressing'> {
   readonly asset: WorldPropAsset;
   readonly zone?: PropZone;
   /** Ground the prop must stay level with, usually its building's pad. */
@@ -46,7 +45,7 @@ interface PropRequest {
   readonly flush?: true;
 }
 
-interface TreeRequest extends Pick<PropRequest, 'id' | 'zone' | 'optional'> {
+interface TreeRequest extends Pick<PropRequest, 'id' | 'zone' | 'optional' | 'farmDressing'> {
   readonly asset: TreeSpeciesId;
   /** Clear metres between the trunk and any roof; defaults to half the species' least spread. */
   readonly crownM?: number;
@@ -391,6 +390,7 @@ export const placeProp = (
         kind,
         asset: req.asset,
         facingDeg: box.facingDeg,
+        ...(req.farmDressing ? { farmDressing: req.farmDressing } : {}),
         ...(emitsLight ? { emitsLight } : {}),
       },
       box,
@@ -450,7 +450,7 @@ export const mountProp = (
 /** The block-centre a dressing spot snaps to; every pre-placement check runs on this point. */
 export const blockCentre = ([x, z]: Xz): Xz => [Math.floor(x) + 0.5, Math.floor(z) + 0.5];
 
-interface PlantRequest extends Pick<WorldVillageProp, 'id' | 'kind' | 'asset'> {
+interface PlantRequest extends Pick<WorldVillageProp, 'id' | 'kind' | 'asset' | 'farmDressing'> {
   /** A hedge runs along this heading; a bush is round. */
   readonly alongDeg?: number;
 }
@@ -476,8 +476,8 @@ export const placePlant = (
 /** Plants a catalog tree whose crown clears every roof and neighbouring crown. */
 export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz[]): Xz | null => {
   assertVillageTree(ctx.village, ctx.trees, req.asset);
-  const { id, asset, zone = 'ground' } = req;
-  const crownM = req.crownM ?? TREE_SPECIES_META[asset].minSpreadM / 2;
+  const ownership = req.farmDressing ? { farmDressing: req.farmDressing } : {};
+  const crownM = req.crownM ?? TREE_SPECIES_META[req.asset].minSpreadM / 2;
   for (const spot of spots) {
     const [x, z] = blockCentre(spot);
     const box: PlacementBox = { position: [x, 0, z], facingDeg: 0, footprint: [1, 1] };
@@ -489,8 +489,8 @@ export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz
       ctx.clearance
         .trees(pointBounds([x, z], spacing))
         .some(([tx, tz]) => Math.hypot(tx - x, tz - z) < spacing);
-    if (crowded || !isSiteClear(ctx, box, zone, groundY(ctx.env, [x, z]))) continue;
-    pushProp(ctx, { id, kind: 'tree', asset, facingDeg: 0 }, box);
+    if (crowded || !isSiteClear(ctx, box, req.zone ?? 'ground', groundY(ctx.env, [x, z]))) continue;
+    pushProp(ctx, { id: req.id, kind: 'tree', asset: req.asset, facingDeg: 0, ...ownership }, box);
     count(ctx, 'tree', true);
     return [x, z];
   }

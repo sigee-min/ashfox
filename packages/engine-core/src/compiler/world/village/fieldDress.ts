@@ -19,16 +19,19 @@ const gridOffsets = (span: number, pitch: number): readonly number[] => {
 const CROP_TILE_M = 2.2;
 const ORCHARD_PITCH_M = 4.2;
 
-const sowCrop = (
-  ctx: DressingCtx,
-  plot: WorldCompiledFarmPlot,
-  asset: 'crop_grain' | 'crop_greens',
-): void => {
+const sowCrop = (ctx: DressingCtx, plot: WorldCompiledFarmPlot, crop: 'grain' | 'greens'): void => {
   for (const z of gridOffsets(plot.size[1], CROP_TILE_M)) {
     for (const x of gridOffsets(plot.size[0], CROP_TILE_M)) {
-      placeProp(ctx, { id: `crop_${plot.id}_${x}_${z}`, asset, levelY: plot.elevation }, [
-        { at: plotPoint(plot, x, z), facingDeg: plot.facingDeg },
-      ]);
+      placeProp(
+        ctx,
+        {
+          id: `crop_${plot.id}_${x}_${z}`,
+          asset: `crop_${crop}`,
+          levelY: plot.elevation,
+          farmDressing: { plotId: plot.id, role: crop },
+        },
+        [{ at: plotPoint(plot, x, z), facingDeg: plot.facingDeg }],
+      );
     }
   }
 };
@@ -37,7 +40,11 @@ const plantOrchard = (ctx: DressingCtx, plot: WorldCompiledFarmPlot): void => {
   for (const z of gridOffsets(plot.size[1], ORCHARD_PITCH_M)) {
     for (const x of gridOffsets(plot.size[0], ORCHARD_PITCH_M)) {
       const id = `orchard_${plot.id}_${x}_${z}`;
-      placeTree(ctx, { id, asset: 'orchard_tree' }, [plotPoint(plot, x, z)]);
+      placeTree(
+        ctx,
+        { id, asset: 'orchard_tree', farmDressing: { plotId: plot.id, role: 'orchard' } },
+        [plotPoint(plot, x, z)],
+      );
     }
   }
 };
@@ -51,17 +58,24 @@ const stockPasture = (ctx: DressingCtx, plot: WorldCompiledFarmPlot): void => {
   ] as const;
   spots.forEach(([asset, x, z], i) => {
     const { kind } = propSpecOf(asset);
-    placeProp(ctx, { id: `${kind}_${plot.id}_${i + 1}`, asset, levelY: plot.elevation }, [
-      { at: plotPoint(plot, x, z), facingDeg: plot.facingDeg },
-    ]);
+    placeProp(
+      ctx,
+      {
+        id: `${kind}_${plot.id}_${i + 1}`,
+        asset,
+        levelY: plot.elevation,
+        farmDressing: { plotId: plot.id, role: 'pasture' },
+      },
+      [{ at: plotPoint(plot, x, z), facingDeg: plot.facingDeg }],
+    );
   });
 };
 
 /** Grows what each farm plot says it grows, inside its own boundary. */
 export const dressFields = (ctx: DressingCtx): void => {
   for (const plot of ctx.village.farmPlots) {
-    if (plot.cropKind === 'grain') sowCrop(ctx, plot, 'crop_grain');
-    else if (plot.cropKind === 'greens') sowCrop(ctx, plot, 'crop_greens');
+    if (plot.cropKind === 'grain') sowCrop(ctx, plot, 'grain');
+    else if (plot.cropKind === 'greens') sowCrop(ctx, plot, 'greens');
     else if (plot.cropKind === 'orchard') plantOrchard(ctx, plot);
     else stockPasture(ctx, plot);
     if (ctx.village.dressing === 'low') continue;

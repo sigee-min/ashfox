@@ -22,6 +22,7 @@
       "packages/engine-core/tests/audit/craftfloor.test.ts": 1269,
       "packages/engine-core/tests/audit/envelope.test.ts": 83745,
       "packages/engine-core/tests/audit/facenoise.test.ts": 13,
+      "packages/engine-core/tests/audit/farmdressing.test.ts": 481,
       "packages/engine-core/tests/audit/handgrip.test.ts": 18245,
       "packages/engine-core/tests/audit/handgripaxis.test.ts": 2910,
       "packages/engine-core/tests/audit/heightintegrity.test.ts": 1225,

@@ -56,11 +56,16 @@ export const plantHedgerow = (ctx: DressingCtx, plot: WorldCompiledFarmPlot): vo
   const n = Math.max(1, Math.floor((hw * 2) / HEDGE_PITCH_M));
   for (let i = 0; i < n; i += 1) {
     const spot = at((i - (n - 1) * 0.5) * HEDGE_PITCH_M, far);
-    const hedge = {
-      id: `hedge_${plot.id}_${i + 1}`,
-      kind: 'hedge',
-      asset: 'field_hedge',
-    };
-    placePlant(ctx, { ...hedge, alongDeg: plot.facingDeg }, [spot]);
+    placePlant(
+      ctx,
+      {
+        id: `hedge_${plot.id}_${i + 1}`,
+        kind: 'hedge',
+        asset: 'field_hedge',
+        farmDressing: { plotId: plot.id, role: 'hedge' },
+        alongDeg: plot.facingDeg,
+      },
+      [spot],
+    );
   }
 };
