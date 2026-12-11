@@ -209,32 +209,33 @@ const testExposedCompiledHeadroom = (): void => {
   }
 };
 
-// Rebased for canonical emitter-derived interior lights (#1010); all 52 metric tuples below
-// remain identical to the historical pre-finish baseline.
+// Rebased for canonical emitter-derived interior lights (#1010) and furniture-aware wall
+// decoration composed after furniture placement/facing resolution (#1002); all 52 metric tuples
+// below remain identical to the historical pre-finish baseline.
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'artisan_shop.ashfox': '65dbe8a09a9b1cc020c75f16e2b675a7eddd976b00255aabaa6c29d91db814cb',
-  'blacksmith.ashfox': '228fd54a7f5d5456fff5893f87286408a2b352f3d90dcb8f1615a7d1c0fa054a',
-  'brick_row_house.ashfox': 'a98ee8c1b5c97b1fe00f2af58c57bfab14a7dabbb079d6ccb8302b3f09bf4ea5',
-  'cbd/cbd_crown.ashfox': '7885aadf8ba790e268d95ce27d994f6a0ec3e8ec31be0cff4ef4c0d9fb88892d',
+  'artisan_shop.ashfox': '1218b78855798ecaaa7210467647553ac23ad1d3f1b7ea853cb8f45a8de2d7c9',
+  'blacksmith.ashfox': 'a97c3efeeff150c1394a235010e1023f8ccc40b238ba6c9bed52698901fbb049',
+  'brick_row_house.ashfox': '126e115b84170fb329724a34a20b8b8a2661450278cce120c588a8b80a943fc5',
+  'cbd/cbd_crown.ashfox': '04614efaacb1d3ecf43e2b54baf4a6cfba0989c4d39d0cd7f54cd9aa3f68a5c3',
   'cbd/cbd_curtain_shaft.ashfox':
-    '20e8a009f1773374ca4ca3263c10d48f2900dfee2c2e8b47a2b5b54a74f38c81',
-  'cbd/cbd_podium_lobby.ashfox': '4de8deab065de9b29157bbc0d7f0a28085f95f46dbb42c621d66aacdf64f87c2',
-  'cbd/cbd_slab_podium.ashfox': 'e5f6d24f849efd9675cc6169f4ea034a7a38260228616a6e642d3b324afebfc3',
-  'dungeon_gate.ashfox': '7b5120527194ad1ce428a322427c0b66ae9936c9d0e9387687752e3a91e9d2b3',
-  'hay_barn.ashfox': '194480ec157360d948f80c3a28e38d4d307c59bfa2d7d545297d96703f4509e1',
-  'homestead.ashfox': 'c16cc525092741120b3e69381eeb6afdf1cbacc9c2ede1918e451b3f821f49b6',
-  'loft_cottage.ashfox': '2ce896a2e7401b7a39bb86497a4bcf6cbd192f81bc8d23ce72e761172ecc684d',
-  'modern_corner_cafe.ashfox': '25366b2934dce190c2c0d4256e7aac602cba5947abc9a1f1ca4647911174ee36',
-  'modern_office_tower.ashfox': '74159a66ff68fd4a85c60fc178d7656d228c196c80acb608458bc7f054cc9e30',
-  'modern_transit_hub.ashfox': '9356c6d6074510ffa50e5db5a9acffc5b97d3e833f2d972f139bc6ee0112b709',
-  'narrow_cottage.ashfox': '324dc410438a49d7df89caf23ea6c724b83c95535743956846618c34507e2908',
-  'slate_row_house.ashfox': '51403a8610016272dd69b033a56304d6078fce7507654706d8341a53a87d7d3d',
-  'stone_chapel.ashfox': '1bca2f301843d2db4f3f2e4e082d18669a4ad5e781394c13b4875fbca5425ff7',
+    '68fa91013df8cbe5cba890477696f3cb0549f17cbd1288a7eecc3b55cb5155a0',
+  'cbd/cbd_podium_lobby.ashfox': '18af473c75b7f17293a990724f68c144cdcb9ec74631b804aa9c5874f1e66062',
+  'cbd/cbd_slab_podium.ashfox': '819b66c89d1766f9c8cc9aebadf5d538acc251cb317f504601d98e8338f8cf5a',
+  'dungeon_gate.ashfox': 'd3f2627146764b6ae46516f266cf9e2f78d325d5497b78b9b70295358e2b9dd8',
+  'hay_barn.ashfox': '972f627638f232b9d5c989b46cab925c2dc5d06b4c4e08dc83a74f262feeb3a5',
+  'homestead.ashfox': '6503821404783b8e9cb3d7cb51052bc1332eba1ada1f975c8cda90d4b90868c5',
+  'loft_cottage.ashfox': 'a3343ca3b0a459f223fd8359112b005844c2d48cba7dc2ff91545ce4840fc1aa',
+  'modern_corner_cafe.ashfox': 'da5500d2b8a9270718537a484bbf5e3922f97da36f07785f784b33de2d4785c5',
+  'modern_office_tower.ashfox': 'b8b903e2ba0a673bd1291211fcf5ad865aa23ac1456a74e6ea28c1e5bed51760',
+  'modern_transit_hub.ashfox': '7fc55993856286a28e3d44f6c57242d1465056337af9cc628f9e279bcf0c1e50',
+  'narrow_cottage.ashfox': 'e0f29baf1a1d271fc7935e10fb9fc260733d3266f77fc3988bb520062c85fa3a',
+  'slate_row_house.ashfox': '6b3d3ded063fac92d819e539713d32890cf9b90dd09d9dd8d2446dd8eaf5b0f5',
+  'stone_chapel.ashfox': '206a5c24560098e2d6656d689ca1e878d0fd0309cdf8fffe727bad9ea092278b',
   // The tavern's two bay windows emit connected front and side replacement panes.
-  'tavern.ashfox': '06f830d09aa119d48baee5899e8159ff37455d80d8b4c12df3133686134162d5',
-  'thatch_cottage.ashfox': '5544d0942cf4a5c47838f7a832ed004442de38742fcb6efb20c133b1d6ab125e',
-  'timber_house.ashfox': 'bda9d81577142cba4ff8e5d206967527d9be468d1ece673b705902e2ed88c89f',
-  'watchtower.ashfox': 'd13e7353bae0092cc804a911b2c803c9d74403355d03b9bfdc0256dc6f6cbe02',
+  'tavern.ashfox': '159279830088259f52a673f4e415cc485ed07c6cb7bbb00a375b66076ceef764',
+  'thatch_cottage.ashfox': '97342e5de1ecb5a8c87bfb20d5e7980c563b8607c194b1ce34e2e0c7e648b9aa',
+  'timber_house.ashfox': '34f9fb56dabe229137de94cebef47a30160054c1f8852adbc88ff7a4169c9984',
+  'watchtower.ashfox': '679223b4244e6547cf5df916580a9f13158e8c8e3904aa8858e1a610c421c2cb',
 };
 
 const EMPTY_ASSETS = new Set([
@@ -269,14 +270,14 @@ const EXPOSED_ROOMS = new Set([
 
 // A mixed asset cannot use the whole-asset hash. Test each room independently instead.
 const MIXED_ROOM_HASHES: Readonly<Record<string, string>> = {
-  'mercenary_camp/command_tent': '6f40d1d87d79a7cc906dd9000b28bed26c8af63bb70de213263f162175f62c39',
+  'mercenary_camp/command_tent': '2160fa38c3c2ae5da50bacca8e9f445d881c568460ce97912129eedc2aa04c13',
   'mercenary_camp/barracks_tent':
-    'f9648be491d64bfa6841d34df38838175a8fd545f29a5cae3283d477a35a40c6',
+    'b631442ac6eee0ad29ae97c77e1e958e9e64725535d73bc1f50a977974749172',
   'modern_alley_shophouse/loft_flat':
-    '51a2403f5a3f05bcc3e7e38f30cf25079c6e7ca19dd41d2c4f04934979b53eae',
-  'modern_midrise_mixed/apt_2': 'ce916139e48c3f4363bd77a5425df2fd609e22183c5f9897b1ebfbbe4952fedd',
-  'modern_midrise_mixed/apt_3': '3063356533bdfe62e2f3d363ef69b11c6a588a523ac0481d38d7434f587883a2',
-  'modern_midrise_mixed/apt_5': '945cda5ec0c73c8e2bf2a71c01beffd3ace081a2f8bee9abdcf401439c28530d',
+    '7d8549d056561436764ea6761361a8f198edfafbffa569ec4949860766f86c03',
+  'modern_midrise_mixed/apt_2': '0ec0bc8f04ae8591fddefe2b5d59991736aa6115a252ccaaaf68cd0be8290de8',
+  'modern_midrise_mixed/apt_3': '675c48554270bb75a75205644d2ac422bfc5c432b1a225f5dac73219fbc3c39c',
+  'modern_midrise_mixed/apt_5': '6e1238c945d8894a0efdd48ab923d1da8763f29c0b8b0ed9b19bc5ddb5defbfa',
 };
 
 // Score, physical minimum headroom, reachable cell count and comfort coverage.
