@@ -16,6 +16,7 @@
       "packages/engine-core/tests/animation/rigscale.test.ts": 80,
       "packages/engine-core/tests/animation/rigscaleik.test.ts": 80,
       "packages/engine-core/tests/animation/sampleprep.test.ts": 74,
+      "packages/engine-core/tests/animation/secondaryangular.test.ts": 112,
       "packages/engine-core/tests/animation/solvers.test.ts": 113,
       "packages/engine-core/tests/animation/stepbake.test.ts": 300,
       "packages/engine-core/tests/animation/steptransition.test.ts": 250,
