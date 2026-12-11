@@ -1,4 +1,4 @@
-import { readSdkLibraryFile } from '../library';
+import { readSdkCoreFile } from '../library';
 import {
   extractMarkedSection,
   gameAssetWireTables,
@@ -57,20 +57,20 @@ const buildGodotGameWireRules = (): string => {
 };
 
 /** The `AshfoxWorldWire` and `AshfoxGameWire` inner classes with rule tables projected from the spec. */
-export const buildGodotWire = (major: 'v4'): string =>
+export const buildGodotWire = (): string =>
   injectRequiredMarker(
     injectRequiredMarker(
       extractMarkedSection(
-        readSdkLibraryFile('godot', major, 'ashfox_world_wire.gd'),
+        readSdkCoreFile('godot', 'world_wire.gd'),
         '# @ashfox:wire-start',
         '# @ashfox:wire-end',
-        'world wire in ashfox_world_wire.gd',
+        'world wire in world_wire.gd',
       ),
       '\t# @ashfox:world-wire-rules',
       `${buildGodotWireRules(worldWireTables())}\n\tconst TIME_STAGES := ${JSON.stringify(worldWireTimeStages())}`,
-      'ashfox_world_wire.gd',
+      'world_wire.gd',
     ),
     '\t# @ashfox:game-wire-rules',
     buildGodotGameWireRules(),
-    'ashfox_world_wire.gd',
+    'world_wire.gd',
   );

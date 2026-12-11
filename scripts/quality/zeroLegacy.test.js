@@ -65,7 +65,7 @@ try {
   );
   writeFile(
     fixture,
-    'library/sdk/unity/v6/AshfoxRuntime.cs',
+    'library/sdk/unity/core/ManifestAndStream.cs',
     'public sealed class AshfoxRuntime {}\n',
   );
   writeFile(fixture, 'packages/render-core/src/worldLoader.ts', 'export const load = () => 1;\n');
@@ -264,7 +264,7 @@ try {
   );
   writeFile(
     fixture,
-    'library/sdk/unity/v6/AshfoxRuntime.cs',
+    'library/sdk/unity/core/ManifestAndStream.cs',
     'renderer.SetPropertyBlock(mpb);\nrenderer.GetPropertyBlock(mpb);\n',
   );
   writeFile(

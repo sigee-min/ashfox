@@ -354,8 +354,8 @@ const testNativeToolchainRequirement = (): void => {
 };
 
 const testManifestParity = async (): Promise<void> => {
-  const gd = buildGodotWire('v4');
-  const cs = buildUnityWire('v6');
+  const gd = buildGodotWire();
+  const cs = buildUnityWire();
   await testSoundDuration(gd, cs);
   // The standalone wire sections are the exact bytes compiled into the SDK runtime.
   const godot = generateRuntimeSdk('godot').find(

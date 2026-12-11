@@ -24,8 +24,8 @@ const coreSource = (module: ShaderCoreModule): string =>
 
 const WATER_SHADERS = [
   ['library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl', 'glsl'],
-  ['library/sdk/godot/v4/shaders/ashfox_world_water.gdshader', 'gdshader'],
-  ['library/sdk/unity/v6/shaders/AshfoxWorldWater.shader', 'hlsl'],
+  ['library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader', 'gdshader'],
+  ['library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader', 'hlsl'],
 ] as const;
 
 const LEGACY_CYAN_LITERALS: readonly RegExp[] = [
@@ -219,7 +219,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
   );
   assert.doesNotMatch(three, /mix\(body, refl, reflWeight\)/);
 
-  const gd = authoredOf('library/sdk/godot/v4/shaders/ashfox_world_water.gdshader');
+  const gd = authoredOf('library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader');
   assert.match(gd, /const float ASHFOX_WATER_HAS_SCENE_COLOR = 1\.0;/);
   assert.match(gd, /vec3 scene_bg = texture\(screen_texture, safe_refr_uv\)\.rgb;/);
   assert.match(gd, /vec3 body = ashfoxBeerLambertBody\(scene_bg, in_scatter, transmit\);/);
@@ -236,7 +236,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
     /float eff_ndotv = mix\(dot\(n_world, view_dir\), max\(dot\(n_world, view_dir\), 0\.42\), is_vert\);/,
   );
 
-  const unity = authoredOf('library/sdk/unity/v6/shaders/AshfoxWorldWater.shader');
+  const unity = authoredOf('library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader');
   assert.match(unity, /_HasOpaqueTex \("Use Camera Opaque Color", Float\) = 0/);
   assert.match(unity, /safeRefrUv = validRefr \? refrUv : screenUv;/);
   assert.match(
@@ -265,7 +265,11 @@ for (const [rel, dialect] of WATER_SHADERS) {
 
 // 7. Unity binds live stage sun and sky to water materials, including ones already bound.
 {
-  const cs = readRepo('library/sdk/unity/v6/AshfoxRuntime.cs');
+  const cs = [
+    readRepo('library/sdk/unity/core/ManifestAndStream.cs'),
+    readRepo('library/sdk/unity/core/WaterAndAtmoMath.cs'),
+    readRepo('library/sdk/unity/adapters/v6/AdapterV6.cs'),
+  ].join('\n');
   const method = (name: string): string => {
     const head = new RegExp(`\\b(?:public|private)[^\\n(]*\\b${name}\\([^)]*\\)\\s*\\{`).exec(cs);
     assert.ok(head, `${name} declared`);
@@ -307,7 +311,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
     /_waterMatSet\.Add\(r\.sharedMaterial\)\) \{ _waterMaterials\.Add\(r\.sharedMaterial\); ApplyWaterAtmosphere\(r\.sharedMaterial\); \}/,
     'scene-discovered water materials receive the current stage',
   );
-  const shader = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldWater.shader');
+  const shader = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader');
   for (const prop of ['_SunDir', '_SunColor', '_SkyColor', '_HorizonColor']) {
     assert.match(shader, new RegExp(`float4 ${prop};`), `${prop} is a per-material property`);
   }
@@ -315,7 +319,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
 
 // 8. Unity final composite (#499): one opaque forward pass after opaques over the captured scene.
 {
-  const unityWater = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldWater.shader');
+  const unityWater = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader');
   const subShaders = unityWater.split(/\n {4}SubShader\n/).slice(1);
   assert.equal(subShaders.length, 2, 'URP and Built-in SubShaders');
   const states = subShaders.map((sub) => {
@@ -446,7 +450,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
 
 // 9. Unity requests the URP camera opaque texture and degrades once, loudly, when it is missing.
 {
-  const cs = readRepo('library/sdk/unity/v6/AshfoxRuntime.cs');
+  const cs = readRepo('library/sdk/unity/adapters/v6/AdapterV6.cs');
   const body = (name: string): string => {
     const start = cs.search(new RegExp(`private (?:static )?\\w+ ${name}\\(\\)`));
     assert.ok(start > 0, `${name} declared`);

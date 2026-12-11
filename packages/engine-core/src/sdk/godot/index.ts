@@ -2,9 +2,10 @@ import {
   resolveSdkMajor,
   type GeneratedSdkFile,
   type SdkGenerationOptions,
+  type SdkMajor,
   type SdkTargetStrategy,
 } from '../contract';
-import { readSdkLibraryFile } from '../library';
+import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 import { emitGodotHookSchemas } from './hookSchemas';
 import {
   buildGodotOffhandIkConsts,
@@ -16,6 +17,9 @@ import {
 import { buildGodotWire } from './worldWire';
 import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
 
+const godotSection = (source: string, tag: string, label: string): string =>
+  extractMarkedSection(source, `# @ashfox:${tag}-start`, `# @ashfox:${tag}-end`, label);
+
 const extractCrowdBase = (source: string): string =>
   extractMarkedSection(
     source,
@@ -24,16 +28,16 @@ const extractCrowdBase = (source: string): string =>
     'crowd base in ashfox_crowd_skin.gdshader',
   );
 
-const buildGodotShaderConsts = (major: 'v4'): string => {
-  const terrainArrShader = readSdkLibraryFile(
+const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
+  const terrainArrShader = readSdkAdapterFile(
     'godot',
     major,
     'shaders/ashfox_terrain_arr.gdshader',
   ).replace('// @ashfox:tuning', buildGodotTerrainArrDefines());
-  const floraShader = readSdkLibraryFile('godot', major, 'shaders/ashfox_world_foliage.gdshader');
-  const scatterShader = readSdkLibraryFile('godot', major, 'shaders/ashfox_world_scatter.gdshader');
+  const floraShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_foliage.gdshader');
+  const scatterShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_scatter.gdshader');
   const crowdBase = extractCrowdBase(
-    readSdkLibraryFile('godot', major, 'shaders/ashfox_crowd_skin.gdshader'),
+    readSdkAdapterFile('godot', major, 'shaders/ashfox_crowd_skin.gdshader'),
   );
   return [
     `const CROWD_SHADER_BASE := ${JSON.stringify(crowdBase)}`,
@@ -44,6 +48,62 @@ const buildGodotShaderConsts = (major: 'v4'): string => {
   ].join('\n');
 };
 
+const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string => {
+  const waterAtmoSrc = readSdkCoreFile('godot', 'water_and_atmo_math.gd');
+  const worldBatch = godotSection(
+    readSdkCoreFile('godot', 'world_batch.gd'),
+    'batch',
+    'world batch in world_batch.gd',
+  );
+  let runtime = readSdkCoreFile('godot', 'manifest_and_stream.gd')
+    .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts())
+    .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
+    .replace('# @ashfox:world-batch', worldBatch);
+  runtime = injectRequiredMarker(
+    runtime,
+    '# @ashfox:adapter-runtime',
+    godotSection(adapterSrc, 'adapter-runtime', `adapter runtime in adapter_${major}.gd`),
+    'manifest_and_stream.gd',
+  );
+  runtime = injectRequiredMarker(
+    runtime,
+    '\t# @ashfox:water-grid',
+    godotSection(waterAtmoSrc, 'water-grid', 'water grid in water_and_atmo_math.gd'),
+    'manifest_and_stream.gd',
+  );
+  runtime = injectRequiredMarker(
+    runtime,
+    '\t# @ashfox:water-and-atmo',
+    godotSection(waterAtmoSrc, 'water-and-atmo', 'water/atmo math in water_and_atmo_math.gd'),
+    'manifest_and_stream.gd',
+  );
+  runtime = injectRequiredMarker(
+    runtime,
+    '\t# @ashfox:adapter-world',
+    godotSection(adapterSrc, 'adapter-world', `adapter world in adapter_${major}.gd`),
+    'manifest_and_stream.gd',
+  );
+  return injectRequiredMarker(
+    runtime,
+    '# @ashfox:world-wire',
+    buildGodotWire(),
+    'manifest_and_stream.gd',
+  );
+};
+
+const composeGodotActor = (major: SdkMajor<'godot'>, adapterSrc: string): string =>
+  injectRequiredMarker(
+    injectRequiredMarker(
+      readSdkCoreFile('godot', 'actor_core.gd'),
+      '# @ashfox:offhand-ik',
+      buildGodotOffhandIkConsts(),
+      'actor_core.gd',
+    ),
+    '# @ashfox:adapter-actor',
+    godotSection(adapterSrc, 'adapter-actor', `adapter actor in adapter_${major}.gd`),
+    'actor_core.gd',
+  );
+
 const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   const major = resolveSdkMajor('godot', options?.major);
   const manifestComment = options?.assetIds
@@ -52,37 +112,19 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
   const hookSchemaLines = emitGodotHookSchemas(options?.hookSchemas ?? [], {
     ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),
   });
-  const skyShader = readSdkLibraryFile('godot', major, 'shaders/ashfox_world_sky.gdshader').replace(
+  const skyShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_sky.gdshader').replace(
     '// @ashfox:tuning',
     buildGodotSkyDefines(),
   );
-  const waterShader = readSdkLibraryFile(
+  const waterShader = readSdkAdapterFile(
     'godot',
     major,
     'shaders/ashfox_world_water.gdshader',
   ).replace('// @ashfox:tuning', buildGodotWaterDefines());
-  const worldBatch = extractMarkedSection(
-    readSdkLibraryFile('godot', major, 'ashfox_world_batch.gd'),
-    '# @ashfox:batch-start',
-    '# @ashfox:batch-end',
-    'world batch in ashfox_world_batch.gd',
-  );
-  const runtimeRaw = injectRequiredMarker(
-    readSdkLibraryFile('godot', major, 'ashfox_runtime.gd')
-      .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts())
-      .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
-      .replace('# @ashfox:world-batch', worldBatch),
-    '# @ashfox:world-wire',
-    buildGodotWire(major),
-    'ashfox_runtime.gd',
-  );
+  const adapterSrc = readSdkAdapterFile('godot', major, `adapter_${major}.gd`);
+  const runtimeRaw = composeGodotRuntime(major, adapterSrc);
   const hookSuffix = hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '';
-  const actorRaw = injectRequiredMarker(
-    readSdkLibraryFile('godot', major, 'ashfox_actor.gd'),
-    '# @ashfox:offhand-ik',
-    buildGodotOffhandIkConsts(),
-    'ashfox_actor.gd',
-  );
+  const actorRaw = composeGodotActor(major, adapterSrc);
   return Object.freeze([
     Object.freeze({
       target: 'godot',

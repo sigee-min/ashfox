@@ -212,11 +212,7 @@ assert.ok(
 );
 const threeSdk = sdkFile('three@v185', 'ashfox-three.ts');
 assert.ok(threeSdk.includes('for (const chain of OFFHAND_IK_CHAINS)'));
-for (const rel of [
-  'godot/v4/ashfox_actor.gd',
-  'unity/v6/AshfoxAssetActor.cs',
-  'three/core/armIk.ts',
-]) {
+for (const rel of ['godot/core/actor_core.gd', 'unity/core/ActorCore.cs', 'three/core/armIk.ts']) {
   const template = fs.readFileSync(path.join(REPO_ROOT, 'library/sdk', rel), 'utf8');
   assert.doesNotMatch(
     template,
@@ -251,11 +247,8 @@ assert.ok(
   'Unity Equip must validate armor rig/slot before destroying existing slot occupant',
 );
 assert.ok(csActor.includes('foreach (var key in AshfoxSdkTuning.EquipAlignmentAnchors)'));
-const gdTpl = fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/godot/v4/ashfox_actor.gd'), 'utf8');
-const csTpl = fs.readFileSync(
-  path.join(REPO_ROOT, 'library/sdk/unity/v6/AshfoxAssetActor.cs'),
-  'utf8',
-);
+const gdTpl = fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/godot/core/actor_core.gd'), 'utf8');
+const csTpl = fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/unity/core/ActorCore.cs'), 'utf8');
 const gdAlign = gdTpl.slice(
   gdTpl.indexOf('func _align_grip_to_mount'),
   gdTpl.indexOf('func _apply_equipped_offhand_ik'),

@@ -82,15 +82,21 @@ const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
  */
 const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl': ['noise', 'sky'],
-  'library/sdk/godot/v4/shaders/ashfox_world_sky.gdshader': ['noise', 'sky'],
-  'library/sdk/unity/v6/shaders/AshfoxWorldSky.shader': ['noise', 'sky'],
+  'library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader': ['noise', 'sky'],
+  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader': ['noise', 'sky'],
   'library/sdk/three/adapters/v185/shaders/worldPom.glsl': ['terrainPom'],
   'library/sdk/three/adapters/v185/shaders/worldAerial.glsl': ['aerial'],
-  'library/sdk/godot/v4/shaders/ashfox_terrain_arr.gdshader': ['terrainPom', 'aerial'],
-  'library/sdk/unity/v6/shaders/AshfoxWorldTerrainArray.shader': ['terrainPom', 'aerial'],
+  'library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader': ['terrainPom', 'aerial'],
+  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader': ['terrainPom', 'aerial'],
   'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl': ['noise', 'waterOptics'],
-  'library/sdk/godot/v4/shaders/ashfox_world_water.gdshader': ['noise', 'waterOptics'],
-  'library/sdk/unity/v6/shaders/AshfoxWorldWater.shader': ['noise', 'waterOptics'],
+  'library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader': ['noise', 'waterOptics'],
+  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader': ['noise', 'waterOptics'],
+});
+
+const REQUIRED_INTERFACE_METHODS = Object.freeze({
+  three: ['setTimeStage', 'setWeather', 'equip', 'setDamageState'],
+  godot: ['set_time_stage', 'set_weather', 'equip', 'set_damage_state'],
+  unity: ['SetTimeStage', 'SetWeather', 'Equip', 'SetDamageState'],
 });
 
 const walkFiles = (dir) => {
@@ -393,6 +399,20 @@ const checkSpecContract = ({ root, contract, adoption, read }) => {
   return { errors, pending };
 };
 
+const checkInterfaceMethods = (root, read) => {
+  const errors = [];
+  for (const [engine, methods] of Object.entries(REQUIRED_INTERFACE_METHODS)) {
+    const code = engineSources(root, engine, read).library.code;
+    for (const method of methods) {
+      const decl = new RegExp(`\\b${escapeRegExp(method)}\\s*\\(`);
+      if (!decl.test(code)) {
+        errors.push(`${engine}: required cross-engine interface method '${method}' is missing`);
+      }
+    }
+  }
+  return errors;
+};
+
 /** Runs both parity checks; `sourceReads` counts distinct engine files scanned for bindings. */
 const runSdkParity = (options = {}) => {
   const root = options.root ?? REPO_ROOT;
@@ -414,8 +434,9 @@ const runSdkParity = (options = {}) => {
     adoption: readAdoption(root),
     read,
   });
+  const iface = root === REPO_ROOT ? checkInterfaceMethods(root, read) : [];
   return {
-    errors: [...blocks.errors, ...required, ...spec.errors],
+    errors: [...blocks.errors, ...required, ...spec.errors, ...iface],
     written: blocks.written,
     blockFiles: blocks.blockFiles,
     pending: spec.pending,

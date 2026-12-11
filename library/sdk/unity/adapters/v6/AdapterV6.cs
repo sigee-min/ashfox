@@ -1,0 +1,322 @@
+// Layer 3 Unity 6 URP adapter bridge: URP Volume reflection, RenderSettings, Shader.Find, Shader.SetGlobal*, planar reflection RenderTexture, and Texture2DArray.
+// @ashfox:adapter-world-start
+        private void EnsureCloudLut()
+        {
+            if (_cloudLut == null) _cloudLut = AshfoxWorldBatch.BuildCloudLutTexture();
+            Shader.SetGlobalTexture("_CloudLut", _cloudLut);
+            if (_skyboxMat != null && _skyboxMat.HasProperty("_CloudLut")) _skyboxMat.SetTexture("_CloudLut", _cloudLut);
+        }
+        public void ConfigureWorldAtmosphere(Light sunLight = null, Material skyboxMat = null, Component postVolume = null)
+        {
+            _sunLight = sunLight;
+            if (skyboxMat != null) _skyboxMat = skyboxMat;
+            else if (_skyboxMat == null) { var sh = Shader.Find("Ashfox/WorldSky"); if (sh != null) _skyboxMat = new Material(sh); }
+            if (_skyboxMat != null) RenderSettings.skybox = _skyboxMat;
+            EnsureCloudLut();
+            QualitySettings.shadowCascades = 2;
+            QualitySettings.shadowDistance = 145f;
+            QualitySettings.shadowCascade2Split = 0.22f;
+            ApplyAtmosphereStage();
+            if (postVolume != null) ConfigureWorldPostVolume(postVolume);
+        }
+        private static void SetUrpOverride(object profile, string typeName, Action<object> configure)
+        {
+            if (profile == null) return;
+            var compType = Type.GetType(typeName + ", Unity.RenderPipelines.Universal.Runtime") ?? Type.GetType(typeName + ", Unity.RenderPipelines.Core.Runtime");
+            if (compType == null) return;
+            var pType = profile.GetType();
+            var list = (pType.GetField("components")?.GetValue(profile) ?? pType.GetProperty("components")?.GetValue(profile)) as System.Collections.IList;
+            if (list == null) return;
+            foreach (var item in list) { if (compType.IsInstanceOfType(item)) { configure(item); return; } }
+        }
+        private static void SetParamValue(object comp, string fieldName, object val)
+        {
+            var f = comp?.GetType().GetField(fieldName);
+            var p = f?.GetValue(comp);
+            if (p == null) return;
+            var pt = p.GetType();
+            pt.GetProperty("overrideState")?.SetValue(p, true);
+            pt.GetField("overrideState")?.SetValue(p, true);
+            pt.GetProperty("value")?.SetValue(p, val);
+            pt.GetField("value")?.SetValue(p, val);
+        }
+        public static void ConfigureWorldPostVolume(Component volume)
+        {
+            if (volume == null) return;
+            var profile = volume.GetType().GetProperty("sharedProfile")?.GetValue(volume) ?? volume.GetType().GetProperty("profile")?.GetValue(volume);
+            if (profile == null) return;
+            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Tonemapping", c => {
+                var modeEnum = Type.GetType("UnityEngine.Rendering.Universal.TonemappingMode, Unity.RenderPipelines.Universal.Runtime");
+                if (modeEnum != null) SetParamValue(c, "mode", Enum.Parse(modeEnum, "ACES"));
+            });
+            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Bloom", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.BloomStrength); SetParamValue(c, "threshold", AshfoxSdkTuning.BloomThreshold); SetParamValue(c, "scatter", AshfoxSdkTuning.BloomRadius); });
+            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.ColorAdjustments", c => { SetParamValue(c, "contrast", AshfoxSdkTuning.GradeContrastDelta); SetParamValue(c, "saturation", AshfoxSdkTuning.GradeVibranceDelta); SetParamValue(c, "postExposure", AshfoxSdkTuning.AcesExposureDelta); });
+            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Vignette", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.GradeVignette); });
+        }
+        public void ApplyAtmosphereStage()
+        {
+            var st = ResolveActiveTimeStage();
+            float elDeg = st.sunElevationDeg; float azDeg = st.sunAzimuthDeg;
+            float daylight = Mathf.Clamp01((elDeg + 6f) / 24f);
+            float lightEl = elDeg >= 0f ? elDeg : Mathf.Max(18f, -elDeg + 10f);
+            float az = azDeg * Mathf.Deg2Rad; float el = lightEl * Mathf.Deg2Rad; float trueEl = elDeg * Mathf.Deg2Rad;
+            var lightDirGltf = new Vector3(Mathf.Sin(az) * Mathf.Cos(el), Mathf.Sin(el), Mathf.Cos(az) * Mathf.Cos(el)).normalized;
+            var sunDirGltf = new Vector3(Mathf.Sin(az) * Mathf.Cos(trueEl), Mathf.Sin(trueEl), Mathf.Cos(az) * Mathf.Cos(trueEl)).normalized;
+            var lightDir = new Vector3(AshfoxGltfSpace.ToUnityX(lightDirGltf.x), lightDirGltf.y, lightDirGltf.z).normalized;
+            var sunDir = new Vector3(AshfoxGltfSpace.ToUnityX(sunDirGltf.x), sunDirGltf.y, sunDirGltf.z).normalized;
+            float warmth = 1f - Mathf.Clamp01((lightEl - 12f) / 42f);
+            var sunCol = Color.Lerp(new Color(1f, 0.961f, 0.894f), new Color(1f, 0.729f, 0.451f), warmth * 0.72f);
+            if (daylight < 1f) sunCol = Color.Lerp(new Color(0.604f, 0.690f, 0.902f), sunCol, daylight);
+            float sunInt = Mathf.Lerp(AshfoxSdkTuning.SunNightIntensity, AshfoxSdkTuning.SunDayIntensity + (1f - warmth) * 0.45f, daylight);
+            var zenith = ParseHexColor(st.skyColor, new Color(0.28f, 0.50f, 0.79f)) * 0.94f;
+            var horizon = ParseHexColor(st.horizonColor, new Color(0.81f, 0.89f, 0.97f));
+            var haze = Color.Lerp(ParseHexColor(st.fogColor, horizon), horizon, 0.32f);
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = Color.Lerp(zenith, Color.white, AshfoxSdkTuning.HemiSkyMixWhite);
+            RenderSettings.ambientEquatorColor = haze;
+            RenderSettings.ambientGroundColor = Color.Lerp(ParseHexColor(AshfoxSdkTuning.HemiGroundCoolHex, Color.gray), haze * 0.55f, 0.45f);
+            RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared; RenderSettings.fogColor = haze;
+            RenderSettings.fogDensity = Mathf.Max(0f, st.fogDensity) * ActiveWeatherFogMultiplier();
+            if (_sunLight != null) { _sunLight.type = LightType.Directional; _sunLight.shadows = LightShadows.Soft; _sunLight.color = sunCol; _sunLight.intensity = sunInt; _sunLight.shadowBias = 0.02f; _sunLight.shadowNormalBias = 0.45f; _sunLight.transform.rotation = Quaternion.LookRotation(-lightDir, Vector3.up); }
+            if (_skyboxMat != null) { EnsureCloudLut(); _skyboxMat.SetColor("_ZenithColor", zenith); _skyboxMat.SetColor("_HorizonColor", horizon); _skyboxMat.SetColor("_HazeColor", haze); _skyboxMat.SetColor("_GroundColor", haze * 0.55f); _skyboxMat.SetVector("_SunDir", sunDir); _skyboxMat.SetColor("_SunColor", sunCol * (0.2f + 0.8f * daylight)); _skyboxMat.SetFloat("_CloudCover", AshfoxSdkTuning.CloudCoverage); }
+            Shader.SetGlobalVector("_AshfoxSunDir", sunDir); Shader.SetGlobalColor("_AshfoxZenithColor", zenith); Shader.SetGlobalColor("_AshfoxHorizonColor", horizon);
+            _hasWaterAtmosphere = true; _waterSunDir = sunDir; _waterSunColor = sunCol * (0.2f + 0.8f * daylight); _waterSkyColor = zenith; _waterHorizonColor = horizon;
+            PushWaterAtmosphere();
+            Shader.SetGlobalFloat("_AshfoxAerialNear", AshfoxSdkTuning.AerialNearM); Shader.SetGlobalFloat("_AshfoxAerialMid", AshfoxSdkTuning.AerialMidM); Shader.SetGlobalFloat("_AshfoxAerialFar", AshfoxSdkTuning.AerialFarM);
+            DynamicGI.UpdateEnvironment();
+        }
+        public void ConfigurePlanarReflection(Camera mainCam, float waterY = 0f, int downsample = 2, int reflectMask = ~0)
+        {
+            _waterPlaneY = waterY; _reflDownsample = Mathf.Clamp(downsample, 1, 4); _reflMask = reflectMask;
+            if (_reflCam == null) {
+                var go = new GameObject("AshfoxWaterReflCam") { hideFlags = HideFlags.HideAndDontSave };
+                _reflCam = go.AddComponent<Camera>(); _reflCam.enabled = false;
+            }
+            if (mainCam != null) _reflCam.CopyFrom(mainCam);
+            PushWaterAtmosphere();
+        }
+        private RenderTexture EnsureReflectionTarget(int camW, int camH)
+        {
+            float scale = Mathf.Min(1f / _reflDownsample, (float)AshfoxReflMaxResPx / Mathf.Max(1, Mathf.Max(camW, camH)));
+            int w = Mathf.Max(2, Mathf.FloorToInt(camW * scale)); int h = Mathf.Max(2, Mathf.FloorToInt(camH * scale));
+            if (_reflRt != null && _reflRt.width == w && _reflRt.height == h) return _reflRt;
+            if (_reflRt != null) _reflRt.Release();
+            _reflRt = new RenderTexture(w, h, 16, RenderTextureFormat.DefaultHDR) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            _reflRt.Create(); return _reflRt;
+        }
+        // URP camera depth/opaque textures drive water refraction and the opaque RGB Beer-Lambert composite.
+        private static float RenderPipelineFlag(string prop)
+        {
+            var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+            var pi = rp != null ? rp.GetType().GetProperty(prop) : null;
+            return pi != null && pi.PropertyType == typeof(bool) && (bool)pi.GetValue(rp) ? 1f : 0f;
+        }
+        // Water is one opaque pass over the scene colour captured after opaques. Built-in captures it through
+        // the shader's named GrabPass; URP needs each camera's opaque texture, requested here per camera.
+        // Without it the shader composites over an opaque bed colour and this logs once.
+        private float WaterSceneColorFlag()
+        {
+            if (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == null) return 1f;
+            int configured = RequireUrpCameraColorTextures();
+            if (configured > 0 || RenderPipelineFlag("supportsCameraOpaqueTexture") > 0.5f) return 1f;
+            if (configured < 0 && !_waterSceneColorWarned)
+            {
+                _waterSceneColorWarned = true;
+                Debug.LogWarning("Ashfox: water needs the URP camera opaque texture (requiresColorTexture or the pipeline Opaque Texture); compositing water over an opaque bed colour without refraction");
+            }
+            return 0f;
+        }
+        // Cameras whose URP additional data now requires the opaque texture; -1 when that API is unavailable.
+        private static int RequireUrpCameraColorTextures()
+        {
+            var dataType = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            var prop = dataType?.GetProperty("requiresColorTexture");
+            int count = Camera.allCamerasCount;
+            if (prop == null || !prop.CanWrite || prop.PropertyType != typeof(bool)) return -1;
+            if (count == 0) return 0;
+            var cams = new Camera[count];
+            count = Camera.GetAllCameras(cams);
+            int configured = 0;
+            for (int i = 0; i < count; i++)
+            {
+                var cam = cams[i];
+                if (cam == null) continue;
+                var data = cam.GetComponent(dataType);
+                if (data == null) data = cam.gameObject.AddComponent(dataType);
+                if (data == null) continue;
+                prop.SetValue(data, true);
+                configured++;
+            }
+            return configured;
+        }
+        // Live stage sun and sky for water optics: pushed to every bound water material on each stage change and to materials bound later.
+        private void ApplyWaterAtmosphere(Material m)
+        {
+            if (m == null) return;
+            if (m.HasProperty("_HasDepthTex")) m.SetFloat("_HasDepthTex", RenderPipelineFlag("supportsCameraDepthTexture"));
+            if (m.HasProperty("_HasOpaqueTex")) m.SetFloat("_HasOpaqueTex", WaterSceneColorFlag());
+            if (!_hasWaterAtmosphere) return;
+            if (m.HasProperty("_SunDir")) m.SetVector("_SunDir", _waterSunDir);
+            if (m.HasProperty("_SunColor")) m.SetColor("_SunColor", _waterSunColor);
+            if (m.HasProperty("_SkyColor")) m.SetColor("_SkyColor", _waterSkyColor);
+            if (m.HasProperty("_HorizonColor")) m.SetColor("_HorizonColor", _waterHorizonColor);
+        }
+        private void PushWaterAtmosphere()
+        {
+            ApplyWaterAtmosphere(_waterMaterial);
+            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
+            {
+                var m = _waterMaterials[i];
+                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
+                ApplyWaterAtmosphere(m);
+            }
+        }
+        private void PushWaterFloat(string prop, float val)
+        {
+            Shader.SetGlobalFloat(prop, val);
+            if (_waterMaterial != null && _waterMaterial.HasProperty(prop)) _waterMaterial.SetFloat(prop, val);
+            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
+            {
+                var m = _waterMaterials[i];
+                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
+                if (m.HasProperty(prop)) m.SetFloat(prop, val);
+            }
+        }
+        private void PushWaterMatrix(string prop, Matrix4x4 val)
+        {
+            Shader.SetGlobalMatrix(prop, val);
+            if (_waterMaterial != null && _waterMaterial.HasProperty(prop)) _waterMaterial.SetMatrix(prop, val);
+            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
+            {
+                var m = _waterMaterials[i];
+                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
+                if (m.HasProperty(prop)) m.SetMatrix(prop, val);
+            }
+        }
+        private void PushWaterTex(string prop, Texture val)
+        {
+            Shader.SetGlobalTexture(prop, val);
+            if (_waterMaterial != null && _waterMaterial.HasProperty(prop)) _waterMaterial.SetTexture(prop, val);
+            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
+            {
+                var m = _waterMaterials[i];
+                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
+                if (m.HasProperty(prop)) m.SetTexture(prop, val);
+            }
+        }
+        public static void ConfigureInteriorPropCulling(Camera cam)
+        {
+            if (cam == null) return;
+            var dists = cam.layerCullDistances;
+            if (dists != null && dists.Length == 32 && dists[AshfoxInteriorPropLayer] <= 0f)
+            {
+                dists[AshfoxInteriorPropLayer] = AshfoxInteriorCullDistM;
+                cam.layerCullDistances = dists;
+                cam.layerCullSpherical = true;
+            }
+        }
+        public void RenderPlanarReflection(Camera mainCam)
+        {
+            if (_disposed || mainCam == null) { PushWaterFloat("_HasPlanarRefl", 0f); return; }
+            mainCam.cullingMask |= (1 << AshfoxReflDetailLayer);
+            ConfigureInteriorPropCulling(mainCam);
+            float resolvedWaterY = _hasWaterGridData ? ResolveWaterYAt(mainCam.transform.position + mainCam.transform.forward * 16f) : _waterPlaneY;
+            float uw = UpdateUnderwaterOptics(mainCam, resolvedWaterY);
+            if (uw > 0.5f || mainCam.transform.position.y < _waterPlaneY + 0.02f || !HasVisibleWaterInFrustum(mainCam)) { _hasCachedRefl = false; PushWaterFloat("_HasPlanarRefl", 0f); return; }
+            var camPos = mainCam.transform.position; var camRot = mainCam.transform.rotation;
+            if (_hasCachedRefl && _reflRt != null && (camPos - _lastReflCamPos).sqrMagnitude < 0.0004f && Quaternion.Angle(camRot, _lastReflCamRot) < 0.01f && Mathf.Abs(_waterPlaneY - _lastReflWaterY) < 0.005f && _reflSkipFrames < 2)
+            {
+                _reflSkipFrames++;
+                PushWaterFloat("_HasPlanarRefl", 1f);
+                return;
+            }
+            _reflSkipFrames = 0;
+            if (_reflCam == null) ConfigurePlanarReflection(mainCam, _waterPlaneY, _reflDownsample, _reflMask);
+            _reflCam.CopyFrom(mainCam); _reflCam.enabled = false; _reflCam.farClipPlane = Mathf.Min(mainCam.farClipPlane, AshfoxReflMaxFarM);
+            var rt = EnsureReflectionTarget(Mathf.Max(64, mainCam.pixelWidth), Mathf.Max(64, mainCam.pixelHeight));
+            var reflMat = Matrix4x4.identity; reflMat.m11 = -1f; reflMat.m13 = 2f * _waterPlaneY;
+            _reflCam.worldToCameraMatrix = mainCam.worldToCameraMatrix * reflMat;
+            var cpos = _reflCam.worldToCameraMatrix.MultiplyPoint(new Vector3(0f, _waterPlaneY - AshfoxSdkTuning.PlanarClipBiasM, 0f));
+            var cnorm = _reflCam.worldToCameraMatrix.MultiplyVector(Vector3.up).normalized;
+            var clipPlane = new Vector4(cnorm.x, cnorm.y, cnorm.z, -Vector3.Dot(cpos, cnorm));
+            _reflCam.projectionMatrix = mainCam.CalculateObliqueMatrix(clipPlane);
+            _reflCam.cullingMask = (_reflMask & mainCam.cullingMask) & ~((1 << AshfoxReflDetailLayer) | (1 << AshfoxInteriorPropLayer));
+            _reflCam.useOcclusionCulling = true;
+            _reflCam.layerCullSpherical = true;
+            var reflDists = new float[32];
+            reflDists[AshfoxReflDetailLayer] = 0.01f;
+            reflDists[AshfoxInteriorPropLayer] = 0.01f;
+            _reflCam.layerCullDistances = reflDists;
+            _reflCam.targetTexture = rt;
+            var hidden = new List<Renderer>();
+            for (int i = _waterRenderers.Count - 1; i >= 0; i--)
+            {
+                var r = _waterRenderers[i];
+                if (r == null) { _waterRenderers.RemoveAt(i); continue; }
+                if (r.enabled) { r.enabled = false; hidden.Add(r); }
+            }
+            bool prevInvert = GL.invertCulling; GL.invertCulling = true;
+            float prevLodBias = QualitySettings.lodBias; int prevMaxLod = QualitySettings.maximumLODLevel;
+            QualitySettings.lodBias = Mathf.Min(prevLodBias, 0.35f);
+            QualitySettings.maximumLODLevel = Math.Max(prevMaxLod, 1);
+            try { Shader.SetGlobalFloat("_AshfoxPomEnable", 0f); _reflCam.Render(); } finally { QualitySettings.lodBias = prevLodBias; QualitySettings.maximumLODLevel = prevMaxLod; Shader.SetGlobalFloat("_AshfoxPomEnable", 1f); GL.invertCulling = prevInvert; _reflCam.targetTexture = null; foreach (var r in hidden) if (r != null) r.enabled = true; }
+            var vp = GL.GetGPUProjectionMatrix(_reflCam.projectionMatrix, true) * _reflCam.worldToCameraMatrix;
+            _hasCachedRefl = true; _lastReflCamPos = camPos; _lastReflCamRot = camRot; _lastReflWaterY = _waterPlaneY;
+            PushWaterTex("_ReflectionTex", rt); PushWaterMatrix("_AshfoxWaterReflVP", vp); PushWaterFloat("_HasPlanarRefl", 1f);
+        }
+        public static Texture2DArray BuildTerrainTexture2DArray(Texture2D atlas, int cols, int rows, int tilePx, int layerCount, bool linear)
+        {
+            if (atlas == null || cols <= 0 || tilePx <= 0 || layerCount <= 0) return null;
+            var arr = new Texture2DArray(tilePx, tilePx, layerCount, atlas.format, true, linear) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 16 };
+            for (int l = 0; l < layerCount; l++)
+            {
+                int x0 = (l % cols) * tilePx; int y0 = atlas.height - (l / cols + 1) * tilePx;
+                if (x0 + tilePx > atlas.width || y0 < 0) continue;
+                Graphics.CopyTexture(atlas, 0, 0, x0, y0, tilePx, tilePx, arr, l, 0, 0, 0);
+            }
+            arr.Apply(true, false); return arr;
+        }
+        private static void ApplyTerrainArraysToMaterial(Material m, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float[] orientMask, float scale, float fadeEnd)
+        {
+            if (m == null) return;
+            if (m.HasProperty("_BaseArr")) m.SetTexture("_BaseArr", baseArr);
+            if (m.HasProperty("_OrmhArr") && ormhArr != null) m.SetTexture("_OrmhArr", ormhArr);
+            if (m.HasProperty("_NormArr") && normArr != null) m.SetTexture("_NormArr", normArr);
+            if (orientMask != null)
+            {
+                PackOrientMaskBits(orientMask, out int lo, out int hi);
+                if (m.HasProperty("_OrientMaskLo")) m.SetInt("_OrientMaskLo", lo);
+                if (m.HasProperty("_OrientMaskHi")) m.SetInt("_OrientMaskHi", hi);
+            }
+            if (m.HasProperty("_PomScale")) m.SetFloat("_PomScale", scale);
+            if (m.HasProperty("_PomFadeEnd")) m.SetFloat("_PomFadeEnd", fadeEnd);
+        }
+        private static void ApplyTerrainArraysToRenderer(Renderer r, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float[] orientMask, float scale, float fadeEnd)
+        {
+            if (r == null || IsWaterRenderer(r)) return;
+            foreach (var m in r.sharedMaterials) ApplyTerrainArraysToMaterial(m, baseArr, ormhArr, normArr, orientMask, scale, fadeEnd);
+        }
+        public static void BindTerrainArray(GameObject scope, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float[] orientMask = null, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
+        {
+            Shader.SetGlobalFloat("_AshfoxPomEnable", 1f);
+            if (scope == null || baseArr == null) return;
+            foreach (var r in scope.GetComponentsInChildren<Renderer>(true)) ApplyTerrainArraysToRenderer(r, baseArr, ormhArr, normArr, orientMask, scale, fadeEnd);
+        }
+        public static void BindTerrainPom(GameObject scope, Texture2D heightMap, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
+        {
+            if (scope == null || heightMap == null) return;
+            foreach (var r in scope.GetComponentsInChildren<Renderer>(true)) {
+                foreach (var m in r.sharedMaterials) {
+                    if (m == null || IsWaterRenderer(r)) continue;
+                    if (m.HasProperty("_ParallaxMap")) { m.SetTexture("_ParallaxMap", heightMap); if (m.HasProperty("_Parallax")) m.SetFloat("_Parallax", scale); m.EnableKeyword("_PARALLAXMAP"); }
+                    if (m.HasProperty("_HeightMap")) { m.SetTexture("_HeightMap", heightMap); if (m.HasProperty("_PomScale")) m.SetFloat("_PomScale", scale); if (m.HasProperty("_PomFadeEnd")) m.SetFloat("_PomFadeEnd", fadeEnd); }
+                }
+            }
+        }
+        private void DisposePlanarWater()
+        {
+            if (_uwFogSaved) { RenderSettings.fog = _savedFogEnabled; RenderSettings.fogMode = _savedFogMode; RenderSettings.fogColor = _savedFogColor; RenderSettings.fogDensity = _savedFogDensity; _uwFogSaved = false; }
+            if (_reflRt != null) { _reflRt.Release(); UnityEngine.Object.Destroy(_reflRt); _reflRt = null; }
+            if (_reflCam != null) { UnityEngine.Object.Destroy(_reflCam.gameObject); _reflCam = null; }
+        }
+// @ashfox:adapter-world-end

@@ -107,11 +107,11 @@ const builtCatalog = JSON.parse(
 // R7-21: engine snippets load the downloaded file with the right loader.
 {
   const unitySdk = readFileSync(
-    path.join(repoRoot, 'library/sdk/unity/v6/AshfoxRuntime.cs'),
+    path.join(repoRoot, 'library/sdk/unity/core/ManifestAndStream.cs'),
     'utf8',
   );
   const godotSdk = readFileSync(
-    path.join(repoRoot, 'library/sdk/godot/v4/ashfox_runtime.gd'),
+    path.join(repoRoot, 'library/sdk/godot/core/manifest_and_stream.gd'),
     'utf8',
   );
   for (const name of ['LoadWorldFromStreamingAssets', 'ChunksInRadius']) {

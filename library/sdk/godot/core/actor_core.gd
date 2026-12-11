@@ -354,13 +354,7 @@ func trigger_sound_cue(sound_id: String, anchor_id: String = "") -> bool:
 	player.global_position = get_anchor(anchor_id).global_position
 	return _runtime.configure_audio_player(sound_id, player)
 
-func _ensure_audio_player() -> AudioStreamPlayer3D:
-	if _audio_player == null:
-		_audio_player = AudioStreamPlayer3D.new()
-		_audio_player.name = "AshfoxAudio"
-		_audio_player.max_polyphony = 4
-		add_child(_audio_player)
-	return _audio_player
+# @ashfox:adapter-actor
 
 func trigger_event_cue(cue_name: String, anchor_id: String = "", payload: Dictionary = {}) -> void:
 	var anchor := get_anchor(anchor_id)
@@ -507,12 +501,6 @@ func _clip_loops() -> bool:
 		return bool(_clip_meta.get("loop", false))
 	return _anim_player != null and _anim_player.has_animation(_clip_name) and _anim_player.get_animation(_clip_name).loop_mode != Animation.LOOP_NONE
 
-func _evaluate_pose() -> void:
-	if _clip_name.is_empty() or not _anim_player.has_animation(_clip_name):
-		return
-	if _anim_player.current_animation != _clip_name:
-		_anim_player.play(_clip_name)
-	_anim_player.seek(_clip_time, true)
 
 func _advance_clip(dt: float) -> void:
 	if _clip_name.is_empty():

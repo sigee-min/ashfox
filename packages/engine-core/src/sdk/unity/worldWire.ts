@@ -1,5 +1,4 @@
-import type { SdkMajor } from '../contract';
-import { readSdkLibraryFile } from '../library';
+import { readSdkCoreFile } from '../library';
 import {
   extractMarkedSection,
   gameAssetWireTables,
@@ -64,22 +63,22 @@ const buildUnityGameWireRules = (): string => {
 };
 
 /** The `AshfoxWorldWire` and `AshfoxGameWire` classes with rule tables projected from the spec. */
-export const buildUnityWire = (major: SdkMajor<'unity'>): string =>
+export const buildUnityWire = (): string =>
   injectRequiredMarker(
     injectRequiredMarker(
       extractMarkedSection(
-        readSdkLibraryFile('unity', major, 'AshfoxWorldWire.cs'),
+        readSdkCoreFile('unity', 'WorldWire.cs'),
         '// @ashfox:wire-start',
         '// @ashfox:wire-end',
-        'world wire in AshfoxWorldWire.cs',
+        'world wire in WorldWire.cs',
       ),
       '        // @ashfox:world-wire-rules',
       `${buildUnityWireRules(worldWireTables())}\n        private static readonly string[] TimeStages = { ${worldWireTimeStages()
         .map((s) => JSON.stringify(s))
         .join(', ')} };`,
-      'AshfoxWorldWire.cs',
+      'WorldWire.cs',
     ),
     '        // @ashfox:game-wire-rules',
     buildUnityGameWireRules(),
-    'AshfoxWorldWire.cs',
+    'WorldWire.cs',
   );

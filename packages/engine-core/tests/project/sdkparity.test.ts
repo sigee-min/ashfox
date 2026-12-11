@@ -218,8 +218,10 @@ assert.ok(diagHeights[60]! > diagHeights[50]! && diagHeights[50]! > diagHeights[
 // 7. Cross-engine parity: bitmask orient, mipLevel POM, zero per-frame tree scans, interior_props cull.
 const rootDir = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
-const csTerrainArr = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldTerrainArray.shader');
-const gdTerrainArr = readRepo('library/sdk/godot/v4/shaders/ashfox_terrain_arr.gdshader');
+const csTerrainArr = readRepo(
+  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
+);
+const gdTerrainArr = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader');
 const threePom = patchThreeTerrainArrayShaderSource(
   THREE.ShaderLib.standard.vertexShader,
   THREE.ShaderLib.standard.fragmentShader,

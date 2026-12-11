@@ -125,7 +125,7 @@ const retiredTokenViolations = (repoRoot) => {
     if (rel.startsWith('library/sdk/three/') || rel.startsWith('packages/render-core/src/')) {
       scanTokenMatches(text, rel, THREE_POST_LEGACY_RE, findings);
     }
-    if (rel === 'library/sdk/unity/v6/AshfoxRuntime.cs') {
+    if (rel.startsWith('library/sdk/unity/') && rel.endsWith('.cs')) {
       scanTokenMatches(text, rel, UNITY_PROPBLOCK_RE, findings);
     }
     findings.push(...scanRetiredContractViolations(rel, text));

@@ -233,11 +233,11 @@ assert.match(WORLD_WATER_VERTEX_GLSL, /_water_depth/);
 assert.match(WORLD_WATER_VERTEX_GLSL, /_water_cascade\.x/);
 const repoRoot = path.resolve(__dirname, '../../../..');
 const unityWater = fs.readFileSync(
-  path.join(repoRoot, 'library/sdk/unity/v6/shaders/AshfoxWorldWater.shader'),
+  path.join(repoRoot, 'library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader'),
   'utf8',
 );
 const godotWater = fs.readFileSync(
-  path.join(repoRoot, 'library/sdk/godot/v4/shaders/ashfox_world_water.gdshader'),
+  path.join(repoRoot, 'library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader'),
   'utf8',
 );
 for (const [name, src] of [
