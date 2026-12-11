@@ -1,8 +1,9 @@
-import type {
-  SpriteDocument,
-  SpriteGrain,
-  SpriteLayer,
-  SpriteMask,
+import {
+  DISABLED_GRAIN,
+  type SpriteDocument,
+  type SpriteGrain,
+  type SpriteLayer,
+  type SpriteMask,
 } from '../../project/sprite/contract';
 import { floatRgbaToCanonicalRaster } from './alpha';
 import { clearRgbaCell, paintSdfRegion, SILHOUETTE_RGB, type Canvas, type Stage } from './canvas';
@@ -40,8 +41,6 @@ const FLAT_SHADE = {
   contrast: 0,
   specular: 0,
 };
-
-const NO_GRAIN: SpriteGrain = { mode: 'none', amount: 0, seed: 0 };
 
 const buildLastClipConsumers = (layers: readonly SpriteLayer[]): Map<string, number> => {
   const consumers = new Map<string, number>();
@@ -146,7 +145,7 @@ const applyFillOrPattern = (
     retainSdf,
   );
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
-  const grain = isPattern ? NO_GRAIN : layer.grain;
+  const grain = isPattern ? DISABLED_GRAIN : layer.grain;
   const clipOccupied = isPattern && layer.clip === 'occupied' && !layer.clip_to;
   for (const canvas of canvases) {
     paintFillOrPatternOnCanvas(canvas, region, layer, grain, owner, clipTo, clipOccupied);

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
-import { compileSpriteDocument, parseSpriteSource, SpriteInputError } from '../../src/index';
+import {
+  compileSpriteDocument,
+  parseSpriteSource,
+  readSpriteDocument,
+  SpriteInputError,
+} from '../../src/index';
 import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
 import { buildRampLut, sampleRampLut } from '../../src/compiler/sprite/ramp';
+import { grainDelta } from '../../src/compiler/sprite/shade';
+import { DISABLED_GRAIN } from '../../src/project/sprite/contract';
+import { readGrain } from '../../src/project/sprite/readLayer';
 
 // 1. Continuous OKLab ramp LUT interpolates smoothly across 0..4 without posterized bands.
 const lut = buildRampLut(['#243242', '#445870', '#6a829c', '#98b2cc', '#d4e6f7']);
@@ -129,5 +137,112 @@ assert.deepEqual(explicitTiles.tiles, [
     layers: [],
   },
 ]);
+
+// 4. Canonical DISABLED_GRAIN constant is frozen and shared across reader and compiler paths.
+assert.equal(Object.isFrozen(DISABLED_GRAIN), true);
+assert.deepEqual(DISABLED_GRAIN, { mode: 'none', amount: 0, seed: 0 });
+assert.equal(Reflect.set(DISABLED_GRAIN, 'amount', 1), false);
+assert.equal(DISABLED_GRAIN.amount, 0);
+assert.equal(readGrain('grain.ashfox', undefined, '/layers/0/grain'), DISABLED_GRAIN);
+assert.equal(
+  readGrain('grain.ashfox', { mode: 'none', amount: 0, seed: 0 }, '/layers/0/grain'),
+  DISABLED_GRAIN,
+);
+const seededNone = readGrain(
+  'grain.ashfox',
+  { mode: 'none', amount: 0, seed: 7 },
+  '/layers/0/grain',
+);
+assert.deepEqual(seededNone, { mode: 'none', amount: 0, seed: 7 });
+for (const [x, y] of [
+  [0, 0],
+  [17, 29],
+  [63, 63],
+] as const) {
+  assert.equal(grainDelta(DISABLED_GRAIN, x, y), 0);
+  assert.equal(grainDelta(seededNone, x, y), 0);
+}
+for (const badGrain of [
+  { mode: 'noise', amount: 1, seed: 0 },
+  { mode: 'none', amount: -1, seed: 0 },
+  { mode: 'none', amount: 3, seed: 0 },
+  { mode: 'none', axis: 'horizontal', amount: 0, seed: 0 },
+  { mode: 'directional', amount: 1, seed: 0 },
+]) {
+  assert.throws(
+    () => readGrain('grain.ashfox', badGrain, '/layers/0/grain'),
+    (error: unknown) =>
+      error instanceof SpriteInputError && error.detail.code === 'sprite.contract',
+  );
+}
+
+const grainSprite = (grainDecl: string): string => `ashfox 1
+sprite plate {
+  export material stone { ramp { mode = auto; base = #6a727c; preset = stone; } }
+  export material trim { ramp { mode = auto; base = #9aa4b0; preset = metal; } }
+  profile = tile;
+  canvas = (64px, 64px);
+  fill base {
+    material = stone;
+    pattern solid {}
+    ${grainDecl}
+  }
+  rect panel {
+    x = 8px; y = 8px; width = 48px; height = 48px;
+    material = trim;
+    shade { form = flat; light = top_left; contrast = 0; }
+    ${grainDecl}
+  }
+  pattern overlay {
+    material = stone;
+    pattern stripe { axis = x; period = 8px; width = 2px; offset = 0px; }
+    clip = occupied;
+    alpha = 0.5;
+  }
+}`;
+
+const implicitParsed = parseSpriteSource(grainSprite(''), 'implicit.ashfox');
+const explicitParsed = parseSpriteSource(
+  grainSprite('grain none { amount = 0; seed = 0; }'),
+  'explicit.ashfox',
+);
+const activeParsed = parseSpriteSource(
+  grainSprite('grain soft { amount = 2; seed = 7; }'),
+  'active.ashfox',
+);
+const implicitDoc = readSpriteDocument(
+  { masks: implicitParsed.masks, materials: implicitParsed.materials, item: implicitParsed.item! },
+  'implicit.ashfox',
+);
+const explicitDoc = readSpriteDocument(
+  { masks: explicitParsed.masks, materials: explicitParsed.materials, item: explicitParsed.item! },
+  'explicit.ashfox',
+);
+for (const doc of [implicitDoc, explicitDoc]) {
+  const fillLayer = doc.item.layers[0]!;
+  const shapeLayer = doc.item.layers[1]!;
+  assert.equal(fillLayer.op, 'fill');
+  assert.equal(shapeLayer.op, 'shape');
+  if (fillLayer.op === 'fill') assert.equal(fillLayer.grain, DISABLED_GRAIN);
+  if (shapeLayer.op === 'shape') assert.equal(shapeLayer.grain, DISABLED_GRAIN);
+}
+const implicitBuilt = compileSpriteDocument(implicitDoc, 'implicit.ashfox');
+const explicitBuilt = compileSpriteDocument(explicitDoc, 'explicit.ashfox');
+const activeBuilt = compileSpriteDocument(
+  { masks: activeParsed.masks, materials: activeParsed.materials, item: activeParsed.item! },
+  'active.ashfox',
+);
+assert.equal(implicitBuilt.ok && explicitBuilt.ok && activeBuilt.ok, true);
+if (implicitBuilt.ok && explicitBuilt.ok && activeBuilt.ok) {
+  const impProd = implicitBuilt.products[0]!;
+  const expProd = explicitBuilt.products[0]!;
+  const actProd = activeBuilt.products[0]!;
+  assert.equal(Buffer.compare(impProd.raster.rgba.copy(), expProd.raster.rgba.copy()), 0);
+  assert.equal(
+    Buffer.compare(impProd.stages.grain.rgba.copy(), impProd.stages.shade.rgba.copy()),
+    0,
+  );
+  assert.notEqual(Buffer.compare(impProd.raster.rgba.copy(), actProd.raster.rgba.copy()), 0);
+}
 
 console.log('spritesurface: continuous OKLab LUT, 64/128/256 SDF, and 64px module tile verified');
