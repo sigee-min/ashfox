@@ -97,6 +97,7 @@ const testFacingSolverAndExplicitPreservation = (): void => {
         at_pos: 4,
         span_from: 1,
         span_to: 9,
+        doorway_at: 1,
         doorway_width: 0,
       },
     ],
@@ -134,6 +135,7 @@ const focalPartition: InteriorRoomInput['volumes'] = [
     at_pos: 3,
     span_from: 4,
     span_to: 4,
+    doorway_at: 4,
     doorway_width: 0,
   },
 ];

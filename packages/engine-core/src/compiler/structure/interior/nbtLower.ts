@@ -29,7 +29,7 @@ import {
   setCell,
   type LowerCtx,
 } from './nbtBlocks';
-import { resolvePartitionDoorway, resolvePartitionSpan, resolvePlatformRect } from './zoneRect';
+import { resolvePartitionSpan, resolvePlatformRect } from './zoneRect';
 
 const applyPlatformVolume = (c: LowerCtx, vol: PlatformVolumeSpec): void => {
   if (vol.kind !== 'sunken' && c.h < MIN_VANILLA_HEADROOM_BLOCKS + 3) return;
@@ -139,11 +139,10 @@ const applyPartitionVolume = (c: LowerCtx, vol: PartitionVolumeSpec): void => {
   const fixed = vol.at_pos - baseF;
   const [s0, s1] = [span[0] - baseU, span[1] - baseU];
   const origS0 = vol.span_from - baseU;
-  const { doorAt: rawDoorAt, doorW } = resolvePartitionDoorway(vol);
-  const doorAt = rawDoorAt - baseU;
+  const doorAt = vol.doorway_at - baseU;
   const partState = partitionBlockState(vol.style, c.pal);
   for (let u = s0; u <= s1; u += 1) {
-    const inDoor = u >= doorAt && u < doorAt + doorW;
+    const inDoor = u >= doorAt && u < doorAt + vol.doorway_width;
     if (!inDoor && vol.style === 'colonnade' && (u - origS0) % 2 !== 0) continue;
     applyPartitionCol(c, vol, alongX ? u : fixed, alongX ? fixed : u, inDoor, partState);
   }

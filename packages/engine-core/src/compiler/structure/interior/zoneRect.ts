@@ -4,6 +4,7 @@ import {
   type IntVec2,
   type IntVec3,
 } from '../../../project/structure/contract';
+import type { InteriorVolumeAst } from '../../../project/structure/interiorDef';
 import { packCellKey } from '../tiles/voxelKey';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -13,6 +14,7 @@ import {
   type InteriorRoomInput,
   type InteriorVolumeSpec,
   type MezzanineVolumeSpec,
+  type PartitionStyle,
   type PartitionVolumeSpec,
   type PlatformVolumeSpec,
   type VolumeAnchor,
@@ -124,7 +126,7 @@ export const resolveZoneRect = (room: InteriorRoomInput, zoneId?: string): ZoneF
 /** Clamps a partition span to the room interior XZ footprint, returning null if empty or out-of-room. */
 export const resolvePartitionSpan = (
   room: Pick<InteriorRoomInput, 'bounds_from' | 'bounds_to'>,
-  spec: PartitionVolumeSpec,
+  spec: Pick<PartitionVolumeSpec, 'axis' | 'at_pos' | 'span_from' | 'span_to'>,
 ): readonly [number, number] | null => {
   const ax = spec.axis === 'x';
   const minU = (ax ? room.bounds_from[0] : room.bounds_from[2]) + 1;
@@ -138,13 +140,31 @@ export const resolvePartitionSpan = (
   return [lo, hi];
 };
 
-/** Resolves partition doorway [doorAt, doorW] shared across geometry, lowering, and solver. */
-export const resolvePartitionDoorway = (
-  spec: PartitionVolumeSpec,
-): { readonly doorAt: number; readonly doorW: number } => ({
-  doorAt: spec.doorway_at ?? Math.floor((spec.span_from + spec.span_to) / 2),
-  doorW: spec.doorway_width === 0 ? 0 : Math.max(2, spec.doorway_width ?? 2),
-});
+/** Resolves authored partition coordinates and the actual doorway interval in local room space. */
+export const resolveLocalPartition = (
+  room: Pick<InteriorRoomInput, 'bounds_from' | 'bounds_to'>,
+  ast: Extract<InteriorVolumeAst, { kind: 'partition' }>,
+): PartitionVolumeSpec => {
+  const [u, f] = ast.axis === 'x' ? ([0, 2] as const) : ([2, 0] as const);
+  const resolved = {
+    ...ast,
+    style: ast.style as PartitionStyle,
+    at_pos: ast.at_pos > 0 ? ast.at_pos : Math.floor((room.bounds_from[f] + room.bounds_to[f]) / 2),
+    span_from: ast.span_from ?? room.bounds_from[u] + 1,
+    span_to: ast.span_to ?? room.bounds_to[u] - 1,
+  };
+  const span = resolvePartitionSpan(room, resolved);
+  const doorAt = ast.doorway_at ?? Math.floor((resolved.span_from + resolved.span_to) / 2);
+  // The minimum authored opening is two cells, but clipping may leave just one.
+  const authoredWidth = ast.doorway_width === 0 ? 0 : Math.max(2, ast.doorway_width ?? 2);
+  const start = Math.max(span?.[0] ?? resolved.span_from, doorAt);
+  const width = span ? Math.max(0, Math.min(span[1] + 1, doorAt + authoredWidth) - start) : 0;
+  return {
+    ...resolved,
+    doorway_at: width > 0 ? start : resolved.span_from,
+    doorway_width: width,
+  };
+};
 
 /** Resolves clamped mezzanine deck vertical offset in blocks above the interior floor. */
 export const resolveMezzanineYOffset = (
