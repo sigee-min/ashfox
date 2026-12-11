@@ -3,7 +3,7 @@ import {
   makeWorldSnapshot,
   MULTI_CHUNK_WORLD,
 } from '../../../../apps/cli/tests/integration/support/worldparallel';
-import { checkTerrainGapBaselineFixtures } from '../support/terrainGapFixtures';
+import { checkTerrainGapBaselineFixtures } from '../support/terraingap';
 import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';

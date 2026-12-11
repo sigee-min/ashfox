@@ -5,7 +5,7 @@ import {
   terrainBaselineKey,
   type TerrainGapBaseline,
 } from '../../src/audit/world/chunkPerf';
-import { checkTerrainGapBaselineFixtures } from '../support/terrainGapFixtures';
+import { checkTerrainGapBaselineFixtures } from '../support/terraingap';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { TERRAIN_GAP_BASELINE } from '../../src/audit/world/terrainGapBaseline';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';

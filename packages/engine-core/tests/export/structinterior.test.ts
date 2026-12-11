@@ -15,7 +15,7 @@ import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldA
 import { getLayerLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
-import { makeTestChunkVolume } from '../support/chunkVolume';
+import { makeTestChunkVolume } from '../support/chunkvolume';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { VILLAGE_TREE_IMPORTS, testWorldTrees } from '../support/world';
 import { compileWithStdLook } from '../support/look';

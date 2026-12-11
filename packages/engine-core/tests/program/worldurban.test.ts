@@ -21,7 +21,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
-import { makeTestChunkVolume } from '../support/chunkVolume';
+import { makeTestChunkVolume } from '../support/chunkvolume';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
   TERRAIN_SURFACE_STRATA,
