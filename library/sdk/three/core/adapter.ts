@@ -5,6 +5,7 @@ import type { AmbientTuningSpec } from '../../spec/ambient';
 import type { AtmoTuningSpec } from '../../spec/atmo';
 import type { ThreeVersionAdapter } from '../../spec/runtime';
 import type { WaterTuningSpec } from '../../spec/water';
+import type { WorldLightBakeSpec } from '../../spec/worldManifest';
 
 /** Cascaded shadow map controller of the bound revision. */
 export type ThreeCsm = CSM;
@@ -85,6 +86,15 @@ export interface ThreeFloraChunks {
   readonly foliageSssFragBody: string;
 }
 
+/** CSM PCSS filter and baked `_LIGHT_BAKE` irradiance/block-light chunks. */
+export interface ThreeShadowBakeChunks {
+  readonly pcssPars: string;
+  readonly bakeVertPars: string;
+  readonly bakeVertBody: string;
+  readonly bakeFragPars: string;
+  readonly bakeFragBody: string;
+}
+
 /** GLSL program sources, parsed chunks and tuning headers in the revision's shader dialect. */
 export interface ThreeShaderBridge {
   readonly crowdSkin: string;
@@ -98,10 +108,12 @@ export interface ThreeShaderBridge {
   readonly worldParticlesFrag: string;
   readonly aerial: ThreeAerialChunks;
   readonly flora: ThreeFloraChunks;
+  readonly shadowBake: ThreeShadowBakeChunks;
   skyHeader(atmo: AtmoTuningSpec): string;
   waterHeader(water: WaterTuningSpec, atmo: AtmoTuningSpec): string;
   gradeHeader(water: WaterTuningSpec): string;
   particlesHeader(ambient: AmbientTuningSpec): string;
+  lightBakeHeader(bake?: WorldLightBakeSpec): string;
   patchTerrainArray(
     vertexShader: string,
     fragmentShader: string,

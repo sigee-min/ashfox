@@ -52,12 +52,7 @@ const gltfValidator = createRequire(__filename)('gltf-validator') as {
   validateBytes(
     data: Uint8Array,
     options: { externalResourceFunction: (uri: string) => Promise<Uint8Array> },
-  ): Promise<{
-    readonly issues: {
-      readonly numErrors: number;
-      readonly numWarnings: number;
-    };
-  }>;
+  ): Promise<{ readonly issues: { readonly numErrors: number; readonly numWarnings: number } }>;
 };
 
 const world = compileTestWorld(
@@ -237,7 +232,7 @@ const testCanopyShadesTheBounce = (): void => {
   assert.ok(luma(canopy) < luma(sun), 'the canopy floor gets less bounce than the open floor');
 };
 
-/** The bake writes the exact sample of each emitted corner, without refining merged quads. */
+/** The bake writes exact corner samples and splits greedy quads along exact-affine boundaries. */
 const testEmittedCornerSamples = (): void => {
   const lamped: Stamp = (x, ly, z) => {
     const room = roomStamp(LAMP)(x, ly, z);
@@ -250,9 +245,8 @@ const testEmittedCornerSamples = (): void => {
   const disabled = createTerrainMeshBuffers();
   buf.lightSampler = (corners, normal, out) => sampleQuadLightBake(field, corners, normal, out);
   emitBitboardGreedyMesh(vol, world, disabled, 8, true, exposure);
-  emitBitboardGreedyMesh(vol, world, buf, 8, true, exposure);
-  assert.deepEqual(buf.indices, disabled.indices);
-  assert.deepEqual(buf.positions, disabled.positions);
+  emitBitboardGreedyMesh(vol, world, buf, 8, true, exposure, field);
+  assert.ok(buf.positions.length > disabled.positions.length, 'exact-affine key splits quads');
   assert.equal(buf.lightBake!.length, (buf.positions.length / 3) * 4);
   let [merged, lit, red] = [0, 0, 0];
   for (let q = 0; q < buf.positions.length / 12; q += 1) {
@@ -262,19 +256,42 @@ const testEmittedCornerSamples = (): void => {
     sampleQuadLightBake(field, corners, normal, own);
     const bytes = buf.lightBake!.slice(q * 16, q * 16 + 16);
     assert.deepEqual(bytes, own, `quad ${q}`);
-    if (corners.slice(0, 3).some((v, i) => Math.abs(corners[i + 3]! - v) > 1)) merged += 1;
+    if (corners.slice(0, 3).some((v, i) => Math.abs(corners[i + 3]! - v) > 1)) {
+      merged += 1;
+      for (let ch = 0; ch < 4; ch += 1) {
+        assert.equal(bytes[ch]! + bytes[8 + ch]!, bytes[4 + ch]! + bytes[12 + ch]!, `quad ${q}`);
+      }
+    }
     if (bytes.some((b, i) => i % 4 === 3 && b > 0)) lit += 1;
     if (bytes[0]! > NEUTRAL) red += 1;
   }
   assert.ok(merged > 0 && lit > 0 && red > 0, 'merged, lamp-lit and red-bounce quads exist');
 };
 
+const compareAccessor = (
+  a: ReturnType<typeof parseGlb>,
+  b: ReturnType<typeof parseGlb>,
+  first: number,
+  second: number,
+  label: string,
+): void => {
+  const [x, y] = [a.doc.accessors[first]!, b.doc.accessors[second]!];
+  assert.deepEqual(
+    [x.type, x.componentType, x.normalized, x.count],
+    [y.type, y.componentType, y.normalized, y.count],
+  );
+  const [ba, bb] = [
+    readAccessorBytes(a.doc, a.bin, first),
+    readAccessorBytes(b.doc, b.bin, second),
+  ];
+  assert.equal(Buffer.compare(ba, bb), 0, label);
+};
+
 const compareChunkStreams = (disabled: Uint8Array, enabled: Uint8Array): void => {
-  const a = parseGlb(disabled);
-  const b = parseGlb(enabled);
+  const [a, b] = [parseGlb(disabled), parseGlb(enabled)];
   assert.deepEqual(a.doc.nodes, b.doc.nodes);
   assert.equal(a.doc.meshes.length, b.doc.meshes.length);
-  let baked = 0;
+  let [baked, baseTris, splitTris] = [0, 0, 0];
   a.doc.meshes.forEach((mesh, m) => {
     const other = b.doc.meshes[m]!;
     assert.equal(mesh.primitives.length, other.primitives.length);
@@ -283,42 +300,26 @@ const compareChunkStreams = (disabled: Uint8Array, enabled: Uint8Array): void =>
       assert.equal(p.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE], undefined);
       const { [WORLD_LIGHT_BAKE_ATTRIBUTE]: light, ...attrs } = q.attributes;
       assert.deepEqual(Object.keys(attrs).sort(), Object.keys(p.attributes).sort());
-      assert.equal(
-        light !== undefined,
-        mesh.extras?.ashfoxRole === 'terrain' || mesh.extras?.ashfoxRole === 'leaf_shell',
-      );
+      const isTerrain = mesh.extras?.ashfoxRole === 'terrain';
+      assert.equal(light !== undefined, isTerrain || mesh.extras?.ashfoxRole === 'leaf_shell');
       if (light !== undefined) {
         baked += 1;
-        assert.equal(b.doc.accessors[light]!.count, b.doc.accessors[q.attributes.POSITION!]!.count);
-        assert.deepEqual(
-          [
-            b.doc.accessors[light]!.type,
-            b.doc.accessors[light]!.componentType,
-            b.doc.accessors[light]!.normalized,
-          ],
-          ['VEC4', 5121, true],
-        );
+        const acc = b.doc.accessors[light]!;
+        assert.equal(acc.count, b.doc.accessors[q.attributes.POSITION!]!.count);
+        assert.deepEqual([acc.type, acc.componentType, acc.normalized], ['VEC4', 5121, true]);
       }
-      const compare = (first: number, second: number, name: string): void => {
-        const [x, y] = [a.doc.accessors[first]!, b.doc.accessors[second]!];
-        assert.deepEqual(
-          [x.type, x.componentType, x.normalized, x.count],
-          [y.type, y.componentType, y.normalized, y.count],
-        );
-        assert.equal(
-          Buffer.compare(
-            readAccessorBytes(a.doc, a.bin, first),
-            readAccessorBytes(b.doc, b.bin, second),
-          ),
-          0,
-          `mesh ${m}/${i} ${name}`,
-        );
-      };
-      compare(p.indices!, q.indices!, 'indices');
-      for (const [name, idx] of Object.entries(p.attributes)) compare(idx, attrs[name]!, name);
+      if (isTerrain) {
+        baseTris += a.doc.accessors[p.indices!]!.count / 3;
+        splitTris += b.doc.accessors[q.indices!]!.count / 3;
+        return;
+      }
+      compareAccessor(a, b, p.indices!, q.indices!, `mesh ${m}/${i} indices`);
+      for (const [k, idx] of Object.entries(p.attributes))
+        compareAccessor(a, b, idx, attrs[k]!, `mesh ${m}/${i} ${k}`);
     });
   });
-  assert.ok(baked >= 3, 'all three terrain LODs have bake bytes');
+  assert.ok(baked >= 3 && splitTris >= baseTris);
+  assert.ok((splitTris - baseTris) / Math.max(1, baseTris) <= 0.12, 'quad growth <= 12%');
 };
 
 /** Real camera-containing showcase chunks exercise welding and the final meshopt streams. */

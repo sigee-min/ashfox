@@ -116,7 +116,11 @@ function createWorldHandle(
     canopy.name = 'world_canopy';
     root.add(canopy);
   }
-  const lighting = createWorldLighting(root, manifest.worldState, worldOpts?.lighting);
+  const lightingOpts =
+    worldOpts?.quality || worldOpts?.lighting
+      ? { ...(worldOpts?.quality ? { quality: worldOpts.quality } : {}), ...worldOpts?.lighting }
+      : undefined;
+  const lighting = createWorldLighting(root, manifest.worldState, lightingOpts);
   rollback.push(() => lighting.dispose());
 
   const waterMeshes = new Set<THREE.Mesh>();

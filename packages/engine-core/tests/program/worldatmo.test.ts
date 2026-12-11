@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
-import { WORLD_ATMO_TUNING } from '../../src/settings';
+import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
@@ -221,9 +221,9 @@ assert.equal(shadowExclude.test('scatter_oak_tree world_leaf_block'), true);
 assert.equal(shadowExclude.test('scatter_oak_tree world_scatter'), false);
 assert.equal(shadowExclude.test('c_0_0_LOD0_flora world_flora_mask'), true);
 
-// Balanced real-time CSM defaults
-assert.equal(WORLD_ATMO_TUNING.csmCascades, 2);
-assert.equal(WORLD_ATMO_TUNING.csmMaxFar, 145);
-assert.equal(WORLD_ATMO_TUNING.csmShadowMapSize, 1024);
+// Balanced real-time CSM defaults (owned by LOOK_QUALITY_TIERS)
+assert.equal(LOOK_QUALITY_TIERS.balanced.csmCascades, 2);
+assert.equal(LOOK_QUALITY_TIERS.balanced.csmMaxFar, 145);
+assert.equal(LOOK_QUALITY_TIERS.balanced.csmMapSize, 1024);
 
 console.log('world atmosphere authority tests ok');

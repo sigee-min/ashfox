@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../spec/atmo';
+import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { WorldFrameClock } from './worldFrame';
 import type {
@@ -471,6 +472,28 @@ function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | u
   };
 }
 
+function resolveLightPoolBudget(
+  state?: AshfoxWorldStateMeta,
+  options?: AshfoxWorldLoadOptions['lighting'],
+): { readonly count: number; readonly shadows: number } {
+  const tier: LookQualityTier = options?.quality ?? 'balanced';
+  const spec = LOOK_QUALITY_TIERS[tier];
+  const tierMax =
+    options?.quality !== undefined
+      ? spec.maxPointLights
+      : (state?.maxPointLights ??
+        (state?.atmosphereProfile === 'modern_urban'
+          ? LOOK_QUALITY_TIERS.high.maxPointLights
+          : spec.maxPointLights));
+  const requested = options?.maxLights ?? tierMax;
+  const count = Number.isFinite(requested)
+    ? Math.max(0, Math.min(32, Math.floor(requested)))
+    : spec.maxPointLights;
+  const requestedShadows = options?.shadowLights ?? spec.shadowedPointLights;
+  const shadows = Math.min(count, Math.max(0, Math.min(2, requestedShadows)));
+  return { count, shadows };
+}
+
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
@@ -479,14 +502,7 @@ export function createWorldLighting(
   const group = new THREE.Group();
   group.name = 'ashfoxWorldLights';
   root.add(group);
-  const defaultMax =
-    state?.maxPointLights ?? (state?.atmosphereProfile === 'modern_urban' ? 24 : 16);
-  const requested = options?.maxLights ?? defaultMax;
-  const count = Number.isFinite(requested) ? Math.max(0, Math.min(32, Math.floor(requested))) : 16;
-  const shadows = Math.min(
-    count,
-    options?.shadowLights === 0 ? 0 : options?.shadowLights === 1 ? 1 : 2,
-  );
+  const { count, shadows } = resolveLightPoolBudget(state, options);
   const slots = Array.from({ length: count }, () => createPointSlot(group));
   const index = binWorldLights(state);
   const selection = createLightSelectionScratch(count);

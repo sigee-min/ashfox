@@ -40,6 +40,7 @@ export interface AshfoxAerialMaterialState {
   __ashfoxBaseCompile?: THREE.Material['onBeforeCompile'];
   __ashfoxBaseKey?: THREE.Material['customProgramCacheKey'];
   __ashfoxAerialBound?: boolean;
+  __ashfoxAerialSig?: string;
   __ashfoxCsm?: unknown;
 }
 
@@ -48,10 +49,22 @@ export function splitAerialMaterialState(userData: Record<string, unknown>): {
   readonly state: AshfoxAerialMaterialState;
   readonly baseData: Record<string, unknown>;
 } {
-  const { __ashfoxBaseCompile, __ashfoxBaseKey, __ashfoxAerialBound, __ashfoxCsm, ...baseData } =
-    userData as AshfoxAerialMaterialState & Record<string, unknown>;
+  const {
+    __ashfoxBaseCompile,
+    __ashfoxBaseKey,
+    __ashfoxAerialBound,
+    __ashfoxAerialSig,
+    __ashfoxCsm,
+    ...baseData
+  } = userData as AshfoxAerialMaterialState & Record<string, unknown>;
   return {
-    state: { __ashfoxBaseCompile, __ashfoxBaseKey, __ashfoxAerialBound, __ashfoxCsm },
+    state: {
+      __ashfoxBaseCompile,
+      __ashfoxBaseKey,
+      __ashfoxAerialBound,
+      __ashfoxAerialSig,
+      __ashfoxCsm,
+    },
     baseData,
   };
 }

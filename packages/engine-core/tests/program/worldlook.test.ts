@@ -123,13 +123,18 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
   };
   const reject = (atmosphere: unknown, pattern: RegExp) =>
     assert.throws(() => readWorldManifest({ ...doc, atmosphere }), pattern);
-  reject({ ...doc.atmosphere, exposureEv: 0 }, /atmosphere/);
+  reject({ ...doc.atmosphere, unknownField: 0 }, /atmosphere/);
   reject({ ...doc.atmosphere, clouds: { ...doc.atmosphere.clouds, layers: 2 } }, /clouds/);
   const { alpenglow: _drop, ...withoutAlpenglow } = doc.atmosphere;
   reject(withoutAlpenglow, /alpenglow/);
   const { fogHeightFalloff: _falloff, ...withoutFalloff } = doc.atmosphere;
   reject(withoutFalloff, /fogHeightFalloff/);
   reject({ ...doc.atmosphere, fogHeightFalloff: -1 }, /fogHeightFalloff/);
+  const { sunKeyRgb: _sun, ...withoutSun } = doc.atmosphere;
+  reject(withoutSun, /sunKeyRgb/);
+  const { exposureEv: _ev, ...withoutEv } = doc.atmosphere;
+  reject(withoutEv, /exposureEv/);
+  reject({ ...doc.atmosphere, nightEmissiveGain: -0.5 }, /nightEmissiveGain/);
 }
 
 // golden_hour carries the retired golden-hour light table exactly (byte-identical outputs).
@@ -412,10 +417,10 @@ expectWorldError(
   assert.equal(extractSourceImports(STD_LOOK_SOURCE).length, 0);
 }
 
-// AC 5: the balanced tier matches today's single-tier CSM budget, so binding it is no regression.
-assert.equal(LOOK_QUALITY_TIERS.balanced.csmCascades, WORLD_ATMO_TUNING.csmCascades);
-assert.equal(LOOK_QUALITY_TIERS.balanced.csmMapSize, WORLD_ATMO_TUNING.csmShadowMapSize);
-assert.equal(LOOK_QUALITY_TIERS.balanced.csmMaxFar, WORLD_ATMO_TUNING.csmMaxFar);
+// AC 5: LOOK_QUALITY_TIERS owns CSM tier budgets; WORLD_ATMO_TUNING purged legacy csm*/sun/hemi/env keys.
+assert.equal(LOOK_QUALITY_TIERS.balanced.csmCascades, 2);
+assert.equal(LOOK_QUALITY_TIERS.balanced.csmMapSize, 1024);
+assert.equal(LOOK_QUALITY_TIERS.balanced.csmMaxFar, 145);
 assert.equal(LOOK_QUALITY_TIERS.balanced.shadowFilter, 'pcf');
 assert.equal(LOOK_QUALITY_TIERS.ultra.ambientParticlesMax, 65536);
 assert.equal(LOOK_QUALITY_TIERS.high.ambientParticlesMax, 32768);
@@ -430,6 +435,10 @@ assert.ok(
     LOOK_QUALITY_TIERS.balanced.ambientDistanceM > LOOK_QUALITY_TIERS.mobile.ambientDistanceM &&
     LOOK_QUALITY_TIERS.mobile.ambientDistanceM > 0,
 );
+assert.equal('csmCascades' in WORLD_ATMO_TUNING, false);
+assert.equal('sunDayIntensity' in WORLD_ATMO_TUNING, false);
+assert.equal('hemiDayIntensity' in WORLD_ATMO_TUNING, false);
+assert.equal('sceneEnvIntensity' in WORLD_ATMO_TUNING, false);
 assert.ok(Object.isFrozen(LOOK_QUALITY_TIERS) && Object.isFrozen(LOOK_QUALITY_TIERS.mobile));
 
 console.log('world look authority tests ok');

@@ -191,6 +191,9 @@ const WORLD_ATMOSPHERE_WIRE = {
   preset: wireRequired('text'),
   sunElevationDeg: wireRequired('finite'),
   sunAzimuthDeg: wireRequired('finite'),
+  sunKeyRgb: wireRequired('vec3'),
+  skyBounceRgb: wireRequired('vec3'),
+  groundBounceRgb: wireRequired('vec3'),
   fogColor: wireRequired('text'),
   fogDensity: wireRequired('finite'),
   fogHeightFalloff: wireRequired('nonneg'),
@@ -198,6 +201,9 @@ const WORLD_ATMOSPHERE_WIRE = {
   valleyMist: wireOptional('record'),
   alpenglow: wireRequired('finite'),
   mieHalo: wireRequired('finite'),
+  exposureEv: wireRequired('finite'),
+  blockLightRgb: wireRequired('vec3'),
+  nightEmissiveGain: wireRequired('nonneg'),
 } as const satisfies WireTable;
 
 const WORLD_ATMOSPHERE_CLOUDS_WIRE = {
@@ -288,6 +294,12 @@ export interface WorldAtmosphereWire {
   readonly preset: string;
   readonly sunElevationDeg: number;
   readonly sunAzimuthDeg: number;
+  /** Linear sun key light colour times intensity (`ResolvedLook.sun.keyRgb`). */
+  readonly sunKeyRgb: readonly [number, number, number];
+  /** Linear cool sky bounce fill (`ResolvedLook.bounce.skyRgb`). */
+  readonly skyBounceRgb: readonly [number, number, number];
+  /** sRGB byte triple (0..255) for warm ground bounce (`ResolvedLook.bounce.groundRgb`). */
+  readonly groundBounceRgb: readonly [number, number, number];
   readonly fogColor: string;
   readonly fogDensity: number;
   readonly fogHeightFalloff: number;
@@ -297,6 +309,12 @@ export interface WorldAtmosphereWire {
   readonly alpenglow: number;
   /** Sky-dome Mie sun-halo strength. */
   readonly mieHalo: number;
+  /** Exposure compensation in stops (EV) from the resolved look. */
+  readonly exposureEv: number;
+  /** sRGB byte triple (0..255) for emissive block light (`ResolvedLook.blockLightRgb`). */
+  readonly blockLightRgb: readonly [number, number, number];
+  /** Night emissive multiplier for `_LIGHT_BAKE.a` (`ResolvedLook.nightEmissiveGain`). */
+  readonly nightEmissiveGain: number;
 }
 
 /**

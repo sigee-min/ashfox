@@ -418,6 +418,7 @@
       "packages/engine-core/tests/project/blockstate.test.ts": 15,
       "packages/engine-core/tests/project/buildpreview.test.ts": 10,
       "packages/engine-core/tests/project/context.test.ts": 6,
+      "packages/engine-core/tests/project/csmphase6.test.ts": 142,
       "packages/engine-core/tests/project/cuelinker.test.ts": 768,
       "packages/engine-core/tests/project/digest.test.ts": 175,
       "packages/engine-core/tests/project/directory.test.ts": 23229,

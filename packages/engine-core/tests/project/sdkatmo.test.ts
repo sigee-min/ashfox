@@ -5,6 +5,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateAllRuntimeSdks } from '../../src';
+import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import {
   WORLD_ATMO_TUNING,
   WORLD_GRADE_FRAGMENT_GLSL,
@@ -78,9 +79,9 @@ const run = async (): Promise<void> => {
     'three SDK inlines the spec water tuning',
   );
   const gdAtmo = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
-  assert.ok(gdAtmo.includes(String(WORLD_ATMO_TUNING.csmMaxFar)));
+  assert.ok(gdAtmo.includes(String(LOOK_QUALITY_TIERS.balanced.csmMaxFar)));
   assert.ok(gdAtmo.includes(String(WORLD_WATER_TUNING.reflMaxResolutionPx)));
-  assert.ok(csRuntime.includes(`${WORLD_ATMO_TUNING.csmMaxFar}f`));
+  assert.ok(csRuntime.includes(`${LOOK_QUALITY_TIERS.balanced.csmMaxFar}f`));
   assert.ok(csRuntime.includes(String(WORLD_WATER_TUNING.pomMidTierMaxM)));
 
   // 2. Zero viewer privilege & thin SDK imports in render-core
@@ -277,7 +278,7 @@ const verifyNightFill = (createAtmo: CreateAtmo): void => {
       try {
         atmo.attach(root, new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000));
         assert.equal(atmo.setEnabled(true), true);
-        const count = shadowed ? WORLD_ATMO_TUNING.csmCascades : 1;
+        const count = shadowed ? LOOK_QUALITY_TIERS.balanced.csmCascades : 1;
         const day = readStageFill(scene, count);
         assert.ok(day.hemi > 0 && day.keys.every((key) => key > 0));
         atmo.setStage(NIGHT);
@@ -343,11 +344,17 @@ const verifyPhase5QualityAndAtmo = (exportsObj: Record<string, unknown>): void =
         preset: 'sunlit_voxel',
         sunElevationDeg: 52,
         sunAzimuthDeg: 210,
+        sunKeyRgb: [1.12, 1.02, 0.86],
+        skyBounceRgb: [0.28, 0.4, 0.64],
+        groundBounceRgb: [122, 138, 82],
         fogColor: '#cfe4f7',
         fogDensity: 0.0018,
         fogHeightFalloff: 0.012,
         alpenglow: 0.75,
         mieHalo: 0.42,
+        exposureEv: 0,
+        blockLightRgb: [255, 194, 122],
+        nightEmissiveGain: 1,
         clouds: { coverage: 0.58, altitude: 340 },
         valleyMist: { altitude: 18, density: 0.28 },
       },

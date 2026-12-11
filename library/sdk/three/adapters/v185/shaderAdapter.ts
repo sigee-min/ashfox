@@ -2,6 +2,7 @@ import type { AmbientTuningSpec } from '../../../spec/ambient';
 import type { AtmoTuningSpec } from '../../../spec/atmo';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../../spec/water';
 import { WETNESS_TUNING } from '../../../spec/wetness';
+import { WORLD_LIGHT_BAKE, type WorldLightBakeSpec } from '../../../spec/worldManifest';
 import type { ThreeShaderBridge, ThreeShaderSources } from '../../core/adapter';
 import { parseGlslSections } from '../../core/glslSections';
 import crowdSkinGlsl from './shaders/crowdSkin.glsl';
@@ -12,6 +13,7 @@ import worldGradeVertGlsl from './shaders/worldGrade.vert.glsl';
 import worldParticlesFragGlsl from './shaders/worldParticles.frag.glsl';
 import worldParticlesVertGlsl from './shaders/worldParticles.vert.glsl';
 import worldPomGlsl from './shaders/worldPom.glsl';
+import worldShadowBakeGlsl from './shaders/worldShadowBake.glsl';
 import worldSkyFragGlsl from './shaders/worldSky.frag.glsl';
 import worldSkyVertGlsl from './shaders/worldSky.vert.glsl';
 import worldWaterFragGlsl from './shaders/worldWater.frag.glsl';
@@ -98,9 +100,20 @@ function buildParticlesTuningHeader(ambient: AmbientTuningSpec): string {
   ]);
 }
 
+function buildLightBakeHeader(bake: WorldLightBakeSpec = WORLD_LIGHT_BAKE): string {
+  const maxTint = 1 + Math.max(0, bake.tintLevels - 1) * bake.tintStep;
+  const blockScale = 255 / Math.max(1, bake.blockLightLevels * bake.blockLightSubdivisions);
+  return defineBlock([
+    ['ASHFOX_LIGHT_BAKE_TINT_SCALE', fmtFloat(255 * bake.tintStep)],
+    ['ASHFOX_LIGHT_BAKE_TINT_MAX', fmtFloat(maxTint)],
+    ['ASHFOX_LIGHT_BAKE_BLOCK_SCALE', fmtFloat(blockScale)],
+  ]);
+}
+
 const AERIAL_SECTIONS = parseGlslSections(worldAerialGlsl);
 const FLORA_SECTIONS = parseGlslSections(worldFloraGlsl);
 const POM_SECTIONS = parseGlslSections(worldPomGlsl);
+const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 
 const SHARED_NOISE = AERIAL_SECTIONS.noise!;
 export const WORLD_AERIAL_VERT_PARS = `${SHARED_NOISE}\n${AERIAL_SECTIONS.vert_pars!}`;
@@ -175,9 +188,17 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
     foliageSssFragPars: WORLD_FOLIAGE_SSS_FRAG_PARS,
     foliageSssFragBody: WORLD_FOLIAGE_SSS_FRAG_BODY,
   }),
+  shadowBake: Object.freeze({
+    pcssPars: SHADOW_BAKE_SECTIONS.pcss_pars!,
+    bakeVertPars: SHADOW_BAKE_SECTIONS.bake_vert_pars!,
+    bakeVertBody: SHADOW_BAKE_SECTIONS.bake_vert_body!,
+    bakeFragPars: SHADOW_BAKE_SECTIONS.bake_frag_pars!,
+    bakeFragBody: SHADOW_BAKE_SECTIONS.bake_frag_body!,
+  }),
   skyHeader: buildSkyTuningHeader,
   waterHeader: buildWaterTuningHeader,
   gradeHeader: buildGradeTuningHeader,
   particlesHeader: buildParticlesTuningHeader,
+  lightBakeHeader: buildLightBakeHeader,
   patchTerrainArray: patchThreeTerrainArrayShaderSource,
 });

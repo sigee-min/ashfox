@@ -189,7 +189,7 @@ const emitLodVolumeMesh = (
     return { scratch, leaves: null };
   }
   const light = lightBake ? attachLightBake(product, pipeline, region, terrain) : undefined;
-  emitBitboardGreedyMesh(vol, product, terrain, 8, false, field);
+  emitBitboardGreedyMesh(vol, product, terrain, 8, false, field, light);
   emitDistantWindows(product, vol, windows, windowTones);
   return {
     scratch,
@@ -291,7 +291,7 @@ const emitFineVolumeMesh = (
   const skyExposure = bakeSkyExposureField(vol, product, ring);
   const exposure = faceSkyExposureSampler(vol, skyExposure);
   const light = lightBake ? attachLightBake(product, pipeline, region, terrain) : undefined;
-  emitBitboardGreedyMesh(vol, product, terrain, 8, true, skyExposure);
+  emitBitboardGreedyMesh(vol, product, terrain, 8, true, skyExposure, light);
   emitChunkSubVoxels(
     emitWorldGlass(vol, terrain, windows, windowTones, exposure),
     product,
