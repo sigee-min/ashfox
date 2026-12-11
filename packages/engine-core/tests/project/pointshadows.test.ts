@@ -11,6 +11,7 @@ import {
 } from '../../../../library/sdk/spec/pointShadows';
 import '../../../../library/sdk/three/adapters/v185';
 import { createWorldPointShadows } from '../../../../library/sdk/three/core/worldPointShadows';
+import { createPointShadowRenderer } from '../../../../library/sdk/three/adapters/v185/pointShadowFace';
 import { mockRenderer, renderShadowDraws } from '../support/csmrenderer';
 
 const light = { position: [0, 0, 0] as const, radius: 10 };
@@ -178,3 +179,110 @@ function assertAdapterInvalidation(): void {
   }
 }
 assertAdapterInvalidation();
+
+function assertIsolatedCascadeSubmissions(): void {
+  for (const spec of Object.values(LOOK_QUALITY_TIERS)) {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const { renderer, pointDraws } = mockRenderer(scene);
+    const controller = createWorldPointShadows(spec.pointShadowFacesPerFrame);
+    const caster = new THREE.Mesh(
+      new THREE.BoxGeometry(12, 12, 12),
+      new THREE.MeshStandardMaterial(),
+    );
+    caster.castShadow = true;
+    scene.add(caster);
+    const counts = Array<number>(spec.csmCascades).fill(0);
+    const cascades = counts.map((_, i) => {
+      const sun = new THREE.DirectionalLight();
+      sun.castShadow = true;
+      const update = sun.shadow.updateMatrices.bind(sun.shadow);
+      sun.shadow.updateMatrices = (light) => {
+        counts[i]!++;
+        update(light);
+      };
+      scene.add(sun);
+      return sun;
+    });
+    const lamps = Array.from({ length: spec.shadowedPointLights }, () => {
+      const lamp = new THREE.PointLight(0xffffff, 10, 10);
+      scene.add(lamp);
+      controller.select(lamp, true);
+      return lamp;
+    });
+    // Model r185's nested renderer.render -> WebGLShadowMap.render, not just its
+    // final caster draws: the face call must enter with native updates suppressed.
+    const render = renderer.render.bind(renderer);
+    renderer.render = (pass, view) => {
+      assert.equal(renderer.shadowMap.autoUpdate, false);
+      assert.equal(renderer.shadowMap.needsUpdate, false);
+      renderShadowDraws(renderer, pass as THREE.Scene, view);
+      render(pass, view);
+    };
+    controller.attach(scene);
+    try {
+      for (const autoUpdate of [true, false]) {
+        controller.advance();
+        caster.position.x += 0.25; // All faces remain dirty in both frames.
+        renderer.shadowMap.autoUpdate = autoUpdate;
+        renderer.shadowMap.needsUpdate = !autoUpdate;
+        counts.fill(0);
+        const before = pointDraws();
+        renderShadowDraws(renderer, scene, camera);
+        assert.equal(pointDraws() - before, spec.pointShadowFacesPerFrame);
+        assert.deepEqual(
+          counts,
+          counts.map(() => 1),
+          'one render per scheduled CSM cascade',
+        );
+        assert.equal(renderer.shadowMap.autoUpdate, autoUpdate);
+        assert.equal(renderer.shadowMap.needsUpdate, false, 'main pass consumes requested update');
+      }
+    } finally {
+      controller.dispose();
+      for (const light of [...cascades, ...lamps]) light.dispose();
+      caster.geometry.dispose();
+      caster.material.dispose();
+    }
+  }
+}
+assertIsolatedCascadeSubmissions();
+
+function assertFaceStateRestoredOnError(): void {
+  const scene = new THREE.Scene();
+  const { renderer } = mockRenderer(scene);
+  const faces = createPointShadowRenderer();
+  const lamp = new THREE.PointLight(0xffffff, 10, 10);
+  const camera = new THREE.PerspectiveCamera();
+  const target = new THREE.WebGLCubeRenderTarget(64);
+  const material = new THREE.MeshStandardMaterial();
+  const caster = new THREE.Mesh(new THREE.BoxGeometry(), material);
+  scene.add(caster);
+  renderer.setRenderTarget(target, 4, 1);
+  renderer.shadowMap.autoUpdate = true;
+  renderer.shadowMap.needsUpdate = true;
+  renderer.render = () => {
+    assert.equal(renderer.shadowMap.autoUpdate, false);
+    assert.equal(renderer.shadowMap.needsUpdate, false);
+    throw new Error('face draw failed');
+  };
+  try {
+    faces.prepareCube(renderer, lamp);
+    assert.throws(() => faces.renderFace(renderer, lamp, 2, [caster], camera), /face draw failed/);
+    assert.equal(renderer.getRenderTarget(), target);
+    assert.equal(renderer.getActiveCubeFace(), 4);
+    assert.equal(renderer.getActiveMipmapLevel(), 1);
+    assert.equal(renderer.autoClear, true);
+    assert.equal(renderer.shadowMap.autoUpdate, true);
+    assert.equal(renderer.shadowMap.needsUpdate, true);
+    assert.equal(caster.material, material);
+    assert.equal(caster.parent, scene);
+  } finally {
+    faces.dispose();
+    lamp.dispose();
+    target.dispose();
+    caster.geometry.dispose();
+    material.dispose();
+  }
+}
+assertFaceStateRestoredOnError();

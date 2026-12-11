@@ -5,6 +5,7 @@ import { WebGLShadowMap } from 'three/src/renderers/webgl/WebGLShadowMap.js';
 export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
   let target: THREE.WebGLRenderTarget | null = null;
   let cubeFace = 0;
+  let mipLevel = 0;
   const cubeClears: { target: THREE.WebGLCubeRenderTarget; face: number }[] = [];
   let pointDraws = 0;
   const targets = new Set<THREE.WebGLRenderTarget>();
@@ -16,7 +17,12 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
     coordinateSystem: THREE.WebGLCoordinateSystem,
     toneMapping: THREE.NoToneMapping,
     toneMappingExposure: 1,
-    shadowMap: { enabled: true, autoUpdate: true, type: THREE.PCFShadowMap },
+    shadowMap: {
+      enabled: true,
+      autoUpdate: true,
+      needsUpdate: false,
+      type: THREE.PCFShadowMap,
+    },
     xr: { enabled: false },
     autoClear: true,
     localClippingEnabled: false,
@@ -46,10 +52,11 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
     }),
     getRenderTarget: () => target,
     getActiveCubeFace: () => cubeFace,
-    getActiveMipmapLevel: () => 0,
-    setRenderTarget: (rt: THREE.WebGLRenderTarget | null, face = 0) => {
+    getActiveMipmapLevel: () => mipLevel,
+    setRenderTarget: (rt: THREE.WebGLRenderTarget | null, face = 0, mip = 0) => {
       target = rt;
       cubeFace = face;
+      mipLevel = mip;
       if (rt) {
         if (!targets.has(rt)) {
           targets.add(rt);
@@ -108,9 +115,11 @@ export function renderShadowDraws(
     >[1],
     { maxTextureSize: 8192 } as ConstructorParameters<typeof WebGLShadowMap>[2],
   );
-  shadows.enabled = true;
-  scene.updateMatrixWorld(true);
+  if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
   Reflect.apply(scene.onBeforeRender, scene, [renderer, scene, camera, null]);
+  shadows.enabled = renderer.shadowMap.enabled;
+  shadows.autoUpdate = renderer.shadowMap.autoUpdate;
+  shadows.needsUpdate = renderer.shadowMap.needsUpdate;
   const lights: (THREE.PointLight | THREE.DirectionalLight)[] = [];
   scene.traverseVisible((obj) => {
     if (
@@ -120,6 +129,7 @@ export function renderShadowDraws(
       lights.push(obj as THREE.PointLight | THREE.DirectionalLight);
   });
   shadows.render(lights, scene, camera);
+  renderer.shadowMap.needsUpdate = shadows.needsUpdate;
   return lights;
 }
 

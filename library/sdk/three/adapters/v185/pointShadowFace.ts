@@ -194,6 +194,8 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
       const previousFace = renderer.getActiveCubeFace();
       const mip = renderer.getActiveMipmapLevel();
       const auto = renderer.autoClear;
+      const shadowAuto = renderer.shadowMap.autoUpdate;
+      const shadowDirty = renderer.shadowMap.needsUpdate;
       const restore: (() => void)[] = [];
       try {
         const map = light.shadow.map;
@@ -206,11 +208,17 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
         renderer.setRenderTarget(map, face);
         renderer.state.buffers.depth.setMask(true);
         renderer.clear(false, true, false);
+        // This is a depth-only submission, not another camera's shadow update.
+        // Suppress even an explicitly requested native update until the main pass.
+        renderer.shadowMap.autoUpdate = false;
+        renderer.shadowMap.needsUpdate = false;
         if (casters.length) renderer.render(pass, camera);
       } finally {
         pass.children = [];
         for (const undo of restore) undo();
         renderer.autoClear = auto;
+        renderer.shadowMap.autoUpdate = shadowAuto;
+        renderer.shadowMap.needsUpdate = shadowDirty;
         renderer.setRenderTarget(target, previousFace, mip);
       }
     },
