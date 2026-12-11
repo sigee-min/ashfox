@@ -37,7 +37,7 @@ module presets {
     bloom_threshold: ratio = 0.88;
     bloom_intensity: ratio = 0.25;
     block_light: color = #ffc27a;
-    night_emissive_gain: ratio = 1;
+    night_emissive_gain: ratio = 0.8;
     anchor_stage: string = "noon";
   }
 

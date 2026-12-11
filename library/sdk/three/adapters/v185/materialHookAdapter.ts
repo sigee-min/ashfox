@@ -50,8 +50,8 @@ const CSM_DIR_SHADOW_PCSS_CALL = [
  * - CSM owns the `lights_fragment_begin` ShaderChunk expansion itself.
  * - Baked `_LIGHT_BAKE` binds through this adapter's `install()` chain at one anchor directly
  *   before `#include <lights_fragment_begin>` (`worldAtmo.ts` + `shaders/worldShadowBake.glsl`),
- *   so diffuse bounce tint applies to all direct/indirect lights and block light adds to
- *   `totalEmissiveRadiance` without clobbering CSM or POM/flora anchors.
+ *   so bounce tint applies to direct and indirect lights, and baked block irradiance adds
+ *   albedo-weighted radiance to `reflectedLight.indirectDiffuse`.
  */
 function patchCsmLightsChunkForPcss(): void {
   const chunk = THREE.ShaderChunk.lights_fragment_begin;

@@ -101,7 +101,7 @@ export const WORLD_LIGHT_BAKE_ATTRIBUTE = '_LIGHT_BAKE';
  *
  * - `rgb`: linear 1-bounce sky/ground irradiance tint per channel, as a step index
  *   `0..tintLevels - 1`; the tint is `1 + index * tintStep` (index `0` is neutral).
- * - `a`: emissive block light in `1 / blockLightSubdivisions` level steps, byte
+ * - `a`: baked block irradiance in `1 / blockLightSubdivisions` level steps, byte
  *   `0..blockLightLevels * blockLightSubdivisions` (top byte = emitter, decay one level/block).
  *
  * Each emitted vertex carries the exact corner sample; greedy terrain merges exact-affine light fields.
@@ -112,7 +112,7 @@ export const WORLD_LIGHT_BAKE_ATTRIBUTE = '_LIGHT_BAKE';
  * vec3 tint = 1.0 + lb.rgb * 255.0 * tintStep;                              // 1.0 = neutral
  * float block = lb.a * 255.0 / (blockLightLevels * blockLightSubdivisions); // 0 unlit, 1 emitter
  * diffuse *= mix(vec3(1.0), tint, stageLightScale);
- * emissive += block * look.blockLightRgb * stageEmissiveGain;
+ * indirectDiffuse += diffuseColor.rgb * block * look.blockLightRgb * stageEmissiveGain;
  * ```
  */
 export interface WorldLightBakeSpec {

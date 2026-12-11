@@ -249,62 +249,57 @@ const assertLightBakeBindingAndCacheKey = (): void => {
       );
       assert.match(
         shader.fragmentShader,
-        /totalEmissiveRadiance \+= ashfoxBakeBlock \* uAshfoxBlockLightColor \* uAshfoxBlockLightGain;/,
+        /reflectedLight\.indirectDiffuse \+= diffuseColor\.rgb \* ashfoxBakeBlock \* uAshfoxBlockLightColor \* uAshfoxBlockLightGain;/,
       );
-      assert.equal(
-        shader.fragmentShader.includes('material.diffuseColor * ashfoxBakeBlock'),
-        false,
-        'block light emissive must not multiply by receiver albedo',
-      );
-      assert.equal(
-        shader.fragmentShader.includes('uAshfoxBlockLightGain * uAshfoxStageLightScale'),
-        false,
-        'block light emissive must not multiply by solar key scale',
-      );
+      assert.doesNotMatch(shader.fragmentShader, /totalEmissiveRadiance\s*\+=.*ashfoxBakeBlock/);
       const scale = Number(
         /#define ASHFOX_LIGHT_BAKE_BLOCK_SCALE ([\d.]+)/.exec(shader.fragmentShader)?.[1],
       );
       const fullByte = WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions;
       const lookColor = new THREE.Color().setRGB(1, 168 / 255, 80 / 255, THREE.SRGBColorSpace);
-      const receiverAlbedos =
-        m === leaf
-          ? [new THREE.Color(0.05, 0.25, 0.02), new THREE.Color(0, 0, 0)]
-          : [new THREE.Color(1, 1, 1), new THREE.Color(0.04, 0.04, 0.04)];
-      const contribution = (byte: number) =>
-        (shader.uniforms.uAshfoxBlockLightColor!.value as THREE.Color)
+      const whiteAlbedo = new THREE.Color(1, 1, 1);
+      const contribution = (albedo: THREE.Color, byte: number) =>
+        albedo
           .clone()
+          .multiply(shader.uniforms.uAshfoxBlockLightColor!.value as THREE.Color)
           .multiplyScalar(
             Math.min(1, (byte / 255) * scale) *
               Number(shader.uniforms.uAshfoxBlockLightGain!.value),
           );
-      for (const albedo of receiverAlbedos) {
-        mat.color.copy(albedo);
-        assert.equal(shader.uniforms.uAshfoxStageLightScale!.value, 1);
-        assert.equal(shader.uniforms.uAshfoxBlockLightGain!.value, 0, 'noon emissive gain is 0');
-        for (const byte of [fullByte / 2, fullByte])
-          assert.deepEqual(contribution(byte).toArray(), [0, 0, 0]);
-        atmo.setStage(NIGHT);
-        const nightScale = keyLight.intensity / noonKey;
-        assert.ok(nightScale > 0 && nightScale < 0.2);
-        assert.equal(shader.uniforms.uAshfoxStageLightScale!.value, nightScale);
-        assert.equal(shader.uniforms.uAshfoxBlockLightGain!.value, 1.4);
-        const fullNight = lookColor.clone().multiplyScalar(1.4);
-        assert.ok(
-          contribution(fullByte)
-            .toArray()
-            .every((value, i) => value >= 0.8 * fullNight.toArray()[i]!),
-          'night max block light meets >= 80% full-value gate regardless of receiver albedo',
-        );
-        for (const byte of [fullByte / 2, fullByte]) {
-          const expected = lookColor.clone().multiplyScalar((byte / fullByte) * 1.4);
+
+      assert.equal(shader.uniforms.uAshfoxStageLightScale!.value, 1);
+      assert.equal(shader.uniforms.uAshfoxBlockLightGain!.value, 0);
+      for (const byte of [fullByte / 2, fullByte]) {
+        assert.deepEqual(contribution(whiteAlbedo, byte).toArray(), [0, 0, 0]);
+      }
+
+      atmo.setStage(NIGHT);
+      const nightScale = keyLight.intensity / noonKey;
+      assert.ok(nightScale > 0 && nightScale < 0.2);
+      assert.equal(shader.uniforms.uAshfoxStageLightScale!.value, nightScale);
+      assert.equal(shader.uniforms.uAshfoxBlockLightGain!.value, 1.4);
+      const fullNight = lookColor.clone().multiplyScalar(1.4);
+      assert.ok(
+        contribution(whiteAlbedo, fullByte)
+          .toArray()
+          .every((value, i) => value >= 0.8 * fullNight.toArray()[i]!),
+        'night block light on white albedo meets the 80% full-value gate',
+      );
+      const leafAlbedo = new THREE.Color(0.05, 0.25, 0.02);
+      for (const albedo of [whiteAlbedo, leafAlbedo]) {
+        for (const byte of [0, fullByte / 2, fullByte]) {
+          const expected = fullNight
+            .clone()
+            .multiply(albedo)
+            .multiplyScalar(byte / fullByte);
           assert.ok(
-            contribution(byte)
+            contribution(albedo, byte)
               .toArray()
               .every((value, i) => Math.abs(value - expected.toArray()[i]!) < 1e-6),
           );
         }
-        atmo.setStage(NOON);
       }
+      atmo.setStage(NOON);
     }
   } finally {
     atmo.dispose();
