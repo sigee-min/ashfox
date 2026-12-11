@@ -77,23 +77,25 @@ const edgeOnly = (
   }),
 });
 
+const seam = (report: ReturnType<typeof evaluateTileStyle>) =>
+  report.gates.find((g) => g.id === 'edge_seams');
+const expectedSeam = (value: number, passed: boolean) => ({
+  id: 'edge_seams',
+  value,
+  limit: 1.35,
+  passed,
+});
+
 // Pre-change scores: uneven horizontal contrasts, distinct vertical contrasts, and alpha changes.
 for (const [size, ratio, bias] of [
   [4, 6, 0.842],
   [128, 1.5, 0.446],
 ] as const) {
   const input = seamFixture(size);
-  const seam = (report: ReturnType<typeof evaluateTileStyle>) =>
-    report.gates.find((g) => g.id === 'edge_seams');
   const ordinary = evaluateTileStyle(input);
-  assert.deepEqual(seam(ordinary), { id: 'edge_seams', value: ratio, limit: 1.35, passed: false });
+  assert.deepEqual(seam(ordinary), expectedSeam(ratio, false));
   assert.equal(seam(evaluateTileStyle({ ...input, below: null }))?.value, ratio);
-  assert.deepEqual(seam(evaluateTileStyle({ ...input, right: null })), {
-    id: 'edge_seams',
-    value: 1,
-    limit: 1.35,
-    passed: true,
-  });
+  assert.deepEqual(seam(evaluateTileStyle({ ...input, right: null })), expectedSeam(1, true));
   const disconnected = evaluateTileStyle({
     ...input,
     left: edgeOnly(input.left, () => false),
@@ -101,16 +103,9 @@ for (const [size, ratio, bias] of [
     above: edgeOnly(input.above, () => false),
     below: null,
   });
-  assert.deepEqual(seam(disconnected), { id: 'edge_seams', value: 0, limit: 1.35, passed: true });
-  assert.deepEqual(
-    ordinary.gates.find((g) => g.id === 'edge_line_bias'),
-    {
-      id: 'edge_line_bias',
-      value: bias,
-      limit: 1.35,
-      passed: true,
-    },
-  );
+  assert.deepEqual(seam(disconnected), expectedSeam(0, true));
+  const biasGate = ordinary.gates.find((g) => g.id === 'edge_line_bias');
+  assert.deepEqual(biasGate, { id: 'edge_line_bias', value: bias, limit: 1.35, passed: true });
   assert.deepEqual(
     evaluateTileStyle({
       ...input,
@@ -123,33 +118,36 @@ for (const [size, ratio, bias] of [
   );
 }
 
-// A zero interior baseline still fails closed for both identical and differing continuations.
-{
-  const { surface } = seamFixture(4);
-  surface.rgba.fill(100);
-  const different = { ...surface, rgba: new Uint8Array(surface.rgba.length).fill(120) };
-  for (const [right, value] of [
-    [surface, NaN],
-    [different, Infinity],
-  ] as const) {
-    const report = evaluateTileStyle({
-      id: 'zero-contrast',
-      surface,
-      hard: false,
-      left: null,
-      right,
-      above: null,
-      below: null,
-    });
-    assert.deepEqual(
-      report.gates.find((g) => g.id === 'edge_seams'),
-      {
-        id: 'edge_seams',
-        value,
-        limit: 1.35,
-        passed: false,
-      },
-    );
+// Empty/tiny and full-size baselines: flat black, flat gray, and stripes in both axes.
+for (const size of [1, 2, 4, 128]) {
+  for (const pattern of ['black', 'flat', 'rows', 'cols']) {
+    const { surface } = seamFixture(size);
+    for (let i = 0; i < size * size; i++) {
+      const axis = pattern === 'rows' ? Math.floor(i / size) : pattern === 'cols' ? i % size : 0;
+      const tone = pattern === 'black' ? 0 : 100 + 50 * (Math.min(axis, size - 1 - axis) % 2);
+      surface.rgba.set([tone, tone, tone, 255], i * 4);
+    }
+    for (const delta of [0, 1, 155, 255]) {
+      const rgba = surface.rgba.map((v, i) => (i % 4 === 3 ? v : (v + delta) % 256));
+      const adjacent = { ...surface, rgba };
+      const report = evaluateTileStyle({
+        id: `${pattern}-${size}-${delta}`,
+        surface,
+        hard: false,
+        left: surface,
+        right: pattern === 'cols' ? surface : adjacent,
+        above: surface,
+        below: pattern === 'rows' ? surface : adjacent,
+      });
+      assert.ok(
+        report.gates.every((g) => Number.isFinite(g.value)),
+        report.id,
+      );
+      assert.deepEqual(seam(report), expectedSeam(delta === 0 ? 0 : 2.35, delta === 0), report.id);
+      if (pattern === 'black') {
+        assert.equal(report.gates.find((g) => g.id === 'edge_line_bias')?.passed, delta === 0);
+      }
+    }
   }
 }
 
@@ -226,6 +224,7 @@ const bad = evaluateTileStyle({
   above: flat,
   below: flat,
 });
+assert.deepEqual(seam(bad), expectedSeam(0, true));
 const failedIds = bad.gates.filter((g) => !g.passed).map((g) => g.id);
 for (const id of ['palette_tones', 'outline_lines', 'authored_height', 'pixel_roughness']) {
   assert.ok(failedIds.includes(id as never), `outlined flat tile must fail ${id}`);
