@@ -9,8 +9,11 @@ import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { STD_LOOK_LIBRARY } from '../support/look';
 import { compileShowcaseWorld } from '../support/showworld';
 
-const STD_FILES = new Map<string, string>(
-  [...STD_LOOK_LIBRARY.entries()].map(([spec, src]) => [virtualLibraryLogicalPath(spec), src]),
+const STD_FILES = new Map(
+  [...STD_LOOK_LIBRARY].map(([spec, source]) => {
+    const path = virtualLibraryLogicalPath(spec);
+    return [path, { path, source }];
+  }),
 );
 
 const SHOWCASE_WORLDS = [
@@ -116,10 +119,7 @@ const testAllShowcaseWorlds = (): {
   return { thornhold, manifestJson, amb: thornholdAmb };
 };
 
-// Closed wire rejection and game pack emission.
-const testWorldManifestAndPack = async (): Promise<void> => {
-  const { thornhold: world, manifestJson, amb } = testAllShowcaseWorlds();
-
+const assertClosedWorldAmbience = (manifestJson: string): void => {
   // Hard-cut fail-closed rejections.
   const baseDoc = JSON.parse(manifestJson) as Record<string, unknown>;
   const legacyKey = ['sound', 'Zones'].join('');
@@ -153,7 +153,11 @@ const testWorldManifestAndPack = async (): Promise<void> => {
     /World manifest:/,
     'rejects bed intersecting enclosure',
   );
+};
 
+const testWorldManifestAndPack = async (): Promise<void> => {
+  const { thornhold: world, manifestJson, amb } = testAllShowcaseWorlds();
+  assertClosedWorldAmbience(manifestJson);
   // Game pack emits every referenced preset sound layer + reverb IR as kind: 'sound'.
   const manifestBytes = new TextEncoder().encode(manifestJson);
   const worldMetaPath = 'assets/world.thornhold/thornhold.world.json';
@@ -178,23 +182,21 @@ const testWorldManifestAndPack = async (): Promise<void> => {
     },
   ];
   const artifacts: readonly Artifact[] = [{ path: worldMetaPath, bytes: manifestBytes }];
-  const packFiles = await compileGamePack(
-    {
-      name: 'ambience_pack',
-      format: 'game_assets',
-      directory: 'packs/ambience',
-      unitsPerMeter: 1,
-      pixelsPerUnit: 16,
-      spriteFilter: 'nearest',
-      audio: 'wav',
-      archive: false,
-      assets: [{ id: 'thornhold', source: 'world.thornhold', path: 'thornhold' }],
-    },
-    catalog,
-    artifacts,
-    undefined,
-    { stdLibrary: STD_FILES },
-  );
+  const pack = {
+    name: 'ambience_pack',
+    format: 'game_assets',
+    directory: 'packs/ambience',
+    unitsPerMeter: 1,
+    pixelsPerUnit: 16,
+    spriteFilter: 'nearest',
+    audio: 'wav',
+    archive: false,
+    assets: [{ id: 'thornhold', source: 'world.thornhold', path: 'thornhold' }],
+  } as const;
+  await assert.rejects(compileGamePack(pack, catalog, artifacts), { code: 'pack.ambience-source' });
+  const packFiles = await compileGamePack(pack, catalog, artifacts, undefined, {
+    ambienceSources: STD_FILES,
+  });
   const gameManifestFile = packFiles.find(
     (f) => f.path.endsWith('/assets.json') || f.path === 'assets.json',
   );

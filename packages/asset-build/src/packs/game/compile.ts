@@ -472,7 +472,7 @@ export const compileGamePack = async (
     builder,
     queue,
     minimumSoundFiles,
-    options.stdLibrary,
+    options.ambienceSources,
   );
   if (minimumSoundFiles.length > 1) {
     preflightSoundBudget(pack, minimumSoundFiles, artifacts.length);

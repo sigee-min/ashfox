@@ -103,8 +103,8 @@ export interface GamePackOptions {
   readonly deduplicateTextures?: boolean;
   readonly packAtlases?: boolean;
   readonly transformGlbs?: GameGlbStageTransform;
-  /** Bundled std library files for synthesizing world ambience sound layers and reverb IRs. */
-  readonly stdLibrary?: ReadonlyMap<string, string>;
+  /** Effective source closure used to compile the packed worlds. Required when they reference ambience sounds. */
+  readonly ambienceSources?: ReadonlyMap<string, import('@ashfox/engine-core').DirectoryFile>;
 }
 interface GameSpriteAtlasRecord {
   readonly image: FileRecord;

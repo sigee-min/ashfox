@@ -14,7 +14,6 @@ import type {
   WorldCompiledLandmark,
   WorldCompiledPoi,
   WorldCompiledSettlement,
-  WorldLake,
   WorldLivingState,
   WorldNightLight,
   WorldCompiledPlacement,
@@ -35,6 +34,8 @@ import { collectCaveSubterraneanLights } from './subExtras';
 import { compileWorldLife } from './village/life';
 import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
 import { collectWorldAmbience, type LitBuilding } from './village/ambient';
+import type { BoulevardSection } from './village/boulevard/contract';
+import type { ShoreMasks } from './village/shorePaths';
 import type { WorldWalkContext } from './walkability';
 import { WORLD_WEATHER_PRESETS } from './weather';
 
@@ -228,10 +229,11 @@ const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
   return seen;
 };
 
-interface WorldHydroFeatures {
+interface WorldAmbienceFeatures {
   readonly rivers: readonly WorldRiver[];
   readonly waterfalls: readonly WorldWaterfall[];
-  readonly lakes: readonly WorldLake[];
+  readonly shoreMasks: ShoreMasks;
+  readonly boulevards: readonly BoulevardSection[];
 }
 
 /**
@@ -247,7 +249,7 @@ export const compileLivingWorldState = (
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],
   scatters: readonly WorldScatterInstance[],
-  hydro: WorldHydroFeatures,
+  features: WorldAmbienceFeatures,
   caves: readonly WorldCompiledCave[] = [],
   structures?: Readonly<Record<string, WorldStructureRef>>,
 ): { readonly worldState: WorldLivingState; readonly ambience: WorldAmbienceWire } => {
@@ -274,9 +276,10 @@ export const compileLivingWorldState = (
     buildingsBySettlement,
     pois,
     scatters,
-    rivers: hydro.rivers,
-    waterfalls: hydro.waterfalls,
-    lakes: hydro.lakes,
+    rivers: features.rivers,
+    waterfalls: features.waterfalls,
+    shoreMasks: features.shoreMasks,
+    boulevards: features.boulevards,
     caves,
     animals: life?.animals ?? [],
     weatherPresets,

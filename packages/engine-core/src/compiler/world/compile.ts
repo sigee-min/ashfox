@@ -394,7 +394,14 @@ const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs)
 
 const compileWorldLivingState = (
   { look, ambient, ambience }: Pick<WorldCompileInputs, 'look' | 'ambient' | 'ambience'>,
-  { settlements, feat, civil, scatters, hydro }: ReturnType<typeof compileTerrainLayout>,
+  {
+    settlements,
+    boulevards,
+    feat,
+    civil,
+    scatters,
+    hydro,
+  }: ReturnType<typeof compileTerrainLayout>,
   { heightfield }: ReturnType<typeof compileWorldPlayLayer>,
   structures: Record<string, WorldStructureRef> | undefined,
 ) =>
@@ -406,7 +413,7 @@ const compileWorldLivingState = (
     feat.pois,
     feat.landmarks,
     scatters,
-    { rivers: hydro.rivers, waterfalls: feat.waterfalls, lakes: hydro.lakes },
+    { rivers: hydro.rivers, waterfalls: feat.waterfalls, shoreMasks: hydro, boulevards },
     feat.caves,
     structures,
   );

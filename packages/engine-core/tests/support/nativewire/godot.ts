@@ -148,7 +148,11 @@ export const godotValidator = (
   source: string,
   inspect: (doc: unknown) => void = () => {},
 ): ManifestValidator => {
-  const masked = maskLiterals(source.replace(/^\t*#.*$/gm, ''));
+  // The game dialect uses the shared record primitives; native tests cover world ingestion.
+  const gameSource = source
+    .replace(/\n\tstatic func _chunks_error[\s\S]*?(?=\nclass AshfoxGameWire:)/, '')
+    .split('\nclass AshfoxAmbienceWire:')[0]!;
+  const masked = maskLiterals(gameSource.replace(/^\t*#.*$/gm, ''));
   const parts = masked.code.split(/^class (\w+):$/m);
   assert.equal(parts.length, 5, 'Expected the two emitted Godot wire classes');
   assert.equal(parts[0]!.trim(), '');

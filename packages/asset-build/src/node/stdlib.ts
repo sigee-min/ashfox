@@ -8,6 +8,7 @@ import {
   isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
   MAX_STD_FILES,
+  MAX_WORKSPACE_FILES,
   resolveSourceImport,
   virtualLibraryLogicalPath,
   virtualLibrarySpecifierFromPath,
@@ -99,6 +100,7 @@ interface StdWalkState {
   readonly baseDir: string;
   readonly entries: Array<readonly [string, string]>;
   readonly observeEntry?: StdEntryObserver;
+  readonly maxFiles: number;
   rawBytes: number;
   normalizedBytes: number;
 }
@@ -141,7 +143,7 @@ const recordStdFile = (
   if (!isSourcePath(logicalPath)) throw new BuildFailure('source.path', logicalPath);
   const spec = virtualLibrarySpecifierFromPath(logicalPath);
   if (!spec) return;
-  if (state.entries.length >= MAX_STD_FILES) {
+  if (state.entries.length >= state.maxFiles) {
     throw new BuildFailure('source.budget', logicalPath);
   }
   const remainingRawBytes = MAX_STD_BYTES - state.rawBytes;
@@ -191,6 +193,7 @@ const walkStdDir = (state: StdWalkState, relative: string): void => {
 const readStdDirectoryMap = (
   stdDir: string,
   observeEntry?: StdEntryObserver,
+  maxFiles = MAX_STD_FILES,
 ): ReadonlyMap<string, string> => {
   if (!fs.existsSync(stdDir)) return new Map();
   noLinks(stdDir);
@@ -199,6 +202,7 @@ const readStdDirectoryMap = (
     baseDir: stdDir,
     entries: [],
     observeEntry,
+    maxFiles,
     rawBytes: 0,
     normalizedBytes: 0,
   };
@@ -234,7 +238,10 @@ export const collectLocalStdOverrides = (
   observeEntry?: StdEntryObserver,
 ): LocalStdOverrides => {
   const root = path.resolve(workspaceRoot, LOCAL_STD_ROOT);
-  return { root, entries: readStdDirectoryMap(root, observeEntry) };
+  return {
+    root,
+    entries: readStdDirectoryMap(root, observeEntry, MAX_STD_FILES + MAX_WORKSPACE_FILES),
+  };
 };
 
 /** Merges base virtual stdlib entries with workspace-local `library/std/**` overrides. */

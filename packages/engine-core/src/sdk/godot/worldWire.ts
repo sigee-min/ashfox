@@ -6,6 +6,7 @@ import {
   gameWireLimits,
   gameWireTables,
   injectRequiredMarker,
+  worldAmbienceWireTables,
   worldWireTables,
   worldWireTimeStages,
 } from '../worldWire';
@@ -14,6 +15,15 @@ const GODOT_CONST_NAMES: Readonly<Record<string, string>> = {
   Manifest: 'MANIFEST',
   HeightBin: 'HEIGHT_BIN',
   Chunk: 'CHUNK',
+  Life: 'LIFE',
+  Ambience: 'AMBIENCE',
+  AmbienceEmitter: 'EMITTER',
+  AmbienceEnclosure: 'ENCLOSURE',
+  AmbienceBed: 'BED',
+  AmbiencePreset: 'PRESET',
+  AmbienceLayer: 'LAYER',
+  AmbiencePresets: 'PRESETS',
+  AmbienceReverb: 'REVERB',
   GameManifest: 'GAME_MANIFEST',
   GameFile: 'GAME_FILE',
   GameSpriteAtlas: 'GAME_SPRITE_ATLAS',
@@ -57,7 +67,7 @@ const buildGodotGameWireRules = (): string => {
 };
 
 /** The `AshfoxWorldWire` and `AshfoxGameWire` inner classes with rule tables projected from the spec. */
-export const buildGodotWire = (): string =>
+const buildMainGodotWire = (): string =>
   injectRequiredMarker(
     injectRequiredMarker(
       extractMarkedSection(
@@ -74,3 +84,14 @@ export const buildGodotWire = (): string =>
     buildGodotGameWireRules(),
     'world_wire.gd',
   );
+
+export const buildGodotWire = (): string =>
+  [
+    buildMainGodotWire(),
+    injectRequiredMarker(
+      readSdkCoreFile('godot', 'ambience_wire.gd'),
+      '\t# @ashfox:ambience-wire-rules',
+      buildGodotWireRules(worldAmbienceWireTables()),
+      'ambience_wire.gd',
+    ),
+  ].join('\n');

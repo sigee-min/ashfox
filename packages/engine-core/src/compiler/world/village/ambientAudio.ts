@@ -17,7 +17,6 @@ import {
   type WorldCompiledPoi,
   type WorldCompiledSettlement,
   type WorldHeightfield,
-  type WorldLake,
   type WorldRiver,
   type WorldScatterInstance,
   type WorldWaterfall,
@@ -26,6 +25,7 @@ import type { WorldWeatherPresetSpec } from '../contractWorldEnv';
 import { placementWorldPoint } from '../footprint';
 import {
   collectBiomeAndHighlandBeds,
+  collectBoulevardBeds,
   collectSettlementBeds,
   collectWeatherBeds,
 } from './ambientBeds';
@@ -35,19 +35,22 @@ import {
   type CollectedEnclosures,
 } from './ambientEnclosures';
 import { chunkKey, roundPoint, type LitBuilding } from './ambientShared';
+import type { BoulevardSection } from './boulevard/contract';
 import { collectWaterAmbienceEmitters } from './ambientWater';
+import type { ShoreMasks } from './shorePaths';
 import type { WorldAnimal } from './lifeTypes';
 
 export interface AmbienceCollectInput {
   readonly ambience: ResolvedWorldAmbience;
   readonly heightfield: WorldHeightfield;
   readonly settlements: readonly WorldCompiledSettlement[];
+  readonly boulevards: readonly BoulevardSection[];
   readonly buildingsBySettlement: ReadonlyMap<string, readonly LitBuilding[]>;
   readonly pois: readonly WorldCompiledPoi[];
   readonly scatters: readonly WorldScatterInstance[];
   readonly rivers: readonly WorldRiver[];
   readonly waterfalls: readonly WorldWaterfall[];
-  readonly lakes: readonly WorldLake[];
+  readonly shoreMasks: ShoreMasks;
   readonly caves: readonly WorldCompiledCave[];
   readonly animals: readonly WorldAnimal[];
   readonly weatherPresets: readonly WorldWeatherPresetSpec[];
@@ -197,6 +200,8 @@ const collectFarmyardAudio = (
   ambience: ResolvedWorldAmbience,
   out: WorldAmbienceEmitter[],
 ): void => {
+  const rules = ambience.areaKindRules.farmyard ?? [];
+  if (rules.length === 0) return;
   const byYard = new Map<string, Vec3[]>();
   for (const a of animals) {
     const key = `${a.settlement}/${a.yard}`;
@@ -204,19 +209,20 @@ const collectFarmyardAudio = (
     list.push(a.loops[0]!.points[0]!);
     byYard.set(key, list);
   }
-  const stageMask = ambience.presets.farmyard.stageMask;
-  for (const [key, pts] of [...byYard.entries()].sort(([a], [b]) => compareText(a, b))) {
-    const n = pts.length;
-    const mean = (axis: 0 | 1 | 2): number => pts.reduce((acc, p) => acc + p[axis], 0) / n;
-    out.push({
-      preset: 'farmyard',
-      shape: 'point',
-      position: roundPoint([mean(0), mean(1) + 0.5, mean(2)]),
-      gainScale: 1,
-      seed: `farm_${key}`,
-      stageMask,
-      enclosure: -1,
-    });
+  for (const [key, pts] of byYard) {
+    const mean = (axis: 0 | 1 | 2): number => pts.reduce((acc, p) => acc + p[axis], 0) / pts.length;
+    const position = roundPoint([mean(0), mean(1) + 0.5, mean(2)]);
+    for (const { preset, stageMask } of rules) {
+      out.push({
+        preset,
+        stageMask,
+        position,
+        shape: 'point',
+        gainScale: 1,
+        seed: `farm_${key}_${preset}`,
+        enclosure: -1,
+      });
+    }
   }
 };
 
@@ -277,7 +283,7 @@ export const collectAudioAmbience = (input: AmbienceCollectInput): WorldAmbience
     input.heightfield,
     input.rivers,
     input.waterfalls,
-    input.lakes,
+    input.shoreMasks,
     collected.enclosures,
     input.ambience,
     emitters,
@@ -291,6 +297,7 @@ export const collectAudioAmbience = (input: AmbienceCollectInput): WorldAmbience
   const beds: WorldAmbienceBed[] = [];
   collectBiomeAndHighlandBeds(input.heightfield, input.ambience, collected.enclosures, beds);
   collectSettlementBeds(input.settlements, input.ambience, collected.enclosures, beds);
+  collectBoulevardBeds(input.boulevards, input.ambience, collected.enclosures, beds);
   collectWeatherBeds(
     input.heightfield,
     input.weatherPresets,

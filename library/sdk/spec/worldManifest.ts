@@ -387,7 +387,7 @@ const checkLifeArchetypeList = (listed: unknown): readonly string[] => {
 };
 
 /** Closed key set of `worldState.life`; rejects retired fields such as legacy sound zones. */
-const WORLD_LIFE_WIRE = {
+export const WORLD_LIFE_WIRE = {
   ambientPresets: wireOptional('record'),
   ambientEmitters: wireRequired('list'),
   archetypes: wireRequired('list'),

@@ -8,6 +8,8 @@ import { gridWorldCoord } from './noise';
 interface HydrologyResult {
   readonly lakes: readonly WorldLake[];
   readonly rivers: readonly WorldRiver[];
+  readonly lakeMask: Uint8Array;
+  readonly oceanMask: Uint8Array;
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
 }
@@ -450,5 +452,5 @@ export const compileHydrology = (
     highRelief: resolveHydrologyHighRelief(preCarveHeights, highReliefOverride),
   };
   const rivers = finalizeHydrology(ctx, traceRivers(ctx, spec.rivers));
-  return { lakes, rivers, riverMask, waterLevel };
+  return { lakes, rivers, riverMask, waterLevel, lakeMask, oceanMask };
 };

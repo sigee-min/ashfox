@@ -236,6 +236,30 @@ const assertPhysicalScan = (snapshot: Snapshot): void => {
   assert.throws(() => readSnapshot(snapshot.input), { code: 'source.budget' });
 };
 
+const assertPhysicalProvenance = (snapshot: Snapshot): void => {
+  const stdPath = 'library/std/core/ambience/presets.ashfox';
+  const bundled = fs.readFileSync(path.resolve(__dirname, '../../../..', stdPath), 'utf8');
+  const workspace = JSON.parse(snapshot.configuration);
+  workspace.include.push(stdPath);
+  fs.writeFileSync(snapshot.input, JSON.stringify(workspace));
+  for (const file of snapshot.files) {
+    fs.writeFileSync(path.join(snapshot.root, file.path), file.source.split('// ')[0]!);
+  }
+  const override = path.join(snapshot.root, stdPath);
+  fs.mkdirSync(path.dirname(override), { recursive: true });
+  fs.writeFileSync(override, bundled);
+  const files = readSnapshot(snapshot.input).files;
+  assert.equal(files.find((file) => file.path === stdPath)?.source, bundled);
+  fs.appendFileSync(override, '\n// workspace override\n');
+  assert.throws(() => readSnapshot(snapshot.input), { code: 'source.budget' });
+  fs.unlinkSync(path.join(snapshot.root, spritePath(MAX_FILES - 1)));
+  assert.ok(
+    readSnapshot(snapshot.input)
+      .files.find((file) => file.path === stdPath)
+      ?.source.includes('workspace override'),
+  );
+};
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-source-budget-'));
 try {
   const cache: DiskCacheContext = {
@@ -253,6 +277,7 @@ try {
   );
   assertAccepted(exact, cache);
   assertPhysicalScan(exact);
+  assertPhysicalProvenance(exact);
   assertVirtualSourceBudget(exact);
   assertRejected(
     { ...exact, files: Array.from({ length: MAX_FILES + 1 }, () => unexpectedRead) },

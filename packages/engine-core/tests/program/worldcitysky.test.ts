@@ -363,7 +363,12 @@ ${VILLAGE_TREE_IMPORTS}
     ],
     [],
     [],
-    { rivers: [], waterfalls: [], lakes: [] },
+    {
+      rivers: [],
+      waterfalls: [],
+      shoreMasks: { lakeMask: new Uint8Array(), oceanMask: new Uint8Array() },
+      boulevards: [],
+    },
   );
   const neonPoi = state.nightLights.find((l) => l.id === 'light_poi_alley_neon');
   const vendPoi = state.nightLights.find((l) => l.id === 'light_poi_corner_vending');

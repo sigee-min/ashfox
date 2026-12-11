@@ -11,7 +11,7 @@ import {
   AMBIENCE_PRESET_IDS,
   AMBIENCE_REVERB_SPACES,
 } from './ambience.ts';
-import { isWireRecord, isWireWhole, wireOptional, wireRequired, type WireTable } from './wire.ts';
+import { isWireWhole, wireOptional, wireRequired, type WireTable } from './wire.ts';
 import { checkWireRecord, failWorldWire } from './worldWire.ts';
 
 const WORLD_AMBIENCE_WIRE = {
@@ -68,6 +68,26 @@ const WORLD_AMBIENCE_LAYER_WIRE = {
   windCoupling: wireRequired('nonneg'),
   intervalS: wireOptional('list'),
 } as const satisfies WireTable;
+
+const WORLD_AMBIENCE_PRESETS_WIRE = Object.fromEntries(
+  AMBIENCE_PRESET_IDS.map((id) => [id, wireOptional('record')]),
+) satisfies WireTable;
+
+const WORLD_AMBIENCE_REVERB_WIRE = Object.fromEntries(
+  AMBIENCE_REVERB_SPACES.map((space) => [space, wireOptional('text')]),
+) satisfies WireTable;
+
+/** Closed ambience table definitions projected into native SDK readers. */
+export const WORLD_AMBIENCE_WIRES = {
+  Ambience: WORLD_AMBIENCE_WIRE,
+  AmbienceEmitter: WORLD_AMBIENCE_EMITTER_WIRE,
+  AmbienceEnclosure: WORLD_AMBIENCE_ENCLOSURE_WIRE,
+  AmbienceBed: WORLD_AMBIENCE_BED_WIRE,
+  AmbiencePreset: WORLD_AMBIENCE_PRESET_WIRE,
+  AmbienceLayer: WORLD_AMBIENCE_LAYER_WIRE,
+  AmbiencePresets: WORLD_AMBIENCE_PRESETS_WIRE,
+  AmbienceReverb: WORLD_AMBIENCE_REVERB_WIRE,
+} as const;
 
 const checkOrderedBox = (min: readonly number[], max: readonly number[], label: string): void => {
   if (min[0]! > max[0]! || min[1]! > max[1]! || min[2]! > max[2]!) {
@@ -168,12 +188,8 @@ const checkAmbienceLayer = (raw: unknown, label: string): void => {
 };
 
 const checkAmbiencePresets = (raw: unknown, usedPresets: ReadonlySet<string>): void => {
-  if (!isWireRecord(raw)) failWorldWire('ambience.presets must be an object');
-  const presets = raw as Readonly<Record<string, unknown>>;
+  const presets = checkWireRecord(raw, WORLD_AMBIENCE_PRESETS_WIRE, 'ambience.presets', true);
   for (const key of Object.keys(presets)) {
-    if (!(AMBIENCE_PRESET_IDS as readonly string[]).includes(key)) {
-      failWorldWire(`ambience.presets.${key} is not a known preset id`);
-    }
     const preset = checkWireRecord(
       presets[key],
       WORLD_AMBIENCE_PRESET_WIRE,
@@ -191,16 +207,7 @@ const checkAmbiencePresets = (raw: unknown, usedPresets: ReadonlySet<string>): v
 
 const checkAmbienceReverb = (raw: unknown): void => {
   if (raw === undefined) return;
-  if (!isWireRecord(raw)) failWorldWire('ambience.reverb must be an object');
-  const reverb = raw as Readonly<Record<string, unknown>>;
-  for (const [space, assetId] of Object.entries(reverb)) {
-    if (!(AMBIENCE_REVERB_SPACES as readonly string[]).includes(space)) {
-      failWorldWire(`ambience.reverb.${space} is not a reverb space`);
-    }
-    if (typeof assetId !== 'string' || assetId.length === 0) {
-      failWorldWire(`ambience.reverb.${space} must be a non-empty sound asset id`);
-    }
-  }
+  checkWireRecord(raw, WORLD_AMBIENCE_REVERB_WIRE, 'ambience.reverb', true);
 };
 
 const boxesOverlap3d = (

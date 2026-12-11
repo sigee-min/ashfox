@@ -2,7 +2,7 @@ import {
   compileAmbienceSoundAssets,
   readWorldManifest,
   resolveWorldAmbience,
-  virtualLibrarySpecifierFromPath,
+  type DirectoryFile,
   type AmbienceCompiledSound,
   type AmbiencePresetId,
   type AmbienceReverbSpace,
@@ -10,8 +10,9 @@ import {
   type WorldAmbiencePresetWire,
   type WorldAmbienceWire,
 } from '@ashfox/engine-core';
-import { compareText, decodeUtf8 } from '@ashfox/internal-contracts';
-import type { Artifact, LoopAudioMetadata } from '../../bundle/contract';
+import { decodeUtf8 } from '@ashfox/internal-contracts';
+import { BuildFailure, type Artifact, type LoopAudioMetadata } from '../../bundle/contract';
+import { json } from '../../shared/digest';
 import type { PackBuilder } from '../builder';
 import { projectSoundVariantBase, type SoundVariantMeta } from '../runtimeProjector';
 import type { RuntimeAsset } from './contract';
@@ -43,11 +44,19 @@ const mergeWorldAmbience = (
   let merged = false;
   for (const [id, preset] of Object.entries(ambience.presets)) {
     if (!preset) continue;
+    const previous = presets[id as AmbiencePresetId];
+    if (previous && json(previous) !== json(preset)) {
+      throw new BuildFailure('pack.ambience-source', `Conflicting world ambience preset: ${id}`);
+    }
     presets[id as AmbiencePresetId] = preset;
     merged = true;
   }
   for (const [space, assetId] of Object.entries(ambience.reverb ?? {})) {
     if (!assetId) continue;
+    const previous = reverb[space as AmbienceReverbSpace];
+    if (previous && previous !== assetId) {
+      throw new BuildFailure('pack.ambience-source', `Conflicting world ambience reverb: ${space}`);
+    }
     reverb[space as AmbienceReverbSpace] = assetId;
     merged = true;
   }
@@ -134,6 +143,32 @@ const buildPlannedAmbienceSound = (
   };
 };
 
+const assertAmbienceIdsAvailable = (
+  ambience: WorldAmbienceWire,
+  bindings: readonly GameAssetPack['assets'][number][],
+): void => {
+  const ids = new Set<string>();
+  for (const preset of Object.values(ambience.presets)) {
+    for (const layer of preset.layers) ids.add(layer.sound.toLowerCase());
+  }
+  for (const id of Object.values(ambience.reverb ?? {})) {
+    if (ids.has(id.toLowerCase())) {
+      throw new BuildFailure(
+        'pack.ambience-collision',
+        `Generated ambience asset ID overlaps: ${id}`,
+      );
+    }
+    ids.add(id.toLowerCase());
+  }
+  const collision = bindings.find(({ id }) => ids.has(id.toLowerCase()));
+  if (collision) {
+    throw new BuildFailure(
+      'pack.ambience-collision',
+      `Asset ID is reserved for world ambience: ${collision.id}`,
+    );
+  }
+};
+
 /**
  * Plans deterministic game-manifest `kind: 'sound'` entries for every ambience sound layer and
  * reverb impulse response referenced by `world` assets in the pack.
@@ -144,21 +179,22 @@ export const planWorldAmbienceSounds = (
   builder: PackBuilder,
   queue: AmbienceEncodeQueue,
   minimumSoundFiles: Artifact[],
-  stdLibrary: ReadonlyMap<string, string> | undefined,
+  sourceFiles: ReadonlyMap<string, DirectoryFile> | undefined,
 ): readonly (() => PlannedAmbienceSound)[] => {
-  if (!stdLibrary) return [];
   const merged = collectMergedWorldAmbience(bindings, builder);
   if (!merged) return [];
-  const claimedIds = new Set(bindings.map((b) => b.id));
-  const readStd = (logicalPath: string): string | undefined => {
-    const direct = stdLibrary.get(logicalPath);
-    if (direct !== undefined) return direct;
-    const spec = virtualLibrarySpecifierFromPath(logicalPath);
-    return spec ? stdLibrary.get(spec) : undefined;
-  };
-  const { ambience: resolved } = resolveWorldAmbience('pack.world', readStd);
-  return compileAmbienceSoundAssets(merged, resolved, readStd)
-    .filter((entry) => !claimedIds.has(entry.id))
-    .sort((a, b) => compareText(a.id, b.id))
-    .map((entry) => buildPlannedAmbienceSound(entry, packAudio, queue, minimumSoundFiles));
+  assertAmbienceIdsAvailable(merged, bindings);
+  if (!sourceFiles) {
+    throw new BuildFailure(
+      'pack.ambience-source',
+      'World ambience requires its effective source files',
+    );
+  }
+  const { ambience: resolved } = resolveWorldAmbience(
+    'pack.world',
+    (path) => sourceFiles.get(path)?.source,
+  );
+  return compileAmbienceSoundAssets(merged, resolved, sourceFiles).map((entry) =>
+    buildPlannedAmbienceSound(entry, packAudio, queue, minimumSoundFiles),
+  );
 };

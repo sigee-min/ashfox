@@ -267,7 +267,11 @@ const parseMethod = (source: string, instance: boolean) => {
 };
 
 export const unityValidator = (source: string): ManifestValidator => {
-  const masked = maskLiterals(source.replace(/^\s*\/\/.*$/gm, ''));
+  // Keep the shared JSON cursor and record checks in the game dialect.
+  const gameSource = source
+    .replace(/\n        private static string ChunksError[\s\S]*?(?=\n    }\s*\n)/, '')
+    .split('\n    internal static class AshfoxAmbienceWire')[0]!;
+  const masked = maskLiterals(gameSource.replace(/^\s*\/\/.*$/gm, ''));
   let s = normalizeTypes(masked.code).trim();
   const output: string[] = [];
   while (s) {

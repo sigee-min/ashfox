@@ -40,6 +40,7 @@ const STD_FILES = new Map<string, string>(
   [...STD_LOOK_LIBRARY.entries()].map(([spec, src]) => [virtualLibraryLogicalPath(spec), src]),
 );
 const readStd = (logicalPath: string): string | undefined => STD_FILES.get(logicalPath);
+const sourceFiles = new Map([...STD_FILES].map(([path, source]) => [path, { path, source }]));
 
 const assertNear = (actual: number, expected: number, tol: number, label: string): void => {
   assert.ok(
@@ -97,8 +98,8 @@ const testAmbienceModuleAndSounds = (): void => {
     presets: allPresets,
     reverb: allReverb,
   };
-  const compiled = compileAmbienceSoundAssets(fullWire, ambience, readStd);
-  const compiledAgain = compileAmbienceSoundAssets(fullWire, ambience, readStd);
+  const compiled = compileAmbienceSoundAssets(fullWire, ambience, sourceFiles);
+  const compiledAgain = compileAmbienceSoundAssets(fullWire, ambience, sourceFiles);
   assert.equal(compiledAgain.length, compiled.length, 'deterministic sound count');
   for (let i = 0; i < compiled.length; i += 1) {
     assert.equal(compiledAgain[i]!.id, compiled[i]!.id);

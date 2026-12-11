@@ -12,6 +12,7 @@ import {
   type WorldHeightBinFormat,
 } from '../../src/export/targets/gltf/world/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
+import { ambienceManifestCases } from '../support/worldcases';
 import { compileWithStdLook } from '../support/look';
 
 // #300 A4: one fail-closed `.world.json` wire schema shared by the exporter, render-core, the
@@ -213,6 +214,15 @@ const testSdkProjections = (): void => {
   }
 };
 
+const testAmbienceParity = (): void => {
+  for (const { label, json, diagnostic } of ambienceManifestCases) {
+    const doc: unknown = JSON.parse(json);
+    if (diagnostic) rejects(doc, diagnostic, label);
+    else assert.doesNotThrow(() => readWorldManifest(doc), label);
+  }
+};
+
+testAmbienceParity();
 testExportRoundtrip();
 testEnvelopeRejections();
 testGridRejections();

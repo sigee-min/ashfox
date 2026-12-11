@@ -9,12 +9,17 @@ import type { ResolvedWorldAmbience } from '../ambienceDesign';
 import { WORLD_BIOME_IDS, type WorldCompiledSettlement, type WorldHeightfield } from '../contract';
 import type { WorldWeatherPresetSpec } from '../contractWorldEnv';
 import { worldChunkOrigin, worldGridIndex } from '../walkability';
+import { WORLD_WEATHER_PRESETS } from '../weather';
 import { carveBedAgainstEnclosures } from './ambientEnclosures';
 import { addBoundsPoint, type BoundsDraft } from './ambientShared';
+import type { BoulevardSection } from './boulevard/contract';
 
 const SAMPLES_PER_AXIS = 8;
 const MIN_BIOME_SAMPLES = 6;
 const HIGHLAND_DELTA_M = 18;
+const MAX_PRESET_WIND_SPEED = Math.max(
+  ...Object.values(WORLD_WEATHER_PRESETS).map(({ windSpeed }) => windSpeed),
+);
 
 const emitCarvedBed = (
   preset: AmbiencePresetId,
@@ -203,6 +208,58 @@ export const collectSettlementBeds = (
   for (const s of settlements) emitOneSettlementBeds(s, ambience, enclosures, out);
 };
 
+/** Collects carved beds over authored boulevard corridors. */
+export const collectBoulevardBeds = (
+  boulevards: readonly BoulevardSection[],
+  ambience: ResolvedWorldAmbience,
+  enclosures: readonly WorldAmbienceEnclosure[],
+  out: WorldAmbienceBed[],
+): void => {
+  const entries = ambience.areaKindRules.boulevard ?? [];
+  if (entries.length === 0) return;
+  for (const boulevard of boulevards) {
+    const corners = boulevard.sidewalks.flatMap((sidewalk) => sidewalk.frontageLine);
+    const heights = boulevard.gradeProfile.map(({ y }) => y);
+    const min: Vec3 = [
+      Math.min(...corners.map(([x]) => x)),
+      Math.min(...heights),
+      Math.min(...corners.map(([, z]) => z)),
+    ];
+    const max: Vec3 = [
+      Math.max(...corners.map(([x]) => x)),
+      Math.max(...heights) + 10,
+      Math.max(...corners.map(([, z]) => z)),
+    ];
+    for (const { preset, stageMask } of entries) {
+      emitCarvedBed(
+        preset,
+        `boulevard:${boulevard.name}`,
+        min,
+        max,
+        1,
+        stageMask,
+        `bed_boulevard_${boulevard.name}_${preset}`,
+        enclosures,
+        out,
+      );
+    }
+  }
+};
+
+const weatherBedScales = (
+  weatherPresets: readonly WorldWeatherPresetSpec[],
+): ReadonlyMap<string, number> => {
+  const scales = new Map<string, number>();
+  for (const weather of weatherPresets) {
+    scales.set(weather.preset, Math.max(scales.get(weather.preset) ?? 0, weather.precipIntensity));
+    scales.set(
+      'wind',
+      Math.max(scales.get('wind') ?? 0, Math.min(weather.windSpeed / MAX_PRESET_WIND_SPEED, 1)),
+    );
+  }
+  return scales;
+};
+
 /** Collects carved outdoor weather beds from `WeatherRules`. */
 export const collectWeatherBeds = (
   hf: WorldHeightfield,
@@ -211,25 +268,22 @@ export const collectWeatherBeds = (
   enclosures: readonly WorldAmbienceEnclosure[],
   out: WorldAmbienceBed[],
 ): void => {
-  const seen = new Set<AmbiencePresetId>();
-  for (const w of weatherPresets) {
-    if (w.precipIntensity <= 0) continue;
-    const preset = ambience.weatherRules[w.preset];
-    if (!preset || seen.has(preset)) continue;
-    seen.add(preset);
-    const gainScale = round2(w.precipIntensity);
+  for (const [condition, scale] of weatherBedScales(weatherPresets)) {
+    const preset = ambience.weatherRules[condition];
+    const gainScale = round2(scale);
+    if (!preset || gainScale <= 0) continue;
     const stageMask = ambience.presets[preset].stageMask;
     if (enclosures.length === 0) {
       const low = worldChunkOrigin(hf, 0);
       const high = worldChunkOrigin(hf, hf.chunksPerAxis);
       out.push({
         preset,
-        region: `weather:${w.preset}`,
+        region: `weather:${condition}`,
         min: [low, Math.round(hf.seaLevel), low],
         max: [high, Math.round(hf.heightMax + 24), high],
         gainScale,
         stageMask,
-        seed: `bed_weather_${w.preset}_${preset}`,
+        seed: `bed_weather_${condition}_${preset}`,
       });
       continue;
     }
@@ -239,12 +293,12 @@ export const collectWeatherBeds = (
         const x0 = worldChunkOrigin(hf, cx);
         emitCarvedBed(
           preset,
-          `weather:${w.preset}`,
+          `weather:${condition}`,
           [x0, Math.round(hf.seaLevel), z0],
           [x0 + hf.chunkSize, Math.round(hf.heightMax + 24), z0 + hf.chunkSize],
           gainScale,
           stageMask,
-          `bed_weather_${w.preset}_${cx}_${cz}`,
+          `bed_weather_${condition}_${cx}_${cz}`,
           enclosures,
           out,
         );

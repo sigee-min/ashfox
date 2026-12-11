@@ -328,7 +328,12 @@ const testPoiLights = (product: WorldProduct): void => {
     pois,
     [],
     [],
-    { rivers: [], waterfalls: [], lakes: [] },
+    {
+      rivers: [],
+      waterfalls: [],
+      shoreMasks: { lakeMask: new Uint8Array(), oceanMask: new Uint8Array() },
+      boulevards: [],
+    },
   );
   assert.deepEqual(
     state.nightLights.map((light) => light.id),

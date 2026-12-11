@@ -6,6 +6,7 @@ import {
   gameWireLimits,
   gameWireTables,
   injectRequiredMarker,
+  worldAmbienceWireTables,
   worldWireTables,
   worldWireTimeStages,
 } from '../worldWire';
@@ -63,7 +64,7 @@ const buildUnityGameWireRules = (): string => {
 };
 
 /** The `AshfoxWorldWire` and `AshfoxGameWire` classes with rule tables projected from the spec. */
-export const buildUnityWire = (): string =>
+const buildMainUnityWire = (): string =>
   injectRequiredMarker(
     injectRequiredMarker(
       extractMarkedSection(
@@ -82,3 +83,14 @@ export const buildUnityWire = (): string =>
     buildUnityGameWireRules(),
     'WorldWire.cs',
   );
+
+export const buildUnityWire = (): string =>
+  [
+    buildMainUnityWire(),
+    injectRequiredMarker(
+      readSdkCoreFile('unity', 'AmbienceWire.cs'),
+      '        // @ashfox:ambience-wire-rules',
+      buildUnityWireRules(worldAmbienceWireTables()),
+      'AmbienceWire.cs',
+    ),
+  ].join('\n');

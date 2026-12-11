@@ -7,7 +7,6 @@ import {
   type WorldAmbienceWire,
 } from '../../../../../library/sdk/spec/ambience';
 import type { DirectoryFile } from '../../project/directory/contract';
-import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { compilePreparedSound, prepareDirectorySound } from '../directory/sound';
 import type { AmbienceLayerSpec, ResolvedWorldAmbience } from './ambienceDesign';
 
@@ -38,8 +37,16 @@ const collectLayerTargets = (
   const byId = new Map<string, LayerSoundTarget>();
   for (const presetId of Object.keys(ambience.presets).sort(compareText)) {
     const spec = resolved.presets[presetId as AmbiencePresetId];
-    if (!spec) continue;
-    for (const layer of spec.layers) {
+    const wire = ambience.presets[presetId as AmbiencePresetId];
+    if (!spec || !wire || wire.layers.length !== spec.layers.length) {
+      throw new Error(`Ambience preset "${presetId}" does not match its source`);
+    }
+    for (const [index, layer] of spec.layers.entries()) {
+      if (wire.layers[index]?.sound !== layer.sound) {
+        throw new Error(
+          `Unresolved ambience sound "${wire.layers[index]?.sound}" in "${presetId}"`,
+        );
+      }
       const existing = byId.get(layer.sound);
       const isLoop = layer.intervalS === undefined;
       if (!existing || (isLoop && !existing.loop)) {
@@ -109,21 +116,12 @@ const synthAmbienceSoundSource = (target: LayerSoundTarget): string => {
 
 const compileLayerSound = (
   target: LayerSoundTarget,
-  readSource: (logicalPath: string) => string | undefined,
+  sourceFiles: ReadonlyMap<string, DirectoryFile>,
 ): AmbienceCompiledSound => {
-  const modPath = virtualLibraryLogicalPath(target.moduleSpecifier);
-  const modSource = readSource(modPath);
-  if (modSource === undefined) {
-    throw new Error(
-      `Missing std sound module "${target.moduleSpecifier}" for ambience "${target.id}"`,
-    );
-  }
   const entryPath = `assets/sounds/${target.id.replace(/\//gu, '_')}.ashfox`;
   const source = synthAmbienceSoundSource(target);
-  const files = new Map<string, DirectoryFile>([
-    [entryPath, { path: entryPath, source }],
-    [modPath, { path: modPath, source: modSource }],
-  ]);
+  const entry = { path: entryPath, source };
+  const files = { get: (path: string) => (path === entryPath ? entry : sourceFiles.get(path)) };
   const prepared = prepareDirectorySound(files, entryPath);
   const compiled = compilePreparedSound(prepared, entryPath);
   return Object.freeze({ id: target.id, sounds: compiled.sounds });
@@ -136,10 +134,10 @@ const compileLayerSound = (
 export const compileAmbienceSoundAssets = (
   ambience: WorldAmbienceWire,
   resolved: ResolvedWorldAmbience,
-  readSource: (logicalPath: string) => string | undefined,
+  sourceFiles: ReadonlyMap<string, DirectoryFile>,
 ): readonly AmbienceCompiledSound[] => {
   const out: AmbienceCompiledSound[] = collectLayerTargets(ambience, resolved).map((target) =>
-    compileLayerSound(target, readSource),
+    compileLayerSound(target, sourceFiles),
   );
   for (const [space, assetId] of Object.entries(ambience.reverb ?? {}).sort(([a], [b]) =>
     compareText(a, b),
