@@ -105,6 +105,13 @@ const DOCS_DELIVERY_PREFIXES = Object.freeze([
   'scripts/release/',
 ]);
 
+// Leaf engine-core *.test.ts files are never bundled into the CLI, site, or docs delivery;
+// non-test fixtures under packages/engine-core/tests/ (e.g. worldwirefix.ts, export/fixture.ts)
+// stay fail-closed under the packages/engine-core/ prefix.
+const ENGINE_LEAF_TEST_RE = /^packages\/engine-core\/tests\/.+\.test\.ts$/u;
+
+const isEngineLeafTest = (file) => ENGINE_LEAF_TEST_RE.test(file);
+
 const matchesPrefix = (file, prefixes) => prefixes.some((prefix) => file.startsWith(prefix));
 
 const isFullFallback = (file) =>
@@ -130,6 +137,7 @@ export const classifyPreviewScope = (files) => ({
       (file) =>
         !isMetaOnly(file) &&
         !isFullFallback(file) &&
+        !isEngineLeafTest(file) &&
         !SOUND_EXACT.has(file) &&
         !matchesPrefix(file, SOUND_PREFIXES) &&
         !file.startsWith('showcase/assets/sounds/') &&
@@ -164,6 +172,9 @@ const classifySingleFile = (file) => {
   }
   if (file.startsWith('packages/render-core/')) {
     return { cli: true, site: true, viewer: true };
+  }
+  if (isEngineLeafTest(file)) {
+    return { engine: true };
   }
   if (file.startsWith('packages/engine-core/') || file.startsWith('library/')) {
     return { engine: true, cli: true, products: true, site: true, viewer: true };
@@ -215,7 +226,12 @@ const classifyNormalized = (normalized) => {
       return { flags: { ...ALL_CI_FLAGS }, staticTasks: 'all', prettierAll: true };
     }
     applyFlags(flags, patch);
-    if (file === 'LICENSE' || matchesPrefix(file, DOCS_DELIVERY_PREFIXES)) flags.docs = true;
+    if (
+      !isEngineLeafTest(file) &&
+      (file === 'LICENSE' || matchesPrefix(file, DOCS_DELIVERY_PREFIXES))
+    ) {
+      flags.docs = true;
+    }
   }
   const byName = new Map(GROUPS.static.map((task) => [task.name, task]));
   const selected = new Set(
