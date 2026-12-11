@@ -1,4 +1,5 @@
 import {
+  canonicalRgbaBackingBuffer,
   sealCanonicalRgba,
   type CanonicalTextureRaster,
 } from '../../textures/textureRecipe/raster';
@@ -17,6 +18,32 @@ const NEIGHBOURS: readonly (readonly [number, number])[] = [
   [0, -1],
 ];
 
+const hasMixedAlpha = (raster: CanonicalTextureRaster, total: number): boolean => {
+  const backing = canonicalRgbaBackingBuffer(raster.rgba);
+  let hasOpaque = false;
+  let hasTransparent = false;
+  if (backing) {
+    for (let i = 0; i < total; i += 1) {
+      if (backing[i * 4 + 3] !== 0) {
+        hasOpaque = true;
+      } else {
+        hasTransparent = true;
+      }
+      if (hasOpaque && hasTransparent) return true;
+    }
+    return false;
+  }
+  for (let i = 0; i < total; i += 1) {
+    if (raster.rgba.at(i * 4 + 3) !== 0) {
+      hasOpaque = true;
+    } else {
+      hasTransparent = true;
+    }
+    if (hasOpaque && hasTransparent) return true;
+  }
+  return false;
+};
+
 /**
  * Dilate the nearest visible RGB into fully transparent texels (alpha stays 0), so linear
  * filtering, mip minification and atlas edge bleed never average toward black.
@@ -24,8 +51,9 @@ const NEIGHBOURS: readonly (readonly [number, number])[] = [
  */
 export const bleedTransparentRgb = (raster: CanonicalTextureRaster): CanonicalTextureRaster => {
   const { width, height } = raster;
-  const rgba = raster.rgba.copy();
   const total = width * height;
+  if (!hasMixedAlpha(raster, total)) return raster;
+  const rgba = raster.rgba.copy();
   const filled = new Uint8Array(total);
   const queue = new Int32Array(total);
   let tail = 0;
@@ -35,7 +63,6 @@ export const bleedTransparentRgb = (raster: CanonicalTextureRaster): CanonicalTe
       queue[tail++] = i;
     }
   }
-  if (tail === 0 || tail === total) return raster;
   for (let head = 0; head < tail; head += 1) {
     const from = queue[head]!;
     const x = from % width;
