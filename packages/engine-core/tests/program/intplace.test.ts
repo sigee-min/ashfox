@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { compileStructureUnits, parseStructureSource, StructureInputError } from '../../src/index';
+import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
 import type { CirculationSpine } from '../../src/compiler/structure/interior/circulation';
 import type {
   InteriorPropSpec,
@@ -8,7 +10,8 @@ import { WALL_BACKED_KINDS } from '../../src/compiler/structure/interior/facingE
 import { hashSeed01 } from '../../src/compiler/structure/interior/propsGeo';
 import {
   findCandidatePlacement,
-  resolveGroupDeltaForSpec,
+  planPropPlacements,
+  type PlacementSearch,
 } from '../../src/compiler/structure/interior/solverPlace';
 import {
   propFitsBounds,
@@ -43,6 +46,24 @@ const makeRoom = (dim: number, seed: number): InteriorRoomInput => ({
   seed,
 });
 
+const makeSearch = (
+  room: InteriorRoomInput,
+  clearance: OccupiedMap = new Map(),
+  stairClear: ReadonlyOccupiedMap = new Map(),
+): PlacementSearch => ({
+  room,
+  structure: { ...testStructure(room, []), stairClear },
+  occupied: { clearance, bodies: new Map() },
+  reservedFront: new Map(),
+  spine: EMPTY_SPINE,
+});
+
+const findXZ = (spec: InteriorPropSpec, search: PlacementSearch) => {
+  const placement = findCandidatePlacement(spec, search);
+  if (placement.kind === 'unplaceable') return undefined;
+  return [placement.value.at[0], placement.value.at[2]];
+};
+
 class CountingMap<K, V> extends Map<K, V> {
   gets = 0;
 
@@ -61,7 +82,7 @@ const referenceFallbackPlacement = (
   doorClear: ReadonlyOccupiedMap,
   stairCells: ReadonlyOccupiedMap,
 ): {
-  readonly placement: readonly [number, number];
+  readonly placement: readonly [number, number] | undefined;
   readonly candidates: readonly [number, number, number][];
 } => {
   const bounds = resolveZoneRect(room, spec.zone_id);
@@ -98,7 +119,7 @@ const referenceFallbackPlacement = (
   }
   candidates.sort((a, b) => a[0] - b[0]);
   return {
-    placement: candidates.length > 0 ? [candidates[0]![1], candidates[0]![2]] : [ax, az],
+    placement: candidates.length > 0 ? [candidates[0]![1], candidates[0]![2]] : undefined,
     candidates,
   };
 };
@@ -128,33 +149,13 @@ const testFastPathAndNoCandidate = (): void => {
   const occupied: OccupiedMap = new Map();
   const empty: ReadonlyOccupiedMap = new Map();
 
-  const fast = findCandidatePlacement(
-    spec,
-    5,
-    5,
-    room,
-    testStructure(room, []),
-    { clearance: occupied, bodies: new Map() },
-    new Map(),
-    empty,
-    EMPTY_SPINE,
-  );
+  const fast = findXZ(spec, makeSearch(room, occupied, empty));
   assert.deepEqual(fast, [5, 5], 'unblocked anchor with zero critical penalty takes fast path');
 
   for (let z = 1; z <= 9; z += 1) {
     for (let x = 1; x <= 9; x += 1) addOccupied(occupied, packCellKey(x, z), 0, 4);
   }
-  const fallback = findCandidatePlacement(
-    spec,
-    5,
-    5,
-    room,
-    testStructure(room, []),
-    { clearance: occupied, bodies: new Map() },
-    new Map(),
-    empty,
-    EMPTY_SPINE,
-  );
+  const fallback = findXZ(spec, makeSearch(room, occupied, empty));
   assert.equal(fallback, undefined, 'fully blocked room has no placement');
 };
 
@@ -182,17 +183,7 @@ const testDenseAndSparseParityWithReferenceSort = (): void => {
         empty,
       );
       const { result: actualDense, sortCalls } = withSortCounter(() =>
-        findCandidatePlacement(
-          spec,
-          spec.at[0],
-          spec.at[2],
-          room,
-          testStructure(room, []),
-          { clearance: denseOcc, bodies: new Map() },
-          new Map(),
-          empty,
-          EMPTY_SPINE,
-        ),
+        findXZ(spec, makeSearch(room, denseOcc, empty)),
       );
       assert.equal(sortCalls, 0, 'single-prop fallback must not call Array.prototype.sort');
       assert.notDeepEqual(
@@ -229,17 +220,7 @@ const testDenseAndSparseParityWithReferenceSort = (): void => {
         empty,
         empty,
       );
-      const actualSparse = findCandidatePlacement(
-        spec,
-        spec.at[0],
-        spec.at[2],
-        room,
-        testStructure(room, []),
-        { clearance: sparseOcc, bodies: new Map() },
-        new Map(),
-        empty,
-        EMPTY_SPINE,
-      );
+      const actualSparse = findXZ(spec, makeSearch(room, sparseOcc, empty));
       assert.deepEqual(actualSparse, expectedSparse, `sparse parity seed=${seed} id=${spec.id}`);
     }
   }
@@ -280,17 +261,7 @@ const testExactMinimumScoreTie = (): void => {
     'the two tied anchors are the only legal candidates in reference scan order',
   );
   assert.equal(candidates[0]![0], candidates[1]![0], 'minimum scores tie exactly including hash');
-  const actual = findCandidatePlacement(
-    spec,
-    ax,
-    az,
-    room,
-    testStructure(room, []),
-    { clearance: occupied, bodies: new Map() },
-    new Map(),
-    empty,
-    EMPTY_SPINE,
-  );
+  const actual = findXZ(spec, makeSearch(room, occupied, empty));
   assert.deepEqual(actual, first, 'exact ties keep the first z-major/x-minor candidate');
 };
 
@@ -309,22 +280,11 @@ const testLinearOperationScaling = (): void => {
     };
     const occupied = new CountingMap<number, { y0: number; y1: number }[]>();
     const stairCells = new CountingMap<number, { y0: number; y1: number }[]>();
-    const empty: ReadonlyOccupiedMap = new Map();
     addOccupied(occupied, packCellKey(mid, mid), 0, 4);
     occupied.gets = 0;
 
     const { result, sortCalls } = withSortCounter(() =>
-      findCandidatePlacement(
-        spec,
-        mid,
-        mid,
-        room,
-        testStructure(room, []),
-        { clearance: occupied, bodies: new Map() },
-        new Map(),
-        stairCells,
-        EMPTY_SPINE,
-      ),
+      findXZ(spec, makeSearch(room, occupied, stairCells)),
     );
     const anchors = (dim - 1) * (dim - 1);
     assert.equal(sortCalls, 0, `no sort for dim=${dim}`);
@@ -357,33 +317,129 @@ const testGroupDeltaSharedMinSelection = (): void => {
     size: [2, 1],
     facing: 'north',
   };
-  const ordered = [memberA, memberB];
   const occupied: OccupiedMap = new Map();
-  const empty: ReadonlyOccupiedMap = new Map();
   addOccupied(occupied, packCellKey(7, 5), 0, 4);
 
-  const cache = new Map<string, readonly [number, number]>();
-  const { result: delta, sortCalls } = withSortCounter(() =>
-    resolveGroupDeltaForSpec(
-      memberA,
-      ordered,
-      cache,
-      room,
-      testStructure(room, []),
-      { clearance: occupied, bodies: new Map() },
-      new Map(),
-      empty,
-      EMPTY_SPINE,
-    ),
+  const props = [memberA, memberB];
+  const structure = { ...testStructure(room, []), solids: occupied };
+  const { result, sortCalls } = withSortCounter(() => planPropPlacements(props, room, structure));
+  assert.equal(sortCalls, 0, 'group placement search must not sort candidates');
+  assert.equal(result.kind, 'placed');
+  assert.deepEqual(
+    props.map((spec) => result.specs.get(spec)?.at),
+    [
+      [7, 1, 6],
+      [8, 1, 6],
+    ],
   );
-  assert.equal(sortCalls, 0, 'group delta search must not call Array.prototype.sort');
-  // Zero shift is blocked. A left shift overlaps the blocker with memberB; a
-  // right shift puts memberB outside the bounds. Both vertical unit shifts
-  // have zero penalties, and seed 5 gives [0, 1] the lower hash; farther
-  // shifts cost at least 2 before penalties.
-  const expected = [0, 1] as const;
-  assert.deepEqual(delta, expected, 'group delta matches the original optimal legal shift');
-  assert.deepEqual(cache.get('grp1'), expected, 'the optimal delta is cached');
+  assert.equal(occupied.size, 1, 'placement leaves structural occupancy intact');
+};
+
+const testGroupFailureLeavesReservationsUntouched = (): void => {
+  const room = makeRoom(2, 2);
+  const first: InteriorPropSpec = {
+    id: 'left_chair',
+    kind: 'chair',
+    at: [1, 1, 1],
+    facing: 'north',
+    group_id: 'pair',
+  };
+  const second = { ...first, id: 'right_chair' };
+  const props = [first, second];
+  const structure = testStructure(room, []);
+  const solids = [...structure.solids];
+  const original = planPropPlacements([first], room, structure);
+  assert.equal(original.kind, 'placed');
+  assert.deepEqual(planPropPlacements(props, room, structure), {
+    kind: 'unplaceable',
+    prop: second,
+    group: props,
+  });
+  assert.deepEqual([...structure.solids], solids);
+  assert.deepEqual(planPropPlacements([first], room, structure), original);
+  assert.throws(
+    () => solveInteriorLayout({ ...room, props }, structure, []),
+    (error: unknown) =>
+      error instanceof StructureInputError &&
+      error.detail.code === 'structure.interior-prop-unplaced' &&
+      error.message.includes('prop right_chair in group pair (left_chair, right_chair)'),
+  );
+
+  const wider = makeRoom(3, 2);
+  const widerStructure = testStructure(wider, []);
+  const apart = [{ ...first, at: [4, 1, 1] } satisfies InteriorPropSpec, second];
+  for (const prop of apart) {
+    assert.equal(findCandidatePlacement(prop, makeSearch(wider)).kind, 'placed');
+  }
+  assert.deepEqual(planPropPlacements(apart, wider, widerStructure), {
+    kind: 'unplaceable',
+    prop: apart[0],
+    group: apart,
+  });
+};
+
+const testReservedCellBoundary = (): void => {
+  const room = makeRoom(2, 5);
+  const spec: InteriorPropSpec = { id: 'chair', kind: 'chair', at: [1, 1, 1], facing: 'north' };
+  const stairClear: OccupiedMap = new Map();
+  const cell = packCellKey(1, 1);
+  const search = makeSearch(room, new Map(), stairClear);
+  addOccupied(stairClear, cell, 2.5, 3);
+  assert.deepEqual(findXZ(spec, search), [1, 1], 'touching the reserved height boundary is legal');
+  addOccupied(stairClear, cell, 1, 2);
+  assert.deepEqual(findCandidatePlacement(spec, search), { kind: 'unplaceable' });
+};
+
+const testSourcePlacementDiagnostics = (): void => {
+  const file = 'furnished.ashfox';
+  const rootFile = 'placement.ashfox';
+  const root = parseStructureSource(
+    `ashfox 1 structure placement {
+      import "./furnished.ashfox" as furnished;
+      size = (7b, 7b, 7b);
+      place furnished.wing { at = (0b, 0b, 0b); }
+    }`,
+    rootFile,
+  );
+  const compile = (props: string) => {
+    const source = `ashfox 1 module furnished {
+      palette { oak = "minecraft:oak_planks"; }
+      export prefab wing {
+        floor g {
+          y = 0b; height = 5b;
+          room hall {
+            from = (1b, 1b); size = (4b, 4b); kind = hall; floor = oak; wall = oak; ceiling = oak;
+            interior { ${props} }
+          }
+        }
+      }
+    }`;
+    return compileStructureUnits(
+      rootFile,
+      new Map([
+        [rootFile, root],
+        [file, parseStructureSource(source, file)],
+      ]),
+      {},
+      (_, spec) => spec.replace(/^\.\//, ''),
+    );
+  };
+  const exactFit = 'table fill { on = center; facing = east; size = (2, 2); }';
+  const built = compile(exactFit);
+  assert.ok(built.grid.interiors?.[0]?.ir.boxes.some((box) => box.id.startsWith('fill:')));
+  for (const [props, rejected] of [
+    ['table oversized { on = center; facing = east; size = (2, 3); }', 'oversized'],
+    [`${exactFit} chair crowded { on = center; }`, 'crowded'],
+  ] as const) {
+    assert.throws(
+      () => compile(props),
+      (error: unknown) =>
+        error instanceof StructureInputError &&
+        error.detail.file === file &&
+        error.detail.code === 'structure.interior-prop-unplaced' &&
+        error.message.includes(`Room hall prop ${rejected} has no free supported placement`),
+    );
+  }
 };
 
 testFastPathAndNoCandidate();
@@ -391,5 +447,8 @@ testDenseAndSparseParityWithReferenceSort();
 testExactMinimumScoreTie();
 testLinearOperationScaling();
 testGroupDeltaSharedMinSelection();
+testGroupFailureLeavesReservationsUntouched();
+testReservedCellBoundary();
+testSourcePlacementDiagnostics();
 
 console.log('ashfox interior placement streaming argmin tests ok');
