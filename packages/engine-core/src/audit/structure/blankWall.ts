@@ -1,9 +1,9 @@
-import type { CardinalFacing } from '../../project/structure/contract';
-import type { StructureGrid } from '../../compiler/structure/contract';
-import { collectBeltCourseLevels } from '../../compiler/structure/mesh/subvoxelTrim';
-import { detectBlankGable } from './blankGable';
-import { isExteriorAir } from './enclosure';
-import type { PaletteStateMeta } from './paletteMeta';
+import type { CardinalFacing } from "../../project/structure/contract";
+import type { StructureGrid } from "../../compiler/structure/contract";
+import { collectBeltCourseLevels } from "../../compiler/structure/mesh/subvoxelTrim";
+import { detectBlankGable } from "./blankGable";
+import { isExteriorAir } from "./enclosure";
+import type { PaletteStateMeta } from "./paletteMeta";
 
 export interface BlankWallSummary {
   readonly exceeded: boolean;
@@ -25,10 +25,10 @@ interface WallDirAxis {
 }
 
 const WALL_DIRS: readonly WallDirAxis[] = [
-  { dir: 'north', ox: 0, oz: -1, alongX: true },
-  { dir: 'south', ox: 0, oz: 1, alongX: true },
-  { dir: 'east', ox: 1, oz: 0, alongX: false },
-  { dir: 'west', ox: -1, oz: 0, alongX: false },
+  { dir: "north", ox: 0, oz: -1, alongX: true },
+  { dir: "south", ox: 0, oz: 1, alongX: true },
+  { dir: "east", ox: 1, oz: 0, alongX: false },
+  { dir: "west", ox: -1, oz: 0, alongX: false },
 ];
 
 const UV_OFFSETS: readonly (readonly [number, number])[] = [
@@ -54,26 +54,28 @@ const OPENING_OFFSETS: readonly (readonly [number, number])[] = [
 ];
 
 const SURFACE_ALIASES: Readonly<Record<string, string>> = {
-  plaster_white: 'plaster',
-  plaster_cream: 'plaster',
-  white_concrete: 'white_concrete',
-  smooth_quartz: 'white_concrete',
-  stone_bricks: 'stone_bricks',
-  mossy_stone_bricks: 'stone_bricks',
-  cobblestone: 'cobblestone',
-  mossy_cobblestone: 'cobblestone',
-  deepslate_bricks: 'deepslate',
-  deepslate_tiles: 'deepslate',
+  plaster_white: "plaster",
+  plaster_cream: "plaster",
+  white_concrete: "white_concrete",
+  smooth_quartz: "white_concrete",
+  stone_bricks: "stone_bricks",
+  mossy_stone_bricks: "stone_bricks",
+  cobblestone: "cobblestone",
+  mossy_cobblestone: "cobblestone",
+  deepslate_bricks: "deepslate",
+  deepslate_tiles: "deepslate",
 };
 
 const LIGHT_MONOTONE_GROUPS = new Set([
-  'plaster',
-  'white_concrete',
-  'light_gray_concrete',
-  'terracotta',
+  "plaster",
+  "white_concrete",
+  "light_gray_concrete",
+  "terracotta",
 ]);
 
-const classifySurface = (side: string): { readonly group: string; readonly isLight: boolean } => {
+const classifySurface = (
+  side: string,
+): { readonly group: string; readonly isLight: boolean } => {
   const group = SURFACE_ALIASES[side] ?? side;
   return { group, isLight: LIGHT_MONOTONE_GROUPS.has(group) };
 };
@@ -93,8 +95,10 @@ const readBlankCellGroup = (
   if (st <= 0 || grid.customTags[idx] !== null) return null;
   const meta = paletteMeta[st]!;
   const desc = meta.descriptor;
-  if (!desc.solidOpaque || desc.framing || desc.light || meta.isOpening) return null;
-  if (!isExteriorAir(grid, outdoorMask, x + axis.ox, y, z + axis.oz)) return null;
+  if (!desc.solidOpaque || desc.framing || desc.light || meta.isOpening)
+    return null;
+  if (!isExteriorAir(grid, outdoorMask, x + axis.ox, y, z + axis.oz))
+    return null;
   return classifySurface(desc.side);
 };
 
@@ -172,7 +176,7 @@ interface SliceBuffers {
 const createSliceBuffers = (uLen: number, h: number): SliceBuffers => {
   const len = uLen * h;
   return {
-    groups: new Array<string>(len).fill(''),
+    groups: new Array<string>(len).fill(""),
     isLight: new Uint8Array(len),
     nearOpen: new Uint8Array(len),
     seen: new Uint8Array(len),
@@ -196,7 +200,15 @@ const fillSliceCell = (
 ): boolean => {
   const x = axis.alongX ? u : v;
   const z = axis.alongX ? v : u;
-  const cell = readBlankCellGroup(grid, paletteMeta, outdoorMask, axis, x, y, z);
+  const cell = readBlankCellGroup(
+    grid,
+    paletteMeta,
+    outdoorMask,
+    axis,
+    x,
+    y,
+    z,
+  );
   if (!cell) return false;
   const cellIdx = y * uLen + u;
   buf.groups[cellIdx] = cell.group;
@@ -218,7 +230,7 @@ const fillSlice = (
   buf: SliceBuffers,
   beltYSet: ReadonlySet<number>,
 ): boolean => {
-  buf.groups.fill('');
+  buf.groups.fill("");
   buf.isLight.fill(0);
   buf.nearOpen.fill(0);
   buf.seen.fill(0);
@@ -226,7 +238,10 @@ const fillSlice = (
   for (let y = 1; y < h; y += 1) {
     if (beltYSet.has(y)) continue;
     for (let u = 0; u < uLen; u += 1) {
-      if (fillSliceCell(grid, paletteMeta, outdoorMask, axis, v, u, y, uLen, buf)) any = true;
+      if (
+        fillSliceCell(grid, paletteMeta, outdoorMask, axis, v, u, y, uLen, buf)
+      )
+        any = true;
     }
   }
   return any;
@@ -286,7 +301,12 @@ const isBlankViolation = (
 ): boolean => {
   const { isLight, hasOpening, compArea, hasTrimArticulation } = rule;
   if (rect.w < 4 || rect.h < 3) return false;
-  if (hasTrimArticulation && rect.h <= 5 && rect.area <= 44 && (compArea <= 44 || hasOpening)) {
+  if (
+    hasTrimArticulation &&
+    rect.h <= 5 &&
+    rect.area <= 44 &&
+    (compArea <= 44 || hasOpening)
+  ) {
     return false;
   }
   if (isLight) return rect.area >= 30 || (!hasOpening && compArea >= 40);
@@ -314,7 +334,8 @@ const recordRectCandidate = (
 ): void => {
   if (cand.w < 4 || cand.h < 3) return;
   if (isBetterRect(cand, qualified)) Object.assign(qualified, cand);
-  if (isBetterRect(cand, violating) && isBlankViolation(rule, cand)) Object.assign(violating, cand);
+  if (isBetterRect(cand, violating) && isBlankViolation(rule, cand))
+    Object.assign(violating, cand);
 };
 
 const scanHistogramBest = (
@@ -335,7 +356,12 @@ const scanHistogramBest = (
       const left = stackL[top]!;
       const rw = u - left;
       const rh = stackH[top]!;
-      recordRectCandidate({ area: rw * rh, w: rw, h: rh, row, left }, rule, violating, qualified);
+      recordRectCandidate(
+        { area: rw * rh, w: rw, h: rh, row, left },
+        rule,
+        violating,
+        qualified,
+      );
       start = left;
     }
     if (curH > 0 && (top === 0 || stackH[top - 1]! < curH)) {
@@ -346,7 +372,11 @@ const scanHistogramBest = (
   }
 };
 
-const setMaskCells = (mask: Uint8Array, cells: readonly number[], value: number): void => {
+const setMaskCells = (
+  mask: Uint8Array,
+  cells: readonly number[],
+  value: number,
+): void => {
   for (const idx of cells) mask[idx] = value;
 };
 
@@ -364,7 +394,8 @@ const findComponentRect = (
   setMaskCells(buf.compMask, comp.cells, 1);
   for (let y = comp.minY; y <= comp.maxY; y += 1) {
     const row = y * uLen + comp.minU;
-    for (let u = 0; u < bboxW; u += 1) heights[u] = buf.compMask[row + u] ? heights[u]! + 1 : 0;
+    for (let u = 0; u < bboxW; u += 1)
+      heights[u] = buf.compMask[row + u] ? heights[u]! + 1 : 0;
     scanHistogramBest(buf, bboxW, y, rule, violating, qualified);
   }
   setMaskCells(buf.compMask, comp.cells, 0);
@@ -432,7 +463,11 @@ const evaluateBlankComponent = (
   };
 };
 
-const scanSliceWorst = (c: BlankEvalCtx, h: number, worst: BlankWallSummary): BlankWallSummary => {
+const scanSliceWorst = (
+  c: BlankEvalCtx,
+  h: number,
+  worst: BlankWallSummary,
+): BlankWallSummary => {
   let best = worst;
   for (let i = c.uLen; i < c.uLen * h; i += 1) {
     if (!c.buf.groups[i] || c.buf.seen[i] === 1) continue;
@@ -458,7 +493,9 @@ export const analyzeBlankExteriorWalls = (
 ): BlankWallSummary => {
   const hasTrimArticulation = trimCount >= 20;
   const articulatedSet = new Set(articulatedGables ?? []);
-  const beltYSet = hasTrimArticulation ? new Set(collectBeltCourseLevels(grid)) : new Set<number>();
+  const beltYSet = hasTrimArticulation
+    ? new Set(collectBeltCourseLevels(grid))
+    : new Set<number>();
   const [w, h, d] = grid.size;
   let worst: BlankWallSummary = {
     exceeded: false,
@@ -466,8 +503,8 @@ export const analyzeBlankExteriorWalls = (
     rectArea: 0,
     rectW: 0,
     rectH: 0,
-    direction: 'north',
-    material: 'none',
+    direction: "north",
+    material: "none",
     isLightMonotone: false,
   };
   for (const axis of WALL_DIRS) {
@@ -475,9 +512,32 @@ export const analyzeBlankExteriorWalls = (
     const uLen = axis.alongX ? w : d;
     const buf = createSliceBuffers(uLen, h);
     for (let v = 0; v < vLen; v += 1) {
-      if (!fillSlice(grid, paletteMeta, outdoorMask, axis, v, uLen, h, buf, beltYSet)) continue;
+      if (
+        !fillSlice(
+          grid,
+          paletteMeta,
+          outdoorMask,
+          axis,
+          v,
+          uLen,
+          h,
+          buf,
+          beltYSet,
+        )
+      )
+        continue;
       worst = scanSliceWorst(
-        { grid, paletteMeta, axis, v, uLen, buf, hasTrimArticulation, articulatedSet, beltYSet },
+        {
+          grid,
+          paletteMeta,
+          axis,
+          v,
+          uLen,
+          buf,
+          hasTrimArticulation,
+          articulatedSet,
+          beltYSet,
+        },
         h,
         worst,
       );

@@ -1,11 +1,11 @@
-import { ramp, round4 } from '@ashfox/internal-contracts';
-import type { StructureGrid } from '../../compiler/structure/contract';
-import { CARDINALS } from '../../compiler/structure/gridQuery';
-import { OUTWARD } from '../../compiler/structure/mesh/subvoxelTrim';
-import { analyzeBlankExteriorWalls, type BlankWallSummary } from './blankWall';
-import { isExteriorAir, type EnclosureResult } from './enclosure';
-import type { PaletteStateMeta } from './paletteMeta';
-import { scoreStructureSpecs, structureScoreSpec } from './scoreSpec';
+import { ramp, round4 } from "@ashfox/internal-contracts";
+import type { StructureGrid } from "../../compiler/structure/contract";
+import { CARDINALS } from "../../compiler/structure/gridQuery";
+import { OUTWARD } from "../../compiler/structure/mesh/subvoxelTrim";
+import { analyzeBlankExteriorWalls, type BlankWallSummary } from "./blankWall";
+import { isExteriorAir, type EnclosureResult } from "./enclosure";
+import type { PaletteStateMeta } from "./paletteMeta";
+import { scoreStructureSpecs, structureScoreSpec } from "./scoreSpec";
 
 interface FacadeStats {
   readonly facadeReliefRatio: number;
@@ -73,11 +73,12 @@ const accumulateFacadeBlock = (
   idx: number,
   acc: FacadeCounts,
 ): void => {
-  if (!meta.descriptor.solidOpaque || grid.customTags[idx] !== null) acc.reliefBlocks += 1;
+  if (!meta.descriptor.solidOpaque || grid.customTags[idx] !== null)
+    acc.reliefBlocks += 1;
   if (
     meta.descriptor.light ||
-    meta.descriptor.material === 'foliage' ||
-    meta.descriptor.shape === 'trapdoor'
+    meta.descriptor.material === "foliage" ||
+    meta.descriptor.shape === "trapdoor"
   ) {
     acc.exteriorAccents += 1;
   }
@@ -98,10 +99,14 @@ const accumulateFacadeCell = (
   const idx = (y * d + z) * w + x;
   const st = grid.voxels[idx]!;
   const meta = st > 0 ? paletteMeta[st]! : null;
-  if (meta && y >= roofMinY && (meta.isStair || meta.isSlab)) acc.roofShapeBlocks += 1;
-  const directions = meta ? ALL_CARDINAL_DIRECTIONS : enclosure.openingDirections[idx]!;
+  if (meta && y >= roofMinY && (meta.isStair || meta.isSlab))
+    acc.roofShapeBlocks += 1;
+  const directions = meta
+    ? ALL_CARDINAL_DIRECTIONS
+    : enclosure.openingDirections[idx]!;
   if (!meta && (directions === 0 || enclosure.interiorMask[idx] !== 0)) return;
-  if (!isExteriorFacing(grid, enclosure.outdoorMask, directions, x, y, z)) return;
+  if (!isExteriorFacing(grid, enclosure.outdoorMask, directions, x, y, z))
+    return;
   acc.facadeCells += 1;
   if (!meta || meta.isOpening) acc.openingCells += 1;
   if (meta) accumulateFacadeBlock(grid, meta, idx, acc);
@@ -132,15 +137,28 @@ export const analyzeFacade = (
   for (let y = 1; y < h; y += 1) {
     for (let z = 0; z < d; z += 1) {
       for (let x = 0; x < w; x += 1) {
-        accumulateFacadeCell(grid, paletteMeta, enclosure, roofMinY, x, y, z, acc);
+        accumulateFacadeCell(
+          grid,
+          paletteMeta,
+          enclosure,
+          roofMinY,
+          x,
+          y,
+          z,
+          acc,
+        );
       }
     }
   }
   const sil = analyzeHeightSilhouette(enclosure.topCoverY);
   const occupiedFacadeCells = acc.facadeCells - acc.openAirCells;
   return {
-    facadeReliefRatio: occupiedFacadeCells > 0 ? round4(acc.reliefBlocks / occupiedFacadeCells) : 0,
-    openingRatio: acc.facadeCells > 0 ? round4(acc.openingCells / acc.facadeCells) : 0,
+    facadeReliefRatio:
+      occupiedFacadeCells > 0
+        ? round4(acc.reliefBlocks / occupiedFacadeCells)
+        : 0,
+    openingRatio:
+      acc.facadeCells > 0 ? round4(acc.openingCells / acc.facadeCells) : 0,
     roofShapeBlocks: acc.roofShapeBlocks,
     footprintCols: sil.footprintCols,
     heightVariance: sil.heightVariance,
@@ -160,9 +178,9 @@ const collectMassingFeatures = (grid: StructureGrid) => {
   const jettyFloors = grid.floors.filter(
     (f) => f.jetty && Object.values(f.jetty).some((v) => (v ?? 0) > 0),
   ).length;
-  const octagonRooms = grid.rooms.filter((r) => r.shape === 'octagon').length;
+  const octagonRooms = grid.rooms.filter((r) => r.shape === "octagon").length;
   const bayArcadeOpenings = grid.openings.filter(
-    (o) => o.kind === 'bay_window' || o.kind === 'arcade',
+    (o) => o.kind === "bay_window" || o.kind === "arcade",
   ).length;
   const multiRoofWings = Math.max(0, grid.roofCount - 1);
   return { jettyFloors, octagonRooms, bayArcadeOpenings, multiRoofWings };
@@ -178,17 +196,24 @@ const archRatios = (
 ) => {
   const massing = collectMassingFeatures(grid);
   const massingBonus =
-    massing.jettyFloors + massing.octagonRooms + massing.bayArcadeOpenings + massing.multiRoofWings;
+    massing.jettyFloors +
+    massing.octagonRooms +
+    massing.bayArcadeOpenings +
+    massing.multiRoofWings;
   return {
     footprint:
-      0.55 * ramp(blockCount, 40, 220) + 0.45 * ramp(Math.min(grid.size[0], grid.size[2]), 5, 11),
+      0.55 * ramp(blockCount, 40, 220) +
+      0.45 * ramp(Math.min(grid.size[0], grid.size[2]), 5, 11),
     roof: Math.min(
       1,
       0.45 * ramp(facade.roofShapeBlocks + grid.roofCount * 12, 4, 24) +
         0.25 * (grid.hasRoofTrim || facade.roofShapeBlocks >= 12 ? 1 : 0) +
         0.3 *
           ramp(
-            facade.heightVariance + grid.dormerCount + grid.chimneyCount + massing.multiRoofWings,
+            facade.heightVariance +
+              grid.dormerCount +
+              grid.chimneyCount +
+              massing.multiRoofWings,
             0.5,
             2.2,
           ),
@@ -202,7 +227,12 @@ const archRatios = (
     comp: Math.min(
       1,
       Math.max(
-        0.4 * ramp(grid.rooms.length + grid.floors.length + massing.octagonRooms, 1, 4) +
+        0.4 *
+          ramp(
+            grid.rooms.length + grid.floors.length + massing.octagonRooms,
+            1,
+            4,
+          ) +
           0.35 * ramp(interiorCells, 16, 80) +
           0.25 * (accessibleDoorways >= 1 ? 1 : 0) +
           0.12 * ramp(massing.jettyFloors + massing.bayArcadeOpenings, 1, 3),
@@ -223,47 +253,54 @@ export const evaluateArchitecture = (
   accessibleDoorways: number,
   facade: FacadeStats,
 ) => {
-  const r = archRatios(grid, blockCount, shapeKinds, interiorCells, accessibleDoorways, facade);
-  return scoreStructureSpecs('architecture', [
+  const r = archRatios(
+    grid,
+    blockCount,
+    shapeKinds,
+    interiorCells,
+    accessibleDoorways,
+    facade,
+  );
+  return scoreStructureSpecs("architecture", [
     structureScoreSpec(
-      'arch.footprint',
-      'Structural Massing & Scale',
+      "arch.footprint",
+      "Structural Massing & Scale",
       r.footprint,
       7,
       blockCount,
       200,
-      `${blockCount} blocks across ${grid.size.join('x')}`,
-      'Expand structural footprint and vertical massing.',
+      `${blockCount} blocks across ${grid.size.join("x")}`,
+      "Expand structural footprint and vertical massing.",
     ),
     structureScoreSpec(
-      'arch.roof_craft',
-      'Roof Form & Silhouette',
+      "arch.roof_craft",
+      "Roof Form & Silhouette",
       r.roof,
       9,
       facade.roofShapeBlocks,
       20,
       r.roofDetail,
-      'Add pitched stair/slab roof, overhang trim, dormers, or chimney silhouette.',
+      "Add pitched stair/slab roof, overhang trim, dormers, or chimney silhouette.",
     ),
     structureScoreSpec(
-      'arch.form_variety',
-      'Form & Shape Variety',
+      "arch.form_variety",
+      "Form & Shape Variety",
       r.form,
       8,
       shapeKinds,
       6,
       `${shapeKinds} distinct block shapes`,
-      'Combine stairs, slabs, walls, fences, and trims for richer form contrast.',
+      "Combine stairs, slabs, walls, fences, and trims for richer form contrast.",
     ),
     structureScoreSpec(
-      'arch.composition',
-      'Spatial Composition',
+      "arch.composition",
+      "Spatial Composition",
       r.comp,
       6,
       r.rooms,
       3,
       `${grid.rooms.length} declared rooms, ${interiorCells} interior cells`,
-      'Organize multi-room or multi-floor layouts with clear entrances.',
+      "Organize multi-room or multi-floor layouts with clear entrances.",
     ),
   ]);
 };
@@ -279,17 +316,21 @@ const facadeRatios = (
       ? ramp(1 - facade.openingRatio, 0.25, 0.55)
       : ramp(facade.openingRatio, 0.02, 0.08);
   const bayArcade = grid.openings.filter(
-    (o) => o.kind === 'bay_window' || o.kind === 'arcade',
+    (o) => o.kind === "bay_window" || o.kind === "arcade",
   ).length;
   const trimBonus = trimCount > 0 ? ramp(trimCount, 4, 40) : 0;
   return {
     relief: Math.min(
       1,
-      ramp(facade.facadeReliefRatio, 0.02, 0.16) + 0.22 * trimBonus + 0.15 * ramp(bayArcade, 1, 3),
+      ramp(facade.facadeReliefRatio, 0.02, 0.16) +
+        0.22 * trimBonus +
+        0.15 * ramp(bayArcade, 1, 3),
     ),
     openings: Math.min(
       1,
-      0.65 * openingSweet + 0.35 * (accessibleDoorways >= 1 ? 1 : 0) + 0.15 * ramp(bayArcade, 1, 2),
+      0.65 * openingSweet +
+        0.35 * (accessibleDoorways >= 1 ? 1 : 0) +
+        0.15 * ramp(bayArcade, 1, 2),
     ),
     accents: ramp(
       facade.exteriorAccents +
@@ -313,46 +354,46 @@ export const evaluateFacade = (
   trimCount = 0,
 ) => {
   const r = facadeRatios(grid, accessibleDoorways, facade, trimCount);
-  return scoreStructureSpecs('facade', [
+  return scoreStructureSpecs("facade", [
     structureScoreSpec(
-      'facade.relief',
-      'Facade Relief & Depth',
+      "facade.relief",
+      "Facade Relief & Depth",
       r.relief,
       9,
       facade.facadeReliefRatio,
       0.16,
       r.reliefDetail,
-      'Break flat walls with recessed windows, shutters, sills, lintels, and pilasters.',
+      "Break flat walls with recessed windows, shutters, sills, lintels, and pilasters.",
     ),
     structureScoreSpec(
-      'facade.openings',
-      'Openings & Fenestration Rhythm',
+      "facade.openings",
+      "Openings & Fenestration Rhythm",
       r.openings,
       7,
       facade.openingRatio,
       0.1,
       `${Math.round(facade.openingRatio * 100)}% openings, ${accessibleDoorways} doorway(s)`,
-      'Add framed windows and doors across primary elevations.',
+      "Add framed windows and doors across primary elevations.",
     ),
     structureScoreSpec(
-      'facade.framing',
-      'Timber/Stone Structural Framing',
+      "facade.framing",
+      "Timber/Stone Structural Framing",
       ramp(facade.framingBlocks + grid.semanticStats.facadeCount * 4, 2, 16),
       5,
       facade.framingBlocks,
       16,
       `${facade.framingBlocks} framing/column elements`,
-      'Add corner posts, horizontal timber beams, or plinth stone trims.',
+      "Add corner posts, horizontal timber beams, or plinth stone trims.",
     ),
     structureScoreSpec(
-      'facade.accents',
-      'Exterior Lanterns & Trim Accents',
+      "facade.accents",
+      "Exterior Lanterns & Trim Accents",
       r.accents,
       4,
       facade.exteriorAccents,
       6,
       `${facade.exteriorAccents} exterior accent blocks`,
-      'Mount exterior wall lanterns, shutters, flower boxes, or porch railings.',
+      "Mount exterior wall lanterns, shutters, flower boxes, or porch railings.",
     ),
   ]);
 };

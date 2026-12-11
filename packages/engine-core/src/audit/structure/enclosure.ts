@@ -1,17 +1,17 @@
-import { round4 } from '@ashfox/internal-contracts';
+import { round4 } from "@ashfox/internal-contracts";
 import type {
   StructureGrid,
   StructureOpeningMeta,
   StructureRoomMeta,
-} from '../../compiler/structure/contract';
-import { CARDINALS } from '../../compiler/structure/gridQuery';
+} from "../../compiler/structure/contract";
+import { CARDINALS } from "../../compiler/structure/gridQuery";
 import {
   classifyRoomCell,
   isEnclosedRoom,
   isOctagonOutside,
-} from '../../compiler/structure/ops/octagon';
-import { buildBreachSet, scanRoomEnvelopeBreaches } from './envelope';
-import type { PaletteStateMeta } from './paletteMeta';
+} from "../../compiler/structure/ops/octagon";
+import { buildBreachSet, scanRoomEnvelopeBreaches } from "./envelope";
+import type { PaletteStateMeta } from "./paletteMeta";
 
 export interface ConnectivityResult {
   readonly blockCount: number;
@@ -66,7 +66,10 @@ const visitSolidNeighbors = (
   }
 };
 
-const collectFloatingTargets = (grid: StructureGrid, visited: Uint8Array): readonly string[] => {
+const collectFloatingTargets = (
+  grid: StructureGrid,
+  visited: Uint8Array,
+): readonly string[] => {
   const [w, _h, d] = grid.size;
   const targets: string[] = [];
   for (let i = 0; i < grid.voxels.length && targets.length < 3; i += 1) {
@@ -80,7 +83,9 @@ const collectFloatingTargets = (grid: StructureGrid, visited: Uint8Array): reado
 };
 
 /** Verifies foundation contact at Y=0 and full structural continuity to ground. */
-export const analyzeConnectivity = (grid: StructureGrid): ConnectivityResult => {
+export const analyzeConnectivity = (
+  grid: StructureGrid,
+): ConnectivityResult => {
   const [w, _h, d] = grid.size;
   const total = grid.voxels.length;
   const visited = new Uint8Array(total);
@@ -100,7 +105,9 @@ export const analyzeConnectivity = (grid: StructureGrid): ConnectivityResult => 
     visitSolidNeighbors(grid, queue[head]!, visited, queue);
   }
   const singleComponent = blockCount > 0 && queue.length === blockCount;
-  const floatingTargets = singleComponent ? [] : collectFloatingTargets(grid, visited);
+  const floatingTargets = singleComponent
+    ? []
+    : collectFloatingTargets(grid, visited);
   return { blockCount, grounded, singleComponent, floatingTargets };
 };
 
@@ -162,10 +169,14 @@ const floodOutdoorAtY = (
     const col = queue[head]!;
     const cx = col % w;
     const cz = Math.floor(col / w);
-    if (cx > 0) tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx - 1, y, cz);
-    if (cx + 1 < w) tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx + 1, y, cz);
-    if (cz > 0) tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx, y, cz - 1);
-    if (cz + 1 < d) tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx, y, cz + 1);
+    if (cx > 0)
+      tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx - 1, y, cz);
+    if (cx + 1 < w)
+      tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx + 1, y, cz);
+    if (cz > 0)
+      tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx, y, cz - 1);
+    if (cz + 1 < d)
+      tryPushOutdoor2d(grid, paletteMeta, outdoor, queue, cx, y, cz + 1);
   }
 };
 
@@ -209,7 +220,7 @@ const markRoomBounds = (
   for (let y = y0; y <= y1; y += 1) {
     for (let z = z0; z <= z1; z += 1) {
       for (let x = x0; x <= x1; x += 1) {
-        if (classifyRoomCell(room, x, y, z) !== 'interior') continue;
+        if (classifyRoomCell(room, x, y, z) !== "interior") continue;
         checked += recordInteriorCell(
           grid,
           paletteMeta,
@@ -272,8 +283,10 @@ const scanVoxelLayers = (
 ): number => {
   const [w, h, d] = grid.size;
   const layerSize = w * d;
-  const outdoorAt = (y: number) => outdoorMask.subarray(y * layerSize, (y + 1) * layerSize);
-  for (let y = 0; y < h; y += 1) floodOutdoorAtY(grid, paletteMeta, y, outdoorAt(y));
+  const outdoorAt = (y: number) =>
+    outdoorMask.subarray(y * layerSize, (y + 1) * layerSize);
+  for (let y = 0; y < h; y += 1)
+    floodOutdoorAtY(grid, paletteMeta, y, outdoorAt(y));
   let checked = 0;
   for (let y = 1; y < h - 1; y += 1) {
     checked += markVoxelEnclosedLayer(
@@ -300,7 +313,8 @@ const markRoomEnvelope = (
   const { from, to } = room;
   for (let z = Math.max(0, from[2]); z <= Math.min(d - 1, to[2]); z += 1) {
     for (let x = Math.max(0, from[0]); x <= Math.min(w - 1, to[0]); x += 1) {
-      if (room.shape === 'octagon' && isOctagonOutside(x, z, from, to)) continue;
+      if (room.shape === "octagon" && isOctagonOutside(x, z, from, to))
+        continue;
       for (let y = Math.max(0, from[1]); y <= Math.min(h - 1, to[1]); y += 1) {
         outdoorMask[(y * d + z) * w + x] = 0;
       }
@@ -330,7 +344,7 @@ const markOpeningAir = (
 const indexOpeningAir = (grid: StructureGrid): Uint8Array => {
   const directions = new Uint8Array(grid.voxels.length);
   for (const opening of grid.openings) {
-    if (opening.kind === 'arch' || opening.kind === 'arcade') {
+    if (opening.kind === "arch" || opening.kind === "arcade") {
       markOpeningAir(grid, opening, directions);
     }
   }
@@ -346,7 +360,9 @@ export const isExteriorAir = (
   z: number,
 ): boolean => {
   const [w, , d] = grid.size;
-  return x < 0 || x >= w || z < 0 || z >= d || outdoorMask[(y * d + z) * w + x] === 1;
+  return (
+    x < 0 || x >= w || z < 0 || z >= d || outdoorMask[(y * d + z) * w + x] === 1
+  );
 };
 
 /** Computes roof coverage, interior room masks, vertical sky leaks, and lateral envelope integrity. */
@@ -369,7 +385,14 @@ export const analyzeEnclosure = (
     outdoorMask.fill(1);
     for (const room of enclosedRooms) {
       markRoomEnvelope(grid, room, outdoorMask);
-      checkedCells += markRoomBounds(grid, paletteMeta, room, topCoverY, interiorMask, leakedCols);
+      checkedCells += markRoomBounds(
+        grid,
+        paletteMeta,
+        room,
+        topCoverY,
+        interiorMask,
+        leakedCols,
+      );
       envelopeBreachCells += scanRoomEnvelopeBreaches(
         grid,
         paletteMeta,
@@ -403,7 +426,8 @@ export const analyzeEnclosure = (
     openingDirections,
     interiorCells,
     skyLeakCells: leakedCols.size,
-    skyLeakRate: interiorCells > 0 ? round4(Math.min(1, leakedCols.size / colDenom)) : 0,
+    skyLeakRate:
+      interiorCells > 0 ? round4(Math.min(1, leakedCols.size / colDenom)) : 0,
     leakTargets: [...leakedCols.values()].slice(0, 4),
     roofedInteriorChecked: checkedCells > 0,
     envelopeBreachCells,
