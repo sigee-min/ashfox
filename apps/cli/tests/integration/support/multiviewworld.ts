@@ -31,7 +31,7 @@ world multiview_probe {
     camera = perspective;
     position = (-40, 32, 64);
     target = (0, 4, 0);
-    fov = 54;
+    camera { fov = 54; }
     width = 96;
     height = 64;
   }
