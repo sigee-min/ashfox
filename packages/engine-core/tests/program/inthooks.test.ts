@@ -10,9 +10,12 @@ import {
   type StructureGrid,
   type StructureSourceUnit,
 } from '../../src/index';
+import { MAX_STRUCTURE_DIM } from '../../src/project/structure/contract';
 import { mergeInteriorHooks } from '../../src/compiler/structure/interior/hooksBridge';
 import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
-import { prepareHookSchemas } from '../../src/sdk/hookSchemaBase';
+import { emitGodotHookSchemas } from '../../src/sdk/godot/hookSchemas';
+import { emitThreeHookSchemas } from '../../src/sdk/three/hookSchemas';
+import { emitUnityHookSchemas } from '../../src/sdk/unity/hookSchemas';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -177,6 +180,55 @@ assert.equal(partitionSlide.props.locked, false);
 assert.equal('swing_deg' in partitionSlide.props, false);
 assert.equal('mode' in partitionSlide.props, false);
 
+// 3b. Large sliding partition (>32 blocks, within MAX_STRUCTURE_DIM) compiles without clamping travel.
+const LARGE_SLIDE_SRC = `ashfox 1
+structure large_shoji_hall {
+  density = 2;
+  seed = 101;
+  size = (48b, 10b, 13b);
+  data_version = 3955;
+
+  palette {
+    stone = "minecraft:stone_bricks";
+    oak = "minecraft:oak_planks";
+    plaster = "minecraft:white_terracotta";
+    log = "minecraft:dark_oak_log[axis=y]";
+    beam = "minecraft:dark_oak_log[axis=x]";
+    spruce = "minecraft:spruce_planks";
+    door = "minecraft:dark_oak_door[facing=north,half=lower,hinge=left,open=false]";
+  }
+
+  floor main {
+    y = 0b;
+    height = 7b;
+    room grand_hall {
+      from = (1b, 1b);
+      size = (46b, 11b);
+      kind = study;
+      plinth = stone;
+      floor = oak;
+      wall = plaster;
+      frame = log;
+      ceiling = spruce;
+      interior {
+        dna { arch = japanese; mood = warm_hearth; organic = 0.25; }
+        partition grand_screen { style = sliding_shoji; axis = x; at = 6; from = 2; to = 45; doorway_at = 3; doorway_width = 40; }
+      }
+    }
+    facade grand_hall.south {
+      door { at = 4b; width = 1b; height = 2b; block = door; hinge = left; frame = log; lintel = beam; }
+    }
+  }
+}
+`;
+const largeShoji = compileSource('large_shoji_hall.ashfox', LARGE_SLIDE_SRC);
+assert.ok(largeShoji.hooks);
+const largePartitionSlide = largeShoji.hooks.anchors.find(
+  (a) => a.schema === 'std.door_slide' && a.props.target_id === 'grand_screen',
+);
+assert.ok(largePartitionSlide, 'Expected large sliding partition anchor');
+assert.equal(largePartitionSlide.props.travel, 40);
+
 // 4. Authored hooks pass the exact same schema checks and reject invalid units/ranges/fields.
 const authoredOk = validateHooksUnit(
   parseHooksSource(
@@ -188,6 +240,7 @@ const authoredOk = validateHooksUnit(
       anchor hearth_sfx : std.sfx { at = (4b, 1b, 4b); sound = "ambient/hearth_crackle"; cue_kind = "hearth_crackle"; gain_db = -8db; radius = 8; loop = true; }
       anchor seat_1 : std.sit { at = (5b, 0b, 5b); prop_id = "chair_1"; }
       anchor door_r : std.door_hinge { at = (6b, 0b, 6b); side = right; swing_deg = 95deg; pivot_offset = (0.5b, 0b, 0b); target_id = "door_1"; }
+      anchor door_plain_pivot : std.door_hinge { at = (7b, 0b, 6b); side = left; pivot_offset = (-0.5, 0, 0); }
     }
     `,
     'authored_interior.ashfox',
@@ -201,8 +254,11 @@ const authoredBad = validateHooksUnit(
     structure authored_bad {
       anchor bad_hinge_unit : std.door_hinge { at = (0b, 0b, 0b); swing_deg = 1b; mode = slide; }
       anchor bad_hinge_range : std.door_hinge { at = (1b, 0b, 0b); swing_deg = 5deg; }
+      anchor bad_hinge_pivot_deg : std.door_hinge { at = (1b, 0b, 1b); pivot_offset = (90deg, 0deg, 0deg); }
+      anchor bad_hinge_pivot_time : std.door_hinge { at = (1b, 0b, 2b); pivot_offset = (1s, 0s, 0s); }
       anchor bad_slide_unit : std.door_slide { at = (2b, 0b, 0b); travel = 90deg; }
       anchor bad_slide_range : std.door_slide { at = (3b, 0b, 0b); travel = 0b; }
+      anchor bad_slide_over_max : std.door_slide { at = (3b, 0b, 1b); travel = ${MAX_STRUCTURE_DIM + 1}b; }
       anchor bad_sfx_gain : std.sfx { at = (4b, 0b, 0b); sound = "ambient/chime"; gain_db = -80db; }
     }
     `,
@@ -214,6 +270,14 @@ const badCodes = new Set(authoredBad.diagnostics.map((d) => d.code));
 assert.ok(badCodes.has('hooks.invalid-property-unit'));
 assert.ok(badCodes.has('hooks.unknown-property'));
 assert.ok(badCodes.has('hooks.out-of-range'));
+const pivotUnitDiags = authoredBad.diagnostics.filter(
+  (d) => d.code === 'hooks.invalid-property-unit' && d.token === 'pivot_offset',
+);
+assert.equal(
+  pivotUnitDiags.length,
+  2,
+  'Expected pivot_offset to reject degree and second vector units',
+);
 
 // 5. Generated hooks fail closed through the same validator when given invalid ranges.
 const makeGridWithHook = (hook: PlayableInteriorHook): StructureGrid => ({
@@ -263,15 +327,51 @@ assert.throws(
   /hooks\.out-of-range/,
 );
 
-// 6. All standard schemas (including generated interior schemas) compile cleanly for SDK bindings.
-for (const target of ['three', 'unity', 'godot'] as const) {
-  const prepared = prepareHookSchemas(target, STD_SCHEMAS);
-  assert.equal(prepared.length, STD_SCHEMAS.length);
-  const ids = new Set(prepared.map((p) => p.schema.id));
-  assert.ok(ids.has('std.door_slide'));
-  assert.ok(ids.has('std.toggle_light'));
-  assert.ok(ids.has('std.station'));
-  assert.ok(ids.has('std.sfx'));
+assert.throws(
+  () =>
+    mergeInteriorHooks(
+      makeGridWithHook({
+        kind: 'slide',
+        id: 'bad_slide_over_max',
+        position: [2, 0, 2],
+        facing: 'south',
+        pivot: [2, 0, 2],
+        travel: MAX_STRUCTURE_DIM + 1,
+        target_id: 'slide_over',
+      }),
+      undefined,
+    ),
+  /hooks\.out-of-range/,
+);
+
+// 6. All standard schemas emit valid SDK bindings across Three.js, Unity, and Godot.
+const threeBindings = emitThreeHookSchemas(STD_SCHEMAS);
+const unityBindings = emitUnityHookSchemas(STD_SCHEMAS).join('\n');
+const godotBindings = emitGodotHookSchemas(STD_SCHEMAS).join('\n');
+
+for (const name of ['StdDoorHinge', 'StdDoorSlide', 'StdToggleLight', 'StdStation', 'StdSfx']) {
+  assert.ok(threeBindings.includes(`export interface ${name}`), `Three.js missing ${name}`);
+  assert.ok(unityBindings.includes(`public sealed class ${name}`), `Unity missing ${name}`);
+  assert.ok(godotBindings.includes(`class ${name}:`), `Godot missing ${name}`);
 }
+
+// Godot bounded fields use @export_range without a duplicate @export; nullable bounded fields stay Variant.
+assert.match(
+  godotBindings,
+  new RegExp(`@export_range\\(0\\.1, ${MAX_STRUCTURE_DIM}\\)\\n\\s+var travel: float = 1`),
+);
+assert.match(godotBindings, /@export_range\(15, 180\)\n\s+var swing_deg: float = 90/);
+assert.match(godotBindings, /# range: -60\.\.12\n\s+var gain_db: Variant = null/);
+assert.match(godotBindings, /@export var locked: bool = false/);
+assert.doesNotMatch(
+  godotBindings,
+  /@export_range\([^)]*\)\n\s*@export\b/,
+  'Godot must not emit both @export_range and @export on the same member',
+);
+assert.doesNotMatch(
+  godotBindings,
+  /@export_range\([^)]*\)\n\s*var\s+\w+:\s*Variant\b/,
+  'Godot must not apply @export_range to nullable Variant members',
+);
 
 console.log('inthooks.test.ts passed');

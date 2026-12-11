@@ -1,4 +1,5 @@
 import type { SourcePosition } from '../project/source/contract';
+import { MAX_STRUCTURE_DIM } from '../project/structure/contract';
 import type {
   HookFieldType,
   HookNumberUnit,
@@ -146,7 +147,7 @@ export const STD_DOOR_HINGE_SCHEMA = stdSchema(
       enumVal('left'),
     ),
     field('swing_deg', { kind: 'float', min: 15, max: 180 }, true, numVal(90, 'degree'), 'degree'),
-    field('pivot_offset', { kind: 'vec3' }, true),
+    field('pivot_offset', { kind: 'vec3' }, true, undefined, 'block'),
     field('target_id', { kind: 'string' }, true),
     field('connects_a', { kind: 'string' }, true),
     field('connects_b', { kind: 'string' }, true),
@@ -159,7 +160,13 @@ export const STD_DOOR_SLIDE_SCHEMA = stdSchema(
   'door_slide',
   ['anchor'],
   [
-    field('travel', { kind: 'float', min: 0.1, max: 32 }, true, numVal(1, 'block'), 'block'),
+    field(
+      'travel',
+      { kind: 'float', min: 0.1, max: MAX_STRUCTURE_DIM },
+      true,
+      numVal(1, 'block'),
+      'block',
+    ),
     field('target_id', { kind: 'string' }, true),
     field('connects_a', { kind: 'string' }, true),
     field('connects_b', { kind: 'string' }, true),
