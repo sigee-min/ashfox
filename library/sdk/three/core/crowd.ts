@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markPointCasterMotion } from './shadowCasters';
 import { threeAdapter, type ThreeProgramHook } from './adapter';
 import { INSTANCE_SCRATCH, isSecondaryLod, type AshfoxTemplate } from './assets';
 import { splitAerialMaterialState } from './helpers';
@@ -363,7 +364,10 @@ export function createCrowdGroup(
       for (const m of meshes) m.count = activeCount;
     },
     update(dt) {
-      if (dt > 0) timeRef.value += dt;
+      if (dt > 0) {
+        timeRef.value += dt;
+        for (const mesh of meshes) if (mesh.customDistanceMaterial) markPointCasterMotion(mesh);
+      }
       if (dirtyMatrix || dirtyAnim || dirtyColor) commit();
     },
     commit,

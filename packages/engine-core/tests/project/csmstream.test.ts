@@ -337,6 +337,7 @@ function assertTierMemoryAndDraws(): void {
     LookQualityTier,
     (typeof LOOK_QUALITY_TIERS)[LookQualityTier],
   ][]) {
+    const faceBudget = spec.pointShadowFacesPerFrame;
     for (const [width, height] of [
       [1920, 1080],
       [2560, 1440],
@@ -348,8 +349,13 @@ function assertTierMemoryAndDraws(): void {
       camera.position.set(0, 5, 20);
       camera.lookAt(0, 0, 0);
       const casters = [0, 1].map((i) => {
-        const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
-        mesh.position.x = i * 2;
+        // Both selected lamps lie within both caster bounds; all budgeted faces submit
+        // both draws, preserving the worst-case fixture rather than relying on culling.
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(12, 12, 12),
+          new THREE.MeshStandardMaterial(),
+        );
+        mesh.position.set(i * 2, 3, 20);
         mesh.frustumCulled = false;
         root.add(mesh);
         return mesh;
@@ -375,7 +381,7 @@ function assertTierMemoryAndDraws(): void {
       scene.userData.__ashfoxWaterPostRegistry = { meshes, mats };
       const planar = createAshfoxPlanarWaterController();
       planar.refreshMeshes(meshes, 0);
-      const { renderer, targets, draws } = mockRenderer(
+      const { renderer, targets, draws, cubeClears, pointDraws } = mockRenderer(
         scene,
         Math.round(width! * spec.renderScale),
         Math.round(height! * spec.renderScale),
@@ -396,10 +402,9 @@ function assertTierMemoryAndDraws(): void {
         assert.equal(pmremBytes, 8 * 768 * 1024, 'only the depthless PMREM atlas remains live');
         renderShadowDraws(renderer, scene, camera);
         const shadowDraws = draws() - bakedDraws;
-        assert.equal(
-          shadowDraws,
-          casters.length * (spec.csmCascades + 6 * spec.shadowedPointLights),
-        );
+        assert.equal(shadowDraws, casters.length * (spec.csmCascades + faceBudget));
+        assert.equal(cubeClears.length, 6 * spec.shadowedPointLights + faceBudget);
+        assert.equal(pointDraws(), casters.length * faceBudget);
         planar.renderReflection(renderer, scene, camera, mats, meshes);
         post.setEnabled(true);
         assert.equal(post.render(camera), true);
@@ -429,23 +434,27 @@ function assertTierMemoryAndDraws(): void {
         console.log(
           `${tier} ${width}x${height}: ${(totalBytes / mib).toFixed(2)} MiB, ${draws() - bakedDraws} draws (${shadowDraws} shadow)`,
         );
-        // Move the ranking to other slots and execute real shadow allocations again.
         const slots = pointLights(root);
         const previouslyShadowed = slots.filter((light) => light.castShadow);
-        if (spec.shadowedPointLights) {
-          const refreshed = new Set<THREE.PointLight>();
-          for (let frame = 0; frame < 2; frame++) {
-            atmo.update(camera, 1 / 60);
-            const due = previouslyShadowed.filter((light) => light.shadow.needsUpdate);
-            assert.equal(due.length, 1);
-            refreshed.add(due[0]!);
-            const beforeRefresh = draws();
-            renderShadowDraws(renderer, scene, camera);
-            const cascadeDraws = spec.csmCascades === 1 || frame === 0 ? spec.csmCascades : 1;
-            assert.equal(draws() - beforeRefresh, casters.length * (cascadeDraws + 6));
-          }
-          assert.equal(refreshed.size, spec.shadowedPointLights, 'every selected cube refreshes');
+        // Initial cubes drain within four frames; then static casters stay clean.
+        for (let frame = 1; frame <= 4; frame++) {
+          atmo.update(camera, 1 / 60);
+          const beforeRefresh = draws();
+          const beforePoint = pointDraws();
+          const beforeClear = cubeClears.length;
+          renderShadowDraws(renderer, scene, camera);
+          const cascadeDraws = spec.csmCascades === 1 || frame % 2 === 1 ? spec.csmCascades : 1;
+          const remaining = Math.max(0, 6 * spec.shadowedPointLights - frame * faceBudget);
+          const serviced = Math.min(remaining, faceBudget);
+          assert.equal(cubeClears.length - beforeClear, serviced);
+          assert.equal(pointDraws() - beforePoint, casters.length * serviced);
+          assert.equal(draws() - beforeRefresh, casters.length * (cascadeDraws + serviced));
         }
+        assert.ok(
+          previouslyShadowed.every(
+            (light) => light.shadow.intensity === 1 && !light.shadow.needsUpdate,
+          ),
+        );
         camera.position.z = 25;
         camera.lookAt(0, 0, 0);
         atmo.update(camera, 0.1);

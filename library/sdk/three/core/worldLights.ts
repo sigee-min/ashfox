@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../spec/atmo';
-import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
+import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { WorldFrameClock } from './worldFrame';
+import { createWorldPointShadows } from './worldPointShadows';
 import type {
   AshfoxWorldLightFixture,
   AshfoxWorldLoadOptions,
@@ -39,7 +40,6 @@ interface PointSlot {
   readonly light: THREE.PointLight;
   source?: ScheduledLight;
   power: number;
-  lastShadowRefresh: number;
 }
 
 /** A chunk material cloned so its emissive can follow the time stage. */
@@ -349,14 +349,13 @@ function createPointSlot(root: THREE.Group): PointSlot {
   const light = new THREE.PointLight(0xffffff, 0, 0, POINT_LIGHT_DECAY);
   light.visible = false;
   light.shadow.mapSize.set(256, 256);
-  // A point refresh submits six faces. Round-robin the selected static-position
-  // lamps instead of rendering both cubes on every update.
   light.shadow.autoUpdate = false;
-  light.shadow.camera.near = 0.1;
+  light.shadow.needsUpdate = false;
+  light.shadow.intensity = 0;
   light.shadow.normalBias = 0.025;
   light.shadow.bias = -0.0003;
   root.add(light);
-  return { light, power: 0, lastShadowRefresh: -1 };
+  return { light, power: 0 };
 }
 
 /** The dimmest slot still holding a light the ranking no longer wants, for a better light. */
@@ -378,9 +377,6 @@ function setPointSource(slot: PointSlot, source: ScheduledLight) {
   light.position.set(...data.position);
   light.color.set(data.color);
   light.distance = radius;
-  light.shadow.camera.far = Math.max(0.2, radius);
-  light.shadow.camera.updateProjectionMatrix();
-  light.shadow.needsUpdate = true;
 }
 
 function updatePointSlot(
@@ -484,8 +480,12 @@ type WorldLightingOptions = NonNullable<AshfoxWorldLoadOptions['lighting']> & {
 function resolveLightPoolBudget(
   state?: AshfoxWorldStateMeta,
   options?: WorldLightingOptions,
-): { readonly count: number; readonly shadows: number } {
-  const spec = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
+): {
+  readonly count: number;
+  readonly shadows: number;
+  readonly faceBudget: number;
+} {
+  const spec: LookQualitySpec = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
   const requested = options?.maxLights ?? state?.maxPointLights ?? spec.maxPointLights;
   const count = Number.isFinite(requested)
     ? Math.max(0, Math.min(spec.maxPointLights, Math.floor(requested)))
@@ -497,7 +497,7 @@ function resolveLightPoolBudget(
       ? Math.max(0, Math.min(spec.shadowedPointLights, Math.floor(requestedShadows)))
       : spec.shadowedPointLights,
   );
-  return { count, shadows };
+  return { count, shadows, faceBudget: spec.pointShadowFacesPerFrame };
 }
 
 export function createWorldLighting(
@@ -508,7 +508,8 @@ export function createWorldLighting(
   const group = new THREE.Group();
   group.name = 'ashfoxWorldLights';
   root.add(group);
-  const { count, shadows } = resolveLightPoolBudget(state, options);
+  const { count, shadows, faceBudget } = resolveLightPoolBudget(state, options);
+  const pointShadows = createWorldPointShadows(faceBudget);
   const slots = Array.from({ length: count }, () => createPointSlot(group));
   const index = binWorldLights(state);
   const selection = createLightSelectionScratch(count);
@@ -519,9 +520,10 @@ export function createWorldLighting(
   let stage = state?.defaultStage ?? 'noon';
   const lightTime = new WorldFrameClock();
   let initial = true;
-  let shadowFrame = 0;
   const controller = {
     addInteriorLights: index.addInteriorLights,
+    attachPointShadows: pointShadows.attach,
+    renderPointShadows: pointShadows.renderShadows,
     setStage(next: string) {
       stage = next;
       for (const window of windows.values()) window.apply(stage);
@@ -558,42 +560,19 @@ export function createWorldLighting(
         if (assigned) continue;
         free ??= reclaimSlot(slots, nearby);
         if (!free) break;
+        pointShadows.replaceSource(free.light);
         setPointSource(free, source);
         free.power = 0;
       }
       const blend = initial ? 1 : 1 - Math.exp(-Math.max(0, dt) * 8);
       initial = false;
-      // Ranking may reorder the same sources every update. Pick the oldest
-      // selected slot, so that a rank swap cannot starve a cube.
-      let refresh: PointSlot | undefined;
-      for (const slot of slots) {
-        if (!findRankedLight(nearby, slot.source)?.shadowed) continue;
-        if (!refresh || slot.lastShadowRefresh < refresh.lastShadowRefresh) refresh = slot;
-      }
-      shadowFrame += 1;
+      pointShadows.advance();
       const elapsed = lightTime.value;
       for (let i = 0; i < slots.length; i += 1) {
         const slot = slots[i]!;
         const entry = findRankedLight(nearby, slot.source);
         updatePointSlot(slot, entry?.distance, outdoor, elapsed, blend);
-        const casts = Boolean(slot.source && entry?.shadowed);
-        if (slot.light.castShadow && !casts) {
-          // A retired slot must not keep a cube shadow allocation outside the tier's cap.
-          slot.light.shadow.dispose();
-          slot.light.shadow.map = null;
-          slot.light.shadow.mapPass = null;
-        }
-        if (
-          casts &&
-          (!slot.light.castShadow ||
-            !slot.light.shadow.map ||
-            slot === refresh ||
-            slot.light.shadow.needsUpdate)
-        ) {
-          slot.light.shadow.needsUpdate = true;
-          slot.lastShadowRefresh = shadowFrame;
-        }
-        slot.light.castShadow = casts;
+        pointShadows.select(slot.light, Boolean(slot.source && entry?.shadowed));
       }
     },
     bindWindows(part: THREE.Object3D) {
@@ -630,6 +609,7 @@ export function createWorldLighting(
     },
     dispose() {
       for (const part of chunks.keys()) controller.unbindWindows(part);
+      pointShadows.dispose();
       for (const slot of slots) slot.light.dispose();
       group.removeFromParent();
       worldLights.delete(root);

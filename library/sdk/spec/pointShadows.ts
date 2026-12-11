@@ -1,0 +1,162 @@
+/** Engine-neutral point-shadow cube order: +X, -X, +Y, -Y, +Z, -Z. */
+export const POINT_SHADOW_FACE_COUNT = 6;
+export const POINT_SHADOW_MAX_AGE = 4;
+export const POINT_SHADOW_NEAR_M = 0.1;
+const POINT_SHADOW_ALL_FACES = (1 << POINT_SHADOW_FACE_COUNT) - 1;
+
+type PointShadowVec = readonly [number, number, number];
+export interface PointShadowBounds {
+  readonly min: PointShadowVec;
+  readonly max: PointShadowVec;
+}
+export interface PointShadowLight {
+  readonly position: PointShadowVec;
+  readonly radius: number;
+}
+
+/**
+ * Exact AABB intersection with each 90-degree face pyramid, clipped to the light sphere.
+ * In face coordinates, t >= |u|, |v|. The closest feasible point to the light uses the
+ * closest u/v in their respective intervals and the smallest feasible nonnegative t.
+ * Consequently this test also rejects boxes touching a face only beyond the light radius.
+ */
+export function pointShadowFaceMask(light: PointShadowLight, bounds: PointShadowBounds): number {
+  const min = bounds.min.map((v, i) => v - light.position[i]!);
+  const max = bounds.max.map((v, i) => v - light.position[i]!);
+  const closest = min.map((v, i) => Math.max(v, -max[i]!, 0));
+  let mask = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    const u = closest[(axis + 1) % 3]!;
+    const v = closest[(axis + 2) % 3]!;
+    const cross = Math.max(u, v);
+    for (let sign = 0; sign < 2; sign++) {
+      const depth = Math.max(POINT_SHADOW_NEAR_M, cross, sign ? -max[axis]! : min[axis]!);
+      const far = sign ? -min[axis]! : max[axis]!;
+      if (depth <= far && depth * depth + u * u + v * v <= light.radius ** 2)
+        mask |= 1 << (axis * 2 + sign);
+    }
+  }
+  return mask;
+}
+
+/** Movement/LOD deltas use both footprints: occluders can disappear as well as appear. */
+export function pointShadowChangeMask(
+  light: PointShadowLight,
+  previous: PointShadowBounds | undefined,
+  next: PointShadowBounds | undefined,
+): number {
+  return (
+    (previous ? pointShadowFaceMask(light, previous) : 0) |
+    (next ? pointShadowFaceMask(light, next) : 0)
+  );
+}
+
+export interface PointShadowFaceJob {
+  readonly light: number;
+  readonly face: number;
+  readonly dirtySince: number;
+}
+
+interface DirtyCube {
+  readonly light: PointShadowLight;
+  readonly since: number[];
+  dirtyMask: number;
+  missingMask: number;
+}
+
+function samePointShadowLight(a: PointShadowLight, b: PointShadowLight): boolean {
+  return a.radius === b.radius && a.position.every((v, i) => v === b.position[i]);
+}
+
+function pointShadowProgress(mask: number): number {
+  let missing = 0;
+  for (let face = 0; face < POINT_SHADOW_FACE_COUNT; face++) missing += (mask >> face) & 1;
+  return 1 - missing / POINT_SHADOW_FACE_COUNT;
+}
+
+/** Pure scheduler: logical frame numbers and caster bounds are its only inputs. */
+export function createPointShadowSchedule() {
+  const cubes = new Map<number, DirtyCube>();
+  return {
+    /** True if the adapter must discard the previous cube (activation or changed light). */
+    activate(id: number, light: PointShadowLight, frame: number): boolean {
+      const prev = cubes.get(id);
+      if (prev && samePointShadowLight(prev.light, light)) return false;
+      cubes.set(id, {
+        light,
+        since: Array.from({ length: POINT_SHADOW_FACE_COUNT }, () => frame),
+        dirtyMask: POINT_SHADOW_ALL_FACES,
+        missingMask: POINT_SHADOW_ALL_FACES,
+      });
+      return true;
+    },
+    deactivate(id: number): void {
+      cubes.delete(id);
+    },
+    invalidate(
+      previous: PointShadowBounds | undefined,
+      next: PointShadowBounds | undefined,
+      frame: number,
+    ): void {
+      for (const cube of cubes.values()) {
+        const added = pointShadowChangeMask(cube.light, previous, next) & ~cube.dirtyMask;
+        for (let face = 0; face < POINT_SHADOW_FACE_COUNT; face++) {
+          if (added & (1 << face)) cube.since[face] = frame;
+        }
+        cube.dirtyMask |= added;
+      }
+    },
+    /** New cubes win when doing so leaves enough slots to meet every dirty face's deadline. */
+    plan(frame: number, budget: number): readonly PointShadowFaceJob[] {
+      const pending: (PointShadowFaceJob & { activating: boolean })[] = [];
+      for (const [light, cube] of cubes) {
+        for (let face = 0; face < POINT_SHADOW_FACE_COUNT; face++) {
+          if (cube.dirtyMask & (1 << face)) {
+            pending.push({
+              light,
+              face,
+              dirtySince: cube.since[face]!,
+              activating: cube.missingMask !== 0,
+            });
+          }
+        }
+      }
+      const oldest = (a: PointShadowFaceJob, b: PointShadowFaceJob) =>
+        a.dirtySince - b.dirtySince || a.light - b.light || a.face - b.face;
+      pending.sort((a, b) => Number(b.activating) - Number(a.activating) || oldest(a, b));
+      const jobs: PointShadowFaceJob[] = [];
+      while (jobs.length < budget && pending.length) {
+        const preferred = pending[0]!;
+        const remaining = pending.slice(1).sort(oldest);
+        const slots = budget - jobs.length - 1;
+        const feasible = remaining.every(
+          (job, i) =>
+            i + 1 <=
+            slots + Math.max(0, job.dirtySince + POINT_SHADOW_MAX_AGE - 1 - frame) * budget,
+        );
+        const chosen = feasible ? preferred : [...pending].sort(oldest)[0]!;
+        pending.splice(pending.indexOf(chosen), 1);
+        jobs.push({
+          light: chosen.light,
+          face: chosen.face,
+          dirtySince: chosen.dirtySince,
+        });
+      }
+      return jobs;
+    },
+    /** A face becomes clean only on a successful submission. */
+    complete({ light, face }: PointShadowFaceJob): void {
+      const cube = cubes.get(light);
+      if (!cube) return;
+      cube.dirtyMask &= ~(1 << face);
+      cube.missingMask &= ~(1 << face);
+    },
+    dirtyMask(id: number): number {
+      return cubes.get(id)?.dirtyMask ?? 0;
+    },
+    fade(id: number): number {
+      const cube = cubes.get(id);
+      return cube ? pointShadowProgress(cube.missingMask) : 0;
+    },
+  };
+}

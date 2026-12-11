@@ -1308,6 +1308,7 @@ export function createAshfoxWorldAtmosphere(
   return {
     attach(root, camera) {
       worldRoot = root;
+      getWorldLighting(root)?.attachPointShadows(scene);
       const meta = readWorldAtmoMeta(root);
       sunShafts?.dispose();
       sunShafts = meta?.worldState?.sunShafts?.length

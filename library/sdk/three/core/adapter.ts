@@ -25,10 +25,26 @@ export interface ThreeProgramHook {
   readonly cacheKey?: THREE.Material['customProgramCacheKey'];
 }
 
+export type ThreePointShadowCaster = THREE.Mesh | THREE.Line | THREE.Points;
+
+/** Point-cube face submission, isolated from the revision's all-faces shadow pass. */
+export interface ThreePointShadowRenderer {
+  prepareCube(renderer: THREE.WebGLRenderer, light: THREE.PointLight): void;
+  renderFace(
+    renderer: THREE.WebGLRenderer,
+    light: THREE.PointLight,
+    face: number,
+    casters: readonly ThreePointShadowCaster[],
+    camera: THREE.Camera,
+  ): void;
+  dispose(): void;
+}
+
 /** Renderer, render-target and texture-encoding primitives of one Three.js revision. */
 export interface ThreeRendererBridge {
   readonly halfFloatType: THREE.TextureDataType;
   readonly supportsDepthTexture: boolean;
+  createPointShadowRenderer(): ThreePointShadowRenderer;
   createHdrTarget(w: number, h: number, withDepth: boolean): THREE.WebGLRenderTarget;
   blitTargets(
     renderer: THREE.WebGLRenderer,

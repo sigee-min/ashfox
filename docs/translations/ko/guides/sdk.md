@@ -72,6 +72,13 @@ runtime.update(dt);
 - **VFX 수명**: 각 VFX는 `.vfx.json` 스펙과 함께 등록합니다(`RegisterVfxPrefab(id, prefab, spec)` / `register_vfx_scene(id, scene, spec)`). 생성된 인스턴스는 클립을 처음부터 재생하고, `once`는 `durationSeconds` 뒤 풀로 돌아가며, `loop`는 `StopVfx` / `stop_vfx`를 호출할 때까지 유지됩니다.
 - **Unity 좌표**: glTFast와 UnityGLTF는 X를 반전해 glTF를 가져옵니다. `AshfoxGltfSpace`는 `assets.json`, `.hooks.json`, `.world.json`에서 읽는 모든 위치에 같은 규칙을 적용합니다. 월드 쿼리는 Unity 좌표를 받고 돌려주며, 야간 조명 `position` 같은 원본 매니페스트 배열은 glTF 좌표 그대로입니다.
 
+**Three.js 월드 점광원 그림자:** 품질 단계는 프레임마다 갱신할 큐브 면 수를 제한합니다
+(mobile 0, balanced 2, high 3, ultra 6). 정적인 그림자 면은 재사용하고, 이동하거나 스트리밍 및
+LOD가 변경된 그림자 투사체는 광원 반경 안에서 이전 또는 새 경계 상자와 교차하는 면만 갱신합니다.
+새로 활성화된 큐브를 우선 처리하고 면이 렌더링되면서 그림자를 점차 표시합니다. 렌더링 전에
+매 프레임 월드를 업데이트합니다. Unity와 Godot는 네이티브 점광원 그림자 백엔드가 구현되면
+공통 스케줄링 규칙을 적용할 예정입니다.
+
 ## Unity C# 연동
 
 ```csharp

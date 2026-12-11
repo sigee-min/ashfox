@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import vectors from '../../../../library/sdk/spec/pointShadowVectors.json';
+import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+import {
+  POINT_SHADOW_MAX_AGE,
+  createPointShadowSchedule,
+  pointShadowFaceMask,
+  pointShadowChangeMask,
+  type PointShadowBounds,
+} from '../../../../library/sdk/spec/pointShadows';
+import '../../../../library/sdk/three/adapters/v185';
+import { createWorldPointShadows } from '../../../../library/sdk/three/core/worldPointShadows';
+import { mockRenderer, renderShadowDraws } from '../support/csmrenderer';
+
+const light = { position: [0, 0, 0] as const, radius: 10 };
+const box = (min: PointShadowBounds['min'], max: PointShadowBounds['max']): PointShadowBounds => ({
+  min,
+  max,
+});
+const x = box([2, -0.5, -0.5], [3, 0.5, 0.5]);
+const y = box([-0.5, 2, -0.5], [0.5, 3, 0.5]);
+
+// The engine-neutral JSON vectors also serve the staged native adopters.
+const tuple = (values: readonly number[]): PointShadowBounds['min'] => {
+  assert.equal(values.length, 3);
+  return [values[0]!, values[1]!, values[2]!];
+};
+assert.deepEqual(vectors.faceOrder, ['+X', '-X', '+Y', '-Y', '+Z', '-Z']);
+assert.deepEqual(vectors.light, light);
+for (const { min, max, mask } of vectors.intersections)
+  assert.equal(pointShadowFaceMask(light, box(tuple(min), tuple(max))), mask);
+assert.equal(pointShadowFaceMask({ position: [20, 0, 0], radius: 10 }, x), 0);
+assert.equal(pointShadowChangeMask(light, x, y), 5);
+assert.equal(pointShadowChangeMask(light, x, undefined), 1);
+assert.equal(pointShadowChangeMask(light, undefined, y), 4);
+
+const schedule = createPointShadowSchedule();
+const budget = LOOK_QUALITY_TIERS.high.pointShadowFacesPerFrame;
+assert.equal(budget, vectors.initialActivation.budget);
+for (const id of vectors.initialActivation.lights) assert.ok(schedule.activate(id, light, 0));
+assert.equal(schedule.fade(3), 0);
+for (const { frame, jobs: expected, fade } of vectors.initialActivation.frames) {
+  const jobs = schedule.plan(frame, budget);
+  assert.equal(jobs.length, budget);
+  assert.deepEqual(
+    jobs.map(({ light, face }) => [light, face]),
+    expected,
+  );
+  for (const job of jobs) schedule.complete(job);
+  assert.deepEqual(
+    vectors.initialActivation.lights.map((id) => schedule.fade(id)),
+    fade,
+  );
+}
+assert.equal(schedule.fade(4), 1);
+assert.equal(schedule.activate(3, light, 4), false);
+assert.deepEqual(schedule.plan(4, budget), []);
+schedule.invalidate(x, y, 4);
+assert.equal(schedule.dirtyMask(3), 5);
+assert.equal(schedule.dirtyMask(4), 5);
+schedule.invalidate(undefined, box([15, 15, 15], [16, 16, 16]), 5);
+assert.deepEqual(schedule.plan(5, budget), [
+  { light: 3, face: 0, dirtySince: 4 },
+  { light: 3, face: 2, dirtySince: 4 },
+  { light: 4, face: 0, dirtySince: 4 },
+]);
+for (const job of schedule.plan(5, budget)) schedule.complete(job);
+assert.ok(schedule.activate(3, { ...light, radius: 11 }, 6));
+assert.equal(schedule.fade(3), 0);
+assert.equal(schedule.dirtyMask(3), 63);
+// Activation priority spends only spare deadline capacity.
+assert.equal(schedule.plan(6, budget)[0]!.light, 3);
+
+// The high tier's entire metro-night capacity (two cubes, twelve faces) can
+// be dirty continuously, including repeated reactivations. No surviving job
+// may age beyond the four-frame deadline.
+const dense = createPointShadowSchedule();
+dense.activate(0, light, 0);
+for (let frame = 0; frame < 100; frame++) {
+  dense.deactivate(1);
+  dense.activate(1, light, frame);
+  dense.invalidate(undefined, box([-1, -1, -1], [1, 1, 1]), frame);
+  const jobs = dense.plan(frame, budget);
+  assert.equal(jobs.length, budget);
+  for (const job of jobs) {
+    assert.ok(frame - job.dirtySince < POINT_SHADOW_MAX_AGE);
+    dense.complete(job);
+  }
+  // Check the remaining queue, not only rendered jobs (starvation would otherwise pass).
+  assert.ok(
+    dense.plan(frame, 12).every((job) => frame - job.dirtySince < POINT_SHADOW_MAX_AGE - 1),
+  );
+}
+
+function assertAdapterInvalidation(): void {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const { renderer, cubeClears, pointDraws } = mockRenderer(scene);
+  const controller = createWorldPointShadows(budget);
+  controller.attach(scene);
+  const lamp = new THREE.PointLight(0xffffff, 10, 10);
+  lamp.shadow.mapSize.set(256, 256);
+  scene.add(lamp);
+  const caster = new THREE.Mesh(
+    new THREE.BoxGeometry(0.5, 0.5, 0.5),
+    new THREE.MeshStandardMaterial(),
+  );
+  caster.position.x = 3;
+  caster.castShadow = true;
+  scene.add(caster);
+  const step = () => {
+    controller.advance();
+    renderShadowDraws(renderer, scene, camera);
+  };
+  try {
+    controller.replaceSource(lamp);
+    controller.select(lamp, true);
+    step();
+    assert.equal(lamp.shadow.intensity, 0.5);
+    assert.equal(lamp.intensity, 5);
+    step();
+    assert.equal(lamp.shadow.intensity, 1);
+    assert.equal(lamp.intensity, 10);
+    const map = lamp.shadow.map;
+    assert.ok(map);
+    assert.equal(pointDraws(), 1);
+    cubeClears.length = 0;
+    step();
+    step();
+    assert.deepEqual(cubeClears, []);
+    caster.position.set(0, 3, 0);
+    step();
+    assert.deepEqual(
+      cubeClears.map(({ face }) => face),
+      [0, 2],
+    );
+    assert.equal(pointDraws(), 2);
+    assert.equal(lamp.shadow.map, map);
+    cubeClears.length = 0;
+    caster.visible = false; // LOD-out
+    step();
+    assert.deepEqual(
+      cubeClears.map(({ face }) => face),
+      [2],
+    );
+    caster.visible = true;
+    caster.position.set(0, 0, -3);
+    cubeClears.length = 0;
+    step();
+    assert.deepEqual(
+      cubeClears.map(({ face }) => face),
+      [5],
+    );
+    cubeClears.length = 0;
+    scene.remove(caster);
+    step();
+    assert.deepEqual(
+      cubeClears.map(({ face }) => face),
+      [5],
+    );
+    caster.position.set(0, 0, -20);
+    scene.add(caster);
+    cubeClears.length = 0;
+    step();
+    assert.deepEqual(cubeClears, []);
+    lamp.position.x = 1;
+    step();
+    assert.notEqual(lamp.shadow.map, map);
+    assert.equal(lamp.shadow.intensity, 0.5);
+    controller.select(lamp, false);
+    assert.equal(lamp.shadow.map, null);
+  } finally {
+    controller.dispose();
+    caster.geometry.dispose();
+    caster.material.dispose();
+    lamp.dispose();
+  }
+}
+assertAdapterInvalidation();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markPointCasterMotion } from './shadowCasters';
 import { threeAdapter } from './adapter';
 import {
   lifeHash,
@@ -214,6 +215,7 @@ class LifeTroupe {
     this.mesh.visible = isAnyoneOut;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.stride.needsUpdate = true;
+    if (isAnyoneOut) markPointCasterMotion(this.mesh);
   }
 
   dispose(): void {
