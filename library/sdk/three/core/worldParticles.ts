@@ -112,6 +112,7 @@ interface PackedAmbientEmitter {
   readonly boundMaxX: number;
   readonly boundMaxY: number;
   readonly boundMaxZ: number;
+  readonly spritePad: number;
   readonly windExtentFactor: number;
 }
 
@@ -141,11 +142,8 @@ interface ParticleRuntimeScratch {
   readonly distScale: Float32Array;
   readonly bucketDirty: Uint8Array;
   readonly bucketCursor: Int32Array;
-  readonly frustum: THREE.Frustum;
-  readonly projScreen: THREE.Matrix4;
-  readonly invGroup: THREE.Matrix4;
-  readonly viewerPos: THREE.Vector3;
-  readonly tmpBox: THREE.Box3;
+  readonly frustumPlanes: Float64Array;
+  readonly modelView: THREE.Matrix4;
   readonly lastCameraWorld: THREE.Matrix4;
   readonly lastProjection: THREE.Matrix4;
   readonly lastGroupWorld: THREE.Matrix4;
@@ -257,8 +255,8 @@ function buildPackedAmbientEmitter(
   const radius = emitter.preset === 'chimney_smoke' ? emitter.radius : 0.22;
   const radiusBoost = isPoint ? Math.min(1.8, Math.max(1.0, radius / 0.5)) : 1.0;
   const spritePad = 1.45 * Math.max(preset.sizeStart, preset.sizeEnd, 0) * radiusBoost * 1.2;
-  const padXZ = horizSpread + curlPad + spritePad;
-  const padY = curlPad + spritePad;
+  const padXZ = horizSpread + curlPad;
+  const padY = curlPad;
   const windExtentFactor = Math.max(0, preset.windCoupling * tuning.windCouplingScale) * w;
 
   if (isPoint) {
@@ -285,6 +283,7 @@ function buildPackedAmbientEmitter(
       boundMaxX: x + spawnXZ + padXZ,
       boundMaxY: y + spawnY + dispMaxY + padY,
       boundMaxZ: z + spawnXZ + padXZ,
+      spritePad,
       windExtentFactor,
     };
   }
@@ -311,6 +310,7 @@ function buildPackedAmbientEmitter(
     boundMaxX: maxX + padXZ,
     boundMaxY: spawnMaxY + dispMaxY + padY,
     boundMaxZ: maxZ + padXZ,
+    spritePad,
     windExtentFactor,
   };
 }
@@ -441,22 +441,6 @@ function particleStageWeight(stageMask: number, stage: THREE.Vector4): number {
   return w;
 }
 
-function particleDistanceSquaredToViewer(
-  em: PackedAmbientEmitter,
-  vx: number,
-  vy: number,
-  vz: number,
-  use3d: boolean,
-): number {
-  const cx = vx < em.distMinX ? em.distMinX : vx > em.distMaxX ? em.distMaxX : vx;
-  const cy = use3d ? (vy < em.distMinY ? em.distMinY : vy > em.distMaxY ? em.distMaxY : vy) : 0;
-  const cz = vz < em.distMinZ ? em.distMinZ : vz > em.distMaxZ ? em.distMaxZ : vz;
-  const dx = vx - cx;
-  const dy = use3d ? vy - cy : 0;
-  const dz = vz - cz;
-  return dx * dx + dy * dy + dz * dz;
-}
-
 function distributeParticleBudget(
   packed: readonly PackedAmbientEmitter[],
   priority: 0 | 1,
@@ -531,29 +515,103 @@ function cullAmbientEmitters(
   scratch.lastStage.copy(stage);
   scratch.lastWind.copy(wind);
   if (hasViewer) scratch.lastGroupWorld.copy(group.matrixWorld);
+  let vx = 0;
+  let vy = 0;
+  let vz = 0;
   if (hasCamera) {
     scratch.lastCameraWorld.copy(camera.matrixWorld);
     scratch.lastProjection.copy(camera.projectionMatrix);
-    scratch.projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    scratch.projScreen.multiply(group.matrixWorld);
-    scratch.frustum.setFromProjectionMatrix(scratch.projScreen);
-    scratch.viewerPos.setFromMatrixPosition(camera.matrixWorld);
-    scratch.invGroup.copy(group.matrixWorld).invert();
-    scratch.viewerPos.applyMatrix4(scratch.invGroup);
+    const pm = camera.projectionMatrix.elements;
+    const p = scratch.frustumPlanes;
+    // Right, Left, Bottom, Top, Far, Near (WebGL clip space z in [-w, w]).
+    p[0] = pm[3]! - pm[0]!;
+    p[1] = pm[7]! - pm[4]!;
+    p[2] = pm[11]! - pm[8]!;
+    p[3] = pm[15]! - pm[12]!;
+    p[4] = pm[3]! + pm[0]!;
+    p[5] = pm[7]! + pm[4]!;
+    p[6] = pm[11]! + pm[8]!;
+    p[7] = pm[15]! + pm[12]!;
+    p[8] = pm[3]! + pm[1]!;
+    p[9] = pm[7]! + pm[5]!;
+    p[10] = pm[11]! + pm[9]!;
+    p[11] = pm[15]! + pm[13]!;
+    p[12] = pm[3]! - pm[1]!;
+    p[13] = pm[7]! - pm[5]!;
+    p[14] = pm[11]! - pm[9]!;
+    p[15] = pm[15]! - pm[13]!;
+    p[16] = pm[3]! - pm[2]!;
+    p[17] = pm[7]! - pm[6]!;
+    p[18] = pm[11]! - pm[10]!;
+    p[19] = pm[15]! - pm[14]!;
+    p[20] = pm[3]! + pm[2]!;
+    p[21] = pm[7]! + pm[6]!;
+    p[22] = pm[11]! + pm[10]!;
+    p[23] = pm[15]! + pm[14]!;
+    scratch.modelView.multiplyMatrices(camera.matrixWorldInverse, group.matrixWorld);
+    const cm = camera.matrixWorld.elements;
+    vx = cm[12]!;
+    vy = cm[13]!;
+    vz = cm[14]!;
   } else if (viewer !== undefined) {
     scratch.lastViewerX = viewer.x;
     scratch.lastViewerZ = viewer.z;
-    scratch.viewerPos.set(viewer.x, 0, viewer.z);
-    scratch.invGroup.copy(group.matrixWorld).invert();
-    scratch.viewerPos.applyMatrix4(scratch.invGroup);
+    vx = viewer.x;
+    vz = viewer.z;
   }
-  const vx = scratch.viewerPos.x;
-  const vy = hasCamera ? scratch.viewerPos.y : 0;
-  const vz = scratch.viewerPos.z;
   const fadeStart = maxDist * fadeRatio;
   const fadeSpan = Math.max(1e-3, maxDist - fadeStart);
   const maxDistSq = maxDist * maxDist;
   const fadeStartSq = fadeStart * fadeStart;
+
+  const gm = group.matrixWorld.elements;
+  const g0 = gm[0]!;
+  const g1 = gm[1]!;
+  const g2 = gm[2]!;
+  const g4 = gm[4]!;
+  const g5 = gm[5]!;
+  const g6 = gm[6]!;
+  const g8 = gm[8]!;
+  const g9 = gm[9]!;
+  const g10 = gm[10]!;
+  const g12 = gm[12]!;
+  const g13 = gm[13]!;
+  const g14 = gm[14]!;
+  const ag0 = Math.abs(g0);
+  const ag1 = Math.abs(g1);
+  const ag2 = Math.abs(g2);
+  const ag4 = Math.abs(g4);
+  const ag5 = Math.abs(g5);
+  const ag6 = Math.abs(g6);
+  const ag8 = Math.abs(g8);
+  const ag9 = Math.abs(g9);
+  const ag10 = Math.abs(g10);
+
+  const mv = scratch.modelView.elements;
+  const m0 = mv[0]!;
+  const m1 = mv[1]!;
+  const m2 = mv[2]!;
+  const m4 = mv[4]!;
+  const m5 = mv[5]!;
+  const m6 = mv[6]!;
+  const m8 = mv[8]!;
+  const m9 = mv[9]!;
+  const m10 = mv[10]!;
+  const m12 = mv[12]!;
+  const m13 = mv[13]!;
+  const m14 = mv[14]!;
+  const am0 = Math.abs(m0);
+  const am1 = Math.abs(m1);
+  const am2 = Math.abs(m2);
+  const am4 = Math.abs(m4);
+  const am5 = Math.abs(m5);
+  const am6 = Math.abs(m6);
+  const am8 = Math.abs(m8);
+  const am9 = Math.abs(m9);
+  const am10 = Math.abs(m10);
+  const planes = scratch.frustumPlanes;
+  const windX = wind.x;
+  const windZ = wind.y;
 
   for (let i = 0; i < packed.length; i += 1) {
     const em = packed[i]!;
@@ -566,7 +624,31 @@ function cullAmbientEmitters(
 
     let dScale = 1;
     if (hasViewer) {
-      const distSq = particleDistanceSquaredToViewer(em, vx, vy, vz, hasCamera);
+      const dcx = (em.distMinX + em.distMaxX) * 0.5;
+      const dcy = (em.distMinY + em.distMaxY) * 0.5;
+      const dcz = (em.distMinZ + em.distMaxZ) * 0.5;
+      const dhx = (em.distMaxX - em.distMinX) * 0.5;
+      const dhy = (em.distMaxY - em.distMinY) * 0.5;
+      const dhz = (em.distMaxZ - em.distMinZ) * 0.5;
+      const dtx = g0 * dcx + g4 * dcy + g8 * dcz + g12;
+      const dty = g1 * dcx + g5 * dcy + g9 * dcz + g13;
+      const dtz = g2 * dcx + g6 * dcy + g10 * dcz + g14;
+      const dex = ag0 * dhx + ag4 * dhy + ag8 * dhz;
+      const dey = ag1 * dhx + ag5 * dhy + ag9 * dhz;
+      const dez = ag2 * dhx + ag6 * dhy + ag10 * dhz;
+      const dMinX = dtx - dex;
+      const dMaxX = dtx + dex;
+      const dMinY = dty - dey;
+      const dMaxY = dty + dey;
+      const dMinZ = dtz - dez;
+      const dMaxZ = dtz + dez;
+      const px = vx < dMinX ? dMinX : vx > dMaxX ? dMaxX : vx;
+      const py = hasCamera ? (vy < dMinY ? dMinY : vy > dMaxY ? dMaxY : vy) : 0;
+      const pz = vz < dMinZ ? dMinZ : vz > dMaxZ ? dMaxZ : vz;
+      const dx = vx - px;
+      const dy = hasCamera ? vy - py : 0;
+      const dz = vz - pz;
+      const distSq = dx * dx + dy * dy + dz * dz;
       if (distSq >= maxDistSq) continue;
       if (distSq > fadeStartSq) {
         const k = (Math.sqrt(distSq) - fadeStart) / fadeSpan;
@@ -575,32 +657,54 @@ function cullAmbientEmitters(
     }
     if (dScale <= 0.005) continue;
 
-    if (hasCamera && !particleInFrustum(em, wind.x, wind.y, scratch)) continue;
+    if (hasCamera) {
+      // Transform particle-center bounds into view space (matching shader modelViewMatrix * center),
+      // then expand in view-space XY by spritePad (matching shader mvPosition.xy += corner * size).
+      const wx = windX * em.windExtentFactor;
+      const wz = windZ * em.windExtentFactor;
+      const lMinX = em.boundMinX + (wx < 0 ? wx : 0);
+      const lMinY = em.boundMinY;
+      const lMinZ = em.boundMinZ + (wz < 0 ? wz : 0);
+      const lMaxX = em.boundMaxX + (wx > 0 ? wx : 0);
+      const lMaxY = em.boundMaxY;
+      const lMaxZ = em.boundMaxZ + (wz > 0 ? wz : 0);
+      const cx = (lMinX + lMaxX) * 0.5;
+      const cy = (lMinY + lMaxY) * 0.5;
+      const cz = (lMinZ + lMaxZ) * 0.5;
+      const hx = (lMaxX - lMinX) * 0.5;
+      const hy = (lMaxY - lMinY) * 0.5;
+      const hz = (lMaxZ - lMinZ) * 0.5;
+      const tx = m0 * cx + m4 * cy + m8 * cz + m12;
+      const ty = m1 * cx + m5 * cy + m9 * cz + m13;
+      const tz = m2 * cx + m6 * cy + m10 * cz + m14;
+      const ex = am0 * hx + am4 * hy + am8 * hz + em.spritePad;
+      const ey = am1 * hx + am5 * hy + am9 * hz + em.spritePad;
+      const ez = am2 * hx + am6 * hy + am10 * hz;
+      const minX = tx - ex;
+      const maxX = tx + ex;
+      const minY = ty - ey;
+      const maxY = ty + ey;
+      const minZ = tz - ez;
+      const maxZ = tz + ez;
+      let visible = true;
+      for (let pi = 0; pi < 24; pi += 4) {
+        const nx = planes[pi]!;
+        const ny = planes[pi + 1]!;
+        const nz = planes[pi + 2]!;
+        const fpx = nx > 0 ? maxX : minX;
+        const fpy = ny > 0 ? maxY : minY;
+        const fpz = nz > 0 ? maxZ : minZ;
+        if (nx * fpx + ny * fpy + nz * fpz + planes[pi + 3]! < 0) {
+          visible = false;
+          break;
+        }
+      }
+      if (!visible) continue;
+    }
     scratch.distScale[i] = dScale;
     scratch.desired[i] = Math.max(1, Math.round(em.baseCount * dScale));
   }
   return true;
-}
-
-function particleInFrustum(
-  em: PackedAmbientEmitter,
-  windX: number,
-  windZ: number,
-  scratch: ParticleRuntimeScratch,
-): boolean {
-  const wx = windX * em.windExtentFactor;
-  const wz = windZ * em.windExtentFactor;
-  scratch.tmpBox.min.set(
-    em.boundMinX + (wx < 0 ? wx : 0),
-    em.boundMinY,
-    em.boundMinZ + (wz < 0 ? wz : 0),
-  );
-  scratch.tmpBox.max.set(
-    em.boundMaxX + (wx > 0 ? wx : 0),
-    em.boundMaxY,
-    em.boundMaxZ + (wz > 0 ? wz : 0),
-  );
-  return scratch.frustum.intersectsBox(scratch.tmpBox);
 }
 
 function syncParticleBuckets(
@@ -781,11 +885,8 @@ export function createWorldParticlesController(
     distScale: new Float32Array(emitterCount),
     bucketDirty: new Uint8Array(buckets.length),
     bucketCursor: new Int32Array(buckets.length),
-    frustum: new THREE.Frustum(),
-    projScreen: new THREE.Matrix4(),
-    invGroup: new THREE.Matrix4(),
-    viewerPos: new THREE.Vector3(),
-    tmpBox: new THREE.Box3(),
+    frustumPlanes: new Float64Array(24),
+    modelView: new THREE.Matrix4(),
     lastCameraWorld: new THREE.Matrix4(),
     lastProjection: new THREE.Matrix4(),
     lastGroupWorld: new THREE.Matrix4(),

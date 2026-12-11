@@ -420,6 +420,72 @@ const testFrustumDistancePlumeAndCoordSpace = (): void => {
   shiftedCtrl.update(0.016, 'noon', { x: 0, z: 0 }, undefined, worldCam);
   assert.ok(shiftedCtrl.getStats().visibleParticles > 0, 'returning the root restores visibility');
   shiftedCtrl.dispose();
+
+  // Scaled parent root: shader adds billboard extent in view space (unscaled by root scale).
+  // With scale = 0.1, local (70, 0, -100) maps to world (7, 0, -10). For a 60 deg fov, aspect 1
+  // camera at origin looking down -Z, the right frustum plane at z = -10 is x = 10 * tan(30 deg)
+  // ~= 5.77 m. The particle center (x = 7.0 m) is outside the frustum, but a 2.5 m billboard quad
+  // extends past x = 5.0 m into the view and must not be culled.
+  const scaledParent = new THREE.Group();
+  scaledParent.scale.setScalar(0.1);
+  const scaledRoot = new THREE.Group();
+  scaledParent.add(scaledRoot);
+  const scaledPreset = {
+    ...ALL_STD_PRESETS,
+    sun_dust: {
+      ...ALL_STD_PRESETS.sun_dust!,
+      sizeStart: 2.5,
+      sizeEnd: 2.5,
+      curlStrength: 0,
+      buoyancy: 0,
+      windCoupling: 0,
+      lifetime: 1.0,
+    },
+  };
+  const edgeEmitter: WorldAmbientEmitter = {
+    preset: 'sun_dust',
+    shape: 'point',
+    position: [70, 0, -100],
+    rateScale: 1,
+    seed: 'scaled_edge_quad',
+    stageMask: 15,
+  };
+  const farOutsideEmitter: WorldAmbientEmitter = {
+    preset: 'sun_dust',
+    shape: 'point',
+    position: [150, 0, -100],
+    rateScale: 1,
+    seed: 'scaled_far_outside',
+    stageMask: 15,
+  };
+  const scaledCam = new THREE.PerspectiveCamera(60, 1, 0.25, 400);
+  scaledCam.position.set(0, 0, 0);
+  scaledCam.lookAt(0, 0, -10);
+  scaledCam.updateMatrixWorld(true);
+  scaledCam.updateProjectionMatrix();
+
+  const scaledEdgeCtrl = createWorldParticlesController(scaledRoot, [edgeEmitter], {
+    quality: 'mobile',
+    presets: scaledPreset,
+  });
+  scaledEdgeCtrl.update(0.016, 'noon', { x: 0, z: 0 }, undefined, scaledCam);
+  assert.ok(
+    scaledEdgeCtrl.getStats().visibleParticles > 0,
+    'scaled root keeps emitter visible when center is outside frustum but view-space quad overlaps',
+  );
+  scaledEdgeCtrl.dispose();
+
+  const scaledFarCtrl = createWorldParticlesController(scaledRoot, [farOutsideEmitter], {
+    quality: 'mobile',
+    presets: scaledPreset,
+  });
+  scaledFarCtrl.update(0.016, 'noon', { x: 0, z: 0 }, undefined, scaledCam);
+  assert.equal(
+    scaledFarCtrl.getStats().visibleParticles,
+    0,
+    'scaled root still culls emitter whose view-space billboard quad is outside frustum',
+  );
+  scaledFarCtrl.dispose();
 };
 
 testQualityUpgradeWebGLRenderAndDispose();

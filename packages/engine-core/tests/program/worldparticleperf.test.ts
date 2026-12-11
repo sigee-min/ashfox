@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
+import inspector from 'node:inspector';
 import { performance } from 'node:perf_hooks';
-import v8 from 'node:v8';
 import * as THREE from 'three';
 import type { WorldAmbientPresetMap } from '../../../../library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
@@ -281,32 +281,194 @@ const testCpuBudgetZeroAllocAndDispose = async (densest: {
     return origGetWaterEnv();
   };
   const worldCam = cameraLookingAt([0, 12, 20], [0, 8, 0]);
-  for (let i = 0; i < 120; i += 1) world.update(0.016, worldCam);
+  const varyingDts = [0.015, 0.016, 0.017, 0.018] as const;
+  const stepIntegratedFrame = (frame: number): void => {
+    const a = frame * 0.05;
+    worldCam.position.set(Math.sin(a) * 20, 12 + Math.sin(a * 0.5) * 2, Math.cos(a) * 20);
+    worldCam.lookAt(0, 8, 0);
+    worldCam.updateMatrixWorld(true);
+    world.update(varyingDts[frame & 3]!, worldCam);
+  };
+  for (let i = 0; i < 120; i += 1) stepIntegratedFrame(i);
   assert.equal(waterEnvCalls, 0, 'world.update never calls allocating getWaterEnv()');
 
-  // Measure V8 new-space heap growth over 1000 steady-state integrated world.update calls
-  // (plus TypedArray constructor proxy). Even one 64 B object/frame would add >= 64 KB.
-  const newSpaceUsed = (): number =>
-    v8.getHeapSpaceStatistics().find((s) => s.space_name === 'new_space')?.space_used_size ?? 0;
+  // Use V8's allocation sampling profiler with GC'd objects included so transient per-frame
+  // allocations collected by minor/major GC cannot hide behind net heap occupancy.
+  const session = new inspector.Session();
+  session.connect();
+  const post = <T = void>(method: string, params?: Record<string, unknown>): Promise<T> =>
+    new Promise((resolve, reject) => {
+      session.post(method, params, (err, res) => (err ? reject(err) : resolve(res as T)));
+    });
+  type SamplingNode = {
+    readonly id: number;
+    readonly callFrame: { readonly functionName: string; readonly url: string };
+    readonly children?: readonly SamplingNode[];
+  };
+  type SamplingProfile = {
+    readonly head: SamplingNode;
+    readonly samples?: readonly { readonly size: number; readonly nodeId: number }[];
+  };
+  // Three.js in-place transform/CSM math mutators and unrelated water-grid scalar helpers box
+  // 16-byte V8 HeapNumbers during camera motion without allocating JS objects; exclude only those
+  // leaf frames while keeping all Ashfox world/life/particle/clock/atmosphere frames and all
+  // object/Color/clone/TypedArray/iterator allocations.
+  const THREE_MATH_LEAVES = new Set([
+    'lookAt',
+    'get x',
+    'get y',
+    'get z',
+    'get w',
+    'copy',
+    'set',
+    'add',
+    'applyMatrix4',
+    'invert',
+    'multiplyMatrices',
+    'setFromMatrixPosition',
+    'distanceTo',
+    'determinantAffine',
+    'decompose',
+    'updateWorldMatrix',
+  ]);
+  const collectWorldUpdateIds = (
+    node: SamplingNode,
+    inUpdate: boolean,
+    inWater: boolean,
+    out: Map<number, string>,
+  ): void => {
+    const url = node.callFrame.url.replace(/\\/g, '/');
+    const fn = node.callFrame.functionName;
+    const nextUpdate = inUpdate || (url.endsWith('/world.ts') && fn === 'update');
+    const nextWater =
+      inWater || url.endsWith('/worldWaterMath.ts') || url.endsWith('/worldWaterPlanar.ts');
+    const isThreeMathLeaf =
+      (url.includes('/three/build/') || url.includes('/three/examples/')) &&
+      THREE_MATH_LEAVES.has(fn);
+    if (nextUpdate && !nextWater && !isThreeMathLeaf) {
+      out.set(node.id, `${url.split('/').slice(-2).join('/')}:${fn || '(anon)'}`);
+    }
+    for (const child of node.children ?? []) {
+      collectWorldUpdateIds(child, nextUpdate, nextWater, out);
+    }
+  };
+  const measureIntegratedUpdateBytes = async (
+    fn: () => void,
+  ): Promise<{ readonly bytes: number; readonly summary: string }> => {
+    await post('HeapProfiler.startSampling', {
+      samplingInterval: 64,
+      includeObjectsCollectedByMajorGC: true,
+      includeObjectsCollectedByMinorGC: true,
+    });
+    fn();
+    const { profile } = await post<{ readonly profile: SamplingProfile }>(
+      'HeapProfiler.stopSampling',
+    );
+    const ids = new Map<number, string>();
+    collectWorldUpdateIds(profile.head, false, false, ids);
+    let total = 0;
+    const bySite = new Map<string, number>();
+    for (const sample of profile.samples ?? []) {
+      const site = ids.get(sample.nodeId);
+      if (!site) continue;
+      total += sample.size;
+      bySite.set(site, (bySite.get(site) ?? 0) + sample.size);
+    }
+    const summary = [...bySite.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([site, sz]) => `${site}=${sz}B`)
+      .join(', ');
+    return { bytes: total, summary };
+  };
+
   let integratedTypedAllocs = 0;
-  globalThis.Float32Array = new Proxy(origF32, {
-    construct(target, args, newTarget) {
-      integratedTypedAllocs += 1;
-      return Reflect.construct(target, args, newTarget);
-    },
-  });
-  const beforeBytes = newSpaceUsed();
+  let integratedAlloc = { bytes: 0, summary: '' };
+  const origF64 = globalThis.Float64Array;
+  const wrapIntegratedCtor = <
+    T extends
+      | Float32ArrayConstructor
+      | Float64ArrayConstructor
+      | Int32ArrayConstructor
+      | Uint8ArrayConstructor,
+  >(
+    Ctor: T,
+  ): T =>
+    new Proxy(Ctor, {
+      construct(target, args, newTarget) {
+        integratedTypedAllocs += 1;
+        return Reflect.construct(target, args, newTarget);
+      },
+    });
+  const runIntegratedWorldUpdateLoop = (startFrame: number): void => {
+    for (let i = 0; i < 1000; i += 1) stepIntegratedFrame(startFrame + i);
+  };
+
   try {
-    for (let i = 0; i < 1000; i += 1) world.update(0.016, worldCam);
+    await post('HeapProfiler.enable');
+    // Warm up the moving-camera, varying-dt integrated loop so JIT compilation settles
+    // before measuring steady-state allocations (never mutate methods before measuring).
+    for (let w = 0; w < 3; w += 1) runIntegratedWorldUpdateLoop(120 + w * 1000);
+
+    globalThis.Float32Array = wrapIntegratedCtor(origF32);
+    globalThis.Float64Array = wrapIntegratedCtor(origF64);
+    globalThis.Int32Array = wrapIntegratedCtor(origI32);
+    globalThis.Uint8Array = wrapIntegratedCtor(origU8);
+    try {
+      integratedAlloc = await measureIntegratedUpdateBytes(() =>
+        runIntegratedWorldUpdateLoop(4000),
+      );
+    } finally {
+      globalThis.Float32Array = origF32;
+      globalThis.Float64Array = origF64;
+      globalThis.Int32Array = origI32;
+      globalThis.Uint8Array = origU8;
+    }
+
+    // Positive control: verify the exact same gate detects a deliberately introduced transient
+    // per-update object allocation (e.g. cloning skyColor) and a transient TypedArray allocation
+    // even when minor GC collects every instance.
+    const atmoMutable = world.atmosphere as { getSkyColor: () => THREE.Color };
+    const origGetSkyColor = atmoMutable.getSkyColor;
+    let transientSink: unknown = null;
+    try {
+      atmoMutable.getSkyColor = () => {
+        const cloned = origGetSkyColor().clone();
+        transientSink = cloned;
+        return cloned;
+      };
+      const transientObj = await measureIntegratedUpdateBytes(() =>
+        runIntegratedWorldUpdateLoop(5000),
+      );
+      assert.ok(
+        transientObj.bytes > 24576 && transientSink !== null,
+        `integrated gate detects transient per-update object allocation (${transientObj.bytes} B > 24 KiB)`,
+      );
+
+      atmoMutable.getSkyColor = () => {
+        transientSink = new origF32(4);
+        return origGetSkyColor();
+      };
+      const transientTyped = await measureIntegratedUpdateBytes(() =>
+        runIntegratedWorldUpdateLoop(6000),
+      );
+      assert.ok(
+        transientTyped.bytes > 24576,
+        `integrated gate detects transient per-update TypedArray allocation (${transientTyped.bytes} B > 24 KiB)`,
+      );
+    } finally {
+      atmoMutable.getSkyColor = origGetSkyColor;
+    }
   } finally {
-    globalThis.Float32Array = origF32;
+    session.disconnect();
   }
-  const afterBytes = newSpaceUsed();
-  const deltaBytes = afterBytes >= beforeBytes ? afterBytes - beforeBytes : 0;
   assert.equal(integratedTypedAllocs, 0, 'zero TypedArray allocations in integrated world.update');
+  // Any per-frame JS object allocation (>= 24-32 B/frame) produces >= 24-32 KiB over 1000 frames,
+  // verified by the > 24 KiB positive controls above; < 8 KiB (< 8 B/frame) rules out per-frame
+  // object allocations while tolerating occasional V8 HeapNumber/JIT sampling noise.
   assert.ok(
-    deltaBytes < 16384,
-    `integrated world.update new-space growth ${deltaBytes} B over 1000 frames (< 16 KiB)`,
+    integratedAlloc.bytes < 8192,
+    `integrated moving-camera varying-dt world.update allocations ${integratedAlloc.bytes} B over 1000 frames (< 8 KiB; ${integratedAlloc.summary || 'none'})`,
   );
   world.dispose();
   runtime.dispose();

@@ -295,7 +295,8 @@ function resolveMeshCastShadow(
 function snapCsmLightOrigins(csm: ThreeCsm): void {
   CSM_LIGHT_MAT.lookAt(CSM_ORIGIN, csm.lightDirection, CSM_UP);
   CSM_LIGHT_INV.copy(CSM_LIGHT_MAT).invert();
-  for (const light of csm.lights) {
+  for (let i = 0; i < csm.lights.length; i += 1) {
+    const light = csm.lights[i]!;
     const sc = light.shadow.camera;
     const texW =
       (sc.right - sc.left) / Math.max(1, light.shadow.mapSize.width || csm.shadowMapSize);

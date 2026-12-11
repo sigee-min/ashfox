@@ -70,14 +70,12 @@ export function refreshWorldTransform(object: THREE.Object3D): void {
 }
 
 /**
- * A shader-compatible clock that accumulates a run of equal timesteps as an
- * integer frame count. No boxed floating-point accumulator is written on
- * steady simulation ticks; the scalar is evaluated when a consumer reads it.
+ * A shader-compatible clock backed by a single unboxed Float64Array slot so
+ * advancing with constant or varying timesteps never allocates a boxed
+ * HeapNumber on the update path.
  */
 export class WorldFrameClock {
-  #elapsed = 0;
-  #delta: number | null = null;
-  #frames = 0;
+  readonly #elapsed = new Float64Array(1);
   readonly #period: number;
   declare value: number;
 
@@ -92,23 +90,15 @@ export class WorldFrameClock {
   }
 
   advance(delta: number): void {
-    if (this.#delta === delta && this.#frames < 0x3fff_ffff) {
-      this.#frames += 1;
-      return;
-    }
-    this.#elapsed = this.readTime();
-    this.#delta = delta;
-    this.#frames = 1;
+    const next = this.#elapsed[0]! + delta;
+    this.#elapsed[0] = this.#period > 0 ? next % this.#period : next;
   }
 
   private readTime(): number {
-    const elapsed = this.#elapsed + (this.#delta ?? 0) * this.#frames;
-    return this.#period > 0 ? elapsed % this.#period : elapsed;
+    return this.#elapsed[0]!;
   }
 
   private setTime(value: number): void {
-    this.#elapsed = value;
-    this.#delta = null;
-    this.#frames = 0;
+    this.#elapsed[0] = value;
   }
 }
