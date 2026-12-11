@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import {
   compileSpriteDocument,
@@ -65,6 +66,10 @@ const built = compileSpriteDocument(docInput, 'blade.ashfox');
 assert.equal(built.ok, true, built.ok ? '' : JSON.stringify(built.diagnostics));
 if (!built.ok) throw new Error('expected sprite build');
 const prod = built.products[0]!;
+assert.equal(
+  createHash('sha256').update(prod.raster.rgba.copy()).digest('hex'),
+  '3aed79996c7ad8271e804c3a42f54e9a67297ac1c0f4481faca31f4a072b3ace',
+);
 assert.equal(prod.receipt.width, 128);
 assert.equal(prod.receipt.height, 128);
 assert.equal(prod.profile, 'item');
@@ -311,16 +316,22 @@ for (const legacySprite of [
   });
 }
 
-// 2. Mask-local bevel lighting on `part` layers stays invariant when moved via `at` & `scale`.
-const renderShadedPartAt = (atX: number, atY: number, scale: number) =>
-  compileSpriteDocument({
+// Compare exact part-local pixel centers at 1× and 3×, including a crop on two sides.
+const renderShadedPartAt = (
+  form: 'bevel' | 'cylinder',
+  model: 'standard' | 'metal',
+  atX: number,
+  atY: number,
+  scale: number,
+) => {
+  const built = compileSpriteDocument({
     masks: [
       {
         id: 'sq',
         width: 32,
-        height: 32,
+        height: 24,
         mirror: 'none',
-        shapes: [{ mode: 'add', shape: { kind: 'rect', x: 2, y: 2, width: 28, height: 28 } }],
+        shapes: [{ mode: 'add', shape: { kind: 'rect', x: 2, y: 2, width: 28, height: 20 } }],
       },
     ],
     materials: [{ id: 'steel', ramp: { mode: 'auto', base: '#7892aa', preset: 'metal' } }],
@@ -337,13 +348,14 @@ const renderShadedPartAt = (atX: number, atY: number, scale: number) =>
           at: [atX, atY],
           scale,
           shade: {
-            form: 'bevel',
+            form,
+            model,
             light: 'top_left',
             contrast: 3,
             specular: 1,
             axis: [
-              [0, 32],
-              [32, 0],
+              [16, 24],
+              [16, 0],
             ],
           },
           grain: { mode: 'none', amount: 0, seed: 1 },
@@ -352,19 +364,36 @@ const renderShadedPartAt = (atX: number, atY: number, scale: number) =>
       ],
     },
   });
-const partA = renderShadedPartAt(12, 16, 1);
-const partB = renderShadedPartAt(68, 72, 2);
-assert.equal(partA.ok && partB.ok, true);
-if (partA.ok && partB.ok) {
-  const bA = partA.products[0]!.raster.rgba.copy();
-  const bB = partB.products[0]!.raster.rgba.copy();
-  const lum = (b: Uint8Array, x: number, y: number) => {
-    const o = (y * 128 + x) * 4;
-    return b[o]! + b[o + 1]! + b[o + 2]!;
+  if (!built.ok) throw new Error(JSON.stringify(built.diagnostics));
+  const rgba = built.products[0]!.raster.rgba.copy();
+  return (localX: number, localY: number) => {
+    const x = atX + (localX + 0.5) * scale - 0.5;
+    const y = atY + (localY + 0.5) * scale - 0.5;
+    const offset = (y * 128 + x) * 4;
+    return Array.from(rgba.subarray(offset, offset + 4));
   };
-  assert.ok(lum(bA, 12 + 8, 16 + 8) > lum(bA, 12 + 24, 16 + 24));
-  assert.ok(lum(bB, 68 + 16, 72 + 16) > lum(bB, 68 + 48, 72 + 48));
-  assert.equal(lum(bA, 12 + 8, 16 + 8), lum(bB, 68 + 16, 72 + 16));
+};
+
+for (const [form, model] of [
+  ['bevel', 'standard'],
+  ['cylinder', 'standard'],
+  ['cylinder', 'metal'],
+] as const) {
+  const original = renderShadedPartAt(form, model, 12, 16, 1);
+  const scaled = renderShadedPartAt(form, model, 16, 20, 3);
+  const cropped = renderShadedPartAt(form, model, -25, 68, 3);
+  assert.ok(original(8, 12)[0]! > original(24, 15)[0]!, `${form}/${model} has directional light`);
+  for (const [x, y] of [
+    [8, 12],
+    [16, 9],
+    [24, 15],
+    [28, 8],
+  ] as const) {
+    const expected = original(x, y);
+    assert.equal(expected[3], 255);
+    assert.deepEqual(scaled(x, y), expected, `${form}/${model} scaled at (${x}, ${y})`);
+    assert.deepEqual(cropped(x, y), expected, `${form}/${model} cropped at (${x}, ${y})`);
+  }
 }
 
 // 3. `clip_to` + `inset` against a `fill` layer respects the canvas rectangle SDF margin.

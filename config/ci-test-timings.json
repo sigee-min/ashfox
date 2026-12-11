@@ -286,6 +286,7 @@
       "packages/engine-core/tests/program/spritereceipt.test.ts": 1237,
       "packages/engine-core/tests/program/spritesdf.test.ts": 118,
       "packages/engine-core/tests/program/spritesdfclip.test.ts": 117,
+      "packages/engine-core/tests/program/spritesdfshading.test.ts": 149,
       "packages/engine-core/tests/program/spriteshade.test.ts": 2215,
       "packages/engine-core/tests/program/spritesurface.test.ts": 520,
       "packages/engine-core/tests/program/stackeddoors.test.ts": 113,

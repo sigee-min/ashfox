@@ -1,6 +1,6 @@
 import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
-import type { MirrorMode, ShapeSpec, SpriteMask } from '../../project/sprite/contract';
-import { prepareMaskSdf, withClipField, type SdfSample } from './sdf';
+import { MAX_PART_SCALE, type MirrorMode, type ShapeSpec } from '../../project/sprite/contract';
+import { withClipField, type SdfSample } from './sdf';
 import { badgeHalfExtents } from './sdfBadge';
 
 export interface RasterizedSdf {
@@ -23,6 +23,9 @@ const EMPTY_BOUNDS: DirtyBounds = [0, 0, 0, 0];
 const COVERAGE_SLOPE = 4;
 const FULL_CANVAS_COVERAGE_SLOPE = 1.5;
 const RETAINED_SDF_CUTOFF = Math.max(0.5 / COVERAGE_SLOPE, 0.5 / FULL_CANVAS_COVERAGE_SLOPE);
+const GRADIENT_PROBE_OFFSET = 0.5;
+// Keep the widest part probe and one additional center for bilinear sampling.
+const CLIP_FIELD_MARGIN = Math.ceil(GRADIENT_PROBE_OFFSET * MAX_PART_SCALE) + 1;
 
 interface SdfScratchState {
   readonly sdf: Float32Array;
@@ -229,6 +232,7 @@ const rasterizeSdfCell = (
   y: number,
   feather: number,
   bufs: SdfBufferSet,
+  gradientScale: number,
 ): boolean => {
   const idx = y * width + x;
   const cx = x + 0.5;
@@ -241,10 +245,12 @@ const rasterizeSdfCell = (
     feather > 0 && cov > 0 ? cov * smoothstep01(clamp01(-center.dist / feather)) : cov;
   if (feathered <= 1e-3) return false;
   bufs.coverage[idx] = feathered;
-  const dx = sample(cx + 0.5, cy).dist - sample(cx - 0.5, cy).dist;
-  const dy = sample(cx, cy + 0.5).dist - sample(cx, cy - 0.5).dist;
+  // Use a half-pixel offset in the shape or part's own coordinate space.
+  const step = GRADIENT_PROBE_OFFSET * gradientScale;
+  const dx = sample(cx + step, cy).dist - sample(cx - step, cy).dist;
+  const dy = sample(cx, cy + step).dist - sample(cx, cy - step).dist;
   const gLen = Math.hypot(dx, dy);
-  if (gLen > 1e-6) {
+  if (gLen > 1e-6 * gradientScale) {
     bufs.gradX[idx] = dx / gLen;
     bufs.gradY[idx] = dy / gLen;
   }
@@ -357,26 +363,51 @@ const acquireSdfBuffers = (
   return { state, sdf, coverage, gradX, gradY, spineT, spinePerp };
 };
 
-const extendSdfToCanvas = (
+const writeSdfWindow = (
   sample: (px: number, py: number) => SdfSample,
   width: number,
-  height: number,
   [x0, y0, x1, y1]: DirtyBounds,
   sdf: Float32Array,
 ): void => {
-  for (let y = 0; y < height; y += 1) {
-    const inPaintRows = y >= y0 && y < y1;
-    for (let x = 0; x < width; x += 1) {
-      if (inPaintRows && x >= x0 && x < x1) continue;
+  if (x0 >= x1) return;
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
       sdf[y * width + x] = sample(x + 0.5, y + 0.5).dist;
     }
   }
 };
 
+const extendRetainedSdf = (
+  sample: (px: number, py: number) => SdfSample,
+  width: number,
+  height: number,
+  [x0, y0, x1, y1]: DirtyBounds,
+  sdf: Float32Array,
+  fullSdfDomain: boolean,
+): void => {
+  if (!fullSdfDomain && x0 === x1) return;
+  const [left, top, right, bottom]: DirtyBounds = fullSdfDomain
+    ? [0, 0, width, height]
+    : clampBounds(
+        [
+          x0 - CLIP_FIELD_MARGIN,
+          y0 - CLIP_FIELD_MARGIN,
+          x1 + CLIP_FIELD_MARGIN,
+          y1 + CLIP_FIELD_MARGIN,
+        ],
+        width,
+        height,
+      );
+  writeSdfWindow(sample, width, [left, top, right, y0], sdf);
+  writeSdfWindow(sample, width, [left, y0, x0, y1], sdf);
+  writeSdfWindow(sample, width, [x1, y0, right, y1], sdf);
+  writeSdfWindow(sample, width, [left, y1, right, bottom], sdf);
+};
+
 /**
  * Evaluates a full analytical SDF layer across its paint bounds using 4x4 subpixel
  * supersampling on the boundary band, analytical edge gradients, and boolean clipping.
- * Expanding clip consumers also need center distances outside the paint bounds.
+ * Retained clip fields include gradient neighbors, or the whole canvas for expanding clips.
  */
 export const rasterizeSdfLayer = (
   evalSdf: (px: number, py: number) => SdfSample,
@@ -390,6 +421,7 @@ export const rasterizeSdfLayer = (
   scratch?: SdfScratchBuffers,
   retainSdf = false,
   fullSdfDomain = false,
+  gradientScale = 1,
 ): RasterizedSdf => {
   const clampedBounds = clampBounds(paintBounds, width, height);
   const bufs = acquireSdfBuffers(width, height, clampedBounds, trackSpine, scratch, retainSdf);
@@ -398,13 +430,13 @@ export const rasterizeSdfLayer = (
   const box = [width, height, 0, 0];
   for (let y = y0; y < y1; y += 1) {
     for (let x = x0; x < x1; x += 1) {
-      if (rasterizeSdfCell(sample, width, x, y, feather, bufs)) {
+      if (rasterizeSdfCell(sample, width, x, y, feather, bufs, gradientScale)) {
         recordActiveCoord(box, x, y);
       }
     }
   }
-  if (retainSdf && fullSdfDomain) {
-    extendSdfToCanvas(sample, width, height, clampedBounds, bufs.sdf);
+  if (retainSdf) {
+    extendRetainedSdf(sample, width, height, clampedBounds, bufs.sdf, fullSdfDomain);
   }
   const activeBounds: DirtyBounds =
     box[2]! > box[0]! ? [box[0]!, box[1]!, box[2]!, box[3]!] : EMPTY_BOUNDS;
@@ -452,43 +484,4 @@ export const rasterizeFullCanvasSdf = (
   }
   const { coverage, gradX, gradY } = state;
   return { width, height, sdf, coverage, gradX, gradY, spineT: null, spinePerp: null, bounds };
-};
-
-/** Evaluates a compound SpriteMask into a full RasterizedSdf layer. */
-export const rasterizePartMaskSdf = (
-  mask: SpriteMask,
-  width: number,
-  height: number,
-  atX: number,
-  atY: number,
-  scale: number,
-  mirror: MirrorMode,
-  clipField: Float32Array | null = null,
-  inset = 0,
-  feather = 0,
-  scratch?: SdfScratchBuffers,
-  retainSdf = false,
-  fullSdfDomain = false,
-): RasterizedSdf => {
-  const pad = Math.ceil(feather) + 4;
-  const evalMask = prepareMaskSdf(mask, atX, atY, scale, mirror);
-  const paintBounds: DirtyBounds = [
-    atX - pad,
-    atY - pad,
-    atX + mask.width * scale + pad,
-    atY + mask.height * scale + pad,
-  ];
-  return rasterizeSdfLayer(
-    evalMask,
-    width,
-    height,
-    paintBounds,
-    clipField,
-    inset,
-    feather,
-    false,
-    scratch,
-    retainSdf,
-    fullSdfDomain,
-  );
 };

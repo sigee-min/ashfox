@@ -9,13 +9,13 @@ import { floatRgbaToCanonicalRaster } from './alpha';
 import { clearRgbaCell, paintSdfRegion, SILHOUETTE_RGB, type Canvas, type Stage } from './canvas';
 import type { SpritePixelEvidence } from './contract';
 import { applySmoothOutline } from './outline';
+import { rasterizePartMaskSdf } from './partMask';
 import { preparePattern, type PreparedPattern } from './patterns';
 import type { RampLut } from './ramp';
 import { evalShapeSdf } from './sdf';
 import {
   createSdfScratchBuffers,
   rasterizeFullCanvasSdf,
-  rasterizePartMaskSdf,
   rasterizeSdfLayer,
   shapeBounds,
   type RasterizedSdf,
@@ -235,7 +235,7 @@ const applyShapeOrPartLayer = (
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
   const partSpace =
     layer.op === 'part'
-      ? { atX: layer.at[0], atY: layer.at[1], scale: layer.scale ?? 1 }
+      ? { at: layer.at, scale: layer.scale ?? 1, size: geo.masks.get(layer.mask)! }
       : undefined;
   const clipOccupied = layer.op === 'shape' && layer.clip === 'occupied' && !layer.clip_to;
   recordClipTelemetry(canvases, Boolean(clipTo), region, clipField, inset);

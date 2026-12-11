@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
+import { rasterizePartMaskSdf } from '../../src/compiler/sprite/partMask';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
 import { prepareBadgeSdf } from '../../src/compiler/sprite/sdfBadge';
-import { rasterizePartMaskSdf } from '../../src/compiler/sprite/shapes';
 import {
   type BadgeVariant,
   type Point,
@@ -227,6 +227,51 @@ const partLayer = (
   shade: roundShade(material === 'gold' ? 'gold' : 'metal'),
 });
 
+const cylinderPartLayer = (id: string, at: Point, scale: number) => ({
+  ...partLayer(id, at, scale, 'none', 'gold'),
+  mask: 'corner_plate',
+  shade: {
+    ...roundShade('gold'),
+    form: 'cylinder',
+    axis: pts(2, 12, 22, 12),
+  },
+});
+const cylinderBuilt = compileSpriteDocument(
+  {
+    masks: [
+      {
+        id: 'corner_plate',
+        width: 24,
+        height: 24,
+        mirror: 'none',
+        shapes: [{ mode: 'add', shape: { kind: 'rect', x: 2, y: 2.25, width: 20, height: 20 } }],
+      },
+    ],
+    materials: [{ id: 'gold', ramp: { mode: 'auto', base: '#d8a642', preset: 'warm' } }],
+    item: {
+      id: 'cylinder_part_mask_space',
+      canvas: [128, 128],
+      profile: 'item',
+      layers: [cylinderPartLayer('unit', [6, 8], 1), cylinderPartLayer('scaled', [36, 14], 3)],
+    },
+  },
+  'cylinder_part_mask_space.ashfox',
+);
+assert.ok(cylinderBuilt.ok, cylinderBuilt.ok ? '' : JSON.stringify(cylinderBuilt.diagnostics));
+const cylinderProduct = cylinderBuilt.products[0]!;
+const cylinderRgba = cylinderProduct.raster.rgba.copy();
+// Both pixel centers map to (3.5, 3.5) in the mask near the top-left corner.
+const unitCorner = 11 * 128 + 9;
+const scaledCorner = 24 * 128 + 46;
+const cornerTone = cylinderProduct.evidence[unitCorner]?.baseTone;
+assert.equal(typeof cornerTone, 'number');
+assert.equal(cylinderProduct.evidence[scaledCorner]?.baseTone, cornerTone);
+assert.equal(cylinderRgba[unitCorner * 4 + 3], 255);
+assert.deepEqual(
+  cylinderRgba.subarray(scaledCorner * 4, scaledCorner * 4 + 4),
+  cylinderRgba.subarray(unitCorner * 4, unitCorner * 4 + 4),
+);
+
 const curveBuilt = compileSpriteDocument(
   {
     masks: [
@@ -311,8 +356,8 @@ assert.deepEqual(
     pngHash: curveBuilt.products[0]!.receipt.pngHash,
   },
   {
-    productHash: 'sha256:2efdfc372cd87e0faf540b08daec9c85f7a1a78c02df6b5d1b9e9bc8f0ec72d4',
-    pngHash: 'sha256:1d4a45486580b2810091a950a803f694d6daa5d0baee87b5dfb641c99eca148b',
+    productHash: 'sha256:02f85abe510d1c569a9ad9b72bf79f4f0ce8ba61d6887c532954f5685f75c244',
+    pngHash: 'sha256:a2737eb24fc075085d03b35f77e8270b3e2635c1e7f906964d1f3c4376a57893',
   },
 );
 

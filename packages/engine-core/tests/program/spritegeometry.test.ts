@@ -6,14 +6,11 @@ import { sha256ByteDigest } from '../../src/provenance/digest';
 import type { SpriteDocument, SpriteLayer } from '../../src/project/sprite/contract';
 import { paintSdfRegion, SILHOUETTE_RGB, type Canvas } from '../../src/compiler/sprite/canvas';
 import { applySmoothOutline } from '../../src/compiler/sprite/outline';
+import { rasterizePartMaskSdf } from '../../src/compiler/sprite/partMask';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
-import {
-  rasterizePartMaskSdf,
-  rasterizeSdfLayer,
-  shapeBounds,
-} from '../../src/compiler/sprite/shapes';
+import { rasterizeSdfLayer, shapeBounds } from '../../src/compiler/sprite/shapes';
 
 const allOpsRaw = {
   masks: [
@@ -122,57 +119,33 @@ const allOpsRaw = {
 
 const instrumentDocForSdfCounts = (doc: SpriteDocument) => {
   const counts = { ellipse: 0, blade: 0, part: 0, erase: 0 };
+  const countReads = <T extends object, K extends keyof T>(
+    value: T,
+    key: K,
+    counter: keyof typeof counts,
+  ): T => {
+    const original = value[key];
+    return Object.defineProperty({ ...value }, key, {
+      enumerable: true,
+      get: () => {
+        counts[counter] += 1;
+        return original;
+      },
+    });
+  };
   const layers: SpriteLayer[] = doc.item.layers.map((layer) => {
     if (layer.op === 'shape' && layer.shape.kind === 'ellipse') {
-      const baseRx = layer.shape.rx;
-      const shape = { ...layer.shape };
-      Object.defineProperty(shape, 'rx', {
-        enumerable: true,
-        get: () => {
-          counts.ellipse += 1;
-          return baseRx;
-        },
-      });
-      return { ...layer, shape };
+      return { ...layer, shape: countReads(layer.shape, 'rx', 'ellipse') };
     }
     if (layer.op === 'shape' && layer.shape.kind === 'blade') {
-      const baseBelly = layer.shape.belly;
-      const shape = { ...layer.shape };
-      Object.defineProperty(shape, 'belly', {
-        enumerable: true,
-        get: () => {
-          counts.blade += 1;
-          return baseBelly;
-        },
-      });
-      return { ...layer, shape };
+      return { ...layer, shape: countReads(layer.shape, 'belly', 'blade') };
     }
     if (layer.op === 'erase' && layer.shape.kind === 'rect') {
-      const baseW = layer.shape.width;
-      const shape = { ...layer.shape };
-      Object.defineProperty(shape, 'width', {
-        enumerable: true,
-        get: () => {
-          counts.erase += 1;
-          return baseW;
-        },
-      });
-      return { ...layer, shape };
+      return { ...layer, shape: countReads(layer.shape, 'width', 'erase') };
     }
     return layer;
   });
-  const masks = doc.masks.map((mask) => {
-    const baseShapes = mask.shapes;
-    const wrapped = { ...mask };
-    Object.defineProperty(wrapped, 'shapes', {
-      enumerable: true,
-      get: () => {
-        counts.part += 1;
-        return baseShapes;
-      },
-    });
-    return wrapped;
-  });
+  const masks = doc.masks.map((mask) => countReads(mask, 'shapes', 'part'));
   return {
     counts,
     doc: { ...doc, masks, item: { ...doc.item, layers } },
@@ -186,11 +159,18 @@ const measureSinglePassExpectedCounts = (doc: SpriteDocument) => {
   const bladeLayer = wrapped.item.layers[1] as Extract<SpriteLayer, { readonly op: 'shape' }>;
   const partLayer = wrapped.item.layers[2] as Extract<SpriteLayer, { readonly op: 'part' }>;
   const eraseLayer = wrapped.item.layers[5] as Extract<SpriteLayer, { readonly op: 'erase' }>;
+  // The blade and sheen clip to the ellipse, so its single pass also retains the probe margin.
   const ellipseSdf = rasterizeSdfLayer(
     (px, py) => evalShapeSdf(ellipseLayer.shape, px, py, w, h, ellipseLayer.mirror),
     w,
     h,
     shapeBounds(ellipseLayer.shape, w, h, ellipseLayer.mirror, ellipseLayer.feather ?? 0),
+    null,
+    0,
+    ellipseLayer.feather ?? 0,
+    false,
+    undefined,
+    true,
   ).sdf;
   rasterizeSdfLayer(
     (px, py) => evalShapeSdf(bladeLayer.shape, px, py, w, h, bladeLayer.mirror),
