@@ -15,81 +15,85 @@ export const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, numbe
   west: [-1, 0],
 };
 
-export const SEAT_PROP_KINDS: ReadonlySet<InteriorPropKind> = new Set([
-  'chair',
-  'swivel_chair',
-  'stool',
-  'sofa',
-  'cushion',
-  'bench',
-]);
+type PropRole =
+  | 'fixed_seat'
+  | 'movable_seat'
+  | 'focal'
+  | 'wall_backed'
+  | 'front_access'
+  | 'perimeter_access'
+  | 'station_hook'
+  | 'hinge_hook'
+  | 'ceiling_light_hook'
+  | 'hearth_hooks'
+  | 'tech_hooks'
+  | 'casual_floor_jitter';
 
-export const FOCAL_PROP_KINDS: ReadonlySet<InteriorPropKind> = new Set([
-  'table',
-  'dining_set',
-  'low_table',
-  'counter',
-  'l_counter',
-  'terminal',
-  'console_terminal',
-  'fireplace',
-  'cooking_stove',
-  'holo_screen',
-]);
+/** Exhaustive roles for lowered props, shared by placement, facing, audit and hook emission.
+ * Access requirements are independent of station hooks. A dining set is a focal prop;
+ * its generated chairs, not the table itself, provide sit hooks.
+ */
+const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>> = {
+  table: ['focal', 'perimeter_access', 'station_hook'],
+  l_counter: ['focal', 'front_access', 'station_hook'],
+  sofa: ['fixed_seat'],
+  shelving: ['wall_backed', 'front_access'],
+  terminal: ['focal', 'front_access', 'station_hook', 'tech_hooks'],
+  console_terminal: ['focal', 'front_access', 'station_hook', 'tech_hooks'],
+  dining_set: ['focal', 'perimeter_access', 'station_hook'],
+  hearth_lounge: [],
+  study_nook: [],
+  tavern_bar: [],
+  bedroom_suite: [],
+  low_table: ['focal', 'perimeter_access', 'station_hook'],
+  cushion: ['movable_seat'],
+  chair: ['movable_seat'],
+  swivel_chair: ['movable_seat'],
+  stool: ['movable_seat'],
+  bed: ['wall_backed', 'perimeter_access', 'station_hook'],
+  nightstand: ['wall_backed', 'front_access', 'station_hook'],
+  wardrobe: ['wall_backed', 'front_access', 'hinge_hook'],
+  fireplace: ['focal', 'wall_backed', 'front_access', 'hearth_hooks'],
+  barrel_rack: ['front_access'],
+  display_case: ['wall_backed', 'front_access', 'hinge_hook'],
+  cabinet: ['wall_backed', 'front_access', 'hinge_hook'],
+  holo_screen: ['focal', 'front_access', 'tech_hooks'],
+  counter: ['focal', 'front_access', 'station_hook'],
+  wall_shelf: ['wall_backed'],
+  rug: [],
+  pendant: ['ceiling_light_hook'],
+  chandelier: ['ceiling_light_hook'],
+  custom_prop: [],
+  cooking_stove: ['focal', 'wall_backed', 'perimeter_access', 'station_hook', 'hearth_hooks'],
+  pot_rack: [],
+  washstand: ['wall_backed', 'perimeter_access', 'station_hook'],
+  loom: ['perimeter_access', 'station_hook'],
+  woodpile: ['casual_floor_jitter'],
+  grain_sacks: ['casual_floor_jitter'],
+  linen_basket: ['casual_floor_jitter'],
+  spice_shelf: ['wall_backed'],
+  tool_rack: ['wall_backed'],
+  quench_trough: ['perimeter_access', 'station_hook'],
+  anvil: ['perimeter_access', 'station_hook'],
+  bench: ['fixed_seat', 'casual_floor_jitter'],
+};
 
-export const WALL_BACKED_KINDS: ReadonlySet<InteriorPropKind> = new Set([
-  'shelving',
-  'cabinet',
-  'wardrobe',
-  'display_case',
-  'fireplace',
-  'cooking_stove',
-  'wall_shelf',
-  'spice_shelf',
-  'tool_rack',
-  'washstand',
-  'bed',
-  'nightstand',
-]);
+export const hasPropRole = (kind: InteriorPropKind, role: PropRole): boolean =>
+  PROP_ROLE_PROFILE[kind].includes(role);
 
-export const STATION_ACCESS_KINDS: ReadonlySet<InteriorPropKind> = new Set([
-  'counter',
-  'l_counter',
-  'terminal',
-  'console_terminal',
-  'holo_screen',
-  'fireplace',
-  'cooking_stove',
-  'shelving',
-  'cabinet',
-  'wardrobe',
-  'display_case',
-  'barrel_rack',
-  'bed',
-  'nightstand',
-  'table',
-  'low_table',
-  'dining_set',
-  'washstand',
-  'loom',
-  'anvil',
-  'quench_trough',
-]);
+// The string membership keys also accept source AST kinds before aliases are lowered.
+const kindsWithRole = (...roles: readonly PropRole[]): ReadonlySet<string> =>
+  new Set(
+    Object.entries(PROP_ROLE_PROFILE)
+      .filter(([, profile]) => roles.some((role) => profile.includes(role)))
+      .map(([kind]) => kind),
+  );
 
-export const FRONT_ACCESS_KINDS: ReadonlySet<InteriorPropKind> = new Set([
-  'counter',
-  'l_counter',
-  'terminal',
-  'console_terminal',
-  'holo_screen',
-  'fireplace',
-  'shelving',
-  'cabinet',
-  'wardrobe',
-  'display_case',
-  'barrel_rack',
-  'nightstand',
-]);
+export const SEAT_PROP_KINDS = kindsWithRole('fixed_seat', 'movable_seat');
+export const FOCAL_PROP_KINDS = kindsWithRole('focal');
+export const WALL_BACKED_KINDS = kindsWithRole('wall_backed');
+export const STATION_ACCESS_KINDS = kindsWithRole('front_access', 'perimeter_access');
+export const FRONT_ACCESS_KINDS = kindsWithRole('front_access');
 
 export const effectiveFacingFor = (facing: CardinalFacing, rotationDeg?: number): CardinalFacing =>
   rotationDeg !== undefined ? snapRotateFacing(facing, rotationDeg).facing : facing;

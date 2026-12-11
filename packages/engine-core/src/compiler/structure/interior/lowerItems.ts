@@ -19,6 +19,7 @@ import {
   type StyleDnaArch,
   type TrussStyle,
 } from './contract';
+import { FOCAL_PROP_KINDS, SEAT_PROP_KINDS } from './facingEnv';
 import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
 import {
   ANCHOR_FACING,
@@ -34,20 +35,6 @@ import {
   resolvePlatformRect,
   type ZoneFootprint,
 } from './zoneRect';
-
-const GROUP_SEAT_KINDS = new Set(['chair', 'swivel_chair', 'sofa', 'cushion', 'stool']);
-
-const GROUP_FOCAL_KINDS = new Set([
-  'table',
-  'low_table',
-  'dining_set',
-  'counter',
-  'l_counter',
-  'terminal',
-  'console_terminal',
-  'holo_screen',
-  'fireplace',
-]);
 
 const convertAlcoveAst = (
   v: Extract<InteriorVolumeAst, { kind: 'alcove' }>,
@@ -355,7 +342,7 @@ const lowerFocalGroupItems = (
       lowerNestedItems([sub], room, anchor, floorY, arch, undefined, volumes, props, stories);
       continue;
     }
-    if (GROUP_SEAT_KINDS.has(sub.spec.kind) && !sub.spec.at) {
+    if (SEAT_PROP_KINDS.has(sub.spec.kind) && !sub.spec.at) {
       deferredSeats.push(sub.spec);
       continue;
     }
@@ -372,7 +359,7 @@ const lowerFocalGroupItems = (
       undefined,
       groupId,
     );
-    if (!focalProp) focalProp = props.slice(before).find((p) => GROUP_FOCAL_KINDS.has(p.kind));
+    if (!focalProp) focalProp = props.slice(before).find((p) => FOCAL_PROP_KINDS.has(p.kind));
   }
   for (const seat of deferredSeats) {
     const conv = focalProp
