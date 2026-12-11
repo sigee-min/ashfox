@@ -1,4 +1,4 @@
-import { hexToOklch, type OklchColor } from '../../textures/oklch';
+import { hexToOklch, weightedSrgbLuminance, type OklchColor } from '../../textures/oklch';
 
 export interface SpriteRasterStats {
   readonly width: number;
@@ -27,6 +27,7 @@ export interface SpriteRasterStats {
 }
 
 const HEX_DIGITS = '0123456789abcdef';
+const DARK_CRUSH_LUMA = 0.14;
 
 const rgb24ToHex = (rgb24: number): string => {
   const r = (rgb24 >>> 16) & 0xff;
@@ -218,13 +219,13 @@ const recordOpaquePixel = (
   const g = rgba[o + 1]!;
   const b = rgba[o + 2]!;
   const rgb24 = (r << 16) | (g << 8) | b;
-  const lum = 0.2126 * (r / 255) + 0.7152 * (g / 255) + 0.0722 * (b / 255);
+  const lum = weightedSrgbLuminance(r / 255, g / 255, b / 255);
   acc.colors.add(rgb24);
   if (alpha >= 200) acc.quantized.add(((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4));
   acc.lums.push(lum);
   acc.sumX += x + 0.5;
   acc.sumY += y + 0.5;
-  if (lum < 0.14 && alpha >= 128) acc.crushed += 1;
+  if (lum < DARK_CRUSH_LUMA && alpha >= 128) acc.crushed += 1;
   if (y < midY) {
     acc.topSum += lum;
     acc.topN += 1;

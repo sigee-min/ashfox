@@ -1,6 +1,12 @@
 import type { SpriteLayer } from '../../project/sprite/contract';
 import { parseSurfaceColor } from '../../textures/color';
-import { hexToOklch, oklchToHex, relativeLuminance, shiftHueToward } from '../../textures/oklch';
+import {
+  hexToOklch,
+  oklchToHex,
+  relativeLuminance,
+  SAFE_SHADOW_LUMA,
+  shiftHueToward,
+} from '../../textures/oklch';
 import { blendPixelOver, blendPixelUnder } from './alpha';
 import { SILHOUETTE_RGB, type Canvas } from './canvas';
 import type { SpritePixelEvidence } from './contract';
@@ -38,7 +44,7 @@ const selOutRgb = (
   const chroma = c.c < 0.02 ? 0.02 : Math.min(0.15, c.c * (lightBias > 0 ? 0.78 : 0.68));
   let l = Math.max(0.26, anchorL - drop);
   let outHex = oklchToHex({ l, c: chroma, h: hue });
-  for (let i = 0; i < 8 && relativeLuminance(outHex) < 0.145; i += 1) {
+  for (let i = 0; i < 8 && relativeLuminance(outHex) < SAFE_SHADOW_LUMA; i += 1) {
     l = Math.min(0.45, l + 0.02);
     outHex = oklchToHex({ l, c: chroma, h: hue });
   }
