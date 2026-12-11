@@ -14,13 +14,24 @@ import { SURFACE_TUNING } from '../spec/surface.ts';
 export type ShaderCoreDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';
 
 export type ShaderCoreModule =
-  'noise' | 'sky' | 'aerial' | 'waterOptics' | 'wetness' | 'surface' | 'terrainPom' | 'particles';
+  | 'noise'
+  | 'sky'
+  | 'aerial'
+  | 'waterOptics'
+  | 'waterSurface'
+  | 'waterCausticsV1'
+  | 'wetness'
+  | 'surface'
+  | 'terrainPom'
+  | 'particles';
 
 const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
   noise: [],
   sky: ['noise'],
   aerial: [],
   waterOptics: [],
+  waterSurface: ['noise', 'waterOptics'],
+  waterCausticsV1: [],
   wetness: ['noise'],
   surface: ['noise'],
   terrainPom: ['surface'],

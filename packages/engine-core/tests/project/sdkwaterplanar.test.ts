@@ -377,7 +377,11 @@ const run = async (): Promise<void> => {
         `${name} bloom luminance cap`,
       );
     }
-    assert.match(WORLD_WATER_FRAGMENT_GLSL, /refrSceneZ >= vViewZ/, 'Three SSR depth gate');
+    assert.match(
+      WORLD_WATER_FRAGMENT_GLSL,
+      /linearizeSceneDepth\(refrDepth\) >= vViewZ - 0\.015/,
+      'Three SSR depth gate',
+    );
     assert.match(WORLD_WATER_FRAGMENT_GLSL, /uSceneColorMap/, 'Three opaque scene color map');
     assert.match(WORLD_WATER_FRAGMENT_GLSL, /uSceneDepthMap/, 'Three hardware scene depth map');
     const smoothstep = (e0: number, e1: number, x: number) => {

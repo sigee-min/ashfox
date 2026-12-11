@@ -128,6 +128,8 @@ function syncWaterUniforms(
     if (m.uniforms.uSceneDepthMap)
       m.uniforms.uSceneDepthMap.value = hasDepth ? (depthTex ?? null) : null;
     if (m.uniforms.uHasSceneDepth) m.uniforms.uHasSceneDepth.value = hasDepth ? 1 : 0;
+    if (m.uniforms.uSceneProjectionInverse)
+      m.uniforms.uSceneProjectionInverse.value = camera.projectionMatrixInverse;
     if (m.uniforms.uCameraNear) m.uniforms.uCameraNear.value = near;
     if (m.uniforms.uCameraFar) m.uniforms.uCameraFar.value = far;
     if (m.uniforms.uResolution?.value) (m.uniforms.uResolution.value as THREE.Vector2).set(w, h);

@@ -205,6 +205,7 @@ function createWorldHandle(
           hasSkyAccess: false,
           hasDepth: false,
           resolved,
+          quality,
           worldFlowSpeed: manifest.waterFlowSpeed,
         });
         entry = { surface, variants: new Map() };
@@ -273,6 +274,7 @@ function createWorldHandle(
       u.uFogDensity!.value = env.fogDensity;
       (u.uSkyIrradiance!.value as THREE.Color).copy(env.skyIrradiance);
       u.uDaylight!.value = env.daylight;
+      if (typeof env.cloudCoverage === 'number') u.uCloudCoverage!.value = env.cloudCoverage;
     }
   };
   let initRenderer = worldOpts?.renderer ?? runtimeRenderer;

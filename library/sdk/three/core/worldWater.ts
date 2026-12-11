@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
+import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import {
   WORLD_WATER_DEFAULT_SETTINGS,
   WORLD_WATER_TUNING,
@@ -25,6 +26,7 @@ interface WaterShaderOptions {
   readonly waterTuning?: WaterTuningSpec;
   readonly atmoTuning?: AtmoTuningSpec;
   readonly resolved?: ResolvedWater;
+  readonly quality?: LookQualityTier;
   readonly worldFlowSpeed?: number;
   readonly hasSkyExposure?: boolean;
   readonly hasSkyAccess?: boolean;
@@ -120,7 +122,6 @@ export function applyWaterUniformConfig(
     ? resolved.foamPersistenceS
     : DEFAULT_FOAM_PERSISTENCE_S;
   uniforms.uChoppiness!.value = resolved ? resolved.choppiness : DEFAULT_CHOPPINESS;
-  uniforms.uUseResolvedExtinction!.value = resolved ? 1 : 0;
   if (resolved) {
     (uniforms.uWaterAbsorbCoeff!.value as THREE.Vector3).set(
       resolved.extinctionPerMeter[0],
@@ -173,6 +174,8 @@ export function createAshfoxWaterMaterial(
     (meshes.size > 0 &&
       [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_sky_exposure'))));
   const d = WORLD_WATER_DEFAULT_SETTINGS;
+  const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[opts?.quality ?? 'balanced'];
+  const causticOctaves = qualitySpec.waterCausticOctaves;
   const mat = new THREE.ShaderMaterial({
     vertexShader: threeAdapter().shaders.worldWaterVert,
     fragmentShader: buildWorldWaterFragmentShader(opts),
@@ -190,7 +193,7 @@ export function createAshfoxWaterMaterial(
       uFoamBandWidthM: { value: WORLD_WATER_TUNING.contactFoamDepthM },
       uFoamPersistenceS: { value: DEFAULT_FOAM_PERSISTENCE_S },
       uChoppiness: { value: DEFAULT_CHOPPINESS },
-      uUseResolvedExtinction: { value: opts?.resolved ? 1 : 0 },
+      uWaterCausticOctaves: { value: causticOctaves },
       uCausticsStrength: { value: d.causticsStrength },
       uGodRayStrength: { value: d.godRayStrength },
       uUnderwaterClarity: { value: d.underwaterClarity },
@@ -203,6 +206,7 @@ export function createAshfoxWaterMaterial(
       uHasSceneDepth: { value: 0 },
       uSceneColorMap: { value: null },
       uSceneDepthMap: { value: null },
+      uSceneProjectionInverse: { value: new THREE.Matrix4() },
       uCameraNear: { value: 0.25 },
       uCameraFar: { value: 1000 },
       uResolution: { value: new THREE.Vector2(1, 1) },
@@ -221,6 +225,7 @@ export function createAshfoxWaterMaterial(
       uFogDensity: { value: 0.0012 },
       uSkyIrradiance: { value: new THREE.Color('#91b9e4') },
       uDaylight: { value: 1 },
+      uCloudCoverage: { value: 0.32 },
       uRainIntensity: { value: 0 },
       uWetness: { value: 0 },
       uAshfoxRippleTime: { value: 0 },

@@ -201,7 +201,8 @@
         "dofScale",
         "dofTaps",
         "exposureMeterScale",
-        "ambientVoicesMax"
+        "ambientVoicesMax",
+        "waterCausticOctaves"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "resolvedWater": [
@@ -361,7 +362,8 @@
         "dofScale",
         "dofTaps",
         "exposureMeterScale",
-        "ambientVoicesMax"
+        "ambientVoicesMax",
+        "waterCausticOctaves"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "resolvedWater": [

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { LookQualityTier } from '../../spec/look';
 import {
   ASHFOX_REFL_DETAIL_LAYER,
   ASHFOX_WATER_COMPOSITE_LAYER,
@@ -62,6 +63,7 @@ interface WaterMountState {
   readonly planar: AshfoxPlanarWaterController;
   readonly seaLevel: number;
   readonly waterBodies: readonly ResolvedWater[] | undefined;
+  readonly quality: LookQualityTier | undefined;
   readonly worldFlowSpeed: number | undefined;
   readonly heightBins: AshfoxWaterHeightBinsInput | undefined;
   exportedWater: AshfoxExportedWaterConfig | undefined;
@@ -102,6 +104,12 @@ function syncWaterEnvUniforms(
   if (env.horizonColor) (u.uHorizonColor!.value as THREE.Color).copy(env.horizonColor);
   if (env.fogColor) (u.uFogColor!.value as THREE.Color).copy(env.fogColor);
   if (typeof env.fogDensity === 'number') u.uFogDensity!.value = env.fogDensity;
+  if (env.skyIrradiance) (u.uSkyIrradiance!.value as THREE.Color).copy(env.skyIrradiance);
+  if (typeof env.daylight === 'number') u.uDaylight!.value = env.daylight;
+  if (typeof env.cloudCoverage === 'number') u.uCloudCoverage!.value = env.cloudCoverage;
+  if (typeof env.rainIntensity === 'number') u.uRainIntensity!.value = env.rainIntensity;
+  if (typeof env.wetness === 'number') u.uWetness!.value = env.wetness;
+  if (typeof env.rippleTime === 'number') u.uAshfoxRippleTime!.value = env.rippleTime;
   if ('envMap' in env) applyWaterEnvMap(u, env.envMap);
 }
 
@@ -153,6 +161,7 @@ function bindCollectedWaterMeshes(s: WaterMountState, found: readonly CollectedW
         hasSkyAccess: false,
         hasDepth: false,
         resolved,
+        quality: s.quality,
         worldFlowSpeed: s.worldFlowSpeed,
       });
       pair = { surface, variants: new Map() };
@@ -223,7 +232,10 @@ function mountStreamedWaterChunk(
 }
 
 /** Mounts AAA WorldWaterShader onto `*_water` meshes with planar reflections and Snell/Rayleigh optics. */
-export function mountAshfoxWorldWater(root?: THREE.Object3D): AshfoxMountedWorldWater {
+export function mountAshfoxWorldWater(
+  root?: THREE.Object3D,
+  opts?: { readonly quality?: LookQualityTier },
+): AshfoxMountedWorldWater {
   if (root) assignLoaderReflectionLayers(root);
   const meshes = new Set<THREE.Mesh>();
   const found = collectWaterMeshes(root);
@@ -240,6 +252,7 @@ export function mountAshfoxWorldWater(root?: THREE.Object3D): AshfoxMountedWorld
     planar: createAshfoxPlanarWaterController(),
     seaLevel: udRoot?.worldMeta?.seaLevel ?? 0,
     waterBodies,
+    quality: opts?.quality,
     worldFlowSpeed: udRoot?.worldMeta?.waterFlowSpeed,
     heightBins: udRoot?.heightBins,
     exportedWater,

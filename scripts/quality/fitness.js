@@ -45,6 +45,8 @@ const EPIC_WATER_MODULE_TARGETS = Object.freeze([
   'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl',
   'library/sdk/three/adapters/v185/shaders/worldWater.vert.glsl',
   'library/sdk/shader-core/waterOptics.core.glsl',
+  'library/sdk/shader-core/waterSurface.core.glsl',
+  'library/sdk/shader-core/waterCausticsV1.core.glsl',
 ]);
 
 const walkFilesByPattern = (root, repoRoot, pattern) => {
@@ -233,7 +235,12 @@ const ashfoxLineLengthViolations = (repoRoot, maxLength = MAX_ASHFOX_LINE_LENGTH
       for (let i = 0; i < lines.length; i += 1) {
         const line = lines[i];
         if (line.length > maxLength && !PURE_COVERAGE_BITMASK_LINE.test(line)) {
-          violations.push({ file: rel, line: i + 1, length: line.length, maxLength });
+          violations.push({
+            file: rel,
+            line: i + 1,
+            length: line.length,
+            maxLength,
+          });
         }
       }
     }
