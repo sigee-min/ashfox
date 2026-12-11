@@ -103,6 +103,21 @@ jobs:
       test_6_run: ${{ steps.plan.outputs.test_6_run }}
       test_7_run: ${{ steps.plan.outputs.test_7_run }}
       quality_skippable: ${{ steps.plan.outputs.quality_skippable }}
+      runtime_trace: >-
+        ${{
+          github.event_name == 'pull_request' && (
+            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciTestClosure.mjs') ||
+            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciRuntimeReads.mjs') ||
+            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciReadSyntax.mjs') ||
+            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciReadImmutable.mjs') ||
+            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciRuntimeTrace') ||
+            contains(steps.detect.outputs.changed_files, 'scripts/quality/ciShardPlan.mjs') ||
+            contains(steps.detect.outputs.changed_files, 'scripts/quality/moduleGraph.js') ||
+            contains(steps.detect.outputs.changed_files, 'scripts/quality/moduleSyntax.js') ||
+            contains(steps.detect.outputs.changed_files, 'scripts/quality/runtimetrace.test.mjs') ||
+            contains(steps.detect.outputs.changed_files, '.github/workflows/ci.yml')
+          )
+        }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -191,8 +206,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: workspace
-        uses: ./.github/actions/setup-workspace
+      - uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: actions/download-artifact@v8.0.1
@@ -226,53 +240,6 @@ jobs:
         with:
           name: timings-static-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
-          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
-          retention-days: 14
-      - name: Runtime closure trace and validation
-        id: runtime-trace
-        if: >-
-          !cancelled() && steps.workspace.outcome == 'success' &&
-          github.event_name == 'pull_request' && (
-            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciTestClosure.mjs') ||
-            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciRuntimeReads.mjs') ||
-            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciReadSyntax.mjs') ||
-            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciReadImmutable.mjs') ||
-            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciRuntimeTrace') ||
-            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciShardPlan.mjs') ||
-            contains(needs.prepare.outputs.changed_files, 'scripts/quality/moduleGraph.js') ||
-            contains(needs.prepare.outputs.changed_files, 'scripts/quality/moduleSyntax.js')
-          )
-        run: |
-          node scripts/quality/ciRuntimeTrace.mjs \
-            --out-dir "$RUNNER_TEMP/ashfox-runtime-trace"
-      - name: Upload runtime closure trace and validation
-        if: ${{ !cancelled() && steps.runtime-trace.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: ci-runtime-trace-a${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ashfox-runtime-trace/*.json
-          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
-          retention-days: 14
-      - name: Full engine runtime closure trace at PR head
-        id: runtime-trace-full
-        if: ${{ !cancelled() && (steps.runtime-trace.outcome == 'success' || steps.runtime-trace.outcome == 'failure') }}
-        shell: bash
-        env:
-          TRACE_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          merge_sha=$(git rev-parse HEAD)
-          git checkout --detach "$TRACE_HEAD"
-          if ! git diff --quiet "$merge_sha" HEAD -- package-lock.json; then
-            npm ci --prefer-offline --no-audit --no-fund
-          fi
-          node scripts/quality/ciRuntimeTrace.mjs --full \
-            --out-dir "$RUNNER_TEMP/ashfox-runtime-trace-full"
-      - name: Upload full engine trace and per-file validation
-        if: ${{ !cancelled() && (steps.runtime-trace-full.outcome == 'success' || steps.runtime-trace-full.outcome == 'failure') }}
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: ci-runtime-trace-full-${{ github.event.pull_request.head.sha }}-a${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ashfox-runtime-trace-full/*.json
           if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
           retention-days: 14
       - name: Save TypeScript build info
@@ -426,7 +393,7 @@ jobs:
     needs: prepare
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ needs.prepare.outputs.runtime_trace == 'true' && 45 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -621,6 +588,39 @@ jobs:
           path: dist/landing
           key: ${{ steps.landing-cache.outputs.cache-primary-key }}
 
+      # Trace a disjoint engine slice at the PR head, independent of the merge-ref test plan.
+      - name: Check out the PR head for runtime tracing
+        id: trace-head
+        if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.runtime_trace == 'true' }}
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: trace-head
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        id: trace-node
+        if: ${{ !cancelled() && steps.trace-head.outcome == 'success' }}
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Trace and validate the PR-head engine slice
+        id: runtime-trace
+        if: ${{ !cancelled() && steps.trace-node.outcome == 'success' }}
+        timeout-minutes: 15
+        working-directory: trace-head
+        run: |
+          npm ci --prefer-offline --no-audit --no-fund
+          node scripts/quality/ciRuntimeTrace.mjs --shard "${{ matrix.shard }}/${{ needs.prepare.outputs.test_count }}" \
+            --out-dir "$RUNNER_TEMP/ashfox-runtime-trace"
+      - name: Upload runtime trace and per-file validation for the slice
+        if: ${{ !cancelled() && (steps.runtime-trace.outcome == 'success' || steps.runtime-trace.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ci-runtime-trace-part-${{ github.event.pull_request.head.sha }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ashfox-runtime-trace/*.json
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 14
+
   # Required aggregate gate: inline control and main-only data, no checkout or repo code.
   quality:
     if: always()
@@ -637,13 +637,28 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      - name: Bundle the validated runtime trace slices
+        id: trace-archive
+        if: ${{ !cancelled() && needs.tests.result == 'success' && needs.prepare.outputs.runtime_trace == 'true' }}
+        uses: actions/upload-artifact/merge@v7.0.1
+        with:
+          name: ci-runtime-trace-full-${{ github.event.pull_request.head.sha }}-a${{ github.run_attempt }}
+          pattern: ci-runtime-trace-part-${{ github.event.pull_request.head.sha }}-*
+          separate-directories: true
+          retention-days: 14
       - name: Aggregate quality jobs and every test shard
         id: aggregate
+        if: ${{ !cancelled() }}
         env:
           NEEDS: ${{ toJSON(needs) }}
           SKIPPABLE: ${{ needs.prepare.outputs.quality_skippable }}
+          TRACE_ARCHIVE: ${{ steps.trace-archive.outcome }}
         run: |
           set -euo pipefail
+          if [ "$TRACE_ARCHIVE" = failure ]; then
+            echo "::error::Could not bundle the runtime trace slices."
+            exit 5
+          fi
           jq -rn --argjson needs "$NEEDS" --argjson skippable "${SKIPPABLE:-null}" '
             if $skippable != [] and $skippable != ["products"] then error("prepare published invalid skippable list") else . end
             | [$needs | to_entries[]

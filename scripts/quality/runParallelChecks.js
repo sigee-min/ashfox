@@ -207,7 +207,7 @@ const STATIC_INPUTS = Object.freeze({
   'previewPublish:test': f(...pre('prPreviewPublish.mjs prPreviewPublish.test.mjs')),
   'ciShardPlan:test': qu(
     'ciShardPlan.mjs ciShardPlan.test.mjs ciTestJob.mjs ciWorkflow.mjs',
-    ...q('ciRuntimeTrace.mjs ciRuntimeTrace.test.mjs ciRuntimeTracePreload.cjs'),
+    ...q('ciRuntimeTrace.mjs runtimetrace.test.mjs ciRuntimeTracePreload.cjs'),
     ...RUNNER_FILES,
   ),
   'ciTimings:test': qu('ciTimings.mjs ciTimings.test.mjs classifyCiChanges.mjs'),

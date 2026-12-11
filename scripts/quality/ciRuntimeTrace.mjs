@@ -12,12 +12,6 @@ const PRELOAD = preload.PRELOAD_PATH;
 const ENGINE_RUNNER = path.join(ROOT, 'packages/engine-core/run.js');
 const ENGINE_SRC_DIR = path.join(ROOT, 'packages/engine-core/src');
 
-// Keep CI trace capture bounded independently of the engine shard workload.
-const SMOKE_UNITS = Object.freeze([
-  'packages/engine-core/tests/animation/steptransition.test.ts',
-  'packages/engine-core/tests/program/math.test.ts',
-]);
-
 const engineEnvironment = () => ({
   ...process.env,
   ASHFOX_ENGINE_TEST_DIR: '',
@@ -37,22 +31,18 @@ const collectEngineSources = (dir, out = []) => {
   return out.sort();
 };
 
-const listEngineUnits = () =>
-  JSON.parse(
-    execFileSync(process.execPath, [ENGINE_RUNNER, '--list'], {
+export const listEngineUnits = (shard) => {
+  const args = shard ? ['--list', '--shard', shard] : ['--list'];
+  return JSON.parse(
+    execFileSync(process.execPath, [ENGINE_RUNNER, ...args], {
       cwd: ROOT,
       encoding: 'utf8',
       env: engineEnvironment(),
     }),
   );
-
-const unitsForScope = (scope) => {
-  if (scope === 'smoke') return SMOKE_UNITS;
-  if (scope === 'full') return listEngineUnits();
-  throw new Error(`Unknown runtime trace scope: ${scope}`);
 };
 
-const mergeTraceDir = (traceDir, expectedUnits, scope, headSha) => {
+const readTraceUnits = (traceDir) => {
   const units = {};
   for (const file of readdirSync(traceDir).sort()) {
     if (!file.endsWith('.ndjson')) continue;
@@ -73,20 +63,11 @@ const mergeTraceDir = (traceDir, expectedUnits, scope, headSha) => {
       };
     }
   }
-  const orderedUnits = Object.fromEntries(
+  return Object.fromEntries(
     Object.keys(units)
       .sort()
       .map((key) => [key, units[key]]),
   );
-  return {
-    schemaVersion: 1,
-    scope,
-    headSha,
-    nodeVersion: process.version,
-    unitsExpected: expectedUnits.length,
-    unitsTraced: Object.keys(orderedUnits).length,
-    units: orderedUnits,
-  };
 };
 
 const buildUnitTraceIndex = (trace) => {
@@ -129,7 +110,8 @@ const validateSourceFiles = (sourceFiles, closureIndex, unitObjects, traceIndex)
   return { files, exportReadViolations, effectfulLoadViolations };
 };
 
-const validateRuntimeTrace = (trace, traceSha256, expectedUnits, runnerExitCode = 0) => {
+const validateRuntimeTrace = (trace, traceSha256, expectedUnits) => {
+  const { headSha, shard, runnerExitCode } = trace;
   const unitObjects = expectedUnits.map((id) => ({
     kind: 'engine',
     id,
@@ -156,8 +138,8 @@ const validateRuntimeTrace = (trace, traceSha256, expectedUnits, runnerExitCode 
     .map(({ id }) => id);
   return {
     schemaVersion: 1,
-    scope: trace.scope ?? 'full',
-    headSha: trace.headSha,
+    shard,
+    headSha,
     traceSha256,
     runnerExitCode,
     filesChecked: files.length,
@@ -181,8 +163,8 @@ const validateRuntimeTrace = (trace, traceSha256, expectedUnits, runnerExitCode 
   };
 };
 
-const captureRuntimeTrace = (outDir, scope) => {
-  const expectedUnits = unitsForScope(scope);
+const captureRuntimeTrace = (outDir, shard) => {
+  const expectedUnits = listEngineUnits(shard);
   const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-runtime-trace-'));
   const traceDir = path.join(scratch, 'ndjson');
   const fixtureDir = path.join(scratch, 'fixture-cache');
@@ -207,10 +189,20 @@ const captureRuntimeTrace = (outDir, scope) => {
       cwd: ROOT,
       encoding: 'utf8',
     }).trim();
-    const trace = mergeTraceDir(traceDir, expectedUnits, scope, headSha);
+    const units = readTraceUnits(traceDir);
+    const trace = {
+      schemaVersion: 1,
+      shard,
+      headSha,
+      nodeVersion: process.version,
+      runnerExitCode: res.status ?? 1,
+      unitsExpected: expectedUnits.length,
+      unitsTraced: Object.keys(units).length,
+      units,
+    };
     const serialized = `${JSON.stringify(trace, null, 2)}\n`;
     const traceSha256 = createHash('sha256').update(serialized).digest('hex');
-    const validation = validateRuntimeTrace(trace, traceSha256, expectedUnits, res.status ?? 1);
+    const validation = validateRuntimeTrace(trace, traceSha256, expectedUnits);
     mkdirSync(outDir, { recursive: true });
     writeFileSync(path.join(outDir, 'runtime-trace.json'), serialized);
     writeFileSync(
@@ -223,32 +215,30 @@ const captureRuntimeTrace = (outDir, scope) => {
   }
 };
 
-const parseArgs = (argv) => {
-  const opts = { outDir: '', validateOnly: '', scope: 'smoke' };
-  for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--out-dir') opts.outDir = argv[++i] ?? '';
-    else if (argv[i] === '--validate-only') opts.validateOnly = argv[++i] ?? '';
-    else if (argv[i] === '--full') opts.scope = 'full';
-    else throw new Error(`Unexpected argument: ${argv[i]}`);
+const revalidateRuntimeTrace = (file) => {
+  const raw = readFileSync(file, 'utf8');
+  const trace = JSON.parse(raw);
+  if (typeof trace.shard !== 'string' || !trace.shard) {
+    throw new Error('Runtime trace must identify its engine shard.');
   }
-  return opts;
+  const traceSha256 = createHash('sha256').update(raw).digest('hex');
+  return validateRuntimeTrace(trace, traceSha256, listEngineUnits(trace.shard));
 };
 
 const main = () => {
-  const opts = parseArgs(process.argv.slice(2));
+  const [mode, value, outOption, outDir, ...extra] = process.argv.slice(2);
   let validation;
-  if (opts.validateOnly && !opts.outDir && opts.scope === 'smoke') {
-    const raw = readFileSync(opts.validateOnly, 'utf8');
-    const traceSha256 = createHash('sha256').update(raw).digest('hex');
-    const trace = JSON.parse(raw);
-    validation = validateRuntimeTrace(trace, traceSha256, unitsForScope(trace.scope ?? 'full'));
-  } else if (opts.outDir && !opts.validateOnly) {
-    validation = captureRuntimeTrace(opts.outDir, opts.scope);
+  if (mode === '--validate-only' && value && outOption === undefined) {
+    validation = revalidateRuntimeTrace(value);
+  } else if (mode === '--shard' && value && outOption === '--out-dir' && outDir && !extra.length) {
+    validation = captureRuntimeTrace(outDir, value);
   } else {
-    throw new Error('Usage: ciRuntimeTrace.mjs --out-dir <dir> [--full] | --validate-only <file>');
+    throw new Error(
+      'Usage: ciRuntimeTrace.mjs --shard <index/total> --out-dir <dir> | --validate-only <file>',
+    );
   }
   console.log(
-    `Runtime trace validation: scope=${validation.scope} sha256=${validation.traceSha256} ` +
+    `Runtime trace validation: shard=${validation.shard} sha256=${validation.traceSha256} ` +
       `filesChecked=${validation.filesChecked} units=${validation.unitsTraced}/${validation.unitsExpected} ` +
       `untraceable=${validation.untraceableUnits.length} unexpected=${validation.unexpectedUnits.length} ` +
       `unattributable=${validation.unattributableUnits.length} ` +
