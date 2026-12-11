@@ -9,43 +9,41 @@
  * `// @ashfox:generated-end <module>` markers inside engine shader files.
  */
 
-import { SURFACE_TUNING } from "../spec/surface.ts";
+import { SURFACE_TUNING } from '../spec/surface.ts';
 
-export type ShaderCoreDialect = "glsl" | "gdshader" | "hlsl" | "wgsl";
+export type ShaderCoreDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';
 
 export type ShaderCoreModule =
-  | "noise"
-  | "sky"
-  | "aerial"
-  | "waterOptics"
-  | "waterSurface"
-  | "waterCausticsV1"
-  | "wetness"
-  | "surface"
-  | "terrainPom"
-  | "particles";
+  | 'noise'
+  | 'sky'
+  | 'aerial'
+  | 'waterOptics'
+  | 'waterSurface'
+  | 'waterCausticsV1'
+  | 'wetness'
+  | 'surface'
+  | 'terrainPom'
+  | 'particles';
 
-const DEPENDENCIES: Readonly<
-  Record<ShaderCoreModule, readonly ShaderCoreModule[]>
-> = {
+const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
   noise: [],
-  sky: ["noise"],
+  sky: ['noise'],
   aerial: [],
   waterOptics: [],
-  waterSurface: ["noise", "waterOptics"],
+  waterSurface: ['noise', 'waterOptics'],
   waterCausticsV1: [],
-  wetness: ["noise"],
-  surface: ["noise"],
-  terrainPom: ["surface"],
-  particles: ["noise"],
+  wetness: ['noise'],
+  surface: ['noise'],
+  terrainPom: ['surface'],
+  particles: ['noise'],
 };
 
 export const SHADER_CORE_MODULES = Object.freeze(
   Object.keys(DEPENDENCIES),
 ) as readonly ShaderCoreModule[];
 
-const MARKER_START = "// @ashfox:generated-start ";
-const MARKER_END = "// @ashfox:generated-end ";
+const MARKER_START = '// @ashfox:generated-start ';
+const MARKER_END = '// @ashfox:generated-end ';
 
 const IMPURE_KERNEL_PATTERNS: readonly RegExp[] = [
   /\buniform\b/,
@@ -58,13 +56,13 @@ const IMPURE_KERNEL_PATTERNS: readonly RegExp[] = [
 ];
 
 const HLSL_TOKENS: readonly (readonly [RegExp, string])[] = [
-  [/\buvec([234])\b/g, "uint$1"],
-  [/\bivec([234])\b/g, "int$1"],
-  [/\bvec([234])\b/g, "float$1"],
-  [/\bmat([234])\b/g, "float$1x$1"],
-  [/\bmix\s*\(/g, "lerp("],
-  [/\bfract\s*\(/g, "frac("],
-  [/\bmod\s*\(/g, "fmod("],
+  [/\buvec([234])\b/g, 'uint$1'],
+  [/\bivec([234])\b/g, 'int$1'],
+  [/\bvec([234])\b/g, 'float$1'],
+  [/\bmat([234])\b/g, 'float$1x$1'],
+  [/\bmix\s*\(/g, 'lerp('],
+  [/\bfract\s*\(/g, 'frac('],
+  [/\bmod\s*\(/g, 'fmod('],
 ];
 
 const isShaderCoreModule = (value: string): value is ShaderCoreModule =>
@@ -73,19 +71,15 @@ const isShaderCoreModule = (value: string): value is ShaderCoreModule =>
 const closingParen = (source: string, open: number): number => {
   let depth = 0;
   for (let i = open; i < source.length; i += 1) {
-    if (source[i] === "(") depth += 1;
-    else if (source[i] === ")" && --depth === 0) return i;
+    if (source[i] === '(') depth += 1;
+    else if (source[i] === ')' && --depth === 0) return i;
   }
   throw new Error(`shader-core: unbalanced parentheses at offset ${open}`);
 };
 
-const replaceCalls = (
-  source: string,
-  name: string,
-  render: (args: string) => string,
-): string => {
-  const pattern = new RegExp(`\\b${name}\\s*\\(`, "g");
-  let out = "";
+const replaceCalls = (source: string, name: string, render: (args: string) => string): string => {
+  const pattern = new RegExp(`\\b${name}\\s*\\(`, 'g');
+  let out = '';
   let cursor = 0;
   for (let match = pattern.exec(source); match; match = pattern.exec(source)) {
     const open = match.index + match[0].length - 1;
@@ -100,20 +94,18 @@ const replaceCalls = (
 
 const translateGlsl = (source: string): string =>
   replaceCalls(
-    replaceCalls(source, "ashfoxVec3", (args) => `vec3(${args})`),
-    "saturate",
+    replaceCalls(source, 'ashfoxVec3', (args) => `vec3(${args})`),
+    'saturate',
     (args) => `clamp(${args}, 0.0, 1.0)`,
   );
 
 const translateHlsl = (source: string): string =>
   HLSL_TOKENS.reduce(
     (text, [pattern, replacement]) => text.replace(pattern, replacement),
-    replaceCalls(source, "ashfoxVec3", (args) => `((vec3)(${args}))`),
+    replaceCalls(source, 'ashfoxVec3', (args) => `((vec3)(${args}))`),
   );
 
-const TRANSLATORS: Readonly<
-  Partial<Record<ShaderCoreDialect, (source: string) => string>>
-> = {
+const TRANSLATORS: Readonly<Partial<Record<ShaderCoreDialect, (source: string) => string>>> = {
   glsl: translateGlsl,
   gdshader: translateGlsl,
   hlsl: translateHlsl,
@@ -121,19 +113,18 @@ const TRANSLATORS: Readonly<
 
 const normalizeLines = (source: string): string[] => {
   const lines = source
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((line) => line.replace(/\s+$/, ""));
-  while (lines.length > 0 && lines[0] === "") lines.shift();
-  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/\s+$/, ''));
+  while (lines.length > 0 && lines[0] === '') lines.shift();
+  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
   return lines;
 };
 
 const projectSurfaceTuning = (source: string): string =>
-  replaceCalls(source, "ashfoxSurfaceTuning", (key) => {
+  replaceCalls(source, 'ashfoxSurfaceTuning', (key) => {
     const entry = Object.entries(SURFACE_TUNING).find(([name]) => name === key);
-    if (!entry)
-      throw new Error(`shader-core: unknown surface tuning key ${key}`);
+    if (!entry) throw new Error(`shader-core: unknown surface tuning key ${key}`);
     const value = entry[1];
     return Number.isInteger(value) ? `${value}.0` : String(value);
   });
@@ -145,19 +136,13 @@ export const emitShaderCore = (
   dialect: ShaderCoreDialect,
 ): string => {
   const translate = TRANSLATORS[dialect];
-  if (!translate)
-    throw new Error(
-      `shader-core: dialect '${dialect}' has no registered translator`,
-    );
+  if (!translate) throw new Error(`shader-core: dialect '${dialect}' has no registered translator`);
   const impure = IMPURE_KERNEL_PATTERNS.find((pattern) => pattern.test(source));
   if (impure)
-    throw new Error(
-      `shader-core: ${module} kernel violates the pure subset (${impure.source})`,
-    );
+    throw new Error(`shader-core: ${module} kernel violates the pure subset (${impure.source})`);
   const header = `// Generated from library/sdk/shader-core/${module}.core.glsl (${dialect}); do not edit.`;
-  const projected =
-    module === "surface" ? projectSurfaceTuning(source) : source;
-  return [header, ...normalizeLines(translate(projected))].join("\n");
+  const projected = module === 'surface' ? projectSurfaceTuning(source) : source;
+  return [header, ...normalizeLines(translate(projected))].join('\n');
 };
 
 /**
@@ -172,25 +157,17 @@ const markerModule = (line: string, marker: string): string | null => {
   if (!trimmed.startsWith(keyword)) return null;
   const rest = trimmed.slice(keyword.length);
   const name = rest.trim();
-  if (name === "" || !/^\s/.test(rest))
-    throw new Error(
-      `shader-core: generated delimiter '${trimmed}' is missing its module name`,
-    );
+  if (name === '' || !/^\s/.test(rest))
+    throw new Error(`shader-core: generated delimiter '${trimmed}' is missing its module name`);
   return name;
 };
 
-const openBlock = (
-  line: string,
-  seen: ReadonlySet<ShaderCoreModule>,
-): ShaderCoreModule => {
-  const name = markerModule(line, MARKER_START) ?? "";
-  if (!isShaderCoreModule(name))
-    throw new Error(`shader-core: unknown generated module '${name}'`);
+const openBlock = (line: string, seen: ReadonlySet<ShaderCoreModule>): ShaderCoreModule => {
+  const name = markerModule(line, MARKER_START) ?? '';
+  if (!isShaderCoreModule(name)) throw new Error(`shader-core: unknown generated module '${name}'`);
   const missing = DEPENDENCIES[name].find((dep) => !seen.has(dep));
   if (missing)
-    throw new Error(
-      `shader-core: block '${name}' requires an earlier '${missing}' block`,
-    );
+    throw new Error(`shader-core: block '${name}' requires an earlier '${missing}' block`);
   return name;
 };
 
@@ -202,20 +179,18 @@ export const spliceGeneratedBlocks = (
   text: string,
   emit: (module: ShaderCoreModule) => string,
 ): string => {
-  const lines = text.split("\n");
+  const lines = text.split('\n');
   const out: string[] = [];
   const seen = new Set<ShaderCoreModule>();
   let open: ShaderCoreModule | null = null;
   for (const line of lines) {
     const end = markerModule(line, MARKER_END);
-    if (open === null && end !== null)
-      throw new Error(`shader-core: stray end marker '${end}'`);
+    if (open === null && end !== null) throw new Error(`shader-core: stray end marker '${end}'`);
     if (open !== null) {
       if (markerModule(line, MARKER_START) !== null)
         throw new Error(`shader-core: nested block in '${open}'`);
       if (end === null) continue;
-      if (end !== open)
-        throw new Error(`shader-core: block '${open}' closed by '${end}'`);
+      if (end !== open) throw new Error(`shader-core: block '${open}' closed by '${end}'`);
       open = null;
       out.push(line);
       continue;
@@ -224,11 +199,9 @@ export const spliceGeneratedBlocks = (
     if (markerModule(line, MARKER_START) === null) continue;
     open = openBlock(line, seen);
     seen.add(open);
-    const indent = /^\s*/.exec(line)?.[0] ?? "";
-    for (const body of emit(open).split("\n"))
-      out.push(body === "" ? "" : `${indent}${body}`);
+    const indent = /^\s*/.exec(line)?.[0] ?? '';
+    for (const body of emit(open).split('\n')) out.push(body === '' ? '' : `${indent}${body}`);
   }
-  if (open !== null)
-    throw new Error(`shader-core: block '${open}' is missing its end marker`);
-  return out.join("\n");
+  if (open !== null) throw new Error(`shader-core: block '${open}' is missing its end marker`);
+  return out.join('\n');
 };

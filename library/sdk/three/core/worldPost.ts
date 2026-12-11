@@ -1,13 +1,13 @@
-import * as THREE from "three";
+import * as THREE from 'three';
 import {
   ASHFOX_WATER_COMPOSITE_LAYER,
   WORLD_WATER_TUNING,
   type WaterTuningSpec,
-} from "../../spec/water";
-import { WORLD_GRADE_SHADER_SPEC } from "../../spec/atmo";
-import { threeAdapter } from "./adapter";
-import { getActiveWorldExposure } from "./worldAtmo";
-import type { AshfoxWorldPost } from "./worldTypes";
+} from '../../spec/water';
+import { WORLD_GRADE_SHADER_SPEC } from '../../spec/atmo';
+import { threeAdapter } from './adapter';
+import { getActiveWorldExposure } from './worldAtmo';
+import type { AshfoxWorldPost } from './worldTypes';
 
 export interface AshfoxWorldPostOptions {
   readonly spec?: typeof WORLD_GRADE_SHADER_SPEC;
@@ -21,7 +21,7 @@ interface ResolvedStageBloom {
 
 /** Night and golden-hour bloom floors (strength) and ceilings (threshold) per world family. */
 const STAGE_BLOOM: Readonly<
-  Record<"urban" | "medieval", Readonly<Record<string, ResolvedStageBloom>>>
+  Record<'urban' | 'medieval', Readonly<Record<string, ResolvedStageBloom>>>
 > = {
   urban: {
     night: { bloomStrength: 0.34, bloomThreshold: 0.82 },
@@ -39,14 +39,11 @@ const STAGE_BLOOM: Readonly<
  * halation so lamp heads, hearths, neon signs and lit shopfronts bloom in every world family.
  */
 export function resolvePostBloomForStage(
-  spec: Pick<
-    typeof WORLD_GRADE_SHADER_SPEC,
-    "bloomStrength" | "bloomThreshold"
-  >,
+  spec: Pick<typeof WORLD_GRADE_SHADER_SPEC, 'bloomStrength' | 'bloomThreshold'>,
   stage?: string,
   urban = false,
 ): ResolvedStageBloom {
-  const table = STAGE_BLOOM[urban ? "urban" : "medieval"];
+  const table = STAGE_BLOOM[urban ? 'urban' : 'medieval'];
   const floor = stage && Object.hasOwn(table, stage) ? table[stage] : undefined;
   if (!floor) {
     return {
@@ -67,9 +64,7 @@ interface AshfoxWaterPostRegistry {
 
 const WATER_COMPOSITE_LAYER = ASHFOX_WATER_COMPOSITE_LAYER;
 
-function buildWorldGradeFragmentShader(
-  waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
-): string {
+function buildWorldGradeFragmentShader(waterTuning: WaterTuningSpec = WORLD_WATER_TUNING): string {
   return `${threeAdapter().shaders.gradeHeader(waterTuning)}${threeAdapter().shaders.worldGradeFrag}`;
 }
 
@@ -95,10 +90,7 @@ function hasVisibleWaterInFrustum(
 ): boolean {
   if (!reg || reg.meshes.size === 0) return false;
   camera.updateMatrixWorld();
-  projScreenMatrix.multiplyMatrices(
-    camera.projectionMatrix,
-    camera.matrixWorldInverse,
-  );
+  projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   frustum.setFromProjectionMatrix(projScreenMatrix);
   for (const mesh of reg.meshes) {
     if (!isPostObjectVisible(mesh)) continue;
@@ -106,9 +98,7 @@ function hasVisibleWaterInFrustum(
     if (mesh.geometry) {
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       if (mesh.geometry.boundingBox) {
-        boxScratch
-          .copy(mesh.geometry.boundingBox)
-          .applyMatrix4(mesh.matrixWorld);
+        boxScratch.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
       } else {
         boxScratch.setFromObject(mesh);
       }
@@ -130,21 +120,19 @@ function syncWaterUniforms(
   h: number,
 ): void {
   const persp = camera as THREE.PerspectiveCamera;
-  const near = typeof persp.near === "number" ? persp.near : 0.25;
-  const far = typeof persp.far === "number" ? persp.far : 1000;
+  const near = typeof persp.near === 'number' ? persp.near : 0.25;
+  const far = typeof persp.far === 'number' ? persp.far : 1000;
   for (const m of mats) {
     if (!m.uniforms?.uSceneColorMap) continue;
     m.uniforms.uSceneColorMap.value = hasDepth ? refRt.texture : null;
     if (m.uniforms.uSceneDepthMap)
       m.uniforms.uSceneDepthMap.value = hasDepth ? (depthTex ?? null) : null;
-    if (m.uniforms.uHasSceneDepth)
-      m.uniforms.uHasSceneDepth.value = hasDepth ? 1 : 0;
+    if (m.uniforms.uHasSceneDepth) m.uniforms.uHasSceneDepth.value = hasDepth ? 1 : 0;
     if (m.uniforms.uSceneProjectionInverse)
       m.uniforms.uSceneProjectionInverse.value = camera.projectionMatrixInverse;
     if (m.uniforms.uCameraNear) m.uniforms.uCameraNear.value = near;
     if (m.uniforms.uCameraFar) m.uniforms.uCameraFar.value = far;
-    if (m.uniforms.uResolution?.value)
-      (m.uniforms.uResolution.value as THREE.Vector2).set(w, h);
+    if (m.uniforms.uResolution?.value) (m.uniforms.uResolution.value as THREE.Vector2).set(w, h);
   }
 }
 
@@ -163,19 +151,14 @@ function resetWaterUniforms(mats: Set<THREE.ShaderMaterial>): void {
 function createFullscreenTriangle(): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute(
-    "position",
+    'position',
     new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
   );
-  geo.setAttribute(
-    "uv",
-    new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2),
-  );
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
   return geo;
 }
 
-function isolateWaterLayer(
-  reg: AshfoxWaterPostRegistry | undefined,
-): [THREE.Mesh, number][] {
+function isolateWaterLayer(reg: AshfoxWaterPostRegistry | undefined): [THREE.Mesh, number][] {
   const saved: [THREE.Mesh, number][] = [];
   if (!reg) return saved;
   for (const m of reg.meshes) {
@@ -289,23 +272,9 @@ export function createAshfoxWorldPost(
     h: number,
   ): void => {
     const refRt = ensureRefract(w, h);
-    const blitOk = threeAdapter().renderer.blitTargets(
-      renderer,
-      target,
-      refRt,
-      w,
-      h,
-    );
+    const blitOk = threeAdapter().renderer.blitTargets(renderer, target, refRt, w, h);
     const depthTex = refRt.depthTexture ?? target.depthTexture;
-    syncWaterUniforms(
-      reg.mats,
-      camera,
-      refRt,
-      depthTex,
-      blitOk && Boolean(depthTex),
-      w,
-      h,
-    );
+    syncWaterUniforms(reg.mats, camera, refRt, depthTex, blitOk && Boolean(depthTex), w, h);
     const prevBg = scene.background;
     const shadowMap = renderer.shadowMap;
     const prevShadowAuto = shadowMap?.autoUpdate;
@@ -334,12 +303,12 @@ export function createAshfoxWorldPost(
       __ashfoxUnderwaterTime?: number;
       __ashfoxWaterPostRegistry?: AshfoxWaterPostRegistry;
       __ashfoxStage?: string;
-      __ashfoxAtmosphereProfile?: "modern_urban";
+      __ashfoxAtmosphereProfile?: 'modern_urban';
     };
     const stageBloom = resolvePostBloomForStage(
       spec,
       ud.__ashfoxStage,
-      ud.__ashfoxAtmosphereProfile === "modern_urban",
+      ud.__ashfoxAtmosphereProfile === 'modern_urban',
     );
     gradeMat.uniforms.uBloomStrength!.value = stageBloom.bloomStrength;
     gradeMat.uniforms.uBloomThreshold!.value = stageBloom.bloomThreshold;
@@ -347,10 +316,7 @@ export function createAshfoxWorldPost(
       for (const fn of ud.__ashfoxBeforeRender) fn(renderer, scene, camera);
     }
     renderer.getSize(size);
-    const pr =
-      typeof renderer.getPixelRatio === "function"
-        ? renderer.getPixelRatio()
-        : 1;
+    const pr = typeof renderer.getPixelRatio === 'function' ? renderer.getPixelRatio() : 1;
     const w = Math.max(1, Math.round(size.x * pr));
     const h = Math.max(1, Math.round(size.y * pr));
     const target = ensureSceneRT(w, h);
