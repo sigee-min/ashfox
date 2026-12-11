@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { collectCivilAuditGates } from '../../src/audit/world/civilAudit';
+import { collectCivilAuditGates, createCivilPathQueries } from '../../src/audit/world/civilAudit';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type {
   WorldCompiledBridge,
@@ -351,7 +351,8 @@ const assertBridgeAudit = (
   roads: readonly WorldCompiledRoad[],
   orphan: boolean,
 ): void => {
-  const gate = collectCivilAuditGates({ ...f.product, bridges: [bridge], roads }).find(
+  const product = { ...f.product, bridges: [bridge], roads };
+  const gate = collectCivilAuditGates(product, createCivilPathQueries(product)).find(
     (g) => g.id === 'zero_orphan_bridge',
   )!;
   assert.equal(gate.passed, !orphan, gate.message);

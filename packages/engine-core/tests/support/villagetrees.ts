@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
-import { collectCivilAuditGates } from '../../src/audit/world/civilAudit';
+import { collectCivilAuditGates, createCivilPathQueries } from '../../src/audit/world/civilAudit';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
@@ -12,7 +12,9 @@ export const villageTrees = (product: WorldProduct) =>
   );
 
 export const densityGateOf = (product: WorldProduct) =>
-  collectCivilAuditGates(product).find((g) => g.id === 'village_tree_density')!;
+  collectCivilAuditGates(product, createCivilPathQueries(product)).find(
+    (g) => g.id === 'village_tree_density',
+  )!;
 
 const glbJson = (bytes: Uint8Array): { materials?: { name?: string }[] } => {
   const buf = Buffer.from(bytes);
