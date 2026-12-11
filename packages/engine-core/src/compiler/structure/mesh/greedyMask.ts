@@ -365,6 +365,7 @@ const safeOcclusionKey = (ctx: MeshCtx, x: number, y: number, z: number): number
   return ctx.descriptors[v]!.solidOpaque ? -99 : v;
 };
 
+/** Identical perpendicular occlusion inputs permit reusing one cell's mask, not stretching it. */
 export const samePerpNeighbors = (
   ctx: MeshCtx,
   cx: number,

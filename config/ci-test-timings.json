@@ -191,6 +191,7 @@
       "packages/engine-core/tests/program/gameaudio.test.ts": 226,
       "packages/engine-core/tests/program/genrestdlib.test.ts": 6621,
       "packages/engine-core/tests/program/glbbudget.test.ts": 101,
+      "packages/engine-core/tests/program/gridrunmask.test.ts": 581,
       "packages/engine-core/tests/program/hardcut.test.ts": 3424,
       "packages/engine-core/tests/program/hitzone.test.ts": 309,
       "packages/engine-core/tests/program/hookframe.test.ts": 1160,
