@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import type { Quat } from '../../src/animation/contract';
 import { sampleComposedQuaternionChannel } from '../../src/animation/numericChannel';
 import { mulQuat, quatAngleDeg, quatFromEulerXyzDeg, slerpQuat } from '../../src/animation/quat';
-import { buildChannelLookup, poseBonesAt } from '../../src/audit/model/poseObb';
+import {
+  buildChannelLookup,
+  collectClipSampleTimes,
+  poseBonesAt,
+} from '../../src/audit/model/poseObb';
+import { checkWeaponForwardInStanceClips } from '../../src/audit/model/weaponGripAxis';
+import type { CompiledModel } from '../../src/model/compiled';
 import type { ChannelId, ClipId, EntityId, KeyframeId, Vec3 } from '../../src/model/identity';
 import type { AnimationClip, TransformChannel } from '../../src/model/motion';
 import type { BoneNode, SceneNode } from '../../src/model/scene';
@@ -121,6 +127,84 @@ const assertQuatClose = (actual: Quat, expected: Quat, label: string, tolDeg = 1
   assert.ok(
     quatAngleDeg(poseBonesAt(nodes, mixedMap, 0.5).get('arm')!.quat, restQ) > 80,
     'missing quaternion on mixed key converts Euler rather than collapsing to identity',
+  );
+}
+
+// Real audit consumer prepares unfrozen source channels once across all clip timestamps.
+{
+  const weaponBone = makeBone('weapon');
+  const reads = [0, 0, 0];
+  const rawKeys = [
+    {
+      id: 'w0' as KeyframeId,
+      timeSeconds: 0,
+      value: [0, 0, 15] as Vec3,
+      quaternion: quatFromEulerXyzDeg([0, 0, 15]),
+      interpolation: 'linear' as const,
+    },
+    {
+      id: 'w1' as KeyframeId,
+      timeSeconds: 0.5,
+      value: [0, 0, -20] as Vec3,
+      quaternion: quatFromEulerXyzDeg([0, 0, -20]),
+      interpolation: 'catmullrom' as const,
+    },
+    {
+      id: 'w2' as KeyframeId,
+      timeSeconds: 1,
+      value: [0, 0, 15] as Vec3,
+      quaternion: quatFromEulerXyzDeg([0, 0, 15]),
+      interpolation: 'linear' as const,
+    },
+  ];
+  const proxiedKeys = rawKeys.map(
+    (k, i) =>
+      new Proxy(k, {
+        get(target, prop, receiver) {
+          if (prop === 'quaternion') reads[i]! += 1;
+          return Reflect.get(target, prop, receiver);
+        },
+      }),
+  );
+  const idleClip: AnimationClip = {
+    id: 'idle' as ClipId,
+    name: 'idle',
+    durationSeconds: 1,
+    fps: 24,
+    loop: 'loop',
+    channels: {
+      weapon_rot: {
+        id: 'weapon_rot' as ChannelId,
+        targetNodeId: 'weapon' as EntityId,
+        property: 'rotation',
+        keys: proxiedKeys,
+      },
+    },
+    triggers: {},
+  };
+  assert.ok(
+    collectClipSampleTimes(idleClip).length >= 12,
+    'audit loop evaluates multiple timestamps',
+  );
+  const model: CompiledModel = {
+    id: 'audit-prep-model',
+    name: 'audit-prep-model',
+    forward: 'north',
+    profile: 'creature',
+    textureDensity: 16,
+    textureResolution: [64, 64],
+    scene: { nodes: { weapon: weaponBone }, roots: ['weapon' as EntityId] },
+    textures: {},
+    animations: { idle: idleClip },
+  };
+  const issue = checkWeaponForwardInStanceClips(model, [
+    { bone: weaponBone, fromPort: 'hand_r', toPort: 'grip' },
+  ]);
+  assert.equal(issue, null);
+  assert.deepEqual(
+    reads,
+    [1, 1, 1],
+    'real audit consumer prepares each unfrozen quaternion key once across all timestamps',
   );
 }
 

@@ -9,7 +9,7 @@ import type { AuditObb } from './primObb';
 import {
   buildChannelLookup,
   collectClipSampleTimes,
-  poseBonesAt,
+  prepareBonePoseSampler,
   rotateVec,
   type PosedTransform,
 } from './poseObb';
@@ -191,9 +191,9 @@ export const checkWeaponForwardInStanceClips = (
   if (!weaponBoneId) return null;
   for (const clip of Object.values(model.animations)) {
     if (!STANCE_CAST_AIM_CLIP_RE.test(clip.name) || BOW_OR_SHIELD_CLIP_RE.test(clip.name)) continue;
-    const chMap = buildChannelLookup(clip);
+    const samplePose = prepareBonePoseSampler(model.scene.nodes, buildChannelLookup(clip));
     for (const t of collectClipSampleTimes(clip)) {
-      const posed = poseBonesAt(model.scene.nodes, chMap, t);
+      const posed = samplePose(t);
       const q = posed.get(weaponBoneId)?.quat;
       if (!q) continue;
       const dir = rotateVec(q, [0, 0, -1]);

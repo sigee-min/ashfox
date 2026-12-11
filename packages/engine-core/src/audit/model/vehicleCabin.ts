@@ -14,6 +14,7 @@ import {
   inverseObbOriginDelta,
   inversePoseDelta,
   poseBonesAt,
+  prepareBonePoseSampler,
   rotateVec,
   transformObb,
   type PosedTransform,
@@ -326,9 +327,9 @@ const checkDoorClearanceAcrossClips = (
   const restHit = checkDoorPoseClearance('rest', doorSolids, cabSolids, restWorld, restWorld);
   if (restHit) return restHit;
   for (const clip of Object.values(model.animations)) {
-    const chMap = buildChannelLookup(clip);
+    const samplePose = prepareBonePoseSampler(model.scene.nodes, buildChannelLookup(clip));
     for (const t of collectClipSampleTimes(clip)) {
-      const posed = poseBonesAt(model.scene.nodes, chMap, t);
+      const posed = samplePose(t);
       const hit = checkDoorPoseClearance(
         `${clip.name}@${t.toFixed(2)}s`,
         doorSolids,
