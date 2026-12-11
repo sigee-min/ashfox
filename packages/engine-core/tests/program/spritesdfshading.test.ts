@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mock } from 'node:test';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import { rasterizePartMaskSdf } from '../../src/compiler/sprite/partMask';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
 import { evaluateMaterialShade } from '../../src/compiler/sprite/shade';
-import {
-  createSdfScratchBuffers,
-  rasterizeSdfLayer,
-  shapeBounds,
-} from '../../src/compiler/sprite/shapes';
+import { shapeBounds } from '../../src/compiler/sprite/shapeBounds';
+import { createSdfScratchBuffers, rasterizeSdfLayer } from '../../src/compiler/sprite/shapes';
 import type {
   LitSpriteShade,
   Point,
@@ -184,3 +183,124 @@ for (const scale of [7.5, 8]) {
   assert.ok(Math.abs(part.gradX[cornerPixel]! - dx / length) < 1e-6, `gradX at ${scale}x`);
   assert.ok(Math.abs(part.gradY[cornerPixel]! - dy / length) < 1e-6, `gradY at ${scale}x`);
 }
+
+const checkGradientProbes = () => {
+  const shapeProbes = { rect: 0, ellipse: 0, ring: 0 };
+  const partProbes = new Map([
+    [1, 0],
+    [3, 0],
+  ]);
+  // At the fixture's scales, gradient taps reach integer coordinates. Center
+  // and coverage samples always use half- or eighth-pixel coordinates.
+  const isGradientProbe = (x: number, y: number) => Number.isInteger(x) || Number.isInteger(y);
+  const sdf: typeof import('../../src/compiler/sprite/sdf') = require('../../src/compiler/sprite/sdf');
+  const { evalShapeSdf, prepareMaskSdf } = sdf;
+  const countShapeProbes: typeof evalShapeSdf = (...args) => {
+    const [{ kind }, x, y] = args;
+    if ((kind === 'rect' || kind === 'ellipse' || kind === 'ring') && isGradientProbe(x, y)) {
+      shapeProbes[kind] += 1;
+    }
+    return evalShapeSdf(...args);
+  };
+  const countPartProbes: typeof prepareMaskSdf = (...args) => {
+    const sample = prepareMaskSdf(...args);
+    const scale = args[3];
+    return (x: number, y: number) => {
+      if (isGradientProbe(x, y)) partProbes.set(scale, (partProbes.get(scale) ?? 0) + 1);
+      return sample(x, y);
+    };
+  };
+  const shapeMock = mock.getter(sdf, 'evalShapeSdf', () => countShapeProbes);
+  const partMock = mock.getter(sdf, 'prepareMaskSdf', () => countPartProbes);
+  const glass: LitSpriteShade = {
+    form: 'flat',
+    model: 'glass',
+    light: 'top_left',
+    contrast: 2,
+    specular: 1,
+  };
+  try {
+    const built = compileSpriteDocument({
+      masks: [plate],
+      materials: [{ id: 'gold', ramp: { mode: 'auto', base: '#d8a642', preset: 'warm' } }],
+      item: {
+        id: 'gradient_probes',
+        canvas: [128, 128],
+        profile: 'item',
+        layers: [
+          {
+            id: 'rim',
+            op: 'shape',
+            material: 'gold',
+            shade: glass,
+            shape: { kind: 'ring', cx: 90, cy: 84, radius: 17, thickness: 7 },
+          },
+          {
+            id: 'base',
+            op: 'shape',
+            material: 'gold',
+            shade: { form: 'flat' },
+            feather: 1,
+            shape: { kind: 'rect', x: 8, y: 8, width: 50, height: 48, rotation: 17 },
+          },
+          {
+            id: 'plate',
+            op: 'part',
+            material: 'gold',
+            shade: { form: 'flat', model: 'standard' },
+            mask: plate.id,
+            at: [2, 56],
+          },
+          {
+            id: 'glass',
+            op: 'part',
+            material: 'gold',
+            shade: glass,
+            mask: plate.id,
+            at: [4, 4],
+            scale: 3,
+            clip_to: 'base',
+          },
+          {
+            id: 'cut',
+            op: 'erase',
+            clip_to: 'base',
+            inset: 1,
+            shape: { kind: 'ellipse', cx: 22, cy: 14, rx: 11, ry: 7, rotation: 27 },
+          },
+        ],
+      },
+    });
+    assert.ok(built.ok, built.ok ? '' : JSON.stringify(built.diagnostics));
+    const product = built.products[0]!;
+    const stageBytes = createHash('sha256');
+    for (const stage of [product.stages.silhouette, product.stages.shade, product.stages.grain]) {
+      stageBytes.update(stage.rgba.copy());
+    }
+    assert.deepEqual(
+      {
+        png: product.receipt.pngHash,
+        stages: stageBytes.digest('hex'),
+        flatShapeProbes: shapeProbes.rect,
+        eraseProbes: shapeProbes.ellipse,
+        flatPartProbes: partProbes.get(1),
+        litShapeProbed: shapeProbes.ring > 0,
+        litPartProbed: partProbes.get(3)! > 0,
+      },
+      {
+        png: 'sha256:991f0e20fe6e0645a8ae7e7adeffa38a65eec4d9ed02eee62720615dc9c731b6',
+        stages: '5c95f63a36f93bb3f4917f97b082cd9be813e5fcc6155426f49df49dbcf1fd7f',
+        flatShapeProbes: 0,
+        eraseProbes: 0,
+        flatPartProbes: 0,
+        litShapeProbed: true,
+        litPartProbed: true,
+      },
+    );
+  } finally {
+    partMock.mock.restore();
+    shapeMock.mock.restore();
+  }
+};
+
+checkGradientProbes();

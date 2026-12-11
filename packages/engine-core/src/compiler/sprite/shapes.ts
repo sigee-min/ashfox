@@ -1,7 +1,6 @@
 import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
-import { MAX_PART_SCALE, type MirrorMode, type ShapeSpec } from '../../project/sprite/contract';
+import { MAX_PART_SCALE } from '../../project/sprite/contract';
 import { withClipField, type SdfSample } from './sdf';
-import { badgeHalfExtents } from './sdfBadge';
 
 export interface RasterizedSdf {
   readonly width: number;
@@ -22,7 +21,7 @@ type DirtyBounds = readonly [number, number, number, number];
 const EMPTY_BOUNDS: DirtyBounds = [0, 0, 0, 0];
 const COVERAGE_SLOPE = 4;
 const FULL_CANVAS_COVERAGE_SLOPE = 1.5;
-const RETAINED_SDF_CUTOFF = Math.max(0.5 / COVERAGE_SLOPE, 0.5 / FULL_CANVAS_COVERAGE_SLOPE);
+export const RETAINED_SDF_CUTOFF = Math.max(0.5 / COVERAGE_SLOPE, 0.5 / FULL_CANVAS_COVERAGE_SLOPE);
 const GRADIENT_PROBE_OFFSET = 0.5;
 // Keep the widest part probe and one additional center for bilinear sampling.
 const CLIP_FIELD_MARGIN = Math.ceil(GRADIENT_PROBE_OFFSET * MAX_PART_SCALE) + 1;
@@ -40,10 +39,11 @@ interface SdfScratchState {
   spineDirty: DirtyBounds;
 }
 
-/** Opaque handle for reusable full-canvas SDF scratch buffers owned by `shapes.ts`. */
+/** A layer's sampling requirements and its handle to reusable full-canvas buffers. */
 export interface SdfScratchBuffers {
   readonly width: number;
   readonly height: number;
+  readonly needsGradient: boolean;
   readonly [SCRATCH_STATE]: SdfScratchState;
 }
 
@@ -53,6 +53,7 @@ export const createSdfScratchBuffers = (width: number, height: number): SdfScrat
   return {
     width,
     height,
+    needsGradient: true,
     [SCRATCH_STATE]: {
       sdf: new Float32Array(total).fill(1e4),
       coverage: new Float32Array(total),
@@ -66,144 +67,6 @@ export const createSdfScratchBuffers = (width: number, height: number): SdfScrat
       spineDirty: EMPTY_BOUNDS,
     },
   };
-};
-
-const pointRangeBounds = (
-  pts: readonly (readonly [number, number])[],
-  pad: number,
-  width: number,
-  height: number,
-): readonly [number, number, number, number] => {
-  let minX = width;
-  let minY = height;
-  let maxX = 0;
-  let maxY = 0;
-  for (const [x, y] of pts) {
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-  }
-  return [
-    Math.max(0, Math.floor(minX - pad)),
-    Math.max(0, Math.floor(minY - pad)),
-    Math.min(width, Math.ceil(maxX + pad)),
-    Math.min(height, Math.ceil(maxY + pad)),
-  ];
-};
-
-const radialBounds = (
-  cx: number,
-  cy: number,
-  rx: number,
-  ry: number,
-  width: number,
-  height: number,
-): readonly [number, number, number, number] => [
-  Math.max(0, Math.floor(cx - rx)),
-  Math.max(0, Math.floor(cy - ry)),
-  Math.min(width, Math.ceil(cx + rx)),
-  Math.min(height, Math.ceil(cy + ry)),
-];
-
-const segmentPad = (
-  shape: Extract<ShapeSpec, { readonly kind: 'capsule' | 'line' | 'blade' }>,
-): number => {
-  if (shape.kind === 'capsule') return Math.max(shape.radius, shape.r2 ?? shape.radius) + 3;
-  if (shape.kind === 'line') return shape.thickness * 0.5 + 3;
-  return (
-    Math.max(shape.base_width, shape.tip_width) * 0.5 +
-    Math.abs(shape.belly) +
-    Math.abs(shape.curve) +
-    4
-  );
-};
-
-const rectBounds = (
-  shape: Extract<ShapeSpec, { readonly kind: 'rect' }>,
-  width: number,
-  height: number,
-): readonly [number, number, number, number] => {
-  const pad = shape.rotation ? Math.max(shape.width, shape.height) * 0.5 + 4 : 3;
-  return [
-    Math.max(0, Math.floor(shape.x - pad)),
-    Math.max(0, Math.floor(shape.y - pad)),
-    Math.min(width, Math.ceil(shape.x + shape.width + pad)),
-    Math.min(height, Math.ceil(shape.y + shape.height + pad)),
-  ];
-};
-
-const ellipseBounds = (
-  shape: Extract<ShapeSpec, { readonly kind: 'ellipse' }>,
-  width: number,
-  height: number,
-): readonly [number, number, number, number] => {
-  const pad = (shape.rotation ? Math.max(shape.rx, shape.ry) : 0) + 3;
-  return radialBounds(shape.cx, shape.cy, shape.rx + pad, shape.ry + pad, width, height);
-};
-
-const polyOrBezierPad = (
-  shape: Extract<ShapeSpec, { readonly kind: 'polygon' | 'bezier' }>,
-): number =>
-  shape.kind === 'polygon'
-    ? (shape.radius ?? 0) + 3
-    : Math.max(shape.thickness, shape.end_thickness ?? shape.thickness) * 0.5 + 3;
-
-const rawShapeBounds = (
-  shape: ShapeSpec,
-  width: number,
-  height: number,
-): readonly [number, number, number, number] => {
-  if (shape.kind === 'rect') return rectBounds(shape, width, height);
-  if (shape.kind === 'ellipse') return ellipseBounds(shape, width, height);
-  if (shape.kind === 'badge') {
-    // Round the widest zero-inset consumer cutoff out to whole pixels.
-    const [rx, ry] = badgeHalfExtents(shape, RETAINED_SDF_CUTOFF);
-    // A retained clip field also needs neighboring centers for bilinear sampling.
-    const clipSamplePad = 2;
-    return radialBounds(shape.cx, shape.cy, rx + clipSamplePad, ry + clipSamplePad, width, height);
-  }
-  if (shape.kind === 'ring' || shape.kind === 'arc') {
-    const r = shape.radius + shape.thickness * 0.5 + 3;
-    return radialBounds(shape.cx, shape.cy, r, r, width, height);
-  }
-  if (shape.kind === 'star') {
-    const r = shape.outer_r + shape.roundness + 3;
-    return radialBounds(shape.cx, shape.cy, r, r, width, height);
-  }
-  if (shape.kind === 'capsule' || shape.kind === 'line' || shape.kind === 'blade') {
-    return pointRangeBounds(
-      [
-        [shape.x1, shape.y1],
-        [shape.x2, shape.y2],
-      ],
-      segmentPad(shape),
-      width,
-      height,
-    );
-  }
-  return pointRangeBounds(shape.points, polyOrBezierPad(shape), width, height);
-};
-
-export const shapeBounds = (
-  shape: ShapeSpec,
-  width: number,
-  height: number,
-  mirror: MirrorMode,
-  feather = 0,
-): readonly [number, number, number, number] => {
-  const [x0, y0, x1, y1] = rawShapeBounds(shape, width, height);
-  const fPad = Math.ceil(feather);
-  const bx0 = Math.max(0, x0 - fPad);
-  const by0 = Math.max(0, y0 - fPad);
-  const bx1 = Math.min(width, x1 + fPad);
-  const by1 = Math.min(height, y1 + fPad);
-  if (mirror === 'none') return [bx0, by0, bx1, by1];
-  const mx0 = mirror === 'x' || mirror === 'xy' ? Math.min(bx0, width - bx1) : bx0;
-  const mx1 = mirror === 'x' || mirror === 'xy' ? Math.max(bx1, width - bx0) : bx1;
-  const my0 = mirror === 'y' || mirror === 'xy' ? Math.min(by0, height - by1) : by0;
-  const my1 = mirror === 'y' || mirror === 'xy' ? Math.max(by1, height - by0) : by1;
-  return [Math.max(0, mx0), Math.max(0, my0), Math.min(width, mx1), Math.min(height, my1)];
 };
 
 const supersample4x4 = (
@@ -223,6 +86,26 @@ const supersample4x4 = (
 
 type SdfBufferSet = Omit<RasterizedSdf, 'width' | 'height' | 'bounds'> & {
   readonly state: SdfScratchState | null;
+  readonly needsGradient: boolean;
+};
+
+const writeSdfGradient = (
+  sample: (px: number, py: number) => SdfSample,
+  cx: number,
+  cy: number,
+  idx: number,
+  bufs: SdfBufferSet,
+  gradientScale: number,
+): void => {
+  // Use a half-pixel offset in the shape or part's own coordinate space.
+  const step = GRADIENT_PROBE_OFFSET * gradientScale;
+  const dx = sample(cx + step, cy).dist - sample(cx - step, cy).dist;
+  const dy = sample(cx, cy + step).dist - sample(cx, cy - step).dist;
+  const gLen = Math.hypot(dx, dy);
+  if (gLen > 1e-6 * gradientScale) {
+    bufs.gradX[idx] = dx / gLen;
+    bufs.gradY[idx] = dy / gLen;
+  }
 };
 
 const rasterizeSdfCell = (
@@ -245,15 +128,7 @@ const rasterizeSdfCell = (
     feather > 0 && cov > 0 ? cov * smoothstep01(clamp01(-center.dist / feather)) : cov;
   if (feathered <= 1e-3) return false;
   bufs.coverage[idx] = feathered;
-  // Use a half-pixel offset in the shape or part's own coordinate space.
-  const step = GRADIENT_PROBE_OFFSET * gradientScale;
-  const dx = sample(cx + step, cy).dist - sample(cx - step, cy).dist;
-  const dy = sample(cx, cy + step).dist - sample(cx, cy - step).dist;
-  const gLen = Math.hypot(dx, dy);
-  if (gLen > 1e-6 * gradientScale) {
-    bufs.gradX[idx] = dx / gLen;
-    bufs.gradY[idx] = dy / gLen;
-  }
+  if (bufs.needsGradient) writeSdfGradient(sample, cx, cy, idx, bufs, gradientScale);
   if (
     bufs.spineT &&
     bufs.spinePerp &&
@@ -337,6 +212,7 @@ const acquireSdfBuffers = (
   if (!scratch) {
     return {
       state: null,
+      needsGradient: true,
       sdf: new Float32Array(total).fill(1e4),
       coverage: new Float32Array(total),
       gradX: new Float32Array(total),
@@ -350,7 +226,7 @@ const acquireSdfBuffers = (
   clearWindow(state.gradX, width, state.gradDirty, 0);
   clearWindow(state.gradY, width, state.gradDirty, 0);
   state.coverageDirty = clampedBounds;
-  state.gradDirty = clampedBounds;
+  state.gradDirty = scratch.needsGradient ? clampedBounds : EMPTY_BOUNDS;
   const sdf = retainSdf ? new Float32Array(total).fill(1e4) : state.sdf;
   if (!retainSdf) {
     clearWindow(state.sdf, width, state.sdfDirty, 1e4);
@@ -360,7 +236,16 @@ const acquireSdfBuffers = (
   const { coverage, gradX, gradY } = state;
   const spineT = trackSpine ? state.spineT : null;
   const spinePerp = trackSpine ? state.spinePerp : null;
-  return { state, sdf, coverage, gradX, gradY, spineT, spinePerp };
+  return {
+    state,
+    needsGradient: scratch.needsGradient,
+    sdf,
+    coverage,
+    gradX,
+    gradY,
+    spineT,
+    spinePerp,
+  };
 };
 
 const writeSdfWindow = (
@@ -406,7 +291,7 @@ const extendRetainedSdf = (
 
 /**
  * Evaluates a full analytical SDF layer across its paint bounds using 4x4 subpixel
- * supersampling on the boundary band, analytical edge gradients, and boolean clipping.
+ * supersampling on the boundary band, on-demand edge gradients, and boolean clipping.
  * Retained clip fields include gradient neighbors, or the whole canvas for expanding clips.
  */
 export const rasterizeSdfLayer = (
@@ -442,7 +327,7 @@ export const rasterizeSdfLayer = (
     box[2]! > box[0]! ? [box[0]!, box[1]!, box[2]!, box[3]!] : EMPTY_BOUNDS;
   if (bufs.state) {
     bufs.state.coverageDirty = activeBounds;
-    bufs.state.gradDirty = activeBounds;
+    if (bufs.needsGradient) bufs.state.gradDirty = activeBounds;
     if (trackSpine) bufs.state.spineDirty = activeBounds;
   }
   const { sdf, coverage, gradX, gradY, spineT, spinePerp } = bufs;
