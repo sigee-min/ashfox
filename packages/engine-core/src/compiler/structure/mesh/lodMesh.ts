@@ -22,7 +22,7 @@ import {
   writeSpecBoxUv,
   type CachedBlockState,
 } from './faceTexture';
-import { setVec3 } from './shapes';
+import { setVec3, slabBoxSpec } from './shapes';
 import { isBoxBoundaryOccluded } from './greedyMask';
 import type { LocalBoxSpec } from './subvoxelBox';
 import { isInsideEnclosedRoom, isNearEnclosedRoom } from '../weather/vertexWeather';
@@ -258,12 +258,11 @@ const nonFullSpec = (ctx: LodCtx, pos: P3, desc: BlockDescriptor, st: CachedBloc
   if (desc.shape === 'door')
     return { layer: desc.layer, tile: desc.front, dirs: [st.facing] as const };
   if (desc.shape === 'slab') {
-    const y0 = st.parsed.properties.type === 'top' ? 8 : 0;
     return {
       layer: desc.layer,
       tile: desc.top,
       dirs: DIRS6,
-      spec: { from: [0, y0, 0] as P3, to: [16, y0 + 8, 16] as P3 },
+      spec: slabBoxSpec(st.parsed.properties),
     };
   }
   if (ctx.horizon || desc.shape !== 'wall') return null;
