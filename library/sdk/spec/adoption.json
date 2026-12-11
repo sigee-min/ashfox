@@ -70,15 +70,7 @@
         "renderScale"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
-      "ambient": [
-        "windCouplingScale",
-        "curlFrequency",
-        "softFadeStartM",
-        "softFadeEndM",
-        "distanceFadeStartM",
-        "distanceFadeEndM",
-        "maxEmittersPerChunk"
-      ],
+      "ambient": ["maxEmittersPerChunk"],
       "interface": ["setWetness"]
     },
     "godot": {
@@ -190,7 +182,10 @@
         "alphaToCoverage",
         "maxPointLights",
         "shadowedPointLights",
-        "renderScale"
+        "renderScale",
+        "ambientParticlesMax",
+        "ambientDrawCallsMax",
+        "ambientDistanceM"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "ambient": [
@@ -308,7 +303,10 @@
         "alphaToCoverage",
         "maxPointLights",
         "shadowedPointLights",
-        "renderScale"
+        "renderScale",
+        "ambientParticlesMax",
+        "ambientDrawCallsMax",
+        "ambientDistanceM"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "ambient": [

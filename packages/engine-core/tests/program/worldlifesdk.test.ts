@@ -1,169 +1,105 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import * as THREE from 'three';
+import { createWorldLifeController } from '../../../../library/sdk/three/adapters/v185';
+import { updateObservationLife } from '../../../render-core/src/worldRender';
+import { resolveWorldObservationLook } from '../../../render-core/src/observation/contract';
+import { WORLD_WEATHER_PRESETS } from '../../src/exports/worldSdk';
+import { syntheticNpcKit } from '../support/npckit';
+import { LIFE, meshOf, uniformsOf, crowdOf, clipOf, lifeOf, run } from '../support/worldlife';
 
-import { WORLD_NPC_ARCHETYPES } from '../../../../library/sdk/spec/worldManifest';
-import {
-  createWorldLifeController,
-  loadWorldNpcKit,
-  type AshfoxWorldLifeMeta,
-  type AshfoxWorldLifeOptions,
-} from '../../../../library/sdk/three/adapters/v185';
-import {
-  NPC_CLIP_ORDER,
-  NPC_CLIP_ROWS,
-  realNpcKit,
-  syntheticNpcKit,
-  syntheticNpcLoader,
-} from '../support/npckit';
-import { compileShowcaseWorld } from '../support/showworld';
-
-const LIFE: AshfoxWorldLifeMeta = {
-  ambientEmitters: [
-    {
-      preset: 'chimney_smoke',
-      shape: 'point',
-      position: [4, 12, 6],
-      rateScale: 1,
-      seed: 'smoke_miller',
-      radius: 0.7,
-      stageMask: 15,
-    },
-    {
-      preset: 'chimney_smoke',
-      shape: 'point',
-      position: [-8, 14, 2],
-      rateScale: 1.35,
-      seed: 'smoke_forge',
-      radius: 0.35,
-      stageMask: 15,
-    },
-  ],
-  residents: [
-    {
-      id: 'miller',
-      trade: 'farmer',
-      archetype: 'npc_farmer',
-      loops: [
-        {
-          stages: ['noon'],
-          points: [
-            [0, 5, 0],
-            [6, 5, 0],
-            [6, 6, 4],
-            [0, 5, 0],
-          ],
-          stops: [
-            { at: 0, activity: 'door', facingDeg: 180, dwellS: 3 },
-            { at: 2, activity: 'tend_field', facingDeg: 90, dwellS: 5 },
-          ],
-        },
-        {
-          stages: ['dawn'],
-          points: [
-            [0, 5, 0],
-            [0, 5, -8],
-            [0, 5, 0],
-          ],
-          stops: [{ at: 1, activity: 'draw_water', facingDeg: 0, dwellS: 4 }],
-        },
-      ],
-    },
-  ],
-  animals: [
-    {
-      id: 'hen',
-      species: 'chicken',
-      loops: [
-        {
-          stages: ['dawn', 'noon', 'golden_hour'],
-          points: [
-            [20, 5, 20],
-            [22, 5, 20],
-            [20, 5, 20],
-          ],
-          stops: [{ at: 1, activity: 'forage', facingDeg: 45, dwellS: 3 }],
-        },
-      ],
-    },
-  ],
-  flocks: [{ id: 'crows', center: [0, 40, 0], radius: 12, count: 7, stages: ['noon'] }],
-  archetypes: ['npc_farmer'],
-};
-
-const meshOf = (group: THREE.Group, name: string): THREE.Mesh => {
-  const mesh = group.getObjectByName(name);
-  assert.ok(mesh instanceof THREE.Mesh, `${name} is drawn`);
-  return mesh;
-};
-const uniformsOf = (mesh: THREE.Mesh): Record<string, THREE.IUniform> => {
-  assert.ok(mesh.material instanceof THREE.ShaderMaterial);
-  return mesh.material.uniforms;
-};
-/** The one crowd draw all residents of `archetype` share. */
-const crowdOf = (group: THREE.Group, archetype: string): THREE.InstancedMesh => {
-  const root = group.getObjectByName(`life_${archetype}_crowd`);
-  const mesh = root?.children.find((c) => c instanceof THREE.InstancedMesh);
-  assert.ok(mesh instanceof THREE.InstancedMesh, `${archetype} residents share one crowd`);
-  return mesh;
-};
-const clipOf = (crowd: THREE.InstancedMesh, i: number): string =>
-  NPC_CLIP_ORDER[crowd.geometry.getAttribute('aBatClip').getX(i) / NPC_CLIP_ROWS]!;
-/** Count the visible Three draw ranges, not crowd handles or hidden material slots. */
-const drawCallsOf = (group: THREE.Object3D): number => {
-  let calls = 0;
-  group.traverseVisible((obj) => {
-    if (!(obj instanceof THREE.InstancedMesh) || obj.count === 0) return;
-    calls += Array.isArray(obj.material)
-      ? obj.geometry.groups.filter(
-          (g: { count: number; materialIndex?: number }) =>
-            g.count > 0 && obj.material[g.materialIndex!]?.visible,
-        ).length
-      : Number(obj.material.visible);
+/** Exercise the exact observation update used before drawing the capture. */
+const testObservationLife = (): void => {
+  const night = {
+    stage: 'night',
+    sunElevationDeg: -14,
+    sunAzimuthDeg: 315,
+    skyColor: '#0e1428',
+    horizonColor: '#262f59',
+    fogColor: '#1d2547',
+    fogDensity: 0.0034,
+    ambientRgb: [0.26, 0.31, 0.5] as const,
+  };
+  const look = resolveWorldObservationLook({
+    weather: 'clear',
+    rain: 0,
+    wetness: 0,
+    reflections: 'off',
   });
-  return calls;
-};
-/** Controller over `life` with a synthetic kit holding exactly its archetypes. */
-const lifeOf = (
-  life: AshfoxWorldLifeMeta,
-  options: AshfoxWorldLifeOptions = {},
-  root = new THREE.Group(),
-): ReturnType<typeof createWorldLifeController> =>
-  createWorldLifeController(root, life, { ...options, npcs: syntheticNpcKit(life.archetypes).kit });
-const run = (
-  life: ReturnType<typeof createWorldLifeController>,
-  s: number,
-  stage: string,
-): void => {
-  for (let t = 0; t < s; t += 0.05) life.update(0.05, stage);
+  const weather = WORLD_WEATHER_PRESETS[look.weather];
+  const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 100);
+  camera.position.set(0, 12, 25);
+  camera.lookAt(0, 12, 0);
+  camera.updateMatrixWorld(true);
+  for (const meta of [undefined, LIFE]) {
+    const root = new THREE.Group();
+    const life = meta ? lifeOf(meta, {}, root) : createWorldLifeController(root, undefined);
+    const state = {
+      ...(meta ? { life: meta } : {}),
+      defaultStage: 'night',
+      timeStages: [night],
+      weatherPresets: [],
+      nightLights: [],
+    };
+    const calls: string[] = [];
+    const atmo: Parameters<typeof updateObservationLife>[0] = {
+      setStage(stage, opts) {
+        assert.equal(stage, night);
+        assert.deepEqual(opts, { weatherMultiplier: weather.fogMultiplier, bake: true });
+        calls.push('stage');
+      },
+      setEnabled(enabled) {
+        assert.equal(enabled, true);
+        calls.push('enable');
+        return true;
+      },
+      getSkyColor() {
+        calls.push('sky');
+        return new THREE.Color(night.skyColor);
+      },
+      update(view, dt) {
+        assert.equal(view, camera);
+        assert.equal(dt, 0);
+        calls.push('update');
+      },
+    };
+    assert.equal(
+      updateObservationLife(atmo, state, 'night', look, life, camera),
+      weather.windSpeed,
+    );
+    assert.deepEqual(calls, ['stage', 'enable', 'sky', 'update']);
+    if (meta) {
+      const { uStage, uWind } = uniformsOf(meshOf(life.group, 'ashfoxWorldParticles_puff_alpha'));
+      assert.deepEqual(uStage!.value.toArray(), [0, 0, 0, 1]);
+      assert.deepEqual(uWind!.value.toArray(), [
+        weather.windSpeed * 0.82,
+        weather.windSpeed * 0.57,
+      ]);
+    } else {
+      assert.equal(life.agents.length, 0);
+    }
+    life.dispose();
+  }
 };
 
 const testSmokeFollowsHourAndWind = (): void => {
-  const life = lifeOf(LIFE, { puffs: 10 });
-  const smoke = meshOf(life.group, 'ashfoxWorldSmoke');
+  const life = lifeOf(LIFE);
+  assert.equal(life.group.getObjectByName('ashfoxWorldSmoke'), undefined);
+  const smoke = meshOf(life.group, 'ashfoxWorldParticles_puff_alpha');
   const geometry = smoke.geometry as THREE.InstancedBufferGeometry;
-  assert.equal(geometry.instanceCount, 20, 'ten puffs over each chimney');
-  const origin = geometry.getAttribute('aOrigin');
-  assert.deepEqual([origin.getX(0), origin.getY(0), origin.getZ(0)], [4, 12, 6]);
-  const puff = geometry.getAttribute('aPuff');
-  assert.deepEqual([puff.getW(0), puff.getW(10)], [0, 1], 'a forge smokes differently');
-  const births = Array.from({ length: 10 }, (_, i) => puff.getX(i));
-  assert.ok(
-    births.every((b, i) => b >= i / 10 && b < (i + 1) / 10),
-    'puffs leave one by one',
-  );
-
-  const { uTime, uStage, uWind, uLight } = uniformsOf(smoke);
+  const { uTime, uStage, uWind, uSkyTint } = uniformsOf(smoke);
   life.update(0.016, 'noon', { x: 2, z: 0 });
+  assert.ok(geometry.instanceCount > 0, 'chimney puffs render through the particle bucket');
   assert.deepEqual(uStage!.value.toArray(), [0, 1, 0, 0], 'opens at the right hour');
   assert.equal(uWind!.value.x, 2);
-  life.update(0.1, 'night', { x: -2, z: 0 });
-  assert.ok(uStage!.value.w > 0 && uStage!.value.w < 0.2, 'dusk falls gradually');
-  assert.ok(uWind!.value.x > 1.5, 'a gust bends the plume instead of teleporting it');
+  life.update(0.5, 'night', { x: -2, z: 0 });
+  assert.ok(
+    Math.abs(uStage!.value.w - 0.25) < 1e-6 && Math.abs(uStage!.value.y - 0.75) < 1e-6,
+    'stage transitions fade linearly over 2 seconds',
+  );
+  assert.ok(uWind!.value.x > 1.0, 'a gust bends the plume instead of teleporting it');
   for (let i = 0; i < 400; i += 1) life.update(0.1, 'night', { x: -2, z: 0 });
   assert.ok(uStage!.value.w > 0.99 && uWind!.value.x < -1.99);
-  assert.ok(uLight!.value.x < 0.2, 'smoke is not lit at night');
+  assert.ok(uSkyTint!.value.x < 0.2, 'smoke is darkened by sky tint at night');
   for (let i = 0; i < 7000; i += 1) life.update(1, 'night');
   assert.ok(uTime!.value < 6300, 'shader time stays small enough to be exact');
   life.dispose();
@@ -234,7 +170,10 @@ const testResidentClipsFollowActivity = (): void => {
 
 const testProxiesAreOptionalAndCulled = (): void => {
   const { kit, releases } = syntheticNpcKit(LIFE.archetypes);
-  const quiet = createWorldLifeController(new THREE.Group(), LIFE, { proxies: false, npcs: kit });
+  const quiet = createWorldLifeController(new THREE.Group(), LIFE, {
+    proxies: false,
+    npcs: kit,
+  });
   quiet.update(0.016, 'noon');
   assert.equal(quiet.agents.length, 2, 'routes still run for the game to use');
   assert.equal(quiet.group.getObjectByName('ashfoxWorldLife_npcs'), undefined);
@@ -289,153 +228,6 @@ const testResidentsFailClosed = (): void => {
   assert.equal(root.children.length, 0, 'nothing half-built is left behind');
 };
 
-const testNpcSidecarsFailClosed = async (): Promise<void> => {
-  const broken = syntheticNpcLoader(new Set(['npcs/npc_guard.bat.json']));
-  await assert.rejects(
-    loadWorldNpcKit(['npc_farmer', 'npc_guard'], broken.loader),
-    /npcs\/npc_guard\.bat\.json is missing/,
-  );
-  assert.equal(broken.held(), 0, 'templates loaded before the failure are released');
-  const served = syntheticNpcLoader();
-  const kit = await loadWorldNpcKit(['npc_farmer', 'npc_guard'], served.loader);
-  assert.deepEqual([...kit.archetypes.keys()], ['npc_farmer', 'npc_guard']);
-  assert.equal(served.held(), 2);
-  kit.release();
-  kit.release();
-  assert.equal(served.held(), 0, 'release is idempotent');
-};
-
-/** Browsers reject `fetch` called on any receiver but the global, as `loader.fetchFn(url)` does. */
-const testNpcSidecarFetchIsUnbound = async (): Promise<void> => {
-  const served = syntheticNpcLoader();
-  const serve = served.loader.fetchFn;
-  const receivers: unknown[] = [];
-  const hostFetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
-    receivers.push(this);
-    if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
-    return serve(input, init);
-  } as typeof fetch;
-  const kit = await loadWorldNpcKit(['npc_farmer'], { ...served.loader, fetchFn: hostFetch });
-  assert.deepEqual([...kit.archetypes.keys()], ['npc_farmer']);
-  assert.equal(receivers.length, 2, 'both sidecars go through the host fetch');
-  kit.release();
-};
-
-/** Both actual archetype families exercise multi-material visible draw ranges and disposal. */
-const testCrowdIsAFewDrawCalls = async (): Promise<void> => {
-  for (const modern of [false, true]) {
-    const archetypes = WORLD_NPC_ARCHETYPES.filter((a) => a.startsWith('npc_commuter') === modern);
-    const residents = Array.from({ length: 30 }, (_, i) => ({
-      id: `r${i}`,
-      trade: 'villager',
-      archetype: archetypes[i % archetypes.length]!,
-      loops: [
-        {
-          stages: ['noon'],
-          points: [
-            [0, 0, 0],
-            [1, 0, 0],
-            [0, 0, 0],
-          ] as const,
-          stops: [],
-        },
-      ],
-    }));
-    const root = new THREE.Group();
-    const kit = await realNpcKit(archetypes);
-    const life = createWorldLifeController(
-      root,
-      { ambientEmitters: [], flocks: [], animals: [], residents, archetypes },
-      { npcs: kit },
-    );
-    run(life, 2, 'noon');
-    assert.equal(life.agents.filter((a) => a.present).length, 30);
-    const calls = drawCallsOf(life.group);
-    assert.ok(calls <= 12 && calls > archetypes.length, `${calls} actual resident draw ranges`);
-    const resources = crowdResources(life.group);
-    assert.ok(resources.size > archetypes.length * 4, 'real multi-material BAT crowd allocations');
-    assert.ok(
-      [...resources].some((r) => 'alphaTest' in r && r.alphaTest > 0 && 'map' in r && r.map),
-      'real face cutout material is present',
-    );
-    let disposed = 0;
-    for (const r of resources) {
-      const mark = () => disposed++;
-      if (r instanceof THREE.InstancedMesh) r.addEventListener('dispose', mark);
-      else if (r instanceof THREE.Texture) r.addEventListener('dispose', mark);
-      else r.addEventListener('dispose', mark);
-    }
-    life.dispose();
-    life.dispose();
-    assert.equal(disposed, resources.size, 'all real crowd GPU resources released once');
-    assert.equal(root.children.length, 0);
-  }
-};
-
-const crowdResources = (
-  root: THREE.Object3D,
-): Set<THREE.Material | THREE.BufferGeometry | THREE.Texture | THREE.InstancedMesh> => {
-  const resources = new Set<
-    THREE.Material | THREE.BufferGeometry | THREE.Texture | THREE.InstancedMesh
-  >();
-  root.traverse((obj) => {
-    if (!(obj instanceof THREE.InstancedMesh)) return;
-    resources.add(obj).add(obj.geometry);
-    for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
-      resources.add(mat);
-      if (!mat.visible || !obj.customDepthMaterial) continue;
-      const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as Parameters<
-        THREE.Material['onBeforeCompile']
-      >[0];
-      mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
-      const bat = shader.uniforms.uBatTex?.value;
-      assert.ok(bat instanceof THREE.DataTexture);
-      resources.add(bat);
-    }
-    if (obj.customDepthMaterial) resources.add(obj.customDepthMaterial);
-    if (obj.customDistanceMaterial) resources.add(obj.customDistanceMaterial);
-  });
-  return resources;
-};
-
-const BOX_MAN = /PERSON_BOXES|ashfoxWorldLife_person|aOutfit|aAccent/;
-
-const testNoBoxManResidue = (): void => {
-  const sdk = path.resolve(__dirname, '../../../../library/sdk/three');
-  const files = (fs.readdirSync(sdk, { recursive: true }) as string[]).filter((f) =>
-    f.endsWith('.ts'),
-  );
-  for (const file of files) {
-    assert.doesNotMatch(fs.readFileSync(path.join(sdk, file), 'utf8'), BOX_MAN, file);
-  }
-  const life = lifeOf(LIFE);
-  assert.equal(life.group.getObjectByName('ashfoxWorldLife_person'), undefined);
-  life.dispose();
-};
-
-/** The compiled contract drives the runtime as it is, with no adapter between them. */
-const testCompiledVillageMoves = async (): Promise<void> => {
-  const { life: compiled, timeStages } = compileShowcaseWorld('thornhold_basin').worldState;
-  const kit = await realNpcKit(compiled!.archetypes);
-  const life = createWorldLifeController(new THREE.Group(), compiled, { npcs: kit });
-  const out = (stage: string): number => {
-    run(life, 6, stage);
-    assert.ok(life.agents.every((a) => a.position.toArray().every(Number.isFinite)));
-    return life.agents.filter((a) => a.present).length;
-  };
-  const counts = Object.fromEntries(timeStages.map(({ stage }) => [stage, out(stage)]));
-  run(life, 6, 'noon');
-  const crowd = life.group.getObjectByName('ashfoxWorldLife_npcs')!;
-  assert.ok(drawCallsOf(crowd) <= 12, 'a whole village is a handful of actual draw ranges');
-  assert.ok(counts.noon! > life.agents.length * 0.6, `noon is busy (${counts.noon})`);
-  assert.ok(counts.night! < counts.noon! * 0.3, `night is quiet (${counts.night})`);
-  assert.ok(counts.night! > 0, 'the watch is still out');
-  run(life, 1, 'night');
-  const lanterns = meshOf(life.group, 'ashfoxWorldLife_lanterns') as THREE.InstancedMesh;
-  assert.ok(lanterns.count > 0, 'night watch carries glowing handheld lanterns');
-  life.dispose();
-};
-
 const testSeatedResidentPlaysSit = (): void => {
   const seat = [4, 10.5, 6] as const;
   const approach = [4, 10, 8] as const;
@@ -468,23 +260,13 @@ const testSeatedResidentPlaysSit = (): void => {
   life.dispose();
 };
 
-const main = async (): Promise<void> => {
-  testSeatedResidentPlaysSit();
-  testSmokeFollowsHourAndWind();
-  testResidentKeepsTheirDay();
-  testChangeOfRouteIsNeverSeen();
-  testResidentClipsFollowActivity();
-  testProxiesAreOptionalAndCulled();
-  testDisposeLeavesNothing();
-  testResidentsFailClosed();
-  await testNpcSidecarsFailClosed();
-  await testNpcSidecarFetchIsUnbound();
-  await testCrowdIsAFewDrawCalls();
-  testNoBoxManResidue();
-  await testCompiledVillageMoves();
-  console.log('worldlifesdk tests ok');
-};
-const pending = main();
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(pending);
+testSeatedResidentPlaysSit();
+testObservationLife();
+testSmokeFollowsHourAndWind();
+testResidentKeepsTheirDay();
+testChangeOfRouteIsNeverSeen();
+testResidentClipsFollowActivity();
+testProxiesAreOptionalAndCulled();
+testDisposeLeavesNothing();
+testResidentsFailClosed();
+console.log('worldlifesdk tests ok');

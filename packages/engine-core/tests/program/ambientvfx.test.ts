@@ -4,6 +4,7 @@ import path from 'node:path';
 import { AMBIENT_PRESET_IDS, WORLD_AMBIENT_TUNING } from '../../../../library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../library/sdk/spec/worldManifest';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
+import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { inspectNativeSource } from '../../src/project/directory/source';
@@ -124,44 +125,81 @@ const testWorldManifestClosedSchema = (): void => {
     chunks: [{ cx: 0, cz: 0 }],
     worldState: { defaultStage: 'noon', timeStages: [], life },
   });
+  const { ambient } = resolveWorldAmbient('wire.ashfox', (p) =>
+    p === virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE) ? STD_AMBIENT_SOURCE : undefined,
+  );
+  const validEmitters = [
+    {
+      preset: 'chimney_smoke' as const,
+      shape: 'point' as const,
+      position: [1, 2, 3] as const,
+      rateScale: 1,
+      seed: 'seed_42',
+      radius: 0.35,
+      stageMask: 15,
+      lightRef: 'town/house/hearth_1',
+    },
+    {
+      preset: 'firefly' as const,
+      shape: 'box' as const,
+      min: [0, 1, 0] as const,
+      max: [10, 5, 10] as const,
+      rateScale: 1,
+      seed: 'seed_7',
+      stageMask: 8,
+    },
+    {
+      preset: 'shore_mist' as const,
+      shape: 'surface' as const,
+      min: [0, 0, 0] as const,
+      max: [10, 3, 10] as const,
+      rateScale: 1,
+      seed: 'seed_9',
+      stageMask: 15,
+    },
+  ];
+  const validPresets = pickWorldAmbientPresets(ambient, validEmitters);
   const valid = baseManifest({
     archetypes: [],
     residents: [],
-    ambientEmitters: [
-      {
-        preset: 'chimney_smoke',
-        shape: 'point',
-        position: [1, 2, 3],
-        rateScale: 1,
-        seed: 'seed_42',
-        radius: 0.35,
-        stageMask: 15,
-        lightRef: 'town/house/hearth_1',
-      },
-      {
-        preset: 'firefly',
-        shape: 'box',
-        min: [0, 1, 0],
-        max: [10, 5, 10],
-        rateScale: 1,
-        seed: 'seed_7',
-        stageMask: 8,
-      },
-      {
-        preset: 'shore_mist',
-        shape: 'surface',
-        min: [0, 0, 0],
-        max: [10, 3, 10],
-        rateScale: 1,
-        seed: 'seed_9',
-        stageMask: 15,
-      },
-    ],
+    ambientPresets: validPresets,
+    ambientEmitters: validEmitters,
   });
   assert.equal(readWorldManifest(valid).id, 'wire_ambient');
 
   const badCases: readonly [string, Record<string, unknown>][] = [
     ['missing ambient list', { archetypes: [], residents: [] }],
+    ['missing ambientPresets', { archetypes: [], residents: [], ambientEmitters: validEmitters }],
+    [
+      'missing used preset',
+      {
+        archetypes: [],
+        residents: [],
+        ambientPresets: { firefly: validPresets.firefly },
+        ambientEmitters: validEmitters,
+      },
+    ],
+    [
+      'unknown preset key',
+      {
+        archetypes: [],
+        residents: [],
+        ambientPresets: { ...validPresets, unknown_fx: validPresets.firefly },
+        ambientEmitters: validEmitters,
+      },
+    ],
+    [
+      'unknown preset field',
+      {
+        archetypes: [],
+        residents: [],
+        ambientPresets: {
+          ...validPresets,
+          firefly: { ...validPresets.firefly, extraField: 1 },
+        },
+        ambientEmitters: validEmitters,
+      },
+    ],
     ['legacy smoke field', { archetypes: [], residents: [], smoke: [], ambientEmitters: [] }],
     [
       'unknown key',
@@ -221,13 +259,25 @@ const testWorldManifestClosedSchema = (): void => {
         archetypes: [],
         residents: [],
         ambientEmitters: [
-          { preset: 'ember', shape: 'point', rateScale: 1, seed: 'seed_1', stageMask: 15 },
+          {
+            preset: 'ember',
+            shape: 'point',
+            rateScale: 1,
+            seed: 'seed_1',
+            stageMask: 15,
+          },
         ],
       },
     ],
     ...[
       { preset: 'firefly', shape: 'box', min: [0, 0, 0] },
-      { preset: 'firefly', shape: 'box', min: [0, 0, 0], max: [1, 1, 1], position: [0, 0, 0] },
+      {
+        preset: 'firefly',
+        shape: 'box',
+        min: [0, 0, 0],
+        max: [1, 1, 1],
+        position: [0, 0, 0],
+      },
       { preset: 'ember', shape: 'point', position: [0, 0, 0], min: [0, 0, 0] },
       { preset: 'chimney_smoke', shape: 'point', position: [0, 0, 0] },
       { preset: 'ember', shape: 'point', position: [0, 0, 0], radius: 1 },

@@ -1,4 +1,4 @@
-import { compareText, decodeUtf8 } from '@ashfox/internal-contracts';
+import { compareText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BuildFailure, type FileRecord } from '../bundle/contract';
@@ -52,11 +52,19 @@ export const sameFileRecords = (
       file.byteLength === right[index]!.byteLength,
   );
 
+const STRICT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
 export const readJson = (file: string, cache?: Map<string, Buffer>): unknown => {
   noLinks(file);
   if (fs.statSync(file).size > 4 * 1024 * 1024) return fail('Oversized metadata');
-  const text = cache ? decodeUtf8(readCachedBytes(file, cache)) : fs.readFileSync(file, 'utf8'),
-    value: unknown = JSON.parse(text);
+  const bytes = cache ? readCachedBytes(file, cache) : fs.readFileSync(file);
+  let text: string;
+  try {
+    text = STRICT_UTF8_DECODER.decode(bytes);
+  } catch {
+    return fail(`Metadata must be valid UTF-8: ${file}`);
+  }
+  const value: unknown = JSON.parse(text);
   if (text !== json(value)) fail('Metadata must be canonical JSON');
   return value;
 };

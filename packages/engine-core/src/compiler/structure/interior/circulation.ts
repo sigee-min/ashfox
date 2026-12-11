@@ -16,8 +16,6 @@ import {
   addOccupied,
   isCellBlockedAt,
   openingInwardCell,
-  resolvePartitionDoorway,
-  resolvePartitionSpan,
   resolvePlatformRect,
   type OccupiedMap,
   type ReadonlyOccupiedMap,
@@ -43,17 +41,12 @@ const addOpeningClear = (op: InteriorOpeningSpan, b: InteriorBounds, out: Set<nu
 };
 
 const addPartitionDoorClear = (
-  room: InteriorRoomInput,
   vol: PartitionVolumeSpec,
   b: InteriorBounds,
   out: Set<number>,
 ): void => {
-  const span = resolvePartitionSpan(room, vol);
-  if (!span) return;
-  const { doorAt, doorW } = resolvePartitionDoorway(vol);
-  const lo = Math.max(span[0], doorAt);
-  const hi = Math.min(span[1] + 1, doorAt + doorW);
-  for (let u = lo; u < hi; u += 1) {
+  const hi = vol.doorway_at + vol.doorway_width;
+  for (let u = vol.doorway_at; u < hi; u += 1) {
     for (const off of [-1, 0, 1]) {
       const x = vol.axis === 'x' ? u : vol.at_pos + off;
       const z = vol.axis === 'z' ? u : vol.at_pos + off;
@@ -69,7 +62,7 @@ const collectDoorwayClearSet = (
   const out = new Set<number>();
   for (const op of room.openings) addOpeningClear(op, b, out);
   for (const vol of room.volumes) {
-    if (vol.kind === 'partition') addPartitionDoorClear(room, vol, b, out);
+    if (vol.kind === 'partition') addPartitionDoorClear(vol, b, out);
   }
   return out;
 };

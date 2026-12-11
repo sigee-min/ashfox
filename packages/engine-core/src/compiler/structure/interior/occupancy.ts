@@ -21,7 +21,6 @@ import {
   collectDoorClearZones,
   collectWindowZones,
   resolveMezzanineYOffset,
-  resolvePartitionDoorway,
   resolvePartitionSpan,
   type OccupiedMap,
   type ReadonlyOccupiedMap,
@@ -190,10 +189,9 @@ const addPartitionCells = (
 ): void => {
   const span = resolvePartitionSpan(room, vol);
   if (!span) return;
-  const { doorAt, doorW } = resolvePartitionDoorway(vol);
   const top = partitionTopY(vol, b);
   for (let u = span[0]; u <= span[1]; u += 1) {
-    if (u >= doorAt && u < doorAt + doorW) continue;
+    if (u >= vol.doorway_at && u < vol.doorway_at + vol.doorway_width) continue;
     if (vol.style === 'colonnade' && (u - vol.span_from) % 2 !== 0) continue;
     const k = vol.axis === 'x' ? packCellKey(u, vol.at_pos) : packCellKey(vol.at_pos, u);
     cells.add(k);

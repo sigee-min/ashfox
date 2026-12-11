@@ -250,6 +250,8 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
         at_pos: 5,
         span_from: 1,
         span_to: 8,
+        doorway_at: 4,
+        doorway_width: 2,
       },
       {
         kind: 'alcove',

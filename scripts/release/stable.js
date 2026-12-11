@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isStrictSemVer } = require('./validate');
+const { repositoryUrl, assetUrl } = require('./repository');
 const { instructions } = require('./instructions');
 const root = path.resolve(__dirname, '../..');
 const readStable = (directory = root) => {
@@ -16,12 +17,11 @@ const readStable = (directory = root) => {
   ) {
     throw new Error('Stable release must contain one stable SemVer version');
   }
-  const base = `https://github.com/sigee-min/ashfox/releases/download/v${record.version}/`;
   const onboarding = true;
   return {
     version: record.version,
-    cli: base + 'ashfox-cli.tgz',
-    starter: base + 'starter.zip',
+    cli: assetUrl(`v${record.version}`, 'ashfox-cli.tgz'),
+    starter: assetUrl(`v${record.version}`, 'starter.zip'),
     onboarding,
     grouped: record.version !== '1.0.0',
   };
@@ -41,8 +41,9 @@ const sync = (check = false, directory = root, stable = readStable(directory)) =
   const updates = Object.entries(files).map(([file, blocks]) => {
     const target = path.join(directory, file);
     const source = fs.readFileSync(target, 'utf8');
+    const escapedUrl = repositoryUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     let updated = source.replace(
-      /https:\/\/github\.com\/sigee-min\/ashfox\/releases\/download\/v[^/\s]+\/(ashfox-cli\.tgz|starter\.zip)/g,
+      new RegExp(`${escapedUrl}/releases/download/v[^/\\s]+/(ashfox-cli\\.tgz|starter\\.zip)`, 'g'),
       (_url, name) => (name === 'starter.zip' ? stable.starter : stable.cli),
     );
     for (const name of blocks) {

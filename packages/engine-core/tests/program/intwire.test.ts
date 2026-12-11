@@ -424,7 +424,7 @@ structure placed_host {
       'west',
       'east',
       ['east', [2, 3]],
-      10,
+      11,
       'east',
       [208, 64, 80],
       [144, 80, 144],

@@ -37,10 +37,10 @@ export const createBatchDraft = (
   ...createMeshBatchBuffers(),
 });
 
-export const finalizeBatchDraft = (batch: BatchDraft): StructureBakedBatch => ({
+export const finalizeBatchDraft = (batch: BatchDraft, originY = 0): StructureBakedBatch => ({
   layer: batch.layer,
   textureId: batch.textureId,
-  ...finalizeMeshBatchBuffers(batch),
+  ...finalizeMeshBatchBuffers(batch, originY),
 });
 
 export interface NonFullScratch {
@@ -178,18 +178,6 @@ export const sliceDimsFor = (
   const [axis, u, v] = CUBE_FACE_FRAMES[dir].axes;
   const size = [w, maxY, d] as const;
   return { axis, sliceLen: size[axis], uLen: size[u], vLen: size[v] };
-};
-
-export const shiftBakedMeshOriginY = (
-  batches: readonly StructureBakedBatch[],
-  originY: number,
-): readonly StructureBakedBatch[] => {
-  if (originY === 0) return batches;
-  return batches.map((b) => {
-    const pos = Array.from(b.positions);
-    for (let i = 1; i < pos.length; i += 3) pos[i] = pos[i]! + originY;
-    return { ...b, positions: pos };
-  });
 };
 
 export const shiftInstanceOriginY = (

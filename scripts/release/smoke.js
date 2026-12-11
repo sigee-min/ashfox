@@ -60,6 +60,10 @@ const verifyInstalledCliMetadata = (folder) => {
   );
   const rootManifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json')));
   assert.equal(metadata.version, rootManifest.version);
+  assert.deepEqual(metadata.repository, {
+    type: 'git',
+    url: 'https://github.com/sigee-hub/ashfox.git',
+  });
   assert.deepEqual(metadata.engines, rootManifest.engines);
   assert.equal(metadata.scripts, undefined);
   assert.equal(metadata.dependencies, undefined);

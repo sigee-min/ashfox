@@ -22,7 +22,7 @@ Open a terminal in your game or asset folder and run:
 
 <!-- ashfox:install -->
 ```sh
-npm install --save-dev https://github.com/sigee-min/ashfox/releases/download/v2.0.1/ashfox-cli.tgz
+npm install --save-dev https://github.com/sigee-hub/ashfox/releases/download/v2.0.1/ashfox-cli.tgz
 npx --no-install ashfox --version
 ```
 <!-- ashfox:install-end -->
@@ -64,7 +64,7 @@ The stable CLI includes help, version, environment checks and offline starter cr
 
 ## Install offline or keep an exact package
 
-Download [the CLI package](https://github.com/sigee-min/ashfox/releases/download/v2.0.1/ashfox-cli.tgz), store it in your project
+Download [the CLI package](https://github.com/sigee-hub/ashfox/releases/download/v2.0.1/ashfox-cli.tgz), store it in your project
 (for example under `tools/`), and install that file:
 
 <!-- ashfox:offline -->
@@ -122,7 +122,7 @@ Node or another process API as shown in [render and check](observe.md#in-memory-
 
 ## Upgrade or reproduce an installation
 
-Choose a newer version from [GitHub Releases](https://github.com/sigee-min/ashfox/releases)
+Choose a newer version from [GitHub Releases](https://github.com/sigee-hub/ashfox/releases)
 and install its exact CLI asset URL in your project. Review the lockfile change,
 rebuild your assets and compare their appearance before adopting it. Restore
 the previous dependency and lockfile and run `npm ci` to return to that version.

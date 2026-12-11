@@ -5,6 +5,7 @@ import { type WaterTuningSpec } from '../../spec/water';
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 import { threeAdapter, type ThreeCsm } from './adapter';
 import { getWorldLighting } from './worldLights';
+import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 import { createWorldSunShafts } from './worldSunShafts';
 import {
   DEFAULT_ALPENGLOW,
@@ -40,11 +41,10 @@ const SHADOW_CAST_ROLES = new Set([
   'terrain_lod1',
 ]);
 const CSM_FAR_MOVE_THRESHOLD_M = 0.75;
+const CSM_FAR_MOVE_THRESHOLD_SQ = CSM_FAR_MOVE_THRESHOLD_M * CSM_FAR_MOVE_THRESHOLD_M;
 const ATMO_PMREM_CACHE = new WeakMap<THREE.WebGLRenderer, THREE.PMREMGenerator>();
 const CSM_ORIGIN = new THREE.Vector3();
 const CSM_UP = new THREE.Vector3(0, 1, 0);
-const CSM_LIGHT_MAT = new THREE.Matrix4();
-const CSM_LIGHT_INV = new THREE.Matrix4();
 const CSM_SNAP_POS = new THREE.Vector3();
 const CSM_CAM_POS = new THREE.Vector3();
 
@@ -81,9 +81,15 @@ interface AshfoxAerialUniforms {
 interface CsmThrottleState {
   frame: number;
   hasPos: boolean;
+  poseCached: boolean;
   readonly lastCam: THREE.Vector3;
+  readonly lastMatrix: THREE.Matrix4;
+  readonly lastProjection: THREE.Matrix4;
   readonly savedPos: THREE.Vector3;
   readonly savedTarget: THREE.Vector3;
+  readonly basisDirection: THREE.Vector3;
+  readonly lightMatrix: THREE.Matrix4;
+  readonly lightInverse: THREE.Matrix4;
 }
 
 interface ResolvedAerialProfile {
@@ -288,23 +294,28 @@ function resolveMeshCastShadow(
   return !SHADOW_EXCLUDE.test(names);
 }
 
-function snapCsmLightOrigins(csm: ThreeCsm): void {
-  CSM_LIGHT_MAT.lookAt(CSM_ORIGIN, csm.lightDirection, CSM_UP);
-  CSM_LIGHT_INV.copy(CSM_LIGHT_MAT).invert();
-  for (const light of csm.lights) {
+function snapCsmLightOrigins(csm: ThreeCsm, state: CsmThrottleState): void {
+  // The light basis depends on the stage's sun direction, not the moving camera.
+  if (!state.basisDirection.equals(csm.lightDirection)) {
+    state.basisDirection.copy(csm.lightDirection);
+    state.lightMatrix.lookAt(CSM_ORIGIN, csm.lightDirection, CSM_UP);
+    state.lightInverse.copy(state.lightMatrix).invert();
+  }
+  for (let i = 0; i < csm.lights.length; i += 1) {
+    const light = csm.lights[i]!;
     const sc = light.shadow.camera;
     const texW =
       (sc.right - sc.left) / Math.max(1, light.shadow.mapSize.width || csm.shadowMapSize);
     const texH =
       (sc.top - sc.bottom) / Math.max(1, light.shadow.mapSize.height || csm.shadowMapSize);
     if (!(texW > 0 && texH > 0)) continue;
-    CSM_SNAP_POS.copy(light.position).applyMatrix4(CSM_LIGHT_INV);
+    CSM_SNAP_POS.copy(light.position).applyMatrix4(state.lightInverse);
     CSM_SNAP_POS.set(
       Math.round(CSM_SNAP_POS.x / texW) * texW,
       Math.round(CSM_SNAP_POS.y / texH) * texH,
       Math.round(CSM_SNAP_POS.z / texW) * texW,
     );
-    CSM_SNAP_POS.applyMatrix4(CSM_LIGHT_MAT);
+    CSM_SNAP_POS.applyMatrix4(state.lightMatrix);
     light.position.copy(CSM_SNAP_POS);
     light.target.position.copy(CSM_SNAP_POS).add(csm.lightDirection);
     light.updateMatrixWorld();
@@ -313,29 +324,42 @@ function snapCsmLightOrigins(csm: ThreeCsm): void {
 }
 
 function updateCsmCascades(csm: ThreeCsm, camera: THREE.Camera, state: CsmThrottleState): void {
-  if (csm.camera !== camera) {
+  refreshWorldTransform(camera);
+  if (csm.camera !== camera || !state.lastProjection.equals(camera.projectionMatrix)) {
     csm.camera = camera;
     csm.updateFrustums();
+    state.lastProjection.copy(camera.projectionMatrix);
     state.hasPos = false;
   }
   const l1 = csm.lights.length > 1 ? csm.lights[1] : undefined;
+  const odd = (state.frame & 1) === 1;
+  state.frame += 1;
+  // An unchanged camera and light direction have identical snapped origins.
+  // Keep shadow refresh cadence even when we can reuse those transforms.
+  if (state.hasPos && state.poseCached && state.lastMatrix.equals(camera.matrixWorld)) {
+    if (l1) l1.shadow.needsUpdate = odd;
+    return;
+  }
   if (l1 && state.hasPos) {
     state.savedPos.copy(l1.position);
     state.savedTarget.copy(l1.target.position);
   }
   csm.update();
-  snapCsmLightOrigins(csm);
-  if (!l1) return;
-  camera.getWorldPosition(CSM_CAM_POS);
-  const moved = !state.hasPos || CSM_CAM_POS.distanceTo(state.lastCam) > CSM_FAR_MOVE_THRESHOLD_M;
-  const odd = (state.frame & 1) === 1;
-  state.frame += 1;
-  if (odd || moved) {
-    l1.shadow.needsUpdate = true;
+  snapCsmLightOrigins(csm, state);
+  CSM_CAM_POS.setFromMatrixPosition(camera.matrixWorld);
+  const dx = CSM_CAM_POS.x - state.lastCam.x;
+  const dy = CSM_CAM_POS.y - state.lastCam.y;
+  const dz = CSM_CAM_POS.z - state.lastCam.z;
+  const moved = !state.hasPos || dx * dx + dy * dy + dz * dz > CSM_FAR_MOVE_THRESHOLD_SQ;
+  if (!l1 || odd || moved) {
+    if (l1) l1.shadow.needsUpdate = true;
     state.lastCam.copy(CSM_CAM_POS);
+    state.lastMatrix.copy(camera.matrixWorld);
+    state.poseCached = true;
     state.hasPos = true;
     return;
   }
+  state.poseCached = false;
   l1.shadow.needsUpdate = false;
   l1.position.copy(state.savedPos);
   l1.target.position.copy(state.savedTarget);
@@ -362,7 +386,7 @@ function createSkyMaterial(
       uGround: { value: new THREE.Color(t.hemiGroundCoolHex) },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uSunColor: { value: new THREE.Color('#fff5e4') },
-      uTime: { value: 0 },
+      uTime: new WorldFrameClock(),
       uCloudCover: { value: DEFAULT_CLOUD_COVERAGE },
       uCloudAltitude: { value: DEFAULT_CLOUD_ALTITUDE },
       uCloudLayers: { value: cloudLayers },
@@ -438,15 +462,21 @@ export function createAshfoxWorldAtmosphere(
   let shaftWeather = 1;
   let worldRoot: THREE.Object3D | null = null;
   let worldSize = 0;
-  let elapsed = 0;
+  const skyTime = skyMat.uniforms.uTime! as WorldFrameClock;
   let sunIntensity = tuning.sunDayIntensity;
   let environmentIntensity = tuning.sceneEnvIntensity;
   const csmState: CsmThrottleState = {
     frame: 0,
     hasPos: false,
+    poseCached: false,
     lastCam: new THREE.Vector3(),
+    lastMatrix: new THREE.Matrix4(),
+    lastProjection: new THREE.Matrix4(),
     savedPos: new THREE.Vector3(),
     savedTarget: new THREE.Vector3(),
+    basisDirection: new THREE.Vector3(),
+    lightMatrix: new THREE.Matrix4(),
+    lightInverse: new THREE.Matrix4(),
   };
 
   const bakeEnvironment = (force = false): void => {
@@ -746,12 +776,11 @@ export function createAshfoxWorldAtmosphere(
     },
     update(camera, delta = 0) {
       if (!attached || !enabled) return;
-      elapsed += delta;
-      (skyMat.uniforms.uTime as { value: number }).value = elapsed;
+      skyTime.advance(delta);
       if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta);
       sunShafts?.update(camera, sunDir, sunColor, shaftWeather);
       if (!camera) return;
-      sky.position.copy(camera.position);
+      if (!sky.position.equals(camera.position)) sky.position.copy(camera.position);
       ensureCsm(camera);
       if (csm) updateCsmCascades(csm, camera, csmState);
     },
@@ -789,7 +818,7 @@ export function createAshfoxWorldAtmosphere(
       if (renderer) renderer.toneMappingExposure = exposure;
     },
     setSubterraneanFactor: (factor) => {
-      aerial.uCameraSubterraneanFactor.value = Math.max(0, Math.min(1, factor));
+      aerial.uCameraSubterraneanFactor.value = factor < 0 ? 0 : factor > 1 ? 1 : factor;
     },
     getWaterEnv: () => ({
       sunDir,
@@ -799,6 +828,7 @@ export function createAshfoxWorldAtmosphere(
       fogColor: fog?.color ?? (skyMat.uniforms.uHorizon!.value as THREE.Color),
       fogDensity: attached && enabled && fog ? fog.density : 0,
     }),
+    getSkyColor: () => skyMat.uniforms.uZenith!.value as THREE.Color,
     getSunDirection: () => sunDir.clone(),
     getSunColor: () => sunColor.clone(),
     dispose() {

@@ -16,7 +16,13 @@
  * bundle inlines ahead of this module.
  */
 
-import { AMBIENT_EMITTER_SHAPES, AMBIENT_PRESET_IDS, type AmbientPresetId } from './ambient.ts';
+import {
+  AMBIENT_BLEND_MODES,
+  AMBIENT_EMITTER_SHAPES,
+  AMBIENT_PRESET_IDS,
+  AMBIENT_SPRITE_SHAPES,
+  type AmbientPresetId,
+} from './ambient.ts';
 import {
   isWireRecord,
   wireOptional,
@@ -202,6 +208,27 @@ const WORLD_ATMOSPHERE_MIST_WIRE = {
   density: wireRequired('finite'),
 } as const satisfies WireTable;
 
+/** Closed key set of one `worldState.life.ambientPresets[id]` entry. */
+const WORLD_AMBIENT_PRESET_WIRE = {
+  spawnRate: wireRequired('positive'),
+  lifetime: wireRequired('positive'),
+  sizeStart: wireRequired('nonneg'),
+  sizeEnd: wireRequired('nonneg'),
+  colorStart: wireRequired('text'),
+  colorEnd: wireRequired('text'),
+  alphaStart: wireRequired('nonneg'),
+  alphaEnd: wireRequired('nonneg'),
+  blend: wireRequired('enum', AMBIENT_BLEND_MODES),
+  buoyancy: wireRequired('finite'),
+  drag: wireRequired('nonneg'),
+  windCoupling: wireRequired('nonneg'),
+  curlStrength: wireRequired('nonneg'),
+  lit: wireRequired('flag'),
+  emissiveGain: wireRequired('nonneg'),
+  softFade: wireRequired('nonneg'),
+  sprite: wireRequired('enum', AMBIENT_SPRITE_SHAPES),
+} as const satisfies WireTable;
+
 /** Closed key set of one `worldState.life.ambientEmitters[]` entry. */
 const WORLD_AMBIENT_EMITTER_WIRE = {
   preset: wireRequired('enum', AMBIENT_PRESET_IDS),
@@ -236,7 +263,10 @@ type AmbientPoint = {
 /** Declarative world ambient particle emitter emitted by the compiler collector. */
 export type WorldAmbientEmitter = AmbientEmitterBase &
   (
-    | (AmbientPoint & { readonly preset: 'chimney_smoke'; readonly radius: number })
+    | (AmbientPoint & {
+        readonly preset: 'chimney_smoke';
+        readonly radius: number;
+      })
     | (AmbientPoint & {
         readonly preset: Exclude<AmbientPresetId, 'chimney_smoke'>;
         readonly radius?: never;
@@ -416,12 +446,48 @@ const checkAmbientEmitter = (raw: unknown, index: number): void => {
   }
 };
 
+const checkLifeAmbientPresets = (
+  life: Readonly<Record<string, unknown>>,
+  usedPresets: ReadonlySet<string>,
+): void => {
+  const raw = life.ambientPresets;
+  if (raw === undefined) {
+    if (usedPresets.size > 0) {
+      failWorldWire('worldState.life.ambientPresets is required when ambientEmitters is non-empty');
+    }
+    return;
+  }
+  if (!isWireRecord(raw)) failWorldWire('worldState.life.ambientPresets must be an object');
+  const presets = raw as Readonly<Record<string, unknown>>;
+  for (const key of Object.keys(presets)) {
+    if (!(AMBIENT_PRESET_IDS as readonly string[]).includes(key)) {
+      failWorldWire(`worldState.life.ambientPresets.${key} is not a known preset id`);
+    }
+    checkWireRecord(
+      presets[key],
+      WORLD_AMBIENT_PRESET_WIRE,
+      `worldState.life.ambientPresets.${key}`,
+      true,
+    );
+  }
+  for (const preset of usedPresets) {
+    if (!(preset in presets)) {
+      failWorldWire(`worldState.life.ambientPresets is missing used preset "${preset}"`);
+    }
+  }
+};
+
 const checkLifeAmbientEmitters = (life: Readonly<Record<string, unknown>>): void => {
   if ('smoke' in life) failWorldWire('worldState.life.smoke is removed; use ambientEmitters');
   if (!Array.isArray(life.ambientEmitters)) {
     failWorldWire('worldState.life.ambientEmitters must be a list');
   }
-  (life.ambientEmitters as readonly unknown[]).forEach(checkAmbientEmitter);
+  const usedPresets = new Set<string>();
+  (life.ambientEmitters as readonly unknown[]).forEach((entry, index) => {
+    checkAmbientEmitter(entry, index);
+    usedPresets.add(String((entry as Readonly<Record<string, unknown>>).preset));
+  });
+  checkLifeAmbientPresets(life, usedPresets);
 };
 
 /** `worldState.life`: every resident names a listed archetype and every listed one is used. */

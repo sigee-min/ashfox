@@ -37,6 +37,39 @@ export type AmbientEmitterShape = (typeof AMBIENT_EMITTER_SHAPES)[number];
 export const AMBIENT_BLEND_MODES = ['additive', 'alpha'] as const;
 export type AmbientBlendMode = (typeof AMBIENT_BLEND_MODES)[number];
 
+/** Ambient particle sprite shapes declared by `std/core/vfx/ambient` presets. */
+export const AMBIENT_SPRITE_SHAPES = ['puff', 'voxel_cube', 'cross_card', 'shard'] as const;
+export type AmbientSpriteShape = (typeof AMBIENT_SPRITE_SHAPES)[number];
+
+/**
+ * Resolved authored preset fields carried from `std/core/vfx/ambient.ashfox`
+ * through the compiled world manifest (`worldState.life.ambientPresets`).
+ * Engine-only simulation parameters (such as initial velocity kinematics) are
+ * kept distinct from this shared authored contract.
+ */
+export interface WorldAmbientPreset {
+  readonly spawnRate: number;
+  readonly lifetime: number;
+  readonly sizeStart: number;
+  readonly sizeEnd: number;
+  readonly colorStart: string;
+  readonly colorEnd: string;
+  readonly alphaStart: number;
+  readonly alphaEnd: number;
+  readonly blend: AmbientBlendMode;
+  readonly buoyancy: number;
+  readonly drag: number;
+  readonly windCoupling: number;
+  readonly curlStrength: number;
+  readonly lit: boolean;
+  readonly emissiveGain: number;
+  readonly softFade: number;
+  readonly sprite: AmbientSpriteShape;
+}
+
+/** Map of resolved ambient presets keyed by `AmbientPresetId`. */
+export type WorldAmbientPresetMap = Readonly<Partial<Record<AmbientPresetId, WorldAmbientPreset>>>;
+
 /** Bitmask flags over `WORLD_TIME_STAGES` (`dawn=1`, `noon=2`, `golden_hour=4`, `night=8`). */
 export const AMBIENT_STAGE_BITS = Object.freeze({
   dawn: 1,

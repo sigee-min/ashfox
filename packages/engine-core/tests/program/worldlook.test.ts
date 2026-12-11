@@ -412,6 +412,19 @@ assert.equal(LOOK_QUALITY_TIERS.balanced.csmCascades, WORLD_ATMO_TUNING.csmCasca
 assert.equal(LOOK_QUALITY_TIERS.balanced.csmMapSize, WORLD_ATMO_TUNING.csmShadowMapSize);
 assert.equal(LOOK_QUALITY_TIERS.balanced.csmMaxFar, WORLD_ATMO_TUNING.csmMaxFar);
 assert.equal(LOOK_QUALITY_TIERS.balanced.shadowFilter, 'pcf');
+assert.equal(LOOK_QUALITY_TIERS.ultra.ambientParticlesMax, 65536);
+assert.equal(LOOK_QUALITY_TIERS.high.ambientParticlesMax, 32768);
+assert.equal(LOOK_QUALITY_TIERS.balanced.ambientParticlesMax, 16384);
+assert.equal(LOOK_QUALITY_TIERS.mobile.ambientParticlesMax, 4096);
+for (const tier of Object.values(LOOK_QUALITY_TIERS)) {
+  assert.equal(tier.ambientDrawCallsMax, 8);
+}
+assert.ok(
+  LOOK_QUALITY_TIERS.ultra.ambientDistanceM > LOOK_QUALITY_TIERS.high.ambientDistanceM &&
+    LOOK_QUALITY_TIERS.high.ambientDistanceM > LOOK_QUALITY_TIERS.balanced.ambientDistanceM &&
+    LOOK_QUALITY_TIERS.balanced.ambientDistanceM > LOOK_QUALITY_TIERS.mobile.ambientDistanceM &&
+    LOOK_QUALITY_TIERS.mobile.ambientDistanceM > 0,
+);
 assert.ok(Object.isFrozen(LOOK_QUALITY_TIERS) && Object.isFrozen(LOOK_QUALITY_TIERS.mobile));
 
 console.log('world look authority tests ok');

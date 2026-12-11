@@ -321,6 +321,7 @@ const testHeadroomAndReachabilityShareOneAnswer = (): void => {
       at_pos,
       span_from: 1,
       span_to: 9,
+      doorway_at: 1,
       doorway_width: 0,
     }) as const;
   const split = { ...BASE_ROOM, volumes: [wall('w1', 4), wall('w2', 7)] };
