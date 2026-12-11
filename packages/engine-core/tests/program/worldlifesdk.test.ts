@@ -1,8 +1,82 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createWorldLifeController } from '../../../../library/sdk/three/adapters/v185';
+import { updateObservationLife } from '../../../render-core/src/worldRender';
+import { resolveWorldObservationLook } from '../../../render-core/src/observation/contract';
+import { WORLD_WEATHER_PRESETS } from '../../src/exports/worldSdk';
 import { syntheticNpcKit } from '../support/npckit';
 import { LIFE, meshOf, uniformsOf, crowdOf, clipOf, lifeOf, run } from '../support/worldlife';
+
+/** Exercise the exact observation update used before drawing the capture. */
+const testObservationLife = (): void => {
+  const night = {
+    stage: 'night',
+    sunElevationDeg: -14,
+    sunAzimuthDeg: 315,
+    skyColor: '#0e1428',
+    horizonColor: '#262f59',
+    fogColor: '#1d2547',
+    fogDensity: 0.0034,
+    ambientRgb: [0.26, 0.31, 0.5] as const,
+  };
+  const look = resolveWorldObservationLook({
+    weather: 'clear',
+    rain: 0,
+    wetness: 0,
+    reflections: 'off',
+  });
+  const weather = WORLD_WEATHER_PRESETS[look.weather];
+  const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 100);
+  camera.position.set(0, 12, 25);
+  camera.lookAt(0, 12, 0);
+  camera.updateMatrixWorld(true);
+  for (const meta of [undefined, LIFE]) {
+    const root = new THREE.Group();
+    const life = meta ? lifeOf(meta, {}, root) : createWorldLifeController(root, undefined);
+    const state = {
+      ...(meta ? { life: meta } : {}),
+      defaultStage: 'night',
+      timeStages: [night],
+      weatherPresets: [],
+      nightLights: [],
+    };
+    const calls: string[] = [];
+    const atmo: Parameters<typeof updateObservationLife>[0] = {
+      setStage(stage, opts) {
+        assert.equal(stage, night);
+        assert.deepEqual(opts, { weatherMultiplier: weather.fogMultiplier, bake: true });
+        calls.push('stage');
+      },
+      setEnabled(enabled) {
+        assert.equal(enabled, true);
+        calls.push('enable');
+        return true;
+      },
+      getSkyColor() {
+        calls.push('sky');
+        return new THREE.Color(night.skyColor);
+      },
+      update(view, dt) {
+        assert.equal(view, camera);
+        assert.equal(dt, 0);
+        calls.push('update');
+      },
+    };
+    assert.equal(updateObservationLife(atmo, state, 'night', look, life, camera), weather.windSpeed);
+    assert.deepEqual(calls, ['stage', 'enable', 'sky', 'update']);
+    if (meta) {
+      const { uStage, uWind } = uniformsOf(meshOf(life.group, 'ashfoxWorldParticles_puff_alpha'));
+      assert.deepEqual(uStage!.value.toArray(), [0, 0, 0, 1]);
+      assert.deepEqual(uWind!.value.toArray(), [
+        weather.windSpeed * 0.82,
+        weather.windSpeed * 0.57,
+      ]);
+    } else {
+      assert.equal(life.agents.length, 0);
+    }
+    life.dispose();
+  }
+};
 
 const testSmokeFollowsHourAndWind = (): void => {
   const life = lifeOf(LIFE);
@@ -184,6 +258,7 @@ const testSeatedResidentPlaysSit = (): void => {
 };
 
 testSeatedResidentPlaysSit();
+testObservationLife();
 testSmokeFollowsHourAndWind();
 testResidentKeepsTheirDay();
 testChangeOfRouteIsNeverSeen();

@@ -234,8 +234,11 @@ const createRainStreaks = (
   return lines;
 };
 
-const updateObservationLife = (
-  atmo: ReturnType<typeof createAshfoxWorldAtmosphere>,
+export const updateObservationLife = (
+  atmo: Pick<
+    ReturnType<typeof createAshfoxWorldAtmosphere>,
+    'setStage' | 'setEnabled' | 'getSkyColor' | 'update'
+  >,
   state: AshfoxWorldStateMeta | undefined,
   requestedStage: WorldObservationPayload['stage'],
   look: WorldObservationLook,
@@ -253,6 +256,7 @@ const updateObservationLife = (
   }
   atmo.setEnabled(true);
   const wind = { x: weather.windSpeed * 0.82, z: weather.windSpeed * 0.57 };
+  // The controller is also valid for worlds without life metadata.
   life.update(
     1,
     stage?.stage ?? state?.defaultStage ?? '',
