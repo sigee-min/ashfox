@@ -256,6 +256,26 @@ const computeHeadroom = (
   return clear;
 };
 
+const floorSpan = (base: number, top: number): string => `${base}:${top}`;
+
+/** Interior circulation applies to enclosed rooms, not open spaces such as courtyards. */
+const requiredSpaces = (grid: StructureGrid): Pick<StructureGrid, 'rooms' | 'floors'> => {
+  const rooms: StructureGrid['rooms'][number][] = [];
+  const floorApplicability = new Map<string, boolean>();
+  for (const room of grid.rooms) {
+    const required = isEnclosedRoom(room);
+    if (required) rooms.push(room);
+    const span = floorSpan(room.from[1], room.to[1]);
+    floorApplicability.set(span, required || floorApplicability.get(span) === true);
+  }
+  // A floor is exempt only if its declared room span contains exclusively exempt rooms.
+  // Roomless floors are still required; absence of stand cells never determines applicability.
+  const floors = grid.floors.filter(
+    (f) => floorApplicability.get(floorSpan(f.y, f.y + f.height)) !== false,
+  );
+  return { rooms, floors };
+};
+
 const isRoomReachable = (
   grid: StructureGrid,
   walkableMask: Uint8Array,
@@ -263,18 +283,16 @@ const isRoomReachable = (
   room: StructureGrid['rooms'][number],
 ): boolean => {
   const [w, h, d] = grid.size;
-  let hasWalkable = false;
   for (let y = Math.max(1, room.from[1] + 1); y <= Math.min(h - 2, room.to[1] - 1); y += 1) {
     for (let z = Math.max(0, room.from[2]); z <= Math.min(d - 1, room.to[2]); z += 1) {
       for (let x = Math.max(0, room.from[0]); x <= Math.min(w - 1, room.to[0]); x += 1) {
         const idx = (y * d + z) * w + x;
         if (walkableMask[idx] !== 1 || classifyRoomCell(room, x, y, z) !== 'interior') continue;
-        hasWalkable = true;
         if (visited[idx] === 1) return true;
       }
     }
   }
-  return !hasWalkable;
+  return false;
 };
 
 const isFloorReachable = (
@@ -284,18 +302,14 @@ const isFloorReachable = (
   floor: StructureGrid['floors'][number],
 ): boolean => {
   const [w, h, d] = grid.size;
-  let hasWalkable = false;
-  let reached = false;
   const minY = Math.max(1, floor.y + 1);
   const maxY = Math.min(h - 2, floor.y + floor.height - 1);
   for (let y = minY; y <= maxY; y += 1) {
     for (let i = y * w * d; i < (y + 1) * w * d; i += 1) {
-      if (walkableMask[i] !== 1) continue;
-      hasWalkable = true;
-      if (visited[i] === 1) reached = true;
+      if (walkableMask[i] === 1 && visited[i] === 1) return true;
     }
   }
-  return !hasWalkable || reached;
+  return false;
 };
 
 const isConnectorBlock = (meta: PaletteStateMeta | undefined): boolean =>
@@ -421,10 +435,11 @@ export const analyzeCirculation = (
   }
 
   const reached = tallyReachedAndDoors(grid, paletteMeta, walkableMask, visited);
-  const unreachableRooms = grid.rooms
-    .filter((r) => isEnclosedRoom(r) && !isRoomReachable(grid, walkableMask, visited, r))
+  const required = requiredSpaces(grid);
+  const unreachableRooms = required.rooms
+    .filter((r) => !isRoomReachable(grid, walkableMask, visited, r))
     .map((r) => r.name);
-  const unreachableFloors = grid.floors
+  const unreachableFloors = required.floors
     .filter((f) => !isFloorReachable(grid, walkableMask, visited, f))
     .map((f) => f.name);
   const declaredDoors = grid.openings.filter((o) => o.kind === 'door').length;

@@ -18,6 +18,7 @@
       "packages/engine-core/tests/audit/anatomypolicy.test.ts": 486,
       "packages/engine-core/tests/audit/blankwall.test.ts": 119,
       "packages/engine-core/tests/audit/calibration.test.ts": 7295,
+      "packages/engine-core/tests/audit/circulation.test.ts": 1426,
       "packages/engine-core/tests/audit/civilqueries.test.ts": 624,
       "packages/engine-core/tests/audit/connectivity.test.ts": 27,
       "packages/engine-core/tests/audit/craftfloor.test.ts": 1269,
