@@ -85,7 +85,10 @@ belongs after the value, before the semicolon; rotation channels bake with
 quaternion-native SLERP interpolation.
 
 Every export target reads the same keys. Before a track's first key the joint
-holds that key's value. A rotation track with a per-axis step of `120deg` or
+holds that key's value. Closed `smooth` position and scale loops with a hold
+before the first key or after the last key enter and leave that hold at zero
+velocity; full-span closed loops retain their cyclic tangents. A rotation track
+with a per-axis step of `120deg` or
 more, or a track that mixes interpolation modes, is sampled frame by frame so
 glTF, Bedrock, GeckoLib and the preview follow the declared Euler winding.
 A track whose keys are all `step` is never resampled. Bedrock encodes `step`
