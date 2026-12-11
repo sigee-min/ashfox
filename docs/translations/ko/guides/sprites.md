@@ -21,6 +21,10 @@
 
 `showcase/assets/sprites/iron_sword.ashfox`, `ruby_potion.ashfox`, `oak_planks.ashfox`, `ui_inventory_panel.ashfox`(`ui_9slice` + `slice = (6px, 6px, 6px, 6px)`), `quest_minimap.ashfox`(`icon`)와 내장 표준 라이브러리(`ashfox library std list sprite`: `std/sprite/ui/*`, `std/sprite/decal/*` 포함)에서 전체 예제를 확인할 수 있습니다. 워크스페이스에서 여러 스프라이트가 공유하는 프로젝트 모듈은 `assets/module/` 아래에 둡니다.
 
+`light`로 조명 방향을 지정합니다. 조명이 적용되는 표면에서 `contrast`(0–3)는 명암 차이를, `specular`(0–2, 기본값 0)는 하이라이트의 강도를 조절합니다. 재질 셰이더는 가장 낮은 설정에서도 재질 고유의 반사를 유지합니다. 기본 `standard` 모델은 `flat` 또는 `contrast = 0`일 때 조명 없이 중간색을 렌더링합니다. 다른 모델에서는 `form`이 재질 조명에 굴곡을 더하며, `flat`은 재질 조명만 적용합니다.
+
+`bevel`과 `cylinder`는 서로 다른 두 `axis` 점으로 굴곡의 방향을 정합니다. 캡슐, 선, 칼날은 양 끝점에서 축을 얻을 수 있습니다. 다른 폼에서는 `axis`를 사용할 수 없습니다. 선택 필드 `bevel_width`는 `metal`, `blade`, `emboss`, `gold`, `ui_9slice`의 테두리나 능선 폭을 픽셀 단위로 조절합니다. `standard`, `glass`, `gem`, `crystal` 모델에서는 사용할 수 없습니다.
+
 ## 픽셀 리뷰하기
 
 {{source-code:2}}

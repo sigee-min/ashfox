@@ -120,19 +120,33 @@ const shadeStandardContinuous = (inp: ShadeSampleInput): ShadeResult => {
   return { tone, specBoost: clamp(spec * 0.75, 0, 1) };
 };
 
-/** Continuous 2D material shading across physical shader models (`metal`, `glass`, `gem`, `emboss`, `ui_9slice`, `standard`). */
+const MATERIAL_SHADERS = {
+  metal: shadeMetalOrBlade,
+  blade: shadeMetalOrBlade,
+  glass: shadeGlass,
+  gem: shadeGem,
+  crystal: shadeGem,
+  emboss: shadeEmboss,
+  gold: shadeEmboss,
+  ui_9slice: shadeUiFrame,
+};
+
+/** Apply form relief to the material's own tone with the same light and surface normals as standard shading. */
+const formRelief = (inp: ShadeSampleInput): number => {
+  if (inp.shade.form === 'flat') return 0;
+  if ((inp.shade.form === 'bevel' || inp.shade.form === 'cylinder') && !inp.shade.axis) return 0;
+  const [lx, ly, lz] = inp.lightVec;
+  const [nx, ny, nz] = normalFor(inp.shade, inp.lx, inp.ly, inp.bw, inp.bh, inp.x, inp.y);
+  return (lx * nx + ly * ny + lz * (nz - 1)) * 0.3;
+};
+
 export const evaluateMaterialShade = (input: Omit<ShadeSampleInput, 'lightVec'>): ShadeResult => {
-  if (input.shade.contrast === 0 && !input.shade.model) return { tone: 2, specBoost: 0 };
   const [ldx, ldy] = LIGHTS[input.shade.light];
   const lightVec = normalize(ldx * 0.85, ldy * 0.85, 0.72);
   const full: ShadeSampleInput = { ...input, lightVec };
   const model = input.shade.model ?? 'standard';
-  if (model === 'metal' || model === 'blade') return shadeMetalOrBlade(full);
-  if (model === 'glass') return shadeGlass(full);
-  if (model === 'gem' || model === 'crystal') return shadeGem(full);
-  if (model === 'emboss' || model === 'gold') return shadeEmboss(full);
-  if (model === 'ui_9slice') return shadeUiFrame(full);
-  return shadeStandardContinuous(full);
+  if (model === 'standard') return shadeStandardContinuous(full);
+  return MATERIAL_SHADERS[model](full, formRelief(full));
 };
 
 const hashCell = (cx: number, cy: number, seed: number): number => {

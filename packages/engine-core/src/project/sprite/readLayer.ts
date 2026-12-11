@@ -60,6 +60,25 @@ export const readPoint = (
 export const readMirror = (file: string, raw: unknown, pointer: string): MirrorMode =>
   raw === undefined ? 'none' : readChoice(file, raw, pointer, ['none', 'x', 'y', 'xy']);
 
+const readShadeAxis = (
+  file: string,
+  raw: unknown,
+  maxW: number,
+  maxH: number,
+  pointer: string,
+): readonly [Point, Point] => {
+  const axis = readList(file, raw, pointer, 2);
+  if (axis.length !== 2) failSprite(file, pointer, 'two points', axis);
+  const points: readonly [Point, Point] = [
+    readPoint(file, axis[0], `${pointer}/0`, -maxW, maxW * 2, maxH * 2),
+    readPoint(file, axis[1], `${pointer}/1`, -maxW, maxW * 2, maxH * 2),
+  ];
+  if (points[0][0] === points[1][0] && points[0][1] === points[1][1]) {
+    failSprite(file, pointer, 'distinct points', axis);
+  }
+  return points;
+};
+
 export const readShade = (
   file: string,
   raw: unknown,
@@ -75,13 +94,21 @@ export const readShade = (
     'cylinder',
     'facet',
   ]);
-  const axisReq = form === 'bevel' || form === 'cylinder';
+  const model =
+    s.model === undefined ? undefined : readChoice(file, s.model, `${pointer}/model`, SHADE_MODELS);
+  const axisRequired = form === 'bevel' || form === 'cylinder';
+  const supportsBevelWidth =
+    model === 'metal' ||
+    model === 'blade' ||
+    model === 'emboss' ||
+    model === 'gold' ||
+    model === 'ui_9slice';
   readRecord(
     file,
     s,
     pointer,
-    axisReq ? ['form', 'light', 'contrast', 'axis'] : ['form', 'light', 'contrast'],
-    ['model', 'specular', 'bevel_width', ...(axisReq ? [] : ['axis'])],
+    axisRequired ? ['form', 'light', 'contrast', 'axis'] : ['form', 'light', 'contrast'],
+    ['model', 'specular', ...(supportsBevelWidth ? ['bevel_width'] : [])],
   );
   const light = readChoice(
     file,
@@ -89,8 +116,6 @@ export const readShade = (
     `${pointer}/light`,
     Object.keys(LIGHTS) as LightDirection[],
   );
-  const model =
-    s.model === undefined ? undefined : readChoice(file, s.model, `${pointer}/model`, SHADE_MODELS);
   const contrast = readInt(file, s.contrast, `${pointer}/contrast`, 0, 3);
   const specular =
     s.specular === undefined ? 0 : readInt(file, s.specular, `${pointer}/specular`, 0, 2);
@@ -98,18 +123,8 @@ export const readShade = (
     s.bevel_width === undefined
       ? undefined
       : readNum(file, s.bevel_width, `${pointer}/bevel_width`, 0.5, Math.max(maxW, maxH));
-  let points: readonly [Point, Point] | undefined;
-  if (s.axis !== undefined) {
-    const axis = readList(file, s.axis, `${pointer}/axis`, 2);
-    if (axis.length !== 2) failSprite(file, `${pointer}/axis`, 'two points', axis);
-    points = [
-      readPoint(file, axis[0], `${pointer}/axis/0`, -maxW, maxW * 2, maxH * 2),
-      readPoint(file, axis[1], `${pointer}/axis/1`, -maxW, maxW * 2, maxH * 2),
-    ] as const;
-    if (points[0][0] === points[1][0] && points[0][1] === points[1][1]) {
-      failSprite(file, `${pointer}/axis`, 'distinct points', axis);
-    }
-  }
+  const points =
+    s.axis === undefined ? undefined : readShadeAxis(file, s.axis, maxW, maxH, `${pointer}/axis`);
   return {
     form,
     ...(model ? { model } : {}),
