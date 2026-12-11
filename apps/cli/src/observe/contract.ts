@@ -25,6 +25,7 @@ export type PrepareOptions = { readonly settings?: AshfoxSettingsOverride } & (
   | { readonly spriteAudit: true; readonly previewViews?: never; readonly devView?: never }
   | {
       readonly previewViews: readonly [string, ...string[]];
+      readonly warmupChannel?: string;
       readonly spriteAudit?: never;
       readonly devView?: never;
     }

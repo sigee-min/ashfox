@@ -1,5 +1,6 @@
 import { runJob, BuildFailure, type Snapshot } from '@ashfox/asset-build';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
+import { assertObservationActive } from './cancellation';
 import type {
   ObservationAction,
   ObservationCheckResult,
@@ -17,10 +18,10 @@ const runObservationJob = async <T>(
   action: ObservationAction,
   sourceFile?: string,
 ): Promise<T> => {
-  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+  assertObservationActive(signal);
   const observe: ObservationJob = { snapshot: sealed, action };
   const result = await runJob<T>(file, { observe }, signal).finally(() => {
-    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+    assertObservationActive(signal);
   });
   if (sourceFile && readObservationFileSnapshot(sourceFile).hash !== sealed.hash)
     throw new BuildFailure('observe.stale', 'Source changed during compilation', 2);
@@ -42,7 +43,7 @@ export const checkWorker = (
   signal: AbortSignal,
   settings: AshfoxSettingsOverride | undefined,
 ): Promise<ObservationCheckResult> => {
-  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+  assertObservationActive(signal);
   return runObservationJob(
     file,
     sealObservation(input),

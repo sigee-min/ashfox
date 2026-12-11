@@ -1,7 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { addAbortSignal } from 'node:stream';
 import { BuildFailure } from '@ashfox/asset-build';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
+import { assertObservationActive } from './cancellation';
 import { ChromeRenderer } from './chrome';
 import type { Media, ObservationCheckResult, SourceInput } from './contract';
 import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
@@ -9,25 +11,30 @@ import { renderMedia } from './operations';
 import { sealObservation } from './prepare';
 import { readInput } from './read';
 import { traceRender } from './trace';
+import { openRendererWarmup } from './warmup';
 import { checkWorker, prepareWorker } from './worker';
 
 export const STDIN_LIMIT_BYTES = 16 * 1024 * 1024;
 
 const FATAL_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
-const inputBytes = async (): Promise<Buffer> => {
+const inputBytes = async (signal: AbortSignal): Promise<Buffer> => {
   let length = 0;
   const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) {
-    const bytes = Buffer.from(chunk);
-    length += bytes.length;
-    if (length > STDIN_LIMIT_BYTES)
-      throw new BuildFailure(
-        'observe.budget',
-        `stdin exceeds ${STDIN_LIMIT_BYTES / (1024 * 1024)} MiB`,
-        2,
-      );
-    chunks.push(bytes);
+  try {
+    for await (const chunk of addAbortSignal(signal, process.stdin)) {
+      const bytes = Buffer.from(chunk);
+      length += bytes.length;
+      if (length > STDIN_LIMIT_BYTES)
+        throw new BuildFailure(
+          'observe.budget',
+          `stdin exceeds ${STDIN_LIMIT_BYTES / (1024 * 1024)} MiB`,
+          2,
+        );
+      chunks.push(bytes);
+    }
+  } finally {
+    assertObservationActive(signal);
   }
   return Buffer.concat(chunks);
 };
@@ -189,8 +196,11 @@ export const parseCheckArgs = (args: readonly string[]): CheckArgs => {
   return { mode: 'path', target, noCache: parsed.noCache === true };
 };
 
-const resolveMemoryInput = async (parsed: SourceArgs): Promise<SourceInput> => {
-  const bytes = await inputBytes();
+const resolveMemoryInput = async (
+  parsed: SourceArgs,
+  signal: AbortSignal,
+): Promise<SourceInput> => {
+  const bytes = await inputBytes(signal);
   const source = FATAL_UTF8_DECODER.decode(bytes);
   if (parsed.inputJson) {
     let payload: unknown;
@@ -204,8 +214,8 @@ const resolveMemoryInput = async (parsed: SourceArgs): Promise<SourceInput> => {
   return readInput({ source, ...(parsed.name ? { name: parsed.name } : {}) });
 };
 
-const loadSourceInput = async (parsed: SourceArgs): Promise<SourceInput> =>
-  parsed.file ? readInput({ file: parsed.file }) : resolveMemoryInput(parsed);
+const loadSourceInput = async (parsed: SourceArgs, signal: AbortSignal): Promise<SourceInput> =>
+  parsed.file ? readInput({ file: parsed.file }) : resolveMemoryInput(parsed, signal);
 
 export const runAssetCheck = async (
   parsed: SourceArgs,
@@ -213,7 +223,7 @@ export const runAssetCheck = async (
   signal: AbortSignal,
   settings: AshfoxSettingsOverride | undefined,
 ): Promise<ObservationCheckResult> =>
-  checkWorker(executable, await loadSourceInput(parsed), signal, settings);
+  checkWorker(executable, await loadSourceInput(parsed, signal), signal, settings);
 
 const multiViewDirectory = (parsed: ParsedCommon): string | undefined => {
   if (parsed.views.length === 1) return undefined;
@@ -237,7 +247,7 @@ const writeMedia = async (media: Media, output: string | undefined, signal: Abor
       'Binary stdout requires a pipe, redirection, or --output',
       2,
     );
-  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled before output', 130);
+  assertObservationActive(signal);
   if (output) fs.writeFileSync(output, media.bytes, { flag: 'wx' });
   else
     await new Promise<void>((resolve, reject) =>
@@ -252,23 +262,31 @@ export const runMediaCommand = async (
 ): Promise<void> => {
   const parsed = parseArgs(args, 'render');
   const directory = multiViewDirectory(parsed);
-  const rawInput = await loadSourceInput(parsed);
+  const rawInput = await loadSourceInput(parsed, signal);
   const mergedEquipment = mergeEquipmentSpecs(rawInput.equipment, parsed.equipment);
   const input = mergedEquipment ? { ...rawInput, equipment: mergedEquipment } : rawInput;
-  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+  assertObservationActive(signal);
   const sealed = sealObservation(input);
   const renderer = new ChromeRenderer();
+  const warmup = openRendererWarmup(renderer, signal);
+  const interrupt = () => renderer.interrupt();
+  signal.addEventListener('abort', interrupt, { once: true });
   try {
     void traceRender('prepare');
     const prepared = await prepareWorker(
       executable,
       sealed,
       signal,
-      { previewViews: parsed.views },
+      {
+        previewViews: parsed.views,
+        ...(!input.equipment ? { warmupChannel: warmup.channel } : {}),
+      },
       input.file,
     );
     const equipment = await resolveRenderEquipment(input, executable, signal);
     const asset = equipment ? { ...prepared, equipment } : prepared;
+    if (!input.equipment && prepared.worldView?.bundles.size) await warmup.ready;
+    assertObservationActive(signal);
     void traceRender('prepared');
     for (const view of parsed.views) {
       void traceRender(`rendering ${view}`);
@@ -278,6 +296,12 @@ export const runMediaCommand = async (
       await writeMedia(media, output, signal);
     }
   } finally {
-    await renderer.close();
+    signal.removeEventListener('abort', interrupt);
+    warmup.close();
+    try {
+      await renderer.close();
+    } finally {
+      assertObservationActive(signal);
+    }
   }
 };

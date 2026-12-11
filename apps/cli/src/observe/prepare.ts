@@ -24,9 +24,11 @@ import {
   type SpriteProduct,
   type WorldGltfBundle,
 } from '@ashfox/engine-core';
+import type { ViewOptions } from '@ashfox/render-core/observation/contract';
 import type { Prepared, PrepareOptions, SourceInput, WorldViewPrepared } from './contract';
 import { traceRender } from './trace';
-import { assertWorldWeatherOptions } from './weather';
+import { resolveValidatedPreviewView } from './viewValidation';
+import { notifyRendererWarmup } from './warmup';
 import { buildPreviewView, resolveWorldViewCamera } from './worldView';
 
 const resolveInputFile = (file: string): string => {
@@ -139,8 +141,11 @@ export const readObservationFileSnapshot = (file: string): Snapshot => {
   }
 };
 
-export const sealObservation = (input: SourceInput): Snapshot =>
-  input.file ? readObservationFileSnapshot(input.file) : sealMemorySnapshot(input);
+export const sealObservation = (input: SourceInput): Snapshot => {
+  const snapshot = input.file ? readObservationFileSnapshot(input.file) : sealMemorySnapshot(input);
+  void traceRender('snapshot sealed');
+  return snapshot;
+};
 
 const prepareSpritePreview = (
   sprite: SpriteProduct,
@@ -222,12 +227,21 @@ const isSingleWorldSnapshot = (snapshot: Snapshot): boolean => {
 
 const prepareWorldView = async (
   snapshot: Snapshot,
-  previewViews: readonly string[],
+  {
+    previewViews,
+    warmupChannel,
+  }: Extract<PrepareOptions, { readonly previewViews: readonly string[] }>,
   signal?: AbortSignal,
 ): Promise<Prepared> => {
   const prepared = prepareWorldSnapshot(snapshot);
   await traceRender('world compiled');
-  const bundles = await prepareWorldBundles(prepared, previewViews, signal);
+  const webglViews = new Map<string, ViewOptions>();
+  for (const name of previewViews) {
+    const { view } = resolveValidatedPreviewView('world', prepared.declarations, name, false);
+    if (view.camera !== 'top') webglViews.set(name, view);
+  }
+  if (warmupChannel && webglViews.size > 0) notifyRendererWarmup(warmupChannel);
+  const bundles = await prepareWorldBundles(prepared.world, webglViews, signal);
   return {
     kind: 'world',
     revision: snapshot.hash,
@@ -244,19 +258,13 @@ const prepareWorldView = async (
 };
 
 const prepareWorldBundles = async (
-  { world, declarations }: ReturnType<typeof prepareWorldSnapshot>,
-  previewViews: readonly string[],
+  world: ReturnType<typeof prepareWorldSnapshot>['world'],
+  views: ReadonlyMap<string, ViewOptions>,
   signal?: AbortSignal,
 ): Promise<WorldViewPrepared['bundles']> => {
   const byChunks = new Map<string, WorldGltfBundle>();
   const byView = new Map<string, WorldGltfBundle>();
-  const specs = new Map(declarations.previews.map((spec) => [spec.name, spec]));
-  for (const name of previewViews) {
-    const spec = specs.get(name);
-    if (!spec && name !== 'default') continue;
-    const view = buildPreviewView(spec);
-    assertWorldWeatherOptions('world', view);
-    if (view.camera === 'top') continue;
+  for (const [name, view] of views) {
     const coords = selectVisibleWorldChunks(world.heightfield, resolveWorldViewCamera(world, view));
     const key = JSON.stringify([...coords].sort(([ax, az], [bx, bz]) => az - bz || ax - bx));
     let bundle = byChunks.get(key);
@@ -277,7 +285,7 @@ export const prepareObservation = async (
   signal?: AbortSignal,
 ): Promise<Prepared> => {
   if (options?.previewViews !== undefined && isSingleWorldSnapshot(snapshot)) {
-    return prepareWorldView(snapshot, options.previewViews, signal);
+    return prepareWorldView(snapshot, options, signal);
   }
   return prepare(snapshot, options);
 };

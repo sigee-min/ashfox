@@ -214,6 +214,9 @@ export class ChromeRenderer {
     const result = reply.result as { value?: unknown } | undefined;
     return result?.value;
   }
+  interrupt(): void {
+    this.fail(new BuildFailure('capture.cancelled', 'Renderer stopped', 130));
+  }
   close(): Promise<void> {
     if (this.closing) return this.closing;
     this.closing = this.stop()
@@ -226,7 +229,7 @@ export class ChromeRenderer {
   private async stop(): Promise<void> {
     this.child = undefined;
     this.session = undefined;
-    this.fail(new BuildFailure('capture.cancelled', 'Renderer stopped', 130));
+    this.interrupt();
     if (this.shutdown) {
       await this.shutdown();
       void traceRender('browser closed');
