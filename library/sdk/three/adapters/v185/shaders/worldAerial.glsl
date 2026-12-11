@@ -1,22 +1,6 @@
-// @section vert_pars
-#ifdef ASHFOX_HAS_SKY_ACCESS
-attribute float _sky_access;
-#endif
-uniform vec3 uAerialZenith;
-uniform vec3 uAerialHorizon;
-uniform vec3 uAerialSunDir;
-uniform vec3 uAerialSunColor;
-uniform float uAerialFogDensity;
-uniform float uAerialHeightFalloff;
-uniform float uAerialMieHalo;
-uniform float uAerialAlpenglow;
-uniform float uAerialRefY;
-uniform float uAerialMistAltitude;
-uniform float uAerialMistDensity;
-uniform float uCameraSubterraneanFactor;
-varying float vAshfoxSkyAccess;
-varying vec4 vAshfoxAerial;
-
+// @section noise
+#ifndef ASHFOX_SHARED_NOISE
+#define ASHFOX_SHARED_NOISE
 // @ashfox:generated-start noise
 // Generated from library/sdk/shader-core/noise.core.glsl (glsl); do not edit.
 // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
@@ -49,6 +33,136 @@ float ashfoxFbm2(vec2 p, float gain) {
   return sum;
 }
 // @ashfox:generated-end noise
+#endif
+
+// @section surface_pars
+// @ashfox:generated-start surface
+// Generated from library/sdk/shader-core/surface.core.glsl (glsl); do not edit.
+// Pure world surface kernels. Tuning arguments are projected from the spec by the emitter.
+uint ashfoxBlockHash(ivec3 cell) {
+  uint h = uint(ashfoxHash21(vec2(float(cell.x), float(cell.z))) * 65536.0);
+  h = h ^ (uint(cell.x) * 73856093u);
+  h = h ^ (uint(cell.y) * 19349663u);
+  h = h ^ (uint(cell.z) * 83492791u);
+  h = (h ^ (h >> 16u)) * 2146121005u;
+  h = (h ^ (h >> 15u)) * 2221713035u;
+  return h ^ (h >> 16u);
+}
+
+// Mask bits: 1 = quarter turns, 2 = mirror, 4 = offset. Pivot is zero for derivatives.
+vec2 ashfoxUvLinear(vec2 uv, uint hash, uint mask, float pivot) {
+  uint turn = hash & 3u;
+  vec2 result = uv;
+  if ((mask & 1u) != 0u) {
+    if (turn == 1u) { result = vec2(pivot - uv.y, uv.x); }
+    if (turn == 2u) { result = vec2(pivot - uv.x, pivot - uv.y); }
+    if (turn == 3u) { result = vec2(uv.y, pivot - uv.x); }
+  }
+  if ((mask & 2u) != 0u && (hash & 4u) != 0u) {
+    result.x = pivot - result.x;
+  }
+  return result;
+}
+
+vec2 ashfoxStochasticUv(vec2 uv, uint hash, uint mask) {
+  vec2 result = ashfoxUvLinear(uv, hash, mask, 1.0);
+  if ((mask & 4u) != 0u) {
+    result += vec2(float((hash >> 8u) & 255u), float((hash >> 16u) & 255u)) / 256.0;
+  }
+  return result;
+}
+
+// Return the transformed UV and the two transformed, unwrapped texture gradients.
+vec2 ashfoxStochasticUvGrad(vec2 uv, vec2 dx, vec2 dy, uint hash, uint mask, out vec2 gradX, out vec2 gradY) {
+  gradX = ashfoxUvLinear(dx, hash, mask, 0.0);
+  gradY = ashfoxUvLinear(dy, hash, mask, 0.0);
+  return ashfoxStochasticUv(uv, hash, mask);
+}
+
+float ashfoxSurfaceMacroSignal(vec3 worldPos, vec2 macroScales) {
+  float nearNoise = ashfoxValueNoise(worldPos.xz / max(macroScales.x, 1.0) + worldPos.y * 0.015) * 2.0 - 1.0;
+  float farNoise = ashfoxValueNoise(worldPos.xz / max(macroScales.y, 1.0) + vec2(17.3, 9.1)) * 2.0 - 1.0;
+  return clamp(0.65 * nearNoise + 0.35 * farNoise, -1.0, 1.0);
+}
+
+// Components: relative albedo value, hue shift, relative roughness.
+vec3 ashfoxMacroVariation(vec3 worldPos) {
+  float signal = ashfoxSurfaceMacroSignal(worldPos, vec2(24.0, 96.0));
+  return signal * vec3(0.07, 0.03, -0.06);
+}
+
+float ashfoxEdgeBand(float distanceM, float widthM) {
+  return 1.0 - smoothstep(0.0, widthM, max(0.0, distanceM));
+}
+
+// Edges ordered -U, +U, -V, +V; kinds 0=none, 1=exposed, 2=contact, 3=ground.
+// Only exposed edges bevel. Return tangent-plane tilt XY and highlight weight Z.
+vec3 ashfoxEdgeBevel(vec4 edgeDist, uvec4 edgeKind) {
+  float widthM = 0.035;
+  vec4 band = vec4(
+    edgeKind.x == 1u ? ashfoxEdgeBand(edgeDist.x, widthM) : 0.0,
+    edgeKind.y == 1u ? ashfoxEdgeBand(edgeDist.y, widthM) : 0.0,
+    edgeKind.z == 1u ? ashfoxEdgeBand(edgeDist.z, widthM) : 0.0,
+    edgeKind.w == 1u ? ashfoxEdgeBand(edgeDist.w, widthM) : 0.0);
+  vec2 tilt = vec2(band.y - band.x, band.w - band.z);
+  return vec3(tilt, max(max(band.x, band.y), max(band.z, band.w)) * 0.2);
+}
+
+float ashfoxContactBand(float distanceM, uint kind) {
+  return kind >= 2u ? ashfoxEdgeBand(distanceM, 0.08) : 0.0;
+}
+
+float ashfoxWeatherGradient(float heightM, float extentM, float falloff) {
+  return exp(-max(0.0, heightM) * falloff / extentM);
+}
+
+// Weights in moss, grime, damp, dust order. Contact and ground height are independent.
+vec4 ashfoxWeatherMask(vec4 edgeDist, uvec4 edgeKind, float heightAboveGround, float skyExposure) {
+  float contact = max(max(ashfoxContactBand(edgeDist.x, edgeKind.x), ashfoxContactBand(edgeDist.y, edgeKind.y)),
+    max(ashfoxContactBand(edgeDist.z, edgeKind.z), ashfoxContactBand(edgeDist.w, edgeKind.w)));
+  float sky = clamp(skyExposure, 0.0, 1.0);
+  float moss = ashfoxWeatherGradient(heightAboveGround, 0.8, 2.0);
+  float grime = ashfoxWeatherGradient(heightAboveGround, 1.2, 1.5);
+  float damp = ashfoxWeatherGradient(heightAboveGround, 0.6, 2.0);
+  float dust = ashfoxWeatherGradient(heightAboveGround, 2.0, 1.0);
+  return vec4(max(contact, moss) * (1.0 - sky), max(contact, grime), max(contact, damp) * (1.0 - sky), dust * sky);
+}
+
+// A bounded, textureless tangent-space detail normal, neutral for classAmp=0.
+vec3 ashfoxDetailNormal(vec3 worldPos, float classAmp) {
+  vec2 p = (worldPos.xz + worldPos.y * vec2(0.37, 0.61)) / 0.08;
+  float du = ashfoxValueNoise(p + vec2(0.1, 0.0)) - ashfoxValueNoise(p - vec2(0.1, 0.0));
+  float dv = ashfoxValueNoise(p + vec2(0.0, 0.1)) - ashfoxValueNoise(p - vec2(0.0, 0.1));
+  return normalize(vec3(vec2(du, dv) * clamp(classAmp, 0.0, 0.12), 1.0));
+}
+// @ashfox:generated-end surface
+// @ashfox:generated-start terrainPom
+// Generated from library/sdk/shader-core/terrainPom.core.glsl (glsl); do not edit.
+// Vertex-hoisted terrain macro signal; the surface kernel owns the noise and mixing.
+float ashfoxMacroValue(vec3 worldPos, vec2 macroScales) {
+  return ashfoxSurfaceMacroSignal(worldPos, macroScales);
+}
+// @ashfox:generated-end terrainPom
+
+// @section vert_pars
+#ifdef ASHFOX_HAS_SKY_ACCESS
+attribute float _sky_access;
+#endif
+uniform vec3 uAerialZenith;
+uniform vec3 uAerialHorizon;
+uniform vec3 uAerialSunDir;
+uniform vec3 uAerialSunColor;
+uniform float uAerialFogDensity;
+uniform float uAerialHeightFalloff;
+uniform float uAerialMieHalo;
+uniform float uAerialAlpenglow;
+uniform float uAerialRefY;
+uniform float uAerialMistAltitude;
+uniform float uAerialMistDensity;
+uniform float uCameraSubterraneanFactor;
+varying float vAshfoxSkyAccess;
+varying vec4 vAshfoxAerial;
+
 // @ashfox:generated-start sky
 // Generated from library/sdk/shader-core/sky.core.glsl (glsl); do not edit.
 // Physical single-scattering Rayleigh/Mie + ozone sky and tiered 1..3 layer procedural clouds; requires noise.

@@ -9,6 +9,7 @@ import {
   type ShaderCoreModule,
 } from '../../../../library/sdk/shader-core/emit';
 import { WATER_OPTICAL_PRESETS } from '../../../../library/sdk/spec/water';
+import { SURFACE_CLASSES, SURFACE_TUNING } from '../../../../library/sdk/spec/surface';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 
 const CORE_DIR = path.resolve(__dirname, '../../../../library/sdk/shader-core');
@@ -16,10 +17,10 @@ const source = (module: ShaderCoreModule): string =>
   fs.readFileSync(path.join(CORE_DIR, `${module}.core.glsl`), 'utf8');
 const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
 
-// 1. All seven kernels exist and emit deterministically in every dialect.
+// 1. All kernels exist and emit deterministically in every dialect.
 assert.deepEqual(
   [...SHADER_CORE_MODULES],
-  ['noise', 'sky', 'aerial', 'waterOptics', 'wetness', 'terrainPom', 'particles'],
+  ['noise', 'sky', 'aerial', 'waterOptics', 'wetness', 'surface', 'terrainPom', 'particles'],
 );
 const balanced = (text: string, open: string, close: string): boolean => {
   let depth = 0;
@@ -56,12 +57,12 @@ for (const module of SHADER_CORE_MODULES) {
     assert.ok(!/ashfoxVec3|[ \t]+$/m.test(first), `${module}/${dialect} fully lowered`);
     if (dialect === 'hlsl') {
       assert.ok(
-        !/\b(vec[234]|ivec[234]|mat[234]|mix|fract|mod)\b/.test(first),
+        !/\b(vec[234]|ivec[234]|uvec[234]|mat[234]|mix|fract|mod)\b/.test(first),
         `${module} HLSL tokens`,
       );
     } else {
       assert.ok(
-        !/\b(saturate|float[234]|lerp|frac)\b/.test(first),
+        !/\b(saturate|float[234]|uint[234]|lerp|frac)\b/.test(first),
         `${module}/${dialect} GLSL tokens`,
       );
     }
@@ -346,4 +347,152 @@ for (const nameless of [
   assert.equal(scalar(evaluateKernel(particles, 'ashfoxParticleSize', [0.35, 1.45, 0])), 0.35);
   assert.equal(scalar(evaluateKernel(particles, 'ashfoxParticleSize', [0.35, 1.45, 1])), 1.45);
   assert.equal(scalar(evaluateKernel(particles, 'ashfoxParticleSize', [0.35, 1.45, -1])), 0.35);
+}
+
+const kernelBody = (kernel: string, name: string): string => {
+  const head = new RegExp(`\\b\\w+\\s+${name}\\s*\\([^)]*\\)\\s*\\{`).exec(kernel);
+  assert.ok(head, name);
+  const start = head.index + head[0].length;
+  let depth = 1;
+  let end = start;
+  for (; depth > 0 && end < kernel.length; end += 1) {
+    depth += kernel[end] === '{' ? 1 : kernel[end] === '}' ? -1 : 0;
+  }
+  assert.equal(depth, 0);
+  return kernel.slice(start, end - 1);
+};
+
+// Execute the emitted hash, not a second set of hand-entered hash constants.
+// The narrow lowering below models float32 arithmetic and wrapping unsigned products.
+const compileBlockHash = () => {
+  const noise = kernelBody(source('noise'), 'ashfoxHash21')
+    .replace(
+      /vec3 p3 = fract\(p\.xyx \* ([\d.]+)\);/,
+      'let a = fract(f(x * f($1))), b = fract(f(y * f($1))), c = a;',
+    )
+    .replace(
+      /p3 \+= dot\(p3, p3\.yzx \+ ([\d.]+)\);/,
+      'const d = f(f(f(a * f(b + f($1))) + f(b * f(c + f($1)))) + f(c * f(a + f($1)))); a = f(a + d); b = f(b + d); c = f(c + d);',
+    )
+    .replace(/fract\(\(p3\.x \+ p3\.y\) \* p3\.z\)/, 'fract(f(f(a + b) * c))');
+  const hash21 = new Function(
+    'x',
+    'y',
+    `const f = Math.fround; const fract = v => f(v - Math.floor(v)); ${noise}`,
+  ) as (x: number, y: number) => number;
+  const surface = emitShaderCore('surface', source('surface'), 'glsl');
+  const body = kernelBody(surface, 'ashfoxBlockHash')
+    .replace(
+      /uint\s+h\s*=\s*uint\(ashfoxHash21\(vec2\(float\(cell.x\), float\(cell.z\)\)\) \* ([\d.]+)\);/,
+      'let h = (ashfoxHash21(cell.x, cell.z) * $1) >>> 0;',
+    )
+    .replace(/uint\(cell\.(\w)\) \* (\d+)u/g, 'Math.imul(cell.$1, $2)')
+    .replace(/\((h \^ \(h >> \d+u\))\) \* (\d+)u/g, 'Math.imul($1, $2)')
+    .replace(/\b(\d+)u\b/g, '$1')
+    .replace(/h >> /g, 'h >>> ')
+    .replace(/return ([^;]+);/, 'return ($1) >>> 0;');
+  return new Function('ashfoxHash21', 'cell', body).bind(null, hash21) as (cell: {
+    x: number;
+    y: number;
+    z: number;
+  }) => number;
+};
+
+const adjacentCorrelation = (cells: Uint32Array, side: number, stride: number): number => {
+  let n = 0;
+  let sx = 0,
+    sy = 0,
+    sxx = 0,
+    syy = 0,
+    sxy = 0;
+  for (let i = 0; i < cells.length; i++) {
+    if (Math.floor(i / stride) % side === side - 1) continue;
+    const x = cells[i]! / 4294967296;
+    const y = cells[i + stride]! / 4294967296;
+    n++;
+    sx += x;
+    sy += y;
+    sxx += x * x;
+    syy += y * y;
+    sxy += x * y;
+  }
+  return (n * sxy - sx * sy) / Math.sqrt((n * sxx - sx * sx) * (n * syy - sy * sy));
+};
+
+{
+  const hash = compileBlockHash();
+  const side = 100;
+  const cells = new Uint32Array(side ** 3);
+  const counts = [0, 0, 0, 0];
+  for (let i = 0; i < cells.length; i++) {
+    const cell = {
+      x: (i % side) - 50,
+      y: (Math.floor(i / side) % side) - 50,
+      z: Math.floor(i / (side * side)) - 50,
+    };
+    const value = hash(cell);
+    cells[i] = value;
+    counts[value & 3]!++;
+  }
+  for (const count of counts) assert.ok(Math.abs(count / cells.length - 0.25) <= 0.01);
+  const correlations = [1, side, side * side].map((stride) =>
+    adjacentCorrelation(cells, side, stride),
+  );
+  assert.ok(
+    correlations.every((value) => Math.abs(value) <= 0.02),
+    String(correlations),
+  );
+  assert.equal(cells[0], hash({ x: -50, y: -50, z: -50 }));
+  console.log('surface hash rotation counts:', counts, 'adjacent correlations:', correlations);
+}
+
+{
+  const surface = emitShaderCore('surface', source('surface'), 'glsl');
+  const width = SURFACE_TUNING.bevelWidthM;
+  assert.equal(evaluateKernel(surface, 'ashfoxEdgeBand', [0, width]), 1);
+  assert.equal(evaluateKernel(surface, 'ashfoxEdgeBand', [width, width]), 0);
+  assert.equal(evaluateKernel(surface, 'ashfoxEdgeBand', [width / 2, width]), 0.5);
+  assert.equal(evaluateKernel(surface, 'ashfoxEdgeBand', [-1, width]), 1);
+  for (const [height, falloff] of [
+    [SURFACE_TUNING.mossHeightM, SURFACE_TUNING.mossFalloff],
+    [SURFACE_TUNING.grimeHeightM, SURFACE_TUNING.grimeFalloff],
+    [SURFACE_TUNING.dampHeightM, SURFACE_TUNING.dampFalloff],
+    [SURFACE_TUNING.dustHeightM, SURFACE_TUNING.dustFalloff],
+  ]) {
+    assert.equal(evaluateKernel(surface, 'ashfoxWeatherGradient', [0, height, falloff]), 1);
+    assert.ok(
+      Math.abs(
+        Number(evaluateKernel(surface, 'ashfoxWeatherGradient', [height, height, falloff])) -
+          Math.exp(-falloff),
+      ) < 1e-12,
+    );
+  }
+  assert.ok(Object.isFrozen(SURFACE_CLASSES) && Object.isFrozen(SURFACE_TUNING));
+  for (const [name, spec] of Object.entries(SURFACE_CLASSES)) {
+    assert.ok(Object.isFrozen(spec));
+    assert.ok(
+      name === 'metal'
+        ? spec.f0 === 'albedo'
+        : typeof spec.f0 === 'number' && spec.f0 >= 0.02 && spec.f0 <= 0.08,
+    );
+    assert.ok(spec.microRoughnessAmp >= 0 && spec.microRoughnessAmp <= 0.12);
+    assert.ok(
+      spec.clearcoat >= 0 &&
+        spec.clearcoat <= 1 &&
+        spec.clearcoatRoughness >= 0 &&
+        spec.clearcoatRoughness <= 1,
+    );
+  }
+  assert.throws(
+    () => emitShaderCore('surface', 'float f() { return ashfoxSurfaceTuning(typo); }', 'glsl'),
+    /unknown surface tuning key/,
+  );
+  assert.throws(
+    () =>
+      spliceGeneratedBlocks(
+        '// @ashfox:generated-start surface\n// @ashfox:generated-end surface',
+        (m) => emitShaderCore(m, source(m), 'glsl'),
+      ),
+    /requires an earlier 'noise'/,
+  );
 }

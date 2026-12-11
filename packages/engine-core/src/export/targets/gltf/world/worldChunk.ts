@@ -1,6 +1,8 @@
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import type { ResolvedLook } from '../../../../../../../library/sdk/spec/look';
+import { SURFACE_TUNING } from '../../../../../../../library/sdk/spec/surface';
+import { WORLD_SURFACE_LAYERS } from './worldSurfaceLayers';
 import type { FloraCellId } from '../../../../compiler/world/flora/contract';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import {
@@ -383,7 +385,8 @@ export const buildTerrainPbrMaterial = (
       uvScale: TERRAIN_UV_TRANSFORM_SCALE,
       hasOrmhHeight: true,
       pomDepthM: ATLAS_POM_DEPTH_M,
-      macroScaleM: [24, 96],
+      layers: WORLD_SURFACE_LAYERS,
+      macroScaleM: [SURFACE_TUNING.macroNearM, SURFACE_TUNING.macroFarM],
       normalUri: 'textures/terrain_normal.png',
       emissiveLayers: ATLAS_EMISSIVE_LAYERS,
     },

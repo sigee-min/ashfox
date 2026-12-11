@@ -98,7 +98,8 @@ const AERIAL_SECTIONS = parseGlslSections(worldAerialGlsl);
 const FLORA_SECTIONS = parseGlslSections(worldFloraGlsl);
 const POM_SECTIONS = parseGlslSections(worldPomGlsl);
 
-export const WORLD_AERIAL_VERT_PARS = AERIAL_SECTIONS.vert_pars!;
+const SHARED_NOISE = AERIAL_SECTIONS.noise!;
+export const WORLD_AERIAL_VERT_PARS = `${SHARED_NOISE}\n${AERIAL_SECTIONS.vert_pars!}`;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
 export const WORLD_AERIAL_FRAG_PARS = AERIAL_SECTIONS.frag_pars!;
 export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
@@ -120,10 +121,11 @@ export function patchThreeTerrainArrayShaderSource(
   fragmentShader: string,
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
 ): ThreeShaderSources {
+  const vertPars = `${SHARED_NOISE}\n${AERIAL_SECTIONS.surface_pars!}\n${POM_SECTIONS.arr_vert_pars!}`;
   const fragPars = `${buildPomTuningHeader(waterTuning)}${POM_SECTIONS.arr_frag_pars!}`;
   return {
     vertexShader: vertexShader
-      .replace('#include <common>', `#include <common>\n${POM_SECTIONS.arr_vert_pars!}`)
+      .replace('#include <common>', `#include <common>\n${vertPars}`)
       .replace('#include <worldpos_vertex>', POM_SECTIONS.arr_vert_body!),
     fragmentShader: fragmentShader
       .replace('#include <common>', `#include <common>\n${fragPars}`)
