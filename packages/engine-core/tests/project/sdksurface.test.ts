@@ -111,16 +111,15 @@ const blockHash = compileBlockHash();
 const { uvLinear, stochUv } = compileUvKernels();
 
 // 1. LOOK_QUALITY_TIERS exposes Phase A3 surface tier keys with exact spec budgets.
-for (const [tier, variation, fade, clearcoat] of [
-  ['ultra', true, 24, true],
-  ['high', true, 16, true],
-  ['balanced', true, 8, false],
-  ['mobile', true, 0, false],
+for (const [tier, variation, fade] of [
+  ['ultra', true, 24],
+  ['high', true, 16],
+  ['balanced', true, 8],
+  ['mobile', true, 0],
 ] as const) {
   const spec = LOOK_QUALITY_TIERS[tier as LookQualityTier];
   assert.equal(spec.surfaceVariation, variation, `${tier} surfaceVariation`);
   assert.equal(spec.surfaceDetailFadeM, fade, `${tier} surfaceDetailFadeM`);
-  assert.equal(spec.surfaceClearcoat, clearcoat, `${tier} surfaceClearcoat`);
 }
 
 // 2. Surface class optical table and layer table packing match SURFACE_CLASSES & WORLD_SURFACE_LAYERS.
@@ -142,12 +141,7 @@ for (const [tier, variation, fade, clearcoat] of [
     assert.equal(terrainSurfaceClassIndex(id), idx);
     const spec = SURFACE_CLASSES[id];
     const p = ASHFOX_SURFACE_CLASS_UNIFORMS[idx]!;
-    assert.deepEqual(p.toArray(), [
-      spec.f0 === 'albedo' ? -1 : spec.f0,
-      spec.clearcoat,
-      spec.clearcoatRoughness,
-      spec.microRoughnessAmp,
-    ]);
+    assert.deepEqual(p.toArray(), [spec.f0 === 'albedo' ? -1 : spec.f0, spec.microRoughnessAmp]);
   });
   for (const [v, mask] of [
     ['none', 0],
@@ -171,7 +165,7 @@ for (const [tier, variation, fade, clearcoat] of [
   assert.deepEqual(packedLayers[WORLD_SURFACE_LAYERS.length]!.toArray(), [0, 0, -1, 0]);
 }
 
-// 3. MeshPhysicalMaterial upgrade, tier-gated clearcoat, once-per-world layer upload, and 1 program per tier.
+// 3. MeshStandardMaterial identity, once-per-world layer upload, and 1 program per tier.
 {
   const makeAtlas = () => {
     const tex = new THREE.DataTexture(new Uint8Array(4 * 4 * 4).fill(180), 4, 4);
@@ -218,25 +212,20 @@ for (const [tier, variation, fade, clearcoat] of [
     bindWorldRootPom(chunkA, worldRoot, { quality: tier });
     bindWorldRootPom(chunkB, worldRoot, { quality: tier });
 
-    const physA = meshA.material as THREE.MeshPhysicalMaterial;
-    const physB = meshB.material as THREE.MeshPhysicalMaterial;
-    assert.ok(physA.isMeshPhysicalMaterial, `${tier} chunkA upgraded to MeshPhysicalMaterial`);
-    assert.ok(physB.isMeshPhysicalMaterial, `${tier} chunkB upgraded to MeshPhysicalMaterial`);
-    const expectedCoat = LOOK_QUALITY_TIERS[tier].surfaceClearcoat ? 1 : 0;
-    assert.equal(physA.clearcoat, expectedCoat, `${tier} clearcoat matches tier spec`);
-    assert.equal(physB.clearcoat, expectedCoat, `${tier} chunkB clearcoat matches tier spec`);
+    assert.equal(meshA.material, matA, `${tier} chunkA retains its standard material`);
+    assert.equal(meshB.material, matB, `${tier} chunkB retains its standard material`);
 
-    const bundleA = resolveAshfoxTerrainArray(physA, worldRoot)!;
-    const bundleB = resolveAshfoxTerrainArray(physB, worldRoot)!;
+    const bundleA = resolveAshfoxTerrainArray(matA, worldRoot)!;
+    const bundleB = resolveAshfoxTerrainArray(matB, worldRoot)!;
     assert.equal(
       bundleA.surfaceLayers,
       bundleB.surfaceLayers,
       `${tier} reuses single per-world packed layer uniform array`,
     );
 
-    const key = physA.customProgramCacheKey();
+    const key = matA.customProgramCacheKey();
     cacheKeys.add(key);
-    assert.equal(physB.customProgramCacheKey(), key, `${tier} chunks share identical program key`);
+    assert.equal(matB.customProgramCacheKey(), key, `${tier} chunks share identical program key`);
 
     const fakeShader = {
       uniforms: {} as Record<string, { value: unknown }>,
@@ -253,9 +242,19 @@ for (const [tier, variation, fade, clearcoat] of [
     assert.equal(fakeShader.uniforms.uAshfoxSurfaceClasses?.value, ASHFOX_SURFACE_CLASS_UNIFORMS);
   }
   assert.equal(cacheKeys.size, 4, 'strictly one program cache key per quality tier define set');
+
+  const physical = new THREE.MeshPhysicalMaterial({
+    map: makeAtlas(),
+    clearcoat: 1,
+  });
+  physical.userData.ashfoxTerrainArray = arrMeta;
+  const authored = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), physical);
+  bindWorldRootPom(authored, authored, { quality: 'high' });
+  assert.equal(authored.material, physical);
+  assert.equal(physical.clearcoat, 0);
 }
 
-// 4. Single-pass arr_frag_setup, textureGrad everywhere, tier defines, F0/clearcoat, and noise guard.
+// 4. Single-pass arr_frag_setup, textureGrad everywhere, tier defines, F0, and noise guard.
 {
   for (const tier of ['ultra', 'high', 'balanced', 'mobile'] as const) {
     const spec = LOOK_QUALITY_TIERS[tier];
@@ -282,7 +281,7 @@ for (const [tier, variation, fade, clearcoat] of [
 
     for (const sym of [
       'ashfoxBlockHash(',
-      'ashfoxStochasticUvGrad(',
+      'ashfoxStochasticUv(',
       'ashfoxMacroVariation(',
       'ashfoxDetailNormal(',
     ]) {
@@ -299,15 +298,18 @@ for (const [tier, variation, fade, clearcoat] of [
     );
     assert.match(
       frag,
-      /ashfoxTerrainNormal\(ashfoxSampleUv, ashfoxArrLayer, ashfoxUvGradX, ashfoxUvGradY,/,
+      /ashfoxTerrainTangentNormal\(ashfoxSampleUv, ashfoxArrLayer, ashfoxUvGradX, ashfoxUvGradY,/,
     );
+    assert.equal(mainBody.split('uAshfoxSurfaceClasses[').length - 1, 1);
+    assert.equal(
+      frag.split('USE_CLEARCOAT').length,
+      THREE.ShaderLib.physical.fragmentShader.split('USE_CLEARCOAT').length,
+    );
+    assert.doesNotMatch(frag, /material\.clearcoat\s*=/);
     assert.match(
       frag,
-      /#ifdef USE_CLEARCOAT[\s\S]*material\.clearcoat = ashfoxVaries \? saturate\(ashfoxClassOptics\.y\) : 0\.0;/,
+      /#if ASHFOX_SURFACE_DETAIL\s+roughnessFactor \+= ashfoxMicroRough;\s+#endif/,
     );
-
-    const coatBranches = frag.match(/if \(material\.clearcoat > 0\.0\) \{/g);
-    assert.equal(coatBranches?.length, 5, 'r185 terrain skips zero-weight clearcoat lighting');
 
     // Verify aerial + terrain fragment composition guards ashfoxHash21 cleanly.
     const combined = `${WORLD_AERIAL_FRAG_PARS}\n${frag}`;
@@ -397,18 +399,12 @@ const smoothstep = (low: number, high: number, value: number): number => {
   assert.equal(1 - smoothstep(2, tierFade, camera.distanceTo(fragment)), 1);
 }
 
-// A ceramic F0 of 0.05 corresponds to IOR > 1.5 with a unit grazing response.
+// A ceramic F0 of 0.05 is applied directly, with unit grazing reflectance.
 {
   const f0 = SURFACE_CLASSES.ceramic_tile.f0;
   assert.equal(f0, 0.05);
-  assert.match(highFragment, /float ashfoxSqrtF0 = sqrt\(ashfoxF0\);/);
-  assert.match(
-    highFragment,
-    /material\.ior = \(1\.0 \+ ashfoxSqrtF0\) \/ \(1\.0 - ashfoxSqrtF0\);/,
-  );
+  assert.match(highFragment, /material\.specularColor = vec3\(ashfoxF0\);/);
   assert.match(highFragment, /material\.specularF90 = 1\.0;/);
-  const ior = (1 + Math.sqrt(f0)) / (1 - Math.sqrt(f0));
-  assert.ok(Math.abs(((ior - 1) / (ior + 1)) ** 2 - 0.05) < 1e-12);
 }
 
 // Derivative and normal alignment for every orientation, and mask-zero path equivalence.
@@ -421,6 +417,9 @@ const smoothstep = (low: number, high: number, value: number): number => {
     Math.hypot(dy[0], dy[1]),
     dx[0] * dy[0] + dx[1] * dy[1],
   ];
+  assert.match(highFragment, /ashfoxUvGradX = ashfoxUvTransform \* ashfoxUvDx;/);
+  assert.match(highFragment, /ashfoxUvGradY = ashfoxUvTransform \* ashfoxUvDy;/);
+  assert.match(highFragment, /sampledNormal\.xy = sampledNormal\.xy \* ashfoxUvTransform;/);
   const [rampA, rampB, eps] = [0.6, -0.35, 1e-4];
   for (let turn = 0; turn < 4; turn += 1) {
     for (const mirrorBit of [0, 4]) {
@@ -465,7 +464,7 @@ const smoothstep = (low: number, high: number, value: number): number => {
       new RegExp(`\\? textureGrad\\(${sampler},[^;]*:\\s*texture\\(${sampler},`),
     );
   }
-  assert.match(highFragment, /ashfoxDetailAmp = ashfoxClassOptics\.w \* ashfoxDetailFade/);
+  assert.match(highFragment, /ashfoxDetailAmp = ashfoxClassOptics\.y \* ashfoxDetailFade/);
   assert.match(highFragment, /ashfoxMicroRough = ashfoxDetailAmp > 0\.0005[\s\S]*?: 0\.0;/);
   assert.match(highFragment, /if \(ashfoxDetailAmp > 0\.0005\) \{\s*vec3 ashfoxDetailPerturb/);
   assert.match(
@@ -486,8 +485,7 @@ const smoothstep = (low: number, high: number, value: number): number => {
     'SURFACE_TUNING',
     'ASHFOX_SURFACE_CLASS_UNIFORMS',
     'packTerrainSurfaceLayerUniforms',
-    'MeshPhysicalMaterial',
-    'ashfoxStochasticUvGrad',
+    'ashfoxStochasticUv',
     'ashfoxMacroVariation',
     'ashfoxDetailNormal',
   ]) {

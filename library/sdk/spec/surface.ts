@@ -1,6 +1,6 @@
 /** Tier-invariant world surface optics; model authoring palettes remain separate. */
 type WeatheringClass = 'moss' | 'grime' | 'damp' | 'dust' | 'none';
-type SurfaceClassSpec<F0 extends number | 'albedo'> = Readonly<{
+export type SurfaceClassSpec<F0 extends number | 'albedo'> = Readonly<{
   /** Linear dielectric F0, or the albedo itself for a conductor. */
   f0: F0;
   clearcoat: number;

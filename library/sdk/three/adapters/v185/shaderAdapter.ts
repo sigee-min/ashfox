@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import type { AmbientTuningSpec } from '../../../spec/ambient';
 import type { AtmoTuningSpec } from '../../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
@@ -157,15 +156,7 @@ export const WORLD_FOLIAGE_NORM_FRAG = FLORA_SECTIONS.foliage_norm_frag!;
 export const WORLD_FOLIAGE_SSS_FRAG_PARS = FLORA_SECTIONS.foliage_sss_frag_pars!;
 export const WORLD_FOLIAGE_SSS_FRAG_BODY = FLORA_SECTIONS.foliage_sss_frag_body!;
 
-// r185 calculates each clearcoat light contribution even at zero coat weight.
-function gateTerrainClearcoat(source: string): string {
-  return source.replace(
-    /#ifdef USE_CLEARCOAT(\s+(?:vec3 Ncc|float dotNLcc|clearcoatSpecularIndirect \+=|clearcoatRadiance \+=|float dotNVcc)[\s\S]*?)#endif/g,
-    '#ifdef USE_CLEARCOAT\nif (material.clearcoat > 0.0) {$1}\n#endif',
-  );
-}
-
-/** Splices the r185 terrain-array POM and surface chunks into a `MeshPhysicalMaterial` program. */
+/** Splices the r185 terrain-array POM and surface chunks into a `MeshStandardMaterial` program. */
 export function patchThreeTerrainArrayShaderSource(
   vertexShader: string,
   fragmentShader: string,
@@ -178,13 +169,7 @@ export function patchThreeTerrainArrayShaderSource(
     vertexShader: vertexShader
       .replace('#include <common>', `#include <common>\n${vertPars}`)
       .replace('#include <worldpos_vertex>', POM_SECTIONS.arr_vert_body!),
-    fragmentShader: gateTerrainClearcoat(fragmentShader)
-      .replace('#include <lights_physical_pars_fragment>', () =>
-        gateTerrainClearcoat(THREE.ShaderChunk.lights_physical_pars_fragment),
-      )
-      .replace('#include <lights_fragment_maps>', () =>
-        gateTerrainClearcoat(THREE.ShaderChunk.lights_fragment_maps),
-      )
+    fragmentShader: fragmentShader
       .replace('#include <common>', `#include <common>\n${fragPars}`)
       .replace('#include <logdepthbuf_fragment>', POM_SECTIONS.arr_frag_setup!)
       .replace('#include <map_fragment>', POM_SECTIONS.arr_map_frag!)

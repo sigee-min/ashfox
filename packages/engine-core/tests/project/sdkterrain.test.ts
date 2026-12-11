@@ -35,7 +35,7 @@ for (const quality of Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[]) {
   for (const chunk of chunks) {
     for (const { object } of chunk.levels) {
       assert.ok(object instanceof THREE.Mesh);
-      assert.ok(object.material instanceof THREE.MeshPhysicalMaterial);
+      assert.equal(object.material.type, 'MeshStandardMaterial');
       const shader = {
         ...THREE.ShaderLib.physical,
         uniforms: {},

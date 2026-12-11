@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SURFACE_CLASSES } from '../../spec/surface';
+import { SURFACE_CLASSES, type SurfaceClassSpec } from '../../spec/surface';
 import { ASHFOX_SURFACE_CLASS_COUNT, MAX_ASHFOX_SURFACE_LAYERS } from './adapter';
 
 export type AshfoxTerrainSurfaceVariation = 'rot4' | 'mirror' | 'offset' | 'none';
@@ -26,21 +26,11 @@ const SURFACE_CLASS_INDEX: Readonly<Record<AshfoxTerrainSurfaceClassId, number>>
   foliage: 9,
 });
 
-const packClassOptics = (spec: {
-  readonly f0: number | 'albedo';
-  readonly clearcoat: number;
-  readonly clearcoatRoughness: number;
-  readonly microRoughnessAmp: number;
-}): THREE.Vector4 =>
-  new THREE.Vector4(
-    spec.f0 === 'albedo' ? -1 : spec.f0,
-    spec.clearcoat,
-    spec.clearcoatRoughness,
-    spec.microRoughnessAmp,
-  );
+const packClassOptics = (spec: SurfaceClassSpec<number | 'albedo'>): THREE.Vector2 =>
+  new THREE.Vector2(spec.f0 === 'albedo' ? -1 : spec.f0, spec.microRoughnessAmp);
 
-/** Packed per-class optical table uploaded once per program: (f0|-1, clearcoat, clearcoatRoughness, microRoughnessAmp). */
-export const ASHFOX_SURFACE_CLASS_UNIFORMS: readonly THREE.Vector4[] = Object.freeze([
+/** Packed per-class optical table uploaded once per program: (f0|-1, microRoughnessAmp). */
+export const ASHFOX_SURFACE_CLASS_UNIFORMS: readonly THREE.Vector2[] = Object.freeze([
   packClassOptics(SURFACE_CLASSES.stone),
   packClassOptics(SURFACE_CLASSES.brick),
   packClassOptics(SURFACE_CLASSES.cobble),
