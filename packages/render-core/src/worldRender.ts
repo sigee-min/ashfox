@@ -67,7 +67,11 @@ const createWorldRenderer = (
     preserveDrawingBuffer: true,
     alpha: true,
   });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  // Observation renders write either into linear HDR post targets (whose grade shader encodes
+  // sRGB directly) or through ObservationOutput.renderTransparent (which selects sRGB transfer
+  // in-shader). Keeping the renderer linear prevents Three's program cache key from splitting
+  // world materials across srgb and srgb-linear when views switch between transparent and opaque.
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setPixelRatio(1);
@@ -148,6 +152,7 @@ class ObservationWorld {
   private readonly waterMeshes: Array<readonly [THREE.Mesh, THREE.Material | THREE.Material[]]> =
     [];
   private water?: ReturnType<typeof mountAshfoxWorldWater>;
+  private staticLife?: ReturnType<typeof createWorldLifeController>;
 
   constructor(
     readonly manifestUrl: string,
@@ -198,22 +203,33 @@ class ObservationWorld {
     if (!this.attached) scene.add(this.root);
     const look = resolveWorldObservationLook(payload.look);
     const camera = buildObservationCamera(this.root, payload, aspect);
-    // Each still starts at the same simulation instant. The shared NPC templates belong to
-    // this loaded scope, not to the transient life controller.
+    // Each still starts at the same simulation instant. Stateless GPU life (particles and
+    // circling birds) resets in place so its shaders stay compiled across views; worlds with
+    // moving residents, animals or vehicles rebuild a fresh controller per still while keeping
+    // the shared NPC templates owned by this loaded scope.
     const npcs = this.npcs && {
       archetypes: this.npcs.archetypes,
       release() {},
     };
-    const life = createWorldLifeController(this.root, this.state?.life, {
-      npcs,
-    });
+    const reuseLife = this.staticShadows;
+    let life: ReturnType<typeof createWorldLifeController>;
+    if (reuseLife) {
+      if (this.staticLife) {
+        this.staticLife.reset();
+      } else {
+        this.staticLife = createWorldLifeController(this.root, this.state?.life, { npcs });
+      }
+      life = this.staticLife;
+    } else {
+      life = createWorldLifeController(this.root, this.state?.life, { npcs });
+    }
     try {
       const first = !this.attached;
       if (first) {
         atmo.attach(this.root, camera);
         if (this.waterMeshes.length > 0) this.water = mountAshfoxWorldWater(this.root);
         this.attached = true;
-      } else if (life.group.children.length > 0) {
+      } else if (!reuseLife && life.group.children.length > 0) {
         atmo.prepareRoot(life.group);
       }
       const { stageName, windSpeed } = this.stage.apply(
@@ -230,7 +246,7 @@ class ObservationWorld {
       }
       onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
       if (first || onPrepared) this.output.bindRoot(this.root);
-      else if (life.group.children.length > 0) this.output.bindRoot(life.group);
+      else if (!reuseLife && life.group.children.length > 0) this.output.bindRoot(life.group);
       const shadowView = JSON.stringify([
         camera.matrixWorld.elements,
         camera.projectionMatrix.elements,
@@ -242,7 +258,7 @@ class ObservationWorld {
       this.lastShadowView = shadowView;
     } finally {
       renderer.shadowMap.autoUpdate = true;
-      life.dispose();
+      if (!reuseLife) life.dispose();
     }
   }
 
@@ -274,6 +290,8 @@ class ObservationWorld {
   }
 
   dispose(): void {
+    this.staticLife?.dispose();
+    this.staticLife = undefined;
     this.water?.dispose();
     this.water = undefined;
     for (const [mesh, material] of this.waterMeshes) mesh.material = material;
@@ -299,6 +317,21 @@ export class WorldObservationRenderer {
     const atmo = createAshfoxWorldAtmosphere(scene, renderer);
     const post = createAshfoxWorldPost(renderer, scene);
     this.host = { scene, renderer, atmo, post };
+  }
+
+  /** Pre-warms the empty post-processing pipeline so its shader compiles while world chunks build. */
+  warmup(): void {
+    const { renderer, post } = this.host;
+    const camera = new THREE.PerspectiveCamera();
+    const prevAuto = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    post.setEnabled(true);
+    try {
+      post.render(camera);
+    } finally {
+      post.setEnabled(false);
+      renderer.shadowMap.autoUpdate = prevAuto;
+    }
   }
 
   async capture(

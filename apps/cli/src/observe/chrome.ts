@@ -22,6 +22,7 @@ interface Reply {
 }
 export class ChromeRenderer {
   private child?: ChildProcess;
+  private starting?: Promise<void>;
   private closing?: Promise<void>;
   private shutdown?: () => Promise<void>;
   private profile?: string;
@@ -62,7 +63,18 @@ export class ChromeRenderer {
   >();
   async start(): Promise<void> {
     if (this.closing) await this.closing;
+    if (this.starting) return this.starting;
     if (this.child) return;
+    this.starting = this.launch().finally(() => {
+      this.starting = undefined;
+    });
+    return this.starting;
+  }
+  async warmupWorld(width: number, height: number): Promise<void> {
+    await this.start();
+    await this.evaluate(`AshfoxObserver.warmupWorld(${Math.trunc(width)},${Math.trunc(height)})`);
+  }
+  private async launch(): Promise<void> {
     const executable = findChromeExecutable();
     if (!executable)
       throw new BuildFailure(

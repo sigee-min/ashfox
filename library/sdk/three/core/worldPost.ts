@@ -274,7 +274,10 @@ export function createAshfoxWorldPost(
     const depthTex = refRt.depthTexture ?? target.depthTexture;
     syncWaterUniforms(reg.mats, camera, refRt, depthTex, blitOk && Boolean(depthTex), w, h);
     const prevBg = scene.background;
+    const shadowMap = renderer.shadowMap;
+    const prevShadowAuto = shadowMap?.autoUpdate;
     scene.background = null;
+    if (shadowMap) shadowMap.autoUpdate = false;
     camera.layers.set(WATER_COMPOSITE_LAYER);
     try {
       renderer.setRenderTarget(target);
@@ -284,6 +287,7 @@ export function createAshfoxWorldPost(
       resetWaterUniforms(reg.mats);
       throw error;
     } finally {
+      if (shadowMap && prevShadowAuto !== undefined) shadowMap.autoUpdate = prevShadowAuto;
       scene.background = prevBg;
     }
   };

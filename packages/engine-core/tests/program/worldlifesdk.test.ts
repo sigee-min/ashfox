@@ -260,6 +260,50 @@ const testSeatedResidentPlaysSit = (): void => {
   life.dispose();
 };
 
+const testResetRestoresInitialState = (): void => {
+  const staticLife = lifeOf({
+    ...LIFE,
+    animals: [],
+    archetypes: [],
+    residents: [],
+  });
+  staticLife.update(1, 'noon', { x: 1, z: 0 }, { x: 0, z: 0 }, undefined, undefined, 'clear');
+  const smoke = uniformsOf(meshOf(staticLife.group, 'ashfoxWorldParticles_puff_alpha'));
+  const birds = uniformsOf(meshOf(staticLife.group, 'ashfoxWorldBirds'));
+  const initialSmoke = [
+    smoke.uTime!.value,
+    smoke.uStage!.value.toArray(),
+    smoke.uWind!.value.toArray(),
+  ];
+  const initialBirds = [
+    birds.uTime!.value,
+    birds.uStage!.value.toArray(),
+    birds.uWind!.value.toArray(),
+  ];
+
+  staticLife.update(5, 'night', { x: 4, z: 2 }, { x: 0, z: 0 }, undefined, undefined, 'rain');
+  assert.notDeepEqual(
+    [smoke.uTime!.value, smoke.uStage!.value.toArray(), smoke.uWind!.value.toArray()],
+    initialSmoke,
+  );
+  assert.notDeepEqual(
+    [birds.uTime!.value, birds.uStage!.value.toArray(), birds.uWind!.value.toArray()],
+    initialBirds,
+  );
+
+  staticLife.reset();
+  staticLife.update(1, 'noon', { x: 1, z: 0 }, { x: 0, z: 0 }, undefined, undefined, 'clear');
+  assert.deepEqual(
+    [smoke.uTime!.value, smoke.uStage!.value.toArray(), smoke.uWind!.value.toArray()],
+    initialSmoke,
+  );
+  assert.deepEqual(
+    [birds.uTime!.value, birds.uStage!.value.toArray(), birds.uWind!.value.toArray()],
+    initialBirds,
+  );
+  staticLife.dispose();
+};
+
 testSeatedResidentPlaysSit();
 testObservationLife();
 testSmokeFollowsHourAndWind();
@@ -267,6 +311,7 @@ testResidentKeepsTheirDay();
 testChangeOfRouteIsNeverSeen();
 testResidentClipsFollowActivity();
 testProxiesAreOptionalAndCulled();
+testResetRestoresInitialState();
 testDisposeLeavesNothing();
 testResidentsFailClosed();
 console.log('worldlifesdk tests ok');

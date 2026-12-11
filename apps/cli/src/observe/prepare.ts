@@ -21,6 +21,7 @@ import {
   inspectNativeSource,
   joinPackagePath,
   mergeSettingsOverrides,
+  parseWorldSource,
   type SpriteProduct,
   type WorldGltfBundle,
 } from '@ashfox/engine-core';
@@ -216,6 +217,41 @@ const isSingleWorldSnapshot = (snapshot: Snapshot): boolean => {
   const entryPath = entries[0]!;
   const entryFile = snapshot.files.find((f) => f.path === entryPath);
   return Boolean(entryFile && inspectNativeSource(entryFile.source, entryPath).kind === 'world');
+};
+
+/**
+ * Returns the first WebGL preview size when a world input can safely pre-warm Chrome
+ * in parallel with chunk compilation, or `undefined` for non-world, top-only or invalid inputs.
+ */
+export const worldRenderPreviewSize = (
+  input: SourceInput,
+  previewViews: readonly string[],
+): { readonly width: number; readonly height: number } | undefined => {
+  try {
+    const snapshot = sealObservation(input);
+    const entries = snapshot.config.packages.flatMap((pkg) =>
+      pkg.manifest.entries.map((entry) => joinPackagePath(pkg.root, entry.path)),
+    );
+    if (entries.length !== 1) return undefined;
+    const entryPath = entries[0]!;
+    const entryFile = snapshot.files.find((f) => f.path === entryPath);
+    if (!entryFile || inspectNativeSource(entryFile.source, entryPath).kind !== 'world') {
+      return undefined;
+    }
+    const unit = parseWorldSource(entryFile.source, entryPath);
+    const specs = new Map(unit.previews.map((spec) => [spec.name, spec]));
+    let size: { readonly width: number; readonly height: number } | undefined;
+    for (const name of previewViews) {
+      const spec = specs.get(name);
+      if (!spec && name !== 'default') return undefined;
+      const view = buildPreviewView(spec);
+      assertWorldWeatherOptions('world', view);
+      if (view.camera !== 'top' && !size) size = { width: view.width, height: view.height };
+    }
+    return size;
+  } catch {
+    return undefined;
+  }
 };
 
 const prepareWorldView = async (

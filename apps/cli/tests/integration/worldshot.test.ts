@@ -92,6 +92,7 @@ const verifyBundledLifeUpdate = async (): Promise<void> => {
       update: () => {
         calls.push('life');
       },
+      reset() {},
       dispose() {},
     },
     new THREE.PerspectiveCamera(),
