@@ -12,6 +12,20 @@ const PRELOAD = preload.PRELOAD_PATH;
 const ENGINE_RUNNER = path.join(ROOT, 'packages/engine-core/run.js');
 const ENGINE_SRC_DIR = path.join(ROOT, 'packages/engine-core/src');
 
+// Keep CI trace capture bounded independently of the engine shard workload.
+const SMOKE_UNITS = Object.freeze([
+  'packages/engine-core/tests/animation/steptransition.test.ts',
+  'packages/engine-core/tests/program/math.test.ts',
+]);
+
+const engineEnvironment = () => ({
+  ...process.env,
+  ASHFOX_ENGINE_TEST_DIR: '',
+  ASHFOX_ENGINE_WORKER: '',
+  ASHFOX_TEST_FILES: '',
+  ASHFOX_TEST_SHARD: '',
+});
+
 const collectEngineSources = (dir, out = []) => {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
@@ -28,10 +42,17 @@ const listEngineUnits = () =>
     execFileSync(process.execPath, [ENGINE_RUNNER, '--list'], {
       cwd: ROOT,
       encoding: 'utf8',
+      env: engineEnvironment(),
     }),
   );
 
-const mergeTraceDir = (traceDir, expectedUnits) => {
+const unitsForScope = (scope) => {
+  if (scope === 'smoke') return SMOKE_UNITS;
+  if (scope === 'full') return listEngineUnits();
+  throw new Error(`Unknown runtime trace scope: ${scope}`);
+};
+
+const mergeTraceDir = (traceDir, expectedUnits, scope) => {
   const units = {};
   for (const file of readdirSync(traceDir).sort()) {
     if (!file.endsWith('.ndjson')) continue;
@@ -58,6 +79,7 @@ const mergeTraceDir = (traceDir, expectedUnits) => {
   );
   return {
     schemaVersion: 1,
+    scope,
     nodeVersion: process.version,
     unitsExpected: expectedUnits.length,
     unitsTraced: Object.keys(orderedUnits).length,
@@ -75,8 +97,7 @@ const buildUnitTraceIndex = (trace) => {
   return index;
 };
 
-const validateRuntimeTrace = (trace, traceSha256, runnerExitCode = 0) => {
-  const expectedUnits = listEngineUnits();
+const validateRuntimeTrace = (trace, traceSha256, expectedUnits, runnerExitCode = 0) => {
   const unitObjects = expectedUnits.map((id) => ({
     kind: 'engine',
     id,
@@ -87,6 +108,8 @@ const validateRuntimeTrace = (trace, traceSha256, runnerExitCode = 0) => {
   const sourceFiles = collectEngineSources(ENGINE_SRC_DIR);
   const traceIndex = buildUnitTraceIndex(trace);
   const untraceableUnits = expectedUnits.filter((id) => !traceIndex.has(id));
+  const expectedIds = new Set(expectedUnits);
+  const unexpectedUnits = [...traceIndex.keys()].filter((id) => !expectedIds.has(id)).sort();
   const unattributableUnits = Object.entries(trace.units)
     .filter(([, rec]) => rec.unattributable)
     .map(([id]) => id)
@@ -117,46 +140,52 @@ const validateRuntimeTrace = (trace, traceSha256, runnerExitCode = 0) => {
 
   return {
     schemaVersion: 1,
+    scope: trace.scope ?? 'full',
     traceSha256,
     runnerExitCode,
     filesChecked: sourceFiles.length,
     unitsExpected: expectedUnits.length,
     unitsTraced: Object.keys(trace.units).length,
     untraceableUnits,
+    unexpectedUnits,
     unattributableUnits,
     exportReadViolations,
     effectfulLoadViolations,
     ok:
       runnerExitCode === 0 &&
       untraceableUnits.length === 0 &&
+      unexpectedUnits.length === 0 &&
       exportReadViolations.length === 0 &&
       effectfulLoadViolations.length === 0,
   };
 };
 
-const runTracedEngineSuite = (outDir) => {
+const captureRuntimeTrace = (outDir, scope) => {
+  const expectedUnits = unitsForScope(scope);
   const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-runtime-trace-'));
   const traceDir = path.join(scratch, 'ndjson');
   const fixtureDir = path.join(scratch, 'fixture-cache');
-  mkdirSync(traceDir, { recursive: true });
-  mkdirSync(fixtureDir, { recursive: true });
+  const listFile = path.join(scratch, 'units.json');
   try {
+    mkdirSync(traceDir);
+    mkdirSync(fixtureDir);
+    writeFileSync(listFile, JSON.stringify(expectedUnits));
     const existingOpts = process.env.NODE_OPTIONS ? `${process.env.NODE_OPTIONS} ` : '';
     const res = spawnSync(process.execPath, [ENGINE_RUNNER], {
       cwd: ROOT,
       stdio: 'inherit',
       env: {
-        ...process.env,
+        ...engineEnvironment(),
         NODE_OPTIONS: `${existingOpts}--require ${PRELOAD}`,
         ASHFOX_RUNTIME_TRACE_DIR: traceDir,
         ASHFOX_FIXTURE_CACHE_DIR: fixtureDir,
+        ASHFOX_TEST_FILES: listFile,
       },
     });
-    const expectedUnits = listEngineUnits();
-    const trace = mergeTraceDir(traceDir, expectedUnits);
+    const trace = mergeTraceDir(traceDir, expectedUnits, scope);
     const serialized = `${JSON.stringify(trace, null, 2)}\n`;
     const traceSha256 = createHash('sha256').update(serialized).digest('hex');
-    const validation = validateRuntimeTrace(trace, traceSha256, res.status ?? 1);
+    const validation = validateRuntimeTrace(trace, traceSha256, expectedUnits, res.status ?? 1);
     mkdirSync(outDir, { recursive: true });
     writeFileSync(path.join(outDir, 'runtime-trace.json'), serialized);
     writeFileSync(
@@ -170,10 +199,11 @@ const runTracedEngineSuite = (outDir) => {
 };
 
 const parseArgs = (argv) => {
-  const opts = { outDir: '', validateOnly: '' };
+  const opts = { outDir: '', validateOnly: '', scope: 'smoke' };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--out-dir') opts.outDir = argv[++i] ?? '';
     else if (argv[i] === '--validate-only') opts.validateOnly = argv[++i] ?? '';
+    else if (argv[i] === '--full') opts.scope = 'full';
     else throw new Error(`Unexpected argument: ${argv[i]}`);
   }
   return opts;
@@ -182,18 +212,21 @@ const parseArgs = (argv) => {
 const main = () => {
   const opts = parseArgs(process.argv.slice(2));
   let validation;
-  if (opts.validateOnly) {
+  if (opts.validateOnly && !opts.outDir && opts.scope === 'smoke') {
     const raw = readFileSync(opts.validateOnly, 'utf8');
     const traceSha256 = createHash('sha256').update(raw).digest('hex');
-    validation = validateRuntimeTrace(JSON.parse(raw), traceSha256, 0);
+    const trace = JSON.parse(raw);
+    validation = validateRuntimeTrace(trace, traceSha256, unitsForScope(trace.scope ?? 'full'));
+  } else if (opts.outDir && !opts.validateOnly) {
+    validation = captureRuntimeTrace(opts.outDir, opts.scope);
   } else {
-    if (!opts.outDir) throw new Error('Usage: ciRuntimeTrace.mjs --out-dir <dir>');
-    validation = runTracedEngineSuite(opts.outDir);
+    throw new Error('Usage: ciRuntimeTrace.mjs --out-dir <dir> [--full] | --validate-only <file>');
   }
   console.log(
-    `Runtime trace validation: sha256=${validation.traceSha256} ` +
+    `Runtime trace validation: scope=${validation.scope} sha256=${validation.traceSha256} ` +
       `filesChecked=${validation.filesChecked} units=${validation.unitsTraced}/${validation.unitsExpected} ` +
-      `untraceable=${validation.untraceableUnits.length} unattributable=${validation.unattributableUnits.length} ` +
+      `untraceable=${validation.untraceableUnits.length} unexpected=${validation.unexpectedUnits.length} ` +
+      `unattributable=${validation.unattributableUnits.length} ` +
       `exportReadViolations=${validation.exportReadViolations.length} ` +
       `effectfulLoadViolations=${validation.effectfulLoadViolations.length} ok=${validation.ok}`,
   );
