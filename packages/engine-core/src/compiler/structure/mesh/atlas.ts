@@ -19,6 +19,7 @@ import {
   countMultiQuadSavings,
   createMeshBatchBuffers,
   finalizeMeshBatchBuffers,
+  readableMeshBatch,
 } from './atlasDemote';
 
 type AtlasBatchLayer = StructureBakedBatch['layer'];
@@ -316,18 +317,16 @@ export const buildStructureTileTextures = (
 const MAX_REPEATING_BATCHES = 9;
 const MIN_REPEATING_QUAD_SAVINGS = 12;
 
-const appendBatch = (dst: AtlasBatchDraft, src: AtlasBatchDraft, rect?: AtlasSubRect): void => {
+const appendBatch = (dst: AtlasBatchDraft, src: AtlasBatchDraft, rect: AtlasSubRect): void => {
   const base = dst.positions.length / 3;
   dst.positions.pushArray(src.positions.subarray());
   dst.normals.pushArray(src.normals.subarray());
   dst.colors.pushArray(src.colors.subarray());
-  if (rect) {
-    const srcUvs = src.uvs.subarray();
-    dst.uvs.ensure(srcUvs.length);
-    for (let i = 0; i < srcUvs.length; i += 2) {
-      dst.uvs.push2(rect.u0 + srcUvs[i]! * rect.uSpan, rect.v0 + srcUvs[i + 1]! * rect.vSpan);
-    }
-  } else dst.uvs.pushArray(src.uvs.subarray());
+  const srcUvs = src.uvs.subarray();
+  dst.uvs.ensure(srcUvs.length);
+  for (let i = 0; i < srcUvs.length; i += 2) {
+    dst.uvs.push2(rect.u0 + srcUvs[i]! * rect.uSpan, rect.v0 + srcUvs[i + 1]! * rect.vSpan);
+  }
   dst.indices.pushOffset(src.indices.subarray(), base);
 };
 
@@ -361,64 +360,94 @@ const selectRepeatingBatchKeys = (
   return selected;
 };
 
-const partitionBatches = (
-  nonRepeatingBatches: Map<string, AtlasBatchDraft>,
-  repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[],
+interface AtlasTileEntry {
+  readonly layer: BlockRenderLayer;
+  readonly tileId: string;
+  nonRepeating?: AtlasBatchDraft;
+  readonly demoted: AtlasBatchDraft[];
+}
+
+const tileEntry = (
+  byTile: Map<string, AtlasTileEntry>,
+  layer: BlockRenderLayer,
+  tileId: string,
 ) => {
-  const activeSpecial: AtlasBatchDraft[] = [];
-  const activeNonRep: AtlasBatchDraft[] = [];
-  for (const b of nonRepeatingBatches.values()) {
-    if (b.indices.length === 0) continue;
-    if (b.layer === 'translucent') {
-      activeSpecial.push(b);
-      repeatingReqs.push({ layer: b.layer, tileId: b.tileId });
-    } else activeNonRep.push(b);
-  }
-  activeNonRep.sort((a, b) => compareText(a.layer, b.layer) || compareText(a.tileId, b.tileId));
-  return { activeSpecial, activeNonRep };
+  const key = tileLayerKey(layer, tileId);
+  const existing = byTile.get(key);
+  if (existing) return existing;
+  const created: AtlasTileEntry = { layer, tileId, demoted: [] };
+  byTile.set(key, created);
+  return created;
 };
 
-const demoteNonPromotedBatches = (
+const routeDemotedBatch = (
+  b: AtlasBatchDraft,
+  specialByKey: Map<string, AtlasBatchDraft>,
+  atlasByTile: Map<string, AtlasTileEntry>,
+): void => {
+  if (b.layer !== 'translucent') {
+    tileEntry(atlasByTile, b.layer, b.tileId).demoted.push(b);
+    return;
+  }
+  const spKey = `${b.layer}:${b.textureId}`;
+  const dst = specialByKey.get(spKey) ?? makeDraft(b.layer, b.tileId, b.textureId);
+  specialByKey.set(spKey, dst);
+  appendDemotedFullBatch(dst, readableMeshBatch(b));
+};
+
+const collectPackingPlan = (
   fullBatches: Map<string, AtlasBatchDraft>,
   promotedKeys: ReadonlySet<string>,
   nonRepeatingBatches: Map<string, AtlasBatchDraft>,
-  repeatingBatches: AtlasBatchDraft[],
-  repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[],
-): void => {
+) => {
+  const repeatingBatches: AtlasBatchDraft[] = [];
+  const repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[] = [];
+  const specialByKey = new Map<string, AtlasBatchDraft>();
+  const atlasByTile = new Map<string, AtlasTileEntry>();
+  for (const b of nonRepeatingBatches.values()) {
+    if (b.indices.length === 0) continue;
+    if (b.layer === 'translucent') specialByKey.set(`${b.layer}:${b.textureId}`, b);
+    else tileEntry(atlasByTile, b.layer, b.tileId).nonRepeating = b;
+  }
   for (const [key, b] of fullBatches) {
     if (b.indices.length === 0) continue;
     if (promotedKeys.has(key)) {
       repeatingBatches.push(b);
       repeatingReqs.push({ layer: b.layer, tileId: b.tileId });
-      continue;
-    }
-    const nrKey = `${b.layer}:${b.textureId}`;
-    const existing = nonRepeatingBatches.get(nrKey) ?? makeDraft(b.layer, b.tileId, b.textureId);
-    nonRepeatingBatches.set(nrKey, existing);
-    appendDemotedFullBatch(existing, b);
+    } else routeDemotedBatch(b, specialByKey, atlasByTile);
   }
+  const activeSpecial = [...specialByKey.values()];
+  for (const b of activeSpecial) repeatingReqs.push({ layer: b.layer, tileId: b.tileId });
+  const atlasEntries = [...atlasByTile.values()].sort(
+    (a, b) => compareText(a.layer, b.layer) || compareText(a.tileId, b.tileId),
+  );
+  return { repeatingBatches, repeatingReqs, activeSpecial, atlasEntries };
 };
 
 const buildAtlasBatches = (
-  activeNonRep: readonly AtlasBatchDraft[],
+  atlasEntries: readonly AtlasTileEntry[],
   grid: StructureGrid,
   repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[],
   tileTextureCache?: Map<string, TextureAsset>,
   atlasPrefix = 'struct_atlas',
 ) => {
   const atlas = buildPackedStructureAtlases(
-    activeNonRep.map((b) => ({ layer: b.layer as BlockRenderLayer, tileId: b.tileId })),
+    atlasEntries.map((entry) => ({ layer: entry.layer, tileId: entry.tileId })),
     grid.density,
     grid.seed,
     atlasPrefix,
   );
   const atlasByLayer = new Map<BlockRenderLayer, AtlasBatchDraft>();
-  for (const src of activeNonRep) {
-    const bl = src.layer as BlockRenderLayer;
-    const rect = atlas.rects.get(tileLayerKey(bl, src.tileId))!;
-    const dst = atlasByLayer.get(bl) ?? makeDraft(bl, structureAtlasTextureId(bl, atlasPrefix));
-    atlasByLayer.set(bl, dst);
-    appendBatch(dst, src, rect);
+  for (const entry of atlasEntries) {
+    const rect = atlas.rects.get(tileLayerKey(entry.layer, entry.tileId))!;
+    const dst =
+      atlasByLayer.get(entry.layer) ??
+      makeDraft(entry.layer, structureAtlasTextureId(entry.layer, atlasPrefix));
+    atlasByLayer.set(entry.layer, dst);
+    if (entry.nonRepeating) appendBatch(dst, entry.nonRepeating, rect);
+    for (const demotedSrc of entry.demoted) {
+      appendDemotedFullBatch(dst, readableMeshBatch(demotedSrc), rect);
+    }
   }
   const tileTextures = buildStructureTileTextures(
     repeatingReqs,
@@ -449,24 +478,15 @@ export const packStructureBatches = (
     return { batches: [], textures: {} };
   }
   const promotedKeys = selectRepeatingBatchKeys(fullBatches, repeatingKeys);
-  const repeatingBatches: AtlasBatchDraft[] = [];
-  const repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[] = [];
-  demoteNonPromotedBatches(
-    fullBatches,
-    promotedKeys,
-    nonRepeatingBatches,
-    repeatingBatches,
-    repeatingReqs,
-  );
-  const { activeSpecial, activeNonRep } = partitionBatches(nonRepeatingBatches, repeatingReqs);
+  const plan = collectPackingPlan(fullBatches, promotedKeys, nonRepeatingBatches);
   const { atlasBatches, textures } = buildAtlasBatches(
-    activeNonRep,
+    plan.atlasEntries,
     grid,
-    repeatingReqs,
+    plan.repeatingReqs,
     tileTextureCache,
     atlasPrefix,
   );
-  const batches = [...atlasBatches, ...repeatingBatches, ...activeSpecial]
+  const batches = [...atlasBatches, ...plan.repeatingBatches, ...plan.activeSpecial]
     .map((batch): StructureBakedBatch => ({
       layer: batch.layer,
       ...(role === 'interior' ? { role } : {}),
