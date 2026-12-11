@@ -458,7 +458,9 @@ function distributeParticleBudget(
     for (let i = 0; i < packed.length; i += 1) {
       if (packed[i]!.priority === priority) alloc[i] = desired[i]!;
     }
-    return wanted;
+    // The return is bounded by the tier budget (at most 65536); keep it a small integer
+    // even though the sum of all requested particles can exceed the integer budget.
+    return wanted | 0;
   }
   const scale = budget / wanted;
   let used = 0;
@@ -474,7 +476,7 @@ function distributeParticleBudget(
       used += 1;
     }
   }
-  return used;
+  return used | 0;
 }
 
 function cullAmbientEmitters(
