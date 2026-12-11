@@ -5,6 +5,7 @@ import type {
   StructureRoomMeta,
 } from '../../src/compiler/structure/contract';
 import { isInsideAnyRoom } from '../../src/compiler/structure/gridQuery';
+import { canPlaceRoofCell } from '../../src/compiler/structure/ops/massing';
 import { buildWeatheringExclusions } from '../../src/compiler/structure/weather/exclusions';
 import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
 import {
@@ -145,6 +146,37 @@ const testExclusionsMatchPredicates = (): void => {
   }
 };
 
+const testChamferPerimeterIsNotInterior = (): void => {
+  const size: IntVec3 = [22, 11, 26];
+  const oct = room('oct', [2, 1, 3], [18, 6, 23], 'octagon');
+  const rooms = new Map([[oct.name, oct]]);
+  const index = buildWeatheringExclusions(size, [oct], []);
+  const roofMaxY = new Int16Array(size[0] * size[2]).fill(-1);
+  const voxels = new Int32Array(size[0] * size[1] * size[2]);
+  const cases: readonly (readonly [IntVec3, boolean])[] = [
+    [[4, 4, 5], false], // northwest chamfer wall
+    [[16, 4, 5], false], // northeast
+    [[4, 4, 21], false], // southwest
+    [[16, 4, 21], false], // southeast
+    [[2, 4, 10], false], // straight wall
+    [[10, 1, 13], false], // floor
+    [[10, 6, 13], false], // ceiling
+    [[3, 4, 4], false], // cut-off corner
+    [[5, 4, 5], true], // immediately inside the chamfer
+    [[10, 4, 13], true], // center
+  ];
+  for (const [pos, interior] of cases) {
+    const at = pos.join(',');
+    assert.equal(isInsideAnyRoom(rooms, ...pos), interior, at);
+    assert.equal(isInsideAnyRoom([oct], ...pos), interior, at);
+    assert.equal(index.isRoomInterior(...pos), interior, at);
+    assert.equal(index.blocksVinesOrRubble(...pos), interior, at);
+    for (const kind of ['gable', 'soffit'] as const) {
+      assert.equal(canPlaceRoofCell(roofMaxY, voxels, size, rooms, pos, kind), !interior, at);
+    }
+  }
+};
+
 const testScanMetadataReadsStayBounded = (): void => {
   const size: IntVec3 = [64, 32, 64];
   assert.equal(computeValidatedStructureVolume(size), 131_072);
@@ -178,11 +210,14 @@ const testScanMetadataReadsStayBounded = (): void => {
   assert.ok(reads <= rooms.length * 4 + openings.length * 2, `read bounds ${reads} times`);
 };
 
-// Recorded on main before replacing the scan predicates. Includes voxel states and breach order.
-assert.deepEqual(parityDigests(), [
-  'e2ef8dbf4a81141da2f6280418d6f4438cea07a6551bc48ee84ab0819cffce18',
-  '4ad31eacd11c88a5afb7db980e00454fcdc1a6efa741736e4b2ed104f56fa7ac',
-]);
 testExclusionsMatchPredicates();
+testChamferPerimeterIsNotInterior();
+
+// Strict interior excludes chamfer walls from weathering protection. The digest covers
+// voxel states and breach order after the boundary eligibility change.
+assert.deepEqual(parityDigests(), [
+  'dd2c8ee35aff2743e421aa85fe51f2a2c09c9193c82f21c8e19a1458f96b2cab',
+  'e81bd826b62bf94a8bc7216719b8ca2d6c38bbb98e899602f8ccad6a65a8a14a',
+]);
 testScanMetadataReadsStayBounded();
 console.log('weathering exclusion index tests ok');

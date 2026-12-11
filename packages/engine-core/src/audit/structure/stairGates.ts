@@ -1,4 +1,5 @@
 import type { StructureGrid } from '../../compiler/structure/contract';
+import { classifyRoomCell, isEnclosedRoom } from '../../compiler/structure/ops/octagon';
 
 const collectInteriorGateFailures = (grid: StructureGrid, gateId: string): string[] => {
   const out: string[] = [];
@@ -8,9 +9,6 @@ const collectInteriorGateFailures = (grid: StructureGrid, gateId: string): strin
   }
   return out;
 };
-
-const isCellInsideRoomXZ = (r: StructureGrid['rooms'][number], x: number, z: number): boolean =>
-  x > r.from[0] && x < r.to[0] && z > r.from[2] && z < r.to[2];
 
 const checkApproachCells = (
   stairId: string,
@@ -23,7 +21,8 @@ const checkApproachCells = (
   disconnected: Set<string>,
 ): void => {
   for (const [x, y, z] of cells) {
-    const outRoom = rooms !== null && !rooms.some((r) => isCellInsideRoomXZ(r, x, z));
+    const outRoom =
+      rooms !== null && !rooms.some((r) => classifyRoomCell(r, x, y, z) === 'interior');
     if (outRoom || !canStand(x, y, z)) blocked.add(`${stairId}@(${x},${y},${z})`);
     if (hasEntryPortal && !isVisited(x, y, z)) disconnected.add(stairId);
   }
@@ -50,7 +49,7 @@ export const evaluateGridStairGates = (
   for (const st of grid.stairs ?? []) {
     const inRoom = st.inRoom ? grid.rooms.find((r) => r.name === st.inRoom) : undefined;
     const upperRooms = grid.rooms.filter(
-      (r) => r.enclosed && r.from[1] <= st.yTo && r.to[1] > st.yTo,
+      (r) => isEnclosedRoom(r) && r.from[1] <= st.yTo && r.to[1] > st.yTo,
     );
     checkApproachCells(
       st.id,

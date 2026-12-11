@@ -13,7 +13,7 @@ import {
   emitPorchStructure,
   type MassingOpeningCtx,
 } from './massing';
-import { isOctagonCorner, isOctagonOutside, isOctagonPerimeter, octagonWallRange } from './octagon';
+import { classifyFootprintCell, isFootprintCorner, octagonWallRange } from './octagon';
 
 interface FacadeEvalContext {
   readonly ownerPath: string;
@@ -392,18 +392,11 @@ const roomCellRoles = (
   x: number,
   z: number,
 ): { readonly onPerim: boolean; readonly isCorner: boolean } | null => {
-  if (spec.shape === 'octagon') {
-    if (isOctagonOutside(x, z, spec.from, spec.to)) return null;
-    return {
-      onPerim: isOctagonPerimeter(x, z, spec.from, spec.to),
-      isCorner: isOctagonCorner(x, z, spec.from, spec.to),
-    };
-  }
-  const [x0, _y0, z0] = spec.from;
-  const [x1, _y1, z1] = spec.to;
+  const role = classifyFootprintCell(x, z, spec.from, spec.to, spec.shape);
+  if (role === 'outside') return null;
   return {
-    onPerim: x === x0 || x === x1 || z === z0 || z === z1,
-    isCorner: (x === x0 || x === x1) && (z === z0 || z === z1),
+    onPerim: role === 'perimeter',
+    isCorner: role === 'perimeter' && isFootprintCorner(x, z, spec.from, spec.to, spec.shape),
   };
 };
 

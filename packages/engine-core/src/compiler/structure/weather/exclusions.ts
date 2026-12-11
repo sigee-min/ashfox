@@ -1,6 +1,6 @@
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import { isOctagonOutside } from '../ops/octagon';
+import { visitRoomInteriorBoxes } from '../ops/octagon';
 
 export interface WeatheringExclusions {
   readonly isRoomInterior: (x: number, y: number, z: number) => boolean;
@@ -80,31 +80,6 @@ class Coverage {
   }
 }
 
-/** For each octagonal row, find the first interior X and reflect it at the room center. */
-const firstOctagonX = ({ from, to }: StructureRoomMeta, z: number): number => {
-  let low = from[0] + 1;
-  let high = Math.floor((from[0] + to[0]) / 2);
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    if (isOctagonOutside(mid, z, from, to)) low = mid + 1;
-    else high = mid;
-  }
-  return low;
-};
-
-const addRoomInterior = (add: AddBox, room: StructureRoomMeta, depth: number): void => {
-  const [x0, y0, z0] = room.from;
-  const [x1, y1, z1] = room.to;
-  if (room.shape !== 'octagon') {
-    add([x0 + 1, y0 + 1, z0 + 1], [x1 - 1, y1 - 1, z1 - 1]);
-    return;
-  }
-  for (let z = Math.max(-1, z0 + 1); z <= Math.min(depth, z1 - 1); z += 1) {
-    const start = firstOctagonX(room, z);
-    add([start, y0 + 1, z], [x1 - (start - x0), y1 - 1, z]);
-  }
-};
-
 /** A breach protects the whole footprint at or beyond the floor/ceiling and the wall corners. */
 const addBreachProtection = (add: AddBox, { from, to }: StructureRoomMeta, h: number): void => {
   const [x0, y0, z0] = from;
@@ -143,7 +118,7 @@ export const buildWeatheringExclusions = (
   }
   const coverage = new Coverage(size);
   if (rooms.length > 0) {
-    for (const room of rooms) addRoomInterior(coverage.add, room, d);
+    for (const room of rooms) visitRoomInteriorBoxes(room, [-1, d], coverage.add);
     coverage.sealLayer(ROOM_INTERIOR);
     for (const room of rooms) addBreachProtection(coverage.add, room, h);
     coverage.sealLayer(BREACH_PROTECTION);

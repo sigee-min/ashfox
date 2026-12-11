@@ -10,6 +10,13 @@ import {
   type StructureGrid,
   type StructureProduct,
 } from '../../src/index';
+import { analyzeCirculation } from '../../src/audit/structure/circulation';
+import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
+import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
+import { evaluateGridStairGates } from '../../src/audit/structure/stairGates';
+import { analyzeRoofWatertightness } from '../../src/audit/structure/watertight';
+import { classifyRoomCell } from '../../src/compiler/structure/ops/octagon';
+import type { IntVec3 } from '../../src/project/structure/contract';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
@@ -156,6 +163,282 @@ const testWallThicknessAwareAlcoves = (): void => {
   );
 };
 
+const compileFootprint = (
+  shape: 'octagon' | 'rect',
+  width: number,
+  depth: number,
+  kind = 'living',
+  door = true,
+  afterFloor = '',
+): StructureGrid => {
+  const source = `ashfox 1 structure rooms {
+    size = (${width + 5}b, 9b, ${depth + 6}b);
+    palette { stone = "minecraft:stone_bricks"; ${door ? 'door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";' : ''} }
+    floor f { y = 1b; height = 5b;
+      room r { from = (2b, 3b); size = (${width}b, ${depth}b); shape = ${shape}; kind = ${kind}; floor = stone; wall = stone; ceiling = stone; }
+      ${door ? 'facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }' : ''}
+    }
+    ${afterFloor}
+  }`;
+  return compileStructureUnits(
+    'rooms.ashfox',
+    new Map([['rooms.ashfox', parseStructureSource(source, 'rooms.ashfox')]]),
+    {},
+    rel,
+  ).grid;
+};
+
+const cellIndex = (grid: StructureGrid, x: number, y: number, z: number): number =>
+  (y * grid.size[2] + z) * grid.size[0] + x;
+
+const testShellMasks = (grid: StructureGrid, expectedInteriorColumns: number): void => {
+  const room = grid.rooms[0]!;
+  const [w, h, d] = grid.size;
+  const [y0, y1] = [room.from[1], room.to[1]];
+  const meta = buildPaletteMeta(grid.states);
+  const enc = analyzeEnclosure(grid, meta);
+  let interiorColumns = 0;
+  for (let z = 0; z < d; z += 1) {
+    for (let x = 0; x < w; x += 1) {
+      // Use the emitted floor and an uninterrupted wall layer, not the classifier as the oracle.
+      const floor = grid.voxels[cellIndex(grid, x, y0, z)]! > 0;
+      const inner = floor && grid.voxels[cellIndex(grid, x, y0 + 3, z)]! <= 0;
+      if (inner) interiorColumns += 1;
+      assert.equal(enc.topCoverY[z * w + x], floor ? y1 : -1, `cover (${x},${z})`);
+      for (let y = 0; y < h; y += 1) {
+        const inSpan = y > y0 && y < y1;
+        const role =
+          !floor || y < y0 || y > y1 ? 'outside' : inner && inSpan ? 'interior' : 'perimeter';
+        assert.equal(classifyRoomCell(room, x, y, z), role, `role (${x},${y},${z})`);
+        assert.equal(enc.interiorMask[cellIndex(grid, x, y, z)], Number(inner && inSpan));
+      }
+    }
+  }
+  assert.equal(interiorColumns, expectedInteriorColumns);
+  assert.equal(enc.interiorCells, interiorColumns * (y1 - y0 - 1));
+  assert.equal(enc.skyLeakCells, 0);
+  assert.equal(enc.envelopeBreachCells, 0);
+  const circ = analyzeCirculation(grid, meta, enc.interiorMask);
+  assert.equal(circ.walkableCells, interiorColumns);
+  assert.equal(circ.reachableCells, interiorColumns);
+  assert.deepEqual(circ.unreachableRooms, []);
+};
+
+const changeVoxels = (
+  grid: StructureGrid,
+  changes: readonly (readonly [IntVec3, string])[],
+): StructureGrid => {
+  const voxels = Int32Array.from(grid.voxels);
+  const states = [...grid.states];
+  for (const [[x, y, z], state] of changes) {
+    if (!states.includes(state)) states.push(state);
+    voxels[cellIndex(grid, x, y, z)] = states.indexOf(state);
+  }
+  return { ...grid, states, voxels: publishReadonly(voxels) };
+};
+
+const testRoomLeaks = (grid: StructureGrid, wall: IntVec3, inside: IntVec3): void => {
+  const [x, , z] = inside;
+  const room = grid.rooms[0]!;
+  const breached = changeVoxels(grid, [
+    [wall, 'minecraft:air'],
+    [[x, room.to[1], z], 'minecraft:air'],
+  ]);
+  const enc = analyzeEnclosure(breached, buildPaletteMeta(breached.states));
+  assert.equal(enc.skyLeakCells, 1);
+  assert.deepEqual(enc.leakTargets, [`r(${x},${room.from[1] + 1},${z})`]);
+  assert.equal(enc.envelopeBreachCells, 1);
+  assert.deepEqual(enc.envelopeBreachTargets, [`r(${wall.join(',')})`]);
+};
+
+const testStairApproaches = (grid: StructureGrid): void => {
+  const room = grid.rooms[0]!;
+  const upper = { ...room, name: 'upper', from: [2, 6, 3] as const, to: [18, 11, 23] as const };
+  const entryCells = [
+    [3, 2, 4],
+    [4, 2, 5],
+    [5, 2, 5],
+    [6, 6, 6],
+  ] as const;
+  const exitCells = [
+    [3, 7, 4],
+    [4, 7, 5],
+    [5, 7, 5],
+    [6, 11, 6],
+  ] as const;
+  const result = evaluateGridStairGates(
+    {
+      ...grid,
+      rooms: [room, upper],
+      stairs: [
+        {
+          id: 'steps',
+          style: 'straight',
+          inRoom: 'r',
+          facing: 'south',
+          exitFacing: 'south',
+          yFrom: 1,
+          yTo: 6,
+          stepCells: [],
+          entryCells,
+          exitCells,
+        },
+      ],
+    },
+    () => true,
+    () => true,
+  );
+  assert.deepEqual(result.stairEntryBlocked, ['steps@(3,2,4)', 'steps@(4,2,5)', 'steps@(6,6,6)']);
+  assert.deepEqual(result.stairExitBlocked, ['steps@(3,7,4)', 'steps@(4,7,5)', 'steps@(6,11,6)']);
+};
+
+const testCornerCirculation = (): void => {
+  const tower = compileFootprint('octagon', 17, 21, 'living', false);
+  const corner = [3, 2, 4] as const;
+  const supported = changeVoxels(tower, [[[3, 1, 4], 'minecraft:stone_bricks']]);
+  const exterior = {
+    ...supported,
+    openings: [
+      { kind: 'door', room: 'r', wall: 'south', from: [10, 2, 23], to: [10, 3, 23] },
+    ] as const,
+    stairs: [
+      {
+        id: 'outside',
+        style: 'straight',
+        facing: 'south',
+        exitFacing: 'south',
+        yFrom: 1,
+        yTo: 2,
+        stepCells: [],
+        entryCells: [corner],
+        exitCells: [],
+      },
+    ] as const,
+  };
+  const meta = buildPaletteMeta(exterior.states);
+  const enc = analyzeEnclosure(exterior, meta);
+  const circ = analyzeCirculation(exterior, meta, enc.interiorMask);
+  assert.deepEqual(
+    circ.doorToStairDisconnected,
+    [],
+    'cut-off corner must seed exterior circulation',
+  );
+  assert.deepEqual(circ.unreachableRooms, ['r'], 'sealed tower must remain unreachable');
+
+  // A separately declared room in a cut-off corner must not lend its reachable cell to the tower.
+  const annex = {
+    ...tower.rooms[0]!,
+    name: 'annex',
+    shape: 'rect' as const,
+    to: [4, 6, 5] as const,
+  };
+  const shared = {
+    ...supported,
+    rooms: [tower.rooms[0]!, annex],
+    sockets: [{ id: 'entry', schema: 'std.entry', position: corner, normal: 'south' }] as const,
+  };
+  const sharedEnclosure = analyzeEnclosure(shared, meta);
+  const sharedCirc = analyzeCirculation(shared, meta, sharedEnclosure.interiorMask);
+  assert.deepEqual(sharedCirc.unreachableRooms, ['r']);
+  assert.equal(sharedCirc.reachableCells, 1);
+};
+
+const testFloorBoundaryCirculation = (shape: 'rect' | 'octagon'): void => {
+  const sealed = compileFootprint(shape, 17, 21, 'living', false);
+  const room = sealed.rooms[0]!;
+  const [x, y, z] = [10, room.from[1], 13];
+  const grid = changeVoxels(sealed, [
+    [[x, y, z], 'minecraft:air'],
+    [[x, y - 1, z], 'minecraft:stone_bricks'],
+  ]);
+  const meta = buildPaletteMeta(grid.states);
+  const enc = analyzeEnclosure(grid, meta);
+  const circ = analyzeCirculation(grid, meta, enc.interiorMask);
+  // A supported cell in the room's floor opening is not an exterior entrance.
+  assert.equal(classifyRoomCell(room, x, y, z), 'perimeter');
+  assert.ok(circ.walkableCells > 0);
+  assert.equal(circ.reachableCells, 0, shape);
+  assert.deepEqual(circ.unreachableRooms, ['r']);
+};
+
+const testRoofExclusions = (
+  grid: StructureGrid,
+  wall: IntVec3,
+  inside: IntVec3,
+  outside: IntVec3,
+): void => {
+  const changes = [wall, inside, outside].flatMap(
+    ([x, y, z]) =>
+      [
+        [[x, y, z], 'minecraft:spruce_stairs[facing=north,half=bottom,shape=straight]'],
+        [[x, y + 1, z], 'minecraft:spruce_stairs[facing=east,half=bottom,shape=straight]'],
+      ] satisfies readonly (readonly [IntVec3, string])[],
+  );
+  const changed = changeVoxels(grid, changes);
+  const meta = buildPaletteMeta(changed.states);
+  const enc = analyzeEnclosure(changed, meta);
+  const roof = analyzeRoofWatertightness(changed, meta, enc.interiorMask, enc.topCoverY);
+  assert.equal(roof.leakCount, 2);
+  assert.deepEqual(
+    [...roof.leakTargets].sort(),
+    [wall, outside].map((p) => `valley(${p.join(',')})`).sort(),
+  );
+};
+
+const testPartialRoofCoverage = (): void => {
+  // 39 uncovered columns leaves 222/261 >= 85%; 40 leaves 221/261 < 85%.
+  // All chamfer walls stay intact. Counting them as interior shifts the threshold.
+  for (const [width, depth] of [
+    [17, 21],
+    [21, 17],
+  ] as const) {
+    for (const holes of [39, 40]) {
+      const carve = `carve { from = (7b, 6b, 9b); to = (14b, 6b, 12b); }
+        carve { from = (7b, 6b, 13b); to = (${holes === 39 ? 13 : 14}b, 6b, 13b); }`;
+      const grid = compileFootprint('octagon', width, depth, 'living', false, carve);
+      const room = grid.rooms[0]!;
+      const enc = analyzeEnclosure(grid, buildPaletteMeta(grid.states));
+      const [w, , d] = grid.size;
+      let uncovered = 0;
+      for (let z = 0; z < d; z += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const at = (y: number) => grid.voxels[cellIndex(grid, x, y, z)]!;
+          if (at(1) > 0 && at(4) <= 0 && at(6) <= 0) uncovered += 1;
+        }
+      }
+      assert.equal(uncovered, holes);
+      assert.equal(room.enclosed, holes === 39);
+      assert.equal(enc.interiorCells, holes === 39 ? 261 * 4 : 0);
+      assert.equal(enc.skyLeakCells, holes === 39 ? 39 : 0);
+    }
+  }
+};
+
+const testFootprintAudits = (): void => {
+  const oct = compileFootprint('octagon', 17, 21);
+  const rect = compileFootprint('rect', 17, 21);
+  testShellMasks(rect, 285);
+  testShellMasks(oct, 261);
+  testShellMasks(compileFootprint('octagon', 21, 17), 261);
+  testRoomLeaks(rect, [2, 4, 5], [3, 4, 5]);
+  testRoomLeaks(oct, [4, 4, 5], [5, 4, 5]);
+  testRoomLeaks(oct, [10, 4, 3], [10, 4, 4]);
+  testStairApproaches(oct);
+  testCornerCirculation();
+  testFloorBoundaryCirculation('rect');
+  testFloorBoundaryCirculation('octagon');
+  testRoofExclusions(oct, [4, 3, 5], [8, 3, 8], [3, 3, 4]);
+  testRoofExclusions(rect, [2, 3, 5], [8, 3, 8], [1, 3, 4]);
+
+  const court = compileFootprint('octagon', 17, 21, 'courtyard', false);
+  const meta = buildPaletteMeta(court.states);
+  const enc = analyzeEnclosure(court, meta);
+  assert.equal(enc.interiorCells, 0);
+  assert.equal(enc.skyLeakCells, 0);
+  assert.equal(enc.roofedInteriorChecked, false);
+  assert.equal(analyzeCirculation(court, meta, enc.interiorMask).walkableCells, 0);
+};
+
 const SHOWCASE_STRUCTURES = [
   'tavern',
   'blacksmith',
@@ -199,6 +482,8 @@ const testShowcaseEnvelopesAndGlb = async (): Promise<void> => {
 const run = async (): Promise<void> => {
   testExteriorEnvelopeGate();
   testWallThicknessAwareAlcoves();
+  testFootprintAudits();
+  testPartialRoofCoverage();
   await testShowcaseEnvelopesAndGlb();
   console.log('ashfox exterior envelope integrity and showcase audit tests ok');
 };

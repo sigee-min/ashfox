@@ -2,6 +2,7 @@ import type { CardinalFacing } from '../../project/structure/contract';
 import { parseBlockState } from '../../project/structure/state';
 import type { AuditSuggestedFix } from '../contract';
 import type { StructureGrid } from '../../compiler/structure/contract';
+import { classifyRoomCell } from '../../compiler/structure/ops/octagon';
 import type { PaletteStateMeta } from './paletteMeta';
 
 export interface WatertightResult {
@@ -197,10 +198,7 @@ const hasUnbackedValleyPocket = (
 };
 
 const isInsideDeclaredRoom = (grid: StructureGrid, x: number, y: number, z: number): boolean =>
-  grid.rooms.some(
-    (r) =>
-      x > r.from[0] && x < r.to[0] && y > r.from[1] && y < r.to[1] && z > r.from[2] && z < r.to[2],
-  );
+  grid.rooms.some((r) => classifyRoomCell(r, x, y, z) === 'interior');
 
 const hasFlankingSlope = (
   grid: StructureGrid,
