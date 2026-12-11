@@ -25,7 +25,7 @@ sprite gem {
     points = [(44px, 88px), (48px, 28px), (64px, 16px), (80px, 28px), (84px, 88px)];
     material = amethyst;
     shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
-    pattern gradient { axis = y; to_material = prism; dither = false; seed = 11; }
+    pattern gradient { axis = y; to_material = prism; dither = false; }
     grain { mode = soft; amount = 1; seed = 13; }
   }
   star glint_star {

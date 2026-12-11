@@ -185,7 +185,7 @@ sprite skewed_panel {
     x = 4px; y = 4px; width = 120px; height = 120px;
     material = bezel;
     shade { form = bevel; light = top_left; contrast = 3; axis = [(4px, 64px), (124px, 64px)]; }
-    pattern gradient { axis = x; dither = false; seed = 1; }
+    pattern gradient { axis = x; dither = false; }
   }
 }`);
 const skewedUiAudit = evaluateSpriteQuality(skewedUiPanel);

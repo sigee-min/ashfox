@@ -22,7 +22,7 @@ sprite heater_shield {
     ry = 51px;
     material = eq.cobalt_alloy;
     shade { form = bevel; model = metal; light = top_left; contrast = 2; specular = 2; bevel_width = 8px; axis = [(26px, 20px), (102px, 110px)]; }
-    pattern gradient { axis = y; to_material = eq.plate_steel; dither = false; seed = 9; }
+    pattern gradient { axis = y; to_material = eq.plate_steel; dither = false; }
     grain directional { axis = vertical; amount = 1; seed = 23; }
     clip_to = shield_rim;
     inset = 7.5px;

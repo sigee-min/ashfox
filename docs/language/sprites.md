@@ -78,7 +78,7 @@ sprite badge {
     points = [(28px, 20px), (100px, 20px), (104px, 68px), (64px, 112px), (24px, 68px)];
     material = gold;
     shade { form = bevel; model = gold; light = top_left; contrast = 3; specular = 2; axis = [(32px, 32px), (96px, 96px)]; }
-    pattern gradient { axis = radial; to_material = bronze; dither = false; seed = 7; }
+    pattern gradient { axis = radial; to_material = bronze; dither = false; }
     grain { mode = clustered; amount = 1; seed = 11; }
   }
   ellipse inlay_gem {

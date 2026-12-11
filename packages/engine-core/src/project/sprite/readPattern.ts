@@ -34,13 +34,12 @@ const readPatternFirst = (
     return { kind };
   }
   if (kind === 'gradient') {
-    readRecord(file, p, pointer, ['kind', 'axis'], ['to_material', 'dither', 'seed']);
+    readRecord(file, p, pointer, ['kind', 'axis'], ['to_material', 'dither']);
     return {
       kind,
       axis: readChoice(file, p.axis, `${pointer}/axis`, ['x', 'y', 'radial']),
       to_material: optMat(file, p.to_material, materials, `${pointer}/to_material`),
       dither: p.dither === undefined ? false : readBool(file, p.dither, `${pointer}/dither`),
-      seed: p.seed === undefined ? 0 : readInt(file, p.seed, `${pointer}/seed`, 0, 0xffffffff),
     };
   }
   if (kind === 'blotch') {
@@ -108,6 +107,32 @@ const readBrickOrPlank = (
   };
 };
 
+const readDither = (
+  file: string,
+  p: RecordValue,
+  materials: ReadonlySet<string>,
+  pointer: string,
+): SpritePatternSpec => {
+  const mode = readChoice(file, p.mode, `${pointer}/mode`, ['bayer', 'cluster']);
+  if (mode === 'bayer') {
+    readRecord(file, p, pointer, ['kind', 'mode', 'density'], ['to_material']);
+    return {
+      kind: 'dither',
+      mode,
+      density: readNum(file, p.density, `${pointer}/density`, 0, 1),
+      to_material: optMat(file, p.to_material, materials, `${pointer}/to_material`),
+    };
+  }
+  readRecord(file, p, pointer, ['kind', 'mode', 'density'], ['seed', 'to_material']);
+  return {
+    kind: 'dither',
+    mode,
+    density: readNum(file, p.density, `${pointer}/density`, 0, 1),
+    seed: p.seed === undefined ? 0 : readInt(file, p.seed, `${pointer}/seed`, 0, 0xffffffff),
+    to_material: optMat(file, p.to_material, materials, `${pointer}/to_material`),
+  };
+};
+
 const readPatternSecond = (
   file: string,
   p: RecordValue,
@@ -137,14 +162,7 @@ const readPatternSecond = (
     };
   }
   if (kind === 'dither') {
-    readRecord(file, p, pointer, ['kind', 'mode', 'density'], ['seed', 'to_material']);
-    return {
-      kind,
-      mode: readChoice(file, p.mode, `${pointer}/mode`, ['bayer', 'cluster']),
-      density: readNum(file, p.density, `${pointer}/density`, 0, 1),
-      seed: p.seed === undefined ? 0 : readInt(file, p.seed, `${pointer}/seed`, 0, 0xffffffff),
-      to_material: optMat(file, p.to_material, materials, `${pointer}/to_material`),
-    };
+    return readDither(file, p, materials, pointer);
   }
   readRecord(file, p, pointer, ['kind', 'count', 'seed'], ['crack_material']);
   return {
