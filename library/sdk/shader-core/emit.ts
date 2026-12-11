@@ -1,17 +1,20 @@
 /**
- * Deterministic, dependency-free shader-core dialect emitter.
+ * Deterministic shader-core dialect emitter.
  *
  * Kernels in `*.core.glsl` are written in a pure GLSL subset: no engine I/O
  * (`uniform`, `varying`, samplers, textures, preprocessor) and scalar
- * broadcasts spelled `ashfoxVec3(s)`. The emitter translates them mechanically
+ * broadcasts spelled `ashfoxVec3(s)`. Surface constants are projected from the
+ * tier-invariant spec. The emitter translates the kernels mechanically
  * and splices them between `// @ashfox:generated-start <module>` and
  * `// @ashfox:generated-end <module>` markers inside engine shader files.
  */
 
+import { SURFACE_TUNING } from '../spec/surface.ts';
+
 export type ShaderCoreDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';
 
 export type ShaderCoreModule =
-  'noise' | 'sky' | 'aerial' | 'waterOptics' | 'wetness' | 'terrainPom' | 'particles';
+  'noise' | 'sky' | 'aerial' | 'waterOptics' | 'wetness' | 'surface' | 'terrainPom' | 'particles';
 
 const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
   noise: [],
@@ -19,7 +22,8 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   aerial: [],
   waterOptics: [],
   wetness: ['noise'],
-  terrainPom: [],
+  surface: ['noise'],
+  terrainPom: ['surface'],
   particles: ['noise'],
 };
 
@@ -41,6 +45,7 @@ const IMPURE_KERNEL_PATTERNS: readonly RegExp[] = [
 ];
 
 const HLSL_TOKENS: readonly (readonly [RegExp, string])[] = [
+  [/\buvec([234])\b/g, 'uint$1'],
   [/\bivec([234])\b/g, 'int$1'],
   [/\bvec([234])\b/g, 'float$1'],
   [/\bmat([234])\b/g, 'float$1x$1'],
@@ -105,6 +110,14 @@ const normalizeLines = (source: string): string[] => {
   return lines;
 };
 
+const projectSurfaceTuning = (source: string): string =>
+  replaceCalls(source, 'ashfoxSurfaceTuning', (key) => {
+    const entry = Object.entries(SURFACE_TUNING).find(([name]) => name === key);
+    if (!entry) throw new Error(`shader-core: unknown surface tuning key ${key}`);
+    const value = entry[1];
+    return Number.isInteger(value) ? `${value}.0` : String(value);
+  });
+
 /** Emits one kernel module in `dialect`; identical inputs always produce identical bytes. */
 export const emitShaderCore = (
   module: ShaderCoreModule,
@@ -117,7 +130,8 @@ export const emitShaderCore = (
   if (impure)
     throw new Error(`shader-core: ${module} kernel violates the pure subset (${impure.source})`);
   const header = `// Generated from library/sdk/shader-core/${module}.core.glsl (${dialect}); do not edit.`;
-  return [header, ...normalizeLines(translate(source))].join('\n');
+  const projected = module === 'surface' ? projectSurfaceTuning(source) : source;
+  return [header, ...normalizeLines(translate(projected))].join('\n');
 };
 
 /**

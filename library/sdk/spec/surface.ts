@@ -1,0 +1,78 @@
+/** Tier-invariant world surface optics; model authoring palettes remain separate. */
+type WeatheringClass = 'moss' | 'grime' | 'damp' | 'dust' | 'none';
+type SurfaceClassSpec<F0 extends number | 'albedo'> = Readonly<{
+  /** Linear dielectric F0, or the albedo itself for a conductor. */
+  f0: F0;
+  clearcoat: number;
+  clearcoatRoughness: number;
+  microRoughnessAmp: number;
+  weatheringClass: WeatheringClass;
+}>;
+
+type DielectricClass =
+  'stone' | 'brick' | 'cobble' | 'plaster' | 'wood' | 'glass' | 'ceramic_tile' | 'soil' | 'foliage';
+type SurfaceClassesSpec = Readonly<Record<DielectricClass, SurfaceClassSpec<number>>> &
+  Readonly<{ metal: SurfaceClassSpec<'albedo'> }>;
+
+const surfaceClass = <F0 extends number | 'albedo'>(
+  f0: F0,
+  clearcoat: number,
+  clearcoatRoughness: number,
+  microRoughnessAmp: number,
+  weatheringClass: WeatheringClass,
+): SurfaceClassSpec<F0> =>
+  Object.freeze({ f0, clearcoat, clearcoatRoughness, microRoughnessAmp, weatheringClass });
+
+export const SURFACE_CLASSES = Object.freeze({
+  stone: surfaceClass(0.04, 0, 0.8, 0.1, 'moss'),
+  brick: surfaceClass(0.04, 0, 0.8, 0.1, 'grime'),
+  cobble: surfaceClass(0.04, 0, 0.7, 0.12, 'moss'),
+  plaster: surfaceClass(0.03, 0, 0.9, 0.06, 'damp'),
+  wood: surfaceClass(0.04, 0.05, 0.6, 0.08, 'damp'),
+  metal: surfaceClass('albedo', 0.2, 0.3, 0.04, 'grime'),
+  glass: surfaceClass(0.04, 0.6, 0.08, 0, 'none'),
+  ceramic_tile: surfaceClass(0.05, 0.35, 0.25, 0.03, 'dust'),
+  soil: surfaceClass(0.02, 0, 1, 0.12, 'damp'),
+  foliage: surfaceClass(0.04, 0.1, 0.5, 0.04, 'none'),
+} satisfies SurfaceClassesSpec);
+
+type SurfaceTuningSpec = Readonly<{
+  macroNearM: number;
+  macroFarM: number;
+  macroAlbedoAmp: number;
+  macroHueAmp: number;
+  macroRoughnessAmp: number;
+  bevelWidthM: number;
+  bevelHighlightGain: number;
+  borderWidthM: number;
+  mossHeightM: number;
+  mossFalloff: number;
+  grimeHeightM: number;
+  grimeFalloff: number;
+  dampHeightM: number;
+  dampFalloff: number;
+  dustHeightM: number;
+  dustFalloff: number;
+  detailScaleM: number;
+}>;
+
+/** Physical lengths in metres; amplitudes are signed-signal magnitudes. */
+export const SURFACE_TUNING = Object.freeze({
+  macroNearM: 24,
+  macroFarM: 96,
+  macroAlbedoAmp: 0.07,
+  macroHueAmp: 0.03,
+  macroRoughnessAmp: 0.06,
+  bevelWidthM: 0.035,
+  bevelHighlightGain: 0.2,
+  borderWidthM: 0.08,
+  mossHeightM: 0.8,
+  mossFalloff: 2,
+  grimeHeightM: 1.2,
+  grimeFalloff: 1.5,
+  dampHeightM: 0.6,
+  dampFalloff: 2,
+  dustHeightM: 2,
+  dustFalloff: 1,
+  detailScaleM: 0.08,
+} satisfies SurfaceTuningSpec);

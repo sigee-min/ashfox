@@ -168,9 +168,10 @@ for (const [i, chunk] of chunks.entries()) {
 }
 // Grass-side relief uses the full soil depth (0.02m) in the serialized POM array.
 // Additive _LIGHT_BAKE follows greedy geometry and meshopt remapping without light splits (#688).
+// Canonical surface layers add terrain material extras to each chunk GLB (#796).
 assert.deepEqual(chunks.map(digestChunk), [
-  '5619ff15a96815bd42e753606cf438ff3a4de5f448fb04ff7bc84b060a55471e',
-  '73bab865dc213f2083aa5314991124840ba920e05674201788b81df6b0631834',
+  '821e8600038859718756b0c335598741612f1a58dfbd1dd6e44d3dff0a9695a3',
+  '5348a46c84e526dc41d3b02439a4523e67e9634fc52d65097a675358c6849a7e',
 ]);
 
 const trackReads = <T, K extends keyof T>(value: T, key: K, onRead: () => void): T => {

@@ -2,6 +2,37 @@
   "description": "Staged adoption manifest for check:sdk-parity: spec symbols each engine SDK has not adopted yet. Remove entries as Phases adopt them; the gate fails on stale entries.",
   "pending": {
     "three": {
+      "surfaceClasses": [
+        "stone",
+        "brick",
+        "cobble",
+        "plaster",
+        "wood",
+        "metal",
+        "glass",
+        "ceramic_tile",
+        "soil",
+        "foliage"
+      ],
+      "surfaceTuning": [
+        "macroNearM",
+        "macroFarM",
+        "macroAlbedoAmp",
+        "macroHueAmp",
+        "macroRoughnessAmp",
+        "bevelWidthM",
+        "bevelHighlightGain",
+        "borderWidthM",
+        "mossHeightM",
+        "mossFalloff",
+        "grimeHeightM",
+        "grimeFalloff",
+        "dampHeightM",
+        "dampFalloff",
+        "dustHeightM",
+        "dustFalloff",
+        "detailScaleM"
+      ],
       "water": [
         "ior",
         "ripplePx",
@@ -77,6 +108,37 @@
       "interface": ["setWetness"]
     },
     "godot": {
+      "surfaceClasses": [
+        "stone",
+        "brick",
+        "cobble",
+        "plaster",
+        "wood",
+        "metal",
+        "glass",
+        "ceramic_tile",
+        "soil",
+        "foliage"
+      ],
+      "surfaceTuning": [
+        "macroNearM",
+        "macroFarM",
+        "macroAlbedoAmp",
+        "macroHueAmp",
+        "macroRoughnessAmp",
+        "bevelWidthM",
+        "bevelHighlightGain",
+        "borderWidthM",
+        "mossHeightM",
+        "mossFalloff",
+        "grimeHeightM",
+        "grimeFalloff",
+        "dampHeightM",
+        "dampFalloff",
+        "dustHeightM",
+        "dustFalloff",
+        "detailScaleM"
+      ],
       "atmo": [
         "skyRadius",
         "csmCascades",
@@ -206,6 +268,37 @@
       "interface": ["set_wetness"]
     },
     "unity": {
+      "surfaceClasses": [
+        "stone",
+        "brick",
+        "cobble",
+        "plaster",
+        "wood",
+        "metal",
+        "glass",
+        "ceramic_tile",
+        "soil",
+        "foliage"
+      ],
+      "surfaceTuning": [
+        "macroNearM",
+        "macroFarM",
+        "macroAlbedoAmp",
+        "macroHueAmp",
+        "macroRoughnessAmp",
+        "bevelWidthM",
+        "bevelHighlightGain",
+        "borderWidthM",
+        "mossHeightM",
+        "mossFalloff",
+        "grimeHeightM",
+        "grimeFalloff",
+        "dampHeightM",
+        "dampFalloff",
+        "dustHeightM",
+        "dustFalloff",
+        "detailScaleM"
+      ],
       "atmo": [
         "skyRadius",
         "csmLightFar",

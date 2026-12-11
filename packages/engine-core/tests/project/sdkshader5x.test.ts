@@ -48,6 +48,14 @@ const ASSET_IDS = ['world.demo'];
     THREE.ShaderLib.standard.fragmentShader,
   );
   assert.match(arr.vertexShader, /vAshfoxMacroVal\s*=/);
+  // The same guarded noise section feeds both standalone POM and POM+aerial.
+  const shared = /#ifndef ASHFOX_SHARED_NOISE[\s\S]*?#endif/;
+  const pomNoise = shared.exec(arr.vertexShader)?.[0];
+  assert.ok(pomNoise);
+  assert.equal(pomNoise, shared.exec(WORLD_AERIAL_VERT_PARS)?.[0]);
+  assert.match(arr.vertexShader, /ashfoxSurfaceMacroSignal\(worldPos, macroScales\)/);
+  assert.match(arr.vertexShader, /gradX = ashfoxUvLinear\(dx, hash, mask, 0\.0\)/);
+  assert.match(arr.vertexShader, /gradY = ashfoxUvLinear\(dy, hash, mask, 0\.0\)/);
   assert.match(arr.vertexShader, /vAshfoxTView\s*=/);
   assert.match(arr.vertexShader, /ashfoxVoxelT/);
   assert.equal(/ashfoxSmoothNoise|SmoothNoise/.test(arr.fragmentShader), false);
@@ -84,6 +92,39 @@ const ASSET_IDS = ['world.demo'];
     false,
   );
   assert.match(gdTerrain, /for \(int i = 0; i < 3; i\+\+\)/);
+}
+
+// Execute the emitted UV transform: all quarter turns, mirror and identity,
+// and the same linear transform on derivatives without the UV pivot.
+{
+  const core = readRepo('library/sdk/shader-core/surface.core.glsl');
+  const body = /vec2 ashfoxUvLinear\([^)]*\) \{([\s\S]*?)\n\}/.exec(core)?.[1];
+  assert.ok(body);
+  const js = body
+    .replace('vec2 result = uv;', 'let result = { ...uv };')
+    .replace(/\buint (\w+) =/g, 'let $1 =')
+    .replace(/\b(\d+)u\b/g, '$1');
+  type Vec2 = { x: number; y: number };
+  const transform = new Function('uv', 'hash', 'mask', 'pivot', 'vec2', js) as (
+    uv: Vec2,
+    hash: number,
+    mask: number,
+    pivot: number,
+    vec2: (x: number, y: number) => Vec2,
+  ) => Vec2;
+  const vec2 = (x: number, y: number): Vec2 => ({ x, y });
+  const uv = vec2(0.25, 0.125);
+  const dx = vec2(0.0625, -0.125);
+  const expected = [uv, vec2(0.875, 0.25), vec2(0.75, 0.875), vec2(0.125, 0.75)];
+  for (let hash = 0; hash < 8; hash++) {
+    assert.deepEqual(transform(uv, hash, 0, 1, vec2), uv);
+    assert.deepEqual(transform(uv, hash, 1, 1, vec2), expected[hash & 3]);
+    const transformed = transform(uv, hash, 3, 1, vec2);
+    const next = transform(vec2(uv.x + dx.x, uv.y + dx.y), hash, 3, 1, vec2);
+    const derivative = transform(dx, hash, 3, 0, vec2);
+    assert.deepEqual(vec2(next.x - transformed.x, next.y - transformed.y), derivative);
+    if (hash & 4) assert.equal(transformed.x, 1 - expected[hash & 3]!.x);
+  }
 }
 
 // 3. Ground flora vertex distance collapse (95m..130m -> height 0) across all 3 SDKs
@@ -287,21 +328,21 @@ const ASSET_IDS = ['world.demo'];
     assert.match(host, call, `${name} sky darkens night clouds from the horizon luminance`);
   }
   const terrains = [
-    ['three', 'library/sdk/three/adapters/v185/shaders/worldPom.glsl', ['terrainPom']],
+    ['three', 'library/sdk/three/adapters/v185/shaders/worldPom.glsl', []],
     [
       'three-aerial',
       'library/sdk/three/adapters/v185/shaders/worldAerial.glsl',
-      ['noise', 'sky', 'aerial'],
+      ['noise', 'surface', 'terrainPom', 'sky', 'aerial'],
     ],
     [
       'godot',
       'library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
-      ['terrainPom', 'aerial'],
+      ['noise', 'surface', 'terrainPom', 'aerial'],
     ],
     [
       'unity',
       'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
-      ['terrainPom', 'aerial'],
+      ['noise', 'surface', 'terrainPom', 'aerial'],
     ],
   ] as const;
   for (const [name, rel, expected] of terrains) {

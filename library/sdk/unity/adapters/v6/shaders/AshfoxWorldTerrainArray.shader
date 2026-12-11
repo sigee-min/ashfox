@@ -74,28 +74,145 @@ Shader "Ashfox/WorldTerrainArray"
                 return clamp(exp(-minD / 11.0), 0.03, 1.0);
             }
 
-            // @ashfox:generated-start terrainPom
-            // Generated from library/sdk/shader-core/terrainPom.core.glsl (hlsl); do not edit.
-            // Terrain macro variation: vertex-hoisted 24m/96m value noise shared by every terrain-array path.
-            float ashfoxCellHash(float2 c) {
-              return frac(sin(dot(c, float2(127.1, 311.7))) * 43758.5453123);
+            // @ashfox:generated-start noise
+            // Generated from library/sdk/shader-core/noise.core.glsl (hlsl); do not edit.
+            // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
+            float ashfoxHash21(float2 p) {
+              float3 p3 = frac(p.xyx * 0.1031);
+              p3 += dot(p3, p3.yzx + 33.33);
+              return frac((p3.x + p3.y) * p3.z);
             }
 
-            float ashfoxSmoothNoise(float2 p) {
+            float ashfoxValueNoise(float2 p) {
               float2 i = floor(p);
               float2 f = frac(p);
               float2 u = f * f * (3.0 - 2.0 * f);
-              float a = ashfoxCellHash(i);
-              float b = ashfoxCellHash(i + float2(1.0, 0.0));
-              float c = ashfoxCellHash(i + float2(0.0, 1.0));
-              float d = ashfoxCellHash(i + float2(1.0, 1.0));
+              float a = ashfoxHash21(i);
+              float b = ashfoxHash21(i + float2(1.0, 0.0));
+              float c = ashfoxHash21(i + float2(0.0, 1.0));
+              float d = ashfoxHash21(i + float2(1.0, 1.0));
               return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
             }
 
+            float ashfoxFbm2(float2 p, float gain) {
+              float2 q = p;
+              float sum = 0.0;
+              float amp = 0.5;
+              for (int i = 0; i < 5; i++) {
+                sum += amp * ashfoxValueNoise(q);
+                q = q * 2.02 + float2(17.0, 9.2);
+                amp *= gain;
+              }
+              return sum;
+            }
+            // @ashfox:generated-end noise
+
+            // @ashfox:generated-start surface
+            // Generated from library/sdk/shader-core/surface.core.glsl (hlsl); do not edit.
+            // Pure world surface kernels. Tuning arguments are projected from the spec by the emitter.
+            uint ashfoxBlockHash(int3 cell) {
+              uint h = uint(ashfoxHash21(float2(float(cell.x), float(cell.z))) * 65536.0);
+              h = h ^ (uint(cell.x) * 73856093u);
+              h = h ^ (uint(cell.y) * 19349663u);
+              h = h ^ (uint(cell.z) * 83492791u);
+              h = (h ^ (h >> 16u)) * 2146121005u;
+              h = (h ^ (h >> 15u)) * 2221713035u;
+              return h ^ (h >> 16u);
+            }
+
+            // Mask bits: 1 = quarter turns, 2 = mirror, 4 = offset. Pivot is zero for derivatives.
+            float2 ashfoxUvLinear(float2 uv, uint hash, uint mask, float pivot) {
+              uint turn = hash & 3u;
+              float2 result = uv;
+              if ((mask & 1u) != 0u) {
+                if (turn == 1u) { result = float2(pivot - uv.y, uv.x); }
+                if (turn == 2u) { result = float2(pivot - uv.x, pivot - uv.y); }
+                if (turn == 3u) { result = float2(uv.y, pivot - uv.x); }
+              }
+              if ((mask & 2u) != 0u && (hash & 4u) != 0u) {
+                result.x = pivot - result.x;
+              }
+              return result;
+            }
+
+            float2 ashfoxStochasticUv(float2 uv, uint hash, uint mask) {
+              float2 result = ashfoxUvLinear(uv, hash, mask, 1.0);
+              if ((mask & 4u) != 0u) {
+                result += float2(float((hash >> 8u) & 255u), float((hash >> 16u) & 255u)) / 256.0;
+              }
+              return result;
+            }
+
+            // Return the transformed UV and the two transformed, unwrapped texture gradients.
+            float2 ashfoxStochasticUvGrad(float2 uv, float2 dx, float2 dy, uint hash, uint mask, out float2 gradX, out float2 gradY) {
+              gradX = ashfoxUvLinear(dx, hash, mask, 0.0);
+              gradY = ashfoxUvLinear(dy, hash, mask, 0.0);
+              return ashfoxStochasticUv(uv, hash, mask);
+            }
+
+            float ashfoxSurfaceMacroSignal(float3 worldPos, float2 macroScales) {
+              float nearNoise = ashfoxValueNoise(worldPos.xz / max(macroScales.x, 1.0) + worldPos.y * 0.015) * 2.0 - 1.0;
+              float farNoise = ashfoxValueNoise(worldPos.xz / max(macroScales.y, 1.0) + float2(17.3, 9.1)) * 2.0 - 1.0;
+              return clamp(0.65 * nearNoise + 0.35 * farNoise, -1.0, 1.0);
+            }
+
+            // Components: relative albedo value, hue shift, relative roughness.
+            float3 ashfoxMacroVariation(float3 worldPos) {
+              float signal = ashfoxSurfaceMacroSignal(worldPos, float2(24.0, 96.0));
+              return signal * float3(0.07, 0.03, -0.06);
+            }
+
+            float ashfoxEdgeBand(float distanceM, float widthM) {
+              return 1.0 - smoothstep(0.0, widthM, max(0.0, distanceM));
+            }
+
+            // Edges ordered -U, +U, -V, +V; kinds 0=none, 1=exposed, 2=contact, 3=ground.
+            // Only exposed edges bevel. Return tangent-plane tilt XY and highlight weight Z.
+            float3 ashfoxEdgeBevel(float4 edgeDist, uint4 edgeKind) {
+              float widthM = 0.035;
+              float4 band = float4(
+                edgeKind.x == 1u ? ashfoxEdgeBand(edgeDist.x, widthM) : 0.0,
+                edgeKind.y == 1u ? ashfoxEdgeBand(edgeDist.y, widthM) : 0.0,
+                edgeKind.z == 1u ? ashfoxEdgeBand(edgeDist.z, widthM) : 0.0,
+                edgeKind.w == 1u ? ashfoxEdgeBand(edgeDist.w, widthM) : 0.0);
+              float2 tilt = float2(band.y - band.x, band.w - band.z);
+              return float3(tilt, max(max(band.x, band.y), max(band.z, band.w)) * 0.2);
+            }
+
+            float ashfoxContactBand(float distanceM, uint kind) {
+              return kind >= 2u ? ashfoxEdgeBand(distanceM, 0.08) : 0.0;
+            }
+
+            float ashfoxWeatherGradient(float heightM, float extentM, float falloff) {
+              return exp(-max(0.0, heightM) * falloff / extentM);
+            }
+
+            // Weights in moss, grime, damp, dust order. Contact and ground height are independent.
+            float4 ashfoxWeatherMask(float4 edgeDist, uint4 edgeKind, float heightAboveGround, float skyExposure) {
+              float contact = max(max(ashfoxContactBand(edgeDist.x, edgeKind.x), ashfoxContactBand(edgeDist.y, edgeKind.y)),
+                max(ashfoxContactBand(edgeDist.z, edgeKind.z), ashfoxContactBand(edgeDist.w, edgeKind.w)));
+              float sky = clamp(skyExposure, 0.0, 1.0);
+              float moss = ashfoxWeatherGradient(heightAboveGround, 0.8, 2.0);
+              float grime = ashfoxWeatherGradient(heightAboveGround, 1.2, 1.5);
+              float damp = ashfoxWeatherGradient(heightAboveGround, 0.6, 2.0);
+              float dust = ashfoxWeatherGradient(heightAboveGround, 2.0, 1.0);
+              return float4(max(contact, moss) * (1.0 - sky), max(contact, grime), max(contact, damp) * (1.0 - sky), dust * sky);
+            }
+
+            // A bounded, textureless tangent-space detail normal, neutral for classAmp=0.
+            float3 ashfoxDetailNormal(float3 worldPos, float classAmp) {
+              float2 p = (worldPos.xz + worldPos.y * float2(0.37, 0.61)) / 0.08;
+              float du = ashfoxValueNoise(p + float2(0.1, 0.0)) - ashfoxValueNoise(p - float2(0.1, 0.0));
+              float dv = ashfoxValueNoise(p + float2(0.0, 0.1)) - ashfoxValueNoise(p - float2(0.0, 0.1));
+              return normalize(float3(float2(du, dv) * clamp(classAmp, 0.0, 0.12), 1.0));
+            }
+            // @ashfox:generated-end surface
+
+            // @ashfox:generated-start terrainPom
+            // Generated from library/sdk/shader-core/terrainPom.core.glsl (hlsl); do not edit.
+            // Vertex-hoisted terrain macro signal; the surface kernel owns the noise and mixing.
             float ashfoxMacroValue(float3 worldPos, float2 macroScales) {
-              float m24 = ashfoxSmoothNoise(worldPos.xz / max(macroScales.x, 1.0) + worldPos.y * 0.015) * 2.0 - 1.0;
-              float m96 = ashfoxSmoothNoise(worldPos.xz / max(macroScales.y, 1.0) + float2(17.3, 9.1)) * 2.0 - 1.0;
-              return clamp(0.65 * m24 + 0.35 * m96, -1.0, 1.0);
+              return ashfoxSurfaceMacroSignal(worldPos, macroScales);
             }
             // @ashfox:generated-end terrainPom
 
