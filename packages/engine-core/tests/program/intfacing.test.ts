@@ -466,27 +466,30 @@ const measureFacingMisses = (side: number): number => {
     facing_explicit: false,
     rotation_deg: 15,
   }));
-  const room: InteriorRoomInput = {
-    ...makeRoom(props),
-    bounds_to: [4 * side + 1, 5, 4 * side + 1],
-  };
+  const index = facingOccupancyFor(props);
+  let hits = 0;
+  let misses = 0;
+  const onHit = () => void (hits += 1);
+  const onMiss = () => void (misses += 1);
+  for (const p of props) {
+    assert.equal(index.atCell(p.at[0], p.at[2], p.at[1], '', onHit), p);
+    assert.equal(index.atCell(p.at[0] + 2, p.at[2], p.at[1], '', onMiss), undefined);
+  }
+  assert.deepEqual([hits, misses], [props.length, 0]);
+  const room = { ...makeRoom(props), bounds_to: [4 * side + 1, 5, 4 * side + 1] as const };
   const structure = structureOf(room);
-  const solved = solvePropFacings(room, props, structure);
-  assert.equal(solved.length, props.length);
+  assert.equal(solvePropFacings(room, props, structure).length, props.length);
   const snapshot = buildCirculationSnapshot(room, structure, []);
-  const alignment = evaluateInteriorSemanticGates(room, snapshot).find(
-    (gate) => gate.id === 'unpaired_seat_misaligned',
+  const gate = evaluateInteriorSemanticGates(room, snapshot).find(
+    (g) => g.id === 'unpaired_seat_misaligned',
   );
-  assert.deepEqual(alignment?.targets, []);
+  assert.deepEqual(gate?.targets, []);
   return visits;
 };
 
 const smallMisses = measureFacingMisses(4);
 const largeMisses = measureFacingMisses(8);
-assert.ok(
-  largeMisses < smallMisses * 6,
-  `Four times as many seats: ${smallMisses} -> ${largeMisses}`,
-);
+assert.ok(largeMisses < smallMisses * 6, `${smallMisses} -> ${largeMisses}`);
 testIndexedCellParity();
 testCommittedFootprint();
 testFacingSolverAndExplicitPreservation();

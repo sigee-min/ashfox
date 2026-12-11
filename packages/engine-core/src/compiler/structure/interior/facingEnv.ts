@@ -207,6 +207,7 @@ export interface FacingOccupancy {
     z: number,
     y: number,
     selfId: string,
+    onVisit?: () => void,
   ) => InteriorPropSpec | undefined;
   readonly hasBodyAt: (
     key: number,
@@ -251,16 +252,27 @@ class FacingIndex implements FacingOccupancy {
     return rect;
   }
 
-  atCell(x: number, z: number, y: number, selfId: string): InteriorPropSpec | undefined {
-    return this.cells
-      .get(packCellKey(x, z))
-      ?.find(
-        (entry) =>
-          entry.blocksRay &&
-          entry.prop.id !== selfId &&
-          Math.abs(entry.y - y) <= 0.85 &&
-          containsCell(entry.footprint.rect, x, z),
-      )?.prop;
+  atCell(
+    x: number,
+    z: number,
+    y: number,
+    selfId: string,
+    onVisit?: () => void,
+  ): InteriorPropSpec | undefined {
+    const bucket = this.cells.get(packCellKey(x, z));
+    if (!bucket) return undefined;
+    for (const entry of bucket) {
+      onVisit?.();
+      if (
+        entry.blocksRay &&
+        entry.prop.id !== selfId &&
+        Math.abs(entry.y - y) <= 0.85 &&
+        containsCell(entry.footprint.rect, x, z)
+      ) {
+        return entry.prop;
+      }
+    }
+    return undefined;
   }
 
   hasBodyAt(
