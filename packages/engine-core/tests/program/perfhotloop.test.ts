@@ -22,6 +22,7 @@ import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import type { AuditObb } from '../../src/audit/model/primObb';
 import { analyzeRasterStats } from '../../src/audit/raster/rasterStats';
 import { analyzeSilhouettes, obbsTouchWithin } from '../../src/audit/model/silhouette';
+import { resolveModelViewAxes } from '../../src/model/identity';
 import { encodeBase64Bytes } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { coherentValue } from '../../src/compiler/program/asset/texture/cluster';
@@ -206,7 +207,12 @@ const verifyCreatureAuditAndOcclusion = (models: readonly CompiledModel[]): void
     const scene = analyzeSceneGeometry(model.scene, model.textures);
     const anatomy = analyzeAnatomy(scene);
     const raster = analyzeRasterStats(scene, model.textures);
-    const silhouettes = analyzeSilhouettes(scene.obbs, scene.worldMin, scene.worldMax);
+    const silhouettes = analyzeSilhouettes(
+      scene.obbs,
+      scene.worldMin,
+      scene.worldMax,
+      resolveModelViewAxes(model.forward),
+    );
     assert.ok(scene.obbs.length > 0);
     assert.ok(anatomy.structuralObbs.length > 0);
     assert.ok(raster.allFacesCovered);

@@ -10,6 +10,22 @@ export type Vec2 = readonly [number, number];
 export type Vec3 = readonly [number, number, number];
 export type UvRect = readonly [number, number, number, number];
 
+const MODEL_VIEW_AXES = {
+  north: { lateral: [0, 1], forward: [2, 1], up: [1, 1] },
+  south: { lateral: [0, -1], forward: [2, -1], up: [1, 1] },
+  east: { lateral: [2, 1], forward: [0, -1], up: [1, 1] },
+  west: { lateral: [2, -1], forward: [0, 1], up: [1, 1] },
+} as const;
+
+export type ModelViewAxes = (typeof MODEL_VIEW_AXES)[ProjectForwardDirection];
+export type ModelViewAxis = ModelViewAxes[keyof ModelViewAxes];
+
+/** Model-relative projection axes: lateral increases to the right, up increases
+ * upward, and the forward axis measures depth increasing away from the front.
+ * Signs keep half-open raster sampling consistent through quarter-turns. */
+export const resolveModelViewAxes = (forward: ProjectForwardDirection): ModelViewAxes =>
+  MODEL_VIEW_AXES[forward];
+
 /**
  * Density is a multiplier over the Minecraft baseline of 16 texels/block.
  * Asset workspaces fix that baseline; the derived document retains a compact
