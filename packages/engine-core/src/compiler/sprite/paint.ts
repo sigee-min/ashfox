@@ -114,7 +114,6 @@ const applyFillOrPattern = (
   );
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
   const grain = isPattern ? DISABLED_GRAIN : layer.grain;
-  const clipOccupied = isPattern && layer.clip === 'occupied' && !layer.clip_to;
   recordClipTelemetry(canvases, Boolean(clipTo));
   paintSdfRegion(
     canvases,
@@ -126,7 +125,7 @@ const applyFillOrPattern = (
     owner,
     isPattern,
     layer.alpha ?? 1,
-    clipOccupied,
+    isPattern ? layer.clip : undefined,
   );
   releaseConsumedClip(geo, clipTo, idx);
 };
@@ -149,7 +148,7 @@ const applyErase = (
   idx: number,
 ): void => {
   const clipTo = layer.clip_to;
-  const clipField = clipTo ? (geo.layerSdfs.get(clipTo) ?? null) : null;
+  const clipField = resolveClipField(geo, clipTo);
   const bounds = shapeBounds(layer.shape, geo.width, geo.height, layer.mirror);
   const region = rasterizeSdfLayer(
     (px, py) => evalShapeSdf(layer.shape, px, py, geo.width, geo.height, layer.mirror),
@@ -240,7 +239,6 @@ const applyShapeOrPartLayer = (
     layer.op === 'part'
       ? { at: layer.at, scale: layer.scale ?? 1, size: geo.masks.get(layer.mask)! }
       : undefined;
-  const clipOccupied = layer.op === 'shape' && layer.clip === 'occupied' && !layer.clip_to;
   recordClipTelemetry(canvases, Boolean(clipTo), region, clipField, inset);
   paintSdfRegion(
     canvases,
@@ -252,7 +250,7 @@ const applyShapeOrPartLayer = (
     owner,
     false,
     layer.alpha ?? 1,
-    clipOccupied,
+    layer.clip,
     partSpace,
   );
   releaseConsumedClip(geo, clipTo, idx);

@@ -29,6 +29,8 @@ Layer IDs are unique (`[a-z][a-z0-9_]{0,47}`) and render in source order:
 | `outline name`                                                                                       | `mode` (`sel_out`, `dark`), `strength` (`1..3`), `inner_rim`                                              | Smooth distance-field silhouette outline and top-left interior rim highlight                                         |
 | `erase name`                                                                                         | nested `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge`) | Carve out smooth analytical interiors, notches, or holes                                                             |
 
+On shape and pattern layers, `clip_to` takes precedence over `clip`, whether `clip` is written explicitly or uses its default. Without `clip_to`, `clip = canvas;` allows painting on transparent pixels and `clip = occupied;` scales coverage by the current canvas alpha. Shapes default to `canvas` and patterns default to `occupied`.
+
 ### Surface channels and compound masks
 
 `export mask name { width = 128px; height = 128px; capsule base { ... } }` builds reusable analytical silhouettes from any SDF primitive. Layers may clip cleanly inside any earlier layer's interior using `clip_to = layer_id;` and optional `inset = 3px;` without edge bleeding.

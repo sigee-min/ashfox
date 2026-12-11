@@ -29,6 +29,8 @@
 | `outline name`                                                                                       | `mode` (`sel_out`, `dark`), `strength` (`1..3`), `inner_rim`                              | 거리장 기반 부드러운 실루엣 아웃라인과 좌상단 내측 림 하이라이트                                      |
 | `erase name`                                                                                         | `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge`) | 해석적 SDF로 내부 노치나 구멍 지우기                                                                  |
 
+도형과 패턴 레이어에서는 `clip`을 명시했든 기본값을 사용하든 `clip_to`가 우선합니다. `clip_to`가 없으면 `clip = canvas;`는 투명한 픽셀에도 칠할 수 있고, `clip = occupied;`는 현재 캔버스의 알파에 비례해 적용 범위를 조절합니다. 도형의 기본값은 `canvas`, 패턴의 기본값은 `occupied`입니다.
+
 ### 표면 채널 및 합성 마스크
 
 `export mask name { width = 128px; height = 128px; capsule base { ... } }`로 SDF 도형들을 묶어 재사용 실루엣을 만듭니다. 모든 도형/패턴/파트 레이어는 `clip_to = layer_id;`와 선택적 `inset`으로 이전 레이어 내부에 100% 밀착 클리핑됩니다.

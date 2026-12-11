@@ -327,6 +327,23 @@ export const DISABLED_GRAIN: SpriteGrain = Object.freeze({
   seed: 0,
 });
 
+type WithoutClipTarget = {
+  readonly clip_to?: never;
+  readonly inset?: never;
+};
+
+type SpriteTargetClip = {
+  readonly clip?: never;
+  readonly clip_to: string;
+  readonly inset?: number;
+};
+
+export type SpriteClip =
+  (WithoutClipTarget & { readonly clip: 'canvas' | 'occupied' }) | SpriteTargetClip;
+
+export type SpriteClipReference =
+  SpriteTargetClip | (WithoutClipTarget & { readonly clip?: never });
+
 export type SpriteLayer =
   | {
       readonly id: string;
@@ -336,7 +353,7 @@ export type SpriteLayer =
       readonly grain: SpriteGrain;
       readonly alpha?: number;
     }
-  | {
+  | ({
       readonly id: string;
       readonly op: 'shape';
       readonly shape: ShapeSpec;
@@ -345,13 +362,10 @@ export type SpriteLayer =
       readonly grain: SpriteGrain;
       readonly mirror: MirrorMode;
       readonly pattern?: SpritePatternSpec;
-      readonly clip: 'canvas' | 'occupied';
-      readonly clip_to?: string;
-      readonly inset?: number;
       readonly alpha?: number;
       readonly feather?: number;
-    }
-  | {
+    } & SpriteClip)
+  | ({
       readonly id: string;
       readonly op: 'part';
       readonly mask: string;
@@ -362,19 +376,15 @@ export type SpriteLayer =
       readonly grain: SpriteGrain;
       readonly mirror: MirrorMode;
       readonly pattern?: SpritePatternSpec;
-      readonly clip_to?: string;
-      readonly inset?: number;
       readonly alpha?: number;
       readonly feather?: number;
-    }
-  | {
+    } & SpriteClipReference)
+  | ({
       readonly id: string;
       readonly op: 'erase';
       readonly shape: ShapeSpec;
       readonly mirror: MirrorMode;
-      readonly clip_to?: string;
-      readonly inset?: number;
-    }
+    } & SpriteClipReference)
   | {
       readonly id: string;
       readonly op: 'outline';
@@ -382,16 +392,13 @@ export type SpriteLayer =
       readonly strength: number;
       readonly inner_rim: boolean;
     }
-  | {
+  | ({
       readonly id: string;
       readonly op: 'pattern';
       readonly material: string;
       readonly pattern: SpritePatternSpec;
-      readonly clip: 'canvas' | 'occupied';
-      readonly clip_to?: string;
-      readonly inset?: number;
       readonly alpha?: number;
-    };
+    } & SpriteClip);
 
 interface SpriteItem {
   readonly id: string;

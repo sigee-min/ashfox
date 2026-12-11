@@ -1,6 +1,8 @@
 import {
   MAX_PART_SCALE,
   SPRITE_PROFILES,
+  type SpriteClip,
+  type SpriteClipReference,
   type SpriteDocument,
   type SpriteLayer,
   type SpriteMask,
@@ -50,7 +52,7 @@ const readClipRef = (
   ctx: SpriteReadContext,
   layer: RecordValue,
   pointer: string,
-): { readonly clip_to?: string; readonly inset?: number } => {
+): SpriteClipReference => {
   const clipToRaw = layer.clip_to;
   const insetRaw = layer.inset;
   if (clipToRaw === undefined) {
@@ -60,16 +62,31 @@ const readClipRef = (
     return {};
   }
   if (typeof clipToRaw !== 'string' || !ctx.priorClipTargets.has(clipToRaw)) {
-    failSprite(ctx.file, `${pointer}/clip_to`, 'earlier SDF layer id', clipToRaw, [
+    return failSprite(ctx.file, `${pointer}/clip_to`, 'earlier SDF layer id', clipToRaw, [
       ...ctx.priorClipTargets,
     ]);
   }
   const inset =
     insetRaw === undefined ? undefined : readNum(ctx.file, insetRaw, `${pointer}/inset`, -64, 64);
   return {
-    clip_to: clipToRaw as string,
+    clip_to: clipToRaw,
     ...(inset !== undefined ? { inset } : {}),
   };
+};
+
+const readClip = (
+  ctx: SpriteReadContext,
+  layer: RecordValue,
+  pointer: string,
+  fallback: 'canvas' | 'occupied',
+): SpriteClip => {
+  const target = readClipRef(ctx, layer, pointer);
+  const clip =
+    layer.clip === undefined
+      ? fallback
+      : readChoice(ctx.file, layer.clip, `${pointer}/clip`, ['canvas', 'occupied']);
+  // A named target takes precedence over both explicit and default clip modes.
+  return target.clip_to === undefined ? { clip } : target;
 };
 
 const readPartLayer = (
@@ -153,7 +170,7 @@ const readShapeOrFillLayer = (
     );
     const alpha = readAlphaOpt(ctx.file, layer.alpha, `${pointer}/alpha`);
     const feather = readFeatherOpt(ctx.file, layer.feather, `${pointer}/feather`);
-    const clipRef = readClipRef(ctx, layer, pointer);
+    const clip = readClip(ctx, layer, pointer, 'canvas');
     ctx.priorClipTargets.add(id);
     return {
       id,
@@ -166,11 +183,7 @@ const readShapeOrFillLayer = (
       ...(layer.pattern !== undefined
         ? { pattern: readPattern(ctx.file, layer.pattern, ctx.materials, `${pointer}/pattern`) }
         : {}),
-      clip:
-        layer.clip === undefined
-          ? 'canvas'
-          : readChoice(ctx.file, layer.clip, `${pointer}/clip`, ['canvas', 'occupied']),
-      ...clipRef,
+      ...clip,
       ...(alpha !== undefined ? { alpha } : {}),
       ...(feather !== undefined ? { feather } : {}),
     };
@@ -217,17 +230,13 @@ const readDirectLayer = (
       ['clip', 'clip_to', 'inset', 'alpha'],
     );
     const alpha = readAlphaOpt(ctx.file, layer.alpha, `${pointer}/alpha`);
-    const clipRef = readClipRef(ctx, layer, pointer);
+    const clip = readClip(ctx, layer, pointer, 'occupied');
     return {
       id,
       op: 'pattern',
       material: readMatRef(ctx, layer.material, `${pointer}/material`),
       pattern: readPattern(ctx.file, layer.pattern, ctx.materials, `${pointer}/pattern`),
-      clip:
-        layer.clip === undefined
-          ? 'occupied'
-          : readChoice(ctx.file, layer.clip, `${pointer}/clip`, ['canvas', 'occupied']),
-      ...clipRef,
+      ...clip,
       ...(alpha !== undefined ? { alpha } : {}),
     };
   }

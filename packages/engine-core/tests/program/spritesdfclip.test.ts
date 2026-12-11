@@ -9,6 +9,7 @@ import {
   type SpriteLayer,
   type SpriteMask,
 } from '../../src/project/sprite/contract';
+import { readSpriteDocument } from '../../src/project/sprite/read';
 
 // Clip insets: negative insets expand smoothly without sentinel truncation, alongside positive,
 // mirrored, chained, and part-mask clip targets.
@@ -20,6 +21,54 @@ const clipRamps = buildMaterialRamps(clipMaterials);
 const flatShade = { form: 'flat' as const };
 const noGrain = DISABLED_GRAIN;
 const fullCanvasRect: ShapeSpec = { kind: 'rect', x: 0, y: 0, width: 64, height: 64 };
+
+{
+  const rectLayer = {
+    op: 'shape',
+    material: 'base',
+    shade: flatShade,
+    grain: noGrain,
+    mirror: 'none',
+  };
+  const occupied = {
+    ...rectLayer,
+    id: 'occupied',
+    shape: { kind: 'rect', x: 8, y: 8, width: 24, height: 48 },
+  };
+  const target = {
+    ...rectLayer,
+    id: 'target',
+    shape: { kind: 'rect', x: 24, y: 8, width: 24, height: 48 },
+    alpha: 0,
+  };
+  for (const overlay of [
+    { ...rectLayer, shape: fullCanvasRect },
+    { op: 'pattern', pattern: { kind: 'solid' } },
+  ]) {
+    for (const clip of [undefined, 'canvas', 'occupied']) {
+      for (const clip_to of [undefined, target.id]) {
+        const layer = { ...overlay, id: 'cover', material: 'cover', clip, clip_to };
+        const doc = readSpriteDocument({
+          masks: [],
+          materials: clipMaterials,
+          item: {
+            id: 'clip_modes',
+            canvas: [64, 64],
+            profile: 'item',
+            layers: [occupied, target, layer],
+          },
+        });
+        const { evidence } = paintSpriteStages(doc, clipRamps).final;
+        const painted = [16, 28, 40, 56].map((x) => evidence[32 * 64 + x]?.layer === layer.id);
+        const label = `${layer.op} clip=${clip} clip_to=${clip_to}`;
+        const occupiedOnly = clip === 'occupied' || (clip === undefined && layer.op === 'pattern');
+        const expected = occupiedOnly ? [true, true, false, false] : [true, true, true, true];
+        assert.deepEqual(painted, clip_to ? [false, true, true, false] : expected, label);
+        assert.equal(doc.item.layers[2] && 'clip' in doc.item.layers[2], !clip_to, label);
+      }
+    }
+  }
+}
 
 const renderClipLayers = (layers: readonly SpriteLayer[], masks: readonly SpriteMask[] = []) =>
   paintSpriteStages(
@@ -79,7 +128,6 @@ const assertAlphaMatchesAnalytical = (
       shade: flatShade,
       grain: noGrain,
       mirror: 'none',
-      clip: 'canvas',
       clip_to: 'target',
       inset: -16,
     },
@@ -129,7 +177,6 @@ const assertAlphaMatchesAnalytical = (
       shade: flatShade,
       grain: noGrain,
       mirror: 'none',
-      clip: 'canvas',
       clip_to: 'eccentric',
       inset: -12,
     },
@@ -166,7 +213,6 @@ const assertAlphaMatchesAnalytical = (
       shade: flatShade,
       grain: noGrain,
       mirror: 'none',
-      clip: 'canvas',
       clip_to: 'tiny',
       inset: -44,
     },
@@ -202,7 +248,6 @@ const assertAlphaMatchesAnalytical = (
       shade: flatShade,
       grain: noGrain,
       mirror: 'none',
-      clip: 'canvas',
       clip_to: 'target',
       inset: 6,
     },
@@ -239,7 +284,6 @@ const assertAlphaMatchesAnalytical = (
       shade: flatShade,
       grain: noGrain,
       mirror: 'none',
-      clip: 'canvas',
       clip_to: 'mirrored',
       inset: -10,
     },
@@ -283,7 +327,6 @@ const assertAlphaMatchesAnalytical = (
       shade: flatShade,
       grain: noGrain,
       mirror: 'none',
-      clip: 'canvas',
       clip_to: 'seed',
       inset: -6,
       alpha: 0,
@@ -296,7 +339,6 @@ const assertAlphaMatchesAnalytical = (
       shade: flatShade,
       grain: noGrain,
       mirror: 'none',
-      clip: 'canvas',
       clip_to: 'mid',
       inset: -8,
     },
@@ -331,7 +373,6 @@ const assertAlphaMatchesAnalytical = (
       shade: flatShade,
       grain: noGrain,
       mirror: 'none',
-      clip: 'canvas',
       clip_to: 'seed',
       inset: 4,
       alpha: 0,
@@ -344,7 +385,6 @@ const assertAlphaMatchesAnalytical = (
       shade: flatShade,
       grain: noGrain,
       mirror: 'none',
-      clip: 'canvas',
       clip_to: 'shrunk',
       inset: -14,
     },
@@ -389,7 +429,6 @@ const assertAlphaMatchesAnalytical = (
         shade: flatShade,
         grain: noGrain,
         mirror: 'none',
-        clip: 'canvas',
         clip_to: 'part_target',
         inset: -12,
       },
@@ -433,7 +472,6 @@ const assertAlphaMatchesAnalytical = (
     shade: flatShade,
     grain: noGrain,
     mirror: 'none',
-    clip: 'canvas',
     clip_to: target.id,
     inset: -1,
     alpha: 0,
