@@ -45,7 +45,7 @@ structure watchtower {
         architecture { floor_pattern = plank; baseboard = stone_plinth; wainscot = stone_dado; ceiling = beamed; }
         platform guard_step {
           on = north; size = (3, 1); height = 0.25b; step_facing = south;
-          alcove guard_niche { kind = display; wall = north; width = 1; height = 2; }
+          alcove guard_niche { kind = display; wall = north; at = 0; width = 1; height = 2; }
         }
         corner {
           on = nw;
@@ -83,9 +83,9 @@ structure watchtower {
         architecture { floor_pattern = plank; baseboard = stone_plinth; wainscot = brick_dado; ceiling = beamed; }
         platform armory_dais {
           on = north; size = (3, 1); height = 0.25b; step_facing = south;
-          alcove rack_niche { kind = display; wall = north; width = 1; height = 2; }
+          alcove rack_niche { kind = display; wall = north; at = 0; width = 1; height = 2; }
         }
-        alcove shield_niche { kind = display; wall = south; width = 1; height = 2; }
+        alcove shield_niche { kind = display; wall = south; at = 4; width = 1; height = 2; }
         corner {
           on = nw;
           table arms_bench { size = (1, 1); }

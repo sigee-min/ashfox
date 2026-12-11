@@ -153,7 +153,8 @@ structure tavern {
         }
         study_nook hall_desk { on = se; }
         pendant inn_hall_light { on = center; drop = 0.75; }
-        drapery banner { on = ceiling_span; color = "#8b2d2d"; }
+        // Inset the banner span from the side-window approaches (1/16b coordinates).
+        drapery banner { on = ceiling_span; from = (56, 140, 88); to = (232, 140, 88); color = "#8b2d2d"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
     }

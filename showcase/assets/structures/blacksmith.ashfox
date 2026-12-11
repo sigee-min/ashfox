@@ -123,7 +123,8 @@ structure blacksmith {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
-        alcove loft_niche { kind = display; wall = north; width = 2; height = 2; }
+        // The loft's west wall is blank; keep the north window clear of the display casing.
+        alcove loft_niche { kind = display; wall = west; at = 3; width = 2; height = 2; }
         wall_line {
           on = west;
           bed smith_bed { size = (1, 2); }

@@ -47,7 +47,8 @@ structure stone_chapel {
         architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = stone_dado; ceiling = beamed; }
         platform altar_dais {
           on = east; size = (2, 5); height = 0.25b; step_facing = west;
-          alcove sanctuary_altar { kind = altar; wall = east; width = 3; height = 3; }
+          // Keep the altar crown below the east stained-glass opening.
+          alcove sanctuary_altar { kind = altar; wall = east; width = 3; height = 2; }
           display_case reliquary { size = (1, 2); }
           story scholar_study { on = reliquary; }
         }
@@ -62,7 +63,8 @@ structure stone_chapel {
         }
         chandelier nave_light { on = center; drop = 1.5; }
         drapery curtains { on = windows; tieback = true; color = "#7c2d2d"; }
-        drapery banner { on = ceiling_span; color = "#8b2d2d"; }
+        // Inset the banner span from the east lancet (1/16b coordinates).
+        drapery banner { on = ceiling_span; from = (120, 108, 88); to = (232, 108, 88); color = "#8b2d2d"; }
         sun_shaft { enabled = true; sun_dir = (-0.42, -0.72, 0.55); intensity = 0.55; shaft_length = 6.5; }
       }
     }
@@ -73,7 +75,7 @@ structure stone_chapel {
         architecture { floor_pattern = stone_slab; baseboard = stone_plinth; wainscot = stone_dado; ceiling = beamed; }
         platform vestry_step {
           on = north; size = (3, 1); height = 0.25b; step_facing = south;
-          alcove vestry_niche { kind = display; wall = north; width = 1; height = 2; }
+          alcove vestry_niche { kind = display; wall = east; at = 0; width = 1; height = 2; }
         }
         corner {
           on = nw;
@@ -121,7 +123,7 @@ structure stone_chapel {
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = beamed; }
         platform bell_step {
           on = north; size = (3, 1); height = 0.25b; step_facing = south;
-          alcove bell_niche { kind = display; wall = north; width = 1; height = 2; }
+          alcove bell_niche { kind = display; wall = east; at = 0; width = 1; height = 2; }
         }
         alcove rope_niche { kind = display; wall = east; width = 1; height = 2; }
         corner {

@@ -46,7 +46,7 @@ structure thatch_cottage {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = none; ceiling = beamed; }
-        alcove crock_niche { kind = display; wall = west; at = 1; width = 1; height = 2; }
+        alcove crock_niche { kind = display; wall = west; at = 4; width = 1; height = 2; }
         platform hearth_step {
           on = ne; size = (2, 2); height = 0.25b; step_facing = south;
           barrel_rack { size = (1, 1); }
