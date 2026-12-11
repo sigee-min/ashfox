@@ -1,4 +1,4 @@
-import type { SpriteGrain, SpriteShade } from '../../project/sprite/contract';
+import type { SpriteClip, SpriteGrain, SpriteShade } from '../../project/sprite/contract';
 import { blendPixelOver } from './alpha';
 import type { SpritePixelEvidence } from './contract';
 import type { PreparedPattern } from './patterns';
@@ -102,7 +102,7 @@ interface PaintSdfCtx {
   readonly owner: SpritePixelEvidence | null;
   readonly overlayOnly: boolean;
   readonly layerAlpha: number;
-  readonly clipOccupied: boolean;
+  readonly clip: SpriteClip['clip'];
   readonly bx0: number;
   readonly by0: number;
   readonly bw: number;
@@ -126,7 +126,7 @@ const collectCoveredCanvases = (ctx: PaintSdfCtx, idx: number, cov: number): num
   const baseAlpha = cov * ctx.layerAlpha;
   for (let i = 0; i < ctx.canvases.length; i += 1) {
     const canvas = ctx.canvases[i]!;
-    const occAlpha = ctx.clipOccupied ? canvas.rgba[idx * 4 + 3]! / 255 : 1;
+    const occAlpha = ctx.clip === 'occupied' ? canvas.rgba[idx * 4 + 3]! / 255 : 1;
     const cellAlpha = baseAlpha * occAlpha;
     if (cellAlpha <= 1e-3) {
       ctx.alphas[i] = 0;
@@ -300,7 +300,7 @@ export const paintSdfRegion = (
   owner: SpritePixelEvidence | null,
   overlayOnly = false,
   layerAlpha = 1,
-  clipOccupied = false,
+  clip?: SpriteClip['clip'],
   partSpace?: PartShadeSpace,
 ): void => {
   if (canvases.length === 0) return;
@@ -319,7 +319,7 @@ export const paintSdfRegion = (
     owner,
     overlayOnly,
     layerAlpha,
-    clipOccupied,
+    clip,
     bx0,
     by0,
     bw: Math.max(1, bx1 - bx0),
