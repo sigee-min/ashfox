@@ -231,6 +231,7 @@ jobs:
       - name: Runtime closure trace and validation
         id: runtime-trace
         if: >-
+          !cancelled() && steps.workspace.outcome == 'success' &&
           github.event_name == 'pull_request' && (
             contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciTestClosure.mjs') ||
             contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciRuntimeReads.mjs') ||
@@ -250,6 +251,28 @@ jobs:
         with:
           name: ci-runtime-trace-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/ashfox-runtime-trace/*.json
+          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
+          retention-days: 14
+      - name: Full engine runtime closure trace at PR head
+        id: runtime-trace-full
+        if: ${{ !cancelled() && (steps.runtime-trace.outcome == 'success' || steps.runtime-trace.outcome == 'failure') }}
+        shell: bash
+        env:
+          TRACE_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          merge_sha=$(git rev-parse HEAD)
+          git checkout --detach "$TRACE_HEAD"
+          if ! git diff --quiet "$merge_sha" HEAD -- package-lock.json; then
+            npm ci --prefer-offline --no-audit --no-fund
+          fi
+          node scripts/quality/ciRuntimeTrace.mjs --full \
+            --out-dir "$RUNNER_TEMP/ashfox-runtime-trace-full"
+      - name: Upload full engine trace and per-file validation
+        if: ${{ !cancelled() && (steps.runtime-trace-full.outcome == 'success' || steps.runtime-trace-full.outcome == 'failure') }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ci-runtime-trace-full-${{ github.event.pull_request.head.sha }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ashfox-runtime-trace-full/*.json
           if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
           retention-days: 14
       - name: Save TypeScript build info

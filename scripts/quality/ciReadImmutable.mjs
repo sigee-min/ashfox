@@ -220,16 +220,19 @@ const isSafeLocalCallArg = (sf, expr, call, kind, fns, seen) => {
   return isBindingImmutable(sf, param.name.text, fn.body, kind, param.name, fns, seen);
 };
 
-const isSafeCallbackUse = (sf, call, method, kind, fns, seen) => {
-  if (kind === 'primitive-array') return true;
-  if (kind !== 'flat-object-array') return false;
+const isSafeCallbackUse = (call, method, kind) => {
+  // Callbacks over objects can escape or mutate an element, including via the
+  // result of an iterator such as find or filter.
+  if (kind !== 'primitive-array') return false;
   const cb = unwrap(call.arguments[0]);
-  if (!cb || (!ts.isArrowFunction(cb) && !ts.isFunctionExpression(cb))) return false;
-  const paramIdx = method === 'reduce' ? 1 : 0;
-  const param = cb.parameters[paramIdx];
-  if (!param) return true;
-  if (!ts.isIdentifier(param.name)) return false;
-  return isBindingImmutable(sf, param.name.text, cb.body, 'flat-object', param.name, fns, seen);
+  // Only inline arrows without a named or rest binding for the backing array
+  // can be proved safe here. Ordinary functions can access it via arguments.
+  return (
+    cb &&
+    ts.isArrowFunction(cb) &&
+    cb.parameters.length <= (method === 'reduce' ? 3 : 2) &&
+    cb.parameters.every((param) => ts.isIdentifier(param.name) && !param.dotDotDotToken)
+  );
 };
 
 const isSafeForOfUse = (sf, stmt, kind, fns, seen) => {
@@ -269,7 +272,12 @@ const isSafeNestedElementRead = (parent, kind) => {
       ts.isCallExpression(grand.parent) &&
       grand.parent.expression === grand
     ) {
-      return READ_ONLY_METHODS.has(grand.name.text);
+      const method = grand.name.text;
+      return (
+        READ_ONLY_METHODS.has(method) &&
+        (!CALLBACK_METHODS.has(method) ||
+          isSafeCallbackUse(grand.parent, method, 'primitive-array'))
+      );
     }
     return ts.isForOfStatement(grand) && grand.expression === outer;
   }
@@ -326,7 +334,7 @@ const isSafeUse = (sf, id, kind, fns, seen) => {
     if (ts.isCallExpression(call) && call.expression === parent) {
       const method = parent.name.text;
       if (!READ_ONLY_METHODS.has(method)) return false;
-      if (CALLBACK_METHODS.has(method)) return isSafeCallbackUse(sf, call, method, kind, fns, seen);
+      if (CALLBACK_METHODS.has(method)) return isSafeCallbackUse(call, method, kind);
       return kind === 'primitive-array';
     }
     return isSafeMemberAccess(parent, kind);

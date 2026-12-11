@@ -43,7 +43,8 @@ const CLI_ROOTS = [
   'showcase/assets/structures/blacksmith.ashfox',
 ];
 export const ALWAYS_UNIT_BUDGET = Object.freeze({
-  engine: 15,
+  // Includes engine units whose dependencies can launch untraced descendants.
+  engine: 23,
   cli: 73,
   capture: 16,
 });
@@ -152,6 +153,9 @@ export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
       const rel = toRepoRel(absDep, root);
       if (!rel) continue;
       relFiles.add(rel);
+      if (unit.kind === 'engine' && graphIndex.modules.get(absDep)?.canLaunchDescendant) {
+        always = true;
+      }
       if (rel === 'packages/engine-core/src/sdk/library.ts') dataRoots.add('library/sdk');
       if (rel === 'packages/asset-build/src/node/stdlib.ts') dataRoots.add('library/std');
       const scan = /^(?:packages\/engine-core|apps\/cli)\/tests\//.test(rel)

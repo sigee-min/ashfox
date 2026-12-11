@@ -167,7 +167,9 @@ const createModuleClosureIndex = ({
     const source = sources.get(file);
     if (typeof source !== 'string') continue;
     let unresolved = false;
+    let canLaunchDescendant = false;
     const resolve = (specifier) => {
+      canLaunchDescendant ||= /^(?:node:)?(?:child_process|worker_threads)$/.test(specifier);
       const target = resolveSource(file, specifier);
       if (!target && (specifier.startsWith('.') || specifier.startsWith('@ashfox/')))
         unresolved = true;
@@ -175,6 +177,7 @@ const createModuleClosureIndex = ({
     };
     const info = analyzeModule(file, source, resolve, domainLoadSpecifiers(rootDir, file));
     info.unknown ||= unresolved;
+    info.canLaunchDescendant = canLaunchDescendant;
     modules.set(file, info);
   }
   return { knownFiles, modules, sources, resolveSource, exportNames: exportNames(modules) };

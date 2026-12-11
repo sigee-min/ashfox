@@ -52,7 +52,7 @@ const unitsForScope = (scope) => {
   throw new Error(`Unknown runtime trace scope: ${scope}`);
 };
 
-const mergeTraceDir = (traceDir, expectedUnits, scope) => {
+const mergeTraceDir = (traceDir, expectedUnits, scope, headSha) => {
   const units = {};
   for (const file of readdirSync(traceDir).sort()) {
     if (!file.endsWith('.ndjson')) continue;
@@ -69,6 +69,7 @@ const mergeTraceDir = (traceDir, expectedUnits, scope) => {
         loaded: [...loadedSet].sort(),
         reads: [...readSet].sort().map((pair) => pair.split('\0')),
         unattributable: prev.unattributable || Boolean(rec.unattributable),
+        descendantActivity: Boolean(prev.descendantActivity || rec.descendantActivity),
       };
     }
   }
@@ -80,6 +81,7 @@ const mergeTraceDir = (traceDir, expectedUnits, scope) => {
   return {
     schemaVersion: 1,
     scope,
+    headSha,
     nodeVersion: process.version,
     unitsExpected: expectedUnits.length,
     unitsTraced: Object.keys(orderedUnits).length,
@@ -97,6 +99,36 @@ const buildUnitTraceIndex = (trace) => {
   return index;
 };
 
+const validateSourceFiles = (sourceFiles, closureIndex, unitObjects, traceIndex) => {
+  const exportReadViolations = [];
+  const effectfulLoadViolations = [];
+  const files = [];
+
+  for (const file of sourceFiles) {
+    const previousViolations = exportReadViolations.length + effectfulLoadViolations.length;
+    const selection = selectTestUnits(unitObjects, [file], {}, closureIndex);
+    const selected = new Set(selection.selectedUnits.map((u) => u.id));
+    const affectedAbs = closureIndex.affectedEffects([file]) ?? new Set();
+    const affectedRel = [...affectedAbs].map((abs) => path.relative(ROOT, abs).replace(/\\/g, '/'));
+    for (const [unitId, info] of traceIndex) {
+      if (selected.has(unitId)) continue;
+      if (info.readModules.has(file) || (info.unattributable && info.loadedSet.has(file))) {
+        exportReadViolations.push({ file, unit: unitId });
+      }
+      const effectfulModule = affectedRel.find((effect) => info.loadedSet.has(effect));
+      if (effectfulModule) {
+        effectfulLoadViolations.push({ file, effectfulModule, unit: unitId });
+      }
+    }
+    files.push({
+      file,
+      unitsSelected: selected.size,
+      ok: previousViolations === exportReadViolations.length + effectfulLoadViolations.length,
+    });
+  }
+  return { files, exportReadViolations, effectfulLoadViolations };
+};
+
 const validateRuntimeTrace = (trace, traceSha256, expectedUnits, runnerExitCode = 0) => {
   const unitObjects = expectedUnits.map((id) => ({
     kind: 'engine',
@@ -105,56 +137,45 @@ const validateRuntimeTrace = (trace, traceSha256, expectedUnits, runnerExitCode 
     exclusive: false,
   }));
   const closureIndex = buildTestClosureIndex(ROOT, new Map());
-  const sourceFiles = collectEngineSources(ENGINE_SRC_DIR);
   const traceIndex = buildUnitTraceIndex(trace);
+  const { files, exportReadViolations, effectfulLoadViolations } = validateSourceFiles(
+    collectEngineSources(ENGINE_SRC_DIR),
+    closureIndex,
+    unitObjects,
+    traceIndex,
+  );
   const untraceableUnits = expectedUnits.filter((id) => !traceIndex.has(id));
   const expectedIds = new Set(expectedUnits);
   const unexpectedUnits = [...traceIndex.keys()].filter((id) => !expectedIds.has(id)).sort();
-  const unattributableUnits = Object.entries(trace.units)
-    .filter(([, rec]) => rec.unattributable)
-    .map(([id]) => id)
-    .sort();
-  const exportReadViolations = [];
-  const effectfulLoadViolations = [];
-
-  for (const file of sourceFiles) {
-    const selection = selectTestUnits(unitObjects, [file], {}, closureIndex);
-    const selected = new Set(selection.selectedUnits.map((u) => u.id));
-    const affectedAbs = closureIndex.affectedEffects([file]) ?? new Set();
-    const affectedRel = new Set(
-      [...affectedAbs].map((abs) => path.relative(ROOT, abs).replace(/\\/g, '/')),
-    );
-    for (const [unitId, info] of traceIndex) {
-      if (selected.has(unitId)) continue;
-      if (info.readModules.has(file) || (info.unattributable && info.loadedSet.has(file))) {
-        exportReadViolations.push({ file, unit: unitId });
-      }
-      for (const eff of affectedRel) {
-        if (info.loadedSet.has(eff)) {
-          effectfulLoadViolations.push({ file, effectfulModule: eff, unit: unitId });
-          break;
-        }
-      }
-    }
-  }
-
+  const unattributableUnits = Object.keys(trace.units).filter(
+    (id) => trace.units[id].unattributable,
+  );
+  const descendantUnits = unitObjects.filter(({ id }) => trace.units[id]?.descendantActivity);
+  const descendantFallbackViolations = descendantUnits
+    .filter((unit) => !closureIndex.resolveUnit(unit, {}).always)
+    .map(({ id }) => id);
   return {
     schemaVersion: 1,
     scope: trace.scope ?? 'full',
+    headSha: trace.headSha,
     traceSha256,
     runnerExitCode,
-    filesChecked: sourceFiles.length,
+    filesChecked: files.length,
+    files,
     unitsExpected: expectedUnits.length,
     unitsTraced: Object.keys(trace.units).length,
     untraceableUnits,
     unexpectedUnits,
     unattributableUnits,
+    descendantUnits: descendantUnits.map(({ id }) => id),
+    descendantFallbackViolations,
     exportReadViolations,
     effectfulLoadViolations,
     ok:
       runnerExitCode === 0 &&
       untraceableUnits.length === 0 &&
       unexpectedUnits.length === 0 &&
+      descendantFallbackViolations.length === 0 &&
       exportReadViolations.length === 0 &&
       effectfulLoadViolations.length === 0,
   };
@@ -182,7 +203,11 @@ const captureRuntimeTrace = (outDir, scope) => {
         ASHFOX_TEST_FILES: listFile,
       },
     });
-    const trace = mergeTraceDir(traceDir, expectedUnits, scope);
+    const headSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    }).trim();
+    const trace = mergeTraceDir(traceDir, expectedUnits, scope, headSha);
     const serialized = `${JSON.stringify(trace, null, 2)}\n`;
     const traceSha256 = createHash('sha256').update(serialized).digest('hex');
     const validation = validateRuntimeTrace(trace, traceSha256, expectedUnits, res.status ?? 1);
@@ -227,6 +252,7 @@ const main = () => {
       `filesChecked=${validation.filesChecked} units=${validation.unitsTraced}/${validation.unitsExpected} ` +
       `untraceable=${validation.untraceableUnits.length} unexpected=${validation.unexpectedUnits.length} ` +
       `unattributable=${validation.unattributableUnits.length} ` +
+      `descendantFallbackViolations=${validation.descendantFallbackViolations.length} ` +
       `exportReadViolations=${validation.exportReadViolations.length} ` +
       `effectfulLoadViolations=${validation.effectfulLoadViolations.length} ok=${validation.ok}`,
   );

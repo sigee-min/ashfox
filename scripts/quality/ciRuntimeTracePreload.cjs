@@ -3,6 +3,27 @@
 const fs = require('node:fs');
 const Module = require('node:module');
 const path = require('node:path');
+const childProcess = require('node:child_process');
+const workerThreads = require('node:worker_threads');
+
+const watchDescendantLaunches = (onLaunch) => {
+  const watchCall = (owner, name) => {
+    const original = owner[name];
+    owner[name] = function tracedLaunch(...args) {
+      onLaunch();
+      return Reflect.apply(original, this, args);
+    };
+  };
+  watchCall(childProcess.ChildProcess.prototype, 'spawn');
+  for (const name of ['spawnSync', 'execSync', 'execFileSync']) watchCall(childProcess, name);
+  workerThreads.Worker = new Proxy(workerThreads.Worker, {
+    construct(target, args, newTarget) {
+      onLaunch();
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  Module.syncBuiltinESMExports();
+};
 
 const TRACE_DIR = process.env.ASHFOX_RUNTIME_TRACE_DIR;
 if (TRACE_DIR) {
@@ -25,8 +46,15 @@ if (TRACE_DIR) {
   let loaded = new Set();
   let reads = new Set();
   let unattributable = false;
+  let descendantActivity = false;
   let seq = 0;
   let innerGetterFired = false;
+  let compilerReady = false;
+  const originalKeys = Object.keys;
+
+  watchDescendantLaunches(() => {
+    if (currentUnit) descendantActivity = true;
+  });
 
   const flushUnit = () => {
     if (!currentUnit) return;
@@ -35,6 +63,7 @@ if (TRACE_DIR) {
       loaded: [...loaded].sort(),
       reads: [...reads].sort().map((pair) => pair.split('\0')),
       unattributable,
+      descendantActivity,
     };
     const outFile = path.join(TRACE_DIR, `${process.pid}-${seq++}.ndjson`);
     fs.appendFileSync(outFile, `${JSON.stringify(record)}\n`);
@@ -42,6 +71,7 @@ if (TRACE_DIR) {
     loaded = new Set();
     reads = new Set();
     unattributable = false;
+    descendantActivity = false;
   };
 
   const recordLoadedTree = (mod, visited) => {
@@ -54,7 +84,7 @@ if (TRACE_DIR) {
   const wrapExports = (exportsObj, rel) => {
     if (!exportsObj || (typeof exportsObj !== 'object' && typeof exportsObj !== 'function')) return;
     trackedExports.set(exportsObj, rel);
-    for (const key of Object.keys(exportsObj)) {
+    for (const key of originalKeys(exportsObj)) {
       const desc = Object.getOwnPropertyDescriptor(exportsObj, key);
       if (!desc || !desc.configurable || typeof desc.get !== 'function') continue;
       const origGet = desc.get;
@@ -105,6 +135,12 @@ if (TRACE_DIR) {
       norm(parent.filename) === 'packages/engine-core/run.js';
     if (isTestEntry) {
       flushUnit();
+      if (!compilerReady) {
+        // The runner's TypeScript hook starts a compiler worker on first use.
+        // Warm it outside unit attribution so only test launches trigger fallback.
+        require('esbuild').transformSync('');
+        compilerReady = true;
+      }
       currentUnit = rel;
       loaded.add(rel);
     } else if (currentUnit && rel) {
@@ -118,12 +154,18 @@ if (TRACE_DIR) {
   for (const method of ['keys', 'entries', 'values', 'getOwnPropertyNames']) {
     const orig = Object[method];
     Object[method] = function patchedObjectMethod(target) {
-      if (currentUnit && target && typeof target === 'object' && trackedExports.has(target)) {
+      if (currentUnit && trackedExports.has(target)) {
         unattributable = true;
       }
       return orig.call(this, target);
     };
   }
+
+  const originalOwnKeys = Reflect.ownKeys;
+  Reflect.ownKeys = function patchedOwnKeys(target) {
+    if (currentUnit && trackedExports.has(target)) unattributable = true;
+    return originalOwnKeys(target);
+  };
 
   if (typeof process.send === 'function') {
     const origSend = process.send.bind(process);
