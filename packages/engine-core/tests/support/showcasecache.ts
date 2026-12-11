@@ -2,117 +2,27 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import v8 from 'node:v8';
-import { virtualLibrarySpecifierFromPath, type DirectoryFile } from '../../src/index';
+import type { DirectoryFile } from '../../src/project/directory/contract';
 import { compileDirectoryWorkspace } from './camera';
+import { loadStdLibsCached } from './stdlibs';
 import type { VfxRecipe } from '../../src/vfx/contract';
 import { deepFreeze } from '../../src/immutable';
 import { elaborateModelVariants } from '../../src/project/program/asset/variants';
-import { fixtureKey, sharedFixture, type FixtureCodec } from './fixturecache';
+import { fixtureKey, sharedFixture } from './fixturecache';
+import { DIRECTORY_CODEC } from './directorycodec';
 
-const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const repoRoot = (): string => path.resolve(__dirname, '../../../..');
 const CACHE_SCHEMA_VERSION = 'v3';
-const BYTES_TAG = '__ashfoxImmutableBytes';
 
 export type DirectorySuccess = Extract<ReturnType<typeof compileDirectoryWorkspace>, { ok: true }>;
 
-let cachedCompilerHash: string | undefined;
-let cachedStdLibs: ReadonlyMap<string, string> | undefined;
-let cachedShowcaseInput:
-  { readonly cfg: string; readonly files: readonly DirectoryFile[] } | undefined;
-const memoryCache = new Map<string, DirectorySuccess>();
-
-const freezeBytes = (bytes: Uint8Array) =>
-  Object.freeze({
-    length: bytes.length,
-    at: (index: number) =>
-      Number.isSafeInteger(index) && index >= 0 && index < bytes.length ? bytes[index] : undefined,
-    copy: () => new Uint8Array(bytes),
-    *[Symbol.iterator]() {
-      for (let i = 0; i < bytes.length; i += 1) yield bytes[i]!;
-    },
-  });
-
-const isImmutableBytesLike = (
-  value: object,
-): value is { readonly length: number; readonly at: unknown; readonly copy: () => Uint8Array } =>
-  'copy' in value &&
-  'at' in value &&
-  'length' in value &&
-  typeof (value as { copy?: unknown }).copy === 'function' &&
-  typeof (value as { at?: unknown }).at === 'function';
-
-const dehydrateForV8 = (value: unknown, seen: WeakMap<object, unknown>): unknown => {
-  if (typeof value !== 'object' || value === null) return value;
-  if (ArrayBuffer.isView(value)) return value;
-  const cached = seen.get(value);
-  if (cached !== undefined) return cached;
-  if (isImmutableBytesLike(value)) {
-    const tagged = { [BYTES_TAG]: value.copy() };
-    seen.set(value, tagged);
-    return tagged;
-  }
-  if (Array.isArray(value)) {
-    const out: unknown[] = new Array(value.length);
-    seen.set(value, out);
-    for (let i = 0; i < value.length; i += 1) out[i] = dehydrateForV8(value[i], seen);
-    return out;
-  }
-  if (value instanceof Map) {
-    const out = new Map<unknown, unknown>();
-    seen.set(value, out);
-    for (const [k, v] of value.entries()) out.set(dehydrateForV8(k, seen), dehydrateForV8(v, seen));
-    return out;
-  }
-  if (value instanceof Set) {
-    const out = new Set<unknown>();
-    seen.set(value, out);
-    for (const v of value.values()) out.add(dehydrateForV8(v, seen));
-    return out;
-  }
-  const out: Record<string, unknown> = {};
-  seen.set(value, out);
-  for (const key of Object.keys(value)) {
-    out[key] = dehydrateForV8((value as Record<string, unknown>)[key], seen);
-  }
-  return out;
-};
-
-const rehydrateFromV8 = (value: unknown, seen: WeakMap<object, unknown>): unknown => {
-  if (typeof value !== 'object' || value === null) return value;
-  if (ArrayBuffer.isView(value)) return value;
-  const cached = seen.get(value);
-  if (cached !== undefined) return cached;
-  if (BYTES_TAG in value) {
-    const wrapped = freezeBytes((value as Record<string, Uint8Array>)[BYTES_TAG]!);
-    seen.set(value, wrapped);
-    return wrapped;
-  }
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i += 1) value[i] = rehydrateFromV8(value[i], seen);
-    seen.set(value, value);
-    return value;
-  }
-  if (value instanceof Map) {
-    const out = new Map<unknown, unknown>();
-    seen.set(value, out);
-    for (const [k, v] of value.entries())
-      out.set(rehydrateFromV8(k, seen), rehydrateFromV8(v, seen));
-    return out;
-  }
-  if (value instanceof Set) {
-    const out = new Set<unknown>();
-    seen.set(value, out);
-    for (const v of value.values()) out.add(rehydrateFromV8(v, seen));
-    return out;
-  }
-  seen.set(value, value);
-  const rec = value as Record<string, unknown>;
-  for (const key of Object.keys(rec)) {
-    rec[key] = rehydrateFromV8(rec[key], seen);
-  }
-  return value;
-};
+let cachedCompilerHash: string | null = null;
+let cachedShowcaseInput: {
+  readonly cfg: string;
+  readonly files: readonly DirectoryFile[];
+} | null = null;
+let memoryCache: Map<string, DirectorySuccess> | null = null;
+const getMemoryCache = (): Map<string, DirectorySuccess> => (memoryCache ??= new Map());
 
 const hashDirectoryTree = (dir: string, relBase: string, hash: crypto.Hash): void => {
   if (!fs.existsSync(dir)) return;
@@ -139,40 +49,20 @@ export const getCompilerSourceHash = (): string => {
   const hash = crypto.createHash('sha256');
   hash.update(CACHE_SCHEMA_VERSION);
   hash.update('\0');
+  const root = repoRoot();
   for (const rel of [
     'packages/engine-core/src',
     'packages/audio-core/src',
     'packages/internal-contracts/src',
     'library/std',
   ]) {
-    hashDirectoryTree(path.join(REPO_ROOT, rel), rel, hash);
+    hashDirectoryTree(path.join(root, rel), rel, hash);
   }
   cachedCompilerHash = hash.digest('hex');
   return cachedCompilerHash;
 };
 
-const collectStdLibs = (dir: string, rel: string, out: Map<string, string>): void => {
-  const entries = fs
-    .readdirSync(dir, { withFileTypes: true })
-    .sort((a, b) => a.name.localeCompare(b.name));
-  for (const e of entries) {
-    const next = rel ? `${rel}/${e.name}` : e.name;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) collectStdLibs(full, next, out);
-    else if (e.isFile() && e.name.endsWith('.ashfox')) {
-      const spec = virtualLibrarySpecifierFromPath(`library/std/${next}`);
-      if (spec) out.set(spec, fs.readFileSync(full, 'utf8'));
-    }
-  }
-};
-
-export const loadStdLibsCached = (): ReadonlyMap<string, string> => {
-  if (cachedStdLibs) return cachedStdLibs;
-  const out = new Map<string, string>();
-  collectStdLibs(path.join(REPO_ROOT, 'library/std'), '', out);
-  cachedStdLibs = out;
-  return out;
-};
+export { loadStdLibsCached };
 
 const walkAshfoxFiles = (rootDir: string, base: string, out: DirectoryFile[]): void => {
   const entries = fs
@@ -194,7 +84,7 @@ export const loadShowcaseWorkspaceCached = (): {
   readonly files: readonly DirectoryFile[];
 } => {
   if (cachedShowcaseInput) return cachedShowcaseInput;
-  const dir = path.join(REPO_ROOT, 'showcase');
+  const dir = path.join(repoRoot(), 'showcase');
   const files: DirectoryFile[] = [];
   walkAshfoxFiles(path.join(dir, 'assets'), 'assets', files);
   cachedShowcaseInput = deepFreeze({
@@ -230,15 +120,6 @@ const computeContentDigest = (
   return hash.digest('hex');
 };
 
-const DIRECTORY_CODEC: FixtureCodec<DirectorySuccess> = {
-  encode: (compiled) => v8.serialize(dehydrateForV8(compiled, new WeakMap())),
-  decode: (bytes) => {
-    const decoded = rehydrateFromV8(v8.deserialize(bytes), new WeakMap()) as DirectorySuccess;
-    assert.equal(decoded?.ok, true, 'Published fixture is not a successful directory compile');
-    return decoded;
-  },
-};
-
 const compileDirectoryOrThrow = (
   configText: string,
   files: readonly DirectoryFile[],
@@ -261,7 +142,8 @@ export const compileDirectoryDiskCached = (
     compiler: getCompilerSourceHash(),
     flags: { compile: 'compileDirectoryWorkspace', settings: null },
   });
-  const inMemory = memoryCache.get(key);
+  const cache = getMemoryCache();
+  const inMemory = cache.get(key);
   if (inMemory) return inMemory;
   const compiled = sharedFixture(
     key,
@@ -269,7 +151,7 @@ export const compileDirectoryDiskCached = (
     DIRECTORY_CODEC,
   );
   const frozen = deepFreeze(compiled);
-  memoryCache.set(key, frozen);
+  cache.set(key, frozen);
   return frozen;
 };
 
@@ -280,8 +162,14 @@ interface RawShowcasePackage {
     readonly format: string;
     readonly version: number;
     readonly dependencies?: readonly { readonly name: string }[];
-    readonly entries: readonly { readonly name: string; readonly path: string }[];
-    readonly modules?: readonly { readonly subpath: string; readonly path: string }[];
+    readonly entries: readonly {
+      readonly name: string;
+      readonly path: string;
+    }[];
+    readonly modules?: readonly {
+      readonly subpath: string;
+      readonly path: string;
+    }[];
   };
 }
 
@@ -289,7 +177,10 @@ interface RawShowcaseConfig {
   readonly packages: readonly RawShowcasePackage[];
   readonly exports?: readonly {
     readonly name: string;
-    readonly entry: { readonly packageName: string; readonly entryName: string };
+    readonly entry: {
+      readonly packageName: string;
+      readonly entryName: string;
+    };
     readonly [k: string]: unknown;
   }[];
   readonly [k: string]: unknown;
@@ -515,7 +406,7 @@ const SHOWCASE_VFX_NAMES = [
 
 export type ShowcaseVfxPresetName = (typeof SHOWCASE_VFX_NAMES)[number];
 
-let cachedShowcaseVfx: Readonly<Record<ShowcaseVfxPresetName, VfxRecipe>> | undefined;
+let cachedShowcaseVfx: Readonly<Record<ShowcaseVfxPresetName, VfxRecipe>> | null = null;
 
 export const compileShowcaseVfxRecipesCached = (): Readonly<
   Record<ShowcaseVfxPresetName, VfxRecipe>

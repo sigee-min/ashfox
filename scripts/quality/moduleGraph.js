@@ -156,23 +156,27 @@ const createModuleClosureIndex = ({
 }) => {
   const knownFiles = new Set([...files, ...assetFiles]);
   const cache = ts.createModuleResolutionCache(rootDir, (fileName) => fileName, compilerOptions);
+  const resolveSource = (file, specifier) => {
+    const result = resolveImport(file, specifier, knownFiles, compilerOptions, cache);
+    const target = result && path.resolve(result.resolvedFileName);
+    return knownFiles.has(target) ? target : null;
+  };
   const modules = new Map();
   for (const file of files) {
     const source = sources.get(file);
     if (typeof source !== 'string') continue;
     let unresolved = false;
     const resolve = (specifier) => {
-      const result = resolveImport(file, specifier, knownFiles, compilerOptions, cache);
-      const target = result && path.resolve(result.resolvedFileName);
-      if (knownFiles.has(target)) return target;
-      if (specifier.startsWith('.') || specifier.startsWith('@ashfox/')) unresolved = true;
-      return null;
+      const target = resolveSource(file, specifier);
+      if (!target && (specifier.startsWith('.') || specifier.startsWith('@ashfox/')))
+        unresolved = true;
+      return target;
     };
     const info = analyzeModule(file, source, resolve);
     info.unknown ||= unresolved;
     modules.set(file, info);
   }
-  return { knownFiles, modules, sources, exportNames: exportNames(modules) };
+  return { knownFiles, modules, sources, resolveSource, exportNames: exportNames(modules) };
 };
 const reExports = (info) =>
   [...info.stars, ...[...info.named.values()].map((entry) => entry.target)].filter(Boolean);
@@ -246,6 +250,10 @@ const resolveModuleClosure = (index, entryFile) => {
 
   visit(entryFile);
   const eager = eagerModuleClosure(index, entryFile);
+  for (const file of eager) {
+    const info = modules.get(file);
+    if (!info ? !knownFiles.has(file) : info.unknown) hasDynamicSpecifier = true;
+  }
   if ([...eager].some((file) => modules.get(file)?.opaqueReads))
     eager.forEach((file) => files.add(file));
   return { files, hasDynamicSpecifier, eager };
@@ -261,14 +269,13 @@ const eagerModuleClosure = (index, entryFile) => {
   return files;
 };
 
-// Invert the barrel-transparent closure, then intersect with eager loads.
+// Traverse the static reverse-import graph, then intersect effectful modules with eager loads.
 const effectCache = new WeakMap();
 const affectedEffectfulModules = (index, changedFiles, baseSources = new Map()) => {
   if (!effectCache.has(index)) {
     const reverse = new Map();
     for (const [file, info] of index.modules) {
-      if (!info.effectful) continue;
-      for (const dep of resolveModuleClosure(index, file).files) {
+      for (const dep of [...info.imports.map((imp) => imp.target), ...reExports(info)]) {
         if (!reverse.has(dep)) reverse.set(dep, new Set());
         reverse.get(dep).add(file);
       }
@@ -276,10 +283,16 @@ const affectedEffectfulModules = (index, changedFiles, baseSources = new Map()) 
     effectCache.set(index, reverse);
   }
   const reverse = effectCache.get(index);
+  const affected = new Set(changedFiles);
+  for (const file of affected) {
+    for (const importer of reverse.get(file) ?? []) affected.add(importer);
+  }
   const out = new Set();
-  for (const file of changedFiles) {
-    for (const affected of reverse.get(file) ?? []) out.add(affected);
-    if (baseSources.has(file) && moduleHasEffects(getSourceAst(file, baseSources.get(file))))
+  for (const file of affected) {
+    if (
+      index.modules.get(file)?.effectful ||
+      (baseSources.has(file) && moduleHasEffects(getSourceAst(file, baseSources.get(file))))
+    )
       out.add(file);
   }
   return out;

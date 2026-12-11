@@ -5,23 +5,18 @@ import type { WorldTreeCatalog } from '../../src/compiler/world';
 import type { WorldStructureCatalog } from '../../src/compiler/world/contract';
 import {
   NATURAL_PROP_FAMILIES,
-  NATURAL_PROP_META,
   type WorldNaturalCatalog,
 } from '../../src/compiler/world/naturalCatalog';
-import {
-  TREE_SPECIES_IDS,
-  TREE_SPECIES_META,
-  type TreeSpeciesId,
-} from '../../src/compiler/world/treeCatalog';
+import { TREE_SPECIES_IDS, type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
 import { parseWorldSource } from '../../src/project/world';
 import {
   WORLD_BRIDGE_STYLES,
   WORLD_FORT_KITS,
   bridgeKitAlias,
 } from '../../src/project/world/contract';
-import { loadStdLibsCached } from './showcasecache';
+import { loadStdLibsCached } from './stdlibs';
 
-const SHOWCASE_ASSETS = path.resolve(__dirname, '../../../../showcase/assets');
+const showcaseAssetsDir = (): string => path.resolve(__dirname, '../../../../showcase/assets');
 
 let cached: TestShowcaseCatalog | undefined;
 
@@ -48,12 +43,16 @@ export const testTreePackage = (ids: readonly TreeSpeciesId[] = VILLAGE_TREE_SPE
       version: 1,
       dependencies: [],
       entries: [],
-      modules: ids.map((id) => ({ subpath: `./${id}`, path: `trees/${id}.ashfox` })),
+      modules: ids.map((id) => ({
+        subpath: `./${id}`,
+        path: `trees/${id}.ashfox`,
+      })),
     },
   },
   files: ids.map((id) => {
-    const rel = `${TREE_SPECIES_META[id].structureRef}.ashfox`;
-    const source = fs.readFileSync(path.join(SHOWCASE_ASSETS, 'structures', rel), 'utf8');
+    const rel = `trees/${id}.ashfox`;
+    const root = showcaseAssetsDir();
+    const source = fs.readFileSync(path.join(root, 'structures', 'trees', `${id}.ashfox`), 'utf8');
     return { path: `assets/structures/${rel}`, source };
   }),
 });
@@ -65,16 +64,17 @@ interface TestShowcaseCatalog {
   readonly kits: WorldStructureCatalog;
 }
 
-/** Fort and bridge kit aliases with their showcase structure refs (`civil/<alias>`). */
-const KIT_ALIASES: readonly string[] = [
-  ...WORLD_FORT_KITS,
-  ...WORLD_BRIDGE_STYLES.map((style) => bridgeKitAlias(style)),
-];
-
-const showcaseImport = (files: Map<string, string>, rel: string, alias: string): string => {
+const showcaseImport = (
+  files: Map<string, string>,
+  dir: 'trees' | 'nature' | 'civil',
+  stem: string,
+  alias: string,
+): string => {
+  const rel = `${dir}/${stem}.ashfox`;
+  const root = showcaseAssetsDir();
   files.set(
     `assets/structures/${rel}`,
-    fs.readFileSync(path.join(SHOWCASE_ASSETS, 'structures', rel), 'utf8'),
+    fs.readFileSync(path.join(root, 'structures', dir, `${stem}.ashfox`), 'utf8'),
   );
   return `  import "../structures/${rel}" as ${alias};`;
 };
@@ -89,13 +89,12 @@ export const loadTestShowcaseCatalog = (): TestShowcaseCatalog => {
   const files = new Map<string, string>();
   for (const [spec, source] of loadStdLibsCached()) files.set(`library/${spec}.ashfox`, source);
   const imports = [
-    ...TREE_SPECIES_IDS.map((id) =>
-      showcaseImport(files, `${TREE_SPECIES_META[id].structureRef}.ashfox`, id),
+    ...TREE_SPECIES_IDS.map((id) => showcaseImport(files, 'trees', id, id)),
+    ...NATURAL_PROP_FAMILIES.map((id) => showcaseImport(files, 'nature', id, id)),
+    ...WORLD_FORT_KITS.map((alias) => showcaseImport(files, 'civil', alias, alias)),
+    ...WORLD_BRIDGE_STYLES.map((style) =>
+      showcaseImport(files, 'civil', `bridge_${style}`, bridgeKitAlias(style)),
     ),
-    ...NATURAL_PROP_FAMILIES.map((id) =>
-      showcaseImport(files, `${NATURAL_PROP_META[id].structureRef}.ashfox`, id),
-    ),
-    ...KIT_ALIASES.map((alias) => showcaseImport(files, `civil/${alias}.ashfox`, alias)),
   ];
   const entry = 'assets/worlds/showcase_catalog.ashfox';
   const source = `ashfox 1\nworld showcase_catalog {\n${imports.join('\n')}\n  terrain { size = 64u; chunk_size = 64u; }\n}\n`;

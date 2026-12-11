@@ -73,7 +73,9 @@ const statementEffect = (stmt) => {
   if (ts.isVariableStatement(stmt))
     return (
       !(stmt.declarationList.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) ||
-      stmt.declarationList.declarations.some((decl) => !pureInitializer(decl.initializer))
+      stmt.declarationList.declarations.some(
+        (decl) => !ts.isIdentifier(decl.name) || !pureInitializer(decl.initializer),
+      )
     );
   if (ts.isExportAssignment(stmt)) return !pureInitializer(stmt.expression);
   return true;
@@ -92,14 +94,22 @@ const addImport = (stmt, resolve, info) => {
     return;
   }
   const names = new Set(clause.name ? ['default'] : []);
-  if (clause.name) info.bindings.set(clause.name.text, { target, names: new Set(['default']) });
+  if (clause.name)
+    info.bindings.set(clause.name.text, {
+      target,
+      names: new Set(['default']),
+    });
   if (bindings)
     for (const element of bindings.elements) {
       const name = (element.propertyName ?? element.name).text;
       names.add(name);
       info.bindings.set(element.name.text, { target, names: new Set([name]) });
     }
-  info.imports.push({ target, names: names.size ? names : null, sideEffect: names.size === 0 });
+  info.imports.push({
+    target,
+    names: names.size ? names : null,
+    sideEffect: names.size === 0,
+  });
 };
 const addExport = (stmt, resolve, info) => {
   const clause = stmt.exportClause;
@@ -130,6 +140,7 @@ const addLocal = (stmt, info) => {
   if (ts.isVariableStatement(stmt)) {
     for (const decl of stmt.declarationList.declarations) {
       bindingNames(decl.name, info.local);
+      if (!ts.isIdentifier(decl.name)) info.mixed = true;
       const init = unwrap(decl.initializer);
       if (init && ts.isIdentifier(init)) info.eagerBindings.add(init.text);
       else if (!pureInitializer(init)) info.mixed = true;

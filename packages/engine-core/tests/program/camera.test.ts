@@ -5,9 +5,12 @@ import {
   parseGlbContainer,
 } from '../../src';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
-import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
+import {
+  loadShowcaseWorkspaceCached,
+  loadSlicedShowcaseWorkspace,
+  loadStdLibsCached,
+} from '../support/showcasecache';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { CAMERA_PRESET_IDS, readResolvedCamera } from '../../../../library/sdk/spec/camera';
 import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
@@ -24,7 +27,7 @@ import { CAMERA_STD_MODULE } from '../../src/project/stdlib/resolve';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
 import { compileWithStdLook } from '../support/look';
 import {
-  CAMERA_STD_SOURCE,
+  getCameraStdSource,
   testCameraResolver,
   compileDirectoryWorkspace,
 } from '../support/camera';
@@ -69,16 +72,16 @@ const testCameraValidation = (): void => {
   assert.throws(
     () =>
       createCameraResolver(
-        CAMERA_STD_SOURCE.replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 12.01;'),
+        getCameraStdSource().replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 12.01;'),
       ),
     /maxCocPx/,
   );
   const edge = createCameraResolver(
-    CAMERA_STD_SOURCE.replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 12;'),
+    getCameraStdSource().replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 12;'),
   );
   assert.equal(edge.resolve('world_spawn', 0).maxCocPx, 12);
   assert.throws(
-    () => createCameraResolver(CAMERA_STD_SOURCE.replace('max_coc_px:', 'unknown_key:')),
+    () => createCameraResolver(getCameraStdSource().replace('max_coc_px:', 'unknown_key:')),
     /Unknown camera field/,
   );
   assert.throws(
@@ -156,13 +159,15 @@ const testWorldRecords = (): void => {
 testWorldRecords();
 
 const testShowcaseViews = (): void => {
-  const root = path.resolve(__dirname, '../../../..', 'showcase');
-  const cfg = readDirectoryWorkspace(fs.readFileSync(path.join(root, '.ashfoxworkspace'), 'utf8'));
+  const { cfg: config, files } = loadShowcaseWorkspaceCached();
+  const cfg = readDirectoryWorkspace(config);
+  const sources = new Map(files.map(({ path, source }) => [path, source]));
   const counts = new Map<string, number>();
   for (const pkg of cfg.packages) {
     for (const entry of pkg.manifest.entries) {
       const file = path.posix.join(pkg.root, entry.path);
-      const source = fs.readFileSync(path.join(root, file), 'utf8');
+      const source = sources.get(file);
+      assert.ok(source, file);
       const meta = inspectNativeSource(source, file);
       if (meta.kind !== 'world' && meta.kind !== 'model' && meta.kind !== 'structure') continue;
       assert.ok(meta.imports.includes(CAMERA_STD_MODULE), file);
@@ -212,7 +217,7 @@ const testAssetGlbs = async (): Promise<void> => {
       ...libraries,
       [
         CAMERA_STD_MODULE,
-        CAMERA_STD_SOURCE.replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 13;'),
+        getCameraStdSource().replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 13;'),
       ],
     ]),
   );
