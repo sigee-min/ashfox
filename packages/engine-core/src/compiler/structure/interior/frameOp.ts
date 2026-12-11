@@ -229,6 +229,42 @@ const xformCell16 = (p: readonly [number, number, number], f: FrameTransform) =>
   ] as const;
 };
 
+const resolveLocalDraperySpan = (
+  d: InteriorDraperyAst,
+  localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
+) => {
+  if (d.from_16 && d.to_16) {
+    return {
+      from_16: d.from_16,
+      to_16: d.to_16,
+      sagPatch: {},
+      xformPoint: xform16,
+    };
+  }
+  const implicit = resolveImplicitCeilingSpan(localRoom);
+  return {
+    from_16: implicit.from_16,
+    to_16: implicit.to_16,
+    sagPatch: d.sag_16 === undefined ? { sag_16: implicit.sag_16 } : {},
+    xformPoint: xformCell16,
+  };
+};
+
+const xformDraperyFacing = (
+  d: InteriorDraperyAst,
+  localFrom: readonly [number, number, number],
+  localTo: readonly [number, number, number],
+  f: FrameTransform,
+): CardinalFacing | undefined => {
+  // Resolve before transforming endpoints: a reflection reverses handedness, so
+  // re-inferring a normal from the world span would put a companion on the wrong side.
+  const localFacing =
+    d.kind === 'cables' || d.kind === 'pipes'
+      ? resolveRoutingFacing(localFrom, localTo, d.facing)
+      : d.facing;
+  return localFacing ? transformFacing(localFacing, f) : undefined;
+};
+
 const xformDraperyAst = (
   d: InteriorDraperyAst,
   f: FrameTransform,
@@ -238,23 +274,14 @@ const xformDraperyAst = (
   if (!hasExplicit && (d.on_target === 'windows' || d.on_target === 'doors')) {
     return d.facing ? { ...d, facing: transformFacing(d.facing, f) } : d;
   }
-  const implicit = hasExplicit ? undefined : resolveImplicitCeilingSpan(localRoom);
-  const localFrom = implicit ? implicit.from_16 : d.from_16!;
-  const localTo = implicit ? implicit.to_16 : d.to_16!;
-  // Resolve before transforming endpoints: a reflection reverses handedness, so
-  // re-inferring a normal from the world span would put a companion on the wrong side.
-  const localFacing =
-    d.kind === 'cables' || d.kind === 'pipes'
-      ? resolveRoutingFacing(localFrom, localTo, d.facing)
-      : d.facing;
-  const facing = localFacing ? transformFacing(localFacing, f) : undefined;
-  const xformPoint = hasExplicit ? xform16 : xformCell16;
+  const { from_16, to_16, sagPatch, xformPoint } = resolveLocalDraperySpan(d, localRoom);
+  const facing = xformDraperyFacing(d, from_16, to_16, f);
   return {
     ...d,
     ...(facing ? { facing } : {}),
-    from_16: xformPoint(localFrom, f),
-    to_16: xformPoint(localTo, f),
-    ...(implicit && d.sag_16 === undefined ? { sag_16: implicit.sag_16 } : {}),
+    from_16: xformPoint(from_16, f),
+    to_16: xformPoint(to_16, f),
+    ...sagPatch,
   };
 };
 
