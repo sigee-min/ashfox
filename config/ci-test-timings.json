@@ -561,7 +561,9 @@
       "apps/cli/tests/integration/worldtop.test.ts": 54894,
       "apps/cli/tests/integration/worldtrans.test.ts": 55009,
       "apps/cli/tests/integration/worldviews.test.ts": 67716,
-      "apps/cli/tests/integration/worldweather.test.ts": 33349
+      "apps/cli/tests/integration/worldweather.test.ts": 35000,
+      "apps/cli/tests/integration/worldweatheralpha.test.ts": 55000,
+      "apps/cli/tests/integration/worldweatherwet.test.ts": 95000
     },
     "preview": {
       "scripts/preview/prPreviewGate.test.mjs": 34,
