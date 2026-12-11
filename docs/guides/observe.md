@@ -72,7 +72,9 @@ Use new filenames when repeating these commands. Sound checking returns compiled
 | `stage` | Sprite `final`, `silhouette`, `shade`, `grain` |
 | `variant` | Sound variant ID (defaults to first compiled variant) |
 | `cutaway` | Structure horizontal slice height Y (`1..64`) |
-| `weather`, `wetness`, `rain`, `reflections` | World only: `weather` is `clear`, `rain`, `snowstorm`, or `ashfall`; `wetness` and `rain` are `0..1`; `reflections` is `off`, `puddle_env`, or `ssr`. Other asset kinds and out-of-range values are rejected |
+| `weather`, `wetness`, `rain`, `reflections` | World perspective rendering only: `weather` is `clear`, `rain`, `snowstorm`, or `ashfall`; `wetness` and `rain` are `0..1`; `reflections` supports `off` and `puddle_env`. Other asset kinds, out-of-range values, and `ssr` are rejected by `render` |
+
+World `camera = top` uses a CPU diagnostic map, not the atmospheric WebGL renderer, and rejects all four weather fields. Perspective views retain weather haze on terrain even when `background = transparent` hides the sky. Weather defaults to `clear`; `rain` defaults to the compiler's rain preset intensity for `weather = rain` and to zero otherwise. `wetness` defaults to the resolved rain intensity. Wet surfaces darken and become smoother with either reflection mode: `off` attenuates their environment-map lighting (to zero at full wetness), while `puddle_env` strengthens it using the atmosphere's prefiltered sky map. These are wet-surface environment reflections, not screen-space reflections or controls for the separate open-water shader. With zero wetness, `off` is the default and explicit `puddle_env` is rejected; with positive wetness, `puddle_env` is the default. Screen-space reflections (`ssr`) are not implemented in observation captures and are rejected rather than approximated.
 
 Limits are 300 frames and 100 million rendered pixels per GIF. Build replay uses fixed `640x360` and targets `10` fps. Idle motion uses GIF centisecond timing to preserve the clip duration to the format’s precision.
 

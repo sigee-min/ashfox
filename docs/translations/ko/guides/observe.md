@@ -46,7 +46,9 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 | `stage` | 스프라이트 단계 `final`, `silhouette`, `shade`, `grain` |
 | `variant` | 사운드 변형 ID (기본은 첫 컴파일 변형) |
 | `cutaway` | 구조물 수평 단면 높이 Y (`1..64`) |
-| `weather`, `wetness`, `rain`, `reflections` | 월드 전용: `weather`는 `clear`, `rain`, `snowstorm`, `ashfall`; `wetness`와 `rain`은 `0..1`; `reflections`는 `off`, `puddle_env`, `ssr`. 다른 에셋 종류와 범위를 벗어난 값은 거부됩니다 |
+| `weather`, `wetness`, `rain`, `reflections` | 월드 원근 렌더링 전용: `weather`는 `clear`, `rain`, `snowstorm`, `ashfall`; `wetness`와 `rain`은 `0..1`; `reflections`는 `off`, `puddle_env`를 지원합니다. 다른 에셋 종류, 범위를 벗어난 값, `ssr`는 `render`에서 거부됩니다 |
+
+월드 `camera = top`은 대기 효과를 사용하는 WebGL 렌더러가 아닌 CPU 진단 지도를 사용하므로 네 가지 날씨 필드를 모두 거부합니다. 원근 시점에서는 `background = transparent`로 하늘을 숨겨도 지형의 날씨 안개 효과가 유지됩니다. `weather`의 기본값은 `clear`이며, `rain`은 `weather = rain`일 때 컴파일러의 강우 프리셋 강도, 그 외에는 0이 기본값입니다. `wetness`의 기본값은 결정된 강우 강도입니다. 두 반사 모드 모두 젖은 표면을 어둡고 매끄럽게 만듭니다. `off`는 젖은 표면의 환경 맵 조명을 약화시키고(완전히 젖으면 0), `puddle_env`는 대기의 사전 필터링된 하늘 맵을 사용해 이를 강화합니다. 이는 젖은 표면의 환경 반사이며 화면 공간 반사나 별도 수면 셰이더의 설정이 아닙니다. 젖음이 0이면 `off`가 기본값이고 명시적인 `puddle_env`는 거부되며, 젖음이 양수이면 `puddle_env`가 기본값입니다. 화면 공간 반사(`ssr`)는 관찰 캡처에 구현되어 있지 않아 근사하지 않고 거부합니다.
 
 GIF는 최대 300프레임·1억 렌더 픽셀로 제한되며 빌드 리플레이의 해상도는 `640x360`으로 고정되며, 목표 프레임률은 `10` fps입니다. 대기 모션은 GIF의 10 ms 단위에 맞춰 클립 재생 시간을 유지합니다.
 

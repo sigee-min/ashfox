@@ -13,7 +13,6 @@ import type {
   WorldCompiledSettlement,
   WorldLivingState,
   WorldNightLight,
-  WorldWeatherPresetSpec,
   WorldCompiledPlacement,
   WorldStructureRef,
 } from './contract';
@@ -30,37 +29,7 @@ import { compileWorldLife } from './village/life';
 import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
 import type { LitBuilding } from './village/smoke';
 import type { WorldWalkContext } from './walkability';
-
-const WEATHER_PRESETS: readonly WorldWeatherPresetSpec[] = [
-  {
-    preset: 'clear',
-    climates: ['temperate', 'arid', 'tropical', 'tundra', 'volcanic'],
-    fogMultiplier: 1,
-    windSpeed: 2.5,
-    precipIntensity: 0,
-  },
-  {
-    preset: 'rain',
-    climates: ['temperate', 'tropical'],
-    fogMultiplier: 1.6,
-    windSpeed: 7.5,
-    precipIntensity: 0.72,
-  },
-  {
-    preset: 'snowstorm',
-    climates: ['tundra'],
-    fogMultiplier: 2.1,
-    windSpeed: 12,
-    precipIntensity: 0.85,
-  },
-  {
-    preset: 'ashfall',
-    climates: ['volcanic'],
-    fogMultiplier: 1.9,
-    windSpeed: 5.5,
-    precipIntensity: 0.6,
-  },
-];
+import { WORLD_WEATHER_PRESETS } from './weather';
 
 const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLight[]): void => {
   for (const prop of s.village?.props ?? []) {
@@ -270,7 +239,9 @@ export const compileLivingWorldState = (
   return {
     defaultStage: look.anchorStage,
     timeStages: deriveTimeStages(look, isModernUrban),
-    weatherPresets: WEATHER_PRESETS.filter((w) => w.climates.some((c) => present.has(c))),
+    weatherPresets: Object.values(WORLD_WEATHER_PRESETS).filter((w) =>
+      w.climates.some((c) => present.has(c)),
+    ),
     nightLights: collectDeclaredNightLights(settlements, pois, landmarks),
     ...collectStructureLighting(settlements, buildingsOf),
     ...(subterraneanLights.length > 0 ? { subterraneanLights } : {}),

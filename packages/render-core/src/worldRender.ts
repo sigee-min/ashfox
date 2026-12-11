@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { WORLD_WEATHER_PRESETS } from '@ashfox/engine-core/exports/worldSdk';
+import { WETNESS_TUNING } from '../../../library/sdk/spec/wetness';
 import {
   computeWorldFrustumPlanes,
   createAshfoxWorldAtmosphere,
@@ -15,11 +17,10 @@ import {
   type AshfoxWorldStateMeta,
 } from '../../../library/sdk/three/adapters/v185';
 import { disposeGlbTree } from './glbLoad';
-import type {
-  WorldObservationLook,
-  WorldObservationPayload,
-  WorldObservationReflections,
-  WorldObservationWeather,
+import {
+  resolveWorldObservationLook,
+  type WorldObservationLook,
+  type WorldObservationPayload,
 } from './observation/contract';
 import { loadWorldFromManifestUrl } from './worldLoader';
 
@@ -116,49 +117,20 @@ const drawTransparentWorld = (
   camera: THREE.Camera,
   water: ReturnType<typeof mountAshfoxWorldWater>,
 ): void => {
+  water.renderReflection(renderer, scene, camera);
   const sky = scene.getObjectByName('ashfoxWorldSky');
   if (sky) sky.visible = false;
-  scene.fog = null;
-  water.renderReflection(renderer, scene, camera);
+  // Only the background is transparent. Foreground materials still need USE_FOG.
   renderer.setClearColor(0x000000, 0);
   camera.layers.enable(2);
   renderer.render(scene, camera);
   camera.layers.disable(2);
 };
 
-interface ObservationWeatherPreset {
-  readonly fogMultiplier: number;
-  readonly windSpeed: number;
-}
-
-const WEATHER_FALLBACKS: Readonly<Record<WorldObservationWeather, ObservationWeatherPreset>> = {
-  clear: { fogMultiplier: 1, windSpeed: 2.5 },
-  rain: { fogMultiplier: 1.6, windSpeed: 7.5 },
-  snowstorm: { fogMultiplier: 2.1, windSpeed: 12 },
-  ashfall: { fogMultiplier: 1.9, windSpeed: 5.5 },
-};
-
-const WET_ENV_SCALE: Readonly<Record<WorldObservationReflections, number>> = {
-  off: -0.65,
-  puddle_env: 1.25,
-  ssr: 2.1,
-};
-
-const WET_MIN_ROUGHNESS: Readonly<Record<WorldObservationReflections, number>> = {
-  off: 0.14,
-  puddle_env: 0.08,
-  ssr: 0.05,
-};
-
-const resolveWeatherPreset = (
-  state: AshfoxWorldStateMeta | undefined,
-  weather: WorldObservationWeather,
-): ObservationWeatherPreset =>
-  state?.weatherPresets.find((entry) => entry.preset === weather) ?? WEATHER_FALLBACKS[weather];
-
 const applyMaterialWetness = (
   mat: THREE.Material,
   look: WorldObservationLook,
+  scene: THREE.Scene,
   seen: Set<THREE.Material>,
 ): void => {
   const std = mat as THREE.MeshStandardMaterial;
@@ -172,19 +144,28 @@ const applyMaterialWetness = (
     return;
   }
   seen.add(mat);
-  std.color.multiplyScalar(1 - 0.42 * look.wetness);
+  std.color.multiplyScalar(1 - WETNESS_TUNING.porosityDarkening * look.wetness);
   std.roughness = Math.max(
-    std.roughness * (1 - 0.65 * look.wetness),
-    WET_MIN_ROUGHNESS[look.reflections],
+    std.roughness * (1 - WETNESS_TUNING.roughnessDrop * look.wetness),
+    WETNESS_TUNING.minWetRoughness,
   );
-  std.envMapIntensity = Math.max(
-    0.15,
-    std.envMapIntensity * (1 + WET_ENV_SCALE[look.reflections] * look.wetness),
-  );
+  // Three uses scene.environmentIntensity for inherited maps. Bind the atmosphere's
+  // borrowed PMREM explicitly so this wet material's intensity drives the actual shader.
+  if (!std.envMap) {
+    std.envMap = scene.environment;
+    std.envMapRotation.copy(scene.environmentRotation);
+    std.envMapIntensity = scene.environmentIntensity;
+  }
+  const wetEnvironmentScale = look.reflections === 'off' ? -1 : 1.25;
+  std.envMapIntensity *= 1 + wetEnvironmentScale * look.wetness;
   std.needsUpdate = true;
 };
 
-const applyWorldObservationWetness = (root: THREE.Object3D, look: WorldObservationLook): void => {
+const applyWorldObservationWetness = (
+  root: THREE.Object3D,
+  look: WorldObservationLook,
+  scene: THREE.Scene,
+): void => {
   if (look.wetness <= 0) return;
   const seen = new Set<THREE.Material>();
   root.traverse((obj) => {
@@ -192,7 +173,7 @@ const applyWorldObservationWetness = (root: THREE.Object3D, look: WorldObservati
     if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const mat of mats) {
-      if (mat) applyMaterialWetness(mat, look, seen);
+      if (mat) applyMaterialWetness(mat, look, scene, seen);
     }
   });
 };
@@ -253,12 +234,13 @@ const createRainStreaks = (
 const applyWorldObservationAtmo = (
   atmo: ReturnType<typeof createAshfoxWorldAtmosphere>,
   state: AshfoxWorldStateMeta | undefined,
-  payload: WorldObservationPayload,
+  requestedStage: WorldObservationPayload['stage'],
+  look: WorldObservationLook,
 ): { readonly stageName: string; readonly windSpeed: number } => {
-  const weather = resolveWeatherPreset(state, payload.look.weather);
-  const targetStage = payload.stage ?? state?.defaultStage;
+  const weather = WORLD_WEATHER_PRESETS[look.weather];
+  const targetStage = requestedStage ?? state?.defaultStage;
   const stage = state?.timeStages.find((entry) => entry.stage === targetStage);
-  if (stage && (payload.stage !== undefined || weather.fogMultiplier !== 1)) {
+  if (stage && (requestedStage !== undefined || weather.fogMultiplier !== 1)) {
     atmo.setStage(stage, { weatherMultiplier: weather.fogMultiplier, bake: true });
   }
   atmo.setEnabled(true);
@@ -280,6 +262,7 @@ export const renderWorldObservation = async (
   width: number,
   height: number,
 ): Promise<{ readonly mime: 'image/png'; readonly data: string }> => {
+  const look = resolveWorldObservationLook(payload.look);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -306,9 +289,9 @@ export const renderWorldObservation = async (
     const npcs = await loadObservationNpcs(loader, payload.manifestUrl, state?.life);
     life = createWorldLifeController(worldRoot, state?.life, { npcs });
     atmo.attach(worldRoot, camera);
-    const { stageName, windSpeed } = applyWorldObservationAtmo(atmo, state, payload);
-    applyWorldObservationWetness(worldRoot, payload.look);
-    rainStreaks = createRainStreaks(camera, payload.look.rain, windSpeed);
+    const { stageName, windSpeed } = applyWorldObservationAtmo(atmo, state, payload.stage, look);
+    applyWorldObservationWetness(worldRoot, look, scene);
+    rainStreaks = createRainStreaks(camera, look.rain, windSpeed);
     if (rainStreaks) scene.add(rainStreaks);
     life.update(1, stageName, { x: windSpeed, z: 0 }, camera.position);
     atmo.update(camera, 0);

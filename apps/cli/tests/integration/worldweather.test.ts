@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { decodePngBytesRgba } from '@ashfox/engine-core';
+import { WORLD_WEATHER_PRESETS } from '@ashfox/engine-core/exports/worldSdk';
 import {
   DEFAULT_VIEW,
   resolveWorldObservationLook,
@@ -9,38 +11,38 @@ import {
 } from '@ashfox/render-core/observation/contract';
 import { assertWorldWeatherOptions } from '../../src/observe/weather';
 import { runCli, runCliAsync } from './support/clispawn';
-import { isPngBytes } from './support/greenvale';
+
+const perspective = (name: string, options: string): string => `
+  preview ${name} {
+    camera = perspective;
+    position = (40, 32, 64);
+    target = (0, 12, 0);
+    width = 160;
+    height = 100;
+    ${options}
+  }`;
+
+const DRY_LOOK = 'weather = clear; wetness = 0; rain = 0;';
+const WET_LOOK = 'weather = rain; wetness = 1; rain = 0.85;';
+const TRANSPARENT_DRY = 'background = transparent; wetness = 0; rain = 0;';
 
 const WEATHER_WORLD = `ashfox 1
 world weather_probe {
   terrain {
     size = 64u;
-    chunk_size = 64u;
+    chunk_size = 32u;
     seed = 11;
+    edge = landlocked;
+    sea_level = -40;
+    hydrology { rivers = 0; lakes = false; }
   }
-  preview dry_view {
-    camera = perspective;
-    azimuth = 35;
-    elevation = 28;
-    zoom = 1.1;
-    width = 160;
-    height = 100;
-    weather = clear;
-    wetness = 0;
-    rain = 0;
-  }
-  preview wet_view {
-    camera = perspective;
-    azimuth = 35;
-    elevation = 28;
-    zoom = 1.1;
-    width = 160;
-    height = 100;
-    weather = rain;
-    wetness = 0.85;
-    rain = 0.85;
-    reflections = ssr;
-  }
+  ${perspective('dry_view', DRY_LOOK)}
+  ${perspective('wet_view', `${WET_LOOK} reflections = puddle_env;`)}
+  ${perspective('wet_off', `${WET_LOOK} reflections = off;`)}
+  ${perspective('wet_ssr', `${WET_LOOK} reflections = ssr;`)}
+  ${perspective('dry_puddle', `${DRY_LOOK} reflections = puddle_env;`)}
+  ${perspective('clear_transparent', `${TRANSPARENT_DRY} weather = clear;`)}
+  ${perspective('snow_transparent', `${TRANSPARENT_DRY} weather = snowstorm;`)}
   preview top_rain {
     camera = top;
     width = 160;
@@ -62,12 +64,12 @@ const testLookResolution = (): void => {
     weather: 'clear',
     wetness: 0,
     rain: 0,
-    reflections: 'puddle_env',
+    reflections: 'off',
   });
   assert.deepEqual(resolveWorldObservationLook({ weather: 'rain' }), {
     weather: 'rain',
-    wetness: 0.72,
-    rain: 0.72,
+    wetness: WORLD_WEATHER_PRESETS.rain.precipIntensity,
+    rain: WORLD_WEATHER_PRESETS.rain.precipIntensity,
     reflections: 'puddle_env',
   });
   assert.deepEqual(
@@ -79,12 +81,20 @@ const testLookResolution = (): void => {
     }),
     { weather: 'clear', wetness: 0.5, rain: 0, reflections: 'off' },
   );
-  assert.deepEqual(resolveWorldObservationLook({ weather: 'snowstorm', reflections: 'ssr' }), {
+  assert.deepEqual(resolveWorldObservationLook({ weather: 'snowstorm' }), {
     weather: 'snowstorm',
     wetness: 0,
     rain: 0,
-    reflections: 'ssr',
+    reflections: 'off',
   });
+  assert.throws(
+    () => resolveWorldObservationLook({ wetness: 1, reflections: 'ssr' }),
+    /does not support reflections = "ssr"/,
+  );
+  assert.throws(
+    () => resolveWorldObservationLook({ weather: 'rain', wetness: 0, reflections: 'puddle_env' }),
+    /requires positive wetness/,
+  );
 };
 
 const testWeatherValidation = (): void => {
@@ -102,7 +112,7 @@ const testWeatherValidation = (): void => {
     { weather: 'rain' },
     { wetness: 0.4 },
     { rain: 0.5 },
-    { reflections: 'ssr' },
+    { reflections: 'off' },
   ];
   for (const overrides of topRejectCases) {
     assert.throws(
@@ -120,6 +130,57 @@ const testWeatherValidation = (): void => {
   );
 };
 
+const rejectView = (worldPath: string, view: string, diagnostic: RegExp): void => {
+  const out = path.join(path.dirname(worldPath), `${view}.png`);
+  const result = runCli('render', worldPath, '--view', view, '--output', out);
+  assert.notEqual(result.status, 0);
+  const reply = JSON.parse(result.stdout + result.stderr);
+  assert.equal(reply.error.code, 'observe.option');
+  assert.match(reply.error.message, diagnostic);
+  assert.ok(!fs.existsSync(out), `${view} must not emit a partial frame`);
+};
+
+const capture = async (worldPath: string, view: string) => {
+  const out = path.join(path.dirname(worldPath), `${view}.png`);
+  const result = await runCliAsync('render', worldPath, '--view', view, '--output', out);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const image = decodePngBytesRgba(fs.readFileSync(out));
+  assert.ok(image, `${view} renders a decodable PNG`);
+  assert.deepEqual([image.width, image.height], [160, 100]);
+  return image.rgba;
+};
+
+const assertForegroundDifference = (
+  before: Uint8Array,
+  after: Uint8Array,
+  clearForeground: Uint8Array,
+  label: string,
+): void => {
+  let foreground = 0;
+  let changed = 0;
+  for (let i = 0; i < before.length; i += 4) {
+    if (clearForeground[i + 3] !== 255) continue;
+    foreground++;
+    const delta = [0, 1, 2].reduce((sum, c) => sum + Math.abs(before[i + c]! - after[i + c]!), 0);
+    if (delta >= 5) changed++;
+  }
+  assert.ok(foreground > 100, 'fixture has visible opaque terrain');
+  assert.ok(
+    changed > foreground * 0.1,
+    `${label}: ${changed}/${foreground} terrain pixels changed`,
+  );
+};
+
+const assertTransparentWeather = (clear: Uint8Array, snow: Uint8Array): void => {
+  let transparentPixels = 0;
+  for (let i = 3; i < clear.length; i += 4) {
+    assert.equal(clear[i], snow[i], 'weather must preserve the foreground alpha mask');
+    if (clear[i] === 0) transparentPixels++;
+  }
+  assert.ok(transparentPixels > 100, 'sky remains transparent');
+  assertForegroundDifference(clear, snow, clear, 'clear vs snowstorm on a dry terrain');
+};
+
 const runTests = async (): Promise<void> => {
   testLookResolution();
   testWeatherValidation();
@@ -130,34 +191,22 @@ const runTests = async (): Promise<void> => {
     fs.mkdirSync(path.dirname(worldPath), { recursive: true });
     fs.writeFileSync(worldPath, WEATHER_WORLD, 'utf8');
 
-    const topOut = path.join(temp, 'top-rain.png');
-    const topRes = runCli('render', worldPath, '--view', 'top_rain', '--output', topOut);
-    assert.notEqual(topRes.status, 0);
-    assert.match(
-      topRes.stdout + topRes.stderr,
-      /does not support weather, wetness, rain, or reflections/,
-    );
+    rejectView(worldPath, 'top_rain', /does not support weather, wetness, rain, or reflections/);
+    rejectView(worldPath, 'wet_ssr', /does not support reflections = "ssr"/);
+    rejectView(worldPath, 'dry_puddle', /requires positive wetness/);
 
-    const dryOut = path.join(temp, 'dry.png');
-    const wetOut = path.join(temp, 'wet.png');
-    const [dryRes, wetRes] = await Promise.all([
-      runCliAsync('render', worldPath, '--view', 'dry_view', '--output', dryOut),
-      runCliAsync('render', worldPath, '--view', 'wet_view', '--output', wetOut),
+    const [clear, snow] = await Promise.all([
+      capture(worldPath, 'clear_transparent'),
+      capture(worldPath, 'snow_transparent'),
     ]);
-    assert.equal(dryRes.status, 0, dryRes.stdout + dryRes.stderr);
-    assert.equal(wetRes.status, 0, wetRes.stdout + wetRes.stderr);
-
-    const dryPng = fs.readFileSync(dryOut);
-    const wetPng = fs.readFileSync(wetOut);
-    assert.ok(isPngBytes(dryPng), 'dry_view renders a PNG');
-    assert.ok(isPngBytes(wetPng), 'wet_view renders a PNG');
-    assert.deepEqual([dryPng.readUInt32BE(16), dryPng.readUInt32BE(20)], [160, 100]);
-    assert.deepEqual([wetPng.readUInt32BE(16), wetPng.readUInt32BE(20)], [160, 100]);
-    assert.notEqual(
-      Buffer.compare(dryPng, wetPng),
-      0,
-      'dry_view and wet_view must render distinct frames',
-    );
+    assertTransparentWeather(clear, snow);
+    const [wet, off] = await Promise.all([
+      capture(worldPath, 'wet_view'),
+      capture(worldPath, 'wet_off'),
+    ]);
+    const dry = await capture(worldPath, 'dry_view');
+    assertForegroundDifference(dry, wet, clear, 'dry vs wet');
+    assertForegroundDifference(off, wet, clear, 'reflections only: off vs puddle_env');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
