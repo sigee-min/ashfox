@@ -118,7 +118,7 @@ const shadeStandardContinuous = (inp: ShadeSampleInput): ShadeResult => {
   const [L0, L1, L2] = inp.lightVec;
   const [nx, ny, nz] = normalFor(inp.shade, inp.lx, inp.ly, inp.bw, inp.bh, inp.x, inp.y);
   const ndotl = nx * L0 + ny * L1 + nz * L2;
-  const [hx, hy, hz] = normalize(L0, L1, L2 + 1);
+  const [hx, hy, hz] = inp.halfVec;
   const ndoth = Math.max(0, nx * hx + ny * hy + nz * hz);
   const spec = inp.shade.specular > 0 ? Math.pow(ndoth, 16) * inp.shade.specular * 0.45 : 0;
   const lit = (ndotl - 0.5) * (0.48 + 0.32 * inp.shade.contrast) + spec;
@@ -149,13 +149,34 @@ const formRelief = (inp: ShadeSampleInput): number => {
 const isUnlitFlatShade = (shade: SpriteShade): shade is UnlitSpriteShade =>
   shade.form === 'flat' && (shade.model === undefined || shade.model === 'standard');
 
+export interface PreparedShadeLight {
+  readonly lightVec: readonly [number, number, number];
+  readonly halfVec: readonly [number, number, number];
+}
+
+/** Precompute normalized light and Blinn-Phong half vectors once per layer. */
+export const prepareShadeLight = (shade: SpriteShade): PreparedShadeLight | null => {
+  if (isUnlitFlatShade(shade)) return null;
+  const [ldx, ldy] = LIGHTS[shade.light];
+  const lightVec = normalize(ldx * 0.85, ldy * 0.85, 0.72);
+  const halfVec = normalize(lightVec[0], lightVec[1], lightVec[2] + 1);
+  return { lightVec, halfVec };
+};
+
 export const evaluateMaterialShade = (
-  input: Omit<ShadeSampleInput, 'lightVec' | 'shade'> & { readonly shade: SpriteShade },
+  input: Omit<ShadeSampleInput, 'lightVec' | 'halfVec' | 'shade'> & {
+    readonly shade: SpriteShade;
+    readonly preparedLight?: PreparedShadeLight | null;
+  },
 ): ShadeResult => {
   if (isUnlitFlatShade(input.shade)) return { tone: 2, specBoost: 0 };
-  const [ldx, ldy] = LIGHTS[input.shade.light];
-  const lightVec = normalize(ldx * 0.85, ldy * 0.85, 0.72);
-  const full: ShadeSampleInput = { ...input, shade: input.shade, lightVec };
+  const light = input.preparedLight ?? prepareShadeLight(input.shade)!;
+  const full: ShadeSampleInput = {
+    ...input,
+    shade: input.shade,
+    lightVec: light.lightVec,
+    halfVec: light.halfVec,
+  };
   const model = input.shade.model ?? 'standard';
   if (model === 'standard') return shadeStandardContinuous(full);
   return MATERIAL_SHADERS[model](full, formRelief(full));

@@ -1,7 +1,6 @@
 import {
   DISABLED_GRAIN,
   type SpriteDocument,
-  type SpriteGrain,
   type SpriteLayer,
   type SpriteMask,
   type SpriteShade,
@@ -58,31 +57,6 @@ const releaseConsumedClip = (geo: GeometryState, clipTo: string | undefined, idx
   }
 };
 
-const paintFillOrPatternOnCanvas = (
-  canvas: Canvas,
-  region: RasterizedSdf,
-  layer: Extract<SpriteLayer, { readonly op: 'fill' | 'pattern' }>,
-  grain: SpriteGrain,
-  pattern: PreparedPattern | undefined,
-  owner: SpritePixelEvidence,
-  clipTo: string | undefined,
-  clipOccupied: boolean,
-): void => {
-  if (canvas.telemetry && clipTo) canvas.telemetry.clipLayerCount += 1;
-  paintSdfRegion(
-    canvas,
-    region,
-    layer.material,
-    FLAT_SHADE,
-    grain,
-    pattern,
-    canvas.evidence ? owner : null,
-    layer.op === 'pattern',
-    layer.alpha ?? 1,
-    clipOccupied,
-  );
-};
-
 const applyFillOrPattern = (
   geo: GeometryState,
   canvases: readonly Canvas[],
@@ -106,9 +80,23 @@ const applyFillOrPattern = (
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
   const grain = isPattern ? DISABLED_GRAIN : layer.grain;
   const clipOccupied = isPattern && layer.clip === 'occupied' && !layer.clip_to;
-  for (const canvas of canvases) {
-    paintFillOrPatternOnCanvas(canvas, region, layer, grain, pattern, owner, clipTo, clipOccupied);
+  if (clipTo) {
+    for (const canvas of canvases) {
+      if (canvas.telemetry) canvas.telemetry.clipLayerCount += 1;
+    }
   }
+  paintSdfRegion(
+    canvases,
+    region,
+    layer.material,
+    FLAT_SHADE,
+    grain,
+    pattern,
+    owner,
+    isPattern,
+    layer.alpha ?? 1,
+    clipOccupied,
+  );
   releaseConsumedClip(geo, clipTo, idx);
 };
 
@@ -192,36 +180,6 @@ const rasterizeShapeOrPart = (
   );
 };
 
-const paintShapeOrPartOnCanvas = (
-  canvas: Canvas,
-  region: RasterizedSdf,
-  layer: Extract<SpriteLayer, { readonly op: 'shape' | 'part' }>,
-  owner: SpritePixelEvidence,
-  clipField: Float32Array | null,
-  inset: number,
-  clipOccupied: boolean,
-  partSpace: { readonly atX: number; readonly atY: number; readonly scale: number } | undefined,
-  pattern: PreparedPattern | undefined,
-): void => {
-  if (canvas.telemetry) {
-    if (layer.clip_to) canvas.telemetry.clipLayerCount += 1;
-    if (clipField) recordClipOverflow(canvas.telemetry, region, clipField, inset);
-  }
-  paintSdfRegion(
-    canvas,
-    region,
-    layer.material,
-    layer.shade,
-    layer.grain,
-    pattern,
-    canvas.evidence ? owner : null,
-    false,
-    layer.alpha ?? 1,
-    clipOccupied,
-    partSpace,
-  );
-};
-
 const applyShapeOrPartLayer = (
   geo: GeometryState,
   canvases: readonly Canvas[],
@@ -242,18 +200,23 @@ const applyShapeOrPartLayer = (
       : undefined;
   const clipOccupied = layer.op === 'shape' && layer.clip === 'occupied' && !layer.clip_to;
   for (const canvas of canvases) {
-    paintShapeOrPartOnCanvas(
-      canvas,
-      region,
-      layer,
-      owner,
-      clipField,
-      inset,
-      clipOccupied,
-      partSpace,
-      pattern,
-    );
+    if (!canvas.telemetry) continue;
+    if (layer.clip_to) canvas.telemetry.clipLayerCount += 1;
+    if (clipField) recordClipOverflow(canvas.telemetry, region, clipField, inset);
   }
+  paintSdfRegion(
+    canvases,
+    region,
+    layer.material,
+    layer.shade,
+    layer.grain,
+    pattern,
+    owner,
+    false,
+    layer.alpha ?? 1,
+    clipOccupied,
+    partSpace,
+  );
   releaseConsumedClip(geo, clipTo, idx);
 };
 
