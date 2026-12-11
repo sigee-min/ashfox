@@ -2,7 +2,11 @@ import { compareText, utf8ContractByteLength } from '@ashfox/internal-contracts'
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { isDirectorySource } from '../../project/directory/read';
 import { isSourcePath } from '../../project/workspace/path';
-import { isStdLibraryLogicalPath, mergeVirtualLibraryFiles } from '../../project/stdlib/resolve';
+import {
+  isStdLibraryLogicalPath,
+  mergeVirtualLibraryFiles,
+  virtualLibrarySpecifierFromPath,
+} from '../../project/stdlib/resolve';
 import { SourceFailureError } from '../../project/source/failure';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
 
@@ -22,6 +26,7 @@ export const sortDirectoryProducts = <
 ): T[] => products.sort((a, b) => compareText(entryKey(a.entry), entryKey(b.entry)));
 
 export const MAX_WORKSPACE_FILES = 512;
+export const MAX_STD_FILES = 1024;
 export const MAX_WORKSPACE_SOURCE_BYTES = 8 * 1024 * 1024;
 
 const budgetExceeded = (): never => {
@@ -36,19 +41,37 @@ const budgetExceeded = (): never => {
 
 export const assertSourceBudget = (
   files: readonly DirectoryFile[],
-): ((file: DirectoryFile) => void) => {
-  if (files.length > MAX_WORKSPACE_FILES) budgetExceeded();
-  let remainingFiles = MAX_WORKSPACE_FILES;
+  bundledLibraries?: ReadonlyMap<string, string>,
+): ((bundledSource: string) => void) => {
+  if (files.length > MAX_WORKSPACE_FILES + MAX_STD_FILES) budgetExceeded();
+  const bundledSourceAt = (path: string): string | undefined => {
+    const specifier = virtualLibrarySpecifierFromPath(path);
+    return specifier === null ? undefined : bundledLibraries?.get(specifier);
+  };
+  if (files.length > MAX_WORKSPACE_FILES) {
+    // Reject a provably oversized workspace before reading any source bodies.
+    let workspaceFiles = 0;
+    for (const { path } of files) {
+      if (bundledSourceAt(path) !== undefined) continue;
+      workspaceFiles += 1;
+      if (workspaceFiles > MAX_WORKSPACE_FILES) budgetExceeded();
+    }
+  }
+
+  const remainingFiles = { workspace: MAX_WORKSPACE_FILES, stdlib: MAX_STD_FILES };
   let remainingBytes = MAX_WORKSPACE_SOURCE_BYTES;
-  const consume = (file: DirectoryFile): void => {
-    if (remainingFiles === 0) budgetExceeded();
-    const bytes = utf8ContractByteLength(file.source, remainingBytes);
+  const consume = (source: string, budget: keyof typeof remainingFiles): void => {
+    if (remainingFiles[budget] === 0) budgetExceeded();
+    const bytes = utf8ContractByteLength(source, remainingBytes);
     if (bytes > remainingBytes) budgetExceeded();
-    remainingFiles -= 1;
+    remainingFiles[budget] -= 1;
     remainingBytes -= bytes;
   };
-  for (const file of files) consume(file);
-  return consume;
+  for (const file of files) {
+    const source = file.source;
+    consume(source, source === bundledSourceAt(file.path) ? 'stdlib' : 'workspace');
+  }
+  return (bundledSource) => consume(bundledSource, 'stdlib');
 };
 
 /** Index of the closed source set, including referenced virtual modules when provided. */
@@ -56,13 +79,13 @@ export const declaredFiles = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
   virtualLibraries?: ReadonlyMap<string, string>,
+  bundledLibraries: ReadonlyMap<string, string> | undefined = virtualLibraries,
 ): ReadonlyMap<string, DirectoryFile> => {
-  // Budget supplied sources before import discovery can read them, then charge each added module.
-  const consume = assertSourceBudget(files);
+  // A closed snapshot can provide bundled bytes for comparison without enabling import discovery.
+  const consumeBundled = assertSourceBudget(files, bundledLibraries);
   const effectiveFiles = mergeVirtualLibraryFiles(files, virtualLibraries, (path, source) => {
-    const file = { path, source };
-    consume(file);
-    return file;
+    consumeBundled(source);
+    return { path, source };
   });
   const declared = new Set(
     config.packages.flatMap((p) =>

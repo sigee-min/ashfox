@@ -3,6 +3,7 @@ import { exportDirectoryWorkspace, type DirectoryCompilation } from '../export/d
 export { computeDirectoryBuildIdentity } from '../compiler/directory/compile';
 export {
   declaredFiles,
+  MAX_STD_FILES,
   MAX_WORKSPACE_FILES,
   MAX_WORKSPACE_SOURCE_BYTES,
 } from '../compiler/directory/checks';

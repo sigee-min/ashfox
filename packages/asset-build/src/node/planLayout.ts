@@ -31,6 +31,7 @@ import {
   type DiskCacheContext,
   type NodeBuildOptions,
 } from './diskCache';
+import { loadBundledStdLibrary } from './stdlib';
 
 export { joinPackagePath, type DeclaredAssetKind as AssetEntryKind, type NativeSourceMetadata };
 
@@ -100,7 +101,7 @@ export const validateDeclaredSnapshotFiles = (
   files: readonly DirectoryFile[],
 ): ReadonlyMap<string, DirectoryFile> => {
   try {
-    return declaredFiles(config, files);
+    return declaredFiles(config, files, undefined, loadBundledStdLibrary());
   } catch (error) {
     const failure = toBuildFailure(error);
     // A workspace-wide budget diagnostic has no file in the Node report.
