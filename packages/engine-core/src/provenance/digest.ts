@@ -160,13 +160,56 @@ export const sha256ByteDigest = (inputBytes: ArrayLike<number>): string => {
   return formatSha256Hex(SCRATCH_STATE);
 };
 
-const nextUtf8ChunkEnd = (value: string, start: number): number => {
-  const end = Math.min(start + UTF8_CHUNK_CHARS, value.length);
-  if (end >= value.length) return end;
-  const code = value.charCodeAt(end - 1);
-  if (code < 0xd800 || code > 0xdbff) return end;
-  const next = value.charCodeAt(end);
-  return next >= 0xdc00 && next <= 0xdfff ? end + 1 : end;
+const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;
+const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+
+const nextUtf8ChunkEnd = (value: string, start: number, limit: number): number => {
+  const end = Math.min(start + UTF8_CHUNK_CHARS, limit);
+  if (end === limit || !isHighSurrogate(value.charCodeAt(end - 1))) return end;
+  return isLowSurrogate(value.charCodeAt(end)) ? end + 1 : end;
+};
+
+function* utf8Chunks(values: Iterable<string>): IterableIterator<string> {
+  let pendingSurrogate = '';
+  for (const value of values) {
+    if (value.length === 0) continue;
+    let offset = 0;
+    if (pendingSurrogate !== '') {
+      offset = Number(isLowSurrogate(value.charCodeAt(0)));
+      yield pendingSurrogate + value.slice(0, offset);
+    }
+    const limit = value.length - Number(isHighSurrogate(value.charCodeAt(value.length - 1)));
+    pendingSurrogate = value.slice(limit);
+    while (offset < limit) {
+      const end = nextUtf8ChunkEnd(value, offset, limit);
+      yield value.slice(offset, end);
+      offset = end;
+    }
+  }
+  if (pendingSurrogate !== '') yield pendingSurrogate;
+}
+
+const hashUtf8Chunks = (
+  values: Iterable<string>,
+  state: Uint32Array,
+  words: Uint32Array,
+  utf8: Uint8Array,
+): { readonly sha256: string; readonly byteLength: number } => {
+  initSha256State(state);
+  let pending = 0;
+  let totalBytes = 0;
+  for (const chunk of utf8Chunks(values)) {
+    const { written } = UTF8_STREAM_ENCODER.encodeInto(chunk, utf8.subarray(pending));
+    totalBytes += written;
+    const total = pending + written;
+    const complete = total & ~63;
+    if (complete > 0) compressSha256Blocks(state, words, utf8, complete);
+    pending = total - complete;
+    if (pending > 0 && complete > 0) utf8.copyWithin(0, complete, total);
+  }
+  const paddedLength = buildSha256Tail(utf8, 0, pending, totalBytes);
+  compressSha256Blocks(state, words, SCRATCH_TAIL, paddedLength);
+  return { sha256: formatSha256Hex(state), byteLength: totalBytes };
 };
 
 /** Computes SHA-256 and exact UTF-8 byte length of a string using fixed-size scratch buffers. */
@@ -177,27 +220,17 @@ export const sha256Utf8Summary = (
     const result = registeredHashers.text(value);
     return { sha256: `sha256:${result.hex}`, byteLength: result.byteLength };
   }
-  initSha256State(SCRATCH_STATE);
-  let pending = 0;
-  let totalBytes = 0;
-  let offset = 0;
-  while (offset < value.length) {
-    const end = nextUtf8ChunkEnd(value, offset);
-    const { written } = UTF8_STREAM_ENCODER.encodeInto(
-      value.slice(offset, end),
-      SCRATCH_UTF8.subarray(pending),
-    );
-    offset = end;
-    totalBytes += written;
-    const total = pending + written;
-    const complete = total & ~63;
-    if (complete > 0) compressSha256Blocks(SCRATCH_STATE, SCRATCH_WORDS, SCRATCH_UTF8, complete);
-    pending = total - complete;
-    if (pending > 0 && complete > 0) SCRATCH_UTF8.copyWithin(0, complete, total);
-  }
-  const paddedLength = buildSha256Tail(SCRATCH_UTF8, 0, pending, totalBytes);
-  compressSha256Blocks(SCRATCH_STATE, SCRATCH_WORDS, SCRATCH_TAIL, paddedLength);
-  return { sha256: formatSha256Hex(SCRATCH_STATE), byteLength: totalBytes };
+  return hashUtf8Chunks([value], SCRATCH_STATE, SCRATCH_WORDS, SCRATCH_UTF8);
 };
+
+/** Hashes the UTF-8 bytes of concatenated fragments without joining them. */
+export const sha256Utf8ChunksDigest = (values: Iterable<string>): string =>
+  // Iteration can invoke another digest, so retain a private state and pending block.
+  hashUtf8Chunks(
+    values,
+    new Uint32Array(SCRATCH_STATE.length),
+    new Uint32Array(SCRATCH_WORDS.length),
+    new Uint8Array(SCRATCH_UTF8.length),
+  ).sha256;
 
 export const sha256Digest = (value: string): string => sha256Utf8Summary(value).sha256;
