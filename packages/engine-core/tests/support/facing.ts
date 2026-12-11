@@ -4,7 +4,7 @@ import type {
   InteriorRoomInput,
   InteriorVolumeSpec,
 } from '../../src/compiler/structure/interior/contract';
-import { findPropAtCell } from '../../src/compiler/structure/interior/facingEnv';
+import { facingOccupancyFor } from '../../src/compiler/structure/interior/facingEnv';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 import { structureOf } from './interior';
 
@@ -44,12 +44,12 @@ export const propAt = (
 export const openGridOf = (room: InteriorRoomInput) => {
   const structure = structureOf(room);
   const { bounds, partitionCells } = structure;
-  const props = room.props ?? [];
+  const index = facingOccupancyFor(room.props);
   const reachable = new Set<number>();
   for (let z = bounds.z0; z <= bounds.z1; z += 1) {
     for (let x = bounds.x0; x <= bounds.x1; x += 1) {
       const key = packCellKey(x, z);
-      if (!partitionCells.has(key) && !findPropAtCell(x, z, bounds.floorY, '', props)) {
+      if (!partitionCells.has(key) && !index.atCell(x, z, bounds.floorY, '')) {
         reachable.add(key);
       }
     }

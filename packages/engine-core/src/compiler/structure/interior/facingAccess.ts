@@ -13,12 +13,12 @@ import {
   backCellsOfRect,
   effectivePropFacing,
   findFocalAlongRay,
-  findPropAtCell,
+  facingOccupancyFor,
   frontCellsOfRect,
   isWallOrPartitionCell,
-  propCellRect,
   sideCellsOfRect,
   type CellRect,
+  type FacingOccupancy,
   type InteriorEnv,
 } from './facingEnv';
 import { isGridAccessCell } from './occupancyQuery';
@@ -46,6 +46,7 @@ const PAIRED_SEAT_STATION_KINDS: ReadonlySet<string> = new Set([
 export interface InteriorAccessContext {
   readonly env: InteriorEnv;
   readonly props: readonly InteriorPropSpec[];
+  readonly index: FacingOccupancy;
   readonly reachable: ReadonlySet<number>;
 }
 
@@ -81,7 +82,7 @@ export const isWalkableForAccess = (
 ): boolean => {
   if (isWallOrPartitionCell(ctx.env, x, z, y, zoneId)) return false;
   if (y <= ctx.env.bounds.floorY + 0.8) return ctx.reachable.has(packCellKey(x, z));
-  return isGridAccessCell(ctx.env, x, z, y) && !findPropAtCell(x, z, y, selfId, ctx.props);
+  return isGridAccessCell(ctx.env, x, z, y) && !ctx.index.atCell(x, z, y, selfId);
 };
 
 const seatEntryCells = (
@@ -115,11 +116,11 @@ export const hasDiningChairEntryAccess = (
 const hasPairedSeatInFront = (
   spec: InteriorPropSpec,
   front: readonly (readonly [number, number])[],
-  props: readonly InteriorPropSpec[],
+  index: FacingOccupancy,
 ): boolean =>
   PAIRED_SEAT_STATION_KINDS.has(spec.kind) &&
   front.some(([x, z]) => {
-    const hit = findPropAtCell(x, z, spec.at[1], spec.id, props);
+    const hit = index.atCell(x, z, spec.at[1], spec.id);
     return hit !== undefined && SEAT_PROP_KINDS.has(hit.kind);
   });
 
@@ -140,13 +141,13 @@ export const evaluateStationAccess = (
   spec: InteriorPropSpec,
   rect: CellRect,
   facing: CardinalFacing,
-  props: readonly InteriorPropSpec[],
+  index: FacingOccupancy,
   isCellOpen: CellOpenPredicate,
 ): StationAccessResult => {
   const front = frontCellsOfRect(rect, facing);
   const openFront = front.some(([x, z]) => isCellOpen(x, z));
   if (FRONT_ACCESS_KINDS.has(spec.kind)) {
-    const pairedSeat = hasPairedSeatInFront(spec, front, props);
+    const pairedSeat = hasPairedSeatInFront(spec, front, index);
     if (openFront) return { accessible: true, mode: 'front_open', pairedSeat };
     if (pairedSeat && sideCellsOfRect(rect, facing).some(([x, z]) => isCellOpen(x, z))) {
       return {
@@ -181,9 +182,9 @@ const collectBlockedSeats = (ctx: InteriorAccessContext): readonly string[] => {
     }
     if (!SEAT_PROP_KINDS.has(p.kind)) continue;
     const f = effectivePropFacing(p);
-    const rect = propCellRect(p);
+    const rect = ctx.index.rectFor(p);
     const hasAdjacentFocal =
-      findFocalAlongRay(rect, f, p.at[1], p.id, ctx.env, ctx.props, 1) !== null;
+      findFocalAlongRay(rect, f, p.at[1], p.id, ctx.env, ctx.index, 1) !== null;
     if (!hasSeatEntryAccess(rect, f, hasAdjacentFocal, open)) {
       targets.push(p.id);
     }
@@ -192,7 +193,7 @@ const collectBlockedSeats = (ctx: InteriorAccessContext): readonly string[] => {
 };
 
 const stationHasAccess = (ctx: InteriorAccessContext, p: InteriorPropSpec): boolean =>
-  evaluateStationAccess(p, propCellRect(p), effectivePropFacing(p), ctx.props, (x, z) =>
+  evaluateStationAccess(p, ctx.index.rectFor(p), effectivePropFacing(p), ctx.index, (x, z) =>
     isWalkableForAccess(ctx, x, z, propAccessY(ctx.env.room, p), p.id, p.zone_id),
   ).accessible;
 
@@ -222,6 +223,7 @@ export const evaluateInteriorAccess = (
   const ctx: InteriorAccessContext = {
     env: { room, ...grid },
     props: room.props ?? [],
+    index: facingOccupancyFor(room.props),
     reachable: grid.reachable,
   };
   const stationAccess = new Map<string, boolean>();

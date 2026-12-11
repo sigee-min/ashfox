@@ -5,7 +5,12 @@ import type {
   InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
 import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
-import { findFocalAlongRay, propCellRect } from '../../src/compiler/structure/interior/facingEnv';
+import {
+  facingOccupancyFor,
+  findFocalAlongRay,
+  propCellRect,
+  resolveIndexedFacings,
+} from '../../src/compiler/structure/interior/facingEnv';
 import { solvePropFacings } from '../../src/compiler/structure/interior/facingSolver';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import {
@@ -150,10 +155,13 @@ const assertFocalVisibility = (
   const env = { room, ...structure };
   const rect = propCellRect(seat);
   assert.deepEqual(
-    findFocalAlongRay(rect, seat.facing, seat.at[1], seat.id, env, props),
+    findFocalAlongRay(rect, seat.facing, seat.at[1], seat.id, env, facingOccupancyFor(props)),
     expected === null ? null : { prop: expected, dist: 2 },
   );
-  assert.equal(findFocalAlongRay(rect, seat.facing, seat.at[1], seat.id, env, props, 1), null);
+  assert.equal(
+    findFocalAlongRay(rect, seat.facing, seat.at[1], seat.id, env, facingOccupancyFor(props), 1),
+    null,
+  );
   const alignment = evaluateInteriorSemanticGates(
     room,
     buildCirculationSnapshot(room, structure, []),
@@ -176,6 +184,22 @@ const testFocalOcclusion = (): void => {
   assertFocalVisibility(wide, makeRoom([wide, table], focalPartition), null);
   assertFocalVisibility(wide, makeRoom([wide, focalBlocker, table]), null);
   assertFocalVisibility(wide, makeRoom([wide, table, visible], focalPartition), visible);
+  const twoPartitions: InteriorRoomInput['volumes'] = [
+    ...focalPartition,
+    {
+      ...focalPartition[0]!,
+      id: 'further_screen',
+      kind: 'partition',
+      style: 'screen',
+      axis: 'x',
+      at_pos: 2,
+      span_from: 5,
+      span_to: 5,
+      doorway_at: 5,
+      doorway_width: 0,
+    },
+  ];
+  assertFocalVisibility(wide, makeRoom([wide, table, visible], twoPartitions), null);
   assertFocalVisibility(wide, makeRoom([wide, focalBlocker, table, visible]), visible);
 
   const auto: InteriorPropSpec = { ...wide, facing: 'south', facing_explicit: false };
@@ -197,12 +221,12 @@ const testNearestFocalRay = (): void => {
   const env = { room, ...structureOf(room) };
   const rect = propCellRect(seat);
   assert.deepEqual(
-    findFocalAlongRay(rect, 'east', 1, seat.id, env, [seat, far, near]),
+    findFocalAlongRay(rect, 'east', 1, seat.id, env, facingOccupancyFor([seat, far, near])),
     { prop: near, dist: 1 },
     'Nearest visible focal wins even when its ray is later in front-cell order',
   );
   assert.deepEqual(
-    findFocalAlongRay(rect, 'east', 1, seat.id, env, room.props!, 1),
+    findFocalAlongRay(rect, 'east', 1, seat.id, env, facingOccupancyFor(room.props), 1),
     { prop: near, dist: 1 },
     'An occluded first ray must not suppress a visible adjacent focal',
   );
@@ -366,6 +390,108 @@ structure cp_test {
   );
 };
 
+const testIndexedCellParity = (): void => {
+  const stack = { ...focalTable, id: 'stack', at: [4, 3, 2] } as const;
+  let rotations = 0;
+  const turned: InteriorPropSpec = {
+    ...focalTable,
+    id: 'angled',
+    size: [2, 1],
+    get rotation_deg() {
+      rotations += 1;
+      return 45;
+    },
+  };
+  const props: readonly InteriorPropSpec[] = [
+    { ...focalTable, id: 'rug', kind: 'rug' },
+    { ...focalTable, id: 'shelf', kind: 'wall_shelf' },
+    { ...focalTable, id: 'ceiling', mount_on: 'ceiling' },
+    stack,
+    turned,
+    focalTable,
+  ];
+  const index = facingOccupancyFor(props);
+  assert.equal(rotations, 1, 'Build the authored footprint once');
+  const rects = new Map(props.map((p) => [p, propCellRect(p)]));
+  const before = rotations;
+  for (const y of [0.15, 1, 1.85, 1.850001, 2.15, 3, 4]) {
+    for (let x = 2; x <= 7; x += 1) {
+      for (let z = 0; z <= 5; z += 1) {
+        for (const selfId of ['', 'angled', 'stack']) {
+          const expected = props.find((p) => {
+            if (p.id === selfId || p.kind === 'rug' || p.kind === 'wall_shelf') return false;
+            if (p.mount_on === 'ceiling' || Math.abs(p.at[1] - y) > 0.85) return false;
+            const r = rects.get(p)!;
+            return x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
+          });
+          assert.equal(index.atCell(x, z, y, selfId), expected);
+        }
+      }
+    }
+  }
+  assert.equal(rotations, before, 'Never rotate again during indexed cell queries');
+};
+
+const testCommittedFootprint = (): void => {
+  const turning = { ...focalTable, size: [2, 1] } as const;
+  const overlap = { ...focalBlocker, at: [4, 1, 3] } as const;
+  const props = [turning, overlap];
+  const resolved = resolveIndexedFacings(props, (p, index) => {
+    if (p === turning) {
+      assert.equal(index.atCell(5, 2, 1, ''), turning);
+      assert.equal(index.atCell(4, 3, 1, ''), overlap);
+      return 'east';
+    }
+    assert.equal(index.atCell(5, 2, 1, ''), undefined, 'Old cell is removed before the next pick');
+    assert.equal(index.atCell(4, 3, 1, '')?.id, turning.id, 'New cell retains source precedence');
+    return p.facing;
+  });
+  const index = facingOccupancyFor(resolved);
+  assert.equal(index.atCell(4, 3, 1, ''), resolved[0]);
+  assert.equal(index.atCell(4, 3, 1, turning.id), overlap);
+  assert.equal(facingOccupancyFor(props).atCell(5, 2, 1, ''), turning);
+};
+
+const measureFacingMisses = (side: number): number => {
+  let visits = 0;
+  const props = Array.from({ length: side * side }, (_, i): InteriorPropSpec => ({
+    id: 'seat_' + i,
+    get kind(): 'chair' {
+      visits += 1;
+      return 'chair';
+    },
+    group_id: 'missing_focal',
+    at: [2 + (i % side) * 4, 1, 2 + Math.floor(i / side) * 4],
+    facing: 'north',
+    facing_explicit: false,
+    get rotation_deg() {
+      visits += 1;
+      return 15;
+    },
+  }));
+  const room: InteriorRoomInput = {
+    ...makeRoom(props),
+    bounds_to: [4 * side + 1, 5, 4 * side + 1],
+  };
+  const structure = structureOf(room);
+  const solved = solvePropFacings(room, props, structure);
+  assert.equal(solved.length, props.length);
+  const snapshot = buildCirculationSnapshot(room, structure, []);
+  const alignment = evaluateInteriorSemanticGates(room, snapshot).find(
+    (gate) => gate.id === 'unpaired_seat_misaligned',
+  );
+  assert.deepEqual(alignment?.targets, []);
+  return visits;
+};
+
+const smallMisses = measureFacingMisses(4);
+const largeMisses = measureFacingMisses(8);
+assert.ok(
+  largeMisses < smallMisses * 6,
+  `Four times as many seats: ${smallMisses} -> ${largeMisses}`,
+);
+testIndexedCellParity();
+testCommittedFootprint();
 testFacingSolverAndExplicitPreservation();
 testFocalOcclusion();
 testNearestFocalRay();
