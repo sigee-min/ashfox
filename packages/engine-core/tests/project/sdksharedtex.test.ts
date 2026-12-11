@@ -125,21 +125,29 @@ const verifyNestedTierStats = (): void => {
   lodCtrl.reset();
 };
 
-const run = async (): Promise<void> => {
+const withGlobalSelf = async <T>(fn: () => Promise<T>): Promise<T> => {
   const g = globalThis as { self?: unknown };
-  const installedSelf = g.self === undefined;
-  if (installedSelf) g.self = globalThis;
+  const prevDesc = Object.getOwnPropertyDescriptor(g, 'self');
+  if (g.self === undefined) g.self = globalThis;
   try {
-    const bundle = buildWorldGltfBundle(
-      compileWithStdLook(parseWorldSource(WORLD_SOURCE, 'shared_vale.ashfox')),
-    );
-    assert.ok(bundle.textures.length >= 3, 'world bundle must ship shared atlas images');
-    const files = new Map<string, Uint8Array | string>([
-      [`${BASE}shared_vale.world.json`, bundle.manifestJson],
-      [`${BASE}world_horizon.glb`, bundle.horizonGlbBytes],
-    ]);
-    if (bundle.canopyGlbBytes) files.set(`${BASE}world_canopy.glb`, bundle.canopyGlbBytes);
-    for (const ch of bundle.chunks) files.set(`${BASE}${ch.glbPath}`, ch.glbBytes);
+    return await fn();
+  } finally {
+    if (prevDesc) Object.defineProperty(g, 'self', prevDesc);
+    else Reflect.deleteProperty(g, 'self');
+  }
+};
+
+const run = async (): Promise<void> => {
+  const bundle = buildWorldGltfBundle(
+    compileWithStdLook(parseWorldSource(WORLD_SOURCE, 'shared_vale.ashfox')),
+  );
+  assert.ok(bundle.textures.length >= 3, 'world bundle must ship shared atlas images');
+  const files = new Map<string, Uint8Array | string>([
+    [`${BASE}shared_vale.world.json`, bundle.manifestJson],
+    [`${BASE}world_horizon.glb`, bundle.horizonGlbBytes],
+  ]);
+  if (bundle.canopyGlbBytes) files.set(`${BASE}world_canopy.glb`, bundle.canopyGlbBytes);
+  for (const ch of bundle.chunks) files.set(`${BASE}${ch.glbPath}`, ch.glbBytes);
 
     const imageLoads: string[] = [];
     const disposed = new Map<THREE.Texture, number>();
@@ -223,11 +231,8 @@ const run = async (): Promise<void> => {
     }
     await verifyRenderCoreNormals(manager, [a, b]);
     verifyNestedTierStats();
-  } finally {
-    if (installedSelf) delete g.self;
-  }
 };
 
 (
   globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(run());
+).__ashfoxEngineTestPromises?.push(withGlobalSelf(run));
