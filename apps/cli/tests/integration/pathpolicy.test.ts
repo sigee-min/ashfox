@@ -360,7 +360,40 @@ sprite main {
   }
 };
 
+const assertContainedDotPrefixedPaths = (): void => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-path-contained-')));
+  try {
+    for (const valid of ['..build', '..assets/item.glb', '...a/..nested.glb']) {
+      assert.equal(isDeliveryPath(valid), true, valid);
+      assert.equal(contained(root, valid), path.resolve(root, valid), valid);
+    }
+    for (const escaped of [
+      '..',
+      '../outside',
+      'a/../../outside',
+      '/abs/path',
+      '..assets\\item.glb',
+      '..assets//item.glb',
+    ]) {
+      assert.throws(() => contained(root, escaped), { code: 'path.invalid' }, escaped);
+    }
+    const input = path.join(root, '.ashfoxworkspace');
+    fs.mkdirSync(path.join(root, packageRoot), { recursive: true });
+    fs.mkdirSync(path.join(root, '..build'), { recursive: true });
+    fs.writeFileSync(path.join(root, normalPath), source);
+    fs.writeFileSync(path.join(root, '..build', 'stale.txt'), 'derived');
+    fs.writeFileSync(input, JSON.stringify({ ...config, build: { directory: '..build' } }));
+    const snapshot = readSnapshot(input);
+    assert.equal(snapshot.config.build.directory, '..build');
+    assert.ok(snapshot.files.some((file) => file.path === normalPath));
+    assert.ok(!snapshot.files.some((file) => file.path.startsWith('..build')));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+};
+
 assertNonSourceEntries();
+assertContainedDotPrefixedPaths();
 assertDeliveryRebuild()
   .then(() => process.stdout.write('pathpolicy: source, glob and delivery policy parity passed\n'))
   .catch((error) => {
