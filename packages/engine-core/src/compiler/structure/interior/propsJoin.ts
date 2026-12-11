@@ -5,7 +5,7 @@ import { orientedPropFootprint } from './zoneRect';
 
 export type PropJoinGroup = 'table' | 'sofa' | 'terminal';
 
-export interface PropJoinTarget {
+interface PropJoinTarget {
   readonly group: PropJoinGroup;
   readonly sizeB: readonly [number, number];
 }
