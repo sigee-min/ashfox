@@ -190,7 +190,7 @@ sprite plate {
   rect panel {
     x = 8px; y = 8px; width = 48px; height = 48px;
     material = trim;
-    shade { form = flat; light = top_left; contrast = 0; }
+    shade { form = flat; }
     ${grainDecl}
   }
   pattern overlay {
