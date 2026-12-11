@@ -427,9 +427,10 @@ const indexFixedStreetTrees = (
   settlements: readonly WorldCompiledSettlement[],
   pois: readonly StreetTreeObstacle[],
 ) => {
+  const centres = fixedStreetTreeCentres(settlements, pois);
   const bins = new WorldSpatialBins<Xz>(STREET_TREE_BIN_SPAN_M);
   const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
-  for (const at of fixedStreetTreeCentres(settlements, pois)) {
+  for (const at of centres) {
     const [x, z] = at;
     bounds.minX = Math.min(bounds.minX, x);
     bounds.maxX = Math.max(bounds.maxX, x);
@@ -445,10 +446,7 @@ const indexFixedStreetTrees = (
       minZ: Math.max(bounds.minZ, z - reach),
       maxZ: Math.min(bounds.maxZ, z + reach),
     };
-    return (
-      bins.findFirst(nearby, (at) => streetTreeObstacleViolation(at, candidate) !== null) !==
-      undefined
-    );
+    return bins.some(nearby, centres, (at) => streetTreeObstacleViolation(at, candidate) !== null);
   };
 };
 

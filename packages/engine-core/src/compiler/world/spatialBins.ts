@@ -17,14 +17,23 @@ export class WorldSpatialBins<T> {
 
   constructor(private readonly span: number) {}
 
-  private visit(bounds: WorldXzBounds, visitBin: (x: number, z: number) => void): void {
+  private visit(
+    bounds: WorldXzBounds,
+    visitBin: (x: number, z: number) => boolean | void,
+    maxBins = Infinity,
+  ): boolean | undefined {
     const x0 = Math.floor(bounds.minX / this.span);
     const x1 = Math.floor(bounds.maxX / this.span);
     const z0 = Math.floor(bounds.minZ / this.span);
     const z1 = Math.floor(bounds.maxZ / this.span);
+    if (!(x0 <= x1 && z0 <= z1)) return false;
+    if ((x1 - x0 + 1) * (z1 - z0 + 1) > maxBins) return undefined;
     for (let z = z0; z <= z1; z += 1) {
-      for (let x = x0; x <= x1; x += 1) visitBin(x, z);
+      for (let x = x0; x <= x1; x += 1) {
+        if (visitBin(x, z)) return true;
+      }
     }
+    return false;
   }
 
   add(bounds: WorldXzBounds, value: T): void {
@@ -73,6 +82,23 @@ export class WorldSpatialBins<T> {
       }
     });
     return best?.value;
+  }
+
+  /**
+   * Stops at any match, using all indexed values directly when fewer than the query's bins.
+   * The predicate must reject out-of-range entries in either path.
+   */
+  some(bounds: WorldXzBounds, allValues: readonly T[], accept: (value: T) => boolean): boolean {
+    const matchesInBins = this.visit(
+      bounds,
+      (x, z) =>
+        this.rows
+          .get(z)
+          ?.get(x)
+          ?.some((entry) => accept(entry.value)),
+      allValues.length,
+    );
+    return matchesInBins ?? allValues.some(accept);
   }
 
   query(bounds: WorldXzBounds): readonly T[] {
