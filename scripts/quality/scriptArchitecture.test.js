@@ -10,6 +10,7 @@ const {
   privateEngineImportViolations,
   scriptFiles,
 } = require('./scriptArchitecture');
+const { epicWorldIdViolations } = require('./fitness');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 assert.deepEqual(
@@ -70,6 +71,35 @@ try {
     }),
     [],
     'the public engine barrel remains a supported script dependency',
+  );
+  // Epic water-look fitness rule: no showcase world id inside epic water modules.
+  assert.deepEqual(
+    epicWorldIdViolations(repoRoot),
+    [],
+    'epic water modules must not contain showcase world ids',
+  );
+  const badWaterMod = path.join(
+    fixtureRoot,
+    'packages/engine-core/src/compiler/world/waterLook.ts',
+  );
+  const badPresets = path.join(fixtureRoot, 'library/std/core/water/presets.ashfox');
+  const fixtureWorld = path.join(fixtureRoot, 'showcase/assets/worlds/demo_valley.ashfox');
+  fs.mkdirSync(path.dirname(badWaterMod), { recursive: true });
+  fs.mkdirSync(path.dirname(badPresets), { recursive: true });
+  fs.mkdirSync(path.dirname(fixtureWorld), { recursive: true });
+  fs.writeFileSync(fixtureWorld, 'ashfox 1\nworld demo_valley {}\n');
+  fs.writeFileSync(badWaterMod, "const special = worldId === 'demo_valley';\n");
+  fs.writeFileSync(badPresets, '// clean preset module\n');
+  assert.deepEqual(
+    epicWorldIdViolations(fixtureRoot),
+    [
+      {
+        file: 'packages/engine-core/src/compiler/world/waterLook.ts',
+        line: 1,
+        worldId: 'demo_valley',
+      },
+    ],
+    'fitness gate rejects showcase world ids inside epic water modules',
   );
 } finally {
   fs.rmSync(fixtureRoot, { recursive: true, force: true });

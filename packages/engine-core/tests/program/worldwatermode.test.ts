@@ -84,16 +84,19 @@ assert.deepEqual(buildWorldHorizonGlb(cold), bytes);
 assert.deepEqual(buildWorldHorizonGlb({ ...product }), bytes);
 const { doc, bin } = parseGlb(bytes);
 const waterNode = doc.nodes.find((node) => node.name === `${product.id}_horizon_water`);
-assert.ok(waterNode);
-const { positions, normals } = decodePrimitive(doc, bin, waterNode, 0);
+assert.ok(waterNode && waterNode.mesh !== undefined);
+const waterMesh = doc.meshes[waterNode.mesh]!;
 const surfaceLevels = new Set<number>();
-for (let i = 0; i < positions.length; i += 3) {
-  if (
-    normals[i + 1]! > 0.99 &&
-    Math.abs(positions[i]!) < step * 3 &&
-    Math.abs(positions[i + 2]!) < step * 3
-  ) {
-    surfaceLevels.add(Math.round(positions[i + 1]! * 100) / 100);
+for (let primIdx = 0; primIdx < waterMesh.primitives.length; primIdx += 1) {
+  const { positions, normals } = decodePrimitive(doc, bin, waterNode, primIdx);
+  for (let i = 0; i < positions.length; i += 3) {
+    if (
+      normals[i + 1]! > 0.99 &&
+      Math.abs(positions[i]!) < step * 3 &&
+      Math.abs(positions[i + 2]!) < step * 3
+    ) {
+      surfaceLevels.add(Math.round(positions[i + 1]! * 100) / 100);
+    }
   }
 }
 assert.deepEqual(

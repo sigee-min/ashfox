@@ -1,3 +1,6 @@
+import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
+import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
+import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
@@ -19,7 +22,7 @@ const testZeroTowers = (): { product: WorldProduct; horizonGlbBytes: Uint8Array 
   return { product, horizonGlbBytes };
 };
 
-/** The horizon budget is terrain + water, plus one draw only when the world has tower proxies. */
+/** The horizon budget is terrain plus water looks, with one extra draw when the world has tower proxies. */
 const horizonGatePassed = (
   product: WorldProduct,
   horizonGlbBytes: Uint8Array,
@@ -33,7 +36,7 @@ const horizonGatePassed = (
     horizonDrawCalls,
     textures: [],
     manifestPath: '',
-    manifestJson: '',
+    manifestJson: buildWorldManifestJson(product, [], false, []),
   };
   const gate = evaluateWorldAudit(product, bundle).hardGates.find(
     (g) => g.id === 'chunk_draw_budget',
@@ -47,14 +50,27 @@ const testHorizonDrawBudget = (
   bareGlb: Uint8Array,
 ): void => {
   const towersGlb = buildWorldHorizonGlb(towers);
-  assert.equal(horizonGatePassed(towers, towersGlb, 3), true, 'terrain + water + proxy fits');
-  assert.equal(
-    horizonGatePassed(towers, towersGlb, 4),
-    false,
-    'proxy plus one extra primitive fails',
+  const towerBudget = horizonDrawBudget(
+    towers,
+    readWorldManifest(JSON.parse(buildWorldManifestJson(towers, [], false, []))),
   );
-  assert.equal(horizonGatePassed(bare, bareGlb, 2), true, 'terrain + water fits without towers');
-  assert.equal(horizonGatePassed(bare, bareGlb, 3), false, 'no proxy allowance without towers');
+  const bareBudget = horizonDrawBudget(
+    bare,
+    readWorldManifest(JSON.parse(buildWorldManifestJson(bare, [], false, []))),
+  );
+  assert.equal(towerBudget, bareBudget + 1, 'only tower proxies add an extra draw');
+  assert.equal(
+    horizonGatePassed(towers, towersGlb, towerBudget),
+    true,
+    'terrain, water and proxy fit',
+  );
+  assert.equal(
+    horizonGatePassed(towers, towersGlb, towerBudget + 1),
+    false,
+    'one extra draw fails',
+  );
+  assert.equal(horizonGatePassed(bare, bareGlb, bareBudget), true, 'terrain and water fit');
+  assert.equal(horizonGatePassed(bare, bareGlb, bareBudget + 1), false, 'one extra draw fails');
 };
 
 const run = async (): Promise<void> => {

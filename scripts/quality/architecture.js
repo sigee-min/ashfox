@@ -22,6 +22,7 @@ const { createWorkspaceContext } = require('./workspaceContext');
 const {
   ashfoxLineLengthViolations,
   disableDirectiveViolations,
+  epicWorldIdViolations,
   inlineSdkStringViolations,
   rawGlbMagicViolations,
   scriptAndSiteLineViolations,
@@ -295,6 +296,7 @@ const collectSourceAndGraphFindings = (files, sources, ctx = null) => {
     disableDirectives: disableDirectiveViolations(repoRoot, ctx),
     viewerPrivileges: viewerPrivilegeViolations(repoRoot, ctx),
     overlongAshfoxLines: ashfoxLineLengthViolations(repoRoot),
+    epicWorldIds: epicWorldIdViolations(repoRoot),
   };
 };
 
@@ -405,6 +407,11 @@ const reportArchitectureFindings = (findings) => {
     (f) =>
       `architecture: .ashfox line ${f.file}:${f.line} has ${f.length} chars (max ${f.maxLength}); format cleanly instead of minifying`,
   );
+  printFindings(
+    findings.epicWorldIds,
+    (f) =>
+      `architecture: forbidden showcase world id "${f.worldId}" in declarative module ${f.file}:${f.line}`,
+  );
 };
 
 const main = () => {
@@ -433,6 +440,7 @@ module.exports = {
   dependencyDirectionViolations,
   dependencyGraph,
   disableDirectiveViolations,
+  epicWorldIdViolations,
   scriptAndSiteLineViolations,
   sourceSizeHistoryViolations,
   sourceSizeRatchetViolations,

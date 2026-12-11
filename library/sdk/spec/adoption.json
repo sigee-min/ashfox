@@ -72,6 +72,7 @@
         "dofTaps",
         "exposureMeterScale"
       ],
+      "resolvedWater": ["id", "kind", "preset"],
       "ambient": ["maxEmittersPerChunk"]
     },
     "godot": {
@@ -187,6 +188,32 @@
         "exposureMeterScale"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
+      "resolvedWater": [
+        "id",
+        "kind",
+        "preset",
+        "extinctionPerMeter",
+        "shoreExtinctionPerMeter",
+        "scatterAlbedo",
+        "fresnelF0",
+        "fresnelMax",
+        "minSurfaceAlpha",
+        "ggxRoughness",
+        "toksvigDistMeters",
+        "toksvigRoughnessGain",
+        "refractionStrength",
+        "causticStrength",
+        "foamStyle",
+        "foamStrength",
+        "foamBandWidthM",
+        "foamPersistenceS",
+        "waveScale",
+        "choppiness",
+        "flowSpeedScale",
+        "clarity",
+        "godRayStrength",
+        "underwaterClarity"
+      ],
       "ambient": [
         "windCouplingScale",
         "curlFrequency",
@@ -306,6 +333,32 @@
         "exposureMeterScale"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
+      "resolvedWater": [
+        "id",
+        "kind",
+        "preset",
+        "extinctionPerMeter",
+        "shoreExtinctionPerMeter",
+        "scatterAlbedo",
+        "fresnelF0",
+        "fresnelMax",
+        "minSurfaceAlpha",
+        "ggxRoughness",
+        "toksvigDistMeters",
+        "toksvigRoughnessGain",
+        "refractionStrength",
+        "causticStrength",
+        "foamStyle",
+        "foamStrength",
+        "foamBandWidthM",
+        "foamPersistenceS",
+        "waveScale",
+        "choppiness",
+        "flowSpeedScale",
+        "clarity",
+        "godRayStrength",
+        "underwaterClarity"
+      ],
       "ambient": [
         "windCouplingScale",
         "curlFrequency",

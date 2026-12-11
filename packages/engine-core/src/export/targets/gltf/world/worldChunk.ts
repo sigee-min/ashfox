@@ -7,6 +7,7 @@ import type { FloraCellId } from '../../../../compiler/world/flora/contract';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import {
   DEFAULT_ASHFOX_SETTINGS,
+  resolveSettings,
   type AshfoxSettingsOverride,
   type AshfoxWaterSettings,
 } from '../../../../settings';
@@ -32,7 +33,11 @@ import type { WorldAtlasPng } from './atlasPng';
 import { buildFloraAtlasPng } from './worldFloraTex';
 import { TERRAIN_TEXTURE_URIS, buildChunkMediaArrays, buildLeafAtlasPng } from './worldLeafTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
-import { buildWaterMaterialSlots } from './worldWaterLook';
+import {
+  appendWaterMaterialIndices,
+  buildWaterMaterialSlots,
+  type WaterBodyMaterialPlan,
+} from './worldWaterLook';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
@@ -252,10 +257,19 @@ export const buildWorldManifestJson = (
   chunkMetas: readonly WorldChunkMeta[],
   hasCanopy: boolean,
   textureFiles: readonly string[],
+  settings?: AshfoxSettingsOverride,
 ): string => {
   const hf = product.heightfield;
   const playableBounds = computeWorldPlayableBounds(product, chunkMetas);
   const cameraSpawn = resolveWorldCameraSpawn(product);
+  const waterSettings = settings ? resolveSettings(settings).water : null;
+  const water = waterSettings
+    ? product.water.map((b) => ({
+        ...b,
+        godRayStrength: waterSettings.godRayStrength,
+        underwaterClarity: waterSettings.underwaterClarity,
+      }))
+    : product.water;
   return canonicalJsonString({
     schemaVersion: WORLD_MANIFEST_SCHEMA_VERSION,
     id: product.id,
@@ -278,6 +292,8 @@ export const buildWorldManifestJson = (
     ...manifestNetworkFields(product),
     waterfalls: product.waterfalls,
     lakes: product.lakes,
+    water,
+    waterFlowSpeed: (waterSettings ?? DEFAULT_ASHFOX_SETTINGS.water).flowSpeed,
     crossings: product.crossings,
     bridges: product.bridges,
     pois: product.pois,
@@ -406,10 +422,9 @@ export const buildTerrainPbrMaterial = (
  */
 export const buildChunkMaterials = (
   writer: GltfBinaryWriter,
-  hasWater: boolean,
+  waterBodies: readonly WaterBodyMaterialPlan[],
   waterSettings: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
   aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
-  hasCascades = false,
   includeNormal = true,
 ) => {
   const slots = chunkTextureSlotLayout(includeNormal);
@@ -419,20 +434,19 @@ export const buildChunkMaterials = (
   // Water owns image/texture directly after shared terrain/flora/leaf maps, and sampler index 4.
   const waterIdx = slots.mediaCount;
   const waterSamplerIdx = 4;
-  const water = hasWater
-    ? buildWaterMaterialSlots(
-        writer,
-        waterIdx,
-        waterSamplerIdx,
-        waterIdx,
-        waterSettings,
-        hasCascades,
-      )
-    : null;
-  const waterMatIdx = water ? materials.push(water.material) - 1 : -1;
-  const cascadeMatIdx =
-    water?.cascadeMaterial !== undefined ? materials.push(water.cascadeMaterial) - 1 : -1;
-  return { materials, waterMatIdx, cascadeMatIdx, water };
+  const water =
+    waterBodies.length > 0
+      ? buildWaterMaterialSlots(
+          writer,
+          waterIdx,
+          waterSamplerIdx,
+          waterIdx,
+          waterSettings,
+          waterBodies,
+        )
+      : null;
+  const waterBodyMats = appendWaterMaterialIndices(materials, water);
+  return { materials, waterBodyMats, water };
 };
 
 export { buildWorldWindowMaterial, type WorldWindowTone } from './worldWindowLod';

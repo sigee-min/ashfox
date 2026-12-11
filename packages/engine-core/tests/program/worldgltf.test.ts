@@ -1,3 +1,5 @@
+import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
+import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';
@@ -204,7 +206,17 @@ const runTests = async (): Promise<void> => {
   const frostBundleB = buildWorldGltfBundle(frostProd);
 
   assert.equal(frostBundleA.chunks.length, 16);
-  assert.equal(frostBundleA.horizonDrawCalls, 2, 'horizon terrain and separate water draw');
+  const horizonBudget = horizonDrawBudget(
+    frostProd,
+    readWorldManifest(JSON.parse(frostBundleA.manifestJson)),
+  );
+  assert.equal(horizonBudget, 11, 'terrain plus two draws for each of five manifest water looks');
+  assert.equal(
+    frostBundleA.horizonDrawCalls,
+    10,
+    'terrain plus five surface and four cascade draws',
+  );
+  assert.ok(frostBundleA.horizonDrawCalls <= horizonBudget);
   assert.ok(frostBundleA.canopyGlbBytes && frostBundleA.canopyGlbBytes.byteLength > 0);
   const canopyRep = await validator.validateBytes(frostBundleA.canopyGlbBytes);
   assert.equal(canopyRep.issues.numErrors, 0, JSON.stringify(canopyRep.issues.messages));

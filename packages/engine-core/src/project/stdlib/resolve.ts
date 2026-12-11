@@ -12,11 +12,14 @@ export const CAMERA_STD_MODULE = 'std/core/camera/presets';
 export const WORLD_LOOK_STD_MODULE = 'std/core/look/presets';
 /** Std ambient VFX presets & auto-attach rules module every `world` depends on implicitly. */
 export const WORLD_AMBIENT_STD_MODULE = 'std/core/vfx/ambient';
+/** Std water presets & kind×biome derivation rules module every `world` depends on implicitly. */
+export const WORLD_WATER_STD_MODULE = 'std/core/water/presets';
 /** Canonical list of std modules every `world` depends on implicitly. */
 export const WORLD_IMPLICIT_STD_MODULES: readonly string[] = Object.freeze([
   WORLD_LOOK_STD_MODULE,
   WORLD_AMBIENT_STD_MODULE,
   CAMERA_STD_MODULE,
+  WORLD_WATER_STD_MODULE,
 ]);
 const CAMERA_IMPLICIT_STD_MODULES = Object.freeze([CAMERA_STD_MODULE]);
 const IMPLICIT_STD_MODULES: Readonly<Record<string, readonly string[]>> = Object.freeze({

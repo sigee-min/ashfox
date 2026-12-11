@@ -21,12 +21,8 @@ export interface AshfoxWetnessUniforms {
 }
 
 export interface AshfoxExportedWaterConfig {
+  readonly bodyIndex?: number;
   readonly flowSpeed?: number;
-  readonly clarity?: number;
-  readonly waveHeight?: number;
-  readonly refraction?: number;
-  readonly foamStrength?: number;
-  readonly causticsStrength?: number;
   readonly godRayStrength?: number;
   readonly underwaterClarity?: number;
 }

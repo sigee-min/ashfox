@@ -7,7 +7,11 @@ import { TERRAIN_UV_UNIT_SCALE, type WorldWindowTone } from './worldChunk';
 import { compileFloraPrimitive } from './worldFlora';
 import { compileLeafBlocksPrimitive } from './worldLeafBlocks';
 import type { VoxelRegionMesh } from './worldMesh';
-import { compileWaterPrimitives } from './worldWaterLook';
+import {
+  compileWaterBodyPrimitives,
+  type WaterBodyMaterialIndices,
+  type WaterBodySlice,
+} from './worldWaterLook';
 import { MODERN_WINDOW_TONES } from './worldWindowLod';
 
 export const hasValidUv1 = (buf: TerrainMeshBuffers): boolean =>
@@ -68,8 +72,8 @@ const pushChunkAuxMeshes = (
   name: string,
   reg: VoxelRegionMesh,
   bounds: ReturnType<typeof computePositionsBounds>,
-  waterMatIdx: number,
-  cascadeMatIdx: number,
+  waterSlices: readonly WaterBodySlice[],
+  waterBodyMats: ReadonlyMap<number, WaterBodyMaterialIndices>,
   floraMatIdx: number,
   leafMatIdx: number,
 ): {
@@ -77,11 +81,15 @@ const pushChunkAuxMeshes = (
   readonly flora: number;
   readonly leaves: number;
 } => {
+  const waterPrims =
+    waterSlices.length > 0 && waterBodyMats.size > 0
+      ? compileWaterBodyPrimitives(writer, waterSlices, waterBodyMats)
+      : [];
   const water =
-    reg.water && waterMatIdx >= 0
+    waterPrims.length > 0
       ? meshes.push({
           name: `${name}_water`,
-          primitives: compileWaterPrimitives(writer, reg.water, waterMatIdx, cascadeMatIdx),
+          primitives: waterPrims,
           extras: { ashfoxRole: 'water', ashfoxCastShadow: false },
         }) - 1
       : -1;
@@ -167,8 +175,8 @@ export const pushChunkLodMesh = (
   reg: VoxelRegionMesh,
   windowMatIdx: number,
   includeUv1: boolean,
-  waterMatIdx: number,
-  cascadeMatIdx: number,
+  waterSlices: readonly WaterBodySlice[],
+  waterBodyMats: ReadonlyMap<number, WaterBodyMaterialIndices>,
   floraMatIdx: number,
   leafMatIdx: number,
   toneMats?: WindowToneMaterialIndices,
@@ -209,8 +217,8 @@ export const pushChunkLodMesh = (
     name,
     reg,
     bounds,
-    waterMatIdx,
-    cascadeMatIdx,
+    waterSlices,
+    waterBodyMats,
     floraMatIdx,
     leafMatIdx,
   );

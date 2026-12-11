@@ -244,28 +244,28 @@ const applyNodeChainToPositions = (
   }
 };
 
-/** Decodes a mesh primitive's POSITION attribute in world coordinates (supports quantization + meshopt). */
+const readSingleMeshWorldPositions = (json: GlbJson, bin: DataView, meshIdx: number): number[] =>
+  json.meshes![meshIdx]!.primitives.flatMap((prim) => {
+    const positions = readAccessor(json, bin, prim.attributes.POSITION!);
+    applyNodeChainToPositions(json.nodes ?? [], meshIdx, positions);
+    return positions;
+  });
+
+/** Decodes every primitive POSITION of the matching mesh in world coordinates (supports quantization + meshopt). */
 export const readMeshWorldPositions = (glb: Uint8Array, nameSuffix = ''): number[] => {
   const { json, bin } = parseGlb(glb);
   const meshIdx = (json.meshes ?? []).findIndex((m) =>
     nameSuffix === '' ? true : Boolean(m.name?.endsWith(nameSuffix)),
   );
   if (meshIdx < 0) return [];
-  const prim = json.meshes![meshIdx]!.primitives[0]!;
-  const positions = readAccessor(json, bin, prim.attributes.POSITION!);
-  applyNodeChainToPositions(json.nodes ?? [], meshIdx, positions);
-  return positions;
+  return readSingleMeshWorldPositions(json, bin, meshIdx);
 };
 
 /** Decodes every primitive POSITION of every mesh in a GLB in world coordinates. */
 export const readGlbWorldPositions = (glb: Uint8Array): number[] => {
   const { json, bin } = parseGlb(glb);
-  return (json.meshes ?? []).flatMap((mesh, meshIdx) =>
-    mesh.primitives.flatMap((prim) => {
-      const positions = readAccessor(json, bin, prim.attributes.POSITION!);
-      applyNodeChainToPositions(json.nodes ?? [], meshIdx, positions);
-      return positions;
-    }),
+  return (json.meshes ?? []).flatMap((_, meshIdx) =>
+    readSingleMeshWorldPositions(json, bin, meshIdx),
   );
 };
 

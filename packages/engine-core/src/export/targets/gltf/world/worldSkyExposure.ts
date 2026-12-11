@@ -1,4 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import type { GreedyMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import { bakeShelterRoofs } from './worldShelter';
 import { caveMaskCeilingAt, collectCaveMaskSegments } from './worldSkyLight';
@@ -195,3 +196,37 @@ export const faceSkyExposureSampler =
       center[1] + normal[1] * 0.5 * vol.stepY,
       center[2] + normal[2] * 0.5 * vol.stepM,
     );
+
+/** Allocates empty chunk water mesh buffers (including optional sky-exposure channel). */
+export const createWaterMeshBuffers = (withSkyExposure: boolean): GreedyMeshBuffers => ({
+  positions: [],
+  normals: [],
+  uvs: [],
+  uv1: [],
+  depth: [],
+  cascade: [],
+  skyAccess: [],
+  ...(withSkyExposure ? { skyExposure: [] } : {}),
+  colors: [],
+  skipColors: true,
+  indices: [],
+});
+
+/** Populates per-vertex sky exposure on a finalized chunk water buffer from the chunk exposure field. */
+export const fillWaterSkyExposure = (
+  buf: GreedyMeshBuffers,
+  skyExposureSampler: PointExposureSampler | undefined,
+): void => {
+  if (!skyExposureSampler || !buf.skyExposure) return;
+  const vCount = buf.positions.length / 3;
+  for (let v = 0; v < vCount; v += 1) {
+    const i3 = v * 3;
+    const sampled = skyExposureSampler(
+      buf.positions[i3]!,
+      buf.positions[i3 + 1]! + 0.15,
+      buf.positions[i3 + 2]!,
+    );
+    const sub = buf.skyAccess && buf.skyAccess.length > v && buf.skyAccess[v]! < 0.999;
+    buf.skyExposure.push(sub ? 0 : Math.min(1, Math.max(0, sampled)));
+  }
+};

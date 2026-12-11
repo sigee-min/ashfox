@@ -257,6 +257,10 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'WORLD_ATMOSPHERE_PRESETS',
   'ATMOSPHERE_DEFAULTS',
   'clear_day',
+  // #1174: TS water optical preset table replaced by `std/core/water/presets` + `ResolvedWater`.
+  'WATER_OPTICAL_PRESETS',
+  'WaterOpticalPreset',
+  'WaterOpticalPresetId',
 ]);
 
 const GLOBAL_LEGACY_TOKEN_RE = new RegExp(`\\b(?:${GLOBAL_LEGACY_TOKENS.join('|')})\\b`, 'g');

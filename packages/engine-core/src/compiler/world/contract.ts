@@ -1,5 +1,6 @@
 import type { CameraViews } from '../camera/views';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
+import type { ResolvedWater } from '../../../../../library/sdk/spec/worldManifest';
 import type {
   WorldBiomeId,
   WorldBridgeStyle,
@@ -396,6 +397,8 @@ export interface WorldProduct extends WorldFloraProduct {
   /** Resolved look: preset design plus the source's `look` overrides. */
   readonly look: ResolvedLook;
   readonly cameraViews: CameraViews;
+  /** Resolved water bodies: kind×biome rules plus world and per-body `water` overrides. */
+  readonly water: readonly ResolvedWater[];
   readonly heightfield: WorldHeightfield;
   readonly landUse: WorldLandUseMask;
   readonly lakes: readonly WorldLake[];

@@ -1,0 +1,51 @@
+import type { WorldSourceUnit } from '../../project/world/contract';
+import { compileHydrology } from './hydrology';
+import { applyPreHydrologySiteEnvelopes, computeFloodFloorGrid } from './hydroSite';
+import type { generateMacroTerrain } from './macro';
+import type { ResolvedWorldWaterLibrary } from './waterLook';
+import { resolveWorldWaterBodies } from './waterLook';
+
+/** Compiled hydrology grids and water features from the terrain hydrology stage. */
+export type WorldHydrologyResult = ReturnType<typeof compileHydrology>;
+
+/**
+ * Applies pre-hydrology site envelopes, compiles rivers/lakes/water-level grids,
+ * and computes the flood-floor surface used by settlement and road layout.
+ */
+export const runHydrologyStage = (
+  source: WorldSourceUnit,
+  macro: ReturnType<typeof generateMacroTerrain>,
+  highRelief: boolean,
+): { readonly hydro: WorldHydrologyResult; readonly floodFloor: Float32Array } => {
+  const { gridSize, cellSize, heights, moisture } = macro;
+  const { size, seaLevel, hydrology, edge } = source.terrain;
+  const siteLocked = applyPreHydrologySiteEnvelopes(source, heights, gridSize, size, cellSize);
+  const hydro = compileHydrology(
+    heights,
+    moisture,
+    gridSize,
+    size,
+    cellSize,
+    seaLevel,
+    hydrology,
+    edge,
+    siteLocked,
+    highRelief,
+  );
+  const floodFloor = computeFloodFloorGrid(
+    heights,
+    hydro.waterLevel,
+    hydro.riverMask,
+    seaLevel,
+    gridSize,
+    cellSize,
+  );
+  return { hydro, floodFloor };
+};
+
+/** Resolves all declarative water-body looks from the compiled heightfield, hydrology, and features. */
+export const compileWorldWater = (
+  source: WorldSourceUnit,
+  env: Parameters<typeof resolveWorldWaterBodies>[1],
+  water: ResolvedWorldWaterLibrary,
+) => resolveWorldWaterBodies(source, env, water);

@@ -1,13 +1,23 @@
 import type { WorldProduct } from '../../compiler/world/contract';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
+import {
+  readWorldManifest,
+  type WorldManifestWire,
+} from '../../export/targets/gltf/world/worldManifest';
+import { countDistinctWaterLooks } from '../../export/targets/gltf/world/worldWaterBody';
 import { hasTowerProxies } from '../../export/targets/gltf/world/worldTowerProxy';
 
 const MAX_CHUNK_DRAW_CALLS = 16;
-/** Horizon layers: one opaque terrain draw plus one separate water draw. */
-const HORIZON_LAYER_DRAW_CALLS = 2;
-/** The merged far-field tower proxy adds one draw only when the world has stacked towers. */
-const horizonDrawBudget = (product: WorldProduct): number =>
-  HORIZON_LAYER_DRAW_CALLS + (hasTowerProxies(product) ? 1 : 0);
+/** Each water look can have a surface and a cascade draw. */
+const HORIZON_DRAWS_PER_WATER_LOOK = 2;
+
+export const horizonDrawBudget = (
+  product: WorldProduct,
+  manifest: Pick<WorldManifestWire, 'water'>,
+): number =>
+  1 +
+  HORIZON_DRAWS_PER_WATER_LOOK * countDistinctWaterLooks(manifest.water ?? []) +
+  (hasTowerProxies(product) ? 1 : 0);
 
 /** Per-chunk LOD0 and horizon draw-call budget gate for a compiled world GLTF bundle. */
 export const checkChunkDrawBudget = (
@@ -26,7 +36,8 @@ export const checkChunkDrawBudget = (
       },
     };
   }
-  const horizonBudget = horizonDrawBudget(product);
+  const manifest = readWorldManifest(JSON.parse(bundle.manifestJson));
+  const horizonBudget = horizonDrawBudget(product, manifest);
   let maxChunkDrawCalls = 0;
   const bad: string[] = [];
   for (const c of bundle.chunks) {

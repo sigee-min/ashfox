@@ -4,6 +4,11 @@ uniform float uClarity;
 uniform float uWaveHeight;
 uniform float uRefraction;
 uniform float uFoamStrength;
+uniform float uFoamStyle;
+uniform float uFoamBandWidthM;
+uniform float uFoamPersistenceS;
+uniform float uChoppiness;
+uniform float uUseResolvedExtinction;
 uniform float uCausticsStrength;
 uniform float uGodRayStrength;
 uniform float uUnderwaterClarity;
@@ -32,6 +37,7 @@ uniform float uFogDensity;
 uniform vec3 uWaterShallowCol;
 uniform vec3 uWaterDeepCol;
 uniform vec3 uWaterAbsorbCoeff;
+uniform vec3 uWaterShoreAbsorbCoeff;
 uniform vec3 uWaterSssTint;
 uniform vec3 uSkyIrradiance;
 uniform float uDaylight;
@@ -313,6 +319,21 @@ vec3 softShoulderCap(vec3 col) {
   return col * (compressed / lum);
 }
 
+float ashfoxWaterFoamScale(float style, float strength, float referenceStrength) {
+  return smoothstep(0.0, 1.0, style) * max(strength, 0.0) / referenceStrength;
+}
+
+float ashfoxSurfaceFoamWeight(float contact, float rapids, float waveCap, float scale, float style) {
+  float surf = smoothstep(1.0, 2.0, style) * (1.0 - smoothstep(2.0, 3.0, style));
+  float rapidStyle = smoothstep(2.0, 3.0, style);
+  return clamp(max(max(contact * (1.0 + surf * 0.35), rapids * (1.0 + rapidStyle * 0.55)), waveCap) * scale, 0.0, 1.0);
+}
+
+float ashfoxCascadeFoamWeight(float wisp, float crest, float impact, float scale) {
+  return max(clamp(wisp * scale, 0.0, 1.0) * 0.14,
+    max(clamp(crest * scale, 0.0, 1.0) * 0.20, clamp(impact * scale, 0.0, 1.0) * 0.30));
+}
+
 void main() {
   vec2 screenUv = clamp(gl_FragCoord.xy / max(uResolution, vec2(1.0)), vec2(0.001), vec2(0.999));
   float centerSceneZ = uCameraFar;
@@ -349,7 +370,8 @@ void main() {
   vec2 flowOffset0 = vFlow * (p0 * 0.55);
   vec2 flowOffset1 = vFlow * (p1 * 0.55);
   float waveAmp = max(uWaveHeight, 0.0) * (1.0 - fallMask * 0.35);
-  float gain = (0.36 + 0.64 * distNormFade) * waveAmp;
+  float chopGain = clamp(uChoppiness / 0.35, 0.25, 2.5);
+  float gain = (0.36 + 0.64 * distNormFade) * waveAmp * chopGain;
   vec3 tangN;
   if (flowSpd < 0.04) {
     tangN = sampleRipple(baseUv * 1.45 + vec2(t * 0.015, -t * 0.011), gain);
@@ -401,7 +423,9 @@ void main() {
   vec3 skyIrradBase = length(uSkyIrradiance) > 0.001 ? uSkyIrradiance : mix(uHorizonColor, uSkyColor, 0.5);
   vec3 ambientIrrad = skyIrradBase * skyAccess * daylightScale * (1.0 - rainOvercast * 0.35);
   vec3 waterIrrad = ashfoxWaterIrradiance(ambientIrrad, sunIrrad * (1.0 - rainOvercast * 0.65), L.y);
-  vec3 extinction = ashfoxWaterExtinction(uWaterAbsorbCoeff, vec3(ASHFOX_WATER_MARINE_EXTINCTION_RGB), marine, clarity);
+  vec3 extinction = uUseResolvedExtinction > 0.5
+    ? mix(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, marine)
+    : ashfoxWaterExtinction(uWaterAbsorbCoeff, vec3(ASHFOX_WATER_MARINE_EXTINCTION_RGB), marine, clarity);
   vec3 transmit = ashfoxBeerLambert(extinction, optDepth);
   vec3 inScatter = ashfoxWaterInScatter(uWaterShallowCol, uWaterDeepCol, waterIrrad, transmit);
   vec3 body = inScatter;
@@ -445,10 +469,14 @@ void main() {
   float spec = ashfoxGgxToksvigSpec(N, V, L, ASHFOX_WATER_ROUGHNESS, dist, vec2(ASHFOX_TOKSVIG_DIST_M, ASHFOX_TOKSVIG_ROUGHNESS_GAIN));
   col += sunIrrad * spec * fresnel;
 
-  float contactBand = uHasSceneDepth > 0.5 ? (1.0 - smoothstep(0.0, ASHFOX_CONTACT_FOAM_DEPTH_M, rayDepth)) : (1.0 - smoothstep(0.0, 0.22, depth));
-  float shoreN1 = ashfoxValueNoise(worldXZ * 4.5 + vec2(t * 0.28, -t * 0.21));
-  float shoreN2 = ashfoxValueNoise(worldXZ * 11.5 - vec2(t * 0.38, t * 0.31));
-  float contactFoam = contactBand * smoothstep(0.42, 0.84, shoreN1 * 0.52 + shoreN2 * 0.48 + (1.0 - smoothstep(0.0, 0.12, rayDepth)) * 0.38);
+  float foamBandM = max(uFoamBandWidthM > 0.001 ? uFoamBandWidthM : ASHFOX_CONTACT_FOAM_DEPTH_M, 0.02);
+  float persistScale = clamp(uFoamPersistenceS / 1.8, 0.25, 2.5);
+  float shoreDrift = 1.0 / persistScale;
+  float contactBand = uHasSceneDepth > 0.5 ? (1.0 - smoothstep(0.0, foamBandM, rayDepth)) : (1.0 - smoothstep(0.0, foamBandM * (0.22 / 0.38), depth));
+  float shoreN1 = ashfoxValueNoise(worldXZ * 4.5 + vec2(t * 0.28, -t * 0.21) * shoreDrift);
+  float shoreN2 = ashfoxValueNoise(worldXZ * 11.5 - vec2(t * 0.38, t * 0.31) * shoreDrift);
+  float persistBoost = clamp((persistScale - 1.0) * 0.14, -0.12, 0.22);
+  float contactFoam = contactBand * smoothstep(0.42 - persistBoost, 0.84 - persistBoost * 0.5, shoreN1 * 0.52 + shoreN2 * 0.48 + (1.0 - smoothstep(0.0, foamBandM * (0.12 / 0.38), rayDepth)) * 0.38);
 
   float surfSlope = length(surfN.xz) / max(abs(surfN.y), 0.001);
   float rapidGate = max(smoothstep(ASHFOX_RAPIDS_SLOPE_MIN, ASHFOX_RAPIDS_SLOPE_MAX, surfSlope), smoothstep(ASHFOX_RAPIDS_FLOW_MIN, ASHFOX_RAPIDS_FLOW_MAX, flowSpd));
@@ -464,13 +492,12 @@ void main() {
   float boilField = fbm2(worldXZ * 2.8 - vFlow * (t * 0.6) + vec2(0.0, -t * 1.4));
   float impactFoam = impactMask * smoothstep(0.42, 0.82, boilField * 0.65 + shoreN2 * 0.35);
 
-  float waveCapFoam = smoothstep(0.45, 0.92, vWaveCrest * marine) * smoothstep(0.45, 0.80, shoreN1) * 0.42;
-  float foamScale = max(uFoamStrength, 0.0) / ASHFOX_DEFAULT_FOAM_STRENGTH;
-  float surfaceFoam = clamp(max(max(contactFoam, rapidsFoam), waveCapFoam) * foamScale, 0.0, 1.0) * (0.35 + 0.65 * distNormFade);
-  float fallWisp = clamp(fallFoam * foamScale, 0.0, 1.0) * 0.14;
-  float crestRim = clamp(crestFoam * foamScale, 0.0, 1.0) * 0.20;
-  float impactBoil = clamp(impactFoam * foamScale, 0.0, 1.0) * 0.30;
-  float cascadeFoamWeight = max(fallWisp, max(crestRim, impactBoil));
+  float isFoamSurf = step(1.5, uFoamStyle) * step(uFoamStyle, 2.5);
+  float isFoamRapids = step(2.5, uFoamStyle);
+  float waveCapFoam = smoothstep(0.45 - isFoamSurf * 0.12, 0.92 - isFoamSurf * 0.12, vWaveCrest * max(marine, isFoamSurf * 0.65)) * smoothstep(0.45, 0.80, shoreN1) * (0.42 + isFoamSurf * 0.48 + isFoamRapids * 0.20);
+  float foamScale = ashfoxWaterFoamScale(uFoamStyle, uFoamStrength, ASHFOX_DEFAULT_FOAM_STRENGTH);
+  float surfaceFoam = ashfoxSurfaceFoamWeight(contactFoam, rapidsFoam, waveCapFoam, foamScale, uFoamStyle) * (0.35 + 0.65 * distNormFade);
+  float cascadeFoamWeight = ashfoxCascadeFoamWeight(fallFoam, crestFoam, impactFoam, foamScale);
   float foamMix = clamp(max(surfaceFoam * 0.68, cascadeFoamWeight), 0.0, 0.68);
   col = mix(col, vec3(ASHFOX_FOAM_RGB), foamMix);
   float cascadeSheetAlpha = clamp(mix(ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX, cascadeFoamWeight / 0.30), ASHFOX_CASCADE_CORE_ALPHA_MIN, ASHFOX_CASCADE_CORE_ALPHA_MAX);

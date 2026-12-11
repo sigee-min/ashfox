@@ -259,6 +259,8 @@ const createBaseWorldRoot = (manifest: WorldManifestDoc): THREE.Group => {
     },
     ...(manifest.cameraSpawn ? { cameraSpawn: manifest.cameraSpawn } : {}),
     ...(manifest.atmosphere ? { atmosphere: manifest.atmosphere } : {}),
+    ...(manifest.water ? { water: manifest.water } : {}),
+    waterFlowSpeed: manifest.waterFlowSpeed,
     worldState: manifest.worldState || null,
   };
   return root;

@@ -252,7 +252,7 @@ assert.match(settleTs, /INTERIOR_PROP_CULL_M = 64/);
 // 5. world_horizon encodes architectural skyline palette layers (`>= 44`) in its vertex UVs.
 const horizonGlb = buildWorldHorizonGlb(prod);
 const { doc: hDoc, bin: hBin } = parseGlb(horizonGlb);
-const hNode = hDoc.nodes.find((n) => n.mesh !== undefined)!;
+const hNode = hDoc.nodes.find((n) => n.mesh === 0)!;
 const hPrim = decodePrimitive(hDoc, hBin, hNode, 0);
 const hImages = (hDoc as { readonly images?: readonly { readonly bufferView?: number }[] }).images;
 const hImgBv = hDoc.bufferViews[hImages?.[0]?.bufferView ?? 0]!;

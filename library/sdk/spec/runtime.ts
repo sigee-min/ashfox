@@ -1,5 +1,5 @@
 import type { AtmoTuningSpec } from './atmo.ts';
-import type { WaterOpticalPreset } from './water.ts';
+import type { ResolvedWater } from './worldManifest.ts';
 import type { AshfoxReflectionTier, AshfoxWetnessState } from './wetness.ts';
 
 /** Shader dialects the shader-core emitter can target. */
@@ -31,7 +31,7 @@ export interface AshfoxWetnessHost {
 }
 
 export interface AshfoxWaterOpticalHost {
-  applyWaterOptics(preset: WaterOpticalPreset): void;
+  applyWaterOptics(water: ResolvedWater): void;
 }
 
 export interface AshfoxActorHost<TActor> {

@@ -16,6 +16,7 @@ import type { CardinalFacing, StructureSourceUnit } from '../../project/structur
 import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
 import { resolveWorldAmbient } from '../world/ambientDesign';
 import { resolveWorldLook } from '../world/atmoLook';
+import { resolveWorldWaterModule } from '../world/waterLook';
 import { isWorldStampKitAlias } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
 import type { AshfoxSettingsOverride } from '../../settings';
@@ -433,11 +434,13 @@ export const prepareDirectoryWorld = (
   const cameraPath = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
   const cameraResolver = createCameraResolver(readSource(cameraPath));
   const { ambient, modulePath: ambientModulePath } = resolveWorldAmbient(entryPath, readSource);
+  const { water, modulePath: waterModulePath } = resolveWorldWaterModule(entryPath, readSource);
   const paths: ReadonlySet<string> = new Set([
     entryPath,
     modulePath,
     ambientModulePath,
     cameraPath,
+    waterModulePath,
     ...collectImportDependencyPaths(
       filesByPath,
       [...resolved.paths, ...residentModels.paths],
@@ -449,6 +452,7 @@ export const prepareDirectoryWorld = (
     look,
     cameraResolver,
     ambient,
+    water,
     structures: resolved.structures,
     trees: resolved.trees,
     naturalProps: resolved.naturalProps,

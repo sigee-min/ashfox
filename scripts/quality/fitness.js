@@ -34,6 +34,18 @@ const ALLOWED_GLB_MAGIC_FILES = new Set([
 const INLINE_SDK_SHADER_PATTERN =
   /\b(?:gl_FragColor|gl_Position|shader_type|HLSLPROGRAM|CGPROGRAM|void\s+main\s*\(|ALBEDO\s*=|SV_Target)\b/u;
 const INLINE_SDK_ARRAY_MIN_LINES = 15;
+const EPIC_WATER_MODULE_TARGETS = Object.freeze([
+  'library/std/core/water',
+  'library/sdk/spec/water.ts',
+  'packages/engine-core/src/compiler/world/waterLook.ts',
+  'packages/engine-core/src/export/targets/gltf/world/worldWaterLook.ts',
+  'library/sdk/three/core/worldWater.ts',
+  'library/sdk/three/core/worldWaterMount.ts',
+  'library/sdk/three/core/worldFlora.ts',
+  'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl',
+  'library/sdk/three/adapters/v185/shaders/worldWater.vert.glsl',
+  'library/sdk/shader-core/waterOptics.core.glsl',
+]);
 
 const walkFilesByPattern = (root, repoRoot, pattern) => {
   const results = [];
@@ -229,9 +241,49 @@ const ashfoxLineLengthViolations = (repoRoot, maxLength = MAX_ASHFOX_LINE_LENGTH
   return violations;
 };
 
+const showcaseWorldIds = (repoRoot) => {
+  const dir = path.join(repoRoot, 'showcase/assets/worlds');
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith('.ashfox'))
+    .map((name) => name.slice(0, -'.ashfox'.length))
+    .sort(compareText);
+};
+
+const collectTargetFiles = (repoRoot, targets) => {
+  const files = [];
+  for (const rel of targets) {
+    const abs = path.join(repoRoot, rel);
+    if (!fs.existsSync(abs)) continue;
+    if (fs.statSync(abs).isDirectory()) {
+      files.push(...walkFilesByPattern(abs, repoRoot, /\.(?:ashfox|ts|js|glsl|gdshader|shader)$/u));
+    } else {
+      files.push({ abs, rel });
+    }
+  }
+  return files;
+};
+
+const epicWorldIdViolations = (repoRoot, targets = EPIC_WATER_MODULE_TARGETS) => {
+  const ids = showcaseWorldIds(repoRoot);
+  if (ids.length === 0) return [];
+  const pattern = new RegExp(`\\b(?:${ids.join('|')})\\b`, 'u');
+  const violations = [];
+  for (const { abs, rel } of collectTargetFiles(repoRoot, targets)) {
+    const lines = fs.readFileSync(abs, 'utf8').split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const match = pattern.exec(lines[i]);
+      if (match) violations.push({ file: rel, line: i + 1, worldId: match[0] });
+    }
+  }
+  return violations;
+};
+
 module.exports = {
   ashfoxLineLengthViolations,
   disableDirectiveViolations,
+  epicWorldIdViolations,
   inlineSdkStringViolations,
   rawGlbMagicViolations,
   scriptAndSiteLineViolations,

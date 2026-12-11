@@ -24,7 +24,6 @@ import type {
   WorldEntryImport,
   WorldTerrainEdge,
   WorldTerrainSpec,
-  WorldWaypointRef,
 } from './contract';
 import type { WorldZoneSpec } from './zone/contract';
 import { WORLD_MAX_REGIONS } from './limits';
@@ -45,11 +44,18 @@ import {
 import { parseBridgeBlock, parseCaveBlock, parsePoiBlock } from './parseExtra';
 import { parseBoulevardBlock } from './parseBoulevard';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
+import {
+  applyWaterBlock,
+  createWaterDraft,
+  waterSourceFields,
+  type WorldWaterDraft,
+} from './parseWater';
 import { failWorld } from './parseSpec';
 import {
   validateEntryImports,
   validateWorldBounds,
   validateWorldImportAliases,
+  validateWorldRoutes,
   worldImportKind,
 } from './validate';
 import { WORLD_IMPLICIT_STD_MODULES } from '../stdlib/resolve';
@@ -62,6 +68,7 @@ interface WorldDraft {
   terrain: ParsedTerrainBlock | null;
   look: ParsedLookBlock | null;
   camera?: WorldSourceUnit['camera'];
+  readonly water: WorldWaterDraft;
   readonly regions: WorldRegionSpec[];
   readonly settlements: WorldSettlementSpec[];
   readonly roads: WorldRoadSpec[];
@@ -118,6 +125,7 @@ const NAMED_BLOCK_HANDLERS: Readonly<
     if (draft.look) failWorld(draft.file, stmt.span, 'single look block', 'duplicate');
     draft.look = parseLookBlock(stmt, draft.file);
   },
+  water: (stmt, draft) => applyWaterBlock(stmt, draft.water, draft.file),
   region: (stmt, draft) => {
     if (draft.regions.length >= WORLD_MAX_REGIONS) {
       failWorld(
@@ -239,28 +247,6 @@ const handleNamedBlock = (stmt: AshfoxNamedBlock, draft: WorldDraft): void => {
   ]);
 };
 
-const validateWaypoints = (
-  refs: readonly WorldWaypointRef[],
-  anchors: ReadonlySet<string>,
-  file: string,
-): void => {
-  const candidates = [...anchors];
-  for (const ref of refs) {
-    if (ref.kind === 'anchor' && !anchors.has(ref.name)) {
-      failWorld(
-        file,
-        {
-          start: { offset: 0, line: 1, column: 1 },
-          end: { offset: 0, line: 1, column: 1 },
-        },
-        'declared settlement or region anchor',
-        ref.name,
-        candidates,
-      );
-    }
-  }
-};
-
 const parseTopWorldDecl = (source: string, file: string): AshfoxTopDecl => {
   assertWellFormedSourceText(source);
   const lexical = lexProgramSource(source);
@@ -299,6 +285,7 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   entryImports: [],
   terrain: null,
   look: null,
+  water: createWaterDraft(),
   regions: [],
   settlements: [],
   roads: [],
@@ -324,35 +311,6 @@ const createEmptyDraft = (file: string): WorldDraft => ({
     zones: new Set(),
   },
 });
-
-const validateAllRoutes = (draft: WorldDraft, regions: readonly WorldRegionSpec[]): void => {
-  const anchors = new Set<string>([
-    ...regions.map((r) => r.name),
-    ...draft.settlements.map((s) => s.name),
-  ]);
-  for (const road of draft.roads)
-    validateWaypoints([road.from, ...road.through, road.to], anchors, draft.file);
-  for (const route of draft.routes)
-    validateWaypoints([route.from, ...route.through, route.to], anchors, draft.file);
-  const pathNames = new Set<string>([
-    ...draft.roads.map((r) => r.name),
-    ...draft.routes.map((r) => r.name),
-  ]);
-  for (const bridge of draft.bridges) {
-    if (!pathNames.has(bridge.onRoad)) {
-      failWorld(
-        draft.file,
-        {
-          start: { offset: 0, line: 1, column: 1 },
-          end: { offset: 0, line: 1, column: 1 },
-        },
-        'declared road or route name',
-        bridge.onRoad,
-        [...pathNames],
-      );
-    }
-  }
-};
 
 const LANDLOCKED_LANDFORMS: ReadonlySet<WorldLandform> = new Set([
   'basin',
@@ -463,13 +421,13 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     ...baseTerrain,
     edge: resolveWorldEdge(baseTerrain.edge, regions),
   };
-  validateAllRoutes(draft, regions);
+  validateWorldRoutes(draft, regions, file);
   validateWorldImportAliases(draft.entryImports, file);
   const { look, entryImports } = bindWorldLook(draft, top.span);
   validateEntryImports(entryImports, draft.settlements, draft.boulevards, file);
   const fallbackSpan = top.span;
   validateWorldBounds(
-    { ...draft, terrain, regions, look },
+    { ...draft, terrain, regions, look, water: draft.water.world ?? undefined },
     file,
     (item) => ITEM_SPANS.get(item) ?? fallbackSpan,
   );
@@ -482,6 +440,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     terrain,
     look,
     ...(draft.camera ? { camera: draft.camera } : {}),
+    ...waterSourceFields(draft.water),
     regions,
     settlements: draft.settlements,
     roads: draft.roads,

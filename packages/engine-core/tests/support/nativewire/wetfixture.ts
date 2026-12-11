@@ -17,7 +17,10 @@ import {
 } from '../../../src/export/targets/gltf/world/worldGltf';
 import { GltfBinaryWriter } from '../../../src/export/targets/gltf/mesh/binary';
 import { encodeGlbContainer } from '../../../src/export/targets/gltf/mesh/glb';
-import { compileWaterPrimitives } from '../../../src/export/targets/gltf/world/worldWaterLook';
+import {
+  compileWaterBodyPrimitives,
+  splitWaterBuffersByBody,
+} from '../../../src/export/targets/gltf/world/worldWaterLook';
 import { buildVoxelRegionMesh } from '../../../src/export/targets/gltf/world/worldMesh';
 import { appendCoalescedChunkScatter } from '../../../src/export/targets/gltf/world/worldScatterMerge';
 import type { GltfMesh, GltfNode } from '../../../src/export/targets/gltf/contract';
@@ -336,9 +339,9 @@ export const wetFixture = () => {
 const mixedWater = (query: (x: number, y: number, z: number) => number) => {
   const writer = new GltfBinaryWriter();
   // Surface under roof plus a fully open cascade: the actual exporter intentionally omits the latter accessor.
-  const prims = compileWaterPrimitives(
+  const prims = compileWaterBodyPrimitives(
     writer,
-    {
+    splitWaterBuffersByBody({
       positions: [-4, 1.5, 7, -3, 1.5, 7, -4, 1.5, 8, -10, 2, 7, -10, 1, 7, -10, 2, 8],
       normals: [0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
       uvs: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
@@ -346,9 +349,8 @@ const mixedWater = (query: (x: number, y: number, z: number) => number) => {
       indices: [0, 2, 1, 3, 4, 5],
       cascade: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0],
       skyExposure: [0, 0, 0, 1, 1, 1],
-    },
-    0,
-    1,
+    }),
+    new Map([[0, { surface: 0, cascade: 1 }]]),
   );
   assert.equal(prims.length, 2);
   assert.notEqual(prims[0]!.attributes._SKY_EXPOSURE, undefined);

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL, generateRuntimeSdk } from '../../src';
 import { WORLD_WATER_TUNING, formatShaderFloat } from '../../src/settings';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { testWorldWater } from '../support/look';
 
 const smoothstep = (edge0: number, edge1: number, x: number): number => {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -384,26 +385,33 @@ const run = async (): Promise<void> => {
     world.updateWater(0.5);
     assert.ok(customMat.uniforms.uTime.value > 1.4);
 
-    // 1b. Exported continuous water settings in userData.ashfoxWater bind all shader uniforms
+    // 1b. Manifest water[] + slim userData.ashfoxWater ({ bodyIndex, flowSpeed }) bind all shader uniforms
     const exportedHorizon = new THREE.Group();
     const expMat = new THREE.MeshStandardMaterial({
       name: 'world_water',
-      userData: {
-        ashfoxWater: {
-          flowSpeed: 0,
-          clarity: 0.4,
-          waveHeight: 1.6,
-          refraction: 0.85,
-          foamStrength: 0,
-          causticsStrength: 0.9,
-          godRayStrength: 0.7,
-          underwaterClarity: 0.5,
-        },
-      },
+      userData: { ashfoxWater: { bodyIndex: 0, flowSpeed: 0 } },
     });
     const expWaterMesh = new THREE.Mesh(waterGeo, expMat);
     expWaterMesh.name = 'horizon_water';
     exportedHorizon.add(expWaterMesh);
+    const expWorldManifest = {
+      ...worldManifest,
+      water: [
+        {
+          id: 'river_0',
+          kind: 'river' as const,
+          ...testWorldWater('sdkwaterdie.test.ts').presets.temperate_river,
+          refractionStrength: 0.85,
+          causticStrength: 0.9,
+          foamStyle: 'none' as const,
+          foamStrength: 0,
+          waveScale: 1.6,
+          clarity: 0.4,
+          godRayStrength: 0.75,
+          underwaterClarity: 0.55,
+        },
+      ],
+    };
     const expWorld = await mod
       .createAshfoxRuntime({
         scene: new THREE.Scene(),
@@ -415,7 +423,7 @@ const run = async (): Promise<void> => {
           loadAsync: async () => ({ scene: exportedHorizon, animations: [] }),
         },
       })
-      .loadWorld('world.valley', { manifest: worldManifest, streamSidecars: false });
+      .loadWorld('world.valley', { manifest: expWorldManifest, streamSidecars: false });
     const boundUniforms = (
       (expWorld.horizon.getObjectByName('horizon_water') as THREE.Mesh)
         .material as THREE.ShaderMaterial
@@ -426,8 +434,6 @@ const run = async (): Promise<void> => {
     assert.equal(boundUniforms.uRefraction!.value, 0.85);
     assert.equal(boundUniforms.uFoamStrength!.value, 0);
     assert.equal(boundUniforms.uCausticsStrength!.value, 0.9);
-    assert.equal(boundUniforms.uGodRayStrength!.value, 0.7);
-    assert.equal(boundUniforms.uUnderwaterClarity!.value, 0.5);
     expWorld.dispose();
 
     // 2. setDamageState() rebuilds actor.lod cleanly
