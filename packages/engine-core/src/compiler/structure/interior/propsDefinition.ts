@@ -9,11 +9,12 @@ import {
   authoredPropSizeB,
   box16,
   buildCounterBoxes,
-  buildPewBoxes,
-  buildSofaBoxes,
+  buildPewGeometry,
+  buildSofaGeometry,
   buildTableBoxes,
   type JoinEdges,
   type LocalBoxDraft,
+  type LocalPropGeometry,
   type StyleMaterials,
 } from './propsGeo';
 import {
@@ -34,12 +35,12 @@ import {
 import {
   buildBedBoxes,
   buildCeilingLightBoxes,
-  buildChairBoxes,
-  buildCushionBoxes,
+  buildChairGeometry,
+  buildCushionGeometry,
   buildNightstandBoxes,
   buildRugBoxes,
   buildShelvingBoxes,
-  buildStoolBoxes,
+  buildStoolGeometry,
   buildStorageBoxes,
   buildTerminalBoxes,
 } from './propsUnits';
@@ -56,36 +57,46 @@ interface DraftCtx {
 }
 
 interface PropGeometryVariant {
-  readonly build: (c: DraftCtx) => readonly LocalBoxDraft[];
+  readonly build: (c: DraftCtx) => LocalPropGeometry;
   readonly joinGroup?: PropJoinGroup;
 }
 
 interface PropDefinition {
   readonly variant: (style: StyleDnaArch) => PropGeometryVariant;
-  readonly surfaceHeight16: number;
-  readonly wallSurfaceHeight16?: number;
   readonly tagAll?: true;
   readonly fixedDepthB?: number;
 }
 
-const prop = (
+type PropMetadata = Omit<PropDefinition, 'variant'> & { readonly joinGroup?: PropJoinGroup };
+
+const geometryProp = (
   build: PropGeometryVariant['build'],
-  surfaceHeight16: number,
-  metadata: Omit<PropDefinition, 'variant' | 'surfaceHeight16'> & {
-    readonly joinGroup?: PropJoinGroup;
-  } = {},
+  metadata: PropMetadata = {},
 ): PropDefinition => {
   const { joinGroup, ...rest } = metadata;
-  const fixedVariant: PropGeometryVariant = joinGroup ? { build, joinGroup } : { build };
-  return { variant: () => fixedVariant, surfaceHeight16, ...rest };
+  const variant: PropGeometryVariant = joinGroup ? { build, joinGroup } : { build };
+  return { variant: () => variant, ...rest };
+};
+
+const prop = (
+  build: (c: DraftCtx) => readonly LocalBoxDraft[],
+  surfaceY16: number,
+  metadata?: PropMetadata,
+): PropDefinition => geometryProp((c) => ({ boxes: build(c), surfaceY16 }), metadata);
+
+const buildBenchGeometry = (c: DraftCtx): LocalPropGeometry => {
+  const boxes = buildBenchBoxes(c.w16, c.mat);
+  // The bench has no backrest. Its seat is the highest face of the draft.
+  const surfaceY16 = boxes.reduce((top, box) => Math.max(top, box.to[1]), -Infinity);
+  return { boxes, surfaceY16 };
 };
 
 const SOFA_PEW_VARIANT: PropGeometryVariant = {
-  build: (c) => buildPewBoxes(c.w16, c.mat),
+  build: (c) => buildPewGeometry(c.w16, c.mat),
 };
 
 const SOFA_UPHOLSTERED_VARIANT: PropGeometryVariant = {
-  build: (c) => buildSofaBoxes(c.w16, c.mat, c.joins),
+  build: (c) => buildSofaGeometry(c.w16, c.mat, c.joins),
   joinGroup: 'sofa',
 };
 
@@ -100,18 +111,18 @@ const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   l_counter: prop((c) => buildCounterBoxes(c.w16, c.d16, c.mat, true, c.style), 14),
   sofa: {
     variant: (style) => (style === 'gothic' ? SOFA_PEW_VARIANT : SOFA_UPHOLSTERED_VARIANT),
-    surfaceHeight16: 8.5,
     fixedDepthB: 1,
   },
-  chair: prop((c) => buildChairBoxes(c.mat, false), 8.5),
-  swivel_chair: prop((c) => buildChairBoxes(c.mat, true), 9),
-  stool: prop((c) => buildStoolBoxes(c.mat), 11.4),
-  cushion: prop((c) => buildCushionBoxes(c.mat), 2.8),
+  chair: geometryProp((c) => buildChairGeometry(c.mat, false)),
+  swivel_chair: geometryProp((c) => buildChairGeometry(c.mat, true)),
+  stool: geometryProp((c) => buildStoolGeometry(c.mat)),
+  cushion: geometryProp((c) => buildCushionGeometry(c.mat)),
   rug: prop((c) => buildRugBoxes(c.w16, c.d16, c.mat), 0.75, { tagAll: true }),
   bed: prop((c) => buildBedBoxes(c.w16, c.d16, c.mat), 9.4),
   nightstand: prop((c) => buildNightstandBoxes(c.mat), 12.4),
-  shelving: prop((c) => buildShelvingBoxes(c.w16, c.mat, c.spec.mount_on === 'wall', c.seed), 28, {
-    wallSurfaceHeight16: 1.5,
+  shelving: geometryProp((c) => {
+    const wall = c.spec.mount_on === 'wall';
+    return { boxes: buildShelvingBoxes(c.w16, c.mat, wall, c.seed), surfaceY16: wall ? 1.5 : 28 };
   }),
   wall_shelf: prop((c) => buildShelvingBoxes(c.w16, c.mat, true, c.seed), 1.5),
   terminal: prop((c) => buildTerminalBoxes(c.w16, c.mat, c.joins), 12, {
@@ -146,13 +157,13 @@ const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   tool_rack: prop((c) => buildToolRackBoxes(c.w16, c.mat), 18.4, { tagAll: true }),
   quench_trough: prop((c) => buildQuenchTroughBoxes(c.w16, c.mat), 11.2),
   anvil: prop((c) => buildAnvilBoxes(c.mat), 15),
-  bench: prop((c) => buildBenchBoxes(c.w16, c.mat), 8.6),
+  bench: geometryProp(buildBenchGeometry),
 };
 
 const isConcretePropKind = (kind: InteriorPropKind): kind is ConcretePropKind =>
   Object.hasOwn(PROP_DEFINITIONS, kind);
 
-export const propDefinition = (kind: InteriorPropKind): PropDefinition => {
+const propDefinition = (kind: InteriorPropKind): PropDefinition => {
   if (!isConcretePropKind(kind)) throw new Error(`Unknown concrete interior prop: ${kind}`);
   return PROP_DEFINITIONS[kind];
 };

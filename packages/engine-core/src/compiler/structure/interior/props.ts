@@ -4,9 +4,7 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import { diningChairPoses } from './propFootprint';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorPropKind,
   type InteriorPropSpec,
-  type MountSurface,
   type PlayableInteriorHook,
   type StyleDna,
   type StyleDnaArch,
@@ -23,8 +21,8 @@ import {
   type JoinEdges,
   type StyleMaterials,
 } from './propsGeo';
-import { buildChairBoxes } from './propsUnits';
-import { propDefinition, resolvePropGeometry } from './propsDefinition';
+import { buildChairGeometry } from './propsUnits';
+import { resolvePropGeometry } from './propsDefinition';
 import { resolveJoinEdges } from './propsJoin';
 import type { CustomPropMount } from './types';
 
@@ -91,13 +89,6 @@ export const computeOrganicTransform = (
   return { rotation_y_deg: yaw, offset_x_16: ox, offset_z_16: oz };
 };
 
-export const propSurfaceHeight16 = (kind: InteriorPropKind, mountOn?: MountSurface): number => {
-  const definition = propDefinition(kind);
-  return (
-    (mountOn === 'wall' ? definition.wallSurfaceHeight16 : undefined) ?? definition.surfaceHeight16
-  );
-};
-
 const buildOrganicDetailBoxes = (
   spec: InteriorPropSpec,
   origin16: Vec3,
@@ -145,6 +136,7 @@ const buildDiningChairs = (
   organic: number,
 ): { boxes: SubVoxelBoxIR[]; hooks: PlayableInteriorHook[] } => {
   const mat = materialsForStyle(spec.style_override ?? styleDna.furn, styleDna.mood);
+  const chair = buildChairGeometry(mat, false);
   const boxes: SubVoxelBoxIR[] = [];
   const hooks: PlayableInteriorHook[] = [];
   diningChairPoses(spec).forEach((pose, idx) => {
@@ -166,7 +158,7 @@ const buildDiningChairs = (
     boxes.push(
       ...finalizeLocalBoxes(
         chairId,
-        buildChairBoxes(mat, false),
+        chair.boxes,
         resolved.origin16,
         SUBVOXEL_UNITS_PER_BLOCK,
         SUBVOXEL_UNITS_PER_BLOCK,
@@ -180,7 +172,7 @@ const buildDiningChairs = (
       id: `${chairId}:sit`,
       position: resolved.anchorPos,
       facing: pose.facing,
-      seat_height_16: 8.5,
+      seat_height_16: chair.surfaceY16,
       prop_id: chairId,
     });
   });
@@ -209,6 +201,7 @@ const collectPropHooks = (
   spec: InteriorPropSpec,
   centerPos: Vec3,
   hookFacing: CardinalFacing,
+  surfaceY16: number,
 ): readonly PlayableInteriorHook[] => {
   const hooks: PlayableInteriorHook[] = [];
   if (SEAT_PROP_KINDS.has(spec.kind)) {
@@ -217,7 +210,7 @@ const collectPropHooks = (
       id: `${spec.id}:sit`,
       position: centerPos,
       facing: hookFacing,
-      seat_height_16: propSurfaceHeight16(spec.kind),
+      seat_height_16: surfaceY16,
       prop_id: spec.id,
     });
   }
@@ -264,12 +257,29 @@ const buildCustomMounts = (
   ];
 };
 
-const resolveCompiledPropTransform = (spec: InteriorPropSpec, styleDna: StyleDna, seed: number) => {
-  const geometry = resolvePropGeometry(spec, styleDna.furn);
+const buildPlacedProp = (
+  spec: InteriorPropSpec,
+  styleDna: StyleDna,
+  seed: number,
+  joins: JoinEdges,
+) => {
+  const { definition, style, variant, poseSizeB, localSizeB } = resolvePropGeometry(
+    spec,
+    styleDna.furn,
+  );
   const organic = clamp01(spec.organic_jitter ?? styleDna.organic);
-  const [wB, dB] = geometry.poseSizeB;
+  const [wB, dB] = poseSizeB;
   const [w16, d16] = [wB * SUBVOXEL_UNITS_PER_BLOCK, dB * SUBVOXEL_UNITS_PER_BLOCK];
-  const localD16 = geometry.localSizeB[1] * SUBVOXEL_UNITS_PER_BLOCK;
+  const mat = materialsForStyle(style, styleDna.mood);
+  const draft = variant.build({
+    spec,
+    w16,
+    d16: localSizeB[1] * SUBVOXEL_UNITS_PER_BLOCK,
+    mat,
+    joins,
+    style,
+    seed,
+  });
   const tr = computeOrganicTransform(
     seed,
     spec.id,
@@ -288,12 +298,12 @@ const resolveCompiledPropTransform = (spec: InteriorPropSpec, styleDna: StyleDna
     tr.rotation_y_deg,
   );
   const surface_pose: CompiledPropSurfacePose = {
-    surface_y_16: resolved.origin16[1] + propSurfaceHeight16(spec.kind, spec.mount_on),
+    surface_y_16: resolved.origin16[1] + draft.surfaceY16,
     pivot_16: resolved.pivot16,
     facing: effectivePropFacing(spec),
     rotation_y_deg: resolved.rotationYDeg,
   };
-  return { geometry, organic, w16, d16, localD16, resolved, surface_pose };
+  return { definition, mat, draft, organic, w16, d16, resolved, surface_pose };
 };
 
 /** Resolves the canonical compiled surface pose (height, geometry pivot, effective facing, yaw). */
@@ -301,7 +311,7 @@ export const resolvePropSurfacePose = (
   spec: InteriorPropSpec,
   styleDna: StyleDna,
   seed: number,
-): CompiledPropSurfacePose => resolveCompiledPropTransform(spec, styleDna, seed).surface_pose;
+): CompiledPropSurfacePose => buildPlacedProp(spec, styleDna, seed, NO_JOINS).surface_pose;
 
 /** Compiles a single parametric 1/16 interior prop with organic micro-jitter and mounts. */
 export const compileInteriorProp = (
@@ -310,15 +320,16 @@ export const compileInteriorProp = (
   seed: number,
   joins: JoinEdges = NO_JOINS,
 ): PropCompileResult => {
-  const { geometry, organic, w16, d16, localD16, resolved, surface_pose } =
-    resolveCompiledPropTransform(spec, styleDna, seed);
-  const { definition, style: arch, variant } = geometry;
-  const mat = materialsForStyle(arch, styleDna.mood);
-  const drafts = variant.build({ spec, w16, d16: localD16, mat, joins, style: arch, seed });
+  const { definition, mat, draft, organic, w16, d16, resolved, surface_pose } = buildPlacedProp(
+    spec,
+    styleDna,
+    seed,
+    joins,
+  );
   const boxes = [
     ...finalizeLocalBoxes(
       spec.id,
-      drafts,
+      draft.boxes,
       resolved.origin16,
       w16,
       d16,
@@ -328,7 +339,9 @@ export const compileInteriorProp = (
     ),
     ...buildOrganicDetailBoxes(spec, resolved.origin16, w16, mat, organic, seed),
   ].map((b) => (definition.tagAll ? { ...b, semantic_tag: spec.kind } : b));
-  const hooks = [...collectPropHooks(spec, resolved.anchorPos, surface_pose.facing)];
+  const hooks = [
+    ...collectPropHooks(spec, resolved.anchorPos, surface_pose.facing, draft.surfaceY16),
+  ];
   if (spec.kind === 'dining_set') {
     const chairs = buildDiningChairs(spec, styleDna, seed, organic);
     boxes.push(...chairs.boxes);
