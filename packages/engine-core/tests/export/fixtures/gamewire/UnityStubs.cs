@@ -237,7 +237,6 @@ namespace UnityEngine
     public class Shader : Object {
         static readonly Dictionary<string,Shader> shaders=new();
         readonly List<(string Name,ShaderPropertyFlags Flags)> props=new();
-        readonly List<(bool IsUrp,bool IsSurface,bool HasUrpForward)> subShaders=new();
         public static Shader Find(string name){if(!shaders.TryGetValue(name,out var sh))shaders[name]=sh=new Shader{name=name};return sh;}
         public void DefineProperty(string propName,ShaderPropertyFlags flags=ShaderPropertyFlags.None){
             int i=FindPropertyIndex(propName);
@@ -250,14 +249,11 @@ namespace UnityEngine
             return QualitySettings.activeColorSpace==ColorSpace.Linear && i>=0 && (props[i].Flags & ShaderPropertyFlags.Gamma)!=0
                 ? Mathf.GammaToLinearSpace(raw) : raw;
         }
-        public bool HasCompatiblePass(bool isUrp)=>isUrp
-            ? subShaders.Any(s=>s.IsUrp && !s.IsSurface && s.HasUrpForward)
-            : subShaders.Any(s=>!s.IsUrp);
         public static Shader RegisterSource(string source){
             var m=System.Text.RegularExpressions.Regex.Match(source,@"Shader\s+""([^""]+)""");
             if(!m.Success)throw new InvalidOperationException("Invalid shader source");
             var sh=Find(m.Groups[1].Value);
-            sh.props.Clear();sh.subShaders.Clear();
+            sh.props.Clear();
             static string ExtractBlock(string text,int braceStart){
                 int depth=0;
                 for(int i=braceStart;i<text.Length;i++){
@@ -277,13 +273,6 @@ namespace UnityEngine
                     sh.DefineProperty(l.Groups[2].Value,flags);
                 }
             }
-            foreach(System.Text.RegularExpressions.Match sm in System.Text.RegularExpressions.Regex.Matches(source,@"\bSubShader\s*\{")){
-                var body=ExtractBlock(source,sm.Index+sm.Length-1);
-                bool isUrp=System.Text.RegularExpressions.Regex.IsMatch(body,@"""RenderPipeline""\s*=\s*""UniversalPipeline""");
-                bool isSurface=System.Text.RegularExpressions.Regex.IsMatch(body,@"#pragma\s+surface\b");
-                bool hasUrpForward=System.Text.RegularExpressions.Regex.IsMatch(body,@"""LightMode""\s*=\s*""UniversalForward""");
-                sh.subShaders.Add((isUrp,isSurface,hasUrpForward));
-            }
             return sh;
         }
         public static void SetGlobalFloat(string k,float v){} public static void SetGlobalTexture(string k,Texture v){} public static void SetGlobalVector(string k,Vector4 v){} public static void SetGlobalVectorArray(string k,Vector4[] v){} public static void SetGlobalColor(string k,Color v){} public static void SetGlobalMatrix(string k,Matrix4x4 v){}
@@ -292,8 +281,9 @@ namespace UnityEngine
     {
         public Shader shader;public bool enableInstancing; public int renderQueue=2000;
         readonly Dictionary<string,object> values=new(); readonly Dictionary<string,string> tags=new();readonly HashSet<string> keywords=new();
-        public Material(Shader shader){this.shader=shader;}
-        public Material(Material other){shader=other.shader;name=other.name;CopyPropertiesFromMaterial(other);}
+        public static int CreatedCount { get; private set; }
+        public Material(Shader shader){this.shader=shader;CreatedCount++;}
+        public Material(Material other) : this(other.shader){name=other.name;CopyPropertiesFromMaterial(other);}
         public void CopyPropertiesFromMaterial(Material other){foreach(var kv in other.values)values[kv.Key]=kv.Value;foreach(var kv in other.tags)tags[kv.Key]=kv.Value;foreach(var k in other.keywords)keywords.Add(k);renderQueue=other.renderQueue;enableInstancing=other.enableInstancing;}
         public bool HasProperty(string k)=>values.ContainsKey(k) || (shader.name=="Ashfox/WorldWater" && k=="_AshfoxHasSkyExposure");
         public void SetFloat(string k,float v)=>values[k]=v;public float GetFloat(string k)=>values.TryGetValue(k,out var v)?Convert.ToSingle(v):0;

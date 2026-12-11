@@ -264,7 +264,25 @@ namespace Ashfox.Runtime
             if (source.HasProperty("_SmoothnessTextureChannel")) target.SetFloat("_ActorSmoothnessAlbedo", source.GetFloat("_SmoothnessTextureChannel"));
         }
 
-        private static Material BuildActorWetMaterial(Material source)
+        private static bool IsBuiltInRenderPipeline() => UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == null;
+
+        private Material BuildActorWetMaterial(Material source, float exposure)
+        {
+            if (!IsBuiltInRenderPipeline()) return source;
+
+            if (!_wetMatMap.TryGetValue(source, out var owned) || owned == null)
+            {
+                owned = CreateActorWetMaterial(source);
+                _wetMatMap[source] = owned;
+                _wetMatMap[owned] = owned;
+                _ownedWetMats.Add(owned);
+            }
+            owned.SetFloat("_AshfoxEntitySkyExposure", exposure);
+            owned.SetFloat("_AshfoxEntitySurfaceWetness", World.GetWetness().surfaceWetness);
+            return owned;
+        }
+
+        private static Material CreateActorWetMaterial(Material source)
         {
             if (source.HasProperty("_AshfoxEntitySkyExposure") && source.HasProperty("_AshfoxEntitySurfaceWetness"))
                 return new Material(source) { name = source.name + "_actor_wet" };
@@ -308,15 +326,7 @@ namespace Ashfox.Runtime
                 {
                     var m = mats[i];
                     if (m == null) continue;
-                    if (!_wetMatMap.TryGetValue(m, out var owned) || owned == null)
-                    {
-                        owned = BuildActorWetMaterial(m);
-                        _wetMatMap[m] = owned;
-                        _wetMatMap[owned] = owned;
-                        _ownedWetMats.Add(owned);
-                    }
-                    owned.SetFloat("_AshfoxEntitySkyExposure", exposure);
-                    owned.SetFloat("_AshfoxEntitySurfaceWetness", World.GetWetness().surfaceWetness);
+                    var owned = BuildActorWetMaterial(m, exposure);
                     if (mats[i] != owned) { mats[i] = owned; changed = true; }
                 }
                 if (changed) r.sharedMaterials = mats;
