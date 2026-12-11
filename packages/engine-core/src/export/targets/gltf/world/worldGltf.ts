@@ -121,11 +121,11 @@ const buildShelter = (
   product: WorldProduct,
   cx: number,
   cz: number,
+  x: number,
+  z: number,
   props: ReturnType<typeof collectChunkProps>,
 ) => {
   const hf = product.heightfield;
-  const x = -hf.size * 0.5 + cx * hf.chunkSize;
-  const z = -hf.size * 0.5 + cz * hf.chunkSize;
   const colliders = buildChunkBoxColliders(
     product,
     x,
@@ -144,26 +144,39 @@ const buildShelter = (
   return { colliders, subRaw, chunk };
 };
 
-const scatterSampler = (product: WorldProduct, current: WetShelterChunk) => {
+interface PreparedChunk {
+  readonly originX: number;
+  readonly originZ: number;
+  readonly props: ReturnType<typeof collectChunkProps>;
+  readonly shelter: ReturnType<typeof buildShelter>;
+}
+
+const prepareChunk = (
+  product: WorldProduct,
+  cx: number,
+  cz: number,
+  cache: Map<string, PreparedChunk>,
+): PreparedChunk => {
+  const key = `${cx}:${cz}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
   const hf = product.heightfield;
-  const chunks = new Map<string, WetShelterChunk>([[current.cx + ':' + current.cz, current]]);
+  const originX = -hf.size * 0.5 + cx * hf.chunkSize;
+  const originZ = -hf.size * 0.5 + cz * hf.chunkSize;
+  const props = collectChunkProps(product, cx, cz, originX, originZ);
+  const shelter = buildShelter(product, cx, cz, originX, originZ, props);
+  const prepared: PreparedChunk = { originX, originZ, props, shelter };
+  cache.set(key, prepared);
+  return prepared;
+};
+
+const scatterSampler = (product: WorldProduct, cache: Map<string, PreparedChunk>) => {
+  const hf = product.heightfield;
   const lookup = (x: number, z: number): WetShelterChunk | undefined => {
     const cx = Math.floor((x + hf.size * 0.5) / hf.chunkSize);
     const cz = Math.floor((z + hf.size * 0.5) / hf.chunkSize);
     if (cx < 0 || cz < 0 || cx >= hf.chunksPerAxis || cz >= hf.chunksPerAxis) return undefined;
-    const key = cx + ':' + cz;
-    const hit = chunks.get(key);
-    if (hit) return hit;
-    const props = collectChunkProps(
-      product,
-      cx,
-      cz,
-      cx * hf.chunkSize - hf.size * 0.5,
-      cz * hf.chunkSize - hf.size * 0.5,
-    );
-    const built = buildShelter(product, cx, cz, props).chunk;
-    chunks.set(key, built);
-    return built;
+    return prepareChunk(product, cx, cz, cache).shelter.chunk;
   };
   return (x: number, y: number, z: number): number =>
     queryChunkWetExposure(lookup(x, z), hf, x, y, z, (nx, nz) => {
@@ -214,22 +227,16 @@ const buildSubMetaArtifact = (
   );
 };
 
-/** Compiles one terrain chunk's GLB, height bin, nav bin, and metadata. */
-export const buildWorldChunkArtifact = (
+const buildWorldChunkArtifactWithCache = (
   product: WorldProduct,
   cx: number,
   cz: number,
+  prepCache: Map<string, PreparedChunk>,
   settings?: AshfoxSettingsOverride,
 ): WorldChunkArtifact => {
-  const hf = product.heightfield;
-  const [originX, originZ] = [
-    -hf.size * 0.5 + cx * hf.chunkSize,
-    -hf.size * 0.5 + cz * hf.chunkSize,
-  ];
+  const { originX, originZ, props, shelter } = prepareChunk(product, cx, cz, prepCache);
   const hBin = encodeChunkHeightBin(product, originX, originZ);
   const nav = encodeChunkNavBin(product, originX, originZ);
-  const props = collectChunkProps(product, cx, cz, originX, originZ);
-  const shelter = buildShelter(product, cx, cz, props);
   const built = buildSingleChunkGlb(
     product,
     cx,
@@ -241,10 +248,18 @@ export const buildWorldChunkArtifact = (
     props.customProps,
     settings,
     true,
-    scatterSampler(product, shelter.chunk),
+    scatterSampler(product, prepCache),
   );
   return buildSubMetaArtifact(product, cx, cz, originX, originZ, built, props, hBin, nav, shelter);
 };
+
+/** Compiles one terrain chunk's GLB, height bin, nav bin, and metadata. */
+export const buildWorldChunkArtifact = (
+  product: WorldProduct,
+  cx: number,
+  cz: number,
+  settings?: AshfoxSettingsOverride,
+): WorldChunkArtifact => buildWorldChunkArtifactWithCache(product, cx, cz, new Map(), settings);
 
 /** Draw calls of a GLB: one per primitive (terrain, and water when it is present). */
 const countGlbPrimitives = (glb: Uint8Array): number => {
@@ -302,10 +317,11 @@ export const buildWorldGltfBundle = (
   settings?: AshfoxSettingsOverride,
 ): WorldGltfBundle => {
   const hf = product.heightfield;
+  const prepCache = new Map<string, PreparedChunk>();
   const chunks: WorldChunkArtifact[] = [];
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1)
-      chunks.push(buildWorldChunkArtifact(product, cx, cz, settings));
+      chunks.push(buildWorldChunkArtifactWithCache(product, cx, cz, prepCache, settings));
   }
   return assembleWorldGltfBundle(product, chunks, undefined, undefined, settings);
 };
