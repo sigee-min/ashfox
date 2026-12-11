@@ -14,7 +14,7 @@ import {
 import { hitsSettlementFootprint } from './landUse';
 import { hash2d, sampleVoxelColumnElevation } from './noise';
 import {
-  createScatterPolicy,
+  createScatterPolicies,
   isNearRoadOrBuilding,
   type ScatterEnvironment,
   type ScatterPolicy,
@@ -318,13 +318,14 @@ export const generateWorldScatter = (
       cavePortalMask,
     },
   };
+  const policyFor = createScatterPolicies(env);
   const placedStreetTrees: (readonly [number, number])[] = [];
   const placedStreetObstacles: StreetTreeObstacle[] = [];
   return source.scatters.flatMap((rule) =>
     scatterSingleRule({
       ...env,
       rule,
-      policy: createScatterPolicy(rule, env),
+      policy: policyFor(rule),
       ...(classifyTreeAsset(rule.asset).kind === 'palette' ? { palette: treeSpecies } : {}),
       placedStreetTrees,
       placedStreetObstacles,

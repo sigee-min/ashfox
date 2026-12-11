@@ -1,7 +1,12 @@
 import { mock } from 'node:test';
 import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
 
-type BinVisit = (bounds: WorldXzBounds, visitBin: (x: number, z: number) => void) => void;
+type BinVisitor = (x: number, z: number) => boolean | void;
+type BinVisit = (
+  bounds: WorldXzBounds,
+  visitBin: BinVisitor,
+  maxBins?: number,
+) => boolean | undefined;
 
 /** Counts every bin touched by WorldSpatialBins inserts, queries and lookups (index work). */
 export const measureBinWork = (run: () => void): number => {
@@ -12,14 +17,20 @@ export const measureBinWork = (run: () => void): number => {
     proto,
     'visit',
     function (
-      this: { span: number },
+      this: WorldSpatialBins<unknown>,
       bounds: WorldXzBounds,
-      visitBin: (x: number, z: number) => void,
+      visitBin: BinVisitor,
+      maxBins?: number,
     ) {
-      const xs = Math.floor(bounds.maxX / this.span) - Math.floor(bounds.minX / this.span) + 1;
-      const zs = Math.floor(bounds.maxZ / this.span) - Math.floor(bounds.minZ / this.span) + 1;
-      bins += xs * zs;
-      original.call(this, bounds, visitBin);
+      return original.call(
+        this,
+        bounds,
+        (x, z) => {
+          bins += 1;
+          return visitBin(x, z);
+        },
+        maxBins,
+      );
     },
   );
   try {
