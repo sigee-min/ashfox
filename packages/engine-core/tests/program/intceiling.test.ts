@@ -209,32 +209,31 @@ const testExposedCompiledHeadroom = (): void => {
   }
 };
 
-// Rebased for canonical emitter-derived interior lights (#1010) and furniture-aware wall
-// decoration composed after furniture placement/facing resolution (#1002); all 52 metric tuples
-// below remain identical to the historical pre-finish baseline.
+// The showcase snapshots include emitter-derived lights (#1010), resolved wall decoration
+// (#1002), and layouts with doorway clearance and shared group offsets (#928).
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'artisan_shop.ashfox': 'f34ca80305ab8d0c0bfce806330961a189b0470f531aa65fe75f0ab2c40aa830',
-  'blacksmith.ashfox': '53eb40fc3e01519ae0011eff19e20369b789522e6cf71e1bd910396d98e6de80',
-  'brick_row_house.ashfox': 'ef39041ec15b9b8f5867560860f63c16426e3e297db4a45dd818a2807230a72f',
+  'artisan_shop.ashfox': '8aed341a72f219012f907f67940af63f8a32c2a0b11f8ee72e311ee63c9cc0f0',
+  'blacksmith.ashfox': 'b9e04e9427c9a7c3f7e8b6aaaeb85047a741e472e88c64d7b13b3c083ff2c04f',
+  'brick_row_house.ashfox': '3765575c879bde900bc7825178010e3393151e39564e963201bab097dcdc8cd5',
   'cbd/cbd_crown.ashfox': '04614efaacb1d3ecf43e2b54baf4a6cfba0989c4d39d0cd7f54cd9aa3f68a5c3',
   'cbd/cbd_curtain_shaft.ashfox':
     '68fa91013df8cbe5cba890477696f3cb0549f17cbd1288a7eecc3b55cb5155a0',
   'cbd/cbd_podium_lobby.ashfox': '18af473c75b7f17293a990724f68c144cdcb9ec74631b804aa9c5874f1e66062',
   'cbd/cbd_slab_podium.ashfox': '819b66c89d1766f9c8cc9aebadf5d538acc251cb317f504601d98e8338f8cf5a',
   'dungeon_gate.ashfox': '4c8b1a554f53c45556ba50dc95426b4d7492fb98f476539f1da752f04a3763b1',
-  'hay_barn.ashfox': 'fa36d96ff558b5df98da4eee46be609906e53d44ff94450c9e7a73ecd6af2e41',
-  'homestead.ashfox': 'f3adbb4b66ff417cb0e38416ac8945c363b70fa72fde09619d410e4d34e254a7',
-  'loft_cottage.ashfox': 'bc1322fa4c0ac326a914056de92486a0e6a9dcbb888d8a54a0c5c3765d80ba52',
+  'hay_barn.ashfox': 'ca9ccca0853da51135984197797d02973739c7deabf6e52edd3652ab739adb27',
+  'homestead.ashfox': '8e7e3c9167ef6cc3a89bf7e161082eb2286d385219ca821c8d3bca7e3b8bec9d',
+  'loft_cottage.ashfox': '4ee263f44bbc55dc0250838faddff20cbd5dc33da1cfb0fa4fffc313c8524490',
   'modern_corner_cafe.ashfox': '28b9458fa5668d424014194c534463aee00f9705cdfe664231a2bfb688ef1fee',
   'modern_office_tower.ashfox': 'b8b903e2ba0a673bd1291211fcf5ad865aa23ac1456a74e6ea28c1e5bed51760',
   'modern_transit_hub.ashfox': '83afcbe00889c530f488158c68a54d57b3fa2e8bb9bfd0b51ed345cbc254e8c6',
-  'narrow_cottage.ashfox': '83a80d679f0cab7f1e3c49bf03a8344cb4af677f5e2a7baf536bb014d1d2ea4f',
+  'narrow_cottage.ashfox': 'f8f90615869f656f6c65619654bb546cc0d19a60d169d9471b70b06941ffa86f',
   'slate_row_house.ashfox': '504ef4fefdb9a663f74ccd2614b3479c2a11bb3c92de99efcfec9c98a5427941',
   'stone_chapel.ashfox': '8946e8361ac7754d0cf76c4c8af451943ced413dc4018f8cf76c0d296329efeb',
   // The tavern's two bay windows emit connected front and side replacement panes.
-  'tavern.ashfox': '4398f14a9606ede7259a247bc6f1163a68dc8e25a67c1fd28ee83a0e2dbad854',
-  'thatch_cottage.ashfox': '5fc25e983eeeaadc0c3e5b445d45f96444ee073713205775ae13217d9203a667',
-  'timber_house.ashfox': '5e12140bcdbc31af39059f497053e0dbeb632c6884eefe7cc0eeef96881f999b',
+  'tavern.ashfox': '9487416ebd3f8673d78d9cd51699ef6a419f01c2a46386e7c70768011c73bd0b',
+  'thatch_cottage.ashfox': 'faab8362b02405d77d8e955262f6d8edcf8a92e49fcd615f23ba3adb372945fd',
+  'timber_house.ashfox': 'f01d683baebf8adf762432a7f43be58cdcc6d415ab5ab85a842495eb7d19bb79',
   'watchtower.ashfox': '679223b4244e6547cf5df916580a9f13158e8c8e3904aa8858e1a610c421c2cb',
 };
 
@@ -296,11 +295,11 @@ const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
   'dungeon_gate/gate_hall': [96, 2, 50, 0.96],
   'dungeon_gate/trap_vestibule': [96, 3, 13, 1],
   'dungeon_gate/upper_watch': [96, 3.2624999999999993, 19, 1],
-  'hay_barn/threshing_floor': [95, 4.25, 34, 1],
+  'hay_barn/threshing_floor': [95, 4.25, 35, 1],
   'hay_barn/stall': [93, 4.2625, 16, 1],
   'homestead/hearth': [87, 2.38125, 10, 0],
   'loft_cottage/hearth': [86, 2, 11, 0],
-  'loft_cottage/chamber': [86, 2.3812499999999996, 10, 0],
+  'loft_cottage/chamber': [89, 2.3812499999999996, 12, 0],
   'mercenary_camp/command_tent': [88, 2.2625, 30, 0.26666666666666666],
   'mercenary_camp/barracks_tent': [86, 2.75, 10, 0.2],
   'mercenary_camp/supply_tent': [84, 2.2625, 9, 0.2222222222222222],

@@ -131,12 +131,12 @@ const assertBounceOcclusion = (): void => {
 
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   tavern: {
-    COLOR_0: 'b8d8fdc74b4f15a959853ac59fd21bc22408a9332cca7809b7d5cd6a3f90de34',
-    NORMAL: '250093bc8b39f1ad7afb56f0e37bb22d2c21f46bfdd33cfda1ebbaf558601936',
-    POSITION: '32b7e7bb43ff81a9b5bc0a9799bc25b429a80d7286f3811a0872f7c5877e8f6a',
-    TANGENT: '5a4b9f50219347537d6a0e9d854208282187c07e428e0157b18a142fa581973f',
-    TEXCOORD_0: '1114b07909044cfa668be938d9386de3875e4570accdda9c3fd31c804d8241d7',
-    indices: '7ece6345b257e00a1765f224a2c38b67e8fc860dd061506385343f3db7211239',
+    COLOR_0: '141142e28e69b0f6d7a6d3babcbaaa0f7ed174893dc443c79b0dd1986a567dbc',
+    NORMAL: '2e3b3ce5477e96e04ee738efa616e5a9022c59a7a4255d602cfdd19c348d2ff2',
+    POSITION: '6e125af5663d99e2dda0d483d1a175d544a78dcc1a6ee79f8b4fdc1f95b7182b',
+    TANGENT: '6ef749aac097c3b463578486290f85da1617c79a13ff5d5759c522cfd4833339',
+    TEXCOORD_0: 'e046d8e98cb6294e40b2551eae58263dacda941b090cb5afd243ebf6b70c35a5',
+    indices: 'c161dbacb24bfdfe9545a58a9f985a6a3de3d74988386fb811bd67ea5902087c',
   },
   dungeon_gate: {
     COLOR_0: '077b32589ac99238c5057f533c78f171c92485e90f995ac7d5f4548fd1b14e90',

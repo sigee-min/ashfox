@@ -268,7 +268,8 @@ structure dedup_sunken {
       interior {
         dna { arch = rustic; }
         sunken pit { from = (4, 4); size = (2, 2); height = -0.25b; }
-        centerpiece { on = center; low_table tbl_a { size = (1, 1); } low_table tbl_b { size = (1, 1); } }
+        centerpiece { on = center; low_table tbl_a { size = (1, 1); } }
+        centerpiece { on = center; low_table tbl_b { size = (1, 1); } }
       }
     }
     facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
