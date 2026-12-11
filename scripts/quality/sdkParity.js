@@ -1,4 +1,4 @@
-'use strict';
+"use strict";
 
 /**
  * Cross-engine SDK parity gate.
@@ -27,9 +27,9 @@
  * a sibling module) load through the repository's `scripts/tests/tsRegister` hook.
  */
 
-const fs = require('node:fs');
-const path = require('node:path');
-const { createSourceReader } = require('./sdkParitySources');
+const fs = require("node:fs");
+const path = require("node:path");
+const { createSourceReader } = require("./sdkParitySources");
 const {
   ENGINES,
   boundTuningKeys,
@@ -37,12 +37,15 @@ const {
   engineSources,
   uniformBound,
   walkFiles,
-} = require('./sdkParityBindings');
-const { REQUIRED_INTERFACE_METHODS, checkInterfaceMethods } = require('./sdkParityInterface');
-const { REPO_ROOT, loadSpecContract, loadTs } = require('./sdkParitySpec');
+} = require("./sdkParityBindings");
+const {
+  REQUIRED_INTERFACE_METHODS,
+  checkInterfaceMethods,
+} = require("./sdkParityInterface");
+const { REPO_ROOT, loadSpecContract, loadTs } = require("./sdkParitySpec");
 
-const MARKER_PROBE = '@ashfox:generated-';
-const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
+const MARKER_PROBE = "@ashfox:generated-";
+const ADOPTION_PATH = "library/sdk/spec/adoption.json";
 
 /**
  * Shader targets whose generated blocks are mandatory (#356 sky & terrain-array,
@@ -50,67 +53,110 @@ const ADOPTION_PATH = 'library/sdk/spec/adoption.json';
  * fails the gate instead of silently dropping the file from byte-parity enforcement.
  */
 const REQUIRED_SHADER_BLOCKS = Object.freeze({
-  'library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl': ['noise', 'sky'],
-  'library/sdk/three/adapters/v185/shaders/worldSky.vert.glsl': ['noise', 'sky'],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader': ['noise', 'sky'],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader': ['noise', 'sky'],
-  'library/sdk/three/adapters/v185/shaders/worldAerial.glsl': [
-    'noise',
-    'surface',
-    'terrainPom',
-    'sky',
-    'aerial',
-    'wetness',
+  "library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl": [
+    "noise",
+    "sky",
   ],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader': [
-    'noise',
-    'surface',
-    'terrainPom',
-    'aerial',
-    'wetness',
+  "library/sdk/three/adapters/v185/shaders/worldSky.vert.glsl": [
+    "noise",
+    "sky",
   ],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader': ['noise', 'wetness'],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader': ['noise', 'wetness'],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader': ['noise', 'wetness'],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader': [
-    'noise',
-    'surface',
-    'terrainPom',
-    'aerial',
-    'wetness',
+  "library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader": [
+    "noise",
+    "sky",
   ],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader': ['noise', 'wetness'],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldLeafBlock.shader': ['noise', 'wetness'],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader': ['noise', 'wetness'],
-  'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl': [
-    'noise',
-    'waterOptics',
-    'waterSurface',
-    'wetness',
+  "library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader": [
+    "noise",
+    "sky",
   ],
-  'library/sdk/three/adapters/v185/shaders/worldParticles.vert.glsl': ['noise', 'particles'],
-  'library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader': [
-    'noise',
-    'waterOptics',
-    'waterSurface',
-    'wetness',
+  "library/sdk/three/adapters/v185/shaders/worldAerial.glsl": [
+    "noise",
+    "surface",
+    "terrainPom",
+    "sky",
+    "aerial",
+    "wetness",
   ],
-  'library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader': [
-    'noise',
-    'waterOptics',
-    'waterSurface',
-    'wetness',
+  "library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader": [
+    "noise",
+    "surface",
+    "terrainPom",
+    "aerial",
+    "wetness",
+  ],
+  "library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader": [
+    "noise",
+    "wetness",
+  ],
+  "library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader": [
+    "noise",
+    "wetness",
+  ],
+  "library/sdk/godot/adapters/v4/shaders/ashfox_crowd_skin.gdshader": [
+    "noise",
+    "wetness",
+  ],
+  "library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader": [
+    "noise",
+    "surface",
+    "terrainPom",
+    "aerial",
+    "wetness",
+  ],
+  "library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader": [
+    "noise",
+    "wetness",
+  ],
+  "library/sdk/unity/adapters/v6/shaders/AshfoxWorldLeafBlock.shader": [
+    "noise",
+    "wetness",
+  ],
+  "library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader": [
+    "noise",
+    "wetness",
+  ],
+  "library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl": [
+    "noise",
+    "waterOptics",
+    "waterSurface",
+    "wetness",
+  ],
+  "library/sdk/three/adapters/v185/shaders/worldParticles.vert.glsl": [
+    "noise",
+    "particles",
+  ],
+  "library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader": [
+    "noise",
+    "waterOptics",
+    "waterSurface",
+    "waterCausticsV1",
+    "wetness",
+  ],
+  "library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader": [
+    "noise",
+    "waterOptics",
+    "waterSurface",
+    "waterCausticsV1",
+    "wetness",
   ],
 });
 
-const relative = (root, file) => path.relative(root, file).split(path.sep).join('/');
+const relative = (root, file) =>
+  path.relative(root, file).split(path.sep).join("/");
 
 const createKernelEmitter = (root, emitter, dialect) => {
   const cache = new Map();
   return (module) => {
     if (!cache.has(module)) {
-      const file = path.join(root, 'library/sdk/shader-core', `${module}.core.glsl`);
-      cache.set(module, emitter.emitShaderCore(module, fs.readFileSync(file, 'utf8'), dialect));
+      const file = path.join(
+        root,
+        "library/sdk/shader-core",
+        `${module}.core.glsl`,
+      );
+      cache.set(
+        module,
+        emitter.emitShaderCore(module, fs.readFileSync(file, "utf8"), dialect),
+      );
     }
     return cache.get(module);
   };
@@ -122,8 +168,8 @@ const checkGeneratedBlocks = ({ root, write, emitter }) => {
   let blockFiles = 0;
   for (const [engine, { dialect }] of Object.entries(ENGINES)) {
     const emit = createKernelEmitter(root, emitter, dialect);
-    for (const file of walkFiles(path.join(root, 'library/sdk', engine))) {
-      const text = fs.readFileSync(file, 'utf8');
+    for (const file of walkFiles(path.join(root, "library/sdk", engine))) {
+      const text = fs.readFileSync(file, "utf8");
       if (!text.includes(MARKER_PROBE)) continue;
       blockFiles += 1;
       const rel = relative(root, file);
@@ -156,10 +202,14 @@ const checkRequiredBlocks = (root, required) => {
       errors.push(`${rel}: required shader-core target is missing`);
       continue;
     }
-    const text = fs.readFileSync(file, 'utf8');
+    const text = fs.readFileSync(file, "utf8");
     for (const module of modules) {
-      const start = new RegExp(`^\\s*// @ashfox:generated-start ${module}\\s*$`, 'm');
-      if (!start.test(text)) errors.push(`${rel}: required generated '${module}' block is missing`);
+      const start = new RegExp(
+        `^\\s*// @ashfox:generated-start ${module}\\s*$`,
+        "m",
+      );
+      if (!start.test(text))
+        errors.push(`${rel}: required generated '${module}' block is missing`);
     }
   }
   return errors;
@@ -168,37 +218,52 @@ const checkRequiredBlocks = (root, required) => {
 const readAdoption = (root) => {
   const file = path.join(root, ADOPTION_PATH);
   if (!fs.existsSync(file)) return { pending: {} };
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
+  return JSON.parse(fs.readFileSync(file, "utf8"));
 };
 
-const pendingSet = (adoption, engine, group) => new Set(adoption.pending?.[engine]?.[group] ?? []);
+const pendingSet = (adoption, engine, group) =>
+  new Set(adoption.pending?.[engine]?.[group] ?? []);
 
 const checkStaleAdoption = (adoption, contract, requiredInterface) => {
   const errors = [];
   for (const [engine, groups] of Object.entries(adoption.pending ?? {})) {
-    if (!ENGINES[engine]) errors.push(`${ADOPTION_PATH}: unknown engine '${engine}'`);
+    if (!ENGINES[engine])
+      errors.push(`${ADOPTION_PATH}: unknown engine '${engine}'`);
     for (const [group, symbols] of Object.entries(groups ?? {})) {
-      if (group === 'interface') {
-        const entries = requiredInterface[engine] ?? REQUIRED_INTERFACE_METHODS[engine] ?? [];
+      if (group === "interface") {
+        const entries =
+          requiredInterface[engine] ?? REQUIRED_INTERFACE_METHODS[engine] ?? [];
         const declared = new Set(entries.map((entry) => entry.method));
         for (const symbol of symbols) {
           if (!declared.has(symbol))
-            errors.push(`${ADOPTION_PATH}: ${engine}.${group} lists undeclared '${symbol}'`);
+            errors.push(
+              `${ADOPTION_PATH}: ${engine}.${group} lists undeclared '${symbol}'`,
+            );
         }
         continue;
       }
       const declared = new Set(contract[group]?.symbols ?? []);
-      if (!contract[group]) errors.push(`${ADOPTION_PATH}: unknown spec group '${group}'`);
+      if (!contract[group])
+        errors.push(`${ADOPTION_PATH}: unknown spec group '${group}'`);
       for (const symbol of symbols) {
         if (!declared.has(symbol))
-          errors.push(`${ADOPTION_PATH}: ${engine}.${group} lists undeclared '${symbol}'`);
+          errors.push(
+            `${ADOPTION_PATH}: ${engine}.${group} lists undeclared '${symbol}'`,
+          );
       }
     }
   }
   return errors;
 };
 
-const checkSpecContract = ({ root, contract, adoption, read, output, requiredInterface }) => {
+const checkSpecContract = ({
+  root,
+  contract,
+  adoption,
+  read,
+  output,
+  requiredInterface,
+}) => {
   const errors = checkStaleAdoption(adoption, contract, requiredInterface);
   errors.push(...output.errors);
   let pending = 0;
@@ -210,7 +275,8 @@ const checkSpecContract = ({ root, contract, adoption, read, output, requiredInt
     for (const [group, entry] of Object.entries(contract)) {
       const { kind, symbols } = entry;
       const staged = pendingSet(adoption, engine, group);
-      const keys = kind === 'key' ? boundTuningKeys(sources, entry, root) : null;
+      const keys =
+        kind === "key" ? boundTuningKeys(sources, entry, root) : null;
       for (const symbol of symbols) {
         const present = keys ? keys.has(symbol) : uniformBound(sources, symbol);
         if (present && staged.has(symbol)) {
@@ -233,7 +299,7 @@ const checkSpecContract = ({ root, contract, adoption, read, output, requiredInt
 /** Runs both parity checks; `sourceReads` counts distinct engine files scanned for bindings. */
 const runSdkParity = (options = {}) => {
   const root = options.root ?? REPO_ROOT;
-  const emitter = options.emitter ?? loadTs('library/sdk/shader-core/emit.ts');
+  const emitter = options.emitter ?? loadTs("library/sdk/shader-core/emit.ts");
   const contract = options.contract ?? loadSpecContract();
   const adoption = readAdoption(root);
   const blocks = checkGeneratedBlocks({
@@ -243,10 +309,12 @@ const runSdkParity = (options = {}) => {
   });
   const required = checkRequiredBlocks(
     root,
-    options.requiredBlocks ?? (root === REPO_ROOT ? REQUIRED_SHADER_BLOCKS : {}),
+    options.requiredBlocks ??
+      (root === REPO_ROOT ? REQUIRED_SHADER_BLOCKS : {}),
   );
   const requiredInterface =
-    options.requiredInterface ?? (root === REPO_ROOT ? REQUIRED_INTERFACE_METHODS : {});
+    options.requiredInterface ??
+    (root === REPO_ROOT ? REQUIRED_INTERFACE_METHODS : {});
   const output = emittedSdkOutputs(root);
   const read = createSourceReader();
   const spec = checkSpecContract({
@@ -275,11 +343,13 @@ const runSdkParity = (options = {}) => {
 
 const main = () => {
   const started = process.hrtime.bigint();
-  const result = runSdkParity({ write: process.argv.includes('--write') });
+  const result = runSdkParity({ write: process.argv.includes("--write") });
   const ms = Number(process.hrtime.bigint() - started) / 1e6;
-  for (const file of result.written) process.stdout.write(`sdk-parity: regenerated ${file}\n`);
+  for (const file of result.written)
+    process.stdout.write(`sdk-parity: regenerated ${file}\n`);
   if (result.errors.length > 0) {
-    for (const error of result.errors) process.stderr.write(`sdk-parity: ${error}\n`);
+    for (const error of result.errors)
+      process.stderr.write(`sdk-parity: ${error}\n`);
     process.exitCode = 1;
     return;
   }

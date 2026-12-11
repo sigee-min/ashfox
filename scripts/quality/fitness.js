@@ -1,51 +1,54 @@
-const fs = require('fs');
-const path = require('path');
-const ts = require('typescript');
-const { compareText } = require('../shared');
-const { getSourceAst } = require('./astCache');
+const fs = require("fs");
+const path = require("path");
+const ts = require("typescript");
+const { compareText } = require("../shared");
+const { getSourceAst } = require("./astCache");
 
-const SCRIPT_AND_SITE_ROOTS = ['apps/site/src', 'apps/site/scripts', 'scripts'];
-const SOURCE_ROOTS = ['packages', 'apps', 'scripts'];
-const ASHFOX_SOURCE_ROOTS = ['library', 'showcase'];
-const VIEWER_PRIVILEGE_ROOTS = ['scripts/landing/viewer', 'apps/site'];
+const SCRIPT_AND_SITE_ROOTS = ["apps/site/src", "apps/site/scripts", "scripts"];
+const SOURCE_ROOTS = ["packages", "apps", "scripts"];
+const ASHFOX_SOURCE_ROOTS = ["library", "showcase"];
+const VIEWER_PRIVILEGE_ROOTS = ["scripts/landing/viewer", "apps/site"];
 const CODE_EXTENSIONS = /\.(?:[cm]?js|tsx?)$/u;
 const ASHFOX_EXTENSION = /\.ashfox$/u;
 const MAX_ASHFOX_LINE_LENGTH = 300;
 const PURE_COVERAGE_BITMASK_LINE = /^\s*coverage\s*=\s*[01]+;\s*$/u;
-const SKIP_DIRS = new Set(['dist', 'node_modules']);
-const DISABLE_DIRECTIVE = new RegExp(`\\beslint-${'disable'}(?:-next-line|-line)?\\b`);
+const SKIP_DIRS = new Set(["dist", "node_modules"]);
+const DISABLE_DIRECTIVE = new RegExp(
+  `\\beslint-${"disable"}(?:-next-line|-line)?\\b`,
+);
 const VIEWER_PRIVILEGE_PATTERN =
   /\b(?:ShaderMaterial|EffectComposer|GTAOPass|UnrealBloomPass|ShaderPass|onBeforeCompile|gl_FragColor|gl_Position)\b/u;
 const SCOPED_LET_PREFIXES = [
-  'packages/engine-core/src/compiler/',
-  'packages/engine-core/src/export/',
+  "packages/engine-core/src/compiler/",
+  "packages/engine-core/src/export/",
 ];
 const SHADOW_LEXER_PATTERN =
   /\b(?:function\s+lexFast|const\s+lexFast|readWorldVistaConfig|extractSourceImports)\b/u;
-const COORD_VAR = '(?:x|y|z|cx|cy|cz|wx|wy|wz|ix|iy|iz|gx|gz|tx|tz)';
+const COORD_VAR = "(?:x|y|z|cx|cy|cz|wx|wy|wz|ix|iy|iz|gx|gz|tx|tz)";
 const COORD_KEY_PATTERN = new RegExp(
   `\\b(?:const|export\\s+const)\\s+(?:cellKey|voxelKey|k)\\s*=\\s*\\([^)]*\\)\\s*(?::\\s*string\\s*)?=>\\s*\`\\$\\{[^}]+\\},\\$\\{[^}]+\\}|\\.(?:get|set|has)\\(\\s*\`\\$\\{${COORD_VAR}\\},\\$\\{${COORD_VAR}\\}(?:,\\$\\{${COORD_VAR}\\})?\``,
-  'u',
+  "u",
 );
 const RAW_GLB_MAGIC_PATTERN = /\b0x46546c67\b/iu;
 const ALLOWED_GLB_MAGIC_FILES = new Set([
-  'packages/engine-core/src/export/targets/gltf/mesh/glb.ts',
+  "packages/engine-core/src/export/targets/gltf/mesh/glb.ts",
 ]);
 const INLINE_SDK_SHADER_PATTERN =
   /\b(?:gl_FragColor|gl_Position|shader_type|HLSLPROGRAM|CGPROGRAM|void\s+main\s*\(|ALBEDO\s*=|SV_Target)\b/u;
 const INLINE_SDK_ARRAY_MIN_LINES = 15;
 const EPIC_WATER_MODULE_TARGETS = Object.freeze([
-  'library/std/core/water',
-  'library/sdk/spec/water.ts',
-  'packages/engine-core/src/compiler/world/waterLook.ts',
-  'packages/engine-core/src/export/targets/gltf/world/worldWaterLook.ts',
-  'library/sdk/three/core/worldWater.ts',
-  'library/sdk/three/core/worldWaterMount.ts',
-  'library/sdk/three/core/worldFlora.ts',
-  'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl',
-  'library/sdk/three/adapters/v185/shaders/worldWater.vert.glsl',
-  'library/sdk/shader-core/waterOptics.core.glsl',
-  'library/sdk/shader-core/waterSurface.core.glsl',
+  "library/std/core/water",
+  "library/sdk/spec/water.ts",
+  "packages/engine-core/src/compiler/world/waterLook.ts",
+  "packages/engine-core/src/export/targets/gltf/world/worldWaterLook.ts",
+  "library/sdk/three/core/worldWater.ts",
+  "library/sdk/three/core/worldWaterMount.ts",
+  "library/sdk/three/core/worldFlora.ts",
+  "library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl",
+  "library/sdk/three/adapters/v185/shaders/worldWater.vert.glsl",
+  "library/sdk/shader-core/waterOptics.core.glsl",
+  "library/sdk/shader-core/waterSurface.core.glsl",
+  "library/sdk/shader-core/waterCausticsV1.core.glsl",
 ]);
 
 const walkFilesByPattern = (root, repoRoot, pattern) => {
@@ -65,29 +68,35 @@ const walkFilesByPattern = (root, repoRoot, pattern) => {
   visit(root);
   return results.map((file) => ({
     abs: file,
-    rel: path.relative(repoRoot, file).replace(/\\/g, '/'),
+    rel: path.relative(repoRoot, file).replace(/\\/g, "/"),
   }));
 };
 
-const walkCodeFiles = (root, repoRoot) => walkFilesByPattern(root, repoRoot, CODE_EXTENSIONS);
+const walkCodeFiles = (root, repoRoot) =>
+  walkFilesByPattern(root, repoRoot, CODE_EXTENSIONS);
 
 const listFilesFromCtx = (repoRoot, relRoot, ctx) =>
-  ctx ? ctx.codeFiles(relRoot) : walkCodeFiles(path.join(repoRoot, relRoot), repoRoot);
+  ctx
+    ? ctx.codeFiles(relRoot)
+    : walkCodeFiles(path.join(repoRoot, relRoot), repoRoot);
 
-const readFromCtx = (abs, ctx) => (ctx ? ctx.readSource(abs) : fs.readFileSync(abs, 'utf8'));
+const readFromCtx = (abs, ctx) =>
+  ctx ? ctx.readSource(abs) : fs.readFileSync(abs, "utf8");
 
 const topLevelLetViolations = (files, sources, repoRoot) => {
   const violations = [];
   for (const file of files) {
-    const rel = path.relative(repoRoot, file).replace(/\\/g, '/');
+    const rel = path.relative(repoRoot, file).replace(/\\/g, "/");
     if (!SCOPED_LET_PREFIXES.some((prefix) => rel.startsWith(prefix))) continue;
     const ast = getSourceAst(file, sources.get(file));
     for (const stmt of ast.statements) {
       if (!ts.isVariableStatement(stmt)) continue;
       if ((stmt.declarationList.flags & ts.NodeFlags.Let) === 0) continue;
       const pos = ast.getLineAndCharacterOfPosition(stmt.getStart(ast));
-      const names = stmt.declarationList.declarations.map((d) => d.name.getText(ast)).join(', ');
-      violations.push({ file: rel, line: pos.line + 1, name: names || 'let' });
+      const names = stmt.declarationList.declarations
+        .map((d) => d.name.getText(ast))
+        .join(", ");
+      violations.push({ file: rel, line: pos.line + 1, name: names || "let" });
     }
   }
   return violations;
@@ -95,7 +104,9 @@ const topLevelLetViolations = (files, sources, repoRoot) => {
 
 const countLines = (source) => {
   if (source.length === 0) return 0;
-  return source.endsWith('\n') ? source.split('\n').length - 1 : source.split('\n').length;
+  return source.endsWith("\n")
+    ? source.split("\n").length - 1
+    : source.split("\n").length;
 };
 
 const scriptAndSiteLineViolations = (repoRoot, maxLines = 500, ctx = null) => {
@@ -113,9 +124,10 @@ const disableDirectiveViolations = (repoRoot, ctx = null) => {
   const violations = [];
   for (const relRoot of SOURCE_ROOTS) {
     for (const { abs, rel } of listFilesFromCtx(repoRoot, relRoot, ctx)) {
-      const lines = readFromCtx(abs, ctx).split('\n');
+      const lines = readFromCtx(abs, ctx).split("\n");
       for (let i = 0; i < lines.length; i += 1) {
-        if (DISABLE_DIRECTIVE.test(lines[i])) violations.push({ file: rel, line: i + 1 });
+        if (DISABLE_DIRECTIVE.test(lines[i]))
+          violations.push({ file: rel, line: i + 1 });
       }
     }
   }
@@ -126,7 +138,7 @@ const viewerPrivilegeViolations = (repoRoot, ctx = null) => {
   const violations = [];
   for (const relRoot of VIEWER_PRIVILEGE_ROOTS) {
     for (const { abs, rel } of listFilesFromCtx(repoRoot, relRoot, ctx)) {
-      const lines = readFromCtx(abs, ctx).split('\n');
+      const lines = readFromCtx(abs, ctx).split("\n");
       for (let i = 0; i < lines.length; i += 1) {
         const match = VIEWER_PRIVILEGE_PATTERN.exec(lines[i]);
         if (match) violations.push({ file: rel, line: i + 1, token: match[0] });
@@ -141,14 +153,15 @@ const shadowAshfoxLexerViolations = (repoRoot, ctx = null) => {
   for (const relRoot of SOURCE_ROOTS) {
     for (const { abs, rel } of listFilesFromCtx(repoRoot, relRoot, ctx)) {
       if (
-        rel.includes('.test.') ||
-        rel.startsWith('scripts/quality/') ||
-        rel.startsWith('packages/engine-core/') ||
-        rel === 'packages/asset-build/src/node/stdlib.ts'
+        rel.includes(".test.") ||
+        rel.startsWith("scripts/quality/") ||
+        rel.startsWith("packages/engine-core/") ||
+        rel === "packages/asset-build/src/node/stdlib.ts"
       ) {
         continue;
       }
-      if (SHADOW_LEXER_PATTERN.test(readFromCtx(abs, ctx))) violations.push({ file: rel });
+      if (SHADOW_LEXER_PATTERN.test(readFromCtx(abs, ctx)))
+        violations.push({ file: rel });
     }
   }
   return violations;
@@ -159,13 +172,14 @@ const rawGlbMagicViolations = (repoRoot, ctx = null) => {
   for (const relRoot of SOURCE_ROOTS) {
     for (const { abs, rel } of listFilesFromCtx(repoRoot, relRoot, ctx)) {
       if (
-        rel.includes('.test.') ||
-        rel === 'scripts/quality/fitness.js' ||
+        rel.includes(".test.") ||
+        rel === "scripts/quality/fitness.js" ||
         ALLOWED_GLB_MAGIC_FILES.has(rel)
       ) {
         continue;
       }
-      if (RAW_GLB_MAGIC_PATTERN.test(readFromCtx(abs, ctx))) violations.push({ file: rel });
+      if (RAW_GLB_MAGIC_PATTERN.test(readFromCtx(abs, ctx)))
+        violations.push({ file: rel });
     }
   }
   return violations;
@@ -174,20 +188,21 @@ const rawGlbMagicViolations = (repoRoot, ctx = null) => {
 const stringCoordinateKeyViolations = (files, sources, repoRoot) => {
   const violations = [];
   for (const file of files) {
-    const rel = path.relative(repoRoot, file).replace(/\\/g, '/');
-    if (!rel.startsWith('packages/engine-core/src/')) continue;
-    if (COORD_KEY_PATTERN.test(sources.get(file))) violations.push({ file: rel });
+    const rel = path.relative(repoRoot, file).replace(/\\/g, "/");
+    if (!rel.startsWith("packages/engine-core/src/")) continue;
+    if (COORD_KEY_PATTERN.test(sources.get(file)))
+      violations.push({ file: rel });
   }
   return violations;
 };
 
 const isJoinedNewlineArray = (node) =>
   ts.isPropertyAccessExpression(node.parent) &&
-  node.parent.name.text === 'join' &&
+  node.parent.name.text === "join" &&
   ts.isCallExpression(node.parent.parent) &&
   node.parent.parent.arguments.length === 1 &&
   ts.isStringLiteral(node.parent.parent.arguments[0]) &&
-  node.parent.parent.arguments[0].text === '\n';
+  node.parent.parent.arguments[0].text === "\n";
 
 const hasLargeInlineSdkStringArray = (file, source) => {
   const ast = getSourceAst(file, source);
@@ -196,7 +211,8 @@ const hasLargeInlineSdkStringArray = (file, source) => {
     if (found) return;
     if (ts.isArrayLiteralExpression(node) && isJoinedNewlineArray(node)) {
       const staticLines = node.elements.filter(
-        (el) => ts.isStringLiteral(el) || ts.isNoSubstitutionTemplateLiteral(el),
+        (el) =>
+          ts.isStringLiteral(el) || ts.isNoSubstitutionTemplateLiteral(el),
       ).length;
       if (staticLines >= INLINE_SDK_ARRAY_MIN_LINES) {
         found = true;
@@ -212,17 +228,23 @@ const hasLargeInlineSdkStringArray = (file, source) => {
 const inlineSdkStringViolations = (files, sources, repoRoot) => {
   const violations = [];
   for (const file of files) {
-    const rel = path.relative(repoRoot, file).replace(/\\/g, '/');
-    if (!rel.startsWith('packages/engine-core/src/sdk/')) continue;
+    const rel = path.relative(repoRoot, file).replace(/\\/g, "/");
+    if (!rel.startsWith("packages/engine-core/src/sdk/")) continue;
     const source = sources.get(file);
-    if (INLINE_SDK_SHADER_PATTERN.test(source) || hasLargeInlineSdkStringArray(file, source)) {
+    if (
+      INLINE_SDK_SHADER_PATTERN.test(source) ||
+      hasLargeInlineSdkStringArray(file, source)
+    ) {
       violations.push({ file: rel });
     }
   }
   return violations;
 };
 
-const ashfoxLineLengthViolations = (repoRoot, maxLength = MAX_ASHFOX_LINE_LENGTH) => {
+const ashfoxLineLengthViolations = (
+  repoRoot,
+  maxLength = MAX_ASHFOX_LINE_LENGTH,
+) => {
   const violations = [];
   for (const relRoot of ASHFOX_SOURCE_ROOTS) {
     for (const { abs, rel } of walkFilesByPattern(
@@ -230,11 +252,16 @@ const ashfoxLineLengthViolations = (repoRoot, maxLength = MAX_ASHFOX_LINE_LENGTH
       repoRoot,
       ASHFOX_EXTENSION,
     )) {
-      const lines = fs.readFileSync(abs, 'utf8').split('\n');
+      const lines = fs.readFileSync(abs, "utf8").split("\n");
       for (let i = 0; i < lines.length; i += 1) {
         const line = lines[i];
         if (line.length > maxLength && !PURE_COVERAGE_BITMASK_LINE.test(line)) {
-          violations.push({ file: rel, line: i + 1, length: line.length, maxLength });
+          violations.push({
+            file: rel,
+            line: i + 1,
+            length: line.length,
+            maxLength,
+          });
         }
       }
     }
@@ -243,12 +270,12 @@ const ashfoxLineLengthViolations = (repoRoot, maxLength = MAX_ASHFOX_LINE_LENGTH
 };
 
 const showcaseWorldIds = (repoRoot) => {
-  const dir = path.join(repoRoot, 'showcase/assets/worlds');
+  const dir = path.join(repoRoot, "showcase/assets/worlds");
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir)
-    .filter((name) => name.endsWith('.ashfox'))
-    .map((name) => name.slice(0, -'.ashfox'.length))
+    .filter((name) => name.endsWith(".ashfox"))
+    .map((name) => name.slice(0, -".ashfox".length))
     .sort(compareText);
 };
 
@@ -258,7 +285,13 @@ const collectTargetFiles = (repoRoot, targets) => {
     const abs = path.join(repoRoot, rel);
     if (!fs.existsSync(abs)) continue;
     if (fs.statSync(abs).isDirectory()) {
-      files.push(...walkFilesByPattern(abs, repoRoot, /\.(?:ashfox|ts|js|glsl|gdshader|shader)$/u));
+      files.push(
+        ...walkFilesByPattern(
+          abs,
+          repoRoot,
+          /\.(?:ashfox|ts|js|glsl|gdshader|shader)$/u,
+        ),
+      );
     } else {
       files.push({ abs, rel });
     }
@@ -266,13 +299,16 @@ const collectTargetFiles = (repoRoot, targets) => {
   return files;
 };
 
-const epicWorldIdViolations = (repoRoot, targets = EPIC_WATER_MODULE_TARGETS) => {
+const epicWorldIdViolations = (
+  repoRoot,
+  targets = EPIC_WATER_MODULE_TARGETS,
+) => {
   const ids = showcaseWorldIds(repoRoot);
   if (ids.length === 0) return [];
-  const pattern = new RegExp(`\\b(?:${ids.join('|')})\\b`, 'u');
+  const pattern = new RegExp(`\\b(?:${ids.join("|")})\\b`, "u");
   const violations = [];
   for (const { abs, rel } of collectTargetFiles(repoRoot, targets)) {
-    const lines = fs.readFileSync(abs, 'utf8').split('\n');
+    const lines = fs.readFileSync(abs, "utf8").split("\n");
     for (let i = 0; i < lines.length; i += 1) {
       const match = pattern.exec(lines[i]);
       if (match) violations.push({ file: rel, line: i + 1, worldId: match[0] });

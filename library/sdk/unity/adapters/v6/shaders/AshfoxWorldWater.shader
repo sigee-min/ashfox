@@ -330,6 +330,17 @@ Shader "Ashfox/WorldWater"
               return pow(saturate(sqrt(minDistSq) * 1.15), 3.2);
             }
 
+            // Animated pattern in water-surface coordinates, also visible from below.
+            float ashfoxWaterCausticPattern(float2 surfXZ, float time, float octaves) {
+              float c0 = ashfoxWaterCausticCell(surfXZ * 0.85 + float2(time * 0.08, -time * 0.06), time);
+              float pattern = c0;
+              if (octaves >= 1.5) {
+                float c1 = ashfoxWaterCausticCell(surfXZ * 1.65 + float2(-time * 0.11, time * 0.09) + float2(11.3, 7.1), time * 1.25);
+                pattern = c0 * 0.62 + c1 * 0.38;
+              }
+              return pattern;
+            }
+
             // Sun-driven bed caustics: Snell-projects bedWorld to surfaceY along refracted sunDir (n = 1.333),
             // evaluates 1 or 2 cellular octaves, and scales by sun N.L, daylight, and sun-path Beer-Lambert.
             float3 ashfoxWaterSunCausticsOctaves(float3 bedWorld, float surfaceY, float3 sunDir, float time, float strength, float3 rgbExtinction, float octaves) {
@@ -343,12 +354,7 @@ Shader "Ashfox/WorldWater"
               float refrY = sqrt(max(1.0 - dot(refrHoriz, refrHoriz), 0.06));
               float sunPathM = depthM / refrY;
               float2 surfXZ = bedWorld.xz + refrHoriz * sunPathM;
-              float c0 = ashfoxWaterCausticCell(surfXZ * 0.85 + float2(time * 0.08, -time * 0.06), time);
-              float pattern = c0;
-              if (octaves >= 1.5) {
-                float c1 = ashfoxWaterCausticCell(surfXZ * 1.65 + float2(-time * 0.11, time * 0.09) + float2(11.3, 7.1), time * 1.25);
-                pattern = c0 * 0.62 + c1 * 0.38;
-              }
+              float pattern = ashfoxWaterCausticPattern(surfXZ, time, octaves);
               float shoreFade = smoothstep(0.0, 0.06, depthM);
               float3 sunTransmit = ashfoxBeerLambert(max(rgbExtinction, ((float3)(0.0))), sunPathM);
               return sunTransmit * (pattern * strength * sunNdotL * daylight * shoreFade);
@@ -369,22 +375,47 @@ Shader "Ashfox/WorldWater"
               float drift = 1.0 / persist;
               float isSurf = smoothstep(1.0, 2.0, style) * (1.0 - smoothstep(2.0, 3.0, style));
               float isRapids = smoothstep(2.0, 3.0, style);
-              float n1 = ashfoxValueNoise(flowUv * 4.5 + float2(time * 0.26, -time * 0.19) * drift);
-              float n2 = ashfoxValueNoise(flowUv * 11.0 - float2(time * 0.34, time * 0.28) * drift);
               float contactMask = 1.0 - smoothstep(0.0, band, depth);
-              float innerEdge = 1.0 - smoothstep(0.0, band * 0.32, depth);
-              float contactFoam = contactMask * smoothstep(0.38, 0.80, n1 * 0.55 + n2 * 0.45 + innerEdge * 0.42);
               float trailMaxM = band * (1.0 + 0.65 * persist);
               float trailEnv = (1.0 - smoothstep(band * 0.2, trailMaxM, depth)) * smoothstep(0.0, band * 0.15, depth);
-              float trailN = ashfoxValueNoise(flowUv * 7.5 - float2(time * 0.45, time * 0.32));
-              float trailThresh = 0.56 - 0.08 * clamp(persist - 1.0, 0.0, 1.5);
-              float trailFoam = trailEnv * smoothstep(trailThresh, 0.88, trailN) * (0.45 + 0.35 * isRapids + 0.20 * isSurf);
               float crestThresh = 0.48 - isSurf * 0.12 - isRapids * 0.16;
-              float crestFoam = smoothstep(crestThresh, 0.92, saturate(crest)) * smoothstep(0.42, 0.78, n1) * (0.45 + isSurf * 0.45 + isRapids * 0.55);
+              float crestEnv = smoothstep(crestThresh, 0.92, saturate(crest));
+              if (contactMask <= 0.0 && trailEnv <= 0.0 && crestEnv <= 0.0) {
+                return 0.0;
+              }
+              float contactFoam = 0.0;
+              float crestFoam = 0.0;
+              if (contactMask > 0.0 || crestEnv > 0.0) {
+                float n1 = ashfoxValueNoise(flowUv * 4.5 + float2(time * 0.26, -time * 0.19) * drift);
+                if (contactMask > 0.0) {
+                  float n2 = ashfoxValueNoise(flowUv * 11.0 - float2(time * 0.17, time * 0.14) * drift);
+                  float innerEdge = 1.0 - smoothstep(0.0, band * 0.32, depth);
+                  contactFoam = contactMask * smoothstep(0.38, 0.80, n1 * 0.55 + n2 * 0.45 + innerEdge * 0.42);
+                }
+                crestFoam = crestEnv * smoothstep(0.42, 0.78, n1) * (0.45 + isSurf * 0.45 + isRapids * 0.55);
+              }
+              float trailFoam = 0.0;
+              if (trailEnv > 0.0) {
+                float trailN = ashfoxValueNoise(flowUv * 7.5 - float2(time * 0.45, time * 0.28));
+                float trailThresh = 0.56 - 0.08 * clamp(persist - 1.0, 0.0, 1.5);
+                trailFoam = trailEnv * smoothstep(trailThresh, 0.88, trailN) * (0.45 + 0.35 * isRapids + 0.20 * isSurf);
+              }
               float combined = max(max(contactFoam * (1.0 + isSurf * 0.30), trailFoam), crestFoam);
               return saturate(combined * strength);
             }
             // @ashfox:generated-end waterSurface
+
+            // @ashfox:generated-start waterCausticsV1
+            // Generated from library/sdk/shader-core/waterCausticsV1.core.glsl (hlsl); do not edit.
+            // Live caustics for Godot and Unity until the Water Optics v2 runtime bindings land.
+            float ashfoxWaterCaustics(float2 worldXZ, float time, float strength, float depthMeters) {
+              float2 p = worldXZ * 0.35;
+              float w1 = sin(p.x * 3.1 + time * 1.3) * cos(p.y * 2.7 - time * 0.9);
+              float w2 = sin((p.x + p.y) * 4.3 - time * 1.7);
+              float c = pow(saturate(0.5 + 0.25 * (w1 + w2)), 6.0);
+              return c * strength * exp(-0.35 * max(depthMeters, 0.0));
+            }
+            // @ashfox:generated-end waterCausticsV1
             // @ashfox:generated-start wetness
             // Generated from library/sdk/shader-core/wetness.core.glsl (hlsl); do not edit.
             // Global rain wetness PBR; requires noise.
@@ -702,9 +733,10 @@ Shader "Ashfox/WorldWater"
                 if (depth <= 6.5 && distNormFade >= 0.05) {
                     float causticDistFade = smoothstep(110.0, 18.0, dist);
                     float causticGain = max(_CausticsStrength, 0.0) / ASHFOX_DEFAULT_CAUSTICS_STRENGTH;
-                    float3 cRgb = ashfoxWaterSunCaustics(float3(worldXZ.x, i.worldPos.y - depth, worldXZ.y), i.worldPos.y, L, t, causticGain, extinction);
-                    caustics = dot(cRgb, float3(0.2126, 0.7152, 0.0722)) * (1.0 - fallMask) * causticDistFade;
-                    body += sunIrrad * transmit * cRgb * (1.0 - fallMask) * causticDistFade;
+                    float cA = ashfoxWaterCaustics(worldXZ - i.flow * (p0 * 1.4), t, causticGain, depth);
+                    float cB = ashfoxWaterCaustics(worldXZ - i.flow * (p1 * 1.4) + float2(3.1, 4.7), t, causticGain, depth);
+                    caustics = lerp(cA, cB, pBlend) * (1.0 - fallMask) * causticDistFade;
+                    body += sunIrrad * transmit * caustics;
                     float godRayMask = smoothstep(3.6, 0.18, depth) * (1.0 - fallMask) * causticDistFade;
                     rayWave = pow(max(0.0, 0.5 + 0.5 * sin(dot(worldXZ, float2(0.75, 0.55)) * 1.4 - t * 0.7 + caustics * 2.2)), 2.5);
                     body += sunIrrad * transmit * rayWave * godRayMask * 0.12 * (max(_GodRayStrength, 0.0) / ASHFOX_DEFAULT_GOD_RAY_STRENGTH);
