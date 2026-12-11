@@ -180,9 +180,13 @@ const rasterizeShapeOrPart = (
   fullSdfDomain: boolean,
 ): RasterizedSdf => {
   if (layer.op === 'shape') {
-    const bounds: readonly [number, number, number, number] = fullSdfDomain
-      ? [0, 0, geo.width, geo.height]
-      : shapeBounds(layer.shape, geo.width, geo.height, layer.mirror, layer.feather ?? 0);
+    const bounds = shapeBounds(
+      layer.shape,
+      geo.width,
+      geo.height,
+      layer.mirror,
+      layer.feather ?? 0,
+    );
     return rasterizeSdfLayer(
       (px, py) => evalShapeSdf(layer.shape, px, py, geo.width, geo.height, layer.mirror),
       geo.width,
@@ -194,6 +198,7 @@ const rasterizeShapeOrPart = (
       layer.shape.kind === 'blade',
       geo.scratch,
       retainSdf,
+      fullSdfDomain,
     );
   }
   return rasterizePartMaskSdf(

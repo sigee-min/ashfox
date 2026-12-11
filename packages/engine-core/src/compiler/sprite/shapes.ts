@@ -1,6 +1,6 @@
 import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import type { MirrorMode, ShapeSpec, SpriteMask } from '../../project/sprite/contract';
-import { prepareMaskSdf, type SdfSample } from './sdf';
+import { prepareMaskSdf, withClipField, type SdfSample } from './sdf';
 
 export interface RasterizedSdf {
   readonly width: number;
@@ -195,44 +195,6 @@ export const shapeBounds = (
   return [Math.max(0, mx0), Math.max(0, my0), Math.min(width, mx1), Math.min(height, my1)];
 };
 
-/** Sample a pre-computed canvas SDF field bilinearly at subpixel coordinate `(sx, sy)`. */
-const sampleSdfField = (
-  field: Float32Array,
-  width: number,
-  height: number,
-  sx: number,
-  sy: number,
-): number => {
-  const fx = Math.max(0, Math.min(width - 1.0001, sx - 0.5));
-  const fy = Math.max(0, Math.min(height - 1.0001, sy - 0.5));
-  const x0 = Math.floor(fx);
-  const y0 = Math.floor(fy);
-  const tx = fx - x0;
-  const ty = fy - y0;
-  const x1 = Math.min(width - 1, x0 + 1);
-  const y1 = Math.min(height - 1, y0 + 1);
-  const a = field[y0 * width + x0]!;
-  const b = field[y0 * width + x1]!;
-  const c = field[y1 * width + x0]!;
-  const d = field[y1 * width + x1]!;
-  return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
-};
-
-const withClipField = (
-  evalSdf: (px: number, py: number) => SdfSample,
-  width: number,
-  height: number,
-  clipField: Float32Array | null,
-  inset: number,
-): ((px: number, py: number) => SdfSample) => {
-  if (!clipField) return evalSdf;
-  return (px, py) => {
-    const s = evalSdf(px, py);
-    const cd = sampleSdfField(clipField, width, height, px, py) + inset;
-    return cd > s.dist ? { ...s, dist: cd } : s;
-  };
-};
-
 const supersample4x4 = (
   sample: (px: number, py: number) => SdfSample,
   x: number,
@@ -387,23 +349,41 @@ const acquireSdfBuffers = (
   return { state, sdf, coverage, gradX, gradY, spineT, spinePerp };
 };
 
+const extendSdfToCanvas = (
+  sample: (px: number, py: number) => SdfSample,
+  width: number,
+  height: number,
+  [x0, y0, x1, y1]: DirtyBounds,
+  sdf: Float32Array,
+): void => {
+  for (let y = 0; y < height; y += 1) {
+    const inPaintRows = y >= y0 && y < y1;
+    for (let x = 0; x < width; x += 1) {
+      if (inPaintRows && x >= x0 && x < x1) continue;
+      sdf[y * width + x] = sample(x + 0.5, y + 0.5).dist;
+    }
+  }
+};
+
 /**
- * Evaluates a full analytical SDF layer across its bounding box using 4x4 subpixel
+ * Evaluates a full analytical SDF layer across its paint bounds using 4x4 subpixel
  * supersampling on the boundary band, analytical edge gradients, and boolean clipping.
+ * Expanding clip consumers also need center distances outside the paint bounds.
  */
 export const rasterizeSdfLayer = (
   evalSdf: (px: number, py: number) => SdfSample,
   width: number,
   height: number,
-  bounds: readonly [number, number, number, number],
+  paintBounds: DirtyBounds,
   clipField: Float32Array | null = null,
   inset = 0,
   feather = 0,
   trackSpine = false,
   scratch?: SdfScratchBuffers,
   retainSdf = false,
+  fullSdfDomain = false,
 ): RasterizedSdf => {
-  const clampedBounds = clampBounds(bounds, width, height);
+  const clampedBounds = clampBounds(paintBounds, width, height);
   const bufs = acquireSdfBuffers(width, height, clampedBounds, trackSpine, scratch, retainSdf);
   const sample = withClipField(evalSdf, width, height, clipField, inset);
   const [x0, y0, x1, y1] = clampedBounds;
@@ -414,6 +394,9 @@ export const rasterizeSdfLayer = (
         recordActiveCoord(box, x, y);
       }
     }
+  }
+  if (retainSdf && fullSdfDomain) {
+    extendSdfToCanvas(sample, width, height, clampedBounds, bufs.sdf);
   }
   const activeBounds: DirtyBounds =
     box[2]! > box[0]! ? [box[0]!, box[1]!, box[2]!, box[3]!] : EMPTY_BOUNDS;
@@ -481,19 +464,23 @@ export const rasterizePartMaskSdf = (
 ): RasterizedSdf => {
   const pad = Math.ceil(feather) + 4;
   const evalMask = prepareMaskSdf(mask, atX, atY, scale, mirror);
-  const bounds: readonly [number, number, number, number] = fullSdfDomain
-    ? [0, 0, width, height]
-    : [atX - pad, atY - pad, atX + mask.width * scale + pad, atY + mask.height * scale + pad];
+  const paintBounds: DirtyBounds = [
+    atX - pad,
+    atY - pad,
+    atX + mask.width * scale + pad,
+    atY + mask.height * scale + pad,
+  ];
   return rasterizeSdfLayer(
     evalMask,
     width,
     height,
-    bounds,
+    paintBounds,
     clipField,
     inset,
     feather,
     false,
     scratch,
     retainSdf,
+    fullSdfDomain,
   );
 };

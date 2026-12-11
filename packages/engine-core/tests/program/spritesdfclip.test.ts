@@ -405,3 +405,55 @@ const assertAlphaMatchesAnalytical = (
     (px, py) => evalMask(px, py).dist - 12,
   );
 }
+
+// 6. A transparent expanding clip consumer leaves the part's paint bounds intact.
+{
+  const mask: SpriteMask = {
+    id: 'oversized_mask',
+    width: 8,
+    height: 8,
+    mirror: 'none',
+    shapes: [{ mode: 'add', shape: { kind: 'rect', x: 0, y: 0, width: 16, height: 8 } }],
+  };
+  const target: SpriteLayer = {
+    id: 'part_target',
+    op: 'part',
+    mask: mask.id,
+    material: 'base',
+    at: [24, 24],
+    shade: flatShade,
+    grain: noGrain,
+    mirror: 'none',
+  };
+  const consumer: SpriteLayer = {
+    id: 'expanded',
+    op: 'shape',
+    shape: fullCanvasRect,
+    material: 'cover',
+    shade: flatShade,
+    grain: noGrain,
+    mirror: 'none',
+    clip: 'canvas',
+    clip_to: target.id,
+    inset: -1,
+    alpha: 0,
+  };
+  const targetPixels = renderClipLayers([target], [mask]).raster.rgba.copy();
+  const clippedPixels = renderClipLayers([target, consumer], [mask]).raster.rgba.copy();
+  const boundary = (28 * 64 + 36) * 4 + 3;
+  assert.equal(targetPixels[boundary - 4], 255, 'target paints up to the placement boundary');
+  assert.equal(targetPixels[boundary], 0, 'target stops at the placement boundary');
+  assert.ok(
+    targetPixels.every((channel, index) => channel === clippedPixels[index]),
+    'a transparent expanding consumer must preserve all target RGBA pixels',
+  );
+  const visiblePixels = renderClipLayers(
+    [target, { ...consumer, alpha: 1 }],
+    [mask],
+  ).raster.rgba.copy();
+  assert.equal(
+    visiblePixels[boundary],
+    255,
+    'the retained distance lets the consumer paint beyond the boundary',
+  );
+}
