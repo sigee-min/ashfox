@@ -7,8 +7,12 @@ import {
   javaBlockModelOptions,
   modelPerformanceKind,
   openCompiledModelProject,
+  ownedCopy,
+  publishReadonly,
   rasterizeTexture,
   type ExportAdapterInput,
+  type ProjectDocument,
+  type ReadonlyUint8Array,
 } from '@ashfox/engine-core';
 import { BuildFailure } from '../contract';
 import {
@@ -32,6 +36,33 @@ export const openModelProject = (
   });
   if (!opened.ok) throw new BuildFailure('export.project', JSON.stringify(opened));
   return opened;
+};
+
+type TextureResolver = Parameters<typeof exportProductionProjectResolved>[2]['resolveBlob'];
+
+// Each worker entry opens its own sealed document and reuses that identity for
+// every target. Weak ownership releases the resolver with the document.
+const textureResolvers = new WeakMap<ProjectDocument, TextureResolver>();
+
+const canonicalTextureResolver = (document: ProjectDocument): TextureResolver => {
+  const existing = textureResolvers.get(document);
+  if (existing) return existing;
+  const textures = new Map(Object.values(document.textures).map((t) => [t.source.key, t]));
+  const encoded = new Map<string, ReadonlyUint8Array>();
+  const resolve: TextureResolver = async (ref) => {
+    const texture = textures.get(ref.key);
+    if (!texture) return null;
+    let bytes = encoded.get(ref.key);
+    if (bytes === undefined) {
+      bytes = publishReadonly(encodeCanonicalPng(rasterizeTexture(document, texture)));
+      encoded.set(ref.key, bytes);
+    }
+    // Never share the cache's backing buffer or the exporter's validation
+    // receipt across targets; each export still checks its own bytes.
+    return { bytes: ownedCopy(bytes), contentType: 'image/png' };
+  };
+  textureResolvers.set(document, resolve);
+  return resolve;
 };
 
 const modelAdapterForTarget = (target: DeliveryTarget): ExportAdapterInput => {
@@ -67,8 +98,6 @@ const compileModelArtifacts = async (
   const opened = context.resolveModelProject
     ? context.resolveModelProject(product)
     : openModelProject(product, context.buildKey);
-  const document = opened.project.document;
-  const textures = new Map(Object.values(document.textures).map((t) => [t.source.key, t]));
   const gltfOptions =
     target.format === 'glb'
       ? {
@@ -85,15 +114,7 @@ const compileModelArtifacts = async (
     opened.project,
     modelAdapterForTarget(target),
     {
-      resolveBlob: async (ref) => {
-        const texture = textures.get(ref.key);
-        return texture
-          ? {
-              bytes: encodeCanonicalPng(rasterizeTexture(document, texture)),
-              contentType: 'image/png',
-            }
-          : null;
-      },
+      resolveBlob: canonicalTextureResolver(opened.project.document),
       ...gltfOptions,
     },
   );

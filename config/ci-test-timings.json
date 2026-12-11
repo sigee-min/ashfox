@@ -461,6 +461,7 @@
       "apps/cli/tests/integration/mediabudget.test.ts": 660,
       "apps/cli/tests/integration/minecraft.test.ts": 28465,
       "apps/cli/tests/integration/modelhash.test.ts": 3483,
+      "apps/cli/tests/integration/modeltexcache.test.ts": 2056,
       "apps/cli/tests/integration/nineslice.test.ts": 1161,
       "apps/cli/tests/integration/observe.test.ts": 11373,
       "apps/cli/tests/integration/onboarding.test.ts": 26318,
