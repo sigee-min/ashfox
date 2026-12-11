@@ -26,10 +26,43 @@ const verifyPromotionRejections = async (options, release, assets) => {
   ]) {
     await assert.rejects(promote({ ...options, release: { ...release, ...change } }), error);
   }
+  const snapshot = () => ['scripts/release/stable.json', ...documents].map((name) => read(name));
+  const before = snapshot();
+  for (const url of [
+    assets[0].url.replace('https:', 'http:'),
+    assets[0].url.replace('github.com', 'github.com.evil.example'),
+    assets[0].url.replace('sigee-hub', 'other-owner'),
+    assets[0].url.replace('sigee-hub', 'sigee-min'),
+    assets[0].url.replace('/ashfox/', '/other-repo/'),
+    assets[0].url.replace('v1.1.0', 'v1.0.0'),
+    assets[0].url.replace('ashfox-cli.tgz', 'different.tgz'),
+    assets[0].url + '?download=1',
+  ]) {
+    await assert.rejects(
+      promote({
+        ...options,
+        release: { ...release, assets: [{ ...assets[0], url }, ...assets.slice(1)] },
+        download: async () => assert.fail('invalid URL must fail before download'),
+      }),
+      /URL/,
+    );
+    assert.deepEqual(snapshot(), before);
+  }
+  await assert.rejects(
+    promote({
+      ...options,
+      download: async () => {
+        throw new Error('download interrupted');
+      },
+    }),
+    /download interrupted/,
+  );
+  assert.deepEqual(snapshot(), before);
   await assert.rejects(
     promote({ ...options, download: async () => Buffer.from('bad') }),
     /differs/,
   );
+  assert.deepEqual(snapshot(), before);
   assert.equal(readStable(directory).version, '1.0.0');
   const originalGuide = read('docs/guides/install.md');
   const originalCli = read('docs/guides/cli.md');
@@ -48,6 +81,14 @@ const verifySyncCycle = () => {
   write('scripts/release/stable.json', '{"version":"1.0.0"}');
   for (const name of documents) write(name, fs.readFileSync(path.join(root, name), 'utf8'));
   sync(false, directory);
+  assert.equal(
+    readStable(directory).cli,
+    'https://github.com/sigee-hub/ashfox/releases/download/v1.0.0/ashfox-cli.tgz',
+  );
+  assert.equal(
+    readStable(directory).starter,
+    'https://github.com/sigee-hub/ashfox/releases/download/v1.0.0/starter.zip',
+  );
   assert.equal(readStable(directory).onboarding, true);
   assert.match(read('docs/guides/install.md'), /ashfox init assets/);
   write(
@@ -79,7 +120,7 @@ const main = async () => {
   const originalReadme = verifySyncCycle();
   const assets = ['ashfox-cli.tgz', 'starter.zip', 'SHA256SUMS'].map((name) => ({
     name,
-    url: `https://github.com/sigee-min/ashfox/releases/download/v1.1.0/${name}`,
+    url: `https://github.com/sigee-hub/ashfox/releases/download/v1.1.0/${name}`,
   }));
   for (const asset of assets) write(`dist/release/${asset.name}`, asset.name);
   const release = {
@@ -99,7 +140,12 @@ const main = async () => {
   await promote(options);
   assert.equal(readStable(directory).version, '1.1.0');
   assert.equal(readStable(directory).onboarding, true);
-  assert.match(read('docs/guides/install.md'), /v1.1.0/);
+  assert.ok(
+    read('docs/guides/install.md').includes(
+      'https://github.com/sigee-hub/ashfox/releases/download/v1.1.0/ashfox-cli.tgz',
+    ),
+  );
+  assert.doesNotMatch(read('docs/guides/install.md'), /sigee-min/);
   assert.match(read('docs/guides/install.md'), /ashfox --version/);
   assert.match(read('docs/guides/install.md'), /ashfox init assets/);
   assert.match(read('docs/guides/install.md'), /assets\/assets\/sprites\/sword\.ashfox/);
