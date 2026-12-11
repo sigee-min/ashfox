@@ -550,6 +550,16 @@ const MAT_TEX_SLOTS = [
   'displacementMap',
   'specularColorMap',
   'specularIntensityMap',
+  'anisotropyMap',
+  'clearcoatMap',
+  'clearcoatNormalMap',
+  'clearcoatRoughnessMap',
+  'iridescenceMap',
+  'iridescenceThicknessMap',
+  'sheenColorMap',
+  'sheenRoughnessMap',
+  'transmissionMap',
+  'thicknessMap',
 ] as const;
 
 const TERRAIN_ARR_SLOTS = new Set<string>(['map', 'roughnessMap', 'metalnessMap', 'normalMap']);
@@ -624,13 +634,34 @@ function matScalarSignature(mat: THREE.Material): string {
   const std = mat as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial) return common;
   const physical = std as THREE.MeshPhysicalMaterial;
-  const specular = physical.isMeshPhysicalMaterial
-    ? `|${physical.ior}|${physical.specularIntensity}|${physical.specularColor.toArray().join(',')}`
+  const physicalValues = physical.isMeshPhysicalMaterial
+    ? [
+        physical.ior,
+        physical.specularIntensity,
+        ...physical.specularColor.toArray(),
+        physical.anisotropy,
+        physical.anisotropyRotation,
+        physical.clearcoat,
+        physical.clearcoatRoughness,
+        physical.clearcoatNormalScale.x,
+        physical.clearcoatNormalScale.y,
+        physical.iridescence,
+        physical.iridescenceIOR,
+        ...physical.iridescenceThicknessRange,
+        physical.sheen,
+        physical.sheenRoughness,
+        ...physical.sheenColor.toArray(),
+        physical.transmission,
+        physical.thickness,
+        physical.attenuationDistance,
+        ...physical.attenuationColor.toArray(),
+        physical.dispersion,
+      ].join('|')
     : '';
   const col = std.color?.getHexString() ?? '';
   const em = std.emissive?.getHexString() ?? '';
   const ns = std.normalScale ? `${std.normalScale.x},${std.normalScale.y}` : '';
-  return `${common}|${col}|${std.roughness}|${std.metalness}|${em}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}${specular}`;
+  return `${common}|${col}|${std.roughness}|${std.metalness}|${em}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}|${physicalValues}`;
 }
 
 function worldMaterialKey(mat: THREE.Material, isLod12: boolean): string {

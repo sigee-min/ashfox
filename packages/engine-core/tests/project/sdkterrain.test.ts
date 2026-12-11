@@ -5,10 +5,23 @@ import { bindWorldRootPom } from '../../../../library/sdk/three/adapters/v185';
 import { deduplicateWorldMaterials } from '../../../../library/sdk/three/core/worldFlora';
 import { requireArrayBinding } from '../../../../scripts/tests/terrainArray';
 
-for (const quality of Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[]) {
-  const world = new THREE.Group();
+const terrainArray = {
+  cols: 2,
+  tilePx: 1,
+  layerCount: 2,
+  uvScale: 1,
+  pomDepthM: [0.03, 0.03],
+};
+
+function makeTerrainAtlas(): THREE.DataTexture {
   const atlas = new THREE.DataTexture(new Uint8Array(2 * 4).fill(128), 2, 1);
   atlas.repeat.set(0, 0);
+  return atlas;
+}
+
+for (const quality of Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[]) {
+  const world = new THREE.Group();
+  const atlas = makeTerrainAtlas();
   const geometry = new THREE.PlaneGeometry();
   const authored = new THREE.MeshPhysicalMaterial({
     name: 'world_terrain',
@@ -24,13 +37,7 @@ for (const quality of Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[]) {
         name === 'c_3_2' && lod === 0
           ? authored
           : new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas });
-      material.userData.ashfoxTerrainArray = {
-        cols: 2,
-        tilePx: 1,
-        layerCount: 2,
-        uvScale: 1,
-        pomDepthM: [0.03, 0.03],
-      };
+      material.userData.ashfoxTerrainArray = terrainArray;
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = `${name}_LOD${lod}`;
       mesh.userData.ashfoxTier = lod;
@@ -65,5 +72,42 @@ for (const quality of Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[]) {
         /#include <lights_physical_fragment>\s+\/\/[^\n]+\nif \(ashfoxVaries\) \{[\s\S]*?material\.specularF90 = 1\.0;[\s\S]*?\n\}/,
       );
     }
+  }
+}
+
+for (const [first, second] of [
+  [0, 1],
+  [1, 0],
+] as const) {
+  const world = new THREE.Group();
+  const geometry = new THREE.PlaneGeometry();
+  const params = { name: 'world_terrain', map: makeTerrainAtlas() };
+  const transmission = 0.65;
+  const materials = [
+    new THREE.MeshStandardMaterial(params),
+    new THREE.MeshPhysicalMaterial({ ...params, transmission }),
+  ] as const;
+
+  const order = first === 0 ? 'standard first' : 'authored first';
+  for (const index of [first, second]) {
+    const material = materials[index];
+    material.userData.ashfoxTerrainArray = terrainArray;
+    const mesh = new THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>(
+      geometry,
+      material,
+    );
+    mesh.name = `c_${index}_0_LOD0`;
+    mesh.userData.ashfoxTier = 0;
+    const chunk = new THREE.LOD().addLevel(mesh, 0);
+
+    bindWorldRootPom(chunk, world);
+    const upgraded = mesh.material;
+    assert.ok(upgraded instanceof THREE.MeshPhysicalMaterial);
+    if (index === 1) assert.equal(upgraded, materials[1]);
+    deduplicateWorldMaterials(chunk, world);
+    world.add(chunk);
+
+    assert.ok(mesh.material === upgraded, `${mesh.name} must retain its material (${order})`);
+    assert.equal(upgraded.transmission, index === 0 ? 0 : transmission, order);
   }
 }
