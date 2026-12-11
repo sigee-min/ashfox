@@ -66,7 +66,8 @@ structure blacksmith {
           on = east;
           quench_trough quench_tub { size = (2, 1); }
           tool_rack smith_tools { size = (1, 1); }
-          barrel_rack { size = (2, 1); }
+          // Leave a gap in the wall line for the arch to the shop.
+          barrel_rack { at = (7, 1, 8); size = (2, 1); }
         }
         corner {
           on = nw;

@@ -6,64 +6,33 @@ import {
 import { MAX_STEP_OVER_16, cloneOccupied, type StructuralOccupancy } from './occupancy';
 import { isGridAccessCell, isLowMount, propGridConflict } from './occupancyQuery';
 import { hasDiningChairEntryAccess } from './facingAccess';
-import { buildCirculationSpine, type CirculationSpine } from './circulation';
+import { buildCirculationSpine } from './circulation';
+import { WALL_BACKED_KINDS } from './facingEnv';
 import {
-  FRONT_ACCESS_KINDS,
-  WALL_BACKED_KINDS,
-  effectivePropFacing,
-  frontCellsOfRect,
-  propCellRect,
-} from './facingEnv';
+  isFrontBlockedAt,
+  markPlacedProp,
+  type PlacementSearch,
+  type ReservationUndo,
+} from './solverReservations';
 import { hashSeed01 } from './propsGeo';
 import { packCellKey } from '../tiles/voxelKey';
 import { diningChairPoses, propFitsBounds, propFootprintCoords } from './propFootprint';
 import {
   DIRS_4,
   TALL_WALL_PROPS,
-  addOccupied,
   isCellBlockedAt,
   propSpanY,
   resolveZoneRect,
-  type OccupiedMap,
   type ReadonlyOccupiedMap,
   type ZoneFootprint,
 } from './zoneRect';
 
-interface FrontSpan {
-  readonly y0: number;
-  readonly y1: number;
-  readonly owner?: string;
-}
-type FrontMap = Map<number, FrontSpan[]>;
-
-/** Walking/placement clearance policy is separate from actual furniture body occupancy. */
-interface PlacementReservations {
-  readonly clearance: OccupiedMap;
-  readonly bodies: OccupiedMap;
-}
-
-export interface PlacementSearch {
-  readonly room: InteriorRoomInput;
-  readonly structure: StructuralOccupancy;
-  readonly occupied: PlacementReservations;
-  readonly reservedFront: FrontMap;
-  readonly spine: CirculationSpine;
-}
+export type { PlacementSearch } from './solverReservations';
 
 type PlacementOutcome<T> =
   { readonly kind: 'placed'; readonly value: T } | { readonly kind: 'unplaceable' };
 
 const UNPLACEABLE = { kind: 'unplaceable' } as const;
-
-const isFrontBlockedAt = (
-  map: FrontMap,
-  k: number,
-  span: { readonly y0: number; readonly y1: number },
-  owner?: string,
-): boolean =>
-  (map.get(k) ?? []).some(
-    (s) => !(s.y1 <= span.y0 || s.y0 >= span.y1) && (!owner || s.owner !== owner),
-  );
 
 const mountIsBelowStepHeight = (
   mounted: boolean,
@@ -120,7 +89,7 @@ const hasAdjacentOpenCell = (
   x: number,
   z: number,
   bounds: ZoneFootprint,
-  occupied: PlacementReservations,
+  occupied: PlacementSearch['occupied'],
   structure: StructuralOccupancy,
   span: { readonly y0: number; readonly y1: number },
 ): boolean => {
@@ -142,7 +111,7 @@ const diningAccessPenalty = (
   x: number,
   z: number,
   bounds: ZoneFootprint,
-  occupied: PlacementReservations,
+  occupied: PlacementSearch['occupied'],
   stairCells: ReadonlyOccupiedMap,
   structure: StructuralOccupancy,
   span: { readonly y0: number; readonly y1: number },
@@ -301,8 +270,6 @@ interface GroupCandidate {
   failedIndex: number;
 }
 
-type ReservationUndo = (() => void)[];
-
 const scoreGroupMembers = (
   members: readonly GroupMember[],
   [dx, dz]: readonly [number, number],
@@ -457,45 +424,4 @@ export const planPropPlacements = (
     });
   }
   return { kind: 'placed', specs };
-};
-
-// Remember only the writes made by this pose so a rejected group branch can be unwound.
-const rememberReservation = <T>(
-  map: Map<number, T[]>,
-  cell: number,
-  undo: ReservationUndo | undefined,
-): void => {
-  if (!undo) return;
-  const spans = map.get(cell);
-  undo.push(spans ? () => void spans.pop() : () => void map.delete(cell));
-};
-
-const markPlacedProp = (
-  spec: InteriorPropSpec,
-  search: PlacementSearch,
-  undo?: ReservationUndo,
-): void => {
-  if (spec.kind === 'rug') return;
-  const { room, structure, occupied, reservedFront } = search;
-  const body = structure.propBodySpan(spec);
-  const mounted = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
-  const clearance = mounted ? body : propSpanY(spec);
-  const highMount = mounted && !isLowMount(structure, spec);
-  const bounds = resolveZoneRect(room, spec.zone_id);
-  for (const [cx, cz] of propFootprintCoords(spec, spec.at[0], spec.at[2], bounds)) {
-    const cell = packCellKey(cx, cz);
-    rememberReservation(occupied.bodies, cell, undo);
-    addOccupied(occupied.bodies, cell, body.y0, body.y1);
-    if (highMount) continue;
-    rememberReservation(occupied.clearance, cell, undo);
-    addOccupied(occupied.clearance, cell, clearance.y0, clearance.y1);
-  }
-  if (highMount || !FRONT_ACCESS_KINDS.has(spec.kind)) return;
-  for (const [fx, fz] of frontCellsOfRect(propCellRect(spec), effectivePropFacing(spec))) {
-    const cell = packCellKey(fx, fz);
-    rememberReservation(reservedFront, cell, undo);
-    const list = reservedFront.get(cell) ?? [];
-    list.push({ ...clearance, ...(spec.group_id ? { owner: spec.group_id } : {}) });
-    reservedFront.set(cell, list);
-  }
 };
