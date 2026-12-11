@@ -1,4 +1,4 @@
-import { isDeliveryPath } from '@ashfox/engine-core';
+import { isDeliveryPath, type AshfoxSettingsOverride } from '@ashfox/engine-core';
 import type { SoundProduct } from '@ashfox/audio-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
@@ -42,7 +42,7 @@ import {
   type CachedSoundEntry,
   type CachedSpriteEntry,
 } from './cacheSchema';
-import { entrySelectorKey } from './planLayout';
+import { canonicalEffectiveSettings, entrySelectorKey } from './planLayout';
 import { compileNodePacks } from './bundlePacks';
 import { VORBIS_FINGERPRINT } from './vorbis';
 import type { TargetExportSpec, TargetOutput } from './workerTask';
@@ -426,6 +426,7 @@ export const finalizeNodeBundle = async (
   toolchain: string,
   cache: DiskCacheContext,
   signal?: AbortSignal,
+  settings?: AshfoxSettingsOverride,
 ): Promise<CompiledBundle> => {
   const { assets, artifacts, hashesByPath } = assembleCatalogAndArtifacts(
     plan,
@@ -454,10 +455,17 @@ export const finalizeNodeBundle = async (
   if (new Set(artifacts.map((file) => file.path.toLowerCase())).size !== artifacts.length) {
     throw new BuildFailure('export.collision', 'Duplicate output path');
   }
+  const effectiveSettings = canonicalEffectiveSettings(settings);
   const receipt = {
     ...BUNDLE_RECEIPT,
     sourceHash: plan.sourceHash,
-    requestKey: digest(json({ buildKey: plan.buildKey, toolchain: effectiveToolchain })),
+    requestKey: digest(
+      json({
+        buildKey: plan.buildKey,
+        toolchain: effectiveToolchain,
+        ...(effectiveSettings ? { settings: effectiveSettings } : {}),
+      }),
+    ),
     toolchain: effectiveToolchain,
     catalogHash: hashesByPath.get('catalog.json')!,
     files: artifacts.map((file) => ({

@@ -341,6 +341,7 @@ export const compileNodeBundle = async (
     toolchain,
     cache,
     signal,
+    effectiveOptions?.settings,
   );
   const finalized = attachNodeBundleExtras(bundle, effectiveSdk, plan.hookSchemas);
   pruneDiskCache(cache);
