@@ -122,10 +122,16 @@ export const compileWorldLife = (
     scatters,
     sunShafts,
   });
-  if (parts.length === 0 && ambientEmitters.length === 0) return undefined;
+  const ambientPresets = pickWorldAmbientPresets(ambient, ambientEmitters, weatherPresets);
+  if (
+    parts.length === 0 &&
+    ambientEmitters.length === 0 &&
+    Object.keys(ambientPresets).length === 0
+  ) {
+    return undefined;
+  }
   const vehicles = parts.flatMap((p) => p.vehicles);
   const residents = parts.flatMap((p) => p.residents);
-  const ambientPresets = pickWorldAmbientPresets(ambient, ambientEmitters, weatherPresets);
   return {
     ...(Object.keys(ambientPresets).length > 0 ? { ambientPresets } : {}),
     ambientEmitters,
