@@ -1,4 +1,5 @@
 // Track whether traversed records and arrays are fully frozen or contain mutable views.
+// Throwaway comment for #1079 CI input-owner gating proof (do not merge).
 const FROZEN_STATUS = new WeakMap<object, boolean>();
 
 /** Shallow-freezes a value while keeping its mutable static type for builders. */
