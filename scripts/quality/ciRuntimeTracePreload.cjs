@@ -134,3 +134,5 @@ if (TRACE_DIR) {
   }
   process.on('beforeExit', flushUnit);
 }
+
+module.exports = { PRELOAD_PATH: __filename };

@@ -4,10 +4,11 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import preload from './ciRuntimeTracePreload.cjs';
 import { buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const PRELOAD = path.join(ROOT, 'scripts/quality/ciRuntimeTracePreload.cjs');
+const PRELOAD = preload.PRELOAD_PATH;
 const ENGINE_RUNNER = path.join(ROOT, 'packages/engine-core/run.js');
 const ENGINE_SRC_DIR = path.join(ROOT, 'packages/engine-core/src');
 
@@ -74,7 +75,7 @@ const buildUnitTraceIndex = (trace) => {
   return index;
 };
 
-export const validateRuntimeTrace = (trace, traceSha256, runnerExitCode = 0) => {
+const validateRuntimeTrace = (trace, traceSha256, runnerExitCode = 0) => {
   const expectedUnits = listEngineUnits();
   const unitObjects = expectedUnits.map((id) => ({
     kind: 'engine',
