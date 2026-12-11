@@ -38,6 +38,7 @@
       "packages/engine-core/tests/audit/spriteaudit.test.ts": 1515,
       "packages/engine-core/tests/audit/spritehue.test.ts": 9,
       "packages/engine-core/tests/audit/structure.test.ts": 175,
+      "packages/engine-core/tests/audit/structurescore.test.ts": 360,
       "packages/engine-core/tests/audit/suggestedfix.test.ts": 496,
       "packages/engine-core/tests/audit/terraintiles.test.ts": 5300,
       "packages/engine-core/tests/audit/uvdensity.test.ts": 15,

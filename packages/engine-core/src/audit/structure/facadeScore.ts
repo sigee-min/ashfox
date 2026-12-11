@@ -1,7 +1,8 @@
-import { auditSubmetric, ramp, round4, type AuditSubmetricShape } from '@ashfox/internal-contracts';
-import type { StructureAuditDeduction, StructureGrid } from '../../compiler/structure/contract';
+import { ramp, round4 } from '@ashfox/internal-contracts';
+import type { StructureGrid } from '../../compiler/structure/contract';
 import { analyzeBlankExteriorWalls, type BlankWallSummary } from './blankWall';
 import type { PaletteStateMeta } from './paletteMeta';
+import { scoreStructureSpecs, structureScoreSpec } from './scoreSpec';
 
 interface FacadeStats {
   readonly facadeReliefRatio: number;
@@ -142,52 +143,6 @@ export const analyzeFacade = (
   };
 };
 
-interface MetricSpec {
-  readonly metric: AuditSubmetricShape;
-  readonly fix: string;
-}
-
-const scoreSpecs = (
-  pillar: 'architecture' | 'facade',
-  specs: readonly MetricSpec[],
-): {
-  readonly score: number;
-  readonly metrics: readonly AuditSubmetricShape[];
-  readonly deductions: readonly StructureAuditDeduction[];
-} => {
-  const metrics = specs.map((s) => s.metric);
-  const deductions: StructureAuditDeduction[] = [];
-  for (const s of specs) {
-    const lost = Number((s.metric.maxScore - s.metric.score).toFixed(2));
-    if (lost > 0.25) {
-      deductions.push({
-        metricId: s.metric.id,
-        pillar,
-        lostPoints: lost,
-        summary: `${s.metric.label}: ${s.metric.detail}`,
-        targets: [],
-        fix: s.fix,
-      });
-    }
-  }
-  return {
-    score: Number(metrics.reduce((sum, m) => sum + m.score, 0).toFixed(2)),
-    metrics,
-    deductions,
-  };
-};
-
-const archItem = (
-  id: string,
-  label: string,
-  ratio: number,
-  maxScore: number,
-  val: number,
-  target: number,
-  detail: string,
-  fix: string,
-): MetricSpec => ({ metric: auditSubmetric(id, label, ratio, maxScore, val, target, detail), fix });
-
 const collectMassingFeatures = (grid: StructureGrid) => {
   const jettyFloors = grid.floors.filter(
     (f) => f.jetty && Object.values(f.jetty).some((v) => (v ?? 0) > 0),
@@ -256,8 +211,8 @@ export const evaluateArchitecture = (
   facade: FacadeStats,
 ) => {
   const r = archRatios(grid, blockCount, shapeKinds, interiorCells, accessibleDoorways, facade);
-  return scoreSpecs('architecture', [
-    archItem(
+  return scoreStructureSpecs('architecture', [
+    structureScoreSpec(
       'arch.footprint',
       'Structural Massing & Scale',
       r.footprint,
@@ -267,7 +222,7 @@ export const evaluateArchitecture = (
       `${blockCount} blocks across ${grid.size.join('x')}`,
       'Expand structural footprint and vertical massing.',
     ),
-    archItem(
+    structureScoreSpec(
       'arch.roof_craft',
       'Roof Form & Silhouette',
       r.roof,
@@ -277,7 +232,7 @@ export const evaluateArchitecture = (
       r.roofDetail,
       'Add pitched stair/slab roof, overhang trim, dormers, or chimney silhouette.',
     ),
-    archItem(
+    structureScoreSpec(
       'arch.form_variety',
       'Form & Shape Variety',
       r.form,
@@ -287,7 +242,7 @@ export const evaluateArchitecture = (
       `${shapeKinds} distinct block shapes`,
       'Combine stairs, slabs, walls, fences, and trims for richer form contrast.',
     ),
-    archItem(
+    structureScoreSpec(
       'arch.composition',
       'Spatial Composition',
       r.comp,
@@ -345,54 +300,46 @@ export const evaluateFacade = (
   trimCount = 0,
 ) => {
   const r = facadeRatios(grid, accessibleDoorways, facade, trimCount);
-  return scoreSpecs('facade', [
-    {
-      metric: auditSubmetric(
-        'facade.relief',
-        'Facade Relief & Depth',
-        r.relief,
-        9,
-        facade.facadeReliefRatio,
-        0.16,
-        r.reliefDetail,
-      ),
-      fix: 'Break flat walls with recessed windows, shutters, sills, lintels, and pilasters.',
-    },
-    {
-      metric: auditSubmetric(
-        'facade.openings',
-        'Openings & Fenestration Rhythm',
-        r.openings,
-        7,
-        facade.openingRatio,
-        0.1,
-        `${Math.round(facade.openingRatio * 100)}% openings, ${accessibleDoorways} doorway(s)`,
-      ),
-      fix: 'Add framed windows and doors across primary elevations.',
-    },
-    {
-      metric: auditSubmetric(
-        'facade.framing',
-        'Timber/Stone Structural Framing',
-        ramp(facade.framingBlocks + grid.semanticStats.facadeCount * 4, 2, 16),
-        5,
-        facade.framingBlocks,
-        16,
-        `${facade.framingBlocks} framing/column elements`,
-      ),
-      fix: 'Add corner posts, horizontal timber beams, or plinth stone trims.',
-    },
-    {
-      metric: auditSubmetric(
-        'facade.accents',
-        'Exterior Lanterns & Trim Accents',
-        r.accents,
-        4,
-        facade.exteriorAccents,
-        6,
-        `${facade.exteriorAccents} exterior accent blocks`,
-      ),
-      fix: 'Mount exterior wall lanterns, shutters, flower boxes, or porch railings.',
-    },
+  return scoreStructureSpecs('facade', [
+    structureScoreSpec(
+      'facade.relief',
+      'Facade Relief & Depth',
+      r.relief,
+      9,
+      facade.facadeReliefRatio,
+      0.16,
+      r.reliefDetail,
+      'Break flat walls with recessed windows, shutters, sills, lintels, and pilasters.',
+    ),
+    structureScoreSpec(
+      'facade.openings',
+      'Openings & Fenestration Rhythm',
+      r.openings,
+      7,
+      facade.openingRatio,
+      0.1,
+      `${Math.round(facade.openingRatio * 100)}% openings, ${accessibleDoorways} doorway(s)`,
+      'Add framed windows and doors across primary elevations.',
+    ),
+    structureScoreSpec(
+      'facade.framing',
+      'Timber/Stone Structural Framing',
+      ramp(facade.framingBlocks + grid.semanticStats.facadeCount * 4, 2, 16),
+      5,
+      facade.framingBlocks,
+      16,
+      `${facade.framingBlocks} framing/column elements`,
+      'Add corner posts, horizontal timber beams, or plinth stone trims.',
+    ),
+    structureScoreSpec(
+      'facade.accents',
+      'Exterior Lanterns & Trim Accents',
+      r.accents,
+      4,
+      facade.exteriorAccents,
+      6,
+      `${facade.exteriorAccents} exterior accent blocks`,
+      'Mount exterior wall lanterns, shutters, flower boxes, or porch railings.',
+    ),
   ]);
 };

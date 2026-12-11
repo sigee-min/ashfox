@@ -1,10 +1,10 @@
-import { auditSubmetric, ramp, round4, type AuditSubmetricShape } from '@ashfox/internal-contracts';
+import { ramp, round4 } from '@ashfox/internal-contracts';
 import type {
-  StructureAuditDeduction,
   StructureAuditMetrics,
   StructureBakedMesh,
   StructureGrid,
 } from '../../compiler/structure/contract';
+import { scoreStructureSpecs, structureScoreSpec } from './scoreSpec';
 
 export const computeMeshAndSemanticRatios = (
   grid: StructureGrid,
@@ -19,42 +19,6 @@ export const computeMeshAndSemanticRatios = (
   const semanticRatio = totalOps > 0 ? round4(semanticOps / totalOps) : 0;
   return { greedyCompressionRatio, semanticRatio };
 };
-
-const scoreCraftSpecs = (
-  specs: readonly { readonly metric: AuditSubmetricShape; readonly fix: string }[],
-) => {
-  const metrics = specs.map((s) => s.metric);
-  const deductions: StructureAuditDeduction[] = [];
-  for (const s of specs) {
-    const lost = Number((s.metric.maxScore - s.metric.score).toFixed(2));
-    if (lost > 0.25) {
-      deductions.push({
-        metricId: s.metric.id,
-        pillar: 'craft',
-        lostPoints: lost,
-        summary: `${s.metric.label}: ${s.metric.detail}`,
-        targets: [],
-        fix: s.fix,
-      });
-    }
-  }
-  return {
-    score: Number(metrics.reduce((sum, item) => sum + item.score, 0).toFixed(2)),
-    metrics,
-    deductions,
-  };
-};
-
-const craftItem = (
-  id: string,
-  label: string,
-  ratio: number,
-  maxScore: number,
-  val: number,
-  target: number,
-  detail: string,
-  fix: string,
-) => ({ metric: auditSubmetric(id, label, ratio, maxScore, val, target, detail), fix });
 
 const craftRatios = (grid: StructureGrid, m: StructureAuditMetrics, mesh?: StructureBakedMesh) => {
   const trimCount = mesh?.trimCount ?? 0;
@@ -92,8 +56,8 @@ export const evaluateCraftPillar = (
   mesh?: StructureBakedMesh,
 ) => {
   const r = craftRatios(grid, m, mesh);
-  return scoreCraftSpecs([
-    craftItem(
+  return scoreStructureSpecs('craft', [
+    structureScoreSpec(
       'craft.palette',
       'Material Palette Richness',
       ramp(m.distinctMaterials, 3, 10),
@@ -103,7 +67,7 @@ export const evaluateCraftPillar = (
       `${m.distinctMaterials} distinct block materials`,
       'Mix complementary stone, timber, trim, glass, and accent block materials.',
     ),
-    craftItem(
+    structureScoreSpec(
       'craft.modularity',
       'Modular Prefabs & Semantic DSL',
       r.mod,
@@ -113,7 +77,7 @@ export const evaluateCraftPillar = (
       `${m.prefabUses} prefab uses, density=${grid.density}`,
       'Reuse modular prefabs/modules and semantic room/facade/roof directives.',
     ),
-    craftItem(
+    structureScoreSpec(
       'craft.custom_props',
       'Custom .ashfox Props',
       r.custom,
@@ -123,7 +87,7 @@ export const evaluateCraftPillar = (
       r.customDetail,
       'Import and place custom .ashfox props such as wall lanterns or carved pillars.',
     ),
-    craftItem(
+    structureScoreSpec(
       'craft.optimization',
       'Greedy Mesh Optimization',
       r.opt,
