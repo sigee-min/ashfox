@@ -7,15 +7,13 @@ import {
   joinPackagePath,
   waitForMeshoptEncoder,
   worldNpcFile,
-  type WorldGltfBundle,
   type WorldProduct,
 } from '@ashfox/engine-core';
 import { compileWorldLifeModels } from '@ashfox/asset-build';
-import { mimeTypeForPath } from '@ashfox/internal-contracts';
 import { build, type BuildOptions } from 'esbuild';
 import { ChromeRenderer } from '../../../src/observe/chrome';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
-import { startLoopbackServer } from '../../../src/shared/loopback';
+import { startPreparedWorldAssetServer } from '../../../src/observe/worldAssets';
 
 const { SDK_TEXT_LOADERS } = require('../../../../../scripts/shared/sdkLibrary') as {
   readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
@@ -153,52 +151,21 @@ const verifyNpcSidecars = (
   }
 };
 
-/**
- * Serves the world GLB bundle the world compile already built, its placed structure GLBs and
- * its resident `npcs/` sidecars, at the paths the CLI world asset server uses. Every placed
- * structure must compile.
- */
-const serveWorld = async (
+/** Every placed structure must compile; unused imports need not be served. */
+const placedStructureGlbs = (
   world: WorldProduct,
-  bundle: WorldGltfBundle,
   compiled: ReadonlyMap<string, Uint8Array>,
-  npcs: readonly { readonly path: string; readonly bytes: Uint8Array }[],
-) => {
+): ReadonlyMap<string, Uint8Array> => {
   const placed = [
     ...new Set(world.settlements.flatMap((s) => s.placements.map((p) => p.structure))),
   ].sort();
-  assert.deepEqual(
-    placed.filter((id) => !compiled.has(id)),
-    [],
-    'every placed structure must compile',
-  );
-  const files = new Map<string, Uint8Array>([
-    [bundle.manifestPath, Buffer.from(bundle.manifestJson, 'utf8')],
-    [bundle.horizonGlbPath, bundle.horizonGlbBytes],
-    ...bundle.textures.map((tex): [string, Uint8Array] => [tex.path, tex.bytes]),
-    ...bundle.chunks.map((chunk): [string, Uint8Array] => [chunk.glbPath, chunk.glbBytes]),
-    ...placed.map((id): [string, Uint8Array] => [`structures/${id}.glb`, compiled.get(id)!]),
-    ...npcs.map((npc): [string, Uint8Array] => [npc.path, npc.bytes]),
-  ]);
-  if (bundle.canopyGlbPath && bundle.canopyGlbBytes) {
-    files.set(bundle.canopyGlbPath, bundle.canopyGlbBytes);
+  const glbs = new Map<string, Uint8Array>();
+  for (const id of placed) {
+    const bytes = compiled.get(id);
+    assert.ok(bytes, `placed structure ${id} must compile`);
+    glbs.set(id, bytes);
   }
-  const handle = await startLoopbackServer({
-    requireCapability: true,
-    onRequest: (_req, res, url, cors) => {
-      const bytes = files.get(url.pathname.replace(/^\/+/, ''));
-      res.writeHead(bytes ? 200 : 404, {
-        ...cors,
-        Connection: 'close',
-        ...(bytes ? { 'Content-Type': mimeTypeForPath(url.pathname) } : {}),
-      });
-      res.end(bytes);
-    },
-  });
-  const structures = Object.fromEntries(
-    placed.map((id) => [id, `${handle.baseUrl}/structures/${id}.glb`]),
-  );
-  return { manifestUrl: `${handle.baseUrl}/${bundle.manifestPath}`, structures, handle };
+  return glbs;
 };
 
 /** Renders one shot in a started browser against the shared world and structure servers. */
@@ -285,8 +252,12 @@ export const captureWorldFrames = async (
       workspace: snapshot.config,
     });
     verifyNpcSidecars(world, npcs);
-    const served = await serveWorld(world, bundle, await structures, npcs);
-    closers.push(served.handle.close);
+    const served = await startPreparedWorldAssetServer(
+      bundle,
+      placedStructureGlbs(world, await structures),
+      npcs,
+    );
+    closers.push(served.close);
     globals.ASHFOX_OBSERVER_BUNDLE = await bundled;
     const servers = { manifestUrl: served.manifestUrl, structures: served.structures };
     return await renderPlannedShots(

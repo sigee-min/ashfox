@@ -4,8 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { mock } from 'node:test';
 import { readSingleSnapshot, type Snapshot } from '@ashfox/asset-build';
+import type { WorldGltfBundle } from '@ashfox/engine-core';
 import { prepare, prepareObservation, sealObservation } from '../../src/observe/prepare';
 import { prepareWorker } from '../../src/observe/worker';
+import { startPreparedWorldAssetServer } from '../../src/observe/worldAssets';
 import { startWorldAssetServer } from '../../src/observe/worldServer';
 import { writeGreenvaleWorkspace } from './support/greenvale';
 
@@ -110,6 +112,102 @@ const verifyStaleWorker = async (fixture: Fixture, temp: string): Promise<void> 
   assert.notEqual(sealObservation({ file }).hash, sealObservation(memory).hash);
 };
 
+/** Check the wire contract directly, without reimplementing the HTTP adapter. */
+const getAsset = async (url: string | URL): Promise<Response> => {
+  const response = await fetch(url, { headers: { Origin: 'null' } });
+  assert.equal(response.headers.get('access-control-allow-origin'), 'null', String(url));
+  assert.equal(response.headers.get('connection'), 'close', String(url));
+  return response;
+};
+
+const assertAsset = async (url: string | URL, mime: string, bytes: Uint8Array): Promise<void> => {
+  const response = await getAsset(url);
+  assert.equal(response.status, 200, String(url));
+  assert.equal(response.headers.get('content-type'), mime, String(url));
+  const received = Buffer.from(await response.arrayBuffer());
+  assert.equal(Buffer.compare(received, bytes), 0, `exact bytes of ${url}`);
+};
+
+const assertMissingAsset = async (url: URL): Promise<void> => {
+  const response = await getAsset(url);
+  assert.equal(response.status, 404, String(url));
+  assert.equal(response.headers.get('content-type'), null, String(url));
+  assert.equal((await response.arrayBuffer()).byteLength, 0, String(url));
+};
+
+const verifyPreparedAssets = async (bundle: WorldGltfBundle): Promise<void> => {
+  // Make canopy presence and sidecar bytes independent of the world's generated flora and life.
+  const canopyGlbPath = 'world_canopy.glb';
+  const canopyGlbBytes = Uint8Array.of(0, 255, 42);
+  const tavern = Uint8Array.of(1, 128, 0);
+  const bridge = Uint8Array.of(2, 0, 255);
+  const npc = { path: 'npcs/resident.bat.bin', bytes: Uint8Array.of(3, 0, 127) };
+  const structures = new Map([
+    ['tavern', tavern],
+    ['bridge_arch', bridge],
+  ]);
+  const server = await startPreparedWorldAssetServer(
+    { ...bundle, canopyGlbPath, canopyGlbBytes },
+    structures,
+    [npc],
+  );
+  const url = (file: string): URL => new URL(file, server.manifestUrl);
+  try {
+    assert.equal(server.manifestUrl, url(bundle.manifestPath).href);
+    assert.deepEqual(server.structures, {
+      tavern: url('structures/tavern.glb').href,
+      bridge_arch: url('structures/bridge_arch.glb').href,
+    });
+    await assertAsset(
+      server.manifestUrl,
+      'application/json; charset=utf-8',
+      Buffer.from(bundle.manifestJson, 'utf8'),
+    );
+    await assertAsset(url(bundle.horizonGlbPath), 'model/gltf-binary', bundle.horizonGlbBytes);
+    await assertAsset(url(canopyGlbPath), 'model/gltf-binary', canopyGlbBytes);
+    assert.ok(bundle.textures.length >= 2);
+    for (const texture of bundle.textures) {
+      await assertAsset(url(texture.path), 'image/png', texture.bytes);
+    }
+    assert.ok(bundle.chunks.length >= 2);
+    for (const chunk of bundle.chunks) {
+      await assertAsset(url(chunk.glbPath), 'model/gltf-binary', chunk.glbBytes);
+    }
+    await assertAsset(url('structures/tavern.glb'), 'model/gltf-binary', tavern);
+    await assertAsset(url('structures/bridge_arch.glb'), 'model/gltf-binary', bridge);
+    await assertAsset(url(npc.path), 'application/octet-stream', npc.bytes);
+    for (const missing of [
+      'missing.world.json',
+      'missing_canopy.glb',
+      'chunks/missing.png',
+      'chunks/missing.glb',
+      'structures/missing.glb',
+      'npcs/missing.bat.bin',
+    ]) {
+      await assertMissingAsset(url(missing));
+    }
+  } finally {
+    await server.close();
+  }
+};
+
+const verifyAbsentCanopy = async (bundle: WorldGltfBundle): Promise<void> => {
+  const { canopyGlbPath, canopyGlbBytes, ...withoutCanopy } = bundle;
+  const server = await startPreparedWorldAssetServer(withoutCanopy, new Map(), []);
+  try {
+    assert.deepEqual(server.structures, {});
+    await assertMissingAsset(new URL('world_canopy.glb', server.manifestUrl));
+    await assertMissingAsset(new URL('structures/tavern.glb', server.manifestUrl));
+    await assertAsset(
+      server.manifestUrl,
+      'application/json; charset=utf-8',
+      Buffer.from(bundle.manifestJson, 'utf8'),
+    );
+  } finally {
+    await server.close();
+  }
+};
+
 const assertPreparedFromSealed = async (disk: Snapshot, inline: Snapshot): Promise<void> => {
   const options = { previewView: 'top_wide' };
   const sync = prepare(disk, options);
@@ -147,6 +245,8 @@ const assertPreparedFromSealed = async (disk: Snapshot, inline: Snapshot): Promi
   } finally {
     await server.close();
   }
+  await verifyPreparedAssets(bundle);
+  await verifyAbsentCanopy(bundle);
 };
 
 const verifyNoSourceReads = async (
