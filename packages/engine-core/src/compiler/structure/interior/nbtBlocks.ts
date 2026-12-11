@@ -251,14 +251,14 @@ export const countBlockedProtected = (c: LowerCtx): number => {
   return blocked;
 };
 
-export const collectLoweredBlocks = (ctx: LowerCtx): readonly VanillaNbtBlockCell[] => {
+/** The shell and air are clearance workspace, not retained interior additions. */
+export const collectInteriorAdditions = (ctx: LowerCtx): readonly VanillaNbtBlockCell[] => {
   const blocks: VanillaNbtBlockCell[] = [];
-  for (let ly = 0; ly < ctx.h; ly += 1)
-    for (let lz = 0; lz < ctx.d; lz += 1)
-      for (let lx = 0; lx < ctx.w; lx += 1)
-        blocks.push({
-          pos: [lx, ly, lz],
-          state: ctx.cells[idxOf(ctx, lx, ly, lz)]!,
-        });
+  for (let ly = 1; ly < ctx.h - 1; ly += 1)
+    for (let lz = 1; lz < ctx.d - 1; lz += 1)
+      for (let lx = 1; lx < ctx.w - 1; lx += 1) {
+        const state = ctx.cells[idxOf(ctx, lx, ly, lz)]!;
+        if (state !== 'minecraft:air') blocks.push({ pos: [lx, ly, lz], state });
+      }
   return blocks;
 };
