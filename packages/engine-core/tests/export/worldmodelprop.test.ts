@@ -197,12 +197,20 @@ const benchWorld = (id: string, model?: string) => ({
     )
     .replace('wall_lantern', 'village_bench'),
 });
-const benchWorkspace = (worlds: readonly DirectoryFile[]) => {
+const benchWorkspace = (worlds: readonly DirectoryFile[], samePackage: boolean) => {
+  const modules = [benchA, benchB].map((file) => {
+    const rel = file.slice('assets/models/'.length);
+    return { path: rel, subpath: `./${rel.slice(0, -'.ashfox'.length)}` };
+  });
+  const props = makePackage('models', 'assets/models', []);
+  const splitPackages = [
+    makePackage('local_a', 'assets/models/local_a', ['village_bench']),
+    makePackage('local_b', 'assets/models/local_b', ['village_bench']),
+  ];
   const config = {
     ...readDirectoryWorkspace(worldWorkspaceConfig),
     packages: [
-      makePackage('local_a', 'assets/models/local_a', ['village_bench']),
-      makePackage('local_b', 'assets/models/local_b', ['village_bench']),
+      ...(samePackage ? [{ ...props, manifest: { ...props.manifest, modules } }] : splitPackages),
       makePackage(
         'worlds',
         'assets/worlds',
@@ -245,45 +253,44 @@ const previewBench = ({ config, files }: ReturnType<typeof benchWorkspace>, entr
   );
 };
 
-const explicit = benchWorkspace([benchWorld('world_a', benchA), benchWorld('world_b', benchB)]);
-const built = compileDirectoryWorkspace(JSON.stringify(explicit.config), explicit.files);
-assert.ok(built.ok, JSON.stringify(built.ok ? [] : built.diagnostics));
-const builtWorlds = built.products.filter((prod) => prod.kind === 'world');
-assert.equal(builtWorlds.length, 2);
-for (const [id, provider] of [
-  ['world_a', benchA],
-  ['world_b', benchB],
-] as const) {
-  const world = builtWorlds.find((p) => p.entry.entryName === id)!;
-  const bench: (typeof built.products)[number] | undefined = built.products.find(
-    (p) => p.kind === 'model' && p.sourcePath === provider,
+for (const samePackage of [true, false]) {
+  const explicit = benchWorkspace(
+    [benchWorld('world_a', benchA), benchWorld('world_b', benchB)],
+    samePackage,
   );
-  assert.ok(bench?.kind === 'model');
-  assert.equal(world.world.models?.get('village_bench'), bench.model);
-  const preview = previewBench(explicit, worldPath(id));
-  assert.ok(preview.ok, JSON.stringify(preview.ok ? [] : preview.diagnostics));
-  const previewBundle = buildWorldGltfBundle(preview.world);
-  assert.deepEqual(
-    previewBundle.chunks.map((c) => c.glbBytes),
-    world.bundle.chunks.map((c) => c.glbBytes),
-    `${id} preview and build emit the same source's geometry`,
-  );
-}
-assert.notDeepEqual(
-  builtWorlds[0]!.bundle.chunks.map((c) => c.glbBytes),
-  builtWorlds[1]!.bundle.chunks.map((c) => c.glbBytes),
-);
-const ambiguous = benchWorkspace([benchWorld('world_ambiguous')]);
-for (const outcome of [
-  compileDirectoryWorkspace(JSON.stringify(ambiguous.config), ambiguous.files),
-  previewBench(ambiguous, worldPath('world_ambiguous')),
-]) {
-  assert.ok(!outcome.ok);
-  assert.equal(outcome.diagnostics[0]?.code, 'world.import');
-  assert.equal(outcome.diagnostics[0]?.file, worldPath('world_ambiguous'));
-  assert.match(outcome.diagnostics[0]!.message, /village_bench.*ambiguous providers/);
-  for (const provider of [benchA, benchB])
-    assert.ok(outcome.diagnostics[0]!.message.includes(provider));
+  const built = compileDirectoryWorkspace(JSON.stringify(explicit.config), explicit.files);
+  assert.ok(built.ok, JSON.stringify(built.ok ? [] : built.diagnostics));
+  const models = built.products.filter((p) => p.kind === 'model');
+  const worlds = built.products.filter((p) => p.kind === 'world');
+  assert.equal(models.length, samePackage ? 0 : 2);
+  for (const [id, provider] of [
+    ['world_a', benchA],
+    ['world_b', benchB],
+  ] as const) {
+    const world = worlds.find((p) => p.entry.entryName === id)!;
+    const model = world.world.models?.get('village_bench');
+    assert.ok(model);
+    assert.equal(Boolean(compileModelToPropBundle(model).emissive), provider === benchB);
+    if (!samePackage) assert.equal(model, models.find((p) => p.sourcePath === provider)?.model);
+    const preview = previewBench(explicit, worldPath(id));
+    assert.ok(preview.ok, JSON.stringify(preview.ok ? [] : preview.diagnostics));
+    assert.deepEqual(
+      buildWorldGltfBundle(preview.world).chunks.map((c) => c.glbBytes),
+      world.bundle.chunks.map((c) => c.glbBytes),
+    );
+  }
+  const ambiguous = benchWorkspace([benchWorld('world_ambiguous')], samePackage);
+  for (const outcome of [
+    compileDirectoryWorkspace(JSON.stringify(ambiguous.config), ambiguous.files),
+    previewBench(ambiguous, worldPath('world_ambiguous')),
+  ]) {
+    assert.ok(!outcome.ok);
+    const diagnostic = outcome.diagnostics[0]!;
+    assert.equal(diagnostic.code, 'world.import');
+    assert.equal(diagnostic.file, worldPath('world_ambiguous'));
+    assert.match(diagnostic.message, /village_bench.*ambiguous providers/);
+    assert.ok([benchA, benchB].every((provider) => diagnostic.message.includes(provider)));
+  }
 }
 
 const rotate = (forward: ProjectForwardDirection, [x, y, z]: Vec3): Vec3 =>

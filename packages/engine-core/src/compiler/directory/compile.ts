@@ -78,7 +78,7 @@ export const prepareWorldWorkspaceEntry = (
   try {
     const prep = prepareWorkspaceInputs(configuration, files, false, virtualLibraries, settings);
     if (prep.failure) return prep.failure;
-    const { config, effectiveSettings, effectiveFiles, filesByPath, entries } = prep;
+    const { config, effectiveSettings, filesByPath, entries } = prep;
     const target = entries[0]!;
     if (entries.length !== 1 || entryTopKind(target.path, filesByPath) !== 'world') {
       throw new Error('Expected single world workspace entry');
@@ -92,13 +92,7 @@ export const prepareWorldWorkspaceEntry = (
     if (prepared.unit.id !== target.entry.entryName) {
       throw new Error(`Entry name must match world id: ${target.path}`);
     }
-    const world = attachSingleWorldPropModels(
-      config,
-      effectiveFiles,
-      filesByPath,
-      target.path,
-      prepared,
-    );
+    const world = attachSingleWorldPropModels(config, filesByPath, target.path, prepared);
     const declarations = attachPreviewCameras(
       validateAssetDeclarations(
         'world',
