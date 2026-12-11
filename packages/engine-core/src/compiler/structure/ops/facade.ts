@@ -271,7 +271,6 @@ const emitSingleOpening = (
   u0: number,
   y0: number,
   spec: FacadeOpeningSpec,
-  meta: StructureOpeningMeta,
 ): readonly OpeningGlazingSpan[] => {
   const y1 = y0 + spec.height - 1;
   if (spec.kind === 'bay_window' || spec.kind === 'arcade') {
@@ -309,7 +308,7 @@ const emitSingleOpening = (
       spec.porch,
     );
   }
-  return spec.kind === 'window' ? [{ role: 'front', from: meta.from, to: meta.to }] : [];
+  return [];
 };
 
 export const applyFacadeTarget = (
@@ -328,7 +327,7 @@ export const applyFacadeTarget = (
         y0,
         spec,
       );
-      const glazing = emitSingleOpening(ctx, frame, u0, y0, spec, meta);
+      const glazing = emitSingleOpening(ctx, frame, u0, y0, spec);
       created.push(glazing.length > 0 ? { ...meta, glazing } : meta);
     }
   }

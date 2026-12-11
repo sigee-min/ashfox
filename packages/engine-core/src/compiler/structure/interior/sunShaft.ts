@@ -165,7 +165,7 @@ const buildPaneForGlazing = (
   return {
     id,
     opening_id: op.id,
-    role: glazing.role,
+    ...(op.glazing ? { role: glazing.role } : {}),
     double_sided: true,
     alpha: op.stained_glass_color ? 0.48 : 0.28,
     color,
