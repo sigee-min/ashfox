@@ -435,6 +435,11 @@ hasAll(
   'unitTimings helper',
 );
 
+// Planner changes must also exercise the workflow's delivery-only planning regression.
+const plannerOnly = classifyStaticTasks(['scripts/quality/ciShardPlan.mjs']);
+assert.deepEqual(plannerOnly.flags, EMPTY_CI_FLAGS);
+hasAll(plannerOnly, 'ciShardPlan:test ciWorkflow:test', 'shard planner');
+
 const prettierCfg = classifyStaticTasks(['config/prettier.config.js']);
 assert.deepEqual(prettierCfg.flags, EMPTY_CI_FLAGS);
 assert.equal(prettierCfg.prettierAll, true);

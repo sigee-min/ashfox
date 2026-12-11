@@ -211,7 +211,7 @@ const STATIC_INPUTS = Object.freeze({
   ),
   'ciTimings:test': qu('ciTimings.mjs ciTimings.test.mjs classifyCiChanges.mjs'),
   'ciWorkflow:test': qu(
-    'ciWorkflow.mjs ciWorkflow.test.mjs ciStaticAssertions.mjs classifyCiChanges.mjs',
+    'ciWorkflow.mjs ciWorkflow.test.mjs ciStaticAssertions.mjs classifyCiChanges.mjs ciShardPlan.mjs',
     ...RUNNER_FILES,
   ),
   'ciCpuMeter:test': qu('ciCpuMeter.mjs ciCpuMeter.test.mjs', ...RUNNER_FILES),
