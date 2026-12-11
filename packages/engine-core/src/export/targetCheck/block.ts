@@ -11,18 +11,10 @@ import { javaPlaneBox, lowerJavaPlaneFace } from '../minecraft/javaPlane';
 const TEXTURE_KEY_PATTERN = /^[a-z0-9_.-]+$/;
 const JAVA_MODEL_PATH_PATTERN = /^[a-z0-9_./-]+$/;
 
-const validateProfileIdentity = (document: ExportAdaptedDocument, add: FindingSink): void => {
-  const profile = document.formatProfile;
-  if (profile.id !== 'minecraft.java_block') return;
-  if (String(profile.modelKind) !== 'block') {
-    add({
-      code: 'format.unsupported_data',
-      severity: 'error',
-      message: 'Java block export requires modelKind "block".',
-      path: 'formatProfile.modelKind',
-      fix: 'Select the Java block target again.',
-    });
-  }
+const validateResourcePaths = (
+  profile: Extract<ExportAdaptedDocument['formatProfile'], { id: 'minecraft.java_block' }>,
+  add: FindingSink,
+): void => {
   if (!RESOURCE_NAMESPACE_PATTERN.test(profile.namespace)) {
     add({
       code: 'format.invalid_namespace',
@@ -397,8 +389,9 @@ export const validateJavaBlockProfile = (
   visibleNodeIds: ReadonlySet<string>,
   add: FindingSink,
 ): void => {
-  if (document.formatProfile.id !== 'minecraft.java_block') return;
-  validateProfileIdentity(document, add);
+  const profile = document.formatProfile;
+  if (profile.id !== 'minecraft.java_block') return;
+  validateResourcePaths(profile, add);
   validateTextureBindings(document, add);
   validateRenderModes(document, add);
   validateSceneNodes(document, visibleNodeIds, add);

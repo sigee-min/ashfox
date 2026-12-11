@@ -1,53 +1,23 @@
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS, type ProjectDocument } from '../../model';
 import type { ExportAdaptedDocument } from '../adapter';
 import type { FindingSink } from '../../validation/contract';
-import { exportCompatibilityFor } from '../compatibility';
 
 const MODEL_PATH_PATTERN = /^[A-Za-z0-9_./-]+$/;
 
-const validateProfile = (
-  profile: Extract<ExportAdaptedDocument['formatProfile'], { id: 'gltf.2' }>,
-  add: FindingSink,
-): void => {
-  const currentVersion = exportCompatibilityFor('glb')?.profile;
-  const expectedVersion = currentVersion?.id === 'gltf.2' ? currentVersion.version : null;
-  if (expectedVersion === null || profile.version !== expectedVersion) {
-    add({
-      code: 'format.unsupported_data',
-      severity: 'error',
-      message: `glTF target version must be ${expectedVersion ?? 'current'}.`,
-      path: 'formatProfile.version',
-    });
-  }
+const validateModelPath = (modelPath: string, add: FindingSink): void => {
   if (
-    !MODEL_PATH_PATTERN.test(profile.modelPath) ||
-    profile.modelPath.startsWith('/') ||
-    profile.modelPath.endsWith('/') ||
-    profile.modelPath.includes('..') ||
-    /\.(?:gltf|glb|bin)$/i.test(profile.modelPath)
+    !MODEL_PATH_PATTERN.test(modelPath) ||
+    modelPath.startsWith('/') ||
+    modelPath.endsWith('/') ||
+    modelPath.includes('..') ||
+    /\.(?:gltf|glb|bin)$/i.test(modelPath)
   ) {
     add({
       code: 'format.invalid_resource_path',
       severity: 'error',
-      message: `glTF model path "${profile.modelPath}" is invalid.`,
+      message: `glTF model path "${modelPath}" is invalid.`,
       path: 'formatProfile.modelPath',
       fix: 'Use a safe relative path without a file extension or parent traversal.',
-    });
-  }
-  if (profile.container !== 'glb') {
-    add({
-      code: 'format.unsupported_data',
-      severity: 'error',
-      message: 'glTF container must be glb.',
-      path: 'formatProfile.container',
-    });
-  }
-  if (profile.imageStorage !== 'embedded') {
-    add({
-      code: 'format.unsupported_data',
-      severity: 'error',
-      message: 'GLB image storage must be embedded.',
-      path: 'formatProfile.imageStorage',
     });
   }
 };
@@ -238,7 +208,7 @@ export const validateGltfProfile = (
 ): void => {
   const profile = document.formatProfile;
   if (profile.id !== 'gltf.2') return;
-  validateProfile(profile, add);
+  validateModelPath(profile.modelPath, add);
   validateTextures(document, add);
   validateScene(document, visibleNodeIds, add);
   validateAnimationChannels(document, visibleNodeIds, add);
