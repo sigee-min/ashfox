@@ -151,6 +151,11 @@ const liveCacheFamilies = (workflow, action) => {
     .map((match) => match[1].trim())
     .filter((key) => !/cache-primary-key/.test(key));
   const families = new Map(templates.map((key) => [cacheFamily(key), familyPattern(key)]));
+  if (families.has('node-oracle')) {
+    throw new Error(
+      `${WORKFLOW_PATH}: aggregate node-oracle family is retired; use per-domain keys`,
+    );
+  }
   for (const family of families.keys()) {
     const count = savers.filter((saver) => saver === family).length;
     if (count !== 1) {

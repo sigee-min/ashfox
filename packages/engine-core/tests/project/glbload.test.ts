@@ -27,6 +27,11 @@ const run = async (): Promise<void> => {
     const shared = new Uint8Array(new SharedArrayBuffer(full.byteLength));
     shared.set(full);
     assert.deepEqual(new Uint8Array(await parseInput(shared)), full);
+    assert.equal(
+      (globalThis as { self?: unknown }).self,
+      undefined,
+      'parseGlbBytes must not leak globalThis.self after settling in Node',
+    );
   } finally {
     parse.mock.restore();
   }

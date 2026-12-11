@@ -13,16 +13,28 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const workflow = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
 const action = readFileSync(path.join(ROOT, '.github/actions/setup-workspace/action.yml'), 'utf8');
 
+const ORACLE_DOMAINS = Object.freeze([
+  'models',
+  'packs',
+  'sounds',
+  'sprites',
+  'structures',
+  'vfx',
+  'worlds',
+]);
 const families = assertWorkflowGuards(workflow, action);
-assert.deepEqual(
-  Object.keys(families).sort(),
-  'ci-test-timings-v2 node-docs-delivery node-landing-dist node-nm node-oracle node-tsbuildinfo'.split(
-    ' ',
-  ),
-);
+assert.deepEqual(Object.keys(families).sort(), [
+  'ci-test-timings-v2',
+  'node-docs-delivery',
+  'node-landing-dist',
+  'node-nm',
+  ...ORACLE_DOMAINS.map((domain) => `node-oracle-${domain}`),
+  'node-tsbuildinfo',
+]);
+assert.equal(families['node-oracle'], undefined, 'aggregate node-oracle family must be retired');
 assert.equal(
-  cacheFamily('${{ runner.os }}-node-${{ env.X }}-oracle-${{ hashFiles(a) }}'),
-  'node-oracle',
+  cacheFamily('${{ runner.os }}-node-${{ env.X }}-oracle-sounds-${{ steps.k.outputs.sounds }}'),
+  'node-oracle-sounds',
 );
 
 const swap = (text, from, to) => {
@@ -77,11 +89,24 @@ rejects(
 );
 
 // Cache writes: CI_ON_MAIN_PUSH is the single switch, with one saver per family.
-const cacheHitGuard = "if: steps.oracle-cache.outputs.cache-hit != 'true'";
+const cacheHitGuard = "if: steps.oracle-models.outputs.cache-hit != 'true'";
 rejects(
   swap(workflow, `${cacheHitGuard} && env.CI_ON_MAIN_PUSH == 'true'`, cacheHitGuard),
   /products saves a cache off CI_ON_MAIN_PUSH/,
 );
+rejects(
+  swap(
+    workflow,
+    'oracle-models-${{ steps.oracle-keys.outputs.models }}',
+    'oracle-${{ steps.oracle-keys.outputs.models }}',
+  ),
+  /aggregate node-oracle family is retired/,
+);
+const soundsSave = workflow.slice(
+  workflow.indexOf('      - name: Save sounds oracle cache'),
+  workflow.indexOf('      - name: Save structures oracle cache'),
+);
+rejects(swap(workflow, soundsSave, ''), /node-oracle-sounds has 0 savers/);
 rejects(
   swap(workflow, 'save-cache: ${{ env.CI_ON_MAIN_PUSH }}', "save-cache: 'true'"),
   /save-cache other than CI_ON_MAIN_PUSH/,
@@ -175,6 +200,10 @@ assert.match(
   testSteps[docsRestore],
   /^ {8}if: env\.SITE_PLANNED == 'true' \|\| env\.DOCS_PLANNED == 'true'$/m,
 );
+for (const domain of ORACLE_DOMAINS) {
+  assert.match(testsJob, new RegExp(`Restore ${domain} oracle cache for site`));
+  assert.doesNotMatch(testsJob, new RegExp(`uses: actions/cache/save@[\\s\\S]*oracle-${domain}`));
+}
 
 // Exercise the actual inline workflow control steps, not a parallel test-only implementation.
 // Only GitHub API calls are replaced by a stateful local process with explicit supported calls.
@@ -364,26 +393,34 @@ const entry = (id, key, ref = main, created_at = fresh, last_accessed_at = creat
   last_accessed_at,
   size_in_bytes: 1,
 });
+const oracleKeys = ORACLE_DOMAINS.map((domain) => `Linux-node-v24.22.3-oracle-${domain}-current`);
 const keys = {
   NM_KEY: 'Linux-node-24.22.3-nm-current',
   DOCS_KEY: 'Linux-node-24.22.3-docs-delivery-current',
   LANDING_KEY: 'Linux-node-24.22.3-landing-dist-current',
   TSBUILDINFO_KEY: 'Linux-node-24.22.3-tsbuildinfo-current',
-  ORACLE_KEY: 'Linux-node-v24.22.3-oracle-current',
+  ORACLE_KEYS: JSON.stringify(oracleKeys),
 };
-const currentEntries = Object.values(keys).map((key, index) => entry(index + 1, key));
+const currentEntries = [
+  keys.NM_KEY,
+  keys.DOCS_KEY,
+  keys.LANDING_KEY,
+  keys.TSBUILDINFO_KEY,
+  ...oracleKeys,
+].map((key, index) => entry(index + 1, key));
 const cacheEntries = [
   ...currentEntries,
-  entry(6, 'Linux-node-v24.22.3-oracle-old', main, old, lateAccess),
-  entry(7, keys.ORACLE_KEY, branch, fresh, lateAccess),
-  entry(8, 'Linux-node-24.22.3-docs-delivery-old', 'refs/pull/7/merge'),
-  entry(9, 'Linux-node-24.22.3-showcase-test-retired'),
-  entry(10, 'ci-test-timings-123'),
-  entry(11, 'ci-test-timings-v2-124', main, old, lateAccess),
-  entry(12, 'ci-test-timings-v2-125'),
-  entry(13, 'ci-test-timings-v2-126', branch, fresh, lateAccess),
-  entry(14, 'node-cache-Linux-x64-npm-unrelated'),
-  entry(15, 'unrelated-pr-cache', 'refs/pull/9/merge'),
+  entry(20, 'Linux-node-v24.22.3-oracle-sounds-old', main, old, lateAccess),
+  entry(21, oracleKeys[0], branch, fresh, lateAccess),
+  entry(22, `Linux-node-v24.22.3-oracle-${'a'.repeat(64)}`, main, old, lateAccess),
+  entry(23, 'Linux-node-24.22.3-docs-delivery-old', 'refs/pull/7/merge'),
+  entry(24, 'Linux-node-24.22.3-showcase-test-retired'),
+  entry(25, 'ci-test-timings-123'),
+  entry(26, 'ci-test-timings-v2-124', main, old, lateAccess),
+  entry(27, 'ci-test-timings-v2-125'),
+  entry(28, 'ci-test-timings-v2-126', branch, fresh, lateAccess),
+  entry(29, 'node-cache-Linux-x64-npm-unrelated'),
+  entry(30, 'unrelated-pr-cache', 'refs/pull/9/merge'),
 ];
 withController(({ setState, getState, execute }) => {
   const env = {
@@ -397,14 +434,14 @@ withController(({ setState, getState, execute }) => {
   execute(prune, env);
   assert.deepEqual(
     getState().caches.map((cache) => cache.id),
-    [1, 2, 3, 4, 5, 12, 14],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 27, 29],
   );
   setState({ live: 'newer', caches: cacheEntries, mutations: [] });
   execute(prune, env);
   assert.deepEqual(getState().mutations, []);
   setState({
     live: 'current',
-    caches: cacheEntries.filter((cache) => cache.id !== 5),
+    caches: cacheEntries.filter((cache) => cache.id !== 7),
     mutations: [],
   });
   execute(prune, env, 1);

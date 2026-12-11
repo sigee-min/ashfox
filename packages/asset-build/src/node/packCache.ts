@@ -19,7 +19,7 @@ interface PackArtifactWithHash extends Artifact {
   readonly sha256?: string;
 }
 
-const packInputRefs = (pack: DirectoryPack): readonly string[] => {
+export const packInputRefs = (pack: DirectoryPack): readonly string[] => {
   if (pack.format === 'minecraft_java') {
     const refs = [
       ...(pack.icon ? [pack.icon] : []),

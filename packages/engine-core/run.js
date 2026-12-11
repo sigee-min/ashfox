@@ -49,6 +49,33 @@ const assertRegisteredAsync = (files) => {
 const failedExitCode = () =>
   process.exitCode === undefined || process.exitCode === 0 ? null : process.exitCode;
 
+// Browser shims installed by a test (e.g. `globalThis.self` for GLTFLoader)
+// must not leak into later files in the same pooled worker, where Three.js
+// WebGLRenderer reads `typeof self !== 'undefined'` and expects
+// `self.cancelAnimationFrame` on dispose.
+const ISOLATED_GLOBALS = ['self', 'window', 'requestAnimationFrame', 'cancelAnimationFrame'];
+
+const snapshotGlobals = () =>
+  ISOLATED_GLOBALS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+
+const restoreGlobals = (snapshot) => {
+  for (const [key, descriptor] of snapshot) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+    else Reflect.deleteProperty(globalThis, key);
+  }
+};
+
+const runTestFile = async (file) => {
+  const snapshot = snapshotGlobals();
+  globalThis.__ashfoxEngineTestPromises = [];
+  try {
+    require(file);
+    await Promise.all(globalThis.__ashfoxEngineTestPromises);
+  } finally {
+    restoreGlobals(snapshot);
+  }
+};
+
 const runChildWorker = () => {
   register();
   const { MeshoptEncoder, MeshoptDecoder } = require('meshoptimizer');
@@ -60,13 +87,11 @@ const runChildWorker = () => {
       return;
     }
     if (msg.type !== 'run') return;
-    globalThis.__ashfoxEngineTestPromises = [];
     // Fixture compile, load and wait time of this unit (tests/support/fixturecache.ts).
     globalThis.__ashfoxFixtureStats = { compileMs: 0, compileCpuMs: 0, waitMs: 0, loadMs: 0 };
     try {
       await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
-      require(msg.file);
-      await Promise.all(globalThis.__ashfoxEngineTestPromises);
+      await runTestFile(msg.file);
       const code = failedExitCode();
       if (code !== null) throw new Error(`test set process.exitCode=${code}`);
       process.send({
@@ -88,9 +113,7 @@ const runInProcess = async (selected) => {
   const { MeshoptEncoder, MeshoptDecoder } = require('meshoptimizer');
   await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
   for (const file of selected) {
-    globalThis.__ashfoxEngineTestPromises = [];
-    require(file);
-    await Promise.all(globalThis.__ashfoxEngineTestPromises);
+    await runTestFile(file);
     const code = failedExitCode();
     if (code !== null) throw new Error(`engine-core tests set process.exitCode=${code}`);
   }

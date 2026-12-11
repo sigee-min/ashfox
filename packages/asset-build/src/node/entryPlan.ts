@@ -350,7 +350,7 @@ const workspaceEntryDeclarations = (config: DirectoryWorkspace) =>
     })),
   );
 
-const assertAllSourcesReachable = (
+export const assertAllSourcesReachable = (
   files: readonly DirectoryFile[],
   reachable: ReadonlySet<string>,
 ): void => {
