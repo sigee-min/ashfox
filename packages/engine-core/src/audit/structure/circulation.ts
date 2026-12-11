@@ -1,6 +1,7 @@
 import { round2, round4 } from '@ashfox/internal-contracts';
 import type { StructureGrid } from '../../compiler/structure/contract';
 import { classifyRoomCell, isEnclosedRoom } from '../../compiler/structure/ops/octagon';
+import { parseBlockState } from '../../project/structure/state';
 import { canStandAt, isPassableAt, runCirculationBfs } from './circulationBfs';
 import type { PaletteStateMeta } from './paletteMeta';
 import { evaluateGridStairGates } from './stairGates';
@@ -11,6 +12,8 @@ export interface CirculationResult {
   readonly walkableReachRatio: number;
   readonly avgInteriorHeadroom: number;
   readonly accessibleDoorways: number;
+  readonly accessibleDoorwayIds: readonly string[];
+  readonly declaredDoorways: number;
   readonly unreachableRooms: readonly string[];
   readonly unreachableFloors: readonly string[];
   readonly verticalConnectors: number;
@@ -179,22 +182,68 @@ const scanWalkableAndConnectors = (
   return { walkableCells, headroomSum, verticalConnectors };
 };
 
+const buildLowerDoorStateMask = (
+  states: readonly string[],
+  paletteMeta: readonly PaletteStateMeta[],
+): Uint8Array => {
+  const mask = new Uint8Array(states.length);
+  for (let i = 1; i < states.length; i += 1) {
+    if (!paletteMeta[i]!.isDoor) continue;
+    if (parseBlockState(states[i]!).properties.half !== 'upper') mask[i] = 1;
+  }
+  return mask;
+};
+
+const isLowerDoorPortalAt = (
+  grid: StructureGrid,
+  paletteMeta: readonly PaletteStateMeta[],
+  lowerDoorMask: Uint8Array,
+  idx: number,
+  layerSize: number,
+): boolean => {
+  const st = grid.voxels[idx]!;
+  if (st <= 0 || lowerDoorMask[st] !== 1) return false;
+  if (idx < layerSize) return true;
+  const below = grid.voxels[idx - layerSize]!;
+  return !(below > 0 && paletteMeta[below]!.isDoor);
+};
+
+const doorPortalId = (
+  idx: number,
+  w: number,
+  d: number,
+  layerSize: number,
+  originY: number,
+): string => {
+  const x = idx % w;
+  const z = Math.floor(idx / w) % d;
+  const y = Math.floor(idx / layerSize) + originY;
+  return `door(${x},${y},${z})`;
+};
+
 const tallyReachedAndDoors = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   walkableMask: Uint8Array,
   visited: Uint8Array,
-): { readonly reachableCells: number; readonly reachedDoors: number } => {
+): {
+  readonly reachableCells: number;
+  readonly accessibleDoorwayIds: readonly string[];
+} => {
   const [w, _h, d] = grid.size;
+  const layerSize = w * d;
+  const originY = grid.originY ?? 0;
+  const lowerDoorMask = buildLowerDoorStateMask(grid.states, paletteMeta);
   let reachableCells = 0;
-  const doors = new Set<string>();
+  const accessibleDoorwayIds: string[] = [];
   for (let idx = 0; idx < walkableMask.length; idx += 1) {
     if (visited[idx] !== 1) continue;
     if (walkableMask[idx] === 1) reachableCells += 1;
-    const st = grid.voxels[idx]!;
-    if (st > 0 && paletteMeta[st]!.isDoor) doors.add(`${idx % w},${Math.floor(idx / w) % d}`);
+    if (isLowerDoorPortalAt(grid, paletteMeta, lowerDoorMask, idx, layerSize)) {
+      accessibleDoorwayIds.push(doorPortalId(idx, w, d, layerSize, originY));
+    }
   }
-  return { reachableCells, reachedDoors: doors.size };
+  return { reachableCells, accessibleDoorwayIds };
 };
 
 /** Runs 1x2x1 player capsule 3D BFS through floors, doors, stairs, and ladders. */
@@ -217,7 +266,7 @@ export const analyzeCirculation = (
   const unreachableFloors = required.floors
     .filter((f) => !isFloorReachable(grid, walkableMask, visited, f))
     .map((f) => f.name);
-  const declaredDoors = grid.openings.filter((o) => o.kind === 'door').length;
+  const declaredDoorways = grid.openings.filter((o) => o.kind === 'door').length;
   const [w, h, d] = grid.size;
   const stairGates = evaluateGridStairGates(
     grid,
@@ -231,7 +280,9 @@ export const analyzeCirculation = (
     walkableReachRatio:
       scan.walkableCells > 0 ? round4(reached.reachableCells / scan.walkableCells) : 0,
     avgInteriorHeadroom: scan.walkableCells > 0 ? round2(scan.headroomSum / scan.walkableCells) : 0,
-    accessibleDoorways: Math.max(reached.reachedDoors, declaredDoors),
+    accessibleDoorways: reached.accessibleDoorwayIds.length,
+    accessibleDoorwayIds: reached.accessibleDoorwayIds,
+    declaredDoorways,
     unreachableRooms,
     unreachableFloors,
     verticalConnectors: scan.verticalConnectors,
