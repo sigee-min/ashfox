@@ -39,6 +39,8 @@ export interface WorldChunkArtifact {
 }
 
 export interface WorldGltfBundle {
+  /** Nominal terrain partition size in metres, independent of emitted geometry bounds. */
+  readonly chunkSize: number;
   readonly chunks: readonly WorldChunkArtifact[];
   readonly horizonGlbPath: string;
   readonly horizonGlbBytes: Uint8Array;
@@ -200,6 +202,7 @@ export const assembleWorldGltfBundle = (
     prebuiltCanopy !== undefined ? prebuiltCanopy : buildDeclaredCanopyGlb(product);
   const textures = buildWorldTerrainTextures(settings, product.floraSprites);
   return {
+    chunkSize: product.heightfield.chunkSize,
     chunks,
     horizonGlbPath: 'world_horizon.glb',
     horizonGlbBytes,

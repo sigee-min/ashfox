@@ -24,7 +24,7 @@ interface ParsedChunkGltf {
 const FLOAT32 = 5126;
 const QUANTIZED_ATTRS = ['POSITION', 'NORMAL', 'TANGENT', 'TEXCOORD_0'] as const;
 /**
- * Per-chunk GLB cap. Raised from 1536 KiB for the #688 light bake, then a final time to 2048 KiB:
+ * GLB cap for nominal chunks up to 64 m. Raised from 1536 KiB for the #688 light bake, then a final time to 2048 KiB:
  * merging only along exact affine `_LIGHT_BAKE` corner fields adds vertices on lamp-lit facades.
  */
 export const MAX_CHUNK_GLB_BYTES = 2048 * 1024;
@@ -128,13 +128,11 @@ export const checkWorldChunkByteBudget = (bundle: WorldGltfBundle | undefined) =
   }
   const bad: string[] = [];
   let maxChunkGlbBytes = 0;
-  let chunkLimitBytes = MAX_CHUNK_GLB_BYTES;
+  const scale = Math.max(1, bundle.chunkSize / 64);
+  const chunkLimitBytes = Math.round(MAX_CHUNK_GLB_BYTES * scale ** 2);
   for (const c of bundle.chunks) {
-    const spanX = Math.max(64, Math.round(c.meta.boundsMax[0] - c.meta.boundsMin[0]));
-    const perChunkLimit = Math.round(MAX_CHUNK_GLB_BYTES * Math.pow(spanX / 64, 2));
-    chunkLimitBytes = Math.max(chunkLimitBytes, perChunkLimit);
     maxChunkGlbBytes = Math.max(maxChunkGlbBytes, c.glbBytes.byteLength);
-    if (c.glbBytes.byteLength > perChunkLimit) bad.push(`${c.glbPath}:bytes`);
+    if (c.glbBytes.byteLength > chunkLimitBytes) bad.push(`${c.glbPath}:bytes`);
   }
   const passed = bad.length === 0;
   return {
