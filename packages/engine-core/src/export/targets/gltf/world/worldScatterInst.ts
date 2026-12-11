@@ -3,9 +3,9 @@ import type { GltfMesh, GltfNode, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { quaternionFromEuler } from '../spatial';
 import {
-  attachUniformSkyExposure,
-  compilePropBasePrimitive,
+  compilePropPrimitive,
   instanceScale,
+  uniformSkyExposureUv1,
   type ScatterMaterialSlots,
 } from './worldScatter';
 import {
@@ -32,22 +32,13 @@ const vertsOf = (asset: WorldPropAsset): number =>
 /** Vertices a chunk stores less by drawing a group from one shared mesh. */
 const vertsSaved = ([asset, group]: AssetGroup): number => vertsOf(asset) * (group.length - 1);
 
-const exposureBucketOf = (exposure: number): 0 | 1 | 2 =>
-  exposure <= 0.02 ? 0 : exposure >= 0.99 ? 2 : 1;
-
-const groupKeyOf = (
-  inst: InstancedWorldProp,
-  exposureOf?: (inst: InstancedWorldProp) => number,
-): string => {
-  const bucket = exposureOf ? exposureBucketOf(exposureOf(inst)) : 2;
-  return `${inst.asset}#${resolvePropVariant(inst)}@${bucket}`;
-};
+const groupKeyOf = (inst: InstancedWorldProp): string =>
+  `${inst.asset}#${resolvePropVariant(inst)}`;
 
 /** Splits off the repeated props worth a GPU-instanced draw of their own; the rest share one. */
 export const partitionScatterByCost = (
   instances: readonly InstancedWorldProp[],
   hasGlow = false,
-  exposureOf?: (inst: InstancedWorldProp) => number,
 ): {
   readonly instancedGroups: readonly AssetGroup[];
   readonly coalesced: readonly InstancedWorldProp[];
@@ -55,7 +46,7 @@ export const partitionScatterByCost = (
   const byKey = new Map<string, { asset: WorldPropAsset; list: InstancedWorldProp[] }>();
   for (const inst of instances) {
     if (inst.riseY) continue;
-    const key = groupKeyOf(inst, exposureOf);
+    const key = groupKeyOf(inst);
     const entry = byKey.get(key);
     if (entry) entry.list.push(inst);
     else byKey.set(key, { asset: inst.asset, list: [inst] });
@@ -75,7 +66,7 @@ export const partitionScatterByCost = (
   const drawn = new Set(ranked.map(([key]) => key));
   return {
     instancedGroups: ranked.map(([, { asset, list }]) => [asset, list] as const),
-    coalesced: instances.filter((i) => Boolean(i.riseY) || !drawn.has(groupKeyOf(i, exposureOf))),
+    coalesced: instances.filter((i) => Boolean(i.riseY) || !drawn.has(groupKeyOf(i))),
   };
 };
 
@@ -126,8 +117,7 @@ const emitInstancedRoleNode = (
 
 /**
  * Emits `EXT_mesh_gpu_instancing` LOD0/1/2 nodes of a group's opaque faces into their chunk tier
- * lists, sharing base geometry accessors across exposure splits of the same `(asset, variant)`.
- * Glow faces are not instanced: they join the chunk's single merged emissive draw.
+ * lists. Glow faces are not instanced: they join the chunk's single merged emissive draw.
  */
 export const emitGpuInstancedGroup = (
   asset: WorldPropAsset,
@@ -137,22 +127,18 @@ export const emitGpuInstancedGroup = (
   nodes: GltfNode[],
   tierChildren: readonly [number[], number[], number[]],
   mats: ScatterMaterialSlots,
-  skyExposure = 1,
-  sharedPrimitives?: Map<string, GltfPrimitive>,
 ): number => {
   const variant = group.length > 0 ? resolvePropVariant(group[0]!) : 0;
-  const geomKey = `${asset}#${variant}`;
-  let basePrim = sharedPrimitives?.get(geomKey);
-  if (!basePrim) {
-    const { trunk } = resolvePropBundle(asset, variant);
-    basePrim = compilePropBasePrimitive(writer, trunk, mats.solid);
-    sharedPrimitives?.set(geomKey, basePrim);
-  }
+  const { trunk } = resolvePropBundle(asset, variant);
   const attributes = buildGroupAttributes(group, writer);
-  const primitive = attachUniformSkyExposure(writer, basePrim, skyExposure);
-  const bucket = exposureBucketOf(skyExposure);
-  const baseTag = variant > 0 ? `${asset}_v${variant}` : asset;
-  const tag = bucket < 2 ? `${baseTag}_e${bucket}` : baseTag;
+  // The pre-wetness stream is unchanged; each SDK binds an instance-local roof mask at stream-in.
+  const primitive = compilePropPrimitive(
+    writer,
+    trunk,
+    mats.solid,
+    uniformSkyExposureUv1(trunk.positions.length / 3, 0),
+  );
+  const tag = variant > 0 ? `${asset}_v${variant}` : asset;
   for (const tier of [0, 1, 2] as const) {
     const suffix = tier === 0 ? '' : `_LOD${tier}`;
     tierChildren[tier].push(

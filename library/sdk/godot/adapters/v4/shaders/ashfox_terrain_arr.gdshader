@@ -392,7 +392,7 @@ void vertex() {
 
 	float sky_access = ashfox_compute_sub_sky_access(world_pos);
 	v_sky_access = sky_access;
-	v_sky_exposure = has_sky_exposure > 0.5 ? clamp(CUSTOM0.r, 0.0, 1.0) : 1.0;
+	v_sky_exposure = has_sky_exposure > 0.5 && CUSTOM0.r >= 0.0 ? clamp(CUSTOM0.r, 0.0, 1.0) : 1.0;
 	v_wet_world_pos = world_pos;
 	v_wet_world_norm = wn;
 

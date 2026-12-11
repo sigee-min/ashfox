@@ -154,7 +154,7 @@ export function createCrowdGroup(
   batWords: Uint16Array,
   maxCount: number,
   parent: THREE.Object3D,
-  opts?: AshfoxCrowdOptions,
+  opts?: Pick<AshfoxCrowdOptions, 'defaultClip'>,
 ): AshfoxCrowdHandle {
   const capacity = Math.max(0, Math.floor(maxCount));
   const expected = crowd.width * crowd.height * 4;

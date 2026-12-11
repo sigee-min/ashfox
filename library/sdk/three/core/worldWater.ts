@@ -23,6 +23,8 @@ interface WaterShaderOptions {
   readonly atmoTuning?: AtmoTuningSpec;
   readonly optics?: WaterOpticalOverrides;
   readonly hasSkyExposure?: boolean;
+  readonly hasSkyAccess?: boolean;
+  readonly hasDepth?: boolean;
 }
 
 const rgbUniform = (value: WaterRgb): THREE.IUniform<THREE.Vector3> => ({
@@ -102,8 +104,11 @@ export function createAshfoxWaterMaterial(
   opts?: WaterShaderOptions,
 ): THREE.ShaderMaterial {
   const ripple = extractWaterRippleMap(meshes);
-  const hasDepth = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
-  const hasSkyAccess = [...meshes].some((m) => Boolean(m.geometry?.getAttribute('_sky_access')));
+  const hasDepth =
+    opts?.hasDepth ?? [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_water_depth')));
+  const hasSkyAccess =
+    opts?.hasSkyAccess ??
+    [...meshes].every((m) => Boolean(m.geometry?.getAttribute('_sky_access')));
   const hasSkyExposure =
     opts?.hasSkyExposure ??
     (meshes.size > 0 &&
@@ -166,7 +171,12 @@ export function createAshfoxWaterMaterial(
 
 export function createAshfoxWaterVariant(
   baseMat: THREE.ShaderMaterial,
-  opts: { readonly cascade?: boolean; readonly hasSkyExposure: boolean },
+  opts: {
+    readonly cascade?: boolean;
+    readonly hasSkyExposure: boolean;
+    readonly hasSkyAccess: boolean;
+    readonly hasDepth: boolean;
+  },
 ): THREE.ShaderMaterial {
   const cascade = Boolean(opts.cascade);
   const mat = new THREE.ShaderMaterial({
@@ -178,15 +188,34 @@ export function createAshfoxWaterVariant(
     uniforms: {
       ...baseMat.uniforms,
       uHasSkyExposure: { value: opts.hasSkyExposure ? 1 : 0 },
+      uHasSkyAccess: { value: opts.hasSkyAccess ? 1 : 0 },
+      uHasDepth: { value: opts.hasDepth ? 1 : 0 },
     },
   });
   mat.name = cascade ? 'world_water_cascade' : 'world_water';
   return mat;
 }
 
-export function createAshfoxWaterCascadeMaterial(
-  baseMat: THREE.ShaderMaterial,
-  hasSkyExposure = false,
+/** A geometry-local shader signature; all variants share the base's live simulation uniforms. */
+export function waterMaterialForGeometry(
+  base: THREE.ShaderMaterial,
+  variants: Map<string, THREE.ShaderMaterial>,
+  mesh: THREE.Mesh,
+  cascade: boolean,
 ): THREE.ShaderMaterial {
-  return createAshfoxWaterVariant(baseMat, { cascade: true, hasSkyExposure });
+  const hasSkyExposure = Boolean(mesh.geometry?.getAttribute('_sky_exposure'));
+  const hasSkyAccess = Boolean(mesh.geometry?.getAttribute('_sky_access'));
+  const hasDepth = Boolean(mesh.geometry?.getAttribute('_water_depth'));
+  const key = [cascade, hasSkyExposure, hasSkyAccess, hasDepth].map(Number).join('');
+  let variant = variants.get(key);
+  if (!variant) {
+    variant = createAshfoxWaterVariant(base, {
+      cascade,
+      hasSkyExposure,
+      hasSkyAccess,
+      hasDepth,
+    });
+    variants.set(key, variant);
+  }
+  return variant;
 }

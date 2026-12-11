@@ -3,6 +3,9 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { generateRuntimeSdk } from '../../../src';
+import { extractMarkedSection } from '../../../src/sdk/worldWire';
+import { wetFixture } from './wetfixture';
 import type { ManifestCase } from '../gamecases';
 
 const PREFIX = 'ASHFOX_WIRE_RESULT:';
@@ -117,5 +120,107 @@ export const checkNativeWire = (gd: string, cs: string, cases: readonly Manifest
     if (framework) unity(root, framework, cs, cases);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+};
+
+const nativeFixtureCommand = (
+  command: string,
+  args: string[],
+  cwd: string,
+  marker?: string,
+): void => {
+  const result = spawnSync(command, args, {
+    cwd,
+    encoding: 'utf8',
+    timeout: 120000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  assert.ifError(result.error);
+  const output = result.stdout + result.stderr;
+  assert.equal(result.status, 0, `${command}: ${output}`);
+  const failures = output
+    .split('\n')
+    .filter((line) =>
+      /SCRIPT ERROR|SHADER ERROR|Shader compilation failed|Failed to load script|ERROR:|at:.*gd:/.test(
+        line,
+      ),
+    );
+  assert.deepEqual(failures, [], failures.join('\n'));
+  if (marker) assert.ok(output.includes(marker), output);
+};
+
+/** Executed adapter path in the existing gamewire CI unit. */
+export const checkNativeWetBinding = (): void => {
+  const fixture = wetFixture();
+  const godot = requireOnCi(godotCommand(), 'Godot 4');
+  const framework = requireOnCi(dotnetFramework(), '.NET SDK 6 or newer');
+  const fixtureDir = path.join(__dirname, '../../export/fixtures/gamewire');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-native-wet-'));
+  try {
+    if (godot) {
+      for (const file of generateRuntimeSdk('godot'))
+        fs.writeFileSync(path.join(dir, file.fileName), file.content);
+      fs.writeFileSync(
+        path.join(dir, 'project.godot'),
+        'config_version=5\n[application]\nconfig/name="Ashfox wet binding"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n',
+      );
+      fs.copyFileSync(path.join(fixtureDir, 'wet.gd'), path.join(dir, 'wet.gd'));
+      fs.writeFileSync(
+        path.join(dir, 'wet.json'),
+        JSON.stringify({ manifest: fixture.manifest, golden: fixture.golden }),
+      );
+      fs.writeFileSync(path.join(dir, 'mixed.bin'), fixture.glb);
+      nativeFixtureCommand(
+        godot,
+        ['--headless', '--editor', '--path', dir, '--import', '--quit'],
+        dir,
+      );
+      nativeFixtureCommand(
+        godot,
+        ['--headless', '--path', dir, '--script', 'wet.gd', '--quit-after', '200'],
+        dir,
+        'ASHFOX_NATIVE_WET_OK',
+      );
+    }
+    if (framework) {
+      const cs = generateRuntimeSdk('unity').find(
+        (f) => f.fileName === 'AshfoxRuntime.cs',
+      )!.content;
+      const pure = extractMarkedSection(
+        cs,
+        '// @ashfox:wet-binding-start',
+        '// @ashfox:wet-binding-end',
+        'emitted native wet binding',
+      );
+      fs.writeFileSync(
+        path.join(dir, 'Wet.csproj'),
+        `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${framework}</TargetFramework><RestoreSources></RestoreSources><NuGetAudit>false</NuGetAudit></PropertyGroup></Project>`,
+      );
+      fs.writeFileSync(
+        path.join(dir, 'NuGet.Config'),
+        '<configuration><packageSources><clear /></packageSources></configuration>',
+      );
+      fs.writeFileSync(
+        path.join(dir, 'Binding.cs'),
+        `using System;\nusing System.Collections.Generic;\nnamespace Ashfox.Runtime {\n${pure}\n}\n`,
+      );
+      fs.copyFileSync(path.join(fixtureDir, 'Wet.cs'), path.join(dir, 'Program.cs'));
+      fs.writeFileSync(
+        path.join(dir, 'wet.json'),
+        JSON.stringify({
+          manifest: fixture.manifest,
+          golden: fixture.golden,
+          parts: fixture.parts,
+        }),
+      );
+      nativeFixtureCommand(
+        'dotnet',
+        ['run', '--project', 'Wet.csproj'],
+        dir,
+        'ASHFOX_NATIVE_WET_OK',
+      );
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 };

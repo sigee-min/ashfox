@@ -32,6 +32,7 @@ import type {
 } from './worldTypes';
 import type { AshfoxPlanarWaterController } from './worldWaterPlanar';
 import { bindWorldRootPom } from './worldWaterPom';
+import { bindStaticScatterWetExposure, type WorldWetExposureQuery } from './worldWetExposure';
 
 const WORLD_FWD_SCRATCH = new THREE.Vector3();
 const WORLD_MAX_CONCURRENT_DECODES = 4;
@@ -42,6 +43,7 @@ interface LoadedChunkRecord {
   readonly handle: AshfoxWorldChunkHandle;
   readonly template: AshfoxTemplate;
   readonly url: string;
+  readonly releaseScatter: () => void;
 }
 
 export interface WorldStreamerDeps {
@@ -62,6 +64,7 @@ export interface WorldStreamerDeps {
   readonly adoptExportedConfig: (cfg: AshfoxExportedWaterConfig) => void;
   readonly onCommitBatch: (loadedKeys: ReadonlySet<string>) => void;
   readonly isDisposed: () => boolean;
+  readonly queryWetExposure: WorldWetExposureQuery;
   readonly bindWindowMaterials: (root: THREE.Object3D) => void;
   readonly unbindWindowMaterials: (root: THREE.Object3D) => void;
 }
@@ -180,7 +183,6 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     // Atmosphere must patch the final window materials after the lighting controller clones them.
     deps.bindWindowMaterials(chunkRoot);
     initPartTextures(chunkRoot, deps.getRenderer(), root);
-    deps.getAtmosphere()?.prepareRoot(chunkRoot);
     const subData = decodeAshfoxSubSpans(task.subBytes);
     if (task.heightField) {
       const bins = (root.userData as { heightBins?: unknown }).heightBins;
@@ -205,7 +207,17 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       ...(task.subBytes ? { subBytes: task.subBytes } : {}),
       ...(subData ? { subData } : {}),
     };
-    loaded.set(task.key, { handle, template: task.template, url: task.glbUrl });
+    // Install the chunk before querying its cave and collider data.
+    const entry: LoadedChunkRecord = {
+      handle,
+      template: task.template,
+      url: task.glbUrl,
+      releaseScatter: () => {},
+    };
+    loaded.set(task.key, entry);
+    const releaseScatter = bindStaticScatterWetExposure(chunkRoot, deps.queryWetExposure);
+    loaded.set(task.key, { ...entry, releaseScatter });
+    deps.getAtmosphere()?.prepareRoot(chunkRoot);
     clearInFlight(task.key, task.gen);
     task.resolve(handle);
     return true;
@@ -361,6 +373,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     loaded.delete(key);
     deps.unbindWindowMaterials(entry.handle.root);
     deps.getAtmosphere()?.releaseRoot(entry.handle.root);
+    entry.releaseScatter();
     entry.handle.root.removeFromParent();
     templates.release(entry.template);
     templates.invalidate(entry.url);
@@ -441,6 +454,8 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
         c.resolve(undefined);
       }
       for (const e of [...loaded.values()]) {
+        deps.getAtmosphere()?.releaseRoot(e.handle.root);
+        e.releaseScatter();
         e.handle.root.removeFromParent();
         templates.release(e.template);
         templates.invalidate(e.url);

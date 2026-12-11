@@ -162,7 +162,7 @@ void vertex() {
 	v_vn = normalize(MODELVIEW_NORMAL_MATRIX * NORMAL);
 	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_world_norm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	v_sky_exposure = has_sky_exposure > 0.5 ? clamp(CUSTOM0.r, 0.0, 1.0) : 1.0;
+	v_sky_exposure = has_sky_exposure > 0.5 && CUSTOM0.r >= 0.0 ? clamp(CUSTOM0.r, 0.0, 1.0) : 1.0;
 	vec3 cam_vec = cam_pos - world_pos;
 	float aerial_dist = length(cam_vec);
 	vec3 view_dir = cam_vec / max(aerial_dist, 0.0001);

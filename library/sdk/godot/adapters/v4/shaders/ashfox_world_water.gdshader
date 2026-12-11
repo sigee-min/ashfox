@@ -174,7 +174,7 @@ vec3 ashfoxWaterIrradiance(vec3 skyIrradiance, vec3 sunIrradiance, float sunNdot
   return skyIrradiance + sunIrradiance * clamp(sunNdotL, 0.0, 1.0);
 }
 
-vec3 ashfoxWaterExtinction(vec3 riverExtinction, vec3 marineExtinction, float marine, float clarity) {
+vec3 ashfoxWaterExtinction(vec3 riverExtinction, vec3 marineExtinction, float marine, float clarity01) {
   return mix(riverExtinction, marineExtinction, clamp(marine, 0.0, 1.0)) * (1.35 - 0.85 * clamp(clarity, 0.0, 1.0));
 }
 
@@ -373,7 +373,7 @@ void vertex() {
 	v_refl_clip = refl_vp * vec4(v_world_pos, 1.0);
 	float sky_access = ashfox_water_sky_access(v_world_pos);
 	v_sky_access = sky_access;
-	v_sky_exposure = has_sky_exposure > 0.5 ? clamp(CUSTOM0.r, 0.0, 1.0) : sky_access;
+	v_sky_exposure = has_sky_exposure > 0.5 && CUSTOM0.r >= 0.0 ? clamp(CUSTOM0.r, 0.0, 1.0) : sky_access;
 	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
 	vec3 aerial_vec = v_world_pos - cam_pos;
 	float aerial_dist = length(aerial_vec);

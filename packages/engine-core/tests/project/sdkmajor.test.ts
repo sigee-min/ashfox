@@ -10,7 +10,7 @@ import {
   generateRuntimeSdk,
   parseSdkTargetSpec,
 } from '../../src';
-import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 // 1. Major-version registry & fail-closed contract.
 assert.deepEqual(SUPPORTED_SDK_MAJORS, {
@@ -74,7 +74,10 @@ const loadThreeSdkModule = (): Record<string, unknown> => {
 
 const runDeathClipDiscoveryTest = async (sdkMod: Record<string, unknown>): Promise<void> => {
   const createRuntime = sdkMod.createAshfoxRuntime as (opts: Record<string, unknown>) => {
-    spawn(id: string): Promise<{ die(clip?: string): THREE.AnimationAction | null }>;
+    spawn(
+      id: string,
+      opts: { world: typeof dryWorld },
+    ): Promise<{ die(clip?: string): THREE.AnimationAction | null }>;
     dispose(): void;
   };
   for (const clipName of ['biped_death_front', 'quad_death']) {
@@ -95,7 +98,7 @@ const runDeathClipDiscoveryTest = async (sdkMod: Record<string, unknown>): Promi
       manifest: gameWireFixture(manifest.assets),
       loader,
     });
-    const actor = await rt.spawn('mob');
+    const actor = await rt.spawn('mob', { world: dryWorld });
     const action = actor.die();
     assert.equal(action?.getClip().name, clipName, `actor.die() matched ${clipName}`);
     rt.dispose();

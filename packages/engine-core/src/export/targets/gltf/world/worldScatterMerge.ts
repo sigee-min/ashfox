@@ -210,31 +210,13 @@ export const appendCoalescedChunkScatter = (
   skyExposureSampler?: PointExposureSampler,
 ): { readonly usesInstancing: boolean; readonly lod0Draws: number } => {
   if (instances.length === 0 || mats.solid < 0) return { usesInstancing: false, lod0Draws: 0 };
-  const exposureOf = (inst: InstancedWorldProp): number =>
-    samplePropSkyExposure(inst, skyExposureSampler);
   const { instancedGroups, coalesced } = useInstancing
-    ? partitionScatterByCost(
-        instances,
-        mats.emissive >= 0 && instances.some(hasScatterGlow),
-        exposureOf,
-      )
+    ? partitionScatterByCost(instances, mats.emissive >= 0 && instances.some(hasScatterGlow))
     : { instancedGroups: [], coalesced: instances };
   const tierInstChildren: [number[], number[], number[]] = [[], [], []];
-  const sharedPrimitives = new Map<string, GltfPrimitive>();
   let lod0Draws = 0;
   for (const [asset, group] of instancedGroups) {
-    const groupExp = group.length > 0 ? exposureOf(group[0]!) : 1;
-    lod0Draws += emitGpuInstancedGroup(
-      asset,
-      group,
-      writer,
-      meshes,
-      nodes,
-      tierInstChildren,
-      mats,
-      groupExp,
-      sharedPrimitives,
-    );
+    lod0Draws += emitGpuInstancedGroup(asset, group, writer, meshes, nodes, tierInstChildren, mats);
   }
   // Each tier draws the same prop geometry. Keep tier-specific nodes and shadow flags.
   const merged = compileMergedScatter(coalesced, instances, writer, mats, skyExposureSampler);

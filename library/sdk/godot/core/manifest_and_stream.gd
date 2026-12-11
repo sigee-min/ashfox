@@ -323,7 +323,10 @@ func atlas_region(atlas_doc: Dictionary, sprite_id: String) -> Rect2:
 
 # @ashfox:adapter-runtime
 
-func spawn(asset_id: String, scene_res: PackedScene, pos: Vector3 = Vector3.ZERO, rot: Vector3 = Vector3.ZERO, hooks_doc: Dictionary = {}) -> AshfoxActor:
+func spawn(asset_id: String, scene_res: PackedScene, world: AshfoxWorldHandle, pos: Vector3 = Vector3.ZERO, rot: Vector3 = Vector3.ZERO, hooks_doc: Dictionary = {}) -> AshfoxActor:
+	if world == null or world._disposed or not _worlds.has(world):
+		push_error("Actor requires a live owning world")
+		return null
 	var instance := scene_res.instantiate()
 	var actor := AshfoxActor.new()
 	actor.name = asset_id
@@ -335,8 +338,7 @@ func spawn(asset_id: String, scene_res: PackedScene, pos: Vector3 = Vector3.ZERO
 	var colliders: Dictionary = hooks_doc.get("colliders", entry.get("colliders", {}))
 	actor.setup(self, asset_id, hooks_doc, colliders)
 	_actors.append(actor)
-	for w in _worlds:
-		w.bind_actor(actor)
+	world.bind_actor(actor)
 	return actor
 
 func update(dt: float, camera_or_pos: Variant = null) -> void:
@@ -608,7 +610,10 @@ static func _crowd_vec3(value: Variant, fallback: Vector3) -> Vector3:
 	return fallback
 
 
-func create_crowd(asset_id: String, mesh: Mesh, bat_bytes: PackedByteArray, width: int = 0, height: int = 0, clips: Dictionary = {}, parent: Node3D = null, capacity: int = 256, material: ShaderMaterial = null) -> CrowdHandle:
+func create_crowd(asset_id: String, mesh: Mesh, bat_bytes: PackedByteArray, world: AshfoxWorldHandle, width: int = 0, height: int = 0, clips: Dictionary = {}, parent: Node3D = null, capacity: int = 256, material: ShaderMaterial = null) -> CrowdHandle:
+	if world == null or world._disposed or not _worlds.has(world):
+		push_error("Crowd requires a live owning world")
+		return null
 	var crowd_meta: Dictionary = _assets_by_id.get(asset_id, {}).get("crowd", {})
 	var tex_w: int = width if width > 0 else int(crowd_meta.get("width", 0))
 	var tex_h: int = height if height > 0 else int(crowd_meta.get("height", 0))
@@ -640,8 +645,9 @@ func create_crowd(asset_id: String, mesh: Mesh, bat_bytes: PackedByteArray, widt
 	node.multimesh = mm
 	var mats: Array = []
 	if material != null:
-		node.material_override = material
-		mats.append(material)
+		var owned := material.duplicate() as ShaderMaterial
+		node.material_override = owned
+		mats.append(owned)
 	else:
 		var shader_cache: Dictionary = {}
 		var surf_count := mesh.get_surface_count() if mesh != null else 0
@@ -660,14 +666,13 @@ func create_crowd(asset_id: String, mesh: Mesh, bat_bytes: PackedByteArray, widt
 			if surf_count <= 1:
 				node.material_override = surf_mat
 			else:
-				node.set_surface_override_material(s, surf_mat)
+				mm_mesh.surface_set_material(s, surf_mat)
 			mats.append(surf_mat)
 	(parent if parent != null else self).add_child(node)
 	var primary_mat: ShaderMaterial = mats[0] if not mats.is_empty() else null
 	var handle := CrowdHandle.new(node, primary_mat, mats, bat_tex, clip_map)
 	_crowds.append(handle)
-	for w in _worlds:
-		w.bind_crowd(handle)
+	world.bind_crowd(handle)
 	return handle
 
 class CrowdHandle:
@@ -680,6 +685,10 @@ class CrowdHandle:
 	var count: int = 0
 	var _time: float = 0.0
 	var _default_clip: String = ""
+	var world: AshfoxWorldHandle = null
+	var _transforms: Array[Transform3D] = []
+	var _states: Array[Color] = []
+	var _clip_params: Array[Color] = []
 
 	func _init(target: MultiMeshInstance3D, mat: ShaderMaterial, mat_list: Array, tex: Texture2D, clip_map: Dictionary) -> void:
 		node = target
@@ -699,8 +708,11 @@ class CrowdHandle:
 		if count >= capacity():
 			return -1
 		var idx := count
+		_transforms.append(xform)
+		_states.append(Color(_time, 1.0, 1.0, 1.0))
+		_clip_params.append(Color(0,0,0,0))
 		node.multimesh.set_instance_transform(idx, xform)
-		node.multimesh.set_instance_color(idx, Color(_time, 1.0, 1.0, 1.0))
+		node.multimesh.set_instance_color(idx, _states[idx])
 		count += 1
 		node.multimesh.visible_instance_count = count
 		var chosen := clip_name if not clip_name.is_empty() else _default_clip
@@ -710,20 +722,25 @@ class CrowdHandle:
 
 	func set_transform(index: int, xform: Transform3D) -> void:
 		if index >= 0 and index < count:
+			_transforms[index] = xform
 			node.multimesh.set_instance_transform(index, xform)
 
 	func set_instance_wet_exposure(index: int, exposure: float) -> void:
 		if index < 0 or index >= count or not is_instance_valid(node):
 			return
-		var cur := node.multimesh.get_instance_color(index)
-		node.multimesh.set_instance_color(index, Color(cur.r, cur.g, clampf(exposure, 0.0, 1.0), cur.a))
+		var cur := _states[index]
+		_states[index] = Color(cur.r, cur.g, clampf(exposure, 0.0, 1.0), cur.a)
+		node.multimesh.set_instance_color(index, _states[index])
+
+	func get_instance_wet_exposure(index: int) -> float:
+		return _states[index].b
 
 	func sync_wet_exposure(query_fn: Callable) -> void:
 		if not is_instance_valid(node) or node.multimesh == null:
 			return
 		for i in range(count):
-			var xf := node.multimesh.get_instance_transform(i)
-			var exp: float = float(query_fn.call(xf.origin + Vector3(0.0, 0.9, 0.0)))
+			var xf := _transforms[i]
+			var exp: float = float(query_fn.call(node.to_global(xf.origin) + Vector3(0.0, 0.9, 0.0)))
 			set_instance_wet_exposure(i, exp)
 
 	func play(index: int, clip_name: String, loop_override: Variant = null, phase: float = 0.0, speed: float = 1.0) -> bool:
@@ -731,9 +748,11 @@ class CrowdHandle:
 			return false
 		var c: Dictionary = clips[clip_name]
 		var is_loop: bool = bool(loop_override) if loop_override != null else str(c.get("loop", "loop")) == "loop"
-		node.multimesh.set_instance_custom_data(index, Color(float(c.get("startRow", 0)), float(c.get("frameCount", 1)), float(c.get("durationSeconds", 1.0)), 1.0 if is_loop else 0.0))
-		var prev := node.multimesh.get_instance_color(index)
-		node.multimesh.set_instance_color(index, Color(_time - phase, speed, prev.b, 1.0))
+		_clip_params[index] = Color(float(c.get("startRow", 0)), float(c.get("frameCount", 1)), float(c.get("durationSeconds", 1.0)), 1.0 if is_loop else 0.0)
+		node.multimesh.set_instance_custom_data(index, _clip_params[index])
+		var prev := _states[index]
+		_states[index] = Color(_time - phase, speed, prev.b, 1.0)
+		node.multimesh.set_instance_color(index, _states[index])
 		return true
 
 	func remove(index: int) -> int:
@@ -741,9 +760,15 @@ class CrowdHandle:
 			return -1
 		var last := count - 1
 		if index != last:
-			node.multimesh.set_instance_transform(index, node.multimesh.get_instance_transform(last))
-			node.multimesh.set_instance_custom_data(index, node.multimesh.get_instance_custom_data(last))
-			node.multimesh.set_instance_color(index, node.multimesh.get_instance_color(last))
+			_transforms[index] = _transforms[last]
+			_clip_params[index] = _clip_params[last]
+			_states[index] = _states[last]
+			node.multimesh.set_instance_transform(index, _transforms[index])
+			node.multimesh.set_instance_custom_data(index, _clip_params[index])
+			node.multimesh.set_instance_color(index, _states[index])
+		_transforms.pop_back()
+		_clip_params.pop_back()
+		_states.pop_back()
 		count = last
 		node.multimesh.visible_instance_count = count
 		return last
@@ -754,12 +779,17 @@ class CrowdHandle:
 		AshfoxRuntime._push_crowd_time(materials, _time)
 
 	func dispose() -> void:
+		if world != null:
+			world.unbind_crowd(self)
 		if is_instance_valid(node):
 			node.queue_free()
 		node = null
 		material = null
 		materials.clear()
 		bat_texture = null
+		_transforms.clear()
+		_clip_params.clear()
+		_states.clear()
 		count = 0
 
 # @ashfox:world-batch
@@ -797,11 +827,10 @@ class AshfoxWorldHandle:
 	var _shore_tex: ImageTexture = null
 	var _shore_bounds: Vector4 = Vector4.ZERO
 	var _shore_range: Vector4 = Vector4(0.0, 1.0, 0.0, 0.0)
-	var _crowd_mats: Array[ShaderMaterial] = []
-	var _crowd_mat_seen: Dictionary = {}
 	var _bound_crowds: Array = []
 	var _bound_actors: Array = []
 	var _shelter_grids: Dictionary = {}
+	var _chunk_meta_by_key: Dictionary = {}
 	var _disposed: bool = false
 	var _sun_light: DirectionalLight3D = null
 	var _world_env: WorldEnvironment = null
@@ -841,6 +870,8 @@ class AshfoxWorldHandle:
 
 	func _init(data: Dictionary, dir_path: String, parent_node: Node) -> void:
 		manifest = data
+		for cm in manifest.get("chunks", []):
+			_chunk_meta_by_key["%d_%d" % [int(cm["cx"]), int(cm["cz"])]] = cm
 		base_dir = dir_path
 		root = Node3D.new()
 		root.name = "world_" + str(data.get("id", "world"))
@@ -849,10 +880,7 @@ class AshfoxWorldHandle:
 		active_time_stage = str(data.get("worldState", {}).get("defaultStage", ""))
 
 	func _find_chunk_meta(cx: int, cz: int) -> Dictionary:
-		for cm in manifest.get("chunks", []):
-			if int(cm.get("cx", -1)) == cx and int(cm.get("cz", -1)) == cz:
-				return cm
-		return {}
+		return _chunk_meta_by_key.get("%d_%d" % [cx, cz], {})
 
 	func _attach_chunk_colliders(cx: int, cz: int, node: Node3D, height_bin: PackedByteArray) -> StaticBody3D:
 		if node == null:
@@ -953,6 +981,77 @@ class AshfoxWorldHandle:
 					_apply_aerial_params_to_mat(sm)
 				_apply_wetness_params_to_mat(sm)
 
+	func _is_instanced_scatter(node: Node, stop: Node) -> bool:
+		var cur := node
+		while cur != null:
+			if cur.has_meta("ashfox_instanced_scatter") or (cur is MultiMeshInstance3D and AshfoxWorldBatch.node_role(cur) == "scatter_solid"):
+				return true
+			if cur == stop:
+				break
+			cur = cur.get_parent()
+		return false
+
+	func _scatter_probe(xf: Transform3D, bounds: AABB) -> float:
+		var center := bounds.get_center()
+		var bottom := xf * Vector3(center.x, bounds.position.y, center.z)
+		var top := xf * Vector3(center.x, bounds.end.y, center.z)
+		return query_wet_exposure_at(bottom + Vector3(0.0, clampf((top.y - bottom.y) * 0.5, 0.15, 0.5), 0.0))
+
+	func _bind_streamed_scatter(scope: Node) -> void:
+		var stack: Array = [scope]
+		while not stack.is_empty():
+			var cur: Node = stack.pop_back()
+			if cur is MultiMeshInstance3D and _is_instanced_scatter(cur, scope):
+				_bind_scatter_multimesh(cur)
+			elif cur is MeshInstance3D and _is_instanced_scatter(cur, scope):
+				var mi := cur as MeshInstance3D
+				mi.set_instance_shader_parameter("entity_sky_exposure", _scatter_probe(mi.global_transform, mi.get_aabb()))
+			for child in cur.get_children():
+				stack.append(child)
+
+	func _bind_scatter_multimesh(node: MultiMeshInstance3D) -> void:
+		var src := node.multimesh
+		if src == null or src.mesh == null:
+			return
+		var transforms: Array = node.get_meta("ashfox_instance_transforms", [])
+		if transforms.is_empty():
+			for i in range(src.instance_count):
+				transforms.append(src.get_instance_transform(i))
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = src.mesh
+		mm.use_custom_data = true
+		mm.instance_count = transforms.size()
+		mm.visible_instance_count = -1
+		var bounds := src.mesh.get_aabb()
+		# CPU-owned upload buffer avoids GPU readback (also on headless hosts).
+		var buffer := PackedFloat32Array()
+		for xf: Transform3D in transforms:
+			var exposure := _scatter_probe(node.global_transform * xf, bounds)
+			buffer.append_array(PackedFloat32Array([
+				xf.basis.x.x, xf.basis.y.x, xf.basis.z.x, xf.origin.x,
+				xf.basis.x.y, xf.basis.y.y, xf.basis.z.y, xf.origin.y,
+				xf.basis.x.z, xf.basis.y.z, xf.basis.z.z, xf.origin.z,
+				exposure, 0.0, 0.0, 0.0,
+			]))
+		mm.buffer = buffer
+		node.set_meta("ashfox_scatter_buffer", buffer)
+		node.remove_meta("ashfox_instance_transforms")
+		node.multimesh = mm
+		for i in range(mm.mesh.get_surface_count()):
+			var mat := mm.mesh.surface_get_material(i)
+			if mat is BaseMaterial3D:
+				var key := mat.resource_name + "|scatter_instance"
+				if not _shared_chunk_mats.has(key):
+					_shared_chunk_mats[key] = _build_scatter_shader_mat(mat)
+				mat = _shared_chunk_mats[key]
+			if mat is ShaderMaterial:
+				node.material_override = mat
+				_track_flora_mat(mat)
+		node.set_instance_shader_parameter("scatter_instance_buffer", true)
+		if AshfoxWorldBatch.is_under_lod_tier(node, null, 2):
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 	func _index_and_share_scope(scope: Node, water_out: Array, flora_out: Array) -> void:
 		if scope == null:
 			return
@@ -1047,36 +1146,39 @@ class AshfoxWorldHandle:
 			for child in cur.get_children():
 				stack.append(child)
 
-	func _track_crowd_mat(mat: Material) -> void:
-		if mat is ShaderMaterial:
-			var id: int = mat.get_instance_id()
-			if not _crowd_mat_seen.has(id):
-				_crowd_mat_seen[id] = true
-				var sm := mat as ShaderMaterial
-				_crowd_mats.append(sm)
-				_apply_crowd_wetness_params_to_mat(sm)
-
 	func bind_crowd(crowd: CrowdHandle) -> void:
 		if _disposed or crowd == null:
 			return
+		if crowd.world != null and crowd.world != self:
+			push_error("Crowd already has an owning world")
+			return
+		crowd.world = self
 		if not _bound_crowds.has(crowd):
 			_bound_crowds.append(crowd)
 		for m in crowd.materials:
-			_track_crowd_mat(m)
+			_apply_crowd_wetness_params_to_mat(m)
 		crowd.sync_wet_exposure(query_wet_exposure_at)
 
 	func unbind_crowd(crowd: CrowdHandle) -> void:
 		_bound_crowds.erase(crowd)
+		if crowd.world == self:
+			crowd.world = null
 
-	func bind_actor(actor: Node3D) -> void:
+	func bind_actor(actor: AshfoxActor) -> void:
 		if _disposed or actor == null:
 			return
+		if actor._wet_world != null and actor._wet_world != self:
+			push_error("Actor already has an owning world")
+			return
+		actor._wet_world = self
 		if not _bound_actors.has(actor):
 			_bound_actors.append(actor)
 		sync_actor_wet_exposure(actor)
 
-	func unbind_actor(actor: Node3D) -> void:
+	func unbind_actor(actor: AshfoxActor) -> void:
 		_bound_actors.erase(actor)
+		if actor._wet_world == self:
+			actor._wet_world = null
 
 	func sync_actor_wet_exposure(actor: Node3D) -> float:
 		if actor == null or not is_instance_valid(actor):
@@ -1085,10 +1187,10 @@ class AshfoxWorldHandle:
 		var stack: Array = [actor]
 		while not stack.is_empty():
 			var cur: Node = stack.pop_back()
+			if cur != actor and cur is AshfoxActor:
+				continue
 			if cur is MeshInstance3D:
-				var mi := cur as MeshInstance3D
-				mi.set_instance_shader_parameter("has_sky_exposure", 1.0)
-				mi.set_instance_shader_parameter("entity_sky_exposure", exp)
+				_bind_actor_mesh_wetness(cur as MeshInstance3D, exp)
 			for ch in cur.get_children():
 				stack.append(ch)
 		return exp
@@ -1102,7 +1204,7 @@ class AshfoxWorldHandle:
 				_bound_crowds.remove_at(i)
 				continue
 			for m in c.materials:
-				_track_crowd_mat(m)
+				_apply_crowd_wetness_params_to_mat(m)
 			c.sync_wet_exposure(query_wet_exposure_at)
 		for i in range(_bound_actors.size() - 1, -1, -1):
 			var a = _bound_actors[i]
@@ -1219,6 +1321,8 @@ class AshfoxWorldHandle:
 			_push_sub_shader_params(node)
 		_chunk_cached_nodes[key] = {"water": water_out, "flora": flora_out}
 		_chunks[key] = {"cx": cx, "cz": cz, "node": node, "nav": nav_bin, "height": height_bin, "sub": _decode_sub_spans(sub_bin), "collider_body": body}
+		if node != null:
+			_bind_streamed_scatter(node)
 		if not water_out.is_empty():
 			_rebuild_shore_map_texture()
 		_has_cached_refl = false
@@ -1633,9 +1737,12 @@ class AshfoxWorldHandle:
 		_flora_mat_seen.clear()
 		_terrain_arr_mats.clear()
 		_terrain_mat_seen.clear()
-		_crowd_mats.clear()
-		_crowd_mat_seen.clear()
-		_bound_crowds.clear()
+		for c in _bound_crowds.duplicate():
+			c.dispose()
+		for a in _bound_actors.duplicate():
+			if is_instance_valid(a):
+				unbind_actor(a)
+				a.queue_free()
 		_bound_actors.clear()
 		_shelter_grids.clear()
 		_shore_tex = null
@@ -1674,9 +1781,4 @@ func load_world_from_dict(data: Dictionary, base_dir: String = "") -> AshfoxWorl
 		return null
 	var handle := AshfoxWorldHandle.new(data, base_dir, self)
 	_worlds.append(handle)
-	for c in _crowds:
-		handle.bind_crowd(c)
-	for a in _actors:
-		if is_instance_valid(a):
-			handle.bind_actor(a)
 	return handle

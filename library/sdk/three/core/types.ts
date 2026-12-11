@@ -222,7 +222,11 @@ export interface AshfoxRuntimeOptions {
 
 export interface AshfoxRuntimeStats {
   readonly templates: number;
-  readonly sounds: { readonly created: number; readonly active: number; readonly pooled: number };
+  readonly sounds: {
+    readonly created: number;
+    readonly active: number;
+    readonly pooled: number;
+  };
   readonly vfx: { readonly active: number; readonly pooled: number };
 }
 
@@ -249,7 +253,10 @@ interface AshfoxCrowdPlayOptions {
   readonly speed?: number;
 }
 
+export type AshfoxEntityWorld = Pick<AshfoxWorldHandle, 'bindDynamicEntity' | 'queryWetExposureAt'>;
+
 export interface AshfoxCrowdOptions {
+  readonly world: AshfoxEntityWorld;
   readonly parent?: THREE.Object3D;
   readonly defaultClip?: string;
   readonly batBuffer?: ArrayBuffer | Uint16Array;
@@ -293,6 +300,7 @@ export interface AshfoxDeathOptions {
 }
 
 export interface AshfoxSpawnOptions {
+  readonly world: AshfoxEntityWorld;
   readonly position?: readonly [number, number, number] | THREE.Vector3;
   readonly rotation?: readonly [number, number, number] | THREE.Euler;
   readonly parent?: THREE.Object3D;
@@ -356,13 +364,13 @@ export interface AshfoxHotReloadHandle {
 }
 
 export interface AshfoxRuntime {
-  spawn(id: string, opts?: AshfoxSpawnOptions): Promise<AshfoxActor>;
+  spawn(id: string, opts: AshfoxSpawnOptions): Promise<AshfoxActor>;
   spawnInstanced(
     id: string,
     count: number,
     opts?: { readonly parent?: THREE.Object3D },
   ): Promise<AshfoxInstancedGroup>;
-  createCrowd(id: string, maxCount: number, opts?: AshfoxCrowdOptions): Promise<AshfoxCrowdHandle>;
+  createCrowd(id: string, maxCount: number, opts: AshfoxCrowdOptions): Promise<AshfoxCrowdHandle>;
   loadWorld(idOrUrl: string, opts?: AshfoxWorldLoadOptions): Promise<AshfoxWorldHandle>;
   spawnVfx(id: string, anchor: THREE.Object3D): Promise<AshfoxVfxHandle | null>;
   loadSprite(id: string): Promise<AshfoxSprite>;

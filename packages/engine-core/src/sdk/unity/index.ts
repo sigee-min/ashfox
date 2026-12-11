@@ -100,6 +100,12 @@ const composeUnityRuntime = (
   );
   runtime = injectRequiredMarker(
     runtime,
+    '    // @ashfox:wet-binding',
+    `// @ashfox:wet-binding-start\n${unitySection(waterAtmoSrc, 'wet-binding', 'wet binding in WaterAndAtmoMath.cs')}\n// @ashfox:wet-binding-end`,
+    'ManifestAndStream.cs',
+  );
+  runtime = injectRequiredMarker(
+    runtime,
     '    // @ashfox:adapter-draw',
     unitySection(adapterSrc, 'adapter-draw', `adapter draw in ${adapterFile}`),
     'ManifestAndStream.cs',

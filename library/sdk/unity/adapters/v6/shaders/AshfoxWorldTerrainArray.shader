@@ -433,7 +433,7 @@ Shader "Ashfox/WorldTerrainArray"
                 o.vSkyAccess = skyAccess;
                 o.worldPos = worldPos;
                 o.worldNorm = wn;
-                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 ? saturate(v.uv2.x) : 1.0;
+                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 && v.uv2.x >= 0.0 ? saturate(v.uv2.x) : 1.0;
 
                 float nearM = _AshfoxAerialNear > 0.5 ? _AshfoxAerialNear : 36.0;
                 float midM = _AshfoxAerialMid > 0.5 ? _AshfoxAerialMid : 210.0;

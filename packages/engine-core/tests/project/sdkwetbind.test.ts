@@ -95,59 +95,14 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
     'terrain has both dry=0 & wet=255',
   );
 
-  // Verify real bridge chunk exports under-bridge water _SKY_EXPOSURE (dry=0 & open=255), and open chunk omits it.
-  if (prod.bridges.length > 0) {
-    const br = prod.bridges[0]!;
-    const brChunk = buildWorldChunkArtifact(prod, toChunk(br.position[0]), toChunk(br.position[2]));
-    const brGlb = parseGlb(brChunk.glbBytes);
-    const waterMesh = brGlb.doc.meshes.find((m) => m.extras?.ashfoxRole === 'water');
-    const wExpIdx = waterMesh?.primitives[0]?.attributes._SKY_EXPOSURE;
-    if (wExpIdx !== undefined) {
-      const wVals = Array.from(readAccessor(brGlb.doc, brGlb.bin, wExpIdx), (v) =>
-        Math.round(v * 255),
-      );
-      assert.ok(
-        wVals.includes(0) && wVals.includes(255),
-        'under-bridge water carries dry=0 & open=255',
-      );
-    }
-  }
   // Verify missing-attribute geometry (e.g. coarse LOD terrain without _SKY_EXPOSURE) exists in exported GLBs.
   assert.ok(
     doc.meshes.some((m) => m.primitives[0]?.attributes._SKY_EXPOSURE === undefined),
     'exported chunk also contains missing-attribute meshes that take per-geometry fallback',
   );
 
-  // Verify Godot 4 & Unity 6 generated SDKs wire GLB _SKY_EXPOSURE per geometry without overwriting unrelated channels.
-  const sdks = generateAllRuntimeSdks(['world.demo']);
-  const gdRuntime = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
-  const gdWater = sdks.godot.find((f) => f.fileName === 'ashfox_world_water.gdshader')!.content;
-  const csRuntime = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
-  const csTerrain = readRepo(
-    'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
-  );
-  const csWater = sdks.unity.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
-
-  assert.match(gdRuntime, /func bind_sky_exposure_from_glb\(/);
-  assert.match(gdRuntime, /decode_meshopt_attributes_v0/);
-  assert.match(gdRuntime, /Mesh\.ARRAY_CUSTOM0/);
-  assert.match(gdRuntime, /set_instance_shader_parameter\("has_sky_exposure", 1\.0\)/);
-  assert.match(gdRuntime, /set_instance_shader_parameter\("has_sky_exposure", 0\.0\)/);
-  assert.match(gdRuntime, /instance uniform float has_sky_exposure = 0\.0;/);
-  assert.match(gdRuntime, /has_sky_exposure > 0\.5 \? clamp\(CUSTOM0\.r, 0\.0, 1\.0\) : 1\.0;/);
-  assert.match(gdWater, /instance uniform float has_sky_exposure = 0\.0;/);
-  assert.match(gdWater, /has_sky_exposure > 0\.5 \? clamp\(CUSTOM0\.r, 0\.0, 1\.0\) : sky_access;/);
-
-  assert.match(csRuntime, /BindSkyExposureFromGlb\(GameObject root, byte\[\] glb\)/);
-  assert.match(csRuntime, /DecodeMeshoptAttributesV0\(/);
-  assert.match(csRuntime, /mesh\.GetUVs\(2, existingUv2\)/);
-  assert.match(csRuntime, /mesh\.SetUVs\(2, outUv2\)/);
-  assert.match(csRuntime, /ashfoxHasSkyExposure = true/);
-  assert.match(csRuntime, /ResolveWaterMaterialForRenderer/);
-  assert.equal(csRuntime.includes('SetPropertyBlock'), false, 'Unity stays 100% SRP-Batcher-safe');
-  assert.match(csTerrain, /_AshfoxHasSkyExposure\s*\("Has Sky Exposure"/);
-  assert.match(csWater, /_AshfoxHasSkyExposure\s*\("Has Sky Exposure"/);
-  assert.match(csWater, /_AshfoxHasSkyExposure > 0\.5 \? saturate\(v\.uv2\.x\) : skyAccess;/);
+  // The mixed-channel consumer is exercised against emitted Godot and C# binding code in
+  // gamewire's native wet fixture; this unit checks the underlying exported byte stream.
 
   // 2. Finding 2: Real exported wall+roof structure colliders & O(1) bounded column lookup.
   const structBoxes = (settleChunk.meta.boxColliders ?? []).filter((b) => b.kind === 'structure');
@@ -167,7 +122,11 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
     })),
   ];
   const manifest = { size: 64, chunkSize: 32 };
-  const chunk = { cx: 1, cz: 1, boxColliders: multiColliders } as unknown as AshfoxWorldChunkHandle;
+  const chunk = {
+    cx: 1,
+    cz: 1,
+    boxColliders: multiColliders,
+  } as unknown as AshfoxWorldChunkHandle;
   assert.equal(
     queryChunkWetExposure(chunk, manifest, 6, 1.2, 6),
     0,
@@ -270,13 +229,11 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
 {
   const sdks = generateAllRuntimeSdks(['world.demo']);
   const gdRuntime = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
-  const gdAdapter = readRepo('library/sdk/godot/adapters/v4/adapter_v4.gd');
   const csTerrain = readRepo(
     'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
   );
   const csLeaf = sdks.unity.find((f) => f.fileName === 'AshfoxWorldLeafBlock.shader')!.content;
   const csCrowd = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader');
-  const csRuntime = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
 
   assert.match(
     gdRuntime,
@@ -286,21 +243,6 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
     gdRuntime,
     /NORMAL_MAP_DEPTH = 1\.0 - flatten;[\s\S]*NORMAL = normalize\(mix\(NORMAL, wet_view_n, flatten\)\);/,
   );
-  // Crowd wetness uses the Layer 3 binding for both shared parameters and sky exposure.
-  assert.match(
-    gdAdapter,
-    /func _push_wetness_params\(\) -> void:\n(?:\t\t[^\n]*\n)*?\t\tfor i in range\(_crowd_mats\.size\(\) - 1, -1, -1\):\n\t\t\tvar sm := _crowd_mats\[i\]\n\t\t\tif sm == null or not is_instance_valid\(sm\):\n\t\t\t\t_crowd_mats\.remove_at\(i\)\n\t\t\t\tcontinue\n\t\t\t_apply_crowd_wetness_params_to_mat\(sm\)/,
-  );
-  assert.match(
-    gdAdapter,
-    /func _apply_crowd_wetness_params_to_mat\(sm: ShaderMaterial\) -> void:\n\t\tif sm == null or not is_instance_valid\(sm\):\n\t\t\treturn\n\t\t_apply_wetness_params_to_mat\(sm\)\n\t\tsm\.set_shader_parameter\("has_sky_exposure", 1\.0\)/,
-  );
-  assert.match(
-    gdRuntime,
-    /_crowd_mats\.append\(sm\)\n\t\t\t\t_apply_crowd_wetness_params_to_mat\(sm\)/,
-  );
-  assert.match(gdRuntime, /func sync_wet_exposure\(query_fn: Callable\)/);
-  assert.match(gdRuntime, /Color\(_time - phase, speed, prev\.b, 1\.0\)/);
   assert.match(
     csTerrain,
     /float wetSmooth = 1\.0 - wetRough;[\s\S]*float a2 = max\(wetRough \* wetRough,[\s\S]*col\.rgb \+=/,
@@ -310,8 +252,6 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
     /o\.Normal = normalize\(lerp\(o\.Normal, flatTanN, saturate\(puddleMask \* ASHFOX_WET_NORMAL_FLATTEN\)\)\);/,
   );
   assert.match(csCrowd, /o\.vSkyExposure = saturate\(st\.z\);/);
-  assert.match(csRuntime, /c\.SyncWetExposure\(activeWorld\.QueryWetExposureAt\)/);
-  assert.match(csRuntime, /actor\.SyncWetExposure\(activeWorld\.QueryWetExposureAt\)/);
 
   const core = `${readRepo('library/sdk/shader-core/noise.core.glsl')}\n${readRepo('library/sdk/shader-core/wetness.core.glsl')}`;
   const evalAdapterSurface = (

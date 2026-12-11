@@ -43,40 +43,6 @@ export const samplePropSkyExposure = (
   return Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 1;
 };
 
-/** Compiles a prop's exposure-independent base primitive (without `TEXCOORD_1`) for sharing across exposure groups. */
-export const compilePropBasePrimitive = (
-  writer: GltfBinaryWriter,
-  geom: PropGeometry,
-  materialIdx: number,
-): GltfPrimitive => {
-  const tangents = computeOrthogonalTangents(geom.positions, geom.normals, geom.uvs, geom.indices);
-  return compileGltfPrimitive(
-    writer,
-    geom.positions,
-    geom.normals,
-    geom.uvs,
-    undefined,
-    Math.max(0, materialIdx),
-    geom.indices,
-    geom.colors,
-    tangents,
-  );
-};
-
-/** Attaches a uniform `(skyExposure, 0)` `TEXCOORD_1` accessor to a shared base prop primitive. */
-export const attachUniformSkyExposure = (
-  writer: GltfBinaryWriter,
-  base: GltfPrimitive,
-  skyExposure = 1,
-): GltfPrimitive => {
-  const count = writer.state.accessors[base.attributes.POSITION]!.count;
-  const uv1Acc = writer.addNormalizedVec2Accessor(uniformSkyExposureUv1(count, skyExposure));
-  return {
-    ...base,
-    attributes: { ...base.attributes, TEXCOORD_1: uv1Acc },
-  };
-};
-
 export const compilePropPrimitive = (
   writer: GltfBinaryWriter,
   geom: PropGeometry,

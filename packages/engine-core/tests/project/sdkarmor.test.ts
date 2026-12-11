@@ -4,7 +4,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
-import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -26,7 +26,7 @@ interface TestActor {
 }
 
 interface TestRuntime {
-  spawn(id: string): Promise<TestActor>;
+  spawn(id: string, opts: { world: typeof dryWorld }): Promise<TestActor>;
   update(dt: number): void;
   getStats(): { readonly templates: number };
   dispose(): void;
@@ -332,8 +332,8 @@ const main = async (): Promise<void> => {
   const runtime = createAshfoxRuntime({ scene, manifest, loader });
 
   // 1. Multi-rig (BipedRig + QuadrupedRig) equip, alignment (90/180/270 deg), and bone-following.
-  const guard = await runtime.spawn('biped.guard');
-  const horse = await runtime.spawn('quad.horse');
+  const guard = await runtime.spawn('biped.guard', { world: dryWorld });
+  const horse = await runtime.spawn('quad.horse', { world: dryWorld });
   const equippedSet = await guard.equipArmorSet({
     armor_head: 'armor.iron_helm',
     armor_chest: 'armor.iron_cuirass',
@@ -429,7 +429,7 @@ const main = async (): Promise<void> => {
     () => guard.equip('armor_chest', 'armor.iron_helm'),
     (e: unknown) => e instanceof AshfoxEquipError && e.code === 'equip.slot-mismatch',
   );
-  const crate = await runtime.spawn('prop.crate');
+  const crate = await runtime.spawn('prop.crate', { world: dryWorld });
   await assert.rejects(
     () => crate.equip('armor_head', 'armor.iron_helm'),
     (e: unknown) => e instanceof AshfoxEquipError && e.code === 'equip.missing-host-rig',
@@ -468,10 +468,10 @@ const main = async (): Promise<void> => {
 
   // 5. Template-cache sharing across 4 NPC instances with zero mesh duplication + disposal hygiene.
   const squad = await Promise.all([
-    runtime.spawn('biped.guard'),
-    runtime.spawn('biped.guard'),
-    runtime.spawn('biped.guard'),
-    runtime.spawn('biped.guard'),
+    runtime.spawn('biped.guard', { world: dryWorld }),
+    runtime.spawn('biped.guard', { world: dryWorld }),
+    runtime.spawn('biped.guard', { world: dryWorld }),
+    runtime.spawn('biped.guard', { world: dryWorld }),
   ]);
   const helms = await Promise.all(squad.map((g) => g.equip('armor_head', 'armor.iron_helm')));
   assert.equal(loadCounts.get('armor/iron_helm.glb'), 1, 'armor template loaded exactly once');

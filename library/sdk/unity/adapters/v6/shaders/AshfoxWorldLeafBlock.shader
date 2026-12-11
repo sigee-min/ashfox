@@ -13,6 +13,9 @@ Shader "Ashfox/WorldLeafBlock"
         _FloraAmp ("Flora Amp", Float) = 0.10
         _FloraFreq ("Flora Freq", Float) = 1.15
         _IsOpaque ("Is Opaque", Float) = 0.0
+        _AshfoxEntitySkyExposure ("Entity Sky Exposure", Float) = -1.0
+        _AshfoxEntitySurfaceWetness ("Entity Wetness", Float) = 0.0
+        _AshfoxScatterSkyExposure ("Scatter Instance Sky Exposure", Float) = -1.0
     }
     SubShader
     {
@@ -40,7 +43,13 @@ Shader "Ashfox/WorldLeafBlock"
             float _FloraAmp;
             float _FloraFreq;
             float _IsOpaque;
+            float _AshfoxEntitySkyExposure;
+            float _AshfoxEntitySurfaceWetness;
         CBUFFER_END
+
+        UNITY_INSTANCING_BUFFER_START(AshfoxScatter)
+            UNITY_DEFINE_INSTANCED_PROP(float, _AshfoxScatterSkyExposure)
+        UNITY_INSTANCING_BUFFER_END(AshfoxScatter)
 
         float _AshfoxFloraTime;
         float4 _AshfoxSunDir;
@@ -198,7 +207,7 @@ Shader "Ashfox/WorldLeafBlock"
         {
             UNITY_SETUP_INSTANCE_ID(v);
             UNITY_INITIALIZE_OUTPUT(Input, o);
-            float tSway = v.texcoord1.y;
+            float tSway = _AshfoxEntitySkyExposure >= 0.0 ? 0.0 : v.texcoord1.y;
             if (tSway > 0.0)
             {
                 float hPacked = floor(v.texcoord1.x);
@@ -256,23 +265,24 @@ Shader "Ashfox/WorldLeafBlock"
             float fogFactor = unity_FogParams.x * aerialDist;
             float expFog = 1.0 - exp2(-(fogFactor * fogFactor));
             o.vAshfoxAerial = float4(scatterCol, clamp(max(rayleighT, expFog), 0.0, 0.96));
-            o.vSkyExposure = (_IsOpaque >= 0.5 && tSway <= 0.0) ? saturate(v.texcoord1.x) : 1.0;
+            float instanceExposure = UNITY_ACCESS_INSTANCED_PROP(AshfoxScatter, _AshfoxScatterSkyExposure);
+            o.vSkyExposure = _AshfoxEntitySkyExposure >= 0.0 ? _AshfoxEntitySkyExposure : (instanceExposure >= 0.0 ? instanceExposure : ((_IsOpaque >= 0.5 && tSway <= 0.0) ? saturate(v.texcoord1.x) : 1.0));
         }
 
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
             fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color * IN.color;
-            if (_IsOpaque < 0.5) clip(c.a - 0.5);
+            if (_IsOpaque < 0.5) clip(c.a - _Cutoff);
             fixed4 mg = tex2D(_MetallicGlossMap, IN.uv_MainTex);
             float3 albedo = c.rgb;
             float rough = 1.0 - mg.a * _Glossiness;
             o.Normal = UnpackScaleNormal(tex2D(_BumpMap, IN.uv_BumpMap), _BumpScale);
             float3 worldN = normalize(WorldNormalVector(IN, o.Normal));
-            float wetMask = ashfoxWetSkyMask(IN.vSkyExposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
+            float wetMask = ashfoxWetSkyMask(IN.vSkyExposure, _AshfoxEntitySkyExposure >= 0.0 ? _AshfoxEntitySurfaceWetness : uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
             if (wetMask > 0.0)
             {
                 float cavity = ashfoxValueNoise(IN.worldPos.xz * 0.35);
-                float puddleMask = _IsOpaque >= 0.5 ? ashfoxWetPuddleMask(wetMask, uAshfoxPuddleCoverage, cavity, worldN.y) : 0.0;
+                float puddleMask = _IsOpaque >= 0.5 && _AshfoxEntitySkyExposure < 0.0 ? ashfoxWetPuddleMask(wetMask, uAshfoxPuddleCoverage, cavity, worldN.y) : 0.0;
                 float porosity = (1.0 - mg.r * _Metallic) * (_IsOpaque >= 0.5 ? 0.75 : 0.45);
                 ashfoxApplyWetnessPbr(
                     albedo,
@@ -296,7 +306,7 @@ Shader "Ashfox/WorldLeafBlock"
                 }
             }
             o.Albedo = albedo;
-            if (_IsOpaque < 0.5)
+            if (_IsOpaque < 0.5 && _AshfoxEntitySkyExposure < 0.0)
             {
                 float3 viewDirW = normalize(IN.vViewDir);
                 float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));

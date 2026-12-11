@@ -38,7 +38,7 @@ import type {
 import { syncWorldFloraSunDir } from './worldFlora';
 import type { AshfoxWaterElevationGrid } from './worldWaterMath';
 import { bindWorldRootPom } from './worldWaterPom';
-import type { AshfoxEntityWetExposureRef } from './worldWetExposure';
+import { findEntityWetExposureOwner, type AshfoxEntityWetExposureRef } from './worldWetExposure';
 import { splitAerialMaterialState, type AshfoxAerialMaterialState } from './helpers';
 
 const SKY_ZENITH_SCALE = 0.94;
@@ -280,7 +280,9 @@ function createWetnessUniforms(
     uAshfoxSurfaceWetness: { value: 0 },
     uAshfoxPuddleCoverage: { value: 0 },
     uAshfoxRippleTime: { value: 0 },
-    uAshfoxReflectionTier: { value: reflectionTierIndex(DEFAULT_WETNESS_STATE.reflectionTier) },
+    uAshfoxReflectionTier: {
+      value: reflectionTierIndex(DEFAULT_WETNESS_STATE.reflectionTier),
+    },
     uAshfoxShoreMap: { value: emptyShoreTex },
     uAshfoxShoreBounds: { value: new THREE.Vector4(0, 0, 0, 0) },
     uAshfoxShoreRange: { value: new THREE.Vector4(0, 1, 0, 0) },
@@ -582,15 +584,11 @@ function resolveSkyAccessMaterials(
       return clone;
     }
     const existingSig = store.assignedSig.get(m);
-    const curSig = `${std.defines?.ASHFOX_HAS_SKY_ACCESS ? 1 : 0}|${materialWetMode(std)}`;
     if (existingSig === sig) {
       if (store.ownedVariants.has(m)) trackVariantOwner(store, ownerRoot, m);
       return m;
     }
-    if (
-      !existingSig &&
-      (curSig === sig || !(std.userData as AerialMaterialState).__ashfoxAerialBound)
-    ) {
+    if (!existingSig && !(std.userData as AerialMaterialState).__ashfoxAerialBound) {
       std.defines = { ...std.defines };
       applySkyDefines(std.defines, hasSky, wetMode);
       store.assignedSig.set(m, sig);
@@ -870,6 +868,11 @@ export function createAshfoxWorldAtmosphere(
   };
 
   const prepareMeshes = (root: THREE.Object3D): void => {
+    if (root === worldRoot && !('isMesh' in root)) {
+      // Direct world children are the unloadable stream roots (or persistent world assets).
+      for (const child of root.children) prepareMeshes(child);
+      return;
+    }
     bindWorldRootPom(root, worldRoot ?? root, {
       waterTuning: options?.waterTuning,
     });
@@ -878,7 +881,11 @@ export function createAshfoxWorldAtmosphere(
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
-      const mats = resolveSkyAccessMaterials(mesh, root, variantStore);
+      const mats = resolveSkyAccessMaterials(
+        mesh,
+        findEntityWetExposureOwner(mesh) ?? root,
+        variantStore,
+      );
       const names = `${mesh.parent?.name || ''} ${mesh.name} ${mats.map((m) => m?.name || '').join(' ')}`;
       mesh.castShadow = resolveMeshCastShadow(mesh, mats, names);
       mesh.receiveShadow = !mats.some((m) => m?.blending === THREE.AdditiveBlending);

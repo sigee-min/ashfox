@@ -78,6 +78,7 @@ interface VoxelRegionOptions {
   readonly downsample?: RegionDownsample;
   readonly settings?: AshfoxSettingsOverride;
   readonly lightBake?: boolean;
+  readonly skyExposureSampler?: PointExposureSampler;
 }
 
 /** Coarse LOD pipeline: column samples, staged coarse features, canopy-attenuated sky light. */
@@ -405,7 +406,8 @@ export const buildVoxelRegionMesh = (
     scratch.visited,
     downsample?.mode !== 'min',
     downsample,
-    'skyExposureSampler' in fineOrCoarse ? fineOrCoarse.skyExposureSampler : undefined,
+    options.skyExposureSampler ??
+      ('skyExposureSampler' in fineOrCoarse ? fineOrCoarse.skyExposureSampler : undefined),
   );
   const flora = emitRegionFlora(
     product,

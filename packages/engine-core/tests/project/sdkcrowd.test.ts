@@ -10,7 +10,7 @@ import {
   type ProjectDocument,
 } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
-import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 // Verifies 3-engine createCrowd() SDK generation, GPU BAT DataTexture upload,
 // per-instance clip/phase attributes, shader injection, and clean disposal.
@@ -226,9 +226,12 @@ const runCrowdChecks = async () => {
       }) as Response,
   });
 
-  await assert.rejects(() => runtime.createCrowd('prop.crate', 16), /no baked crowd BAT/);
+  await assert.rejects(
+    () => runtime.createCrowd('prop.crate', 16, { world: dryWorld }),
+    /no baked crowd BAT/,
+  );
 
-  const crowd = await runtime.createCrowd('creature.walker', 500);
+  const crowd = await runtime.createCrowd('creature.walker', 500, { world: dryWorld });
   assert.equal(crowd.capacity, 500);
   assert.equal(crowd.count, 500);
   assert.equal(crowd.drawCalls, 1);

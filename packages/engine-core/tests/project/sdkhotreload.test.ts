@@ -4,7 +4,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
-import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -52,7 +52,7 @@ interface Actor {
 }
 
 interface Runtime {
-  spawn(id: string): Promise<Actor>;
+  spawn(id: string, opts: { world: typeof dryWorld }): Promise<Actor>;
   spawnInstanced(id: string, count: number): Promise<{ dispose(): void }>;
   enableHotReload(opts?: Record<string, unknown>): HotReloadHandle;
   dispose(): void;
@@ -196,8 +196,8 @@ const run = async (): Promise<void> => {
     decodeAudio: audio.decodeAudio,
   });
 
-  const actor1 = await runtime.spawn('prop.lantern');
-  await runtime.spawn('prop.lantern');
+  const actor1 = await runtime.spawn('prop.lantern', { world: dryWorld });
+  await runtime.spawn('prop.lantern', { world: dryWorld });
   assert.equal(loadCount, 1);
   actor1.play('cue');
   actor1.update(0.1);
@@ -230,7 +230,7 @@ const run = async (): Promise<void> => {
   assert.equal(received[0]!.hash, 'hash-1');
 
   // Cache was invalidated so next spawn re-fetches manifest, GLB, and decoded audio.
-  const actor2 = await runtime.spawn('prop.lantern');
+  const actor2 = await runtime.spawn('prop.lantern', { world: dryWorld });
   const group2 = await runtime.spawnInstanced('prop.lantern', 2);
   assert.equal(loadCount, 2);
   assert.equal(manifestFetches, 1);
@@ -301,7 +301,7 @@ const run = async (): Promise<void> => {
     fetchFn,
   });
   const deferredHandle = deferredRuntime.enableHotReload({ EventSourceCtor: FakeEventSource });
-  const pendingActor = deferredRuntime.spawn('prop.lantern');
+  const pendingActor = deferredRuntime.spawn('prop.lantern', { world: dryWorld });
   await new Promise((r) => setTimeout(r, 5));
   sources[1]!.emit('message', { data: JSON.stringify({ ...ev1, hash: 'hash-inflight' }) });
   const defGeo = new THREE.BoxGeometry();
@@ -343,9 +343,9 @@ const run = async (): Promise<void> => {
     fetchFn,
   });
   const cachedHandle = cachedRuntime.enableHotReload({ EventSourceCtor: FakeEventSource });
-  const c1 = await cachedRuntime.spawn('prop.lantern');
+  const c1 = await cachedRuntime.spawn('prop.lantern', { world: dryWorld });
   c1.dispose();
-  const c2Promise = cachedRuntime.spawn('prop.lantern');
+  const c2Promise = cachedRuntime.spawn('prop.lantern', { world: dryWorld });
   await Promise.resolve();
   await Promise.resolve();
   sources[2]!.emit('message', { data: JSON.stringify({ ...ev1, hash: 'hash-cached-race' }) });

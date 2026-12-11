@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { WorldPropAsset } from '../../src/compiler/world/village';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
+import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import {
   compilePropPrimitive,
@@ -11,10 +12,7 @@ import {
   resolvePropBundle,
   type InstancedWorldProp,
 } from '../../src/export/targets/gltf/world/worldScatterBatch';
-import {
-  emitGpuInstancedGroup,
-  partitionScatterByCost,
-} from '../../src/export/targets/gltf/world/worldScatterInst';
+import { partitionScatterByCost } from '../../src/export/targets/gltf/world/worldScatterInst';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { readAccessor } from './blockglb';
 
@@ -51,7 +49,10 @@ assert.equal(samplePropSkyExposure(indoorProp), 1, 'unsampled prop defaults to o
   );
   const bin = writer.toUint8Array();
   const binView = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
-  const doc = { accessors: writer.state.accessors, bufferViews: writer.state.bufferViews };
+  const doc = {
+    accessors: writer.state.accessors,
+    bufferViews: writer.state.bufferViews,
+  };
   for (const mesh of meshes.slice(0, 2)) {
     const uv1 = readAccessor(doc as never, binView, mesh.primitives[0]!.attributes.TEXCOORD_1!);
     const xs = new Set<number>();
@@ -67,179 +68,129 @@ assert.equal(samplePropSkyExposure(indoorProp), 1, 'unsampled prop defaults to o
   }
 }
 
-// 2. Chunk-level mixed indoor/outdoor GPU-instanced scatter shares base geometry across splits & all LODs.
-{
-  const repeated: InstancedWorldProp[] = [
-    ...Array.from({ length: 16 }, (_, i) => mkProp(-4 - i)),
-    ...Array.from({ length: 16 }, (_, i) => mkProp(8 + i)),
-  ];
-  const part = partitionScatterByCost(repeated, false, (i) => samplePropSkyExposure(i, sampler));
-  assert.equal(part.instancedGroups.length, 2, 'indoor and outdoor repeats partition cleanly');
-
-  const [wZero, wBaked] = [new GltfBinaryWriter(), new GltfBinaryWriter()];
-  const geom = resolvePropBundle('village_lantern').trunk;
-  compilePropPrimitive(wZero, geom, 0, uniformSkyExposureUv1(geom.positions.length / 3, 0));
-  compilePropPrimitive(wBaked, geom, 0, uniformSkyExposureUv1(geom.positions.length / 3, 1));
-  assert.equal(
-    wBaked.toUint8Array().byteLength,
-    wZero.toUint8Array().byteLength,
-    'single-mesh slot carries 0 extra bytes',
-  );
-
-  // Full mixed chunk across LOD0/1/2 with shared base geometry accessors:
-  const mixedWriter = new GltfBinaryWriter();
-  const mixedMeshes: GltfMesh[] = [];
-  const mixedNodes: GltfNode[] = [{ name: 'l0' }, { name: 'l1' }, { name: 'l2' }];
-  const mixedRes = appendCoalescedChunkScatter(
-    repeated,
-    'c_0_0',
-    mixedWriter,
-    mixedMeshes,
-    mixedNodes,
+// GPU instancing keeps the pre-wetness geometry, partition, draw budget and GLB layout.
+// The SDK supplies the independent exposure buffer at stream-in instead of duplicating UV1.
+const encodeScatter = (
+  props: readonly InstancedWorldProp[],
+  sample: typeof sampler | undefined,
+  emissive = -1,
+) => {
+  const writer = new GltfBinaryWriter();
+  const meshes: GltfMesh[] = [];
+  const nodes: GltfNode[] = [{ name: 'l0' }, { name: 'l1' }, { name: 'l2' }];
+  const result = appendCoalescedChunkScatter(
+    props,
+    'chunk',
+    writer,
+    meshes,
+    nodes,
     [0, 1, 2],
-    { solid: 0, emissive: -1 },
+    { solid: 0, emissive },
     true,
-    sampler,
+    sample,
   );
-  assert.equal(mixedRes.usesInstancing, true);
-  assert.equal(mixedRes.lod0Draws, 2, 'mixed indoor/outdoor repeats use 2 instanced draws');
+  const binary = writer.toUint8Array();
+  const glb = encodeGlbContainer(
+    {
+      asset: { version: '2.0' },
+      scene: 0,
+      scenes: [{ nodes: [0, 1, 2] }],
+      nodes,
+      meshes,
+      materials: [{}, {}],
+      accessors: writer.state.accessors,
+      bufferViews: writer.state.bufferViews,
+      buffers: [{ byteLength: binary.byteLength }],
+    },
+    binary,
+  );
+  return { result, glb, writer, meshes, nodes };
+};
 
-  const mixedBin = mixedWriter.toUint8Array();
-  const mixedView = new DataView(mixedBin.buffer, mixedBin.byteOffset, mixedBin.byteLength);
-  const mixedDoc = {
-    accessors: mixedWriter.state.accessors,
-    bufferViews: mixedWriter.state.bufferViews,
-  };
-
-  // Every LOD tier must contain both indoor and outdoor instanced nodes sharing base geometry accessors.
-  for (const tier of [0, 1, 2] as const) {
-    const tierIds = mixedNodes[tier]!.children ?? [];
-    assert.equal(tierIds.length, 2, `LOD${tier} emits both indoor & outdoor instanced nodes`);
-    const [nA, nB] = [mixedNodes[tierIds[0]!]!, mixedNodes[tierIds[1]!]!];
-    assert.notEqual(nA.name, nB.name, `LOD${tier} instanced node names do not collide`);
-    const pA = mixedMeshes[nA.mesh!]!.primitives[0]!;
-    const pB = mixedMeshes[nB.mesh!]!.primitives[0]!;
-    assert.equal(pA.attributes.POSITION, pB.attributes.POSITION, `LOD${tier} shares POSITION`);
-    assert.equal(pA.attributes.NORMAL, pB.attributes.NORMAL, `LOD${tier} shares NORMAL`);
-    assert.equal(pA.attributes.TANGENT, pB.attributes.TANGENT, `LOD${tier} shares TANGENT`);
-    assert.equal(
-      pA.attributes.TEXCOORD_0,
-      pB.attributes.TEXCOORD_0,
-      `LOD${tier} shares TEXCOORD_0`,
+const verifyBudget = (repeated: InstancedWorldProp[], emissive = -1) => {
+  const baseline = encodeScatter(repeated, undefined, emissive);
+  const mixed = encodeScatter(repeated, sampler, emissive);
+  assert.equal(
+    mixed.result.lod0Draws,
+    baseline.result.lod0Draws,
+    'draw budget matches pre-split partition',
+  );
+  assert.equal(
+    mixed.glb.byteLength,
+    baseline.glb.byteLength,
+    'no added bytes in complete encoded GLB',
+  );
+  assert.deepEqual(mixed.nodes, baseline.nodes, 'unchanged LOD/instancing node metadata');
+  if (emissive < 0 && partitionScatterByCost(repeated).coalesced.length === 0) {
+    assert.deepEqual(mixed.glb, baseline.glb, 'GPU-instanced scatter GLB is byte-identical');
+  }
+  for (const node of mixed.nodes) {
+    if (!node.extensions?.EXT_mesh_gpu_instancing) continue;
+    const prim = mixed.meshes[node.mesh!]!.primitives[0]!;
+    const bin = mixed.writer.toUint8Array();
+    const accessor = readAccessor(
+      {
+        accessors: mixed.writer.state.accessors,
+        bufferViews: mixed.writer.state.bufferViews,
+      } as never,
+      new DataView(bin.buffer, bin.byteOffset, bin.byteLength),
+      prim.attributes.TEXCOORD_1!,
     );
-    assert.equal(pA.attributes.COLOR_0, pB.attributes.COLOR_0, `LOD${tier} shares COLOR_0`);
-    assert.equal(pA.indices, pB.indices, `LOD${tier} shares indices`);
-    assert.notEqual(
-      pA.attributes.TEXCOORD_1,
-      pB.attributes.TEXCOORD_1,
-      `LOD${tier} swaps only TEXCOORD_1`,
-    );
-    const uvA = readAccessor(mixedDoc as never, mixedView, pA.attributes.TEXCOORD_1!);
-    const uvB = readAccessor(mixedDoc as never, mixedView, pB.attributes.TEXCOORD_1!);
-    assert.deepEqual(
-      [Math.round(uvA[0]! * 100) / 100, Math.round(uvB[0]! * 100) / 100].sort((a, b) => a - b),
-      [0, 1],
-      `LOD${tier} carries baked indoor=0 & outdoor=1 exposure`,
+    assert.ok(
+      accessor.every((v) => v === 0),
+      'instanced GLB preserves its original zero UV1 exactly',
     );
   }
+  return mixed;
+};
 
-  // Compare mixed chunk binary size against uniform-outdoor chunk & non-instanced merged chunk:
-  const uniformWriter = new GltfBinaryWriter();
-  appendCoalescedChunkScatter(
-    repeated,
-    'c_0_0',
-    uniformWriter,
-    [],
-    [{ name: 'l0' }, { name: 'l1' }, { name: 'l2' }],
-    [0, 1, 2],
-    { solid: 0, emissive: -1 },
-    true,
+const repeated = [
+  ...Array.from({ length: 16 }, (_, i) => mkProp(-4 - i)),
+  ...Array.from({ length: 16 }, (_, i) => mkProp(8 + i)),
+];
+const mixed = verifyBudget(repeated);
+assert.equal(mixed.result.lod0Draws, 1);
+assert.equal(partitionScatterByCost(repeated).instancedGroups.length, 1);
+const geom = resolvePropBundle('village_lantern').trunk;
+const threshold = Math.max(3, Math.floor(1200 / (geom.positions.length / 3)) + 1);
+for (const count of [threshold - 1, threshold, threshold + 1]) {
+  const props = Array.from({ length: count }, (_, i) => mkProp(i % 2 ? -4 - i : 8 + i));
+  const result = verifyBudget(props);
+  assert.equal(
+    result.result.usesInstancing,
+    count >= threshold,
+    'mixed exposure never changes threshold',
   );
-  const mergedWriter = new GltfBinaryWriter();
-  appendCoalescedChunkScatter(
-    repeated,
-    'c_0_0',
-    mergedWriter,
-    [],
-    [{ name: 'l0' }, { name: 'l1' }, { name: 'l2' }],
-    [0, 1, 2],
-    { solid: 0, emissive: -1 },
-    false,
-    sampler,
-  );
-  const uv1AccBytes =
-    mixedWriter.state.bufferViews[
-      mixedWriter.state.accessors[mixedMeshes[0]!.primitives[0]!.attributes.TEXCOORD_1!]!.bufferView
-    ]!.byteLength;
-  const deltaBytes = mixedBin.byteLength - uniformWriter.toUint8Array().byteLength;
-  assert.ok(
-    deltaBytes <= uv1AccBytes + 16,
-    `mixed split adds at most one compact TEXCOORD_1 stream (${deltaBytes}B <= ${uv1AccBytes + 16}B), 0 duplicate geometry bytes`,
-  );
-  assert.ok(
-    mixedBin.byteLength < mergedWriter.toUint8Array().byteLength * 0.25,
-    'mixed instanced chunk stays far smaller than coalesced merged geometry',
-  );
-
-  // Draw-call budget: 12 distinct repeated assets split indoor/outdoor never exceed MAX_INSTANCED_GROUPS + 1.
-  const assets: readonly WorldPropAsset[] = [
-    'village_lantern',
-    'village_barrels',
-    'village_crates',
-    'village_cart',
-    'village_bench',
-    'village_well',
-    'village_sign',
-    'village_fence',
-    'village_hay',
-    'grain_sacks',
-    'village_trough',
-    'market_stall',
-  ];
-  const crowded: InstancedWorldProp[] = [];
-  assets.forEach((asset, idx) => {
-    for (let k = 0; k < 6; k += 1) {
-      crowded.push(mkProp(-4 - idx * 2 - k * 0.2, asset));
-      crowded.push(mkProp(8 + idx * 2 + k * 0.2, asset));
-    }
-  });
-  const budgetWriter = new GltfBinaryWriter();
-  const budgetRes = appendCoalescedChunkScatter(
-    crowded,
-    'c_1_1',
-    budgetWriter,
-    [],
-    [{ name: 'l0' }, { name: 'l1' }, { name: 'l2' }],
-    [0, 1, 2],
-    { solid: 0, emissive: 1 },
-    true,
-    sampler,
-  );
-  assert.ok(
-    budgetRes.lod0Draws <= 11,
-    `chunk draw budget preserved with mixed indoor/outdoor splits (got ${budgetRes.lod0Draws} <= 11)`,
-  );
-
-  // Direct single-group emit still bakes TEXCOORD_1.x = 0.
-  const instWriter = new GltfBinaryWriter();
-  const instMeshes: GltfMesh[] = [];
-  emitGpuInstancedGroup(
-    'village_lantern',
-    part.instancedGroups[0]![1],
-    instWriter,
-    instMeshes,
-    [],
-    [[], [], []],
-    { solid: 0, emissive: -1 },
-    0,
-  );
-  const instBin = instWriter.toUint8Array();
-  const instUv1 = readAccessor(
-    { accessors: instWriter.state.accessors, bufferViews: instWriter.state.bufferViews } as never,
-    new DataView(instBin.buffer, instBin.byteOffset, instBin.byteLength),
-    instMeshes[0]!.primitives[0]!.attributes.TEXCOORD_1!,
-  );
-  assert.equal(instUv1[0], 0, 'instanced indoor group bakes TEXCOORD_1.x = 0');
 }
 
-console.log('worldscatterwet: scatter prop TEXCOORD_1.x shared-geometry & budget verified');
+const assets: readonly WorldPropAsset[] = [
+  'village_lantern',
+  'village_barrels',
+  'village_crates',
+  'village_cart',
+  'village_bench',
+  'village_well',
+  'village_sign',
+  'village_fence',
+  'village_hay',
+  'grain_sacks',
+  'village_trough',
+  'market_stall',
+];
+for (const count of [9, 10, 11, 12]) {
+  const crowded = assets
+    .slice(0, count)
+    .flatMap((asset, idx) =>
+      Array.from({ length: 12 }, (_, k) =>
+        mkProp(k % 2 ? -4 - idx - k * 0.2 : 8 + idx + k * 0.2, asset),
+      ),
+    );
+  assert.ok(verifyBudget(crowded, 1).result.lod0Draws <= 11);
+}
+const [wZero, wBaked] = [new GltfBinaryWriter(), new GltfBinaryWriter()];
+compilePropPrimitive(wZero, geom, 0, uniformSkyExposureUv1(geom.positions.length / 3, 0));
+compilePropPrimitive(wBaked, geom, 0, uniformSkyExposureUv1(geom.positions.length / 3, 1));
+assert.equal(wBaked.byteLength, wZero.byteLength);
+console.log(
+  'worldscatterwet: baked coalesced UV1 and unchanged GPU scatter GLB/draw budget verified',
+);

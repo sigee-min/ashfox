@@ -19,6 +19,15 @@ uniform float uAshfoxSurfaceWetness = 0.0;
 uniform float uAshfoxPuddleCoverage = 0.0;
 uniform float uAshfoxRippleTime = 0.0;
 uniform float uAshfoxReflectionTier = 1.0;
+instance uniform float entity_sky_exposure = -1.0;
+instance uniform bool scatter_instance_buffer = false;
+uniform bool actor_material = false;
+uniform bool has_albedo = true;
+uniform bool has_normal = true;
+uniform float actor_roughness = 0.82;
+uniform float actor_metallic = 0.0;
+uniform float actor_normal_scale = 1.0;
+uniform float actor_alpha_cutoff = 0.5;
 varying float v_sky_exposure;
 varying vec3 v_wet_world_pos;
 varying vec3 v_wet_world_norm;
@@ -123,7 +132,7 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 // @ashfox:generated-end wetness
 
 void vertex() {
-	float t_sway = UV2.y;
+	float t_sway = actor_material ? 0.0 : UV2.y;
 	if (t_sway > 0.0) {
 		float h_packed = floor(UV2.x);
 		float phase01 = UV2.x - h_packed;
@@ -154,7 +163,7 @@ void vertex() {
 	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_wet_world_pos = world_pos;
 	v_wet_world_norm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	v_sky_exposure = t_sway > 0.0 ? 1.0 : clamp(UV2.x, 0.0, 1.0);
+	v_sky_exposure = scatter_instance_buffer ? INSTANCE_CUSTOM.x : entity_sky_exposure >= 0.0 ? entity_sky_exposure : (t_sway > 0.0 ? 1.0 : clamp(UV2.x, 0.0, 1.0));
 	vec3 aerial_vec = world_pos - cam_pos;
 	float aerial_dist = length(aerial_vec);
 	vec3 aerial_dir = aerial_vec / max(aerial_dist, 0.0001);
@@ -180,9 +189,9 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 c = texture(albedo_tex, UV) * albedo_col * COLOR;
+	vec4 c = (has_albedo ? texture(albedo_tex, UV) : vec4(1.0)) * albedo_col * COLOR;
 	vec3 col = c.rgb;
-	float rough = 0.82;
+	float rough = actor_material ? actor_roughness : 0.82;
 	vec3 wn = normalize(v_wet_world_norm);
 	float wet_mask = ashfoxWetSkyMask(v_sky_exposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
 	float puddle_mask = 0.0;
@@ -207,12 +216,16 @@ void fragment() {
 		}
 	}
 	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
-	NORMAL_MAP = texture(normal_tex, UV).rgb;
+	if (has_normal) {
+		NORMAL_MAP = texture(normal_tex, UV).rgb;
+		NORMAL_MAP_DEPTH = actor_normal_scale;
+	}
 	if (puddle_mask > 0.001) {
 		float flatten = clamp(puddle_mask * ASHFOX_WET_NORMAL_FLATTEN, 0.0, 1.0);
 		NORMAL_MAP_DEPTH = 1.0 - flatten;
 		vec3 wet_view_n = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 		NORMAL = normalize(mix(NORMAL, wet_view_n, flatten));
 	}
+	METALLIC = actor_material ? actor_metallic : 0.0;
 	ROUGHNESS = rough;
 }

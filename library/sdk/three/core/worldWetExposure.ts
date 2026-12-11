@@ -105,9 +105,42 @@ function getShelterColumnGrid(
   return grid;
 }
 
-function isColumnOpenAtY(grid: ShelterColumnGrid, gx: number, gz: number, y: number): boolean {
-  if (gx < 0 || gx >= grid.cols || gz < 0 || gz >= grid.rows) return true;
-  return grid.maxTopY[gz * grid.cols + gx]! < y + ROOF_HEADROOM_M;
+type ShelterGridAt = (x: number, z: number) => ShelterColumnGrid | null;
+
+function isColumnOpenAtY(
+  grid: ShelterColumnGrid,
+  gx: number,
+  gz: number,
+  y: number,
+  neighbor?: ShelterGridAt,
+): boolean {
+  if (gx >= 0 && gx < grid.cols && gz >= 0 && gz < grid.rows) {
+    return grid.maxTopY[gz * grid.cols + gx]! < y + ROOF_HEADROOM_M;
+  }
+  const x = grid.minX + (gx + 0.5) * grid.cellSize;
+  const z = grid.minZ + (gz + 0.5) * grid.cellSize;
+  const adjacent = neighbor?.(x, z);
+  if (!adjacent || adjacent === grid) return true;
+  return isColumnOpenAtY(
+    adjacent,
+    Math.floor((x - adjacent.minX) / adjacent.cellSize),
+    Math.floor((z - adjacent.minZ) / adjacent.cellSize),
+    y,
+  );
+}
+
+/** Manifest-backed shelter columns include neighboring roof occupancy even while it is unloaded. */
+export function createShelterGridLookup(
+  manifest: Pick<AshfoxWorldManifest, 'size' | 'chunkSize' | 'chunks'>,
+): ShelterGridAt {
+  const chunks = new Map(manifest.chunks.map((c) => [`${c.cx}_${c.cz}`, c.boxColliders]));
+  const half = manifest.size * 0.5;
+  return (x, z) => {
+    const colliders = chunks.get(
+      `${Math.floor((x + half) / manifest.chunkSize)}_${Math.floor((z + half) / manifest.chunkSize)}`,
+    );
+    return colliders ? getShelterColumnGrid(colliders) : null;
+  };
 }
 
 function isInsideSubterraneanSpan(
@@ -151,6 +184,7 @@ export function queryChunkWetExposure(
   x: number,
   y: number,
   z: number,
+  neighbor?: ShelterGridAt,
 ): number {
   if (!chunk) return 1;
   if (isInsideSubterraneanSpan(chunk, manifest, x, y, z)) return 0;
@@ -167,11 +201,13 @@ export function queryChunkWetExposure(
   const cellMinX = grid.minX + gx * grid.cellSize;
   const cellMinZ = grid.minZ + gz * grid.cellSize;
   let minOpenEdge = Infinity;
-  if (isColumnOpenAtY(grid, gx - 1, gz, y)) minOpenEdge = Math.min(minOpenEdge, x - cellMinX);
-  if (isColumnOpenAtY(grid, gx + 1, gz, y))
+  if (isColumnOpenAtY(grid, gx - 1, gz, y, neighbor))
+    minOpenEdge = Math.min(minOpenEdge, x - cellMinX);
+  if (isColumnOpenAtY(grid, gx + 1, gz, y, neighbor))
     minOpenEdge = Math.min(minOpenEdge, cellMinX + grid.cellSize - x);
-  if (isColumnOpenAtY(grid, gx, gz - 1, y)) minOpenEdge = Math.min(minOpenEdge, z - cellMinZ);
-  if (isColumnOpenAtY(grid, gx, gz + 1, y))
+  if (isColumnOpenAtY(grid, gx, gz - 1, y, neighbor))
+    minOpenEdge = Math.min(minOpenEdge, z - cellMinZ);
+  if (isColumnOpenAtY(grid, gx, gz + 1, y, neighbor))
     minOpenEdge = Math.min(minOpenEdge, cellMinZ + grid.cellSize - z);
   if (minOpenEdge < OVERHANG_EAVE_M) {
     return OVERHANG_EAVE_EXPOSURE * (1 - Math.max(0, minOpenEdge) / OVERHANG_EAVE_M);
@@ -195,6 +231,39 @@ export function ensureInstancedWetExposureAttr(
   return attr;
 }
 
+/** Binds static scatter at stream-in, preserving template geometry and the original GLB. */
+export function bindStaticScatterWetExposure(
+  root: THREE.Object3D,
+  query: WorldWetExposureQuery,
+): () => void {
+  const owned: THREE.BufferGeometry[] = [];
+  root.updateWorldMatrix(true, true);
+  root.traverse((obj) => {
+    const mesh = obj as THREE.InstancedMesh;
+    if (!mesh.isInstancedMesh || mesh.userData.ashfoxRole !== 'scatter_solid') return;
+    mesh.geometry = mesh.geometry.clone();
+    owned.push(mesh.geometry);
+    const attr = ensureInstancedWetExposureAttr(mesh);
+    mesh.geometry.computeBoundingBox();
+    const bounds = mesh.geometry.boundingBox!;
+    const probe = new THREE.Vector3();
+    const bottom = new THREE.Vector3();
+    const top = new THREE.Vector3();
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, SCRATCH_MAT);
+      SCRATCH_MAT.premultiply(mesh.matrixWorld);
+      bounds.getCenter(probe);
+      bottom.copy(probe).setY(bounds.min.y).applyMatrix4(SCRATCH_MAT);
+      top.copy(probe).setY(bounds.max.y).applyMatrix4(SCRATCH_MAT);
+      const height = Math.max(0, top.y - bottom.y);
+      bottom.y += Math.min(0.5, Math.max(0.15, height * 0.5));
+      attr.setX(i, query(bottom.x, bottom.y, bottom.z));
+    }
+    attr.needsUpdate = true;
+  });
+  return () => owned.forEach((geometry) => geometry.dispose());
+}
+
 /** Pre-allocates `aAshfoxWetExposure` on every dynamic `InstancedMesh` so shaders never recompile. */
 export function prepareDynamicLifeWetExposure(root: THREE.Object3D): void {
   root.traverse((obj) => {
@@ -206,6 +275,13 @@ export function prepareDynamicLifeWetExposure(root: THREE.Object3D): void {
 }
 
 /** Returns (creating if absent) the live scalar exposure uniform ref owned by a dynamic entity root. */
+export function findEntityWetExposureOwner(node: THREE.Object3D): THREE.Object3D | undefined {
+  for (let cur: THREE.Object3D | null = node; cur; cur = cur.parent) {
+    if (ENTITY_EXPOSURE_REFS.has(cur)) return cur;
+  }
+  return undefined;
+}
+
 export function getEntityWetExposureRef(root: THREE.Object3D): AshfoxEntityWetExposureRef {
   let ref = ENTITY_EXPOSURE_REFS.get(root);
   if (!ref) {
@@ -230,7 +306,9 @@ export function prepareDynamicEntityWetExposure(root: THREE.Object3D): AshfoxEnt
     }
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const ud = mesh.userData as { __ashfoxEntityWetExposureRef?: AshfoxEntityWetExposureRef };
+    const ud = mesh.userData as {
+      __ashfoxEntityWetExposureRef?: AshfoxEntityWetExposureRef;
+    };
     if (!ud.__ashfoxEntityWetExposureRef) ud.__ashfoxEntityWetExposureRef = ref;
   });
   return ref;
@@ -241,6 +319,7 @@ export function syncDynamicLifeWetExposure(
   root: THREE.Object3D,
   query: WorldWetExposureQuery,
 ): void {
+  root.updateWorldMatrix(true, true);
   root.traverse((obj) => {
     const inst = obj as THREE.InstancedMesh;
     if (!inst.isInstancedMesh || !inst.visible || !inst.geometry) return;
@@ -251,6 +330,7 @@ export function syncDynamicLifeWetExposure(
       inst.getMatrixAt(i, SCRATCH_MAT);
       SCRATCH_MAT.decompose(SCRATCH_POS, SCRATCH_QUAT, SCRATCH_SCALE);
       if (SCRATCH_SCALE.x <= 1e-4 && SCRATCH_SCALE.y <= 1e-4 && SCRATCH_SCALE.z <= 1e-4) continue;
+      SCRATCH_POS.applyMatrix4(inst.matrixWorld);
       const next = query(SCRATCH_POS.x, SCRATCH_POS.y + 0.9, SCRATCH_POS.z);
       if (Math.abs(arr[i]! - next) > 1e-3) {
         arr[i] = next;
@@ -299,9 +379,6 @@ export function syncDynamicEntityWetExposure(
       syncDynamicLifeWetExposure(inst, query);
       return;
     }
-    if (obj === root) return;
-    const childRef = ENTITY_EXPOSURE_REFS.get(obj);
-    if (childRef && childRef !== ref) childRef.value = clamped;
   });
   return clamped;
 }

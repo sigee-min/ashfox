@@ -80,6 +80,48 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
 		return sm
 
+	func _build_actor_shader_mat(bm: BaseMaterial3D) -> ShaderMaterial:
+		var code: String = ASHFOX_WORLD_SCATTER_SHADER
+		if bm.cull_mode == BaseMaterial3D.CULL_DISABLED:
+			code = code.replace("cull_back", "cull_disabled")
+		elif bm.cull_mode == BaseMaterial3D.CULL_FRONT:
+			code = code.replace("cull_back", "cull_front")
+		if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR or bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_HASH:
+			code = code.replace("ROUGHNESS = rough;", "ROUGHNESS = rough; ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = actor_alpha_cutoff;")
+		elif bm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			code = code.replace("ROUGHNESS = rough;", "ROUGHNESS = rough; ALPHA = c.a;")
+		var sh := Shader.new()
+		sh.code = code
+		var sm := ShaderMaterial.new()
+		sm.shader = sh
+		sm.resource_name = bm.resource_name
+		sm.set_shader_parameter("actor_material", true)
+		sm.set_shader_parameter("has_albedo", bm.albedo_texture != null)
+		sm.set_shader_parameter("has_normal", bm.normal_enabled and bm.normal_texture != null)
+		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
+		sm.set_shader_parameter("normal_tex", bm.normal_texture)
+		sm.set_shader_parameter("albedo_col", bm.albedo_color)
+		sm.set_shader_parameter("actor_roughness", bm.roughness)
+		sm.set_shader_parameter("actor_metallic", bm.metallic)
+		sm.set_shader_parameter("actor_normal_scale", bm.normal_scale)
+		sm.set_shader_parameter("actor_alpha_cutoff", bm.alpha_scissor_threshold)
+		return sm
+
+	func _bind_actor_mesh_wetness(mi: MeshInstance3D, exposure: float) -> void:
+		if mi.mesh == null:
+			return
+		for surface in range(mi.mesh.get_surface_count()):
+			var mat := mi.get_active_material(surface)
+			if mat is BaseMaterial3D:
+				mat = _build_actor_shader_mat(mat)
+				if mi.material_override != null:
+					mi.material_override = mat
+				else:
+					mi.set_surface_override_material(surface, mat)
+			if mat is ShaderMaterial:
+				_apply_wetness_params_to_mat(mat)
+		mi.set_instance_shader_parameter("entity_sky_exposure", exposure)
+
 	static func _build_flora_shader_mat(mat: Material, is_ground: bool = true, is_leaf_block: bool = false, sun_dir: Vector3 = Vector3(0.45, 0.78, -0.42)) -> ShaderMaterial:
 		if not (mat is BaseMaterial3D):
 			return null
@@ -247,12 +289,10 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 	func _push_wetness_params() -> void:
 		_push_wetness_to_list(_terrain_arr_mats)
 		_push_wetness_to_list(_flora_mats)
-		for i in range(_crowd_mats.size() - 1, -1, -1):
-			var sm := _crowd_mats[i]
-			if sm == null or not is_instance_valid(sm):
-				_crowd_mats.remove_at(i)
-				continue
-			_apply_crowd_wetness_params_to_mat(sm)
+		for crowd in _bound_crowds:
+			if crowd != null and is_instance_valid(crowd.node):
+				for mat in crowd.materials:
+					_apply_crowd_wetness_params_to_mat(mat)
 		if _water_material is ShaderMaterial:
 			_apply_wetness_params_to_mat(_water_material as ShaderMaterial)
 		_push_wetness_to_list(_water_shader_mats)

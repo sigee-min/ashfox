@@ -4,7 +4,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk, type GameSoundVariant } from '../../src';
-import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 // Behavioural checks for the generated web runtime SDK: shared templates,
 // pooled audio, allocation-free hit tests, VFX pooling and instancing.
@@ -341,11 +341,12 @@ const runRuntimeChecks = async (): Promise<void> => {
     decodeAudio: audio.decodeAudio,
     createMediaElement: audio.createMediaElement,
   });
-
   // 2. A failed template load is not cached; the next spawn retries.
-  await assert.rejects(runtime.spawn('crowd.knight'), /transient/);
+  await assert.rejects(runtime.spawn('crowd.knight', { world: dryWorld }), /transient/);
   const actors = await Promise.all(
-    Array.from({ length: 8 }, (_, i) => runtime.spawn('crowd.knight', { position: [i, 0, 0] })),
+    Array.from({ length: 8 }, (_, i) =>
+      runtime.spawn('crowd.knight', { world: dryWorld, position: [i, 0, 0] }),
+    ),
   );
   assert.equal(
     loads.get('models/knight.glb'),

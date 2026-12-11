@@ -4,7 +4,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
-import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { dryWorld, gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -23,7 +23,7 @@ interface TestActor {
 }
 
 interface TestRuntime {
-  spawn(id: string): Promise<TestActor>;
+  spawn(id: string, opts: { world: typeof dryWorld }): Promise<TestActor>;
   getStats(): { readonly templates: number };
   dispose(): void;
 }
@@ -213,7 +213,7 @@ const main = async (): Promise<void> => {
     manifest: gameWireFixture(MANIFEST.assets),
     loader,
   });
-  const guard = await runtime.spawn('biped.guard');
+  const guard = await runtime.spawn('biped.guard', { world: dryWorld });
   const origHelm = (await guard.equip('armor_head', 'armor.iron_helm'))!;
 
   // 1. Valid replacement FIRST (armor_head), disappearing socket LATER (armor_hand_l),
@@ -270,7 +270,7 @@ const main = async (): Promise<void> => {
           started2.resolve();
           await pause2.promise;
         }
-        const child = await runtime.spawn(assetId);
+        const child = await runtime.spawn(assetId, { world: dryWorld });
         child.root.removeFromParent();
         if (assetId !== 'armor.iron_helm') stagedChildren.push(child);
         return child;

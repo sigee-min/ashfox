@@ -431,7 +431,7 @@ const run = async (): Promise<void> => {
     expWorld.dispose();
 
     // 2. setDamageState() rebuilds actor.lod cleanly
-    const actor = await runtime.spawn('creature.scout', { position: [0, 2, 0] });
+    const actor = await runtime.spawn('creature.scout', { world, position: [0, 2, 0] });
     const oldLod = actor.lod;
     assert.ok(oldLod instanceof THREE.LOD);
     await actor.setDamageState('damaged');

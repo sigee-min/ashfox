@@ -4,7 +4,7 @@
     {
         private readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
 
-        public void DrawCrowdBatch(Mesh mesh, int subMesh, Material material, Texture2D batTexture, float time, Vector4 normScale, Matrix4x4[] matrices, Vector4[] clips, Vector4[] states, int count)
+        public void DrawCrowdBatch(Mesh mesh, int subMesh, Material material, Texture2D batTexture, float time, Vector4 normScale, Matrix4x4[] matrices, Vector4[] clips, Vector4[] states, int count, AshfoxWetnessState wetness)
         {
             _mpb.Clear();
             _mpb.SetTexture("_AshfoxBatTex", batTexture);
@@ -12,11 +12,76 @@
             _mpb.SetVector("_AshfoxBatNormScale", normScale);
             _mpb.SetVectorArray("_AshfoxBatClip", clips);
             _mpb.SetVectorArray("_AshfoxBatState", states);
+            _mpb.SetFloat("uAshfoxSurfaceWetness", wetness.surfaceWetness);
+            _mpb.SetFloat("uAshfoxRainIntensity", wetness.rainIntensity);
             Graphics.DrawMeshInstanced(mesh, subMesh, material, matrices, count, _mpb);
         }
 
         public static void DrawInstancedBatch(Mesh mesh, int subMesh, Material material, Matrix4x4[] matrices, int count) =>
             Graphics.DrawMeshInstanced(mesh, subMesh, material, matrices, count);
+    }
+    // Static scatter uses the existing GPU-instancing path, keeping the renderer SRP-batcher contract.
+    internal sealed class AshfoxScatterDrawBatch
+    {
+        private readonly Mesh mesh;
+        private readonly Material material;
+        private readonly int subMesh, tier, layer;
+        private readonly LODGroup lod;
+        private readonly float[] transitions;
+        private readonly UnityEngine.Rendering.ShadowCastingMode shadows;
+        private readonly bool receiveShadows;
+        private readonly List<Matrix4x4> matrices = new List<Matrix4x4>();
+        private readonly List<float> exposures = new List<float>();
+        private readonly Matrix4x4[] matrixBuffer = new Matrix4x4[AshfoxInstancedBatch.MaxBatch];
+        private readonly float[] exposureBuffer = new float[AshfoxInstancedBatch.MaxBatch];
+        private readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
+
+        internal AshfoxScatterDrawBatch(MeshRenderer source, Mesh mesh, Material material, int subMesh)
+        {
+            this.mesh=mesh; this.material=material; this.subMesh=subMesh;
+            material.enableInstancing=true;
+            shadows=source.shadowCastingMode; receiveShadows=source.receiveShadows; layer=source.gameObject.layer;
+            lod=source.GetComponentInParent<LODGroup>();
+            if (lod != null)
+            {
+                var lods=lod.GetLODs();
+                transitions=new float[lods.Length];
+                for(int i=0;i<lods.Length;i++)
+                {
+                    transitions[i]=lods[i].screenRelativeTransitionHeight;
+                    foreach(var renderer in lods[i].renderers) if(renderer==source) tier=i;
+                }
+            }
+        }
+
+        internal void Add(Matrix4x4 matrix,float exposure) { matrices.Add(matrix); exposures.Add(exposure); }
+        private bool Visible(Camera camera)
+        {
+            if (lod==null) return true;
+            var scale=lod.transform.lossyScale;
+            float size=lod.size*Mathf.Max(Mathf.Abs(scale.x),Mathf.Abs(scale.y),Mathf.Abs(scale.z));
+            var center=lod.transform.TransformPoint(lod.localReferencePoint);
+            float distance=Vector3.Distance(camera.transform.position,center);
+            float denominator=camera.orthographic ? 2f*camera.orthographicSize : 2f*distance*Mathf.Tan(camera.fieldOfView*Mathf.Deg2Rad*0.5f);
+            float relative=size/Mathf.Max(1e-4f,denominator)*QualitySettings.lodBias;
+            return AshfoxWetBinding.LodTier(transitions, relative, QualitySettings.maximumLODLevel)==tier;
+        }
+
+        internal void Render(Camera camera,AshfoxWetnessState wetness)
+        {
+            if(mesh==null || material==null || !Visible(camera)) return;
+            for(int start=0;start<matrices.Count;start+=AshfoxInstancedBatch.MaxBatch)
+            {
+                int n=Math.Min(AshfoxInstancedBatch.MaxBatch,matrices.Count-start);
+                matrices.CopyTo(start,matrixBuffer,0,n);
+                exposures.CopyTo(start,exposureBuffer,0,n);
+                block.Clear();
+                block.SetFloatArray("_AshfoxScatterSkyExposure",exposureBuffer);
+                block.SetFloat("uAshfoxSurfaceWetness",wetness.surfaceWetness);
+                block.SetFloat("uAshfoxRainIntensity",wetness.rainIntensity);
+                Graphics.DrawMeshInstanced(mesh,subMesh,material,matrixBuffer,n,block,shadows,receiveShadows,layer);
+            }
+        }
     }
 // @ashfox:adapter-draw-end
 

@@ -278,7 +278,7 @@ class AshfoxWorldBatch:
 				bin_chunk = glb.slice(bin_off + 8, bin_off + 8 + bin_len)
 		return {"doc": parsed, "bin": bin_chunk}
 
-	static func _read_sky_exposure_accessor(doc: Dictionary, bin_chunk: PackedByteArray, acc_idx: int) -> PackedFloat32Array:
+	static func _read_attribute_accessor(doc: Dictionary, bin_chunk: PackedByteArray, acc_idx: int, components: int, unit: bool) -> PackedFloat32Array:
 		var accessors: Array = doc.get("accessors", [])
 		var views: Array = doc.get("bufferViews", [])
 		if acc_idx < 0 or acc_idx >= accessors.size():
@@ -295,7 +295,7 @@ class AshfoxWorldBatch:
 		if exts.has("EXT_meshopt_compression"):
 			var mo: Dictionary = exts["EXT_meshopt_compression"]
 			if str(mo.get("mode", "")) != "ATTRIBUTES":
-				return PackedByteArray() as Variant if false else PackedFloat32Array()
+				return PackedFloat32Array()
 			var mo_off: int = int(mo.get("byteOffset", 0))
 			var mo_len: int = int(mo.get("byteLength", 0))
 			var mo_stride: int = int(mo.get("byteStride", 4))
@@ -315,22 +315,42 @@ class AshfoxWorldBatch:
 		var acc_off: int = int(acc.get("byteOffset", 0))
 		var elem_bytes: int = 1 if comp_type == 5121 else (2 if comp_type == 5123 else 4)
 		if stride <= 0:
-			stride = elem_bytes
+			stride = elem_bytes * components
 		var out := PackedFloat32Array()
-		out.resize(count)
+		out.resize(count * components)
 		for i in range(count):
-			var off: int = acc_off + i * stride
-			if off + elem_bytes > raw.size():
-				out[i] = 1.0
-				continue
-			if comp_type == 5121:
-				out[i] = float(raw[off]) / 255.0 if normalized else clampf(float(raw[off]), 0.0, 1.0)
-			elif comp_type == 5123:
-				var u16: int = raw.decode_u16(off)
-				out[i] = float(u16) / 65535.0 if normalized else clampf(float(u16), 0.0, 1.0)
-			else:
-				out[i] = clampf(raw.decode_float(off), 0.0, 1.0)
+			for c in range(components):
+				var off: int = acc_off + i * stride + c * elem_bytes
+				if off + elem_bytes > raw.size():
+					return PackedFloat32Array()
+				var value: float
+				if comp_type == 5121:
+					value = float(raw[off]) / 255.0 if normalized else float(raw[off])
+				elif comp_type == 5123:
+					var u16: int = raw.decode_u16(off)
+					value = float(u16) / 65535.0 if normalized else float(u16)
+				else:
+					value = raw.decode_float(off)
+				out[i * components + c] = clampf(value, 0.0, 1.0) if unit else value
 		return out
+
+	static func _read_sky_exposure_accessor(doc: Dictionary, bin_chunk: PackedByteArray, acc_idx: int) -> PackedFloat32Array:
+		return _read_attribute_accessor(doc, bin_chunk, acc_idx, 1, true)
+
+	static func _read_instance_transforms(doc: Dictionary, bin_chunk: PackedByteArray, attrs: Dictionary) -> Array[Transform3D]:
+		var result: Array[Transform3D] = []
+		var tr := _read_attribute_accessor(doc, bin_chunk, int(attrs.get("TRANSLATION", -1)), 3, false)
+		var ro := _read_attribute_accessor(doc, bin_chunk, int(attrs.get("ROTATION", -1)), 4, false)
+		var sc := _read_attribute_accessor(doc, bin_chunk, int(attrs.get("SCALE", -1)), 3, false)
+		var n: int = int(tr.size() / 3.0)
+		if ro.size() != n * 4 or sc.size() != n * 3:
+			return result
+		for i in range(n):
+			var p := Vector3(tr[i * 3], tr[i * 3 + 1], tr[i * 3 + 2])
+			var q := Quaternion(ro[i * 4], ro[i * 4 + 1], ro[i * 4 + 2], ro[i * 4 + 3])
+			var scale := Vector3(sc[i * 3], sc[i * 3 + 1], sc[i * 3 + 2])
+			result.append(Transform3D(Basis(q.normalized()).scaled_local(scale), p))
+		return result
 
 	static func _bind_sky_exposure_on_mesh_instance(mi: MeshInstance3D, doc: Dictionary, bin_chunk: PackedByteArray, mesh_idx: int) -> bool:
 		var meshes: Array = doc.get("meshes", [])
@@ -347,17 +367,21 @@ class AshfoxWorldBatch:
 		for s in range(surf_count):
 			var arrays: Array = mi.mesh.surface_get_arrays(s)
 			var flags: int = mi.mesh.surface_get_format(s)
-			var prim_type := mi.mesh.surface_get_primitive_type(s)
+			var prim_type: int = mi.mesh.surface_get_primitive_type(s)
 			var mat := mi.mesh.surface_get_material(s)
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var vals := PackedFloat32Array()
 			if s < count_min:
 				var attrs: Dictionary = prims[s].get("attributes", {})
 				if attrs.has("_SKY_EXPOSURE"):
-					var vals := _read_sky_exposure_accessor(doc, bin_chunk, int(attrs["_SKY_EXPOSURE"]))
-					var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX] if arrays.size() > Mesh.ARRAY_VERTEX else PackedVector3Array()
-					if not vals.is_empty() and vals.size() == verts.size():
-						arrays[Mesh.ARRAY_CUSTOM0] = vals
-						flags = (flags & ~(Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)) | (Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | Mesh.ARRAY_FORMAT_CUSTOM0
+					vals = _read_sky_exposure_accessor(doc, bin_chunk, int(attrs["_SKY_EXPOSURE"]))
+					if vals.size() == verts.size():
 						any_bound = true
+			if vals.size() != verts.size():
+				vals.resize(verts.size())
+				vals.fill(-1.0)
+			arrays[Mesh.ARRAY_CUSTOM0] = vals
+			flags = (flags & ~(Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)) | (Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | Mesh.ARRAY_FORMAT_CUSTOM0
 			rebuilt.add_surface_from_arrays(prim_type, arrays, [], {}, flags)
 			if mat != null:
 				rebuilt.surface_set_material(s, mat)
@@ -385,11 +409,40 @@ class AshfoxWorldBatch:
 			return parent.get_child(slot_idx)
 		return null
 
+	# A host importer may expand instances, import a MultiMesh, or import the base mesh.
+	# For the base/MultiMesh paths the exported TRS is the authority; never read GPU transforms back.
+	static func _prepare_scatter_instance_node(node: Node3D, transforms: Array[Transform3D], extras: Dictionary) -> MultiMeshInstance3D:
+		var target: MultiMeshInstance3D
+		if node is MultiMeshInstance3D:
+			target = node
+		else:
+			var source := node as MeshInstance3D
+			target = MultiMeshInstance3D.new()
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = source.mesh
+			target.multimesh = mm
+			target.transform = source.transform
+			target.name = source.name
+			target.material_override = source.material_override
+			source.replace_by(target, true)
+			source.queue_free()
+		target.set_meta("extras", extras)
+		target.set_meta("ashfox_instance_transforms", transforms)
+		return target
+
 	static func _bind_sky_exposure_node_recursive(node: Node, doc: Dictionary, bin_chunk: PackedByteArray, gltf_nodes: Array, node_idx: int) -> int:
 		if node == null or node_idx < 0 or node_idx >= gltf_nodes.size():
 			return 0
 		var bound: int = 0
 		var gn: Dictionary = gltf_nodes[node_idx]
+		var ext: Dictionary = gn.get("extensions", {}).get("EXT_mesh_gpu_instancing", {})
+		if not ext.is_empty() and gn.get("extras", {}).get("ashfoxRole", "") == "scatter_solid":
+			node.set_meta("ashfox_instanced_scatter", true)
+			if node is MeshInstance3D or node is MultiMeshInstance3D:
+				var transforms := _read_instance_transforms(doc, bin_chunk, ext.get("attributes", {}))
+				if not transforms.is_empty():
+					node = _prepare_scatter_instance_node(node, transforms, gn.get("extras", {}))
 		if node is MeshInstance3D:
 			if gn.has("mesh"):
 				if _bind_sky_exposure_on_mesh_instance(node as MeshInstance3D, doc, bin_chunk, int(gn["mesh"])):

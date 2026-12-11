@@ -268,7 +268,7 @@ Shader "Ashfox/WorldFoliageMask"
                 float fogFactor = unity_FogParams.x * aerialDist;
                 float expFog = 1.0 - exp2(-(fogFactor * fogFactor));
                 o.vAshfoxAerial = float4(scatterCol, clamp(max(rayleighT, expFog), 0.0, 0.96));
-                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 ? saturate(v.uv2.x) : 1.0;
+                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 && v.uv2.x >= 0.0 ? saturate(v.uv2.x) : 1.0;
                 return o;
             }
 

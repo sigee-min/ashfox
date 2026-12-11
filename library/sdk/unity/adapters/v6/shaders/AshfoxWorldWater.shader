@@ -225,7 +225,7 @@ Shader "Ashfox/WorldWater"
               return skyIrradiance + sunIrradiance * saturate(sunNdotL);
             }
 
-            float3 ashfoxWaterExtinction(float3 riverExtinction, float3 marineExtinction, float marine, float clarity) {
+            float3 ashfoxWaterExtinction(float3 riverExtinction, float3 marineExtinction, float marine, float clarity01) {
               return lerp(riverExtinction, marineExtinction, saturate(marine)) * (1.35 - 0.85 * saturate(clarity));
             }
 
@@ -434,7 +434,7 @@ Shader "Ashfox/WorldWater"
                 o.reflPos = ComputeScreenPos(mul(_AshfoxWaterReflVP, float4(worldPos, 1.0)));
                 float skyAccess = ashfoxWaterSkyAccess(worldPos);
                 o.vSkyAccess = skyAccess;
-                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 ? saturate(v.uv2.x) : skyAccess;
+                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 && v.uv2.x >= 0.0 ? saturate(v.uv2.x) : skyAccess;
                 float3 camVec = _WorldSpaceCameraPos - worldPos;
                 float aerialDist = length(camVec);
                 float3 aerialDir = -(camVec / max(aerialDist, 0.0001));

@@ -142,30 +142,21 @@ const buildChunkLods = (
 ) => {
   const hf = product.heightfield;
   const [blocks, steps] = [chunkLodBlockSizes(hf), chunkLodSteps(hf)];
-  const lods = steps.map((step, k) =>
-    buildVoxelRegionMesh(
-      product,
-      originX,
-      originZ,
-      hf.chunkSize,
-      step,
-      k === 0
-        ? { settings, lightBake }
-        : {
-            downsample: {
-              mode: 'ceilMax',
-              layerM: blocks[k]!,
-              baseStepM: blocks[0]!,
-            },
-            settings,
-            lightBake,
-          },
-    ),
-  ) as [VoxelRegionMesh, VoxelRegionMesh, VoxelRegionMesh];
+  const lod0 = buildVoxelRegionMesh(product, originX, originZ, hf.chunkSize, steps[0], {
+    settings,
+    lightBake,
+  });
+  const coarse = (k: 1 | 2) =>
+    buildVoxelRegionMesh(product, originX, originZ, hf.chunkSize, steps[k], {
+      downsample: { mode: 'ceilMax', layerM: blocks[k], baseStepM: blocks[0] },
+      settings,
+      lightBake,
+      skyExposureSampler: lod0.skyExposureSampler,
+    });
   return {
-    lod0: lods[0],
-    lod1: lods[1],
-    lod2: lods[2],
+    lod0,
+    lod1: coarse(1),
+    lod2: coarse(2),
     distances: worldLodDistances(hf),
   };
 };

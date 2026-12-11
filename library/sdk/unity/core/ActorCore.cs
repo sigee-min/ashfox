@@ -26,8 +26,9 @@
         private readonly AshfoxCrowdDrawAdapter _drawAdapter = new AshfoxCrowdDrawAdapter();
         private readonly Action _onDispose; private AshfoxCrowdClip _defaultClip; private Vector4 _normScale = new Vector4(1f, 1f, 1f, 0f); private float _time; private int _nextId; private bool _disposed;
 
-        public AshfoxCrowdBatch(Texture2D batTexture, bool ownsTexture, Mesh mesh, Material material, int subMesh, IReadOnlyDictionary<string, AshfoxCrowdClip> clips, int capacity, Action onDispose = null, Vector3? normalScale = null)
+        public AshfoxCrowdBatch(Texture2D batTexture, bool ownsTexture, Mesh mesh, Material material, int subMesh, IReadOnlyDictionary<string, AshfoxCrowdClip> clips, int capacity, AshfoxWorldHandle world, Action onDispose = null, Vector3? normalScale = null)
         {
+            World = world ?? throw new ArgumentNullException(nameof(world));
             _batTexture = batTexture; _ownsTexture = ownsTexture; _material = material; _subMesh = subMesh; _onDispose = onDispose;
             if (mesh != null)
             {
@@ -40,6 +41,7 @@
             if (clips != null) foreach (var kv in clips) { _clips[kv.Key] = kv.Value; if (_defaultClip == null) _defaultClip = kv.Value; }
         }
 
+        public AshfoxWorldHandle World { get; }
         public int Capacity { get; }
         public int Count => _matrices.Count;
         public int DrawCallCount => (_matrices.Count + MaxBatch - 1) / MaxBatch;
@@ -70,14 +72,14 @@
             return true;
         }
 
-        public void SyncWetExposure(Func<Vector3, float> queryExposure)
+        public void SyncWetExposure()
         {
-            if (_disposed || queryExposure == null) return;
+            if (_disposed || World.IsDisposed) return;
             for (int i = 0; i < _matrices.Count; i++)
             {
                 var c = _matrices[i].GetColumn(3);
                 var s = _stateVecs[i];
-                s.z = Mathf.Clamp01(queryExposure(new Vector3(c.x, c.y + 0.9f, c.z)));
+                s.z = AshfoxWetBinding.EntityExposure(c.x,c.y,c.z,(x,y,z) => World.QueryWetExposureAt(new Vector3(x,y,z)));
                 _stateVecs[i] = s;
             }
         }
@@ -105,12 +107,12 @@
 
         public void Render()
         {
-            if (_disposed || _mesh == null || _material == null || _batTexture == null) return;
+            if (_disposed || World.IsDisposed || _mesh == null || _material == null || _batTexture == null) return;
             for (int start = 0; start < _matrices.Count; start += MaxBatch)
             {
                 int n = Mathf.Min(MaxBatch, _matrices.Count - start);
                 _matrices.CopyTo(start, _matBuf, 0, n); _clipVecs.CopyTo(start, _clipBuf, 0, n); _stateVecs.CopyTo(start, _stateBuf, 0, n);
-                _drawAdapter.DrawCrowdBatch(_mesh, _subMesh, _material, _batTexture, _time, _normScale, _matBuf, _clipBuf, _stateBuf, n);
+                _drawAdapter.DrawCrowdBatch(_mesh, _subMesh, _material, _batTexture, _time, _normScale, _matBuf, _clipBuf, _stateBuf, n, World.GetWetness());
             }
         }
 
@@ -193,13 +195,22 @@ namespace Ashfox.Runtime
         private readonly List<Material> _ownedWetMats = new List<Material>();
         private readonly Dictionary<Material, Material> _wetMatMap = new Dictionary<Material, Material>();
 
-        public float SyncWetExposure(Func<Vector3, float> queryExposure)
+        public AshfoxWorldHandle World { get; private set; }
+
+        internal void BindOwningWorld(AshfoxWorldHandle world)
         {
-            if (LifecycleState == "disposed" || queryExposure == null) return WetExposure;
+            if (World != null && World != world) throw new InvalidOperationException("Actor already has an owning world");
+            World = world;
+            SyncWetExposure();
+        }
+
+        public float SyncWetExposure()
+        {
+            if (LifecycleState == "disposed" || World == null || World.IsDisposed) return WetExposure;
             var pos = transform.position;
-            WetExposure = Mathf.Clamp01(queryExposure(new Vector3(pos.x, pos.y + 0.9f, pos.z)));
+            WetExposure = AshfoxWetBinding.EntityExposure(pos.x,pos.y,pos.z,(x,y,z) => World.QueryWetExposureAt(new Vector3(x,y,z)));
             ApplyWetExposureToRenderers(WetExposure);
-            foreach (var eq in _equipped.Values) if (eq != null) eq.SyncWetExposure(queryExposure);
+            foreach (var eq in _equipped.Values) if (eq != null) eq.SyncWetExposure();
             return WetExposure;
         }
 
@@ -215,15 +226,25 @@ namespace Ashfox.Runtime
                 for (int i = 0; i < mats.Length; i++)
                 {
                     var m = mats[i];
-                    if (m == null || !m.HasProperty("_AshfoxEntitySkyExposure")) continue;
+                    if (m == null) continue;
                     if (!_wetMatMap.TryGetValue(m, out var owned) || owned == null)
                     {
-                        owned = new Material(m) { name = m.name + "_actor_wet" };
+                        var wetShader = Shader.Find("Ashfox/WorldLeafBlock");
+                        if (wetShader == null) throw new InvalidOperationException("Missing Ashfox actor wetness shader");
+                        owned = new Material(wetShader) { name = m.name + "_actor_wet", enableInstancing = true };
+                        owned.CopyPropertiesFromMaterial(m);
+                        if (m.HasProperty("_BaseMap")) owned.SetTexture("_MainTex", m.GetTexture("_BaseMap"));
+                        if (m.HasProperty("_BaseColor")) owned.SetColor("_Color", m.GetColor("_BaseColor"));
+                        if (m.HasProperty("_Smoothness")) owned.SetFloat("_Glossiness", m.GetFloat("_Smoothness"));
+                        bool cutout = m.IsKeywordEnabled("_ALPHATEST_ON") || m.GetTag("RenderType", false) == "TransparentCutout";
+                        owned.SetFloat("_IsOpaque", cutout ? 0f : 1f);
+                        if (!cutout) { owned.renderQueue = m.renderQueue; owned.SetOverrideTag("RenderType", m.GetTag("RenderType", false)); }
                         _wetMatMap[m] = owned;
                         _wetMatMap[owned] = owned;
                         _ownedWetMats.Add(owned);
                     }
                     owned.SetFloat("_AshfoxEntitySkyExposure", exposure);
+                    owned.SetFloat("_AshfoxEntitySurfaceWetness", World.GetWetness().surfaceWetness);
                     if (mats[i] != owned) { mats[i] = owned; changed = true; }
                 }
                 if (changed) r.sharedMaterials = mats;
@@ -397,6 +418,7 @@ namespace Ashfox.Runtime
             child.Initialize(_runtime, assetId ?? socket, hooks, hooks?.colliders);
             AlignGripToMount(child, go.transform);
             _equipped[socket] = child;
+            if (World != null) child.BindOwningWorld(World);
             ApplyEquippedOffhandIk();
             return child;
         }

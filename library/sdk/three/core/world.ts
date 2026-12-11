@@ -35,6 +35,7 @@ import {
   sampleSubVerticalSpanAt,
 } from './worldSubQuery';
 import {
+  createShelterGridLookup,
   prepareDynamicEntityWetExposure,
   prepareDynamicLifeWetExposure,
   queryChunkWetExposure,
@@ -53,11 +54,13 @@ import type {
 import {
   applyWaterUniformConfig,
   createAshfoxWaterMaterial,
-  createAshfoxWaterVariant,
+  waterMaterialForGeometry,
   extractWaterRippleMap,
 } from './worldWater';
 import { createAshfoxPlanarWaterController, type AshfoxWaterHeightBins } from './worldWaterPlanar';
 import { bindWorldRootPom } from './worldWaterPom';
+
+const ENTITY_WORLD_OWNERS = new WeakMap<THREE.Object3D, AshfoxWorldHandle>();
 
 function createWorldHandle(
   manifest: AshfoxWorldManifest,
@@ -126,9 +129,7 @@ function createWorldHandle(
     underwaterClarity = cfg.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
   };
   let ownedWaterMat: THREE.ShaderMaterial | null = null;
-  let ownedWaterMaskedMat: THREE.ShaderMaterial | null = null;
-  let ownedCascadeMat: THREE.ShaderMaterial | null = null;
-  let ownedCascadeMaskedMat: THREE.ShaderMaterial | null = null;
+  const waterVariants = new Map<string, THREE.ShaderMaterial>();
   let customWaterMat: THREE.Material | null = null;
   const waterTime = new WorldFrameClock();
   const dynamicEntities = new Set<THREE.Object3D>();
@@ -147,12 +148,10 @@ function createWorldHandle(
       (waterMeshes.size > 0
         ? (ownedWaterMat ??= createAshfoxWaterMaterial(waterMeshes, exportedWaterCfg, {
             hasSkyExposure: false,
+            hasSkyAccess: false,
+            hasDepth: false,
           }))
         : null);
-    let anyMasked = false;
-    let anyUnmasked = false;
-    let anyCascade = false;
-    let anyCascadeMasked = false;
     if (activeMat) {
       if (!customWaterMat && ownedWaterMat) {
         if (exportedWaterCfg) applyWaterUniformConfig(ownedWaterMat.uniforms, exportedWaterCfg);
@@ -163,52 +162,13 @@ function createWorldHandle(
             ownedWaterMat.uniforms.uHasRippleMap!.value = 1;
           }
         }
-        if (
-          !(ownedWaterMat.uniforms.uHasDepth!.value > 0.5) &&
-          [...waterMeshes].some((m) => Boolean(m.geometry?.getAttribute('_water_depth')))
-        ) {
-          ownedWaterMat.uniforms.uHasDepth!.value = 1;
-        }
-        if (
-          !(ownedWaterMat.uniforms.uHasSkyAccess!.value > 0.5) &&
-          [...waterMeshes].some((m) => Boolean(m.geometry?.getAttribute('_sky_access')))
-        ) {
-          ownedWaterMat.uniforms.uHasSkyAccess!.value = 1;
-        }
       }
       for (const mesh of waterMeshes) {
         if (!customWaterMat && ownedWaterMat) {
           const isCascade = Boolean(
             (mesh.userData as { ashfoxIsCascadeWater?: boolean }).ashfoxIsCascadeWater,
           );
-          const hasExp = Boolean(mesh.geometry?.getAttribute('_sky_exposure'));
-          if (isCascade) {
-            if (hasExp) {
-              ownedCascadeMaskedMat ??= createAshfoxWaterVariant(ownedWaterMat, {
-                cascade: true,
-                hasSkyExposure: true,
-              });
-              mesh.material = ownedCascadeMaskedMat;
-              anyCascadeMasked = true;
-            } else {
-              ownedCascadeMat ??= createAshfoxWaterVariant(ownedWaterMat, {
-                cascade: true,
-                hasSkyExposure: false,
-              });
-              mesh.material = ownedCascadeMat;
-              anyCascade = true;
-            }
-          } else if (hasExp) {
-            ownedWaterMaskedMat ??= createAshfoxWaterVariant(ownedWaterMat, {
-              cascade: false,
-              hasSkyExposure: true,
-            });
-            mesh.material = ownedWaterMaskedMat;
-            anyMasked = true;
-          } else {
-            mesh.material = ownedWaterMat;
-            anyUnmasked = true;
-          }
+          mesh.material = waterMaterialForGeometry(ownedWaterMat, waterVariants, mesh, isCascade);
         } else {
           mesh.material = activeMat;
         }
@@ -218,11 +178,7 @@ function createWorldHandle(
       unregisterWaterPostEntries(scene, waterMeshes, activeWaterMats);
       activeWaterMats.clear();
       if (!customWaterMat && ownedWaterMat) {
-        if (anyUnmasked) activeWaterMats.add(ownedWaterMat);
-        if (anyMasked && ownedWaterMaskedMat) activeWaterMats.add(ownedWaterMaskedMat);
-        if (anyCascade && ownedCascadeMat) activeWaterMats.add(ownedCascadeMat);
-        if (anyCascadeMasked && ownedCascadeMaskedMat) activeWaterMats.add(ownedCascadeMaskedMat);
-        if (activeWaterMats.size === 0) activeWaterMats.add(ownedWaterMat);
+        for (const mesh of waterMeshes) activeWaterMats.add(mesh.material as THREE.ShaderMaterial);
       } else if (
         customWaterMat &&
         (customWaterMat as THREE.ShaderMaterial).isShaderMaterial &&
@@ -367,6 +323,7 @@ function createWorldHandle(
       horizonTiles.refresh(loadedKeys);
     },
     isDisposed: () => disposed,
+    queryWetExposure: (x, y, z) => handle.queryWetExposureAt(x, y, z),
     bindWindowMaterials: lighting.bindWindows,
     unbindWindowMaterials: lighting.unbindWindows,
   });
@@ -396,6 +353,8 @@ function createWorldHandle(
     column.set(cz, `${cx}_${cz}`);
   }
 
+  const shelterGridAt = createShelterGridLookup(manifest);
+  const wetQueryPosition = new THREE.Vector3();
   const handle: AshfoxWorldHandle = {
     id: manifest.id,
     manifest,
@@ -447,23 +406,35 @@ function createWorldHandle(
     },
     getWetness: () => wetness.getState(),
     queryWetExposureAt(wx, wy, wz) {
+      const pos = root.worldToLocal(wetQueryPosition.set(wx, wy, wz));
       const halfSz = manifest.size * 0.5;
-      const cx = Math.floor((wx + halfSz) / manifest.chunkSize);
-      const cz = Math.floor((wz + halfSz) / manifest.chunkSize);
+      const cx = Math.floor((pos.x + halfSz) / manifest.chunkSize);
+      const cz = Math.floor((pos.z + halfSz) / manifest.chunkSize);
       const chunk = streamer.loaded.get(`${cx}_${cz}`)?.handle;
-      return queryChunkWetExposure(chunk, manifest, wx, wy, wz);
+      return queryChunkWetExposure(chunk, manifest, pos.x, pos.y, pos.z, shelterGridAt);
     },
     bindDynamicEntity(entityRoot) {
-      if (disposed) return () => {};
-      prepareDynamicEntityWetExposure(entityRoot);
-      dynamicEntities.add(entityRoot);
-      atmosphere?.prepareRoot(entityRoot);
-      syncDynamicEntityWetExposure(entityRoot, handle.queryWetExposureAt);
+      if (disposed) throw new Error('Owning world is disposed');
+      if (ENTITY_WORLD_OWNERS.has(entityRoot))
+        throw new Error('Entity already has an owning world');
+      ENTITY_WORLD_OWNERS.set(entityRoot, handle);
+      try {
+        prepareDynamicEntityWetExposure(entityRoot);
+        dynamicEntities.add(entityRoot);
+        atmosphere?.prepareRoot(entityRoot);
+        syncDynamicEntityWetExposure(entityRoot, handle.queryWetExposureAt);
+      } catch (err) {
+        ENTITY_WORLD_OWNERS.delete(entityRoot);
+        dynamicEntities.delete(entityRoot);
+        atmosphere?.releaseRoot(entityRoot);
+        throw err;
+      }
       let unbound = false;
       return () => {
         if (unbound) return;
         unbound = true;
         dynamicEntities.delete(entityRoot);
+        if (ENTITY_WORLD_OWNERS.get(entityRoot) === handle) ENTITY_WORLD_OWNERS.delete(entityRoot);
         atmosphere?.releaseRoot(entityRoot);
       };
     },
@@ -597,18 +568,15 @@ function createWorldHandle(
       }
       post?.dispose();
       post = undefined;
+      for (const entity of dynamicEntities) ENTITY_WORLD_OWNERS.delete(entity);
       dynamicEntities.clear();
       atmosphere?.dispose();
       atmosphere = undefined;
       waterMeshes.clear();
       ownedWaterMat?.dispose();
       ownedWaterMat = null;
-      ownedWaterMaskedMat?.dispose();
-      ownedWaterMaskedMat = null;
-      ownedCascadeMat?.dispose();
-      ownedCascadeMat = null;
-      ownedCascadeMaskedMat?.dispose();
-      ownedCascadeMaskedMat = null;
+      for (const variant of waterVariants.values()) variant.dispose();
+      waterVariants.clear();
       for (const m of floraClones.values()) m.dispose();
       floraClones.clear();
       horizon.removeFromParent();

@@ -223,15 +223,33 @@
 						max_top_y[row_off + gx] = top_y
 		return {"minX": origin_x, "minZ": origin_z, "cellSize": cell_size, "cols": cols, "rows": rows, "maxTopY": max_top_y}
 
-	static func _is_shelter_col_open(grid: Dictionary, gx: int, gz: int, y: float) -> bool:
+	func _shelter_grid(cx: int, cz: int) -> Dictionary:
+		var key := "%d_%d" % [cx, cz]
+		if not _shelter_grids.has(key):
+			_shelter_grids[key] = _build_chunk_shelter_grid(_find_chunk_meta(cx, cz).get("boxColliders", []))
+		return _shelter_grids[key]
+
+	func _is_shelter_col_open(grid: Dictionary, gx: int, gz: int, y: float, check_neighbor: bool = true) -> bool:
 		var cols: int = int(grid["cols"])
 		var rows: int = int(grid["rows"])
-		if gx < 0 or gx >= cols or gz < 0 or gz >= rows:
+		if gx >= 0 and gx < cols and gz >= 0 and gz < rows:
+			var tops: PackedFloat32Array = grid["maxTopY"]
+			return tops[gz * cols + gx] < y + 0.35
+		if not check_neighbor:
 			return true
-		var tops: PackedFloat32Array = grid["maxTopY"]
-		return tops[gz * cols + gx] < y + 0.35
+		var cell: float = float(grid["cellSize"])
+		var x: float = float(grid["minX"]) + (float(gx) + 0.5) * cell
+		var z: float = float(grid["minZ"]) + (float(gz) + 0.5) * cell
+		var half: float = float(manifest["size"]) * 0.5
+		var chunk_size: float = float(manifest["chunkSize"])
+		var adjacent := _shelter_grid(int(floor((x + half) / chunk_size)), int(floor((z + half) / chunk_size)))
+		if adjacent.is_empty():
+			return true
+		var step: float = float(adjacent["cellSize"])
+		return _is_shelter_col_open(adjacent, int(floor((x - float(adjacent["minX"])) / step)), int(floor((z - float(adjacent["minZ"])) / step)), y, false)
 
-	func query_wet_exposure_at(pos: Vector3) -> float:
+	func query_wet_exposure_at(world_pos: Vector3) -> float:
+		var pos := root.to_local(world_pos)
 		var half: float = float(manifest.get("size", 64.0)) * 0.5
 		var chunk_size: float = maxf(1.0, float(manifest.get("chunkSize", 32.0)))
 		var cx: int = int(floor((pos.x + half) / chunk_size))
@@ -251,10 +269,7 @@
 			for s in spans:
 				if pos.y >= float(s["floorY"]) - 0.8 and pos.y <= float(s["ceilingY"]) + 0.35:
 					return 0.0
-		if not _shelter_grids.has(key):
-			var meta := _find_chunk_meta(cx, cz)
-			_shelter_grids[key] = _build_chunk_shelter_grid(meta.get("boxColliders", []))
-		var grid: Dictionary = _shelter_grids[key]
+		var grid := _shelter_grid(cx, cz)
 		if grid.is_empty():
 			return 1.0
 		var cell_size: float = float(grid["cellSize"])

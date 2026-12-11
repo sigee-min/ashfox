@@ -87,24 +87,34 @@ const mkWorldManifest = (chunks: unknown[]): AshfoxWorldManifest =>
   const atmo = createAshfoxWorldAtmosphere(scene);
   const root = new THREE.Group();
   scene.add(root);
-  atmo.attach(root);
-  atmo.setEnabled(true);
   const c1 = mkPair();
   const c2 = mkPair();
   root.add(c1, c2);
-  atmo.prepareRoot(c1);
+  atmo.attach(root);
+  atmo.setEnabled(true);
   const variant1 = (c1.children[1] as THREE.Mesh).material as THREE.MeshStandardMaterial;
   let disposed = 0;
   variant1.addEventListener('dispose', () => {
     disposed += 1;
   });
-  atmo.prepareRoot(c2);
   const variant2 = (c2.children[1] as THREE.Mesh).material as THREE.MeshStandardMaterial;
   assert.equal(variant2, variant1, 'second chunk reuses existing owned wet variant (0 leaks)');
   atmo.releaseRoot(c1);
   assert.equal(disposed, 0, 'variant stays alive while chunk 2 still references it');
   atmo.releaseRoot(c2);
   assert.equal(disposed, 1, 'variant automatically disposes when last referencing chunk unloads');
+  c1.removeFromParent();
+  c2.removeFromParent();
+  const reloaded = mkPair();
+  root.add(reloaded);
+  atmo.prepareRoot(reloaded);
+  const recreated = (reloaded.children[1] as THREE.Mesh).material;
+  assert.notEqual(
+    recreated,
+    variant1,
+    'reload allocates a fresh variant after last owner unloaded',
+  );
+  atmo.releaseRoot(reloaded);
   atmo.dispose();
   sharedMat.dispose();
 }
@@ -131,6 +141,7 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
     }
     return g;
   };
+  const terrainMat = new THREE.MeshStandardMaterial({ name: 'world_terrain' });
   const mkWaterChunk = (hasExp: boolean) => {
     const g = new THREE.Group();
     const geo = new THREE.PlaneGeometry(4, 4);
@@ -141,6 +152,39 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
     const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ name: 'world_water' }));
     m.userData.ashfoxRole = 'water';
     g.add(m);
+    if (hasExp) {
+      const cave = geo.clone();
+      cave.deleteAttribute('_sky_exposure');
+      cave.setAttribute(
+        '_sky_access',
+        new THREE.BufferAttribute(new Float32Array(4).fill(0.03), 1),
+      );
+      const caveWater = new THREE.Mesh(
+        cave,
+        new THREE.MeshStandardMaterial({ name: 'world_water' }),
+      );
+      caveWater.userData.ashfoxRole = 'water';
+      g.add(caveWater);
+      const indoor = new THREE.BoxGeometry();
+      indoor.setAttribute(
+        '_sky_exposure',
+        new THREE.BufferAttribute(new Float32Array(24).fill(0), 1),
+      );
+      g.add(
+        new THREE.Mesh(indoor, terrainMat),
+        new THREE.Mesh(new THREE.BoxGeometry(), terrainMat),
+      );
+      const scatterGeo = new THREE.BoxGeometry(1, 1, 1);
+      const scatter = new THREE.InstancedMesh(
+        scatterGeo,
+        new THREE.MeshStandardMaterial({ name: 'world_scatter' }),
+        2,
+      );
+      scatter.userData.ashfoxRole = 'scatter_solid';
+      scatter.setMatrixAt(0, new THREE.Matrix4().makeTranslation(8, 1.5, 8));
+      scatter.setMatrixAt(1, new THREE.Matrix4().makeTranslation(20, 1.5, 20));
+      g.add(scatter);
+    }
     return g;
   };
 
@@ -158,7 +202,15 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
         height: 1,
         fps: 10,
         format: 'rgba16f',
-        clips: { idle: { id: 0, startRow: 0, frameCount: 1, durationSeconds: 1, loop: 'loop' } },
+        clips: {
+          idle: {
+            id: 0,
+            startRow: 0,
+            frameCount: 1,
+            durationSeconds: 1,
+            loop: 'loop',
+          },
+        },
       },
     },
     { id: 'cuirass', kind: 'model', model: 'cuirass.glb' },
@@ -170,9 +222,15 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
     loader: {
       loadAsync: async (url: string) => {
         if (url.includes('hero'))
-          return { scene: mkActorScene(actorTplGeo, actorTplMat, true), animations: [] };
+          return {
+            scene: mkActorScene(actorTplGeo, actorTplMat, true),
+            animations: [],
+          };
         if (url.includes('cuirass'))
-          return { scene: mkActorScene(armorTplGeo, armorTplMat, false), animations: [] };
+          return {
+            scene: mkActorScene(armorTplGeo, armorTplMat, false),
+            animations: [],
+          };
         if (url.includes('c_0_0')) return { scene: mkWaterChunk(false), animations: [] };
         if (url.includes('c_1_1')) return { scene: mkWaterChunk(true), animations: [] };
         const hz = new THREE.Group();
@@ -185,7 +243,14 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
   });
 
   const worldManifest = mkWorldManifest([
-    { cx: 0, cz: 0, boundsMin: [-32, 0, -32], boundsMax: [0, 24, 0], heightMin: 0, heightMax: 24 },
+    {
+      cx: 0,
+      cz: 0,
+      boundsMin: [-32, 0, -32],
+      boundsMax: [0, 24, 0],
+      heightMin: 0,
+      heightMax: 24,
+    },
     {
       cx: 1,
       cz: 1,
@@ -201,9 +266,9 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
     manifest: worldManifest,
     streamSidecars: false,
   });
-  world.attachAtmosphere();
   const c00 = (await world.loadChunk(0, 0))!;
   const c11 = (await world.loadChunk(1, 1))!;
+  world.attachAtmosphere();
 
   // Finding 5: Mixed water presence per mesh + chunk unload/reload.
   const w00Mat = (c00.root.children[0] as THREE.Mesh).material as THREE.ShaderMaterial;
@@ -223,13 +288,42 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
     w11Mat.uniforms.uRainIntensity,
     'water variants share live rain uniform',
   );
+  const caveMat = (c11.root.children[1] as THREE.Mesh).material as THREE.ShaderMaterial;
+  assert.equal(caveMat.uniforms.uHasSkyAccess!.value, 1);
+  assert.equal(caveMat.uniforms.uHasSkyExposure!.value, 0);
+  assert.equal(w11Mat.uniforms.uHasSkyAccess!.value, 0);
+  assert.equal(w00Mat.uniforms.uHasSkyAccess!.value, 0);
+  assert.equal(w00Mat.uniforms.uRainIntensity, caveMat.uniforms.uRainIntensity);
+  const scatter = c11.root.children[4] as THREE.InstancedMesh;
+  const scatterAttr = scatter.geometry.getAttribute('aAshfoxWetExposure');
+  assert.deepEqual(
+    [scatterAttr.getX(0), scatterAttr.getX(1)],
+    [0, 1],
+    'streamed scatter roof masks',
+  );
+  let scatterDisposed = 0;
+  scatter.geometry.addEventListener('dispose', () => scatterDisposed++);
+  const terrainVariant = (c11.root.children[3] as THREE.Mesh).material as THREE.Material;
+  let variantDisposed = 0;
+  terrainVariant.addEventListener('dispose', () => variantDisposed++);
   world.unloadChunk(1, 1);
+  assert.equal(variantDisposed, 1, 'streamed-before-attach terrain variant released on unload');
+  assert.equal(scatterDisposed, 1, 'streamed scatter GPU buffer is disposed on unload');
   assert.equal(
     ((c00.root.children[0] as THREE.Mesh).material as THREE.ShaderMaterial).uniforms
       .uHasSkyExposure!.value,
     0,
   );
   const c11b = (await world.loadChunk(1, 1))!;
+  assert.notEqual((c11b.root.children[3] as THREE.Mesh).material, terrainVariant);
+  const newScatter = c11b.root.children[4] as THREE.InstancedMesh;
+  assert.notEqual(newScatter.geometry, scatter.geometry);
+  const rebuilt = newScatter.geometry.getAttribute('aAshfoxWetExposure');
+  assert.deepEqual(
+    [rebuilt.getX(0), rebuilt.getX(1)],
+    [scatterAttr.getX(0), scatterAttr.getX(1)],
+    'reload samples identical roof masks',
+  );
   assert.equal(
     ((c11b.root.children[0] as THREE.Mesh).material as THREE.ShaderMaterial).uniforms
       .uHasSkyExposure!.value,
@@ -242,14 +336,41 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
   );
 
   // Finding 3: Two independently moving actors + equipped armor from shared templates + BAT crowd.
-  const actorA = await runtime.spawn('hero', { position: [8, 0.2, 8] });
-  const actorB = await runtime.spawn('hero', { position: [20, 0.2, 20] });
+  const actorA = await runtime.spawn('hero', { world, position: [8, 0.2, 8] });
+  const actorB = await runtime.spawn('hero', {
+    world,
+    position: [20, 0.2, 20],
+  });
   const armorA = (await actorA.equip('chest', 'cuirass'))!;
   const armorB = (await actorB.equip('chest', 'cuirass'))!;
-  const crowd = await runtime.createCrowd('hero', 2, { batBuffer: new Uint16Array(12) });
-  crowd.setTransform(0, [8, 0.2, 8]);
-  crowd.setTransform(1, [20, 0.2, 20]);
+  const parent = new THREE.Group();
+  parent.position.set(8, 0.2, 8);
+  scene.add(parent);
+  const crowd = await runtime.createCrowd('hero', 2, {
+    world,
+    parent,
+    batBuffer: new Uint16Array(12),
+  });
+  crowd.setTransform(0, [0, 0, 0]);
+  crowd.setTransform(1, [12, 0, 12]);
+  const otherWorld = await runtime.loadWorld('other', {
+    manifest: {
+      ...worldManifest,
+      id: 'other',
+      chunks: worldManifest.chunks.map((c) => ({ ...c, boxColliders: [] })),
+    },
+    streamSidecars: false,
+  });
+  await otherWorld.loadChunk(1, 1);
+  assert.throws(() => otherWorld.bindDynamicEntity(actorA.root), /already has an owning world/);
+  const actorC = await runtime.spawn('hero', {
+    world: otherWorld,
+    position: [8, 0.2, 8],
+  });
+
   world.setWeather('rain');
+  otherWorld.attachAtmosphere();
+  otherWorld.setWetness({ surfaceWetness: 0.2 });
   world.update(20);
   runtime.update(0.1);
 
@@ -280,6 +401,15 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
     'armor shares program cache key',
   );
 
+  const sC = compileMat(
+    (actorC.root.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial,
+  );
+  assert.equal(
+    sC.uniforms.uAshfoxEntitySkyExposure!.value,
+    1,
+    'other world independently open at same position',
+  );
+  assert.equal(sC.uniforms.uAshfoxSurfaceWetness!.value, 0.2);
   const sA = compileMat(matA);
   const sB = compileMat(matB);
   const sEqA = compileMat(eqMatA);
@@ -325,6 +455,9 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
     'actor disposal releases & disposes its owned wet material variant',
   );
 
+  otherWorld.dispose();
+  assert.equal(actorC.lifecycleState, 'disposed', 'owning world retires its actors');
+  assert.notEqual(actorB.lifecycleState, 'disposed', 'other world stays alive');
   world.dispose();
   runtime.dispose();
 };
@@ -335,5 +468,7 @@ const pending = testRuntimeWetLifecycle().then(() =>
   ),
 );
 (
-  globalThis as typeof globalThis & { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+  globalThis as typeof globalThis & {
+    __ashfoxEngineTestPromises?: Promise<unknown>[];
+  }
 ).__ashfoxEngineTestPromises?.push(pending);
