@@ -104,6 +104,11 @@ Changes to `main` land through scoped pull requests rather than direct commits:
   `.github/workflows/ci.yml`; dry-run locally with:
   `npm run quality:pr -- --branch "$(git branch --show-current)" --title "<title>" --body-file <file>`
 
+Engine tests with `ASHFOX_TEST_JOBS=1` load files in order, awaiting each file’s
+synchronously registered `globalThis.__ashfoxEngineTestPromises` before loading
+the next file. Register root completion promises during module loading and make
+them own nested asynchronous work; later dynamic registrations are not supported.
+
 Real rendering needs Chrome or Chromium; select it with `ASHFOX_CHROME_PATH`.
 OGG audio encoding and showcase movies use built-in WebAssembly encoders and require no external FFmpeg.
 Compilation and regular CLI checks do not require a browser UI session.
