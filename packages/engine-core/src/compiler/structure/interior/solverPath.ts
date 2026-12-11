@@ -13,7 +13,7 @@ import {
   type InteriorBounds,
   type StructuralOccupancy,
 } from './occupancy';
-import { evaluateInteriorAccess, type InteriorAccessReport } from './facingAudit';
+import { evaluateInteriorAccess, type InteriorAccessReport } from './facingAccess';
 import { packCellKey } from '../tiles/voxelKey';
 import { DIRS_4, boxCellRange16, openingInwardCell } from './zoneRect';
 
