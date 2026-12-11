@@ -1,3 +1,4 @@
+// Temporary engine-only CI timing proof for #1079.
 // Track whether traversed records and arrays are fully frozen or contain mutable views.
 const FROZEN_STATUS = new WeakMap<object, boolean>();
 
