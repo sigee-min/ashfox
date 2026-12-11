@@ -15,6 +15,7 @@ import {
   type WorldPropAsset,
 } from '../../src/compiler/world/village/propCatalog';
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { isWorldPropAsset } from '../../src/project/world/propIds';
 import { assertValidPropGeometry, compileShowcaseModelProducts } from '../support/propbundle';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -29,7 +30,10 @@ const walkAshfox = (dir: string, rel = '', out: DirectoryFile[] = []): Directory
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walkAshfox(full, next, out);
     else if (entry.isFile() && entry.name.endsWith('.ashfox')) {
-      out.push({ path: `library/std/${next}`, source: fs.readFileSync(full, 'utf8') });
+      out.push({
+        path: `library/std/${next}`,
+        source: fs.readFileSync(full, 'utf8'),
+      });
     }
   }
   return out;
@@ -266,7 +270,10 @@ assert.equal(new Set(MEDIEVAL_PROPS).size, 39, 'Phase 4 pack must list 39 distin
 const medieval = compileShowcaseModelProducts(MEDIEVAL_PROPS);
 for (const name of MEDIEVAL_PROPS) {
   const product = medieval.get(name)!;
-  const audit = evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
+  const audit = evaluateAssetQuality({
+    model: product.model,
+    telemetry: product.telemetry,
+  });
   assert.equal(audit.passed, true, `${name}: audit ${audit.score}/${audit.threshold}`);
   const bundle = compileModelToPropBundle(product.model);
   assertValidPropGeometry(`${name}.solid`, bundle.solid);
@@ -281,9 +288,29 @@ for (const name of MEDIEVAL_PROPS) {
   }
 }
 
-// 6. Coverage: every non-tree WORLD_PROP_CATALOG asset is a real compiled showcase model.
+const fixtureWorldPropIds = (): ReadonlySet<WorldPropAsset> => {
+  const ids = new Set<WorldPropAsset>();
+  for (const root of ['packages/engine-core/tests', 'apps/cli/tests', 'showcase/assets/worlds']) {
+    const dir = path.join(REPO_ROOT, root);
+    for (const file of fs.readdirSync(dir, {
+      recursive: true,
+      withFileTypes: true,
+    })) {
+      if (!file.isFile() || !/\.(?:ts|ashfox)$/.test(file.name)) continue;
+      const source = fs.readFileSync(path.join(file.parentPath, file.name), 'utf8');
+      for (const [id] of source.matchAll(/\b[a-z][a-z0-9_]*\b/g)) {
+        if (isWorldPropAsset(id)) ids.add(id);
+      }
+    }
+  }
+  return ids;
+};
+
+// 6. Coverage: the native showcase catalog provides every prop, including all fixture references.
 const catalogAssets = Object.keys(WORLD_PROP_CATALOG) as WorldPropAsset[];
 const everyProp = compileShowcaseModels(catalogAssets);
+const uncovered = [...fixtureWorldPropIds()].filter((id) => !everyProp.has(id)).sort();
+assert.deepEqual(uncovered, [], 'All fixture prop IDs must have compiled showcase models');
 for (const name of catalogAssets) {
   const bundle = compileModelToPropBundle(everyProp.get(name)!);
   assertValidPropGeometry(`${name}.coverage`, bundle.solid);
@@ -296,8 +323,11 @@ for (const name of catalogAssets) {
   const adapted = resolvePropBundle(name, everyProp);
   assertValidPropGeometry(`${name}.scatter`, adapted.solid);
   assert.equal(resolvePropBundle(name, everyProp), adapted, `${name}: scatter WeakMap cache hit`);
-  const mount = (WORLD_PROP_CATALOG[name] as { readonly mountHeightM?: readonly [number, number] })
-    .mountHeightM;
+  const mount = (
+    WORLD_PROP_CATALOG[name] as {
+      readonly mountHeightM?: readonly [number, number];
+    }
+  ).mountHeightM;
   if (mount) {
     assert.ok(
       Math.abs(adapted.bounds.max[1] - mount[1]) < 1e-4,

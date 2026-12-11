@@ -31,6 +31,7 @@ import {
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook } from './look';
+import { loadShowcasePropModelsCached } from './propbundle';
 
 const root = resolve(__dirname, '../../../..');
 const readSource = (file: string): string | undefined => {
@@ -43,17 +44,28 @@ const readSource = (file: string): string | undefined => {
 };
 
 interface ChunkLightingHeader {
-  readonly accessors: readonly { readonly componentType: number; readonly normalized?: boolean }[];
+  readonly accessors: readonly {
+    readonly componentType: number;
+    readonly normalized?: boolean;
+  }[];
   readonly meshes: readonly {
-    readonly extras?: { readonly ashfoxTrimCount?: number; readonly ashfoxRole?: string };
+    readonly extras?: {
+      readonly ashfoxTrimCount?: number;
+      readonly ashfoxRole?: string;
+    };
     readonly primitives: readonly {
-      readonly attributes: { readonly TEXCOORD_0?: number; readonly TEXCOORD_1?: number };
+      readonly attributes: {
+        readonly TEXCOORD_0?: number;
+        readonly TEXCOORD_1?: number;
+      };
     }[];
   }[];
   readonly materials: readonly {
     readonly name?: string;
     readonly alphaMode?: string;
-    readonly pbrMetallicRoughness: { readonly baseColorFactor?: readonly number[] };
+    readonly pbrMetallicRoughness: {
+      readonly baseColorFactor?: readonly number[];
+    };
     readonly extras?: { readonly ashfoxWindowGlow?: readonly number[] };
   }[];
 }
@@ -111,7 +123,10 @@ const testPlacementAlignment = (product: WorldProduct): void => {
   const forFacing = (facingDeg: WorldPlacementFacing) => {
     const [x, z] = alignPlacementCenter([0, 0], template.footprint, facingDeg, -64);
     const placement = { ...template, position: [x, 0, z] as const, facingDeg };
-    const world = { ...product, settlements: [{ ...settlement, placements: [placement] }] };
+    const world = {
+      ...product,
+      settlements: [{ ...settlement, placements: [placement] }],
+    };
     const mesh = createTerrainMeshBuffers();
     emitChunkArchTrims(world, mesh, createTerrainMeshBuffers(), bounds);
     assert.ok(mesh.positions.length > 100);
@@ -120,7 +135,10 @@ const testPlacementAlignment = (product: WorldProduct): void => {
   const baseline = forFacing(0);
   for (const facing of [90, 180, 270] as const) {
     const rotated = forFacing(facing);
-    const inverse = { position: [0, 0, 0] as const, facingDeg: (360 - facing) % 360 };
+    const inverse = {
+      position: [0, 0, 0] as const,
+      facingDeg: (360 - facing) % 360,
+    };
     const identity = { position: [0, 0, 0] as const, facingDeg: 0 };
     const canonical = ({ placement, points }: typeof baseline, frame: typeof inverse) => {
       const [dx, dy, dz] = placement.position;
@@ -285,9 +303,11 @@ const testSkyAccessPreservesShader = (skyFirst: boolean): void => {
     assert.equal(sheltered.material.defines?.ASHFOX_HAS_SKY_ACCESS, 1);
     for (const mesh of [exposed, sheltered]) {
       assert.match(mesh.material.customProgramCacheKey(), /terrainArr/);
-      const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' } as Parameters<
-        THREE.Material['onBeforeCompile']
-      >[0];
+      const shader = {
+        uniforms: {},
+        vertexShader: '',
+        fragmentShader: '',
+      } as Parameters<THREE.Material['onBeforeCompile']>[0];
       mesh.material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
       const bound = shader.uniforms.uAshfoxTerrainBaseArr?.value;
       assert.ok(bound instanceof THREE.DataArrayTexture);
@@ -380,7 +400,13 @@ export const assertShowcaseWorldLighting = async (id: string): Promise<void> => 
     readSource(logical.startsWith('assets/') ? `showcase/${logical}` : logical);
   const source = parseWorldSource(readShowcase(file)!, file);
   const { structures, trees, naturalProps } = resolveWorldStructures(source, file, readShowcase);
-  const product = compileWithStdLook(source, { structures, trees, naturalProps, file });
+  const product = compileWithStdLook(source, {
+    structures,
+    trees,
+    naturalProps,
+    models: loadShowcasePropModelsCached(),
+    file,
+  });
   // Chunk budgets are asserted with the imported tree catalog stamped (#344 regression).
   assert.ok(Object.keys(product.trees ?? {}).length > 0, `${id} compiles its tree species`);
   assert.ok(

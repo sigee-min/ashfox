@@ -23,18 +23,12 @@ import {
   type DirectoryDiagnostic,
   type DomainCompileContext,
   type DomainCompiledOutcome,
-  type EntryProductBase,
   type NonWorldDirectoryProduct,
 } from './registry';
-import { attachDirectoryWorldModels, prepareDirectoryWorld } from './world';
-import { attachSingleWorldPropModels } from './worldProps';
+import { prepareDirectoryWorld, type WorldDirectoryProduct } from './world';
+import { attachSingleWorldPropModels, compileDirectoryModels } from './worldProps';
 
 export { computeDirectoryBuildIdentity };
-
-type WorldDirectoryProduct = EntryProductBase & {
-  readonly kind: 'world';
-  readonly world: WorldProduct;
-};
 
 export type DirectoryProduct = NonWorldDirectoryProduct | WorldDirectoryProduct;
 
@@ -68,7 +62,7 @@ const compileWorldDomain = (
 
 const WORLD_EXTENSION: DirectoryWorldExtension<WorldDirectoryProduct> = {
   compiler: { kind: 'world', compile: compileWorldDomain },
-  attachModels: attachDirectoryWorldModels,
+  compileModels: compileDirectoryModels,
 };
 
 type PreparedWorldWorkspace =

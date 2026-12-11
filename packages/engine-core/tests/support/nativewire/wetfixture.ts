@@ -142,7 +142,9 @@ const verifyWorldScatter = (
   product: WorldProduct,
   query: (x: number, y: number, z: number) => number,
 ): void => {
-  const instanced = scattered(product, [...scatterPoints, ...scatterPoints, ...scatterPoints]);
+  // The compiled barrel model uses fewer vertices than the old voxel mesh. Keep enough
+  // placements per chunk to exercise GPU instancing without changing the exporter cost policy.
+  const instanced = scattered(product, Array.from({ length: 12 }, () => scatterPoints).flat());
   for (const cx of [0, 1]) {
     const chunk = buildWorldChunkArtifact(instanced, cx, 1);
     const { doc, bin } = parseGlb(chunk.glbBytes);

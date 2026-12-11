@@ -76,7 +76,7 @@ export const WORLD_PROP_IDS = [
 
 export type WorldPropAsset = (typeof WORLD_PROP_IDS)[number];
 
-export const WORLD_PROP_ID_SET: ReadonlySet<string> = new Set<string>(WORLD_PROP_IDS);
+const WORLD_PROP_ID_SET: ReadonlySet<string> = new Set<string>(WORLD_PROP_IDS);
 
 export const isWorldPropAsset = (asset: string): asset is WorldPropAsset =>
   WORLD_PROP_ID_SET.has(asset);

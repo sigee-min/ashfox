@@ -1,5 +1,6 @@
 import { WORLD_NPC_ARCHETYPES } from '../../../../../library/sdk/spec/worldManifest';
 import { entryBucketViolation } from '../../project/directory/canonicalLayout';
+import { isWorldPropModel } from '../../project/directory/closure';
 import { inspectNativeSource } from '../../project/directory/source';
 import type { WorldSourceUnit } from '../../project/world';
 import { failWorldImport } from '../../project/world/parseSpec';
@@ -8,15 +9,15 @@ import { resolveImportPath } from '../../project/stdlib/resolve';
 
 const ARCHETYPE_IDS: ReadonlySet<string> = new Set(WORLD_NPC_ARCHETYPES);
 
-/** Resolved world `model` imports: archetype id to model source path. */
+/** Resolved model source paths and the resident archetypes those sources provide. */
 interface WorldModelImports {
   readonly byArchetype: ReadonlyMap<string, string>;
   readonly paths: readonly string[];
 }
 
 /**
- * Resolves every world `model` import to a model unit whose id is a resident archetype. The
- * imported model's id is the archetype it provides; two imports may not provide the same one.
+ * Resolves the world’s explicit catalog props and resident models. A resident model provides
+ * the archetype named by its id, which can only be imported once.
  */
 export const resolveWorldModelImports = (
   unit: WorldSourceUnit,
@@ -24,6 +25,7 @@ export const resolveWorldModelImports = (
   readSource: (path: string) => string | undefined,
 ): WorldModelImports => {
   const byArchetype = new Map<string, string>();
+  const paths = new Set<string>();
   for (const imp of unit.entryImports) {
     if (imp.kind !== 'model') continue;
     const path = resolveImportPath(entryPath, imp.path);
@@ -35,11 +37,13 @@ export const resolveWorldModelImports = (
       return failWorldImport(entryPath, imp.span, 'workspace model source', imp.path);
     }
     const meta = inspectNativeSource(source, path);
+    paths.add(path);
+    if (isWorldPropModel(meta)) continue;
     if (meta.kind !== 'model' || !ARCHETYPE_IDS.has(meta.id)) {
       return failWorldImport(
         entryPath,
         imp.span,
-        'model providing a resident archetype',
+        'model providing a resident archetype or a catalog prop',
         imp.path,
         [...WORLD_NPC_ARCHETYPES],
       );
@@ -49,7 +53,7 @@ export const resolveWorldModelImports = (
     }
     byArchetype.set(meta.id, path);
   }
-  return { byArchetype, paths: [...byArchetype.values()] };
+  return { byArchetype, paths: [...paths] };
 };
 
 /** Fails closed when residents need archetypes no world `model` import provides, naming each. */

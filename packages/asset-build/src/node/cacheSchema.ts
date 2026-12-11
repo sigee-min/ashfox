@@ -48,9 +48,11 @@ const sourceMetadata = cacheShape.record({
   id: cacheShape.text,
   imports: cacheShape.array(cacheShape.text),
   outputs: cacheShape.array(cacheShape.output),
+  variantIds: optional(array(text)),
 });
 const validSourceMetadata = (value: unknown): value is NativeSourceMetadata => {
   if (!sourceMetadata(value)) return false;
+  if (value.variantIds !== undefined && value.kind !== 'model') return false;
   if (value.kind === 'module') return value.outputs.length === 0;
   validateAssetDeclarations(value.kind, value.outputs, [], value.id);
   return true;

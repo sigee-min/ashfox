@@ -44,6 +44,8 @@ import type { WorldTreeVariant } from '../world/treeVariant';
 import { TREE_SPECIES_IDS, TREE_SPECIES_META, type TreeSpeciesId } from '../world/treeCatalog';
 import { compileWorldPropVariant, compileWorldTreeVariant } from '../world/treeVariant';
 import { resolveStructureImportPath } from './structureCustom';
+import type { ModelCompileProduct } from './models';
+import type { EntryProductBase, NonWorldDirectoryProduct } from './registry';
 import { resolveWorldFloraSprites } from './worldFlora';
 import { assertWorldResidentModels, resolveWorldModelImports } from './worldResidents';
 
@@ -468,22 +470,19 @@ export const prepareDirectoryWorld = (
   return { unit, world, paths };
 };
 
+export type WorldDirectoryProduct = EntryProductBase & {
+  readonly kind: 'world';
+  readonly world: WorldProduct;
+};
+
 /** Attaches directory-compiled `.ashfox` models to compiled world products without reparsing. */
-export const attachDirectoryWorldModels = <
-  T extends
-    | {
-        readonly kind: 'model';
-        readonly entry: { readonly entryName: string };
-        readonly model: CompiledModel;
-      }
-    | { readonly kind: 'world'; readonly world: WorldProduct }
-    | { readonly kind: string },
->(
-  products: T[],
+export const attachDirectoryWorldModels = (
+  products: (NonWorldDirectoryProduct | WorldDirectoryProduct)[],
+  propModels: readonly ModelCompileProduct[],
 ): void => {
-  const modelPairs: [string, CompiledModel][] = [];
+  const modelPairs: [string, CompiledModel][] = propModels.map((p) => [p.entry.entryName, p.model]);
   for (const product of products) {
-    if (product.kind === 'model' && 'model' in product && 'entry' in product) {
+    if (product.kind === 'model') {
       modelPairs.push([product.entry.entryName, product.model]);
     }
   }
@@ -492,7 +491,7 @@ export const attachDirectoryWorldModels = <
   const models: ReadonlyMap<string, CompiledModel> = new Map(modelPairs);
   for (let i = 0; i < products.length; i += 1) {
     const product = products[i]!;
-    if (product.kind === 'world' && 'world' in product) {
+    if (product.kind === 'world') {
       products[i] = { ...product, world: { ...product.world, models } };
     }
   }

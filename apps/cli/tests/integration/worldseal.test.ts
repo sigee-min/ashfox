@@ -10,7 +10,7 @@ import { prepare, prepareObservation, sealObservation } from '../../src/observe/
 import { prepareWorker } from '../../src/observe/worker';
 import { startPreparedWorldAssetServer } from '../../src/observe/worldAssets';
 import { startWorldAssetServer } from '../../src/observe/worldServer';
-import { writeGreenvaleWorkspace } from './support/greenvale';
+import { GREENVALE_PROP_FILES, writeGreenvaleWorkspace } from './support/greenvale';
 
 const ENTRY = 'worlds/greenvale.ashfox';
 const TAVERN = 'structures/tavern.ashfox';
@@ -18,6 +18,7 @@ const SHARED = 'structures/medieval.ashfox';
 const DEPENDENCIES = [
   TAVERN,
   SHARED,
+  ...GREENVALE_PROP_FILES,
   'structures/trees/scots_pine.ashfox',
   'structures/civil/bridge_arch.ashfox',
   'structures/civil/bridge_timber.ashfox',
@@ -70,7 +71,9 @@ const sealInputs = ({ file, memory }: Fixture) => {
 const verifyBoundaries = ({ file, root, memory }: Fixture): void => {
   const missing = { ...memory.files };
   delete missing[SHARED];
-  assert.throws(() => sealObservation({ ...memory, files: missing }), { code: 'observe.source' });
+  assert.throws(() => sealObservation({ ...memory, files: missing }), {
+    code: 'observe.source',
+  });
   const sharedPath = path.join(root, SHARED);
   fs.rmSync(sharedPath);
   assert.throws(() => sealObservation({ file }), { code: 'source.import' });
@@ -79,18 +82,29 @@ const verifyBoundaries = ({ file, root, memory }: Fixture): void => {
   fs.writeFileSync(sharedPath, atLimit);
   assert.equal(
     sealObservation({ file }).hash,
-    sealObservation({ ...memory, files: { ...memory.files, [SHARED]: atLimit } }).hash,
+    sealObservation({
+      ...memory,
+      files: { ...memory.files, [SHARED]: atLimit },
+    }).hash,
   );
   const oversized = atLimit + ' '.repeat(262145 - Buffer.byteLength(atLimit));
   fs.writeFileSync(sharedPath, oversized);
   assert.throws(() => sealObservation({ file }), { code: 'source.budget' });
   assert.throws(
-    () => sealObservation({ ...memory, files: { ...memory.files, [SHARED]: oversized } }),
+    () =>
+      sealObservation({
+        ...memory,
+        files: { ...memory.files, [SHARED]: oversized },
+      }),
     { code: 'observe.source' },
   );
   fs.writeFileSync(sharedPath, original);
   assert.throws(
-    () => sealObservation({ ...memory, files: { ...memory.files, 'unused.ashfox': original } }),
+    () =>
+      sealObservation({
+        ...memory,
+        files: { ...memory.files, 'unused.ashfox': original },
+      }),
     { code: 'observe.source' },
   );
 };
@@ -101,7 +115,10 @@ const verifySingleSealInvocation = async (fixture: Fixture, temp: string): Promi
   const workerMod: typeof import('../../src/observe/worker') = require('../../src/observe/worker');
   const sealSpy = mock.fn(prepareMod.sealObservation);
   const workerSpy = mock.fn(workerMod.prepareWorker);
-  const renderSpy = mock.fn(async () => ({ mime: 'image/png', bytes: Uint8Array.of(137, 80) }));
+  const renderSpy = mock.fn(async () => ({
+    mime: 'image/png',
+    bytes: Uint8Array.of(137, 80),
+  }));
   const sealHook = mock.getter(prepareMod, 'sealObservation', () => sealSpy);
   const renderHook = mock.getter(operationsMod, 'renderMedia', () => renderSpy);
   const workerHook = mock.getter(workerMod, 'prepareWorker', () => workerSpy);
@@ -196,7 +213,10 @@ const verifyPreparedAssets = async (bundle: WorldGltfBundle): Promise<void> => {
   const canopyGlbBytes = Uint8Array.of(0, 255, 42);
   const tavern = Uint8Array.of(1, 128, 0);
   const bridge = Uint8Array.of(2, 0, 255);
-  const npc = { path: 'npcs/resident.bat.bin', bytes: Uint8Array.of(3, 0, 127) };
+  const npc = {
+    path: 'npcs/resident.bat.bin',
+    bytes: Uint8Array.of(3, 0, 127),
+  };
   const structures = new Map([
     ['tavern', tavern],
     ['bridge_arch', bridge],

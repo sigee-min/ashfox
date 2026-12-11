@@ -1,12 +1,15 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
-import { joinPackagePath } from '../../project/directory/closure';
-import { inspectNativeSource } from '../../project/directory/source';
+import { isWorldPropModel, joinPackagePath } from '../../project/directory/closure';
+import { inspectNativeSource, type NativeSourceMetadata } from '../../project/directory/source';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import { isWorldPropAsset, type WorldPropAsset } from '../../project/world/propIds';
 import type { WorldProduct } from '../world';
+import type { DirectoryWorkspaceCache } from './cache';
 import { compileModels, type ModelCompileProduct } from './models';
+import type { EntryOutput, NonWorldDirectoryProduct } from './registry';
+import { attachDirectoryWorldModels, type WorldDirectoryProduct } from './world';
 
 const collectUsedWorldPropAssets = (world: WorldProduct): ReadonlySet<WorldPropAsset> => {
   const used = new Set<WorldPropAsset>();
@@ -21,91 +24,85 @@ const collectUsedWorldPropAssets = (world: WorldProduct): ReadonlySet<WorldPropA
   return used;
 };
 
-interface PropModelRef {
-  readonly packageName: string;
-  readonly entryName: string;
-  readonly relPath: string;
-  readonly fullPath: string;
-}
-
-const matchPropModelRef = (
-  packageName: string,
-  relPath: string,
-  fullPath: string,
-  file: DirectoryFile | undefined,
-  needed: ReadonlySet<WorldPropAsset>,
-): PropModelRef | undefined => {
-  if (!file || lexProgramSource(file.source).tokens[2]?.value !== 'model') return undefined;
-  const meta = inspectNativeSource(file.source, fullPath);
-  if (meta.kind !== 'model') return undefined;
-  const matches =
-    needed.has(meta.id as WorldPropAsset) ||
-    (meta.variantIds?.some((id) => needed.has(id as WorldPropAsset)) ?? false);
-  return matches ? { packageName, entryName: meta.id, relPath, fullPath } : undefined;
+type PropModule = {
+  readonly name: string;
+  readonly path: string;
 };
 
-const findPropModelRefs = (
+const propModules = (
+  pkg: DirectoryWorkspace['packages'][number],
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  matches: (meta: NativeSourceMetadata) => boolean,
+): PropModule[] =>
+  pkg.manifest.modules.flatMap((mod) => {
+    const path = joinPackagePath(pkg.root, mod.path);
+    const file = filesByPath.get(path);
+    if (!file || lexProgramSource(file.source).tokens[2]?.value !== 'model') return [];
+    const meta = inspectNativeSource(file.source, path);
+    return matches(meta) ? [{ name: meta.id, path: mod.path }] : [];
+  });
+
+/** World slices keep catalog models as modules. Compile those as private model products. */
+const promotePropModules = (
   config: DirectoryWorkspace,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
-  needed: ReadonlySet<WorldPropAsset>,
-): readonly PropModelRef[] => {
-  const refs: PropModelRef[] = [];
-  const seen = new Set<string>();
-  for (const pkg of config.packages) {
-    const candidates = [
-      ...pkg.manifest.entries.map((e) => e.path),
-      ...pkg.manifest.modules.map((m) => m.path),
-    ];
-    for (const relPath of candidates) {
-      const fullPath = joinPackagePath(pkg.root, relPath);
-      if (seen.has(fullPath)) continue;
-      seen.add(fullPath);
-      const ref = matchPropModelRef(pkg.name, relPath, fullPath, filesByPath.get(fullPath), needed);
-      if (ref) refs.push(ref);
+  matches: (meta: NativeSourceMetadata) => boolean,
+) => {
+  const modelEntries: EntryOutput['modelEntries'] = [];
+  const packages = config.packages.map((pkg) => {
+    const promoted = propModules(pkg, filesByPath, matches);
+    if (promoted.length === 0) return pkg;
+    const paths = new Set(promoted.map((entry) => entry.path));
+    for (const entry of promoted) {
+      modelEntries.push({
+        entry: { packageName: pkg.name, entryName: entry.name },
+        path: joinPackagePath(pkg.root, entry.path),
+      });
     }
-  }
-  return refs;
+    return {
+      ...pkg,
+      manifest: {
+        ...pkg.manifest,
+        entries: [...pkg.manifest.entries, ...promoted],
+        modules: pkg.manifest.modules.filter((mod) => !paths.has(mod.path)),
+      },
+    };
+  });
+  return { config: { ...config, packages }, modelEntries };
 };
 
-const buildPropCompileConfig = (
+export const compileDirectoryModels = (
   config: DirectoryWorkspace,
-  refs: readonly PropModelRef[],
-): DirectoryWorkspace => {
-  const promotedPaths = new Set(refs.map((r) => r.fullPath));
-  const refsByPkg = new Map<string, PropModelRef[]>();
-  for (const ref of refs) {
-    const list = refsByPkg.get(ref.packageName);
-    if (list) list.push(ref);
-    else refsByPkg.set(ref.packageName, [ref]);
+  files: readonly DirectoryFile[],
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  output: EntryOutput<NonWorldDirectoryProduct | WorldDirectoryProduct>,
+  cache?: DirectoryWorkspaceCache,
+): ReturnType<typeof compileModels> => {
+  if (!output.products.some((product) => product.kind === 'world')) {
+    return compileModels(config, files, filesByPath, output, cache);
   }
-  return {
-    ...config,
-    packages: config.packages.map((pkg) => {
-      const added = refsByPkg.get(pkg.name);
-      if (!added) return pkg;
-      return {
-        ...pkg,
-        manifest: {
-          ...pkg.manifest,
-          entries: [
-            ...pkg.manifest.entries.filter(
-              (e) => !promotedPaths.has(joinPackagePath(pkg.root, e.path)),
-            ),
-            ...added.map((r) => ({ name: r.entryName, path: r.relPath })),
-          ],
-          modules: pkg.manifest.modules.filter(
-            (m) => !promotedPaths.has(joinPackagePath(pkg.root, m.path)),
-          ),
-        },
-      };
-    }),
-  };
+  const promoted = promotePropModules(config, filesByPath, isWorldPropModel);
+  const propPaths = new Set(promoted.modelEntries.map((entry) => entry.path));
+  const propProducts: ModelCompileProduct[] = [];
+  const failure = compileModels(
+    promoted.config,
+    files,
+    filesByPath,
+    {
+      ...output,
+      modelEntries: [...output.modelEntries, ...promoted.modelEntries],
+      products: {
+        push: (product) =>
+          (propPaths.has(product.sourcePath) ? propProducts : output.products).push(product),
+      },
+    },
+    cache,
+  );
+  if (!failure) attachDirectoryWorldModels(output.products, propProducts);
+  return failure;
 };
 
-/**
- * Compiles only the workspace `.ashfox` prop models actually placed by a single-world
- * `prepareWorldWorkspaceEntry` slice and attaches them to `world.models`.
- */
+/** Compiles the placed catalog props for a single-world preview slice. */
 export const attachSingleWorldPropModels = (
   config: DirectoryWorkspace,
   effectiveFiles: readonly DirectoryFile[],
@@ -114,30 +111,28 @@ export const attachSingleWorldPropModels = (
 ): WorldProduct => {
   const needed = collectUsedWorldPropAssets(world);
   if (needed.size === 0) return world;
-  const refs = findPropModelRefs(config, filesByPath, needed);
-  if (refs.length === 0) return world;
-  const propConfig = buildPropCompileConfig(config, refs);
+  const promoted = promotePropModules(config, filesByPath, (meta) =>
+    (meta.variantIds ?? [meta.id]).some((id) => isWorldPropAsset(id) && needed.has(id)),
+  );
+  if (promoted.modelEntries.length === 0) return world;
   const products: ModelCompileProduct[] = [];
-  const failure = compileModels(propConfig, effectiveFiles, filesByPath, {
+  const failure = compileModels(promoted.config, effectiveFiles, filesByPath, {
     products,
     nonModelPaths: new Set(effectiveFiles.map((f) => f.path)),
     structureCustomPaths: new Set(),
-    modelEntries: refs.map((r) => ({
-      entry: { packageName: r.packageName, entryName: r.entryName },
-      path: r.fullPath,
-    })),
+    modelEntries: promoted.modelEntries,
   });
   if (failure) {
     throw new Error(
       `Failed to compile world prop models: ${failure.diagnostics[0]?.message ?? 'unknown error'}`,
     );
   }
-  const pairs: [string, CompiledModel][] = products
-    .filter((p) => needed.has(p.entry.entryName as WorldPropAsset))
-    .map((p) => [p.entry.entryName, p.model]);
-  if (pairs.length === 0) return world;
-  pairs.sort(([a], [b]) => compareText(a, b));
-  const merged = new Map<string, CompiledModel>(world.models);
-  for (const [id, model] of pairs) merged.set(id, model);
-  return { ...world, models: merged };
+  const models = new Map<string, CompiledModel>(world.models);
+  products.sort((a, b) => compareText(a.entry.entryName, b.entry.entryName));
+  for (const { entry, model } of products) {
+    if (isWorldPropAsset(entry.entryName) && needed.has(entry.entryName)) {
+      models.set(entry.entryName, model);
+    }
+  }
+  return { ...world, models };
 };

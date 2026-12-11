@@ -7,7 +7,7 @@ import {
 import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
 import type { NativeSourceMetadata } from './source';
-import { WORLD_PROP_ID_SET } from '../world/propIds';
+import { isWorldPropAsset } from '../world/propIds';
 
 export const joinPackagePath = (root: string, rel: string): string =>
   [root, rel].filter(Boolean).join('/');
@@ -57,7 +57,11 @@ type ClosureFailure =
     };
 
 type EntryClosure =
-  | { readonly ok: true; readonly kind: DeclaredAssetKind; readonly paths: readonly string[] }
+  | {
+      readonly ok: true;
+      readonly kind: DeclaredAssetKind;
+      readonly paths: readonly string[];
+    }
   | { readonly ok: false; readonly failure: ClosureFailure };
 
 interface ClosureSource {
@@ -87,27 +91,31 @@ const enqueueClosureImports = (
       };
     }
     if (!seen.has(target))
-      queue.push({ path: target, meta, allowPkg: allowPkg || meta.kind === 'model' });
+      queue.push({
+        path: target,
+        meta,
+        allowPkg: allowPkg || meta.kind === 'model',
+      });
   }
   return null;
 };
 
-const enqueueWorldPropEntries = (
+/** A model source can provide a catalog prop directly or through an elaborated variant. */
+export const isWorldPropModel = (meta: NativeSourceMetadata): boolean =>
+  meta.kind === 'model' && (meta.variantIds ?? [meta.id]).some(isWorldPropAsset);
+
+const enqueueWorldPropModels = (
   packages: DirectoryWorkspace['packages'],
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
   seen: ReadonlySet<string>,
   queue: ClosureSource[],
 ): void => {
   for (const pkg of packages) {
-    for (const item of pkg.manifest.entries) {
+    for (const item of [...pkg.manifest.entries, ...pkg.manifest.modules]) {
       const fullPath = joinPackagePath(pkg.root, item.path);
       if (seen.has(fullPath)) continue;
       const meta = metaByPath.get(fullPath);
-      if (!meta || meta.kind !== 'model') continue;
-      const isProp =
-        WORLD_PROP_ID_SET.has(item.name) ||
-        (meta.variantIds?.some((id) => WORLD_PROP_ID_SET.has(id)) ?? false);
-      if (isProp) queue.push({ path: fullPath, meta, allowPkg: true });
+      if (meta && isWorldPropModel(meta)) queue.push({ path: fullPath, meta, allowPkg: true });
     }
   }
 };
@@ -126,7 +134,11 @@ export const collectEntryClosure = (
   if (!entry) {
     return {
       ok: false,
-      failure: { code: 'source.missing', file: entryPath, message: `Missing source: ${entryPath}` },
+      failure: {
+        code: 'source.missing',
+        file: entryPath,
+        message: `Missing source: ${entryPath}`,
+      },
     };
   }
   if (entry.kind === 'module') {
@@ -143,7 +155,7 @@ export const collectEntryClosure = (
   const queue: ClosureSource[] = [
     { path: entryPath, meta: entry, allowPkg: entry.kind === 'model' },
   ];
-  if (entry.kind === 'world') enqueueWorldPropEntries(packages, metaByPath, seen, queue);
+  if (entry.kind === 'world') enqueueWorldPropModels(packages, metaByPath, seen, queue);
   while (queue.length > 0) {
     const { path: cur, meta, allowPkg } = queue.pop()!;
     if (seen.has(cur)) continue;

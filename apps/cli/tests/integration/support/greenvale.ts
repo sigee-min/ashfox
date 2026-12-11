@@ -8,9 +8,18 @@ import { runCli, runCliAsync } from './clispawn';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 
+const PROP_MODELS = ['props/village_lantern', 'town_signpost', 'props/kerb_stone'] as const;
+const PROP_MODULES = ['prop_glow', 'street_skins'] as const;
+
+export const GREENVALE_PROP_FILES = [
+  ...PROP_MODELS.map((id) => `models/${id}.ashfox`),
+  ...PROP_MODULES.map((id) => `models/props/${id}.ashfox`),
+];
+
 const WORLD_FIXTURE = `ashfox 1
 world greenvale {
   import "../structures/tavern.ashfox" as tavern;
+${PROP_MODELS.map((id) => `  import "../models/${id}.ashfox" as ${path.posix.basename(id)};`).join('\n')}
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
   import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
@@ -109,8 +118,30 @@ world greenvale {
   }
 }`;
 
+const writeGreenvaleProps = (temp: string): void => {
+  const modelRoot = path.join(temp, 'assets/models');
+  fs.mkdirSync(path.join(modelRoot, 'props'), { recursive: true });
+  for (const id of PROP_MODULES) {
+    fs.copyFileSync(
+      path.join(REPO_ROOT, 'showcase/assets/module/props', `${id}.ashfox`),
+      path.join(modelRoot, 'props', `${id}.ashfox`),
+    );
+  }
+  // Standalone model imports resolve modules in the same package.
+  for (const id of PROP_MODELS) {
+    const source = fs.readFileSync(
+      path.join(REPO_ROOT, 'showcase/assets/models', `${id}.ashfox`),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(modelRoot, `${id}.ashfox`),
+      source.replace(/"prop_modules\/([a-z_]+)"/g, '"./$1.ashfox"'),
+    );
+  }
+};
+
 /**
- * Writes the greenvale world, its tavern and the showcase scots_pine it imports under `temp`;
+ * Writes the greenvale world, its tavern and its imported showcase assets under `temp`;
  * returns the world source path.
  */
 export const writeGreenvaleWorkspace = (temp: string): string => {
@@ -141,6 +172,7 @@ export const writeGreenvaleWorkspace = (temp: string): string => {
       kitPath,
     );
   }
+  writeGreenvaleProps(temp);
   return worldPath;
 };
 
@@ -170,7 +202,9 @@ export const verifyWorldServerStructures = async (worldPath: string): Promise<vo
     assert.equal(unauthNull.status, 403);
     assert.equal(unauthNull.headers.get('access-control-allow-origin'), null);
 
-    const viewerManifest = await fetch(server.manifestUrl, { headers: { origin: 'null' } });
+    const viewerManifest = await fetch(server.manifestUrl, {
+      headers: { origin: 'null' },
+    });
     assert.equal(viewerManifest.status, 200);
     assert.equal(viewerManifest.headers.get('access-control-allow-origin'), 'null');
 
