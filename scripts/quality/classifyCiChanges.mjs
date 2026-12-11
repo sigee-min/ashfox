@@ -230,8 +230,17 @@ const classifyNormalized = (normalized) => {
     applyFlags(flags, patch);
     if (file === 'LICENSE' || matchesPrefix(file, DOCS_DELIVERY_PREFIXES)) flags.docs = true;
   }
+  const byName = new Map(GROUPS.static.map((task) => [task.name, task]));
+  const selected = new Set(
+    GROUPS.static
+      .filter((task) => matchesTaskInputs(task, normalized, flags))
+      .map((task) => task.name),
+  );
+  for (const name of selected) {
+    for (const need of byName.get(name)?.needs ?? []) selected.add(need);
+  }
   const staticTasks = GROUPS.static
-    .filter((task) => matchesTaskInputs(task, normalized, flags))
+    .filter((task) => selected.has(task.name))
     .map((task) => task.name);
   const prettierAll = normalized.some((file) => PRETTIER_ALL_FILES.has(file));
   return { flags, staticTasks, prettierAll };

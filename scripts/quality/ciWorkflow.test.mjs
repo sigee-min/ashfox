@@ -14,14 +14,12 @@ const workflow = readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8
 const action = readFileSync(path.join(ROOT, '.github/actions/setup-workspace/action.yml'), 'utf8');
 
 const families = assertWorkflowGuards(workflow, action);
-assert.deepEqual(Object.keys(families).sort(), [
-  'ci-test-timings-v2',
-  'node-docs-delivery',
-  'node-landing-dist',
-  'node-nm',
-  'node-oracle',
-  'node-tsbuildinfo',
-]);
+assert.deepEqual(
+  Object.keys(families).sort(),
+  'ci-test-timings-v2 node-docs-delivery node-landing-dist node-nm node-oracle node-tsbuildinfo'.split(
+    ' ',
+  ),
+);
 assert.equal(
   cacheFamily('${{ runner.os }}-node-${{ env.X }}-oracle-${{ hashFiles(a) }}'),
   'node-oracle',
@@ -52,6 +50,7 @@ for (const job of ['review-reset', 'quality']) {
     /privileged job cannot execute repo scripts/,
   );
 }
+const staticAnchor = '  static:\n    needs: prepare\n';
 rejects(
   swap(
     workflow,
@@ -61,19 +60,11 @@ rejects(
   /prepare must hold no write permission/,
 );
 rejects(
-  swap(
-    workflow,
-    '  static:\n    needs: prepare\n',
-    '  static:\n    needs: prepare\n    permissions:\n      issues: write\n',
-  ),
+  swap(workflow, staticAnchor, `${staticAnchor}    permissions:\n      issues: write\n`),
   /static must hold no write permission/,
 );
 rejects(
-  swap(
-    workflow,
-    '  static:\n    needs: prepare\n',
-    '  static:\n    needs: prepare\n    permissions: write-all\n',
-  ),
+  swap(workflow, staticAnchor, `${staticAnchor}    permissions: write-all\n`),
   /static must hold no write permission/,
 );
 rejects(
@@ -86,12 +77,9 @@ rejects(
 );
 
 // Cache writes: CI_ON_MAIN_PUSH is the single switch, with one saver per family.
+const cacheHitGuard = "if: steps.oracle-cache.outputs.cache-hit != 'true'";
 rejects(
-  swap(
-    workflow,
-    "if: steps.oracle-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'",
-    "if: steps.oracle-cache.outputs.cache-hit != 'true'",
-  ),
+  swap(workflow, `${cacheHitGuard} && env.CI_ON_MAIN_PUSH == 'true'`, cacheHitGuard),
   /products saves a cache off CI_ON_MAIN_PUSH/,
 );
 rejects(
@@ -385,16 +373,12 @@ withController(({ execute, temp }) => {
 // Static task selection is driven solely by classifier `static_tasks`, with fail-closed validation.
 const staticTasks = parallelChecks.GROUPS.static;
 parallelChecks.assertStaticTaskInputs(staticTasks);
-// Deadcode discovers executable entrypoints from the canonical runner's literal paths.
 const runnerSource = readFileSync(path.join(ROOT, 'scripts/quality/runParallelChecks.js'), 'utf8');
 assert.ok(
   classifyStaticTasks(['scripts/quality/runParallelChecks.js']).staticTasks.includes('deadcode'),
 );
 for (const task of staticTasks.filter((task) => !task.bin)) {
-  assert.ok(
-    runnerSource.includes(`'${task.args[0]}'`),
-    `${task.name} must declare its executable path literally for deadcode reachability`,
-  );
+  assert.ok(runnerSource.includes(`'${task.args[0]}'`), `${task.name} literal path for deadcode`);
 }
 assert.throws(
   () => parallelChecks.assertStaticTaskInputs([...staticTasks, { name: 'orphan', inputs: {} }]),
@@ -403,69 +387,107 @@ assert.throws(
 assert.throws(
   () =>
     parallelChecks.parseSelectedTasks(
-      JSON.stringify(['prettier', 'nonexistent-task']),
-      new Set(staticTasks.map((task) => task.name)),
+      '["prettier","nonexistent-task"]',
+      new Set(staticTasks.map((t) => t.name)),
     ),
   /unknown task\(s\): nonexistent-task/,
 );
-const docsBuild = staticTasks.find((task) => task.name === 'docs:build');
-assert.equal(docsBuild.when({ ASHFOX_DOCS_DELIVERY_HIT: 'true' }), false);
-assert.equal(docsBuild.when({}), true);
-const prCheckTask = staticTasks.find((task) => task.name === 'pr-check');
-assert.equal(prCheckTask.when({ GITHUB_EVENT_NAME: 'pull_request' }), true);
-assert.equal(prCheckTask.when({ GITHUB_EVENT_NAME: 'push' }), false);
+const byStatic = (name) => staticTasks.find((task) => task.name === name);
+const docsBuild = byStatic('docs:build');
+const prCheckTask = byStatic('pr-check');
+assert.equal(docsBuild.skipReason({ ASHFOX_DOCS_DELIVERY_HIT: 'true' }), 'cache-hit');
+assert.equal(docsBuild.skipReason({}), null);
+assert.equal(prCheckTask.skipReason({ GITHUB_EVENT_NAME: 'pull_request' }), null);
+assert.equal(prCheckTask.skipReason({ GITHUB_EVENT_NAME: 'push' }), 'event-not-applicable');
 
 // The merged work record keeps one pool and a real site artifact dependency graph.
-const build = staticTasks.find((task) => task.name === 'site:build');
+const build = byStatic('site:build');
 assert.deepEqual(build.needs, ['docs:build']);
-const siteTasks = staticTasks.filter(
-  (task) => task.name.startsWith('site:') || task.name.startsWith('public:'),
-);
-for (const task of siteTasks) {
-  if (task !== build) assert.ok(task.needs.includes('site:build'));
+for (const task of staticTasks.filter((t) => /^(?:site|public):/.test(t.name) && t !== build)) {
+  assert.ok(task.needs.includes('site:build'));
 }
-assert.deepEqual(staticTasks.find((task) => task.name === 'public:test').needs, [
-  'site:build',
-  'public:build',
-]);
+assert.deepEqual(byStatic('public:test').needs, ['site:build', 'public:build']);
 
-// Prettier narrows to changed files on PRs and runs repo-wide on config/full scope; tsc uses tsBuildInfo.
-const prettierTask = staticTasks.find((task) => task.name === 'prettier');
-const narrowedPrettier = prettierTask.resolveArgs({
-  ASHFOX_CI_STATIC_TASKS: JSON.stringify(['prettier']),
-  ASHFOX_CI_PRETTIER_ALL: 'false',
-  ASHFOX_CI_CHANGED_FILES: JSON.stringify(['scripts/quality/runParallelChecks.js', 'README.md']),
+// Prettier narrows to changed files, explicitly skips deleted-only inputs, and fails closed on empty.
+const prettierTask = byStatic('prettier');
+const pEnv = (files, all = 'false') => ({
+  ASHFOX_CI_STATIC_TASKS: '["prettier"]',
+  ASHFOX_CI_PRETTIER_ALL: all,
+  ASHFOX_CI_CHANGED_FILES: JSON.stringify(files),
 });
-assert.deepEqual(narrowedPrettier.slice(-1), ['scripts/quality/runParallelChecks.js']);
+const pRun = (files, all) => prettierTask.resolveArgs(pEnv(files, all));
+assert.deepEqual(pRun(['scripts/quality/runParallelChecks.js', 'README.md']).slice(-1), [
+  'scripts/quality/runParallelChecks.js',
+]);
+assert.deepEqual(pRun(['scripts/quality/deleted-file.js']), { skip: 'deleted-only-inputs' });
+assert.equal(pRun(['README.md']), null);
 assert.equal(
-  prettierTask
-    .resolveArgs({
-      ASHFOX_CI_STATIC_TASKS: JSON.stringify(['prettier']),
-      ASHFOX_CI_PRETTIER_ALL: 'true',
-      ASHFOX_CI_CHANGED_FILES: JSON.stringify(['config/prettier.config.js']),
-    })
-    .at(-1),
+  pRun(['config/prettier.config.js'], 'true').at(-1),
   '{apps,packages,scripts,config}/**/*.{ts,tsx,js,mjs,cjs}',
 );
-const tscMain = staticTasks.find((task) => task.name === 'tsc:main');
 const tempTs = mkdtempSync(path.join(os.tmpdir(), 'ashfox-tsbi-'));
 try {
-  const tscArgs = tscMain.resolveArgs({ ASHFOX_TSBUILDINFO_DIR: tempTs });
-  assert.ok(tscArgs.includes('--incremental'));
-  assert.ok(tscArgs.includes(path.join(tempTs, 'main.tsbuildinfo')));
+  const tscArgs = byStatic('tsc:main').resolveArgs({ ASHFOX_TSBUILDINFO_DIR: tempTs });
+  assert.ok(
+    tscArgs.includes('--incremental') && tscArgs.includes(path.join(tempTs, 'main.tsbuildinfo')),
+  );
 } finally {
   rmSync(tempTs, { recursive: true, force: true });
 }
 
-// Per-task telemetry table sorts slowest first and includes totals.
-const summary = parallelChecks.formatTaskSummary([
-  { name: 'fast', durationMs: 250, code: 0 },
-  { name: 'slow', durationMs: 4200, code: 0 },
-]);
-assert.ok(summary.indexOf('| slow | 4.20 | 0 |') < summary.indexOf('| fast | 0.25 | 0 |'));
-assert.match(summary, /\*\*Total task wall time:\*\* 4\.45 s \(2 tasks\)/);
-assert.equal(classifyStaticTasks(['docs/index.md'], { eventName: 'push' }).staticTasks, 'all');
+// Fail-closed execution: distinguish explicit skips from runs, validate prerequisites, reject omissions.
+const run = parallelChecks.runTasks;
+const okTask = (name, extra = {}) => ({
+  name,
+  cmd: process.execPath,
+  args: ['-e', 'process.exit(0)'],
+  ...extra,
+});
+const skippedRuns = await run(
+  [
+    okTask('docs:build', { skipReason: docsBuild.skipReason }),
+    okTask('site:build', { needs: ['docs:build'] }),
+    okTask('pr-check', { skipReason: prCheckTask.skipReason }),
+    { ...prettierTask, args: ['-e', 'process.exit(0)'] },
+  ],
+  {
+    ASHFOX_CI_STATIC_TASKS: '["docs:build","site:build","pr-check","prettier"]',
+    ASHFOX_DOCS_DELIVERY_HIT: 'true',
+    GITHUB_EVENT_NAME: 'push',
+    ASHFOX_CI_PRETTIER_ALL: 'false',
+    ASHFOX_CI_CHANGED_FILES: '["scripts/quality/deleted-file.js"]',
+  },
+);
+const byName = Object.fromEntries(skippedRuns.map((e) => [e.name, e]));
+assert.deepEqual(
+  ['docs:build', 'pr-check', 'prettier'].map((n) => byName[n].skipReason),
+  ['cache-hit', 'event-not-applicable', 'deleted-only-inputs'],
+);
+assert.equal(byName['site:build'].status, 'passed');
+await assert.rejects(
+  run([okTask('docs:build'), okTask('site:build', { needs: ['docs:build'] })], {
+    ASHFOX_CI_STATIC_TASKS: '["site:build"]',
+  }),
+  /missing prerequisite docs:build/,
+);
+const [badRes] = await run([okTask('bad', { resolveArgs: () => null })], {});
+assert.deepEqual([badRes.status, badRes.code], ['failed', 1]);
+const [ghostRes] = await run([okTask('ghost')], {}, async () => null);
+assert.equal(ghostRes.status, 'failed');
+assert.match(ghostRes.stderr, /selected task never ran/);
 
+// Per-task telemetry table sorts slowest first, shows explicit status, and includes totals.
+const summary = parallelChecks.formatTaskSummary([
+  { name: 'fast', status: 'passed', durationMs: 250, code: 0 },
+  { name: 'slow', status: 'passed', durationMs: 4200, code: 0 },
+  { name: 'docs:build', status: 'skipped', skipReason: 'cache-hit', durationMs: 0, code: 0 },
+]);
+assert.ok(
+  summary.indexOf('| slow | passed | 4.20 | 0 |') < summary.indexOf('| fast | passed | 0.25 | 0 |'),
+);
+assert.ok(summary.includes('| docs:build | skipped (cache-hit) | 0.00 | 0 |'));
+assert.match(summary, /\*\*Total task wall time:\*\* 4\.45 s \(3 tasks\)/);
+assert.equal(classifyStaticTasks(['docs/index.md'], { eventName: 'push' }).staticTasks, 'all');
 const cpus = os.availableParallelism();
 assert.equal(unitTimings.poolSize('', 64 * 1024 ** 3), cpus);
 assert.equal(unitTimings.poolSize('', 16 * 1024 ** 3), Math.min(cpus, 6));

@@ -356,78 +356,75 @@ assert.deepEqual(engineWithTimings.flags, {
   viewer: true,
 });
 assert.equal(engineWithTimings.prettierAll, false);
-for (const expected of [
-  'prettier',
-  'tsc:main',
-  'tsc:tests',
-  'deadcode',
-  'complexity',
-  'architecture',
-  'check',
-  'zeroLegacy',
-  'sdkParity',
-  'sdkParity:test',
-  'sdkParityEmitted:test',
-  'doctest',
-  'docs:build',
-  'site:build',
-  'test:skill',
-  'commit',
-  'pr-check',
-]) {
-  assert.ok(
-    engineWithTimings.staticTasks.includes(expected),
-    `engine closure includes ${expected}`,
-  );
-}
-for (const skipped of [
-  'deadcode:test',
-  'complexity:test',
-  'architecture:test',
-  'manifest',
-  'manifest:test',
-  'check:test',
-  'scriptArch',
-  'scriptArch:test',
-  'commit:test',
-  'prCheck:test',
-  'ciClassify:test',
-  'ciShardPlan:test',
-  'ciTimings:test',
-  'ciWorkflow:test',
-  'ciCpuMeter:test',
-  'previewGate:test',
-  'previewPublish:test',
-  'release:validate',
-  'release:validate:test',
-  'release:publish:test',
-  'release:stable:test',
-  'audit',
-  'audio-core:test',
-  'release:sound',
-]) {
-  assert.ok(!engineWithTimings.staticTasks.includes(skipped), `engine closure skips ${skipped}`);
-}
+const hasAll = (result, list, label) => {
+  for (const task of list.split(' '))
+    assert.ok(result.staticTasks.includes(task), `${label} includes ${task}`);
+};
+const hasNone = (result, list, label) => {
+  for (const task of list.split(' '))
+    assert.ok(!result.staticTasks.includes(task), `${label} skips ${task}`);
+};
+hasAll(
+  engineWithTimings,
+  'prettier tsc:main tsc:tests deadcode complexity architecture check zeroLegacy sdkParity sdkParity:test sdkParityEmitted:test doctest docs:build site:build test:skill commit pr-check',
+  'engine closure',
+);
+hasNone(
+  engineWithTimings,
+  'deadcode:test complexity:test architecture:test manifest manifest:test check:test scriptArch scriptArch:test commit:test prCheck:test ciClassify:test ciShardPlan:test ciTimings:test ciWorkflow:test ciCpuMeter:test previewGate:test previewPublish:test release:validate release:validate:test release:publish:test release:stable:test audit audio-core:test release:sound',
+  'engine closure',
+);
 
 // Scoped non-source config and quality gate owners.
 const manifestEdit = classifyStaticTasks(['config/development-manifest.json']);
 assert.deepEqual(manifestEdit.flags, EMPTY_CI_FLAGS);
 assert.equal(manifestEdit.prettierAll, true);
-for (const task of [
-  'architecture',
-  'architecture:test',
-  'manifest',
-  'manifest:test',
-  'check',
-  'check:test',
-  'scriptArch',
-  'scriptArch:test',
-  'deadcode',
-  'deadcode:test',
-  'prettier',
-]) {
-  assert.ok(manifestEdit.staticTasks.includes(task), `manifest edit selects ${task}`);
-}
+hasAll(
+  manifestEdit,
+  'architecture architecture:test manifest manifest:test check check:test scriptArch scriptArch:test deadcode deadcode:test prettier',
+  'manifest edit',
+);
+
+// Scan coverage: scripts, landing, showcase, SDK boundaries, and skill docs keep their gates.
+hasAll(
+  classifyStaticTasks(['scripts/landing/viewer.js']),
+  'architecture deadcode zeroLegacy docs:build site:build',
+  'landing script',
+);
+hasAll(classifyStaticTasks(['scripts/docs/build.js']), 'architecture deadcode', 'docs script');
+hasAll(classifyStaticTasks(['showcase/models/goblin.ashfox']), 'architecture', 'showcase asset');
+hasAll(
+  classifyStaticTasks(['library/sdk/three/v185/worldLife.ts']),
+  'check architecture deadcode zeroLegacy',
+  'three sdk source',
+);
+const skillOnly = classifyStaticTasks(['skills/ashfox/SKILL.md']);
+assert.equal(skillOnly.flags.docs, false);
+hasAll(skillOnly, 'doctest doctest:test zeroLegacy test:skill', 'skill-only');
+
+// Helper-only closure: manifest helpers, release helpers, and unitTimings trigger all consumers.
+const manifestHelper = classifyStaticTasks(['scripts/quality/manifest/contract.js']);
+assert.deepEqual(manifestHelper.flags, EMPTY_CI_FLAGS);
+hasAll(
+  manifestHelper,
+  'manifest manifest:test architecture architecture:test check check:test complexity complexity:test deadcode deadcode:test commit commit:test pr-check prCheck:test release:validate release:validate:test release:publish:test release:stable:test',
+  'manifest helper',
+);
+hasAll(
+  classifyStaticTasks(['scripts/release/artifacts.js']),
+  'release:validate release:publish:test release:stable:test',
+  'release artifacts helper',
+);
+hasAll(
+  classifyStaticTasks(['scripts/release/promote.js']),
+  'release:validate release:stable:test',
+  'release promote helper',
+);
+hasAll(
+  classifyStaticTasks(['scripts/tests/unitTimings.js']),
+  'tests:test ciShardPlan:test ciTimings:test ciWorkflow:test ciClassify:test ciCpuMeter:test manifest:test',
+  'unitTimings helper',
+);
 
 const prettierCfg = classifyStaticTasks(['config/prettier.config.js']);
 assert.deepEqual(prettierCfg.flags, EMPTY_CI_FLAGS);
