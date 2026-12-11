@@ -10,7 +10,7 @@ import type { ExportAdaptedDocument } from '../../adapter';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
 import { exportTargetDescriptorForPreset } from '../../compatibility';
-import { createCompactJsonExportFile } from '../../json';
+import { createCompactJsonExportFile, createCompactJsonPrimaryExportFile } from '../../json';
 import { createTextureCopy, minecraftTextureBinding } from '../../minecraft';
 import { javaPlaneBox, lowerJavaPlaneFace } from '../../minecraft/javaPlane';
 import { createExportBundle } from '../../pipeline/bundle';
@@ -311,7 +311,7 @@ export const exportMinecraftJavaBlock = (
           blockstatePath,
           buildMinecraftJavaBlockState(validatedDocument),
         ),
-        createCompactJsonExportFile(descriptor.artifact.primaryRole, modelPath, model),
+        createCompactJsonPrimaryExportFile(descriptor.artifact, modelPath, model),
         createCompactJsonExportFile('manifest', itemDefinitionPath, {
           model: { type: 'minecraft:model', model: blockModelId },
         }),

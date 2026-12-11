@@ -11,7 +11,8 @@ import {
   exportPresetForProfile,
 } from '../../src/export/compatibility/target';
 import { registeredExportCompatibilityEntries } from '../../src/export/compatibility/registry';
-import type { ExportBundle } from '../../src/export/contract';
+import type { ExportBundle, JsonExportFile } from '../../src/export/contract';
+import { createCompactJsonPrimaryExportFile } from '../../src/export/json';
 import type { ExportFormatProfile } from '../../src/model/exportFormat';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
 import { canonicalTextureBytes } from '../../src/export/texture';
@@ -83,6 +84,34 @@ assert.equal(
   'Each target must resolve to one sealed descriptor object.',
 );
 assert.equal(Object.isFrozen(exportTargetDescriptorForPreset('bedrock').target), true);
+
+// A primary JSON serializer must reject incompatible descriptor kinds at compile time.
+type JsonPrimaryArtifact = Parameters<typeof createCompactJsonPrimaryExportFile>[0];
+const _jsonKindSealed: JsonPrimaryArtifact['primaryKind'] extends JsonExportFile['kind']
+  ? true
+  : never = true;
+const _jsonMimeSealed: JsonPrimaryArtifact['primaryContentType'] extends JsonExportFile['contentType']
+  ? true
+  : never = true;
+assert.equal(_jsonKindSealed && _jsonMimeSealed, true);
+
+// A valid nondefault MIME type must come from the descriptor, not the sidecar default.
+const alternatePrimary = createCompactJsonPrimaryExportFile(
+  {
+    ...exportTargetDescriptorForPreset('java_block').artifact,
+    primaryContentType: 'model/gltf+json',
+  },
+  'model.json',
+  { z: 1, a: 2 },
+);
+assert.deepEqual(alternatePrimary, {
+  kind: 'json',
+  role: 'model',
+  path: 'model.json',
+  contentType: 'model/gltf+json',
+  text: '{"a":2,"z":1}',
+});
+assert.equal(Object.isFrozen(alternatePrimary), true);
 
 const glbBundle = (): ExportBundle =>
   ({

@@ -90,7 +90,14 @@ export function exportTargetDescriptorForPreset<TTarget extends ExportPreset>(
   return targetDescriptors[preset];
 }
 
-export function exportPresetForProfile(profile: ExportFormatProfile): ExportPreset {
+type ExportPresetForProfile<TProfile extends ExportFormatProfile> = Extract<
+  ExportCompatibilityEntry,
+  { profile: { id: TProfile['id'] } }
+>['target'];
+
+export function exportPresetForProfile<TProfile extends ExportFormatProfile>(
+  profile: TProfile,
+): ExportPresetForProfile<TProfile> {
   if (arguments.length !== 1)
     throw new TypeError('exportPresetForProfile expects exactly one profile.');
   const entry =
@@ -101,7 +108,7 @@ export function exportPresetForProfile(profile: ExportFormatProfile): ExportPres
       `Unknown export target id "${String((profile as { id?: unknown } | null)?.id)}".`,
     );
   }
-  return entry.target;
+  return entry.target as ExportPresetForProfile<TProfile>;
 }
 
 type BundlePresetResult = Readonly<{

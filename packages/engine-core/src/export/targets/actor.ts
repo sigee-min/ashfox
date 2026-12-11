@@ -6,7 +6,7 @@ import type {
 import type { AssetBuildIdentity } from '../../project/asset';
 import { exportPresetForProfile, exportTargetDescriptorForPreset } from '../compatibility/target';
 import type { ExportBundle } from '../contract';
-import { createCompactJsonExportFile } from '../json';
+import { createCompactJsonExportFile, createCompactJsonPrimaryExportFile } from '../json';
 import { buildMinecraftActorAnimation } from '../minecraft/compile';
 import { buildMinecraftGeometry } from '../minecraft/geometry';
 import { createTextureCopy } from '../minecraft/texture';
@@ -45,7 +45,7 @@ export const buildMinecraftActorBundle = (
     ...(profile.visibleBounds ? { visibleBounds: profile.visibleBounds } : {}),
   });
   const entryFiles = [
-    createCompactJsonExportFile(descriptor.artifact.primaryRole, paths.geometry, geometry),
+    createCompactJsonPrimaryExportFile(descriptor.artifact, paths.geometry, geometry),
   ];
   const textureFiles = Object.values(document.textures)
     .sort((left, right) => compareText(left.id, right.id))
