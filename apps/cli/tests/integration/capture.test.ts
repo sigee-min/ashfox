@@ -24,6 +24,7 @@ import { measureFrame, verifyLitStreet } from './support/nightgrade';
 import {
   saveWorldCaptureArtifacts,
   testMetroNightCaptures,
+  testMetroNpc,
   testThornholdNpc,
   testThornholdPlaza,
 } from './support/worldgates';
@@ -416,6 +417,7 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'world-npc-closeup': testThornholdNpc,
   metro: testMetroCrossingCliCaptures,
   'metro-night': testMetroNightCaptures,
+  'metro-npc-closeup': testMetroNpc,
 };
 
 const selectCaptureGroups = (): readonly string[] => {

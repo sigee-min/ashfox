@@ -12,6 +12,7 @@
   "world-npc-closeup": "capture.test.ts",
   "metro": "capture.test.ts",
   "metro-night": "capture.test.ts",
+  "metro-npc-closeup": "capture.test.ts",
   "tree": "treecapture.test.ts",
   "forest": "forestcapture.test.ts"
 }

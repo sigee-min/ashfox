@@ -191,14 +191,16 @@ const METRO_GATE: CaptureGate = {
   sameFraming: false,
 };
 
-// Thornhold's four frames exceeded the per-unit budget. Keep each comparison together
-// but run the resident closeup and its life-shadow audit as a separate capture unit.
+// Four-frame world captures exceed the per-unit CI timing budget. Keep each comparison pair
+// together and run the resident closeup with its life-shadow audit as a separate capture unit.
 export const testThornholdPlaza = (): Promise<void> =>
   testWorldCapture(THORNHOLD_GATE.world, [streetPair(THORNHOLD_GATE)], false);
 
 export const testThornholdNpc = (): Promise<void> =>
   testWorldCapture(THORNHOLD_GATE.world, [npcPair(THORNHOLD_GATE)], true);
 
-// Metro's world is cheaper to compile and render; both pairs fit one unit.
 export const testMetroNightCaptures = (): Promise<void> =>
-  testWorldCapture(METRO_GATE.world, [streetPair(METRO_GATE), npcPair(METRO_GATE)], true);
+  testWorldCapture(METRO_GATE.world, [streetPair(METRO_GATE)], false);
+
+export const testMetroNpc = (): Promise<void> =>
+  testWorldCapture(METRO_GATE.world, [npcPair(METRO_GATE)], true);
