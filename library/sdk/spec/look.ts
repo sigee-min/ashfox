@@ -52,6 +52,7 @@ export interface LookQualitySpec {
   readonly dofScale: 0 | 0.25 | 0.5;
   readonly dofTaps: 0 | 16 | 32 | 48;
   readonly exposureMeterScale: number;
+  readonly ambientVoicesMax: number;
 }
 
 /** Quality tier table; `balanced` matches the shipped single-tier CSM budget. */
@@ -78,6 +79,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0.5,
       dofTaps: 48,
       exposureMeterScale: 1 / 16,
+      ambientVoicesMax: 48,
     }),
     high: Object.freeze({
       csmCascades: 3,
@@ -100,6 +102,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0.5,
       dofTaps: 32,
       exposureMeterScale: 1 / 16,
+      ambientVoicesMax: 32,
     }),
     balanced: Object.freeze({
       csmCascades: 2,
@@ -122,6 +125,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0.25,
       dofTaps: 16,
       exposureMeterScale: 1 / 32,
+      ambientVoicesMax: 24,
     }),
     mobile: Object.freeze({
       csmCascades: 1,
@@ -144,6 +148,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0,
       dofTaps: 0,
       exposureMeterScale: 1 / 32,
+      ambientVoicesMax: 12,
     }),
   },
 );

@@ -12,10 +12,15 @@ import {
   declaredFiles,
   readDirectoryWorkspace,
   sourceFailures,
+  virtualLibrarySpecifierFromPath,
   type DirectoryFile,
   type SourceFailure,
 } from '@ashfox/engine-core';
-import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
+import {
+  CAMERA_STD_PATH,
+  CAMERA_STD_SOURCE,
+  compileDirectoryWorkspace,
+} from '../../../../packages/engine-core/tests/support/camera';
 import type { DiskCacheContext } from '../../../../packages/asset-build/src/node/diskCache';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
 
@@ -159,7 +164,7 @@ const budgetFailure: SourceFailure = {
 };
 
 const assertVirtualSourceBudget = (snapshot: Snapshot): void => {
-  // The implicit camera module counts toward both budgets, even when no std source was supplied.
+  // The implicit camera module has its own file count and shares the workspace byte budget.
   const cameraOwner = {
     path: spritePath(0),
     source: 'ashfox 1\nstructure probe {}',
@@ -171,6 +176,13 @@ const assertVirtualSourceBudget = (snapshot: Snapshot): void => {
     })),
     cameraOwner,
   ];
+  const bundledLibraries = new Map([
+    [virtualLibrarySpecifierFromPath(CAMERA_STD_PATH)!, CAMERA_STD_SOURCE],
+  ]);
+  const effectiveFiles = declaredFiles(snapshot.config, atFileLimit, bundledLibraries);
+  assert.equal(effectiveFiles.size, MAX_FILES + 1);
+  assert.equal(effectiveFiles.get(CAMERA_STD_PATH)?.source, CAMERA_STD_SOURCE);
+
   const atByteLimit = [
     {
       path: spritePath(1),
@@ -178,11 +190,9 @@ const assertVirtualSourceBudget = (snapshot: Snapshot): void => {
     },
     cameraOwner,
   ];
-  for (const files of [atFileLimit, atByteLimit]) {
-    const compiled = compileDirectoryWorkspace(snapshot.configuration, files);
-    assert.equal(compiled.ok, false);
-    if (!compiled.ok) assert.deepEqual(compiled.diagnostics, [budgetFailure]);
-  }
+  const compiled = compileDirectoryWorkspace(snapshot.configuration, atByteLimit);
+  assert.equal(compiled.ok, false);
+  if (!compiled.ok) assert.deepEqual(compiled.diagnostics, [budgetFailure]);
 };
 
 const assertCaseFoldedCollision = (snapshot: Snapshot, cache: DiskCacheContext): void => {
@@ -226,6 +236,30 @@ const assertPhysicalScan = (snapshot: Snapshot): void => {
   assert.throws(() => readSnapshot(snapshot.input), { code: 'source.budget' });
 };
 
+const assertPhysicalProvenance = (snapshot: Snapshot): void => {
+  const stdPath = 'library/std/core/ambience/presets.ashfox';
+  const bundled = fs.readFileSync(path.resolve(__dirname, '../../../..', stdPath), 'utf8');
+  const workspace = JSON.parse(snapshot.configuration);
+  workspace.include.push(stdPath);
+  fs.writeFileSync(snapshot.input, JSON.stringify(workspace));
+  for (const file of snapshot.files) {
+    fs.writeFileSync(path.join(snapshot.root, file.path), file.source.split('// ')[0]!);
+  }
+  const override = path.join(snapshot.root, stdPath);
+  fs.mkdirSync(path.dirname(override), { recursive: true });
+  fs.writeFileSync(override, bundled);
+  const files = readSnapshot(snapshot.input).files;
+  assert.equal(files.find((file) => file.path === stdPath)?.source, bundled);
+  fs.appendFileSync(override, '\n// workspace override\n');
+  assert.throws(() => readSnapshot(snapshot.input), { code: 'source.budget' });
+  fs.unlinkSync(path.join(snapshot.root, spritePath(MAX_FILES - 1)));
+  assert.ok(
+    readSnapshot(snapshot.input)
+      .files.find((file) => file.path === stdPath)
+      ?.source.includes('workspace override'),
+  );
+};
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-source-budget-'));
 try {
   const cache: DiskCacheContext = {
@@ -243,6 +277,7 @@ try {
   );
   assertAccepted(exact, cache);
   assertPhysicalScan(exact);
+  assertPhysicalProvenance(exact);
   assertVirtualSourceBudget(exact);
   assertRejected(
     { ...exact, files: Array.from({ length: MAX_FILES + 1 }, () => unexpectedRead) },

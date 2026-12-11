@@ -1,4 +1,5 @@
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
+import { resolveWorldAmbience } from '../../../../packages/engine-core/src/compiler/world/ambienceDesign';
 import { resolveWorldAmbient } from '../../../../packages/engine-core/src/compiler/world/ambientDesign';
 import { resolveWorldWaterModule } from '../../../../packages/engine-core/src/compiler/world/waterLook';
 import assert from 'node:assert/strict';
@@ -33,6 +34,7 @@ const runTests = async (): Promise<void> => {
     cameraResolver: testCameraResolver(),
     ambient: resolveWorldAmbient(WORLD_ENTRY, readWorldSource).ambient,
     water: resolveWorldWaterModule(WORLD_ENTRY, readWorldSource).water,
+    ambience: resolveWorldAmbience(WORLD_ENTRY, readWorldSource).ambience,
     structures: resolved.structures,
     trees: resolved.trees,
     file: 'parallel_vale.ashfox',
@@ -124,6 +126,7 @@ const runTests = async (): Promise<void> => {
     cameraResolver: testCameraResolver(),
     ambient: resolveWorldAmbient('tiny_isle.ashfox', readWorldSource).ambient,
     water: resolveWorldWaterModule('tiny_isle.ashfox', readWorldSource).water,
+    ambience: resolveWorldAmbience('tiny_isle.ashfox', readWorldSource).ambience,
     structures: new Map(),
     file: 'tiny_isle.ashfox',
   });

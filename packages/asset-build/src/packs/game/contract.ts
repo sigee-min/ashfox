@@ -103,6 +103,8 @@ export interface GamePackOptions {
   readonly deduplicateTextures?: boolean;
   readonly packAtlases?: boolean;
   readonly transformGlbs?: GameGlbStageTransform;
+  /** Effective source closure used to compile the packed worlds. Required when they reference ambience sounds. */
+  readonly ambienceSources?: ReadonlyMap<string, import('@ashfox/engine-core').DirectoryFile>;
 }
 interface GameSpriteAtlasRecord {
   readonly image: FileRecord;

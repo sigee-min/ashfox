@@ -1,9 +1,11 @@
 import { round2 } from '@ashfox/internal-contracts';
+import type { WorldAmbienceWire } from '../../../../../library/sdk/spec/ambience';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import { structureFrameOffset } from '../structure/meta/frame';
 import { computeStructureLighting } from '../structure/mesh/lighting';
 import { describeBlockState } from '../structure/tiles/blocks';
 import type { Vec3 } from '../../model/identity';
+import type { ResolvedWorldAmbience } from './ambienceDesign';
 import type { ResolvedWorldAmbient } from './ambientDesign';
 import { climateAt } from './biome';
 import { deriveTimeStages } from './atmoLook';
@@ -15,8 +17,10 @@ import type {
   WorldLivingState,
   WorldNightLight,
   WorldCompiledPlacement,
+  WorldRiver,
   WorldStructureRef,
   WorldScatterInstance,
+  WorldWaterfall,
 } from './contract';
 import type { WorldSunShaft } from './contractWorldEnv';
 import {
@@ -29,7 +33,9 @@ import { lightEnclosure, placedBox, roomFrameBox, type StructureGrid } from './l
 import { collectCaveSubterraneanLights } from './subExtras';
 import { compileWorldLife } from './village/life';
 import { isWorldPropAsset, propSpecOf } from './village/propCatalog';
-import type { LitBuilding } from './village/ambient';
+import { collectWorldAmbience, type LitBuilding } from './village/ambient';
+import type { BoulevardSection } from './village/boulevard/contract';
+import type { ShoreMasks } from './village/shorePaths';
 import type { WorldWalkContext } from './walkability';
 import { WORLD_WEATHER_PRESETS } from './weather';
 
@@ -223,21 +229,30 @@ const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
   return seen;
 };
 
+interface WorldAmbienceFeatures {
+  readonly rivers: readonly WorldRiver[];
+  readonly waterfalls: readonly WorldWaterfall[];
+  readonly shoreMasks: ShoreMasks;
+  readonly boulevards: readonly BoulevardSection[];
+}
+
 /**
  * Emits day/night time stages derived from the authored atmosphere, the weather presets
- * whose climates occur in the compiled world, declared-only night lights, and, given the finished
- * ground to walk on, the life of its settlements.
+ * whose climates occur in the compiled world, declared-only night lights, the life of its
+ * settlements, and the closed declarative `ambience` section.
  */
 export const compileLivingWorldState = (
   look: ResolvedLook,
   ambient: ResolvedWorldAmbient,
+  ambienceRules: ResolvedWorldAmbience,
   walk: WorldWalkContext,
   pois: readonly WorldCompiledPoi[],
   landmarks: readonly WorldCompiledLandmark[],
   scatters: readonly WorldScatterInstance[],
+  features: WorldAmbienceFeatures,
   caves: readonly WorldCompiledCave[] = [],
   structures?: Readonly<Record<string, WorldStructureRef>>,
-): WorldLivingState => {
+): { readonly worldState: WorldLivingState; readonly ambience: WorldAmbienceWire } => {
   const { settlements, heightfield } = walk;
   const present = presentClimates(heightfield.climates);
   const buildingsBySettlement = createBuildingIndex(settlements, structures);
@@ -254,9 +269,24 @@ export const compileLivingWorldState = (
     structureLighting.sunShafts,
     weatherPresets,
   );
+  const ambience = collectWorldAmbience({
+    ambience: ambienceRules,
+    heightfield,
+    settlements,
+    buildingsBySettlement,
+    pois,
+    scatters,
+    rivers: features.rivers,
+    waterfalls: features.waterfalls,
+    shoreMasks: features.shoreMasks,
+    boulevards: features.boulevards,
+    caves,
+    animals: life?.animals ?? [],
+    weatherPresets,
+  });
   const subterraneanLights = collectCaveSubterraneanLights(caves);
   const isModernUrban = settlements.some((s) => s.regime === 'modern_urban');
-  return {
+  const worldState: WorldLivingState = {
     defaultStage: look.anchorStage,
     timeStages: deriveTimeStages(look, isModernUrban),
     weatherPresets,
@@ -266,4 +296,5 @@ export const compileLivingWorldState = (
     ...(isModernUrban ? { atmosphereProfile: 'modern_urban' as const, maxPointLights: 24 } : {}),
     ...(life ? { life } : {}),
   };
+  return { worldState, ambience };
 };

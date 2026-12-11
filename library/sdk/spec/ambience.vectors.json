@@ -1,0 +1,189 @@
+{
+  "tolerance": 0.000002,
+  "distanceGain": [
+    { "distanceM": 0, "innerRadiusM": 4, "outerRadiusM": 20, "expected": 1 },
+    { "distanceM": 4, "innerRadiusM": 4, "outerRadiusM": 20, "expected": 1 },
+    { "distanceM": 8, "innerRadiusM": 4, "outerRadiusM": 20, "expected": 0.775034 },
+    { "distanceM": 12, "innerRadiusM": 4, "outerRadiusM": 20, "expected": 0.353553 },
+    { "distanceM": 16, "innerRadiusM": 4, "outerRadiusM": 20, "expected": 0.061763 },
+    { "distanceM": 20, "innerRadiusM": 4, "outerRadiusM": 20, "expected": 0 },
+    { "distanceM": 30, "innerRadiusM": 4, "outerRadiusM": 20, "expected": 0 },
+    { "distanceM": 5, "innerRadiusM": 5, "outerRadiusM": 5, "expected": 1 },
+    { "distanceM": 6, "innerRadiusM": 5, "outerRadiusM": 5, "expected": 0 }
+  ],
+  "polylineProjection": [
+    {
+      "point": [-3, 4, 0],
+      "points": [
+        [0, 0, 0],
+        [10, 0, 0],
+        [10, 0, 10]
+      ],
+      "expected": { "closest": [0, 0, 0], "distance": 5, "segmentIndex": 0, "t": 0 }
+    },
+    {
+      "point": [5, 0, 3],
+      "points": [
+        [0, 0, 0],
+        [10, 0, 0],
+        [10, 0, 10]
+      ],
+      "expected": { "closest": [5, 0, 0], "distance": 3, "segmentIndex": 0, "t": 0.5 }
+    },
+    {
+      "point": [12, 0, 5],
+      "points": [
+        [0, 0, 0],
+        [10, 0, 0],
+        [10, 0, 10]
+      ],
+      "expected": { "closest": [10, 0, 5], "distance": 2, "segmentIndex": 1, "t": 0.5 }
+    },
+    {
+      "point": [10, 0, 14],
+      "points": [
+        [0, 0, 0],
+        [10, 0, 0],
+        [10, 0, 10]
+      ],
+      "expected": { "closest": [10, 0, 10], "distance": 4, "segmentIndex": 1, "t": 1 }
+    },
+    {
+      "point": [3, 4, 5],
+      "points": [[3, 0, 5]],
+      "expected": { "closest": [3, 0, 5], "distance": 4, "segmentIndex": 0, "t": 0 }
+    }
+  ],
+  "outdoorBedOcclusion": [
+    { "openness": null, "expected": { "gainDb": 0, "gain": 1, "lowPassHz": 20000 } },
+    { "openness": 0, "expected": { "gainDb": -12, "gain": 0.251189, "lowPassHz": 800 } },
+    { "openness": 0.25, "expected": { "gainDb": -9, "gain": 0.354813, "lowPassHz": 1788.854382 } },
+    { "openness": 0.5, "expected": { "gainDb": -6, "gain": 0.501187, "lowPassHz": 4000 } },
+    { "openness": 1, "expected": { "gainDb": 0, "gain": 1, "lowPassHz": 20000 } }
+  ],
+  "crossEnclosureOcclusion": [
+    {
+      "listenerEnclosure": -1,
+      "emitterEnclosure": -1,
+      "enclosures": [
+        { "openness": 0, "adjacent": [1] },
+        { "openness": 0.4, "adjacent": [0] },
+        { "openness": 0.2, "adjacent": [] }
+      ],
+      "expected": { "gainDb": 0, "gain": 1, "lowPassHz": 20000 }
+    },
+    {
+      "listenerEnclosure": 0,
+      "emitterEnclosure": 0,
+      "enclosures": [
+        { "openness": 0, "adjacent": [1] },
+        { "openness": 0.4, "adjacent": [0] },
+        { "openness": 0.2, "adjacent": [] }
+      ],
+      "expected": { "gainDb": 0, "gain": 1, "lowPassHz": 20000 }
+    },
+    {
+      "listenerEnclosure": 0,
+      "emitterEnclosure": -1,
+      "enclosures": [
+        { "openness": 0, "adjacent": [1] },
+        { "openness": 0.4, "adjacent": [0] },
+        { "openness": 0.2, "adjacent": [] }
+      ],
+      "expected": { "gainDb": -14, "gain": 0.199526, "lowPassHz": 700 }
+    },
+    {
+      "listenerEnclosure": -1,
+      "emitterEnclosure": 1,
+      "enclosures": [
+        { "openness": 0, "adjacent": [1] },
+        { "openness": 0.4, "adjacent": [0] },
+        { "openness": 0.2, "adjacent": [] }
+      ],
+      "expected": { "gainDb": -8.4, "gain": 0.380189, "lowPassHz": 2675.905809 }
+    },
+    {
+      "listenerEnclosure": 0,
+      "emitterEnclosure": 1,
+      "enclosures": [
+        { "openness": 0, "adjacent": [1] },
+        { "openness": 0.4, "adjacent": [0] },
+        { "openness": 0.2, "adjacent": [] }
+      ],
+      "expected": { "gainDb": -11.2, "gain": 0.275423, "lowPassHz": 1368.624881 }
+    },
+    {
+      "listenerEnclosure": 0,
+      "emitterEnclosure": 2,
+      "enclosures": [
+        { "openness": 0, "adjacent": [1] },
+        { "openness": 0.4, "adjacent": [0] },
+        { "openness": 0.2, "adjacent": [] }
+      ],
+      "expected": { "gainDb": -24, "gain": 0.063096, "lowPassHz": 420 }
+    },
+    {
+      "listenerEnclosure": 1,
+      "emitterEnclosure": 2,
+      "enclosures": [
+        { "openness": 0, "adjacent": [1] },
+        { "openness": 0.4, "adjacent": [0] },
+        { "openness": 0.2, "adjacent": [] }
+      ],
+      "expected": { "gainDb": -21.6, "gain": 0.083176, "lowPassHz": 618.055337 }
+    }
+  ],
+  "crossfadeAlpha": [
+    { "dtSeconds": 0, "crossfadeSeconds": 0.45, "expected": 0 },
+    { "dtSeconds": 0.016, "crossfadeSeconds": 0.45, "expected": 0.034931 },
+    { "dtSeconds": 0.45, "crossfadeSeconds": 0.45, "expected": 0.632121 },
+    { "dtSeconds": 0.9, "crossfadeSeconds": 0.45, "expected": 0.864665 },
+    { "dtSeconds": 0.016, "crossfadeSeconds": 0, "expected": 1 }
+  ],
+  "voicePriority": [
+    {
+      "input": {
+        "effectiveGain": 0.8,
+        "distanceM": 2,
+        "outerRadiusM": 20,
+        "sameEnclosure": true,
+        "weatherCoupled": false,
+        "isBed": false
+      },
+      "expected": 1.022
+    },
+    {
+      "input": {
+        "effectiveGain": 0.8,
+        "distanceM": 10,
+        "outerRadiusM": 20,
+        "sameEnclosure": false,
+        "weatherCoupled": false,
+        "isBed": false
+      },
+      "expected": 0.66
+    },
+    {
+      "input": {
+        "effectiveGain": 0.6,
+        "distanceM": 0,
+        "outerRadiusM": 100,
+        "sameEnclosure": false,
+        "weatherCoupled": true,
+        "isBed": true
+      },
+      "expected": 0.7
+    },
+    {
+      "input": {
+        "effectiveGain": 0.001,
+        "distanceM": 1,
+        "outerRadiusM": 20,
+        "sameEnclosure": true,
+        "weatherCoupled": false,
+        "isBed": false
+      },
+      "expected": 0
+    }
+  ]
+}

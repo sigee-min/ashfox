@@ -13,7 +13,9 @@ import {
   type SoundProduct,
   type SoundRecipe,
   type SoundVariant,
+  type SpacePreset,
 } from './contract';
+import { renderSpaceImpulsePcm } from './space';
 export { applySoundDefaults, resolveParamValue } from './soundParams';
 export {
   parseSoundSource,
@@ -146,4 +148,28 @@ export const compileSoundSource = (source: string, file: string): readonly Sound
   } catch (error) {
     return report(error);
   }
+};
+
+/** Renders a canonical deterministic stereo reverb IR WAV from `audio-core/src/space.ts`. */
+export const renderSpaceImpulseResponse = (preset: SpacePreset): SoundProduct => {
+  const sampleRate = 48000;
+  const channels = 2 as const;
+  const pcm = renderSpaceImpulsePcm(preset, sampleRate);
+  const wav = encodeWav(pcm, sampleRate, channels);
+  const { pcm: decoded, frames } = decodeCanonicalPcm16Samples(wav);
+  const stats = measure(decoded, channels);
+  const playback = readBakedPlayback({ kind: 'oneshot' }, frames);
+  if (!playback) return fail('space.preset', 'Invalid impulse response playback metadata');
+  return Object.freeze({
+    id: `reverb_${preset}`,
+    profile: 'ambient',
+    variant: 'base',
+    wav,
+    frames,
+    rawFrames: frames,
+    sample_rate: sampleRate,
+    channels,
+    ...stats,
+    playback: Object.freeze(playback),
+  });
 };

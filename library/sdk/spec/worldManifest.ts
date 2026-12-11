@@ -16,29 +16,16 @@
  * wire rule engine and camera reader, ahead of this module.
  */
 
-import {
-  AMBIENT_BLEND_MODES,
-  AMBIENT_EMITTER_SHAPES,
-  AMBIENT_PRESET_IDS,
-  AMBIENT_SPRITE_SHAPES,
-  type AmbientPresetId,
-} from './ambient.ts';
+import type { AmbientPresetId } from './ambient.ts';
+import { checkLifeAmbientEmitters } from './ambientWire.ts';
+import { type WorldAmbienceWire } from './ambience.ts';
+import { checkWorldAmbience } from './ambienceWire.ts';
 import { readResolvedCamera, type ResolvedCamera } from './camera.ts';
-import {
-  WATER_BODY_KINDS,
-  WATER_FOAM_STYLES,
-  WATER_PRESET_IDS,
-  type WaterBodyKind,
-  type WaterFoamStyle,
-  type WaterPresetId,
-} from './water.ts';
-import {
-  isWireRecord,
-  wireOptional,
-  wireRecordError,
-  wireRequired,
-  type WireTable,
-} from './wire.ts';
+import { isWireRecord, wireOptional, wireRequired, type WireTable } from './wire.ts';
+import { checkWireRecord, failWorldWire } from './worldWire.ts';
+import { checkWorldWater, type ResolvedWater } from './waterWire.ts';
+
+export { WORLD_WATER_WIRE, type ResolvedWater } from './waterWire.ts';
 
 export const WORLD_MANIFEST_SCHEMA_VERSION = 2;
 
@@ -150,6 +137,7 @@ export const WORLD_MANIFEST_WIRE = {
   heightMin: wireRequired('finite'),
   heightMax: wireRequired('finite'),
   atmosphere: wireOptional('record'),
+  ambience: wireOptional('record'),
   worldState: wireOptional('record'),
   regions: wireOptional('list'),
   settlements: wireOptional('list'),
@@ -220,97 +208,6 @@ const WORLD_ATMOSPHERE_CLOUDS_WIRE = {
 const WORLD_ATMOSPHERE_MIST_WIRE = {
   altitude: wireRequired('finite'),
   density: wireRequired('finite'),
-} as const satisfies WireTable;
-
-/** Closed key set of one `water[]` entry (`ResolvedWater`). */
-export const WORLD_WATER_WIRE = {
-  id: wireRequired('text'),
-  kind: wireRequired('enum', WATER_BODY_KINDS),
-  preset: wireRequired('enum', WATER_PRESET_IDS),
-  extinctionPerMeter: wireRequired('vec3'),
-  shoreExtinctionPerMeter: wireRequired('vec3'),
-  scatterAlbedo: wireRequired('vec3'),
-  fresnelF0: wireRequired('nonneg'),
-  fresnelMax: wireRequired('nonneg'),
-  minSurfaceAlpha: wireRequired('nonneg'),
-  ggxRoughness: wireRequired('nonneg'),
-  toksvigDistMeters: wireRequired('positive'),
-  toksvigRoughnessGain: wireRequired('nonneg'),
-  refractionStrength: wireRequired('nonneg'),
-  causticStrength: wireRequired('nonneg'),
-  foamStyle: wireRequired('enum', WATER_FOAM_STYLES),
-  foamStrength: wireRequired('nonneg'),
-  foamBandWidthM: wireRequired('nonneg'),
-  foamPersistenceS: wireRequired('nonneg'),
-  waveScale: wireRequired('nonneg'),
-  choppiness: wireRequired('nonneg'),
-  flowSpeedScale: wireRequired('nonneg'),
-  clarity: wireRequired('nonneg'),
-  godRayStrength: wireRequired('nonneg'),
-  underwaterClarity: wireRequired('nonneg'),
-} as const satisfies WireTable;
-
-/** Closed resolved water-body look record emitted once per body into manifest `water[]`. */
-export interface ResolvedWater {
-  readonly id: string;
-  readonly kind: WaterBodyKind;
-  readonly preset: WaterPresetId;
-  readonly extinctionPerMeter: readonly [number, number, number];
-  readonly shoreExtinctionPerMeter: readonly [number, number, number];
-  readonly scatterAlbedo: readonly [number, number, number];
-  readonly fresnelF0: number;
-  readonly fresnelMax: number;
-  readonly minSurfaceAlpha: number;
-  readonly ggxRoughness: number;
-  readonly toksvigDistMeters: number;
-  readonly toksvigRoughnessGain: number;
-  readonly refractionStrength: number;
-  readonly causticStrength: number;
-  readonly foamStyle: WaterFoamStyle;
-  readonly foamStrength: number;
-  readonly foamBandWidthM: number;
-  readonly foamPersistenceS: number;
-  readonly waveScale: number;
-  readonly choppiness: number;
-  readonly flowSpeedScale: number;
-  readonly clarity: number;
-  readonly godRayStrength: number;
-  readonly underwaterClarity: number;
-}
-
-/** Closed key set of one `worldState.life.ambientPresets[id]` entry. */
-const WORLD_AMBIENT_PRESET_WIRE = {
-  spawnRate: wireRequired('positive'),
-  lifetime: wireRequired('positive'),
-  sizeStart: wireRequired('nonneg'),
-  sizeEnd: wireRequired('nonneg'),
-  colorStart: wireRequired('text'),
-  colorEnd: wireRequired('text'),
-  alphaStart: wireRequired('nonneg'),
-  alphaEnd: wireRequired('nonneg'),
-  blend: wireRequired('enum', AMBIENT_BLEND_MODES),
-  buoyancy: wireRequired('finite'),
-  drag: wireRequired('nonneg'),
-  windCoupling: wireRequired('nonneg'),
-  curlStrength: wireRequired('nonneg'),
-  lit: wireRequired('flag'),
-  emissiveGain: wireRequired('nonneg'),
-  softFade: wireRequired('nonneg'),
-  sprite: wireRequired('enum', AMBIENT_SPRITE_SHAPES),
-} as const satisfies WireTable;
-
-/** Closed key set of one `worldState.life.ambientEmitters[]` entry. */
-const WORLD_AMBIENT_EMITTER_WIRE = {
-  preset: wireRequired('enum', AMBIENT_PRESET_IDS),
-  shape: wireRequired('enum', AMBIENT_EMITTER_SHAPES),
-  position: wireOptional('vec3'),
-  min: wireOptional('vec3'),
-  max: wireOptional('vec3'),
-  rateScale: wireRequired('positive'),
-  seed: wireRequired('text'),
-  radius: wireOptional('positive'),
-  stageMask: wireRequired('count'),
-  lightRef: wireOptional('text'),
 } as const satisfies WireTable;
 
 /** Common simulation controls shared by every ambient emitter. */
@@ -415,6 +312,7 @@ export interface WorldManifestWire {
   readonly previews?: readonly { readonly name: string; readonly camera: ResolvedCamera }[];
   readonly water?: readonly ResolvedWater[];
   readonly waterFlowSpeed?: number;
+  readonly ambience?: WorldAmbienceWire;
   readonly horizonFile?: string;
   readonly canopyFile?: string;
   readonly textureFiles?: readonly string[];
@@ -428,21 +326,6 @@ export interface WorldHeightField {
   readonly spacing: number;
   readonly heights: Float32Array;
 }
-
-const failWorldWire = (message: string): never => {
-  throw new Error(`World manifest: ${message}`);
-};
-
-const checkWireRecord = (
-  value: unknown,
-  wire: WireTable,
-  label: string,
-  closed: boolean,
-): Readonly<Record<string, unknown>> => {
-  const error = wireRecordError(value, wire, label, closed);
-  if (error !== null) failWorldWire(error);
-  return isWireRecord(value) ? value : failWorldWire(`${label} must be an object`);
-};
 
 const checkWorldGrid = (doc: Readonly<Record<string, unknown>>): void => {
   const size = Number(doc.size);
@@ -503,77 +386,16 @@ const checkLifeArchetypeList = (listed: unknown): readonly string[] => {
   return ids as readonly string[];
 };
 
-const checkAmbientEmitter = (raw: unknown, index: number): void => {
-  const label = `worldState.life.ambientEmitters[${index}]`;
-  const rec = checkWireRecord(raw, WORLD_AMBIENT_EMITTER_WIRE, label, true);
-  if (Number(rec.stageMask) > 15) failWorldWire(`${label}.stageMask must be in 1..15`);
-  if (rec.preset === 'chimney_smoke') {
-    if (rec.shape !== 'point' || !('radius' in rec))
-      failWorldWire(label + ' chimney_smoke requires point shape and radius');
-  } else if ('radius' in rec) {
-    failWorldWire(label + ' radius is only valid for chimney_smoke');
-  }
-  if (rec.shape === 'point') {
-    if (!('position' in rec)) failWorldWire(`${label} point shape requires position`);
-    if ('min' in rec || 'max' in rec)
-      failWorldWire(`${label} point shape must not declare min/max`);
-    return;
-  }
-  if ('position' in rec)
-    failWorldWire(`${label} ${String(rec.shape)} shape must not declare position`);
-  if (!('min' in rec) || !('max' in rec)) {
-    failWorldWire(`${label} ${String(rec.shape)} shape requires min and max`);
-  }
-  const min = rec.min as readonly number[];
-  const max = rec.max as readonly number[];
-  if (min[0]! > max[0]! || min[1]! > max[1]! || min[2]! > max[2]!) {
-    failWorldWire(`${label} min must not exceed max`);
-  }
-};
-
-const checkLifeAmbientPresets = (
-  life: Readonly<Record<string, unknown>>,
-  usedPresets: ReadonlySet<string>,
-): void => {
-  const raw = life.ambientPresets;
-  if (raw === undefined) {
-    if (usedPresets.size > 0) {
-      failWorldWire('worldState.life.ambientPresets is required when ambientEmitters is non-empty');
-    }
-    return;
-  }
-  if (!isWireRecord(raw)) failWorldWire('worldState.life.ambientPresets must be an object');
-  const presets = raw as Readonly<Record<string, unknown>>;
-  for (const key of Object.keys(presets)) {
-    if (!(AMBIENT_PRESET_IDS as readonly string[]).includes(key)) {
-      failWorldWire(`worldState.life.ambientPresets.${key} is not a known preset id`);
-    }
-    checkWireRecord(
-      presets[key],
-      WORLD_AMBIENT_PRESET_WIRE,
-      `worldState.life.ambientPresets.${key}`,
-      true,
-    );
-  }
-  for (const preset of usedPresets) {
-    if (!(preset in presets)) {
-      failWorldWire(`worldState.life.ambientPresets is missing used preset "${preset}"`);
-    }
-  }
-};
-
-const checkLifeAmbientEmitters = (life: Readonly<Record<string, unknown>>): void => {
-  if ('smoke' in life) failWorldWire('worldState.life.smoke is removed; use ambientEmitters');
-  if (!Array.isArray(life.ambientEmitters)) {
-    failWorldWire('worldState.life.ambientEmitters must be a list');
-  }
-  const usedPresets = new Set<string>();
-  (life.ambientEmitters as readonly unknown[]).forEach((entry, index) => {
-    checkAmbientEmitter(entry, index);
-    usedPresets.add(String((entry as Readonly<Record<string, unknown>>).preset));
-  });
-  checkLifeAmbientPresets(life, usedPresets);
-};
+/** Closed key set of `worldState.life`; rejects retired fields such as legacy sound zones. */
+export const WORLD_LIFE_WIRE = {
+  ambientPresets: wireOptional('record'),
+  ambientEmitters: wireRequired('list'),
+  archetypes: wireRequired('list'),
+  residents: wireOptional('list'),
+  animals: wireOptional('list'),
+  flocks: wireOptional('list'),
+  vehicles: wireOptional('list'),
+} as const satisfies WireTable;
 
 /** `worldState.life`: every resident names a listed archetype and every listed one is used. */
 const checkWorldLife = (state: unknown): void => {
@@ -581,6 +403,7 @@ const checkWorldLife = (state: unknown): void => {
   const life = state.life;
   if (!isWireRecord(life)) return failWorldWire('worldState.life must be an object');
   checkLifeAmbientEmitters(life);
+  checkWireRecord(life, WORLD_LIFE_WIRE, 'worldState.life', true);
   const listed = checkLifeArchetypeList(life.archetypes);
   const residents: readonly unknown[] = Array.isArray(life.residents) ? life.residents : [];
   const used = new Set<string>();
@@ -632,22 +455,6 @@ const checkWorldCameraRecords = (doc: Readonly<Record<string, unknown>>): void =
   }
 };
 
-const checkWorldWater = (water: unknown): void => {
-  if (water === undefined) return;
-  if (!Array.isArray(water)) failWorldWire('water must be a list');
-  const seen = new Set<string>();
-  (water as readonly unknown[]).forEach((entry, i) => {
-    const rec = checkWireRecord(entry, WORLD_WATER_WIRE, `water[${i}]`, true);
-    const id = String(rec.id);
-    if (seen.has(id)) failWorldWire(`water[${i}] duplicates id "${id}"`);
-    seen.add(id);
-    if (Number(rec.clarity) > 1) failWorldWire(`water[${i}].clarity must be in [0, 1]`);
-    if (Number(rec.underwaterClarity) > 1) {
-      failWorldWire(`water[${i}].underwaterClarity must be in [0, 1]`);
-    }
-  });
-};
-
 function assertWorldManifest(value: unknown): asserts value is WorldManifestWire {
   const doc = checkWireRecord(value, WORLD_MANIFEST_WIRE, 'manifest', true);
   checkWorldGrid(doc);
@@ -655,6 +462,7 @@ function assertWorldManifest(value: unknown): asserts value is WorldManifestWire
   checkWorldStages(doc.worldState);
   checkWorldAtmosphere(doc.atmosphere);
   checkWorldWater(doc.water);
+  checkWorldAmbience(doc.ambience);
   checkWorldLife(doc.worldState);
   const bin = checkWireRecord(doc.heightBin, WORLD_HEIGHT_BIN_WIRE, 'heightBin', true);
   if (Number(bin.decodeMax) <= Number(bin.decodeMin))

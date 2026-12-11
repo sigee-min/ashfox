@@ -444,6 +444,7 @@
       "packages/backend-engine/package.json",
       "packages/engine-core/src/compiler/structure/interior/compoundChild.ts",
       "packages/engine-core/src/compiler/structure/ops/compound.ts",
+      "packages/engine-core/src/compiler/world/village/soundscape.ts",
       "packages/engine-core/src/compiler/world/village/synthesis.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldArchMesh.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldArchSynth.ts",

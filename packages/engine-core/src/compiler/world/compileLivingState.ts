@@ -1,0 +1,67 @@
+import type { WorldCompileInputs } from './compileCatalogs';
+import type {
+  WorldCompiledCave,
+  WorldCompiledLandmark,
+  WorldCompiledPoi,
+  WorldRiver,
+  WorldScatterInstance,
+  WorldStructureRef,
+  WorldWaterfall,
+} from './contract';
+import type { BoulevardSection } from './village/boulevard/contract';
+import type { ShoreMasks } from './village/shorePaths';
+import type { WorldWalkContext } from './walkability';
+import { compileLivingWorldState } from './worldState';
+
+interface WorldLivingLayout {
+  readonly settlements: WorldWalkContext['settlements'];
+  readonly boulevards: readonly BoulevardSection[];
+  readonly feat: {
+    readonly bridges: WorldWalkContext['bridges'];
+    readonly pois: readonly WorldCompiledPoi[];
+    readonly landmarks: readonly WorldCompiledLandmark[];
+    readonly waterfalls: readonly WorldWaterfall[];
+    readonly caves: readonly WorldCompiledCave[];
+  };
+  readonly civil: {
+    readonly civilBlocks: WorldWalkContext['civilBlocks'];
+  };
+  readonly scatters: readonly WorldScatterInstance[];
+  readonly hydro: ShoreMasks & {
+    readonly rivers: readonly WorldRiver[];
+  };
+}
+
+interface WorldLivingPlayLayer {
+  readonly heightfield: WorldWalkContext['heightfield'];
+}
+
+/** Compiles world living state and declarative ambience from compiled world layout layers. */
+export const compileWorldLivingState = (
+  { look, ambient, ambience }: Pick<WorldCompileInputs, 'look' | 'ambient' | 'ambience'>,
+  { settlements, boulevards, feat, civil, scatters, hydro }: WorldLivingLayout,
+  { heightfield }: WorldLivingPlayLayer,
+  structures: Readonly<Record<string, WorldStructureRef>> | undefined,
+) =>
+  compileLivingWorldState(
+    look,
+    ambient,
+    ambience,
+    {
+      heightfield,
+      settlements,
+      bridges: feat.bridges,
+      civilBlocks: civil.civilBlocks,
+    },
+    feat.pois,
+    feat.landmarks,
+    scatters,
+    {
+      rivers: hydro.rivers,
+      waterfalls: feat.waterfalls,
+      shoreMasks: hydro,
+      boulevards,
+    },
+    feat.caves,
+    structures,
+  );

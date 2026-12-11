@@ -22,3 +22,4 @@ export {
   type WorldManifestWire,
   type WorldTimeStage,
 } from '../../../../../../../library/sdk/spec/worldManifest';
+export type { WorldAmbienceWire } from '../../../../../../../library/sdk/spec/ambience';

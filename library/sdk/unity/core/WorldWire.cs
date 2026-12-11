@@ -92,7 +92,7 @@ namespace Ashfox.Runtime
             }
         }
 
-        private static bool IsNum(object v, out double d)
+        internal static bool IsNum(object v, out double d)
         {
             d = v is double x ? x : double.NaN;
             return !double.IsNaN(d) && !double.IsInfinity(d);
@@ -110,7 +110,7 @@ namespace Ashfox.Runtime
             return false;
         }
 
-        private static bool Vec3Ok(object v) =>
+        internal static bool Vec3Ok(object v) =>
             v is List<object> l && l.Count == 3 && IsNum(l[0], out _) && IsNum(l[1], out _) && IsNum(l[2], out _);
 
         private static bool KindOk(object v, string kind, object want)
@@ -188,6 +188,16 @@ namespace Ashfox.Runtime
             if ((double)m["heightMax"] < (double)m["heightMin"]) return "heightMax is below heightMin";
             m.TryGetValue("worldState", out object worldState);
             err = StagesError(worldState); if (err != null) return err;
+            if (worldState is Dictionary<string, object> state && state.TryGetValue("life", out object life))
+            {
+                err = RecordError(life, Life, "worldState.life", true);
+                if (err != null) return err;
+            }
+            if (m.TryGetValue("ambience", out object ambience))
+            {
+                err = AshfoxAmbienceWire.SectionError(ambience);
+                if (err != null) return err;
+            }
             err = RecordError(m["heightBin"], HeightBin, "heightBin", true); if (err != null) return err;
             var bin = (Dictionary<string, object>)m["heightBin"];
             if ((double)bin["decodeMax"] <= (double)bin["decodeMin"]) return "heightBin.decodeMax must exceed decodeMin";

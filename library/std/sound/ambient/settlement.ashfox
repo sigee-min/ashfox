@@ -1,0 +1,102 @@
+ashfox 1
+// Procedural settlement and urban ambience voices: forge anvil, tavern murmur, open plaza crowd,
+// chapel bell, boulevard street traffic and CBD HVAC hum.
+module settlement {
+  params {
+    anvil_pitch = 960hz;
+    bell_pitch = 392hz;
+    traffic_cutoff = 920hz;
+    hum_pitch = 110hz;
+  }
+
+  export voice anvil_ring : material {
+    material = steel;
+    pitch = anvil_pitch;
+    size = 0.85;
+    hardness = 0.96;
+    damping = 0.24;
+    brightness = 0.95;
+    modes = 16;
+    strike = mallet;
+    twin_beat = 0.42;
+    splash = 0.65;
+    stereo_spread = 0.62;
+    highpass = 180hz;
+    lowpass = 9200hz;
+    eq { mid = (1800hz, 2db, 0.8); high = (4800hz, 6db); }
+    drive : tape { amount = 1.45; }
+    exciter { amount = 1.15; freq = 3400hz; air = 0.8; }
+    gain { env = ad; attack = 1ms; peak = 0.84; curve = exp; }
+  }
+
+  export voice tavern_chatter : vocal {
+    pitch = log(0: 155hz -> 0.45: 205hz -> 0.8: 168hz -> 1: 155hz);
+    vowels = oh -> ah -> er -> uh;
+    breath = 0.52;
+    jitter = 0.42;
+    roughness = 0.38;
+    chest = 0.62;
+    highpass = 100hz;
+    lowpass = 6200hz;
+    exciter { amount = 0.55; freq = 3300hz; air = 0.45; }
+    fx : chorus { mix = 52%; rate = 0.9hz; depth = 0.64; }
+    drift { target = pan; depth = 26%; rate = 0.35hz; }
+    gain = smooth(0: 0.52 -> 0.5: 0.68 -> 1: 0.52);
+  }
+
+  export voice plaza_buzz : noise {
+    color = pink;
+    filter : bandpass { cutoff = log(0: 720hz -> 0.5: 1240hz -> 1: 720hz); q = 0.72; }
+    highpass = 110hz;
+    lowpass = 6800hz;
+    exciter { amount = 0.5; freq = 3400hz; air = 0.42; }
+    fx : chorus { mix = 38%; rate = 0.7hz; depth = 0.5; }
+    drift { target = pan; depth = 28%; rate = 0.32hz; }
+    gain = smooth(0: 0.48 -> 0.5: 0.64 -> 1: 0.48);
+  }
+
+  export voice chapel_bell : material {
+    material = bell;
+    pitch = bell_pitch;
+    size = 1.45;
+    hardness = 0.94;
+    damping = 0.14;
+    brightness = 0.92;
+    modes = 16;
+    strike = mallet;
+    twin_beat = 0.55;
+    splash = 0.48;
+    stereo_spread = 0.62;
+    highpass = 140hz;
+    lowpass = 9600hz;
+    eq { mid = (1700hz, 2.5db, 0.8); high = (4600hz, 6.5db); }
+    drive : tape { amount = 1.3; }
+    exciter { amount = 1.15; freq = 3200hz; air = 0.82; }
+    gain { env = ad; attack = 2ms; peak = 0.82; curve = exp; }
+  }
+
+  export voice traffic_flow : noise {
+    color = pink;
+    filter : lowpass { cutoff = log(0: 680hz -> 0.45: traffic_cutoff -> 1: 680hz); q = 0.78; }
+    highpass = 38hz;
+    eq { low = (120hz, 4db); high = (4000hz, 2.5db); }
+    drive : tape { amount = 1.25; }
+    exciter { amount = 0.48; freq = 3400hz; air = 0.4; }
+    drift { target = cutoff; depth = 28%; rate = 0.35hz; }
+    pan = -0.25 -> 0.25;
+    gain = smooth(0: 0.56 -> 0.45: 0.78 -> 1: 0.56);
+  }
+
+  export voice hvac_drone : noise {
+    color = pink;
+    filter : bandpass { cutoff = log(0: 360hz -> 0.5: 620hz -> 1: 360hz); q = 0.72; }
+    highpass = 45hz;
+    lowpass = 6400hz;
+    eq { low = (110hz, 5db); high = (4400hz, 3db); }
+    drive : tape { amount = 1.25; }
+    exciter { amount = 0.55; freq = 3400hz; air = 0.48; }
+    fx : chorus { mix = 32%; rate = 0.45hz; depth = 0.4; }
+    drift { target = cutoff; depth = 22%; rate = 0.26hz; }
+    gain = smooth(0: 0.52 -> 0.5: 0.66 -> 1: 0.52);
+  }
+}

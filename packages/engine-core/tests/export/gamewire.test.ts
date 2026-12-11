@@ -14,6 +14,7 @@ import { godotValidator } from '../support/nativewire/godot';
 import { unityValidator } from '../support/nativewire/csharp';
 import { compiledManifests } from '../support/compiledwire';
 import { checkNativeWire, checkNativeWetBinding } from '../support/nativewire/native';
+import { ambienceManifestCases } from '../support/worldcases';
 import type { ManifestValidator } from '../support/nativewire/source';
 import type { AshfoxSoundVariant } from '../../../../library/sdk/three/core/types';
 import { GAME_WIRE_LIMITS, type GameSoundVariant } from '../../../../library/sdk/spec/gameManifest';
@@ -447,6 +448,7 @@ const testManifestParity = async (): Promise<void> => {
     /Unsupported native member/,
   );
   checkNativeWire(gd, cs, cases);
+  checkNativeWire(gd, cs, ambienceManifestCases, 'world');
   checkNativeWetBinding();
   // CI requires the real engines. Prove a native-only mutation is rejected at the numeric boundary.
   if (process.env.CI !== undefined) {

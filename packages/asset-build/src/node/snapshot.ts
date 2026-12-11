@@ -2,11 +2,13 @@ import { compareText, utf8ContractByteLength } from '@ashfox/internal-contracts'
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  assertSourceBudget,
   isDeliveryPath,
   isSourcePath,
   canonicalSourceNewlines,
   isDirectorySource,
   isStdLibraryLogicalPath,
+  MAX_STD_FILES,
   MAX_WORKSPACE_FILES,
   MAX_WORKSPACE_SOURCE_BYTES,
   readDirectoryWorkspace,
@@ -27,6 +29,7 @@ import { readStandalone } from './standalone';
 import {
   LOCAL_STD_ROOT,
   collectLocalStdOverrides,
+  loadBundledStdLibrary,
   resolveStdLibraryFiles,
   type LocalStdOverrides,
 } from './stdlib';
@@ -150,13 +153,19 @@ interface WorkspaceScanState {
   readonly files: { path: string; source: string }[];
   localOverrides: LocalStdOverrides | null;
   visited: number;
+  workspaceFiles: number;
   total: number;
 }
 
 const appendWorkspaceSource = (state: WorkspaceScanState, next: string, source: string): void => {
   const remaining = MAX_WORKSPACE_SOURCE_BYTES - state.total;
   state.total += utf8ContractByteLength(source, remaining);
-  if (state.total > MAX_WORKSPACE_SOURCE_BYTES || state.files.length >= MAX_WORKSPACE_FILES)
+  if (!isStdLibraryLogicalPath(next)) state.workspaceFiles += 1;
+  if (
+    state.total > MAX_WORKSPACE_SOURCE_BYTES ||
+    state.workspaceFiles > MAX_WORKSPACE_FILES ||
+    state.files.length >= MAX_WORKSPACE_FILES + MAX_STD_FILES
+  )
     throw new BuildFailure('source.budget', 'Source budget exceeded');
   state.files.push({ path: next, source });
 };
@@ -243,11 +252,21 @@ export const readSnapshot = (input: string): Snapshot => {
     files: [],
     localOverrides: null,
     visited: 0,
+    workspaceFiles: 0,
     total: 0,
   };
   visitWorkspaceDirectory(state, '');
   const localOverrides = state.localOverrides ?? collectLocalStdOverrides(root);
   const files = resolveStdLibraryFiles(state.files, undefined, localOverrides);
+  const bundledLibraries = loadBundledStdLibrary();
+  try {
+    assertSourceBudget(files, bundledLibraries);
+  } catch (error) {
+    throw new BuildFailure(
+      'source.budget',
+      error instanceof Error ? error.message : 'Source budget exceeded',
+    );
+  }
   return {
     input: selectedFile,
     root,

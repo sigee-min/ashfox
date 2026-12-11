@@ -2,7 +2,8 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { Artifact, CatalogAsset, MetadataByKind, Snapshot } from '../bundle/contract';
 import { digest } from '../shared/digest';
 import type { DiskCacheContext } from './diskCache';
-import type { WorkspaceExecutionPlan } from './entryPlan';
+import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
+import { entrySelectorKey } from './planLayout';
 import { compileNodePackWithCache, createLazyVorbisGetter } from './packCache';
 
 const requiresVorbisEncoder = (snapshot: Snapshot): boolean =>
@@ -32,6 +33,20 @@ const buildPackAssetMetadata = (
         archive: pack.archive ? `${pack.name}.zip` : null,
       };
 
+const indexWorldExports = (plan: WorkspaceExecutionPlan): ReadonlyMap<string, PlannedEntry> => {
+  const entries = new Map(
+    plan.entries
+      .filter(({ kind }) => kind === 'world')
+      .map((world) => [entrySelectorKey(world.entry), world]),
+  );
+  const exports = new Map<string, PlannedEntry>();
+  for (const target of plan.config.exports) {
+    const world = entries.get(entrySelectorKey(target.entry));
+    if (world) exports.set(target.name, world);
+  }
+  return exports;
+};
+
 export const compileNodePacks = async (
   snapshot: Snapshot,
   plan: WorkspaceExecutionPlan,
@@ -43,6 +58,7 @@ export const compileNodePacks = async (
 ): Promise<boolean> => {
   const hasVorbis = requiresVorbisEncoder(snapshot);
   const getEncoder = createLazyVorbisGetter(signal);
+  const worldsByExport = indexWorldExports(plan);
   for (const pack of [...(plan.config.packs ?? [])].sort((a, b) => compareText(a.name, b.name))) {
     const packFiles = await compileNodePackWithCache(
       pack,
@@ -52,6 +68,7 @@ export const compileNodePacks = async (
       cache,
       getEncoder,
       hasVorbis,
+      worldsByExport,
     );
     const records = packFiles
       .map((file) => {

@@ -2,7 +2,9 @@ import { evaluateStructureQuality } from '../audit/structure/evaluate';
 import { exportDirectoryWorkspace, type DirectoryCompilation } from '../export/directory';
 export { computeDirectoryBuildIdentity } from '../compiler/directory/compile';
 export {
+  assertSourceBudget,
   declaredFiles,
+  MAX_STD_FILES,
   MAX_WORKSPACE_FILES,
   MAX_WORKSPACE_SOURCE_BYTES,
 } from '../compiler/directory/checks';

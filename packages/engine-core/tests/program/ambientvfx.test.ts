@@ -9,6 +9,7 @@ import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worl
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { inspectNativeSource } from '../../src/project/directory/source';
 import {
+  WORLD_AMBIENCE_STD_MODULE,
   WORLD_AMBIENT_STD_MODULE,
   WORLD_IMPLICIT_STD_MODULES,
   CAMERA_STD_MODULE,
@@ -64,6 +65,7 @@ const testAmbientModuleResolution = (): void => {
     WORLD_AMBIENT_STD_MODULE,
     CAMERA_STD_MODULE,
     WORLD_WATER_STD_MODULE,
+    WORLD_AMBIENCE_STD_MODULE,
   ]);
   const probeSrc = 'ashfox 1\nworld probe { terrain { size = 64u; chunk_size = 64u; seed = 1; } }';
   assert.ok(extractSourceImports(probeSrc).includes(WORLD_AMBIENT_STD_MODULE));

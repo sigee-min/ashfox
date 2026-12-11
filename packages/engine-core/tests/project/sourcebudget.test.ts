@@ -4,8 +4,17 @@ import { assertSourceBudget } from '../../src/compiler/directory/checks';
 import type { DirectoryFile } from '../../src/project/directory/contract';
 
 const MAX_FILES = 512;
+const MAX_BUNDLED_FILES = 1024;
 const MAX_BYTES = 8 * 1024 * 1024;
-const BUDGET_ERROR = { message: 'Workspace source budget exceeded' };
+const BUDGET_ERROR = {
+  diagnostics: [
+    {
+      code: 'source.budget',
+      file: '.ashfoxworkspace',
+      message: 'Workspace source budget exceeded',
+    },
+  ],
+};
 
 const referenceEncoder = new TextEncoder();
 
@@ -88,6 +97,35 @@ try {
   assert.throws(() => assertSourceBudget(overFileLimit), BUDGET_ERROR);
   assert.equal(overFileLimitReads, 0);
 
+  const stdFiles = Array.from({ length: MAX_BUNDLED_FILES + 1 }, (_, i) =>
+    fileEntry(`library/std/test/module_${i}.ashfox`, 'bundled'),
+  );
+  const bundled = new Map(stdFiles.map((file, i) => [`std/test/module_${i}`, file.source]));
+  const bundledFile = stdFiles[0]!;
+  assertSourceBudget([...exactFileLimit, bundledFile], bundled);
+  assert.throws(() => assertSourceBudget(overFileLimit, bundled), BUDGET_ERROR);
+  assert.equal(overFileLimitReads, 0);
+
+  for (const workspaceFile of [
+    fileEntry(bundledFile.path, 'modified'),
+    fileEntry('library/std/test/unknown.ashfox', bundledFile.source),
+    fileEntry('library/std/x.ashfox', bundledFile.source),
+  ]) {
+    assertSourceBudget([...exactFileLimit.slice(1), workspaceFile], bundled);
+    assert.throws(
+      () => assertSourceBudget([...exactFileLimit, workspaceFile], bundled),
+      BUDGET_ERROR,
+    );
+  }
+
+  const consumeBundled = assertSourceBudget(
+    [...exactFileLimit, ...stdFiles.slice(0, MAX_BUNDLED_FILES - 1)],
+    bundled,
+  );
+  consumeBundled(bundledFile.source);
+  assert.throws(() => consumeBundled(bundledFile.source), BUDGET_ERROR);
+  assert.throws(() => assertSourceBudget(stdFiles, bundled), BUDGET_ERROR);
+
   // 3. Exact 8 MiB passes and 8 MiB + 1 byte rejects for single-file and multi-file inputs.
   for (const fixture of boundaryFixtures) {
     if (fixture.label !== 'ascii') {
@@ -128,6 +166,15 @@ try {
     assert.equal(laterReads, 0, `${fixture.label} must not read sources after over-budget file`);
   }
 
+  const bundledBytes = bundledFile.source.length;
+  const sharedByteLimit = fileEntry('workspace.ashfox', 'a'.repeat(MAX_BYTES - bundledBytes));
+  assertSourceBudget([sharedByteLimit, bundledFile], bundled);
+  const consumeBundledBytes = assertSourceBudget([sharedByteLimit], bundled);
+  consumeBundledBytes(bundledFile.source);
+  assert.throws(() => consumeBundledBytes('a'), BUDGET_ERROR);
+  const justOverByteLimit = fileEntry(sharedByteLimit.path, sharedByteLimit.source + 'a');
+  assert.throws(() => assertSourceBudget([justOverByteLimit, bundledFile], bundled), BUDGET_ERROR);
+
   // 5. Fast-path oversized single ASCII file stops before reading subsequent files.
   let fastPathLaterReads = 0;
   assert.throws(
@@ -145,4 +192,6 @@ try {
   TextEncoder.prototype.encode = originalEncode;
 }
 
-process.stdout.write('sourcebudget: bounded UTF-8 byte counting and fail-fast limits passed\n');
+process.stdout.write(
+  'sourcebudget: provenance-based file limits and bounded UTF-8 counting passed\n',
+);

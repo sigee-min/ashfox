@@ -1,4 +1,3 @@
-import { CAMERA_STD_PATH, CAMERA_STD_SOURCE } from '../support/camera';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +14,7 @@ import { moduleOnlyViolation } from '../../src/project/directory/canonicalLayout
 import { inspectNativeSource } from '../../src/project/directory/source';
 import {
   CAMERA_STD_MODULE,
+  WORLD_AMBIENCE_STD_MODULE,
   WORLD_AMBIENT_STD_MODULE,
   WORLD_LOOK_STD_MODULE,
   WORLD_WATER_STD_MODULE,
@@ -23,17 +23,13 @@ import {
 } from '../../src/project/stdlib/resolve';
 import { WorldInputError, parseWorldSource, worldSourceImports } from '../../src/project/world';
 import { WORLD_ATMO_TUNING } from '../../src/settings';
-import { compileWithStdLook, testWorldLook } from '../support/look';
+import { STD_LOOK_LIBRARY, compileWithStdLook, testWorldLook } from '../support/look';
 
 // #687: std look presets are the single world lighting authority; LOOK_QUALITY_TIERS the tier one.
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_LOOK_PATH = virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE);
 const STD_LOOK_SOURCE = fs.readFileSync(path.join(REPO_ROOT, STD_LOOK_PATH), 'utf8');
-const STD_AMBIENT_PATH = virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE);
-const STD_AMBIENT_SOURCE = fs.readFileSync(path.join(REPO_ROOT, STD_AMBIENT_PATH), 'utf8');
-const STD_WATER_PATH = virtualLibraryLogicalPath(WORLD_WATER_STD_MODULE);
-const STD_WATER_SOURCE = fs.readFileSync(path.join(REPO_ROOT, STD_WATER_PATH), 'utf8');
 
 const world = (body: string, id = 'look_probe'): string => `ashfox 1
 world ${id} {
@@ -236,10 +232,10 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
           'dusk_vale',
         ),
       ],
-      [STD_LOOK_PATH, STD_LOOK_SOURCE],
-      [STD_AMBIENT_PATH, STD_AMBIENT_SOURCE],
-      [CAMERA_STD_PATH, CAMERA_STD_SOURCE],
-      [STD_WATER_PATH, STD_WATER_SOURCE],
+      ...Array.from(
+        STD_LOOK_LIBRARY,
+        ([spec, src]) => [virtualLibraryLogicalPath(spec), src] as const,
+      ),
     ].map(([p, source]) => [p!, { path: p!, source: source! }] as const),
   );
   const prepared = prepareDirectoryWorld(files, worldPath, []);
@@ -264,6 +260,7 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
       WORLD_AMBIENT_STD_MODULE,
       CAMERA_STD_MODULE,
       WORLD_WATER_STD_MODULE,
+      WORLD_AMBIENCE_STD_MODULE,
     ],
   );
   // A user design missing a look field fails closed at the `preset` line.

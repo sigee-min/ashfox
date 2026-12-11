@@ -7,6 +7,7 @@ import {
   extractSourceImports,
   isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
+  MAX_STD_FILES,
   resolveSourceImport,
   virtualLibraryLogicalPath,
   virtualLibrarySpecifierFromPath,
@@ -25,7 +26,6 @@ declare global {
 
 export const LOCAL_STD_ROOT = 'library/std';
 
-const MAX_STD_FILES = 1024;
 const MAX_STD_BYTES = 8 * 1024 * 1024;
 const MAX_IMPORT_CACHE_ENTRIES = 2048;
 

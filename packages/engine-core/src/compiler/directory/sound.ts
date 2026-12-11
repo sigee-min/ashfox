@@ -37,7 +37,7 @@ const relativePath = (owner: string, target: string): string => {
 };
 
 interface SoundGraphState {
-  readonly files: ReadonlyMap<string, DirectoryFile>;
+  readonly files: Pick<ReadonlyMap<string, DirectoryFile>, 'get'>;
   readonly entryPath: string;
   readonly units: Map<string, SoundSourceUnit>;
   readonly resolvedDesigns: Map<
@@ -383,7 +383,7 @@ interface CompiledDirectorySound {
 }
 
 export const prepareDirectorySound = (
-  files: ReadonlyMap<string, DirectoryFile>,
+  files: SoundGraphState['files'],
   entryPath: string,
 ): {
   readonly unit: SoundSourceUnit;

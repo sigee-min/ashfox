@@ -70,7 +70,22 @@
         "renderScale",
         "dofScale",
         "dofTaps",
-        "exposureMeterScale"
+        "exposureMeterScale",
+        "ambientVoicesMax"
+      ],
+      "ambience": [
+        "indoorOutdoorBedAttenDb",
+        "indoorOutdoorBedLpfHz",
+        "unoccludedLpfHz",
+        "crossEnclosureAttenDb",
+        "crossEnclosureLpfHz",
+        "indirectEnclosureAttenDb",
+        "indirectEnclosureLpfHz",
+        "crossfadeSeconds",
+        "distanceRolloffPower",
+        "audibleGainFloor",
+        "enclosurePriorityBonus",
+        "weatherPriorityBonus"
       ],
       "resolvedWater": ["id", "kind", "preset"],
       "ambient": ["maxEmittersPerChunk"]
@@ -185,7 +200,8 @@
         "ambientDistanceM",
         "dofScale",
         "dofTaps",
-        "exposureMeterScale"
+        "exposureMeterScale",
+        "ambientVoicesMax"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "resolvedWater": [
@@ -213,6 +229,20 @@
         "clarity",
         "godRayStrength",
         "underwaterClarity"
+      ],
+      "ambience": [
+        "indoorOutdoorBedAttenDb",
+        "indoorOutdoorBedLpfHz",
+        "unoccludedLpfHz",
+        "crossEnclosureAttenDb",
+        "crossEnclosureLpfHz",
+        "indirectEnclosureAttenDb",
+        "indirectEnclosureLpfHz",
+        "crossfadeSeconds",
+        "distanceRolloffPower",
+        "audibleGainFloor",
+        "enclosurePriorityBonus",
+        "weatherPriorityBonus"
       ],
       "ambient": [
         "windCouplingScale",
@@ -330,7 +360,8 @@
         "ambientDistanceM",
         "dofScale",
         "dofTaps",
-        "exposureMeterScale"
+        "exposureMeterScale",
+        "ambientVoicesMax"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "resolvedWater": [
@@ -358,6 +389,20 @@
         "clarity",
         "godRayStrength",
         "underwaterClarity"
+      ],
+      "ambience": [
+        "indoorOutdoorBedAttenDb",
+        "indoorOutdoorBedLpfHz",
+        "unoccludedLpfHz",
+        "crossEnclosureAttenDb",
+        "crossEnclosureLpfHz",
+        "indirectEnclosureAttenDb",
+        "indirectEnclosureLpfHz",
+        "crossfadeSeconds",
+        "distanceRolloffPower",
+        "audibleGainFloor",
+        "enclosurePriorityBonus",
+        "weatherPriorityBonus"
       ],
       "ambient": [
         "windCouplingScale",

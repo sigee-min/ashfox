@@ -375,3 +375,39 @@ export const applySpace = (
   }
   return out;
 };
+
+const IR_PEAK_CEILING = 10 ** (-1.5 / 20);
+const IR_FADE_SAMPLES = 512;
+
+/**
+ * Renders a deterministic stereo impulse response for one `SpacePreset` through the canonical
+ * `applySpace` reverb engine, normalized below `-1.5 dBFS` with a zero-ending cosine fade-out.
+ */
+export const renderSpaceImpulsePcm = (preset: SpacePreset, sampleRate = 48000): Float64Array => {
+  const params = SPACE_DEFAULTS[preset];
+  const durationSec = Math.max(0.25, params.decay * 1.35 + params.preDelayMs / 1000 + 0.05);
+  const frames = Math.max(1024, Math.ceil(durationSec * sampleRate));
+  const impulse = new Float64Array(frames * 2);
+  impulse[0] = 1;
+  impulse[1] = 1;
+  const wet = applySpace(impulse, 2, sampleRate, { preset, mix: 1 });
+  let peak = 0;
+  for (let i = 0; i < wet.length; i += 1) {
+    const a = Math.abs(wet[i]!);
+    if (a > peak) peak = a;
+  }
+  const scale = peak > 0 ? IR_PEAK_CEILING / peak : 1;
+  const fade = Math.min(IR_FADE_SAMPLES, Math.floor(frames * 0.25));
+  const fadeStart = frames - fade;
+  for (let f = 0; f < frames; f += 1) {
+    const gain =
+      f < fadeStart
+        ? scale
+        : scale * 0.5 * (1 + Math.cos((Math.PI * (f - fadeStart)) / Math.max(1, fade - 1)));
+    wet[f * 2] = wet[f * 2]! * gain;
+    wet[f * 2 + 1] = wet[f * 2 + 1]! * gain;
+  }
+  wet[wet.length - 2] = 0;
+  wet[wet.length - 1] = 0;
+  return wet;
+};

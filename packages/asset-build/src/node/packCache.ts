@@ -1,4 +1,4 @@
-import type { DirectoryExport, DirectoryPack } from '@ashfox/engine-core';
+import type { DirectoryExport, DirectoryFile, DirectoryPack } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { assertAssetArtifactBudget } from '../bundle/budget';
 import type { Artifact, CatalogAsset, LoopAudioMetadata, PackEncoder } from '../bundle/contract';
@@ -14,6 +14,7 @@ import {
 } from './cacheSchema';
 import { readCacheBinary, writeCacheBinary, type DiskCacheContext } from './diskCache';
 import { createVorbisEncoder, VORBIS_FINGERPRINT } from './vorbis';
+import type { PlannedEntry } from './entryPlan';
 
 interface PackArtifactWithHash extends Artifact {
   readonly sha256?: string;
@@ -42,9 +43,16 @@ const packCacheKey = (
   assetsById: ReadonlyMap<string, CatalogAsset>,
   usesVorbis: boolean,
   cache: DiskCacheContext,
+  ambienceHash: string | undefined,
 ): string => {
   const inputs = packInputRefs(pack).map((id) => assetsById.get(id));
-  return `pack-${digest(json({ pack, inputs, vorbis: usesVorbis ? VORBIS_FINGERPRINT : '' }))}-${cache.fingerprint}`;
+  const identity = {
+    pack,
+    inputs,
+    vorbis: usesVorbis ? VORBIS_FINGERPRINT : '',
+    ...(ambienceHash ? { ambienceHash } : {}),
+  };
+  return `pack-${digest(json(identity))}-${cache.fingerprint}`;
 };
 
 const wrapEncoderWithCache = (
@@ -144,6 +152,16 @@ const createCachedGlbTransform =
     return result;
   };
 
+const collectWorldSourceFiles = (
+  worlds: readonly PlannedEntry[],
+): ReadonlyMap<string, DirectoryFile> => {
+  const sources = new Map<string, DirectoryFile>();
+  for (const world of worlds) {
+    for (const file of world.files) sources.set(file.path, file);
+  }
+  return sources;
+};
+
 export const compileNodePackWithCache = async (
   pack: DirectoryPack,
   assets: readonly CatalogAsset[],
@@ -151,11 +169,19 @@ export const compileNodePackWithCache = async (
   exports: readonly DirectoryExport[],
   cache: DiskCacheContext,
   getEncoder: () => Promise<PackEncoder>,
-  allowWavTranscode = false,
+  allowWavTranscode: boolean,
+  worldsByExport: ReadonlyMap<string, PlannedEntry>,
 ): Promise<readonly PackArtifactWithHash[]> => {
   const assetsById = new Map(assets.map((a) => [a.id, a]));
   const usesVorbis = packUsesVorbis(pack, allowWavTranscode);
-  const key = packCacheKey(pack, assetsById, usesVorbis, cache);
+  const worlds = packInputRefs(pack).flatMap((id) => {
+    const world = worldsByExport.get(id);
+    return world ? [world] : [];
+  });
+  const ambienceHash = worlds.length
+    ? digest(json(worlds.map((world) => world.closureHash)))
+    : undefined;
+  const key = packCacheKey(pack, assetsById, usesVorbis, cache, ambienceHash);
   const cached = readCacheBinary(cache, key, validatePackEntry);
   if (cached) {
     const files = cached.meta.files.map((entry, idx) => ({
@@ -169,9 +195,12 @@ export const compileNodePackWithCache = async (
   const encoder = usesVorbis
     ? wrapEncoderWithCache(getEncoder, VORBIS_FINGERPRINT, cache)
     : undefined;
-  const gameOptions =
-    pack.format === 'game_assets' && cache.enabled
-      ? { transformGlbs: createCachedGlbTransform(cache) }
+  const gameOptions: GamePackOptions | undefined =
+    pack.format === 'game_assets'
+      ? {
+          ambienceSources: collectWorldSourceFiles(worlds),
+          ...(cache.enabled ? { transformGlbs: createCachedGlbTransform(cache) } : {}),
+        }
       : undefined;
   const compiled = await compilePack(pack, assets, artifacts, exports, encoder, gameOptions);
   const withHashes: PackArtifactWithHash[] = compiled.map((file) => ({

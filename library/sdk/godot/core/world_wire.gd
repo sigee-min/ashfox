@@ -128,6 +128,15 @@ class AshfoxWorldWire:
 		err = _stages_error(doc["worldState"]) if doc.has("worldState") else ""
 		if err != "":
 			return err
+		var state: Dictionary = doc.get("worldState", {})
+		if state.has("life"):
+			err = _record_error(state["life"], LIFE, "worldState.life", true)
+			if err != "":
+				return err
+		if doc.has("ambience"):
+			err = AshfoxAmbienceWire.section_error(doc["ambience"])
+			if err != "":
+				return err
 		err = _record_error(doc["heightBin"], HEIGHT_BIN, "heightBin", true)
 		if err != "":
 			return err

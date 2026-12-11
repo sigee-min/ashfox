@@ -1,3 +1,5 @@
+import { WORLD_LIFE_WIRE } from '../../../../library/sdk/spec/worldManifest';
+import { WORLD_AMBIENCE_WIRES } from '../../../../library/sdk/spec/ambienceWire';
 import {
   WORLD_CHUNK_WIRE,
   WORLD_HEIGHT_BIN_WIRE,
@@ -44,7 +46,10 @@ export const worldWireTables = (): WireTableRows =>
     Manifest: WORLD_MANIFEST_WIRE,
     HeightBin: WORLD_HEIGHT_BIN_WIRE,
     Chunk: WORLD_CHUNK_WIRE,
+    Life: WORLD_LIFE_WIRE,
   });
+
+export const worldAmbienceWireTables = (): WireTableRows => tableRows(WORLD_AMBIENCE_WIRES);
 
 /** The canonical `worldState` time-stage ids every engine validator projects. */
 export const worldWireTimeStages = (): readonly string[] => WORLD_TIME_STAGES;

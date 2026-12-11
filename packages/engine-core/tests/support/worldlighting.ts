@@ -1,4 +1,4 @@
-import { testWorldAmbient } from './look';
+import { testWorldAmbience, testWorldAmbient } from './look';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -320,13 +320,20 @@ const testPoiLights = (product: WorldProduct): void => {
     facingDeg: 0,
     scale: 1,
   }));
-  const state = compileLivingWorldState(
+  const { worldState: state } = compileLivingWorldState(
     product.look,
     testWorldAmbient('lights.ashfox'),
+    testWorldAmbience('lights.ashfox'),
     { heightfield: product.heightfield, settlements: [], bridges: [] },
     pois,
     [],
     [],
+    {
+      rivers: [],
+      waterfalls: [],
+      shoreMasks: { lakeMask: new Uint8Array(), oceanMask: new Uint8Array() },
+      boulevards: [],
+    },
   );
   assert.deepEqual(
     state.nightLights.map((light) => light.id),

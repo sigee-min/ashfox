@@ -14,7 +14,6 @@ import { collectAmbientEmitters, type LitBuilding } from './ambient';
 import { planAnimals } from './fauna';
 import type { WorldBirdFlock, WorldLifeState } from './lifeTypes';
 import { planResidents } from './residents';
-import { collectSoundZones } from './soundscape';
 import { planVehicles } from './vehicles';
 import { createVillageWalk } from './walkGrid';
 
@@ -96,7 +95,6 @@ export const compileWorldLife = (
     const walk = createVillageWalk(walkCtx, s);
     const animals = planAnimals(s, walk);
     return {
-      soundZones: collectSoundZones(s, buildings, animals),
       residents: planResidents(s, walk),
       animals,
       flocks: birdsOver(s, buildings),
@@ -120,7 +118,6 @@ export const compileWorldLife = (
   return {
     ...(Object.keys(ambientPresets).length > 0 ? { ambientPresets } : {}),
     ambientEmitters,
-    soundZones: parts.flatMap((p) => p.soundZones),
     residents,
     archetypes: [...new Set(residents.map((r) => r.archetype))].sort(),
     animals: parts.flatMap((p) => p.animals),

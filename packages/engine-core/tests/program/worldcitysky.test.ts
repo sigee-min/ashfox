@@ -43,7 +43,7 @@ import {
   type WindowToneBufferMap,
 } from '../../src/export/targets/gltf/world/worldWindowLod';
 import { parseWorldSource } from '../../src/project/world';
-import { testWorldAmbient, testWorldLook } from '../support/look';
+import { testWorldAmbience, testWorldAmbient, testWorldLook } from '../support/look';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { parseGlb } from './blockglb';
 
@@ -340,9 +340,10 @@ ${VILLAGE_TREE_IMPORTS}
   assert.deepEqual(resolvePostBloomForStage(strong, 'night', false), strong);
 
   // Verify compileLivingWorldState directly on a modern settlement with urban props.
-  const state = compileLivingWorldState(
+  const { worldState: state } = compileLivingWorldState(
     compiledWorld.look,
     testWorldAmbient('city.ashfox'),
+    testWorldAmbience('city.ashfox'),
     { heightfield: compiledWorld.heightfield, settlements: hydrated.settlements, bridges: [] },
     [
       {
@@ -362,6 +363,12 @@ ${VILLAGE_TREE_IMPORTS}
     ],
     [],
     [],
+    {
+      rivers: [],
+      waterfalls: [],
+      shoreMasks: { lakeMask: new Uint8Array(), oceanMask: new Uint8Array() },
+      boulevards: [],
+    },
   );
   const neonPoi = state.nightLights.find((l) => l.id === 'light_poi_alley_neon');
   const vendPoi = state.nightLights.find((l) => l.id === 'light_poi_corner_vending');
