@@ -358,7 +358,7 @@ for (const quads of [64, 32]) {
 // The crossing lane makes the avenue's corner samples eligible even though they miss.
 const measureOverlappingRepave = (
   points: WorldCompiledLane['points'],
-  extraHitX?: number,
+  { width = 4, extraHitX }: { width?: number; extraHitX?: number } = {},
 ): number => {
   const env = makeEnv(17, 16);
   const { village } = makeFixtureVillage('medieval_town', 0, 0);
@@ -374,7 +374,7 @@ const measureOverlappingRepave = (
     {
       id: 'doubled_back',
       rank: 'avenue',
-      width: 4,
+      width,
       points,
     },
   ];
@@ -430,6 +430,21 @@ assert.ok(
   `2x more distinct overlapping points must scale linearly in distance checks (${sparseFractional} -> ${denseFractional})`,
 );
 
+// The cell's overall bounds reach the diagonal, but each (-2, +2) sample misses.
+const measureFractionalDiagonal = (count: number): number => {
+  const points: WorldCompiledLane['points'] = Array.from({ length: count }, (_, i) => {
+    const t = (i / (count - 1) - 0.5) * 0.25;
+    return [t, 12, t];
+  });
+  return measureOverlappingRepave(points, { width: 5.5 });
+};
+const sparseDiagonal = measureFractionalDiagonal(32);
+const denseDiagonal = measureFractionalDiagonal(256);
+assert.ok(
+  sparseDiagonal > 0 && denseDiagonal <= 10 * sparseDiagonal,
+  `8x more diagonal points must scale near-linearly in distance checks (${sparseDiagonal} -> ${denseDiagonal})`,
+);
+
 // The (-1, +2) samples of the first two vertices round to the same cell. Only the second hits.
 measureOverlappingRepave(
   [
@@ -437,7 +452,7 @@ measureOverlappingRepave(
     [0.4, 12, -0.4],
     [0.4, 12, 0.4],
   ],
-  -1,
+  { extraHitX: -1 },
 );
 
 console.log('worldpavingparity: ok');

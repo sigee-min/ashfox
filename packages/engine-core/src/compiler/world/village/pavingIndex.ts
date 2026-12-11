@@ -5,15 +5,21 @@ import { gridCellIndex, type VillageTerrainEnv } from './contract';
 type LanePoint = WorldCompiledLane['points'][number];
 type LaneSegment = readonly [LanePoint, LanePoint];
 
+type SamplePoint = readonly [x: number, z: number];
 type SampleBounds = [minX: number, maxX: number, minZ: number, maxZ: number];
+type SamplePairs = Map<number, Set<number>>;
+type SampleTree =
+  | { readonly point: SamplePoint }
+  | { readonly bounds: SampleBounds; readonly children: readonly [SampleTree, SampleTree] };
 
-interface RepaveCell {
-  readonly bounds: SampleBounds;
-  readonly samples: Map<number, Set<number>>;
-  readonly segments: LaneSegment[];
+interface RepaveRaster {
+  readonly cells: Map<number, SampleTree>;
+  readonly env: VillageTerrainEnv;
+  readonly halfWidth: number;
+  readonly surface: number;
 }
 
-const addPair = (pairs: Map<number, Set<number>>, first: number, second: number): boolean => {
+const addPair = (pairs: SamplePairs, first: number, second: number): boolean => {
   const values = pairs.get(first);
   if (!values) {
     pairs.set(first, new Set([second]));
@@ -25,23 +31,18 @@ const addPair = (pairs: Map<number, Set<number>>, first: number, second: number)
 };
 
 const addRepaveSample = (
-  cells: Map<number, RepaveCell>,
+  cells: Map<number, SamplePairs>,
   idx: number,
   x: number,
   z: number,
 ): void => {
-  let cell = cells.get(idx);
-  if (!cell) {
-    cell = { bounds: [x, x, z, z], samples: new Map(), segments: [] };
-    cells.set(idx, cell);
+  let samples = cells.get(idx);
+  if (!samples) {
+    samples = new Map();
+    cells.set(idx, samples);
   }
   // Distinct samples in one raster cell can have different coverage.
-  if (!addPair(cell.samples, x, z)) return;
-  const bounds = cell.bounds;
-  bounds[0] = Math.min(bounds[0], x);
-  bounds[1] = Math.max(bounds[1], x);
-  bounds[2] = Math.min(bounds[2], z);
-  bounds[3] = Math.max(bounds[3], z);
+  addPair(samples, x, z);
 };
 
 const collectRepaveCells = (
@@ -50,8 +51,8 @@ const collectRepaveCells = (
   surface: number,
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
-): Map<number, RepaveCell> => {
-  const cells = new Map<number, RepaveCell>();
+): Map<number, SamplePairs> => {
+  const cells = new Map<number, SamplePairs>();
   for (const [px, , pz] of points) {
     for (let dz = -reach; dz <= reach; dz += env.cellSize) {
       for (let dx = -reach; dx <= reach; dx += env.cellSize) {
@@ -64,6 +65,40 @@ const collectRepaveCells = (
     }
   }
   return cells;
+};
+
+const buildSampleTree = (byX: SamplePoint[], byZ: SamplePoint[]): SampleTree => {
+  if (byX.length === 1) return { point: byX[0]! };
+  const bounds: SampleBounds = [byX[0]![0], byX.at(-1)![0], byZ[0]![1], byZ.at(-1)![1]];
+  // Split at the median of the wider axis and preserve both orders for the children.
+  const splitX = bounds[1] - bounds[0] >= bounds[3] - bounds[2];
+  const [along, across] = splitX ? [byX, byZ] : [byZ, byX];
+  const middle = Math.floor(along.length / 2);
+  const leftAlong = along.slice(0, middle);
+  const rightAlong = along.slice(middle);
+  const leftPoints = new Set(leftAlong);
+  const leftAcross: SamplePoint[] = [];
+  const rightAcross: SamplePoint[] = [];
+  for (const point of across) {
+    (leftPoints.has(point) ? leftAcross : rightAcross).push(point);
+  }
+  const left = splitX
+    ? buildSampleTree(leftAlong, leftAcross)
+    : buildSampleTree(leftAcross, leftAlong);
+  const right = splitX
+    ? buildSampleTree(rightAlong, rightAcross)
+    : buildSampleTree(rightAcross, rightAlong);
+  return { bounds, children: [left, right] };
+};
+
+const indexRepaveSamples = (pairs: SamplePairs): SampleTree => {
+  const points: SamplePoint[] = [];
+  for (const [x, zs] of pairs) {
+    for (const z of zs) points.push([x, z]);
+  }
+  const byX = points.sort((a, b) => a[0] - b[0]);
+  const byZ = [...points].sort((a, b) => a[1] - b[1]);
+  return buildSampleTree(byX, byZ);
 };
 
 const intervalGap = (minA: number, maxA: number, minB: number, maxB: number): number =>
@@ -88,12 +123,30 @@ const spanReachesSamples = (
   return Math.abs((midX - ax) * dz - (midZ - az) * dx) <= extent + radius * Math.hypot(dx, dz);
 };
 
-const indexRepaveSpan = (
+const spanCoversSample = (
+  node: SampleTree,
   span: LaneSegment,
   segment: LaneSegment,
   radius: number,
-  env: VillageTerrainEnv,
-  cells: ReadonlyMap<number, RepaveCell>,
+  halfWidth: number,
+): boolean => {
+  if ('point' in node) {
+    const [x, z] = node.point;
+    return distToPolyline2d(x, z, segment) <= halfWidth;
+  }
+  if (!spanReachesSamples(span, node.bounds, radius)) return false;
+  const [left, right] = node.children;
+  return (
+    spanCoversSample(left, span, segment, radius, halfWidth) ||
+    spanCoversSample(right, span, segment, radius, halfWidth)
+  );
+};
+
+const repaveSpan = (
+  span: LaneSegment,
+  segment: LaneSegment,
+  radius: number,
+  { env, cells, halfWidth, surface }: RepaveRaster,
 ): void => {
   const [[ax, , az], [bx, , bz]] = span;
   const first = gridCellIndex(env, Math.min(ax, bx) - radius, Math.min(az, bz) - radius);
@@ -102,19 +155,17 @@ const indexRepaveSpan = (
   const maxX = last % env.gridSize;
   for (let row = first - minX; row <= last - maxX; row += env.gridSize) {
     for (let x = minX; x <= maxX; x += 1) {
-      const cell = cells.get(row + x);
-      if (!cell || cell.segments.at(-1) === segment) continue;
-      if (spanReachesSamples(span, cell.bounds, radius)) cell.segments.push(segment);
+      const idx = row + x;
+      const samples = cells.get(idx);
+      if (!samples || !spanCoversSample(samples, span, segment, radius, halfWidth)) continue;
+      env.roadSurface[idx] = surface;
+      cells.delete(idx);
     }
   }
 };
 
-const indexRepaveSegment = (
-  segment: LaneSegment,
-  halfWidth: number,
-  env: VillageTerrainEnv,
-  cells: ReadonlyMap<number, RepaveCell>,
-): void => {
+const repaveSegment = (segment: LaneSegment, raster: RepaveRaster): void => {
+  const { halfWidth, env, cells } = raster;
   const [[ax, , az], [bx, , bz]] = segment;
   const vx = bx - ax;
   const vz = bz - az;
@@ -125,25 +176,12 @@ const indexRepaveSegment = (
   // Pad the broad phase for rounding in interpolation and grid conversion.
   const radius = halfWidth + 8 * Number.EPSILON * scale;
   let start = segment[0];
-  for (let part = 1; part <= parts; part += 1) {
+  for (let part = 1; part <= parts && cells.size > 0; part += 1) {
     const t = part / parts;
     const end: LanePoint = [ax + vx * t, 0, az + vz * t];
-    indexRepaveSpan([start, end], segment, radius, env, cells);
+    repaveSpan([start, end], segment, radius, raster);
     start = end;
   }
-};
-
-const repaveCellIsCovered = (cell: RepaveCell, halfWidth: number): boolean => {
-  // Rounding can collapse positions with different coverage into one raster cell.
-  // Keep the cell if any original sample lies within reach of a local segment.
-  for (const [x, zs] of cell.samples) {
-    for (const z of zs) {
-      for (const segment of cell.segments) {
-        if (distToPolyline2d(x, z, segment) <= halfWidth) return true;
-      }
-    }
-  }
-  return false;
 };
 
 const lanePointId = (
@@ -171,11 +209,19 @@ export const repaveLane = (
   const { points } = lane;
   if (points.length === 0) return;
   const halfWidth = lane.width * 0.5;
-  const cells = collectRepaveCells(points, Math.ceil(halfWidth), surface, env, buildingsMask);
-  if (cells.size === 0) return;
+  const samplesByCell = collectRepaveCells(
+    points,
+    Math.ceil(halfWidth),
+    surface,
+    env,
+    buildingsMask,
+  );
+  const cells = new Map<number, SampleTree>();
+  for (const [idx, samples] of samplesByCell) cells.set(idx, indexRepaveSamples(samples));
+  const raster = { cells, env, halfWidth, surface };
   const pointIds = new Map<number, Map<number, number>>();
   const seenSegments = new Map<number, Set<number>>();
-  for (let i = Math.min(1, points.length - 1); i < points.length; i += 1) {
+  for (let i = Math.min(1, points.length - 1); i < points.length && cells.size > 0; i += 1) {
     const start = Math.max(0, i - 1);
     const a = points[start]!;
     const b = points[i]!;
@@ -183,9 +229,6 @@ export const repaveLane = (
     if (!addPair(seenSegments, lanePointId(pointIds, a, start), lanePointId(pointIds, b, i))) {
       continue;
     }
-    indexRepaveSegment([a, b], halfWidth, env, cells);
-  }
-  for (const [idx, cell] of cells) {
-    if (repaveCellIsCovered(cell, halfWidth)) env.roadSurface[idx] = surface;
+    repaveSegment([a, b], raster);
   }
 };
