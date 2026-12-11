@@ -1,4 +1,8 @@
-import type { WorldCompiledSettlement, WorldProduct } from '../../compiler/world/contract';
+import type {
+  WorldCompiledSettlement,
+  WorldProduct,
+  WorldVillageProp,
+} from '../../compiler/world/contract';
 import { placementCorners } from '../../compiler/world/footprint';
 import { buildingRoleProfile } from '../../compiler/world/village';
 import { listUndrawnAssets } from '../../export/targets/gltf/world/worldScatterBatch';
@@ -74,14 +78,29 @@ const checkRadius: SettlementCheck = (s, village, product) => {
 const MIN_KIND_REQUESTS = 6;
 const CENTERPIECE_KINDS: ReadonlySet<string> = new Set(['well', 'fountain', 'hearth']);
 
+const summarizeDressing = (props: readonly WorldVillageProp[]) => {
+  type Role = NonNullable<WorldVillageProp['farmDressing']>['role'];
+  const byPlot = new Map<string, Set<Role>>();
+  let centers = 0;
+  for (const { kind, farmDressing } of props) {
+    if (CENTERPIECE_KINDS.has(kind)) centers += 1;
+    if (!farmDressing) continue;
+    const { plotId, role } = farmDressing;
+    const roles = byPlot.get(plotId) ?? new Set<Role>();
+    roles.add(role);
+    byPlot.set(plotId, roles);
+  }
+  return { byPlot, centers };
+};
+
 const checkDressing: SettlementCheck = (s, village) => {
   const missing = Object.entries(village.placementReport?.props ?? {})
     .filter(([, n]) => n.requested >= MIN_KIND_REQUESTS && n.placed === 0)
     .map(([kind, n]) => `${s.name}:${kind}(0/${n.requested})`);
+  const { byPlot, centers } = summarizeDressing(village.props);
   const bare = (village.farmPlots ?? [])
-    .filter((plot) => !village.props.some((p) => p.id.includes(`_${plot.id}_`)))
+    .filter((plot) => !byPlot.get(plot.id)?.has(plot.cropKind))
     .map((plot) => `${s.name}.${plot.id}:bare_${plot.cropKind}`);
-  const centers = village.props.filter((p) => CENTERPIECE_KINDS.has(p.kind)).length;
   return [...missing, ...bare, ...(centers > 1 ? [`${s.name}:${centers}_centerpieces`] : [])];
 };
 

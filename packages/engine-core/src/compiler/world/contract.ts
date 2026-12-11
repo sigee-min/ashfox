@@ -246,6 +246,11 @@ export interface WorldCompiledLane {
 
 export interface WorldVillageProp {
   readonly id: string;
+  /** Ownership and purpose of a prop placed while dressing a farm plot. */
+  readonly farmDressing?: {
+    readonly plotId: string;
+    readonly role: WorldCompiledFarmPlot['cropKind'] | 'boundary' | 'hedge';
+  };
   readonly kind: string;
   readonly asset: string;
   readonly position: readonly [number, number, number];
