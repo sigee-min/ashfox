@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import type { InteriorPropSpec } from '../../src/compiler/structure/interior/contract';
+import type { InteriorPropSpec, StyleDna } from '../../src/compiler/structure/interior/contract';
 import {
   findPropAtCell,
   propCellRect as semanticRect,
 } from '../../src/compiler/structure/interior/facingEnv';
 import {
+  diningChairPoses,
+  orientedPropFootprint,
   propCellRect,
   propFitsBounds,
   propFootprintCoords,
 } from '../../src/compiler/structure/interior/propFootprint';
+import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
 import {
   boxCellRange16,
   boxYawCosSin,
@@ -33,7 +36,20 @@ interface PoseCase {
   readonly ew: ZoneFootprint;
 }
 
+const SUB_EPS_OVERLAP_B = 5e-7 / 16;
 const CASES: readonly PoseCase[] = [
+  {
+    at: [-SUB_EPS_OVERLAP_B, -SUB_EPS_OVERLAP_B],
+    yaw: 0,
+    ns: { x0: -1, x1: 2, z0: -1, z1: 0 },
+    ew: { x0: -1, x1: 0, z0: -1, z1: 2 },
+  },
+  {
+    at: [SUB_EPS_OVERLAP_B, SUB_EPS_OVERLAP_B],
+    yaw: 0,
+    ns: { x0: 0, x1: 3, z0: 0, z1: 1 },
+    ew: { x0: 0, x1: 1, z0: 0, z1: 3 },
+  },
   {
     at: [4.25, -2.5],
     yaw: 0,
@@ -222,9 +238,68 @@ const testCardinalSignedOrigins = (): void => {
   }
 };
 
+const ZERO_DNA: StyleDna = { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 };
+const TABLE: InteriorPropSpec = {
+  id: 'tilted',
+  kind: 'table',
+  at: [0, 1, 0],
+  size: [2, 1],
+  facing: 'north',
+};
+const UNROTATED_RECT = { x0: 0, x1: 1, z0: 0, z1: 0 };
+const TILTED_RECT = { x0: -1, x1: 2, z0: -1, z1: 1 };
+
+const testYawGeometryParity = (): void => {
+  const omitted = [0, 0.00001, -0.00001, 0.001, -0.001, 0.01, -0.01];
+  const retained = [0.010001, -0.010001, 0.1, 180.01, 179.99, 180 + 1e-7, 180 - 1e-7];
+  for (const yaw of [...omitted, ...retained]) {
+    const spec = { ...TABLE, rotation_deg: yaw };
+    const isOmitted = omitted.includes(yaw);
+    const expected = isOmitted ? UNROTATED_RECT : TILTED_RECT;
+    const label = `effective yaw ${yaw}`;
+    const compiled = compileInteriorProp(spec, ZERO_DNA, 7);
+    const mount = compileInteriorProp(
+      { ...spec, kind: 'custom_prop', asset_alias: 'test_mount' },
+      ZERO_DNA,
+      7,
+    ).custom_mounts[0];
+    assert.ok(mount, label);
+    assert.equal(mount.rotation_y_deg, isOmitted ? 0 : yaw, label);
+    const geometryCells = new Set<string>();
+    for (const box of compiled.boxes) {
+      assert.equal(box.rotation_y_deg, isOmitted ? undefined : yaw, label);
+      assert.deepEqual(box.pivot_16, isOmitted ? undefined : [16, 16, 8], label);
+      const [x0, z0, x1, z1] = boxCellRange16(box);
+      for (const [x, z] of cellsOf({ x0, x1, z0, z1 })) geometryCells.add(`${x},${z}`);
+    }
+    assert.deepEqual(geometryCells, new Set(cellsOf(expected).map(([x, z]) => `${x},${z}`)), label);
+    assert.deepEqual(propCellRect(spec), expected, label);
+    assert.deepEqual(semanticRect(spec), expected, label);
+    assert.deepEqual(propFootprintCoords(spec, 0, 0), cellsOf(expected), label);
+    assert.ok(propFitsBounds(spec, 0, 0, expected), label);
+    assert.equal(propFitsBounds(spec, 0, 0, UNROTATED_RECT), isOmitted, label);
+    assert.equal(orientedPropFootprint(spec, [2, 1]).cardinal, isOmitted, label);
+    for (const [x, z] of cellsOf(TILTED_RECT)) {
+      const occupied = geometryCells.has(`${x},${z}`);
+      assert.equal(findPropAtCell(x, z, 1, 'other', [spec]), occupied ? spec : undefined, label);
+    }
+  }
+};
+
+const testDiningYawParity = (): void => {
+  const dining: InteriorPropSpec = { ...TABLE, kind: 'dining_set', rotation_deg: 0 };
+  const baseline = compileInteriorProp(dining, ZERO_DNA, 7);
+  for (const yaw of [0.001, -0.001, 0.01, -0.01]) {
+    const nearZero = { ...dining, rotation_deg: yaw };
+    assert.deepEqual(diningChairPoses(nearZero), diningChairPoses(dining));
+    assert.deepEqual(compileInteriorProp(nearZero, ZERO_DNA, 7), baseline);
+    assert.deepEqual(propFootprintCoords(nearZero, 0, 0), propFootprintCoords(dining, 0, 0));
+  }
+};
+
 const testSymmetricNonCardinalAndFractionalOverlap = (): void => {
   // Exact 3-4-5 Pythagorean rotation: 10x10 centered at origin has exact bounds [-112, -112, 112, 112].
-  // Symmetric epsilon absorbs trig rounding jitter on both min and max edges without phantom cells.
+  // The roundoff budget absorbs trig jitter on both min and max edges without phantom cells.
   const pythagBox = {
     from_16: [-80, 0, -80] as const,
     to_16: [80, 16, 80] as const,
@@ -232,31 +307,60 @@ const testSymmetricNonCardinalAndFractionalOverlap = (): void => {
     rotation_y_deg: (Math.atan2(3, 4) * 180) / Math.PI,
   };
   assert.deepEqual(boxCellRange16(pythagBox), [-7, -7, 6, 6]);
-
-  // Genuine tiny fractional yaws off cardinal axes protrude symmetrically into adjacent cells.
-  for (const yaw of [0.01, -0.01, 0.1, 180.01, 179.99]) {
-    const spec: InteriorPropSpec = {
-      id: 'tilted',
-      kind: 'table',
-      at: [0, 1, 0],
-      size: [2, 1],
-      facing: 'north',
-      rotation_deg: yaw,
-    };
+  for (const revolution of [-2, 1, 2]) {
     assert.deepEqual(
-      propCellRect(spec),
-      { x0: -1, x1: 2, z0: -1, z1: 1 },
-      `tiny non-cardinal yaw ${yaw} must preserve fractional overlaps`,
+      boxCellRange16({ ...pythagBox, rotation_y_deg: pythagBox.rotation_y_deg + revolution * 360 }),
+      [-7, -7, 6, 6],
     );
   }
 
-  // Genuine nonzero sub-voxel positional overlaps near both min and max boundaries remain marked.
-  assert.deepEqual(boxCellRange16({ from_16: [-0.001, 0, 0], to_16: [32, 16, 16] }), [-1, 0, 1, 0]);
-  assert.deepEqual(boxCellRange16({ from_16: [0, 0, 0], to_16: [32.001, 16, 16] }), [0, 0, 2, 0]);
+  // The same rotated bounds shifted by much less than the old blanket inset still occupy
+  // the adjacent cells on the protruding side.
+  for (const [delta, expected] of [
+    [-1e-9, [-8, -8, 6, 6]],
+    [1e-9, [-7, -7, 7, 7]],
+  ] as const) {
+    assert.deepEqual(
+      boxCellRange16({
+        ...pythagBox,
+        from_16: [-80 + delta, 0, -80 + delta],
+        to_16: [80 + delta, 16, 80 + delta],
+        pivot_16: [delta, 0, delta],
+      }),
+      expected,
+    );
+  }
+};
+
+const testExactFractionalEdges = (): void => {
+  for (const overlap of [0.001, 5e-7, 32 * Number.EPSILON]) {
+    const minBox = { from_16: [-overlap, 0, -overlap] as const, to_16: [32, 16, 16] as const };
+    const maxBox = {
+      from_16: [0, 0, 0] as const,
+      to_16: [32 + overlap, 16, 16 + overlap] as const,
+    };
+    assert.deepEqual(boxCellRange16(minBox), [-1, -1, 1, 0]);
+    assert.deepEqual(boxCellRange16(maxBox), [0, 0, 2, 1]);
+
+    const box = { ...minBox, to_16: maxBox.to_16, pivot_16: [0, 0, 0] as const };
+    assert.deepEqual(boxCellRange16(box), [-1, -1, 2, 1]);
+    assert.deepEqual(boxCellRange16({ ...box, rotation_y_deg: 0 }), [-1, -1, 2, 1]);
+    assert.deepEqual(boxCellRange16({ ...box, rotation_y_deg: 90 }), [-2, -1, 0, 2]);
+    assert.deepEqual(boxCellRange16({ ...box, rotation_y_deg: 180 }), [-3, -2, 0, 0]);
+  }
+  assert.deepEqual(boxCellRange16({ from_16: [-32, 0, -16], to_16: [0, 16, 0] }), [-2, -1, -1, -1]);
+  // The smallest representable overlap is still an overlap, even if division by 16 underflows.
+  assert.deepEqual(
+    boxCellRange16({ from_16: [-Number.MIN_VALUE, 0, -16], to_16: [16, 16, Number.MIN_VALUE] }),
+    [-1, -1, 0, 0],
+  );
 };
 
 testCardinalQuarterTurnExactness();
 testCardinalSignedOrigins();
+testYawGeometryParity();
+testDiningYawParity();
 testSymmetricNonCardinalAndFractionalOverlap();
+testExactFractionalEdges();
 
 console.log('ashfox interior prop footprint parity tests ok');

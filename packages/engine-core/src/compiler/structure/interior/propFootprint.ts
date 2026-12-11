@@ -1,7 +1,14 @@
 import { MAX_STRUCTURE_DIM, type CardinalFacing } from '../../../project/structure/contract';
 import { SUBVOXEL_UNITS_PER_BLOCK, type InteriorPropSpec } from './contract';
 import { authoredPropSizeB, orientLocalBox16, resolvePropPose } from './propsGeo';
-import { boxCellRange16, boxYawCosSin, rotatedBoxBounds16, type ZoneFootprint } from './zoneRect';
+import {
+  boxCellRange16,
+  boxYawCosSin,
+  effectivePropYaw,
+  propBoxRotation16,
+  rotatedBoxBounds16,
+  type ZoneFootprint,
+} from './zoneRect';
 
 const CW_FACING: readonly CardinalFacing[] = ['north', 'east', 'south', 'west'];
 
@@ -53,12 +60,12 @@ export const snapRotateFacing = (
   facing: CardinalFacing,
   deg: number,
 ): { readonly facing: CardinalFacing; readonly remDeg: number } => {
-  if (Math.abs(deg) <= 1e-4) return { facing, remDeg: 0 };
-  const steps = Math.round(deg / 90);
+  const yaw = effectivePropYaw(deg);
+  const steps = Math.round(yaw / 90);
   const idx = CW_FACING.indexOf(facing);
   return {
     facing: CW_FACING[(((idx + steps) % 4) + 4) % 4]!,
-    remDeg: deg - steps * 90,
+    remDeg: yaw - steps * 90,
   };
 };
 
@@ -79,7 +86,7 @@ export const diningChairPoses = (
   const [wB, dB] = spec.size ?? [2, 1];
   const [rw, rd] = spec.facing === 'east' || spec.facing === 'west' ? [dB, wB] : [wB, dB];
   const count = spec.seat_count ?? Math.max(2, wB * 2);
-  const yaw = spec.rotation_deg ?? 0;
+  const yaw = effectivePropYaw(spec.rotation_deg);
   const [px, pz] = [ox + rw / 2, oz + rd / 2];
   return diningSeatOffsets(wB, dB, count).map(([lx, lz, relFacing]) => {
     const [rx, rz, baseFacing] = rotateChairOffset(lx, lz, relFacing, wB, dB, spec.facing);
@@ -108,10 +115,7 @@ const orientedPropBox16 = (
     d16,
     facing,
   );
-  return {
-    box: { ...box, pivot_16: pose.pivot16, rotation_y_deg: pose.rotationYDeg },
-    rotationYDeg: pose.rotationYDeg,
-  };
+  return { ...box, ...propBoxRotation16(pose.pivot16, pose.rotationYDeg) };
 };
 
 /** Resolves a local rectangle in the authored prop pose, independent of its actual depth. */
@@ -123,11 +127,11 @@ export const orientedPropFootprint = (
   z: number = spec.at[2],
 ) => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
-  const { box, rotationYDeg } = orientedPropBox16(spec, localSizeB, facing, x, z);
-  const rot = snapRotateFacing(facing, rotationYDeg);
+  const box = orientedPropBox16(spec, localSizeB, facing, x, z);
+  const rot = snapRotateFacing(facing, box.rotation_y_deg ?? 0);
   const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16(box);
   const bounds = [rx0 / u, rz0 / u, rx1 / u, rz1 / u] as const;
-  return { bounds, facing: rot.facing, cardinal: Math.abs(rot.remDeg) <= 1e-4 };
+  return { bounds, facing: rot.facing, cardinal: rot.remDeg === 0 };
 };
 
 /** Inclusive XZ footprint at the authored pose or an explicit candidate facing and position. */
@@ -137,7 +141,7 @@ export const propCellRect = (
   x: number = spec.at[0],
   z: number = spec.at[2],
 ): ZoneFootprint => {
-  const { box } = orientedPropBox16(spec, authoredPropSizeB(spec), facing, x, z);
+  const box = orientedPropBox16(spec, authoredPropSizeB(spec), facing, x, z);
   const [x0, z0, x1, z1] = boxCellRange16(box);
   return { x0, x1, z0, z1 };
 };

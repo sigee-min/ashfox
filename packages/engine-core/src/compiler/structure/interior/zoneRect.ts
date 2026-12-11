@@ -163,12 +163,17 @@ interface RotatableBox16 {
   readonly rotation_y_deg?: number;
 }
 
-/**
- * Symmetric sub-voxel edge inset applied when converting a rotated AABB into inclusive block
- * cells. Absorbs IEEE-754 trigonometric roundoff (~1e-12 sub-voxels) on exact grid lines without
- * masking genuine fractional cell overlaps.
- */
-const CELL_EDGE_EPS_16 = 1e-6;
+/** Authored and generated prop yaws at or below the emission threshold have no geometric effect. */
+export const effectivePropYaw = (deg = 0): number => (Math.abs(deg) > 0.01 ? deg : 0);
+
+/** The rotation metadata shared by footprint boxes and compiled prop boxes. */
+export const propBoxRotation16 = (
+  pivot16: readonly [number, number, number],
+  rotationYDeg: number,
+): Pick<RotatableBox16, 'rotation_y_deg' | 'pivot_16'> => {
+  const yaw = effectivePropYaw(rotationYDeg);
+  return yaw !== 0 ? { rotation_y_deg: yaw, pivot_16: pivot16 } : {};
+};
 
 const QUARTER_TURN_COS_SIN: readonly (readonly [number, number])[] = [
   [1, 0],
@@ -227,15 +232,53 @@ export const rotatedBoxBounds16 = (
   return [minX, minZ, maxX, maxZ];
 };
 
+/**
+ * Estimate the rounding uncertainty of a trigonometric corner transform in sub-voxels.
+ * Products and sums involving the local extent accumulate a few machine epsilons, and
+ * adding the pivot introduces another rounding step. Exact quarter turns need no inset.
+ */
+const rotatedEdgeRoundoff16 = (box: RotatableBox16): readonly [number, number] => {
+  if (!box.pivot_16 || exactQuarterTurn(box.rotation_y_deg ?? 0) !== null) return [0, 0];
+  const [px, , pz] = box.pivot_16;
+  const [x0, , z0] = box.from_16;
+  const [x1, , z1] = box.to_16;
+  const dx = Math.max(Math.abs(x0 - px), Math.abs(x1 - px));
+  const dz = Math.max(Math.abs(z0 - pz), Math.abs(z1 - pz));
+  const localError = 8 * Number.EPSILON * (dx + dz);
+  return [
+    localError + 2 * Number.EPSILON * Math.abs(px),
+    localError + 2 * Number.EPSILON * Math.abs(pz),
+  ];
+};
+
+const snapGridEdge16 = (edge: number, roundoff: number): number => {
+  if (roundoff === 0) return edge;
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const line = (Math.round(edge / u) || 0) * u;
+  return Math.abs(edge - line) <= roundoff ? line : edge;
+};
+
+/** Half-open cell conversion without an inset, even when division underflows near zero. */
+const firstCell16 = (edge: number): number => {
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const cell = Math.floor(edge / u);
+  return cell * u > edge ? cell - 1 : cell === 0 ? 0 : cell;
+};
+
+const lastCell16 = (edge: number): number => {
+  const cell = firstCell16(edge);
+  return cell * SUBVOXEL_UNITS_PER_BLOCK === edge ? cell - 1 : cell;
+};
+
 /** Returns inclusive block cell [bx0, bz0, bx1, bz1] range overlapped by a possibly yawed box. */
 export const boxCellRange16 = (box: RotatableBox16): readonly [number, number, number, number] => {
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
   const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16(box);
+  const [errX, errZ] = rotatedEdgeRoundoff16(box);
   return [
-    Math.floor((rx0 + CELL_EDGE_EPS_16) / u),
-    Math.floor((rz0 + CELL_EDGE_EPS_16) / u),
-    Math.floor((rx1 - CELL_EDGE_EPS_16) / u),
-    Math.floor((rz1 - CELL_EDGE_EPS_16) / u),
+    firstCell16(snapGridEdge16(rx0, errX)),
+    firstCell16(snapGridEdge16(rz0, errZ)),
+    lastCell16(snapGridEdge16(rx1, errX)),
+    lastCell16(snapGridEdge16(rz1, errZ)),
   ];
 };
 
@@ -354,7 +397,8 @@ export const boxYawCosSin = (deg?: number): readonly [number, number] => {
   if (!Number.isFinite(angle)) return [1, 0];
   const turn = exactQuarterTurn(angle);
   if (turn !== null) return QUARTER_TURN_COS_SIN[turn]!;
-  const rad = (angle * Math.PI) / 180;
+  // Bound the degree-to-radian conversion error even for multi-revolution angles.
+  const rad = ((angle % 360) * Math.PI) / 180;
   return [Math.cos(rad), Math.sin(rad)];
 };
 
