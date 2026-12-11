@@ -1,4 +1,5 @@
 import type { AshfoxBlock, AshfoxNamedBlock, AshfoxBareStmt } from '../program/syntax/blockAst';
+import { assertClosedChoice } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import {
   asBool,
@@ -14,27 +15,14 @@ import {
   type AttrEntry,
 } from './grammar';
 import { MAX_STRUCTURE_DIM } from './contract';
-import type { InteriorAnchor, InteriorArchKind, InteriorPropAst } from './interiorDef';
-
-export const ARCHES = new Set<string>([
-  'rustic',
-  'japanese',
-  'modern',
-  'scifi',
-  'gothic',
-  'desert',
-  'industrial',
-  'nordic',
-]);
-
-export const MOODS = new Set<string>([
-  'warm_hearth',
-  'zen_daylight',
-  'minimal_bright',
-  'cyber_neon',
-  'arcane_dusk',
-  'sunbaked_ochre',
-]);
+import {
+  MOUNT_SURFACES,
+  STYLE_DNA_ARCHES,
+  type InteriorAnchor,
+  type InteriorArchKind,
+  type InteriorPropAst,
+  type MountSurface,
+} from './interiorDef';
 
 const ANCHORS = new Set<string>([
   'north',
@@ -228,19 +216,35 @@ const readPropMetaAttrs = (
 ): Partial<InteriorPropAst> => {
   const out: {
     style_override?: InteriorArchKind;
-    mount_on?: string;
+    mount_on?: MountSurface;
     asset_alias?: string;
     drop?: number;
     on?: InteriorAnchor;
   } = {};
-  const styleRaw = asOptStr(file, span, attrs.style, 'style');
-  if (styleRaw) {
-    if (!ARCHES.has(styleRaw)) failAst(file, span, 'style_dna arch', styleRaw);
-    out.style_override = styleRaw as InteriorArchKind;
+  if (attrs.style) {
+    const styleRaw = asStr(file, span, attrs.style, 'style');
+    out.style_override = assertClosedChoice(
+      styleRaw,
+      STYLE_DNA_ARCHES,
+      file,
+      attrs.style.span,
+      'style_dna arch',
+      failAst,
+    );
   }
   const assetAlias = asOptStr(file, span, attrs.asset, 'asset');
   if (assetAlias) out.asset_alias = assetAlias;
-  if (attrs.mount_on) out.mount_on = asStr(file, span, attrs.mount_on, 'mount_on');
+  if (attrs.mount_on) {
+    const mountRaw = asStr(file, span, attrs.mount_on, 'mount_on');
+    out.mount_on = assertClosedChoice(
+      mountRaw,
+      MOUNT_SURFACES,
+      file,
+      attrs.mount_on.span,
+      'mount_on',
+      failAst,
+    );
+  }
   if (attrs.drop) out.drop = asNum(file, span, attrs.drop, 'drop');
   if (attrs.on) out.on = asAnchor(file, span, attrs.on);
   return out;

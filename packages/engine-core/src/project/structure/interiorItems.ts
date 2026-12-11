@@ -1,4 +1,5 @@
 import type { AshfoxBareStmt, AshfoxNamedBlock } from '../program/syntax/blockAst';
+import { assertClosedChoice } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import { MAX_STRUCTURE_DIM } from './contract';
 import {
@@ -17,12 +18,13 @@ import {
   readBlockAssigns,
   type AttrEntry,
 } from './grammar';
-import type {
-  InteriorDraperyAst,
-  InteriorGroupAst,
-  InteriorStoryAst,
-  InteriorSubItemAst,
-  InteriorVolumeAst,
+import {
+  FLOOR_PATTERN_STYLES,
+  type InteriorDraperyAst,
+  type InteriorGroupAst,
+  type InteriorStoryAst,
+  type InteriorSubItemAst,
+  type InteriorVolumeAst,
 } from './interiorDef';
 import {
   PROP_KINDS,
@@ -149,6 +151,16 @@ export const parsePlatformOrSunken = (
       'railing',
     ]),
   );
+  const floorPattern = attrs.floor_pattern
+    ? assertClosedChoice(
+        asStr(file, stmt.span, attrs.floor_pattern, 'floor_pattern'),
+        FLOOR_PATTERN_STYLES,
+        file,
+        attrs.floor_pattern.span,
+        'floor_pattern',
+        failAst,
+      )
+    : undefined;
   return {
     kind,
     id: nextId(seq, kind, stmt.name),
@@ -157,8 +169,8 @@ export const parsePlatformOrSunken = (
     ...(attrs.size ? { size: asIntVec2(file, stmt.span, attrs.size, 'size') } : {}),
     height_16: parseHeight16(kind, attrs, file, stmt.span),
     ...(attrs.step_facing ? { step_facing: asFacing(file, stmt.span, attrs.step_facing) } : {}),
+    ...(floorPattern ? { floor_pattern: floorPattern } : {}),
     ...pickOptStrs(file, stmt.span, attrs, [
-      ['floor_pattern', 'floor_pattern'],
       ['trim_tile', 'trim_tile'],
       ['railing', 'railing'],
     ]),

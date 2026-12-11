@@ -3,7 +3,6 @@ import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   parseClosedStyleDna,
-  type CeilingStyle,
   type InteriorArchitectureSpec,
   type InteriorOpeningSpan,
   type InteriorPropSpec,
@@ -58,26 +57,13 @@ const lowerArchitecture = (
   room: StructureRoomMeta,
   roomPalette?: InteriorRoomPalette,
 ): InteriorArchitectureSpec => {
-  const a = op.architecture;
   const area = Math.max(1, (room.to[0] - room.from[0] - 1) * (room.to[2] - room.from[2] - 1));
-  return resolveInteriorArchitecture(
-    dna,
-    {
-      ...(a?.floor_pattern
-        ? {
-            floor_pattern: a.floor_pattern as InteriorArchitectureSpec['floor_pattern'],
-          }
-        : {}),
-      ...(a?.baseboard ? { baseboard: a.baseboard as InteriorArchitectureSpec['baseboard'] } : {}),
-      ...(a?.wainscot ? { wainscot: a.wainscot as InteriorArchitectureSpec['wainscot'] } : {}),
-      ...(a?.molding ? { molding: a.molding as InteriorArchitectureSpec['molding'] } : {}),
-      ...(a?.ceiling ? { ceiling: a.ceiling as CeilingStyle } : {}),
-      ...(a?.trim_tile ? { trim_tile: a.trim_tile } : {}),
-      ...(a?.accent_color ? { accent_color: a.accent_color } : {}),
-      ...(a?.strip_light_color ? { strip_light_color: a.strip_light_color } : {}),
-    },
-    { roomKind: room.kind, roomName: room.name, roomPalette, area },
-  );
+  return resolveInteriorArchitecture(dna, op.architecture, {
+    roomKind: room.kind,
+    roomName: room.name,
+    roomPalette,
+    area,
+  });
 };
 
 const extractShaftConfig = (op: InteriorRoomOp) => {

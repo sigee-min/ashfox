@@ -12,7 +12,6 @@ import { OPPOSITE } from '../gridQuery';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveKind,
-  type InteriorArchitectureSpec,
   type InteriorPropSpec,
   type InteriorVolumeSpec,
   type PartitionStyle,
@@ -134,11 +133,7 @@ const lowerPlatformVolume = (
     size,
     height_16: v.height_16,
     ...(v.step_facing ? { step_facing: v.step_facing } : {}),
-    ...(v.floor_pattern
-      ? {
-          floor_pattern: v.floor_pattern as InteriorArchitectureSpec['floor_pattern'],
-        }
-      : {}),
+    ...(v.floor_pattern ? { floor_pattern: v.floor_pattern } : {}),
     ...(v.trim_tile ? { trim_tile: v.trim_tile } : {}),
     ...(v.railing ? { railing: v.railing as RailingStyle } : {}),
   };

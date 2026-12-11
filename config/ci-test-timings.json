@@ -177,6 +177,7 @@
       "packages/engine-core/tests/program/intcull.test.ts": 4569,
       "packages/engine-core/tests/program/interiorcirc.test.ts": 953,
       "packages/engine-core/tests/program/interiorclutter.test.ts": 216,
+      "packages/engine-core/tests/program/interiorenums.test.ts": 150,
       "packages/engine-core/tests/program/intfacing.test.ts": 1195,
       "packages/engine-core/tests/program/intmaster.test.ts": 16316,
       "packages/engine-core/tests/program/intpartition.test.ts": 141,

@@ -57,7 +57,7 @@ const anchorPos = (
 };
 
 const inferMountSurface = (ast: InteriorPropAst): MountSurface => {
-  if (ast.mount_on) return ast.mount_on as MountSurface;
+  if (ast.mount_on) return ast.mount_on;
   if (ast.kind === 'chandelier' || ast.kind === 'pendant' || ast.kind === 'pot_rack') {
     return 'ceiling';
   }

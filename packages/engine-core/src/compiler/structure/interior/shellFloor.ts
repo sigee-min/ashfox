@@ -145,6 +145,25 @@ const emitPackedEarthCell = (
 /** Skip N/S/E/W micro-sliver faces (bits 0..3) on flush floor tiles; keep up (4) and down (5). */
 const FLOOR_SIDE_SKIP_MASK = 15;
 
+const emitStoneSlabCell = (
+  x0: number,
+  z0: number,
+  fy: number,
+  p: TileTuple,
+  push: BoxPush,
+): void => {
+  const stoneTile =
+    p[0].includes('stone') || p[0].includes('cobble') || p[0].includes('slate')
+      ? p[0]
+      : 'smooth_stone';
+  push(
+    'c',
+    [x0 + 0.2, fy - 0.5, z0 + 0.2, x0 + 15.8, fy + 0.25, z0 + 15.8],
+    stoneTile,
+    'floor_stone_slab',
+  );
+};
+
 const emitFloorCell = (
   x: number,
   z: number,
@@ -182,16 +201,9 @@ const emitFloorCell = (
   if (pat === 'flagstone') return emitFlagstoneCell(x0, z0, fy, x, z, p, push);
   if (pat === 'tile') return emitStoneTileCell(x0, z0, fy, x, z, p, push);
   if (pat === 'packed_earth') return emitPackedEarthCell(x0, z0, fy, x, z, p, push);
-  const stoneTile =
-    p[0].includes('stone') || p[0].includes('cobble') || p[0].includes('slate')
-      ? p[0]
-      : 'smooth_stone';
-  push(
-    'c',
-    [x0 + 0.2, fy - 0.5, z0 + 0.2, x0 + 15.8, fy + 0.25, z0 + 15.8],
-    stoneTile,
-    'floor_stone_slab',
-  );
+  if (pat === 'stone_slab') return emitStoneSlabCell(x0, z0, fy, p, push);
+  const exhaustive: never = pat;
+  throw new Error(`Unknown interior floor_pattern: ${String(exhaustive)}`);
 };
 
 export const collectSunkenMask = (

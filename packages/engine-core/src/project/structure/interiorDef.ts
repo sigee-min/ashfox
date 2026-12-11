@@ -1,16 +1,74 @@
 type CardinalFacing = 'north' | 'south' | 'east' | 'west';
 type IntVec2 = readonly [number, number];
 
-export type InteriorArchKind =
-  'rustic' | 'japanese' | 'modern' | 'scifi' | 'gothic' | 'desert' | 'industrial' | 'nordic';
+export const STYLE_DNA_ARCHES = [
+  'rustic',
+  'japanese',
+  'modern',
+  'scifi',
+  'gothic',
+  'desert',
+  'industrial',
+  'nordic',
+] as const;
+export type InteriorArchKind = (typeof STYLE_DNA_ARCHES)[number];
 
-export type InteriorMoodKind =
-  | 'warm_hearth'
-  | 'zen_daylight'
-  | 'minimal_bright'
-  | 'cyber_neon'
-  | 'arcane_dusk'
-  | 'sunbaked_ochre';
+export const STYLE_DNA_MOODS = [
+  'warm_hearth',
+  'zen_daylight',
+  'minimal_bright',
+  'cyber_neon',
+  'arcane_dusk',
+  'sunbaked_ochre',
+] as const;
+export type InteriorMoodKind = (typeof STYLE_DNA_MOODS)[number];
+
+export const BASEBOARD_STYLES = ['none', 'trim', 'stone_plinth', 'led_strip'] as const;
+export type BaseboardStyle = (typeof BASEBOARD_STYLES)[number];
+
+export const WAINSCOT_STYLES = [
+  'none',
+  'paneled',
+  'shoji_lattice',
+  'tech_ribbed',
+  'stone_dado',
+  'brick_dado',
+] as const;
+export type WainscotStyle = (typeof WAINSCOT_STYLES)[number];
+
+export const CEILING_STYLES = [
+  'flat',
+  'beamed',
+  'coffered',
+  'vault',
+  'slatted',
+  'open_truss',
+] as const;
+export type CeilingStyle = (typeof CEILING_STYLES)[number];
+
+export const FLOOR_PATTERN_STYLES = [
+  'plank',
+  'tatami',
+  'grate',
+  'tile',
+  'stone_slab',
+  'herringbone',
+  'flagstone',
+  'packed_earth',
+] as const;
+export type FloorPatternStyle = (typeof FLOOR_PATTERN_STYLES)[number];
+
+export const MOLDING_STYLES = [
+  'none',
+  'timber_cornice',
+  'stone_cornice',
+  'strip_light',
+  'neon_channel',
+] as const;
+export type MoldingStyle = (typeof MOLDING_STYLES)[number];
+
+export const MOUNT_SURFACES = ['floor', 'wall', 'ceiling', 'counter_top', 'alcove'] as const;
+export type MountSurface = (typeof MOUNT_SURFACES)[number];
 
 export type InteriorAnchor =
   'north' | 'south' | 'east' | 'west' | 'nw' | 'ne' | 'sw' | 'se' | 'center';
@@ -23,11 +81,11 @@ export interface InteriorDnaAst {
 }
 
 export interface InteriorArchAst {
-  readonly floor_pattern?: string;
-  readonly baseboard?: string;
-  readonly wainscot?: string;
-  readonly molding?: string;
-  readonly ceiling?: string;
+  readonly floor_pattern?: FloorPatternStyle;
+  readonly baseboard?: BaseboardStyle;
+  readonly wainscot?: WainscotStyle;
+  readonly molding?: MoldingStyle;
+  readonly ceiling?: CeilingStyle;
   readonly trim_tile?: string;
   readonly accent_color?: string;
   readonly strip_light_color?: string;
@@ -42,7 +100,7 @@ export type InteriorVolumeAst =
       size?: IntVec2;
       height_16: number;
       step_facing?: CardinalFacing;
-      floor_pattern?: string;
+      floor_pattern?: FloorPatternStyle;
       trim_tile?: string;
       railing?: string;
       nested: readonly InteriorSubItemAst[];
@@ -104,7 +162,7 @@ export interface InteriorPropAst {
   readonly auto_join?: boolean;
   readonly rotation_deg?: number;
   readonly organic_jitter?: number;
-  readonly mount_on?: string;
+  readonly mount_on?: MountSurface;
   readonly asset_alias?: string;
   readonly drop?: number;
   readonly on?: InteriorAnchor;
