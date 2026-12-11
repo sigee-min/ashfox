@@ -4,10 +4,10 @@ import type {
   MetadataByKind,
 } from '../../../../packages/asset-build/src/bundle/contract';
 import type {
-  ProductByKind,
   ProductDeliveryStrategy,
   ProductKind,
 } from '../../../../packages/asset-build/src/bundle/delivery/contract';
+import type { ProductByKind } from '../../../../packages/asset-build/src/bundle/delivery/registry';
 import type { ResolvedBuildEntry } from '../../../../packages/asset-build/src/node/bundleCache';
 import {
   validateBuildEntry,

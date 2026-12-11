@@ -12,6 +12,7 @@
       "@ashfox/internal-contracts": ["packages/internal-contracts/src/index.d.ts"],
       "@ashfox/audio-core": ["packages/audio-core/src/index.ts"],
       "@ashfox/asset-build": ["packages/asset-build/src/index.ts"],
+      "@ashfox/asset-build/*": ["packages/asset-build/src/*"],
       "@ashfox/render-core": ["packages/render-core/src/index.ts"],
       "@ashfox/render-core/*": ["packages/render-core/src/*"]
     },

@@ -1,87 +1,38 @@
-import {
-  supportsDeliveryFormat,
-  type AshfoxSettingsOverride,
-  type GlbPerformanceMetrics,
-} from '@ashfox/engine-core';
-import { BuildFailure, type Artifact, type FailureDiagnostic } from '../contract';
-import {
-  evaluateGlbBudget,
-  type CompiledProduct,
-  type DeliveryCompileContext,
-  type DeliveryTarget,
-  type ProductByKind,
-  type ProductDeliveryStrategy,
-  type ProductKind,
+import type { AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
+import type { DirectoryProduct } from '@ashfox/engine-core/exports/world';
+import { BuildFailure } from '../contract';
+import type {
+  DeliveryCompileContext,
+  DeliveryTarget,
+  ProductDeliveryStrategy,
+  ProductKind,
 } from './contract';
-import { modelDeliveryStrategy } from './model';
-import { soundDeliveryStrategy } from './sound';
-import { spriteDeliveryStrategy } from './sprite';
-import { structureDeliveryStrategy } from './structure';
-import { vfxDeliveryStrategy } from './vfx';
+import {
+  NON_WORLD_DELIVERY_REGISTRY,
+  deliverNonWorldTarget,
+  deliverWithStrategy,
+  prepareNonWorldDelivery,
+  prepareWithStrategy,
+  readAuditedProductDelivery,
+  type AuditedDeliveryCompileContext,
+  type AuditedProductDelivery,
+  type DeliveredTargetResult,
+} from './nonWorld';
 import { worldDeliveryStrategy } from './world';
+
+export type CompiledProduct = DirectoryProduct;
+export type ProductByKind = {
+  readonly [K in ProductKind]: Extract<CompiledProduct, { readonly kind: K }>;
+};
 
 type ProductDeliveryRegistry = {
   readonly [K in ProductKind]: ProductDeliveryStrategy<ProductByKind[K]>;
 };
 
 export const PRODUCT_DELIVERY_REGISTRY: ProductDeliveryRegistry = Object.freeze({
-  model: modelDeliveryStrategy,
-  sprite: spriteDeliveryStrategy,
-  sound: soundDeliveryStrategy,
-  structure: structureDeliveryStrategy,
-  vfx: vfxDeliveryStrategy,
+  ...NON_WORLD_DELIVERY_REGISTRY,
   world: worldDeliveryStrategy,
 });
-
-interface DeliveredTargetResult {
-  readonly files: readonly Artifact[];
-  readonly lineageTemplate?: Record<string, unknown>;
-  readonly performance?: GlbPerformanceMetrics;
-  readonly diagnostics?: readonly FailureDiagnostic[];
-  readonly warnings: readonly FailureDiagnostic[];
-}
-
-declare const auditedDeliveryBrand: unique symbol;
-
-declare class AuditedProductDeliveryHandle {
-  private readonly [auditedDeliveryBrand]: true;
-}
-
-type AuditedProductDelivery = AuditedProductDeliveryHandle;
-
-const auditedDeliveryProducts = new WeakMap<AuditedProductDelivery, CompiledProduct>();
-
-const issueAuditedProductDelivery = (product: CompiledProduct): AuditedProductDelivery => {
-  const handle = Object.freeze(Object.create(null)) as AuditedProductDelivery;
-  auditedDeliveryProducts.set(handle, product);
-  return handle;
-};
-
-const readAuditedProductDelivery = (handle: AuditedProductDelivery): CompiledProduct | undefined =>
-  typeof handle === 'object' && handle !== null ? auditedDeliveryProducts.get(handle) : undefined;
-
-type AuditedDeliveryCompileContext = Omit<DeliveryCompileContext, 'settings'> & {
-  readonly settings?: never;
-};
-
-function assertTargetForKind<K extends ProductKind>(
-  kind: K,
-  target: DeliveryTarget,
-): asserts target is DeliveryTarget<K> {
-  if (!supportsDeliveryFormat(kind, target.format)) {
-    throw new BuildFailure('export.format', target.name);
-  }
-}
-
-const prepareWithStrategy = <TProduct extends CompiledProduct>(
-  strategy: ProductDeliveryStrategy<TProduct>,
-  product: TProduct,
-  targetName: string,
-  settings?: AshfoxSettingsOverride,
-): AuditedProductDelivery => {
-  strategy.assertGate(targetName, product, settings);
-  return issueAuditedProductDelivery(product);
-};
 
 /**
  * Runs the product-level quality gate once for an entry and returns a sealed
@@ -92,54 +43,10 @@ export const prepareProductDelivery = (
   product: CompiledProduct,
   targetName: string,
   settings?: AshfoxSettingsOverride,
-): AuditedProductDelivery => {
-  switch (product.kind) {
-    case 'model':
-      return prepareWithStrategy(PRODUCT_DELIVERY_REGISTRY.model, product, targetName, settings);
-    case 'sprite':
-      return prepareWithStrategy(PRODUCT_DELIVERY_REGISTRY.sprite, product, targetName, settings);
-    case 'sound':
-      return prepareWithStrategy(PRODUCT_DELIVERY_REGISTRY.sound, product, targetName, settings);
-    case 'structure':
-      return prepareWithStrategy(
-        PRODUCT_DELIVERY_REGISTRY.structure,
-        product,
-        targetName,
-        settings,
-      );
-    case 'vfx':
-      return prepareWithStrategy(PRODUCT_DELIVERY_REGISTRY.vfx, product, targetName, settings);
-    case 'world':
-      return prepareWithStrategy(PRODUCT_DELIVERY_REGISTRY.world, product, targetName, settings);
-  }
-};
-
-const deliverWithStrategy = async <TProduct extends CompiledProduct>(
-  strategy: ProductDeliveryStrategy<TProduct>,
-  target: DeliveryTarget,
-  product: TProduct,
-  context: DeliveryCompileContext,
-): Promise<DeliveredTargetResult> => {
-  assertTargetForKind(strategy.kind, target);
-  const { files, lineageTemplate, diagnostics } = await strategy.compileArtifacts(
-    target,
-    product,
-    context,
-  );
-  const budget = evaluateGlbBudget(
-    target,
-    strategy.performanceKind?.(product),
-    files,
-    product.sourcePath,
-  );
-  return {
-    files,
-    ...(lineageTemplate ? { lineageTemplate } : {}),
-    ...(budget.metrics ? { performance: budget.metrics } : {}),
-    ...(diagnostics && diagnostics.length > 0 ? { diagnostics } : {}),
-    warnings: budget.warnings,
-  };
-};
+): AuditedProductDelivery =>
+  product.kind === 'world'
+    ? prepareWithStrategy(PRODUCT_DELIVERY_REGISTRY.world, product, targetName, settings)
+    : prepareNonWorldDelivery(product, targetName, settings);
 
 /**
  * Emits one target from an already-audited product handle, enforcing target
@@ -150,24 +57,13 @@ export const deliverAuditedTarget = async (
   target: DeliveryTarget,
   context: AuditedDeliveryCompileContext,
 ): Promise<DeliveredTargetResult> => {
-  const product = readAuditedProductDelivery(audited);
+  const product = readAuditedProductDelivery(audited) as CompiledProduct | undefined;
   if (!product) {
     throw new BuildFailure('quality.gate', `Unaudited product delivery for "${target.name}"`, 3);
   }
-  switch (product.kind) {
-    case 'model':
-      return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.model, target, product, context);
-    case 'sprite':
-      return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.sprite, target, product, context);
-    case 'sound':
-      return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.sound, target, product, context);
-    case 'structure':
-      return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.structure, target, product, context);
-    case 'vfx':
-      return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.vfx, target, product, context);
-    case 'world':
-      return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.world, target, product, context);
-  }
+  return product.kind === 'world'
+    ? deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.world, target, product, context)
+    : deliverNonWorldTarget(audited, target, context);
 };
 
 export const deliverProductTarget = async (

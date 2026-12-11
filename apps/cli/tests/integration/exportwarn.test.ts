@@ -223,7 +223,7 @@ const assertDeliveredBundle = (
 };
 
 const assertMissingSidecar = async (
-  product: deliveryContract.ProductByKind['structure'],
+  product: deliveryContract.NonWorldProductByKind['structure'],
   name: string,
   context: deliveryContract.DeliveryCompileContext,
 ): Promise<void> => {

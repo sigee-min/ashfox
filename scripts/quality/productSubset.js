@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { collectDirectoryFiles, compareText } = require('../shared');
+const { register } = require('../tests/tsRegister');
 const { loadModuleGraph, reachableFiles } = require('./moduleGraph');
 const { isProductInput } = require('./classifyCiChanges.mjs');
 const {
@@ -11,9 +12,20 @@ const {
   additionalProductInputs,
 } = require('./oracleCacheSeed');
 
+register();
+const {
+  DOMAIN_BUILD_ENTRIES,
+  DOMAIN_NAME_TO_KIND,
+  FULL_PUBLIC_BUILD_ENTRY,
+  FULL_PUBLIC_ENGINE_ENTRY,
+  resolveDomainBuildEntry,
+} = require('@ashfox/asset-build/entries/table');
+
 const DOMAINS = Object.freeze('models sprites vfx sounds structures worlds packs std'.split(' '));
 const PACKAGE_DOMAINS = Object.freeze('models sprites vfx sounds structures worlds'.split(' '));
 const SHOWCASE_DOMAINS = Object.freeze(DOMAINS.filter((domain) => domain !== 'std'));
+const NON_WORLD_DOMAINS = Object.freeze(DOMAINS.filter((domain) => domain !== 'worlds'));
+const WORLD_COMPILER_PREFIX = 'packages/engine-core/src/compiler/world/';
 const MODULE_GRAPH_ROOTS = Object.freeze(
   'packages/engine-core/src packages/asset-build/src packages/audio-core/src packages/internal-contracts/src library/sdk'.split(
     ' ',
@@ -23,11 +35,26 @@ const runtimeEntry = (name) =>
   Object.freeze([
     path.relative(path.resolve(__dirname, '../..'), require.resolve(name)).replace(/\\/g, '/'),
   ]);
-const ASSET_BUILD_ENTRY = runtimeEntry('@ashfox/asset-build');
-const DOMAIN_ENGINE_ENTRIES = Object.freeze({
-  ...Object.fromEntries(SHOWCASE_DOMAINS.map((domain) => [domain, ASSET_BUILD_ENTRY])),
-  std: runtimeEntry('@ashfox/engine-core'),
+const FULL_PUBLIC_PATHS = Object.freeze({
+  build: runtimeEntry(FULL_PUBLIC_BUILD_ENTRY),
+  engine: runtimeEntry(FULL_PUBLIC_ENGINE_ENTRY),
 });
+const UNMAPPED_DOMAINS = Symbol('unmappedDomains');
+const resolveDomainEngineEntries = (kindEntries = DOMAIN_BUILD_ENTRIES) => {
+  const unmapped = new Set();
+  const mapped = {};
+  for (const domain of DOMAINS) {
+    const kind = DOMAIN_NAME_TO_KIND[domain];
+    const ok = kind && Object.hasOwn(kindEntries, kind) && typeof kindEntries[kind] === 'string';
+    if (!ok) unmapped.add(domain);
+    mapped[domain] = runtimeEntry(
+      kind ? resolveDomainBuildEntry(kind, kindEntries) : FULL_PUBLIC_BUILD_ENTRY,
+    );
+  }
+  if (unmapped.size > 0) mapped[UNMAPPED_DOMAINS] = unmapped;
+  return Object.freeze(mapped);
+};
+const DOMAIN_ENGINE_ENTRIES = resolveDomainEngineEntries();
 
 const toRepoRel = (root, filePath) => path.relative(root, filePath).replace(/\\/g, '/');
 
@@ -88,26 +115,27 @@ const boundEntry = (ref, exportByName, entryLookup) => {
   return exp && entryLookup.get(`${exp.entry.packageName}:${exp.entry.entryName}`);
 };
 
-const buildPackClosures = ({
-  snapshot,
-  metaByPath,
-  sharedFiles,
-  engineFiles,
-  entryLookup,
-  deps,
-}) => {
+const nonWorldEngine = () => require('@ashfox/engine-core/exports/nonWorld');
+const planLayout = () => require('../../packages/asset-build/src/node/planLayout');
+
+const buildPackClosures = (ctx) => {
+  const { snapshot, metaByPath, sharedFiles, packsEngine, domainEngineFiles, entryLookup, deps } =
+    ctx;
   const exportByName = new Map(snapshot.config.exports.map((exp) => [exp.name, exp]));
   const packs = {};
-  const common = [...(engineFiles ?? []), ...sharedFiles, 'showcase/.ashfoxworkspace'];
+  const common = [...(packsEngine.files ?? []), ...sharedFiles, 'showcase/.ashfoxworkspace'];
   for (const pack of snapshot.config.packs || []) {
     const files = [...common];
-    let proven = engineFiles !== null;
+    let proven = packsEngine.proven;
     for (const ref of packRefs(pack)) {
       const resolved = boundEntry(ref, exportByName, entryLookup);
       if (!resolved) {
         proven = false;
         continue;
       }
+      const boundEngine = domainEngineFiles[resolved.pkg.name];
+      if (!boundEngine) proven = false;
+      else files.push(...boundEngine);
       files.push(
         ...collectEntryClosureRepoFiles(
           resolved.pkg,
@@ -123,20 +151,28 @@ const buildPackClosures = ({
   return {
     packs,
     domain: makeClosureRecord(
-      engineFiles !== null && Object.values(packs).every((record) => record.proven),
+      packsEngine.proven && Object.values(packs).every((record) => record.proven),
       [...common, ...Object.values(packs).flatMap((record) => record.files)],
     ),
   };
 };
 
+const resolveDomainEngineResult = (graph, root, engineEntries, domain) => {
+  const unmapped = engineEntries[UNMAPPED_DOMAINS]?.has(domain) === true;
+  const declared = engineEntries[domain];
+  const missing = !Array.isArray(declared) || declared.length === 0;
+  const fallback = domain === 'std' ? FULL_PUBLIC_PATHS.engine : FULL_PUBLIC_PATHS.build;
+  const files = resolveEngineFiles(graph, root, missing ? fallback : declared);
+  return { files, proven: !unmapped && !missing && files !== null };
+};
+
 const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENTRIES }) => {
-  const {
+  const { elaborateModelVariants, inspectNativeSource, joinPackagePath } = nonWorldEngine();
+  const deps = {
     elaborateModelVariants,
-    inspectNativeSource,
     joinPackagePath,
-  } = require('@ashfox/engine-core');
-  const { requireEntryClosure } = require('@ashfox/asset-build');
-  const deps = { elaborateModelVariants, joinPackagePath, requireEntryClosure };
+    requireEntryClosure: planLayout().requireEntryClosure,
+  };
   const repoFiles = repositoryFiles(root);
   const sharedFiles = repoFiles.filter(isGlobalProductInput);
   const graph = loadModuleGraph(
@@ -152,15 +188,17 @@ const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENT
   const entryLookup = buildEntryLookup(snapshot.config, snapshot.files, deps);
   const pkgByName = new Map(snapshot.config.packages.map((pkg) => [pkg.name, pkg]));
   const domains = {};
+  const domainEngineFiles = {};
   for (const domain of PACKAGE_DOMAINS) {
-    const engineFiles = resolveEngineFiles(graph, root, engineEntries[domain]);
+    const engine = resolveDomainEngineResult(graph, root, engineEntries, domain);
+    domainEngineFiles[domain] = engine.files;
     const pkg = pkgByName.get(domain);
-    if (!engineFiles || !pkg) {
-      domains[domain] = makeClosureRecord(false, sharedFiles);
+    if (!engine.files || !pkg) {
+      domains[domain] = makeClosureRecord(false, [...(engine.files ?? []), ...sharedFiles]);
       continue;
     }
     const files = [
-      ...engineFiles,
+      ...engine.files,
       ...sharedFiles,
       'showcase/.ashfoxworkspace',
       ...collectDirRelFiles(root, `showcase/${pkg.root}`),
@@ -168,21 +206,23 @@ const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENT
     for (const entry of pkg.manifest.entries) {
       files.push(...collectEntryClosureRepoFiles(pkg, entry, snapshot.config, metaByPath, deps));
     }
-    domains[domain] = makeClosureRecord(true, files);
+    domains[domain] = makeClosureRecord(engine.proven, files);
   }
+  const packsEngine = resolveDomainEngineResult(graph, root, engineEntries, 'packs');
   const packResult = buildPackClosures({
     snapshot,
     metaByPath,
     sharedFiles,
-    engineFiles: resolveEngineFiles(graph, root, engineEntries.packs),
+    packsEngine,
+    domainEngineFiles,
     entryLookup,
     deps,
   });
   domains.packs = packResult.domain;
-  const stdEngine = resolveEngineFiles(graph, root, engineEntries.std);
+  const stdEngine = resolveDomainEngineResult(graph, root, engineEntries, 'std');
   const stdData = collectDirRelFiles(root, 'library/std');
-  domains.std = makeClosureRecord(stdEngine !== null && stdData.length > 0, [
-    ...(stdEngine ?? []),
+  domains.std = makeClosureRecord(stdEngine.proven && stdData.length > 0, [
+    ...(stdEngine.files ?? []),
     ...sharedFiles,
     ...stdData,
   ]);
@@ -204,31 +244,42 @@ const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENT
   });
 };
 
-/** Guard check (AC2): every domain and pack closure must be proven and contain all its entry points. */
+const assertWorldCompilerIsolation = (closures) => {
+  for (const domain of NON_WORLD_DOMAINS) {
+    const hit = closures.domains[domain].files.find((f) => f.startsWith(WORLD_COMPILER_PREFIX));
+    if (hit) throw new Error(`Non-world domain "${domain}" closure reaches world compiler: ${hit}`);
+  }
+  if (!closures.domains.worlds.files.some((f) => f.startsWith(WORLD_COMPILER_PREFIX))) {
+    throw new Error('Worlds domain closure is missing world compiler files');
+  }
+};
+
+/** Guard check (AC2/AC3): closures must be proven, cover all entries, and keep non-world domains off compiler/world/**. */
 const assertDomainClosures = (closures, snapshot, engineEntries = DOMAIN_ENGINE_ENTRIES) => {
-  const { elaborateModelVariants, joinPackagePath } = require('@ashfox/engine-core');
-  const deps = { elaborateModelVariants, joinPackagePath };
+  const { elaborateModelVariants, joinPackagePath } = nonWorldEngine();
   if (closures.unprovable) throw new Error('Domain closure is unprovable');
   for (const domain of DOMAINS) {
     const record = closures.domains[domain];
     if (!record?.proven) throw new Error(`Domain "${domain}" closure is not proven`);
     for (const entry of engineEntries[domain] ?? []) {
-      if (!record.fileSet.has(entry)) {
+      if (!record.fileSet.has(entry))
         throw new Error(`Domain "${domain}" closure is missing engine entry "${entry}"`);
-      }
     }
   }
+  assertWorldCompilerIsolation(closures);
   const pkgByName = new Map(snapshot.config.packages.map((pkg) => [pkg.name, pkg]));
   for (const domain of PACKAGE_DOMAINS) {
     const pkg = pkgByName.get(domain);
     for (const entry of pkg.manifest.entries) {
       const repoPath = snapshotPathToRepo(joinPackagePath(pkg.root, entry.path));
-      if (!closures.domains[domain].fileSet.has(repoPath)) {
+      if (!closures.domains[domain].fileSet.has(repoPath))
         throw new Error(`Domain "${domain}" closure is missing entry "${repoPath}"`);
-      }
     }
   }
-  const entryLookup = buildEntryLookup(snapshot.config, snapshot.files, deps);
+  const entryLookup = buildEntryLookup(snapshot.config, snapshot.files, {
+    elaborateModelVariants,
+    joinPackagePath,
+  });
   const exportByName = new Map(snapshot.config.exports.map((exp) => [exp.name, exp]));
   for (const pack of snapshot.config.packs || []) {
     const packRecord = closures.packs[pack.name];
@@ -236,9 +287,8 @@ const assertDomainClosures = (closures, snapshot, engineEntries = DOMAIN_ENGINE_
     for (const ref of packRefs(pack)) {
       const resolved = boundEntry(ref, exportByName, entryLookup);
       const repoPath = snapshotPathToRepo(joinPackagePath(resolved.pkg.root, resolved.entry.path));
-      if (!packRecord.fileSet.has(repoPath) || !closures.domains.packs.fileSet.has(repoPath)) {
+      if (!packRecord.fileSet.has(repoPath) || !closures.domains.packs.fileSet.has(repoPath))
         throw new Error(`Pack "${pack.name}" closure is missing bound entry "${repoPath}"`);
-      }
     }
   }
 };
@@ -287,14 +337,8 @@ const selectProductScope = (changedFiles, closures) => {
   };
 };
 
-const sliceSnapshotByVisited = (
-  snapshot,
-  keptEntries,
-  keptModules,
-  visitedFiles,
-  allowedPacks,
-  entryLookup,
-) => {
+const sliceSnapshotByVisited = (snapshot, kept, allowedPacks, entryLookup) => {
+  const { keptEntries, keptModules, visitedFiles } = kept;
   const rawPkgs = snapshot.config.packages
     .map((pkg) => {
       const entries = pkg.manifest.entries.filter((e) => keptEntries.has(`${pkg.name}:${e.name}`));
@@ -358,24 +402,24 @@ const allEntries = (config) =>
   config.packages.flatMap((pkg) => pkg.manifest.entries.map((entry) => ({ pkg, entry })));
 
 const traceSeeds = (config, metaByPath, seedList) => {
-  const { joinPackagePath } = require('@ashfox/engine-core');
-  const { requireEntryClosure } = require('@ashfox/asset-build');
+  const { joinPackagePath } = nonWorldEngine();
+  const { requireEntryClosure } = planLayout();
   const visitedFiles = new Set();
   for (const { pkg, entry } of seedList) {
-    const closure = requireEntryClosure(
+    for (const file of requireEntryClosure(
       joinPackagePath(pkg.root, entry.path),
       config.packages,
       metaByPath,
-    );
-    for (const file of closure.paths) visitedFiles.add(file);
+    ).paths) {
+      visitedFiles.add(file);
+    }
   }
   return { ...collectKeptFromVisited(config, visitedFiles, joinPackagePath), visitedFiles };
 };
 
 const sourceMetadata = (snapshot) => {
-  const { inspectNativeSource } = require('@ashfox/engine-core');
-  const { validateDeclaredSnapshotFiles } = require('@ashfox/asset-build');
-  validateDeclaredSnapshotFiles(snapshot.config, snapshot.files);
+  const { inspectNativeSource } = nonWorldEngine();
+  planLayout().validateDeclaredSnapshotFiles(snapshot.config, snapshot.files);
   return new Map(snapshot.files.map((f) => [f.path, inspectNativeSource(f.source, f.path)]));
 };
 
@@ -395,7 +439,7 @@ const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null
   const metaByPath = sourceMetadata(snapshot);
   assertCompleteClosure(snapshot, metaByPath);
   if (showcaseSet.size === 0) return { snapshot: null, narrowed: true };
-  const { elaborateModelVariants, joinPackagePath } = require('@ashfox/engine-core');
+  const { elaborateModelVariants, joinPackagePath } = nonWorldEngine();
   const entryLookup = buildEntryLookup(snapshot.config, snapshot.files, {
     elaborateModelVariants,
     joinPackagePath,
@@ -416,17 +460,10 @@ const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null
       seeds.push(resolved);
     }
   }
-  const { keptEntries, keptModules, visitedFiles } = traceSeeds(snapshot.config, metaByPath, seeds);
+  const kept = traceSeeds(snapshot.config, metaByPath, seeds);
   return {
     narrowed: true,
-    snapshot: sliceSnapshotByVisited(
-      snapshot,
-      keptEntries,
-      keptModules,
-      visitedFiles,
-      packSet,
-      entryLookup,
-    ),
+    snapshot: sliceSnapshotByVisited(snapshot, kept, packSet, entryLookup),
   };
 };
 
@@ -444,10 +481,13 @@ const assertBundleCoverage = (snapshot, bundle) => {
 module.exports = Object.freeze({
   DOMAINS,
   DOMAIN_ENGINE_ENTRIES,
+  NON_WORLD_DOMAINS,
   SHOWCASE_DOMAINS,
+  WORLD_COMPILER_PREFIX,
   assertBundleCoverage,
   assertDomainClosures,
   buildDomainClosures,
   narrowSnapshotToDomains,
+  resolveDomainEngineEntries,
   selectProductScope,
 });

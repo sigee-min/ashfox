@@ -29,8 +29,9 @@ import {
 import {
   executeWorkerTask,
   poolWorkerModulePath,
-  type WorkerTaskInput,
 } from '../../../../packages/asset-build/src/node/workerTask';
+
+type WorkerTaskInput = Parameters<typeof executeWorkerTask>[0];
 import { packWorldBuffer } from '../../../../packages/asset-build/src/node/worldShared';
 
 type Result = Awaited<ReturnType<typeof executeWorkerTask>>;

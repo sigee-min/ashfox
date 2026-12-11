@@ -1,4 +1,4 @@
-import type { GlbPerformanceMetrics } from '@ashfox/engine-core';
+import type { GlbPerformanceMetrics } from '@ashfox/engine-core/exports/nonWorld';
 import { readClosedRecord } from '../packs/game/read';
 import { BuildFailure } from '../bundle/contract';
 

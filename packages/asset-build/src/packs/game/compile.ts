@@ -5,7 +5,7 @@ import {
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
   type GameAssetPack,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
   BuildFailure,

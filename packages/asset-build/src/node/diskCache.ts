@@ -9,7 +9,7 @@ import {
   hasSettingsOverride,
   type AshfoxSettingsOverride,
   type SdkTarget,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { digest, json } from '../shared/digest';
 import { readRegularFileBounded } from './boundedRead';

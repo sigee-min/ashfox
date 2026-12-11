@@ -35,18 +35,23 @@ const {
   validateGlbArtifacts,
 } = require('./gltfGate');
 
+const {
+  DOMAIN_NAME_TO_KIND,
+  resolveDomainBuildEntry,
+  selectBundleBuildEntry,
+} = require('@ashfox/asset-build/entries/table');
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const TOOLCHAIN = 'ashfox-product-oracle:2';
 const SHOWCASE_CACHE_DIR = path.join(ROOT, 'showcase', '.ashfox-cache');
 const DOMAIN_CACHE_DIR = path.join(ROOT, 'showcase', '.ashfox-cache-domains');
-const KIND_TO_DOMAIN = Object.freeze({
-  model: 'models',
-  sprite: 'sprites',
-  vfx: 'vfx',
-  sound: 'sounds',
-  structure: 'structures',
-  world: 'worlds',
-});
+const KIND_TO_DOMAIN = Object.freeze(
+  Object.fromEntries(
+    Object.entries(DOMAIN_NAME_TO_KIND)
+      .filter(([domain]) => domain !== 'packs' && domain !== 'std')
+      .map(([domain, kind]) => [kind, domain]),
+  ),
+);
 const CATALOG_PATH = 'catalog.json';
 const CATALOG_DOMAIN = 'structures';
 
@@ -415,15 +420,23 @@ const main = async () => {
     return;
   }
   register();
-  const build = require('@ashfox/asset-build');
-  const rawSnapshot = build.readSnapshot(path.join(ROOT, 'showcase', '.ashfoxworkspace'));
+  const snapshotReader = require(resolveDomainBuildEntry('pack'));
+  const rawSnapshot = snapshotReader.readSnapshot(path.join(ROOT, 'showcase', '.ashfoxworkspace'));
   const closures = buildDomainClosures({ root: ROOT, snapshot: rawSnapshot });
   if (options.cacheKeys) return emitCacheKeys(closures, options.githubOutput);
   const scope = selectProductScope(parseChangedFilesEnv(process.env), closures);
   writeScopeSummary(scope);
   if (scope.domains.length === 0) return;
-  const engine = require('@ashfox/engine-core');
-  await engine.waitForMeshoptEncoder();
+  const showcaseKinds = scope.domains
+    .filter((domain) => domain !== 'std')
+    .map((domain) => DOMAIN_NAME_TO_KIND[domain]);
+  const build =
+    showcaseKinds.length > 0 ? require(selectBundleBuildEntry(showcaseKinds)) : snapshotReader;
+  if (showcaseKinds.length > 0) {
+    const { waitForMeshoptEncoder } = require('@ashfox/engine-core/exports/nonWorld');
+    await waitForMeshoptEncoder();
+  }
+  const engine = scope.domains.includes('std') ? require(resolveDomainBuildEntry('std')) : null;
   if (!(await runOraclePasses(build, engine, rawSnapshot, scope, options))) process.exitCode = 1;
 };
 

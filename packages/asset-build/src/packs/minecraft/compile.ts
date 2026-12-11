@@ -3,7 +3,7 @@ import {
   requiredJavaResourcePackFormat,
   type DirectoryExport,
   type JavaResourcePack,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { archivePack } from '../archive';
 import { createPackBuilder, type PackBuilder } from '../builder';

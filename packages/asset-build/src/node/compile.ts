@@ -1,4 +1,8 @@
-import type { HookSchemaDecl, SdkTarget, WorkspaceCueModelTarget } from '@ashfox/engine-core';
+import type {
+  HookSchemaDecl,
+  SdkTarget,
+  WorkspaceCueModelTarget,
+} from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { generateBundleRuntimeSdk, normalizeSdkTargets } from '../bundle/sdk';
 import type { CompiledBundle, FailureDiagnostic, Snapshot } from '../bundle/contract';
@@ -33,8 +37,9 @@ import {
 import { entrySelectorKey, resolveBuildOptions } from './planLayout';
 import { compileUncachedSounds, resolveUncachedSoundBuilds } from './soundCompile';
 import { verifyWorkspaceCueLinks } from './verifyMeta';
+import { loadDomainBuildExecutor } from './domainEntries';
 import { createWorkerPool } from './workerPool';
-import { poolWorkerModulePath, type TargetExportSpec } from './workerTask';
+import type { TargetExportSpec } from './workerCore';
 
 interface NodeCheckResult {
   readonly sourceHash: string;
@@ -191,8 +196,9 @@ export const checkNodeSnapshot = async (
   const cache = createDiskCache(snapshot.root, 'node-check', effectiveOptions);
   const plan = planWorkspaceExecution(snapshot, cache);
   const { results, uncachedSounds, uncachedOther } = partitionCheckEntries(plan.entries, cache);
+  const executor = loadDomainBuildExecutor(plan.entries.map((entry) => entry.kind));
   const pool = createWorkerPool(
-    poolWorkerModulePath(),
+    executor.workerModulePath(),
     uncachedSounds.length * 2 + uncachedOther.length,
     signal,
     undefined,
@@ -206,6 +212,7 @@ export const checkNodeSnapshot = async (
         cache,
         results,
         pool,
+        executor.executeWorkerTask,
         signal,
         effectiveOptions?.settings,
       ),
@@ -284,8 +291,9 @@ const resolvePlannedEntryBuilds = async (
     targetsByEntry,
     cache,
   );
+  const executor = loadDomainBuildExecutor(plan.entries.map((entry) => entry.kind));
   const pool = createWorkerPool(
-    poolWorkerModulePath(),
+    executor.workerModulePath(),
     uncachedSounds.length * 2 + uncachedOther.length,
     signal,
     undefined,
@@ -302,6 +310,7 @@ const resolvePlannedEntryBuilds = async (
         pool,
         signal,
         options?.settings,
+        executor,
       ),
     ]);
   } finally {

@@ -4,7 +4,7 @@ import {
   encodeMeshoptGltfView,
   parseGlbContainer,
   type MeshoptViewSpec,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { align4, clamp01 } from '@ashfox/internal-contracts';
 
 export interface GlbBufferView {

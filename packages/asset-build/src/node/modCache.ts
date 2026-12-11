@@ -3,7 +3,7 @@ import {
   summarizeSourceModularity,
   type DirectoryFile,
   type SourceModularitySummary,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { digest } from '../shared/digest';
 import { cacheJson } from './cacheSchema';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';

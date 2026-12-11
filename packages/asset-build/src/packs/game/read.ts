@@ -1,7 +1,11 @@
 import { BuildFailure } from '../../bundle/contract';
 import type { GameAssetManifest } from './contract';
 import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
-import { isDeliveryPath, readGameAssetsManifest, type GameAssetWire } from '@ashfox/engine-core';
+import {
+  isDeliveryPath,
+  readGameAssetsManifest,
+  type GameAssetWire,
+} from '@ashfox/engine-core/exports/nonWorld';
 
 type GameFileWire = GameAssetWire['files'][number];
 type Reference = (path: unknown, extension: string) => void;

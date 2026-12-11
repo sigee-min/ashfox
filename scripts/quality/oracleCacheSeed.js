@@ -288,6 +288,7 @@ const GLOBAL_PRODUCT_EXACT = new Set([
   ...['products.js', 'products.test.js', 'productSubset.js', 'gltfGate.js', 'moduleGraph.js'].map(
     (f) => `scripts/quality/${f}`,
   ),
+  'scripts/quality/domainEntries.test.js',
   'scripts/quality/oracleCacheSeed.js',
   'scripts/quality/oracleCacheSeed.test.js',
   'scripts/quality/classifyCiChanges.mjs',

@@ -5,7 +5,7 @@ import {
   type DirectoryWorkspace,
   type SpriteProfile,
   type WorkspaceCueModelTarget,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { readPlayback } from '../bundle/audio';
 import {

@@ -1,4 +1,4 @@
-import type { DirectoryExport, DirectoryPack } from '@ashfox/engine-core';
+import type { DirectoryExport, DirectoryPack } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { assertAssetArtifactBudget } from '../bundle/budget';
 import type { Artifact, CatalogAsset, LoopAudioMetadata, PackEncoder } from '../bundle/contract';

@@ -17,6 +17,15 @@ export { publishBundle, withOutputLocks } from './node/publish';
 export type { Snapshot, CompiledBundle, FailureDiagnostic } from './bundle/contract';
 
 export { checkNodeSnapshot, compileNodeBundle } from './node/compile';
+export {
+  DOMAIN_BUILD_ENTRIES,
+  DOMAIN_NAME_TO_KIND,
+  FULL_PUBLIC_BUILD_ENTRY,
+  FULL_PUBLIC_ENGINE_ENTRY,
+  resolveDomainBuildEntry,
+  selectBundleBuildEntry,
+  type DomainBuildKind,
+} from './node/domainEntries';
 export { DISK_CACHE_TOUCH_LOG_ENV, diskCacheBudgetBytes } from './node/diskCache';
 export { compileGamePack } from './packs/game/compile';
 export { readGameAssetManifest } from './packs/game/read';

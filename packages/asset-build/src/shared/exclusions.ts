@@ -1,4 +1,7 @@
-import { matchDirectoryPattern, type DirectoryWorkspace } from '@ashfox/engine-core';
+import {
+  matchDirectoryPattern,
+  type DirectoryWorkspace,
+} from '@ashfox/engine-core/exports/nonWorld';
 
 export const WORKSPACE_CONFIG_FILES = ['.ashfoxworkspace', '.ashfoxworkspace.mjs'] as const;
 

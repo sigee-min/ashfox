@@ -1,0 +1,19 @@
+export { evaluateWorldAudit } from '../audit/world/evaluate';
+export { prepareWorldWorkspaceEntry } from '../compiler/directory/compile';
+export { type WorldProduct } from '../compiler/world';
+export { compileDirectoryWorkspace, type DirectoryProduct } from './workspace';
+export {
+  assembleWorldGltfBundle,
+  buildWorldChunkArtifact,
+  buildWorldGltfBundle,
+  type WorldChunkArtifact,
+  type WorldGltfBundle,
+} from '../export/targets/gltf/world/worldGltf';
+export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
+export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldHorizon';
+export {
+  readWorldManifest,
+  worldChunkFile,
+  type WorldManifestWire,
+} from '../export/targets/gltf/world/worldManifest';
+export { worldNpcFile, type WorldNpcFileKind } from '../../../../library/sdk/spec/worldManifest';

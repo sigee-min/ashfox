@@ -1,4 +1,4 @@
-import { isDeliveryPath, type Sha256Digest } from '@ashfox/engine-core';
+import { isDeliveryPath, type Sha256Digest } from '@ashfox/engine-core/exports/nonWorld';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 
 export type Guard<T> = (value: unknown) => value is T;
