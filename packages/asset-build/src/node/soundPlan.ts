@@ -1,14 +1,13 @@
 import type { SoundBudget, SoundOutputRaw, SoundPreviewRaw } from '@ashfox/audio-core';
 import {
   compileHooksForWorkspaceFile,
-  hasHooksContent,
   hookSourceFailure,
   prepareDirectorySound,
   validateAssetDeclarations,
   type DirectoryFile,
 } from '@ashfox/engine-core';
+import { serializeHooksDocument } from '../bundle/delivery/contract';
 import { failureFromDiagnostics } from '../bundle/failure';
-import { json } from '../shared/digest';
 
 export interface PreparedNodeSound {
   readonly entryId: string;
@@ -17,7 +16,21 @@ export interface PreparedNodeSound {
   readonly soundPaths: readonly string[];
   readonly outputs: readonly SoundOutputRaw[];
   readonly previews: readonly SoundPreviewRaw[];
+  readonly hooksJson: string | null;
 }
+
+const resolveSoundEntryHooksJson = (
+  sourcePath: string,
+  files: ReadonlyMap<string, DirectoryFile>,
+): string | null => {
+  const res = compileHooksForWorkspaceFile(sourcePath, files);
+  if (!res.ok) {
+    throw failureFromDiagnostics(
+      res.diagnostics.filter((d) => d.severity === 'error').map(hookSourceFailure),
+    );
+  }
+  return serializeHooksDocument(res.document) ?? null;
+};
 
 export const prepareNodeSound = (
   files: ReadonlyMap<string, DirectoryFile>,
@@ -29,6 +42,7 @@ export const prepareNodeSound = (
     throw new Error('Entry name must match sound id: ' + entryPath);
   }
   validateAssetDeclarations('sound', prepared.unit.outputs, prepared.unit.previews, entryPath);
+  const hooksJson = resolveSoundEntryHooksJson(entryPath, files);
   return {
     entryId: prepared.unit.id,
     resolvedRecipe: prepared.resolvedRecipe,
@@ -36,18 +50,6 @@ export const prepareNodeSound = (
     soundPaths: prepared.soundPaths,
     outputs: prepared.unit.outputs,
     previews: prepared.unit.previews,
+    hooksJson,
   };
-};
-
-export const resolveSoundEntryHooksJson = (
-  sourcePath: string,
-  files: readonly DirectoryFile[],
-): string | undefined => {
-  const res = compileHooksForWorkspaceFile(sourcePath, new Map(files.map((f) => [f.path, f])));
-  if (!res.ok) {
-    throw failureFromDiagnostics(
-      res.diagnostics.filter((d) => d.severity === 'error').map(hookSourceFailure),
-    );
-  }
-  return hasHooksContent(res.document) ? json(res.document) : undefined;
 };

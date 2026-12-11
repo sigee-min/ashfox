@@ -3,7 +3,8 @@ import {
   formatSoundGateFailure,
   type SoundProduct,
 } from '@ashfox/audio-core';
-import { BuildFailure, type MetadataByKind } from '../contract';
+import type { HooksDocument } from '@ashfox/engine-core';
+import { BuildFailure, type Artifact, type MetadataByKind } from '../contract';
 import { appendHooksArtifact, type ProductByKind, type ProductDeliveryStrategy } from './contract';
 
 export const assertSoundGate = (targetName: string, sounds: readonly SoundProduct[]): void => {
@@ -28,15 +29,22 @@ export const buildSoundMetadata = (sounds: readonly SoundProduct[]): MetadataByK
   })),
 });
 
+export const compileSoundArtifacts = (
+  targetName: string,
+  sounds: readonly SoundProduct[],
+  hooks?: HooksDocument | string,
+): readonly Artifact[] =>
+  appendHooksArtifact(
+    sounds.map((s) => ({ path: `${targetName}/${s.variant}.wav`, bytes: s.wav })),
+    targetName,
+    hooks,
+  );
+
 export const soundDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['sound']> = {
   kind: 'sound',
   assertGate: (targetName, product) => assertSoundGate(targetName, product.sounds),
   compileArtifacts: (target, product) => ({
-    files: appendHooksArtifact(
-      product.sounds.map((s) => ({ path: `${target.name}/${s.variant}.wav`, bytes: s.wav })),
-      target.name,
-      product.hooks,
-    ),
+    files: compileSoundArtifacts(target.name, product.sounds, product.hooks),
   }),
   buildMetadata: (product) => buildSoundMetadata(product.sounds),
 };

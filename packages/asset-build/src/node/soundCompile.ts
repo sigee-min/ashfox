@@ -1,12 +1,11 @@
 import type { SoundProduct } from '@ashfox/audio-core';
-import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
+import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
-import { buildSoundMetadata } from '../bundle/delivery/sound';
+import { buildSoundMetadata, compileSoundArtifacts } from '../bundle/delivery/sound';
 import { writeCachedBuildEntry, type ResolvedBuildEntry } from './bundleCache';
 import type { DiskCacheContext } from './diskCache';
 import type { PlannedEntry } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
-import { resolveSoundEntryHooksJson } from './soundPlan';
 import type { WorkerPoolHandle } from './workerPool';
 import { executeWorkerTask, type TargetExportSpec, type WorkerTaskInput } from './workerTask';
 
@@ -115,7 +114,7 @@ export const resolveUncachedSoundBuilds = async (
     const key = entrySelectorKey(entry.entry);
     const sounds = compiledMap.get(key)!;
     const targets = targetsByEntry.get(key) ?? [];
-    const hooksJson = resolveSoundEntryHooksJson(entry.sourcePath, entry.files);
+    const hooksJson = entry.preparedSound?.hooksJson ?? undefined;
     const item: ResolvedBuildEntry =
       targets.length === 0
         ? { entry, state: 'checked', productKind: 'sound' }
@@ -128,12 +127,7 @@ export const resolveUncachedSoundBuilds = async (
             ...(hooksJson ? { hooksJson } : {}),
             targets: targets.map((t) => ({
               targetName: t.name,
-              files: [
-                ...sounds.map((s) => ({ path: `${t.name}/${s.variant}.wav`, bytes: s.wav })),
-                ...(hooksJson
-                  ? [{ path: `${t.name}.hooks.json`, bytes: encodeUtf8(hooksJson) }]
-                  : []),
-              ],
+              files: compileSoundArtifacts(t.name, sounds, hooksJson),
             })),
           };
     resolved.set(key, item);

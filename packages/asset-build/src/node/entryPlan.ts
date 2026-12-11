@@ -72,9 +72,15 @@ const preparedSound = cacheShape.record({
   previews: cacheShape.array(
     cacheShape.record({ name: cacheShape.text, properties: cacheShape.object }),
   ),
+  hooksJson: cacheShape.union(cacheShape.text, cacheShape.literal(null)),
 });
 const validPreparedSound = (value: unknown, entryName: string): value is PreparedNodeSound => {
-  if (!preparedSound(value) || value.entryId !== entryName || value.resolvedRecipe.id !== entryName)
+  if (
+    !preparedSound(value) ||
+    value.entryId !== entryName ||
+    value.resolvedRecipe.id !== entryName ||
+    (value.hooksJson !== null && value.hooksJson.length === 0)
+  )
     return false;
   validateAssetDeclarations('sound', value.outputs, value.previews, entryName);
   return json(soundRecipeBudget(value.resolvedRecipe)) === json(value.budget);

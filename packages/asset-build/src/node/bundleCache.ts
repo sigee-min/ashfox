@@ -17,7 +17,7 @@ import {
 } from '../bundle/contract';
 import type { ProductKind } from '../bundle/delivery/contract';
 import { BUNDLE_CATALOG, BUNDLE_RECEIPT, bundleHashOf } from '../bundle/receipt';
-import { buildSoundMetadata } from '../bundle/delivery/sound';
+import { buildSoundMetadata, compileSoundArtifacts } from '../bundle/delivery/sound';
 import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/delivery/sprite';
 import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { hasVfxArtifacts } from '../bundle/delivery/vfx';
@@ -128,16 +128,9 @@ const readCachedSoundEntry = (
     ...(hit.meta.hooksJson ? { hooksJson: hit.meta.hooksJson } : {}),
     targets: targets.map((t) => ({
       targetName: t.name,
-      files: [
-        ...sounds.map((s, idx) => ({
-          path: `${t.name}/${s.variant}.wav`,
-          bytes: s.wav,
-          sha256: hit.meta.wavHashes[idx],
-        })),
-        ...(hit.meta.hooksJson
-          ? [{ path: `${t.name}.hooks.json`, bytes: encodeUtf8(hit.meta.hooksJson) }]
-          : []),
-      ],
+      files: compileSoundArtifacts(t.name, sounds, hit.meta.hooksJson).map((file, idx) =>
+        idx < hit.meta.wavHashes.length ? { ...file, sha256: hit.meta.wavHashes[idx] } : file,
+      ),
     })),
   };
 };
