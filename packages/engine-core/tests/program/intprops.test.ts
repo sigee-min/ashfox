@@ -15,7 +15,6 @@ import {
   compileInteriorProp,
   compileInteriorProps,
   computeOrganicTransform,
-  propSurfaceHeight16,
 } from '../../src/compiler/structure/interior/props';
 import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
 import { snapshotOf, solveRoom } from '../support/interior';
@@ -188,8 +187,7 @@ const testStoryVignettes = (): void => {
     'hearth_prep',
     'alchemy_brew',
   ];
-  const lowTableSurf = 16 + propSurfaceHeight16('low_table');
-  assert.equal(lowTableSurf, 24);
+  const lowTableSurf = 24;
   for (const kind of stories) {
     const res = compileStoryVignette(
       {

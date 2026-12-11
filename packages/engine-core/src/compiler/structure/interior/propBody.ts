@@ -24,7 +24,7 @@ export const bindPropBodySpans = (
       room.style_dna.furn,
     );
     const u = SUBVOXEL_UNITS_PER_BLOCK;
-    const boxes = variant.build({
+    const { boxes } = variant.build({
       spec,
       w16: poseSizeB[0] * u,
       d16: localSizeB[1] * u,

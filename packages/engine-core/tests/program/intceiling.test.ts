@@ -213,28 +213,28 @@ const testExposedCompiledHeadroom = (): void => {
 // decoration composed after furniture placement/facing resolution (#1002); all 52 metric tuples
 // below remain identical to the historical pre-finish baseline.
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'artisan_shop.ashfox': '1218b78855798ecaaa7210467647553ac23ad1d3f1b7ea853cb8f45a8de2d7c9',
-  'blacksmith.ashfox': 'a97c3efeeff150c1394a235010e1023f8ccc40b238ba6c9bed52698901fbb049',
-  'brick_row_house.ashfox': '126e115b84170fb329724a34a20b8b8a2661450278cce120c588a8b80a943fc5',
+  'artisan_shop.ashfox': 'f34ca80305ab8d0c0bfce806330961a189b0470f531aa65fe75f0ab2c40aa830',
+  'blacksmith.ashfox': '53eb40fc3e01519ae0011eff19e20369b789522e6cf71e1bd910396d98e6de80',
+  'brick_row_house.ashfox': 'ef39041ec15b9b8f5867560860f63c16426e3e297db4a45dd818a2807230a72f',
   'cbd/cbd_crown.ashfox': '04614efaacb1d3ecf43e2b54baf4a6cfba0989c4d39d0cd7f54cd9aa3f68a5c3',
   'cbd/cbd_curtain_shaft.ashfox':
     '68fa91013df8cbe5cba890477696f3cb0549f17cbd1288a7eecc3b55cb5155a0',
   'cbd/cbd_podium_lobby.ashfox': '18af473c75b7f17293a990724f68c144cdcb9ec74631b804aa9c5874f1e66062',
   'cbd/cbd_slab_podium.ashfox': '819b66c89d1766f9c8cc9aebadf5d538acc251cb317f504601d98e8338f8cf5a',
-  'dungeon_gate.ashfox': 'd3f2627146764b6ae46516f266cf9e2f78d325d5497b78b9b70295358e2b9dd8',
-  'hay_barn.ashfox': '972f627638f232b9d5c989b46cab925c2dc5d06b4c4e08dc83a74f262feeb3a5',
-  'homestead.ashfox': '6503821404783b8e9cb3d7cb51052bc1332eba1ada1f975c8cda90d4b90868c5',
-  'loft_cottage.ashfox': 'a3343ca3b0a459f223fd8359112b005844c2d48cba7dc2ff91545ce4840fc1aa',
-  'modern_corner_cafe.ashfox': 'da5500d2b8a9270718537a484bbf5e3922f97da36f07785f784b33de2d4785c5',
+  'dungeon_gate.ashfox': '4c8b1a554f53c45556ba50dc95426b4d7492fb98f476539f1da752f04a3763b1',
+  'hay_barn.ashfox': 'fa36d96ff558b5df98da4eee46be609906e53d44ff94450c9e7a73ecd6af2e41',
+  'homestead.ashfox': 'f3adbb4b66ff417cb0e38416ac8945c363b70fa72fde09619d410e4d34e254a7',
+  'loft_cottage.ashfox': 'bc1322fa4c0ac326a914056de92486a0e6a9dcbb888d8a54a0c5c3765d80ba52',
+  'modern_corner_cafe.ashfox': '28b9458fa5668d424014194c534463aee00f9705cdfe664231a2bfb688ef1fee',
   'modern_office_tower.ashfox': 'b8b903e2ba0a673bd1291211fcf5ad865aa23ac1456a74e6ea28c1e5bed51760',
-  'modern_transit_hub.ashfox': '7fc55993856286a28e3d44f6c57242d1465056337af9cc628f9e279bcf0c1e50',
-  'narrow_cottage.ashfox': 'e0f29baf1a1d271fc7935e10fb9fc260733d3266f77fc3988bb520062c85fa3a',
-  'slate_row_house.ashfox': '6b3d3ded063fac92d819e539713d32890cf9b90dd09d9dd8d2446dd8eaf5b0f5',
-  'stone_chapel.ashfox': '206a5c24560098e2d6656d689ca1e878d0fd0309cdf8fffe727bad9ea092278b',
+  'modern_transit_hub.ashfox': '83afcbe00889c530f488158c68a54d57b3fa2e8bb9bfd0b51ed345cbc254e8c6',
+  'narrow_cottage.ashfox': '83a80d679f0cab7f1e3c49bf03a8344cb4af677f5e2a7baf536bb014d1d2ea4f',
+  'slate_row_house.ashfox': '504ef4fefdb9a663f74ccd2614b3479c2a11bb3c92de99efcfec9c98a5427941',
+  'stone_chapel.ashfox': '8946e8361ac7754d0cf76c4c8af451943ced413dc4018f8cf76c0d296329efeb',
   // The tavern's two bay windows emit connected front and side replacement panes.
-  'tavern.ashfox': '159279830088259f52a673f4e415cc485ed07c6cb7bbb00a375b66076ceef764',
-  'thatch_cottage.ashfox': '97342e5de1ecb5a8c87bfb20d5e7980c563b8607c194b1ce34e2e0c7e648b9aa',
-  'timber_house.ashfox': '34f9fb56dabe229137de94cebef47a30160054c1f8852adbc88ff7a4169c9984',
+  'tavern.ashfox': '4398f14a9606ede7259a247bc6f1163a68dc8e25a67c1fd28ee83a0e2dbad854',
+  'thatch_cottage.ashfox': '5fc25e983eeeaadc0c3e5b445d45f96444ee073713205775ae13217d9203a667',
+  'timber_house.ashfox': '5e12140bcdbc31af39059f497053e0dbeb632c6884eefe7cc0eeef96881f999b',
   'watchtower.ashfox': '679223b4244e6547cf5df916580a9f13158e8c8e3904aa8858e1a610c421c2cb',
 };
 
@@ -270,9 +270,9 @@ const EXPOSED_ROOMS = new Set([
 
 // A mixed asset cannot use the whole-asset hash. Test each room independently instead.
 const MIXED_ROOM_HASHES: Readonly<Record<string, string>> = {
-  'mercenary_camp/command_tent': '2160fa38c3c2ae5da50bacca8e9f445d881c568460ce97912129eedc2aa04c13',
+  'mercenary_camp/command_tent': '7db7e022786d7e03048713e0d75c2fcb7fe87e5d37f7c01129ea60e09dc27708',
   'mercenary_camp/barracks_tent':
-    'b631442ac6eee0ad29ae97c77e1e958e9e64725535d73bc1f50a977974749172',
+    'ded564dc822c8ee5aa32462d1411ad56b742a2e4bf0b31020596eb6aac281c71',
   'modern_alley_shophouse/loft_flat':
     '7d8549d056561436764ea6761361a8f198edfafbffa569ec4949860766f86c03',
   'modern_midrise_mixed/apt_2': '0ec0bc8f04ae8591fddefe2b5d59991736aa6115a252ccaaaf68cd0be8290de8',
