@@ -2,7 +2,6 @@ import { FNV1A_OFFSET, fnv1a32 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import {
-  DEFAULT_MOOD_BY_ARCH,
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropSpec,
   type InteriorRenderLayer,
@@ -10,6 +9,7 @@ import {
   type StyleDnaMood,
   type SubVoxelBoxIR,
 } from './contract';
+import { DEFAULT_MOOD_BY_ARCH } from './styleDna';
 import { effectivePropYaw, propBoxRotation16 } from './zoneRect';
 
 interface MoodEmissivePalette {

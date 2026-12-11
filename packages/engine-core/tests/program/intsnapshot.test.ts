@@ -10,6 +10,12 @@ import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/aud
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import { evaluateInteriorCirculationGates } from '../../src/compiler/structure/interior/circulation';
 import { compileEvaluatedInteriors } from '../../src/compiler/structure/interior/compile';
+import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
+import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
+import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
+import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
+import { gridOccupancyQuery } from '../../src/compiler/structure/meta/blockPhysics';
 import { indexRoomFixtures } from '../../src/compiler/structure/interior/roomFixtures';
 import type {
   StructureOpeningMeta,
@@ -19,8 +25,7 @@ import type {
 import { createEvalState } from '../../src/compiler/structure/weather/weathering';
 import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from '../../src/index';
 import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
-import { shellOf, snapshotOf, solidsOf, solveRoom } from '../support/interior';
-
+import { snapshotOf, solidsOf, solveRoom } from '../support/interior';
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 const FILE = 'snap.ashfox';
@@ -112,7 +117,17 @@ const testRotatedHouseAgreement = (): void => {
       // The audited path is exactly the walkability of the final emitted geometry, panes included.
       // Compiled input preserves authored placements; reproduce the resolved footprint
       // before validating the final geometry, and verify it matches the emitted hooks.
-      const solved = solveRoom(room.input, shellOf(room.input).boxes);
+      const shape = product.grid.rooms.find((r) => r.name === room.room_id)?.shape;
+      const structure = resolveStructuralOccupancy(
+        room.input,
+        buildSculptedVolumes(room.input).boxes,
+        { physics: gridOccupancyQuery(product.grid), shape },
+      );
+      const solved = solveInteriorLayout(
+        room.input,
+        structure,
+        buildInteriorShell(room.input, structure, []).boxes,
+      );
       const isAccessHook = (h: (typeof solved.hooks)[number]) =>
         h.kind === 'sit' || h.kind === 'station';
       assert.deepEqual(
@@ -120,7 +135,7 @@ const testRotatedHouseAgreement = (): void => {
         room.playable_meta.hooks.filter(isAccessHook),
         label,
       );
-      const snapshot = snapshotOf(solved.resolved_room, room.ir.boxes);
+      const snapshot = buildCirculationSnapshot(solved.resolved_room, structure, room.ir.boxes);
       assert.deepEqual(room.ir.clear_path_cells, snapshot.clear_path_cells, label);
       assert.equal(room.playable_meta.clear_path_cells, room.ir.clear_path_cells);
       assert.equal(room.audit.metrics.min_headroom_b, snapshot.min_headroom_b, label);
@@ -151,7 +166,12 @@ const testRotatedHouseAgreement = (): void => {
     assert.equal(hall.window_panes.length, 1);
     assert.equal(hall.input.openings.length, 3);
     assert.equal(loft.input.openings.length, 0);
-    structuralCounts.add(snapshotOf(hall.input, []).clear_path_cells.length);
+    const structure = resolveStructuralOccupancy(hall.input, [], {
+      physics: gridOccupancyQuery(product.grid),
+    });
+    structuralCounts.add(
+      buildCirculationSnapshot(hall.input, structure, []).clear_path_cells.length,
+    );
     assertNbtMatchesWalkableCells(product, label);
     assert.deepEqual(
       product.playableMeta.interiors,
@@ -319,7 +339,6 @@ const testHeadroomAndReachabilityShareOneAnswer = (): void => {
   )!;
   assert.deepEqual(gate.targets, ['south->st']);
 };
-
 const testDiningSeatsSurroundTable = (): void => {
   const room = { ...BASE_ROOM, bounds_to: [14, 5, 14] as const, openings: [], stairs: [] };
   for (const facing of ['north', 'east', 'south', 'west'] as const) {
@@ -388,7 +407,6 @@ const roomMeta = (name: string, from: IntVec3, to: IntVec3): StructureRoomMeta =
   to,
   enclosed: true,
 });
-
 const testRoomFixtureIndex = (): void => {
   const rooms = Array.from({ length: 40 }, (_, i) =>
     roomMeta(`r${i}`, [i * 6, 0, 0], [i * 6 + 5, 5, 8]),
@@ -429,7 +447,6 @@ const testRoomFixtureIndex = (): void => {
     [[], ['b', 'a'], ['b'], []],
   );
 };
-
 const testRepeatedRoomKeepsInstanceIdentity = (): void => {
   const unit = parseStructureSource(rotatedHouse(0), FILE);
   const op = {
@@ -441,9 +458,16 @@ const testRepeatedRoomKeepsInstanceIdentity = (): void => {
     draperies: [],
     stories: [],
   } as const;
-  const compile = () =>
-    compileEvaluatedInteriors(
-      createEvalState(FILE, new Map([[FILE, unit]]), rel),
+  const compile = () => {
+    const state = createEvalState(FILE, new Map([[FILE, unit]]), rel);
+    const plank = 'minecraft:oak_planks';
+    state.states.push(plank);
+    state.stateToIdx.set(plank, 1);
+    const layer = state.size[0] * state.size[2];
+    state.voxels.fill(1, 0, layer);
+    state.voxels.fill(1, 6 * layer, 7 * layer);
+    return compileEvaluatedInteriors(
+      state,
       [
         { ownerPath: FILE, op },
         { ownerPath: FILE, op },
@@ -451,6 +475,7 @@ const testRepeatedRoomKeepsInstanceIdentity = (): void => {
       [roomMeta('r', [0, 0, 0], [10, 6, 10])],
       [],
     );
+  };
   const [first, second] = compile();
   assert.deepEqual(compile(), [first, second], 'repeated compilation is deterministic');
   assert.deepEqual([first!.room_id, second!.room_id], ['r', 'r']);
@@ -465,7 +490,6 @@ const testRepeatedRoomKeepsInstanceIdentity = (): void => {
     'only the instance prefix of a repeated light id changes',
   );
 };
-
 testRotatedHouseAgreement();
 testHeadroomAndReachabilityShareOneAnswer();
 testRotatedRequiredHeadroom();

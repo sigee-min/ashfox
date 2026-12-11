@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import {
   SUBVOXEL_UNITS_PER_BLOCK as U,
-  parseClosedStyleDna,
   type InteriorOpeningSpan,
   type InteriorRoomInput,
   type SubVoxelBoxIR,
   type WainscotStyle,
 } from '../../src/compiler/structure/interior/contract';
+import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
 import {
   openingVerticalSpan,
   openingWallCellSpan,

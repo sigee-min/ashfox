@@ -10,7 +10,7 @@ import type { StructureProduct } from '../../src/compiler/structure/contract';
 import {
   blockCollisionBoxes,
   cellCollisionBoxes,
-  gridCellSolids,
+  gridOccupancyQuery,
   physicsStates,
 } from '../../src/compiler/structure/meta/blockPhysics';
 import {
@@ -385,7 +385,7 @@ const testSolvedConnections = (): void => {
   const nbt = decodeStructureNbt(product.nbt);
   const descriptors = grid.states.map(describeBlockState);
   const states = physicsStates(grid.states);
-  const solidsAt = gridCellSolids(grid);
+  const solidsAt = gridOccupancyQuery(grid).solidAt;
   CONNECTION_CASES.forEach(({ expected, up, state: authored }, i) => {
     const center = centerOf(i);
     const [x, y, z] = center;

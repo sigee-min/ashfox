@@ -1,12 +1,12 @@
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
-import {
-  InteriorContractError,
-  type InteriorRoomInput,
-  type MezzanineVolumeSpec,
-  type PlatformVolumeSpec,
-  type StyleDnaArch,
-  type SubVoxelBoxIR,
+import type {
+  InteriorRoomInput,
+  MezzanineVolumeSpec,
+  PlatformVolumeSpec,
+  StyleDnaArch,
+  SubVoxelBoxIR,
 } from './contract';
+import { InteriorContractError } from './styleDna';
 import {
   U,
   emitAlcove,

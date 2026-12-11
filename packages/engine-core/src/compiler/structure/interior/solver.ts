@@ -1,3 +1,5 @@
+import { failEval } from '../weather/weathering';
+import type { CardinalFacing } from '../../../project/structure/contract';
 import type { Vec3 } from '../../../model/identity';
 import type {
   InteriorPropSpec,
@@ -13,13 +15,19 @@ import { WALL_BACKED_KINDS } from './facingEnv';
 import { solvePropFacings } from './facingSolver';
 import { compileInteriorProps, type CompiledPropSurfacePose } from './props';
 import { cloneOccupied, withShellSolids, type StructuralOccupancy } from './occupancy';
+import { isLowMount, propGridConflict } from './occupancyQuery';
 import { deriveHouseholdProfile } from './roomProfile';
 import { buildCirculationSnapshot, type CirculationSnapshot } from './solverPath';
-import { findCandidatePlacement, markPlacedProp, resolveGroupDeltaForSpec } from './solverPlace';
+import {
+  findCandidatePlacement,
+  markPlacedProp,
+  resolveGroupDeltaForSpec,
+  type PlacementReservations,
+} from './solverPlace';
 import { generateTranslucentWindowPanes } from './sunShaft';
 import type { CustomPropMount, TranslucentWindowPane } from './types';
 import { compileStoryVignette } from './vignettes';
-import { addOccupied, resolveZoneRect } from './zoneRect';
+import { resolveZoneRect } from './zoneRect';
 
 interface ResolvedPropPlacement {
   readonly id: string;
@@ -60,8 +68,13 @@ const isWallPerimeterProp = (spec: InteriorPropSpec, room: InteriorRoomInput): b
   );
 };
 
-const propOrderTier = (spec: InteriorPropSpec, room: InteriorRoomInput): number => {
-  if (spec.kind === 'rug') return 3;
+const propOrderTier = (
+  spec: InteriorPropSpec,
+  room: InteriorRoomInput,
+  structure: StructuralOccupancy,
+): number => {
+  if (spec.kind === 'rug') return 4;
+  if (isLowMount(structure, spec)) return 3;
   if (isWallPerimeterProp(spec, room)) return 0;
   if (spec.group_id || spec.kind === 'dining_set') return 1;
   return 2;
@@ -70,70 +83,163 @@ const propOrderTier = (spec: InteriorPropSpec, room: InteriorRoomInput): number 
 const orderPropsArchitecturally = (
   props: readonly InteriorPropSpec[],
   room: InteriorRoomInput,
+  structure: StructuralOccupancy,
 ): readonly InteriorPropSpec[] =>
   props
-    .map((spec, idx) => ({ spec, idx, tier: propOrderTier(spec, room) }))
+    .map((spec, idx) => ({
+      spec,
+      idx,
+      tier: propOrderTier(spec, room, structure),
+    }))
     .sort((a, b) => a.tier - b.tier || a.idx - b.idx)
     .map((entry) => entry.spec);
+
+interface PlacementSearch {
+  readonly room: InteriorRoomInput;
+  readonly structure: StructuralOccupancy;
+  readonly source: string;
+  readonly ordered: readonly InteriorPropSpec[];
+  readonly groupDelta: Map<string, readonly [number, number]>;
+  readonly occupied: PlacementReservations;
+  readonly reservedFront: Parameters<typeof findCandidatePlacement>[6];
+  readonly spine: ReturnType<typeof buildCirculationSpine>;
+}
+
+// Anchor-derived wall facings are preferences rather than authored constraints.
+const findPlacementFacing = (
+  spec: InteriorPropSpec,
+  find: (candidate: InteriorPropSpec) => readonly [number, number] | undefined,
+): readonly [number, number, CardinalFacing] | undefined => {
+  const preferred = find(spec);
+  if (preferred) return [...preferred, spec.facing];
+  if (spec.mount_on !== 'wall' || spec.facing_explicit !== false) return undefined;
+  for (const facing of ['north', 'south', 'east', 'west'] as const) {
+    if (facing === spec.facing) continue;
+    const candidate = find({ ...spec, facing });
+    if (candidate) return [...candidate, facing];
+  }
+  return undefined;
+};
+
+const selectPlacement = (
+  spec: InteriorPropSpec,
+  search: PlacementSearch,
+): readonly [number, number, CardinalFacing] => {
+  const { room, structure, source, ordered, groupDelta, occupied, reservedFront, spine } = search;
+  const { stairClear: stairCells } = structure;
+  const conflict = spec.at_explicit ? propGridConflict(structure, spec) : undefined;
+  if (conflict)
+    failEval(
+      source,
+      'structure.interior-prop-collision',
+      `Structure ${source}: Room ${room.room_id} prop ${spec.id} conflicts with real grid at (${conflict.join(',')})`,
+    );
+  const gOff = resolveGroupDeltaForSpec(
+    spec,
+    ordered,
+    groupDelta,
+    room,
+    structure,
+    occupied,
+    reservedFront,
+    stairCells,
+    spine,
+  );
+  const candidate = findPlacementFacing(spec, (candidate) =>
+    findCandidatePlacement(
+      candidate,
+      spec.at[0] + (gOff?.[0] ?? 0),
+      spec.at[2] + (gOff?.[1] ?? 0),
+      room,
+      structure,
+      occupied,
+      reservedFront,
+      stairCells,
+      spine,
+    ),
+  );
+  if (!candidate)
+    return failEval(
+      source,
+      'structure.interior-prop-unplaced',
+      `Structure ${source}: Room ${room.room_id} prop ${spec.id} has no free supported placement`,
+    );
+  const [rx, rz, facing] = candidate;
+  if (spec.group_id && !gOff && spec.kind !== 'rug')
+    groupDelta.set(spec.group_id, [rx - spec.at[0], rz - spec.at[2]]);
+  return [rx, rz, facing];
+};
+
+const deferThinWallMounts = (
+  ordered: readonly InteriorPropSpec[],
+  structure: StructuralOccupancy,
+): readonly InteriorPropSpec[] => {
+  // Thin wall attachments can share walking clearance, but may not intersect floor
+  // furniture. Resolve them after the main furnishings without changing emission order.
+  const thinMounts = ordered.filter(
+    (spec) =>
+      spec.mount_on === 'wall' &&
+      !isLowMount(structure, spec) &&
+      structure.propBodySpan(spec).y0 <= structure.bounds.floorY,
+  );
+  const deferred = new Set(thinMounts);
+  return [...ordered.filter((spec) => !deferred.has(spec)), ...thinMounts];
+};
 
 const resolvePropSpecs = (
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
+  source: string,
 ): {
   resolvedSpecs: InteriorPropSpec[];
   placements: Omit<ResolvedPropPlacement, 'surface_y_16'>[];
 } => {
   const spine = buildCirculationSpine(room, structure);
-  const occupied = cloneOccupied(structure.solids);
-  for (const [k, spans] of spine.lockedMap) {
-    for (const s of spans) addOccupied(occupied, k, s.y0, s.y1);
-  }
+  const occupied: PlacementReservations = {
+    clearance: cloneOccupied(structure.solids),
+    bodies: new Map(),
+  };
   const reservedFront = new Map();
-  const { doorClear, windowClear: winClear, stairClear: stairCells } = structure;
-  const ordered = orderPropsArchitecturally(room.props ?? [], room);
+  const ordered = orderPropsArchitecturally(room.props ?? [], room, structure);
+  const placementOrder = deferThinWallMounts(ordered, structure);
   const groupDelta = new Map<string, readonly [number, number]>();
-  const resolvedSpecs: InteriorPropSpec[] = [];
-  const placements: Omit<ResolvedPropPlacement, 'surface_y_16'>[] = [];
-  for (const spec of ordered) {
-    const gOff = resolveGroupDeltaForSpec(
-      spec,
+  const resolved = new Map<
+    InteriorPropSpec,
+    {
+      spec: InteriorPropSpec;
+      placement: Omit<ResolvedPropPlacement, 'surface_y_16'>;
+    }
+  >();
+  for (const spec of placementOrder) {
+    const [rx, rz, facing] = selectPlacement(spec, {
+      room,
+      structure,
+      source,
       ordered,
       groupDelta,
-      room,
       occupied,
       reservedFront,
-      doorClear,
-      winClear,
-      stairCells,
       spine,
-    );
-    const [rx, rz] = findCandidatePlacement(
-      spec,
-      spec.at[0] + (gOff?.[0] ?? 0),
-      spec.at[2] + (gOff?.[1] ?? 0),
-      room,
-      occupied,
-      reservedFront,
-      doorClear,
-      winClear,
-      stairCells,
-      spine,
-    );
-    if (spec.group_id && !gOff && spec.kind !== 'rug')
-      groupDelta.set(spec.group_id, [rx - spec.at[0], rz - spec.at[2]]);
+    });
     const nudged = rx !== spec.at[0] || rz !== spec.at[2];
     const nextAt: Vec3 = nudged ? [rx, spec.at[1], rz] : spec.at;
-    const placedSpec: InteriorPropSpec = { ...spec, at: nextAt };
-    markPlacedProp(spec, placedSpec, rx, rz, room, occupied, reservedFront);
-    resolvedSpecs.push(placedSpec);
-    placements.push({
-      id: spec.id,
-      original_at: spec.at,
-      resolved_at: nextAt,
-      nudged,
+    const placedSpec: InteriorPropSpec = { ...spec, at: nextAt, facing };
+    markPlacedProp(spec, placedSpec, rx, rz, room, structure, occupied, reservedFront);
+    resolved.set(spec, {
+      spec: placedSpec,
+      placement: {
+        id: spec.id,
+        original_at: spec.at,
+        resolved_at: nextAt,
+        nudged,
+      },
     });
   }
-  return { resolvedSpecs, placements };
+  const placed = ordered.map((spec) => resolved.get(spec)!);
+  return {
+    resolvedSpecs: placed.map((entry) => entry.spec),
+    placements: placed.map((entry) => entry.placement),
+  };
 };
 
 const resolveStoryForPlacement = (
@@ -198,9 +304,10 @@ export const solveInteriorLayout = (
   room: InteriorRoomInput,
   baseStructure: StructuralOccupancy,
   shellBoxes: readonly SubVoxelBoxIR[],
+  source = room.room_id,
 ): SolvedRoomLayout => {
   const structure = withShellSolids(baseStructure, shellBoxes);
-  const { resolvedSpecs, placements } = resolvePropSpecs(room, structure);
+  const { resolvedSpecs, placements } = resolvePropSpecs(room, structure, source);
   const facingSpecs = solvePropFacings(room, resolvedSpecs, structure);
   const compiledProps = compileInteriorProps(facingSpecs, room.style_dna, room.seed);
   const placed_props: ResolvedPropPlacement[] = placements.map((p) => ({
@@ -223,7 +330,11 @@ export const solveInteriorLayout = (
   const window_panes = generateTranslucentWindowPanes(room);
   boxes.push(...window_panes.map((w) => w.box));
   const finalBoxes = [...shellBoxes, ...structure.volumeBoxes, ...boxes];
-  const resolved_room = { ...room, props: facingSpecs, stories: resolvedStories };
+  const resolved_room = {
+    ...room,
+    props: facingSpecs,
+    stories: resolvedStories,
+  };
   const circulation = buildCirculationSnapshot(resolved_room, structure, finalBoxes);
   return {
     boxes: finalBoxes,

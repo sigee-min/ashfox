@@ -84,6 +84,7 @@ const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): Struc
             organic_calibration_delta: 0,
             clear_path_ratio: 1,
             min_headroom_b: 4,
+            comfortable_headroom_ratio: 1,
             floating_block_count: 0,
             blocked_opening_count: 0,
             playable_hook_count: 0,

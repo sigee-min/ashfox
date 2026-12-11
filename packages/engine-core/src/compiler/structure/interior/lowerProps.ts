@@ -66,8 +66,7 @@ const inferMountSurface = (ast: InteriorPropAst): MountSurface => {
     ast.kind === 'wall_shelf' ||
     ast.kind === 'spice_shelf' ||
     ast.kind === 'tool_rack' ||
-    ast.kind === 'painting' ||
-    ast.kind === 'holo_screen'
+    ast.kind === 'painting'
   ) {
     return 'wall';
   }
@@ -80,6 +79,9 @@ export const resolvePropSize = (ast: InteriorPropAst): IntVec2 =>
 
 const facingSize = (size: IntVec2, facing: CardinalFacing): IntVec2 =>
   facing === 'east' || facing === 'west' ? [size[1], size[0]] : size;
+
+export const hasAuthoredPosition = (ast: InteriorPropAst): boolean =>
+  ast.at_explicit ?? ast.at !== undefined;
 
 export const convertPropAst = (
   ast: InteriorPropAst,
@@ -110,6 +112,7 @@ export const convertPropAst = (
     size,
     facing,
     facing_explicit: facingExplicit,
+    at_explicit: hasAuthoredPosition(ast),
     mount_on: mountOn,
     ...optFields<InteriorPropSpec>([
       ['zone_id', zoneId],
@@ -159,15 +162,19 @@ export const placeWallLineProp = (
 ): { readonly prop: InteriorPropSpec | null; readonly advance: number } => {
   const { at, facing, advance } = wallLineStep(pAst, room, anchor, cursor, floorY);
   const facingExplicit = pAst.facing_explicit ?? pAst.facing !== undefined;
-  return {
-    prop: convertPropAst(
-      { ...pAst, at, facing, facing_explicit: facingExplicit },
-      room,
-      anchor,
-      floorY,
-    ),
-    advance,
-  };
+  const prop = convertPropAst(
+    {
+      ...pAst,
+      at: pAst.at ?? at,
+      at_explicit: hasAuthoredPosition(pAst),
+      facing,
+      facing_explicit: facingExplicit,
+    },
+    room,
+    anchor,
+    floorY,
+  );
+  return { prop, advance };
 };
 
 export const scopeGroupSubItem = (

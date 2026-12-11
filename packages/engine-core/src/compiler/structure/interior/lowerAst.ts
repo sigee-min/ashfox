@@ -2,7 +2,6 @@ import type { InteriorStoryAst } from '../../../project/structure/interiorDef';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  parseClosedStyleDna,
   type FramedInteriorRoomOp,
   type InteriorArchitectureSpec,
   type InteriorOpeningSpan,
@@ -17,6 +16,7 @@ import {
   type StyleDna,
   type TrussStyle,
 } from './contract';
+import { parseClosedStyleDna } from './styleDna';
 import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
 import { lowerGroupProps, lowerVolumeAst } from './lowerItems';
 import { convertPropAst, expandDraperyForRoom } from './lowerProps';

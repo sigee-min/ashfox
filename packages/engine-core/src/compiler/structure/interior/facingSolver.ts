@@ -5,6 +5,7 @@ import {
   hasDiningChairEntryAccess,
   hasSeatEntryAccess,
   isWallBackedFrontBlockedWithOpenBack,
+  propAccessY,
 } from './facingAccess';
 import {
   FACING_DIR,
@@ -23,12 +24,17 @@ import {
   type InteriorEnv,
 } from './facingEnv';
 import type { StructuralOccupancy } from './occupancy';
+import { isGridAccessCell, propGridConflict } from './occupancyQuery';
 import { packCellKey } from '../tiles/voxelKey';
+import { compileInteriorProps } from './props';
+import { buildCirculationSnapshot } from './solverPath';
 import { diningChairPoses, propFitsBounds, propFootprintCoords } from './propFootprint';
 import { isCellBlockedAt, propSpanY, resolveZoneRect } from './zoneRect';
 
 /** Placement-time environment: walls plus the structural solids and keep-clear zones. */
-interface FacingSolveEnv extends InteriorEnv, StructuralOccupancy {}
+interface FacingSolveEnv extends InteriorEnv, StructuralOccupancy {
+  readonly reachable: ReadonlySet<number>;
+}
 
 const isCellOpenForAccess = (
   env: FacingSolveEnv,
@@ -39,10 +45,11 @@ const isCellOpenForAccess = (
   props: readonly InteriorPropSpec[],
   zoneId?: string,
 ): boolean => {
-  if (isWallOrPartitionCell(env, x, z, y, zoneId)) return false;
+  if (isWallOrPartitionCell(env, x, z, y, zoneId) || !isGridAccessCell(env, x, z, y)) return false;
   if (findPropAtCell(x, z, y, selfId, props)) return false;
   if (y <= env.bounds.floorY + 0.8) {
     const k = packCellKey(x, z);
+    if (!env.reachable.has(k)) return false;
     const span = { y0: y, y1: y + 1.5 };
     if (isCellBlockedAt(env.solids, k, span) || isCellBlockedAt(env.stairClear, k, span)) {
       return false;
@@ -51,19 +58,50 @@ const isCellOpenForAccess = (
   return true;
 };
 
+const isMounted = (spec: InteriorPropSpec): boolean =>
+  spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
+
+const mountedBodyBlocked = (
+  candidate: InteriorPropSpec,
+  env: FacingSolveEnv,
+  props: readonly InteriorPropSpec[],
+  bounds: ReturnType<typeof resolveZoneRect>,
+): boolean => {
+  const span = env.propBodySpan(candidate);
+  const cells = new Set(
+    propFootprintCoords(candidate, candidate.at[0], candidate.at[2], bounds).map(([x, z]) =>
+      packCellKey(x, z),
+    ),
+  );
+  return props.some((other) => {
+    if (
+      other.id === candidate.id ||
+      other.kind === 'rug' ||
+      (!isMounted(candidate) && !isMounted(other))
+    )
+      return false;
+    const otherSpan = env.propBodySpan(other);
+    if (otherSpan.y0 >= span.y1 - 1e-3 || span.y0 >= otherSpan.y1 - 1e-3) return false;
+    return propFootprintCoords(other, other.at[0], other.at[2]).some(([x, z]) =>
+      cells.has(packCellKey(x, z)),
+    );
+  });
+};
+
 const canOccupyWithFacing = (
   spec: InteriorPropSpec,
   facing: CardinalFacing,
   env: FacingSolveEnv,
   props: readonly InteriorPropSpec[],
 ): boolean => {
+  const candidate: InteriorPropSpec = { ...spec, facing };
+  if (propGridConflict(env, candidate)) return false;
   const [wB, dB] = spec.size ?? [1, 1];
   if (wB === dB && spec.kind !== 'dining_set') return true;
-  const candidate: InteriorPropSpec = { ...spec, facing };
   const bounds = resolveZoneRect(env.room, spec.zone_id);
   if (!propFitsBounds(candidate, spec.at[0], spec.at[2], bounds)) return false;
-  const high = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
-  if (high) return true;
+  if (mountedBodyBlocked(candidate, env, props, bounds)) return false;
+  if (isMounted(spec)) return true;
   const span = propSpanY(candidate);
   return propFootprintCoords(candidate, spec.at[0], spec.at[2], bounds).every(([cx, cz]) => {
     if (isWallOrPartitionCell(env, cx, cz, spec.at[1], spec.zone_id)) return false;
@@ -109,7 +147,7 @@ const openPredicate = (
   props: readonly InteriorPropSpec[],
 ) => {
   return (x: number, z: number): boolean =>
-    isCellOpenForAccess(env, x, z, spec.at[1], spec.id, props, spec.zone_id);
+    isCellOpenForAccess(env, x, z, propAccessY(env.room, spec), spec.id, props, spec.zone_id);
 };
 
 const scoreSeatFacing = (
@@ -247,7 +285,17 @@ export const solvePropFacings = (
   props: readonly InteriorPropSpec[],
   structure: StructuralOccupancy,
 ): readonly InteriorPropSpec[] => {
-  const env: FacingSolveEnv = { room, ...structure };
+  const boxes = compileInteriorProps(props, room.style_dna, room.seed).boxes;
+  const initial = buildCirculationSnapshot({ ...room, props: [], stories: [] }, structure, [
+    ...structure.shellBoxes,
+    ...structure.volumeBoxes,
+    ...boxes,
+  ]);
+  const env: FacingSolveEnv = {
+    room,
+    ...structure,
+    reachable: initial.reachable,
+  };
   const resolved = [...props];
   for (let i = 0; i < resolved.length; i += 1) {
     const spec = resolved[i]!;

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  parseClosedStyleDna,
   type FramedInteriorVolume,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type PartitionVolumeSpec,
 } from '../../src/compiler/structure/interior/contract';
+import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';

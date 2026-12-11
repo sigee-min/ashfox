@@ -130,17 +130,52 @@ export const cellCollisionBoxes = (
 /** Reads the visible solid boxes of a grid cell; empty, passable and outside cells have none. */
 export type CellSolids = (x: number, y: number, z: number) => readonly LocalBox16[];
 
-/** Binds a solid-geometry query to a voxel grid whose block states are final. */
-export const gridCellSolids = (
+/** Authoritative collision boxes and floor stand-surface query bound to one final voxel grid. */
+export interface GridOccupancyQuery {
+  /** Visible solid geometry for the support audit. */
+  readonly solidAt: CellSolids;
+  /** Collision boxes of a cell in 1/16 block units; empty for air, outside, and passable blocks. */
+  readonly collisionAt: (x: number, y: number, z: number) => readonly LocalBox16[];
+  /** True when a standing body at (x, y, z) is held by a standable block below or climbable here. */
+  readonly isFloorSupported: (x: number, y: number, z: number) => boolean;
+}
+
+const hasStandSupport = (
+  grid: VoxelGrid,
+  descriptors: readonly BlockDescriptor[],
+  x: number,
+  y: number,
+  z: number,
+): boolean => {
+  if (descAt(grid, descriptors, x, y - 1, z)?.standable) return true;
+  return descAt(grid, descriptors, x, y, z)?.climbable === true;
+};
+
+/** Binds voxel collision and stand-surface queries to a voxel grid whose block states are final. */
+export const gridOccupancyQuery = (
   grid: VoxelGrid & { readonly states: readonly string[] },
-): CellSolids => {
+): GridOccupancyQuery => {
   const descriptors = grid.states.map(describeBlockState);
   const states = physicsStates(grid.states);
-  return (x, y, z) => {
-    const v = voxelAt(grid, x, y, z);
-    if (v <= 0) return [];
-    const desc = descriptors[v]!;
-    return blockSolidBoxes(desc, states[v]!);
+  const [w, h, d] = grid.size;
+  return {
+    solidAt: (x, y, z) => {
+      const v = voxelAt(grid, x, y, z);
+      return v <= 0 ? [] : blockSolidBoxes(descriptors[v]!, states[v]!);
+    },
+    collisionAt: (x, y, z) => {
+      const v = voxelAt(grid, x, y, z);
+      if (v <= 0) return [];
+      return blockCollisionBoxes(descriptors[v]!, states[v]!);
+    },
+    isFloorSupported: (x, y, z) =>
+      x >= 0 &&
+      x < w &&
+      y >= 1 &&
+      y < h &&
+      z >= 0 &&
+      z < d &&
+      hasStandSupport(grid, descriptors, x, y, z),
   };
 };
 
@@ -168,8 +203,7 @@ export const isStandCell = (
   if (x < 0 || x >= w || y < 1 || y + 1 >= h || z < 0 || z >= d) return false;
   if (!isBodyClear(grid, descriptors, x, y, z)) return false;
   if (!isBodyClear(grid, descriptors, x, y + 1, z)) return false;
-  if (descAt(grid, descriptors, x, y - 1, z)?.standable) return true;
-  return descAt(grid, descriptors, x, y, z)?.climbable === true;
+  return hasStandSupport(grid, descriptors, x, y, z);
 };
 
 /** Surface top (1/16 units) of each 4x4 column of a block's collision boxes. */

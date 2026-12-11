@@ -16,6 +16,7 @@ export interface InteriorAuditMetrics {
   readonly organic_calibration_delta: number;
   readonly clear_path_ratio: number;
   readonly min_headroom_b: number;
+  readonly comfortable_headroom_ratio: number;
   readonly floating_block_count: number;
   readonly blocked_opening_count: number;
   readonly playable_hook_count: number;

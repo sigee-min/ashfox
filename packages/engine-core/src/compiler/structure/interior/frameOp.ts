@@ -367,7 +367,13 @@ const xformWallLineAnchor = (
     const facingExplicit = sub.spec.facing_explicit ?? sub.spec.facing !== undefined;
     out.props.push(
       xformPropAst(
-        { ...sub.spec, at: step.at, facing: step.facing, facing_explicit: facingExplicit },
+        {
+          ...sub.spec,
+          at: step.at,
+          at_explicit: false,
+          facing: step.facing,
+          facing_explicit: facingExplicit,
+        },
         f,
         anchor,
       ),

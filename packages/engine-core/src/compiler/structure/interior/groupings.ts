@@ -14,6 +14,7 @@ import type {
   MountSurface,
   StyleDnaArch,
 } from './contract';
+import { hasAuthoredPosition } from './lowerProps';
 import { resolveAnchor, type ZoneFootprint } from './zoneRect';
 
 const COMPOSITE_GROUPING_KINDS: ReadonlySet<string> = new Set([
@@ -303,6 +304,7 @@ const buildExpandedPropSpec = (
     group_id: ast.id,
     ...(zoneId ? { zone_id: zoneId } : {}),
     at: mapped.at,
+    at_explicit: hasAuthoredPosition(ast),
     size: item.size,
     facing: mapped.facing,
     facing_explicit: ast.facing_explicit ?? ast.facing !== undefined,

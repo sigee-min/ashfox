@@ -9,7 +9,7 @@ import type {
   InteriorSubVoxelIR,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
-import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
+import { testStructure } from '../support/interior';
 import {
   compileInteriorProp,
   compileInteriorProps,
@@ -82,7 +82,7 @@ const testAuthoredPaletteAndFloorPatterns = (): void => {
       trim: 'dark_oak_planks',
     },
   });
-  const hbShell = buildInteriorShell(hbRoom, resolveStructuralOccupancy(hbRoom, []), []);
+  const hbShell = buildInteriorShell(hbRoom, testStructure(hbRoom, []), []);
   const hbBoxes = hbShell.boxes.filter((b) => b.semantic_tag === 'floor_herringbone');
   assert.ok(hbBoxes.length >= 4 * 8 * 7, 'herringbone emits 4 parquet staves per cell');
   assert.ok(
@@ -98,7 +98,7 @@ const testAuthoredPaletteAndFloorPatterns = (): void => {
     const r = makeRoom({
       architecture: { ...makeRoom().architecture, floor_pattern: pat },
     });
-    const sh = buildInteriorShell(r, resolveStructuralOccupancy(r, []), []);
+    const sh = buildInteriorShell(r, testStructure(r, []), []);
     assert.ok(
       sh.boxes.some((b) => b.semantic_tag === `floor_${pat}`),
       `floor pattern ${pat} emits tagged geometry`,
@@ -215,7 +215,7 @@ const testUnifiedOcclusionAndStairRails = (): void => {
       },
     ],
   });
-  const occ = resolveStructuralOccupancy(stairRoom, []);
+  const occ = testStructure(stairRoom, []);
   const floorRail = geom.railCells.find(([, y]) => y === 1);
   assert.ok(floorRail, 'expected a floor-level stair rail cell');
   assert.ok(
@@ -345,7 +345,7 @@ const testCraftPropsClutterVignettesAndActivities = (): void => {
     1,
     `kitchen should satisfy all activities, missing: ${act.missing.join(',')}`,
   );
-  const occ = resolveStructuralOccupancy(kitchen, []);
+  const occ = testStructure(kitchen, []);
   const sh = buildInteriorShell(kitchen, occ, []);
   const solved = solveInteriorLayout(kitchen, occ, sh.boxes);
   const audit = evaluateInteriorAudit({
