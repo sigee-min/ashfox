@@ -142,33 +142,80 @@ const JACOBI_PAIRS: readonly (readonly [0 | 1 | 2, 0 | 1 | 2])[] = [
   [1, 2],
 ];
 
-/**
- * Moore-Penrose pseudoinverse action `M^+ v` for singular 3x3 matrices, preserving exact
- * inverse scaling on every surviving axis and zeroing collapsed directions.
- */
-const pseudoinverseMat3Vec3 = (m: Mat3, v: Vec3): Vec3 => {
+type MutableMat3 = [[number, number, number], [number, number, number], [number, number, number]];
+
+const maxAbsMat3 = (m: Mat3): number => {
   let maxAbs = 0;
   for (let i = 0; i < 9; i += 1) {
     const a = Math.abs(m[i]!);
     if (a > maxAbs) maxAbs = a;
   }
-  if (!(maxAbs > 0) || !Number.isFinite(1 / maxAbs)) return [0, 0, 0];
-  const invScale = 1 / maxAbs;
-  const s0 = m[0] * invScale;
-  const s1 = m[1] * invScale;
-  const s2 = m[2] * invScale;
-  const s3 = m[3] * invScale;
-  const s4 = m[4] * invScale;
-  const s5 = m[5] * invScale;
-  const s6 = m[6] * invScale;
-  const s7 = m[7] * invScale;
-  const s8 = m[8] * invScale;
-  const a: [[number, number, number], [number, number, number], [number, number, number]] = [
-    [s0 * s0 + s1 * s1 + s2 * s2, s0 * s3 + s1 * s4 + s2 * s5, s0 * s6 + s1 * s7 + s2 * s8],
-    [s0 * s3 + s1 * s4 + s2 * s5, s3 * s3 + s4 * s4 + s5 * s5, s3 * s6 + s4 * s7 + s5 * s8],
-    [s0 * s6 + s1 * s7 + s2 * s8, s3 * s6 + s4 * s7 + s5 * s8, s6 * s6 + s7 * s7 + s8 * s8],
+  return maxAbs;
+};
+
+const scaledNormalMatrix = (
+  m: Mat3,
+  invScale: number,
+): { readonly s: Mat3; readonly gram: MutableMat3 } => {
+  const s: Mat3 = [
+    m[0] * invScale,
+    m[1] * invScale,
+    m[2] * invScale,
+    m[3] * invScale,
+    m[4] * invScale,
+    m[5] * invScale,
+    m[6] * invScale,
+    m[7] * invScale,
+    m[8] * invScale,
   ];
-  const vec: [[number, number, number], [number, number, number], [number, number, number]] = [
+  const g01 = s[0] * s[3] + s[1] * s[4] + s[2] * s[5];
+  const g02 = s[0] * s[6] + s[1] * s[7] + s[2] * s[8];
+  const g12 = s[3] * s[6] + s[4] * s[7] + s[5] * s[8];
+  return {
+    s,
+    gram: [
+      [s[0] * s[0] + s[1] * s[1] + s[2] * s[2], g01, g02],
+      [g01, s[3] * s[3] + s[4] * s[4] + s[5] * s[5], g12],
+      [g02, g12, s[6] * s[6] + s[7] * s[7] + s[8] * s[8]],
+    ],
+  };
+};
+
+const applyJacobiRotation = (
+  a: MutableMat3,
+  vec: MutableMat3,
+  p: 0 | 1 | 2,
+  q: 0 | 1 | 2,
+): number => {
+  const apq = a[p][q];
+  const absApq = Math.abs(apq);
+  if (absApq <= 1e-15) return absApq;
+  const tau = (a[q][q] - a[p][p]) / (2 * apq);
+  const t = (tau >= 0 ? 1 : -1) / (Math.abs(tau) + Math.hypot(1, tau));
+  const c = 1 / Math.hypot(1, t);
+  const s = t * c;
+  a[p][p] -= t * apq;
+  a[q][q] += t * apq;
+  a[p][q] = 0;
+  a[q][p] = 0;
+  const r = (3 - p - q) as 0 | 1 | 2;
+  const arp = a[r][p];
+  const arq = a[r][q];
+  a[r][p] = c * arp - s * arq;
+  a[p][r] = a[r][p];
+  a[r][q] = s * arp + c * arq;
+  a[q][r] = a[r][q];
+  for (let i = 0; i < 3; i += 1) {
+    const vip = vec[i]![p];
+    const viq = vec[i]![q];
+    vec[i]![p] = c * vip - s * viq;
+    vec[i]![q] = s * vip + c * viq;
+  }
+  return absApq;
+};
+
+const jacobiEigen3 = (a: MutableMat3): MutableMat3 => {
+  const vec: MutableMat3 = [
     [1, 0, 0],
     [0, 1, 0],
     [0, 0, 1],
@@ -176,43 +223,33 @@ const pseudoinverseMat3Vec3 = (m: Mat3, v: Vec3): Vec3 => {
   for (let sweep = 0; sweep < 12; sweep += 1) {
     let off = 0;
     for (const [p, q] of JACOBI_PAIRS) {
-      const apq = a[p][q];
-      off = Math.max(off, Math.abs(apq));
-      if (Math.abs(apq) <= 1e-15) continue;
-      const tau = (a[q][q] - a[p][p]) / (2 * apq);
-      const t = (tau >= 0 ? 1 : -1) / (Math.abs(tau) + Math.hypot(1, tau));
-      const c = 1 / Math.hypot(1, t);
-      const s = t * c;
-      a[p][p] -= t * apq;
-      a[q][q] += t * apq;
-      a[p][q] = 0;
-      a[q][p] = 0;
-      const r = (3 - p - q) as 0 | 1 | 2;
-      const arp = a[r][p];
-      const arq = a[r][q];
-      a[r][p] = c * arp - s * arq;
-      a[p][r] = a[r][p];
-      a[r][q] = s * arp + c * arq;
-      a[q][r] = a[r][q];
-      for (let i = 0; i < 3; i += 1) {
-        const vip = vec[i]![p];
-        const viq = vec[i]![q];
-        vec[i]![p] = c * vip - s * viq;
-        vec[i]![q] = s * vip + c * viq;
-      }
+      off = Math.max(off, applyJacobiRotation(a, vec, p, q));
     }
     if (off <= 1e-15) break;
   }
-  const mtv0 = s0 * v[0] + s1 * v[1] + s2 * v[2];
-  const mtv1 = s3 * v[0] + s4 * v[1] + s5 * v[2];
-  const mtv2 = s6 * v[0] + s7 * v[1] + s8 * v[2];
-  const maxLam = Math.max(a[0][0], a[1][1], a[2][2]);
+  return vec;
+};
+
+/**
+ * Moore-Penrose pseudoinverse action `M^+ v` for singular 3x3 matrices, preserving exact
+ * inverse scaling on every surviving axis and zeroing collapsed directions.
+ */
+const pseudoinverseMat3Vec3 = (m: Mat3, v: Vec3): Vec3 => {
+  const maxAbs = maxAbsMat3(m);
+  if (!(maxAbs > 0) || !Number.isFinite(1 / maxAbs)) return [0, 0, 0];
+  const invScale = 1 / maxAbs;
+  const { s, gram } = scaledNormalMatrix(m, invScale);
+  const vec = jacobiEigen3(gram);
+  const mtv0 = s[0] * v[0] + s[1] * v[1] + s[2] * v[2];
+  const mtv1 = s[3] * v[0] + s[4] * v[1] + s[5] * v[2];
+  const mtv2 = s[6] * v[0] + s[7] * v[1] + s[8] * v[2];
+  const maxLam = Math.max(gram[0][0], gram[1][1], gram[2][2]);
   const lamEps = REL_SINGULAR_EPS * REL_SINGULAR_EPS * maxLam;
   let ox = 0;
   let oy = 0;
   let oz = 0;
   for (let k = 0; k < 3; k += 1) {
-    const lam = a[k]![k]!;
+    const lam = gram[k]![k]!;
     if (lam <= lamEps) continue;
     const vx = vec[0][k]!;
     const vy = vec[1][k]!;

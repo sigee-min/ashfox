@@ -14,7 +14,7 @@ import {
   transformObb,
   type PosedTransform,
 } from './poseObb';
-import { obbPenetrationDepth, obbsTouchWithin } from './silhouette';
+import { obbPenetrationDepth, obbsTouchWithin } from './shearedBox';
 import { findQuadrupedLegIssue } from './quadLeg';
 
 const MAX_SEAM_GAP = 0.4;

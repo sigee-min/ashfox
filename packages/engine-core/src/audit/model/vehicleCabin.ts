@@ -20,7 +20,7 @@ import {
   transformObb,
   type PosedTransform,
 } from './poseObb';
-import { obbPenetrationDepth } from './silhouette';
+import { obbPenetrationDepth } from './shearedBox';
 
 interface SeatTarget {
   readonly label: string;
