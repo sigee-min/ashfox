@@ -201,6 +201,7 @@
       "packages/engine-core/tests/program/hooksusage.test.ts": 216,
       "packages/engine-core/tests/program/hookunits.test.ts": 127,
       "packages/engine-core/tests/program/immutable.test.ts": 214,
+      "packages/engine-core/tests/program/intacoustic.test.ts": 2549,
       "packages/engine-core/tests/program/intalcove.test.ts": 2377,
       "packages/engine-core/tests/program/intceilingmask.test.ts": 118,
       "packages/engine-core/tests/program/intclearance.test.ts": 612,

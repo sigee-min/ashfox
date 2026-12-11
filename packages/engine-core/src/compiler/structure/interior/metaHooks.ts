@@ -13,16 +13,6 @@ import {
 } from './contract';
 import { resolvePartitionGeometry } from './volumeOps';
 
-const TIMBER_ARCHS = new Set(['japanese', 'rustic', 'nordic']);
-const resolveAcousticSpace = (room: InteriorRoomInput): AcousticSpace => {
-  if (room.kind === 'courtyard') return 'outdoor';
-  const area =
-    (room.bounds_to[0] - room.bounds_from[0] + 1) * (room.bounds_to[2] - room.bounds_from[2] + 1);
-  if (room.style_dna.arch === 'gothic' || room.kind === 'tower') return 'stone_hall';
-  if (TIMBER_ARCHS.has(room.style_dna.arch)) return area <= 20 ? 'small_chamber' : 'timber_room';
-  return area <= 24 ? 'small_chamber' : 'stone_hall';
-};
-
 const doorPivotFor = (op: InteriorOpeningSpan): Vec3 => {
   const left = op.hinge !== 'right';
   if (op.wall === 'north' || op.wall === 'south')
@@ -154,6 +144,7 @@ export const emitPlayableInteriorMeta = (
   room: InteriorRoomInput,
   ir: InteriorSubVoxelIR,
   layoutHooks: readonly PlayableInteriorHook[],
+  acousticSpace: AcousticSpace,
 ): PlayableInteriorMeta => {
   const hooks: PlayableInteriorHook[] = [];
   emitDoorHooks(room, hooks);
@@ -170,7 +161,7 @@ export const emitPlayableInteriorMeta = (
   return {
     schema_version: 1,
     room_id: room.room_id,
-    acoustic_space: resolveAcousticSpace(room),
+    acoustic_space: acousticSpace,
     hooks: qualified,
     clear_path_cells: ir.clear_path_cells,
     walkable_ratio: clamp01(uniqueXz.size / Math.max(1, w * d)),

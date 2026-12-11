@@ -55,7 +55,7 @@ const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[])
     circulation,
     solids: solidsOf(room),
     sunShafts: [],
-    playableMeta: emitPlayableInteriorMeta(room, ir, []),
+    playableMeta: emitPlayableInteriorMeta(room, ir, [], 'timber_room'),
     nbt,
   });
   return { circulation, audit, nbt };

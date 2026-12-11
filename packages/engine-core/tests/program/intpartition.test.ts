@@ -75,7 +75,7 @@ const ir: InteriorSubVoxelIR = {
   clear_path_cells: [],
   corbel_blocked_cells: [],
 };
-const meta = emitPlayableInteriorMeta(room, ir, []);
+const meta = emitPlayableInteriorMeta(room, ir, [], 'timber_room');
 const expectedDoorways = cases.flatMap(([spec, cells]) =>
   cells.map((u) => (spec.axis === 'x' ? [u, 3, spec.at_pos] : [spec.at_pos, 3, u])),
 );
@@ -109,4 +109,4 @@ for (const [spec, , expectedCells] of cases) {
 }
 
 assert.deepEqual(buildSculptedVolumes(room), volumes);
-assert.deepEqual(emitPlayableInteriorMeta(room, ir, []), meta);
+assert.deepEqual(emitPlayableInteriorMeta(room, ir, [], 'timber_room'), meta);

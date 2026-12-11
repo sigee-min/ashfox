@@ -74,7 +74,7 @@ const auditSolvedRoom = (room: InteriorRoomInput) => {
     corbel_blocked_cells: shell.corbel_blocked_cells,
   };
   const sunShafts = generateInteriorSunShafts(solved.resolved_room);
-  const meta = emitPlayableInteriorMeta(solved.resolved_room, ir, solved.hooks);
+  const meta = emitPlayableInteriorMeta(solved.resolved_room, ir, solved.hooks, 'timber_room');
   const audit = evaluateInteriorAudit({
     room: solved.resolved_room,
     ir,
@@ -412,7 +412,7 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
     circulation,
     solids: solidsOf(shellRoom),
     sunShafts: [],
-    playableMeta: emitPlayableInteriorMeta(shellRoom, advIr, []),
+    playableMeta: emitPlayableInteriorMeta(shellRoom, advIr, [], 'timber_room'),
   });
   assert.equal(advAudit.metrics.floating_block_count, 1);
 };

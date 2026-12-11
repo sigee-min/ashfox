@@ -230,7 +230,7 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
     ),
   );
 
-  const playable = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks);
+  const playable = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks, 'timber_room');
   assert.ok(playable.schema_version === 1 && playable.acoustic_space === 'timber_room');
   const kinds = new Set(playable.hooks.map((h) => h.kind));
   for (const k of ['sit', 'hinge', 'toggle_light', 'station', 'audio_emitter'] as const) {
@@ -274,7 +274,7 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
       },
     ],
   };
-  const ryokanMeta = emitPlayableInteriorMeta(ryokan, ir, solveRoom(ryokan).hooks);
+  const ryokanMeta = emitPlayableInteriorMeta(ryokan, ir, solveRoom(ryokan).hooks, 'timber_room');
   assert.ok(
     ryokanMeta.hooks.some((h) => h.kind === 'slide') &&
       ryokanMeta.hooks.some((h) => h.kind === 'audio_emitter' && h.cue_kind === 'chime'),
@@ -299,7 +299,7 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   const room = makeTavernRoom(0.75, '#f59e42');
   const ir = makeTavernIr();
   const sunShafts = generateInteriorSunShafts(room);
-  const playableMeta = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks);
+  const playableMeta = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks, 'timber_room');
   const circulation = snapshotOf(room, ir.boxes);
   const passInput: InteriorAuditInput = {
     room,
