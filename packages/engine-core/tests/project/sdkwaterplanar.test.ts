@@ -113,15 +113,15 @@ const run = async (): Promise<void> => {
   );
   const lod1Mesh = lod1Node.children[0] as THREE.Mesh;
   const lod2Mesh = lod2Node.children[0] as THREE.Mesh;
-  assert.equal(lod1Mesh.material, lod1OnlyMat);
-  assert.equal(lod2Mesh.material, lod2OnlyMat);
+  assert.ok(lod1Mesh.material instanceof THREE.MeshPhysicalMaterial);
+  assert.ok(lod2Mesh.material instanceof THREE.MeshPhysicalMaterial);
   assert.ok(
-    (lod1OnlyMat.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
+    (lod1Mesh.material.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
       THREE.DataArrayTexture,
     'LOD1 ashfoxTerrainArray material must bind Texture2DArray',
   );
   assert.ok(
-    (lod2OnlyMat.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
+    (lod2Mesh.material.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
       THREE.DataArrayTexture,
     'LOD2 ashfoxTerrainArray material must bind Texture2DArray',
   );

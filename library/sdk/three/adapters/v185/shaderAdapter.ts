@@ -12,6 +12,7 @@ import {
   type ThreeShaderSources,
 } from '../../core/adapter';
 import { parseGlslSections } from '../../core/glslSections';
+import { terrainVariationToMask } from '../../core/worldSurface';
 import crowdSkinGlsl from './shaders/crowdSkin.glsl';
 import worldAerialGlsl from './shaders/worldAerial.glsl';
 import worldFloraGlsl from './shaders/worldFlora.glsl';
@@ -103,6 +104,10 @@ function buildPomTuningHeader(
     ['ASHFOX_SURFACE_LAYER_CAPACITY', String(MAX_ASHFOX_SURFACE_LAYERS)],
     ['ASHFOX_SURFACE_CLASS_COUNT', String(ASHFOX_SURFACE_CLASS_COUNT)],
     ['ASHFOX_SURFACE_VARIATION', quality.surfaceVariation ? '1' : '0'],
+    [
+      'ASHFOX_SURFACE_ORIENTATION_MASK',
+      `${terrainVariationToMask('rot4') | terrainVariationToMask('mirror')}u`,
+    ],
     ['ASHFOX_SURFACE_DETAIL', quality.surfaceDetailFadeM > 0 ? '1' : '0'],
     ['ASHFOX_SURFACE_DETAIL_FADE_M', fmtFloat(quality.surfaceDetailFadeM)],
     ['ASHFOX_MACRO_NEAR_M', fmtFloat(SURFACE_TUNING.macroNearM)],
@@ -156,7 +161,7 @@ export const WORLD_FOLIAGE_NORM_FRAG = FLORA_SECTIONS.foliage_norm_frag!;
 export const WORLD_FOLIAGE_SSS_FRAG_PARS = FLORA_SECTIONS.foliage_sss_frag_pars!;
 export const WORLD_FOLIAGE_SSS_FRAG_BODY = FLORA_SECTIONS.foliage_sss_frag_body!;
 
-/** Splices the r185 terrain-array POM and surface chunks into a `MeshStandardMaterial` program. */
+/** Splices the r185 terrain-array POM and surface chunks into the physical lighting program. */
 export function patchThreeTerrainArrayShaderSource(
   vertexShader: string,
   fragmentShader: string,

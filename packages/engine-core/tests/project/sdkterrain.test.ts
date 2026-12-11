@@ -10,10 +10,20 @@ for (const quality of Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[]) {
   const atlas = new THREE.DataTexture(new Uint8Array(2 * 4).fill(128), 2, 1);
   atlas.repeat.set(0, 0);
   const geometry = new THREE.PlaneGeometry();
+  const authored = new THREE.MeshPhysicalMaterial({
+    name: 'world_terrain',
+    map: atlas,
+    clearcoat: 0.8,
+    ior: 1.8,
+    specularIntensity: 0.35,
+  });
   const chunks = ['c_2_2', 'c_3_2'].map((name) => {
     const chunk = new THREE.LOD();
     for (const lod of [0, 1, 2]) {
-      const material = new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas });
+      const material =
+        name === 'c_3_2' && lod === 0
+          ? authored
+          : new THREE.MeshStandardMaterial({ name: 'world_terrain', map: atlas });
       material.userData.ashfoxTerrainArray = {
         cols: 2,
         tilePx: 1,
@@ -23,6 +33,7 @@ for (const quality of Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[]) {
       };
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = `${name}_LOD${lod}`;
+      mesh.userData.ashfoxTier = lod;
       mesh.visible = lod === 0;
       chunk.addLevel(mesh, lod * 32);
     }
@@ -35,13 +46,24 @@ for (const quality of Object.keys(LOOK_QUALITY_TIERS) as LookQualityTier[]) {
   for (const chunk of chunks) {
     for (const { object } of chunk.levels) {
       assert.ok(object instanceof THREE.Mesh);
-      assert.equal(object.material.type, 'MeshStandardMaterial');
+      assert.ok(object.material instanceof THREE.MeshPhysicalMaterial);
+      assert.equal(object.material.clearcoat, 0);
+      assert.ok(object.material.defines && Object.hasOwn(object.material.defines, 'PHYSICAL'));
+      if (object.name === 'c_3_2_LOD0') {
+        assert.equal(object.material, authored);
+        assert.equal(object.material.ior, 1.8);
+        assert.equal(object.material.specularIntensity, 0.35);
+      }
       const shader = {
         ...THREE.ShaderLib.physical,
         uniforms: {},
       } as THREE.WebGLProgramParametersWithUniforms;
       object.material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
       requireArrayBinding(shader, `${object.name} (${quality})`);
+      assert.match(
+        shader.fragmentShader,
+        /#include <lights_physical_fragment>\s+\/\/[^\n]+\nif \(ashfoxVaries\) \{[\s\S]*?material\.specularF90 = 1\.0;[\s\S]*?\n\}/,
+      );
     }
   }
 }

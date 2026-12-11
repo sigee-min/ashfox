@@ -317,6 +317,8 @@ function retainMapWithUvTransform(
   return proxy;
 }
 
+const TERRAIN_ATLAS_SLOTS = ['map', 'roughnessMap', 'metalnessMap', 'normalMap'] as const;
+
 function disposeDuplicateAtlasTextures(
   std: THREE.MeshStandardMaterial,
   worldRoot: THREE.Object3D | null,
@@ -328,7 +330,7 @@ function disposeDuplicateAtlasTextures(
   if (!owners || owners.size === 0) return;
   const ownerSet = new Set(owners.values());
   const ownerBase = findOwnerBaseTex(owners);
-  for (const slot of ['map', 'roughnessMap', 'metalnessMap', 'normalMap'] as const) {
+  for (const slot of TERRAIN_ATLAS_SLOTS) {
     const tex = std[slot];
     if (!tex || !tex.isTexture || ownerSet.has(tex) || protectedTexs.has(tex)) continue;
     if (slot === 'map') {
@@ -346,63 +348,129 @@ function disposeDuplicateAtlasTextures(
   }
 }
 
+function terrainPhysicalMaterial(std: THREE.MeshStandardMaterial): THREE.MeshPhysicalMaterial {
+  const physical = std as THREE.MeshPhysicalMaterial;
+  if (physical.isMeshPhysicalMaterial) {
+    physical.clearcoat = 0;
+    return physical;
+  }
+  const next = new THREE.MeshPhysicalMaterial();
+  const defines = next.defines;
+  // Atlas metadata can hold runtime textures. Copy the standard fields without
+  // serializing userData, then retain its runtime references.
+  const source = Object.create(std, { userData: { value: {} } }) as THREE.MeshStandardMaterial;
+  THREE.MeshStandardMaterial.prototype.copy.call(next, source);
+  next.userData = { ...std.userData };
+  next.defines = { ...std.defines, ...defines };
+  const hooks = threeAdapter().materialHooks;
+  hooks.install(next, hooks.read(std));
+  return next;
+}
+
 function bindWorldMaterialPom(
   mat: THREE.Material,
   worldRoot: THREE.Object3D | null,
-  options?: BindWorldPomOptions,
-  protectedTexs: ReadonlySet<THREE.Texture> = new Set(),
-): void {
+  options: BindWorldPomOptions | undefined,
+  protectedTexs: ReadonlySet<THREE.Texture>,
+): THREE.Material {
   const std = mat as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial || std.name === 'world_water' || std.name === 'world_horizon') {
-    return;
+    return mat;
   }
   const waterTuning = options?.waterTuning ?? WORLD_WATER_TUNING;
   const tier: LookQualityTier = options?.quality ?? 'balanced';
   const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
   const bundle = resolveAshfoxTerrainArray(std, worldRoot);
-  if (!bundle) return;
-  const physical = std as THREE.MeshPhysicalMaterial;
-  if (physical.isMeshPhysicalMaterial) physical.clearcoat = 0;
-  disposeDuplicateAtlasTextures(std, worldRoot, protectedTexs);
-  const ud = std.userData as Record<string, unknown>;
-  if (ud.__ashfoxTerrainArr === bundle.base && ud.__ashfoxTerrainTier === tier) return;
+  if (!bundle) return std;
+  const physical = terrainPhysicalMaterial(std);
+  disposeDuplicateAtlasTextures(physical, worldRoot, protectedTexs);
+  const ud = physical.userData as Record<string, unknown>;
+  if (ud.__ashfoxTerrainArr === bundle.base && ud.__ashfoxTerrainTier === tier) return physical;
   ud.__ashfoxTerrainArr = bundle.base;
   ud.__ashfoxTerrainTier = tier;
   ud.__ashfoxPomBound = true;
   const tag = tier === 'balanced' ? 'terrainArr' : `terrainArr:${tier}`;
-  installPomMaterialHook(std, tag, (shader) =>
+  installPomMaterialHook(physical, tag, (shader) =>
     injectAshfoxTerrainArrayShader(shader, bundle, waterTuning, qualitySpec),
   );
+  return physical;
 }
 
-/** Binds terrain `Texture2DArray`, physical surface optics, and POM shaders directly on `root` (skipping `world_horizon` only). */
+function replaceTerrainMaterial(
+  meshes: ReadonlySet<THREE.Mesh>,
+  previous: THREE.Material,
+  physical: THREE.Material,
+): void {
+  for (const mesh of meshes) {
+    mesh.material = Array.isArray(mesh.material)
+      ? mesh.material.map((mat) => (mat === previous ? physical : mat))
+      : physical;
+  }
+}
+
+interface TerrainMaterialUses {
+  readonly terrain: Map<THREE.Material, Set<THREE.Mesh>>;
+  readonly excluded: Set<THREE.Material>;
+  readonly protectedTextures: Set<THREE.Texture>;
+}
+
+function collectProtectedTextures(mat: THREE.Material, textures: Set<THREE.Texture>): void {
+  const std = mat as THREE.MeshStandardMaterial;
+  for (const slot of TERRAIN_ATLAS_SLOTS) {
+    const texture = std[slot];
+    if (texture?.isTexture) textures.add(texture);
+  }
+  const extraNormal = (mat.userData as { __ashfoxNormalTex?: THREE.Texture }).__ashfoxNormalTex;
+  if (extraNormal?.isTexture) textures.add(extraNormal);
+}
+
+function collectMaterialUse(
+  uses: TerrainMaterialUses,
+  mesh: THREE.Mesh,
+  mat: THREE.Material,
+  excluded: boolean,
+): void {
+  const isTerrain = Boolean((mat.userData as { ashfoxTerrainArray?: unknown }).ashfoxTerrainArray);
+  if (excluded || !isTerrain) collectProtectedTextures(mat, uses.protectedTextures);
+  if (excluded) {
+    uses.excluded.add(mat);
+    return;
+  }
+  if (!isTerrain || mat.blending === THREE.AdditiveBlending) return;
+  const meshes = uses.terrain.get(mat) ?? new Set<THREE.Mesh>();
+  meshes.add(mesh);
+  uses.terrain.set(mat, meshes);
+}
+
+function collectTerrainMaterialUses(root: THREE.Object3D): TerrainMaterialUses {
+  const uses: TerrainMaterialUses = {
+    terrain: new Map(),
+    excluded: new Set(),
+    protectedTextures: new Set(),
+  };
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const excluded = isPomExcludedNode(obj);
+    for (const mat of materials) {
+      if (mat) collectMaterialUse(uses, mesh, mat, excluded);
+    }
+  });
+  return uses;
+}
+
+/** Binds terrain array POM and physical surface optics, excluding horizon nodes. */
 export function bindWorldRootPom(
   root: THREE.Object3D,
   worldRoot: THREE.Object3D | null = root,
   options?: BindWorldPomOptions,
 ): void {
-  const primaryMats = new Set<THREE.Material>();
-  const protectedTexs = new Set<THREE.Texture>();
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const excluded = isPomExcludedNode(obj);
-    for (const m of mats) {
-      if (!m) continue;
-      if (!excluded && m.blending !== THREE.AdditiveBlending) primaryMats.add(m);
-      const isArrMat = Boolean((m.userData as { ashfoxTerrainArray?: unknown }).ashfoxTerrainArray);
-      if (excluded || !isArrMat) {
-        const std = m as THREE.MeshStandardMaterial;
-        if (std.map?.isTexture) protectedTexs.add(std.map);
-        if (std.roughnessMap?.isTexture) protectedTexs.add(std.roughnessMap);
-        if (std.metalnessMap?.isTexture) protectedTexs.add(std.metalnessMap);
-        if (std.normalMap?.isTexture) protectedTexs.add(std.normalMap);
-        const normExtra = (m.userData as { __ashfoxNormalTex?: THREE.Texture } | undefined)
-          ?.__ashfoxNormalTex;
-        if (normExtra?.isTexture) protectedTexs.add(normExtra);
-      }
-    }
-  });
-  for (const m of primaryMats) bindWorldMaterialPom(m, worldRoot, options, protectedTexs);
+  const uses = collectTerrainMaterialUses(root);
+  for (const [mat, meshes] of uses.terrain) {
+    const physical = bindWorldMaterialPom(mat, worldRoot, options, uses.protectedTextures);
+    if (physical === mat) continue;
+    replaceTerrainMaterial(meshes, mat, physical);
+    if (!uses.excluded.has(mat)) mat.dispose();
+  }
 }

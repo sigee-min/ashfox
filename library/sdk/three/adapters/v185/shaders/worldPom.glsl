@@ -83,13 +83,11 @@ float ashfoxTerrainHeight(vec2 uv, float layer, vec2 gradX, vec2 gradY, bool var
     : textureLod(uAshfoxTerrainOrmhArr, vec3(uv, layer), 0.0).a);
 }
 
-vec2 ashfoxTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, float layer, float dist, bool varied) {
-  float fade = 1.0 - smoothstep(uAshfoxPomFadeStart, uAshfoxPomFadeEnd, dist);
-  if (uAshfoxPomEnable < 0.5 || uAshfoxHasOrmhArr < 0.5 || uAshfoxPomScale <= 0.0001 || fade <= 0.002) return baseUv;
+vec2 ashfoxTerrainPomUv(vec2 baseUv, vec2 gradX, vec2 gradY, vec3 tView, float layer, float pomScale, bool varied) {
   float numLayers = mix(2.0, 3.0, 1.0 - clamp(abs(tView.z), 0.0, 1.0));
   float layerDepth = 1.0 / numLayers;
   float curLayer = 0.0;
-  vec2 deltaUv = ((tView.xy / tView.z) * (uAshfoxPomScale * fade)) / numLayers;
+  vec2 deltaUv = ((tView.xy / tView.z) * pomScale) / numLayers;
   vec2 curUv = baseUv;
   float curH = ashfoxTerrainHeight(curUv, layer, gradX, gradY, varied);
   for (int i = 0; i < 3; i++) {
@@ -124,13 +122,14 @@ vec4 ashfoxTerrainOrmh(vec2 uv, float layer, vec2 gradX, vec2 gradY, bool varied
 }
 
 #ifdef USE_NORMALMAP_TANGENTSPACE
-vec3 ashfoxTerrainTangentNormal(vec2 uv, float layer, vec2 gradX, vec2 gradY, vec2 scale, bool varied) {
-  vec3 mapN = varied
-    ? textureGrad(uAshfoxTerrainNormArr, vec3(uv, layer), gradX, gradY).xyz
-    : texture(uAshfoxTerrainNormArr, vec3(uv, layer)).xyz;
-  mapN = mapN * 2.0 - 1.0;
+vec3 ashfoxDecodeTerrainNormal(vec3 texel, vec2 scale) {
+  vec3 mapN = texel * 2.0 - 1.0;
   mapN.xy *= scale;
   return mapN;
+}
+
+vec3 ashfoxTerrainTangentNormal(vec2 uv, float layer, vec2 gradX, vec2 gradY, vec2 scale) {
+  return ashfoxDecodeTerrainNormal(textureGrad(uAshfoxTerrainNormArr, vec3(uv, layer), gradX, gradY).xyz, scale);
 }
 #endif
 
@@ -160,20 +159,28 @@ if (ashfoxVaries) {
   vec3 ashfoxCellPos = vAshfoxWorldPos - ashfoxWorldNormal * 0.5;
   ashfoxBlockWeight = ashfoxBlockBlend(ashfoxCellPos, ashfoxWorldNormal);
   uint ashfoxHash = ashfoxBlockHash(ivec3(floor(ashfoxCellPos)));
-  ashfoxUvTransform = mat2(
-    ashfoxUvLinear(vec2(1.0, 0.0), ashfoxHash, ashfoxVarMask, 0.0),
-    ashfoxUvLinear(vec2(0.0, 1.0), ashfoxHash, ashfoxVarMask, 0.0)
-  );
+  // Offset-only layers keep the original gradients and tangent basis.
+  if ((ashfoxVarMask & ASHFOX_SURFACE_ORIENTATION_MASK) != 0u) {
+    ashfoxUvTransform = mat2(
+      ashfoxUvLinear(vec2(1.0, 0.0), ashfoxHash, ashfoxVarMask, 0.0),
+      ashfoxUvLinear(vec2(0.0, 1.0), ashfoxHash, ashfoxVarMask, 0.0)
+    );
+    ashfoxUvGradX = ashfoxUvTransform * ashfoxUvDx;
+    ashfoxUvGradY = ashfoxUvTransform * ashfoxUvDy;
+    ashfoxRotTView.xy = ashfoxUvTransform * vAshfoxTView.xy;
+  }
   ashfoxStochUv = ashfoxStochasticUv(ashfoxArrBaseUv, ashfoxHash, ashfoxVarMask);
-  ashfoxUvGradX = ashfoxUvTransform * ashfoxUvDx;
-  ashfoxUvGradY = ashfoxUvTransform * ashfoxUvDy;
-  ashfoxRotTView.xy = ashfoxUvTransform * vAshfoxTView.xy;
 }
 #endif
-vec2 ashfoxSampleUv = ashfoxTerrainPomUv(ashfoxStochUv, ashfoxUvGradX, ashfoxUvGradY, ashfoxRotTView, ashfoxArrLayer, ashfoxDist, ashfoxVaries);
+float ashfoxPomFade = 1.0 - smoothstep(uAshfoxPomFadeStart, uAshfoxPomFadeEnd, ashfoxDist);
+bool ashfoxMarch = uAshfoxPomEnable >= 0.5 && uAshfoxHasOrmhArr >= 0.5 && uAshfoxPomScale > 0.0001 && ashfoxPomFade > 0.002;
+float ashfoxPomScale = uAshfoxPomScale * ashfoxPomFade;
+vec2 ashfoxSampleUv = ashfoxMarch
+  ? ashfoxTerrainPomUv(ashfoxStochUv, ashfoxUvGradX, ashfoxUvGradY, ashfoxRotTView, ashfoxArrLayer, ashfoxPomScale, ashfoxVaries)
+  : ashfoxStochUv;
 bool ashfoxBlendEdge = ashfoxVaries && ashfoxBlockWeight < 1.0;
-vec2 ashfoxEdgeUv = ashfoxBlendEdge
-  ? ashfoxTerrainPomUv(ashfoxArrBaseUv, ashfoxUvDx, ashfoxUvDy, vAshfoxTView, ashfoxArrLayer, ashfoxDist, true)
+vec2 ashfoxEdgeUv = ashfoxBlendEdge && ashfoxMarch
+  ? ashfoxTerrainPomUv(ashfoxArrBaseUv, ashfoxUvDx, ashfoxUvDy, vAshfoxTView, ashfoxArrLayer, ashfoxPomScale, true)
   : ashfoxArrBaseUv;
 vec4 ashfoxOrmh = ashfoxTerrainOrmh(ashfoxSampleUv, ashfoxArrLayer, ashfoxUvGradX, ashfoxUvGradY, ashfoxVaries);
 if (ashfoxBlendEdge) {
@@ -182,16 +189,16 @@ if (ashfoxBlendEdge) {
 }
 vec3 ashfoxMacro = ashfoxMacroVariation(vAshfoxWorldPos);
 #if ASHFOX_SURFACE_DETAIL
-float ashfoxDetailFade = ashfoxVaries
-  ? 1.0 - smoothstep(2.0, ASHFOX_SURFACE_DETAIL_FADE_M, length(cameraPosition - vAshfoxWorldPos))
+vec3 ashfoxDetailView = cameraPosition - vAshfoxWorldPos;
+float ashfoxDetailDistanceSq = dot(ashfoxDetailView, ashfoxDetailView);
+float ashfoxDetailFade = ashfoxVaries && ashfoxDetailDistanceSq < ASHFOX_SURFACE_DETAIL_FADE_M * ASHFOX_SURFACE_DETAIL_FADE_M
+  ? 1.0 - smoothstep(2.0, ASHFOX_SURFACE_DETAIL_FADE_M, sqrt(ashfoxDetailDistanceSq))
   : 0.0;
 float ashfoxDetailAmp = ashfoxClassOptics.y * ashfoxDetailFade;
-vec3 ashfoxDetailN = ashfoxDetailAmp > 0.0005
-  ? ashfoxDetailNormal(vAshfoxWorldPos, ashfoxDetailAmp)
-  : vec3(0.0, 0.0, 1.0);
-float ashfoxMicroRough = ashfoxDetailAmp > 0.0005
-  ? (ashfoxValueNoise((vAshfoxWorldPos.xz + vAshfoxWorldPos.y * vec2(0.37, 0.61)) / ASHFOX_DETAIL_SCALE_M + vec2(11.7, 5.3)) * 2.0 - 1.0) * ashfoxDetailAmp
-  : 0.0;
+vec3 ashfoxSurfaceDetail = ashfoxDetailAmp > 0.0005
+  ? ashfoxDetailSurface(vAshfoxWorldPos, ashfoxDetailAmp, ASHFOX_DETAIL_SCALE_M)
+  : vec3(0.0);
+float ashfoxMicroRough = ashfoxSurfaceDetail.z;
 #endif
 
 // @section arr_map_frag
@@ -227,36 +234,56 @@ vec3 normal = normalize( vNormal );
 vec3 nonPerturbedNormal = normal;
 
 // @section arr_norm_frag
+if (!ashfoxVaries) {
+#ifdef USE_NORMALMAP_TANGENTSPACE
+  // Keep the implicit fetch and projection in the same branch for mask-zero layers.
+  if (!ashfoxFarTier && uAshfoxHasNormArr > 0.5) {
+    vec3 mapN = ashfoxDecodeTerrainNormal(texture(uAshfoxTerrainNormArr, vec3(ashfoxSampleUv, ashfoxArrLayer)).xyz, normalScale);
+    mat3 ashfoxTbn = mat3(normalize(vAshfoxViewT), normalize(vAshfoxViewB), normal);
+    normal = normalize(ashfoxTbn * mapN);
+  }
+#endif
+} else {
+#if ASHFOX_SURFACE_DETAIL
+  vec3 ashfoxTangent = normalize(vAshfoxViewT);
+  vec3 ashfoxBitangent = normalize(vAshfoxViewB);
+#endif
 #ifdef USE_NORMALMAP_TANGENTSPACE
   if (!ashfoxFarTier && uAshfoxHasNormArr > 0.5) {
-    vec3 sampledNormal = ashfoxTerrainTangentNormal(ashfoxSampleUv, ashfoxArrLayer, ashfoxUvGradX, ashfoxUvGradY, normalScale, ashfoxVaries);
+#if !ASHFOX_SURFACE_DETAIL
+    vec3 ashfoxTangent = normalize(vAshfoxViewT);
+    vec3 ashfoxBitangent = normalize(vAshfoxViewB);
+#endif
+    vec3 sampledNormal = ashfoxTerrainTangentNormal(ashfoxSampleUv, ashfoxArrLayer, ashfoxUvGradX, ashfoxUvGradY, normalScale);
     // The transpose maps the sampled normal back to the untransformed tangent frame.
     sampledNormal.xy = sampledNormal.xy * ashfoxUvTransform;
     if (ashfoxBlendEdge) {
-      vec3 edgeNormal = ashfoxTerrainTangentNormal(ashfoxEdgeUv, ashfoxArrLayer, ashfoxUvDx, ashfoxUvDy, normalScale, true);
+      vec3 edgeNormal = ashfoxTerrainTangentNormal(ashfoxEdgeUv, ashfoxArrLayer, ashfoxUvDx, ashfoxUvDy, normalScale);
       sampledNormal = mix(edgeNormal, sampledNormal, ashfoxBlockWeight);
     }
-    mat3 ashfoxTbn = mat3(normalize(vAshfoxViewT), normalize(vAshfoxViewB), normal);
-    normal = normalize(ashfoxTbn * sampledNormal);
+    normal = normalize(mat3(ashfoxTangent, ashfoxBitangent, normal) * sampledNormal);
   }
 #endif
 #if ASHFOX_SURFACE_DETAIL
   if (ashfoxDetailAmp > 0.0005) {
-    vec3 ashfoxDetailPerturb = normalize( vAshfoxViewT ) * ashfoxDetailN.x + normalize( vAshfoxViewB ) * ashfoxDetailN.y;
-    normal = normalize( normal + ashfoxDetailPerturb );
+    vec3 ashfoxDetailPerturb = ashfoxTangent * ashfoxSurfaceDetail.x + ashfoxBitangent * ashfoxSurfaceDetail.y;
+    normal = normalize(normal + ashfoxDetailPerturb);
   }
 #endif
+}
 
 // @section arr_physical_frag
 #include <lights_physical_fragment>
 // Apply class F0 directly to the dielectric term and retain unit grazing reflectance.
+if (ashfoxVaries) {
 #ifdef USE_TRANSMISSION
   float ashfoxSqrtF0 = sqrt(ashfoxF0);
   material.ior = (1.0 + ashfoxSqrtF0) / (1.0 - ashfoxSqrtF0);
 #endif
-material.specularColor = vec3(ashfoxF0);
-material.specularF90 = 1.0;
-material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);
+  material.specularColor = vec3(ashfoxF0);
+  material.specularF90 = 1.0;
+  material.specularColorBlended = mix(material.specularColor, diffuseColor.rgb, metalnessFactor);
+}
 
 // @section arr_ao_frag
 #include <aomap_fragment>

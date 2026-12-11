@@ -165,7 +165,7 @@ for (const [tier, variation, fade] of [
   assert.deepEqual(packedLayers[WORLD_SURFACE_LAYERS.length]!.toArray(), [0, 0, -1, 0]);
 }
 
-// 3. MeshStandardMaterial identity, once-per-world layer upload, and 1 program per tier.
+// 3. Physical terrain materials, once-per-world layer upload, and one program per tier.
 {
   const makeAtlas = () => {
     const tex = new THREE.DataTexture(new Uint8Array(4 * 4 * 4).fill(180), 4, 4);
@@ -212,20 +212,20 @@ for (const [tier, variation, fade] of [
     bindWorldRootPom(chunkA, worldRoot, { quality: tier });
     bindWorldRootPom(chunkB, worldRoot, { quality: tier });
 
-    assert.equal(meshA.material, matA, `${tier} chunkA retains its standard material`);
-    assert.equal(meshB.material, matB, `${tier} chunkB retains its standard material`);
+    assert.ok(meshA.material instanceof THREE.MeshPhysicalMaterial, `${tier} chunkA is physical`);
+    assert.ok(meshB.material instanceof THREE.MeshPhysicalMaterial, `${tier} chunkB is physical`);
 
-    const bundleA = resolveAshfoxTerrainArray(matA, worldRoot)!;
-    const bundleB = resolveAshfoxTerrainArray(matB, worldRoot)!;
+    const bundleA = resolveAshfoxTerrainArray(meshA.material, worldRoot)!;
+    const bundleB = resolveAshfoxTerrainArray(meshB.material, worldRoot)!;
     assert.equal(
       bundleA.surfaceLayers,
       bundleB.surfaceLayers,
       `${tier} reuses single per-world packed layer uniform array`,
     );
 
-    const key = matA.customProgramCacheKey();
+    const key = meshA.material.customProgramCacheKey();
     cacheKeys.add(key);
-    assert.equal(matB.customProgramCacheKey(), key, `${tier} chunks share identical program key`);
+    assert.equal(meshB.material.customProgramCacheKey(), key, `${tier} chunks share a program key`);
 
     const fakeShader = {
       uniforms: {} as Record<string, { value: unknown }>,
@@ -283,7 +283,7 @@ for (const [tier, variation, fade] of [
       'ashfoxBlockHash(',
       'ashfoxStochasticUv(',
       'ashfoxMacroVariation(',
-      'ashfoxDetailNormal(',
+      'ashfoxDetailSurface(',
     ]) {
       const count = mainBody.split(sym).length - 1;
       assert.equal(count, 1, `${tier} main() computes ${sym} strictly once (got ${count})`);
@@ -383,7 +383,7 @@ const smoothstep = (low: number, high: number, value: number): number => {
 // The four vertices of a 16 m greedy quad are far away even when its center is 1 m away.
 {
   const fade =
-    /ashfoxDetailFade = ashfoxVaries\s*\? 1\.0 - smoothstep\(2\.0, ASHFOX_SURFACE_DETAIL_FADE_M, length\(cameraPosition - vAshfoxWorldPos\)\)\s*: 0\.0;/.exec(
+    /ashfoxDetailView = cameraPosition - vAshfoxWorldPos;[\s\S]*?ashfoxDetailFade = ashfoxVaries && [^?]+\? 1\.0 - smoothstep\(2\.0, ASHFOX_SURFACE_DETAIL_FADE_M, sqrt\(ashfoxDetailDistanceSq\)\)\s*: 0\.0;/.exec(
       highFragment,
     );
   assert.ok(fade, 'detail fade must use the fragment position and honor the layer mask');
@@ -448,7 +448,7 @@ const smoothstep = (low: number, high: number, value: number): number => {
   assert.match(highFragment, /ashfoxVaries = ashfoxVarMask != 0u/);
   assert.match(
     highFragment,
-    /ashfoxTerrainPomUv\(ashfoxStochUv, ashfoxUvGradX, ashfoxUvGradY, ashfoxRotTView, ashfoxArrLayer, ashfoxDist, ashfoxVaries\)/,
+    /ashfoxTerrainPomUv\(ashfoxStochUv, ashfoxUvGradX, ashfoxUvGradY, ashfoxRotTView, ashfoxArrLayer, ashfoxPomScale, ashfoxVaries\)/,
   );
   assert.match(
     highFragment,
@@ -458,14 +458,17 @@ const smoothstep = (low: number, high: number, value: number): number => {
     highFragment,
     /\? textureGrad\(uAshfoxTerrainBaseArr,[^;]*:\s*texture\(uAshfoxTerrainBaseArr, vec3\(ashfoxSampleUv, ashfoxArrLayer\)\)/,
   );
-  for (const sampler of ['uAshfoxTerrainOrmhArr', 'uAshfoxTerrainNormArr']) {
-    assert.match(
-      highFragment,
-      new RegExp(`\\? textureGrad\\(${sampler},[^;]*:\\s*texture\\(${sampler},`),
-    );
-  }
+  assert.match(
+    highFragment,
+    /\? textureGrad\(uAshfoxTerrainOrmhArr,[^;]*:\s*texture\(uAshfoxTerrainOrmhArr,/,
+  );
+  assert.match(
+    highFragment,
+    /if \(!ashfoxVaries\) \{[^}]*texture\(uAshfoxTerrainNormArr,[^}]*normal = normalize\(ashfoxTbn \* mapN\);/,
+  );
+  assert.match(highFragment, /textureGrad\(uAshfoxTerrainNormArr,/);
   assert.match(highFragment, /ashfoxDetailAmp = ashfoxClassOptics\.y \* ashfoxDetailFade/);
-  assert.match(highFragment, /ashfoxMicroRough = ashfoxDetailAmp > 0\.0005[\s\S]*?: 0\.0;/);
+  assert.match(highFragment, /ashfoxSurfaceDetail = ashfoxDetailAmp > 0\.0005/);
   assert.match(highFragment, /if \(ashfoxDetailAmp > 0\.0005\) \{\s*vec3 ashfoxDetailPerturb/);
   assert.match(
     highFragment,
@@ -487,7 +490,7 @@ const smoothstep = (low: number, high: number, value: number): number => {
     'packTerrainSurfaceLayerUniforms',
     'ashfoxStochasticUv',
     'ashfoxMacroVariation',
-    'ashfoxDetailNormal',
+    'ashfoxDetailSurface',
   ]) {
     assert.ok(threeTs.includes(symbol), `generated Three.js SDK includes ${symbol}`);
   }

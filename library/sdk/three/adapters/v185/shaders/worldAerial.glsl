@@ -128,12 +128,21 @@ vec4 ashfoxWeatherMask(vec4 edgeDist, uvec4 edgeKind, float heightAboveGround, f
   return vec4(max(contact, moss) * (1.0 - sky), max(contact, grime), max(contact, damp) * (1.0 - sky), dust * sky);
 }
 
-// A bounded, textureless tangent-space detail normal, neutral for classAmp=0.
-vec3 ashfoxDetailNormal(vec3 worldPos, float classAmp) {
-  vec2 p = (worldPos.xz + worldPos.y * vec2(0.37, 0.61)) / 0.08;
-  float du = ashfoxValueNoise(p + vec2(0.1, 0.0)) - ashfoxValueNoise(p - vec2(0.1, 0.0));
-  float dv = ashfoxValueNoise(p + vec2(0.0, 0.1)) - ashfoxValueNoise(p - vec2(0.0, 0.1));
-  return normalize(vec3(vec2(du, dv) * clamp(classAmp, 0.0, 0.12), 1.0));
+// Tangent-plane detail in xy, micro-roughness in z. Both come from the same value-noise cell.
+vec3 ashfoxDetailSurface(vec3 worldPos, float classAmp, float detailScale) {
+  vec2 p = (worldPos.xz + worldPos.y * vec2(0.37, 0.61)) / detailScale;
+  vec2 cell = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  // Convert the cubic derivative to a slope over one fifth of a noise cell.
+  vec2 slope = 1.2 * f * (1.0 - f);
+  float a = ashfoxHash21(cell);
+  float b = ashfoxHash21(cell + vec2(1.0, 0.0));
+  float c = ashfoxHash21(cell + vec2(0.0, 1.0));
+  float d = ashfoxHash21(cell + vec2(1.0, 1.0));
+  vec2 gradient = slope * vec2(mix(b - a, d - c, u.y), mix(c - a, d - b, u.x));
+  float value = mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  return vec3(gradient * clamp(classAmp, 0.0, 0.12), (value * 2.0 - 1.0) * classAmp);
 }
 // @ashfox:generated-end surface
 // @ashfox:generated-start terrainPom

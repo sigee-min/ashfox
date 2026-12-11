@@ -548,6 +548,8 @@ const MAT_TEX_SLOTS = [
   'alphaMap',
   'bumpMap',
   'displacementMap',
+  'specularColorMap',
+  'specularIntensityMap',
 ] as const;
 
 const TERRAIN_ARR_SLOTS = new Set<string>(['map', 'roughnessMap', 'metalnessMap', 'normalMap']);
@@ -621,10 +623,14 @@ function matScalarSignature(mat: THREE.Material): string {
   const common = `${alphaMode}|${mat.alphaTest}|${mat.opacity}|${mat.side}|${mat.vertexColors ? 1 : 0}|${mat.blending}|${mat.depthWrite ? 1 : 0}|${mat.depthTest ? 1 : 0}|${mat.alphaToCoverage ? 1 : 0}`;
   const std = mat as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial) return common;
+  const physical = std as THREE.MeshPhysicalMaterial;
+  const specular = physical.isMeshPhysicalMaterial
+    ? `|${physical.ior}|${physical.specularIntensity}|${physical.specularColor.toArray().join(',')}`
+    : '';
   const col = std.color?.getHexString() ?? '';
   const em = std.emissive?.getHexString() ?? '';
   const ns = std.normalScale ? `${std.normalScale.x},${std.normalScale.y}` : '';
-  return `${common}|${col}|${std.roughness}|${std.metalness}|${em}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}`;
+  return `${common}|${col}|${std.roughness}|${std.metalness}|${em}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}${specular}`;
 }
 
 function worldMaterialKey(mat: THREE.Material, isLod12: boolean): string {
