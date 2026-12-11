@@ -23,12 +23,15 @@ export interface WorldTimeStageSpec {
   readonly ambientRgb: readonly [number, number, number];
 }
 
+export type WorldPrecipKind = 'none' | 'rain' | 'snow';
+
 export interface WorldWeatherPresetSpec {
   readonly preset: 'clear' | 'rain' | 'snowstorm' | 'ashfall';
   readonly climates: readonly WorldClimate[];
   readonly fogMultiplier: number;
   readonly windSpeed: number;
   readonly precipIntensity: number;
+  readonly precipKind: WorldPrecipKind;
 }
 
 /**

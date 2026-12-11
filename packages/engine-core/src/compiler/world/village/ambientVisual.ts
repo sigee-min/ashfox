@@ -23,7 +23,7 @@ import {
   type WorldScatterInstance,
   type WorldStructureRef,
 } from '../contract';
-import type { WorldSunShaft, WorldWeatherPresetSpec } from '../contractWorldEnv';
+import type { WorldSunShaft } from '../contractWorldEnv';
 import { placementWorldPoint } from '../footprint';
 import { resolveTreeAsset } from '../treeCatalog';
 import { worldChunkIndex, worldChunkOrigin, worldGridIndex } from '../walkability';
@@ -44,7 +44,6 @@ export interface AmbientCollectContext {
   readonly scatters: readonly WorldScatterInstance[];
   readonly buildingsBySettlement: ReadonlyMap<string, readonly LitBuilding[]>;
   readonly sunShafts: readonly WorldSunShaft[];
-  readonly weatherPresets: readonly WorldWeatherPresetSpec[];
 }
 
 type Grid = NonNullable<WorldStructureRef['grid']>;
@@ -399,32 +398,6 @@ const collectPlacedEffects = (
   if (rule) emitFlowerRegions(hf, flowers, rule, out);
 };
 
-const collectWeatherEmitters = (
-  hf: WorldHeightfield,
-  weatherPresets: readonly WorldWeatherPresetSpec[],
-  ambient: ResolvedWorldAmbient,
-  out: WorldAmbientEmitter[],
-): void => {
-  const seen = new Set<AmbientPresetId>();
-  const low = worldChunkOrigin(hf, 0);
-  const high = worldChunkOrigin(hf, hf.chunksPerAxis);
-  for (const w of weatherPresets) {
-    if (w.precipIntensity <= 0) continue;
-    const preset = ambient.weatherRules[w.preset];
-    if (!preset || seen.has(preset)) continue;
-    seen.add(preset);
-    out.push({
-      preset,
-      shape: 'box',
-      min: [low, Math.round(hf.seaLevel), low],
-      max: [high, Math.round(hf.heightMax + 24), high],
-      rateScale: round2(w.precipIntensity),
-      seed: `weather_${w.preset}_${preset}`,
-      stageMask: ambient.presets[preset].stageMask,
-    });
-  }
-};
-
 const emitterAnchor = (e: WorldAmbientEmitter): Vec3 =>
   e.shape === 'point'
     ? e.position
@@ -464,7 +437,7 @@ const capPerChunk = (
 export const collectVisualAmbientEmitters = (
   ctx: AmbientCollectContext,
 ): readonly WorldAmbientEmitter[] => {
-  const { ambient, heightfield, settlements, sunShafts, weatherPresets } = ctx;
+  const { ambient, heightfield, settlements, sunShafts } = ctx;
   const out: WorldAmbientEmitter[] = [];
   const ruleByKind = new Map<AmbientAreaKind, AmbientAreaRule>(
     ambient.areaRules.map((r) => [r.kind, r]),
@@ -472,7 +445,6 @@ export const collectVisualAmbientEmitters = (
   collectBiomeAreaEmitters(heightfield, ruleByKind, out);
   collectSunDustEmitters(heightfield, settlements, sunShafts, ruleByKind.get('sunlit_shaft'), out);
   collectPlacedEffects(ctx, ruleByKind.get('orchard_flower'), out);
-  collectWeatherEmitters(heightfield, weatherPresets, ambient, out);
   out.sort(compareEmitters);
   return capPerChunk(heightfield, out);
 };

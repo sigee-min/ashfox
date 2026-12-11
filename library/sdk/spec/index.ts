@@ -86,13 +86,16 @@ export {
   WETNESS_UNIFORMS,
   WetnessController,
   normalizeWetnessState,
+  queryChunkOccluderTop,
   reflectionTierIndex,
   stepWetnessState,
   weatherRainTarget,
+  weatherSnowTarget,
   type AshfoxReflectionTier,
   type AshfoxWetnessState,
   type WetnessDynamicsSpec,
   type WetnessTuningSpec,
+  type WorldPrecipKind,
 } from './wetness.ts';
 export {
   ANIM_CULL_DISTANCE,

@@ -1,0 +1,133 @@
+attribute vec4 aSeed;
+
+uniform float uTime;
+uniform float uMode;
+uniform float uIntensity;
+uniform vec3 uVolumeOrigin;
+uniform vec3 uVolumeSize;
+uniform vec2 uWind;
+uniform float uFallSpeed;
+uniform float uWindCoupling;
+uniform float uCurlStrength;
+uniform vec2 uSize;
+uniform vec3 uColor;
+uniform float uAlpha;
+uniform sampler2D uOcclusionMap;
+uniform vec4 uOcclusionBounds;
+uniform vec2 uOcclusionRange;
+
+varying vec2 vCorner;
+varying vec3 vColor;
+varying float vAlpha;
+varying float vPhase;
+
+#include <fog_pars_vertex>
+
+float weatherHash21(vec2 p) {
+  vec3 p3 = fract(p.xyx * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+void collapseWeatherVertex() {
+  vCorner = vec2(0.0);
+  vColor = vec3(0.0);
+  vAlpha = 0.0;
+  vPhase = 0.0;
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}
+
+float decodeOcclusionHeight(vec4 occ) {
+  float normH = (occ.r * 65280.0 + occ.g * 255.0) / 65535.0;
+  return uOcclusionRange.x + normH * uOcclusionRange.y;
+}
+
+void main() {
+  if (uIntensity <= 0.001) {
+    collapseWeatherVertex();
+    return;
+  }
+
+  vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+  vec2 corner = position.xy;
+
+  if (uMode >= 1.5) {
+    float lifetime = 0.36;
+    float rawCycle = uTime / lifetime + aSeed.w;
+    float cycle = floor(rawCycle);
+    float phase = fract(rawCycle);
+    float hx = weatherHash21(vec2(aSeed.x * 131.7 + cycle * 7.13, aSeed.y * 59.3 + 1.7));
+    float hz = weatherHash21(vec2(aSeed.z * 97.1 + cycle * 11.37, aSeed.w * 43.9 + 3.1));
+    float span = 1.0 / max(uOcclusionBounds.z, 1e-4);
+    float wx = uOcclusionBounds.x + (0.04 + hx * 0.92) * span;
+    float wz = uOcclusionBounds.y + (0.04 + hz * 0.92) * span;
+    vec2 occUv = (vec2(wx, wz) - uOcclusionBounds.xy) * uOcclusionBounds.z;
+    vec4 occ = texture2D(uOcclusionMap, occUv);
+    if (occ.a < 0.5 || occ.b < 0.5) {
+      collapseWeatherVertex();
+      return;
+    }
+    float occY = decodeOcclusionHeight(occ);
+    float hop = phase * (1.0 - phase) * 0.24;
+    vec3 center = vec3(wx, occY + 0.04 + hop, wz);
+    float scale = 0.65 + phase * 0.95;
+    vec3 worldPos = center + (camRight * corner.x * uSize.x + camUp * corner.y * uSize.y) * scale;
+    float env = sin(phase * 3.14159265);
+    vCorner = corner;
+    vColor = uColor;
+    vAlpha = uAlpha * env * clamp(uIntensity, 0.0, 1.0);
+    vPhase = phase;
+    vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+    #include <fog_vertex>
+    return;
+  }
+
+  vec3 vel = vec3(uWind.x * uWindCoupling, uFallSpeed, uWind.y * uWindCoupling);
+  vec3 rawPos = aSeed.xyz * uVolumeSize + vel * uTime;
+  if (uMode >= 0.5) {
+    float swayT = uTime * (1.1 + aSeed.w * 0.9) + aSeed.x * 29.0;
+    rawPos.x += sin(swayT) * uCurlStrength * 0.65;
+    rawPos.z += cos(swayT * 0.83 + aSeed.z * 19.0) * uCurlStrength * 0.65;
+  }
+  vec3 rel = mod(rawPos - uVolumeOrigin, uVolumeSize);
+  vec3 center = uVolumeOrigin + rel;
+
+  vec2 occUv = (center.xz - uOcclusionBounds.xy) * uOcclusionBounds.z;
+  if (occUv.x >= 0.0 && occUv.x <= 1.0 && occUv.y >= 0.0 && occUv.y <= 1.0) {
+    vec4 occ = texture2D(uOcclusionMap, occUv);
+    if (occ.a > 0.5) {
+      float occY = decodeOcclusionHeight(occ);
+      if (center.y < occY + 0.05) {
+        collapseWeatherVertex();
+        return;
+      }
+    }
+  }
+
+  vec3 normRel = rel / max(uVolumeSize, vec3(0.001));
+  vec3 edge = min(normRel, 1.0 - normRel);
+  float edgeFade = smoothstep(0.0, 0.14, min(edge.x, min(edge.y, edge.z)));
+
+  vec3 axisX = camRight;
+  vec3 axisY = camUp;
+  if (uMode < 0.5) {
+    vec3 streakDir = normalize(-vel);
+    vec3 viewDir = normalize(cameraPosition - center);
+    vec3 side = cross(viewDir, streakDir);
+    float sideLen = length(side);
+    axisX = sideLen > 0.001 ? side / sideLen : camRight;
+    axisY = streakDir;
+  }
+  float sizeScale = 0.82 + aSeed.w * 0.36;
+  vec3 worldPos = center + (axisX * corner.x * uSize.x + axisY * corner.y * uSize.y) * sizeScale;
+
+  vCorner = corner;
+  vColor = uColor;
+  vAlpha = uAlpha * edgeFade * clamp(uIntensity, 0.0, 1.0);
+  vPhase = aSeed.w;
+  vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}

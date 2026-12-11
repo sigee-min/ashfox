@@ -9,6 +9,8 @@ import {
   WETNESS_DYNAMICS,
   WetnessController,
   weatherRainTarget,
+  weatherSnowTarget,
+  type WorldPrecipKind,
 } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import type { LookQualityTier } from '../../spec/look';
@@ -43,6 +45,7 @@ import {
   syncDynamicLifeWetExposure,
 } from './worldWetExposure';
 import { createWorldStreamer } from './worldStream';
+import { createWorldWeatherController } from './worldWeather';
 import type {
   AshfoxExportedWaterConfig,
   AshfoxWorldAtmosphere,
@@ -127,6 +130,13 @@ function createWorldHandle(
     shadowLights: worldOpts?.lighting?.shadowLights,
   });
   rollback.push(() => lighting.dispose());
+  const weatherVfx = createWorldWeatherController(root, {
+    quality,
+    wetness,
+    presets: manifest.worldState?.life?.ambientPresets,
+    heightRange: [manifest.heightMin, manifest.heightMax],
+  });
+  rollback.push(() => weatherVfx.dispose());
 
   const waterMeshes = new Set<THREE.Mesh>();
   let exportedWaterCfg: AshfoxExportedWaterConfig | undefined;
@@ -239,6 +249,9 @@ function createWorldHandle(
 
   let activeTime = manifest.worldState?.defaultStage ?? '';
   let activeWeather = manifest.worldState?.weatherPresets[0]?.preset ?? 'clear';
+  let activePrecipKind: WorldPrecipKind =
+    manifest.worldState?.weatherPresets[0]?.precipKind ??
+    (activeWeather === 'rain' ? 'rain' : activeWeather === 'snowstorm' ? 'snow' : 'none');
   const initWindSpeed = manifest.worldState?.weatherPresets[0]?.windSpeed ?? 0;
   const windVec = {
     x: initWindSpeed * 0.82,
@@ -372,6 +385,7 @@ function createWorldHandle(
       syncWaterBinding();
       syncWaterAtmo();
       horizonTiles.refresh(loadedKeys);
+      weatherVfx.markOcclusionDirty();
     },
     isDisposed: () => disposed,
     bindWindowMaterials: lighting.bindWindows,
@@ -424,6 +438,9 @@ function createWorldHandle(
     get post() {
       return post;
     },
+    get weather() {
+      return weatherVfx;
+    },
     loadChunk: streamer.loadChunk,
     unloadChunk: streamer.unloadChunk,
     streamAround: streamer.streamAround,
@@ -441,9 +458,12 @@ function createWorldHandle(
       const hit = manifest.worldState?.weatherPresets.find((w) => w.preset === preset);
       if (!hit) return undefined;
       activeWeather = preset;
+      activePrecipKind =
+        hit.precipKind ?? (preset === 'rain' ? 'rain' : preset === 'snowstorm' ? 'snow' : 'none');
       windVec.x = hit.windSpeed * 0.82;
       windVec.z = hit.windSpeed * 0.57;
-      wetness.setTargetRain(weatherRainTarget(hit.preset, hit.precipIntensity));
+      wetness.setTargetRain(weatherRainTarget(hit.preset, hit.precipIntensity, hit.precipKind));
+      wetness.setTargetSnow(weatherSnowTarget(hit.preset, hit.precipIntensity, hit.precipKind));
       atmosphere?.syncWetness();
       applyAtmo();
       syncWaterWetness();
@@ -547,6 +567,14 @@ function createWorldHandle(
         atmosphere?.syncWetness();
         lighting.update(camera, dt);
       }
+      weatherVfx.update(
+        dt,
+        activeTime,
+        windVec,
+        camera,
+        atmosphere?.getSkyColor(),
+        activePrecipKind,
+      );
       syncWaterWetness();
       const wetState = wetness.getState();
       if (wetState.surfaceWetness > 0 || wetState.rainIntensity > 0) {
@@ -590,6 +618,7 @@ function createWorldHandle(
       disposed = true;
       streamer.dispose();
       lighting.dispose();
+      weatherVfx.dispose();
       life.dispose();
       const hooks = (scene.userData as { __ashfoxBeforeRender?: Array<unknown> })
         .__ashfoxBeforeRender;
@@ -639,6 +668,12 @@ function createWorldHandle(
     },
   };
   // The completed handle now owns teardown, including failure during scene attachment.
+  weatherVfx.setOcclusionQuery((wx, wz) => {
+    const roofY = streamer.queryOccluderTop(wx, wz);
+    const groundY = handle.heightAt(wx, wz);
+    if (groundY === undefined) return roofY;
+    return roofY > groundY ? roofY : groundY;
+  });
   rollback.length = 0;
   try {
     parent.add(root);

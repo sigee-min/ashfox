@@ -58,6 +58,10 @@ export interface LookQualitySpec {
   /** Distance in metres where surface detail normal and micro-roughness fade to zero; 0 = off. */
   readonly surfaceDetailFadeM: number;
   readonly waterCausticOctaves: 1 | 2;
+  /** Maximum active camera-local weather particles (precipitation + splashes). */
+  readonly weatherParticlesMax: number;
+  /** Whether rain spawns surface splash particles from the occlusion map. */
+  readonly weatherSplashes: boolean;
 }
 
 /** Quality tier table; `balanced` matches the shipped single-tier CSM budget. */
@@ -89,6 +93,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       surfaceDetailFadeM: 24,
       ambientVoicesMax: 48,
       waterCausticOctaves: 2,
+      weatherParticlesMax: 16384,
+      weatherSplashes: true,
     }),
     high: Object.freeze({
       csmCascades: 3,
@@ -116,6 +122,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       surfaceDetailFadeM: 16,
       ambientVoicesMax: 32,
       waterCausticOctaves: 2,
+      weatherParticlesMax: 8192,
+      weatherSplashes: true,
     }),
     balanced: Object.freeze({
       csmCascades: 2,
@@ -143,6 +151,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       surfaceDetailFadeM: 8,
       ambientVoicesMax: 24,
       waterCausticOctaves: 1,
+      weatherParticlesMax: 4096,
+      weatherSplashes: true,
     }),
     mobile: Object.freeze({
       csmCascades: 1,
@@ -170,6 +180,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       surfaceDetailFadeM: 0,
       ambientVoicesMax: 12,
       waterCausticOctaves: 1,
+      weatherParticlesMax: 1024,
+      weatherSplashes: false,
     }),
   },
 );

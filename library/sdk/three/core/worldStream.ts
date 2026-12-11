@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import type { LookQualityTier } from '../../spec/look';
 import { ASHFOX_REFL_DETAIL_LAYER } from '../../spec/water';
-import { createWetShelterSampler, wetShelterChunkAt } from '../../spec/wetness';
+import {
+  createWetShelterSampler,
+  queryChunkOccluderTop,
+  wetShelterChunkAt,
+} from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import {
   CAM_SCRATCH,
@@ -86,6 +90,27 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       );
     });
   const queryWetExposure = shelterSampler((key) => loaded.get(key)?.handle.subData);
+  const occluderChunkScratch: {
+    cx: number;
+    cz: number;
+    boxColliders: readonly {
+      readonly min: readonly [number, number, number];
+      readonly max: readonly [number, number, number];
+      readonly kind: string;
+    }[];
+    subData: AshfoxSubChunkData | undefined;
+  } = { cx: 0, cz: 0, boxColliders: NO_SHELTER_BOXES, subData: undefined };
+  const queryOccluderTop = (x: number, z: number): number => {
+    const [cx, cz] = wetShelterChunkAt(manifest, x, z);
+    const key = `${cx}_${cz}`;
+    const meta = chunkByKey.get(key);
+    if (!meta) return -Infinity;
+    occluderChunkScratch.cx = cx;
+    occluderChunkScratch.cz = cz;
+    occluderChunkScratch.boxColliders = meta.boxColliders ?? NO_SHELTER_BOXES;
+    occluderChunkScratch.subData = loaded.get(key)?.handle.subData;
+    return queryChunkOccluderTop(occluderChunkScratch, manifest, x, z);
+  };
 
   const fetchSub = (path: string) => fetchOptBytes(fetchFn, resolveRelUrl(path, worldBaseUrl));
   // A quantized translation can land across the owner chunk's seam. Resolve
@@ -485,6 +510,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     loadChunk,
     unloadChunk,
     queryWetExposure,
+    queryOccluderTop,
     streamAround,
     dispose() {
       chunkGen.invalidateAll();
