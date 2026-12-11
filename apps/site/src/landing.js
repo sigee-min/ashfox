@@ -216,28 +216,36 @@
   }
 
   let audio = null;
-  const stopAudio = () => {
-    if (!audio) return;
-    audio.element.pause();
-    audio.button.setAttribute('aria-pressed', 'false');
-    audio.button.textContent = audio.button.dataset.playLabel;
-  };
   for (const button of document.querySelectorAll('[data-stage-audio]')) {
     button.addEventListener('click', () => {
-      if (audio?.button === button && !audio.element.paused) {
-        stopAudio();
+      if (audio?.button === button && audio.stop) {
+        audio.stop();
         return;
       }
-      stopAudio();
+      audio?.stop?.();
       if (audio?.button !== button) {
-        const element = new Audio(button.dataset.stageAudio);
-        element.addEventListener('ended', stopAudio);
-        audio = { button, element };
+        audio = { button, element: new Audio(button.dataset.stageAudio), stop: null };
       }
-      audio.element.currentTime = 0;
-      audio.element.play().catch(stopAudio);
+      const { element } = audio;
+      // Each play owns its cleanup, even when the same element is restarted.
+      const stop = () => {
+        if (audio.stop !== stop) return;
+        audio.stop = null;
+        element.removeEventListener('ended', onEnded);
+        element.pause();
+        button.setAttribute('aria-pressed', 'false');
+        button.textContent = button.dataset.playLabel;
+      };
+      const onEnded = () => {
+        // Ignore an ended event queued before the element was restarted.
+        if (element.ended) stop();
+      };
+      audio.stop = stop;
+      element.addEventListener('ended', onEnded);
+      element.currentTime = 0;
       button.setAttribute('aria-pressed', 'true');
       button.textContent = button.dataset.pauseLabel;
+      element.play().catch(stop);
     });
   }
 
