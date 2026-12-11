@@ -7,6 +7,7 @@ import {
   SHADE_MODELS,
   SPRITE_SIZES,
   type LightDirection,
+  type LitSpriteShade,
   type MirrorMode,
   type Point,
   type SpriteGrain,
@@ -79,24 +80,16 @@ const readShadeAxis = (
   return points;
 };
 
-export const readShade = (
+const readLitShadeFields = (
   file: string,
-  raw: unknown,
+  s: RecordValue,
   maxW: number,
   maxH: number,
   pointer: string,
-): SpriteShade => {
-  const s = readRecord(file, raw, pointer);
-  const form = readChoice(file, s.form, `${pointer}/form`, [
-    'flat',
-    'round',
-    'bevel',
-    'cylinder',
-    'facet',
-  ]);
-  const model =
-    s.model === undefined ? undefined : readChoice(file, s.model, `${pointer}/model`, SHADE_MODELS);
-  const axisRequired = form === 'bevel' || form === 'cylinder';
+  axisRequired: boolean,
+  model: LitSpriteShade['model'],
+) => {
+  const axisOptional = !axisRequired && (model === 'metal' || model === 'blade');
   const supportsBevelWidth =
     model === 'metal' ||
     model === 'blade' ||
@@ -108,7 +101,12 @@ export const readShade = (
     s,
     pointer,
     axisRequired ? ['form', 'light', 'contrast', 'axis'] : ['form', 'light', 'contrast'],
-    ['model', 'specular', ...(supportsBevelWidth ? ['bevel_width'] : [])],
+    [
+      'model',
+      'specular',
+      ...(axisOptional ? ['axis'] : []),
+      ...(supportsBevelWidth ? ['bevel_width'] : []),
+    ],
   );
   const light = readChoice(
     file,
@@ -126,13 +124,43 @@ export const readShade = (
   const points =
     s.axis === undefined ? undefined : readShadeAxis(file, s.axis, maxW, maxH, `${pointer}/axis`);
   return {
-    form,
-    ...(model ? { model } : {}),
     light,
     contrast,
     specular,
     ...(bevelWidth !== undefined ? { bevel_width: bevelWidth } : {}),
     ...(points ? { axis: points } : {}),
+  };
+};
+
+export const readShade = (
+  file: string,
+  raw: unknown,
+  maxW: number,
+  maxH: number,
+  pointer: string,
+): SpriteShade => {
+  const s = readRecord(file, raw, pointer);
+  const form = readChoice(file, s.form, `${pointer}/form`, [
+    'flat',
+    'round',
+    'bevel',
+    'cylinder',
+    'facet',
+  ]);
+  const model =
+    s.model === undefined ? undefined : readChoice(file, s.model, `${pointer}/model`, SHADE_MODELS);
+  if (form === 'flat') {
+    if (model === undefined || model === 'standard') {
+      readRecord(file, s, pointer, ['form'], ['model']);
+      return model ? { form, model } : { form };
+    }
+    return { form, model, ...readLitShadeFields(file, s, maxW, maxH, pointer, false, model) };
+  }
+  const axisRequired = form === 'bevel' || form === 'cylinder';
+  return {
+    form,
+    ...(model ? { model } : {}),
+    ...readLitShadeFields(file, s, maxW, maxH, pointer, axisRequired, model),
   };
 };
 

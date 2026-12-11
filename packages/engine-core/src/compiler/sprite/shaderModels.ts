@@ -1,8 +1,8 @@
 import { clamp, clamp01, smoothstep01 } from '@ashfox/internal-contracts';
-import type { SpriteShade } from '../../project/sprite/contract';
+import type { LitSpriteShade } from '../../project/sprite/contract';
 
 export interface ShadeSampleInput {
-  readonly shade: SpriteShade;
+  readonly shade: LitSpriteShade;
   readonly x: number;
   readonly y: number;
   readonly lx: number;
@@ -103,7 +103,7 @@ export const shadeMetalOrBlade = (inp: ShadeSampleInput, relief: number): ShadeR
   return { tone, specBoost };
 };
 
-const materialSpecular = (shade: SpriteShade): number => 0.4 + 0.3 * shade.specular;
+const materialSpecular = (shade: LitSpriteShade): number => 0.4 + 0.3 * shade.specular;
 
 export const shadeGlass = (inp: ShadeSampleInput, relief: number): ShadeResult => {
   const [L0, L1, L2] = inp.lightVec;

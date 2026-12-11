@@ -27,7 +27,7 @@ sprite probe {
   }
 }`;
 
-const render = (model: Model, shade: string): Uint8Array => {
+const render = (model: Model | undefined, shade: string): Uint8Array => {
   const parsed = parseSpriteSource(sprite(model, shade), 'shade.ashfox');
   assert.ok(parsed.item);
   const result = compileSpriteDocument(
@@ -102,7 +102,9 @@ for (const model of [undefined, 'standard', 'glass', 'gem', 'crystal'] as const)
 }
 
 for (const model of models) {
-  assert.throws(() => read(model, `${basic} ${axis}`), /\/shade\/axis: expected allowed key/);
+  if (model !== 'metal' && model !== 'blade') {
+    assert.throws(() => read(model, `${basic} ${axis}`), /\/shade\/axis: expected allowed key/);
+  }
   for (const form of ['bevel', 'cylinder']) {
     const axial = `form = ${form}; light = top_left; contrast = 2;`;
     assert.throws(() => read(model, axial), /\/shade: expected required key axis/);
@@ -111,6 +113,109 @@ for (const model of models) {
       /\/shade\/axis: expected distinct points/,
     );
   }
+}
+
+// Metal and blade preserve optional authored axis on non-axial forms and use it to orient the ridge.
+for (const model of ['metal', 'blade'] as const) {
+  for (const form of ['flat', 'round', 'facet'] as const) {
+    const baseShade = `form = ${form}; light = top_left; contrast = 2;`;
+    const omittedLayer = read(model, baseShade).item.layers[0];
+    assert.ok(omittedLayer?.op === 'shape' && 'light' in omittedLayer.shade);
+    assert.equal(omittedLayer.shade.axis, undefined);
+
+    const authoredLayer = read(model, `${baseShade} ${axis}`).item.layers[0];
+    assert.ok(authoredLayer?.op === 'shape' && 'light' in authoredLayer.shade);
+    assert.deepEqual(authoredLayer.shade.axis, [
+      [12, 22],
+      [51, 22],
+    ]);
+
+    assert.throws(
+      () => read(model, `${baseShade} axis = [(12px, 12px), (12px, 12px)];`),
+      /\/shade\/axis: expected distinct points/,
+    );
+
+    const withoutAxis = render(model, baseShade);
+    const withAxis = render(model, `${baseShade} ${axis}`);
+    const withRotatedAxis = render(model, `${baseShade} ${rotatedAxis}`);
+    differs(model, `${form} optional axis`, withoutAxis, withAxis);
+    differs(model, `${form} rotated axis`, withAxis, withRotatedAxis);
+  }
+}
+
+// Unlit flat form on default/standard model neither requires nor accepts inert lighting controls.
+const flatDefault = read(undefined, 'form = flat;').item.layers[0];
+assert.ok(flatDefault?.op === 'shape');
+assert.deepEqual(flatDefault.shade, { form: 'flat' });
+const flatStandard = read('standard', 'form = flat;').item.layers[0];
+assert.ok(flatStandard?.op === 'shape');
+assert.deepEqual(flatStandard.shade, { form: 'flat', model: 'standard' });
+assert.equal(
+  Buffer.compare(render(undefined, 'form = flat;'), render('standard', 'form = flat;')),
+  0,
+  'default and explicit standard flat shades must render identically',
+);
+for (const model of [undefined, 'standard'] as const) {
+  assert.throws(
+    () => read(model, 'form = flat; light = top_left;'),
+    /\/shade\/light: expected allowed key/,
+  );
+  assert.throws(
+    () => read(model, 'form = flat; contrast = 0;'),
+    /\/shade\/contrast: expected allowed key/,
+  );
+  assert.throws(
+    () => read(model, 'form = flat; specular = 0;'),
+    /\/shade\/specular: expected allowed key/,
+  );
+  assert.throws(() => read(model, `form = flat; ${axis}`), /\/shade\/axis: expected allowed key/);
+  assert.throws(
+    () => read(model, 'form = flat; bevel_width = 4px;'),
+    /\/shade\/bevel_width: expected allowed key/,
+  );
+}
+
+// Non-standard material models with form = flat remain lit and still require light and contrast.
+for (const model of [
+  'metal',
+  'blade',
+  'glass',
+  'gem',
+  'crystal',
+  'emboss',
+  'gold',
+  'ui_9slice',
+] as const) {
+  assert.throws(() => read(model, 'form = flat;'), /\/shade: expected required key light/);
+  assert.throws(
+    () => read(model, 'form = flat; light = top_left;'),
+    /\/shade: expected required key contrast/,
+  );
+  if (model !== 'metal' && model !== 'blade') {
+    assert.throws(
+      () => read(model, `form = flat; light = top_left; contrast = 2; ${axis}`),
+      /\/shade\/axis: expected allowed key/,
+    );
+  }
+  const flatBase = render(model, 'form = flat; light = top_left; contrast = 3; specular = 2;');
+  differs(
+    model,
+    'flat contrast',
+    flatBase,
+    render(model, 'form = flat; light = top_left; contrast = 0; specular = 2;'),
+  );
+  differs(
+    model,
+    'flat specular',
+    flatBase,
+    render(model, 'form = flat; light = top_left; contrast = 3; specular = 0;'),
+  );
+  differs(
+    model,
+    'flat light',
+    flatBase,
+    render(model, 'form = flat; light = bottom_right; contrast = 3; specular = 2;'),
+  );
 }
 
 for (const model of ['glass', 'gem', 'crystal', 'ui_9slice'] as const) {
@@ -137,7 +242,7 @@ const layer = readSpriteDocument(
   { masks: derived.masks, materials: derived.materials, item: derived.item },
   'shade.ashfox',
 ).item.layers[0];
-assert.ok(layer?.op === 'shape');
+assert.ok(layer?.op === 'shape' && layer.shade.form === 'cylinder');
 assert.deepEqual(layer.shade.axis, [
   [12, 22],
   [51, 22],

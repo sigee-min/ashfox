@@ -58,7 +58,7 @@ Inside a sprite or imported sprite `module`, declare `export mask` or `export ma
 
 ## Shading and grain
 
-- `shade`: `form` (`flat`, `round`, `bevel`, `cylinder`, `facet`), optional `model` (`standard`, `metal`, `blade`, `glass`, `gem`, `crystal`, `emboss`, `gold`, `ui_9slice`), `light` (8 cardinal/diagonal directions, e.g. `top_left`), `contrast` (`0..3`), optional `specular` (`0..2`), and `axis` (2 distinct points for `bevel`/`cylinder`).
+- `shade`: `form` (`flat`, `round`, `bevel`, `cylinder`, `facet`), optional `model` (`standard`, `metal`, `blade`, `glass`, `gem`, `crystal`, `emboss`, `gold`, `ui_9slice`). Unlit `form = flat` on default/`standard` accepts only `form` (and optional `model = standard`). Lit shades require `light` (8 cardinal/diagonal directions, e.g. `top_left`) and `contrast` (`0..3`), accept optional `specular` (`0..2`), require `axis` (2 distinct points) on `bevel`/`cylinder` (and accept optional `axis` on non-axial `metal`/`blade`), and accept optional `bevel_width` on `metal`/`blade`/`emboss`/`gold`/`ui_9slice`.
 - `grain`: `mode` (`none`, `clustered`, `soft`, `directional` with `axis = horizontal | vertical | diagonal`), `amount` (`0..2`), `seed` (`0..4294967295`).
 
 ## Complete reusable sprite
@@ -91,7 +91,7 @@ sprite badge {
   star glint_star {
     cx = 54px; cy = 48px; outer_r = 12px; inner_r = 3.5px; points = 4;
     material = ruby;
-    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    shade { form = flat; }
     grain { mode = none; amount = 0; seed = 1; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }

@@ -29,7 +29,7 @@ sprite ui_panel {
   canvas = (128px, 128px);
   slice = (24px, 24px, 24px, 24px);
   rect outer { x = 4px; y = 4px; width = 120px; height = 120px; radius = 8px; material = ui.scifi_bezel; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; bevel_width = 10px; axis = [(4px, 4px), (124px, 124px)]; } }
-  rect inner { x = 16px; y = 16px; width = 96px; height = 96px; radius = 4px; material = ui.scifi_slate; shade { form = flat; light = top_left; contrast = 0; } }
+  rect inner { x = 16px; y = 16px; width = 96px; height = 96px; radius = 4px; material = ui.scifi_slate; shade { form = flat; } }
   circle rivet { cx = 12px; cy = 12px; radius = 4px; material = ui.hud_cyan; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; } mirror = xy; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
   anchor badge : hr.UiSlot { at = (64px, 64px); slot = "center"; }

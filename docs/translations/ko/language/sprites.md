@@ -46,7 +46,7 @@
 
 ## 명암과 입자
 
-- `shade`: `form` (`flat`, `round`, `bevel`, `cylinder`, `facet`), 선택 `model` (`standard`, `metal`, `blade`, `glass`, `gem`, `crystal`, `emboss`, `gold`, `ui_9slice`), `light` (`top_left` 등 8방향), `contrast` (`0..3`), 선택 `specular` (`0..2`), `bevel`/`cylinder`의 경우 `axis`.
+- `shade`: `form` (`flat`, `round`, `bevel`, `cylinder`, `facet`), 선택 `model` (`standard`, `metal`, `blade`, `glass`, `gem`, `crystal`, `emboss`, `gold`, `ui_9slice`). 기본/`standard`의 조명 없는 `form = flat`은 `form`(및 선택 `model = standard`)만 허용합니다. 조명이 적용되는 셰이드는 `light`(`top_left` 등 8방향)와 `contrast`(`0..3`)가 필수이며 선택 `specular`(`0..2`), `bevel`/`cylinder`의 필수 `axis`(서로 다른 두 점; `metal`/`blade`는 비축 폼에서도 선택 허용), `metal`/`blade`/`emboss`/`gold`/`ui_9slice`의 선택 `bevel_width`를 받습니다.
 - `grain`: `mode` (`none`, `clustered`, `soft`, `directional`), `directional`일 때 `axis` (`horizontal`, `vertical`, `diagonal`), `amount` (`0..2`), `seed` (`0..4294967295`).
 
 ## 완전한 재사용 스프라이트

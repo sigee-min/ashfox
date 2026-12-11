@@ -27,7 +27,7 @@ sprite quest_minimap {
     points = [(24px, 94px), (52px, 76px), (76px, 60px), (104px, 42px)];
     thickness = 9px;
     material = mm.map_water;
-    shade { form = flat; light = top_left; contrast = 1; }
+    shade { form = flat; }
     clip_to = map_basin;
     inset = 1px;
   }
@@ -35,7 +35,7 @@ sprite quest_minimap {
     points = [(34px, 46px), (56px, 64px), (72px, 84px), (94px, 98px)];
     thickness = 4.5px;
     material = mm.map_parchment;
-    shade { form = flat; light = top_left; contrast = 1; }
+    shade { form = flat; }
     clip_to = map_basin;
     inset = 1px;
   }
@@ -48,7 +48,7 @@ sprite quest_minimap {
     end_deg = 250;
     cap = round;
     material = mm.player_arrow;
-    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    shade { form = flat; }
     clip_to = map_basin;
     inset = 2px;
     alpha = 0.8;

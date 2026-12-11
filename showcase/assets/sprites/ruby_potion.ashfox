@@ -68,7 +68,7 @@ sprite ruby_potion {
     end_deg = 250;
     cap = round;
     material = pot.silver_collar;
-    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    shade { form = flat; }
     clip_to = liquid_meniscus;
     inset = 0.5px;
     alpha = 0.85;
@@ -100,7 +100,7 @@ sprite ruby_potion {
     end_deg = 248;
     cap = round;
     material = pot.silver_collar;
-    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    shade { form = flat; }
     clip_to = bottle_body;
     inset = 4px;
     alpha = 0.72;

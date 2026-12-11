@@ -31,7 +31,7 @@ sprite ui_inventory_panel {
     height = 90px;
     radius = 2px;
     material = panel.parchment_field;
-    shade { form = flat; light = top_left; contrast = 0; }
+    shade { form = flat; }
   }
   circle corner_rivet {
     cx = 12px;

@@ -54,7 +54,7 @@ sprite potion {
   arc glint {
     cx = 64px; cy = 80px; radius = 28px; thickness = 3.5px; start_deg = 200; end_deg = 250; cap = round;
     material = glass;
-    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    shade { form = flat; }
     clip_to = body;
     inset = 4px;
   }
@@ -138,7 +138,7 @@ sprite bad_box {
   rect box {
     x = 16px; y = 16px; width = 32px; height = 32px;
     material = pitch;
-    shade { form = flat; light = top_left; contrast = 0; }
+    shade { form = flat; }
   }
 }`);
 const badAudit = evaluateSpriteQuality(badSprite);
@@ -164,7 +164,7 @@ sprite ui_panel {
   rect inner {
     x = 16px; y = 16px; width = 96px; height = 96px; radius = 4px;
     material = slate;
-    shade { form = flat; light = top_left; contrast = 0; }
+    shade { form = flat; }
   }
   circle rivets { cx = 12px; cy = 12px; radius = 4px; material = accent; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; } mirror = xy; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
@@ -381,7 +381,7 @@ sprite skewed_reticle {
   export material core { ramp { mode = auto; base = #e8eef5; preset = cool; } }
   profile = crosshair;
   canvas = (128px, 128px);
-  rect off_arm { x = 12px; y = 12px; width = 32px; height = 16px; material = core; shade { form = flat; light = top_left; contrast = 0; } }
+  rect off_arm { x = 12px; y = 12px; width = 32px; height = 16px; material = core; shade { form = flat; } }
 }`);
 const crosshairBadAudit = evaluateSpriteQuality(crosshairBad);
 assert.equal(crosshairBadAudit.passed, false);
@@ -436,7 +436,7 @@ sprite clipped_decal {
   export material soot { ramp { mode = auto; base = #59504d; preset = stone; } }
   profile = decal;
   canvas = (64px, 64px);
-  rect full { x = 0px; y = 0px; width = 64px; height = 64px; material = soot; shade { form = flat; light = top_left; contrast = 0; } }
+  rect full { x = 0px; y = 0px; width = 64px; height = 64px; material = soot; shade { form = flat; } }
 }`);
 const decalClipAudit = evaluateSpriteQuality(decalClipped);
 assert.equal(decalClipAudit.passed, false);

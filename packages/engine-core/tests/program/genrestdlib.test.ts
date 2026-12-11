@@ -219,13 +219,13 @@ for (const [spec, profile, extraProp, body] of [
     'std/sprite/ui/minimap',
     'icon',
     '',
-    'part p { mask = lib.frame_ring; material = lib.bezel_brass; at = (0px, 0px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } }',
+    'part p { mask = lib.frame_ring; material = lib.bezel_brass; at = (0px, 0px); shade { form = flat; } grain clustered { amount = 0; seed = 1; } }',
   ],
   [
     'std/sprite/ui/speech_bubble',
     'ui_9slice',
     'slice = (24, 24, 24, 24);',
-    'part p { mask = lib.bubble_body; material = lib.bubble_cream; at = (16px, 16px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } }',
+    'part p { mask = lib.bubble_body; material = lib.bubble_cream; at = (16px, 16px); shade { form = flat; } grain clustered { amount = 0; seed = 1; } }',
   ],
   [
     'std/sprite/ui/hit_indicator',

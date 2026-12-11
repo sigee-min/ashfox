@@ -31,7 +31,7 @@ sprite gem {
   star glint_star {
     cx = 58px; cy = 32px; outer_r = 10px; inner_r = 3px; points = 4;
     material = prism;
-    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    shade { form = flat; }
     grain { mode = none; amount = 0; seed = 1; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
@@ -56,9 +56,9 @@ Use the export directory from the response containing `gem.png`. Delivery (`buil
 
 Start with `showcase/assets/sprites/iron_sword.ashfox`, `ruby_potion.ashfox`, `oak_planks.ashfox`, `ui_inventory_panel.ashfox` (`ui_9slice` with `slice = (24px, 24px, 24px, 24px)`), `quest_minimap.ashfox` (`icon`), and the built-in sprite standard library (`ashfox library std list sprite`, including `std/sprite/ui/*` and `std/sprite/decal/*`). Keep project-specific shared sprite modules under `assets/module/` when shared across multiple sprites in a workspace.
 
-Set `light` to aim the lighting. For lit surfaces, `contrast` (0–3) controls tonal separation and `specular` (0–2, default 0) controls the strength of highlights. Material shaders retain their characteristic reflections at the lowest settings. The default `standard` model renders an unlit midtone for `flat` or contrast 0. On the other models, `form` adds relief to the material lighting, with `flat` using the material lighting alone.
+The default `standard` model renders an unlit midtone for `form = flat` (omitting `light`, `contrast`, and `specular`, which are rejected on unlit flat shading) or for `contrast = 0`. On lit surfaces (non-flat `standard` or any `form` on the other models), set `light` to aim the lighting, `contrast` (0–3) for tonal separation, and optional `specular` (0–2, default 0) for highlight strength. Material shaders retain their characteristic reflections at the lowest settings, and `form` adds relief on top of the material lighting, with `flat` using the material lighting alone.
 
-`bevel` and `cylinder` use two distinct `axis` points to orient the relief. Capsules, lines, and blades can derive these points from their endpoints. The other forms reject `axis`. Optional `bevel_width` adjusts the rim or ridge width in pixels on `metal`, `blade`, `emboss`, `gold`, and `ui_9slice`. The `standard`, `glass`, `gem`, and `crystal` models reject it.
+`bevel` and `cylinder` require two distinct `axis` points to orient the relief; capsules, lines, and blades can derive these points from their endpoints. `metal` and `blade` also accept an optional `axis` on non-axial forms (`flat`, `round`, `facet`) to place and orient the ridge; the other models reject `axis` outside `bevel` and `cylinder`. Optional `bevel_width` adjusts the rim or ridge width in pixels on `metal`, `blade`, `emboss`, `gold`, and `ui_9slice`. The `standard`, `glass`, `gem`, and `crystal` models reject it.
 
 ## Review pixels and audit craft
 

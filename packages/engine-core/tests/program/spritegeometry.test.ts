@@ -81,7 +81,7 @@ const allOpsRaw = {
         at: [24, 24],
         scale: 1,
         material: 'dark',
-        shade: { form: 'flat', light: 'top_left', contrast: 0 },
+        shade: { form: 'flat' },
         grain: { mode: 'none', amount: 0, seed: 0 },
         mirror: 'none',
       },

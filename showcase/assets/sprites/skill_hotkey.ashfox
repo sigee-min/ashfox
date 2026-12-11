@@ -30,7 +30,7 @@ sprite skill_hotkey {
     height = 80px;
     radius = 6px;
     material = sk.slot_well;
-    shade { form = flat; light = top_left; contrast = 1; }
+    shade { form = flat; }
     pattern gradient { axis = radial; to_material = sk.cooldown_veil; dither = false; seed = 7; }
   }
   badge sigil_flame {
@@ -62,7 +62,7 @@ sprite skill_hotkey {
     end_deg = 355;
     cap = flat;
     material = sk.cooldown_veil;
-    shade { form = flat; light = top_left; contrast = 1; }
+    shade { form = flat; }
     clip_to = slot_interior;
     inset = 1px;
     alpha = 0.42;

@@ -4,6 +4,7 @@ import {
   type SpriteGrain,
   type SpriteLayer,
   type SpriteMask,
+  type SpriteShade,
 } from '../../project/sprite/contract';
 import { floatRgbaToCanonicalRaster } from './alpha';
 import { clearRgbaCell, paintSdfRegion, SILHOUETTE_RGB, type Canvas, type Stage } from './canvas';
@@ -36,12 +37,7 @@ interface GeometryState {
   readonly scratch: SdfScratchBuffers;
 }
 
-const FLAT_SHADE = {
-  form: 'flat' as const,
-  light: 'top_left' as const,
-  contrast: 0,
-  specular: 0,
-};
+const FLAT_SHADE: SpriteShade = { form: 'flat' };
 
 const buildLastClipConsumers = (layers: readonly SpriteLayer[]): Map<string, number> => {
   const consumers = new Map<string, number>();
