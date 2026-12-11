@@ -485,6 +485,7 @@
       "apps/cli/tests/integration/packaudio.test.ts": 8606,
       "apps/cli/tests/integration/packbudget.test.ts": 3894,
       "apps/cli/tests/integration/packs.test.ts": 9034,
+      "apps/cli/tests/integration/pathpolicy.test.ts": 1293,
       "apps/cli/tests/integration/perfcaching.test.ts": 74477,
       "apps/cli/tests/integration/readbudget.test.ts": 10336,
       "apps/cli/tests/integration/replaytime.test.ts": 800,

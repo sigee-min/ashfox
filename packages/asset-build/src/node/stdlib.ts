@@ -1,6 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  isDeliveryPath,
+  isSourcePath,
   canonicalSourceNewlines,
   extractSourceImports,
   isStdLibraryLogicalPath,
@@ -15,7 +17,6 @@ import { BuildFailure } from '../bundle/contract';
 import { digest } from '../shared/digest';
 import { readRegularFileBounded, type BoundedFile } from './boundedRead';
 import { contained, noLinks } from './paths';
-import { safeRelative } from '../shared/path';
 
 declare global {
   // Optional compile-time or test-time embedded standard library map keyed by "std/..." or "library/std/...".
@@ -137,6 +138,7 @@ const recordStdFile = (
 ): void => {
   if (!relative.endsWith('.ashfox')) return;
   const logicalPath = `${LOCAL_STD_ROOT}/${relative}`;
+  if (!isSourcePath(logicalPath)) throw new BuildFailure('source.path', logicalPath);
   const spec = virtualLibrarySpecifierFromPath(logicalPath);
   if (!spec) return;
   if (state.entries.length >= MAX_STD_FILES) {
@@ -179,7 +181,7 @@ const walkStdDir = (state: StdWalkState, relative: string): void => {
     const next = relative ? `${relative}/${item.name}` : item.name;
     const logicalPath = `${LOCAL_STD_ROOT}/${next}`;
     const observeSource = state.observeEntry?.(logicalPath, item);
-    if (!safeRelative(next)) throw new BuildFailure('source.path', next);
+    if (!isDeliveryPath(logicalPath)) throw new BuildFailure('source.path', logicalPath);
     if (item.isSymbolicLink()) throw new BuildFailure('source.symlink', logicalPath);
     if (item.isDirectory()) walkStdDir(state, next);
     else if (item.isFile()) recordStdFile(state, next, observeSource);

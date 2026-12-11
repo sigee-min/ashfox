@@ -1,6 +1,9 @@
 import { utf8ContractByteLength } from '@ashfox/internal-contracts';
 
-import { DEFAULT_WORKSPACE_LIMITS } from './limits';
+/** Shared maximum for workspace source, directory glob and delivery paths (UTF-16 code units). */
+export const MAX_PATH_CODE_UNITS = 240;
+
+type PathPolicy = 'source' | 'glob' | 'delivery';
 
 type WorkspacePathErrorCode =
   | 'workspace.path.type'
@@ -77,29 +80,35 @@ export const assertWellFormedSourceText = (value: unknown): string => {
 export const canonicalSourceNewlines = (text: string): string =>
   text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
 
-const hasControlOrForbiddenPathCharacter = (value: string): boolean => {
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (
-      codePoint <= 0x20 ||
-      codePoint === 0x7f ||
-      character === '\\' ||
-      character === ':' ||
-      character === '?' ||
-      character === '#' ||
-      character === '%' ||
-      character === '*' ||
-      character === '[' ||
-      character === ']' ||
-      character === '{' ||
-      character === '}'
-    )
-      return true;
-  }
-  return false;
+// The common path grammar is portable and literal. Globs admit only * and ? as
+// metacharacters; authored paths additionally exclude ASCII spaces, edge whitespace
+// and URL characters. Delivery names may contain internal spaces, # and %.
+const POLICY_FORBIDDEN: Readonly<Record<PathPolicy, RegExp>> = {
+  source: /[ *?#%]/u,
+  glob: /[ #%]/u,
+  delivery: /[*?]/u,
 };
 
-const checkPathEncodingAndLength = (value: string, maxCodeUnits: number): void => {
+const hasForbiddenPathCharacter = (value: string, policy: PathPolicy): boolean =>
+  /[\x00-\x1f\x7f\\:\[\]{}]/u.test(value) ||
+  POLICY_FORBIDDEN[policy].test(value) ||
+  (policy === 'glob' && value.startsWith('!'));
+
+const isPortableComponent = (part: string): boolean =>
+  part !== '' &&
+  part !== '.' &&
+  part !== '..' &&
+  !/[. ]$/u.test(part) &&
+  !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(part);
+
+const checkPathLengthAndEncoding = (value: string, maxCodeUnits: number): void => {
+  // Bound work before scanning or normalizing untrusted path text.
+  if (value.length > maxCodeUnits) {
+    throw new WorkspacePathError(
+      'workspace.path.length',
+      `Logical paths may contain at most ${maxCodeUnits} code units.`,
+    );
+  }
   if (!isWellFormedUtf16(value)) {
     throw new WorkspacePathError(
       'workspace.path.utf16',
@@ -112,15 +121,9 @@ const checkPathEncodingAndLength = (value: string, maxCodeUnits: number): void =
       'Logical paths must already be NFC-normalized.',
     );
   }
-  if (value.length > maxCodeUnits) {
-    throw new WorkspacePathError(
-      'workspace.path.length',
-      `Logical paths may contain at most ${maxCodeUnits} code units.`,
-    );
-  }
 };
 
-const checkPathStructure = (value: string): void => {
+const checkPathStructure = (value: string, policy: PathPolicy): void => {
   if (value.startsWith('/') || value.endsWith('/')) {
     throw new WorkspacePathError(
       'workspace.path.absolute',
@@ -133,24 +136,29 @@ const checkPathStructure = (value: string): void => {
       'Logical paths must not contain repeated separators.',
     );
   }
-  if (hasControlOrForbiddenPathCharacter(value) || value.trim() !== value) {
+  const whitespace = policy !== 'delivery' && value.trim() !== value;
+  if (hasForbiddenPathCharacter(value, policy) || whitespace) {
     throw new WorkspacePathError(
-      value.trim() === value ? 'workspace.path.control' : 'workspace.path.whitespace',
+      whitespace ? 'workspace.path.whitespace' : 'workspace.path.control',
       'Logical paths contain a forbidden control, separator, or URL character.',
     );
   }
   const segments = value.split('/');
-  if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')) {
+  if (segments.some((segment) => !isPortableComponent(segment))) {
     throw new WorkspacePathError(
       'workspace.path.segment',
-      'Logical paths must not contain empty, dot, or parent segments.',
+      'Logical paths must use nonempty, portable relative segments.',
     );
   }
 };
 
 const validatePath = (
   value: unknown,
-  options: { readonly allowEmpty: boolean; readonly maxCodeUnits: number },
+  options: {
+    readonly allowEmpty: boolean;
+    readonly maxCodeUnits: number;
+    readonly policy: PathPolicy;
+  },
 ): string => {
   if (typeof value !== 'string') {
     throw new WorkspacePathError('workspace.path.type', 'Logical paths must be strings.');
@@ -159,45 +167,41 @@ const validatePath = (
     if (options.allowEmpty) return value;
     throw new WorkspacePathError('workspace.path.empty', 'Logical paths must not be empty.');
   }
-  checkPathEncodingAndLength(value, options.maxCodeUnits);
-  checkPathStructure(value);
+  checkPathLengthAndEncoding(value, options.maxCodeUnits);
+  checkPathStructure(value, options.policy);
   return value;
 };
 
-export const normalizeLogicalPath = (
-  value: string,
-  maxCodeUnits = DEFAULT_WORKSPACE_LIMITS.maxPathCodeUnits,
-): string => validatePath(value, { allowEmpty: false, maxCodeUnits });
+export const normalizeLogicalPath = (value: string, maxCodeUnits = MAX_PATH_CODE_UNITS): string =>
+  validatePath(value, { allowEmpty: false, maxCodeUnits, policy: 'source' });
 
 /** Package roots may be the workspace root, while source paths may not. */
-export const normalizePackageRoot = (
-  value: string,
-  maxCodeUnits = DEFAULT_WORKSPACE_LIMITS.maxPathCodeUnits,
-): string => validatePath(value, { allowEmpty: true, maxCodeUnits });
+export const normalizePackageRoot = (value: string, maxCodeUnits = MAX_PATH_CODE_UNITS): string =>
+  validatePath(value, { allowEmpty: true, maxCodeUnits, policy: 'source' });
 
-export const normalizeRelativePath = (
-  value: string,
-  maxCodeUnits = DEFAULT_WORKSPACE_LIMITS.maxPathCodeUnits,
-): string => {
-  if (
-    value.startsWith('/') ||
-    value.startsWith('./') ||
-    value.startsWith('../') ||
-    value === '.' ||
-    value === '..'
-  ) {
-    throw new WorkspacePathError(
-      'workspace.path.absolute',
-      'Manifest paths must be normalized relative paths.',
-    );
+export const normalizeRelativePath = (value: string, maxCodeUnits = MAX_PATH_CODE_UNITS): string =>
+  normalizeLogicalPath(value, maxCodeUnits);
+
+const acceptsPath = (value: unknown, policy: PathPolicy): value is string => {
+  try {
+    validatePath(value, { allowEmpty: false, maxCodeUnits: MAX_PATH_CODE_UNITS, policy });
+    return true;
+  } catch (error) {
+    if (error instanceof WorkspacePathError) return false;
+    throw error;
   }
-  return validatePath(value, { allowEmpty: false, maxCodeUnits });
 };
+
+export const isSourcePath = (value: unknown): value is string => acceptsPath(value, 'source');
+
+export const isSourceGlob = (value: unknown): value is string => acceptsPath(value, 'glob');
+
+export const isDeliveryPath = (value: unknown): value is string => acceptsPath(value, 'delivery');
 
 export const joinLogicalPath = (
   root: string,
   relative: string,
-  maxCodeUnits = DEFAULT_WORKSPACE_LIMITS.maxPathCodeUnits,
+  maxCodeUnits = MAX_PATH_CODE_UNITS,
 ): string =>
   normalizeLogicalPath(root.length === 0 ? relative : `${root}/${relative}`, maxCodeUnits);
 

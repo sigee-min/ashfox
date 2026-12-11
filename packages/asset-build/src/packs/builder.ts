@@ -1,7 +1,7 @@
+import { isDeliveryPath } from '@ashfox/engine-core';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact, type CatalogAsset } from '../bundle/contract';
 import { json } from '../shared/digest';
-import { safeRelative } from '../shared/path';
 import { indexCatalogAssetFiles, type IndexedCatalogAssetFiles } from './sourceIndex';
 
 export interface PackBuilder {
@@ -28,7 +28,7 @@ export const createPackBuilder = (
   const sourceIndex = new Map(assets.map((item) => [item.id, indexCatalogAssetFiles(item)]));
   const add = (filePath: string, content: Uint8Array): string => {
     const key = filePath.toLowerCase();
-    if (!safeRelative(filePath) || fileMap.has(key)) {
+    if (!isDeliveryPath(filePath) || fileMap.has(key)) {
       throw new BuildFailure('pack.collision', `${packName}: ${filePath}`);
     }
     fileMap.set(key, { path: filePath, bytes: content });

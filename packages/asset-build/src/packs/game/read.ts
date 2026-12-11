@@ -1,8 +1,7 @@
 import { BuildFailure } from '../../bundle/contract';
 import type { GameAssetManifest } from './contract';
-import { safeRelative } from '../../shared/path';
 import { hasExactContractKeys, isClosedContractRecord } from '@ashfox/internal-contracts';
-import { readGameAssetsManifest, type GameAssetWire } from '@ashfox/engine-core';
+import { isDeliveryPath, readGameAssetsManifest, type GameAssetWire } from '@ashfox/engine-core';
 
 type GameFileWire = GameAssetWire['files'][number];
 type Reference = (path: unknown, extension: string) => void;
@@ -34,7 +33,7 @@ const readAssetFilePaths = (
   for (const f of files) {
     const lower = f.path.toLowerCase();
     if (
-      !safeRelative(f.path) ||
+      !isDeliveryPath(f.path) ||
       f.path === 'assets.json' ||
       allPaths.has(lower) ||
       !SHA256_HEX.test(f.sha256)
@@ -131,7 +130,7 @@ const validateFileEntry = (
 ): void => {
   const lower = f.path.toLowerCase();
   if (
-    !safeRelative(f.path) ||
+    !isDeliveryPath(f.path) ||
     !isValidPath(f.path) ||
     allPaths.has(lower) ||
     !SHA256_HEX.test(f.sha256)

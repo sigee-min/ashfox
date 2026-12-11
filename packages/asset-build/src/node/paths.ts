@@ -1,10 +1,10 @@
+import { isDeliveryPath } from '@ashfox/engine-core';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { assertBundleFileCount } from '../bundle/budget';
 import { BuildFailure } from '../bundle/contract';
-import { safeRelative } from '../shared/path';
 export const contained = (root: string, relative: string): string => {
-  if (!safeRelative(relative))
+  if (!isDeliveryPath(relative))
     throw new BuildFailure('path.invalid', `Invalid relative path: ${relative}`, 2);
   const target = path.resolve(root, relative),
     relation = path.relative(root, target);
@@ -55,7 +55,7 @@ export const noLinks = (target: string): void => {
 const collectDirectoryFiles = (directory: string, relative: string, found: string[]): void => {
   for (const entry of fs.readdirSync(path.join(directory, relative), { withFileTypes: true })) {
     const next = relative ? `${relative}/${entry.name}` : entry.name;
-    if (!safeRelative(next) || entry.isSymbolicLink())
+    if (!isDeliveryPath(next) || entry.isSymbolicLink())
       throw new BuildFailure('output.path', next, 3);
     if (entry.isDirectory()) collectDirectoryFiles(directory, next, found);
     else if (entry.isFile()) found.push(next);

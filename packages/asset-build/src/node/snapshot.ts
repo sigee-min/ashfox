@@ -2,6 +2,8 @@ import { compareText, utf8ContractByteLength } from '@ashfox/internal-contracts'
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  isDeliveryPath,
+  isSourcePath,
   canonicalSourceNewlines,
   isDirectorySource,
   isStdLibraryLogicalPath,
@@ -20,7 +22,6 @@ import {
 } from '../shared/exclusions';
 import './nodeHash';
 import { contained, noLinks } from './paths';
-import { safeRelative } from '../shared/path';
 import { evaluateConfiguration } from './configuration';
 import { readStandalone } from './standalone';
 import {
@@ -160,12 +161,14 @@ const appendWorkspaceSource = (state: WorkspaceScanState, next: string, source: 
   state.files.push({ path: next, source });
 };
 
-const appendWorkspaceSourceFile = (state: WorkspaceScanState, next: string): void =>
+const appendWorkspaceSourceFile = (state: WorkspaceScanState, next: string): void => {
+  if (!isSourcePath(next)) throw new BuildFailure('source.path', next);
   appendWorkspaceSource(
     state,
     next,
     readText(contained(state.root, next), MAX_WORKSPACE_SOURCE_BYTES),
   );
+};
 
 const includeWorkspaceEntry = (
   state: WorkspaceScanState,
@@ -175,7 +178,8 @@ const includeWorkspaceEntry = (
   if (++state.visited > 20000)
     throw new BuildFailure('source.budget', 'Directory scan exceeds 20000 entries');
   if (isExcludedWorkspaceSubtree(next, state.exclusions)) return false;
-  if (!safeRelative(next)) throw new BuildFailure('source.path', next);
+  // Traversal admits portable literal names, including ancestors of delivery destinations.
+  if (!isDeliveryPath(next)) throw new BuildFailure('source.path', next);
   if (entry.isSymbolicLink()) throw new BuildFailure('source.symlink', next);
   return true;
 };

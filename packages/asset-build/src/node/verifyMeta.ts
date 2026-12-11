@@ -1,4 +1,5 @@
 import {
+  isDeliveryPath,
   SPRITE_PROFILES,
   validateDirectoryCueLinks,
   type DirectoryWorkspace,
@@ -13,13 +14,11 @@ import {
   type MetadataByKind,
   type FailureDiagnostic,
 } from '../bundle/contract';
-import { safeRelative } from '../shared/path';
 import { verifyPerformanceMetrics } from './perfRead';
 import { fail, record } from './verifyIo';
 
 const isArchiveField = (archive: unknown): archive is string | null =>
-  archive === null ||
-  (typeof archive === 'string' && safeRelative(archive) && archive.endsWith('.zip'));
+  archive === null || (isDeliveryPath(archive) && archive.endsWith('.zip'));
 
 const verifyPackMetadata = (value: unknown): MetadataByKind['pack'] => {
   if (isClosedContractRecord(value) && value.resourceRoot === 'game-assets') {

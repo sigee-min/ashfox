@@ -1,3 +1,4 @@
+import { isDeliveryPath } from '@ashfox/engine-core';
 import type { SoundProduct } from '@ashfox/audio-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
@@ -21,7 +22,6 @@ import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { hasVfxArtifacts } from '../bundle/delivery/vfx';
 import { hasWorldArtifacts } from '../bundle/delivery/world';
 import { digest, json } from '../shared/digest';
-import { safeRelative } from '../shared/path';
 import {
   readCacheBinary,
   readCacheJson,
@@ -335,7 +335,7 @@ const assembleCatalogAndArtifacts = (
     assertAssetFileCount(artifacts.length + files.length, target.name);
     const records = files
       .map((file) => {
-        if (!safeRelative(file.path)) throw new BuildFailure('export.path', file.path);
+        if (!isDeliveryPath(file.path)) throw new BuildFailure('export.path', file.path);
         const relative = `assets/${target.name}/${file.path}`;
         assertBundleFileSize(file.bytes.byteLength, relative);
         const sha256 = file.sha256 ?? digest(file.bytes);

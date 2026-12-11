@@ -1,6 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import * as path from 'node:path';
 import {
+  isSourcePath,
   buildStandaloneWorkspace,
   inspectNativeSource,
   isStdLibraryLogicalPath,
@@ -15,7 +16,6 @@ import {
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
 import { assertExactPathCase, contained } from './paths';
-import { safeRelative } from '../shared/path';
 import { resolveEffectiveStdLibraries } from './stdlib';
 
 const CANONICAL_BUCKETS = new Set(['models', 'sprites', 'sounds', 'structures', 'vfx', 'worlds']);
@@ -121,7 +121,7 @@ const visitStandaloneModule = (
   importer?: StandaloneImporter,
 ): ReturnType<typeof inspectNativeSource> => {
   if (depth > 32 || state.active.has(relative)) throw new BuildFailure('source.cycle', relative);
-  if (!safeRelative(relative) || !relative.endsWith('.ashfox'))
+  if (!isSourcePath(relative) || !relative.endsWith('.ashfox'))
     throw new BuildFailure('source.path', relative);
   const cached = state.metadataByPath.get(relative);
   if (cached) return cached;
