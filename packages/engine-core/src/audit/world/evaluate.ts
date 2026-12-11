@@ -10,6 +10,10 @@ import { placementCorners } from '../../compiler/world/footprint';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
 import { createScatterPolicies } from '../../compiler/world/scatterPolicy';
 import { auditVillageSettlements } from '../../compiler/world/village';
+import {
+  createStreetTreeObstacleIndex,
+  scatterStreetObstacle,
+} from '../../compiler/world/village/streetTreeObstacles';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import { checkChunkDrawBudget } from './drawBudget';
 import {
@@ -170,10 +174,16 @@ const checkScatterAvoidance = (product: WorldProduct) => {
   const reasons = new Set<string>();
   const policyFor = createScatterPolicies(product);
   const policies = new Map(product.source.scatters.map((rule) => [rule.name, policyFor(rule)]));
-  for (const inst of product.scatters) {
-    const reason = policies
-      .get(inst.scatterName)
-      ?.exclusionAt(inst.position[0], inst.position[2], inst.asset);
+  const streetObstacles = createStreetTreeObstacleIndex();
+  const obstacles = product.scatters.map((inst) => scatterStreetObstacle(inst));
+  for (let i = 0; i < obstacles.length; i += 1) {
+    streetObstacles.add(obstacles[i]!, i);
+  }
+  for (let i = 0; i < product.scatters.length; i += 1) {
+    const inst = product.scatters[i]!;
+    const reason =
+      policies.get(inst.scatterName)?.exclusionAt(inst.position[0], inst.position[2], inst.asset) ??
+      (streetObstacles.hits(obstacles[i]!, i) ? 'inter-scatter street crown clearance' : null);
     if (reason) {
       violations += 1;
       bad.add(inst.scatterName);
@@ -188,8 +198,8 @@ const checkScatterAvoidance = (product: WorldProduct) => {
       message:
         violations === 0
           ? 'All scatter instances satisfy mandatory clearance and authored avoidance rules.'
-          : `Detected ${violations} scatter overlap violation(s): ${[...reasons].join(', ')}.`,
-      targets: [...bad],
+          : `Detected ${violations} scatter overlap violation(s): ${[...reasons].sort().join(', ')}.`,
+      targets: [...bad].sort(),
     },
   };
 };

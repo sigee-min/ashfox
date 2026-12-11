@@ -19,7 +19,7 @@ import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regim
 import {
   isStreetTreeAsset,
   streetBlockCentre,
-} from '../../src/compiler/world/village/streetTreeSite';
+} from '../../src/compiler/world/village/streetTreeObstacles';
 import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
 import { WorldInputError } from '../../src/project/world';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';

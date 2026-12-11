@@ -18,14 +18,16 @@ import { forestCrownIntersectsSettlement, hitsSettlementFootprint } from './land
 import type { WorldCompiledPoi, WorldCompiledRoad, WorldCompiledSettlement } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
 import {
-  checkStreetPlantingElevation,
   firstStreetTreeObstacleViolation,
-  fixedStreetTreeCentres,
   isStreetTreeAsset,
-  markStreetTreeGrateCell,
   streetBlockCentre,
-  streetTreeSiteViolation,
   type StreetTreeObstacle,
+} from './village/streetTreeObstacles';
+import {
+  checkStreetPlantingElevation,
+  fixedStreetTreeCentres,
+  markStreetTreeGrateCell,
+  streetTreeSiteViolation,
   type StreetTreeTerrainView,
 } from './village/streetTreeSite';
 

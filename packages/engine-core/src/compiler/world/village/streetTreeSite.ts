@@ -8,15 +8,22 @@ import {
 } from '../footprint';
 import { hitsSettlementFootprint } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
-import { WorldSpatialBins } from '../spatialBins';
-import { TREE_SCALE_TIERS, TREE_SPECIES_META, resolveTreeAsset } from '../treeCatalog';
+import { TREE_SCALE_TIERS, resolveTreeAsset } from '../treeCatalog';
 import { distToSegment2d, gridCellIndex, type VillageTerrainEnv, type Xz } from './contract';
-import { isWorldPropAsset, propSpecOf } from './propCatalog';
+import { isWorldPropAsset } from './propCatalog';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
+import {
+  createStreetTreePointBins,
+  isStreetTreeAsset,
+  obstacleStreetViolation,
+  padStreetTreeBox,
+  streetBlockCentre,
+  streetCrownBox,
+  streetPitBox,
+  type StreetTreeObstacle,
+} from './streetTreeObstacles';
 
-const STREET_TREE_BIN_SPAN_M = 16;
 const PATH_GAP_M = 0.1;
-const STREET_PROP_GAP_M = 0.1;
 const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
 const URBAN_TRAVEL_SURFACES: ReadonlySet<number> = new Set([
   URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed,
@@ -27,34 +34,6 @@ const URBAN_TRAVEL_SURFACES: ReadonlySet<number> = new Set([
   URBAN_ROAD_SURFACE_CODES.stopBar,
   URBAN_ROAD_SURFACE_CODES.manholeCover,
 ]);
-
-/** Snaps any world XZ to the stamped voxel column centre used by trees and grate pits. */
-export const streetBlockCentre = ([x, z]: Xz): Xz => [Math.floor(x) + 0.5, Math.floor(z) + 0.5];
-
-/** True when `asset` resolves to a street-tier catalog tree species. */
-export const isStreetTreeAsset = (asset: string): boolean => {
-  const id = resolveTreeAsset(asset);
-  return id !== null && TREE_SPECIES_META[id].tier === 'street';
-};
-
-/** Street-tier tree crown envelope (`4m x 4m`) centred on its snapped voxel column. */
-const streetCrownBox = (at: Xz): PlacementBox => ({
-  position: [at[0], 0, at[1]],
-  facingDeg: 0,
-  footprint: [TREE_SCALE_TIERS.street.maxSpreadM, TREE_SCALE_TIERS.street.maxSpreadM],
-});
-
-/** Street-tier tree grate pit envelope (`1.4m x 1.4m`) centred on its snapped voxel column. */
-export const streetPitBox = (at: Xz): PlacementBox => ({
-  position: [at[0], 0, at[1]],
-  facingDeg: 0,
-  footprint: [TREE_SCALE_TIERS.street.pitWidthM, TREE_SCALE_TIERS.street.pitWidthM],
-});
-
-const growBox = (box: PlacementBox, gap: number): PlacementBox => ({
-  ...box,
-  footprint: [box.footprint[0] + gap * 2, box.footprint[1] + gap * 2],
-});
 
 /** True when a heightfield cell belongs to an urban motor carriageway. */
 export const isUrbanRoadwayCell = (
@@ -91,16 +70,6 @@ export interface StreetTreeTerrainView {
   readonly waterLevel: Float32Array;
   readonly roadMask: Float32Array;
   readonly roadSurface: Uint8Array;
-}
-
-/** Any resolved tree or world prop placement (village prop, authored POI, or scatter). */
-export interface StreetTreeObstacle {
-  readonly asset: string;
-  readonly position: readonly [number, number, number];
-  readonly facingDeg?: number;
-  readonly scale?: number;
-  readonly stretchX?: number;
-  readonly kind?: string;
 }
 
 interface StreetTreeCheckEnv {
@@ -141,6 +110,7 @@ const checkStreetPitTerrain = (
   const maxGx = Math.min(terrain.gridSize - 1, Math.ceil((b.maxX + half) / cs));
   const minGz = Math.max(0, Math.floor((b.minZ + half) / cs));
   const maxGz = Math.min(terrain.gridSize - 1, Math.ceil((b.maxZ + half) / cs));
+
   for (let gz = minGz; gz <= maxGz; gz += 1) {
     const cz = gz * cs - half;
     for (let gx = minGx; gx <= maxGx; gx += 1) {
@@ -186,77 +156,6 @@ export const checkStreetPlantingElevation = (
   return Math.round(groundY) === expectedY ? null : 'planting elevation';
 };
 
-const streetCrownsOverlap = (crown: PlacementBox, otherAt: Xz): boolean =>
-  placementsOverlap(crown, streetCrownBox(otherAt));
-
-const neighbouringTreeCrownReach = (id: NonNullable<ReturnType<typeof resolveTreeAsset>>) =>
-  (TREE_SCALE_TIERS.street.maxSpreadM + TREE_SPECIES_META[id].maxSpreadM) * 0.5;
-
-const neighbouringTreeCrownOverlaps = (
-  at: Xz,
-  crown: PlacementBox,
-  obs: Pick<StreetTreeObstacle, 'asset' | 'position'>,
-): boolean => {
-  const otherAt = streetBlockCentre([obs.position[0], obs.position[2]]);
-  const otherId = resolveTreeAsset(obs.asset);
-  if (otherId === null || TREE_SPECIES_META[otherId].tier === 'street') {
-    return streetCrownsOverlap(crown, otherAt);
-  }
-  return Math.hypot(at[0] - otherAt[0], at[1] - otherAt[1]) < neighbouringTreeCrownReach(otherId);
-};
-
-const unorientedPropWidth = (half: readonly [number, number], scale: number): number =>
-  Math.max(half[0], half[1]) * 2 * scale;
-
-const obstacleStreetViolation = (
-  at: Xz,
-  crown: PlacementBox,
-  paddedCrown: PlacementBox,
-  paddedPit: PlacementBox,
-  obs: StreetTreeObstacle,
-): 'neighbouring tree crown' | 'lamp head' | 'ground prop' | null => {
-  if (obs.kind === 'tree' || resolveTreeAsset(obs.asset) !== null) {
-    return neighbouringTreeCrownOverlaps(at, crown, obs) ? 'neighbouring tree crown' : null;
-  }
-  if (!isWorldPropAsset(obs.asset)) return null;
-  const spec = propSpecOf(obs.asset);
-  const scale = obs.scale ?? 1;
-  const width = unorientedPropWidth(spec.half, scale);
-  const box: PlacementBox =
-    obs.facingDeg === undefined
-      ? {
-          position: obs.position,
-          facingDeg: 0,
-          footprint: [width, width],
-        }
-      : {
-          position: obs.position,
-          facingDeg: obs.facingDeg,
-          footprint: [spec.half[0] * 2 * scale * (obs.stretchX ?? 1), spec.half[1] * 2 * scale],
-        };
-  if (obs.asset === 'modern_streetlight' && placementsOverlap(paddedCrown, box)) {
-    return 'lamp head';
-  }
-  if (!spec.hangs && !spec.underfoot && placementsOverlap(paddedPit, box)) return 'ground prop';
-  return null;
-};
-
-/** Clearance violation between a street tree at `rawAt` and another tree or prop, or `null`. */
-export const streetTreeObstacleViolation = (
-  rawAt: Xz,
-  obs: StreetTreeObstacle,
-): 'neighbouring tree crown' | 'lamp head' | 'ground prop' | null => {
-  const at = streetBlockCentre(rawAt);
-  const crown = streetCrownBox(at);
-  return obstacleStreetViolation(
-    at,
-    crown,
-    growBox(crown, STREET_PROP_GAP_M),
-    growBox(streetPitBox(at), STREET_PROP_GAP_M),
-    obs,
-  );
-};
-
 const settlementMasonryStreetViolation = (
   at: Xz,
   v: NonNullable<WorldCompiledSettlement['village']>,
@@ -291,6 +190,7 @@ const settlementStreetViolation = (
   s: WorldCompiledSettlement,
 ): string | null => {
   if (s.placements.some((b) => placementsOverlap(crown, b))) return 'building facade';
+
   const v = s.village;
   if (!v) return null;
   for (const lane of v.lanes) {
@@ -371,9 +271,9 @@ const firstExtraObstacleViolation = (
 export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): string | null => {
   const at = streetBlockCentre(rawAt);
   const crown = streetCrownBox(at);
-  const paddedCrown = growBox(crown, STREET_PROP_GAP_M);
+  const paddedCrown = padStreetTreeBox(crown);
   const pit = streetPitBox(at);
-  const paddedPit = growBox(pit, STREET_PROP_GAP_M);
+  const paddedPit = padStreetTreeBox(pit);
   return (
     terrainStreetViolation(at, pit, env.terrain, env.groundY) ??
     roadCarriagewayViolation(crown, env.roads) ??
@@ -399,51 +299,6 @@ export const fixedStreetTreeCentres = (
   return out;
 };
 
-/** Reciprocal clearance for an obstacle authored or placed after street trees. */
-export const firstStreetTreeObstacleViolation = (
-  streetTrees: readonly Xz[],
-  obstacle: StreetTreeObstacle,
-): ReturnType<typeof streetTreeObstacleViolation> => {
-  if (
-    resolveTreeAsset(obstacle.asset) === null &&
-    !isWorldPropAsset(obstacle.asset) &&
-    obstacle.kind !== 'tree'
-  )
-    return null;
-  for (const at of streetTrees) {
-    const violation = streetTreeObstacleViolation(at, obstacle);
-    if (violation) return violation;
-  }
-  return null;
-};
-
-const indexFixedStreetTrees = (
-  settlements: readonly WorldCompiledSettlement[],
-  pois: readonly StreetTreeObstacle[],
-) => {
-  const centres = fixedStreetTreeCentres(settlements, pois);
-  const bins = new WorldSpatialBins<Xz>(STREET_TREE_BIN_SPAN_M);
-  const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
-  for (const at of centres) {
-    const [x, z] = at;
-    bounds.minX = Math.min(bounds.minX, x);
-    bounds.maxX = Math.max(bounds.maxX, x);
-    bounds.minZ = Math.min(bounds.minZ, z);
-    bounds.maxZ = Math.max(bounds.maxZ, z);
-    bins.addPoint(x, z, at);
-  }
-  return ([x, z]: Xz, reach: number, candidate: StreetTreeObstacle): boolean => {
-    // A large authored scale cannot make the query visit bins outside the fixed centres.
-    const nearby = {
-      minX: Math.max(bounds.minX, x - reach),
-      maxX: Math.min(bounds.maxX, x + reach),
-      minZ: Math.max(bounds.minZ, z - reach),
-      maxZ: Math.min(bounds.maxZ, z + reach),
-    };
-    return bins.some(nearby, centres, (at) => streetTreeObstacleViolation(at, candidate) !== null);
-  };
-};
-
 const streetTreeScatterExclusion = (
   at: Xz,
   env: StreetTreeCheckEnv,
@@ -462,26 +317,18 @@ export const createStreetScatterExclusion = (
   roads: readonly WorldCompiledRoad[],
   pois: readonly StreetTreeObstacle[],
 ) => {
-  const fixedTrees = createLazyValue(() => indexFixedStreetTrees(settlements, pois));
+  const fixedTrees = createLazyValue(() => {
+    const index = createStreetTreePointBins();
+    for (const at of fixedStreetTreeCentres(settlements, pois)) index.add(at);
+    return index;
+  });
   const site = { settlements, roads, extraObstacles: pois };
   return (asset: string, wx: number, wz: number, maxScale: number) => {
-    if (isStreetTreeAsset(asset))
+    if (isStreetTreeAsset(asset)) {
       return streetTreeScatterExclusion(streetBlockCentre([wx, wz]), site);
-    const tree = resolveTreeAsset(asset);
-    const candidate: StreetTreeObstacle = { asset, position: [wx, 0, wz], scale: maxScale };
-    if (tree !== null) {
-      const blocked = fixedTrees()(
-        streetBlockCentre([wx, wz]),
-        neighbouringTreeCrownReach(tree),
-        candidate,
-      );
-      return blocked ? 'street crown clearance' : null;
     }
-    if (!isWorldPropAsset(asset)) return null;
-    const reach =
-      unorientedPropWidth(propSpecOf(asset).half, maxScale) * 0.5 +
-      TREE_SCALE_TIERS.street.maxSpreadM * 0.5 +
-      STREET_PROP_GAP_M;
-    return fixedTrees()([wx, wz], reach, candidate) ? 'street crown clearance' : null;
+    if (resolveTreeAsset(asset) === null && !isWorldPropAsset(asset)) return null;
+    const candidate: StreetTreeObstacle = { asset, position: [wx, 0, wz], scale: maxScale };
+    return fixedTrees().hits(candidate) ? 'street crown clearance' : null;
   };
 };
