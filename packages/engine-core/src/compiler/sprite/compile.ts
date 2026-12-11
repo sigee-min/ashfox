@@ -134,12 +134,30 @@ export const spritePreviewPng = (raster: CanonicalTextureRaster, scale = 16): Ui
   const outHeight = raster.height * scale;
   assertTextureDimensions(outWidth, outHeight, 'Canonical texture');
   const src = raster.rgba.copy();
-  const out = new Uint8Array(outWidth * outHeight * 4);
-  for (let oy = 0; oy < outHeight; oy += 1) {
-    const rowBase = Math.floor(oy / scale) * raster.width;
-    for (let ox = 0; ox < outWidth; ox += 1) {
-      const i = (rowBase + Math.floor(ox / scale)) * 4;
-      out.set(src.subarray(i, i + 4), (oy * outWidth + ox) * 4);
+  const rowBytes = outWidth * 4;
+  const rowGroupBytes = rowBytes * scale;
+  const out = new Uint8Array(rowBytes * outHeight);
+  let sourceOffset = 0;
+  for (let row = 0; row < raster.height; row += 1) {
+    const rowStart = row * rowGroupBytes;
+    let target = rowStart;
+    for (let x = 0; x < raster.width; x += 1) {
+      const r = src[sourceOffset]!;
+      const g = src[sourceOffset + 1]!;
+      const b = src[sourceOffset + 2]!;
+      const a = src[sourceOffset + 3]!;
+      sourceOffset += 4;
+      for (let repeat = 0; repeat < scale; repeat += 1) {
+        out[target] = r;
+        out[target + 1] = g;
+        out[target + 2] = b;
+        out[target + 3] = a;
+        target += 4;
+      }
+    }
+    const rowEnd = rowStart + rowBytes;
+    for (let copyTo = rowEnd; copyTo < rowStart + rowGroupBytes; copyTo += rowBytes) {
+      out.copyWithin(copyTo, rowStart, rowEnd);
     }
   }
   return encodeCanonicalPng(createCanonicalRaster(outWidth, outHeight, out));
