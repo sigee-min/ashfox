@@ -2,6 +2,7 @@ import type { CompiledModel } from '../../model/compiled';
 import type { AuditSuggestedFix } from '../contract';
 import { ramp, round2 } from '@ashfox/internal-contracts';
 import { isRewardedAngledPart } from './craftFloor';
+import { forEachCandidatePair } from './broadPhase';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './primObb';
 import { inverseObbOriginDelta, poseBonesAt, type PosedTransform } from './poseObb';
@@ -224,41 +225,75 @@ const buildOverlapSuggestedFix = (
 interface OverlapAcc {
   severeCount: number;
   zFightCount: number;
-  firstFix?: AuditSuggestedFix;
+  firstI: number;
+  firstJ: number;
+  firstA?: AuditObb;
+  firstB?: AuditObb;
+  firstZFightOnly: boolean;
 }
 
 const recordOverlapPair = (
+  idxA: number,
+  idxB: number,
   a: AuditObb,
   b: AuditObb,
   acc: OverlapAcc,
-  restWorld: ReadonlyMap<string, PosedTransform>,
   boneParents?: ReadonlyMap<string, string | null>,
 ): void => {
   const pair = overlapKind(a, b, boneParents);
   if (pair.severe) acc.severeCount += 1;
   if (pair.zFight) acc.zFightCount += 1;
-  if (!acc.firstFix && (pair.severe || pair.zFight)) {
-    acc.firstFix = buildOverlapSuggestedFix(a, b, !pair.severe, restWorld);
+  if (!pair.severe && !pair.zFight) return;
+  if (idxA < acc.firstI || (idxA === acc.firstI && idxB < acc.firstJ)) {
+    acc.firstI = idxA;
+    acc.firstJ = idxB;
+    acc.firstA = a;
+    acc.firstB = b;
+    acc.firstZFightOnly = !pair.severe;
   }
 };
 
 const computeOverlapSummary = (
+  scene: AuditSceneGeometry,
   structural: readonly AuditObb[],
   restWorld: ReadonlyMap<string, PosedTransform>,
   boneParents?: ReadonlyMap<string, string | null>,
 ): { readonly penalty: number; readonly suggestedFix?: AuditSuggestedFix } => {
-  const cubes = structural.filter((o) => !o.isPlane && o.opaque);
-  const acc: OverlapAcc = { severeCount: 0, zFightCount: 0 };
-  for (let i = 0; i < cubes.length; i += 1) {
-    for (let j = i + 1; j < cubes.length; j += 1) {
-      recordOverlapPair(cubes[i]!, cubes[j]!, acc, restWorld, boneParents);
+  const obbs = scene.broadPhase.obbs;
+  const structuralSet = structural.length === obbs.length ? null : new Set<AuditObb>(structural);
+  const eligible = new Uint8Array(obbs.length);
+  for (let i = 0; i < obbs.length; i += 1) {
+    const o = obbs[i]!;
+    if (!o.isPlane && o.opaque && (structuralSet === null || structuralSet.has(o))) {
+      eligible[i] = 1;
     }
   }
+  const acc: OverlapAcc = {
+    severeCount: 0,
+    zFightCount: 0,
+    firstI: Infinity,
+    firstJ: Infinity,
+    firstZFightOnly: false,
+  };
+  forEachCandidatePair(
+    scene.broadPhase,
+    0.02,
+    (idxA, idxB) => {
+      const lo = idxA < idxB ? idxA : idxB;
+      const hi = idxA < idxB ? idxB : idxA;
+      recordOverlapPair(lo, hi, obbs[lo]!, obbs[hi]!, acc, boneParents);
+    },
+    eligible,
+  );
   const intersectPenalty = ramp(acc.severeCount, 0, 2.5) * 0.65;
   const zFightPenalty = ramp(acc.zFightCount, 0, 2) * 0.35;
+  const suggestedFix =
+    acc.firstA && acc.firstB
+      ? buildOverlapSuggestedFix(acc.firstA, acc.firstB, acc.firstZFightOnly, restWorld)
+      : undefined;
   return {
     penalty: Math.min(1, intersectPenalty + zFightPenalty),
-    ...(acc.firstFix ? { suggestedFix: acc.firstFix } : {}),
+    ...(suggestedFix ? { suggestedFix } : {}),
   };
 };
 
@@ -273,7 +308,7 @@ export const analyzeAnatomy = (
   const microSpeckCount = Math.max(0, scene.obbs.length - structural.length);
   const solidPlaneCount = used.filter((o) => o.solidPlane).length;
   const restWorld = model ? poseBonesAt(model.scene.nodes, new Map(), 0) : new Map();
-  const overlap = computeOverlapSummary(used, restWorld, scene.boneParents);
+  const overlap = computeOverlapSummary(scene, used, restWorld, scene.boneParents);
   return {
     structuralObbs: used,
     microSpeckCount,

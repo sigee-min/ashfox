@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { buildObbBroadPhase } from '../../src/audit/model/broadPhase';
 import {
   compileDirectoryWorkspace,
   evaluateAssetQuality,
@@ -40,6 +41,7 @@ const compileAndAudit = (
   const craft = evaluateCraftFloor('creature', prod.model, {
     visibleNodeIds: new Set(Object.keys(prod.model.scene.nodes)),
     obbs: [],
+    broadPhase: buildObbBroadPhase([]),
     enabledFaces: [],
     worldMin: [0, 0, 0],
     worldMax: [0, 0, 0],

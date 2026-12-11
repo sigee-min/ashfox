@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { compareText } from '@ashfox/internal-contracts';
+import { buildObbBroadPhase } from '../../src/audit/model/broadPhase';
 import type { AuditObb } from '../../src/audit/model/primObb';
 import { findFloatingComponents, obbsTouchWithin } from '../../src/audit/model/silhouette';
 
@@ -91,12 +92,13 @@ const mixedScene: AuditObb[] = [
   makeBoxObb('floater_b', 20.0, 0, 0, 1, 1, 1),
   makeBoxObb('floater_a', 21.8, 0, 0, 1, 1, 1),
 ];
+const mixedIndex = buildObbBroadPhase(mixedScene);
 assert.deepEqual(
-  findFloatingComponents(mixedScene, 0.15),
+  findFloatingComponents(mixedIndex, 0.15),
   referenceFindFloatingComponents(mixedScene, 0.15),
 );
 assert.deepEqual(
-  findFloatingComponents(mixedScene, 0.0),
+  findFloatingComponents(mixedIndex, 0.0),
   referenceFindFloatingComponents(mixedScene, 0.0),
 );
 
@@ -106,7 +108,7 @@ const tiedScene: AuditObb[] = [
   makeBoxObb('comp_second', 10, 0, 0, 1, 1, 1),
 ];
 assert.deepEqual(
-  findFloatingComponents(tiedScene, 0.15),
+  findFloatingComponents(buildObbBroadPhase(tiedScene), 0.15),
   referenceFindFloatingComponents(tiedScene, 0.15),
 );
 
@@ -132,7 +134,10 @@ for (let trial = 0; trial < 25; trial += 1) {
       ),
     );
   }
-  assert.deepEqual(findFloatingComponents(obbs, 0.15), referenceFindFloatingComponents(obbs, 0.15));
+  assert.deepEqual(
+    findFloatingComponents(buildObbBroadPhase(obbs), 0.15),
+    referenceFindFloatingComponents(obbs, 0.15),
+  );
 }
 
 // 3. Large-scene sweep-and-prune check (2,000 parts in main chain + 20 floating islands)
@@ -144,7 +149,7 @@ for (let i = 0; i < 20; i += 1) {
   largeScene.push(makeBoxObb(`island_${i}`, 5000 + i * 5, 0, 0, 0.5, 0.5, 0.5));
 }
 const t0 = performance.now();
-const largeFloating = findFloatingComponents(largeScene, 0.15);
+const largeFloating = findFloatingComponents(buildObbBroadPhase(largeScene), 0.15);
 const elapsedMs = performance.now() - t0;
 assert.equal(largeFloating.length, 20);
 assert.equal(largeFloating[0], 'island_0');

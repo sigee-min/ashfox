@@ -14,6 +14,7 @@ import * as color from '../../src/textures/color';
 import * as raster from '../../src/textures/textureRecipe/raster';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import type { TextureCanvasDetail } from '../../src/model';
+import { buildObbBroadPhase } from '../../src/audit/model/broadPhase';
 import type { AuditSceneGeometry } from '../../src/audit/model/geometry';
 import { analyzeRasterStats } from '../../src/audit/raster/rasterStats';
 import { createSceneProject } from '../helpers';
@@ -46,6 +47,7 @@ const face: CubeFace = { enabled: true, textureId: 'tex', uv: [0, 0, 8, 8], rota
 const scene: AuditSceneGeometry = {
   visibleNodeIds: new Set(['plate']),
   obbs: [],
+  broadPhase: buildObbBroadPhase([]),
   enabledFaces: [
     {
       nodeId: 'plate',
