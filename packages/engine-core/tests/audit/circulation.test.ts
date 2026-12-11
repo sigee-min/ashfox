@@ -371,6 +371,54 @@ const testSubterraneanAndWalledCourtyard = (): void => {
   assert.deepEqual(walledRes.unreachableFloors, ['ground']);
 };
 
+const testCourtyardWallCrossReturnToGround = (): void => {
+  const inner = room('inner', [4, 0, 4], [8, 4, 7], 3, true);
+  const base = makeGrid([inner], [floor('ground', 0)]);
+  const wallEdits: [number, number, number, number][] = [];
+  for (let y = 0; y <= 1; y += 1) {
+    for (let x = 2; x <= 10; x += 1) {
+      wallEdits.push([x, y, 1, 1], [x, y, 9, 1]);
+    }
+    for (let z = 1; z <= 9; z += 1) {
+      wallEdits.push([2, y, z, 1], [10, y, z, 1]);
+    }
+  }
+  const outerStep: [number, number, number, number] = [5, 0, 0, 4];
+  const innerStep: [number, number, number, number] = [5, 0, 2, 4];
+
+  // Connected: crosses the 2-block wall via outer/inner steps, returns to open ground at z=3, then enters inner.
+  const connected = withGridEdits(base, [...wallEdits, outerStep, innerStep]);
+  const ok = circulation(connected);
+  assert.equal(ok.walkableCells, 6);
+  assert.equal(ok.reachableCells, 6);
+  assert.deepEqual(ok.unreachableRooms, []);
+  assert.deepEqual(ok.unreachableFloors, []);
+  assert.equal(circulationGate(connected)?.passed, true);
+
+  // Broken: removing the inner step leaves a 2-block sheer drop from the wall top to open ground.
+  const missingInnerStep = withGridEdits(base, [...wallEdits, outerStep]);
+  const failDrop = circulation(missingInnerStep);
+  assert.equal(failDrop.reachableCells, 0);
+  assert.deepEqual(failDrop.unreachableRooms, ['inner']);
+  assert.deepEqual(failDrop.unreachableFloors, ['ground']);
+  assert.equal(circulationGate(missingInnerStep)?.passed, false);
+
+  // Broken: blocking y=2 drop clearance around the inner step prevents returning to open ground.
+  const blockedClearance = withGridEdits(base, [
+    ...wallEdits,
+    outerStep,
+    innerStep,
+    [5, 2, 3, 1],
+    [4, 2, 2, 1],
+    [6, 2, 2, 1],
+  ]);
+  const failClearance = circulation(blockedClearance);
+  assert.equal(failClearance.reachableCells, 0);
+  assert.deepEqual(failClearance.unreachableRooms, ['inner']);
+  assert.deepEqual(failClearance.unreachableFloors, ['ground']);
+  assert.equal(circulationGate(blockedClearance)?.passed, false);
+};
+
 testMixedReachability();
 testExemptAndRoomlessFloors();
 testStandCellBoundary();
@@ -379,4 +427,5 @@ testOutdoorStepsBoundary();
 testInteriorRouteReachesElevatedPlatform();
 testDeclaredEntrySocketValidation();
 testSubterraneanAndWalledCourtyard();
+testCourtyardWallCrossReturnToGround();
 console.log('ashfox structure circulation reachability tests ok');

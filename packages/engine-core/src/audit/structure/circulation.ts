@@ -109,21 +109,16 @@ const enqueueNeighbor = (
   queue.push(next);
 };
 
-const expandCapsuleNeighbors = (
-  grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
-  cur: number,
-  visited: Uint8Array,
-  queue: number[],
-): void => {
+const expandCapsuleNeighbors = (s: GroundApproachState, cur: number): void => {
+  const { grid, paletteMeta, interiorMask, visited, queue } = s;
   const w = grid.size[0];
   const d = grid.size[2];
   const cx = cur % w;
   const cz = ((cur / w) | 0) % d;
   const cy = (cur / (w * d)) | 0;
   const curSt = grid.voxels[cur]!;
-  if (curSt > 0 && paletteMeta[curSt]!.isLadder) {
+  const isLadder = curSt > 0 && paletteMeta[curSt]!.isLadder;
+  if (isLadder) {
     if (canStandAt(grid, paletteMeta, cx, cy + 1, cz))
       enqueueNeighbor(cx, cy + 1, cz, w, d, visited, queue);
     if (canStandAt(grid, paletteMeta, cx, cy - 1, cz))
@@ -146,6 +141,7 @@ const expandCapsuleNeighbors = (
       enqueueNeighbor(nx, cy - 1, nz, w, d, visited, queue);
     }
   }
+  expandGroundReturn(s, cx, cy, cz, isLadder);
 };
 
 // Floor and ceiling openings within the inner footprint are not exterior entry seeds.
@@ -184,9 +180,14 @@ const isExteriorCell = (s: GroundApproachState, x: number, y: number, z: number)
   !isInsideEnclosedRoomEnvelope(s.grid, x, y, z);
 
 const isOpenGround = (s: GroundApproachState, x: number, z: number): boolean => {
+  const [w, h, d] = s.grid.size;
   const y = s.groundY;
   return (
-    y < s.grid.size[1] - 1 &&
+    x >= 0 &&
+    x < w &&
+    z >= 0 &&
+    z < d &&
+    y < h - 1 &&
     !isDoorAt(s, x, y, z) &&
     isExteriorCell(s, x, y, z) &&
     isPassableAt(s.grid, s.paletteMeta, x, y, z) &&
@@ -201,59 +202,74 @@ const pushGroundCol = (s: GroundApproachState, x: number, z: number): void => {
   s.groundQueue.push(col);
 };
 
-const seedIfGroundCell = (s: GroundApproachState, x: number, y: number, z: number): boolean => {
-  if (!canStandAt(s.grid, s.paletteMeta, x, y, z)) return false;
-  const exterior = isExteriorCell(s, x, y, z);
-  if (exterior || isDoorAt(s, x, y, z))
+const seedIfGroundCell = (s: GroundApproachState, x: number, y: number, z: number): void => {
+  if (!canStandAt(s.grid, s.paletteMeta, x, y, z)) return;
+  if (isExteriorCell(s, x, y, z) || isDoorAt(s, x, y, z)) {
     enqueueNeighbor(x, y, z, s.grid.size[0], s.grid.size[2], s.visited, s.queue);
-  return exterior;
-};
-
-const approachGroundCol = (
-  s: GroundApproachState,
-  x: number,
-  z: number,
-  stepUp: boolean,
-  drop: boolean,
-): void => {
-  if (!drop || isPassableAt(s.grid, s.paletteMeta, x, s.groundY + 2, z)) {
-    if (isOpenGround(s, x, z)) pushGroundCol(s, x, z);
-    if (s.groundY >= 1) seedIfGroundCell(s, x, s.groundY, z);
   }
-  if (stepUp && seedIfGroundCell(s, x, s.groundY + 1, z)) pushGroundCol(s, x, z);
 };
 
-const seedGroundApproach = (s: GroundApproachState): void => {
+const approachGroundCol = (s: GroundApproachState, x: number, z: number, stepUp: boolean): void => {
+  if (isOpenGround(s, x, z)) pushGroundCol(s, x, z);
+  if (s.groundY >= 1) seedIfGroundCell(s, x, s.groundY, z);
+  if (stepUp) seedIfGroundCell(s, x, s.groundY + 1, z);
+};
+
+const expandGroundReturn = (
+  s: GroundApproachState,
+  cx: number,
+  cy: number,
+  cz: number,
+  isLadder: boolean,
+): void => {
+  if (cy !== s.groundY && cy !== s.groundY + 1) return;
+  const isDrop = cy === s.groundY + 1;
+  if (isDrop && isLadder && isOpenGround(s, cx, cz)) pushGroundCol(s, cx, cz);
+  for (let dir = 0; dir < 4; dir += 1) {
+    const nx = cx + CARDINAL_DX[dir]!;
+    const nz = cz + CARDINAL_DZ[dir]!;
+    if (isDrop && !isPassableAt(s.grid, s.paletteMeta, nx, cy + 1, nz)) continue;
+    if (isOpenGround(s, nx, nz)) pushGroundCol(s, nx, nz);
+  }
+};
+
+const expandGroundCol = (s: GroundApproachState, col: number): void => {
+  const [w, _h, d] = s.grid.size;
+  const [cx, cz] = [col % w, (col / w) | 0];
+  const stepUp = isPassableAt(s.grid, s.paletteMeta, cx, s.groundY + 2, cz);
+  for (let dir = 0; dir < 4; dir += 1) {
+    const [nx, nz] = [cx + CARDINAL_DX[dir]!, cz + CARDINAL_DZ[dir]!];
+    if (nx >= 0 && nx < w && nz >= 0 && nz < d) approachGroundCol(s, nx, nz, stepUp);
+  }
+};
+
+const seedPerimeterAndSockets = (s: GroundApproachState): void => {
   const [w, _h, d] = s.grid.size;
   for (let x = 0; x < w; x += 1) {
-    approachGroundCol(s, x, 0, true, false);
-    if (d > 1) approachGroundCol(s, x, d - 1, true, false);
+    approachGroundCol(s, x, 0, true);
+    if (d > 1) approachGroundCol(s, x, d - 1, true);
   }
   for (let z = 1; z < d - 1; z += 1) {
-    approachGroundCol(s, 0, z, true, false);
-    if (w > 1) approachGroundCol(s, w - 1, z, true, false);
+    approachGroundCol(s, 0, z, true);
+    if (w > 1) approachGroundCol(s, w - 1, z, true);
   }
-  for (let head = 0; head < s.groundQueue.length; head += 1) {
-    const col = s.groundQueue[head]!;
-    const [cx, cz] = [col % w, (col / w) | 0];
-    const isOpen = isOpenGround(s, cx, cz);
-    const stepUp = !isOpen || isPassableAt(s.grid, s.paletteMeta, cx, s.groundY + 2, cz);
-    for (let dir = 0; dir < 4; dir += 1) {
-      const [nx, nz] = [cx + CARDINAL_DX[dir]!, cz + CARDINAL_DZ[dir]!];
-      if (nx >= 0 && nx < w && nz >= 0 && nz < d) approachGroundCol(s, nx, nz, stepUp, !isOpen);
-    }
+  for (const socket of s.grid.sockets) {
+    if (socket.schema !== 'std.entry') continue;
+    const p = socket.position;
+    const [sx, sy, sz] = [Math.round(p[0]), Math.round(p[1]), Math.round(p[2])];
+    if ([sx, sy, sz].every(Number.isFinite) && canStandAt(s.grid, s.paletteMeta, sx, sy, sz))
+      enqueueNeighbor(sx, sy, sz, w, d, s.visited, s.queue);
   }
 };
 
-const seedEntryCells = (
+const runCirculationBfs = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   interiorMask: Uint8Array,
   visited: Uint8Array,
-  queue: number[],
 ): void => {
   const [w, _h, d] = grid.size;
-  seedGroundApproach({
+  const state: GroundApproachState = {
     grid,
     paletteMeta,
     interiorMask,
@@ -261,14 +277,20 @@ const seedEntryCells = (
     groundSeen: new Uint8Array(w * d),
     groundQueue: [],
     visited,
-    queue,
-  });
-  for (const socket of grid.sockets) {
-    if (socket.schema !== 'std.entry') continue;
-    const p = socket.position;
-    const [sx, sy, sz] = [Math.round(p[0]), Math.round(p[1]), Math.round(p[2])];
-    if ([sx, sy, sz].every(Number.isFinite) && canStandAt(grid, paletteMeta, sx, sy, sz))
-      enqueueNeighbor(sx, sy, sz, w, d, visited, queue);
+    queue: [],
+  };
+  seedPerimeterAndSockets(state);
+  let groundHead = 0;
+  let queueHead = 0;
+  while (groundHead < state.groundQueue.length || queueHead < state.queue.length) {
+    while (groundHead < state.groundQueue.length) {
+      expandGroundCol(state, state.groundQueue[groundHead]!);
+      groundHead += 1;
+    }
+    while (queueHead < state.queue.length) {
+      expandCapsuleNeighbors(state, state.queue[queueHead]!);
+      queueHead += 1;
+    }
   }
 };
 
@@ -458,13 +480,9 @@ export const analyzeCirculation = (
 ): CirculationResult => {
   const walkableMask = new Uint8Array(grid.voxels.length);
   const visited = new Uint8Array(grid.voxels.length);
-  const queue: number[] = [];
   const scan = scanWalkableAndConnectors(grid, paletteMeta, interiorMask, walkableMask);
 
-  seedEntryCells(grid, paletteMeta, interiorMask, visited, queue);
-  for (let head = 0; head < queue.length; head += 1) {
-    expandCapsuleNeighbors(grid, paletteMeta, interiorMask, queue[head]!, visited, queue);
-  }
+  runCirculationBfs(grid, paletteMeta, interiorMask, visited);
 
   const reached = tallyReachedAndDoors(grid, paletteMeta, walkableMask, visited);
   const required = requiredSpaces(grid);
