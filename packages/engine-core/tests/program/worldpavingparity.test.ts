@@ -258,6 +258,17 @@ for (const quads of [64, 32]) {
       width: 4,
       points: [...makeDenseLine(6, -16, 12, -8), [20, 12, 14]],
     },
+    {
+      id: 'fractional_clipped',
+      rank: 'avenue',
+      isStepped: false,
+      width: 4.5,
+      points: [
+        [30.4, 12, -30.6],
+        [33.6, 12, -33.2],
+        [27.8, 12, -27.2],
+      ],
+    },
     { id: 'singleton', rank: 'secondary', isStepped: false, width: 3, points: [[16, 12, -16]] },
     { id: 'empty', rank: 'avenue', isStepped: false, width: 4, points: [] },
     {
@@ -343,5 +354,56 @@ for (const quads of [64, 32]) {
     `8x longer lane must scale linearly in grid reads, got ${maskRatio.toFixed(2)}x (${shortRun.maskReads} -> ${longRun.maskReads})`,
   );
 }
+
+// Repeated diagonal segments share bounds, but the crossing lane exposes eligible misses.
+const measureOverlappingRepave = (pointCount: number): number => {
+  const env = makeEnv(17, 16);
+  const { village } = makeFixtureVillage('medieval_town', 0, 0);
+  const buildingsMask = new Uint8Array(env.roadMask.length);
+  paintRoadLine(env, -3, 2, 3, 2, 1, 0.94, COBBLE_SURFACE);
+  const lanes: readonly WorldCompiledLane[] = [
+    {
+      id: 'crossing',
+      rank: 'secondary',
+      width: 2,
+      points: makeDenseLine(-3, 2, 3, 2),
+    },
+    {
+      id: 'doubled_back',
+      rank: 'avenue',
+      width: 4,
+      points: Array.from({ length: pointCount }, (_, i) => [i % 2, 12, i % 2]),
+    },
+  ];
+  const originalMask = env.roadMask.slice();
+  let checks = 0;
+  const hypot = Math.hypot;
+  Math.hypot = (...values) => {
+    checks += 1;
+    return hypot(...values);
+  };
+  try {
+    repaveStreetOrder(village, lanes, env, buildingsMask);
+  } finally {
+    Math.hypot = hypot;
+  }
+  const miss = gridCellIndex(env, -2, 2);
+  assert.ok(env.roadMask[miss]! >= 0.9, 'crossing makes the missed corner eligible');
+  assert.equal(env.roadSurface[miss], COBBLE_SURFACE, 'eligible miss keeps the crossing surface');
+  assert.equal(
+    env.roadSurface[gridCellIndex(env, 0, 2)],
+    STONE_SURFACE,
+    'avenue still repaves an eligible hit',
+  );
+  assert.deepEqual(bytesOf(env.roadMask), bytesOf(originalMask));
+  return checks;
+};
+
+const shortOverlapping = measureOverlappingRepave(20);
+const longOverlapping = measureOverlappingRepave(160);
+assert.ok(
+  shortOverlapping > 0 && longOverlapping <= shortOverlapping * 8,
+  `8x more overlapping points must scale at most linearly in distance checks (${shortOverlapping} -> ${longOverlapping})`,
+);
 
 console.log('worldpavingparity: ok');

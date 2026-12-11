@@ -1,5 +1,6 @@
 import type { WorldCompiledLane } from '../contract';
 import { distToPolyline2d } from '../landUse';
+import { WorldSpatialBins } from '../spatialBins';
 import {
   gridCellIndex,
   type PlannedVillage,
@@ -77,51 +78,72 @@ export const isPlazaCobble = (village: PlannedVillage, dx: number, dz: number): 
 
 type LanePoint = WorldCompiledLane['points'][number];
 
-type LaneBounds = { readonly bounds: Readonly<WorldBox> } & (
-  | { readonly segment: readonly [LanePoint, LanePoint] }
-  | { readonly children: readonly [LaneBounds, LaneBounds] }
-);
+interface RepaveSample {
+  readonly x: number;
+  readonly z: number;
+  readonly idx: number;
+}
 
-const segmentBounds = (a: LanePoint, b: LanePoint): LaneBounds => {
-  // Bound the same interpolation used by the distance test, including rounding at t = 1.
-  const x = a[0] + (b[0] - a[0]);
-  const z = a[2] + (b[2] - a[2]);
-  return {
-    bounds: [Math.min(a[0], x), Math.max(a[0], x), Math.min(a[2], z), Math.max(a[2], z)],
-    segment: [a, b],
-  };
-};
-
-/** Group consecutive segments in a balanced hierarchy, with one segment per leaf. */
-const indexLane = (points: readonly LanePoint[], first: number, last: number): LaneBounds => {
-  if (last - first <= 1) return segmentBounds(points[first]!, points[last]!);
-  const middle = first + Math.floor((last - first) / 2);
-  const left = indexLane(points, first, middle);
-  const right = indexLane(points, middle, last);
-  return {
-    bounds: [
-      Math.min(left.bounds[0], right.bounds[0]),
-      Math.max(left.bounds[1], right.bounds[1]),
-      Math.min(left.bounds[2], right.bounds[2]),
-      Math.max(left.bounds[3], right.bounds[3]),
-    ],
-    children: [left, right],
-  };
-};
-
-const withinLane = (lane: LaneBounds, x: number, z: number, halfWidth: number): boolean => {
-  const [minX, maxX, minZ, maxZ] = lane.bounds;
-  if (
-    minX - x > halfWidth ||
-    x - maxX > halfWidth ||
-    minZ - z > halfWidth ||
-    z - maxZ > halfWidth
-  ) {
-    return false;
+const indexRepaveSamples = (
+  points: readonly LanePoint[],
+  reach: number,
+  env: VillageTerrainEnv,
+  buildingsMask: Uint8Array,
+): WorldSpatialBins<RepaveSample> => {
+  const samples = new WorldSpatialBins<RepaveSample>(env.cellSize);
+  const seen = new Set<string>();
+  for (const [px, , pz] of points) {
+    for (let dz = -reach; dz <= reach; dz += env.cellSize) {
+      for (let dx = -reach; dx <= reach; dx += env.cellSize) {
+        const x = px + dx;
+        const z = pz + dz;
+        const key = `${x},${z}`;
+        const idx = gridCellIndex(env, x, z);
+        if (seen.has(key) || buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
+        seen.add(key);
+        // Distinct positions may round to the same cell. Distance uses the original position.
+        samples.addPoint(x, z, { x, z, idx });
+      }
+    }
   }
-  if ('segment' in lane) return distToPolyline2d(x, z, lane.segment) <= halfWidth;
-  const [left, right] = lane.children;
-  return withinLane(left, x, z, halfWidth) || withinLane(right, x, z, halfWidth);
+  return samples;
+};
+
+const repaveSegment = (
+  segment: readonly [LanePoint, LanePoint],
+  halfWidth: number,
+  surface: number,
+  env: VillageTerrainEnv,
+  samples: WorldSpatialBins<RepaveSample>,
+): void => {
+  const [[ax, , az], [bx, , bz]] = segment;
+  const vx = bx - ax;
+  const vz = bz - az;
+  // Query short spans so long diagonal segments only visit bins along the corridor.
+  const span = Math.max(env.cellSize, halfWidth);
+  const parts = Math.max(1, Math.ceil(Math.max(Math.abs(vx), Math.abs(vz)) / span));
+  // Round the search radius outward for the bounds arithmetic. The distance test still uses
+  // the original width and the original segment, including its interpolation at t = 1.
+  const radius = halfWidth * (1 + Number.EPSILON);
+  let x0 = ax;
+  let z0 = az;
+  for (let part = 1; part <= parts; part += 1) {
+    const t = part / parts;
+    const x1 = ax + vx * t;
+    const z1 = az + vz * t;
+    const nearby = samples.query({
+      minX: Math.min(x0, x1) - radius,
+      maxX: Math.max(x0, x1) + radius,
+      minZ: Math.min(z0, z1) - radius,
+      maxZ: Math.max(z0, z1) + radius,
+    });
+    for (const { x, z, idx } of nearby) {
+      if (env.roadSurface[idx] === surface) continue;
+      if (distToPolyline2d(x, z, segment) <= halfWidth) env.roadSurface[idx] = surface;
+    }
+    x0 = x1;
+    z0 = z1;
+  }
 };
 
 const repaveLane = (
@@ -133,20 +155,10 @@ const repaveLane = (
   const { points } = lane;
   if (points.length === 0) return;
   const halfWidth = lane.width * 0.5;
-  const reach = Math.ceil(halfWidth);
-  const index = indexLane(points, 0, points.length - 1);
-
-  // Distances are tested at vertex-relative samples. Each sample rounds to a grid cell for painting.
-  for (const [px, , pz] of points) {
-    for (let dz = -reach; dz <= reach; dz += env.cellSize) {
-      for (let dx = -reach; dx <= reach; dx += env.cellSize) {
-        const x = px + dx;
-        const z = pz + dz;
-        const idx = gridCellIndex(env, x, z);
-        const blocked = buildingsMask[idx] || env.roadMask[idx]! < 0.9;
-        if (!blocked && withinLane(index, x, z, halfWidth)) env.roadSurface[idx] = surface;
-      }
-    }
+  const samples = indexRepaveSamples(points, Math.ceil(halfWidth), env, buildingsMask);
+  // Each segment visits its local samples. Repeated vertices share the same indexed samples.
+  for (let i = Math.min(1, points.length - 1); i < points.length; i += 1) {
+    repaveSegment([points[Math.max(0, i - 1)]!, points[i]!], halfWidth, surface, env, samples);
   }
 };
 
