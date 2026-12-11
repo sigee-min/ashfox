@@ -286,20 +286,23 @@ const rotatePointXZ = (
   return [px + (x - px) * cos - (z - pz) * sin, pz + (x - px) * sin + (z - pz) * cos];
 };
 
-const propBoxRange = (
+/** Inclusive XZ footprint at the authored pose or an explicit candidate facing and position. */
+export const propCellRect = (
   spec: InteriorPropSpec,
-  x: number,
-  z: number,
-): readonly [number, number, number, number] => {
+  facing: CardinalFacing = spec.facing,
+  x: number = spec.at[0],
+  z: number = spec.at[2],
+): ZoneFootprint => {
   const [wB, dB] = spec.size ?? [1, 1];
-  const [rw, rd] = spec.facing === 'east' || spec.facing === 'west' ? [dB, wB] : [wB, dB];
+  const [rw, rd] = facing === 'east' || facing === 'west' ? [dB, wB] : [wB, dB];
   const u = SUBVOXEL_UNITS_PER_BLOCK;
-  return boxCellRange16({
+  const [x0, z0, x1, z1] = boxCellRange16({
     from_16: [x * u, 0, z * u],
     to_16: [(x + rw) * u, u, (z + rd) * u],
     pivot_16: [(x + rw / 2) * u, 0, (z + rd / 2) * u],
     rotation_y_deg: spec.rotation_deg ?? 0,
   });
+  return { x0, x1, z0, z1 };
 };
 
 /** Checks whether a prop's rotated XZ footprint fits inside bounds without enumerating cells. */
@@ -309,7 +312,7 @@ export const propFitsBounds = (
   z: number,
   bounds: ZoneFootprint,
 ): boolean => {
-  const [bx0, bz0, bx1, bz1] = propBoxRange(spec, x, z);
+  const { x0: bx0, z0: bz0, x1: bx1, z1: bz1 } = propCellRect(spec, spec.facing, x, z);
   if (bx0 < bounds.x0 || bx1 > bounds.x1 || bz0 < bounds.z0 || bz1 > bounds.z1) return false;
   return diningChairPoses(spec, x, z).every((pose) => {
     const [cx, cz] = [Math.floor(pose.cx), Math.floor(pose.cz)];
@@ -324,7 +327,7 @@ export const propFootprintCoords = (
   z: number,
   bounds?: ZoneFootprint,
 ): readonly (readonly [number, number])[] => {
-  const [bx0, bz0, bx1, bz1] = propBoxRange(spec, x, z);
+  const { x0: bx0, z0: bz0, x1: bx1, z1: bz1 } = propCellRect(spec, spec.facing, x, z);
   const cx0 = bounds ? Math.max(bx0, bounds.x0) : bx0;
   const cz0 = bounds ? Math.max(bz0, bounds.z0) : bz0;
   const cx1 = bounds ? Math.min(bx1, bounds.x1) : bx1;

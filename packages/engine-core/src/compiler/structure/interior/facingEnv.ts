@@ -1,21 +1,12 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { OPPOSITE } from '../gridQuery';
-import {
-  SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorPropKind,
-  type InteriorPropSpec,
-  type InteriorRoomInput,
-} from './contract';
+import type { InteriorPropKind, InteriorPropSpec, InteriorRoomInput } from './contract';
 import { packCellKey } from '../tiles/voxelKey';
 import { isInsideBounds, type InteriorBounds } from './occupancy';
-import { boxCellRange16, resolveZoneRect, snapRotateFacing } from './zoneRect';
+import { propCellRect, resolveZoneRect, snapRotateFacing, type ZoneFootprint } from './zoneRect';
 
-export interface CellRect {
-  readonly x0: number;
-  readonly x1: number;
-  readonly z0: number;
-  readonly z1: number;
-}
+export { propCellRect };
+export type CellRect = ZoneFootprint;
 
 export const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   north: [0, -1],
@@ -105,22 +96,6 @@ export const effectiveFacingFor = (facing: CardinalFacing, rotationDeg?: number)
 
 export const effectivePropFacing = (spec: InteriorPropSpec): CardinalFacing =>
   effectiveFacingFor(spec.facing, spec.rotation_deg);
-
-export const propCellRect = (
-  spec: InteriorPropSpec,
-  facingOverride: CardinalFacing = spec.facing,
-): CellRect => {
-  const [wB, dB] = spec.size ?? [1, 1];
-  const [rw, rd] = facingOverride === 'east' || facingOverride === 'west' ? [dB, wB] : [wB, dB];
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  const [x0, z0, x1, z1] = boxCellRange16({
-    from_16: [spec.at[0] * u, 0, spec.at[2] * u],
-    to_16: [(spec.at[0] + rw) * u, u, (spec.at[2] + rd) * u],
-    pivot_16: [(spec.at[0] + rw / 2) * u, 0, (spec.at[2] + rd / 2) * u],
-    rotation_y_deg: spec.rotation_deg ?? 0,
-  });
-  return { x0, x1, z0, z1 };
-};
 
 export const frontCellsOfRect = (
   rect: CellRect,
