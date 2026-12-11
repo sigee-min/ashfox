@@ -1,4 +1,4 @@
-import { conjugateQuat } from '../../animation/quat';
+import { localVectorOf } from '../../animation/worldPose';
 import { dot3, sub3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
@@ -52,17 +52,8 @@ const IDENTITY_AXES = {
   zAxis: [0, 0, 1] as Vec3,
 };
 
-const unscaleAxis = (v: number, s: number): number => (Math.abs(s) > 1e-6 ? v / s : v);
-
-const worldToJointLocal = (point: Vec3, pose: PosedTransform | undefined): Vec3 => {
-  if (!pose) return point;
-  const unrot = rotateVec(conjugateQuat(pose.quat), sub3(point, pose.pos));
-  return [
-    unscaleAxis(unrot[0], pose.scale[0]),
-    unscaleAxis(unrot[1], pose.scale[1]),
-    unscaleAxis(unrot[2], pose.scale[2]),
-  ];
-};
+const worldToJointLocal = (point: Vec3, pose: PosedTransform | undefined): Vec3 =>
+  pose ? localVectorOf(pose, sub3(point, pose.pos)) : point;
 
 const toGripFramePoint = (point: Vec3, frame: GripFrame): Vec3 => {
   const rel = sub3(worldToJointLocal(point, frame.jointPose), frame.origin);

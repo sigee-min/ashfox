@@ -1,5 +1,6 @@
 import { compareText, round2 } from '@ashfox/internal-contracts';
-import { add3, mul3 } from '../../math/vec3';
+import { worldPointOf } from '../../animation/worldPose';
+import { add3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AssetAuthoringTelemetry } from '../../model/telemetry';
@@ -19,7 +20,7 @@ import {
   transformObb,
   type PosedTransform,
 } from './poseObb';
-import { obbPenetrationDepth } from './silhouette';
+import { obbPenetrationDepth } from './shearedBox';
 
 interface SeatTarget {
   readonly label: string;
@@ -111,7 +112,7 @@ const checkSeatClearance = (
       },
     };
   }
-  const seatWorld = add3(pose.pos, rotateVec(pose.quat, mul3(seat.localOffset, pose.scale)));
+  const seatWorld = worldPointOf(pose, seat.localOffset);
   for (const dy of SEAT_PROBE_HEIGHTS) {
     const localUp: Vec3 = [seat.upAxis[0] * dy, seat.upAxis[1] * dy, seat.upAxis[2] * dy];
     const probe = add3(seatWorld, rotateVec(pose.quat, localUp));

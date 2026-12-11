@@ -1,7 +1,6 @@
-import { add3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { Quat, RigJoint } from './contract';
-import { IDENTITY_QUAT, mulQuat, rotateVec3ByQuat } from './quat';
+import { IDENTITY_WORLD, composeWorldPose, worldPoseFromTrs, type WorldPose } from './worldPose';
 
 interface IndexedRigJoint {
   readonly joint: RigJoint;
@@ -13,11 +12,6 @@ export interface RigJointIndex {
   readonly childrenByParent: ReadonlyMap<string, readonly RigJoint[]>;
   readonly order: readonly IndexedRigJoint[];
 }
-
-const ORIGIN_TRANSFORM: { readonly pos: Vec3; readonly quat: Quat } = {
-  pos: [0, 0, 0],
-  quat: IDENTITY_QUAT,
-};
 
 const collectRigMaps = (
   joints: readonly RigJoint[],
@@ -86,24 +80,31 @@ export const buildRigJointIndex = (joints: readonly RigJoint[]): RigJointIndex =
   };
 };
 
-/** Evaluate world-space transforms for a pose in O(N) using a precomputed RigJointIndex. */
+interface LocalJointTrs {
+  readonly position: Vec3;
+  readonly rotation: Quat;
+  readonly scale: Vec3;
+}
+
+/**
+ * Evaluate parent-first TRS world poses for a sampled local pose in O(N) using a precomputed
+ * RigJointIndex. Parent rotation and accumulated scale both apply to child offsets, so bake
+ * FK consumers (IK, secondary forcing) share the rendered/exported world space.
+ */
 export const computeWorldTransforms = (
   rigIndex: RigJointIndex,
-  localPose: Readonly<Record<string, { readonly position: Vec3; readonly rotation: Quat }>>,
-): Map<string, { readonly pos: Vec3; readonly quat: Quat }> => {
-  const world = new Map<string, { readonly pos: Vec3; readonly quat: Quat }>();
+  localPose: Readonly<Record<string, LocalJointTrs>>,
+): Map<string, WorldPose> => {
+  const world = new Map<string, WorldPose>();
   for (const { joint, parentId } of rigIndex.order) {
     const local = localPose[joint.id];
     if (!local) continue;
     if (!joint.parentId) {
-      world.set(joint.id, { pos: local.position, quat: local.rotation });
+      world.set(joint.id, worldPoseFromTrs(local.position, local.rotation, local.scale));
       continue;
     }
-    const parent = (parentId ? world.get(parentId) : undefined) ?? ORIGIN_TRANSFORM;
-    world.set(joint.id, {
-      pos: add3(parent.pos, rotateVec3ByQuat(local.position, parent.quat)),
-      quat: mulQuat(parent.quat, local.rotation),
-    });
+    const parent = (parentId ? world.get(parentId) : undefined) ?? IDENTITY_WORLD;
+    world.set(joint.id, composeWorldPose(parent, local.position, local.rotation, local.scale));
   }
   return world;
 };
