@@ -124,31 +124,62 @@ type ShapeBuilder = (
   g: boolean,
   trimTile: string,
 ) => readonly LocalBoxSpec[];
-const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeBuilder>> = {
-  stair: (_d, p, f) => stairBoxes(p.properties, f),
-  slab: (_d, p) => slabBoxes(p.properties),
-  fence: (_d, p) => fenceBoxes(p.properties),
-  wall: (_d, p) => wallBoxes(p.properties),
-  pane: (d, p, _f, glow, t) =>
-    d.glazed ? glassPaneBoxes(p, glow, t) : ironBarsBoxes(p.properties),
-  vine: (_d, p) => vineBoxes(p.properties),
-  door: (d, p, f, _g, t) => doorBoxes(d, p.properties, f, t),
-  lantern: (_d, p) => lanternBoxes(p.properties),
-  torch: (_d, p, f) => torchBoxes(p.name, f),
-  campfire: () => campfireBoxes(),
-  bed: (_d, p, f, _g, t) => bedBoxes(p.properties, f, t),
-  anvil: (_d, _p, f) => anvilBoxes(f),
-  table: (_d, _p, _f, _g, t) => tableBoxes(t),
-  chest: (_d, _p, f) => [
+
+interface ShapeRecipeRequirements {
+  readonly needsTrim: boolean;
+  readonly needsGlow: boolean;
+}
+
+const REQ_NONE: ShapeRecipeRequirements = Object.freeze({ needsTrim: false, needsGlow: false });
+const REQ_TRIM: ShapeRecipeRequirements = Object.freeze({ needsTrim: true, needsGlow: false });
+const REQ_TRIM_GLOW: ShapeRecipeRequirements = Object.freeze({ needsTrim: true, needsGlow: true });
+
+interface ShapeRecipe {
+  readonly requirements:
+    ShapeRecipeRequirements | ((d: BlockDescriptor) => ShapeRecipeRequirements);
+  readonly build: ShapeBuilder;
+}
+
+const recipe = (
+  build: ShapeBuilder,
+  requirements: ShapeRecipe['requirements'] = REQ_NONE,
+): ShapeRecipe => ({ requirements, build });
+
+const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeRecipe>> = {
+  stair: recipe((_d, p, f) => stairBoxes(p.properties, f)),
+  slab: recipe((_d, p) => slabBoxes(p.properties)),
+  fence: recipe((_d, p) => fenceBoxes(p.properties)),
+  wall: recipe((_d, p) => wallBoxes(p.properties)),
+  pane: recipe(
+    (d, p, _f, glow, t) => (d.glazed ? glassPaneBoxes(p, glow, t) : ironBarsBoxes(p.properties)),
+    (d) => (d.glazed ? REQ_TRIM_GLOW : REQ_NONE),
+  ),
+  vine: recipe((_d, p) => vineBoxes(p.properties)),
+  door: recipe((d, p, f, _g, t) => doorBoxes(d, p.properties, f, t), REQ_TRIM),
+  lantern: recipe((_d, p) => lanternBoxes(p.properties)),
+  torch: recipe((_d, p, f) => torchBoxes(p.name, f)),
+  campfire: recipe(() => campfireBoxes()),
+  bed: recipe((_d, p, f, _g, t) => bedBoxes(p.properties, f, t), REQ_TRIM),
+  anvil: recipe((_d, _p, f) => anvilBoxes(f)),
+  table: recipe((_d, _p, _f, _g, t) => tableBoxes(t), REQ_TRIM),
+  chest: recipe((_d, _p, f) => [
     { from: [1, 0, 1], to: [15, 14, 15] },
     rotateBox({ from: [7, 7, 0], to: [9, 11, 1] }, f),
-  ],
-  ladder: (_d, _p, f) => [rotateBox({ from: [0, 0, 14], to: [16, 16, 16] }, f)],
-  trapdoor: (_d, p, f) => trapdoorBoxes(p.properties, f),
+  ]),
+  ladder: recipe((_d, _p, f) => [rotateBox({ from: [0, 0, 14], to: [16, 16, 16] }, f)]),
+  trapdoor: recipe((_d, p, f) => trapdoorBoxes(p.properties, f)),
 };
 
 const missingShape = (shape: BlockDescriptor['shape']): never => {
   throw new Error(`Block shape "${shape}" has no sub-block box builder.`);
+};
+
+/** Declares which per-voxel context lookups a shape recipe consumes. */
+export const shapeRecipeRequirements = (desc: BlockDescriptor): ShapeRecipeRequirements => {
+  if (STATIC_SHAPES[desc.shape]) return REQ_NONE;
+  const entry = DYNAMIC_SHAPES[desc.shape];
+  if (!entry) return missingShape(desc.shape);
+  return typeof entry.requirements === 'function' ? entry.requirements(desc) : entry.requirements;
 };
 
 /** Emits geometry from block state properties; connection directions are resolved by the solver. */
@@ -160,7 +191,7 @@ export const shapeBoxSpecs = (
   trimTile = '',
 ): readonly LocalBoxSpec[] =>
   STATIC_SHAPES[desc.shape] ??
-  DYNAMIC_SHAPES[desc.shape]?.(desc, parsed, facing, interiorGlow, trimTile) ??
+  DYNAMIC_SHAPES[desc.shape]?.build(desc, parsed, facing, interiorGlow, trimTile) ??
   missingShape(desc.shape);
 
 const occAt = (occ: Uint8Array, axis: 0 | 1 | 2, s: number, u: number, v: number): number =>

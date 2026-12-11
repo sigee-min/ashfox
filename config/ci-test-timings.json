@@ -225,6 +225,7 @@
       "packages/engine-core/tests/program/modernlife.test.ts": 11958,
       "packages/engine-core/tests/program/msunit.test.ts": 8,
       "packages/engine-core/tests/program/nightlamps.test.ts": 46,
+      "packages/engine-core/tests/program/nonfulltrim.test.ts": 1500,
       "packages/engine-core/tests/program/parametric.test.ts": 563,
       "packages/engine-core/tests/program/pbrprim.test.ts": 1223,
       "packages/engine-core/tests/program/perfbudget.test.ts": 201,

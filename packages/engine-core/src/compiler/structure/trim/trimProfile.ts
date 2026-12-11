@@ -226,19 +226,68 @@ export const resolveStructureTrimProfile = (
   });
 };
 
+interface CachedRoomTrim {
+  readonly x0: number;
+  readonly y0: number;
+  readonly z0: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly z1: number;
+  readonly profile: TrimProfile;
+}
+
+interface RoomTrimIndex {
+  readonly rooms: readonly CachedRoomTrim[];
+  readonly byRoomId: ReadonlyMap<string, TrimProfile>;
+}
+
+type GridInteriors = NonNullable<StructureGrid['interiors']>;
+
+const ROOM_TRIM_CACHE = new WeakMap<GridInteriors, RoomTrimIndex>();
+
+const buildRoomTrimIndex = (interiors: GridInteriors): RoomTrimIndex => {
+  const rooms: CachedRoomTrim[] = [];
+  const byRoomId = new Map<string, TrimProfile>();
+  for (const room of interiors) {
+    const archSpec = room.input.architecture;
+    const profile = resolveTrimProfile(room.input.style_dna.arch, {
+      trimTile: archSpec.trim_tile,
+      accentHex: archSpec.strip_light_color ?? archSpec.accent_color,
+    });
+    const [x0, y0, z0] = room.input.bounds_from;
+    const [x1, y1, z1] = room.input.bounds_to;
+    rooms.push({
+      x0: x0 - 1,
+      y0,
+      z0: z0 - 1,
+      x1: x1 + 1,
+      y1: y1 + 1,
+      z1: z1 + 1,
+      profile,
+    });
+    if (!byRoomId.has(room.room_id)) byRoomId.set(room.room_id, profile);
+  }
+  return { rooms, byRoomId };
+};
+
+const getRoomTrimIndex = (interiors: GridInteriors): RoomTrimIndex => {
+  let index = ROOM_TRIM_CACHE.get(interiors);
+  if (!index) {
+    index = buildRoomTrimIndex(interiors);
+    ROOM_TRIM_CACHE.set(interiors, index);
+  }
+  return index;
+};
+
 /** Resolve the TrimProfile for a named room, falling back to structure profile. */
 export const resolveRoomTrimProfile = (
   grid: StructureGrid,
   roomName: string,
   fallback: TrimProfile,
 ): TrimProfile => {
-  const match = grid.interiors?.find((room) => room.room_id === roomName);
-  if (!match) return fallback;
-  const archSpec = match.input.architecture;
-  return resolveTrimProfile(match.input.style_dna.arch, {
-    trimTile: archSpec.trim_tile,
-    accentHex: archSpec.strip_light_color ?? archSpec.accent_color,
-  });
+  const interiors = grid.interiors;
+  if (!interiors || interiors.length === 0) return fallback;
+  return getRoomTrimIndex(interiors).byRoomId.get(roomName) ?? fallback;
 };
 
 /** Resolve the TrimProfile at a voxel cell coordinate from enclosing room interior or fallback. */
@@ -250,15 +299,14 @@ export const resolveTrimProfileAt = (
   fallback?: TrimProfile,
 ): TrimProfile => {
   const base = fallback ?? resolveStructureTrimProfile(grid);
-  const match = grid.interiors?.find((room) => {
-    const [x0, y0, z0] = room.input.bounds_from;
-    const [x1, y1, z1] = room.input.bounds_to;
-    return x >= x0 - 1 && x <= x1 + 1 && y >= y0 && y <= y1 + 1 && z >= z0 - 1 && z <= z1 + 1;
-  });
-  if (!match) return base;
-  const archSpec = match.input.architecture;
-  return resolveTrimProfile(match.input.style_dna.arch, {
-    trimTile: archSpec.trim_tile,
-    accentHex: archSpec.strip_light_color ?? archSpec.accent_color,
-  });
+  const interiors = grid.interiors;
+  if (!interiors || interiors.length === 0) return base;
+  const rooms = getRoomTrimIndex(interiors).rooms;
+  for (let i = 0; i < rooms.length; i += 1) {
+    const r = rooms[i]!;
+    if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1 && z >= r.z0 && z <= r.z1) {
+      return r.profile;
+    }
+  }
+  return base;
 };
