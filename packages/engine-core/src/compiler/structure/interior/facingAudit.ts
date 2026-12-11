@@ -1,12 +1,15 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { InteriorPropSpec, InteriorRoomInput } from './contract';
-import { isWalkableForAccess, type InteriorAccessContext } from './facingAccess';
+import {
+  isWalkableForAccess,
+  isWallBackedFrontBlockedWithOpenBack,
+  type InteriorAccessContext,
+} from './facingAccess';
 import {
   FACING_DIR,
   FOCAL_PROP_KINDS,
   SEAT_PROP_KINDS,
   WALL_BACKED_KINDS,
-  backCellsOfRect,
   effectivePropFacing,
   findFocalAlongRay,
   findPropAtCell,
@@ -81,14 +84,12 @@ const checkBackwardsWallFurniture = (ctx: InteriorAccessContext): SemanticAuditG
     const f = effectivePropFacing(p);
     const rect = propCellRect(p);
     const front = frontCellsOfRect(rect, f);
-    const back = backCellsOfRect(rect, f);
     const frontHitsWall = front.some(([x, z]) =>
       isWallOrPartitionCell(ctx.env, x, z, p.at[1], p.zone_id),
     );
-    const frontBlockedWithOpenBack =
-      p.mount_on !== 'wall' &&
-      front.every(([x, z]) => !isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id)) &&
-      back.some(([x, z]) => isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id));
+    const open = (x: number, z: number): boolean =>
+      isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id);
+    const frontBlockedWithOpenBack = isWallBackedFrontBlockedWithOpenBack(p, rect, f, open);
     if (frontHitsWall || frontBlockedWithOpenBack) {
       targets.push(p.id);
       details.push(`${p.id} (facing ${f} at ${p.at.join(',')})`);
