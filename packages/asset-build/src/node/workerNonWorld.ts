@@ -190,7 +190,7 @@ export const runBuildModelTask = async (
   };
 };
 
-export type NonWorldTaskHandlerMap = Partial<{
+type NonWorldTaskHandlerMap = Partial<{
   readonly [K in NonWorldWorkerTaskInput['kind']]: (
     task: Extract<NonWorldWorkerTaskInput, { readonly kind: K }>,
   ) => Promise<NonWorldWorkerTaskResult> | NonWorldWorkerTaskResult;

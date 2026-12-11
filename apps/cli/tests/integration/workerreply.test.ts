@@ -17,6 +17,7 @@ import {
 } from '@ashfox/engine-core';
 import type { Artifact } from '../../../../packages/asset-build/src/bundle/contract';
 import type { ResolvedBuildEntry } from '../../../../packages/asset-build/src/node/bundleCache';
+import { loadDomainBuildExecutor } from '../../../../packages/asset-build/src/node/domainEntries';
 import type { PlannedEntry } from '../../../../packages/asset-build/src/node/entryPlan';
 import { entrySelectorKey } from '../../../../packages/asset-build/src/node/planLayout';
 import { resolveUncachedSoundBuilds } from '../../../../packages/asset-build/src/node/soundCompile';
@@ -26,10 +27,7 @@ import {
   collectOwnedTransfers,
   createWorkerPool,
 } from '../../../../packages/asset-build/src/node/workerPool';
-import {
-  executeWorkerTask,
-  poolWorkerModulePath,
-} from '../../../../packages/asset-build/src/node/workerTask';
+import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
 
 type WorkerTaskInput = Parameters<typeof executeWorkerTask>[0];
 import { packWorldBuffer } from '../../../../packages/asset-build/src/node/worldShared';
@@ -93,7 +91,7 @@ const openProbe = () => {
     env: { ...process.env, ASHFOX_JOBS: '2' },
     workerData: {
       register: require.resolve('../../../../scripts/tests/tsRegister.js'),
-      modulePath: poolWorkerModulePath(),
+      modulePath: loadDomainBuildExecutor(['world']).workerModulePath,
       probe: channel.port2,
     },
     transferList: [channel.port2],
@@ -400,7 +398,13 @@ const assertSoundBuilds = async (probe: Probe): Promise<void> => {
   assert.ok(
     second.audit.hardGates.some((gate) => gate.id === 'variant_distinctness' && !gate.passed),
   );
-  const pool = createWorkerPool(poolWorkerModulePath(), 2, undefined, 1, true);
+  const pool = createWorkerPool(
+    loadDomainBuildExecutor(['sound']).workerModulePath,
+    2,
+    undefined,
+    1,
+    true,
+  );
   const post = mock.method(Worker.prototype, 'postMessage');
   const dispatched = () =>
     post.mock.calls.filter(
