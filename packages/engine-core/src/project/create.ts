@@ -12,6 +12,7 @@ interface CreateProjectDocumentInput {
   name: string;
   revision: Revision;
   createdAt: string;
+  updatedAt?: string;
 }
 
 interface CompiledModelDocumentOptions {
@@ -37,6 +38,7 @@ export const createProjectDocument = ({
   name,
   revision,
   createdAt,
+  updatedAt,
 }: CreateProjectDocumentInput): ProjectDocument => {
   const timestamp = requiredText(createdAt, 'Creation timestamp');
   return {
@@ -66,7 +68,7 @@ export const createProjectDocument = ({
     textures: {},
     animations: {},
     createdAt: timestamp,
-    updatedAt: timestamp,
+    updatedAt: updatedAt === undefined ? timestamp : requiredText(updatedAt, 'Update timestamp'),
   };
 };
 
@@ -75,14 +77,13 @@ export const compiledModelToProjectDocument = (
   model: CompiledModel,
   options: CompiledModelDocumentOptions = {},
 ): ProjectDocument => {
-  const createdAt = options.createdAt ?? DEFAULT_MODEL_TIMESTAMP;
   const document = createProjectDocument({
     id: options.id ?? model.id,
     name: options.name ?? model.name,
     revision: options.revision ?? 'compiled-1',
-    createdAt,
+    createdAt: options.createdAt ?? DEFAULT_MODEL_TIMESTAMP,
+    updatedAt: options.updatedAt,
   });
-  document.updatedAt = options.updatedAt ?? createdAt;
   document.settings.forward = model.forward;
   document.settings.textureResolution = {
     width: model.textureResolution[0],
