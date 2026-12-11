@@ -411,3 +411,41 @@ export const prepareMaskSdf = (
     return { ...bestSample, dist: acc };
   };
 };
+
+/** Sample a pre-computed canvas SDF field bilinearly at subpixel coordinate `(sx, sy)`. */
+const sampleSdfField = (
+  field: Float32Array,
+  width: number,
+  height: number,
+  sx: number,
+  sy: number,
+): number => {
+  const fx = Math.max(0, Math.min(width - 1.0001, sx - 0.5));
+  const fy = Math.max(0, Math.min(height - 1.0001, sy - 0.5));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const x1 = Math.min(width - 1, x0 + 1);
+  const y1 = Math.min(height - 1, y0 + 1);
+  const a = field[y0 * width + x0]!;
+  const b = field[y0 * width + x1]!;
+  const c = field[y1 * width + x0]!;
+  const d = field[y1 * width + x1]!;
+  return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
+};
+
+export const withClipField = (
+  evalSdf: (px: number, py: number) => SdfSample,
+  width: number,
+  height: number,
+  clipField: Float32Array | null,
+  inset: number,
+): ((px: number, py: number) => SdfSample) => {
+  if (!clipField) return evalSdf;
+  return (px, py) => {
+    const s = evalSdf(px, py);
+    const cd = sampleSdfField(clipField, width, height, px, py) + inset;
+    return cd > s.dist ? { ...s, dist: cd } : s;
+  };
+};

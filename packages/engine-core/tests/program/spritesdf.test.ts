@@ -5,7 +5,12 @@ import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
 import { prepareBadgeSdf } from '../../src/compiler/sprite/sdfBadge';
 import { rasterizePartMaskSdf } from '../../src/compiler/sprite/shapes';
-import type { BadgeVariant, Point, ShapeSpec, SpriteMask } from '../../src/project/sprite/contract';
+import {
+  type BadgeVariant,
+  type Point,
+  type ShapeSpec,
+  type SpriteMask,
+} from '../../src/project/sprite/contract';
 import { readSpriteDocument } from '../../src/project/sprite/read';
 
 const sample = (shape: ShapeSpec, x: number, y: number): number =>
