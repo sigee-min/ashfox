@@ -21,8 +21,18 @@ import { ProjectExportError } from '../../src/export/contract';
 import { compileMinecraftAnimationChannel } from '../../src/export/minecraft/channel';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
+import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/animation/samples';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { exportProject } from '../export/fixture';
+
+const POS_STEP_MOTION = `motion pos_step_only for Rig {
+    duration = 1.0s; fps = 20; loop = once; rest_relative = true;
+    track root.position {
+      key 0.0s = (0u, 0u, 0u) step;
+      key 0.37s = (3u, 0u, 0u) step;
+      key 0.73s = (6u, 0u, 0u) step;
+    }
+  }`;
 
 const SOURCE = `ashfox 1
 model wolf {
@@ -72,14 +82,7 @@ model wolf {
       key 1.0s = (1, 1, 1) linear;
     }
   }
-  motion pos_step_only for Rig {
-    duration = 1.0s; fps = 20; loop = once; rest_relative = true;
-    track root.position {
-      key 0.0s = (0u, 0u, 0u) step;
-      key 0.37s = (3u, 0u, 0u) step;
-      key 0.73s = (6u, 0u, 0u) step;
-    }
-  }
+  ${POS_STEP_MOTION}
   motion fractional_step for Rig {
     duration = 1.0s; fps = 20; loop = once; rest_relative = true;
     track root.position {
@@ -331,6 +334,67 @@ const pending = (async () => {
   const mixedAnim = anims.find((a) => a.name === 'mixed_all');
   assert.equal(mixedAnim?.samplers.length, 3);
   assert.ok(mixedAnim?.samplers.every((s) => s.interpolation === 'LINEAR'));
+  // Two authored STEP changes in one Float32 bucket survive canonical lowering,
+  // but cannot both be represented in a glTF input accessor.
+  const collisionProject = exportProject(
+    SOURCE.replace(
+      POS_STEP_MOTION,
+      `motion pos_step_only for Rig {
+        duration = 2s; fps = 20; loop = once; rest_relative = true;
+        track root.position {
+          key 0s = (0u, 0u, 0u) step;
+          key 1s = (1u, 0u, 0u) step;
+          key 1.00000002s = (2u, 0u, 0u) step;
+        }
+      }`,
+    ),
+    'step-collision',
+  );
+  const collisionClip = Object.values(collisionProject.document.animations).find(
+    (c) => c.name === 'pos_step_only',
+  )!;
+  const collisionChannel = Object.values(collisionClip.channels).find(
+    (c) => c.property === 'position',
+  )!;
+  assert.deepEqual(
+    collisionChannel.keys.map((k) => [k.timeSeconds, k.value, k.interpolation]),
+    [
+      [0, [0, 0, 0], 'step'],
+      [1, [1, 0, 0], 'step'],
+      [1.00000002, [2, 0, 0], 'step'],
+    ],
+  );
+  assert.equal(Math.fround(1.00000002), 1);
+  await assert.rejects(
+    () =>
+      compileProjectBundleResolved(
+        collisionProject,
+        readExportAdapterInput({ target: 'glb', modelPath: 'stepbox' }),
+        { resolveBlob: async (blob) => textures.get(blob.key) ?? null },
+      ),
+    (err: unknown) =>
+      err instanceof ProjectExportError &&
+      err.findings.some(
+        (finding) =>
+          finding.code === 'animation.key_order' &&
+          finding.severity === 'error' &&
+          finding.path === `animations.${collisionClip.id}.channels.${collisionChannel.id}` &&
+          finding.clipIds?.includes(collisionClip.id) &&
+          finding.entityIds?.includes(collisionChannel.targetNodeId) &&
+          finding.message.includes('[1, 1.00000002]') &&
+          finding.message.includes('Float32'),
+      ),
+  );
+
+  // A redundant STEP sample in the same bucket can still be optimized away.
+  const optimized = optimizeGltfAnimationSamples(collisionChannel, {
+    times: [0, 1, 1.00000002, 2],
+    values: [0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+    componentCount: 3,
+    interpolation: 'STEP',
+  });
+  assert.deepEqual(optimized.times, [0, 1, 2]);
+  assert.deepEqual(optimized.values, [0, 0, 0, 1, 0, 0, 1, 0, 0]);
 })();
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
   .__ashfoxEngineTestPromises;

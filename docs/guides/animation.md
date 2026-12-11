@@ -166,7 +166,9 @@ time, even if it lies between the regular bake samples. Antiphase mirrors use
 the same key timing on each side of their wrap. Hitstop freezes the authored
 pose on every joint; its freeze and shake transitions use right-continuous
 timing (the new state starts at the boundary). Target formats can impose their
-own timestamp and interpolation precision limits.
+own timestamp and interpolation precision limits. glTF rejects a STEP sampler
+when retained key times collide in Float32, rather than dropping a value change
+or emitting an invalid time accessor.
 
 ## Set loop and duration behavior
 

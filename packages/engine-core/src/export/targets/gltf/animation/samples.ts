@@ -1,4 +1,5 @@
 import type { TransformChannel } from '../../../../model';
+import { ProjectExportError } from '../../../contract';
 import {
   gltfMixedStepTransitions,
   isMixedStepLinearChannel,
@@ -34,6 +35,30 @@ const retainedStepIndices = (samples: GltfAnimationSamples): number[] => {
   }
   retained.push(last);
   return retained;
+};
+
+/** Reject only collisions that survive STEP value-change optimization. */
+const assertRetainedStepTimeOrder = (
+  channel: TransformChannel,
+  times: readonly number[],
+  context?: DecimationDiagnosticContext,
+): void => {
+  for (let index = 1; index < times.length; index += 1) {
+    const previous = times[index - 1]!;
+    const current = times[index]!;
+    if (Math.fround(current) > Math.fround(previous)) continue;
+    throw new ProjectExportError('glTF STEP animation timestamp collision.', [
+      {
+        code: 'animation.key_order',
+        severity: 'error',
+        path: context?.path ?? `animations.channels.${channel.id}`,
+        message: `Retained glTF STEP timestamps [${previous}, ${current}] are not strictly increasing in Float32.`,
+        fix: 'Separate retained STEP key times so adjacent timestamps remain distinct in IEEE-754 Float32.',
+        ...(context?.clipId !== undefined ? { clipIds: [context.clipId] } : {}),
+        ...(context?.entityId !== undefined ? { entityIds: [context.entityId] } : {}),
+      },
+    ]);
+  }
 };
 
 const sampleIndexAt = (samples: GltfAnimationSamples, time: number): number => {
@@ -81,10 +106,12 @@ export const optimizeGltfAnimationSamples = (
           undefined,
           context,
         );
+  const times = retained.map((index) => samples.times[index]!);
+  if (samples.interpolation === 'STEP') assertRetainedStepTimeOrder(channel, times, context);
   const values = retained.flatMap((index) => sampleValue(samples, index));
   return {
     ...samples,
-    times: retained.map((index) => samples.times[index]!),
+    times,
     values: channel.property === 'rotation' ? alignQuatSequence(values) : values,
   };
 };
