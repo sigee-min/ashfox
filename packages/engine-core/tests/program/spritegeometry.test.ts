@@ -385,9 +385,6 @@ const isolatedOutlineAlpha = (size: number, x: number, y: number) => {
     height: size,
     stage: 'shade',
     pixelCtx: {
-      width: size,
-      height: size,
-      wrap: false,
       shadeOnly: true,
       silhouetteRgb: null,
       ramps: new Map(),

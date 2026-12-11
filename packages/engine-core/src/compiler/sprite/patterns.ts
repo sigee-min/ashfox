@@ -349,53 +349,133 @@ const wrapDelta = (d: number, size: number, wrap: boolean): number => {
   return d;
 };
 
-const evalCrack = (
-  p: Extract<SpritePatternSpec, { kind: 'crack' }>,
-  x: number,
-  y: number,
+const CRACK_WOBBLE_AMP = 0.9;
+const CRACK_HALF_WIDTH = 0.75;
+const CRACK_AABB_PAD = CRACK_WOBBLE_AMP + CRACK_HALF_WIDTH + 1e-6;
+const WRAP_OFFSETS = [-1, 0, 1] as const;
+const SINGLE_OFFSET = [0] as const;
+
+interface CrackSegment {
+  readonly x1: number;
+  readonly y1: number;
+  readonly ux: number;
+  readonly uy: number;
+  readonly len: number;
+  readonly phase: number;
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+}
+
+/** Precomputed per-layer pattern state shared across all pixels of a layer. */
+export interface PreparedPattern {
+  readonly spec: SpritePatternSpec;
+  readonly w: number;
+  readonly h: number;
+  readonly wrap: boolean;
+  readonly crackSegments: readonly CrackSegment[] | undefined;
+}
+
+const pushCrackCopies = (
+  out: CrackSegment[],
+  base: Omit<CrackSegment, 'minX' | 'maxX' | 'minY' | 'maxY'>,
+  rel: readonly [number, number, number, number],
   w: number,
   h: number,
   wrap: boolean,
-  baseMaterial: string,
-): PatternSample => {
+): void => {
+  const [minRx, maxRx, minRy, maxRy] = rel;
+  const offsets = wrap ? WRAP_OFFSETS : SINGLE_OFFSET;
+  for (const sy of offsets) {
+    const [minY, maxY] = [base.y1 + sy * h + minRy, base.y1 + sy * h + maxRy];
+    if (wrap && (maxY < 0 || minY > h)) continue;
+    for (const sx of offsets) {
+      const [minX, maxX] = [base.x1 + sx * w + minRx, base.x1 + sx * w + maxRx];
+      if (wrap && (maxX < 0 || minX > w)) continue;
+      out.push({ ...base, minX, maxX, minY, maxY });
+    }
+  }
+};
+
+const buildCrackSegments = (
+  p: Extract<SpritePatternSpec, { kind: 'crack' }>,
+  w: number,
+  h: number,
+  wrap: boolean,
+): readonly CrackSegment[] => {
+  const out: CrackSegment[] = [];
+  const minDim = Math.min(w, h);
   for (let i = 0; i < p.count; i += 1) {
     const x1 = hash2d(i, 1, p.seed) * w;
     const y1 = hash2d(i, 2, p.seed) * h;
     const angle = hash2d(i, 3, p.seed) * Math.PI * 2;
-    const len = (0.18 + hash2d(i, 4, p.seed) * 0.16) * Math.min(w, h);
-    const ux = Math.cos(angle);
-    const uy = Math.sin(angle);
-    const rx = wrapDelta(x + 0.5 - x1, w, wrap);
-    const ry = wrapDelta(y + 0.5 - y1, h, wrap);
-    const along = rx * ux + ry * uy;
-    if (along < 0 || along > len) continue;
-    const wobble = Math.sin((along / Math.max(1, len)) * Math.PI * 2 + i * 2.1) * 0.9;
-    const perp = Math.abs(-rx * uy + ry * ux - wobble);
-    if (perp <= 0.75) {
-      return {
-        active: true,
-        material: p.crack_material ?? baseMaterial,
-        toneDelta: -0.9,
-      };
+    const len = (0.18 + hash2d(i, 4, p.seed) * 0.16) * minDim;
+    const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
+    const [dx, dy] = [len * ux, len * uy];
+    const [padX, padY] = [Math.abs(uy) * CRACK_AABB_PAD, Math.abs(ux) * CRACK_AABB_PAD];
+    const rel = [
+      Math.min(0, dx) - padX,
+      Math.max(0, dx) + padX,
+      Math.min(0, dy) - padY,
+      Math.max(0, dy) + padY,
+    ] as const;
+    pushCrackCopies(out, { x1, y1, ux, uy, len, phase: i * 2.1 }, rel, w, h, wrap);
+  }
+  return out;
+};
+
+const evalCrack = (
+  prepared: PreparedPattern,
+  p: Extract<SpritePatternSpec, { kind: 'crack' }>,
+  x: number,
+  y: number,
+  baseMaterial: string,
+): PatternSample => {
+  const { w, h, wrap, crackSegments: segments } = prepared;
+  const [px, py] = [x + 0.5, y + 0.5];
+  for (let i = 0; i < segments!.length; i += 1) {
+    const seg = segments![i]!;
+    if (px < seg.minX || px > seg.maxX || py < seg.minY || py > seg.maxY) continue;
+    const rx = wrapDelta(px - seg.x1, w, wrap);
+    const ry = wrapDelta(py - seg.y1, h, wrap);
+    const along = rx * seg.ux + ry * seg.uy;
+    if (along < 0 || along > seg.len) continue;
+    const wobble =
+      Math.sin((along / Math.max(1, seg.len)) * Math.PI * 2 + seg.phase) * CRACK_WOBBLE_AMP;
+    if (Math.abs(-rx * seg.uy + ry * seg.ux - wobble) <= CRACK_HALF_WIDTH) {
+      return { active: true, material: p.crack_material ?? baseMaterial, toneDelta: -0.9 };
     }
   }
   return { active: false, material: baseMaterial, toneDelta: 0 };
 };
 
-/** Evaluate a Sprite v3 2D procedural pattern at canvas pixel (x, y) and local bounds (lx, ly). */
-export const evaluatePattern = (
-  pattern: SpritePatternSpec,
-  x: number,
-  y: number,
+/** Precompute per-layer pattern geometry once before pixel iteration. */
+export const preparePattern = (
+  spec: SpritePatternSpec,
   w: number,
   h: number,
   wrap: boolean,
+): PreparedPattern => ({
+  spec,
+  w,
+  h,
+  wrap,
+  crackSegments: spec.kind === 'crack' ? buildCrackSegments(spec, w, h, wrap) : undefined,
+});
+
+/** Evaluate a prepared Sprite v3 2D procedural pattern at canvas pixel (x, y) and local bounds (lx, ly). */
+export const evaluatePattern = (
+  prepared: PreparedPattern,
+  x: number,
+  y: number,
   baseMaterial: string,
   lx: number,
   ly: number,
   bw: number,
   bh: number,
 ): PatternSample => {
+  const { spec: pattern, w, h, wrap } = prepared;
   if (pattern.kind === 'solid') return { active: true, material: baseMaterial, toneDelta: 0 };
   if (pattern.kind === 'gradient') return evalGradient(pattern, x, y, lx, ly, bw, bh, baseMaterial);
   if (pattern.kind === 'blotch') return evalBlotch(pattern, x, y, w, h, wrap, baseMaterial);
@@ -403,7 +483,7 @@ export const evaluatePattern = (
   if (pattern.kind === 'brick') return evalBrick(pattern, x, y, w, h, wrap, baseMaterial);
   if (pattern.kind === 'plank') return evalPlank(pattern, x, y, w, h, wrap, baseMaterial);
   if (pattern.kind === 'voronoi') return evalVoronoi(pattern, x, y, w, h, wrap, baseMaterial);
-  if (pattern.kind === 'crack') return evalCrack(pattern, x, y, w, h, wrap, baseMaterial);
+  if (pattern.kind === 'crack') return evalCrack(prepared, pattern, x, y, baseMaterial);
   const hit =
     pattern.mode === 'bayer'
       ? (BAYER_4X4[y & 3]![x & 3]! + 0.5) / 16 < pattern.density

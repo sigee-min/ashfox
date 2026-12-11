@@ -1,14 +1,11 @@
-import type { SpriteGrain, SpritePatternSpec, SpriteShade } from '../../project/sprite/contract';
+import type { SpriteGrain, SpriteShade } from '../../project/sprite/contract';
 import type { SpritePixelEvidence } from './contract';
-import { evaluatePattern, type PatternSample } from './patterns';
+import { evaluatePattern, type PatternSample, type PreparedPattern } from './patterns';
 import { sampleRampLut, type RampLut } from './ramp';
 import { evaluateMaterialShade, finalTone, grainDelta } from './shade';
 import { createPixelEvidence } from './track';
 
 export interface PixelPaintContext {
-  readonly width: number;
-  readonly height: number;
-  readonly wrap: boolean;
   readonly shadeOnly: boolean;
   readonly silhouetteRgb: readonly [number, number, number] | null;
   readonly ramps: ReadonlyMap<string, RampLut>;
@@ -32,7 +29,7 @@ interface ShadedPixelInput {
   readonly materialId: string;
   readonly shade: SpriteShade;
   readonly grain: SpriteGrain;
-  readonly pattern: SpritePatternSpec | undefined;
+  readonly pattern: PreparedPattern | undefined;
   readonly overlayOnly: boolean;
   readonly prevBaseTone: number | null;
   readonly owner: SpritePixelEvidence | null;
@@ -48,15 +45,12 @@ interface ShadedPixelResult {
   readonly evidence: SpritePixelEvidence | null;
 }
 
-const evalPixelPattern = (ctx: PixelPaintContext, input: ShadedPixelInput): PatternSample =>
+const evalPixelPattern = (input: ShadedPixelInput): PatternSample =>
   input.pattern
     ? evaluatePattern(
         input.pattern,
         input.x,
         input.y,
-        ctx.width,
-        ctx.height,
-        ctx.wrap,
         input.materialId,
         input.lx,
         input.ly,
@@ -106,9 +100,9 @@ export const computeShadedPixel = (
   ctx: PixelPaintContext,
   input: ShadedPixelInput,
 ): ShadedPixelResult | null => {
-  const pat = evalPixelPattern(ctx, input);
+  const pat = evalPixelPattern(input);
   if (input.overlayOnly && !pat.active) return null;
-  if (input.overlayOnly && input.prevBaseTone === 0 && input.pattern?.kind !== 'crack') {
+  if (input.overlayOnly && input.prevBaseTone === 0 && input.pattern?.spec.kind !== 'crack') {
     return null;
   }
   const baseLut = ctx.ramps.get(input.materialId)!;
@@ -142,7 +136,7 @@ export const computeShadedPixel = (
     b,
     baseTone: base,
     material: pat.material,
-    usedPattern: input.pattern !== undefined && input.pattern.kind !== 'solid',
+    usedPattern: input.pattern !== undefined && input.pattern.spec.kind !== 'solid',
     evidence: ownedPixelEvidence(input.owner, pat.material, base, tone),
   };
 };

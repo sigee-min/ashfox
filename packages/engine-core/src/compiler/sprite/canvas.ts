@@ -1,6 +1,7 @@
-import type { SpriteGrain, SpritePatternSpec, SpriteShade } from '../../project/sprite/contract';
+import type { SpriteGrain, SpriteShade } from '../../project/sprite/contract';
 import { blendPixelOver } from './alpha';
 import type { SpritePixelEvidence } from './contract';
+import type { PreparedPattern } from './patterns';
 import { computeShadedPixel, type PixelPaintContext } from './pixel';
 import type { RasterizedSdf } from './shapes';
 import { recordShadedPixel, type TelemetryDraft } from './track';
@@ -88,7 +89,7 @@ interface PaintSdfCtx {
   readonly materialId: string;
   readonly shade: SpriteShade;
   readonly grain: SpriteGrain;
-  readonly pattern: SpritePatternSpec | undefined;
+  readonly pattern: PreparedPattern | undefined;
   readonly owner: SpritePixelEvidence | null;
   readonly overlayOnly: boolean;
   readonly layerAlpha: number;
@@ -152,7 +153,7 @@ export const paintSdfRegion = (
   materialId: string,
   shade: SpriteShade,
   grain: SpriteGrain,
-  pattern: SpritePatternSpec | undefined,
+  pattern: PreparedPattern | undefined,
   owner: SpritePixelEvidence | null,
   overlayOnly = false,
   layerAlpha = 1,

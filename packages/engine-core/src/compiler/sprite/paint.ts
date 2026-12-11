@@ -10,6 +10,7 @@ import { floatRgbaToCanonicalRaster } from './alpha';
 import { clearRgbaCell, paintSdfRegion, SILHOUETTE_RGB, type Canvas, type Stage } from './canvas';
 import type { SpritePixelEvidence } from './contract';
 import { applySmoothOutline } from './outline';
+import { preparePattern, type PreparedPattern } from './patterns';
 import type { RampLut } from './ramp';
 import { evalShapeSdf } from './sdf';
 import {
@@ -31,6 +32,7 @@ import {
 interface GeometryState {
   readonly width: number;
   readonly height: number;
+  readonly wrap: boolean;
   readonly masks: ReadonlyMap<string, SpriteMask>;
   readonly layerSdfs: Map<string, Float32Array>;
   readonly lastClipConsumer: ReadonlyMap<string, number>;
@@ -61,6 +63,7 @@ const paintFillOrPatternOnCanvas = (
   region: RasterizedSdf,
   layer: Extract<SpriteLayer, { readonly op: 'fill' | 'pattern' }>,
   grain: SpriteGrain,
+  pattern: PreparedPattern | undefined,
   owner: SpritePixelEvidence,
   clipTo: string | undefined,
   clipOccupied: boolean,
@@ -72,7 +75,7 @@ const paintFillOrPatternOnCanvas = (
     layer.material,
     FLAT_SHADE,
     grain,
-    layer.pattern,
+    pattern,
     canvas.evidence ? owner : null,
     layer.op === 'pattern',
     layer.alpha ?? 1,
@@ -86,6 +89,7 @@ const applyFillOrPattern = (
   layer: Extract<SpriteLayer, { readonly op: 'fill' | 'pattern' }>,
   idx: number,
   owner: SpritePixelEvidence,
+  pattern: PreparedPattern | undefined,
 ): void => {
   const isPattern = layer.op === 'pattern';
   const clipTo = isPattern ? layer.clip_to : undefined;
@@ -103,7 +107,7 @@ const applyFillOrPattern = (
   const grain = isPattern ? DISABLED_GRAIN : layer.grain;
   const clipOccupied = isPattern && layer.clip === 'occupied' && !layer.clip_to;
   for (const canvas of canvases) {
-    paintFillOrPatternOnCanvas(canvas, region, layer, grain, owner, clipTo, clipOccupied);
+    paintFillOrPatternOnCanvas(canvas, region, layer, grain, pattern, owner, clipTo, clipOccupied);
   }
   releaseConsumedClip(geo, clipTo, idx);
 };
@@ -197,6 +201,7 @@ const paintShapeOrPartOnCanvas = (
   inset: number,
   clipOccupied: boolean,
   partSpace: { readonly atX: number; readonly atY: number; readonly scale: number } | undefined,
+  pattern: PreparedPattern | undefined,
 ): void => {
   if (canvas.telemetry) {
     if (layer.clip_to) canvas.telemetry.clipLayerCount += 1;
@@ -208,7 +213,7 @@ const paintShapeOrPartOnCanvas = (
     layer.material,
     layer.shade,
     layer.grain,
-    layer.pattern,
+    pattern,
     canvas.evidence ? owner : null,
     false,
     layer.alpha ?? 1,
@@ -223,6 +228,7 @@ const applyShapeOrPartLayer = (
   layer: Extract<SpriteLayer, { readonly op: 'shape' | 'part' }>,
   idx: number,
   owner: SpritePixelEvidence,
+  pattern: PreparedPattern | undefined,
 ): void => {
   const clipTo = layer.clip_to;
   const clipField = clipTo ? (geo.layerSdfs.get(clipTo) ?? null) : null;
@@ -245,6 +251,7 @@ const applyShapeOrPartLayer = (
       inset,
       clipOccupied,
       partSpace,
+      pattern,
     );
   }
   releaseConsumedClip(geo, clipTo, idx);
@@ -257,10 +264,6 @@ const applyLayerToCanvases = (
   index: number,
 ): void => {
   const owner = createLayerEvidence(layer, `/item/layers/${index}`);
-  if (layer.op === 'fill' || layer.op === 'pattern') {
-    applyFillOrPattern(geo, canvases, layer, index, owner);
-    return;
-  }
   if (layer.op === 'outline') {
     for (const canvas of canvases) {
       applySmoothOutline(canvas, layer, canvas.evidence ? owner : null);
@@ -271,13 +274,19 @@ const applyLayerToCanvases = (
     applyErase(geo, canvases, layer, index);
     return;
   }
-  applyShapeOrPartLayer(geo, canvases, layer, index, owner);
+  const pattern = layer.pattern
+    ? preparePattern(layer.pattern, geo.width, geo.height, geo.wrap)
+    : undefined;
+  if (layer.op === 'fill' || layer.op === 'pattern') {
+    applyFillOrPattern(geo, canvases, layer, index, owner, pattern);
+    return;
+  }
+  applyShapeOrPartLayer(geo, canvases, layer, index, owner, pattern);
 };
 
 const createStageCanvas = (
   width: number,
   height: number,
-  wrap: boolean,
   stage: Stage,
   ramps: ReadonlyMap<string, RampLut>,
   fullTracking: boolean,
@@ -289,9 +298,6 @@ const createStageCanvas = (
     height,
     stage,
     pixelCtx: {
-      width,
-      height,
-      wrap,
       shadeOnly: stage === 'shade',
       silhouetteRgb: stage === 'silhouette' ? SILHOUETTE_RGB : null,
       ramps,
@@ -320,33 +326,32 @@ const finalizeFinalStage = (canvas: Canvas, doc: SpriteDocument) => ({
 });
 
 /**
- * Evaluates each layer's stage-independent SDF geometry once and composites it across
+ * Evaluates each layer's SDF and pattern geometry once and composites it across
  * the final output (with evidence and telemetry) and the three raster-only stage outputs.
  */
 export const paintSpriteStages = (doc: SpriteDocument, ramps: ReadonlyMap<string, RampLut>) => {
   const [width, height] = doc.item.canvas;
-  const wrap = doc.item.profile === 'tile';
   const trackBaseTones = doc.item.layers.some((layer) => layer.op === 'pattern');
   const geo: GeometryState = {
     width,
     height,
+    wrap: doc.item.profile === 'tile',
     masks: new Map(doc.masks.map((m) => [m.id, m])),
     layerSdfs: new Map(),
     lastClipConsumer: buildLastClipConsumers(doc.item.layers),
     scratch: createSdfScratchBuffers(width, height),
   };
-  const finalCanvas = createStageCanvas(width, height, wrap, 'final', ramps, true, false);
+  const finalCanvas = createStageCanvas(width, height, 'final', ramps, true, false);
   const silhouetteCanvas = createStageCanvas(
     width,
     height,
-    wrap,
     'silhouette',
     ramps,
     false,
     trackBaseTones,
   );
-  const shadeCanvas = createStageCanvas(width, height, wrap, 'shade', ramps, false, trackBaseTones);
-  const grainCanvas = createStageCanvas(width, height, wrap, 'grain', ramps, false, trackBaseTones);
+  const shadeCanvas = createStageCanvas(width, height, 'shade', ramps, false, trackBaseTones);
+  const grainCanvas = createStageCanvas(width, height, 'grain', ramps, false, trackBaseTones);
   const canvases: readonly Canvas[] = [finalCanvas, silhouetteCanvas, shadeCanvas, grainCanvas];
   doc.item.layers.forEach((layer, idx) => applyLayerToCanvases(geo, canvases, layer, idx));
   return {
