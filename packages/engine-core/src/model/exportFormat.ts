@@ -132,32 +132,28 @@ export type MinecraftJavaBlockExportProfile = Readonly<
   }
 >;
 
-export type MinecraftBedrockExportProfile = Readonly<
-  BaseProfileFor<'bedrock'> & {
-    namespace: string;
-    modelPath: string;
-    animationPath: string;
-    geometryIdentifier: string;
+export type MinecraftActorDeliveryFields = Readonly<{
+  namespace: string;
+  modelPath: string;
+  animationPath: string;
+  geometryIdentifier: string;
+}>;
+
+type MinecraftActorExportFields = MinecraftActorDeliveryFields &
+  Readonly<{
     visibleBounds?: {
       width: number;
       height: number;
       offset: Vec3;
     };
-  }
+  }>;
+
+export type MinecraftBedrockExportProfile = Readonly<
+  BaseProfileFor<'bedrock'> & MinecraftActorExportFields
 >;
 
 export type MinecraftJavaGeckoLib5ExportProfile = Readonly<
-  BaseProfileFor<'geckolib5'> & {
-    namespace: string;
-    modelPath: string;
-    animationPath: string;
-    geometryIdentifier: string;
-    visibleBounds?: {
-      width: number;
-      height: number;
-      offset: Vec3;
-    };
-  }
+  BaseProfileFor<'geckolib5'> & MinecraftActorExportFields
 >;
 
 export type Gltf2ExportProfile = Readonly<

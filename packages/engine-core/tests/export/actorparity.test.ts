@@ -2,13 +2,23 @@ import assert from 'node:assert/strict';
 
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
-import { requiredJavaResourcePackFormat } from '../../src/export/compatibility';
+import {
+  exportCompatibilityFor,
+  requiredJavaResourcePackFormat,
+} from '../../src/export/compatibility';
+import { exportProfileForAdapter } from '../../src/export/compatibility/profiles';
 import { buildMinecraftGeometry } from '../../src/export/minecraft/geometry';
 import { computeMinecraftVisibleBounds } from '../../src/export/minecraft/visibleBounds';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { exportMinecraftBedrock } from '../../src/export/targets/bedrock/exporter';
 import { exportGeckoLib5 } from '../../src/export/targets/geckolib5/exporter';
 import type { ProjectDocument } from '../../src/model';
+import type {
+  ExportFormatProfile,
+  MinecraftBedrockExportProfile,
+  MinecraftJavaGeckoLib5ExportProfile,
+} from '../../src/model/exportFormat';
+import { ExportAdapterInputError, type ExportAdapterInput } from '../../src/project/exportInput';
 import { exportProject } from './fixture';
 
 const frame = 'frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
@@ -197,6 +207,169 @@ assert.ok(
 // #R2-14: the export profile is the one pack-format authority.
 assert.deepEqual(requiredJavaResourcePackFormat('java_block'), [88, 0]);
 assert.equal(requiredJavaResourcePackFormat('geckolib5'), null);
+
+// #1075: actor delivery profiles share one canonical derivation for identifier & path fields
+// while keeping target-specific registry fields and exact compile-time return narrowing.
+type AssertExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+const sampleBedrockInput = {
+  target: 'bedrock',
+  namespace: 'demo',
+  modelPath: 'fauna/canine/dire_wolf',
+} as const;
+const sampleGeckoInput = {
+  target: 'geckolib5',
+  namespace: 'demo',
+  modelPath: 'fauna/canine/dire_wolf',
+} as const;
+const _bedrockNarrow: AssertExact<
+  ReturnType<typeof exportProfileForAdapter<typeof sampleBedrockInput>>,
+  MinecraftBedrockExportProfile | null
+> = true;
+const _geckoNarrow: AssertExact<
+  ReturnType<typeof exportProfileForAdapter<typeof sampleGeckoInput>>,
+  MinecraftJavaGeckoLib5ExportProfile | null
+> = true;
+const _unionNarrow: AssertExact<
+  ReturnType<typeof exportProfileForAdapter<ExportAdapterInput>>,
+  ExportFormatProfile | null
+> = true;
+assert.equal(_bedrockNarrow && _geckoNarrow && _unionNarrow, true);
+
+const bedrockBase = exportCompatibilityFor('bedrock')!.profile;
+const geckoBase = exportCompatibilityFor('geckolib5')!.profile;
+for (const [namespace, modelPath, expectedIdentifier] of [
+  ['demo', 'fauna/canine/dire_wolf', 'geometry.fauna.canine.dire_wolf'],
+  ['ashfox_mod', 'boss/ancient_golem/phase-2', 'geometry.boss.ancient_golem.phase-2'],
+  ['pack.v2', 'creatures/forest/red_fox_v2', 'geometry.creatures.forest.red_fox_v2'],
+] as const) {
+  const bedrockProfile = exportProfileForAdapter({ target: 'bedrock', namespace, modelPath });
+  const geckoProfile = exportProfileForAdapter({ target: 'geckolib5', namespace, modelPath });
+  assert.deepEqual(bedrockProfile, {
+    ...bedrockBase,
+    namespace,
+    modelPath,
+    animationPath: modelPath,
+    geometryIdentifier: expectedIdentifier,
+  });
+  assert.deepEqual(geckoProfile, {
+    ...geckoBase,
+    namespace,
+    modelPath,
+    animationPath: modelPath,
+    geometryIdentifier: expectedIdentifier,
+  });
+  assert.equal('assetKind' in bedrockProfile, false);
+  assert.equal('geometryKind' in geckoProfile, false);
+}
+
+// End-to-end emitted artifacts for a multi-segment path (animated so both targets emit animations).
+const animatedDoc = structuredClone(document) as ProjectDocument;
+const rootBone = Object.values(animatedDoc.scene.nodes).find((node) => node.kind === 'bone');
+assert.ok(rootBone);
+animatedDoc.animations = {
+  idle: {
+    id: 'idle',
+    name: 'idle',
+    durationSeconds: 1,
+    fps: 20,
+    loop: 'loop',
+    channels: {
+      sway: {
+        id: 'sway',
+        targetNodeId: rootBone.id,
+        property: 'rotation',
+        rotationSpace: 'bone',
+        keys: [
+          { id: 'k0', timeSeconds: 0, value: [0, 0, 0], interpolation: 'linear' },
+          { id: 'k1', timeSeconds: 1, value: [0, 5, 0], interpolation: 'linear' },
+        ],
+      },
+    },
+    triggers: {},
+  },
+};
+const multiBedrock = exportMinecraftBedrock(
+  adaptProjectForExport(animatedDoc, sampleBedrockInput),
+  build,
+);
+const multiGecko = exportGeckoLib5(adaptProjectForExport(animatedDoc, sampleGeckoInput), build);
+assert.deepEqual(multiBedrock.entrypoints, [
+  'models/entity/fauna/canine/dire_wolf.geo.json',
+  'animations/fauna/canine/dire_wolf.animation.json',
+]);
+assert.deepEqual(multiGecko.entrypoints, [
+  'assets/demo/geckolib/models/entity/fauna/canine/dire_wolf.geo.json',
+  'assets/demo/geckolib/animations/entity/fauna/canine/dire_wolf.animation.json',
+]);
+const multiBedrockGeoFile = multiBedrock.files.find((file) => file.role === 'geometry');
+const multiGeckoGeoFile = multiGecko.files.find((file) => file.role === 'geometry');
+assert.ok(multiBedrockGeoFile?.kind === 'json' && multiGeckoGeoFile?.kind === 'json');
+const multiBedrockGeo = JSON.parse(multiBedrockGeoFile.text);
+const multiGeckoGeo = JSON.parse(multiGeckoGeoFile.text);
+assert.equal(multiBedrockGeo.format_version, bedrockBase.geometryFormatVersion);
+assert.equal(multiGeckoGeo.format_version, geckoBase.geometryFormatVersion);
+assert.equal(
+  multiBedrockGeo['minecraft:geometry'][0].description.identifier,
+  'geometry.fauna.canine.dire_wolf',
+);
+assert.equal(
+  multiGeckoGeo['minecraft:geometry'][0].description.identifier,
+  'geometry.fauna.canine.dire_wolf',
+);
+assert.deepEqual(
+  multiBedrockGeo['minecraft:geometry'][0].bones,
+  multiGeckoGeo['minecraft:geometry'][0].bones,
+);
+assert.ok(
+  multiBedrock.files.some(
+    (file) => file.role === 'texture' && file.path === 'textures/entity/fauna/canine/dire_wolf.png',
+  ),
+);
+assert.ok(
+  multiGecko.files.some(
+    (file) =>
+      file.role === 'texture' &&
+      file.path === 'assets/demo/textures/entity/fauna/canine/dire_wolf.png',
+  ),
+);
+
+// Closed input contract checks for both actor targets.
+for (const actorTarget of ['bedrock', 'geckolib5'] as const) {
+  for (const extraField of ['animationPath', 'geometryIdentifier'] as const) {
+    assert.throws(
+      () =>
+        adaptProjectForExport(document, {
+          target: actorTarget,
+          namespace: 'demo',
+          modelPath: 'fauna/canine/dire_wolf',
+          [extraField]: 'override',
+        } as unknown as ExportAdapterInput),
+      (error: unknown) =>
+        error instanceof ExportAdapterInputError && error.path === `exportAdapter.${extraField}`,
+    );
+  }
+  for (const badPath of [
+    '/fauna/dire_wolf',
+    'fauna/dire_wolf/',
+    'fauna/../dire_wolf',
+    'fauna/dire_wolf.json',
+  ]) {
+    assert.throws(
+      () =>
+        adaptProjectForExport(document, {
+          target: actorTarget,
+          namespace: 'demo',
+          modelPath: badPath,
+        }),
+      (error: unknown) =>
+        error instanceof ExportAdapterInputError && error.path === 'exportAdapter.modelPath',
+    );
+  }
+}
+assert.throws(
+  () => Reflect.apply(exportProfileForAdapter, null, [sampleBedrockInput, 'extra']),
+  /exactly one closed input/u,
+);
 
 console.log(
   'Minecraft actor targets: exact box UV, baked mirror, single texture space, visible bounds ok',
