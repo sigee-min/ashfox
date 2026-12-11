@@ -1,6 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
-import type { CardinalFacing } from '../../../project/structure/contract';
 import { diningChairPoses, snapRotateFacing } from './zoneRect';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -54,6 +53,7 @@ import {
   buildStorageBoxes,
   buildTerminalBoxes,
 } from './propsUnits';
+import { resolveJoinEdges, type PropJoinGroup } from './propsJoin';
 import type { CustomPropMount } from './types';
 
 interface PropCompileResult {
@@ -70,14 +70,10 @@ interface CompiledPropsBundle {
   readonly surface_y_map: ReadonlyMap<string, number>;
 }
 
-const facingAxes = (
-  facing: CardinalFacing,
-): { right: readonly [number, number]; back: readonly [number, number] } => {
-  if (facing === 'east') return { right: [0, 1], back: [-1, 0] };
-  if (facing === 'south') return { right: [-1, 0], back: [0, -1] };
-  if (facing === 'west') return { right: [0, -1], back: [1, 0] };
-  return { right: [1, 0], back: [0, 1] };
-};
+/** Computes reciprocal neighbor join flags once across all props using a contacting-edge index. */
+export const resolveInteriorPropJoins = (
+  specs: readonly InteriorPropSpec[],
+): readonly JoinEdges[] => resolveJoinEdges(specs, (kind) => propDefinition(kind).joinGroup);
 
 interface OrganicTransform {
   readonly rotation_y_deg: number;
@@ -109,29 +105,6 @@ export const computeOrganicTransform = (
   return { rotation_y_deg: yaw, offset_x_16: ox, offset_z_16: oz };
 };
 
-const detectNeighbors = (spec: InteriorPropSpec, all: readonly InteriorPropSpec[]): JoinEdges => {
-  const group = propDefinition(spec.kind).joinGroup;
-  if (!group || spec.auto_join === false) return NO_JOINS;
-  const [wB, dB] = spec.size ?? [1, 1];
-  const { right, back } = facingAxes(spec.facing);
-  const near = (dx: number, dz: number): boolean =>
-    all.some((other) => {
-      if (other.id === spec.id || other.auto_join === false) return false;
-      if (propDefinition(other.kind).joinGroup !== group) return false;
-      if (Math.abs(other.at[1] - spec.at[1]) > 0.25) return false;
-      return (
-        Math.abs(other.at[0] - (spec.at[0] + dx)) < 0.35 &&
-        Math.abs(other.at[2] - (spec.at[2] + dz)) < 0.35
-      );
-    });
-  return {
-    left: near(-right[0], -right[1]),
-    right: near(right[0] * wB, right[1] * wB),
-    front: near(-back[0], -back[1]),
-    back: near(back[0] * dB, back[1] * dB),
-  };
-};
-
 interface DraftCtx {
   readonly spec: InteriorPropSpec;
   readonly w16: number;
@@ -147,7 +120,7 @@ interface PropDefinition {
   readonly surfaceHeight16: number;
   readonly wallSurfaceHeight16?: number;
   readonly tagAll?: true;
-  readonly joinGroup?: 'table' | 'sofa' | 'terminal';
+  readonly joinGroup?: PropJoinGroup;
 }
 
 const prop = (
@@ -487,9 +460,10 @@ export const compileInteriorProps = (
   const custom_mounts: CustomPropMount[] = [];
   const hooks: PlayableInteriorHook[] = [];
   const surface_y_map = new Map<string, number>();
-  for (const spec of specs) {
-    const joins = detectNeighbors(spec, specs);
-    const res = compileInteriorProp(spec, styleDna, seed, joins);
+  const joinList = resolveInteriorPropJoins(specs);
+  for (let i = 0; i < specs.length; i += 1) {
+    const spec = specs[i]!;
+    const res = compileInteriorProp(spec, styleDna, seed, joinList[i]);
     boxes.push(...res.boxes);
     custom_mounts.push(...res.custom_mounts);
     hooks.push(...res.hooks);

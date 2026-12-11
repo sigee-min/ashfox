@@ -286,6 +286,27 @@ const rotatePointXZ = (
   return [px + (x - px) * cos - (z - pz) * sin, pz + (x - px) * sin + (z - pz) * cos];
 };
 
+/** Resolves a prop's world XZ bounds [x0, z0, x1, z1] in blocks and effective cardinal facing. */
+export const orientedPropFootprint = (
+  spec: InteriorPropSpec,
+  facing: CardinalFacing = spec.facing,
+  x: number = spec.at[0],
+  z: number = spec.at[2],
+) => {
+  const [wB, dB] = spec.size ?? [1, 1];
+  const [rw, rd] = facing === 'east' || facing === 'west' ? [dB, wB] : [wB, dB];
+  const rot = snapRotateFacing(facing, spec.rotation_deg ?? 0);
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16({
+    from_16: [x * u, 0, z * u],
+    to_16: [(x + rw) * u, u, (z + rd) * u],
+    pivot_16: [(x + rw / 2) * u, 0, (z + rd / 2) * u],
+    rotation_y_deg: spec.rotation_deg ?? 0,
+  });
+  const bounds = [rx0 / u, rz0 / u, rx1 / u, rz1 / u] as const;
+  return { bounds, facing: rot.facing, cardinal: Math.abs(rot.remDeg) <= 1e-4 };
+};
+
 /** Inclusive XZ footprint at the authored pose or an explicit candidate facing and position. */
 export const propCellRect = (
   spec: InteriorPropSpec,
@@ -293,16 +314,14 @@ export const propCellRect = (
   x: number = spec.at[0],
   z: number = spec.at[2],
 ): ZoneFootprint => {
-  const [wB, dB] = spec.size ?? [1, 1];
-  const [rw, rd] = facing === 'east' || facing === 'west' ? [dB, wB] : [wB, dB];
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  const [x0, z0, x1, z1] = boxCellRange16({
-    from_16: [x * u, 0, z * u],
-    to_16: [(x + rw) * u, u, (z + rd) * u],
-    pivot_16: [(x + rw / 2) * u, 0, (z + rd / 2) * u],
-    rotation_y_deg: spec.rotation_deg ?? 0,
-  });
-  return { x0, x1, z0, z1 };
+  const [x0, z0, x1, z1] = orientedPropFootprint(spec, facing, x, z).bounds;
+  const eps = 0.01 / SUBVOXEL_UNITS_PER_BLOCK;
+  return {
+    x0: Math.floor(x0),
+    x1: Math.floor(x1 - eps),
+    z0: Math.floor(z0),
+    z1: Math.floor(z1 - eps),
+  };
 };
 
 /** Checks whether a prop's rotated XZ footprint fits inside bounds without enumerating cells. */

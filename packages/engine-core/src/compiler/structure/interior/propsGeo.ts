@@ -362,10 +362,10 @@ export const buildTableBoxes = (
     ...tableApronRows(w16, d16, joins, apronY0, apronY1, mat.darkWood),
     ...tableCornerRows(w16, d16, joins, inset, legW, apronY0, legTile, mat.metal),
   ];
-  if (!isLow && !joins.left && !joins.right) {
+  if (!isLow && !joins.left && !joins.right && !joins.front && !joins.back) {
     rows.push(...tableStretcherRows(w16, d16, inset, legW, mat.darkWood));
   }
-  if (!isLow && style === 'scifi') {
+  if (!isLow && style === 'scifi' && !joins.front) {
     rows.push([
       'trim_glow',
       1,
