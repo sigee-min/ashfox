@@ -292,6 +292,7 @@
       "packages/engine-core/tests/program/worldblockstrata.test.ts": 4162,
       "packages/engine-core/tests/program/worldboulevard.test.ts": 7566,
       "packages/engine-core/tests/program/worldcavebounds.test.ts": 68,
+      "packages/engine-core/tests/program/worldcitylights.test.ts": 1000,
       "packages/engine-core/tests/program/worldcitysky.test.ts": 48317,
       "packages/engine-core/tests/program/worldcivil.test.ts": 60400,
       "packages/engine-core/tests/program/worldcivil2.test.ts": 45898,
