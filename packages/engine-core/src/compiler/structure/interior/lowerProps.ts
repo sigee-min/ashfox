@@ -6,6 +6,7 @@ import type {
   InteriorPropAst,
   InteriorSubItemAst,
 } from '../../../project/structure/interiorDef';
+import { PLEATED_DRAPERY_KINDS } from '../../../project/structure/interiorItems';
 import type { StructureRoomMeta } from '../contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -222,7 +223,7 @@ const expandOpeningDrapery = (
       to_16: [(op.to[0] + 1) * u + offX, op.from[1] * u, (op.to[2] + 1) * u + offZ],
       facing: op.wall,
       sag_16: d.sag_16 ?? 4,
-      ...(d.pleats !== undefined ? { pleats: d.pleats } : {}),
+      ...(PLEATED_DRAPERY_KINDS.has(d.kind) && d.pleats !== undefined ? { pleats: d.pleats } : {}),
       tieback: d.tieback ?? d.kind === 'curtains',
       ...(d.split_panels !== undefined ? { split_panels: d.split_panels } : {}),
       ...(d.color ? { color: d.color } : {}),
@@ -234,7 +235,7 @@ const expandOpeningDrapery = (
 const buildDraperyOpt = (d: InteriorDraperyAst): Partial<InteriorDraperySpec> =>
   optFields<InteriorDraperySpec>([
     ['facing', d.facing],
-    ['pleats', d.pleats],
+    ['pleats', PLEATED_DRAPERY_KINDS.has(d.kind) ? d.pleats : undefined],
     ['tieback', d.tieback],
     ['split_panels', d.split_panels],
     ['color', d.color],

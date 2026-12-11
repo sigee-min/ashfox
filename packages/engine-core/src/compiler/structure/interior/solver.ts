@@ -221,7 +221,9 @@ export const solveInteriorLayout = (
     boxes,
     hooks,
   );
-  boxes.push(...compileAllDraperies(room.draperies ?? []));
+  for (const box of compileAllDraperies(room.draperies ?? [])) {
+    boxes.push(box);
+  }
   const window_panes = generateTranslucentWindowPanes(room);
   boxes.push(...window_panes.map((w) => w.box));
   const finalBoxes = [...shellBoxes, ...structure.volumeBoxes, ...boxes];

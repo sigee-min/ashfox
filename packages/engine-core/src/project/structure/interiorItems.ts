@@ -335,7 +335,8 @@ export const parseGroupBlock = (
 };
 
 const MAX_DRAPERY_PANELS = 32;
-const MAX_DRAPERY_PLEATS = 64;
+export const MAX_DRAPERY_PLEATS = 64;
+export const PLEATED_DRAPERY_KINDS: ReadonlySet<string> = new Set(['curtains']);
 
 const readDraperyInt = (
   entry: AttrEntry | undefined,
@@ -346,8 +347,21 @@ const readDraperyInt = (
 ): number | undefined => {
   if (!entry) return undefined;
   const v = asInt(file, span, entry, name);
-  if (v < 1 || v > max) failAst(file, span, `${name} within 1..${max}`, `${v}`);
+  if (v < 1 || v > max) failAst(file, entry.span, `${name} within 1..${max}`, `${v}`);
   return v;
+};
+
+const readDraperyPleats = (
+  entry: AttrEntry | undefined,
+  kind: string,
+  file: string,
+  span: SourceSpan,
+): number | undefined => {
+  if (!entry) return undefined;
+  if (!PLEATED_DRAPERY_KINDS.has(kind)) {
+    failAst(file, entry.span, 'pleats on drapery curtains only', `${kind}.pleats`);
+  }
+  return readDraperyInt(entry, file, span, 'pleats', MAX_DRAPERY_PLEATS);
 };
 
 const readDraperyVec = (
@@ -406,7 +420,7 @@ export const parseDrapery = (
   const sagVal = readDraperySag(attrs.sag, file, stmt.span);
   const from16 = readDraperyVec(attrs.from, file, stmt.span, 'from');
   const to16 = readDraperyVec(attrs.to, file, stmt.span, 'to');
-  const pleats = readDraperyInt(attrs.pleats, file, stmt.span, 'pleats', MAX_DRAPERY_PLEATS);
+  const pleats = readDraperyPleats(attrs.pleats, kind, file, stmt.span);
   const splitPanels = readDraperyInt(
     attrs.split_panels,
     file,
