@@ -9,15 +9,15 @@ import {
   resolveInteriorPropJoins,
 } from '../../src/compiler/structure/interior/props';
 import { NO_JOINS } from '../../src/compiler/structure/interior/propsGeo';
+import { planPropPlacements } from '../../src/compiler/structure/interior/solverPlace';
 import {
-  findCandidatePlacement,
-  markPlacedProp,
-} from '../../src/compiler/structure/interior/solverPlace';
+  cloneOccupied,
+  type StructuralOccupancy,
+} from '../../src/compiler/structure/interior/occupancy';
 import {
   addOccupied,
   boxCellRange16,
   rotatedBoxBounds16,
-  type OccupiedMap,
 } from '../../src/compiler/structure/interior/zoneRect';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 
@@ -32,8 +32,9 @@ const room: InteriorRoomInput = {
     ceiling: 'beamed',
   },
   bounds_from: [0, 0, 0],
-  bounds_to: [6, 4, 6],
-  openings: [],
+  bounds_to: [8, 4, 8],
+  // Keep the doorway corridor away from the furniture and probe cells.
+  openings: [{ id: 'entry', kind: 'door', wall: 'south', from: [4, 1, 8], to: [4, 2, 8] }],
   volumes: [],
   seed: 17,
 };
@@ -47,72 +48,93 @@ const specFor = (kind: 'sofa' | 'terminal' | 'console_terminal'): InteriorPropSp
   rotation_deg: 90,
 });
 
-const testRotatedGeometryWithinSolverReservation = (): void => {
-  // The actual geometry is 2x1, but the authored 2x2 area owns the yaw pivot.
-  const expected = [packCellKey(2, 2), packCellKey(3, 2), packCellKey(2, 3), packCellKey(3, 3)];
-  const blocked = packCellKey(2, 1);
-  const empty: OccupiedMap = new Map();
-  const spine = { spineCells: new Set<number>(), lockedMap: empty };
-  for (const kind of ['sofa', 'terminal', 'console_terminal'] as const) {
-    const spec = specFor(kind);
-    const occupied: OccupiedMap = new Map();
-    addOccupied(occupied, blocked, 1, 3);
-    const at = findCandidatePlacement(
-      spec,
-      2,
-      2,
-      room,
-      testStructure(room, []),
-      { clearance: occupied, bodies: new Map() },
-      new Map(),
-      empty,
-      spine,
-    );
-    assert.ok(at);
-    assert.deepEqual(at, [2, 2], `${kind}: adjacent blocked cell permits authored placement`);
+// The geometry is 2x1, but the authored 2x2 area owns the yaw pivot.
+const authoredFootprint = [
+  [2, 2],
+  [3, 2],
+  [2, 3],
+  [3, 3],
+] as const;
+const adjacentCell = [2, 1] as const;
 
-    const reserved: OccupiedMap = new Map();
-    markPlacedProp(
-      spec,
-      spec,
-      at[0],
-      at[1],
-      room,
-      testStructure(room, []),
-      { clearance: new Map(), bodies: reserved },
-      new Map(),
-    );
-    assert.deepEqual([...reserved.keys()], expected, `${kind}: authored cells remain reserved`);
-    assert.equal(reserved.has(blocked), false);
+const withBlocker = (
+  structure: StructuralOccupancy,
+  cell: readonly [number, number],
+): StructuralOccupancy => {
+  const solids = cloneOccupied(structure.solids);
+  addOccupied(solids, packCellKey(...cell), 1, 3);
+  return { ...structure, solids };
+};
 
-    const compiled = compileInteriorProps([spec], room.style_dna, room.seed);
-    assert.ok(compiled.boxes.length > 0);
-    assert.ok(compiled.hooks.length > 0);
-    for (const hook of compiled.hooks) assert.deepEqual(hook.position, [3, 1, 3]);
-    for (const box of compiled.boxes) {
-      assert.deepEqual(box.pivot_16, [48, 16, 48], box.id);
-      const [x0, z0, x1, z1] = boxCellRange16(box);
-      for (let z = z0; z <= z1; z += 1) {
-        for (let x = x0; x <= x1; x += 1) {
-          const cell = packCellKey(x, z);
-          assert.notEqual(cell, blocked, `${box.id} intersects adjacent blocker`);
-          assert.ok(reserved.has(cell), `${box.id} escapes reservation at ${x},${z}`);
-        }
+const assertGeometryWithinFootprint = (spec: InteriorPropSpec): void => {
+  const footprint = new Set(authoredFootprint.map(([x, z]) => packCellKey(x, z)));
+  const compiled = compileInteriorProps([spec], room.style_dna, room.seed);
+  assert.ok(compiled.boxes.length > 0);
+  assert.ok(compiled.hooks.length > 0);
+  for (const hook of compiled.hooks) assert.deepEqual(hook.position, [3, 1, 3]);
+  for (const box of compiled.boxes) {
+    assert.deepEqual(box.pivot_16, [48, 16, 48], box.id);
+    const [x0, z0, x1, z1] = boxCellRange16(box);
+    for (let z = z0; z <= z1; z += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        assert.ok(footprint.has(packCellKey(x, z)), `${box.id} escapes reservation at ${x},${z}`);
       }
     }
-    addOccupied(occupied, packCellKey(3, 2), 1, 3);
-    const moved = findCandidatePlacement(
-      spec,
-      2,
-      2,
-      room,
-      testStructure(room, []),
-      { clearance: occupied, bodies: new Map() },
-      new Map(),
-      empty,
-      spine,
-    );
-    assert.notDeepEqual(moved, at, `${kind}: blocked occupied cell requires relocation`);
+  }
+};
+
+const probePlacement = (
+  spec: InteriorPropSpec,
+  structure: StructuralOccupancy,
+  [x, z]: readonly [number, number],
+) => {
+  const probe: InteriorPropSpec = {
+    id: 'probe',
+    kind: 'chair',
+    at: [x, 1, z],
+    size: [1, 1],
+    facing: 'north',
+  };
+  const alone = planPropPlacements([probe], room, structure);
+  assert.equal(alone.kind, 'placed');
+  assert.deepEqual(alone.specs.get(probe)?.at, probe.at);
+
+  const together = planPropPlacements([spec, probe], room, structure);
+  assert.equal(together.kind, 'placed');
+  assert.deepEqual(together.specs.get(spec)?.at, spec.at);
+  const placed = together.specs.get(probe);
+  assert.ok(placed);
+  return placed.at;
+};
+
+const testRotatedGeometryWithinSolverReservation = (): void => {
+  const structure = testStructure(room, []);
+  const adjacentBlocked = withBlocker(structure, adjacentCell);
+  const footprintBlocked = withBlocker(adjacentBlocked, [3, 2]);
+  for (const kind of ['sofa', 'terminal', 'console_terminal'] as const) {
+    const spec = specFor(kind);
+    const placement = planPropPlacements([spec], room, adjacentBlocked);
+    assert.equal(placement.kind, 'placed');
+    const placed = placement.specs.get(spec);
+    assert.ok(placed);
+    assert.deepEqual(placed.at, spec.at, `${kind}: adjacent blocker permits authored placement`);
+    assertGeometryWithinFootprint(placed);
+
+    for (const cell of authoredFootprint) {
+      const [x, z] = cell;
+      assert.notDeepEqual(
+        probePlacement(spec, structure, cell),
+        [x, 1, z],
+        `${kind}: authored cell ${x},${z} remains reserved`,
+      );
+    }
+    assert.deepEqual(probePlacement(spec, structure, adjacentCell), [2, 1, 1]);
+
+    const moved = planPropPlacements([spec], room, footprintBlocked);
+    assert.equal(moved.kind, 'placed');
+    const relocated = moved.specs.get(spec);
+    assert.ok(relocated);
+    assert.notDeepEqual(relocated.at, spec.at, `${kind}: blocker requires relocation`);
   }
 };
 
