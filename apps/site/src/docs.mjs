@@ -191,6 +191,16 @@ const loadRevisions = async (translationRoot, locale, routes) => {
   return revisions;
 };
 
+const serializeCodeFence = ({ text, lang = '' }) => {
+  let longestRun = 0;
+  for (const [run] of text.matchAll(/`+|~+/g)) {
+    if (run.length > longestRun) longestRun = run.length;
+  }
+  const marker = lang.includes('`') ? '~' : '`';
+  const fence = marker.repeat(Math.max(3, longestRun + 1));
+  return text.length > 0 ? `${fence}${lang}\n${text}\n${fence}` : `${fence}${lang}\n${fence}`;
+};
+
 const loadDocumentationPage = async (
   page,
   { docsRoot, locale, revisions, routes, translationRoot },
@@ -215,7 +225,7 @@ const loadDocumentationPage = async (
     const codeBlocks = parser
       .lexer(original)
       .filter((token) => token.type === 'code' && token.codeBlockStyle !== 'indented')
-      .map((token) => token.raw);
+      .map(serializeCodeFence);
     markdown = markdown.replace(/\{\{source-code:(\d+)\}\}/g, (_match, index) => {
       if (!codeBlocks[Number(index)]) {
         throw new Error(`Unknown source code block: ${page.source}:${index}`);

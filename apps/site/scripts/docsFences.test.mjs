@@ -83,6 +83,18 @@ try {
   await assert.rejects(loadDocumentation(fixture, korean), {
     message: 'Unknown source code block: README.md:2',
   });
+
+  await writePages(
+    '# Fences\n\n```js\nconst status = "eof";\n// inner ``` and ~~~~',
+    '# 코드\n\n{{source-code:0}}\n\n첫 번째 한국어 문단입니다.\n\n{{source-code:0}}\n\n두 번째 한국어 문단입니다.',
+  );
+  const [eofEnglish, eofTranslated] = await loadAllDocumentation(fixture);
+  const expectedEofCode =
+    '<pre><code class="language-js">const status = &quot;eof&quot;;\n// inner ``` and ~~~~\n</code></pre>';
+  assert.deepEqual(codeHtml(eofEnglish.html), [expectedEofCode]);
+  assert.deepEqual(codeHtml(eofTranslated.html), [expectedEofCode, expectedEofCode]);
+  assert.ok(eofTranslated.html.includes('<p>첫 번째 한국어 문단입니다.</p>'));
+  assert.ok(eofTranslated.html.includes('<p>두 번째 한국어 문단입니다.</p>'));
 } finally {
   await rm(fixture, { recursive: true, force: true });
 }
