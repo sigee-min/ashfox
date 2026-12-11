@@ -7,7 +7,7 @@ import {
 } from '../../project/sprite/contract';
 import { readSpriteDocument } from '../../project/sprite/read';
 import { locateInputDetail } from '../../project/source/spans';
-import { sha256ByteDigest } from '../../provenance/digest';
+import { sha256ByteDigest, sha256Utf8ChunksDigest } from '../../provenance/digest';
 import { assertTextureDimensions } from '../../textures/limits';
 import { encodeCanonicalPng } from '../../textures/textureRecipe/png';
 import {
@@ -73,10 +73,21 @@ const summarizeReceiptCoverage = (
   };
 };
 
-const spriteProductHash = (width: number, height: number, bytes: Uint8Array): string =>
-  sha256ByteDigest(
-    encodeUtf8(`{"height":${height},"kind":"sprite","rgba":[${bytes.join(',')}],"width":${width}}`),
-  );
+// Each raster byte takes at most four characters including its comma.
+const SPRITE_HASH_CHUNK_BYTES = 1024;
+
+function* spriteProductJson(
+  width: number,
+  height: number,
+  bytes: Uint8Array,
+): IterableIterator<string> {
+  yield `{"height":${height},"kind":"sprite","rgba":[`;
+  for (let offset = 0; offset < bytes.length; offset += SPRITE_HASH_CHUNK_BYTES) {
+    if (offset > 0) yield ',';
+    yield bytes.subarray(offset, offset + SPRITE_HASH_CHUNK_BYTES).join(',');
+  }
+  yield `],"width":${width}}`;
+}
 
 export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): SpriteBuild => {
   try {
@@ -113,7 +124,7 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
         closureHash: sourceHash,
         policy: SPRITE_POLICY,
         buildKey: digest({ closureHash: sourceHash, policy: SPRITE_POLICY }),
-        productHash: spriteProductHash(width, height, bytes),
+        productHash: sha256Utf8ChunksDigest(spriteProductJson(width, height, bytes)),
         pngHash: sha256ByteDigest(png),
         width,
         height,
