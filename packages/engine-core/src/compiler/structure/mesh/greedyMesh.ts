@@ -267,8 +267,7 @@ const scanGridShapeRun = (
     desc.shape === 'slab' ||
     !cached.parsed.properties.shape ||
     cached.parsed.properties.shape === 'straight';
-  const uCoord = axis === 0 ? x : z;
-  if (!straight) return { axis, len: 1, uCoord };
+  if (!straight) return { axis, len: 1 };
   const [w, _h, d] = ctx.grid.size;
   const [limit, stride, stepX, stepZ] = axis === 0 ? [w - x, 1, 1, 0] : [d - z, w, 0, 1];
   const [cx, cz] = [axis === 0 ? 0 : 1, axis === 0 ? 1 : 0];
@@ -282,7 +281,7 @@ const scanGridShapeRun = (
     visited[nIdx] = 1;
     len += 1;
   }
-  return { axis, len, uCoord };
+  return { axis, len };
 };
 
 const emitSingleNonFullVoxel = (
