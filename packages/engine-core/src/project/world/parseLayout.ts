@@ -7,11 +7,10 @@ import type {
   WorldRouteSpec,
   WorldScatterSpec,
   WorldSettlementSpec,
-  WorldSettlementTier,
   WorldVillageSpec,
 } from './contract';
 import { parseClusterBlock, splitBlockSubBlocks } from './parseExtra';
-import { WORLD_SETTLEMENT_RADIUS_MAX } from './limits';
+import { WORLD_SETTLEMENT_RADIUS_MAX, WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS } from './limits';
 import { parseBuildingsBlock } from './parseVillage';
 import {
   collectWorldProps,
@@ -164,14 +163,6 @@ const collectSettlementParts = (stmt: AshfoxNamedBlock, file: string) => {
   return state;
 };
 
-const TIER_DEFAULT_RADIUS: Readonly<Record<WorldSettlementTier, number>> = {
-  hamlet: 28,
-  village: 38,
-  town: 54,
-  walled_city: 72,
-  metropolis: 92,
-};
-
 const readSettlementRadius = (expr: AshfoxExpr, file: string): number => {
   const radius = readPositiveNum(expr, file, 'settlement radius');
   if (radius > WORLD_SETTLEMENT_RADIUS_MAX) {
@@ -231,7 +222,7 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
     : failWorld(file, stmt.span, 'settlement at = (x, z);', 'missing');
   const buildings = parseBuildingsBlock(buildingsBlock, file);
   const village = parseSettlementVillage(exprs, buildingsBlock !== null, file);
-  const tierRadius = TIER_DEFAULT_RADIUS[village?.tier ?? 'hamlet'];
+  const tierRadius = WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS[village?.tier ?? 'hamlet'];
   const defaultRadius = village ? Math.max(tierRadius, 16 + buildings.length * 3) : 48;
   const radius = exprs.has('radius')
     ? readSettlementRadius(exprs.get('radius')!, file)
