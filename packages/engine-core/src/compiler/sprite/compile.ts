@@ -12,6 +12,7 @@ import { assertTextureDimensions } from '../../textures/limits';
 import { encodeCanonicalPng } from '../../textures/textureRecipe/png';
 import {
   assertCanonicalTextureRaster,
+  canonicalRgbaBackingBuffer,
   type CanonicalTextureRaster,
 } from '../../textures/textureRecipe/raster';
 import type { SpriteBuild, SpriteProduct } from './contract';
@@ -35,36 +36,41 @@ const normalizeHexColors = (v: unknown): unknown => {
 const digest = (v: unknown): string =>
   sha256ByteDigest(encodeUtf8(canonicalJsonString(normalizeHexColors(v))));
 
-const coverage = (bytes: Uint8Array, total: number) => {
-  const positions: number[] = [];
-  const colors = new Set<string>();
-  for (let i = 0; i < total; i += 1) {
-    if (bytes[i * 4 + 3]) {
-      positions.push(i);
-      colors.add(`${bytes[i * 4]},${bytes[i * 4 + 1]},${bytes[i * 4 + 2]}`);
-    }
-  }
-  return { positions, colors };
-};
+interface ReceiptCoverage {
+  readonly visible: number;
+  readonly colors: number;
+  readonly bounds: readonly [number, number, number, number];
+}
 
-const boundsOf = (
-  positions: readonly number[],
+const summarizeReceiptCoverage = (
+  bytes: Uint8Array,
   width: number,
-): readonly [number, number, number, number] => {
+  height: number,
+): ReceiptCoverage => {
+  const colors = new Set<number>();
+  let visible = 0;
   let minX = width;
-  let minY = Number.POSITIVE_INFINITY;
+  let minY = height;
   let maxX = -1;
   let maxY = -1;
-  for (let i = 0; i < positions.length; i += 1) {
-    const pos = positions[i]!;
-    const x = pos % width;
-    const y = Math.floor(pos / width);
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
+  for (let y = 0; y < height; y += 1) {
+    const rowOffset = y * width * 4;
+    for (let x = 0; x < width; x += 1) {
+      const offset = rowOffset + x * 4;
+      if (bytes[offset + 3] === 0) continue;
+      visible += 1;
+      colors.add((bytes[offset]! << 16) | (bytes[offset + 1]! << 8) | bytes[offset + 2]!);
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
   }
-  return Object.freeze([minX, minY, maxX + 1, maxY + 1]);
+  return {
+    visible,
+    colors: colors.size,
+    bounds: Object.freeze(visible === 0 ? [0, 0, 0, 0] : [minX, minY, maxX + 1, maxY + 1]),
+  };
 };
 
 const spriteProductHash = (width: number, height: number, bytes: Uint8Array): string =>
@@ -81,9 +87,9 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
     const painted = paintSpriteStages(doc, ramps);
     // Shipped texels carry bleed RGB under alpha 0 so filtered edges never darken.
     const final = { ...painted.final, raster: bleedTransparentRgb(painted.final.raster) };
-    const bytes = final.raster.rgba.copy();
-    const { positions, colors } = coverage(bytes, width * height);
-    if (!positions.length) {
+    const bytes = canonicalRgbaBackingBuffer(final.raster.rgba) ?? final.raster.rgba.copy();
+    const summary = summarizeReceiptCoverage(bytes, width, height);
+    if (summary.visible === 0) {
       throw new SpriteInputError({
         code: 'sprite.empty',
         file,
@@ -111,8 +117,8 @@ export const compileSpriteDocument = (raw: unknown, file = 'sprite.ashfox'): Spr
         pngHash: sha256ByteDigest(png),
         width,
         height,
-        colors: colors.size,
-        bounds: boundsOf(positions, width),
+        colors: summary.colors,
+        bounds: summary.bounds,
       }),
     });
     return Object.freeze({ ok: true, sourceHash, products: Object.freeze([product]) });
