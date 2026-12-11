@@ -1,11 +1,15 @@
-import type { HookSchemaDecl, SdkTarget, WorkspaceCueModelTarget } from '@ashfox/engine-core';
+import type {
+  HookSchemaDecl,
+  SdkTarget,
+  WorkspaceCueModelTarget,
+} from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { generateBundleRuntimeSdk, normalizeSdkTargets } from '../bundle/sdk';
 import type { CompiledBundle, FailureDiagnostic, Snapshot } from '../bundle/contract';
+import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import {
   assertNoLoopPackBindings,
   finalizeNodeBundle,
-  readCachedBuildEntry,
   type ResolvedBuildEntry,
 } from './bundleCache';
 import { cacheMetadata } from './cacheSchema';
@@ -21,7 +25,8 @@ import {
 import {
   resolveModelWorkspaceHashIfNeeded,
   resolveUncachedCheckOthers,
-  resolveUncachedOtherBuilds,
+  resolvePlannedEntryBuilds,
+  runByWorkerKind,
   toTargetSpecs,
   type NodeCheckProduct,
 } from './entryBuild';
@@ -31,10 +36,9 @@ import {
   type WorkspaceExecutionPlan,
 } from './entryPlan';
 import { entrySelectorKey, resolveBuildOptions } from './planLayout';
-import { compileUncachedSounds, resolveUncachedSoundBuilds } from './soundCompile';
+import { compileUncachedSounds } from './soundCompile';
 import { verifyWorkspaceCueLinks } from './verifyMeta';
-import { createWorkerPool } from './workerPool';
-import { poolWorkerModulePath, type TargetExportSpec } from './workerTask';
+import type { WorkerPoolHandle } from './workerPool';
 
 interface NodeCheckResult {
   readonly sourceHash: string;
@@ -151,8 +155,7 @@ const validCheckProduct = (value: unknown, entry: PlannedEntry): value is NodeCh
 
 const partitionCheckEntries = (entries: readonly PlannedEntry[], cache: DiskCacheContext) => {
   const results = new Map<string, NodeCheckProduct>();
-  const uncachedSounds: PlannedEntry[] = [];
-  const uncachedOther: PlannedEntry[] = [];
+  const uncached: PlannedEntry[] = [];
   for (const entry of entries) {
     const cached = readCacheJson<NodeCheckProduct>(
       cache,
@@ -160,17 +163,16 @@ const partitionCheckEntries = (entries: readonly PlannedEntry[], cache: DiskCach
       (value): value is NodeCheckProduct => validCheckProduct(value, entry),
     );
     if (cached) results.set(entrySelectorKey(entry.entry), cached);
-    else if (entry.kind === 'sound') uncachedSounds.push(entry);
-    else uncachedOther.push(entry);
+    else uncached.push(entry);
   }
-  return { results, uncachedSounds, uncachedOther };
+  return { results, uncached };
 };
 
 const resolveUncachedCheckSounds = async (
   uncachedSounds: readonly PlannedEntry[],
   cache: DiskCacheContext,
   results: Map<string, NodeCheckProduct>,
-  pool: ReturnType<typeof createWorkerPool>,
+  pool: WorkerPoolHandle,
   signal?: AbortSignal,
 ): Promise<void> => {
   if (uncachedSounds.length === 0) return;
@@ -190,29 +192,20 @@ export const checkNodeSnapshot = async (
   const effectiveOptions = resolveBuildOptions(snapshot, options);
   const cache = createDiskCache(snapshot.root, 'node-check', effectiveOptions);
   const plan = planWorkspaceExecution(snapshot, cache);
-  const { results, uncachedSounds, uncachedOther } = partitionCheckEntries(plan.entries, cache);
-  const pool = createWorkerPool(
-    poolWorkerModulePath(),
-    uncachedSounds.length * 2 + uncachedOther.length,
-    signal,
-    undefined,
-    options?.offloadSingleTask ?? false,
+  const { results, uncached } = partitionCheckEntries(plan.entries, cache);
+  await runByWorkerKind(uncached, options, signal, (batch, pool, executor) =>
+    batch[0]!.kind === 'sound'
+      ? resolveUncachedCheckSounds(batch, cache, results, pool, signal)
+      : resolveUncachedCheckOthers(
+          batch,
+          cache,
+          results,
+          pool,
+          executor.executeWorkerTask,
+          signal,
+          effectiveOptions?.settings,
+        ),
   );
-  try {
-    await Promise.all([
-      resolveUncachedCheckSounds(uncachedSounds, cache, results, pool, signal),
-      resolveUncachedCheckOthers(
-        uncachedOther,
-        cache,
-        results,
-        pool,
-        signal,
-        effectiveOptions?.settings,
-      ),
-    ]);
-  } finally {
-    await pool.close();
-  }
   const ordered = [...plan.entries]
     .sort((a, b) =>
       compareText(
@@ -239,24 +232,6 @@ const collectExportWarnings = (
     .sort((a, b) => compareText(a.targetName, b.targetName))
     .flatMap((target) => target.diagnostics ?? []);
 
-const partitionBuildEntries = (
-  entries: readonly PlannedEntry[],
-  targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
-  cache: DiskCacheContext,
-) => {
-  const resolved = new Map<string, ResolvedBuildEntry>();
-  const uncachedSounds: PlannedEntry[] = [];
-  const uncachedOther: PlannedEntry[] = [];
-  for (const entry of entries) {
-    const key = entrySelectorKey(entry.entry);
-    const hit = readCachedBuildEntry(entry, targetsByEntry.get(key) ?? [], cache);
-    if (hit) resolved.set(key, hit);
-    else if (entry.kind === 'sound') uncachedSounds.push(entry);
-    else uncachedOther.push(entry);
-  }
-  return { resolved, uncachedSounds, uncachedOther };
-};
-
 const attachNodeBundleExtras = (
   bundle: CompiledBundle,
   effectiveSdk: readonly SdkTarget[],
@@ -272,49 +247,12 @@ const attachNodeBundleExtras = (
   };
 };
 
-const resolvePlannedEntryBuilds = async (
-  plan: WorkspaceExecutionPlan,
-  targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
-  cache: DiskCacheContext,
-  signal?: AbortSignal,
-  options?: NodeBuildOptions,
-): Promise<Map<string, ResolvedBuildEntry>> => {
-  const { resolved, uncachedSounds, uncachedOther } = partitionBuildEntries(
-    plan.entries,
-    targetsByEntry,
-    cache,
-  );
-  const pool = createWorkerPool(
-    poolWorkerModulePath(),
-    uncachedSounds.length * 2 + uncachedOther.length,
-    signal,
-    undefined,
-    options?.offloadSingleTask ?? false,
-  );
-  try {
-    await Promise.all([
-      resolveUncachedSoundBuilds(uncachedSounds, targetsByEntry, cache, resolved, pool, signal),
-      resolveUncachedOtherBuilds(
-        uncachedOther,
-        targetsByEntry,
-        cache,
-        resolved,
-        pool,
-        signal,
-        options?.settings,
-      ),
-    ]);
-  } finally {
-    await pool.close();
-  }
-  return resolved;
-};
-
 export const compileNodeBundle = async (
   snapshot: Snapshot,
   toolchain: string,
   signal?: AbortSignal,
   options?: NodeBuildOptions & { readonly sdk?: readonly [SdkTarget, ...SdkTarget[]] },
+  worldAmbience?: WorldAmbienceAdapter,
 ): Promise<CompiledBundle> => {
   const effectiveOptions = resolveBuildOptions(snapshot, options);
   const cache = createDiskCache(snapshot.root, toolchain, effectiveOptions);
@@ -331,7 +269,10 @@ export const compileNodeBundle = async (
     effectiveOptions,
   );
   assertNoLoopPackBindings(plan.config, resolved);
-  const warnings = collectPlanWarnings(plan, [...resolved.values()]);
+  const warnings = collectPlanWarnings(
+    plan,
+    plan.entries.map((entry) => resolved.get(entrySelectorKey(entry.entry))!),
+  );
   const modelWorkspaceHash = resolveModelWorkspaceHashIfNeeded(plan, plan.files, resolved, cache);
   const bundle = await finalizeNodeBundle(
     snapshot,
@@ -342,6 +283,7 @@ export const compileNodeBundle = async (
     cache,
     signal,
     effectiveOptions?.settings,
+    worldAmbience,
   );
   const finalized = attachNodeBundleExtras(bundle, effectiveSdk, plan.hookSchemas);
   pruneDiskCache(cache);

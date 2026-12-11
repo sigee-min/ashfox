@@ -5,7 +5,7 @@ import {
   type CrowdBatMetadata,
   type ModelColliderSet,
   type ModelDamageStateMeta,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { decodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type CatalogAsset } from '../bundle/contract';
 import type { IndexedCatalogAssetFiles } from './sourceIndex';

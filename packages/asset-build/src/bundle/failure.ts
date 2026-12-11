@@ -1,5 +1,5 @@
 import { SoundError } from '@ashfox/audio-core';
-import { sourceFailures, type SourceFailure } from '@ashfox/engine-core';
+import { sourceFailures, type SourceFailure } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type FailureDiagnostic } from './contract';
 
 /** Serializable failure posted across worker threads; the only worker error wire shape. */

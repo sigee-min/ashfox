@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { Artifact, CatalogAsset, MetadataByKind, Snapshot } from '../bundle/contract';
+import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import { digest } from '../shared/digest';
 import type { DiskCacheContext } from './diskCache';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
@@ -55,6 +56,7 @@ export const compileNodePacks = async (
   hashesByPath: Map<string, string>,
   cache: DiskCacheContext,
   signal?: AbortSignal,
+  worldAmbience?: WorldAmbienceAdapter,
 ): Promise<boolean> => {
   const hasVorbis = requiresVorbisEncoder(snapshot);
   const getEncoder = createLazyVorbisGetter(signal);
@@ -69,6 +71,7 @@ export const compileNodePacks = async (
       getEncoder,
       hasVorbis,
       worldsByExport,
+      worldAmbience,
     );
     const records = packFiles
       .map((file) => {

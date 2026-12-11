@@ -43,7 +43,8 @@ if (tsConfig.error) {
   throw new Error(ts.flattenDiagnosticMessageText(tsConfig.error.messageText, '\n'));
 }
 const compilerOptions = ts.parseJsonConfigFileContent(tsConfig.config, ts.sys, repoRoot).options;
-const dependencyGraph = (files, sources) => buildDependencyGraph(files, sources, compilerOptions);
+const dependencyGraph = (files, sources) =>
+  buildDependencyGraph(files, sources, compilerOptions, [], { includeTypes: true });
 const workspaceOwnersIn = (scope) =>
   fs
     .readdirSync(path.join(repoRoot, scope), { withFileTypes: true })

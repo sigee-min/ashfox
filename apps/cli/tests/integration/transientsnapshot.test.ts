@@ -43,9 +43,10 @@ import { computeModelWorkspaceHash } from '../../../../packages/asset-build/src/
 import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
 import {
   executeWorkerTask,
-  type WorkerTaskInput,
   type TargetExportSpec,
 } from '../../../../packages/asset-build/src/node/workerTask';
+
+type WorkerTaskInput = Parameters<typeof executeWorkerTask>[0];
 
 const targets = [
   { name: 'primary', format: 'glb', directory: 'dist/primary' },

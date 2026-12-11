@@ -4,7 +4,7 @@ import { BuildFailure, type Artifact } from '../contract';
 import type {
   DeliveryArtifacts,
   DeliveryTarget,
-  ProductByKind,
+  NonWorldProductByKind,
   ProductDeliveryStrategy,
 } from './contract';
 
@@ -48,7 +48,7 @@ export const hasVfxArtifacts = (name: string, files: ReadonlyMap<string, Uint8Ar
 
 const compileVfxArtifacts = (
   target: DeliveryTarget<'vfx'>,
-  product: ProductByKind['vfx'],
+  product: NonWorldProductByKind['vfx'],
 ): DeliveryArtifacts => {
   const paths = vfxArtifactPaths(target.name);
   const files: Artifact[] = [
@@ -67,7 +67,7 @@ const compileVfxArtifacts = (
 };
 
 /** Every texture a delivered Bedrock particle references must ship in the same pack fragment. */
-const assertVfxGate = (targetName: string, product: ProductByKind['vfx']): void => {
+const assertVfxGate = (targetName: string, product: NonWorldProductByKind['vfx']): void => {
   const shipped = new Set(product.bedrock.textures.map((t) => t.path));
   for (const particle of product.bedrock.particles) {
     const texture = particleTexturePath(particle.spec);
@@ -81,7 +81,7 @@ const assertVfxGate = (targetName: string, product: ProductByKind['vfx']): void 
   }
 };
 
-export const vfxDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['vfx']> = {
+export const vfxDeliveryStrategy: ProductDeliveryStrategy<NonWorldProductByKind['vfx']> = {
   kind: 'vfx',
   assertGate: assertVfxGate,
   compileArtifacts: compileVfxArtifacts,

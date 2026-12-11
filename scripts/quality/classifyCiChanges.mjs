@@ -52,6 +52,7 @@ const PRODUCTS_QUALITY_FILES = new Set([
   'scripts/quality/moduleGraph.js',
   'scripts/tests/tsRegister.js',
   'scripts/tests/discovery.js',
+  'scripts/quality/domainEntries.test.js',
   'scripts/quality/oracleCacheSeed.js',
   'scripts/quality/oracleCacheSeed.test.js',
 ]);

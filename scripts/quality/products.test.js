@@ -36,10 +36,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { zipSync } = require('fflate');
 const { register } = require('../tests/tsRegister');
+const { checkPerDomainEntries } = require('./domainEntries.test');
 
 const report = (inputs) => ({ format: 'ashfox-product-oracle', version: 1, inputs });
 const built = (input, sha) => ({ input, ok: true, files: [{ path: 'assets/a.png', sha256: sha }] });
-
 assert.deepEqual(canonical({ b: 1, a: [new Uint8Array([1])] }), {
   a: [{ bytes: '4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a' }],
   b: 1,
@@ -408,8 +408,10 @@ const main = async () => {
     'sounds',
     'std',
   ]);
+  assert.deepEqual(scopeOf(['packages/engine-core/src/compiler/world/compile.ts']).domains, [
+    'worlds',
+  ]);
   for (const fullFile of [
-    'packages/engine-core/src/compiler/world/compile.ts',
     'library/sdk/spec/adoption.json',
     'library/sdk/spec/worldManifest.ts',
     'packages/internal-contracts/src/index.js',
@@ -431,6 +433,8 @@ const main = async () => {
   assert.deepEqual(scopeOf(['README.md']).domains, []);
   checkClosedWorkspace(fullSnap);
   checkJavaPack(root, fullSnap, engine);
+  const activeScope = selectProductScope(parseChangedFilesEnv(process.env), closures);
+  await checkPerDomainEntries(closures, fullSnap, root, activeScope.domains.includes('models'));
   await checkDeterminism(build, engine, fullSnap, closures, slashScope);
 
   // AC2: Dropping a domain entry point from its closure fails the guard test.
@@ -444,7 +448,7 @@ const main = async () => {
       },
     },
   });
-  const badDomain = dropFile('domains', 'sounds', 'packages/asset-build/src/index.ts');
+  const badDomain = dropFile('domains', 'sounds', DOMAIN_ENGINE_ENTRIES.sounds[0]);
   const badPack = dropFile('packs', 'survival_ogg', 'showcase/assets/sounds/storm.ashfox');
   assert.throws(
     () => assertDomainClosures(badDomain, fullSnap),
@@ -474,7 +478,6 @@ const main = async () => {
   );
   assert.deepEqual(runScopedDomainCases(unboundScope.domains, probe), ['sounds']);
   assert.deepEqual(skipped, []);
-  const activeScope = selectProductScope(parseChangedFilesEnv(process.env), closures);
   const ranDomains = runScopedDomainCases(activeScope.domains, perDomainCases(fullSnap));
   assert.deepEqual([...ranDomains].sort(), [...activeScope.domains].sort());
   // CI GLB shards partition every GLB exactly once; an unsharded run selects all of them.

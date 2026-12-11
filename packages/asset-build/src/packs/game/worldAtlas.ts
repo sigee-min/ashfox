@@ -1,4 +1,4 @@
-import { blitAtlasAuxChannel, blitPaddedRgba } from '@ashfox/engine-core';
+import { blitAtlasAuxChannel, blitPaddedRgba } from '@ashfox/engine-core/exports/nonWorld';
 import { clamp01, compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../../bundle/contract';
 import { parseGlb, type GlbJson, type GlbPrimitive } from './glbCodec';

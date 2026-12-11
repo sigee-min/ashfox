@@ -34,7 +34,8 @@ const verifyDiamondSnapshots = (directory: string): void => {
   writeSources(directory, diamondSources);
   fs.mkdirSync(path.join(directory, '.git'));
   const entry = path.join(directory, 'entry.ashfox');
-  const engine = require('@ashfox/engine-core') as typeof import('@ashfox/engine-core');
+  const engine =
+    require('@ashfox/engine-core/exports/nonWorld') as typeof import('@ashfox/engine-core/exports/nonWorld');
   const inspect = mock.fn(engine.inspectNativeSource);
   const inspectGetter = mock.getter(engine, 'inspectNativeSource', () => inspect);
   const open = mock.method(fs, 'openSync');

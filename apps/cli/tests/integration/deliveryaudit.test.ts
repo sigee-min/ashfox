@@ -58,7 +58,7 @@ const inlineFixture = (folder: string, name: string, source: string) => {
 const fileHashes = (files: readonly Artifact[]) =>
   files.map((file) => [file.path, createHash('sha256').update(file.bytes).digest('hex')]);
 
-const spyStrategy = <T extends deliveryContract.CompiledProduct>(
+const spyStrategy = <T extends deliveryRegistry.CompiledProduct>(
   strategy: deliveryContract.ProductDeliveryStrategy<T>,
 ) => {
   const mutable = strategy as {
@@ -391,7 +391,7 @@ const assertPerTargetGlbBudget = async (): Promise<void> => {
 
 const _assertClosedAuditedContract = (
   audited: AuditedProductDelivery,
-  product: deliveryContract.CompiledProduct,
+  product: deliveryRegistry.CompiledProduct,
   target: deliveryContract.DeliveryTarget,
 ): void => {
   // @ts-expect-error non-issued object cannot satisfy the nominal AuditedProductDelivery handle

@@ -11,7 +11,7 @@ import {
   type HookSourceUnit,
   type HookSchemaSummary,
   type WorkspaceHookSourceReader,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { serializeHooksDocument } from '../bundle/delivery/contract';
 import { failureFromDiagnostics } from '../bundle/failure';

@@ -12,7 +12,7 @@ import {
   MAX_WORKSPACE_FILES,
   MAX_WORKSPACE_SOURCE_BYTES,
   readDirectoryWorkspace,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
 import {

@@ -24,14 +24,10 @@ import {
 } from '../../../../packages/asset-build/src/node/bundleCache';
 import { createDiskCache } from '../../../../packages/asset-build/src/node/diskCache';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
-import { resolveUncachedOtherBuilds } from '../../../../packages/asset-build/src/node/entryBuild';
+import { resolvePlannedEntryBuilds } from '../../../../packages/asset-build/src/node/entryBuild';
 import { entrySelectorKey } from '../../../../packages/asset-build/src/node/planLayout';
-import { createWorkerPool } from '../../../../packages/asset-build/src/node/workerPool';
 import { verifyCatalogAsset } from '../../../../packages/asset-build/src/node/verifyAssets';
-import {
-  executeWorkerTask,
-  poolWorkerModulePath,
-} from '../../../../packages/asset-build/src/node/workerTask';
+import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
 
 // Regression (#R2-21): export validation findings become build warnings and survive the disk cache.
 // Sequential builds keep the planned path in-process, so the delivery hook below reaches it.
@@ -223,7 +219,7 @@ const assertDeliveredBundle = (
 };
 
 const assertMissingSidecar = async (
-  product: deliveryContract.ProductByKind['structure'],
+  product: deliveryContract.NonWorldProductByKind['structure'],
   name: string,
   context: deliveryContract.DeliveryCompileContext,
 ): Promise<void> => {
@@ -386,25 +382,19 @@ const assertCheckOnlyRoundTrip = async (
 ): Promise<void> => {
   const cache = createDiskCache(path.join(temp, 'check-only'), 'catalog-meta');
   const plan = planWorkspaceExecution(snapshot, cache);
-  const resolved = new Map<string, ResolvedBuildEntry>();
-  const pool = createWorkerPool(poolWorkerModulePath(), plan.entries.length);
-  try {
-    await resolveUncachedOtherBuilds(plan.entries, new Map(), cache, resolved, pool);
-    assert.deepEqual(plan.entries.map((entry) => entry.kind).sort(), ['model', 'structure']);
-    for (const entry of plan.entries) {
-      const cold = resolved.get(entrySelectorKey(entry.entry));
-      const warm = readCachedBuildEntry(entry, [], cache);
-      for (const result of [cold, warm]) {
-        assert.ok(result?.state === 'checked');
-        assert.equal(result.productKind, entry.kind);
-        assert.equal(Object.hasOwn(result, 'metadata'), false);
-        assert.equal(Object.hasOwn(result, 'targets'), false);
-      }
-      assert.deepEqual(warm?.pkgInterfaces, cold?.pkgInterfaces);
-      assert.deepEqual(warm?.cueSummary, cold?.cueSummary);
+  const resolved = await resolvePlannedEntryBuilds(plan, new Map(), cache);
+  assert.deepEqual(plan.entries.map((entry) => entry.kind).sort(), ['model', 'structure']);
+  for (const entry of plan.entries) {
+    const cold = resolved.get(entrySelectorKey(entry.entry));
+    const warm = readCachedBuildEntry(entry, [], cache);
+    for (const result of [cold, warm]) {
+      assert.ok(result?.state === 'checked');
+      assert.equal(result.productKind, entry.kind);
+      assert.equal(Object.hasOwn(result, 'metadata'), false);
+      assert.equal(Object.hasOwn(result, 'targets'), false);
     }
-  } finally {
-    await pool.close();
+    assert.deepEqual(warm?.pkgInterfaces, cold?.pkgInterfaces);
+    assert.deepEqual(warm?.cueSummary, cold?.cueSummary);
   }
 };
 

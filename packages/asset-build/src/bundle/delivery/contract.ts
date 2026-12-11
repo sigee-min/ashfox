@@ -1,5 +1,4 @@
 import {
-  compileDirectoryWorkspace,
   evaluateGlbPerformance,
   hasHooksContent,
   openAssetProject,
@@ -9,7 +8,8 @@ import {
   type GlbPerformanceKind,
   type GlbPerformanceMetrics,
   type HooksDocument,
-} from '@ashfox/engine-core';
+  type NonWorldExportProduct,
+} from '@ashfox/engine-core/exports/nonWorld';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { json } from '../../shared/digest';
 import {
@@ -19,14 +19,11 @@ import {
   type FailureDiagnostic,
 } from '../contract';
 
-type CompiledWorkspace = Extract<
-  ReturnType<typeof compileDirectoryWorkspace>,
-  { readonly ok: true }
->;
-export type CompiledProduct = CompiledWorkspace['products'][number];
-export type ProductKind = CompiledProduct['kind'];
-export type ProductByKind = {
-  readonly [K in ProductKind]: Extract<CompiledProduct, { readonly kind: K }>;
+export type NonWorldCompiledProduct = NonWorldExportProduct;
+export type NonWorldProductKind = NonWorldCompiledProduct['kind'];
+export type ProductKind = NonWorldProductKind | 'world';
+export type NonWorldProductByKind = {
+  readonly [K in NonWorldProductKind]: Extract<NonWorldCompiledProduct, { readonly kind: K }>;
 };
 export type OpenedProject = Extract<ReturnType<typeof openAssetProject>, { readonly ok: true }>;
 
@@ -37,7 +34,7 @@ export interface DeliveryCompileContext {
   readonly buildKey: string;
   readonly extractLineage?: boolean;
   readonly settings?: AshfoxSettingsOverride;
-  readonly resolveModelProject?: (product: ProductByKind['model']) => OpenedProject;
+  readonly resolveModelProject?: (product: NonWorldProductByKind['model']) => OpenedProject;
 }
 
 export interface DeliveryArtifacts {
@@ -46,7 +43,12 @@ export interface DeliveryArtifacts {
   readonly diagnostics?: readonly FailureDiagnostic[];
 }
 
-export interface ProductDeliveryStrategy<TProduct extends CompiledProduct> {
+export interface DeliveryProductBase {
+  readonly kind: ProductKind;
+  readonly sourcePath: string;
+}
+
+export interface ProductDeliveryStrategy<TProduct extends DeliveryProductBase> {
   readonly kind: TProduct['kind'];
   readonly assertGate: (
     targetName: string,

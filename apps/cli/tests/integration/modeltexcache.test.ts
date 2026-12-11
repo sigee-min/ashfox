@@ -10,7 +10,7 @@ import { deliverProductTarget } from '../../../../packages/asset-build/src/bundl
 import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
 import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
 
-const engine: typeof import('@ashfox/engine-core') = require('@ashfox/engine-core');
+const engine: typeof import('@ashfox/engine-core/exports/nonWorld') = require('@ashfox/engine-core/exports/nonWorld');
 const hashing: typeof import('../../../../packages/engine-core/src/provenance/digest') = require('../../../../packages/engine-core/src/provenance/digest');
 const composition: typeof import('../../../../packages/engine-core/src/textures/textureRecipe/composition') = require('../../../../packages/engine-core/src/textures/textureRecipe/composition');
 const pngDeflate: typeof import('../../../../packages/engine-core/src/textures/textureRecipe/pngDeflate') = require('../../../../packages/engine-core/src/textures/textureRecipe/pngDeflate');

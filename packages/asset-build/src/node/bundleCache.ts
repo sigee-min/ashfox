@@ -1,4 +1,4 @@
-import { isDeliveryPath, type AshfoxSettingsOverride } from '@ashfox/engine-core';
+import { isDeliveryPath, type AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
 import type { SoundProduct } from '@ashfox/audio-core';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
@@ -21,7 +21,8 @@ import { buildSoundMetadata, compileSoundArtifacts } from '../bundle/delivery/so
 import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/delivery/sprite';
 import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { hasVfxArtifacts } from '../bundle/delivery/vfx';
-import { hasWorldArtifacts } from '../bundle/delivery/world';
+import { hasWorldArtifacts } from '../bundle/delivery/worldArtifacts';
+import type { WorldAmbienceAdapter } from '../packs/game/contract';
 import { assertJavaSoundNoLoop } from '../packs/minecraft/compile';
 import { digest, json } from '../shared/digest';
 import {
@@ -45,7 +46,7 @@ import {
 import { canonicalEffectiveSettings, entrySelectorKey } from './planLayout';
 import { compileNodePacks } from './bundlePacks';
 import { VORBIS_FINGERPRINT } from './vorbis';
-import type { TargetExportSpec, TargetOutput } from './workerTask';
+import type { TargetExportSpec, TargetOutput } from './workerCore';
 
 interface TargetFileWithHash extends Artifact {
   readonly sha256?: string;
@@ -427,6 +428,7 @@ export const finalizeNodeBundle = async (
   cache: DiskCacheContext,
   signal?: AbortSignal,
   settings?: AshfoxSettingsOverride,
+  worldAmbience?: WorldAmbienceAdapter,
 ): Promise<CompiledBundle> => {
   const { assets, artifacts, hashesByPath } = assembleCatalogAndArtifacts(
     plan,
@@ -441,6 +443,7 @@ export const finalizeNodeBundle = async (
     hashesByPath,
     cache,
     signal,
+    worldAmbience,
   );
   const effectiveToolchain = hasVorbis
     ? json({ compiler: toolchain, vorbis: VORBIS_FINGERPRINT })

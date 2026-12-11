@@ -142,9 +142,11 @@ const createPoolWorker = (workerModulePath: string): Worker => {
   }
   const compiled = tryCompileTsWorkerBundle(workerModulePath);
   if (compiled) {
-    return new Worker(compiled, {
+    // Keep generated CommonJS variables out of the eval worker's global scope.
+    const bootstrap = `(function () {\n${compiled}\nmodule.exports.startPoolWorker();\n})();`;
+    return new Worker(bootstrap, {
       eval: true,
-      workerData: { ashfoxPoolWorker: true, ashfoxPoolEval: true, workerModulePath },
+      workerData: { ashfoxPoolWorker: true, workerModulePath },
       resourceLimits: { maxOldGenerationSizeMb: 512 },
     });
   }
@@ -158,11 +160,11 @@ const createPoolWorker = (workerModulePath: string): Worker => {
     '  skipProject: true,',
     "  compilerOptions: { module: 'CommonJS', moduleResolution: 'Node', esModuleInterop: true, target: 'ES2022' },",
     '});',
-    "require(require('node:worker_threads').workerData.workerModule);",
+    "require(require('node:worker_threads').workerData.workerModulePath).startPoolWorker();",
   ].join('\n');
   return new Worker(bootstrap, {
     eval: true,
-    workerData: { ashfoxPoolWorker: true, workerModule: workerModulePath },
+    workerData: { ashfoxPoolWorker: true, workerModulePath },
     resourceLimits: { maxOldGenerationSizeMb: 512 },
   });
 };

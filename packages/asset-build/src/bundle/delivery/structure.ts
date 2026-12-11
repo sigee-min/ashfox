@@ -1,4 +1,7 @@
-import { exportStructureGltfResolved, structurePerformanceKind } from '@ashfox/engine-core';
+import {
+  exportStructureGltfResolved,
+  structurePerformanceKind,
+} from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure } from '../contract';
 import {
   appendHooksArtifact,
@@ -6,7 +9,7 @@ import {
   type DeliveryArtifacts,
   type DeliveryCompileContext,
   type DeliveryTarget,
-  type ProductByKind,
+  type NonWorldProductByKind,
   type ProductDeliveryStrategy,
 } from './contract';
 
@@ -18,7 +21,7 @@ export const structureArtifactPaths = (name: string) => ({
 
 const compileStructureArtifacts = async (
   target: DeliveryTarget<'structure'>,
-  product: ProductByKind['structure'],
+  product: NonWorldProductByKind['structure'],
   context: DeliveryCompileContext,
 ): Promise<DeliveryArtifacts> => {
   const hooks = product.structure.hooks;
@@ -57,7 +60,9 @@ const compileStructureArtifacts = async (
   return { files, lineageTemplate, ...(diagnostics ? { diagnostics } : {}) };
 };
 
-export const structureDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['structure']> = {
+export const structureDeliveryStrategy: ProductDeliveryStrategy<
+  NonWorldProductByKind['structure']
+> = {
   kind: 'structure',
   assertGate: (targetName, product) => {
     if (!product.structure.audit.passed) {

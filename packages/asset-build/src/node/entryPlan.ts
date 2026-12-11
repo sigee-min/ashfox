@@ -12,7 +12,7 @@ import {
   type ModelDamageStateMeta,
   type SdkTarget,
   type WorkspaceEntrySelector,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { failureFromDiagnostics } from '../bundle/failure';

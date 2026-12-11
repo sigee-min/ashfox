@@ -5,7 +5,7 @@ import {
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
   type GameAssetPack,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
 import {
   BuildFailure,
@@ -463,16 +463,16 @@ export const compileGamePack = async (
   const builder = createPackBuilder(pack.name, assets, artifacts);
   const sortedBindings = [...pack.assets].sort((a, b) => compareText(a.id, b.id));
   const minimumSoundFiles: Artifact[] = [{ path: 'assets.json', bytes: EMPTY_BYTES }];
-  const plannedBindings = sortedBindings.map((binding) =>
-    planOneBinding(binding, pack, builder, queue, minimumSoundFiles),
-  );
   const plannedAmbience = planWorldAmbienceSounds(
     sortedBindings,
     pack.audio,
     builder,
     queue,
     minimumSoundFiles,
-    options.ambienceSources,
+    options,
+  );
+  const plannedBindings = sortedBindings.map((binding) =>
+    planOneBinding(binding, pack, builder, queue, minimumSoundFiles),
   );
   if (minimumSoundFiles.length > 1) {
     preflightSoundBudget(pack, minimumSoundFiles, artifacts.length);

@@ -3,7 +3,7 @@ import {
   formatSpriteGateFailure,
   spriteNineSliceError,
   type SpriteNineSlice,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import {
   decodeUtf8,
   encodeUtf8,
@@ -12,7 +12,11 @@ import {
 } from '@ashfox/internal-contracts';
 import { json } from '../../shared/digest';
 import { BuildFailure, type Artifact } from '../contract';
-import { appendHooksArtifact, type ProductByKind, type ProductDeliveryStrategy } from './contract';
+import {
+  appendHooksArtifact,
+  type NonWorldProductByKind,
+  type ProductDeliveryStrategy,
+} from './contract';
 
 /** Parse and validate a `.sprite.json` sidecar emitted by `spriteDeliveryStrategy`. */
 export const parseSpriteNineSlice = (
@@ -51,7 +55,7 @@ const spriteArtifactPaths = (name: string) => ({
   nineSlice: `${name}${SPRITE_ARTIFACT_SUFFIXES.nineSlice}`,
 });
 
-export const spriteDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['sprite']> = {
+export const spriteDeliveryStrategy: ProductDeliveryStrategy<NonWorldProductByKind['sprite']> = {
   kind: 'sprite',
   assertGate: (targetName, product, settings) => {
     const audit = evaluateSpriteQuality(product.sprite, settings ? { settings } : undefined);

@@ -45,7 +45,7 @@ const privateEngineImportViolations = ({
 } = {}) => {
   return files.flatMap((file) => {
     const source = fs.readFileSync(file, 'utf8');
-    return importSpecifiers(source)
+    return importSpecifiers(source, file, true)
       .filter((specifier) => isPrivateEngineSpecifier(file, specifier, repoRoot))
       .map((specifier) => ({
         file: path.relative(repoRoot, file).replace(/\\/g, '/'),

@@ -9,6 +9,7 @@ const { parseShardSpec } = require('../tests/discovery');
 const { compareText, sha256 } = require('../shared');
 const {
   DOMAINS,
+  DOMAIN_ENGINE_ENTRIES,
   SHOWCASE_DOMAINS,
   assertBundleCoverage,
   buildDomainClosures,
@@ -35,18 +36,22 @@ const {
   validateGlbArtifacts,
 } = require('./gltfGate');
 
+const {
+  DOMAIN_NAME_TO_KIND,
+  resolveDomainBuildEntry,
+} = require('@ashfox/asset-build/entries/table');
+
 const ROOT = path.resolve(__dirname, '..', '..');
 const TOOLCHAIN = 'ashfox-product-oracle:2';
 const SHOWCASE_CACHE_DIR = path.join(ROOT, 'showcase', '.ashfox-cache');
 const DOMAIN_CACHE_DIR = path.join(ROOT, 'showcase', '.ashfox-cache-domains');
-const KIND_TO_DOMAIN = Object.freeze({
-  model: 'models',
-  sprite: 'sprites',
-  vfx: 'vfx',
-  sound: 'sounds',
-  structure: 'structures',
-  world: 'worlds',
-});
+const KIND_TO_DOMAIN = Object.freeze(
+  Object.fromEntries(
+    Object.entries(DOMAIN_NAME_TO_KIND)
+      .filter(([domain]) => domain !== 'packs' && domain !== 'std')
+      .map(([domain, kind]) => [kind, domain]),
+  ),
+);
 const CATALOG_PATH = 'catalog.json';
 const CATALOG_DOMAIN = 'structures';
 
@@ -407,6 +412,18 @@ const runOraclePasses = async (build, engine, rawSnapshot, scope, options) => {
   return runDeterminism(pass1, pass2, scope.domains);
 };
 
+const selectBundleBuildKind = (scope, closures) => {
+  const domains = scope.domains.filter((domain) => domain !== 'std');
+  const [worldEntry] = DOMAIN_ENGINE_ENTRIES.worlds;
+  if (
+    domains.includes('worlds') ||
+    scope.packs.some((name) => closures.packs[name].fileSet.has(worldEntry))
+  ) {
+    return 'world';
+  }
+  return domains.length === 1 ? DOMAIN_NAME_TO_KIND[domains[0]] : 'pack';
+};
+
 const main = async () => {
   const options = parseOracleArgs(process.argv.slice(2));
   if (options.hydrateCache) {
@@ -415,15 +432,19 @@ const main = async () => {
     return;
   }
   register();
-  const build = require('@ashfox/asset-build');
-  const rawSnapshot = build.readSnapshot(path.join(ROOT, 'showcase', '.ashfoxworkspace'));
+  const { readSnapshot } = require(resolveDomainBuildEntry('pack'));
+  const rawSnapshot = readSnapshot(path.join(ROOT, 'showcase', '.ashfoxworkspace'));
   const closures = buildDomainClosures({ root: ROOT, snapshot: rawSnapshot });
   if (options.cacheKeys) return emitCacheKeys(closures, options.githubOutput);
   const scope = selectProductScope(parseChangedFilesEnv(process.env), closures);
   writeScopeSummary(scope);
   if (scope.domains.length === 0) return;
-  const engine = require('@ashfox/engine-core');
-  await engine.waitForMeshoptEncoder();
+  if (scope.domains.some((domain) => domain !== 'std')) {
+    const { waitForMeshoptEncoder } = require('@ashfox/engine-core/exports/nonWorld');
+    await waitForMeshoptEncoder();
+  }
+  const engine = scope.domains.includes('std') ? require(resolveDomainBuildEntry('std')) : null;
+  const build = require(resolveDomainBuildEntry(selectBundleBuildKind(scope, closures)));
   if (!(await runOraclePasses(build, engine, rawSnapshot, scope, options))) process.exitCode = 1;
 };
 
@@ -438,6 +459,7 @@ module.exports = Object.freeze({
   DOMAINS,
   canonical,
   classifyReceiptFile,
+  collectAllDomains,
   compareReports,
   productDigest,
   runOraclePasses,

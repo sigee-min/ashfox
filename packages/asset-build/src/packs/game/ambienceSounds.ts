@@ -1,21 +1,17 @@
-import {
-  compileAmbienceSoundAssets,
-  readWorldManifest,
-  resolveWorldAmbience,
-  type DirectoryFile,
-  type AmbienceCompiledSound,
-  type AmbiencePresetId,
-  type AmbienceReverbSpace,
-  type GameAssetPack,
-  type WorldAmbiencePresetWire,
-  type WorldAmbienceWire,
+import type {
+  AmbienceCompiledSound,
+  AmbiencePresetId,
+  AmbienceReverbSpace,
+  WorldAmbiencePresetWire,
+  WorldAmbienceWire,
 } from '@ashfox/engine-core';
+import type { GameAssetPack } from '@ashfox/engine-core/exports/nonWorld';
 import { decodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact, type LoopAudioMetadata } from '../../bundle/contract';
 import { json } from '../../shared/digest';
 import type { PackBuilder } from '../builder';
 import { projectSoundVariantBase, type SoundVariantMeta } from '../runtimeProjector';
-import type { RuntimeAsset } from './contract';
+import type { GamePackOptions, RuntimeAsset, WorldAmbienceAdapter } from './contract';
 
 type SoundRuntimeDetail = Omit<Extract<RuntimeAsset, { kind: 'sound' }>, 'files'>;
 
@@ -66,6 +62,7 @@ const mergeWorldAmbience = (
 const collectMergedWorldAmbience = (
   bindings: readonly GameAssetPack['assets'][number][],
   builder: PackBuilder,
+  adapter: WorldAmbienceAdapter,
 ): WorldAmbienceWire | null => {
   const presets: Partial<Record<AmbiencePresetId, WorldAmbiencePresetWire>> = {};
   const reverb: Partial<Record<AmbienceReverbSpace, string>> = {};
@@ -74,8 +71,8 @@ const collectMergedWorldAmbience = (
     if (builder.asset(binding.source).kind !== 'world') continue;
     const metaPath = builder.sourceFiles(binding.source).worldMetaPath;
     if (!metaPath) continue;
-    const manifest = readWorldManifest(JSON.parse(decodeUtf8(builder.bytes(metaPath))));
-    if (manifest.ambience && mergeWorldAmbience(manifest.ambience, presets, reverb)) hasAny = true;
+    const ambience = adapter.readManifestAmbience(JSON.parse(decodeUtf8(builder.bytes(metaPath))));
+    if (ambience && mergeWorldAmbience(ambience, presets, reverb)) hasAny = true;
   }
   if (!hasAny) return null;
   const hasReverb = Object.keys(reverb).length > 0;
@@ -179,22 +176,31 @@ export const planWorldAmbienceSounds = (
   builder: PackBuilder,
   queue: AmbienceEncodeQueue,
   minimumSoundFiles: Artifact[],
-  sourceFiles: ReadonlyMap<string, DirectoryFile> | undefined,
+  { worldAmbience, ambienceSources }: GamePackOptions,
 ): readonly (() => PlannedAmbienceSound)[] => {
-  const merged = collectMergedWorldAmbience(bindings, builder);
+  if (!worldAmbience) {
+    const world = bindings.find(({ source }) => builder.asset(source).kind === 'world');
+    if (world)
+      throw new BuildFailure(
+        'pack.domain-unavailable',
+        `World pack binding requires the world build entry: ${world.id}`,
+      );
+    return [];
+  }
+  const merged = collectMergedWorldAmbience(bindings, builder, worldAmbience);
   if (!merged) return [];
   assertAmbienceIdsAvailable(merged, bindings);
-  if (!sourceFiles) {
+  if (!ambienceSources) {
     throw new BuildFailure(
       'pack.ambience-source',
       'World ambience requires its effective source files',
     );
   }
-  const { ambience: resolved } = resolveWorldAmbience(
+  const { ambience: resolved } = worldAmbience.resolveWorldAmbience(
     'pack.world',
-    (path) => sourceFiles.get(path)?.source,
+    (path) => ambienceSources.get(path)?.source,
   );
-  return compileAmbienceSoundAssets(merged, resolved, sourceFiles).map((entry) =>
-    buildPlannedAmbienceSound(entry, packAudio, queue, minimumSoundFiles),
-  );
+  return worldAmbience
+    .compileAmbienceSoundAssets(merged, resolved, ambienceSources)
+    .map((entry) => buildPlannedAmbienceSound(entry, packAudio, queue, minimumSoundFiles));
 };

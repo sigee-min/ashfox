@@ -10,9 +10,9 @@ import {
   type DirectoryFile,
   type DirectoryWorkspace,
   type Sha256Digest,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
-import { checkSnapshot, makeTransientSnapshot } from '../bundle/compile';
+import { checkNonWorldSnapshot, makeTransientSnapshot } from '../bundle/compileCore';
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { cacheJson } from './cacheSchema';
@@ -123,7 +123,7 @@ const probePackageInterfaceHash = (
     packagesOverride: pkgs,
     appendStd: false,
   }).configJson;
-  const checked = checkSnapshot(makeTransientSnapshot(subConfig, files));
+  const checked = checkNonWorldSnapshot(makeTransientSnapshot(subConfig, files));
   const modelProd = checked.products.find((p) => p.kind === 'model');
   if (!modelProd || modelProd.kind !== 'model') {
     throw new Error(`Missing model workspace lock for ${targetPkg.name}`);

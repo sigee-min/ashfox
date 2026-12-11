@@ -1,5 +1,6 @@
 import type {
   CrowdBatClipMeta,
+  DirectoryFile,
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
   GameSoundVariant,
@@ -8,6 +9,11 @@ import type {
   ModelDamageStateMeta,
   ModelRigMeta,
   SpriteNineSlice,
+} from '@ashfox/engine-core/exports/nonWorld';
+import type {
+  WorldAmbienceWire,
+  compileAmbienceSoundAssets,
+  resolveWorldAmbience,
 } from '@ashfox/engine-core';
 import type { Artifact, FileRecord } from '../../bundle/contract';
 interface RuntimeAssetBase {
@@ -99,12 +105,19 @@ export type GameGlbStageTransform = (
   packAtlases: boolean,
 ) => GameGlbStageResult;
 
+export interface WorldAmbienceAdapter {
+  readonly readManifestAmbience: (manifest: unknown) => WorldAmbienceWire | undefined;
+  readonly resolveWorldAmbience: typeof resolveWorldAmbience;
+  readonly compileAmbienceSoundAssets: typeof compileAmbienceSoundAssets;
+}
+
 export interface GamePackOptions {
   readonly deduplicateTextures?: boolean;
   readonly packAtlases?: boolean;
   readonly transformGlbs?: GameGlbStageTransform;
   /** Effective source closure used to compile the packed worlds. Required when they reference ambience sounds. */
-  readonly ambienceSources?: ReadonlyMap<string, import('@ashfox/engine-core').DirectoryFile>;
+  readonly ambienceSources?: ReadonlyMap<string, DirectoryFile>;
+  readonly worldAmbience?: WorldAmbienceAdapter;
 }
 interface GameSpriteAtlasRecord {
   readonly image: FileRecord;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { WorldAmbienceWire } from '../../../../library/sdk/spec/ambience';
-import { compileGamePack } from '../../../asset-build/src/packs/game/compile';
+import { compileGamePack } from '@ashfox/asset-build';
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
 import type { Artifact, CatalogAsset } from '../../../asset-build/src/bundle/contract';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';

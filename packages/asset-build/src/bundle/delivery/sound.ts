@@ -3,9 +3,13 @@ import {
   formatSoundGateFailure,
   type SoundProduct,
 } from '@ashfox/audio-core';
-import type { HooksDocument } from '@ashfox/engine-core';
+import type { HooksDocument } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type Artifact, type MetadataByKind } from '../contract';
-import { appendHooksArtifact, type ProductByKind, type ProductDeliveryStrategy } from './contract';
+import {
+  appendHooksArtifact,
+  type NonWorldProductByKind,
+  type ProductDeliveryStrategy,
+} from './contract';
 
 export const assertSoundGate = (targetName: string, sounds: readonly SoundProduct[]): void => {
   const audit = evaluateSoundQuality(sounds);
@@ -40,7 +44,7 @@ export const compileSoundArtifacts = (
     hooks,
   );
 
-export const soundDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['sound']> = {
+export const soundDeliveryStrategy: ProductDeliveryStrategy<NonWorldProductByKind['sound']> = {
   kind: 'sound',
   assertGate: (targetName, product) => assertSoundGate(targetName, product.sounds),
   compileArtifacts: (target, product) => ({

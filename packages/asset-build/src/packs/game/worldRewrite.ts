@@ -1,4 +1,7 @@
-import { canonicalJsonString, resolvePackedAtlasFilter } from '@ashfox/engine-core';
+import {
+  canonicalJsonString,
+  resolvePackedAtlasFilter,
+} from '@ashfox/engine-core/exports/nonWorld';
 import { align4, clamp01 } from '@ashfox/internal-contracts';
 import {
   accessorByteSpan,
@@ -474,12 +477,9 @@ export const rewritePropGlbInPlace = (
   matPlan: ReadonlyMap<number, MaterialRewritePlan>,
 ): number => {
   remapPropUvs(prop, matPlan);
+  const mats = prop.gltf.materials!;
   for (const [matIndex, plan] of matPlan.entries()) {
-    prop.gltf.materials![matIndex] = buildRewrittenMaterial(
-      prop,
-      prop.gltf.materials![matIndex]!,
-      plan,
-    );
+    mats[matIndex] = buildRewrittenMaterial(prop, mats[matIndex]!, plan);
   }
   const materialsAfter = deduplicateAndPruneMaterials(prop.gltf);
   stripUnusedTextureTransformExt(prop.gltf);
