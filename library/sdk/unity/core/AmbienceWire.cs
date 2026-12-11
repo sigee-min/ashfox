@@ -93,6 +93,13 @@
             return null;
         }
 
+        private static bool BedClipPlaneOk(object raw)
+        {
+            return raw is List<object> plane && plane.Count == 4 &&
+                plane.TrueForAll(n => AshfoxWorldWire.IsNum(n, out _)) &&
+                ((double)plane[0] != 0 || (double)plane[1] != 0 || (double)plane[2] != 0);
+        }
+
         private static string BedsError(List<object> beds, List<object> enclosures, Dictionary<string, object> presets)
         {
             for (int i = 0; i < beds.Count; i++)
@@ -103,6 +110,9 @@
                 var bed = (Dictionary<string, object>)beds[i];
                 if ((double)bed["stageMask"] > 15) return label + ".stageMask must be in 1..15";
                 if (!BoxOrdered(bed)) return label + " min must not exceed max";
+                var planes = (List<object>)bed["clipPlanes"];
+                if (planes.Count > 6 || !planes.TrueForAll(BedClipPlaneOk))
+                    return label + ".clipPlanes must contain at most 6 finite planes with nonzero normals";
                 if (!presets.ContainsKey((string)bed["preset"])) return "ambience.presets is missing used preset " + bed["preset"];
                 foreach (Dictionary<string, object> enclosure in enclosures)
                     if (BoxesOverlap(bed, enclosure)) return label + " overlaps indoor ambience.enclosures";

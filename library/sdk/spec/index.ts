@@ -4,6 +4,7 @@ export {
   AMBIENCE_PRESET_IDS,
   AMBIENCE_REVERB_SPACES,
   WORLD_AMBIENCE_TUNING,
+  ambienceBedContains,
   ambienceCrossfadeAlpha,
   ambienceDistanceGain,
   ambienceVoicePriority,

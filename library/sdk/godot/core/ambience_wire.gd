@@ -74,6 +74,19 @@ class AshfoxAmbienceWire:
 				return "ambience.presets is missing used preset " + str(emitter["preset"])
 		return ""
 
+	static func _bed_clip_planes_ok(planes: Array) -> bool:
+		if planes.size() > 6:
+			return false
+		for plane in planes:
+			if not plane is Array or plane.size() != 4:
+				return false
+			for coefficient in plane:
+				if not AshfoxWorldWire._is_num(coefficient):
+					return false
+			if plane[0] == 0 and plane[1] == 0 and plane[2] == 0:
+				return false
+		return true
+
 	static func _beds_error(beds: Array, enclosures: Array, presets: Dictionary) -> String:
 		for i in range(beds.size()):
 			var bed = beds[i]
@@ -85,6 +98,8 @@ class AshfoxAmbienceWire:
 				return label + ".stageMask must be in 1..15"
 			if not _box_ordered(bed):
 				return label + " min must not exceed max"
+			if not _bed_clip_planes_ok(bed["clipPlanes"]):
+				return label + ".clipPlanes must contain at most 6 finite planes with nonzero normals"
 			if not presets.has(bed["preset"]):
 				return "ambience.presets is missing used preset " + str(bed["preset"])
 			for enclosure in enclosures:

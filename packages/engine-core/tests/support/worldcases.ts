@@ -55,6 +55,16 @@ const enclosure = {
   openness: 0.5,
   adjacent: [],
 };
+const bed = {
+  preset: 'river_flow',
+  region: 'shore',
+  min: [0, 0, 0],
+  max: [9, 2, 9],
+  clipPlanes: [[1, 0, 1, 9]],
+  gainScale: 1,
+  stageMask: 1,
+  seed: 'shore',
+};
 const base = {
   emitters: [emitter],
   enclosures: [enclosure],
@@ -72,7 +82,7 @@ export const ambienceManifestCases: readonly ManifestCase[] = [
   asCase('valid world without ambience', baseWorld),
   asCase(
     'valid shoreline and enclosure',
-    withAmbience({ reverb: { stone_hall: 'ambience/reverb/stone_hall' } }),
+    withAmbience({ beds: [bed], reverb: { stone_hall: 'ambience/reverb/stone_hall' } }),
   ),
   asCase('empty ambience', withField('ambience', {}), /ambience.*missing required field/),
   asCase('dangling preset', withAmbience({ presets: {} }), /missing used preset/),
@@ -112,20 +122,13 @@ export const ambienceManifestCases: readonly ManifestCase[] = [
     /enclosure.*valid enclosure index/,
   ),
   asCase(
+    'invalid bed clip plane',
+    withAmbience({ beds: [{ ...bed, clipPlanes: [[0, 0, 0, 1]] }] }),
+    /clipPlanes.*nonzero normals/,
+  ),
+  asCase(
     'room overlap',
-    withAmbience({
-      beds: [
-        {
-          preset: 'river_flow',
-          region: 'shore',
-          min: enclosure.min,
-          max: enclosure.max,
-          gainScale: 1,
-          stageMask: 1,
-          seed: 'shore',
-        },
-      ],
-    }),
+    withAmbience({ beds: [{ ...bed, min: enclosure.min, max: enclosure.max, clipPlanes: [] }] }),
     /overlaps indoor/,
   ),
   asCase(

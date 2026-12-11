@@ -10,6 +10,7 @@ import { WORLD_BIOME_IDS, type WorldCompiledSettlement, type WorldHeightfield } 
 import type { WorldWeatherPresetSpec } from '../contractWorldEnv';
 import { worldChunkOrigin, worldGridIndex } from '../walkability';
 import { WORLD_WEATHER_PRESETS } from '../weather';
+import { boulevardBedVolumes } from './ambientCorridor';
 import { carveBedAgainstEnclosures } from './ambientEnclosures';
 import { addBoundsPoint, type BoundsDraft } from './ambientShared';
 import type { BoulevardSection } from './boulevard/contract';
@@ -21,11 +22,14 @@ const MAX_PRESET_WIND_SPEED = Math.max(
   ...Object.values(WORLD_WEATHER_PRESETS).map(({ windSpeed }) => windSpeed),
 );
 
+type BedVolume = Pick<WorldAmbienceBed, 'min' | 'max' | 'clipPlanes'>;
+
+const boxBedVolume = (min: Vec3, max: Vec3): BedVolume => ({ min, max, clipPlanes: [] });
+
 const emitCarvedBed = (
   preset: AmbiencePresetId,
   region: string,
-  min: Vec3,
-  max: Vec3,
+  { min, max, clipPlanes }: BedVolume,
   gainScale: number,
   stageMask: number,
   seedPrefix: string,
@@ -39,6 +43,7 @@ const emitCarvedBed = (
       region,
       min: box.min,
       max: box.max,
+      clipPlanes,
       gainScale,
       stageMask,
       seed: pieces.length === 1 ? seedPrefix : `${seedPrefix}_${i}`,
@@ -93,8 +98,10 @@ const emitChunkAudioBeds = (
       emitCarvedBed(
         entry.preset,
         region,
-        [Math.round(b.minX), Math.round(b.minY), Math.round(b.minZ)],
-        [Math.round(b.maxX), Math.round(b.maxY + 12), Math.round(b.maxZ)],
+        boxBedVolume(
+          [Math.round(b.minX), Math.round(b.minY), Math.round(b.minZ)],
+          [Math.round(b.maxX), Math.round(b.maxY + 12), Math.round(b.maxZ)],
+        ),
         1,
         entry.stageMask,
         `bed_${cx}_${cz}_${region}_${entry.preset}`,
@@ -141,8 +148,10 @@ const emitSquareAreaBeds = (
     emitCarvedBed(
       entry.preset,
       region,
-      [Math.round(cx - r), Math.round(y0), Math.round(cz - r)],
-      [Math.round(cx + r), Math.round(y0 + 10), Math.round(cz + r)],
+      boxBedVolume(
+        [Math.round(cx - r), Math.round(y0), Math.round(cz - r)],
+        [Math.round(cx + r), Math.round(y0 + 10), Math.round(cz + r)],
+      ),
       1,
       entry.stageMask,
       `${seedPrefix}_${entry.preset}`,
@@ -218,31 +227,20 @@ export const collectBoulevardBeds = (
   const entries = ambience.areaKindRules.boulevard ?? [];
   if (entries.length === 0) return;
   for (const boulevard of boulevards) {
-    const corners = boulevard.sidewalks.flatMap((sidewalk) => sidewalk.frontageLine);
-    const heights = boulevard.gradeProfile.map(({ y }) => y);
-    const min: Vec3 = [
-      Math.min(...corners.map(([x]) => x)),
-      Math.min(...heights),
-      Math.min(...corners.map(([, z]) => z)),
-    ];
-    const max: Vec3 = [
-      Math.max(...corners.map(([x]) => x)),
-      Math.max(...heights) + 10,
-      Math.max(...corners.map(([, z]) => z)),
-    ];
-    for (const { preset, stageMask } of entries) {
-      emitCarvedBed(
-        preset,
-        `boulevard:${boulevard.name}`,
-        min,
-        max,
-        1,
-        stageMask,
-        `bed_boulevard_${boulevard.name}_${preset}`,
-        enclosures,
-        out,
-      );
-    }
+    boulevardBedVolumes(boulevard).forEach((volume, segment) => {
+      for (const { preset, stageMask } of entries) {
+        emitCarvedBed(
+          preset,
+          `boulevard:${boulevard.name}`,
+          volume,
+          1,
+          stageMask,
+          `bed_boulevard_${boulevard.name}_${preset}_${segment}`,
+          enclosures,
+          out,
+        );
+      }
+    });
   }
 };
 
@@ -279,8 +277,10 @@ export const collectWeatherBeds = (
       out.push({
         preset,
         region: `weather:${condition}`,
-        min: [low, Math.round(hf.seaLevel), low],
-        max: [high, Math.round(hf.heightMax + 24), high],
+        ...boxBedVolume(
+          [low, Math.round(hf.seaLevel), low],
+          [high, Math.round(hf.heightMax + 24), high],
+        ),
         gainScale,
         stageMask,
         seed: `bed_weather_${condition}_${preset}`,
@@ -294,8 +294,10 @@ export const collectWeatherBeds = (
         emitCarvedBed(
           preset,
           `weather:${condition}`,
-          [x0, Math.round(hf.seaLevel), z0],
-          [x0 + hf.chunkSize, Math.round(hf.heightMax + 24), z0 + hf.chunkSize],
+          boxBedVolume(
+            [x0, Math.round(hf.seaLevel), z0],
+            [x0 + hf.chunkSize, Math.round(hf.heightMax + 24), z0 + hf.chunkSize],
+          ),
           gainScale,
           stageMask,
           `bed_weather_${condition}_${cx}_${cz}`,

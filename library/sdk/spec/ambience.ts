@@ -129,13 +129,29 @@ export interface WorldAmbienceEnclosure {
 export interface WorldAmbienceBed {
   readonly preset: AmbiencePresetId;
   readonly region: string;
+  /** World-axis limits, including cuts around indoor enclosures. */
   readonly min: AmbienceVec3;
   readonly max: AmbienceVec3;
+  /** Intersect the limits with every plane: nx*x + ny*y + nz*z <= offset. */
+  readonly clipPlanes: readonly (readonly [nx: number, ny: number, nz: number, offset: number])[];
   readonly gainScale: number;
   /** Bitmask over WORLD_TIME_STAGES (dawn=1, noon=2, golden_hour=4, night=8). */
   readonly stageMask: number;
   readonly seed: string;
 }
+
+/** Tests the compiled bed volume in world coordinates. */
+export const ambienceBedContains = (
+  { min, max, clipPlanes }: Pick<WorldAmbienceBed, 'min' | 'max' | 'clipPlanes'>,
+  [x, y, z]: AmbienceVec3,
+): boolean =>
+  x >= min[0] &&
+  x <= max[0] &&
+  y >= min[1] &&
+  y <= max[1] &&
+  z >= min[2] &&
+  z <= max[2] &&
+  clipPlanes.every(([nx, ny, nz, offset]) => nx * x + ny * y + nz * z <= offset + 1e-8);
 
 /** Closed `ambience` section emitted into `.world.json` manifests. */
 export interface WorldAmbienceWire {

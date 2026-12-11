@@ -5,9 +5,11 @@ import {
   collectAudioAmbience,
   type AmbienceCollectInput,
 } from '../../src/compiler/world/village/ambientAudio';
+import { sampleBoulevardGradeY } from '../../src/compiler/world/village/boulevard/frame';
 import { WORLD_WEATHER_PRESETS } from '../../src/compiler/world/weather';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { ambienceBedContains } from '../../src/exports/worldSdk';
 import { virtualLibrarySpecifierFromPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook, STD_LOOK_LIBRARY } from '../support/look';
@@ -17,9 +19,14 @@ const world = compileWithStdLook(
   parseWorldSource(
     `ashfox 1
 world shores {
-  terrain { size = 128u; chunk_size = 64u; seed = 7; }
+  terrain { size = 256u; chunk_size = 64u; seed = 7; }
   boulevard test_road {
     from = (0, -35); to = (0, 35); lanes = 6; lane_width = 3.25;
+    median = planted; median_width = 3; sidewalk_width = 5.5;
+    tree_pitch = 9; crossings = [35]; frontage_setback = 1.5;
+  }
+  boulevard diagonal_road {
+    from = (-80, -80); to = (80, 80); lanes = 6; lane_width = 3.25;
     median = planted; median_width = 3; sidewalk_width = 5.5;
     tree_pitch = 9; crossings = [35]; frontage_setback = 1.5;
   }
@@ -137,6 +144,28 @@ const boulevard = (doc: typeof baseline) =>
 assert.equal(boulevard(baseline)?.preset, 'street_traffic');
 assert.equal(boulevard(changed)?.preset, 'cbd_hum');
 assert.equal(boulevard(changed)?.stageMask, AMBIENT_STAGE_BITS.dawn);
+
+const diagonal = world.boulevards.find(({ name }) => name === 'diagonal_road');
+assert.ok(diagonal);
+const diagonalBeds = baseline.beds.filter(({ region }) => region === 'boulevard:diagonal_road');
+const centerY = sampleBoulevardGradeY(diagonal.gradeProfile, diagonal.length / 2);
+assert.ok(diagonalBeds.some((bed) => ambienceBedContains(bed, [2, centerY + 2, -2])));
+assert.ok(
+  diagonalBeds.every((bed) => !ambienceBedContains(bed, [-70, centerY + 2, 70])),
+  'a point inside the old bounds but far from the diagonal road is outside the bed',
+);
+const nearFrontage = [-13.25, centerY + 2, 13.25] as const;
+assert.ok(
+  diagonalBeds.some(({ min, max }) =>
+    nearFrontage.every((value, axis) => value >= min[axis]! && value <= max[axis]!),
+  ),
+  'the point beside the frontage lies inside a grade segment’s axis-aligned limits',
+);
+assert.ok(diagonalBeds.every((bed) => !ambienceBedContains(bed, nearFrontage)));
+assert.ok(
+  diagonalBeds.every((bed) => !ambienceBedContains(bed, [0, centerY + 11, 0])),
+  'bed height is measured above the local grade',
+);
 
 const lake = baseline.emitters.filter(({ preset }) => preset === 'lake_lap');
 assert.equal(lake.length, 1);

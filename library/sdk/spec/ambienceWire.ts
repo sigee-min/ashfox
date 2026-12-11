@@ -49,6 +49,7 @@ const WORLD_AMBIENCE_BED_WIRE = {
   region: wireRequired('text'),
   min: wireRequired('vec3'),
   max: wireRequired('vec3'),
+  clipPlanes: wireRequired('list'),
   gainScale: wireRequired('positive'),
   stageMask: wireRequired('count'),
   seed: wireRequired('text'),
@@ -156,11 +157,21 @@ const checkAmbienceEmitter = (
   usedPresets.add(String(rec.preset));
 };
 
+const isBedClipPlane = (plane: unknown): boolean =>
+  Array.isArray(plane) &&
+  plane.length === 4 &&
+  plane.every((n) => typeof n === 'number' && Number.isFinite(n)) &&
+  (plane[0] !== 0 || plane[1] !== 0 || plane[2] !== 0);
+
 const checkAmbienceBed = (raw: unknown, index: number, usedPresets: Set<string>): void => {
   const label = `ambience.beds[${index}]`;
   const rec = checkWireRecord(raw, WORLD_AMBIENCE_BED_WIRE, label, true);
   if (Number(rec.stageMask) > 15) failWorldWire(`${label}.stageMask must be in 1..15`);
   checkOrderedBox(rec.min as readonly number[], rec.max as readonly number[], label);
+  const planes = rec.clipPlanes as readonly unknown[];
+  if (planes.length > 6 || !planes.every(isBedClipPlane)) {
+    failWorldWire(`${label}.clipPlanes must contain at most 6 finite planes with nonzero normals`);
+  }
   usedPresets.add(String(rec.preset));
 };
 
