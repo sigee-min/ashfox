@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { parseStructureSource } from '../../src/index';
 import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { expandDraperyForRoom } from '../../src/compiler/structure/interior/lowerProps';
@@ -9,9 +10,12 @@ import {
   type FrameTransform,
 } from '../../src/compiler/structure/weather/weathering';
 import type { Vec3 } from '../../src/model/identity';
+import { StructureInputError } from '../../src/project/structure/contract';
 import type { InteriorDraperyAst } from '../../src/project/structure/interiorDef';
 import type {
+  InteriorDraperyKind,
   InteriorDraperySpec,
+  InteriorOpeningSpan,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 
@@ -200,7 +204,162 @@ const testImplicitCeilingSpanFrames = (): void => {
   }
 };
 
+const draperySource = (body: string): string => `ashfox 1
+structure pleat_test {
+  size = (9b, 6b, 9b);
+  floor f {
+    y = 0b;
+    height = 5b;
+    room r {
+      from = (0b, 0b);
+      size = (9b, 9b);
+      kind = living;
+      interior {
+        ${body}
+      }
+    }
+  }
+}`;
+
+const panelBoxes = (boxes: readonly SubVoxelBoxIR[]): readonly SubVoxelBoxIR[] =>
+  boxes.filter((b) => /:p\d+_/.test(b.id));
+
+const testCurtainPleatGeometry = (): void => {
+  const baseSpec: InteriorDraperySpec = {
+    id: 'win_curtain',
+    kind: 'curtains',
+    on_target: 'windows',
+    from_16: [16, 64, 16],
+    to_16: [48, 32, 16],
+    facing: 'north',
+    sag_16: 4,
+    tieback: true,
+    split_panels: 2,
+  };
+  const omitBoxes = compileDrapery(baseSpec);
+  const oneBoxes = compileDrapery({ ...baseSpec, pleats: 1 });
+  assert.deepEqual(omitBoxes, oneBoxes, 'omitted pleats should match pleats = 1');
+
+  const counts = [1, 2, 4, 8, 64] as const;
+  const compiled = counts.map((pleats) => compileDrapery({ ...baseSpec, pleats }));
+  for (let i = 0; i < counts.length; i += 1) {
+    const pleats = counts[i]!;
+    const fabric = panelBoxes(compiled[i]!);
+    assert.equal(fabric.length, 2 * 4 * pleats, `expected ${2 * 4 * pleats} fabric boxes`);
+    for (const box of fabric) {
+      assert.ok(box.to_16[0] > box.from_16[0], 'pleat box width must be positive');
+      assert.ok(box.to_16[1] > box.from_16[1], 'pleat box height must be positive');
+      assert.ok(box.to_16[2] > box.from_16[2], 'pleat box depth must be positive');
+    }
+  }
+  for (let i = 1; i < compiled.length; i += 1) {
+    assert.notDeepEqual(compiled[i - 1], compiled[i], 'distinct pleat counts must alter geometry');
+  }
+  const p4Fabric = panelBoxes(compiled[2]!);
+  const c0 = p4Fabric.find((b) => b.id === 'win_curtain:p0_0_0')!;
+  const c1 = p4Fabric.find((b) => b.id === 'win_curtain:p0_0_1')!;
+  assert.notEqual(c0.from_16[2], c1.from_16[2], 'adjacent pleats must alternate normal offset');
+};
+
+const parseSingleDrapery = (body: string, file: string): InteriorDraperyAst => {
+  const parsed = parseStructureSource(draperySource(body), file);
+  const floor = parsed.ops.find((o) => o.op === 'floor');
+  assert.ok(floor && floor.op === 'floor', 'expected floor op');
+  const room = floor.ops.find((o) => o.op === 'room');
+  assert.ok(room && room.op === 'room' && room.interior, 'expected room interior op');
+  assert.equal(room.interior.draperies.length, 1);
+  return room.interior.draperies[0]!;
+};
+
+const testAuthoredCurtainPleats = (): void => {
+  const winOpening: InteriorOpeningSpan = {
+    id: 'w0',
+    kind: 'window',
+    wall: 'north',
+    from: [2, 1, 0],
+    to: [4, 3, 0],
+  };
+  const d2 = parseSingleDrapery('drapery curtains { on = windows; pleats = 2; }', 'pleats2.ashfox');
+  const d6 = parseSingleDrapery('drapery curtains { on = windows; pleats = 6; }', 'pleats6.ashfox');
+  assert.equal(d2.pleats, 2);
+  assert.equal(d6.pleats, 6);
+  const geo2 = expandDraperyForRoom(d2, implicitRoom, [winOpening]).flatMap(compileDrapery);
+  const geo6 = expandDraperyForRoom(d6, implicitRoom, [winOpening]).flatMap(compileDrapery);
+  assert.notDeepEqual(geo2, geo6, 'authored curtain pleats must change opening geometry');
+
+  const exp2 = parseSingleDrapery(
+    'drapery curtains { from = (16, 64, 16); to = (48, 32, 16); pleats = 3; }',
+    'exp3.ashfox',
+  );
+  const exp5 = parseSingleDrapery(
+    'drapery curtains { from = (16, 64, 16); to = (48, 32, 16); pleats = 5; }',
+    'exp5.ashfox',
+  );
+  const expGeo2 = expandDraperyForRoom(exp2, implicitRoom, []).flatMap(compileDrapery);
+  const expGeo5 = expandDraperyForRoom(exp5, implicitRoom, []).flatMap(compileDrapery);
+  assert.notDeepEqual(expGeo2, expGeo5, 'authored curtain pleats must change explicit geometry');
+};
+
+const testUnsupportedPleatDiagnostics = (): void => {
+  const winOpening: InteriorOpeningSpan = {
+    id: 'w0',
+    kind: 'window',
+    wall: 'north',
+    from: [2, 1, 0],
+    to: [4, 3, 0],
+  };
+  const unsupportedKinds: readonly InteriorDraperyKind[] = [
+    'noren',
+    'trailing_vine',
+    'tapestry',
+    'banner',
+    'chains',
+    'cables',
+    'pipes',
+  ];
+  for (const kind of unsupportedKinds) {
+    assert.throws(
+      () =>
+        parseStructureSource(
+          draperySource(`drapery ${kind} { pleats = 4; }`),
+          `bad_${kind}.ashfox`,
+        ),
+      (err: unknown) => {
+        assert.ok(err instanceof StructureInputError);
+        assert.equal(err.detail.file, `bad_${kind}.ashfox`);
+        assert.ok(err.detail.span && err.detail.span.start.line >= 1);
+        assert.match(err.message, /pleats/);
+        return true;
+      },
+      `drapery ${kind} with pleats must emit source-owned diagnostic`,
+    );
+    const lowered = expandDraperyForRoom(
+      { id: `d_${kind}`, kind, on_target: 'windows', pleats: 4 },
+      implicitRoom,
+      [winOpening],
+    );
+    for (const spec of lowered) {
+      assert.equal(spec.pleats, undefined, `lowerProps must not propagate pleats to ${kind}`);
+    }
+  }
+  for (const badPleats of [0, 65]) {
+    assert.throws(
+      () =>
+        parseStructureSource(
+          draperySource(`drapery curtains { pleats = ${badPleats}; }`),
+          `range_${badPleats}.ashfox`,
+        ),
+      (err: unknown) =>
+        err instanceof StructureInputError && /pleats within 1\.\.64/.test(err.message),
+      `pleats = ${badPleats} must be rejected`,
+    );
+  }
+};
+
 testRoutingTopology();
 testRoutingFrames();
 testImplicitCeilingSpanFrames();
+testCurtainPleatGeometry();
+testAuthoredCurtainPleats();
+testUnsupportedPleatDiagnostics();
 console.log('ashfox drapery routing frame tests ok');

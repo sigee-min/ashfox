@@ -2,6 +2,7 @@ import { facingToNormal } from '../../../hooks/transform';
 import { add3 } from '../../../math/vec3';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
+import { MAX_DRAPERY_PLEATS } from '../../../project/structure/interiorItems';
 import type { InteriorDraperySpec, SubVoxelBoxIR } from './contract';
 
 const DRAPERY_STIFFNESS = 1.6;
@@ -104,19 +105,30 @@ const spanAxes = (from16: Vec3, to16: Vec3, facing?: CardinalFacing) => {
 const axisBox = (
   id: string,
   alongX: boolean,
-  u0: number,
-  u1: number,
-  y0: number,
-  y1: number,
-  n0: number,
-  n1: number,
+  u: readonly [number, number],
+  y: readonly [number, number],
+  n: readonly [number, number],
   tile: string,
   tag: string,
   color?: string,
 ): SubVoxelBoxIR =>
   alongX
-    ? makeBox(id, [u0, y0, n0], [u1, y1, n1], tile, tag, color)
-    : makeBox(id, [n0, y0, u0], [n1, y1, u1], tile, tag, color);
+    ? makeBox(id, [u[0], y[0], n[0]], [u[1], y[1], n[1]], tile, tag, color)
+    : makeBox(id, [n[0], y[0], u[0]], [n[1], y[1], u[1]], tile, tag, color);
+
+const curtainPleatOffset = (pleatCount: number, r: number, p: number, c: number): number =>
+  pleatCount === 1
+    ? Math.sin((r + p) * 1.6) * 0.8
+    : (c % 2 === 0 ? 0.7 : -0.7) + Math.sin((r + p) * 1.6) * 0.3;
+
+const curtainRowSpan = (tied: boolean, isLeft: boolean, baseU: number, panelW: number) => {
+  const pinch = tied ? (isLeft ? -1.5 : 1.5) : 0;
+  const wScale = tied ? 0.65 : 1;
+  return { pu0: baseU + (isLeft ? 0 : panelW * (1 - wScale)) + pinch, rowW: panelW * wScale };
+};
+
+const curtainBoxId = (id: string, p: number, r: number, c: number, pleatCount: number): string =>
+  pleatCount === 1 ? `${id}:p${p}_${r}` : `${id}:p${p}_${r}_${c}`;
 
 const buildCurtainPanel = (
   spec: InteriorDraperySpec,
@@ -130,30 +142,31 @@ const buildCurtainPanel = (
   tile: string,
 ): readonly SubVoxelBoxIR[] => {
   const rows = 4;
-  const isLeft = p === 0;
+  const pleatCount = Math.max(1, Math.min(MAX_DRAPERY_PLEATS, Math.floor(spec.pleats ?? 1)));
   const out: SubVoxelBoxIR[] = [];
   for (let r = 0; r < rows; r += 1) {
-    const y0 = yTop - 1 - ((r + 1) * drop) / rows;
-    const y1 = yTop - 1 - (r * drop) / rows;
-    const pinch = spec.tieback && r === 2 ? (isLeft ? -1.5 : 1.5) : 0;
-    const wScale = spec.tieback && r === 2 ? 0.65 : 1;
-    const pleat = Math.sin((r + p) * 1.6) * 0.8;
-    const pu0 = baseU + (isLeft ? 0 : panelW * (1 - wScale)) + pinch;
-    out.push(
-      axisBox(
-        `${spec.id}:p${p}_${r}`,
-        alongX,
-        pu0,
-        pu0 + panelW * wScale,
-        y0,
-        y1,
-        fixed - 1 + pleat,
-        fixed + 1 + pleat,
-        tile,
-        'drapery:curtains',
-        spec.color,
-      ),
-    );
+    const { pu0, rowW } = curtainRowSpan(Boolean(spec.tieback && r === 2), p === 0, baseU, panelW);
+    const [y0, y1, colW] = [
+      yTop - 1 - ((r + 1) * drop) / rows,
+      yTop - 1 - (r * drop) / rows,
+      rowW / pleatCount,
+    ];
+    for (let c = 0; c < pleatCount; c += 1) {
+      const pleat = curtainPleatOffset(pleatCount, r, p, c);
+      const cu0 = pu0 + c * colW;
+      out.push(
+        axisBox(
+          curtainBoxId(spec.id, p, r, c, pleatCount),
+          alongX,
+          [cu0, cu0 + colW],
+          [y0, y1],
+          [fixed - 1 + pleat, fixed + 1 + pleat],
+          tile,
+          'drapery:curtains',
+          spec.color,
+        ),
+      );
+    }
   }
   return out;
 };
@@ -169,38 +182,27 @@ const buildCurtainHardware = (
   axisBox(
     `${id}:rod`,
     alongX,
-    u0 - 1.2,
-    u1 + 1.2,
-    yTop - 1.0,
-    yTop - 0.1,
-    fixed - 0.5,
-    fixed + 0.5,
+    [u0 - 1.2, u1 + 1.2],
+    [yTop - 1.0, yTop - 0.1],
+    [fixed - 0.5, fixed + 0.5],
     'timber_trim',
     'drapery:curtains',
   ),
-  axisBox(
-    `${id}:fin_l`,
-    alongX,
-    u0 - 2.0,
-    u0 - 1.2,
-    yTop - 1.3,
-    yTop + 0.2,
-    fixed - 0.8,
-    fixed + 0.8,
-    'iron_flue',
-    'drapery:curtains',
-  ),
-  axisBox(
-    `${id}:fin_r`,
-    alongX,
-    u1 + 1.2,
-    u1 + 2.0,
-    yTop - 1.3,
-    yTop + 0.2,
-    fixed - 0.8,
-    fixed + 0.8,
-    'iron_flue',
-    'drapery:curtains',
+  ...(
+    [
+      ['fin_l', u0 - 2.0, u0 - 1.2],
+      ['fin_r', u1 + 1.2, u1 + 2.0],
+    ] as const
+  ).map(([name, a, b]) =>
+    axisBox(
+      `${id}:${name}`,
+      alongX,
+      [a, b],
+      [yTop - 1.3, yTop + 0.2],
+      [fixed - 0.8, fixed + 0.8],
+      'iron_flue',
+      'drapery:curtains',
+    ),
   ),
 ];
 
@@ -221,12 +223,9 @@ const buildPanelHardware = (
       axisBox(
         `${spec.id}:ring_${p}_${rk}`,
         alongX,
-        ru,
-        ru + 0.7,
-        yTop - 1.3,
-        yTop + 0.1,
-        fixed - 0.7,
-        fixed + 0.7,
+        [ru, ru + 0.7],
+        [yTop - 1.3, yTop + 0.1],
+        [fixed - 0.7, fixed + 0.7],
         'iron_flue',
         'drapery:curtains',
       ),
@@ -238,12 +237,9 @@ const buildPanelHardware = (
       axisBox(
         `${spec.id}:tie_${p}`,
         alongX,
-        baseU - 0.2,
-        baseU + panelW + 0.2,
-        ty - 0.5,
-        ty + 0.5,
-        fixed - 1.2,
-        fixed + 1.2,
+        [baseU - 0.2, baseU + panelW + 0.2],
+        [ty - 0.5, ty + 0.5],
+        [fixed - 1.2, fixed + 1.2],
         'gold_block',
         'drapery:curtains',
       ),
@@ -280,12 +276,9 @@ const buildNoren = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
     axisBox(
       `${spec.id}:pole`,
       alongX,
-      u0 - 0.5,
-      u1 + 0.5,
-      yTop - 1,
-      yTop,
-      fixed - 0.6,
-      fixed + 0.6,
+      [u0 - 0.5, u1 + 0.5],
+      [yTop - 1, yTop],
+      [fixed - 0.6, fixed + 0.6],
       'timber_trim',
       'drapery:noren',
     ),
@@ -300,12 +293,9 @@ const buildNoren = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
       axisBox(
         `${spec.id}:slit_${i}`,
         alongX,
-        pu0,
-        pu0 + pw,
-        yTop - 1 - drop - hemDip,
-        yTop - 1,
-        fixed - 0.5 + flutter,
-        fixed + 0.5 + flutter,
+        [pu0, pu0 + pw],
+        [yTop - 1 - drop - hemDip, yTop - 1],
+        [fixed - 0.5 + flutter, fixed + 0.5 + flutter],
         tile,
         'drapery:noren',
         spec.color,
@@ -332,12 +322,9 @@ const buildTrailingVine = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] 
         axisBox(
           `${spec.id}:v${s}_${k}`,
           alongX,
-          u - 0.9 + sway,
-          u + 0.9 + sway,
-          y0,
-          y1,
-          fixed - 0.9,
-          fixed + 0.9,
+          [u - 0.9 + sway, u + 0.9 + sway],
+          [y0, y1],
+          [fixed - 0.9, fixed + 0.9],
           tile,
           'drapery:trailing_vine',
           spec.color,
@@ -363,12 +350,9 @@ const buildWallHanging = (
     axisBox(
       `${spec.id}:bar`,
       alongX,
-      u0 - 1,
-      u1 + 1,
-      yTop - 1,
-      yTop,
-      fixed - 0.7,
-      fixed + 0.7,
+      [u0 - 1, u1 + 1],
+      [yTop - 1, yTop],
+      [fixed - 0.7, fixed + 0.7],
       'timber_trim',
       `drapery:${spec.kind}`,
     ),
@@ -384,12 +368,9 @@ const buildWallHanging = (
       axisBox(
         `${spec.id}:seg_${i}`,
         alongX,
-        u0 + inset,
-        u1 - inset,
-        y0,
-        y1,
-        fixed - 0.6 + billow,
-        fixed + 0.6 + billow,
+        [u0 + inset, u1 - inset],
+        [y0, y1],
+        [fixed - 0.6 + billow, fixed + 0.6 + billow],
         tile,
         `drapery:${spec.kind}`,
         spec.color,
