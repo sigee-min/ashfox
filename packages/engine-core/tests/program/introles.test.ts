@@ -4,6 +4,7 @@ import { OPPOSITE } from '../../src/compiler/structure/gridQuery';
 import type {
   InteriorPropSpec,
   InteriorRoomInput,
+  LoweredInteriorProp,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
 import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
@@ -47,7 +48,7 @@ const roomWith = (props: readonly InteriorPropSpec[]): InteriorRoomInput => ({
 });
 
 const lower = (items: InteriorGroupAst['items'], on: InteriorGroupAst['on']) => {
-  const props: InteriorPropSpec[] = [];
+  const props: LoweredInteriorProp[] = [];
   lowerGroupProps({ kind: 'centerpiece', id: 'pair', on, items }, roomMeta, [], props, []);
   return props;
 };

@@ -4,12 +4,22 @@ import {
   compileStructureUnits,
   parseStructureSource,
   type CompiledModel,
+  type StructureSourceUnit,
 } from '../../src/index';
 import { validAssetWorkspace } from './asset/fixture';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { isStandCell } from '../../src/compiler/structure/meta/blockPhysics';
+import { StructureInputError } from '../../src/project/structure/contract';
 
 const FILE = 'grid.ashfox';
+const compileUnit = (unit: StructureSourceUnit, customModel?: CompiledModel) =>
+  compileStructureUnits(
+    FILE,
+    new Map([[FILE, unit]]),
+    customModel ? { [FILE + '#fixture']: customModel } : {},
+    (_owner, spec) => spec,
+  );
+
 const compile = (props: string, shape = 'rect', edits = '', customModel?: CompiledModel) => {
   const source = `ashfox 1 structure grid {
     ${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
@@ -26,12 +36,7 @@ const compile = (props: string, shape = 'rect', edits = '', customModel?: Compil
     }
     ${edits}
   }`;
-  return compileStructureUnits(
-    FILE,
-    new Map([[FILE, parseStructureSource(source, FILE)]]),
-    customModel ? { [FILE + '#fixture']: customModel } : {},
-    (_owner, spec) => spec,
-  );
+  return compileUnit(parseStructureSource(source, FILE), customModel);
 };
 
 const PILLAR = `box { from = (7b, 1b, 7b); to = (7b, 5b, 7b); block = oak; }`;
@@ -289,6 +294,96 @@ const testComfortableHeadroomCoverage = (): void => {
   }
 };
 
+const assertDuplicateId = (build: () => unknown, id: string, line: number): void => {
+  assert.throws(build, (error: unknown) => {
+    assert.ok(error instanceof StructureInputError);
+    assert.equal(error.detail.code, 'structure.duplicate-interior-prop-id');
+    assert.equal(error.detail.actual, `duplicate "${id}"`);
+    assert.equal(error.detail.pointer, 'room "hall".interior');
+    assert.equal(error.diagnostics[0]?.location?.file, FILE);
+    assert.equal(error.diagnostics[0]?.location?.line, line);
+    return true;
+  });
+};
+
+const testDuplicatePropIds = (): void => {
+  for (const [first, second, id] of [
+    ['table shared { size = (1, 1); }', 'table shared { size = (3, 2); }', 'shared'],
+    ['table table_2 {}', 'table {}', 'table_2'],
+    [
+      'wall_line { on = [north, south]; bench seat {} }',
+      'wall_line { on = [north, east]; bench seat {} }',
+      'seat@north_0',
+    ],
+    ['table shared {}', 'platform stage { chair shared {} }', 'shared'],
+    ['hearth_lounge shared {}', 'study_nook shared {}', 'shared'],
+  ] as const) {
+    assertDuplicateId(() => compile(`${first}\n          ${second}`), id, 11);
+  }
+};
+
+const twoRoomSource = (hall: string) => `ashfox 1 structure identities {
+  size = (22b, 7b, 11b);
+  palette { oak = "minecraft:oak_planks"; }
+  floor f { y = 0b; height = 5b;
+    room hall { from = (1b, 1b); size = (9b, 9b); floor = oak; wall = oak; ceiling = oak;
+      interior {
+        ${hall}
+      }
+    }
+    room study { from = (12b, 1b); size = (9b, 9b); floor = oak; wall = oak; ceiling = oak;
+      interior { table table { at = (15, 1, 4); } story tea_ceremony { on = table; } }
+    }
+  }
+}`;
+
+const testGeneratedMemberCollision = (): void => {
+  const source = twoRoomSource('hearth_lounge group {}\n        table member {}');
+  const unit = parseStructureSource(source, FILE);
+  const [floor] = unit.ops;
+  assert.ok(floor?.op === 'floor');
+  const [hall, study] = floor.ops;
+  assert.ok(hall?.op === 'room' && hall.interior && study?.op === 'room');
+  const [group, member] = hall.interior.props;
+  assert.ok(group && member);
+  // A structured compiler caller can supply the colon-qualified ID produced by a group.
+  const interior = { ...hall.interior, props: [group, { ...member, id: 'group:low_table' }] };
+  const duplicate = { ...unit, ops: [{ ...floor, ops: [{ ...hall, interior }, study] }] };
+  assertDuplicateId(() => compileUnit(duplicate), 'group:low_table', 8);
+};
+
+const testRoomScopedPropIds = (): void => {
+  const source = twoRoomSource(
+    `table decoy { at = (2, 1, 2); } low_table table { at = (6, 1, 6); }
+    story tea_ceremony { on = table; }`,
+  );
+  const { grid } = compileUnit(parseStructureSource(source, FILE));
+  const [hall, study] = grid.interiors ?? [];
+  assert.ok(hall && study);
+  assert.deepEqual(
+    hall.input.props?.map((p) => p.id),
+    ['decoy', 'table'],
+  );
+  assert.deepEqual(
+    study.input.props?.map((p) => p.id),
+    ['table'],
+  );
+  for (const room of [hall, study]) {
+    const story = room.input.stories?.[0];
+    assert.ok(story);
+    assert.equal(story.on_target, 'table');
+    const table = room.ir.boxes.find((box) => box.id.startsWith('table:top:'));
+    const station = room.playable_meta.hooks.find((hook) => hook.id === `${story.id}:station`);
+    assert.ok(table && station);
+    const [x0, , z0] = table.from_16;
+    const [x1, y1, z1] = table.to_16;
+    assert.deepEqual(station.position, [(x0 + x1) / 32, y1 / 16, (z0 + z1) / 32]);
+  }
+};
+
+testDuplicatePropIds();
+testGeneratedMemberCollision();
+testRoomScopedPropIds();
 testComfortableHeadroomCoverage();
 testGridAndShape();
 testExplicitCollision();

@@ -18,6 +18,7 @@ import {
   type InteriorArchKind,
   type InteriorGroupAst,
   type InteriorMoodKind,
+  type InteriorPropAst,
   type InteriorRoomOp,
   type InteriorSubItemAst,
   type MoldingStyle,
@@ -148,11 +149,16 @@ export interface InteriorPropSpec {
   readonly asset_alias?: string;
 }
 
+/** A prop awaiting room-wide identity validation, with its originating directive. */
+export interface LoweredInteriorProp extends InteriorPropSpec {
+  readonly origin: Pick<InteriorPropAst, 'id' | 'source'>;
+}
+
 export interface FramedWallLineAnchor {
   readonly anchor: InteriorAnchor;
   readonly items: readonly (
     | Exclude<InteriorSubItemAst, { item: 'prop' }>
-    | { readonly item: 'prop'; readonly spec: InteriorPropSpec }
+    | { readonly item: 'prop'; readonly spec: LoweredInteriorProp }
   )[];
 }
 export interface FramedWallLineGroup {
