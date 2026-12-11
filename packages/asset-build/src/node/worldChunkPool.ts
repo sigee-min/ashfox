@@ -1,16 +1,18 @@
 import { isMainThread, workerData, type Transferable } from 'node:worker_threads';
 import {
+  waitForMeshoptEncoder,
+  type AshfoxSettingsOverride,
+} from '@ashfox/engine-core/exports/nonWorld';
+import {
   assembleWorldGltfBundle,
   buildDeclaredCanopyGlb,
   buildWorldChunkArtifact,
   buildWorldGltfBundle,
   buildWorldHorizonGlb,
-  waitForMeshoptEncoder,
-  type AshfoxSettingsOverride,
   type WorldChunkArtifact,
   type WorldGltfBundle,
   type WorldProduct,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/world';
 import { createWorkerPool, getPoolWorkerPath, resolveWorkerCount } from './workerPool';
 import {
   runBuildWorldChunkTask,

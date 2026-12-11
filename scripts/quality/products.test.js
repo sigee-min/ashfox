@@ -408,8 +408,10 @@ const main = async () => {
     'sounds',
     'std',
   ]);
+  assert.deepEqual(scopeOf(['packages/engine-core/src/compiler/world/compile.ts']).domains, [
+    'worlds',
+  ]);
   for (const fullFile of [
-    'packages/engine-core/src/compiler/world/compile.ts',
     'library/sdk/spec/adoption.json',
     'library/sdk/spec/worldManifest.ts',
     'packages/internal-contracts/src/index.js',
@@ -444,7 +446,7 @@ const main = async () => {
       },
     },
   });
-  const badDomain = dropFile('domains', 'sounds', 'packages/asset-build/src/index.ts');
+  const badDomain = dropFile('domains', 'sounds', DOMAIN_ENGINE_ENTRIES.sounds[0]);
   const badPack = dropFile('packs', 'survival_ogg', 'showcase/assets/sounds/storm.ashfox');
   assert.throws(
     () => assertDomainClosures(badDomain, fullSnap),
@@ -488,6 +490,7 @@ const main = async () => {
   assert.deepEqual([...selectGlbShard(shardPaths, null)].sort(), unique);
   assert.equal(selectGlbShard(shardPaths, { index: 2, total: 2 }).size, 2);
   console.log('ashfox product oracle tests ok');
+  require('./domainEntries.test').checkPerDomainEntries(closures, fullSnap, root);
   require('./oracleCacheSeed.test').checkCacheIdentity(closures, unprovable, root);
 };
 

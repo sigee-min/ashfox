@@ -59,7 +59,8 @@ const writeWorkspace = (dir: string): string => {
 const main = async (): Promise<void> => {
   const directory = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-devmeta-'));
   const controller = new AbortController();
-  const engine = require('@ashfox/engine-core') as typeof import('@ashfox/engine-core');
+  const engine =
+    require('@ashfox/engine-core/exports/nonWorld') as typeof import('@ashfox/engine-core/exports/nonWorld');
   const inspect = mock.fn(engine.inspectNativeSource);
   const getter = mock.getter(engine, 'inspectNativeSource', () => inspect);
   const assertParses = (paths: readonly string[]): void => {

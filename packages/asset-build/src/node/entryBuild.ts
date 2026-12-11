@@ -5,17 +5,23 @@ import {
   type StructureAuditReport,
   type WorkspaceCueModelTarget,
   type WorkspaceEntrySelector,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type FailureDiagnostic, type Snapshot } from '../bundle/contract';
 import { writeCachedBuildEntry, type ResolvedBuildEntry } from './bundleCache';
+import { loadDomainBuildExecutor } from './domainEntries';
 import { writeCacheJson, type DiskCacheContext } from './diskCache';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import { entrySelectorKey, joinPackagePath } from './planLayout';
 import { collectExactModelPackageInterfaces, computeModelWorkspaceHash } from './modelHash';
 import { assertNotAborted, resolveWorkerCount, type WorkerPoolHandle } from './workerPool';
-import { createWorldNpcCompiler } from './worldImports';
-import { executeWorkerTask, type TargetExportSpec, type WorkerTaskInput } from './workerTask';
+import type {
+  DomainBuildExecutor,
+  EntryWorkerTaskInput,
+  EntryWorkerTaskResult,
+  TargetExportSpec,
+  WorldNpcCompilerFactory,
+} from './workerCore';
 
 export interface NodeCheckProduct {
   readonly kind: 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
@@ -39,17 +45,18 @@ export const resolveUncachedCheckOthers = async (
   cache: DiskCacheContext,
   results: Map<string, NodeCheckProduct>,
   pool: WorkerPoolHandle,
+  executeTask: DomainBuildExecutor['executeWorkerTask'],
   signal?: AbortSignal,
   settings?: AshfoxSettingsOverride,
 ): Promise<void> => {
   if (uncachedOther.length === 0) return;
-  const tasks: WorkerTaskInput[] = uncachedOther.map((e) => ({
+  const tasks: EntryWorkerTaskInput[] = uncachedOther.map((e) => ({
     kind: 'check-entry',
     configuration: e.subConfigJson,
     files: e.files,
     ...(settings ? { settings } : {}),
   }));
-  const replies = await pool.run(tasks, executeWorkerTask, signal);
+  const replies = await pool.run(tasks, executeTask, signal);
   uncachedOther.forEach((entry, idx) => {
     const reply = replies[idx];
     if (reply?.kind !== 'check-entry') {
@@ -89,7 +96,7 @@ const buildEntryTask = (
   targets: readonly TargetExportSpec[],
   settings?: AshfoxSettingsOverride,
   chunkWorkers?: number,
-): WorkerTaskInput => {
+): EntryWorkerTaskInput => {
   if (targets.length === 0) {
     return {
       kind: 'check-entry',
@@ -137,7 +144,7 @@ const buildEntryTask = (
   };
 };
 
-type BuildReply = Awaited<ReturnType<typeof executeWorkerTask>>;
+type BuildReply = EntryWorkerTaskResult;
 type CompleteEntryReply =
   | Extract<BuildReply, { kind: 'build-entry' }>
   | (Omit<Extract<BuildReply, { kind: 'build-world' }>, 'kind' | 'archetypes'> & {
@@ -154,9 +161,12 @@ type CompleteReply =
 const attachWorldNpcArtifacts = async (
   reply: BuildReply,
   entry: PlannedEntry,
-  compileNpcs: ReturnType<typeof createWorldNpcCompiler>,
+  compileNpcs: ReturnType<WorldNpcCompilerFactory> | undefined,
 ): Promise<CompleteReply> => {
   if (reply.kind !== 'build-world') return reply;
+  if (!compileNpcs) {
+    throw new BuildFailure('build.worker', 'World build entry missing NPC compiler', 3);
+  }
   const source = entry.files.find((f) => f.path === entry.sourcePath)!;
   const npcs = await compileNpcs(
     { source: parseWorldSource(source.source, source.path) },
@@ -230,8 +240,10 @@ export const resolveUncachedOtherBuilds = async (
   pool: WorkerPoolHandle,
   signal?: AbortSignal,
   settings?: AshfoxSettingsOverride,
+  executor?: DomainBuildExecutor,
 ): Promise<void> => {
   if (uncachedOther.length === 0) return;
+  const activeExecutor = executor ?? loadDomainBuildExecutor(uncachedOther.map((e) => e.kind));
   const worldCount = uncachedOther.filter(
     (e) => e.kind === 'world' && (targetsByEntry.get(entrySelectorKey(e.entry))?.length ?? 0) > 0,
   ).length;
@@ -242,8 +254,8 @@ export const resolveUncachedOtherBuilds = async (
   const tasks = uncachedOther.map((e) =>
     buildEntryTask(e, targetsByEntry.get(entrySelectorKey(e.entry)) ?? [], settings, chunkWorkers),
   );
-  const replies = await pool.run(tasks, executeWorkerTask, signal);
-  const compileNpcs = createWorldNpcCompiler(signal);
+  const replies = await pool.run(tasks, activeExecutor.executeWorkerTask, signal);
+  const compileNpcs = activeExecutor.createWorldNpcCompiler?.(signal);
   const complete = await Promise.all(
     replies.map((reply, idx) => attachWorldNpcArtifacts(reply, uncachedOther[idx]!, compileNpcs)),
   );

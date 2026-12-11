@@ -8,7 +8,7 @@ import type {
   ModelDamageStateMeta,
   ModelRigMeta,
   SpriteNineSlice,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import type { Artifact, FileRecord } from '../../bundle/contract';
 interface RuntimeAssetBase {
   readonly id: string;

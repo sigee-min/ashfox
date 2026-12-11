@@ -5,6 +5,9 @@
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./exports/nonWorld": "./src/exports/nonWorld.ts",
+    "./exports/std": "./src/exports/std.ts",
+    "./exports/world": "./src/exports/world.ts",
     "./exports/worldSdk": "./src/exports/worldSdk.ts"
   },
   "scripts": {

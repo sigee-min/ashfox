@@ -6,7 +6,7 @@ import type {
   GlbPerformanceMetrics,
   SourceLocation,
   SpriteProfile,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import type { BUNDLE_CATALOG, BUNDLE_RECEIPT } from './receipt';
 export interface Snapshot {
   readonly input: string;

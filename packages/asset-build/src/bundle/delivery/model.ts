@@ -12,20 +12,20 @@ import {
   type ExportAdapterInput,
   type ProjectDocument,
   type ReadonlyUint8Array,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure } from '../contract';
 import {
   collectBundleArtifacts,
   type DeliveryArtifacts,
   type DeliveryCompileContext,
   type DeliveryTarget,
+  type NonWorldProductByKind,
   type OpenedProject,
-  type ProductByKind,
   type ProductDeliveryStrategy,
 } from './contract';
 
 export const openModelProject = (
-  product: ProductByKind['model'],
+  product: NonWorldProductByKind['model'],
   revision: string,
 ): OpenedProject => {
   const opened = openCompiledModelProject(product, {
@@ -88,7 +88,7 @@ const modelAdapterForTarget = (target: DeliveryTarget<'model'>): ExportAdapterIn
 
 const compileModelArtifacts = async (
   target: DeliveryTarget<'model'>,
-  product: ProductByKind['model'],
+  product: NonWorldProductByKind['model'],
   context: DeliveryCompileContext,
 ): Promise<DeliveryArtifacts> => {
   const opened = context.resolveModelProject
@@ -110,7 +110,7 @@ const compileModelArtifacts = async (
   );
 };
 
-export const modelDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['model']> = {
+export const modelDeliveryStrategy: ProductDeliveryStrategy<NonWorldProductByKind['model']> = {
   kind: 'model',
   assertGate: (targetName, product) => {
     const hasProfile = product.model.profile !== undefined;

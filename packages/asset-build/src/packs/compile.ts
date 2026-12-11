@@ -1,4 +1,4 @@
-import type { DirectoryExport, DirectoryPack } from '@ashfox/engine-core';
+import type { DirectoryExport, DirectoryPack } from '@ashfox/engine-core/exports/nonWorld';
 import type { Artifact, CatalogAsset, PackEncoder } from '../bundle/contract';
 import { compileJavaPack } from './minecraft/compile';
 import { compileGamePack } from './game/compile';

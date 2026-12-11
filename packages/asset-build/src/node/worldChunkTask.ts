@@ -1,8 +1,8 @@
+import type { AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
 import {
   buildWorldChunkArtifact,
-  type AshfoxSettingsOverride,
   type WorldChunkArtifact,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/world';
 import { unpackWorldFromBuffer, type WorldSharedLayout } from './worldShared';
 
 export interface BuildWorldChunkInput {

@@ -1,7 +1,6 @@
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import {
   buildStructureGlbBytes,
-  compileDirectoryWorkspace,
   inspectNativeSource,
   joinPackagePath,
   mergeVirtualLibraryFiles,
@@ -11,12 +10,11 @@ import {
   type DirectoryFile,
   type DirectoryWorkspace,
   type WorldNpcFileKind,
-  type WorldProduct,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
+import { compileDirectoryWorkspace, type WorldProduct } from '@ashfox/engine-core/exports/world';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../bundle/contract';
-import type { CompiledProduct } from '../bundle/delivery/contract';
-import { deliverProductTarget } from '../bundle/delivery/registry';
+import { deliverProductTarget, type CompiledProduct } from '../bundle/delivery/registry';
 import { digest, json } from '../shared/digest';
 import { loadBundledStdLibrary } from './stdlib';
 import { assertNotAborted } from './workerPool';

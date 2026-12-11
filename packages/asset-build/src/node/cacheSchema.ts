@@ -4,13 +4,13 @@ import {
   type NativeSourceMetadata,
   type WorkspaceCueModelTarget,
   type GlbPerformanceMetrics,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type MetadataByKind, type FailureDiagnostic } from '../bundle/contract';
 import type { ProductKind } from '../bundle/delivery/contract';
 import { verifyAssetMetadata } from './verifyMeta';
 import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/delivery/sprite';
 import { cacheShape, type Guard } from './cacheShape';
-import type { PackageInterfaceDigest, TargetExportSpec, TargetOutput } from './workerTask';
+import type { PackageInterfaceDigest, TargetExportSpec, TargetOutput } from './workerCore';
 
 /** Version of the derived metadata families, part of every disk-cache fingerprint. */
 export const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v3';

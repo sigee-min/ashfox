@@ -1,4 +1,4 @@
-import { isDeliveryPath } from '@ashfox/engine-core';
+import { isDeliveryPath } from '@ashfox/engine-core/exports/nonWorld';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact, type CatalogAsset } from '../bundle/contract';
 import { json } from '../shared/digest';

@@ -10,7 +10,7 @@ import type { DiskCacheContext } from './diskCache';
 import type { PlannedEntry } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
 import type { WorkerPoolHandle } from './workerPool';
-import { executeWorkerTask, type TargetExportSpec, type WorkerTaskInput } from './workerTask';
+import { runBuildSoundTask, type BuildSoundTaskInput, type TargetExportSpec } from './workerCore';
 
 const hasSharedTarget = (recipe: Readonly<Record<string, unknown>>): boolean => {
   const output = recipe.output;
@@ -28,7 +28,7 @@ const collectSoundTasks = (
   const jobs: {
     readonly entryKey: string;
     readonly weight: number;
-    readonly task: Extract<WorkerTaskInput, { readonly kind: 'build-sound' }>;
+    readonly task: BuildSoundTaskInput;
   }[] = [];
   for (const entry of entries) {
     if (entry.kind !== 'sound' || !entry.preparedSound) continue;
@@ -78,7 +78,7 @@ export const compileUncachedSounds = async (
   if (jobs.length === 0) return new Map();
   const replies = await pool.run(
     jobs.map((j) => j.task),
-    executeWorkerTask,
+    runBuildSoundTask,
     signal,
   );
   const byEntry = new Map<string, SoundProduct[]>();

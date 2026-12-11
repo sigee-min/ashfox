@@ -19,7 +19,7 @@ import {
   type ModelDamageStateMeta,
   type NativeSourceMetadata,
   type WorkspaceEntrySelector,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { failureFromDiagnostics, toBuildFailure } from '../bundle/failure';
 import { digest, json } from '../shared/digest';

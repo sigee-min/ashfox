@@ -1,4 +1,4 @@
-import { isDeliveryPath } from '@ashfox/engine-core';
+import { isDeliveryPath } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText, deterministicZipEntries, encodeUtf8 } from '@ashfox/internal-contracts';
 import { zipSync, type Zippable } from 'fflate';
 import { assertAssetArtifactBudget, assertBundleFileSize } from '../bundle/budget';

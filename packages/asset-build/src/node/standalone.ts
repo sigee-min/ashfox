@@ -12,7 +12,7 @@ import {
   type DeclaredOutputSpec,
   type DirectoryExport,
   type DirectoryFile,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { digest, json } from '../shared/digest';
 import { assertExactPathCase, contained } from './paths';

@@ -2,8 +2,8 @@ import {
   publishReadonly,
   readonlyCache,
   type ReadonlyInt32Array,
-  type WorldProduct,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
+import type { WorldProduct } from '@ashfox/engine-core/exports/world';
 import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
 
 interface BufferSliceSpec {

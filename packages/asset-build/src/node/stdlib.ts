@@ -12,7 +12,7 @@ import {
   virtualLibraryLogicalPath,
   virtualLibrarySpecifierFromPath,
   type DirectoryFile,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
 import { digest } from '../shared/digest';

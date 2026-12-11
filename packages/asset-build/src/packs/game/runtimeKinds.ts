@@ -1,4 +1,4 @@
-import { readGlbRequiredExtensions } from '@ashfox/engine-core';
+import { readGlbRequiredExtensions } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure, type CatalogAsset } from '../../bundle/contract';
 import { readCatalogVfxSpec } from '../runtimeProjector';
 import type { IndexedCatalogAssetFiles } from '../sourceIndex';

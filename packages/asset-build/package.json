@@ -4,7 +4,15 @@
   "private": true,
   "main": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./entries/table": "./src/entries/table.ts",
+    "./entries/model": "./src/entries/model.ts",
+    "./entries/sprite": "./src/entries/sprite.ts",
+    "./entries/vfx": "./src/entries/vfx.ts",
+    "./entries/sound": "./src/entries/sound.ts",
+    "./entries/structure": "./src/entries/structure.ts",
+    "./entries/world": "./src/entries/world.ts",
+    "./entries/pack": "./src/entries/pack.ts"
   },
   "dependencies": {
     "@ashfox/audio-core": "^0.0.0",

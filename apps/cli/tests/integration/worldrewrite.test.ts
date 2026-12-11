@@ -21,7 +21,8 @@ import {
 } from '../../../../packages/asset-build/src/packs/game/worldRewrite';
 
 const validator = require('gltf-validator');
-const engine = require('@ashfox/engine-core') as typeof import('@ashfox/engine-core');
+const engine =
+  require('@ashfox/engine-core/exports/nonWorld') as typeof import('@ashfox/engine-core/exports/nonWorld');
 const codec =
   require('../../../../packages/asset-build/src/packs/game/glbCodec') as typeof import('../../../../packages/asset-build/src/packs/game/glbCodec');
 

@@ -11,7 +11,7 @@ import {
   validateAssetDeclarations,
   type DirectoryFile,
   type WorkspaceHookSourceReader,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import type { LineTableSpan } from '@ashfox/internal-contracts';
 import { serializeHooksDocument } from '../bundle/delivery/contract';
 import { failureFromDiagnostics } from '../bundle/failure';

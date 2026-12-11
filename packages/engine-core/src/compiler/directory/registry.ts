@@ -24,7 +24,6 @@ import type { VfxRuntimeSpec } from '../../vfx/specEmit';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
 import type { AshfoxSettingsOverride } from '../../settings';
-import type { WorldProduct } from '../world';
 import type { DirectoryWorkspaceCache } from './cache';
 import type { DirectoryEntry } from './checks';
 import type { ModelCompileProduct } from './models';
@@ -33,16 +32,15 @@ import { compilePreparedSound, prepareDirectorySound } from './sound';
 import { compileDirectorySprite } from './sprite';
 import { compileDirectoryStructure } from './structure';
 import { compileDirectoryVfx } from './vfx';
-import { prepareDirectoryWorld } from './world';
 
-interface EntryProductBase {
+export interface EntryProductBase {
   readonly entry: WorkspaceEntrySelector;
   readonly sourcePath: string;
   readonly declarations: AssetDeclarations;
   readonly hooks?: HooksDocument;
 }
 
-export type DirectoryProduct = EntryProductBase &
+export type NonWorldDirectoryProduct = EntryProductBase &
   (
     | { readonly kind: 'sprite'; readonly sprite: SpriteProduct }
     | ModelCompileProduct
@@ -63,27 +61,24 @@ export type DirectoryProduct = EntryProductBase &
         readonly spec: VfxRuntimeSpec;
         readonly bedrock: BedrockParticlePack;
       }
-    | {
-        readonly kind: 'world';
-        readonly world: WorldProduct;
-      }
   );
 
 export type DirectoryDiagnostic = SourceFailure;
 
-export interface EntryOutput {
-  readonly products: DirectoryProduct[];
+export interface EntryOutput<TProduct extends EntryProductBase = NonWorldDirectoryProduct> {
+  readonly products: TProduct[];
   readonly nonModelPaths: Set<string>;
   readonly structureCustomPaths: Set<string>;
   readonly modelEntries: DirectoryEntry[];
 }
 
-type DomainEntryKind = 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
+export type NonWorldDomainKind = 'sprite' | 'sound' | 'structure' | 'vfx';
+export type DomainEntryKind = NonWorldDomainKind | 'world';
 
 type Files = ReadonlyMap<string, DirectoryFile>;
 type PreparedSound = ReturnType<typeof prepareDirectorySound>;
 
-interface DomainCompileContext {
+export interface DomainCompileContext {
   readonly packages: DirectoryWorkspace['packages'];
   readonly filesByPath: Files;
   readonly cache?: DirectoryWorkspaceCache;
@@ -93,7 +88,7 @@ interface DomainCompileContext {
   readonly settings?: AshfoxSettingsOverride;
 }
 
-type DomainCompiledOutcome =
+export type DomainCompiledOutcome<TProduct extends EntryProductBase = NonWorldDirectoryProduct> =
   | { readonly ok: false; readonly diagnostics: readonly DirectoryDiagnostic[] }
   | {
       readonly ok: true;
@@ -109,12 +104,18 @@ type DomainCompiledOutcome =
         sourcePath: string,
         declarations: AssetDeclarations,
         hooks?: HooksDocument,
-      ) => DirectoryProduct;
+      ) => TProduct;
     };
 
-interface DomainEntryCompiler {
-  readonly kind: DomainEntryKind;
-  readonly compile: (entry: DirectoryEntry, ctx: DomainCompileContext) => DomainCompiledOutcome;
+export interface DomainEntryCompiler<
+  TKind extends DomainEntryKind = NonWorldDomainKind,
+  TProduct extends EntryProductBase = NonWorldDirectoryProduct,
+> {
+  readonly kind: TKind;
+  readonly compile: (
+    entry: DirectoryEntry,
+    ctx: DomainCompileContext,
+  ) => DomainCompiledOutcome<TProduct>;
 }
 
 export const resolveDomainKind = (topKind: string | undefined): DomainEntryKind | undefined => {
@@ -302,43 +303,21 @@ const compileVfxDomain = (
   };
 };
 
-const compileWorldDomain = (
-  entry: DirectoryEntry,
-  ctx: DomainCompileContext,
-): DomainCompiledOutcome => {
-  const compiled = prepareDirectoryWorld(ctx.filesByPath, entry.path, ctx.packages, ctx.settings);
-  return {
-    ok: true,
-    id: compiled.world.id,
-    outputs: compiled.unit.outputs,
-    previews: compiled.unit.previews,
-    cameraViews: compiled.world.cameraViews,
-    nonModelPaths: compiled.paths,
-    toProduct: (selector, sourcePath, declarations) => ({
-      kind: 'world',
-      entry: selector,
-      sourcePath,
-      world: compiled.world,
-      declarations,
-    }),
-  };
-};
-
-export const DOMAIN_ENTRY_COMPILERS: Readonly<Record<DomainEntryKind, DomainEntryCompiler>> =
-  Object.freeze({
-    sprite: { kind: 'sprite', compile: compileSpriteDomain },
-    sound: { kind: 'sound', compile: compileSoundDomain },
-    structure: { kind: 'structure', compile: compileStructureDomain },
-    vfx: { kind: 'vfx', compile: compileVfxDomain },
-    world: { kind: 'world', compile: compileWorldDomain },
-  });
+export const NON_WORLD_ENTRY_COMPILERS: Readonly<
+  Record<NonWorldDomainKind, DomainEntryCompiler<NonWorldDomainKind, NonWorldDirectoryProduct>>
+> = Object.freeze({
+  sprite: { kind: 'sprite', compile: compileSpriteDomain },
+  sound: { kind: 'sound', compile: compileSoundDomain },
+  structure: { kind: 'structure', compile: compileStructureDomain },
+  vfx: { kind: 'vfx', compile: compileVfxDomain },
+});
 
 /** Template pipeline normalizing compilation, id/declaration checks, hooks, and outputs. */
-export const runDomainEntry = (
-  compiler: DomainEntryCompiler,
+export const runDomainEntry = <TKind extends DomainEntryKind, TProduct extends EntryProductBase>(
+  compiler: DomainEntryCompiler<TKind, TProduct>,
   entry: DirectoryEntry,
   ctx: DomainCompileContext,
-  output: EntryOutput,
+  output: EntryOutput<TProduct>,
 ): DirectoryFailure | null => {
   const outcome = compiler.compile(entry, ctx);
   if (!outcome.ok) return { ok: false, diagnostics: outcome.diagnostics };

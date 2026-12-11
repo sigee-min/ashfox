@@ -1,17 +1,14 @@
 import { markAsUntransferable } from 'node:worker_threads';
-import {
-  evaluateWorldAudit,
-  prepareWorldWorkspaceEntry,
-  type AshfoxSettingsOverride,
-  type DirectoryFile,
-} from '@ashfox/engine-core';
+import type { AshfoxSettingsOverride, DirectoryFile } from '@ashfox/engine-core/exports/nonWorld';
+import { evaluateWorldAudit, prepareWorldWorkspaceEntry } from '@ashfox/engine-core/exports/world';
 import { failureFromDiagnostics } from '../bundle/failure';
 import type { Artifact, MetadataByKind } from '../bundle/contract';
-import type { DeliveryTarget, ProductByKind } from '../bundle/delivery/contract';
+import type { DeliveryTarget } from '../bundle/delivery/contract';
 import {
   PRODUCT_DELIVERY_REGISTRY,
   deliverAuditedTarget,
   prepareProductDelivery,
+  type ProductByKind,
 } from '../bundle/delivery/registry';
 import { compileWorldBundleParallel } from './worldChunkPool';
 

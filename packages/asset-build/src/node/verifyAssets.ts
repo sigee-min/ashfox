@@ -1,4 +1,4 @@
-import { isDeliveryPath } from '@ashfox/engine-core';
+import { isDeliveryPath } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import { assertBundleFileSize, assertReceiptFileCount } from '../bundle/budget';

@@ -10,7 +10,7 @@ import {
   type SpriteAtlasFrame,
   type SpriteAtlasWire,
   type SpriteNineSlice,
-} from '@ashfox/engine-core';
+} from '@ashfox/engine-core/exports/nonWorld';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../../bundle/contract';
 import { parseSpriteNineSlice } from '../../bundle/delivery/sprite';

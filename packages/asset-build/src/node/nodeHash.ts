@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { registerSha256ByteHasher } from '@ashfox/engine-core';
+import { registerSha256ByteHasher } from '@ashfox/engine-core/exports/nonWorld';
 
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_CHUNK_CHARS = 1024;
