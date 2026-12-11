@@ -35,20 +35,30 @@ interface GeometryState {
   readonly masks: ReadonlyMap<string, SpriteMask>;
   readonly layerSdfs: Map<string, Float32Array>;
   readonly lastClipConsumer: ReadonlyMap<string, number>;
+  readonly fullSdfClipTargets: ReadonlySet<string>;
   readonly scratch: SdfScratchBuffers;
 }
 
 const FLAT_SHADE: SpriteShade = { form: 'flat' };
 
-const buildLastClipConsumers = (layers: readonly SpriteLayer[]): Map<string, number> => {
-  const consumers = new Map<string, number>();
-  for (let i = 0; i < layers.length; i += 1) {
+const buildClipPlan = (
+  layers: readonly SpriteLayer[],
+): {
+  readonly lastClipConsumer: ReadonlyMap<string, number>;
+  readonly fullSdfClipTargets: ReadonlySet<string>;
+} => {
+  const lastClipConsumer = new Map<string, number>();
+  const domainExpand = new Map<string, number>();
+  for (let i = layers.length - 1; i >= 0; i -= 1) {
     const layer = layers[i]!;
-    if (layer.op !== 'fill' && layer.op !== 'outline' && layer.clip_to) {
-      consumers.set(layer.clip_to, i);
+    if (layer.op === 'fill' || layer.op === 'outline' || !layer.clip_to) continue;
+    if (!lastClipConsumer.has(layer.clip_to)) lastClipConsumer.set(layer.clip_to, i);
+    const needed = (domainExpand.get(layer.id) ?? 0) - (layer.inset ?? 0);
+    if (needed > (domainExpand.get(layer.clip_to) ?? 0)) {
+      domainExpand.set(layer.clip_to, needed);
     }
   }
-  return consumers;
+  return { lastClipConsumer, fullSdfClipTargets: new Set(domainExpand.keys()) };
 };
 
 const releaseConsumedClip = (geo: GeometryState, clipTo: string | undefined, idx: number): void => {
@@ -167,13 +177,17 @@ const rasterizeShapeOrPart = (
   clipField: Float32Array | null,
   inset: number,
   retainSdf: boolean,
+  fullSdfDomain: boolean,
 ): RasterizedSdf => {
   if (layer.op === 'shape') {
+    const bounds: readonly [number, number, number, number] = fullSdfDomain
+      ? [0, 0, geo.width, geo.height]
+      : shapeBounds(layer.shape, geo.width, geo.height, layer.mirror, layer.feather ?? 0);
     return rasterizeSdfLayer(
       (px, py) => evalShapeSdf(layer.shape, px, py, geo.width, geo.height, layer.mirror),
       geo.width,
       geo.height,
-      shapeBounds(layer.shape, geo.width, geo.height, layer.mirror, layer.feather ?? 0),
+      bounds,
       clipField,
       inset,
       layer.feather ?? 0,
@@ -195,6 +209,7 @@ const rasterizeShapeOrPart = (
     layer.feather ?? 0,
     geo.scratch,
     retainSdf,
+    fullSdfDomain,
   );
 };
 
@@ -210,7 +225,8 @@ const applyShapeOrPartLayer = (
   const clipField = resolveClipField(geo, clipTo);
   const inset = layer.inset ?? 0;
   const retainSdf = shouldRetainLayerSdf(geo, layer.id, idx);
-  const region = rasterizeShapeOrPart(geo, layer, clipField, inset, retainSdf);
+  const fullSdfDomain = retainSdf && geo.fullSdfClipTargets.has(layer.id);
+  const region = rasterizeShapeOrPart(geo, layer, clipField, inset, retainSdf, fullSdfDomain);
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
   const partSpace =
     layer.op === 'part'
@@ -309,13 +325,15 @@ const finalizeFinalStage = (canvas: Canvas, doc: SpriteDocument) => ({
 export const paintSpriteStages = (doc: SpriteDocument, ramps: ReadonlyMap<string, RampLut>) => {
   const [width, height] = doc.item.canvas;
   const trackBaseTones = doc.item.layers.some((layer) => layer.op === 'pattern');
+  const { lastClipConsumer, fullSdfClipTargets } = buildClipPlan(doc.item.layers);
   const geo: GeometryState = {
     width,
     height,
     wrap: doc.item.profile === 'tile',
     masks: new Map(doc.masks.map((m) => [m.id, m])),
     layerSdfs: new Map(),
-    lastClipConsumer: buildLastClipConsumers(doc.item.layers),
+    lastClipConsumer,
+    fullSdfClipTargets,
     scratch: createSdfScratchBuffers(width, height),
   };
   const finalCanvas = createStageCanvas(width, height, 'final', ramps, true, false);

@@ -477,14 +477,18 @@ export const rasterizePartMaskSdf = (
   feather = 0,
   scratch?: SdfScratchBuffers,
   retainSdf = false,
+  fullSdfDomain = false,
 ): RasterizedSdf => {
   const pad = Math.ceil(feather) + 4;
   const evalMask = prepareMaskSdf(mask, atX, atY, scale, mirror);
+  const bounds: readonly [number, number, number, number] = fullSdfDomain
+    ? [0, 0, width, height]
+    : [atX - pad, atY - pad, atX + mask.width * scale + pad, atY + mask.height * scale + pad];
   return rasterizeSdfLayer(
     evalMask,
     width,
     height,
-    [atX - pad, atY - pad, atX + mask.width * scale + pad, atY + mask.height * scale + pad],
+    bounds,
     clipField,
     inset,
     feather,
