@@ -12,6 +12,7 @@ const {
   WORLD_COMPILER_PREFIX,
   assertDomainClosures,
   buildDomainClosures,
+  narrowSnapshotToDomains,
   resolveDomainEngineEntries,
   selectProductScope,
 } = require('./productSubset');
@@ -138,21 +139,18 @@ const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = tr
     /Non-world domain "models" closure reaches world compiler/,
   );
 
-  if (checkWorkers) await checkMixedScopeWorkers(root, fullSnap, closures);
+  if (checkWorkers) {
+    await checkMixedScopeWorkers(root, fullSnap, closures);
+    await checkWorldScopeWorkers(root, fullSnap, closures);
+  }
   console.log('ashfox per-domain build entry tests ok');
 };
 
 const relativeTo = (root, file) => path.relative(root, file).replace(/\\/g, '/');
 const repoEntry = (root, kind) => relativeTo(root, require.resolve(resolveDomainBuildEntry(kind)));
 
-const mixedSnapshot = (fullSnap) => {
+const tinyWorldSnapshot = (fullSnap, { entries = [], trees = [], packs = [] }) => {
   const { narrowSnapshotToEntries } = require('../../packages/asset-build/src/node/planLayout');
-  const entries = [
-    'models/treasure_chest',
-    'models/wall_lantern',
-    'sounds/storm',
-    'sounds/arcane_cast',
-  ];
   const world = fullSnap.config.packages.find((pkg) => pkg.name === 'worlds');
   const worldEntry = { name: 'tiny_isle', path: 'tiny_isle.ashfox' };
   const config = {
@@ -161,8 +159,10 @@ const mixedSnapshot = (fullSnap) => {
       pkg === world ? { ...world, manifest: { ...world.manifest, entries: [worldEntry] } } : pkg,
     ),
     exports: [
-      ...fullSnap.config.exports.filter((exp) =>
-        entries.includes(`${exp.entry.packageName}/${exp.name}`),
+      ...fullSnap.config.exports.filter(
+        (exp) =>
+          entries.includes(`${exp.entry.packageName}/${exp.name}`) ||
+          (exp.entry.packageName === 'structures' && trees.includes(exp.name)),
       ),
       {
         name: 'tiny_isle',
@@ -171,7 +171,7 @@ const mixedSnapshot = (fullSnap) => {
         directory: 'dist/worlds/tiny_isle',
       },
     ],
-    packs: fullSnap.config.packs.filter((pack) => pack.name === 'survival_ogg'),
+    packs: fullSnap.config.packs.filter((pack) => packs.includes(pack.name)),
   };
   const worldPath = `${world.root}/${worldEntry.path}`;
   const files = [
@@ -180,16 +180,26 @@ const mixedSnapshot = (fullSnap) => {
       path: worldPath,
       source: `ashfox 1
 world tiny_isle {
+  ${trees.map((name) => `import "../structures/trees/${name}.ashfox" as ${name};`).join('\n  ')}
   terrain { size = 64u; chunk_size = 64u; seed = 9; }
   region isle { landform = island; at = (0, 0); radius = 28; elevation = 24; climate = temperate; }
+  ${trees.map((name) => `scatter ${name}_grove { asset = ${name}; biome = any; density = 0.2; min_spacing = 6; avoid = [settlements]; }`).join('\n  ')}
 }`,
     },
   ];
   const sliced = narrowSnapshotToEntries(
     { ...fullSnap, config, configuration: JSON.stringify(config), files },
-    [...entries.map((name) => `assets/${name}.ashfox`), worldPath],
+    [
+      ...entries.map((name) => `assets/${name}.ashfox`),
+      ...trees.map((name) => `assets/structures/trees/${name}.ashfox`),
+      worldPath,
+    ],
   );
-  const scoped = { ...sliced.config, exports: config.exports, packs: config.packs };
+  const scoped = {
+    ...sliced.config,
+    exports: config.exports,
+    packs: config.packs,
+  };
   return { ...sliced, config: scoped, configuration: JSON.stringify(scoped) };
 };
 
@@ -218,12 +228,18 @@ const captureWorkerBundles = async (work) => {
   }
 };
 
-const checkMixedScopeWorkers = async (root, fullSnap, closures) => {
+const offloadedBuild = () => {
   const { compileNodeBundle } = require(resolveDomainBuildEntry('pack'));
-  const build = {
+  return {
     compileNodeBundle: (snapshot, toolchain, signal, options) =>
-      compileNodeBundle(snapshot, toolchain, signal, { ...options, offloadSingleTask: true }),
+      compileNodeBundle(snapshot, toolchain, signal, {
+        ...options,
+        offloadSingleTask: true,
+      }),
   };
+};
+
+const checkMixedScopeWorkers = async (root, fullSnap, closures) => {
   const scope = selectProductScope(
     [
       'showcase/assets/models/treasure_chest.ashfox',
@@ -236,9 +252,13 @@ const checkMixedScopeWorkers = async (root, fullSnap, closures) => {
   const packs = ['survival_ogg'];
   assert.deepEqual(scope.domains, ['models', 'sounds', 'worlds', 'packs']);
   assert.ok(scope.packs.includes(packs[0]));
+  const rawSnapshot = tinyWorldSnapshot(fullSnap, {
+    entries: ['models/treasure_chest', 'models/wall_lantern', 'sounds/storm', 'sounds/arcane_cast'],
+    packs,
+  });
   const builds = await captureWorkerBundles(async () => {
-    const { reports } = await collectAllDomains(build, null, {
-      rawSnapshot: mixedSnapshot(fullSnap),
+    const { reports } = await collectAllDomains(offloadedBuild(), null, {
+      rawSnapshot,
       scope: { ...scope, packs },
       noCache: true,
     });
@@ -269,10 +289,7 @@ const checkMixedScopeWorkers = async (root, fullSnap, closures) => {
     ['sound', 'sounds'],
     ['world', 'worlds'],
   ]) {
-    const inputs = builds.get(path.join(root, repoEntry(root, kind)));
-    const files = inputs
-      .map((file) => relativeTo(root, path.resolve(file)))
-      .filter((file) => file.startsWith('packages/') && !file.includes('/node_modules/'));
+    const files = workerInputs(builds, root, kind);
     assert.ok(files.includes(repoEntry(root, kind)), kind);
     if (kind === 'model') {
       assert.ok(files.includes('packages/asset-build/src/node/workerNonWorld.ts'));
@@ -296,6 +313,47 @@ const checkMixedScopeWorkers = async (root, fullSnap, closures) => {
       );
     }
   }
+};
+
+const workerInputs = (builds, root, kind) => {
+  const inputs = builds.get(path.join(root, repoEntry(root, kind)));
+  assert.ok(inputs, `expected ${kind} worker to be bundled`);
+  return inputs
+    .map((file) => relativeTo(root, path.resolve(file)))
+    .filter((file) => file.startsWith('packages/') && !file.includes('/node_modules/'));
+};
+
+const checkWorldScopeWorkers = async (root, fullSnap, closures) => {
+  const scope = selectProductScope(
+    ['packages/engine-core/src/compiler/world/compile.ts'],
+    closures,
+  );
+  assert.deepEqual(scope.domains, ['worlds']);
+  const structures = ['english_oak', 'scots_pine'];
+  const rawSnapshot = tinyWorldSnapshot(fullSnap, { trees: structures });
+  const { snapshot } = narrowSnapshotToDomains(rawSnapshot, scope.domains, scope.packs);
+  const structurePackage = snapshot.config.packages.find((pkg) => pkg.name === 'structures');
+  assert.deepEqual(
+    structurePackage.manifest.entries.map((entry) => entry.name).sort(),
+    [...structures].sort(),
+  );
+  const builds = await captureWorkerBundles(async () => {
+    const { reports, domainMap } = await collectAllDomains(offloadedBuild(), null, {
+      rawSnapshot,
+      scope,
+      noCache: true,
+    });
+    assert.deepEqual(Object.keys(reports), ['worlds']);
+    assert.deepEqual([...domainMap.keys()], ['assets/tiny_isle/']);
+  });
+  const files = workerInputs(builds, root, 'structure');
+  const structureWorker = repoEntry(root, 'structure');
+  assert.ok(files.includes(structureWorker));
+  assert.deepEqual(
+    files.filter((file) => !closures.domains.worlds.fileSet.has(file)),
+    [],
+  );
+  assert.ok(selectProductScope([structureWorker], closures).domains.includes('worlds'));
 };
 
 if (require.main === module) {
