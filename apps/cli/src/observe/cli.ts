@@ -1,13 +1,12 @@
 import * as fs from 'node:fs';
 import { BuildFailure } from '@ashfox/asset-build';
-import { vfxExportWarnings, type AshfoxSettingsOverride } from '@ashfox/engine-core';
+import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
 import { ChromeRenderer } from './chrome';
-import { type SourceInput } from './contract';
+import type { ObservationCheckResult, SourceInput } from './contract';
 import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
-import { inspect } from './inspect';
 import { renderMedia } from './operations';
 import { readInput } from './read';
-import { prepareWorker } from './worker';
+import { checkWorker, prepareWorker } from './worker';
 import { traceRender } from './trace';
 
 export const STDIN_LIMIT_BYTES = 16 * 1024 * 1024;
@@ -206,13 +205,8 @@ export const runAssetCheck = async (
   executable: string,
   signal: AbortSignal,
   settings: AshfoxSettingsOverride | undefined,
-): Promise<{ readonly value: unknown; readonly warnings: readonly unknown[] }> => {
-  const input = await loadSourceInput(parsed);
-  const asset = await prepareWorker(executable, input, signal, { spriteAudit: true, settings });
-  // Same warning authority as `ashfox build` and workspace check.
-  const warnings = asset.product?.kind === 'vfx' ? vfxExportWarnings(asset.product) : [];
-  return { value: await inspect(asset), warnings };
-};
+): Promise<ObservationCheckResult> =>
+  checkWorker(executable, await loadSourceInput(parsed), signal, settings);
 
 export const runMediaCommand = async (
   args: readonly string[],

@@ -1,3 +1,4 @@
+import type { Snapshot } from '@ashfox/asset-build';
 import type {
   AssetDeclarations,
   AssetProject,
@@ -25,6 +26,20 @@ export type PrepareOptions = { readonly settings?: AshfoxSettingsOverride } & (
   | { readonly previewView: string; readonly spriteAudit?: never; readonly devView?: never }
   | { readonly devView: true; readonly spriteAudit?: never; readonly previewView?: never }
 );
+
+export type ObservationAction =
+  | { readonly kind: 'prepare'; readonly options?: PrepareOptions }
+  | { readonly kind: 'check'; readonly settings?: AshfoxSettingsOverride };
+
+export interface ObservationJob {
+  readonly snapshot: Snapshot;
+  readonly action: ObservationAction;
+}
+
+export interface ObservationCheckResult {
+  readonly value: unknown;
+  readonly warnings: readonly unknown[];
+}
 
 type SpriteAudit = ReturnType<typeof evaluateSpriteQuality>;
 type SpritePrepared =

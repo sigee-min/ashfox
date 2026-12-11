@@ -1,24 +1,40 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { failureMessage, type Snapshot } from '@ashfox/asset-build';
-import { waitForMeshoptEncoder } from '@ashfox/engine-core';
+import {
+  vfxExportWarnings,
+  waitForMeshoptEncoder,
+  type AshfoxSettingsOverride,
+} from '@ashfox/engine-core';
 import { buildDevView } from './dev/viewerState';
-import type { PrepareOptions } from './observe/contract';
+import type { ObservationJob, ObservationCheckResult } from './observe/contract';
+import { inspect } from './observe/inspect';
 import { prepareObservation } from './observe/prepare';
 
 const postWorkerFailure = (error: unknown, defaultCode: string, defaultExit: number): void => {
   parentPort!.postMessage({ ok: false, ...failureMessage(error, defaultCode, defaultExit) });
 };
 
+const checkObservation = async (
+  snapshot: Snapshot,
+  settings: AshfoxSettingsOverride | undefined,
+  signal: AbortSignal,
+): Promise<ObservationCheckResult> => {
+  const asset = await prepareObservation(snapshot, { spriteAudit: true, settings }, signal);
+  const warnings = asset.product?.kind === 'vfx' ? vfxExportWarnings(asset.product) : [];
+  // The model product's compiler seal is local to this worker.
+  return { value: await inspect(asset), warnings };
+};
+
 const runObserveWorker = async (
-  observe: Parameters<typeof prepareObservation>[0],
-  options: PrepareOptions | undefined,
+  { snapshot, action }: ObservationJob,
   signal: AbortSignal,
 ): Promise<void> => {
   try {
-    parentPort!.postMessage({
-      ok: true,
-      value: await prepareObservation(observe, options, signal),
-    });
+    const value =
+      action.kind === 'check'
+        ? await checkObservation(snapshot, action.settings, signal)
+        : await prepareObservation(snapshot, action.options, signal);
+    parentPort!.postMessage({ ok: true, value });
   } catch (error) {
     postWorkerFailure(error, 'observe.compile', 1);
   }
@@ -45,7 +61,7 @@ export const isPoolWorker = (): boolean =>
 export const executeWorker = async (signal: AbortSignal): Promise<void> => {
   await waitForMeshoptEncoder();
   if (workerData.observe) {
-    await runObserveWorker(workerData.observe, workerData.observeOptions, signal);
+    await runObserveWorker(workerData.observe, signal);
     return;
   }
   if (workerData.devView) {
