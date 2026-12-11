@@ -1,15 +1,20 @@
-import * as THREE from 'three';
-import type { PointShadowBounds, PointShadowDirtyKind } from '../../spec/pointShadows';
-import type { ThreePointShadowCaster } from './adapter';
+import * as THREE from "three";
+import type {
+  PointShadowBounds,
+  PointShadowDirtyKind,
+} from "../../spec/pointShadows";
+import type { ThreePointShadowCaster } from "./adapter";
 
-export interface PointCasterSnapshot {
+interface PointCasterSnapshot {
   readonly caster: ThreePointShadowCaster;
   readonly bounds: PointShadowBounds;
   readonly dynamic: boolean;
   readonly geometry: THREE.BufferGeometry;
   readonly pose: readonly number[];
   readonly positionVersion: number;
-  readonly attributes: readonly (THREE.BufferAttribute | THREE.InterleavedBufferAttribute)[];
+  readonly attributes: readonly (
+    THREE.BufferAttribute | THREE.InterleavedBufferAttribute
+  )[];
 }
 
 const casterMotion = new WeakMap<ThreePointShadowCaster, number>();
@@ -45,7 +50,9 @@ function pointCasterAttributes(
     geometry.attributes.skinIndex,
     geometry.attributes.skinWeight,
     ...(geometry.morphAttributes.position ?? []),
-  ].filter((a): a is THREE.BufferAttribute | THREE.InterleavedBufferAttribute => Boolean(a));
+  ].filter((a): a is THREE.BufferAttribute | THREE.InterleavedBufferAttribute =>
+    Boolean(a),
+  );
 }
 
 function pointAttributeVersion(
@@ -58,25 +65,35 @@ function pointAttributeVersion(
 
 function pointCasterPose(
   caster: ThreePointShadowCaster,
-  attributes: readonly (THREE.BufferAttribute | THREE.InterleavedBufferAttribute)[],
+  attributes: readonly (
+    THREE.BufferAttribute | THREE.InterleavedBufferAttribute
+  )[],
 ): number[] {
   const pose = [...caster.matrixWorld.elements, casterMotion.get(caster) ?? 0];
   for (const attribute of attributes) {
     pose.push(pointAttributeVersion(attribute));
   }
   pose.push(caster.geometry.drawRange.start, caster.geometry.drawRange.count);
-  if (caster instanceof THREE.InstancedMesh) pose.push(caster.instanceMatrix.version, caster.count);
+  if (caster instanceof THREE.InstancedMesh)
+    pose.push(caster.instanceMatrix.version, caster.count);
   if (caster instanceof THREE.Mesh && caster.morphTargetInfluences)
     pose.push(...caster.morphTargetInfluences);
   if (caster instanceof THREE.SkinnedMesh) {
-    for (const bone of caster.skeleton.bones) pose.push(...bone.matrixWorld.elements);
+    for (const bone of caster.skeleton.bones)
+      pose.push(...bone.matrixWorld.elements);
   }
   return pose;
 }
 
-function pointCasterBounds(caster: ThreePointShadowCaster, scratch: THREE.Box3): PointShadowBounds {
+function pointCasterBounds(
+  caster: ThreePointShadowCaster,
+  scratch: THREE.Box3,
+): PointShadowBounds {
   const geometry = caster.geometry;
-  if (caster instanceof THREE.InstancedMesh || caster instanceof THREE.SkinnedMesh) {
+  if (
+    caster instanceof THREE.InstancedMesh ||
+    caster instanceof THREE.SkinnedMesh
+  ) {
     caster.computeBoundingBox();
     scratch.copy(caster.boundingBox!);
   } else {
@@ -87,7 +104,9 @@ function pointCasterBounds(caster: ThreePointShadowCaster, scratch: THREE.Box3):
   return { min: scratch.min.toArray(), max: scratch.max.toArray() };
 }
 
-function isPointCaster(object: THREE.Object3D): object is ThreePointShadowCaster {
+function isPointCaster(
+  object: THREE.Object3D,
+): object is ThreePointShadowCaster {
   return (
     object.castShadow &&
     (object instanceof THREE.Mesh ||
@@ -116,14 +135,20 @@ export function createPointCasterIndex() {
     ): Iterable<PointCasterSnapshot> {
       const next = new Map<ThreePointShadowCaster, PointCasterSnapshot>();
       scene.traverseVisible((object) => {
-        if (object instanceof THREE.LOD && object.autoUpdate && object.layers.test(view.layers))
+        if (
+          object instanceof THREE.LOD &&
+          object.autoUpdate &&
+          object.layers.test(view.layers)
+        )
           object.update(view);
         if (!isPointCaster(object) || !object.layers.test(view.layers)) return;
         const old = previous.get(object);
         const knownDynamic = isDynamicPointCaster(object);
         const attributes = pointCasterAttributes(object);
         const pose = pointCasterPose(object, attributes);
-        const positionVersion = attributes[0] ? pointAttributeVersion(attributes[0]) : -1;
+        const positionVersion = attributes[0]
+          ? pointAttributeVersion(attributes[0])
+          : -1;
         if (
           old &&
           old.dynamic === knownDynamic &&
@@ -161,14 +186,15 @@ export function createPointCasterIndex() {
           positionVersion,
         });
         if (promoted) {
-          change(old!.bounds, undefined, 'static');
-          change(undefined, bounds, 'dynamic');
+          change(old!.bounds, undefined, "static");
+          change(undefined, bounds, "dynamic");
         } else {
-          change(old?.bounds, bounds, dynamic ? 'dynamic' : 'static');
+          change(old?.bounds, bounds, dynamic ? "dynamic" : "static");
         }
       });
       for (const [caster, old] of previous) {
-        if (!next.has(caster)) change(old.bounds, undefined, old.dynamic ? 'dynamic' : 'static');
+        if (!next.has(caster))
+          change(old.bounds, undefined, old.dynamic ? "dynamic" : "static");
       }
       previous = next;
       return next.values();
