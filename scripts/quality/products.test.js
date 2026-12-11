@@ -433,6 +433,8 @@ const main = async () => {
   assert.deepEqual(scopeOf(['README.md']).domains, []);
   checkClosedWorkspace(fullSnap);
   checkJavaPack(root, fullSnap, engine);
+  const activeScope = selectProductScope(parseChangedFilesEnv(process.env), closures);
+  await checkPerDomainEntries(closures, fullSnap, root, activeScope.domains.includes('models'));
   await checkDeterminism(build, engine, fullSnap, closures, slashScope);
 
   // AC2: Dropping a domain entry point from its closure fails the guard test.
@@ -476,7 +478,6 @@ const main = async () => {
   );
   assert.deepEqual(runScopedDomainCases(unboundScope.domains, probe), ['sounds']);
   assert.deepEqual(skipped, []);
-  const activeScope = selectProductScope(parseChangedFilesEnv(process.env), closures);
   const ranDomains = runScopedDomainCases(activeScope.domains, perDomainCases(fullSnap));
   assert.deepEqual([...ranDomains].sort(), [...activeScope.domains].sort());
   // CI GLB shards partition every GLB exactly once; an unsharded run selects all of them.
@@ -490,7 +491,6 @@ const main = async () => {
   assert.deepEqual([...selectGlbShard(shardPaths, null)].sort(), unique);
   assert.equal(selectGlbShard(shardPaths, { index: 2, total: 2 }).size, 2);
   console.log('ashfox product oracle tests ok');
-  await checkPerDomainEntries(closures, fullSnap, root, ranDomains.includes('models'));
   require('./oracleCacheSeed.test').checkCacheIdentity(closures, unprovable, root);
 };
 

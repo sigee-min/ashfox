@@ -91,7 +91,7 @@ const openProbe = () => {
     env: { ...process.env, ASHFOX_JOBS: '2' },
     workerData: {
       register: require.resolve('../../../../scripts/tests/tsRegister.js'),
-      modulePath: loadDomainBuildExecutor(['world']).workerModulePath,
+      modulePath: loadDomainBuildExecutor('world').workerModulePath,
       probe: channel.port2,
     },
     transferList: [channel.port2],
@@ -399,7 +399,7 @@ const assertSoundBuilds = async (probe: Probe): Promise<void> => {
     second.audit.hardGates.some((gate) => gate.id === 'variant_distinctness' && !gate.passed),
   );
   const pool = createWorkerPool(
-    loadDomainBuildExecutor(['sound']).workerModulePath,
+    loadDomainBuildExecutor('sound').workerModulePath,
     2,
     undefined,
     1,

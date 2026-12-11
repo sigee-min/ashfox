@@ -19,7 +19,6 @@ const {
   FULL_PUBLIC_BUILD_ENTRY,
   FULL_PUBLIC_ENGINE_ENTRY,
   resolveDomainBuildEntry,
-  selectBundleBuildEntry,
 } = require('@ashfox/asset-build/entries/table');
 
 const DOMAINS = Object.freeze('models sprites vfx sounds structures worlds packs std'.split(' '));
@@ -41,7 +40,6 @@ const FULL_PUBLIC_PATHS = Object.freeze({
   engine: runtimeEntry(FULL_PUBLIC_ENGINE_ENTRY),
 });
 const UNMAPPED_DOMAINS = Symbol('unmappedDomains');
-const KIND_ENTRIES = Symbol('kindEntries');
 const resolveDomainEngineEntries = (kindEntries = DOMAIN_BUILD_ENTRIES) => {
   const unmapped = new Set();
   const mapped = {};
@@ -49,14 +47,9 @@ const resolveDomainEngineEntries = (kindEntries = DOMAIN_BUILD_ENTRIES) => {
     const kind = DOMAIN_NAME_TO_KIND[domain];
     const ok = kind && Object.hasOwn(kindEntries, kind) && typeof kindEntries[kind] === 'string';
     if (!ok) unmapped.add(domain);
-    mapped[domain] = runtimeEntry(
-      kind === 'std'
-        ? resolveDomainBuildEntry(kind, kindEntries)
-        : selectBundleBuildEntry([kind], kindEntries),
-    );
+    mapped[domain] = runtimeEntry(resolveDomainBuildEntry(kind, kindEntries));
   }
   if (unmapped.size > 0) mapped[UNMAPPED_DOMAINS] = unmapped;
-  mapped[KIND_ENTRIES] = kindEntries;
   return Object.freeze(mapped);
 };
 const DOMAIN_ENGINE_ENTRIES = resolveDomainEngineEntries();
@@ -122,36 +115,39 @@ const boundEntry = (ref, exportByName, entryLookup) => {
 const nonWorldEngine = () => require('@ashfox/engine-core/exports/nonWorld');
 const planLayout = () => require('../../packages/asset-build/src/node/planLayout');
 const buildPackClosures = (ctx) => {
-  const { snapshot, metaByPath, sharedFiles, packsEngine, traceWorker, entryLookup, deps } = ctx;
+  const { snapshot, metaByPath, sharedFiles, packsEngine, workerByKind, entryLookup, deps } = ctx;
   const entryPaths = new Set(
     allEntries(snapshot.config).map(({ pkg, entry }) => deps.joinPackagePath(pkg.root, entry.path)),
   );
   const exportByName = new Map(snapshot.config.exports.map((exp) => [exp.name, exp]));
   const packs = {};
-  const common = [...sharedFiles, 'showcase/.ashfoxworkspace'];
+  const common = [...sharedFiles, ...(packsEngine.files ?? []), 'showcase/.ashfoxworkspace'];
   for (const pack of snapshot.config.packs || []) {
     const bindings = packRefs(pack).map((ref) => boundEntry(ref, exportByName, entryLookup));
     const seeds = bindings.filter(Boolean);
     const visitedFiles = traceEntryPaths(snapshot.config, metaByPath, seeds);
-    const kinds = [...visitedFiles]
-      .filter((file) => entryPaths.has(file))
-      .map((file) => metaByPath.get(file)?.kind);
-    const workerFiles = traceWorker(kinds);
-    packs[pack.name] = makeClosureRecord(seeds.length === bindings.length && workerFiles !== null, [
-      ...common,
-      ...[...visitedFiles].map(snapshotPathToRepo),
-      ...(workerFiles ?? []),
-    ]);
+    const kinds = new Set(
+      [...visitedFiles]
+        .filter((file) => entryPaths.has(file))
+        .map((file) => metaByPath.get(file)?.kind),
+    );
+    const workers = [...kinds].map((kind) => workerByKind.get(kind));
+    packs[pack.name] = makeClosureRecord(
+      packsEngine.proven &&
+        seeds.length === bindings.length &&
+        workers.every((worker) => worker?.proven),
+      [
+        ...common,
+        ...[...visitedFiles].map(snapshotPathToRepo),
+        ...workers.flatMap((worker) => worker?.files ?? []),
+      ],
+    );
   }
   return {
     packs,
     domain: makeClosureRecord(
       packsEngine.proven && Object.values(packs).every((record) => record.proven),
-      [
-        ...common,
-        ...(packsEngine.files ?? []),
-        ...Object.values(packs).flatMap((record) => record.files),
-      ],
+      [...common, ...Object.values(packs).flatMap((record) => record.files)],
     ),
   };
 };
@@ -187,14 +183,10 @@ const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENT
   const entryLookup = buildEntryLookup(snapshot.config, snapshot.files, deps);
   const pkgByName = new Map(snapshot.config.packages.map((pkg) => [pkg.name, pkg]));
   const domains = {};
-  const traceWorker = (kinds) =>
-    resolveEngineFiles(
-      graph,
-      root,
-      runtimeEntry(selectBundleBuildEntry(kinds, engineEntries[KIND_ENTRIES])),
-    );
+  const workerByKind = new Map();
   for (const domain of PACKAGE_DOMAINS) {
     const engine = resolveDomainEngineResult(graph, root, engineEntries, domain);
+    workerByKind.set(DOMAIN_NAME_TO_KIND[domain], engine);
     const pkg = pkgByName.get(domain);
     if (!engine.files || !pkg) {
       domains[domain] = makeClosureRecord(false, [...(engine.files ?? []), ...sharedFiles]);
@@ -217,7 +209,7 @@ const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENT
     metaByPath,
     sharedFiles,
     packsEngine,
-    traceWorker,
+    workerByKind,
     entryLookup,
     deps,
   });

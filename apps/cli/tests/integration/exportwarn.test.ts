@@ -22,12 +22,10 @@ import {
   writeCachedBuildEntry,
   type ResolvedBuildEntry,
 } from '../../../../packages/asset-build/src/node/bundleCache';
-import { loadDomainBuildExecutor } from '../../../../packages/asset-build/src/node/domainEntries';
 import { createDiskCache } from '../../../../packages/asset-build/src/node/diskCache';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
-import { resolveUncachedOtherBuilds } from '../../../../packages/asset-build/src/node/entryBuild';
+import { resolvePlannedEntryBuilds } from '../../../../packages/asset-build/src/node/compile';
 import { entrySelectorKey } from '../../../../packages/asset-build/src/node/planLayout';
-import { createWorkerPool } from '../../../../packages/asset-build/src/node/workerPool';
 import { verifyCatalogAsset } from '../../../../packages/asset-build/src/node/verifyAssets';
 import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
 
@@ -384,26 +382,19 @@ const assertCheckOnlyRoundTrip = async (
 ): Promise<void> => {
   const cache = createDiskCache(path.join(temp, 'check-only'), 'catalog-meta');
   const plan = planWorkspaceExecution(snapshot, cache);
-  const resolved = new Map<string, ResolvedBuildEntry>();
-  const executor = loadDomainBuildExecutor(plan.entries.map((entry) => entry.kind));
-  const pool = createWorkerPool(executor.workerModulePath, plan.entries.length);
-  try {
-    await resolveUncachedOtherBuilds(plan.entries, new Map(), cache, resolved, pool, executor);
-    assert.deepEqual(plan.entries.map((entry) => entry.kind).sort(), ['model', 'structure']);
-    for (const entry of plan.entries) {
-      const cold = resolved.get(entrySelectorKey(entry.entry));
-      const warm = readCachedBuildEntry(entry, [], cache);
-      for (const result of [cold, warm]) {
-        assert.ok(result?.state === 'checked');
-        assert.equal(result.productKind, entry.kind);
-        assert.equal(Object.hasOwn(result, 'metadata'), false);
-        assert.equal(Object.hasOwn(result, 'targets'), false);
-      }
-      assert.deepEqual(warm?.pkgInterfaces, cold?.pkgInterfaces);
-      assert.deepEqual(warm?.cueSummary, cold?.cueSummary);
+  const resolved = await resolvePlannedEntryBuilds(plan, new Map(), cache);
+  assert.deepEqual(plan.entries.map((entry) => entry.kind).sort(), ['model', 'structure']);
+  for (const entry of plan.entries) {
+    const cold = resolved.get(entrySelectorKey(entry.entry));
+    const warm = readCachedBuildEntry(entry, [], cache);
+    for (const result of [cold, warm]) {
+      assert.ok(result?.state === 'checked');
+      assert.equal(result.productKind, entry.kind);
+      assert.equal(Object.hasOwn(result, 'metadata'), false);
+      assert.equal(Object.hasOwn(result, 'targets'), false);
     }
-  } finally {
-    await pool.close();
+    assert.deepEqual(warm?.pkgInterfaces, cold?.pkgInterfaces);
+    assert.deepEqual(warm?.cueSummary, cold?.cueSummary);
   }
 };
 

@@ -358,7 +358,7 @@ sound tone {
 };
 
 const testSoundOffload = async (): Promise<void> => {
-  const soundWorkerPath = loadDomainBuildExecutor(['sound']).workerModulePath;
+  const soundWorkerPath = loadDomainBuildExecutor('sound').workerModulePath;
   const cases = [plannedSound(false, false), plannedSound(false, true), plannedSound(true, true)];
   for (const jobs of ['1', '2']) {
     process.env.ASHFOX_JOBS = jobs;
