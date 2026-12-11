@@ -201,12 +201,14 @@ const joinedTrunks: readonly TreeCell[] = [
   [8, 5, 9, 'leaves'],
   [9, 4, 8, 'leaves'],
 ];
-const compileCells = (cells: readonly TreeCell[]): StructureProduct =>
+const compileCells = (cells: readonly TreeCell[], originY = -2, palette = BOTH): StructureProduct =>
   compile(
     treeSource(
       cells
         .map(([x, y, z, block]) => `set { at = (${x}b, ${y}b, ${z}b); block = ${block}; }`)
-        .join('\n'),
+        .join('\n') || 'carve { from = (0b, 0b, 0b); to = (0b, 0b, 0b); }',
+      `role = tree; origin_y = ${originY};`,
+      palette,
     ),
   );
 const assertConnectivity = (cells: readonly TreeCell[], percent: number, passed: boolean): void => {
@@ -242,6 +244,27 @@ assertConnectivity(
   5,
   false,
 );
+
+// Stature counts occupied height from authored ground, not the buried grid floor.
+const statureOf = (p: StructureProduct) =>
+  p.audit.pillars.flatMap((pillar) => pillar.metrics).find((metric) => metric.id === 'stature')!;
+const shortTrunk: TreeCell = [4, 0, 4, 'bark'];
+const shortCells: readonly TreeCell[] = [shortTrunk, [4, 1, 4, 'leaves']];
+for (const originY of [0, -1, -12, -78]) {
+  const shortTree = compileCells(shortCells, originY);
+  assert.equal(statureOf(shortTree).value, 2);
+  assert.equal(statureOf(shortTree).score, 5);
+  assert.equal(gateOf(shortTree, 'tree_grounded').passed, true);
+  assert.equal(gateOf(shortTree, 'tree_connected').passed, true);
+  assert.equal(statureOf(compileCells([shortTrunk], originY, BARK)).value, 1);
+  assert.equal(statureOf(compileCells([], originY, '')).value, 0);
+  if (originY < 0) {
+    const rooted = compileCells([[4, -1, 4, 'bark'], ...shortCells], originY);
+    assert.deepEqual(statureOf(rooted), statureOf(shortTree));
+    assert.equal(gateOf(rooted, 'tree_connected').passed, true);
+    assert.equal(statureOf(compileCells([[4, -1, 4, 'bark']], originY, BARK)).value, 0);
+  }
+}
 
 // 7. Parser closed sets: bad attributes, positive origin_y and bad canopy ranges fail.
 assert.throws(
@@ -351,6 +374,7 @@ const underground = compile(
 assert.equal(underground.audit.passed, false);
 assert.equal(gateOf(underground, 'tree_grounded').passed, false, 'underground-only tree fails');
 assert.equal(gateOf(underground, 'tree_connected').passed, false);
+assert.equal(statureOf(underground).value, 0);
 
 // 13. Default Java NBT maps Ashfox-only species states onto vanilla registry ids.
 const willow = compile(
