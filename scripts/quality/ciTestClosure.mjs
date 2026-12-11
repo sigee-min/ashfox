@@ -107,6 +107,7 @@ export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
     'scripts/shared',
     'scripts/tests',
     'scripts/release',
+    'scripts/quality/manifest',
   ].map((d) => path.join(root, d));
   const graphIndex = loadModuleClosureIndex(dirs, root, compilerOptions);
   const { sources } = graphIndex;

@@ -350,6 +350,10 @@ try {
     [`${cli}/src/direct.ts`]: "import { leaf } from '@ashfox/engine-core';",
     [cliDirect]: "import '../../src/direct';",
     [capture]: "const cli = 'apps/cli/dist/ashfox.cjs';",
+    'scripts/release/stable.js': "const { ok } = require('./validate'); module.exports = { ok };",
+    'scripts/release/validate.js':
+      "const { manifest } = require('../quality/manifest'); module.exports = { ok: manifest };",
+    'scripts/quality/manifest/index.js': 'module.exports = { manifest: true };',
   });
   const units = [
     ...[a, b, c, reader, unknown, dyn].map((id) => makeUnit('engine', id)),
@@ -364,10 +368,13 @@ try {
   assert.deepEqual(selected(leafPlan, 'engine'), [a, dyn, unknown].sort());
   assert.deepEqual(selected(leafPlan, 'cli'), [cliDirect]);
   assert.deepEqual(selected(leafPlan, 'capture'), []);
+  assert.equal(leafPlan.summary.alwaysCounts.capture, 0);
   assert.deepEqual(selected(plan([world]), 'engine'), [b, c, dyn, unknown].sort());
   assert.deepEqual(selected(plan([world]), 'capture'), ['capture']);
   // Finding 5: CLI build embedded release-data inputs select CLI subprocess units.
   assert.deepEqual(selected(plan(['scripts/release/stable.json']), 'capture'), ['capture']);
+  // CLI build helpers importing scripts/quality/manifest resolve cleanly instead of forcing always.
+  assert.deepEqual(selected(plan(['scripts/quality/manifest/index.js']), 'capture'), ['capture']);
   assert.deepEqual(
     selected(plan(['showcase/assets/worlds/example.ashfox']), 'engine'),
     [dyn, reader, unknown].sort(),
