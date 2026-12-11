@@ -1,6 +1,6 @@
 import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
-import type { MirrorMode, ShapeSpec, SpriteMask } from '../../project/sprite/contract';
-import { prepareMaskSdf, withClipField, type PreparedShapeEval, type SdfSample } from './sdf';
+import type { MirrorMode, ShapeSpec } from '../../project/sprite/contract';
+import { withClipField, type SdfSample } from './sdf';
 import { badgeHalfExtents } from './sdfBadge';
 
 export interface RasterizedSdf {
@@ -452,49 +452,4 @@ export const rasterizeFullCanvasSdf = (
   }
   const { coverage, gradX, gradY } = state;
   return { width, height, sdf, coverage, gradX, gradY, spineT: null, spinePerp: null, bounds };
-};
-
-/** Evaluates a compound SpriteMask into a full RasterizedSdf layer. */
-export const rasterizePartMaskSdf = (
-  mask: SpriteMask,
-  width: number,
-  height: number,
-  atX: number,
-  atY: number,
-  scale: number,
-  mirror: MirrorMode,
-  clipField: Float32Array | null = null,
-  inset = 0,
-  feather = 0,
-  scratch?: SdfScratchBuffers,
-  retainSdf = false,
-  fullSdfDomain = false,
-  sampleMask?: PreparedShapeEval,
-): RasterizedSdf => {
-  const pad = Math.ceil(feather) + 4;
-  const evalMask: PreparedShapeEval = sampleMask
-    ? (px, py) => {
-        const sample = sampleMask((px - atX) / scale, (py - atY) / scale);
-        return { ...sample, dist: sample.dist * scale };
-      }
-    : prepareMaskSdf(mask, atX, atY, scale, mirror);
-  const paintBounds: DirtyBounds = [
-    atX - pad,
-    atY - pad,
-    atX + mask.width * scale + pad,
-    atY + mask.height * scale + pad,
-  ];
-  return rasterizeSdfLayer(
-    evalMask,
-    width,
-    height,
-    paintBounds,
-    clipField,
-    inset,
-    feather,
-    false,
-    scratch,
-    retainSdf,
-    fullSdfDomain,
-  );
 };

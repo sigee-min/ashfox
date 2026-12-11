@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
+import { rasterizePartMaskSdf } from '../../src/compiler/sprite/partMask';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
 import { prepareBadgeSdf } from '../../src/compiler/sprite/sdfBadge';
-import { rasterizePartMaskSdf } from '../../src/compiler/sprite/shapes';
 import {
   type BadgeVariant,
   type Point,

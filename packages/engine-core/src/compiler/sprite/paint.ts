@@ -9,6 +9,7 @@ import { floatRgbaToCanonicalRaster } from './alpha';
 import { clearRgbaCell, paintSdfRegion, SILHOUETTE_RGB, type Canvas, type Stage } from './canvas';
 import type { SpritePixelEvidence } from './contract';
 import { applySmoothOutline } from './outline';
+import { rasterizePartMaskSdf } from './partMask';
 import { preparePattern, type PreparedPattern } from './patterns';
 import type { RampLut } from './ramp';
 import { evalShapeSdf, prepareMaskSdf, type PreparedShapeEval } from './sdf';
@@ -16,7 +17,6 @@ import type { PartShadeSpace } from './shade';
 import {
   createSdfScratchBuffers,
   rasterizeFullCanvasSdf,
-  rasterizePartMaskSdf,
   rasterizeSdfLayer,
   shapeBounds,
   type RasterizedSdf,

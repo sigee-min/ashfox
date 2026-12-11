@@ -6,14 +6,11 @@ import { sha256ByteDigest } from '../../src/provenance/digest';
 import type { SpriteDocument, SpriteLayer } from '../../src/project/sprite/contract';
 import { paintSdfRegion, SILHOUETTE_RGB, type Canvas } from '../../src/compiler/sprite/canvas';
 import { applySmoothOutline } from '../../src/compiler/sprite/outline';
+import { rasterizePartMaskSdf } from '../../src/compiler/sprite/partMask';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
-import {
-  rasterizePartMaskSdf,
-  rasterizeSdfLayer,
-  shapeBounds,
-} from '../../src/compiler/sprite/shapes';
+import { rasterizeSdfLayer, shapeBounds } from '../../src/compiler/sprite/shapes';
 
 const allOpsRaw = {
   masks: [
