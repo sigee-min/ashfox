@@ -309,6 +309,7 @@
       "packages/engine-core/tests/program/worldalley.test.ts": 24405,
       "packages/engine-core/tests/program/worldambient.test.ts": 61399,
       "packages/engine-core/tests/program/worldatlas64.test.ts": 7725,
+      "packages/engine-core/tests/program/worldatlasrepeat.test.ts": 10508,
       "packages/engine-core/tests/program/worldatmo.test.ts": 14031,
       "packages/engine-core/tests/program/worldblock.test.ts": 62044,
       "packages/engine-core/tests/program/worldblockstep.test.ts": 1112,
