@@ -13,6 +13,8 @@ const validator = require('gltf-validator');
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 
+// Leave the dining station center accessible between chair pairs, and keep the north
+// window beside (rather than behind) the hearth niche.
 const INTERIOR_TEST_SRC = `ashfox 1
 structure test_hall {
   density = 2;
@@ -72,7 +74,7 @@ structure test_hall {
         }
         centerpiece {
           on = center;
-          dining_set hero_table { seats = 4; organic_jitter = 0.2; }
+          dining_set hero_table { size = (5, 1); seats = 4; organic_jitter = 0.2; }
           story tavern_meal { on = hero_table; }
         }
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
@@ -86,7 +88,7 @@ structure test_hall {
       window { at = 8b; width = 3b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = beam; stained_glass_color = "#e8a84a"; }
     }
     facade hall.north {
-      window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = beam; }
+      window { at = 8b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; lintel = beam; }
     }
   }
 
@@ -102,6 +104,33 @@ structure test_hall {
   }
 }
 `;
+
+const assertCanonicalObstructionsFail = (): void => {
+  const file = 'test_hall.ashfox';
+  for (const [source, failedGates] of [
+    [
+      INTERIOR_TEST_SRC.replace('at = 8b; width = 2b;', 'at = center; width = 2b;'),
+      ['unblocked_openings', 'canonical_clearance'],
+    ],
+    [
+      INTERIOR_TEST_SRC.replace('size = (5, 1); seats = 4;', 'size = (3, 1); seats = 4;'),
+      ['canonical_clearance'],
+    ],
+  ] as const) {
+    const room = compileStructureUnits(
+      file,
+      new Map([[file, parseStructureSource(source, file)]]),
+      {},
+      rel,
+    ).grid.interiors![0]!;
+    assert.equal(room.nbt_lowering.clearance.passed, true);
+    assert.equal(room.audit.passed, false);
+    assert.deepEqual(
+      room.audit.hard_gates.filter((g) => !g.passed).map((g) => g.id),
+      failedGates,
+    );
+  }
+};
 
 const run = async (): Promise<void> => {
   const unit = parseStructureSource(INTERIOR_TEST_SRC, 'test_hall.ashfox');
@@ -142,6 +171,7 @@ const run = async (): Promise<void> => {
   assert.ok(product.interiorAudits && product.interiorAudits.length === 1);
   assert.equal(product.interiorAudits[0]!.passed, true, JSON.stringify(product.interiorAudits[0]));
   assert.ok(product.interiorAudits[0]!.score >= 85);
+  assertCanonicalObstructionsFail();
   assert.ok(product.playableMeta.interiors && product.playableMeta.interiors.length === 1);
   assert.ok(product.playableMeta.interiors[0]!.hooks.length > 0);
   // Verify mezzanine deck box from interior.ir.boxes is included in exported colliders.
