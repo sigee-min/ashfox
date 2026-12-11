@@ -1,21 +1,20 @@
-import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { build, type BuildOptions } from "esbuild";
-import { decodePngBytesRgba } from "@ashfox/engine-core";
-import { DEFAULT_VIEW } from "@ashfox/render-core/observation/contract";
-import { ChromeRenderer } from "../../src/observe/chrome";
-import { prepareObservation, sealObservation } from "../../src/observe/prepare";
-import { startWorldAssetServer } from "../../src/observe/worldServer";
-import { resolveWorldViewCamera } from "../../src/observe/worldView";
-import { runCli } from "./support/clispawn";
-import { WORLD } from "./support/multiviewworld";
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { build, type BuildOptions } from 'esbuild';
+import { decodePngBytesRgba } from '@ashfox/engine-core';
+import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
+import { ChromeRenderer } from '../../src/observe/chrome';
+import { prepareObservation, sealObservation } from '../../src/observe/prepare';
+import { startWorldAssetServer } from '../../src/observe/worldServer';
+import { resolveWorldViewCamera } from '../../src/observe/worldView';
+import { runCli } from './support/clispawn';
+import { WORLD } from './support/multiviewworld';
 
-const { SDK_TEXT_LOADERS } =
-  require("../../../../scripts/shared/sdkLibrary") as {
-    readonly SDK_TEXT_LOADERS: BuildOptions["loader"];
-  };
+const { SDK_TEXT_LOADERS } = require('../../../../scripts/shared/sdkLibrary') as {
+  readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
+};
 
 const WATER_WORLD = `ashfox 1
 world multiview_water_probe {
@@ -54,61 +53,55 @@ world multiview_water_probe {
 }
 `;
 
-const checkWaterOpaqueToTransparentParity = (
-  waterWorld: string,
-  root: string,
-): void => {
-  const output = path.join(root, "water-views");
+const checkWaterOpaqueToTransparentParity = (waterWorld: string, root: string): void => {
+  const output = path.join(root, 'water-views');
   const multi = runCli(
-    "render",
+    'render',
     waterWorld,
-    "--view",
-    "water_opaque",
-    "--view",
-    "water_transparent",
-    "--output",
+    '--view',
+    'water_opaque',
+    '--view',
+    'water_transparent',
+    '--output',
     output,
   );
   assert.equal(multi.status, 0, multi.stdout + multi.stderr);
-  const singlePath = path.join(root, "water_transparent_single.png");
+  const singlePath = path.join(root, 'water_transparent_single.png');
   const single = runCli(
-    "render",
+    'render',
     waterWorld,
-    "--view",
-    "water_transparent",
-    "--output",
+    '--view',
+    'water_transparent',
+    '--output',
     singlePath,
   );
   assert.equal(single.status, 0, single.stdout + single.stderr);
-  const manyBytes = fs.readFileSync(path.join(output, "water_transparent.png"));
+  const manyBytes = fs.readFileSync(path.join(output, 'water_transparent.png'));
   const singleBytes = fs.readFileSync(singlePath);
   const decoded = decodePngBytesRgba(manyBytes);
-  assert.ok(decoded, "water_transparent renders a decodable PNG");
+  assert.ok(decoded, 'water_transparent renders a decodable PNG');
   assert.ok(
     decoded.rgba.some((_, i) => i % 4 === 3 && decoded.rgba[i]! < 255),
-    "water_transparent keeps transparent sky pixels",
+    'water_transparent keeps transparent sky pixels',
   );
   assert.ok(
     decoded.rgba.some((_, i) => i % 4 === 3 && decoded.rgba[i]! > 0),
-    "water_transparent keeps visible foreground water/terrain pixels",
+    'water_transparent keeps visible foreground water/terrain pixels',
   );
   assert.equal(
     Buffer.compare(manyBytes, singleBytes),
     0,
-    "opaque-to-transparent water PNG parity with changed camera",
+    'opaque-to-transparent water PNG parity with changed camera',
   );
 };
 
-const checkHarnessRegressions = async (
-  world: string,
-  waterWorld: string,
-): Promise<void> => {
+const checkHarnessRegressions = async (world: string, waterWorld: string): Promise<void> => {
   const bundled = await build({
-    entryPoints: [path.join(__dirname, "support/worldharness.ts")],
+    entryPoints: [path.join(__dirname, 'support/worldharness.ts')],
     bundle: true,
-    platform: "browser",
-    format: "iife",
-    globalName: "WorldTextureTest",
+    platform: 'browser',
+    format: 'iife',
+    globalName: 'WorldTextureTest',
     loader: SDK_TEXT_LOADERS,
     write: false,
   });
@@ -117,22 +110,16 @@ const checkHarnessRegressions = async (
   };
   const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
   const browser = new ChromeRenderer();
-  const waterPrepared = await prepareObservation(
-    sealObservation({ file: waterWorld }),
-    {
-      previewViews: ["water_opaque"],
-    },
-  );
-  const dryPrepared = await prepareObservation(
-    sealObservation({ file: world }),
-    {
-      previewViews: ["east"],
-    },
-  );
+  const waterPrepared = await prepareObservation(sealObservation({ file: waterWorld }), {
+    previewViews: ['water_opaque'],
+  });
+  const dryPrepared = await prepareObservation(sealObservation({ file: world }), {
+    previewViews: ['east'],
+  });
   assert.ok(waterPrepared.worldView && dryPrepared.worldView);
   const waterServer = await startWorldAssetServer(
     waterPrepared.worldView.world,
-    waterPrepared.worldView.bundles.get("water_opaque")!,
+    waterPrepared.worldView.bundles.get('water_opaque')!,
     {
       sourcePath: waterPrepared.worldView.sourcePath,
       files: waterPrepared.files,
@@ -142,7 +129,7 @@ const checkHarnessRegressions = async (
   );
   const dryServer = await startWorldAssetServer(
     dryPrepared.worldView.world,
-    dryPrepared.worldView.bundles.get("east")!,
+    dryPrepared.worldView.bundles.get('east')!,
     {
       sourcePath: dryPrepared.worldView.sourcePath,
       files: dryPrepared.files,
@@ -154,16 +141,13 @@ const checkHarnessRegressions = async (
     globals.ASHFOX_OBSERVER_BUNDLE = bundled.outputFiles[0]!.text;
     await browser.start();
     const result = (await browser.evaluate(
-      "WorldTextureTest.verifyFoggedRainTransparentSrgb()",
+      'WorldTextureTest.verifyFoggedRainTransparentSrgb()',
     )) as {
       readonly foregroundPixels: number;
       readonly fogShiftMax: number;
       readonly maxChannelDelta: number;
     };
-    assert.ok(
-      result.foregroundPixels > 50,
-      "fogged rain reference has visible foreground pixels",
-    );
+    assert.ok(result.foregroundPixels > 50, 'fogged rain reference has visible foreground pixels');
     assert.ok(
       result.fogShiftMax >= 15,
       `expected active fog color shift, got ${result.fogShiftMax}`,
@@ -174,7 +158,7 @@ const checkHarnessRegressions = async (
     );
 
     const waterElev = (await browser.evaluate(
-      "WorldTextureTest.verifyNearbyWaterElevationParity()",
+      'WorldTextureTest.verifyNearbyWaterElevationParity()',
     )) as {
       readonly waterYA: number;
       readonly waterYBReused: number;
@@ -201,7 +185,7 @@ const checkHarnessRegressions = async (
 
     const waterCam1 = resolveWorldViewCamera(waterPrepared.worldView.world, {
       ...DEFAULT_VIEW,
-      camera: "perspective",
+      camera: 'perspective',
       position: [32, 18, 44],
       target: [0, 6, 0],
       width: 96,
@@ -209,7 +193,7 @@ const checkHarnessRegressions = async (
     });
     const waterCam2 = resolveWorldViewCamera(waterPrepared.worldView.world, {
       ...DEFAULT_VIEW,
-      camera: "perspective",
+      camera: 'perspective',
       position: [-28, 16, 40],
       target: [4, 6, -4],
       width: 96,
@@ -217,17 +201,17 @@ const checkHarnessRegressions = async (
     });
     const dryCam = resolveWorldViewCamera(dryPrepared.worldView.world, {
       ...DEFAULT_VIEW,
-      camera: "perspective",
+      camera: 'perspective',
       position: [40, 32, 64],
       target: [0, 4, 0],
       width: 96,
       height: 64,
     });
     const clearLook = {
-      weather: "clear",
+      weather: 'clear',
       wetness: 0,
       rain: 0,
-      reflections: "off",
+      reflections: 'off',
     } as const;
     const p1 = {
       manifestUrl: waterServer.manifestUrl,
@@ -260,20 +244,16 @@ const checkHarnessRegressions = async (
       readonly disposedDuringReuse: number;
       readonly disposedAfterScopeChange: number;
     };
-    assert.equal(
-      disposal.hasRipple,
-      true,
-      "water world must borrow an exported ripple normalMap",
-    );
+    assert.equal(disposal.hasRipple, true, 'water world must borrow an exported ripple normalMap');
     assert.equal(
       disposal.disposedDuringReuse,
       0,
-      "ordinary multi-view capture must not dispose the borrowed ripple texture",
+      'ordinary multi-view capture must not dispose the borrowed ripple texture',
     );
     assert.equal(
       disposal.disposedAfterScopeChange,
       1,
-      "replacing a water-containing scope must dispose the borrowed ripple texture",
+      'replacing a water-containing scope must dispose the borrowed ripple texture',
     );
   } finally {
     if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
@@ -285,10 +265,10 @@ const checkHarnessRegressions = async (
 };
 
 const runTests = async (): Promise<void> => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ashfox-worldreuse-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-worldreuse-'));
   try {
-    const world = path.join(root, "multiview_probe.ashfox");
-    const waterWorld = path.join(root, "multiview_water_probe.ashfox");
+    const world = path.join(root, 'multiview_probe.ashfox');
+    const waterWorld = path.join(root, 'multiview_water_probe.ashfox');
     fs.writeFileSync(world, WORLD);
     fs.writeFileSync(waterWorld, WATER_WORLD);
     await checkHarnessRegressions(world, waterWorld);
@@ -299,7 +279,7 @@ const runTests = async (): Promise<void> => {
 };
 
 runTests()
-  .then(() => console.log("world render reuse regression test ok"))
+  .then(() => console.log('world render reuse regression test ok'))
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;

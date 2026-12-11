@@ -1,20 +1,20 @@
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { BuildFailure } from "@ashfox/asset-build";
-import type { AshfoxSettingsOverride } from "@ashfox/engine-core";
-import { ChromeRenderer } from "./chrome";
-import type { Media, ObservationCheckResult, SourceInput } from "./contract";
-import { mergeEquipmentSpecs, resolveRenderEquipment } from "./equipment";
-import { renderMedia } from "./operations";
-import { sealObservation } from "./prepare";
-import { readInput } from "./read";
-import { traceRender } from "./trace";
-import { worldRenderPreviewSize } from "./viewValidation";
-import { checkWorker, prepareWorker } from "./worker";
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { BuildFailure } from '@ashfox/asset-build';
+import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
+import { ChromeRenderer } from './chrome';
+import type { Media, ObservationCheckResult, SourceInput } from './contract';
+import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
+import { renderMedia } from './operations';
+import { sealObservation } from './prepare';
+import { readInput } from './read';
+import { traceRender } from './trace';
+import { worldRenderPreviewSize } from './viewValidation';
+import { checkWorker, prepareWorker } from './worker';
 
 export const STDIN_LIMIT_BYTES = 16 * 1024 * 1024;
 
-const FATAL_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+const FATAL_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 
 const inputBytes = async (): Promise<Buffer> => {
   let length = 0;
@@ -24,7 +24,7 @@ const inputBytes = async (): Promise<Buffer> => {
     length += bytes.length;
     if (length > STDIN_LIMIT_BYTES)
       throw new BuildFailure(
-        "observe.budget",
+        'observe.budget',
         `stdin exceeds ${STDIN_LIMIT_BYTES / (1024 * 1024)} MiB`,
         2,
       );
@@ -60,29 +60,20 @@ interface ParseState {
 }
 
 const setOnce = <T>(current: T | undefined, value: T, flag: string): T => {
-  if (current !== undefined)
-    throw new BuildFailure("observe.arguments", "Duplicate " + flag, 2);
+  if (current !== undefined) throw new BuildFailure('observe.arguments', 'Duplicate ' + flag, 2);
   return value;
 };
 
 const addEquipSpec = (state: ParseState, raw: string): void => {
-  const eq = raw.indexOf("=");
-  const slot = eq > 0 ? raw.slice(0, eq).trim() : "";
-  const target = eq > 0 ? raw.slice(eq + 1).trim() : "";
+  const eq = raw.indexOf('=');
+  const slot = eq > 0 ? raw.slice(0, eq).trim() : '';
+  const target = eq > 0 ? raw.slice(eq + 1).trim() : '';
   if (!slot || !target) {
-    throw new BuildFailure(
-      "observe.arguments",
-      "Expected --equip <slot>=<path-or-id>",
-      2,
-    );
+    throw new BuildFailure('observe.arguments', 'Expected --equip <slot>=<path-or-id>', 2);
   }
   state.equipment ??= {};
   if (Object.prototype.hasOwnProperty.call(state.equipment, slot)) {
-    throw new BuildFailure(
-      "observe.arguments",
-      `Duplicate --equip slot: ${slot}`,
-      2,
-    );
+    throw new BuildFailure('observe.arguments', `Duplicate --equip slot: ${slot}`, 2);
   }
   Object.defineProperty(state.equipment, slot, {
     value: target,
@@ -94,58 +85,52 @@ const addEquipSpec = (state: ParseState, raw: string): void => {
 
 const applyValueToken = (
   state: ParseState,
-  mode: "check" | "render",
+  mode: 'check' | 'render',
   arg: string,
   nextArg: string | undefined,
 ): boolean => {
-  if (mode === "check" && arg !== "--name") {
-    throw new BuildFailure("observe.arguments", "Unknown option: " + arg, 2);
+  if (mode === 'check' && arg !== '--name') {
+    throw new BuildFailure('observe.arguments', 'Unknown option: ' + arg, 2);
   }
-  if (nextArg === undefined || nextArg.startsWith("--")) {
-    throw new BuildFailure(
-      "observe.arguments",
-      "Missing or unknown option: " + arg,
-      2,
-    );
+  if (nextArg === undefined || nextArg.startsWith('--')) {
+    throw new BuildFailure('observe.arguments', 'Missing or unknown option: ' + arg, 2);
   }
-  if (arg === "--name") state.name = setOnce(state.name, nextArg, "--name");
-  else if (mode === "render" && arg === "--output")
-    state.output = setOnce(state.output, nextArg, "--output");
-  else if (mode === "render" && arg === "--equip") addEquipSpec(state, nextArg);
-  else if (mode === "render" && arg === "--view") {
+  if (arg === '--name') state.name = setOnce(state.name, nextArg, '--name');
+  else if (mode === 'render' && arg === '--output')
+    state.output = setOnce(state.output, nextArg, '--output');
+  else if (mode === 'render' && arg === '--equip') addEquipSpec(state, nextArg);
+  else if (mode === 'render' && arg === '--view') {
     if (state.views.has(nextArg))
-      throw new BuildFailure("observe.arguments", "Duplicate --view", 2);
+      throw new BuildFailure('observe.arguments', 'Duplicate --view', 2);
     state.views.add(nextArg);
-  } else
-    throw new BuildFailure("observe.arguments", "Unknown option: " + arg, 2);
+  } else throw new BuildFailure('observe.arguments', 'Unknown option: ' + arg, 2);
   return true;
 };
 
 const applyCliToken = (
   state: ParseState,
-  mode: "check" | "render",
+  mode: 'check' | 'render',
   arg: string,
   nextArg: string | undefined,
 ): boolean => {
-  if (mode === "check" && arg === "--json") {
+  if (mode === 'check' && arg === '--json') {
     state.jsonFlag = setOnce(state.jsonFlag, true, arg);
     return false;
   }
-  if (mode === "check" && arg === "--no-cache") {
+  if (mode === 'check' && arg === '--no-cache') {
     state.noCache = setOnce(state.noCache, true, arg);
     return false;
   }
-  if (arg === "--stdin") {
+  if (arg === '--stdin') {
     state.stdin = setOnce(state.stdin, true, arg);
     return false;
   }
-  if (arg === "--input-json") {
-    state.inputJson =
-      mode === "check" ? setOnce(state.inputJson, true, arg) : true;
+  if (arg === '--input-json') {
+    state.inputJson = mode === 'check' ? setOnce(state.inputJson, true, arg) : true;
     return false;
   }
-  if (!arg.startsWith("--")) {
-    state.file = setOnce(state.file, arg, "input");
+  if (!arg.startsWith('--')) {
+    state.file = setOnce(state.file, arg, 'input');
     return false;
   }
   return applyValueToken(state, mode, arg, nextArg);
@@ -154,78 +139,55 @@ const applyCliToken = (
 const validateSourceArgs = (parsed: SourceArgs): void => {
   const useStdin = parsed.stdin || (!parsed.file && !parsed.inputJson);
   if ((parsed.stdin || parsed.inputJson) && parsed.file)
-    throw new BuildFailure("observe.arguments", "Choose file or stdin", 2);
+    throw new BuildFailure('observe.arguments', 'Choose file or stdin', 2);
   if (!parsed.file && !parsed.stdin && !parsed.inputJson && process.stdin.isTTY)
-    throw new BuildFailure(
-      "observe.arguments",
-      "Supply a file or pipe source to stdin",
-      2,
-    );
+    throw new BuildFailure('observe.arguments', 'Supply a file or pipe source to stdin', 2);
   if (parsed.name !== undefined && !useStdin)
-    throw new BuildFailure("observe.arguments", "--name requires --stdin", 2);
+    throw new BuildFailure('observe.arguments', '--name requires --stdin', 2);
   if (parsed.inputJson && parsed.stdin)
-    throw new BuildFailure(
-      "observe.arguments",
-      "Choose --stdin or --input-json",
-      2,
-    );
+    throw new BuildFailure('observe.arguments', 'Choose --stdin or --input-json', 2);
 };
 
-const parseArgs = (
-  args: readonly string[],
-  mode: "check" | "render",
-): ParsedCommon => {
+const parseArgs = (args: readonly string[], mode: 'check' | 'render'): ParsedCommon => {
   const state: ParseState = { views: new Set() };
   for (let i = 1; i < args.length; i++) {
     if (applyCliToken(state, mode, args[i], args[i + 1])) i++;
   }
-  if (state.file === "")
-    throw new BuildFailure(
-      "observe.arguments",
-      "Input path must not be empty",
-      2,
-    );
-  if (state.output === "")
-    throw new BuildFailure(
-      "observe.arguments",
-      "--output path must not be empty",
-      2,
-    );
+  if (state.file === '')
+    throw new BuildFailure('observe.arguments', 'Input path must not be empty', 2);
+  if (state.output === '')
+    throw new BuildFailure('observe.arguments', '--output path must not be empty', 2);
   validateSourceArgs(state);
-  const [first = "default", ...rest] = state.views;
+  const [first = 'default', ...rest] = state.views;
   return { ...state, views: [first, ...rest] };
 };
 
 type CheckArgs =
-  | { readonly mode: "memory"; readonly input: SourceArgs }
-  | { readonly mode: "directory"; readonly target: string }
+  | { readonly mode: 'memory'; readonly input: SourceArgs }
+  | { readonly mode: 'directory'; readonly target: string }
   | {
-      readonly mode: "path";
+      readonly mode: 'path';
       readonly target: string;
       readonly noCache: boolean;
     };
 
 export const parseCheckArgs = (args: readonly string[]): CheckArgs => {
-  const parsed = parseArgs(args, "check");
+  const parsed = parseArgs(args, 'check');
   const target = parsed.file;
-  if (!target) return { mode: "memory", input: parsed };
-  if (target.endsWith(".png")) {
+  if (!target) return { mode: 'memory', input: parsed };
+  if (target.endsWith('.png')) {
     throw new BuildFailure(
-      "observe.input",
-      "PNG inputs are not supported; pass .ashfox or workspace",
+      'observe.input',
+      'PNG inputs are not supported; pass .ashfox or workspace',
       2,
     );
   }
   if (fs.existsSync(target) && fs.statSync(target).isDirectory()) {
     if (parsed.noCache)
-      throw new BuildFailure(
-        "cli.arguments",
-        "Directory verification accepts only --json",
-        2,
-      );
-    return { mode: "directory", target };
+      throw new BuildFailure('cli.arguments', 'Directory verification accepts only --json', 2);
+    return { mode: 'directory', target };
   }
-  return { mode: "path", target, noCache: parsed.noCache === true };
+  return { mode: 'path', target, noCache: parsed.noCache === true };
 };
 
 const resolveMemoryInput = async (parsed: SourceArgs): Promise<SourceInput> => {
@@ -236,11 +198,7 @@ const resolveMemoryInput = async (parsed: SourceArgs): Promise<SourceInput> => {
     try {
       payload = JSON.parse(source);
     } catch {
-      throw new BuildFailure(
-        "observe.arguments",
-        "Invalid JSON passed to --input-json",
-        2,
-      );
+      throw new BuildFailure('observe.arguments', 'Invalid JSON passed to --input-json', 2);
     }
     return readInput(payload);
   }
@@ -260,43 +218,31 @@ export const runAssetCheck = async (
 
 const multiViewDirectory = (parsed: ParsedCommon): string | undefined => {
   if (parsed.views.length === 1) return undefined;
-  if (!parsed.output || parsed.output === "-")
-    throw new BuildFailure(
-      "observe.arguments",
-      "Multiple --view values require --output <dir>",
-      2,
-    );
+  if (!parsed.output || parsed.output === '-')
+    throw new BuildFailure('observe.arguments', 'Multiple --view values require --output <dir>', 2);
   if (fs.existsSync(parsed.output) && !fs.statSync(parsed.output).isDirectory())
     throw new BuildFailure(
-      "observe.arguments",
-      "Multiple --view values require an output directory",
+      'observe.arguments',
+      'Multiple --view values require an output directory',
       2,
     );
   return parsed.output;
 };
 
-const writeMedia = async (
-  media: Media,
-  output: string | undefined,
-  signal: AbortSignal,
-) => {
+const writeMedia = async (media: Media, output: string | undefined, signal: AbortSignal) => {
   void traceRender(`captured ${media.bytes.length} bytes`);
-  if (media.bytes.length === 0)
-    throw new BuildFailure("observe.output", "Empty media", 3);
+  if (media.bytes.length === 0) throw new BuildFailure('observe.output', 'Empty media', 3);
   if (!output && process.stdout.isTTY)
     throw new BuildFailure(
-      "observe.terminal",
-      "Binary stdout requires a pipe, redirection, or --output",
+      'observe.terminal',
+      'Binary stdout requires a pipe, redirection, or --output',
       2,
     );
-  if (signal.aborted)
-    throw new BuildFailure("observe.cancelled", "Cancelled before output", 130);
-  if (output) fs.writeFileSync(output, media.bytes, { flag: "wx" });
+  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled before output', 130);
+  if (output) fs.writeFileSync(output, media.bytes, { flag: 'wx' });
   else
     await new Promise<void>((resolve, reject) =>
-      process.stdout.write(media.bytes, (error) =>
-        error ? reject(error) : resolve(),
-      ),
+      process.stdout.write(media.bytes, (error) => (error ? reject(error) : resolve())),
     );
 };
 
@@ -305,29 +251,18 @@ export const runMediaCommand = async (
   executable: string,
   signal: AbortSignal,
 ): Promise<void> => {
-  const parsed = parseArgs(args, "render");
+  const parsed = parseArgs(args, 'render');
   const directory = multiViewDirectory(parsed);
   const rawInput = await loadSourceInput(parsed);
-  const mergedEquipment = mergeEquipmentSpecs(
-    rawInput.equipment,
-    parsed.equipment,
-  );
-  const input = mergedEquipment
-    ? { ...rawInput, equipment: mergedEquipment }
-    : rawInput;
-  if (signal.aborted)
-    throw new BuildFailure("observe.cancelled", "Cancelled", 130);
+  const mergedEquipment = mergeEquipmentSpecs(rawInput.equipment, parsed.equipment);
+  const input = mergedEquipment ? { ...rawInput, equipment: mergedEquipment } : rawInput;
+  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
   const sealed = sealObservation(input);
   const renderer = new ChromeRenderer();
   try {
-    void traceRender("prepare");
-    const prewarm = worldRenderPreviewSize(
-      sealed,
-      parsed.views,
-      Boolean(input.equipment),
-    );
-    if (prewarm)
-      void renderer.warmupWorld(prewarm.width, prewarm.height, signal);
+    void traceRender('prepare');
+    const prewarm = worldRenderPreviewSize(sealed, parsed.views, Boolean(input.equipment));
+    if (prewarm) void renderer.warmupWorld(prewarm.width, prewarm.height, signal);
     const prepared = await prepareWorker(
       executable,
       sealed,
@@ -337,14 +272,12 @@ export const runMediaCommand = async (
     );
     const equipment = await resolveRenderEquipment(input, executable, signal);
     const asset = equipment ? { ...prepared, equipment } : prepared;
-    void traceRender("prepared");
+    void traceRender('prepared');
     for (const view of parsed.views) {
       void traceRender(`rendering ${view}`);
       const media = await renderMedia(asset, view, renderer, signal);
       if (directory) fs.mkdirSync(directory, { recursive: true });
-      const output = directory
-        ? path.join(directory, `${view}.png`)
-        : parsed.output;
+      const output = directory ? path.join(directory, `${view}.png`) : parsed.output;
       await writeMedia(media, output, signal);
     }
   } finally {
