@@ -15,7 +15,7 @@ import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import type { GreedyMeshBuffers } from './worldBuffer';
 import type { PointExposureSampler } from './worldSkyExposure';
-import { resolveWaterBodyIndexAt } from './worldWaterBody';
+import { hasDistinctWaterLooks, resolveWaterBodyIndexAt } from './worldWaterBody';
 
 /** Allocates empty chunk water mesh buffers (including optional sky-exposure channel). */
 export const createWaterMeshBuffers = (withSkyExposure: boolean): GreedyMeshBuffers => ({
@@ -364,16 +364,18 @@ const getOrCreateWaterBucket = (
 };
 
 /**
- * Splits a water buffer by `(bodyIndex, isCascade)` into deterministic primitive slices.
- * When the world has <= 1 water body, preserves the single-body fast path.
+ * Splits a water buffer by `(canonicalLookBodyIndex, isCascade)` into deterministic primitive slices.
+ * Bodies sharing one resolved look merge into one draw per chunk LOD; when the world has <= 1
+ * distinct look, preserves the single-look fast path.
  */
 export const splitWaterBuffersByBody = (
   buf: GreedyMeshBuffers | null | undefined,
   product?: WorldProduct,
 ): readonly WaterBodySlice[] => {
   if (!buf || buf.indices.length === 0) return [];
-  if (!product || product.water.length <= 1) return splitSingleWaterBody(buf);
+  if (!product || !hasDistinctWaterLooks(product)) return splitSingleWaterBody(buf);
   const hasCasc = hasWaterCascadeGeometry(buf);
+  const hasCascAttr = Boolean(buf.cascade && buf.cascade.length === buf.positions.length);
   const uvs = waterPlanarUvs(buf.positions, buf.normals, buf.uvs);
   const vertCount = buf.positions.length / 3;
   const hasSky = Boolean(buf.skyAccess && buf.skyAccess.some((v) => v < 0.999));
@@ -387,7 +389,7 @@ export const splitWaterBuffersByBody = (
       buckets,
       bodyIndex,
       isCasc,
-      hasCasc,
+      hasCascAttr,
       hasSky,
       hasExp,
       vertCount,

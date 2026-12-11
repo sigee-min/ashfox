@@ -1,7 +1,11 @@
 import { clamp01 } from '@ashfox/internal-contracts';
+import { canonicalJsonString } from '../../../../canonicalJson';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 
+type ResolvedWaterBody = WorldProduct['water'][number];
+
 interface WaterBodySpatialIndex {
+  readonly distinctLookCount: number;
   readonly seaIndex: number;
   readonly seaLevel: number;
   readonly waterfalls: readonly {
@@ -52,12 +56,34 @@ const distSqPointSeg2D = (
   return (px - qx) * (px - qx) + (pz - qz) * (pz - qz);
 };
 
+const waterLookKey = (w: ResolvedWaterBody): string => {
+  const { id: _id, kind: _kind, preset: _preset, ...look } = w;
+  return canonicalJsonString(look);
+};
+
+const buildLookIndexById = (
+  water: readonly ResolvedWaterBody[],
+): { readonly idToIndex: ReadonlyMap<string, number>; readonly distinctLookCount: number } => {
+  const canonicalByKey = new Map<string, number>();
+  const idToIndex = new Map<string, number>();
+  water.forEach((w, i) => {
+    const key = waterLookKey(w);
+    let canonical = canonicalByKey.get(key);
+    if (canonical === undefined) {
+      canonical = i;
+      canonicalByKey.set(key, canonical);
+    }
+    idToIndex.set(w.id, canonical);
+  });
+  return { idToIndex, distinctLookCount: canonicalByKey.size };
+};
+
 const getWaterBodyIndex = (product: WorldProduct): WaterBodySpatialIndex => {
   const cached = WATER_BODY_INDEX_CACHE.get(product);
   if (cached) return cached;
-  const idToIndex = new Map<string, number>();
-  product.water.forEach((w, i) => idToIndex.set(w.id, i));
+  const { idToIndex, distinctLookCount } = buildLookIndexById(product.water);
   const index: WaterBodySpatialIndex = {
+    distinctLookCount,
     seaIndex: idToIndex.get('sea') ?? -1,
     seaLevel: product.heightfield.seaLevel,
     waterfalls: product.waterfalls
@@ -204,7 +230,11 @@ const resolveFreshwaterIndex = (
   return marine < 0.85 ? findRiverIndex(idx.rivers, wx, wz) : -1;
 };
 
-/** Classifies a world-space water triangle centroid to its sorted `product.water[]` body index. */
+/** Returns true when `product.water` contains at least two distinct resolved water looks. */
+export const hasDistinctWaterLooks = (product: WorldProduct): boolean =>
+  product.water.length > 1 && getWaterBodyIndex(product).distinctLookCount > 1;
+
+/** Classifies a world-space water triangle centroid to its canonical look `product.water[]` index. */
 export const resolveWaterBodyIndexAt = (
   product: WorldProduct,
   wx: number,
@@ -215,6 +245,7 @@ export const resolveWaterBodyIndexAt = (
 ): number => {
   if (product.water.length <= 1) return 0;
   const idx = getWaterBodyIndex(product);
+  if (idx.distinctLookCount <= 1) return 0;
   const bestLakeIdx = findLakeIndex(idx.lakes, wx, wy, wz);
   const freshIdx = resolveFreshwaterIndex(idx, wx, wy, wz, isCascade, marine, bestLakeIdx);
   if (freshIdx >= 0) return freshIdx;

@@ -10,6 +10,7 @@ import { readWorldManifest } from '../../src/export/targets/gltf/world/worldMani
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
 import { compileWithStdLook } from '../support/look';
+import { readGlbWaterVertices } from '../support/winding';
 
 const WORLD_SRC = `ashfox 1
 world settings_probe {
@@ -91,5 +92,87 @@ assert.equal(
   false,
   'overriding normalStrength alters structure tile normal bytes',
 );
+
+// 5. Water bodies sharing one resolved look merge into one water primitive per chunk LOD.
+const makeWaterMergeWorld = (extra = ''): string => `ashfox 1
+world merge_probe {
+  terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 2; lakes = true; } }
+  region peak { landform = ridged_spire; at = (0, 0); radius = 28; elevation = 24; climate = tundra; blend = 10; }
+  region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
+${extra}}
+`;
+
+const readChunkWaterPrims = (glbBytes: Uint8Array, meshName = 'c_0_0_lod0_water') => {
+  const len = new DataView(glbBytes.buffer, glbBytes.byteOffset, glbBytes.byteLength).getUint32(
+    12,
+    true,
+  );
+  const doc = JSON.parse(new TextDecoder().decode(glbBytes.subarray(20, 20 + len))) as {
+    materials?: {
+      name?: string;
+      extras?: { ashfoxWater?: { bodyIndex?: number } };
+    }[];
+    meshes?: { name?: string; primitives: { material?: number }[] }[];
+  };
+  const mesh = doc.meshes?.find((m) => m.name === meshName);
+  assert.ok(mesh, `expected water mesh ${meshName}`);
+  return mesh.primitives.map((p) => {
+    const mat = doc.materials?.[p.material ?? -1];
+    return { name: mat?.name, bodyIndex: mat?.extras?.ashfoxWater?.bodyIndex };
+  });
+};
+
+// Control: 3 bodies with 3 distinct looks emit 3 distinct surface primitives in the same chunk.
+const distinctProd = compileWithStdLook(
+  parseWorldSource(makeWaterMergeWorld('  water river_2 { preset = swamp; }\n'), 'merge.ashfox'),
+);
+assert.equal(distinctProd.water.length, 3, 'merge fixture has river_1, river_2, sea');
+const distinctGlb = buildWorldGltfBundle(distinctProd).chunks[0]!.glbBytes;
+const distinctSurfaceBodies = readChunkWaterPrims(distinctGlb)
+  .filter((p) => p.name === 'world_water')
+  .map((p) => p.bodyIndex);
+assert.deepEqual(distinctSurfaceBodies, [0, 1, 2], '3 distinct looks emit 3 surface draws');
+
+// Partial merge: river_1 and river_2 share alpine_stream while sea keeps deep_ocean -> 2 surface draws.
+const sharedRiversProd = compileWithStdLook(
+  parseWorldSource(makeWaterMergeWorld(), 'merge.ashfox'),
+);
+const sharedRiversGlb = buildWorldGltfBundle(sharedRiversProd).chunks[0]!.glbBytes;
+const sharedRiverSurfaceBodies = readChunkWaterPrims(sharedRiversGlb)
+  .filter((p) => p.name === 'world_water')
+  .map((p) => p.bodyIndex);
+assert.deepEqual(
+  sharedRiverSurfaceBodies,
+  [0, 2],
+  'river_1 and river_2 sharing one look merge into one surface draw alongside sea',
+);
+const sharedRiverCascadeBodies = readChunkWaterPrims(sharedRiversGlb)
+  .filter((p) => p.name === 'world_water_cascade')
+  .map((p) => p.bodyIndex);
+assert.deepEqual(
+  sharedRiverCascadeBodies,
+  [0],
+  'river_1 and river_2 sharing one look also merge cascade draws',
+);
+assert.ok(
+  readGlbWaterVertices(sharedRiversGlb, '_LOD2_water').length > 0,
+  'multi-look chunk without cascade geometry still preserves _WATER_CASCADE vertex attribute',
+);
+
+// Full merge: all 3 water bodies share one resolved look -> 1 surface primitive across the chunk.
+const unifiedLookProd = compileWithStdLook(
+  parseWorldSource(makeWaterMergeWorld('  water { preset = deep_ocean; }\n'), 'merge.ashfox'),
+);
+assert.equal(unifiedLookProd.water.length, 3);
+const unifiedLookGlb = buildWorldGltfBundle(unifiedLookProd).chunks[0]!.glbBytes;
+const unifiedSurfaceBodies = readChunkWaterPrims(unifiedLookGlb)
+  .filter((p) => p.name === 'world_water')
+  .map((p) => p.bodyIndex);
+assert.deepEqual(
+  unifiedSurfaceBodies,
+  [0],
+  'chunk with several water bodies sharing one look emits one water surface primitive',
+);
+assert.ok(readGlbWaterVertices(unifiedLookGlb).length > 0);
 
 console.log('worldsettings tests ok');
