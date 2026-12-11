@@ -5,6 +5,7 @@ import { type WaterTuningSpec } from '../../spec/water';
 import type { WorldAtmosphereWire } from '../../spec/worldManifest';
 import { threeAdapter, type ThreeCsm } from './adapter';
 import { getWorldLighting } from './worldLights';
+import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 import { createWorldSunShafts } from './worldSunShafts';
 import {
   DEFAULT_ALPENGLOW,
@@ -81,7 +82,10 @@ interface AshfoxAerialUniforms {
 interface CsmThrottleState {
   frame: number;
   hasPos: boolean;
+  poseCached: boolean;
   readonly lastCam: THREE.Vector3;
+  readonly lastMatrix: THREE.Matrix4;
+  readonly lastProjection: THREE.Matrix4;
   readonly savedPos: THREE.Vector3;
   readonly savedTarget: THREE.Vector3;
 }
@@ -313,29 +317,39 @@ function snapCsmLightOrigins(csm: ThreeCsm): void {
 }
 
 function updateCsmCascades(csm: ThreeCsm, camera: THREE.Camera, state: CsmThrottleState): void {
-  if (csm.camera !== camera) {
+  refreshWorldTransform(camera);
+  if (csm.camera !== camera || !state.lastProjection.equals(camera.projectionMatrix)) {
     csm.camera = camera;
     csm.updateFrustums();
+    state.lastProjection.copy(camera.projectionMatrix);
     state.hasPos = false;
   }
   const l1 = csm.lights.length > 1 ? csm.lights[1] : undefined;
+  const odd = (state.frame & 1) === 1;
+  state.frame += 1;
+  // An unchanged camera and light direction have identical snapped origins.
+  // Keep shadow refresh cadence even when we can reuse those transforms.
+  if (state.hasPos && state.poseCached && state.lastMatrix.equals(camera.matrixWorld)) {
+    if (l1) l1.shadow.needsUpdate = odd;
+    return;
+  }
   if (l1 && state.hasPos) {
     state.savedPos.copy(l1.position);
     state.savedTarget.copy(l1.target.position);
   }
   csm.update();
   snapCsmLightOrigins(csm);
-  if (!l1) return;
-  camera.getWorldPosition(CSM_CAM_POS);
+  CSM_CAM_POS.setFromMatrixPosition(camera.matrixWorld);
   const moved = !state.hasPos || CSM_CAM_POS.distanceTo(state.lastCam) > CSM_FAR_MOVE_THRESHOLD_M;
-  const odd = (state.frame & 1) === 1;
-  state.frame += 1;
-  if (odd || moved) {
-    l1.shadow.needsUpdate = true;
+  if (!l1 || odd || moved) {
+    if (l1) l1.shadow.needsUpdate = true;
     state.lastCam.copy(CSM_CAM_POS);
+    state.lastMatrix.copy(camera.matrixWorld);
+    state.poseCached = true;
     state.hasPos = true;
     return;
   }
+  state.poseCached = false;
   l1.shadow.needsUpdate = false;
   l1.position.copy(state.savedPos);
   l1.target.position.copy(state.savedTarget);
@@ -362,7 +376,7 @@ function createSkyMaterial(
       uGround: { value: new THREE.Color(t.hemiGroundCoolHex) },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uSunColor: { value: new THREE.Color('#fff5e4') },
-      uTime: { value: 0 },
+      uTime: new WorldFrameClock(),
       uCloudCover: { value: DEFAULT_CLOUD_COVERAGE },
       uCloudAltitude: { value: DEFAULT_CLOUD_ALTITUDE },
       uCloudLayers: { value: cloudLayers },
@@ -438,13 +452,16 @@ export function createAshfoxWorldAtmosphere(
   let shaftWeather = 1;
   let worldRoot: THREE.Object3D | null = null;
   let worldSize = 0;
-  let elapsed = 0;
+  const skyTime = skyMat.uniforms.uTime! as WorldFrameClock;
   let sunIntensity = tuning.sunDayIntensity;
   let environmentIntensity = tuning.sceneEnvIntensity;
   const csmState: CsmThrottleState = {
     frame: 0,
     hasPos: false,
+    poseCached: false,
     lastCam: new THREE.Vector3(),
+    lastMatrix: new THREE.Matrix4(),
+    lastProjection: new THREE.Matrix4(),
     savedPos: new THREE.Vector3(),
     savedTarget: new THREE.Vector3(),
   };
@@ -746,12 +763,11 @@ export function createAshfoxWorldAtmosphere(
     },
     update(camera, delta = 0) {
       if (!attached || !enabled) return;
-      elapsed += delta;
-      (skyMat.uniforms.uTime as { value: number }).value = elapsed;
+      skyTime.advance(delta);
       if (worldRoot) getWorldLighting(worldRoot)?.update(camera, delta);
       sunShafts?.update(camera, sunDir, sunColor, shaftWeather);
       if (!camera) return;
-      sky.position.copy(camera.position);
+      if (!sky.position.equals(camera.position)) sky.position.copy(camera.position);
       ensureCsm(camera);
       if (csm) updateCsmCascades(csm, camera, csmState);
     },
@@ -789,7 +805,7 @@ export function createAshfoxWorldAtmosphere(
       if (renderer) renderer.toneMappingExposure = exposure;
     },
     setSubterraneanFactor: (factor) => {
-      aerial.uCameraSubterraneanFactor.value = Math.max(0, Math.min(1, factor));
+      aerial.uCameraSubterraneanFactor.value = factor < 0 ? 0 : factor > 1 ? 1 : factor;
     },
     getWaterEnv: () => ({
       sunDir,

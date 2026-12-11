@@ -234,12 +234,14 @@ const createRainStreaks = (
   return lines;
 };
 
-const applyWorldObservationAtmo = (
+const updateObservationLife = (
   atmo: ReturnType<typeof createAshfoxWorldAtmosphere>,
   state: AshfoxWorldStateMeta | undefined,
   requestedStage: WorldObservationPayload['stage'],
   look: WorldObservationLook,
-): { readonly stageName: string; readonly windSpeed: number } => {
+  life: ReturnType<typeof createWorldLifeController>,
+  camera: THREE.PerspectiveCamera,
+): number => {
   const weather = WORLD_WEATHER_PRESETS[look.weather];
   const targetStage = requestedStage ?? state?.defaultStage;
   const stage = state?.timeStages.find((entry) => entry.stage === targetStage);
@@ -250,10 +252,18 @@ const applyWorldObservationAtmo = (
     });
   }
   atmo.setEnabled(true);
-  return {
-    stageName: stage?.stage ?? state?.defaultStage ?? '',
-    windSpeed: weather.windSpeed,
-  };
+  const wind = { x: weather.windSpeed * 0.82, z: weather.windSpeed * 0.57 };
+  life.update(
+    1,
+    stage?.stage ?? state?.defaultStage ?? '',
+    wind,
+    camera.position,
+    camera,
+    atmo.getSkyColor(),
+    look.weather,
+  );
+  atmo.update(camera, 0);
+  return weather.windSpeed;
 };
 
 const disposeObservationWorld = (root: THREE.Object3D): void => {
@@ -298,13 +308,10 @@ export const renderWorldObservation = async (
     const npcs = await loadObservationNpcs(loader, payload.manifestUrl, state?.life);
     life = createWorldLifeController(worldRoot, state?.life, { npcs });
     atmo.attach(worldRoot, camera);
-    const { stageName, windSpeed } = applyWorldObservationAtmo(atmo, state, payload.stage, look);
+    const windSpeed = updateObservationLife(atmo, state, payload.stage, look, life, camera);
     applyWorldObservationWetness(worldRoot, look, scene);
     rainStreaks = createRainStreaks(camera, look.rain, windSpeed);
     if (rainStreaks) scene.add(rainStreaks);
-    const wind = { x: windSpeed * 0.82, z: windSpeed * 0.57 };
-    life.update(1, stageName, wind, camera.position, camera, atmo.getSkyColor());
-    atmo.update(camera, 0);
     water = mountAshfoxWorldWater(worldRoot);
     water.update(1.2, atmo.getWaterEnv());
     if (transparent) drawTransparentWorld(renderer, scene, camera, water);

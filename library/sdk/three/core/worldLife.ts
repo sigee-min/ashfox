@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LifeCast } from './worldLifeCast';
+import { WorldFrameClock } from './worldFrame';
 import { LifeNpcs, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import {
   LifeWalker,
@@ -130,7 +131,7 @@ const lifeBirdFragment = `
 `;
 
 interface LifeUniforms {
-  readonly time: { value: number };
+  readonly time: WorldFrameClock;
   readonly stage: { readonly value: THREE.Vector4 };
   readonly wind: { readonly value: THREE.Vector2 };
   readonly light: { readonly value: THREE.Vector3 };
@@ -284,7 +285,7 @@ export function createWorldLifeController(
   const group = new THREE.Group();
   group.name = 'ashfoxWorldLife';
   const uniforms: LifeUniforms = {
-    time: { value: 0 },
+    time: new WorldFrameClock(LIFE_PERIOD_S),
     stage: { value: new THREE.Vector4() },
     wind: { value: new THREE.Vector2() },
     light: { value: new THREE.Vector3(1, 1, 1) },
@@ -346,13 +347,17 @@ export function createWorldLifeController(
     ...(particles ? { particles } : {}),
     update(dt, timeStage, wind = LIFE_CALM, viewer, camera, skyColor, weather) {
       if (isDisposed) return;
-      const step = dt > 0 && Number.isFinite(dt) ? Math.min(dt, 1) : 0;
-      frame.dt = step;
-      frame.stage = timeStage;
-      uniforms.time.value = (uniforms.time.value + step) % LIFE_PERIOD_S;
-      const stageBlend = frame.snap ? 1 : 1 - Math.exp(-step / LIFE_STAGE_BLEND_S);
-      const windBlend = frame.snap ? 1 : 1 - Math.exp(-step / LIFE_WIND_BLEND_S);
-      easeLifeUniforms(uniforms, timeStage, wind, stageBlend, windBlend);
+      const step = dt > 0 && Number.isFinite(dt) ? (dt > 1 ? 1 : dt) : 0;
+      if (agents.length > 0) {
+        frame.dt = step;
+        frame.stage = timeStage;
+      }
+      if (drifting.length > 0 || cast) uniforms.time.advance(step);
+      if (drifting.length > 0) {
+        const stageBlend = frame.snap ? 1 : 1 - Math.exp(-step / LIFE_STAGE_BLEND_S);
+        const windBlend = frame.snap ? 1 : 1 - Math.exp(-step / LIFE_WIND_BLEND_S);
+        easeLifeUniforms(uniforms, timeStage, wind, stageBlend, windBlend);
+      }
       particles?.update(step, timeStage, wind, viewer, camera, skyColor, weather);
       for (let i = 0; i < agents.length; i += 1) agents[i]!.step(frame);
       const lanternLevel = timeStage === 'night' ? 1 : timeStage === 'golden_hour' ? 0.65 : 0;

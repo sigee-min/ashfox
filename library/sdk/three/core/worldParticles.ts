@@ -12,6 +12,7 @@ import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '
 import { WORLD_TIME_STAGES, type WorldAmbientEmitter } from '../../spec/worldManifest';
 import { threeAdapter } from './adapter';
 import { lifeHash, type LifeGroundPoint } from './worldLifeWalk';
+import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 
 /** Engine-only initial velocity kinematics kept distinct from authored `std/core/vfx/ambient` presets. */
 export interface AmbientEngineKinematics {
@@ -125,7 +126,7 @@ interface ParticleBucket {
 }
 
 interface ParticleSharedUniforms {
-  readonly time: { value: number };
+  readonly time: WorldFrameClock;
   readonly stage: { readonly value: THREE.Vector4 };
   readonly wind: { readonly value: THREE.Vector2 };
   readonly skyTint: { readonly value: THREE.Vector3 };
@@ -145,6 +146,17 @@ interface ParticleRuntimeScratch {
   readonly invGroup: THREE.Matrix4;
   readonly viewerPos: THREE.Vector3;
   readonly tmpBox: THREE.Box3;
+  readonly lastCameraWorld: THREE.Matrix4;
+  readonly lastProjection: THREE.Matrix4;
+  readonly lastGroupWorld: THREE.Matrix4;
+  readonly lastStage: THREE.Vector4;
+  readonly lastWind: THREE.Vector2;
+  lastViewerX: number;
+  lastViewerZ: number;
+  lastHasCamera: boolean;
+  lastHasViewer: boolean;
+  lastWeather: string;
+  cullValid: boolean;
 }
 
 function particleWeatherGate(preset: AmbientPresetId): string {
@@ -379,8 +391,9 @@ function advanceParticleStage(
   timeStage: string,
   step: number,
   snap: boolean,
-): void {
+): boolean {
   const delta = snap ? 1 : step / PARTICLE_STAGE_FADE_S;
+  let settled = true;
   for (let i = 0; i < WORLD_TIME_STAGES.length; i += 1) {
     const target = WORLD_TIME_STAGES[i] === timeStage ? 1 : 0;
     const cur = stage.getComponent(i);
@@ -389,8 +402,10 @@ function advanceParticleStage(
       : cur < target
         ? Math.min(target, cur + delta)
         : Math.max(target, cur - delta);
-    stage.setComponent(i, next);
+    if (cur !== next) stage.setComponent(i, next);
+    if (next !== target) settled = false;
   }
+  return settled;
 }
 
 function updateParticleSkyTint(
@@ -426,7 +441,7 @@ function particleStageWeight(stageMask: number, stage: THREE.Vector4): number {
   return w;
 }
 
-function particleDistanceToViewer(
+function particleDistanceSquaredToViewer(
   em: PackedAmbientEmitter,
   vx: number,
   vy: number,
@@ -436,7 +451,10 @@ function particleDistanceToViewer(
   const cx = vx < em.distMinX ? em.distMinX : vx > em.distMaxX ? em.distMaxX : vx;
   const cy = use3d ? (vy < em.distMinY ? em.distMinY : vy > em.distMaxY ? em.distMaxY : vy) : 0;
   const cz = vz < em.distMinZ ? em.distMinZ : vz > em.distMaxZ ? em.distMaxZ : vz;
-  return Math.hypot(vx - cx, use3d ? vy - cy : 0, vz - cz);
+  const dx = vx - cx;
+  const dy = use3d ? vy - cy : 0;
+  const dz = vz - cz;
+  return dx * dx + dy * dy + dz * dz;
 }
 
 function distributeParticleBudget(
@@ -480,20 +498,42 @@ function cullAmbientEmitters(
   bucketCount: number,
   group: THREE.Group,
   stage: THREE.Vector4,
-  windX: number,
-  windZ: number,
+  wind: THREE.Vector2,
   weather: string,
   maxDist: number,
   fadeRatio: number,
   scratch: ParticleRuntimeScratch,
   viewer?: LifeGroundPoint,
   camera?: THREE.Camera,
-): void {
+): boolean {
   const hasCamera = camera !== undefined;
   const hasViewer = hasCamera || viewer !== undefined;
+  if (hasCamera) refreshWorldTransform(camera);
+  if (hasViewer) refreshWorldTransform(group);
+  if (
+    scratch.cullValid &&
+    scratch.lastHasCamera === hasCamera &&
+    scratch.lastHasViewer === hasViewer &&
+    scratch.lastWeather === weather &&
+    scratch.lastStage.equals(stage) &&
+    scratch.lastWind.equals(wind) &&
+    (!hasViewer || scratch.lastGroupWorld.equals(group.matrixWorld)) &&
+    (camera
+      ? scratch.lastCameraWorld.equals(camera.matrixWorld) &&
+        scratch.lastProjection.equals(camera.projectionMatrix)
+      : !viewer || (scratch.lastViewerX === viewer.x && scratch.lastViewerZ === viewer.z))
+  )
+    return false;
+  scratch.cullValid = true;
+  scratch.lastHasCamera = hasCamera;
+  scratch.lastHasViewer = hasViewer;
+  scratch.lastWeather = weather;
+  scratch.lastStage.copy(stage);
+  scratch.lastWind.copy(wind);
+  if (hasViewer) scratch.lastGroupWorld.copy(group.matrixWorld);
   if (hasCamera) {
-    camera.updateWorldMatrix(true, false);
-    group.updateWorldMatrix(true, false);
+    scratch.lastCameraWorld.copy(camera.matrixWorld);
+    scratch.lastProjection.copy(camera.projectionMatrix);
     scratch.projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     scratch.projScreen.multiply(group.matrixWorld);
     scratch.frustum.setFromProjectionMatrix(scratch.projScreen);
@@ -501,7 +541,8 @@ function cullAmbientEmitters(
     scratch.invGroup.copy(group.matrixWorld).invert();
     scratch.viewerPos.applyMatrix4(scratch.invGroup);
   } else if (viewer !== undefined) {
-    group.updateWorldMatrix(true, false);
+    scratch.lastViewerX = viewer.x;
+    scratch.lastViewerZ = viewer.z;
     scratch.viewerPos.set(viewer.x, 0, viewer.z);
     scratch.invGroup.copy(group.matrixWorld).invert();
     scratch.viewerPos.applyMatrix4(scratch.invGroup);
@@ -511,6 +552,8 @@ function cullAmbientEmitters(
   const vz = scratch.viewerPos.z;
   const fadeStart = maxDist * fadeRatio;
   const fadeSpan = Math.max(1e-3, maxDist - fadeStart);
+  const maxDistSq = maxDist * maxDist;
+  const fadeStartSq = fadeStart * fadeStart;
 
   for (let i = 0; i < packed.length; i += 1) {
     const em = packed[i]!;
@@ -523,19 +566,20 @@ function cullAmbientEmitters(
 
     let dScale = 1;
     if (hasViewer) {
-      const dist = particleDistanceToViewer(em, vx, vy, vz, hasCamera);
-      if (dist >= maxDist) continue;
-      if (dist > fadeStart) {
-        const k = (dist - fadeStart) / fadeSpan;
+      const distSq = particleDistanceSquaredToViewer(em, vx, vy, vz, hasCamera);
+      if (distSq >= maxDistSq) continue;
+      if (distSq > fadeStartSq) {
+        const k = (Math.sqrt(distSq) - fadeStart) / fadeSpan;
         dScale = 1 - k * k * (3 - 2 * k);
       }
     }
     if (dScale <= 0.005) continue;
 
-    if (hasCamera && !particleInFrustum(em, windX, windZ, scratch)) continue;
+    if (hasCamera && !particleInFrustum(em, wind.x, wind.y, scratch)) continue;
     scratch.distScale[i] = dScale;
     scratch.desired[i] = Math.max(1, Math.round(em.baseCount * dScale));
   }
+  return true;
 }
 
 function particleInFrustum(
@@ -664,7 +708,7 @@ export function createWorldParticlesController(
   emitterTex.flipY = false;
 
   const uniforms: ParticleSharedUniforms = {
-    time: { value: 0 },
+    time: new WorldFrameClock(PARTICLE_PERIOD_S),
     stage: { value: new THREE.Vector4(0, 1, 0, 0) },
     wind: {
       value: new THREE.Vector2(PARTICLE_CALM_WIND.x, PARTICLE_CALM_WIND.z),
@@ -742,9 +786,24 @@ export function createWorldParticlesController(
     invGroup: new THREE.Matrix4(),
     viewerPos: new THREE.Vector3(),
     tmpBox: new THREE.Box3(),
+    lastCameraWorld: new THREE.Matrix4(),
+    lastProjection: new THREE.Matrix4(),
+    lastGroupWorld: new THREE.Matrix4(),
+    lastStage: new THREE.Vector4(),
+    lastWind: new THREE.Vector2(),
+    lastViewerX: 0,
+    lastViewerZ: 0,
+    lastHasCamera: false,
+    lastHasViewer: false,
+    lastWeather: '',
+    cullValid: false,
   };
 
   let snap = true;
+  let lastStageName = '';
+  let stageSettled = false;
+  let hadSkyColor = false;
+  const lastSkyColor = new THREE.Color();
   let disposed = false;
   let visibleEmitters = 0;
   let visibleParticles = 0;
@@ -770,33 +829,50 @@ export function createWorldParticlesController(
         oldGeometry.dispose();
       }
       scratch.prevAlloc.fill(-1);
+      scratch.cullValid = false;
     },
     update(dt, timeStage, wind = PARTICLE_CALM_WIND, viewer, camera, skyColor, weather = 'clear') {
       if (disposed) return;
-      const step = dt > 0 && Number.isFinite(dt) ? Math.min(dt, 1) : 0;
-      uniforms.time.value = (uniforms.time.value + step) % PARTICLE_PERIOD_S;
-      advanceParticleStage(uniforms.stage.value, timeStage, step, snap);
-      const windBlend = snap ? 1 : 1 - Math.exp(-step / PARTICLE_WIND_BLEND_S);
-      uniforms.wind.value.x += (wind.x - uniforms.wind.value.x) * windBlend;
-      uniforms.wind.value.y += (wind.z - uniforms.wind.value.y) * windBlend;
-      updateParticleSkyTint(uniforms.skyTint.value, uniforms.stage.value, skyColor);
+      const step = dt > 0 && Number.isFinite(dt) ? (dt > 1 ? 1 : dt) : 0;
+      uniforms.time.advance(step);
+      const stageChanged = snap || lastStageName !== timeStage || !stageSettled;
+      if (stageChanged) {
+        stageSettled = advanceParticleStage(uniforms.stage.value, timeStage, step, snap);
+        lastStageName = timeStage;
+      }
+      if (snap || uniforms.wind.value.x !== wind.x || uniforms.wind.value.y !== wind.z) {
+        const windBlend = snap ? 1 : 1 - Math.exp(-step / PARTICLE_WIND_BLEND_S);
+        uniforms.wind.value.x += (wind.x - uniforms.wind.value.x) * windBlend;
+        uniforms.wind.value.y += (wind.z - uniforms.wind.value.y) * windBlend;
+      }
+      if (
+        stageChanged ||
+        hadSkyColor !== Boolean(skyColor) ||
+        (skyColor && !lastSkyColor.equals(skyColor))
+      ) {
+        updateParticleSkyTint(uniforms.skyTint.value, uniforms.stage.value, skyColor);
+        hadSkyColor = Boolean(skyColor);
+        if (skyColor) lastSkyColor.copy(skyColor);
+      }
       snap = false;
       if (emitterCount === 0) return;
 
-      cullAmbientEmitters(
-        packed,
-        buckets.length,
-        group,
-        uniforms.stage.value,
-        uniforms.wind.value.x,
-        uniforms.wind.value.y,
-        weather,
-        tierSpec.ambientDistanceM,
-        fadeRatio,
-        scratch,
-        viewer,
-        camera,
-      );
+      if (
+        !cullAmbientEmitters(
+          packed,
+          buckets.length,
+          group,
+          uniforms.stage.value,
+          uniforms.wind.value,
+          weather,
+          tierSpec.ambientDistanceM,
+          fadeRatio,
+          scratch,
+          viewer,
+          camera,
+        )
+      )
+        return;
       const budget = tierSpec.ambientParticlesMax;
       const propUsed = distributeParticleBudget(packed, 0, budget, scratch.desired, scratch.alloc);
       const volUsed = distributeParticleBudget(

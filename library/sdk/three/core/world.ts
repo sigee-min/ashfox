@@ -11,12 +11,12 @@ import { resolveRelUrl } from './helpers';
 import type { AshfoxManifest } from './types';
 import { createAshfoxWorldAtmosphere } from './worldAtmo';
 import {
-  advanceWaterMaterials,
   bindChunkWaterMeshes,
   registerWaterPostEntries,
   unregisterWaterPostEntries,
 } from './worldFlora';
 import { createWorldLifeController } from './worldLife';
+import { WorldFrameClock } from './worldFrame';
 import { loadWorldNpcKit, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import { createWorldLighting } from './worldLights';
 import { createAshfoxWorldPost } from './worldPost';
@@ -105,17 +105,19 @@ function createWorldHandle(
 
   const waterMeshes = new Set<THREE.Mesh>();
   let exportedWaterCfg: AshfoxExportedWaterConfig | undefined;
+  let underwaterClarity = WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
   const adoptExportedConfig = (cfg: AshfoxExportedWaterConfig): void => {
     exportedWaterCfg = cfg;
+    underwaterClarity = cfg.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
   };
   let ownedWaterMat: THREE.ShaderMaterial | null = null;
   let ownedCascadeMat: THREE.ShaderMaterial | null = null;
   let customWaterMat: THREE.Material | null = null;
-  let waterElapsed = 0;
+  const waterTime = new WorldFrameClock();
   const planarWater = createAshfoxPlanarWaterController();
   rollback.push(() => planarWater.dispose(scene));
   const activeWaterMats = new Set<THREE.ShaderMaterial>();
-  const floraTimeUniform = { value: 0 };
+  const floraTimeUniform = new WorldFrameClock();
   const floraSunDirUniform = {
     value: new THREE.Vector3(0.45, 0.78, -0.42).normalize(),
   };
@@ -233,15 +235,13 @@ function createWorldHandle(
   };
   const beforeRenderHook = (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera): void => {
     if (disposed) return;
-    const uwClarity =
-      exportedWaterCfg?.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
-    const uw = planarWater.updateUnderwater(s, c, activeWaterMats, uwClarity);
+    const uw = planarWater.updateUnderwater(s, c, activeWaterMats, underwaterClarity);
     const ud = s.userData as {
       __ashfoxUnderwater?: number;
       __ashfoxUnderwaterTime?: number;
     };
     ud.__ashfoxUnderwater = uw;
-    ud.__ashfoxUnderwaterTime = waterElapsed;
+    ud.__ashfoxUnderwaterTime = waterTime.value;
     planarWater.renderReflection(r, s, c, activeWaterMats, waterMeshes);
   };
   const sceneUd = scene.userData as {
@@ -267,6 +267,7 @@ function createWorldHandle(
     }
   };
 
+  let hasLoadedChunks = false;
   const streamer = createWorldStreamer({
     manifest,
     worldBaseUrl,
@@ -284,6 +285,7 @@ function createWorldHandle(
     getAtmosphere: () => atmosphere,
     adoptExportedConfig,
     onCommitBatch: (loadedKeys) => {
+      hasLoadedChunks = loadedKeys.size > 0;
       syncWaterBinding();
       syncWaterAtmo();
       horizonTiles.refresh(loadedKeys);
@@ -293,16 +295,30 @@ function createWorldHandle(
     unbindWindowMaterials: lighting.unbindWindows,
   });
 
-  const updateWater = (dt: number, speed = 0.08 * WORLD_WATER_DEFAULT_SETTINGS.flowSpeed): void => {
+  const defaultWaterSpeed = 0.08 * WORLD_WATER_DEFAULT_SETTINGS.flowSpeed;
+  const updateWater = (dt: number, speed = defaultWaterSpeed): void => {
     if (disposed || !(dt > 0)) return;
-    waterElapsed += dt;
-    floraTimeUniform.value += dt;
+    waterTime.advance(dt);
+    floraTimeUniform.advance(dt);
     if (!customWaterMat && ownedWaterMat) {
-      ownedWaterMat.uniforms.uTime!.value = waterElapsed * (speed / 0.08);
+      ownedWaterMat.uniforms.uTime!.value = waterTime.value * (speed / 0.08);
       return;
     }
-    advanceWaterMaterials(waterMeshes, waterElapsed);
+    // Binding owns one custom material for every water mesh; it needs only one uniform write.
+    const customTime = (customWaterMat as THREE.ShaderMaterial | null)?.uniforms?.uTime;
+    if (customTime && waterMeshes.size > 0) customTime.value = waterTime.value;
   };
+
+  // Reuse the streamer's string keys rather than constructing one in every camera update.
+  const cameraChunkKeys = new Map<number, Map<number, string>>();
+  for (const { cx, cz } of manifest.chunks) {
+    let column = cameraChunkKeys.get(cx);
+    if (!column) {
+      column = new Map();
+      cameraChunkKeys.set(cx, column);
+    }
+    column.set(cz, `${cx}_${cz}`);
+  }
 
   const handle: AshfoxWorldHandle = {
     id: manifest.id,
@@ -353,7 +369,7 @@ function createWorldHandle(
     },
     updateWater,
     updateFlora(dt) {
-      if (!disposed && dt > 0) floraTimeUniform.value += dt;
+      if (!disposed && dt > 0) floraTimeUniform.advance(dt);
     },
     attachAtmosphere,
     render: (camera) => {
@@ -373,27 +389,26 @@ function createWorldHandle(
         activeWeather,
       );
       updateWater(dt);
-      const uwClarity =
-        exportedWaterCfg?.underwaterClarity ?? WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity;
-      const uw = planarWater.updateUnderwater(scene, camera, activeWaterMats, uwClarity);
-      const ud = scene.userData as {
-        __ashfoxUnderwater?: number;
-        __ashfoxUnderwaterTime?: number;
-      };
+      const uw = planarWater.updateUnderwater(scene, camera, activeWaterMats, underwaterClarity);
+      const ud = scene.userData as { __ashfoxUnderwater?: number };
       ud.__ashfoxUnderwater = uw;
-      ud.__ashfoxUnderwaterTime = waterElapsed;
       if (camera) {
-        const halfSz = manifest.size * 0.5;
-        const cx = Math.floor((camera.position.x + halfSz) / manifest.chunkSize);
-        const cz = Math.floor((camera.position.z + halfSz) / manifest.chunkSize);
-        const camChunk = streamer.loaded.get(`${cx}_${cz}`)?.handle;
-        const subFactor = computeSubterraneanCameraFactor(
-          camChunk,
-          manifest,
-          camera.position.x,
-          camera.position.y,
-          camera.position.z,
-        );
+        let subFactor = 0;
+        if (hasLoadedChunks) {
+          const halfSz = manifest.size * 0.5;
+          const cx = Math.floor((camera.position.x + halfSz) / manifest.chunkSize);
+          const cz = Math.floor((camera.position.z + halfSz) / manifest.chunkSize);
+          const chunkKey = cameraChunkKeys.get(cx)?.get(cz);
+          const camChunk =
+            chunkKey === undefined ? undefined : streamer.loaded.get(chunkKey)?.handle;
+          subFactor = computeSubterraneanCameraFactor(
+            camChunk,
+            manifest,
+            camera.position.x,
+            camera.position.y,
+            camera.position.z,
+          );
+        }
         atmosphere?.setSubterraneanFactor(subFactor);
         if (ownedWaterMat?.uniforms.uCameraSubterraneanFactor) {
           ownedWaterMat.uniforms.uCameraSubterraneanFactor.value = subFactor;

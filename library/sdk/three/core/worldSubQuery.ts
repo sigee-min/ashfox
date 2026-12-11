@@ -88,13 +88,15 @@ function sampleChunkSurfaceHeight(
 }
 
 function pickBestSubSpan(
-  records: readonly AshfoxSubSpanRecord[],
+  records: readonly AshfoxSubSpanRecord[] | undefined,
   refY: number,
   requireWalkable: boolean,
 ): AshfoxSubSpanRecord | undefined {
+  if (!records) return undefined;
   let best: AshfoxSubSpanRecord | undefined;
   let bestScore = Infinity;
-  for (const r of records) {
+  for (let i = 0; i < records.length; i += 1) {
+    const r = records[i]!;
     if (r.ceilingY - r.floorY < MIN_HEADROOM_M) continue;
     if (requireWalkable && !r.walkable) continue;
     const inside = refY >= r.floorY - 0.8 && refY <= r.ceilingY + 0.35;
@@ -112,9 +114,9 @@ function readChunkSubCell(
   manifest: AshfoxWorldManifest,
   wx: number,
   wz: number,
-): readonly AshfoxSubSpanRecord[] {
+): readonly AshfoxSubSpanRecord[] | undefined {
   const sub = chunk?.subData;
-  if (!chunk || !sub || sub.subRes <= 0) return [];
+  if (!chunk || !sub || sub.subRes <= 0) return undefined;
   const halfSz = manifest.size * 0.5;
   const ox = -halfSz + chunk.cx * manifest.chunkSize;
   const oz = -halfSz + chunk.cz * manifest.chunkSize;
@@ -126,7 +128,24 @@ function readChunkSubCell(
     0,
     Math.min(sub.subRes - 1, Math.floor(((wz - oz) / manifest.chunkSize) * sub.subRes)),
   );
-  return sub.byCell.get(lz * sub.subRes + lx) ?? [];
+  return sub.byCell.get(lz * sub.subRes + lx);
+}
+
+function pickLocalSubSpan(
+  chunk: AshfoxWorldChunkHandle | undefined,
+  manifest: AshfoxWorldManifest,
+  wx: number,
+  wz: number,
+  refY: number,
+  surfaceY: number | undefined,
+  requireWalkable: boolean,
+): AshfoxSubSpanRecord | undefined {
+  const sub = pickBestSubSpan(readChunkSubCell(chunk, manifest, wx, wz), refY, requireWalkable);
+  if (!sub) return undefined;
+  const insideSub = refY >= sub.floorY - 0.8 && refY <= sub.ceilingY - 0.3;
+  const closerSub =
+    surfaceY === undefined || Math.abs(sub.floorY - refY) <= Math.abs(surfaceY - refY);
+  return insideSub || closerSub ? sub : undefined;
 }
 
 /** Samples surface or subterranean vertical span nearest `refY`. */
@@ -139,19 +158,14 @@ export function sampleSubVerticalSpanAt(
   requireWalkable = false,
 ): AshfoxWorldVerticalSpan | undefined {
   const surfaceY = sampleChunkSurfaceHeight(chunk, manifest, wx, wz);
-  const sub = pickBestSubSpan(readChunkSubCell(chunk, manifest, wx, wz), refY, requireWalkable);
+  const sub = pickLocalSubSpan(chunk, manifest, wx, wz, refY, surfaceY, requireWalkable);
   if (sub) {
-    const insideSub = refY >= sub.floorY - 0.8 && refY <= sub.ceilingY - 0.3;
-    const closerSub =
-      surfaceY === undefined || Math.abs(sub.floorY - refY) <= Math.abs(surfaceY - refY);
-    if (insideSub || closerSub) {
-      return {
-        floorY: sub.floorY,
-        ceilingY: sub.ceilingY,
-        subterranean: true,
-        skyAccess: sub.skyAccess,
-      };
-    }
+    return {
+      floorY: sub.floorY,
+      ceilingY: sub.ceilingY,
+      subterranean: true,
+      skyAccess: sub.skyAccess,
+    };
   }
   if (surfaceY === undefined) return undefined;
   return { floorY: surfaceY, ceilingY: Infinity, subterranean: false, skyAccess: 1 };
@@ -210,8 +224,9 @@ export function computeSubterraneanCameraFactor(
   y: number,
   z: number,
 ): number {
-  const span = sampleSubVerticalSpanAt(chunk, manifest, x, z, y, false);
-  if (!span || !span.subterranean || y > span.ceilingY + 0.5) return 0;
+  const surfaceY = sampleChunkSurfaceHeight(chunk, manifest, x, z);
+  const span = pickLocalSubSpan(chunk, manifest, x, z, y, surfaceY, false);
+  if (!span || y > span.ceilingY + 0.5) return 0;
   return Math.max(0, Math.min(1, 1 - span.skyAccess));
 }
 
