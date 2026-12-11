@@ -2,6 +2,7 @@ import { compareText, utf8ContractByteLength } from '@ashfox/internal-contracts'
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { directoryPath, isDirectorySource } from '../../project/directory/read';
 import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { SourceFailureError } from '../../project/source/failure';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
 
 export type DirectoryEntry = { readonly entry: WorkspaceEntrySelector; readonly path: string };
@@ -19,15 +20,25 @@ export const sortDirectoryProducts = <
   products: T[],
 ): T[] => products.sort((a, b) => compareText(entryKey(a.entry), entryKey(b.entry)));
 
-const MAX_WORKSPACE_FILES = 512;
-const MAX_WORKSPACE_SOURCE_BYTES = 8 * 1024 * 1024;
+export const MAX_WORKSPACE_FILES = 512;
+export const MAX_WORKSPACE_SOURCE_BYTES = 8 * 1024 * 1024;
+
+const budgetExceeded = (): never => {
+  throw new SourceFailureError([
+    {
+      code: 'source.budget',
+      file: '.ashfoxworkspace',
+      message: 'Workspace source budget exceeded',
+    },
+  ]);
+};
 
 export const assertSourceBudget = (files: readonly DirectoryFile[]): void => {
-  if (files.length > MAX_WORKSPACE_FILES) throw new Error('Workspace source budget exceeded');
+  if (files.length > MAX_WORKSPACE_FILES) budgetExceeded();
   let remaining = MAX_WORKSPACE_SOURCE_BYTES;
   for (const file of files) {
     const bytes = utf8ContractByteLength(file.source, remaining);
-    if (bytes > remaining) throw new Error('Workspace source budget exceeded');
+    if (bytes > remaining) budgetExceeded();
     remaining -= bytes;
   }
 };
@@ -37,23 +48,37 @@ export const declaredFiles = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
 ): ReadonlyMap<string, DirectoryFile> => {
+  assertSourceBudget(files);
   const declared = new Set(
     config.packages.flatMap((p) =>
       [...p.manifest.entries, ...p.manifest.modules].map((e) => joinPath(p.root, e.path)),
     ),
   );
   const seen = new Set<string>();
+  const filesByPath = new Map<string, DirectoryFile>();
   for (const f of files) {
-    const isStd = isStdLibraryLogicalPath(f.path);
+    const folded = f.path.toLowerCase();
     const accepted =
       directoryPath(f.path) &&
-      (isStd || (isDirectorySource(config, f.path) && declared.has(f.path))) &&
-      !seen.has(f.path.toLowerCase());
-    if (!accepted) throw new Error('Undeclared, ignored or duplicate source: ' + f.path);
-    seen.add(f.path.toLowerCase());
+      !seen.has(folded) &&
+      (isStdLibraryLogicalPath(f.path) ||
+        (declared.has(f.path) && isDirectorySource(config, f.path)));
+    if (!accepted)
+      throw new SourceFailureError([
+        {
+          code: 'source.invalid',
+          file: f.path,
+          message: 'Undeclared, ignored or duplicate source: ' + f.path,
+        },
+      ]);
+    seen.add(folded);
+    filesByPath.set(f.path, f);
   }
-  const filesByPath = new Map(files.map((file) => [file.path, file]));
-  for (const p of declared) if (!filesByPath.has(p)) throw new Error('Missing source: ' + p);
+  for (const p of declared)
+    if (!filesByPath.has(p))
+      throw new SourceFailureError([
+        { code: 'source.missing', file: p, message: 'Missing source: ' + p },
+      ]);
   return filesByPath;
 };
 

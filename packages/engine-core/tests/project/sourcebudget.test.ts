@@ -5,7 +5,7 @@ import type { DirectoryFile } from '../../src/project/directory/contract';
 
 const MAX_FILES = 512;
 const MAX_BYTES = 8 * 1024 * 1024;
-const BUDGET_ERROR = /^Error: Workspace source budget exceeded$/;
+const BUDGET_ERROR = { message: 'Workspace source budget exceeded' };
 
 const referenceEncoder = new TextEncoder();
 
