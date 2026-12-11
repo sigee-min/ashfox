@@ -154,7 +154,7 @@ const addLocal = (stmt, info) => {
   )
     info.mixed = true;
 };
-const addDynamicLoads = (sf, resolve, info) => {
+const addDynamicLoads = (sf, resolve, info, resolveDynamic) => {
   const namespaceCalls = new Set();
   const declarations = [];
   const enumerations = [];
@@ -165,9 +165,10 @@ const addDynamicLoads = (sf, resolve, info) => {
         /^require(?:\s*\.\s*resolve)?$/.test(node.expression.getText(sf)))
     ) {
       const arg = node.arguments[0];
-      if (!arg || !ts.isStringLiteralLike(arg)) info.unknown = true;
-      else {
-        const target = resolve(arg.text);
+      const specifiers = arg && ts.isStringLiteralLike(arg) ? [arg.text] : resolveDynamic?.(node);
+      if (!specifiers?.length) info.unknown = true;
+      for (const specifier of specifiers ?? []) {
+        const target = resolve(specifier);
         if (target) {
           info.imports.push({ target, names: null });
           if (!ts.isPropertyAccessExpression(node.expression)) namespaceCalls.add(node);
@@ -239,7 +240,7 @@ const enumeratesNamespace = (names, calls, declarations, enumerations) => {
   } while (names.size + factories.size > size);
   return enumerations.some(value);
 };
-const analyzeModule = (file, source, resolve) => {
+const analyzeModule = (file, source, resolve, resolveDynamic) => {
   const sf = getSourceAst(file, source);
   const info = {
     imports: [],
@@ -274,7 +275,7 @@ const analyzeModule = (file, source, resolve) => {
       } else info.mixed = true;
     } else if (!ts.isEmptyStatement(stmt)) info.mixed = true;
   }
-  addDynamicLoads(sf, resolve, info);
+  addDynamicLoads(sf, resolve, info, resolveDynamic);
   info.barrel = info.named.size + info.stars.length > 0;
   info.transparent = info.barrel && !info.mixed && !info.unknown && !info.stars.includes(null);
   return info;

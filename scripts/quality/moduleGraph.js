@@ -4,6 +4,7 @@ const { createRequire, isBuiltin } = require('node:module');
 const ts = require('typescript');
 const { collectDirectoryFiles, collectTypeScriptFiles } = require('../shared');
 const { getSourceAst } = require('./astCache');
+const { domainLoadSpecifiers } = require('./ciDomainLoads');
 const { analyzeModule, moduleHasEffects } = require('./moduleSyntax');
 
 const importSpecifiers = (source, file = 'module.ts', includeTypes = false) => {
@@ -172,7 +173,7 @@ const createModuleClosureIndex = ({
         unresolved = true;
       return target;
     };
-    const info = analyzeModule(file, source, resolve);
+    const info = analyzeModule(file, source, resolve, domainLoadSpecifiers(rootDir, file));
     info.unknown ||= unresolved;
     modules.set(file, info);
   }
