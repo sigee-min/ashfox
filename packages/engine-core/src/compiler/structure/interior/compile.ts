@@ -402,7 +402,7 @@ const finalizeInteriorRoom = (
     shape: room.shape,
   });
   const shell = buildInteriorShell(roomInput, structure, collectCorbelCandidates(room));
-  const solved = solveInteriorLayout(roomInput, structure, shell.boxes, state.rootPath);
+  const solved = solveInteriorLayout(roomInput, structure, shell.boxes, ownerPath);
   const ir: InteriorSubVoxelIR = {
     room_id,
     units_per_block: SUBVOXEL_UNITS_PER_BLOCK,

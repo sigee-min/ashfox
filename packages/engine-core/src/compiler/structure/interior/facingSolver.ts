@@ -24,7 +24,7 @@ import {
   type InteriorEnv,
 } from './facingEnv';
 import type { StructuralOccupancy } from './occupancy';
-import { isGridAccessCell, propGridConflict } from './occupancyQuery';
+import { isGridAccessCell, isMounted, overlapsDoorway, propGridConflict } from './occupancyQuery';
 import { packCellKey } from '../tiles/voxelKey';
 import { compileInteriorProps } from './props';
 import { buildCirculationSnapshot } from './solverPath';
@@ -62,9 +62,6 @@ const isCellOpenForAccess = (
   }
   return true;
 };
-
-const isMounted = (spec: InteriorPropSpec): boolean =>
-  spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
 
 interface CandidateFootprint {
   readonly spec: InteriorPropSpec;
@@ -104,7 +101,11 @@ const canOccupyWithFacing = (
   env: FacingSolveEnv,
   index: FacingOccupancy,
 ): boolean => {
-  if (propGridConflict(env, fp.spec, spec.at[0], spec.at[2], fp)) return false;
+  if (
+    propGridConflict(env, fp.spec, spec.at[0], spec.at[2], fp) ||
+    overlapsDoorway(env, fp.spec, fp.coords)
+  )
+    return false;
   const [wB, dB] = spec.size ?? [1, 1];
   if (wB === dB && spec.kind !== 'dining_set') return true;
   const bounds = resolveZoneRect(env.room, spec.zone_id);
@@ -116,11 +117,7 @@ const canOccupyWithFacing = (
     if (isWallOrPartitionCell(env, cx, cz, spec.at[1], spec.zone_id)) return false;
     if (index.atCell(cx, cz, spec.at[1], spec.id)) return false;
     const k = packCellKey(cx, cz);
-    return (
-      !isCellBlockedAt(env.solids, k, span) &&
-      !isCellBlockedAt(env.doorClear, k, span) &&
-      !isCellBlockedAt(env.stairClear, k, span)
-    );
+    return !isCellBlockedAt(env.solids, k, span) && !isCellBlockedAt(env.stairClear, k, span);
   });
 };
 

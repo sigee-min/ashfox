@@ -1,79 +1,64 @@
+import type { InteriorPropSpec, InteriorRoomInput } from './contract';
+import { cloneOccupied, type StructuralOccupancy } from './occupancy';
 import {
-  SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorPropSpec,
-  type InteriorRoomInput,
-} from './contract';
-import { MAX_STEP_OVER_16, type StructuralOccupancy } from './occupancy';
-import { isGridAccessCell, isLowMount, propGridConflict } from './occupancyQuery';
+  isGridAccessCell,
+  isLowMount,
+  isMounted,
+  mountIsBelowStepHeight,
+  overlapsDoorway,
+  propClearanceSpan,
+  propGridConflict,
+} from './occupancyQuery';
 import { hasDiningChairEntryAccess } from './facingAccess';
-import type { CirculationSpine } from './circulation';
+import { buildCirculationSpine } from './circulation';
+import { WALL_BACKED_KINDS } from './facingEnv';
 import {
-  FRONT_ACCESS_KINDS,
-  WALL_BACKED_KINDS,
-  effectivePropFacing,
-  frontCellsOfRect,
-  propCellRect,
-} from './facingEnv';
+  isFrontBlockedAt,
+  propReservations,
+  reserveProp,
+  type PlacementSearch,
+  type ReservationUndo,
+} from './solverReservations';
 import { hashSeed01 } from './propsGeo';
 import { packCellKey } from '../tiles/voxelKey';
 import { diningChairPoses, propFitsBounds, propFootprintCoords } from './propFootprint';
 import {
   DIRS_4,
   TALL_WALL_PROPS,
-  addOccupied,
   isCellBlockedAt,
   propSpanY,
   resolveZoneRect,
-  type OccupiedMap,
   type ReadonlyOccupiedMap,
   type ZoneFootprint,
 } from './zoneRect';
 
-interface FrontSpan {
-  readonly y0: number;
-  readonly y1: number;
-  readonly owner?: string;
-}
-type FrontMap = Map<number, FrontSpan[]>;
+export type { PlacementSearch } from './solverReservations';
 
-/** Walking/placement clearance policy is separate from actual furniture body occupancy. */
-export interface PlacementReservations {
-  readonly clearance: OccupiedMap;
-  readonly bodies: OccupiedMap;
-}
+type PlacementOutcome<T> =
+  { readonly kind: 'placed'; readonly value: T } | { readonly kind: 'unplaceable' };
 
-const isFrontBlockedAt = (
-  map: FrontMap,
-  k: number,
-  span: { readonly y0: number; readonly y1: number },
-  owner?: string,
-): boolean =>
-  (map.get(k) ?? []).some(
-    (s) => !(s.y1 <= span.y0 || s.y0 >= span.y1) && (!owner || s.owner !== owner),
-  );
+const UNPLACEABLE = { kind: 'unplaceable' } as const;
 
 const canPlacePropAt = (
   spec: InteriorPropSpec,
   x: number,
   z: number,
   bounds: ZoneFootprint,
-  structure: StructuralOccupancy,
-  occupied: PlacementReservations,
-  stairCells: ReadonlyOccupiedMap,
+  { structure, occupied }: PlacementSearch,
 ): boolean => {
   if (!propFitsBounds(spec, x, z, bounds) || propGridConflict(structure, spec, x, z)) return false;
   const coords = propFootprintCoords(spec, x, z, bounds);
-  const mounted = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
-  const highMount = mounted && !isLowMount(structure, spec);
+  const span = propClearanceSpan(structure, spec);
+  if (overlapsDoorway(structure, spec, coords, span)) return false;
+  const highMount = isMounted(spec) && !isLowMount(structure, spec);
   const isRug = spec.kind === 'rug';
-  const span = mounted ? structure.propBodySpan(spec) : propSpanY(spec);
+  const body = structure.propBodySpan(spec);
   return coords.every(([cx, cz]) => {
-    if (cx < bounds.x0 || cx > bounds.x1 || cz < bounds.z0 || cz > bounds.z1) return false;
     const c = packCellKey(cx, cz);
-    if (isCellBlockedAt(stairCells, c, span)) return false;
+    if (isCellBlockedAt(structure.stairClear, c, span)) return false;
     if (isRug) return true;
     if (!highMount && isCellBlockedAt(occupied.clearance, c, span)) return false;
-    return !isCellBlockedAt(occupied.bodies, c, structure.propBodySpan(spec));
+    return !isCellBlockedAt(occupied.bodies, c, body);
   });
 };
 
@@ -81,19 +66,15 @@ const reservationPenalty = (
   spec: InteriorPropSpec,
   x: number,
   z: number,
-  structure: StructuralOccupancy,
-  spine: CirculationSpine,
+  { structure, spine }: PlacementSearch,
 ): number => {
-  const mounted = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
-  const span = mounted ? structure.propBodySpan(spec) : propSpanY(spec);
-  if (mounted && span.y1 <= structure.bounds.floorY + MAX_STEP_OVER_16 / SUBVOXEL_UNITS_PER_BLOCK)
-    return 0;
+  const span = propClearanceSpan(structure, spec);
+  if (mountIsBelowStepHeight(structure, spec, span)) return 0;
   let penalty = 0;
   for (const [cx, cz] of propFootprintCoords(spec, x, z)) {
-    const k = packCellKey(cx, cz);
-    if (spec.kind !== 'rug' && isCellBlockedAt(spine.lockedMap, k, span)) penalty += 100000;
-    if (isCellBlockedAt(structure.doorClear, k, span)) penalty += 100000;
-    if (TALL_WALL_PROPS.has(spec.kind) && isCellBlockedAt(structure.windowClear, k, span))
+    const cell = packCellKey(cx, cz);
+    if (spec.kind !== 'rug' && isCellBlockedAt(spine.lockedMap, cell, span)) penalty += 100000;
+    if (TALL_WALL_PROPS.has(spec.kind) && isCellBlockedAt(structure.windowClear, cell, span))
       penalty += 100000;
   }
   return penalty;
@@ -103,7 +84,7 @@ const hasAdjacentOpenCell = (
   x: number,
   z: number,
   bounds: ZoneFootprint,
-  occupied: PlacementReservations,
+  occupied: PlacementSearch['occupied'],
   structure: StructuralOccupancy,
   span: { readonly y0: number; readonly y1: number },
 ): boolean => {
@@ -125,7 +106,7 @@ const diningAccessPenalty = (
   x: number,
   z: number,
   bounds: ZoneFootprint,
-  occupied: PlacementReservations,
+  occupied: PlacementSearch['occupied'],
   stairCells: ReadonlyOccupiedMap,
   structure: StructuralOccupancy,
   span: { readonly y0: number; readonly y1: number },
@@ -157,17 +138,16 @@ const criticalPenalty = (
   x: number,
   z: number,
   bounds: ZoneFootprint,
-  occupied: PlacementReservations,
-  reservedFront: FrontMap,
-  stairCells: ReadonlyOccupiedMap,
-  structure: StructuralOccupancy,
-  span: { readonly y0: number; readonly y1: number },
+  { occupied, reservedFront, structure }: PlacementSearch,
 ): number => {
+  const span = propSpanY(spec);
   let pen = hasAdjacentOpenCell(x, z, bounds, occupied, structure, span) ? 0 : 25;
   for (const [cx, cz] of propFootprintCoords(spec, x, z, bounds)) {
     if (isFrontBlockedAt(reservedFront, packCellKey(cx, cz), span, spec.group_id)) pen += 120;
   }
-  return pen + diningAccessPenalty(spec, x, z, bounds, occupied, stairCells, structure, span);
+  return (
+    pen + diningAccessPenalty(spec, x, z, bounds, occupied, structure.stairClear, structure, span)
+  );
 };
 
 const candidatePenalty = (
@@ -175,226 +155,279 @@ const candidatePenalty = (
   x: number,
   z: number,
   bounds: ZoneFootprint,
-  occupied: PlacementReservations,
-  reservedFront: FrontMap,
-  stairCells: ReadonlyOccupiedMap,
-  structure: StructuralOccupancy,
-  span: { readonly y0: number; readonly y1: number },
+  search: PlacementSearch,
 ): number => {
-  let pen = criticalPenalty(
-    spec,
-    x,
-    z,
-    bounds,
-    occupied,
-    reservedFront,
-    stairCells,
-    structure,
-    span,
-  );
+  let pen = criticalPenalty(spec, x, z, bounds, search);
   if (WALL_BACKED_KINDS.has(spec.kind)) {
     const hugsWall = x === bounds.x0 || x === bounds.x1 || z === bounds.z0 || z === bounds.z1;
     if (!hugsWall) pen += 6;
   }
-  return pen;
+  return pen + reservationPenalty(spec, x, z, search);
 };
 
-const canPlaceGroupAt = (
-  members: readonly InteriorPropSpec[],
-  dx: number,
-  dz: number,
-  room: InteriorRoomInput,
-  structure: StructuralOccupancy,
-  occupied: PlacementReservations,
-  stairCells: ReadonlyOccupiedMap,
-): boolean =>
-  members.every((m) =>
-    canPlacePropAt(
-      m,
-      m.at[0] + dx,
-      m.at[2] + dz,
-      resolveZoneRect(room, m.zone_id),
-      structure,
-      occupied,
-      stairCells,
-    ),
-  );
+interface ScoredCandidate<T> {
+  readonly score: number;
+  readonly value: T;
+}
 
-const selectMinGridCoord = (
+const selectMinGridCandidate = <T>(
   x0: number,
   x1: number,
   z0: number,
   z1: number,
-  scoreAt: (x: number, z: number) => number | undefined,
-): readonly [number, number] | undefined => {
-  let found = false;
-  let bestScore = Infinity;
-  let bestX = 0;
-  let bestZ = 0;
+  candidateAt: (x: number, z: number) => ScoredCandidate<T> | undefined,
+): ScoredCandidate<T> | undefined => {
+  let best: ScoredCandidate<T> | undefined;
   for (let z = z0; z <= z1; z += 1) {
     for (let x = x0; x <= x1; x += 1) {
-      const score = scoreAt(x, z);
-      if (score === undefined) continue;
-      if (!found || score < bestScore) {
-        found = true;
-        bestScore = score;
-        bestX = x;
-        bestZ = z;
-      }
+      const candidate = candidateAt(x, z);
+      if (candidate && (!best || candidate.score < best.score)) best = candidate;
     }
   }
-  return found ? [bestX, bestZ] : undefined;
+  return best;
 };
 
-const findGroupDelta = (
-  members: readonly InteriorPropSpec[],
-  room: InteriorRoomInput,
-  structure: StructuralOccupancy,
-  occupied: PlacementReservations,
-  reservedFront: FrontMap,
-  stairCells: ReadonlyOccupiedMap,
-  spine: CirculationSpine,
-): readonly [number, number] | undefined => {
-  const sumPen = (dx: number, dz: number): number =>
-    members.reduce(
-      (acc, m) =>
-        acc +
-        reservationPenalty(m, m.at[0] + dx, m.at[2] + dz, structure, spine) +
-        candidatePenalty(
-          m,
-          m.at[0] + dx,
-          m.at[2] + dz,
-          resolveZoneRect(room, m.zone_id),
-          occupied,
-          reservedFront,
-          stairCells,
-          structure,
-          propSpanY(m),
-        ),
-      0,
-    );
-  if (canPlaceGroupAt(members, 0, 0, room, structure, occupied, stairCells) && sumPen(0, 0) === 0) {
-    return [0, 0];
+const canTryOtherFacings = (spec: InteriorPropSpec): boolean =>
+  spec.mount_on === 'wall' && spec.facing_explicit === false;
+
+// An implicit wall facing is an anchor preference.
+const findPlacementFacing = <T>(
+  spec: InteriorPropSpec,
+  find: (candidate: InteriorPropSpec) => T | undefined,
+): T | undefined => {
+  const preferred = find(spec);
+  if (preferred !== undefined) return preferred;
+  if (!canTryOtherFacings(spec)) return undefined;
+  for (const facing of ['north', 'south', 'east', 'west'] as const) {
+    if (facing === spec.facing) continue;
+    const candidate = find({ ...spec, facing });
+    if (candidate !== undefined) return candidate;
   }
-  const bounds = resolveZoneRect(room, members[0]?.zone_id);
-  const [spanX, spanZ] = [bounds.x1 - bounds.x0, bounds.z1 - bounds.z0];
-  return selectMinGridCoord(-spanX, spanX, -spanZ, spanZ, (dx, dz) => {
-    if (!canPlaceGroupAt(members, dx, dz, room, structure, occupied, stairCells)) return undefined;
-    return (
-      Math.abs(dx) + Math.abs(dz) + sumPen(dx, dz) + hashSeed01(room.seed, `${dx},${dz}`) * 0.1
-    );
-  });
+  return undefined;
 };
 
-/** Resolves cached or optimal [dx, dz] shift for all members sharing spec.group_id. */
-export const resolveGroupDeltaForSpec = (
-  spec: InteriorPropSpec,
-  ordered: readonly InteriorPropSpec[],
-  groupDelta: Map<string, readonly [number, number]>,
-  room: InteriorRoomInput,
-  structure: StructuralOccupancy,
-  occupied: PlacementReservations,
-  reservedFront: FrontMap,
-  stairCells: ReadonlyOccupiedMap,
-  spine: CirculationSpine,
-): readonly [number, number] | undefined => {
-  if (!spec.group_id || spec.kind === 'rug') return undefined;
-  const cached = groupDelta.get(spec.group_id);
-  if (cached) return cached;
-  const members = ordered.filter((s) => s.group_id === spec.group_id && s.kind !== 'rug');
-  const delta = findGroupDelta(
-    members,
-    room,
-    structure,
-    occupied,
-    reservedFront,
-    stairCells,
-    spine,
-  );
-  if (delta) groupDelta.set(spec.group_id, delta);
-  return delta;
-};
+const moveProp = (spec: InteriorPropSpec, x: number, z: number): InteriorPropSpec =>
+  x === spec.at[0] && z === spec.at[2] ? spec : { ...spec, at: [x, spec.at[1], z] };
 
-/** Selects nearest walkable, unblocked placement [x, z] inside spec zone bounds. */
-export const findCandidatePlacement = (
+const findPosition = (
   spec: InteriorPropSpec,
-  ax: number,
-  az: number,
-  room: InteriorRoomInput,
-  structure: StructuralOccupancy,
-  occupied: PlacementReservations,
-  reservedFront: FrontMap,
-  stairCells: ReadonlyOccupiedMap,
-  spine: CirculationSpine,
-): readonly [number, number] | undefined => {
-  const bounds = resolveZoneRect(room, spec.zone_id);
-  const span = propSpanY(spec);
+  search: PlacementSearch,
+  bounds: ZoneFootprint,
+): InteriorPropSpec | undefined => {
+  const [ax, , az] = spec.at;
   if (
-    canPlacePropAt(spec, ax, az, bounds, structure, occupied, stairCells) &&
-    reservationPenalty(spec, ax, az, structure, spine) === 0 &&
-    criticalPenalty(spec, ax, az, bounds, occupied, reservedFront, stairCells, structure, span) ===
-      0
+    canPlacePropAt(spec, ax, az, bounds, search) &&
+    reservationPenalty(spec, ax, az, search) === 0 &&
+    criticalPenalty(spec, ax, az, bounds, search) === 0
   ) {
-    return [ax, az];
+    return spec;
   }
   const [sx, sz] = [Math.round(ax), Math.round(az)];
-  return selectMinGridCoord(bounds.x0, bounds.x1, bounds.z0, bounds.z1, (x, z) => {
-    if (!canPlacePropAt(spec, x, z, bounds, structure, occupied, stairCells)) return undefined;
-    const pen = candidatePenalty(
-      spec,
-      x,
-      z,
-      bounds,
-      occupied,
-      reservedFront,
-      stairCells,
-      structure,
-      span,
-    );
-    return (
-      Math.abs(x - sx) +
-      Math.abs(z - sz) +
-      pen +
-      reservationPenalty(spec, x, z, structure, spine) +
-      hashSeed01(room.seed, `${spec.id}:${x},${z}`) * 0.1
-    );
+  const best = selectMinGridCandidate(bounds.x0, bounds.x1, bounds.z0, bounds.z1, (x, z) => {
+    if (!canPlacePropAt(spec, x, z, bounds, search)) return undefined;
+    return {
+      value: [x, z] as const,
+      score:
+        Math.abs(x - sx) +
+        Math.abs(z - sz) +
+        candidatePenalty(spec, x, z, bounds, search) +
+        hashSeed01(search.room.seed, `${spec.id}:${x},${z}`) * 0.1,
+    };
+  });
+  return best && moveProp(spec, ...best.value);
+};
+
+/** Selects a supported, unblocked placement in the prop's zone. */
+export const findCandidatePlacement = (
+  spec: InteriorPropSpec,
+  search: PlacementSearch,
+): PlacementOutcome<InteriorPropSpec> => {
+  const bounds = resolveZoneRect(search.room, spec.zone_id);
+  const placed = findPlacementFacing(spec, (candidate) => findPosition(candidate, search, bounds));
+  return placed ? { kind: 'placed', value: placed } : UNPLACEABLE;
+};
+
+const indexGroups = (ordered: readonly InteriorPropSpec[]): Map<string, InteriorPropSpec[]> => {
+  const groups = new Map<string, InteriorPropSpec[]>();
+  for (const spec of ordered) {
+    if (!spec.group_id) continue;
+    const group = groups.get(spec.group_id);
+    if (group) group.push(spec);
+    else groups.set(spec.group_id, [spec]);
+  }
+  return groups;
+};
+
+interface GroupMember {
+  readonly spec: InteriorPropSpec;
+  readonly bounds: ZoneFootprint;
+}
+
+interface GroupCandidate {
+  readonly poses: InteriorPropSpec[];
+  failedIndex: number;
+}
+
+const scoreGroupMembers = (
+  members: readonly GroupMember[],
+  [dx, dz]: readonly [number, number],
+  search: PlacementSearch,
+  candidate: GroupCandidate,
+): number | undefined => {
+  const index = candidate.poses.length;
+  const member = members[index];
+  if (!member) return 0;
+  candidate.failedIndex = Math.max(candidate.failedIndex, index);
+  const { spec, bounds } = member;
+  const [x, z] = [spec.at[0] + dx, spec.at[2] + dz];
+  const tried = canTryOtherFacings(spec) ? new Set<string | undefined>() : undefined;
+  return findPlacementFacing(moveProp(spec, x, z), (pose) => {
+    if (!canPlacePropAt(pose, x, z, bounds, search)) return undefined;
+    const reservations = propReservations(pose, search, bounds);
+    // At this member and offset, identical writes leave the same search state for the suffix.
+    if (tried) {
+      const signature = JSON.stringify(reservations);
+      if (tried.has(signature)) return undefined;
+      tried.add(signature);
+    }
+    const score = candidatePenalty(pose, x, z, bounds, search);
+    const undo: ReservationUndo = [];
+    reserveProp(reservations, search, undo);
+    candidate.poses.push(pose);
+    const remaining = scoreGroupMembers(members, [dx, dz], search, candidate);
+    for (const restore of undo.reverse()) restore();
+    if (remaining !== undefined) return score + remaining;
+    candidate.poses.pop();
+    return undefined;
   });
 };
 
-/** Marks placed prop footprint in occupied and its front cells in reservedFront. */
-export const markPlacedProp = (
-  spec: InteriorPropSpec,
-  placedSpec: InteriorPropSpec,
-  rx: number,
-  rz: number,
+type GroupPlacement =
+  | { readonly kind: 'placed'; readonly poses: readonly InteriorPropSpec[] }
+  | { readonly kind: 'unplaceable'; readonly prop: InteriorPropSpec };
+
+const findGroupPlacement = (
+  group: readonly InteriorPropSpec[],
+  search: PlacementSearch,
+): GroupPlacement => {
+  const members = group.map((spec) => ({
+    spec,
+    bounds: resolveZoneRect(search.room, spec.zone_id),
+  }));
+  let failedIndex = 0;
+  const evaluateOffset = (dx: number, dz: number) => {
+    const candidate: GroupCandidate = { poses: [], failedIndex: 0 };
+    const score = scoreGroupMembers(members, [dx, dz], search, candidate);
+    failedIndex = Math.max(failedIndex, candidate.failedIndex);
+    return score === undefined ? undefined : { value: candidate.poses, score };
+  };
+
+  const anchored = evaluateOffset(0, 0);
+  if (anchored?.score === 0) return { kind: 'placed', poses: anchored.value };
+  const { x0, x1, z0, z1 } = members[0]!.bounds;
+  const [spanX, spanZ] = [x1 - x0, z1 - z0];
+  const best = selectMinGridCandidate(-spanX, spanX, -spanZ, spanZ, (dx, dz) => {
+    const candidate = dx === 0 && dz === 0 ? anchored : evaluateOffset(dx, dz);
+    if (!candidate) return undefined;
+    return {
+      value: candidate.value,
+      score:
+        Math.abs(dx) +
+        Math.abs(dz) +
+        candidate.score +
+        hashSeed01(search.room.seed, `${dx},${dz}`) * 0.1,
+    };
+  });
+  return best
+    ? { kind: 'placed', poses: best.value }
+    : { kind: 'unplaceable', prop: group[failedIndex]! };
+};
+
+const findPlacements = (
+  props: readonly InteriorPropSpec[],
+  search: PlacementSearch,
+): GroupPlacement => {
+  if (props.length > 1) return findGroupPlacement(props, search);
+  const prop = props[0]!;
+  const outcome = findCandidatePlacement(prop, search);
+  return outcome.kind === 'placed'
+    ? { kind: 'placed', poses: [outcome.value] }
+    : { kind: 'unplaceable', prop };
+};
+
+const deferThinWallMounts = (
+  ordered: readonly InteriorPropSpec[],
+  structure: StructuralOccupancy,
+): readonly InteriorPropSpec[] => {
+  // Thin wall attachments can share walking clearance, but may not intersect floor
+  // furniture. Resolve them after the main furnishings without changing emission order.
+  const thinMounts = ordered.filter(
+    (spec) =>
+      spec.mount_on === 'wall' &&
+      !isLowMount(structure, spec) &&
+      structure.propBodySpan(spec).y0 <= structure.bounds.floorY,
+  );
+  const deferred = new Set(thinMounts);
+  return [...ordered.filter((spec) => !deferred.has(spec)), ...thinMounts];
+};
+
+type RoomPlacement =
+  | { readonly kind: 'placed'; readonly specs: ReadonlyMap<InteriorPropSpec, InteriorPropSpec> }
+  | {
+      readonly kind: 'unplaceable';
+      readonly prop: InteriorPropSpec;
+      readonly group: readonly InteriorPropSpec[];
+    }
+  | {
+      readonly kind: 'collision';
+      readonly prop: InteriorPropSpec;
+      readonly cell: readonly [number, number, number];
+    };
+
+const findAuthoredCollision = (
+  props: readonly InteriorPropSpec[],
+  structure: StructuralOccupancy,
+): Extract<RoomPlacement, { kind: 'collision' }> | undefined => {
+  for (const prop of props) {
+    if (!prop.at_explicit) continue;
+    const cell = propGridConflict(structure, prop);
+    if (
+      cell &&
+      !findPlacementFacing(prop, (pose) => (propGridConflict(structure, pose) ? undefined : pose))
+    )
+      return { kind: 'collision', prop, cell };
+  }
+  return undefined;
+};
+
+/** Plans all room props and group members in one private occupancy draft. */
+export const planPropPlacements = (
+  ordered: readonly InteriorPropSpec[],
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
-  occupied: PlacementReservations,
-  reservedFront: FrontMap,
-): void => {
-  if (spec.kind === 'rug') return;
-  const body = structure.propBodySpan(placedSpec);
-  const mounted = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
-  const clearance = mounted ? body : propSpanY(placedSpec);
-  const highMount = mounted && !isLowMount(structure, placedSpec);
-  const bounds = resolveZoneRect(room, spec.zone_id);
-  for (const [cx, cz] of propFootprintCoords(placedSpec, rx, rz, bounds)) {
-    const cell = packCellKey(cx, cz);
-    addOccupied(occupied.bodies, cell, body.y0, body.y1);
-    if (!highMount) addOccupied(occupied.clearance, cell, clearance.y0, clearance.y1);
+): RoomPlacement => {
+  const search: PlacementSearch = {
+    room,
+    structure,
+    occupied: { clearance: cloneOccupied(structure.solids), bodies: new Map() },
+    reservedFront: new Map(),
+    spine: buildCirculationSpine(room, structure),
+  };
+  const placementOrder = deferThinWallMounts(ordered, structure);
+  const groups = indexGroups(placementOrder);
+  const specs = new Map<InteriorPropSpec, InteriorPropSpec>();
+  for (const prop of placementOrder) {
+    if (specs.has(prop)) continue;
+    const group = prop.group_id ? groups.get(prop.group_id) : undefined;
+    const batch = group ?? [prop];
+    const conflict = findAuthoredCollision(batch, structure);
+    if (conflict) return conflict;
+    const outcome = findPlacements(batch, search);
+    if (outcome.kind === 'unplaceable') return { ...outcome, group: group ?? [] };
+    outcome.poses.forEach((pose, index) => {
+      reserveProp(propReservations(pose, search), search);
+      specs.set(batch[index]!, pose);
+    });
   }
-  if (!highMount && FRONT_ACCESS_KINDS.has(spec.kind)) {
-    for (const [fx, fz] of frontCellsOfRect(
-      propCellRect(placedSpec),
-      effectivePropFacing(placedSpec),
-    )) {
-      const k = packCellKey(fx, fz);
-      const list = reservedFront.get(k) ?? [];
-      list.push({
-        ...clearance,
-        ...(spec.group_id ? { owner: spec.group_id } : {}),
-      });
-      reservedFront.set(k, list);
-    }
-  }
+  return { kind: 'placed', specs };
 };

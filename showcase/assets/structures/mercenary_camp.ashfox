@@ -134,8 +134,9 @@ structure mercenary_camp {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = open_truss; ceiling_finish = exposed; }
+        // Keep the raised supplies clear of the east entrance.
         platform crate_dais {
-          on = se; size = (2, 1); height = 0.25b; step_facing = north;
+          on = north; size = (2, 1); height = 0.25b; step_facing = north;
           grain_sacks camp_rations { size = (1, 1); }
         }
         // Keep the ledger display on the blank wall opposite the entry arch.

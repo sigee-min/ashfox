@@ -8,7 +8,12 @@ import {
 import { MAX_STEP_OVER_16, isInsideBounds, type StructuralOccupancy } from './occupancy';
 import type { BodySpan } from './propBody';
 import { propCellRect, propFootprintCoords, snapRotateFacing } from './propFootprint';
-import { isCellBlockedAt, type ReadonlyOccupiedMap, type ZoneFootprint } from './zoneRect';
+import {
+  isCellBlockedAt,
+  propSpanY,
+  type ReadonlyOccupiedMap,
+  type ZoneFootprint,
+} from './zoneRect';
 
 const hasFloorSupport = (supports: ReadonlyOccupiedMap, x: number, y: number, z: number): boolean =>
   supports.get(packCellKey(x, z))?.some(({ y0, y1 }) => y >= y0 && y <= y1) ?? false;
@@ -36,9 +41,36 @@ export const isGridAccessCell = (
   );
 };
 
+export const isMounted = ({ mount_on }: InteriorPropSpec): boolean =>
+  mount_on === 'wall' || mount_on === 'ceiling';
+
+export const propClearanceSpan = (
+  structure: StructuralOccupancy,
+  spec: InteriorPropSpec,
+): BodySpan => (isMounted(spec) ? structure.propBodySpan(spec) : propSpanY(spec));
+
+export const mountIsBelowStepHeight = (
+  structure: StructuralOccupancy,
+  spec: InteriorPropSpec,
+  span: BodySpan,
+): boolean =>
+  isMounted(spec) &&
+  span.y1 <= structure.bounds.floorY + MAX_STEP_OVER_16 / SUBVOXEL_UNITS_PER_BLOCK;
+
+/** Doorway reservations block prop footprints above the step-over allowance. */
+export const overlapsDoorway = (
+  structure: StructuralOccupancy,
+  spec: InteriorPropSpec,
+  coords: readonly (readonly [number, number])[],
+  span: BodySpan = propClearanceSpan(structure, spec),
+): boolean =>
+  structure.doorClear.size > 0 &&
+  !mountIsBelowStepHeight(structure, spec, span) &&
+  coords.some(([x, z]) => isCellBlockedAt(structure.doorClear, packCellKey(x, z), span));
+
 /** Floor-level mounting bodies occupy the same vertical space as floor furniture. */
 export const isLowMount = (structure: StructuralOccupancy, spec: InteriorPropSpec): boolean => {
-  if (spec.mount_on !== 'wall' && spec.mount_on !== 'ceiling') return false;
+  if (!isMounted(spec)) return false;
   const body = structure.propBodySpan(spec);
   const floorY = structure.bounds.floorY;
   return body.y0 < floorY + 0.8 && body.y1 > floorY + MAX_STEP_OVER_16 / SUBVOXEL_UNITS_PER_BLOCK;
@@ -128,10 +160,9 @@ export const propGridConflict = (
   footprint?: ResolvedFootprint,
 ): readonly [number, number, number] | undefined => {
   const { bounds, gridSolids } = structure;
-  const mounted = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
   const span = structure.propBodySpan(spec);
   const body =
-    mounted || spec.kind === 'rug'
+    isMounted(spec) || spec.kind === 'rug'
       ? {
           y0: span.y0,
           y1: spec.mount_on === 'ceiling' ? Math.min(span.y1, bounds.ceilY) : span.y1,

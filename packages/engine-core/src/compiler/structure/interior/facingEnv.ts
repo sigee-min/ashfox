@@ -4,6 +4,7 @@ import type { InteriorPropKind, InteriorPropSpec, InteriorRoomInput } from './co
 import { packCellKey } from '../tiles/voxelKey';
 import { isInsideBounds, type StructuralOccupancy } from './occupancy';
 import type { BodySpan } from './propBody';
+import { isMounted } from './occupancyQuery';
 import { diningChairPoses, propCellRect, snapRotateFacing } from './propFootprint';
 import { resolveZoneRect, type ZoneFootprint } from './zoneRect';
 
@@ -216,9 +217,6 @@ export interface FacingOccupancy {
     propBodySpan: (prop: InteriorPropSpec) => BodySpan,
   ) => boolean;
 }
-
-const isMounted = ({ mount_on }: InteriorPropSpec): boolean =>
-  mount_on === 'wall' || mount_on === 'ceiling';
 
 class FacingIndex implements FacingOccupancy {
   private readonly cells = new Map<number, FacingEntry[]>();
