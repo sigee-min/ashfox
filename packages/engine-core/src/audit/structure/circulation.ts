@@ -7,7 +7,11 @@ import {
   stepRise,
   type PhysicsState,
 } from '../../compiler/structure/meta/blockPhysics';
-import { classifyRoomCell, isEnclosedRoom } from '../../compiler/structure/ops/octagon';
+import {
+  classifyFootprintCell,
+  classifyRoomCell,
+  isEnclosedRoom,
+} from '../../compiler/structure/ops/octagon';
 import type { BlockDescriptor } from '../../compiler/structure/tiles/blocks';
 import type { PaletteStateMeta } from './paletteMeta';
 import { evaluateGridStairGates } from './stairGates';
@@ -164,13 +168,20 @@ const touchesExteriorAir = (
   return false;
 };
 
+// Floor and ceiling openings within the inner footprint are not exterior entry seeds.
+// Unlike the enclosed air mask, the envelope includes both vertical boundary layers.
 const isInsideEnclosedRoomEnvelope = (
   grid: StructureGrid,
   x: number,
   y: number,
   z: number,
 ): boolean =>
-  grid.rooms.some((r) => isEnclosedRoom(r) && classifyRoomCell(r, x, y, z) === 'interior');
+  grid.rooms.some(
+    (r) =>
+      isEnclosedRoom(r) &&
+      classifyRoomCell(r, x, y, z) !== 'outside' &&
+      classifyFootprintCell(x, z, r.from, r.to, r.shape) === 'interior',
+  );
 
 const isEntrySeedCell = (
   grid: StructureGrid,

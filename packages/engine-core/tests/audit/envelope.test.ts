@@ -341,6 +341,24 @@ const testCornerCirculation = (): void => {
   assert.equal(sharedCirc.reachableCells, 1);
 };
 
+const testFloorBoundaryCirculation = (shape: 'rect' | 'octagon'): void => {
+  const sealed = compileFootprint(shape, 17, 21, 'living', false);
+  const room = sealed.rooms[0]!;
+  const [x, y, z] = [10, room.from[1], 13];
+  const grid = changeVoxels(sealed, [
+    [[x, y, z], 'minecraft:air'],
+    [[x, y - 1, z], 'minecraft:stone_bricks'],
+  ]);
+  const meta = buildPaletteMeta(grid.states);
+  const enc = analyzeEnclosure(grid, meta);
+  const circ = analyzeCirculation(grid, meta, enc.interiorMask);
+  // A supported cell in the room's floor opening is not an exterior entrance.
+  assert.equal(classifyRoomCell(room, x, y, z), 'perimeter');
+  assert.ok(circ.walkableCells > 0);
+  assert.equal(circ.reachableCells, 0, shape);
+  assert.deepEqual(circ.unreachableRooms, ['r']);
+};
+
 const testRoofExclusions = (
   grid: StructureGrid,
   wall: IntVec3,
@@ -376,6 +394,8 @@ const testFootprintAudits = (): void => {
   testRoomLeaks(oct, [10, 4, 3], [10, 4, 4]);
   testStairApproaches(oct);
   testCornerCirculation();
+  testFloorBoundaryCirculation('rect');
+  testFloorBoundaryCirculation('octagon');
   testRoofExclusions(oct, [4, 3, 5], [8, 3, 8], [3, 3, 4]);
   testRoofExclusions(rect, [2, 3, 5], [8, 3, 8], [1, 3, 4]);
 
