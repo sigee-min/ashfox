@@ -15,6 +15,8 @@ import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 const CORE_DIR = path.resolve(__dirname, '../../../../library/sdk/shader-core');
 const source = (module: ShaderCoreModule): string =>
   fs.readFileSync(path.join(CORE_DIR, `${module}.core.glsl`), 'utf8');
+const vec = (value: GlslValue): readonly number[] => value as readonly number[];
+const scalar = (value: GlslValue): number => value as number;
 const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
 
 // 1. All kernels exist and emit deterministically in every dialect.
@@ -135,8 +137,6 @@ for (const impure of [
 // Water optics (#361): Beer-Lambert, sun/sky irradiance, night zeroing, Fresnel and alpha floor.
 {
   const optics = source('waterOptics');
-  const vec = (value: GlslValue): readonly number[] => value as readonly number[];
-  const scalar = (value: GlslValue): number => value as number;
   const waterLib = testWorldWater('shadercore.ashfox');
   for (const preset of Object.values(waterLib.presets)) {
     let previous = [1, 1, 1];
@@ -311,8 +311,6 @@ for (const nameless of [
 // 5. Ambient particles (#804): closed-form buoyancy/drag integration and size over life.
 {
   const particles = source('particles');
-  const vec = (value: GlslValue): readonly number[] => value as readonly number[];
-  const scalar = (value: GlslValue): number => value as number;
   assert.throws(
     () =>
       spliceGeneratedBlocks(
@@ -403,12 +401,7 @@ const compileBlockHash = () => {
 };
 
 const adjacentCorrelation = (cells: Uint32Array, side: number, stride: number): number => {
-  let n = 0;
-  let sx = 0,
-    sy = 0,
-    sxx = 0,
-    syy = 0,
-    sxy = 0;
+  let [n, sx, sy, sxx, syy, sxy] = [0, 0, 0, 0, 0, 0];
   for (let i = 0; i < cells.length; i++) {
     if (Math.floor(i / stride) % side === side - 1) continue;
     const x = cells[i]! / 4294967296;
@@ -464,12 +457,10 @@ const adjacentCorrelation = (cells: Uint32Array, side: number, stride: number): 
     [SURFACE_TUNING.dustHeightM, SURFACE_TUNING.dustFalloff],
   ]) {
     assert.equal(evaluateKernel(surface, 'ashfoxWeatherGradient', [0, height, falloff]), 1);
-    assert.ok(
-      Math.abs(
-        Number(evaluateKernel(surface, 'ashfoxWeatherGradient', [height, height, falloff])) -
-          Math.exp(-falloff),
-      ) < 1e-12,
+    const atHeight = Number(
+      evaluateKernel(surface, 'ashfoxWeatherGradient', [height, height, falloff]),
     );
+    assert.ok(Math.abs(atHeight - Math.exp(-falloff)) < 1e-12);
   }
   assert.ok(Object.isFrozen(SURFACE_CLASSES) && Object.isFrozen(SURFACE_TUNING));
   for (const [name, spec] of Object.entries(SURFACE_CLASSES)) {
