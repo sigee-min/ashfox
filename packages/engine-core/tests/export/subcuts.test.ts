@@ -200,8 +200,8 @@ for (const [i, chunk] of chunks.entries()) {
 // Canonical surface layers add terrain material extras to each chunk GLB (#796).
 // Sheltered water now serializes separate cave sky access and above-ground rain exposure.
 assert.deepEqual(chunks.map(digestChunk), [
-  '821e8600038859718756b0c335598741612f1a58dfbd1dd6e44d3dff0a9695a3',
-  '5348a46c84e526dc41d3b02439a4523e67e9634fc52d65097a675358c6849a7e',
+  '69d3a2de91f2524a2c36ec583e30e109eaa02cccff9682cbaf7e3834b52d5eb2',
+  '47dbcf427d7572ebca3965ea36b0f0886eece9c57c596a2b7ba92bbdae5aea10',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.
