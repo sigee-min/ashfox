@@ -191,9 +191,11 @@ export const checkCaveMetadata = (product: WorldProduct) => {
 
 const chunkKey = (x: number, z: number): string => `${x}:${z}`;
 
-const chunkId = (chunk: WorldChunkArtifact): string => `c_${chunk.cx}_${chunk.cz}`;
+type TerrainChunk = Pick<WorldChunkArtifact, 'cx' | 'cz' | 'glbPath' | 'terrainSeal'>;
 
-const baselineWorldKey = (product: WorldProduct): string => {
+const chunkId = (chunk: TerrainChunk): string => `c_${chunk.cx}_${chunk.cz}`;
+
+export const terrainBaselineKey = (product: WorldProduct): string => {
   const { terrain, regions, settlements, roads, routes, boulevards, caves } = product.source;
   const sig = fnv1a32(
     JSON.stringify({ terrain, regions, settlements, roads, routes, boulevards, caves }),
@@ -204,8 +206,8 @@ const baselineWorldKey = (product: WorldProduct): string => {
 };
 
 const collectBoundaryGaps = (
-  chunk: WorldChunkArtifact,
-  neighbor: WorldChunkArtifact,
+  chunk: TerrainChunk,
+  neighbor: TerrainChunk,
   side: 1 | 3,
   bad: string[],
   actual: Set<string>,
@@ -218,17 +220,21 @@ const collectBoundaryGaps = (
   }
 };
 
-const checkChunkSeals = (
-  chunk: WorldChunkArtifact,
-  chunks: ReadonlyMap<string, WorldChunkArtifact>,
-  bad: string[],
-  actual: Set<string>,
-): void => {
+const checkChunkTerrain = (chunk: TerrainChunk, bad: string[]): void => {
   chunk.terrainSeal.forEach((seal, tier) => {
     const label = `${chunk.glbPath}:lod${tier}`;
     if (seal.openRim) bad.push(`${label}:rim`);
     if (seal.invalidMesh || seal.missingFaces !== 0) bad.push(`${label}:exposed_faces`);
   });
+};
+
+const checkChunkSeals = (
+  chunk: TerrainChunk,
+  chunks: ReadonlyMap<string, TerrainChunk>,
+  bad: string[],
+  actual: Set<string>,
+): void => {
+  checkChunkTerrain(chunk, bad);
   const east = chunks.get(chunkKey(chunk.cx + 1, chunk.cz));
   const south = chunks.get(chunkKey(chunk.cx, chunk.cz + 1));
   if (east) collectBoundaryGaps(chunk, east, 1, bad, actual);
@@ -279,17 +285,78 @@ export const checkTerrainWatertightness = (
       else bad.push(`c_${x}_${z}:missing_mesh`);
     }
   }
-  const expected = expectedBaselineSpans(baseline.worlds[baselineWorldKey(product)]);
+  const expected = expectedBaselineSpans(baseline.worlds[terrainBaselineKey(product)]);
   compareSeamBaseline(actual, expected, bad);
   const passed = bad.length === 0;
   const okMsg =
     expected.size === 0
       ? 'Emitted terrain faces cover the perimeter rim, cave surfaces, and chunk seams across LODs.'
-      : `Emitted terrain faces cover the perimeter rim and cave surfaces; ${expected.size} baselined mixed-LOD seam span(s) matched (${baseline.ownerIssue}).`;
+      : `Emitted terrain faces cover the perimeter rim and cave surfaces; ${expected.size} baselined seam span(s) matched (${baseline.ownerIssue}).`;
   return {
     id,
     passed,
     message: passed ? okMsg : `Terrain watertightness violation(s): ${bad.join(', ')}.`,
     targets: bad,
   };
+};
+
+const parseBaselineBoundary = (boundary: string, n: number) => {
+  const match = /^c_(\d+)_(\d+):c_(\d+)_(\d+)$/.exec(boundary);
+  if (!match) return undefined;
+  const [x, z, nx, nz] = match.slice(1).map(Number) as [number, number, number, number];
+  if (Math.max(x, z, nx, nz) >= n) return undefined;
+  if (nx === x + 1 && nz === z) return { x, z, nx, nz, side: 1 as const };
+  if (nx === x && nz === z + 1) return { x, z, nx, nz, side: 3 as const };
+  return undefined;
+};
+
+const checkFixtureSpans = (
+  product: WorldProduct,
+  expected: TerrainGapBaseline['worlds'][string],
+  buildChunk: (product: WorldProduct, cx: number, cz: number) => TerrainChunk,
+): readonly string[] => {
+  const chunks = new Map<string, TerrainChunk>();
+  const bad: string[] = [];
+  const chunk = (x: number, z: number): TerrainChunk => {
+    const key = chunkKey(x, z);
+    const existing = chunks.get(key);
+    if (existing) return existing;
+    const { cx, cz, glbPath, terrainSeal } = buildChunk(product, x, z);
+    const evidence = { cx, cz, glbPath, terrainSeal };
+    chunks.set(key, evidence);
+    checkChunkTerrain(evidence, bad);
+    return evidence;
+  };
+  const actual = new Set<string>();
+  for (const boundary of Object.keys(expected)) {
+    const pair = parseBaselineBoundary(boundary, product.heightfield.chunksPerAxis);
+    if (!pair) {
+      bad.push(`invalid_baseline_boundary:${boundary}`);
+      continue;
+    }
+    const { x, z, nx, nz, side } = pair;
+    collectBoundaryGaps(chunk(x, z), chunk(nx, nz), side, bad, actual);
+  }
+  compareSeamBaseline(actual, expectedBaselineSpans(expected), bad);
+  return bad;
+};
+
+/** Reproduce the checked-in seam exceptions and reject keys orphaned by fixture edits. */
+export const checkTerrainGapBaselineFixtures = (
+  products: Iterable<WorldProduct>,
+  buildChunk: (product: WorldProduct, cx: number, cz: number) => TerrainChunk,
+  baseline: TerrainGapBaseline = TERRAIN_GAP_BASELINE,
+): readonly string[] => {
+  const missing = new Set(Object.keys(baseline.worlds));
+  const bad: string[] = [];
+  for (const product of products) {
+    const key = terrainBaselineKey(product);
+    const expected = baseline.worlds[key];
+    if (!expected) continue;
+    missing.delete(key);
+    const violations = checkFixtureSpans(product, expected, buildChunk);
+    for (const issue of violations) bad.push(`${key}:${issue}`);
+  }
+  for (const key of [...missing].sort()) bad.push(`stale_baseline_world:${key}`);
+  return bad;
 };

@@ -1,4 +1,10 @@
 import assert from 'node:assert/strict';
+import {
+  ALIAS_COLLISION_SRC,
+  ALIAS_ROLES,
+  ALIAS_SIZES,
+  wrapInfillWorld,
+} from '../support/sealvillages';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { assertPlacementLayout } from '../../src/compiler/world/layout';
@@ -10,35 +16,7 @@ import { makeStreetEdge } from '../../src/compiler/world/village/streetContext';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { createSettlementAliasAllocator } from '../../src/project/world/parseVillage';
-import { VILLAGE_TREE_IMPORTS, compileTestWorld, testWorldStructures } from '../support/world';
-
-const VILLAGE_SIZES = {
-  tavern: [12, 14, 10] as const,
-  blacksmith: [10, 12, 10] as const,
-  timber_house: [8, 12, 8] as const,
-  thatch_cottage: [8, 10, 8] as const,
-};
-
-const VILLAGE_ROLES = {
-  tavern: 'inn' as const,
-  blacksmith: 'forge' as const,
-  timber_house: 'dwelling' as const,
-  thatch_cottage: 'dwelling' as const,
-};
-
-const BASE_IMPORTS = `
-  import "../structures/tavern.ashfox" as tavern;
-  import "../structures/blacksmith.ashfox" as blacksmith;
-  import "../structures/timber_house.ashfox" as timber_house;
-  import "../structures/thatch_cottage.ashfox" as thatch_cottage;`;
-
-const wrapInfillWorld = (body: string, imports = BASE_IMPORTS): string => `ashfox 1
-world village_alias_probe {
-${VILLAGE_TREE_IMPORTS}${imports}
-  terrain { size = 192u; chunk_size = 64u; seed = 21; sea_level = 0; ocean_floor = -16; hydrology { rivers = 0; lakes = false; } }
-  region meadow { landform = continent; at = (0, 0); radius = 92; elevation = 24; climate = temperate; blend = 8; ruggedness = 0.05; }
-${body}
-}`;
+import { compileTestWorld, testWorldStructures } from '../support/world';
 
 const assertSettlementIdentityInvariants = (
   prod: WorldProduct,
@@ -114,25 +92,9 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
 
 // 2. Explicitly positioned and auto-positioned authored buildings named lot_* never collide with infill.
 {
-  const src = wrapInfillWorld(`
-  settlement oakford {
-    at = (0, 0);
-    radius = 42;
-    tier = town;
-    plan = crossroads;
-    center = well;
-    flatten { elevation = 24; blend = 6; }
-    buildings {
-      tavern as lot_1 { offset = (-24, 0, -14); facing = south; }
-      blacksmith as lot_3 { offset = (24, 0, -14); facing = south; }
-      thatch_cottage as vacant_1 { offset = (-24, 0, 14); facing = north; }
-      timber_house as lot_2;
-      thatch_cottage as lot_4;
-    }
-  }`);
-  const unit = parseWorldSource(src, 'explicit_auto_collision.ashfox');
-  const prodA = compileTestWorld(unit, VILLAGE_SIZES, VILLAGE_ROLES);
-  const prodB = compileTestWorld(unit, VILLAGE_SIZES, VILLAGE_ROLES);
+  const unit = parseWorldSource(ALIAS_COLLISION_SRC, 'explicit_auto_collision.ashfox');
+  const prodA = compileTestWorld(unit, ALIAS_SIZES, ALIAS_ROLES);
+  const prodB = compileTestWorld(unit, ALIAS_SIZES, ALIAS_ROLES);
   const authored: readonly string[] = ['lot_1', 'lot_2', 'lot_3', 'lot_4', 'vacant_1'];
   assertSettlementIdentityInvariants(prodA, 'oakford', authored);
 
@@ -177,7 +139,7 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
   import "../structures/timber_house.ashfox" as timber_house;`,
   );
   const unit = parseWorldSource(src, 'auto_only_collision.ashfox');
-  const prod = compileTestWorld(unit, VILLAGE_SIZES, VILLAGE_ROLES);
+  const prod = compileTestWorld(unit, ALIAS_SIZES, ALIAS_ROLES);
   assertSettlementIdentityInvariants(prod, 'millford', ['inn', 'lot_3']);
 
   const millford = prod.settlements[0]!;
@@ -274,7 +236,7 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
     corridors: [{ a: [-22, 8], b: [-12, 8], halfClear: 5, isOwn: false }],
     anchors: [],
   };
-  const structures = testWorldStructures(unit, VILLAGE_SIZES, VILLAGE_ROLES);
+  const structures = testWorldStructures(unit, ALIAS_SIZES, ALIAS_ROLES);
   assert.equal(
     placeRequestedBuildings(ctx, structures, file, 'last', () => {}),
     null,

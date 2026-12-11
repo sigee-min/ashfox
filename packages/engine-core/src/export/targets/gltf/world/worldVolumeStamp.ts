@@ -11,6 +11,7 @@ import {
   type ChunkColumnScratch,
 } from './worldColumns';
 import {
+  columnLayerBounds,
   columnSolidIntervals,
   expandVolumeWorldYRange,
   FALLBACK_STRATA,
@@ -48,7 +49,7 @@ const computeVolumeYRange = (
   const unit = Math.max(1, alignFactor * stepY);
   const minY = Math.floor(range[0] / unit) * unit;
   const maxY = Math.ceil((range[1] + 1) / unit) * unit;
-  return { minY, maxY: Math.max(minY + unit * 2, maxY) };
+  return { minY, maxY: Math.max(minY + unit * 2, maxY), terrainFloorY: range[0] };
 };
 
 const createEmptyVolume = (
@@ -57,8 +58,7 @@ const createEmptyVolume = (
   n: number,
   stepM: number,
   stepY: number,
-  minY: number,
-  maxY: number,
+  { minY, maxY, terrainFloorY = minY }: VolumeYRange,
 ): ChunkVoxelVolume => {
   const stride = n + 2;
   const height = Math.max(2, Math.ceil((maxY - minY) / stepY));
@@ -72,6 +72,7 @@ const createEmptyVolume = (
     stepM,
     stepY,
     minY,
+    terrainFloorY,
     height,
     wordsY,
     layers: new Uint8Array(cells),
@@ -129,14 +130,9 @@ const fillColumnInterval = (
   deepLayer: number,
   isHalo = false,
 ): void => {
-  const yLo = Math.max(0, Math.floor((iv[0] - vol.minY) / vol.stepY));
-  const rawTopIdx = isHalo
-    ? Math.floor((iv[1] - vol.minY) / vol.stepY)
-    : Math.ceil((iv[1] - vol.minY) / vol.stepY);
-  const yHi = Math.min(vol.height - 1, rawTopIdx - 1);
-  if (yHi < yLo) return;
+  const [from, to] = columnLayerBounds(iv, vol.minY, vol.stepY, isHalo);
   const colMidBot = topY - 1 - STRATA_MID_DEPTH;
-  for (let ly = yLo; ly <= yHi; ly += 1) {
+  for (let ly = Math.max(0, from); ly < Math.min(vol.height, to); ly += 1) {
     const wy = vol.minY + ly * vol.stepY;
     const layer = wy >= topY - vol.stepY ? topTile : wy >= colMidBot ? midLayer : deepLayer;
     setVoxelLocal(vol, cx, ly, cz, layer);
@@ -299,10 +295,10 @@ export const buildChunkVoxelVolume = (
   stepY = stepM,
   floorTopAll = false,
 ): ChunkVoxelVolume => {
-  const { minY, maxY } =
+  const range =
     forcedRange ??
     computeVolumeYRange(product, scratch, originX, originZ, n, stepM, stepY, alignFactor);
-  const vol = createEmptyVolume(originX, originZ, n, stepM, stepY, minY, maxY);
+  const vol = createEmptyVolume(originX, originZ, n, stepM, stepY, range);
   const hasSub =
     product.caves.length > 0 ||
     product.settlements.some((s) =>

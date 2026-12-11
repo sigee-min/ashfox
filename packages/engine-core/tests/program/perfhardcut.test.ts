@@ -9,8 +9,9 @@ import { generateRuntimeSdk, parseWorldSource } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { prepareAshfoxTemplate } from '../../../../library/sdk/three/adapters/v185';
-import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
+import { compileTestWorld } from '../support/world';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
+import { PERF_VILLAGE_SIZES, VILLAGE_SRC } from '../support/sealworlds';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -42,33 +43,8 @@ const readGlbJson = (bytes: Uint8Array): GltfJsonDoc => {
 };
 
 // 1. High-dressing village + forest world: chunk scatter coalesces to <=3 prims/tier & flora is LOD0-only
-const VILLAGE_SRC = `ashfox 1
-world perf_village {
-${VILLAGE_TREE_IMPORTS}
-  import "../structures/trees/scots_pine.ashfox" as scots_pine;
-  import "../structures/tavern.ashfox" as tavern;
-  import "../structures/timber_house.ashfox" as timber_house;
-  terrain { size = 128u; chunk_size = 64u; seed = 11; sea_level = 0; ocean_floor = -16; hydrology { rivers = 1; lakes = true; } }
-  region meadow { landform = continent; at = (0, 0); radius = 62; elevation = 42; climate = temperate; blend = 12; ruggedness = 0.35; }
-  settlement oakford {
-    at = (0, 0);
-    plan = crossroads;
-    center = fountain;
-    dressing = high;
-    buildings {
-      tavern as inn;
-      timber_house;
-      timber_house;
-    }
-  }
-  scatter pines { asset = scots_pine; biome = any; density = 0.7; min_spacing = 5; avoid = [settlements, water]; }
-}`;
-
 const unit = parseWorldSource(VILLAGE_SRC, 'perf_village.ashfox');
-const prod = compileTestWorld(unit, {
-  tavern: [14, 16, 12],
-  timber_house: [10, 14, 10],
-});
+const prod = compileTestWorld(unit, PERF_VILLAGE_SIZES);
 const bundle = buildWorldGltfBundle(prod);
 const audit = evaluateWorldAudit(prod, bundle);
 assert.equal(audit.passed, true, `world audit failed: ${JSON.stringify(audit.hardGates)}`);

@@ -165,12 +165,14 @@ const attachLightBake = (
 
 const finishTerrainMesh = (
   product: WorldProduct,
-  vol: ChunkVoxelVolume,
+  region: PreparedRegion,
   terrain: TerrainMeshBuffers,
   includeDown: boolean,
   opts: VoxelRegionOptions,
 ): VoxelRegionMesh['seal'] =>
-  opts.verifySeal ? collectTerrainSeal(vol, terrain, includeDown, product.heightfield) : null;
+  opts.verifySeal
+    ? collectTerrainSeal(region.vol, terrain, includeDown, product, region.scratch)
+    : null;
 
 const emitLodVolumeMesh = (
   product: WorldProduct,
@@ -204,7 +206,7 @@ const emitLodVolumeMesh = (
   const light =
     options.lightBake === false ? undefined : attachLightBake(product, pipeline, region, terrain);
   emitBitboardGreedyMesh(vol, product, terrain, 8, false, field, light);
-  const seal = finishTerrainMesh(product, vol, terrain, product.caves.length > 0, options);
+  const seal = finishTerrainMesh(product, region, terrain, product.caves.length > 0, options);
   emitDistantWindows(product, vol, windows, windowTones);
   return {
     scratch,
@@ -340,7 +342,7 @@ const emitFineVolumeMesh = (
   const light =
     options.lightBake === false ? undefined : attachLightBake(product, pipeline, region, terrain);
   emitBitboardGreedyMesh(vol, product, terrain, 8, true, skyExposure, light);
-  const seal = finishTerrainMesh(product, vol, terrain, true, options);
+  const seal = finishTerrainMesh(product, region, terrain, true, options);
   const trimCount = emitFineTerrainDetails(
     product,
     vol,

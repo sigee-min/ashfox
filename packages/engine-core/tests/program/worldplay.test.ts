@@ -7,105 +7,10 @@ import { compileNavGraph, encodeChunkNavBin } from '../../src/compiler/world/nav
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
+import { PLAYABLE_WORLD } from '../support/sealworlds';
 
 const sha256 = (data: Uint8Array | string): string =>
   crypto.createHash('sha256').update(data).digest('hex');
-
-const PLAYABLE_WORLD = `ashfox 1
-world eldermere {
-  import "./inn.ashfox" as inn;
-  import "./tower.ashfox" as tower;
-  terrain {
-    size = 256u;
-    chunk_size = 64u;
-    streaming = true;
-    sea_level = 0;
-    ocean_floor = -18;
-    seed = 55;
-    erosion { hydraulic = 0.45; thermal = 0.35; }
-    hydrology { rivers = 3; lakes = true; }
-  }
-  look {
-    preset = golden_hour;
-  }
-  region central_basin {
-    landform = basin;
-    at = (0, 0);
-    radius = 120;
-    elevation = 76;
-    climate = temperate;
-    blend = 24;
-  }
-  settlement dawnwatch {
-    at = (-48, 36);
-    radius = 18;
-    safe_zone = 22;
-    flatten { blend = 12; }
-    plan = main_street;
-    center = none;
-    dressing = low;
-    infill = false;
-    buildings {
-      inn as watch_inn { offset = (0, 0, 0); facing = east; }
-    }
-  }
-  settlement north_keep {
-    at = (46, -34);
-    radius = 16;
-    safe_zone = 20;
-    flatten { blend = 10; }
-    plan = main_street;
-    center = none;
-    dressing = low;
-    infill = false;
-    buildings {
-      tower as keep_tower { offset = (0, 0, 0); facing = south; }
-    }
-  }
-  road high_road {
-    from = dawnwatch;
-    through = [(-8, 12), (22, -10)];
-    to = north_keep;
-    width = 5;
-    max_slope = 0.25;
-    surface = cobble;
-  }
-  bridge river_arch {
-    on = high_road;
-    at = (-6.8, 11.5);
-    span = 18;
-    width = 6;
-    style = arch;
-  }
-  cave deep_delve {
-    entrance = (18, 28);
-    path = [(24, 16), (30, 4)];
-    radius = 3.5;
-    profile = timbered_mine;
-  }
-  poi east_brazier {
-    asset = village_hearth;
-    at = (12, 24);
-    facing = north;
-  }
-  landmark beacon_spire {
-    kind = lighthouse;
-    at = (-4, -42);
-    elevation = 48;
-    visibility_from = [(-48, 36), (46, -34)];
-  }
-  zone wolf_hollow {
-    bounds = ((-14, 24), (24, 56));
-    danger = 3;
-    patrol_routes = [[(5, 34), (13, 34), (13, 40)]];
-    encounter {
-      cooldown = 45;
-      max_active = 4;
-      entry timber_wolf { weight = 3; count = (2, 4); time = night; crowd = 3; }
-      entry stone_boar { weight = 2; count = 2; time = day; }
-    }
-  }
-}`;
 
 const OCCLUDED_WORLD = `ashfox 1
 world ridge_block {

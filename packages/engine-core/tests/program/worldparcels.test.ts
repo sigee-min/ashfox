@@ -7,7 +7,7 @@ import { ARCH_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtl
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
-import { WALLED_CITY_WORLD } from '../support/towns';
+import { compileWalledCity } from '../support/towns';
 import {
   VILLAGE_TREE_IMPORTS,
   compileTestWorld,
@@ -45,12 +45,7 @@ const parseGlbJson = (glb: Uint8Array) => {
 
 // 1. Fortified multi-tier hillside walled city + coastal harbor town + rural farming village + sci-fi metropolis palette.
 
-const unit = parseWorldSource(WALLED_CITY_WORLD, 'walled_city.ashfox');
-const prod = compileTestWorld(
-  unit,
-  { tavern: [14, 16, 12], stone_chapel: [12, 16, 14], thatch_cottage: [7, 11, 8] },
-  { tavern: 'inn', stone_chapel: 'chapel', thatch_cottage: 'row_house' },
-);
+const prod = compileWalledCity();
 const bundle = buildWorldGltfBundle(prod);
 const audit = evaluateWorldAudit(prod, bundle);
 

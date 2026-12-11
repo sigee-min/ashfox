@@ -1,5 +1,8 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { borderWallBottom } from './worldBorder';
+import { worldRimBottom } from './worldBorder';
+import type { ChunkColumnScratch } from './worldColumns';
+import { columnLayerBounds, columnSolidIntervals } from './worldRisers';
+import { isBuriedInsideBuildingFootprint } from './worldSkyLight';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import { bitColOffset, type ChunkVoxelVolume } from './worldChunkVolume';
 
@@ -19,7 +22,7 @@ interface TerrainSeal {
   readonly openRim: boolean;
   readonly step: number;
   readonly baseY: number;
-  readonly topY: number;
+  readonly terrainFloorY: number;
   /** -X, +X, -Z, +Z; columns run in increasing Z or X, respectively. */
   readonly edges: readonly (readonly EdgeColumn[])[];
 }
@@ -132,8 +135,15 @@ const indexedFace = (
   const v = AXES[(axis + 2) % 3]!;
   // Require a grid-aligned rectangle with no crossed edges before deriving its winding.
   if (!AXES.every((i) => c[i] === b[i] + d[i] - a[i])) return undefined;
-  const area = (b[u] - a[u]) * (d[v] - a[v]) - (b[v] - a[v]) * (d[u] - a[u]);
-  if (area === 0 || Math.abs(area) !== Math.abs((c[u] - a[u]) * (c[v] - a[v]))) return undefined;
+  const bu = b[u] - a[u];
+  const bv = b[v] - a[v];
+  const du = d[u] - a[u];
+  const dv = d[v] - a[v];
+  const axisAligned =
+    (bu !== 0 && bv === 0 && du === 0 && dv !== 0) ||
+    (bu === 0 && bv !== 0 && du !== 0 && dv === 0);
+  if (!axisAligned) return undefined;
+  const area = bu * dv - bv * du;
   return {
     axis,
     direction: area > 0 ? 1 : -1,
@@ -237,7 +247,8 @@ export const collectTerrainSeal = (
   vol: ChunkVoxelVolume,
   mesh: TerrainMeshBuffers,
   includeDown: boolean,
-  hf: WorldProduct['heightfield'],
+  product: WorldProduct,
+  columns: ChunkColumnScratch,
 ): TerrainSeal => {
   const coverage = { units: new Uint8Array(vol.n * vol.n * vol.height), count: 0 };
   const valid = collectFaceCoverage(vol, mesh, coverage, includeDown);
@@ -246,10 +257,10 @@ export const collectTerrainSeal = (
   return {
     missingFaces: countExpectedFaces(vol, includeDown) - coverage.count,
     invalidMesh: !valid,
-    openRim: sides.some((side) => !rimSideSeals(hf, vol, side, edges[side]!)),
+    openRim: sides.some((side) => !rimSideSeals(product, columns, vol, side, edges[side]!)),
     step: vol.stepM,
     baseY: vol.minY,
-    topY: vol.minY + vol.height * vol.stepY,
+    terrainFloorY: vol.terrainFloorY,
     edges,
   };
 };
@@ -264,49 +275,49 @@ const cursorAt = (cursor: BandCursor, y: number): boolean => {
   return cursor.index % 2 === 1;
 };
 
-const edgeColumnsSeal = (a: EdgeColumn, b: EdgeColumn, lo: number, hi: number): boolean => {
-  const solidA = { endpoints: a.solid, index: 0 };
-  const solidB = { endpoints: b.solid, index: 0 };
-  const wallA = { endpoints: a.wall, index: 0 };
-  const wallB = { endpoints: b.wall, index: 0 };
-  for (let y = lo; y < hi;) {
-    const openA = !cursorAt(solidA, y);
-    const openB = !cursorAt(solidB, y);
-    const closesA = cursorAt(wallA, y);
-    const closesB = cursorAt(wallB, y);
-    if ((!openA && openB && !closesA) || (!openB && openA && !closesB)) return false;
-    y = Math.min(
-      hi,
-      solidA.endpoints[solidA.index] ?? Infinity,
-      solidB.endpoints[solidB.index] ?? Infinity,
-      wallA.endpoints[wallA.index] ?? Infinity,
-      wallB.endpoints[wallB.index] ?? Infinity,
-    );
+const rimColumnSeals = (
+  product: WorldProduct,
+  columns: ChunkColumnScratch,
+  vol: ChunkVoxelVolume,
+  x: number,
+  z: number,
+  column: EdgeColumn,
+): boolean => {
+  const top = Math.round(columns.heights[z * vol.n + x]!);
+  const wx = vol.originX + (x + 0.5) * vol.stepM;
+  const wz = vol.originZ + (z + 0.5) * vol.stepM;
+  if (isBuriedInsideBuildingFootprint(product, wx, wz, top)) return true;
+  const bottom = worldRimBottom(product.heightfield, top);
+  const wall = { endpoints: column.wall, index: 0 };
+  for (const iv of columnSolidIntervals(product, wx, wz, top, bottom, vol.stepM)) {
+    const [from, to] = columnLayerBounds(iv, vol.minY, vol.stepY, false);
+    // Terrain below the volume floor meets the intentionally unmeshed exterior mantle.
+    const first = Math.max(0, from);
+    if (first >= to) continue;
+    const lo = vol.minY + first * vol.stepY;
+    const hi = vol.minY + to * vol.stepY;
+    if (!cursorAt(wall, lo) || wall.endpoints[wall.index]! < hi - EPSILON) return false;
   }
   return true;
 };
 
-const OUTSIDE: EdgeColumn = { solid: [], wall: [] };
-
 const rimSideSeals = (
-  hf: WorldProduct['heightfield'],
+  product: WorldProduct,
+  columns: ChunkColumnScratch,
   vol: ChunkVoxelVolume,
   side: Side,
   edge: readonly EdgeColumn[],
 ): boolean => {
-  const axis = side < 2 ? 'x' : 'z';
-  const sign = side % 2 === 0 ? -1 : 1;
-  const span = vol.n * vol.stepM;
-  const fixed = (axis === 'x' ? vol.originX : vol.originZ) + (sign > 0 ? span : 0);
-  if (Math.abs(fixed - sign * hf.size * 0.5) > EPSILON) return true;
-  const along = axis === 'x' ? vol.originZ : vol.originX;
-  return edge.every((column, i) => {
-    if (column.solid.length === 0) return true;
-    const lo = along + i * vol.stepM;
-    const top = column.solid[column.solid.length - 1]!;
-    const depth = borderWallBottom(hf, vol.stepM, axis, sign, fixed, lo, lo + vol.stepM, top);
-    const floor = vol.minY + Math.floor((depth - vol.minY) / vol.stepY) * vol.stepY;
-    return edgeColumnsSeal(column, OUTSIDE, Math.max(vol.minY, floor), top);
+  const alongZ = side < 2;
+  const positive = side % 2 === 1;
+  const origin = alongZ ? vol.originX : vol.originZ;
+  const fixed = origin + (positive ? vol.n * vol.stepM : 0);
+  const half = product.heightfield.size * 0.5;
+  if (Math.abs(fixed - (positive ? half : -half)) > EPSILON) return true;
+  const i = positive ? vol.n - 1 : 0;
+  return edge.every((column, u) => {
+    const [x, z] = alongZ ? [i, u] : [u, i];
+    return rimColumnSeals(product, columns, vol, x, z, column);
   });
 };
 
@@ -315,34 +326,43 @@ const quantizeCoord = (value: number): number => Math.round(value * 64) / 64;
 export const formatSeamGapRect = (span: TerrainSeamGapSpan): string =>
   `${quantizeCoord(span.u0)}..${quantizeCoord(span.u1)}:${quantizeCoord(span.y0)}..${quantizeCoord(span.y1)}`;
 
+const appendGapBand = (gaps: [number, number][], lo: number, hi: number): void => {
+  const previous = gaps[gaps.length - 1];
+  if (previous && Math.abs(previous[1] - lo) < EPSILON) previous[1] = hi;
+  else gaps.push([lo, hi]);
+};
+
+const nextFloorEvent = (y: number, floor: number): number => (y < floor ? floor : Infinity);
+
 const edgeColumnGapBands = (
   a: EdgeColumn,
   b: EdgeColumn,
-  lo: number,
-  hi: number,
+  floorA: number,
+  floorB: number,
 ): readonly (readonly [number, number])[] => {
   const solidA = { endpoints: a.solid, index: 0 };
   const solidB = { endpoints: b.solid, index: 0 };
   const wallA = { endpoints: a.wall, index: 0 };
   const wallB = { endpoints: b.wall, index: 0 };
   const gaps: [number, number][] = [];
-  for (let y = lo; y < hi;) {
+  // Walk the union of occupied bands. Alignment padding may extend below the other volume
+  // without a wall, but occupancy mismatches within both volumes still need coverage.
+  for (let y = Math.min(a.solid[0] ?? Infinity, b.solid[0] ?? Infinity); y < Infinity;) {
     const openA = !cursorAt(solidA, y);
     const openB = !cursorAt(solidB, y);
     const closesA = cursorAt(wallA, y);
     const closesB = cursorAt(wallB, y);
     const next = Math.min(
-      hi,
+      nextFloorEvent(y, floorA),
+      nextFloorEvent(y, floorB),
       solidA.endpoints[solidA.index] ?? Infinity,
       solidB.endpoints[solidB.index] ?? Infinity,
       wallA.endpoints[wallA.index] ?? Infinity,
       wallB.endpoints[wallB.index] ?? Infinity,
     );
-    if ((!openA && openB && !closesA) || (!openB && openA && !closesB)) {
-      const prev = gaps[gaps.length - 1];
-      if (prev && Math.abs(prev[1] - y) < EPSILON) prev[1] = next;
-      else gaps.push([y, next]);
-    }
+    const gapA = y >= floorA && !openA && openB && !closesA;
+    const gapB = y >= floorB && !openB && openA && !closesB;
+    if (gapA || gapB) appendGapBand(gaps, y, next);
     y = next;
   }
   return gaps;
@@ -403,14 +423,14 @@ const collectLodEdgeGaps = (
 ): boolean => {
   const left = a.edges[side]!;
   const right = b.edges[side - 1]!;
-  const lo = Math.max(a.baseY, b.baseY);
-  const hi = Math.max(a.topY, b.topY);
+  const floorA = Math.min(a.terrainFloorY, b.baseY);
+  const floorB = Math.min(b.terrainFloorY, a.baseY);
   const active = new Map<string, MutableGapRect>();
   let [i, j] = [0, 0];
   while (i < left.length && j < right.length) {
     const u0 = Math.max(i * a.step, j * b.step);
     const u1 = Math.min((i + 1) * a.step, (j + 1) * b.step);
-    const bands = edgeColumnGapBands(left[i]!, right[j]!, lo, hi);
+    const bands = edgeColumnGapBands(left[i]!, right[j]!, floorA, floorB);
     mergeColumnGapBands(bands, u0, u1, active, lodA, lodB, out);
     const endA = (i + 1) * a.step;
     const endB = (j + 1) * b.step;
