@@ -5,7 +5,8 @@ import {
   type SpriteMask,
   type SpriteShade,
 } from '../../project/sprite/contract';
-import { floatRgbaToCanonicalRaster } from './alpha';
+import { canonicalRgbaBackingBuffer } from '../../textures/textureRecipe/raster';
+import { floatRgbaToCanonicalRaster, isVisibleSpriteAlphaByte } from './alpha';
 import { clearRgbaCell, paintSdfRegion, SILHOUETTE_RGB, type Canvas, type Stage } from './canvas';
 import type { SpritePixelEvidence } from './contract';
 import { applySmoothOutline } from './outline';
@@ -130,13 +131,13 @@ const applyFillOrPattern = (
 
 const eraseCell = (canvas: Canvas, x: number, y: number, cov: number): void => {
   if (cov <= 1e-3) return;
-  if (cov >= 0.99) {
+  if (cov >= 1) {
     clearRgbaCell(canvas, x, y);
     return;
   }
   const o = (y * canvas.width + x) * 4;
+  // Preserve residual alpha for later compositing and final quantization.
   canvas.rgba[o + 3] *= 1 - cov;
-  if (canvas.rgba[o + 3]! < 1) clearRgbaCell(canvas, x, y);
 };
 
 const applyErase = (
@@ -307,21 +308,26 @@ const createStageCanvas = (
   };
 };
 
-const finalizeEvidence = (
-  slots: (SpritePixelEvidence | null)[],
-): readonly (SpritePixelEvidence | null)[] => {
+const finalizeEvidence = (rgba: Uint8Array, slots: (SpritePixelEvidence | null)[]) => {
+  let opaquePixels = 0;
   for (let i = 0; i < slots.length; i += 1) {
     const entry = slots[i];
-    if (entry && !Object.isFrozen(entry)) Object.freeze(entry);
+    if (isVisibleSpriteAlphaByte(rgba[i * 4 + 3]!)) {
+      opaquePixels += 1;
+      if (entry && !Object.isFrozen(entry)) Object.freeze(entry);
+    } else if (entry) {
+      slots[i] = null;
+    }
   }
-  return Object.freeze(slots);
+  return { evidence: Object.freeze(slots), opaquePixels };
 };
 
-const finalizeFinalStage = (canvas: Canvas, doc: SpriteDocument) => ({
-  raster: floatRgbaToCanonicalRaster(canvas.rgba, canvas.width, canvas.height),
-  evidence: finalizeEvidence(canvas.evidence!),
-  telemetry: finishTelemetry(canvas.telemetry!, doc, canvas.rgba),
-});
+const finalizeFinalStage = (canvas: Canvas, doc: SpriteDocument) => {
+  const raster = floatRgbaToCanonicalRaster(canvas.rgba, canvas.width, canvas.height);
+  const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
+  const { evidence, opaquePixels } = finalizeEvidence(rgba, canvas.evidence!);
+  return { raster, evidence, telemetry: finishTelemetry(canvas.telemetry!, doc, opaquePixels) };
+};
 
 /**
  * Evaluates each layer's SDF and pattern geometry once and composites it across

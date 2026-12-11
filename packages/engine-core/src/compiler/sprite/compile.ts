@@ -15,6 +15,7 @@ import {
   canonicalRgbaBackingBuffer,
   type CanonicalTextureRaster,
 } from '../../textures/textureRecipe/raster';
+import { isVisibleSpriteAlphaByte } from './alpha';
 import type { SpriteBuild, SpriteProduct } from './contract';
 import { buildMaterialRamps } from './ramp';
 import { paintSpriteStages } from './paint';
@@ -57,7 +58,7 @@ const summarizeReceiptCoverage = (
     const rowOffset = y * width * 4;
     for (let x = 0; x < width; x += 1) {
       const offset = rowOffset + x * 4;
-      if (bytes[offset + 3] === 0) continue;
+      if (!isVisibleSpriteAlphaByte(bytes[offset + 3]!)) continue;
       visible += 1;
       colors.add((bytes[offset]! << 16) | (bytes[offset + 1]! << 8) | bytes[offset + 2]!);
       minX = Math.min(minX, x);

@@ -1,3 +1,4 @@
+import { isVisibleSpriteAlphaByte } from '../../compiler/sprite/alpha';
 import { hexToOklch, weightedSrgbLuminance, type OklchColor } from '../../textures/oklch';
 
 export interface SpriteRasterStats {
@@ -87,7 +88,7 @@ const recordPixelEdge = (
   acc: EdgeCounts,
 ): void => {
   const a = rgba[(y * w + x) * 4 + 3]!;
-  if (a === 0) return;
+  if (!isVisibleSpriteAlphaByte(a)) return;
   const n4 = countOpaque4Neighbors(rgba, w, h, x, y, 64);
   if (a >= 96 && countOpaque4Neighbors(rgba, w, h, x, y, 20) === 0) acc.stray += 1;
   if (a >= 160 && n4 <= 1) acc.spikes += 1;
@@ -212,7 +213,7 @@ const recordOpaquePixel = (
 ): void => {
   const o = (y * w + x) * 4;
   const alpha = rgba[o + 3]!;
-  if (alpha === 0) return;
+  if (!isVisibleSpriteAlphaByte(alpha)) return;
   if (alpha < 255) acc.softAlpha += 1;
   if (x === 0 || y === 0 || x === w - 1 || y === h - 1) acc.borderAlpha += 1;
   const r = rgba[o]!;
@@ -284,7 +285,7 @@ const opaquePixelBounds = (
   let maxY = -1;
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
-      if (rgba[(y * w + x) * 4 + 3] === 0) continue;
+      if (!isVisibleSpriteAlphaByte(rgba[(y * w + x) * 4 + 3]!)) continue;
       minX = Math.min(minX, x);
       maxX = Math.max(maxX, x);
       minY = Math.min(minY, y);
