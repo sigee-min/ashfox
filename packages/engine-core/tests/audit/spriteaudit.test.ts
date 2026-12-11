@@ -7,6 +7,7 @@ import {
   SPRITE_PROFILES,
   spriteInspectSheetPng,
 } from '../../src/index';
+import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 
 const compileFromSource = (source: string) => {
   const unit = parseSpriteSource(source, 'test.ashfox');
@@ -156,6 +157,170 @@ const skewedUiAudit = evaluateSpriteQuality(skewedUiPanel);
 assert.equal(skewedUiAudit.passed, false);
 assert.ok(
   skewedUiAudit.hardGates.some((g) => g.id === 'nine_slice_stretch_invariance' && !g.passed),
+);
+
+// Isolate stretch evidence from the other scoring pillars. Unequal margins give
+// the center different horizontal and vertical lengths even on a square canvas.
+type PanelPixel = readonly [number, number, number, number];
+type PanelPaint = (x: number, y: number) => PanelPixel;
+const panelSize = 64;
+const panelSlice = { left: 12, right: 20, top: 10, bottom: 14 };
+const panelCenterRight = panelSize - panelSlice.right;
+const panelCenterBottom = panelSize - panelSlice.bottom;
+const basePixel: PanelPixel = [128, 128, 128, 255];
+const inCenterX = (x: number) => x >= panelSlice.left && x < panelCenterRight;
+const inCenterY = (y: number) => y >= panelSlice.top && y < panelCenterBottom;
+const centerPaint =
+  (paint: PanelPaint): PanelPaint =>
+  (x, y) =>
+    inCenterX(x) && inCenterY(y) ? paint(x - panelSlice.left, y - panelSlice.top) : basePixel;
+
+const stretchEvidence = (paint: PanelPaint, nineSlice = panelSlice) => {
+  const rgba = new Uint8Array(panelSize * panelSize * 4);
+  for (let y = 0; y < panelSize; y += 1) {
+    for (let x = 0; x < panelSize; x += 1) {
+      rgba.set(paint(x, y), (y * panelSize + x) * 4);
+    }
+  }
+  const audit = evaluateSpriteQuality({
+    ...uiPanel,
+    nineSlice,
+    raster: createCanonicalTextureRaster(panelSize, panelSize, rgba),
+  });
+  const stretch = audit.hardGates.find((gate) => gate.id === 'nine_slice_stretch_invariance');
+  const margins = audit.hardGates.find((gate) => gate.id === 'nine_slice_margins');
+  const balance = audit.pillars
+    .flatMap((pillar) => pillar.metrics)
+    .find((m) => m.id === 'sprite.balance');
+  assert.ok(stretch && margins && balance);
+  return { stretch, margins, balance };
+};
+
+const assertOrientationInvariant = (paint: PanelPaint) => {
+  const evidence = stretchEvidence(paint);
+  const { left, right, top, bottom } = panelSlice;
+  assert.deepEqual(
+    stretchEvidence((x, y) => paint(y, x), { left: top, right: bottom, top: left, bottom: right }),
+    evidence,
+    'transposed panel',
+  );
+  assert.deepEqual(
+    stretchEvidence((x, y) => paint(y, panelSize - 1 - x), {
+      left: bottom,
+      right: top,
+      top: left,
+      bottom: right,
+    }),
+    evidence,
+    'quarter-turned panel',
+  );
+  return evidence;
+};
+
+const opaqueCenter = assertOrientationInvariant(() => basePixel);
+assert.equal(opaqueCenter.stretch.passed, true);
+assert.equal(opaqueCenter.balance.value, 1);
+assert.match(opaqueCenter.stretch.message, /maxDelta=0\.000/);
+assert.deepEqual(
+  assertOrientationInvariant(centerPaint(() => [128, 128, 128, 128])),
+  opaqueCenter,
+  'a uniformly translucent center is stretch-invariant too',
+);
+
+// Both gradients span the same normalized 160-byte range, with an 80-byte
+// maximum deviation from the mean. Alpha drift must not be diluted by RGB.
+const gradient = (x: number) => 64 + Math.round((160 * x) / 31);
+const rgbGradient = assertOrientationInvariant(
+  centerPaint((x) => [gradient(x), gradient(x), gradient(x), 255]),
+);
+const alphaGradient = assertOrientationInvariant(centerPaint((x) => [128, 128, 128, gradient(x)]));
+for (const evidence of [rgbGradient, alphaGradient]) {
+  assert.equal(evidence.stretch.passed, false);
+  assert.equal(evidence.margins.passed, false);
+  assert.equal(evidence.balance.value, 0);
+  assert.match(evidence.stretch.message, /maxDelta=0\.314/);
+}
+
+// RGB drift is weighted by the alpha that actually contributes to appearance.
+const faintGradient = assertOrientationInvariant(
+  centerPaint((x) => [gradient(x), gradient(x), gradient(x), 32]),
+);
+assert.equal(faintGradient.stretch.passed, true);
+assert.match(faintGradient.stretch.message, /maxDelta=0\.039/);
+assert.ok(faintGradient.balance.value < 1);
+
+// The alpha gate retains the 0.08 normalized drift tolerance: 20/255 passes,
+// 21/255 fails, even though every center pixel has nonzero alpha.
+for (const [upper, passed, uniformity] of [
+  [190, true, 0.5131],
+  [192, false, 0.4804],
+] as const) {
+  const evidence = assertOrientationInvariant(
+    centerPaint((x) => [128, 128, 128, x < 16 ? 150 : upper]),
+  );
+  assert.equal(evidence.stretch.passed, passed);
+  assert.equal(evidence.balance.value, uniformity);
+}
+const exactLimit = assertOrientationInvariant(
+  centerPaint((_, y) => [128, 128, 128, y < 24 ? 120 : 154]),
+);
+assert.equal(exactLimit.stretch.passed, true, '20.4/255 is exactly the inclusive drift limit');
+assert.equal(exactLimit.balance.value, 0.5);
+
+// One transparent center column leaves 31/32 of the center filled, but still
+// breaks continuity. Hidden RGB in those transparent pixels is irrelevant.
+const centerGap = assertOrientationInvariant(
+  centerPaint((x) => (x === 0 ? [0, 0, 0, 0] : basePixel)),
+);
+assert.equal(centerGap.stretch.passed, false);
+assert.match(centerGap.stretch.message, /maxDelta=0\.969/);
+assert.deepEqual(
+  assertOrientationInvariant(centerPaint((x) => (x === 0 ? [255, 30, 90, 0] : basePixel))),
+  centerGap,
+);
+const emptyCenter = assertOrientationInvariant(centerPaint(() => [0, 0, 0, 0]));
+assert.equal(emptyCenter.stretch.passed, false);
+assert.equal(emptyCenter.margins.passed, false);
+assert.equal(emptyCenter.balance.value, 0);
+assert.match(emptyCenter.stretch.message, /center fill below 80% \(maxDelta=0\.000\)/);
+
+// Edge strips may vary across their non-stretched dimension, including
+// wholly transparent rows/columns; corners aren't stretched in either axis.
+const edgeBands: PanelPaint = (x, y) => {
+  if (inCenterX(x) && inCenterY(y)) return basePixel;
+  if (inCenterX(x)) return y % 2 === 0 ? [x * 3, 0, 255, 0] : [64, 96, 128, 160];
+  if (inCenterY(y)) return x % 2 === 0 ? [0, y * 3, 255, 0] : [128, 96, 64, 220];
+  return [x * 3, y * 3, 255, 255];
+};
+assert.deepEqual(assertOrientationInvariant(edgeBands), opaqueCenter);
+
+// Alpha gaps along the stretch direction of each edge are not corners.
+for (const [gapX, gapY] of [
+  [panelSlice.left, 0],
+  [panelSlice.left, panelCenterBottom],
+  [0, panelSlice.top],
+  [panelCenterRight, panelSlice.top],
+] as const) {
+  const evidence = stretchEvidence((x, y) =>
+    x === gapX && y === gapY ? [128, 128, 128, 0] : basePixel,
+  );
+  assert.equal(evidence.stretch.passed, false);
+  assert.equal(evidence.balance.value, 0);
+}
+
+// Degenerate-but-valid margins may have no edges or a single center texel.
+assert.deepEqual(
+  stretchEvidence(() => basePixel, { left: 0, right: 0, top: 0, bottom: 0 }),
+  opaqueCenter,
+);
+assert.deepEqual(
+  stretchEvidence((x, y) => [x * 3, y * 3, 128, 255], {
+    left: 31,
+    right: 32,
+    top: 20,
+    bottom: 43,
+  }),
+  opaqueCenter,
 );
 
 // 5. crosshair profile with symmetric high-contrast reticle vs asymmetric failure.
