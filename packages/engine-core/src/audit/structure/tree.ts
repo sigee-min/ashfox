@@ -41,7 +41,7 @@ interface TreeCensus {
   readonly leaves: number;
   readonly groundBark: number;
   readonly exposedLeaves: number;
-  readonly connected: number;
+  readonly largestGroundedComponent: number;
   readonly height: number;
   readonly deadwoodOnly: boolean;
   readonly invalidStates: readonly string[];
@@ -65,18 +65,17 @@ const isSolid = (grid: StructureGrid, x: number, y: number, z: number): boolean 
 /** Grid row of the authored ground plane (authored `y = 0`); `origin_y` buries rows below it. */
 const groundRow = (grid: StructureGrid): number => -(grid.originY ?? 0);
 
-/** Voxels 26-connected to any ground-contact (authored `y = 0`) bark voxel. */
-const countGroundConnected = (grid: StructureGrid, classes: readonly StateClass[]): number => {
+/** Flood one 26-connected component, marking every member across subsequent searches. */
+const countComponent = (
+  grid: StructureGrid,
+  start: number,
+  seen: Uint8Array,
+  queue: number[],
+): number => {
   const [w, , d] = grid.size;
-  const seen = new Uint8Array(grid.voxels.length);
-  const queue: number[] = [];
-  const base = groundRow(grid) * w * d;
-  for (let i = base; i < base + w * d; i += 1) {
-    if (classes[grid.voxels[i]!] === 'bark') {
-      seen[i] = 1;
-      queue.push(i);
-    }
-  }
+  queue.length = 0;
+  seen[start] = 1;
+  queue.push(start);
   for (let head = 0; head < queue.length; head += 1) {
     const i = queue[head]!;
     const [x, y, z] = [i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d];
@@ -89,6 +88,23 @@ const countGroundConnected = (grid: StructureGrid, classes: readonly StateClass[
     }
   }
   return queue.length;
+};
+
+/** Largest 26-connected component with bark on the authored ground plane (`y = 0`). */
+const countLargestGroundedComponent = (
+  grid: StructureGrid,
+  classes: readonly StateClass[],
+): number => {
+  const [w, , d] = grid.size;
+  const seen = new Uint8Array(grid.voxels.length);
+  const queue: number[] = [];
+  const base = groundRow(grid) * w * d;
+  let largest = 0;
+  for (let i = base; i < base + w * d; i += 1) {
+    if (seen[i] || classes[grid.voxels[i]!] !== 'bark') continue;
+    largest = Math.max(largest, countComponent(grid, i, seen, queue));
+  }
+  return largest;
 };
 
 const isExposed = (grid: StructureGrid, x: number, y: number, z: number): boolean =>
@@ -140,7 +156,8 @@ const censusTree = (grid: StructureGrid): TreeCensus => {
   const barkNames = usedStates.filter((s) => classifyState(s) === 'bark');
   return {
     ...counts,
-    connected: counts.groundBark > 0 ? countGroundConnected(grid, classes) : 0,
+    largestGroundedComponent:
+      counts.groundBark > 0 ? countLargestGroundedComponent(grid, classes) : 0,
     height: counts.top + 1,
     deadwoodOnly:
       barkNames.length > 0 && barkNames.every((s) => parseBlockState(s).name === DEADWOOD),
@@ -158,7 +175,7 @@ const gate = (
 ): StructureAuditGate => ({ id, passed, message, targets, fix });
 
 const buildTreeGates = (grid: StructureGrid, c: TreeCensus): readonly StructureAuditGate[] => {
-  const connectedRatio = c.blockCount > 0 ? c.connected / c.blockCount : 0;
+  const connectedRatio = c.blockCount > 0 ? c.largestGroundedComponent / c.blockCount : 0;
   return [
     gate(
       'visible_geometry',
@@ -200,9 +217,9 @@ const buildTreeGates = (grid: StructureGrid, c: TreeCensus): readonly StructureA
     gate(
       'tree_connected',
       connectedRatio >= MIN_CONNECTED_RATIO,
-      `${Math.round(connectedRatio * 100)}% of voxels connect to the grounded trunk.`,
+      `${Math.round(connectedRatio * 100)}% of voxels belong to the largest grounded component.`,
       [],
-      'Attach floating canopy clusters to a limb.',
+      'Connect separate trunks and floating canopy clusters into one grounded tree.',
     ),
   ];
 };
