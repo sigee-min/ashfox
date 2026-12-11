@@ -4,7 +4,7 @@ import {
   EMPTY_CI_FLAGS,
   classifyChangedFiles,
   classifyPreviewScope,
-  detectCiFlags,
+  detectCiChanges,
   formatGithubOutput,
 } from './classifyCiChanges.mjs';
 
@@ -220,33 +220,50 @@ const quiet = (run) => {
   const warnings = [];
   console.warn = (line) => warnings.push(line);
   try {
-    return { flags: run(), warnings };
+    return { result: run(), warnings };
   } finally {
     console.warn = warn;
   }
 };
 assert.deepEqual(
-  detectCiFlags({ ...pr, eventName: 'push' }, () => assert.fail('push reads no diff')),
-  ALL_CI_FLAGS,
+  detectCiChanges({ ...pr, eventName: 'push' }, () => assert.fail('push reads no diff')),
+  { flags: ALL_CI_FLAGS, changedFiles: null },
 );
-const failed = quiet(() => detectCiFlags(pr, unreadable));
-assert.deepEqual(failed.flags, ALL_CI_FLAGS);
+const failed = quiet(() => detectCiChanges(pr, unreadable));
+assert.deepEqual(failed.result, { flags: ALL_CI_FLAGS, changedFiles: null });
 assert.match(failed.warnings[0], /classification failed \(fatal: bad revision\); running full/);
-assert.deepEqual(quiet(() => detectCiFlags({ ...pr, baseSha: '' })).flags, ALL_CI_FLAGS);
+assert.deepEqual(quiet(() => detectCiChanges({ ...pr, baseSha: '' })).result, {
+  flags: ALL_CI_FLAGS,
+  changedFiles: null,
+});
 assert.deepEqual(
-  detectCiFlags(pr, () => ['docs/index.md']),
-  { ...EMPTY_CI_FLAGS, site: true, docs: true },
+  detectCiChanges(pr, () => ['docs/index.md']),
+  { flags: { ...EMPTY_CI_FLAGS, site: true, docs: true }, changedFiles: ['docs/index.md'] },
   'a readable docs-only diff scopes to the docs and site tracks',
 );
 assert.deepEqual(
-  detectCiFlags(pr, () => []),
-  ALL_CI_FLAGS,
+  detectCiChanges(pr, () => []),
+  { flags: ALL_CI_FLAGS, changedFiles: [] },
   'an empty diff runs full',
 );
 assert.deepEqual(
-  detectCiFlags({ ...pr, files: ['packages/render-core/src/a.ts'] }, unreadable),
-  { ...EMPTY_CI_FLAGS, cli: true, site: true, docs: true, viewer: true },
+  detectCiChanges({ ...pr, files: ['packages/render-core/src/a.ts'] }, unreadable),
+  {
+    flags: { ...EMPTY_CI_FLAGS, cli: true, site: true, docs: true, viewer: true },
+    changedFiles: ['packages/render-core/src/a.ts'],
+  },
   'explicit --files skip the diff read',
+);
+assert.deepEqual(
+  detectCiChanges(pr, () => [
+    '.github/workflows/ci.yml',
+    ' packages\\engine-core\\tests\\program\\a.test.ts ',
+  ]),
+  {
+    flags: ALL_CI_FLAGS,
+    changedFiles: ['.github/workflows/ci.yml', 'packages/engine-core/tests/program/a.test.ts'],
+  },
+  'full-track classification still publishes the complete normalized diff',
 );
 
 console.log('classifyCiChanges.test ok');
