@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import preload from './ciRuntimeTracePreload.cjs';
-import { buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
+import { buildTestClosureIndex, findAffectedEffect, selectTestUnits } from './ciTestClosure.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PRELOAD = preload.PRELOAD_PATH;
 const ENGINE_RUNNER = path.join(ROOT, 'packages/engine-core/run.js');
-const ENGINE_SRC_DIR = path.join(ROOT, 'packages/engine-core/src');
+const TRACE_SCHEMA_VERSION = 2;
 
 const engineEnvironment = () => ({
   ...process.env,
@@ -20,12 +20,16 @@ const engineEnvironment = () => ({
   ASHFOX_TEST_SHARD: '',
 });
 
-const collectEngineSources = (dir, out = []) => {
+const collectEngineSources = (
+  root,
+  dir = path.join(root, 'packages/engine-core/src'),
+  out = [],
+) => {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) collectEngineSources(full, out);
+    if (entry.isDirectory()) collectEngineSources(root, full, out);
     else if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts')) {
-      out.push(path.relative(ROOT, full).replace(/\\/g, '/'));
+      out.push(path.relative(root, full).replace(/\\/g, '/'));
     }
   }
   return out.sort();
@@ -49,7 +53,7 @@ const readTraceUnits = (traceDir) => {
     const lines = readFileSync(path.join(traceDir, file), 'utf8').split('\n').filter(Boolean);
     for (const line of lines) {
       const rec = JSON.parse(line);
-      const prev = units[rec.unit] ?? { loaded: [], reads: [], unattributable: false };
+      const prev = units[rec.unit] ?? { loaded: [], reads: [], namespaceReads: [] };
       const loadedSet = new Set([...prev.loaded, ...rec.loaded]);
       const readSet = new Set([
         ...prev.reads.map(([m, e]) => `${m}\0${e}`),
@@ -58,7 +62,7 @@ const readTraceUnits = (traceDir) => {
       units[rec.unit] = {
         loaded: [...loadedSet].sort(),
         reads: [...readSet].sort().map((pair) => pair.split('\0')),
-        unattributable: prev.unattributable || Boolean(rec.unattributable),
+        namespaceReads: [...new Set([...prev.namespaceReads, ...rec.namespaceReads])].sort(),
         descendantActivity: Boolean(prev.descendantActivity || rec.descendantActivity),
       };
     }
@@ -70,34 +74,34 @@ const readTraceUnits = (traceDir) => {
   );
 };
 
-const buildUnitTraceIndex = (trace) => {
+const buildUnitTraceIndex = (trace, root) => {
   const index = new Map();
   for (const [unitId, rec] of Object.entries(trace.units)) {
-    const readModules = new Set(rec.reads.map(([mod]) => mod));
-    const loadedSet = new Set(rec.loaded);
-    index.set(unitId, { readModules, loadedSet, unattributable: Boolean(rec.unattributable) });
+    const readModules = new Set([...rec.reads.map(([mod]) => mod), ...rec.namespaceReads]);
+    const loadedSet = new Set(rec.loaded.map((file) => path.resolve(root, file)));
+    index.set(unitId, { entry: path.resolve(root, unitId), readModules, loadedSet });
   }
   return index;
 };
 
-const validateSourceFiles = (sourceFiles, closureIndex, unitObjects, traceIndex) => {
+const validateSourceFiles = (root, closureIndex, unitObjects, traceIndex) => {
   const exportReadViolations = [];
   const effectfulLoadViolations = [];
   const files = [];
 
-  for (const file of sourceFiles) {
+  for (const file of collectEngineSources(root)) {
     const previousViolations = exportReadViolations.length + effectfulLoadViolations.length;
     const selection = selectTestUnits(unitObjects, [file], {}, closureIndex);
     const selected = new Set(selection.selectedUnits.map((u) => u.id));
-    const affectedAbs = closureIndex.affectedEffects([file]) ?? new Set();
-    const affectedRel = [...affectedAbs].map((abs) => path.relative(ROOT, abs).replace(/\\/g, '/'));
-    for (const [unitId, info] of traceIndex) {
+    const effects = closureIndex.affectedEffects([file]);
+    for (const [unitId, { entry, readModules, loadedSet }] of traceIndex) {
       if (selected.has(unitId)) continue;
-      if (info.readModules.has(file) || (info.unattributable && info.loadedSet.has(file))) {
+      if (readModules.has(file)) {
         exportReadViolations.push({ file, unit: unitId });
       }
-      const effectfulModule = affectedRel.find((effect) => info.loadedSet.has(effect));
-      if (effectfulModule) {
+      const effect = findAffectedEffect(effects, entry, loadedSet);
+      if (effect) {
+        const effectfulModule = path.relative(root, effect).replace(/\\/g, '/');
         effectfulLoadViolations.push({ file, effectfulModule, unit: unitId });
       }
     }
@@ -110,7 +114,10 @@ const validateSourceFiles = (sourceFiles, closureIndex, unitObjects, traceIndex)
   return { files, exportReadViolations, effectfulLoadViolations };
 };
 
-const validateRuntimeTrace = (trace, traceSha256, expectedUnits) => {
+export const validateRuntimeTrace = (trace, traceSha256, expectedUnits, root = ROOT) => {
+  if (trace.schemaVersion !== TRACE_SCHEMA_VERSION) {
+    throw new Error(`Runtime trace must use schema version ${TRACE_SCHEMA_VERSION}.`);
+  }
   const { headSha, shard, runnerExitCode } = trace;
   const unitObjects = expectedUnits.map((id) => ({
     kind: 'engine',
@@ -118,10 +125,10 @@ const validateRuntimeTrace = (trace, traceSha256, expectedUnits) => {
     cost: 1,
     exclusive: false,
   }));
-  const closureIndex = buildTestClosureIndex(ROOT, new Map());
-  const traceIndex = buildUnitTraceIndex(trace);
+  const closureIndex = buildTestClosureIndex(root);
+  const traceIndex = buildUnitTraceIndex(trace, root);
   const { files, exportReadViolations, effectfulLoadViolations } = validateSourceFiles(
-    collectEngineSources(ENGINE_SRC_DIR),
+    root,
     closureIndex,
     unitObjects,
     traceIndex,
@@ -129,15 +136,15 @@ const validateRuntimeTrace = (trace, traceSha256, expectedUnits) => {
   const untraceableUnits = expectedUnits.filter((id) => !traceIndex.has(id));
   const expectedIds = new Set(expectedUnits);
   const unexpectedUnits = [...traceIndex.keys()].filter((id) => !expectedIds.has(id)).sort();
-  const unattributableUnits = Object.keys(trace.units).filter(
-    (id) => trace.units[id].unattributable,
+  const namespaceReadUnits = Object.keys(trace.units).filter(
+    (id) => trace.units[id].namespaceReads.length > 0,
   );
   const descendantUnits = unitObjects.filter(({ id }) => trace.units[id]?.descendantActivity);
   const descendantFallbackViolations = descendantUnits
     .filter((unit) => !closureIndex.resolveUnit(unit, {}).always)
     .map(({ id }) => id);
   return {
-    schemaVersion: 1,
+    schemaVersion: TRACE_SCHEMA_VERSION,
     shard,
     headSha,
     traceSha256,
@@ -148,7 +155,7 @@ const validateRuntimeTrace = (trace, traceSha256, expectedUnits) => {
     unitsTraced: Object.keys(trace.units).length,
     untraceableUnits,
     unexpectedUnits,
-    unattributableUnits,
+    namespaceReadUnits,
     descendantUnits: descendantUnits.map(({ id }) => id),
     descendantFallbackViolations,
     exportReadViolations,
@@ -163,6 +170,37 @@ const validateRuntimeTrace = (trace, traceSha256, expectedUnits) => {
   };
 };
 
+// The PR-head slice is independent of the merge-ref plan. Feed its exact unit
+// list to the same installer, then apply the exported environment to the runner.
+export const prepareTraceEnvironment = (root, scratch, expectedUnits, env) => {
+  if (env.GITHUB_ACTIONS !== 'true') return env;
+  const planDir = path.join(scratch, 'ci-plan');
+  const envFile = path.join(scratch, 'native-env');
+  const pathFile = path.join(scratch, 'native-path');
+  mkdirSync(planDir);
+  writeFileSync(
+    path.join(planDir, 'test-plan.json'),
+    JSON.stringify({
+      jobs: [{ engine: expectedUnits }],
+    }),
+  );
+  for (const file of [envFile, pathFile]) writeFileSync(file, '');
+  execFileSync('bash', [path.join(root, '.github/scripts/native-wire.sh'), '1'], {
+    cwd: scratch,
+    stdio: 'inherit',
+    env: { ...env, GITHUB_ENV: envFile, GITHUB_PATH: pathFile },
+  });
+  const lines = (file) => readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean);
+  const nativeEnv = Object.fromEntries(
+    lines(envFile).map((line) => {
+      const separator = line.indexOf('=');
+      return [line.slice(0, separator), line.slice(separator + 1)];
+    }),
+  );
+  const nativePath = lines(pathFile).reverse();
+  return { ...env, ...nativeEnv, PATH: [...nativePath, env.PATH].join(path.delimiter) };
+};
+
 const captureRuntimeTrace = (outDir, shard) => {
   const expectedUnits = listEngineUnits(shard);
   const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-runtime-trace-'));
@@ -173,12 +211,13 @@ const captureRuntimeTrace = (outDir, shard) => {
     mkdirSync(traceDir);
     mkdirSync(fixtureDir);
     writeFileSync(listFile, JSON.stringify(expectedUnits));
+    const env = prepareTraceEnvironment(ROOT, scratch, expectedUnits, engineEnvironment());
     const existingOpts = process.env.NODE_OPTIONS ? `${process.env.NODE_OPTIONS} ` : '';
     const res = spawnSync(process.execPath, [ENGINE_RUNNER], {
       cwd: ROOT,
       stdio: 'inherit',
       env: {
-        ...engineEnvironment(),
+        ...env,
         NODE_OPTIONS: `${existingOpts}--require ${PRELOAD}`,
         ASHFOX_RUNTIME_TRACE_DIR: traceDir,
         ASHFOX_FIXTURE_CACHE_DIR: fixtureDir,
@@ -191,7 +230,7 @@ const captureRuntimeTrace = (outDir, shard) => {
     }).trim();
     const units = readTraceUnits(traceDir);
     const trace = {
-      schemaVersion: 1,
+      schemaVersion: TRACE_SCHEMA_VERSION,
       shard,
       headSha,
       nodeVersion: process.version,
@@ -241,7 +280,7 @@ const main = () => {
     `Runtime trace validation: shard=${validation.shard} sha256=${validation.traceSha256} ` +
       `filesChecked=${validation.filesChecked} units=${validation.unitsTraced}/${validation.unitsExpected} ` +
       `untraceable=${validation.untraceableUnits.length} unexpected=${validation.unexpectedUnits.length} ` +
-      `unattributable=${validation.unattributableUnits.length} ` +
+      `namespaceReadUnits=${validation.namespaceReadUnits.length} ` +
       `descendantFallbackViolations=${validation.descendantFallbackViolations.length} ` +
       `exportReadViolations=${validation.exportReadViolations.length} ` +
       `effectfulLoadViolations=${validation.effectfulLoadViolations.length} ok=${validation.ok}`,

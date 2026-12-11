@@ -6,6 +6,10 @@ const path = require('node:path');
 const childProcess = require('node:child_process');
 const workerThreads = require('node:worker_threads');
 
+const originalOwnNames = Object.getOwnPropertyNames;
+const cjsCopyHelper =
+  /^(var __defProp\d* = Object\.defineProperty;\nvar __getOwnPropDesc\d* = Object\.getOwnPropertyDescriptor;\nvar __getOwnPropNames\d* = )Object\.getOwnPropertyNames(?=;\nvar __hasOwnProp\d* = Object\.prototype\.hasOwnProperty;\nvar __copyProps\d* = )/m;
+
 const watchDescendantLaunches = (onLaunch) => {
   const watchCall = (owner, name) => {
     const original = owner[name];
@@ -30,7 +34,7 @@ if (TRACE_DIR) {
   const ROOT = path.resolve(__dirname, '..', '..');
   const norm = (file) => path.relative(ROOT, file).replace(/\\/g, '/');
   const isRepoFile = (file) => {
-    if (!file || !path.isAbsolute(file)) return false;
+    if (!file || file === __filename || !path.isAbsolute(file)) return false;
     const rel = norm(file);
     return !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.startsWith('node_modules/');
   };
@@ -45,7 +49,7 @@ if (TRACE_DIR) {
   let currentUnit = null;
   let loaded = new Set();
   let reads = new Set();
-  let unattributable = false;
+  let namespaceReads = new Set();
   let descendantActivity = false;
   let seq = 0;
   let innerGetterFired = false;
@@ -62,7 +66,7 @@ if (TRACE_DIR) {
       unit: currentUnit,
       loaded: [...loaded].sort(),
       reads: [...reads].sort().map((pair) => pair.split('\0')),
-      unattributable,
+      namespaceReads: [...namespaceReads].sort(),
       descendantActivity,
     };
     const outFile = path.join(TRACE_DIR, `${process.pid}-${seq++}.ndjson`);
@@ -70,7 +74,7 @@ if (TRACE_DIR) {
     currentUnit = null;
     loaded = new Set();
     reads = new Set();
-    unattributable = false;
+    namespaceReads = new Set();
     descendantActivity = false;
   };
 
@@ -110,6 +114,14 @@ if (TRACE_DIR) {
 
   const origCompile = Module.prototype._compile;
   Module.prototype._compile = function patchedCompile(content, filename) {
+    if (/\.tsx?$/.test(filename) && isRepoFile(filename)) {
+      // esbuild enumerates exports to wire CommonJS getters. Reading the
+      // resulting getters or enumerating the namespace in source still counts.
+      content = content.replace(
+        cjsCopyHelper,
+        (_, binding) => `${binding}require(${JSON.stringify(__filename)}).originalOwnNames`,
+      );
+    }
     const result = origCompile.call(this, content, filename);
     if (isRepoFile(filename)) {
       const rel = norm(filename);
@@ -151,19 +163,23 @@ if (TRACE_DIR) {
     return origLoad.call(this, request, parent, isMain);
   };
 
+  const recordNamespaceRead = (target) => {
+    if (!currentUnit) return;
+    const rel = trackedExports.get(target);
+    if (rel) namespaceReads.add(rel);
+  };
+
   for (const method of ['keys', 'entries', 'values', 'getOwnPropertyNames']) {
     const orig = Object[method];
     Object[method] = function patchedObjectMethod(target) {
-      if (currentUnit && trackedExports.has(target)) {
-        unattributable = true;
-      }
+      recordNamespaceRead(target);
       return orig.call(this, target);
     };
   }
 
   const originalOwnKeys = Reflect.ownKeys;
   Reflect.ownKeys = function patchedOwnKeys(target) {
-    if (currentUnit && trackedExports.has(target)) unattributable = true;
+    recordNamespaceRead(target);
     return originalOwnKeys(target);
   };
 
@@ -177,4 +193,4 @@ if (TRACE_DIR) {
   process.on('beforeExit', flushUnit);
 }
 
-module.exports = { PRELOAD_PATH: __filename };
+module.exports = { PRELOAD_PATH: __filename, originalOwnNames };

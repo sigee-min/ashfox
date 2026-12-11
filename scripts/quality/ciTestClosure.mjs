@@ -189,6 +189,15 @@ export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
   };
 };
 
+// The test entry is the workload. Only initialization of its dependencies can
+// require selection independently of an export read.
+export const findAffectedEffect = (effects, entry, loaded) => {
+  for (const file of effects) {
+    if (file !== entry && loaded.has(file)) return file;
+  }
+  return undefined;
+};
+
 export const selectTestUnits = (units, changedFiles, captureGroups, closureIndex) => {
   const startedAt = Date.now();
   closureIndex ??= buildTestClosureIndex(ROOT, readChangedBaseSources(ROOT, changedFiles));
@@ -222,7 +231,7 @@ export const selectTestUnits = (units, changedFiles, captureGroups, closureIndex
       (unit.kind === 'engine' ? allEngine : allCli) ||
       [...effective].some((file) => info.files.has(file)) ||
       effects === null ||
-      [...effects].some((file) => file !== info.entry && info.eager.has(file)) ||
+      findAffectedEffect(effects, info.entry, info.eager) ||
       normalized.some((file) =>
         [...info.dataRoots].some((root) => file === root || file.startsWith(`${root}/`)),
       )

@@ -14,7 +14,12 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listEngineUnits } from './ciRuntimeTrace.mjs';
+import { transformSync } from 'esbuild';
+import {
+  listEngineUnits,
+  prepareTraceEnvironment,
+  validateRuntimeTrace,
+} from './ciRuntimeTrace.mjs';
 import { assertExactPartition, CI_PLAN } from './ciShardPlan.mjs';
 import { scanRuntimeReads } from './ciRuntimeReads.mjs';
 import { buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
@@ -122,6 +127,10 @@ const runPreloadFixture = (name, source) => {
     "Object.defineProperty(exports, 'cleanVec3', { configurable: true, enumerable: true, get: () => true });",
   );
   write(descendantModule, 'exports.color = true;');
+  write(
+    'packages/engine-core/src/barrel.ts',
+    transformSync("export * from './textures/colorSpace.ts';", { format: 'cjs' }).code,
+  );
   const fixture = `
     const { createRequire } = require('node:module');
     const [runner, testFile, target] = process.argv.slice(1);
@@ -174,19 +183,19 @@ const testShardValidation = () => {
   const index = shards.findIndex((units) => units.includes(math));
   const shard = `${index + 1}/${total}`;
   const expected = shards[index];
-  const emptyRecord = { loaded: [], reads: [] };
+  const emptyRecord = { loaded: [], reads: [], namespaceReads: [] };
   const mathRecord = runPreloadFixture('named', '');
   assert.ok(
     mathRecord.reads.some(
       ([file, name]) => file === 'packages/engine-core/src/math/vec3.ts' && name === 'cleanVec3',
     ),
   );
-  assert.equal(mathRecord.unattributable, false);
+  assert.deepEqual(mathRecord.namespaceReads, []);
   assert.equal(mathRecord.descendantActivity, false);
 
   const units = Object.fromEntries(expected.map((unit) => [unit, emptyRecord]));
   units[math] = mathRecord;
-  const trace = { shard, runnerExitCode: 0, units };
+  const trace = { schemaVersion: 2, shard, runnerExitCode: 0, units };
   const tracePath = path.join(scratch, 'runtime-trace.json');
   writeFileSync(tracePath, JSON.stringify(trace));
   assert.match(
@@ -206,14 +215,98 @@ const testShardValidation = () => {
   );
 };
 
+const testEffectAndReadValidation = () => {
+  const fixtureRoot = path.join(scratch, 'effect-and-read');
+  const write = fixtureWriter(fixtureRoot);
+  const leaf = 'packages/engine-core/src/leaf.ts';
+  const barrel = 'packages/engine-core/src/index.ts';
+  const helper = 'packages/engine-core/tests/support/effect.ts';
+  write('package.json', '{"workspaces":[]}');
+  write('tsconfig.json', '{}');
+  write(leaf, 'export const leaf = true;');
+  write(descendantModule, 'export const color = true;');
+  write(barrel, "export { leaf } from './leaf'; export { color } from './textures/colorSpace';");
+  write(helper, "import { color } from '../../src/textures/colorSpace'; console.log(color);");
+  write(math, "import { leaf } from '../../src'; if (!leaf) throw Error('missing leaf');");
+
+  const record = {
+    loaded: [math, barrel, leaf, descendantModule],
+    reads: [[leaf, 'leaf']],
+    namespaceReads: [leaf],
+  };
+  const validate = (unit) =>
+    validateRuntimeTrace(
+      {
+        schemaVersion: 2,
+        shard: '1/1',
+        runnerExitCode: 0,
+        units: { [math]: unit },
+      },
+      '',
+      [math],
+      fixtureRoot,
+    );
+  assert.equal(validate(record).ok, true, 'ignore the test entry and unread eager modules');
+  const missingRead = validate({ ...record, namespaceReads: [descendantModule] });
+  assert.equal(missingRead.ok, false);
+  assert.deepEqual(missingRead.exportReadViolations, [{ file: descendantModule, unit: math }]);
+  const missingEffect = validate({ ...record, loaded: [...record.loaded, helper] });
+  assert.equal(missingEffect.ok, false);
+  assert.deepEqual(missingEffect.effectfulLoadViolations, [
+    { file: descendantModule, effectfulModule: helper, unit: math },
+  ]);
+};
+
+const testNativeTraceEnvironment = () => {
+  const fixtureRoot = path.join(scratch, 'native-env');
+  const write = fixtureWriter(fixtureRoot);
+  const nativeUnit = 'packages/engine-core/tests/export/gamewire.test.ts';
+  write(
+    '.github/scripts/native-wire.sh',
+    `
+set -eu
+test "$1" = 1
+case "$(cat ci-plan/test-plan.json)" in
+  *'"engine":["${nativeUnit}"]'*)
+    printf '%s\\n' '/fixture/bin' '/fixture/dotnet' >> "$GITHUB_PATH"
+    printf '%s\\n' 'DOTNET_ROOT=/fixture/dotnet' 'NATIVE_VALUE=a=b' >> "$GITHUB_ENV"
+    ;;
+  *'"engine":["${math}"]'*) ;;
+  *) exit 1 ;;
+esac
+`,
+  );
+  const env = { GITHUB_ACTIONS: 'true', PATH: process.env.PATH };
+  const prepare = (name, unit, runnerEnv = env) =>
+    prepareTraceEnvironment(fixtureRoot, mkdtempSync(path.join(scratch, name)), [unit], runnerEnv);
+  const local = { ...env, GITHUB_ACTIONS: '' };
+  assert.equal(prepare('local', nativeUnit, local), local);
+  assert.deepEqual(prepare('skip', math), env);
+  assert.deepEqual(prepare('native', nativeUnit), {
+    ...env,
+    PATH: ['/fixture/dotnet', '/fixture/bin', env.PATH].join(path.delimiter),
+    DOTNET_ROOT: '/fixture/dotnet',
+    NATIVE_VALUE: 'a=b',
+  });
+};
+
 try {
   testCallbackCatalogs();
   testWorkflow();
   testDescendantFallback();
   testShardValidation();
+  testEffectAndReadValidation();
+  testNativeTraceEnvironment();
   const namespace = runPreloadFixture('namespace', 'Object.keys(require(target));');
-  assert.equal(namespace.unattributable, true, 'namespace enumeration triggers fallback');
+  assert.deepEqual(namespace.namespaceReads, [descendantModule]);
   assert.ok(namespace.loaded.includes(descendantModule));
+  const barrel = runPreloadFixture(
+    'barrel',
+    "require(target.replace('textures/colorSpace', 'barrel'));",
+  );
+  assert.ok(barrel.loaded.includes(descendantModule));
+  assert.ok(!barrel.loaded.includes('scripts/quality/ciRuntimeTracePreload.cjs'));
+  assert.deepEqual(barrel.namespaceReads, [], 'CommonJS export wiring does not read the namespace');
 
   const code = `
     const code = 'require(' + JSON.stringify(target) + ');';
