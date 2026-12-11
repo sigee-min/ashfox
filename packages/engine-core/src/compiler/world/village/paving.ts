@@ -75,20 +75,76 @@ export const isPlazaCobble = (village: PlannedVillage, dx: number, dz: number): 
   return Math.abs(Math.sin(off)) * dist <= DRAIN_HALF_M;
 };
 
+type LanePoint = WorldCompiledLane['points'][number];
+
+type LaneBounds = { readonly bounds: Readonly<WorldBox> } & (
+  | { readonly segment: readonly [LanePoint, LanePoint] }
+  | { readonly children: readonly [LaneBounds, LaneBounds] }
+);
+
+const segmentBounds = (a: LanePoint, b: LanePoint): LaneBounds => {
+  // Bound the same interpolation used by the distance test, including rounding at t = 1.
+  const x = a[0] + (b[0] - a[0]);
+  const z = a[2] + (b[2] - a[2]);
+  return {
+    bounds: [Math.min(a[0], x), Math.max(a[0], x), Math.min(a[2], z), Math.max(a[2], z)],
+    segment: [a, b],
+  };
+};
+
+/** Group consecutive segments in a balanced hierarchy, with one segment per leaf. */
+const indexLane = (points: readonly LanePoint[], first: number, last: number): LaneBounds => {
+  if (last - first <= 1) return segmentBounds(points[first]!, points[last]!);
+  const middle = first + Math.floor((last - first) / 2);
+  const left = indexLane(points, first, middle);
+  const right = indexLane(points, middle, last);
+  return {
+    bounds: [
+      Math.min(left.bounds[0], right.bounds[0]),
+      Math.max(left.bounds[1], right.bounds[1]),
+      Math.min(left.bounds[2], right.bounds[2]),
+      Math.max(left.bounds[3], right.bounds[3]),
+    ],
+    children: [left, right],
+  };
+};
+
+const withinLane = (lane: LaneBounds, x: number, z: number, halfWidth: number): boolean => {
+  const [minX, maxX, minZ, maxZ] = lane.bounds;
+  if (
+    minX - x > halfWidth ||
+    x - maxX > halfWidth ||
+    minZ - z > halfWidth ||
+    z - maxZ > halfWidth
+  ) {
+    return false;
+  }
+  if ('segment' in lane) return distToPolyline2d(x, z, lane.segment) <= halfWidth;
+  const [left, right] = lane.children;
+  return withinLane(left, x, z, halfWidth) || withinLane(right, x, z, halfWidth);
+};
+
 const repaveLane = (
   lane: WorldCompiledLane,
   surface: number,
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
 ): void => {
-  const reach = Math.ceil(lane.width * 0.5);
-  for (const [px, , pz] of lane.points) {
+  const { points } = lane;
+  if (points.length === 0) return;
+  const halfWidth = lane.width * 0.5;
+  const reach = Math.ceil(halfWidth);
+  const index = indexLane(points, 0, points.length - 1);
+
+  // Distances are tested at vertex-relative samples. Each sample rounds to a grid cell for painting.
+  for (const [px, , pz] of points) {
     for (let dz = -reach; dz <= reach; dz += env.cellSize) {
       for (let dx = -reach; dx <= reach; dx += env.cellSize) {
-        const idx = gridCellIndex(env, px + dx, pz + dz);
-        if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
-        if (distToPolyline2d(px + dx, pz + dz, lane.points) > lane.width * 0.5) continue;
-        env.roadSurface[idx] = surface;
+        const x = px + dx;
+        const z = pz + dz;
+        const idx = gridCellIndex(env, x, z);
+        const blocked = buildingsMask[idx] || env.roadMask[idx]! < 0.9;
+        if (!blocked && withinLane(index, x, z, halfWidth)) env.roadSurface[idx] = surface;
       }
     }
   }
