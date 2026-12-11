@@ -119,57 +119,33 @@ const allOpsRaw = {
 
 const instrumentDocForSdfCounts = (doc: SpriteDocument) => {
   const counts = { ellipse: 0, blade: 0, part: 0, erase: 0 };
+  const countReads = <T extends object, K extends keyof T>(
+    value: T,
+    key: K,
+    counter: keyof typeof counts,
+  ): T => {
+    const original = value[key];
+    return Object.defineProperty({ ...value }, key, {
+      enumerable: true,
+      get: () => {
+        counts[counter] += 1;
+        return original;
+      },
+    });
+  };
   const layers: SpriteLayer[] = doc.item.layers.map((layer) => {
     if (layer.op === 'shape' && layer.shape.kind === 'ellipse') {
-      const baseRx = layer.shape.rx;
-      const shape = { ...layer.shape };
-      Object.defineProperty(shape, 'rx', {
-        enumerable: true,
-        get: () => {
-          counts.ellipse += 1;
-          return baseRx;
-        },
-      });
-      return { ...layer, shape };
+      return { ...layer, shape: countReads(layer.shape, 'rx', 'ellipse') };
     }
     if (layer.op === 'shape' && layer.shape.kind === 'blade') {
-      const baseBelly = layer.shape.belly;
-      const shape = { ...layer.shape };
-      Object.defineProperty(shape, 'belly', {
-        enumerable: true,
-        get: () => {
-          counts.blade += 1;
-          return baseBelly;
-        },
-      });
-      return { ...layer, shape };
+      return { ...layer, shape: countReads(layer.shape, 'belly', 'blade') };
     }
     if (layer.op === 'erase' && layer.shape.kind === 'rect') {
-      const baseW = layer.shape.width;
-      const shape = { ...layer.shape };
-      Object.defineProperty(shape, 'width', {
-        enumerable: true,
-        get: () => {
-          counts.erase += 1;
-          return baseW;
-        },
-      });
-      return { ...layer, shape };
+      return { ...layer, shape: countReads(layer.shape, 'width', 'erase') };
     }
     return layer;
   });
-  const masks = doc.masks.map((mask) => {
-    const baseShapes = mask.shapes;
-    const wrapped = { ...mask };
-    Object.defineProperty(wrapped, 'shapes', {
-      enumerable: true,
-      get: () => {
-        counts.part += 1;
-        return baseShapes;
-      },
-    });
-    return wrapped;
-  });
+  const masks = doc.masks.map((mask) => countReads(mask, 'shapes', 'part'));
   return {
     counts,
     doc: { ...doc, masks, item: { ...doc.item, layers } },
