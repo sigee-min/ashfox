@@ -28,14 +28,6 @@ const DOMAIN_ENGINE_ENTRIES = Object.freeze({
   ...Object.fromEntries(SHOWCASE_DOMAINS.map((domain) => [domain, ASSET_BUILD_ENTRY])),
   std: runtimeEntry('@ashfox/engine-core'),
 });
-const PREFERRED_SUBSET_ENTRIES = Object.freeze({
-  models: 'goblin_raider',
-  sprites: 'iron_sword',
-  sounds: 'storm',
-  vfx: 'flame_cleave',
-  structures: 'tavern',
-  worlds: ['thornhold_basin', 'metro_crossing'],
-});
 
 const toRepoRel = (root, filePath) => path.relative(root, filePath).replace(/\\/g, '/');
 
@@ -362,15 +354,6 @@ const collectKeptFromVisited = (config, visitedFiles, joinPackagePath) => {
   return { keptEntries, keptModules };
 };
 
-const pickSubsetSeedEntries = (pkg) => {
-  const preferred = PREFERRED_SUBSET_ENTRIES[pkg.name];
-  const names = Array.isArray(preferred) ? preferred : preferred ? [preferred] : [];
-  const matched = names
-    .map((name) => pkg.manifest.entries.find((e) => e.name === name))
-    .filter(Boolean);
-  return matched.length > 0 ? matched : [pkg.manifest.entries[0]];
-};
-
 const allEntries = (config) =>
   config.packages.flatMap((pkg) => pkg.manifest.entries.map((entry) => ({ pkg, entry })));
 
@@ -447,34 +430,6 @@ const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null
   };
 };
 
-const determinismSubsetSnapshot = (snapshot) => {
-  const metaByPath = sourceMetadata(snapshot);
-  const seeds = snapshot.config.packages.flatMap((pkg) =>
-    pkg.manifest.entries.length === 0
-      ? []
-      : pickSubsetSeedEntries(pkg).map((entry) => ({ pkg, entry })),
-  );
-  const { keptEntries, keptModules, visitedFiles } = traceSeeds(snapshot.config, metaByPath, seeds);
-  assertCompleteClosure(snapshot, metaByPath);
-  if (keptEntries.size >= allEntries(snapshot.config).length) return { snapshot, subset: false };
-  const { elaborateModelVariants, joinPackagePath } = require('@ashfox/engine-core');
-  const entryLookup = buildEntryLookup(snapshot.config, snapshot.files, {
-    elaborateModelVariants,
-    joinPackagePath,
-  });
-  return {
-    subset: true,
-    snapshot: sliceSnapshotByVisited(
-      snapshot,
-      keptEntries,
-      keptModules,
-      visitedFiles,
-      null,
-      entryLookup,
-    ),
-  };
-};
-
 const assertBundleCoverage = (snapshot, bundle) => {
   const expected = [...snapshot.config.exports, ...(snapshot.config.packs ?? [])].map(
     (item) => item.name,
@@ -493,7 +448,6 @@ module.exports = Object.freeze({
   assertBundleCoverage,
   assertDomainClosures,
   buildDomainClosures,
-  determinismSubsetSnapshot,
   narrowSnapshotToDomains,
   selectProductScope,
 });

@@ -12,7 +12,6 @@ const {
   SHOWCASE_DOMAINS,
   assertBundleCoverage,
   buildDomainClosures,
-  determinismSubsetSnapshot,
   narrowSnapshotToDomains,
   selectProductScope,
 } = require('./productSubset');
@@ -142,10 +141,7 @@ const classifyReceiptFile = (filePath, domainMap) => {
   throw new Error(`Product oracle cannot classify receipt file "${filePath}"`);
 };
 
-const buildShowcaseDomainReports = async (
-  build,
-  { scope, rawSnapshot, subset = false, noCache = false } = {},
-) => {
+const buildShowcaseDomainReports = async (build, { scope, rawSnapshot, noCache = false } = {}) => {
   const input = 'showcase/.ashfoxworkspace';
   const baseSnapshot = rawSnapshot ?? build.readSnapshot(path.join(ROOT, input));
   const selected = scope ? scope.domains : DOMAINS;
@@ -153,9 +149,7 @@ const buildShowcaseDomainReports = async (
     ? narrowSnapshotToDomains(baseSnapshot, selected, scope.packs)
     : { snapshot: baseSnapshot };
   if (!narrowed.snapshot) return { reports: {}, artifacts: [], domainMap: new Map() };
-  const snapshot = subset
-    ? determinismSubsetSnapshot(narrowed.snapshot).snapshot
-    : narrowed.snapshot;
+  const snapshot = narrowed.snapshot;
   const bundle = await build.compileNodeBundle(
     snapshot,
     TOOLCHAIN,
@@ -249,44 +243,6 @@ const collectAllDomains = async (build, engine, options = {}) => {
   return showcase;
 };
 
-const stripWorkspaceHash = (bytes) => {
-  const clone = { ...JSON.parse(Buffer.from(bytes).toString('utf8')) };
-  delete clone.workspaceHash;
-  delete clone.revision;
-  return JSON.stringify(canonical(clone));
-};
-
-const compareSubsetReports = (expected, actual, domain, expArtifacts, actArtifacts) => {
-  if (domain === 'std') return compareReports(expected, actual);
-  const expInput = expected.inputs[0];
-  const actInput = actual.inputs[0];
-  if (!expInput || !actInput) return compareReports(expected, actual);
-  const expAssets = new Map((expInput.assets || []).map((a) => [a.id, JSON.stringify(a)]));
-  const expFiles = new Map((expInput.files || []).map((f) => [f.path, f.sha256]));
-  const diffs = [];
-  const actFiles = new Set((actInput.files || []).map((file) => file.path));
-  const actIds = new Set((actInput.assets || []).map((asset) => asset.id));
-  for (const file of expFiles.keys()) {
-    if (actIds.has(file.split('/')[1]) && !actFiles.has(file)) diffs.push(file);
-  }
-  for (const asset of actInput.assets || []) {
-    if (expAssets.get(asset.id) !== JSON.stringify(asset)) diffs.push(`asset:${asset.id}`);
-  }
-  for (const file of actInput.files || []) {
-    if (domain === CATALOG_DOMAIN && file.path === CATALOG_PATH) continue;
-    if (expFiles.get(file.path) === file.sha256) continue;
-    if (file.path.endsWith('/ashfox-lineage.json')) {
-      const a = expArtifacts.get(file.path);
-      const b = actArtifacts.get(file.path);
-      if (a && b && stripWorkspaceHash(a) === stripWorkspaceHash(b)) continue;
-    }
-    diffs.push(file.path);
-  }
-  return diffs.length
-    ? [`${actInput.input}: output changed (${diffs.slice(0, 5).join(', ')})`]
-    : [];
-};
-
 /** Returns human-readable differences between two oracle reports. */
 const compareReports = (expected, actual) => {
   const differences = [];
@@ -313,11 +269,10 @@ const compareReports = (expected, actual) => {
 };
 
 const ORACLE_USAGE =
-  'Usage: node products.js [--full-determinism] [--cache-keys] [--hydrate-cache] [--github-output <path>] [--glb-shard <i/n> | --determinism-only]';
+  'Usage: node products.js [--cache-keys] [--hydrate-cache] [--github-output <path>] [--glb-shard <i/n> | --determinism-only]';
 
-const parseOracleArgs = (argv, env) => {
+const parseOracleArgs = (argv) => {
   const options = {
-    fullDeterminism: env.ASHFOX_FULL_DETERMINISM === '1',
     glbShard: null,
     glb: true,
     determinism: true,
@@ -327,8 +282,7 @@ const parseOracleArgs = (argv, env) => {
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--full-determinism') options.fullDeterminism = true;
-    else if (arg === '--determinism-only') options.glb = false;
+    if (arg === '--determinism-only') options.glb = false;
     else if (arg === '--cache-keys') options.cacheKeys = true;
     else if (arg === '--hydrate-cache') options.hydrateCache = true;
     else if (arg === '--github-output') options.githubOutput = argv[++i] ?? '';
@@ -379,21 +333,12 @@ const timed = async (label, work) => {
   return result;
 };
 
-const runDeterminism = (pass1, pass2, fullDeterminism, domains = DOMAINS) => {
-  const expArtifacts = new Map(pass1.artifacts.map((a) => [a.path, a.bytes]));
-  const actArtifacts = new Map(pass2.artifacts.map((a) => [a.path, a.bytes]));
+const runDeterminism = (pass1, pass2, domains = DOMAINS) => {
   const allDiffs = [];
   for (const domain of domains) {
-    const diffs = fullDeterminism
-      ? compareReports(pass1.reports[domain], pass2.reports[domain])
-      : compareSubsetReports(
-          pass1.reports[domain],
-          pass2.reports[domain],
-          domain,
-          expArtifacts,
-          actArtifacts,
-        );
-    for (const diff of diffs) allDiffs.push(`[${domain}] ${diff}`);
+    for (const diff of compareReports(pass1.reports[domain], pass2.reports[domain])) {
+      allDiffs.push(`[${domain}] ${diff}`);
+    }
   }
   if (allDiffs.length) {
     console.error('ashfox product oracle determinism check failed. Differences:');
@@ -447,22 +392,14 @@ const runOraclePasses = async (build, engine, rawSnapshot, scope, options) => {
     if (!glbOk) return false;
   }
   if (!options.determinism) return true;
-  const representativeRun =
-    scope.reason === 'full-scope' && process.env.ASHFOX_CI_EVENT !== 'pull_request';
-  const fullDeterminism = options.fullDeterminism || !representativeRun;
   const pass2 = await timed('pass 2 (no cache)', () =>
-    collectAllDomains(build, engine, {
-      scope,
-      rawSnapshot,
-      subset: !fullDeterminism,
-      noCache: true,
-    }),
+    collectAllDomains(build, engine, { scope, rawSnapshot, noCache: true }),
   );
-  return runDeterminism(pass1, pass2, fullDeterminism, scope.domains);
+  return runDeterminism(pass1, pass2, scope.domains);
 };
 
 const main = async () => {
-  const options = parseOracleArgs(process.argv.slice(2), process.env);
+  const options = parseOracleArgs(process.argv.slice(2));
   if (options.hydrateCache) {
     const count = hydrateDomainCaches(DOMAIN_CACHE_DIR, SHOWCASE_CACHE_DIR, SHOWCASE_DOMAINS);
     console.log(`ashfox product oracle: hydrated ${count} domain cache files`);
