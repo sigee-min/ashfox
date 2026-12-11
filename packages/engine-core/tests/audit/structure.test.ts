@@ -96,12 +96,13 @@ const fillBox = (
   }
 };
 
-const buildBareBox = (opts: { readonly door?: boolean; readonly roof?: boolean }) => {
-  const g = makeGrid([9, 7, 9]);
+const buildBareBox = (opts: { readonly door?: boolean; readonly roof?: boolean }, height = 4) => {
+  const g = makeGrid([9, height + 3, 9]);
   fillBox(g.set, [1, 0, 1], [7, 0, 7], 'minecraft:cobblestone');
-  fillBox(g.set, [1, 1, 1], [7, 4, 7], 'minecraft:cobblestone');
-  fillBox(g.set, [2, 1, 2], [6, 4, 6], 'minecraft:air');
-  if (opts.roof !== false) fillBox(g.set, [1, 5, 1], [7, 5, 7], 'minecraft:stone');
+  fillBox(g.set, [1, 1, 1], [7, height, 7], 'minecraft:cobblestone');
+  fillBox(g.set, [2, 1, 2], [6, height, 6], 'minecraft:air');
+  if (opts.roof !== false)
+    fillBox(g.set, [1, height + 1, 1], [7, height + 1, 7], 'minecraft:stone');
   if (opts.door !== false) {
     g.set(4, 1, 7, 'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]');
     g.set(4, 2, 7, 'minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]');
@@ -117,6 +118,7 @@ const testHardGates = (): void => {
   const empty = makeGrid([5, 5, 5]);
   const emptyRep = evaluateFixtureQuality(empty.grid, 0, emptyMesh);
   assert.equal(gateById(emptyRep, 'visible_geometry').passed, false);
+  assert.equal(emptyRep.metrics.skyLeakRate, 0);
   assert.ok(emptyRep.score <= 45);
 
   const floating = buildBareBox({ door: true, roof: true });
@@ -130,11 +132,18 @@ const testHardGates = (): void => {
   assert.equal(gateById(sealedRep, 'playable_circulation').passed, false);
   assert.ok(sealedRep.score <= 45);
 
-  const noRoof = buildBareBox({ door: true, roof: false });
-  const leakRep = evaluateFixtureQuality(noRoof.grid, 0, emptyMesh);
-  assert.equal(gateById(leakRep, 'weatherproof_enclosure').passed, false);
-  assert.ok(leakRep.metrics.skyLeakRate > 0);
-  assert.ok(leakRep.score <= 45);
+  for (const height of [2, 4, 6]) {
+    for (const rate of [0, 0.25, 1]) {
+      const box = buildBareBox({ door: false, roof: rate !== 1 }, height);
+      // Solid columns and roof holes over them are excluded from the evaluated footprint.
+      fillBox(box.set, [2, 1, 6], [6, height, 6], 'minecraft:stone');
+      if (rate === 0.25) fillBox(box.set, [2, height + 1, 5], [6, height + 1, 6], 'minecraft:air');
+      const rep = evaluateFixtureQuality(box.grid, 0, emptyMesh);
+      assert.equal(rep.metrics.skyLeakRate, rate, `headroom ${height}`);
+      assert.equal(gateById(rep, 'weatherproof_enclosure').passed, rate === 0);
+      if (rate !== 0) assert.ok(rep.score <= 45);
+    }
+  }
 };
 
 const testBareBoxVsRichBuilding = (): void => {
