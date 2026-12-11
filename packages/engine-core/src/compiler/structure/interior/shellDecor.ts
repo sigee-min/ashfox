@@ -9,7 +9,7 @@ import {
   type SubVoxelBoxIR,
 } from './contract';
 import { moodEmissivePalette } from './propsGeo';
-import { classifyRoomFinishRole, type RoomFinishRole } from './roomProfile';
+import { resolveRoomProfile, type ResolvedRoomProfile } from './roomProfile';
 import {
   isOpeningAt,
   wallCellKey,
@@ -293,13 +293,14 @@ const placePropFocalDecor = (
   wc: WallSpan,
   input: InteriorRoomInput,
   props: readonly InteriorPropSpec[],
-  role: RoomFinishRole,
+  profile: ResolvedRoomProfile,
   p: TileTuple,
   wallSkipCells: ReadonlySet<number>,
   used: Set<number>,
   out: SubVoxelBoxIR[],
 ): number => {
   const fy = (input.bounds_from[1] + 1) * U;
+  const role = profile.finishRole;
   let sconces = 0;
   for (const prop of props) {
     if (!FOCAL_WALL_PROPS.has(prop.kind)) continue;
@@ -348,12 +349,13 @@ const emitRoleFixtureAt = (
   u: number,
   fy: number,
   input: InteriorRoomInput,
-  role: RoomFinishRole,
+  profile: ResolvedRoomProfile,
   p: TileTuple,
   placedUtil: number,
   sconces: number,
   out: SubVoxelBoxIR[],
 ): 'sconce' | 'other' | 'skip' => {
+  const role = profile.finishRole;
   if (role === 'kitchen') {
     emitKitchenRack(wc, u, fy, p, out);
     return 'other';
@@ -362,7 +364,7 @@ const emitRoleFixtureAt = (
     emitBarnLoftLadder(wc, u, fy, input.bounds_to[1] * U, p, out);
     return 'other';
   }
-  if (role === 'smithy' || role === 'barn') {
+  if (profile.forgeDetail || role === 'barn') {
     emitToolHookRack(wc, u, fy, p, out);
     return 'other';
   }
@@ -387,14 +389,14 @@ const placeWallFocalAndFlanks = (
   wc: WallSpan,
   input: InteriorRoomInput,
   props: readonly InteriorPropSpec[],
-  role: RoomFinishRole,
+  profile: ResolvedRoomProfile,
   p: TileTuple,
   wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
   const fy = (input.bounds_from[1] + 1) * U;
   const used = new Set<number>();
-  let sconces = placePropFocalDecor(wc, input, props, role, p, wallSkipCells, used, out);
+  let sconces = placePropFocalDecor(wc, input, props, profile, p, wallSkipCells, used, out);
   for (const u of collectFlankingCells(wc, input.openings)) {
     if (sconces >= 2) break;
     if (!isWallCellFree(wc, u, input, wallSkipCells, used)) continue;
@@ -403,11 +405,12 @@ const placeWallFocalAndFlanks = (
     sconces += 1;
   }
   const midU = Math.floor((wc.uMin + wc.uMax) * 0.5);
+  const role = profile.finishRole;
   const utilCap = role === 'hall' || role === 'cottage' ? 2 : 1;
   let placedUtil = 0;
   for (const u of [midU, wc.uMin + 2, wc.uMax - 2]) {
     if (placedUtil >= utilCap || !isWallCellFree(wc, u, input, wallSkipCells, used)) continue;
-    const res = emitRoleFixtureAt(wc, u, fy, input, role, p, placedUtil, sconces, out);
+    const res = emitRoleFixtureAt(wc, u, fy, input, profile, p, placedUtil, sconces, out);
     if (res === 'skip') continue;
     if (res === 'sconce') sconces += 1;
     used.add(u);
@@ -425,11 +428,10 @@ export const emitWallDecor = (
 ): readonly SubVoxelBoxIR[] => {
   const [from, to] = [input.bounds_from, input.bounds_to];
   if (to[1] * U - (from[1] + 1) * U < 48) return [];
-  const area = Math.max(1, (to[0] - from[0] - 1) * (to[2] - from[2] - 1));
-  const role = classifyRoomFinishRole(input.kind, input.room_id, input.room_palette, area);
+  const profile = resolveRoomProfile(input);
   const out: SubVoxelBoxIR[] = [];
   for (const wc of walls) {
-    placeWallFocalAndFlanks(wc, input, props, role, p, wallSkipCells, out);
+    placeWallFocalAndFlanks(wc, input, props, profile, p, wallSkipCells, out);
   }
   return out;
 };
