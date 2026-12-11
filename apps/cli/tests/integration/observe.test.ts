@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-observe-test-'));
@@ -159,7 +159,58 @@ sound bell {
   }
 };
 
+const testEmptyPaths = async (): Promise<void> => {
+  for (const args of [
+    ['check', ''],
+    ['check', '', '--stdin'],
+    ['check', '', '--input-json'],
+    ['render', ''],
+    ['render', '', '--stdin'],
+    ['render', '', '--input-json'],
+    ['render', '--output', ''],
+    ['render', '--stdin', '--output', ''],
+    ['render', '--input-json', '--output', ''],
+    ['render', 'missing.ashfox', '--output', ''],
+  ]) {
+    // Leave stdin open: argument errors must not wait for source bytes or EOF.
+    const child = spawn(process.execPath, [cli, ...args], {
+      cwd: temp,
+      env: { ...process.env, ASHFOX_RENDER_TRACE: '1' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      timeout: 10000,
+      killSignal: 'SIGKILL',
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => (stdout += chunk));
+    child.stderr.on('data', (chunk) => (stderr += chunk));
+    const status = await new Promise<number | null>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+    assert.equal(status, 2, JSON.stringify({ args, stdout, stderr }));
+    assert.doesNotMatch(stderr, /render \+\d+ms/);
+    if (args[0] === 'check') {
+      assert.equal(JSON.parse(stdout).diagnostics[0].code, 'observe.arguments');
+    } else {
+      assert.equal(stdout, '');
+      assert.equal(JSON.parse(stderr).error.code, 'observe.arguments');
+    }
+  }
+  assertCheckError(['', 'other.ashfox'], 'observe.arguments', 'Duplicate input');
+  for (const outputs of [
+    ['', 'valid.png'],
+    ['valid.png', ''],
+  ]) {
+    const reply = run(['render', '--output', outputs[0], '--output', outputs[1]]);
+    assert.equal(reply.status, 2);
+    assert.match(String(reply.stderr), /Duplicate --output/);
+    assert.equal(reply.stdout.length, 0);
+  }
+};
+
 async function main() {
+  await testEmptyPaths();
   testGifPreviewPreflight();
   const checkedSprite = JSON.parse(
     String(success(run(['check', '--input-json'], JSON.stringify(input)))),
@@ -253,7 +304,33 @@ model isolated_block {
     success(run(['check', '--stdin', '--name', 'main.ashfox'], isolatedBlockSrc)),
   );
 
+  assert.deepEqual(
+    success(run(['check'], isolatedBlockSrc)),
+    success(run(['check', '--stdin'], isolatedBlockSrc)),
+  );
+  const spacedInput = path.join(temp, ' directory with spaces ', 'source.ashfox');
+  fs.mkdirSync(path.dirname(spacedInput));
+  fs.writeFileSync(spacedInput, isolatedBlockSrc);
+
   fs.unlinkSync(ignored);
+  success(run(['check', spacedInput]));
+  const spacedOutput = path.join(temp, ' output with spaces.png ');
+  const inspectInput = {
+    ...input,
+    source: source.replace(
+      '  profile = item;',
+      '  preview default { sheet = inspect; }\n  profile = item;',
+    ),
+  };
+  const inspectJson = JSON.stringify(inspectInput);
+  const expectedPng = success(run(['render', '--input-json'], inspectJson));
+  assert.equal(expectedPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(
+    success(run(['render', '--input-json', '--output', spacedOutput], inspectJson)).length,
+    0,
+  );
+  assert.deepEqual(fs.readFileSync(spacedOutput), expectedPng);
+
   const workspace = path.join(temp, 'workspace', '.ashfoxworkspace');
   fs.mkdirSync(path.dirname(workspace));
   fs.writeFileSync(workspace, '{}');
