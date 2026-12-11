@@ -6,14 +6,24 @@ import {
   type ExportPreset,
 } from './registry';
 
-interface CurrentExportTargetDescriptor {
-  readonly preset: ExportPreset;
+type ExportTargetEntryFor<TTarget extends ExportPreset> = Extract<
+  ExportCompatibilityEntry,
+  { target: TTarget }
+>;
+
+type ExportTargetDescriptorFor<TTarget extends ExportPreset> = Readonly<{
+  readonly preset: TTarget;
   readonly target: Readonly<{
-    readonly id: ExportTargetId;
+    readonly id: ExportTargetEntryFor<TTarget>['profile']['id'];
     readonly version: string;
   }>;
   readonly namespaceRequired: boolean;
-}
+  readonly artifact: ExportTargetEntryFor<TTarget>['artifact'];
+}>;
+
+type CurrentExportTargetDescriptor = {
+  [TTarget in ExportPreset]: ExportTargetDescriptorFor<TTarget>;
+}[ExportPreset];
 
 class ExportTargetContractError extends TypeError {
   readonly code = 'export.target_contract_invalid' as const;
@@ -27,8 +37,20 @@ class ExportTargetContractError extends TypeError {
   }
 }
 
-const targetVersionForEntry = (entry: ExportCompatibilityEntry): string =>
-  entry.profile.id === 'gltf.2' ? entry.profile.version : entry.profile.minecraftVersion;
+const targetVersionForEntry = (entry: ExportCompatibilityEntry): string => {
+  switch (entry.profile.id) {
+    case 'gltf.2':
+      return entry.profile.version;
+    case 'minecraft.bedrock':
+    case 'minecraft.java.geckolib5':
+    case 'minecraft.java_block':
+      return entry.profile.minecraftVersion;
+    default: {
+      const exhaustive: never = entry.profile;
+      return exhaustive;
+    }
+  }
+};
 
 const descriptorForEntry = (entry: ExportCompatibilityEntry): CurrentExportTargetDescriptor =>
   Object.freeze({
@@ -38,7 +60,12 @@ const descriptorForEntry = (entry: ExportCompatibilityEntry): CurrentExportTarge
       version: targetVersionForEntry(entry),
     }),
     namespaceRequired: entry.profile.id !== 'gltf.2',
-  });
+    artifact: entry.artifact,
+  }) as CurrentExportTargetDescriptor;
+
+const entriesByTargetId: ReadonlyMap<ExportTargetId, ExportCompatibilityEntry> = new Map(
+  registeredExportCompatibilityEntries().map((entry) => [entry.profile.id, entry]),
+);
 
 const targetDescriptors = Object.freeze(
   Object.fromEntries(
@@ -47,11 +74,11 @@ const targetDescriptors = Object.freeze(
       descriptorForEntry(entry),
     ]),
   ),
-) as Readonly<Record<ExportPreset, CurrentExportTargetDescriptor>>;
+) as Readonly<{ [TTarget in ExportPreset]: ExportTargetDescriptorFor<TTarget> }>;
 
-export function exportTargetDescriptorForPreset(
-  preset: ExportPreset,
-): CurrentExportTargetDescriptor {
+export function exportTargetDescriptorForPreset<TTarget extends ExportPreset>(
+  preset: TTarget,
+): ExportTargetDescriptorFor<TTarget> {
   if (arguments.length !== 1)
     throw new TypeError('exportTargetDescriptorForPreset expects exactly one preset.');
   if (!Object.prototype.hasOwnProperty.call(targetDescriptors, preset)) {
@@ -66,10 +93,15 @@ export function exportTargetDescriptorForPreset(
 export function exportPresetForProfile(profile: ExportFormatProfile): ExportPreset {
   if (arguments.length !== 1)
     throw new TypeError('exportPresetForProfile expects exactly one profile.');
-  if (profile.id === 'gltf.2') return 'glb';
-  if (profile.id === 'minecraft.bedrock') return 'bedrock';
-  if (profile.id === 'minecraft.java.geckolib5') return 'geckolib5';
-  return 'java_block';
+  const entry =
+    typeof profile === 'object' && profile !== null ? entriesByTargetId.get(profile.id) : undefined;
+  if (!entry) {
+    throw new ExportTargetContractError(
+      'formatProfile.id',
+      `Unknown export target id "${String((profile as { id?: unknown } | null)?.id)}".`,
+    );
+  }
+  return entry.target;
 }
 
 type BundlePresetResult = Readonly<{
@@ -77,76 +109,25 @@ type BundlePresetResult = Readonly<{
   path: string;
 }>;
 
-const jsonPrimaryPreset = (
-  bundle: ExportBundle,
-  role: 'model' | 'geometry',
-  rootPath: string,
-  suffix: string,
-  preset: ExportPreset,
-): BundlePresetResult => {
-  if (bundle.rootPath !== rootPath)
-    return {
-      preset: null,
-      path: 'exportBundle.rootPath',
-    };
+const bundlePreset = (bundle: ExportBundle): BundlePresetResult => {
+  const entry = entriesByTargetId.get(bundle.target.id);
+  if (!entry) return { preset: null, path: 'exportBundle.target.id' };
+  const { artifact } = entry;
+  if (bundle.rootPath !== artifact.rootPath) {
+    return { preset: null, path: 'exportBundle.rootPath' };
+  }
   const primary = bundle.files
     .map((file, index) => ({ file, index }))
-    .filter(({ file }) => file.role === role);
-  if (primary.length !== 1)
-    return {
-      preset: null,
-      path: 'exportBundle.files',
-    };
+    .filter(({ file }) => file.role === artifact.primaryRole);
+  if (primary.length !== 1) {
+    return { preset: null, path: 'exportBundle.files' };
+  }
   const { file, index } = primary[0]!;
-  return file.kind === 'json' &&
-    file.contentType === 'application/json' &&
-    file.path.endsWith(suffix)
-    ? { preset, path: '' }
+  return file.kind === artifact.primaryKind &&
+    file.contentType === artifact.primaryContentType &&
+    file.path.endsWith(artifact.primarySuffix)
+    ? { preset: entry.target, path: '' }
     : { preset: null, path: `exportBundle.files[${index}]` };
-};
-
-const gltfBundlePreset = (bundle: ExportBundle): BundlePresetResult => {
-  if (bundle.rootPath !== 'gltf')
-    return {
-      preset: null,
-      path: 'exportBundle.rootPath',
-    };
-  const models = bundle.files
-    .map((file, index) => ({ file, index }))
-    .filter(({ file }) => file.role === 'model');
-  if (models.length !== 1)
-    return {
-      preset: null,
-      path: 'exportBundle.files',
-    };
-  const { file, index } = models[0]!;
-  if (
-    file.kind === 'binary' &&
-    file.contentType === 'model/gltf-binary' &&
-    file.path.endsWith('.glb')
-  )
-    return { preset: 'glb', path: '' };
-  return { preset: null, path: `exportBundle.files[${index}]` };
-};
-
-const bundlePreset = (bundle: ExportBundle): BundlePresetResult => {
-  if (bundle.target.id === 'gltf.2') return gltfBundlePreset(bundle);
-  if (bundle.target.id === 'minecraft.bedrock') {
-    return jsonPrimaryPreset(
-      bundle,
-      'geometry',
-      'bedrock-resource-pack-assets',
-      '.geo.json',
-      'bedrock',
-    );
-  }
-  if (bundle.target.id === 'minecraft.java.geckolib5') {
-    return jsonPrimaryPreset(bundle, 'geometry', 'src/main/resources', '.geo.json', 'geckolib5');
-  }
-  if (bundle.target.id === 'minecraft.java_block') {
-    return jsonPrimaryPreset(bundle, 'model', 'resource-pack', '.json', 'java_block');
-  }
-  return { preset: null, path: 'exportBundle.target.id' };
 };
 
 export function exportPresetForBundle(bundle: ExportBundle): ExportPreset | null {

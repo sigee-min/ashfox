@@ -20,7 +20,6 @@ import {
 type ActorProfile = MinecraftBedrockExportProfile | MinecraftJavaGeckoLib5ExportProfile;
 
 interface ActorPolicy {
-  readonly rootPath: string;
   readonly dialect: MinecraftAnimationCompileOptions['dialect'];
   readonly textureLayout: NonNullable<Parameters<typeof createTextureCopy>[2]>;
   readonly animationEmission: 'always' | 'when-present';
@@ -37,6 +36,7 @@ export const buildMinecraftActorBundle = (
 ): ExportBundle => {
   const { document, profile, findings, animationCapabilities } = validation;
   const preset = exportPresetForProfile(profile);
+  const descriptor = exportTargetDescriptorForPreset(preset);
   assertValidatedExportTargetDocument(document, preset);
   const { paths } = policy;
   const geometry = buildMinecraftGeometry(document, {
@@ -44,7 +44,9 @@ export const buildMinecraftActorBundle = (
     identifier: profile.geometryIdentifier,
     ...(profile.visibleBounds ? { visibleBounds: profile.visibleBounds } : {}),
   });
-  const entryFiles = [createCompactJsonExportFile('geometry', paths.geometry, geometry)];
+  const entryFiles = [
+    createCompactJsonExportFile(descriptor.artifact.primaryRole, paths.geometry, geometry),
+  ];
   const textureFiles = Object.values(document.textures)
     .sort((left, right) => compareText(left.id, right.id))
     .map((texture) => createTextureCopy(document, texture, policy.textureLayout));
@@ -62,8 +64,8 @@ export const buildMinecraftActorBundle = (
     build,
     findings,
     {
-      target: exportTargetDescriptorForPreset(preset).target,
-      rootPath: policy.rootPath,
+      target: descriptor.target,
+      rootPath: descriptor.artifact.rootPath,
       entrypoints: entryFiles.map((file) => file.path),
       files: [...entryFiles, ...textureFiles],
     },

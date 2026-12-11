@@ -1,13 +1,13 @@
 import { EXPORT_BUNDLE_SCHEMA_VERSION as CURRENT_EXPORT_BUNDLE_SCHEMA_VERSION } from '@ashfox/internal-contracts';
 
 import type { BlobRef, ProjectId, Revision } from '../model';
+import type { ExportTargetId } from '../model/exportFormat';
 import type { AssetBuildIdentity } from '../project/asset';
 import type { InvariantFinding } from '../validation/contract';
 
 export const EXPORT_BUNDLE_SCHEMA_VERSION = CURRENT_EXPORT_BUNDLE_SCHEMA_VERSION;
 
-export type ExportTargetId =
-  'minecraft.java_block' | 'minecraft.bedrock' | 'minecraft.java.geckolib5' | 'gltf.2';
+export type { ExportTargetId };
 
 export type ExportFileRole =
   'model' | 'blockstate' | 'geometry' | 'animation' | 'texture' | 'buffer' | 'manifest';

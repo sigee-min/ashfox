@@ -46,5 +46,9 @@ export function exportProfileForAdapter(input: ExportAdapterInput): ExportFormat
         geometryIdentifier: `geometry.${input.modelPath.split('/').join('.')}`,
       };
     }
+    default: {
+      const exhaustive: never = input;
+      return exhaustive;
+    }
   }
 }

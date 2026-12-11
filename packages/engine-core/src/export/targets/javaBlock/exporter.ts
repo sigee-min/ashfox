@@ -275,14 +275,15 @@ export const exportMinecraftJavaBlock = (
   document: ExportAdaptedDocument,
   build: AssetBuildIdentity,
 ): ExportBundle => {
+  const descriptor = exportTargetDescriptorForPreset('java_block');
   const validation = validateExportTarget(document, {
-    profileId: 'minecraft.java_block',
+    profileId: descriptor.target.id,
     errorMessage: 'Minecraft Java export validation failed.',
   });
   const validatedDocument = validation.document;
   const profile = validation.profile;
   const packMetadataPath = 'pack.mcmeta';
-  const modelPath = `assets/${profile.namespace}/models/block/${profile.modelPath}.json`;
+  const modelPath = `assets/${profile.namespace}/models/block/${profile.modelPath}${descriptor.artifact.primarySuffix}`;
   const blockstatePath = `assets/${profile.namespace}/blockstates/${profile.modelPath}.json`;
   const itemDefinitionPath = `assets/${profile.namespace}/items/${profile.modelPath}.json`;
   const blockModelId = `${profile.namespace}:block/${profile.modelPath}`;
@@ -296,8 +297,8 @@ export const exportMinecraftJavaBlock = (
     build,
     validation.findings,
     {
-      target: exportTargetDescriptorForPreset('java_block').target,
-      rootPath: 'resource-pack',
+      target: descriptor.target,
+      rootPath: descriptor.artifact.rootPath,
       entrypoints: [packMetadataPath, blockstatePath, modelPath, itemDefinitionPath],
       files: [
         createCompactJsonExportFile(
@@ -310,7 +311,7 @@ export const exportMinecraftJavaBlock = (
           blockstatePath,
           buildMinecraftJavaBlockState(validatedDocument),
         ),
-        createCompactJsonExportFile('model', modelPath, model),
+        createCompactJsonExportFile(descriptor.artifact.primaryRole, modelPath, model),
         createCompactJsonExportFile('manifest', itemDefinitionPath, {
           model: { type: 'minecraft:model', model: blockModelId },
         }),
