@@ -14,6 +14,7 @@ import type { JavaResourcePack } from '@ashfox/engine-core';
 import { verifyPcm } from '../../../../packages/asset-build/src/bundle/audio';
 import type { PackEncoder } from '../../../../packages/asset-build/src/bundle/contract';
 import { compileJavaPack } from '../../../../packages/asset-build/src/packs/minecraft/compile';
+import { digest, json } from '../../../../packages/asset-build/src/shared/digest';
 import { prepareWorker } from '../../src/observe/worker';
 
 const root = path.resolve(__dirname, '../../../..');
@@ -154,6 +155,45 @@ const soundHooksParityConfig = {
   ],
 };
 
+const assertSoundCacheRecovery = (dir: string, assertParity: () => void): void => {
+  const cache = path.join(dir, '.ashfox-cache');
+  const entries = fs.readdirSync(cache).map((name) => path.join(cache, name));
+  const prep = entries
+    .filter((file) => file.endsWith('.json'))
+    .find((file) => Object.hasOwn(JSON.parse(fs.readFileSync(file, 'utf8')), 'hooksJson'));
+  const binaries = entries.filter((file) => file.endsWith('.bin'));
+  assert.ok(prep);
+  assert.equal(binaries.length, 1);
+  const binary = binaries[0]!;
+  const clean = fs.readFileSync(prep, 'utf8');
+  const compiled = fs.readFileSync(binary);
+  const offset = 16 + compiled.readUInt32LE(12) * 4;
+  const meta = JSON.parse(compiled.toString('utf8', offset, offset + compiled.readUInt32LE(8)));
+  assert.ok(!Object.hasOwn(meta, 'hooksJson'), 'synthesis cache must own only sound data');
+  const prepared = JSON.parse(clean);
+  const document = JSON.parse(prepared.hooksJson);
+  const malformed = [
+    'not JSON',
+    json({ ...document, assetId: 'wrong' }),
+    json({ ...document, extra: true }),
+    json({ ...document, meta: [{ ...document.meta[0], props: { radius: {} } }] }),
+    json({ ...document, meta: [] }),
+  ];
+  for (const evict of [false, true]) {
+    for (const hooksJson of [...malformed, null]) {
+      // Re-seal malformed documents to exercise structural validation independently of integrity.
+      const hooksHash = hooksJson === null ? prepared.hooksHash : digest(json(hooksJson));
+      fs.writeFileSync(prep, JSON.stringify({ ...prepared, hooksJson, hooksHash }));
+      const inode = fs.statSync(binary).ino;
+      if (evict) fs.rmSync(binary);
+      assertParity();
+      assert.equal(fs.readFileSync(prep, 'utf8'), clean);
+      assert.deepEqual(fs.readFileSync(binary), compiled);
+      if (!evict) assert.equal(fs.statSync(binary).ino, inode, 'WAV cache must remain warm');
+    }
+  }
+};
+
 const assertSoundColdWarmParity = (): void => {
   const dir = path.join(temp, 'sound_hooks_parity');
   fs.mkdirSync(path.join(dir, 'assets/module'), { recursive: true });
@@ -179,13 +219,17 @@ const assertSoundColdWarmParity = (): void => {
   });
   const cold = success('build', wsPath, '--json').result;
   const coldFiles = readArtifacts(cold.exports[0].directory);
-  fs.rmSync(path.join(dir, 'dist'), { recursive: true, force: true });
-  const warm = success('build', wsPath, '--json').result;
-  const warmFiles = readArtifacts(warm.exports[0].directory);
-  assert.equal(warm.bundleHash, cold.bundleHash);
-  assert.equal(Buffer.compare(warmFiles.baseWav, coldFiles.baseWav), 0);
-  assert.equal(Buffer.compare(warmFiles.altWav, coldFiles.altWav), 0);
-  assert.equal(Buffer.compare(warmFiles.hooks, coldFiles.hooks), 0);
+  const assertParity = () => {
+    fs.rmSync(path.join(dir, 'dist'), { recursive: true, force: true });
+    const warm = success('build', wsPath, '--json').result;
+    const warmFiles = readArtifacts(warm.exports[0].directory);
+    assert.equal(warm.bundleHash, cold.bundleHash);
+    assert.equal(Buffer.compare(warmFiles.baseWav, coldFiles.baseWav), 0);
+    assert.equal(Buffer.compare(warmFiles.altWav, coldFiles.altWav), 0);
+    assert.equal(Buffer.compare(warmFiles.hooks, coldFiles.hooks), 0);
+  };
+  assertParity();
+  assertSoundCacheRecovery(dir, assertParity);
 };
 
 const main = async () => {

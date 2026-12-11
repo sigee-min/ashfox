@@ -1,4 +1,4 @@
-import { SoundError, soundRecipeBudget } from '@ashfox/audio-core';
+import { SoundError } from '@ashfox/audio-core';
 import {
   assertSoundWorkspaceBudget,
   checkWorkspaceModularity,
@@ -6,7 +6,6 @@ import {
   readDirectoryWorkspace,
   supportsDeliveryFormat,
   validateWorkspaceLayout,
-  validateAssetDeclarations,
   type DirectoryFile,
   type DirectoryWorkspace,
   type HookSchemaDecl,
@@ -35,7 +34,7 @@ import {
   type NativeSourceMetadata,
   type VariantEntrySlice,
 } from './planLayout';
-import { prepareNodeSound, type PreparedNodeSound } from './soundPlan';
+import { prepareNodeSound, validPreparedSound, type PreparedNodeSound } from './soundPlan';
 
 export interface PlannedEntry {
   readonly kind: AssetEntryKind;
@@ -64,36 +63,6 @@ interface PlanningCaches {
   readonly disk: DiskCacheContext;
   readonly hooks: HookSourceCache;
 }
-
-const preparedSound = cacheShape.record({
-  entryId: cacheShape.text,
-  resolvedRecipe: cacheShape.object,
-  budget: cacheShape.record({
-    eventFrames: cacheShape.count,
-    weightedFrames: cacheShape.count,
-    outputFrames: cacheShape.count,
-    variantWork: cacheShape.array(
-      cacheShape.record({ id: cacheShape.text, weightedFrames: cacheShape.count }),
-    ),
-  }),
-  soundPaths: cacheShape.array(cacheShape.text),
-  outputs: cacheShape.array(cacheShape.output),
-  previews: cacheShape.array(
-    cacheShape.record({ name: cacheShape.text, properties: cacheShape.object }),
-  ),
-  hooksJson: cacheShape.union(cacheShape.text, cacheShape.literal(null)),
-});
-const validPreparedSound = (value: unknown, entryName: string): value is PreparedNodeSound => {
-  if (
-    !preparedSound(value) ||
-    value.entryId !== entryName ||
-    value.resolvedRecipe.id !== entryName ||
-    (value.hooksJson !== null && value.hooksJson.length === 0)
-  )
-    return false;
-  validateAssetDeclarations('sound', value.outputs, value.previews, entryName);
-  return json(soundRecipeBudget(value.resolvedRecipe)) === json(value.budget);
-};
 
 const prepareEntrySound = (
   entryPath: string,

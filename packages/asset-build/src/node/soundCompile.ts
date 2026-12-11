@@ -1,8 +1,11 @@
 import type { SoundProduct } from '@ashfox/audio-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
-import { buildSoundMetadata, compileSoundArtifacts } from '../bundle/delivery/sound';
-import { writeCachedBuildEntry, type ResolvedBuildEntry } from './bundleCache';
+import {
+  resolveSoundDeliveryEntry,
+  writeCachedBuildEntry,
+  type ResolvedBuildEntry,
+} from './bundleCache';
 import type { DiskCacheContext } from './diskCache';
 import type { PlannedEntry } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
@@ -114,22 +117,10 @@ export const resolveUncachedSoundBuilds = async (
     const key = entrySelectorKey(entry.entry);
     const sounds = compiledMap.get(key)!;
     const targets = targetsByEntry.get(key) ?? [];
-    const hooksJson = entry.preparedSound?.hooksJson ?? undefined;
     const item: ResolvedBuildEntry =
       targets.length === 0
         ? { entry, state: 'checked', productKind: 'sound' }
-        : {
-            entry,
-            state: 'built',
-            productKind: 'sound',
-            metadata: buildSoundMetadata(sounds),
-            sounds,
-            ...(hooksJson ? { hooksJson } : {}),
-            targets: targets.map((t) => ({
-              targetName: t.name,
-              files: compileSoundArtifacts(t.name, sounds, hooksJson),
-            })),
-          };
+        : resolveSoundDeliveryEntry(entry, targets, sounds);
     resolved.set(key, item);
     writeCachedBuildEntry(item, targets, cache);
   }

@@ -1,15 +1,19 @@
 import {
   collectWorkspaceHookSchemas,
+  HOOKS_DOCUMENT_SCHEMA_VERSION,
   hookSourceFailure,
   parseHooksSource,
   summarizeHookSchemas,
   type DirectoryFile,
+  type HookCompiledValue,
+  type HooksDocument,
   type HookSchemaDecl,
   type HookSourceUnit,
   type HookSchemaSummary,
   type WorkspaceHookSourceReader,
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
+import { serializeHooksDocument } from '../bundle/delivery/contract';
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { cacheMetadata } from './cacheSchema';
@@ -95,6 +99,69 @@ const enclosure = record({
   shelterRatio: optional(number),
 });
 const space = literal('2d', '3d');
+
+// Sound preparation emits the untransformed hook document, without model-only extras.
+const compiledValue = union(text, number, boolean, tuple(number, number), vec3);
+const compiledProps: Guard<Readonly<Record<string, HookCompiledValue>>> = (
+  value,
+): value is Readonly<Record<string, HookCompiledValue>> =>
+  cacheShape.object(value) && Object.values(value).every(compiledValue);
+const compiledHook = { id: text, schema: text, props: compiledProps };
+const spatialHook = {
+  ...compiledHook,
+  space,
+  parent,
+  ...cacheShape.fields(optional(text), 'room', 'bone', 'floor', 'mcBlock'),
+};
+const bounds = {
+  min: vec3,
+  max: vec3,
+  obb: record({
+    center: vec3,
+    halfExtents: vec3,
+    axes: tuple(vec3, vec3, vec3),
+    rotation: vec3,
+  }),
+};
+const compiledDocument: Guard<Omit<HooksDocument, 'colliders' | 'damageState'>> = record({
+  schemaVersion: literal(HOOKS_DOCUMENT_SCHEMA_VERSION),
+  assetId: text,
+  schemas: array(schema),
+  anchors: array(record({ ...spatialHook, position: vec3, normal: vec3, rotation: vec3 })),
+  volumes: array(record({ ...spatialHook, ...bounds, enclosure: optional(enclosure) })),
+  cues: array(
+    record({
+      ...compiledHook,
+      clip: optional(text),
+      ...cacheShape.fields(optional(number), 'at', 'from', 'to', 'frame'),
+    }),
+  ),
+  meta: array(record({ ...compiledHook, target: optional(text) })),
+  zones: array(
+    record({
+      ...compiledHook,
+      ...bounds,
+      schema: optional(text),
+      parent,
+      enclosure,
+      shape: optional(literal('rect', 'octagon', 'box')),
+    }),
+  ),
+});
+
+export const isCanonicalSoundHooksJson = (value: string, assetId: string): boolean => {
+  try {
+    const document: unknown = JSON.parse(value);
+    return (
+      compiledDocument(document) &&
+      document.assetId === assetId &&
+      serializeHooksDocument(document) === value
+    );
+  } catch {
+    return false;
+  }
+};
+
 const sourceUnit: Guard<HookSourceUnit> = record({
   header: union(text, literal(null)),
   unitKind: literal('module', 'structure', 'model', 'sprite', 'sound', 'vfx', 'hooks'),

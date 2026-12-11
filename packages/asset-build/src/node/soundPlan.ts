@@ -1,4 +1,9 @@
-import type { SoundBudget, SoundOutputRaw, SoundPreviewRaw } from '@ashfox/audio-core';
+import {
+  soundRecipeBudget,
+  type SoundBudget,
+  type SoundOutputRaw,
+  type SoundPreviewRaw,
+} from '@ashfox/audio-core';
 import {
   compileHooksForWorkspaceFile,
   hookSourceFailure,
@@ -7,8 +12,13 @@ import {
   type DirectoryFile,
   type WorkspaceHookSourceReader,
 } from '@ashfox/engine-core';
+import type { LineTableSpan } from '@ashfox/internal-contracts';
 import { serializeHooksDocument } from '../bundle/delivery/contract';
 import { failureFromDiagnostics } from '../bundle/failure';
+import { digest, json } from '../shared/digest';
+import { cacheMetadata } from './cacheSchema';
+import { cacheShape, type Guard } from './cacheShape';
+import { isCanonicalSoundHooksJson } from './hookCache';
 
 export interface PreparedNodeSound {
   readonly entryId: string;
@@ -18,7 +28,61 @@ export interface PreparedNodeSound {
   readonly outputs: readonly SoundOutputRaw[];
   readonly previews: readonly SoundPreviewRaw[];
   readonly hooksJson: string | null;
+  /** Integrity evidence for the sidecar, including the intentional absence of one. */
+  readonly hooksHash: string;
 }
+
+const previewSpan = cacheShape.record({
+  start: cacheMetadata.position,
+  end: cacheMetadata.position,
+});
+const previewSpans: Guard<Readonly<Record<string, LineTableSpan>>> = (
+  value,
+): value is Readonly<Record<string, LineTableSpan>> =>
+  cacheShape.object(value) && Object.values(value).every(previewSpan);
+
+const preparedSound: Guard<PreparedNodeSound> = cacheShape.record({
+  entryId: cacheShape.text,
+  resolvedRecipe: cacheShape.object,
+  budget: cacheShape.record({
+    eventFrames: cacheShape.count,
+    weightedFrames: cacheShape.count,
+    outputFrames: cacheShape.count,
+    variantWork: cacheShape.array(
+      cacheShape.record({ id: cacheShape.text, weightedFrames: cacheShape.count }),
+    ),
+  }),
+  soundPaths: cacheShape.array(cacheShape.text),
+  outputs: cacheShape.array(cacheShape.output),
+  previews: cacheShape.array(
+    cacheShape.record({
+      name: cacheShape.text,
+      properties: cacheShape.object,
+      fieldSpans: previewSpans,
+    }),
+  ),
+  hooksJson: cacheShape.union(cacheShape.text, cacheShape.literal(null)),
+  hooksHash: cacheShape.hash,
+});
+
+const soundHooksHash = (hooksJson: PreparedNodeSound['hooksJson']): string =>
+  digest(json(hooksJson));
+
+export const validPreparedSound = (
+  value: unknown,
+  entryName: string,
+): value is PreparedNodeSound => {
+  if (
+    !preparedSound(value) ||
+    value.entryId !== entryName ||
+    value.resolvedRecipe.id !== entryName ||
+    (value.hooksJson !== null && !isCanonicalSoundHooksJson(value.hooksJson, entryName)) ||
+    value.hooksHash !== soundHooksHash(value.hooksJson)
+  )
+    return false;
+  validateAssetDeclarations('sound', value.outputs, value.previews, entryName);
+  return json(soundRecipeBudget(value.resolvedRecipe)) === json(value.budget);
+};
 
 const resolveSoundEntryHooksJson = (
   sourcePath: string,
@@ -54,5 +118,6 @@ export const prepareNodeSound = (
     outputs: prepared.unit.outputs,
     previews: prepared.unit.previews,
     hooksJson,
+    hooksHash: soundHooksHash(hooksJson),
   };
 };
