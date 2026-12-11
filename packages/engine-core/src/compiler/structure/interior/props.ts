@@ -4,6 +4,7 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import { diningChairPoses, snapRotateFacing } from './zoneRect';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
+  type ConcretePropKind,
   type InteriorPropKind,
   type InteriorPropSpec,
   type MountSurface,
@@ -25,7 +26,21 @@ import {
   type LocalBoxDraft,
   type StyleMaterials,
 } from './propsGeo';
-import { buildCraftPropBoxes, buildFireplaceBoxes, isCraftPropKind } from './propsCraft';
+import {
+  buildAnvilBoxes,
+  buildBenchBoxes,
+  buildCookingStoveBoxes,
+  buildFireplaceBoxes,
+  buildGrainSacksBoxes,
+  buildLinenBasketBoxes,
+  buildLoomBoxes,
+  buildPotRackBoxes,
+  buildQuenchTroughBoxes,
+  buildSpiceShelfBoxes,
+  buildToolRackBoxes,
+  buildWashstandBoxes,
+  buildWoodpileBoxes,
+} from './propsCraft';
 import {
   buildBedBoxes,
   buildCeilingLightBoxes,
@@ -53,29 +68,6 @@ interface CompiledPropsBundle {
   readonly hooks: readonly PlayableInteriorHook[];
   readonly surface_y_map: ReadonlyMap<string, number>;
 }
-
-const SURFACE_HEIGHT_MAP: ReadonlyMap<string, number> = new Map(
-  'table:16,dining_set:16,low_table:8,counter:14,l_counter:14,terminal:12,console_terminal:12,fireplace:25,cooking_stove:15.2,pot_rack:14,washstand:12.6,loom:26.6,woodpile:9.4,grain_sacks:10.2,linen_basket:10.2,spice_shelf:6.6,tool_rack:18.4,quench_trough:11.2,anvil:15,bench:8.6,cabinet:24,wardrobe:30.5,nightstand:12.4,bed:9.4,display_case:25.5,shelving:28,wall_shelf:1.5,barrel_rack:14,sofa:8.5,chair:8.5,swivel_chair:9,stool:11.4,cushion:2.8,rug:0.75,holo_screen:3,pendant:12,chandelier:16,custom_prop:8'
-    .split(',')
-    .map((row) => {
-      const [k, v] = row.split(':');
-      return [k!, Number(v)];
-    }),
-);
-
-export const propSurfaceHeight16 = (kind: InteriorPropKind, mountOn?: MountSurface): number =>
-  mountOn === 'wall' && kind === 'shelving' ? 1.5 : (SURFACE_HEIGHT_MAP.get(kind) ?? 8);
-
-const SEMANTIC_TAG_PROP_KINDS = new Set(
-  'rug,pendant,chandelier,pot_rack,spice_shelf,tool_rack'.split(','),
-);
-
-const JOIN_GROUPS: Partial<Record<InteriorPropKind, string>> = {
-  table: 'table',
-  sofa: 'sofa',
-  terminal: 'terminal',
-  console_terminal: 'terminal',
-};
 
 const facingAxes = (
   facing: CardinalFacing,
@@ -117,14 +109,14 @@ export const computeOrganicTransform = (
 };
 
 const detectNeighbors = (spec: InteriorPropSpec, all: readonly InteriorPropSpec[]): JoinEdges => {
-  const group = JOIN_GROUPS[spec.kind];
+  const group = propDefinition(spec.kind).joinGroup;
   if (!group || spec.auto_join === false) return NO_JOINS;
   const [wB, dB] = spec.size ?? [1, 1];
   const { right, back } = facingAxes(spec.facing);
   const near = (dx: number, dz: number): boolean =>
     all.some((other) => {
-      if (other.id === spec.id || JOIN_GROUPS[other.kind] !== group || other.auto_join === false)
-        return false;
+      if (other.id === spec.id || other.auto_join === false) return false;
+      if (propDefinition(other.kind).joinGroup !== group) return false;
       if (Math.abs(other.at[1] - spec.at[1]) > 0.25) return false;
       return (
         Math.abs(other.at[0] - (spec.at[0] + dx)) < 0.35 &&
@@ -149,61 +141,90 @@ interface DraftCtx {
   readonly seed: number;
 }
 
-const PROP_DRAFT_BUILDERS: Readonly<
-  Partial<Record<InteriorPropKind, (c: DraftCtx) => readonly LocalBoxDraft[]>>
-> = {
-  table: (c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style),
-  dining_set: (c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style),
-  low_table: (c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, true, c.style),
-  counter: (c) => buildCounterBoxes(c.w16, c.d16, c.mat, false, c.style),
-  l_counter: (c) => buildCounterBoxes(c.w16, c.d16, c.mat, true, c.style),
-  sofa: (c) => buildSofaBoxes(c.w16, c.mat, c.joins, c.style),
-  chair: (c) => buildChairBoxes(c.mat, false),
-  swivel_chair: (c) => buildChairBoxes(c.mat, true),
-  stool: (c) => buildStoolBoxes(c.mat),
-  cushion: (c) => buildCushionBoxes(c.mat),
-  rug: (c) => buildRugBoxes(c.w16, c.d16, c.mat),
-  bed: (c) => buildBedBoxes(c.w16, c.d16, c.mat),
-  nightstand: (c) => buildNightstandBoxes(c.mat),
-  shelving: (c) => buildShelvingBoxes(c.w16, c.mat, c.spec.mount_on === 'wall', c.seed),
-  wall_shelf: (c) => buildShelvingBoxes(c.w16, c.mat, true, c.seed),
-  terminal: (c) => buildTerminalBoxes(c.w16, c.mat, c.joins),
-  console_terminal: (c) => buildTerminalBoxes(c.w16, c.mat, c.joins),
-  fireplace: (c) => buildFireplaceBoxes(c.w16, c.mat),
-  barrel_rack: (c) => buildStorageBoxes('barrel_rack', c.w16, c.mat),
-  display_case: (c) => buildStorageBoxes('display_case', c.w16, c.mat),
-  cabinet: (c) => buildStorageBoxes('cabinet', c.w16, c.mat),
-  wardrobe: (c) => buildStorageBoxes('wardrobe', c.w16, c.mat),
-  holo_screen: (c) => buildStorageBoxes('holo_screen', c.w16, c.mat),
-  hearth_lounge: (c) => [box16('hearth_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.fabric)],
-  study_nook: (c) => [box16('nook_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
-  tavern_bar: (c) => [box16('bar_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
-  bedroom_suite: (c) => [box16('suite_base', 0, 0, 0, c.w16, 1, c.d16, c.mat.wood)],
-  pendant: (c) => buildCeilingLightBoxes('pendant', c.mat, c.spec.drop_b),
-  chandelier: (c) => buildCeilingLightBoxes('chandelier', c.mat, c.spec.drop_b),
-  custom_prop: (c) => [box16('mount_base', 4, 0, 4, 12, 8, 12, c.mat.accent)],
+interface PropDefinition {
+  readonly build: (c: DraftCtx) => readonly LocalBoxDraft[];
+  readonly surfaceHeight16: number;
+  readonly wallSurfaceHeight16?: number;
+  readonly tagAll?: true;
+  readonly joinGroup?: 'table' | 'sofa' | 'terminal';
+}
+
+const prop = (
+  build: PropDefinition['build'],
+  surfaceHeight16: number,
+  metadata: Omit<PropDefinition, 'build' | 'surfaceHeight16'> = {},
+): PropDefinition => ({ build, surfaceHeight16, ...metadata });
+
+/** Exhaustive concrete geometry and its local metadata; composite AST groupings expand separately. */
+const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
+  table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style), 16, {
+    joinGroup: 'table',
+  }),
+  dining_set: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style), 16),
+  low_table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, true, c.style), 8),
+  counter: prop((c) => buildCounterBoxes(c.w16, c.d16, c.mat, false, c.style), 14),
+  l_counter: prop((c) => buildCounterBoxes(c.w16, c.d16, c.mat, true, c.style), 14),
+  sofa: prop((c) => buildSofaBoxes(c.w16, c.mat, c.joins, c.style), 8.5, {
+    joinGroup: 'sofa',
+  }),
+  chair: prop((c) => buildChairBoxes(c.mat, false), 8.5),
+  swivel_chair: prop((c) => buildChairBoxes(c.mat, true), 9),
+  stool: prop((c) => buildStoolBoxes(c.mat), 11.4),
+  cushion: prop((c) => buildCushionBoxes(c.mat), 2.8),
+  rug: prop((c) => buildRugBoxes(c.w16, c.d16, c.mat), 0.75, { tagAll: true }),
+  bed: prop((c) => buildBedBoxes(c.w16, c.d16, c.mat), 9.4),
+  nightstand: prop((c) => buildNightstandBoxes(c.mat), 12.4),
+  shelving: prop((c) => buildShelvingBoxes(c.w16, c.mat, c.spec.mount_on === 'wall', c.seed), 28, {
+    wallSurfaceHeight16: 1.5,
+  }),
+  wall_shelf: prop((c) => buildShelvingBoxes(c.w16, c.mat, true, c.seed), 1.5),
+  terminal: prop((c) => buildTerminalBoxes(c.w16, c.mat, c.joins), 12, {
+    joinGroup: 'terminal',
+  }),
+  console_terminal: prop((c) => buildTerminalBoxes(c.w16, c.mat, c.joins), 12, {
+    joinGroup: 'terminal',
+  }),
+  fireplace: prop((c) => buildFireplaceBoxes(c.w16, c.mat), 25),
+  barrel_rack: prop((c) => buildStorageBoxes('barrel_rack', c.w16, c.mat), 14),
+  display_case: prop((c) => buildStorageBoxes('display_case', c.w16, c.mat), 25.5),
+  cabinet: prop((c) => buildStorageBoxes('cabinet', c.w16, c.mat), 24),
+  wardrobe: prop((c) => buildStorageBoxes('wardrobe', c.w16, c.mat), 30.5),
+  holo_screen: prop((c) => buildStorageBoxes('holo_screen', c.w16, c.mat), 3),
+  pendant: prop((c) => buildCeilingLightBoxes('pendant', c.mat, c.spec.drop_b), 12, {
+    tagAll: true,
+  }),
+  chandelier: prop((c) => buildCeilingLightBoxes('chandelier', c.mat, c.spec.drop_b), 16, {
+    tagAll: true,
+  }),
+  custom_prop: prop((c) => [box16('mount_base', 4, 0, 4, 12, 8, 12, c.mat.accent)], 8),
+  cooking_stove: prop((c) => buildCookingStoveBoxes(c.w16, c.mat), 15.2),
+  pot_rack: prop((c) => buildPotRackBoxes(c.w16, c.mat), 14, { tagAll: true }),
+  washstand: prop((c) => buildWashstandBoxes(c.mat), 12.6),
+  loom: prop((c) => buildLoomBoxes(c.w16, c.mat), 26.6),
+  woodpile: prop((c) => buildWoodpileBoxes(c.mat), 9.4),
+  grain_sacks: prop((c) => buildGrainSacksBoxes(c.mat), 10.2),
+  linen_basket: prop((c) => buildLinenBasketBoxes(c.mat), 10.2),
+  spice_shelf: prop((c) => buildSpiceShelfBoxes(c.w16, c.mat), 6.6, { tagAll: true }),
+  tool_rack: prop((c) => buildToolRackBoxes(c.w16, c.mat), 18.4, { tagAll: true }),
+  quench_trough: prop((c) => buildQuenchTroughBoxes(c.w16, c.mat), 11.2),
+  anvil: prop((c) => buildAnvilBoxes(c.mat), 15),
+  bench: prop((c) => buildBenchBoxes(c.w16, c.mat), 8.6),
 };
 
-const draftsForSimpleKind = (
-  spec: InteriorPropSpec,
-  w16: number,
-  d16: number,
-  mat: StyleMaterials,
-  joins: JoinEdges,
-  style: StyleDna['furn'],
-  seed: number,
-): readonly LocalBoxDraft[] =>
-  isCraftPropKind(spec.kind)
-    ? buildCraftPropBoxes(spec.kind, w16, mat)
-    : PROP_DRAFT_BUILDERS[spec.kind]!({
-        spec,
-        w16,
-        d16,
-        mat,
-        joins,
-        style,
-        seed,
-      });
+const isConcretePropKind = (kind: InteriorPropKind): kind is ConcretePropKind =>
+  Object.hasOwn(PROP_DEFINITIONS, kind);
+
+const propDefinition = (kind: InteriorPropKind): PropDefinition => {
+  if (!isConcretePropKind(kind)) throw new Error(`Unknown concrete interior prop: ${kind}`);
+  return PROP_DEFINITIONS[kind];
+};
+
+export const propSurfaceHeight16 = (kind: InteriorPropKind, mountOn?: MountSurface): number => {
+  const definition = propDefinition(kind);
+  return (
+    (mountOn === 'wall' ? definition.wallSurfaceHeight16 : undefined) ?? definition.surfaceHeight16
+  );
+};
 
 const buildOrganicDetailBoxes = (
   spec: InteriorPropSpec,
@@ -403,6 +424,7 @@ export const compileInteriorProp = (
   seed: number,
   joins: JoinEdges = NO_JOINS,
 ): PropCompileResult => {
+  const definition = propDefinition(spec.kind);
   const arch = spec.style_override ?? styleDna.furn;
   const mat = materialsForStyle(arch, styleDna.mood);
   const organic = clamp01(spec.organic_jitter ?? styleDna.organic);
@@ -421,8 +443,7 @@ export const compileInteriorProp = (
     spec.at[1] * SUBVOXEL_UNITS_PER_BLOCK,
     spec.at[2] * SUBVOXEL_UNITS_PER_BLOCK + tr.offset_z_16,
   ];
-  const drafts = draftsForSimpleKind(spec, w16, d16, mat, joins, arch, seed);
-  const tagAll = SEMANTIC_TAG_PROP_KINDS.has(spec.kind);
+  const drafts = definition.build({ spec, w16, d16, mat, joins, style: arch, seed });
   const boxes = [
     ...finalizeLocalBoxes(
       spec.id,
@@ -435,7 +456,7 @@ export const compileInteriorProp = (
       spec.zone_id,
     ),
     ...buildOrganicDetailBoxes(spec, origin16, w16, mat, organic, seed),
-  ].map((b) => (tagAll ? { ...b, semantic_tag: spec.kind } : b));
+  ].map((b) => (definition.tagAll ? { ...b, semantic_tag: spec.kind } : b));
   const [fw, fd] = spec.facing === 'east' || spec.facing === 'west' ? [dB, wB] : [wB, dB];
   const hooks = [
     ...collectPropHooks(spec, [spec.at[0] + fw / 2, spec.at[1], spec.at[2] + fd / 2], mat),

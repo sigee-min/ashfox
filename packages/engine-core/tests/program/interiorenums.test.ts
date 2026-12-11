@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { parseStructureSource } from '../../src/index';
+import { PROP_KINDS } from '../../src/project/structure/interiorProps';
 import { StructureInputError } from '../../src/project/structure/contract';
 import {
   BASEBOARD_STYLES,
@@ -16,8 +17,16 @@ import {
   STYLE_DNA_ARCHES as COMPILER_ARCHES,
   STYLE_DNA_MOODS as COMPILER_MOODS,
   SUBVOXEL_UNITS_PER_BLOCK,
+  type InteriorPropKind,
+  type InteriorPropSpec,
+  type StyleDna,
 } from '../../src/compiler/structure/interior/contract';
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
+import {
+  compileInteriorProp,
+  compileInteriorProps,
+  propSurfaceHeight16,
+} from '../../src/compiler/structure/interior/props';
 import { resolveInteriorArchitecture } from '../../src/compiler/structure/interior/shell';
 import { emitFloorPattern } from '../../src/compiler/structure/interior/shellFloor';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
@@ -282,6 +291,130 @@ const testAnchoredCompositeOrigins = (): void => {
   }
 };
 
+const PROP_DNA: StyleDna = {
+  arch: 'rustic',
+  furn: 'rustic',
+  mood: 'warm_hearth',
+  organic: 0,
+};
+
+const COMPOSITE_CASES = ['hearth_lounge', 'study_nook', 'tavern_bar', 'bedroom_suite'] as const;
+
+const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
+  for (const kind of PROP_KINDS) {
+    const op = extractInteriorOp(`${kind} test_prop { facing = east; }`);
+    const { roomInput } = lowerInteriorAstToInput(op, ROOM_META, [], 7);
+    const props = roomInput.props ?? [];
+    const composite = COMPOSITE_CASES.some((candidate) => candidate === kind);
+    if (composite) {
+      assert.ok(props.length >= 2, kind);
+      assert.ok(props.every((prop) => prop.group_id === 'test_prop' && prop.kind !== kind));
+    } else {
+      assert.equal(props.length, 1, kind);
+      const expectedKind = kind === 'mount' || kind === 'painting' ? 'custom_prop' : kind;
+      assert.equal(props[0]?.kind, expectedKind);
+    }
+    const compiled = compileInteriorProps(props, roomInput.style_dna, 7);
+    assert.ok(compiled.boxes.length > 0, kind);
+    assert.equal(compiled.surface_y_map.size, props.length);
+    assert.deepEqual(compiled, compileInteriorProps(props, roomInput.style_dna, 7));
+  }
+};
+
+type CraftCase = readonly [InteriorPropKind, string, number, number, boolean?];
+
+const CRAFT_CASES: readonly CraftCase[] = [
+  ['cooking_stove', 'hearth_base', 15, 15.2],
+  ['pot_rack', 'chain_l', 9, 14, true],
+  ['washstand', 'leg_fl', 12, 12.6],
+  ['loom', 'foot_l', 11, 26.6],
+  ['woodpile', 'cradle_l', 9, 9.4],
+  ['grain_sacks', 'sack_a_base', 7, 10.2],
+  ['linen_basket', 'basket_base', 9, 10.2],
+  ['spice_shelf', 'back_board', 8, 6.6, true],
+  ['tool_rack', 'rail_hi', 9, 18.4, true],
+  ['quench_trough', 'base', 8, 11.2],
+  ['anvil', 'stump', 8, 15],
+  ['bench', 'leg_l', 5, 8.6],
+];
+
+const testCraftGeometryAndMetadata = (): void => {
+  for (const [kind, firstTag, count, height, tagAll] of CRAFT_CASES) {
+    for (const width of [1, 2]) {
+      const spec: InteriorPropSpec = {
+        id: kind,
+        kind,
+        at: [2, 1, 3],
+        size: [width, 1],
+        facing: 'north',
+      };
+      const north = compileInteriorProp(spec, PROP_DNA, 17);
+      const east = compileInteriorProp({ ...spec, facing: 'east' }, PROP_DNA, 17);
+      assert.equal(north.boxes.length, count, kind);
+      assert.equal(north.boxes[0]?.id, `${kind}:${firstTag}:0`);
+      assert.equal(north.surface_y_16, 16 + height);
+      assert.equal(propSurfaceHeight16(kind), height);
+      assert.equal(
+        north.boxes.every((box) => box.semantic_tag === kind),
+        tagAll === true,
+      );
+      assert.deepEqual(
+        east.boxes.map((box) => box.id),
+        north.boxes.map((box) => box.id),
+      );
+      const a = north.boxes[0];
+      const b = east.boxes[0];
+      assert.ok(a && b, kind);
+      assert.ok(Math.abs(b.from_16[0] - (32 + 16 - (a.to_16[2] - 48))) < 1e-9, kind);
+      assert.ok(Math.abs(b.to_16[2] - (48 + a.to_16[0] - 32)) < 1e-9, kind);
+      assert.equal(east.surface_y_16, north.surface_y_16);
+    }
+  }
+};
+
+const testConcreteGeometryBoundaries = (): void => {
+  const shelf: InteriorPropSpec = { id: 'shelf', kind: 'shelving', at: [2, 1, 3], facing: 'north' };
+  assert.equal(compileInteriorProp(shelf, PROP_DNA, 7).surface_y_16, 44);
+  const wall = compileInteriorProp({ ...shelf, mount_on: 'wall' }, PROP_DNA, 7);
+  assert.equal(wall.surface_y_16, 17.5);
+  assert.equal(wall.boxes[0]?.id, 'shelf:plank:0');
+  assert.equal(propSurfaceHeight16('wall_shelf'), 1.5);
+  for (const kind of [...COMPOSITE_CASES, 'unknown_prop', '__proto__', 'constructor', 'toString']) {
+    const invalid = { ...shelf, kind };
+    const expected = { message: `Unknown concrete interior prop: ${kind}` };
+    assert.throws(() => Reflect.apply(compileInteriorProp, null, [invalid, PROP_DNA, 7]), expected);
+    assert.throws(() => Reflect.apply(propSurfaceHeight16, null, [kind]), expected);
+    assert.throws(
+      () => Reflect.apply(compileInteriorProps, null, [[shelf, invalid], PROP_DNA, 7]),
+      expected,
+    );
+  }
+};
+
+const testSharedJoinGroup = (): void => {
+  const terminal: InteriorPropSpec = {
+    id: 't1',
+    kind: 'terminal',
+    at: [2, 1, 2],
+    size: [1, 1],
+    facing: 'north',
+  };
+  const console: InteriorPropSpec = {
+    ...terminal,
+    id: 't2',
+    kind: 'console_terminal',
+    at: [3, 1, 2],
+  };
+  const joined = compileInteriorProps([terminal, console], PROP_DNA, 7);
+  const unjoined = compileInteriorProps([terminal, { ...console, auto_join: false }], PROP_DNA, 7);
+  const byId = (id: string) => (box: { readonly id: string }) => box.id === id;
+  const right = byId('t1:pedestal_r:1');
+  const left = byId('t2:pedestal_l:0');
+  assert.equal(joined.boxes.find(right)?.to_16[0], 47.4);
+  assert.equal(unjoined.boxes.find(right)?.to_16[0], 46.4);
+  assert.equal(joined.boxes.find(left)?.from_16[0], 48.6);
+  assert.equal(unjoined.boxes.find(left)?.from_16[0], 49.6);
+};
 testCanonicalSourceAndCompilerIdentity();
 testRejectsUnknownArchitectureAndMountEnums();
 testAcceptsAllCanonicalEnumValues();
@@ -289,3 +422,7 @@ testDefaultsAndNoFloorPatternFallback();
 testExplicitStudyOrigin();
 testNestedCompositeOrigins();
 testAnchoredCompositeOrigins();
+testEveryAuthoredPropReachesConcreteGeometry();
+testCraftGeometryAndMetadata();
+testConcreteGeometryBoundaries();
+testSharedJoinGroup();
