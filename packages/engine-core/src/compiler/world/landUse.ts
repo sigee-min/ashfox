@@ -219,6 +219,22 @@ const pushIf = (out: SettlementShape[], shape: SettlementShape | null): void => 
   if (shape) out.push(shape);
 };
 
+const pushVillageShapes = (
+  out: SettlementShape[],
+  village: NonNullable<WorldCompiledSettlement['village']>,
+  radius: number,
+): void => {
+  pushIf(out, circleShape('village_plaza', village.plazaCenter, village.plazaRadius + 1.4));
+  pushIf(out, circleShape('village_yard', village.plazaCenter, radius));
+  for (const tower of village.fortification?.towers ?? []) {
+    pushIf(out, circleShape('building_footprint', tower.pos, tower.radius + 0.3));
+  }
+  for (const mask of village.exclusionMasks) {
+    out.push(boxShape('village_yard', maskBox(mask), 0.5));
+  }
+  for (const lane of village.lanes) pushLaneShapes(out, lane);
+};
+
 /** Single geometry owner for both land-use classification and crown-clearance intersection. */
 const buildSettlementGeometry = (settlement: WorldCompiledSettlement): SettlementGeometry => {
   const { village, placements } = settlement;
@@ -228,28 +244,15 @@ const buildSettlementGeometry = (settlement: WorldCompiledSettlement): Settlemen
     settlement.at,
     Math.max(settlement.radius, settlement.safeZone),
   );
-  if (village || placements.length > 0) pushIf(landUseShapes, coreCircle);
+  const hasBuiltGeometry = Boolean(village) || placements.length > 0;
+  if (hasBuiltGeometry) pushIf(landUseShapes, coreCircle);
   for (const p of placements) {
     landUseShapes.push(boxShape('building_footprint', p, 0.25));
     landUseShapes.push(boxShape('village_yard', p, 4.5));
     if (p.doorThreshold) pushIf(landUseShapes, circleShape('village_road', p.doorThreshold, 1.6));
   }
-  if (village) {
-    pushIf(
-      landUseShapes,
-      circleShape('village_plaza', village.plazaCenter, village.plazaRadius + 1.4),
-    );
-    pushIf(landUseShapes, circleShape('village_yard', village.plazaCenter, settlement.radius));
-    for (const tower of village.fortification?.towers ?? []) {
-      pushIf(landUseShapes, circleShape('building_footprint', tower.pos, tower.radius + 0.3));
-    }
-    for (const mask of village.exclusionMasks) {
-      landUseShapes.push(boxShape('village_yard', maskBox(mask), 0.5));
-    }
-    for (const lane of village.lanes) pushLaneShapes(landUseShapes, lane);
-  }
-  const footprintShapes =
-    village || placements.length > 0 ? landUseShapes : coreCircle ? [coreCircle] : [];
+  if (village) pushVillageShapes(landUseShapes, village, settlement.radius);
+  const footprintShapes = hasBuiltGeometry ? landUseShapes : coreCircle ? [coreCircle] : [];
   return {
     landUseShapes,
     footprintShapes,

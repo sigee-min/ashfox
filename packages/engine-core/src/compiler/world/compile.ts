@@ -341,18 +341,14 @@ const worldKitLookup = (inputs: WorldCompileInputs) =>
     ),
   );
 
-const compileTerrainLayout = (
+const compileLayoutFeatures = (
   source: WorldSourceUnit,
-  macro: ReturnType<typeof generateMacroTerrain>,
-  sediment: Float32Array,
+  hydro: ReturnType<typeof compileHydrology>,
+  floodFloor: Float32Array,
+  pass: ReturnType<typeof compileSettlementAndRoadPass>,
   inputs: WorldCompileInputs,
-  highRelief: boolean,
 ) => {
-  const { gridSize, cellSize, heights } = macro;
-  const { size } = source.terrain;
-  const { hydro, floodFloor } = runHydrologyStage(source, macro, highRelief);
-  const lockedPads = new Uint8Array(gridSize * gridSize);
-  const pass = compileSettlementAndRoadPass(source, macro, hydro, floodFloor, lockedPads, inputs);
+  const { gridSize, cellSize, heights, size, lockedPads } = pass.env;
   const features = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
     settlements: pass.settlements,
     roadNet: pass.roadNet,
@@ -366,23 +362,21 @@ const compileTerrainLayout = (
     ...features,
     settlements: attachFortKits(features.settlements, worldKitLookup(inputs)),
   };
-  assertTreePoiClearance(
-    source,
-    feat.settlements,
-    feat.roads,
-    {
-      gridSize,
-      size,
-      cellSize,
-      seaLevel: source.terrain.seaLevel,
-      heights,
-      riverMask: hydro.riverMask,
-      waterLevel: hydro.waterLevel,
-      roadMask: pass.roadMask,
-      roadSurface: pass.roadSurface,
-    },
-    inputs.file,
-  );
+  assertTreePoiClearance(source, feat.settlements, feat.roads, pass.env, inputs.file);
+  return feat;
+};
+
+const compileTerrainLayout = (
+  source: WorldSourceUnit,
+  macro: ReturnType<typeof generateMacroTerrain>,
+  sediment: Float32Array,
+  inputs: WorldCompileInputs,
+  highRelief: boolean,
+) => {
+  const { hydro, floodFloor } = runHydrologyStage(source, macro, highRelief);
+  const lockedPads = new Uint8Array(macro.gridSize * macro.gridSize);
+  const pass = compileSettlementAndRoadPass(source, macro, hydro, floodFloor, lockedPads, inputs);
+  const feat = compileLayoutFeatures(source, hydro, floodFloor, pass, inputs);
   const bioScatter = compileBiomesAndScatter(
     source,
     macro,
