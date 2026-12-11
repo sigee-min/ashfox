@@ -173,66 +173,127 @@ const makeFixture = () => {
     });
   };
 
-  // Negative: missing, call-only, private/non-public, comment/string, unrelated owner,
-  // non-returned Three handle, and non-public/nested C# or GDScript owners.
+  // Mirror the emitted public factory: loadWorld is itself produced by a factory,
+  // assigns its result later, and spawn delegates to a local factory. Both are
+  // exposed on the returned runtime, not merely typed as standalone handles.
+  const threeSdk = ({
+    worldBody = 'let handle: AshfoxWorldHandle; handle = { setTimeStage(stage) {} }; return handle;',
+    actorBody = 'const actor: AshfoxActor = { async equip(socket) {} }; return actor;',
+    worldExport = 'export ',
+    runtimeExport = 'export ',
+    wetness = false,
+    extra = '',
+  } = {}) =>
+    `${worldExport}interface AshfoxWorldHandle { setTimeStage(stage: string): void; ${wetness ? 'setWetness(v: number): void;' : ''} }\n` +
+    'export interface AshfoxActor { equip(socket: string): void; }\n' +
+    'export interface AshfoxRuntime { loadWorld(): Promise<AshfoxWorldHandle>; spawn(): Promise<AshfoxActor>; }\n' +
+    `function createWorld(): AshfoxWorldHandle { ${worldBody} }\n` +
+    'function createWorldLoader() { return async (): Promise<AshfoxWorldHandle> => { let handle: AshfoxWorldHandle; handle = createWorld(); return handle; }; }\n' +
+    `function createActor(): AshfoxActor { ${actorBody} }\n` +
+    `${runtimeExport}function createAshfoxRuntime(): AshfoxRuntime { const loadWorld = createWorldLoader(); const spawnActor = async () => createActor(); const spawn = () => spawnActor(); return { loadWorld, spawn }; }\n` +
+    extra;
+
+  const unityRuntime = (body) => `namespace Ashfox.Runtime { ${body} }`;
+  const missingWorld = 'return {} as AshfoxWorldHandle;';
+  const decoyWorld =
+    'function unusedWorld(): AshfoxWorldHandle { const handle: AshfoxWorldHandle = { setTimeStage(stage) {} }; return handle; }';
+  const decoyActor =
+    'function unusedActor(): AshfoxActor { const actor: AshfoxActor = { equip(socket) {} }; return actor; }';
+
   const badSamples = {
     three: [
       '',
       "setTimeStage('noon'); world.setTimeStage('noon');",
-      'export class AshfoxWorldHandle { private setTimeStage(s: string) {} protected setWeather() {} #setTimeStage() {} }',
+      'export class AshfoxWorldHandle { private setTimeStage(s: string) {} protected setWeather() {} #setTimeStage() {} }\n' +
+        'export function createAshfoxRuntime() { return { async loadWorld(): Promise<AshfoxWorldHandle> { return new AshfoxWorldHandle(); } }; }',
       'function setTimeStage(s: string) {}',
       'export interface AshfoxWorldHandle { setTimeStage(s: string): void; }',
       '// setTimeStage(s) {}\nconst s = "setTimeStage(s) {}";',
-      // Non-exported, non-returned object literal with matching method name.
       'const helper = { setTimeStage(stage: string) {} };',
-      // Exported interface + unrelated object has method, but returned AshfoxWorldHandle lacks it.
-      'export interface AshfoxWorldHandle { setTimeStage(stage: string): void; }\n' +
-        'const unrelated = { setTimeStage(stage: string) {} };\n' +
-        'export function createWorldHandle(): AshfoxWorldHandle { const handle: AshfoxWorldHandle = {} as AshfoxWorldHandle; return handle; }',
-      // Typed as AshfoxWorldHandle, but never returned.
-      'export interface AshfoxWorldHandle { setTimeStage(stage: string): void; }\n' +
-        'function unused() { const decoy: AshfoxWorldHandle = { setTimeStage(stage) {} }; void decoy; }',
-      // Non-exported interface with returned handle.
-      'interface AshfoxWorldHandle { setTimeStage(stage: string): void; }\n' +
-        'function createWorldHandle(): AshfoxWorldHandle { const h: AshfoxWorldHandle = { setTimeStage(stage) {} }; return h; }',
-      // Nested sub-object on returned handle, not a top-level method on AshfoxWorldHandle.
-      'export interface AshfoxWorldHandle { setTimeStage(stage: string): void; }\n' +
-        'function createWorldHandle(): AshfoxWorldHandle { const h: AshfoxWorldHandle = { inner: { setTimeStage(stage) {} } } as unknown as AshfoxWorldHandle; return h; }',
-      // Wrong public owner (AshfoxActor instead of AshfoxWorldHandle).
-      'export interface AshfoxActor { setTimeStage(stage: string): void; }\n' +
-        'function createActor(): AshfoxActor { const a: AshfoxActor = { setTimeStage(stage) {} }; return a; }',
+      threeSdk({
+        worldBody: missingWorld,
+        extra: 'const unrelated = { setTimeStage(stage: string) {} };',
+      }),
+      threeSdk({
+        worldBody: missingWorld,
+        extra:
+          'function unused() { const decoy: AshfoxWorldHandle = { setTimeStage(stage) {} }; void decoy; }',
+      }),
+      threeSdk({ worldExport: '' }),
+      threeSdk({
+        worldBody: 'return { inner: { setTimeStage(stage) {} } } as unknown as AshfoxWorldHandle;',
+      }),
+      threeSdk({
+        worldBody: missingWorld,
+        actorBody: 'return { equip(socket) {}, setTimeStage(stage) {} } as AshfoxActor;',
+      }),
+      threeSdk({ runtimeExport: '' }),
+      threeSdk().replace('loadWorld(): Promise<AshfoxWorldHandle>; ', ''),
+      threeSdk({
+        worldBody:
+          'let handle: AshfoxWorldHandle; handle = {} as AshfoxWorldHandle; return handle;',
+        extra: decoyWorld,
+      }),
+      threeSdk({
+        worldBody:
+          'let handle: AshfoxWorldHandle = { setTimeStage(stage) {} }; handle = {} as AshfoxWorldHandle; return handle;',
+      }),
+      threeSdk({
+        worldBody:
+          'let handle: AshfoxWorldHandle; { const handle: AshfoxWorldHandle = { setTimeStage(stage) {} }; void handle; } handle = {} as AshfoxWorldHandle; return handle;',
+      }),
+      'export class AshfoxWorldHandle { static setTimeStage(stage: string) {} }\n' +
+        'export function createAshfoxRuntime() { return { async loadWorld(): Promise<AshfoxWorldHandle> { return new AshfoxWorldHandle(); } }; }',
     ],
     godot: [
       '',
       'set_time_stage("noon")\nworld.set_time_stage("noon")',
       'class_name AshfoxRuntime\nclass AshfoxWorldHandle:\n\tfunc _set_time_stage(stage: String) -> void:\n\t\tpass',
       'class_name AshfoxRuntime\nclass AshfoxWorldHandle:\n\t# func set_time_stage(stage: String) -> void:\n\tvar s := "func set_time_stage(stage: String):"',
-      // Unrelated inner class has method; AshfoxWorldHandle does not.
       'class_name AshfoxRuntime\nclass HelperHandle:\n\tfunc set_time_stage(stage: String) -> Dictionary:\n\t\treturn {}\nclass AshfoxWorldHandle:\n\tpass',
-      // Top-level method on AshfoxRuntime, not on AshfoxWorldHandle.
       'class_name AshfoxRuntime\nfunc set_time_stage(stage: String) -> Dictionary:\n\treturn {}\nclass AshfoxWorldHandle:\n\tpass',
-      // Inner class inside a script without a public class_name.
       'extends Node\nclass AshfoxWorldHandle:\n\tfunc set_time_stage(stage: String) -> Dictionary:\n\t\treturn {}',
+      'class_name OtherHelper\nclass AshfoxWorldHandle:\n\tfunc set_time_stage(stage: String) -> void:\n\t\tpass',
+      'class_name AshfoxRuntime\nclass OtherHelper:\n\tclass AshfoxWorldHandle:\n\t\tfunc set_time_stage(stage: String) -> void:\n\t\t\tpass\nclass AshfoxWorldHandle:\n\tpass',
+      'class_name AshfoxWorldHandle\nfunc set_time_stage(stage: String) -> void:\n\tpass',
+      'class_name AshfoxRuntime\nclass AshfoxWorldHandle:\n\tstatic func set_time_stage(stage: String) -> void:\n\t\tpass',
     ],
     unity: [
       '',
       'SetTimeStage("noon"); world.SetTimeStage("noon");',
-      'public sealed class AshfoxWorldHandle {\n  private void SetTimeStage(string stage) {}\n  internal void SetTimeStage(string stage) {}\n  void SetTimeStage(string stage) {}\n}',
-      'public sealed class AshfoxWorldHandle {\n  // public void SetTimeStage(string stage) {}\n  string s = "public void SetTimeStage(string stage) {}";\n}',
-      // Internal helper class has public SetTimeStage; public AshfoxWorldHandle lacks it.
-      'internal sealed class InternalHelper { public void SetTimeStage(string stage) {} }\n' +
-        'public sealed class AshfoxWorldHandle {}',
-      // Internal AshfoxWorldHandle (non-public owner).
-      'internal sealed class AshfoxWorldHandle { public void SetTimeStage(string stage) {} }',
-      // Unmodified (default-internal) AshfoxWorldHandle.
-      'sealed class AshfoxWorldHandle { public void SetTimeStage(string stage) {} }',
-      // Public unrelated class has SetTimeStage; public AshfoxWorldHandle lacks it.
-      'public sealed class OtherHelper { public void SetTimeStage(string stage) {} }\n' +
-        'public sealed class AshfoxWorldHandle {}',
-      // Public AshfoxWorldHandle nested inside an internal outer class.
-      'internal class Outer { public sealed class AshfoxWorldHandle { public void SetTimeStage(string stage) {} } }',
-      // Public SetTimeStage on a nested helper inside AshfoxWorldHandle, not directly on AshfoxWorldHandle.
-      'public sealed class AshfoxWorldHandle { public sealed class NestedHelper { public void SetTimeStage(string stage) {} } }',
+      unityRuntime(
+        'public sealed class AshfoxWorldHandle { private void SetTimeStage(string stage) {} internal void SetTimeStage(string stage) {} void SetTimeStage(string stage) {} }',
+      ),
+      unityRuntime(
+        'public sealed class AshfoxWorldHandle {\n  // public void SetTimeStage(string stage) {}\n  string s = "public void SetTimeStage(string stage) {}";\n}',
+      ),
+      unityRuntime(
+        'internal sealed class InternalHelper { public void SetTimeStage(string stage) {} } public sealed class AshfoxWorldHandle {}',
+      ),
+      unityRuntime(
+        'internal sealed class AshfoxWorldHandle { public void SetTimeStage(string stage) {} }',
+      ),
+      unityRuntime('sealed class AshfoxWorldHandle { public void SetTimeStage(string stage) {} }'),
+      unityRuntime(
+        'public sealed class OtherHelper { public void SetTimeStage(string stage) {} } public sealed class AshfoxWorldHandle {}',
+      ),
+      unityRuntime(
+        'internal class Outer { public sealed class AshfoxWorldHandle { public void SetTimeStage(string stage) {} } }',
+      ),
+      unityRuntime(
+        'public sealed class AshfoxWorldHandle { public sealed class NestedHelper { public void SetTimeStage(string stage) {} } }',
+      ),
+      unityRuntime(
+        'public sealed class OtherHelper { public sealed class AshfoxWorldHandle { public void SetTimeStage(string stage) {} } } public sealed class AshfoxWorldHandle {}',
+      ),
+      'namespace Other.Runtime { public sealed class AshfoxWorldHandle { public void SetTimeStage(string stage) {} } }',
+      'public sealed class AshfoxWorldHandle { public void SetTimeStage(string stage) {} }',
+      unityRuntime(
+        'public sealed class AshfoxWorldHandle { public static void SetTimeStage(string stage) {} }',
+      ),
+      unityRuntime(
+        'public sealed class AshfoxWorldHandle { public static int SetTimeStage(string stage) => 0; }',
+      ),
     ],
   };
   const fileNames = {
@@ -260,6 +321,65 @@ const makeFixture = () => {
     }
   }
 
+  // Both actual public API handles must be checked even when unrelated typed
+  // factories return perfect handles. The actor's route uses spawn's local
+  // factory and an assignment just like the world loader's route.
+  const detachedFactories = runInterfaceFixture(
+    {
+      three: [
+        {
+          fileName: fileNames.three,
+          content: threeSdk({
+            worldBody:
+              'let handle: AshfoxWorldHandle; handle = {} as AshfoxWorldHandle; return handle;',
+            actorBody: 'let actor: AshfoxActor; actor = {} as AshfoxActor; return actor;',
+            extra: decoyWorld + '\n' + decoyActor,
+          }),
+        },
+        { fileName: 'other.ts', content: threeSdk() },
+      ],
+    },
+    {
+      requiredInterface: {
+        three: [checkedEntries.three, { owner: 'AshfoxActor', method: 'equip' }],
+      },
+    },
+  );
+  assert.deepEqual(detachedFactories.errors, [
+    ifaceError('three', 'AshfoxWorldHandle', 'setTimeStage'),
+    ifaceError('three', 'AshfoxActor', 'equip'),
+  ]);
+
+  const unrelatedActors = runInterfaceFixture(
+    {
+      godot: [
+        {
+          fileName: 'ashfox_actor.gd',
+          content:
+            'class_name OtherHelper\nclass AshfoxActor:\n\tfunc equip(socket: String) -> void:\n\t\tpass',
+        },
+      ],
+      unity: [
+        {
+          fileName: 'AshfoxAssetActor.cs',
+          content: unityRuntime(
+            'public class OtherHelper { public class AshfoxAssetActor { public void Equip(string socket) {} } } public class AshfoxAssetActor {}',
+          ),
+        },
+      ],
+    },
+    {
+      requiredInterface: {
+        godot: [{ owner: 'AshfoxActor', method: 'equip' }],
+        unity: [{ owner: 'AshfoxAssetActor', method: 'Equip' }],
+      },
+    },
+  );
+  assert.deepEqual(unrelatedActors.errors, [
+    ifaceError('godot', 'AshfoxActor', 'equip'),
+    ifaceError('unity', 'AshfoxAssetActor', 'Equip'),
+  ]);
+
   // Negative: valid public declarations sitting in uncomposed library/sdk files do not satisfy emitted check.
   const uncomposedRes = runInterfaceFixture(
     {
@@ -269,9 +389,7 @@ const makeFixture = () => {
     },
     {
       uncomposed: {
-        'library/sdk/three/core/unused.ts':
-          'export interface AshfoxWorldHandle { setTimeStage(s: string): void; }\n' +
-          'function createWorldHandle(): AshfoxWorldHandle { const h: AshfoxWorldHandle = { setTimeStage(s) {} }; return h; }\n',
+        'library/sdk/three/core/unused.ts': threeSdk(),
         'library/sdk/godot/core/unused.gd':
           'class_name AshfoxRuntime\nclass AshfoxWorldHandle:\n\tfunc set_time_stage(stage: String) -> void:\n\t\tpass\n',
         'library/sdk/unity/core/Unused.cs':
@@ -297,11 +415,9 @@ const makeFixture = () => {
     three: [
       {
         fileName: 'ashfox-three.ts',
-        content:
-          'export interface AshfoxWorldHandle { setTimeStage(stage: string): void; }\n' +
-          'export interface AshfoxActor { equip(socket: string): void; }\n' +
-          'function createWorld(): AshfoxWorldHandle { const handle: AshfoxWorldHandle = { setTimeStage(stage) {} }; return handle; }\n' +
-          'function createActor(): AshfoxActor { const actor: AshfoxActor = { async equip(socket) {} }; return actor; }\n',
+        content: threeSdk({
+          extra: 'function unusedWorld(): AshfoxWorldHandle { return {} as AshfoxWorldHandle; }',
+        }),
       },
     ],
     godot: [
@@ -362,11 +478,11 @@ const makeFixture = () => {
       three: [
         {
           fileName: 'ashfox-three.ts',
-          content:
-            'export interface AshfoxWorldHandle { setTimeStage(stage: string): void; setWetness(v: number): void; }\n' +
-            'export interface AshfoxActor { equip(socket: string): void; }\n' +
-            'function createWorld(): AshfoxWorldHandle { const handle: AshfoxWorldHandle = { setTimeStage(stage) {}, setWetness(v) {} }; return handle; }\n' +
-            'function createActor(): AshfoxActor { const actor: AshfoxActor = { async equip(socket) {} }; return actor; }\n',
+          content: threeSdk({
+            wetness: true,
+            worldBody:
+              'const handle: AshfoxWorldHandle = { setTimeStage(stage) {}, setWetness(v) {} }; return handle;',
+          }),
         },
       ],
     },
