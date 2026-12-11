@@ -58,25 +58,29 @@ const validateJavaBlockProfile = (
   profile: MinecraftJavaBlockExportProfile,
 ): readonly InvariantFinding[] => {
   const compatibility = exportCompatibilityFor('java_block');
-  if (!compatibility || profile.minecraftVersion !== compatibility.profile.minecraftVersion) {
+  if (!compatibility) {
     return [unsupportedGameVersion('java_block', profile.minecraftVersion)];
   }
+  const expected = compatibility.profile;
   const findings: InvariantFinding[] = [];
-  if (profile.resourcePackFormat !== compatibility.profile.resourcePackFormat) {
+  if (profile.minecraftVersion !== expected.minecraftVersion) {
+    findings.push(unsupportedGameVersion('java_block', profile.minecraftVersion));
+  }
+  if (profile.resourcePackFormat !== expected.resourcePackFormat) {
     findings.push({
       code: 'format.unsupported_data',
       severity: 'error',
       message:
-        `Java ${profile.minecraftVersion} requires resource pack format ` +
-        `${compatibility.profile.resourcePackFormat}.`,
+        `Java ${expected.minecraftVersion} requires resource pack format ` +
+        `${expected.resourcePackFormat}.`,
       path: 'formatProfile.resourcePackFormat',
     });
   }
-  if (profile.modelKind !== compatibility.profile.modelKind) {
+  if (profile.modelKind !== expected.modelKind) {
     findings.push({
       code: 'format.unsupported_data',
       severity: 'error',
-      message: `Java ${profile.minecraftVersion} requires the current canonical model kind ${compatibility.profile.modelKind}.`,
+      message: `Java ${expected.minecraftVersion} requires the current canonical model kind ${expected.modelKind}.`,
       path: 'formatProfile.modelKind',
     });
   }

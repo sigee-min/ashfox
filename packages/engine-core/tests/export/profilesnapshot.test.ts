@@ -257,6 +257,75 @@ assert.throws(() => buildMinecraftJavaModel(java), /sealed validated/u);
 assert.throws(() => buildMinecraftJavaBlockState(java), /sealed validated/u);
 assert.throws(() => buildMinecraftJavaPackMetadata(java), /sealed validated/u);
 
+for (const [base, mismatches] of [
+  [
+    validatedGlb.document,
+    [
+      ['container', 'gltf', 'glb requires the current canonical container value glb.'],
+      [
+        'imageStorage',
+        'external',
+        'glb requires the current canonical imageStorage value embedded.',
+      ],
+      ['version', '9.9', 'glb requires the current canonical version value 2.0.'],
+    ],
+  ],
+  [
+    java,
+    [
+      ['minecraftVersion', '1.0', 'Use the current version: 26.2.'],
+      ['modelKind', 'item', 'Java 26.2 requires the current canonical model kind block.'],
+      ['resourcePackFormat', 1, 'Java 26.2 requires resource pack format 88.'],
+    ],
+  ],
+] as const) {
+  const target = { profileId: base.formatProfile.id, errorMessage: 'Invalid export profile.' };
+  assert.doesNotThrow(() => validateExportTarget(base, target));
+  for (const changes of [...mismatches.map((mismatch) => [mismatch]), mismatches]) {
+    const invalid = structuredClone(base);
+    for (const [field, value] of changes) {
+      assert.equal(Reflect.set(invalid.formatProfile, field, value), true);
+    }
+    const combined = changes.length === mismatches.length;
+    const cube = Object.values(invalid.scene.nodes).find((node) => node.kind === 'cube');
+    assert.ok(cube);
+    if (combined) {
+      Reflect.set(invalid.formatProfile, 'modelPath', '../invalid');
+      Reflect.set(cube, 'mirror', true);
+      invalid.animations = oversizedAnimationProject.document.animations;
+    }
+    assert.throws(
+      () => validateExportTarget(invalid, target),
+      (error: unknown) => {
+        assert.ok(error instanceof ProjectExportError);
+        const fixed = error.findings.filter(({ path }) =>
+          mismatches.some(([field]) => path === `formatProfile.${field}`),
+        );
+        assert.ok(
+          fixed.every((f) => f.code === 'format.unsupported_data' && f.severity === 'error'),
+        );
+        assert.deepEqual(
+          fixed.map(({ path, fix, message }) => [path, fix ?? message]),
+          changes.map(([field, , guidance]) => [`formatProfile.${field}`, guidance]),
+        );
+        if (combined) {
+          for (const [path, code] of [
+            ['formatProfile.modelPath', 'format.invalid_resource_path'],
+            [`scene.nodes.${cube.id}.mirror`, 'format.unsupported_data'],
+            [`animations.${oversizedClipId}.durationSeconds`, 'format.unsupported_data'],
+          ]) {
+            assert.ok(
+              error.findings.some((finding) => finding.path === path && finding.code === code),
+              path,
+            );
+          }
+        }
+        return true;
+      },
+    );
+  }
+}
+
 const profileAccessorAttack = (
   base: ExportAdaptedDocument,
   exportTarget: (
