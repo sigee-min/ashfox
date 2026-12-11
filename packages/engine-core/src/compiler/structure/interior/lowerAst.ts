@@ -1,8 +1,9 @@
-import type { InteriorRoomOp, InteriorStoryAst } from '../../../project/structure/interiorDef';
+import type { InteriorStoryAst } from '../../../project/structure/interiorDef';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   parseClosedStyleDna,
+  type FramedInteriorRoomOp,
   type InteriorArchitectureSpec,
   type InteriorOpeningSpan,
   type InteriorPropSpec,
@@ -53,7 +54,7 @@ const toOpeningSpan = (op: StructureOpeningMeta, idx: number): InteriorOpeningSp
 
 const lowerArchitecture = (
   dna: StyleDna,
-  op: InteriorRoomOp,
+  op: FramedInteriorRoomOp,
   room: StructureRoomMeta,
   roomPalette?: InteriorRoomPalette,
 ): InteriorArchitectureSpec => {
@@ -66,7 +67,7 @@ const lowerArchitecture = (
   });
 };
 
-const extractShaftConfig = (op: InteriorRoomOp) => {
+const extractShaftConfig = (op: FramedInteriorRoomOp) => {
   const s = op.sunShaft;
   if (!s) return {};
   return {
@@ -128,9 +129,9 @@ const maybePushDefaultTruss = (
   });
 };
 
-/** Lowers an ashfox 1 InteriorRoomOp + evaluated room bounds/openings into InteriorRoomInput. */
+/** Lowers a framed interior op + evaluated room bounds/openings into InteriorRoomInput. */
 export const lowerInteriorAstToInput = (
-  op: InteriorRoomOp,
+  op: FramedInteriorRoomOp,
   room: StructureRoomMeta,
   roomOpenings: readonly StructureOpeningMeta[],
   seed: number,

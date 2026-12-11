@@ -2,12 +2,7 @@ const { fork } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { register } = require('../../scripts/tests/tsRegister');
-const {
-  discoverTests,
-  parseShardSpec,
-  requireTests,
-  selectTests,
-} = require('../../scripts/tests/discovery');
+const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 const { runParallelPool } = require('../../scripts/tests/pool');
 const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
 
@@ -92,11 +87,13 @@ const runInProcess = async (selected) => {
   register();
   const { MeshoptEncoder, MeshoptDecoder } = require('meshoptimizer');
   await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
-  globalThis.__ashfoxEngineTestPromises = [];
-  requireTests(selected);
-  await Promise.all(globalThis.__ashfoxEngineTestPromises);
-  const code = failedExitCode();
-  if (code !== null) throw new Error(`engine-core tests set process.exitCode=${code}`);
+  for (const file of selected) {
+    globalThis.__ashfoxEngineTestPromises = [];
+    require(file);
+    await Promise.all(globalThis.__ashfoxEngineTestPromises);
+    const code = failedExitCode();
+    if (code !== null) throw new Error(`engine-core tests set process.exitCode=${code}`);
+  }
 };
 
 const createPoolWorker = (state) => {

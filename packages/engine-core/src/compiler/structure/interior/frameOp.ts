@@ -18,7 +18,12 @@ import type { StructureRoomMeta } from '../contract';
 import { OPPOSITE } from '../gridQuery';
 import { transformAnchor, transformFacing } from '../ops/frameOps';
 import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weather/weathering';
-import { SUBVOXEL_UNITS_PER_BLOCK } from './contract';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type FramedInteriorRoomOp,
+  type FramedInteriorVolume,
+  type FramedPlatformVolume,
+} from './contract';
 import { resolveRoutingFacing } from './drapery';
 import {
   resolveImplicitCeilingSpan,
@@ -169,7 +174,15 @@ const xformZoneVolumeAst = (
   v: Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>,
   f: FrameTransform,
   room: StructureRoomMeta,
-): InteriorVolumeAst => {
+): FramedPlatformVolume => {
+  const { step_facing, ...zone } = v;
+  // South is the local default for both independent edges, not a world-space fallback.
+  const localEdges = { step: step_facing ?? 'south', rail: 'south' } as const;
+  const edge_plan = {
+    step: transformFacing(localEdges.step, f),
+    rail: transformFacing(localEdges.rail, f),
+  };
+  if (isIdentityFrame(f)) return { ...zone, edge_plan };
   const baseSize: IntVec2 = v.size ?? [3, 2];
   const rect = v.from ? xformRect(v.from, baseSize, f) : undefined;
   const swapSize = !rect && (f.rotate === 90 || f.rotate === 270);
@@ -184,32 +197,36 @@ const xformZoneVolumeAst = (
   const fallbackOn = v.on ?? 'north';
   const nextOn = v.on || !v.from ? transformAnchor(fallbackOn, f) : undefined;
   return {
-    ...v,
+    ...zone,
     ...(nextOn ? { on: nextOn } : {}),
     ...sizePatch,
-    ...(v.step_facing ? { step_facing: transformFacing(v.step_facing, f) } : {}),
+    edge_plan,
     nested: v.nested.map((n) => xformSubItem(n, f, room, fallbackOn)),
   };
 };
+
+const isZoneVolumeAst = (
+  v: InteriorVolumeAst,
+): v is Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }> =>
+  v.kind === 'platform' || v.kind === 'sunken';
 
 const xformVolumeAst = (
   v: InteriorVolumeAst,
   f: FrameTransform,
   room: StructureRoomMeta,
-): InteriorVolumeAst => {
+): FramedInteriorVolume => {
+  if (isZoneVolumeAst(v)) return xformZoneVolumeAst(v, f, room);
+  if (isIdentityFrame(f)) return v;
   if (v.kind === 'partition') return xformPartitionAst(v, f);
   if (v.kind === 'open_truss') return { ...v, axis: xformAxis(v.axis, f) };
   if (v.kind === 'alcove') return xformAlcoveAst(v, f, room, 'north');
-  if (v.kind === 'mezzanine') {
-    const st = v.stair_at ? applyFrame([v.stair_at[0], 0, v.stair_at[1]], f) : undefined;
-    return {
-      ...v,
-      on: transformFacing(v.on, f),
-      ...(st ? { stair_at: [st[0], st[2]] as IntVec2 } : {}),
-      nested: v.nested.map((n) => xformSubItem(n, f, room, v.on)),
-    };
-  }
-  return xformZoneVolumeAst(v, f, room);
+  const st = v.stair_at ? applyFrame([v.stair_at[0], 0, v.stair_at[1]], f) : undefined;
+  return {
+    ...v,
+    on: transformFacing(v.on, f),
+    ...(st ? { stair_at: [st[0], st[2]] as IntVec2 } : {}),
+    nested: v.nested.map((n) => xformSubItem(n, f, room, v.on)),
+  };
 };
 
 const xform16 = (p: readonly [number, number, number], f: FrameTransform) => {
@@ -320,7 +337,7 @@ const unframeRoomBounds = (
 interface WallLineOut {
   readonly props: InteriorPropAst[];
   readonly stories: InteriorStoryAst[];
-  readonly volumes: InteriorVolumeAst[];
+  readonly volumes: FramedInteriorVolume[];
 }
 
 const xformWallLineAnchor = (
@@ -386,8 +403,10 @@ export const transformInteriorOpByFrame = (
   op: InteriorRoomOp,
   f: FrameTransform,
   room: StructureRoomMeta,
-): InteriorRoomOp => {
-  if (isIdentityFrame(f)) return op;
+): FramedInteriorRoomOp => {
+  const { op: _kind, ...roomOp } = op;
+  const volumes = op.volumes.map((v) => xformVolumeAst(v, f, room));
+  if (isIdentityFrame(f)) return { ...roomOp, volumes };
   const sun = op.sunShaft;
   const sunDir = sun?.sun_dir
     ? (() => {
@@ -398,8 +417,8 @@ export const transformInteriorOpByFrame = (
   const localRoom = unframeRoomBounds(room, f);
   const wl = xformWallLineGroups(op.groups, f, room, localRoom);
   return {
-    ...op,
-    volumes: [...op.volumes.map((v) => xformVolumeAst(v, f, room)), ...wl.volumes],
+    ...roomOp,
+    volumes: [...volumes, ...wl.volumes],
     groups: wl.groups,
     props: [...op.props.map((p) => xformPropAst(p, f)), ...wl.props],
     draperies: op.draperies.map((d) => xformDraperyAst(d, f, localRoom)),

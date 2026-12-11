@@ -1,4 +1,8 @@
-import { supportsDeliveryFormat, type GlbPerformanceMetrics } from '@ashfox/engine-core';
+import {
+  supportsDeliveryFormat,
+  type AshfoxSettingsOverride,
+  type GlbPerformanceMetrics,
+} from '@ashfox/engine-core';
 import { BuildFailure, type Artifact, type FailureDiagnostic } from '../contract';
 import {
   evaluateGlbBudget,
@@ -37,6 +41,29 @@ interface DeliveredTargetResult {
   readonly warnings: readonly FailureDiagnostic[];
 }
 
+declare const auditedDeliveryBrand: unique symbol;
+
+declare class AuditedProductDeliveryHandle {
+  private readonly [auditedDeliveryBrand]: true;
+}
+
+type AuditedProductDelivery = AuditedProductDeliveryHandle;
+
+const auditedDeliveryProducts = new WeakMap<AuditedProductDelivery, CompiledProduct>();
+
+const issueAuditedProductDelivery = (product: CompiledProduct): AuditedProductDelivery => {
+  const handle = Object.freeze(Object.create(null)) as AuditedProductDelivery;
+  auditedDeliveryProducts.set(handle, product);
+  return handle;
+};
+
+const readAuditedProductDelivery = (handle: AuditedProductDelivery): CompiledProduct | undefined =>
+  typeof handle === 'object' && handle !== null ? auditedDeliveryProducts.get(handle) : undefined;
+
+type AuditedDeliveryCompileContext = Omit<DeliveryCompileContext, 'settings'> & {
+  readonly settings?: never;
+};
+
 function assertTargetForKind<K extends ProductKind>(
   kind: K,
   target: DeliveryTarget,
@@ -46,13 +73,53 @@ function assertTargetForKind<K extends ProductKind>(
   }
 }
 
+const prepareWithStrategy = <TProduct extends CompiledProduct>(
+  strategy: ProductDeliveryStrategy<TProduct>,
+  product: TProduct,
+  targetName: string,
+  settings?: AshfoxSettingsOverride,
+): AuditedProductDelivery => {
+  strategy.assertGate(targetName, product, settings);
+  return issueAuditedProductDelivery(product);
+};
+
+/**
+ * Runs the product-level quality gate once for an entry and returns a sealed
+ * delivery handle that can emit any number of target aliases without re-running
+ * product-level audits.
+ */
+export const prepareProductDelivery = (
+  product: CompiledProduct,
+  targetName: string,
+  settings?: AshfoxSettingsOverride,
+): AuditedProductDelivery => {
+  switch (product.kind) {
+    case 'model':
+      return prepareWithStrategy(PRODUCT_DELIVERY_REGISTRY.model, product, targetName, settings);
+    case 'sprite':
+      return prepareWithStrategy(PRODUCT_DELIVERY_REGISTRY.sprite, product, targetName, settings);
+    case 'sound':
+      return prepareWithStrategy(PRODUCT_DELIVERY_REGISTRY.sound, product, targetName, settings);
+    case 'structure':
+      return prepareWithStrategy(
+        PRODUCT_DELIVERY_REGISTRY.structure,
+        product,
+        targetName,
+        settings,
+      );
+    case 'vfx':
+      return prepareWithStrategy(PRODUCT_DELIVERY_REGISTRY.vfx, product, targetName, settings);
+    case 'world':
+      return prepareWithStrategy(PRODUCT_DELIVERY_REGISTRY.world, product, targetName, settings);
+  }
+};
+
 const deliverWithStrategy = async <TProduct extends CompiledProduct>(
   strategy: ProductDeliveryStrategy<TProduct>,
   target: DeliveryTarget,
   product: TProduct,
   context: DeliveryCompileContext,
 ): Promise<DeliveredTargetResult> => {
-  strategy.assertGate(target.name, product, context.settings);
   assertTargetForKind(strategy.kind, target);
   const { files, lineageTemplate, diagnostics } = await strategy.compileArtifacts(
     target,
@@ -74,11 +141,19 @@ const deliverWithStrategy = async <TProduct extends CompiledProduct>(
   };
 };
 
-export const deliverProductTarget = (
+/**
+ * Emits one target from an already-audited product handle, enforcing target
+ * format support and per-output GLB budget evaluation on every emitted GLB.
+ */
+export const deliverAuditedTarget = async (
+  audited: AuditedProductDelivery,
   target: DeliveryTarget,
-  product: CompiledProduct,
-  context: DeliveryCompileContext,
+  context: AuditedDeliveryCompileContext,
 ): Promise<DeliveredTargetResult> => {
+  const product = readAuditedProductDelivery(audited);
+  if (!product) {
+    throw new BuildFailure('quality.gate', `Unaudited product delivery for "${target.name}"`, 3);
+  }
   switch (product.kind) {
     case 'model':
       return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.model, target, product, context);
@@ -93,4 +168,14 @@ export const deliverProductTarget = (
     case 'world':
       return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.world, target, product, context);
   }
+};
+
+export const deliverProductTarget = async (
+  target: DeliveryTarget,
+  product: CompiledProduct,
+  context: DeliveryCompileContext,
+): Promise<DeliveredTargetResult> => {
+  const { settings, ...compileContext } = context;
+  const audited = prepareProductDelivery(product, target.name, settings);
+  return deliverAuditedTarget(audited, target, compileContext);
 };

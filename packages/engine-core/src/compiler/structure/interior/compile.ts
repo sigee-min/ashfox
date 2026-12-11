@@ -12,11 +12,12 @@ import { gridCellSolids } from '../meta/blockPhysics';
 import { putVoxel, resolvePaletteEntry } from '../ops/jigsaw';
 import { assertCatalogTile } from '../tiles/blockCheck';
 import { describeBlockState } from '../tiles/blocks';
-import type { EvalState, FrameTransform } from '../weather/weathering';
+import { IDENTITY_FRAME, type EvalState, type FrameTransform } from '../weather/weathering';
 import { evaluateInteriorAudit, type InteriorAuditInput } from './audit';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveVolumeSpec,
+  type FramedInteriorRoomOp,
   type InteriorRoomInput,
   type InteriorRoomPalette,
   type InteriorStairSpan,
@@ -345,7 +346,7 @@ interface InteriorRoomDraft {
 const compileSingleInterior = (
   state: EvalState,
   ownerPath: string,
-  op: InteriorRoomOp,
+  op: FramedInteriorRoomOp,
   room: StructureRoomMeta,
   roomOpenings: readonly StructureOpeningMeta[],
   rooms: readonly StructureRoomMeta[],
@@ -372,10 +373,11 @@ const compileSingleInterior = (
     ctx.sunShaftConfig.enabled === false
       ? []
       : generateInteriorSunShafts(ctx.roomInput, ctx.sunShaftConfig);
-  const nbtLowering = lowerInteriorToVanillaNbt(solved.resolved_room, ir);
-  const playableMeta = emitPlayableInteriorMeta(solved.resolved_room, ir, solved.hooks);
+  const { resolved_room: resolved, hooks } = solved;
+  const nbtLowering = lowerInteriorToVanillaNbt(resolved, ir);
+  const playableMeta = emitPlayableInteriorMeta(resolved, ir, hooks, room.acousticSpace);
   const auditInput = {
-    room: solved.resolved_room,
+    room: resolved,
     ir,
     circulation: solved.circulation,
     sunShafts,
@@ -443,7 +445,7 @@ export const compileEvaluatedInteriors = (
       throw new Error(`Unknown interior target room "${op.room}" in ${ownerPath}`);
     }
     const { room } = fixtures;
-    const transformedOp = frame ? transformInteriorOpByFrame(op, frame, room) : op;
+    const transformedOp = transformInteriorOpByFrame(op, frame ?? IDENTITY_FRAME, room);
     const { compiled, auditInput } = compileSingleInterior(
       state,
       ownerPath,
