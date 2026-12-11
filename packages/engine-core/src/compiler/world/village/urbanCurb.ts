@@ -4,6 +4,48 @@ import { gridWorldCoord } from '../noise';
 import { isWetCell, type VillageTerrainEnv } from './contract';
 import { URBAN_ROAD_SURFACE_CODES } from './regime';
 
+interface PavingBand {
+  readonly minDistance: number;
+  readonly maxDistance: number;
+  readonly paint: (idx: number, distance: number, t: number) => void;
+}
+
+/** Visits a clipped segment band in grid order. Each pass sets its own widths and writes. */
+export const rasterizePavingSegment = (
+  env: VillageTerrainEnv,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  halfWidth: number,
+  bandOf: (paddedHalfWidth: number, length: number) => PavingBand,
+): number => {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const len2 = vx * vx + vz * vz;
+  const len = Math.sqrt(len2);
+  const diagPad = len > 1e-4 ? 0.22 * ((Math.abs(vx) + Math.abs(vz)) / len - 1) * env.cellSize : 0;
+  const { minDistance, maxDistance, paint } = bandOf(halfWidth + diagPad, len);
+  const half = env.size * 0.5;
+  const maxG = env.gridSize - 1;
+  const minX = Math.max(0, Math.floor((Math.min(ax, bx) - maxDistance + half) / env.cellSize));
+  const maxX = Math.min(maxG, Math.ceil((Math.max(ax, bx) + maxDistance + half) / env.cellSize));
+  const minZ = Math.max(0, Math.floor((Math.min(az, bz) - maxDistance + half) / env.cellSize));
+  const maxZ = Math.min(maxG, Math.ceil((Math.max(az, bz) + maxDistance + half) / env.cellSize));
+  for (let gz = minZ; gz <= maxZ; gz += 1) {
+    const wz = gridWorldCoord(gz, env.gridSize, env.size);
+    const row = gz * env.gridSize;
+    for (let gx = minX; gx <= maxX; gx += 1) {
+      const wx = gridWorldCoord(gx, env.gridSize, env.size);
+      const t = len2 > 1e-8 ? clamp01(((wx - ax) * vx + (wz - az) * vz) / len2) : 0;
+      const dist = Math.hypot(wx - (ax + vx * t), wz - (az + vz * t));
+      if (dist < minDistance || dist > maxDistance) continue;
+      paint(row + gx, dist, t);
+    }
+  }
+  return len;
+};
+
 const applyUrbanCurbIdx = (
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
@@ -37,40 +79,25 @@ const stampUrbanCurbSegment = (
   alongStart: number,
   totalLen: number,
 ): number => {
-  const [vx, vz] = [b[0] - a[0], b[2] - a[2]];
-  const len2 = vx * vx + vz * vz;
-  const len = Math.sqrt(len2);
-  const diagPad = len > 1e-4 ? 0.22 * ((Math.abs(vx) + Math.abs(vz)) / len - 1) * env.cellSize : 0;
-  const innerW = halfW + diagPad;
-  const curbEdge = innerW + env.cellSize * 0.95;
-  const curbEnd = innerW + Math.max(env.cellSize * 1.5, sidewalkW);
-  const outer = curbEnd + 0.55;
-  const half = env.size * 0.5;
-  const maxG = env.gridSize - 1;
-  const minX = Math.max(0, Math.floor((Math.min(a[0], b[0]) - outer + half) / env.cellSize));
-  const maxX = Math.min(maxG, Math.ceil((Math.max(a[0], b[0]) + outer + half) / env.cellSize));
-  const minZ = Math.max(0, Math.floor((Math.min(a[2], b[2]) - outer + half) / env.cellSize));
-  const maxZ = Math.min(maxG, Math.ceil((Math.max(a[2], b[2]) + outer + half) / env.cellSize));
-  for (let gz = minZ; gz <= maxZ; gz += 1) {
-    const wz = gridWorldCoord(gz, env.gridSize, env.size);
-    const row = gz * env.gridSize;
-    for (let gx = minX; gx <= maxX; gx += 1) {
-      const wx = gridWorldCoord(gx, env.gridSize, env.size);
-      const t = len2 > 1e-8 ? clamp01(((wx - a[0]) * vx + (wz - a[2]) * vz) / len2) : 0;
-      const dist = Math.hypot(wx - (a[0] + vx * t), wz - (a[2] + vz * t));
-      if (dist < innerW - 0.12 || dist > outer) continue;
-      applyUrbanCurbIdx(
-        env,
-        buildingsMask,
-        row + gx,
-        dist,
-        curbEdge,
-        curbEnd,
-        alongStart + t * len,
-        totalLen,
-      );
-    }
-  }
+  const len = rasterizePavingSegment(env, a[0], a[2], b[0], b[2], halfW, (innerW, length) => {
+    const curbEdge = innerW + env.cellSize * 0.95;
+    const curbEnd = innerW + Math.max(env.cellSize * 1.5, sidewalkW);
+    return {
+      minDistance: innerW - 0.12,
+      maxDistance: curbEnd + 0.55,
+      paint: (idx, dist, t) =>
+        applyUrbanCurbIdx(
+          env,
+          buildingsMask,
+          idx,
+          dist,
+          curbEdge,
+          curbEnd,
+          alongStart + t * length,
+          totalLen,
+        ),
+    };
+  });
   return alongStart + len;
 };
 

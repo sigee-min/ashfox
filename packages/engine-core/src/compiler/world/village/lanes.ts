@@ -1,7 +1,6 @@
-import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldCompiledLane, WorldCompiledRoad, WorldVillageExclusionMask } from '../contract';
 import { isPointInPlacement } from '../footprint';
-import { gridWorldCoord, sampleGridBilinear } from '../noise';
+import { sampleGridBilinear } from '../noise';
 import {
   clampAboveNeighborWater,
   gridCellIndex,
@@ -27,6 +26,7 @@ import {
   stampModernUrbanRoadMarkings,
 } from './paving';
 import { detourGraphEdgesAroundEntries } from './streetDetour';
+import { rasterizePavingSegment } from './urbanCurb';
 
 const resolveLockedStripElevs = (
   pts: readonly Xz[],
@@ -110,39 +110,12 @@ const paintStripSegment = (
   bestDist: Map<number, number>,
   roadCoreLock?: Uint8Array,
 ): void => {
-  const [vx, vz] = [cur[0] - prev[0], cur[1] - prev[1]];
-  const len2 = vx * vx + vz * vz;
-  const len = Math.sqrt(len2);
-  const diagPad = len > 1e-4 ? 0.22 * ((Math.abs(vx) + Math.abs(vz)) / len - 1) * env.cellSize : 0;
-  const effHalfW = halfW + diagPad;
-  const half = env.size * 0.5;
-  const maxG = env.gridSize - 1;
-  const minX = Math.max(
-    0,
-    Math.floor((Math.min(prev[0], cur[0]) - effHalfW + half) / env.cellSize),
-  );
-  const maxX = Math.min(
-    maxG,
-    Math.ceil((Math.max(prev[0], cur[0]) + effHalfW + half) / env.cellSize),
-  );
-  const minZ = Math.max(
-    0,
-    Math.floor((Math.min(prev[1], cur[1]) - effHalfW + half) / env.cellSize),
-  );
-  const maxZ = Math.min(
-    maxG,
-    Math.ceil((Math.max(prev[1], cur[1]) + effHalfW + half) / env.cellSize),
-  );
-  for (let gz = minZ; gz <= maxZ; gz += 1) {
-    const wz = gridWorldCoord(gz, env.gridSize, env.size);
-    const row = gz * env.gridSize;
-    for (let gx = minX; gx <= maxX; gx += 1) {
-      const wx = gridWorldCoord(gx, env.gridSize, env.size);
-      const t = len2 > 1e-8 ? clamp01(((wx - prev[0]) * vx + (wz - prev[1]) * vz) / len2) : 0;
-      const dist = Math.hypot(wx - (prev[0] + vx * t), wz - (prev[1] + vz * t));
-      if (dist > effHalfW) continue;
+  rasterizePavingSegment(env, prev[0], prev[1], cur[0], cur[1], halfW, (innerW) => ({
+    minDistance: 0,
+    maxDistance: innerW,
+    paint: (idx, dist, t) =>
       paintStripIdx(
-        row + gx,
+        idx,
         dist,
         Math.round(prevY + (curY - prevY) * t),
         surface,
@@ -150,9 +123,8 @@ const paintStripSegment = (
         buildingsMask,
         bestDist,
         roadCoreLock,
-      );
-    }
-  }
+      ),
+  }));
 };
 
 const stampStreetStrip = (
