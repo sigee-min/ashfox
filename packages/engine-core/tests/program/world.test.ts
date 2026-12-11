@@ -103,7 +103,7 @@ const assertBridgeIntegrity = (prod: WorldProduct, label: string, b: WorldCompil
 const verifyShowcaseWorld = (name: string): void => {
   const prod = compileShowcaseWorld(name);
   const audit = evaluateWorldAudit(prod);
-  const failed = audit.hardGates.filter((g) => !g.passed).map((g) => g.id);
+  const failed = audit.hardGates.filter((g) => !g.passed).map((g) => `${g.id}: ${g.message}`);
   assert.equal(audit.passed, true, `${name} failed audit gates: ${failed.join(', ')}`);
   assertZeroDammedRiverCells(prod, name);
   for (const s of prod.settlements) {

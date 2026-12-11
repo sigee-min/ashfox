@@ -162,8 +162,9 @@ export const compileVillageDressing = (
     if (village.regime === 'modern_urban') {
       dressModernUrban(ctx, yards);
     } else {
-      dressYards(ctx, yards, treeSites);
+      // Cultivated plots own their growing space before discretionary yard dressing.
       dressFields(ctx);
+      dressYards(ctx, yards, treeSites);
     }
     stampVillageTrees(ctx, 'alley', treeSites);
     lightJunctions(ctx);
