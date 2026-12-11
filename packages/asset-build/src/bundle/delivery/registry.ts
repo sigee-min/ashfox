@@ -64,7 +64,7 @@ class AuditedProductDeliveryHandle {
   }
 }
 
-export type AuditedProductDelivery = AuditedProductDeliveryHandle;
+type AuditedProductDelivery = AuditedProductDeliveryHandle;
 
 type AuditedDeliveryCompileContext = Omit<DeliveryCompileContext, 'settings'> & {
   readonly settings?: never;

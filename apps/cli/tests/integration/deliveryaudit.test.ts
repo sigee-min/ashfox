@@ -14,12 +14,13 @@ import {
   deliverAuditedTarget,
   deliverProductTarget,
   prepareProductDelivery,
-  type AuditedProductDelivery,
 } from '../../../../packages/asset-build/src/bundle/delivery/registry';
 import { spriteDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/sprite';
 import { vfxDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/vfx';
 import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
 import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
+
+type AuditedProductDelivery = ReturnType<typeof prepareProductDelivery>;
 
 const fixture = (folder: string, name: string) => {
   const sourcePath = `assets/${folder}/${name}.ashfox`;
