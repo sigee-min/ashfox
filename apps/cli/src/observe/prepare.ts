@@ -22,6 +22,7 @@ import {
   inspectNativeSource,
   joinPackagePath,
   mergeSettingsOverrides,
+  type SpriteProduct,
 } from '@ashfox/engine-core';
 import type { Prepared, PrepareOptions, SourceInput, WorldViewPrepared } from './contract';
 import { traceRender } from './trace';
@@ -140,13 +141,38 @@ export const readObservationFileSnapshot = (file: string): Snapshot => {
 export const sealObservation = (input: SourceInput): Snapshot =>
   input.file ? readObservationFileSnapshot(input.file) : sealMemorySnapshot(input);
 
-const needsSpriteAudit = (
+const prepareSpritePreview = (
+  sprite: SpriteProduct,
   declarations: Prepared['declarations'],
-  options?: PrepareOptions,
-): boolean =>
-  options?.spriteAudit === true ||
-  (options?.previewView !== undefined &&
-    declarations.previews.find((p) => p.name === options.previewView)?.sheet === 'inspect');
+  snapshot: Snapshot,
+  options: Extract<PrepareOptions, { readonly previewView: string }>,
+): Prepared['sprite'] => {
+  const viewName = options.previewView;
+  const spec = declarations.previews.find((p) => p.name === viewName);
+  // Preserve the render adapter's unknown-view diagnostic without preparing any media.
+  if (!spec && viewName !== 'default') return undefined;
+  const view = buildPreviewView(spec);
+  if (view.sheet === 'inspect') {
+    return {
+      kind: 'inspect-sheet',
+      profile: sprite.profile,
+      width: sprite.raster.width,
+      height: sprite.raster.height,
+      rgba: sprite.raster.rgba.copy(),
+      audit: prepareSpriteAudit(sprite, snapshot, options),
+    };
+  }
+  const stage = view.stage;
+  if (stage === 'final') return { kind: 'stage', stage, png: sprite.png };
+  if (stage === 'silhouette' || stage === 'shade' || stage === 'grain')
+    return { kind: 'stage', stage, png: encodeCanonicalPng(sprite.stages[stage]) };
+  return undefined;
+};
+
+const prepareSpriteAudit = (sprite: SpriteProduct, snapshot: Snapshot, options?: PrepareOptions) =>
+  evaluateSpriteQuality(sprite, {
+    settings: mergeSettingsOverrides(snapshot.config.settings, options?.settings),
+  });
 
 const prepareSprite = (
   compiled: ReturnType<typeof checkSnapshot>,
@@ -154,32 +180,29 @@ const prepareSprite = (
   products: Prepared['products'],
   snapshot: Snapshot,
   options?: PrepareOptions,
-): Prepared => ({
-  kind: 'sprite',
-  revision: compiled.sourceHash,
-  declarations: product.declarations,
-  products,
-  files: snapshot.files,
-  sprite: {
-    profile: product.sprite.profile,
-    png: product.sprite.png,
-    rgba: product.sprite.raster.rgba.copy(),
-    ...(needsSpriteAudit(product.declarations, options)
-      ? {
-          audit: evaluateSpriteQuality(product.sprite, {
-            settings: mergeSettingsOverrides(snapshot.config.settings, options?.settings),
-          }),
-        }
-      : {}),
-    receipt: product.sprite.receipt,
-    evidence: product.sprite.evidence,
-    stages: {
-      silhouette: encodeCanonicalPng(product.sprite.stages.silhouette),
-      shade: encodeCanonicalPng(product.sprite.stages.shade),
-      grain: encodeCanonicalPng(product.sprite.stages.grain),
-    },
-  },
-});
+): Prepared => {
+  const sprite = product.sprite;
+  const payload: Prepared['sprite'] = options?.spriteAudit
+    ? {
+        kind: 'evidence',
+        receipt: sprite.receipt,
+        evidence: sprite.evidence,
+        audit: prepareSpriteAudit(sprite, snapshot, options),
+      }
+    : options?.devView
+      ? { kind: 'dev', png: sprite.png, audit: prepareSpriteAudit(sprite, snapshot, options) }
+      : options
+        ? prepareSpritePreview(sprite, product.declarations, snapshot, options)
+        : undefined;
+  return {
+    kind: 'sprite',
+    revision: compiled.sourceHash,
+    declarations: product.declarations,
+    products,
+    files: snapshot.files,
+    sprite: payload,
+  };
+};
 
 const entryId = (entry: { readonly packageName: string; readonly entryName: string }): string =>
   `${entry.packageName}/${entry.entryName}`;
