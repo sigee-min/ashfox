@@ -174,9 +174,9 @@ const compileFootprint = (
   afterFloor = '',
 ): StructureGrid => {
   const source = `ashfox 1 structure rooms {
-    size = (${width + 5}b, 9b, ${depth + 6}b);
+    size = (${width + 5}b, 8b, ${depth + 6}b); origin_y = -1b;
     palette { stone = "minecraft:stone_bricks"; ${door ? 'door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";' : ''} }
-    floor f { y = 1b; height = 5b;
+    floor f { y = 0b; height = 5b;
       room r { from = (2b, 3b); size = (${width}b, ${depth}b); shape = ${shape}; kind = ${kind}; floor = stone; wall = stone; ceiling = stone; }
       ${door ? 'facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }' : ''}
     }
@@ -395,8 +395,8 @@ const testPartialRoofCoverage = (): void => {
     [21, 17],
   ] as const) {
     for (const holes of [39, 40]) {
-      const carve = `carve { from = (7b, 6b, 9b); to = (14b, 6b, 12b); }
-        carve { from = (7b, 6b, 13b); to = (${holes === 39 ? 13 : 14}b, 6b, 13b); }`;
+      const carve = `carve { from = (7b, 5b, 9b); to = (14b, 5b, 12b); }
+        carve { from = (7b, 5b, 13b); to = (${holes === 39 ? 13 : 14}b, 5b, 13b); }`;
       const grid = compileFootprint('octagon', width, depth, 'living', false, carve);
       const room = grid.rooms[0]!;
       const enc = analyzeEnclosure(grid, buildPaletteMeta(grid.states));

@@ -148,26 +148,6 @@ const expandCapsuleNeighbors = (
   }
 };
 
-const touchesExteriorAir = (
-  grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const w = grid.size[0];
-  const d = grid.size[2];
-  for (let dir = 0; dir < 4; dir += 1) {
-    const nx = x + CARDINAL_DX[dir]!;
-    const nz = z + CARDINAL_DZ[dir]!;
-    if (nx < 0 || nx >= w || nz < 0 || nz >= d) return true;
-    const nIdx = (y * d + nz) * w + nx;
-    if (interiorMask[nIdx] === 0 && isPassableAt(grid, paletteMeta, nx, y, nz)) return true;
-  }
-  return false;
-};
-
 // Floor and ceiling openings within the inner footprint are not exterior entry seeds.
 // Unlike the enclosed air mask, the envelope includes both vertical boundary layers.
 const isInsideEnclosedRoomEnvelope = (
@@ -183,40 +163,85 @@ const isInsideEnclosedRoomEnvelope = (
       classifyFootprintCell(x, z, r.from, r.to, r.shape) === 'interior',
   );
 
-const isEntrySeedCell = (
-  grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
-  x: number,
-  y: number,
-  z: number,
-): boolean => {
-  const [w, _h, d] = grid.size;
-  if (!canStandAt(grid, paletteMeta, x, y, z)) return false;
-  const idx = (y * d + z) * w + x;
-  if (interiorMask[idx] === 0 && !isInsideEnclosedRoomEnvelope(grid, x, y, z)) return true;
-  const st = grid.voxels[idx]!;
+interface GroundApproachState {
+  readonly grid: StructureGrid;
+  readonly paletteMeta: readonly PaletteStateMeta[];
+  readonly interiorMask: Uint8Array;
+  readonly groundY: number;
+  readonly groundSeen: Uint8Array;
+  readonly groundQueue: number[];
+  readonly visited: Uint8Array;
+  readonly queue: number[];
+}
+
+const isDoorAt = (s: GroundApproachState, x: number, y: number, z: number): boolean => {
+  const st = s.grid.voxels[(y * s.grid.size[2] + z) * s.grid.size[0] + x]!;
+  return st > 0 && s.paletteMeta[st]!.isDoor;
+};
+
+const isExteriorCell = (s: GroundApproachState, x: number, y: number, z: number): boolean =>
+  s.interiorMask[(y * s.grid.size[2] + z) * s.grid.size[0] + x] === 0 &&
+  !isInsideEnclosedRoomEnvelope(s.grid, x, y, z);
+
+const isOpenGround = (s: GroundApproachState, x: number, z: number): boolean => {
+  const y = s.groundY;
   return (
-    st > 0 &&
-    paletteMeta[st]!.isDoor &&
-    touchesExteriorAir(grid, paletteMeta, interiorMask, x, y, z)
+    y < s.grid.size[1] - 1 &&
+    !isDoorAt(s, x, y, z) &&
+    isExteriorCell(s, x, y, z) &&
+    isPassableAt(s.grid, s.paletteMeta, x, y, z) &&
+    isPassableAt(s.grid, s.paletteMeta, x, y + 1, z)
   );
 };
 
-const seedSocketEntries = (
-  grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  visited: Uint8Array,
-  queue: number[],
+const pushGroundCol = (s: GroundApproachState, x: number, z: number): void => {
+  const col = z * s.grid.size[0] + x;
+  if (s.groundSeen[col] !== 0) return;
+  s.groundSeen[col] = 1;
+  s.groundQueue.push(col);
+};
+
+const seedIfGroundCell = (s: GroundApproachState, x: number, y: number, z: number): boolean => {
+  if (!canStandAt(s.grid, s.paletteMeta, x, y, z)) return false;
+  const exterior = isExteriorCell(s, x, y, z);
+  if (exterior || isDoorAt(s, x, y, z))
+    enqueueNeighbor(x, y, z, s.grid.size[0], s.grid.size[2], s.visited, s.queue);
+  return exterior;
+};
+
+const approachGroundCol = (
+  s: GroundApproachState,
+  x: number,
+  z: number,
+  stepUp: boolean,
+  drop: boolean,
 ): void => {
-  const [w, h, d] = grid.size;
-  for (const socket of grid.sockets) {
-    if (socket.schema !== 'std.entry') continue;
-    const sx = Math.max(0, Math.min(w - 1, Math.round(socket.position[0])));
-    const sy = Math.max(1, Math.min(h - 2, Math.round(socket.position[1])));
-    const sz = Math.max(0, Math.min(d - 1, Math.round(socket.position[2])));
-    if (canStandAt(grid, paletteMeta, sx, sy, sz))
-      enqueueNeighbor(sx, sy, sz, w, d, visited, queue);
+  if (!drop || isPassableAt(s.grid, s.paletteMeta, x, s.groundY + 2, z)) {
+    if (isOpenGround(s, x, z)) pushGroundCol(s, x, z);
+    if (s.groundY >= 1) seedIfGroundCell(s, x, s.groundY, z);
+  }
+  if (stepUp && seedIfGroundCell(s, x, s.groundY + 1, z)) pushGroundCol(s, x, z);
+};
+
+const seedGroundApproach = (s: GroundApproachState): void => {
+  const [w, _h, d] = s.grid.size;
+  for (let x = 0; x < w; x += 1) {
+    approachGroundCol(s, x, 0, true, false);
+    if (d > 1) approachGroundCol(s, x, d - 1, true, false);
+  }
+  for (let z = 1; z < d - 1; z += 1) {
+    approachGroundCol(s, 0, z, true, false);
+    if (w > 1) approachGroundCol(s, w - 1, z, true, false);
+  }
+  for (let head = 0; head < s.groundQueue.length; head += 1) {
+    const col = s.groundQueue[head]!;
+    const [cx, cz] = [col % w, (col / w) | 0];
+    const isOpen = isOpenGround(s, cx, cz);
+    const stepUp = !isOpen || isPassableAt(s.grid, s.paletteMeta, cx, s.groundY + 2, cz);
+    for (let dir = 0; dir < 4; dir += 1) {
+      const [nx, nz] = [cx + CARDINAL_DX[dir]!, cz + CARDINAL_DZ[dir]!];
+      if (nx >= 0 && nx < w && nz >= 0 && nz < d) approachGroundCol(s, nx, nz, stepUp, !isOpen);
+    }
   }
 };
 
@@ -227,17 +252,24 @@ const seedEntryCells = (
   visited: Uint8Array,
   queue: number[],
 ): void => {
-  const [w, h, d] = grid.size;
-  for (let y = 1; y < h - 1; y += 1) {
-    for (let z = 0; z < d; z += 1) {
-      for (let x = 0; x < w; x += 1) {
-        if (isEntrySeedCell(grid, paletteMeta, interiorMask, x, y, z)) {
-          enqueueNeighbor(x, y, z, w, d, visited, queue);
-        }
-      }
-    }
+  const [w, _h, d] = grid.size;
+  seedGroundApproach({
+    grid,
+    paletteMeta,
+    interiorMask,
+    groundY: Math.max(0, -(grid.originY ?? 0)),
+    groundSeen: new Uint8Array(w * d),
+    groundQueue: [],
+    visited,
+    queue,
+  });
+  for (const socket of grid.sockets) {
+    if (socket.schema !== 'std.entry') continue;
+    const p = socket.position;
+    const [sx, sy, sz] = [Math.round(p[0]), Math.round(p[1]), Math.round(p[2])];
+    if ([sx, sy, sz].every(Number.isFinite) && canStandAt(grid, paletteMeta, sx, sy, sz))
+      enqueueNeighbor(sx, sy, sz, w, d, visited, queue);
   }
-  seedSocketEntries(grid, paletteMeta, visited, queue);
 };
 
 const computeHeadroom = (

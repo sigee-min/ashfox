@@ -178,7 +178,205 @@ const testStandCellBoundary = (): void => {
   }
 };
 
+const EXTRA_STATES = [
+  'minecraft:stone_brick_stairs[facing=west,half=bottom,shape=straight]',
+  'minecraft:ladder[facing=south]',
+] as const;
+
+const withGridEdits = (
+  base: StructureGrid,
+  edits: readonly (readonly [number, number, number, number])[],
+  overrides: Partial<StructureGrid> = {},
+): StructureGrid => {
+  const [w, _h, d] = base.size;
+  const voxels = Int32Array.from(base.voxels);
+  for (const [x, y, z, state] of edits) voxels[(y * d + z) * w + x] = state;
+  return {
+    ...base,
+    states: [...base.states, ...EXTRA_STATES],
+    voxels: publishReadonly(voxels),
+    ...overrides,
+  };
+};
+
+const makeTwoStoreyWithBalcony = (withBalcony = true): StructureGrid => {
+  const upperHall = room('upper_hall', [1, 4, 1], [6, 8, 5], 3, true);
+  const base = makeGrid([hall, upperHall], [floor('ground', 0), floor('upper', 4)]);
+  const edits: [number, number, number, number][] = [];
+  if (withBalcony) {
+    for (let x = 1; x <= 6; x += 1) edits.push([x, 4, 0, 1]);
+  }
+  const stairs = withBalcony
+    ? [
+        {
+          id: 'balcony_stair',
+          style: 'straight' as const,
+          facing: 'west' as const,
+          exitFacing: 'west' as const,
+          yFrom: 5,
+          yTo: 6,
+          stepCells: [],
+          entryCells: [[2, 5, 0] as const],
+          exitCells: [],
+        },
+      ]
+    : [];
+  return withGridEdits(base, edits, {
+    openings: [{ kind: 'door', room: 'hall', wall: 'north', from: [2, 1, 1], to: [2, 2, 1] }],
+    stairs,
+  });
+};
+
+const testDisconnectedElevatedPlatform = (): void => {
+  const withBalcony = makeTwoStoreyWithBalcony(true);
+  const res = circulation(withBalcony);
+  assert.equal(res.walkableCells, 24);
+  assert.equal(res.reachableCells, 12);
+  assert.deepEqual(res.unreachableRooms, ['upper_hall']);
+  assert.deepEqual(res.unreachableFloors, ['upper']);
+  assert.deepEqual(res.doorToStairDisconnected, ['balcony_stair']);
+  assert.equal(circulationGate(withBalcony)?.passed, false);
+
+  // An upper exterior door opening directly to empty air must not self-seed either.
+  const noBalcony = makeTwoStoreyWithBalcony(false);
+  const bareRes = circulation(noBalcony);
+  assert.equal(bareRes.reachableCells, 12);
+  assert.deepEqual(bareRes.unreachableRooms, ['upper_hall']);
+  assert.deepEqual(bareRes.unreachableFloors, ['upper']);
+  assert.equal(circulationGate(noBalcony)?.passed, false);
+};
+
+const testOutdoorStepsBoundary = (): void => {
+  const base = makeTwoStoreyWithBalcony(true);
+  const fullSteps: [number, number, number, number][] = [
+    [10, 0, 0, 4],
+    [9, 1, 0, 4],
+    [8, 2, 0, 4],
+    [7, 3, 0, 4],
+  ];
+  const connected = withGridEdits(base, fullSteps);
+  const ok = circulation(connected);
+  assert.equal(ok.walkableCells, 24);
+  assert.equal(ok.reachableCells, 24);
+  assert.deepEqual(ok.unreachableRooms, []);
+  assert.deepEqual(ok.unreachableFloors, []);
+  assert.deepEqual(ok.doorToStairDisconnected, []);
+  assert.equal(circulationGate(connected)?.passed, true);
+
+  // Removing the ground-level bottom step leaves a 2-block sheer drop from ground.
+  const broken = withGridEdits(base, fullSteps.slice(1));
+  const fail = circulation(broken);
+  assert.equal(fail.reachableCells, 12);
+  assert.deepEqual(fail.unreachableRooms, ['upper_hall']);
+  assert.deepEqual(fail.unreachableFloors, ['upper']);
+  assert.deepEqual(fail.doorToStairDisconnected, ['balcony_stair']);
+};
+
+const testInteriorRouteReachesElevatedPlatform = (): void => {
+  const base = makeTwoStoreyWithBalcony(true);
+  const ladderEdits: [number, number, number, number][] = [
+    [4, 1, 3, 5],
+    [4, 2, 3, 5],
+    [4, 3, 3, 5],
+    [4, 4, 3, 5],
+    [4, 5, 3, 5],
+  ];
+  const connected = withGridEdits(base, ladderEdits);
+  const res = circulation(connected);
+  assert.deepEqual(res.unreachableRooms, []);
+  assert.deepEqual(res.unreachableFloors, []);
+  assert.deepEqual(res.doorToStairDisconnected, []);
+  assert.equal(circulationGate(connected)?.passed, true);
+};
+
+const testDeclaredEntrySocketValidation = (): void => {
+  const base = makeTwoStoreyWithBalcony(true);
+  const invalidSockets = {
+    ...base,
+    sockets: [
+      { id: 'oob', schema: 'std.entry', position: [2, 99, 0] as const, normal: 'north' as const },
+      { id: 'air', schema: 'std.entry', position: [2, 6, 0] as const, normal: 'north' as const },
+      { id: 'solid', schema: 'std.entry', position: [2, 4, 0] as const, normal: 'north' as const },
+      { id: 'road', schema: 'std.road', position: [2, 5, 0] as const, normal: 'north' as const },
+    ],
+  };
+  const rejected = circulation(invalidSockets);
+  assert.equal(rejected.reachableCells, 12);
+  assert.deepEqual(rejected.unreachableRooms, ['upper_hall']);
+  assert.deepEqual(rejected.doorToStairDisconnected, ['balcony_stair']);
+
+  const validSocket = {
+    ...base,
+    sockets: [
+      {
+        id: 'balcony_entry',
+        schema: 'std.entry',
+        position: [2, 5, 0] as const,
+        normal: 'north' as const,
+      },
+    ],
+  };
+  const accepted = circulation(validSocket);
+  assert.equal(accepted.reachableCells, 24);
+  assert.deepEqual(accepted.unreachableRooms, []);
+  assert.deepEqual(accepted.unreachableFloors, []);
+  assert.deepEqual(accepted.doorToStairDisconnected, []);
+  assert.equal(circulationGate(validSocket)?.passed, true);
+};
+
+const testSubterraneanAndWalledCourtyard = (): void => {
+  const cellar = room('cellar', [1, 0, 1], [6, 4, 5], 3, true);
+  const groundHall = room('ground_hall', [1, 4, 1], [6, 8, 5], 3, true);
+  const subBase = {
+    ...makeGrid([cellar, groundHall], [floor('basement', 0), floor('ground', 4)]),
+    originY: -4,
+  };
+  const subRes = circulation(subBase);
+  assert.equal(subRes.reachableCells, 12);
+  assert.deepEqual(subRes.unreachableRooms, ['cellar']);
+  assert.deepEqual(subRes.unreachableFloors, ['basement']);
+
+  const subWithEntry = {
+    ...subBase,
+    sockets: [
+      {
+        id: 'cellar_entry',
+        schema: 'std.entry',
+        position: [2, 1, 1] as const,
+        normal: 'north' as const,
+      },
+    ],
+  };
+  const subOk = circulation(subWithEntry);
+  assert.equal(subOk.reachableCells, 24);
+  assert.deepEqual(subOk.unreachableRooms, []);
+  assert.deepEqual(subOk.unreachableFloors, []);
+
+  // A room whose door opens only into a completely walled-off courtyard is unreachable.
+  const inner = room('inner', [4, 0, 3], [8, 4, 7], 3, true);
+  const walledBase = makeGrid([inner], [floor('ground', 0)]);
+  const wallEdits: [number, number, number, number][] = [];
+  for (let y = 0; y <= 3; y += 1) {
+    for (let x = 2; x <= 10; x += 1) {
+      wallEdits.push([x, y, 1, 1], [x, y, 9, 1]);
+    }
+    for (let z = 1; z <= 9; z += 1) {
+      wallEdits.push([2, y, z, 1], [10, y, z, 1]);
+    }
+  }
+  const walled = withGridEdits(walledBase, wallEdits);
+  const walledRes = circulation(walled);
+  assert.equal(walledRes.reachableCells, 0);
+  assert.deepEqual(walledRes.unreachableRooms, ['inner']);
+  assert.deepEqual(walledRes.unreachableFloors, ['ground']);
+};
+
 testMixedReachability();
 testExemptAndRoomlessFloors();
 testStandCellBoundary();
+testDisconnectedElevatedPlatform();
+testOutdoorStepsBoundary();
+testInteriorRouteReachesElevatedPlatform();
+testDeclaredEntrySocketValidation();
+testSubterraneanAndWalledCourtyard();
 console.log('ashfox structure circulation reachability tests ok');
