@@ -7,6 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { generateRuntimeSdk, parseWorldSource } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
+import { registerHeadlessImageSource } from '../../../render-core/src/glbLoad';
 import { createLodController } from '../../../render-core/src/lodController';
 import { registerSharedTextures } from '../../../../library/sdk/three/adapters/v185';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
@@ -83,7 +84,9 @@ const verifyRenderCoreNormals = async (
       }
     ).MeshoptDecoder ?? null;
   await decoder?.ready;
-  const rcLoader = registerSharedTextures(new GLTFLoader(manager).setMeshoptDecoder(decoder));
+  const rcLoader = registerSharedTextures(
+    registerHeadlessImageSource(new GLTFLoader(manager)).setMeshoptDecoder(decoder),
+  );
   const parseChunk = (bytes: Uint8Array) =>
     rcLoader.parseAsync(
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
@@ -125,19 +128,8 @@ const verifyNestedTierStats = (): void => {
   lodCtrl.reset();
 };
 
-const withGlobalSelf = async <T>(fn: () => Promise<T>): Promise<T> => {
-  const g = globalThis as { self?: unknown };
-  const prevDesc = Object.getOwnPropertyDescriptor(g, 'self');
-  if (g.self === undefined) g.self = globalThis;
-  try {
-    return await fn();
-  } finally {
-    if (prevDesc) Object.defineProperty(g, 'self', prevDesc);
-    else Reflect.deleteProperty(g, 'self');
-  }
-};
-
 const run = async (): Promise<void> => {
+  const selfBefore = Object.getOwnPropertyDescriptor(globalThis, 'self');
   const bundle = buildWorldGltfBundle(
     compileWithStdLook(parseWorldSource(WORLD_SOURCE, 'shared_vale.ashfox')),
   );
@@ -160,7 +152,7 @@ const run = async (): Promise<void> => {
       onLoad(tex);
     },
   } as unknown as THREE.Loader);
-  const real = new GLTFLoader(manager);
+  const real = registerHeadlessImageSource(new GLTFLoader(manager));
   const loader = {
     loadAsync: (url: string) => {
       const bytes = files.get(url);
@@ -175,9 +167,7 @@ const run = async (): Promise<void> => {
   const fetchFn = async (url: string): Promise<Response> => {
     const val = files.get(url);
     if (val === undefined) return new Response(null, { status: 404 });
-    return new Response(typeof val === 'string' ? val : Buffer.from(val), {
-      status: 200,
-    });
+    return new Response(typeof val === 'string' ? val : Buffer.from(val), { status: 200 });
   };
   const manifest: RuntimeManifestFixture = {
     assets: [
@@ -233,8 +223,9 @@ const run = async (): Promise<void> => {
   }
   await verifyRenderCoreNormals(manager, [a, b]);
   verifyNestedTierStats();
+  assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, 'self'), selfBefore);
 };
 
 (
   globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(withGlobalSelf(run));
+).__ashfoxEngineTestPromises?.push(run());

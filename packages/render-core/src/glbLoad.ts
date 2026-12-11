@@ -30,6 +30,31 @@ class NodeStubTextureLoader extends THREE.TextureLoader {
   }
 }
 
+/**
+ * Three's GLTFParser reads self.URL synchronously when loading an image. Limit the
+ * Node alias to that lookup: WebGLRenderer treats a persistent self as an animation
+ * context, even for still renders, and calls its cancelAnimationFrame on disposal.
+ */
+export const registerHeadlessImageSource = (loader: GLTFLoader): GLTFLoader => {
+  if (typeof self !== 'undefined') return loader;
+  return loader.register((parser) => {
+    const loadImageSource = parser.loadImageSource.bind(parser);
+    parser.loadImageSource = (sourceIndex, imageLoader) => {
+      if (typeof self !== 'undefined') return loadImageSource(sourceIndex, imageLoader);
+      const g = globalThis as { self?: typeof globalThis };
+      const previous = Object.getOwnPropertyDescriptor(g, 'self');
+      g.self = globalThis;
+      try {
+        return loadImageSource(sourceIndex, imageLoader);
+      } finally {
+        if (previous) Object.defineProperty(g, 'self', previous);
+        else delete g.self;
+      }
+    };
+    return { name: 'ashfox_headless_image_source' };
+  });
+};
+
 /** Creates a canonical Ashfox GLTFLoader with Meshopt decoder and shared-texture tracking. */
 const createAshfoxGltfLoader = (): GLTFLoader => {
   const needsNodeImageStub =
@@ -38,41 +63,21 @@ const createAshfoxGltfLoader = (): GLTFLoader => {
   if (manager) {
     manager.addHandler(/^(blob:|data:|.*\.png)/i, new NodeStubTextureLoader(manager));
   }
-  const loader = new GLTFLoader(manager);
+  const loader = registerHeadlessImageSource(new GLTFLoader(manager));
   if (meshoptDecoder) loader.setMeshoptDecoder(meshoptDecoder);
   return registerSharedTextures(loader);
 };
 
-let nodeSelfShimDepth = 0;
-
-const withNodeSelfShim = async <T>(work: () => Promise<T>): Promise<T> => {
-  const g = globalThis as { self?: typeof globalThis };
-  const active = g.self === undefined || nodeSelfShimDepth > 0;
-  if (active) {
-    if (g.self === undefined) g.self = globalThis;
-    nodeSelfShimDepth += 1;
-  }
-  try {
-    return await work();
-  } finally {
-    if (active) {
-      nodeSelfShimDepth -= 1;
-      if (nodeSelfShimDepth === 0) delete g.self;
-    }
-  }
-};
-
 /** Parses raw `.glb` bytes through `GLTFLoader` + `MeshoptDecoder`. */
-export const parseGlbBytes = async (bytes: Uint8Array): Promise<GLTF> =>
-  withNodeSelfShim(async () => {
-    await meshoptDecoder?.ready;
-    const { buffer, byteOffset, byteLength } = bytes;
-    const exact =
-      buffer instanceof ArrayBuffer && byteOffset === 0 && byteLength === buffer.byteLength
-        ? buffer
-        : new Uint8Array(bytes).buffer;
-    return createAshfoxGltfLoader().parseAsync(exact, '');
-  });
+export const parseGlbBytes = async (bytes: Uint8Array): Promise<GLTF> => {
+  await meshoptDecoder?.ready;
+  const { buffer, byteOffset, byteLength } = bytes;
+  const exact =
+    buffer instanceof ArrayBuffer && byteOffset === 0 && byteLength === buffer.byteLength
+      ? buffer
+      : new Uint8Array(bytes).buffer;
+  return createAshfoxGltfLoader().parseAsync(exact, '');
+};
 
 /** Snapshots rest transforms for every non-overlay node under `root`. */
 export const captureNodeRests = (root: THREE.Object3D): NodeRestTransform[] => {
