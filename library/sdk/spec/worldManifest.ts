@@ -104,7 +104,7 @@ export const WORLD_LIGHT_BAKE_ATTRIBUTE = '_LIGHT_BAKE';
  * - `a`: emissive block light in `1 / blockLightSubdivisions` level steps, byte
  *   `0..blockLightLevels * blockLightSubdivisions` (top byte = emitter, decay one level/block).
  *
- * Each emitted vertex carries the exact corner sample; the legacy mesh partition is unchanged.
+ * Each emitted vertex carries the exact corner sample; greedy terrain merges exact-affine light fields.
  * Shader-side decode, with `lb` the normalized attribute in `[0, 1]` (including interpolated
  * values inside merged faces):
  *

@@ -28,6 +28,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldChunk';
 import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
+import { faceAoRun } from '../../src/export/targets/gltf/world/worldGreedyFace';
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
 import { attenuateSkyLightUnderLeaves } from '../../src/export/targets/gltf/world/worldLeafBlocks';
 import {
@@ -77,10 +78,8 @@ const LEVELS = WORLD_LIGHT_BAKE.blockLightLevels;
 const NEUTRAL = 0;
 /** Stamp value of a glowstone cell stamped with its emissive descriptor identity. */
 const LAMP = 1000;
-
 /** World-space fixture: the atlas layer at a cell, `LAMP`, or `-1` for air. */
 type Stamp = (x: number, ly: number, z: number) => number;
-
 /** A chunk volume whose every padded cell comes from `stamp`, with sky light propagated. */
 const stampVolume = (stamp: Stamp, originX: number, originZ: number, n = N): ChunkVoxelVolume => {
   const scratch = ensureChunkColumnScratch(null, (n + 2) * (n + 2));
@@ -99,7 +98,6 @@ const stampVolume = (stamp: Stamp, originX: number, originZ: number, n = N): Chu
   propagateVolumeSkyLight(vol, world);
   return vol;
 };
-
 /** The neighbourhood of a chunk with no neighbour chunk around it. */
 const alone = (vol: ChunkVoxelVolume): OwnerNeighbourhood => ({
   vol,
@@ -112,7 +110,6 @@ const levelAt = (f: LightBakeField, x: number, ly: number, z: number): number =>
   const col = (z - src.originZ + 1) * src.stride + (x - src.originX + 1);
   return f.block ? f.block[col * src.height + ly]! : 0;
 };
-
 /** `_LIGHT_BAKE` bytes of the four corners of the top face of floor cell `(x, z)`. */
 const floorBytes = (f: LightBakeField, x: number, z: number): number[] => {
   const y = GROUND + 1;
@@ -124,7 +121,6 @@ const floorBytes = (f: LightBakeField, x: number, z: number): number[] => {
 
 const luma = (rgb: readonly number[]): number =>
   0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!;
-
 /** Ground, then one long room `z 1..3` and a sealed room `z 5..7` behind a 1-block wall `z = 4`. */
 const roomStamp =
   (lamp: number): Stamp =>
@@ -179,7 +175,6 @@ const testAliasedLayersDoNotEmit = (): void => {
   clearVoxelLocal(lit, 1 + 4, GROUND + 2, 3 + 4);
   assert.equal(lit.lightEmitters.size, 0, 'clearing the lamp cell drops its emitter');
 };
-
 /** A terracotta wall `x = 10` on stone ground; a stone roof shades its east side. */
 const bounceStamp: Stamp = (x, ly, z) => {
   if (ly <= GROUND) return STONE;
@@ -234,6 +229,12 @@ const testCanopyShadesTheBounce = (): void => {
 
 /** The bake writes exact corner samples and splits greedy quads along exact-affine boundaries. */
 const testEmittedCornerSamples = (): void => {
+  const surface = 1 | (1 << 19) | (3 << 20);
+  const strip = faceAoRun(surface | (1 << 7) | (2 << 10) | (3 << 13) | (1 << 16));
+  assert.ok(strip);
+  assert.equal(strip.keyAt(1, 0), surface | (2 << 7) | (3 << 10) | (5 << 13) | (3 << 16));
+  assert.equal(strip.keyAt(1, 1), null, 'a non-affine AO strip cannot grow in both axes');
+  assert.equal(strip.mergedKey(2, 1), surface | (1 << 7) | (3 << 10) | (5 << 13) | (1 << 16));
   const lamped: Stamp = (x, ly, z) => {
     const room = roomStamp(LAMP)(x, ly, z);
     return room !== -1 || ly <= GROUND ? room : bounceStamp(x + 12, ly, z);
@@ -319,7 +320,8 @@ const compareChunkStreams = (disabled: Uint8Array, enabled: Uint8Array): void =>
     });
   });
   assert.ok(baked >= 3 && splitTris >= baseTris);
-  assert.ok((splitTris - baseTris) / Math.max(1, baseTris) <= 0.12, 'quad growth <= 12%');
+  const growth = (splitTris - baseTris) / Math.max(1, baseTris);
+  assert.ok(growth <= 0.12, `quad growth <= 12%: ${baseTris} -> ${splitTris}`);
 };
 
 /** Real camera-containing showcase chunks exercise welding and the final meshopt streams. */
@@ -338,7 +340,6 @@ const testShowcasePartition = (): void => {
     compareChunkStreams(build(false), build(true));
   }
 };
-
 /** A stamped emitter two owner tiles west must seed the same full-reach flood. */
 const testFarStampedOwner = (): void => {
   const stamp: Stamp = (x, y, z) =>

@@ -1,4 +1,6 @@
 type RectangleMask = Int32Array | Uint32Array;
+/** Expected primary key at a rectangle-local offset; null forbids that offset. */
+type RectangleKeyAt = (u: number, v: number) => number | null;
 
 const rowMatches = (
   mask: RectangleMask,
@@ -7,15 +9,21 @@ const rowMatches = (
   width: number,
   key: number,
   detailKey: number,
+  row: number,
+  keyAt?: RectangleKeyAt,
 ): boolean => {
   for (let offset = 0; offset < width; offset += 1) {
     const cell = start + offset;
-    if (mask[cell] !== key || (detail && detail[cell] !== detailKey)) return false;
+    if (detail && detail[cell] !== detailKey) return false;
+    if (mask[cell] !== (keyAt ? keyAt(offset, row) : key)) return false;
   }
   return true;
 };
 
-/** Consumes the widest matching run at an occupied cell, then extends it down matching rows. */
+/**
+ * Consumes the widest matching run at an occupied cell, then extends it down matching rows.
+ * A caller may project its primary key across the rectangle; the detail key must still match.
+ */
 export const consumeGreedyRectangle = (
   mask: RectangleMask,
   stride: number,
@@ -23,21 +31,22 @@ export const consumeGreedyRectangle = (
   maxWidth: number,
   maxHeight: number,
   detail?: Int32Array,
+  keyAt?: RectangleKeyAt,
 ): number => {
   const key = mask[start]!;
   const detailKey = detail?.[start] ?? 0;
   let width = 1;
   while (
     width < maxWidth &&
-    mask[start + width] === key &&
-    (!detail || detail[start + width] === detailKey)
+    (!detail || detail[start + width] === detailKey) &&
+    mask[start + width] === (keyAt ? keyAt(width, 0) : key)
   ) {
     width += 1;
   }
   let height = 1;
   while (
     height < maxHeight &&
-    rowMatches(mask, detail, start + height * stride, width, key, detailKey)
+    rowMatches(mask, detail, start + height * stride, width, key, detailKey, height, keyAt)
   ) {
     height += 1;
   }

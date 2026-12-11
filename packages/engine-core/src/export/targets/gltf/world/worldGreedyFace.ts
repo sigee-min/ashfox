@@ -158,6 +158,53 @@ export const packFaceLightMergeKey = (
 /** Merge-key bits `20..22` carry the 3-bit sky exposure so dry and wet faces never merge. */
 const SKY_EXPOSURE_SHIFT = 20;
 
+const AO_MASK = 0xfff << 7;
+const packAoCorners = (a0: number, a1: number, a2: number, a3: number): number =>
+  (a0 << 7) | (a1 << 10) | (a2 << 13) | (a3 << 16);
+
+interface FaceAoRun {
+  readonly keyAt: (u: number, v: number) => number | null;
+  readonly mergedKey: (width: number, height: number) => number;
+}
+
+/**
+ * A non-flat AO key may extend across coplanar faces with the same light slope and material,
+ * rotation and exposure. Require exact AO samples along each lattice edge: a plane may grow in
+ * two dimensions, while a non-affine AO quad may only grow along a single axis.
+ */
+export const faceAoRun = (key: number): FaceAoRun | null => {
+  const a0 = (key >>> 7) & 7;
+  const a1 = (key >>> 10) & 7;
+  const a2 = (key >>> 13) & 7;
+  const a3 = (key >>> 16) & 7;
+  if (a0 === a1 && a0 === a2 && a0 === a3) return null;
+  const affine = a0 + a2 === a1 + a3;
+  const du0 = a1 - a0;
+  const du1 = a2 - a3;
+  const dv0 = a3 - a0;
+  const dv1 = a2 - a1;
+  const surface = key & ~AO_MASK;
+  return {
+    keyAt: (u, v) => {
+      if (!affine && u !== 0 && v !== 0) return null;
+      const p = a0 + du0 * u + dv0 * v;
+      const q = a1 + du0 * u + dv1 * v;
+      const r = a2 + du1 * u + dv1 * v;
+      const t = a3 + du1 * u + dv0 * v;
+      if (Math.min(p, q, r, t) < 0 || Math.max(p, q, r, t) > 7) return null;
+      return surface | packAoCorners(p, q, r, t);
+    },
+    mergedKey: (width, height) =>
+      surface |
+      packAoCorners(
+        a0,
+        a0 + du0 * width,
+        a2 + du1 * (width - 1) + dv1 * (height - 1),
+        a0 + dv0 * height,
+      ),
+  };
+};
+
 const quantAoStep = (ao: number, steps: number): number =>
   Math.max(0, Math.min(steps - 1, Math.round(ao * (steps - 1))));
 
@@ -190,13 +237,7 @@ export const packFaceMergeKey = (
     faceIdx === 0 && vol.topRot90 ? (vol.topRot90[(cz + 1) * vol.stride + (cx + 1)] ?? 0) : 0;
   const exposure = airCellSkyExposure(vol, field, ax, ay, az);
   return (
-    (layer + 1) |
-    (q0 << 7) |
-    (q1 << 10) |
-    (q2 << 13) |
-    (q3 << 16) |
-    (rot90 << 19) |
-    (exposure << SKY_EXPOSURE_SHIFT)
+    (layer + 1) | packAoCorners(q0, q1, q2, q3) | (rot90 << 19) | (exposure << SKY_EXPOSURE_SHIFT)
   );
 };
 

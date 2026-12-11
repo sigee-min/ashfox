@@ -12,7 +12,7 @@
  *
  * Every value is a corner sample (`cornerSample`) over the air cells touching a vertex on the lit
  * side, kept per lattice vertex and receiving slot in a dense per-field array. Each emitted
- * vertex takes its exact encoded sample; interior light is interpolated without splitting quads.
+ * vertex takes its exact encoded sample; greedy terrain quads merge only exact-affine light fields.
  */
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { createLazyValue } from '../../../../lazy';

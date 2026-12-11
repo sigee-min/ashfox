@@ -6,6 +6,7 @@ import { type SkyExposureField } from './worldSkyExposure';
 import {
   emitFaceSliceQuad,
   FACE_SPECS,
+  faceAoRun,
   packFaceLightMergeKey,
   packFaceMergeKey,
 } from './worldGreedyFace';
@@ -27,6 +28,8 @@ const greedyMergeSlice2D = (
         u += 1;
         continue;
       }
+      // Non-affine light cells have unique keys and must remain single quads.
+      const ao = lightMask && lightMask[start]! >= 0 ? faceAoRun(key) : null;
       const span = consumeGreedyRectangle(
         mask,
         uLen,
@@ -34,10 +37,11 @@ const greedyMergeSlice2D = (
         Math.min(uLen - u, maxRun),
         Math.min(vLen - v, maxRun),
         lightMask,
+        ao?.keyAt,
       );
       const w = span >>> 16;
       const h = span & 0xffff;
-      emit(u, v, w, h, key);
+      emit(u, v, w, h, ao?.mergedKey(w, h) ?? key);
       u += w;
     }
   }

@@ -196,7 +196,7 @@ for (const [i, chunk] of chunks.entries()) {
   }
 }
 // Grass-side relief uses the full soil depth (0.02m) in the serialized POM array.
-// Exact-affine `_LIGHT_BAKE` greedy splits (#692) bound quad light interpolation to zero error.
+// Exact-affine `_LIGHT_BAKE` splits and compatible AO runs (#692) change the terrain GLB layout.
 // Canonical surface layers add terrain material extras to each chunk GLB (#796).
 // Sheltered water now serializes separate cave sky access and above-ground rain exposure.
 assert.deepEqual(chunks.map(digestChunk), [
