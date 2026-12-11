@@ -1,5 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { BadgeVariant } from '../../project/sprite/contract';
+import type { BadgeGlyph, BadgeVariant } from '../../project/sprite/contract';
 
 const sdSeg = (px: number, py: number, ax: number, ay: number, bx: number, by: number): number => {
   const pax = px - ax;
@@ -90,7 +90,7 @@ const sdFlameN = (px: number, py: number): number => {
 };
 
 const GLYPH_SEGMENTS: Readonly<
-  Record<string, readonly (readonly [number, number, number, number])[]>
+  Record<BadgeGlyph, readonly (readonly [number, number, number, number])[]>
 > = {
   '0': [
     [-0.45, -0.75, 0.45, -0.75],
@@ -184,8 +184,8 @@ const GLYPH_SEGMENTS: Readonly<
   '-': [[-0.52, 0, 0.52, 0]],
 };
 
-const sdGlyphN = (px: number, py: number, text: string, strokeNorm: number): number => {
-  const segs = GLYPH_SEGMENTS[text] ?? GLYPH_SEGMENTS['!']!;
+const sdGlyphN = (px: number, py: number, text: BadgeGlyph, strokeNorm: number): number => {
+  const segs = GLYPH_SEGMENTS[text];
   let minD = 1e9;
   for (const [ax, ay, bx, by] of segs) {
     const d = sdSeg(px, py, ax, ay, bx, by);
@@ -228,7 +228,7 @@ const evalBadgeNormalized = (
   u: number,
   v: number,
   strokeNorm: number,
-  text?: string,
+  text?: BadgeGlyph,
 ): number => {
   if (variant === 'diamond') return (Math.abs(u) + Math.abs(v) - 0.95) * Math.SQRT1_2;
   if (variant === 'hex') return sdHexN(u, v);
@@ -267,7 +267,7 @@ export const evalBadgeSdf = (
   rx: number,
   ry: number,
   rotationDeg: number,
-  text?: string,
+  text?: BadgeGlyph,
   stroke?: number,
 ): number => {
   const dx = px - cx;

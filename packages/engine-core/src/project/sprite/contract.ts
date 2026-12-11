@@ -49,6 +49,27 @@ export const BADGE_VARIANTS: readonly BadgeVariant[] = Object.freeze([
   'glyph',
 ]);
 
+export const BADGE_GLYPHS = Object.freeze([
+  '0',
+  '1',
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  'N',
+  '!',
+  '?',
+  '+',
+  'X',
+  '-',
+] as const);
+
+export type BadgeGlyph = (typeof BADGE_GLYPHS)[number];
+
 export const SHADE_MODELS: readonly ShadeModel[] = Object.freeze([
   'standard',
   'metal',
@@ -166,7 +187,7 @@ export type ShapeSpec =
       readonly rx: number;
       readonly ry: number;
       readonly rotation: number;
-      readonly text?: string;
+      readonly text?: BadgeGlyph;
       readonly stroke?: number;
     };
 

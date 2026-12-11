@@ -7,7 +7,10 @@ import {
   spritePreviewPng,
 } from '../../src/index';
 import { materialRamp } from '../../src/compiler/sprite/ramp';
+import { evalBadgeSdf } from '../../src/compiler/sprite/sdfBadge';
 import { evaluateMaterialShade, grainDelta } from '../../src/compiler/sprite/shade';
+import { BADGE_GLYPHS, SpriteInputError } from '../../src/project/sprite/contract';
+import { readShape } from '../../src/project/sprite/readShape';
 
 const swordSource = `ashfox 1
 sprite blade {
@@ -403,5 +406,62 @@ if (fillClip.ok) {
   const bytes = fillClip.products[0]!.raster.rgba.copy();
   assert.equal(bytes[(3 * 64 + 3) * 4]! < bytes[(32 * 64 + 32) * 4]!, true);
 }
+
+// 4. Canonical badge glyph registry drives both reader validation and exhaustive SDF geometry.
+assert.equal(BADGE_GLYPHS.join(''), '0123456789N!?+X-');
+const sampleGlyphSig = (glyph: (typeof BADGE_GLYPHS)[number]): string =>
+  [
+    [16, 8],
+    [16, 16],
+    [16, 24],
+    [10, 16],
+    [22, 16],
+    [10, 8],
+    [22, 24],
+  ]
+    .map(([x, y]) => evalBadgeSdf('glyph', x!, y!, 16, 16, 12, 12, 0, glyph, 2).toFixed(3))
+    .join(',');
+const bangSig = sampleGlyphSig('!');
+for (const glyph of BADGE_GLYPHS) {
+  const spec = readShape(
+    'glyph.ashfox',
+    { kind: 'badge', variant: 'glyph', cx: 16, cy: 16, rx: 12, ry: 12, text: glyph },
+    32,
+    32,
+    '/layers/0/shape',
+  );
+  assert.equal(spec.kind, 'badge');
+  if (spec.kind === 'badge') assert.equal(spec.text, glyph);
+  const sig = sampleGlyphSig(glyph);
+  assert.equal(sig.includes('NaN'), false);
+  if (glyph !== '!') assert.notEqual(sig, bangSig);
+}
+for (const badText of [undefined, '', 'A', 'n', '12', '@', 0]) {
+  assert.throws(
+    () =>
+      readShape(
+        'glyph.ashfox',
+        { kind: 'badge', variant: 'glyph', cx: 16, cy: 16, rx: 12, ry: 12, text: badText },
+        32,
+        32,
+        '/layers/0/shape',
+      ),
+    (err: unknown) =>
+      err instanceof SpriteInputError &&
+      err.detail.code === 'sprite.contract' &&
+      err.detail.pointer === '/layers/0/shape/text',
+  );
+}
+assert.throws(
+  () =>
+    readShape(
+      'glyph.ashfox',
+      { kind: 'badge', variant: 'diamond', cx: 16, cy: 16, rx: 12, ry: 12, text: '1' },
+      32,
+      32,
+      '/layers/0/shape',
+    ),
+  /omit text unless variant=glyph/,
+);
 
 console.log('sprite compiler v3: 128px 4x4 SDF, material shaders, clip_to, seamless tile ok');

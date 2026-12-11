@@ -1,4 +1,11 @@
-import { BADGE_VARIANTS, type BadgeVariant, type Point, type ShapeSpec } from './contract';
+import {
+  BADGE_GLYPHS,
+  BADGE_VARIANTS,
+  type BadgeGlyph,
+  type BadgeVariant,
+  type Point,
+  type ShapeSpec,
+} from './contract';
 import {
   failSprite,
   readChoice,
@@ -279,22 +286,17 @@ const readBezierOrBadge = (
   };
 };
 
-const VALID_GLYPHS = new Set('0123456789N!?+X-'.split(''));
-
 const readBadgeText = (
   file: string,
   raw: unknown,
   variant: BadgeVariant,
   pointer: string,
-): string | undefined => {
+): BadgeGlyph | undefined => {
   if (variant !== 'glyph') {
     if (raw !== undefined) failSprite(file, pointer, 'omit text unless variant=glyph', raw);
     return undefined;
   }
-  if (typeof raw !== 'string' || raw.length !== 1 || !VALID_GLYPHS.has(raw)) {
-    failSprite(file, pointer, 'single glyph character (0-9, N, !, ?, +, X, -)', raw);
-  }
-  return raw as string;
+  return readChoice(file, raw, pointer, BADGE_GLYPHS);
 };
 
 const SHAPE_KINDS_ALLOWED = [
