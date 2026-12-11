@@ -11,7 +11,8 @@ import type { SpritePixelEvidence } from './contract';
 import { applySmoothOutline } from './outline';
 import { preparePattern, type PreparedPattern } from './patterns';
 import type { RampLut } from './ramp';
-import { evalShapeSdf } from './sdf';
+import { evalShapeSdf, prepareMaskSdf } from './sdf';
+import type { PartShadeSpace } from './shade';
 import {
   createSdfScratchBuffers,
   rasterizeFullCanvasSdf,
@@ -218,6 +219,16 @@ const rasterizeShapeOrPart = (
   );
 };
 
+const preparePartShadeSpace = (
+  layer: Extract<SpriteLayer, { readonly op: 'part' }>,
+  mask: SpriteMask,
+): PartShadeSpace => ({
+  at: layer.at,
+  scale: layer.scale ?? 1,
+  size: mask,
+  sampleMask: prepareMaskSdf(mask, 0, 0, 1, layer.mirror),
+});
+
 const applyShapeOrPartLayer = (
   geo: GeometryState,
   canvases: readonly Canvas[],
@@ -234,9 +245,7 @@ const applyShapeOrPartLayer = (
   const region = rasterizeShapeOrPart(geo, layer, clipField, inset, retainSdf, fullSdfDomain);
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
   const partSpace =
-    layer.op === 'part'
-      ? { at: layer.at, scale: layer.scale ?? 1, size: geo.masks.get(layer.mask)! }
-      : undefined;
+    layer.op === 'part' ? preparePartShadeSpace(layer, geo.masks.get(layer.mask)!) : undefined;
   const clipOccupied = layer.op === 'shape' && layer.clip === 'occupied' && !layer.clip_to;
   recordClipTelemetry(canvases, Boolean(clipTo), region, clipField, inset);
   paintSdfRegion(
