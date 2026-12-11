@@ -1,28 +1,19 @@
-import { clamp01 } from '@ashfox/internal-contracts';
 import type { MirrorMode, Point, ShapeSpec, SpriteMask } from '../../project/sprite/contract';
 import { evalBadgeSdf } from './sdfBadge';
+import {
+  rotateLocal,
+  sdPolygon,
+  sdRoundedBox,
+  sdSegment,
+  SEGMENT_EPSILON_SQ,
+  segmentProjectionT,
+} from './sdfPrimitives';
 
 export interface SdfSample {
   readonly dist: number;
   readonly spineT?: number;
   readonly spinePerp?: number;
 }
-
-const rotateLocal = (
-  px: number,
-  py: number,
-  cx: number,
-  cy: number,
-  deg: number,
-): readonly [number, number] => {
-  if (!deg) return [px - cx, py - cy];
-  const rad = (-deg * Math.PI) / 180;
-  const c = Math.cos(rad);
-  const s = Math.sin(rad);
-  const dx = px - cx;
-  const dy = py - cy;
-  return [dx * c - dy * s, dx * s + dy * c];
-};
 
 const sdRect = (
   px: number,
@@ -32,15 +23,11 @@ const sdRect = (
   const hx = s.width * 0.5;
   const hy = s.height * 0.5;
   const [lx, ly] = rotateLocal(px, py, s.x + hx, s.y + hy, s.rotation ?? 0);
-  const ax = Math.abs(lx);
-  const ay = Math.abs(ly);
   const r = Math.min(s.radius ?? 0, hx, hy);
-  const dx = ax - hx + r;
-  const dy = ay - hy + r;
-  const boxD = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - r;
+  const boxD = sdRoundedBox(lx, ly, hx, hy, r);
   if (!s.chamfer || s.chamfer <= 0) return boxD;
   const c = Math.min(s.chamfer, hx, hy);
-  const chamD = (ax + ay - (hx + hy - c)) * Math.SQRT1_2;
+  const chamD = (Math.abs(lx) + Math.abs(ly) - (hx + hy - c)) * Math.SQRT1_2;
   return Math.max(boxD, chamD);
 };
 
@@ -69,31 +56,10 @@ const sdSegmentCapsule = (
   const dx = x2 - x1;
   const dy = y2 - y1;
   const lenSq = dx * dx + dy * dy;
-  if (lenSq <= 1e-8) return Math.hypot(px - x1, py - y1) - Math.max(r1, r2);
-  const t = clamp01(((px - x1) * dx + (py - y1) * dy) / lenSq);
+  if (lenSq <= SEGMENT_EPSILON_SQ) return Math.hypot(px - x1, py - y1) - Math.max(r1, r2);
+  const t = segmentProjectionT(px, py, x1, y1, dx, dy, lenSq);
   const dist = Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
   return dist - (r1 + (r2 - r1) * t);
-};
-
-const sdPolygon = (px: number, py: number, pts: readonly Point[], radius = 0): number => {
-  let minSq = 1e12;
-  let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, yi] = pts[i]!;
-    const [xj, yj] = pts[j]!;
-    const dx = xj - xi;
-    const dy = yj - yi;
-    const denom = dx * dx + dy * dy;
-    const t = denom > 1e-8 ? clamp01(((px - xi) * dx + (py - yi) * dy) / denom) : 0;
-    const ex = px - (xi + t * dx);
-    const ey = py - (yi + t * dy);
-    const dSq = ex * ex + ey * ey;
-    if (dSq < minSq) minSq = dSq;
-    if (yi > py !== yj > py && px < (dx * (py - yi)) / (dy + 1e-9) + xi) {
-      inside = !inside;
-    }
-  }
-  return (inside ? -1 : 1) * Math.sqrt(minSq) - radius;
 };
 
 const bladeCurvePoint = (
@@ -129,8 +95,7 @@ const sdBlade = (
     const cur = bladeCurvePoint(s, t1);
     const sx = cur[0] - prev[0];
     const sy = cur[1] - prev[1];
-    const segSq = sx * sx + sy * sy;
-    const localT = segSq > 1e-8 ? clamp01(((px - prev[0]) * sx + (py - prev[1]) * sy) / segSq) : 0;
+    const localT = segmentProjectionT(px, py, prev[0], prev[1], sx, sy, sx * sx + sy * sy);
     const cx = prev[0] + localT * sx;
     const cy = prev[1] + localT * sy;
     const rx = px - cx;
@@ -196,7 +161,7 @@ const sdStar = (
   const ay = s.outer_r;
   const bx = s.inner_r * Math.sin(en);
   const by = s.inner_r * Math.cos(en);
-  const d = sdSegmentCapsule(px2, py2, ax, ay, bx, by, 0, 0);
+  const d = sdSegment(px2, py2, ax, ay, bx, by);
   const cross = (bx - ax) * (py2 - ay) - (by - ay) * (px2 - ax);
   return (cross > 0 ? 1 : -1) * d - s.roundness;
 };
