@@ -230,6 +230,12 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("shore_bounds", _shore_bounds)
 		sm.set_shader_parameter("shore_range", _shore_range)
 
+	func _apply_crowd_wetness_params_to_mat(sm: ShaderMaterial) -> void:
+		if sm == null or not is_instance_valid(sm):
+			return
+		_apply_wetness_params_to_mat(sm)
+		sm.set_shader_parameter("has_sky_exposure", 1.0)
+
 	func _push_wetness_to_list(mats: Array[ShaderMaterial]) -> void:
 		for i in range(mats.size() - 1, -1, -1):
 			var sm := mats[i]
@@ -241,10 +247,12 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 	func _push_wetness_params() -> void:
 		_push_wetness_to_list(_terrain_arr_mats)
 		_push_wetness_to_list(_flora_mats)
-		_push_wetness_to_list(_crowd_mats)
-		for sm in _crowd_mats:
-			if sm != null and is_instance_valid(sm):
-				sm.set_shader_parameter("has_sky_exposure", 1.0)
+		for i in range(_crowd_mats.size() - 1, -1, -1):
+			var sm := _crowd_mats[i]
+			if sm == null or not is_instance_valid(sm):
+				_crowd_mats.remove_at(i)
+				continue
+			_apply_crowd_wetness_params_to_mat(sm)
 		if _water_material is ShaderMaterial:
 			_apply_wetness_params_to_mat(_water_material as ShaderMaterial)
 		_push_wetness_to_list(_water_shader_mats)

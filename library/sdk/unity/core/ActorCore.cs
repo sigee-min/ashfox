@@ -145,6 +145,7 @@ namespace Ashfox.Runtime
         private readonly Dictionary<string, Transform> _anchors = new Dictionary<string, Transform>();
         private readonly Dictionary<string, Transform> _bones = new Dictionary<string, Transform>();
         private readonly List<Transform> _damageNodes = new List<Transform>();
+        private readonly List<Renderer> _renderers = new List<Renderer>();
         private readonly Dictionary<Collider, AshfoxHitZoneEntry> _hitZones = new Dictionary<Collider, AshfoxHitZoneEntry>();
         private readonly Dictionary<string, AshfoxAssetActor> _equipped = new Dictionary<string, AshfoxAssetActor>();
         private readonly Dictionary<string, GameObject> _damagePrefabs = new Dictionary<string, GameObject>();
@@ -204,8 +205,10 @@ namespace Ashfox.Runtime
 
         private void ApplyWetExposureToRenderers(float exposure)
         {
-            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            if (_renderers.Count == 0 && _bones.Count == 0) IndexHierarchy();
+            for (int ri = 0; ri < _renderers.Count; ri++)
             {
+                var r = _renderers[ri];
                 if (r == null) continue;
                 var mats = r.sharedMaterials;
                 bool changed = false;
@@ -288,12 +291,14 @@ namespace Ashfox.Runtime
 
         private void IndexHierarchy()
         {
-            _bones.Clear(); _anchors.Clear(); _damageNodes.Clear();
+            _bones.Clear(); _anchors.Clear(); _damageNodes.Clear(); _renderers.Clear();
             foreach (var tr in GetComponentsInChildren<Transform>(true))
             {
                 if (!_bones.ContainsKey(tr.name)) _bones[tr.name] = tr;
                 if (tr.name.StartsWith("anchor_", StringComparison.Ordinal)) _anchors[tr.name.Substring(7)] = tr;
                 if (IsDamageNode(tr.name)) _damageNodes.Add(tr);
+                var r = tr.GetComponent<Renderer>();
+                if (r != null) _renderers.Add(r);
             }
         }
 

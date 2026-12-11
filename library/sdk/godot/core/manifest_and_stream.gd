@@ -1054,8 +1054,7 @@ class AshfoxWorldHandle:
 				_crowd_mat_seen[id] = true
 				var sm := mat as ShaderMaterial
 				_crowd_mats.append(sm)
-				_apply_wetness_params_to_mat(sm)
-				sm.set_shader_parameter("has_sky_exposure", 1.0)
+				_apply_crowd_wetness_params_to_mat(sm)
 
 	func bind_crowd(crowd: CrowdHandle) -> void:
 		if _disposed or crowd == null:
