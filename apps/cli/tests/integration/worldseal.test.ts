@@ -99,14 +99,15 @@ const verifyBoundaries = ({ file, root, memory }: Fixture): void => {
 const verifySingleSealInvocation = async (fixture: Fixture, temp: string): Promise<void> => {
   const prepareMod: typeof import('../../src/observe/prepare') = require('../../src/observe/prepare');
   const operationsMod: typeof import('../../src/observe/operations') = require('../../src/observe/operations');
+  const viewValidationMod: typeof import('../../src/observe/viewValidation') = require('../../src/observe/viewValidation');
   const workerMod: typeof import('../../src/observe/worker') = require('../../src/observe/worker');
   const sealSpy = mock.fn(prepareMod.sealObservation);
-  const previewSizeSpy = mock.fn(operationsMod.worldRenderPreviewSize);
+  const previewSizeSpy = mock.fn(viewValidationMod.worldRenderPreviewSize);
   const workerSpy = mock.fn(workerMod.prepareWorker);
   const renderSpy = mock.fn(async () => ({ mime: 'image/png', bytes: Uint8Array.of(137, 80) }));
   const sealHook = mock.getter(prepareMod, 'sealObservation', () => sealSpy);
   const previewSizeHook = mock.getter(
-    operationsMod,
+    viewValidationMod,
     'worldRenderPreviewSize',
     () => previewSizeSpy,
   );

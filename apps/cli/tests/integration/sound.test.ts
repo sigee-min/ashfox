@@ -384,16 +384,10 @@ const main = async () => {
     );
     parentPort.postMessage({ ok: true, value: { kind: 'sound', revision: 'candidate', files: [] } });`,
   );
-  await assert.rejects(
-    prepareWorker(
-      staleWorker,
-      sealObservation({ file: input }),
-      new AbortController().signal,
-      undefined,
-      input,
-    ),
-    /Source changed during compilation/,
-  );
+  const staleSealed = sealObservation({ file: input });
+  const staleSignal = new AbortController().signal;
+  const staleRun = prepareWorker(staleWorker, staleSealed, staleSignal, undefined, input);
+  await assert.rejects(staleRun, /Source changed during compilation/);
   verifyPcm(fs.readFileSync(output), 111360, 2);
 
   // Cancellation must interrupt CPU work and join it before acknowledging abort.

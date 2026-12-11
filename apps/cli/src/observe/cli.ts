@@ -5,11 +5,12 @@ import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
 import { ChromeRenderer } from './chrome';
 import type { Media, ObservationCheckResult, SourceInput } from './contract';
 import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
-import { renderMedia, worldRenderPreviewSize } from './operations';
+import { renderMedia } from './operations';
 import { sealObservation } from './prepare';
 import { readInput } from './read';
-import { checkWorker, prepareWorker } from './worker';
 import { traceRender } from './trace';
+import { worldRenderPreviewSize } from './viewValidation';
+import { checkWorker, prepareWorker } from './worker';
 
 export const STDIN_LIMIT_BYTES = 16 * 1024 * 1024;
 
