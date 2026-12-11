@@ -15,6 +15,7 @@ import {
 } from '../../src/compiler/world/treeCatalog';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { scatterPropRadius } from '../../src/compiler/world/landUse';
+import { compileExplicitPois } from '../../src/compiler/world/poi';
 import { assertTreePoiClearance } from '../../src/compiler/world/treeImports';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { planTreeStamp, treeChunkMarginM } from '../../src/export/targets/gltf/world/worldTreePlan';
@@ -309,10 +310,16 @@ for (const [label, at] of [
     ),
     'edge_poi.ashfox',
   );
+  const pois = compileExplicitPois(
+    poiSrc,
+    clearForest.heightfield.heights,
+    clearForest.heightfield.gridSize,
+  );
   assert.throws(
     () =>
       assertTreePoiClearance(
         poiSrc,
+        pois,
         [edgeSettlement],
         [],
         clearForest.heightfield,
