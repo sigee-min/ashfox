@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
+import { rasterizePartMaskSdf } from '../../src/compiler/sprite/partMask';
+import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
 import { evaluateMaterialShade } from '../../src/compiler/sprite/shade';
-import type { LitSpriteShade, Point, SpriteMask } from '../../src/project/sprite/contract';
+import {
+  createSdfScratchBuffers,
+  rasterizeSdfLayer,
+  shapeBounds,
+} from '../../src/compiler/sprite/shapes';
+import type {
+  LitSpriteShade,
+  Point,
+  ShapeSpec,
+  SpriteMask,
+} from '../../src/project/sprite/contract';
 
 const plate: SpriteMask = {
   id: 'plate',
@@ -140,4 +152,35 @@ for (const model of ['gold', 'glass'] as const) {
       `${model} cut normal at scale ${scale}`,
     );
   }
+}
+
+// The scaled part covers the clip corner and its probes extend beyond the clip's paint bounds.
+const size = 64;
+const corner: ShapeSpec = { kind: 'rect', x: 16, y: 16, width: 24, height: 24 };
+const sampleCorner = (x: number, y: number) => evalShapeSdf(corner, x, y, size, size, 'none');
+const scratch = createSdfScratchBuffers(size, size);
+const { sdf: cornerField } = rasterizeSdfLayer(
+  sampleCorner,
+  size,
+  size,
+  shapeBounds(corner, size, size, 'none'),
+  null,
+  0,
+  0,
+  false,
+  scratch,
+  true,
+);
+const cx = 16.5;
+const cy = 17.5;
+const cornerPixel = 17 * size + 16;
+for (const scale of [7.5, 8]) {
+  const part = rasterizePartMaskSdf(plate, size, size, -16, -16, scale, 'none', cornerField, 0);
+  assert.equal(part.coverage[cornerPixel], 1);
+  const step = scale / 2;
+  const dx = sampleCorner(cx + step, cy).dist - sampleCorner(cx - step, cy).dist;
+  const dy = sampleCorner(cx, cy + step).dist - sampleCorner(cx, cy - step).dist;
+  const length = Math.hypot(dx, dy);
+  assert.ok(Math.abs(part.gradX[cornerPixel]! - dx / length) < 1e-6, `gradX at ${scale}x`);
+  assert.ok(Math.abs(part.gradY[cornerPixel]! - dy / length) < 1e-6, `gradY at ${scale}x`);
 }

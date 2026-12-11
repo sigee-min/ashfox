@@ -8,6 +8,7 @@ export type Point = readonly [number, number];
 export type SpriteProfile =
   'item' | 'tile' | 'icon' | 'decal' | 'ui_9slice' | 'crosshair' | 'hud_bar';
 export type MirrorMode = 'none' | 'x' | 'y' | 'xy';
+export const MAX_PART_SCALE = 8;
 export type LightDirection =
   'top_left' | 'top' | 'top_right' | 'right' | 'bottom_right' | 'bottom' | 'bottom_left' | 'left';
 

@@ -1,4 +1,5 @@
 import {
+  MAX_PART_SCALE,
   SPRITE_PROFILES,
   type SpriteDocument,
   type SpriteLayer,
@@ -98,7 +99,7 @@ const readPartLayer = (
   const scale =
     layer.scale === undefined
       ? undefined
-      : readNum(ctx.file, layer.scale, `${pointer}/scale`, 0.1, 8);
+      : readNum(ctx.file, layer.scale, `${pointer}/scale`, 0.1, MAX_PART_SCALE);
   const alpha = readAlphaOpt(ctx.file, layer.alpha, `${pointer}/alpha`);
   const feather = readFeatherOpt(ctx.file, layer.feather, `${pointer}/feather`);
   const clipRef = readClipRef(ctx, layer, pointer);
