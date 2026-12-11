@@ -114,14 +114,34 @@ const linkWithFallbackDetour = (
   return true;
 };
 
-const appendVillageLaneChain = (
+interface LaneChainDraft {
+  readonly nodes: WorldNavNode[];
+  readonly edges: WorldNavEdge[];
+  readonly anchors: NavAnchor[];
+}
+
+const tryLinkEntryWaypoint = (
+  ctx: WorldWalkContext,
+  lanePrefix: string,
+  cur: NavAnchor,
+  entryPt: NavPoint,
+  draft: LaneChainDraft,
+): NavAnchor | null => {
+  const entryId = `${lanePrefix}:entry`;
+  const entry: NavAnchor = { id: entryId, position: entryPt };
+  if (!linkWithFallbackDetour(ctx, `${lanePrefix}:e`, cur, entry, draft)) return null;
+  draft.nodes.push({ id: entryId, kind: 'junction', position: entryPt });
+  draft.anchors.push(entry);
+  return entry;
+};
+
+const stageVillageLaneChain = (
   ctx: WorldWalkContext,
   lanePrefix: string,
   hub: NavAnchor,
   ent: NavAnchor,
   candidates: readonly NavPoint[],
-  streetAnchors: NavAnchor[],
-  graph: { readonly nodes: WorldNavNode[]; readonly edges: WorldNavEdge[] },
+  draft: LaneChainDraft,
 ): boolean => {
   let cur = hub;
   let startIdx = 0;
@@ -129,39 +149,25 @@ const appendVillageLaneChain = (
   while (startIdx < candidates.length) {
     const nextIdx = furthestWalkableIndex(ctx, cur.position, candidates, startIdx);
     if (nextIdx < 0) {
-      if (startIdx === 0 && candidates.length > 1) {
-        const entryPt = candidates[0]!;
-        const entryId = `${lanePrefix}:entry`;
-        if (
-          linkWithFallbackDetour(
-            ctx,
-            `${lanePrefix}:e`,
-            cur,
-            { id: entryId, position: entryPt },
-            graph,
-          )
-        ) {
-          graph.nodes.push({
-            id: entryId,
-            kind: 'junction',
-            position: entryPt,
-          });
-          cur = { id: entryId, position: entryPt };
-          streetAnchors.push(cur);
-          startIdx = 1;
-          continue;
-        }
+      const entry =
+        startIdx === 0 && candidates.length > 1
+          ? tryLinkEntryWaypoint(ctx, lanePrefix, cur, candidates[0]!, draft)
+          : null;
+      if (entry) {
+        cur = entry;
+        startIdx = 1;
+        continue;
       }
-      return linkWithFallbackDetour(ctx, lanePrefix, cur, ent, graph);
+      return linkWithFallbackDetour(ctx, lanePrefix, cur, ent, draft);
     }
     const isEnd = nextIdx === candidates.length - 1;
     const nextPos = candidates[nextIdx]!;
     const nextId = isEnd ? ent.id : `${lanePrefix}:${step}`;
     if (!isEnd) {
-      graph.nodes.push({ id: nextId, kind: 'junction', position: nextPos });
-      streetAnchors.push({ id: nextId, position: nextPos });
+      draft.nodes.push({ id: nextId, kind: 'junction', position: nextPos });
+      draft.anchors.push({ id: nextId, position: nextPos });
     }
-    graph.edges.push({
+    draft.edges.push({
       from: cur.id,
       to: nextId,
       cost: round2(Math.hypot(nextPos[0] - cur.position[0], nextPos[2] - cur.position[2])),
@@ -172,6 +178,23 @@ const appendVillageLaneChain = (
     step += 1;
   }
   return cur.id === ent.id;
+};
+
+const appendVillageLaneChain = (
+  ctx: WorldWalkContext,
+  lanePrefix: string,
+  hub: NavAnchor,
+  ent: NavAnchor,
+  candidates: readonly NavPoint[],
+  streetAnchors: NavAnchor[],
+  graph: { readonly nodes: WorldNavNode[]; readonly edges: WorldNavEdge[] },
+): boolean => {
+  const draft: LaneChainDraft = { nodes: [], edges: [], anchors: [] };
+  if (!stageVillageLaneChain(ctx, lanePrefix, hub, ent, candidates, draft)) return false;
+  graph.nodes.push(...draft.nodes);
+  graph.edges.push(...draft.edges);
+  streetAnchors.push(...draft.anchors);
+  return true;
 };
 
 const findWalkableAnchor = (
