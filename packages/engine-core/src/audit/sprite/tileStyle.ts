@@ -81,9 +81,15 @@ const wrap = (v: number, n: number): number => ((v % n) + n) % n;
 const quantile = (sorted: readonly number[], p: number): number =>
   sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]!;
 const p90 = (values: readonly number[]): number => {
+  if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.floor(0.9 * (sorted.length - 1))]!;
 };
+
+// With no interior contrast, only an identical continuation passes. Report a finite
+// value strictly above the gate limit for every nonzero jump.
+const normalizedJump = (jump: number, baseline: number, limit: number): number =>
+  baseline === 0 ? (jump === 0 ? 0 : limit + 1) : jump / baseline;
 
 const gate = (id: TileStyleGateId, value: number, limit: number, passed: boolean) => ({
   id,
@@ -200,7 +206,8 @@ const seamAlong = (
   for (let k = 0; k < n - 1; k += 1) {
     interior.push(linePair(n, rgba, k * lineStep, rgba, (k + 1) * lineStep, pixelStep));
   }
-  return linePair(n, rgba, (n - 1) * lineStep, neighbour, 0, pixelStep) / p90(interior);
+  const jump = linePair(n, rgba, (n - 1) * lineStep, neighbour, 0, pixelStep);
+  return normalizedJump(jump, p90(interior), TILE_STYLE_LIMITS.maxSeamRatio);
 };
 
 const seamRatio = (input: TileStyleInput): number => {
@@ -239,14 +246,18 @@ const edgeLineBias = (input: TileStyleInput, luma: Float32Array): number => {
     return s / n;
   };
   const mean = luma.reduce((a, b) => a + b, 0) / luma.length;
-  const bias = (f: (k: number) => number, k: number) =>
-    Math.abs(f(k) - (f(k - 1) + f(k + 1)) / 2) / mean;
+  const bias = (f: (k: number) => number, k: number) => Math.abs(f(k) - (f(k - 1) + f(k + 1)) / 2);
   const interior: number[] = [];
   for (let k = 1; k < n - 1; k += 1) interior.push(bias(rowMean, k), bias(colMean, k));
   const edges: number[] = [];
   if (input.left && input.right) edges.push(bias(colMean, 0), bias(colMean, n - 1));
   if (input.above && input.below) edges.push(bias(rowMean, 0), bias(rowMean, n - 1));
-  return Math.max(0, ...edges) / Math.max(0.02, p90(interior));
+  // Apply the luminance floor to the baseline rather than dividing every bias by mean.
+  return normalizedJump(
+    Math.max(0, ...edges),
+    Math.max(0.02 * mean, p90(interior)),
+    TILE_STYLE_LIMITS.maxEdgeBias,
+  );
 };
 
 const correlation = (a: Float32Array, b: Float32Array): number => {
