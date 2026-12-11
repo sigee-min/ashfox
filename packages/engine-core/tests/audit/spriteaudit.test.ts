@@ -8,6 +8,7 @@ import {
   spriteInspectSheetPng,
 } from '../../src/index';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
+import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 
 const compileFromSource = (source: string) => {
   const unit = parseSpriteSource(source, 'test.ashfox');
@@ -93,6 +94,40 @@ assert.equal(tileAudit.passed, true, formatSpriteGateFailure('stone_tile', tileA
 assert.ok(tileAudit.score >= 85, `expected tile >= 85, got ${tileAudit.score}`);
 const tileSheet = Buffer.from(spriteInspectSheetPng(craftedTile, tileAudit));
 assert.equal(tileSheet.readUInt32BE(16), 512);
+
+// Four alpha bands with identical RGB: compare actual PNG pixels across checker
+// colors, the bare panel, and the thumbnail's overlap with the main preview.
+const alphaBytes = Uint8Array.from([128, 0, 255, 64].flatMap((a) => [200, 100, 50, a]));
+const alphaRaster = createCanonicalTextureRaster(4, 1, alphaBytes);
+const [itemPixels, tilePixels] = [itemAudit, tileAudit].map((audit) =>
+  decodePngBytesRgba(spriteInspectSheetPng({ profile: audit.profile, raster: alphaRaster }, audit)),
+);
+assert.ok(itemPixels && tilePixels);
+for (const [decoded, x, y, rgba] of [
+  [itemPixels, 32, 40, [112, 64, 43, 255]],
+  [itemPixels, 36, 40, [115, 68, 47, 255]],
+  [itemPixels, 80, 40, [24, 28, 36, 255]],
+  [itemPixels, 84, 40, [30, 35, 44, 255]],
+  [itemPixels, 128, 40, [200, 100, 50, 255]],
+  [itemPixels, 132, 40, [200, 100, 50, 255]],
+  [itemPixels, 10, 244, [110, 62, 41, 255]],
+  [itemPixels, 22, 244, [20, 24, 32, 255]],
+  [itemPixels, 34, 244, [200, 100, 50, 255]],
+  [itemPixels, 46, 210, [136, 76, 48, 255]],
+  [itemPixels, 288, 40, [221, 213, 198, 255]],
+  [itemPixels, 336, 40, [20, 24, 32, 255]],
+  [itemPixels, 32, 296, [173, 173, 173, 255]],
+  [itemPixels, 80, 296, [20, 24, 32, 255]],
+  [itemPixels, 176, 296, [173, 173, 173, 255]],
+  [tilePixels, 32, 40, [110, 62, 41, 255]],
+  [tilePixels, 288, 40, [110, 62, 41, 255]],
+  [tilePixels, 304, 40, [20, 24, 32, 255]],
+  [tilePixels, 320, 40, [200, 100, 50, 255]],
+  [tilePixels, 416, 168, [110, 62, 41, 255]],
+] as const) {
+  const i = (y * decoded.width + x) * 4;
+  assert.deepEqual([...decoded.rgba.subarray(i, i + 4)], rgba, `sheet pixel at ${x},${y}`);
+}
 
 // 3. Flat crushed-black single square fails hard gates & quality threshold.
 const badSprite = compileFromSource(`ashfox 1
