@@ -498,6 +498,7 @@
       "apps/cli/tests/integration/structperf.test.ts": 24864,
       "apps/cli/tests/integration/structure.test.ts": 23531,
       "apps/cli/tests/integration/studiorig.test.ts": 644,
+      "apps/cli/tests/integration/transientsnapshot.test.ts": 1228,
       "apps/cli/tests/integration/treecapture.test.ts#tree": 59403,
       "apps/cli/tests/integration/verifysound.test.ts": 364,
       "apps/cli/tests/integration/vfxblend.test.ts": 765,
