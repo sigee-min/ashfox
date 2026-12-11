@@ -11,10 +11,8 @@ import { resolveRoomProfile } from '../../src/compiler/structure/interior/roomPr
 import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
 import { testStructure } from '../support/interior';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
-import {
-  parseClosedStyleDna,
-  type InteriorRoomInput,
-} from '../../src/compiler/structure/interior/contract';
+import type { InteriorRoomInput } from '../../src/compiler/structure/interior/contract';
+import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
 import {
   compileStructureUnits,
   parseStructureSource,

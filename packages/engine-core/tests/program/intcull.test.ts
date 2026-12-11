@@ -171,6 +171,20 @@ const hasNormalDir = (batches: BatchStore, nx: number, ny: number, nz: number): 
   return false;
 };
 
+const makeIr = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]): InteriorSubVoxelIR => ({
+  room_id: room.room_id,
+  units_per_block: U,
+  boxes,
+  clear_path_cells: [],
+  corbel_blocked_cells: [],
+});
+
+const bakeGrid = (grid: StructureGrid, maxY = 6): BatchStore => {
+  const batches = new BatchStore();
+  emitInteriorBakedMeshes(grid, batches, {}, maxY);
+  return batches;
+};
+
 const testFloorWallAndOpeningCulling = (): void => {
   const room = baseRoom();
   const states = [
@@ -181,13 +195,6 @@ const testFloorWallAndOpeningCulling = (): void => {
     'minecraft:oak_stairs[facing=north,half=bottom]',
     'minecraft:oak_slab[type=bottom]',
   ];
-  const makeIr = (boxes: SubVoxelBoxIR[]): InteriorSubVoxelIR => ({
-    room_id: room.room_id,
-    units_per_block: U,
-    boxes,
-    clear_path_cells: [],
-    corbel_blocked_cells: [],
-  });
 
   // 1. Box resting on solid floor (y = 16) + flush against solid north wall (z = 16) -> culls -y and -z.
   const solidLeg: SubVoxelBoxIR = {
@@ -197,11 +204,10 @@ const testFloorWallAndOpeningCulling = (): void => {
     tile_id: 'oak_planks',
     layer: 'opaque',
   };
-  const gridSolid = makeRoomGrid(room, makeIr([solidLeg]), states, (_x, y, z) =>
+  const gridSolid = makeRoomGrid(room, makeIr(room, [solidLeg]), states, (_x, y, z) =>
     y === 0 || z === 0 ? 1 : 0,
   );
-  const batchesSolid = new BatchStore();
-  emitInteriorBakedMeshes(gridSolid, batchesSolid, {}, 6);
+  const batchesSolid = bakeGrid(gridSolid);
   assert.equal(countBatchTris(batchesSolid), 8, '4 visible faces = 8 tris (-y and -z culled)');
   assert.equal(hasDownFaceAtY(batchesSolid, 1), false, 'Floor-flush -y face must be culled');
   assert.equal(hasNormalDir(batchesSolid, 0, 0, -1), false, 'Wall-flush -z face must be culled');
@@ -216,23 +222,15 @@ const testFloorWallAndOpeningCulling = (): void => {
     rotation_y_deg: 25,
     pivot_16: [50, 16, 50],
   };
-  const bRotSolid = new BatchStore();
-  emitInteriorBakedMeshes(
-    makeRoomGrid(room, makeIr([rotLeg]), states, (_x, y) => (y === 0 ? 1 : 0)),
-    bRotSolid,
-    {},
-    6,
+  const bRotSolid = bakeGrid(
+    makeRoomGrid(room, makeIr(room, [rotLeg]), states, (_x, y) => (y === 0 ? 1 : 0)),
   );
   assert.equal(hasDownFaceAtY(bRotSolid, 1), false, 'Rotated floor-flush -y face must be culled');
 
-  const bRotHole = new BatchStore();
-  emitInteriorBakedMeshes(
-    makeRoomGrid(room, makeIr([rotLeg]), states, (x, y, z) =>
+  const bRotHole = bakeGrid(
+    makeRoomGrid(room, makeIr(room, [rotLeg]), states, (x, y, z) =>
       y === 0 && !(x === 3 && z === 3) ? 1 : 0,
     ),
-    bRotHole,
-    {},
-    6,
   );
   assert.equal(hasDownFaceAtY(bRotHole, 1), true, 'Rotated -y face over stairwell hole must stay');
 
@@ -251,13 +249,12 @@ const testFloorWallAndOpeningCulling = (): void => {
     ['stair', 4],
     ['slab', 5],
   ] as const) {
-    const gOpen = makeRoomGrid(room, makeIr([wallBox]), states, (x, y, z) => {
+    const gOpen = makeRoomGrid(room, makeIr(room, [wallBox]), states, (x, y, z) => {
       if (y === 0) return stateIdx === 5 ? 5 : 1;
       if (z === 0 && x === 2 && y === 1) return stateIdx;
       return 0;
     });
-    const bOpen = new BatchStore();
-    emitInteriorBakedMeshes(gOpen, bOpen, {}, 6);
+    const bOpen = bakeGrid(gOpen);
     assert.equal(
       hasNormalDir(bOpen, 0, 0, -1),
       true,
@@ -276,12 +273,10 @@ const testFloorWallAndOpeningCulling = (): void => {
     tile_id: 'oak_planks',
     layer: 'opaque',
   };
-  const gCeil = makeRoomGrid(room, makeIr([ceilBox]), states, (_x, y) => (y === 5 ? 1 : 0));
-  const bFull = new BatchStore();
-  emitInteriorBakedMeshes(gCeil, bFull, {}, 6);
+  const gCeil = makeRoomGrid(room, makeIr(room, [ceilBox]), states, (_x, y) => (y === 5 ? 1 : 0));
+  const bFull = bakeGrid(gCeil, 6);
   assert.equal(hasNormalDir(bFull, 0, 1, 0), false, 'Ceiling-flush +y face culled in full view');
-  const bCut = new BatchStore();
-  emitInteriorBakedMeshes(gCeil, bCut, {}, 5);
+  const bCut = bakeGrid(gCeil, 5);
   assert.equal(hasNormalDir(bCut, 0, 1, 0), true, 'Ceiling +y face kept when cutaway removes roof');
 };
 
@@ -289,19 +284,14 @@ const testFloorPatternCulling = (): void => {
   const room: InteriorRoomInput = { ...baseRoom(), bounds_to: [3, 5, 3] };
   const tiles = resolveShellTiles('rustic');
   const bakePattern = (pattern: FloorPatternStyle, cut = new Set<number>()): BatchStore => {
-    const ir: InteriorSubVoxelIR = {
-      room_id: room.room_id,
-      units_per_block: U,
-      boxes: emitFloorPattern(room.bounds_from, room.bounds_to, pattern, tiles, cut),
-      clear_path_cells: [],
-      corbel_blocked_cells: [],
-    };
+    const ir = makeIr(
+      room,
+      emitFloorPattern(room.bounds_from, room.bounds_to, pattern, tiles, cut),
+    );
     const grid = makeRoomGrid(room, ir, ['minecraft:air', 'minecraft:oak_planks'], (_x, y, z) =>
       y === 0 || z === 0 ? 1 : 0,
     );
-    const batches = new BatchStore();
-    emitInteriorBakedMeshes(grid, batches, {}, 6);
-    return batches;
+    return bakeGrid(grid);
   };
 
   // Four cells: every gapped plank/tile piece retains five faces, but not its
@@ -346,13 +336,6 @@ const testFloorPatternCulling = (): void => {
 
 const testPartitionCulling = (): void => {
   const room = baseRoom();
-  const makeIr = (boxes: SubVoxelBoxIR[]): InteriorSubVoxelIR => ({
-    room_id: room.room_id,
-    units_per_block: U,
-    boxes,
-    clear_path_cells: [],
-    corbel_blocked_cells: [],
-  });
   const opaquePart: SubVoxelBoxIR = {
     id: 'pt_booth_2',
     from_16: [32, 16, 55],
@@ -374,19 +357,11 @@ const testPartitionCulling = (): void => {
     tile_id: 'spruce_planks',
     layer: 'opaque',
   };
-  const bOpaque = new BatchStore();
-  emitInteriorBakedMeshes(
-    makeRoomGrid(room, makeIr([opaquePart, propAgainst]), ['minecraft:air'], () => 0),
-    bOpaque,
-    {},
-    6,
+  const bOpaque = bakeGrid(
+    makeRoomGrid(room, makeIr(room, [opaquePart, propAgainst]), ['minecraft:air'], () => 0),
   );
-  const bGlass = new BatchStore();
-  emitInteriorBakedMeshes(
-    makeRoomGrid(room, makeIr([glassPart, propAgainst]), ['minecraft:air'], () => 0),
-    bGlass,
-    {},
-    6,
+  const bGlass = bakeGrid(
+    makeRoomGrid(room, makeIr(room, [glassPart, propAgainst]), ['minecraft:air'], () => 0),
   );
   assert.ok(
     countBatchTris(bOpaque) < countBatchTris(bGlass),

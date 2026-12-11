@@ -10,7 +10,6 @@ import {
 } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import {
-  DEFAULT_ORGANIC_BY_ARCH,
   MIN_VANILLA_HEADROOM_BLOCKS,
   type InteriorAuditGate,
   type InteriorAuditMetrics,
@@ -21,6 +20,7 @@ import {
   type PlayableInteriorMeta,
   type VanillaNbtLoweringIR,
 } from './contract';
+import { DEFAULT_ORGANIC_BY_ARCH } from './styleDna';
 
 import { evaluateInteriorCirculationGates } from './circulation';
 import { SURFACE_FUNCTION_POOLS, type SurfaceFunction } from './clutterItems';

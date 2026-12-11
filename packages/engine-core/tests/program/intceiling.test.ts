@@ -5,11 +5,11 @@ import path from 'node:path';
 import { emitCeiling } from '../../src/compiler/structure/interior/ceilingTrim';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  parseClosedStyleDna,
   type InteriorRoomInput,
   type SubVoxelBoxIR,
   type TrussStyle,
 } from '../../src/compiler/structure/interior/contract';
+import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
 import { resolveShellTiles } from '../../src/compiler/structure/interior/shell';
 import { emitOpenTruss, type VolCtx } from '../../src/compiler/structure/interior/volumeOps';
 import { CEILING_STYLES } from '../../src/project/structure/interiorDef';

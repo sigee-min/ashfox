@@ -124,45 +124,83 @@ interface RoomArchitectureContext {
   readonly area?: number;
 }
 
+const resolveBaseArchitecture = (
+  arch: StyleDnaArch,
+  roomCtx?: RoomArchitectureContext,
+): InteriorArchitectureSpec => {
+  const archBase = DEFAULT_ARCHITECTURE_BY_ARCH[arch];
+  if (roomCtx?.roomKind === undefined) return archBase;
+  const role = classifyRoomFinishRole(
+    roomCtx.roomKind,
+    roomCtx.roomName ?? '',
+    roomCtx.roomPalette,
+    roomCtx.area,
+  );
+  return roleDefaultArchitecture(role, archBase);
+};
+
+const needsEmissiveStrip = (
+  arch: StyleDnaArch,
+  baseboard: BaseboardStyle,
+  molding: MoldingStyle,
+  ceiling: CeilingStyle,
+): boolean =>
+  baseboard === 'led_strip' ||
+  molding === 'strip_light' ||
+  molding === 'neon_channel' ||
+  (ceiling === 'coffered' && (arch === 'modern' || arch === 'scifi'));
+
+const resolveStripLightColor = (
+  dna: StyleDna,
+  baseboard: BaseboardStyle,
+  molding: MoldingStyle,
+  ceiling: CeilingStyle,
+  baseColor?: string,
+  overrideColor?: string,
+): string | undefined => {
+  if (overrideColor !== undefined) return overrideColor;
+  return needsEmissiveStrip(dna.arch, baseboard, molding, ceiling)
+    ? moodEmissivePalette(dna.mood).strip
+    : baseColor;
+};
+
+const optionalArchitectureOverrides = (
+  spec: Partial<InteriorArchitectureSpec> | undefined,
+  stripColor?: string,
+): Pick<
+  InteriorArchitectureSpec,
+  'ceiling_finish' | 'trim_tile' | 'accent_color' | 'strip_light_color'
+> => ({
+  ...(spec?.ceiling_finish === 'exposed' ? { ceiling_finish: 'exposed' as const } : {}),
+  ...(spec?.trim_tile ? { trim_tile: spec.trim_tile } : {}),
+  ...(spec?.accent_color ? { accent_color: spec.accent_color } : {}),
+  ...(stripColor ? { strip_light_color: stripColor } : {}),
+});
+
 export const resolveInteriorArchitecture = (
   dna: StyleDna,
   spec?: Partial<InteriorArchitectureSpec>,
   roomCtx?: RoomArchitectureContext,
 ): InteriorArchitectureSpec => {
-  const archBase = DEFAULT_ARCHITECTURE_BY_ARCH[dna.arch];
-  const base =
-    roomCtx?.roomKind !== undefined
-      ? roleDefaultArchitecture(
-          classifyRoomFinishRole(
-            roomCtx.roomKind,
-            roomCtx.roomName ?? '',
-            roomCtx.roomPalette,
-            roomCtx.area,
-          ),
-          archBase,
-        )
-      : archBase;
+  const base = resolveBaseArchitecture(dna.arch, roomCtx);
   const baseboard = spec?.baseboard ?? base.baseboard;
   const molding = spec?.molding ?? base.molding ?? 'none';
   const ceiling = spec?.ceiling ?? base.ceiling;
-  const needsStrip =
-    baseboard === 'led_strip' ||
-    molding === 'strip_light' ||
-    molding === 'neon_channel' ||
-    (ceiling === 'coffered' && (dna.arch === 'modern' || dna.arch === 'scifi'));
-  const stripColor =
-    spec?.strip_light_color ??
-    (needsStrip ? moodEmissivePalette(dna.mood).strip : base.strip_light_color);
+  const stripColor = resolveStripLightColor(
+    dna,
+    baseboard,
+    molding,
+    ceiling,
+    base.strip_light_color,
+    spec?.strip_light_color,
+  );
   return {
     floor_pattern: spec?.floor_pattern ?? base.floor_pattern,
     baseboard,
     wainscot: spec?.wainscot ?? base.wainscot,
     molding,
     ceiling,
-    ...(spec?.ceiling_finish === 'exposed' ? { ceiling_finish: 'exposed' as const } : {}),
-    ...(spec?.trim_tile ? { trim_tile: spec.trim_tile } : {}),
-    ...(spec?.accent_color ? { accent_color: spec.accent_color } : {}),
-    ...(stripColor ? { strip_light_color: stripColor } : {}),
+    ...optionalArchitectureOverrides(spec, stripColor),
   };
 };
 

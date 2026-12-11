@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  parseClosedStyleDna,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type PartitionVolumeSpec,
 } from '../../src/compiler/structure/interior/contract';
+import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 

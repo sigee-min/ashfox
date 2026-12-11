@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { parseStructureSource } from '../../src/index';
 import { StructureInputError } from '../../src/project/structure/contract';
 import {
-  InteriorContractError,
   STYLE_DNA_ARCHES,
   STYLE_DNA_MOODS,
   VANILLA_NBT_DATA_VERSION,
-  parseClosedStyleDna,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
 } from '../../src/compiler/structure/interior/contract';
+import {
+  InteriorContractError,
+  parseClosedStyleDna,
+} from '../../src/compiler/structure/interior/styleDna';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 import { filterSafeExteriorCorbels } from '../../src/compiler/structure/interior/shell';
 import { lowerVolumeAst } from '../../src/compiler/structure/interior/lowerItems';
