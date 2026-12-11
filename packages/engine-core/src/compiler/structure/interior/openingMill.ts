@@ -9,6 +9,9 @@ import {
 import { hashSeed01 } from './propsGeo';
 import { classifyRoomFinishRole, type RoomFinishRole } from './roomProfile';
 import {
+  collectUnreservedWallRuns,
+  isWallCellReserved,
+  isWallSpanUnreserved,
   subvoxelBox as box,
   wallStripBox as strip,
   type TileTuple,
@@ -18,18 +21,95 @@ import { packCellKey } from '../tiles/voxelKey';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
+interface ClippedOpening {
+  readonly opU0: number;
+  readonly opU1: number;
+  readonly runs: readonly (readonly [number, number])[];
+  readonly leftOverhangClear: boolean;
+  readonly rightOverhangClear: boolean;
+}
+
+const resolveClippedOpening = (
+  op: InteriorOpeningSpan,
+  wc: WallSpan,
+  wallSkipCells: ReadonlySet<number>,
+): ClippedOpening | null => {
+  const [opU0, opU1] = wc.alongX ? [op.from[0], op.to[0]] : [op.from[2], op.to[2]];
+  const runs = collectUnreservedWallRuns(wc, opU0, opU1, wallSkipCells);
+  if (runs.length === 0) return null;
+  return {
+    opU0,
+    opU1,
+    runs,
+    leftOverhangClear: !isWallCellReserved(wc, opU0 - 1, wallSkipCells),
+    rightOverhangClear: !isWallCellReserved(wc, opU1 + 1, wallSkipCells),
+  };
+};
+
+const emitRunStrips = (
+  baseId: string,
+  wc: WallSpan,
+  clipped: ClippedOpening,
+  overhang: number,
+  y0: number,
+  y1: number,
+  depth: number,
+  tile: string,
+  tag: string,
+  out: SubVoxelBoxIR[],
+): void => {
+  const { opU0, opU1, runs, leftOverhangClear, rightOverhangClear } = clipped;
+  for (const [idx, [r0, r1]] of runs.entries()) {
+    const a = r0 * U - (r0 === opU0 && leftOverhangClear ? overhang : 0);
+    const b = (r1 + 1) * U + (r1 === opU1 && rightOverhangClear ? overhang : 0);
+    const id = runs.length === 1 ? baseId : `${baseId}_${idx}`;
+    out.push(strip(id, wc, [a, b, y0, y1, depth], tile, tag));
+  }
+};
+
+const emitOpeningJambs = (
+  op: InteriorOpeningSpan,
+  wc: WallSpan,
+  clipped: ClippedOpening,
+  outer: number,
+  inner: number,
+  y0: number,
+  y1: number,
+  depth: number,
+  tile: string,
+  tag: string,
+  out: SubVoxelBoxIR[],
+): void => {
+  const { opU0, opU1, runs, leftOverhangClear, rightOverhangClear } = clipped;
+  const first = runs[0];
+  if (first && first[0] === opU0) {
+    const u0 = opU0 * U;
+    const a = leftOverhangClear ? u0 - outer : u0;
+    out.push(strip(`op_${op.id}_jl`, wc, [a, u0 + inner, y0, y1, depth], tile, tag));
+  }
+  const last = runs[runs.length - 1];
+  if (last && last[1] === opU1) {
+    const u1 = (opU1 + 1) * U;
+    const b = rightOverhangClear ? u1 + outer : u1;
+    out.push(strip(`op_${op.id}_jr`, wc, [u1 - inner, b, y0, y1, depth], tile, tag));
+  }
+};
+
 const emitWindowSillProps = (
   op: InteriorOpeningSpan,
   wc: WallSpan,
-  u0: number,
-  u1: number,
+  runs: readonly (readonly [number, number])[],
   sillTop: number,
   seed: number,
+  wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
-  if (u1 - u0 < 14) return;
+  const host = runs.find(([r0, r1]) => (r1 - r0 + 1) * U >= 14);
+  if (!host) return;
+  const px = host[0] * U + 3.2;
+  if (!isWallSpanUnreserved(wc, px, px + 2.4, wallSkipCells)) return;
   const pick = hashSeed01(seed, `sill:${op.id}`);
-  const [px, tag] = [u0 + 3.2, 'molding_window_sill'];
+  const tag = 'molding_window_sill';
   const add = (
     suf: string,
     s: readonly [number, number, number, number, number, number?],
@@ -57,100 +137,104 @@ const emitWindowSillProps = (
 const emitWindowMillwork = (
   op: InteriorOpeningSpan,
   wc: WallSpan,
+  clipped: ClippedOpening,
   p: TileTuple,
   role: RoomFinishRole,
   seed: number,
+  wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
-  const [u0, u1] = wc.alongX
-    ? [op.from[0] * U, (op.to[0] + 1) * U]
-    : [op.from[2] * U, (op.to[2] + 1) * U];
   const [y0, y1] = [op.from[1] * U, (op.to[1] + 1) * U];
   const trimTile = role === 'smithy' ? p[4] : p[2];
-  // Deep projecting window sill ledge
-  out.push(
-    strip(
-      `op_${op.id}_sill`,
-      wc,
-      [u0 - 1.4, u1 + 1.4, y0 - 1.6, y0 + 0.6, 2.8],
-      trimTile,
-      'molding_window',
-    ),
-    strip(
-      `op_${op.id}_apron`,
-      wc,
-      [u0 - 0.8, u1 + 0.8, y0 - 2.8, y0 - 1.6, 1.4],
-      p[2],
-      'molding_window',
-    ),
-    // Side casing jambs & projecting header lintel
-    strip(`op_${op.id}_jl`, wc, [u0 - 1.5, u0 + 0.3, y0, y1, 1.8], trimTile, 'molding_window'),
-    strip(`op_${op.id}_jr`, wc, [u1 - 0.3, u1 + 1.5, y0, y1, 1.8], trimTile, 'molding_window'),
-    strip(
-      `op_${op.id}_hd`,
-      wc,
-      [u0 - 1.8, u1 + 1.8, y1 - 0.3, y1 + 1.8, 2.2],
-      trimTile,
-      'molding_window',
-    ),
+  // Deep projecting window sill ledge & apron
+  emitRunStrips(
+    `op_${op.id}_sill`,
+    wc,
+    clipped,
+    1.4,
+    y0 - 1.6,
+    y0 + 0.6,
+    2.8,
+    trimTile,
+    'molding_window',
+    out,
+  );
+  emitRunStrips(
+    `op_${op.id}_apron`,
+    wc,
+    clipped,
+    0.8,
+    y0 - 2.8,
+    y0 - 1.6,
+    1.4,
+    p[2],
+    'molding_window',
+    out,
+  );
+  // Side casing jambs & projecting header lintel
+  emitOpeningJambs(op, wc, clipped, 1.5, 0.3, y0, y1, 1.8, trimTile, 'molding_window', out);
+  emitRunStrips(
+    `op_${op.id}_hd`,
+    wc,
+    clipped,
+    1.8,
+    y1 - 0.3,
+    y1 + 1.8,
+    2.2,
+    trimTile,
+    'molding_window',
+    out,
   );
   if (role !== 'barn' && role !== 'smithy' && role !== 'tent') {
-    emitWindowSillProps(op, wc, u0, u1, y0 + 0.6, seed, out);
+    emitWindowSillProps(op, wc, clipped.runs, y0 + 0.6, seed, wallSkipCells, out);
   }
 };
 
 const emitDoorMillwork = (
   op: InteriorOpeningSpan,
   wc: WallSpan,
+  clipped: ClippedOpening,
   fy: number,
   p: TileTuple,
   role: RoomFinishRole,
+  wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
-  const [u0, u1] = wc.alongX
-    ? [op.from[0] * U, (op.to[0] + 1) * U]
-    : [op.from[2] * U, (op.to[2] + 1) * U];
   const [y0, y1] = [Math.max(fy, op.from[1] * U), (op.to[1] + 1) * U];
   const trimTile = role === 'smithy' ? p[4] : p[2];
-  out.push(
-    strip(`op_${op.id}_jl`, wc, [u0 - 1.8, u0 + 0.4, y0, y1, 1.9], trimTile, 'molding_door'),
-    strip(`op_${op.id}_jr`, wc, [u1 - 0.4, u1 + 1.8, y0, y1, 1.9], trimTile, 'molding_door'),
-    strip(
-      `op_${op.id}_hd`,
-      wc,
-      [u0 - 2.2, u1 + 2.2, y1 - 0.2, y1 + 2.2, 2.4],
-      trimTile,
-      'molding_door',
-    ),
+  emitOpeningJambs(op, wc, clipped, 1.8, 0.4, y0, y1, 1.9, trimTile, 'molding_door', out);
+  emitRunStrips(
+    `op_${op.id}_hd`,
+    wc,
+    clipped,
+    2.2,
+    y1 - 0.2,
+    y1 + 2.2,
+    2.4,
+    trimTile,
+    'molding_door',
+    out,
   );
   if (op.kind === 'door') {
-    // Raised threshold strip & subtle iron hinge straps
-    out.push(strip(`op_${op.id}_thr`, wc, [u0, u1, fy, fy + 0.7, 2.6], p[4], 'molding_door'));
+    // Raised threshold strip & indivisible iron hinge straps
+    emitRunStrips(`op_${op.id}_thr`, wc, clipped, 0, fy, fy + 0.7, 2.6, p[4], 'molding_door', out);
+    const u0 = clipped.opU0 * U;
+    const u1 = (clipped.opU1 + 1) * U;
     const hingeU = op.hinge === 'right' ? u1 - 2.4 : u0 + 0.4;
-    for (const [idx, hy] of [y0 + 6.0, y1 - 8.0].entries()) {
-      out.push(
-        strip(
-          `op_${op.id}_hg${idx}`,
-          wc,
-          [hingeU, hingeU + 2.0, hy, hy + 1.0, 2.1, 1.5],
-          'iron_flue',
-          'molding_door',
-        ),
-      );
+    if (isWallSpanUnreserved(wc, hingeU, hingeU + 2.0, wallSkipCells)) {
+      for (const [idx, hy] of [y0 + 6.0, y1 - 8.0].entries()) {
+        out.push(
+          strip(
+            `op_${op.id}_hg${idx}`,
+            wc,
+            [hingeU, hingeU + 2.0, hy, hy + 1.0, 2.1, 1.5],
+            'iron_flue',
+            'molding_door',
+          ),
+        );
+      }
     }
   }
-};
-
-const isOpeningSkipped = (
-  op: InteriorOpeningSpan,
-  wc: WallSpan,
-  wallSkipCells: ReadonlySet<number>,
-): boolean => {
-  const midU = wc.alongX
-    ? Math.floor((op.from[0] + op.to[0]) * 0.5)
-    : Math.floor((op.from[2] + op.to[2]) * 0.5);
-  const fixedCell = wc.inward > 0 ? Math.floor(wc.fixed / U) : Math.floor(wc.fixed / U) - 1;
-  return wallSkipCells.has(wc.alongX ? packCellKey(midU, fixedCell) : packCellKey(fixedCell, midU));
 };
 
 /** Emits deep interior window alcoves, sills, sill micro-props, and full doorway jambs/lintels/thresholds. */
@@ -168,11 +252,13 @@ export const emitOpeningMillwork = (
   const out: SubVoxelBoxIR[] = [];
   for (const op of input.openings) {
     const wc = wallMap.get(op.wall);
-    if (!wc || isOpeningSkipped(op, wc, wallSkipCells)) continue;
+    if (!wc) continue;
+    const clipped = resolveClippedOpening(op, wc, wallSkipCells);
+    if (!clipped) continue;
     if (op.kind === 'window' || op.kind === 'bay_window') {
-      emitWindowMillwork(op, wc, p, role, input.seed, out);
+      emitWindowMillwork(op, wc, clipped, p, role, input.seed, wallSkipCells, out);
     } else if (op.kind === 'door' || op.kind === 'arch') {
-      emitDoorMillwork(op, wc, fy, p, role, out);
+      emitDoorMillwork(op, wc, clipped, fy, p, role, wallSkipCells, out);
     }
   }
   return out;

@@ -116,6 +116,55 @@ export const wallCellKey = (wc: WallSpan, u: number): number => {
   return wc.alongX ? packCellKey(u, cellFixed) : packCellKey(cellFixed, u);
 };
 
+/** Checks whether a wall-adjacent interior cell is reserved (e.g. stair shaft or landing). */
+export const isWallCellReserved = (
+  wc: WallSpan,
+  u: number,
+  wallSkipCells: ReadonlySet<number>,
+): boolean => wallSkipCells.has(wallCellKey(wc, u));
+
+/** Partitions an inclusive wall cell span `[uMin, uMax]` into maximal unreserved runs. */
+export const collectUnreservedWallRuns = (
+  wc: WallSpan,
+  uMin: number,
+  uMax: number,
+  wallSkipCells: ReadonlySet<number>,
+): readonly (readonly [number, number])[] => {
+  if (uMax < uMin) return [];
+  if (wallSkipCells.size === 0) return [[uMin, uMax]];
+  const runs: (readonly [number, number])[] = [];
+  let start: number | null = null;
+  for (let u = uMin; u <= uMax; u += 1) {
+    if (isWallCellReserved(wc, u, wallSkipCells)) {
+      if (start !== null) {
+        runs.push([start, u - 1]);
+        start = null;
+      }
+    } else if (start === null) {
+      start = u;
+    }
+  }
+  if (start !== null) runs.push([start, uMax]);
+  return runs;
+};
+
+/** Checks whether a 16th-unit wall span `[a, b]` avoids every reserved wall cell. */
+export const isWallSpanUnreserved = (
+  wc: WallSpan,
+  a: number,
+  b: number,
+  wallSkipCells: ReadonlySet<number>,
+): boolean => {
+  if (b <= a) return false;
+  if (wallSkipCells.size === 0) return true;
+  const c0 = Math.floor(a / U);
+  const c1 = Math.ceil(b / U) - 1;
+  for (let u = c0; u <= c1; u += 1) {
+    if (isWallCellReserved(wc, u, wallSkipCells)) return false;
+  }
+  return true;
+};
+
 const emitPerimeterBand = (
   walls: readonly WallSpan[],
   openings: readonly InteriorOpeningSpan[],
@@ -125,7 +174,7 @@ const emitPerimeterBand = (
   const out: SubVoxelBoxIR[] = [];
   for (const wc of walls) {
     for (let u = wc.uMin; u <= wc.uMax; u += 1) {
-      if (wallSkipCells.has(wallCellKey(wc, u))) continue;
+      if (isWallCellReserved(wc, u, wallSkipCells)) continue;
       if (!isOpeningAt(openings, wc.wall, u, openY, openY)) {
         out.push(
           wallStripBox(
@@ -203,7 +252,7 @@ export const emitWainscot = (
   const [fy, cy, out] = [(fromY + 1) * U, toY * U, [] as SubVoxelBoxIR[]];
   for (const wc of walls) {
     for (let u = wc.uMin; u <= wc.uMax; u += 1) {
-      if (wallSkipCells.has(wallCellKey(wc, u))) continue;
+      if (isWallCellReserved(wc, u, wallSkipCells)) continue;
       if (!isOpeningAt(openings, wc.wall, u, fromY + 1, fromY + 2)) {
         emitWainscotCell(wc, u, fy, baseH, cy, style, p, out);
       }
