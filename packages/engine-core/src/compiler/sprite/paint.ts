@@ -57,6 +57,27 @@ const releaseConsumedClip = (geo: GeometryState, clipTo: string | undefined, idx
   }
 };
 
+const resolveClipField = (geo: GeometryState, clipTo: string | undefined): Float32Array | null =>
+  clipTo ? (geo.layerSdfs.get(clipTo) ?? null) : null;
+
+const shouldRetainLayerSdf = (geo: GeometryState, layerId: string, idx: number): boolean =>
+  (geo.lastClipConsumer.get(layerId) ?? -1) > idx;
+
+const recordClipTelemetry = (
+  canvases: readonly Canvas[],
+  hasClipTo: boolean,
+  region?: RasterizedSdf,
+  clipField?: Float32Array | null,
+  inset = 0,
+): void => {
+  if (!hasClipTo && !clipField) return;
+  for (const canvas of canvases) {
+    if (!canvas.telemetry) continue;
+    if (hasClipTo) canvas.telemetry.clipLayerCount += 1;
+    if (clipField && region) recordClipOverflow(canvas.telemetry, region, clipField, inset);
+  }
+};
+
 const applyFillOrPattern = (
   geo: GeometryState,
   canvases: readonly Canvas[],
@@ -67,24 +88,21 @@ const applyFillOrPattern = (
 ): void => {
   const isPattern = layer.op === 'pattern';
   const clipTo = isPattern ? layer.clip_to : undefined;
-  const clipField = clipTo ? (geo.layerSdfs.get(clipTo) ?? null) : null;
-  const retainSdf = !isPattern && (geo.lastClipConsumer.get(layer.id) ?? -1) > idx;
+  const clipField = resolveClipField(geo, clipTo);
+  const retainSdf = !isPattern && shouldRetainLayerSdf(geo, layer.id, idx);
+  const inset = isPattern ? (layer.inset ?? 0) : 0;
   const region = rasterizeFullCanvasSdf(
     geo.width,
     geo.height,
     clipField,
-    isPattern ? (layer.inset ?? 0) : 0,
+    inset,
     geo.scratch,
     retainSdf,
   );
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
   const grain = isPattern ? DISABLED_GRAIN : layer.grain;
   const clipOccupied = isPattern && layer.clip === 'occupied' && !layer.clip_to;
-  if (clipTo) {
-    for (const canvas of canvases) {
-      if (canvas.telemetry) canvas.telemetry.clipLayerCount += 1;
-    }
-  }
+  recordClipTelemetry(canvases, Boolean(clipTo));
   paintSdfRegion(
     canvases,
     region,
@@ -189,9 +207,9 @@ const applyShapeOrPartLayer = (
   pattern: PreparedPattern | undefined,
 ): void => {
   const clipTo = layer.clip_to;
-  const clipField = clipTo ? (geo.layerSdfs.get(clipTo) ?? null) : null;
+  const clipField = resolveClipField(geo, clipTo);
   const inset = layer.inset ?? 0;
-  const retainSdf = (geo.lastClipConsumer.get(layer.id) ?? -1) > idx;
+  const retainSdf = shouldRetainLayerSdf(geo, layer.id, idx);
   const region = rasterizeShapeOrPart(geo, layer, clipField, inset, retainSdf);
   if (retainSdf) geo.layerSdfs.set(layer.id, region.sdf);
   const partSpace =
@@ -199,11 +217,7 @@ const applyShapeOrPartLayer = (
       ? { atX: layer.at[0], atY: layer.at[1], scale: layer.scale ?? 1 }
       : undefined;
   const clipOccupied = layer.op === 'shape' && layer.clip === 'occupied' && !layer.clip_to;
-  for (const canvas of canvases) {
-    if (!canvas.telemetry) continue;
-    if (layer.clip_to) canvas.telemetry.clipLayerCount += 1;
-    if (clipField) recordClipOverflow(canvas.telemetry, region, clipField, inset);
-  }
+  recordClipTelemetry(canvases, Boolean(clipTo), region, clipField, inset);
   paintSdfRegion(
     canvases,
     region,

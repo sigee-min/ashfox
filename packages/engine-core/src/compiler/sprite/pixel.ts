@@ -9,7 +9,7 @@ export interface PixelPaintContext {
   readonly ramps: ReadonlyMap<string, RampLut>;
 }
 
-export interface CellSampleInput {
+interface CellSampleInput {
   readonly x: number;
   readonly y: number;
   readonly shadeX: number;
