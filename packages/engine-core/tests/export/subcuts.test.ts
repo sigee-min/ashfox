@@ -166,12 +166,11 @@ for (const [i, chunk] of chunks.entries()) {
   assert.equal(Buffer.compare(chunk.subBinBytes, repeated.subBinBytes), 0, 'subterranean bytes');
   assert.ok(chunk.metaJson === repeated.metaJson, 'metadata bytes');
 }
-// Grass-side relief now uses the full soil depth (0.02m) in the serialized POM array;
-// cut sampling above is unchanged; chunks carry the _LIGHT_BAKE attribute, baked over a
-// cross-chunk light window and merged only along affine corner fields (#688).
+// Grass-side relief uses the full soil depth (0.02m) in the serialized POM array.
+// Additive _LIGHT_BAKE follows greedy geometry and meshopt remapping without light splits (#688).
 assert.deepEqual(chunks.map(digestChunk), [
-  '4368a2740a52afa5eb09a6cc3f4a55bb15d02e8c59a886fe75c05793b8ae4a5a',
-  'fa147267650c2c85eec57fbaf93054867e19c6bdda3ee24f97e666babb983d16',
+  '5619ff15a96815bd42e753606cf438ff3a4de5f448fb04ff7bc84b060a55471e',
+  '73bab865dc213f2083aa5314991124840ba920e05674201788b81df6b0631834',
 ]);
 
 const trackReads = <T, K extends keyof T>(value: T, key: K, onRead: () => void): T => {
