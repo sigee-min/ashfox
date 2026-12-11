@@ -12,7 +12,6 @@ import { srgbChannelToLinear } from '../../../textures/colorSpace';
 import { isInsideEnclosedRoom } from '../weather/vertexWeather';
 
 export type P3 = readonly [number, number, number];
-export type Box = { from: P3; to: P3 };
 
 export interface LodCtx {
   grid: StructureGrid;
