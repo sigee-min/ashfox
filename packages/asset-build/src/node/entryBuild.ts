@@ -8,12 +8,23 @@ import {
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type FailureDiagnostic, type Snapshot } from '../bundle/contract';
-import { writeCachedBuildEntry, type ResolvedBuildEntry } from './bundleCache';
-import { writeCacheJson, type DiskCacheContext } from './diskCache';
+import {
+  readCachedBuildEntry,
+  writeCachedBuildEntry,
+  type ResolvedBuildEntry,
+} from './bundleCache';
+import { writeCacheJson, type DiskCacheContext, type NodeBuildOptions } from './diskCache';
+import { loadDomainBuildExecutor } from './domainEntries';
 import type { PlannedEntry, WorkspaceExecutionPlan } from './entryPlan';
 import { entrySelectorKey, joinPackagePath } from './planLayout';
 import { collectExactModelPackageInterfaces, computeModelWorkspaceHash } from './modelHash';
-import { assertNotAborted, resolveWorkerCount, type WorkerPoolHandle } from './workerPool';
+import { resolveUncachedSoundBuilds } from './soundCompile';
+import {
+  assertNotAborted,
+  createWorkerPool,
+  resolveWorkerCount,
+  type WorkerPoolHandle,
+} from './workerPool';
 import type {
   DomainBuildExecutor,
   EntryWorkerTaskInput,
@@ -38,6 +49,40 @@ const entryWarnings = (
   warnings && warnings.length > 0
     ? { warnings: warnings.map((w) => ({ ...w, file: entry.sourcePath })) }
     : {};
+
+export const runByWorkerKind = async (
+  entries: readonly PlannedEntry[],
+  options: NodeBuildOptions | undefined,
+  signal: AbortSignal | undefined,
+  run: (
+    batch: readonly PlannedEntry[],
+    pool: WorkerPoolHandle,
+    executor: DomainBuildExecutor,
+  ) => Promise<void>,
+): Promise<void> => {
+  const batches = new Map<PlannedEntry['kind'], PlannedEntry[]>();
+  for (const entry of entries) {
+    const batch = batches.get(entry.kind) ?? [];
+    batch.push(entry);
+    batches.set(entry.kind, batch);
+  }
+  // Run one pool at a time to keep the workspace within its worker budget.
+  for (const [kind, batch] of batches) {
+    const executor = loadDomainBuildExecutor(kind);
+    const pool = createWorkerPool(
+      executor.workerModulePath,
+      kind === 'sound' ? batch.length * 2 : batch.length,
+      signal,
+      undefined,
+      options?.offloadSingleTask ?? false,
+    );
+    try {
+      await run(batch, pool, executor);
+    } finally {
+      await pool.close();
+    }
+  }
+};
 
 export const resolveUncachedCheckOthers = async (
   uncachedOther: readonly PlannedEntry[],
@@ -231,7 +276,7 @@ const storeBuildReply = (
   writeCachedBuildEntry(item, targets, cache);
 };
 
-export const resolveUncachedOtherBuilds = async (
+const resolveUncachedOtherBuilds = async (
   uncachedOther: readonly PlannedEntry[],
   targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
   cache: DiskCacheContext,
@@ -267,6 +312,47 @@ export const resolveUncachedOtherBuilds = async (
       resolved,
     ),
   );
+};
+
+const partitionBuildEntries = (
+  entries: readonly PlannedEntry[],
+  targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
+  cache: DiskCacheContext,
+) => {
+  const resolved = new Map<string, ResolvedBuildEntry>();
+  const uncached: PlannedEntry[] = [];
+  for (const entry of entries) {
+    const key = entrySelectorKey(entry.entry);
+    const hit = readCachedBuildEntry(entry, targetsByEntry.get(key) ?? [], cache);
+    if (hit) resolved.set(key, hit);
+    else uncached.push(entry);
+  }
+  return { resolved, uncached };
+};
+
+export const resolvePlannedEntryBuilds = async (
+  plan: WorkspaceExecutionPlan,
+  targetsByEntry: ReadonlyMap<string, readonly TargetExportSpec[]>,
+  cache: DiskCacheContext,
+  signal?: AbortSignal,
+  options?: NodeBuildOptions,
+): Promise<Map<string, ResolvedBuildEntry>> => {
+  const { resolved, uncached } = partitionBuildEntries(plan.entries, targetsByEntry, cache);
+  await runByWorkerKind(uncached, options, signal, (batch, pool, executor) =>
+    batch[0]!.kind === 'sound'
+      ? resolveUncachedSoundBuilds(batch, targetsByEntry, cache, resolved, pool, signal)
+      : resolveUncachedOtherBuilds(
+          batch,
+          targetsByEntry,
+          cache,
+          resolved,
+          pool,
+          executor,
+          signal,
+          options?.settings,
+        ),
+  );
+  return resolved;
 };
 
 const variantHashFileFor = (entry: PlannedEntry) =>
