@@ -11,7 +11,7 @@ import {
   STAGE_ITEMS,
   STAGE_LABEL_KEYS,
 } from './landingData.mjs';
-import { absoluteUrl, githubUrl, pageShell } from './shell.mjs';
+import { absoluteUrl, agentGuideUrl, githubUrl, pageShell } from './shell.mjs';
 
 const repoRoot = new URL('../../../../', import.meta.url);
 const readSource = (sourcePath) => readFileSync(new URL(sourcePath, repoRoot), 'utf8').trimEnd();
@@ -190,7 +190,8 @@ export const renderLandingPage = ({
   stdlib,
 }) => {
   const messages = siteMessages(locale);
-  const t = (key) => escapeHtml(messages[key]);
+  const instruction = messages.instruction.replace('{agentGuideUrl}', agentGuideUrl(config));
+  const t = (key) => escapeHtml(key === 'instruction' ? instruction : messages[key]);
   const byId = new Map(catalog.map((entry) => [entry.id, entry]));
   const stageEntries = STAGE_ITEMS.map((item) => ({ item, entry: byId.get(item.id) })).filter(
     ({ entry }) => entry?.outputHref && entry.sourcePath,

@@ -65,7 +65,6 @@ const plainKeys = [
   'hudTris',
   'hudView',
   'hudWireframe',
-  'instruction',
   'loadingSource',
   'lodAuto',
   'modelFailed',
@@ -173,6 +172,7 @@ const plainKeys = [
 ];
 const placeholders = {
   howStep1Body: ['{stdCount}'],
+  instruction: ['{agentGuideUrl}'],
   previewAssetLabel: ['{title}'],
   sceneLines: ['{count}'],
   studioPageRange: ['{from}', '{to}', '{total}'],

@@ -131,10 +131,10 @@ const renderSpecsPanel = (els, entry, copy, onFilterTag) => {
   }
 };
 
-const renderUsePanel = (els, entry, lang, copy) => {
+const renderUsePanel = (els, entry, { lang, copy, agentGuideUrl }) => {
   if (!els.useList) return;
   els.useList.innerHTML = '';
-  for (const snippet of buildUseSnippets(entry, lang, copy)) {
+  for (const snippet of buildUseSnippets(entry, lang, copy, agentGuideUrl)) {
     const card = document.createElement('div');
     card.className = 'use-card';
     const head = document.createElement('div');
@@ -206,12 +206,12 @@ const renderAssetInspector = async (els, state, entry, ctx) => {
   if (els.srcLinkEl) els.srcLinkEl.href = entry.sourceHref;
 
   renderSpecsPanel(els, entry, ctx.copy, ctx.onFilterTag);
-  renderUsePanel(els, entry, ctx.lang, ctx.copy);
+  renderUsePanel(els, entry, ctx);
 
   await loadSource(els, state, entry, ctx.copy);
 };
 
-const bindInspectorEvents = (els, state, lang, copy, setTab) => {
+const bindInspectorEvents = (els, state, { lang, copy, agentGuideUrl }, setTab) => {
   for (const btn of els.tabBtns) {
     btn.addEventListener('click', () => setTab(btn.dataset.inspectorTab));
   }
@@ -224,7 +224,7 @@ const bindInspectorEvents = (els, state, lang, copy, setTab) => {
     if (!entry) return;
     return copyAndFlash(
       els.copyPromptBtn,
-      buildAgentPrompt(entry, lang),
+      buildAgentPrompt(entry, lang, agentGuideUrl),
       copy,
       copy.studioCopyPrompt,
     );
@@ -242,6 +242,12 @@ const bindInspectorEvents = (els, state, lang, copy, setTab) => {
 
 export const initInspector = (root, { lang, copy, onFilterTag }) => {
   const els = queryInspectorElements(root);
+  const ctx = {
+    lang,
+    copy,
+    onFilterTag,
+    agentGuideUrl: els.dock && document.body.dataset.agentGuideUrl,
+  };
   const state = {
     /** @type {Map<string, string>} */
     sourceCache: new Map(),
@@ -259,12 +265,12 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
     }
   };
 
-  bindInspectorEvents(els, state, lang, copy, setTab);
+  bindInspectorEvents(els, state, ctx, setTab);
   setTab('source');
   renderSourceView(els, state, copy);
 
   return {
-    render: (entry) => renderAssetInspector(els, state, entry, { lang, copy, onFilterTag }),
+    render: (entry) => renderAssetInspector(els, state, entry, ctx),
     setTab,
   };
 };

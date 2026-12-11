@@ -5,6 +5,9 @@ import { defaultLocale, localeRegistry } from '../locales.mjs';
 export const absoluteUrl = (origin, pathname) =>
   origin ? new URL(pathname, origin).toString() : pathname;
 
+export const agentGuidePath = '/agent.md';
+export const agentGuideUrl = (config) => absoluteUrl(config.siteOrigin, agentGuidePath);
+
 export const githubUrl = 'https://github.com/sigee-min/ashfox';
 
 const structuredDataScript = (value) =>
@@ -165,7 +168,7 @@ ${renderHead({
   socialImage,
   structuredData,
 })}
-  <body${classAttr} data-site-copy="${escapeHtml(JSON.stringify(messages))}">
+  <body${classAttr} data-site-copy="${escapeHtml(JSON.stringify(messages))}" data-agent-guide-url="${escapeHtml(agentGuideUrl(config))}">
     <a class="skip-link" href="#main">${escapeHtml(locale.ui.skip)}</a>
     ${siteHeader({ active, locale, alternatives, messages })}
     ${body}

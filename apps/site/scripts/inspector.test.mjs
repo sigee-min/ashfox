@@ -9,10 +9,11 @@ import { highlightAshfox } from '../src/studio/highlight.js';
 import { renderAssetsPage } from '../src/templates/assets.mjs';
 
 const shellSource = readFileSync(new URL('../src/site.js', import.meta.url), 'utf8');
+const agentGuideUrl = 'https://preview.test:8443/agent.md';
 
 const initShell = (globals) => {
   Object.assign(globals.document, {
-    body: { dataset: { siteCopy: '{}' }, ...globals.document.body },
+    body: { dataset: { siteCopy: '{}', agentGuideUrl }, ...globals.document.body },
     querySelector: () => null,
     querySelectorAll: () => [],
   });
@@ -360,7 +361,8 @@ const exerciseDeferredClipboard = async (fixture) => {
 };
 
 const exerciseClipboardActions = async (fixture) => {
-  const { inspector, copy, button, prompt, useList, requests, navigator, flashTimers } = fixture;
+  const { inspector, copy, button, prompt, useList, requests, navigator, flashTimers, writes } =
+    fixture;
   const asset = entry('fox');
   const ready = inspector.render(asset);
   requests[0].resolve(new Response('exact source\n'));
@@ -383,7 +385,6 @@ const exerciseClipboardActions = async (fixture) => {
     assert.equal(btn.textContent, copy.retry);
     assert.equal(btn.title, copy.copyFailed);
     assert.equal(btn.disabled, false);
-
     delete navigator.clipboard;
     await btn.click();
     assert.equal(btn.textContent, copy.retry);
@@ -397,6 +398,9 @@ const exerciseClipboardActions = async (fixture) => {
     flashTimers.at(-1)();
     assert.equal(btn.textContent, label);
   }
+  assert.equal(writes[1], writes[2], 'inspector and Use card copy the same prompt');
+  const urls = [agentGuideUrl, 'https://preview.test:8443/source/fox.ashfox'];
+  assert.deepEqual(writes[1].match(/https?:\/\/\S+/g), urls);
   await button.click();
   const priorFlash = flashTimers.at(-1);
   delete navigator.clipboard;
@@ -482,7 +486,7 @@ for (const locale of localeRegistry.locales) {
       social: { landing: '/social.png' },
     },
     catalog: [entry('fox')],
-    config: { siteOrigin: 'https://ashfox.io' },
+    config: { siteOrigin: 'https://preview.test:8443' },
     locale,
   });
   assert.match(html, /<button[^>]*data-copy-asset-source disabled>/u);

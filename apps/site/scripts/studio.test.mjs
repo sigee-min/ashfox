@@ -122,9 +122,8 @@ const builtCatalog = JSON.parse(
   }
   const copy = {};
   for (const entry of builtCatalog) {
-    const snippets = Object.fromEntries(
-      buildUseSnippets(entry, 'en', copy).map((s) => [s.id, s.code]),
-    );
+    const all = buildUseSnippets(entry, 'en', copy, 'https://example.test/agent.md');
+    const snippets = Object.fromEntries(all.map((s) => [s.id, s.code]));
     const file = catalogFilePath(entry);
     const basename = file.slice(file.lastIndexOf('/') + 1);
     assert.equal(
@@ -158,6 +157,7 @@ const builtCatalog = JSON.parse(
       { domain: 'model', outputHref: '/media/catalog/model.glb', ...animation },
       'en',
       {},
+      'https://example.test/agent.md',
     ).find((snippet) => snippet.id === 'godot').code;
   const staticCode = godot({});
   assert.ok(staticCode.endsWith('\tvar instance := scene.instantiate()\n\tadd_child(instance)'));

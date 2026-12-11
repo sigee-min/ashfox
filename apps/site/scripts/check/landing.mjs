@@ -1,5 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { escapeHtml } from '@ashfox/internal-contracts';
+import { siteMessages } from '../../src/messages.mjs';
+import { agentGuideUrl } from '../../src/templates/shell.mjs';
 import { attribute, exists, shortDigest } from './fs.mjs';
 
 const REQUIRED_LANDING_MARKUP = [
@@ -145,25 +148,36 @@ const requiredAssetsAsCodeMarkers = (landingMessages) => [
   landingMessages.enginesTitle,
 ];
 
-const checkAgentAndCopyMarkers = (landingHtml, koreanLandingHtml, landingMessages, failures) => {
+export const checkSetupButtons = (landingHtml, locale, failures) => {
   const agentInstructionControlCount = (
     landingHtml.match(/\sdata-copy-agent-instruction(?:\s|>)/g) ?? []
   ).length;
-  // One copy control in the hero and one in the closing call to action.
-  if (agentInstructionControlCount !== 2) {
-    failures.push(
-      `landing has ${agentInstructionControlCount} agent instruction controls, expected 2`,
-    );
-  }
   const instructionButtons =
     landingHtml.match(/<button(?=[^>]*\sdata-copy-agent-instruction(?:\s|>))[^>]*>/gu) ?? [];
-  if (
-    instructionButtons.some(
-      (button) => attribute(button, 'data-instruction') !== landingMessages.instruction,
-    )
-  ) {
-    failures.push('every setup button must copy the current agent instruction');
+  // One copy control in the hero and one in the closing call to action.
+  if (agentInstructionControlCount !== 2 || instructionButtons.length !== 2) {
+    failures.push(
+      `${locale.code} landing has ${agentInstructionControlCount} agent instruction controls (${instructionButtons.length} buttons), expected 2 buttons`,
+    );
   }
+  // The page canonical URL records the configured deployment origin independently of the buttons.
+  const canonical = landingHtml.match(/<link rel="canonical" href="([^"]+)"/u)?.[1];
+  if (!canonical || !URL.canParse(canonical)) {
+    failures.push(`${locale.code} landing is missing a valid canonical URL for agent setup`);
+    return;
+  }
+  const guide = agentGuideUrl({ siteOrigin: new URL(canonical).origin });
+  const instruction = escapeHtml(
+    siteMessages(locale).instruction.replace('{agentGuideUrl}', guide),
+  );
+  if (instructionButtons.some((button) => attribute(button, 'data-instruction') !== instruction)) {
+    failures.push(
+      `${locale.code} landing: every setup button must copy the current agent instruction`,
+    );
+  }
+};
+
+const checkLandingCopyMarkers = (landingHtml, koreanLandingHtml, landingMessages, failures) => {
   if (!landingHtml.includes('id="start"') || !landingHtml.includes('href="/#start"')) {
     failures.push('landing must provide a reachable agent setup');
   }
@@ -189,7 +203,7 @@ export const checkLandingCopyAndHeaders = async ({
   landingMessages,
   failures,
 }) => {
-  checkAgentAndCopyMarkers(landingHtml, koreanLandingHtml, landingMessages, failures);
+  checkLandingCopyMarkers(landingHtml, koreanLandingHtml, landingMessages, failures);
   for (const requiredKo of REQUIRED_KO_MARKUP) {
     if (!koreanLandingHtml.includes(requiredKo)) {
       failures.push(`Korean landing is missing ${requiredKo}`);

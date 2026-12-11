@@ -7,7 +7,8 @@ const loaderModule = 'three/addons/loaders/GLTFLoader.js';
 const decoderModule = 'three/addons/libs/meshopt_decoder.module.js';
 
 const runSnippet = (entry) => {
-  const code = buildUseSnippets(entry, 'en', {}).find((snippet) => snippet.id === 'three').code;
+  const snippets = buildUseSnippets(entry, 'en', {}, 'https://example.test/agent.md');
+  const code = snippets.find((snippet) => snippet.id === 'three').code;
   const imports = [];
   const added = [];
   const mixers = [];
