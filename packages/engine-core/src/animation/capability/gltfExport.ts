@@ -45,7 +45,7 @@ export const gltfMixedStepPreTime = (startTime: number, endTime: number): number
 };
 
 /** One lowered STEP hold: the old value holds until `preTime`, then ramps to `jumpTime`. */
-export interface GltfMixedStepTransition {
+interface GltfMixedStepTransition {
   readonly stepKeyIndex: number;
   readonly preTime: number;
   readonly jumpTime: number;
