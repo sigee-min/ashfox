@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import type { WorldAmbientEmitter } from '../../../../library/sdk/spec/worldManifest';
 import { createWorldParticlesController } from '../../../../library/sdk/three/adapters/v185';
-import { ALL_STD_PRESETS, cameraLookingAt } from '../support/worldparticles';
+import { ALL_STD_PRESETS, cameraLookingAt, disposeWebGLRenderer } from '../support/worldparticles';
 
 /** Minimal WebGL2 stub context for exercising Three.js r185 WebGLRenderer instanced draws and disposal. */
 const createRecordingWebGL2Context = () => {
@@ -242,7 +242,7 @@ const testQualityUpgradeWebGLRenderAndDispose = (): void => {
   const afterDisposeStats = ctx.stats();
   assert.equal(afterDisposeStats.liveBuffers, 0, 'all particle GPU buffers deleted on dispose');
   assert.equal(afterDisposeStats.liveVaos, 0, 'all particle VAOs deleted on dispose');
-  renderer.dispose();
+  disposeWebGLRenderer(renderer);
 };
 
 // 5. Priority budgeting: prop emitters keep full allocation before area volumes are scaled down.
