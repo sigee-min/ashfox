@@ -58,13 +58,20 @@ export const readableMeshBatch = (batch: DemotableBatch): ReadableMeshBatch => (
   indices: batch.indices.subarray(),
 });
 
-export const finalizeMeshBatchBuffers = (batch: DemotableBatch) => ({
-  positions: batch.positions.toArray(),
-  normals: batch.normals.toArray(),
-  uvs: batch.uvs.toArray(),
-  colors: batch.colors.toArray(),
-  indices: batch.indices.toArray(),
-});
+export const finalizeMeshBatchBuffers = (batch: DemotableBatch, originY = 0) => {
+  const positions = batch.positions.toArray();
+  // Translate the owned array before publishing it, after all UV subdivision.
+  if (originY !== 0) {
+    for (let i = 1; i < positions.length; i += 3) positions[i] = positions[i]! + originY;
+  }
+  return {
+    positions,
+    normals: batch.normals.toArray(),
+    uvs: batch.uvs.toArray(),
+    colors: batch.colors.toArray(),
+    indices: batch.indices.toArray(),
+  };
+};
 
 const tileOfSingle = (lo: number, hi: number): number =>
   lo >= -DEMOTE_UV_EPS && hi <= 1 + DEMOTE_UV_EPS ? 0 : Math.floor(lo + DEMOTE_UV_EPS);

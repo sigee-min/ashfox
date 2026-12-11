@@ -7,7 +7,6 @@ import {
   BatchStore,
   collectPropInstances,
   pushQuad,
-  shiftBakedMeshOriginY,
   shiftInstanceOriginY,
   sliceDimsFor,
   type BatchDraft,
@@ -420,7 +419,7 @@ const packGreedyMesh = (
     'interior',
   );
   return {
-    batches: shiftBakedMeshOriginY([...shell.batches, ...interior.batches], grid.originY ?? 0),
+    batches: [...shell.batches, ...interior.batches],
     textures: { ...shell.textures, ...interior.textures },
   };
 };
