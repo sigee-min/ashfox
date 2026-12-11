@@ -11,6 +11,8 @@ import { executeWorkerTask } from '../../../../packages/asset-build/src/node/wor
 
 const engine: typeof import('@ashfox/engine-core') = require('@ashfox/engine-core');
 const hashing: typeof import('../../../../packages/engine-core/src/provenance/digest') = require('../../../../packages/engine-core/src/provenance/digest');
+const composition: typeof import('../../../../packages/engine-core/src/textures/textureRecipe/composition') = require('../../../../packages/engine-core/src/textures/textureRecipe/composition');
+const pngDeflate: typeof import('../../../../packages/engine-core/src/textures/textureRecipe/pngDeflate') = require('../../../../packages/engine-core/src/textures/textureRecipe/pngDeflate');
 const fixturePath = 'assets/models/wall_lantern.ashfox';
 const source = fs.readFileSync(path.join(__dirname, '../../../../showcase', fixturePath), 'utf8');
 const files = resolveStdLibraryFiles([{ path: fixturePath, source }]);
@@ -31,6 +33,8 @@ const encode = mock.fn(engine.encodeCanonicalPng);
 const budget = mock.fn(engine.evaluateGlbPerformance);
 const exportProject = mock.fn(engine.exportProductionProjectResolved);
 const hash = mock.fn(hashing.sha256ByteDigest);
+const compose = mock.fn(composition.composeTextureRaster);
+const deflate = mock.fn(pngDeflate.zlibDeflateFixed);
 
 const resetCounts = () => {
   raster.mock.resetCalls();
@@ -38,6 +42,8 @@ const resetCounts = () => {
   budget.mock.resetCalls();
   exportProject.mock.resetCalls();
   hash.mock.resetCalls();
+  compose.mock.resetCalls();
+  deflate.mock.resetCalls();
 };
 
 const assertTextureCounts = (count: number) => {
@@ -190,6 +196,178 @@ const assertFailureIsolation = async () => {
   assertTextureCounts(0);
 };
 
+const BEDROCK_ACTOR_SOURCE = `ashfox 1
+model bedrock_actor {
+  rig contract ActorRig {
+    joint root { parent = none; role = root; channels = rotation; }
+    joint body { parent = root; role = torso; channels = rotation; }
+    joint head { parent = body; role = head; channels = rotation; }
+    joint arm_l { parent = body; role = arm; channels = rotation; }
+    joint arm_r { parent = body; role = arm; channels = rotation; }
+  }
+  skeleton ActorSkel implements ActorRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+    bind body { parent_origin = (0u, 8u, 0u); }
+    bind head { parent_origin = (0u, 18u, 0u); }
+    bind arm_l { parent_origin = (-5u, 16u, 0u); }
+    bind arm_r { parent_origin = (5u, 16u, 0u); }
+  }
+  surface contract ActorSkin {
+    chart base box { coverage = opaque; }
+    chart torso box { coverage = opaque; }
+    chart head box { coverage = opaque; }
+    chart arm box { coverage = opaque; }
+    material = opaque;
+  }
+  surface skin: ActorSkin {
+    material = opaque;
+    texture atlas {
+      density = 2;
+      background = bg; background_alpha = 255;
+      palette {
+        bg = #141820;
+        stone = (#48515e, #667282, #8996a8);
+        body = (#3d526b, #5a7799, #7ea1c9);
+        gold = (#8c621c, #c9922c, #f0c254);
+      }
+      chart base box { fill = stone; roughness = 0.80; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart torso box { fill = body; roughness = 0.72; grain = soft; pattern gradient { to = stone; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart head box { fill = gold; roughness = 0.32; metallic = 0.85; grain = none; pattern border { paint = stone; width = 1px; edges = all; } }
+      chart arm box { fill = body; roughness = 0.72; grain = soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
+      grain soft { seed = 91; }
+      tone painterly;
+    }
+  }
+  component Actor {
+    requires rig skeleton: ActorRig;
+    requires surface coat: ActorSkin;
+    bind bone root to skeleton.root;
+    bind bone body to skeleton.body;
+    bind bone head to skeleton.head;
+    bind bone arm_l to skeleton.arm_l;
+    bind bone arm_r to skeleton.arm_r;
+    geometry {
+      bone root {
+        cube plinth { origin = (-5u, 0u, -5u); size = (10u, 8u, 10u); surface = coat.base; }
+        bone body {
+          cube chest { origin = (-4u, 8u, -3u); size = (8u, 10u, 6u); surface = coat.torso; }
+          bone head { cube skull { origin = (-3u, 18u, -3u); size = (6u, 6u, 6u); surface = coat.head; } }
+          bone arm_l { cube limb_l { origin = (-7u, 10u, -1.5u); size = (3u, 8u, 3u); surface = coat.arm; } }
+          bone arm_r { cube limb_r { origin = (4u, 10u, -1.5u); size = (3u, 8u, 3u); surface = coat.arm; } }
+        }
+      }
+    }
+  }
+  motion idle for ActorRig {
+    duration = 2s; fps = 24; loop = loop; rest_relative = true;
+    track head.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 1s = (0deg, 8deg, 0deg) linear; key 2s = (0deg, 0deg, 0deg) linear; }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = ActorSkel;
+  motions = [idle];
+  use Actor as actor { skeleton = ActorRig; coat = skin; }
+}
+`;
+
+const assertMinecraftMultiTargetCache = async () => {
+  const actorPath = 'assets/models/bedrock_actor.ashfox';
+  const actorFiles = resolveStdLibraryFiles([{ path: actorPath, source: BEDROCK_ACTOR_SOURCE }]);
+  const { configJson: actorConfig } = engine.buildStandaloneWorkspace({
+    entries: [{ name: 'bedrock_actor', path: actorPath }],
+    filePaths: actorFiles.map((file) => file.path),
+  });
+  const bedrock = {
+    name: 'actor_bedrock',
+    format: 'bedrock' as const,
+    namespace: 'ashfox',
+    modelPath: 'actor',
+    directory: 'dist/actor_bedrock',
+  };
+  const bedrockAlias = {
+    ...bedrock,
+    name: 'actor_bedrock_alias',
+    modelPath: 'actor_alias',
+    directory: 'dist/actor_bedrock_alias',
+  };
+  const gecko = {
+    name: 'actor_gecko',
+    format: 'geckolib5' as const,
+    namespace: 'ashfox',
+    modelPath: 'actor',
+    directory: 'dist/actor_gecko',
+  };
+
+  resetCounts();
+  const coldBedrock = await executeWorkerTask({
+    kind: 'build-model',
+    configuration: actorConfig,
+    files: actorFiles,
+    targets: [bedrock],
+  });
+  assert.ok(coldBedrock.kind === 'build-entry' && coldBedrock.productKind === 'model');
+  const coldPngs = coldBedrock.targets[0]!.files.filter((file) => file.path.endsWith('.png'));
+  assert.ok(coldPngs.length >= 1, 'actor fixture must emit at least one PNG texture');
+  const singleTargetDeflates = deflate.mock.callCount();
+  assert.ok(singleTargetDeflates >= coldPngs.length, 'cold compile+export encodes once');
+
+  // Same sealed project across Bedrock + Bedrock alias + GeckoLib5:
+  // zero extra rasterization or PNG deflate work across all three Minecraft targets.
+  resetCounts();
+  const multi = await executeWorkerTask({
+    kind: 'build-model',
+    configuration: actorConfig,
+    files: actorFiles,
+    targets: [bedrock, bedrockAlias, gecko],
+  });
+  assert.ok(multi.kind === 'build-entry' && multi.productKind === 'model');
+  assert.equal(multi.targets.length, 3);
+  assert.equal(compose.mock.callCount(), 0, 'multi-target Minecraft skips re-rasterization');
+  assert.equal(
+    deflate.mock.callCount(),
+    singleTargetDeflates,
+    'multi-target Minecraft performs no extra PNG deflates',
+  );
+
+  // Verify warm/cold bytes match, do not alias, and target-specific paths stay intact.
+  const [tBedrock, tAlias, tGecko] = multi.targets;
+  const bedrockPngs = tBedrock!.files.filter((file) => file.path.endsWith('.png'));
+  const aliasPngs = tAlias!.files.filter((file) => file.path.endsWith('.png'));
+  const geckoPngs = tGecko!.files.filter((file) => file.path.endsWith('.png'));
+  assert.equal(bedrockPngs.length, coldPngs.length);
+  assert.equal(aliasPngs.length, coldPngs.length);
+  assert.equal(geckoPngs.length, coldPngs.length);
+  for (let i = 0; i < coldPngs.length; i += 1) {
+    assert.ok(bedrockPngs[i]!.path.startsWith('textures/'));
+    assert.ok(aliasPngs[i]!.path.startsWith('textures/'));
+    assert.ok(geckoPngs[i]!.path.startsWith('assets/ashfox/textures/'));
+    assert.equal(Buffer.compare(bedrockPngs[i]!.bytes, coldPngs[i]!.bytes), 0);
+    assert.equal(Buffer.compare(aliasPngs[i]!.bytes, coldPngs[i]!.bytes), 0);
+    assert.equal(Buffer.compare(geckoPngs[i]!.bytes, coldPngs[i]!.bytes), 0);
+    assert.notEqual(bedrockPngs[i]!.bytes.buffer, geckoPngs[i]!.bytes.buffer);
+  }
+
+  // Repeated delivery against one sealed project reuses cached canonical bytes without re-encoding.
+  const compiled = engine.compileDirectoryWorkspace(actorConfig, actorFiles);
+  assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  const product = compiled.products[0]!;
+  assert.equal(product.kind, 'model');
+  const buildKey = '1'.repeat(64);
+  const opened = openModelProject(product, buildKey);
+  const context = { buildKey, resolveModelProject: () => opened, extractLineage: true };
+  resetCounts();
+  const warmBedrock = await deliverProductTarget(bedrock, product, context);
+  const warmGecko = await deliverProductTarget(gecko, product, context);
+  assert.equal(compose.mock.callCount(), 0, 'warm Minecraft targets skip rasterization');
+  assert.equal(deflate.mock.callCount(), 0, 'warm Minecraft targets skip PNG deflate');
+  const warmBedrockPngs = warmBedrock.files.filter((file) => file.path.endsWith('.png'));
+  const warmGeckoPngs = warmGecko.files.filter((file) => file.path.endsWith('.png'));
+  for (let i = 0; i < coldPngs.length; i += 1) {
+    assert.equal(Buffer.compare(warmBedrockPngs[i]!.bytes, coldPngs[i]!.bytes), 0);
+    assert.equal(Buffer.compare(warmGeckoPngs[i]!.bytes, coldPngs[i]!.bytes), 0);
+    assert.notEqual(warmBedrockPngs[i]!.bytes.buffer, warmGeckoPngs[i]!.bytes.buffer);
+  }
+};
+
 const engineExport = engine.exportProductionProjectResolved;
 const evaluateBudget = engine.evaluateGlbPerformance;
 
@@ -200,10 +378,13 @@ const main = async () => {
     mock.getter(engine, 'evaluateGlbPerformance', () => budget),
     mock.getter(engine, 'exportProductionProjectResolved', () => exportProject),
     mock.getter(hashing, 'sha256ByteDigest', () => hash),
+    mock.getter(composition, 'composeTextureRaster', () => compose),
+    mock.getter(pngDeflate, 'zlibDeflateFixed', () => deflate),
   ];
   try {
     await assertWorkerAliases();
     await assertFailureIsolation();
+    await assertMinecraftMultiTargetCache();
   } finally {
     mocks.forEach((getter) => getter.mock.restore());
   }
