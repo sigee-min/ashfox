@@ -13,7 +13,7 @@ import {
   type InteriorBounds,
   type StructuralOccupancy,
 } from './occupancy';
-import { elevatedLevelKey, propAccessY } from './facingAccess';
+import { elevatedLevelKey, propAccessY, storyAccessSurface, walkingSurfaceY } from './facingAccess';
 import { packCellKey } from '../tiles/voxelKey';
 import {
   DIRS_4,
@@ -21,7 +21,7 @@ import {
   boxCellRange16,
   openingInwardCell,
   rectToFootprint,
-  resolveMezzanineYOffset,
+  resolveMezzanineRect,
   resolvePlatformRect,
   resolveZoneRect,
   type OccupiedMap,
@@ -98,7 +98,7 @@ export const resolveGroundSurfaces = (
   for (const vol of room.volumes) {
     if (vol.kind !== 'platform' && vol.kind !== 'sunken') continue;
     const rect = rectToFootprint(resolvePlatformRect(room, vol));
-    const volY = b.floorY + vol.height_16 / U;
+    const volY = walkingSurfaceY(room, vol);
     for (let z = Math.max(b.z0, rect.z0); z <= Math.min(b.z1, rect.z1); z += 1)
       for (let x = Math.max(b.x0, rect.x0); x <= Math.min(b.x1, rect.x1); x += 1)
         if (hasSurfaceSupport(s, extra, x, volY, z)) surfaces[cellIndex(b, x, z)] = volY;
@@ -258,25 +258,42 @@ const resolveMezzanineStairRegion = (
   room: InteriorRoomInput,
   g: RegionGrid,
   y: number,
-  zr: ZoneFootprint,
   zoneId?: string,
 ): number | undefined => {
   const mez = room.volumes.find(
     (v) =>
       v.kind === 'mezzanine' &&
-      (zoneId
-        ? v.id === zoneId
-        : Math.abs(g.bounds.floorY + resolveMezzanineYOffset(room, v.y_offset_b) - y) <= 0.5),
+      (zoneId ? v.id === zoneId : Math.abs(walkingSurfaceY(room, v) - y) <= 0.5),
   );
   if (mez?.kind !== 'mezzanine' || !mez.stair_at) return undefined;
+  const deck = rectToFootprint(resolveMezzanineRect(room, mez));
   const [sx, sz] = mez.stair_at;
-  if (inZoneRect(zr, sx, sz)) return regionAt(g, sx, sz);
-  const adj = DIRS_4.map(([dx, dz]) => [sx + dx, sz + dz] as const).filter(([nx, nz]) =>
-    inZoneRect(zr, nx, nz),
-  );
-  return adj.length === 0
-    ? undefined
-    : (adj.map(([nx, nz]) => regionAt(g, nx, nz)).find((id) => id !== 0) ?? 0);
+  if (inZoneRect(deck, sx, sz)) return regionAt(g, sx, sz);
+  for (const [dx, dz] of DIRS_4) {
+    const [x, z] = [sx + dx, sz + dz];
+    if (!inZoneRect(deck, x, z)) continue;
+    const region = regionAt(g, x, z);
+    if (region !== 0) return region;
+  }
+  return 0;
+};
+
+const resolveElevatedDoorRegion = (
+  room: InteriorRoomInput,
+  g: RegionGrid,
+  y: number,
+  zr: ZoneFootprint,
+): number | undefined => {
+  let blocked: 0 | undefined;
+  for (const door of room.openings) {
+    if (isWindow(door) || Math.abs(door.from[1] - y) > 0.5) continue;
+    const [x, , z] = openingInwardCell(door);
+    if (!inZoneRect(zr, x, z)) continue;
+    const region = regionAt(g, x, z);
+    if (region !== 0) return region;
+    blocked = 0;
+  }
+  return blocked;
 };
 
 const resolveElevatedEntryRegion = (
@@ -286,14 +303,15 @@ const resolveElevatedEntryRegion = (
   zr: ZoneFootprint,
   zoneId?: string,
 ): number => {
-  const door = room.openings.find((o) => !isWindow(o) && Math.abs(o.from[1] - y) <= 0.5);
-  if (door) {
-    const [x, , z] = openingInwardCell(door);
-    if (inZoneRect(zr, x, z)) return regionAt(g, x, z);
-  }
+  const doorRegion = resolveElevatedDoorRegion(room, g, y, zr);
+  if (doorRegion) return doorRegion;
+  const stairRegion = resolveRoomStairLanding(room, g, y, zr);
+  if (stairRegion) return stairRegion;
+  // A configured entrance with no usable landing yields 0 and suppresses the fallback.
   return (
-    resolveRoomStairLanding(room, g, y, zr) ??
-    resolveMezzanineStairRegion(room, g, y, zr, zoneId) ??
+    resolveMezzanineStairRegion(room, g, y, zoneId) ??
+    doorRegion ??
+    stairRegion ??
     largestRegionId(g.regions)
   );
 };
@@ -338,7 +356,7 @@ export const buildElevatedReachable = (
   };
   for (const v of room.volumes) {
     if (v.kind !== 'mezzanine') continue;
-    const y = b.floorY + resolveMezzanineYOffset(room, v.y_offset_b);
+    const y = walkingSurfaceY(room, v);
     visit(y, v.id);
     visit(y);
   }
@@ -346,7 +364,9 @@ export const buildElevatedReachable = (
     visit(p.at[1], p.zone_id);
     visit(propAccessY(room, p), p.zone_id);
   }
-  for (const st of room.stories ?? [])
-    visit(st.surface_y_16 / U, room.volumes.find((v) => v.id === st.on_target)?.id);
+  for (const story of room.stories ?? []) {
+    const { y, zoneId } = storyAccessSurface(room, story.on_target);
+    visit(y, zoneId);
+  }
   return out;
 };

@@ -466,6 +466,23 @@ const testMezzanineReachabilityIsolation = (): void => {
   const cutOff = auditGeometry(room, [...baseBoxes, ...wall]);
   assert.deepEqual(cutOff.circulation.blocked_seat_ids, ['loft_seat']);
   assert.equal(cutOff.circulation.passed, false);
+
+  const detached: InteriorRoomInput = { ...room, volumes: [{ ...MEZ_LOFT, stair_at: [2, 6] }] };
+  const detachedBoxes = compileRoomBoxes(detached);
+  const noLanding = snapshotOf(detached, detachedBoxes);
+  assert.ok(noLanding.clear_path_cells.some(([x, y, z]) => x === 2 && y === 1 && z === 6));
+  assert.deepEqual(noLanding.blocked_seat_ids, ['loft_seat']);
+  assert.equal(noLanding.blocked_stair_count, 1);
+  assert.equal(noLanding.passed, false);
+
+  const withUpperDoor: InteriorRoomInput = {
+    ...detached,
+    openings: [{ id: 'upper', kind: 'door', wall: 'north', from: [2, 4, 0], to: [2, 5, 0] }],
+  };
+  const upperEntry = snapshotOf(withUpperDoor, detachedBoxes);
+  assert.deepEqual(upperEntry.blocked_seat_ids, []);
+  assert.equal(upperEntry.blocked_stair_count, 0);
+  assert.equal(upperEntry.passed, true);
 };
 
 testWindowApertureAndCeilingClearance();

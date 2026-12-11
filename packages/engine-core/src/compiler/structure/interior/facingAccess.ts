@@ -4,6 +4,7 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropSpec,
   type InteriorRoomInput,
+  type InteriorVolumeSpec,
 } from './contract';
 import {
   FACING_DIR,
@@ -92,16 +93,27 @@ export interface InteriorAccessReport {
   readonly blocked_story_ids: readonly string[];
 }
 
-/** Mounted stations are approached from their zone's walking surface, not their anchor height. */
-export const propAccessY = (room: InteriorRoomInput, spec: InteriorPropSpec): number => {
-  if (spec.mount_on !== 'wall' && spec.mount_on !== 'ceiling') return spec.at[1];
+export const walkingSurfaceY = (room: InteriorRoomInput, zone?: InteriorVolumeSpec): number => {
   const floorY = room.bounds_from[1] + 1;
-  const zone = room.volumes.find((v) => v.id === spec.zone_id);
   if (zone?.kind === 'platform' || zone?.kind === 'sunken') {
     return floorY + zone.height_16 / SUBVOXEL_UNITS_PER_BLOCK;
   }
   if (zone?.kind === 'mezzanine') return floorY + resolveMezzanineYOffset(room, zone.y_offset_b);
   return floorY;
+};
+
+export const storyAccessSurface = (room: InteriorRoomInput, target: string) => {
+  const zone = room.volumes.find((v) => v.id === target);
+  return { y: walkingSurfaceY(room, zone), zoneId: zone?.id };
+};
+
+/** Mounted stations are approached from their zone's walking surface, not their anchor height. */
+export const propAccessY = (room: InteriorRoomInput, spec: InteriorPropSpec): number => {
+  if (spec.mount_on !== 'wall' && spec.mount_on !== 'ceiling') return spec.at[1];
+  return walkingSurfaceY(
+    room,
+    room.volumes.find((v) => v.id === spec.zone_id),
+  );
 };
 
 export const isWalkableForAccess = (
@@ -248,10 +260,8 @@ const collectBlockedStoryAccess = (
       if (accessible !== undefined) return !accessible;
       const x = Math.floor(story.center_xz_16[0] / SUBVOXEL_UNITS_PER_BLOCK);
       const z = Math.floor(story.center_xz_16[1] / SUBVOXEL_UNITS_PER_BLOCK);
-      const storyY = story.surface_y_16 / SUBVOXEL_UNITS_PER_BLOCK;
-      const zone = ctx.env.room.volumes.find((v) => v.id === story.on_target);
-      const open = (cx: number, cz: number): boolean =>
-        isWalkableForAccess(ctx, cx, cz, storyY, zone?.id);
+      const { y, zoneId } = storyAccessSurface(ctx.env.room, story.on_target);
+      const open = (cx: number, cz: number): boolean => isWalkableForAccess(ctx, cx, cz, y, zoneId);
       return !open(x, z) && !DIRS_4.some(([dx, dz]) => open(x + dx, z + dz));
     })
     .map((story) => story.id);

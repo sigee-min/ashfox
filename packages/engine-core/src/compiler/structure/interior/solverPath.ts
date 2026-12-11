@@ -12,7 +12,12 @@ import {
   type InteriorBounds,
   type StructuralOccupancy,
 } from './occupancy';
-import { evaluateInteriorAccess, type InteriorAccessReport } from './facingAccess';
+import {
+  elevatedLevelKey,
+  evaluateInteriorAccess,
+  walkingSurfaceY,
+  type InteriorAccessReport,
+} from './facingAccess';
 import { packCellKey } from '../tiles/voxelKey';
 import { boxCellRange16, openingInwardCell } from './zoneRect';
 import {
@@ -204,14 +209,15 @@ const validateClearPath = (
   grid: CirculationGrid,
   finalBoxes: readonly SubVoxelBoxIR[],
 ): ClearPathReport => {
-  const { clear_path_cells, reachable } = grid;
+  const { clear_path_cells, elevated_reachable, reachable } = grid;
   const blocked = countBlockedOpenings(room, grid, finalBoxes);
   const blockedOpenings = blocked.doors.length + blocked.windows;
   const blockedStairs = room.volumes.filter(
     (v) =>
       v.kind === 'mezzanine' &&
       v.stair_at !== undefined &&
-      !reachable.has(packCellKey(v.stair_at[0], v.stair_at[1])),
+      (!reachable.has(packCellKey(...v.stair_at)) ||
+        !elevated_reachable.get(elevatedLevelKey(walkingSurfaceY(room, v), v.id))?.size),
   ).length;
   const access = evaluateInteriorAccess(room, grid);
   const blockedSeats =

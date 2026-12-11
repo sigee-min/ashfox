@@ -288,7 +288,7 @@ const testBfsSolverAndClearPath = (): void => {
         on: 'north',
         depth: 2,
         railing: 'timber',
-        stair_at: [8, 8],
+        stair_at: [8, 3],
       },
     ],
     props: [
