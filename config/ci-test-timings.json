@@ -29,6 +29,7 @@
       "packages/engine-core/tests/audit/heightintegrity.test.ts": 1225,
       "packages/engine-core/tests/audit/idlecarrier.test.ts": 17,
       "packages/engine-core/tests/audit/intgates.test.ts": 1006,
+      "packages/engine-core/tests/audit/intlighting.test.ts": 4047,
       "packages/engine-core/tests/audit/intsupport.test.ts": 8883,
       "packages/engine-core/tests/audit/jointintegrity.test.ts": 20153,
       "packages/engine-core/tests/audit/loopclosure.test.ts": 6,

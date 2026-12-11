@@ -298,11 +298,13 @@ export interface StructureAuditReport {
   readonly metrics: StructureAuditMetrics;
 }
 
+/** Audits compiled geometry, sky visibility and the emitted structure-frame light descriptors. */
 export type StructureAuditEvaluator = (
   grid: StructureGrid,
   prefabUses: number,
   lighting: StructureLightingField,
   mesh: StructureBakedMesh,
+  lights: readonly PlayableLight[],
 ) => StructureAuditReport;
 
 export interface EvaluatedStructureResult {

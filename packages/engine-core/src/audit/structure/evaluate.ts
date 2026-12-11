@@ -8,15 +8,14 @@ import { deepFreeze } from '../../immutable';
 import { minecraftStateError } from '../../project/structure/state';
 import type {
   StructureAuditDeduction,
+  StructureAuditEvaluator,
   StructureAuditPillar,
   StructureBakedMesh,
-  StructureLightingField,
 } from '../../compiler/structure/contract';
 import type { AuditSuggestedFix } from '../contract';
 import type {
   StructureAuditGate,
   StructureAuditMetrics,
-  StructureAuditReport,
   StructureGrid,
 } from '../../compiler/structure/contract';
 import { analyzeCirculation, type CirculationResult } from './circulation';
@@ -38,7 +37,6 @@ import { evaluateTreeStructureQuality } from './tree';
 import { analyzeRoofWatertightness, type WatertightResult } from './watertight';
 
 interface MaterialCounts {
-  readonly lightSources: number;
   readonly furnitureCount: number;
   readonly furnitureKinds: number;
   readonly distinctMaterials: number;
@@ -46,29 +44,21 @@ interface MaterialCounts {
   readonly customAssetCount: number;
 }
 
-const addInteriorCounts = (
-  grid: StructureGrid,
-  furnitureTypes: Set<string>,
-): { readonly props: number; readonly lights: number } => {
+const countInteriorFurniture = (grid: StructureGrid, furnitureTypes: Set<string>): number => {
   let props = 0;
-  let lights = 0;
   for (const interior of grid.interiors ?? []) {
     for (const p of interior.input.props ?? []) {
       props += 1;
       furnitureTypes.add(p.kind);
     }
-    for (const h of interior.playable_meta.hooks) {
-      if (h.kind === 'toggle_light') lights += 1;
-    }
   }
-  return { props, lights };
+  return props;
 };
 
 const collectMaterialCounts = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
 ): MaterialCounts => {
-  let lightSources = 0;
   let furnitureCount = 0;
   const materials = new Set<string>();
   const shapes = new Set<string>();
@@ -81,7 +71,6 @@ const collectMaterialCounts = (
     const meta = paletteMeta[v]!;
     materials.add(meta.baseId);
     shapes.add(meta.descriptor.shape);
-    if (meta.descriptor.light) lightSources += 1;
     if (meta.descriptor.furniture) {
       furnitureCount += 1;
       furnitureTypes.add(meta.descriptor.shape);
@@ -90,13 +79,11 @@ const collectMaterialCounts = (
     if (tag) {
       customAliases.add(tag);
       furnitureCount += 1;
-      if (tag.includes('lantern') || tag.includes('rune')) lightSources += 1;
     }
   }
-  const extra = addInteriorCounts(grid, furnitureTypes);
+  const extra = countInteriorFurniture(grid, furnitureTypes);
   return {
-    lightSources: lightSources + extra.lights,
-    furnitureCount: furnitureCount + extra.props,
+    furnitureCount: furnitureCount + extra,
     furnitureKinds: furnitureTypes.size,
     distinctMaterials: materials.size,
     shapeKinds: shapes.size,
@@ -300,6 +287,7 @@ const buildMetrics = (
   facade: ReturnType<typeof analyzeFacade>,
   counts: MaterialCounts,
   litInteriorRatio: number,
+  lightSources: number,
   prefabUses: number,
   ratios: { readonly greedyCompressionRatio: number; readonly semanticRatio: number },
 ): StructureAuditMetrics => ({
@@ -313,7 +301,7 @@ const buildMetrics = (
   facadeReliefRatio: facade.facadeReliefRatio,
   openingRatio: facade.openingRatio,
   accessibleDoorways: circ.accessibleDoorways,
-  lightSources: counts.lightSources,
+  lightSources,
   furnitureCount: counts.furnitureCount,
   distinctMaterials: counts.distinctMaterials,
   shapeKinds: counts.shapeKinds,
@@ -343,9 +331,8 @@ const evaluatePillars = (
   circ: CirculationResult,
   facade: ReturnType<typeof analyzeFacade>,
   counts: MaterialCounts,
-  litInteriorRatio: number,
   metrics: StructureAuditMetrics,
-  mesh?: StructureBakedMesh,
+  mesh: StructureBakedMesh,
 ) => {
   const arch = evaluateArchitecture(
     grid,
@@ -355,12 +342,12 @@ const evaluatePillars = (
     circ.accessibleDoorways,
     facade,
   );
-  const fac = evaluateFacade(grid, circ.accessibleDoorways, facade, mesh?.trimCount ?? 0);
+  const fac = evaluateFacade(grid, circ.accessibleDoorways, facade, mesh.trimCount ?? 0);
   const intr = evaluateInteriorPillar(
     grid,
     circ,
-    litInteriorRatio,
-    counts.lightSources,
+    metrics.litInteriorRatio,
+    metrics.lightSources,
     counts.furnitureCount,
     counts.furnitureKinds,
   );
@@ -385,12 +372,13 @@ const evaluatePillars = (
  * Evaluates 6 hard gates and 4 architectural quality pillars (100 pts total); `role = tree`
  * grids dispatch to the tree profile, which skips every building-only check.
  */
-export const evaluateStructureQuality = (
-  grid: StructureGrid,
-  prefabUses: number,
-  lighting?: StructureLightingField,
-  mesh?: StructureBakedMesh,
-): StructureAuditReport => {
+export const evaluateStructureQuality: StructureAuditEvaluator = (
+  grid,
+  prefabUses,
+  lighting,
+  mesh,
+  lights,
+) => {
   if (grid.auditProfile === 'tree') return evaluateTreeStructureQuality(grid, prefabUses, mesh);
   const paletteMeta = buildPaletteMeta(grid.states);
   const conn = analyzeConnectivity(grid);
@@ -402,11 +390,17 @@ export const evaluateStructureQuality = (
     paletteMeta,
     enc.topCoverY,
     enc.interiorMask,
-    mesh?.trimCount ?? 0,
-    mesh?.articulatedGables,
+    mesh.trimCount ?? 0,
+    mesh.articulatedGables,
   );
   const counts = collectMaterialCounts(grid, paletteMeta);
-  const litInteriorRatio = computeLitInteriorRatio(grid, paletteMeta, enc.interiorMask, lighting);
+  const litInteriorRatio = computeLitInteriorRatio(
+    grid,
+    paletteMeta,
+    enc.interiorMask,
+    lighting,
+    lights,
+  );
   const metrics = buildMetrics(
     conn,
     enc,
@@ -414,21 +408,12 @@ export const evaluateStructureQuality = (
     facade,
     counts,
     litInteriorRatio,
+    lights.length,
     prefabUses,
     computeMeshAndSemanticRatios(grid, mesh),
   );
   const gates = buildGates(grid, conn, enc, circ, water, facade);
-  const pillarRes = evaluatePillars(
-    grid,
-    conn,
-    enc,
-    circ,
-    facade,
-    counts,
-    litInteriorRatio,
-    metrics,
-    mesh,
-  );
+  const pillarRes = evaluatePillars(grid, conn, enc, circ, facade, counts, metrics, mesh);
   const allGatesPass = gates.every((g) => g.passed);
   const score = Math.max(0, Math.min(allGatesPass ? 100 : 45, pillarRes.raw));
   const passed = allGatesPass && score >= DEFAULT_AUDIT_THRESHOLD;

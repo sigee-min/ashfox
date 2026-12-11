@@ -1,4 +1,6 @@
 import { publishReadonly } from '../../src/readonlyBuffer';
+import { computeStructureLighting } from '../../src/compiler/structure/mesh/lighting';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import assert from 'node:assert/strict';
 import {
   evaluateStructureQuality,
@@ -7,7 +9,15 @@ import {
 } from '../../src/index';
 
 type StructureBakedMesh = StructureProduct['bakedMesh'];
-type StructureLightingField = StructureProduct['lighting'];
+
+const evaluateFixtureQuality = (grid: StructureGrid, uses: number, mesh: StructureBakedMesh) =>
+  evaluateStructureQuality(
+    grid,
+    uses,
+    { size: grid.size, sky: new Uint8Array(grid.voxels.length) },
+    mesh,
+    computeStructureLighting(grid, grid.states.map(describeBlockState)).lights,
+  );
 
 const makeGrid = (
   size: readonly [number, number, number],
@@ -65,14 +75,6 @@ const makeGrid = (
   return { grid, voxels, customTags, states, set };
 };
 
-const emptyLighting = (size: readonly [number, number, number]): StructureLightingField => {
-  const vol = size[0] * size[1] * size[2];
-  return {
-    size,
-    sky: new Uint8Array(vol),
-  };
-};
-
 const emptyMesh: StructureBakedMesh = {
   batches: [],
   textures: {},
@@ -113,23 +115,23 @@ const gateById = (report: ReturnType<typeof evaluateStructureQuality>, id: strin
 
 const testHardGates = (): void => {
   const empty = makeGrid([5, 5, 5]);
-  const emptyRep = evaluateStructureQuality(empty.grid, 0, emptyLighting([5, 5, 5]), emptyMesh);
+  const emptyRep = evaluateFixtureQuality(empty.grid, 0, emptyMesh);
   assert.equal(gateById(emptyRep, 'visible_geometry').passed, false);
   assert.ok(emptyRep.score <= 45);
 
   const floating = buildBareBox({ door: true, roof: true });
   floating.set(4, 3, 4, 'minecraft:stone');
-  const floatRep = evaluateStructureQuality(floating.grid, 0, emptyLighting([9, 7, 9]), emptyMesh);
+  const floatRep = evaluateFixtureQuality(floating.grid, 0, emptyMesh);
   assert.equal(gateById(floatRep, 'structural_continuity').passed, false);
   assert.ok(floatRep.score <= 45);
 
   const noDoor = buildBareBox({ door: false, roof: true });
-  const sealedRep = evaluateStructureQuality(noDoor.grid, 0, emptyLighting([9, 7, 9]), emptyMesh);
+  const sealedRep = evaluateFixtureQuality(noDoor.grid, 0, emptyMesh);
   assert.equal(gateById(sealedRep, 'playable_circulation').passed, false);
   assert.ok(sealedRep.score <= 45);
 
   const noRoof = buildBareBox({ door: true, roof: false });
-  const leakRep = evaluateStructureQuality(noRoof.grid, 0, emptyLighting([9, 7, 9]), emptyMesh);
+  const leakRep = evaluateFixtureQuality(noRoof.grid, 0, emptyMesh);
   assert.equal(gateById(leakRep, 'weatherproof_enclosure').passed, false);
   assert.ok(leakRep.metrics.skyLeakRate > 0);
   assert.ok(leakRep.score <= 45);
@@ -137,7 +139,7 @@ const testHardGates = (): void => {
 
 const testBareBoxVsRichBuilding = (): void => {
   const bare = buildBareBox({ door: true, roof: true });
-  const bareRep = evaluateStructureQuality(bare.grid, 0, emptyLighting([9, 7, 9]), emptyMesh);
+  const bareRep = evaluateFixtureQuality(bare.grid, 0, emptyMesh);
   assert.equal(
     bareRep.hardGates.every((g) => g.passed),
     true,
@@ -261,7 +263,6 @@ const testBareBoxVsRichBuilding = (): void => {
   rich.set(9, 5, 8, 'minecraft:barrel[facing=up]');
   rich.set(6, 5, 6, 'minecraft:blue_carpet');
 
-  const light = emptyLighting([13, 14, 13]);
   const mesh: StructureBakedMesh = {
     batches: [],
     textures: {},
@@ -269,7 +270,7 @@ const testBareBoxVsRichBuilding = (): void => {
     rawFaceCount: 1000,
     mergedQuadCount: 320,
   };
-  const richRep = evaluateStructureQuality(rich.grid, 3, light, mesh);
+  const richRep = evaluateFixtureQuality(rich.grid, 3, mesh);
   assert.equal(
     richRep.hardGates.every((g) => g.passed),
     true,
@@ -283,7 +284,7 @@ const testBareBoxVsRichBuilding = (): void => {
   assert.equal(richRep.passed, true);
   assert.equal(richRep.grade, 'excellent');
 
-  const richEmptyRep = evaluateStructureQuality(rich.grid, 3, light, emptyMesh);
+  const richEmptyRep = evaluateFixtureQuality(rich.grid, 3, emptyMesh);
   assert.ok(
     richEmptyRep.score >= 85,
     `Expected rich building with emptyMesh >= 85, got ${richEmptyRep.score}`,
@@ -365,12 +366,11 @@ const testDualGridMassingAndTrimBonuses = (): void => {
 
   const base = buildFixture(false);
   const upg = buildFixture(true);
-  const light = emptyLighting([11, 11, 11]);
   const baseMesh: StructureBakedMesh = { ...emptyMesh, rawFaceCount: 500, mergedQuadCount: 340 };
   const trimMesh: StructureBakedMesh = { ...baseMesh, trimCount: 36 };
 
-  const baseRep = evaluateStructureQuality(base.grid, 1, light, baseMesh);
-  const upgRep = evaluateStructureQuality(upg.grid, 1, light, trimMesh);
+  const baseRep = evaluateFixtureQuality(base.grid, 1, baseMesh);
+  const upgRep = evaluateFixtureQuality(upg.grid, 1, trimMesh);
 
   const p = (id: string) =>
     upgRep.pillars.find((x) => x.id === id)!.score >
@@ -466,7 +466,7 @@ const testStairHardGates = (): void => {
     if (blockEntry) g.set(3, 1, 5, 'minecraft:stone_bricks');
     if (blockExit) g.set(9, 5, 5, 'minecraft:stone_bricks');
     if (sealWall) fillBox(g.set, [2, 1, 7], [10, 3, 7], 'minecraft:stone_bricks');
-    return evaluateStructureQuality(g.grid, 1, emptyLighting([13, 12, 13]), emptyMesh);
+    return evaluateFixtureQuality(g.grid, 1, emptyMesh);
   };
   const blocked = evalStair(true, true, false);
   const disconn = evalStair(false, false, true);

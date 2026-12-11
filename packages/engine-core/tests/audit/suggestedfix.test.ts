@@ -347,7 +347,7 @@ const testWatertightSuggestedFixes = (): void => {
     ridge_pocket: [4, 8, 5],
   };
   for (const mode of ['unmitered', 'unbacked', 'buried', 'ridge_pocket'] as const) {
-    const rep = evaluateStructureQuality(buildBad(mode), 0, lighting, mesh);
+    const rep = evaluateStructureQuality(buildBad(mode), 0, lighting, mesh, []);
     const gate = rep.hardGates.find((g) => g.id === 'roof_watertight')!;
     assert.equal(gate.passed, false);
     const fix = assertSuggestedFixShape(gate.suggestedFix);

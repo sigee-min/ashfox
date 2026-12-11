@@ -184,14 +184,26 @@ const expectedFixes = {
 
 const testWatertightAuditGate = (): void => {
   const clean = buildValleyFixture('clean');
-  const cleanRep = evaluateStructureQuality(clean.grid, 0, emptyLighting([11, 10, 11]), emptyMesh);
+  const cleanRep = evaluateStructureQuality(
+    clean.grid,
+    0,
+    emptyLighting([11, 10, 11]),
+    emptyMesh,
+    [],
+  );
   assert.equal(gate(cleanRep).passed, true, JSON.stringify(gate(cleanRep)));
   assert.deepEqual(gate(cleanRep).targets, []);
   assert.equal(gate(cleanRep).suggestedFix, undefined);
 
   for (const badMode of ['unmitered', 'unbacked', 'buried', 'ridge_pocket'] as const) {
     const bad = buildValleyFixture(badMode);
-    const badRep = evaluateStructureQuality(bad.grid, 0, emptyLighting([11, 10, 11]), emptyMesh);
+    const badRep = evaluateStructureQuality(
+      bad.grid,
+      0,
+      emptyLighting([11, 10, 11]),
+      emptyMesh,
+      [],
+    );
     const wg = gate(badRep);
     const expected = expectedFixes[badMode];
     assert.equal(wg.passed, false, `Expected roof_watertight failure for ${badMode}`);

@@ -101,6 +101,7 @@ const testExteriorEnvelopeGate = (): void => {
     1,
     makeLighting([11, 8, 11]),
     emptyMesh,
+    [],
   );
   assert.equal(intact.hardGates.find((g) => g.id === 'exterior_envelope_integrity')?.passed, true);
 
@@ -109,6 +110,7 @@ const testExteriorEnvelopeGate = (): void => {
     1,
     makeLighting([11, 8, 11]),
     emptyMesh,
+    [],
   );
   const gate = breached.hardGates.find((g) => g.id === 'exterior_envelope_integrity');
   assert.equal(gate?.passed, false);

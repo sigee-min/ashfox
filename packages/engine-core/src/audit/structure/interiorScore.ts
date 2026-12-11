@@ -1,97 +1,90 @@
 import { ramp, round4 } from '@ashfox/internal-contracts';
 import type {
+  PlayableLight,
   StructureAuditGate,
   StructureGrid,
   StructureLightingField,
 } from '../../compiler/structure/contract';
+import { DIR_OFFSETS6 } from '../../compiler/structure/gridQuery';
 import { SEMANTIC_INTERIOR_GATE_IDS } from '../../compiler/structure/interior/facingAudit';
+import { structureFrameOffset } from '../../compiler/structure/meta/frame';
 import type { CirculationResult } from './circulation';
 import type { PaletteStateMeta } from './paletteMeta';
 import { scoreStructureSpecs, structureScoreSpec } from './scoreSpec';
 
-const LIGHT_DIRS: readonly [number, number, number][] = [
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, -1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-];
-
-const seedInteriorLightHooks = (grid: StructureGrid, dist: Uint8Array, queue: number[]): void => {
-  const [w, h, d] = grid.size;
-  for (const interior of grid.interiors ?? []) {
-    for (const hook of interior.playable_meta.hooks) {
-      if (hook.kind !== 'toggle_light') continue;
-      const x = Math.min(w - 1, Math.max(0, Math.floor(hook.position[0])));
-      const y = Math.min(h - 1, Math.max(0, Math.floor(hook.position[1])));
-      const z = Math.min(d - 1, Math.max(0, Math.floor(hook.position[2])));
-      const idx = (y * d + z) * w + x;
-      if (dist[idx] === 255) {
-        dist[idx] = 0;
-        queue.push(idx);
-      }
-    }
-  }
-};
+// Fixtures may lie on a grid boundary; assign their emitted position to the nearest grid cell.
+const lightCellCoordinate = (point: number, offset: number, size: number): number =>
+  Math.min(size - 1, Math.max(0, Math.floor(point - offset)));
 
 const seedLightSources = (
   grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  dist: Uint8Array,
-): number[] => {
-  const queue: number[] = [];
-  for (let i = 0; i < grid.voxels.length; i += 1) {
-    const v = grid.voxels[i]!;
-    const tag = grid.customTags[i];
-    const isBlockLight = v > 0 && paletteMeta[v]!.descriptor.light;
-    const isCustomLight = tag !== null && (tag.includes('lantern') || tag.includes('rune'));
-    if (isBlockLight || isCustomLight) {
-      dist[i] = 0;
-      queue.push(i);
-    }
+  lights: readonly PlayableLight[],
+  remaining: Int32Array,
+): number[][] => {
+  const buckets: number[][] = [];
+  const [w, h, d] = grid.size;
+  const [dx, dy, dz] = structureFrameOffset(grid);
+  for (const light of lights) {
+    const x = lightCellCoordinate(light.position[0], dx, w);
+    const y = lightCellCoordinate(light.position[1], dy, h);
+    const z = lightCellCoordinate(light.position[2], dz, d);
+    const idx = (y * d + z) * w + x;
+    // Store radius + 1 so zero denotes an unlit cell, including radius-zero sources.
+    const reach = Math.min(Math.floor(light.radius) + 1, remaining.length);
+    if (reach <= remaining[idx]!) continue;
+    remaining[idx] = reach;
+    (buckets[reach] ??= []).push(idx);
   }
-  seedInteriorLightHooks(grid, dist, queue);
-  return queue;
+  return buckets;
 };
 
 const expandLightNeighbors = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  dist: Uint8Array,
+  remaining: Int32Array,
   cur: number,
+  nextReach: number,
   queue: number[],
 ): void => {
-  const nextDist = dist[cur]! + 1;
-  if (nextDist > 7) return;
   const [w, h, d] = grid.size;
   const cx = cur % w;
   const cz = Math.floor(cur / w) % d;
   const cy = Math.floor(cur / (w * d));
-  for (const [dx, dy, dz] of LIGHT_DIRS) {
+  for (const [dx, dy, dz] of DIR_OFFSETS6) {
     const nx = cx + dx;
     const ny = cy + dy;
     const nz = cz + dz;
     if (nx < 0 || nx >= w || ny < 0 || ny >= h || nz < 0 || nz >= d) continue;
     const nIdx = (ny * d + nz) * w + nx;
     const nSt = grid.voxels[nIdx]!;
-    if (dist[nIdx] === 255 && (nSt <= 0 || paletteMeta[nSt]!.isPassable)) {
-      dist[nIdx] = nextDist;
+    if (remaining[nIdx]! < nextReach && (nSt <= 0 || paletteMeta[nSt]!.isPassable)) {
+      remaining[nIdx] = nextReach;
       queue.push(nIdx);
     }
   }
 };
 
-const computeApproxLightDist = (
+/** Approximate light reach by wall-aware Manhattan distance using each emitted radius.
+ * Process greatest remaining reach first so a weaker overlapping source never masks a stronger
+ * one. This is coverage evidence, not a simulation of intensity, falloff or bounced lighting.
+ */
+const computeApproxLightReach = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-): Uint8Array => {
-  const dist = new Uint8Array(grid.voxels.length).fill(255);
-  const queue = seedLightSources(grid, paletteMeta, dist);
-  for (let head = 0; head < queue.length; head += 1) {
-    expandLightNeighbors(grid, paletteMeta, dist, queue[head]!, queue);
+  lights: readonly PlayableLight[],
+): Int32Array => {
+  const remaining = new Int32Array(grid.voxels.length);
+  const buckets = seedLightSources(grid, lights, remaining);
+  for (let reach = buckets.length - 1; reach > 1; reach -= 1) {
+    const queue = buckets[reach];
+    if (!queue) continue;
+    const next = (buckets[reach - 1] ??= []);
+    for (const cur of queue) {
+      if (remaining[cur] !== reach) continue;
+      expandLightNeighbors(grid, paletteMeta, remaining, cur, reach - 1, next);
+    }
   }
-  return dist;
+  return remaining;
 };
 
 /** Computes fraction of interior cells within reach of a light source or open to the sky. */
@@ -99,15 +92,16 @@ export const computeLitInteriorRatio = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   interiorMask: Uint8Array,
-  lighting?: StructureLightingField,
+  lighting: StructureLightingField,
+  lights: readonly PlayableLight[],
 ): number => {
-  const lightDist = computeApproxLightDist(grid, paletteMeta);
+  const lightReach = computeApproxLightReach(grid, paletteMeta, lights);
   let interior = 0;
   let lit = 0;
   for (let i = 0; i < interiorMask.length; i += 1) {
     if (interiorMask[i] !== 1) continue;
     interior += 1;
-    if (lightDist[i]! <= 7 || (lighting !== undefined && lighting.sky[i]! >= 120)) lit += 1;
+    if (lightReach[i]! > 0 || lighting.sky[i]! >= 120) lit += 1;
   }
   return interior > 0 ? round4(lit / interior) : 0;
 };

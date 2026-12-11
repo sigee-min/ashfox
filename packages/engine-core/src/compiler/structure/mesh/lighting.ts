@@ -7,6 +7,7 @@ import type { PlayableLight, StructureGrid, StructureLightingField } from '../co
 import { DIR_OFFSETS6 } from '../gridQuery';
 import { aoQuadFlip } from '../../../math/voxelAo';
 import { collectInteriorLights } from '../meta/interiorLights';
+import { structureFrameOffset } from '../meta/frame';
 import {
   faceAo4,
   quantizeFaceTint,
@@ -208,6 +209,7 @@ const collectBlockLights = (
   customModels: Readonly<Record<string, CompiledModel>>,
 ): readonly PlayableLight[] => {
   const [w, h, d] = grid.size;
+  const [dx, dy, dz] = structureFrameOffset(grid);
   const emissiveAliases = collectEmissiveAliases(customModels);
   const stateProfiles = precomputeStateProfiles(descs);
   const lights: PlayableLight[] = [];
@@ -219,7 +221,7 @@ const collectBlockLights = (
     const y = Math.floor(idx / (w * d));
     lights.push({
       id: `light_${lights.length}`,
-      position: [x - w / 2 + 0.5, y + (grid.originY ?? 0) + 0.5, z - d / 2 + 0.5],
+      position: [x + 0.5 + dx, y + 0.5 + dy, z + 0.5 + dz],
       color: active.color,
       intensity: active.intensity,
       radius: active.radius,
