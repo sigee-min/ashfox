@@ -1,6 +1,9 @@
 import { ramp, round4 } from '@ashfox/internal-contracts';
 import type { StructureGrid } from '../../compiler/structure/contract';
+import { CARDINALS } from '../../compiler/structure/gridQuery';
+import { OUTWARD } from '../../compiler/structure/mesh/subvoxelTrim';
 import { analyzeBlankExteriorWalls, type BlankWallSummary } from './blankWall';
+import { isExteriorAir, type EnclosureResult } from './enclosure';
 import type { PaletteStateMeta } from './paletteMeta';
 import { scoreStructureSpecs, structureScoreSpec } from './scoreSpec';
 
@@ -16,31 +19,31 @@ interface FacadeStats {
 }
 
 interface FacadeCounts {
-  facadeFaces: number;
-  reliefFaces: number;
-  openingBlocks: number;
+  facadeCells: number;
+  reliefBlocks: number;
+  openingCells: number;
+  openAirCells: number;
   roofShapeBlocks: number;
   exteriorAccents: number;
   framingBlocks: number;
 }
 
+const ALL_CARDINAL_DIRECTIONS = (1 << CARDINALS.length) - 1;
+
 const isExteriorFacing = (
   grid: StructureGrid,
-  interiorMask: Uint8Array,
-  w: number,
-  d: number,
-  idx: number,
+  outdoorMask: Uint8Array,
+  directions: number,
   x: number,
+  y: number,
   z: number,
 ): boolean => {
-  if (x === 0 || x + 1 >= w || z === 0 || z + 1 >= d) return true;
-  const voxels = grid.voxels;
-  return (
-    (voxels[idx + 1]! <= 0 && interiorMask[idx + 1] === 0) ||
-    (voxels[idx - 1]! <= 0 && interiorMask[idx - 1] === 0) ||
-    (voxels[idx + w]! <= 0 && interiorMask[idx + w] === 0) ||
-    (voxels[idx - w]! <= 0 && interiorMask[idx - w] === 0)
-  );
+  for (let i = 0; i < CARDINALS.length; i += 1) {
+    if ((directions & (1 << i)) === 0) continue;
+    const [dx, dz] = OUTWARD[CARDINALS[i]!];
+    if (isExteriorAir(grid, outdoorMask, x + dx, y, z + dz)) return true;
+  }
+  return false;
 };
 
 const analyzeHeightSilhouette = (
@@ -64,27 +67,13 @@ const analyzeHeightSilhouette = (
   };
 };
 
-const accumulateFacadeCell = (
+const accumulateFacadeBlock = (
   grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  interiorMask: Uint8Array,
-  w: number,
-  d: number,
-  roofMinY: number,
-  x: number,
-  y: number,
-  z: number,
+  meta: PaletteStateMeta,
+  idx: number,
   acc: FacadeCounts,
 ): void => {
-  const idx = (y * d + z) * w + x;
-  const st = grid.voxels[idx]!;
-  if (st <= 0) return;
-  const meta = paletteMeta[st]!;
-  if (y >= roofMinY && (meta.isStair || meta.isSlab)) acc.roofShapeBlocks += 1;
-  if (!isExteriorFacing(grid, interiorMask, w, d, idx, x, z)) return;
-  acc.facadeFaces += 1;
-  if (!meta.descriptor.solidOpaque || grid.customTags[idx] !== null) acc.reliefFaces += 1;
-  if (meta.isOpening) acc.openingBlocks += 1;
+  if (!meta.descriptor.solidOpaque || grid.customTags[idx] !== null) acc.reliefBlocks += 1;
   if (
     meta.descriptor.light ||
     meta.descriptor.material === 'foliage' ||
@@ -95,12 +84,35 @@ const accumulateFacadeCell = (
   if (meta.descriptor.framing) acc.framingBlocks += 1;
 };
 
-/** Scans exterior shell faces for relief, openings, framing, and roof silhouette. */
+const accumulateFacadeCell = (
+  grid: StructureGrid,
+  paletteMeta: readonly PaletteStateMeta[],
+  enclosure: EnclosureResult,
+  roofMinY: number,
+  x: number,
+  y: number,
+  z: number,
+  acc: FacadeCounts,
+): void => {
+  const [w, , d] = grid.size;
+  const idx = (y * d + z) * w + x;
+  const st = grid.voxels[idx]!;
+  const meta = st > 0 ? paletteMeta[st]! : null;
+  if (meta && y >= roofMinY && (meta.isStair || meta.isSlab)) acc.roofShapeBlocks += 1;
+  const directions = meta ? ALL_CARDINAL_DIRECTIONS : enclosure.openingDirections[idx]!;
+  if (!meta && (directions === 0 || enclosure.interiorMask[idx] !== 0)) return;
+  if (!isExteriorFacing(grid, enclosure.outdoorMask, directions, x, y, z)) return;
+  acc.facadeCells += 1;
+  if (!meta || meta.isOpening) acc.openingCells += 1;
+  if (meta) accumulateFacadeBlock(grid, meta, idx, acc);
+  else acc.openAirCells += 1;
+};
+
+/** Scans exterior shell cells for relief, openings, framing, and roof silhouette. */
 export const analyzeFacade = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
-  topCoverY: Int16Array,
-  interiorMask: Uint8Array,
+  enclosure: EnclosureResult,
   trimCount = 0,
   articulatedGables?: readonly string[],
 ): FacadeStats => {
@@ -109,9 +121,10 @@ export const analyzeFacade = (
   const d = grid.size[2];
   const roofMinY = Math.floor(h * 0.4);
   const acc: FacadeCounts = {
-    facadeFaces: 0,
-    reliefFaces: 0,
-    openingBlocks: 0,
+    facadeCells: 0,
+    reliefBlocks: 0,
+    openingCells: 0,
+    openAirCells: 0,
     roofShapeBlocks: 0,
     exteriorAccents: 0,
     framingBlocks: 0,
@@ -119,15 +132,15 @@ export const analyzeFacade = (
   for (let y = 1; y < h; y += 1) {
     for (let z = 0; z < d; z += 1) {
       for (let x = 0; x < w; x += 1) {
-        accumulateFacadeCell(grid, paletteMeta, interiorMask, w, d, roofMinY, x, y, z, acc);
+        accumulateFacadeCell(grid, paletteMeta, enclosure, roofMinY, x, y, z, acc);
       }
     }
   }
-  const sil = analyzeHeightSilhouette(topCoverY);
-  const openingCount = Math.max(acc.openingBlocks, grid.openings.length * 2);
+  const sil = analyzeHeightSilhouette(enclosure.topCoverY);
+  const occupiedFacadeCells = acc.facadeCells - acc.openAirCells;
   return {
-    facadeReliefRatio: acc.facadeFaces > 0 ? round4(acc.reliefFaces / acc.facadeFaces) : 0,
-    openingRatio: acc.facadeFaces > 0 ? round4(openingCount / acc.facadeFaces) : 0,
+    facadeReliefRatio: occupiedFacadeCells > 0 ? round4(acc.reliefBlocks / occupiedFacadeCells) : 0,
+    openingRatio: acc.facadeCells > 0 ? round4(acc.openingCells / acc.facadeCells) : 0,
     roofShapeBlocks: acc.roofShapeBlocks,
     footprintCols: sil.footprintCols,
     heightVariance: sil.heightVariance,
@@ -136,7 +149,7 @@ export const analyzeFacade = (
     blankWall: analyzeBlankExteriorWalls(
       grid,
       paletteMeta,
-      interiorMask,
+      enclosure.outdoorMask,
       trimCount,
       articulatedGables,
     ),

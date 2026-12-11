@@ -372,9 +372,14 @@ const testCutoffAndRounding = (): void => {
       ]).score,
       0.3,
     );
-    assert.deepEqual(scoreStructureSpecs(pillar, []), { score: 0, metrics: [], deductions: [] });
+    assert.deepEqual(scoreStructureSpecs(pillar, []), {
+      score: 0,
+      metrics: [],
+      deductions: [],
+    });
   }
 };
 
 testCutoffAndRounding();
+
 console.log('ashfox ordinary structure score specs tests ok');
