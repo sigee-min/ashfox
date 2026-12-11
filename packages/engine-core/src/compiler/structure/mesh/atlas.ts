@@ -368,12 +368,13 @@ export const packStructureBatches = (
     tileTextureCache,
     atlasPrefix,
   );
+  const originY = grid.originY ?? 0;
   const batches = [...atlasBatches, ...plan.repeatingBatches, ...plan.activeSpecial]
     .map((batch): StructureBakedBatch => ({
       layer: batch.layer,
       ...(role === 'interior' ? { role } : {}),
       textureId: batch.textureId,
-      ...finalizeMeshBatchBuffers(batch),
+      ...finalizeMeshBatchBuffers(batch, originY),
     }))
     .sort((a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId));
   return { batches, textures };
