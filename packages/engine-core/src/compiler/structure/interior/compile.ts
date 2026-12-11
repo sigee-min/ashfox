@@ -372,10 +372,11 @@ const compileSingleInterior = (
     ctx.sunShaftConfig.enabled === false
       ? []
       : generateInteriorSunShafts(ctx.roomInput, ctx.sunShaftConfig);
-  const nbtLowering = lowerInteriorToVanillaNbt(solved.resolved_room, ir);
-  const playableMeta = emitPlayableInteriorMeta(solved.resolved_room, ir, solved.hooks);
+  const { resolved_room: resolved, hooks } = solved;
+  const nbtLowering = lowerInteriorToVanillaNbt(resolved, ir);
+  const playableMeta = emitPlayableInteriorMeta(resolved, ir, hooks, room.acousticSpace);
   const auditInput = {
-    room: solved.resolved_room,
+    room: resolved,
     ir,
     circulation: solved.circulation,
     sunShafts,
