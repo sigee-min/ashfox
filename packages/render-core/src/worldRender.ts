@@ -203,35 +203,10 @@ class ObservationWorld {
     if (!this.attached) scene.add(this.root);
     const look = resolveWorldObservationLook(payload.look);
     const camera = buildObservationCamera(this.root, payload, aspect);
-    // Each still starts at the same simulation instant. Stateless GPU life (particles and
-    // circling birds) resets in place so its shaders stay compiled across views; worlds with
-    // moving residents, animals or vehicles rebuild a fresh controller per still while keeping
-    // the shared NPC templates owned by this loaded scope.
-    const npcs = this.npcs && {
-      archetypes: this.npcs.archetypes,
-      release() {},
-    };
-    const reuseLife = this.staticShadows;
-    let life: ReturnType<typeof createWorldLifeController>;
-    if (reuseLife) {
-      if (this.staticLife) {
-        this.staticLife.reset();
-      } else {
-        this.staticLife = createWorldLifeController(this.root, this.state?.life, { npcs });
-      }
-      life = this.staticLife;
-    } else {
-      life = createWorldLifeController(this.root, this.state?.life, { npcs });
-    }
+    const life = this.acquireLife();
     try {
       const first = !this.attached;
-      if (first) {
-        atmo.attach(this.root, camera);
-        if (this.waterMeshes.length > 0) this.water = mountAshfoxWorldWater(this.root);
-        this.attached = true;
-      } else if (!reuseLife && life.group.children.length > 0) {
-        atmo.prepareRoot(life.group);
-      }
+      this.attachScene(camera, life, first);
       const { stageName, windSpeed } = this.stage.apply(
         atmo,
         this.state,
@@ -240,26 +215,81 @@ class ObservationWorld {
         life,
         camera,
       );
-      if (this.water) {
-        if (!first) this.water.invalidateReflection();
-        this.water.update(first ? 1.2 : 0, atmo.getWaterEnv());
-      }
+      this.updateWater(first);
       onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
-      if (first || onPrepared) this.output.bindRoot(this.root);
-      else if (!reuseLife && life.group.children.length > 0) this.output.bindRoot(life.group);
-      const shadowView = JSON.stringify([
-        camera.matrixWorld.elements,
-        camera.projectionMatrix.elements,
-        stageName,
-      ]);
-      renderer.shadowMap.autoUpdate =
-        Boolean(onPrepared) || !this.staticShadows || shadowView !== this.lastShadowView;
+      this.bindOutput(life, first, onPrepared);
+      const shadowView = this.prepareShadows(camera, stageName, onPrepared);
       this.draw(payload, camera, look, windSpeed);
       this.lastShadowView = shadowView;
     } finally {
       renderer.shadowMap.autoUpdate = true;
-      if (!reuseLife) life.dispose();
+      if (!this.staticShadows) life.dispose();
     }
+  }
+
+  // Each still starts at the same simulation instant. Stateless GPU life (particles and
+  // circling birds) resets in place so its shaders stay compiled across views; worlds with
+  // moving residents, animals or vehicles rebuild a fresh controller per still while keeping
+  // the shared NPC templates owned by this loaded scope.
+  private acquireLife(): ReturnType<typeof createWorldLifeController> {
+    const npcs = this.npcs && {
+      archetypes: this.npcs.archetypes,
+      release() {},
+    };
+    if (!this.staticShadows)
+      return createWorldLifeController(this.root, this.state?.life, { npcs });
+    if (this.staticLife) {
+      this.staticLife.reset();
+    } else {
+      this.staticLife = createWorldLifeController(this.root, this.state?.life, { npcs });
+    }
+    return this.staticLife;
+  }
+
+  private attachScene(
+    camera: THREE.PerspectiveCamera,
+    life: ReturnType<typeof createWorldLifeController>,
+    first: boolean,
+  ): void {
+    const { atmo } = this.host;
+    if (first) {
+      atmo.attach(this.root, camera);
+      if (this.waterMeshes.length > 0) this.water = mountAshfoxWorldWater(this.root);
+      this.attached = true;
+    } else if (!this.staticShadows && life.group.children.length > 0) {
+      atmo.prepareRoot(life.group);
+    }
+  }
+
+  private updateWater(first: boolean): void {
+    if (!this.water) return;
+    if (!first) this.water.invalidateReflection();
+    this.water.update(first ? 1.2 : 0, this.host.atmo.getWaterEnv());
+  }
+
+  private bindOutput(
+    life: ReturnType<typeof createWorldLifeController>,
+    first: boolean,
+    onPrepared?: WorldPreparedHook,
+  ): void {
+    if (first || onPrepared) this.output.bindRoot(this.root);
+    else if (!this.staticShadows && life.group.children.length > 0)
+      this.output.bindRoot(life.group);
+  }
+
+  private prepareShadows(
+    camera: THREE.PerspectiveCamera,
+    stageName: string,
+    onPrepared?: WorldPreparedHook,
+  ): string {
+    const shadowView = JSON.stringify([
+      camera.matrixWorld.elements,
+      camera.projectionMatrix.elements,
+      stageName,
+    ]);
+    this.host.renderer.shadowMap.autoUpdate =
+      Boolean(onPrepared) || !this.staticShadows || shadowView !== this.lastShadowView;
+    return shadowView;
   }
 
   private draw(
