@@ -1,16 +1,21 @@
+import type { InteriorPropSpec, InteriorRoomInput } from './contract';
+import { cloneOccupied, type StructuralOccupancy } from './occupancy';
 import {
-  SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorPropSpec,
-  type InteriorRoomInput,
-} from './contract';
-import { MAX_STEP_OVER_16, cloneOccupied, type StructuralOccupancy } from './occupancy';
-import { isGridAccessCell, isLowMount, propGridConflict } from './occupancyQuery';
+  isGridAccessCell,
+  isLowMount,
+  isMounted,
+  mountIsBelowStepHeight,
+  overlapsDoorway,
+  propClearanceSpan,
+  propGridConflict,
+} from './occupancyQuery';
 import { hasDiningChairEntryAccess } from './facingAccess';
 import { buildCirculationSpine } from './circulation';
 import { WALL_BACKED_KINDS } from './facingEnv';
 import {
   isFrontBlockedAt,
-  markPlacedProp,
+  propReservations,
+  reserveProp,
   type PlacementSearch,
   type ReservationUndo,
 } from './solverReservations';
@@ -34,13 +39,6 @@ type PlacementOutcome<T> =
 
 const UNPLACEABLE = { kind: 'unplaceable' } as const;
 
-const mountIsBelowStepHeight = (
-  mounted: boolean,
-  span: { readonly y1: number },
-  structure: StructuralOccupancy,
-): boolean =>
-  mounted && span.y1 <= structure.bounds.floorY + MAX_STEP_OVER_16 / SUBVOXEL_UNITS_PER_BLOCK;
-
 const canPlacePropAt = (
   spec: InteriorPropSpec,
   x: number,
@@ -50,16 +48,14 @@ const canPlacePropAt = (
 ): boolean => {
   if (!propFitsBounds(spec, x, z, bounds) || propGridConflict(structure, spec, x, z)) return false;
   const coords = propFootprintCoords(spec, x, z, bounds);
-  const mounted = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
-  const highMount = mounted && !isLowMount(structure, spec);
+  const span = propClearanceSpan(structure, spec);
+  if (overlapsDoorway(structure, spec, coords, span)) return false;
+  const highMount = isMounted(spec) && !isLowMount(structure, spec);
   const isRug = spec.kind === 'rug';
   const body = structure.propBodySpan(spec);
-  const span = mounted ? body : propSpanY(spec);
-  const checkDoorway = !mountIsBelowStepHeight(mounted, span, structure);
   return coords.every(([cx, cz]) => {
     const c = packCellKey(cx, cz);
     if (isCellBlockedAt(structure.stairClear, c, span)) return false;
-    if (checkDoorway && isCellBlockedAt(structure.doorClear, c, span)) return false;
     if (isRug) return true;
     if (!highMount && isCellBlockedAt(occupied.clearance, c, span)) return false;
     return !isCellBlockedAt(occupied.bodies, c, body);
@@ -72,9 +68,8 @@ const reservationPenalty = (
   z: number,
   { structure, spine }: PlacementSearch,
 ): number => {
-  const mounted = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
-  const span = mounted ? structure.propBodySpan(spec) : propSpanY(spec);
-  if (mountIsBelowStepHeight(mounted, span, structure)) return 0;
+  const span = propClearanceSpan(structure, spec);
+  if (mountIsBelowStepHeight(structure, spec, span)) return 0;
   let penalty = 0;
   for (const [cx, cz] of propFootprintCoords(spec, x, z)) {
     const cell = packCellKey(cx, cz);
@@ -192,6 +187,9 @@ const selectMinGridCandidate = <T>(
   return best;
 };
 
+const canTryOtherFacings = (spec: InteriorPropSpec): boolean =>
+  spec.mount_on === 'wall' && spec.facing_explicit === false;
+
 // An implicit wall facing is an anchor preference.
 const findPlacementFacing = <T>(
   spec: InteriorPropSpec,
@@ -199,7 +197,7 @@ const findPlacementFacing = <T>(
 ): T | undefined => {
   const preferred = find(spec);
   if (preferred !== undefined) return preferred;
-  if (spec.mount_on !== 'wall' || spec.facing_explicit !== false) return undefined;
+  if (!canTryOtherFacings(spec)) return undefined;
   for (const facing of ['north', 'south', 'east', 'west'] as const) {
     if (facing === spec.facing) continue;
     const candidate = find({ ...spec, facing });
@@ -282,11 +280,19 @@ const scoreGroupMembers = (
   candidate.failedIndex = Math.max(candidate.failedIndex, index);
   const { spec, bounds } = member;
   const [x, z] = [spec.at[0] + dx, spec.at[2] + dz];
+  const tried = canTryOtherFacings(spec) ? new Set<string | undefined>() : undefined;
   return findPlacementFacing(moveProp(spec, x, z), (pose) => {
     if (!canPlacePropAt(pose, x, z, bounds, search)) return undefined;
+    const reservations = propReservations(pose, search, bounds);
+    // At this member and offset, identical writes leave the same search state for the suffix.
+    if (tried) {
+      const signature = JSON.stringify(reservations);
+      if (tried.has(signature)) return undefined;
+      tried.add(signature);
+    }
     const score = candidatePenalty(pose, x, z, bounds, search);
     const undo: ReservationUndo = [];
-    markPlacedProp(pose, search, undo);
+    reserveProp(reservations, search, undo);
     candidate.poses.push(pose);
     const remaining = scoreGroupMembers(members, [dx, dz], search, candidate);
     for (const restore of undo.reverse()) restore();
@@ -419,7 +425,7 @@ export const planPropPlacements = (
     const outcome = findPlacements(batch, search);
     if (outcome.kind === 'unplaceable') return { ...outcome, group: group ?? [] };
     outcome.poses.forEach((pose, index) => {
-      markPlacedProp(pose, search);
+      reserveProp(propReservations(pose, search), search);
       specs.set(batch[index]!, pose);
     });
   }

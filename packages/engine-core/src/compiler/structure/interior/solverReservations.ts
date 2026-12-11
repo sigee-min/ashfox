@@ -1,6 +1,7 @@
 import type { InteriorPropSpec, InteriorRoomInput } from './contract';
 import type { StructuralOccupancy } from './occupancy';
-import { isLowMount } from './occupancyQuery';
+import { isLowMount, isMounted, propClearanceSpan } from './occupancyQuery';
+import type { BodySpan } from './propBody';
 import type { CirculationSpine } from './circulation';
 import {
   FRONT_ACCESS_KINDS,
@@ -10,7 +11,7 @@ import {
 } from './facingEnv';
 import { packCellKey } from '../tiles/voxelKey';
 import { propFootprintCoords } from './propFootprint';
-import { addOccupied, propSpanY, resolveZoneRect, type OccupiedMap } from './zoneRect';
+import { addOccupied, resolveZoneRect, type OccupiedMap, type ZoneFootprint } from './zoneRect';
 
 interface FrontSpan {
   readonly y0: number;
@@ -56,32 +57,58 @@ const rememberReservation = <T>(
   undo.push(spans ? () => void spans.pop() : () => void map.delete(cell));
 };
 
-export const markPlacedProp = (
+interface PropReservations {
+  readonly cells: readonly number[];
+  readonly body: BodySpan;
+  readonly clearance?: BodySpan;
+  readonly front?: {
+    readonly cells: readonly number[];
+    readonly span: FrontSpan;
+  };
+}
+
+const cellKeys = (coords: readonly (readonly [number, number])[]): number[] =>
+  coords.map(([x, z]) => packCellKey(x, z));
+
+export const propReservations = (
   spec: InteriorPropSpec,
   search: PlacementSearch,
+  bounds: ZoneFootprint = resolveZoneRect(search.room, spec.zone_id),
+): PropReservations | undefined => {
+  if (spec.kind === 'rug') return undefined;
+  const { structure } = search;
+  const cells = cellKeys(propFootprintCoords(spec, spec.at[0], spec.at[2], bounds));
+  const body = structure.propBodySpan(spec);
+  if (isMounted(spec) && !isLowMount(structure, spec)) return { cells, body };
+
+  const clearance = propClearanceSpan(structure, spec);
+  if (!FRONT_ACCESS_KINDS.has(spec.kind)) return { cells, body, clearance };
+  const front = {
+    cells: cellKeys(frontCellsOfRect(propCellRect(spec), effectivePropFacing(spec))),
+    span: { ...clearance, owner: spec.group_id },
+  };
+  return { cells, body, clearance, front };
+};
+
+export const reserveProp = (
+  reservations: PropReservations | undefined,
+  { occupied, reservedFront }: PlacementSearch,
   undo?: ReservationUndo,
 ): void => {
-  if (spec.kind === 'rug') return;
-  const { room, structure, occupied, reservedFront } = search;
-  const body = structure.propBodySpan(spec);
-  const mounted = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
-  const clearance = mounted ? body : propSpanY(spec);
-  const highMount = mounted && !isLowMount(structure, spec);
-  const bounds = resolveZoneRect(room, spec.zone_id);
-  for (const [cx, cz] of propFootprintCoords(spec, spec.at[0], spec.at[2], bounds)) {
-    const cell = packCellKey(cx, cz);
+  if (!reservations) return;
+  const { cells, body, clearance, front } = reservations;
+  for (const cell of cells) {
     rememberReservation(occupied.bodies, cell, undo);
     addOccupied(occupied.bodies, cell, body.y0, body.y1);
-    if (highMount) continue;
+    if (!clearance) continue;
     rememberReservation(occupied.clearance, cell, undo);
     addOccupied(occupied.clearance, cell, clearance.y0, clearance.y1);
   }
-  if (highMount || !FRONT_ACCESS_KINDS.has(spec.kind)) return;
-  for (const [fx, fz] of frontCellsOfRect(propCellRect(spec), effectivePropFacing(spec))) {
-    const cell = packCellKey(fx, fz);
+  if (!front) return;
+  for (const cell of front.cells) {
     rememberReservation(reservedFront, cell, undo);
     const list = reservedFront.get(cell) ?? [];
-    list.push({ ...clearance, ...(spec.group_id ? { owner: spec.group_id } : {}) });
+    list.push(front.span);
     reservedFront.set(cell, list);
   }
 };

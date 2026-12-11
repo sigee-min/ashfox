@@ -239,6 +239,7 @@
       "packages/engine-core/tests/program/intprops.test.ts": 33,
       "packages/engine-core/tests/program/intrad.test.ts": 902,
       "packages/engine-core/tests/program/intradbake.test.ts": 400,
+      "packages/engine-core/tests/program/intreservations.test.ts": 100,
       "packages/engine-core/tests/program/introles.test.ts": 165,
       "packages/engine-core/tests/program/intseathooks.test.ts": 320,
       "packages/engine-core/tests/program/intsnapshot.test.ts": 5863,
