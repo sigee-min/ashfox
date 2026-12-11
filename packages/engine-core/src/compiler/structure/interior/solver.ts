@@ -14,13 +14,8 @@ import { compileAllDraperies } from './drapery';
 import { WALL_BACKED_KINDS } from './facingEnv';
 import { solvePropFacings } from './facingSolver';
 import { compileInteriorProps, type CompiledPropSurfacePose } from './props';
-import {
-  cloneOccupied,
-  isLowMount,
-  propGridConflict,
-  withShellSolids,
-  type StructuralOccupancy,
-} from './occupancy';
+import { cloneOccupied, withShellSolids, type StructuralOccupancy } from './occupancy';
+import { isLowMount, propGridConflict } from './occupancyQuery';
 import { deriveHouseholdProfile } from './roomProfile';
 import { buildCirculationSnapshot, type CirculationSnapshot } from './solverPath';
 import {

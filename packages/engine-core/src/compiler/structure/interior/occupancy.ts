@@ -1,12 +1,10 @@
-import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
+import type { IntVec3 } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
 import type { GridOccupancyQuery } from '../meta/blockPhysics';
 import { classifyFootprintCell } from '../ops/octagon';
 import { packCellKey } from '../tiles/voxelKey';
-import { propCellRect, propFootprintCoords, snapRotateFacing } from './propFootprint';
 import { bindPropBodySpans, type BodySpan } from './propBody';
 import {
-  MIN_VANILLA_HEADROOM_BLOCKS,
   type InteriorPropSpec,
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorRoomInput,
@@ -17,7 +15,6 @@ import {
 import {
   addOccupied,
   boxCellRange16,
-  isCellBlockedAt,
   collectDoorClearZones,
   collectWindowZones,
   resolveMezzanineYOffset,
@@ -294,90 +291,6 @@ const collectFloorSurfaces = (boxes: readonly SubVoxelBoxIR[]): OccupiedMap => {
   return surfaces;
 };
 
-const hasFloorSupport = (supports: ReadonlyOccupiedMap, x: number, y: number, z: number): boolean =>
-  supports.get(packCellKey(x, z))?.some(({ y0, y1 }) => y >= y0 && y <= y1) ?? false;
-
-/** Physical access outside the structural or furniture reservation policy. */
-export const isGridAccessCell = (
-  structure: Pick<
-    StructuralOccupancy,
-    'bounds' | 'gridSolids' | 'unsupportedFloor' | 'floorSupports'
-  >,
-  x: number,
-  z: number,
-  y: number,
-): boolean => {
-  const { bounds, gridSolids, unsupportedFloor, floorSupports } = structure;
-  if (!isInsideBounds(bounds, x, z)) return false;
-  return (
-    (y === bounds.floorY
-      ? !unsupportedFloor.has(packCellKey(x, z))
-      : hasFloorSupport(floorSupports, x, y, z)) &&
-    !isCellBlockedAt(gridSolids, packCellKey(x, z), {
-      y0: y,
-      y1: y + MIN_VANILLA_HEADROOM_BLOCKS,
-    })
-  );
-};
-
-/** Floor-level mounting bodies occupy the same vertical space as floor furniture. */
-export const isLowMount = (structure: StructuralOccupancy, spec: InteriorPropSpec): boolean => {
-  if (spec.mount_on !== 'wall' && spec.mount_on !== 'ceiling') return false;
-  const body = structure.propBodySpan(spec);
-  const floorY = structure.bounds.floorY;
-  return body.y0 < floorY + 0.8 && body.y1 > floorY + MAX_STEP_OVER_16 / SUBVOXEL_UNITS_PER_BLOCK;
-};
-
-const wallSupportCell = (
-  structure: StructuralOccupancy,
-  x: number,
-  z: number,
-  facing: CardinalFacing,
-  body: BodySpan,
-): boolean => {
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  const axis = facing === 'east' || facing === 'west' ? 0 : 2;
-  const positive = facing === 'east' || facing === 'south';
-  for (let y = Math.floor(Math.max(body.y0, structure.bounds.floorY)); y < body.y1; y += 1) {
-    const backed = structure
-      .solidAt(x, y, z)
-      .some(
-        (box) =>
-          (positive ? box.to[axis] === u : box.from[axis] === 0) &&
-          y + box.from[1] / u < body.y1 &&
-          body.y0 < y + box.to[1] / u,
-      );
-    if (backed) return true;
-  }
-  return false;
-};
-
-const wallBackedAt = (
-  structure: StructuralOccupancy,
-  spec: InteriorPropSpec,
-  x: number,
-  z: number,
-  body: BodySpan,
-): boolean => {
-  const facing = snapRotateFacing(spec.facing, spec.rotation_deg ?? 0).facing;
-  const rect = propCellRect(spec, spec.facing, x, z);
-  const alongX = facing === 'north' || facing === 'south';
-  const [lo, hi] = alongX ? [rect.x0, rect.x1] : [rect.z0, rect.z1];
-  const fixed =
-    facing === 'north'
-      ? rect.z1 + 1
-      : facing === 'south'
-        ? rect.z0 - 1
-        : facing === 'west'
-          ? rect.x1 + 1
-          : rect.x0 - 1;
-  for (let a = lo; a <= hi; a += 1) {
-    const [bx, bz] = alongX ? [a, fixed] : [fixed, a];
-    if (wallSupportCell(structure, bx, bz, facing, body)) return true;
-  }
-  return false;
-};
-
 /** Open-truss chords replace the carved voxel ceiling with real attachment surfaces. */
 const collectCeilingSupports = (
   bounds: InteriorBounds,
@@ -398,61 +311,6 @@ const collectCeilingSupports = (
     }
   }
   return supports;
-};
-
-const hasPropSupport = (
-  structure: StructuralOccupancy,
-  spec: InteriorPropSpec,
-  cx: number,
-  cz: number,
-): boolean => {
-  if (spec.mount_on === 'wall') return true; // Backing is checked once for the complete footprint.
-  if (spec.mount_on === 'ceiling') {
-    const body = structure.propBodySpan(spec);
-    // A custom fixture's authored drop is its attachment contract; the marker box
-    // is not a measurement of the externally mounted asset.
-    const attachmentY =
-      spec.kind === 'custom_prop' && spec.drop_b !== undefined ? spec.at[1] + spec.drop_b : body.y1;
-    if (Math.abs(attachmentY - structure.bounds.ceilY) > 0.25) return false;
-    return (
-      structure.solidAt(cx, structure.bounds.ceilY, cz).some((box) => box.from[1] === 0) ||
-      structure.ceilingSupports.has(packCellKey(cx, cz))
-    );
-  }
-  return hasFloorSupport(structure.floorSupports, cx, spec.at[1], cz);
-};
-
-/** The physical footprint test shared by authored validation, candidate placement and facing. */
-export const propGridConflict = (
-  structure: StructuralOccupancy,
-  spec: InteriorPropSpec,
-  x = spec.at[0],
-  z = spec.at[2],
-): readonly [number, number, number] | undefined => {
-  const { bounds, gridSolids } = structure;
-  const mounted = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
-  const span = structure.propBodySpan(spec);
-  const body =
-    mounted || spec.kind === 'rug'
-      ? {
-          y0: span.y0,
-          y1: spec.mount_on === 'ceiling' ? Math.min(span.y1, bounds.ceilY) : span.y1,
-        }
-      : {
-          y0: span.y0,
-          y1: Math.max(span.y1, span.y0 + MIN_VANILLA_HEADROOM_BLOCKS),
-        };
-  if (spec.mount_on === 'wall' && !wallBackedAt(structure, spec, x, z, body))
-    return [x, spec.at[1], z];
-  for (const [cx, cz] of propFootprintCoords(spec, x, z)) {
-    if (
-      !isInsideBounds(bounds, cx, cz) ||
-      !hasPropSupport(structure, spec, cx, cz) ||
-      isCellBlockedAt(gridSolids, packCellKey(cx, cz), body)
-    )
-      return [cx, spec.at[1], cz];
-  }
-  return undefined;
 };
 
 /** Resolves the structural occupancy every later interior pass reads. */

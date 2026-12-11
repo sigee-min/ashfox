@@ -23,7 +23,8 @@ import {
   type CellRect,
   type InteriorEnv,
 } from './facingEnv';
-import { isGridAccessCell, propGridConflict, type StructuralOccupancy } from './occupancy';
+import type { StructuralOccupancy } from './occupancy';
+import { isGridAccessCell, propGridConflict } from './occupancyQuery';
 import { packCellKey } from '../tiles/voxelKey';
 import { compileInteriorProps } from './props';
 import { buildCirculationSnapshot } from './solverPath';

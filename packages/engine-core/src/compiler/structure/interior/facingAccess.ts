@@ -21,7 +21,7 @@ import {
   type CellRect,
   type InteriorEnv,
 } from './facingEnv';
-import { isGridAccessCell } from './occupancy';
+import { isGridAccessCell } from './occupancyQuery';
 import { packCellKey } from '../tiles/voxelKey';
 import { diningChairPoses } from './propFootprint';
 import { DIRS_4, resolveMezzanineYOffset } from './zoneRect';
@@ -149,7 +149,11 @@ export const evaluateStationAccess = (
     const pairedSeat = hasPairedSeatInFront(spec, front, props);
     if (openFront) return { accessible: true, mode: 'front_open', pairedSeat };
     if (pairedSeat && sideCellsOfRect(rect, facing).some(([x, z]) => isCellOpen(x, z))) {
-      return { accessible: true, mode: 'paired_seat_side_open', pairedSeat: true };
+      return {
+        accessible: true,
+        mode: 'paired_seat_side_open',
+        pairedSeat: true,
+      };
     }
     return { accessible: false, mode: 'blocked', pairedSeat: false };
   }

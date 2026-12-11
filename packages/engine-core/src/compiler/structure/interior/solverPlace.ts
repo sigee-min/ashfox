@@ -3,13 +3,8 @@ import {
   type InteriorPropSpec,
   type InteriorRoomInput,
 } from './contract';
-import {
-  MAX_STEP_OVER_16,
-  isGridAccessCell,
-  isLowMount,
-  propGridConflict,
-  type StructuralOccupancy,
-} from './occupancy';
+import { MAX_STEP_OVER_16, type StructuralOccupancy } from './occupancy';
+import { isGridAccessCell, isLowMount, propGridConflict } from './occupancyQuery';
 import { hasDiningChairEntryAccess } from './facingAccess';
 import type { CirculationSpine } from './circulation';
 import {
