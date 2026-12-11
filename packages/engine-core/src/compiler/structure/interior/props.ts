@@ -187,51 +187,28 @@ const buildDiningChairs = (
   return { boxes, hooks };
 };
 
-const emitLitPropHooks = (
+const emitPropAudioHook = (
   spec: InteriorPropSpec,
   centerPos: Vec3,
-  mat: StyleMaterials,
   hooks: PlayableInteriorHook[],
 ): void => {
-  if (hasPropRole(spec.kind, 'ceiling_light_hook')) {
-    hooks.push({
-      kind: 'toggle_light',
-      id: `${spec.id}:light`,
-      position: centerPos,
-      color: mat.emissiveColor,
-      default_on: true,
-      light_id: `${spec.id}:glow`,
-    });
-    return;
-  }
   const isFire = hasPropRole(spec.kind, 'hearth_hooks');
   if (!isFire && !hasPropRole(spec.kind, 'tech_hooks')) return;
-  hooks.push(
-    {
-      kind: 'toggle_light',
-      id: `${spec.id}:light`,
-      position: centerPos,
-      color: isFire ? mat.emberCoreColor : mat.emissiveColor,
-      default_on: true,
-      light_id: `${spec.id}:glow`,
-    },
-    {
-      kind: 'audio_emitter',
-      id: `${spec.id}:audio`,
-      cue_kind: isFire ? 'fire_loop' : 'tech_hum',
-      sound_id: isFire ? 'hearth_fire_loop' : 'console_tech_hum',
-      position: centerPos,
-      radius: isFire ? 7 : 5,
-      gain_db: isFire ? -12 : -18,
-    },
-  );
+  hooks.push({
+    kind: 'audio_emitter',
+    id: `${spec.id}:audio`,
+    cue_kind: isFire ? 'fire_loop' : 'tech_hum',
+    sound_id: isFire ? 'hearth_fire_loop' : 'console_tech_hum',
+    position: centerPos,
+    radius: isFire ? 7 : 5,
+    gain_db: isFire ? -12 : -18,
+  });
 };
 
 const collectPropHooks = (
   spec: InteriorPropSpec,
   centerPos: Vec3,
   hookFacing: CardinalFacing,
-  mat: StyleMaterials,
 ): readonly PlayableInteriorHook[] => {
   const hooks: PlayableInteriorHook[] = [];
   if (SEAT_PROP_KINDS.has(spec.kind)) {
@@ -264,7 +241,7 @@ const collectPropHooks = (
       target_id: spec.id,
     });
   }
-  emitLitPropHooks(spec, centerPos, mat, hooks);
+  emitPropAudioHook(spec, centerPos, hooks);
   return hooks;
 };
 
@@ -351,7 +328,7 @@ export const compileInteriorProp = (
     ),
     ...buildOrganicDetailBoxes(spec, resolved.origin16, w16, mat, organic, seed),
   ].map((b) => (definition.tagAll ? { ...b, semantic_tag: spec.kind } : b));
-  const hooks = [...collectPropHooks(spec, resolved.anchorPos, surface_pose.facing, mat)];
+  const hooks = [...collectPropHooks(spec, resolved.anchorPos, surface_pose.facing)];
   if (spec.kind === 'dining_set') {
     const chairs = buildDiningChairs(spec, styleDna, seed, organic);
     boxes.push(...chairs.boxes);

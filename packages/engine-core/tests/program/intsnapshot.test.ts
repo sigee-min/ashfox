@@ -16,6 +16,7 @@ import { solveInteriorLayout } from '../../src/compiler/structure/interior/solve
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import { gridOccupancyQuery } from '../../src/compiler/structure/meta/blockPhysics';
+import { structureFrameOffset } from '../../src/compiler/structure/meta/frame';
 import { indexRoomFixtures } from '../../src/compiler/structure/interior/roomFixtures';
 import type {
   StructureOpeningMeta,
@@ -61,7 +62,7 @@ const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
           partition a { style = screen; axis = x; at = 6; from = 2; to = 13; doorway_at = 4; doorway_width = 2; }
           partition b { style = fusuma; axis = x; at = 10; from = 2; to = 13; doorway_at = 10; doorway_width = 2; }
           dining_set feast { at = (5, 1, 8); size = (2, 1); seats = 4; }
-          pendant lamp { on = center; }
+          pendant lamp { on = center; } story scifi_diagnostics { on = feast; }
         }
       }
       facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
@@ -70,7 +71,7 @@ const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
     }
     floor u { y = 5b; height = 5b;
       room loft { from = (1b, 1b); size = (14b, 14b); kind = bedroom; floor = oak; wall = oak; ceiling = oak;
-        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } bedroom_suite bed { on = se; } pendant lamp { on = center; } }
+        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } bedroom_suite bed { on = se; } chandelier lamp { on = center; rotation_deg = 90; } }
       }
     }
     staircase { in_room = hall; style = u_turn; at = (9b, 3b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = oak; headroom = 3b; }
@@ -114,9 +115,7 @@ const testRotatedHouseAgreement = (): void => {
       ['hall', 'loft'],
     );
     for (const room of interiors) {
-      // The audited path is exactly the walkability of the final emitted geometry, panes included.
-      // Compiled input preserves authored placements; reproduce the resolved footprint
-      // before validating the final geometry, and verify it matches the emitted hooks.
+      // Solve the authored placements again to compare their resolved footprint and access hooks.
       const shape = product.grid.rooms.find((r) => r.name === room.room_id)?.shape;
       const structure = resolveStructuralOccupancy(
         room.input,
@@ -140,23 +139,15 @@ const testRotatedHouseAgreement = (): void => {
       assert.equal(room.playable_meta.clear_path_cells, room.ir.clear_path_cells);
       assert.equal(room.audit.metrics.min_headroom_b, snapshot.min_headroom_b, label);
       assert.equal(room.audit.metrics.blocked_opening_count, snapshot.blocked_opening_count, label);
+      const gates = new Map(room.audit.hard_gates.map((gate) => [gate.id, gate]));
+      assert.equal(gates.get('canonical_clearance')?.passed, snapshot.passed, label);
       assert.equal(
-        room.audit.hard_gates.find((g) => g.id === 'canonical_clearance')!.passed,
-        snapshot.passed,
-        label,
-      );
-      assert.equal(
-        room.audit.hard_gates.find((g) => g.id === 'vanilla_clearance')!.passed,
+        gates.get('vanilla_clearance')?.passed,
         room.nbt_lowering.clearance.passed,
         label,
       );
-      const gates = evaluateInteriorCirculationGates(room.input, snapshot);
-      for (const g of gates) {
-        assert.deepEqual(
-          room.audit.hard_gates.find((h) => h.id === g.id),
-          g,
-          label,
-        );
+      for (const g of evaluateInteriorCirculationGates(room.input, snapshot)) {
+        assert.deepEqual(gates.get(g.id), g, label);
         assert.equal(g.passed, true, `${label}: ${room.room_id} ${g.message}`);
       }
       assert.equal(room.input.stairs?.length, 1, `${label}: ${room.room_id} owns the staircase`);
@@ -169,21 +160,30 @@ const testRotatedHouseAgreement = (): void => {
     const structure = resolveStructuralOccupancy(hall.input, [], {
       physics: gridOccupancyQuery(product.grid),
     });
-    structuralCounts.add(
-      buildCirculationSnapshot(hall.input, structure, []).clear_path_cells.length,
-    );
+    const circulation = buildCirculationSnapshot(hall.input, structure, []);
+    structuralCounts.add(circulation.clear_path_cells.length);
     assertNbtMatchesWalkableCells(product, label);
-    assert.deepEqual(
-      product.playableMeta.interiors,
-      interiors.map((r) => r.playable_meta),
-    );
-    const lightIds = new Set(product.playableMeta.lights.map((l) => l.id));
-    const toggles = interiors
-      .flatMap((r) => r.playable_meta.hooks)
-      .flatMap((h) => (h.kind === 'toggle_light' ? [h.light_id] : []));
-    assert.ok(toggles.includes('hall:lamp:glow') && toggles.includes('loft:lamp:glow'));
-    assert.equal(new Set(toggles).size, toggles.length);
-    assert.ok(toggles.every((id) => lightIds.has(id)));
+    const metadata = interiors.map((room) => room.playable_meta);
+    assert.deepEqual(product.playableMeta.interiors, metadata);
+    const lights = new Map(product.playableMeta.lights.map((light) => [light.id, light]));
+    for (const room of interiors) {
+      const hooks = room.playable_meta.hooks.filter((hook) => hook.kind === 'toggle_light');
+      const emitters = room.ir.boxes.filter((box) => box.layer === 'emissive');
+      const ids = new Set(emitters.map((box) => `${room.room_id}:${box.id}`));
+      const hookIds = hooks.map((hook) => hook.light_id);
+      assert.deepEqual(hookIds, [...ids]);
+      const runtimeIds = [...lights.keys()].filter((id) => id.startsWith(`${room.room_id}:`));
+      assert.deepEqual(runtimeIds, hookIds);
+      const lampIds = hookIds.filter((id) => id.startsWith(`${room.room_id}:lamp:`));
+      assert.equal(lampIds.length, room === hall ? 1 : 4);
+      const story = emitters.filter((box) => box.semantic_tag === 'story:scifi_diagnostics');
+      assert.equal(story.length, room === hall ? 5 : 0);
+    }
+    const globe = hall.ir.boxes.find((box) => box.id === 'lamp:globe:3')!;
+    const lamp = lights.get('hall:lamp:globe:3')!;
+    const offset = structureFrameOffset(product.grid);
+    const anchor = globe.from_16.map((from, i) => (from + globe.to_16[i]!) / 32 + offset[i]!);
+    assert.deepEqual([lamp.position, lamp.color], [anchor, globe.color_tint]);
     assert.deepEqual(compileInline(rotatedHouse(rotate)).nbt, product.nbt, 'recompile is stable');
   }
   assert.equal(structuralCounts.size, 1, 'partitions and stairs rotate with the placed module');
@@ -483,7 +483,7 @@ const testRepeatedRoomKeepsInstanceIdentity = (): void => {
   assert.deepEqual(second!.nbt_lowering, first!.nbt_lowering);
   const ids = (room: typeof first) =>
     room!.playable_meta.hooks.flatMap((h) => (h.kind === 'toggle_light' ? [h.light_id] : []));
-  assert.ok(ids(first).includes('r:lamp:glow'));
+  assert.ok(ids(first).includes('r:lamp:globe:3'));
   assert.deepEqual(
     ids(second),
     ids(first).map((id) => id.replace(/^r:/u, 'r_1:')),
