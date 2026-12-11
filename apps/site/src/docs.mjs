@@ -196,6 +196,7 @@ const loadDocumentationPage = async (
   { docsRoot, locale, revisions, routes, translationRoot },
 ) => {
   const original = await readFile(path.join(docsRoot, page.source), 'utf8');
+  const parser = documentationMarkdown(page.source, routes);
   let markdown = original;
   const isTranslatedLocale = locale.code !== defaultLocale.code;
   if (isTranslatedLocale) {
@@ -210,7 +211,11 @@ const loadDocumentationPage = async (
       );
     }
     markdown = await readFile(path.join(translationRoot, page.source), 'utf8');
-    const codeBlocks = original.match(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\s*$/gm) ?? [];
+    // Only top-level fences participate in source-code indices, not container or indented code.
+    const codeBlocks = parser
+      .lexer(original)
+      .filter((token) => token.type === 'code' && token.codeBlockStyle !== 'indented')
+      .map((token) => token.raw);
     markdown = markdown.replace(/\{\{source-code:(\d+)\}\}/g, (_match, index) => {
       if (!codeBlocks[Number(index)]) {
         throw new Error(`Unknown source code block: ${page.source}:${index}`);
@@ -218,7 +223,6 @@ const loadDocumentationPage = async (
       return codeBlocks[Number(index)];
     });
   }
-  const parser = documentationMarkdown(page.source, routes);
   const rendered = addHeadingIds(
     parser.parse(markdown),
     isTranslatedLocale ? parser.parse(original) : null,

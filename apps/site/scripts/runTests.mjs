@@ -6,6 +6,7 @@ const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const tests = [
   'docs.test.mjs',
   'docsRender.test.mjs',
+  'docsFences.test.mjs',
   'locales.test.mjs',
   'viewer.test.mjs',
   'studio.test.mjs',
