@@ -17,29 +17,45 @@ import {
   syntheticNpcKit,
   syntheticNpcLoader,
 } from '../support/npckit';
+import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
+import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
+import {
+  WORLD_AMBIENT_STD_MODULE,
+  virtualLibraryLogicalPath,
+} from '../../src/project/stdlib/resolve';
 import { compileShowcaseWorld } from '../support/showworld';
 
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const STD_AMBIENT_PATH = virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE);
+const STD_AMBIENT_SOURCE = fs.readFileSync(path.join(REPO_ROOT, STD_AMBIENT_PATH), 'utf8');
+const RESOLVED_AMBIENT = resolveWorldAmbient('worldlifesdk.ashfox', (p) =>
+  p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
+).ambient;
+
+const LIFE_EMITTERS = [
+  {
+    preset: 'chimney_smoke' as const,
+    shape: 'point' as const,
+    position: [4, 12, 6] as const,
+    rateScale: 1,
+    seed: 'smoke_miller',
+    radius: 0.7,
+    stageMask: 15,
+  },
+  {
+    preset: 'chimney_smoke' as const,
+    shape: 'point' as const,
+    position: [-8, 14, 2] as const,
+    rateScale: 1.35,
+    seed: 'smoke_forge',
+    radius: 0.35,
+    stageMask: 15,
+  },
+];
+
 const LIFE: AshfoxWorldLifeMeta = {
-  ambientEmitters: [
-    {
-      preset: 'chimney_smoke',
-      shape: 'point',
-      position: [4, 12, 6],
-      rateScale: 1,
-      seed: 'smoke_miller',
-      radius: 0.7,
-      stageMask: 15,
-    },
-    {
-      preset: 'chimney_smoke',
-      shape: 'point',
-      position: [-8, 14, 2],
-      rateScale: 1.35,
-      seed: 'smoke_forge',
-      radius: 0.35,
-      stageMask: 15,
-    },
-  ],
+  ambientPresets: pickWorldAmbientPresets(RESOLVED_AMBIENT, LIFE_EMITTERS),
+  ambientEmitters: LIFE_EMITTERS,
   residents: [
     {
       id: 'miller',
@@ -130,7 +146,10 @@ const lifeOf = (
   options: AshfoxWorldLifeOptions = {},
   root = new THREE.Group(),
 ): ReturnType<typeof createWorldLifeController> =>
-  createWorldLifeController(root, life, { ...options, npcs: syntheticNpcKit(life.archetypes).kit });
+  createWorldLifeController(root, life, {
+    ...options,
+    npcs: syntheticNpcKit(life.archetypes).kit,
+  });
 const run = (
   life: ReturnType<typeof createWorldLifeController>,
   s: number,
@@ -228,7 +247,10 @@ const testResidentClipsFollowActivity = (): void => {
 
 const testProxiesAreOptionalAndCulled = (): void => {
   const { kit, releases } = syntheticNpcKit(LIFE.archetypes);
-  const quiet = createWorldLifeController(new THREE.Group(), LIFE, { proxies: false, npcs: kit });
+  const quiet = createWorldLifeController(new THREE.Group(), LIFE, {
+    proxies: false,
+    npcs: kit,
+  });
   quiet.update(0.016, 'noon');
   assert.equal(quiet.agents.length, 2, 'routes still run for the game to use');
   assert.equal(quiet.group.getObjectByName('ashfoxWorldLife_npcs'), undefined);
@@ -309,7 +331,10 @@ const testNpcSidecarFetchIsUnbound = async (): Promise<void> => {
     if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
     return serve(input, init);
   } as typeof fetch;
-  const kit = await loadWorldNpcKit(['npc_farmer'], { ...served.loader, fetchFn: hostFetch });
+  const kit = await loadWorldNpcKit(['npc_farmer'], {
+    ...served.loader,
+    fetchFn: hostFetch,
+  });
   assert.deepEqual([...kit.archetypes.keys()], ['npc_farmer']);
   assert.equal(receivers.length, 2, 'both sidecars go through the host fetch');
   kit.release();
@@ -378,9 +403,10 @@ const crowdResources = (
     for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
       resources.add(mat);
       if (!mat.visible || !obj.customDepthMaterial) continue;
-      const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as Parameters<
-        THREE.Material['onBeforeCompile']
-      >[0];
+      const shader = {
+        ...THREE.ShaderLib.standard,
+        uniforms: {},
+      } as Parameters<THREE.Material['onBeforeCompile']>[0];
       mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
       const bat = shader.uniforms.uBatTex?.value;
       assert.ok(bat instanceof THREE.DataTexture);
@@ -412,7 +438,9 @@ const testNoBoxManResidue = (): void => {
 const testCompiledVillageMoves = async (): Promise<void> => {
   const { life: compiled, timeStages } = compileShowcaseWorld('thornhold_basin').worldState;
   const kit = await realNpcKit(compiled!.archetypes);
-  const life = createWorldLifeController(new THREE.Group(), compiled, { npcs: kit });
+  const life = createWorldLifeController(new THREE.Group(), compiled, {
+    npcs: kit,
+  });
   const out = (stage: string): number => {
     run(life, 6, stage);
     assert.ok(life.agents.every((a) => a.position.toArray().every(Number.isFinite)));

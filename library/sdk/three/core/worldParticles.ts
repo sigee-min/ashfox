@@ -3,34 +3,18 @@ import {
   WORLD_AMBIENT_TUNING,
   type AmbientBlendMode,
   type AmbientPresetId,
+  type AmbientSpriteShape,
   type AmbientTuningSpec,
+  type WorldAmbientPreset,
+  type WorldAmbientPresetMap,
 } from '../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { WORLD_TIME_STAGES, type WorldAmbientEmitter } from '../../spec/worldManifest';
 import { threeAdapter } from './adapter';
 import { lifeHash, type LifeGroundPoint } from './worldLifeWalk';
 
-export type AmbientSpriteShape = 'puff' | 'voxel_cube' | 'cross_card' | 'shard';
-
-export interface AmbientRuntimePreset {
-  readonly id: AmbientPresetId;
-  readonly spawnRate: number;
-  readonly lifetime: number;
-  readonly sizeStart: number;
-  readonly sizeEnd: number;
-  readonly colorStart: string;
-  readonly colorEnd: string;
-  readonly alphaStart: number;
-  readonly alphaEnd: number;
-  readonly blend: AmbientBlendMode;
-  readonly buoyancy: number;
-  readonly drag: number;
-  readonly windCoupling: number;
-  readonly curlStrength: number;
-  readonly lit: boolean;
-  readonly emissiveGain: number;
-  readonly softFade: number;
-  readonly sprite: AmbientSpriteShape;
+/** Engine-only initial velocity kinematics kept distinct from authored `std/core/vfx/ambient` presets. */
+export interface AmbientEngineKinematics {
   readonly initSpeedY: number;
   readonly spreadSpeed: number;
 }
@@ -49,6 +33,8 @@ export interface AshfoxWorldParticleStats {
 export interface AshfoxWorldParticlesOptions {
   readonly quality?: LookQualityTier;
   readonly tuning?: AmbientTuningSpec;
+  /** Resolved authored presets from `worldState.life.ambientPresets` (`std/core/vfx/ambient.ashfox`). */
+  readonly presets?: WorldAmbientPresetMap;
 }
 
 export interface AshfoxWorldParticlesController {
@@ -67,321 +53,21 @@ export interface AshfoxWorldParticlesController {
   dispose(): void;
 }
 
-type PresetTuple = readonly [
-  id: AmbientPresetId,
-  spawnRate: number,
-  lifetime: number,
-  sizeStart: number,
-  sizeEnd: number,
-  colorStart: string,
-  colorEnd: string,
-  alphaStart: number,
-  alphaEnd: number,
-  blend: AmbientBlendMode,
-  buoyancy: number,
-  drag: number,
-  windCoupling: number,
-  curlStrength: number,
-  lit: boolean,
-  emissiveGain: number,
-  softFade: number,
-  sprite: AmbientSpriteShape,
-  initSpeedY: number,
-  spreadSpeed: number,
-];
-
-function particlePresetOf(t: PresetTuple): AmbientRuntimePreset {
-  return Object.freeze({
-    id: t[0],
-    spawnRate: t[1],
-    lifetime: t[2],
-    sizeStart: t[3],
-    sizeEnd: t[4],
-    colorStart: t[5],
-    colorEnd: t[6],
-    alphaStart: t[7],
-    alphaEnd: t[8],
-    blend: t[9],
-    buoyancy: t[10],
-    drag: t[11],
-    windCoupling: t[12],
-    curlStrength: t[13],
-    lit: t[14],
-    emissiveGain: t[15],
-    softFade: t[16],
-    sprite: t[17],
-    initSpeedY: t[18],
-    spreadSpeed: t[19],
-  });
-}
-
-/** Resolved preset table matching `library/std/core/vfx/ambient.ashfox`. */
-export const AMBIENT_RUNTIME_PRESETS: Readonly<Record<AmbientPresetId, AmbientRuntimePreset>> =
+/** Engine-only kinematics per preset id (authored fields come solely from `worldState.life.ambientPresets`). */
+export const AMBIENT_ENGINE_KINEMATICS: Readonly<Record<AmbientPresetId, AmbientEngineKinematics>> =
   Object.freeze({
-    hearth_flame: particlePresetOf([
-      'hearth_flame',
-      14,
-      0.75,
-      0.24,
-      0.08,
-      '#fff0b8',
-      '#e85214',
-      0.9,
-      0,
-      'additive',
-      1.6,
-      0.4,
-      0.2,
-      0.35,
-      false,
-      1.8,
-      0.25,
-      'puff',
-      0.35,
-      0.14,
-    ]),
-    ember: particlePresetOf([
-      'ember',
-      6,
-      1.8,
-      0.06,
-      0.02,
-      '#ffd478',
-      '#b8320e',
-      0.95,
-      0,
-      'additive',
-      1.1,
-      0.65,
-      0.45,
-      0.75,
-      false,
-      2.2,
-      0.15,
-      'voxel_cube',
-      0.55,
-      0.32,
-    ]),
-    chimney_smoke: particlePresetOf([
-      'chimney_smoke',
-      3,
-      7.5,
-      0.35,
-      1.45,
-      '#bdc2cc',
-      '#7c828c',
-      0.42,
-      0,
-      'alpha',
-      0.95,
-      0.25,
-      0.7,
-      0.45,
-      true,
-      0,
-      1.2,
-      'puff',
-      0.35,
-      0.12,
-    ]),
-    firefly: particlePresetOf([
-      'firefly',
-      2.5,
-      4.2,
-      0.08,
-      0.06,
-      '#e8ff7a',
-      '#a8e838',
-      0.85,
-      0,
-      'additive',
-      0.08,
-      0.9,
-      0.15,
-      0.95,
-      false,
-      2.4,
-      0.3,
-      'puff',
-      0.05,
-      0.18,
-    ]),
-    sun_dust: particlePresetOf([
-      'sun_dust',
-      4,
-      5.5,
-      0.05,
-      0.04,
-      '#fff4d4',
-      '#ffe2a8',
-      0.32,
-      0,
-      'additive',
-      -0.04,
-      1.1,
-      0.1,
-      0.4,
-      false,
-      0.6,
-      0.5,
-      'puff',
-      0,
-      0.06,
-    ]),
-    leaf_fall: particlePresetOf([
-      'leaf_fall',
-      3.5,
-      6,
-      0.14,
-      0.14,
-      '#8ca844',
-      '#c88632',
-      0.92,
-      0,
-      'alpha',
-      -0.65,
-      0.85,
-      0.8,
-      0.85,
-      true,
-      0,
-      0.2,
-      'cross_card',
-      -0.1,
-      0.22,
-    ]),
-    petal_fall: particlePresetOf([
-      'petal_fall',
-      4,
-      5.2,
-      0.11,
-      0.1,
-      '#ffd8e4',
-      '#f2a6be',
-      0.88,
-      0,
-      'alpha',
-      -0.45,
-      1,
-      0.9,
-      0.9,
-      true,
-      0,
-      0.2,
-      'cross_card',
-      -0.08,
-      0.24,
-    ]),
-    fountain_mist: particlePresetOf([
-      'fountain_mist',
-      8,
-      2.4,
-      0.28,
-      0.72,
-      '#dceef8',
-      '#ffffff',
-      0.28,
-      0,
-      'alpha',
-      0.35,
-      0.75,
-      0.55,
-      0.5,
-      true,
-      0,
-      0.8,
-      'puff',
-      0.25,
-      0.36,
-    ]),
-    shore_mist: particlePresetOf([
-      'shore_mist',
-      3,
-      4.8,
-      0.65,
-      1.6,
-      '#d4e8f4',
-      '#eef6fa',
-      0.2,
-      0,
-      'alpha',
-      0.15,
-      0.6,
-      0.65,
-      0.35,
-      true,
-      0,
-      1.4,
-      'puff',
-      0.08,
-      0.22,
-    ]),
-    splash: particlePresetOf([
-      'splash',
-      12,
-      0.65,
-      0.1,
-      0.05,
-      '#e6f4fc',
-      '#b8daf0',
-      0.75,
-      0,
-      'alpha',
-      -4.2,
-      0.3,
-      0.25,
-      0.2,
-      true,
-      0,
-      0.15,
-      'shard',
-      1.85,
-      0.85,
-    ]),
-    rain: particlePresetOf([
-      'rain',
-      45,
-      1.4,
-      0.04,
-      0.04,
-      '#c8dcf0',
-      '#a8c4dc',
-      0.48,
-      0.12,
-      'alpha',
-      -14,
-      0.05,
-      0.45,
-      0.05,
-      true,
-      0,
-      0.4,
-      'shard',
-      -2.5,
-      0.15,
-    ]),
-    snow: particlePresetOf([
-      'snow',
-      24,
-      5.5,
-      0.09,
-      0.08,
-      '#f4f8ff',
-      '#dce8f8',
-      0.82,
-      0,
-      'alpha',
-      -1.2,
-      0.75,
-      0.85,
-      0.65,
-      true,
-      0,
-      0.4,
-      'puff',
-      -0.2,
-      0.25,
-    ]),
+    hearth_flame: Object.freeze({ initSpeedY: 0.35, spreadSpeed: 0.14 }),
+    ember: Object.freeze({ initSpeedY: 0.55, spreadSpeed: 0.32 }),
+    chimney_smoke: Object.freeze({ initSpeedY: 0.35, spreadSpeed: 0.12 }),
+    firefly: Object.freeze({ initSpeedY: 0.05, spreadSpeed: 0.18 }),
+    sun_dust: Object.freeze({ initSpeedY: 0, spreadSpeed: 0.06 }),
+    leaf_fall: Object.freeze({ initSpeedY: -0.1, spreadSpeed: 0.22 }),
+    petal_fall: Object.freeze({ initSpeedY: -0.08, spreadSpeed: 0.24 }),
+    fountain_mist: Object.freeze({ initSpeedY: 0.25, spreadSpeed: 0.36 }),
+    shore_mist: Object.freeze({ initSpeedY: 0.08, spreadSpeed: 0.22 }),
+    splash: Object.freeze({ initSpeedY: 1.85, spreadSpeed: 0.85 }),
+    rain: Object.freeze({ initSpeedY: -2.5, spreadSpeed: 0.15 }),
+    snow: Object.freeze({ initSpeedY: -0.2, spreadSpeed: 0.25 }),
   });
 
 const PARTICLE_SPRITE_CODES: Readonly<Record<AmbientSpriteShape, number>> = Object.freeze({
@@ -392,6 +78,8 @@ const PARTICLE_SPRITE_CODES: Readonly<Record<AmbientSpriteShape, number>> = Obje
 });
 
 const PARTICLE_TEX_COLS = 8;
+const PARTICLE_TARGET_ROWS = 512;
+const PARTICLE_MAX_EMITTERS_PER_ROW = 512;
 const PARTICLE_STAGE_FADE_S = 2.0;
 const PARTICLE_WIND_BLEND_S = 2.5;
 const PARTICLE_PERIOD_S = 6300;
@@ -411,20 +99,23 @@ interface PackedAmbientEmitter {
   readonly weatherGate: string;
   readonly stageMask: number;
   readonly baseCount: number;
-  readonly minX: number;
-  readonly minY: number;
-  readonly minZ: number;
-  readonly maxX: number;
-  readonly maxY: number;
-  readonly maxZ: number;
-  readonly centerX: number;
-  readonly centerY: number;
-  readonly centerZ: number;
-  readonly boundRadius: number;
+  readonly distMinX: number;
+  readonly distMinY: number;
+  readonly distMinZ: number;
+  readonly distMaxX: number;
+  readonly distMaxY: number;
+  readonly distMaxZ: number;
+  readonly boundMinX: number;
+  readonly boundMinY: number;
+  readonly boundMinZ: number;
+  readonly boundMaxX: number;
+  readonly boundMaxY: number;
+  readonly boundMaxZ: number;
+  readonly windExtentFactor: number;
 }
 
 interface ParticleBucket {
-  readonly geometry: THREE.InstancedBufferGeometry;
+  geometry: THREE.InstancedBufferGeometry;
   readonly material: THREE.ShaderMaterial;
   readonly mesh: THREE.Mesh;
   readonly maxPossible: number;
@@ -451,15 +142,16 @@ interface ParticleRuntimeScratch {
   readonly bucketCursor: Int32Array;
   readonly frustum: THREE.Frustum;
   readonly projScreen: THREE.Matrix4;
+  readonly invGroup: THREE.Matrix4;
+  readonly viewerPos: THREE.Vector3;
   readonly tmpBox: THREE.Box3;
-  readonly tmpSphere: THREE.Sphere;
 }
 
 function particleWeatherGate(preset: AmbientPresetId): string {
   return preset === 'rain' ? 'rain' : preset === 'snow' ? 'snowstorm' : '';
 }
 
-function particleBaseCount(emitter: WorldAmbientEmitter, preset: AmbientRuntimePreset): number {
+function particleBaseCount(emitter: WorldAmbientEmitter, preset: WorldAmbientPreset): number {
   const raw = preset.spawnRate * preset.lifetime * emitter.rateScale;
   if (emitter.shape === 'point') return Math.max(1, Math.min(256, Math.round(raw)));
   const dx = Math.max(1, emitter.max[0] - emitter.min[0]);
@@ -472,7 +164,8 @@ function writeParticleEmitterRow(
   data: Float32Array,
   row: number,
   emitter: WorldAmbientEmitter,
-  preset: AmbientRuntimePreset,
+  preset: WorldAmbientPreset,
+  kinematics: AmbientEngineKinematics,
   colorScratch: THREE.Color,
 ): void {
   const base = row * PARTICLE_TEX_COLS * 4;
@@ -509,25 +202,57 @@ function writeParticleEmitterRow(
   data[base + 25] = (emitter.stageMask & 2) !== 0 ? 1 : 0;
   data[base + 26] = (emitter.stageMask & 4) !== 0 ? 1 : 0;
   data[base + 27] = (emitter.stageMask & 8) !== 0 ? 1 : 0;
-  data[base + 28] = preset.initSpeedY;
-  data[base + 29] = preset.spreadSpeed;
+  data[base + 28] = kinematics.initSpeedY;
+  data[base + 29] = kinematics.spreadSpeed;
   data[base + 30] = 1;
   data[base + 31] = preset.lit ? 1 : 0;
+}
+
+function particleIntegrateBounds(
+  lifetime: number,
+  drag: number,
+): { readonly d1: number; readonly d2: number; readonly w: number } {
+  const t = Math.max(lifetime, 0.05);
+  const k = Math.max(drag, 0);
+  const x = k * t;
+  let d1 = t * (1 - 0.5 * x + x * x * 0.1666667);
+  let d2 = t * t * (0.5 - x * 0.1666667 + x * x * 0.0416667);
+  if (x > 0.001) {
+    const decay = 1 - Math.exp(-x);
+    d1 = decay / k;
+    d2 = (x - decay) / (k * k);
+  }
+  return { d1, d2, w: Math.max(t - d1, 0) };
 }
 
 function buildPackedAmbientEmitter(
   row: number,
   bucketIndex: number,
   emitter: WorldAmbientEmitter,
-  preset: AmbientRuntimePreset,
+  preset: WorldAmbientPreset,
+  kinematics: AmbientEngineKinematics,
+  tuning: AmbientTuningSpec,
 ): PackedAmbientEmitter {
-  const drift = Math.max(
-    2,
-    Math.min(18, Math.abs(preset.buoyancy) * preset.lifetime * 0.65 + preset.sizeEnd * 2),
-  );
-  if (emitter.shape === 'point') {
+  const safeLife = Math.max(preset.lifetime, 0.05);
+  const { d1, d2, w } = particleIntegrateBounds(safeLife, preset.drag);
+  const horizSpread = Math.abs(kinematics.spreadSpeed) * d1;
+  const vy0 = kinematics.initSpeedY * 0.75;
+  const vy1 = kinematics.initSpeedY * 1.25;
+  const dispMinY = Math.min(0, vy0, vy1) * d1 + Math.min(0, preset.buoyancy * d2);
+  const dispMaxY = Math.max(0, vy0, vy1) * d1 + Math.max(0, preset.buoyancy * d2);
+  const curlPad = 4 * Math.max(0, preset.curlStrength) * Math.min(1, safeLife * 0.85);
+  const isPoint = emitter.shape === 'point';
+  const radius = emitter.preset === 'chimney_smoke' ? emitter.radius : 0.22;
+  const radiusBoost = isPoint ? Math.min(1.8, Math.max(1.0, radius / 0.5)) : 1.0;
+  const spritePad = 1.45 * Math.max(preset.sizeStart, preset.sizeEnd, 0) * radiusBoost * 1.2;
+  const padXZ = horizSpread + curlPad + spritePad;
+  const padY = curlPad + spritePad;
+  const windExtentFactor = Math.max(0, preset.windCoupling * tuning.windCouplingScale) * w;
+
+  if (isPoint) {
     const [x, y, z] = emitter.position;
-    const r = (emitter.preset === 'chimney_smoke' ? emitter.radius : 0.25) + drift;
+    const spawnXZ = radius * 0.5;
+    const spawnY = radius * 0.1;
     return {
       row,
       bucketIndex,
@@ -536,23 +261,24 @@ function buildPackedAmbientEmitter(
       weatherGate: particleWeatherGate(emitter.preset),
       stageMask: emitter.stageMask,
       baseCount: particleBaseCount(emitter, preset),
-      minX: x - r,
-      minY: y - drift,
-      minZ: z - r,
-      maxX: x + r,
-      maxY: y + r,
-      maxZ: z + r,
-      centerX: x,
-      centerY: y + (preset.buoyancy > 0 ? drift * 0.4 : 0),
-      centerZ: z,
-      boundRadius: r,
+      distMinX: x,
+      distMinY: y,
+      distMinZ: z,
+      distMaxX: x,
+      distMaxY: y,
+      distMaxZ: z,
+      boundMinX: x - spawnXZ - padXZ,
+      boundMinY: y - spawnY + dispMinY - padY,
+      boundMinZ: z - spawnXZ - padXZ,
+      boundMaxX: x + spawnXZ + padXZ,
+      boundMaxY: y + spawnY + dispMaxY + padY,
+      boundMaxZ: z + spawnXZ + padXZ,
+      windExtentFactor,
     };
   }
   const [minX, minY, minZ] = emitter.min;
   const [maxX, maxY, maxZ] = emitter.max;
-  const cx = (minX + maxX) * 0.5;
-  const cy = (minY + maxY) * 0.5;
-  const cz = (minZ + maxZ) * 0.5;
+  const spawnMaxY = emitter.shape === 'surface' ? minY + Math.min(maxY - minY, 0.35) : maxY;
   return {
     row,
     bucketIndex,
@@ -561,28 +287,28 @@ function buildPackedAmbientEmitter(
     weatherGate: particleWeatherGate(emitter.preset),
     stageMask: emitter.stageMask,
     baseCount: particleBaseCount(emitter, preset),
-    minX: minX - drift,
-    minY: minY - drift,
-    minZ: minZ - drift,
-    maxX: maxX + drift,
-    maxY: maxY + drift,
-    maxZ: maxZ + drift,
-    centerX: cx,
-    centerY: cy,
-    centerZ: cz,
-    boundRadius: Math.hypot(maxX - cx, maxY - cy, maxZ - cz) + drift,
+    distMinX: minX,
+    distMinY: minY,
+    distMinZ: minZ,
+    distMaxX: maxX,
+    distMaxY: maxY,
+    distMaxZ: maxZ,
+    boundMinX: minX - padXZ,
+    boundMinY: minY + dispMinY - padY,
+    boundMinZ: minZ - padXZ,
+    boundMaxX: maxX + padXZ,
+    boundMaxY: spawnMaxY + dispMaxY + padY,
+    boundMaxZ: maxZ + padXZ,
+    windExtentFactor,
   };
 }
 
-function createParticleBucket(
-  sprite: AmbientSpriteShape,
-  blend: AmbientBlendMode,
-  capacity: number,
-  maxPossible: number,
-  uniforms: ParticleSharedUniforms,
-  vertexShader: string,
-  fragmentShader: string,
-): ParticleBucket {
+function createParticleGeometry(capacity: number): {
+  readonly geometry: THREE.InstancedBufferGeometry;
+  readonly metaArray: Float32Array;
+  readonly metaAttr: THREE.InstancedBufferAttribute;
+  readonly capacity: number;
+} {
   const quad = new THREE.PlaneGeometry(2, 2);
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setIndex(quad.index);
@@ -595,6 +321,19 @@ function createParticleBucket(
   metaAttr.setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('aInstanceMeta', metaAttr);
   geometry.instanceCount = 0;
+  return { geometry, metaArray, metaAttr, capacity: safeCap };
+}
+
+function createParticleBucket(
+  sprite: AmbientSpriteShape,
+  blend: AmbientBlendMode,
+  capacity: number,
+  maxPossible: number,
+  uniforms: ParticleSharedUniforms,
+  vertexShader: string,
+  fragmentShader: string,
+): ParticleBucket {
+  const { geometry, metaArray, metaAttr, capacity: safeCap } = createParticleGeometry(capacity);
 
   const isAdditive = blend === 'additive';
   const material = new THREE.ShaderMaterial({
@@ -624,7 +363,15 @@ function createParticleBucket(
   mesh.userData.ashfoxCastShadow = false;
   mesh.raycast = () => {};
 
-  return { geometry, material, mesh, maxPossible, capacity: safeCap, metaArray, metaAttr };
+  return {
+    geometry,
+    material,
+    mesh,
+    maxPossible,
+    capacity: safeCap,
+    metaArray,
+    metaAttr,
+  };
 }
 
 function advanceParticleStage(
@@ -686,13 +433,9 @@ function particleDistanceToViewer(
   vz: number,
   use3d: boolean,
 ): number {
-  if (em.shapeCode === 0) {
-    const dy = use3d ? vy - em.centerY : 0;
-    return Math.hypot(vx - em.centerX, dy, vz - em.centerZ);
-  }
-  const cx = vx < em.minX ? em.minX : vx > em.maxX ? em.maxX : vx;
-  const cy = use3d ? (vy < em.minY ? em.minY : vy > em.maxY ? em.maxY : vy) : 0;
-  const cz = vz < em.minZ ? em.minZ : vz > em.maxZ ? em.maxZ : vz;
+  const cx = vx < em.distMinX ? em.distMinX : vx > em.distMaxX ? em.distMaxX : vx;
+  const cy = use3d ? (vy < em.distMinY ? em.distMinY : vy > em.distMaxY ? em.distMaxY : vy) : 0;
+  const cz = vz < em.distMinZ ? em.distMinZ : vz > em.distMaxZ ? em.distMaxZ : vz;
   return Math.hypot(vx - cx, use3d ? vy - cy : 0, vz - cz);
 }
 
@@ -735,7 +478,10 @@ function distributeParticleBudget(
 function cullAmbientEmitters(
   packed: readonly PackedAmbientEmitter[],
   bucketCount: number,
+  group: THREE.Group,
   stage: THREE.Vector4,
+  windX: number,
+  windZ: number,
   weather: string,
   maxDist: number,
   fadeRatio: number,
@@ -744,14 +490,25 @@ function cullAmbientEmitters(
   camera?: THREE.Camera,
 ): void {
   const hasCamera = camera !== undefined;
-  if (hasCamera) {
-    scratch.projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    scratch.frustum.setFromProjectionMatrix(scratch.projScreen);
-  }
   const hasViewer = hasCamera || viewer !== undefined;
-  const vx = hasCamera ? camera.position.x : (viewer?.x ?? 0);
-  const vy = hasCamera ? camera.position.y : 0;
-  const vz = hasCamera ? camera.position.z : (viewer?.z ?? 0);
+  if (hasCamera) {
+    camera.updateWorldMatrix(true, false);
+    group.updateWorldMatrix(true, false);
+    scratch.projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    scratch.projScreen.multiply(group.matrixWorld);
+    scratch.frustum.setFromProjectionMatrix(scratch.projScreen);
+    scratch.viewerPos.setFromMatrixPosition(camera.matrixWorld);
+    scratch.invGroup.copy(group.matrixWorld).invert();
+    scratch.viewerPos.applyMatrix4(scratch.invGroup);
+  } else if (viewer !== undefined) {
+    group.updateWorldMatrix(true, false);
+    scratch.viewerPos.set(viewer.x, 0, viewer.z);
+    scratch.invGroup.copy(group.matrixWorld).invert();
+    scratch.viewerPos.applyMatrix4(scratch.invGroup);
+  }
+  const vx = scratch.viewerPos.x;
+  const vy = hasCamera ? scratch.viewerPos.y : 0;
+  const vz = scratch.viewerPos.z;
   const fadeStart = maxDist * fadeRatio;
   const fadeSpan = Math.max(1e-3, maxDist - fadeStart);
 
@@ -775,20 +532,30 @@ function cullAmbientEmitters(
     }
     if (dScale <= 0.005) continue;
 
-    if (hasCamera && !particleInFrustum(em, scratch)) continue;
+    if (hasCamera && !particleInFrustum(em, windX, windZ, scratch)) continue;
     scratch.distScale[i] = dScale;
     scratch.desired[i] = Math.max(1, Math.round(em.baseCount * dScale));
   }
 }
 
-function particleInFrustum(em: PackedAmbientEmitter, scratch: ParticleRuntimeScratch): boolean {
-  if (em.shapeCode === 0) {
-    scratch.tmpSphere.center.set(em.centerX, em.centerY, em.centerZ);
-    scratch.tmpSphere.radius = em.boundRadius;
-    return scratch.frustum.intersectsSphere(scratch.tmpSphere);
-  }
-  scratch.tmpBox.min.set(em.minX, em.minY, em.minZ);
-  scratch.tmpBox.max.set(em.maxX, em.maxY, em.maxZ);
+function particleInFrustum(
+  em: PackedAmbientEmitter,
+  windX: number,
+  windZ: number,
+  scratch: ParticleRuntimeScratch,
+): boolean {
+  const wx = windX * em.windExtentFactor;
+  const wz = windZ * em.windExtentFactor;
+  scratch.tmpBox.min.set(
+    em.boundMinX + (wx < 0 ? wx : 0),
+    em.boundMinY,
+    em.boundMinZ + (wz < 0 ? wz : 0),
+  );
+  scratch.tmpBox.max.set(
+    em.boundMaxX + (wx > 0 ? wx : 0),
+    em.boundMaxY,
+    em.boundMaxZ + (wz > 0 ? wz : 0),
+  );
   return scratch.frustum.intersectsBox(scratch.tmpBox);
 }
 
@@ -877,11 +644,16 @@ export function createWorldParticlesController(
     ...source.filter((e) => e.shape !== 'point'),
   ];
   const emitterCount = ordered.length;
-  const texHeight = Math.max(1, emitterCount);
-  const texData = new Float32Array(PARTICLE_TEX_COLS * texHeight * 4);
+  const emittersPerRow = Math.min(
+    PARTICLE_MAX_EMITTERS_PER_ROW,
+    Math.max(1, Math.ceil(emitterCount / PARTICLE_TARGET_ROWS)),
+  );
+  const texWidth = emittersPerRow * PARTICLE_TEX_COLS;
+  const texHeight = Math.max(1, Math.ceil(emitterCount / emittersPerRow));
+  const texData = new Float32Array(texWidth * texHeight * 4);
   const emitterTex = new THREE.DataTexture(
     texData,
-    PARTICLE_TEX_COLS,
+    texWidth,
     texHeight,
     THREE.RGBAFormat,
     THREE.FloatType,
@@ -894,10 +666,12 @@ export function createWorldParticlesController(
   const uniforms: ParticleSharedUniforms = {
     time: { value: 0 },
     stage: { value: new THREE.Vector4(0, 1, 0, 0) },
-    wind: { value: new THREE.Vector2(PARTICLE_CALM_WIND.x, PARTICLE_CALM_WIND.z) },
+    wind: {
+      value: new THREE.Vector2(PARTICLE_CALM_WIND.x, PARTICLE_CALM_WIND.z),
+    },
     skyTint: { value: new THREE.Vector3(1, 1, 1) },
     emitterTex: { value: emitterTex },
-    emitterTexSize: { value: new THREE.Vector2(PARTICLE_TEX_COLS, texHeight) },
+    emitterTexSize: { value: new THREE.Vector2(texWidth, texHeight) },
   };
 
   const bucketSpecs: {
@@ -908,20 +682,30 @@ export function createWorldParticlesController(
   const bucketLookup = new Map<string, number>();
   const packed: PackedAmbientEmitter[] = [];
   const colorScratch = new THREE.Color();
+  const presets = options.presets;
   for (let i = 0; i < emitterCount; i += 1) {
     const em = ordered[i]!;
-    const preset = AMBIENT_RUNTIME_PRESETS[em.preset];
+    const preset = presets?.[em.preset];
+    if (!preset) {
+      emitterTex.dispose();
+      throw new Error(`Ashfox world particles: missing resolved ambient preset "${em.preset}"`);
+    }
+    const kinematics = AMBIENT_ENGINE_KINEMATICS[em.preset];
     const key = `${preset.sprite}:${preset.blend}`;
     let bIdx = bucketLookup.get(key);
     if (bIdx === undefined) {
       bIdx = bucketSpecs.length;
       bucketLookup.set(key, bIdx);
-      bucketSpecs.push({ sprite: preset.sprite, blend: preset.blend, maxPossible: 0 });
+      bucketSpecs.push({
+        sprite: preset.sprite,
+        blend: preset.blend,
+        maxPossible: 0,
+      });
     }
-    const item = buildPackedAmbientEmitter(i, bIdx, em, preset);
+    const item = buildPackedAmbientEmitter(i, bIdx, em, preset, kinematics, tuning);
     packed.push(item);
     bucketSpecs[bIdx]!.maxPossible += item.baseCount;
-    writeParticleEmitterRow(texData, i, em, preset, colorScratch);
+    writeParticleEmitterRow(texData, i, em, preset, kinematics, colorScratch);
   }
   emitterTex.needsUpdate = true;
 
@@ -955,8 +739,9 @@ export function createWorldParticlesController(
     bucketCursor: new Int32Array(buckets.length),
     frustum: new THREE.Frustum(),
     projScreen: new THREE.Matrix4(),
+    invGroup: new THREE.Matrix4(),
+    viewerPos: new THREE.Vector3(),
     tmpBox: new THREE.Box3(),
-    tmpSphere: new THREE.Sphere(),
   };
 
   let snap = true;
@@ -975,11 +760,14 @@ export function createWorldParticlesController(
         const bucket = buckets[b]!;
         const needed = Math.max(1, Math.min(tierSpec.ambientParticlesMax, bucket.maxPossible));
         if (needed <= bucket.capacity) continue;
-        bucket.metaArray = new Float32Array(needed * 2);
-        bucket.metaAttr = new THREE.InstancedBufferAttribute(bucket.metaArray, 2);
-        bucket.metaAttr.setUsage(THREE.DynamicDrawUsage);
-        bucket.geometry.setAttribute('aInstanceMeta', bucket.metaAttr);
-        bucket.capacity = needed;
+        const oldGeometry = bucket.geometry;
+        const next = createParticleGeometry(needed);
+        bucket.geometry = next.geometry;
+        bucket.metaArray = next.metaArray;
+        bucket.metaAttr = next.metaAttr;
+        bucket.capacity = next.capacity;
+        bucket.mesh.geometry = next.geometry;
+        oldGeometry.dispose();
       }
       scratch.prevAlloc.fill(-1);
     },
@@ -998,7 +786,10 @@ export function createWorldParticlesController(
       cullAmbientEmitters(
         packed,
         buckets.length,
+        group,
         uniforms.stage.value,
+        uniforms.wind.value.x,
+        uniforms.wind.value.y,
         weather,
         tierSpec.ambientDistanceM,
         fadeRatio,

@@ -207,7 +207,9 @@ function createWorldHandle(
     if (renderer) initRenderer = renderer;
     if (camera) camera.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
     if (!atmosphere) {
-      atmosphere = createAshfoxWorldAtmosphere(scene, renderer, { quality: worldOpts?.quality });
+      atmosphere = createAshfoxWorldAtmosphere(scene, renderer, {
+        quality: worldOpts?.quality,
+      });
       atmosphere.attach(root, camera);
       atmosphere.setEnabled(true);
       const st = manifest.worldState?.timeStages.find((s) => s.stage === activeTime);
@@ -367,7 +369,7 @@ function createWorldHandle(
         windVec,
         camera?.position,
         camera,
-        atmosphere?.getWaterEnv().skyColor,
+        atmosphere?.getSkyColor(),
         activeWeather,
       );
       updateWater(dt);

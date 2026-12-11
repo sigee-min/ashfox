@@ -15,6 +15,7 @@ import {
   createWorldParticlesController,
   type AshfoxWorldParticlesController,
 } from './worldParticles';
+import type { WorldAmbientPresetMap } from '../../spec/ambient';
 import type { LookQualityTier } from '../../spec/look';
 import { WORLD_TIME_STAGES, type WorldAmbientEmitter } from '../../spec/worldManifest';
 
@@ -28,6 +29,7 @@ export interface AshfoxWorldBirdFlock {
 
 /** The moving part of `manifest.worldState.life`. */
 export interface AshfoxWorldLifeMeta {
+  readonly ambientPresets?: WorldAmbientPresetMap;
   readonly ambientEmitters: readonly WorldAmbientEmitter[];
   readonly residents: readonly {
     readonly id: string;
@@ -257,7 +259,10 @@ function easeLifeUniforms(
 
 /** Residents render only as loaded showcase archetypes; a world with residents and no kit fails. */
 function createLifeNpcs(
-  residents: readonly { readonly walker: LifeWalker; readonly archetype: string }[],
+  residents: readonly {
+    readonly walker: LifeWalker;
+    readonly archetype: string;
+  }[],
   kit: AshfoxWorldNpcKit | undefined,
 ): LifeNpcs | undefined {
   if (residents.length === 0) return undefined;
@@ -318,6 +323,7 @@ export function createWorldLifeController(
     if (life?.ambientEmitters.length) {
       particles = createWorldParticlesController(group, life.ambientEmitters, {
         ...(quality ? { quality } : {}),
+        ...(life.ambientPresets ? { presets: life.ambientPresets } : {}),
       });
     }
     if (life?.flocks.length) drifting.push(createLifeBirds(life.flocks, uniforms));

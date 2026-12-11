@@ -47,7 +47,10 @@ const loadObservationNpcs = async (
     ? loadWorldNpcKit(life.archetypes, {
         resolve: (path) => resolveRelUrl(path, manifestUrl),
         fetchFn: fetch,
-        acquire: async (url) => ({ ...(await loadGlb(loader, url)), animations: [] }),
+        acquire: async (url) => ({
+          ...(await loadGlb(loader, url)),
+          animations: [],
+        }),
         release: (template) => disposeGlbTree(template.scene),
       })
     : undefined;
@@ -241,10 +244,16 @@ const applyWorldObservationAtmo = (
   const targetStage = requestedStage ?? state?.defaultStage;
   const stage = state?.timeStages.find((entry) => entry.stage === targetStage);
   if (stage && (requestedStage !== undefined || weather.fogMultiplier !== 1)) {
-    atmo.setStage(stage, { weatherMultiplier: weather.fogMultiplier, bake: true });
+    atmo.setStage(stage, {
+      weatherMultiplier: weather.fogMultiplier,
+      bake: true,
+    });
   }
   atmo.setEnabled(true);
-  return { stageName: stage?.stage ?? state?.defaultStage ?? '', windSpeed: weather.windSpeed };
+  return {
+    stageName: stage?.stage ?? state?.defaultStage ?? '',
+    windSpeed: weather.windSpeed,
+  };
 };
 
 const disposeObservationWorld = (root: THREE.Object3D): void => {
@@ -294,7 +303,7 @@ export const renderWorldObservation = async (
     rainStreaks = createRainStreaks(camera, look.rain, windSpeed);
     if (rainStreaks) scene.add(rainStreaks);
     const wind = { x: windSpeed * 0.82, z: windSpeed * 0.57 };
-    life.update(1, stageName, wind, camera.position, camera, atmo.getWaterEnv().skyColor);
+    life.update(1, stageName, wind, camera.position, camera, atmo.getSkyColor());
     atmo.update(camera, 0);
     water = mountAshfoxWorldWater(worldRoot);
     water.update(1.2, atmo.getWaterEnv());
@@ -303,7 +312,10 @@ export const renderWorldObservation = async (
       post.setEnabled(true);
       post.render(camera);
     }
-    return { mime: 'image/png', data: canvas.toDataURL('image/png').split(',')[1]! };
+    return {
+      mime: 'image/png',
+      data: canvas.toDataURL('image/png').split(',')[1]!,
+    };
   } finally {
     if (rainStreaks) {
       rainStreaks.geometry.dispose();

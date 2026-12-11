@@ -140,17 +140,20 @@ vec4 ashfoxReadEmitterTexel(float col, float row) {
 }
 
 void main() {
-  float row = aInstanceMeta.x;
+  float emitterIdx = aInstanceMeta.x;
   float instId = aInstanceMeta.y;
+  float emittersPerRow = max(1.0, uEmitterTexSize.x / 8.0);
+  float texRow = floor((emitterIdx + 0.5) / emittersPerRow);
+  float baseCol = (emitterIdx - texRow * emittersPerRow) * 8.0;
 
-  vec4 t0 = ashfoxReadEmitterTexel(0.0, row);
-  vec4 t1 = ashfoxReadEmitterTexel(1.0, row);
-  vec4 t2 = ashfoxReadEmitterTexel(2.0, row);
-  vec4 t3 = ashfoxReadEmitterTexel(3.0, row);
-  vec4 t4 = ashfoxReadEmitterTexel(4.0, row);
-  vec4 t5 = ashfoxReadEmitterTexel(5.0, row);
-  vec4 t6 = ashfoxReadEmitterTexel(6.0, row);
-  vec4 t7 = ashfoxReadEmitterTexel(7.0, row);
+  vec4 t0 = ashfoxReadEmitterTexel(baseCol + 0.0, texRow);
+  vec4 t1 = ashfoxReadEmitterTexel(baseCol + 1.0, texRow);
+  vec4 t2 = ashfoxReadEmitterTexel(baseCol + 2.0, texRow);
+  vec4 t3 = ashfoxReadEmitterTexel(baseCol + 3.0, texRow);
+  vec4 t4 = ashfoxReadEmitterTexel(baseCol + 4.0, texRow);
+  vec4 t5 = ashfoxReadEmitterTexel(baseCol + 5.0, texRow);
+  vec4 t6 = ashfoxReadEmitterTexel(baseCol + 6.0, texRow);
+  vec4 t7 = ashfoxReadEmitterTexel(baseCol + 7.0, texRow);
 
   float stageLevel = clamp(dot(t6, uStage), 0.0, 1.0);
   float emitterAlpha = stageLevel * t7.z;

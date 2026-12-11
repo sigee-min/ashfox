@@ -1,9 +1,12 @@
 import {
   AMBIENT_BLEND_MODES,
   AMBIENT_PRESET_IDS,
+  AMBIENT_SPRITE_SHAPES,
   AMBIENT_STAGE_BITS,
   type AmbientBlendMode,
   type AmbientPresetId,
+  type AmbientSpriteShape,
+  type WorldAmbientPreset,
 } from '../../../../../library/sdk/spec/ambient';
 import type { Vec3 } from '../../model/identity';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
@@ -14,10 +17,9 @@ import { lexProgramSource } from '../../project/program/syntax/lex';
 import { WORLD_AMBIENT_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { SourceSpan } from '../../project/source/contract';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
-import type { VfxParticleShape } from '../../vfx/contract';
 import { isWorldPropAsset } from './village/propCatalog';
 
-const VALID_SPRITES: readonly VfxParticleShape[] = ['voxel_cube', 'shard', 'puff', 'cross_card'];
+const VALID_SPRITES: readonly AmbientSpriteShape[] = AMBIENT_SPRITE_SHAPES;
 const STAGE_TOKENS: Readonly<Record<string, number>> = {
   day: AMBIENT_STAGE_BITS.day,
   dusk: AMBIENT_STAGE_BITS.dusk,
@@ -26,26 +28,9 @@ const STAGE_TOKENS: Readonly<Record<string, number>> = {
 const ZERO_POS = { offset: 0, line: 1, column: 1 } as const;
 const ZERO_SPAN: SourceSpan = { start: ZERO_POS, end: ZERO_POS };
 
-export interface AmbientPresetSpec {
+export interface AmbientPresetSpec extends WorldAmbientPreset {
   readonly id: AmbientPresetId;
-  readonly spawnRate: number;
-  readonly lifetime: number;
-  readonly sizeStart: number;
-  readonly sizeEnd: number;
-  readonly colorStart: string;
-  readonly colorEnd: string;
-  readonly alphaStart: number;
-  readonly alphaEnd: number;
-  readonly blend: AmbientBlendMode;
-  readonly buoyancy: number;
-  readonly drag: number;
-  readonly windCoupling: number;
-  readonly curlStrength: number;
-  readonly lit: boolean;
-  readonly emissiveGain: number;
-  readonly softFade: number;
   readonly stageMask: number;
-  readonly sprite: VfxParticleShape;
 }
 
 export interface AmbientPropRule {
@@ -204,7 +189,7 @@ const parsePresetDesign = (
       file,
       `${name}.stage_mask`,
     ),
-    sprite: sprite as VfxParticleShape,
+    sprite: sprite as AmbientSpriteShape,
   });
 };
 

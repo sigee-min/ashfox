@@ -1,4 +1,11 @@
 import { round2 } from '@ashfox/internal-contracts';
+import {
+  AMBIENT_PRESET_IDS,
+  type AmbientPresetId,
+  type WorldAmbientPreset,
+  type WorldAmbientPresetMap,
+} from '../../../../../../library/sdk/spec/ambient';
+import type { WorldAmbientEmitter } from '../../../../../../library/sdk/spec/worldManifest';
 import type { ResolvedWorldAmbient } from '../ambientDesign';
 import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
 import type { WorldSunShaft, WorldWeatherPresetSpec } from '../contractWorldEnv';
@@ -36,6 +43,39 @@ const birdsOver = (
       stages: ['dawn', 'noon', 'golden_hour'],
     },
   ];
+};
+
+/** Projects resolved authored preset fields for the emitters present in a compiled world. */
+export const pickWorldAmbientPresets = (
+  ambient: ResolvedWorldAmbient,
+  emitters: readonly WorldAmbientEmitter[],
+): WorldAmbientPresetMap => {
+  const used = new Set(emitters.map((e) => e.preset));
+  const out: Partial<Record<AmbientPresetId, WorldAmbientPreset>> = {};
+  for (const id of AMBIENT_PRESET_IDS) {
+    if (!used.has(id)) continue;
+    const p = ambient.presets[id];
+    out[id] = {
+      spawnRate: p.spawnRate,
+      lifetime: p.lifetime,
+      sizeStart: p.sizeStart,
+      sizeEnd: p.sizeEnd,
+      colorStart: p.colorStart,
+      colorEnd: p.colorEnd,
+      alphaStart: p.alphaStart,
+      alphaEnd: p.alphaEnd,
+      blend: p.blend,
+      buoyancy: p.buoyancy,
+      drag: p.drag,
+      windCoupling: p.windCoupling,
+      curlStrength: p.curlStrength,
+      lit: p.lit,
+      emissiveGain: p.emissiveGain,
+      softFade: p.softFade,
+      sprite: p.sprite,
+    };
+  }
+  return out;
 };
 
 /**
@@ -76,7 +116,9 @@ export const compileWorldLife = (
   if (parts.length === 0 && ambientEmitters.length === 0) return undefined;
   const vehicles = parts.flatMap((p) => p.vehicles);
   const residents = parts.flatMap((p) => p.residents);
+  const ambientPresets = pickWorldAmbientPresets(ambient, ambientEmitters);
   return {
+    ...(Object.keys(ambientPresets).length > 0 ? { ambientPresets } : {}),
     ambientEmitters,
     soundZones: parts.flatMap((p) => p.soundZones),
     residents,

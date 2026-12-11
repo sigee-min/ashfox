@@ -799,6 +799,7 @@ export function createAshfoxWorldAtmosphere(
       fogColor: fog?.color ?? (skyMat.uniforms.uHorizon!.value as THREE.Color),
       fogDensity: attached && enabled && fog ? fog.density : 0,
     }),
+    getSkyColor: () => skyMat.uniforms.uZenith!.value as THREE.Color,
     getSunDirection: () => sunDir.clone(),
     getSunColor: () => sunColor.clone(),
     dispose() {

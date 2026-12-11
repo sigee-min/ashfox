@@ -16,6 +16,7 @@ import {
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { collectAmbientEmitters, type LitBuilding } from '../../src/compiler/world/village/ambient';
+import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
 import { WORLD_WEATHER_PRESETS } from '../../src/compiler/world/weather';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
@@ -30,7 +31,10 @@ import { compileWithStdLook } from '../support/look';
 type IsAssignable<T, U> = T extends U ? true : false;
 type EmitterFields = Pick<WorldAmbientEmitter, 'preset' | 'rateScale' | 'seed' | 'stageMask'>;
 type InvalidPoint = EmitterFields & { shape: 'point' };
-type InvalidBox = EmitterFields & { shape: 'box'; position: [number, number, number] };
+type InvalidBox = EmitterFields & {
+  shape: 'box';
+  position: [number, number, number];
+};
 const sealedPoint: IsAssignable<InvalidPoint, WorldAmbientEmitter> = false;
 const sealedBox: IsAssignable<InvalidBox, WorldAmbientEmitter> = false;
 assert.equal(sealedPoint || sealedBox, false);
@@ -346,7 +350,14 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
   );
   const life = createWorldLifeController(
     new THREE.Group(),
-    { ambientEmitters: emitters, archetypes: [], residents: [], animals: [], flocks: [] },
+    {
+      ambientPresets: pickWorldAmbientPresets(ambient, emitters),
+      ambientEmitters: emitters,
+      archetypes: [],
+      residents: [],
+      animals: [],
+      flocks: [],
+    },
     { proxies: false },
   );
   assert.equal(life.group.getObjectByName('ashfoxWorldSmoke'), undefined);
