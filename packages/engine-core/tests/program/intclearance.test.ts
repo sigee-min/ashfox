@@ -5,8 +5,11 @@ import type {
 } from '../../src/compiler/structure/interior/contract';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
+import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
+import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/sunShaft';
+import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { CardinalFacing } from '../../src/project/structure/contract';
-import { snapshotOf, solidsOf } from '../support/interior';
+import { shellOf, snapshotOf, solidsOf } from '../support/interior';
 
 const BASE_ROOM: InteriorRoomInput = {
   room_id: 'r',
@@ -45,6 +48,7 @@ const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[])
     clear_path_cells: circulation.clear_path_cells,
     corbel_blocked_cells: [],
   };
+  const nbt = lowerInteriorToVanillaNbt(room, ir);
   const audit = evaluateInteriorAudit({
     room,
     ir,
@@ -52,8 +56,9 @@ const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[])
     solids: solidsOf(room),
     sunShafts: [],
     playableMeta: emitPlayableInteriorMeta(room, ir, []),
+    nbt,
   });
-  return { circulation, audit };
+  return { circulation, audit, nbt };
 };
 
 const testWindowApertureAndCeilingClearance = (): void => {
@@ -130,5 +135,106 @@ const testWideStationAndStoryAccess = (): void => {
   assert.match(gate.message, /reachable cell/);
 };
 
+const assertOpeningVerdict = (result: ReturnType<typeof auditGeometry>, blocked: boolean): void => {
+  const { circulation, audit, nbt } = result;
+  assert.equal(nbt.clearance.passed, true);
+  assert.equal(nbt.clearance.blocked_opening_count, 0);
+  assert.equal(circulation.blocked_opening_count, blocked ? 1 : 0);
+  assert.equal(audit.metrics.blocked_opening_count, circulation.blocked_opening_count);
+  assert.equal(circulation.passed, !blocked);
+  for (const id of ['unblocked_openings', 'canonical_clearance']) {
+    assert.equal(audit.hard_gates.find((g) => g.id === id)!.passed, !blocked, id);
+  }
+  for (const id of ['vanilla_unblocked_openings', 'vanilla_clearance', 'canonical_headroom']) {
+    assert.equal(audit.hard_gates.find((g) => g.id === id)!.passed, true, id);
+  }
+};
+
+const testProjectedDisplayObstruction = (): void => {
+  for (const [kind, wall, x, z] of [
+    ['window', 'north', 5, 0],
+    ['bay_window', 'east', 10, 5],
+    ['window', 'south', 5, 10],
+    ['bay_window', 'west', 0, 5],
+  ] as const) {
+    const [dx, dz] = STEP[wall];
+    const evaluateNiche = (at_u: number) => {
+      const room: InteriorRoomInput = {
+        ...BASE_ROOM,
+        openings: [{ id: 'win', kind, wall, from: [x, 2, z], to: [x, 3, z] }],
+        volumes: [
+          {
+            id: 'display',
+            kind: 'alcove',
+            alcove_kind: 'display',
+            wall,
+            at_u,
+            width_b: 1,
+            height_b: 2,
+          },
+        ],
+      };
+      // A thin wall gets a projected niche, not a carved recess.
+      const { boxes, alcove_carves } = buildSculptedVolumes(room, new Map([['display', false]]));
+      assert.deepEqual(alcove_carves, []);
+      assert.ok(
+        boxes.some((b) => b.id === 'alc_display_bk' && b.layer === 'opaque'),
+        wall,
+      );
+      const panes = generateTranslucentWindowPanes(room).map((p) => p.box);
+      const casing = shellOf(room).boxes.filter((b) =>
+        b.semantic_tag?.startsWith('molding_window'),
+      );
+      return auditGeometry(room, [...boxes, ...panes, ...casing]);
+    };
+    const clear = evaluateNiche(2);
+    const blocked = evaluateNiche(4);
+    assertOpeningVerdict(clear, false);
+    assertOpeningVerdict(blocked, true);
+    assert.deepEqual(blocked.circulation.clear_path_cells, clear.circulation.clear_path_cells);
+    assert.equal(blocked.circulation.blocked_door_count, 0);
+    assert.ok(
+      blocked.circulation.clear_path_cells.some(([cx, , cz]) => cx === x - dx && cz === z - dz),
+    );
+  }
+};
+
+const testDoorApertureObstruction = (): void => {
+  for (const [kind, wall, x, z] of [
+    ['door', 'north', 5, 0],
+    ['arch', 'east', 10, 5],
+    ['arcade', 'south', 5, 10],
+    ['door', 'west', 0, 5],
+  ] as const) {
+    const room: InteriorRoomInput = {
+      ...BASE_ROOM,
+      openings: [{ id: 'entry', kind, wall, from: [x, 1, z], to: [x, 2, z] }],
+    };
+    const [dx, dz] = STEP[wall];
+    const casing = shellOf(room).boxes.filter((b) => b.semantic_tag === 'molding_door');
+    const blockerAt = (bx: number, bz: number): SubVoxelBoxIR => ({
+      ...beam(bx, bz, 0),
+      id: 'opaque_aperture_blocker',
+      semantic_tag: 'prop',
+      to_16: [(bx + 1) * 16, 48, (bz + 1) * 16],
+    });
+    // The same wall-cell box touches the side of the aperture, then occupies it.
+    const clear = auditGeometry(room, [...casing, blockerAt(x + Math.abs(dz), z + Math.abs(dx))]);
+    const blocked = auditGeometry(room, [...casing, blockerAt(x, z)]);
+    assertOpeningVerdict(clear, false);
+    assertOpeningVerdict(blocked, true);
+    assert.deepEqual(blocked.circulation.blocked_door_ids, ['entry']);
+    assert.equal(blocked.circulation.blocked_door_count, 1);
+    assert.equal(blocked.audit.hard_gates.find((g) => g.id === 'clear_path_bfs')!.passed, false);
+    assert.deepEqual(blocked.nbt, clear.nbt, 'vanilla lowering drops the opaque blocker');
+    assert.deepEqual(blocked.circulation.clear_path_cells, clear.circulation.clear_path_cells);
+    assert.ok(
+      blocked.circulation.clear_path_cells.some(([cx, , cz]) => cx === x - dx && cz === z - dz),
+    );
+  }
+};
+
 testWindowApertureAndCeilingClearance();
 testWideStationAndStoryAccess();
+testProjectedDisplayObstruction();
+testDoorApertureObstruction();

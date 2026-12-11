@@ -167,22 +167,37 @@ const collectRegionCells = (
 const isWindow = (op: InteriorOpeningSpan): boolean =>
   op.kind === 'window' || op.kind === 'bay_window';
 
-const windowBlocked = (op: InteriorOpeningSpan, boxes: readonly SubVoxelBoxIR[]): boolean => {
+// Opening fixtures and architectural trim are permitted to line an aperture. Do
+// not use the walkability exemption here: a wall-mounted niche or rack can leave
+// the floor walkable while blocking the opening itself.
+const OPENING_TRIM_PREFIXES = ['floor_', 'baseboard_', 'wainscot_', 'molding_', 'corner_post'];
+
+const isPermittedOpeningFixture = (box: SubVoxelBoxIR, window: boolean): boolean => {
+  const tag = box.semantic_tag ?? '';
+  if (OPENING_TRIM_PREFIXES.some((prefix) => tag.startsWith(prefix))) return true;
+  if (tag === 'drapery:curtains' || tag === 'drapery:noren') return true;
+  return window
+    ? box.layer === 'translucent' || tag.startsWith('window_pane_')
+    : tag.startsWith('partition_door');
+};
+
+const openingBlocked = (op: InteriorOpeningSpan, boxes: readonly SubVoxelBoxIR[]): boolean => {
+  const window = isWindow(op);
   const [ix, , iz] = openingInwardCell(op);
-  const sillY16 = op.from[1] * SUBVOXEL_UNITS_PER_BLOCK;
+  const bottomY16 = op.from[1] * SUBVOXEL_UNITS_PER_BLOCK + (window ? 6 : MAX_STEP_OVER_16);
   const topY16 = (op.to[1] + 1) * SUBVOXEL_UNITS_PER_BLOCK;
   return boxes.some((box) => {
-    if (!isClearanceObstacle(box)) return false;
-    if (box.to_16[1] <= sillY16 + 6 || box.from_16[1] >= topY16) return false;
+    if (isPermittedOpeningFixture(box, window)) return false;
+    if (box.to_16[1] <= bottomY16 || box.from_16[1] >= topY16) return false;
     const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
-    // Architectural overhead is evaluated by the headroom raster. It obstructs a
-    // window only when it actually enters the wall aperture, not when it lines
-    // the ceiling of the adjacent interior cell.
-    const tag = box.semantic_tag ?? '';
     const crossesAperture =
       bx0 <= op.to[0] && bx1 >= op.from[0] && bz0 <= op.to[2] && bz1 >= op.from[2];
     if (crossesAperture) return true;
-    if (tag.startsWith('ceiling_') || tag.startsWith('truss_')) return false;
+    // Non-window threshold clearance is evaluated by the headroom raster.
+    // Likewise, architectural overhead obstructs a window only when it
+    // actually enters the aperture, not when it lines the adjacent ceiling.
+    const tag = box.semantic_tag ?? '';
+    if (!window || tag.startsWith('ceiling_') || tag.startsWith('truss_')) return false;
     return ix >= bx0 && ix <= bx1 && iz >= bz0 && iz <= bz1;
   });
 };
@@ -195,11 +210,12 @@ const countBlockedOpenings = (
   const doors: string[] = [];
   let windows = 0;
   for (const op of room.openings) {
+    const geometryBlocked = openingBlocked(op, boxes);
     if (isWindow(op)) {
-      if (windowBlocked(op, boxes)) windows += 1;
+      if (geometryBlocked) windows += 1;
     } else {
       const [x, , z] = openingInwardCell(op);
-      if (!grid.reachable.has(packCellKey(x, z))) doors.push(op.id);
+      if (geometryBlocked || !grid.reachable.has(packCellKey(x, z))) doors.push(op.id);
     }
   }
   return { doors, windows };
