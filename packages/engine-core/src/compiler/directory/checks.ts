@@ -34,7 +34,9 @@ const budgetExceeded = (): never => {
   ]);
 };
 
-const accountSourceBudget = (files: readonly DirectoryFile[]) => {
+export const assertSourceBudget = (
+  files: readonly DirectoryFile[],
+): ((file: DirectoryFile) => void) => {
   if (files.length > MAX_WORKSPACE_FILES) budgetExceeded();
   let remainingFiles = MAX_WORKSPACE_FILES;
   let remainingBytes = MAX_WORKSPACE_SOURCE_BYTES;
@@ -49,10 +51,6 @@ const accountSourceBudget = (files: readonly DirectoryFile[]) => {
   return consume;
 };
 
-export const assertSourceBudget = (files: readonly DirectoryFile[]): void => {
-  accountSourceBudget(files);
-};
-
 /** Index of the closed source set, including referenced virtual modules when provided. */
 export const declaredFiles = (
   config: DirectoryWorkspace,
@@ -60,7 +58,7 @@ export const declaredFiles = (
   virtualLibraries?: ReadonlyMap<string, string>,
 ): ReadonlyMap<string, DirectoryFile> => {
   // Budget supplied sources before import discovery can read them, then charge each added module.
-  const consume = accountSourceBudget(files);
+  const consume = assertSourceBudget(files);
   const effectiveFiles = mergeVirtualLibraryFiles(files, virtualLibraries, (path, source) => {
     const file = { path, source };
     consume(file);
