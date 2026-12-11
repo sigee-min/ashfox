@@ -1,0 +1,337 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  buildStandaloneWorkspace,
+  compileDirectoryWorkspace,
+  type DirectoryFile,
+} from '@ashfox/engine-core';
+import { BuildFailure, type Artifact } from '../../../../packages/asset-build/src/bundle/contract';
+import * as deliveryContract from '../../../../packages/asset-build/src/bundle/delivery/contract';
+import { modelDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/model';
+import { deliverProductTarget } from '../../../../packages/asset-build/src/bundle/delivery/registry';
+import { spriteDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/sprite';
+import { vfxDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/vfx';
+import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
+import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
+
+const fixture = (folder: string, name: string) => {
+  const sourcePath = `assets/${folder}/${name}.ashfox`;
+  const source = fs.readFileSync(path.join(__dirname, '../../../../showcase', sourcePath), 'utf8');
+  const files = resolveStdLibraryFiles([{ path: sourcePath, source }]);
+  const { configJson } = buildStandaloneWorkspace({
+    entries: [{ name, path: sourcePath }],
+    filePaths: files.map((file) => file.path),
+  });
+  return { configuration: configJson, files, sourcePath, source };
+};
+
+const inlineFixture = (folder: string, name: string, source: string) => {
+  const sourcePath = `assets/${folder}/${name}.ashfox`;
+  const files: readonly DirectoryFile[] = resolveStdLibraryFiles([{ path: sourcePath, source }]);
+  const { configJson } = buildStandaloneWorkspace({
+    entries: [{ name, path: sourcePath }],
+    filePaths: files.map((file) => file.path),
+  });
+  return { configuration: configJson, files };
+};
+
+const fileHashes = (files: readonly Artifact[]) =>
+  files.map((file) => [file.path, createHash('sha256').update(file.bytes).digest('hex')]);
+
+const spyStrategy = <T extends deliveryContract.CompiledProduct>(
+  strategy: deliveryContract.ProductDeliveryStrategy<T>,
+) => {
+  const mutable = strategy as {
+    assertGate: typeof strategy.assertGate;
+    compileArtifacts: typeof strategy.compileArtifacts;
+  };
+  const origGate = mutable.assertGate;
+  const origCompile = mutable.compileArtifacts;
+  const gateTargets: string[] = [];
+  const compileTargets: string[] = [];
+  mutable.assertGate = (targetName, product, settings) => {
+    gateTargets.push(targetName);
+    return origGate(targetName, product, settings);
+  };
+  mutable.compileArtifacts = (target, product, context) => {
+    compileTargets.push(target.name);
+    return origCompile(target, product, context);
+  };
+  return {
+    gateTargets,
+    compileTargets,
+    restore: () => {
+      mutable.assertGate = origGate;
+      mutable.compileArtifacts = origCompile;
+    },
+  };
+};
+
+const spyGlbBudget = (failOnTarget?: string) => {
+  const mutable = deliveryContract as {
+    evaluateGlbBudget: typeof deliveryContract.evaluateGlbBudget;
+  };
+  const origBudget = mutable.evaluateGlbBudget;
+  const budgetTargets: string[] = [];
+  mutable.evaluateGlbBudget = (target, perfKind, files, sourcePath) => {
+    budgetTargets.push(target.name);
+    if (failOnTarget && target.name === failOnTarget) {
+      throw new BuildFailure(
+        'quality.gate',
+        `GLB "${target.name}" exceeded ${perfKind ?? 'prop'} performance budget: injected`,
+        3,
+      );
+    }
+    return origBudget(target, perfKind, files, sourcePath);
+  };
+  return {
+    budgetTargets,
+    restore: () => {
+      mutable.evaluateGlbBudget = origBudget;
+    },
+  };
+};
+
+const assertModelAuditOnce = async (): Promise<void> => {
+  const { configuration, files } = fixture('models', 'wall_lantern');
+  const single = [{ name: 'primary', format: 'glb', directory: 'dist/primary' }] as const;
+  const pair = [
+    { name: 'primary', format: 'glb', directory: 'dist/primary' },
+    { name: 'secondary', format: 'glb', directory: 'dist/secondary' },
+  ] as const;
+
+  const oneSpy = spyStrategy(modelDeliveryStrategy);
+  const oneBudget = spyGlbBudget();
+  try {
+    const reply = await executeWorkerTask({
+      kind: 'build-model',
+      configuration,
+      files,
+      targets: single,
+    });
+    assert.ok(reply.kind === 'build-entry' && reply.productKind === 'model');
+    assert.deepEqual(oneSpy.gateTargets, ['primary']);
+    assert.deepEqual(oneSpy.compileTargets, ['primary']);
+    assert.deepEqual(oneBudget.budgetTargets, ['primary']);
+  } finally {
+    oneSpy.restore();
+    oneBudget.restore();
+  }
+
+  const twoSpy = spyStrategy(modelDeliveryStrategy);
+  const twoBudget = spyGlbBudget();
+  let pairReply: Awaited<ReturnType<typeof executeWorkerTask>>;
+  try {
+    pairReply = await executeWorkerTask({
+      kind: 'build-model',
+      configuration,
+      files,
+      targets: pair,
+    });
+    assert.deepEqual(twoSpy.gateTargets, ['primary']);
+    assert.deepEqual(twoSpy.compileTargets, ['primary', 'secondary']);
+    assert.deepEqual(twoBudget.budgetTargets, ['primary', 'secondary']);
+  } finally {
+    twoSpy.restore();
+    twoBudget.restore();
+  }
+
+  assert.ok(pairReply.kind === 'build-entry' && pairReply.productKind === 'model');
+  const compiled = compileDirectoryWorkspace(configuration, files);
+  assert.ok(compiled.ok && compiled.products[0]?.kind === 'model');
+  const product = compiled.products[0];
+  const expected = await Promise.all(
+    pair.map((target) =>
+      deliverProductTarget(target, product, {
+        buildKey: '0000000000000000000000000000000000000000000000000000000000000000',
+        extractLineage: true,
+      }),
+    ),
+  );
+  assert.deepEqual(
+    pairReply.targets.map((t) => [t.targetName, fileHashes(t.files)]),
+    pair.map((t, i) => [t.name, fileHashes(expected[i]!.files)]),
+  );
+};
+
+const assertSpriteAuditOnce = async (): Promise<void> => {
+  const { configuration, files } = fixture('sprites', 'iron_sword');
+  const single = [{ name: 'icon_a', format: 'png', directory: 'dist/a' }] as const;
+  const pair = [
+    { name: 'icon_a', format: 'png', directory: 'dist/a' },
+    { name: 'icon_b', format: 'png', directory: 'dist/b' },
+  ] as const;
+
+  const oneSpy = spyStrategy(spriteDeliveryStrategy);
+  try {
+    const reply = await executeWorkerTask({
+      kind: 'build-sprite',
+      configuration,
+      files,
+      targets: single,
+    });
+    assert.ok(reply.kind === 'build-entry' && reply.productKind === 'sprite');
+    assert.deepEqual(oneSpy.gateTargets, ['icon_a']);
+    assert.deepEqual(oneSpy.compileTargets, ['icon_a']);
+  } finally {
+    oneSpy.restore();
+  }
+
+  const twoSpy = spyStrategy(spriteDeliveryStrategy);
+  let pairReply: Awaited<ReturnType<typeof executeWorkerTask>>;
+  try {
+    pairReply = await executeWorkerTask({
+      kind: 'build-sprite',
+      configuration,
+      files,
+      targets: pair,
+    });
+    assert.deepEqual(twoSpy.gateTargets, ['icon_a']);
+    assert.deepEqual(twoSpy.compileTargets, ['icon_a', 'icon_b']);
+  } finally {
+    twoSpy.restore();
+  }
+
+  assert.ok(pairReply.kind === 'build-entry' && pairReply.productKind === 'sprite');
+  const compiled = compileDirectoryWorkspace(configuration, files);
+  assert.ok(compiled.ok && compiled.products[0]?.kind === 'sprite');
+  const expected = await Promise.all(
+    pair.map((target) => deliverProductTarget(target, compiled.products[0]!, { buildKey: '' })),
+  );
+  assert.deepEqual(
+    pairReply.targets.map((t) => [t.targetName, fileHashes(t.files)]),
+    pair.map((t, i) => [t.name, fileHashes(expected[i]!.files)]),
+  );
+};
+
+const assertVfxAuditOnce = async (): Promise<void> => {
+  const { configuration, files } = fixture('vfx', 'hearth_embers');
+  const pair = [
+    { name: 'embers_a', format: 'glb', directory: 'dist/a' },
+    { name: 'embers_b', format: 'glb', directory: 'dist/b' },
+  ] as const;
+
+  const spy = spyStrategy(vfxDeliveryStrategy);
+  try {
+    const reply = await executeWorkerTask({
+      kind: 'build-vfx',
+      configuration,
+      files,
+      targets: pair,
+    });
+    assert.ok(reply.kind === 'build-entry' && reply.productKind === 'vfx');
+    assert.deepEqual(spy.gateTargets, ['embers_a']);
+    assert.deepEqual(spy.compileTargets, ['embers_a', 'embers_b']);
+  } finally {
+    spy.restore();
+  }
+};
+
+const BLANK_SPRITE = `ashfox 1
+sprite blank_icon {
+  import "std/sprite/item/weapon" as weapon;
+  profile = item;
+  canvas = (64px, 64px);
+  capsule dot {
+    from = (31px, 31px);
+    to = (33px, 33px);
+    radius = 1px;
+    material = weapon.steel;
+    shade { form = cylinder; model = metal; light = top_left; contrast = 2; specular = 1; }
+  }
+}`;
+
+const assertFailingGatesStopBeforeExport = async (): Promise<void> => {
+  const modelBase = fixture('models', 'wall_lantern');
+  const noProfileSource = modelBase.source.replace(/\bprofile\s*=\s*\w+\s*;/, '');
+  assert.notEqual(noProfileSource, modelBase.source, 'Expected profile declaration in fixture');
+  const badModel = inlineFixture('models', 'wall_lantern', noProfileSource);
+  const modelSpy = spyStrategy(modelDeliveryStrategy);
+  try {
+    await assert.rejects(
+      executeWorkerTask({
+        kind: 'build-model',
+        configuration: badModel.configuration,
+        files: badModel.files,
+        targets: [
+          { name: 'first_model', format: 'glb', directory: 'dist/first' },
+          { name: 'second_model', format: 'glb', directory: 'dist/second' },
+        ],
+      }),
+      (error: unknown) =>
+        error instanceof BuildFailure &&
+        error.code === 'quality.profile-required' &&
+        error.message.includes('first_model'),
+    );
+    assert.deepEqual(modelSpy.gateTargets, ['first_model']);
+    assert.deepEqual(modelSpy.compileTargets, []);
+  } finally {
+    modelSpy.restore();
+  }
+
+  const badSprite = inlineFixture('sprites', 'blank_icon', BLANK_SPRITE);
+  const spriteSpy = spyStrategy(spriteDeliveryStrategy);
+  try {
+    await assert.rejects(
+      executeWorkerTask({
+        kind: 'build-sprite',
+        configuration: badSprite.configuration,
+        files: badSprite.files,
+        targets: [
+          { name: 'first_sprite', format: 'png', directory: 'dist/first' },
+          { name: 'second_sprite', format: 'png', directory: 'dist/second' },
+        ],
+      }),
+      (error: unknown) =>
+        error instanceof BuildFailure &&
+        error.code === 'quality.gate' &&
+        error.message.includes('first_sprite'),
+    );
+    assert.deepEqual(spriteSpy.gateTargets, ['first_sprite']);
+    assert.deepEqual(spriteSpy.compileTargets, []);
+  } finally {
+    spriteSpy.restore();
+  }
+};
+
+const assertPerTargetGlbBudget = async (): Promise<void> => {
+  const { configuration, files } = fixture('models', 'wall_lantern');
+  const modelSpy = spyStrategy(modelDeliveryStrategy);
+  const budgetSpy = spyGlbBudget('over_budget_glb');
+  try {
+    await assert.rejects(
+      executeWorkerTask({
+        kind: 'build-model',
+        configuration,
+        files,
+        targets: [
+          { name: 'ok_glb', format: 'glb', directory: 'dist/ok' },
+          { name: 'over_budget_glb', format: 'glb', directory: 'dist/over' },
+        ],
+      }),
+      (error: unknown) =>
+        error instanceof BuildFailure &&
+        error.code === 'quality.gate' &&
+        error.message.includes('over_budget_glb'),
+    );
+    assert.deepEqual(modelSpy.gateTargets, ['ok_glb']);
+    assert.deepEqual(budgetSpy.budgetTargets, ['ok_glb', 'over_budget_glb']);
+  } finally {
+    modelSpy.restore();
+    budgetSpy.restore();
+  }
+};
+
+(async () => {
+  await assertModelAuditOnce();
+  await assertSpriteAuditOnce();
+  await assertVfxAuditOnce();
+  await assertFailingGatesStopBeforeExport();
+  await assertPerTargetGlbBudget();
+  console.log('deliveryaudit.test.ts passed');
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

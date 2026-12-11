@@ -8,7 +8,11 @@ import {
 import { failureFromDiagnostics } from '../bundle/failure';
 import type { Artifact, MetadataByKind } from '../bundle/contract';
 import type { DeliveryTarget, ProductByKind } from '../bundle/delivery/contract';
-import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
+import {
+  PRODUCT_DELIVERY_REGISTRY,
+  deliverAuditedTarget,
+  prepareProductDelivery,
+} from '../bundle/delivery/registry';
 import { compileWorldBundleParallel } from './worldChunkPool';
 
 const buildWorldEntryProduct = async (
@@ -62,11 +66,13 @@ export const runBuildWorldTask = async (task: {
     task.settings,
     task.chunkWorkers,
   );
+  const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;
+  const audited = prepareProductDelivery(product, firstTargetName);
   const targets = await Promise.all(
     task.targets.map(async (target) => ({
       targetName: target.name,
       files: (
-        await deliverProductTarget(target, product, {
+        await deliverAuditedTarget(audited, target, {
           buildKey: '',
         })
       ).files,
