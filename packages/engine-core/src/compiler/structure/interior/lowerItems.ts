@@ -12,6 +12,8 @@ import { OPPOSITE } from '../gridQuery';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveKind,
+  type FramedInteriorVolume,
+  type FramedPlatformVolume,
   type InteriorPropSpec,
   type InteriorVolumeSpec,
   type PartitionStyle,
@@ -98,7 +100,7 @@ const lowerNestedItems = (
 };
 
 const lowerPlatformVolume = (
-  v: Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>,
+  v: FramedPlatformVolume,
   room: StructureRoomMeta,
   arch: StyleDnaArch,
   volumes: InteriorVolumeSpec[],
@@ -114,7 +116,7 @@ const lowerPlatformVolume = (
     ...(v.from ? { from: v.from } : {}),
     size,
     height_16: v.height_16,
-    ...(v.step_facing ? { step_facing: v.step_facing } : {}),
+    edge_plan: v.edge_plan,
     ...(v.floor_pattern ? { floor_pattern: v.floor_pattern } : {}),
     ...(v.trim_tile ? { trim_tile: v.trim_tile } : {}),
     ...(v.railing ? { railing: v.railing as RailingStyle } : {}),
@@ -189,7 +191,7 @@ const lowerPartitionVolume = (
 };
 
 export const lowerVolumeAst = (
-  v: InteriorVolumeAst,
+  v: FramedInteriorVolume,
   room: StructureRoomMeta,
   volumes: InteriorVolumeSpec[],
   props: InteriorPropSpec[],

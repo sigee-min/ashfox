@@ -15,6 +15,8 @@ import {
   type FloorPatternStyle,
   type InteriorArchKind,
   type InteriorMoodKind,
+  type InteriorRoomOp,
+  type InteriorVolumeAst,
   type MoldingStyle,
   type MountSurface,
   type WainscotStyle,
@@ -66,6 +68,21 @@ export type AlcoveKind =
 export type PartitionStyle =
   'colonnade' | 'sliding_shoji' | 'fusuma' | 'glass_wall' | 'booth' | 'screen';
 
+type PlatformEdgePlan = Readonly<{ step: CardinalFacing; rail: CardinalFacing }>;
+
+/** Compiler-only volume AST with every edge resolved in the placement frame. */
+export type FramedPlatformVolume = Omit<
+  Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>,
+  'step_facing'
+> & { readonly edge_plan: PlatformEdgePlan };
+
+export type FramedInteriorVolume =
+  FramedPlatformVolume | Exclude<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>;
+
+export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes'> & {
+  readonly volumes: readonly FramedInteriorVolume[];
+};
+
 export interface PlatformVolumeSpec {
   readonly kind: 'platform' | 'sunken';
   readonly id: string;
@@ -74,7 +91,7 @@ export interface PlatformVolumeSpec {
   readonly size: IntVec2;
   /** Signed height offset in 1/16 sub-voxels: +4..+8 for platform, -4..-8 for sunken. */
   readonly height_16: number;
-  readonly step_facing?: CardinalFacing;
+  readonly edge_plan: PlatformEdgePlan;
   readonly floor_pattern?: FloorPatternStyle;
   readonly trim_tile?: string;
   readonly railing?: RailingStyle;

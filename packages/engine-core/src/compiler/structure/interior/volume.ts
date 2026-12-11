@@ -49,16 +49,19 @@ const ARCH_TIMBER: Readonly<Record<StyleDnaArch, string>> = {
   nordic: 'spruce_planks',
 };
 
-const stepBoundsFor = (
-  sf: CardinalFacing,
-  px0: number,
-  pz0: number,
-  px1: number,
-  pz1: number,
+/** Project a strip along an edge, using signed offsets outward from it. */
+const edgeBoundsFor = (
+  facing: CardinalFacing,
+  [x0, z0, x1, z1]: readonly [number, number, number, number],
+  inset: number,
+  near: number,
+  far: number,
 ): readonly [number, number, number, number] => {
-  if (sf === 'south') return [px0 + 4, pz1, px1 - 4, pz1 + 6];
-  if (sf === 'north') return [px0 + 4, pz0 - 6, px1 - 4, pz0];
-  return sf === 'east' ? [px1, pz0 + 4, px1 + 6, pz1 - 4] : [px0 - 6, pz0 + 4, px0, pz1 - 4];
+  if (facing === 'south') return [x0 + inset, z1 + near, x1 - inset, z1 + far];
+  if (facing === 'north') return [x0 + inset, z0 - far, x1 - inset, z0 - near];
+  return facing === 'east'
+    ? [x1 + near, z0 + inset, x1 + far, z1 - inset]
+    : [x0 - far, z0 + inset, x0 - near, z1 - inset];
 };
 
 const emitPlatformBoxes = (
@@ -74,7 +77,7 @@ const emitPlatformBoxes = (
   const emit = (suffix: string, b: B6, tag: string, tl = dk) =>
     pushBox(c, `vol_${spec.id}_${suffix}`, b, tag, tl, 'opaque', spec.id);
   if (spec.kind === 'platform') {
-    const [sx0, sz0, sx1, sz1] = stepBoundsFor(spec.step_facing ?? 'south', px0, pz0, px1, pz1);
+    const [sx0, sz0, sx1, sz1] = edgeBoundsFor(spec.edge_plan.step, r, 4, 0, 6);
     emit('dk', [px0, fy, pz0, px1, isGrate ? surfY - 1 : surfY, pz1], 'volume_platform');
     emit('st', [sx0, fy, sz0, sx1, fy + Math.floor(spec.height_16 / 2), sz1], 'volume_step');
     return;
@@ -148,7 +151,7 @@ const emitPlatformOrSunken = (c: VolCtx, spec: PlatformVolumeSpec): void => {
     emitRailing(
       c,
       `vol_${spec.id}_rl`,
-      [rect[0], rect[3] - 2, rect[2], rect[3]],
+      edgeBoundsFor(spec.edge_plan.rail, rect, 0, -2, 0),
       surfY,
       spec.railing,
     );

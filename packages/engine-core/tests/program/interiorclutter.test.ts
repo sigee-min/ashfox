@@ -18,6 +18,7 @@ import { moodEmissivePalette } from '../../src/compiler/structure/interior/props
 import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/sunShaft';
 import { shellOf, snapshotOf, solidsOf, solveRoom } from '../support/interior';
 
+const edge_plan = { step: 'south', rail: 'south' } as const;
 const makeRoom = (
   style_dna: StyleDna,
   props: readonly InteriorPropSpec[],
@@ -53,8 +54,8 @@ const makeRoom = (
     },
   ],
   volumes: [
-    { kind: 'platform', id: 'stage', from: [5, 8], size: [2, 2], height_16: 4 },
-    { kind: 'sunken', id: 'pit', from: [5, 5], size: [2, 2], height_16: -4 },
+    { kind: 'platform', id: 'stage', from: [5, 8], size: [2, 2], height_16: 4, edge_plan },
+    { kind: 'sunken', id: 'pit', from: [5, 5], size: [2, 2], height_16: -4, edge_plan },
   ],
   props,
   stories,
