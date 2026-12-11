@@ -9,7 +9,6 @@ import {
   buildStructureBakedMesh,
   buildStructureGlbBytes,
   collectStructureCutBands,
-  emitVfxGlb,
   encodeCanonicalPng,
   encodeRgbaBufferPng,
   formatDidYouMean,
@@ -146,6 +145,17 @@ export const extractModelGlbMeta = (asset: Prepared) =>
       }
     : undefined;
 
+/** Projects the already-emitted VFX GLB and playback metadata for capture and dev. */
+export const projectVfxPayload = (
+  product: Extract<NonNullable<Prepared['product']>, { kind: 'vfx' }>,
+) =>
+  ({
+    glb: product.glb,
+    durationSeconds: product.vfx.durationSeconds,
+    loop: product.vfx.loop,
+    flipbookManifest: product.vfx.flipbookManifest,
+  }) as const;
+
 const modelMediaPayload = (asset: Prepared): unknown => {
   const glbMeta = extractModelGlbMeta(asset);
   return {
@@ -169,17 +179,7 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
     return { png: Buffer.from(asset.sprite.png).toString('base64') };
   }
   if (asset.product?.kind === 'sound') return soundWavePayload(asset, v);
-  if (asset.product?.kind === 'vfx') {
-    const { vfx } = asset.product;
-    return {
-      vfx: {
-        glb: emitVfxGlb(vfx),
-        durationSeconds: vfx.durationSeconds,
-        loop: vfx.loop,
-        flipbookManifest: vfx.flipbookManifest,
-      },
-    };
-  }
+  if (asset.product?.kind === 'vfx') return { vfx: projectVfxPayload(asset.product) };
   throw new BuildFailure('observe.kind', 'Unsupported asset', 2);
 };
 

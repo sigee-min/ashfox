@@ -4,12 +4,16 @@ import { evaluateSoundQuality } from '@ashfox/audio-core';
 import {
   buildStructureGlbBytes,
   collectInspectRefs,
-  emitVfxGlb,
   evaluateAssetQuality,
 } from '@ashfox/engine-core';
 import type { DevViewerState } from '@ashfox/render-core';
 import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
-import { extractModelGlbMeta, renderWorldTopMedia, soundWaveBins } from '../observe/operations';
+import {
+  extractModelGlbMeta,
+  projectVfxPayload,
+  renderWorldTopMedia,
+  soundWaveBins,
+} from '../observe/operations';
 import { prepare } from '../observe/prepare';
 
 const WAVE_BINS = 128;
@@ -74,18 +78,7 @@ const attachViewerPayload = (
     }));
     return { ...base, sounds };
   }
-  if (product?.kind === 'vfx') {
-    const { vfx } = product;
-    return {
-      ...base,
-      vfx: {
-        glb: emitVfxGlb(vfx),
-        durationSeconds: vfx.durationSeconds,
-        loop: vfx.loop,
-        flipbookManifest: vfx.flipbookManifest,
-      },
-    };
-  }
+  if (product?.kind === 'vfx') return { ...base, vfx: projectVfxPayload(product) };
   if (product?.kind === 'world') {
     return {
       ...base,

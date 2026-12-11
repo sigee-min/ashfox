@@ -520,6 +520,7 @@
       "apps/cli/tests/integration/verifysound.test.ts": 364,
       "apps/cli/tests/integration/vfxblend.test.ts": 765,
       "apps/cli/tests/integration/vfxcurve.test.ts": 511,
+      "apps/cli/tests/integration/vfxobserve.test.ts": 1245,
       "apps/cli/tests/integration/workerpool.test.ts": 572,
       "apps/cli/tests/integration/workerreply.test.ts": 39210,
       "apps/cli/tests/integration/world.test.ts": 50798,
