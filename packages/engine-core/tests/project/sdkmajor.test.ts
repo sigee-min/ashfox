@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import * as THREE from 'three';
 import ts from 'typescript';
 import {
@@ -11,12 +13,28 @@ import {
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 // 1. Major-version registry & fail-closed contract.
-assert.deepEqual(SUPPORTED_SDK_MAJORS, { three: ['v185'], unity: ['v6'], godot: ['v4'] });
+assert.deepEqual(SUPPORTED_SDK_MAJORS, {
+  three: ['v185'],
+  unity: ['v6'],
+  godot: ['v4'],
+});
 assert.deepEqual(LATEST_SDK_MAJOR, { three: 'v185', unity: 'v6', godot: 'v4' });
-assert.deepEqual(parseSdkTargetSpec('three'), { target: 'three', major: 'v185' });
-assert.deepEqual(parseSdkTargetSpec('three@v185'), { target: 'three', major: 'v185' });
-assert.deepEqual(parseSdkTargetSpec('unity@v6'), { target: 'unity', major: 'v6' });
-assert.deepEqual(parseSdkTargetSpec('godot@v4'), { target: 'godot', major: 'v4' });
+assert.deepEqual(parseSdkTargetSpec('three'), {
+  target: 'three',
+  major: 'v185',
+});
+assert.deepEqual(parseSdkTargetSpec('three@v185'), {
+  target: 'three',
+  major: 'v185',
+});
+assert.deepEqual(parseSdkTargetSpec('unity@v6'), {
+  target: 'unity',
+  major: 'v6',
+});
+assert.deepEqual(parseSdkTargetSpec('godot@v4'), {
+  target: 'godot',
+  major: 'v4',
+});
 assert.equal(generateRuntimeSdk('three@v185')[0]!.fileName, 'ashfox-three.ts');
 assert.equal(generateRuntimeSdk('unity@v6').length, 6);
 assert.equal(generateRuntimeSdk('godot@v4').length, 4);
@@ -40,7 +58,10 @@ assert.match(gdActor, /fall_dead/);
 const loadThreeSdkModule = (): Record<string, unknown> => {
   const [{ content }] = generateRuntimeSdk('three@v185');
   const transpiled = ts.transpileModule(content, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
   }).outputText;
   const mod = { exports: {} as Record<string, unknown> };
   new Function('module', 'exports', 'require', transpiled)(
@@ -127,6 +148,109 @@ const runPomRebindTest = (sdkMod: Record<string, unknown>): void => {
     ) ?? [];
   assert.equal(declMatches.length, 1, 'shader patched once without duplicate sampler2DArray decl');
 };
+
+// 4. Phase 4 (#358): Godot & Unity Layer 2 core/ + Layer 3 adapters/{v4,v6}/ split invariants.
+const REPO_ROOT = path.resolve(__dirname, '../../../..');
+const countLines = (rel: string): number =>
+  fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8').split('\n').length;
+
+assert.equal(fs.existsSync(path.join(REPO_ROOT, 'library/sdk/godot/v4')), false);
+assert.equal(fs.existsSync(path.join(REPO_ROOT, 'library/sdk/unity/v6')), false);
+
+const godotCoreLoc = [
+  'library/sdk/godot/core/manifest_and_stream.gd',
+  'library/sdk/godot/core/water_and_atmo_math.gd',
+  'library/sdk/godot/core/actor_core.gd',
+  'library/sdk/godot/core/world_batch.gd',
+  'library/sdk/godot/core/world_wire.gd',
+].reduce((sum, rel) => sum + countLines(rel), 0);
+const godotAdapterLoc = countLines('library/sdk/godot/adapters/v4/adapter_v4.gd');
+assert.ok(
+  godotAdapterLoc / (godotCoreLoc + godotAdapterLoc) <= 0.15,
+  `Godot v4 adapter bridge must stay <= 15% of Godot SDK LOC (${godotAdapterLoc}/${godotCoreLoc + godotAdapterLoc})`,
+);
+
+const unityCoreFiles = [
+  'library/sdk/unity/core/ManifestAndStream.cs',
+  'library/sdk/unity/core/WaterAndAtmoMath.cs',
+  'library/sdk/unity/core/ActorCore.cs',
+  'library/sdk/unity/core/WorldWire.cs',
+];
+const unityCoreLoc = unityCoreFiles.reduce((sum, rel) => sum + countLines(rel), 0);
+const unityAdapterLoc = countLines('library/sdk/unity/adapters/v6/AdapterV6.cs');
+assert.ok(
+  unityAdapterLoc / (unityCoreLoc + unityAdapterLoc) <= 0.15,
+  `Unity v6 adapter bridge must stay <= 15% of Unity SDK LOC (${unityAdapterLoc}/${unityCoreLoc + unityAdapterLoc})`,
+);
+
+// Layer 2 core must remain free of version-specific rendering/binding APIs owned by Layer 3 adapters.
+const godotCoreFiles = [
+  'library/sdk/godot/core/manifest_and_stream.gd',
+  'library/sdk/godot/core/water_and_atmo_math.gd',
+  'library/sdk/godot/core/actor_core.gd',
+  'library/sdk/godot/core/world_batch.gd',
+  'library/sdk/godot/core/world_wire.gd',
+];
+const GODOT_FORBIDDEN_CORE_API =
+  /\bset_shader_parameter\s*\(|SubViewport\.(?:UPDATE_|new\b)|render_target_update_mode|\benv\.fog_(?:enabled|light_color|density)\b/;
+for (const rel of godotCoreFiles) {
+  const src = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+  assert.doesNotMatch(
+    src,
+    GODOT_FORBIDDEN_CORE_API,
+    `${rel} must delegate version-specific Godot rendering/binding APIs to Layer 3 adapter`,
+  );
+}
+const godotAdapterSrc = fs.readFileSync(
+  path.join(REPO_ROOT, 'library/sdk/godot/adapters/v4/adapter_v4.gd'),
+  'utf8',
+);
+assert.match(godotAdapterSrc, /set_shader_parameter\s*\(/);
+assert.match(godotAdapterSrc, /SubViewport\.UPDATE_ONCE/);
+assert.match(godotAdapterSrc, /SubViewport\.UPDATE_DISABLED/);
+
+const UNITY_FORBIDDEN_CORE_API =
+  /\bShader\.SetGlobal|\bRenderSettings\.|\bMaterialPropertyBlock\b|\bGraphics\.DrawMeshInstanced\b|\bQualitySettings\.|\bDynamicGI\./;
+for (const rel of unityCoreFiles) {
+  const src = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+  assert.doesNotMatch(
+    src,
+    UNITY_FORBIDDEN_CORE_API,
+    `${rel} must delegate version-specific Unity rendering/binding/draw APIs to Layer 3 adapter`,
+  );
+}
+const unityAdapterSrc = fs.readFileSync(
+  path.join(REPO_ROOT, 'library/sdk/unity/adapters/v6/AdapterV6.cs'),
+  'utf8',
+);
+assert.match(unityAdapterSrc, /\bShader\.SetGlobal/);
+assert.match(unityAdapterSrc, /\bRenderSettings\./);
+assert.match(unityAdapterSrc, /\bMaterialPropertyBlock\b/);
+assert.match(unityAdapterSrc, /\bGraphics\.DrawMeshInstanced\b/);
+
+for (const file of [...godot, ...unity]) {
+  assert.doesNotMatch(
+    file.content,
+    /@ashfox:(?:adapter-|water-|crowd-core|world-batch|world-wire|tuning|shaders|offhand-ik)/,
+    `${file.fileName} must not leak unresolved composition markers`,
+  );
+}
+const gdRuntime = godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+const csRuntime = unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
+for (const sym of [
+  'func set_time_stage(',
+  'func set_weather(',
+  'func configure_planar_reflection(',
+]) {
+  assert.ok(gdRuntime.includes(sym), `composed ashfox_runtime.gd includes ${sym}`);
+}
+for (const sym of [
+  'public AshfoxWorldTimeStage SetTimeStage(',
+  'public AshfoxWorldWeatherPreset SetWeather(',
+  'public static void ConfigureWorldPostVolume(',
+]) {
+  assert.ok(csRuntime.includes(sym), `composed AshfoxRuntime.cs includes ${sym}`);
+}
 
 const p = (async () => {
   const sdkMod = loadThreeSdkModule();

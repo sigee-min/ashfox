@@ -5,7 +5,7 @@ import {
   type SdkMajor,
   type SdkTargetStrategy,
 } from '../contract';
-import { readSdkLibraryFile } from '../library';
+import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 import { emitUnityHookSchemas } from './hookSchemas';
 import {
   buildUnityPomHlslDefines,
@@ -19,6 +19,9 @@ import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
 const unityFile = (fileName: string, content: string): GeneratedSdkFile =>
   Object.freeze({ target: 'unity', fileName, content });
 
+const unitySection = (source: string, tag: string, label: string): string =>
+  extractMarkedSection(source, `// @ashfox:${tag}-start`, `// @ashfox:${tag}-end`, label);
+
 const injectMarker = (source: string, marker: string, insertion: string): string =>
   source.replace(marker, insertion);
 
@@ -30,9 +33,12 @@ const applyNamespaceAndBanner = (source: string, ns: string, banner: string): st
   return banner + renamed;
 };
 
+const adapterFileName = (major: SdkMajor<'unity'>): string =>
+  `Adapter${major[0]!.toUpperCase()}${major.slice(1)}.cs`;
+
 const emitUnityShaders = (major: SdkMajor<'unity'>) => {
-  const crowdShader = readSdkLibraryFile('unity', major, 'shaders/AshfoxCrowdSkin.shader');
-  const terrainArrayRaw = readSdkLibraryFile(
+  const crowdShader = readSdkAdapterFile('unity', major, 'shaders/AshfoxCrowdSkin.shader');
+  const terrainArrayRaw = readSdkAdapterFile(
     'unity',
     major,
     'shaders/AshfoxWorldTerrainArray.shader',
@@ -43,16 +49,68 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
     buildUnityPomHlslDefines(),
   );
   const skyShader = injectMarker(
-    readSdkLibraryFile('unity', major, 'shaders/AshfoxWorldSky.shader'),
+    readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldSky.shader'),
     '            // @ashfox:tuning',
     buildUnitySkyHlslDefines(),
   );
   const waterShader = injectMarker(
-    readSdkLibraryFile('unity', major, 'shaders/AshfoxWorldWater.shader'),
+    readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldWater.shader'),
     '            // @ashfox:tuning',
     buildUnityWaterHlslDefines(),
   );
   return { crowdShader, terrainArrayShader, skyShader, waterShader };
+};
+
+const composeUnityRuntime = (
+  major: SdkMajor<'unity'>,
+  crowdShader: string,
+  terrainArrayShader: string,
+  actorCoreSrc: string,
+): string => {
+  const waterAtmoSrc = readSdkCoreFile('unity', 'WaterAndAtmoMath.cs');
+  const adapterFile = adapterFileName(major);
+  const adapterSrc = readSdkAdapterFile('unity', major, adapterFile);
+  let runtime = injectMarker(
+    readSdkCoreFile('unity', 'ManifestAndStream.cs'),
+    '    // @ashfox:tuning-types',
+    buildUnityRuntimeTuningBlock(crowdShader, terrainArrayShader),
+  );
+  runtime = injectRequiredMarker(
+    runtime,
+    '    // @ashfox:adapter-draw',
+    unitySection(adapterSrc, 'adapter-draw', `adapter draw in ${adapterFile}`),
+    'ManifestAndStream.cs',
+  );
+  runtime = injectRequiredMarker(
+    runtime,
+    '    // @ashfox:crowd-core',
+    unitySection(actorCoreSrc, 'crowd-core', 'crowd core in ActorCore.cs'),
+    'ManifestAndStream.cs',
+  );
+  runtime = injectRequiredMarker(
+    runtime,
+    '        // @ashfox:water-grid',
+    unitySection(waterAtmoSrc, 'water-grid', 'water grid in WaterAndAtmoMath.cs'),
+    'ManifestAndStream.cs',
+  );
+  runtime = injectRequiredMarker(
+    runtime,
+    '        // @ashfox:water-and-atmo',
+    unitySection(waterAtmoSrc, 'water-and-atmo', 'water/atmo math in WaterAndAtmoMath.cs'),
+    'ManifestAndStream.cs',
+  );
+  runtime = injectRequiredMarker(
+    runtime,
+    '        // @ashfox:adapter-world',
+    unitySection(adapterSrc, 'adapter-world', `adapter world in ${adapterFile}`),
+    'ManifestAndStream.cs',
+  );
+  return injectRequiredMarker(
+    runtime,
+    '    // @ashfox:world-wire',
+    buildUnityWire(),
+    'ManifestAndStream.cs',
+  );
 };
 
 const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
@@ -66,37 +124,18 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),
   });
   const shaders = emitUnityShaders(major);
-  const worldBatch = extractMarkedSection(
-    readSdkLibraryFile('unity', major, 'AshfoxWorldBatch.cs'),
-    '// @ashfox:batch-start',
-    '// @ashfox:batch-end',
-    'batch in AshfoxWorldBatch.cs',
+  const actorCoreSrc = readSdkCoreFile('unity', 'ActorCore.cs');
+  const runtimeRaw = composeUnityRuntime(
+    major,
+    shaders.crowdShader,
+    shaders.terrainArrayShader,
+    actorCoreSrc,
   );
-  const runtimeRaw = readSdkLibraryFile('unity', major, 'AshfoxRuntime.cs');
   const runtimeCs =
-    applyNamespaceAndBanner(
-      injectRequiredMarker(
-        injectMarker(
-          injectMarker(
-            runtimeRaw,
-            '    // @ashfox:tuning-types',
-            buildUnityRuntimeTuningBlock(shaders.crowdShader, shaders.terrainArrayShader),
-          ),
-          '    // @ashfox:world-batch',
-          worldBatch,
-        ),
-        '    // @ashfox:world-wire',
-        buildUnityWire(major),
-        'AshfoxRuntime.cs',
-      ),
-      ns,
-      manifestNote,
-    ) + (hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '');
-  const actorCs = applyNamespaceAndBanner(
-    readSdkLibraryFile('unity', major, 'AshfoxAssetActor.cs'),
-    ns,
-    '',
-  );
+    applyNamespaceAndBanner(runtimeRaw, ns, manifestNote) +
+    (hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '');
+  const actorRaw = `${unitySection(actorCoreSrc, 'actor', 'actor in ActorCore.cs')}\n`;
+  const actorCs = applyNamespaceAndBanner(actorRaw, ns, '');
   return Object.freeze([
     unityFile('AshfoxRuntime.cs', runtimeCs),
     unityFile('AshfoxAssetActor.cs', actorCs),
@@ -104,11 +143,11 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     unityFile('AshfoxWorldSky.shader', shaders.skyShader),
     unityFile(
       'AshfoxWorldFoliageMask.shader',
-      readSdkLibraryFile('unity', major, 'shaders/AshfoxWorldFoliageMask.shader'),
+      readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldFoliageMask.shader'),
     ),
     unityFile(
       'AshfoxWorldLeafBlock.shader',
-      readSdkLibraryFile('unity', major, 'shaders/AshfoxWorldLeafBlock.shader'),
+      readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldLeafBlock.shader'),
     ),
   ]);
 };

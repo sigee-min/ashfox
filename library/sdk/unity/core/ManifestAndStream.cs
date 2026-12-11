@@ -91,7 +91,7 @@ namespace Ashfox.Runtime
             {
                 int count = Math.Min(MaxBatch, _matrices.Count - start);
                 _matrices.CopyTo(start, _buffer, 0, count);
-                Graphics.DrawMeshInstanced(_mesh, _subMesh, _material, _buffer, count);
+                AshfoxCrowdDrawAdapter.DrawInstancedBatch(_mesh, _subMesh, _material, _buffer, count);
             }
         }
 
@@ -108,109 +108,8 @@ namespace Ashfox.Runtime
 
     [Serializable] public sealed class AshfoxNineSlice { public int left; public int right; public int top; public int bottom; }
 
-    public sealed class AshfoxCrowdClip
-    {
-        public string Name; public int Id; public int StartRow; public int FrameCount; public float DurationSeconds; public bool Loop;
-        public AshfoxCrowdClip(string name, int id, int startRow, int frameCount, float durationSeconds, bool loop)
-        { Name = name; Id = id; StartRow = startRow; FrameCount = frameCount; DurationSeconds = durationSeconds; Loop = loop; }
-    }
-
-    public sealed class AshfoxCrowdBatch : IDisposable
-    {
-        public const int MaxBatch = 1023;
-        public const string CrowdSkinShaderSource = AshfoxSdkShaders.CrowdSkin;
-
-        private readonly Mesh _mesh; private readonly bool _ownsMesh; private readonly Material _material; private readonly int _subMesh;
-        private readonly Texture2D _batTexture; private readonly bool _ownsTexture;
-        private readonly Dictionary<string, AshfoxCrowdClip> _clips = new Dictionary<string, AshfoxCrowdClip>();
-        private readonly List<Matrix4x4> _matrices = new List<Matrix4x4>();
-        private readonly List<Vector4> _clipVecs = new List<Vector4>();
-        private readonly List<Vector4> _stateVecs = new List<Vector4>();
-        private readonly List<int> _ids = new List<int>();
-        private readonly Dictionary<int, int> _slots = new Dictionary<int, int>();
-        private readonly Matrix4x4[] _matBuf = new Matrix4x4[MaxBatch];
-        private readonly Vector4[] _clipBuf = new Vector4[MaxBatch];
-        private readonly Vector4[] _stateBuf = new Vector4[MaxBatch];
-        private readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
-        private readonly Action _onDispose; private AshfoxCrowdClip _defaultClip; private Vector4 _normScale = new Vector4(1f, 1f, 1f, 0f); private float _time; private int _nextId; private bool _disposed;
-
-        public AshfoxCrowdBatch(Texture2D batTexture, bool ownsTexture, Mesh mesh, Material material, int subMesh, IReadOnlyDictionary<string, AshfoxCrowdClip> clips, int capacity, Action onDispose = null, Vector3? normalScale = null)
-        {
-            _batTexture = batTexture; _ownsTexture = ownsTexture; _material = material; _subMesh = subMesh; _onDispose = onDispose;
-            if (mesh != null)
-            {
-                _mesh = UnityEngine.Object.Instantiate(mesh); _ownsMesh = true;
-                var b = _mesh.bounds; b.Expand(Mathf.Max(16f, b.size.magnitude * 4f)); _mesh.bounds = b;
-            }
-            Capacity = Mathf.Max(0, capacity);
-            if (normalScale.HasValue) _normScale = new Vector4(normalScale.Value.x, normalScale.Value.y, normalScale.Value.z, 0f);
-            if (_material != null && !_material.enableInstancing) _material.enableInstancing = true;
-            if (clips != null) foreach (var kv in clips) { _clips[kv.Key] = kv.Value; if (_defaultClip == null) _defaultClip = kv.Value; }
-        }
-
-        public int Capacity { get; }
-        public int Count => _matrices.Count;
-        public int DrawCallCount => (_matrices.Count + MaxBatch - 1) / MaxBatch;
-        public void DefineClip(AshfoxCrowdClip clip) { if (clip != null) { _clips[clip.Name] = clip; if (_defaultClip == null) _defaultClip = clip; } }
-
-        public int Add(Matrix4x4 matrix, string clipName = null)
-        {
-            if (_disposed || _matrices.Count >= Capacity) return -1;
-            int id = _nextId++; var clip = !string.IsNullOrEmpty(clipName) && _clips.TryGetValue(clipName, out var found) ? found : _defaultClip;
-            _slots[id] = _matrices.Count; _ids.Add(id); _matrices.Add(matrix);
-            _clipVecs.Add(clip != null ? new Vector4(clip.StartRow, clip.FrameCount, clip.DurationSeconds, clip.Loop ? 1f : 0f) : Vector4.zero);
-            _stateVecs.Add(new Vector4(_time, 1f, 0f, 0f));
-            return id;
-        }
-
-        public bool SetTransform(int id, Matrix4x4 matrix)
-        {
-            if (!_slots.TryGetValue(id, out var slot)) return false;
-            _matrices[slot] = matrix; return true;
-        }
-
-        public bool Play(int id, string clipName, bool? loop = null, float phase = 0f, float speed = 1f)
-        {
-            if (!_slots.TryGetValue(id, out var slot) || !_clips.TryGetValue(clipName, out var clip)) return false;
-            _clipVecs[slot] = new Vector4(clip.StartRow, clip.FrameCount, clip.DurationSeconds, (loop ?? clip.Loop) ? 1f : 0f);
-            _stateVecs[slot] = new Vector4(_time - phase, speed, 0f, 0f); return true;
-        }
-
-        public bool Remove(int id)
-        {
-            if (!_slots.TryGetValue(id, out var slot)) return false;
-            int last = _matrices.Count - 1;
-            _matrices[slot] = _matrices[last]; _clipVecs[slot] = _clipVecs[last]; _stateVecs[slot] = _stateVecs[last];
-            _ids[slot] = _ids[last]; _slots[_ids[slot]] = slot;
-            _matrices.RemoveAt(last); _clipVecs.RemoveAt(last); _stateVecs.RemoveAt(last); _ids.RemoveAt(last); _slots.Remove(id);
-            return true;
-        }
-
-        public void SetBounds(Bounds localBounds) { if (_mesh != null) _mesh.bounds = localBounds; }
-        public void Update(float dt) { if (!_disposed && dt > 0f) _time += dt; }
-
-        public void Render()
-        {
-            if (_disposed || _mesh == null || _material == null || _batTexture == null) return;
-            for (int start = 0; start < _matrices.Count; start += MaxBatch)
-            {
-                int n = Mathf.Min(MaxBatch, _matrices.Count - start);
-                _matrices.CopyTo(start, _matBuf, 0, n); _clipVecs.CopyTo(start, _clipBuf, 0, n); _stateVecs.CopyTo(start, _stateBuf, 0, n);
-                _mpb.Clear(); _mpb.SetTexture("_AshfoxBatTex", _batTexture); _mpb.SetFloat("_AshfoxBatTime", _time); _mpb.SetVector("_AshfoxBatNormScale", _normScale);
-                _mpb.SetVectorArray("_AshfoxBatClip", _clipBuf); _mpb.SetVectorArray("_AshfoxBatState", _stateBuf);
-                Graphics.DrawMeshInstanced(_mesh, _subMesh, _material, _matBuf, n, _mpb);
-            }
-        }
-
-        public void Dispose()
-        {
-            if (_disposed) return; _disposed = true;
-            _matrices.Clear(); _clipVecs.Clear(); _stateVecs.Clear(); _ids.Clear(); _slots.Clear();
-            if (_ownsMesh && _mesh != null) UnityEngine.Object.Destroy(_mesh);
-            if (_ownsTexture && _batTexture != null) UnityEngine.Object.Destroy(_batTexture);
-            _onDispose?.Invoke();
-        }
-    }
+    // @ashfox:adapter-draw
+    // @ashfox:crowd-core
 
     [Serializable] public sealed class AshfoxWorldTimeStage { public string stage = ""; public float sunElevationDeg; public float sunAzimuthDeg; public string skyColor = ""; public string horizonColor = ""; public string fogColor = ""; public float fogDensity; public float[] ambientRgb = Array.Empty<float>(); }
     [Serializable] public sealed class AshfoxWorldWeatherPreset { public string preset = "clear"; public string[] climates = Array.Empty<string>(); public float fogMultiplier = 1f; public float windSpeed; public float precipIntensity; }
@@ -218,7 +117,460 @@ namespace Ashfox.Runtime
     [Serializable] public sealed class AshfoxWorldState { public string defaultStage = ""; public AshfoxWorldTimeStage[] timeStages = Array.Empty<AshfoxWorldTimeStage>(); public AshfoxWorldWeatherPreset[] weatherPresets = Array.Empty<AshfoxWorldWeatherPreset>(); public AshfoxWorldNightLight[] nightLights = Array.Empty<AshfoxWorldNightLight>(); public AshfoxWorldNightLight[] subterraneanLights = Array.Empty<AshfoxWorldNightLight>(); }
     [Serializable] public sealed class AshfoxWorldBoxCollider { public float[] min = Array.Empty<float>(); public float[] max = Array.Empty<float>(); public string kind = ""; }
     [Serializable] public sealed class AshfoxWorldHeightBinFormat { public string layout = "column_top_u16"; public int samplesPerAxis; public float spacing = 1f; public float decodeMin; public float decodeMax; }
-    // @ashfox:world-batch
+    public sealed class AshfoxNodeMeta : MonoBehaviour
+    {
+        public int ashfoxTier = -1;
+        public string ashfoxRole = "";
+        public bool hasCastShadow;
+        public bool ashfoxCastShadow = true;
+    }
+
+    [Serializable]
+    internal sealed class AshfoxGltfNodeExtras
+    {
+        public int ashfoxTier = -1;
+        public string ashfoxRole = "";
+        public bool ashfoxCastShadow = true;
+    }
+
+    [Serializable]
+    internal sealed class AshfoxGltfNode
+    {
+        public string name = "";
+        public int[] children = Array.Empty<int>();
+        public AshfoxGltfNodeExtras extras;
+    }
+
+    [Serializable]
+    internal sealed class AshfoxGltfScene
+    {
+        public int[] nodes = Array.Empty<int>();
+    }
+
+    [Serializable]
+    internal sealed class AshfoxGltfNodeDocument
+    {
+        public int scene;
+        public AshfoxGltfScene[] scenes = Array.Empty<AshfoxGltfScene>();
+        public AshfoxGltfNode[] nodes = Array.Empty<AshfoxGltfNode>();
+    }
+
+    internal static class AshfoxWorldBatch
+    {
+        public const float RingMetresPerBlockM = 40f;
+        public const float ColliderAttachRadiusM = 48f;
+        public const float ColliderDetachRadiusM = 64f;
+        public const float InteriorCullDistanceM = 64f;
+        public const float FloraCullDistanceM = 132f;
+        public const int CloudLutSize = 256;
+        public const int ReflMaxResolutionPx = 512;
+        public static readonly float[] DefaultLodTransitionHeights = { 0.42f, 0.16f, 0.0f };
+
+        private static uint HashGrid(int ix, int iy, int seed)
+        {
+            uint h = unchecked((uint)(ix * 374761393 + iy * 668265263 + seed * 1442695041));
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return h ^ (h >> 16);
+        }
+
+        private static float TileNoise(float u, float v, int period, int seed)
+        {
+            float px = u * period;
+            float py = v * period;
+            int x0 = ((Mathf.FloorToInt(px) % period) + period) % period;
+            int y0 = ((Mathf.FloorToInt(py) % period) + period) % period;
+            int x1 = (x0 + 1) % period;
+            int y1 = (y0 + 1) % period;
+            float fx = px - Mathf.Floor(px);
+            float fy = py - Mathf.Floor(py);
+            float ux = fx * fx * (3f - 2f * fx);
+            float uy = fy * fy * (3f - 2f * fy);
+            const float inv = 1f / 4294967295f;
+            float a = HashGrid(x0, y0, seed) * inv;
+            float b = HashGrid(x1, y0, seed) * inv;
+            float c = HashGrid(x0, y1, seed) * inv;
+            float d = HashGrid(x1, y1, seed) * inv;
+            return Mathf.Lerp(Mathf.Lerp(a, b, ux), Mathf.Lerp(c, d, ux), uy);
+        }
+
+        private static float TileFbm(float u, float v, int basePeriod, int octaves, int seed)
+        {
+            float sum = 0f;
+            float amp = 0.5f;
+            float norm = 0f;
+            int period = basePeriod;
+            for (int o = 0; o < octaves; o++)
+            {
+                sum += amp * TileNoise(u, v, period, seed + o * 97);
+                norm += amp;
+                amp *= 0.5f;
+                period *= 2;
+            }
+            return norm > 0f ? sum / norm : 0f;
+        }
+
+        public static Texture2D BuildCloudLutTexture()
+        {
+            var tex = new Texture2D(CloudLutSize, CloudLutSize, TextureFormat.RGBA32, false, true)
+            {
+                name = "AshfoxCloudLut256",
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear,
+            };
+            var pixels = new Color32[CloudLutSize * CloudLutSize];
+            const float inv = 1f / CloudLutSize;
+            for (int y = 0; y < CloudLutSize; y++)
+            {
+                float v = (y + 0.5f) * inv;
+                for (int x = 0; x < CloudLutSize; x++)
+                {
+                    float u = (x + 0.5f) * inv;
+                    float wx = TileFbm(u, v, 4, 3, 101) - 0.5f;
+                    float wy = TileFbm(u + 0.37f, v + 0.71f, 4, 3, 211) - 0.5f;
+                    float cumulus = TileFbm(u + wx * 0.14f, v + wy * 0.14f, 4, 5, 307);
+                    float coarse = TileFbm(u + 0.035f, v + 0.02f, 4, 3, 307);
+                    float cirrus = TileFbm(u * 2f, v + 0.19f, 8, 4, 409);
+                    float puff = TileFbm(u, v, 8, 4, 503);
+                    pixels[y * CloudLutSize + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(cumulus * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(coarse * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(cirrus * 255f), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(puff * 255f), 0, 255)
+                    );
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            return tex;
+        }
+
+        public static string NormalizeMaterialName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            const string suffix = " (Instance)";
+            return name.EndsWith(suffix, StringComparison.Ordinal)
+                ? name.Substring(0, name.Length - suffix.Length)
+                : name;
+        }
+
+        public static bool IsWaterMaterialName(string name)
+        {
+            string n = NormalizeMaterialName(name);
+            return n == "world_water" || n == "world_water_cascade";
+        }
+
+        public static bool IsFloraMaterialName(string name)
+        {
+            string n = NormalizeMaterialName(name);
+            return n == "world_flora_mask" || n == "world_leaf_block" || n == "world_scatter";
+        }
+
+        public static void StampNodeMeta(Transform tr, string role = null, int tier = -1, bool? castShadow = null)
+        {
+            if (tr == null) return;
+            var meta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
+            if (tier >= 0 && tier <= 2) meta.ashfoxTier = tier;
+            if (!string.IsNullOrEmpty(role)) meta.ashfoxRole = role;
+            if (castShadow.HasValue)
+            {
+                meta.hasCastShadow = true;
+                meta.ashfoxCastShadow = castShadow.Value;
+            }
+        }
+
+        public static int AttachNodeMetaFromGlb(GameObject root, byte[] glb)
+        {
+            if (root == null || glb == null || glb.Length < 20 || BitConverter.ToUInt32(glb, 0) != 0x46546C67u) return 0;
+            int jsonLength = (int)BitConverter.ToUInt32(glb, 12);
+            if (BitConverter.ToUInt32(glb, 16) != 0x4E4F534Au || jsonLength <= 0 || 20 + jsonLength > glb.Length) return 0;
+            return AttachNodeMetaFromGltfJson(root, Encoding.UTF8.GetString(glb, 20, jsonLength));
+        }
+
+        private static Transform FindChildForGltfNode(Transform parent, string nodeName, int slotIndex, HashSet<int> used)
+        {
+            if (parent == null) return null;
+            int count = parent.childCount;
+            if (!string.IsNullOrEmpty(nodeName))
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    if (used.Contains(i)) continue;
+                    var ch = parent.GetChild(i);
+                    if (ch != null && string.Equals(ch.name, nodeName, StringComparison.Ordinal))
+                    {
+                        used.Add(i);
+                        return ch;
+                    }
+                }
+            }
+            if (slotIndex >= 0 && slotIndex < count && !used.Contains(slotIndex))
+            {
+                used.Add(slotIndex);
+                return parent.GetChild(slotIndex);
+            }
+            return null;
+        }
+
+        private static void ApplyNodeMetaRecursive(Transform tr, AshfoxGltfNode[] nodes, int nodeIdx, ref int stamped)
+        {
+            if (tr == null || nodeIdx < 0 || nodeIdx >= nodes.Length) return;
+            var node = nodes[nodeIdx];
+            if (node == null) return;
+            var ex = node.extras;
+            if (ex != null && (ex.ashfoxTier >= 0 || !string.IsNullOrEmpty(ex.ashfoxRole) || !ex.ashfoxCastShadow))
+            {
+                StampNodeMeta(tr, ex.ashfoxRole, ex.ashfoxTier, ex.ashfoxCastShadow ? (bool?)null : false);
+                stamped++;
+            }
+            if (node.children == null || node.children.Length == 0) return;
+            var used = new HashSet<int>();
+            for (int i = 0; i < node.children.Length; i++)
+            {
+                int childIdx = node.children[i];
+                if (childIdx < 0 || childIdx >= nodes.Length) continue;
+                var childTr = FindChildForGltfNode(tr, nodes[childIdx]?.name, i, used);
+                if (childTr != null) ApplyNodeMetaRecursive(childTr, nodes, childIdx, ref stamped);
+            }
+        }
+
+        private static int[] ResolveSceneRootIndices(AshfoxGltfNodeDocument doc)
+        {
+            if (doc.scenes != null && doc.scenes.Length > 0)
+            {
+                int si = Mathf.Clamp(doc.scene, 0, doc.scenes.Length - 1);
+                var sc = doc.scenes[si];
+                if (sc?.nodes != null && sc.nodes.Length > 0) return sc.nodes;
+            }
+            var hasParent = new HashSet<int>();
+            foreach (var n in doc.nodes)
+                if (n?.children != null)
+                    foreach (int c in n.children) hasParent.Add(c);
+            var roots = new List<int>();
+            for (int i = 0; i < doc.nodes.Length; i++)
+                if (!hasParent.Contains(i)) roots.Add(i);
+            return roots.ToArray();
+        }
+
+        public static int AttachNodeMetaFromGltfJson(GameObject root, string json)
+        {
+            if (root == null || string.IsNullOrEmpty(json)) return 0;
+            var doc = JsonUtility.FromJson<AshfoxGltfNodeDocument>(json);
+            if (doc?.nodes == null || doc.nodes.Length == 0) return 0;
+            var rootIndices = ResolveSceneRootIndices(doc);
+            if (rootIndices.Length == 0) return 0;
+            int stamped = 0;
+            var container = root.transform;
+            if (rootIndices.Length == 1 && rootIndices[0] >= 0 && rootIndices[0] < doc.nodes.Length)
+            {
+                string singleName = doc.nodes[rootIndices[0]]?.name;
+                if (!string.IsNullOrEmpty(singleName) && string.Equals(container.name, singleName, StringComparison.Ordinal))
+                {
+                    ApplyNodeMetaRecursive(container, doc.nodes, rootIndices[0], ref stamped);
+                    return stamped;
+                }
+            }
+            if (container.childCount == 1)
+            {
+                var onlyChild = container.GetChild(0);
+                bool matchesRoot = false;
+                foreach (int ri in rootIndices)
+                    if (ri >= 0 && ri < doc.nodes.Length && !string.IsNullOrEmpty(doc.nodes[ri]?.name) && string.Equals(onlyChild.name, doc.nodes[ri].name, StringComparison.Ordinal))
+                        matchesRoot = true;
+                if (!matchesRoot && onlyChild.childCount > 0) container = onlyChild;
+            }
+            var used = new HashSet<int>();
+            for (int i = 0; i < rootIndices.Length; i++)
+            {
+                int ri = rootIndices[i];
+                if (ri < 0 || ri >= doc.nodes.Length) continue;
+                var childTr = FindChildForGltfNode(container, doc.nodes[ri]?.name, i, used);
+                if (childTr != null) ApplyNodeMetaRecursive(childTr, doc.nodes, ri, ref stamped);
+            }
+            return stamped;
+        }
+
+        public static int ReadAshfoxTier(Transform t)
+        {
+            if (t == null) return -1;
+            var meta = t.GetComponent<AshfoxNodeMeta>();
+            return meta != null && meta.ashfoxTier >= 0 && meta.ashfoxTier <= 2 ? meta.ashfoxTier : -1;
+        }
+
+        public static string ReadAshfoxRole(Transform t)
+        {
+            if (t == null) return "";
+            var meta = t.GetComponent<AshfoxNodeMeta>();
+            return meta != null && !string.IsNullOrEmpty(meta.ashfoxRole) ? meta.ashfoxRole : "";
+        }
+
+        public static bool IsUnderRole(Transform t, Transform stop, string role)
+        {
+            for (var cur = t; cur != null && cur != stop; cur = cur.parent)
+                if (ReadAshfoxRole(cur) == role) return true;
+            return false;
+        }
+
+        public static bool IsUnderLodTier(Transform t, Transform stop, int tier)
+        {
+            for (var cur = t; cur != null && cur != stop; cur = cur.parent)
+                if (ReadAshfoxTier(cur) == tier) return true;
+            return false;
+        }
+
+        public static bool HasNoShadowMeta(Transform t, Transform stop)
+        {
+            for (var cur = t; cur != null && cur != stop; cur = cur.parent)
+            {
+                var meta = cur.GetComponent<AshfoxNodeMeta>();
+                if (meta != null && meta.hasCastShadow && !meta.ashfoxCastShadow) return true;
+            }
+            return false;
+        }
+
+        public static bool IsGroundFloraRenderer(Renderer r)
+        {
+            if (r == null) return false;
+            if (IsUnderRole(r.transform, null, "flora_ground")) return true;
+            foreach (var m in r.sharedMaterials)
+                if (m != null && NormalizeMaterialName(m.name) == "world_flora_mask") return true;
+            return false;
+        }
+
+        public static bool ShouldDisableShadows(Renderer r, Transform stop)
+        {
+            if (r == null) return false;
+            if (
+                HasNoShadowMeta(r.transform, stop) ||
+                IsUnderRole(r.transform, stop, "horizon") ||
+                IsUnderRole(r.transform, stop, "interior_props") ||
+                IsUnderRole(r.transform, stop, "flora_ground") ||
+                IsUnderRole(r.transform, stop, "leaf_shell") ||
+                IsUnderLodTier(r.transform, stop, 2)
+            )
+                return true;
+            foreach (var m in r.sharedMaterials)
+            {
+                if (m == null) continue;
+                string n = NormalizeMaterialName(m.name);
+                if (n == "world_flora_mask" || n == "world_leaf_block")
+                    return true;
+            }
+            return false;
+        }
+
+        public static float[] ComputeLodScreenHeights(int count, float[] distances = null, float radius = 0f)
+        {
+            if (count <= 1) return new[] { 0f };
+            if (count == 2) return new[] { DefaultLodTransitionHeights[0], 0f };
+            if (distances == null || distances.Length < 3 || radius <= 0f)
+                return new[] { DefaultLodTransitionHeights[0], DefaultLodTransitionHeights[1], DefaultLodTransitionHeights[2] };
+            float d1 = distances[1] > 0f ? distances[1] : RingMetresPerBlockM;
+            float d2 = distances[2] > d1 ? distances[2] : RingMetresPerBlockM * 4f;
+            float tanHalf = 0.577350269f;
+            float h0 = Mathf.Clamp(radius / ((d1 + radius) * tanHalf), 0.25f, 0.72f);
+            float h1 = Mathf.Clamp(radius / ((d2 + radius) * tanHalf), 0.08f, h0 - 0.08f);
+            return new[] { h0, h1, 0f };
+        }
+
+        public static int AttachLodGroups(GameObject scope, float[] distances = null, float radius = 0f)
+        {
+            if (scope == null) return 0;
+            var groups = new Dictionary<Transform, Transform[]>();
+            var stack = new Stack<Transform>();
+            stack.Push(scope.transform);
+            while (stack.Count > 0)
+            {
+                var cur = stack.Pop();
+                int tier = ReadAshfoxTier(cur);
+                if (tier >= 0 && cur.parent != null)
+                {
+                    if (!groups.TryGetValue(cur.parent, out var slots))
+                    {
+                        slots = new Transform[3];
+                        groups[cur.parent] = slots;
+                    }
+                    if (slots[tier] == null) slots[tier] = cur;
+                }
+                for (int i = 0; i < cur.childCount; i++) stack.Push(cur.GetChild(i));
+            }
+            int attached = 0;
+            foreach (var kv in groups)
+            {
+                var slots = kv.Value;
+                var activeTiers = new List<Renderer[]>();
+                for (int t = 0; t < 3; t++)
+                {
+                    if (slots[t] == null) continue;
+                    var rawRs = slots[t].GetComponentsInChildren<Renderer>(true);
+                    var filtered = new List<Renderer>(rawRs.Length);
+                    for (int ri = 0; ri < rawRs.Length; ri++)
+                        if (rawRs[ri] != null && !IsGroundFloraRenderer(rawRs[ri])) filtered.Add(rawRs[ri]);
+                    var rs = filtered.ToArray();
+                    if (t == 2)
+                        foreach (var r in rs) if (r != null) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    if (rs.Length > 0) activeTiers.Add(rs);
+                }
+                if (activeTiers.Count < 2) continue;
+                var heights = ComputeLodScreenHeights(activeTiers.Count, distances, radius);
+                var lods = new LOD[activeTiers.Count];
+                for (int i = 0; i < activeTiers.Count; i++)
+                    lods[i] = new LOD(heights[i], activeTiers[i]);
+                var lg = kv.Key.GetComponent<LODGroup>() ?? kv.Key.gameObject.AddComponent<LODGroup>();
+                lg.SetLODs(lods);
+                lg.RecalculateBounds();
+                attached++;
+            }
+            return attached;
+        }
+
+        public static void ShareTemplateMeshes(GameObject instance, Dictionary<string, Mesh> sharedMeshes, string prefix)
+        {
+            if (instance == null || sharedMeshes == null) return;
+            foreach (var mf in instance.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf == null || mf.sharedMesh == null) continue;
+                string key = prefix + "|" + mf.gameObject.name + "|" + mf.sharedMesh.name;
+                if (sharedMeshes.TryGetValue(key, out var canonical) && canonical != null) mf.sharedMesh = canonical;
+                else sharedMeshes[key] = mf.sharedMesh;
+            }
+        }
+
+        public static void CollectInteriorProps(GameObject scope, List<(Transform tr, Vector3 pos)> dst)
+        {
+            if (scope == null || dst == null) return;
+            var stack = new Stack<Transform>();
+            stack.Push(scope.transform);
+            while (stack.Count > 0)
+            {
+                var cur = stack.Pop();
+                if (ReadAshfoxRole(cur) == "interior_props")
+                {
+                    dst.Add((cur, cur.position));
+                    continue;
+                }
+                for (int i = 0; i < cur.childCount; i++) stack.Push(cur.GetChild(i));
+            }
+        }
+
+        public static float ChunkDistanceSq(AshfoxWorldChunkMeta meta, int cx, int cz, float manifestSize, float chunkSize, float gltfX, float worldZ)
+        {
+            float minX, maxX, minZ, maxZ;
+            if (meta != null && meta.boundsMin != null && meta.boundsMax != null && meta.boundsMin.Length >= 3 && meta.boundsMax.Length >= 3)
+            {
+                minX = meta.boundsMin[0]; maxX = meta.boundsMax[0];
+                minZ = meta.boundsMin[2]; maxZ = meta.boundsMax[2];
+            }
+            else
+            {
+                float half = manifestSize * 0.5f;
+                minX = -half + cx * chunkSize; maxX = minX + chunkSize;
+                minZ = -half + cz * chunkSize; maxZ = minZ + chunkSize;
+            }
+            float dx = Mathf.Max(minX - gltfX, 0f, gltfX - maxX);
+            float dz = Mathf.Max(minZ - worldZ, 0f, worldZ - maxZ);
+            return dx * dx + dz * dz;
+        }
+    }
     // @ashfox:world-wire
     [Serializable] public sealed class AshfoxWorldChunkMeta { public int cx; public int cz; public float[] boundsMin = Array.Empty<float>(); public float[] boundsMax = Array.Empty<float>(); public float heightMin; public float heightMax; public float[] lodDistances = Array.Empty<float>(); public int navRes; public string[] zoneIds = Array.Empty<string>(); public int landmarkCount; public string subBinPath = ""; public int subSpanCount; public AshfoxWorldBoxCollider[] boxColliders = Array.Empty<AshfoxWorldBoxCollider>(); }
     [Serializable] public sealed class AshfoxWorldPlacement { public string settlement = ""; public string structure = ""; public string alias = ""; public float[] position = Array.Empty<float>(); public float facingDeg; }
@@ -427,8 +779,7 @@ namespace Ashfox.Runtime
                     zc++;
                 }
             }
-            Shader.SetGlobalFloat("_AshfoxSubOpeningCount", oc); Shader.SetGlobalVectorArray("_AshfoxSubOpenings", openings);
-            Shader.SetGlobalFloat("_AshfoxSubZoneCount", zc); Shader.SetGlobalVectorArray("_AshfoxSubZonesXZ", zonesXZ); Shader.SetGlobalVectorArray("_AshfoxSubZonesY", zonesY);
+            PushSubterraneanGlobals(oc, openings, zc, zonesXZ, zonesY);
         }
         public void RegisterChunk(int cx, int cz, GameObject chunkGo, byte[] navBin = null, byte[] heightBin = null, byte[] subBin = null, byte[] glb = null)
         {
@@ -526,93 +877,7 @@ namespace Ashfox.Runtime
             AshfoxWorldBatch.IsUnderLodTier(r.transform, stop, 2) ||
             AshfoxWorldBatch.IsUnderRole(r.transform, stop, "horizon") ||
             AshfoxWorldBatch.HasNoShadowMeta(r.transform, stop);
-        private void EnsureWaterGrid()
-        {
-            if (_waterGridY != null) return;
-            _waterGridW = Math.Max(1, Mathf.CeilToInt(Mathf.Max(4f, Manifest.size) / 4f));
-            _waterGridY = new float[_waterGridW * _waterGridW];
-            for (int i = 0; i < _waterGridY.Length; i++) _waterGridY[i] = float.NaN;
-        }
-        private static bool IsLod12Water(Renderer r) =>
-            AshfoxWorldBatch.IsUnderLodTier(r.transform, null, 1) ||
-            AshfoxWorldBatch.IsUnderLodTier(r.transform, null, 2);
-        private void MarkWaterCell(int gx, int gz, float y)
-        {
-            if (gx < 0 || gx >= _waterGridW || gz < 0 || gz >= _waterGridW) return;
-            int idx = gz * _waterGridW + gx;
-            if (float.IsNaN(_waterGridY[idx]) || y > _waterGridY[idx]) _waterGridY[idx] = y;
-            _hasWaterGridData = true;
-        }
-        private static bool PointInTri2D(float px, float pz, Vector3 a, Vector3 b, Vector3 c)
-        {
-            float d0 = (px - b.x) * (a.z - b.z) - (a.x - b.x) * (pz - b.z);
-            float d1 = (px - c.x) * (b.z - c.z) - (b.x - c.x) * (pz - c.z);
-            float d2 = (px - a.x) * (c.z - a.z) - (c.x - a.x) * (pz - a.z);
-            return !((d0 < -1e-4f || d1 < -1e-4f || d2 < -1e-4f) && (d0 > 1e-4f || d1 > 1e-4f || d2 > 1e-4f));
-        }
-        private void StampWaterMeshToGrid(Renderer r)
-        {
-            if (IsLod12Water(r)) return;
-            var mf = r.GetComponent<MeshFilter>();
-            var mesh = mf != null ? mf.sharedMesh : null;
-            if (mesh == null || !mesh.isReadable) return;
-            EnsureWaterGrid();
-            float half = Mathf.Max(4f, Manifest.size) * 0.5f;
-            var ltw = r.transform.localToWorldMatrix;
-            var verts = mesh.vertices;
-            var tris = mesh.triangles;
-            for (int t = 0; t + 2 < tris.Length; t += 3)
-            {
-                Vector3 v0 = ltw.MultiplyPoint3x4(verts[tris[t]]);
-                Vector3 v1 = ltw.MultiplyPoint3x4(verts[tris[t + 1]]);
-                Vector3 v2 = ltw.MultiplyPoint3x4(verts[tris[t + 2]]);
-                Vector3 n = Vector3.Cross(v1 - v0, v2 - v0);
-                float nMag = n.magnitude;
-                if (nMag < 1e-6f || Mathf.Abs(n.y) < 0.75f * nMag) continue;
-                float y = (v0.y + v1.y + v2.y) / 3f;
-                int x0 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(v0.x, Mathf.Min(v1.x, v2.x)) + half) / 4f), 0, _waterGridW - 1);
-                int x1 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Max(v0.x, Mathf.Max(v1.x, v2.x)) + half) / 4f), 0, _waterGridW - 1);
-                int z0 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(v0.z, Mathf.Min(v1.z, v2.z)) + half) / 4f), 0, _waterGridW - 1);
-                int z1 = Mathf.Clamp(Mathf.FloorToInt((Mathf.Max(v0.z, Mathf.Max(v1.z, v2.z)) + half) / 4f), 0, _waterGridW - 1);
-                if (x1 - x0 <= 2 && z1 - z0 <= 2)
-                {
-                    for (int gz = z0; gz <= z1; gz++)
-                        for (int gx = x0; gx <= x1; gx++) MarkWaterCell(gx, gz, y);
-                    continue;
-                }
-                MarkWaterCell(Mathf.FloorToInt((v0.x + half) / 4f), Mathf.FloorToInt((v0.z + half) / 4f), y);
-                MarkWaterCell(Mathf.FloorToInt((v1.x + half) / 4f), Mathf.FloorToInt((v1.z + half) / 4f), y);
-                MarkWaterCell(Mathf.FloorToInt((v2.x + half) / 4f), Mathf.FloorToInt((v2.z + half) / 4f), y);
-                for (int gz = z0; gz <= z1; gz++)
-                {
-                    float pz = -half + (gz + 0.5f) * 4f;
-                    for (int gx = x0; gx <= x1; gx++)
-                        if (PointInTri2D(-half + (gx + 0.5f) * 4f, pz, v0, v1, v2)) MarkWaterCell(gx, gz, y);
-                }
-            }
-        }
-        public float ResolveWaterYAt(Vector3 worldPos)
-        {
-            if (!_hasWaterGridData || _waterGridY == null || _waterGridW <= 0) return _waterPlaneY;
-            float half = Mathf.Max(4f, Manifest.size) * 0.5f;
-            int cx = Mathf.Clamp(Mathf.FloorToInt((worldPos.x + half) / 4f), 0, _waterGridW - 1);
-            int cz = Mathf.Clamp(Mathf.FloorToInt((worldPos.z + half) / 4f), 0, _waterGridW - 1);
-            float direct = _waterGridY[cz * _waterGridW + cx];
-            if (!float.IsNaN(direct)) return direct;
-            float best = float.NaN; float bestDistSq = float.MaxValue;
-            int x0 = Math.Max(0, cx - 2); int x1 = Math.Min(_waterGridW - 1, cx + 2);
-            int z0 = Math.Max(0, cz - 2); int z1 = Math.Min(_waterGridW - 1, cz + 2);
-            for (int gz = z0; gz <= z1; gz++)
-                for (int gx = x0; gx <= x1; gx++)
-                {
-                    float y = _waterGridY[gz * _waterGridW + gx];
-                    if (float.IsNaN(y)) continue;
-                    float dx = (gx - cx) * 4f; float dz = (gz - cz) * 4f;
-                    float d2 = dx * dx + dz * dz;
-                    if (d2 < bestDistSq) { bestDistSq = d2; best = y; }
-                }
-            return float.IsNaN(best) ? _waterPlaneY : best;
-        }
+        // @ashfox:water-grid
         private void IndexAndShareScopeRenderers(GameObject scope, List<Renderer> waterOut, List<Renderer> floraOut)
         {
             if (scope == null) return;
@@ -764,49 +1029,7 @@ namespace Ashfox.Runtime
             foreach (var r in horizonGo.GetComponentsInChildren<Renderer>(true))
                 if (r != null) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
-        private static bool IsWaterRenderer(Renderer r) => r != null && (AshfoxWorldBatch.IsUnderRole(r.transform, null, "water") || (r.sharedMaterial != null && AshfoxWorldBatch.IsWaterMaterialName(r.sharedMaterial.name)));
-        private void ApplyWaterMaterialCached(Material mat)
-        {
-            if (mat == null) return;
-            if (_waterMatSet.Add(mat)) _waterMaterials.Add(mat);
-            ApplyWaterAtmosphere(mat);
-            for (int i = _waterRenderers.Count - 1; i >= 0; i--)
-            {
-                var r = _waterRenderers[i];
-                if (r == null) { _waterRenderers.RemoveAt(i); continue; }
-                r.sharedMaterial = mat;
-            }
-        }
-        public void SetWaterMaterial(Material mat) { _waterMaterial = mat; ApplyWaterMaterialCached(mat); }
-        public void UpdateWater(float dt, float speed = AshfoxSdkTuning.DefaultWaterAnimSpeed)
-        {
-            if (_disposed || dt <= 0f) return;
-            _waterTime += dt;
-            float shift = Mathf.Repeat(_waterTime * speed, 1f);
-            var off = new Vector2(0f, shift);
-            Shader.SetGlobalFloat("_AshfoxWaterTime", _waterTime);
-            if (_waterMaterial != null) { _waterMaterial.mainTextureOffset = off; if (_waterMaterial.HasProperty("_BumpMap")) _waterMaterial.SetTextureOffset("_BumpMap", off); return; }
-            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _waterMaterials[i];
-                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
-                m.mainTextureOffset = off;
-                if (m.HasProperty("_BumpMap")) m.SetTextureOffset("_BumpMap", off);
-            }
-        }
-        private static bool IsFloraRenderer(Renderer r) => r != null && (AshfoxWorldBatch.IsUnderRole(r.transform, null, "flora_ground") || AshfoxWorldBatch.IsUnderRole(r.transform, null, "leaf_shell") || (r.sharedMaterial != null && AshfoxWorldBatch.IsFloraMaterialName(r.sharedMaterial.name)));
-        public void UpdateFlora(float dt)
-        {
-            if (_disposed || dt <= 0f) return;
-            _floraTime += dt;
-            Shader.SetGlobalFloat("_AshfoxFloraTime", _floraTime);
-            for (int i = _floraMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _floraMaterials[i];
-                if (m == null) { _floraMaterials.RemoveAt(i); continue; }
-                if (m.HasProperty("_FloraTime")) m.SetFloat("_FloraTime", _floraTime);
-            }
-        }
+        // @ashfox:water-and-atmo
         public bool UnloadChunk(int cx, int cz)
         {
             if (_chunkCachedRenderers.TryGetValue((cx, cz), out var cached))
@@ -843,435 +1066,7 @@ namespace Ashfox.Runtime
             }
             return list;
         }
-        public AshfoxWorldTimeStage SetTimeStage(string stage)
-        {
-            if (Manifest.worldState?.timeStages == null) return null;
-            foreach (var s in Manifest.worldState.timeStages) if (s.stage == stage) { ActiveTimeStage = stage; ApplyAtmosphereStage(); return s; }
-            return null;
-        }
-        public AshfoxWorldWeatherPreset SetWeather(string preset)
-        {
-            if (Manifest.worldState?.weatherPresets == null) return null;
-            foreach (var w in Manifest.worldState.weatherPresets) if (w.preset == preset) { ActiveWeather = preset; ApplyAtmosphereStage(); return w; }
-            return null;
-        }
-        private static Color ParseHexColor(string hex, Color fallback) => !string.IsNullOrEmpty(hex) && ColorUtility.TryParseHtmlString(hex, out var c) ? c : fallback;
-        private AshfoxWorldTimeStage ResolveActiveTimeStage()
-        {
-            var list = Manifest.worldState?.timeStages;
-            if (list == null || list.Length == 0) return new AshfoxWorldTimeStage { stage = "noon", sunElevationDeg = AshfoxSdkTuning.FallbackSunElevationDeg, sunAzimuthDeg = AshfoxSdkTuning.FallbackSunAzimuthDeg, skyColor = AshfoxSdkTuning.FallbackSkyColor, horizonColor = AshfoxSdkTuning.FallbackHorizonColor, fogColor = AshfoxSdkTuning.FallbackFogColor, fogDensity = AshfoxSdkTuning.FallbackFogDensity };
-            foreach (var s in list) if (s.stage == ActiveTimeStage) return s;
-            foreach (var s in list) if (s.stage == Manifest.worldState.defaultStage) return s;
-            foreach (var s in list) if (s.stage == "noon") return s;
-            return list[0];
-        }
-        private float ActiveWeatherFogMultiplier()
-        {
-            var list = Manifest.worldState?.weatherPresets;
-            if (list != null) foreach (var w in list) if (w.preset == ActiveWeather) return Mathf.Max(0.1f, w.fogMultiplier);
-            return 1f;
-        }
-        private void EnsureCloudLut()
-        {
-            if (_cloudLut == null) _cloudLut = AshfoxWorldBatch.BuildCloudLutTexture();
-            Shader.SetGlobalTexture("_CloudLut", _cloudLut);
-            if (_skyboxMat != null && _skyboxMat.HasProperty("_CloudLut")) _skyboxMat.SetTexture("_CloudLut", _cloudLut);
-        }
-        public void ConfigureWorldAtmosphere(Light sunLight = null, Material skyboxMat = null, Component postVolume = null)
-        {
-            _sunLight = sunLight;
-            if (skyboxMat != null) _skyboxMat = skyboxMat;
-            else if (_skyboxMat == null) { var sh = Shader.Find("Ashfox/WorldSky"); if (sh != null) _skyboxMat = new Material(sh); }
-            if (_skyboxMat != null) RenderSettings.skybox = _skyboxMat;
-            EnsureCloudLut();
-            QualitySettings.shadowCascades = 2;
-            QualitySettings.shadowDistance = 145f;
-            QualitySettings.shadowCascade2Split = 0.22f;
-            ApplyAtmosphereStage();
-            if (postVolume != null) ConfigureWorldPostVolume(postVolume);
-        }
-        private static void SetUrpOverride(object profile, string typeName, Action<object> configure)
-        {
-            if (profile == null) return;
-            var compType = Type.GetType(typeName + ", Unity.RenderPipelines.Universal.Runtime") ?? Type.GetType(typeName + ", Unity.RenderPipelines.Core.Runtime");
-            if (compType == null) return;
-            var pType = profile.GetType();
-            var list = (pType.GetField("components")?.GetValue(profile) ?? pType.GetProperty("components")?.GetValue(profile)) as System.Collections.IList;
-            if (list == null) return;
-            foreach (var item in list) { if (compType.IsInstanceOfType(item)) { configure(item); return; } }
-        }
-        private static void SetParamValue(object comp, string fieldName, object val)
-        {
-            var f = comp?.GetType().GetField(fieldName);
-            var p = f?.GetValue(comp);
-            if (p == null) return;
-            var pt = p.GetType();
-            pt.GetProperty("overrideState")?.SetValue(p, true);
-            pt.GetField("overrideState")?.SetValue(p, true);
-            pt.GetProperty("value")?.SetValue(p, val);
-            pt.GetField("value")?.SetValue(p, val);
-        }
-        public static void ConfigureWorldPostVolume(Component volume)
-        {
-            if (volume == null) return;
-            var profile = volume.GetType().GetProperty("sharedProfile")?.GetValue(volume) ?? volume.GetType().GetProperty("profile")?.GetValue(volume);
-            if (profile == null) return;
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Tonemapping", c => {
-                var modeEnum = Type.GetType("UnityEngine.Rendering.Universal.TonemappingMode, Unity.RenderPipelines.Universal.Runtime");
-                if (modeEnum != null) SetParamValue(c, "mode", Enum.Parse(modeEnum, "ACES"));
-            });
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Bloom", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.BloomStrength); SetParamValue(c, "threshold", AshfoxSdkTuning.BloomThreshold); SetParamValue(c, "scatter", AshfoxSdkTuning.BloomRadius); });
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.ColorAdjustments", c => { SetParamValue(c, "contrast", AshfoxSdkTuning.GradeContrastDelta); SetParamValue(c, "saturation", AshfoxSdkTuning.GradeVibranceDelta); SetParamValue(c, "postExposure", AshfoxSdkTuning.AcesExposureDelta); });
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Vignette", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.GradeVignette); });
-        }
-        public void ApplyAtmosphereStage()
-        {
-            var st = ResolveActiveTimeStage();
-            float elDeg = st.sunElevationDeg; float azDeg = st.sunAzimuthDeg;
-            float daylight = Mathf.Clamp01((elDeg + 6f) / 24f);
-            float lightEl = elDeg >= 0f ? elDeg : Mathf.Max(18f, -elDeg + 10f);
-            float az = azDeg * Mathf.Deg2Rad; float el = lightEl * Mathf.Deg2Rad; float trueEl = elDeg * Mathf.Deg2Rad;
-            var lightDirGltf = new Vector3(Mathf.Sin(az) * Mathf.Cos(el), Mathf.Sin(el), Mathf.Cos(az) * Mathf.Cos(el)).normalized;
-            var sunDirGltf = new Vector3(Mathf.Sin(az) * Mathf.Cos(trueEl), Mathf.Sin(trueEl), Mathf.Cos(az) * Mathf.Cos(trueEl)).normalized;
-            var lightDir = new Vector3(AshfoxGltfSpace.ToUnityX(lightDirGltf.x), lightDirGltf.y, lightDirGltf.z).normalized;
-            var sunDir = new Vector3(AshfoxGltfSpace.ToUnityX(sunDirGltf.x), sunDirGltf.y, sunDirGltf.z).normalized;
-            float warmth = 1f - Mathf.Clamp01((lightEl - 12f) / 42f);
-            var sunCol = Color.Lerp(new Color(1f, 0.961f, 0.894f), new Color(1f, 0.729f, 0.451f), warmth * 0.72f);
-            if (daylight < 1f) sunCol = Color.Lerp(new Color(0.604f, 0.690f, 0.902f), sunCol, daylight);
-            float sunInt = Mathf.Lerp(AshfoxSdkTuning.SunNightIntensity, AshfoxSdkTuning.SunDayIntensity + (1f - warmth) * 0.45f, daylight);
-            var zenith = ParseHexColor(st.skyColor, new Color(0.28f, 0.50f, 0.79f)) * 0.94f;
-            var horizon = ParseHexColor(st.horizonColor, new Color(0.81f, 0.89f, 0.97f));
-            var haze = Color.Lerp(ParseHexColor(st.fogColor, horizon), horizon, 0.32f);
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = Color.Lerp(zenith, Color.white, AshfoxSdkTuning.HemiSkyMixWhite);
-            RenderSettings.ambientEquatorColor = haze;
-            RenderSettings.ambientGroundColor = Color.Lerp(ParseHexColor(AshfoxSdkTuning.HemiGroundCoolHex, Color.gray), haze * 0.55f, 0.45f);
-            RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared; RenderSettings.fogColor = haze;
-            RenderSettings.fogDensity = Mathf.Max(0f, st.fogDensity) * ActiveWeatherFogMultiplier();
-            if (_sunLight != null) { _sunLight.type = LightType.Directional; _sunLight.shadows = LightShadows.Soft; _sunLight.color = sunCol; _sunLight.intensity = sunInt; _sunLight.shadowBias = 0.02f; _sunLight.shadowNormalBias = 0.45f; _sunLight.transform.rotation = Quaternion.LookRotation(-lightDir, Vector3.up); }
-            if (_skyboxMat != null) { EnsureCloudLut(); _skyboxMat.SetColor("_ZenithColor", zenith); _skyboxMat.SetColor("_HorizonColor", horizon); _skyboxMat.SetColor("_HazeColor", haze); _skyboxMat.SetColor("_GroundColor", haze * 0.55f); _skyboxMat.SetVector("_SunDir", sunDir); _skyboxMat.SetColor("_SunColor", sunCol * (0.2f + 0.8f * daylight)); _skyboxMat.SetFloat("_CloudCover", AshfoxSdkTuning.CloudCoverage); }
-            Shader.SetGlobalVector("_AshfoxSunDir", sunDir); Shader.SetGlobalColor("_AshfoxZenithColor", zenith); Shader.SetGlobalColor("_AshfoxHorizonColor", horizon);
-            _hasWaterAtmosphere = true; _waterSunDir = sunDir; _waterSunColor = sunCol * (0.2f + 0.8f * daylight); _waterSkyColor = zenith; _waterHorizonColor = horizon;
-            PushWaterAtmosphere();
-            Shader.SetGlobalFloat("_AshfoxAerialNear", AshfoxSdkTuning.AerialNearM); Shader.SetGlobalFloat("_AshfoxAerialMid", AshfoxSdkTuning.AerialMidM); Shader.SetGlobalFloat("_AshfoxAerialFar", AshfoxSdkTuning.AerialFarM);
-            DynamicGI.UpdateEnvironment();
-        }
-        public void UpdateAtmosphere(float dt)
-        {
-            if (_disposed || dt <= 0f) return;
-            _skyTime += dt;
-            Shader.SetGlobalFloat("_AshfoxSkyTime", _skyTime);
-            if (_skyboxMat != null) _skyboxMat.SetFloat("_SkyTime", _skyTime);
-        }
-        public void ConfigurePlanarReflection(Camera mainCam, float waterY = 0f, int downsample = 2, int reflectMask = ~0)
-        {
-            _waterPlaneY = waterY; _reflDownsample = Mathf.Clamp(downsample, 1, 4); _reflMask = reflectMask;
-            if (_reflCam == null) {
-                var go = new GameObject("AshfoxWaterReflCam") { hideFlags = HideFlags.HideAndDontSave };
-                _reflCam = go.AddComponent<Camera>(); _reflCam.enabled = false;
-            }
-            if (mainCam != null) _reflCam.CopyFrom(mainCam);
-            PushWaterAtmosphere();
-        }
-        private RenderTexture EnsureReflectionTarget(int camW, int camH)
-        {
-            float scale = Mathf.Min(1f / _reflDownsample, (float)AshfoxReflMaxResPx / Mathf.Max(1, Mathf.Max(camW, camH)));
-            int w = Mathf.Max(2, Mathf.FloorToInt(camW * scale)); int h = Mathf.Max(2, Mathf.FloorToInt(camH * scale));
-            if (_reflRt != null && _reflRt.width == w && _reflRt.height == h) return _reflRt;
-            if (_reflRt != null) _reflRt.Release();
-            _reflRt = new RenderTexture(w, h, 16, RenderTextureFormat.DefaultHDR) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-            _reflRt.Create(); return _reflRt;
-        }
-        // URP camera depth/opaque textures drive water refraction and the opaque RGB Beer-Lambert composite.
-        private static float RenderPipelineFlag(string prop)
-        {
-            var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
-            var pi = rp != null ? rp.GetType().GetProperty(prop) : null;
-            return pi != null && pi.PropertyType == typeof(bool) && (bool)pi.GetValue(rp) ? 1f : 0f;
-        }
-        // Water is one opaque pass over the scene colour captured after opaques. Built-in captures it through
-        // the shader's named GrabPass; URP needs each camera's opaque texture, requested here per camera.
-        // Without it the shader composites over an opaque bed colour and this logs once.
-        private float WaterSceneColorFlag()
-        {
-            if (UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline == null) return 1f;
-            int configured = RequireUrpCameraColorTextures();
-            if (configured > 0 || RenderPipelineFlag("supportsCameraOpaqueTexture") > 0.5f) return 1f;
-            if (configured < 0 && !_waterSceneColorWarned)
-            {
-                _waterSceneColorWarned = true;
-                Debug.LogWarning("Ashfox: water needs the URP camera opaque texture (requiresColorTexture or the pipeline Opaque Texture); compositing water over an opaque bed colour without refraction");
-            }
-            return 0f;
-        }
-        // Cameras whose URP additional data now requires the opaque texture; -1 when that API is unavailable.
-        private static int RequireUrpCameraColorTextures()
-        {
-            var dataType = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
-            var prop = dataType?.GetProperty("requiresColorTexture");
-            int count = Camera.allCamerasCount;
-            if (prop == null || !prop.CanWrite || prop.PropertyType != typeof(bool)) return -1;
-            if (count == 0) return 0;
-            var cams = new Camera[count];
-            count = Camera.GetAllCameras(cams);
-            int configured = 0;
-            for (int i = 0; i < count; i++)
-            {
-                var cam = cams[i];
-                if (cam == null) continue;
-                var data = cam.GetComponent(dataType);
-                if (data == null) data = cam.gameObject.AddComponent(dataType);
-                if (data == null) continue;
-                prop.SetValue(data, true);
-                configured++;
-            }
-            return configured;
-        }
-        // Live stage sun and sky for water optics: pushed to every bound water material on each stage change and to materials bound later.
-        private void ApplyWaterAtmosphere(Material m)
-        {
-            if (m == null) return;
-            if (m.HasProperty("_HasDepthTex")) m.SetFloat("_HasDepthTex", RenderPipelineFlag("supportsCameraDepthTexture"));
-            if (m.HasProperty("_HasOpaqueTex")) m.SetFloat("_HasOpaqueTex", WaterSceneColorFlag());
-            if (!_hasWaterAtmosphere) return;
-            if (m.HasProperty("_SunDir")) m.SetVector("_SunDir", _waterSunDir);
-            if (m.HasProperty("_SunColor")) m.SetColor("_SunColor", _waterSunColor);
-            if (m.HasProperty("_SkyColor")) m.SetColor("_SkyColor", _waterSkyColor);
-            if (m.HasProperty("_HorizonColor")) m.SetColor("_HorizonColor", _waterHorizonColor);
-        }
-        private void PushWaterAtmosphere()
-        {
-            ApplyWaterAtmosphere(_waterMaterial);
-            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _waterMaterials[i];
-                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
-                ApplyWaterAtmosphere(m);
-            }
-        }
-        private void PushWaterFloat(string prop, float val)
-        {
-            Shader.SetGlobalFloat(prop, val);
-            if (_waterMaterial != null && _waterMaterial.HasProperty(prop)) _waterMaterial.SetFloat(prop, val);
-            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _waterMaterials[i];
-                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
-                if (m.HasProperty(prop)) m.SetFloat(prop, val);
-            }
-        }
-        private void PushWaterMatrix(string prop, Matrix4x4 val)
-        {
-            Shader.SetGlobalMatrix(prop, val);
-            if (_waterMaterial != null && _waterMaterial.HasProperty(prop)) _waterMaterial.SetMatrix(prop, val);
-            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _waterMaterials[i];
-                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
-                if (m.HasProperty(prop)) m.SetMatrix(prop, val);
-            }
-        }
-        private void PushWaterTex(string prop, Texture val)
-        {
-            Shader.SetGlobalTexture(prop, val);
-            if (_waterMaterial != null && _waterMaterial.HasProperty(prop)) _waterMaterial.SetTexture(prop, val);
-            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _waterMaterials[i];
-                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
-                if (m.HasProperty(prop)) m.SetTexture(prop, val);
-            }
-        }
-        public float UpdateUnderwaterOptics(Camera mainCam, float waterY = float.NaN)
-        {
-            if (!float.IsNaN(waterY)) _waterPlaneY = waterY;
-            if (mainCam == null) return 0f;
-            float t = Mathf.Clamp01((_waterPlaneY + 0.08f - mainCam.transform.position.y) / 0.20f);
-            float uw = t * t * (3f - 2f * t);
-            PushWaterFloat("_WaterPlaneY", _waterPlaneY);
-            PushWaterFloat("_UnderwaterFactor", uw);
-            Shader.SetGlobalFloat("_AshfoxUnderwater", uw);
-            if (uw > 0.01f) {
-                if (!_uwFogSaved) { _savedFogEnabled = RenderSettings.fog; _savedFogMode = RenderSettings.fogMode; _savedFogColor = RenderSettings.fogColor; _savedFogDensity = RenderSettings.fogDensity; _uwFogSaved = true; }
-                var uwCol = AshfoxSdkTuning.UnderwaterTintColor;
-                RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared;
-                RenderSettings.fogColor = Color.Lerp(_savedFogColor, uwCol, uw);
-                RenderSettings.fogDensity = Mathf.Lerp(_savedFogDensity, 0.055f, uw);
-            } else if (_uwFogSaved) {
-                RenderSettings.fog = _savedFogEnabled; RenderSettings.fogMode = _savedFogMode; RenderSettings.fogColor = _savedFogColor; RenderSettings.fogDensity = _savedFogDensity; _uwFogSaved = false;
-            }
-            return uw;
-        }
-        private bool HasVisibleWaterInFrustum(Camera mainCam)
-        {
-            if (Root == null || _waterRenderers.Count == 0) return false;
-            var planes = GeometryUtility.CalculateFrustumPlanes(mainCam);
-            for (int i = _waterRenderers.Count - 1; i >= 0; i--)
-            {
-                var r = _waterRenderers[i];
-                if (r == null) { _waterRenderers.RemoveAt(i); continue; }
-                if (r.enabled && r.gameObject.activeInHierarchy && GeometryUtility.TestPlanesAABB(planes, r.bounds)) return true;
-            }
-            return false;
-        }
-        public static void ConfigureInteriorPropCulling(Camera cam)
-        {
-            if (cam == null) return;
-            var dists = cam.layerCullDistances;
-            if (dists != null && dists.Length == 32 && dists[AshfoxInteriorPropLayer] <= 0f)
-            {
-                dists[AshfoxInteriorPropLayer] = AshfoxInteriorCullDistM;
-                cam.layerCullDistances = dists;
-                cam.layerCullSpherical = true;
-            }
-        }
-        public void RenderPlanarReflection(Camera mainCam)
-        {
-            if (_disposed || mainCam == null) { PushWaterFloat("_HasPlanarRefl", 0f); return; }
-            mainCam.cullingMask |= (1 << AshfoxReflDetailLayer);
-            ConfigureInteriorPropCulling(mainCam);
-            float resolvedWaterY = _hasWaterGridData ? ResolveWaterYAt(mainCam.transform.position + mainCam.transform.forward * 16f) : _waterPlaneY;
-            float uw = UpdateUnderwaterOptics(mainCam, resolvedWaterY);
-            if (uw > 0.5f || mainCam.transform.position.y < _waterPlaneY + 0.02f || !HasVisibleWaterInFrustum(mainCam)) { _hasCachedRefl = false; PushWaterFloat("_HasPlanarRefl", 0f); return; }
-            var camPos = mainCam.transform.position; var camRot = mainCam.transform.rotation;
-            if (_hasCachedRefl && _reflRt != null && (camPos - _lastReflCamPos).sqrMagnitude < 0.0004f && Quaternion.Angle(camRot, _lastReflCamRot) < 0.01f && Mathf.Abs(_waterPlaneY - _lastReflWaterY) < 0.005f && _reflSkipFrames < 2)
-            {
-                _reflSkipFrames++;
-                PushWaterFloat("_HasPlanarRefl", 1f);
-                return;
-            }
-            _reflSkipFrames = 0;
-            if (_reflCam == null) ConfigurePlanarReflection(mainCam, _waterPlaneY, _reflDownsample, _reflMask);
-            _reflCam.CopyFrom(mainCam); _reflCam.enabled = false; _reflCam.farClipPlane = Mathf.Min(mainCam.farClipPlane, AshfoxReflMaxFarM);
-            var rt = EnsureReflectionTarget(Mathf.Max(64, mainCam.pixelWidth), Mathf.Max(64, mainCam.pixelHeight));
-            var reflMat = Matrix4x4.identity; reflMat.m11 = -1f; reflMat.m13 = 2f * _waterPlaneY;
-            _reflCam.worldToCameraMatrix = mainCam.worldToCameraMatrix * reflMat;
-            var cpos = _reflCam.worldToCameraMatrix.MultiplyPoint(new Vector3(0f, _waterPlaneY - AshfoxSdkTuning.PlanarClipBiasM, 0f));
-            var cnorm = _reflCam.worldToCameraMatrix.MultiplyVector(Vector3.up).normalized;
-            var clipPlane = new Vector4(cnorm.x, cnorm.y, cnorm.z, -Vector3.Dot(cpos, cnorm));
-            _reflCam.projectionMatrix = mainCam.CalculateObliqueMatrix(clipPlane);
-            _reflCam.cullingMask = (_reflMask & mainCam.cullingMask) & ~((1 << AshfoxReflDetailLayer) | (1 << AshfoxInteriorPropLayer));
-            _reflCam.useOcclusionCulling = true;
-            _reflCam.layerCullSpherical = true;
-            var reflDists = new float[32];
-            reflDists[AshfoxReflDetailLayer] = 0.01f;
-            reflDists[AshfoxInteriorPropLayer] = 0.01f;
-            _reflCam.layerCullDistances = reflDists;
-            _reflCam.targetTexture = rt;
-            var hidden = new List<Renderer>();
-            for (int i = _waterRenderers.Count - 1; i >= 0; i--)
-            {
-                var r = _waterRenderers[i];
-                if (r == null) { _waterRenderers.RemoveAt(i); continue; }
-                if (r.enabled) { r.enabled = false; hidden.Add(r); }
-            }
-            bool prevInvert = GL.invertCulling; GL.invertCulling = true;
-            float prevLodBias = QualitySettings.lodBias; int prevMaxLod = QualitySettings.maximumLODLevel;
-            QualitySettings.lodBias = Mathf.Min(prevLodBias, 0.35f);
-            QualitySettings.maximumLODLevel = Math.Max(prevMaxLod, 1);
-            try { Shader.SetGlobalFloat("_AshfoxPomEnable", 0f); _reflCam.Render(); } finally { QualitySettings.lodBias = prevLodBias; QualitySettings.maximumLODLevel = prevMaxLod; Shader.SetGlobalFloat("_AshfoxPomEnable", 1f); GL.invertCulling = prevInvert; _reflCam.targetTexture = null; foreach (var r in hidden) if (r != null) r.enabled = true; }
-            var vp = GL.GetGPUProjectionMatrix(_reflCam.projectionMatrix, true) * _reflCam.worldToCameraMatrix;
-            _hasCachedRefl = true; _lastReflCamPos = camPos; _lastReflCamRot = camRot; _lastReflWaterY = _waterPlaneY;
-            PushWaterTex("_ReflectionTex", rt); PushWaterMatrix("_AshfoxWaterReflVP", vp); PushWaterFloat("_HasPlanarRefl", 1f);
-        }
-        public static Texture2DArray BuildTerrainTexture2DArray(Texture2D atlas, int cols, int rows, int tilePx, int layerCount, bool linear)
-        {
-            if (atlas == null || cols <= 0 || tilePx <= 0 || layerCount <= 0) return null;
-            var arr = new Texture2DArray(tilePx, tilePx, layerCount, atlas.format, true, linear) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 16 };
-            for (int l = 0; l < layerCount; l++)
-            {
-                int x0 = (l % cols) * tilePx; int y0 = atlas.height - (l / cols + 1) * tilePx;
-                if (x0 + tilePx > atlas.width || y0 < 0) continue;
-                Graphics.CopyTexture(atlas, 0, 0, x0, y0, tilePx, tilePx, arr, l, 0, 0, 0);
-            }
-            arr.Apply(true, false); return arr;
-        }
-        private static void PackOrientMaskBits(float[] orientMask, out int lo, out int hi)
-        {
-            uint uLo = 0u; uint uHi = 0u;
-            if (orientMask != null)
-            {
-                int n = Math.Min(64, orientMask.Length);
-                for (int i = 0; i < n; i++)
-                {
-                    if (orientMask[i] <= 0.5f) continue;
-                    if (i < 32) uLo |= (1u << i);
-                    else uHi |= (1u << (i - 32));
-                }
-            }
-            lo = unchecked((int)uLo);
-            hi = unchecked((int)uHi);
-        }
-        private static void ApplyTerrainArraysToMaterial(Material m, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float[] orientMask, float scale, float fadeEnd)
-        {
-            if (m == null) return;
-            if (m.HasProperty("_BaseArr")) m.SetTexture("_BaseArr", baseArr);
-            if (m.HasProperty("_OrmhArr") && ormhArr != null) m.SetTexture("_OrmhArr", ormhArr);
-            if (m.HasProperty("_NormArr") && normArr != null) m.SetTexture("_NormArr", normArr);
-            if (orientMask != null)
-            {
-                PackOrientMaskBits(orientMask, out int lo, out int hi);
-                if (m.HasProperty("_OrientMaskLo")) m.SetInt("_OrientMaskLo", lo);
-                if (m.HasProperty("_OrientMaskHi")) m.SetInt("_OrientMaskHi", hi);
-            }
-            if (m.HasProperty("_PomScale")) m.SetFloat("_PomScale", scale);
-            if (m.HasProperty("_PomFadeEnd")) m.SetFloat("_PomFadeEnd", fadeEnd);
-        }
-        private static void ApplyTerrainArraysToRenderer(Renderer r, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float[] orientMask, float scale, float fadeEnd)
-        {
-            if (r == null || IsWaterRenderer(r)) return;
-            foreach (var m in r.sharedMaterials) ApplyTerrainArraysToMaterial(m, baseArr, ormhArr, normArr, orientMask, scale, fadeEnd);
-        }
-        [Serializable] private sealed class TerrainArrayMetadata
-        {
-            public int layerCount;
-            public float[] pomDepthM;
-        }
-
-        public IReadOnlyList<float> TerrainReliefDepthsM { get; private set; } = Array.Empty<float>();
-
-        private static IReadOnlyList<float> ReadTerrainDepths(string terrainArrayJson, int layerCount)
-        {
-            var meta = JsonUtility.FromJson<TerrainArrayMetadata>(terrainArrayJson);
-            if (meta?.pomDepthM == null || layerCount <= 0 || meta.layerCount != layerCount || meta.pomDepthM.Length != layerCount ||
-                Array.Exists(meta.pomDepthM, d => !(d > 0f) || float.IsInfinity(d)))
-                throw new InvalidDataException("Invalid terrain layer relief depths");
-            return Array.AsReadOnly(meta.pomDepthM);
-        }
-
-        public void BindTerrainAtlases(string terrainArrayJson, Texture2D baseAtlas, Texture2D ormhAtlas, Texture2D normAtlas, int cols, int rows, int tilePx, int layerCount, float[] orientMask = null, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
-        {
-            TerrainReliefDepthsM = ReadTerrainDepths(terrainArrayJson, layerCount);
-            if (_sharedBaseArr == null && baseAtlas != null) _sharedBaseArr = BuildTerrainTexture2DArray(baseAtlas, cols, rows, tilePx, layerCount, false);
-            if (_sharedOrmhArr == null && ormhAtlas != null) _sharedOrmhArr = BuildTerrainTexture2DArray(ormhAtlas, cols, rows, tilePx, layerCount, true);
-            if (_sharedNormArr == null && normAtlas != null) _sharedNormArr = BuildTerrainTexture2DArray(normAtlas, cols, rows, tilePx, layerCount, true);
-            if (_sharedBaseArr == null) return;
-            Shader.SetGlobalFloat("_AshfoxPomEnable", 1f);
-            foreach (var m in _terrainArrayMatSet) ApplyTerrainArraysToMaterial(m, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, orientMask, scale, fadeEnd);
-        }
-        public static void BindTerrainArray(GameObject scope, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float[] orientMask = null, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
-        {
-            Shader.SetGlobalFloat("_AshfoxPomEnable", 1f);
-            if (scope == null || baseArr == null) return;
-            foreach (var r in scope.GetComponentsInChildren<Renderer>(true)) ApplyTerrainArraysToRenderer(r, baseArr, ormhArr, normArr, orientMask, scale, fadeEnd);
-        }
-        public static void BindTerrainPom(GameObject scope, Texture2D heightMap, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
-        {
-            if (scope == null || heightMap == null) return;
-            foreach (var r in scope.GetComponentsInChildren<Renderer>(true)) {
-                foreach (var m in r.sharedMaterials) {
-                    if (m == null || IsWaterRenderer(r)) continue;
-                    if (m.HasProperty("_ParallaxMap")) { m.SetTexture("_ParallaxMap", heightMap); if (m.HasProperty("_Parallax")) m.SetFloat("_Parallax", scale); m.EnableKeyword("_PARALLAXMAP"); }
-                    if (m.HasProperty("_HeightMap")) { m.SetTexture("_HeightMap", heightMap); if (m.HasProperty("_PomScale")) m.SetFloat("_PomScale", scale); if (m.HasProperty("_PomFadeEnd")) m.SetFloat("_PomFadeEnd", fadeEnd); }
-                }
-            }
-        }
-        private void DisposePlanarWater()
-        {
-            if (_uwFogSaved) { RenderSettings.fog = _savedFogEnabled; RenderSettings.fogMode = _savedFogMode; RenderSettings.fogColor = _savedFogColor; RenderSettings.fogDensity = _savedFogDensity; _uwFogSaved = false; }
-            if (_reflRt != null) { _reflRt.Release(); UnityEngine.Object.Destroy(_reflRt); _reflRt = null; }
-            if (_reflCam != null) { UnityEngine.Object.Destroy(_reflCam.gameObject); _reflCam = null; }
-        }
+        // @ashfox:adapter-world
         public AshfoxWorldNightLight[] GetActiveNightLights() => ActiveTimeStage == "night" ? (Manifest.worldState?.nightLights ?? Array.Empty<AshfoxWorldNightLight>()) : Array.Empty<AshfoxWorldNightLight>();
         public AshfoxWorldNightLight[] GetActiveSubterraneanLights() => Manifest.worldState?.subterraneanLights ?? Array.Empty<AshfoxWorldNightLight>();
         private float? SampleSurfaceHeightGltf(float gx, float gz)
@@ -1332,7 +1127,7 @@ namespace Ashfox.Runtime
         {
             var span = SampleVerticalSpanAt(cameraWorldPos.x, cameraWorldPos.z, cameraWorldPos.y);
             float factor = (span.HasValue && span.Value.subterranean && cameraWorldPos.y <= span.Value.ceilingY + 0.5f) ? Mathf.Clamp01(1f - span.Value.skyAccess) : 0f;
-            Shader.SetGlobalFloat("_AshfoxCameraSubterranean", factor);
+            PushGlobalFloat("_AshfoxCameraSubterranean", factor);
         }
         public bool? IsWalkableAt(float wx, float wz, float? refY = null)
         {

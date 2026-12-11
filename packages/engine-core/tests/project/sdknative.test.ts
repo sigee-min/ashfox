@@ -111,7 +111,16 @@ assert.match(csRuntime, /DrawCallCount => \(_matrices\.Count \+ MaxBatch - 1\) \
 const render = bodyOf(csRuntime, 'public void Render(');
 assert.match(render, /start \+= MaxBatch/);
 assert.match(render, /Math\.Min\(MaxBatch, _matrices\.Count - start\)/);
-assert.match(render, /Graphics\.DrawMeshInstanced\(_mesh, _subMesh, _material, _buffer, count\)/);
+assert.match(
+  render,
+  /AshfoxCrowdDrawAdapter\.DrawInstancedBatch\(_mesh, _subMesh, _material, _buffer, count\)/,
+);
+assert.doesNotMatch(render, /Graphics\.DrawMeshInstanced/);
+const drawInstancedBatch = bodyOf(csRuntime, 'public static void DrawInstancedBatch(');
+assert.match(
+  drawInstancedBatch,
+  /Graphics\.DrawMeshInstanced\(mesh, subMesh, material, matrices, count\)/,
+);
 assert.match(
   csRuntime,
   /public AshfoxInstanceHandle SpawnInstanced\(Mesh mesh, Material material, Matrix4x4 matrix/,

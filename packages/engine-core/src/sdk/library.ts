@@ -26,12 +26,16 @@ const readSdkLibraryEntry = (key: string): string => {
 
 const normalizeRelative = (relativePath: string): string => relativePath.replace(/^\/+/, '');
 
-/** Reads a required virtual Unity/Godot SDK library file for `target` and `major`. */
-export const readSdkLibraryFile = <T extends Exclude<SdkTarget, 'three'>>(
+/** Reads a version-agnostic Layer 2 runtime module under `library/sdk/<target>/core/`. */
+export const readSdkCoreFile = (target: SdkTarget, relativePath: string): string =>
+  readSdkLibraryEntry(`${target}/core/${normalizeRelative(relativePath)}`);
+
+/** Reads a Layer 3 engine-version adapter file under `library/sdk/<target>/adapters/<major>/`. */
+export const readSdkAdapterFile = <T extends SdkTarget>(
   target: T,
   major: SdkMajor<T>,
   relativePath: string,
-): string => readSdkLibraryEntry(`${target}/${major}/${normalizeRelative(relativePath)}`);
+): string => readSdkLibraryEntry(`${target}/adapters/${major}/${normalizeRelative(relativePath)}`);
 
 /** Reads a host-neutral `library/sdk/spec/` module that generators project into every engine SDK. */
 export const readSdkSpecFile = (relativePath: string): string =>

@@ -79,7 +79,8 @@
         "distanceFadeStartM",
         "distanceFadeEndM",
         "maxEmittersPerChunk"
-      ]
+      ],
+      "interface": ["setWetness"]
     },
     "godot": {
       "atmo": [
@@ -204,7 +205,8 @@
         "distanceFadeStartM",
         "distanceFadeEndM",
         "maxEmittersPerChunk"
-      ]
+      ],
+      "interface": ["set_wetness"]
     },
     "unity": {
       "atmo": [
@@ -324,7 +326,8 @@
         "distanceFadeStartM",
         "distanceFadeEndM",
         "maxEmittersPerChunk"
-      ]
+      ],
+      "interface": ["SetWetness"]
     }
   }
 }

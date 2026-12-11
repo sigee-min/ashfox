@@ -73,6 +73,9 @@ const RETIRED_FILES = Object.freeze([
   // #357: flat Three.js v185 runtime and legacy tuning generator replaced by three/core + adapters/v185.
   'library/sdk/three/v185',
   'packages/engine-core/src/sdk/three/tuning.ts',
+  // #358: flat Godot v4 and Unity v6 runtimes replaced by {godot,unity}/core + adapters/{v4,v6}.
+  'library/sdk/godot/v4',
+  'library/sdk/unity/v6',
 ]);
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([

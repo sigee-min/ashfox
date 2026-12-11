@@ -60,7 +60,9 @@ const ASSET_IDS = ['world.demo'];
   assert.equal(/\b(?:dFdx|dFdy|cross|inversesqrt)\s*\(/.test(arrFragCore), false);
   assert.match(arr.fragmentShader, /for \(int i = 0; i < 3; i\+\+\)/);
 
-  const csTerrain = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldTerrainArray.shader');
+  const csTerrain = readRepo(
+    'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
+  );
   const csFrag = csTerrain.slice(csTerrain.indexOf('fixed4 frag('));
   assert.match(csTerrain.slice(0, csTerrain.indexOf('fixed4 frag(')), /vAshfoxMacroVal\s*=/);
   assert.match(csTerrain.slice(0, csTerrain.indexOf('fixed4 frag(')), /vAshfoxAerial\s*=/);
@@ -70,7 +72,7 @@ const ASSET_IDS = ['world.demo'];
   assert.match(csTerrain, /for \(int k = 0; k < 3; k\+\+\)/);
   assert.match(csTerrain, /Pass[\s\S]*"LightMode"="ShadowCaster"/);
 
-  const gdTerrain = readRepo('library/sdk/godot/v4/shaders/ashfox_terrain_arr.gdshader');
+  const gdTerrain = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader');
   const gdVert = gdTerrain.slice(
     gdTerrain.indexOf('void vertex()'),
     gdTerrain.indexOf('vec2 ashfox_pom_arr_uv'),
@@ -91,15 +93,15 @@ const ASSET_IDS = ['world.demo'];
   assert.match(WORLD_FLORA_FADE_VERT_BODY, /smoothstep\(95\.0,\s*130\.0,/);
   assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(WORLD_FLORA_FADE_VERT_BODY), false);
   assert.equal(/ashfoxDither|sin\(/.test(WORLD_FLORA_FADE_FRAG_BODY), false);
-  const csFoliage = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldFoliageMask.shader');
+  const csFoliage = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldFoliageMask.shader');
   assert.match(csFoliage, /smoothstep\(95\.0,\s*130\.0,\s*camDist\)/);
   assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(csFoliage), false);
   assert.match(csFoliage, /vAshfoxAerial\s*=/);
-  const gdFoliage = readRepo('library/sdk/godot/v4/shaders/ashfox_world_foliage.gdshader');
+  const gdFoliage = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_world_foliage.gdshader');
   assert.match(gdFoliage, /flora_freq > 1\.3[\s\S]*smoothstep\(95\.0,\s*130\.0,\s*cam_dist\)/);
   assert.equal(/smoothstep\(26\.0,\s*36\.0,/.test(gdFoliage), false);
   assert.match(gdFoliage, /vAshfoxAerial\s*=/);
-  const gdScatter = readRepo('library/sdk/godot/v4/shaders/ashfox_world_scatter.gdshader');
+  const gdScatter = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_world_scatter.gdshader');
   assert.match(gdScatter, /vAshfoxAerial\s*=/);
 
   // Three runtime chunk LOD keeps sibling ground flora visible at 80m & 120m and culls past 132m
@@ -168,8 +170,8 @@ const ASSET_IDS = ['world.demo'];
   assert.match(threeAtmo, /depthFunc:\s*THREE\.LessEqualDepth/);
   assert.match(threeAtmo, /sky\.renderOrder\s*=\s*900/);
 
-  const csSky = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldSky.shader');
-  const gdSky = readRepo('library/sdk/godot/v4/shaders/ashfox_world_sky.gdshader');
+  const csSky = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader');
+  const gdSky = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader');
   assert.match(csSky, /ZWrite Off ZTest LEqual/);
   assert.match(csSky, /o\.pos\s*=\s*o\.pos\.xyww;/);
   for (const [name, skySrc, tapRe] of [
@@ -202,7 +204,7 @@ const ASSET_IDS = ['world.demo'];
     'AshfoxWorldWater.shader',
   ];
   for (const rel of unityShaderNames) {
-    const src = readRepo(`library/sdk/unity/v6/shaders/${rel}`);
+    const src = readRepo(`library/sdk/unity/adapters/v6/shaders/${rel}`);
     assert.match(src, /CBUFFER_START\(UnityPerMaterial\)/, `${rel} missing UnityPerMaterial`);
     assert.match(src, /CBUFFER_END/, `${rel} missing CBUFFER_END`);
     assert.match(
@@ -231,13 +233,13 @@ const ASSET_IDS = ['world.demo'];
 
 // 6. Godot + Unity runtime atmosphere & Cloud LUT uniform parity
 {
-  const csRuntime = readRepo('library/sdk/unity/v6/AshfoxRuntime.cs');
-  const csSky = readRepo('library/sdk/unity/v6/shaders/AshfoxWorldSky.shader');
+  const csRuntime = readRepo('library/sdk/unity/adapters/v6/AdapterV6.cs');
+  const csSky = readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader');
   assert.match(csRuntime, /"_CloudLut"/);
   assert.match(csSky, /sampler2D _CloudLut/);
 
-  const gdRuntime = readRepo('library/sdk/godot/v4/ashfox_runtime.gd');
-  const gdSky = readRepo('library/sdk/godot/v4/shaders/ashfox_world_sky.gdshader');
+  const gdRuntime = `${readRepo('library/sdk/godot/core/manifest_and_stream.gd')}\n${readRepo('library/sdk/godot/adapters/v4/adapter_v4.gd')}`;
+  const gdSky = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader');
   assert.match(gdRuntime, /"cloud_lut"/);
   assert.match(gdSky, /uniform sampler2D cloud_lut/);
 
@@ -274,8 +276,8 @@ const ASSET_IDS = ['world.demo'];
     [...src.matchAll(/\/\/ @ashfox:generated-start (\w+)/g)].map((m) => m[1]!);
   const skies = [
     ['three', 'library/sdk/three/adapters/v185/shaders/worldSky.frag.glsl', 'uHorizon'],
-    ['godot', 'library/sdk/godot/v4/shaders/ashfox_world_sky.gdshader', 'horizon_color'],
-    ['unity', 'library/sdk/unity/v6/shaders/AshfoxWorldSky.shader', '_HorizonColor.rgb'],
+    ['godot', 'library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader', 'horizon_color'],
+    ['unity', 'library/sdk/unity/adapters/v6/shaders/AshfoxWorldSky.shader', '_HorizonColor.rgb'],
   ] as const;
   for (const [name, rel, horizon] of skies) {
     const src = readRepo(rel);
@@ -296,10 +298,14 @@ const ASSET_IDS = ['world.demo'];
   const terrains = [
     ['three', 'library/sdk/three/adapters/v185/shaders/worldPom.glsl', ['terrainPom']],
     ['three-aerial', 'library/sdk/three/adapters/v185/shaders/worldAerial.glsl', ['aerial']],
-    ['godot', 'library/sdk/godot/v4/shaders/ashfox_terrain_arr.gdshader', ['terrainPom', 'aerial']],
+    [
+      'godot',
+      'library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
+      ['terrainPom', 'aerial'],
+    ],
     [
       'unity',
-      'library/sdk/unity/v6/shaders/AshfoxWorldTerrainArray.shader',
+      'library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
       ['terrainPom', 'aerial'],
     ],
   ] as const;
