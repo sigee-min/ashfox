@@ -100,19 +100,22 @@ const descriptionFromMarkdown = (markdown) => {
 const resolveDestination = (href, relativePath, routes) => {
   if (!href || /^(?:[a-z][a-z0-9+.-]*:|[/?#])/i.test(href)) return href;
   const fragment = href.indexOf('#');
-  const targetPath = fragment < 0 ? href : href.slice(0, fragment);
+  const destination = fragment < 0 ? href : href.slice(0, fragment);
+  const queryStart = destination.indexOf('?');
+  const targetPath = queryStart < 0 ? destination : destination.slice(0, queryStart);
+  const query = queryStart < 0 ? '' : destination.slice(queryStart);
   const hash = fragment < 0 ? '' : href.slice(fragment);
   const resolved = path.posix.normalize(
     path.posix.join(path.posix.dirname(toPosix(relativePath)), targetPath),
   );
   if (resolved.startsWith('../showcase/')) {
-    return `/${resolved.slice(3)}${hash}`;
+    return `/${resolved.slice(3)}${query}${hash}`;
   }
   if (!/\.md$/i.test(targetPath)) return href;
   const anchor = hash ? `#${slugify(decodeURIComponent(hash.slice(1)))}` : '';
   const route = routes.get(resolved);
   if (!route) throw new Error(`Public document ${relativePath} links to unpublished ${resolved}.`);
-  return route + anchor;
+  return route + query + anchor;
 };
 
 const allocateHeadingId = (base, usedIds, nextSuffix) => {

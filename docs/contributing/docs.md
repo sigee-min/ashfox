@@ -8,6 +8,13 @@ Public user pages are selected exclusively by `docs/public.json`. Keep repositor
 setup, build ownership and contributor commands in this directory or CONTRIBUTING.
 User guides use the installed local command `npx --no-install ashfox`.
 
+Relative Markdown links resolve through the public catalog to the current language's
+site route. Queries are preserved before the normalized heading fragment: for example,
+`guide.md?mode=one#Some%20Heading` becomes `/docs/guide/?mode=one#some-heading`
+(or `/ko/docs/guide/?mode=one#some-heading` in Korean) when that is its catalog route.
+Unpublished Markdown targets fail the build even when a query is present. External,
+root-relative, query-only and fragment-only links retain their original destinations.
+
 The site build runs `scripts/docs/build.js` to package the self-contained CLI and
 complete starter/project/client/game downloads, and runs `scripts/landing/build.js` to
 compile showcase sources and emit site-only specimen SVGs and Open Graph social cards at
