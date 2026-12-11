@@ -484,6 +484,7 @@
       "packages/engine-core/tests/project/workspace/snapshot.test.ts": 14,
       "packages/engine-core/tests/project/worldbackoff.test.ts": 349,
       "packages/engine-core/tests/project/worldcommit.test.ts": 548,
+      "packages/engine-core/tests/project/worldlookibl.test.ts": 80,
       "packages/engine-core/tests/project/worldperf5x.test.ts": 347,
       "packages/engine-core/tests/project/worldwireload.test.ts": 177,
       "packages/engine-core/tests/textures/atlaspack.test.ts": 61,
