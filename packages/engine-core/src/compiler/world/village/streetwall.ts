@@ -45,15 +45,31 @@ const mix = (seed: number, a: number, b: number): number => {
   return (h ^ (h >>> 16)) >>> 0;
 };
 
-const crossingSpans = (section: BoulevardSection): readonly Span[] =>
-  section.crossings.map((c) => [c.station - c.zebraWidth / 2, c.station + c.zebraWidth / 2]);
+/** Clipped, sorted, merged crossing zebra exclusion intervals within `[0, section.length]`. */
+const crossingExclusions = (section: BoulevardSection): readonly Span[] => {
+  const length = Math.max(0, section.length);
+  const clipped: [number, number][] = [];
+  for (const c of section.crossings) {
+    const a = Math.max(0, c.station - c.zebraWidth / 2);
+    const b = Math.min(length, c.station + c.zebraWidth / 2);
+    if (b > a) clipped.push([a, b]);
+  }
+  clipped.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const merged: [number, number][] = [];
+  for (const [a, b] of clipped) {
+    const prev = merged[merged.length - 1];
+    if (prev && a <= prev[1]) prev[1] = Math.max(prev[1], b);
+    else merged.push([a, b]);
+  }
+  return merged;
+};
 
-/** Buildable integer station runs of the frontage between crossing zebra spans. */
-const frontageRuns = (length: number, crossings: readonly Span[]) => {
+/** Buildable integer station runs of the frontage between canonical crossing exclusions. */
+const frontageRuns = (length: number, exclusions: readonly Span[]) => {
   const runs: { span: Span; atStart: boolean; atEnd: boolean }[] = [];
   let cursor = 0;
   let afterCrossing = false;
-  for (const [z0, z1] of [...crossings, [length, length] as Span]) {
+  for (const [z0, z1] of [...exclusions, [length, length] as Span]) {
     const a = Math.ceil(cursor);
     const b = Math.floor(Math.min(z0, length));
     const atEnd = z0 < length;
@@ -190,11 +206,12 @@ const planSide = (
   spec: WorldStreetwallSpec,
   modules: StreetwallModules,
   frame: SideFrame,
+  exclusions: readonly Span[],
 ): StreetwallLot[] => {
   const lots: StreetwallLot[] = [];
   const v0 = mix(frame.seed, 0, 17) % spec.variants.length;
   let floors = -1;
-  for (const run of frontageRuns(section.length, crossingSpans(section))) {
+  for (const run of frontageRuns(section.length, exclusions)) {
     const { widths, starts } = layoutRun(run, modules, spec.gap);
     widths.forEach((width, i) => {
       const index = lots.length;
@@ -216,13 +233,16 @@ const planSide = (
   return lots;
 };
 
-const continuityOf = (section: BoulevardSection, lots: readonly StreetwallLot[]): number => {
-  const crossed = crossingSpans(section).reduce(
-    (s, [a, b]) => s + Math.max(0, Math.min(b, section.length) - Math.max(a, 0)),
-    0,
-  );
+const continuityOf = (
+  length: number,
+  exclusions: readonly Span[],
+  lots: readonly StreetwallLot[],
+): number => {
+  const crossed = exclusions.reduce((s, [a, b]) => s + (b - a), 0);
+  const available = Math.max(0, length - crossed);
+  if (available <= 0) return 0;
   const covered = lots.reduce((s, l) => s + l.station[1] - l.station[0], 0);
-  return covered / Math.max(1e-6, section.length - crossed);
+  return covered / available;
 };
 
 /**
@@ -236,10 +256,14 @@ export const planStreetwall = (
   modules: StreetwallModules,
   seed: number,
 ): StreetwallPlan => {
-  const left = planSide(section, spec, modules, sideFrame(section, 0, seed));
-  const right = planSide(section, spec, modules, sideFrame(section, 1, seed));
+  const exclusions = crossingExclusions(section);
+  const left = planSide(section, spec, modules, sideFrame(section, 0, seed), exclusions);
+  const right = planSide(section, spec, modules, sideFrame(section, 1, seed), exclusions);
   return {
     lots: [...left, ...right],
-    continuity: [continuityOf(section, left), continuityOf(section, right)],
+    continuity: [
+      continuityOf(section.length, exclusions, left),
+      continuityOf(section.length, exclusions, right),
+    ],
   };
 };
