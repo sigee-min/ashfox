@@ -144,6 +144,35 @@ for (const channels of [1, 2] as const) {
     rejectBeforeDecode(() => verifyPcm(bytes, 1, channels), channels);
     rejectBeforeDecode(() => measureVerifiedPcm(bytes, 1, channels), channels);
   }
+
+  // Inconsistent canonical PCM16 header fields must fail with output.integrity before decode.
+  const fourFrames = encodeWav(new Float64Array(channels * 4).fill(0.1), 48000, channels);
+  assert.deepEqual(
+    sampleWork(() => verifyPcm(fourFrames, 4, channels)),
+    noSampleWork,
+  );
+  const mutateFourFrames = (edit: (view: DataView) => void): Uint8Array => {
+    const copy = new Uint8Array(fourFrames);
+    edit(new DataView(copy.buffer, copy.byteOffset, copy.byteLength));
+    return copy;
+  };
+  const extendedFmt = new Uint8Array(fourFrames.length + 2);
+  extendedFmt.set(fourFrames.subarray(0, 36), 0);
+  extendedFmt.set(fourFrames.subarray(36), 38);
+  new DataView(extendedFmt.buffer).setUint32(4, extendedFmt.length - 8, true);
+  new DataView(extendedFmt.buffer).setUint32(16, 18, true);
+
+  for (const bad of [
+    mutateFourFrames((v) => v.setUint16(22, 0, true)), // zero numChannels
+    mutateFourFrames((v) => v.setUint16(22, 3, true)), // unsupported numChannels
+    mutateFourFrames((v) => v.setUint32(28, 1, true)), // inconsistent byteRate
+    mutateFourFrames((v) => v.setUint16(32, 1, true)), // inconsistent blockAlign
+    mutateFourFrames((v) => v.setUint32(16, 15, true)), // odd noncanonical fmt chunk size
+    extendedFmt, // 18-byte noncanonical fmt chunk size
+  ]) {
+    rejectBeforeDecode(() => verifyPcm(bad, 4, channels), channels);
+    rejectBeforeDecode(() => measureVerifiedPcm(bad, 4, channels), channels);
+  }
 }
 
 assert.throws(

@@ -1,4 +1,9 @@
 const PCM16_MAX = 32767;
+const CANONICAL_RATE = 48000;
+const CANONICAL_HEADER_BYTES = 44;
+const CANONICAL_FMT_BYTES = 16;
+const PCM_FORMAT = 1;
+const PCM16_BITS = 16;
 const toPcm16 = (sample: number): number => Math.round(sample * PCM16_MAX);
 
 /** Round in place to the samples recovered from the canonical PCM16 WAV. */
@@ -7,10 +12,14 @@ export const quantizePcm16 = (pcm: Float64Array): void => {
 };
 
 /** Fixed PCM16 mono or stereo encoding; no host metadata or encoder process. */
-export const encodeWav = (pcm: Float64Array, rate = 48000, channels: 1 | 2 = 1): Uint8Array => {
+export const encodeWav = (
+  pcm: Float64Array,
+  rate = CANONICAL_RATE,
+  channels: 1 | 2 = 1,
+): Uint8Array => {
   const blockAlign = channels * 2;
   const byteLength = pcm.length * 2;
-  const bytes = new Uint8Array(44 + byteLength),
+  const bytes = new Uint8Array(CANONICAL_HEADER_BYTES + byteLength),
     view = new DataView(bytes.buffer);
   const word = (offset: number, value: string): void => {
     for (let i = 0; i < value.length; i++) bytes[offset + i] = value.charCodeAt(i);
@@ -18,20 +27,20 @@ export const encodeWav = (pcm: Float64Array, rate = 48000, channels: 1 | 2 = 1):
   word(0, 'RIFF');
   view.setUint32(4, bytes.length - 8, true);
   word(8, 'WAVEfmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
+  view.setUint32(16, CANONICAL_FMT_BYTES, true);
+  view.setUint16(20, PCM_FORMAT, true);
   view.setUint16(22, channels, true);
   view.setUint32(24, rate, true);
   view.setUint32(28, rate * blockAlign, true);
   view.setUint16(32, blockAlign, true);
-  view.setUint16(34, 16, true);
+  view.setUint16(34, PCM16_BITS, true);
   word(36, 'data');
   view.setUint32(40, byteLength, true);
   for (let i = 0; i < pcm.length; i += 1) {
     const sample = pcm[i]!;
     if (!Number.isFinite(sample) || Math.abs(sample) > 1)
       throw new Error('Non-finite or clipped PCM');
-    view.setInt16(44 + i * 2, toPcm16(sample), true);
+    view.setInt16(CANONICAL_HEADER_BYTES + i * 2, toPcm16(sample), true);
   }
   return bytes;
 };
@@ -53,18 +62,23 @@ const ASCII_DECODER = new TextDecoder('ascii');
 const readAscii4 = (bytes: Uint8Array, offset: number): string =>
   ASCII_DECODER.decode(bytes.subarray(offset, offset + 4));
 
+const hasRiffWaveHeader = (wav: Uint8Array): boolean =>
+  wav.length >= CANONICAL_HEADER_BYTES &&
+  readAscii4(wav, 0) === 'RIFF' &&
+  readAscii4(wav, 8) === 'WAVE';
+
 /** Parse RIFF/WAVE chunk headers without assuming fixed 44-byte offsets. */
 export const inspectWav = (wav: Uint8Array): WavChunkInfo => {
-  if (wav.length < 44 || readAscii4(wav, 0) !== 'RIFF' || readAscii4(wav, 8) !== 'WAVE') {
+  if (!hasRiffWaveHeader(wav)) {
     throw new Error('Invalid WAV header');
   }
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
-  let format = 1;
+  let format = PCM_FORMAT;
   let channels = 2;
-  let sampleRate = 48000;
-  let bitsPerSample = 16;
-  let dataOffset = 44;
-  let dataSize = Math.max(0, wav.length - 44);
+  let sampleRate = CANONICAL_RATE;
+  let bitsPerSample = PCM16_BITS;
+  let dataOffset = CANONICAL_HEADER_BYTES;
+  let dataSize = Math.max(0, wav.length - CANONICAL_HEADER_BYTES);
   let declaredDataSize = dataSize;
   let hasFmt = false;
   let hasData = false;
@@ -73,7 +87,7 @@ export const inspectWav = (wav: Uint8Array): WavChunkInfo => {
     const chunkId = readAscii4(wav, offset);
     const chunkSize = view.getUint32(offset + 4, true);
     const body = offset + 8;
-    if (chunkId === 'fmt ' && body + 16 <= wav.length) {
+    if (chunkId === 'fmt ' && body + CANONICAL_FMT_BYTES <= wav.length) {
       hasFmt = true;
       format = view.getUint16(body, true);
       channels = Math.max(1, view.getUint16(body + 2, true));
@@ -120,24 +134,32 @@ const deinterleavePcm16 = (
 export const readCanonicalPcm16Header = (
   wav: Uint8Array,
 ): { readonly channels: 1 | 2; readonly frames: number } => {
-  const info = inspectWav(wav);
+  if (!hasRiffWaveHeader(wav)) {
+    throw new Error('Invalid WAV header');
+  }
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  const channels = view.getUint16(22, true);
+  if (channels !== 1 && channels !== 2) {
+    throw new Error('Expected 48 kHz mono or stereo PCM16 WAV');
+  }
+  const blockAlign = channels * 2;
+  const dataSize = wav.length - CANONICAL_HEADER_BYTES;
   if (
-    !info.hasFmt ||
-    !info.hasData ||
-    info.format !== 1 ||
-    (info.channels !== 1 && info.channels !== 2) ||
-    info.sampleRate !== 48000 ||
-    info.bitsPerSample !== 16 ||
-    info.dataOffset !== 44 ||
     view.getUint32(4, true) !== wav.length - 8 ||
-    info.declaredDataSize !== info.dataSize ||
-    info.declaredDataSize !== wav.length - 44 ||
-    info.dataSize % (2 * info.channels) !== 0
+    readAscii4(wav, 12) !== 'fmt ' ||
+    view.getUint32(16, true) !== CANONICAL_FMT_BYTES ||
+    view.getUint16(20, true) !== PCM_FORMAT ||
+    view.getUint32(24, true) !== CANONICAL_RATE ||
+    view.getUint32(28, true) !== CANONICAL_RATE * blockAlign ||
+    view.getUint16(32, true) !== blockAlign ||
+    view.getUint16(34, true) !== PCM16_BITS ||
+    readAscii4(wav, 36) !== 'data' ||
+    view.getUint32(40, true) !== dataSize ||
+    dataSize % blockAlign !== 0
   ) {
     throw new Error('Expected 48 kHz mono or stereo PCM16 WAV');
   }
-  return { channels: info.channels, frames: info.dataSize / (2 * info.channels) };
+  return { channels, frames: dataSize / blockAlign };
 };
 
 /** Decode a canonical 48 kHz mono/stereo PCM16 WAV into interleaved Float64 samples matching `measure()`. */
@@ -154,9 +176,9 @@ export const decodeCanonicalPcm16Samples = (
   const totalSamples = frames * channels;
   const pcm = new Float64Array(totalSamples);
   for (let i = 0; i < totalSamples; i += 1) {
-    pcm[i] = view.getInt16(44 + i * 2, true) / PCM16_MAX;
+    pcm[i] = view.getInt16(CANONICAL_HEADER_BYTES + i * 2, true) / PCM16_MAX;
   }
-  return { sample_rate: 48000, channels, frames, pcm };
+  return { sample_rate: CANONICAL_RATE, channels, frames, pcm };
 };
 
 /** Decode a canonical 48 kHz mono/stereo PCM16 WAV into normalized per-channel Float32 arrays. */
@@ -170,8 +192,8 @@ export const decodeCanonicalPcm16Wav = (
   const { channels, frames } = readCanonicalPcm16Header(wav);
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   return {
-    sample_rate: 48000,
+    sample_rate: CANONICAL_RATE,
     channels,
-    channelData: deinterleavePcm16(view, 44, frames, channels),
+    channelData: deinterleavePcm16(view, CANONICAL_HEADER_BYTES, frames, channels),
   };
 };
