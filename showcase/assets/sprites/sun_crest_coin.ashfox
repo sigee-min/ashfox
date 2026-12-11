@@ -69,7 +69,7 @@ sprite sun_crest_coin {
     end_deg = 265;
     cap = round;
     material = cur.sun_crest;
-    shade { form = flat; light = top_left; contrast = 1; specular = 2; }
+    shade { form = flat; }
     alpha = 0.8;
   }
   star gleam_star {

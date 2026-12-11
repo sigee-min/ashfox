@@ -350,7 +350,7 @@ const spriteCases: readonly [string, string][] = [
   ],
   [
     'std/sprite/ui/damage_font',
-    'part p { mask = lib.digit_7; material = lib.digit_crit; at = (48px, 44px); shade { form = flat; light = top_left; contrast = 1; } grain clustered { amount = 0; seed = 1; } }',
+    'part p { mask = lib.digit_7; material = lib.digit_crit; at = (48px, 44px); shade { form = flat; } grain clustered { amount = 0; seed = 1; } }',
   ],
 ];
 for (const [spec, body] of spriteCases) {

@@ -279,15 +279,34 @@ export type SpritePatternSpec =
       readonly crack_material?: string;
     };
 
-export interface SpriteShade {
-  readonly form: 'flat' | 'round' | 'bevel' | 'cylinder' | 'facet';
-  readonly model?: ShadeModel;
-  readonly light: LightDirection;
-  readonly contrast: number;
-  readonly specular: number;
-  readonly bevel_width?: number;
-  readonly axis?: readonly [Point, Point];
+type MaterialShadeModel = Exclude<ShadeModel, 'standard'>;
+
+export interface UnlitSpriteShade {
+  readonly form: 'flat';
+  readonly model?: 'standard';
 }
+
+export type LitSpriteShade =
+  | {
+      readonly form: 'round' | 'bevel' | 'cylinder' | 'facet';
+      readonly model?: ShadeModel;
+      readonly light: LightDirection;
+      readonly contrast: number;
+      readonly specular: number;
+      readonly bevel_width?: number;
+      readonly axis?: readonly [Point, Point];
+    }
+  | {
+      readonly form: 'flat';
+      readonly model: MaterialShadeModel;
+      readonly light: LightDirection;
+      readonly contrast: number;
+      readonly specular: number;
+      readonly bevel_width?: number;
+      readonly axis?: readonly [Point, Point];
+    };
+
+export type SpriteShade = UnlitSpriteShade | LitSpriteShade;
 
 export interface SpriteGrain {
   readonly mode: 'none' | 'clustered' | 'soft' | 'directional';

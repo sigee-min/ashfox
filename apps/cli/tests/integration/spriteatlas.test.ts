@@ -109,7 +109,7 @@ sprite ui_panel {
   canvas = (128px, 128px);
   slice = (24px, 24px, 24px, 24px);
   rect outer { x = 4px; y = 4px; width = 120px; height = 120px; radius = 8px; material = ui.scifi_bezel; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; bevel_width = 10px; axis = [(4px, 4px), (124px, 124px)]; } }
-  rect inner { x = 16px; y = 16px; width = 96px; height = 96px; radius = 4px; material = ui.scifi_slate; shade { form = flat; light = top_left; contrast = 0; } }
+  rect inner { x = 16px; y = 16px; width = 96px; height = 96px; radius = 4px; material = ui.scifi_slate; shade { form = flat; } }
   circle rivet { cx = 12px; cy = 12px; radius = 4px; material = ui.hud_cyan; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; } mirror = xy; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
@@ -124,7 +124,7 @@ sprite potion {
   canvas = (128px, 128px);
   ellipse body { cx = 64px; cy = 78px; rx = 38px; ry = 34px; material = pot.bottle_glass; shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; } }
   rect elixir { x = 20px; y = 74px; width = 88px; height = 44px; material = pot.health_ruby; shade { form = round; model = glass; light = top_left; contrast = 2; specular = 1; } clip_to = body; inset = 5.5px; }
-  arc spec { cx = 64px; cy = 78px; radius = 28px; thickness = 3px; start_deg = 200; end_deg = 250; cap = round; material = pot.silver_collar; shade { form = flat; light = top_left; contrast = 1; specular = 2; } clip_to = body; inset = 4px; }
+  arc spec { cx = 64px; cy = 78px; radius = 28px; thickness = 3px; start_deg = 200; end_deg = 250; cap = round; material = pot.silver_collar; shade { form = flat; } clip_to = body; inset = 4px; }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `,

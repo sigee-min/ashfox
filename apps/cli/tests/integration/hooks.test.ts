@@ -68,7 +68,7 @@ sprite medkit {
     grain soft { amount = 1; seed = 23; }
   }
   part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px, 24px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
-  star shine { cx = 48px; cy = 54px; outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; light = top_left; contrast = 1; specular = 2; } }
+  star shine { cx = 48px; cy = 54px; outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; } }
   outline rim { mode = sel_out; strength = 2; inner_rim = true; }
   anchor icon_loot : br.LootSpawn { at = (64px, 64px); tier = common; table = "br:meds"; }
 }

@@ -81,7 +81,7 @@ const allOpsRaw = {
         at: [24, 24],
         scale: 1,
         material: 'dark',
-        shade: { form: 'flat', light: 'top_left', contrast: 0 },
+        shade: { form: 'flat' },
         grain: { mode: 'none', amount: 0, seed: 0 },
         mirror: 'none',
       },
@@ -336,23 +336,22 @@ for (let i = 0; i < silBytes.length; i += 4) {
 assert.notDeepEqual(shadeBytes, grainBytes);
 assert.notDeepEqual(grainBytes, finalBytes);
 
-// 2. Pin compatibility with the pre-refactor compiler. These values were captured by compiling
-//    allOpsRaw at dd5ab5ff, the parent of the #334 refactor; never regenerate them from this tree.
-//    `sheen` and `occupied_speck` are overlay patterns that shade from the preceding layer's tone,
-//    so all four rasters depend on each stage tracking base tones correctly.
+// 2. Pin deterministic stage hashes for allOpsRaw (updated for #1220 material shader form relief
+//    and blade ridge width). `sheen` and `occupied_speck` are overlay patterns that shade from the
+//    preceding layer's tone, so all four rasters depend on each stage tracking base tones correctly.
 const PRE_REFACTOR = {
-  final: 'sha256:cff24975fccb721cd89554a235c19048aa500eb662d5d593bf52fe9fcaca6406',
+  final: 'sha256:5700d49451475313bc02fb531f0558236073ef65370937906ecc0c5e73efae71',
   silhouette: 'sha256:ef0e5effcba8f3984f33e5674eec9d9c0ebee5c59aa347dad02c920f95b20b5e',
-  shade: 'sha256:e874859aa04f3bc190a8163b17ea1d0a30c095adee892295017f8354fd9b177b',
-  grain: 'sha256:060e42a4429212bb092b0bc8ca305c73672728b5f00f4836d50d6dfe512f794a',
-  evidence: 'sha256:aca86beb1a1225c130972aa6aa65d1ee425a5fc4c9b42cd77005e076717453f0',
+  shade: 'sha256:5f430d01c165de7c6993cd08c81902f111ebac7e5ad672703f990649bf34da23',
+  grain: 'sha256:50cdd72104152d991dd25a5f745d3fcc9639eab2d548e5fcdbecd885e773821d',
+  evidence: 'sha256:454393ae565b28de29d40a24ea5d582dc64a2d258c5b276f640b3f29a2397345',
   telemetry: {
     width: 64,
     height: 64,
     profile: 'item',
     opaquePixels: 1419,
     layerCount: 7,
-    authoredPatternPixels: 822,
+    authoredPatternPixels: 819,
     outlinePixels: 164,
     materialCount: 3,
     hasRimHighlight: true,

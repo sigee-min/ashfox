@@ -159,11 +159,11 @@ assert.deepEqual(
 );
 assert.equal(
   unclipped.productHash,
-  'sha256:6f6a84ee38293ae8f9d042d46395516a76635d45ca24dc66cc546a4d721512a3',
+  'sha256:c14bd9f0e2b5db5046289c8dfca3b87286705300882662a0a3e8d252722a1bc0',
 );
 assert.equal(
   unclipped.pngHash,
-  'sha256:355080471ffa6b1ccb2cd63bda7eafabf1f76318764f5b045fa7615887813fd5',
+  'sha256:6bb5ecdd69bb5d312663d968e811503b3568cf06561ab394cb888485784c4070',
 );
 assert.ok(
   unclipped.clearedElements < 4 * FIELD_CELLS,
@@ -190,11 +190,11 @@ assert.deepEqual(
 );
 assert.equal(
   clipped.productHash,
-  'sha256:383828d1de56394ca26fe9617ae3822bb3e9edabc0f0587d2d1392d49a30359d',
+  'sha256:2444563ee816b1d647d600f020b237a2f830ccfaea3cc8b4a01f87bfa50493e1',
 );
 assert.equal(
   clipped.pngHash,
-  'sha256:4636179b3d804a6ddeecbbfec2cc478a96dd2cc5ea8a31ca5b1ee65d9408c605',
+  'sha256:51c73489c4aac4f4765ab7b3728ec1e28f58be610fae6e5721cff9862e63fa71',
 );
 const retainedClipFieldClears = 24 * FIELD_CELLS;
 const clippedScratchClears = clipped.clearedElements - retainedClipFieldClears;
@@ -432,7 +432,10 @@ sprite mixed {
   blade edge {
     from = (10px, 50px); to = (50px, 10px); base_width = 10px; tip_width = 2px; belly = 1px;
     material = steel;
-    shade { form = bevel; model = blade; light = top_left; contrast = 2; specular = 1; }
+    shade {
+      form = bevel; model = blade; light = top_left; contrast = 2; specular = 1;
+      axis = [(10px, 50px), (50px, 10px)];
+    }
   }
   ellipse boss {
     cx = 20px; cy = 20px; rx = 10px; ry = 10px;

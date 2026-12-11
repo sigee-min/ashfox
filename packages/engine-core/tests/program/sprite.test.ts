@@ -299,11 +299,11 @@ const coloredOutline = compileSpriteDocument({
 });
 assert.equal(coloredOutline.ok, false);
 for (const legacySprite of [
-  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  round_rect b { x = 8px; y = 8px; width = 48px; height = 48px; radius = 4px; material = m; shade { form = flat; light = top_left; contrast = 1; } }\n}`,
-  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  chamfer_box b { x = 8px; y = 8px; width = 48px; height = 48px; chamfer = 4px; material = m; shade { form = flat; light = top_left; contrast = 1; } }\n}`,
-  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  circle c { cx = 32px; cy = 32px; r = 12px; material = m; shade { form = flat; light = top_left; contrast = 1; } }\n}`,
-  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  line l { x1 = 8px; y1 = 8px; x2 = 56px; y2 = 56px; thickness = 4px; material = m; shade { form = flat; light = top_left; contrast = 1; } }\n}`,
-  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  badge b { variant = diamond; cx = 32px; cy = 32px; size = 10px; material = m; shade { form = flat; light = top_left; contrast = 1; } }\n}`,
+  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  round_rect b { x = 8px; y = 8px; width = 48px; height = 48px; radius = 4px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  chamfer_box b { x = 8px; y = 8px; width = 48px; height = 48px; chamfer = 4px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  circle c { cx = 32px; cy = 32px; r = 12px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  line l { x1 = 8px; y1 = 8px; x2 = 56px; y2 = 56px; thickness = 4px; material = m; shade { form = flat; } }\n}`,
+  `ashfox 1\nsprite p {\n  export material m { ramp { mode = auto; base = #e2a63b; preset = warm; } }\n  profile = item; canvas = (64px, 64px);\n  badge b { variant = diamond; cx = 32px; cy = 32px; size = 10px; material = m; shade { form = flat; } }\n}`,
 ]) {
   assert.throws(() => {
     const u = parseSpriteSource(legacySprite, 'legacy.ashfox');
@@ -391,7 +391,7 @@ const fillClip = compileSpriteDocument({
         op: 'shape',
         shape: { kind: 'rect', x: 0, y: 0, width: 64, height: 64 },
         material: 'fg',
-        shade: { form: 'flat', light: 'top_left', contrast: 0, specular: 0 },
+        shade: { form: 'flat' },
         grain: { mode: 'none', amount: 0, seed: 1 },
         mirror: 'none',
         clip: 'canvas',

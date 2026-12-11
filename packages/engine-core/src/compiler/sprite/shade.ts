@@ -1,6 +1,12 @@
 import { clamp } from '@ashfox/internal-contracts';
 import { normalize3 } from '../../math/vec3';
-import { LIGHTS, type SpriteGrain, type SpriteShade } from '../../project/sprite/contract';
+import {
+  LIGHTS,
+  type LitSpriteShade,
+  type SpriteGrain,
+  type SpriteShade,
+  type UnlitSpriteShade,
+} from '../../project/sprite/contract';
 import {
   shadeEmboss,
   shadeGem,
@@ -33,7 +39,7 @@ const roundNormal = (
 };
 
 const bevelNormal = (
-  shade: SpriteShade,
+  shade: LitSpriteShade,
   cx: number,
   cy: number,
 ): readonly [number, number, number] => {
@@ -59,7 +65,7 @@ const bevelNormal = (
 };
 
 const cylinderNormal = (
-  shade: SpriteShade,
+  shade: LitSpriteShade,
   cx: number,
   cy: number,
   w: number,
@@ -93,7 +99,7 @@ const facetNormal = (
 };
 
 const normalFor = (
-  shade: SpriteShade,
+  shade: LitSpriteShade,
   lx: number,
   ly: number,
   bw: number,
@@ -108,7 +114,7 @@ const normalFor = (
 };
 
 const shadeStandardContinuous = (inp: ShadeSampleInput): ShadeResult => {
-  if (inp.shade.contrast === 0 || inp.shade.form === 'flat') return { tone: 2, specBoost: 0 };
+  if (inp.shade.contrast === 0) return { tone: 2, specBoost: 0 };
   const [L0, L1, L2] = inp.lightVec;
   const [nx, ny, nz] = normalFor(inp.shade, inp.lx, inp.ly, inp.bw, inp.bh, inp.x, inp.y);
   const ndotl = nx * L0 + ny * L1 + nz * L2;
@@ -120,19 +126,39 @@ const shadeStandardContinuous = (inp: ShadeSampleInput): ShadeResult => {
   return { tone, specBoost: clamp(spec * 0.75, 0, 1) };
 };
 
-/** Continuous 2D material shading across physical shader models (`metal`, `glass`, `gem`, `emboss`, `ui_9slice`, `standard`). */
-export const evaluateMaterialShade = (input: Omit<ShadeSampleInput, 'lightVec'>): ShadeResult => {
-  if (input.shade.contrast === 0 && !input.shade.model) return { tone: 2, specBoost: 0 };
+const MATERIAL_SHADERS = {
+  metal: shadeMetalOrBlade,
+  blade: shadeMetalOrBlade,
+  glass: shadeGlass,
+  gem: shadeGem,
+  crystal: shadeGem,
+  emboss: shadeEmboss,
+  gold: shadeEmboss,
+  ui_9slice: shadeUiFrame,
+};
+
+/** Apply form relief to the material's own tone with the same light and surface normals as standard shading. */
+const formRelief = (inp: ShadeSampleInput): number => {
+  if (inp.shade.form === 'flat') return 0;
+  if ((inp.shade.form === 'bevel' || inp.shade.form === 'cylinder') && !inp.shade.axis) return 0;
+  const [lx, ly, lz] = inp.lightVec;
+  const [nx, ny, nz] = normalFor(inp.shade, inp.lx, inp.ly, inp.bw, inp.bh, inp.x, inp.y);
+  return (lx * nx + ly * ny + lz * (nz - 1)) * 0.3;
+};
+
+const isUnlitFlatShade = (shade: SpriteShade): shade is UnlitSpriteShade =>
+  shade.form === 'flat' && (shade.model === undefined || shade.model === 'standard');
+
+export const evaluateMaterialShade = (
+  input: Omit<ShadeSampleInput, 'lightVec' | 'shade'> & { readonly shade: SpriteShade },
+): ShadeResult => {
+  if (isUnlitFlatShade(input.shade)) return { tone: 2, specBoost: 0 };
   const [ldx, ldy] = LIGHTS[input.shade.light];
   const lightVec = normalize(ldx * 0.85, ldy * 0.85, 0.72);
-  const full: ShadeSampleInput = { ...input, lightVec };
+  const full: ShadeSampleInput = { ...input, shade: input.shade, lightVec };
   const model = input.shade.model ?? 'standard';
-  if (model === 'metal' || model === 'blade') return shadeMetalOrBlade(full);
-  if (model === 'glass') return shadeGlass(full);
-  if (model === 'gem' || model === 'crystal') return shadeGem(full);
-  if (model === 'emboss' || model === 'gold') return shadeEmboss(full);
-  if (model === 'ui_9slice') return shadeUiFrame(full);
-  return shadeStandardContinuous(full);
+  if (model === 'standard') return shadeStandardContinuous(full);
+  return MATERIAL_SHADERS[model](full, formRelief(full));
 };
 
 const hashCell = (cx: number, cy: number, seed: number): number => {
