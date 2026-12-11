@@ -13,9 +13,16 @@ if (!process.argv[2] || !['aggregate', 'isolated'].includes(mode))
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-shadow-bench-'));
 
 function wrapPointFace(contents) {
-  for (const [method, args, face] of [
-    ['prepareCube', 'renderer, light', 'null'],
-    ['renderFace', 'renderer, light, face, casters, view', 'face'],
+  for (const [method, args, face, phase] of [
+    ['prepareCube', 'renderer, light', 'null', 'prepare'],
+    ['renderStaticFace', 'renderer, light, face, casters, view', 'face', 'static'],
+    ['copyStaticFace', 'renderer, light, face', 'face', 'copy'],
+    [
+      'renderDynamicFace',
+      'renderer, light, face, casters, view, clearFirst = false',
+      'face',
+      'dynamic',
+    ],
   ]) {
     const anchor = method + '(' + args + ') {';
     if (!contents.includes(anchor)) throw Error('Bench instrumentation anchor missing: ' + anchor);
@@ -24,7 +31,9 @@ function wrapPointFace(contents) {
       anchor +
         ' return globalThis.benchPointFace ? globalThis.benchPointFace(light, ' +
         face +
-        ', submit) : submit(); function submit() {',
+        ', "' +
+        phase +
+        '", submit) : submit(); function submit() {',
     );
     const start = contents.indexOf(anchor);
     const end = contents.indexOf('\n    },', start);
@@ -49,12 +58,18 @@ function instrumentStreams(contents) {
 }
 
 function instrumentDirtyFaces(contents) {
-  const anchor = 'for (const job of schedule.plan(frame, budget)) {';
+  const anchor = 'for (const job of schedule.plan(frame, remainingBudget)) {';
   if (!contents.includes(anchor)) throw Error('Bench instrumentation anchor missing: ' + anchor);
-  return contents.replace(
+  contents = contents.replace(
     anchor,
-    'globalThis.benchDirtyMasks?.([...active.values()].map((light) => ({ light, mask: schedule.dirtyMask(light.id) })));\n' +
+    'globalThis.benchDirtyMasks?.([...active.values()].map((light) => ({ light, mask: schedule.dirtyMask(light.id), staticMask: schedule.staticDirtyMask(light.id) })));\n' +
       anchor,
+  );
+  const jobAnchor = 'const light = active.get(job.light)!;';
+  if (!contents.includes(jobAnchor)) throw Error('Bench job anchor missing: ' + jobAnchor);
+  return contents.replace(
+    jobAnchor,
+    jobAnchor + '\n      globalThis.benchSubmittedFace?.(light, job.face, job.staticDirty);',
   );
 }
 

@@ -7,10 +7,22 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
   let cubeFace = 0;
   let mipLevel = 0;
   const cubeClears: { target: THREE.WebGLCubeRenderTarget; face: number }[] = [];
+  const depthBlits: {
+    src: THREE.WebGLCubeRenderTarget;
+    dst: THREE.WebGLCubeRenderTarget;
+    face: number;
+  }[] = [];
+  const pointDrawLog: {
+    target: THREE.WebGLCubeRenderTarget;
+    face: number;
+    mesh: THREE.Mesh;
+  }[] = [];
   let pointDraws = 0;
   const targets = new Set<THREE.WebGLRenderTarget>();
   const exposures: number[] = [];
   const properties = new WeakMap<object, Record<string, unknown>>();
+  let readFbo: unknown = null;
+  let drawFbo: unknown = null;
   let draws = 0;
   const noop = () => undefined;
   const renderer = {
@@ -43,12 +55,41 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
       },
     },
     getContext: () => ({
-      getParameter: () => null,
+      READ_FRAMEBUFFER: 0x8ca8,
+      DRAW_FRAMEBUFFER: 0x8ca9,
+      READ_FRAMEBUFFER_BINDING: 0x8caa,
+      DRAW_FRAMEBUFFER_BINDING: 0x8ca6,
+      SCISSOR_TEST: 0x0c11,
+      DEPTH_BUFFER_BIT: 0x0100,
+      NEAREST: 0x2600,
+      getParameter: (pname: number) =>
+        pname === 0x8caa ? readFbo : pname === 0x8ca6 ? drawFbo : null,
       isEnabled: () => false,
       disable: noop,
       enable: noop,
-      bindFramebuffer: noop,
-      blitFramebuffer: noop,
+      bindFramebuffer: (binding: number, fbo: unknown) => {
+        if (binding === 0x8ca8) readFbo = fbo;
+        if (binding === 0x8ca9) drawFbo = fbo;
+      },
+      blitFramebuffer: (
+        _sx0: number,
+        _sy0: number,
+        _sx1: number,
+        _sy1: number,
+        _dx0: number,
+        _dy0: number,
+        _dx1: number,
+        _dy1: number,
+        mask: number,
+      ) => {
+        if (mask & 0x0100) {
+          const src = readFbo as { target?: THREE.WebGLCubeRenderTarget; face?: number } | null;
+          const dst = drawFbo as { target?: THREE.WebGLCubeRenderTarget; face?: number } | null;
+          if (src?.target && dst?.target && src.face !== undefined) {
+            depthBlits.push({ src: src.target, dst: dst.target, face: src.face });
+          }
+        }
+      },
     }),
     getRenderTarget: () => target,
     getActiveCubeFace: () => cubeFace,
@@ -62,7 +103,13 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
           targets.add(rt);
           rt.addEventListener('dispose', () => targets.delete(rt));
         }
-        renderer.properties.get(rt).__webglFramebuffer = {};
+        const props = renderer.properties.get(rt);
+        if (!props.__webglFramebuffer) {
+          props.__webglFramebuffer =
+            rt instanceof THREE.WebGLCubeRenderTarget
+              ? Array.from({ length: 6 }, (_, i) => ({ target: rt, face: i }))
+              : {};
+        }
       }
     },
     getSize: (v: THREE.Vector2) => v.set(width, height),
@@ -77,7 +124,13 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
       s.traverseVisible((obj) => {
         if (obj instanceof THREE.Mesh && obj.layers.test(c.layers)) {
           draws++;
-          if (target?.depthTexture instanceof THREE.CubeDepthTexture) pointDraws++;
+          if (
+            target instanceof THREE.WebGLCubeRenderTarget &&
+            target.depthTexture instanceof THREE.CubeDepthTexture
+          ) {
+            pointDraws++;
+            pointDrawLog.push({ target, face: cubeFace, mesh: obj });
+          }
         }
       });
       if (s !== scene && target === null) {
@@ -96,6 +149,8 @@ export function mockRenderer(scene: THREE.Scene, width = 1920, height = 1080) {
     exposures,
     targets,
     cubeClears,
+    depthBlits,
+    pointDrawLog,
     pointDraws: () => pointDraws,
     draws: () => draws,
   };
@@ -134,9 +189,11 @@ export function renderShadowDraws(
 }
 
 export function targetBytes(target: THREE.WebGLRenderTarget): number {
-  assert.equal(target.texture.format, THREE.RGBAFormat);
-  const color = target.texture.type === THREE.HalfFloatType ? 8 : 4;
-  if (color === 4) assert.equal(target.texture.type, THREE.UnsignedByteType);
+  const channels = target.texture.format === THREE.RedFormat ? 1 : 4;
+  if (channels === 4) assert.equal(target.texture.format, THREE.RGBAFormat);
+  const perChannel = target.texture.type === THREE.HalfFloatType ? 2 : 1;
+  if (perChannel === 1) assert.equal(target.texture.type, THREE.UnsignedByteType);
+  const color = channels * perChannel;
   const depth = target.depthBuffer ? 4 : 0;
   const faces = (target.texture as THREE.CubeTexture).isCubeTexture ? 6 : 1;
   return target.width * target.height * (color + depth) * faces;

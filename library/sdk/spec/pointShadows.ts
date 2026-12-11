@@ -51,16 +51,20 @@ export function pointShadowChangeMask(
   );
 }
 
+export type PointShadowDirtyKind = 'static' | 'dynamic';
+
 export interface PointShadowFaceJob {
   readonly light: number;
   readonly face: number;
   readonly dirtySince: number;
+  readonly staticDirty: boolean;
 }
 
 interface DirtyCube {
   readonly light: PointShadowLight;
   readonly since: number[];
   dirtyMask: number;
+  staticDirtyMask: number;
   missingMask: number;
 }
 
@@ -86,6 +90,7 @@ export function createPointShadowSchedule() {
         light,
         since: Array.from({ length: POINT_SHADOW_FACE_COUNT }, () => frame),
         dirtyMask: POINT_SHADOW_ALL_FACES,
+        staticDirtyMask: POINT_SHADOW_ALL_FACES,
         missingMask: POINT_SHADOW_ALL_FACES,
       });
       return true;
@@ -97,17 +102,23 @@ export function createPointShadowSchedule() {
       previous: PointShadowBounds | undefined,
       next: PointShadowBounds | undefined,
       frame: number,
+      kind: PointShadowDirtyKind = 'static',
     ): void {
       for (const cube of cubes.values()) {
-        const added = pointShadowChangeMask(cube.light, previous, next) & ~cube.dirtyMask;
+        const hit = pointShadowChangeMask(cube.light, previous, next);
+        if (!hit) continue;
+        const added = hit & ~cube.dirtyMask;
         for (let face = 0; face < POINT_SHADOW_FACE_COUNT; face++) {
           if (added & (1 << face)) cube.since[face] = frame;
         }
-        cube.dirtyMask |= added;
+        cube.dirtyMask |= hit;
+        if (kind === 'static') cube.staticDirtyMask |= hit;
       }
     },
     /** New cubes win when doing so leaves enough slots to meet every dirty face's deadline. */
     plan(frame: number, budget: number): readonly PointShadowFaceJob[] {
+      const limit = Math.max(0, Math.floor(budget));
+      if (!limit) return [];
       const pending: (PointShadowFaceJob & { activating: boolean })[] = [];
       for (const [light, cube] of cubes) {
         for (let face = 0; face < POINT_SHADOW_FACE_COUNT; face++) {
@@ -116,6 +127,7 @@ export function createPointShadowSchedule() {
               light,
               face,
               dirtySince: cube.since[face]!,
+              staticDirty: Boolean(cube.staticDirtyMask & (1 << face)),
               activating: cube.missingMask !== 0,
             });
           }
@@ -125,14 +137,13 @@ export function createPointShadowSchedule() {
         a.dirtySince - b.dirtySince || a.light - b.light || a.face - b.face;
       pending.sort((a, b) => Number(b.activating) - Number(a.activating) || oldest(a, b));
       const jobs: PointShadowFaceJob[] = [];
-      while (jobs.length < budget && pending.length) {
+      while (jobs.length < limit && pending.length) {
         const preferred = pending[0]!;
         const remaining = pending.slice(1).sort(oldest);
-        const slots = budget - jobs.length - 1;
+        const slots = limit - jobs.length - 1;
         const feasible = remaining.every(
           (job, i) =>
-            i + 1 <=
-            slots + Math.max(0, job.dirtySince + POINT_SHADOW_MAX_AGE - 1 - frame) * budget,
+            i + 1 <= slots + Math.max(0, job.dirtySince + POINT_SHADOW_MAX_AGE - 1 - frame) * limit,
         );
         const chosen = feasible ? preferred : [...pending].sort(oldest)[0]!;
         pending.splice(pending.indexOf(chosen), 1);
@@ -140,6 +151,7 @@ export function createPointShadowSchedule() {
           light: chosen.light,
           face: chosen.face,
           dirtySince: chosen.dirtySince,
+          staticDirty: chosen.staticDirty,
         });
       }
       return jobs;
@@ -149,10 +161,14 @@ export function createPointShadowSchedule() {
       const cube = cubes.get(light);
       if (!cube) return;
       cube.dirtyMask &= ~(1 << face);
+      cube.staticDirtyMask &= ~(1 << face);
       cube.missingMask &= ~(1 << face);
     },
     dirtyMask(id: number): number {
       return cubes.get(id)?.dirtyMask ?? 0;
+    },
+    staticDirtyMask(id: number): number {
+      return cubes.get(id)?.staticDirtyMask ?? 0;
     },
     fade(id: number): number {
       const cube = cubes.get(id);

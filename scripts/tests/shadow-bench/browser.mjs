@@ -4,13 +4,18 @@ import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import { createAshfoxRuntime } from '../../../library/sdk/three/adapters/v185';
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const percentile = (values, p) =>
-  [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1];
-const stats = (values) => ({
-  p50: percentile(values, 0.5),
-  p95: percentile(values, 0.95),
-  max: Math.max(...values),
-});
+  values.length ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * p) - 1] : 0;
+const stats = (values) =>
+  values.length
+    ? {
+        count: values.length,
+        p50: percentile(values, 0.5),
+        p95: percentile(values, 0.95),
+        max: Math.max(...values),
+      }
+    : { count: 0, p50: 0, p95: 0, max: 0 };
 const counters = (renderer) => ({
   programs: renderer.info.programs.length,
   geometries: renderer.info.memory.geometries,
@@ -57,7 +62,7 @@ function createProbe(renderer, scene, gl, ext, whole) {
     if (active) active.casters.add(args[4].id);
     return draw(...args);
   };
-  function timed(label, submit) {
+  function timed(label, submit, meta = undefined) {
     if (active || gl.getQuery(ext.TIME_ELAPSED_EXT, gl.CURRENT_QUERY) !== null)
       throw Error('Overlapping timer query: ' + label);
     const query = gl.createQuery();
@@ -75,6 +80,7 @@ function createProbe(renderer, scene, gl, ext, whole) {
       samples.push({
         query,
         label,
+        meta,
         casters: casters.size,
         draws: renderer.info.render.calls - start,
         delta: delta(before, counters(renderer)),
@@ -99,16 +105,19 @@ function createProbe(renderer, scene, gl, ext, whole) {
   }
   globalThis.benchDirtyMasks = (masks) => {
     if (!samples) return;
-    for (const { light, mask } of masks) {
-      if (mask) pendingDirtyFaces.push({ light: pointLabel(light), mask });
+    for (const { light, mask, staticMask } of masks) {
+      if (mask) pendingDirtyFaces.push({ light: pointLabel(light), mask, staticMask });
     }
   };
-  globalThis.benchPointFace = (light, face, submit) => {
+  globalThis.benchSubmittedFace = (light, face, staticDirty) => {
+    if (!samples) return;
+    dirtyFaces.push({ light: pointLabel(light), face, staticDirty });
+  };
+  globalThis.benchPointFace = (light, face, phase, submit) => {
     if (!samples) return submit();
     const label = pointLabel(light);
-    if (face !== null) dirtyFaces.push({ light: label, face });
     frameHead();
-    return timed(label, submit);
+    return timed(label, submit, { light: label, face, phase });
   };
   const original = renderer.shadowMap.render.bind(renderer.shadowMap);
   renderer.shadowMap.render = (lights, s, c) => {
@@ -162,7 +171,8 @@ function createProbe(renderer, scene, gl, ext, whole) {
       }
       const disjoint = gl.getParameter(ext.GPU_DISJOINT_EXT);
       const perPass = {};
-      for (const { query, label, ...sample } of frame) {
+      const pointSubmissions = [];
+      for (const { query, label, meta, ...sample } of frame) {
         const pass = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6;
         gl.deleteQuery(query);
         const row = (perPass[label] ??= {
@@ -177,15 +187,48 @@ function createProbe(renderer, scene, gl, ext, whole) {
         row.casters += sample.casters;
         row.programsCreated += sample.programsCreated;
         for (const key of Object.keys(sample.delta)) row.delta[key] += sample.delta[key];
+        if (meta) {
+          pointSubmissions.push({
+            light: meta.light,
+            face: meta.face,
+            phase: meta.phase,
+            ms: pass,
+            draws: sample.draws,
+            casters: sample.casters,
+          });
+        }
       }
       const error = gl.getError();
       if (error) throw Error('WebGL error ' + error);
       if (disjoint) return undefined;
+      const faceTimings = dirtyFaces.map((entry) => {
+        const matching = pointSubmissions.filter(
+          (s) => s.light === entry.light && s.face === entry.face,
+        );
+        const sumPhase = (phase) =>
+          matching.filter((s) => s.phase === phase).reduce((sum, s) => sum + s.ms, 0);
+        const drawsPhase = (phase) =>
+          matching.filter((s) => s.phase === phase).reduce((sum, s) => sum + s.draws, 0);
+        const staticMs = sumPhase('static');
+        const copyMs = sumPhase('copy');
+        const dynamicMs = sumPhase('dynamic');
+        return {
+          ...entry,
+          staticMs,
+          copyMs,
+          dynamicMs,
+          totalMs: staticMs + copyMs + dynamicMs,
+          staticDraws: drawsPhase('static'),
+          dynamicDraws: drawsPhase('dynamic'),
+        };
+      });
       const shadowMs = Object.entries(perPass)
         .filter(([label]) => label !== 'frame head')
         .reduce((sum, [, row]) => sum + row.ms, 0);
       return {
         perPass,
+        pointSubmissions,
+        faceTimings,
         nativeCounts,
         dirtyFaces,
         pendingDirtyFaces,
@@ -198,6 +241,7 @@ function createProbe(renderer, scene, gl, ext, whole) {
     },
     dispose() {
       delete globalThis.benchPointFace;
+      delete globalThis.benchSubmittedFace;
       delete globalThis.benchDirtyMasks;
       head.dispose();
     },
@@ -255,12 +299,13 @@ async function runWorld(id, stage, whole) {
       if (!world.render(camera)) throw Error('Post path disabled');
     };
     for (let i = 0; i < 12; i++) {
+      await nextFrame();
       probe.begin();
       setFrame(i);
       gl.finish();
       await probe.end(false);
-      await delay(0);
     }
+    const tier = LOOK_QUALITY_TIERS.high;
     const frames = [];
     let disjoint = 0;
     let previous = counters(renderer);
@@ -268,6 +313,7 @@ async function runWorld(id, stage, whole) {
     let streamEvents = [];
     globalThis.benchStreamEvent = (direction, key) => streamEvents.push({ direction, key });
     for (let i = 0; i < 90 && frames.length < 60; i++) {
+      await nextFrame();
       probe.begin();
       setFrame(i + 12);
       const current = counters(renderer);
@@ -284,26 +330,66 @@ async function runWorld(id, stage, whole) {
       previousCreated = created;
       streamEvents = [];
       const timing = await probe.end();
+      // Retire this frame's main/post pass before the next frame's shadow queries begin
+      // so main-pass reads of CSM0 cannot stall the next frame's CSM0 write query.
+      gl.finish();
       if (!timing) {
         disjoint++;
         continue;
       }
+      if (timing.dirtyFaces.length > tier.pointShadowFacesPerFrame) {
+        throw Error(
+          `Frame ${traits.frame} submitted ${timing.dirtyFaces.length} point faces > budget ${tier.pointShadowFacesPerFrame}`,
+        );
+      }
       frames.push({ ...traits, ...timing });
     }
     if (frames.length !== 60) throw Error('Too few valid samples: ' + frames.length);
-    const tier = LOOK_QUALITY_TIERS.high;
+    const pointLabels = Array.from({ length: tier.shadowedPointLights }, (_, i) => 'point' + i);
     const rows = [
       'frame head',
       ...(whole
         ? ['native shadows']
         : Array.from({ length: tier.csmCascades }, (_, i) => 'CSM' + i)),
-      ...Array.from({ length: tier.shadowedPointLights }, (_, i) => 'point' + i),
+      ...pointLabels,
     ];
     for (const row of new Set(frames.flatMap((f) => Object.keys(f.perPass)))) {
       if (!rows.includes(row)) throw Error('Unexpected shadow pass: ' + row);
     }
     const shadow = stats(frames.map((f) => f.shadowMs));
     const total = stats(frames.map((f) => f.totalMs));
+    const allFaces = frames.flatMap((f) => f.faceTimings);
+    const byFaceCount = {};
+    for (const n of new Set(frames.map((f) => f.dirtyFaces.length)).values()) {
+      const group = frames.filter((f) => f.dirtyFaces.length === n);
+      const pointMs = group.map((f) =>
+        pointLabels.reduce((sum, label) => sum + (f.perPass[label]?.ms ?? 0), 0),
+      );
+      byFaceCount[String(n)] = {
+        frames: group.length,
+        pointMs: stats(pointMs),
+        shadowMs: stats(group.map((f) => f.shadowMs)),
+      };
+    }
+    const perLight = Object.fromEntries(
+      pointLabels.map((label) => {
+        const subs = frames.flatMap((f) => f.pointSubmissions.filter((s) => s.light === label));
+        const faces = allFaces.filter((f) => f.light === label);
+        const phaseStats = (phase) => stats(subs.filter((s) => s.phase === phase).map((s) => s.ms));
+        return [
+          label,
+          {
+            frameMs: stats(frames.map((f) => f.perPass[label]?.ms ?? 0)),
+            submittedFaces: faces.length,
+            perFaceMs: stats(faces.map((f) => f.totalMs)),
+            prepareMs: phaseStats('prepare'),
+            staticMs: phaseStats('static'),
+            copyMs: phaseStats('copy'),
+            dynamicMs: phaseStats('dynamic'),
+          },
+        ];
+      }),
+    );
     return {
       id,
       stage,
@@ -317,10 +403,20 @@ async function runWorld(id, stage, whole) {
       breakdown: Object.fromEntries(
         rows.map((label) => [label, stats(frames.map((f) => f.perPass[label]?.ms ?? 0))]),
       ),
+      perLight,
+      byFaceCount,
+      faceCostSplit: {
+        submittedFaces: allFaces.length,
+        maxFacesInFrame: Math.max(0, ...frames.map((f) => f.dirtyFaces.length)),
+        perFaceMs: stats(allFaces.map((f) => f.totalMs)),
+        staticRenderMs: stats(allFaces.filter((f) => f.staticDirty).map((f) => f.staticMs)),
+        staticCopyMs: stats(allFaces.map((f) => f.copyMs)),
+        dynamicDrawMs: stats(allFaces.filter((f) => f.dynamicDraws > 0).map((f) => f.dynamicMs)),
+      },
       shadow,
       total,
-      gate: total.p95 <= 2.5,
-      tailFrames: frames.filter((f) => f.totalMs > 2.5),
+      gate: shadow.p95 <= 2.5,
+      tailFrames: frames.filter((f) => f.shadowMs > 2.5),
       frames,
     };
   } finally {

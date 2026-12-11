@@ -62,9 +62,9 @@ assert.equal(schedule.dirtyMask(3), 5);
 assert.equal(schedule.dirtyMask(4), 5);
 schedule.invalidate(undefined, box([15, 15, 15], [16, 16, 16]), 5);
 assert.deepEqual(schedule.plan(5, budget), [
-  { light: 3, face: 0, dirtySince: 4 },
-  { light: 3, face: 2, dirtySince: 4 },
-  { light: 4, face: 0, dirtySince: 4 },
+  { light: 3, face: 0, dirtySince: 4, staticDirty: true },
+  { light: 3, face: 2, dirtySince: 4, staticDirty: true },
+  { light: 4, face: 0, dirtySince: 4, staticDirty: true },
 ]);
 for (const job of schedule.plan(5, budget)) schedule.complete(job);
 assert.ok(schedule.activate(3, { ...light, radius: 11 }, 6));
@@ -97,7 +97,7 @@ for (let frame = 0; frame < 100; frame++) {
 function assertAdapterInvalidation(): void {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
-  const { renderer, cubeClears, pointDraws } = mockRenderer(scene);
+  const { renderer, cubeClears, depthBlits, pointDraws } = mockRenderer(scene);
   const controller = createWorldPointShadows(budget);
   controller.attach(scene);
   const lamp = new THREE.PointLight(0xffffff, 10, 10);
@@ -127,44 +127,59 @@ function assertAdapterInvalidation(): void {
     assert.ok(map);
     assert.equal(pointDraws(), 1);
     cubeClears.length = 0;
+    depthBlits.length = 0;
     step();
     step();
     assert.deepEqual(cubeClears, []);
+    assert.deepEqual(depthBlits, []);
+    // Plain caster moves: promoted to dynamic (erases static face 0 once, draws dynamic face 2).
     caster.position.set(0, 3, 0);
     step();
     assert.deepEqual(
       cubeClears.map(({ face }) => face),
+      [0],
+    );
+    assert.deepEqual(
+      depthBlits.map(({ face }) => face),
       [0, 2],
     );
     assert.equal(pointDraws(), 2);
     assert.equal(lamp.shadow.map, map);
     cubeClears.length = 0;
-    caster.visible = false; // LOD-out
+    depthBlits.length = 0;
+    caster.visible = false; // dynamic hide -> blit-only erase on face 2, no static clear
     step();
+    assert.deepEqual(cubeClears, []);
     assert.deepEqual(
-      cubeClears.map(({ face }) => face),
+      depthBlits.map(({ face }) => face),
       [2],
     );
     caster.visible = true;
     caster.position.set(0, 0, -3);
     cubeClears.length = 0;
+    depthBlits.length = 0;
     step();
+    assert.deepEqual(cubeClears, []);
     assert.deepEqual(
-      cubeClears.map(({ face }) => face),
+      depthBlits.map(({ face }) => face),
       [5],
     );
     cubeClears.length = 0;
+    depthBlits.length = 0;
     scene.remove(caster);
     step();
+    assert.deepEqual(cubeClears, []);
     assert.deepEqual(
-      cubeClears.map(({ face }) => face),
+      depthBlits.map(({ face }) => face),
       [5],
     );
     caster.position.set(0, 0, -20);
     scene.add(caster);
     cubeClears.length = 0;
+    depthBlits.length = 0;
     step();
     assert.deepEqual(cubeClears, []);
+    assert.deepEqual(depthBlits, []);
     lamp.position.x = 1;
     step();
     assert.notEqual(lamp.shadow.map, map);
@@ -268,7 +283,14 @@ function assertFaceStateRestoredOnError(): void {
   };
   try {
     faces.prepareCube(renderer, lamp);
-    assert.throws(() => faces.renderFace(renderer, lamp, 2, [caster], camera), /face draw failed/);
+    assert.throws(
+      () => faces.renderStaticFace(renderer, lamp, 2, [caster], camera),
+      /face draw failed/,
+    );
+    assert.throws(
+      () => faces.renderDynamicFace(renderer, lamp, 2, [caster], camera, false),
+      /face draw failed/,
+    );
     assert.equal(renderer.getRenderTarget(), target);
     assert.equal(renderer.getActiveCubeFace(), 4);
     assert.equal(renderer.getActiveMipmapLevel(), 1);
@@ -278,6 +300,7 @@ function assertFaceStateRestoredOnError(): void {
     assert.equal(caster.material, material);
     assert.equal(caster.parent, scene);
   } finally {
+    faces.releaseCube(lamp);
     faces.dispose();
     lamp.dispose();
     target.dispose();

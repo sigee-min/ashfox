@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type { PointShadowBounds } from '../../spec/pointShadows';
+import type { PointShadowBounds, PointShadowDirtyKind } from '../../spec/pointShadows';
 import type { ThreePointShadowCaster } from './adapter';
 
-interface PointCasterSnapshot {
+export interface PointCasterSnapshot {
   readonly caster: ThreePointShadowCaster;
   readonly bounds: PointShadowBounds;
+  readonly dynamic: boolean;
   readonly geometry: THREE.BufferGeometry;
   readonly pose: readonly number[];
   readonly positionVersion: number;
@@ -12,10 +13,26 @@ interface PointCasterSnapshot {
 }
 
 const casterMotion = new WeakMap<ThreePointShadowCaster, number>();
+const dynamicCasters = new WeakSet<ThreePointShadowCaster>();
+
+/** Marks a caster as dynamic so it overlays the cached static cube instead of baking into it. */
+export function markPointCasterDynamic(caster: ThreePointShadowCaster): void {
+  dynamicCasters.add(caster);
+}
 
 /** Shader-animated casters explicitly declare motion not represented by their object matrices. */
 export function markPointCasterMotion(caster: ThreePointShadowCaster): void {
+  dynamicCasters.add(caster);
   casterMotion.set(caster, (casterMotion.get(caster) ?? 0) + 1);
+}
+
+function isDynamicPointCaster(caster: ThreePointShadowCaster): boolean {
+  return (
+    dynamicCasters.has(caster) ||
+    caster instanceof THREE.SkinnedMesh ||
+    (caster instanceof THREE.InstancedMesh &&
+      caster.instanceMatrix.usage === THREE.DynamicDrawUsage)
+  );
 }
 
 function pointCasterAttributes(
@@ -94,6 +111,7 @@ export function createPointCasterIndex() {
       change: (
         previous: PointShadowBounds | undefined,
         next: PointShadowBounds | undefined,
+        kind: PointShadowDirtyKind,
       ) => void,
     ): Iterable<PointCasterSnapshot> {
       const next = new Map<ThreePointShadowCaster, PointCasterSnapshot>();
@@ -102,11 +120,13 @@ export function createPointCasterIndex() {
           object.update(view);
         if (!isPointCaster(object) || !object.layers.test(view.layers)) return;
         const old = previous.get(object);
+        const knownDynamic = isDynamicPointCaster(object);
         const attributes = pointCasterAttributes(object);
         const pose = pointCasterPose(object, attributes);
         const positionVersion = attributes[0] ? pointAttributeVersion(attributes[0]) : -1;
         if (
           old &&
+          old.dynamic === knownDynamic &&
           old.geometry === object.geometry &&
           old.attributes.length === attributes.length &&
           attributes.every((attribute, i) => attribute === old.attributes[i]) &&
@@ -126,17 +146,30 @@ export function createPointCasterIndex() {
           object.geometry.computeBoundingBox();
         }
         const bounds = pointCasterBounds(object, scratch);
+        // Any caster whose pose mutates in place promotes to dynamic: erase its stale
+        // static imprint once, then serve future motion via the dynamic overlay path.
+        const promoted = Boolean(old && !old.dynamic);
+        if (promoted) dynamicCasters.add(object);
+        const dynamic = promoted || knownDynamic;
         next.set(object, {
           caster: object,
           bounds,
+          dynamic,
           geometry: object.geometry,
           pose,
           attributes,
           positionVersion,
         });
-        change(old?.bounds, bounds);
+        if (promoted) {
+          change(old!.bounds, undefined, 'static');
+          change(undefined, bounds, 'dynamic');
+        } else {
+          change(old?.bounds, bounds, dynamic ? 'dynamic' : 'static');
+        }
       });
-      for (const [caster, old] of previous) if (!next.has(caster)) change(old.bounds, undefined);
+      for (const [caster, old] of previous) {
+        if (!next.has(caster)) change(old.bounds, undefined, old.dynamic ? 'dynamic' : 'static');
+      }
       previous = next;
       return next.values();
     },

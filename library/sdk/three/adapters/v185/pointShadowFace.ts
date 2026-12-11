@@ -20,41 +20,79 @@ const POINT_FACE_UPS = [
   new THREE.Vector3(0, -1, 0),
 ];
 
-function allocatePointCube(
-  renderer: THREE.WebGLRenderer,
-  light: THREE.PointLight,
+interface CubeFboProps {
+  readonly get?: (target: object) => { __webglFramebuffer?: unknown } | undefined;
+}
+
+function cubeFaceFramebuffer(entry: unknown, face: number): WebGLFramebuffer | null {
+  if (!Array.isArray(entry)) return null;
+  const slot = entry[face];
+  if (Array.isArray(slot)) return (slot[0] as WebGLFramebuffer | undefined) ?? null;
+  return (slot as WebGLFramebuffer | undefined) ?? null;
+}
+
+function createPointCubeTarget(
+  size: number,
+  name: string,
+  compare: boolean,
+  reversed: boolean,
 ): THREE.WebGLCubeRenderTarget {
-  if (renderer.shadowMap.type === THREE.VSMShadowMap)
-    throw new Error('Ashfox point shadows require PCF or Basic shadow maps');
-  const size = light.shadow.mapSize.x;
-  const cube = new THREE.WebGLCubeRenderTarget(size);
+  // Color attachment is unused (colorWrite = false); R8 keeps each cube at 5 B/px (1B R8 + 4B D24)
+  // while remaining color-renderable in WebGL2 so static + composite cubes fit tier RT budgets.
+  const cube = new THREE.WebGLCubeRenderTarget(size, {
+    format: THREE.RedFormat,
+    type: THREE.UnsignedByteType,
+    generateMipmaps: false,
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    stencilBuffer: false,
+  });
   const depth = new THREE.CubeDepthTexture(size, THREE.UnsignedIntType);
-  depth.name = light.name + '.shadowMap';
+  depth.name = name;
   depth.format = THREE.DepthFormat;
-  const compare =
-    renderer.shadowMap.type === THREE.PCFShadowMap ||
-    renderer.shadowMap.type === THREE.PCFSoftShadowMap;
   depth.compareFunction = compare
-    ? renderer.state.buffers.depth.getReversed()
+    ? reversed
       ? THREE.GreaterEqualCompare
       : THREE.LessEqualCompare
     : null;
   depth.minFilter = depth.magFilter = compare ? THREE.LinearFilter : THREE.NearestFilter;
   // r185 supports CubeDepthTexture here; the declaration still narrows to a 2D depth image.
   Object.assign(cube, { depthTexture: depth });
-  // All untouched faces start at far depth, never sampling a previous light's cube.
+  return cube;
+}
+
+function allocatePointCubes(
+  renderer: THREE.WebGLRenderer,
+  light: THREE.PointLight,
+): {
+  readonly composite: THREE.WebGLCubeRenderTarget;
+  readonly staticCube: THREE.WebGLCubeRenderTarget;
+} {
+  if (renderer.shadowMap.type === THREE.VSMShadowMap)
+    throw new Error('Ashfox point shadows require PCF or Basic shadow maps');
+  const size = light.shadow.mapSize.x;
+  const compare =
+    renderer.shadowMap.type === THREE.PCFShadowMap ||
+    renderer.shadowMap.type === THREE.PCFSoftShadowMap;
+  const reversed = renderer.state.buffers.depth.getReversed();
+  const composite = createPointCubeTarget(size, light.name + '.shadowMap', compare, reversed);
+  const staticCube = createPointCubeTarget(size, light.name + '.staticShadowMap', false, reversed);
+  // All untouched composite faces start at far depth, never sampling a previous light's cube.
+  // Binding staticCube face 0 allocates all six static FBOs up front for later depth-copy blits.
   try {
     for (let face = 0; face < POINT_SHADOW_FACE_COUNT; face++) {
-      renderer.setRenderTarget(cube, face);
+      renderer.setRenderTarget(composite, face);
       renderer.state.buffers.depth.setMask(true);
       renderer.clear(false, true, false);
     }
+    renderer.setRenderTarget(staticCube, 0);
   } catch (err) {
-    cube.dispose();
+    composite.dispose();
+    staticCube.dispose();
     throw err;
   }
-  light.shadow.map = cube;
-  return cube;
+  light.shadow.map = composite;
+  return { composite, staticCube };
 }
 
 function configurePointFaceCamera(
@@ -124,6 +162,7 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
     { material: THREE.MeshDistanceMaterial; dispose: () => void }
   >();
   const hidden = new THREE.MeshDistanceMaterial({ visible: false });
+  const staticCubes = new Map<THREE.PointLight, THREE.WebGLCubeRenderTarget>();
   function depthFor(source: THREE.Material): THREE.MeshDistanceMaterial {
     let entry = variants.get(source);
     if (!entry) {
@@ -178,51 +217,118 @@ export function createPointShadowRenderer(): ThreePointShadowRenderer {
     };
   }
 
+  function renderIntoCube(
+    renderer: THREE.WebGLRenderer,
+    light: THREE.PointLight,
+    cube: THREE.WebGLCubeRenderTarget,
+    face: number,
+    casters: readonly ThreePointShadowCaster[],
+    view: THREE.Camera,
+    clearFirst: boolean,
+  ): void {
+    const target = renderer.getRenderTarget();
+    const previousFace = renderer.getActiveCubeFace();
+    const mip = renderer.getActiveMipmapLevel();
+    const auto = renderer.autoClear;
+    const shadowAuto = renderer.shadowMap.autoUpdate;
+    const shadowDirty = renderer.shadowMap.needsUpdate;
+    const restore: (() => void)[] = [];
+    try {
+      const camera = configurePointFaceCamera(renderer, light, face, view);
+      for (const mesh of casters) restore.push(bindCaster(mesh, renderer, light, view));
+      pass.children = [...casters];
+      renderer.autoClear = false;
+      renderer.setRenderTarget(cube, face);
+      renderer.state.buffers.depth.setMask(true);
+      if (clearFirst) renderer.clear(false, true, false);
+      // This is a depth-only submission, not another camera's shadow update.
+      // Suppress even an explicitly requested native update until the main pass.
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = false;
+      if (casters.length) renderer.render(pass, camera);
+    } finally {
+      pass.children = [];
+      for (const undo of restore) undo();
+      renderer.autoClear = auto;
+      renderer.shadowMap.autoUpdate = shadowAuto;
+      renderer.shadowMap.needsUpdate = shadowDirty;
+      renderer.setRenderTarget(target, previousFace, mip);
+    }
+  }
+
+  function releaseCube(light: THREE.PointLight): void {
+    const staticCube = staticCubes.get(light);
+    if (staticCube) {
+      staticCube.dispose();
+      staticCubes.delete(light);
+    }
+    light.shadow.dispose();
+    light.shadow.map = null;
+    light.shadow.mapPass = null;
+    light.shadow.intensity = 0;
+  }
+
   return {
     prepareCube(renderer, light) {
       const target = renderer.getRenderTarget();
       const face = renderer.getActiveCubeFace();
       const mip = renderer.getActiveMipmapLevel();
+      const priorStatic = staticCubes.get(light);
+      if (priorStatic) {
+        priorStatic.dispose();
+        staticCubes.delete(light);
+      }
       try {
-        allocatePointCube(renderer, light);
+        const { staticCube } = allocatePointCubes(renderer, light);
+        staticCubes.set(light, staticCube);
       } finally {
         renderer.setRenderTarget(target, face, mip);
       }
     },
-    renderFace(renderer, light, face, casters, view) {
-      const target = renderer.getRenderTarget();
-      const previousFace = renderer.getActiveCubeFace();
-      const mip = renderer.getActiveMipmapLevel();
-      const auto = renderer.autoClear;
-      const shadowAuto = renderer.shadowMap.autoUpdate;
-      const shadowDirty = renderer.shadowMap.needsUpdate;
-      const restore: (() => void)[] = [];
+    releaseCube,
+    renderStaticFace(renderer, light, face, casters, view) {
+      const staticCube = staticCubes.get(light);
+      if (!staticCube) throw new Error('Expected static point shadow cube');
+      renderIntoCube(renderer, light, staticCube, face, casters, view, true);
+    },
+    copyStaticFace(renderer, light, face) {
+      const staticCube = staticCubes.get(light);
+      const map = light.shadow.map;
+      if (!staticCube || !(map instanceof THREE.WebGLCubeRenderTarget)) return false;
+      const gl =
+        typeof renderer.getContext === 'function'
+          ? (renderer.getContext() as WebGL2RenderingContext | null)
+          : null;
+      const props = (renderer as unknown as { readonly properties?: CubeFboProps }).properties;
+      if (!gl || typeof gl.blitFramebuffer !== 'function' || !props?.get) return false;
+      const srcFbo = cubeFaceFramebuffer(props.get(staticCube)?.__webglFramebuffer, face);
+      const dstFbo = cubeFaceFramebuffer(props.get(map)?.__webglFramebuffer, face);
+      if (!srcFbo || !dstFbo) return false;
+      const size = map.width;
+      const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+      const scissorWasOn = typeof gl.isEnabled === 'function' && gl.isEnabled(gl.SCISSOR_TEST);
+      if (scissorWasOn) gl.disable(gl.SCISSOR_TEST);
       try {
-        const map = light.shadow.map;
-        if (!(map instanceof THREE.WebGLCubeRenderTarget))
-          throw new Error('Expected point shadow cube');
-        const camera = configurePointFaceCamera(renderer, light, face, view);
-        for (const mesh of casters) restore.push(bindCaster(mesh, renderer, light, view));
-        pass.children = [...casters];
-        renderer.autoClear = false;
-        renderer.setRenderTarget(map, face);
-        renderer.state.buffers.depth.setMask(true);
-        renderer.clear(false, true, false);
-        // This is a depth-only submission, not another camera's shadow update.
-        // Suppress even an explicitly requested native update until the main pass.
-        renderer.shadowMap.autoUpdate = false;
-        renderer.shadowMap.needsUpdate = false;
-        if (casters.length) renderer.render(pass, camera);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, srcFbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dstFbo);
+        gl.blitFramebuffer(0, 0, size, size, 0, 0, size, size, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        return true;
       } finally {
-        pass.children = [];
-        for (const undo of restore) undo();
-        renderer.autoClear = auto;
-        renderer.shadowMap.autoUpdate = shadowAuto;
-        renderer.shadowMap.needsUpdate = shadowDirty;
-        renderer.setRenderTarget(target, previousFace, mip);
+        if (scissorWasOn) gl.enable(gl.SCISSOR_TEST);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
       }
     },
+    renderDynamicFace(renderer, light, face, casters, view, clearFirst = false) {
+      const map = light.shadow.map;
+      if (!(map instanceof THREE.WebGLCubeRenderTarget))
+        throw new Error('Expected point shadow cube');
+      renderIntoCube(renderer, light, map, face, casters, view, clearFirst);
+    },
     dispose() {
+      for (const cube of staticCubes.values()) cube.dispose();
+      staticCubes.clear();
       for (const entry of variants.values()) entry.dispose();
       depth.dispose();
       hidden.dispose();

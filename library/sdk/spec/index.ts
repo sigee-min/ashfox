@@ -35,6 +35,7 @@ export {
   pointShadowFaceMask,
   pointShadowChangeMask,
   type PointShadowBounds,
+  type PointShadowDirtyKind,
   type PointShadowLight,
   type PointShadowFaceJob,
 } from './pointShadows.ts';

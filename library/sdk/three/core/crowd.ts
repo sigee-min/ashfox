@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { markPointCasterMotion } from './shadowCasters';
+import { markPointCasterDynamic, markPointCasterMotion } from './shadowCasters';
 import { threeAdapter, type ThreeProgramHook } from './adapter';
 import { INSTANCE_SCRATCH, isSecondaryLod, type AshfoxTemplate } from './assets';
 import { splitAerialMaterialState } from './helpers';
@@ -236,6 +236,7 @@ export function createCrowdGroup(
       inst.castShadow = true;
       inst.receiveShadow = true;
       ensureInstancedWetExposureAttr(inst);
+      markPointCasterDynamic(inst);
       if (hasSkin) {
         const [depth, distance] = createCrowdShadowMaterials(surface, binding);
         inst.customDepthMaterial = depth;

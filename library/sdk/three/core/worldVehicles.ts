@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { threeAdapter } from './adapter';
+import { markPointCasterDynamic } from './shadowCasters';
 import { lifeHash, type LifeGroundPoint, type LifeVector } from './worldLifeWalk';
 
 export interface AshfoxWorldVehicleLoop {
@@ -223,6 +224,7 @@ class VehicleFleet {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
+    markPointCasterDynamic(this.mesh);
     this.mesh.raycast = () => {};
   }
 

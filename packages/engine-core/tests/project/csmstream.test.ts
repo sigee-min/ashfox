@@ -300,9 +300,7 @@ const assertStreamVariants = async (): Promise<void> => {
       assert.equal((loaded.root.getObjectByName('prop') as THREE.Mesh).material, first);
       assert.equal(csm.shaders.size, baseline + 1);
       let disposals = 0;
-      first.addEventListener('dispose', () => {
-        disposals++;
-      });
+      first.addEventListener('dispose', () => disposals++);
       assert.equal(world.unloadChunk(1, 0), true);
       assert.equal(disposals, 0);
       assert.ok(csm.shaders.has(first));
@@ -315,9 +313,7 @@ const assertStreamVariants = async (): Promise<void> => {
     }
     const final = await load(1);
     let disposed = 0;
-    final.addEventListener('dispose', () => {
-      disposed++;
-    });
+    final.addEventListener('dispose', () => disposed++);
     world.dispose();
     assert.equal(disposed, 1, 'world disposal releases the remaining variant');
     assert.equal(csm.shaders.size, 0);
@@ -381,7 +377,7 @@ function assertTierMemoryAndDraws(): void {
       scene.userData.__ashfoxWaterPostRegistry = { meshes, mats };
       const planar = createAshfoxPlanarWaterController();
       planar.refreshMeshes(meshes, 0);
-      const { renderer, targets, draws, cubeClears, pointDraws } = mockRenderer(
+      const { renderer, targets, draws, cubeClears, depthBlits, pointDraws } = mockRenderer(
         scene,
         Math.round(width! * spec.renderScale),
         Math.round(height! * spec.renderScale),
@@ -404,6 +400,7 @@ function assertTierMemoryAndDraws(): void {
         const shadowDraws = draws() - bakedDraws;
         assert.equal(shadowDraws, casters.length * (spec.csmCascades + faceBudget));
         assert.equal(cubeClears.length, 6 * spec.shadowedPointLights + faceBudget);
+        assert.equal(depthBlits.length, faceBudget);
         assert.equal(pointDraws(), casters.length * faceBudget);
         planar.renderReflection(renderer, scene, camera, mats, meshes);
         post.setEnabled(true);
@@ -421,12 +418,13 @@ function assertTierMemoryAndDraws(): void {
         const w = Math.round(width! * spec.renderScale);
         const h = Math.round(height! * spec.renderScale);
         // Phase 6 keeps the existing scene and refraction HDR targets and capped planar reflection.
+        // Each shadowed point light allocates a static + composite R8/D24 cube (2 * 5 B/px).
         const expected =
           pmremBytes +
           24 * w * h +
           12 * 512 * 288 +
           8 * spec.csmCascades * spec.csmMapSize ** 2 +
-          8 * 6 * spec.shadowedPointLights * 256 ** 2;
+          2 * 5 * 6 * spec.shadowedPointLights * 256 ** 2;
         assert.equal(totalBytes, expected, `${tier} ${width}x${height} allocated bytes`);
         if (width === (tier === 'ultra' ? 2560 : 1920)) {
           assert.ok(totalBytes <= budgets[tier] * mib, `${tier} target budget (#686)`);
@@ -442,11 +440,13 @@ function assertTierMemoryAndDraws(): void {
           const beforeRefresh = draws();
           const beforePoint = pointDraws();
           const beforeClear = cubeClears.length;
+          const beforeBlits = depthBlits.length;
           renderShadowDraws(renderer, scene, camera);
           const cascadeDraws = spec.csmCascades === 1 || frame % 2 === 1 ? spec.csmCascades : 1;
           const remaining = Math.max(0, 6 * spec.shadowedPointLights - frame * faceBudget);
           const serviced = Math.min(remaining, faceBudget);
           assert.equal(cubeClears.length - beforeClear, serviced);
+          assert.equal(depthBlits.length - beforeBlits, serviced);
           assert.equal(pointDraws() - beforePoint, casters.length * serviced);
           assert.equal(draws() - beforeRefresh, casters.length * (cascadeDraws + serviced));
         }

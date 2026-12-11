@@ -14,13 +14,6 @@ function pointLightShape(light: THREE.PointLight): PointShadowLight {
   };
 }
 
-function releasePointCube(light: THREE.PointLight): void {
-  light.shadow.dispose();
-  light.shadow.map = null;
-  light.shadow.mapPass = null;
-  light.shadow.intensity = 0;
-}
-
 type PointShadowSceneHook = (
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
@@ -65,8 +58,10 @@ export function createWorldPointShadows(budget: number) {
   const index = createPointCasterIndex();
   const active = new Map<number, THREE.PointLight>();
   const faceRenderer = threeAdapter().renderer.createPointShadowRenderer();
+  const faceBudget = Math.max(0, Math.floor(budget));
   let frame = 0;
   let renderedFrame = -1;
+  let submittedInFrame = 0;
   const freshSources = new Set<number>();
   const baseIntensity = new Map<number, number>();
   let detach: (() => void) | undefined;
@@ -74,7 +69,7 @@ export function createWorldPointShadows(budget: number) {
   function retire(light: THREE.PointLight): void {
     if (!active.delete(light.id)) return;
     schedule.deactivate(light.id);
-    releasePointCube(light);
+    faceRenderer.releaseCube(light);
     if (!active.size) index.clear();
   }
   function renderShadows(
@@ -94,27 +89,45 @@ export function createWorldPointShadows(budget: number) {
     for (const [id, light] of active) {
       const shape = pointLightShape(light);
       shapes.set(id, shape);
-      if (schedule.activate(id, shape, frame)) releasePointCube(light);
+      if (schedule.activate(id, shape, frame)) faceRenderer.releaseCube(light);
       if (!light.shadow.map) faceRenderer.prepareCube(renderer, light);
     }
     const casters = [
-      ...index.collect(scene, camera, (previous, next) =>
-        schedule.invalidate(previous, next, frame),
+      ...index.collect(scene, camera, (previous, next, kind) =>
+        schedule.invalidate(previous, next, frame, kind),
       ),
     ];
-    for (const job of schedule.plan(frame, budget)) {
+    const remainingBudget = Math.max(0, faceBudget - submittedInFrame);
+    for (const job of schedule.plan(frame, remainingBudget)) {
+      submittedInFrame++;
       const light = active.get(job.light)!;
       const shape = shapes.get(job.light)!;
-      const faceCasters = casters.filter(
-        ({ bounds }) => pointShadowFaceMask(shape, bounds) & (1 << job.face),
-      );
-      faceRenderer.renderFace(
-        renderer,
-        light,
-        job.face,
-        faceCasters.map(({ caster }) => caster),
-        camera,
-      );
+      const faceBit = 1 << job.face;
+      const staticCasters = [];
+      const dynamicCasters = [];
+      for (const entry of casters) {
+        if (!(pointShadowFaceMask(shape, entry.bounds) & faceBit)) continue;
+        if (entry.dynamic) dynamicCasters.push(entry.caster);
+        else staticCasters.push(entry.caster);
+      }
+      if (job.staticDirty) {
+        faceRenderer.renderStaticFace(renderer, light, job.face, staticCasters, camera);
+      }
+      const copied = faceRenderer.copyStaticFace(renderer, light, job.face);
+      if (copied) {
+        if (dynamicCasters.length) {
+          faceRenderer.renderDynamicFace(renderer, light, job.face, dynamicCasters, camera, false);
+        }
+      } else {
+        faceRenderer.renderDynamicFace(
+          renderer,
+          light,
+          job.face,
+          [...staticCasters, ...dynamicCasters],
+          camera,
+          true,
+        );
+      }
       schedule.complete(job);
     }
     for (const [id, light] of active) {
@@ -130,6 +143,7 @@ export function createWorldPointShadows(budget: number) {
   return {
     advance() {
       frame++;
+      submittedInFrame = 0;
     },
     select(light: THREE.PointLight, casts: boolean) {
       // Managed world lights never enter Three's six-face refresh path.

@@ -30,12 +30,22 @@ export type ThreePointShadowCaster = THREE.Mesh | THREE.Line | THREE.Points;
 /** Point-cube face submission, isolated from the revision's all-faces shadow pass. */
 export interface ThreePointShadowRenderer {
   prepareCube(renderer: THREE.WebGLRenderer, light: THREE.PointLight): void;
-  renderFace(
+  releaseCube(light: THREE.PointLight): void;
+  renderStaticFace(
     renderer: THREE.WebGLRenderer,
     light: THREE.PointLight,
     face: number,
     casters: readonly ThreePointShadowCaster[],
     camera: THREE.Camera,
+  ): void;
+  copyStaticFace(renderer: THREE.WebGLRenderer, light: THREE.PointLight, face: number): boolean;
+  renderDynamicFace(
+    renderer: THREE.WebGLRenderer,
+    light: THREE.PointLight,
+    face: number,
+    casters: readonly ThreePointShadowCaster[],
+    camera: THREE.Camera,
+    clearFirst?: boolean,
   ): void;
   dispose(): void;
 }
