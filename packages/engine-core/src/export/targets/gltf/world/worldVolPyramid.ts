@@ -2,11 +2,13 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { isArchitectureAtlasLayer } from './worldAtlas';
 import { columnGridIndex, PORTAL_OR_SKYLIGHT_FLAG, type ChunkColumnScratch } from './worldColumns';
 import {
-  buildChunkVoxelVolume,
   clearVoxelLocal,
+  inVolume,
+  voxelIndex,
   setVoxelLocal,
   type ChunkVoxelVolume,
 } from './worldChunkVolume';
+import { buildChunkVoxelVolume } from './worldVolumeStamp';
 
 const HORIZON_DIRS: readonly (readonly [number, number])[] = Array.from({ length: 8 }, (_, k) => [
   Math.cos((k * Math.PI) / 4),
@@ -220,6 +222,37 @@ const poolMacroColumn = (
   }
 };
 
+/**
+ * Carries `vol0`'s block-light emitters (emitter cells and lantern sub-voxels) into the coarse
+ * cells that pool them, so pooling never loses or invents an emitter.
+ */
+/** Records local `(cx, ly, cz)` of `vol` as an emitter cell, ignoring cells outside it. */
+const markLightEmitterLocal = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): void => {
+  const [px, pz] = [cx + 1, cz + 1];
+  if (inVolume(vol, px, ly, pz)) vol.lightEmitters.add(voxelIndex(vol, px, ly, pz));
+};
+
+const poolLightEmitters = (vol0: ChunkVoxelVolume, out: ChunkVoxelVolume, factor: number): void => {
+  const h = vol0.height;
+  for (const idx of vol0.lightEmitters) {
+    const ly = idx % h;
+    const col = (idx - ly) / h;
+    const px = col % vol0.stride;
+    const pz = (col - px) / vol0.stride;
+    const [cx, cz] = [Math.floor((px - 1) / factor), Math.floor((pz - 1) / factor)];
+    markLightEmitterLocal(out, cx, Math.floor(ly / factor), cz);
+  }
+  for (const sv of vol0.subVoxels) {
+    if (sv.kind !== 'lantern') continue;
+    markLightEmitterLocal(
+      out,
+      Math.floor(sv.x / factor),
+      Math.floor(sv.y / factor),
+      Math.floor(sv.z / factor),
+    );
+  }
+};
+
 /** Pools `vol0` (`1m`) into `2×2×2` (`LOD1`) or `4×4×4` (`LOD2`) unified terrain+architecture blocks. */
 export const downsampleChunkVolume = (
   vol0: ChunkVoxelVolume,
@@ -247,6 +280,7 @@ export const downsampleChunkVolume = (
       poolMacroColumn(vol0, out, cx, cz, factor, openingCap, hasSub, stats);
     }
   }
+  poolLightEmitters(vol0, out, factor);
   propagateVolumeSkyLight(out, product);
   return out;
 };

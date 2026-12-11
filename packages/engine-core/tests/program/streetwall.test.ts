@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import type {
   WorldCompiledSettlement,
@@ -159,7 +160,10 @@ const testChunkBudget = (product: WorldProduct): void => {
     const chunk = buildSingleChunkGlb(product, cx, cz, ox, oz, 0, 260, []);
     const base = buildSingleChunkGlb(baseline, cx, cz, ox, oz, 0, 260, []);
     const bytes = chunk.glbBytes.byteLength;
-    assert.ok(bytes <= 1536 * 1024, `chunk ${cx},${cz} GLB ${bytes} bytes <= 1536 KB`);
+    assert.ok(
+      bytes <= MAX_CHUNK_GLB_BYTES,
+      `chunk ${cx},${cz} GLB ${bytes} bytes <= ${MAX_CHUNK_GLB_BYTES}`,
+    );
     assert.ok(
       chunk.drawCallsLod0 <= base.drawCallsLod0,
       `chunk ${cx},${cz} 0 extra draw calls (${chunk.drawCallsLod0} vs ${base.drawCallsLod0})`,

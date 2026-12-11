@@ -23,6 +23,7 @@ interface GlbDoc {
     readonly rotation?: readonly number[];
   }[];
   readonly meshes: readonly {
+    readonly extras?: { readonly ashfoxRole?: string };
     readonly primitives: readonly {
       readonly attributes: Readonly<Record<string, number>>;
       readonly indices?: number;
@@ -160,6 +161,20 @@ export const readAccessor = (
         acc.normalized === true,
       );
     }
+  }
+  return out;
+};
+
+/** Returns packed accessor element bytes, after decompression and without stride padding. */
+export const readAccessorBytes = (doc: GlbDoc, bin: DataView, idx: number): Uint8Array => {
+  const acc = doc.accessors[idx]!;
+  const { view, stride } = resolveBufferViewData(doc, bin, acc.bufferView, new Map());
+  const size = COMPONENTS[acc.type]! * COMPONENT_BYTES[acc.componentType]!;
+  const src = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+  const out = new Uint8Array(acc.count * size);
+  for (let i = 0; i < acc.count; i += 1) {
+    const offset = (acc.byteOffset ?? 0) + i * (stride ?? size);
+    out.set(src.subarray(offset, offset + size), i * size);
   }
   return out;
 };

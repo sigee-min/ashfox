@@ -10,6 +10,8 @@ export interface WeldMeshInput {
   readonly waterCascade?: ArrayLike<number>;
   readonly skyAccess?: ArrayLike<number>;
   readonly skyExposure?: ArrayLike<number>;
+  /** `_LIGHT_BAKE` bytes (`0..255`, 4 per vertex), derived from position and normal; does not change the weld key. */
+  readonly lightBake?: ArrayLike<number>;
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
   readonly joints?: ArrayLike<number>;
@@ -31,6 +33,7 @@ interface WeldedMeshResult {
   readonly waterCascade?: ArrayLike<number>;
   readonly skyAccess?: ArrayLike<number>;
   readonly skyExposure?: ArrayLike<number>;
+  readonly lightBake?: ArrayLike<number>;
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
   readonly joints?: ArrayLike<number>;
@@ -126,6 +129,7 @@ const resolveAttributeLayout = (input: WeldMeshInput): AttributeLayout => {
     [input.waterCascade, n * 3, 'WeldMeshInput waterCascade must match VEC3 vertex count.'],
     [input.skyAccess, n, 'WeldMeshInput skyAccess must match SCALAR vertex count.'],
     [input.skyExposure, n, 'WeldMeshInput skyExposure must match SCALAR vertex count.'],
+    [input.lightBake, n * 4, 'WeldMeshInput lightBake must match VEC4 vertex count.'],
     [input.tangents, n * 4, 'WeldMeshInput tangents must match VEC4 vertex count.'],
     [input.weights, n * 4, 'WeldMeshInput weights must match VEC4 vertex count.'],
   ];
@@ -388,6 +392,7 @@ const buildUnchangedResult = (
   ...(input.waterCascade ? { waterCascade: input.waterCascade } : {}),
   ...(input.skyAccess ? { skyAccess: input.skyAccess } : {}),
   ...(input.skyExposure ? { skyExposure: input.skyExposure } : {}),
+  ...(input.lightBake ? { lightBake: input.lightBake } : {}),
   ...(input.colors && layout.colorStride > 0 ? { colors: input.colors } : {}),
   ...(input.tangents ? { tangents: input.tangents } : {}),
   ...(input.joints && layout.jointStride > 0 ? { joints: input.joints } : {}),
@@ -428,6 +433,9 @@ export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
       : {}),
     ...(input.skyExposure
       ? { skyExposure: copyStridedFloat64(input.skyExposure, order, outVerts, 1) }
+      : {}),
+    ...(input.lightBake
+      ? { lightBake: copyStridedFloat64(input.lightBake, order, outVerts, 4) }
       : {}),
     ...(input.colors && layout.colorStride > 0
       ? {

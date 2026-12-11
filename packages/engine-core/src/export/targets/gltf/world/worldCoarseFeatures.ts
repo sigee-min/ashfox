@@ -1,6 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { stampHorizonVolumeSkylines, stampWorldArchBlocks } from './worldArchBlocks';
-import { buildChunkVoxelVolume, type ChunkVoxelVolume } from './worldChunkVolume';
+import { type ChunkVoxelVolume } from './worldChunkVolume';
+import { buildChunkVoxelVolume } from './worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
@@ -15,7 +16,7 @@ import {
 } from './worldTreeStamp';
 import { downsampleChunkVolume, propagateVolumeSkyLight } from './worldVolPyramid';
 
-type CoarseFeatureSampling =
+export type CoarseFeatureSampling =
   | { readonly kind: 'horizon' }
   | { readonly kind: 'direct' }
   | { readonly kind: 'fine'; readonly factor: number };
@@ -28,7 +29,8 @@ type StagedCoarseFeatures =
       readonly leaves: ChunkLeafVolume;
     };
 
-const resolveCoarseFeatureSampling = (
+/** How a coarse region samples its features; a light window reuses its chunk's choice. */
+export const resolveCoarseFeatureSampling = (
   downsample: RegionDownsample,
   stepM: number,
   n: number,
@@ -43,7 +45,10 @@ const resolveCoarseFeatureSampling = (
   return { kind: 'direct' };
 };
 
-/** Samples the canonical features at the chosen resolution before either path emits geometry. */
+/**
+ * Samples the canonical features with `sampling` (`resolveCoarseFeatureSampling` of the emitted
+ * chunk) before either path emits geometry.
+ */
 export const stageCoarseFeatures = (
   product: WorldProduct,
   scratch: ChunkColumnScratch,
@@ -52,8 +57,8 @@ export const stageCoarseFeatures = (
   n: number,
   stepM: number,
   downsample: RegionDownsample,
+  sampling: CoarseFeatureSampling,
 ): StagedCoarseFeatures => {
-  const sampling = resolveCoarseFeatureSampling(downsample, stepM, n);
   const factor = sampling.kind === 'fine' ? sampling.factor : 1;
   const sampleCount = n * factor;
   const sampleStep = sampling.kind === 'fine' ? downsample.baseStepM : stepM;

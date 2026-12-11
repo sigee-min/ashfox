@@ -56,7 +56,15 @@ const cave: WorldCompiledCave = {
     { ...segment(15, -9, -4, 1), branchId: 'spur' },
   ],
   chambers: [
-    { id: 'hall', center: [0, -10, -4], height: 6, rx: 5, rz: 5, skylight: 0, pillars: 'masonry' },
+    {
+      id: 'hall',
+      center: [0, -10, -4],
+      height: 6,
+      rx: 5,
+      rz: 5,
+      skylight: 0,
+      pillars: 'masonry',
+    },
   ],
 };
 
@@ -105,7 +113,11 @@ world subcuts {
     ),
   );
 const base = compileBase();
-const product: WorldProduct = { ...base, caves: [cave], settlements: [settlement] };
+const product: WorldProduct = {
+  ...base,
+  caves: [cave],
+  settlements: [settlement],
+};
 
 const digestSamples = (world: WorldProduct): string => {
   const hash = createHash('sha256');
@@ -154,11 +166,11 @@ for (const [i, chunk] of chunks.entries()) {
   assert.equal(Buffer.compare(chunk.subBinBytes, repeated.subBinBytes), 0, 'subterranean bytes');
   assert.ok(chunk.metaJson === repeated.metaJson, 'metadata bytes');
 }
-// Grass-side relief now uses the full soil depth (0.02m) in the serialized POM array;
-// cut sampling above is unchanged.
+// Grass-side relief uses the full soil depth (0.02m) in the serialized POM array.
+// Additive _LIGHT_BAKE follows greedy geometry and meshopt remapping without light splits (#688).
 assert.deepEqual(chunks.map(digestChunk), [
-  'eba2bdf58eb82b3426dee1b435deb9dbba24b25081043d1910802d834fe8cf55',
-  '618925e6dbeed0fbdd69be3f7cb84495b34ad76b0e29e63d80a5991661bb6410',
+  '5619ff15a96815bd42e753606cf438ff3a4de5f448fb04ff7bc84b060a55471e',
+  '73bab865dc213f2083aa5314991124840ba920e05674201788b81df6b0631834',
 ]);
 
 const trackReads = <T, K extends keyof T>(value: T, key: K, onRead: () => void): T => {
@@ -177,7 +189,10 @@ const measureSamples = (distantCount: number) => {
   const makeCave = (offset: number): WorldCompiledCave => {
     const portals = [0, 200].map((distance) =>
       trackReads(
-        { ...cave.portals[0]!, position: [offset + distance - 1, 0, -4] as const },
+        {
+          ...cave.portals[0]!,
+          position: [offset + distance - 1, 0, -4] as const,
+        },
         'radius',
         () => {
           reads.portal += 1;
@@ -206,7 +221,10 @@ const measureSamples = (distantCount: number) => {
         reads.basement += 1;
       },
     );
-    return { cave: makeCave(offset), placement: { ...placement, subterraneanVolumes: [volume] } };
+    return {
+      cave: makeCave(offset),
+      placement: { ...placement, subterraneanVolumes: [volume] },
+    };
   });
   const world: WorldProduct = {
     ...base,
@@ -229,7 +247,12 @@ assert.deepEqual(local.fine, [
   [0, 5],
 ]);
 assert.equal(local.coarse.filter((cut) => cut.isPortal).length, 2);
-assert.deepEqual(local.reads, { segment: 8, chamber: 6, basement: 2, portal: 1 });
+assert.deepEqual(local.reads, {
+  segment: 8,
+  chamber: 6,
+  basement: 2,
+  portal: 1,
+});
 assert.deepEqual(measureSamples(512), local);
 
 const wide: WorldCompiledCave = {

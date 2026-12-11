@@ -82,6 +82,45 @@ export const worldNpcFile = (archetype: string, file: WorldNpcFileKind): string 
 /** `.height.bin` sidecar layout name written to `heightBin.layout`. */
 export const WORLD_HEIGHT_BIN_LAYOUT = 'column_top_u16';
 
+/** glTF attribute name of the build-time chunk light bake; no engine binds it implicitly. */
+export const WORLD_LIGHT_BAKE_ATTRIBUTE = '_LIGHT_BAKE';
+
+/**
+ * Byte layout of `_LIGHT_BAKE`, a `VEC4` normalized `UNSIGNED_BYTE` vertex attribute on world
+ * chunk terrain (`world_voxel_terrain_pbr`), leaf-block and sub-voxel geometry. Bytes hold small
+ * step indices, not full-range values, so `EXT_meshopt_compression` delta coding packs them
+ * into a few bits per vertex.
+ *
+ * - `rgb`: linear 1-bounce sky/ground irradiance tint per channel, as a step index
+ *   `0..tintLevels - 1`; the tint is `1 + index * tintStep` (index `0` is neutral).
+ * - `a`: emissive block light in `1 / blockLightSubdivisions` level steps, byte
+ *   `0..blockLightLevels * blockLightSubdivisions` (top byte = emitter, decay one level/block).
+ *
+ * Each emitted vertex carries the exact corner sample; the legacy mesh partition is unchanged.
+ * Shader-side decode, with `lb` the normalized attribute in `[0, 1]` (including interpolated
+ * values inside merged faces):
+ *
+ * ```glsl
+ * vec3 tint = 1.0 + lb.rgb * 255.0 * tintStep;                              // 1.0 = neutral
+ * float block = lb.a * 255.0 / (blockLightLevels * blockLightSubdivisions); // 0 unlit, 1 emitter
+ * diffuse *= tint;
+ * emissive += block * look.blockLightColor * stageEmissiveGain;
+ * ```
+ */
+export interface WorldLightBakeSpec {
+  readonly tintLevels: number;
+  readonly tintStep: number;
+  readonly blockLightLevels: number;
+  readonly blockLightSubdivisions: number;
+}
+
+export const WORLD_LIGHT_BAKE: WorldLightBakeSpec = Object.freeze({
+  tintLevels: 3,
+  tintStep: 0.175,
+  blockLightLevels: 15,
+  blockLightSubdivisions: 2,
+});
+
 /** Closed top-level key set of a world manifest. */
 export const WORLD_MANIFEST_WIRE = {
   schemaVersion: wireRequired('const', WORLD_MANIFEST_SCHEMA_VERSION),

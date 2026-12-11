@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import type {
   WorldCompiledPlacement,
@@ -11,7 +12,7 @@ import type {
 import { stackedPlacements } from '../../src/compiler/world/village/towerStack';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
-import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
@@ -332,8 +333,8 @@ const testCbdShowcaseChunkBudget = (): void => {
   const towerChunk = buildSingleChunkGlb(product, 5, 2, 32, -64, 0, 260, []);
   const baseChunk = buildSingleChunkGlb(baseline, 5, 2, 32, -64, 0, 260, []);
   assert.ok(
-    towerChunk.glbBytes.byteLength <= 1536 * 1024,
-    `chunk GLB ${towerChunk.glbBytes.byteLength} bytes <= 1536 KB`,
+    towerChunk.glbBytes.byteLength <= MAX_CHUNK_GLB_BYTES,
+    `chunk GLB ${towerChunk.glbBytes.byteLength} bytes <= ${MAX_CHUNK_GLB_BYTES}`,
   );
   assert.ok(
     towerChunk.drawCallsLod0 <= baseChunk.drawCallsLod0,

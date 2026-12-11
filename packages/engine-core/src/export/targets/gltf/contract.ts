@@ -1,3 +1,4 @@
+import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../library/sdk/spec/worldManifest';
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
 import type { BoneNode, MotionCue } from '../../../model';
@@ -70,6 +71,7 @@ export interface GltfPrimitive {
     TANGENT?: number;
     TEXCOORD_0?: number;
     TEXCOORD_1?: number;
+    [WORLD_LIGHT_BAKE_ATTRIBUTE]?: number;
     _WATER_DEPTH?: number;
     _WATER_CASCADE?: number;
     COLOR_0?: number;

@@ -3,10 +3,10 @@ import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world
 import type { WorldKitStamp } from '../../src/compiler/world/contractCivil';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 import {
-  buildChunkVoxelVolume,
   getLayerWorld,
   type ChunkVoxelVolume,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,

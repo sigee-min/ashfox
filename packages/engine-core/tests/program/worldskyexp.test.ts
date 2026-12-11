@@ -14,11 +14,11 @@ import {
 import { buildWorldTerrainTextures } from '../../src/export/targets/gltf/world/worldChunk';
 import {
   addSubVoxelLocal,
-  buildChunkVoxelVolume,
   clearVoxelLocal,
   setVoxelLocal,
   type ChunkVoxelVolume,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';

@@ -18,7 +18,8 @@ import {
   type GreedyMeshBuffers,
   type TerrainMeshBuffers,
 } from './worldBuffer';
-import { buildChunkVoxelVolume, type ChunkVoxelVolume } from './worldChunkVolume';
+import { type ChunkVoxelVolume } from './worldChunkVolume';
+import { buildChunkVoxelVolume } from './worldVolumeStamp';
 import type { OverhangColliderBox } from './worldColliders';
 import {
   ensureChunkColumnScratch,
@@ -32,6 +33,8 @@ import {
   emitLeafBlockMesh,
   type LeafBlockMeshBuffer,
 } from './worldLeafBlocks';
+import { bakeLightField, sampleQuadLightBake, type LightBakeField } from './worldLightBake';
+import { blockLightReaches, blockOwnerRadius } from './worldBlockLight';
 import { fillDownsampledColumnScratch, type RegionDownsample } from './worldPyramid';
 import { emitChunkSubVoxels } from './worldSubVoxel';
 import {
@@ -42,8 +45,18 @@ import {
 } from './worldSkyExposure';
 import { stampWorldTrees } from './worldTreeStamp';
 import { stampUrbanCurbProfile, stampVolumeTerrainDetails } from './worldVolDetail';
-import { stageCoarseFeatures } from './worldCoarseFeatures';
+import {
+  resolveCoarseFeatureSampling,
+  stageCoarseFeatures,
+  type CoarseFeatureSampling,
+} from './worldCoarseFeatures';
 import { propagateVolumeSkyLight } from './worldVolPyramid';
+import {
+  preparedRegion,
+  regionNeighbourhood,
+  type PreparedRegion,
+  type RegionPipeline,
+} from './worldRegionCache';
 import { emitWaterSurfaceFromArrays } from './worldWater';
 
 export interface VoxelRegionMesh {
@@ -60,33 +73,75 @@ export interface VoxelRegionMesh {
 
 interface VoxelRegionOptions {
   readonly downsample?: RegionDownsample;
-  readonly scratch?: ChunkColumnScratch;
-  readonly reuseScratch?: boolean;
   readonly settings?: AshfoxSettingsOverride;
+  readonly lightBake?: boolean;
 }
 
-const fillRegionScratch = (
+/** Coarse LOD pipeline: column samples, staged coarse features, canopy-attenuated sky light. */
+const coarsePipeline = (
   product: WorldProduct,
-  originX: number,
-  originZ: number,
-  stepM: number,
   n: number,
-  options: VoxelRegionOptions,
-): ChunkColumnScratch => {
-  const cellCount = (n + 2) * (n + 2);
-  const scratch = ensureChunkColumnScratch(options.scratch ?? null, cellCount);
-  if (options.reuseScratch && options.scratch) return scratch;
-  if (options.downsample) {
-    fillDownsampledColumnScratch(product, originX, originZ, stepM, n, options.downsample, scratch);
-  } else {
-    fillChunkColumnScratch(product, originX, originZ, stepM, n, scratch);
-  }
-  return scratch;
+  stepM: number,
+  downsample: RegionDownsample,
+  sampling: CoarseFeatureSampling,
+): RegionPipeline => ({
+  key: `coarse:${n}:${stepM}:${downsample.mode}:${downsample.layerM}:${downsample.baseStepM}`,
+  spanM: n * stepM,
+  lightRadius: blockOwnerRadius(n, stepM),
+  prepare: (originX, originZ) => {
+    const scratch = ensureChunkColumnScratch(null, (n + 2) * (n + 2));
+    fillDownsampledColumnScratch(product, originX, originZ, stepM, n, downsample, scratch);
+    const staged = stageCoarseFeatures(
+      product,
+      scratch,
+      originX,
+      originZ,
+      n,
+      stepM,
+      downsample,
+      sampling,
+    );
+    if (staged.kind === 'horizon') return { vol: staged.volume, leaves: null, scratch };
+    attenuateSkyLightUnderLeaves(staged.volume, staged.leaves);
+    return { vol: staged.volume, leaves: staged.leaves, scratch };
+  },
+});
+
+/** LOD0 pipeline: the chunk stamps (`stampFineVolume`), propagated sky light, canopy shade. */
+const finePipeline = (product: WorldProduct, n: number, step: number): RegionPipeline => ({
+  key: `fine:${n}:${step}`,
+  spanM: n * step,
+  lightRadius: blockOwnerRadius(n, step),
+  prepare: (originX, originZ) => {
+    const scratch = ensureChunkColumnScratch(null, (n + 2) * (n + 2));
+    fillChunkColumnScratch(product, originX, originZ, step, n, scratch);
+    const { vol, leafVol } = stampFineVolume(product, scratch, originX, originZ, n, step);
+    propagateVolumeSkyLight(vol, product);
+    attenuateSkyLightUnderLeaves(vol, leafVol);
+    return { vol, leaves: leafVol, scratch };
+  },
+});
+
+/**
+ * Light field of the region `pipeline` prepared at `(originX, originZ)`, read from the prepared
+ * regions around it, and routes every later terrain quad's `_LIGHT_BAKE` through it.
+ */
+const attachLightBake = (
+  product: WorldProduct,
+  pipeline: RegionPipeline,
+  region: PreparedRegion,
+  terrain: TerrainMeshBuffers,
+): LightBakeField => {
+  const { vol } = region;
+  const seeded = blockLightReaches(product, vol.originX, vol.originZ, vol.n, vol.stepM);
+  const owners = regionNeighbourhood(product, pipeline, vol, seeded);
+  const light = bakeLightField(owners, product, seeded);
+  terrain.lightSampler = (corners, normal, out) => sampleQuadLightBake(light, corners, normal, out);
+  return light;
 };
 
 const emitLodVolumeMesh = (
   product: WorldProduct,
-  scratch: ChunkColumnScratch,
   originX: number,
   originZ: number,
   n: number,
@@ -95,15 +150,31 @@ const emitLodVolumeMesh = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   windowTones: WindowToneBufferMap,
-): LeafBlockMeshBuffer | null => {
-  const staged = stageCoarseFeatures(product, scratch, originX, originZ, n, stepM, downsample);
-  const { volume } = staged;
-  if (staged.kind === 'chunk') attenuateSkyLightUnderLeaves(volume, staged.leaves);
-  const field = bakeSkyExposureField(volume, product);
-  emitBitboardGreedyMesh(volume, product, terrain, 8, false, field);
-  if (staged.kind === 'horizon') return null;
-  emitDistantWindows(product, volume, windows, windowTones);
-  return emitLeafBlockMesh(volume, staged.leaves, product.source.terrain.seed);
+  lightBake: boolean,
+): {
+  readonly scratch: ChunkColumnScratch;
+  readonly leaves: LeafBlockMeshBuffer | null;
+} => {
+  const sampling = resolveCoarseFeatureSampling(downsample, stepM, n);
+  const pipeline = coarsePipeline(product, n, stepM, downsample, sampling);
+  // Horizon regions bake no light, so no neighbour ever reads them.
+  const region =
+    sampling.kind === 'horizon'
+      ? pipeline.prepare(originX, originZ)
+      : preparedRegion(product, pipeline, originX, originZ);
+  const { vol, leaves, scratch } = region;
+  const field = bakeSkyExposureField(vol, product);
+  if (!leaves) {
+    emitBitboardGreedyMesh(vol, product, terrain, 8, false, field);
+    return { scratch, leaves: null };
+  }
+  const light = lightBake ? attachLightBake(product, pipeline, region, terrain) : undefined;
+  emitBitboardGreedyMesh(vol, product, terrain, 8, false, field);
+  emitDistantWindows(product, vol, windows, windowTones);
+  return {
+    scratch,
+    leaves: emitLeafBlockMesh(vol, leaves, product.source.terrain.seed, light),
+  };
 };
 
 const makeTrimGlassResolver =
@@ -163,14 +234,20 @@ const buildSeamRing = (
   ];
   const scratch = ensureChunkColumnScratch(null, (wide + 2) * (wide + 2));
   fillChunkColumnScratch(product, originX, originZ, step, wide, scratch);
-  const range = { minY: chunk.minY, maxY: chunk.minY + chunk.height * chunk.stepY };
+  const range = {
+    minY: chunk.minY,
+    maxY: chunk.minY + chunk.height * chunk.stepY,
+  };
   const { vol } = stampFineVolume(product, scratch, originX, originZ, wide, step, range);
-  return { vol, field: bakeSkyExposureField(vol, product), offset: SEAM_RING_PAD };
+  return {
+    vol,
+    field: bakeSkyExposureField(vol, product),
+    offset: SEAM_RING_PAD,
+  };
 };
 
 const emitFineVolumeMesh = (
   product: WorldProduct,
-  scratch: ChunkColumnScratch,
   originX: number,
   originZ: number,
   n: number,
@@ -178,17 +255,21 @@ const emitFineVolumeMesh = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   windowTones: WindowToneBufferMap,
+  lightBake: boolean,
 ): {
+  readonly scratch: ChunkColumnScratch;
   readonly overhangColliders: readonly OverhangColliderBox[];
   readonly trimCount: number;
   readonly leaves: LeafBlockMeshBuffer | null;
 } => {
-  const { vol, leafVol } = stampFineVolume(product, scratch, originX, originZ, n, actualStep);
-  propagateVolumeSkyLight(vol, product);
-  attenuateSkyLightUnderLeaves(vol, leafVol);
+  const pipeline = finePipeline(product, n, actualStep);
+  const region = preparedRegion(product, pipeline, originX, originZ);
+  const { vol, scratch } = region;
+  const leafVol = region.leaves!;
   const ring = lazySeamRing(() => buildSeamRing(product, vol, n));
   const skyExposure = bakeSkyExposureField(vol, product, ring);
   const exposure = faceSkyExposureSampler(vol, skyExposure);
+  const light = lightBake ? attachLightBake(product, pipeline, region, terrain) : undefined;
   emitBitboardGreedyMesh(vol, product, terrain, 8, true, skyExposure);
   emitChunkSubVoxels(
     emitWorldGlass(vol, terrain, windows, windowTones, exposure),
@@ -210,15 +291,15 @@ const emitFineVolumeMesh = (
     exposure,
   );
   return {
+    scratch,
     overhangColliders: vol.overhangColliders,
     trimCount,
-    leaves: emitLeafBlockMesh(vol, leafVol, product.source.terrain.seed),
+    leaves: emitLeafBlockMesh(vol, leafVol, product.source.terrain.seed, light),
   };
 };
 
 const emitRegionVolume = (
   product: WorldProduct,
-  scratch: ChunkColumnScratch,
   originX: number,
   originZ: number,
   n: number,
@@ -227,12 +308,12 @@ const emitRegionVolume = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   windowTones: WindowToneBufferMap,
+  lightBake: boolean,
 ) =>
   downsample
     ? {
-        leaves: emitLodVolumeMesh(
+        ...emitLodVolumeMesh(
           product,
-          scratch,
           originX,
           originZ,
           n,
@@ -241,13 +322,13 @@ const emitRegionVolume = (
           terrain,
           windows,
           windowTones,
+          lightBake,
         ),
         overhangColliders: [] as readonly OverhangColliderBox[],
         trimCount: 0,
       }
     : emitFineVolumeMesh(
         product,
-        scratch,
         originX,
         originZ,
         n,
@@ -255,6 +336,7 @@ const emitRegionVolume = (
         terrain,
         windows,
         windowTones,
+        lightBake,
       );
 
 /** Builds one 3D bitboard greedy-meshed pure-voxel region's terrain/arch/tree mesh, leaf blocks, water, flora, and colliders. */
@@ -269,14 +351,12 @@ export const buildVoxelRegionMesh = (
   const { downsample } = options;
   const n = Math.max(1, Math.round(spanM / stepM));
   const actualStep = spanM / n;
-  const scratch = fillRegionScratch(product, originX, originZ, actualStep, n, options);
   const resolved = options.settings ? resolveSettings(options.settings) : DEFAULT_ASHFOX_SETTINGS;
   const terrain = createTerrainMeshBuffers();
   const windows = createTerrainMeshBuffers();
   const windowTones: WindowToneBufferMap = {};
-  const fineOrCoarse = emitRegionVolume(
+  const { scratch, ...fineOrCoarse } = emitRegionVolume(
     product,
-    scratch,
     originX,
     originZ,
     n,
@@ -285,6 +365,7 @@ export const buildVoxelRegionMesh = (
     terrain,
     windows,
     windowTones,
+    options.lightBake ?? true,
   );
   const water = emitWaterSurfaceFromArrays(
     product,
@@ -310,5 +391,12 @@ export const buildVoxelRegionMesh = (
         resolved.world.floraDensity,
       );
   const hasTones = Object.values(windowTones).some((b) => b && b.indices.length > 0);
-  return { terrain, windows, ...(hasTones ? { windowTones } : {}), ...fineOrCoarse, water, flora };
+  return {
+    terrain,
+    windows,
+    ...(hasTones ? { windowTones } : {}),
+    ...fineOrCoarse,
+    water,
+    flora,
+  };
 };

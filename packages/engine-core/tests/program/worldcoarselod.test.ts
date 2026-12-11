@@ -5,7 +5,10 @@ import {
   ensureChunkColumnScratch,
   lodColumnHeight,
 } from '../../src/export/targets/gltf/world/worldColumns';
-import { stageCoarseFeatures } from '../../src/export/targets/gltf/world/worldCoarseFeatures';
+import {
+  resolveCoarseFeatureSampling,
+  stageCoarseFeatures,
+} from '../../src/export/targets/gltf/world/worldCoarseFeatures';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
@@ -59,10 +62,11 @@ const assertLodRegion = (requestedStep: number, mode: RegionDownsample['mode']):
     const z = -64;
     const columns = ensureChunkColumnScratch(null, (n + 2) ** 2);
     fillDownsampledColumnScratch(product, x, z, step, n, downsample, columns);
-    const staged = stageCoarseFeatures(product, columns, x, z, n, step, downsample);
+    const sampling = resolveCoarseFeatureSampling(downsample, step, n);
+    const staged = stageCoarseFeatures(product, columns, x, z, n, step, downsample, sampling);
     const expectedKind = mode === 'min' ? 'horizon' : 'chunk';
     assert.equal(staged.kind, expectedKind);
-    const plain = stageCoarseFeatures(world, columns, x, z, n, step, downsample).volume;
+    const plain = stageCoarseFeatures(world, columns, x, z, n, step, downsample, sampling).volume;
     assert.equal(staged.volume.n, n);
     assert.equal(staged.volume.originX + n * staged.volume.stepM, x + 64);
     assert.ok(

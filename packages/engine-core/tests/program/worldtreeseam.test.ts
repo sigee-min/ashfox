@@ -6,12 +6,12 @@ import { TREE_LEAF_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks'
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
   addSubVoxelWorld,
-  buildChunkVoxelVolume,
   clearVoxelLocal,
   getLayerWorld,
   setVoxelWorld,
   type ChunkVoxelVolume,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,

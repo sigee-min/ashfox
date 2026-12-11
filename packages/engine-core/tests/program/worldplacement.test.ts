@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, parseWorldSource } from '../../src';
-import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
+import { checkWorldChunkByteBudget, MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import {
   type WorldBoxCollider,
   type WorldCompiledPlacement,
@@ -11,10 +11,8 @@ import {
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import { packWorldBoxes } from '../../src/export/targets/gltf/world/worldBoxPacking';
-import {
-  buildChunkVoxelVolume,
-  getLayerWorld,
-} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { getLayerWorld } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
@@ -224,7 +222,9 @@ const bundle: WorldGltfBundle = {
   manifestJson: '',
 };
 assert.equal(checkWorldChunkByteBudget(bundle).gate.passed, true);
-const oversized = { ...chunk, glbBytes: new Uint8Array(2 * 1024 * 1024) };
+const atCap = { ...chunk, glbBytes: new Uint8Array(MAX_CHUNK_GLB_BYTES) };
+assert.equal(checkWorldChunkByteBudget({ ...bundle, chunks: [atCap] }).gate.passed, true);
+const oversized = { ...chunk, glbBytes: new Uint8Array(MAX_CHUNK_GLB_BYTES + 1) };
 assert.deepEqual(checkWorldChunkByteBudget({ ...bundle, chunks: [oversized] }).gate.targets, [
   `${chunk.glbPath}:bytes`,
 ]);

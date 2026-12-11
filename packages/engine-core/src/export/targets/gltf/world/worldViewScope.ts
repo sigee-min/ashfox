@@ -1,7 +1,5 @@
 import type { WorldHeightfield, WorldProduct } from '../../../../compiler/world/contract';
 import type { AshfoxSettingsOverride } from '../../../../settings';
-import { chunkLodSteps } from './worldBorder';
-import { ensureChunkColumnScratch } from './worldColumns';
 import {
   assembleWorldGltfBundle,
   buildWorldChunkArtifact,
@@ -237,12 +235,10 @@ export const buildWorldViewGltfBundle = (
   settings?: AshfoxSettingsOverride,
 ): WorldGltfBundle => {
   const hf = product.heightfield;
-  const n = Math.max(1, Math.round(hf.chunkSize / chunkLodSteps(hf)[0]!));
-  const scratch = ensureChunkColumnScratch(null, n * n);
   const coords = selectVisibleWorldChunks(hf, view);
   const chunks: WorldChunkArtifact[] = [];
   for (const [cx, cz] of coords) {
-    chunks.push(buildWorldChunkArtifact(product, cx, cz, scratch, settings));
+    chunks.push(buildWorldChunkArtifact(product, cx, cz, settings));
   }
   return assembleWorldGltfBundle(product, chunks, undefined, undefined, settings, {
     partial: true,

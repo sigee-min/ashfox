@@ -26,7 +26,6 @@ import {
   type WindowToneMaterialIndices,
 } from './worldChunkSurface';
 import { MODERN_WINDOW_TONES, worldWindowNight } from './worldWindowLod';
-import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
 import { buildFloraMaterial } from './worldFlora';
 import { buildTreeLeafBlockMaterial } from './worldLeafBlocks';
 import { measureChunkBoundsFromLods, worldLodDistances } from './worldLodRing';
@@ -138,13 +137,11 @@ const buildChunkLods = (
   product: WorldProduct,
   originX: number,
   originZ: number,
-  scratch?: ChunkColumnScratch,
-  settings?: AshfoxSettingsOverride,
+  settings: AshfoxSettingsOverride | undefined,
+  lightBake: boolean,
 ) => {
   const hf = product.heightfield;
   const [blocks, steps] = [chunkLodBlockSizes(hf), chunkLodSteps(hf)];
-  const baseN = Math.max(1, Math.round(hf.chunkSize / steps[0]!));
-  const colScratch = ensureChunkColumnScratch(scratch ?? null, baseN * baseN);
   const lods = steps.map((step, k) =>
     buildVoxelRegionMesh(
       product,
@@ -153,15 +150,15 @@ const buildChunkLods = (
       hf.chunkSize,
       step,
       k === 0
-        ? { scratch: colScratch, settings }
+        ? { settings, lightBake }
         : {
             downsample: {
               mode: 'ceilMax',
               layerM: blocks[k]!,
               baseStepM: blocks[0]!,
             },
-            scratch: colScratch,
             settings,
+            lightBake,
           },
     ),
   ) as [VoxelRegionMesh, VoxelRegionMesh, VoxelRegionMesh];
@@ -383,11 +380,11 @@ export const buildSingleChunkGlb = (
   heightMin: number,
   heightMax: number,
   props: readonly InstancedWorldProp[],
-  scratch?: ChunkColumnScratch,
   settings?: AshfoxSettingsOverride,
+  lightBake = true,
 ) => {
   const chunkSize = product.heightfield.chunkSize;
-  const lods = buildChunkLods(product, originX, originZ, scratch, settings);
+  const lods = buildChunkLods(product, originX, originZ, settings, lightBake);
   const { boundsMin, boundsMax, sphere } = measureChunkBoundsFromLods(
     [lods.lod0, lods.lod1, lods.lod2],
     [originX, heightMin, originZ],
