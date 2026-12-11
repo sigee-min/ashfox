@@ -429,9 +429,10 @@ export const reassertVillagePlazaSurface = (
 ): void => {
   const roadCoreLock = buildRoadCoreLock(roads, env);
   const mask = buildVillageFootprintMask(village, env);
-  const authoredRoadway = village.regime === 'modern_urban' ? undefined : keepRoadway(env);
+  const authoredRoadway =
+    village.regime === 'modern_urban' ? undefined : keepRoadway(env, village, lanes);
   bakePlazaSurface(village, env, mask, roadCoreLock);
-  const roadway = authoredRoadway ?? keepRoadway(env);
+  const roadway = authoredRoadway ?? keepRoadway(env, village, lanes);
   for (const lane of lanes) {
     const entry = lane.targetAlias
       ? village.entries.find((e) => e.placement.alias === lane.targetAlias)

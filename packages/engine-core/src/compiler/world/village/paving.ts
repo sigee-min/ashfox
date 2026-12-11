@@ -75,24 +75,6 @@ export const isPlazaCobble = (village: PlannedVillage, dx: number, dz: number): 
   return Math.abs(Math.sin(off)) * dist <= DRAIN_HALF_M;
 };
 
-const ROADWAY_MASK = 0.85;
-
-/** Remembers what is already paved, so village paving laid up to a through road stops at its edge. */
-export const keepRoadway = (
-  env: VillageTerrainEnv,
-): { readonly restore: (lock?: Uint8Array) => void } => {
-  const [mask, surface] = [env.roadMask.slice(), env.roadSurface.slice()];
-  return {
-    restore: (lock) => {
-      for (let i = 0; i < mask.length; i += 1) {
-        if (mask[i]! < ROADWAY_MASK || (lock && !lock[i])) continue;
-        env.roadSurface[i] = surface[i]!;
-        if (lock) env.roadMask[i] = mask[i]!;
-      }
-    },
-  };
-};
-
 const repaveLane = (
   lane: WorldCompiledLane,
   surface: number,
@@ -178,6 +160,122 @@ export const collectUrbanIntersections = (
     out.push({ node, boxHalf: maxW * 0.5 + 0.5, branches });
   }
   return out;
+};
+
+const ROADWAY_MASK = 0.85;
+
+interface PavingGridBounds {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minZ: number;
+  readonly maxZ: number;
+}
+
+type WorldBox = [minX: number, maxX: number, minZ: number, maxZ: number];
+
+interface RoadwaySnapshot {
+  readonly indices: readonly number[];
+  readonly masks: readonly number[];
+  readonly surfaces: readonly number[];
+}
+
+const expandWorldBox = (box: WorldBox, x: number, z: number, radius: number): void => {
+  const r = Math.max(0, radius);
+  if (x - r < box[0]) box[0] = x - r;
+  if (x + r > box[1]) box[1] = x + r;
+  if (z - r < box[2]) box[2] = z - r;
+  if (z + r > box[3]) box[3] = z + r;
+};
+
+const expandUrbanCrosswalkBounds = (box: WorldBox, village: PlannedVillage): void => {
+  if (village.regime !== 'modern_urban') return;
+  for (const ix of collectUrbanIntersections(village)) {
+    const maxCrosswalkHalfW = Math.max(1.2, ix.boxHalf - 0.85);
+    expandWorldBox(
+      box,
+      ix.node.pos[0],
+      ix.node.pos[1],
+      Math.hypot(ix.boxHalf + 2.2, maxCrosswalkHalfW),
+    );
+  }
+};
+
+const settlementPavingBounds = (
+  env: VillageTerrainEnv,
+  village: PlannedVillage,
+  lanes: readonly WorldCompiledLane[],
+): PavingGridBounds | null => {
+  if (env.gridSize <= 0) return null;
+  const box: WorldBox = [Infinity, -Infinity, Infinity, -Infinity];
+  expandWorldBox(box, village.plazaCenter[0], village.plazaCenter[1], village.plazaRadius + 2.0);
+  for (const lane of lanes) {
+    const reach = Math.max(Math.ceil(lane.width * 0.5), lane.width * 0.5 + 0.1 * env.cellSize);
+    for (const [px, , pz] of lane.points) expandWorldBox(box, px, pz, reach);
+  }
+  for (const entry of village.entries) {
+    const p = entry.placement;
+    const halfLat = Math.min(2.4, Math.max(1.4, p.footprint[0] * 0.3));
+    const depthEnd = p.footprint[1] * 0.5 + 3.2;
+    expandWorldBox(box, p.position[0], p.position[2], Math.hypot(depthEnd + 0.75, halfLat + 0.75));
+  }
+  expandUrbanCrosswalkBounds(box, village);
+  const half = env.size * 0.5;
+  const maxG = env.gridSize - 1;
+  return {
+    minX: Math.max(0, Math.min(maxG, Math.floor((box[0] + half) / env.cellSize) - 1)),
+    maxX: Math.max(0, Math.min(maxG, Math.ceil((box[1] + half) / env.cellSize) + 1)),
+    minZ: Math.max(0, Math.min(maxG, Math.floor((box[2] + half) / env.cellSize) - 1)),
+    maxZ: Math.max(0, Math.min(maxG, Math.ceil((box[3] + half) / env.cellSize) + 1)),
+  };
+};
+
+const captureRoadwayCells = (env: VillageTerrainEnv, bounds: PavingGridBounds): RoadwaySnapshot => {
+  const indices: number[] = [];
+  const masks: number[] = [];
+  const surfaces: number[] = [];
+  for (let gz = bounds.minZ; gz <= bounds.maxZ; gz += 1) {
+    const row = gz * env.gridSize;
+    for (let gx = bounds.minX; gx <= bounds.maxX; gx += 1) {
+      const idx = row + gx;
+      const maskVal = env.roadMask[idx]!;
+      if (maskVal < ROADWAY_MASK) continue;
+      indices.push(idx);
+      masks.push(maskVal);
+      surfaces.push(env.roadSurface[idx]!);
+    }
+  }
+  return { indices, masks, surfaces };
+};
+
+const restoreRoadwayCells = (
+  env: VillageTerrainEnv,
+  snapshot: RoadwaySnapshot,
+  lock?: Uint8Array,
+): void => {
+  const { indices, masks, surfaces } = snapshot;
+  for (let i = 0; i < indices.length; i += 1) {
+    const idx = indices[i]!;
+    if (lock && !lock[idx]) continue;
+    env.roadSurface[idx] = surfaces[i]!;
+    if (lock) env.roadMask[idx] = masks[i]!;
+  }
+};
+
+/**
+ * Remembers already-paved cells within a settlement's clipped grid footprint so village paving
+ * laid up to a through road stops at its edge without cloning full-world buffers.
+ */
+export const keepRoadway = (
+  env: VillageTerrainEnv,
+  village: PlannedVillage,
+  lanes: readonly WorldCompiledLane[],
+): { readonly restore: (lock?: Uint8Array) => void } => {
+  const bounds = settlementPavingBounds(env, village, lanes);
+  if (!bounds) return { restore: () => undefined };
+  const snapshot = captureRoadwayCells(env, bounds);
+  return {
+    restore: (lock) => restoreRoadwayCells(env, snapshot, lock),
+  };
 };
 
 const isNearIntersection = (
