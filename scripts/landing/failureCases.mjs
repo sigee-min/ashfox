@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import path from 'node:path';
+import { build } from 'esbuild';
+import chrome from '../shared/chrome.js';
+import staticServer from '../shared/staticServer.js';
+import { buildBaseStaticAssets } from '../../apps/site/scripts/build/assets.mjs';
+import { localeRegistry } from '../../apps/site/src/locales.mjs';
+import { renderAssetsPage } from '../../apps/site/src/templates/assets.mjs';
 import {
   buildLeaseBundle,
   installDomGlobals,
@@ -17,6 +25,130 @@ const siteSrc = path.join(repoRoot, 'apps/site/src');
 const readinessSource = await readFile(path.join(siteSrc, 'viewerReady.js'), 'utf8');
 const landingSource = await readFile(path.join(siteSrc, 'landing.js'), 'utf8');
 const entry = (id) => ({ domain: 'model', outputHref: `/media/${id}.glb`, meta: {} });
+
+// Run outside the Studio document: its load/DOMContentLoaded events may never fire.
+const checkStalledViewerPages = async () => {
+  const waitFor = async (predicate, limit, message) => {
+    const deadline = Date.now() + limit;
+    while (!predicate()) {
+      if (Date.now() >= deadline) throw Error(message);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  const check = async (frame) => {
+    const q = (selector) => frame.contentDocument?.querySelector(selector);
+    const lang = frame.src;
+    await waitFor(
+      () => q('[data-gallery-page][aria-current="page"]'),
+      10000,
+      `${lang}: Studio gallery did not initialize while viewer was pending`,
+    );
+    const copy = JSON.parse(frame.contentDocument.body.dataset.siteCopy);
+    q('[data-gallery-card]').click();
+    if (q('[data-studio-stage]').hidden || q('[data-stage-loading]').hidden) {
+      throw Error(`${lang}: selection did not enter 3D loading while viewer was pending`);
+    }
+    await waitFor(
+      () =>
+        q('[data-stage-3d] [role="status"]:not([hidden])')?.textContent ===
+          copy.viewerUnavailable &&
+        q('[data-stage-loading]').hidden &&
+        q('[data-inspector-3d]').hidden,
+      20000,
+      `${lang}: selection did not reach localized viewer unavailability`,
+    );
+  };
+  const failure = await Promise.all([...document.querySelectorAll('iframe')].map(check)).then(
+    () => '',
+    (error) => error.message,
+  );
+  await fetch('/done', { method: 'POST', body: failure });
+};
+
+const testStalledViewerStartup = async (tempDir) => {
+  const chromePath = chrome.findChromeExecutable();
+  assert.ok(chromePath, 'Chrome/Chromium is required for the viewer startup regression');
+  const outputRoot = await mkdtemp(path.join(tempDir, 'startup-'));
+  await mkdir(path.join(outputRoot, 'static'));
+  const assets = await buildBaseStaticAssets({ sourceRoot: siteSrc, outputRoot });
+  assets.studioJs = '/static/studio-test.js';
+  await build({
+    entryPoints: [path.join(siteSrc, 'studio/index.js')],
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    outfile: path.join(outputRoot, assets.studioJs),
+  });
+  const locales = localeRegistry.locales;
+  const model = { ...entry('x'), id: 'x', sourcePath: 'x.ashfox', sourceHref: '/x' };
+  const pages = new Map(
+    locales.map((locale) => [
+      `${locale.prefix}/assets/`,
+      renderAssetsPage({
+        assets: { ...assets, viewerJs: `/static/viewer-${locale.code}.js` },
+        catalog: [model],
+        config: { siteOrigin: '' },
+        locale,
+      }),
+    ]),
+  );
+  const held = new Set();
+  const verdict = Promise.withResolvers();
+  const server = createServer(async (request, response) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    if (pathname.startsWith('/static/viewer-')) {
+      held.add(response);
+      return; // Do not send even the headers until the browser verdict has arrived.
+    }
+    if (pathname === '/done') {
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      response.end();
+      verdict.resolve(body);
+      return;
+    }
+    if (pathname === '/') {
+      const frames = locales
+        .map(({ prefix }) => `<iframe src="${prefix}/assets/"></iframe>`)
+        .join('');
+      response
+        .writeHead(200, { 'Content-Type': 'text/html' })
+        .end(`${frames}<script>(${checkStalledViewerPages})()</script>`);
+    } else if (pages.has(pathname)) {
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end(pages.get(pathname));
+    } else {
+      staticServer.serveStaticFile(request, response, { rootDir: outputRoot, pathname });
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const browser = spawn(
+    chromePath,
+    chrome.chromeLaunchArgs({
+      profile: path.join(outputRoot, 'profile'),
+      width: 1280,
+      height: 800,
+      url: `http://127.0.0.1:${server.address().port}/`,
+    }),
+    { stdio: 'ignore' },
+  );
+  const closed = new Promise((resolve) => browser.once('close', resolve));
+  void closed.then(() => verdict.resolve('Browser exited before verdict'));
+  browser.once('error', verdict.reject);
+  const timeout = setTimeout(() => verdict.reject(Error('No browser startup verdict')), 35000);
+  try {
+    assert.equal(await verdict.promise, '');
+    assert.equal(held.size, locales.length);
+    assert.ok(
+      [...held].every((response) => !response.writableEnded && !response.destroyed),
+      'all viewer requests must still be pending at the verdict',
+    );
+  } finally {
+    clearTimeout(timeout);
+    browser.kill('SIGTERM');
+    server.closeAllConnections();
+    await Promise.all([closed, new Promise((resolve) => server.close(resolve))]);
+  }
+};
 
 const installHandshake = (scriptPresent = true) => {
   const script = {};
@@ -347,6 +479,7 @@ const testRendererFailure = (tempDir, copy, mobile, permanent = false) =>
   });
 
 export const testViewerStartupFailures = async (tempDir) => {
+  await testStalledViewerStartup(tempDir);
   await testMountReplacementFailure();
   for (const mode of ['ready', 'missing', 'error', 'load', 'document', 'timeout']) {
     await testReadiness(mode);
