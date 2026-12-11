@@ -1,3 +1,4 @@
+import { implicitStdModules } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import { type RawDeclaredOutput } from './declarations';
 import { parseAssetSource } from '../program/asset/parse';
@@ -50,7 +51,10 @@ const freezeMeta = (kind: NativeSourceMetadata['kind'], unit: UnitWithMeta): Nat
   Object.freeze({
     kind,
     id: unit.id,
-    imports: Object.freeze(unit.imports?.map((i) => i.path) ?? []),
+    imports: Object.freeze([
+      ...(unit.imports?.map((i) => i.path) ?? []),
+      ...(kind === 'world' ? [] : implicitStdModules(kind)),
+    ]),
     outputs: Object.freeze([...unit.outputs]) as NativeSourceMetadata['outputs'],
   });
 

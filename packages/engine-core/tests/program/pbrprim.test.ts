@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
   buildPrimitivePolygons,
-  compileDirectoryWorkspace,
   encodeCanonicalPng,
   exportProductionProjectResolved,
   exportStructureGltfResolved,
@@ -10,6 +9,7 @@ import {
   rasterizeTexture,
   validateAssetProjectExportTarget,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 
 import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics';
 import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';

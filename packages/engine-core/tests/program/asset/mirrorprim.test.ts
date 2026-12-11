@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 
-import {
-  buildPrimitivePolygons,
-  compileDirectoryWorkspace,
-  evalPolygonFaceUvs,
-} from '../../../src';
+import { buildPrimitivePolygons, evalPolygonFaceUvs } from '../../../src';
+import { compileDirectoryWorkspace } from '../../support/camera';
 import type { PlaneNode, SceneNode, TaperNode, Vec3, WedgeNode } from '../../../src/model';
 
 const workspaceConfig = (): string =>

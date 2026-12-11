@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { posix } from 'node:path';
 import {
-  compileDirectoryWorkspace,
   compileStructureUnits,
   evaluateStructureQuality,
   exportStructureGltfResolved,
@@ -10,6 +9,7 @@ import {
   type CompiledModel,
   type StructureProduct,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { computeLitInteriorRatio } from '../../src/audit/structure/interiorScore';
 import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
 import type { PlayableLight } from '../../src/compiler/structure/contract';

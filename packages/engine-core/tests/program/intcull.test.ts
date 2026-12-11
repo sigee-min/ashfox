@@ -16,11 +16,11 @@ import { resolveShellTiles } from '../../src/compiler/structure/interior/shell';
 import { emitFloorPattern } from '../../src/compiler/structure/interior/shellFloor';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 import {
-  compileDirectoryWorkspace,
   compileStructureUnits,
   parseStructureSource,
   virtualLibrarySpecifierFromPath,
 } from '../../src/index';
+import { compileDirectoryWorkspace } from '../support/camera';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 

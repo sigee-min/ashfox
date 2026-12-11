@@ -1,4 +1,6 @@
+import type { ResolvedCamera } from '../../../../../../../library/sdk/spec/camera';
 import type { HooksDocument } from '../../../../hooks/contract';
+import type { ModelCompileProduct } from '../../../../compiler/directory/models';
 import type { AssetId, ProjectDocument, TextureAsset } from '../../../../model';
 import type { RigSocketAuthoringTelemetry } from '../../../../model/telemetry';
 import {
@@ -10,14 +12,24 @@ import {
 import { sha256ByteDigest } from '../../../../provenance/digest';
 import { compareText } from '@ashfox/internal-contracts';
 
-export interface GltfResolvedExportOptions {
-  resolveBlob: BlobResolver;
-  readonly includeLods?: boolean;
-  readonly preservePartNodes?: boolean;
+export interface GltfExportMetadata {
   readonly hooks?: HooksDocument;
+  readonly camera?: ResolvedCamera;
   readonly rigContract?: string;
   readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
 }
+
+/** A compiled product supplies its metadata as one authority, never an override. */
+export type GltfResolvedExportOptions = {
+  readonly resolveBlob: BlobResolver;
+  readonly includeLods?: boolean;
+  readonly preservePartNodes?: boolean;
+} & (
+  | (GltfExportMetadata & { readonly compiledModel?: never })
+  | ({
+      readonly compiledModel: ModelCompileProduct;
+    } & { readonly [K in keyof GltfExportMetadata]?: never })
+);
 
 const BUILTIN_UINT8_ARRAY_PROTOTYPE = Uint8Array.prototype;
 const TYPED_ARRAY_PROTOTYPE = Object.getPrototypeOf(BUILTIN_UINT8_ARRAY_PROTOTYPE);

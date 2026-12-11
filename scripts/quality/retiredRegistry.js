@@ -331,6 +331,8 @@ const RETIRED_UNIVERSAL_STATEMENT_SYNTAX = Object.freeze([
   /(^|\n)[ \t]*continuity\s*=(?!=)/iu,
   /(^|\n)[ \t]*(?:pixel|rect)\s*\(/u,
   /(^|\n)[ \t]*(?:annotate|assert)\b/iu,
+  // #1179: preview-level fov moved to a nested camera block.
+  /\bpreview(?:\s+[A-Za-z_$][A-Za-z0-9_$-]*)?\s*\{[^{}]*\bfov\s*=(?!=)/u,
   // #687: world `atmosphere { preset = ... }`, replaced by `look { preset = ... }`.
   /(^|\n)[ \t]*atmosphere\s*\{/u,
 ]);

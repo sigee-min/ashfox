@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import {
-  compileDirectoryWorkspace,
-  exportStructureGltfResolved,
-  type DirectoryFile,
-} from '../../src/index';
+import { exportStructureGltfResolved, type DirectoryFile } from '../../src/index';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { parseHooksSource } from '../../src/hooks/index';
 import { generateRuntimeSdk } from '../../src/sdk';
 import { testStructureSource } from '../support/structuresource';

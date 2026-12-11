@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
 
-import {
-  compileDirectoryWorkspace,
-  evaluateAssetQuality,
-  type AssetQualityProfile,
-  type AuditReport,
-} from '../../src';
+import { evaluateAssetQuality, type AssetQualityProfile, type AuditReport } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
 const workspaceConfig = (): string =>

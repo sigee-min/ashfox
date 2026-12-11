@@ -1,5 +1,5 @@
 import { evaluateSoundQuality } from '@ashfox/audio-core';
-import { BuildFailure } from '@ashfox/asset-build';
+import { BuildFailure, openModelProject } from '@ashfox/asset-build';
 import {
   auditVfx,
   buildStructureGlbBytes,
@@ -25,16 +25,20 @@ const auditAsset = (asset: Prepared): AuditReport => {
 };
 
 /** Telemetry is measured on the real GLB; an export failure fails check instead of reporting 0. */
-const inspectModelPerformance = async (asset: Prepared, modelId: string) => {
+const inspectModelPerformance = async (asset: Prepared) => {
   if (asset.product?.kind !== 'model' || !asset.project) return undefined;
   let bundle: Awaited<ReturnType<typeof compileProjectBundleResolved>>;
   try {
-    const doc = asset.project.document;
+    // LOD node names use the project id. Materialize the same canonical model
+    // identity as delivery, rather than the observation session's host id.
+    const opened = openModelProject(asset.product, asset.project.revision);
+    const doc = opened.project.document;
     const textures = new Map(Object.values(doc?.textures ?? {}).map((t) => [t.source.key, t]));
     bundle = await compileProjectBundleResolved(
-      asset.project,
-      { target: 'glb', modelPath: modelId },
+      opened.project,
+      { target: 'glb', modelPath: asset.product.model.name },
       {
+        compiledModel: asset.product,
         resolveBlob: async (ref) => {
           const texture = textures.get(ref.key);
           return texture
@@ -65,19 +69,16 @@ const inspectModelPerformance = async (asset: Prepared, modelId: string) => {
 };
 
 const inspectStructurePerformance = (
-  structure: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>['structure'],
+  product: Extract<NonNullable<Prepared['product']>, { kind: 'structure' }>,
 ) =>
   evaluateGlbPerformance(
-    buildStructureGlbBytes(structure),
-    structurePerformanceKind(structure.grid.auditProfile),
+    buildStructureGlbBytes(product.structure, { camera: product.camera }),
+    structurePerformanceKind(product.structure.grid.auditProfile),
   );
 
-const buildModelInspectFields = async (
-  asset: Prepared,
-  docId: string,
-): Promise<Record<string, unknown>> => {
+const buildModelInspectFields = async (asset: Prepared): Promise<Record<string, unknown>> => {
   if (asset.product?.kind !== 'model') return {};
-  const modelPerf = await inspectModelPerformance(asset, docId);
+  const modelPerf = await inspectModelPerformance(asset);
   const colliderCount =
     asset.product.hooks?.colliders?.colliders.length ??
     computeModelColliders(asset.product.model, asset.product.telemetry).colliders.length;
@@ -100,7 +101,7 @@ const buildModelInspectFields = async (
 const buildStructureInspectFields = (asset: Prepared): Record<string, unknown> => {
   if (asset.product?.kind !== 'structure') return {};
   const s = asset.product.structure;
-  const structPerf = inspectStructurePerformance(s);
+  const structPerf = inspectStructurePerformance(asset.product);
   const colliderCount = s.playableMeta.colliders.length;
   return {
     structure: {
@@ -149,7 +150,7 @@ const inspectDocument = async (
   })),
   animations: Object.values(d.animations),
   settings: d.settings,
-  ...(await buildModelInspectFields(asset, d.id)),
+  ...(await buildModelInspectFields(asset)),
   ...buildStructureInspectFields(asset),
 });
 

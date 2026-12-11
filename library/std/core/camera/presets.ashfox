@@ -1,0 +1,103 @@
+ashfox 1
+// Lens intent presets and view-kind defaults: camera values are authored only here.
+// World or preview camera blocks select these IDs, or override fields directly.
+// FOV is in degrees; distance is in metres; EV adaptation speeds are EV/s.
+// The compiler rejects max_coc_px above 12 pixels at 1080p.
+module presets {
+  export design NaturalEye {
+    fov: ratio = 46;
+    aperture: ratio = 16;
+    focus: string = "auto_center";
+    distance: ratio = 20;
+    max_coc_px: ratio = 0;
+    exposure_mode: string = "auto";
+    ev_compensation: ratio = 0;
+    min_ev: ratio = -4;
+    max_ev: ratio = 4;
+    brighten_ev_per_sec: ratio = 2;
+    darken_ev_per_sec: ratio = 1;
+    metering: string = "center_weighted";
+  }
+
+  export design CinematicVista {
+    fov: ratio = 55;
+    aperture: ratio = 8;
+    focus: string = "auto_center";
+    distance: ratio = 35;
+    max_coc_px: ratio = 5;
+    exposure_mode: string = "auto";
+    ev_compensation: ratio = 0;
+    min_ev: ratio = -4;
+    max_ev: ratio = 4;
+    brighten_ev_per_sec: ratio = 2;
+    darken_ev_per_sec: ratio = 1;
+    metering: string = "average";
+  }
+
+  export design StreetLevel {
+    fov: ratio = 50;
+    aperture: ratio = 5.6;
+    focus: string = "auto_center";
+    distance: ratio = 12;
+    max_coc_px: ratio = 6;
+    exposure_mode: string = "auto";
+    ev_compensation: ratio = 0;
+    min_ev: ratio = -4;
+    max_ev: ratio = 4;
+    brighten_ev_per_sec: ratio = 2;
+    darken_ev_per_sec: ratio = 1;
+    metering: string = "center_weighted";
+  }
+
+  export design PortraitSubject {
+    fov: ratio = 38;
+    aperture: ratio = 2.8;
+    focus: string = "subject";
+    distance: ratio = 4;
+    max_coc_px: ratio = 10;
+    exposure_mode: string = "auto";
+    ev_compensation: ratio = 0;
+    min_ev: ratio = -4;
+    max_ev: ratio = 4;
+    brighten_ev_per_sec: ratio = 2;
+    darken_ev_per_sec: ratio = 1;
+    metering: string = "center_weighted";
+  }
+
+  export design ProductStudio {
+    fov: ratio = 42;
+    aperture: ratio = 11;
+    focus: string = "subject";
+    distance: ratio = 5;
+    max_coc_px: ratio = 3;
+    exposure_mode: string = "auto";
+    ev_compensation: ratio = 0;
+    min_ev: ratio = -3;
+    max_ev: ratio = 3;
+    brighten_ev_per_sec: ratio = 2;
+    darken_ev_per_sec: ratio = 1;
+    metering: string = "center_weighted";
+  }
+
+  export design FixedExposure {
+    fov: ratio = 46;
+    aperture: ratio = 16;
+    focus: string = "auto_center";
+    distance: ratio = 20;
+    max_coc_px: ratio = 0;
+    exposure_mode: string = "manual";
+    ev_compensation: ratio = 0;
+    min_ev: ratio = -4;
+    max_ev: ratio = 4;
+    brighten_ev_per_sec: ratio = 2;
+    darken_ev_per_sec: ratio = 1;
+    metering: string = "average";
+  }
+
+  export design ViewKinds {
+    world_spawn: string = "natural_eye";
+    world_preview: string = "natural_eye";
+    model: string = "product_studio";
+    structure: string = "street_level";
+  }
+}

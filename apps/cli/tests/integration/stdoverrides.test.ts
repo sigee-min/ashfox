@@ -11,6 +11,11 @@ import {
   resolveStdLibraryFiles,
 } from '../../../../packages/asset-build/src/node/stdlib';
 import type { DiskCacheContext } from '../../../../packages/asset-build/src/node/diskCache';
+import {
+  implicitStdModules,
+  virtualLibraryLogicalPath,
+  virtualLibrarySpecifierFromPath,
+} from '../../../../packages/engine-core/src/project/stdlib/resolve';
 
 const ENTRY = 'assets/models/probe.ashfox';
 const A = 'library/std/probe/a.ashfox';
@@ -48,7 +53,20 @@ model probe {
 }
 `;
 
+// The isolated bundled and disk libraries must contain the canonical implicit
+// dependencies of the probe, using the same authored std sources.
+const implicitFiles = implicitStdModules('model').map((specifier) => {
+  const logicalPath = virtualLibraryLogicalPath(specifier);
+  return {
+    path: logicalPath,
+    source: fs.readFileSync(path.resolve(__dirname, '../../../..', logicalPath), 'utf8'),
+  };
+});
+const implicitPaths = implicitFiles.map((file) => file.path);
 const bundled = {
+  ...Object.fromEntries(
+    implicitFiles.map((file) => [virtualLibrarySpecifierFromPath(file.path)!, file.source]),
+  ),
   'std/probe/a': aSource.replace('#123456', '#654321'),
   'std/probe/z': zSource
     .replace('a.Tone.dark', '#999999')
@@ -138,9 +156,20 @@ const expectedFiles = [
   { path: A, source: aSource },
   { path: B, source: bSource },
   { path: Z, source: zSource },
+  ...implicitFiles,
 ];
 const directories = ['library/std', 'library/std/probe', 'library/std/unused'];
 const opened = [A, Z, UNUSED].sort();
+const diskDirectories = [
+  ...new Set([
+    ...directories,
+    ...implicitPaths.flatMap((file) => {
+      const parts = file.split('/');
+      return parts.slice(2, -1).map((_, i) => parts.slice(0, i + 3).join('/'));
+    }),
+  ]),
+].sort();
+const diskOpened = [...opened, ...implicitPaths].sort();
 
 const verifyReadAndPlan = (
   root: string,
@@ -204,6 +233,7 @@ const verifySingleMapPrecedence = (root: string): void => {
     assert.deepEqual(resolveStdLibraryFiles(existing, base, local), [
       expectedFiles[0],
       expectedFiles[3],
+      ...implicitFiles,
       expectedFiles[1],
       expectedFiles[2],
     ]);
@@ -223,6 +253,7 @@ const verifyNoOverrides = (root: string): void => {
     trace.assertCalls([], []);
     assert.deepEqual(absent.files, [
       expectedFiles[0],
+      ...implicitFiles,
       expectedFiles[2],
       { path: Z, source: bundled['std/probe/z'] },
     ]);
@@ -302,7 +333,7 @@ const verifyDiskSnapshotChanges = (
   // The workspace map, not a stale cached copy of the same directory, owns deletions.
   fs.unlinkSync(path.join(root, B));
   const fresh = readSnapshot(input);
-  trace.assertCalls(directories, opened);
+  trace.assertCalls(diskDirectories, diskOpened);
   const missingFiles = cold.files.filter((file) => file.path !== B);
   assert.deepEqual(fresh.files, missingFiles);
   assert.notEqual(fresh.hash, cold.hash);
@@ -322,7 +353,7 @@ const verifyDiskSnapshotChanges = (
   writeSource(root, B, bSource);
   trace.reset();
   const restored = readSnapshot(input);
-  trace.assertCalls(directories, [...opened, B].sort());
+  trace.assertCalls(diskDirectories, [...diskOpened, B].sort());
   assert.deepEqual(restored, cold);
   assert.deepEqual(planWorkspaceExecution(restored, cache), plan);
   assert.throws(() => planWorkspaceExecution(fresh, cache), missingImport);
@@ -334,6 +365,7 @@ const verifyDiskSnapshotChanges = (
 const verifyDiskReadAndPlan = (root: string): void => {
   const input = writeWorkspace(root, ['assets/**/*.ashfox', Z]);
   writeSource(root, B, bSource);
+  for (const file of implicitFiles) writeSource(root, file.path, file.source);
   writeSource(root, 'package.json', '{}');
   const libraryRoot = path.join(root, 'library/std');
   const originalStat = fs.statSync;
@@ -350,8 +382,14 @@ const verifyDiskReadAndPlan = (root: string): void => {
     return originalStat(target, options);
   });
   const trace = traceStdIO(root);
-  const allOpened = [...opened, B].sort();
-  const expected = [expectedFiles[0], expectedFiles[3], expectedFiles[1], expectedFiles[2]];
+  const allOpened = [...diskOpened, B].sort();
+  const expected = [
+    expectedFiles[0],
+    expectedFiles[3],
+    ...implicitFiles,
+    expectedFiles[1],
+    expectedFiles[2],
+  ];
   const cache: DiskCacheContext = {
     enabled: true,
     directory: path.join(root, '.ashfox-cache'),
@@ -360,13 +398,13 @@ const verifyDiskReadAndPlan = (root: string): void => {
   try {
     assert.equal(globalThis.ASHFOX_STD_LIBRARY, undefined);
     const cold = readSnapshot(input);
-    trace.assertCalls(directories, allOpened);
+    trace.assertCalls(diskDirectories, allOpened);
     assert.ok(
       stat.mock.calls.some((call) => call.arguments[0] === path.join(root, 'package.json')),
     );
     assert.deepEqual(cold.files, expected);
     assert.deepEqual(readSnapshot(input), cold);
-    trace.assertCalls(directories, allOpened);
+    trace.assertCalls(diskDirectories, allOpened);
     const plan = planWorkspaceExecution(cold, cache);
     assert.deepEqual(plan.files, expected);
     trace.assertCalls([], []);
@@ -403,13 +441,23 @@ try {
     verifyDiskReadAndPlan(process.cwd());
   } else {
     globalThis.ASHFOX_STD_LIBRARY = bundled;
-    verifyReadAndPlan(path.join(temp, 'virtual'), ['assets/**/*.ashfox'], [], [ENTRY, A, B, Z]);
-    verifyReadAndPlan(path.join(temp, 'included'), ['assets/**/*.ashfox', Z], [], [ENTRY, Z, A, B]);
+    verifyReadAndPlan(
+      path.join(temp, 'virtual'),
+      ['assets/**/*.ashfox'],
+      [],
+      [ENTRY, ...implicitPaths, A, B, Z],
+    );
+    verifyReadAndPlan(
+      path.join(temp, 'included'),
+      ['assets/**/*.ashfox', Z],
+      [],
+      [ENTRY, Z, ...implicitPaths, A, B],
+    );
     verifyReadAndPlan(
       path.join(temp, 'ignored'),
       ['assets/**/*.ashfox'],
       ['library/std/**'],
-      [ENTRY, A, B, Z],
+      [ENTRY, ...implicitPaths, A, B, Z],
     );
     verifySingleMapPrecedence(path.join(temp, 'existing'));
     verifyNoOverrides(path.join(temp, 'absent'));

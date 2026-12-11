@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  compileDirectoryWorkspace,
   compileModelToPropBundle,
   evaluateAssetQuality,
   type CompiledModel,
   type DirectoryFile,
   type ModelPropBundle,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import {
   WORLD_PROP_CATALOG,
   type WorldPropAsset,

@@ -4,12 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as THREE from 'three';
-import {
-  compileDirectoryWorkspace,
-  compileModelGlbBytes,
-  openAssetProject,
-  type ProjectDocument,
-} from '@ashfox/engine-core';
+import { compileModelGlbBytes, openAssetProject, type ProjectDocument } from '@ashfox/engine-core';
+import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 import { loadModelGlbScene, type ModelGlbMetaOptions } from '@ashfox/render-core';
 import { AshfoxEquipError, collectAnchors } from '../../../../library/sdk/three/adapters/v185';
 import { collectMemoryDependencies, sealObservation } from '../../src/observe/prepare';

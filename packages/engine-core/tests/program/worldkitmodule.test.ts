@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace } from '../../src';
+
+import { compileDirectoryWorkspace } from '../support/camera';
 import { testTreePackage } from '../support/trees';
 import { VILLAGE_TREE_IMPORTS } from '../support/world';
 

@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import {
-  compileDirectoryWorkspace,
-  computeModelColliders,
-  generateAllRuntimeSdks,
-} from '../../src';
+import { computeModelColliders, generateAllRuntimeSdks } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',

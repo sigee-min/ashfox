@@ -1,4 +1,5 @@
-'use strict';
+import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
+('use strict');
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -123,7 +124,7 @@ const assertWorkerAliases = async () => {
 };
 
 const assertFailureIsolation = async () => {
-  const compiled = engine.compileDirectoryWorkspace(configuration, files);
+  const compiled = compileDirectoryWorkspace(configuration, files);
   assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   const product = compiled.products[0]!;
   assert.equal(product.kind, 'model');
@@ -347,7 +348,7 @@ const assertMinecraftMultiTargetCache = async () => {
   }
 
   // Repeated delivery against one sealed project reuses cached canonical bytes without re-encoding.
-  const compiled = engine.compileDirectoryWorkspace(actorConfig, actorFiles);
+  const compiled = compileDirectoryWorkspace(actorConfig, actorFiles);
   assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   const product = compiled.products[0]!;
   assert.equal(product.kind, 'model');

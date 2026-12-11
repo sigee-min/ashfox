@@ -1,3 +1,4 @@
+import { testCameraResolver } from './camera';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ResolvedLook } from '../../../../library/sdk/spec/look';
@@ -51,7 +52,7 @@ export const testWorldAmbient = (
 /** Compiles a parsed test world with its resolved std look and ambient module. */
 export const compileWithStdLook = (
   unit: WorldSourceUnit,
-  inputs: Omit<WorldCompileInputs, 'look' | 'ambient'> = {
+  inputs: Omit<WorldCompileInputs, 'look' | 'ambient' | 'cameraResolver'> = {
     structures: new Map(),
     file: `${unit.id}.ashfox`,
   },
@@ -59,5 +60,6 @@ export const compileWithStdLook = (
   compileWorld(unit, {
     ...inputs,
     look: testWorldLook(unit, inputs.file),
+    cameraResolver: testCameraResolver(),
     ambient: testWorldAmbient(inputs.file),
   });

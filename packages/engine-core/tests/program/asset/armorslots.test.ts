@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { compileDirectoryWorkspace } from '../../../src';
+
+import { compileDirectoryWorkspace } from '../../support/camera';
 import {
   ARMOR_MIN_CLEARANCE_U,
   ARMOR_PIECE_META_SCHEMA_ID,

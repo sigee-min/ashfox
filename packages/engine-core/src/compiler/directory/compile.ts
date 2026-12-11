@@ -1,3 +1,4 @@
+import { attachPreviewCameras } from '../camera/views';
 import { AUDIO_POLICY } from '@ashfox/audio-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
@@ -9,7 +10,6 @@ import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/
 import { readDirectoryWorkspace } from '../../project/directory/read';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import { SPRITE_POLICY } from '../../project/sprite/contract';
-import { mergeVirtualLibraryFiles } from '../../project/stdlib/resolve';
 import {
   ASHFOX_WORKSPACE_COMPILER_FINGERPRINT,
   collectModelCueTarget,
@@ -223,11 +223,8 @@ const prepareWorkspaceInputs = (
 ) => {
   const config = readDirectoryWorkspace(configuration);
   const effectiveSettings = resolveWorkspaceSettings(config, settings);
-  const effectiveFiles = mergeVirtualLibraryFiles(files, virtualLibraries, (path, source) => ({
-    path,
-    source,
-  }));
-  const filesByPath = declaredFiles(config, effectiveFiles);
+  const filesByPath = declaredFiles(config, files, virtualLibraries);
+  const effectiveFiles = [...filesByPath.values()];
   const entries = declaredEntries(config);
   const cache = useCache ? createDirectoryWorkspaceCache() : undefined;
   validateCanonicalLayout(
@@ -326,11 +323,14 @@ export const prepareWorldWorkspaceEntry = (
     if (prepared.unit.id !== target.entry.entryName) {
       throw new Error(`Entry name must match world id: ${target.path}`);
     }
-    const declarations = validateAssetDeclarations(
-      'world',
-      prepared.unit.outputs,
-      prepared.unit.previews,
-      target.path,
+    const declarations = attachPreviewCameras(
+      validateAssetDeclarations(
+        'world',
+        prepared.unit.outputs,
+        prepared.unit.previews,
+        target.path,
+      ),
+      prepared.world.cameraViews,
     );
     return {
       ok: true,

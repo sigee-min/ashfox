@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import {
-  compileDirectoryWorkspace,
   readDirectoryWorkspace,
   isDirectorySource,
   sliceWorkspace,
   compileSpriteDocument,
   parseSpriteSource,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { DEFAULT_WORKSPACE_LIMITS } from '../../src/project/workspace';
 import {
   loadShowcaseWorkspaceCached,

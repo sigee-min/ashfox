@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { verifyWorkspaceCueLinks } from '@ashfox/asset-build';
-import { compileDirectoryWorkspace, readDirectoryWorkspace } from '@ashfox/engine-core';
+import { readDirectoryWorkspace } from '@ashfox/engine-core';
+import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-cuelinker-'));

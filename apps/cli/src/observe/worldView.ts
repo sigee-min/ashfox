@@ -19,8 +19,12 @@ export const WORLD_DIRECTIONAL_AZIMUTH: Partial<Record<ViewOptions['camera'], nu
 /** Merges a declared preview spec onto `DEFAULT_VIEW`. */
 export const buildPreviewView = (spec?: DeclaredPreviewSpec): ViewOptions => {
   if (!spec) return DEFAULT_VIEW;
-  const { name: _name, kind: _kind, ...fields } = spec;
-  return { ...DEFAULT_VIEW, ...fields };
+  const { name: _name, kind: _kind, resolvedCamera, ...fields } = spec;
+  return {
+    ...DEFAULT_VIEW,
+    ...fields,
+    ...(resolvedCamera?.viewKind === 'world_preview' ? { fov: resolvedCamera.fov } : {}),
+  };
 };
 
 /** Single authority for resolving a world preview view's camera frustum for prepare and render. */

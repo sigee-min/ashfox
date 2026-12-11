@@ -2,6 +2,7 @@ import type { WorldBoulevardSpec } from './boulevard/contract';
 import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
+import { lowerCameraFromBlock } from '../directory/cameraDecl';
 import type { AshfoxNamedBlock, AshfoxTopDecl } from '../program/syntax/blockAst';
 import { parseAshfoxTokens } from '../program/syntax/blockParser';
 import { lexProgramSource } from '../program/syntax/lex';
@@ -60,6 +61,7 @@ interface WorldDraft {
   readonly entryImports: WorldEntryImport[];
   terrain: ParsedTerrainBlock | null;
   look: ParsedLookBlock | null;
+  camera?: WorldSourceUnit['camera'];
   readonly regions: WorldRegionSpec[];
   readonly settlements: WorldSettlementSpec[];
   readonly roads: WorldRoadSpec[];
@@ -107,6 +109,7 @@ const NAMED_BLOCK_HANDLERS: Readonly<
   Record<string, (stmt: AshfoxNamedBlock, draft: WorldDraft) => void>
 > = {
   preview: (stmt, draft) => draft.previews.push(lowerPreviewFromBlock(stmt, draft.file)),
+  camera: (stmt, draft) => (draft.camera = lowerCameraFromBlock(stmt, draft.file, draft.camera)),
   terrain: (stmt, draft) => {
     if (draft.terrain) failWorld(draft.file, stmt.span, 'single terrain block', 'duplicate');
     draft.terrain = parseTerrainBlock(stmt, draft.file);
@@ -478,6 +481,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     entryImports,
     terrain,
     look,
+    ...(draft.camera ? { camera: draft.camera } : {}),
     regions,
     settlements: draft.settlements,
     roads: draft.roads,

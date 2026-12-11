@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { compileDirectoryWorkspace, evaluateAssetQuality, type AuditReport } from '../../src';
+import { evaluateAssetQuality, type AuditReport } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import {
   compileDirectoryDiskCached,
   loadStdLibsCached,

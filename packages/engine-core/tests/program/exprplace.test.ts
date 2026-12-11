@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {
-  compileDirectoryWorkspace,
   encodeCanonicalPng,
   evaluateAssetQuality,
   exportProductionProjectResolved,
@@ -9,6 +8,7 @@ import {
   rasterizeTexture,
   type PlaneNode,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { assertGlbWindingMatchesNormals, windingDecoderReady } from '../support/winding';
 import { lowerCanonicalPlane } from '../../src/export/minecraft/plane';
 import { javaPlaneBox, lowerJavaPlaneFace } from '../../src/export/minecraft/javaPlane';

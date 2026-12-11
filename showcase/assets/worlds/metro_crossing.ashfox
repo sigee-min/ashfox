@@ -23,7 +23,7 @@ world metro_crossing {
     stage = noon;
     position = (-42, 10.8, 1.5);
     target = (14, 15.5, 0);
-    fov = 64;
+    camera { fov = 64; }
     width = 960;
     height = 600;
   }
@@ -32,7 +32,7 @@ world metro_crossing {
     stage = golden_hour;
     position = (23, 10.5, -23);
     target = (23, 12.5, 16);
-    fov = 66;
+    camera { fov = 66; }
     width = 960;
     height = 600;
   }
@@ -42,7 +42,7 @@ world metro_crossing {
     stage = night;
     position = (-4.5, 10.8, 27);
     target = (-6, 17, -12);
-    fov = 64;
+    camera { fov = 64; }
     width = 960;
     height = 600;
   }
@@ -52,7 +52,7 @@ world metro_crossing {
     stage = noon;
     position = (-5.53, 9.2, -11.17);
     target = (-8.5, 8.95, -8.5);
-    fov = 36;
+    camera { fov = 36; }
     width = 960;
     height = 600;
   }

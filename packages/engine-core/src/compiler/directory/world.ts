@@ -1,3 +1,5 @@
+import { createCameraResolver } from '../camera/resolve';
+import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
@@ -428,11 +430,14 @@ export const prepareDirectoryWorld = (
   const residentModels = resolveWorldModelImports(unit, entryPath, readSource);
   const flora = resolveWorldFloraSprites(filesByPath);
   const { look, modulePath } = resolveWorldLook(unit, entryPath, readSource);
+  const cameraPath = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
+  const cameraResolver = createCameraResolver(readSource(cameraPath));
   const { ambient, modulePath: ambientModulePath } = resolveWorldAmbient(entryPath, readSource);
   const paths: ReadonlySet<string> = new Set([
     entryPath,
     modulePath,
     ambientModulePath,
+    cameraPath,
     ...collectImportDependencyPaths(
       filesByPath,
       [...resolved.paths, ...residentModels.paths],
@@ -442,6 +447,7 @@ export const prepareDirectoryWorld = (
   ]);
   const world = compileWorld(unit, {
     look,
+    cameraResolver,
     ambient,
     structures: resolved.structures,
     trees: resolved.trees,

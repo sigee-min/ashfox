@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { compileDirectoryWorkspace } from '../../../src';
+
+import { compileDirectoryWorkspace } from '../../support/camera';
 
 // Gate: every Ashfox source snippet in the user guides (en + ko) and every motion snippet in
 // the language reference compiles. Complete `ashfox 1` files compile as written; motion and

@@ -1,3 +1,7 @@
+import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
+import { createCameraResolver, type CameraResolver } from '../camera/resolve';
+import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
+import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import {
   validateAssetDeclarations,
@@ -61,6 +65,7 @@ export interface ModelCompileProduct {
   readonly model: CompiledModel;
   readonly workspace: AuthoredAssetWorkspace;
   readonly declarations: AssetDeclarations;
+  readonly camera: ResolvedCamera;
   readonly hooks?: HooksDocument;
   readonly telemetry?: AssetAuthoringTelemetry;
 }
@@ -190,6 +195,7 @@ const pushModelProducts = (
   filesByPath: Files,
   moduleAliases: ReadonlyMap<string, string>,
   output: ModelCompileOutput,
+  cameraResolver: CameraResolver,
   originPaths?: ReadonlyMap<string, string>,
   damageStates?: ReadonlyMap<string, ModelDamageStateMeta>,
 ): ModelCompileFailure | null => {
@@ -219,6 +225,7 @@ const pushModelProducts = (
     }
     const hooks = mergeModelHooks(model, framed.hooks, result.telemetry, damageState);
     const telemetry = attachWeaponMetaTelemetry(result.telemetry, hooks);
+    const cameraViews = resolveCameraViews(cameraResolver, 'model', 0, result.previews, sourcePath);
     const product = sealModelProduct(
       {
         kind: 'model',
@@ -226,11 +233,10 @@ const pushModelProducts = (
         sourcePath,
         model,
         workspace: checkedProducts.workspace,
-        declarations: validateAssetDeclarations(
-          'model',
-          result.outputs,
-          result.previews,
-          sourcePath,
+        camera: cameraViews.camera,
+        declarations: attachPreviewCameras(
+          validateAssetDeclarations('model', result.outputs, result.previews, sourcePath),
+          cameraViews,
         ),
         ...(hooks ? { hooks } : {}),
         ...(telemetry !== undefined ? { telemetry } : {}),
@@ -384,7 +390,7 @@ const buildModelWorkspace = (
   const sources = expanded.files.filter(
     (f) =>
       !effectiveOutput.nonModelPaths.has(f.path) &&
-      !excludedCustom.has(f.path) &&
+      (!excludedCustom.has(f.path) || modelReachable.has(f.path)) &&
       (!isStdLibraryLogicalPath(f.path) || modelReachable.has(f.path)),
   );
   const manifest = modelManifest(expanded.config, effectiveOutput, sources);
@@ -472,12 +478,15 @@ export const compileModels = (
   if (!sealed.ok) return mapModelDiagnostics(sealed.diagnostics);
   const checked = compileWorkspaceCandidate(sealed.value, {}, true);
   if (!checked.ok) return mapModelDiagnostics(checked.diagnostics);
+  const cameraPath = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
+  const cameraSource = checked.workspace.files.find((file) => file.path === cameraPath)?.source;
   return pushModelProducts(
     checked,
     expanded.modelEntries,
     expanded.filesByPath,
     moduleAliases,
     output,
+    createCameraResolver(cameraSource),
     expanded.originPaths,
     expanded.damageStates,
   );

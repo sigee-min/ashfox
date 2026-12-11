@@ -3,11 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
-import {
-  compileDirectoryWorkspace,
-  virtualLibrarySpecifierFromPath,
-  type DirectoryFile,
-} from '../../src/index';
+import { virtualLibrarySpecifierFromPath, type DirectoryFile } from '../../src/index';
+import { compileDirectoryWorkspace } from './camera';
 import type { VfxRecipe } from '../../src/vfx/contract';
 import { deepFreeze } from '../../src/immutable';
 import { elaborateModelVariants } from '../../src/project/program/asset/variants';

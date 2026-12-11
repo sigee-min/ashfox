@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 
 import {
-  compileDirectoryWorkspace,
   parseSpriteSource,
   parseStructureSource,
   parseVfxSource,
   type CubeNode,
   type SceneNode,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { elaborateModelVariants } from '../../src/project/program/asset/variants';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';

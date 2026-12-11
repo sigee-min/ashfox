@@ -260,7 +260,7 @@ export const resolveWorldCameraSpawn = (product: WorldProduct): WorldCameraSpawn
   return {
     position: [round2(pos[0]), round2(pos[1]), round2(pos[2])],
     target: [round2(target[0]), round2(target[1]), round2(target[2])],
-    fovDeg: 46,
+    fovDeg: product.cameraViews.camera.fov,
     minDistance: 6,
     maxDistance: Math.max(120, Math.round(hf.size * 1.4)),
   };

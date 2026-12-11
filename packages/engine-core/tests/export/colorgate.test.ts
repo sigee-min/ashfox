@@ -1,11 +1,7 @@
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
-import {
-  compileDirectoryWorkspace,
-  compileStructureUnits,
-  parseStructureSource,
-  rasterizeCanonicalTexture,
-} from '../../src';
+import { compileStructureUnits, parseStructureSource, rasterizeCanonicalTexture } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import type { StructureBakedBatch, StructureGrid } from '../../src/compiler/structure/contract';
 import { DIRS6 } from '../../src/compiler/structure/gridQuery';
 import {

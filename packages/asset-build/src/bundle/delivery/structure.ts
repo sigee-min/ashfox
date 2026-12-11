@@ -32,12 +32,17 @@ const compileStructureArtifacts = async (
       ),
     };
   }
-  const bundle = await exportStructureGltfResolved(product.structure, target.name, {
-    packageName: product.entry.packageName,
-    entryName: product.entry.entryName,
-    path: product.sourcePath,
-    closureHash: product.closureHash,
-  });
+  const bundle = await exportStructureGltfResolved(
+    product.structure,
+    target.name,
+    {
+      packageName: product.entry.packageName,
+      entryName: product.entry.entryName,
+      path: product.sourcePath,
+      closureHash: product.closureHash,
+    },
+    { camera: product.camera },
+  );
   const { files, lineageTemplate, diagnostics } = collectBundleArtifacts(
     bundle,
     Boolean(context.extractLineage),

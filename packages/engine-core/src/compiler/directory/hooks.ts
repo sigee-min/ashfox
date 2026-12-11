@@ -9,8 +9,11 @@ import { normalizeWorkspacePath } from '../../hooks/modularityScan';
 import { compileHooksForWorkspaceFile, hasHooksContent } from '../../hooks/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { supportsDeliveryFormat } from '../../project/directory/delivery';
-import { parseHooksSource } from '../../hooks/parse';
-import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
+import {
+  extractSourceImports,
+  isVirtualLibrarySpecifier,
+  virtualLibraryLogicalPath,
+} from '../../project/stdlib/resolve';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
 
 export const buildModuleAliasMap = (config: DirectoryWorkspace): ReadonlyMap<string, string> => {
@@ -34,13 +37,12 @@ const enqueueHookImports = (
   moduleAliases?: ReadonlyMap<string, string>,
 ): void => {
   const dir = filePath.includes('/') ? filePath.slice(0, filePath.lastIndexOf('/')) : '';
-  for (const imp of parseHooksSource(source, filePath, { allowHostStatements: true }).unit
-    .imports) {
-    const next = isVirtualLibrarySpecifier(imp.path)
-      ? virtualLibraryLogicalPath(imp.path)
-      : imp.path.startsWith('.')
-        ? normalizeWorkspacePath(dir ? `${dir}/${imp.path}` : imp.path)
-        : moduleAliases?.get(imp.path);
+  for (const spec of extractSourceImports(source)) {
+    const next = isVirtualLibrarySpecifier(spec)
+      ? virtualLibraryLogicalPath(spec)
+      : spec.startsWith('.')
+        ? normalizeWorkspacePath(dir ? `${dir}/${spec}` : spec)
+        : moduleAliases?.get(spec);
     if (next && !seen.has(next) && filesByPath.has(next)) stack.push(next);
   }
 };

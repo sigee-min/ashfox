@@ -4,10 +4,10 @@ import path from 'node:path';
 
 import {
   canonicalJsonString,
-  compileDirectoryWorkspace,
   evaluateAssetQuality,
   virtualLibrarySpecifierFromPath,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 
 const workspaceConfig = (entryName = 'main', fileName = 'main.ashfox'): string =>
   JSON.stringify({

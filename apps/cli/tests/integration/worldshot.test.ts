@@ -1,3 +1,5 @@
+import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
+import { buildPreviewView } from '../../src/observe/worldView';
 import assert from 'node:assert/strict';
 import { runInThisContext } from 'node:vm';
 import * as THREE from 'three';
@@ -15,24 +17,31 @@ const framing = {
   height: 100,
 } as const;
 
+// The source declaration now owns a resolved camera; retain the expected transport FOV separately.
+const { fov: expectedFov, ...viewFraming } = framing;
+const declaredFraming = {
+  ...viewFraming,
+  resolvedCamera: testCameraResolver().resolve('world_preview', 0, { fov: expectedFov }),
+};
+
 const cases: readonly {
   readonly preview: DeclaredPreviewSpec;
   readonly expectedLook: WorldObservationLook;
   readonly withoutLife: boolean;
 }[] = [
   {
-    preview: { ...framing, name: 'npc_closeup', stage: 'noon' },
+    preview: { ...declaredFraming, name: 'npc_closeup', stage: 'noon' },
     expectedLook: { weather: 'clear', wetness: 0, rain: 0, reflections: 'off' },
     withoutLife: true,
   },
   {
-    preview: { ...framing, name: 'night', stage: 'night' },
+    preview: { ...declaredFraming, name: 'night', stage: 'night' },
     expectedLook: { weather: 'clear', wetness: 0, rain: 0, reflections: 'off' },
     withoutLife: false,
   },
   {
     preview: {
-      ...framing,
+      ...declaredFraming,
       name: 'wet',
       stage: 'night',
       weather: 'rain',
@@ -85,6 +94,18 @@ const verifyBundledLifeUpdate = async (atlasAudit: boolean): Promise<void> => {
   assert.deepEqual(calls, ['life', 'atmosphere']);
   assert.equal(group.visible, true);
 };
+
+// Model and structure lenses are recorded but their runtime adoption is later;
+// projecting them into the world-only ViewOptions.fov would reject those previews.
+for (const viewKind of ['model', 'structure'] as const) {
+  const view = buildPreviewView({
+    name: 'asset',
+    resolvedCamera: testCameraResolver().resolve(viewKind, 0),
+  });
+  assert.equal(view.fov, undefined);
+}
+
+for (const { preview } of cases) assert.equal(buildPreviewView(preview).fov, expectedFov);
 
 const run = async (): Promise<void> => {
   await verifyBundledLifeUpdate(false);

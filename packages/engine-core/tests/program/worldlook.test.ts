@@ -1,3 +1,4 @@
+import { CAMERA_STD_PATH, CAMERA_STD_SOURCE } from '../support/camera';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import { readWorldManifest } from '../../src/export/targets/gltf/world/worldMani
 import { moduleOnlyViolation } from '../../src/project/directory/canonicalLayout';
 import { inspectNativeSource } from '../../src/project/directory/source';
 import {
+  CAMERA_STD_MODULE,
   WORLD_AMBIENT_STD_MODULE,
   WORLD_LOOK_STD_MODULE,
   extractSourceImports,
@@ -211,7 +213,8 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
     .replace('GoldenHour', 'Dusk')
     .replace('zenith: color = #485c8c;', 'zenith: color = #20304a;')
     .replace('cloud_coverage: ratio = 0.4;', 'cloud_coverage: ratio = 40%;')
-    .replace('fog_height_falloff: ratio = 0.012;', 'fog_height_falloff: ratio = 0.023;');
+    .replace('fog_height_falloff: ratio = 0.012;', 'fog_height_falloff: ratio = 0.023;')
+    .replace('exposure_ev: ratio = 0;', 'exposure_ev: ratio = 1.5;');
   const modulePath = 'assets/module/mylook.ashfox';
   const worldPath = 'assets/worlds/dusk_vale.ashfox';
   const moduleSource = `ashfox 1\nmodule mylook {\n${dusk}\n  }\n}\n`;
@@ -227,10 +230,12 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
       ],
       [STD_LOOK_PATH, STD_LOOK_SOURCE],
       [STD_AMBIENT_PATH, STD_AMBIENT_SOURCE],
+      [CAMERA_STD_PATH, CAMERA_STD_SOURCE],
     ].map(([p, source]) => [p!, { path: p!, source: source! }] as const),
   );
   const prepared = prepareDirectoryWorld(files, worldPath, []);
   assert.equal(prepared.world.look.preset, 'mylook.Dusk');
+  assert.equal(prepared.world.cameraViews.camera.exposure.exposureEv, 1.5);
   assert.deepEqual(prepared.world.look.sky.zenithRgb, [0x20, 0x30, 0x4a]);
   assert.equal(prepared.world.look.fog.density, 0.003);
   assert.equal(prepared.world.look.fog.heightFalloff, 0.023);
@@ -244,7 +249,7 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
   assert.ok(prepared.paths.has('assets/module/mylook.ashfox'));
   assert.deepEqual(
     worldSourceImports(prepared.unit).map((i) => i.path),
-    ['../module/mylook.ashfox', WORLD_LOOK_STD_MODULE, WORLD_AMBIENT_STD_MODULE],
+    ['../module/mylook.ashfox', WORLD_LOOK_STD_MODULE, WORLD_AMBIENT_STD_MODULE, CAMERA_STD_MODULE],
   );
   // A user design missing a look field fails closed at the `preset` line.
   const partial = new Map(files);

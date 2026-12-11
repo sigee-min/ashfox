@@ -47,6 +47,9 @@ export interface LookQualitySpec {
   readonly ambientParticlesMax: number;
   readonly ambientDrawCallsMax: number;
   readonly ambientDistanceM: number;
+  readonly dofScale: 0 | 0.25 | 0.5;
+  readonly dofTaps: 0 | 16 | 32 | 48;
+  readonly exposureMeterScale: number;
 }
 
 /** Quality tier table; `balanced` matches the shipped single-tier CSM budget. */
@@ -69,6 +72,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       ambientParticlesMax: 65536,
       ambientDrawCallsMax: 8,
       ambientDistanceM: 128,
+      dofScale: 0.5,
+      dofTaps: 48,
+      exposureMeterScale: 1 / 16,
     }),
     high: Object.freeze({
       csmCascades: 3,
@@ -87,6 +93,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       ambientParticlesMax: 32768,
       ambientDrawCallsMax: 8,
       ambientDistanceM: 96,
+      dofScale: 0.5,
+      dofTaps: 32,
+      exposureMeterScale: 1 / 16,
     }),
     balanced: Object.freeze({
       csmCascades: 2,
@@ -105,6 +114,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       ambientParticlesMax: 16384,
       ambientDrawCallsMax: 8,
       ambientDistanceM: 72,
+      dofScale: 0.25,
+      dofTaps: 16,
+      exposureMeterScale: 1 / 32,
     }),
     mobile: Object.freeze({
       csmCascades: 1,
@@ -123,6 +135,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       ambientParticlesMax: 4096,
       ambientDrawCallsMax: 8,
       ambientDistanceM: 48,
+      dofScale: 0,
+      dofTaps: 0,
+      exposureMeterScale: 1 / 32,
     }),
   },
 );

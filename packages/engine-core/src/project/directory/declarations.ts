@@ -1,3 +1,4 @@
+import { expectTok, failDecl, readScalarToken } from './declTokens';
 import type { ProgramToken } from '../program/syntax/lex';
 import type {
   AshfoxBareStmt,
@@ -8,9 +9,6 @@ import type {
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import {
-  expectTok,
-  failDecl,
-  readScalarToken,
   validateSinglePreview,
   type DeclaredAssetKind,
   type DeclaredPreviewSpec,

@@ -1,6 +1,6 @@
-import type { HooksDocument } from '../../../hooks/contract';
+import { withCameraExtras } from './cameraExtras';
+import { hasHooksContent } from '../../../hooks/resolve';
 import type { ProjectDocument } from '../../../model';
-import type { RigSocketAuthoringTelemetry } from '../../../model/telemetry';
 import type { AssetBuildIdentity } from '../../../project/asset';
 import type { Sha256Digest } from '../../../project/workspace/contract';
 import { adaptProjectForExport, type ExportAdaptedDocument } from '../../adapter';
@@ -26,6 +26,7 @@ import {
   orderedTextures,
   resolveGltfTextures,
   type GltfResolvedExportOptions,
+  type GltfExportMetadata,
 } from './material/textures';
 
 const GLTF_UNIT_SCALE = 1 / 16;
@@ -89,6 +90,17 @@ export const buildGltf = (
   };
 };
 
+const exportMetadata = (options: GltfResolvedExportOptions): GltfExportMetadata => {
+  const product = options.compiledModel;
+  if (product === undefined) return options;
+  return {
+    camera: product.camera,
+    ...(hasHooksContent(product.hooks) ? { hooks: product.hooks } : {}),
+    rigContract: product.telemetry?.rigContract,
+    rigSockets: product.telemetry?.rigSockets,
+  };
+};
+
 export const exportGltfResolved = async (
   document: ExportAdaptedDocument,
   build: AssetBuildIdentity,
@@ -111,13 +123,17 @@ export const exportGltfResolved = async (
     options.includeLods === false
       ? plain
       : attachModelLods(plain, validatedDocument, { deferVertexCache });
+  const metadata = exportMetadata(options);
   const withHooks: CompiledGltf = {
     ...withLod,
-    document: appendHooksToGltfDocument(withLod.document, options.hooks, {
-      unitScale: GLTF_UNIT_SCALE,
-      ...(options.rigContract !== undefined ? { rigContract: options.rigContract } : {}),
-      ...(options.rigSockets !== undefined ? { rigSockets: options.rigSockets } : {}),
-    }),
+    document: withCameraExtras(
+      appendHooksToGltfDocument(withLod.document, metadata.hooks, {
+        unitScale: GLTF_UNIT_SCALE,
+        ...(metadata.rigContract !== undefined ? { rigContract: metadata.rigContract } : {}),
+        ...(metadata.rigSockets !== undefined ? { rigSockets: metadata.rigSockets } : {}),
+      }),
+      metadata.camera,
+    ),
   };
   const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks);
   const compiled = await compressGltfWithMeshopt(withHooks);
@@ -145,12 +161,9 @@ const PREVIEW_BUILD_IDENTITY: AssetBuildIdentity = Object.freeze({
   productHash: ZERO_SHA256,
 });
 
-export interface CompileModelGlbOptions {
+export interface CompileModelGlbOptions extends GltfExportMetadata {
   readonly includeLods?: boolean;
   readonly preservePartNodes?: boolean;
-  readonly hooks?: HooksDocument;
-  readonly rigContract?: string;
-  readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
 }
 
 /** Compiles a concrete `ProjectDocument` into canonical GLB bytes for observation/preview. */
@@ -167,6 +180,7 @@ export const compileModelGlbBytes = async (
     includeLods: options.includeLods ?? false,
     preservePartNodes: options.preservePartNodes,
     hooks: options.hooks,
+    camera: options.camera,
     rigContract: options.rigContract,
     rigSockets: options.rigSockets,
     resolveBlob: async (ref) => {

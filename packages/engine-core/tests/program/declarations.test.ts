@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace, inspectNativeSource, validateCapturePreview } from '../../src';
+import { inspectNativeSource, validateCapturePreview } from '../../src';
+import { compileDirectoryWorkspace, testCameraResolver } from '../support/camera';
 
 const ws = (
   entries: readonly { readonly name: string; readonly path: string }[],
@@ -258,7 +259,13 @@ assert.deepEqual(structRes.products[0]!.declarations.outputs, [
   { format: 'glb' },
 ]);
 assert.deepEqual(structRes.products[0]!.declarations.previews, [
-  { name: 'cut', cutaway: 2, camera: 'perspective', azimuth: 30 },
+  {
+    name: 'cut',
+    cutaway: 2,
+    camera: 'perspective',
+    azimuth: 30,
+    resolvedCamera: testCameraResolver().resolve('structure', 0),
+  },
 ]);
 
 // Model declarations: glb output & turntable gif preview.
@@ -294,7 +301,14 @@ const modelRes = compileDirectoryWorkspace(
 assert.equal(modelRes.ok, true, modelRes.ok ? '' : JSON.stringify(modelRes.diagnostics));
 assert.deepEqual(modelRes.products[0]!.declarations.outputs, [{ format: 'glb' }]);
 assert.deepEqual(modelRes.products[0]!.declarations.previews, [
-  { name: 'spin', kind: 'gif', mode: 'turntable', fps: 8, duration: 1 },
+  {
+    name: 'spin',
+    kind: 'gif',
+    mode: 'turntable',
+    fps: 8,
+    duration: 1,
+    resolvedCamera: testCameraResolver().resolve('model', 0),
+  },
 ]);
 
 // GIF preflight uses the same supported combinations at both capture boundaries.

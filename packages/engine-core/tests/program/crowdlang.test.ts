@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import {
   bakeModelCrowdBat,
   canonicalJsonString,
-  compileDirectoryWorkspace,
   openAssetProject,
   sha256Digest,
   validateProjectDocument,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { buildAssetHir } from '../../src/compiler/program/asset/hir';
 import { instantiateAsset } from '../../src/compiler/program/asset/instantiate';

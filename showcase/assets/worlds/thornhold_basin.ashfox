@@ -46,7 +46,7 @@ world thornhold_basin {
     stage = noon;
     position = (-34, 42.3, -25.5);
     target = (0, 41.6, -28);
-    fov = 64;
+    camera { fov = 64; }
     width = 960;
     height = 600;
   }
@@ -55,7 +55,7 @@ world thornhold_basin {
     stage = night;
     position = (-34, 42.3, -25.5);
     target = (0, 41.6, -28);
-    fov = 64;
+    camera { fov = 64; }
     width = 960;
     height = 600;
   }
@@ -65,7 +65,7 @@ world thornhold_basin {
     stage = noon;
     position = (7.22, 41.2, -36.49);
     target = (7.5, 40.95, -32.5);
-    fov = 36;
+    camera { fov = 36; }
     width = 960;
     height = 600;
   }

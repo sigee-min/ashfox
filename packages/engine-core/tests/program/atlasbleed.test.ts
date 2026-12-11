@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 
-import {
-  compileDirectoryWorkspace,
-  compiledModelToProjectDocument,
-  type PlaneNode,
-} from '../../src';
+import { compiledModelToProjectDocument, type PlaneNode } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { packCharts } from '../../src/compiler/program/asset/texture/pack';
 import { AUTO_ATLAS_GUTTER_PX } from '../../src/textures/atlas/contract';
 import {

@@ -3,12 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  compileDirectoryWorkspace,
   exportProductionProjectResolved,
   openAssetProject,
   rasterizeTexture,
   encodeCanonicalPng,
 } from '../../../src';
+import { compileDirectoryWorkspace } from '../../support/camera';
 import { readMeshWorldPositions, windingDecoderReady } from '../../support/winding';
 
 const wsConfig = JSON.stringify({

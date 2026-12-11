@@ -18,7 +18,7 @@ world cbd_towers {
     stage = noon;
     position = (0, 60, -190);
     target = (0, 110, 0);
-    fov = 62;
+    camera { fov = 62; }
     width = 960;
     height = 600;
   }

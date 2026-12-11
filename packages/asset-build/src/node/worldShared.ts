@@ -117,6 +117,7 @@ const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8A
     id: product.id,
     source: product.source,
     look: product.look,
+    cameraViews: product.cameraViews,
     heightfield: {
       size: hf.size,
       chunkSize: hf.chunkSize,

@@ -1,3 +1,4 @@
+import type { CameraOverrides } from '../../../../../library/sdk/spec/camera';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { RawDeclaredOutput } from '../directory/declarations';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
@@ -452,6 +453,7 @@ export interface WorldSourceUnit {
   readonly entryImports: readonly WorldEntryImport[];
   readonly terrain: WorldTerrainSpec;
   readonly look: WorldLookSpec;
+  readonly camera?: CameraOverrides;
   readonly regions: readonly WorldRegionSpec[];
   readonly settlements: readonly WorldSettlementSpec[];
   readonly roads: readonly WorldRoadSpec[];
