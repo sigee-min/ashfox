@@ -3,8 +3,13 @@ import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { expandDraperyForRoom } from '../../src/compiler/structure/interior/lowerProps';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
-import { applyLinear, type FrameTransform } from '../../src/compiler/structure/weather/weathering';
+import {
+  applyFrame,
+  applyLinear,
+  type FrameTransform,
+} from '../../src/compiler/structure/weather/weathering';
 import type { Vec3 } from '../../src/model/identity';
+import type { InteriorDraperyAst } from '../../src/project/structure/interiorDef';
 import type {
   InteriorDraperySpec,
   SubVoxelBoxIR,
@@ -19,11 +24,15 @@ const routingRoom: StructureRoomMeta = {
   enclosed: true,
 };
 
-const placedDrapery = (spec: InteriorDraperySpec, frame: FrameTransform) => {
+const placedDrapery = (
+  spec: InteriorDraperyAst,
+  frame: FrameTransform,
+  room: StructureRoomMeta = routingRoom,
+) => {
   const op = transformInteriorOpByFrame(
     {
       op: 'interior',
-      room: routingRoom.name,
+      room: room.name,
       volumes: [],
       groups: [],
       props: [],
@@ -31,11 +40,19 @@ const placedDrapery = (spec: InteriorDraperySpec, frame: FrameTransform) => {
       stories: [],
     },
     frame,
-    routingRoom,
+    room,
   );
-  return op.draperies.flatMap((d) =>
-    expandDraperyForRoom(d, routingRoom, []).flatMap(compileDrapery),
-  );
+  return op.draperies.flatMap((d) => expandDraperyForRoom(d, room, []).flatMap(compileDrapery));
+};
+
+const placeRoom = (room: StructureRoomMeta, frame: FrameTransform): StructureRoomMeta => {
+  const a = applyFrame(room.from, frame);
+  const b = applyFrame(room.to, frame);
+  return {
+    ...room,
+    from: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
+    to: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
+  };
 };
 
 const placePoint16 = (point: Vec3, frame: FrameTransform): Vec3 => {
@@ -43,15 +60,30 @@ const placePoint16 = (point: Vec3, frame: FrameTransform): Vec3 => {
   return [x + 16 * frame.offset[0], y + 16 * frame.offset[1], z + 16 * frame.offset[2]];
 };
 
-const placeBox16 = (box: SubVoxelBoxIR, frame: FrameTransform): SubVoxelBoxIR => {
-  const a = placePoint16(box.from_16, frame);
-  const b = placePoint16(box.to_16, frame);
+const placeCellPoint16 = (point: Vec3, frame: FrameTransform): Vec3 => {
+  const [x, y, z] = applyLinear([point[0] - 8, point[1] - 8, point[2] - 8], frame);
+  return [x + 16 * frame.offset[0] + 8, y + 16 * frame.offset[1] + 8, z + 16 * frame.offset[2] + 8];
+};
+
+const placeBoxBy = (
+  box: SubVoxelBoxIR,
+  frame: FrameTransform,
+  placePt: (point: Vec3, frame: FrameTransform) => Vec3,
+): SubVoxelBoxIR => {
+  const a = placePt(box.from_16, frame);
+  const b = placePt(box.to_16, frame);
   return {
     ...box,
     from_16: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
     to_16: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
   };
 };
+
+const placeBox16 = (box: SubVoxelBoxIR, frame: FrameTransform): SubVoxelBoxIR =>
+  placeBoxBy(box, frame, placePoint16);
+
+const placeCellBox16 = (box: SubVoxelBoxIR, frame: FrameTransform): SubVoxelBoxIR =>
+  placeBoxBy(box, frame, placeCellPoint16);
 
 const roundBox = (box: SubVoxelBoxIR) => ({
   ...box,
@@ -134,6 +166,41 @@ const testRoutingFrames = (): void => {
   }
 };
 
+const implicitRoom: StructureRoomMeta = {
+  ...routingRoom,
+  name: 'implicit_routing',
+  from: [2, 0, 1],
+  to: [12, 8, 7],
+};
+
+const testImplicitCeilingSpanFrames = (): void => {
+  const variants: readonly InteriorDraperyAst[] = [
+    { id: 'imp_pipe', kind: 'pipes', on_target: 'ceiling_span' },
+    { id: 'imp_pipe_south', kind: 'pipes', on_target: 'ceiling_span', facing: 'south' },
+    { id: 'imp_pipe_north', kind: 'pipes', on_target: 'ceiling_span', facing: 'north' },
+    { id: 'imp_cable', kind: 'cables', on_target: 'ceiling_span' },
+    { id: 'imp_cable_south', kind: 'cables', on_target: 'ceiling_span', facing: 'south' },
+    { id: 'imp_cable_sag', kind: 'cables', on_target: 'ceiling_span', sag_16: 2 },
+  ];
+  for (const ast of variants) {
+    const base = expandDraperyForRoom(ast, implicitRoom, []).flatMap(compileDrapery);
+    for (const rotate of [0, 90, 180, 270] as const) {
+      for (const mirrorX of [false, true]) {
+        const frame: FrameTransform = { rotate, mirrorX, offset: [12, 3, 18] };
+        const room = placeRoom(implicitRoom, frame);
+        const expected = base.map((b) => roundBox(placeCellBox16(b, frame)));
+        const actual = placedDrapery(ast, frame, room).map(roundBox);
+        assert.deepEqual(actual, expected, `${ast.id}, rotate ${rotate}, mirror ${mirrorX}`);
+        for (const box of actual) {
+          assert.ok(box.from_16[0] > room.from[0] * 16 && box.to_16[0] < (room.to[0] + 1) * 16);
+          assert.ok(box.from_16[2] > room.from[2] * 16 && box.to_16[2] < (room.to[2] + 1) * 16);
+        }
+      }
+    }
+  }
+};
+
 testRoutingTopology();
 testRoutingFrames();
+testImplicitCeilingSpanFrames();
 console.log('ashfox drapery routing frame tests ok');

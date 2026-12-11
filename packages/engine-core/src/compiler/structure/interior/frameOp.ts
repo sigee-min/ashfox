@@ -20,7 +20,12 @@ import { transformAnchor, transformFacing } from '../ops/frameOps';
 import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weather/weathering';
 import { SUBVOXEL_UNITS_PER_BLOCK } from './contract';
 import { resolveRoutingFacing } from './drapery';
-import { resolvePropSize, scopeGroupSubItem, wallLineStep } from './lowerProps';
+import {
+  resolveImplicitCeilingSpan,
+  resolvePropSize,
+  scopeGroupSubItem,
+  wallLineStep,
+} from './lowerProps';
 
 const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
   north: 'south',
@@ -207,30 +212,49 @@ const xformVolumeAst = (
   return xformZoneVolumeAst(v, f, room);
 };
 
-const xformDraperyAst = (d: InteriorDraperyAst, f: FrameTransform): InteriorDraperyAst => {
+const xform16 = (p: readonly [number, number, number], f: FrameTransform) => {
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const lp = applyLinear([p[0] / u, p[1] / u, p[2] / u], f);
+  return [(lp[0] + f.offset[0]) * u, (lp[1] + f.offset[1]) * u, (lp[2] + f.offset[2]) * u] as const;
+};
+
+const xformCell16 = (p: readonly [number, number, number], f: FrameTransform) => {
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const half = u / 2;
+  const [lx, ly, lz] = applyLinear([p[0] - half, p[1] - half, p[2] - half], f);
+  return [
+    lx + f.offset[0] * u + half,
+    ly + f.offset[1] * u + half,
+    lz + f.offset[2] * u + half,
+  ] as const;
+};
+
+const xformDraperyAst = (
+  d: InteriorDraperyAst,
+  f: FrameTransform,
+  localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
+): InteriorDraperyAst => {
+  const hasExplicit = Boolean(d.from_16 && d.to_16);
+  if (!hasExplicit && (d.on_target === 'windows' || d.on_target === 'doors')) {
+    return d.facing ? { ...d, facing: transformFacing(d.facing, f) } : d;
+  }
+  const implicit = hasExplicit ? undefined : resolveImplicitCeilingSpan(localRoom);
+  const localFrom = implicit ? implicit.from_16 : d.from_16!;
+  const localTo = implicit ? implicit.to_16 : d.to_16!;
   // Resolve before transforming endpoints: a reflection reverses handedness, so
   // re-inferring a normal from the world span would put a companion on the wrong side.
   const localFacing =
-    d.from_16 && d.to_16 && (d.kind === 'cables' || d.kind === 'pipes')
-      ? resolveRoutingFacing(d.from_16, d.to_16, d.facing)
+    d.kind === 'cables' || d.kind === 'pipes'
+      ? resolveRoutingFacing(localFrom, localTo, d.facing)
       : d.facing;
   const facing = localFacing ? transformFacing(localFacing, f) : undefined;
-  if (!d.from_16 || !d.to_16) return { ...d, ...(facing ? { facing } : {}) };
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  const xform16 = (p: readonly [number, number, number]) => {
-    const lp = applyLinear([p[0] / u, p[1] / u, p[2] / u], f);
-    return [
-      (lp[0] + f.offset[0]) * u,
-      (lp[1] + f.offset[1]) * u,
-      (lp[2] + f.offset[2]) * u,
-    ] as const;
-  };
-  const [a, b] = [xform16(d.from_16), xform16(d.to_16)];
+  const xformPoint = hasExplicit ? xform16 : xformCell16;
   return {
     ...d,
     ...(facing ? { facing } : {}),
-    from_16: a,
-    to_16: b,
+    from_16: xformPoint(localFrom, f),
+    to_16: xformPoint(localTo, f),
+    ...(implicit && d.sag_16 === undefined ? { sag_16: implicit.sag_16 } : {}),
   };
 };
 
@@ -313,8 +337,8 @@ const xformWallLineGroups = (
   groups: readonly InteriorGroupAst[],
   f: FrameTransform,
   room: StructureRoomMeta,
+  localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
 ): { readonly groups: readonly InteriorGroupAst[] } & WallLineOut => {
-  const localRoom = unframeRoomBounds(room, f);
   const out: WallLineOut = { props: [], stories: [], volumes: [] };
   const outGroups: InteriorGroupAst[] = [];
   for (const g of groups) {
@@ -344,13 +368,14 @@ export const transformInteriorOpByFrame = (
         return [lx, sun.sun_dir[1], lz] as const;
       })()
     : undefined;
-  const wl = xformWallLineGroups(op.groups, f, room);
+  const localRoom = unframeRoomBounds(room, f);
+  const wl = xformWallLineGroups(op.groups, f, room, localRoom);
   return {
     ...op,
     volumes: [...op.volumes.map((v) => xformVolumeAst(v, f, room)), ...wl.volumes],
     groups: wl.groups,
     props: [...op.props.map((p) => xformPropAst(p, f)), ...wl.props],
-    draperies: op.draperies.map((d) => xformDraperyAst(d, f)),
+    draperies: op.draperies.map((d) => xformDraperyAst(d, f, localRoom)),
     stories: [
       ...op.stories.map((s) => (s.facing ? { ...s, facing: transformFacing(s.facing, f) } : s)),
       ...wl.stories,

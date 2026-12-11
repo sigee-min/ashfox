@@ -241,12 +241,28 @@ const buildDraperyOpt = (d: InteriorDraperyAst): Partial<InteriorDraperySpec> =>
     ['tile_id', d.tile_id],
   ]);
 
+export const resolveImplicitCeilingSpan = (
+  room: Pick<StructureRoomMeta, 'from' | 'to'>,
+): {
+  readonly from_16: readonly [number, number, number];
+  readonly to_16: readonly [number, number, number];
+  readonly sag_16: number;
+} => {
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const cy16 = room.to[1] * u - 4;
+  const midZ16 = ((room.from[2] + room.to[2] + 1) * u) / 2;
+  return {
+    from_16: [(room.from[0] + 1) * u + 8, cy16, midZ16],
+    to_16: [room.to[0] * u - 8, cy16, midZ16],
+    sag_16: 6,
+  };
+};
+
 export const expandDraperyForRoom = (
   d: InteriorDraperyAst,
   room: StructureRoomMeta,
   openings: readonly InteriorOpeningSpan[],
 ): readonly InteriorDraperySpec[] => {
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
   const opt = buildDraperyOpt(d);
   if (d.from_16 && d.to_16) {
     return [
@@ -263,16 +279,15 @@ export const expandDraperyForRoom = (
   }
   if (d.on_target === 'windows' || d.on_target === 'doors')
     return expandOpeningDrapery(d, openings);
-  const cy16 = room.to[1] * u - 4;
-  const midZ16 = ((room.from[2] + room.to[2] + 1) * u) / 2;
+  const span = resolveImplicitCeilingSpan(room);
   return [
     {
       id: d.id,
       kind: d.kind as InteriorDraperyKind,
       on_target: d.on_target as InteriorDraperyTarget,
-      from_16: [(room.from[0] + 1) * u + 8, cy16, midZ16],
-      to_16: [room.to[0] * u - 8, cy16, midZ16],
-      sag_16: d.sag_16 ?? 6,
+      from_16: span.from_16,
+      to_16: span.to_16,
+      sag_16: d.sag_16 ?? span.sag_16,
       ...opt,
     },
   ];
