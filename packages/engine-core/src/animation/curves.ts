@@ -105,12 +105,6 @@ export const evaluateCurve = (curve: CurveSpec | undefined, t: number): number =
   }
 };
 
-export interface ScalarKey {
-  readonly time: number;
-  readonly value: number;
-  readonly curve?: CurveSpec;
-}
-
 const computeInitialSlope = (prevDelta: number, nextDelta: number): number => {
   if (prevDelta * nextDelta <= 0) return 0;
   return 0.5 * (prevDelta + nextDelta);
@@ -140,21 +134,22 @@ const clampMonotoneInterval = (
  * Fritsch-Carlson monotone cubic Hermite tangents.
  * Guarantees zero hold-overshoot and exact C1 loop boundary continuity when cyclic=true.
  */
-const computeMonotoneTangents = (
-  keys: readonly ScalarKey[],
+const computeMonotoneSlopes = (
+  times: readonly number[],
+  values: readonly number[],
   cyclic: boolean,
 ): readonly number[] => {
-  const n = keys.length;
-  if (n < 2) return keys.map(() => 0);
+  const n = times.length;
+  if (n < 2) return values.map(() => 0);
   const intervals = n - 1;
   const deltas: number[] = [];
   for (let i = 0; i < intervals; i += 1) {
-    const dt = keys[i + 1]!.time - keys[i]!.time;
-    deltas.push(dt > EPS ? (keys[i + 1]!.value - keys[i]!.value) / dt : 0);
+    const dt = times[i + 1]! - times[i]!;
+    deltas.push(dt > EPS ? (values[i + 1]! - values[i]!) / dt : 0);
   }
 
   const tangents = new Array<number>(n).fill(0);
-  const loopClosed = cyclic && Math.abs(keys[0]!.value - keys[n - 1]!.value) <= 1e-5;
+  const loopClosed = cyclic && Math.abs(values[0]! - values[n - 1]!) <= 1e-5;
   if (loopClosed) {
     for (let i = 0; i < intervals; i += 1) {
       const prevD = deltas[(i - 1 + intervals) % intervals]!;
@@ -198,53 +193,97 @@ const evalHermite = (
   return h00 * y0 + h10 * dt * m0 + h01 * y1 + h11 * dt * m1;
 };
 
-interface SampleChannelOptions {
-  readonly loop?: boolean;
-  readonly duration?: number;
-  readonly antiphase?: boolean;
+export type Vec3Sampler = (time: number, antiphase?: boolean) => Vec3;
+
+interface PreparedVec3Key {
+  readonly time: number;
+  readonly value: Vec3;
+  readonly curve?: CurveSpec;
 }
 
-/** Sample a sorted scalar keyframe list at time t, preserving smooth C1 monotone Hermite. */
-export const sampleScalarKeys = (
-  keys: readonly ScalarKey[],
-  time: number,
-  options?: SampleChannelOptions,
-): number => {
-  if (keys.length === 0) return 0;
-  if (keys.length === 1) return keys[0]!.value;
-  const last = keys[keys.length - 1]!;
-  const clock = trackClock(
-    options?.duration ?? last.time,
-    Boolean(options?.loop),
-    options?.antiphase,
-  );
-  const { index: idx, progress: u } = keySample(keys, clock.sample(time));
-  const a = keys[idx]!;
+type Vec3Tangents = readonly [readonly number[], readonly number[], readonly number[]];
+
+const samplePreparedVec3 = (
+  sorted: readonly PreparedVec3Key[],
+  tangents: Vec3Tangents | null,
+  idx: number,
+  u: number,
+): Vec3 => {
+  const a = sorted[idx]!;
   if (u === 0 || a.curve?.kind === 'step') return a.value;
-  const b = keys[idx + 1]!;
-  const dt = b.time - a.time;
-  if (a.curve?.kind === 'smooth') {
-    const tangents = computeMonotoneTangents(keys, Boolean(options?.loop));
-    return evalHermite(a.value, b.value, tangents[idx]!, tangents[idx + 1]!, dt, u);
+  const b = sorted[idx + 1]!;
+  if (a.curve?.kind === 'smooth' && tangents) {
+    const dt = b.time - a.time;
+    return [
+      evalHermite(a.value[0], b.value[0], tangents[0][idx]!, tangents[0][idx + 1]!, dt, u),
+      evalHermite(a.value[1], b.value[1], tangents[1][idx]!, tangents[1][idx + 1]!, dt, u),
+      evalHermite(a.value[2], b.value[2], tangents[2][idx]!, tangents[2][idx + 1]!, dt, u),
+    ];
   }
   const eased = evaluateCurve(a.curve, u);
-  return a.value + (b.value - a.value) * eased;
+  return [
+    a.value[0] + (b.value[0] - a.value[0]) * eased,
+    a.value[1] + (b.value[1] - a.value[1]) * eased,
+    a.value[2] + (b.value[2] - a.value[2]) * eased,
+  ];
 };
 
-/** Sample a Vec3 keyframe track component-wise at time t. */
-export const sampleVec3Keys = (
+/** Prepare sorted Vec3 keys and per-axis monotone Hermite tangents once per track. */
+export const prepareVec3Curve = (
   keys: readonly TransformKeyframe[],
-  time: number,
   defaultValue: Vec3,
-  options?: SampleChannelOptions,
-): Vec3 => {
-  if (keys.length === 0) return defaultValue;
-  const sorted = [...keys].sort((a, b) => a.time - b.time);
-  const axisKeys = (axis: 0 | 1 | 2): ScalarKey[] =>
-    sorted.map((k) => ({ time: k.time, value: k.value[axis], curve: k.curve }));
-  return [
-    sampleScalarKeys(axisKeys(0), time, options),
-    sampleScalarKeys(axisKeys(1), time, options),
-    sampleScalarKeys(axisKeys(2), time, options),
-  ];
+  loop = false,
+  duration?: number,
+): Vec3Sampler => {
+  if (keys.length === 0) {
+    const fallback: Vec3 = Object.freeze([defaultValue[0], defaultValue[1], defaultValue[2]]);
+    return () => fallback;
+  }
+  const sorted: readonly PreparedVec3Key[] = keys
+    .map((k) => {
+      const val = k.value;
+      const curve = k.curve;
+      const params = curve?.params;
+      return {
+        time: k.time,
+        value: Object.freeze([val[0], val[1], val[2]] as Vec3),
+        curve: curve && { kind: curve.kind, params: params && [...params] },
+      };
+    })
+    .sort((a, b) => a.time - b.time);
+  if (sorted.length === 1) {
+    const value = sorted[0]!.value;
+    return () => value;
+  }
+  const total = duration ?? sorted[sorted.length - 1]!.time;
+  const hasSmooth = sorted.slice(0, -1).some((k) => k.curve?.kind === 'smooth');
+  const times = hasSmooth ? sorted.map((k) => k.time) : [];
+  const tangents: Vec3Tangents | null = hasSmooth
+    ? [
+        computeMonotoneSlopes(
+          times,
+          sorted.map((k) => k.value[0]),
+          loop,
+        ),
+        computeMonotoneSlopes(
+          times,
+          sorted.map((k) => k.value[1]),
+          loop,
+        ),
+        computeMonotoneSlopes(
+          times,
+          sorted.map((k) => k.value[2]),
+          loop,
+        ),
+      ]
+    : null;
+  const directClock = trackClock(total, loop);
+  const mirroredClock = trackClock(total, loop, true);
+  return (time, antiphase) => {
+    const { index, progress } = keySample(
+      sorted,
+      (antiphase ? mirroredClock : directClock).sample(time),
+    );
+    return samplePreparedVec3(sorted, tangents, index, progress);
+  };
 };

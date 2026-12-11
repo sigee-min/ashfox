@@ -77,8 +77,8 @@ const collectSeamJumps = (
 ): void => {
   addScheduleTime(state, seam);
   if (state.frozenAt(seam)) return;
-  const before = sampleLayerTracks(layer, joint, previousTime(seam), state.duration, true);
-  const after = sampleLayerTracks(layer, joint, seam, state.duration, true);
+  const before = sampleLayerTracks(layer, joint, previousTime(seam));
+  const after = sampleLayerTracks(layer, joint, seam);
   for (const prop of ['position', 'scale'] as const) {
     if (before[prop].some((v, i) => Math.abs(v - after[prop][i]!) > 1e-8)) {
       addChannelJump(state, trackKey(joint.id, prop), seam);

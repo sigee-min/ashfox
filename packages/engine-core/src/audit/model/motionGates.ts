@@ -1,28 +1,22 @@
-import type {
-  BakedChannel,
-  BakedClip,
-  Quat,
-  RigJoint,
-  SkinBonePoints,
-} from '../../animation/contract';
-import { sampleBakedQuatChannel } from '../../animation/numericChannel';
-import {
-  IDENTITY_QUAT,
-  mirrorQuatAcrossX,
-  quatAngleDeg,
-  rotateVec3ByQuat,
-} from '../../animation/quat';
-import type { CompiledModel } from '../../model/compiled';
-import type { AnimationClip } from '../../model/motion';
+import type { BakedChannel, BakedClip, Quat, SkinBonePoints } from '../../animation/contract';
+import { prepareBakedChannels, type PreparedBakedChannels } from '../../animation/numericChannel';
+import { mirrorQuatAcrossX, quatAngleDeg, rotateVec3ByQuat } from '../../animation/quat';
+import { createLazyValue } from '../../lazy';
 import {
   checkDeathGroundContact,
   findMatchingAnimClip,
-  minSkinYAt,
-  resolveBakedJointWorld,
+  minSkinY,
+  prepareBakedWorldSampler,
   type MotionGateContext,
-  type WorldPose,
+  type MotionClipPoses,
 } from './motionDeathGate';
-import { buildChannelLookup, poseBonesAt, transformObb, type PosedTransform } from './poseObb';
+import {
+  buildChannelLookup,
+  poseBonesAt,
+  prepareBonePoseSampler,
+  transformObb,
+  type PosedTransform,
+} from './poseObb';
 import type { AuditObb } from './primObb';
 
 const EPS = 1e-6;
@@ -49,14 +43,11 @@ const BOW_OR_SHIELD_CLIP_RE = /(?:^|_)(?:bow|shield)(?:_|$)/i;
 const MAX_STANCE_TIP_BACKWARD_Z = 0.2;
 
 const minObbYAt = (
-  model: CompiledModel,
   obbs: readonly AuditObb[],
   restWorld: ReadonlyMap<string, PosedTransform>,
-  animClip: AnimationClip,
-  time: number,
+  posed: ReadonlyMap<string, PosedTransform>,
   boneFilter?: RegExp,
 ): number => {
-  const posed = poseBonesAt(model.scene.nodes, buildChannelLookup(animClip), time);
   let minY = Infinity;
   for (const obb of obbs) {
     if (boneFilter && (!obb.parentId || !boneFilter.test(obb.parentId))) continue;
@@ -125,7 +116,11 @@ const checkSwingFlexion = (clip: BakedClip, failures: string[]): void => {
   }
 };
 
-const checkBilateralSymmetry = (clip: BakedClip, failures: string[]): void => {
+const checkBilateralSymmetry = (
+  clip: BakedClip,
+  failures: string[],
+  samplers: PreparedBakedChannels,
+): void => {
   if (!SYMMETRIC_GAIT_RE.test(clip.name) || clip.duration <= EPS) return;
   const rotMap = new Map(
     clip.channels.filter((c) => c.property === 'rotation').map((c) => [c.jointId, c]),
@@ -137,8 +132,8 @@ const checkBilateralSymmetry = (clip: BakedClip, failures: string[]): void => {
     let maxDiff = 0;
     for (let s = 0; s < 24; s += 1) {
       const u = s / 24;
-      const qL = sampleBakedQuatChannel(chL, u * clip.duration, IDENTITY_QUAT);
-      const qR = sampleBakedQuatChannel(chR, ((u + 0.5) % 1) * clip.duration, IDENTITY_QUAT);
+      const qL = samplers.sampleQuat(chL, u * clip.duration);
+      const qR = samplers.sampleQuat(chR, ((u + 0.5) % 1) * clip.duration);
       const diff = quatAngleDeg(qL, mirrorQuatAcrossX(qR));
       if (diff > maxDiff) maxDiff = diff;
     }
@@ -149,21 +144,13 @@ const checkBilateralSymmetry = (clip: BakedClip, failures: string[]): void => {
 };
 
 const sampleObbFootMinY = (
-  model: CompiledModel,
   obbs: readonly AuditObb[],
   restWorld: ReadonlyMap<string, PosedTransform>,
-  animClip: AnimationClip,
+  source: NonNullable<MotionClipPoses['source']>,
 ): number => {
   let minY = Infinity;
   for (let s = 0; s <= 32; s += 1) {
-    const y = minObbYAt(
-      model,
-      obbs,
-      restWorld,
-      animClip,
-      (s / 32) * animClip.durationSeconds,
-      FOOT_BONE_RE,
-    );
+    const y = minObbYAt(obbs, restWorld, source.sample((s / 32) * source.duration), FOOT_BONE_RE);
     if (y < minY) minY = y;
   }
   return minY;
@@ -171,14 +158,14 @@ const sampleObbFootMinY = (
 
 const sampleSkinFootMinY = (
   skinBounds: readonly SkinBonePoints[],
-  joints: readonly RigJoint[],
   clip: BakedClip,
+  sample: NonNullable<MotionClipPoses['baked']>,
 ): number => {
   const footBounds = skinBounds.filter((b) => FOOT_BONE_RE.test(b.boneId));
   if (footBounds.length === 0) return Infinity;
   let minY = Infinity;
   for (let s = 0; s <= 32; s += 1) {
-    const y = minSkinYAt(footBounds, joints, clip, (s / 32) * clip.duration);
+    const y = minSkinY(footBounds, sample((s / 32) * clip.duration));
     if (y < minY) minY = y;
   }
   return minY;
@@ -189,13 +176,13 @@ const checkQuadFootGroundContact = (
   ctx: MotionGateContext,
   restWorld: ReadonlyMap<string, PosedTransform> | null,
   failures: string[],
+  poses: MotionClipPoses,
 ): void => {
-  const animClip = ctx.model ? findMatchingAnimClip(ctx.model, clip) : undefined;
   let minFootY = Infinity;
-  if (ctx.model && ctx.obbs && restWorld && animClip) {
-    minFootY = sampleObbFootMinY(ctx.model, ctx.obbs, restWorld, animClip);
-  } else if (ctx.skinBounds && ctx.joints) {
-    minFootY = sampleSkinFootMinY(ctx.skinBounds, ctx.joints, clip);
+  if (ctx.obbs && restWorld && poses.source) {
+    minFootY = sampleObbFootMinY(ctx.obbs, restWorld, poses.source);
+  } else if (ctx.skinBounds && poses.baked) {
+    minFootY = sampleSkinFootMinY(ctx.skinBounds, clip, poses.baked);
   }
   if (Number.isFinite(minFootY) && (minFootY < MIN_QUAD_FOOT_Y_U || minFootY > MAX_QUAD_FOOT_Y_U)) {
     failures.push(
@@ -204,33 +191,35 @@ const checkQuadFootGroundContact = (
   }
 };
 
-const sampleWeaponDirZ = (clip: BakedClip, ctx: MotionGateContext, t: number): number | null => {
-  if (ctx.model?.scene.nodes['weapon']?.kind === 'bone') {
-    const animClip = findMatchingAnimClip(ctx.model, clip);
-    if (!animClip) return null;
-    const chMap = buildChannelLookup(animClip);
-    const q = poseBonesAt(ctx.model.scene.nodes, chMap, t).get('weapon')?.quat;
-    return q ? rotateVec3ByQuat([0, 0, -1], q)[2] : null;
-  }
-  if (!ctx.joints?.some((j) => j.id === 'weapon')) return null;
-  const jointMap = new Map(ctx.joints.map((j) => [j.id, j]));
-  const chMap = new Map(clip.channels.map((c) => [`${c.jointId}:${c.property}`, c]));
-  const world = new Map<string, WorldPose>();
-  const pose = resolveBakedJointWorld('weapon', jointMap, chMap, t, world, new Set());
-  return rotateVec3ByQuat([0, 0, -1], pose.quat)[2];
+const sampleWeaponDirZ = (
+  ctx: MotionGateContext,
+  poses: MotionClipPoses,
+  t: number,
+): number | null => {
+  const pose =
+    ctx.model?.scene.nodes['weapon']?.kind === 'bone'
+      ? poses.source?.sample(t).get('weapon')
+      : poses.baked?.(t, ['weapon']).get('weapon');
+  return pose ? rotateVec3ByQuat([0, 0, -1], pose.quat)[2] : null;
 };
 
 const checkWeaponStanceAimForward = (
   clip: BakedClip,
   ctx: MotionGateContext,
   failures: string[],
+  poses: MotionClipPoses,
 ): void => {
   if (!STANCE_CAST_AIM_RE.test(clip.name) || BOW_OR_SHIELD_CLIP_RE.test(clip.name)) return;
+  if (
+    ctx.model?.scene.nodes['weapon']?.kind !== 'bone' &&
+    !ctx.joints?.some((j) => j.id === 'weapon')
+  )
+    return;
   let worstZ = -Infinity;
   let worstT = 0;
   for (let s = 0; s <= 16; s += 1) {
     const t = (s / 16) * clip.duration;
-    const dz = sampleWeaponDirZ(clip, ctx, t);
+    const dz = sampleWeaponDirZ(ctx, poses, t);
     if (dz !== null && dz > worstZ) {
       worstZ = dz;
       worstT = t;
@@ -243,18 +232,48 @@ const checkWeaponStanceAimForward = (
   }
 };
 
+const prepareClipPoses = (
+  clip: BakedClip,
+  ctx: MotionGateContext,
+  samplers: PreparedBakedChannels,
+): MotionClipPoses => {
+  const model = ctx.model;
+  const animClip = model && findMatchingAnimClip(model, clip);
+  const joints = ctx.joints;
+  const source =
+    model && animClip
+      ? createLazyValue(() =>
+          prepareBonePoseSampler(model.scene.nodes, buildChannelLookup(animClip)),
+        )
+      : null;
+  const baked = joints
+    ? createLazyValue(() => prepareBakedWorldSampler(joints, clip.channels, samplers))
+    : null;
+  return {
+    source:
+      source && animClip
+        ? { duration: animClip.durationSeconds, sample: (t) => source()(t) }
+        : null,
+    baked: baked ? (t, ids) => baked()(t, ids) : null,
+  };
+};
+
 /** Evaluate hard motion physics and biomechanical gates across all clips. */
-export const evaluateHardMotionGates = (ctx: MotionGateContext): readonly string[] => {
+export const evaluateHardMotionGates = (
+  ctx: MotionGateContext,
+  samplers = prepareBakedChannels(ctx.clips.flatMap((clip) => clip.channels)),
+): readonly string[] => {
   const failures: string[] = [];
   const restWorld = ctx.model ? poseBonesAt(ctx.model.scene.nodes, new Map(), 0) : null;
   for (const clip of ctx.clips) {
+    const poses = prepareClipPoses(clip, ctx, samplers);
     checkRotationContinuity(clip, failures);
-    checkDeathGroundContact(clip, ctx, restWorld, failures);
-    checkWeaponStanceAimForward(clip, ctx, failures);
+    checkDeathGroundContact(clip, ctx, restWorld, failures, poses, samplers);
+    checkWeaponStanceAimForward(clip, ctx, failures, poses);
     if (QUAD_GAIT_RE.test(clip.name)) {
       checkSwingFlexion(clip, failures);
-      checkBilateralSymmetry(clip, failures);
-      checkQuadFootGroundContact(clip, ctx, restWorld, failures);
+      checkBilateralSymmetry(clip, failures, samplers);
+      checkQuadFootGroundContact(clip, ctx, restWorld, failures, poses);
     }
   }
   return failures;

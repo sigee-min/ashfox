@@ -14,7 +14,7 @@ import {
   gltfMixedStepPreTime,
 } from '../../src/animation/capability/gltfExport';
 import type { ClipSpec } from '../../src/animation/contract';
-import { sampleBakedQuatChannel, sampleBakedVec3Channel } from '../../src/animation/numericChannel';
+import { prepareBakedChannels } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
@@ -256,16 +256,15 @@ const findChannel = (
     ],
   };
   const baked = bakeClip(clipSpec);
+  const prepared = prepareBakedChannels(baked.channels);
   const pos = baked.channels.find((c) => c.jointId === 'root' && c.property === 'position')!;
   const rot = baked.channels.find((c) => c.jointId === 'root' && c.property === 'rotation')!;
-  assert.deepEqual(sampleBakedVec3Channel(pos, 0.369, [0, 0, 0]), [0, 0, 0]);
-  assert.deepEqual(sampleBakedVec3Channel(pos, 0.37, [0, 0, 0]), [0, 4, 0]);
-  assert.deepEqual(sampleBakedVec3Channel(pos, 0.629, [0, 0, 0]), [0, 4, 0]);
-  assert.deepEqual(sampleBakedVec3Channel(pos, 0.63, [0, 0, 0]), [2, 4, 0]);
-  assert.ok(quatAngleDeg(sampleBakedQuatChannel(rot, 0.369), IDENTITY_QUAT) < 1e-4);
-  assert.ok(
-    quatAngleDeg(sampleBakedQuatChannel(rot, 0.37), quatFromEulerXyzDeg([0, 90, 0])) < 1e-4,
-  );
+  assert.deepEqual(prepared.sampleVec3(pos, 0.369, [0, 0, 0]), [0, 0, 0]);
+  assert.deepEqual(prepared.sampleVec3(pos, 0.37, [0, 0, 0]), [0, 4, 0]);
+  assert.deepEqual(prepared.sampleVec3(pos, 0.629, [0, 0, 0]), [0, 4, 0]);
+  assert.deepEqual(prepared.sampleVec3(pos, 0.63, [0, 0, 0]), [2, 4, 0]);
+  assert.ok(quatAngleDeg(prepared.sampleQuat(rot, 0.369), IDENTITY_QUAT) < 1e-4);
+  assert.ok(quatAngleDeg(prepared.sampleQuat(rot, 0.37), quatFromEulerXyzDeg([0, 90, 0])) < 1e-4);
 }
 
 // 5. glTF bounded mixed-step approximation is diagnosed, and unrepresentable bounds fail closed.

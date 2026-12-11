@@ -6,13 +6,13 @@ import type {
   SkinBonePoints,
 } from '../../animation/contract';
 import { isBodySupportBone, isCoreMassBone, isDeathCollapseClip } from '../../animation/deathPin';
-import { sampleBakedQuatChannel, sampleBakedVec3Channel } from '../../animation/numericChannel';
+import { prepareBakedChannels, type PreparedBakedChannels } from '../../animation/numericChannel';
 import { IDENTITY_QUAT, mulQuat, rotateVec3ByQuat } from '../../animation/quat';
 import { add3, mul3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip } from '../../model/motion';
-import { buildChannelLookup, poseBonesAt, transformObb, type PosedTransform } from './poseObb';
+import { transformObb, type BonePoseSampler, type PosedTransform } from './poseObb';
 import type { AuditObb } from './primObb';
 
 /** Max allowed upward pelvis pop above rest during death/collapse (+0.02m = +0.32u). */
@@ -48,21 +48,30 @@ export const resolveBakedJointWorld = (
   time: number,
   world: Map<string, WorldPose>,
   visiting: Set<string>,
+  samplers = prepareBakedChannels([...chMap.values()]),
 ): WorldPose => {
   const cached = world.get(id);
   if (cached) return cached;
   const joint = jointMap.get(id);
   if (!joint || visiting.has(id)) return IDENTITY_WORLD;
-  const lPos = sampleBakedVec3Channel(chMap.get(`${id}:position`), time, joint.restPosition);
-  const lQuat = sampleBakedQuatChannel(chMap.get(`${id}:rotation`), time, joint.restRotation);
-  const lScale = sampleBakedVec3Channel(chMap.get(`${id}:scale`), time, joint.restScale);
+  const lPos = samplers.sampleVec3(chMap.get(`${id}:position`), time, joint.restPosition);
+  const lQuat = samplers.sampleQuat(chMap.get(`${id}:rotation`), time, joint.restRotation);
+  const lScale = samplers.sampleVec3(chMap.get(`${id}:scale`), time, joint.restScale);
   if (!joint.parentId) {
     const val: WorldPose = { pos: lPos, quat: lQuat, scale: lScale };
     world.set(id, val);
     return val;
   }
   visiting.add(id);
-  const p = resolveBakedJointWorld(joint.parentId, jointMap, chMap, time, world, visiting);
+  const p = resolveBakedJointWorld(
+    joint.parentId,
+    jointMap,
+    chMap,
+    time,
+    world,
+    visiting,
+    samplers,
+  );
   visiting.delete(id);
   const val: WorldPose = {
     pos: add3(p.pos, rotateVec3ByQuat(mul3(lPos, p.scale), p.quat)),
@@ -73,17 +82,40 @@ export const resolveBakedJointWorld = (
   return val;
 };
 
-/** Compute lowest Y across posed skin bounds points at a given time. */
-export const minSkinYAt = (
-  skinBounds: readonly SkinBonePoints[],
-  joints: readonly RigJoint[],
-  clip: BakedClip,
+export type BakedWorldSampler = (
   time: number,
-): number => {
+  jointIds?: readonly string[],
+) => ReadonlyMap<string, WorldPose>;
+
+/** Prepare the joint and channel indexes once for a sequence of world-pose queries. */
+export const prepareBakedWorldSampler = (
+  joints: readonly RigJoint[],
+  channels: readonly BakedChannel[],
+  samplers: PreparedBakedChannels,
+): BakedWorldSampler => {
   const jointMap = new Map(joints.map((j) => [j.id, j]));
-  const chMap = new Map(clip.channels.map((c) => [`${c.jointId}:${c.property}`, c]));
-  const world = new Map<string, WorldPose>();
-  for (const j of joints) resolveBakedJointWorld(j.id, jointMap, chMap, time, world, new Set());
+  const allJointIds = joints.map((j) => j.id);
+  const chMap = new Map(channels.map((c) => [`${c.jointId}:${c.property}`, c]));
+  return (time, jointIds = allJointIds) => {
+    const world = new Map<string, WorldPose>();
+    const visiting = new Set<string>();
+    for (const id of jointIds) {
+      resolveBakedJointWorld(id, jointMap, chMap, time, world, visiting, samplers);
+    }
+    return world;
+  };
+};
+
+export interface MotionClipPoses {
+  readonly source: { readonly duration: number; readonly sample: BonePoseSampler } | null;
+  readonly baked: BakedWorldSampler | null;
+}
+
+/** Compute lowest Y across skin bounds in an already sampled world pose. */
+export const minSkinY = (
+  skinBounds: readonly SkinBonePoints[],
+  world: ReadonlyMap<string, WorldPose>,
+): number => {
   let minY = Infinity;
   for (const entry of skinBounds) {
     const pose = world.get(entry.boneId);
@@ -161,12 +193,10 @@ const sampleObbFrameMetrics = (
 };
 
 const sampleDeathObbMetrics = (
-  model: CompiledModel,
   obbs: readonly AuditObb[],
   restWorld: ReadonlyMap<string, PosedTransform>,
-  animClip: AnimationClip,
+  source: NonNullable<MotionClipPoses['source']>,
 ): DeathMetrics => {
-  const chMap = buildChannelLookup(animClip);
   const hasCore = obbs.some((o) => isCoreMassBone(o.parentId ?? ''));
   const hasBody = obbs.some((o) => isBodySupportBone(o.parentId ?? ''));
   const restMinBodyY = sampleObbFrameMetrics(obbs, restWorld, restWorld, hasBody, hasCore).minBody;
@@ -176,7 +206,7 @@ const sampleDeathObbMetrics = (
   let finalMinCoreY = Infinity;
   const steps = 40;
   for (let s = 0; s <= steps; s += 1) {
-    const posed = poseBonesAt(model.scene.nodes, chMap, (s / steps) * animClip.durationSeconds);
+    const posed = source.sample((s / steps) * source.duration);
     const frame = sampleObbFrameMetrics(obbs, restWorld, posed, hasBody, hasCore);
     if (frame.minAll < globalMinAllY) globalMinAllY = frame.minAll;
     if (frame.minBody > maxMidBodyY) maxMidBodyY = frame.minBody;
@@ -192,23 +222,27 @@ const sampleDeathSkinMetrics = (
   skinBounds: readonly SkinBonePoints[],
   joints: readonly RigJoint[],
   clip: BakedClip,
+  sample: BakedWorldSampler,
+  samplers: PreparedBakedChannels,
 ): DeathMetrics => {
   const hasCore = skinBounds.some((b) => isCoreMassBone(b.boneId));
   const hasBody = skinBounds.some((b) => isBodySupportBone(b.boneId));
   const bodyBounds = hasBody ? skinBounds.filter((b) => isBodySupportBone(b.boneId)) : skinBounds;
   const coreBounds = hasCore ? skinBounds.filter((b) => isCoreMassBone(b.boneId)) : [];
-  const restMinBodyY = minSkinYAt(bodyBounds, joints, { ...clip, channels: [] }, 0);
+  const restMinBodyY = minSkinY(bodyBounds, prepareBakedWorldSampler(joints, [], samplers)(0));
   let globalMinAllY = Infinity;
   let maxMidBodyY = -Infinity;
   for (let s = 0; s <= 40; s += 1) {
     const t = (s / 40) * clip.duration;
-    globalMinAllY = Math.min(globalMinAllY, minSkinYAt(skinBounds, joints, clip, t));
-    maxMidBodyY = Math.max(maxMidBodyY, minSkinYAt(bodyBounds, joints, clip, t));
+    const world = sample(t);
+    globalMinAllY = Math.min(globalMinAllY, minSkinY(skinBounds, world));
+    maxMidBodyY = Math.max(maxMidBodyY, minSkinY(bodyBounds, world));
   }
+  const finalWorld = sample(clip.duration);
   return {
-    finalMinAllY: minSkinYAt(skinBounds, joints, clip, clip.duration),
+    finalMinAllY: minSkinY(skinBounds, finalWorld),
     globalMinAllY,
-    finalMinCoreY: hasCore ? minSkinYAt(coreBounds, joints, clip, clip.duration) : Infinity,
+    finalMinCoreY: hasCore ? minSkinY(coreBounds, finalWorld) : Infinity,
     maxMidBodyY,
     restMinBodyY,
   };
@@ -220,6 +254,8 @@ export const checkDeathGroundContact = (
   ctx: MotionGateContext,
   restWorld: ReadonlyMap<string, PosedTransform> | null,
   failures: string[],
+  poses: MotionClipPoses,
+  samplers: PreparedBakedChannels,
 ): void => {
   if (!isDeathCollapseClip(clip.name, clip.loopMode ?? clip.loop)) return;
   const popY = maxPelvisRelY(clip, ctx);
@@ -228,12 +264,11 @@ export const checkDeathGroundContact = (
       `death_pelvis_pop(${clip.name}): maxPelvisRelY=${popY.toFixed(2)}u (> ${MAX_DEATH_PELVIS_POP_U}u)`,
     );
   }
-  const animClip = ctx.model ? findMatchingAnimClip(ctx.model, clip) : undefined;
   let metrics: DeathMetrics | null = null;
-  if (ctx.model && ctx.obbs && ctx.obbs.length > 0 && restWorld && animClip) {
-    metrics = sampleDeathObbMetrics(ctx.model, ctx.obbs, restWorld, animClip);
-  } else if (ctx.skinBounds && ctx.skinBounds.length > 0 && ctx.joints && ctx.joints.length > 0) {
-    metrics = sampleDeathSkinMetrics(ctx.skinBounds, ctx.joints, clip);
+  if (ctx.obbs && ctx.obbs.length > 0 && restWorld && poses.source) {
+    metrics = sampleDeathObbMetrics(ctx.obbs, restWorld, poses.source);
+  } else if (ctx.skinBounds?.length && ctx.joints?.length && poses.baked) {
+    metrics = sampleDeathSkinMetrics(ctx.skinBounds, ctx.joints, clip, poses.baked, samplers);
   }
   if (!metrics) return;
   if (metrics.finalMinAllY < MIN_DEATH_FINAL_Y_U || metrics.globalMinAllY < MIN_DEATH_MID_Y_U) {

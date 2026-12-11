@@ -3,6 +3,7 @@
   "suites": {
     "engine-core": {
       "packages/engine-core/tests/animation/authoring.test.ts": 929,
+      "packages/engine-core/tests/animation/channelprep.test.ts": 1003,
       "packages/engine-core/tests/animation/curves.test.ts": 9,
       "packages/engine-core/tests/animation/deathpin.test.ts": 22639,
       "packages/engine-core/tests/animation/deathpinstep.test.ts": 69,
@@ -12,6 +13,7 @@
       "packages/engine-core/tests/animation/preview.test.ts": 12,
       "packages/engine-core/tests/animation/retarget.test.ts": 1494,
       "packages/engine-core/tests/animation/rigindex.test.ts": 175,
+      "packages/engine-core/tests/animation/sampleprep.test.ts": 74,
       "packages/engine-core/tests/animation/solvers.test.ts": 113,
       "packages/engine-core/tests/animation/stepbake.test.ts": 300,
       "packages/engine-core/tests/animation/steptransition.test.ts": 250,
@@ -43,6 +45,7 @@
       "packages/engine-core/tests/audit/motiongates.test.ts": 7724,
       "packages/engine-core/tests/audit/pngdecode.test.ts": 9019,
       "packages/engine-core/tests/audit/poseobb.test.ts": 8,
+      "packages/engine-core/tests/audit/poseobbquat.test.ts": 8,
       "packages/engine-core/tests/audit/profiles.test.ts": 479,
       "packages/engine-core/tests/audit/roofaudit.test.ts": 61,
       "packages/engine-core/tests/audit/scatteravoid.test.ts": 1363,

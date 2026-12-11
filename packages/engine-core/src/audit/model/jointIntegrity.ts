@@ -10,6 +10,7 @@ import {
   buildChannelLookup,
   collectClipSampleTimes,
   poseBonesAt,
+  prepareBonePoseSampler,
   transformObb,
   type PosedTransform,
 } from './poseObb';
@@ -260,9 +261,9 @@ const collectClipIssues = (clips: readonly AnimationClip[], ctx: AuditContext): 
   const restHit = evaluateFrame('rest', ctx.restWorld, ctx);
   if (restHit) issues.push(restHit);
   for (const clip of clips) {
-    const chMap = buildChannelLookup(clip);
+    const samplePose = prepareBonePoseSampler(ctx.model.scene.nodes, buildChannelLookup(clip));
     for (const t of collectClipSampleTimes(clip)) {
-      const posed = poseBonesAt(ctx.model.scene.nodes, chMap, t);
+      const posed = samplePose(t);
       const hit = evaluateFrame(`${clip.name}@${t.toFixed(2)}s`, posed, ctx);
       if (hit) {
         issues.push(hit);

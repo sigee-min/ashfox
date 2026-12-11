@@ -17,6 +17,9 @@ interface NumericTransformCompositionOptions {
   translationScale?: number;
 }
 
+type NumericVec3Sampler = (timeSeconds: number) => NumericAnimationVec3 | null;
+type ComposedQuatSampler = (timeSeconds: number) => Quat | null;
+
 const numericScalar = (value: AnimationScalar): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 
@@ -78,25 +81,30 @@ interface NumericKey {
  * holds the first key's value (the bake, Minecraft and glTF agree), so no
  * implicit rest key is inserted at t=0.
  */
-const numericKeys = (channel: TransformChannel): readonly NumericKey[] | null => {
-  const keys: NumericKey[] = [];
-  for (const key of [...channel.keys].sort((left, right) => left.timeSeconds - right.timeSeconds)) {
+const buildNumericKeys = (keys: TransformChannel['keys']): readonly NumericKey[] | null => {
+  const out: NumericKey[] = [];
+  for (const key of keys) {
     const value = numericVector(key.value);
     if (!value) return null;
-    keys.push({
+    out.push({
       timeSeconds: key.timeSeconds,
-      value,
+      value: Object.freeze(value),
       interpolation: key.interpolation,
     });
   }
-  return keys;
+  out.sort((left, right) => left.timeSeconds - right.timeSeconds);
+  return out;
 };
 
 const findSegmentIndex = (keys: readonly NumericKey[], timeSeconds: number): number => {
-  for (let i = 0; i < keys.length - 1; i += 1) {
-    if (keys[i + 1]!.timeSeconds > timeSeconds) return i;
+  let lo = 0;
+  let hi = keys.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (keys[mid + 1]!.timeSeconds > timeSeconds) hi = mid;
+    else lo = mid + 1;
   }
-  return keys.length - 2;
+  return lo;
 };
 
 const sampleVec3Keys = (
@@ -132,14 +140,122 @@ const sampleVec3Keys = (
   return interpolateLinear(start.value, end.value, progress);
 };
 
+const toQuatCurve = (interp: TransformChannel['keys'][number]['interpolation']): CurveSpec => {
+  if (interp === 'step') return { kind: 'step' };
+  if (interp === 'catmullrom') return { kind: 'smooth' };
+  return { kind: 'linear' };
+};
+
+const buildRotationQuatKeys = (keys: TransformChannel['keys']): readonly QuatKey[] | null => {
+  const out: QuatKey[] = [];
+  for (const key of keys) {
+    const quaternion = key.quaternion;
+    let q: Quat | null = quaternion ? normalizeQuat(quaternion) : null;
+    if (!q) {
+      const euler = numericVector(key.value);
+      if (!euler) return null;
+      q = quatFromEulerXyzDeg(euler);
+    }
+    out.push({ time: key.timeSeconds, quat: q, curve: toQuatCurve(key.interpolation) });
+  }
+  return out;
+};
+
+const buildBakedVec3Keys = (keys: BakedChannel['keys']): readonly NumericKey[] => {
+  const out: NumericKey[] = keys.map((key) => {
+    const val = key.value as NumericAnimationVec3;
+    return {
+      timeSeconds: key.time,
+      value: Object.freeze([val[0], val[1], val[2]] as const),
+      interpolation: key.interpolation,
+    };
+  });
+  out.sort((left, right) => left.timeSeconds - right.timeSeconds);
+  return out;
+};
+
+const buildBakedQuatKeys = (keys: BakedChannel['keys']): readonly QuatKey[] =>
+  keys.map((key) => ({
+    time: key.time,
+    quat: normalizeQuat(key.value as Quat),
+    curve: toQuatCurve(key.interpolation),
+  }));
+
+type ChannelKeys = TransformChannel['keys'] | BakedChannel['keys'];
+
+const isFrozenDataRecord = (value: object, prototype: object): boolean =>
+  Object.isFrozen(value) &&
+  Object.getPrototypeOf(value) === prototype &&
+  Reflect.ownKeys(value).every((name) => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, name);
+    return descriptor !== undefined && Object.hasOwn(descriptor, 'value');
+  });
+
+// Readonly arrays in the public contract can still alias mutable keyframes or
+// tuples. Frozen accessors can also change their results, so only cache frozen
+// data records (including the numeric inputs used to prepare the curve).
+const isImmutableChannelKeys = (keys: ChannelKeys): boolean =>
+  isFrozenDataRecord(keys, Array.prototype) &&
+  keys.every(
+    (key) =>
+      isFrozenDataRecord(key, Object.prototype) &&
+      isFrozenDataRecord(key.value, Array.prototype) &&
+      (!('quaternion' in key) ||
+        key.quaternion === undefined ||
+        isFrozenDataRecord(key.quaternion, Array.prototype)),
+  );
+
+// Weak keys do not retain otherwise discarded immutable compiled products.
+const numericVec3Curves = new WeakMap<TransformChannel['keys'], NumericVec3Sampler | null>();
+const bakedVec3Curves = new WeakMap<BakedChannel['keys'], NumericVec3Sampler | null>();
+const rotationCurves = new WeakMap<TransformChannel['keys'], QuatSampler | null>();
+const bakedRotationCurves = new WeakMap<BakedChannel['keys'], QuatSampler | null>();
+
+const cachedSampler = <Keys extends ChannelKeys, Sampler>(
+  keys: Keys,
+  cache: WeakMap<Keys, Sampler | null>,
+  prepare: (keys: Keys) => Sampler | null,
+): Sampler | null => {
+  const cached = cache.get(keys);
+  if (cached !== undefined) return cached;
+  const immutable = isImmutableChannelKeys(keys);
+  const prepared = prepare(keys);
+  if (immutable) cache.set(keys, prepared);
+  return prepared;
+};
+
+const prepareTransformVec3Keys = (keys: TransformChannel['keys']): NumericVec3Sampler | null => {
+  const prepared = buildNumericKeys(keys);
+  if (!prepared || prepared.length === 0) return null;
+  return (timeSeconds) =>
+    Number.isFinite(timeSeconds) ? sampleVec3Keys(prepared, timeSeconds) : null;
+};
+
+const prepareBakedVec3Keys = (keys: BakedChannel['keys']): NumericVec3Sampler | null => {
+  if (keys.length === 0) return null;
+  const prepared = buildBakedVec3Keys(keys);
+  return (timeSeconds) =>
+    Number.isFinite(timeSeconds) ? sampleVec3Keys(prepared, timeSeconds) : null;
+};
+
+const prepareTransformQuatKeys = (keys: TransformChannel['keys']): QuatSampler | null => {
+  const rotationKeys = buildRotationQuatKeys(keys);
+  return rotationKeys?.length ? prepareQuatCurve(rotationKeys) : null;
+};
+
+const prepareBakedQuatKeys = (keys: BakedChannel['keys']): QuatSampler | null => {
+  if (keys.length === 0) return null;
+  const sample = prepareQuatCurve(buildBakedQuatKeys(keys));
+  return (time, antiphase) => Object.freeze(sample(time, antiphase));
+};
+
 export const sampleNumericTransformChannel = (
   channel: TransformChannel,
   timeSeconds: number,
 ): NumericAnimationVec3 | null => {
   if (!Number.isFinite(timeSeconds)) return null;
-  const keys = numericKeys(channel);
-  if (!keys || keys.length === 0) return null;
-  return sampleVec3Keys(keys, timeSeconds);
+  const sample = cachedSampler(channel.keys, numericVec3Curves, prepareTransformVec3Keys);
+  return sample ? sample(timeSeconds) : null;
 };
 
 export const quaternionToEulerXyzDegrees = (quaternion: Quat): NumericAnimationVec3 => {
@@ -159,97 +275,87 @@ export const quaternionToEulerXyzDegrees = (quaternion: Quat): NumericAnimationV
   return [rotationX * degrees, rotationY * degrees, rotationZ * degrees];
 };
 
+const composePositionSampler =
+  (
+    sampleVec3: NumericVec3Sampler,
+    rest: NumericAnimationVec3,
+    translationScale: number,
+  ): NumericVec3Sampler =>
+  (timeSeconds) => {
+    const sampled = sampleVec3(timeSeconds);
+    return sampled
+      ? [
+          rest[0] + sampled[0] * translationScale,
+          rest[1] + sampled[1] * translationScale,
+          rest[2] + sampled[2] * translationScale,
+        ]
+      : null;
+  };
+
+const composeScaleSampler =
+  (sampleVec3: NumericVec3Sampler, rest: NumericAnimationVec3): NumericVec3Sampler =>
+  (timeSeconds) => {
+    const sampled = sampleVec3(timeSeconds);
+    return sampled ? [rest[0] * sampled[0], rest[1] * sampled[1], rest[2] * sampled[2]] : null;
+  };
+
+/** Prepare a composed numeric transform channel sampler once across all query timestamps. */
+export const prepareComposedNumericTransformChannel = (
+  channel: TransformChannel,
+  options: NumericTransformCompositionOptions,
+): NumericVec3Sampler | null => {
+  if (options.restValue.some((component) => !Number.isFinite(component))) {
+    return null;
+  }
+  const rest: NumericAnimationVec3 = [
+    options.restValue[0],
+    options.restValue[1],
+    options.restValue[2],
+  ];
+  if (channel.property === 'rotation') {
+    const sampleQuat = prepareComposedQuaternionChannel(channel, rest);
+    return sampleQuat
+      ? (timeSeconds) => {
+          const composed = sampleQuat(timeSeconds);
+          return composed ? quaternionToEulerXyzDegrees(composed) : null;
+        }
+      : null;
+  }
+  const sampleVec3 = cachedSampler(channel.keys, numericVec3Curves, prepareTransformVec3Keys);
+  if (!sampleVec3) return null;
+  if (channel.property === 'position') {
+    const translationScale = options.translationScale ?? 1;
+    return Number.isFinite(translationScale)
+      ? composePositionSampler(sampleVec3, rest, translationScale)
+      : null;
+  }
+  return composeScaleSampler(sampleVec3, rest);
+};
+
 export const sampleComposedNumericTransformChannel = (
   channel: TransformChannel,
   timeSeconds: number,
   options: NumericTransformCompositionOptions,
 ): NumericAnimationVec3 | null => {
-  if (options.restValue.some((component) => !Number.isFinite(component))) {
-    return null;
-  }
-  if (channel.property === 'rotation') {
-    const composed = sampleComposedQuaternionChannel(channel, timeSeconds, options.restValue);
-    return composed ? quaternionToEulerXyzDegrees(composed) : null;
-  }
-  const sampled = sampleNumericTransformChannel(channel, timeSeconds);
-  if (!sampled) return null;
-
-  if (channel.property === 'position') {
-    const translationScale = options.translationScale ?? 1;
-    if (!Number.isFinite(translationScale)) return null;
-    return [
-      options.restValue[0] + sampled[0] * translationScale,
-      options.restValue[1] + sampled[1] * translationScale,
-      options.restValue[2] + sampled[2] * translationScale,
-    ];
-  }
-  return [
-    options.restValue[0] * sampled[0],
-    options.restValue[1] * sampled[1],
-    options.restValue[2] * sampled[2],
-  ];
+  if (!Number.isFinite(timeSeconds)) return null;
+  return prepareComposedNumericTransformChannel(channel, options)?.(timeSeconds) ?? null;
 };
 
-const toQuatCurve = (interp: TransformChannel['keys'][number]['interpolation']): CurveSpec => {
-  if (interp === 'step') return { kind: 'step' };
-  if (interp === 'catmullrom') return { kind: 'smooth' };
-  return { kind: 'linear' };
-};
-
-const buildRotationQuatKeys = (keys: TransformChannel['keys']): readonly QuatKey[] | null => {
-  const out: QuatKey[] = [];
-  for (const key of keys) {
-    let q: Quat | null = key.quaternion ? normalizeQuat(key.quaternion) : null;
-    if (!q) {
-      const euler = numericVector(key.value);
-      if (!euler) return null;
-      q = quatFromEulerXyzDeg(euler);
-    }
-    out.push({ time: key.timeSeconds, quat: q, curve: toQuatCurve(key.interpolation) });
-  }
-  return out;
-};
-
-type RotationKeys = TransformChannel['keys'] | BakedChannel['keys'];
-
-const isFrozenDataRecord = (value: object, prototype: object): boolean =>
-  Object.isFrozen(value) &&
-  Object.getPrototypeOf(value) === prototype &&
-  Reflect.ownKeys(value).every((name) => {
-    const descriptor = Object.getOwnPropertyDescriptor(value, name);
-    return descriptor !== undefined && Object.hasOwn(descriptor, 'value');
-  });
-
-// Readonly arrays in the public contract can still alias mutable keyframes or
-// tuples. Frozen accessors can also change their results, so only cache frozen
-// data records (including the numeric inputs used to prepare the curve).
-const isImmutableRotationKeys = (keys: RotationKeys): boolean =>
-  isFrozenDataRecord(keys, Array.prototype) &&
-  keys.every(
-    (key) =>
-      isFrozenDataRecord(key, Object.prototype) &&
-      isFrozenDataRecord(key.value, Array.prototype) &&
-      (!('quaternion' in key) ||
-        key.quaternion === undefined ||
-        isFrozenDataRecord(key.quaternion, Array.prototype)),
-  );
-
-// Weak keys do not retain otherwise discarded immutable compiled products.
-const rotationCurves = new WeakMap<TransformChannel['keys'], QuatSampler | null>();
-const bakedRotationCurves = new WeakMap<BakedChannel['keys'], QuatSampler | null>();
-
-const rotationCurve = <Keys extends RotationKeys>(
-  keys: Keys,
-  cache: WeakMap<Keys, QuatSampler | null>,
-  build: (keys: Keys) => readonly QuatKey[] | null,
-): QuatSampler | null => {
-  const cached = cache.get(keys);
-  if (cached !== undefined) return cached;
-  const immutable = isImmutableRotationKeys(keys);
-  const rotationKeys = build(keys);
-  const prepared = rotationKeys?.length ? prepareQuatCurve(rotationKeys) : null;
-  if (immutable) cache.set(keys, prepared);
-  return prepared;
+/**
+ * Prepares a unit-quaternion sampler for a rotation `TransformChannel` composed onto
+ * `restEulerDeg` once, avoiding per-query key sorting, tangent setup, and Euler conversion.
+ */
+export const prepareComposedQuaternionChannel = (
+  channel: TransformChannel,
+  restEulerDeg: NumericAnimationVec3 = [0, 0, 0],
+): ComposedQuatSampler | null => {
+  if (channel.property !== 'rotation') return null;
+  if (restEulerDeg.some((c) => !Number.isFinite(c))) return null;
+  const sample = cachedSampler(channel.keys, rotationCurves, prepareTransformQuatKeys);
+  if (!sample) return null;
+  const restQuat = quatFromEulerXyzDeg(restEulerDeg);
+  return (timeSeconds) =>
+    Number.isFinite(timeSeconds) ? mulQuat(restQuat, sample(timeSeconds)) : null;
 };
 
 /**
@@ -263,43 +369,51 @@ export const sampleComposedQuaternionChannel = (
 ): Quat | null => {
   if (channel.property !== 'rotation' || !Number.isFinite(timeSeconds)) return null;
   if (restEulerDeg.some((c) => !Number.isFinite(c))) return null;
-  const sample = rotationCurve(channel.keys, rotationCurves, buildRotationQuatKeys);
+  const sample = cachedSampler(channel.keys, rotationCurves, prepareTransformQuatKeys);
   return sample ? mulQuat(quatFromEulerXyzDeg(restEulerDeg), sample(timeSeconds)) : null;
 };
 
-const bakedVec3Keys = (channel: BakedChannel): readonly NumericKey[] =>
-  [...channel.keys]
-    .sort((left, right) => left.time - right.time)
-    .map((key) => ({
-      timeSeconds: key.time,
-      value: key.value as NumericAnimationVec3,
-      interpolation: key.interpolation,
-    }));
-
-const bakedQuatKeys = (keys: BakedChannel['keys']): readonly QuatKey[] =>
-  keys.map((key) => ({
-    time: key.time,
-    quat: normalizeQuat(key.value as Quat),
-    curve: toQuatCurve(key.interpolation),
-  }));
-
-/** Sample an absolute baked vec3 channel using the canonical segment evaluator. */
-export const sampleBakedVec3Channel = (
+/** Prepare an absolute baked quaternion channel sampler once for repeated timestamp queries. */
+export const prepareBakedQuatChannel = (
   channel: BakedChannel | undefined,
-  timeSeconds: number,
-  fallback: NumericAnimationVec3,
-): NumericAnimationVec3 => {
-  if (!channel || channel.keys.length === 0 || !Number.isFinite(timeSeconds)) return fallback;
-  return sampleVec3Keys(bakedVec3Keys(channel), timeSeconds) ?? fallback;
+  fallback: Quat = IDENTITY_QUAT,
+): ((timeSeconds: number) => Quat) => {
+  if (!channel || channel.keys.length === 0) return () => fallback;
+  const sample = bakedQuatSampler(channel);
+  if (!sample) return () => fallback;
+  return (timeSeconds) => (Number.isFinite(timeSeconds) ? sample(timeSeconds) : fallback);
 };
 
-/** Sample an absolute baked quaternion channel using the canonical quaternion evaluator. */
-export const sampleBakedQuatChannel = (
-  channel: BakedChannel | undefined,
-  timeSeconds: number,
-  fallback: Quat = IDENTITY_QUAT,
-): Quat => {
-  if (!channel || channel.keys.length === 0 || !Number.isFinite(timeSeconds)) return fallback;
-  const sample = rotationCurve(channel.keys, bakedRotationCurves, bakedQuatKeys);
-  return sample ? sample(timeSeconds) : fallback;
+const bakedVec3Sampler = (channel: BakedChannel): NumericVec3Sampler | null =>
+  cachedSampler(channel.keys, bakedVec3Curves, prepareBakedVec3Keys);
+
+const bakedQuatSampler = (channel: BakedChannel): QuatSampler | null =>
+  cachedSampler(channel.keys, bakedRotationCurves, prepareBakedQuatKeys);
+
+/** Evaluation-local baked curve snapshots, including mutable input channels. */
+export interface PreparedBakedChannels {
+  readonly sampleQuat: (channel: BakedChannel | undefined, time: number, fallback?: Quat) => Quat;
+  readonly sampleVec3: (
+    channel: BakedChannel | undefined,
+    time: number,
+    fallback: NumericAnimationVec3,
+  ) => NumericAnimationVec3;
+}
+
+export const prepareBakedChannels = (channels: readonly BakedChannel[]): PreparedBakedChannels => {
+  const rotations = new Map<BakedChannel, QuatSampler | null>();
+  const vectors = new Map<BakedChannel, NumericVec3Sampler | null>();
+  for (const channel of channels) {
+    if (channel.property === 'rotation') {
+      if (!rotations.has(channel)) rotations.set(channel, bakedQuatSampler(channel));
+    } else if (!vectors.has(channel)) {
+      vectors.set(channel, bakedVec3Sampler(channel));
+    }
+  }
+  return {
+    sampleQuat: (channel, time, fallback = IDENTITY_QUAT) =>
+      channel && Number.isFinite(time) ? (rotations.get(channel)?.(time) ?? fallback) : fallback,
+    sampleVec3: (channel, time, fallback) =>
+      channel ? (vectors.get(channel)?.(time) ?? fallback) : fallback,
+  };
 };

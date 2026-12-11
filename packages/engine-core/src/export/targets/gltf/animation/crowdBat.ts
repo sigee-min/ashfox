@@ -2,8 +2,8 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { Quat } from '../../../../animation/contract';
 import { alignQuatHemisphere, mulQuat, slerpQuat } from '../../../../animation/quat';
 import {
-  sampleComposedNumericTransformChannel,
-  sampleComposedQuaternionChannel,
+  prepareComposedNumericTransformChannel,
+  prepareComposedQuaternionChannel,
 } from '../../../../animation/numericChannel';
 import type {
   AnimationClip,
@@ -227,73 +227,90 @@ const resolveCrowdSkin = (
   return { jointIds, inverseBindMatrices };
 };
 
-const sampleBakedQuatChannel = (
-  channel: TransformChannel,
-  restEuler: Vec3,
-  timeSeconds: number,
-): Quat => {
-  const restQuat = [...canonicalQuaternionFromEuler(restEuler)] as Quat;
-  const keys = [...channel.keys].sort((left, right) => left.timeSeconds - right.timeSeconds);
+interface CrowdRotationKey {
+  readonly timeSeconds: number;
+  readonly interpolation: TransformChannel['keys'][number]['interpolation'];
+  readonly quaternion: Quat | undefined;
+}
+
+// Find the first segment end whose epsilon window contains the query. The
+// BAT exporter snaps to the next key within this window, including STEP keys.
+const findBatSegmentEnd = (keys: readonly CrowdRotationKey[], time: number): number => {
+  let lo = 1;
+  let hi = keys.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (time > keys[mid]!.timeSeconds + TIME_EPSILON) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
+
+const prepareBakedRotation = (
+  keys: CrowdRotationKey[],
+  restQuat: Quat,
+): ((time: number) => Quat) => {
+  keys.sort((left, right) => left.timeSeconds - right.timeSeconds);
   const quats = keys.map((k) => mulQuat(restQuat, k.quaternion!));
   for (let i = 1; i < quats.length; i += 1) {
     quats[i] = alignQuatHemisphere(quats[i - 1]!, quats[i]!);
   }
-  if (quats.length === 1 || timeSeconds <= keys[0]!.timeSeconds + TIME_EPSILON) {
-    return quats[0]!;
-  }
   const last = keys.length - 1;
-  if (timeSeconds >= keys[last]!.timeSeconds - TIME_EPSILON) return quats[last]!;
-  for (let i = 0; i < last; i += 1) {
-    const a = keys[i]!;
-    const b = keys[i + 1]!;
-    if (timeSeconds > b.timeSeconds + TIME_EPSILON) continue;
-    if (Math.abs(timeSeconds - b.timeSeconds) <= TIME_EPSILON) return quats[i + 1]!;
+  return (time) => {
+    if (last === 0 || time <= keys[0]!.timeSeconds + TIME_EPSILON) return quats[0]!;
+    if (time >= keys[last]!.timeSeconds - TIME_EPSILON) return quats[last]!;
+    const end = findBatSegmentEnd(keys, time);
+    const a = keys[end - 1]!;
+    const b = keys[end]!;
+    if (Math.abs(time - b.timeSeconds) <= TIME_EPSILON) return quats[end]!;
     const dt = b.timeSeconds - a.timeSeconds;
-    if (a.interpolation === 'step' || dt <= TIME_EPSILON) return quats[i]!;
-    const alpha = Math.min(1, Math.max(0, (timeSeconds - a.timeSeconds) / dt));
-    return slerpQuat(quats[i]!, quats[i + 1]!, alpha);
-  }
-  return quats[last]!;
+    if (a.interpolation === 'step' || dt <= TIME_EPSILON) return quats[end - 1]!;
+    const alpha = Math.min(1, Math.max(0, (time - a.timeSeconds) / dt));
+    return slerpQuat(quats[end - 1]!, quats[end]!, alpha);
+  };
 };
 
-const sampleRotationAtTime = (
-  rotChannel: TransformChannel | undefined,
+const prepareRotation = (
+  channel: TransformChannel | undefined,
   restRot: Vec3,
-  timeSeconds: number,
-): readonly [number, number, number, number] => {
-  if (!rotChannel || rotChannel.keys.length === 0) return canonicalQuaternionFromEuler(restRot);
-  if (rotChannel.keys.every((k) => k.quaternion !== undefined)) {
-    return sampleBakedQuatChannel(rotChannel, restRot, timeSeconds);
+): ((time: number) => Quat) => {
+  const restQuat = canonicalQuaternionFromEuler(restRot);
+  if (!channel || channel.keys.length === 0) return () => restQuat;
+  const keys = channel.keys.map((k) => ({
+    timeSeconds: k.timeSeconds,
+    interpolation: k.interpolation,
+    quaternion: k.quaternion,
+  }));
+  if (keys.every((k) => k.quaternion !== undefined)) {
+    return prepareBakedRotation(keys, restQuat);
   }
-  return (
-    sampleComposedQuaternionChannel(rotChannel, timeSeconds, restRot) ??
-    canonicalQuaternionFromEuler(restRot)
-  );
+  const sample = prepareComposedQuaternionChannel(channel, restRot);
+  return (time) => sample?.(time) ?? restQuat;
 };
 
-const sampleNodeChannelsAtTime = (
+type NodeMatrixSampler = (time: number) => Mat4;
+
+const prepareNodeSampler = (
   id: string,
   channels: NodeChannelSet | undefined,
   rest: NodeRestMaps,
-  timeSeconds: number,
-): Mat4 => {
+): NodeMatrixSampler => {
   const restPos = rest.restTranslationById.get(id) ?? [0, 0, 0];
   const restRot = rest.restRotationById.get(id) ?? [0, 0, 0];
   const restScale = rest.restScaleById.get(id) ?? [1, 1, 1];
   const pos =
-    channels?.position && channels.position.keys.length > 0
-      ? (sampleComposedNumericTransformChannel(channels.position, timeSeconds, {
-          restValue: restPos,
-          translationScale: GLTF_UNIT_SCALE,
-        }) ?? restPos)
-      : restPos;
+    channels?.position &&
+    prepareComposedNumericTransformChannel(channels.position, {
+      restValue: restPos,
+      translationScale: GLTF_UNIT_SCALE,
+    });
   const scale =
-    channels?.scale && channels.scale.keys.length > 0
-      ? (sampleComposedNumericTransformChannel(channels.scale, timeSeconds, {
-          restValue: restScale,
-        }) ?? restScale)
-      : restScale;
-  return trsMat4(pos, sampleRotationAtTime(channels?.rotation, restRot, timeSeconds), scale);
+    channels?.scale &&
+    prepareComposedNumericTransformChannel(channels.scale, {
+      restValue: restScale,
+    });
+  const rotation = prepareRotation(channels?.rotation, restRot);
+  return (time) => trsMat4(pos?.(time) ?? restPos, rotation(time), scale?.(time) ?? restScale);
 };
 
 const indexClipChannels = (clip: AnimationClip): ReadonlyMap<string, NodeChannelSet> => {
@@ -317,7 +334,7 @@ const indexClipChannels = (clip: AnimationClip): ReadonlyMap<string, NodeChannel
 /** Evaluates world matrices for all visible scene nodes at one clip timestamp. */
 const sampleClipWorldMatricesAtTime = (
   rest: NodeRestMaps,
-  channelsByNode: ReadonlyMap<string, NodeChannelSet>,
+  samplersByNode: ReadonlyMap<string, NodeMatrixSampler>,
   timeSeconds: number,
 ): ReadonlyMap<string, Mat4> => {
   const worldById = new Map<string, Mat4>();
@@ -326,7 +343,7 @@ const sampleClipWorldMatricesAtTime = (
     if (cached) return cached;
     const node = rest.byId.get(id);
     if (!node) return identityMat4();
-    const local = sampleNodeChannelsAtTime(id, channelsByNode.get(id), rest, timeSeconds);
+    const local = samplersByNode.get(id)!(timeSeconds);
     const world =
       node.parentId && rest.byId.has(node.parentId)
         ? multiplyMat4(resolve(node.parentId), local)
@@ -376,9 +393,15 @@ const renderBatBinary = (
   const view = new DataView(binary.buffer);
   for (const { clip, startRow, frameCount } of layout.clips) {
     const channelsByNode = indexClipChannels(clip);
+    const samplersByNode = new Map(
+      rest.orderedNodes.map((node) => [
+        node.id,
+        prepareNodeSampler(node.id, channelsByNode.get(node.id), rest),
+      ]),
+    );
     for (let f = 0; f < frameCount; f += 1) {
       const t = frameCount <= 1 ? 0 : (f / (frameCount - 1)) * clip.durationSeconds;
-      const worldById = sampleClipWorldMatricesAtTime(rest, channelsByNode, t);
+      const worldById = sampleClipWorldMatricesAtTime(rest, samplersByNode, t);
       writeSkinRowToBat(view, startRow + f, layout.width, skin, worldById);
     }
   }
