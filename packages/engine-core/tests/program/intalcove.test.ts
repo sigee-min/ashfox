@@ -255,8 +255,6 @@ const emitAllWalls = (
     },
     tile: 'stone_bricks',
     boxes: [],
-    zones: [],
-    carves: [],
     carveSpecs: [],
     doorways: [],
     sunken: [],
@@ -302,7 +300,8 @@ for (const [kind, projectedDigest, carvedDigest] of [
     [false, projectedDigest],
     [true, carvedDigest],
   ] as const) {
-    const { boxes, carves, carveSpecs } = emitAllWalls(kind, 7.25, carved);
+    const { boxes, carveSpecs } = emitAllWalls(kind, 7.25, carved);
+    const carves = carveSpecs.map((spec) => spec.pos);
     const bytes = JSON.stringify({ boxes, carves, carveSpecs });
     assert.equal(
       createHash('sha256').update(bytes).digest('hex'),
@@ -314,12 +313,10 @@ for (const [kind, projectedDigest, carvedDigest] of [
   const zeroDepth = emitAllWalls(kind, 0, true);
   assert.ok(zeroDepth.boxes.length > 0, kind);
   assert.deepEqual(zeroDepth.boxes, emitAllWalls(kind, 0, false).boxes);
-  assert.deepEqual(zeroDepth.carves, []);
   assert.deepEqual(zeroDepth.carveSpecs, []);
   // Clipping to a single subvoxel at the ceiling cannot produce a projected form.
   const declined = emitAllWalls(kind, 0, true, 95);
   assert.deepEqual(declined.boxes, []);
-  assert.deepEqual(declined.carves, []);
   assert.deepEqual(declined.carveSpecs, []);
 }
 

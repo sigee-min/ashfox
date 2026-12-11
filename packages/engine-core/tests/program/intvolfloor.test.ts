@@ -131,6 +131,10 @@ const assertZoneFloorGeometry = (
   const baseTag = kind === 'platform' ? 'volume_platform' : 'volume_sunken';
   const baseBox = irBoxes.find((b) => b.zone_id === zoneId && b.semantic_tag === baseTag);
   assert.ok(baseBox);
+  assert.deepEqual(
+    [baseBox.from_16[0], baseBox.from_16[2], baseBox.to_16[0], baseBox.to_16[2]],
+    [minX, minZ, maxX, maxZ],
+  );
   assert.equal(baseBox.to_16[1], pattern === 'grate' ? surfY - 1 : surfY);
   return floorBoxes;
 };
@@ -164,17 +168,6 @@ const assertMaskAndNestedAgreement = (
   const propBoxes = ir.boxes.filter((b) => b.id.startsWith('zone_seat:'));
   assert.ok(propBoxes.length > 0, `${kind}/${pattern} missing nested prop boxes`);
   assert.equal(Math.min(...propBoxes.map((b) => b.from_16[1])), surfY);
-  const volRes = buildSculptedVolumes(input);
-  const surface = volRes.zone_surfaces.find((s) => s.id === zoneId);
-  assert.deepEqual(surface, {
-    id: zoneId,
-    kind,
-    x0_b: rect.ox,
-    x1_b: rect.ox + rect.w - 1,
-    z0_b: rect.oz,
-    z1_b: rect.oz + rect.d - 1,
-    surface_y_16: surfY,
-  });
   assert.equal(audit.metrics.floating_block_count, 0, `${kind}/${pattern} floating blocks`);
 };
 

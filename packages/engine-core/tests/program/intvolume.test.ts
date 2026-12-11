@@ -234,8 +234,8 @@ const testSculptedSpatialVolumes = (): void => {
     ',',
   ))
     assert.ok(vol.boxes.some((b) => b.semantic_tag === t));
-  assert.equal(vol.zone_surfaces.length, 2);
-  assert.ok(vol.alcove_carves.length >= 4 && vol.doorway_clearances.length >= 2);
+  assert.equal(vol.alcove_carve_specs.length, 4);
+  assert.ok(vol.doorway_clearances.length >= 2);
   assert.throws(
     () =>
       buildSculptedVolumes({

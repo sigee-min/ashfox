@@ -151,8 +151,6 @@ const testExposedCeilingEmitters = (): void => {
           room,
           tile: 'timber_trim',
           boxes: [],
-          zones: [],
-          carves: [],
           carveSpecs: [],
           doorways: [],
           sunken: [],
