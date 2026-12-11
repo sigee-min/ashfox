@@ -80,17 +80,16 @@ const rotateItemFacing = (
 
 const mapLocalItemToWorld = (
   item: LocalGroupItem,
-  ox: number,
-  oz: number,
-  yB: number,
+  origin: Vec3,
   gw: number,
   gd: number,
   groupFacing: CardinalFacing,
 ): { readonly at: Vec3; readonly facing: CardinalFacing } => {
+  const [ox, oy, oz] = origin;
   const worldFacing = rotateItemFacing(item.facing, groupFacing);
   const [iw, id] = item.size;
   const [subW, subD] = item.facing === 'east' || item.facing === 'west' ? [id, iw] : [iw, id];
-  const wy = yB + (item.yOffset ?? 0);
+  const wy = oy + (item.yOffset ?? 0);
   if (groupFacing === 'north') {
     return { at: [ox + gw - item.lx - subW, wy, oz + gd - item.lz - subD], facing: worldFacing };
   }
@@ -291,15 +290,13 @@ const buildGroupingTemplate = (
 const buildExpandedPropSpec = (
   item: LocalGroupItem,
   ast: InteriorPropAst,
-  ox: number,
-  oz: number,
-  yB: number,
+  origin: Vec3,
   gw: number,
   gd: number,
   groupFacing: CardinalFacing,
   zoneId?: string,
 ): InteriorPropSpec => {
-  const mapped = mapLocalItemToWorld(item, ox, oz, yB, gw, gd, groupFacing);
+  const mapped = mapLocalItemToWorld(item, origin, gw, gd, groupFacing);
   return {
     id: `${ast.id}:${item.key}`,
     kind: item.kind,
@@ -315,31 +312,47 @@ const buildExpandedPropSpec = (
   };
 };
 
+/** Explicit origins are absolute, just as for a simple prop; a zone supplies the anchor and surface fallback. */
+const resolveGroupingOrigin = (
+  at: Vec3 | undefined,
+  anchor: InteriorAnchor,
+  bounds: ZoneFootprint,
+  size: IntVec2,
+  fallbackY: number,
+): Vec3 => {
+  if (at) return at;
+  const [x, z] = resolveAnchor(anchor, bounds.x0, bounds.x1, bounds.z0, bounds.z1, ...size);
+  return [x, fallbackY, z];
+};
+
 /** Expands a composite interior grouping into coordinated props and optional tabletop story. */
 export const expandCompositeGrouping = (
   ast: InteriorPropAst,
   room: StructureRoomMeta,
   onFallback: InteriorAnchor,
-  yB: number,
+  fallbackY: number,
   arch: StyleDnaArch,
   zoneId?: string,
   zone?: ZoneFootprint,
 ): GroupingExpandResult => {
-  const bx0 = zone ? zone.x0 : room.from[0] + 1;
-  const bx1 = zone ? zone.x1 : room.to[0] - 1;
-  const bz0 = zone ? zone.z0 : room.from[2] + 1;
-  const bz1 = zone ? zone.z1 : room.to[2] - 1;
+  const bounds = zone ?? {
+    x0: room.from[0] + 1,
+    x1: room.to[0] - 1,
+    z0: room.from[2] + 1,
+    z1: room.to[2] - 1,
+  };
   const anchor = ast.on ?? onFallback;
   const groupFacing = ast.facing ?? ANCHOR_FACING[anchor];
   const alongZ = groupFacing === 'south' || groupFacing === 'north';
-  const [availW, availD] = [Math.max(1, bx1 - bx0 + 1), Math.max(1, bz1 - bz0 + 1)];
+  const [availW, availD] = [
+    Math.max(1, bounds.x1 - bounds.x0 + 1),
+    Math.max(1, bounds.z1 - bounds.z0 + 1),
+  ];
   const tpl = buildGroupingTemplate(ast, arch, alongZ ? availW : availD, alongZ ? availD : availW);
-  const [rw, rd] = alongZ ? [tpl.gw, tpl.gd] : [tpl.gd, tpl.gw];
-  const [ox, oz] = ast.at
-    ? [ast.at[0], ast.at[2]]
-    : resolveAnchor(anchor, bx0, bx1, bz0, bz1, rw, rd);
+  const size: IntVec2 = alongZ ? [tpl.gw, tpl.gd] : [tpl.gd, tpl.gw];
+  const origin = resolveGroupingOrigin(ast.at, anchor, bounds, size, fallbackY);
   const props = tpl.items.map((item) =>
-    buildExpandedPropSpec(item, ast, ox, oz, yB, tpl.gw, tpl.gd, groupFacing, zoneId),
+    buildExpandedPropSpec(item, ast, origin, tpl.gw, tpl.gd, groupFacing, zoneId),
   );
   const stories: InteriorStoryAst[] = tpl.story
     ? [
