@@ -241,8 +241,8 @@ const testOpeningMillAndWallDecorShareWallCellKey = (): void => {
   for (const wc of walls) {
     for (let u = wc.uMin; u <= wc.uMax; u += 1) allSkip.add(wallCellKey(wc, u));
   }
-  assert.ok(emitWallDecor(walls, input, TILE_TUPLE, new Set()).length > 0);
-  assert.deepEqual(emitWallDecor(walls, input, TILE_TUPLE, allSkip), []);
+  assert.ok(emitWallDecor(walls, input, TILE_TUPLE, new Set(), []).length > 0);
+  assert.deepEqual(emitWallDecor(walls, input, TILE_TUPLE, allSkip, []), []);
 };
 
 testLowerPropsAndGroupingAnchors();
