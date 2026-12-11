@@ -1,21 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { BadgeGlyph, BadgeVariant } from '../../project/sprite/contract';
-
-const sdSeg = (px: number, py: number, ax: number, ay: number, bx: number, by: number): number => {
-  const pax = px - ax;
-  const pay = py - ay;
-  const bax = bx - ax;
-  const bay = by - ay;
-  const denom = bax * bax + bay * bay;
-  const h = denom > 1e-8 ? clamp01((pax * bax + pay * bay) / denom) : 0;
-  return Math.hypot(pax - bax * h, pay - bay * h);
-};
-
-const sdBoxN = (px: number, py: number, bx: number, by: number, r = 0): number => {
-  const dx = Math.abs(px) - bx + r;
-  const dy = Math.abs(py) - by + r;
-  return Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - r;
-};
+import type { BadgeGlyph, BadgeVariant, Point } from '../../project/sprite/contract';
+import { rotateLocal, sdPolygon, sdRoundedBox, sdSegment, segmentDistSq } from './sdfPrimitives';
 
 const sdHeartN = (px: number, py: number): number => {
   const x = Math.abs(px);
@@ -43,25 +28,6 @@ const sdCrestN = (px: number, py: number): number => {
   return Math.max(base, -notchL);
 };
 
-const sdPolygonN = (
-  px: number,
-  py: number,
-  pts: readonly (readonly [number, number])[],
-): number => {
-  let minSq = 1e9;
-  let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, yi] = pts[i]!;
-    const [xj, yj] = pts[j]!;
-    const d = sdSeg(px, py, xi, yi, xj, yj);
-    if (d * d < minSq) minSq = d * d;
-    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi) {
-      inside = !inside;
-    }
-  }
-  return (inside ? -1 : 1) * Math.sqrt(minSq);
-};
-
 const sdHexN = (px: number, py: number): number => {
   const x = Math.abs(px);
   const y = Math.abs(py);
@@ -85,7 +51,7 @@ const sdDropN = (px: number, py: number): number => {
 const sdFlameN = (px: number, py: number): number => {
   const lean = 0.14 * Math.sin((py + 0.9) * 2.2);
   const main = sdDropN(px - lean, py);
-  const lick = sdSeg(px, py, 0.25, 0.45, 0.55, -0.35) - 0.18;
+  const lick = sdSegment(px, py, 0.25, 0.45, 0.55, -0.35) - 0.18;
   return Math.min(main, lick);
 };
 
@@ -186,15 +152,15 @@ const GLYPH_SEGMENTS: Readonly<
 
 const sdGlyphN = (px: number, py: number, text: BadgeGlyph, strokeNorm: number): number => {
   const segs = GLYPH_SEGMENTS[text];
-  let minD = 1e9;
+  let minSq = 1e12;
   for (const [ax, ay, bx, by] of segs) {
-    const d = sdSeg(px, py, ax, ay, bx, by);
-    if (d < minD) minD = d;
+    const dSq = segmentDistSq(px, py, ax, ay, bx, by);
+    if (dSq < minSq) minSq = dSq;
   }
-  return minD - strokeNorm;
+  return Math.sqrt(minSq) - strokeNorm;
 };
 
-const CROWN_PTS: readonly (readonly [number, number])[] = [
+const CROWN_PTS: readonly Point[] = [
   [-0.9, 0.7],
   [-0.95, -0.45],
   [-0.45, 0.1],
@@ -204,7 +170,7 @@ const CROWN_PTS: readonly (readonly [number, number])[] = [
   [0.9, 0.7],
 ];
 
-const ARROW_PTS: readonly (readonly [number, number])[] = [
+const ARROW_PTS: readonly Point[] = [
   [-0.9, -0.26],
   [0.05, -0.26],
   [0.05, -0.75],
@@ -214,7 +180,7 @@ const ARROW_PTS: readonly (readonly [number, number])[] = [
   [-0.9, 0.26],
 ];
 
-const BOLT_PTS: readonly (readonly [number, number])[] = [
+const BOLT_PTS: readonly Point[] = [
   [0.18, -0.95],
   [-0.52, 0.08],
   [-0.02, 0.08],
@@ -238,16 +204,18 @@ const evalBadgeNormalized = (
   if (variant === 'heart') return sdHeartN(u, v);
   if (variant === 'drop') return sdDropN(u, v);
   if (variant === 'flame') return sdFlameN(u, v);
-  if (variant === 'arrow') return sdPolygonN(u, v, ARROW_PTS);
-  if (variant === 'bolt') return sdPolygonN(u, v, BOLT_PTS);
-  if (variant === 'crown') return sdPolygonN(u, v, CROWN_PTS);
+  if (variant === 'arrow') return sdPolygon(u, v, ARROW_PTS);
+  if (variant === 'bolt') return sdPolygon(u, v, BOLT_PTS);
+  if (variant === 'crown') return sdPolygon(u, v, CROWN_PTS);
   if (variant === 'chevron') {
-    return (
-      Math.min(sdSeg(u, v, -0.68, -0.42, 0, 0.42), sdSeg(u, v, 0, 0.42, 0.68, -0.42)) - strokeNorm
+    const dSq = Math.min(
+      segmentDistSq(u, v, -0.68, -0.42, 0, 0.42),
+      segmentDistSq(u, v, 0, 0.42, 0.68, -0.42),
     );
+    return Math.sqrt(dSq) - strokeNorm;
   }
   if (variant === 'cross') {
-    return Math.min(sdBoxN(u, v, 0.88, 0.3, 0.08), sdBoxN(u, v, 0.3, 0.88, 0.08));
+    return Math.min(sdRoundedBox(u, v, 0.88, 0.3, 0.08), sdRoundedBox(u, v, 0.3, 0.88, 0.08));
   }
   if (variant === 'leaf') {
     const d1 = Math.hypot(u + 0.62, v) - 1.12;
@@ -270,13 +238,7 @@ export const evalBadgeSdf = (
   text?: BadgeGlyph,
   stroke?: number,
 ): number => {
-  const dx = px - cx;
-  const dy = py - cy;
-  const rad = (-rotationDeg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const lx = dx * cos - dy * sin;
-  const ly = dx * sin + dy * cos;
+  const [lx, ly] = rotateLocal(px, py, cx, cy, rotationDeg);
   const scale = Math.min(rx, ry);
   const strokeNorm = (stroke ?? scale * 0.24) / Math.max(1e-4, scale);
   return evalBadgeNormalized(variant, lx / rx, ly / ry, strokeNorm, text) * scale;
