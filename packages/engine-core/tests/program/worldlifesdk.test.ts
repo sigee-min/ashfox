@@ -19,12 +19,24 @@ import {
 } from '../support/npckit';
 import { compileShowcaseWorld } from '../support/showworld';
 
-const CHIMNEY = { dawn: 1, noon: 0.4, golden_hour: 0.9, night: 0.8 };
-
 const LIFE: AshfoxWorldLifeMeta = {
-  smoke: [
-    { id: 'cottage', kind: 'hearth', position: [4, 12, 6], radius: 0.35, levels: CHIMNEY },
-    { id: 'smithy', kind: 'forge', position: [-8, 14, 2], radius: 0.7, levels: CHIMNEY },
+  ambientEmitters: [
+    {
+      preset: 'chimney_smoke',
+      shape: 'point',
+      position: [4, 12, 6],
+      rateScale: 1,
+      seed: 101,
+      stageMask: 15,
+    },
+    {
+      preset: 'chimney_smoke',
+      shape: 'point',
+      position: [-8, 14, 2],
+      rateScale: 1.35,
+      seed: 202,
+      stageMask: 15,
+    },
   ],
   residents: [
     {
@@ -331,7 +343,7 @@ const testCrowdIsAFewDrawCalls = async (): Promise<void> => {
     const kit = await realNpcKit(archetypes);
     const life = createWorldLifeController(
       root,
-      { smoke: [], flocks: [], animals: [], residents, archetypes },
+      { ambientEmitters: [], flocks: [], animals: [], residents, archetypes },
       { npcs: kit },
     );
     run(life, 2, 'noon');
@@ -426,7 +438,7 @@ const testSeatedResidentPlaysSit = (): void => {
   const seat = [4, 10.5, 6] as const;
   const approach = [4, 10, 8] as const;
   const life = lifeOf({
-    smoke: [],
+    ambientEmitters: [],
     animals: [],
     flocks: [],
     archetypes: ['npc_guard'],

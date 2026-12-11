@@ -70,11 +70,15 @@
         "shadowedPointLights",
         "renderScale"
       ],
-      "lightBake": [
-        "tintLevels",
-        "tintStep",
-        "blockLightLevels",
-        "blockLightSubdivisions"
+      "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
+      "ambient": [
+        "windCouplingScale",
+        "curlFrequency",
+        "softFadeStartM",
+        "softFadeEndM",
+        "distanceFadeStartM",
+        "distanceFadeEndM",
+        "maxEmittersPerChunk"
       ]
     },
     "godot": {
@@ -191,11 +195,15 @@
         "shadowedPointLights",
         "renderScale"
       ],
-      "lightBake": [
-        "tintLevels",
-        "tintStep",
-        "blockLightLevels",
-        "blockLightSubdivisions"
+      "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
+      "ambient": [
+        "windCouplingScale",
+        "curlFrequency",
+        "softFadeStartM",
+        "softFadeEndM",
+        "distanceFadeStartM",
+        "distanceFadeEndM",
+        "maxEmittersPerChunk"
       ]
     },
     "unity": {
@@ -307,11 +315,15 @@
         "shadowedPointLights",
         "renderScale"
       ],
-      "lightBake": [
-        "tintLevels",
-        "tintStep",
-        "blockLightLevels",
-        "blockLightSubdivisions"
+      "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
+      "ambient": [
+        "windCouplingScale",
+        "curlFrequency",
+        "softFadeStartM",
+        "softFadeEndM",
+        "distanceFadeStartM",
+        "distanceFadeEndM",
+        "maxEmittersPerChunk"
       ]
     }
   }

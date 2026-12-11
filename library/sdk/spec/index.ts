@@ -1,4 +1,15 @@
 export {
+  AMBIENT_BLEND_MODES,
+  AMBIENT_EMITTER_SHAPES,
+  AMBIENT_PRESET_IDS,
+  AMBIENT_STAGE_BITS,
+  WORLD_AMBIENT_TUNING,
+  type AmbientBlendMode,
+  type AmbientEmitterShape,
+  type AmbientPresetId,
+  type AmbientTuningSpec,
+} from './ambient.ts';
+export {
   WORLD_ATMO_TUNING,
   WORLD_GRADE_SHADER_SPEC,
   type AtmoTuningSpec,

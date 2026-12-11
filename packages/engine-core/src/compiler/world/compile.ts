@@ -406,6 +406,7 @@ const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs)
 
 const compileWorldLivingState = (
   look: WorldCompileInputs['look'],
+  ambient: WorldCompileInputs['ambient'],
   macro: ReturnType<typeof generateMacroTerrain>,
   compiled: ReturnType<typeof compileTerrainLayout>,
   play: ReturnType<typeof compileWorldPlayLayer>,
@@ -425,6 +426,7 @@ const compileWorldLivingState = (
       bridges: compiled.feat.bridges,
       civilBlocks: compiled.civil.civilBlocks,
     },
+    ambient,
   );
 
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
@@ -466,7 +468,14 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     zones: play.zones,
     civilBlocks: compiled.civil.civilBlocks,
     z3Civil: compiled.civil.z3Civil,
-    worldState: compileWorldLivingState(inputs.look, macro, compiled, play, structures),
+    worldState: compileWorldLivingState(
+      inputs.look,
+      inputs.ambient,
+      macro,
+      compiled,
+      play,
+      structures,
+    ),
     navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,
   };

@@ -4,6 +4,7 @@ import type { AcousticSpace } from '../../../project/structure/contract';
 import { structureFrameOffset } from '../../structure/meta/frame';
 import type { WorldCompiledSettlement } from '../contract';
 import { placementWorldPoint } from '../footprint';
+import type { LitBuilding } from './ambient';
 import type {
   WorldAnimal,
   WorldSoundCue,
@@ -11,7 +12,6 @@ import type {
   WorldSoundZone,
   WorldStageLevels,
 } from './lifeTypes';
-import type { LitBuilding } from './smoke';
 
 const levels = (
   dawn: number,

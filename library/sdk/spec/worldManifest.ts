@@ -17,6 +17,12 @@
  */
 
 import {
+  AMBIENT_EMITTER_SHAPES,
+  AMBIENT_PRESET_IDS,
+  type AmbientEmitterShape,
+  type AmbientPresetId,
+} from './ambient.ts';
+import {
   isWireRecord,
   wireOptional,
   wireRecordError,
@@ -200,6 +206,36 @@ const WORLD_ATMOSPHERE_MIST_WIRE = {
   density: wireRequired('finite'),
 } as const satisfies WireTable;
 
+/** Closed key set of one `worldState.life.ambientEmitters[]` entry. */
+const WORLD_AMBIENT_EMITTER_WIRE = {
+  preset: wireRequired('enum', AMBIENT_PRESET_IDS),
+  shape: wireRequired('enum', AMBIENT_EMITTER_SHAPES),
+  position: wireOptional('vec3'),
+  min: wireOptional('vec3'),
+  max: wireOptional('vec3'),
+  rateScale: wireRequired('positive'),
+  seed: wireRequired('index'),
+  stageMask: wireRequired('count'),
+  lightRef: wireOptional('text'),
+} as const satisfies WireTable;
+
+/** Declarative world ambient particle emitter emitted by the compiler collector. */
+export interface WorldAmbientEmitter {
+  readonly preset: AmbientPresetId;
+  readonly shape: AmbientEmitterShape;
+  /** World-space origin for `point` emitters. */
+  readonly position?: readonly [number, number, number];
+  /** World-space AABB min corner for `box` and `surface` emitters. */
+  readonly min?: readonly [number, number, number];
+  /** World-space AABB max corner for `box` and `surface` emitters. */
+  readonly max?: readonly [number, number, number];
+  readonly rateScale: number;
+  readonly seed: number;
+  /** Bitmask over `WORLD_TIME_STAGES` (`dawn=1`, `noon=2`, `golden_hour=4`, `night=8`). */
+  readonly stageMask: number;
+  readonly lightRef?: string;
+}
+
 /** Typed manifest `atmosphere` record (see `WORLD_ATMOSPHERE_WIRE`). */
 export interface WorldAtmosphereWire {
   readonly preset: string;
@@ -336,11 +372,43 @@ const checkLifeArchetypeList = (listed: unknown): readonly string[] => {
   return ids as readonly string[];
 };
 
+const checkAmbientEmitter = (raw: unknown, index: number): void => {
+  const label = `worldState.life.ambientEmitters[${index}]`;
+  const rec = checkWireRecord(raw, WORLD_AMBIENT_EMITTER_WIRE, label, true);
+  if (Number(rec.stageMask) > 15) failWorldWire(`${label}.stageMask must be in 1..15`);
+  if (rec.shape === 'point') {
+    if (!('position' in rec)) failWorldWire(`${label} point shape requires position`);
+    if ('min' in rec || 'max' in rec)
+      failWorldWire(`${label} point shape must not declare min/max`);
+    return;
+  }
+  if ('position' in rec)
+    failWorldWire(`${label} ${String(rec.shape)} shape must not declare position`);
+  if (!('min' in rec) || !('max' in rec)) {
+    failWorldWire(`${label} ${String(rec.shape)} shape requires min and max`);
+  }
+  const min = rec.min as readonly number[];
+  const max = rec.max as readonly number[];
+  if (min[0]! > max[0]! || min[1]! > max[1]! || min[2]! > max[2]!) {
+    failWorldWire(`${label} min must not exceed max`);
+  }
+};
+
+const checkLifeAmbientEmitters = (life: Readonly<Record<string, unknown>>): void => {
+  if ('smoke' in life) failWorldWire('worldState.life.smoke is removed; use ambientEmitters');
+  if (!('ambientEmitters' in life)) return;
+  if (!Array.isArray(life.ambientEmitters)) {
+    failWorldWire('worldState.life.ambientEmitters must be a list');
+  }
+  (life.ambientEmitters as readonly unknown[]).forEach(checkAmbientEmitter);
+};
+
 /** `worldState.life`: every resident names a listed archetype and every listed one is used. */
 const checkWorldLife = (state: unknown): void => {
   if (!isWireRecord(state) || !('life' in state)) return;
   const life = state.life;
   if (!isWireRecord(life)) return failWorldWire('worldState.life must be an object');
+  checkLifeAmbientEmitters(life);
   const listed = checkLifeArchetypeList(life.archetypes);
   const residents: readonly unknown[] = Array.isArray(life.residents) ? life.residents : [];
   const used = new Set<string>();
