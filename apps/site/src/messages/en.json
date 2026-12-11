@@ -5,7 +5,7 @@
   "copied": "Copied",
   "summary": "Ashfox is the open-source Assets as Code toolkit. Your coding agent writes models, structures, VFX, sprites and sound as source. Ashfox compiles and checks them, and you review the result in Git.",
   "pageTitle": "Assets as Code for coding agents",
-  "instruction": "Read https://ashfox.io/agent.md and set up Ashfox in this project, then ask what asset I want to build.",
+  "instruction": "Read {agentGuideUrl} and set up Ashfox in this project, then ask what asset I want to build.",
   "previewLabel": "Interactive 3D preview",
   "previewAssetLabel": "{title} interactive 3D preview",
   "dragModel": "Drag to orbit",

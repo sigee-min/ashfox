@@ -6,6 +6,9 @@ import { pathToFileURL } from 'node:url';
 import { escapeHtml } from '@ashfox/internal-contracts';
 import { createHash } from 'node:crypto';
 import { renderDocumentationPage } from '../src/templates/docs.mjs';
+import { renderAssetsPage } from '../src/templates/assets.mjs';
+import { renderLandingPage } from '../src/templates/landing.mjs';
+import { buildAgentPrompt, buildUseSnippets } from '../src/studio/snippets.js';
 import { pageShell } from '../src/templates/shell.mjs';
 import { loadAllDocumentation } from '../src/docs.mjs';
 import { localeRegistry } from '../src/locales.mjs';
@@ -43,7 +46,7 @@ const rejectsCatalogFixture = (mutate, expected) =>
   withCatalogFixture(mutate, (load) => assert.rejects(load(), expected));
 
 // Removing a consumer key from both locales used to pass parity checks.
-for (const key of ['copy', 'copied', 'studioPageRange', 'docsSearchLabel']) {
+for (const key of ['copy', 'copied', 'studioPageRange', 'docsSearchLabel', 'instruction']) {
   await rejectsCatalogFixture(
     (_, catalogs) => {
       for (const catalog of Object.values(catalogs)) delete catalog[key];
@@ -126,6 +129,14 @@ await rejectsCatalogFixture((registry) => {
 await rejectsCatalogFixture((_, catalogs) => {
   catalogs.ko.copied = '   ';
 }, /Missing or invalid translation: messages\/ko.json:copied/);
+for (const code of ['en', 'ko']) {
+  await rejectsCatalogFixture(
+    (_, catalogs) => {
+      catalogs[code].instruction = 'Read a hardcoded URL instead.';
+    },
+    new RegExp(`Invalid placeholders in messages/${code}.json:instruction`),
+  );
+}
 
 const assertLocaleLinks = (
   html,
@@ -152,6 +163,54 @@ const localizedRoutes = (route) => [
   ['en', route],
   ['ko', `/ko${route}`],
 ];
+
+// A deployment override drives canonical URLs, both landing copy bars, and
+// the guide URL projected into Studio for both agent-copy entry points.
+for (const siteOrigin of ['https://preview.example:8443', 'http://localhost:4173/']) {
+  const origin = new URL(siteOrigin).origin;
+  const config = { siteOrigin };
+  const guide = `${origin}/agent.md`;
+  const entry = {
+    domain: 'model',
+    sourceHref: '/showcase/fox%20sample.ashfox?raw=1',
+    outputHref: '/media/catalog/fox.glb',
+  };
+  const assets = { css: '/style.css', js: '/site.js', social: { landing: '/og.png' } };
+  for (const locale of localeRegistry.locales) {
+    const options = { assets, config, locale };
+    const landing = renderLandingPage(options);
+    const studio = renderAssetsPage({ ...options, catalog: [] });
+    for (const [html, route] of [
+      [landing, '/'],
+      [studio, '/assets/'],
+    ]) {
+      assertLocaleLinks(html, {
+        canonicalPath: locale.prefix + route,
+        routes: localizedRoutes(route),
+        defaultPath: route,
+        siteOrigin: origin,
+      });
+    }
+    const instruction = escapeHtml(
+      siteMessages(locale).instruction.replace('{agentGuideUrl}', guide),
+    );
+    assert.deepEqual(instruction.match(/https?:\/\/\S+/g), [guide]);
+    assert.deepEqual(
+      [...landing.matchAll(/data-instruction="([^"]+)"/g)].map((m) => m[1]),
+      [instruction, instruction],
+    );
+    assert.deepEqual(
+      [...landing.matchAll(/class="prompt-text">([^<]*)</g)].map((m) => m[1]),
+      [instruction, instruction],
+    );
+    const bootstrap = studio.match(/data-agent-guide-url="([^"]+)"/u)?.[1];
+    assert.equal(bootstrap, guide);
+    const prompt = buildAgentPrompt(entry, locale.code, bootstrap);
+    assert.deepEqual(prompt.match(/https?:\/\/\S+/g), [guide, origin + entry.sourceHref]);
+    assert.equal(buildUseSnippets(entry, locale.code, {}, bootstrap)[0].code, prompt);
+    assert.throws(() => buildAgentPrompt(entry, locale.code, undefined), TypeError);
+  }
+}
 
 const shellArgs = {
   active: 'product',

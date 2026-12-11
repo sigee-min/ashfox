@@ -3,10 +3,12 @@ import { readNineSliceInsets } from './stage2d.js';
 
 const THREE_PKG = 'three';
 
-export const buildAgentPrompt = (entry, lang) =>
-  lang === 'ko'
-    ? `https://ashfox.io/agent.md 를 읽고 https://ashfox.io${entry.sourceHref} 예제를 참고해 비슷한 에셋을 만들어 줘.`
-    : `Read https://ashfox.io/agent.md and use https://ashfox.io${entry.sourceHref} as reference to build a matching ${entry.domain} asset.`;
+export const buildAgentPrompt = (entry, lang, agentGuideUrl) => {
+  const sourceUrl = new URL(entry.sourceHref, agentGuideUrl).href;
+  return lang === 'ko'
+    ? `${agentGuideUrl} 를 읽고 ${sourceUrl} 예제를 참고해 비슷한 에셋을 만들어 줘.`
+    : `Read ${agentGuideUrl} and use ${sourceUrl} as reference to build a matching ${entry.domain} asset.`;
+};
 
 /** CLI lines mirror the CLI argument contract: one source positional plus --json. */
 export const buildCliSnippet = (entry) =>
@@ -149,11 +151,11 @@ sprite.texture = preload("res://assets/${file}")
 sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST`;
 };
 
-export const buildUseSnippets = (entry, lang, copy) => [
+export const buildUseSnippets = (entry, lang, copy, agentGuideUrl) => [
   {
     id: 'agent',
     label: copy.useAgentPrompt || 'Agent Prompt',
-    code: buildAgentPrompt(entry, lang),
+    code: buildAgentPrompt(entry, lang, agentGuideUrl),
   },
   {
     id: 'cli',

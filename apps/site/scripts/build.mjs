@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import stableRelease from '../../../scripts/release/stable.js';
 import { loadAllDocumentation } from '../src/docs.mjs';
 import { localeRegistry } from '../src/locales.mjs';
+import { agentGuidePath } from '../src/templates/shell.mjs';
 import {
   renderAssetsPage,
   renderDocumentationPage,
@@ -120,7 +121,7 @@ const main = async () => {
     buildLandingOutputs(repoRoot),
     buildBaseStaticAssets({ sourceRoot, outputRoot }),
     loadAllDocumentation(docsRoot),
-    readFile(path.join(docsRoot, 'agent.md'), 'utf8'),
+    readFile(path.join(docsRoot, agentGuidePath), 'utf8'),
     copyNativeSources(repoRoot, outputRoot, 'showcase'),
   ]);
   const agentGuide = stableRelease.interpolateStableDocPlaceholders(agentRaw, config.stable);
@@ -128,7 +129,7 @@ const main = async () => {
   const [{ catalog, stdlibMeta }, docsByLocale] = await Promise.all([
     bundleLandingAndStudio({ repoRoot, outputRoot, assets, landingBuilt: true }),
     buildDocsSearch({ documents, locales: localeRegistry.locales, outputRoot, assets }),
-    writeFile(path.join(outputRoot, 'agent.md'), agentGuide),
+    writeFile(path.join(outputRoot, agentGuidePath), agentGuide),
   ]);
 
   await Promise.all([

@@ -27,9 +27,9 @@ const preview = initStage2d({
 const show = (meta) => {
   const entry = { id: 'panel', domain: 'sprite', outputHref: '/media/catalog/panel.png', meta };
   preview.show(entry, 'en');
-  return buildUseSnippets(entry, 'en', {}).find((snippet) => snippet.id === 'godot').code;
+  const snippets = buildUseSnippets(entry, 'en', {}, 'https://example.test/agent.md');
+  return snippets.find((snippet) => snippet.id === 'godot').code;
 };
-
 const asymmetric = { left: 4, top: 6, right: 8, bottom: 10 };
 const ninePatchPrefix = `var panel := NinePatchRect.new()
 panel.texture = preload("res://assets/panel.png")
