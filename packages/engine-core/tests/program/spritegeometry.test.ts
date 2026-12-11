@@ -183,11 +183,18 @@ const measureSinglePassExpectedCounts = (doc: SpriteDocument) => {
   const bladeLayer = wrapped.item.layers[1] as Extract<SpriteLayer, { readonly op: 'shape' }>;
   const partLayer = wrapped.item.layers[2] as Extract<SpriteLayer, { readonly op: 'part' }>;
   const eraseLayer = wrapped.item.layers[5] as Extract<SpriteLayer, { readonly op: 'erase' }>;
+  // The blade and sheen clip to the ellipse, so its single pass also retains the probe margin.
   const ellipseSdf = rasterizeSdfLayer(
     (px, py) => evalShapeSdf(ellipseLayer.shape, px, py, w, h, ellipseLayer.mirror),
     w,
     h,
     shapeBounds(ellipseLayer.shape, w, h, ellipseLayer.mirror, ellipseLayer.feather ?? 0),
+    null,
+    0,
+    ellipseLayer.feather ?? 0,
+    false,
+    undefined,
+    true,
   ).sdf;
   rasterizeSdfLayer(
     (px, py) => evalShapeSdf(bladeLayer.shape, px, py, w, h, bladeLayer.mirror),
