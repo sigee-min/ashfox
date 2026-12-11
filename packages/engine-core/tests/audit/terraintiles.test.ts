@@ -21,6 +21,138 @@ import {
   type TileSurface,
 } from '../../src/export/targets/gltf/world/worldAtlasPbr';
 
+const seamFixture = (size: number) => {
+  const pixel = (x: number, y: number): readonly [number, number, number, number] => {
+    const h = [0, 1, 3, 4][x % 4]!;
+    const v = y % 2;
+    return [40 + 10 * h + 3 * v, 70 + 4 * h + 8 * v, 90 + 2 * h + 6 * v, 255 * v];
+  };
+  const surface = (sample: (x: number, y: number) => readonly number[]): TileStyleSurface => {
+    const rgba = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) rgba.set(sample(x, y), (y * size + x) * 4);
+    }
+    return {
+      size,
+      rgba,
+      height: null,
+      roughness: null,
+      regions: Array.from({ length: size * size }, () => 'surface'),
+    };
+  };
+  return {
+    id: 'seam-probe',
+    surface: surface(pixel),
+    hard: false,
+    left: surface((_, y) => pixel(0, y)),
+    right: surface((_, y) => {
+      const [r, g, b, a] = pixel(size - 1, y);
+      return y % 2 ? [r + 80, g - 32, b + 16, 255 - a] : [r + 50, g - 10, b + 4, 255 - a];
+    }),
+    above: surface((x) => pixel(x, 0)),
+    below: surface((x) => {
+      const [r, g, b, a] = pixel(x, size - 1);
+      return [r + 3, g - 8, b + 6, 255 - a];
+    }),
+  };
+};
+
+const edgeOnly = (
+  surface: TileStyleSurface,
+  onEdge: (x: number, y: number) => boolean,
+): TileStyleSurface => ({
+  ...surface,
+  rgba: new Proxy(surface.rgba, {
+    get(target, property) {
+      assert.equal(typeof property, 'string');
+      const byte = Number(property);
+      assert.ok(Number.isInteger(byte) && byte >= 0 && byte < target.length && byte % 4 < 3);
+      const pixel = Math.floor(byte / 4);
+      assert.ok(
+        onEdge(pixel % surface.size, Math.floor(pixel / surface.size)),
+        'continuing tile must not read interior pixels',
+      );
+      return target[byte];
+    },
+  }),
+});
+
+// Pre-change scores: uneven horizontal contrasts, distinct vertical contrasts, and alpha changes.
+for (const [size, ratio, bias] of [
+  [4, 6, 0.842],
+  [128, 1.5, 0.446],
+] as const) {
+  const input = seamFixture(size);
+  const seam = (report: ReturnType<typeof evaluateTileStyle>) =>
+    report.gates.find((g) => g.id === 'edge_seams');
+  const ordinary = evaluateTileStyle(input);
+  assert.deepEqual(seam(ordinary), { id: 'edge_seams', value: ratio, limit: 1.35, passed: false });
+  assert.equal(seam(evaluateTileStyle({ ...input, below: null }))?.value, ratio);
+  assert.deepEqual(seam(evaluateTileStyle({ ...input, right: null })), {
+    id: 'edge_seams',
+    value: 1,
+    limit: 1.35,
+    passed: true,
+  });
+  const disconnected = evaluateTileStyle({
+    ...input,
+    left: edgeOnly(input.left, () => false),
+    right: null,
+    above: edgeOnly(input.above, () => false),
+    below: null,
+  });
+  assert.deepEqual(seam(disconnected), { id: 'edge_seams', value: 0, limit: 1.35, passed: true });
+  assert.deepEqual(
+    ordinary.gates.find((g) => g.id === 'edge_line_bias'),
+    {
+      id: 'edge_line_bias',
+      value: bias,
+      limit: 1.35,
+      passed: true,
+    },
+  );
+  assert.deepEqual(
+    evaluateTileStyle({
+      ...input,
+      left: edgeOnly(input.left, (x) => x === size - 1),
+      right: edgeOnly(input.right, (x) => x === 0),
+      above: edgeOnly(input.above, (_, y) => y === size - 1),
+      below: edgeOnly(input.below, (_, y) => y === 0),
+    }),
+    ordinary,
+  );
+}
+
+// A zero interior baseline still fails closed for both identical and differing continuations.
+{
+  const { surface } = seamFixture(4);
+  surface.rgba.fill(100);
+  const different = { ...surface, rgba: new Uint8Array(surface.rgba.length).fill(120) };
+  for (const [right, value] of [
+    [surface, NaN],
+    [different, Infinity],
+  ] as const) {
+    const report = evaluateTileStyle({
+      id: 'zero-contrast',
+      surface,
+      hard: false,
+      left: null,
+      right,
+      above: null,
+      below: null,
+    });
+    assert.deepEqual(
+      report.gates.find((g) => g.id === 'edge_seams'),
+      {
+        id: 'edge_seams',
+        value,
+        limit: 1.35,
+        passed: false,
+      },
+    );
+  }
+}
+
 const surfaces = compileTerrainTileSurfaces();
 const HARD_MODULES = new Set(['stone', 'gravel', 'cliff', 'basalt', 'cave', 'wood']);
 
