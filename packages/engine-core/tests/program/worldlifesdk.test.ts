@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createWorldLifeController } from '../../../../library/sdk/three/adapters/v185';
-import { updateObservationLife } from '../../../render-core/src/worldRender';
+import { ObservationStage } from '../../../render-core/src/worldLook';
 import { resolveWorldObservationLook } from '../../../render-core/src/observation/contract';
 import { WORLD_WEATHER_PRESETS } from '../../src/exports/worldSdk';
 import { syntheticNpcKit } from '../support/npckit';
@@ -41,12 +41,13 @@ const testObservationLife = (): void => {
       nightLights: [],
     };
     const calls: string[] = [];
-    const atmo: Parameters<typeof updateObservationLife>[0] = {
+    const atmo: Parameters<ObservationStage['apply']>[0] = {
       setStage(stage, opts) {
         assert.equal(stage, night);
         assert.deepEqual(opts, { weatherMultiplier: weather.fogMultiplier, bake: true });
         calls.push('stage');
       },
+      resetStage: () => true,
       setEnabled(enabled) {
         assert.equal(enabled, true);
         calls.push('enable');
@@ -56,14 +57,13 @@ const testObservationLife = (): void => {
         calls.push('sky');
         return new THREE.Color(night.skyColor);
       },
-      update(view, dt) {
+      updateStill(view) {
         assert.equal(view, camera);
-        assert.equal(dt, 0);
         calls.push('update');
       },
     };
     assert.equal(
-      updateObservationLife(atmo, state, 'night', look, life, camera),
+      new ObservationStage().apply(atmo, state, 'night', look, life, camera).windSpeed,
       weather.windSpeed,
     );
     assert.deepEqual(calls, ['stage', 'enable', 'sky', 'update']);
@@ -260,6 +260,50 @@ const testSeatedResidentPlaysSit = (): void => {
   life.dispose();
 };
 
+const testResetRestoresInitialState = (): void => {
+  const staticLife = lifeOf({
+    ...LIFE,
+    animals: [],
+    archetypes: [],
+    residents: [],
+  });
+  staticLife.update(1, 'noon', { x: 1, z: 0 }, { x: 0, z: 0 }, undefined, undefined, 'clear');
+  const smoke = uniformsOf(meshOf(staticLife.group, 'ashfoxWorldParticles_puff_alpha'));
+  const birds = uniformsOf(meshOf(staticLife.group, 'ashfoxWorldBirds'));
+  const initialSmoke = [
+    smoke.uTime!.value,
+    smoke.uStage!.value.toArray(),
+    smoke.uWind!.value.toArray(),
+  ];
+  const initialBirds = [
+    birds.uTime!.value,
+    birds.uStage!.value.toArray(),
+    birds.uWind!.value.toArray(),
+  ];
+
+  staticLife.update(5, 'night', { x: 4, z: 2 }, { x: 0, z: 0 }, undefined, undefined, 'rain');
+  assert.notDeepEqual(
+    [smoke.uTime!.value, smoke.uStage!.value.toArray(), smoke.uWind!.value.toArray()],
+    initialSmoke,
+  );
+  assert.notDeepEqual(
+    [birds.uTime!.value, birds.uStage!.value.toArray(), birds.uWind!.value.toArray()],
+    initialBirds,
+  );
+
+  staticLife.reset();
+  staticLife.update(1, 'noon', { x: 1, z: 0 }, { x: 0, z: 0 }, undefined, undefined, 'clear');
+  assert.deepEqual(
+    [smoke.uTime!.value, smoke.uStage!.value.toArray(), smoke.uWind!.value.toArray()],
+    initialSmoke,
+  );
+  assert.deepEqual(
+    [birds.uTime!.value, birds.uStage!.value.toArray(), birds.uWind!.value.toArray()],
+    initialBirds,
+  );
+  staticLife.dispose();
+};
+
 testSeatedResidentPlaysSit();
 testObservationLife();
 testSmokeFollowsHourAndWind();
@@ -267,6 +311,7 @@ testResidentKeepsTheirDay();
 testChangeOfRouteIsNeverSeen();
 testResidentClipsFollowActivity();
 testProxiesAreOptionalAndCulled();
+testResetRestoresInitialState();
 testDisposeLeavesNothing();
 testResidentsFailClosed();
 console.log('worldlifesdk tests ok');

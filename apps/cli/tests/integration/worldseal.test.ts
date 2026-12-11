@@ -5,6 +5,7 @@ import path from 'node:path';
 import { mock } from 'node:test';
 import { readSingleSnapshot, type Snapshot } from '@ashfox/asset-build';
 import type { WorldGltfBundle } from '@ashfox/engine-core';
+import { runMediaCommand } from '../../src/observe/cli';
 import { prepare, prepareObservation, sealObservation } from '../../src/observe/prepare';
 import { prepareWorker } from '../../src/observe/worker';
 import { startPreparedWorldAssetServer } from '../../src/observe/worldAssets';
@@ -94,6 +95,51 @@ const verifyBoundaries = ({ file, root, memory }: Fixture): void => {
   );
 };
 
+const verifySingleSealInvocation = async (fixture: Fixture, temp: string): Promise<void> => {
+  const prepareMod: typeof import('../../src/observe/prepare') = require('../../src/observe/prepare');
+  const operationsMod: typeof import('../../src/observe/operations') = require('../../src/observe/operations');
+  const workerMod: typeof import('../../src/observe/worker') = require('../../src/observe/worker');
+  const sealSpy = mock.fn(prepareMod.sealObservation);
+  const workerSpy = mock.fn(workerMod.prepareWorker);
+  const renderSpy = mock.fn(async () => ({ mime: 'image/png', bytes: Uint8Array.of(137, 80) }));
+  const sealHook = mock.getter(prepareMod, 'sealObservation', () => sealSpy);
+  const renderHook = mock.getter(operationsMod, 'renderMedia', () => renderSpy);
+  const workerHook = mock.getter(workerMod, 'prepareWorker', () => workerSpy);
+  const stubWorker = path.join(temp, 'single-seal-worker.cjs');
+  fs.writeFileSync(
+    stubWorker,
+    `
+    const { parentPort } = require('node:worker_threads');
+    parentPort.postMessage({
+      ok: true,
+      value: { kind: 'world', revision: 'candidate', declarations: { outputs: [], previews: [] }, files: [] },
+    });
+  `,
+  );
+  const outPng = path.join(temp, 'single-seal.png');
+  const controller = new AbortController();
+  try {
+    await runMediaCommand(
+      ['render', fixture.file, '--view', 'perspective', '--output', outPng],
+      stubWorker,
+      controller.signal,
+    );
+    assert.equal(sealSpy.mock.callCount(), 1, 'render invocation must seal exactly once');
+    assert.equal(workerSpy.mock.callCount(), 1);
+    const sealed = sealSpy.mock.calls[0]?.result;
+    assert.ok(sealed, 'single seal returned a snapshot');
+    assert.equal(
+      workerSpy.mock.calls[0]?.arguments[1],
+      sealed,
+      'prepareWorker must reuse the single sealed snapshot',
+    );
+  } finally {
+    workerHook.mock.restore();
+    renderHook.mock.restore();
+    sealHook.mock.restore();
+  }
+};
+
 const verifyStaleWorker = async (fixture: Fixture, temp: string): Promise<void> => {
   const { file, root, memory } = fixture;
   const child = path.join(root, SHARED);
@@ -106,9 +152,18 @@ const verifyStaleWorker = async (fixture: Fixture, temp: string): Promise<void> 
     parentPort.postMessage({ ok: true, value: { kind: 'world', revision: 'candidate', files: [] } });
   `,
   );
-  await assert.rejects(prepareWorker(staleWorker, { file }, new AbortController().signal), {
-    code: 'observe.stale',
-  });
+  await assert.rejects(
+    prepareWorker(
+      staleWorker,
+      sealObservation({ file }),
+      new AbortController().signal,
+      undefined,
+      file,
+    ),
+    {
+      code: 'observe.stale',
+    },
+  );
   assert.notEqual(sealObservation({ file }).hash, sealObservation(memory).hash);
 };
 
@@ -209,24 +264,25 @@ const verifyAbsentCanopy = async (bundle: WorldGltfBundle): Promise<void> => {
 };
 
 const assertPreparedFromSealed = async (disk: Snapshot, inline: Snapshot): Promise<void> => {
-  const options = { previewView: 'top_wide' };
-  const sync = prepare(disk, options);
-  const async = await prepareObservation(inline, options);
-  const asyncDisk = await prepareObservation(disk, options);
-  assert.equal(sync.kind, 'world');
-  assert.equal(async.kind, 'world');
-  assert.equal(sync.revision, disk.hash);
-  assert.equal(async.revision, inline.hash);
-  assert.equal(sync.files, disk.files);
-  assert.equal(async.files, inline.files);
-  assert.equal(asyncDisk.files, disk.files);
-  assert.equal(asyncDisk.revision, disk.hash);
-  assert.equal(sync.worldView?.world.heightfield.chunksPerAxis, 2);
-  assert.deepEqual(sync.worldView?.world.settlements, async.worldView?.world.settlements);
+  const options = { previewViews: ['top_wide'] } as const;
+  const diskPrepared = await prepareObservation(disk, options);
+  const inlinePrepared = await prepareObservation(inline, options);
+  assert.equal(diskPrepared.kind, 'world');
+  assert.equal(inlinePrepared.kind, 'world');
+  assert.equal(diskPrepared.revision, disk.hash);
+  assert.equal(inlinePrepared.revision, inline.hash);
+  assert.equal(diskPrepared.files, disk.files);
+  assert.equal(inlinePrepared.files, inline.files);
+  assert.equal(diskPrepared.worldView?.world.heightfield.chunksPerAxis, 2);
+  assert.deepEqual(
+    diskPrepared.worldView?.world.settlements,
+    inlinePrepared.worldView?.world.settlements,
+  );
   const full = prepare(disk);
   assert.equal(full.files, disk.files);
   assert.equal(full.product?.kind, 'world');
   const { world, bundle, sourcePath } = full.product;
+  assert.deepEqual(world.settlements, diskPrepared.worldView?.world.settlements);
   const server = await startWorldAssetServer(world, bundle, {
     sourcePath,
     files: full.files,
@@ -284,6 +340,7 @@ const run = async (): Promise<void> => {
     const fixture = createInputs(temp);
     const { disk, inline } = sealInputs(fixture);
     verifyBoundaries(fixture);
+    await verifySingleSealInvocation(fixture, temp);
     await verifyStaleWorker(fixture, temp);
     await verifyNoSourceReads(fixture, disk, inline);
   } finally {

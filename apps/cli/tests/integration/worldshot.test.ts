@@ -5,7 +5,7 @@ import { runInThisContext } from 'node:vm';
 import * as THREE from 'three';
 import type { AssetDeclarations, DeclaredPreviewSpec } from '@ashfox/engine-core';
 import type { WorldObservationLook } from '@ashfox/render-core/observation/contract';
-import type { updateObservationLife } from '../../../../packages/render-core/src/worldRender';
+import type { ObservationStage } from '../../../../packages/render-core/src/worldLook';
 import { bundleWorldRender, declaredWorldShot, renderShot } from './support/worldcapture';
 
 const framing = {
@@ -28,16 +28,19 @@ const cases: readonly {
   readonly preview: DeclaredPreviewSpec;
   readonly expectedLook: WorldObservationLook;
   readonly withoutLife: boolean;
+  readonly atlasAudit: boolean;
 }[] = [
   {
     preview: { ...declaredFraming, name: 'npc_closeup', stage: 'noon' },
     expectedLook: { weather: 'clear', wetness: 0, rain: 0, reflections: 'off' },
     withoutLife: true,
+    atlasAudit: false,
   },
   {
     preview: { ...declaredFraming, name: 'night', stage: 'night' },
     expectedLook: { weather: 'clear', wetness: 0, rain: 0, reflections: 'off' },
     withoutLife: false,
+    atlasAudit: true,
   },
   {
     preview: {
@@ -51,6 +54,7 @@ const cases: readonly {
     },
     expectedLook: { weather: 'rain', wetness: 0.8, rain: 0.65, reflections: 'puddle_env' },
     withoutLife: false,
+    atlasAudit: false,
   },
 ];
 
@@ -62,19 +66,20 @@ const servers = { manifestUrl: 'https://example.invalid/world.json', structures:
 const png = Buffer.from('test frame');
 
 /** The actual browser bundle must not capture render-only audit state in its life updater. */
-const verifyBundledLifeUpdate = async (atlasAudit: boolean): Promise<void> => {
-  const source = await bundleWorldRender(atlasAudit);
+const verifyBundledLifeUpdate = async (): Promise<void> => {
+  const source = await bundleWorldRender();
   const observer = runInThisContext(`(() => { ${source}\nreturn WorldTextureTest; })()`) as {
-    readonly updateObservationLife: typeof updateObservationLife;
+    readonly ObservationStage: typeof ObservationStage;
   };
   const group = new THREE.Group();
   const calls: string[] = [];
-  observer.updateObservationLife(
+  new observer.ObservationStage().apply(
     {
       setStage() {},
+      resetStage: () => true,
       setEnabled: () => true,
       getSkyColor: () => new THREE.Color(),
-      update: () => {
+      updateStill: () => {
         calls.push('atmosphere');
       },
     },
@@ -87,6 +92,7 @@ const verifyBundledLifeUpdate = async (atlasAudit: boolean): Promise<void> => {
       update: () => {
         calls.push('life');
       },
+      reset() {},
       dispose() {},
     },
     new THREE.PerspectiveCamera(),
@@ -108,16 +114,15 @@ for (const viewKind of ['model', 'structure'] as const) {
 for (const { preview } of cases) assert.equal(buildPreviewView(preview).fov, expectedFov);
 
 const run = async (): Promise<void> => {
-  await verifyBundledLifeUpdate(false);
-  await verifyBundledLifeUpdate(true);
-  for (const { preview, expectedLook, withoutLife } of cases) {
+  await verifyBundledLifeUpdate();
+  for (const { preview, expectedLook, withoutLife, atlasAudit } of cases) {
     const shot = declaredWorldShot({ declarations }, preview.name);
     const frame = await renderShot(
       {
         evaluate: async (expression) => {
           // Inspect the exact serialized transport before it crosses into WebGL.
           const call =
-            /^WorldTextureTest\.renderWorldObservation\((.*), (\d+), (\d+), (true|false)\)$/.exec(
+            /^WorldTextureTest\.renderWorldObservation\((.*), (\d+), (\d+), (true|false), (true|false)\)$/.exec(
               expression,
             );
           assert.ok(call);
@@ -129,13 +134,14 @@ const run = async (): Promise<void> => {
             stage: preview.stage,
             look: expectedLook,
           });
-          assert.deepEqual(call.slice(2), ['160', '100', String(withoutLife)]);
+          assert.deepEqual(call.slice(2), ['160', '100', String(withoutLife), String(atlasAudit)]);
           return { data: png.toString('base64') };
         },
       },
       { ...shot, withoutLife },
       servers,
       false,
+      atlasAudit,
     );
     assert.deepEqual(frame, png);
   }

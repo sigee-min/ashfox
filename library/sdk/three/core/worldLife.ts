@@ -78,6 +78,8 @@ export interface AshfoxWorldLifeController {
     skyColor?: THREE.Color,
     weather?: string,
   ): void;
+  /** Reset stateless GPU life clocks and particles for an independent still capture. */
+  reset(): void;
   dispose(): void;
 }
 
@@ -365,6 +367,17 @@ export function createWorldLifeController(
       npcs?.draw(step, viewer, viewRadius, lanternLevel);
       vehicles?.draw(step, timeStage, viewer, viewRadius, lanternLevel);
       frame.snap = false;
+    },
+    reset() {
+      if (isDisposed) return;
+      uniforms.time.value = 0;
+      uniforms.stage.value.set(0, 0, 0, 0);
+      uniforms.wind.value.set(0, 0);
+      uniforms.light.value.set(1, 1, 1);
+      frame.dt = 0;
+      frame.stage = '';
+      frame.snap = true;
+      particles?.reset();
     },
     dispose() {
       if (isDisposed) return;

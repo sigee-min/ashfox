@@ -50,6 +50,8 @@ export interface AshfoxWorldParticlesController {
     weather?: string,
   ): void;
   setQuality(tier: LookQualityTier): void;
+  /** Reset particle clock and culling state for an independent still capture. */
+  reset(): void;
   getStats(): AshfoxWorldParticleStats;
   dispose(): void;
 }
@@ -992,6 +994,22 @@ export function createWorldParticlesController(
         const bucket = buckets[b]!;
         if (bucket.mesh.visible && bucket.geometry.instanceCount > 0) drawCalls += 1;
       }
+    },
+    reset() {
+      if (disposed) return;
+      uniforms.time.value = 0;
+      uniforms.stage.value.set(0, 1, 0, 0);
+      uniforms.wind.value.set(PARTICLE_CALM_WIND.x, PARTICLE_CALM_WIND.z);
+      uniforms.skyTint.value.set(1, 1, 1);
+      snap = true;
+      lastStageName = '';
+      stageSettled = false;
+      hadSkyColor = false;
+      scratch.prevAlloc.fill(-1);
+      scratch.cullValid = false;
+      visibleEmitters = 0;
+      visibleParticles = 0;
+      drawCalls = 0;
     },
     getStats() {
       return {

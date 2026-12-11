@@ -10,7 +10,7 @@
 | `init <new-folder> [--json]` | 새 폴더 | 오프라인 표준 스타터 (`assets/{models,sprites,sounds,structures,module}/`) |
 | `doctor [--json]` | 없음 | 실행 환경 준비 상태·기계 판독 계약 |
 | `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]` | `.ashfox` 진입점, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` 또는 빌드 디렉터리 | 원본 검증·선언 검사·품질 감사 또는 빌드 무결성 검사 |
-| `render <input> [--view <name>] [--output <file>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` 원본 (`--stdin` / `--input-json` 지원) | 선언된 `preview [name]` 블록에서 렌더링한 PNG 또는 GIF |
+| `render <input> [--view <name> ...] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` 원본 (`--stdin` / `--input-json` 지원) | 선언된 `preview [name]` 블록에서 렌더링한 PNG·GIF 또는 `<view>.png` 디렉터리 |
 | `build <input> [--json] [--no-cache] [--strict] [--sdk three\|unity\|godot] [--set <key=value>]` | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs` | `outputs { ... }` 선언 또는 워크스페이스 출력, `<target>.hooks.json` 및 선택적 런타임 SDK·훅 스키마 빌드 |
 | `dev <input> [--port 4173] [--no-open]` | `.ashfox` 진입점, `.ashfoxworkspace` 또는 `.ashfoxworkspace.mjs` | 감시 서버와 Three.js 뷰어 실행: 워크스페이스의 모든 진입점 선택(`?entry=package/entry`), 모델 클립·VFX·사운드 변형 재생, SSE 자동 새로고침과 클릭 검사. 저장할 때마다 바뀐 진입점만 서버 스레드 밖에서 다시 컴파일 |
 | `library <command> [args] [--json]` | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | 내장 표준 라이브러리(`std/*`) 검색·목록 조회·원문 확인·`assets/module/`로 꺼내기(eject) |
@@ -69,7 +69,7 @@ SIGINT·SIGTERM은 진행 작업을 취소하고 이전 선택 빌드를 보존�
 
 ## 미디어 뷰 렌더링
 
-`render`는 단일 `.ashfox` 소스(파일, `--stdin`, `--input-json`)를 받아 소스에 선언된 `preview <name> { ... }` 뷰(`--view <name>`, 기본 `default`)를 렌더링하며 stdout이나 `--output <file>`에 바이트를, stderr에 JSON 오류를 씁니다.
+`render`는 단일 `.ashfox` 소스(파일, `--stdin`, `--input-json`)를 받아 소스에 선언된 `preview <name> { ... }` 뷰(`--view <name>`, 기본 `default`)를 렌더링하며 stdout이나 새 `--output <file>`에 바이트를, stderr에 JSON 오류를 씁니다. 월드 소스에서는 중복되지 않은 `--view <name>`을 여러 번 지정해 한 번에 여러 뷰를 렌더링할 수 있으며, 이 경우 `--output <dir>`가 필수이고 디렉터리에 뷰별 `<view>.png` 파일을 씁니다(기존 파일은 덮어쓰지 않음).
 선언 필드와 메모리 입력 예제는 [렌더링과 확인](observe.md)을 참고하세요.
 
 | 명령 | 출력 | 오류 채널 |

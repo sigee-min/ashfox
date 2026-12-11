@@ -10,7 +10,7 @@ After [installation](install.md), use `ashfox` in the consuming project. All exa
 | `init <new-folder> [--json]` | New folder | Offline canonical starter sources (`assets/{models,sprites,sounds,structures,module}/`) |
 | `doctor [--json]` | None | Runtime readiness and machine-readable contract |
 | `check <input> [--json] [--no-cache] [--stdin] [--input-json] [--name <name>]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs`, or build folder | Source validation, inspection, quality audit, or build integrity check |
-| `render <input> [--view <name>] [--output <file>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` source (`--stdin` / `--input-json` supported) | PNG still image or animated GIF rendered from declared `preview [name]` blocks |
+| `render <input> [--view <name> ...] [--output <file-or-dir>] [--stdin] [--input-json] [--name <name>]` | `.ashfox` source (`--stdin` / `--input-json` supported) | PNG still image, animated GIF, or `<view>.png` directory rendered from declared `preview [name]` blocks |
 | `build <input> [--json] [--no-cache] [--strict] [--sdk three\|unity\|godot] [--set <key=value>]` | `.ashfox` entry, `.ashfoxworkspace`, `.ashfoxworkspace.mjs` | Compiled outputs declared via `outputs { ... }` or workspace configuration, `<target>.hooks.json`, and optional runtime SDK + hook schemas |
 | `dev <input> [--port 4173] [--no-open]` | `.ashfox` entry, `.ashfoxworkspace`, or `.ashfoxworkspace.mjs` | Live watch server + Three.js viewer: pick any workspace entry (`?entry=package/entry`), play model clips, VFX and sound variants, SSE reload and click-to-inspect source refs; each save recompiles only changed entries, off the server thread |
 | `library <command> [args] [--json]` | `list`, `[ns] search <query> [--domain <d>] [--kind <k>] [--limit <n>]`, `<ns> list [prefix]`, `<ns> show <module>`, `<ns> eject <module> [--to dir] [--force]` | Browse, search, inspect, or eject embedded standard-library modules (`std/*`) into `assets/module/` |
@@ -18,7 +18,7 @@ After [installation](install.md), use `ashfox` in the consuming project. All exa
 
 `init`, `doctor`, `check`, `build`, `library`, and `docs` support `--json` using the `ashfox-cli-result` envelope (`check`/`build` always return JSON; `library`/`docs` default to readable text unless `--json` is passed).
 `help` is human-readable; use `doctor --json` for agents to inspect the complete contract.
-`render` writes binary media to stdout (or `--output <file>`) and JSON diagnostics to stderr.
+`render` writes binary media to stdout (or `--output <file>`, or `--output <dir>` for multiple world views) and JSON diagnostics to stderr.
 There is no `export`, `clean`, or automatic game-install command.
 
 ## First-run commands
@@ -130,7 +130,7 @@ arrives. The CLI never rolls back a completed successful publication.
 
 ## Render media views
 
-`render` operates on single `.ashfox` sources (file, `--stdin`, or `--input-json`), selecting a named `preview <name> { ... }` declared in the source via `--view <name>` (defaulting to `preview default` or built-in defaults), and writing raw bytes to stdout or `--output <file>` with JSON errors to stderr (`{ok:false, error:{code, message, file, location, hint, diagnostics}}`). An unknown `--view` lists the declared views with a did-you-mean suggestion.
+`render` operates on single `.ashfox` sources (file, `--stdin`, or `--input-json`), selecting a named `preview <name> { ... }` declared in the source via `--view <name>` (defaulting to `preview default` or built-in defaults), and writing raw bytes to stdout or a new `--output <file>` with JSON errors to stderr (`{ok:false, error:{code, message, file, location, hint, diagnostics}}`). For world sources, `--view <name>` may be repeated with distinct names to render multiple views in one invocation; this requires `--output <dir>` and writes one `<view>.png` file per view (never overwriting existing files). An unknown `--view` lists the declared views with a did-you-mean suggestion.
 See [Render and check one asset](observe.md) for preview block declarations, memory inputs (`--stdin`, `--input-json`), and headless Chrome options.
 
 | Command  | Output                                                           | Error channel |

@@ -1,9 +1,54 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { parseGlbBytes } from '../../../render-core/src/glbLoad';
+import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { disposeGlbTree, parseGlbBytes } from '../../../render-core/src/glbLoad';
+import { isThreeMesh, isThreeStandardMaterial } from '../../../render-core/src/threeGuards';
+
+const texturedGlb = (withImageUri = true): Uint8Array =>
+  encodeGlbContainer(
+    {
+      asset: { version: '2.0' },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [{ mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+      accessors: [{ componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [0, 0, 0] }],
+      materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+      textures: [{ source: 0 }],
+      images: [
+        withImageUri
+          ? {
+              uri: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=',
+            }
+          : {},
+      ],
+    },
+    new Uint8Array(),
+  );
 
 const run = async (): Promise<void> => {
+  const selfBefore = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  const pending = [parseGlbBytes(texturedGlb()), parseGlbBytes(texturedGlb())];
+  const selfDuring = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  const loaded = await Promise.all(pending);
+  assert.deepEqual(selfDuring, selfBefore, 'starting a headless parse must not install self');
+  for (const { scene } of loaded) {
+    const mesh = scene.children[0];
+    assert.ok(mesh && isThreeMesh(mesh));
+    assert.ok(!Array.isArray(mesh.material) && isThreeStandardMaterial(mesh.material));
+    assert.ok(mesh.material.map?.isTexture, 'headless texture URL lookup still succeeds');
+    assert.equal(mesh.material.map.flipY, false);
+    disposeGlbTree(scene);
+  }
+  assert.deepEqual(
+    Object.getOwnPropertyDescriptor(globalThis, 'self'),
+    selfBefore,
+    'headless parsing must not leave a browser animation context for WebGLRenderer',
+  );
+  await assert.rejects(parseGlbBytes(texturedGlb(false)), /missing URI and bufferView/);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, 'self'), selfBefore);
+
   const failure = new Error('parser rejected test bytes');
   const parse = mock.method(GLTFLoader.prototype, 'parseAsync', () => Promise.reject(failure));
   const parseInput = async (bytes: Uint8Array): Promise<ArrayBuffer> => {
@@ -35,6 +80,7 @@ const run = async (): Promise<void> => {
   } finally {
     parse.mock.restore();
   }
+  assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, 'self'), selfBefore);
 };
 
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })

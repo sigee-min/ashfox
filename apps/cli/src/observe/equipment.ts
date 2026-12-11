@@ -9,7 +9,7 @@ import {
 import { compileModelGlbBytes, joinPackagePath } from '@ashfox/engine-core';
 import type { ModelEquipmentInput } from '@ashfox/render-core';
 import type { SourceInput } from './contract';
-import { collectMemoryDependencies, prepare } from './prepare';
+import { collectMemoryDependencies, prepare, sealObservation } from './prepare';
 import { prepareWorker } from './worker';
 
 const normalizeMemKey = (target: string): string => target.replace(/^\.\//, '');
@@ -77,11 +77,13 @@ const compileEquipmentMemory = async (
     throw new BuildFailure('observe.equipment', `Equipment source not found: ${targetKey}`, 2);
   }
   const deps = collectMemoryDependencies(files, targetKey);
-  const prepared = await prepareWorker(
-    executable,
-    { source, name: targetKey, ...(Object.keys(deps).length > 0 ? { files: deps } : {}) },
-    signal,
-  );
+  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+  const sealed = sealObservation({
+    source,
+    name: targetKey,
+    ...(Object.keys(deps).length > 0 ? { files: deps } : {}),
+  });
+  const prepared = await prepareWorker(executable, sealed, signal);
   return compilePreparedEquipment(prepared, targetKey);
 };
 
@@ -104,7 +106,9 @@ const compileEquipmentFile = async (
       2,
     );
   }
-  const prepared = await prepareWorker(executable, { file: resolvedPath }, signal);
+  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+  const sealed = sealObservation({ file: resolvedPath });
+  const prepared = await prepareWorker(executable, sealed, signal, undefined, resolvedPath);
   return compilePreparedEquipment(prepared, resolvedPath);
 };
 

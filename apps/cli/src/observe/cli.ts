@@ -1,13 +1,15 @@
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { BuildFailure } from '@ashfox/asset-build';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
 import { ChromeRenderer } from './chrome';
-import type { ObservationCheckResult, SourceInput } from './contract';
+import type { Media, ObservationCheckResult, SourceInput } from './contract';
 import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
 import { renderMedia } from './operations';
+import { sealObservation } from './prepare';
 import { readInput } from './read';
-import { checkWorker, prepareWorker } from './worker';
 import { traceRender } from './trace';
+import { checkWorker, prepareWorker } from './worker';
 
 export const STDIN_LIMIT_BYTES = 16 * 1024 * 1024;
 
@@ -39,7 +41,7 @@ interface SourceArgs {
 
 interface ParsedCommon extends SourceArgs {
   readonly output?: string;
-  readonly view: string;
+  readonly views: readonly [string, ...string[]];
   readonly equipment?: Readonly<Record<string, string>>;
   readonly noCache?: true;
 }
@@ -48,8 +50,7 @@ interface ParseState {
   file?: string;
   output?: string;
   name?: string;
-  view: string;
-  hasView: boolean;
+  views: Set<string>;
   stdin?: true;
   inputJson?: true;
   jsonFlag?: true;
@@ -98,9 +99,9 @@ const applyValueToken = (
     state.output = setOnce(state.output, nextArg, '--output');
   else if (mode === 'render' && arg === '--equip') addEquipSpec(state, nextArg);
   else if (mode === 'render' && arg === '--view') {
-    if (state.hasView) throw new BuildFailure('observe.arguments', 'Duplicate --view', 2);
-    state.hasView = true;
-    state.view = nextArg;
+    if (state.views.has(nextArg))
+      throw new BuildFailure('observe.arguments', 'Duplicate --view', 2);
+    state.views.add(nextArg);
   } else throw new BuildFailure('observe.arguments', 'Unknown option: ' + arg, 2);
   return true;
 };
@@ -147,10 +148,7 @@ const validateSourceArgs = (parsed: SourceArgs): void => {
 };
 
 const parseArgs = (args: readonly string[], mode: 'check' | 'render'): ParsedCommon => {
-  const state: ParseState = {
-    view: 'default',
-    hasView: false,
-  };
+  const state: ParseState = { views: new Set() };
   for (let i = 1; i < args.length; i++) {
     if (applyCliToken(state, mode, args[i], args[i + 1])) i++;
   }
@@ -159,13 +157,18 @@ const parseArgs = (args: readonly string[], mode: 'check' | 'render'): ParsedCom
   if (state.output === '')
     throw new BuildFailure('observe.arguments', '--output path must not be empty', 2);
   validateSourceArgs(state);
-  return state;
+  const [first = 'default', ...rest] = state.views;
+  return { ...state, views: [first, ...rest] };
 };
 
 type CheckArgs =
   | { readonly mode: 'memory'; readonly input: SourceArgs }
   | { readonly mode: 'directory'; readonly target: string }
-  | { readonly mode: 'path'; readonly target: string; readonly noCache: boolean };
+  | {
+      readonly mode: 'path';
+      readonly target: string;
+      readonly noCache: boolean;
+    };
 
 export const parseCheckArgs = (args: readonly string[]): CheckArgs => {
   const parsed = parseArgs(args, 'check');
@@ -212,41 +215,68 @@ export const runAssetCheck = async (
 ): Promise<ObservationCheckResult> =>
   checkWorker(executable, await loadSourceInput(parsed), signal, settings);
 
+const multiViewDirectory = (parsed: ParsedCommon): string | undefined => {
+  if (parsed.views.length === 1) return undefined;
+  if (!parsed.output || parsed.output === '-')
+    throw new BuildFailure('observe.arguments', 'Multiple --view values require --output <dir>', 2);
+  if (fs.existsSync(parsed.output) && !fs.statSync(parsed.output).isDirectory())
+    throw new BuildFailure(
+      'observe.arguments',
+      'Multiple --view values require an output directory',
+      2,
+    );
+  return parsed.output;
+};
+
+const writeMedia = async (media: Media, output: string | undefined, signal: AbortSignal) => {
+  void traceRender(`captured ${media.bytes.length} bytes`);
+  if (media.bytes.length === 0) throw new BuildFailure('observe.output', 'Empty media', 3);
+  if (!output && process.stdout.isTTY)
+    throw new BuildFailure(
+      'observe.terminal',
+      'Binary stdout requires a pipe, redirection, or --output',
+      2,
+    );
+  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled before output', 130);
+  if (output) fs.writeFileSync(output, media.bytes, { flag: 'wx' });
+  else
+    await new Promise<void>((resolve, reject) =>
+      process.stdout.write(media.bytes, (error) => (error ? reject(error) : resolve())),
+    );
+};
+
 export const runMediaCommand = async (
   args: readonly string[],
   executable: string,
   signal: AbortSignal,
 ): Promise<void> => {
   const parsed = parseArgs(args, 'render');
+  const directory = multiViewDirectory(parsed);
   const rawInput = await loadSourceInput(parsed);
   const mergedEquipment = mergeEquipmentSpecs(rawInput.equipment, parsed.equipment);
   const input = mergedEquipment ? { ...rawInput, equipment: mergedEquipment } : rawInput;
-  traceRender('prepare');
-  const asset = await prepareWorker(executable, input, signal, { previewView: parsed.view });
-  const equipment = await resolveRenderEquipment(input, executable, signal);
-  traceRender('prepared');
+  if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
+  const sealed = sealObservation(input);
   const renderer = new ChromeRenderer();
   try {
-    const media = await renderMedia(
-      equipment ? { ...asset, equipment } : asset,
-      parsed.view,
-      renderer,
+    void traceRender('prepare');
+    const prepared = await prepareWorker(
+      executable,
+      sealed,
       signal,
+      { previewViews: parsed.views },
+      input.file,
     );
-    traceRender(`captured ${media.bytes.length} bytes`);
-    if (media.bytes.length === 0) throw new BuildFailure('observe.output', 'Empty media', 3);
-    if (!parsed.output && process.stdout.isTTY)
-      throw new BuildFailure(
-        'observe.terminal',
-        'Binary stdout requires a pipe, redirection, or --output',
-        2,
-      );
-    if (signal.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled before output', 130);
-    if (parsed.output) fs.writeFileSync(parsed.output, media.bytes, { flag: 'wx' });
-    else
-      await new Promise<void>((resolve, reject) =>
-        process.stdout.write(media.bytes, (error) => (error ? reject(error) : resolve())),
-      );
+    const equipment = await resolveRenderEquipment(input, executable, signal);
+    const asset = equipment ? { ...prepared, equipment } : prepared;
+    void traceRender('prepared');
+    for (const view of parsed.views) {
+      void traceRender(`rendering ${view}`);
+      const media = await renderMedia(asset, view, renderer, signal);
+      if (directory) fs.mkdirSync(directory, { recursive: true });
+      const output = directory ? path.join(directory, `${view}.png`) : parsed.output;
+      await writeMedia(media, output, signal);
+    }
   } finally {
     await renderer.close();
   }

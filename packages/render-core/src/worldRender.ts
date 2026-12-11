@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { WORLD_WEATHER_PRESETS } from '@ashfox/engine-core/exports/worldSdk';
-import { WETNESS_TUNING } from '../../../library/sdk/spec/wetness';
 import {
   computeWorldFrustumPlanes,
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
   createWorldLifeController,
+  isWorldWaterMesh,
   loadWorldNpcKit,
   mountAshfoxWorldWater,
   prepareAshfoxTemplate,
@@ -23,6 +22,8 @@ import {
   type WorldObservationPayload,
 } from './observation/contract';
 import { loadWorldFromManifestUrl } from './worldLoader';
+import { ObservationStage, applyWorldObservationWetness, createRainStreaks } from './worldLook';
+import { ObservationOutput, drawTransparentWorld } from './worldOutput';
 
 const loadGlb = (loader: GLTFLoader, url: string): Promise<{ readonly scene: THREE.Group }> =>
   new Promise((resolve, reject) => {
@@ -59,15 +60,18 @@ const createWorldRenderer = (
   canvas: HTMLCanvasElement,
   width: number,
   height: number,
-  transparent: boolean,
 ): THREE.WebGLRenderer => {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
     preserveDrawingBuffer: true,
-    alpha: transparent,
+    alpha: true,
   });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  // Observation renders write either into linear HDR post targets (whose grade shader encodes
+  // sRGB directly) or through ObservationOutput.renderTransparent (which selects sRGB transfer
+  // in-shader). Keeping the renderer linear prevents Three's program cache key from splitting
+  // world materials across srgb and srgb-linear when views switch between transparent and opaque.
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.setPixelRatio(1);
@@ -114,229 +118,275 @@ const buildObservationCamera = (
   return camera;
 };
 
-const drawTransparentWorld = (
-  renderer: THREE.WebGLRenderer,
-  scene: THREE.Scene,
-  camera: THREE.Camera,
-  water: ReturnType<typeof mountAshfoxWorldWater>,
-): void => {
-  water.renderReflection(renderer, scene, camera);
-  const sky = scene.getObjectByName('ashfoxWorldSky');
-  if (sky) sky.visible = false;
-  // Only the background is transparent. Foreground materials still need USE_FOG.
-  renderer.setClearColor(0x000000, 0);
-  camera.layers.enable(2);
-  renderer.render(scene, camera);
-  camera.layers.disable(2);
-};
-
-const applyMaterialWetness = (
-  mat: THREE.Material,
-  look: WorldObservationLook,
-  scene: THREE.Scene,
-  seen: Set<THREE.Material>,
-): void => {
-  const std = mat as THREE.MeshStandardMaterial;
-  if (
-    !std.isMeshStandardMaterial ||
-    std.blending === THREE.AdditiveBlending ||
-    std.name === 'world_water' ||
-    std.name === 'world_water_cascade' ||
-    seen.has(mat)
-  ) {
-    return;
-  }
-  seen.add(mat);
-  std.color.multiplyScalar(1 - WETNESS_TUNING.porosityDarkening * look.wetness);
-  std.roughness = Math.max(
-    std.roughness * (1 - WETNESS_TUNING.roughnessDrop * look.wetness),
-    WETNESS_TUNING.minWetRoughness,
-  );
-  // Three uses scene.environmentIntensity for inherited maps. Bind the atmosphere's
-  // borrowed PMREM explicitly so this wet material's intensity drives the actual shader.
-  if (!std.envMap) {
-    std.envMap = scene.environment;
-    std.envMapRotation.copy(scene.environmentRotation);
-    std.envMapIntensity = scene.environmentIntensity;
-  }
-  const wetEnvironmentScale = look.reflections === 'off' ? -1 : 1.25;
-  std.envMapIntensity *= 1 + wetEnvironmentScale * look.wetness;
-  std.needsUpdate = true;
-};
-
-const applyWorldObservationWetness = (
-  root: THREE.Object3D,
-  look: WorldObservationLook,
-  scene: THREE.Scene,
-): void => {
-  if (look.wetness <= 0) return;
-  const seen = new Set<THREE.Material>();
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const mat of mats) {
-      if (mat) applyMaterialWetness(mat, look, scene, seen);
-    }
-  });
-};
-
-const hashUnit = (seed: number): number => {
-  const x = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
-  const y = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
-  return ((y ^ (y >>> 16)) >>> 0) / 4294967295;
-};
-
-const createRainStreaks = (
-  camera: THREE.PerspectiveCamera,
-  rain: number,
-  windSpeed: number,
-): THREE.LineSegments | null => {
-  if (rain <= 0) return null;
-  const count = Math.max(24, Math.round(rain * 320));
-  const positions = new Float32Array(count * 6);
-  const forward = new THREE.Vector3();
-  const right = new THREE.Vector3();
-  const up = new THREE.Vector3();
-  camera.getWorldDirection(forward);
-  camera.matrixWorld.extractBasis(right, up, new THREE.Vector3());
-  const halfTan = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-  const slant = Math.min(0.45, windSpeed * 0.03);
-  for (let i = 0; i < count; i++) {
-    const depth = 4 + hashUnit(i * 3 + 1) * 24;
-    const spanY = depth * halfTan * 1.15;
-    const spanX = spanY * camera.aspect;
-    const ox = (hashUnit(i * 3 + 2) * 2 - 1) * spanX;
-    const oy = (hashUnit(i * 3 + 3) * 2 - 1) * spanY;
-    const bx = camera.position.x + forward.x * depth + right.x * ox + up.x * oy;
-    const by = camera.position.y + forward.y * depth + right.y * ox + up.y * oy;
-    const bz = camera.position.z + forward.z * depth + right.z * ox + up.z * oy;
-    const len = 0.7 + rain * 0.8;
-    const idx = i * 6;
-    positions[idx] = bx;
-    positions[idx + 1] = by;
-    positions[idx + 2] = bz;
-    positions[idx + 3] = bx + slant * len;
-    positions[idx + 4] = by - len;
-    positions[idx + 5] = bz;
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const material = new THREE.LineBasicMaterial({
-    color: 0xd8e4f0,
-    transparent: true,
-    opacity: 0.25 + rain * 0.35,
-    depthWrite: false,
-  });
-  const lines = new THREE.LineSegments(geometry, material);
-  lines.name = 'ashfoxWorldRain';
-  lines.frustumCulled = false;
-  return lines;
-};
-
-export const updateObservationLife = (
-  atmo: Pick<
-    ReturnType<typeof createAshfoxWorldAtmosphere>,
-    'setStage' | 'setEnabled' | 'getSkyColor' | 'update'
-  >,
-  state: AshfoxWorldStateMeta | undefined,
-  requestedStage: WorldObservationPayload['stage'],
-  look: WorldObservationLook,
-  life: ReturnType<typeof createWorldLifeController>,
-  camera: THREE.PerspectiveCamera,
-): number => {
-  const weather = WORLD_WEATHER_PRESETS[look.weather];
-  const targetStage = requestedStage ?? state?.defaultStage;
-  const stage = state?.timeStages.find((entry) => entry.stage === targetStage);
-  if (stage && (requestedStage !== undefined || weather.fogMultiplier !== 1)) {
-    atmo.setStage(stage, {
-      weatherMultiplier: weather.fogMultiplier,
-      bake: true,
-    });
-  }
-  atmo.setEnabled(true);
-  const wind = { x: weather.windSpeed * 0.82, z: weather.windSpeed * 0.57 };
-  // The controller is also valid for worlds without life metadata.
-  life.update(
-    1,
-    stage?.stage ?? state?.defaultStage ?? '',
-    wind,
-    camera.position,
-    camera,
-    atmo.getSkyColor(),
-    look.weather,
-  );
-  atmo.update(camera, 0);
-  return weather.windSpeed;
-};
+type Atmosphere = ReturnType<typeof createAshfoxWorldAtmosphere>;
+type WorldPreparedHook = (frame: {
+  readonly worldRoot: THREE.Group;
+  readonly lifeGroup: THREE.Group;
+}) => void;
 
 const disposeObservationWorld = (root: THREE.Object3D): void => {
   (root.userData as { terrainHeightMap?: THREE.Texture }).terrainHeightMap?.dispose();
   disposeGlbTree(root);
+  root.removeFromParent();
 };
 
-/**
- * Renders a compiled Ashfox world bundle using the canonical `@ashfox/engine-core`
- * Three.js atmosphere, clouds, Rayleigh/Mie aerial perspective, CSM, Bloom/ACES
- * post pipeline, and shared water shader.
- */
-export const renderWorldObservation = async (
-  payload: WorldObservationPayload,
-  width: number,
-  height: number,
-): Promise<{ readonly mime: 'image/png'; readonly data: string }> => {
-  const look = resolveWorldObservationLook(payload.look);
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const transparent = Boolean(payload.transparent);
-  const renderer = createWorldRenderer(canvas, width, height, transparent);
-  const scene = new THREE.Scene();
-  const loader = createWorldGlbLoader();
-  const atmo = createAshfoxWorldAtmosphere(scene, renderer);
-  const post = createAshfoxWorldPost(renderer, scene);
-  let worldRoot: THREE.Group | null = null;
-  let life: ReturnType<typeof createWorldLifeController> | undefined;
-  let water: ReturnType<typeof mountAshfoxWorldWater> | null = null;
-  let rainStreaks: THREE.LineSegments | null = null;
+interface WorldRenderHost {
+  readonly scene: THREE.Scene;
+  readonly renderer: THREE.WebGLRenderer;
+  readonly atmo: Atmosphere;
+  readonly post: ReturnType<typeof createAshfoxWorldPost>;
+}
 
-  try {
+class ObservationWorld {
+  private readonly stage = new ObservationStage();
+  private readonly output = new ObservationOutput();
+  // Keep the rain shader alive when consecutive wet views change only reflections.
+  private readonly rainMaterial = new THREE.LineBasicMaterial({
+    color: 0xd8e4f0,
+    transparent: true,
+    depthWrite: false,
+  });
+  private attached = false;
+  private lastShadowView?: string;
+  private readonly staticShadows: boolean;
+  private readonly waterMeshes: Array<readonly [THREE.Mesh, THREE.Material | THREE.Material[]]> =
+    [];
+  private water?: ReturnType<typeof mountAshfoxWorldWater>;
+  private staticLife?: ReturnType<typeof createWorldLifeController>;
+
+  constructor(
+    readonly manifestUrl: string,
+    readonly structuresKey: string,
+    private readonly host: WorldRenderHost,
+    private readonly root: THREE.Group,
+    private readonly state: AshfoxWorldStateMeta | undefined,
+    private readonly npcs: AshfoxWorldNpcKit | undefined,
+  ) {
+    const life = state?.life;
+    root.traverse((obj) => {
+      if (isWorldWaterMesh(obj)) this.waterMeshes.push([obj, obj.material]);
+    });
+    // Residents, animals and vehicles can animate shadow-casting geometry.
+    // Only reuse a static world's exact shadow view.
+    this.staticShadows =
+      !life?.residents.length && !life?.animals.length && !life?.vehicles?.length;
+  }
+
+  static async load(
+    loader: GLTFLoader,
+    host: WorldRenderHost,
+    payload: WorldObservationPayload,
+  ): Promise<ObservationWorld> {
     const bundle = await loadWorldFromManifestUrl(payload.manifestUrl, {
       structures: payload.structures,
       loadGlb: (url) => loadGlb(loader, url),
     });
-    worldRoot = bundle.scene;
-    scene.add(worldRoot);
-    const camera = buildObservationCamera(worldRoot, payload, width / height);
-    const state = bundle.manifest.worldState;
-    const npcs = await loadObservationNpcs(loader, payload.manifestUrl, state?.life);
-    life = createWorldLifeController(worldRoot, state?.life, { npcs });
-    atmo.attach(worldRoot, camera);
-    const windSpeed = updateObservationLife(atmo, state, payload.stage, look, life, camera);
-    applyWorldObservationWetness(worldRoot, look, scene);
-    rainStreaks = createRainStreaks(camera, look.rain, windSpeed);
-    if (rainStreaks) scene.add(rainStreaks);
-    water = mountAshfoxWorldWater(worldRoot);
-    water.update(1.2, atmo.getWaterEnv());
-    if (transparent) drawTransparentWorld(renderer, scene, camera, water);
-    else {
-      post.setEnabled(true);
-      post.render(camera);
+    try {
+      const state = bundle.manifest.worldState;
+      const npcs = await loadObservationNpcs(loader, payload.manifestUrl, state?.life);
+      return new ObservationWorld(
+        payload.manifestUrl,
+        structureKey(payload),
+        host,
+        bundle.scene,
+        state,
+        npcs,
+      );
+    } catch (error) {
+      disposeObservationWorld(bundle.scene);
+      throw error;
     }
-    return {
-      mime: 'image/png',
-      data: canvas.toDataURL('image/png').split(',')[1]!,
-    };
-  } finally {
-    if (rainStreaks) {
-      rainStreaks.geometry.dispose();
-      (rainStreaks.material as THREE.Material).dispose();
-    }
-    life?.dispose();
-    water?.dispose();
-    post.dispose();
-    atmo.dispose();
-    if (worldRoot) disposeObservationWorld(worldRoot);
-    renderer.dispose();
   }
-};
+
+  render(payload: WorldObservationPayload, aspect: number, onPrepared?: WorldPreparedHook): void {
+    const { scene, renderer, atmo } = this.host;
+    if (!this.attached) scene.add(this.root);
+    const look = resolveWorldObservationLook(payload.look);
+    const camera = buildObservationCamera(this.root, payload, aspect);
+    const life = this.acquireLife();
+    try {
+      const first = !this.attached;
+      this.attachScene(camera, life, first);
+      const { stageName, windSpeed } = this.stage.apply(
+        atmo,
+        this.state,
+        payload.stage,
+        look,
+        life,
+        camera,
+      );
+      this.updateWater(first);
+      onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
+      this.bindOutput(life, first, onPrepared);
+      const shadowView = this.prepareShadows(camera, stageName, onPrepared);
+      this.draw(payload, camera, look, windSpeed);
+      this.lastShadowView = shadowView;
+    } finally {
+      renderer.shadowMap.autoUpdate = true;
+      if (!this.staticShadows) life.dispose();
+    }
+  }
+
+  // Each still starts at the same simulation instant. Stateless GPU life (particles and
+  // circling birds) resets in place so its shaders stay compiled across views; worlds with
+  // moving residents, animals or vehicles rebuild a fresh controller per still while keeping
+  // the shared NPC templates owned by this loaded scope.
+  private acquireLife(): ReturnType<typeof createWorldLifeController> {
+    const npcs = this.npcs && {
+      archetypes: this.npcs.archetypes,
+      release() {},
+    };
+    if (!this.staticShadows)
+      return createWorldLifeController(this.root, this.state?.life, { npcs });
+    if (this.staticLife) {
+      this.staticLife.reset();
+    } else {
+      this.staticLife = createWorldLifeController(this.root, this.state?.life, { npcs });
+    }
+    return this.staticLife;
+  }
+
+  private attachScene(
+    camera: THREE.PerspectiveCamera,
+    life: ReturnType<typeof createWorldLifeController>,
+    first: boolean,
+  ): void {
+    const { atmo } = this.host;
+    if (first) {
+      atmo.attach(this.root, camera);
+      if (this.waterMeshes.length > 0) this.water = mountAshfoxWorldWater(this.root);
+      this.attached = true;
+    } else if (!this.staticShadows && life.group.children.length > 0) {
+      atmo.prepareRoot(life.group);
+    }
+  }
+
+  private updateWater(first: boolean): void {
+    if (!this.water) return;
+    if (!first) this.water.invalidateReflection();
+    this.water.update(first ? 1.2 : 0, this.host.atmo.getWaterEnv());
+  }
+
+  private bindOutput(
+    life: ReturnType<typeof createWorldLifeController>,
+    first: boolean,
+    onPrepared?: WorldPreparedHook,
+  ): void {
+    if (first || onPrepared) this.output.bindRoot(this.root);
+    else if (!this.staticShadows && life.group.children.length > 0)
+      this.output.bindRoot(life.group);
+  }
+
+  private prepareShadows(
+    camera: THREE.PerspectiveCamera,
+    stageName: string,
+    onPrepared?: WorldPreparedHook,
+  ): string {
+    const shadowView = JSON.stringify([
+      camera.matrixWorld.elements,
+      camera.projectionMatrix.elements,
+      stageName,
+    ]);
+    this.host.renderer.shadowMap.autoUpdate =
+      Boolean(onPrepared) || !this.staticShadows || shadowView !== this.lastShadowView;
+    return shadowView;
+  }
+
+  private draw(
+    payload: WorldObservationPayload,
+    camera: THREE.PerspectiveCamera,
+    look: WorldObservationLook,
+    windSpeed: number,
+  ): void {
+    const { scene, renderer, post } = this.host;
+    const restoreWetness = applyWorldObservationWetness(this.root, look, scene);
+    const rain = createRainStreaks(camera, look.rain, windSpeed, this.rainMaterial);
+    if (rain) {
+      this.output.bind(this.rainMaterial);
+      scene.add(rain);
+    }
+    try {
+      post.setEnabled(!payload.transparent);
+      if (payload.transparent)
+        drawTransparentWorld(renderer, scene, camera, this.water, this.output);
+      else post.render(camera);
+    } finally {
+      if (rain) {
+        rain.removeFromParent();
+        rain.geometry.dispose();
+      }
+      restoreWetness();
+    }
+  }
+
+  dispose(): void {
+    this.staticLife?.dispose();
+    this.staticLife = undefined;
+    this.water?.dispose();
+    this.water = undefined;
+    for (const [mesh, material] of this.waterMeshes) mesh.material = material;
+    this.rainMaterial.dispose();
+    this.npcs?.release();
+    disposeObservationWorld(this.root);
+  }
+}
+
+const structureKey = (payload: WorldObservationPayload): string =>
+  JSON.stringify(Object.entries(payload.structures ?? {}).sort(([a], [b]) => a.localeCompare(b)));
+
+/** Owns WebGL resources for consecutive captures; the manifest and structure URLs identify a scope. */
+export class WorldObservationRenderer {
+  private readonly canvas = document.createElement('canvas');
+  private readonly loader = createWorldGlbLoader();
+  private readonly host: WorldRenderHost;
+  private world?: ObservationWorld;
+
+  constructor(width: number, height: number) {
+    const scene = new THREE.Scene();
+    const renderer = createWorldRenderer(this.canvas, width, height);
+    const atmo = createAshfoxWorldAtmosphere(scene, renderer);
+    const post = createAshfoxWorldPost(renderer, scene);
+    this.host = { scene, renderer, atmo, post };
+  }
+
+  async capture(
+    payload: WorldObservationPayload,
+    width: number,
+    height: number,
+    options?: { readonly onPrepared?: WorldPreparedHook },
+  ): Promise<{ readonly mime: 'image/png'; readonly data: string }> {
+    try {
+      if (
+        this.world?.manifestUrl !== payload.manifestUrl ||
+        this.world.structuresKey !== structureKey(payload)
+      ) {
+        this.releaseWorld();
+        this.world = await ObservationWorld.load(this.loader, this.host, payload);
+      }
+      if (this.canvas.width !== width || this.canvas.height !== height)
+        this.host.renderer.setSize(width, height, false);
+      this.world.render(payload, width / height, options?.onPrepared);
+      return {
+        mime: 'image/png',
+        data: this.canvas.toDataURL('image/png').split(',')[1]!,
+      };
+    } catch (error) {
+      this.releaseWorld();
+      throw error;
+    }
+  }
+
+  private releaseWorld(): void {
+    this.host.atmo.detach();
+    this.world?.dispose();
+    this.world = undefined;
+    this.host.scene.userData = {};
+  }
+
+  dispose(): void {
+    this.releaseWorld();
+    this.host.post.dispose();
+    this.host.atmo.dispose();
+    this.host.renderer.dispose();
+  }
+}

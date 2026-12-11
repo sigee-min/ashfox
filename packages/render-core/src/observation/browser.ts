@@ -18,7 +18,7 @@ import {
 import { loadModelGlbScene, type ModelEquipmentInput, type ModelGlbMetaOptions } from '../glbModel';
 import type { StructureObservationPayload } from '../glbStruct';
 import type { VfxObservationPayload } from '../glbVfx';
-import { renderWorldObservation } from '../worldRender';
+import { WorldObservationRenderer } from '../worldRender';
 import type { ViewOptions, WorldObservationPayload } from './contract';
 import {
   computeTargetFraming,
@@ -40,7 +40,12 @@ interface Payload {
   readonly wave?: readonly number[];
 }
 let loaded: Payload = {};
+let worldRenderer: WorldObservationRenderer | undefined;
 export const load = (payload: Payload): void => {
+  if (!payload.world) {
+    worldRenderer?.dispose();
+    worldRenderer = undefined;
+  }
   loaded = payload;
 };
 
@@ -329,7 +334,10 @@ export const capture = async (
       : captureStructureObservation(loaded.structure, v);
   }
   if (loaded.vfx) return captureVfxMedia(loaded.vfx, v, replay);
-  if (loaded.world) return renderWorldObservation(loaded.world, v.width, v.height);
+  if (loaded.world) {
+    worldRenderer ??= new WorldObservationRenderer(v.width, v.height);
+    return worldRenderer.capture(loaded.world, v.width, v.height);
+  }
   if (!loaded.document) return captureNonModelAsset(v);
   return captureModelMedia(loaded.document, v, replay, loaded.equipment);
 };

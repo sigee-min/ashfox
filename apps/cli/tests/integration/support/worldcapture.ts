@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -16,14 +15,15 @@ import {
 } from '@ashfox/render-core/observation/contract';
 import { build, type BuildOptions } from 'esbuild';
 import { ChromeRenderer } from '../../../src/observe/chrome';
-import { prepare, sealObservation } from '../../../src/observe/prepare';
+import { prepare, prepareObservation, sealObservation } from '../../../src/observe/prepare';
+import { resolveValidatedPreviewView } from '../../../src/observe/viewValidation';
+import { startWorldAssetServer } from '../../../src/observe/worldServer';
+import { resolveWorldViewCamera } from '../../../src/observe/worldView';
 import { startPreparedWorldAssetServer } from '../../../src/observe/worldAssets';
 
 const { SDK_TEXT_LOADERS } = require('../../../../../scripts/shared/sdkLibrary') as {
   readonly SDK_TEXT_LOADERS: BuildOptions['loader'];
 };
-
-const root = path.resolve(__dirname, '../../../../..');
 
 /** One camera of a world capture; `stage` and `fovDeg` default as in the CLI renderer. */
 export interface WorldShot extends Omit<WorldObservationPayload, 'manifestUrl' | 'structures'> {
@@ -54,49 +54,16 @@ export const declaredWorldShot = (
   };
 };
 
-/** worldRender.ts, optionally with the Thornhold atlas audit after the first atmosphere update. */
-export const bundleWorldRender = async (atlasAudit: boolean): Promise<string> => {
+/** Bundles the world capture harness against the canonical WorldObservationRenderer seam. */
+export const bundleWorldRender = async (): Promise<string> => {
   const result = await build({
-    entryPoints: [path.join(root, 'packages/render-core/src/worldRender.ts')],
+    entryPoints: [path.join(__dirname, 'worldharness.ts')],
     bundle: true,
     platform: 'browser',
     format: 'iife',
     globalName: 'WorldTextureTest',
     loader: SDK_TEXT_LOADERS,
     write: false,
-    plugins: [
-      {
-        name: 'world-capture-audits',
-        setup(bundle) {
-          bundle.onLoad({ filter: /[/\\]worldRender\.ts$/ }, ({ path: file }) => {
-            const audit = path.join(__dirname, 'worldatlasaudit.ts');
-            const lifeShadow = path.join(__dirname, 'worldlifeshadow.ts');
-            const source = fs.readFileSync(file, 'utf8');
-            // Both audit inputs belong to renderWorldObservation, not its shared life updater.
-            const insertion =
-              'const windSpeed = updateObservationLife(atmo, state, payload.stage, look, life, camera);';
-            const signature = 'height: number,\n): Promise<{ readonly mime:';
-            assert.equal(source.split(insertion).length, 2, 'expected one render life update');
-            assert.equal(source.split(signature).length, 2, 'expected one render signature');
-            const instrumented = source.replace(
-              signature,
-              `height: number, withoutLife = false,\n): Promise<{ readonly mime:`,
-            );
-            const auditInsertion = `${insertion} if (withoutLife) life.group.visible = false;`;
-            const update = atlasAudit
-              ? `${auditInsertion} auditWorldAtlas(worldRoot);`
-              : auditInsertion;
-            return {
-              loader: 'ts',
-              contents:
-                `import { auditWorldAtlas } from ${JSON.stringify(audit)};\n` +
-                `export { auditLifeShadow } from ${JSON.stringify(lifeShadow)};\n` +
-                instrumented.replace(insertion, update),
-            };
-          });
-        },
-      },
-    ],
   });
   return result.outputFiles[0]!.text;
 };
@@ -181,6 +148,7 @@ export const renderShot = async (
   { width, height, withoutLife = false, ...view }: WorldShot,
   servers: { readonly manifestUrl: string; readonly structures: Record<string, string> },
   lifeShadow: boolean,
+  atlasAudit = false,
 ): Promise<Buffer> => {
   if (lifeShadow)
     await browser.evaluate(
@@ -188,10 +156,70 @@ export const renderShot = async (
     );
   const payload: WorldObservationPayload = { ...view, ...servers };
   const frame = (await browser.evaluate(
-    `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife})`,
+    `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife}, ${atlasAudit})`,
   )) as { readonly data?: unknown };
   assert.ok(typeof frame?.data === 'string', 'world render must return PNG data');
   return Buffer.from(frame.data, 'base64');
+};
+
+/** Starts one browser and serves one shared chunk bundle for a small named-view fixture. */
+export const startWorldCapture = async (file: string, views: readonly [string, ...string[]]) => {
+  const observer = await bundleWorldRender();
+  const prepared = await prepareObservation(sealObservation({ file }), { previewViews: views });
+  assert.ok(prepared.worldView, 'fixture must prepare a world');
+  const { world, bundles, sourcePath, workspace } = prepared.worldView;
+  const bundle = bundles.get(views[0]);
+  assert.ok(
+    bundle && views.every((name) => bundles.get(name) === bundle),
+    'views share one bundle',
+  );
+  const browser = new ChromeRenderer();
+  const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
+  const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
+  try {
+    const structures = new Set<string>();
+    const server = await browser.worldAssets(bundle, structures, () =>
+      startWorldAssetServer(
+        world,
+        bundle,
+        { sourcePath, files: prepared.files, workspace },
+        structures,
+      ),
+    );
+    globals.ASHFOX_OBSERVER_BUNDLE = observer;
+    await browser.start();
+    return {
+      browser,
+      assets: { manifestUrl: server.manifestUrl, structures: server.structures },
+      shot: (name: string): WorldShot => {
+        const { view, gif } = resolveValidatedPreviewView(
+          prepared.kind,
+          prepared.declarations,
+          name,
+          false,
+        );
+        assert.ok(!gif && view.camera === 'perspective', 'expected a perspective still');
+        const { camPos, lookAt, fovDeg } = resolveWorldViewCamera(world, view);
+        return {
+          camPos,
+          lookAt,
+          fovDeg,
+          ...(view.stage !== 'final' ? { stage: view.stage } : {}),
+          look: resolveWorldObservationLook(view),
+          transparent: view.background === 'transparent',
+          width: view.width,
+          height: view.height,
+        };
+      },
+      close: () => browser.close(),
+    };
+  } catch (error) {
+    await browser.close();
+    throw error;
+  } finally {
+    if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;
+    else globals.ASHFOX_OBSERVER_BUNDLE = previousBundle;
+  }
 };
 
 /** Shots share the compile, but each lane owns its browser until every lane settles. */
@@ -200,6 +228,7 @@ const renderPlannedShots = async (
   servers: Parameters<typeof renderShot>[2],
   browsers: ChromeRenderer[],
   auditLife: boolean,
+  atlasAudit: boolean,
 ): Promise<Buffer[]> => {
   const frames: Buffer[] = new Array(planned.length);
   const lanes = Math.min(SHOT_BROWSERS, planned.length);
@@ -209,7 +238,13 @@ const renderPlannedShots = async (
       browsers.push(browser);
       await browser.start();
       for (let i = lane; i < planned.length; i += lanes) {
-        frames[i] = await renderShot(browser, planned[i]!, servers, i === 0 && auditLife);
+        frames[i] = await renderShot(
+          browser,
+          planned[i]!,
+          servers,
+          i === 0 && auditLife,
+          atlasAudit,
+        );
       }
     }),
   );
@@ -232,7 +267,7 @@ export const captureWorldFrames = async (
     { length: STRUCTURE_WORKERS },
     () => new Worker(path.join(__dirname, 'structureworker.js')),
   );
-  const bundled = bundleWorldRender(options.atlasAudit ?? false);
+  const bundled = bundleWorldRender();
   bundled.catch(() => undefined);
   const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
   const previousBundle = globals.ASHFOX_OBSERVER_BUNDLE;
@@ -272,6 +307,7 @@ export const captureWorldFrames = async (
       servers,
       browsers,
       options.lifeShadow === true,
+      options.atlasAudit === true,
     );
   } finally {
     if (previousBundle === undefined) delete globals.ASHFOX_OBSERVER_BUNDLE;

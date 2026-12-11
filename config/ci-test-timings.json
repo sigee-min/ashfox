@@ -572,6 +572,8 @@
       "apps/cli/tests/integration/minecraft.test.ts": 28465,
       "apps/cli/tests/integration/modelhash.test.ts": 3483,
       "apps/cli/tests/integration/modeltexcache.test.ts": 2056,
+      "apps/cli/tests/integration/multiview.test.ts": 22862,
+      "apps/cli/tests/integration/multiviewparity.test.ts": 12712,
       "apps/cli/tests/integration/nineslice.test.ts": 1161,
       "apps/cli/tests/integration/observe.test.ts": 11373,
       "apps/cli/tests/integration/onboarding.test.ts": 26318,
@@ -632,15 +634,16 @@
       "apps/cli/tests/integration/worldparallel.test.ts": 66006,
       "apps/cli/tests/integration/worldparallel2.test.ts": 58825,
       "apps/cli/tests/integration/worldrender.test.ts": 60791,
+      "apps/cli/tests/integration/worldreuse.test.ts": 40000,
       "apps/cli/tests/integration/worldrewrite.test.ts": 1100,
       "apps/cli/tests/integration/worldseal.test.ts": 12764,
       "apps/cli/tests/integration/worldshot.test.ts": 1930,
       "apps/cli/tests/integration/worldtop.test.ts": 54894,
       "apps/cli/tests/integration/worldtrans.test.ts": 55009,
       "apps/cli/tests/integration/worldviews.test.ts": 67716,
-      "apps/cli/tests/integration/worldweather.test.ts": 35000,
-      "apps/cli/tests/integration/worldweatheralpha.test.ts": 55000,
-      "apps/cli/tests/integration/worldweatherwet.test.ts": 95000
+      "apps/cli/tests/integration/worldweather.test.ts": 1580,
+      "apps/cli/tests/integration/worldweatheralpha.test.ts": 49589,
+      "apps/cli/tests/integration/worldweatherwet.test.ts": 45003
     },
     "preview": {
       "scripts/preview/prPreviewGate.test.mjs": 34,

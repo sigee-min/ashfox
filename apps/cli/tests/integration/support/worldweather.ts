@@ -66,14 +66,20 @@ export const withWeatherWorld = async (
   }
 };
 
-export const capture = async (worldPath: string, view: string) => {
-  const out = path.join(path.dirname(worldPath), `${view}.png`);
-  const result = await runCliAsync('render', worldPath, '--view', view, '--output', out);
+export const captureViews = async (
+  worldPath: string,
+  views: readonly [string, string, ...string[]],
+): Promise<Uint8Array[]> => {
+  const output = path.join(path.dirname(worldPath), 'views');
+  const viewArgs = views.flatMap((view) => ['--view', view]);
+  const result = await runCliAsync('render', worldPath, ...viewArgs, '--output', output);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const image = decodePngBytesRgba(fs.readFileSync(out));
-  assert.ok(image, `${view} renders a decodable PNG`);
-  assert.deepEqual([image.width, image.height], [160, 100]);
-  return image.rgba;
+  return views.map((view) => {
+    const image = decodePngBytesRgba(fs.readFileSync(path.join(output, `${view}.png`)));
+    assert.ok(image, `${view} renders a decodable PNG`);
+    assert.deepEqual([image.width, image.height], [160, 100]);
+    return image.rgba;
+  });
 };
 
 export const assertForegroundDifference = (

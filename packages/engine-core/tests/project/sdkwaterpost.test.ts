@@ -143,14 +143,14 @@ export const assertSinglePassWorldPost = (): void => {
   assert.equal(opaqueRenders[0]!.drawn.includes('c_0_0_lod0_water'), false);
   const waterPassCall = passCalls.find((p) => p.drawn.includes('c_0_0_lod0_water'));
   assert.deepEqual(waterPassCall?.drawn, ['c_0_0_lod0_water']);
-  const uberPostCall = passCalls.find((p) => p.kind === 'uber_post');
-  assert.ok(uberPostCall?.drawn.includes('post_tri_3'), '1-pass 3-vertex uber composite');
+  const uberPostCalls = passCalls.filter((p) => p.kind === 'uber_post');
+  assert.equal(uberPostCalls.length, 1);
+  assert.ok(uberPostCalls[0]?.drawn.includes('post_tri_3'), '1-pass 3-vertex uber composite');
   assert.ok(
     blitCalls.some((b) => b.mask === mockGl.COLOR_BUFFER_BIT) &&
       blitCalls.some((b) => b.mask === mockGl.DEPTH_BUFFER_BIT),
     'WebGL2 blitFramebuffer copies opaque color and depth before water draw',
   );
-  // Off-frustum camera: 0 blitFramebuffer calls, 0 waterPass draws
   const blitsBeforeOff = blitCalls.length;
   const passesBeforeOff = passCalls.length;
   postCam.position.set(0, 0, -20);
@@ -160,6 +160,7 @@ export const assertSinglePassWorldPost = (): void => {
   assert.equal(blitCalls.length, blitsBeforeOff, 'off-frustum skips blit');
   const offPasses = passCalls.slice(passesBeforeOff);
   assert.equal(offPasses.length, 2, 'off-frustum runs opaque + uber_post only');
+  assert.equal(offPasses.filter((p) => p.kind === 'uber_post').length, 1);
   assert.equal(
     offPasses.some((p) => p.drawn.includes('c_0_0_lod0_water')),
     false,
@@ -169,6 +170,10 @@ export const assertSinglePassWorldPost = (): void => {
   assert.equal(waterShaderMat.uniforms.uHasSceneDepth?.value, 1);
   assert.ok(waterShaderMat.uniforms.uSceneColorMap?.value !== null);
   assert.ok(waterShaderMat.uniforms.uSceneDepthMap?.value instanceof THREE.DepthTexture);
+  postChain.setEnabled(false);
+  assert.equal(waterShaderMat.uniforms.uHasSceneDepth?.value, 0);
+  assert.equal(waterShaderMat.uniforms.uSceneColorMap?.value, null);
+  assert.equal(waterShaderMat.uniforms.uSceneDepthMap?.value, null);
   mountedPost.dispose();
   postChain.dispose();
   postTerrain.geometry.dispose();

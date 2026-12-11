@@ -39,6 +39,7 @@ export interface AshfoxMountedWorldWater {
     },
   ): void;
   renderReflection(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void;
+  invalidateReflection(): void;
   dispose(): void;
 }
 
@@ -278,6 +279,7 @@ export function mountAshfoxWorldWater(root?: THREE.Object3D): AshfoxMountedWorld
       s.hookScene = syncMountScene(s.hookScene, s.root, runBeforeRender, s.meshes, s.mats);
     },
     renderReflection: (renderer, scene, camera) => runBeforeRender(renderer, scene, camera),
+    invalidateReflection: () => s.planar.invalidateReflection(),
     dispose() {
       if (s.disposed) return;
       s.disposed = true;

@@ -134,6 +134,18 @@ function syncWaterUniforms(
   }
 }
 
+function resetWaterUniforms(mats: Set<THREE.ShaderMaterial>): void {
+  for (const m of mats) {
+    if (!m.uniforms?.uSceneColorMap) continue;
+    m.uniforms.uSceneColorMap.value = null;
+    if (m.uniforms.uSceneDepthMap) m.uniforms.uSceneDepthMap.value = null;
+    if (m.uniforms.uHasSceneDepth) m.uniforms.uHasSceneDepth.value = 0;
+    if (m.uniforms.uCameraNear) m.uniforms.uCameraNear.value = 0.25;
+    if (m.uniforms.uCameraFar) m.uniforms.uCameraFar.value = 1000;
+    if (m.uniforms.uResolution?.value) (m.uniforms.uResolution.value as THREE.Vector2).set(1, 1);
+  }
+}
+
 function createFullscreenTriangle(): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute(
@@ -262,13 +274,20 @@ export function createAshfoxWorldPost(
     const depthTex = refRt.depthTexture ?? target.depthTexture;
     syncWaterUniforms(reg.mats, camera, refRt, depthTex, blitOk && Boolean(depthTex), w, h);
     const prevBg = scene.background;
+    const shadowMap = renderer.shadowMap;
+    const prevShadowAuto = shadowMap?.autoUpdate;
     scene.background = null;
+    if (shadowMap) shadowMap.autoUpdate = false;
     camera.layers.set(WATER_COMPOSITE_LAYER);
     try {
       renderer.setRenderTarget(target);
       renderer.autoClear = false;
       renderer.render(scene, camera);
+    } catch (error) {
+      resetWaterUniforms(reg.mats);
+      throw error;
     } finally {
+      if (shadowMap && prevShadowAuto !== undefined) shadowMap.autoUpdate = prevShadowAuto;
       scene.background = prevBg;
     }
   };
@@ -333,6 +352,12 @@ export function createAshfoxWorldPost(
     }
   };
 
+  const clearRefraction = (): void => {
+    const reg = (scene.userData as { __ashfoxWaterPostRegistry?: AshfoxWaterPostRegistry })
+      .__ashfoxWaterPostRegistry;
+    if (reg) resetWaterUniforms(reg.mats);
+  };
+
   return {
     render(camera) {
       if (!enabled || !camera) return false;
@@ -351,10 +376,14 @@ export function createAshfoxWorldPost(
     },
     setEnabled(next) {
       enabled = Boolean(next);
-      if (!enabled) applyTone(false);
+      if (!enabled) {
+        clearRefraction();
+        applyTone(false);
+      }
     },
     isEnabled: () => enabled,
     dispose() {
+      clearRefraction();
       applyTone(false);
       disposeTarget(sceneRT);
       disposeTarget(refractRT);
