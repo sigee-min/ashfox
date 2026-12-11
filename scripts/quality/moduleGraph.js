@@ -125,7 +125,9 @@ const statementEffect = (stmt) => {
   if (ts.isVariableStatement(stmt))
     return (
       !(stmt.declarationList.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) ||
-      stmt.declarationList.declarations.some((decl) => !pureInitializer(decl.initializer))
+      stmt.declarationList.declarations.some(
+        (decl) => !ts.isIdentifier(decl.name) || !pureInitializer(decl.initializer),
+      )
     );
   if (ts.isExportAssignment(stmt)) return !pureInitializer(stmt.expression);
   return true;
@@ -144,14 +146,22 @@ const addImport = (stmt, resolve, info) => {
     return;
   }
   const names = new Set(clause.name ? ['default'] : []);
-  if (clause.name) info.bindings.set(clause.name.text, { target, names: new Set(['default']) });
+  if (clause.name)
+    info.bindings.set(clause.name.text, {
+      target,
+      names: new Set(['default']),
+    });
   if (bindings)
     for (const element of bindings.elements) {
       const name = (element.propertyName ?? element.name).text;
       names.add(name);
       info.bindings.set(element.name.text, { target, names: new Set([name]) });
     }
-  info.imports.push({ target, names: names.size ? names : null, sideEffect: names.size === 0 });
+  info.imports.push({
+    target,
+    names: names.size ? names : null,
+    sideEffect: names.size === 0,
+  });
 };
 const addExport = (stmt, resolve, info) => {
   const clause = stmt.exportClause;
@@ -182,6 +192,7 @@ const addLocal = (stmt, info) => {
   if (ts.isVariableStatement(stmt)) {
     for (const decl of stmt.declarationList.declarations) {
       bindingNames(decl.name, info.local);
+      if (!ts.isIdentifier(decl.name)) info.mixed = true;
       const init = unwrap(decl.initializer);
       if (init && ts.isIdentifier(init)) info.eagerBindings.add(init.text);
       else if (!pureInitializer(init)) info.mixed = true;
@@ -437,6 +448,10 @@ const resolveModuleClosure = (index, entryFile) => {
 
   visit(entryFile);
   const eager = eagerModuleClosure(index, entryFile);
+  for (const file of eager) {
+    const info = modules.get(file);
+    if (!info ? !knownFiles.has(file) : info.unknown) hasDynamicSpecifier = true;
+  }
   if ([...eager].some((file) => modules.get(file)?.opaqueReads))
     eager.forEach((file) => files.add(file));
   return { files, hasDynamicSpecifier, eager };
@@ -452,14 +467,13 @@ const eagerModuleClosure = (index, entryFile) => {
   return files;
 };
 
-// Invert the barrel-transparent closure, then intersect with eager loads.
+// Traverse the static reverse-import graph, then intersect effectful modules with eager loads.
 const effectCache = new WeakMap();
 const affectedEffectfulModules = (index, changedFiles, baseSources = new Map()) => {
   if (!effectCache.has(index)) {
     const reverse = new Map();
     for (const [file, info] of index.modules) {
-      if (!info.effectful) continue;
-      for (const dep of resolveModuleClosure(index, file).files) {
+      for (const dep of [...info.imports.map((imp) => imp.target), ...reExports(info)]) {
         if (!reverse.has(dep)) reverse.set(dep, new Set());
         reverse.get(dep).add(file);
       }
@@ -467,10 +481,16 @@ const affectedEffectfulModules = (index, changedFiles, baseSources = new Map()) 
     effectCache.set(index, reverse);
   }
   const reverse = effectCache.get(index);
+  const affected = new Set(changedFiles);
+  for (const file of affected) {
+    for (const importer of reverse.get(file) ?? []) affected.add(importer);
+  }
   const out = new Set();
-  for (const file of changedFiles) {
-    for (const affected of reverse.get(file) ?? []) out.add(affected);
-    if (baseSources.has(file) && moduleHasEffects(getSourceAst(file, baseSources.get(file))))
+  for (const file of affected) {
+    if (
+      index.modules.get(file)?.effectful ||
+      (baseSources.has(file) && moduleHasEffects(getSourceAst(file, baseSources.get(file))))
+    )
       out.add(file);
   }
   return out;
@@ -485,7 +505,13 @@ const loadModuleClosureIndex = (roots, rootDir, compilerOptions) => {
   );
   const files = assetFiles.filter((file) => /\.[cm]?[jt]sx?$/.test(file));
   const sources = new Map(files.map((file) => [file, fs.readFileSync(file, 'utf8')]));
-  return createModuleClosureIndex({ files, sources, compilerOptions, rootDir, assetFiles });
+  return createModuleClosureIndex({
+    files,
+    sources,
+    compilerOptions,
+    rootDir,
+    assetFiles,
+  });
 };
 
 module.exports = {

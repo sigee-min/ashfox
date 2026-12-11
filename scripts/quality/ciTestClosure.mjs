@@ -19,11 +19,34 @@ const CLI_ENTRIES =
   'apps/cli/src/main.ts packages/render-core/src/observation/browser.ts packages/render-core/src/devViewer.ts'.split(
     ' ',
   );
-const CLI_ROOTS =
-  'apps/cli/build.js apps/cli/run.js scripts/release/stable.js scripts/release/project docs library/std library/sdk'.split(
-    ' ',
-  );
-export const ALWAYS_UNIT_BUDGET = Object.freeze({ engine: 15, cli: 91, capture: 16 });
+const CLI_BUILD_HELPERS = ['scripts/release/stable.js', 'scripts/release/project.js'];
+const CLI_ROOTS = [
+  'apps/cli/build.js',
+  'apps/cli/run.js',
+  'package.json',
+  'scripts/release/stable.js',
+  'scripts/release/stable.json',
+  'scripts/release/validate.js',
+  'scripts/release/repository.js',
+  'scripts/release/instructions.js',
+  'scripts/release/project.js',
+  'scripts/release/starter.js',
+  'scripts/release/project',
+  'docs',
+  'library/std',
+  'library/sdk',
+  'showcase/assets/models/red_fox.ashfox',
+  'showcase/assets/module/fox/fox_fur.ashfox',
+  'showcase/assets/models/wall_lantern.ashfox',
+  'showcase/assets/sprites/iron_sword.ashfox',
+  'showcase/assets/sounds/claw_hit.ashfox',
+  'showcase/assets/structures/blacksmith.ashfox',
+];
+export const ALWAYS_UNIT_BUDGET = Object.freeze({
+  engine: 15,
+  cli: 73,
+  capture: 16,
+});
 // Only changed paths can have a different base AST. The merge base matches the classifier's three-dot diff.
 const readChangedBaseSources = (
   root,
@@ -87,13 +110,27 @@ export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
   ].map((d) => path.join(root, d));
   const graphIndex = loadModuleClosureIndex(dirs, root, compilerOptions);
   const { sources } = graphIndex;
+  const loadModule = (fromFile, specifier) => {
+    if (!specifier.startsWith('.')) return null;
+    const base = path.resolve(path.dirname(fromFile), specifier);
+    const target = [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')].find((file) =>
+      sources.has(file),
+    );
+    return target ? { file: target, source: sources.get(target) } : null;
+  };
   const scanCache = new Map();
   const getScan = (abs) => {
     if (!sources.has(abs)) return null;
-    if (!scanCache.has(abs)) scanCache.set(abs, scanRuntimeReads(abs, sources.get(abs), root));
+    if (!scanCache.has(abs))
+      scanCache.set(abs, scanRuntimeReads(abs, sources.get(abs), root, loadModule));
     return scanCache.get(abs);
   };
-  const cliEntries = CLI_ENTRIES.map((rel) => path.resolve(root, rel));
+  const cliEntries = [
+    ...CLI_ENTRIES.map((rel) => path.resolve(root, rel)),
+    ...CLI_BUILD_HELPERS.map((rel) => path.resolve(root, rel)).filter((abs) =>
+      graphIndex.modules.has(abs),
+    ),
+  ];
   const cliClosures = cliEntries.map((entry) => resolveModuleClosure(graphIndex, entry));
   const cliFiles = new Set(
     cliClosures.flatMap(({ files }) =>
@@ -133,7 +170,7 @@ export const buildTestClosureIndex = (root = ROOT, baseSources = new Map()) => {
       CLI_ROOTS.forEach((r) => dataRoots.add(r));
       always ||= cliClosures.some((closure) => closure.hasDynamicSpecifier);
     }
-    unitCache.set(key, { files: relFiles, dataRoots, always, eager });
+    unitCache.set(key, { entry, files: relFiles, dataRoots, always, eager });
     return unitCache.get(key);
   };
   const affectedEffects = (files) =>
@@ -183,7 +220,7 @@ export const selectTestUnits = (units, changedFiles, captureGroups, closureIndex
       (unit.kind === 'engine' ? allEngine : allCli) ||
       [...effective].some((file) => info.files.has(file)) ||
       effects === null ||
-      [...effects].some((file) => info.eager.has(file)) ||
+      [...effects].some((file) => file !== info.entry && info.eager.has(file)) ||
       normalized.some((file) =>
         [...info.dataRoots].some((root) => file === root || file.startsWith(`${root}/`)),
       )

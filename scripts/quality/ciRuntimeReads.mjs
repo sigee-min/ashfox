@@ -41,6 +41,7 @@ const mergeVals = (vals) =>
   !vals.length || vals.some((v) => !v) || vals.flat().length > 64
     ? null
     : [...new Set(vals.flat())];
+const isSafeRelLiteral = (text) => !path.isAbsolute(text) && !text.split(/[\\/]/).includes('..');
 const joinVals = (isResolve, parts, root) => {
   let states = [[]];
   for (const part of parts) {
@@ -55,12 +56,14 @@ const joinVals = (isResolve, parts, root) => {
     let acc = null;
     let prefix = false;
     for (const atom of seq) {
-      if (atom === 'T') return 'T';
-      if (!atom) {
+      if (atom === 'T') return isResolve || acc === null ? 'T' : null;
+      if (!atom) return null;
+      if (atom === 'C') {
         if (acc !== null && toRepoRel(path.resolve(root, acc), root)) prefix = true;
         else return null;
       } else if (prefix) {
-        if (atom[0] === 'E' && atom.slice(2).includes('..')) return null;
+        const text = atom.slice(2);
+        if (!isSafeRelLiteral(text)) return null;
       } else {
         const text = atom.slice(2);
         acc =
@@ -110,6 +113,7 @@ const collectBindings = (sf) => {
   const direct = new Map();
   const fns = new Map();
   const expFns = new Set();
+  const imports = new Map();
   const named = (kind, elements) => {
     for (const element of elements)
       direct.set(
@@ -129,8 +133,18 @@ const collectBindings = (sf) => {
       stmt.importClause
     ) {
       const kind = modKind(stmt.moduleSpecifier.text);
-      if (!kind) continue;
       const { name, namedBindings } = stmt.importClause;
+      if (!kind) {
+        if (namedBindings && ts.isNamedImports(namedBindings)) {
+          for (const el of namedBindings.elements) {
+            imports.set(el.name.text, {
+              specifier: stmt.moduleSpecifier.text,
+              exported: (el.propertyName ?? el.name).text,
+            });
+          }
+        }
+        continue;
+      }
       if (name) ns.set(name.text, kind);
       if (namedBindings && ts.isNamespaceImport(namedBindings))
         ns.set(namedBindings.name.text, kind);
@@ -156,14 +170,15 @@ const collectBindings = (sf) => {
       }
     }
   }
-  return { ns, direct, fns, expFns };
+  return { ns, direct, fns, expFns, imports };
 };
 
 class RuntimeReadScanner {
-  constructor(file, source, repoRoot) {
+  constructor(file, source, repoRoot, loadModule = null) {
     this.file = file;
     this.source = source;
     this.repoRoot = repoRoot;
+    this.loadModule = loadModule;
     this.sf = getSourceAst(file, source);
     Object.assign(this, collectBindings(this.sf));
     this.roots = new Set();
@@ -171,7 +186,122 @@ class RuntimeReadScanner {
     this.called = new Set();
     this.active = new Set();
     this.topEnv = new Map();
+    this.constNodes = new Map();
+    this.importedExports = new Map();
     this.always = false;
+  }
+
+  resolveImportedConst(name) {
+    if (!this.loadModule || !this.imports.has(name)) return null;
+    if (this.importedExports.has(name)) return this.importedExports.get(name);
+    this.importedExports.set(name, null);
+    const { specifier, exported } = this.imports.get(name);
+    const target = this.loadModule(this.file, specifier);
+    if (!target) return null;
+    const sub = new RuntimeReadScanner(target.file, target.source, this.repoRoot, this.loadModule);
+    for (const stmt of sub.sf.statements) {
+      if (
+        ts.isExportDeclaration(stmt) &&
+        stmt.exportClause &&
+        ts.isNamedExports(stmt.exportClause)
+      ) {
+        for (const el of stmt.exportClause.elements) {
+          if (el.name.text === exported) {
+            const orig = (el.propertyName ?? el.name).text;
+            if (stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+              sub.imports.set(orig, {
+                specifier: stmt.moduleSpecifier.text,
+                exported: orig,
+              });
+            }
+            const resolved = sub.imports.has(orig) ? sub.resolveImportedConst(orig) : null;
+            if (resolved) {
+              this.importedExports.set(name, resolved);
+              return resolved;
+            }
+          }
+        }
+      }
+      if (!ts.isVariableStatement(stmt) || !(stmt.declarationList.flags & ts.NodeFlags.Const))
+        continue;
+      const isExp = stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+      for (const decl of stmt.declarationList.declarations) {
+        if (!decl.initializer || !ts.isIdentifier(decl.name)) continue;
+        const val = sub.evalExpr(decl.initializer, sub.topEnv, 0);
+        sub.topEnv.set(decl.name.text, val);
+        sub.constNodes.set(decl.name.text, unwrap(decl.initializer));
+        if (isExp && decl.name.text === exported) {
+          const resolved = {
+            val,
+            node: unwrap(decl.initializer),
+            scanner: sub,
+          };
+          this.importedExports.set(name, resolved);
+          return resolved;
+        }
+      }
+    }
+    return null;
+  }
+
+  resolveNode(rawExpr, env) {
+    const expr = unwrap(rawExpr);
+    if (!expr) return null;
+    if (
+      ts.isCallExpression(expr) &&
+      expr.expression.getText(this.sf) === 'Object.freeze' &&
+      expr.arguments[0]
+    )
+      return this.resolveNode(expr.arguments[0], env);
+    if (ts.isArrayLiteralExpression(expr) || ts.isObjectLiteralExpression(expr))
+      return { node: expr, scanner: this };
+    if (ts.isIdentifier(expr)) {
+      if (env.has(`__node:${expr.text}`)) return env.get(`__node:${expr.text}`);
+      if (env !== this.topEnv && env.has(expr.text)) return null;
+      if (this.constNodes.has(expr.text))
+        return { node: this.constNodes.get(expr.text), scanner: this };
+      const imp = this.resolveImportedConst(expr.text);
+      return imp ? { node: imp.node, scanner: imp.scanner } : null;
+    }
+    return null;
+  }
+
+  evalPropOnNode(target, propName, d) {
+    if (!target?.node || d > 14) return null;
+    const { node, scanner } = target;
+    if (ts.isObjectLiteralExpression(node)) {
+      if (propName === '*') {
+        const vals = [];
+        for (const p of node.properties) {
+          if (!ts.isPropertyAssignment(p)) return null;
+          vals.push(unwrap(p.initializer));
+        }
+        return vals.length ? { nodes: vals, scanner } : null;
+      }
+      for (const p of node.properties) {
+        if (ts.isPropertyAssignment(p)) {
+          const key =
+            ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name) ? p.name.text : null;
+          if (key === propName)
+            return {
+              val: scanner.evalExpr(p.initializer, scanner.topEnv, d + 1),
+            };
+        }
+      }
+      return null;
+    }
+    if (ts.isArrayLiteralExpression(node)) {
+      const vals = [];
+      for (const el of node.elements) {
+        const inner = unwrap(el);
+        if (!ts.isObjectLiteralExpression(inner)) return null;
+        const found = this.evalPropOnNode({ node: inner, scanner }, propName, d + 1);
+        if (!found?.val) return null;
+        vals.push(found.val);
+      }
+      return { val: mergeVals(vals) };
+    }
+    return null;
   }
 
   isRead(node) {
@@ -213,6 +343,32 @@ class RuntimeReadScanner {
     const m = callMember(expr, this.ns, this.direct);
     const a0 = expr.arguments[0];
     if (m && TEMP_FNS.has(m.split(':')[1])) return ['T'];
+    if (m === 'fs:readdirSync' || m === 'fs:readdir') return ['C'];
+    if (expr.expression.getText(this.sf) === 'Object.freeze' && a0)
+      return this.evalExpr(a0, env, d + 1);
+    if (expr.expression.getText(this.sf) === 'Object.keys' && a0) {
+      const target = this.resolveNode(a0, env);
+      if (target?.node && ts.isObjectLiteralExpression(target.node)) {
+        const keys = [];
+        for (const p of target.node.properties) {
+          if (
+            (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
+            (ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name))
+          )
+            keys.push(`E:${p.name.text}`);
+          else return null;
+        }
+        return keys.length ? keys : null;
+      }
+      return null;
+    }
+    if (
+      ts.isPropertyAccessExpression(expr.expression) &&
+      ['sort', 'filter', 'slice'].includes(expr.expression.name.text)
+    ) {
+      const recv = this.evalExpr(expr.expression.expression, env, d + 1);
+      if (recv?.every((a) => a === 'C')) return ['C'];
+    }
     if (m === 'path:join' || m === 'path:resolve') {
       return joinVals(
         m === 'path:resolve',
@@ -230,7 +386,7 @@ class RuntimeReadScanner {
     if (m === 'fs:realpathSync' && a0) return this.evalExpr(a0, env, d + 1);
     if (!ts.isIdentifier(expr.expression)) return null;
     if (expr.expression.text === 'virtualLibraryLogicalPath') return ['P:library/std'];
-    return this.fns.has(expr.expression.text) && d < 6
+    return this.fns.has(expr.expression.text) && d < 10
       ? this.invokeFn(expr.expression.text, expr.arguments, env, d + 1)
       : null;
   }
@@ -241,21 +397,39 @@ class RuntimeReadScanner {
     if (ts.isStringLiteralLike(expr)) return [`E:${expr.text}`];
     if (ts.isTemplateExpression(expr)) {
       const h = expr.head.text;
-      if (!h && expr.templateSpans.length) {
-        return (
-          this.evalExpr(expr.templateSpans[0].expression, env, d + 1)?.map((a) =>
-            a === 'T' ? 'T' : `P:${a.slice(2)}`,
-          ) ?? null
-        );
+      if (h.split(/[\\/]/).includes('..')) return null;
+      const spanVals = expr.templateSpans.map((s) => ({
+        val: this.evalExpr(s.expression, env, d + 1),
+        lit: s.literal.text,
+      }));
+      if (spanVals.some((s) => !s.val || s.lit.split(/[\\/]/).includes('..'))) return null;
+      if (spanVals.every((s) => s.val.length === 1 && s.val[0].startsWith('E:'))) {
+        return [`E:${h}${spanVals.map((s) => `${s.val[0].slice(2)}${s.lit}`).join('')}`];
       }
-      return h && !h.includes('..') && h.includes('/')
-        ? [`P:${h.slice(0, h.lastIndexOf('/') + 1)}`]
-        : null;
+      const isConfinedTail = (s) =>
+        s.val.every(
+          (a) =>
+            a === 'C' ||
+            ((a.startsWith('E:') || a.startsWith('P:')) && isSafeRelLiteral(a.slice(2))),
+        );
+      if (!h && spanVals.length) {
+        const first = spanVals[0].val;
+        const restOk = spanVals.slice(1).every(isConfinedTail);
+        if (!restOk) return null;
+        if (first.every((a) => a === 'C' || (a.startsWith('E:') && isSafeRelLiteral(a.slice(2)))))
+          return ['C'];
+        return first.map((a) => (a === 'T' ? 'T' : `P:${a.slice(2)}`));
+      }
+      if (!spanVals.every(isConfinedTail)) return null;
+      if (h.includes('/')) return [`P:${h.slice(0, h.lastIndexOf('/') + 1)}`];
+      return isSafeRelLiteral(h) ? ['C'] : null;
     }
     if (ts.isIdentifier(expr)) {
       if (expr.text === '__dirname') return [`E:${path.dirname(this.file)}`];
       if (expr.text === '__filename') return [`E:${this.file}`];
-      return env.has(expr.text) ? env.get(expr.text) : (this.topEnv.get(expr.text) ?? null);
+      if (env.has(expr.text)) return env.get(expr.text);
+      if (this.topEnv.has(expr.text)) return this.topEnv.get(expr.text);
+      return this.resolveImportedConst(expr.text)?.val ?? null;
     }
     if (ts.isObjectLiteralExpression(expr)) {
       const allTemp = expr.properties.every(
@@ -279,33 +453,70 @@ class RuntimeReadScanner {
     if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
       const [l, r] = [this.evalExpr(expr.left, env, d + 1), this.evalExpr(expr.right, env, d + 1)];
       if (l?.[0] === 'T') return ['T'];
-      if (l?.length !== 1 || !l[0].startsWith('E:')) return null;
-      if (r?.length === 1 && r[0].startsWith('E:')) return [`E:${l[0].slice(2) + r[0].slice(2)}`];
-      return l[0].includes('/') ? [`P:${l[0].slice(2, l[0].lastIndexOf('/') + 1)}`] : null;
+      if (!l || !r) return null;
+      if (l.length === 1 && l[0].startsWith('E:') && r.length === 1 && r[0].startsWith('E:'))
+        return [`E:${l[0].slice(2) + r[0].slice(2)}`];
+      const rConfined = r.every(
+        (a) => a === 'C' || (a.startsWith('E:') && isSafeRelLiteral(a.slice(2))),
+      );
+      if (!rConfined) return null;
+      if (l.length === 1 && l[0].startsWith('E:') && l[0].includes('/'))
+        return [`P:${l[0].slice(2, l[0].lastIndexOf('/') + 1)}`];
+      if (l.every((a) => a === 'C' || (a.startsWith('E:') && isSafeRelLiteral(a.slice(2)))))
+        return ['C'];
+      return null;
     }
     if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) {
-      return TEMP_ENV_RE.test(expr.getText(this.sf)) ||
-        this.evalExpr(expr.expression, env, d + 1)?.[0] === 'T'
-        ? ['T']
-        : null;
+      if (TEMP_ENV_RE.test(expr.getText(this.sf))) return ['T'];
+      const owner = this.evalExpr(expr.expression, env, d + 1);
+      if (owner?.[0] === 'T') return ['T'];
+      if (
+        ts.isPropertyAccessExpression(expr) &&
+        expr.name.text === 'name' &&
+        owner?.every((a) => a === 'C')
+      )
+        return ['C'];
+      if (ts.isPropertyAccessExpression(expr)) {
+        const prop = expr.name.text;
+        const base = unwrap(expr.expression);
+        if (ts.isIdentifier(base) && env.has(`__obj:${base.text}`)) {
+          const res = this.evalPropOnNode(env.get(`__obj:${base.text}`), prop, d + 1);
+          if (res?.val) return res.val;
+        }
+        if (ts.isElementAccessExpression(base)) {
+          const target = this.resolveNode(base.expression, env);
+          const entries = target ? this.evalPropOnNode(target, '*', d + 1) : null;
+          if (entries?.nodes) {
+            const vals = entries.nodes.map(
+              (n) => this.evalPropOnNode({ node: n, scanner: entries.scanner }, prop, d + 1)?.val,
+            );
+            return mergeVals(vals);
+          }
+        }
+      }
+      return null;
     }
     return ts.isCallExpression(expr) ? this.evalCall(expr, env, d) : null;
   }
 
   invokeFn(name, argExprs, callerEnv, d = 0) {
-    const fn = this.fns.get(name);
+    const entry = this.fns.get(name);
+    const fn = entry?.body ? entry : entry?.fn;
+    const baseEnv = entry?.env ?? this.topEnv;
     if (!fn?.body) return null;
     const args = fn.parameters.map((p, i) => {
       if (argExprs?.[i]) return this.evalExpr(argExprs[i], callerEnv, d + 1);
-      return p.initializer ? this.evalExpr(p.initializer, this.topEnv, d + 1) : null;
+      return p.initializer ? this.evalExpr(p.initializer, baseEnv, d + 1) : null;
     });
     const sig = `${name}(${args.map((v) => (v ? v.join('|') : '?')).join(',')})`;
     this.called.add(name);
     if (this.active.has(sig)) return null;
     this.active.add(sig);
-    const fnEnv = new Map(this.topEnv);
+    const fnEnv = new Map(baseEnv);
     fn.parameters.forEach((p, i) => ts.isIdentifier(p.name) && fnEnv.set(p.name.text, args[i]));
     const rets = [];
+    const pushed = new Map();
+    fnEnv.set('__pushed', pushed);
     this.visit(fn.body, fnEnv, rets, d + 1);
     if (!ts.isBlock(fn.body)) rets.push(this.evalExpr(fn.body, fnEnv, d + 1));
     this.active.delete(sig);
@@ -325,7 +536,11 @@ class RuntimeReadScanner {
             continue;
           }
           if (ts.isIdentifier(decl.name) && ts.isFunctionLike(decl.initializer)) {
-            if (!isTop) this.fns.set(decl.name.text, decl.initializer);
+            if (!isTop)
+              this.fns.set(decl.name.text, {
+                fn: decl.initializer,
+                env: new Map(local),
+              });
             continue;
           }
           this.visit(decl.initializer, local, rets, d);
@@ -335,23 +550,62 @@ class RuntimeReadScanner {
               : null;
           if (ts.isIdentifier(decl.name)) {
             local.set(decl.name.text, val);
+            if (stmt.declarationList.flags & ts.NodeFlags.Const) {
+              const initNode = unwrap(decl.initializer);
+              local.set(`__node:${decl.name.text}`, {
+                node: initNode,
+                scanner: this,
+              });
+              if (isTop) this.constNodes.set(decl.name.text, initNode);
+            }
             if (isTop) this.topEnv.set(decl.name.text, val);
           }
         }
       } else if (ts.isFunctionDeclaration(stmt) && stmt.name && stmt.body) {
-        if (!isTop) this.fns.set(stmt.name.text, stmt);
+        if (!isTop) this.fns.set(stmt.name.text, { fn: stmt, env: new Map(local) });
       } else if (ts.isForOfStatement(stmt)) {
         this.visit(stmt.expression, local, rets, d);
         const loopEnv = new Map(local);
         const iter = this.evalExpr(stmt.expression, local, d);
+        const iterTarget = this.resolveNode(stmt.expression, local);
         const decl = ts.isVariableDeclarationList(stmt.initializer)
           ? stmt.initializer.declarations[0]
           : null;
-        if (iter && decl && ts.isIdentifier(decl.name)) loopEnv.set(decl.name.text, iter);
+        if (decl && ts.isIdentifier(decl.name)) {
+          if (iter) loopEnv.set(decl.name.text, iter);
+          if (iterTarget?.node && ts.isArrayLiteralExpression(iterTarget.node))
+            loopEnv.set(`__obj:${decl.name.text}`, iterTarget);
+        } else if (
+          decl &&
+          ts.isArrayBindingPattern(decl.name) &&
+          iterTarget?.node &&
+          ts.isArrayLiteralExpression(iterTarget.node)
+        ) {
+          const tuples = iterTarget.node.elements.map(unwrap);
+          if (tuples.length && tuples.every((t) => t && ts.isArrayLiteralExpression(t))) {
+            decl.name.elements.forEach((el, idx) => {
+              if (!ts.isBindingElement(el) || !ts.isIdentifier(el.name)) return;
+              const col = mergeVals(
+                tuples.map((t) =>
+                  t.elements[idx]
+                    ? iterTarget.scanner.evalExpr(t.elements[idx], iterTarget.scanner.topEnv, d + 1)
+                    : null,
+                ),
+              );
+              if (col) loopEnv.set(el.name.text, col);
+            });
+          }
+        }
         this.visit(stmt.statement, loopEnv, rets, d);
       } else if (ts.isReturnStatement(stmt) && stmt.expression) {
         this.visit(stmt.expression, local, rets, d);
-        rets.push(this.evalExpr(stmt.expression, local, d));
+        const expr = unwrap(stmt.expression);
+        const pushed = local.get('__pushed');
+        if (expr && ts.isIdentifier(expr) && pushed?.has(expr.text)) {
+          rets.push(mergeVals(pushed.get(expr.text)));
+        } else {
+          rets.push(this.evalExpr(stmt.expression, local, d));
+        }
       } else this.visit(stmt, local, rets, d);
     }
   }
@@ -364,14 +618,18 @@ class RuntimeReadScanner {
       for (const param of node.parameters)
         if (ts.isIdentifier(param.name)) fnEnv.set(param.name.text, null);
       const p = node.parent;
-      if (
-        ts.isCallExpression(p) &&
-        ts.isPropertyAccessExpression(p.expression) &&
-        ITER_METHODS.has(p.expression.name.text)
-      ) {
-        const arr = this.evalExpr(p.expression.expression, env, d);
-        if (arr && node.parameters[0] && ts.isIdentifier(node.parameters[0].name))
-          fnEnv.set(node.parameters[0].name.text, arr);
+      if (ts.isCallExpression(p) && ts.isPropertyAccessExpression(p.expression)) {
+        const method = p.expression.name.text;
+        const paramIdx = ITER_METHODS.has(method) ? 0 : method === 'reduce' ? 1 : -1;
+        if (paramIdx >= 0) {
+          const arr = this.evalExpr(p.expression.expression, env, d);
+          const arrTarget = this.resolveNode(p.expression.expression, env);
+          if (node.parameters[paramIdx] && ts.isIdentifier(node.parameters[paramIdx].name)) {
+            if (arr) fnEnv.set(node.parameters[paramIdx].name.text, arr);
+            if (arrTarget?.node && ts.isArrayLiteralExpression(arrTarget.node))
+              fnEnv.set(`__obj:${node.parameters[paramIdx].name.text}`, arrTarget);
+          }
+        }
       }
       return this.visit(node.body, fnEnv, [], d + 1);
     }
@@ -379,6 +637,18 @@ class RuntimeReadScanner {
       if (this.isRead(node)) {
         this.unseen.delete(node);
         this.recordRead(node, env, d);
+      }
+      if (
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === 'push' &&
+        ts.isIdentifier(node.expression.expression) &&
+        node.arguments[0] &&
+        env.get('__pushed')
+      ) {
+        const pushed = env.get('__pushed');
+        const target = node.expression.expression.text;
+        if (!pushed.has(target)) pushed.set(target, []);
+        pushed.get(target).push(this.evalExpr(node.arguments[0], env, d + 1));
       }
       if (ts.isIdentifier(node.expression) && this.fns.has(node.expression.text))
         this.invokeFn(node.expression.text, node.arguments, env, d + 1);
@@ -399,5 +669,5 @@ class RuntimeReadScanner {
   }
 }
 
-export const scanRuntimeReads = (file, source, repoRoot = ROOT) =>
-  new RuntimeReadScanner(file, source, repoRoot).scan();
+export const scanRuntimeReads = (file, source, repoRoot = ROOT, loadModule = null) =>
+  new RuntimeReadScanner(file, source, repoRoot, loadModule).scan();

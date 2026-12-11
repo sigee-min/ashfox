@@ -22,7 +22,13 @@ const {
   resolveModuleClosure,
 } = require('./moduleGraph');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
+const ALL = {
+  engine: true,
+  cli: true,
+  products: true,
+  site: true,
+  sound: true,
+};
 const NONE = Object.fromEntries(Object.keys(ALL).map((key) => [key, false]));
 const makeUnit = (kind, id) => ({ kind, id, cost: 1, exclusive: false });
 
@@ -41,7 +47,10 @@ const graphFixture = (overrides = {}) => {
   const sources = new Map(
     Object.entries(fixtures).map(([name, source]) => [path.join(ROOT, name), source]),
   );
-  const index = createModuleClosureIndex({ files: [...sources.keys()], sources });
+  const index = createModuleClosureIndex({
+    files: [...sources.keys()],
+    sources,
+  });
   const closure = resolveModuleClosure(index, path.join(ROOT, 'entry.ts'));
   return {
     files: [...closure.files].map((file) => path.relative(ROOT, file)).sort(),
@@ -103,6 +112,16 @@ for (const expr of ['import(name)', 'require(name)']) {
   assert.equal(graphFixture({ 'entry.ts': `const name = './barrel'; ${expr};` }).always, true);
 }
 assert.equal(graphFixture({ 'entry.ts': "import './deleted';" }).always, true);
+// Finding 1: fail closed when an eagerly evaluated barrel sibling has a nonliteral load.
+assert.equal(
+  graphFixture({
+    'barrel.ts': "export { safe } from './safe'; export { dyn } from './dyn';",
+    'safe.ts': 'export const safe = 1;',
+    'dyn.ts': 'export const dyn = (p) => require(p); require(dynamicTarget);',
+    'entry.ts': "import { safe } from './barrel';",
+  }).always,
+  true,
+);
 
 // AST-only effects: literal/function containers are pure; evaluating a call,
 // side-effect import, static initializer, computed class name or parse error is not.
@@ -128,6 +147,9 @@ for (const source of [
   'export class Effect { static { call(); } }',
   'export class Effect { static x = call(); }',
   'export class Effect { static [call()] = 0; }',
+  'export const { x = initialize() } = {};',
+  'export const [y = initialize()] = [];',
+  'export const { [key()]: z } = obj;',
   'throw new Error("mutation");',
   'export const broken = ;',
 ])
@@ -157,6 +179,57 @@ assert.ok(
     path.join(ROOT, 'other.ts'),
   ),
 );
+// Finding 2: affected top-level effects traverse the static reverse-import graph, including unselected barrel re-exports.
+const staticRevFiles = {
+  'leaf.ts': 'export const leaf = 1;',
+  'sibling.ts': 'export const sibling = 2;',
+  'barrel1.ts': "export { leaf } from './leaf'; export { sibling } from './sibling';",
+  'effectful.ts': "import { sibling } from './barrel1'; export const eff = init(sibling);",
+  'unrelated.ts': 'export const unrelated = 3;',
+  'barrel2.ts': "export { eff } from './effectful'; export { unrelated } from './unrelated';",
+  'entry.ts': "import { unrelated } from './barrel2';",
+};
+const staticRevSources = new Map(
+  Object.entries(staticRevFiles).map(([file, source]) => [path.join(ROOT, file), source]),
+);
+const staticRevIndex = createModuleClosureIndex({
+  files: [...staticRevSources.keys()],
+  sources: staticRevSources,
+});
+assert.ok(
+  affectedEffectfulModules(staticRevIndex, [path.join(ROOT, 'leaf.ts')]).has(
+    path.join(ROOT, 'effectful.ts'),
+  ),
+);
+assert.ok(
+  eagerModuleClosure(staticRevIndex, path.join(ROOT, 'entry.ts')).has(
+    path.join(ROOT, 'effectful.ts'),
+  ),
+);
+// Finding 3: top-level binding pattern defaults are effectful for eager barrel importers.
+const bindingPatternFiles = {
+  'leaf.ts': 'export const { x = initialize() } = {};',
+  'other.ts': 'export const other = 1;',
+  'barrel.ts': "export { x } from './leaf'; export { other } from './other';",
+  'entry.ts': "import { other } from './barrel';",
+};
+const bindingPatternSources = new Map(
+  Object.entries(bindingPatternFiles).map(([file, source]) => [path.join(ROOT, file), source]),
+);
+const bindingPatternIndex = createModuleClosureIndex({
+  files: [...bindingPatternSources.keys()],
+  sources: bindingPatternSources,
+});
+assert.ok(
+  affectedEffectfulModules(bindingPatternIndex, [path.join(ROOT, 'leaf.ts')]).has(
+    path.join(ROOT, 'leaf.ts'),
+  ),
+);
+assert.ok(
+  eagerModuleClosure(bindingPatternIndex, path.join(ROOT, 'entry.ts')).has(
+    path.join(ROOT, 'leaf.ts'),
+  ),
+);
 
 const scan = (source) =>
   scanRuntimeReads(path.join(ROOT, 'packages/engine-core/tests/fixture.test.ts'), source, ROOT);
@@ -166,11 +239,36 @@ assert.deepEqual(
   ).roots,
   new Set(['showcase']),
 );
-assert.deepEqual(
+// Finding 4: unknown path segments must fail closed unless statically confined to the inferred root.
+assert.equal(
   scan(
     "import fs from 'fs'; import path from 'path'; fs.readdirSync(path.join('library/std', name));",
-  ).roots,
-  new Set(['library/std']),
+  ).always,
+  true,
+);
+assert.equal(
+  scan(
+    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.resolve('library/std', suppliedPath));",
+  ).always,
+  true,
+);
+assert.equal(
+  scan(
+    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.resolve('library/std', '/abs/showcase/a.ashfox'));",
+  ).always,
+  true,
+);
+assert.equal(
+  scan(
+    "import fs from 'fs'; import path from 'path'; fs.readFileSync(path.join('library/std', `../${suppliedPath}`));",
+  ).always,
+  true,
+);
+assert.deepEqual(
+  scan(
+    "import fs from 'fs'; import path from 'path'; const dir = 'library/std'; for (const e of fs.readdirSync(dir)) fs.readFileSync(path.join(dir, e));",
+  ),
+  { roots: new Set(['library/std']), spawnsCli: false, always: false },
 );
 assert.equal(scan("import { readFileSync as read } from 'fs'; read(getPath());").always, true);
 assert.equal(scan("const { readFileSync: read } = require('fs'); read(getPath());").always, true);
@@ -267,6 +365,8 @@ try {
   assert.deepEqual(selected(leafPlan, 'capture'), []);
   assert.deepEqual(selected(plan([world]), 'engine'), [b, c, dyn, unknown].sort());
   assert.deepEqual(selected(plan([world]), 'capture'), ['capture']);
+  // Finding 5: CLI build embedded release-data inputs select CLI subprocess units.
+  assert.deepEqual(selected(plan(['scripts/release/stable.json']), 'capture'), ['capture']);
   assert.deepEqual(
     selected(plan(['showcase/assets/worlds/example.ashfox']), 'engine'),
     [dyn, reader, unknown].sort(),
