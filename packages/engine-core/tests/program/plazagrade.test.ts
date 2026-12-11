@@ -162,6 +162,7 @@ assertExplicitPioneerParity('hillside', 32);
 // 2. Non-explicit controls (small and hillside) keep natural non-pioneer grade profiles unchanged.
 for (const cfg of [
   { plan: 'crossroads' as const, radius: 22 },
+  { plan: 'crossroads' as const, radius: 27.5 },
   { plan: 'hillside' as const, radius: 32 },
 ]) {
   const { planned, env } = planSettlement(cfg);
@@ -172,13 +173,13 @@ for (const cfg of [
   assert.ok(junctions.length > 0, `expected non-explicit ${cfg.plan} junctions beyond outer`);
   let departedFromPlaza = false;
   for (const node of junctions) {
-    assert.equal(plazaGradeWeight(planned, node.pos), 0);
+    assert.equal(plazaGradeWeight({ ...planned, radius: cfg.radius }, node.pos), 0);
     const natural = Math.round(sampleBaseHeight(env, node.pos[0], node.pos[1]));
     if (natural !== planned.plazaElevation) departedFromPlaza = true;
     assert.equal(
       node.elevation,
       natural,
-      `non-explicit ${cfg.plan} junction ${node.id} must follow natural terrain`,
+      `non-explicit ${cfg.plan} at radius ${cfg.radius}: ${node.id} must follow natural terrain`,
     );
   }
   assert.ok(departedFromPlaza, `expected sloped terrain to depart from plaza for ${cfg.plan}`);

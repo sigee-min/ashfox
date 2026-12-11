@@ -106,16 +106,19 @@ const gradeWidths = (
   return { blendWidth, gradeWidth };
 };
 
-const buildPlazaGradeArea = (p: PlanStageInput): PlazaGradeArea => ({
-  plan: p.effectiveVillage.plan,
-  radius: Math.round(p.spec.radius),
-  plazaCenter: p.plazaCenter,
-  plazaRadius: p.plazaRadius,
-  ...(p.spec.flatten.elevation !== undefined
-    ? { explicitElevation: p.spec.flatten.elevation }
-    : {}),
-  ...gradeWidths(p.spec),
-});
+const buildPlazaGradeArea = (p: PlanStageInput): PlazaGradeArea => {
+  const explicitElevation = p.spec.flatten.elevation;
+  return {
+    plan: p.effectiveVillage.plan,
+    // Explicit flattening uses the same rounded reach as terracing.
+    radius:
+      explicitElevation === undefined ? p.spec.radius : settlementReach(p.spec, p.plazaCenter, []),
+    plazaCenter: p.plazaCenter,
+    plazaRadius: p.plazaRadius,
+    ...(explicitElevation !== undefined ? { explicitElevation } : {}),
+    ...gradeWidths(p.spec),
+  };
+};
 
 const buildPlannedVillage = (b: PlannedVillageBundle): PlannedVillage => {
   const v = b.effectiveVillage;
