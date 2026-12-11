@@ -349,21 +349,6 @@ export class WorldObservationRenderer {
     this.host = { scene, renderer, atmo, post };
   }
 
-  /** Pre-warms the empty post-processing pipeline so its shader compiles while world chunks build. */
-  warmup(): void {
-    const { renderer, post } = this.host;
-    const camera = new THREE.PerspectiveCamera();
-    const prevAuto = renderer.shadowMap.autoUpdate;
-    renderer.shadowMap.autoUpdate = false;
-    post.setEnabled(true);
-    try {
-      post.render(camera);
-    } finally {
-      post.setEnabled(false);
-      renderer.shadowMap.autoUpdate = prevAuto;
-    }
-  }
-
   async capture(
     payload: WorldObservationPayload,
     width: number,

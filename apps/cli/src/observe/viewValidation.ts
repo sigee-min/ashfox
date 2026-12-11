@@ -1,15 +1,12 @@
-import { BuildFailure, type Snapshot } from '@ashfox/asset-build';
+import { BuildFailure } from '@ashfox/asset-build';
 import {
   formatDidYouMean,
-  parseWorldSource,
-  validateAssetDeclarations,
   validateCapturePreview,
   validateModelBuildPreview,
 } from '@ashfox/engine-core';
 import { WORLD_TIME_STAGES } from '@ashfox/engine-core/exports/worldSdk';
 import { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/contract';
 import type { Prepared } from './contract';
-import { readSingleWorldEntry } from './prepare';
 import { assertWorldWeatherOptions } from './weather';
 import { buildPreviewView, WORLD_DIRECTIONAL_AZIMUTH } from './worldView';
 
@@ -165,34 +162,4 @@ export const resolveValidatedPreviewView = (
   const view = buildPreviewView(spec);
   assertRenderOptions(kind, hasEquipment, view, gif);
   return { view, gif };
-};
-
-/**
- * Returns the first WebGL preview size when a sealed world snapshot and every requested view
- * pass render validation and at least one view needs Chrome, or `undefined` otherwise.
- */
-export const worldRenderPreviewSize = (
-  snapshot: Snapshot,
-  previewViews: readonly string[],
-  hasEquipment: boolean,
-): { readonly width: number; readonly height: number } | undefined => {
-  try {
-    const entryFile = readSingleWorldEntry(snapshot);
-    if (!entryFile) return undefined;
-    const unit = parseWorldSource(entryFile.source, entryFile.path);
-    const declarations = validateAssetDeclarations(
-      'world',
-      unit.outputs,
-      unit.previews,
-      entryFile.path,
-    );
-    let size: { readonly width: number; readonly height: number } | undefined;
-    for (const name of previewViews) {
-      const { view } = resolveValidatedPreviewView('world', declarations, name, hasEquipment);
-      if (view.camera !== 'top' && !size) size = { width: view.width, height: view.height };
-    }
-    return size;
-  } catch {
-    return undefined;
-  }
 };

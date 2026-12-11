@@ -9,7 +9,6 @@ import { renderMedia } from './operations';
 import { sealObservation } from './prepare';
 import { readInput } from './read';
 import { traceRender } from './trace';
-import { worldRenderPreviewSize } from './viewValidation';
 import { checkWorker, prepareWorker } from './worker';
 
 export const STDIN_LIMIT_BYTES = 16 * 1024 * 1024;
@@ -261,8 +260,6 @@ export const runMediaCommand = async (
   const renderer = new ChromeRenderer();
   try {
     void traceRender('prepare');
-    const prewarm = worldRenderPreviewSize(sealed, parsed.views, Boolean(input.equipment));
-    if (prewarm) void renderer.warmupWorld(prewarm.width, prewarm.height, signal);
     const prepared = await prepareWorker(
       executable,
       sealed,

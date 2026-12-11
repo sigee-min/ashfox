@@ -48,12 +48,6 @@ export const load = (payload: Payload): void => {
   }
   loaded = payload;
 };
-export const warmupWorld = (width: number, height: number): void => {
-  if (!worldRenderer) {
-    worldRenderer = new WorldObservationRenderer(width, height);
-    worldRenderer.warmup();
-  }
-};
 
 const capturePngAsset = async (
   png: string,

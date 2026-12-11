@@ -3,7 +3,6 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import { mock } from 'node:test';
 import { decodePngBytesRgba, type WorldGltfBundle } from '@ashfox/engine-core';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
@@ -70,6 +69,7 @@ const checkTrace = (trace: readonly string[]): void => {
     ['world chunks 4/4'],
   );
   assert.ok(trace.indexOf('world chunks 4/4') < trace.indexOf('prepared'), trace.join('\n'));
+  assert.ok(trace.indexOf('prepared') < trace.indexOf('browser start'), trace.join('\n'));
   for (const stage of [
     'browser start',
     'browser ready',
@@ -266,16 +266,10 @@ const writeStallingChromeScript = (root: string): string => {
     `${shebang}
 'use strict';
 const fs = require('node:fs');
-const mode = process.env.ASHFOX_FAKE_CHROME_MODE;
 const stateFile = process.env.ASHFOX_FAKE_CHROME_STATE;
 const input = fs.createReadStream('', { fd: 3 });
 const output = fs.createWriteStream('', { fd: 4 });
 const send = (payload) => output.write(JSON.stringify(payload) + '\\0');
-const mark = (stage) => {
-  const tmp = stateFile + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, stage }));
-  fs.renameSync(tmp, stateFile);
-};
 let buf = '';
 input.on('data', (chunk) => {
   buf += chunk.toString('utf8');
@@ -293,12 +287,10 @@ input.on('data', (chunk) => {
       send({ id: msg.id, result: {} });
     } else if (msg.method === 'Runtime.evaluate') {
       const expr = String(msg.params && msg.params.expression || '');
-      if (expr.startsWith('AshfoxObserver.warmupWorld(') && mode === 'warmup') {
-        mark('warmup');
-        continue;
-      }
-      if (expr.startsWith('AshfoxObserver.capture(') && mode === 'capture') {
-        mark('capture');
+      if (expr.startsWith('AshfoxObserver.capture(')) {
+        const tmp = stateFile + '.tmp';
+        fs.writeFileSync(tmp, String(process.pid));
+        fs.renameSync(tmp, stateFile);
         continue;
       }
       send({ id: msg.id, result: { result: { value: null } } });
@@ -314,80 +306,53 @@ process.on('SIGTERM', () => process.exit(0));
   return script;
 };
 
-const runSigintAtStage = async (
-  world: string,
-  fakeChrome: string,
-  root: string,
-  mode: 'warmup' | 'capture',
-): Promise<{ readonly status: number | null; readonly code: string }> => {
-  const stateFile = path.join(root, `chrome-state-${mode}.json`);
-  const outPng = path.join(root, `cancelled-${mode}.png`);
+const checkSigintDuringCapture = async (world: string, root: string): Promise<void> => {
+  const fakeChrome = writeStallingChromeScript(root);
+  const stateFile = path.join(root, 'chrome-capture.pid');
+  const outPng = path.join(root, 'cancelled-capture.png');
   const child = spawn(
     process.execPath,
     [CLI, 'render', world, '--view', 'east_edge', '--output', outPng],
     {
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['ignore', 'ignore', 'pipe'],
       env: {
         ...process.env,
         ASHFOX_RENDER_TRACE: '1',
         ASHFOX_CHROME_PATH: fakeChrome,
-        ASHFOX_FAKE_CHROME_MODE: mode,
         ASHFOX_FAKE_CHROME_STATE: stateFile,
       },
     },
   );
-  const stage = mode === 'warmup' ? 'browser ready' : 'payload loaded';
   let stderr = '';
   let signalled = false;
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (chunk: string) => {
     stderr += chunk;
   });
-  const lines = createInterface({ input: child.stderr });
-  lines.on('line', (line) => {
-    // The CLI dispatches the next CDP request before handling SIGINT. The fake browser
-    // records that request and stalls its reply so cancellation has to release it.
-    if (!signalled && traceStage(line) === stage) signalled = child.kill('SIGINT');
-  });
-  const deadline = setTimeout(() => {
-    child.kill('SIGKILL');
-  }, 15_000);
+  // The fake browser publishes its PID when it receives and stalls the capture request.
+  const interruptCapture = () => {
+    if (!signalled && fs.existsSync(stateFile)) signalled = child.kill('SIGINT');
+  };
+  const capture = fs.watch(root, interruptCapture);
   try {
+    interruptCapture();
     const status = await new Promise<number | null>((resolve, reject) => {
       child.on('error', reject);
       child.on('close', (code) => resolve(code));
     });
-    assert.equal(signalled, true, `expected SIGINT during ${mode}:\n${stderr}`);
-    assert.ok(!fs.existsSync(outPng), `cancelled ${mode} must not write output`);
-    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as {
-      readonly pid: number;
-      readonly stage: string;
-    };
-    assert.equal(state.stage, mode);
+    assert.equal(signalled, true, `expected SIGINT during capture:\n${stderr}`);
+    assert.equal(status, 130, stderr);
+    assert.equal(parseLastErrorJson(stderr).error.code, 'observe.cancelled');
+    assert.ok(!fs.existsSync(outPng), 'cancelled capture must not write output');
+    const pid = Number(fs.readFileSync(stateFile, 'utf8'));
     assert.throws(
-      () => process.kill(state.pid, 0),
+      () => process.kill(pid, 0),
       { code: 'ESRCH' },
-      `fake Chrome pid ${state.pid} leaked after SIGINT during ${mode}`,
+      `fake Chrome pid ${pid} leaked after SIGINT during capture`,
     );
-    const diag = parseLastErrorJson(stderr);
-    return { status, code: diag.error.code };
   } finally {
-    lines.close();
-    clearTimeout(deadline);
+    capture.close();
   }
-};
-
-const checkSigintDuringWarmup = async (world: string, root: string): Promise<void> => {
-  const fakeChrome = writeStallingChromeScript(root);
-  const [warmupCancel, renderCancel] = await Promise.all([
-    runSigintAtStage(world, fakeChrome, root, 'warmup'),
-    runSigintAtStage(world, fakeChrome, root, 'capture'),
-  ]);
-  assert.equal(warmupCancel.status, 130);
-  assert.equal(renderCancel.status, 130);
-  assert.equal(warmupCancel.status, renderCancel.status);
-  assert.equal(warmupCancel.code, 'observe.cancelled');
-  assert.equal(renderCancel.code, 'observe.cancelled');
 };
 
 const runTests = async (): Promise<void> => {
@@ -398,7 +363,7 @@ const runTests = async (): Promise<void> => {
     await checkUsageErrors(world, root);
     await checkDistinctSets(world);
     await checkChromeUnavailableAndPrecedence(world, root);
-    await checkSigintDuringWarmup(world, root);
+    await checkSigintDuringCapture(world, root);
     const output = path.join(root, 'views');
     const eastWetSingle = path.join(root, 'east_wet.png');
     const topMapSingle = path.join(root, 'top_map.png');
@@ -410,7 +375,7 @@ const runTests = async (): Promise<void> => {
     ]).finally(restoreTrace);
     assert.equal(eastWetResult.status, 0, eastWetResult.stdout + eastWetResult.stderr);
     checkTrace(multiTrace);
-    // CPU-only top map views must not pre-warm or launch headless Chrome.
+    // CPU-only top map views must not launch headless Chrome.
     assert.equal(
       topMapTrace.filter((stage) => stage === 'browser start').length,
       0,

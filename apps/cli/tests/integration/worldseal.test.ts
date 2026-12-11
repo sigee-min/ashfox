@@ -5,7 +5,6 @@ import path from 'node:path';
 import { mock } from 'node:test';
 import { readSingleSnapshot, type Snapshot } from '@ashfox/asset-build';
 import type { WorldGltfBundle } from '@ashfox/engine-core';
-import { ChromeRenderer } from '../../src/observe/chrome';
 import { runMediaCommand } from '../../src/observe/cli';
 import { prepare, prepareObservation, sealObservation } from '../../src/observe/prepare';
 import { prepareWorker } from '../../src/observe/worker';
@@ -99,22 +98,13 @@ const verifyBoundaries = ({ file, root, memory }: Fixture): void => {
 const verifySingleSealInvocation = async (fixture: Fixture, temp: string): Promise<void> => {
   const prepareMod: typeof import('../../src/observe/prepare') = require('../../src/observe/prepare');
   const operationsMod: typeof import('../../src/observe/operations') = require('../../src/observe/operations');
-  const viewValidationMod: typeof import('../../src/observe/viewValidation') = require('../../src/observe/viewValidation');
   const workerMod: typeof import('../../src/observe/worker') = require('../../src/observe/worker');
   const sealSpy = mock.fn(prepareMod.sealObservation);
-  const previewSizeSpy = mock.fn(viewValidationMod.worldRenderPreviewSize);
   const workerSpy = mock.fn(workerMod.prepareWorker);
   const renderSpy = mock.fn(async () => ({ mime: 'image/png', bytes: Uint8Array.of(137, 80) }));
   const sealHook = mock.getter(prepareMod, 'sealObservation', () => sealSpy);
-  const previewSizeHook = mock.getter(
-    viewValidationMod,
-    'worldRenderPreviewSize',
-    () => previewSizeSpy,
-  );
   const renderHook = mock.getter(operationsMod, 'renderMedia', () => renderSpy);
   const workerHook = mock.getter(workerMod, 'prepareWorker', () => workerSpy);
-  const warmupHook = mock.method(ChromeRenderer.prototype, 'warmupWorld', async () => {});
-  const closeHook = mock.method(ChromeRenderer.prototype, 'close', async () => {});
   const stubWorker = path.join(temp, 'single-seal-worker.cjs');
   fs.writeFileSync(
     stubWorker,
@@ -135,28 +125,17 @@ const verifySingleSealInvocation = async (fixture: Fixture, temp: string): Promi
       controller.signal,
     );
     assert.equal(sealSpy.mock.callCount(), 1, 'render invocation must seal exactly once');
-    assert.equal(previewSizeSpy.mock.callCount(), 1);
     assert.equal(workerSpy.mock.callCount(), 1);
-    assert.equal(warmupHook.mock.callCount(), 1);
     const sealed = sealSpy.mock.calls[0]?.result;
     assert.ok(sealed, 'single seal returned a snapshot');
-    assert.equal(
-      previewSizeSpy.mock.calls[0]?.arguments[0],
-      sealed,
-      'warmup sizing must reuse the single sealed snapshot',
-    );
     assert.equal(
       workerSpy.mock.calls[0]?.arguments[1],
       sealed,
       'prepareWorker must reuse the single sealed snapshot',
     );
-    assert.deepEqual(warmupHook.mock.calls[0]?.arguments, [320, 200, controller.signal]);
   } finally {
-    closeHook.mock.restore();
-    warmupHook.mock.restore();
     workerHook.mock.restore();
     renderHook.mock.restore();
-    previewSizeHook.mock.restore();
     sealHook.mock.restore();
   }
 };

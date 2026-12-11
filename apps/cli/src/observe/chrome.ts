@@ -22,8 +22,6 @@ interface Reply {
 }
 export class ChromeRenderer {
   private child?: ChildProcess;
-  private starting?: Promise<void>;
-  private warming?: Promise<void>;
   private closing?: Promise<void>;
   private shutdown?: () => Promise<void>;
   private profile?: string;
@@ -63,54 +61,8 @@ export class ChromeRenderer {
     }
   >();
   async start(): Promise<void> {
-    if (this.warming) {
-      const warming = this.warming;
-      try {
-        await warming;
-      } finally {
-        if (this.warming === warming) this.warming = undefined;
-      }
-      if (this.child) return;
-    }
-    return this.ensureStarted();
-  }
-  private async ensureStarted(signal?: AbortSignal): Promise<void> {
     if (this.closing) await this.closing;
-    if (signal?.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-    if (this.starting) return this.starting;
     if (this.child) return;
-    this.starting = this.launch(signal).finally(() => {
-      this.starting = undefined;
-    });
-    return this.starting;
-  }
-  warmupWorld(width: number, height: number, signal?: AbortSignal): Promise<void> {
-    if (this.warming) return this.warming;
-    const promise = this.runWarmup(width, height, signal);
-    promise.catch(() => {});
-    this.warming = promise;
-    return promise;
-  }
-  private async runWarmup(width: number, height: number, signal?: AbortSignal): Promise<void> {
-    const abort = () => {
-      void this.close();
-    };
-    signal?.addEventListener('abort', abort, { once: true });
-    try {
-      if (signal?.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-      await this.ensureStarted(signal);
-      if (signal?.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-      await this.evaluate(`AshfoxObserver.warmupWorld(${Math.trunc(width)},${Math.trunc(height)})`);
-      if (signal?.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-    } catch (error) {
-      if (signal?.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
-      throw error;
-    } finally {
-      signal?.removeEventListener('abort', abort);
-    }
-  }
-  private async launch(signal?: AbortSignal): Promise<void> {
-    if (signal?.aborted) throw new BuildFailure('observe.cancelled', 'Cancelled', 130);
     const executable = findChromeExecutable();
     if (!executable)
       throw new BuildFailure(

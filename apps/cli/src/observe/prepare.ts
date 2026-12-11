@@ -21,7 +21,6 @@ import {
   inspectNativeSource,
   joinPackagePath,
   mergeSettingsOverrides,
-  type DirectoryFile,
   type SpriteProduct,
   type WorldGltfBundle,
 } from '@ashfox/engine-core';
@@ -209,21 +208,17 @@ const prepareSprite = (
 const entryId = (entry: { readonly packageName: string; readonly entryName: string }): string =>
   `${entry.packageName}/${entry.entryName}`;
 
-/** Returns the entry file when `snapshot` is a single-entry world snapshot, or `undefined`. */
-export const readSingleWorldEntry = (snapshot: Snapshot): DirectoryFile | undefined => {
+const isSingleWorldSnapshot = (snapshot: Snapshot): boolean => {
   const entries = snapshot.config.packages.flatMap((pkg) =>
     pkg.manifest.entries.map((entry) => joinPackagePath(pkg.root, entry.path)),
   );
-  if (entries.length !== 1) return undefined;
+  if (entries.length !== 1) return false;
   const entryPath = entries[0]!;
   const entryFile = snapshot.files.find((f) => f.path === entryPath);
-  return entryFile && inspectNativeSource(entryFile.source, entryPath).kind === 'world'
-    ? entryFile
-    : undefined;
+  return (
+    entryFile !== undefined && inspectNativeSource(entryFile.source, entryPath).kind === 'world'
+  );
 };
-
-const isSingleWorldSnapshot = (snapshot: Snapshot): boolean =>
-  readSingleWorldEntry(snapshot) !== undefined;
 
 const prepareWorldView = async (
   snapshot: Snapshot,
