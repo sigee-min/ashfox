@@ -1,13 +1,20 @@
 import assert from 'node:assert/strict';
-import { compileStructureUnits, parseStructureSource } from '../../src/index';
+import {
+  compileAssetWorkspaceEntry,
+  compileStructureUnits,
+  parseStructureSource,
+  type CompiledModel,
+} from '../../src/index';
+import { validAssetWorkspace } from './asset/fixture';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { isStandCell } from '../../src/compiler/structure/meta/blockPhysics';
 
 const FILE = 'grid.ashfox';
-const compile = (props: string, shape = 'rect', edits = '') => {
+const compile = (props: string, shape = 'rect', edits = '', customModel?: CompiledModel) => {
   const source = `ashfox 1 structure grid {
+    ${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
     size = (15b, 8b, 15b); seed = 71;
-    palette { oak = "minecraft:oak_planks"; }
+    palette { oak = "minecraft:oak_planks"; ${customModel ? 'fixture_asset = asset(fixture, "minecraft:lantern[hanging=true]");' : ''} ${edits.includes('block = slab') ? 'slab = "minecraft:oak_slab[type=bottom]";' : ''} ${edits.includes('block = fence') ? 'fence = "minecraft:oak_fence";' : ''} }
     floor g { y = 0b; height = 6b;
       room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; shape = ${shape}; floor = oak; wall = oak; ceiling = oak;
         interior {
@@ -22,7 +29,7 @@ const compile = (props: string, shape = 'rect', edits = '') => {
   return compileStructureUnits(
     FILE,
     new Map([[FILE, parseStructureSource(source, FILE)]]),
-    {},
+    customModel ? { [FILE + '#fixture']: customModel } : {},
     (_owner, spec) => spec,
   );
 };
@@ -133,6 +140,117 @@ const testMountsAndElevatedSupport = (): void => {
   assert.ok(!hasCell(blocking.grid.interiors![0]!.ir.clear_path_cells, 2, 7));
 };
 
+const testFramedPositionProvenance = (): void => {
+  for (const [rotate, offset, blocked] of [
+    [0, '(3b, 0b, 4b)', '(5b, 1b, 6b)'],
+    [90, '(16b, 0b, 3b)', '(14b, 1b, 5b)'],
+  ] as const) {
+    const framed = (member: string) => {
+      const source = `ashfox 1 structure grid {
+        size = (24b, 8b, 24b); seed = 71;
+        palette { oak = "minecraft:oak_planks"; }
+        prefab wing {
+          floor g { y = 0b; height = 6b;
+            room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; floor = oak; wall = oak; ceiling = oak;
+              interior { dna { arch = rustic; organic = 0; }
+                wall_line { on = north; ${member} }
+              }
+            }
+          }
+        }
+        place wing { at = ${offset}; rotate = ${rotate}; }
+        set { at = ${blocked}; block = oak; }
+      }`;
+      return compileStructureUnits(
+        FILE,
+        new Map([[FILE, parseStructureSource(source, FILE)]]),
+        {},
+        (_owner, spec) => spec,
+      ).grid.interiors![0]!;
+    };
+    const generated = framed('chair seat {}');
+    const seat = generated.input.props!.find((p) => p.id === 'seat')!;
+    assert.equal(seat.at_explicit, false);
+    const hook = generated.playable_meta.hooks.find(
+      (h) => h.kind === 'sit' && h.prop_id === 'seat',
+    );
+    assert.ok(hook);
+    assert.notDeepEqual(hook.position.map(Math.floor), seat.at);
+    const composite = framed('study_nook nook {}');
+    assert.ok(composite.input.props!.every((p) => p.at_explicit === false));
+    assert.throws(
+      () => framed('chair seat { at = (2, 1, 2); }'),
+      /Room .*hall prop seat conflicts with real grid/,
+    );
+    assert.throws(
+      () => framed('study_nook nook { at = (2, 1, 2); }'),
+      /prop nook:desk conflicts with real grid/,
+    );
+  }
+};
+
+const mountCell = (
+  room: NonNullable<ReturnType<typeof compile>['grid']['interiors']>[number],
+  id: string,
+) => {
+  const box = room.ir.boxes.find((b) => b.id.startsWith(id + ':'));
+  assert.ok(box, id);
+  return [Math.floor(box.from_16[0] / 16), Math.floor(box.from_16[2] / 16)];
+};
+
+const testMountedBodyOccupancy = (): void => {
+  const pendants = compile('pendant first { on = center; } pendant second { on = center; }').grid
+    .interiors![0]!;
+  assert.notDeepEqual(mountCell(pendants, 'first'), mountCell(pendants, 'second'));
+  const walls = compile(`
+    tool_rack lower { at = (2, 2, 7); facing = east; }
+    tool_rack upper { at = (2, 4, 7); facing = east; }
+    tool_rack overlap { at = (2, 4, 7); facing = east; }
+  `).grid.interiors![0]!;
+  assert.deepEqual(mountCell(walls, 'lower'), mountCell(walls, 'upper'));
+  assert.notDeepEqual(mountCell(walls, 'upper'), mountCell(walls, 'overlap'));
+  const stove = 'cooking_stove stove { at = (2, 1, 7); facing = east; }';
+  const rack = 'tool_rack rack { at = (2, 2.75, 7); facing = east; }';
+  for (const props of [`${stove} ${rack}`, `${rack} ${stove}`]) {
+    const tall = compile(props).grid.interiors![0]!;
+    assert.notDeepEqual(mountCell(tall, 'stove'), mountCell(tall, 'rack'));
+  }
+};
+
+const testWallContact = (): void => {
+  const rack = (y: number) => `tool_rack rack { at = (2, ${y}, 7); facing = east; }`;
+  const cut = 'carve { from = (1b, 2b, 7b); to = (1b, 5b, 7b); }';
+  const slab = cut + ' set { at = (1b, 2b, 7b); block = slab; }';
+  assert.ok(compile(rack(2.75)).grid.interiors![0]!.ir.boxes.length);
+  assert.throws(() => compile(rack(2.75), 'rect', slab), /prop rack conflicts with real grid/);
+  assert.throws(() => compile(rack(2.25), 'rect', slab), /prop rack conflicts with real grid/);
+  assert.ok(compile(rack(2), 'rect', slab).grid.interiors![0]!.ir.boxes.length);
+  assert.throws(() => compile(rack(2.75), 'rect', cut), /prop rack conflicts with real grid/);
+  const fence = cut + ' set { at = (1b, 3b, 7b); block = fence; }';
+  assert.throws(() => compile(rack(2.75), 'rect', fence), /prop rack conflicts with real grid/);
+};
+
+const testCustomCeilingFixture = (): void => {
+  const model = compileAssetWorkspaceEntry(validAssetWorkspace(), {
+    packageName: 'wolf',
+    entryName: 'wolf',
+  });
+  assert.ok(model.ok);
+  for (const drop of [1, 2]) {
+    const product = compile(
+      `chandelier custom { on = center; asset = fixture_asset; drop = ${drop}; }`,
+      'rect',
+      '',
+      model.model,
+    );
+    const room = product.grid.interiors![0]!;
+    assert.ok(product.bakedMesh.instances.some((i) => i.assetKey === FILE + '#fixture'));
+    assert.equal(room.custom_mounts.length, 1);
+    assert.equal(room.custom_mounts[0]!.mount_on, 'ceiling');
+    assert.equal(room.custom_mounts[0]!.at_16[1], (6 - drop) * 16);
+  }
+};
+
 const testComfortableHeadroomCoverage = (): void => {
   const source = (ceiling: string) => `ashfox 1 structure grid {
     size = (9b, 7b, 8b); seed = 71;
@@ -175,4 +293,8 @@ testComfortableHeadroomCoverage();
 testGridAndShape();
 testExplicitCollision();
 testMountsAndElevatedSupport();
+testFramedPositionProvenance();
+testMountedBodyOccupancy();
+testWallContact();
+testCustomCeilingFixture();
 console.log('ashfox real grid interior occupancy tests ok');

@@ -157,6 +157,8 @@ export interface InteriorPropAst {
   readonly id: string;
   readonly kind: string;
   readonly at?: readonly [number, number, number];
+  /** False when placement framing supplies a generated coordinate. */
+  readonly at_explicit?: boolean;
   readonly size?: IntVec2;
   readonly length?: number;
   readonly facing?: CardinalFacing;

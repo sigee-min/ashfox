@@ -80,6 +80,9 @@ export const resolvePropSize = (ast: InteriorPropAst): IntVec2 =>
 const facingSize = (size: IntVec2, facing: CardinalFacing): IntVec2 =>
   facing === 'east' || facing === 'west' ? [size[1], size[0]] : size;
 
+export const hasAuthoredPosition = (ast: InteriorPropAst): boolean =>
+  ast.at_explicit ?? ast.at !== undefined;
+
 export const convertPropAst = (
   ast: InteriorPropAst,
   room: StructureRoomMeta,
@@ -109,7 +112,7 @@ export const convertPropAst = (
     size,
     facing,
     facing_explicit: facingExplicit,
-    at_explicit: ast.at !== undefined,
+    at_explicit: hasAuthoredPosition(ast),
     mount_on: mountOn,
     ...optFields<InteriorPropSpec>([
       ['zone_id', zoneId],
@@ -160,12 +163,18 @@ export const placeWallLineProp = (
   const { at, facing, advance } = wallLineStep(pAst, room, anchor, cursor, floorY);
   const facingExplicit = pAst.facing_explicit ?? pAst.facing !== undefined;
   const prop = convertPropAst(
-    { ...pAst, at: pAst.at ?? at, facing, facing_explicit: facingExplicit },
+    {
+      ...pAst,
+      at: pAst.at ?? at,
+      at_explicit: hasAuthoredPosition(pAst),
+      facing,
+      facing_explicit: facingExplicit,
+    },
     room,
     anchor,
     floorY,
   );
-  return { prop: prop ? { ...prop, at_explicit: pAst.at !== undefined } : null, advance };
+  return { prop, advance };
 };
 
 export const scopeGroupSubItem = (

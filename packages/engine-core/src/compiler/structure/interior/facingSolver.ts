@@ -57,6 +57,36 @@ const isCellOpenForAccess = (
   return true;
 };
 
+const isMounted = (spec: InteriorPropSpec): boolean =>
+  spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
+
+const mountedBodyBlocked = (
+  candidate: InteriorPropSpec,
+  env: FacingSolveEnv,
+  props: readonly InteriorPropSpec[],
+  bounds: ReturnType<typeof resolveZoneRect>,
+): boolean => {
+  const span = env.propBodySpan(candidate);
+  const cells = new Set(
+    propFootprintCoords(candidate, candidate.at[0], candidate.at[2], bounds).map(([x, z]) =>
+      packCellKey(x, z),
+    ),
+  );
+  return props.some((other) => {
+    if (
+      other.id === candidate.id ||
+      other.kind === 'rug' ||
+      (!isMounted(candidate) && !isMounted(other))
+    )
+      return false;
+    const otherSpan = env.propBodySpan(other);
+    if (otherSpan.y0 >= span.y1 - 1e-3 || span.y0 >= otherSpan.y1 - 1e-3) return false;
+    return propFootprintCoords(other, other.at[0], other.at[2]).some(([x, z]) =>
+      cells.has(packCellKey(x, z)),
+    );
+  });
+};
+
 const canOccupyWithFacing = (
   spec: InteriorPropSpec,
   facing: CardinalFacing,
@@ -69,8 +99,8 @@ const canOccupyWithFacing = (
   if (wB === dB && spec.kind !== 'dining_set') return true;
   const bounds = resolveZoneRect(env.room, spec.zone_id);
   if (!propFitsBounds(candidate, spec.at[0], spec.at[2], bounds)) return false;
-  const high = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
-  if (high) return true;
+  if (mountedBodyBlocked(candidate, env, props, bounds)) return false;
+  if (isMounted(spec)) return true;
   const span = propSpanY(candidate);
   return propFootprintCoords(candidate, spec.at[0], spec.at[2], bounds).every(([cx, cz]) => {
     if (isWallOrPartitionCell(env, cx, cz, spec.at[1], spec.zone_id)) return false;
@@ -260,7 +290,11 @@ export const solvePropFacings = (
     ...structure.volumeBoxes,
     ...boxes,
   ]);
-  const env: FacingSolveEnv = { room, ...structure, reachable: initial.reachable };
+  const env: FacingSolveEnv = {
+    room,
+    ...structure,
+    reachable: initial.reachable,
+  };
   const resolved = [...props];
   for (let i = 0; i < resolved.length; i += 1) {
     const spec = resolved[i]!;

@@ -1,4 +1,4 @@
-import type { IntVec3 } from '../../../project/structure/contract';
+import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
 import type { GridOccupancyQuery } from '../meta/blockPhysics';
 import { classifyFootprintCell } from '../ops/octagon';
@@ -313,7 +313,10 @@ export const isGridAccessCell = (
     (y === bounds.floorY
       ? !unsupportedFloor.has(packCellKey(x, z))
       : hasFloorSupport(floorSupports, x, y, z)) &&
-    !isCellBlockedAt(gridSolids, packCellKey(x, z), { y0: y, y1: y + MIN_VANILLA_HEADROOM_BLOCKS })
+    !isCellBlockedAt(gridSolids, packCellKey(x, z), {
+      y0: y,
+      y1: y + MIN_VANILLA_HEADROOM_BLOCKS,
+    })
   );
 };
 
@@ -329,11 +332,22 @@ const wallSupportCell = (
   structure: StructuralOccupancy,
   x: number,
   z: number,
+  facing: CardinalFacing,
   body: BodySpan,
 ): boolean => {
-  if (isCellBlockedAt(structure.solids, packCellKey(x, z), body)) return true;
+  const u = SUBVOXEL_UNITS_PER_BLOCK;
+  const axis = facing === 'east' || facing === 'west' ? 0 : 2;
+  const positive = facing === 'east' || facing === 'south';
   for (let y = Math.floor(Math.max(body.y0, structure.bounds.floorY)); y < body.y1; y += 1) {
-    if (structure.solidAt(x, y, z).length > 0) return true;
+    const backed = structure
+      .solidAt(x, y, z)
+      .some(
+        (box) =>
+          (positive ? box.to[axis] === u : box.from[axis] === 0) &&
+          y + box.from[1] / u < body.y1 &&
+          body.y0 < y + box.to[1] / u,
+      );
+    if (backed) return true;
   }
   return false;
 };
@@ -359,7 +373,7 @@ const wallBackedAt = (
           : rect.x0 - 1;
   for (let a = lo; a <= hi; a += 1) {
     const [bx, bz] = alongX ? [a, fixed] : [fixed, a];
-    if (wallSupportCell(structure, bx, bz, body)) return true;
+    if (wallSupportCell(structure, bx, bz, facing, body)) return true;
   }
   return false;
 };
@@ -395,7 +409,11 @@ const hasPropSupport = (
   if (spec.mount_on === 'wall') return true; // Backing is checked once for the complete footprint.
   if (spec.mount_on === 'ceiling') {
     const body = structure.propBodySpan(spec);
-    if (Math.abs(body.y1 - structure.bounds.ceilY) > 0.25) return false;
+    // A custom fixture's authored drop is its attachment contract; the marker box
+    // is not a measurement of the externally mounted asset.
+    const attachmentY =
+      spec.kind === 'custom_prop' && spec.drop_b !== undefined ? spec.at[1] + spec.drop_b : body.y1;
+    if (Math.abs(attachmentY - structure.bounds.ceilY) > 0.25) return false;
     return (
       structure.solidAt(cx, structure.bounds.ceilY, cz).some((box) => box.from[1] === 0) ||
       structure.ceilingSupports.has(packCellKey(cx, cz))
@@ -416,7 +434,10 @@ export const propGridConflict = (
   const span = structure.propBodySpan(spec);
   const body =
     mounted || spec.kind === 'rug'
-      ? { y0: span.y0, y1: spec.mount_on === 'ceiling' ? Math.min(span.y1, bounds.ceilY) : span.y1 }
+      ? {
+          y0: span.y0,
+          y1: spec.mount_on === 'ceiling' ? Math.min(span.y1, bounds.ceilY) : span.y1,
+        }
       : {
           y0: span.y0,
           y1: Math.max(span.y1, span.y0 + MIN_VANILLA_HEADROOM_BLOCKS),

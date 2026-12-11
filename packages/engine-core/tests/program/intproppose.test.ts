@@ -63,7 +63,7 @@ const testRotatedGeometryWithinSolverReservation = (): void => {
       2,
       room,
       testStructure(room, []),
-      occupied,
+      { clearance: occupied, bodies: new Map() },
       new Map(),
       empty,
       spine,
@@ -72,7 +72,16 @@ const testRotatedGeometryWithinSolverReservation = (): void => {
     assert.deepEqual(at, [2, 2], `${kind}: adjacent blocked cell permits authored placement`);
 
     const reserved: OccupiedMap = new Map();
-    markPlacedProp(spec, spec, at[0], at[1], room, testStructure(room, []), reserved, new Map());
+    markPlacedProp(
+      spec,
+      spec,
+      at[0],
+      at[1],
+      room,
+      testStructure(room, []),
+      { clearance: new Map(), bodies: reserved },
+      new Map(),
+    );
     assert.deepEqual([...reserved.keys()], expected, `${kind}: authored cells remain reserved`);
     assert.equal(reserved.has(blocked), false);
 
@@ -98,7 +107,7 @@ const testRotatedGeometryWithinSolverReservation = (): void => {
       2,
       room,
       testStructure(room, []),
-      occupied,
+      { clearance: occupied, bodies: new Map() },
       new Map(),
       empty,
       spine,

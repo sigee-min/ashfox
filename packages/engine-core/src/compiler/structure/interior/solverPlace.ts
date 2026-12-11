@@ -41,6 +41,12 @@ interface FrontSpan {
 }
 type FrontMap = Map<number, FrontSpan[]>;
 
+/** Walking/placement clearance policy is separate from actual furniture body occupancy. */
+export interface PlacementReservations {
+  readonly clearance: OccupiedMap;
+  readonly bodies: OccupiedMap;
+}
+
 const isFrontBlockedAt = (
   map: FrontMap,
   k: number,
@@ -57,7 +63,7 @@ const canPlacePropAt = (
   z: number,
   bounds: ZoneFootprint,
   structure: StructuralOccupancy,
-  occupied: OccupiedMap,
+  occupied: PlacementReservations,
   stairCells: ReadonlyOccupiedMap,
 ): boolean => {
   if (!propFitsBounds(spec, x, z, bounds) || propGridConflict(structure, spec, x, z)) return false;
@@ -70,8 +76,9 @@ const canPlacePropAt = (
     if (cx < bounds.x0 || cx > bounds.x1 || cz < bounds.z0 || cz > bounds.z1) return false;
     const c = packCellKey(cx, cz);
     if (isCellBlockedAt(stairCells, c, span)) return false;
-    if (highMount) return true;
-    return isRug || !isCellBlockedAt(occupied, c, span);
+    if (isRug) return true;
+    if (!highMount && isCellBlockedAt(occupied.clearance, c, span)) return false;
+    return !isCellBlockedAt(occupied.bodies, c, structure.propBodySpan(spec));
   });
 };
 
@@ -101,7 +108,7 @@ const hasAdjacentOpenCell = (
   x: number,
   z: number,
   bounds: ZoneFootprint,
-  occupied: OccupiedMap,
+  occupied: PlacementReservations,
   structure: StructuralOccupancy,
   span: { readonly y0: number; readonly y1: number },
 ): boolean => {
@@ -111,7 +118,7 @@ const hasAdjacentOpenCell = (
     if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) continue;
     if (
       isGridAccessCell(structure, nx, nz, span.y0) &&
-      !isCellBlockedAt(occupied, packCellKey(nx, nz), span)
+      !isCellBlockedAt(occupied.clearance, packCellKey(nx, nz), span)
     )
       return true;
   }
@@ -123,7 +130,7 @@ const diningAccessPenalty = (
   x: number,
   z: number,
   bounds: ZoneFootprint,
-  occupied: OccupiedMap,
+  occupied: PlacementReservations,
   stairCells: ReadonlyOccupiedMap,
   structure: StructuralOccupancy,
   span: { readonly y0: number; readonly y1: number },
@@ -141,7 +148,7 @@ const diningAccessPenalty = (
       return (
         isGridAccessCell(structure, nx, nz, span.y0) &&
         !selfCells.has(k) &&
-        !isCellBlockedAt(occupied, k, span) &&
+        !isCellBlockedAt(occupied.clearance, k, span) &&
         !isCellBlockedAt(stairCells, k, span)
       );
     };
@@ -155,7 +162,7 @@ const criticalPenalty = (
   x: number,
   z: number,
   bounds: ZoneFootprint,
-  occupied: OccupiedMap,
+  occupied: PlacementReservations,
   reservedFront: FrontMap,
   stairCells: ReadonlyOccupiedMap,
   structure: StructuralOccupancy,
@@ -173,7 +180,7 @@ const candidatePenalty = (
   x: number,
   z: number,
   bounds: ZoneFootprint,
-  occupied: OccupiedMap,
+  occupied: PlacementReservations,
   reservedFront: FrontMap,
   stairCells: ReadonlyOccupiedMap,
   structure: StructuralOccupancy,
@@ -203,7 +210,7 @@ const canPlaceGroupAt = (
   dz: number,
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
-  occupied: OccupiedMap,
+  occupied: PlacementReservations,
   stairCells: ReadonlyOccupiedMap,
 ): boolean =>
   members.every((m) =>
@@ -248,7 +255,7 @@ const findGroupDelta = (
   members: readonly InteriorPropSpec[],
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
-  occupied: OccupiedMap,
+  occupied: PlacementReservations,
   reservedFront: FrontMap,
   stairCells: ReadonlyOccupiedMap,
   spine: CirculationSpine,
@@ -291,7 +298,7 @@ export const resolveGroupDeltaForSpec = (
   groupDelta: Map<string, readonly [number, number]>,
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
-  occupied: OccupiedMap,
+  occupied: PlacementReservations,
   reservedFront: FrontMap,
   stairCells: ReadonlyOccupiedMap,
   spine: CirculationSpine,
@@ -320,7 +327,7 @@ export const findCandidatePlacement = (
   az: number,
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
-  occupied: OccupiedMap,
+  occupied: PlacementReservations,
   reservedFront: FrontMap,
   stairCells: ReadonlyOccupiedMap,
   spine: CirculationSpine,
@@ -367,25 +374,31 @@ export const markPlacedProp = (
   rz: number,
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
-  occupied: OccupiedMap,
+  occupied: PlacementReservations,
   reservedFront: FrontMap,
 ): void => {
   if (spec.kind === 'rug') return;
+  const body = structure.propBodySpan(placedSpec);
   const mounted = spec.mount_on === 'wall' || spec.mount_on === 'ceiling';
-  const { y0, y1 } = mounted ? structure.propBodySpan(placedSpec) : propSpanY(placedSpec);
-  if (mounted && !isLowMount(structure, placedSpec)) return;
+  const clearance = mounted ? body : propSpanY(placedSpec);
+  const highMount = mounted && !isLowMount(structure, placedSpec);
   const bounds = resolveZoneRect(room, spec.zone_id);
   for (const [cx, cz] of propFootprintCoords(placedSpec, rx, rz, bounds)) {
-    addOccupied(occupied, packCellKey(cx, cz), y0, y1);
+    const cell = packCellKey(cx, cz);
+    addOccupied(occupied.bodies, cell, body.y0, body.y1);
+    if (!highMount) addOccupied(occupied.clearance, cell, clearance.y0, clearance.y1);
   }
-  if (FRONT_ACCESS_KINDS.has(spec.kind)) {
+  if (!highMount && FRONT_ACCESS_KINDS.has(spec.kind)) {
     for (const [fx, fz] of frontCellsOfRect(
       propCellRect(placedSpec),
       effectivePropFacing(placedSpec),
     )) {
       const k = packCellKey(fx, fz);
       const list = reservedFront.get(k) ?? [];
-      list.push({ y0, y1, ...(spec.group_id ? { owner: spec.group_id } : {}) });
+      list.push({
+        ...clearance,
+        ...(spec.group_id ? { owner: spec.group_id } : {}),
+      });
       reservedFront.set(k, list);
     }
   }

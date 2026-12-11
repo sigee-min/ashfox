@@ -34,8 +34,13 @@ export const bindPropBodySpans = (
       seed: room.seed,
     });
     const span = {
-      y0: spec.at[1] + Math.min(0, ...boxes.map((box) => box.from[1])) / u,
-      y1: spec.at[1] + Math.max(0, ...boxes.map((box) => box.to[1])) / u,
+      y0: spec.at[1] + (boxes.length === 0 ? 0 : Math.min(...boxes.map((box) => box.from[1])) / u),
+      y1:
+        spec.at[1] +
+        Math.max(
+          Math.max(0, ...boxes.map((box) => box.to[1])) / u,
+          spec.kind === 'custom_prop' && spec.mount_on === 'ceiling' ? (spec.drop_b ?? 0) : 0,
+        ),
     };
     cache.set(spec, span);
     return span;
