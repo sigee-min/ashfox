@@ -13,6 +13,7 @@ import {
   WetnessController,
   reflectionTierIndex,
   weatherRainTarget,
+  weatherSnowTarget,
 } from '../../../../library/sdk/spec';
 import { evaluateKernel } from '../support/glslkernel';
 
@@ -54,7 +55,11 @@ const CORE_SOURCES = new Map<ShaderCoreModule, string>(
 // 1. Canonical WetnessController physics & weather mapping (#362).
 {
   assert.equal(weatherRainTarget('rain', 0.72), 0.72);
-  assert.equal(weatherRainTarget('rain', 0), 1);
+  assert.equal(weatherRainTarget('rain'), 1);
+  assert.equal(weatherRainTarget('rain', 0), 0);
+  assert.equal(weatherSnowTarget('snowstorm', 0.85), 0.85);
+  assert.equal(weatherSnowTarget('snowstorm'), 1);
+  assert.equal(weatherSnowTarget('snowstorm', 0), 0);
   const nonRain = ['clear', 'snowstorm', 'ashfall'].map((p) => weatherRainTarget(p, 0.7));
   assert.deepEqual(nonRain, [0, 0, 0]);
   assert.deepEqual(

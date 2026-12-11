@@ -25,7 +25,6 @@ void main() {
   }
 
   float alpha = mask * vAlpha;
-  if (alpha < 0.004) discard;
 
   vec3 color = vColor * uSkyTint * (0.9 + 0.1 * vCorner.y);
   gl_FragColor = vec4(color, alpha);

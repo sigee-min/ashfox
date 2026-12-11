@@ -70,9 +70,18 @@ void main() {
     }
     float occY = decodeOcclusionHeight(occ);
     float hop = phase * (1.0 - phase) * 0.24;
-    vec3 center = vec3(wx, occY + 0.04 + hop, wz);
-    float scale = 0.65 + phase * 0.95;
-    vec3 worldPos = center + (camRight * corner.x * uSize.x + camUp * corner.y * uSize.y) * scale;
+    vec3 localCenter = vec3(wx, occY + 0.04 + hop, wz);
+    vec3 worldCenter = (modelMatrix * vec4(localCenter, 1.0)).xyz;
+    vec4 mvCenter = viewMatrix * vec4(worldCenter, 1.0);
+    vec4 clipCenter = projectionMatrix * mvCenter;
+    float clipPad = clipCenter.w + 1.0;
+    if (mvCenter.z > -0.45 || abs(clipCenter.x) > clipPad || abs(clipCenter.y) > clipPad || clipCenter.z > clipPad) {
+      collapseWeatherVertex();
+      return;
+    }
+    float rootScale = length(modelMatrix[1].xyz);
+    float scale = (0.65 + phase * 0.95) * rootScale;
+    vec3 worldPos = worldCenter + (camRight * corner.x * uSize.x + camUp * corner.y * uSize.y) * scale;
     float env = sin(phase * 3.14159265);
     vCorner = corner;
     vColor = uColor;
@@ -92,14 +101,22 @@ void main() {
     rawPos.z += cos(swayT * 0.83 + aSeed.z * 19.0) * uCurlStrength * 0.65;
   }
   vec3 rel = mod(rawPos - uVolumeOrigin, uVolumeSize);
-  vec3 center = uVolumeOrigin + rel;
+  vec3 localCenter = uVolumeOrigin + rel;
+  vec3 worldCenter = (modelMatrix * vec4(localCenter, 1.0)).xyz;
+  vec4 mvCenter = viewMatrix * vec4(worldCenter, 1.0);
+  vec4 clipCenter = projectionMatrix * mvCenter;
+  float clipPad = clipCenter.w + 1.4;
+  if (mvCenter.z > -0.45 || abs(clipCenter.x) > clipPad || abs(clipCenter.y) > clipPad || clipCenter.z > clipPad) {
+    collapseWeatherVertex();
+    return;
+  }
 
-  vec2 occUv = (center.xz - uOcclusionBounds.xy) * uOcclusionBounds.z;
+  vec2 occUv = (localCenter.xz - uOcclusionBounds.xy) * uOcclusionBounds.z;
   if (occUv.x >= 0.0 && occUv.x <= 1.0 && occUv.y >= 0.0 && occUv.y <= 1.0) {
     vec4 occ = texture2D(uOcclusionMap, occUv);
     if (occ.a > 0.5) {
       float occY = decodeOcclusionHeight(occ);
-      if (center.y < occY + 0.05) {
+      if (localCenter.y < occY + 0.05) {
         collapseWeatherVertex();
         return;
       }
@@ -113,15 +130,20 @@ void main() {
   vec3 axisX = camRight;
   vec3 axisY = camUp;
   if (uMode < 0.5) {
-    vec3 streakDir = normalize(-vel);
-    vec3 viewDir = normalize(cameraPosition - center);
-    vec3 side = cross(viewDir, streakDir);
+    vec3 worldStreak = mat3(modelMatrix) * (-vel);
+    float streakLen = length(worldStreak);
+    vec3 streakDir = streakLen > 0.0001 ? worldStreak / streakLen : vec3(0.0, 1.0, 0.0);
+    vec3 viewDir = normalize(cameraPosition - worldCenter);
+    vec3 side = cross(streakDir, viewDir);
     float sideLen = length(side);
-    axisX = sideLen > 0.001 ? side / sideLen : camRight;
-    axisY = streakDir;
+    if (sideLen > 0.001) {
+      axisX = side / sideLen;
+      axisY = streakDir;
+    }
   }
-  float sizeScale = 0.82 + aSeed.w * 0.36;
-  vec3 worldPos = center + (axisX * corner.x * uSize.x + axisY * corner.y * uSize.y) * sizeScale;
+  float rootScale = length(modelMatrix[1].xyz);
+  float sizeScale = (0.82 + aSeed.w * 0.36) * rootScale;
+  vec3 worldPos = worldCenter + (axisX * corner.x * uSize.x + axisY * corner.y * uSize.y) * sizeScale;
 
   vCorner = corner;
   vColor = uColor;

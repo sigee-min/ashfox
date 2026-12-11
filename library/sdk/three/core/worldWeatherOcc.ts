@@ -36,8 +36,11 @@ export class WeatherOcclusionMap {
   private readonly res: number;
   private readonly spanM: number;
   private readonly cellSizeM: number;
-  private readonly heightMin: number;
-  private readonly heightSpan: number;
+  private readonly initHeightMin: number;
+  private readonly initHeightMax: number;
+  private heightMin: number;
+  private heightMax: number;
+  private heightSpan: number;
   private queryHeight?: WeatherOcclusionHeightQuery;
   private data?: Uint8Array;
   private heights?: Float32Array;
@@ -60,11 +63,14 @@ export class WeatherOcclusionMap {
     this.cellSizeM = this.spanM / this.res;
     const minY = options?.heightRange?.[0] ?? HEIGHT_MIN_DEFAULT;
     const maxY = options?.heightRange?.[1] ?? HEIGHT_MAX_DEFAULT;
-    this.heightMin = Number.isFinite(minY) ? minY : HEIGHT_MIN_DEFAULT;
-    this.heightSpan = Math.max(
-      1,
-      (Number.isFinite(maxY) ? maxY : HEIGHT_MAX_DEFAULT) - this.heightMin,
+    this.initHeightMin = Number.isFinite(minY) ? minY : HEIGHT_MIN_DEFAULT;
+    this.initHeightMax = Math.max(
+      this.initHeightMin + 1,
+      Number.isFinite(maxY) ? maxY : HEIGHT_MAX_DEFAULT,
     );
+    this.heightMin = this.initHeightMin;
+    this.heightMax = this.initHeightMax;
+    this.heightSpan = this.heightMax - this.heightMin;
     this.queryHeight = options?.queryHeight;
   }
 
@@ -86,6 +92,14 @@ export class WeatherOcclusionMap {
 
   getSpanM(): number {
     return this.spanM;
+  }
+
+  getHeightMin(): number {
+    return this.heightMin;
+  }
+
+  getHeightSpan(): number {
+    return this.heightSpan;
   }
 
   getHeightRange(): readonly [number, number] {
@@ -122,13 +136,16 @@ export class WeatherOcclusionMap {
     return true;
   }
 
-  /** Samples the baked occluder height at `(wx, wz)`, or `-Infinity` if outside/unallocated. */
+  /** Samples the packed GPU occluder height at `(wx, wz)`, or `-Infinity` if outside/unallocated. */
   sampleHeight(wx: number, wz: number): number {
-    if (!this.heights) return -Infinity;
+    if (!this.data) return -Infinity;
     const gx = Math.floor((wx - this.originX) / this.cellSizeM);
     const gz = Math.floor((wz - this.originZ) / this.cellSizeM);
     if (gx < 0 || gx >= this.res || gz < 0 || gz >= this.res) return -Infinity;
-    return this.heights[gz * this.res + gx]!;
+    const base = (gz * this.res + gx) * 4;
+    if (this.data[base + 3]! <= 127) return -Infinity;
+    const normH = (this.data[base]! * 256 + this.data[base + 1]!) / 65535;
+    return this.heightMin + normH * this.heightSpan;
   }
 
   /** Returns `true` when `(wx, wy, wz)` lies beneath a baked roof, bridge, or canopy column. */
@@ -160,6 +177,9 @@ export class WeatherOcclusionMap {
   }
 
   reset(): void {
+    this.heightMin = this.initHeightMin;
+    this.heightMax = this.initHeightMax;
+    this.heightSpan = this.heightMax - this.heightMin;
     this.lastCellX = NaN;
     this.lastCellZ = NaN;
     this.dirty = true;
@@ -170,6 +190,9 @@ export class WeatherOcclusionMap {
     this.texture = undefined;
     this.data = undefined;
     this.heights = undefined;
+    this.heightMin = this.initHeightMin;
+    this.heightMax = this.initHeightMax;
+    this.heightSpan = this.heightMax - this.heightMin;
     this.lastCellX = NaN;
     this.lastCellZ = NaN;
     this.dirty = true;
@@ -202,15 +225,26 @@ export class WeatherOcclusionMap {
     const query = this.queryHeight;
     const res = this.res;
     const cell = this.cellSizeM;
+    let bakedMin = this.heightMin;
+    let bakedMax = this.heightMax;
     for (let gz = 0; gz < res; gz += 1) {
       const wz = this.originZ + (gz + 0.5) * cell;
       const rowOff = gz * res;
       for (let gx = 0; gx < res; gx += 1) {
         const wx = this.originX + (gx + 0.5) * cell;
         const h = query ? query(wx, wz) : -Infinity;
-        heights[rowOff + gx] = Number.isFinite(h) ? h : -Infinity;
+        if (Number.isFinite(h)) {
+          heights[rowOff + gx] = h;
+          if (h < bakedMin) bakedMin = h;
+          if (h > bakedMax) bakedMax = h;
+        } else {
+          heights[rowOff + gx] = -Infinity;
+        }
       }
     }
+    this.heightMin = bakedMin;
+    this.heightMax = Math.max(bakedMin + 1, bakedMax);
+    this.heightSpan = this.heightMax - this.heightMin;
     this.packTexels(heights, data);
     this.texture!.needsUpdate = true;
   }

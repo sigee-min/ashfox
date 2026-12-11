@@ -31,11 +31,71 @@ export interface AshfoxWorldParticleStats {
   readonly drawCalls: number;
 }
 
+/** Single-authority shared particle budget coordinating ambient emitters and weather VFX. */
+export interface WorldParticleBudget {
+  readonly tier: LookQualityTier;
+  readonly totalMax: number;
+  readonly weatherMax: number;
+  readonly weatherUsed: number;
+  reserveWeather(desired: number): number;
+  ambientAvailable(): number;
+  setQuality(tier: LookQualityTier): void;
+}
+
+/** Creates one shared particle budget owned across a world's ambient and weather runtimes. */
+export function createWorldParticleBudget(
+  quality: LookQualityTier = 'balanced',
+): WorldParticleBudget {
+  let tier: LookQualityTier = quality;
+  const initSpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
+  let totalMax = initSpec.ambientParticlesMax;
+  let weatherMax = Math.min(initSpec.weatherParticlesMax, totalMax);
+  let weatherUsed = 0;
+  return {
+    get tier() {
+      return tier;
+    },
+    get totalMax() {
+      return totalMax;
+    },
+    get weatherMax() {
+      return weatherMax;
+    },
+    get weatherUsed() {
+      return weatherUsed;
+    },
+    reserveWeather(desired) {
+      const clamped =
+        Number.isFinite(desired) && desired > 0 ? Math.min(weatherMax, Math.floor(desired)) : 0;
+      weatherUsed = clamped;
+      return clamped;
+    },
+    ambientAvailable() {
+      return Math.max(0, totalMax - weatherUsed);
+    },
+    setQuality(nextTier) {
+      if (nextTier === tier) return;
+      tier = nextTier;
+      const nextSpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
+      totalMax = nextSpec.ambientParticlesMax;
+      weatherMax = Math.min(nextSpec.weatherParticlesMax, totalMax);
+      if (weatherUsed > weatherMax) weatherUsed = weatherMax;
+    },
+  };
+}
+
+/** Returns true for legacy world-space rain/snow box emitters superseded by camera-local weather VFX. */
+export function isRetiredWeatherEmitter(emitter: WorldAmbientEmitter): boolean {
+  return emitter.shape === 'box' && (emitter.preset === 'rain' || emitter.preset === 'snow');
+}
+
 export interface AshfoxWorldParticlesOptions {
   readonly quality?: LookQualityTier;
   readonly tuning?: AmbientTuningSpec;
   /** Resolved authored presets from `worldState.life.ambientPresets` (`std/core/vfx/ambient.ashfox`). */
   readonly presets?: WorldAmbientPresetMap;
+  /** Shared particle budget coordinating ambient emitters with camera-local weather VFX. */
+  readonly particleBudget?: WorldParticleBudget;
 }
 
 export interface AshfoxWorldParticlesController {
@@ -156,6 +216,7 @@ interface ParticleRuntimeScratch {
   lastHasCamera: boolean;
   lastHasViewer: boolean;
   lastWeather: string;
+  lastBudget: number;
   cullValid: boolean;
 }
 
@@ -488,6 +549,7 @@ function cullAmbientEmitters(
   stage: THREE.Vector4,
   wind: THREE.Vector2,
   weather: string,
+  budget: number,
   maxDist: number,
   fadeRatio: number,
   scratch: ParticleRuntimeScratch,
@@ -503,6 +565,7 @@ function cullAmbientEmitters(
     scratch.lastHasCamera === hasCamera &&
     scratch.lastHasViewer === hasViewer &&
     scratch.lastWeather === weather &&
+    scratch.lastBudget === budget &&
     scratch.lastStage.equals(stage) &&
     scratch.lastWind.equals(wind) &&
     (!hasViewer || scratch.lastGroupWorld.equals(group.matrixWorld)) &&
@@ -516,6 +579,7 @@ function cullAmbientEmitters(
   scratch.lastHasCamera = hasCamera;
   scratch.lastHasViewer = hasViewer;
   scratch.lastWeather = weather;
+  scratch.lastBudget = budget;
   scratch.lastStage.copy(stage);
   scratch.lastWind.copy(wind);
   if (hasViewer) scratch.lastGroupWorld.copy(group.matrixWorld);
@@ -781,7 +845,9 @@ export function createWorldParticlesController(
   options: AshfoxWorldParticlesOptions = {},
 ): AshfoxWorldParticlesController {
   const tuning = options.tuning ?? WORLD_AMBIENT_TUNING;
-  let tier: LookQualityTier = options.quality ?? 'balanced';
+  const sharedBudget =
+    options.particleBudget ?? createWorldParticleBudget(options.quality ?? 'balanced');
+  let tier: LookQualityTier = sharedBudget.tier;
   let tierSpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
   const fadeRatio = Math.min(
     0.95,
@@ -790,7 +856,7 @@ export function createWorldParticlesController(
   const group = new THREE.Group();
   group.name = 'ashfoxWorldParticles';
 
-  const source = emitters ?? [];
+  const source = (emitters ?? []).filter((e) => !isRetiredWeatherEmitter(e));
   const ordered = [
     ...source.filter((e) => e.shape === 'point'),
     ...source.filter((e) => e.shape !== 'point'),
@@ -901,6 +967,7 @@ export function createWorldParticlesController(
     lastHasCamera: false,
     lastHasViewer: false,
     lastWeather: '',
+    lastBudget: -1,
     cullValid: false,
   };
 
@@ -914,30 +981,37 @@ export function createWorldParticlesController(
   let visibleParticles = 0;
   let drawCalls = 0;
 
+  const syncTier = (nextTier: LookQualityTier): void => {
+    if (nextTier === tier) return;
+    tier = nextTier;
+    tierSpec = LOOK_QUALITY_TIERS[tier];
+    for (let b = 0; b < buckets.length; b += 1) {
+      const bucket = buckets[b]!;
+      const needed = Math.max(1, Math.min(tierSpec.ambientParticlesMax, bucket.maxPossible));
+      if (needed <= bucket.capacity) continue;
+      const oldGeometry = bucket.geometry;
+      const next = createParticleGeometry(needed);
+      bucket.geometry = next.geometry;
+      bucket.metaArray = next.metaArray;
+      bucket.metaAttr = next.metaAttr;
+      bucket.capacity = next.capacity;
+      bucket.mesh.geometry = next.geometry;
+      oldGeometry.dispose();
+    }
+    scratch.prevAlloc.fill(-1);
+    scratch.cullValid = false;
+  };
+
   return {
     group,
     setQuality(nextTier) {
-      if (disposed || nextTier === tier) return;
-      tier = nextTier;
-      tierSpec = LOOK_QUALITY_TIERS[tier];
-      for (let b = 0; b < buckets.length; b += 1) {
-        const bucket = buckets[b]!;
-        const needed = Math.max(1, Math.min(tierSpec.ambientParticlesMax, bucket.maxPossible));
-        if (needed <= bucket.capacity) continue;
-        const oldGeometry = bucket.geometry;
-        const next = createParticleGeometry(needed);
-        bucket.geometry = next.geometry;
-        bucket.metaArray = next.metaArray;
-        bucket.metaAttr = next.metaAttr;
-        bucket.capacity = next.capacity;
-        bucket.mesh.geometry = next.geometry;
-        oldGeometry.dispose();
-      }
-      scratch.prevAlloc.fill(-1);
-      scratch.cullValid = false;
+      if (disposed) return;
+      sharedBudget.setQuality(nextTier);
+      syncTier(sharedBudget.tier);
     },
     update(dt, timeStage, wind = PARTICLE_CALM_WIND, viewer, camera, skyColor, weather = 'clear') {
       if (disposed) return;
+      if (sharedBudget.tier !== tier) syncTier(sharedBudget.tier);
       const step = dt > 0 && Number.isFinite(dt) ? (dt > 1 ? 1 : dt) : 0;
       uniforms.time.advance(step);
       const stageChanged = snap || lastStageName !== timeStage || !stageSettled;
@@ -962,6 +1036,7 @@ export function createWorldParticlesController(
       snap = false;
       if (emitterCount === 0) return;
 
+      const budget = sharedBudget.ambientAvailable();
       if (
         !cullAmbientEmitters(
           packed,
@@ -970,6 +1045,7 @@ export function createWorldParticlesController(
           uniforms.stage.value,
           uniforms.wind.value,
           weather,
+          budget,
           tierSpec.ambientDistanceM,
           fadeRatio,
           scratch,
@@ -978,7 +1054,6 @@ export function createWorldParticlesController(
         )
       )
         return;
-      const budget = tierSpec.ambientParticlesMax;
       const propUsed = distributeParticleBudget(packed, 0, budget, scratch.desired, scratch.alloc);
       const volUsed = distributeParticleBudget(
         packed,
@@ -1006,6 +1081,7 @@ export function createWorldParticlesController(
       stageSettled = false;
       hadSkyColor = false;
       scratch.prevAlloc.fill(-1);
+      scratch.lastBudget = -1;
       scratch.cullValid = false;
       visibleEmitters = 0;
       visibleParticles = 0;

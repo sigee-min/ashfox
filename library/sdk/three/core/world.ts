@@ -26,6 +26,7 @@ import {
   unregisterWaterPostEntries,
 } from './worldFlora';
 import { createWorldLifeController } from './worldLife';
+import { createWorldParticleBudget } from './worldParticles';
 import { WorldFrameClock } from './worldFrame';
 import { loadWorldNpcKit, type AshfoxWorldNpcKit } from './worldLifeNpcs';
 import { createWorldLighting } from './worldLights';
@@ -64,6 +65,29 @@ import { createAshfoxPlanarWaterController, type AshfoxWaterHeightBins } from '.
 import { bindWorldRootPom } from './worldWaterPom';
 
 const ENTITY_WORLD_OWNERS = new WeakMap<THREE.Object3D, AshfoxWorldHandle>();
+
+function computeWeatherHeightRange(manifest: AshfoxWorldManifest): readonly [number, number] {
+  let minY = manifest.heightMin;
+  let maxY = manifest.heightMax;
+  for (let i = 0; i < manifest.chunks.length; i += 1) {
+    const chunk = manifest.chunks[i]!;
+    if (chunk.boundsMin && Number.isFinite(chunk.boundsMin[1]) && chunk.boundsMin[1] < minY) {
+      minY = chunk.boundsMin[1];
+    }
+    if (chunk.boundsMax && Number.isFinite(chunk.boundsMax[1]) && chunk.boundsMax[1] > maxY) {
+      maxY = chunk.boundsMax[1];
+    }
+    const colliders = chunk.boxColliders;
+    if (!colliders) continue;
+    for (let j = 0; j < colliders.length; j += 1) {
+      const c = colliders[j]!;
+      if (c.kind !== 'structure' && c.kind !== 'overhang' && c.kind !== 'bridge') continue;
+      if (Number.isFinite(c.min[1]) && c.min[1] < minY) minY = c.min[1];
+      if (Number.isFinite(c.max[1]) && c.max[1] > maxY) maxY = c.max[1];
+    }
+  }
+  return [minY, Math.max(minY + 1, maxY)];
+}
 
 function createWorldHandle(
   manifest: AshfoxWorldManifest,
@@ -104,9 +128,12 @@ function createWorldHandle(
     seaLevel: manifest.seaLevel,
     worldState: manifest.worldState,
   };
+  const quality = worldOpts?.quality ?? 'balanced';
+  const particleBudget = createWorldParticleBudget(quality);
   const life = createWorldLifeController(root, manifest.worldState?.life, {
     npcs,
-    ...(worldOpts?.quality ? { quality: worldOpts.quality } : {}),
+    quality,
+    particleBudget,
   });
   rollback.push(() => life.dispose());
   prepareDynamicLifeWetExposure(life.group);
@@ -123,7 +150,6 @@ function createWorldHandle(
     canopy.name = 'world_canopy';
     root.add(canopy);
   }
-  const quality = worldOpts?.quality ?? 'balanced';
   const lighting = createWorldLighting(root, manifest.worldState, {
     quality,
     maxLights: worldOpts?.lighting?.maxLights,
@@ -133,8 +159,9 @@ function createWorldHandle(
   const weatherVfx = createWorldWeatherController(root, {
     quality,
     wetness,
+    particleBudget,
     presets: manifest.worldState?.life?.ambientPresets,
-    heightRange: [manifest.heightMin, manifest.heightMax],
+    heightRange: computeWeatherHeightRange(manifest),
   });
   rollback.push(() => weatherVfx.dispose());
 
@@ -524,15 +551,6 @@ function createWorldHandle(
     },
     update(dt, camera) {
       if (disposed) return;
-      life.update(
-        dt,
-        activeTime,
-        windVec,
-        camera?.position,
-        camera,
-        atmosphere?.getSkyColor(),
-        activeWeather,
-      );
       updateWater(dt);
       const uw = planarWater.updateUnderwater(scene, camera, activeWaterMats, underwaterClarity);
       const ud = scene.userData as { __ashfoxUnderwater?: number };
@@ -574,6 +592,15 @@ function createWorldHandle(
         camera,
         atmosphere?.getSkyColor(),
         activePrecipKind,
+      );
+      life.update(
+        dt,
+        activeTime,
+        windVec,
+        camera?.position,
+        camera,
+        atmosphere?.getSkyColor(),
+        activeWeather,
       );
       syncWaterWetness();
       const wetState = wetness.getState();

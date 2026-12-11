@@ -84,23 +84,23 @@ export type WorldPrecipKind = 'none' | 'rain' | 'snow';
 /** Maps a world weather preset name and precipitation intensity to target liquid-rain intensity. */
 export const weatherRainTarget = (
   preset: string,
-  precipIntensity = 0,
+  precipIntensity?: number,
   precipKind?: WorldPrecipKind,
 ): number => {
   const isRain = precipKind !== undefined ? precipKind === 'rain' : preset === 'rain';
   if (!isRain) return 0;
-  return precipIntensity > 0 ? toUnit(precipIntensity, 1) : 1;
+  return toUnit(precipIntensity, 1);
 };
 
 /** Maps a world weather preset name and precipitation intensity to target snowfall intensity. */
 export const weatherSnowTarget = (
   preset: string,
-  precipIntensity = 0,
+  precipIntensity?: number,
   precipKind?: WorldPrecipKind,
 ): number => {
   const isSnow = precipKind !== undefined ? precipKind === 'snow' : preset === 'snowstorm';
   if (!isSnow) return 0;
-  return precipIntensity > 0 ? toUnit(precipIntensity, 1) : 1;
+  return toUnit(precipIntensity, 1);
 };
 
 /** Largest internal sub-step; caps partition error far below perceptible levels. */

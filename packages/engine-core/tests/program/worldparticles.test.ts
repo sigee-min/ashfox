@@ -200,7 +200,7 @@ const testLargeManifestExceedsSingleAxisTexLimit = (): void => {
   ctrl.dispose();
 };
 
-// 8. Stage masks fade over exactly 2.0 s, weather gating silences rain/snow in clear weather.
+// 8. Stage masks fade over exactly 2.0 s; legacy rain/snow box emitters are retired at runtime.
 const testStageFadeAndWeatherGating = (): void => {
   const emitters: WorldAmbientEmitter[] = [
     {
@@ -230,6 +230,15 @@ const testStageFadeAndWeatherGating = (): void => {
       seed: 'weather_rain',
       stageMask: 15,
     },
+    {
+      preset: 'snow',
+      shape: 'box',
+      min: [-10, 0, -10],
+      max: [10, 20, 10],
+      rateScale: 1,
+      seed: 'weather_snow',
+      stageMask: 15,
+    },
   ];
   const root = new THREE.Group();
   const ctrl = createWorldParticlesController(root, emitters, {
@@ -243,10 +252,10 @@ const testStageFadeAndWeatherGating = (): void => {
   const leafMesh = ctrl.group.getObjectByName(
     'ashfoxWorldParticles_cross_card_alpha',
   ) as THREE.Mesh;
-  const rainMesh = ctrl.group.getObjectByName('ashfoxWorldParticles_shard_alpha') as THREE.Mesh;
+  assert.equal(ctrl.getStats().totalEmitters, 2, 'retired rain/snow box emitters are stripped');
+  assert.equal(ctrl.group.getObjectByName('ashfoxWorldParticles_shard_alpha'), undefined);
   assert.equal((fireflyMesh.geometry as THREE.InstancedBufferGeometry).instanceCount, 0);
   assert.ok((leafMesh.geometry as THREE.InstancedBufferGeometry).instanceCount > 0);
-  assert.equal((rainMesh.geometry as THREE.InstancedBufferGeometry).instanceCount, 0);
 
   const uStage = (fireflyMesh.material as THREE.ShaderMaterial).uniforms.uStage!
     .value as THREE.Vector4;
@@ -258,7 +267,7 @@ const testStageFadeAndWeatherGating = (): void => {
   assert.equal((leafMesh.geometry as THREE.InstancedBufferGeometry).instanceCount, 0);
 
   ctrl.update(0.016, 'night', { x: 3, z: 2 }, { x: 0, z: 0 }, undefined, undefined, 'rain');
-  assert.ok((rainMesh.geometry as THREE.InstancedBufferGeometry).instanceCount > 0);
+  assert.equal(ctrl.group.getObjectByName('ashfoxWorldParticles_shard_alpha'), undefined);
   ctrl.dispose();
 };
 

@@ -3,8 +3,9 @@ import type { WorldAmbientPreset, WorldAmbientPresetMap } from '../../spec/ambie
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import type { WetnessController, WorldPrecipKind } from '../../spec/wetness';
 import { threeAdapter } from './adapter';
-import { WorldFrameClock } from './worldFrame';
+import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 import type { LifeGroundPoint } from './worldLifeWalk';
+import { createWorldParticleBudget, type WorldParticleBudget } from './worldParticles';
 import type { AshfoxWorldWeatherController, AshfoxWorldWeatherStats } from './worldTypes';
 import {
   WEATHER_OCCLUSION_RES,
@@ -16,6 +17,7 @@ import {
 export interface AshfoxWorldWeatherOptions {
   readonly quality?: LookQualityTier;
   readonly wetness: WetnessController;
+  readonly particleBudget?: WorldParticleBudget;
   readonly presets?: WorldAmbientPresetMap;
   readonly heightRange?: readonly [number, number];
   readonly queryColumnHeight?: WeatherOcclusionHeightQuery;
@@ -46,7 +48,6 @@ const DEFAULT_RAIN = Object.freeze({
   width: 0.018,
   height: 0.55,
 });
-
 const DEFAULT_SNOW = Object.freeze({
   color: '#f4f8ff',
   alpha: 0.82,
@@ -56,13 +57,7 @@ const DEFAULT_SNOW = Object.freeze({
   width: 0.085,
   height: 0.085,
 });
-
-const DEFAULT_SPLASH = Object.freeze({
-  color: '#e6f4fc',
-  alpha: 0.75,
-  width: 0.14,
-  height: 0.1,
-});
+const DEFAULT_SPLASH = Object.freeze({ color: '#e6f4fc', alpha: 0.75, width: 0.14, height: 0.1 });
 
 interface WeatherLayer {
   geometry: THREE.InstancedBufferGeometry;
@@ -120,30 +115,30 @@ function createWeatherLayer(
   const material = new THREE.ShaderMaterial({
     vertexShader: shaders.worldWeatherVert,
     fragmentShader: shaders.worldWeatherFrag,
-    uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+    uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), {
+      uTime: shared.time,
+      uMode: { value: mode },
+      uIntensity: { value: 0 },
+      uVolumeOrigin: shared.volumeOrigin,
+      uVolumeSize: shared.volumeSize,
+      uWind: shared.wind,
+      uFallSpeed: { value: DEFAULT_RAIN.fallSpeed },
+      uWindCoupling: { value: DEFAULT_RAIN.windCoupling },
+      uCurlStrength: { value: DEFAULT_RAIN.curlStrength },
+      uSize: { value: new THREE.Vector2(DEFAULT_RAIN.width, DEFAULT_RAIN.height) },
+      uColor: { value: new THREE.Color(DEFAULT_RAIN.color) },
+      uAlpha: { value: DEFAULT_RAIN.alpha },
+      uSkyTint: shared.skyTint,
+      uOcclusionMap: shared.occlusionMap,
+      uOcclusionBounds: shared.occlusionBounds,
+      uOcclusionRange: shared.occlusionRange,
+    }),
     fog: true,
     transparent: true,
     depthWrite: false,
     depthTest: true,
     blending: THREE.NormalBlending,
   });
-  const u = material.uniforms;
-  u.uTime = shared.time;
-  u.uMode = { value: mode };
-  u.uIntensity = { value: 0 };
-  u.uVolumeOrigin = shared.volumeOrigin;
-  u.uVolumeSize = shared.volumeSize;
-  u.uWind = shared.wind;
-  u.uFallSpeed = { value: DEFAULT_RAIN.fallSpeed };
-  u.uWindCoupling = { value: DEFAULT_RAIN.windCoupling };
-  u.uCurlStrength = { value: DEFAULT_RAIN.curlStrength };
-  u.uSize = { value: new THREE.Vector2(DEFAULT_RAIN.width, DEFAULT_RAIN.height) };
-  u.uColor = { value: new THREE.Color(DEFAULT_RAIN.color) };
-  u.uAlpha = { value: DEFAULT_RAIN.alpha };
-  u.uSkyTint = shared.skyTint;
-  u.uOcclusionMap = shared.occlusionMap;
-  u.uOcclusionBounds = shared.occlusionBounds;
-  u.uOcclusionRange = shared.occlusionRange;
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = name;
   mesh.frustumCulled = false;
@@ -164,23 +159,17 @@ function ensureLayerCapacity(layer: WeatherLayer, needed: number): void {
   old.dispose();
 }
 
+const STAGE_SKY_TINT: Readonly<Record<string, readonly [number, number, number]>> = {
+  night: [0.22, 0.26, 0.36],
+  dawn: [0.95, 0.82, 0.74],
+  golden_hour: [1, 0.8, 0.58],
+};
+
 function updateSkyTint(out: THREE.Vector3, timeStage: string, skyColor?: THREE.Color): void {
-  let r = 1;
-  let g = 1;
-  let b = 1;
-  if (timeStage === 'night') {
-    r = 0.22;
-    g = 0.26;
-    b = 0.36;
-  } else if (timeStage === 'dawn') {
-    r = 0.95;
-    g = 0.82;
-    b = 0.74;
-  } else if (timeStage === 'golden_hour') {
-    r = 1;
-    g = 0.8;
-    b = 0.58;
-  }
+  const base = STAGE_SKY_TINT[timeStage];
+  let r = base ? base[0] : 1;
+  let g = base ? base[1] : 1;
+  let b = base ? base[2] : 1;
   if (skyColor) {
     const lum = Math.max(0.3, 0.2126 * r + 0.7152 * g + 0.0722 * b);
     r = r * 0.55 + skyColor.r * lum * 0.45;
@@ -237,8 +226,11 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   readonly group: THREE.Group;
   readonly occlusion: WeatherOcclusionMap;
   private readonly wetness: WetnessController;
+  private readonly budget: WorldParticleBudget;
   private readonly presets: WorldAmbientPresetMap | undefined;
   private readonly shared: WeatherUniforms;
+  private readonly localScratch = new THREE.Vector3();
+  private readonly invGroupScratch = new THREE.Matrix4();
   private tier: LookQualityTier;
   private tierSpec: LookQualitySpec;
   private precipLayer: WeatherLayer | undefined;
@@ -252,7 +244,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   private disposed = false;
 
   constructor(parent: THREE.Object3D, options: AshfoxWorldWeatherOptions) {
-    this.tier = options.quality ?? 'balanced';
+    this.budget =
+      options.particleBudget ?? createWorldParticleBudget(options.quality ?? 'balanced');
+    this.tier = this.budget.tier;
     this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
     this.wetness = options.wetness;
     this.presets = options.presets;
@@ -281,8 +275,10 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   }
 
   setQuality(nextTier: LookQualityTier): void {
-    if (this.disposed || nextTier === this.tier) return;
-    this.tier = nextTier;
+    if (this.disposed) return;
+    this.budget.setQuality(nextTier);
+    if (this.budget.tier === this.tier) return;
+    this.tier = this.budget.tier;
     this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
     if (!this.tierSpec.weatherSplashes && this.splashLayer) {
       this.splashLayer.geometry.instanceCount = 0;
@@ -299,7 +295,8 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   }
 
   isOccludedAt(wx: number, wy: number, wz: number): boolean {
-    return this.occlusion.isOccludedAt(wx, wy, wz);
+    const local = this.worldToLocalPoint(wx, wy, wz, this.localScratch);
+    return this.occlusion.isOccludedAt(local.x, local.y, local.z);
   }
 
   update(
@@ -351,10 +348,11 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.precipLayer?.geometry.dispose();
-    this.precipLayer?.material.dispose();
-    this.splashLayer?.geometry.dispose();
-    this.splashLayer?.material.dispose();
+    this.budget.reserveWeather(0);
+    for (const layer of [this.precipLayer, this.splashLayer]) {
+      layer?.geometry.dispose();
+      layer?.material.dispose();
+    }
     this.precipLayer = undefined;
     this.splashLayer = undefined;
     this.occlusion.dispose();
@@ -370,39 +368,46 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
       this.activeIntensity = 0;
       return;
     }
-    if (hint === 'snow' && snow > INTENSITY_EPS) {
-      this.activeKind = 'snow';
-      this.activeIntensity = snow;
-    } else if (hint === 'rain' && rain > INTENSITY_EPS) {
-      this.activeKind = 'rain';
-      this.activeIntensity = rain;
-    } else if (rain >= snow) {
-      this.activeKind = 'rain';
-      this.activeIntensity = rain;
-    } else {
-      this.activeKind = 'snow';
-      this.activeIntensity = snow;
-    }
+    const useSnow =
+      (hint === 'snow' && snow > INTENSITY_EPS) ||
+      (!(hint === 'rain' && rain > INTENSITY_EPS) && snow > rain);
+    this.activeKind = useSnow ? 'snow' : 'rain';
+    this.activeIntensity = useSnow ? snow : rain;
+  }
+
+  private hideLayer(layer: WeatherLayer | undefined): void {
+    if (!layer) return;
+    layer.geometry.instanceCount = 0;
+    layer.mesh.visible = false;
   }
 
   private hideLayers(): void {
-    if (this.precipLayer) {
-      this.precipLayer.geometry.instanceCount = 0;
-      this.precipLayer.mesh.visible = false;
-    }
-    if (this.splashLayer) {
-      this.splashLayer.geometry.instanceCount = 0;
-      this.splashLayer.mesh.visible = false;
-    }
+    this.budget.reserveWeather(0);
+    this.hideLayer(this.precipLayer);
+    this.hideLayer(this.splashLayer);
     this.visibleParticles = 0;
     this.visibleSplashes = 0;
     this.drawCalls = 0;
   }
 
+  private worldToLocalPoint(wx: number, wy: number, wz: number, out: THREE.Vector3): THREE.Vector3 {
+    refreshWorldTransform(this.group);
+    this.invGroupScratch.copy(this.group.matrixWorld).invert();
+    return out.set(wx, wy, wz).applyMatrix4(this.invGroupScratch);
+  }
+
   private syncVolumeAndOcclusion(camera?: THREE.Camera): void {
-    const camX = camera ? camera.position.x : 0;
-    const camY = camera ? camera.position.y : 0;
-    const camZ = camera ? camera.position.z : 0;
+    let camX = 0;
+    let camY = 0;
+    let camZ = 0;
+    if (camera) {
+      refreshWorldTransform(camera);
+      const ce = camera.matrixWorld.elements;
+      const local = this.worldToLocalPoint(ce[12]!, ce[13]!, ce[14]!, this.localScratch);
+      camX = local.x;
+      camY = local.y;
+      camZ = local.z;
+    }
     this.shared.volumeOrigin.value.set(
       camX - VOLUME_XZ_M * 0.5,
       camY - VOLUME_BELOW_CAM_M,
@@ -416,10 +421,14 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
       1 / this.occlusion.getSpanM(),
       0,
     );
+    this.shared.occlusionRange.value.set(
+      this.occlusion.getHeightMin(),
+      this.occlusion.getHeightSpan(),
+    );
   }
 
   private ensureLayers(needSplash: boolean): void {
-    const maxP = this.tierSpec.weatherParticlesMax;
+    const maxP = this.budget.weatherMax;
     if (!this.precipLayer) {
       this.precipLayer = createWeatherLayer('ashfoxWorldWeather_precip', maxP, this.shared, 0, 6);
       this.group.add(this.precipLayer.mesh);
@@ -444,11 +453,17 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   }
 
   private syncLayers(kind: 'rain' | 'snow', intensity: number): void {
-    const spec = LOOK_QUALITY_TIERS[this.tier];
-    const total = Math.min(
-      spec.weatherParticlesMax,
-      Math.max(1, Math.round(spec.weatherParticlesMax * intensity)),
-    );
+    if (this.budget.tier !== this.tier) {
+      this.tier = this.budget.tier;
+      this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
+    }
+    const spec: LookQualitySpec = this.tierSpec;
+    const desired = Math.max(1, Math.round(this.budget.weatherMax * intensity));
+    const total = this.budget.reserveWeather(desired);
+    if (total <= 0) {
+      this.hideLayers();
+      return;
+    }
     const splashCount =
       kind === 'rain' && spec.weatherSplashes
         ? Math.min(SPLASH_MAX_COUNT, Math.floor(total * SPLASH_SHARE))
@@ -464,28 +479,19 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.precipLayer!.geometry.instanceCount = precipCount;
     this.precipLayer!.mesh.visible = precipCount > 0;
     this.visibleParticles = precipCount;
-
     let draws = precipCount > 0 ? 1 : 0;
+    const showSplash = splashCount > 0 && Boolean(this.splashLayer);
     if (this.splashLayer) {
-      const showSplash = splashCount > 0;
       this.splashLayer.material.uniforms.uIntensity!.value = showSplash ? intensity : 0;
       this.splashLayer.geometry.instanceCount = showSplash ? splashCount : 0;
       this.splashLayer.mesh.visible = showSplash;
-      this.visibleSplashes = showSplash ? splashCount : 0;
-      if (showSplash) draws += 1;
-    } else {
-      this.visibleSplashes = 0;
     }
-    this.drawCalls = draws;
+    this.visibleSplashes = showSplash ? splashCount : 0;
+    this.drawCalls = draws + (showSplash ? 1 : 0);
   }
 }
 
-/**
- * Camera-local rain and snow precipitation VFX with lazy top-down roof occlusion and rain splashes.
- *
- * Reads precipitation intensity solely from `WetnessController` (`rainIntensity` / `snowIntensity`),
- * allocates nothing when precipitation intensity is 0, and stays within `<= 2` draw calls.
- */
+/** Camera-local rain/snow precipitation VFX with lazy top-down occlusion and splashes. */
 export function createWorldWeatherController(
   parent: THREE.Object3D,
   options: AshfoxWorldWeatherOptions,
