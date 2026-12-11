@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
+import type {
+  WorldAmbienceBed,
+  WorldAmbienceEnclosure,
+} from '../../../../library/sdk/spec/ambience';
 import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
 import {
   collectAudioAmbience,
   type AmbienceCollectInput,
 } from '../../src/compiler/world/village/ambientAudio';
+import { collectBoulevardBeds } from '../../src/compiler/world/village/ambientBeds';
 import { sampleBoulevardGradeY } from '../../src/compiler/world/village/boulevard/frame';
 import { WORLD_WEATHER_PRESETS } from '../../src/compiler/world/weather';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
@@ -21,7 +26,7 @@ const world = compileWithStdLook(
 world shores {
   terrain { size = 256u; chunk_size = 64u; seed = 7; }
   boulevard test_road {
-    from = (0, -35); to = (0, 35); lanes = 6; lane_width = 3.25;
+    from = (-35, 0); to = (35, 0); lanes = 6; lane_width = 3.25;
     median = planted; median_width = 3; sidewalk_width = 5.5;
     tree_pitch = 9; crossings = [35]; frontage_setback = 1.5;
   }
@@ -57,6 +62,13 @@ const masks = {
   ]),
 };
 
+const resolveRules = (edit: (source: string) => string) =>
+  resolveWorldAmbience(FILE, (logicalPath) => {
+    const spec = virtualLibrarySpecifierFromPath(logicalPath);
+    const source = spec ? STD_LOOK_LIBRARY.get(spec) : undefined;
+    return source && spec === 'std/core/ambience/presets' ? edit(source) : source;
+  }).ambience;
+
 const manifest = (edit: (source: string) => string) => {
   const heightfield = {
     ...world.heightfield,
@@ -69,13 +81,8 @@ const manifest = (edit: (source: string) => string) => {
     seaLevel: 0,
     waterLevel: new Float32Array(81).fill(2),
   };
-  const { ambience: rules } = resolveWorldAmbience(FILE, (logicalPath) => {
-    const spec = virtualLibrarySpecifierFromPath(logicalPath);
-    const source = spec ? STD_LOOK_LIBRARY.get(spec) : undefined;
-    return source && spec === 'std/core/ambience/presets' ? edit(source) : source;
-  });
   const input: AmbienceCollectInput = {
-    ambience: rules,
+    ambience: resolveRules(edit),
     heightfield,
     shoreMasks: masks,
     settlements: [],
@@ -144,6 +151,39 @@ const boulevard = (doc: typeof baseline) =>
 assert.equal(boulevard(baseline)?.preset, 'street_traffic');
 assert.equal(boulevard(changed)?.preset, 'cbd_hum');
 assert.equal(boulevard(changed)?.stageMask, AMBIENT_STAGE_BITS.dawn);
+
+const road = world.boulevards.find(({ name }) => name === 'test_road');
+assert.ok(road);
+const flatRoad = {
+  ...road,
+  gradeProfile: road.gradeProfile.map(({ station }) => ({ station, y: 0 })),
+};
+const boundary = flatRoad.gradeProfile[Math.floor(flatRoad.gradeProfile.length / 2)]!;
+const boundaryX = flatRoad.from[0] + boundary.station;
+const frontageZ = Math.max(...flatRoad.frontage.polylines.map(([point]) => point[1]));
+const enclosure: WorldAmbienceEnclosure = {
+  id: 'frontage_room',
+  min: [boundaryX - 2, 0, frontageZ - 2],
+  max: [boundaryX + 2, 4, frontageZ + 2],
+  space: 'stone_hall',
+  openness: 0,
+  adjacent: [],
+};
+const rules = resolveRules((s) => s);
+const uncarved: WorldAmbienceBed[] = [];
+const carved: WorldAmbienceBed[] = [];
+collectBoulevardBeds([flatRoad], rules, [], uncarved);
+collectBoulevardBeds([flatRoad], rules, [enclosure], carved);
+
+for (const x of [boundaryX - 1, boundaryX + 1]) {
+  const indoors = [x, 2, frontageZ - 1] as const;
+  assert.ok(uncarved.some((bed) => ambienceBedContains(bed, indoors)));
+  assert.ok(
+    carved.some((bed) => ambienceBedContains(bed, [x, 2, 0])),
+    'a partial frontage cut keeps the centerline covered on both sides of a grade boundary',
+  );
+  assert.ok(carved.every((bed) => !ambienceBedContains(bed, indoors)));
+}
 
 const diagonal = world.boulevards.find(({ name }) => name === 'diagonal_road');
 assert.ok(diagonal);

@@ -1,6 +1,7 @@
 import { clamp01, compareText, round2 } from '@ashfox/internal-contracts';
 import type {
   AmbienceAcousticSpace,
+  WorldAmbienceBed,
   WorldAmbienceEnclosure,
 } from '../../../../../../library/sdk/spec/ambience';
 import type { Vec3 } from '../../../model/identity';
@@ -25,6 +26,8 @@ export interface CollectedEnclosures {
   readonly records: readonly EnclosureRecord[];
   readonly indexByRoomKey: ReadonlyMap<string, number>;
 }
+
+export type BedVolume = Pick<WorldAmbienceBed, 'min' | 'max' | 'clipPlanes'>;
 
 interface Aabb3 {
   readonly min: Vec3;
@@ -249,7 +252,7 @@ const boxesOverlap = (a: Aabb3, b: Aabb3, margin = CLEARANCE_M): boolean =>
   a.min[2] <= b.max[2] + margin &&
   a.max[2] >= b.min[2] - margin;
 
-const subtractBoxXZ = (box: Aabb3, cut: Aabb3): readonly Aabb3[] => {
+const subtractBoxXZ = (box: Aabb3, cut: Aabb3, minSpan: number): readonly Aabb3[] => {
   if (!boxesOverlap(box, cut)) return [box];
   const [x0, y0, z0] = box.min;
   const [x1, y1, z1] = box.max;
@@ -259,7 +262,8 @@ const subtractBoxXZ = (box: Aabb3, cut: Aabb3): readonly Aabb3[] => {
   const cz1 = Math.min(z1, round2(cut.max[2] + CLEARANCE_M));
   const strips: Aabb3[] = [];
   const push = (ax0: number, az0: number, ax1: number, az1: number): void => {
-    if (ax1 - ax0 >= MIN_BED_SPAN_M && az1 - az0 >= MIN_BED_SPAN_M) {
+    const span = Math.min(ax1 - ax0, az1 - az0);
+    if (span > 0 && span >= minSpan) {
       strips.push(roundBox([ax0, y0, az0], [ax1, y1, az1]));
     }
   };
@@ -280,20 +284,22 @@ const compareCarvedPieces = (a: Aabb3, b: Aabb3): number =>
  * `beds[]` never overlap any `enclosures[]` volume while preserving open courtyards/plazas.
  */
 export const carveBedAgainstEnclosures = (
-  min: Vec3,
-  max: Vec3,
+  { min, max, clipPlanes }: BedVolume,
   enclosures: readonly WorldAmbienceEnclosure[],
 ): readonly Aabb3[] => {
   const source = roundBox(min, max);
   const hits = enclosures.filter((e) => boxesOverlap(source, e));
   if (hits.length === 0) return [source];
 
+  // Clip planes partition a continuous bed. Pruning its individual AABBs can create gaps.
+  const isBoxBed = clipPlanes.length === 0;
+  const minSpan = isBoxBed ? MIN_BED_SPAN_M : 0;
   let pieces: Aabb3[] = [source];
   for (const cut of hits) {
     const next: Aabb3[] = [];
-    for (const p of pieces) next.push(...subtractBoxXZ(p, cut));
+    for (const p of pieces) next.push(...subtractBoxXZ(p, cut, minSpan));
     if (next.length === 0) return [];
-    if (next.length > MAX_WORK_PIECES) {
+    if (isBoxBed && next.length > MAX_WORK_PIECES) {
       next.sort(compareCarvedPieces);
       next.length = MAX_WORK_PIECES;
     }
@@ -301,5 +307,5 @@ export const carveBedAgainstEnclosures = (
   }
   const clean = pieces.filter((p) => hits.every((e) => !boxesOverlap(p, e, 0)));
   clean.sort(compareCarvedPieces);
-  return clean.slice(0, MAX_CARVED_STRIPS);
+  return isBoxBed ? clean.slice(0, MAX_CARVED_STRIPS) : clean;
 };

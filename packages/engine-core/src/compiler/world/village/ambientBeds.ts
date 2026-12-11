@@ -11,7 +11,7 @@ import type { WorldWeatherPresetSpec } from '../contractWorldEnv';
 import { worldChunkOrigin, worldGridIndex } from '../walkability';
 import { WORLD_WEATHER_PRESETS } from '../weather';
 import { boulevardBedVolumes } from './ambientCorridor';
-import { carveBedAgainstEnclosures } from './ambientEnclosures';
+import { carveBedAgainstEnclosures, type BedVolume } from './ambientEnclosures';
 import { addBoundsPoint, type BoundsDraft } from './ambientShared';
 import type { BoulevardSection } from './boulevard/contract';
 
@@ -22,28 +22,26 @@ const MAX_PRESET_WIND_SPEED = Math.max(
   ...Object.values(WORLD_WEATHER_PRESETS).map(({ windSpeed }) => windSpeed),
 );
 
-type BedVolume = Pick<WorldAmbienceBed, 'min' | 'max' | 'clipPlanes'>;
-
 const boxBedVolume = (min: Vec3, max: Vec3): BedVolume => ({ min, max, clipPlanes: [] });
 
 const emitCarvedBed = (
   preset: AmbiencePresetId,
   region: string,
-  { min, max, clipPlanes }: BedVolume,
+  volume: BedVolume,
   gainScale: number,
   stageMask: number,
   seedPrefix: string,
   enclosures: readonly WorldAmbienceEnclosure[],
   out: WorldAmbienceBed[],
 ): void => {
-  const pieces = carveBedAgainstEnclosures(min, max, enclosures);
+  const pieces = carveBedAgainstEnclosures(volume, enclosures);
   pieces.forEach((box, i) => {
     out.push({
       preset,
       region,
       min: box.min,
       max: box.max,
-      clipPlanes,
+      clipPlanes: volume.clipPlanes,
       gainScale,
       stageMask,
       seed: pieces.length === 1 ? seedPrefix : `${seedPrefix}_${i}`,

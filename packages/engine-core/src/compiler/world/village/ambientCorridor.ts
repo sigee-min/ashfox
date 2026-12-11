@@ -1,10 +1,9 @@
-import type { WorldAmbienceBed } from '../../../../../../library/sdk/spec/ambience';
 import type { Vec3 } from '../../../model/identity';
+import type { BedVolume } from './ambientEnclosures';
 import type { BoulevardSection } from './boulevard/contract';
 
 type PointXZ = BoulevardSection['from'];
 type GradeSample = BoulevardSection['gradeProfile'][number];
-type BedVolume = Pick<WorldAmbienceBed, 'min' | 'max' | 'clipPlanes'>;
 type ClipPlane = BedVolume['clipPlanes'][number];
 
 const BED_HEIGHT_M = 10;
