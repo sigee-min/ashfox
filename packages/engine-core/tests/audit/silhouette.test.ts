@@ -14,6 +14,7 @@ import {
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import type { AuditObb } from '../../src/audit/model/primObb';
 import { analyzeSilhouettes } from '../../src/audit/model/silhouette';
+import { projectCardinalBasis, projectSignedViewFrame } from '../../src/project/frame';
 import { createSceneProject } from '../helpers';
 
 const GRID = 48;
@@ -301,6 +302,33 @@ const rotateQuarter = ([x, y, z]: Vec3, forward: ProjectForwardDirection): Vec3 
       return [z, y, -x];
   }
 };
+
+assert.deepEqual(northAxes, { lateral: [0, 1], forward: [2, 1], up: [1, 1] });
+const northViews = [
+  ['front', [-1, 0, 0], [0, 1, 0], [0, 0, -1]],
+  ['rear', [1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  ['left', [0, 0, 1], [0, 1, 0], [-1, 0, 0]],
+  ['right', [0, 0, -1], [0, 1, 0], [1, 0, 0]],
+  ['up', [0, 0, 1], [1, 0, 0], [0, 1, 0]],
+  ['down', [0, 0, 1], [-1, 0, 0], [0, -1, 0]],
+] as const;
+const positiveZeros = (v: Vec3) => v.map((n) => n || 0);
+for (const direction of orientations) {
+  const { forward, right, up } = projectCardinalBasis(direction);
+  assert.deepEqual(resolveModelViewAxes(direction), {
+    lateral: right,
+    forward: [forward[0], -forward[1]],
+    up,
+  });
+  for (const [view, ...vectors] of northViews) {
+    const { inline, cross, depth } = projectSignedViewFrame(direction, view);
+    assert.deepEqual(
+      [inline, cross, depth].map(positiveZeros),
+      vectors.map((v) => positiveZeros(rotateQuarter(v, direction))),
+      `${direction}: ${view} observation frame`,
+    );
+  }
+}
 
 const rotateObb = (obb: AuditObb, forward: ProjectForwardDirection): AuditObb => {
   const a = rotateQuarter(obb.aabbMin, forward);

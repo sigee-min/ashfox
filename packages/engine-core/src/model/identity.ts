@@ -1,3 +1,5 @@
+import { projectCardinalBasis } from '../project/frame';
+
 export type ProjectId = string;
 export type EntityId = string;
 export type AssetId = string;
@@ -10,21 +12,17 @@ export type Vec2 = readonly [number, number];
 export type Vec3 = readonly [number, number, number];
 export type UvRect = readonly [number, number, number, number];
 
-const MODEL_VIEW_AXES = {
-  north: { lateral: [0, 1], forward: [2, 1], up: [1, 1] },
-  south: { lateral: [0, -1], forward: [2, -1], up: [1, 1] },
-  east: { lateral: [2, 1], forward: [0, -1], up: [1, 1] },
-  west: { lateral: [2, -1], forward: [0, 1], up: [1, 1] },
-} as const;
-
-export type ModelViewAxes = (typeof MODEL_VIEW_AXES)[ProjectForwardDirection];
-export type ModelViewAxis = ModelViewAxes[keyof ModelViewAxes];
-
 /** Model-relative projection axes: lateral increases to the right, up increases
  * upward, and the forward axis measures depth increasing away from the front.
  * Signs keep half-open raster sampling consistent through quarter-turns. */
-export const resolveModelViewAxes = (forward: ProjectForwardDirection): ModelViewAxes =>
-  MODEL_VIEW_AXES[forward];
+export const resolveModelViewAxes = (forward: ProjectForwardDirection) => {
+  const basis = projectCardinalBasis(forward);
+  const [axis, sign] = basis.forward;
+  return { lateral: basis.right, forward: [axis, sign === 1 ? -1 : 1], up: basis.up } as const;
+};
+
+export type ModelViewAxes = ReturnType<typeof resolveModelViewAxes>;
+export type ModelViewAxis = ModelViewAxes[keyof ModelViewAxes];
 
 /**
  * Density is a multiplier over the Minecraft baseline of 16 texels/block.

@@ -1,4 +1,4 @@
-import type { ProjectForwardDirection, Vec3 } from '../model';
+import type { ProjectForwardDirection, Vec3 } from '../model/identity';
 const PROJECT_SIGNED_VIEWS = Object.freeze([
   'front',
   'rear',
@@ -18,41 +18,37 @@ interface ProjectViewFrame {
   readonly depth: ProjectAxisVector;
 }
 
+type HorizontalAxis = readonly [axis: 0 | 2, sign: -1 | 1];
+type UpAxis = readonly [axis: 1, sign: 1];
+
 interface FrameBasis {
-  readonly forward: Vec3;
-  readonly up: Vec3;
-  readonly left: Vec3;
-  readonly right: Vec3;
+  readonly forward: HorizontalAxis;
+  readonly up: UpAxis;
+  readonly right: HorizontalAxis;
 }
 
+const UP_AXIS: UpAxis = Object.freeze([1, 1] as const);
+const frameBasis = (forward: HorizontalAxis, right: HorizontalAxis): FrameBasis =>
+  Object.freeze({ forward: Object.freeze(forward), up: UP_AXIS, right: Object.freeze(right) });
+
 const FRAME_BY_FORWARD: Readonly<Record<ProjectForwardDirection, FrameBasis>> = {
-  north: {
-    forward: [0, 0, -1],
-    up: [0, 1, 0],
-    left: [-1, 0, 0],
-    right: [1, 0, 0],
-  },
-  south: {
-    forward: [0, 0, 1],
-    up: [0, 1, 0],
-    left: [1, 0, 0],
-    right: [-1, 0, 0],
-  },
-  east: {
-    forward: [1, 0, 0],
-    up: [0, 1, 0],
-    left: [0, 0, -1],
-    right: [0, 0, 1],
-  },
-  west: {
-    forward: [-1, 0, 0],
-    up: [0, 1, 0],
-    left: [0, 0, 1],
-    right: [0, 0, -1],
-  },
+  north: frameBasis([2, -1], [0, 1]),
+  south: frameBasis([2, 1], [0, -1]),
+  east: frameBasis([0, 1], [2, 1]),
+  west: frameBasis([0, -1], [2, -1]),
 };
 
+/** Canonical outward-forward, model-right and up signed cardinal axes. */
+export const projectCardinalBasis = (forward: ProjectForwardDirection): FrameBasis =>
+  FRAME_BY_FORWARD[forward];
+
 const frozenVector = (value: Vec3): ProjectAxisVector => Object.freeze(value);
+
+const axisVector = ([axis, sign]: HorizontalAxis | UpAxis): ProjectAxisVector => {
+  const vector: [number, number, number] = [0, 0, 0];
+  vector[axis] = sign;
+  return frozenVector(vector);
+};
 
 const negateVector = (value: ProjectAxisVector): ProjectAxisVector =>
   frozenVector([-value[0], -value[1], -value[2]]);
@@ -60,11 +56,11 @@ const negateVector = (value: ProjectAxisVector): ProjectAxisVector =>
 const projectWorldBasis = (
   forward: ProjectForwardDirection,
 ): Readonly<Record<'longitudinal' | 'transverse' | 'vertical', ProjectAxisVector>> => {
-  const basis = FRAME_BY_FORWARD[forward];
+  const basis = projectCardinalBasis(forward);
   return Object.freeze({
-    longitudinal: frozenVector(basis.forward),
-    transverse: frozenVector(basis.right),
-    vertical: frozenVector(basis.up),
+    longitudinal: axisVector(basis.forward),
+    transverse: axisVector(basis.right),
+    vertical: axisVector(basis.up),
   });
 };
 
