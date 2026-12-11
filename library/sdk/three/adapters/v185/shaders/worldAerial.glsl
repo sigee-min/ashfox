@@ -7,19 +7,19 @@ uniform vec3 uAerialHorizon;
 uniform vec3 uAerialFog;
 uniform vec3 uAerialSunDir;
 uniform vec3 uAerialSunColor;
-uniform float uAerialNear;
-uniform float uAerialMid;
-uniform float uAerialFar;
-uniform float uAerialRayleighGain;
-uniform float uAerialMieGain;
 uniform float uAerialFogDensity;
+uniform float uAerialHeightFalloff;
+uniform float uAerialMieHalo;
+uniform float uAerialRefY;
+uniform float uAerialMistAltitude;
+uniform float uAerialMistDensity;
 uniform float uCameraSubterraneanFactor;
 varying float vAshfoxSkyAccess;
 varying vec4 vAshfoxAerial;
 
 // @ashfox:generated-start aerial
 // Generated from library/sdk/shader-core/aerial.core.glsl (glsl); do not edit.
-// Aerial perspective. Sky access is cave-only: it darkens aerial haze, never gates rain.
+// Aerial perspective & exponential height fog. Sky access is cave-only: it darkens aerial haze, never gates rain.
 float ashfoxAerialMiePhase(float sunDot) {
   float m2 = sunDot * sunDot;
   float m4 = m2 * m2;
@@ -33,6 +33,70 @@ float ashfoxAerialSubMix(float skyAccess, float cameraSubterranean) {
 
 vec3 ashfoxAerialSubShadow(vec3 scatter, float subMix) {
   return mix(scatter, vec3(0.0024, 0.0034, 0.0056), subMix);
+}
+
+// Closed-form exponential height-fog optical depth along ray (camY -> worldY) over dist.
+float ashfoxHeightFogOpticalDepth(
+  float dist,
+  float camY,
+  float worldY,
+  float refY,
+  float density,
+  float heightFalloff
+) {
+  float d = max(dist, 0.0);
+  float rho = max(density, 0.0);
+  if (d <= 0.0 || rho <= 0.0) {
+    return 0.0;
+  }
+  float k = max(heightFalloff, 0.0001);
+  float h0 = max(camY - refY, 0.0);
+  float dh = worldY - camY;
+  float x = clamp(k * dh, -12.0, 12.0);
+  float hTerm = abs(x) > 0.001 ? (1.0 - exp(-x)) / x : 1.0 - 0.5 * x + x * x * 0.1666667;
+  return rho * d * exp(-clamp(k * h0, 0.0, 12.0)) * hTerm;
+}
+
+// Exponential height fog + optional valley mist combined with sky Rayleigh/Mie in-scatter.
+vec4 ashfoxEvalAerialFog(
+  vec3 viewDir,
+  float dist,
+  float camY,
+  float worldY,
+  float refY,
+  float density,
+  float heightFalloff,
+  float mistAltitude,
+  float mistDensity,
+  vec3 zenith,
+  vec3 horizon,
+  vec3 fogColor,
+  vec3 sunDir,
+  vec3 sunColor,
+  float mieHalo,
+  float skyAccess,
+  float cameraSubterranean
+) {
+  float od = ashfoxHeightFogOpticalDepth(dist, camY, worldY, refY, density, heightFalloff);
+  if (mistDensity > 0.0) {
+    float mistFalloff = max(heightFalloff * 3.0, 0.04);
+    float mistCam = max(camY - mistAltitude, 0.0);
+    float mistDh = max(worldY - mistAltitude, 0.0) - mistCam;
+    float mx = clamp(mistFalloff * mistDh, -12.0, 12.0);
+    float mTerm = abs(mx) > 0.001 ? (1.0 - exp(-mx)) / mx : 1.0 - 0.5 * mx + mx * mx * 0.1666667;
+    od += mistDensity * max(dist, 0.0) * exp(-clamp(mistFalloff * mistCam, 0.0, 12.0)) * mTerm;
+  }
+  float fogAlpha = clamp(1.0 - exp(-od), 0.0, 1.0);
+  float rayUp = clamp(viewDir.y, 0.0, 1.0);
+  float skyLum = clamp(dot(horizon, vec3(0.2126, 0.7152, 0.0722)) * 2.2, 0.0, 1.0);
+  vec3 skyGrad = mix(horizon, zenith, 1.0 - exp(-rayUp * 5.0));
+  vec3 inscatter = mix(skyGrad, fogColor, 0.45);
+  float sunDot = max(dot(viewDir, sunDir), 0.0);
+  float miePhase = ashfoxAerialMiePhase(sunDot);
+  inscatter += sunColor * miePhase * (0.14 + clamp(mieHalo, 0.0, 1.5) * 0.42) * skyLum;
+  float subMix = ashfoxAerialSubMix(skyAccess, cameraSubterranean);
+  inscatter = ashfoxAerialSubShadow(inscatter, subMix);
+  return vec4(inscatter, min(fogAlpha, 0.96));
 }
 
 // Terrain-array mid/far scatter palette (Godot 4, Unity 6) with the sun Mie lobe.
@@ -62,26 +126,25 @@ aerialWp = modelMatrix * aerialWp;
 vec3 aerialVec = aerialWp.xyz - cameraPosition;
 float aerialDist = length(aerialVec);
 vec3 aerialDir = aerialVec / max(aerialDist, 0.0001);
-float skyLum = clamp(dot(uAerialHorizon, vec3(0.2126, 0.7152, 0.0722)) * 2.2, 0.0, 1.0);
-float fgClear = smoothstep(uAerialNear, uAerialMid, aerialDist);
-float farMix = smoothstep(uAerialMid * 0.75, uAerialFar, aerialDist);
-float heightRel = max(aerialWp.y - cameraPosition.y + 18.0, 0.0);
-float heightAtten = mix(0.64, 1.18, exp(-heightRel * 0.0075));
-float rayleighT = clamp(1.0 - exp(-max(aerialDist - uAerialNear, 0.0) * uAerialFogDensity * 1.65 * heightAtten), 0.0, 0.90) * fgClear * uAerialRayleighGain;
-float rayUp = clamp(aerialDir.y, 0.0, 1.0);
-vec3 skyGrad = mix(uAerialHorizon, uAerialZenith, 1.0 - exp(-rayUp * 5.2));
-vec3 coolTint = mix(uAerialHorizon, vec3(0.50, 0.66, 0.84), 0.35 * skyLum);
-vec3 midSteel = mix(uAerialZenith * 1.08, coolTint, 0.56);
-vec3 farHaze = mix(skyGrad, uAerialFog, 0.44);
-vec3 scatterCol = mix(midSteel, farHaze, farMix);
-float miePhase = ashfoxAerialMiePhase(max(dot(aerialDir, uAerialSunDir), 0.0));
-scatterCol += uAerialSunColor * miePhase * uAerialMieGain * farMix * skyLum;
-float subMix = ashfoxAerialSubMix(vAshfoxSkyAccess, uCameraSubterraneanFactor);
-scatterCol = ashfoxAerialSubShadow(scatterCol, subMix);
-float aerialFogD = uAerialFogDensity * max(-mvPosition.z, 0.0);
-float expFog = 1.0 - exp(-(aerialFogD * aerialFogD));
-float horizonBlend = smoothstep(uAerialMid * 0.65, uAerialFar * 0.82, aerialDist) * 0.78;
-vAshfoxAerial = vec4(scatterCol, clamp(max(max(rayleighT, expFog), horizonBlend), 0.0, 0.96));
+vAshfoxAerial = ashfoxEvalAerialFog(
+  aerialDir,
+  aerialDist,
+  cameraPosition.y,
+  aerialWp.y,
+  uAerialRefY,
+  uAerialFogDensity,
+  uAerialHeightFalloff,
+  uAerialMistAltitude,
+  uAerialMistDensity,
+  uAerialZenith,
+  uAerialHorizon,
+  uAerialFog,
+  uAerialSunDir,
+  uAerialSunColor,
+  uAerialMieHalo,
+  vAshfoxSkyAccess,
+  uCameraSubterraneanFactor
+);
 #else
 vAshfoxAerial = vec4(0.0);
 #endif

@@ -11,7 +11,6 @@ import {
   WORLD_SKY_FRAGMENT_GLSL,
   WORLD_WATER_TUNING,
 } from '../../src/exports/worldSdk';
-import { formatShaderFloat } from '../../src/settings';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 import type {
   AshfoxWorldAtmosphere,
@@ -32,27 +31,15 @@ const run = async (): Promise<void> => {
   const gdRuntime = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   const gdSkyShader = sdks.godot.find((f) => f.fileName === 'ashfox_world_sky.gdshader')!.content;
 
-  // 1. Cross-engine sky, cloud, Rayleigh/Mie, CSM, AO, bloom & ACES parity
+  // 1. Cross-engine physical sky, tiered clouds, Rayleigh/Mie, CSM, AO, bloom & ACES parity
   for (const [name, skySrc] of [
     ['three', WORLD_SKY_FRAGMENT_GLSL],
     ['unity', csSkyShader],
     ['godot', gdSkyShader],
   ] as const) {
-    for (const val of [
-      WORLD_ATMO_TUNING.rayleighZenithPower,
-      WORLD_ATMO_TUNING.horizonHazeFalloff,
-      WORLD_ATMO_TUNING.mieAnisotropy,
-      WORLD_ATMO_TUNING.cloudLayer1Scale,
-      WORLD_ATMO_TUNING.cloudLayer2Scale,
-      WORLD_ATMO_TUNING.cloudWarmTopMix,
-      WORLD_ATMO_TUNING.sunDiscIntensity,
-    ]) {
-      assert.ok(
-        skySrc.includes(formatShaderFloat(val)),
-        `${name} sky shader must interpolate ${formatShaderFloat(val)} from WORLD_ATMO_TUNING`,
-      );
-    }
-    assert.match(skySrc, /cumulus/, `${name} sky shader implements multi-layer cumulus clouds`);
+    assert.match(skySrc, /ashfoxEvalPhysicalSky\(/, `${name} sky shader uses physical sky kernel`);
+    assert.match(skySrc, /ashfoxEvalCloudLayers\(/, `${name} sky shader uses tiered cloud kernel`);
+    assert.match(skySrc, /ashfoxEvalSunDisc\(/, `${name} sky shader uses solar disc kernel`);
     assert.match(skySrc, /ashfoxHgPhase\(/, `${name} sky shader implements Mie HG phase`);
   }
 
@@ -215,7 +202,7 @@ const run = async (): Promise<void> => {
     THREE.PMREMGenerator.prototype.fromScene = origFromScene;
   }
   origEnv.dispose();
-  verifyCloudShadeMix(mod.exports);
+  verifyPhase5QualityAndAtmo(mod.exports);
   await verifyDisableAtmosphereOpt(mod.exports);
 };
 
@@ -315,35 +302,82 @@ const verifyNightFill = (createAtmo: CreateAtmo): void => {
   }
 };
 
-const verifyCloudShadeMix = (exportsObj: Record<string, unknown>): void => {
+const verifyPhase5QualityAndAtmo = (exportsObj: Record<string, unknown>): void => {
   const createAtmo = exportsObj.createAshfoxWorldAtmosphere as (
     scene: THREE.Scene,
-    renderer?: undefined,
-    options?: { tuning?: typeof WORLD_ATMO_TUNING },
-  ) => { dispose(): void };
-  const skyFragOf = (tuning?: typeof WORLD_ATMO_TUNING): string => {
+    renderer?: Record<string, unknown>,
+    options?: { quality?: 'mobile' | 'balanced' | 'high' | 'ultra' },
+  ) => AshfoxWorldAtmosphere;
+  const expectedLayers = [
+    ['mobile', 1],
+    ['balanced', 2],
+    ['high', 2],
+    ['ultra', 3],
+  ] as const;
+  for (const [quality, layers] of expectedLayers) {
     const scene = new THREE.Scene();
-    const atmo = createAtmo(scene, undefined, tuning ? { tuning } : undefined);
+    const atmo = createAtmo(scene, undefined, { quality });
     const sky = scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh | undefined;
-    const frag = (sky?.material as THREE.ShaderMaterial | undefined)?.fragmentShader ?? '';
+    const mat = sky?.material as THREE.ShaderMaterial | undefined;
+    assert.equal(mat?.uniforms.uCloudLayers?.value, layers, `${quality} cloudLayers`);
+    assert.doesNotMatch(mat?.fragmentShader ?? '', /#define \w+ (undefined|NaN)\b/);
     atmo.dispose();
-    return frag;
+  }
+  const origFromScene = THREE.PMREMGenerator.prototype.fromScene;
+  let bakeCount = 0;
+  THREE.PMREMGenerator.prototype.fromScene = () => {
+    bakeCount += 1;
+    return {
+      texture: new THREE.Texture(),
+      dispose: () => undefined,
+    } as unknown as THREE.WebGLRenderTarget;
   };
-  const shadeDefine = /^#define ASHFOX_CLOUD_SHADE_MIX (.+)$/m;
-  const defaultFrag = skyFragOf();
-  assert.equal(
-    defaultFrag.match(shadeDefine)?.[1],
-    formatShaderFloat(WORLD_ATMO_TUNING.cloudShadeMix),
-  );
-  assert.doesNotMatch(defaultFrag, /#define \w+ (undefined|NaN)\b/);
-  assert.equal(
-    skyFragOf({ ...WORLD_ATMO_TUNING, cloudShadeMix: 0.31 }).match(shadeDefine)?.[1],
-    '0.31',
-  );
-  assert.equal(
-    skyFragOf({ ...WORLD_ATMO_TUNING, cloudShadeMix: 0 }).match(shadeDefine)?.[1],
-    '0.0',
-  );
+  try {
+    const scene = new THREE.Scene();
+    const root = new THREE.Group();
+    root.userData.worldMeta = {
+      size: 256,
+      seaLevel: 12,
+      worldState: { defaultStage: 'noon', timeStages: [NOON, NIGHT] },
+      atmosphere: {
+        preset: 'sunlit_voxel',
+        sunElevationDeg: 52,
+        sunAzimuthDeg: 210,
+        fogColor: '#cfe4f7',
+        fogDensity: 0.0018,
+        alpenglow: 0.75,
+        mieHalo: 0.42,
+        clouds: { coverage: 0.58, altitude: 340 },
+        valleyMist: { altitude: 18, density: 0.011 },
+      },
+    };
+    scene.add(root);
+    const cam = new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000);
+    const atmo = createAtmo(
+      scene,
+      { shadowMap: { enabled: false }, setClearColor: () => undefined },
+      { quality: 'ultra' },
+    );
+    atmo.attach(root, cam);
+    const sky = scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh;
+    const u = (sky.material as THREE.ShaderMaterial).uniforms;
+    assert.equal(u.uCloudLayers?.value, 3);
+    assert.equal(u.uCloudCover?.value, 0.58);
+    assert.equal(u.uCloudAltitude?.value, 340);
+    assert.equal(u.uMieHalo?.value, 0.42);
+    assert.equal(u.uAlpenglow?.value, 0.75);
+    assert.equal(bakeCount, 1, 'PMREM bakes once on initial attach');
+    atmo.update(cam, 0.016);
+    atmo.update(cam, 0.016);
+    assert.equal(bakeCount, 1, 'PMREM never rebakes per frame');
+    atmo.setStage(NIGHT, { bake: true });
+    assert.equal(bakeCount, 2, 'PMREM rebakes once on stage change');
+    atmo.setStage(NIGHT, { bake: true });
+    assert.equal(bakeCount, 2, 'PMREM skips rebake when stage is unchanged');
+    atmo.dispose();
+  } finally {
+    THREE.PMREMGenerator.prototype.fromScene = origFromScene;
+  }
 };
 
 const verifyDisableAtmosphereOpt = async (exportsObj: Record<string, unknown>): Promise<void> => {

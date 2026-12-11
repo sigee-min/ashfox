@@ -1,28 +1,6 @@
 /** Canonical engine-agnostic atmosphere tuning contract (Layer 1 spec SSOT). */
 export interface AtmoTuningSpec {
   readonly skyRadius: number;
-  readonly rayleighZenithPower: number;
-  readonly horizonHazeFalloff: number;
-  readonly horizonHazeStrength: number;
-  readonly mieAnisotropy: number;
-  readonly mieGlowStrength: number;
-  readonly sunHaloWidePower: number;
-  readonly sunHaloWideGain: number;
-  readonly sunHaloCorePower: number;
-  readonly sunHaloCoreGain: number;
-  readonly sunDiscInnerCos: number;
-  readonly sunDiscOuterCos: number;
-  readonly sunDiscIntensity: number;
-  readonly cloudCoverage: number;
-  readonly cloudLayer1Scale: number;
-  readonly cloudLayer2Scale: number;
-  readonly cloudSpeedX: number;
-  readonly cloudSpeedZ: number;
-  readonly cloudWarmTopMix: number;
-  readonly cloudShadeMix: number;
-  readonly cloudHorizonFadeMin: number;
-  readonly cloudHorizonFadeMax: number;
-  readonly cloudDensityOpacity: number;
   readonly csmCascades: number;
   readonly csmMaxFar: number;
   readonly csmLightFar: number;
@@ -55,9 +33,6 @@ export interface AtmoTuningSpec {
   readonly hemiDayAmbientMix: number;
   readonly hemiGroundFogMix: number;
   readonly hemiGroundWarmWhiteMix: number;
-  readonly skyZenithScale: number;
-  readonly skyGroundScale: number;
-  readonly skyNightSunScale: number;
   readonly hemiSkyMixWhite: number;
   readonly hemiGroundCoolHex: string;
   readonly hemiGroundWarmHex: string;
@@ -94,28 +69,6 @@ export interface AtmoTuningSpec {
  */
 export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   skyRadius: 2200,
-  rayleighZenithPower: 7.5,
-  horizonHazeFalloff: 28.0,
-  horizonHazeStrength: 0.48,
-  mieAnisotropy: 0.72,
-  mieGlowStrength: 0.16,
-  sunHaloWidePower: 12.0,
-  sunHaloWideGain: 0.1,
-  sunHaloCorePower: 64.0,
-  sunHaloCoreGain: 0.28,
-  sunDiscInnerCos: 0.99955,
-  sunDiscOuterCos: 0.99978,
-  sunDiscIntensity: 5.5,
-  cloudCoverage: 0.5,
-  cloudLayer1Scale: 0.92,
-  cloudLayer2Scale: 2.05,
-  cloudSpeedX: 0.011,
-  cloudSpeedZ: 0.004,
-  cloudWarmTopMix: 0.22,
-  cloudShadeMix: 0.46,
-  cloudHorizonFadeMin: 0.012,
-  cloudHorizonFadeMax: 0.1,
-  cloudDensityOpacity: 0.96,
   csmCascades: 2,
   csmMaxFar: 145,
   csmLightFar: 900,
@@ -151,9 +104,6 @@ export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   hemiDayAmbientMix: 0.65,
   hemiGroundFogMix: 0.45,
   hemiGroundWarmWhiteMix: 0.35,
-  skyZenithScale: 0.94,
-  skyGroundScale: 0.55,
-  skyNightSunScale: 0.2,
   hemiSkyMixWhite: 0.36,
   hemiGroundCoolHex: '#48566a',
   hemiGroundWarmHex: '#564b3c',

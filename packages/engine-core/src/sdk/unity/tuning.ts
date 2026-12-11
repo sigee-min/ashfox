@@ -22,32 +22,7 @@ const f = formatShaderFloat;
 const hlslDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
   pairs.map(([k, v]) => `            #define ${k} ${v}`).join('\n');
 
-export const buildUnitySkyHlslDefines = (): string =>
-  hlslDefineBlock([
-    ['ASHFOX_RAYLEIGH_ZENITH_POWER', f(A.rayleighZenithPower)],
-    ['ASHFOX_HORIZON_HAZE_FALLOFF', f(A.horizonHazeFalloff)],
-    ['ASHFOX_HORIZON_HAZE_STRENGTH', f(A.horizonHazeStrength)],
-    ['ASHFOX_MIE_ANISOTROPY', f(A.mieAnisotropy)],
-    ['ASHFOX_MIE_GLOW_STRENGTH', f(A.mieGlowStrength)],
-    ['ASHFOX_SUN_HALO_WIDE_POWER', f(A.sunHaloWidePower)],
-    ['ASHFOX_SUN_HALO_WIDE_GAIN', f(A.sunHaloWideGain)],
-    ['ASHFOX_SUN_HALO_CORE_POWER', f(A.sunHaloCorePower)],
-    ['ASHFOX_SUN_HALO_CORE_GAIN', f(A.sunHaloCoreGain)],
-    ['ASHFOX_CLOUD_LAYER1_SCALE', f(A.cloudLayer1Scale)],
-    ['ASHFOX_CLOUD_LAYER2_SCALE', f(A.cloudLayer2Scale)],
-    ['ASHFOX_CLOUD_SPEED_X', f(A.cloudSpeedX)],
-    ['ASHFOX_CLOUD_SPEED_Z', f(A.cloudSpeedZ)],
-    ['ASHFOX_CLOUD_SPEED2_X', f(A.cloudSpeedX * 1.45)],
-    ['ASHFOX_CLOUD_SPEED2_Z', f(A.cloudSpeedZ * 0.8)],
-    ['ASHFOX_CLOUD_WARM_TOP_MIX', f(A.cloudWarmTopMix)],
-    ['ASHFOX_CLOUD_SHADE_MIX', f(A.cloudShadeMix)],
-    ['ASHFOX_CLOUD_HORIZON_FADE_MIN', f(A.cloudHorizonFadeMin)],
-    ['ASHFOX_CLOUD_HORIZON_FADE_MAX', f(A.cloudHorizonFadeMax)],
-    ['ASHFOX_CLOUD_DENSITY_OPACITY', f(A.cloudDensityOpacity)],
-    ['ASHFOX_SUN_DISC_INNER_COS', f(A.sunDiscInnerCos)],
-    ['ASHFOX_SUN_DISC_OUTER_COS', f(A.sunDiscOuterCos)],
-    ['ASHFOX_SUN_DISC_INTENSITY', f(A.sunDiscIntensity)],
-  ]);
+export const buildUnitySkyHlslDefines = (): string => '';
 
 export const buildUnityWaterHlslDefines = (): string =>
   hlslDefineBlock([
@@ -139,7 +114,7 @@ const unityAtmoConstLines = (): readonly string[] => [
   `        public const float SunDayIntensity = ${cFloat(A.sunDayIntensity)};`,
   `        public const float HemiSkyMixWhite = ${cFloat(A.hemiSkyMixWhite)};`,
   `        public const string HemiGroundCoolHex = ${JSON.stringify(A.hemiGroundCoolHex)};`,
-  `        public const float CloudCoverage = ${cFloat(A.cloudCoverage)};`,
+  `        public const float CloudCoverage = 0.32f;`,
   `        public const float CsmMaxFar = ${cFloat(A.csmMaxFar)};`,
   `        public const int ShadowCascades = ${A.csmCascades};`,
   `        public const float AerialNearM = ${cFloat(A.aerialNearMeters)};`,

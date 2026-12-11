@@ -32,7 +32,7 @@ const ASSET_IDS = ['world.demo'];
 {
   assert.match(WORLD_AERIAL_VERT_BODY, /vAshfoxAerial\s*=/);
   assert.match(WORLD_AERIAL_VERT_PARS, /m8\s*\*\s*m8\s*\*\s*m8/);
-  assert.match(WORLD_AERIAL_VERT_BODY, /ashfoxAerialMiePhase\(/);
+  assert.match(WORLD_AERIAL_VERT_BODY, /ashfoxEvalAerialFog\(/);
   assert.equal(/\b(?:length|exp|pow)\s*\(/.test(WORLD_AERIAL_FRAG_BODY), false);
   assert.match(
     WORLD_AERIAL_FRAG_BODY,
@@ -164,7 +164,10 @@ const ASSET_IDS = ['world.demo'];
 
   assert.match(WORLD_SKY_VERTEX_GLSL, /gl_Position\s*=\s*pos\.xyww;/);
   const threeAtmo = readRepo('library/sdk/three/core/worldAtmo.ts');
-  assert.match(threeAtmo, /uCloudLut:\s*\{\s*value:\s*cloudLutTex\s*\}/);
+  assert.match(threeAtmo, /uCloudLayers:\s*\{\s*value:\s*cloudLayers\s*\}/);
+  assert.match(threeAtmo, /uCloudAltitude:/);
+  assert.match(threeAtmo, /uMieHalo:/);
+  assert.match(threeAtmo, /uAlpenglow:/);
   assert.match(threeAtmo, /depthTest:\s*true/);
   assert.match(threeAtmo, /depthWrite:\s*false/);
   assert.match(threeAtmo, /depthFunc:\s*THREE\.LessEqualDepth/);
@@ -174,21 +177,14 @@ const ASSET_IDS = ['world.demo'];
   const gdSky = readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader');
   assert.match(csSky, /ZWrite Off ZTest LEqual/);
   assert.match(csSky, /o\.pos\s*=\s*o\.pos\.xyww;/);
-  for (const [name, skySrc, tapRe] of [
-    ['three', WORLD_SKY_FRAGMENT_GLSL, /texture2D\(uCloudLut,/g],
-    ['unity', csSky, /tex2D\(_CloudLut,/g],
-    ['godot', gdSky, /texture\(cloud_lut,/g],
+  for (const [name, skySrc] of [
+    ['three', WORLD_SKY_FRAGMENT_GLSL],
+    ['unity', csSky],
+    ['godot', gdSky],
   ] as const) {
-    assert.equal(
-      /\bfbm\b|\bnoise2d\b|\bhash21\b/.test(skySrc),
-      false,
-      `${name} sky has 0 fbm loops`,
-    );
-    assert.equal(
-      (skySrc.match(tapRe) ?? []).length,
-      2,
-      `${name} sky uses exactly 2 Cloud LUT taps`,
-    );
+    assert.match(skySrc, /ashfoxEvalPhysicalSky\(/, `${name} sky uses physical sky kernel`);
+    assert.match(skySrc, /ashfoxEvalCloudLayers\(/, `${name} sky uses tiered cloud kernel`);
+    assert.match(skySrc, /ashfoxEvalSunDisc\(/, `${name} sky uses solar disc kernel`);
   }
 }
 

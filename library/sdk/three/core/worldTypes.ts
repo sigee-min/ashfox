@@ -3,6 +3,7 @@ import type { AshfoxCameraTarget } from './types';
 import type { AshfoxWorldLifeMeta } from './worldLife';
 import type { AshfoxSubChunkData } from './worldSubQuery';
 import type { WorldHeightField, WorldManifestWire } from '../../spec/worldManifest';
+import type { LookQualityTier } from '../../spec/look';
 
 export interface AshfoxExportedWaterConfig {
   readonly flowSpeed?: number;
@@ -274,6 +275,7 @@ export interface AshfoxWorldLoadOptions {
   readonly camera?: THREE.Camera;
   readonly enableAtmosphere?: boolean;
   readonly enablePost?: boolean;
+  readonly quality?: LookQualityTier;
   readonly lighting?: {
     readonly maxLights?: number;
     readonly shadowLights?: 0 | 1 | 2;

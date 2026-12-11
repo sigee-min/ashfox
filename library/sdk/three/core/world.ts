@@ -5,6 +5,7 @@ import {
   WORLD_WATER_DEFAULT_SETTINGS,
 } from '../../spec/water';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
+import type { LookQualityTier } from '../../spec/look';
 import { readWorldManifest } from '../../spec/worldManifest';
 import { resolveRelUrl } from './helpers';
 import type { AshfoxManifest } from './types';
@@ -78,6 +79,8 @@ function createWorldHandle(
       max: [half, manifest.heightMax, half],
     },
     ...(manifest.cameraSpawn ? { cameraSpawn: manifest.cameraSpawn } : {}),
+    ...(manifest.atmosphere ? { atmosphere: manifest.atmosphere } : {}),
+    seaLevel: manifest.seaLevel,
     worldState: manifest.worldState,
   };
   const life = createWorldLifeController(root, manifest.worldState?.life, { npcs });
@@ -200,7 +203,7 @@ function createWorldHandle(
     if (renderer) initRenderer = renderer;
     if (camera) camera.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
     if (!atmosphere) {
-      atmosphere = createAshfoxWorldAtmosphere(scene, renderer);
+      atmosphere = createAshfoxWorldAtmosphere(scene, renderer, { quality: worldOpts?.quality });
       atmosphere.attach(root, camera);
       atmosphere.setEnabled(true);
       const st = manifest.worldState?.timeStages.find((s) => s.stage === activeTime);
@@ -509,6 +512,7 @@ export function createWorldLoader(
     readonly manifestUrl?: string;
     readonly renderer?: THREE.WebGLRenderer;
     readonly camera?: THREE.Camera;
+    readonly quality?: LookQualityTier;
   },
   getManifest: () => Promise<AshfoxManifest>,
   templates: AshfoxTemplateCache,
@@ -578,7 +582,7 @@ export function createWorldLoader(
         canopyTpl,
         npcs,
         worldOpts?.streamSidecars !== false,
-        worldOpts,
+        worldOpts?.quality || !opts.quality ? worldOpts : { ...worldOpts, quality: opts.quality },
         opts.renderer,
         opts.camera,
         rollback,
