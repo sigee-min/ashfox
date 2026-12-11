@@ -7,10 +7,14 @@ import type { AuthoredAssetWorkspace, Sha256Digest } from '../../../project/work
 import { errorDiagnostic } from '../../../project/workspace/diagnostic';
 import type { WorkspaceEntrySelector } from '../../../project/workspace/graph/contract';
 import {
-  resolveWorkspaceEntryCompilation,
+  prepareCompilationSnapshot,
+  resolveWorkspaceEntryCompilationFromSnapshot,
   type ResolveWorkspaceEntryOptions,
 } from '../../../project/workspace/graph';
-import type { WorkspaceEntryCompilation } from '../../../project/workspace/graph/visit';
+import type {
+  WorkspaceCompilationSnapshot,
+  WorkspaceEntryCompilation,
+} from '../../../project/workspace/graph/visit';
 import { computeWorkspaceHash } from '../../../project/workspace/hash';
 import { sha256Digest } from '../../../provenance/digest';
 import { decimateQuatSamples, decimateVec3Samples } from '../../../animation/bake';
@@ -203,14 +207,25 @@ export const compileResolvedAssetWorkspaceEntryDetailed = (
   }
 };
 
-/** Internal lowering of a closure from the current validated compilation snapshot. */
-const compileResolvedAssetWorkspaceEntry = (
-  workspaceHash: Sha256Digest,
-  resolved: WorkspaceEntryCompilation,
+/** Internal compilation of one entry from an already validated, invocation-owned snapshot. */
+export const compileAssetWorkspaceEntryFromSnapshot = (
+  snapshot: WorkspaceCompilationSnapshot,
+  selector: WorkspaceEntrySelector,
 ): CompileAssetWorkspaceEntryResult => {
-  const result = compileResolvedAssetWorkspaceEntryDetailed(workspaceHash, resolved);
-  if (!result.ok) return result;
-  return deepFreeze({ ok: true as const, model: result.model, build: result.build });
+  try {
+    const resolved = resolveWorkspaceEntryCompilationFromSnapshot(snapshot, selector);
+    if (!resolved.ok) return failWithDiagnostics(resolved.diagnostics);
+    const result = compileResolvedAssetWorkspaceEntryDetailed(
+      computeWorkspaceHash(snapshot.workspace),
+      resolved.value,
+    );
+    if (!result.ok) return result;
+    return deepFreeze({ ok: true as const, model: result.model, build: result.build });
+  } catch {
+    return failWithDiagnostics([
+      errorDiagnostic('asset.compiler-failure', 'Asset compilation failed closed.'),
+    ]);
+  }
 };
 
 /** Compile one selected workspace entry through the complete hermetic pipeline. */
@@ -220,9 +235,9 @@ export const compileAssetWorkspaceEntry = (
   options: ResolveWorkspaceEntryOptions = {},
 ): CompileAssetWorkspaceEntryResult => {
   try {
-    const resolved = resolveWorkspaceEntryCompilation(workspace, selector, options);
-    if (!resolved.ok) return failWithDiagnostics(resolved.diagnostics);
-    return compileResolvedAssetWorkspaceEntry(computeWorkspaceHash(workspace), resolved.value);
+    const prepared = prepareCompilationSnapshot(workspace, options);
+    if (!prepared.ok) return failWithDiagnostics(prepared.diagnostics);
+    return compileAssetWorkspaceEntryFromSnapshot(prepared.value, selector);
   } catch {
     return failWithDiagnostics([
       errorDiagnostic('asset.compiler-failure', 'Asset compilation failed closed.'),

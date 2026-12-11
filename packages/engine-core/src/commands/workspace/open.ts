@@ -9,14 +9,14 @@ import {
   type ModelCompileProduct,
 } from '../../compiler/directory/models';
 import type { CompiledModel } from '../../model/compiled';
-import { compileAssetWorkspaceEntry } from '../../compiler/program/asset/compile';
+import { compileAssetWorkspaceEntryFromSnapshot } from '../../compiler/program/asset/compile';
 import { deepFreeze } from '../../immutable';
 import { compiledModelToProjectDocument } from '../../project/create';
 import { validateProjectDocument } from '../../validation/project/validate';
 import type { WorkspaceDiagnostic } from '../../project/workspace/diagnostic';
 import { errorDiagnostic, sourceRefAt, type SourceRef } from '../../project/workspace/diagnostic';
 import type { WorkspaceEntrySelector } from '../../project/workspace/graph/contract';
-import { readAuthoredAssetWorkspace } from '../../project/workspace/reader';
+import { prepareCompilationSnapshot } from '../../project/workspace/graph';
 import type { AuthoredAssetWorkspace } from '../../project/workspace/contract';
 import type {
   AssetBuildIdentity,
@@ -206,11 +206,16 @@ export const openAssetProject = (input: OpenAssetProjectInput): OpenAssetProject
       );
     const seed = validatedIdentity(input.identity);
     if (!seed.ok) return seed;
-    const opened = readAuthoredAssetWorkspace(input.workspace);
-    if (!opened.ok) return deepFreeze({ ok: false as const, diagnostics: opened.diagnostics });
-    const compiled = compileAssetWorkspaceEntry(opened.value, input.entry);
+    const prepared = prepareCompilationSnapshot(input.workspace, {});
+    if (!prepared.ok) return deepFreeze({ ok: false as const, diagnostics: prepared.diagnostics });
+    const compiled = compileAssetWorkspaceEntryFromSnapshot(prepared.value, input.entry);
     if (!compiled.ok) return deepFreeze({ ok: false as const, diagnostics: compiled.diagnostics });
-    return materializeAssetProject(opened.value, compiled.model, compiled.build, seed.identity);
+    return materializeAssetProject(
+      prepared.value.workspace,
+      compiled.model,
+      compiled.build,
+      seed.identity,
+    );
   } catch {
     return materializationFailure();
   }
