@@ -8,7 +8,9 @@ class AshfoxWorldWire:
 		return (typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT) and is_finite(float(v))
 
 	static func _whole(v, lo: float) -> bool:
-		return _is_num(v) and float(v) == floorf(float(v)) and float(v) >= lo and float(v) <= 9007199254740991.0
+		# Godot's decimal float parser rounds 9007199254740991.0 down by one.
+		# Convert the exact integer literal to a float instead.
+		return _is_num(v) and float(v) == floorf(float(v)) and float(v) >= lo and float(v) <= float(9007199254740991)
 
 	static func _texts(v) -> bool:
 		if typeof(v) != TYPE_ARRAY:

@@ -314,7 +314,7 @@ const testManifestParity = async (): Promise<void> => {
   }
   // Prove that the harness observes the actual predicate, not a duplicate spec implementation.
   const unsafe = cases.find((c) => c.label === 'structure unsafe dimension')!;
-  const gdMutant = gd.replace(' and float(v) <= 9007199254740991.0', '');
+  const gdMutant = gd.replace(' and float(v) <= float(9007199254740991)', '');
   const csMutant = cs.replace(' && d <= 9007199254740991d', '');
   assert.notEqual(gdMutant, gd);
   assert.notEqual(csMutant, cs);
