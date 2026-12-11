@@ -56,6 +56,62 @@ for (const seed of [identity, explicitUpdate, undefinedUpdate]) {
   assert.ok(Object.isFrozen(bone.canonicalFrame?.origin));
 }
 
+for (const seed of [identity, explicitUpdate, undefinedUpdate]) {
+  const ownKeys = mock.fn(Reflect.ownKeys);
+  const get = mock.fn(Reflect.get);
+  const observedIdentity = new Proxy<typeof seed>(seed, { ownKeys, get });
+  const opened = openAssetProject({ workspace, entry, identity: observedIdentity });
+  assert.ok(opened.ok, opened.ok ? '' : opened.diagnostics[0]?.message);
+  assert.equal(ownKeys.mock.callCount(), 2, 'one closed-record check and one exact-key check');
+  assert.deepEqual(
+    get.mock.calls.map(({ arguments: [, key] }) => key),
+    ['id', 'revision', 'createdAt', 'updatedAt'],
+    'copy each field once before validation',
+  );
+}
+
+const missingRevision = { ...identity };
+assert.ok(Reflect.deleteProperty(missingRevision, 'revision'));
+const accessorIdentity = {
+  ...identity,
+  get updatedAt(): string {
+    return assert.fail('identity accessors must be rejected before copying fields');
+  },
+};
+for (const [seeds, message] of [
+  [
+    [
+      missingRevision,
+      { ...missingRevision, extra: true },
+      { ...explicitUpdate, extra: true },
+      accessorIdentity,
+    ],
+    'Asset project identity must be an object.',
+  ],
+  [
+    [
+      { ...identity, id: ' padded' },
+      { ...identity, revision: '' },
+    ],
+    'Asset project id and revision must be non-empty trimmed strings.',
+  ],
+  [
+    [
+      { ...identity, createdAt: '2026-01-01T08:09:10Z' },
+      { ...identity, updatedAt: '2026-01-01T08:09:10.123+00:00' },
+    ],
+    'Asset project timestamps must be canonical ISO instants.',
+  ],
+] as const) {
+  for (const seed of seeds) {
+    const opened = openAssetProject({ workspace, entry, identity: seed });
+    assert.ok(!opened.ok);
+    assert.deepEqual(opened.diagnostics, [
+      { severity: 'error', code: 'asset-project.invalid-identity', message },
+    ]);
+  }
+}
+
 const invalidWorkspace = {
   ...validAssetWorkspace(),
   files: validAssetWorkspace().files.map((file) =>

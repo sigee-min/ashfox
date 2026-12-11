@@ -2,6 +2,7 @@ import {
   hasExactContractKeys,
   isCanonicalIsoDate,
   isClosedContractRecord,
+  isNonEmptyContractText,
 } from '@ashfox/internal-contracts';
 
 import {
@@ -41,42 +42,13 @@ interface SealedAssetProjectAuthority {
   readonly build: AssetBuildIdentity;
 }
 
+const identityKeys = new Set(['id', 'revision', 'createdAt']);
+const identityKeysWithUpdate = new Set([...identityKeys, 'updatedAt']);
 const sealedAssetProjects = new WeakMap<AssetProject, SealedAssetProjectAuthority>();
 
 export const readSealedAssetProjectAuthority = (
   project: AssetProject,
 ): SealedAssetProjectAuthority | undefined => sealedAssetProjects.get(project);
-
-const invalidIdentity = (identity: AssetProjectIdentitySeed): string | null => {
-  if (
-    !isClosedContractRecord(identity) ||
-    !(
-      hasExactContractKeys(identity, new Set(['id', 'revision', 'createdAt'])) ||
-      hasExactContractKeys(identity, new Set(['id', 'revision', 'createdAt', 'updatedAt']))
-    )
-  ) {
-    return 'Asset project identity must be an object.';
-  }
-  if (
-    typeof identity.id !== 'string' ||
-    identity.id.trim() !== identity.id ||
-    identity.id.length === 0 ||
-    typeof identity.revision !== 'string' ||
-    identity.revision.trim() !== identity.revision ||
-    identity.revision.length === 0
-  ) {
-    return 'Asset project id and revision must be non-empty trimmed strings.';
-  }
-  if (
-    typeof identity.createdAt !== 'string' ||
-    !isCanonicalIsoDate(identity.createdAt) ||
-    (identity.updatedAt !== undefined &&
-      (typeof identity.updatedAt !== 'string' || !isCanonicalIsoDate(identity.updatedAt)))
-  ) {
-    return 'Asset project timestamps must be canonical ISO instants.';
-  }
-  return null;
-};
 
 const rootSourceRef = (
   workspace: AuthoredAssetWorkspace,
@@ -104,26 +76,6 @@ const documentValidationDiagnostics = (
   );
 };
 
-const snapshotIdentitySeed = (
-  identity: AssetProjectIdentitySeed,
-): AssetProjectIdentitySeed | null => {
-  if (
-    !isClosedContractRecord(identity) ||
-    !(
-      hasExactContractKeys(identity, new Set(['id', 'revision', 'createdAt'])) ||
-      hasExactContractKeys(identity, new Set(['id', 'revision', 'createdAt', 'updatedAt']))
-    )
-  ) {
-    return null;
-  }
-  return Object.freeze({
-    id: identity.id,
-    revision: identity.revision,
-    createdAt: identity.createdAt,
-    ...(identity.updatedAt === undefined ? {} : { updatedAt: identity.updatedAt }),
-  });
-};
-
 const sealOpenedAssetProject = (project: AssetProject): OpenAssetProjectResult => {
   const result = deepFreeze({ ok: true as const, project });
   sealedAssetProjects.set(
@@ -148,14 +100,40 @@ const materializationFailure = (): OpenAssetProjectResult =>
 const validatedIdentity = (
   input: AssetProjectIdentitySeed,
 ): { readonly ok: true; readonly identity: AssetProjectIdentitySeed } | OpenAssetProjectFailure => {
-  const identity = snapshotIdentitySeed(input);
-  if (identity === null)
+  if (
+    !isClosedContractRecord(input) ||
+    !hasExactContractKeys(
+      input,
+      Object.hasOwn(input, 'updatedAt') ? identityKeysWithUpdate : identityKeys,
+    )
+  ) {
     return projectFailure(
       'asset-project.invalid-identity',
       'Asset project identity must be an object.',
     );
-  const message = invalidIdentity(identity);
-  if (message !== null) return projectFailure('asset-project.invalid-identity', message);
+  }
+  const { id, revision, createdAt, updatedAt } = input;
+  if (!isNonEmptyContractText(id) || !isNonEmptyContractText(revision)) {
+    return projectFailure(
+      'asset-project.invalid-identity',
+      'Asset project id and revision must be non-empty trimmed strings.',
+    );
+  }
+  if (
+    !isCanonicalIsoDate(createdAt) ||
+    (updatedAt !== undefined && !isCanonicalIsoDate(updatedAt))
+  ) {
+    return projectFailure(
+      'asset-project.invalid-identity',
+      'Asset project timestamps must be canonical ISO instants.',
+    );
+  }
+  const identity = Object.freeze({
+    id,
+    revision,
+    createdAt,
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+  });
   return { ok: true, identity };
 };
 
