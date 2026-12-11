@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { poolSize } = require('../tests/unitTimings');
+const { formatTaskSummary, writeTaskTelemetry } = require('./taskTelemetry');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const PRETTIER_IGNORE = 'config/.prettierignore';
@@ -47,7 +48,7 @@ const TS_REGISTER = 'scripts/tests/tsRegister.js';
 const pf = (prefixes, files) => ({ prefixes, files });
 const mf = (...files) => pf([MANIFEST_PREFIX], [...files, ...M]);
 const mq = (s, ...extra) => mf(...q(s), ...extra);
-const qu = (s) => f(...q(s), UNIT_TIMINGS);
+const qu = (s, ...extra) => f(...q(s), ...extra, UNIT_TIMINGS);
 const pre = (s) => w(s).map((name) => `scripts/preview/${name}`);
 const rel = (s) => w(s).map((name) => `scripts/release/${name}`);
 const doc = (s) => ({
@@ -170,6 +171,7 @@ const COMP_ROOTS = w(
 );
 const ZL_ROOTS = w('apps/ packages/ library/ showcase/ docs/ skills/ashfox/ scripts/landing/');
 const ARCH_ALL = [...ARCH_FILES, ...CTX_FILES];
+const RUNNER_FILES = q('runParallelChecks.js taskTelemetry.js');
 
 /** Per-task declared inputs for `static`; `classifyCiChanges.mjs` is the sole evaluator. */
 const STATIC_INPUTS = Object.freeze({
@@ -189,7 +191,7 @@ const STATIC_INPUTS = Object.freeze({
   architecture: pf(w('apps/ packages/ scripts/ library/ showcase/'), [...ARCH_ALL, ...M]),
   'architecture:test': mq('architecture.test.js', ...ARCH_ALL),
   manifest: mf(),
-  'manifest:test': mq('runParallelChecks.js', UNIT_TIMINGS),
+  'manifest:test': mf(...RUNNER_FILES, UNIT_TIMINGS),
   check: pf([...w('apps/ packages/ library/sdk/three/'), MANIFEST_PREFIX], [...CHECK_FILES, ...M]),
   'check:test': mq('check.test.js fitness.js', ...CHECK_FILES, 'config/prettier.config.js'),
   scriptArch: pf(w('scripts/ apps/'), [...q('scriptArchitecture.js'), ...M]),
@@ -197,20 +199,22 @@ const STATIC_INPUTS = Object.freeze({
   commit: { alwaysOnPr: true, ...mq('commitConvention.js') },
   'commit:test': mq('commitConvention.js commitConvention.test.js'),
   'prCheck:test': mq('prCheck.js prCheck.test.js commitConvention.js'),
-  'ciClassify:test': qu('classifyCiChanges.mjs classifyCiChanges.test.mjs runParallelChecks.js'),
+  'ciClassify:test': qu('classifyCiChanges.mjs classifyCiChanges.test.mjs', ...RUNNER_FILES),
   'previewGate:test': f(
     ...pre('prPreviewGate.mjs prPreviewGate.test.mjs'),
     ...q('classifyCiChanges.mjs'),
   ),
   'previewPublish:test': f(...pre('prPreviewPublish.mjs prPreviewPublish.test.mjs')),
   'ciShardPlan:test': qu(
-    'ciShardPlan.mjs ciShardPlan.test.mjs ciTestJob.mjs ciWorkflow.mjs runParallelChecks.js',
+    'ciShardPlan.mjs ciShardPlan.test.mjs ciTestJob.mjs ciWorkflow.mjs',
+    ...RUNNER_FILES,
   ),
   'ciTimings:test': qu('ciTimings.mjs ciTimings.test.mjs classifyCiChanges.mjs'),
   'ciWorkflow:test': qu(
-    'ciWorkflow.mjs ciWorkflow.test.mjs classifyCiChanges.mjs runParallelChecks.js',
+    'ciWorkflow.mjs ciWorkflow.test.mjs ciStaticAssertions.mjs classifyCiChanges.mjs',
+    ...RUNNER_FILES,
   ),
-  'ciCpuMeter:test': qu('ciCpuMeter.mjs ciCpuMeter.test.mjs runParallelChecks.js'),
+  'ciCpuMeter:test': qu('ciCpuMeter.mjs ciCpuMeter.test.mjs', ...RUNNER_FILES),
   zeroLegacy: pf(ZL_ROOTS, [
     ...q('zeroLegacy.js retiredRegistry.js astCache.js'),
     'README.md',
@@ -220,11 +224,7 @@ const STATIC_INPUTS = Object.freeze({
   sdkParity: sdk(),
   'sdkParity:test': sdk('sdkParity.test.js'),
   'sdkParityEmitted:test': sdk('sdkParityEmitted.test.js'),
-  deadcode: pf(w('apps/ packages/ library/sdk/ scripts/'), [
-    ...DC_BASE,
-    ...M,
-    ...q('runParallelChecks.js'),
-  ]),
+  deadcode: pf(w('apps/ packages/ library/sdk/ scripts/'), [...DC_BASE, ...M, ...RUNNER_FILES]),
   'deadcode:test': mq('deadcode.test.js', ...DC_BASE),
   audit: {
     files: ['package.json', 'package-lock.json', ...q('audit.js')],
@@ -444,50 +444,6 @@ const runTasks = async (tasks, env = process.env, execTask = runTask) => {
     }
   }
   return results;
-};
-
-const sortResults = (results) =>
-  [...results].sort(
-    (a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0) || a.name.localeCompare(b.name),
-  );
-
-const formatStatus = (e) =>
-  e.status === 'skipped'
-    ? `skipped (${e.skipReason || 'unspecified'})`
-    : e.status || (e.code === 0 ? 'passed' : 'failed');
-
-const formatTaskSummary = (results) => {
-  const sorted = sortResults(results);
-  const totalMs = sorted.reduce((sum, e) => sum + (e.durationMs ?? 0), 0);
-  const rows = sorted.map(
-    (e) =>
-      `| ${e.name} | ${formatStatus(e)} | ${((e.durationMs ?? 0) / 1000).toFixed(2)} | ${e.code} |`,
-  );
-  return [
-    '### Static tasks\n| Task | Status | Duration (s) | Exit |\n|---|---|---:|---:|',
-    ...rows,
-    `\n**Total task wall time:** ${(totalMs / 1000).toFixed(2)} s (${sorted.length} tasks)\n`,
-  ].join('\n');
-};
-
-const writeTaskTelemetry = (groupName, results, env = process.env) => {
-  if (env.GITHUB_STEP_SUMMARY && groupName === 'static')
-    fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${formatTaskSummary(results)}\n`, 'utf8');
-  if (!env.ASHFOX_STATIC_TIMINGS_OUT) return;
-  const tasks = sortResults(results).map(({ name, status, skipReason, durationMs = 0, code }) => ({
-    name,
-    status: status || (code === 0 ? 'passed' : 'failed'),
-    ...(skipReason ? { skipReason } : {}),
-    durationMs,
-    code,
-  }));
-  const totalDurationMs = tasks.reduce((sum, e) => sum + e.durationMs, 0);
-  fs.mkdirSync(path.dirname(env.ASHFOX_STATIC_TIMINGS_OUT), { recursive: true });
-  fs.writeFileSync(
-    env.ASHFOX_STATIC_TIMINGS_OUT,
-    `${JSON.stringify({ group: groupName, totalDurationMs, tasks }, null, 2)}\n`,
-    'utf8',
-  );
 };
 
 const runGroup = async (groupName) => {
