@@ -21,6 +21,7 @@ import {
   streetBlockCentre,
 } from '../../src/compiler/world/village/streetTreeSite';
 import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
+import { WorldInputError } from '../../src/project/world';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 
@@ -256,5 +257,45 @@ export const auditStreetCrowns = (product: WorldProduct): void => {
       }
     }
     assertStreetTreeStamp(product, t.id, t.asset, cx, cz);
+  }
+};
+
+/** Fixed orchard/lamp POIs must clear generated street trees, even without an authored street POI. */
+export const assertGeneratedStreetPoiClearance = (compile: (poi: string) => WorldProduct): void => {
+  // The urban fixture plants tree_plaza_2 at (-7.5, 5.5). Three metres clears the
+  // generic anchor and pit, but not the orchard crown or the scaled, rotated lamp.
+  const orchard = 'poi fixed_orchard { asset = orchard_tree; at = (-4.5, 5.5); }';
+  const lamp =
+    'poi fixed_lamp { asset = modern_streetlight; at = (-4.5, 5.5); facing = 90; scale = 2; }';
+  for (const [poi, violation] of [
+    [orchard, /poi fixed_orchard .*neighbouring tree crown/],
+    [lamp, /poi fixed_lamp .*lamp head/],
+  ] as const) {
+    assert.throws(
+      () => compile(poi),
+      (err: unknown) =>
+        err instanceof WorldInputError &&
+        err.detail.code === 'world.layout' &&
+        violation.test(err.message),
+      poi,
+    );
+  }
+  // At the orchard boundary, and with the lamp turned away or at unit scale,
+  // the same generated street tree must still fit and the entire world audit must pass.
+  for (const poi of [
+    orchard.replace('-4.5', '-2.5'),
+    lamp.replace('facing = 90', 'facing = 0'),
+    lamp.replace('scale = 2', 'scale = 1'),
+  ]) {
+    const world = compile(poi);
+    assert.equal(world.pois.length, 1);
+    assert.ok(!isStreetTreeAsset(world.pois[0]!.asset));
+    assert.ok(
+      villageTrees(world).some(
+        ({ p }) => p.id === 'tree_plaza_2' && p.position[0] === -7.5 && p.position[2] === 5.5,
+      ),
+      'the adjacent generated street tree remains at its original site',
+    );
+    auditStreetCrowns(world);
   }
 };

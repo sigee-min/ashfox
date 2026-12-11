@@ -364,6 +364,7 @@ const compileLayoutFeatures = (
   };
   assertTreePoiClearance(
     source,
+    feat.pois,
     feat.settlements,
     feat.roads,
     { ...pass.env, chunkSize: source.terrain.chunkSize },

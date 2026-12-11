@@ -384,7 +384,7 @@ export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): str
 };
 
 /** Collects snapped XZ centres of every fixed street-tier tree (settlement dressing + POIs). */
-const fixedStreetTreeCentres = (
+export const fixedStreetTreeCentres = (
   settlements: readonly WorldCompiledSettlement[],
   pois: readonly StreetTreeObstacle[],
 ): readonly Xz[] => {
@@ -398,6 +398,24 @@ const fixedStreetTreeCentres = (
     if (isStreetTreeAsset(p.asset)) out.push(streetBlockCentre([p.position[0], p.position[2]]));
   }
   return out;
+};
+
+/** Reciprocal clearance for an obstacle authored or placed after street trees. */
+export const firstStreetTreeObstacleViolation = (
+  streetTrees: readonly Xz[],
+  obstacle: StreetTreeObstacle,
+): ReturnType<typeof streetTreeObstacleViolation> => {
+  if (
+    resolveTreeAsset(obstacle.asset) === null &&
+    !isWorldPropAsset(obstacle.asset) &&
+    obstacle.kind !== 'tree'
+  )
+    return null;
+  for (const at of streetTrees) {
+    const violation = streetTreeObstacleViolation(at, obstacle);
+    if (violation) return violation;
+  }
+  return null;
 };
 
 /** Scatter exclusion reason for any asset interacting with street-tier crown reservations. */
@@ -427,8 +445,7 @@ export const streetScatterExclusion = (
   }
   if (resolveTreeAsset(asset) === null && !isWorldPropAsset(asset)) return null;
   const candidate: StreetTreeObstacle = { asset, position: [wx, 0, wz], scale: maxScale };
-  for (const treeAt of fixedStreetTreeCentres(settlements, pois)) {
-    if (streetTreeObstacleViolation(treeAt, candidate) !== null) return 'street crown clearance';
-  }
-  return null;
+  return firstStreetTreeObstacleViolation(fixedStreetTreeCentres(settlements, pois), candidate)
+    ? 'street crown clearance'
+    : null;
 };

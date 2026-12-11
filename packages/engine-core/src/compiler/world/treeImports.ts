@@ -15,10 +15,12 @@ import {
   type TreeSpeciesId,
 } from './treeCatalog';
 import { forestCrownIntersectsSettlement, hitsSettlementFootprint } from './landUse';
-import type { WorldCompiledRoad, WorldCompiledSettlement } from './contract';
+import type { WorldCompiledPoi, WorldCompiledRoad, WorldCompiledSettlement } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
 import {
   checkStreetPlantingElevation,
+  firstStreetTreeObstacleViolation,
+  fixedStreetTreeCentres,
   isStreetTreeAsset,
   markStreetTreeGrateCell,
   streetBlockCentre,
@@ -222,26 +224,34 @@ const assertStreetTreePoiClearance = (
 /**
  * Fixed tree POIs own their site: forest crowns must clear settlements, and street trees must
  * satisfy the same lane, facade, crown, lamp-head and grate-pit contract as settlement dressing.
+ * Check the reciprocal case on final resolved POIs too, after settlement and boulevard dressing.
  */
 export const assertTreePoiClearance = (
   source: WorldSourceUnit,
+  pois: readonly WorldCompiledPoi[],
   settlements: readonly WorldCompiledSettlement[],
   roads: readonly WorldCompiledRoad[],
   terrain: StreetTreeTerrainView,
   file: string,
 ): void => {
-  const poiObstacles: readonly StreetTreeObstacle[] = source.pois.map((p) => ({
-    asset: p.asset,
-    position: p.at,
-    facingDeg: p.facingDeg,
-    scale: p.scale,
-  }));
+  const generatedStreetTrees = fixedStreetTreeCentres(settlements, []);
   for (const [i, p] of source.pois.entries()) {
     if (forestCrownIntersectsSettlement(p.asset, p.at[0], p.at[2], settlements)) {
       failWorldLayout(file, p.span, `poi ${p.name} forest tree crown outside settlements`, p.asset);
     }
-    if (!isStreetTreeAsset(p.asset)) continue;
-    const otherPois = poiObstacles.filter((_, j) => j !== i);
-    assertStreetTreePoiClearance(p, otherPois, settlements, roads, terrain, file);
+    if (isStreetTreeAsset(p.asset)) {
+      const otherPois = pois.filter((_, j) => j !== i);
+      assertStreetTreePoiClearance(p, otherPois, settlements, roads, terrain, file);
+    } else {
+      const violation = firstStreetTreeObstacleViolation(generatedStreetTrees, pois[i]!);
+      if (violation) {
+        failWorldLayout(
+          file,
+          p.span,
+          `poi ${p.name} clear of generated street tree crowns and grate pits`,
+          `${p.asset} (${violation})`,
+        );
+      }
+    }
   }
 };
