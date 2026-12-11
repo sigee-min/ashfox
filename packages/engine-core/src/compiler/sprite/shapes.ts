@@ -14,15 +14,30 @@ export interface RasterizedSdf {
   readonly bounds: readonly [number, number, number, number];
 }
 
-export interface SdfScratchBuffers {
-  readonly width: number;
-  readonly height: number;
+const SCRATCH_STATE = Symbol('sdfScratchState');
+
+type DirtyBounds = readonly [number, number, number, number];
+
+const EMPTY_BOUNDS: DirtyBounds = [0, 0, 0, 0];
+
+interface SdfScratchState {
   readonly sdf: Float32Array;
   readonly coverage: Float32Array;
   readonly gradX: Float32Array;
   readonly gradY: Float32Array;
   spineT: Float32Array | null;
   spinePerp: Float32Array | null;
+  sdfDirty: DirtyBounds;
+  coverageDirty: DirtyBounds;
+  gradDirty: DirtyBounds;
+  spineDirty: DirtyBounds;
+}
+
+/** Opaque handle for reusable full-canvas SDF scratch buffers owned by `shapes.ts`. */
+export interface SdfScratchBuffers {
+  readonly width: number;
+  readonly height: number;
+  readonly [SCRATCH_STATE]: SdfScratchState;
 }
 
 /** Allocates reusable full-canvas SDF scratch buffers shared across layers of one compile. */
@@ -31,12 +46,18 @@ export const createSdfScratchBuffers = (width: number, height: number): SdfScrat
   return {
     width,
     height,
-    sdf: new Float32Array(total),
-    coverage: new Float32Array(total),
-    gradX: new Float32Array(total),
-    gradY: new Float32Array(total),
-    spineT: null,
-    spinePerp: null,
+    [SCRATCH_STATE]: {
+      sdf: new Float32Array(total).fill(1e4),
+      coverage: new Float32Array(total),
+      gradX: new Float32Array(total),
+      gradY: new Float32Array(total),
+      spineT: null,
+      spinePerp: null,
+      sdfDirty: EMPTY_BOUNDS,
+      coverageDirty: EMPTY_BOUNDS,
+      gradDirty: EMPTY_BOUNDS,
+      spineDirty: EMPTY_BOUNDS,
+    },
   };
 };
 
@@ -197,84 +218,74 @@ const sampleSdfField = (
   return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
 };
 
-const sampleClippedDist = (
+const withClipField = (
   evalSdf: (px: number, py: number) => SdfSample,
-  px: number,
-  py: number,
   width: number,
   height: number,
   clipField: Float32Array | null,
   inset: number,
-): SdfSample => {
-  const s = evalSdf(px, py);
-  if (!clipField) return s;
-  const cd = sampleSdfField(clipField, width, height, px, py) + inset;
-  return cd > s.dist ? { ...s, dist: cd } : s;
+): ((px: number, py: number) => SdfSample) => {
+  if (!clipField) return evalSdf;
+  return (px, py) => {
+    const s = evalSdf(px, py);
+    const cd = sampleSdfField(clipField, width, height, px, py) + inset;
+    return cd > s.dist ? { ...s, dist: cd } : s;
+  };
 };
 
 const supersample4x4 = (
-  evalSdf: (px: number, py: number) => SdfSample,
+  sample: (px: number, py: number) => SdfSample,
   x: number,
   y: number,
-  width: number,
-  height: number,
-  clipField: Float32Array | null,
-  inset: number,
 ): number => {
   let sum = 0;
   for (let iy = 0; iy < 4; iy += 1) {
     const sy = y + (iy + 0.5) * 0.25;
     for (let ix = 0; ix < 4; ix += 1) {
-      const sx = x + (ix + 0.5) * 0.25;
-      const d = sampleClippedDist(evalSdf, sx, sy, width, height, clipField, inset).dist;
-      sum += clamp01(0.5 - d * 4.0);
+      sum += clamp01(0.5 - sample(x + (ix + 0.5) * 0.25, sy).dist * 4.0);
     }
   }
   return sum * 0.0625;
 };
 
+type SdfBufferSet = Omit<RasterizedSdf, 'width' | 'height' | 'bounds'> & {
+  readonly state: SdfScratchState | null;
+};
+
 const rasterizeSdfCell = (
-  evalSdf: (px: number, py: number) => SdfSample,
+  sample: (px: number, py: number) => SdfSample,
   width: number,
-  height: number,
   x: number,
   y: number,
-  clipField: Float32Array | null,
-  inset: number,
   feather: number,
-  sdf: Float32Array,
-  coverage: Float32Array,
-  gradX: Float32Array,
-  gradY: Float32Array,
-  spineT: Float32Array | null,
-  spinePerp: Float32Array | null,
+  bufs: SdfBufferSet,
 ): boolean => {
   const idx = y * width + x;
   const cx = x + 0.5;
   const cy = y + 0.5;
-  const center = sampleClippedDist(evalSdf, cx, cy, width, height, clipField, inset);
-  sdf[idx] = center.dist;
+  const center = sample(cx, cy);
+  bufs.sdf[idx] = center.dist;
   if (center.dist > 1.5) return false;
-  const cov =
-    center.dist < -1.5 ? 1 : supersample4x4(evalSdf, x, y, width, height, clipField, inset);
+  const cov = center.dist < -1.5 ? 1 : supersample4x4(sample, x, y);
   const feathered =
     feather > 0 && cov > 0 ? cov * smoothstep01(clamp01(-center.dist / feather)) : cov;
   if (feathered <= 1e-3) return false;
-  coverage[idx] = feathered;
-  const dx =
-    sampleClippedDist(evalSdf, cx + 0.5, cy, width, height, clipField, inset).dist -
-    sampleClippedDist(evalSdf, cx - 0.5, cy, width, height, clipField, inset).dist;
-  const dy =
-    sampleClippedDist(evalSdf, cx, cy + 0.5, width, height, clipField, inset).dist -
-    sampleClippedDist(evalSdf, cx, cy - 0.5, width, height, clipField, inset).dist;
+  bufs.coverage[idx] = feathered;
+  const dx = sample(cx + 0.5, cy).dist - sample(cx - 0.5, cy).dist;
+  const dy = sample(cx, cy + 0.5).dist - sample(cx, cy - 0.5).dist;
   const gLen = Math.hypot(dx, dy);
   if (gLen > 1e-6) {
-    gradX[idx] = dx / gLen;
-    gradY[idx] = dy / gLen;
+    bufs.gradX[idx] = dx / gLen;
+    bufs.gradY[idx] = dy / gLen;
   }
-  if (spineT && spinePerp && center.spineT !== undefined && center.spinePerp !== undefined) {
-    spineT[idx] = center.spineT;
-    spinePerp[idx] = center.spinePerp;
+  if (
+    bufs.spineT &&
+    bufs.spinePerp &&
+    center.spineT !== undefined &&
+    center.spinePerp !== undefined
+  ) {
+    bufs.spineT[idx] = center.spineT;
+    bufs.spinePerp[idx] = center.spinePerp;
   }
   return true;
 };
@@ -286,14 +297,70 @@ const recordActiveCoord = (box: number[], x: number, y: number): void => {
   if (y + 1 > box[3]!) box[3] = y + 1;
 };
 
-const acquireSdfBuffers = (
+const clampBounds = (bounds: DirtyBounds, width: number, height: number): DirtyBounds => {
+  const x0 = Math.max(0, Math.min(width, Math.floor(bounds[0])));
+  const y0 = Math.max(0, Math.min(height, Math.floor(bounds[1])));
+  const x1 = Math.max(x0, Math.min(width, Math.ceil(bounds[2])));
+  const y1 = Math.max(y0, Math.min(height, Math.ceil(bounds[3])));
+  return x1 > x0 && y1 > y0 ? [x0, y0, x1, y1] : EMPTY_BOUNDS;
+};
+
+const clearWindow = (
+  field: Float32Array,
+  width: number,
+  window: DirtyBounds,
+  value: number,
+): void => {
+  const [x0, y0, x1, y1] = window;
+  if (x1 <= x0 || y1 <= y0) return;
+  if (x0 === 0 && x1 === width) {
+    field.fill(value, y0 * width, y1 * width);
+    return;
+  }
+  for (let y = y0; y < y1; y += 1) field.fill(value, y * width + x0, y * width + x1);
+};
+
+const readScratchState = (
+  scratch: SdfScratchBuffers,
+  width: number,
+  height: number,
+): SdfScratchState => {
+  if (scratch.width !== width || scratch.height !== height) {
+    throw new RangeError(
+      `SDF scratch dimensions (${scratch.width}x${scratch.height}) do not match layer (${width}x${height}).`,
+    );
+  }
+  return scratch[SCRATCH_STATE];
+};
+
+const prepareSpineScratch = (
+  state: SdfScratchState,
+  width: number,
   total: number,
+  dirty: DirtyBounds,
+): void => {
+  if (!state.spineT || !state.spinePerp) {
+    state.spineT = new Float32Array(total);
+    state.spinePerp = new Float32Array(total);
+  } else {
+    clearWindow(state.spineT, width, state.spineDirty, 0);
+    clearWindow(state.spinePerp, width, state.spineDirty, 0);
+  }
+  state.spineDirty = dirty;
+};
+
+const acquireSdfBuffers = (
+  width: number,
+  height: number,
+  clampedBounds: DirtyBounds,
   trackSpine: boolean,
   scratch: SdfScratchBuffers | undefined,
   retainSdf: boolean,
-) => {
+): SdfBufferSet => {
+  const total = width * height;
   if (!scratch) {
     return {
+      state: null,
       sdf: new Float32Array(total).fill(1e4),
       coverage: new Float32Array(total),
       gradX: new Float32Array(total),
@@ -302,18 +369,22 @@ const acquireSdfBuffers = (
       spinePerp: trackSpine ? new Float32Array(total) : null,
     };
   }
-  if (trackSpine) {
-    scratch.spineT = (scratch.spineT ?? new Float32Array(total)).fill(0);
-    scratch.spinePerp = (scratch.spinePerp ?? new Float32Array(total)).fill(0);
+  const state = readScratchState(scratch, width, height);
+  clearWindow(state.coverage, width, state.coverageDirty, 0);
+  clearWindow(state.gradX, width, state.gradDirty, 0);
+  clearWindow(state.gradY, width, state.gradDirty, 0);
+  state.coverageDirty = clampedBounds;
+  state.gradDirty = clampedBounds;
+  const sdf = retainSdf ? new Float32Array(total).fill(1e4) : state.sdf;
+  if (!retainSdf) {
+    clearWindow(state.sdf, width, state.sdfDirty, 1e4);
+    state.sdfDirty = clampedBounds;
   }
-  return {
-    sdf: retainSdf ? new Float32Array(total).fill(1e4) : scratch.sdf.fill(1e4),
-    coverage: scratch.coverage.fill(0),
-    gradX: scratch.gradX.fill(0),
-    gradY: scratch.gradY.fill(0),
-    spineT: trackSpine ? scratch.spineT : null,
-    spinePerp: trackSpine ? scratch.spinePerp : null,
-  };
+  if (trackSpine) prepareSpineScratch(state, width, total, clampedBounds);
+  const { coverage, gradX, gradY } = state;
+  const spineT = trackSpine ? state.spineT : null;
+  const spinePerp = trackSpine ? state.spinePerp : null;
+  return { state, sdf, coverage, gradX, gradY, spineT, spinePerp };
 };
 
 /**
@@ -332,38 +403,64 @@ export const rasterizeSdfLayer = (
   scratch?: SdfScratchBuffers,
   retainSdf = false,
 ): RasterizedSdf => {
-  const { sdf, coverage, gradX, gradY, spineT, spinePerp } = acquireSdfBuffers(
-    width * height,
-    trackSpine,
-    scratch,
-    retainSdf,
-  );
-  const [x0, y0, x1, y1] = bounds;
+  const clampedBounds = clampBounds(bounds, width, height);
+  const bufs = acquireSdfBuffers(width, height, clampedBounds, trackSpine, scratch, retainSdf);
+  const sample = withClipField(evalSdf, width, height, clipField, inset);
+  const [x0, y0, x1, y1] = clampedBounds;
   const box = [width, height, 0, 0];
   for (let y = y0; y < y1; y += 1) {
     for (let x = x0; x < x1; x += 1) {
-      const hit = rasterizeSdfCell(
-        evalSdf,
-        width,
-        height,
-        x,
-        y,
-        clipField,
-        inset,
-        feather,
-        sdf,
-        coverage,
-        gradX,
-        gradY,
-        spineT,
-        spinePerp,
-      );
-      if (hit) recordActiveCoord(box, x, y);
+      if (rasterizeSdfCell(sample, width, x, y, feather, bufs)) {
+        recordActiveCoord(box, x, y);
+      }
     }
   }
-  const activeBounds: readonly [number, number, number, number] =
-    box[2]! > box[0]! ? [box[0]!, box[1]!, box[2]!, box[3]!] : [0, 0, 0, 0];
+  const activeBounds: DirtyBounds =
+    box[2]! > box[0]! ? [box[0]!, box[1]!, box[2]!, box[3]!] : EMPTY_BOUNDS;
+  if (bufs.state) {
+    bufs.state.coverageDirty = activeBounds;
+    bufs.state.gradDirty = activeBounds;
+    if (trackSpine) bufs.state.spineDirty = activeBounds;
+  }
+  const { sdf, coverage, gradX, gradY, spineT, spinePerp } = bufs;
   return { width, height, sdf, coverage, gradX, gradY, spineT, spinePerp, bounds: activeBounds };
+};
+
+/** Populates a full-canvas SDF region (for `fill` and `pattern` layers) using shared scratch state. */
+export const rasterizeFullCanvasSdf = (
+  width: number,
+  height: number,
+  clipField: Float32Array | null,
+  inset: number,
+  scratch: SdfScratchBuffers,
+  retainSdf: boolean,
+): RasterizedSdf => {
+  const state = readScratchState(scratch, width, height);
+  const bounds: DirtyBounds = width > 0 && height > 0 ? [0, 0, width, height] : EMPTY_BOUNDS;
+  const total = width * height;
+  const sdf = retainSdf ? new Float32Array(total) : state.sdf;
+  if (!retainSdf) state.sdfDirty = bounds;
+  clearWindow(state.gradX, width, state.gradDirty, 0);
+  clearWindow(state.gradY, width, state.gradDirty, 0);
+  state.gradDirty = EMPTY_BOUNDS;
+  state.coverageDirty = bounds;
+  if (clipField) {
+    for (let i = 0; i < total; i += 1) {
+      const cd = clipField[i]! + inset;
+      sdf[i] = cd;
+      state.coverage[i] = Math.max(0, Math.min(1, 0.5 - cd * 1.5));
+    }
+  } else {
+    state.coverage.fill(1);
+    for (let y = 0; y < height; y += 1) {
+      const dy = Math.min(y + 0.5, height - (y + 0.5));
+      for (let x = 0; x < width; x += 1) {
+        sdf[y * width + x] = -Math.min(Math.min(x + 0.5, width - (x + 0.5)), dy);
+      }
+    }
+  }
+  const { coverage, gradX, gradY } = state;
+  return { width, height, sdf, coverage, gradX, gradY, spineT: null, spinePerp: null, bounds };
 };
 
 /** Evaluates a compound SpriteMask into a full RasterizedSdf layer. */
@@ -382,19 +479,11 @@ export const rasterizePartMaskSdf = (
   retainSdf = false,
 ): RasterizedSdf => {
   const pad = Math.ceil(feather) + 4;
-  const sw = mask.width * scale;
-  const sh = mask.height * scale;
-  const bounds: readonly [number, number, number, number] = [
-    Math.max(0, Math.floor(atX - pad)),
-    Math.max(0, Math.floor(atY - pad)),
-    Math.min(width, Math.ceil(atX + sw + pad)),
-    Math.min(height, Math.ceil(atY + sh + pad)),
-  ];
   return rasterizeSdfLayer(
     (px, py) => evalMaskSdf(mask, px, py, atX, atY, scale, mirror),
     width,
     height,
-    bounds,
+    [atX - pad, atY - pad, atX + mask.width * scale + pad, atY + mask.height * scale + pad],
     clipField,
     inset,
     feather,

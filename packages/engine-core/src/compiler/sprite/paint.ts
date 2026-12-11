@@ -13,6 +13,7 @@ import type { RampLut } from './ramp';
 import { evalShapeSdf } from './sdf';
 import {
   createSdfScratchBuffers,
+  rasterizeFullCanvasSdf,
   rasterizePartMaskSdf,
   rasterizeSdfLayer,
   shapeBounds,
@@ -59,48 +60,6 @@ const releaseConsumedClip = (geo: GeometryState, clipTo: string | undefined, idx
   }
 };
 
-const fullCanvasSdfRegion = (
-  w: number,
-  h: number,
-  clipField: Float32Array | null,
-  inset: number,
-  scratch: SdfScratchBuffers,
-  retainSdf: boolean,
-): RasterizedSdf => {
-  const total = w * h;
-  const sdf = retainSdf ? new Float32Array(total) : scratch.sdf;
-  const coverage = scratch.coverage.fill(1);
-  const gradX = scratch.gradX.fill(0);
-  const gradY = scratch.gradY.fill(0);
-  if (clipField) {
-    for (let i = 0; i < total; i += 1) {
-      const cd = clipField[i]! + inset;
-      sdf[i] = cd;
-      coverage[i] = Math.max(0, Math.min(1, 0.5 - cd * 1.5));
-    }
-  } else {
-    for (let y = 0; y < h; y += 1) {
-      const cy = y + 0.5;
-      const dy = Math.min(cy, h - cy);
-      for (let x = 0; x < w; x += 1) {
-        const cx = x + 0.5;
-        sdf[y * w + x] = -Math.min(Math.min(cx, w - cx), dy);
-      }
-    }
-  }
-  return {
-    width: w,
-    height: h,
-    sdf,
-    coverage,
-    gradX,
-    gradY,
-    spineT: null,
-    spinePerp: null,
-    bounds: [0, 0, w, h],
-  };
-};
-
 const paintFillOrPatternOnCanvas = (
   canvas: Canvas,
   region: RasterizedSdf,
@@ -136,7 +95,7 @@ const applyFillOrPattern = (
   const clipTo = isPattern ? layer.clip_to : undefined;
   const clipField = clipTo ? (geo.layerSdfs.get(clipTo) ?? null) : null;
   const retainSdf = !isPattern && (geo.lastClipConsumer.get(layer.id) ?? -1) > idx;
-  const region = fullCanvasSdfRegion(
+  const region = rasterizeFullCanvasSdf(
     geo.width,
     geo.height,
     clipField,
