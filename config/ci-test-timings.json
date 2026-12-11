@@ -497,6 +497,7 @@
       "apps/cli/tests/integration/shutdown.test.ts": 55,
       "apps/cli/tests/integration/sound.test.ts": 33463,
       "apps/cli/tests/integration/soundwave.test.ts": 76,
+      "apps/cli/tests/integration/sourcebudget.test.ts": 21110,
       "apps/cli/tests/integration/sourcediag.test.ts": 9912,
       "apps/cli/tests/integration/spriteatlas.test.ts": 1126,
       "apps/cli/tests/integration/standalone.test.ts": 28366,

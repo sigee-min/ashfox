@@ -1,10 +1,9 @@
 import {
   collectEntryClosure,
+  declaredFiles,
   elaborateModelVariants,
   hasSettingsOverride,
   inspectNativeSource,
-  isDirectorySource,
-  isStdLibraryLogicalPath,
   joinPackagePath,
   readDirectoryWorkspace,
   resolveSettings,
@@ -18,9 +17,8 @@ import {
   type NativeSourceMetadata,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
-import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
-import { failureFromDiagnostics } from '../bundle/failure';
+import { failureFromDiagnostics, toBuildFailure } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { cacheJson } from './cacheSchema';
 import {
@@ -84,42 +82,17 @@ export const validateDeclaredSnapshotFiles = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
 ): ReadonlyMap<string, DirectoryFile> => {
-  const totalBytes = files.reduce((sum, f) => sum + encodeUtf8(f.source).length, 0);
-  if (files.length > 512 || totalBytes > 8 * 1024 * 1024) {
-    throw new BuildFailure('source.budget', 'Workspace source budget exceeded', 1, [
-      { severity: 'error', code: 'source.budget', message: 'Workspace source budget exceeded' },
-    ]);
-  }
-  const declared = new Set(
-    config.packages.flatMap((p) =>
-      [...p.manifest.entries, ...p.manifest.modules].map((e) => joinPackagePath(p.root, e.path)),
-    ),
-  );
-  const seen = new Set<string>();
-  for (const f of files) {
-    const isStd = isStdLibraryLogicalPath(f.path);
-    const valid =
-      !f.path.startsWith('/') &&
-      !seen.has(f.path.toLowerCase()) &&
-      (isStd || (isDirectorySource(config, f.path) && declared.has(f.path)));
-    if (!valid) {
-      const message = `Undeclared, ignored or duplicate source: ${f.path}`;
-      throw new BuildFailure('source.invalid', message, 1, [
-        { severity: 'error', code: 'source.invalid', file: f.path, message },
+  try {
+    return declaredFiles(config, files);
+  } catch (error) {
+    const failure = toBuildFailure(error);
+    // A workspace-wide budget diagnostic has no file in the Node report.
+    if (failure.code === 'source.budget')
+      throw new BuildFailure(failure.code, failure.message, failure.exitCode, [
+        { severity: 'error', code: failure.code, message: failure.message },
       ]);
-    }
-    seen.add(f.path.toLowerCase());
+    throw failure;
   }
-  const byPath = new Map(files.map((f) => [f.path, f]));
-  for (const p of declared) {
-    if (!byPath.has(p)) {
-      const message = `Missing source: ${p}`;
-      throw new BuildFailure('source.missing', message, 1, [
-        { severity: 'error', code: 'source.missing', file: p, message },
-      ]);
-    }
-  }
-  return byPath;
 };
 
 export const buildSubConfigJson = (

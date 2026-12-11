@@ -24,7 +24,6 @@ import type { WorldProduct } from '../world';
 import type { StructureAuditEvaluator } from '../structure/contract';
 import { createDirectoryWorkspaceCache, type DirectoryWorkspaceCache } from './cache';
 import {
-  assertSourceBudget,
   declaredEntries,
   declaredFiles,
   entryKey,
@@ -228,7 +227,6 @@ const prepareWorkspaceInputs = (
     path,
     source,
   }));
-  assertSourceBudget(effectiveFiles);
   const filesByPath = declaredFiles(config, effectiveFiles);
   const entries = declaredEntries(config);
   const cache = useCache ? createDirectoryWorkspaceCache() : undefined;

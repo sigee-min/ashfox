@@ -1,10 +1,12 @@
-import { compareText } from '@ashfox/internal-contracts';
+import { compareText, utf8ContractByteLength } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   canonicalSourceNewlines,
   isDirectorySource,
   isStdLibraryLogicalPath,
+  MAX_WORKSPACE_FILES,
+  MAX_WORKSPACE_SOURCE_BYTES,
   readDirectoryWorkspace,
 } from '@ashfox/engine-core';
 import { BuildFailure, type Snapshot } from '../bundle/contract';
@@ -151,14 +153,19 @@ interface WorkspaceScanState {
 }
 
 const appendWorkspaceSource = (state: WorkspaceScanState, next: string, source: string): void => {
-  state.total += Buffer.byteLength(source);
-  if (state.total > 8 * 1024 * 1024 || state.files.length >= 512)
+  const remaining = MAX_WORKSPACE_SOURCE_BYTES - state.total;
+  state.total += utf8ContractByteLength(source, remaining);
+  if (state.total > MAX_WORKSPACE_SOURCE_BYTES || state.files.length >= MAX_WORKSPACE_FILES)
     throw new BuildFailure('source.budget', 'Source budget exceeded');
   state.files.push({ path: next, source });
 };
 
 const appendWorkspaceSourceFile = (state: WorkspaceScanState, next: string): void =>
-  appendWorkspaceSource(state, next, readText(contained(state.root, next), 8 * 1024 * 1024));
+  appendWorkspaceSource(
+    state,
+    next,
+    readText(contained(state.root, next), MAX_WORKSPACE_SOURCE_BYTES),
+  );
 
 const includeWorkspaceEntry = (
   state: WorkspaceScanState,
