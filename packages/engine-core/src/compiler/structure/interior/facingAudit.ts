@@ -88,7 +88,7 @@ const checkBackwardsWallFurniture = (ctx: InteriorAccessContext): SemanticAuditG
       isWallOrPartitionCell(ctx.env, x, z, p.at[1], p.zone_id),
     );
     const open = (x: number, z: number): boolean =>
-      isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id);
+      isWalkableForAccess(ctx, x, z, p.at[1], p.zone_id);
     const frontBlockedWithOpenBack = isWallBackedFrontBlockedWithOpenBack(p, rect, f, open);
     if (frontHitsWall || frontBlockedWithOpenBack) {
       targets.push(p.id);
@@ -224,12 +224,13 @@ export const evaluateInteriorSemanticGates = (
   room: InteriorRoomInput,
   snapshot: CirculationSnapshot,
 ): readonly SemanticAuditGateResult[] => {
-  const { reachable } = snapshot;
   const ctx: InteriorAccessContext = {
     env: { room, ...snapshot },
     props: room.props ?? [],
     index: facingOccupancyFor(room.props),
-    reachable,
+    reachable: snapshot.reachable,
+    surface_y_b: snapshot.surface_y_b,
+    elevated_reachable: snapshot.elevated_reachable,
   };
   return [
     checkChairFacingWall(ctx),

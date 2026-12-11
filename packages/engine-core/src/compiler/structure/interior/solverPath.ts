@@ -9,13 +9,25 @@ import {
 import {
   MAX_STEP_OVER_16,
   isInsideBounds,
-  isNonWalkObstacle,
   type InteriorBounds,
   type StructuralOccupancy,
 } from './occupancy';
 import { evaluateInteriorAccess, type InteriorAccessReport } from './facingAccess';
 import { packCellKey } from '../tiles/voxelKey';
-import { DIRS_4, boxCellRange16, openingInwardCell } from './zoneRect';
+import { boxCellRange16, openingInwardCell } from './zoneRect';
+import {
+  boundsDepth,
+  boundsWidth,
+  buildElevatedReachable,
+  cellIndex,
+  collectBoxFloorSupports,
+  labelRegions,
+  rasterizeHeadroom,
+  regionAt,
+  resolveGroundSurfaces,
+} from './solverPathLevel';
+
+export { regionAt } from './solverPathLevel';
 
 interface ClearPathReport extends InteriorAccessReport {
   readonly walkable_ratio: number;
@@ -37,9 +49,13 @@ interface CirculationGrid extends Pick<
   readonly regions: Int32Array;
   /** Row-major free height in blocks above the floor per interior cell. */
   readonly headroom_b: Float64Array;
+  /** Row-major walking surface height in blocks for ground, platform, and sunken cells. */
+  readonly surface_y_b: Float64Array;
   /** Cells reachable from the room entry, ordered by z then x. */
   readonly clear_path_cells: readonly IntVec3[];
   readonly reachable: ReadonlySet<number>;
+  /** Final-geometry reachable cell sets for elevated levels keyed by quantized y and zone. */
+  readonly elevated_reachable: ReadonlyMap<string, ReadonlySet<number>>;
 }
 
 /**
@@ -48,113 +64,8 @@ interface CirculationGrid extends Pick<
  */
 export interface CirculationSnapshot extends CirculationGrid, ClearPathReport {}
 
-const boundsWidth = (b: InteriorBounds): number => Math.max(0, b.x1 - b.x0 + 1);
-const boundsDepth = (b: InteriorBounds): number => Math.max(0, b.z1 - b.z0 + 1);
-const cellIndex = (b: InteriorBounds, x: number, z: number): number =>
-  (z - b.z0) * boundsWidth(b) + (x - b.x0);
-
-/** Decorative trim is not a clearance obstacle; a raised deck's actual soffit is. */
-const isClearanceObstacle = (box: SubVoxelBoxIR): boolean => {
-  const tag = box.semantic_tag ?? '';
-  return tag === 'volume_mezzanine' || !isNonWalkObstacle(tag);
-};
-
-/** Retains actual free height, including sub-threshold clearance of impassable cells. */
-const rasterizeBox = (box: SubVoxelBoxIR, b: InteriorBounds, headroom: Float64Array): void => {
-  if (!isClearanceObstacle(box)) return;
-  const floor16 = b.floorY * SUBVOXEL_UNITS_PER_BLOCK;
-  if (box.to_16[1] - floor16 <= MAX_STEP_OVER_16) return;
-  const bottomB = (box.from_16[1] - floor16) / SUBVOXEL_UNITS_PER_BLOCK;
-  const free = Math.max(0, bottomB);
-  const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
-  for (let z = Math.max(b.z0, bz0); z <= Math.min(b.z1, bz1); z += 1) {
-    for (let x = Math.max(b.x0, bx0); x <= Math.min(b.x1, bx1); x += 1) {
-      const i = cellIndex(b, x, z);
-      headroom[i] = Math.min(headroom[i]!, free);
-    }
-  }
-};
-
-const rasterizeCellSolids = (
-  spans: readonly { readonly y0: number; readonly y1: number }[] | undefined,
-  floorY: number,
-  current: number,
-): number => {
-  if (!spans) return current;
-  let free = current;
-  for (const { y0, y1 } of spans) {
-    if (y1 <= floorY) continue;
-    free = Math.min(free, Math.max(0, y0 - floorY));
-  }
-  return free;
-};
-
-const rasterizeHeadroom = (
-  structure: StructuralOccupancy,
-  boxes: readonly SubVoxelBoxIR[],
-): Float64Array => {
-  const b = structure.bounds;
-  const headroom = new Float64Array(boundsWidth(b) * boundsDepth(b)).fill(b.ceilY - b.floorY);
-  for (const box of boxes) rasterizeBox(box, b, headroom);
-  for (let z = b.z0; z <= b.z1; z += 1) {
-    for (let x = b.x0; x <= b.x1; x += 1) {
-      const idx = cellIndex(b, x, z);
-      const k = packCellKey(x, z);
-      if (
-        !isInsideBounds(b, x, z) ||
-        structure.unsupportedFloor.has(k) ||
-        structure.partitionCells.has(k) ||
-        structure.stairs.stepCells.has(k)
-      ) {
-        headroom[idx] = 0;
-        continue;
-      }
-      headroom[idx] = rasterizeCellSolids(structure.gridSolids.get(k), b.floorY, headroom[idx]!);
-    }
-  }
-  return headroom;
-};
-
-const floodRegion = (
-  b: InteriorBounds,
-  headroom: Float64Array,
-  regions: Int32Array,
-  start: number,
-  id: number,
-): void => {
-  const w = boundsWidth(b);
-  const queue = [start];
-  regions[start] = id;
-  for (let head = 0; head < queue.length; head += 1) {
-    const cur = queue[head]!;
-    const [x, z] = [b.x0 + (cur % w), b.z0 + Math.floor(cur / w)];
-    for (const [dx, dz] of DIRS_4) {
-      if (!isInsideBounds(b, x + dx, z + dz)) continue;
-      const next = cellIndex(b, x + dx, z + dz);
-      if (regions[next] !== 0 || headroom[next]! < MIN_VANILLA_HEADROOM_BLOCKS) continue;
-      regions[next] = id;
-      queue.push(next);
-    }
-  }
-};
-
-const labelRegions = (b: InteriorBounds, headroom: Float64Array): Int32Array => {
-  const regions = new Int32Array(headroom.length);
-  let nextId = 1;
-  for (let i = 0; i < headroom.length; i += 1) {
-    if (regions[i] !== 0 || headroom[i]! < MIN_VANILLA_HEADROOM_BLOCKS) continue;
-    floodRegion(b, headroom, regions, i, nextId);
-    nextId += 1;
-  }
-  return regions;
-};
-
-/** Connected region id of a cell; 0 when the cell is impassable or outside the room. */
-export const regionAt = (
-  grid: Pick<CirculationSnapshot, 'bounds' | 'regions'>,
-  x: number,
-  z: number,
-): number => (isInsideBounds(grid.bounds, x, z) ? grid.regions[cellIndex(grid.bounds, x, z)]! : 0);
+const isWindow = (op: InteriorOpeningSpan): boolean =>
+  op.kind === 'window' || op.kind === 'bay_window';
 
 /** Region the player enters: first doorway, else first usable stair landing, else first cell. */
 const resolveEntryRegion = (
@@ -188,9 +99,6 @@ const collectRegionCells = (
   });
   return cells;
 };
-
-const isWindow = (op: InteriorOpeningSpan): boolean =>
-  op.kind === 'window' || op.kind === 'bay_window';
 
 // Opening fixtures and architectural trim are permitted to line an aperture. Do
 // not use the walkability exemption here: a wall-mounted niche or rack can leave
@@ -336,10 +244,13 @@ export const buildCirculationSnapshot = (
   finalBoxes: readonly SubVoxelBoxIR[],
 ): CirculationSnapshot => {
   const { bounds, partitionCells } = structure;
-  const headroom_b = rasterizeHeadroom(structure, finalBoxes);
-  const regions = labelRegions(bounds, headroom_b);
+  const extraSupports = collectBoxFloorSupports(finalBoxes, bounds);
+  const surface_y_b = resolveGroundSurfaces(room, structure, extraSupports);
+  const headroom_b = rasterizeHeadroom(structure, extraSupports, finalBoxes, surface_y_b);
+  const regions = labelRegions(bounds, headroom_b, surface_y_b);
   const entryRegion = resolveEntryRegion(room, { bounds, regions });
   const clear_path_cells = collectRegionCells(bounds, regions, entryRegion);
+  const reachable = new Set(clear_path_cells.map(([x, , z]) => packCellKey(x, z)));
   const grid: CirculationGrid = {
     bounds,
     partitionCells,
@@ -348,8 +259,10 @@ export const buildCirculationSnapshot = (
     floorSupports: structure.floorSupports,
     regions,
     headroom_b,
+    surface_y_b,
     clear_path_cells,
-    reachable: new Set(clear_path_cells.map(([x, , z]) => packCellKey(x, z))),
+    reachable,
+    elevated_reachable: buildElevatedReachable(room, structure, extraSupports, finalBoxes),
   };
   return { ...grid, ...validateClearPath(room, grid, finalBoxes) };
 };

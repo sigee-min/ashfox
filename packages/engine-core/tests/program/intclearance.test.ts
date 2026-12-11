@@ -6,6 +6,8 @@ import type {
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
+import { diningChairPoses } from '../../src/compiler/structure/interior/propFootprint';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
 import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/sunShaft';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { CardinalFacing } from '../../src/project/structure/contract';
@@ -267,8 +269,211 @@ const testDoorApertureObstruction = (): void => {
   }
 };
 
+const solidBox = (
+  id: string,
+  x: number,
+  z: number,
+  fromY16: number,
+  toY16: number,
+  semantic_tag = 'prop',
+): SubVoxelBoxIR => ({
+  id,
+  from_16: [x * 16, fromY16, z * 16],
+  to_16: [(x + 1) * 16, toY16, (z + 1) * 16],
+  tile_id: 'oak_planks',
+  layer: 'opaque',
+  semantic_tag,
+});
+
+const compileRoomBoxes = (room: InteriorRoomInput): SubVoxelBoxIR[] => [
+  ...buildSculptedVolumes(room).boxes,
+  ...compileInteriorProps(room.props ?? [], room.style_dna, room.seed).boxes,
+];
+
+const MEZ_LOFT = {
+  kind: 'mezzanine',
+  id: 'loft',
+  on: 'north',
+  depth: 4,
+  y_offset_b: 3,
+  railing: 'timber',
+} as const;
+
+const testMezzanineOverheadAndSupportAccess = (): void => {
+  for (const facing of ['north', 'east', 'south', 'west'] as const) {
+    const [dx, dz] = STEP[facing];
+    const room: InteriorRoomInput = {
+      ...BASE_ROOM,
+      bounds_to: [10, 7, 10],
+      volumes: [MEZ_LOFT],
+      props: [
+        {
+          id: 'seat',
+          kind: 'chair',
+          zone_id: 'loft',
+          at: [3, 4, 2],
+          facing,
+          facing_explicit: true,
+        },
+        {
+          id: 'desk',
+          kind: 'counter',
+          zone_id: 'loft',
+          at: [7, 4, 2],
+          facing,
+          facing_explicit: true,
+        },
+      ],
+      stories: [
+        {
+          id: 'notes',
+          kind: 'tavern_meal',
+          on_target: 'desk',
+          surface_y_16: 80,
+          center_xz_16: [120, 40],
+          facing,
+          facing_source: 'inherited',
+        },
+      ],
+    };
+    const propBoxes = compileInteriorProps(room.props!, room.style_dna, room.seed).boxes;
+    const base = [...buildSculptedVolumes(room).boxes, ...propBoxes];
+    const clear = auditGeometry(room, [
+      ...base,
+      solidBox('bm_s', 3 + dx, 2 + dz, 96, 112, 'ceiling_beam'),
+      solidBox('bm_d', 7 + dx, 2 + dz, 96, 112, 'ceiling_beam'),
+    ]);
+    assert.deepEqual(clear.circulation.blocked_seat_ids, [], facing);
+    assert.deepEqual(clear.circulation.blocked_station_ids, [], facing);
+    assert.deepEqual(clear.circulation.blocked_story_ids, [], facing);
+    assert.equal(clear.circulation.passed, true, facing);
+    const blocked = auditGeometry(room, [
+      ...base,
+      solidBox('bm_s', 3 + dx, 2 + dz, 95, 112, 'ceiling_beam'),
+      solidBox('bm_d', 7 + dx, 2 + dz, 95, 112, 'ceiling_beam'),
+    ]);
+    assert.deepEqual(blocked.circulation.blocked_seat_ids, ['seat'], facing);
+    assert.deepEqual(blocked.circulation.blocked_station_ids, ['desk'], facing);
+    assert.deepEqual(blocked.circulation.blocked_story_ids, ['notes'], facing);
+    assert.equal(blocked.circulation.passed, false, facing);
+    const noDeck = auditGeometry(room, propBoxes);
+    assert.deepEqual(noDeck.circulation.blocked_seat_ids, ['seat'], `${facing} unsupported`);
+    assert.deepEqual(noDeck.circulation.blocked_station_ids, ['desk'], `${facing} unsupported`);
+  }
+};
+
+const testMezzanineSiblingDiningChairBlocking = (): void => {
+  const mez = { ...MEZ_LOFT, depth: 5 } as const;
+  for (const facing of ['north', 'east', 'south', 'west'] as const) {
+    const dine = {
+      id: 'dine',
+      kind: 'dining_set' as const,
+      zone_id: 'loft',
+      at: [4, 4, 3] as [number, number, number],
+      size: [2, 1] as [number, number],
+      seat_count: 4,
+      facing,
+      facing_explicit: true,
+    };
+    const room: InteriorRoomInput = {
+      ...BASE_ROOM,
+      bounds_to: [10, 7, 10],
+      volumes: [mez],
+      props: [dine],
+    };
+    const baseBoxes = compileRoomBoxes(room);
+    assert.deepEqual(auditGeometry(room, baseBoxes).circulation.blocked_seat_ids, [], facing);
+    const chairs = diningChairPoses(dine);
+    const c0 = chairs[0]!;
+    const [cx, cz] = [Math.floor(c0.cx), Math.floor(c0.cz)];
+    const [fdx, fdz] = STEP[c0.facing];
+    const siblings = new Set(chairs.slice(1).map((c) => `${Math.floor(c.cx)},${Math.floor(c.cz)}`));
+    const blockers = (Object.values(STEP) as readonly (readonly [number, number])[])
+      .filter(([dx, dz]) => !(dx === fdx && dz === fdz) && !siblings.has(`${cx + dx},${cz + dz}`))
+      .map(([dx, dz], i) => solidBox(`blk_${i}`, cx + dx, cz + dz, 64, 96));
+    assert.equal(blockers.length, 2, `${facing}: chair_0 must share one approach with sibling`);
+    const trapped = auditGeometry(room, [...baseBoxes, ...blockers]);
+    assert.ok(trapped.circulation.blocked_seat_ids.includes('dine:chair_0'), facing);
+    assert.equal(trapped.circulation.passed, false, facing);
+  }
+};
+
+const testPlatformAndSunkenHeadroomAccess = (): void => {
+  const edge_plan = { step: 'south', rail: 'north' } as const;
+  const platRoom: InteriorRoomInput = {
+    ...BASE_ROOM,
+    volumes: [
+      { kind: 'platform', id: 'dais', from: [4, 4], size: [3, 3], height_16: 8, edge_plan },
+    ],
+    props: [
+      {
+        id: 'p_seat',
+        kind: 'chair',
+        zone_id: 'dais',
+        at: [5, 1.5, 5],
+        facing: 'north',
+        facing_explicit: true,
+      },
+    ],
+  };
+  const platBase = compileRoomBoxes(platRoom);
+  const hi = auditGeometry(platRoom, [...platBase, solidBox('hi', 5, 4, 56, 80, 'ceiling_beam')]);
+  assert.deepEqual(hi.circulation.blocked_seat_ids, []);
+  const lo = auditGeometry(platRoom, [...platBase, solidBox('lo', 5, 4, 55, 80, 'ceiling_beam')]);
+  assert.deepEqual(lo.circulation.blocked_seat_ids, ['p_seat']);
+  assert.equal(lo.circulation.passed, false);
+
+  const pitRoom: InteriorRoomInput = {
+    ...BASE_ROOM,
+    volumes: [{ kind: 'sunken', id: 'pit', from: [4, 4], size: [3, 3], height_16: -8, edge_plan }],
+    props: [
+      {
+        id: 's_seat',
+        kind: 'chair',
+        zone_id: 'pit',
+        at: [5, 0.5, 5],
+        facing: 'north',
+        facing_explicit: true,
+      },
+    ],
+  };
+  const pitBase = compileRoomBoxes(pitRoom);
+  assert.deepEqual(auditGeometry(pitRoom, pitBase).circulation.blocked_seat_ids, []);
+  const pitBlocked = auditGeometry(pitRoom, [...pitBase, solidBox('low_obs', 5, 4, 8, 18)]);
+  assert.deepEqual(pitBlocked.circulation.blocked_seat_ids, ['s_seat']);
+  assert.equal(pitBlocked.circulation.passed, false);
+};
+
+const testMezzanineReachabilityIsolation = (): void => {
+  const room: InteriorRoomInput = {
+    ...BASE_ROOM,
+    bounds_to: [10, 7, 10],
+    volumes: [{ ...MEZ_LOFT, stair_at: [2, 2] }],
+    props: [
+      {
+        id: 'loft_seat',
+        kind: 'chair',
+        zone_id: 'loft',
+        at: [7, 4, 2],
+        facing: 'east',
+        facing_explicit: true,
+      },
+    ],
+  };
+  const baseBoxes = compileRoomBoxes(room);
+  assert.deepEqual(auditGeometry(room, baseBoxes).circulation.blocked_seat_ids, []);
+  const wall = [1, 2, 3, 4].map((z) => solidBox(`div_${z}`, 5, z, 64, 96));
+  const cutOff = auditGeometry(room, [...baseBoxes, ...wall]);
+  assert.deepEqual(cutOff.circulation.blocked_seat_ids, ['loft_seat']);
+  assert.equal(cutOff.circulation.passed, false);
+};
+
 testWindowApertureAndCeilingClearance();
 testWideStationAndStoryAccess();
 testProjectedDisplayObstruction();
 testClippedAlcoveCarveSpecs();
 testDoorApertureObstruction();
+testMezzanineOverheadAndSupportAccess();
+testMezzanineSiblingDiningChairBlocking();
+testPlatformAndSunkenHeadroomAccess();
+testMezzanineReachabilityIsolation();
