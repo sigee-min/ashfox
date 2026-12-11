@@ -20,7 +20,14 @@ import {
   type VolCtx,
   type VolumeZoneSurface,
 } from './volumeOps';
-import { resolveMezzanineRect, resolveMezzanineYOffset, resolvePlatformRect } from './zoneRect';
+import { resolveShellTiles } from './shell';
+import { emitFloorZonePattern } from './shellFloor';
+import {
+  rectToFootprint,
+  resolveMezzanineRect,
+  resolveMezzanineYOffset,
+  resolvePlatformRect,
+} from './zoneRect';
 
 interface InteriorVolumeResult {
   readonly boxes: readonly SubVoxelBoxIR[];
@@ -63,19 +70,48 @@ const emitPlatformBoxes = (
   dk: string,
 ): void => {
   const [px0, pz0, px1, pz1] = r;
+  const isGrate = spec.floor_pattern === 'grate';
   const emit = (suffix: string, b: B6, tag: string, tl = dk) =>
     pushBox(c, `vol_${spec.id}_${suffix}`, b, tag, tl, 'opaque', spec.id);
   if (spec.kind === 'platform') {
     const [sx0, sz0, sx1, sz1] = stepBoundsFor(spec.step_facing ?? 'south', px0, pz0, px1, pz1);
-    emit('dk', [px0, fy, pz0, px1, surfY, pz1], 'volume_platform');
+    emit('dk', [px0, fy, pz0, px1, isGrate ? surfY - 1 : surfY, pz1], 'volume_platform');
     emit('st', [sx0, fy, sz0, sx1, fy + Math.floor(spec.height_16 / 2), sz1], 'volume_step');
     return;
   }
-  emit('pt', [px0 + 2, surfY - 1, pz0 + 2, px1 - 2, surfY, pz1 - 2], 'volume_sunken');
-  emit('rn', [px0, surfY, pz0, px1, fy, pz0 + 2], 'volume_sunken_rim', c.tile);
-  emit('rs', [px0, surfY, pz1 - 2, px1, fy, pz1], 'volume_sunken_rim', c.tile);
-  emit('rw', [px0, surfY, pz0 + 2, px0 + 2, fy, pz1 - 2], 'volume_sunken_rim', c.tile);
-  emit('re', [px1 - 2, surfY, pz0 + 2, px1, fy, pz1 - 2], 'volume_sunken_rim', c.tile);
+  const [pitBot, pitTop] = isGrate ? [surfY - 1.5, surfY - 1] : [surfY - 1, surfY];
+  const rimBot = isGrate ? surfY - 1 : surfY;
+  emit('pt', [px0 + 2, pitBot, pz0 + 2, px1 - 2, pitTop, pz1 - 2], 'volume_sunken');
+  emit('rn', [px0, rimBot, pz0, px1, fy, pz0 + 2], 'volume_sunken_rim', c.tile);
+  emit('rs', [px0, rimBot, pz1 - 2, px1, fy, pz1], 'volume_sunken_rim', c.tile);
+  emit('rw', [px0, rimBot, pz0 + 2, px0 + 2, fy, pz1 - 2], 'volume_sunken_rim', c.tile);
+  emit('re', [px1 - 2, rimBot, pz0 + 2, px1, fy, pz1 - 2], 'volume_sunken_rim', c.tile);
+};
+
+const emitVolumeFloorPattern = (
+  c: VolCtx,
+  spec: PlatformVolumeSpec,
+  rectInfo: ReturnType<typeof resolvePlatformRect>,
+  rect: readonly [number, number, number, number],
+  surfY: number,
+): void => {
+  if (!spec.floor_pattern) return;
+  const tiles = resolveShellTiles(
+    c.room.style_dna.arch,
+    c.room.room_palette,
+    spec.trim_tile ?? c.room.architecture.trim_tile,
+  );
+  const clipXZ =
+    spec.kind === 'sunken'
+      ? ([rect[0] + 2, rect[1] + 2, rect[2] - 2, rect[3] - 2] as const)
+      : undefined;
+  c.boxes.push(
+    ...emitFloorZonePattern(rectToFootprint(rectInfo), surfY, spec.floor_pattern, tiles, {
+      idPrefix: `vol_${spec.id}_fl`,
+      zoneId: spec.id,
+      ...(clipXZ ? { clipXZ } : {}),
+    }),
+  );
 };
 
 const recordSunkenCells = (c: VolCtx, ox: number, oz: number, w: number, d: number): void => {
@@ -96,7 +132,8 @@ const emitPlatformOrSunken = (c: VolCtx, spec: PlatformVolumeSpec): void => {
     });
   }
   const iy0 = c.room.bounds_from[1] + 1;
-  const { ox, oz, w, d } = resolvePlatformRect(c.room, spec);
+  const rectInfo = resolvePlatformRect(c.room, spec);
+  const { ox, oz, w, d } = rectInfo;
   const [fy, surfY] = [iy0 * U, iy0 * U + spec.height_16];
   const rect: readonly [number, number, number, number] = [
     ox * U,
@@ -105,6 +142,7 @@ const emitPlatformOrSunken = (c: VolCtx, spec: PlatformVolumeSpec): void => {
     (oz + d) * U,
   ];
   emitPlatformBoxes(c, spec, rect, fy, surfY, spec.trim_tile ?? c.tile);
+  emitVolumeFloorPattern(c, spec, rectInfo, rect, surfY);
   if (spec.kind === 'sunken') recordSunkenCells(c, ox, oz, w, d);
   if (spec.railing && spec.railing !== 'none')
     emitRailing(
