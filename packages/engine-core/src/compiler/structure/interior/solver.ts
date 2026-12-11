@@ -17,6 +17,7 @@ import { compileInteriorProps, type CompiledPropSurfacePose } from './props';
 import { cloneOccupied, withShellSolids, type StructuralOccupancy } from './occupancy';
 import { isLowMount, propGridConflict } from './occupancyQuery';
 import { deriveHouseholdProfile } from './roomProfile';
+import { buildInteriorWallDecor } from './shell';
 import { buildCirculationSnapshot, type CirculationSnapshot } from './solverPath';
 import {
   findCandidatePlacement,
@@ -38,7 +39,7 @@ interface ResolvedPropPlacement {
 }
 
 interface SolvedRoomLayout {
-  /** Complete room geometry: shell, sculpted volumes, furniture, drapery, then glazing. */
+  /** Complete room geometry: shell, wall decor, sculpted volumes, furniture, drapery, then glazing. */
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly window_panes: readonly TranslucentWindowPane[];
   readonly circulation: CirculationSnapshot;
@@ -297,8 +298,8 @@ const compileStoriesAndClutter = (
 };
 
 /**
- * Deterministically resolves prop placements, seats stories, compiles drapery and glazing, then
- * takes the one circulation snapshot of the finished room geometry.
+ * Deterministically resolves prop placements, composes furniture-aware wall decor, seats stories,
+ * compiles drapery and glazing, then takes the one circulation snapshot of the finished room.
  */
 export const solveInteriorLayout = (
   room: InteriorRoomInput,
@@ -309,6 +310,7 @@ export const solveInteriorLayout = (
   const structure = withShellSolids(baseStructure, shellBoxes);
   const { resolvedSpecs, placements } = resolvePropSpecs(room, structure, source);
   const facingSpecs = solvePropFacings(room, resolvedSpecs, structure);
+  const wallDecorBoxes = buildInteriorWallDecor(room, structure, facingSpecs);
   const compiledProps = compileInteriorProps(facingSpecs, room.style_dna, room.seed);
   const placed_props: ResolvedPropPlacement[] = placements.map((p) => ({
     ...p,
@@ -329,7 +331,7 @@ export const solveInteriorLayout = (
   }
   const window_panes = generateTranslucentWindowPanes(room);
   boxes.push(...window_panes.map((w) => w.box));
-  const finalBoxes = [...shellBoxes, ...structure.volumeBoxes, ...boxes];
+  const finalBoxes = [...shellBoxes, ...wallDecorBoxes, ...structure.volumeBoxes, ...boxes];
   const resolved_room = {
     ...room,
     props: facingSpecs,

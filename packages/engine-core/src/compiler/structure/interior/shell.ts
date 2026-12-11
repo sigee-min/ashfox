@@ -7,6 +7,7 @@ import {
   type FloorPatternStyle,
   type InteriorArchitectureSpec,
   type InteriorOpeningSpan,
+  type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorRoomPalette,
   type MoldingStyle,
@@ -290,13 +291,11 @@ const emitCornerPosts = (
   return out;
 };
 
-/** Generates the 5-layer architectural shell honoring authored palettes & room roles. */
-export const buildInteriorShell = (
+const resolveShellContext = (
   input: InteriorRoomInput,
   structure: Pick<StructuralOccupancy, 'stairs'>,
-  corbelCandidates: readonly IntVec3[],
-): InteriorShellResult => {
-  const [from, to, ops] = [input.bounds_from, input.bounds_to, input.openings];
+) => {
+  const [from, to] = [input.bounds_from, input.bounds_to];
   const area = Math.max(1, (to[0] - from[0] - 1) * (to[2] - from[2] - 1));
   const arch = resolveInteriorArchitecture(input.style_dna, input.architecture, {
     roomKind: input.kind,
@@ -308,6 +307,20 @@ export const buildInteriorShell = (
   const walls = roomWallCoords(from, to);
   const { shaftCells, headroomCells, landingCells } = structure.stairs;
   const wallSkipCells = new Set([...shaftCells, ...landingCells]);
+  return { arch, p, walls, shaftCells, headroomCells, wallSkipCells };
+};
+
+/** Generates the placement-invariant 5-layer architectural shell honoring palettes & room roles. */
+export const buildInteriorShell = (
+  input: InteriorRoomInput,
+  structure: Pick<StructuralOccupancy, 'stairs'>,
+  corbelCandidates: readonly IntVec3[],
+): InteriorShellResult => {
+  const [from, to, ops] = [input.bounds_from, input.bounds_to, input.openings];
+  const { arch, p, walls, shaftCells, headroomCells, wallSkipCells } = resolveShellContext(
+    input,
+    structure,
+  );
   const baseboard = resolveBaseboardProfile(arch, p);
   const boxes: SubVoxelBoxIR[] = [
     ...emitFloorPattern(from, to, arch.floor_pattern, p, collectSunkenMask(input, shaftCells)),
@@ -316,7 +329,6 @@ export const buildInteriorShell = (
     ...emitCornerPosts(from, to, ops, baseboard.height, baseboard.cornerTile, p[2], wallSkipCells),
     ...emitOpeningMillwork(walls, input, p, wallSkipCells),
     ...emitStaircaseMillwork(input, p),
-    ...emitWallDecor(walls, input, p, wallSkipCells),
     ...emitCeiling(
       from,
       to,
@@ -345,4 +357,14 @@ export const buildInteriorShell = (
     corbel_blocked_cells: guard.blocked,
     shell_layer_count: layers.filter((l) => l !== 'none').length,
   };
+};
+
+/** Composes furniture-aware wall decoration from final resolved furniture placements. */
+export const buildInteriorWallDecor = (
+  input: InteriorRoomInput,
+  structure: Pick<StructuralOccupancy, 'stairs'>,
+  props: readonly InteriorPropSpec[],
+): readonly SubVoxelBoxIR[] => {
+  const { p, walls, wallSkipCells } = resolveShellContext(input, structure);
+  return emitWallDecor(walls, input, p, wallSkipCells, props);
 };

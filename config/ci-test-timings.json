@@ -246,6 +246,7 @@
       "packages/engine-core/tests/program/intuvprops.test.ts": 335,
       "packages/engine-core/tests/program/intvolfloor.test.ts": 3466,
       "packages/engine-core/tests/program/intvolume.test.ts": 34,
+      "packages/engine-core/tests/program/intwalldecor.test.ts": 282,
       "packages/engine-core/tests/program/intwire.test.ts": 6702,
       "packages/engine-core/tests/program/keywordssot.test.ts": 35,
       "packages/engine-core/tests/program/lampdensity.test.ts": 12391,
