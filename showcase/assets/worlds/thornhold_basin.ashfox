@@ -63,8 +63,8 @@ world thornhold_basin {
   preview npc_closeup {
     camera = perspective;
     stage = noon;
-    position = (-0.36, 41.2, -26.46);
-    target = (3.5, 40.95, -27.5);
+    position = (7.22, 41.2, -36.49);
+    target = (7.5, 40.95, -32.5);
     fov = 36;
     width = 960;
     height = 600;
