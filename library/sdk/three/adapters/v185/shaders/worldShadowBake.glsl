@@ -121,8 +121,7 @@ varying vec4 vAshfoxLightBake;
     vec3( ASHFOX_LIGHT_BAKE_TINT_MAX )
   );
   float ashfoxBakeBlock = clamp( vAshfoxLightBake.a * ASHFOX_LIGHT_BAKE_BLOCK_SCALE, 0.0, 1.0 );
-  float ashfoxBakeFalloff = ashfoxBakeBlock * ashfoxBakeBlock * RECIPROCAL_PI;
   material.diffuseColor *= ashfoxBakeTint;
-  totalEmissiveRadiance += material.diffuseColor * ashfoxBakeFalloff * uAshfoxBlockLightColor * uAshfoxBlockLightGain;
+  totalEmissiveRadiance += ashfoxBakeBlock * uAshfoxBlockLightColor * uAshfoxBlockLightGain;
 }
 #endif

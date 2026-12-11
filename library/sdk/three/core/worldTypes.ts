@@ -307,7 +307,6 @@ export interface AshfoxWorldLoadOptions {
   readonly enablePost?: boolean;
   readonly quality?: LookQualityTier;
   readonly lighting?: {
-    readonly quality?: LookQualityTier;
     readonly maxLights?: number;
     readonly shadowLights?: 0 | 1 | 2;
   };

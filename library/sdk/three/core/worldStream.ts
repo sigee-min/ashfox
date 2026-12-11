@@ -415,6 +415,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       (root.userData as { heightBins?: never }).heightBins,
     );
     loaded.delete(key);
+    deps.getAtmosphere()?.releaseRoot(entry.handle.root);
     deps.unbindWindowMaterials(entry.handle.root);
     deps.getAtmosphere()?.releaseRoot(entry.handle.root);
     entry.releaseScatter();
@@ -501,6 +502,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       for (const e of [...loaded.values()]) {
         deps.getAtmosphere()?.releaseRoot(e.handle.root);
         e.releaseScatter();
+        deps.unbindWindowMaterials(e.handle.root);
         e.handle.root.removeFromParent();
         templates.release(e.template);
         templates.invalidate(e.url);

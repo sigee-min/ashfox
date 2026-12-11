@@ -116,11 +116,12 @@ function createWorldHandle(
     canopy.name = 'world_canopy';
     root.add(canopy);
   }
-  const lightingOpts =
-    worldOpts?.quality || worldOpts?.lighting
-      ? { ...(worldOpts?.quality ? { quality: worldOpts.quality } : {}), ...worldOpts?.lighting }
-      : undefined;
-  const lighting = createWorldLighting(root, manifest.worldState, lightingOpts);
+  const quality = worldOpts?.quality ?? 'balanced';
+  const lighting = createWorldLighting(root, manifest.worldState, {
+    quality,
+    maxLights: worldOpts?.lighting?.maxLights,
+    shadowLights: worldOpts?.lighting?.shadowLights,
+  });
   rollback.push(() => lighting.dispose());
 
   const waterMeshes = new Set<THREE.Mesh>();
@@ -238,7 +239,7 @@ function createWorldHandle(
     if (camera) camera.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
     if (!atmosphere) {
       atmosphere = createAshfoxWorldAtmosphere(scene, renderer, {
-        quality: worldOpts?.quality,
+        quality,
         wetnessController: wetness,
       });
       atmosphere.attach(root, camera);

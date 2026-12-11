@@ -68,6 +68,12 @@ const SHADOW_CAST_ROLES = new Set([
 const CSM_FAR_MOVE_THRESHOLD_M = 0.75;
 const CSM_FAR_MOVE_THRESHOLD_SQ = CSM_FAR_MOVE_THRESHOLD_M * CSM_FAR_MOVE_THRESHOLD_M;
 const ATMO_PMREM_CACHE = new WeakMap<THREE.WebGLRenderer, THREE.PMREMGenerator>();
+const activeWorldExposures = new WeakMap<THREE.Scene, () => number>();
+
+/** The active atmosphere owns exposure; the post composite reads the same effective value. */
+export function getActiveWorldExposure(scene: THREE.Scene): number | undefined {
+  return activeWorldExposures.get(scene)?.();
+}
 const CSM_ORIGIN = new THREE.Vector3();
 const CSM_UP = new THREE.Vector3(0, 1, 0);
 const CSM_SNAP_POS = new THREE.Vector3();
@@ -455,6 +461,7 @@ interface WetVariantStore {
   readonly ownedVariants: Set<THREE.Material>;
   readonly variantOwners: Map<THREE.Material, Set<THREE.Object3D>>;
   readonly rootVariants: Map<THREE.Object3D, Set<THREE.Material>>;
+  readonly rootMeshes: Map<THREE.Object3D, Set<THREE.Mesh>>;
   readonly sourceListeners: Map<THREE.Material, () => void>;
 }
 
@@ -466,8 +473,40 @@ function createWetVariantStore(): WetVariantStore {
     ownedVariants: new Set(),
     variantOwners: new Map(),
     rootVariants: new Map(),
+    rootMeshes: new Map(),
     sourceListeners: new Map(),
   };
+}
+
+function trackVariantMesh(store: WetVariantStore, ownerRoot: THREE.Object3D, mesh: THREE.Mesh): void {
+  let meshes = store.rootMeshes.get(ownerRoot);
+  if (!meshes) {
+    meshes = new Set<THREE.Mesh>();
+    store.rootMeshes.set(ownerRoot, meshes);
+  }
+  meshes.add(mesh);
+}
+
+function restoreMeshVariants(store: WetVariantStore, mesh: THREE.Mesh): void {
+  const raw = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  let changed = false;
+  const restored = raw.map((mat) => {
+    const src = store.variantSource.get(mat)?.source;
+    if (!src) return mat;
+    changed = true;
+    return src;
+  });
+  if (changed) mesh.material = Array.isArray(mesh.material) ? restored : restored[0]!;
+}
+
+function syncVariantEmissive(store: WetVariantStore): void {
+  for (const [mat, info] of store.variantSource) {
+    const src = info.source as THREE.MeshStandardMaterial;
+    const dst = mat as THREE.MeshStandardMaterial;
+    if (!src.isMeshStandardMaterial || !dst.isMeshStandardMaterial) continue;
+    dst.emissive.copy(src.emissive);
+    dst.emissiveIntensity = src.emissiveIntensity;
+  }
 }
 
 function trackVariantOwner(
@@ -501,6 +540,11 @@ function watchSourceDispose(store: WetVariantStore, source: THREE.Material): voi
 }
 
 function releaseVariantRoot(store: WetVariantStore, ownerRoot: THREE.Object3D): void {
+  const meshes = store.rootMeshes.get(ownerRoot);
+  if (meshes) {
+    store.rootMeshes.delete(ownerRoot);
+    for (const mesh of meshes) restoreMeshVariants(store, mesh);
+  }
   const used = store.rootVariants.get(ownerRoot);
   if (!used) return;
   store.rootVariants.delete(ownerRoot);
@@ -525,6 +569,10 @@ function releaseVariantRoot(store: WetVariantStore, ownerRoot: THREE.Object3D): 
 }
 
 function disposeAllOwnedVariants(store: WetVariantStore): void {
+  for (const meshes of store.rootMeshes.values()) {
+    for (const mesh of meshes) restoreMeshVariants(store, mesh);
+  }
+  store.rootMeshes.clear();
   for (const [source, listener] of store.sourceListeners) {
     source.removeEventListener('dispose', listener);
   }
@@ -577,7 +625,14 @@ function bindAerialWorldMaterial(
   }
   const hasBake = Boolean(std.defines?.ASHFOX_HAS_LIGHT_BAKE);
   const sig = `${usePcss ? 'pcss' : 'pcf'}|${hasBake ? 'bake' : 'nobake'}`;
-  if (ud.__ashfoxAerialBound && ud.__ashfoxCsm === csm && ud.__ashfoxAerialSig === sig) return;
+  if (
+    ud.__ashfoxAerialBound &&
+    ud.__ashfoxCsm === csm &&
+    ud.__ashfoxAerialSig === sig &&
+    (!csm || csm.shaders.has(std))
+  )
+    return;
+  if (ud.__ashfoxCsm !== csm) ud.__ashfoxCsm?.shaders.delete(std);
   const baseCompile = ud.__ashfoxBaseCompile;
   const baseKey = ud.__ashfoxBaseKey;
   const entityRef = ud.__ashfoxEntityWetExposureRef;
@@ -616,10 +671,16 @@ function cloneSkyAccessMaterial(
   wetMode: WetExposureMode,
   entityRef?: AshfoxEntityWetExposureRef,
 ) {
-  const clone = source.clone();
-  const { state, baseData } = splitAerialMaterialState(source.userData);
-  // Three's clone omits shader callbacks and serializes userData. Keep the terrain
-  // array binding live, then let the atmosphere install fresh callbacks on the variant.
+  const original = source.userData;
+  const { state, baseData } = splitAerialMaterialState(original);
+  // Three serializes userData when cloning; never serialize the live CSM or its shaders.
+  source.userData = baseData;
+  let clone: THREE.MeshStandardMaterial;
+  try {
+    clone = source.clone();
+  } finally {
+    source.userData = original;
+  }
   clone.userData = entityRef ? { ...baseData, __ashfoxEntityWetExposureRef: entityRef } : baseData;
   const hooks = threeAdapter().materialHooks;
   const authored = hooks.read(source);
@@ -655,42 +716,55 @@ function resolveWorldMaterialVariants(
         store.assignedSig.get(m) === sig
       ) {
         trackVariantOwner(store, ownerRoot, m);
+        trackVariantMesh(store, ownerRoot, mesh);
         return m;
       }
-      const clone = cloneSkyAccessMaterial(std, hasSky, hasBake, 'dyn', entityRef);
+      const source = (store.variantSource.get(m)?.source ?? m) as THREE.MeshStandardMaterial;
+      const clone = cloneSkyAccessMaterial(source, hasSky, hasBake, 'dyn', entityRef);
+      store.variantSource.set(clone, { source, sig });
       store.ownedVariants.add(clone);
       store.assignedSig.set(clone, sig);
       trackVariantOwner(store, ownerRoot, clone);
+      trackVariantMesh(store, ownerRoot, mesh);
       replaced = true;
       return clone;
     }
     const existingSig = store.assignedSig.get(m);
     if (existingSig === sig) {
-      if (store.ownedVariants.has(m)) trackVariantOwner(store, ownerRoot, m);
+      if (store.ownedVariants.has(m)) {
+        trackVariantOwner(store, ownerRoot, m);
+        trackVariantMesh(store, ownerRoot, mesh);
+      }
       return m;
     }
-    if (!existingSig && !(std.userData as AerialMaterialState).__ashfoxAerialBound) {
+    const source = (store.variantSource.get(m)?.source ?? m) as THREE.MeshStandardMaterial;
+    if (
+      source === m &&
+      !existingSig &&
+      !(std.userData as AerialMaterialState).__ashfoxAerialBound
+    ) {
       std.defines = { ...std.defines };
       applySkyDefines(std.defines, hasSky, hasBake, wetMode);
       store.assignedSig.set(m, sig);
       watchSourceDispose(store, m);
       return m;
     }
-    watchSourceDispose(store, m);
-    let bySig = store.variantClones.get(m);
+    watchSourceDispose(store, source);
+    let bySig = store.variantClones.get(source);
     if (!bySig) {
       bySig = new Map<string, THREE.Material>();
-      store.variantClones.set(m, bySig);
+      store.variantClones.set(source, bySig);
     }
     let clone = bySig.get(sig);
     if (!clone) {
-      clone = cloneSkyAccessMaterial(std, hasSky, hasBake, wetMode);
+      clone = cloneSkyAccessMaterial(source, hasSky, hasBake, wetMode);
       bySig.set(sig, clone);
-      store.variantSource.set(clone, { source: m, sig });
+      store.variantSource.set(clone, { source, sig });
       store.ownedVariants.add(clone);
       store.assignedSig.set(clone, sig);
     }
     trackVariantOwner(store, ownerRoot, clone);
+    trackVariantMesh(store, ownerRoot, mesh);
     replaced = true;
     return clone;
   });
@@ -910,6 +984,7 @@ export function createAshfoxWorldAtmosphere(
   let savedExposure: number | null = null;
   let customExposure: number | null = null;
   let currentExposure = tuning.acesExposure;
+  const readExposure = () => currentExposure;
   let sunShafts: ReturnType<typeof createWorldSunShafts> | undefined;
   let shaftWeather = 1;
   let worldRoot: THREE.Object3D | null = null;
@@ -1206,6 +1281,7 @@ export function createAshfoxWorldAtmosphere(
     const on = attached && enabled;
     group.visible = on;
     if (on) {
+      activeWorldExposures.set(scene, readExposure);
       if (!stateSaved) {
         savedEnv = scene.environment;
         savedEnvIntensity = scene.environmentIntensity;
@@ -1225,6 +1301,7 @@ export function createAshfoxWorldAtmosphere(
         if (fog) renderer.setClearColor(fog.color, 1);
       }
     } else if (stateSaved) {
+      if (activeWorldExposures.get(scene) === readExposure) activeWorldExposures.delete(scene);
       scene.environment = savedEnv;
       scene.environmentIntensity = savedEnvIntensity;
       scene.background = savedBg;
@@ -1275,6 +1352,7 @@ export function createAshfoxWorldAtmosphere(
       envRT = null;
       lastBakedKey = null;
       csm?.remove();
+      for (const light of csm?.lights ?? []) light.dispose();
       csm?.dispose();
       csm = null;
       disposeUnshadowedSun();
@@ -1304,6 +1382,7 @@ export function createAshfoxWorldAtmosphere(
       shaftWeather = 1 / (weather * weather);
       applyStage(plain, weather);
       if (worldRoot && plain.stage) getWorldLighting(worldRoot)?.setStage(plain.stage);
+      syncVariantEmissive(variantStore);
       if (opts?.bake) {
         bakeEnvironment();
         if (enabled) applyEnabled();
@@ -1316,6 +1395,7 @@ export function createAshfoxWorldAtmosphere(
       const stage = resolveWorldAtmoStage(meta?.worldState, undefined, tuning, meta?.atmosphere);
       applyStage(stage, 1);
       if (worldRoot) getWorldLighting(worldRoot)?.setStage(stage.stage);
+      syncVariantEmissive(variantStore);
       bakeEnvironment();
       if (enabled) applyEnabled();
       return true;

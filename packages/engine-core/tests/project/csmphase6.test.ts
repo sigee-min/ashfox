@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../../../library/sdk/spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
 import {
+  WORLD_LIGHT_BAKE,
   WORLD_LIGHT_BAKE_ATTRIBUTE,
   type WorldAtmosphereWire,
 } from '../../../../library/sdk/spec/worldManifest';
@@ -296,12 +297,43 @@ const assertLightBakeBindingAndCacheKey = (): void => {
       assert.ok(shader.vertexShader.includes('attribute vec4 _light_bake;'));
       assert.ok(shader.fragmentShader.includes('ashfoxBakeTint'));
       assert.ok(shader.fragmentShader.includes('uAshfoxBlockLightGain'));
+      assert.match(
+        shader.fragmentShader,
+        /float ashfoxBakeBlock = clamp\( vAshfoxLightBake\.a \* ASHFOX_LIGHT_BAKE_BLOCK_SCALE, 0\.0, 1\.0 \);/,
+      );
+      assert.match(
+        shader.fragmentShader,
+        /totalEmissiveRadiance \+= ashfoxBakeBlock \* uAshfoxBlockLightColor \* uAshfoxBlockLightGain;/,
+      );
+      const scale = Number(
+        /#define ASHFOX_LIGHT_BAKE_BLOCK_SCALE ([\d.]+)/.exec(shader.fragmentShader)?.[1],
+      );
+      const fullByte = WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions;
+      const lookColor = new THREE.Color().setRGB(1, 168 / 255, 80 / 255, THREE.SRGBColorSpace);
+      const contribution = (byte: number) =>
+        (shader.uniforms.uAshfoxBlockLightColor!.value as THREE.Color)
+          .clone()
+          .multiplyScalar(
+            Math.min(1, (byte / 255) * scale) *
+              Number(shader.uniforms.uAshfoxBlockLightGain!.value),
+          );
+      mat.color.setRGB(0, 0, 0); // block light is radiance, independent of the diffuse albedo
       assert.equal(shader.uniforms.uAshfoxBlockLightGain!.value, 0, 'noon emissive gain is 0');
+      for (const byte of [fullByte / 2, fullByte])
+        assert.deepEqual(contribution(byte).toArray(), [0, 0, 0]);
       atmo.setStage(NIGHT);
       assert.ok(
         (shader.uniforms.uAshfoxBlockLightGain!.value as number) >= 0.8 * 1.4,
         'night emissive gain >= 0.8x full',
       );
+      for (const byte of [fullByte / 2, fullByte]) {
+        const expected = lookColor.clone().multiplyScalar((byte / fullByte) * 1.4);
+        assert.ok(
+          contribution(byte)
+            .toArray()
+            .every((value, i) => Math.abs(value - expected.toArray()[i]!) < 1e-6),
+        );
+      }
       atmo.setStage(NOON);
     }
   } finally {

@@ -472,32 +472,33 @@ function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | u
   };
 }
 
+type WorldLightingOptions = NonNullable<AshfoxWorldLoadOptions['lighting']> & {
+  readonly quality?: LookQualityTier;
+};
+
 function resolveLightPoolBudget(
   state?: AshfoxWorldStateMeta,
-  options?: AshfoxWorldLoadOptions['lighting'],
+  options?: WorldLightingOptions,
 ): { readonly count: number; readonly shadows: number } {
-  const tier: LookQualityTier = options?.quality ?? 'balanced';
-  const spec = LOOK_QUALITY_TIERS[tier];
-  const tierMax =
-    options?.quality !== undefined
-      ? spec.maxPointLights
-      : (state?.maxPointLights ??
-        (state?.atmosphereProfile === 'modern_urban'
-          ? LOOK_QUALITY_TIERS.high.maxPointLights
-          : spec.maxPointLights));
-  const requested = options?.maxLights ?? tierMax;
+  const spec = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
+  const requested = options?.maxLights ?? state?.maxPointLights ?? spec.maxPointLights;
   const count = Number.isFinite(requested)
-    ? Math.max(0, Math.min(32, Math.floor(requested)))
+    ? Math.max(0, Math.min(spec.maxPointLights, Math.floor(requested)))
     : spec.maxPointLights;
   const requestedShadows = options?.shadowLights ?? spec.shadowedPointLights;
-  const shadows = Math.min(count, Math.max(0, Math.min(2, requestedShadows)));
+  const shadows = Math.min(
+    count,
+    Number.isFinite(requestedShadows)
+      ? Math.max(0, Math.min(spec.shadowedPointLights, Math.floor(requestedShadows)))
+      : spec.shadowedPointLights,
+  );
   return { count, shadows };
 }
 
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
-  options?: AshfoxWorldLoadOptions['lighting'],
+  options?: WorldLightingOptions,
 ) {
   const group = new THREE.Group();
   group.name = 'ashfoxWorldLights';
@@ -561,7 +562,14 @@ export function createWorldLighting(
         const slot = slots[i]!;
         const entry = findRankedLight(nearby, slot.source);
         updatePointSlot(slot, entry?.distance, outdoor, elapsed, blend);
-        slot.light.castShadow = Boolean(slot.source && entry?.shadowed);
+        const casts = Boolean(slot.source && entry?.shadowed);
+        if (slot.light.castShadow && !casts) {
+          // A retired slot must not keep a cube shadow allocation outside the tier's cap.
+          slot.light.shadow.dispose();
+          slot.light.shadow.map = null;
+          slot.light.shadow.mapPass = null;
+        }
+        slot.light.castShadow = casts;
       }
     },
     bindWindows(part: THREE.Object3D) {
