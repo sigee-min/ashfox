@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../../library/sdk/spec/look';
 import { bindWorldRootPom } from '../../../../library/sdk/three/adapters/v185';
-import { deduplicateWorldMaterials } from '../../../../library/sdk/three/core/worldFlora';
+import {
+  deduplicateWorldMaterials,
+  initPartTextures,
+} from '../../../../library/sdk/three/core/worldFlora';
 import { requireArrayBinding } from '../../../../scripts/tests/terrainArray';
 
 const terrainArray = {
@@ -110,4 +113,51 @@ for (const [first, second] of [
     assert.ok(mesh.material === upgraded, `${mesh.name} must retain its material (${order})`);
     assert.equal(upgraded.transmission, index === 0 ? 0 : transmission, order);
   }
+}
+
+{
+  const world = new THREE.Group();
+  const geometry = new THREE.PlaneGeometry();
+  const bitmap = {
+    width: 1,
+    height: 1,
+    close() {
+      this.width = 0;
+      this.height = 0;
+    },
+  };
+  const original = new THREE.Texture(bitmap);
+  original.offset.set(0.25, 0.5);
+  const duplicate = original.clone();
+  assert.notEqual(duplicate, original);
+  assert.equal(duplicate.source, original.source);
+
+  let disposed = 0;
+  duplicate.addEventListener('dispose', () => disposed++);
+  const first = new THREE.MeshPhysicalMaterial({
+    name: 'glass',
+    transmission: 1,
+    transmissionMap: original,
+  });
+  const second = first.clone();
+  second.transmissionMap = duplicate;
+  for (const material of [first, second]) {
+    const chunk = new THREE.Mesh(geometry, material);
+    deduplicateWorldMaterials(chunk, world);
+    world.add(chunk);
+    assert.equal(chunk.material, first);
+  }
+
+  assert.equal(disposed, 1);
+  const uploads: THREE.Texture[] = [];
+  const renderer = {
+    initTexture(texture: THREE.Texture) {
+      assert.equal(texture.image, bitmap);
+      assert.equal(bitmap.width, 1, 'the shared bitmap must remain open for upload');
+      assert.equal(bitmap.height, 1);
+      uploads.push(texture);
+    },
+  } as THREE.WebGLRenderer;
+  initPartTextures(world, renderer, world);
+  assert.deepEqual(uploads, [original]);
 }

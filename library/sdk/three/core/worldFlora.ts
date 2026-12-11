@@ -564,23 +564,32 @@ const MAT_TEX_SLOTS = [
 
 const TERRAIN_ARR_SLOTS = new Set<string>(['map', 'roughnessMap', 'metalnessMap', 'normalMap']);
 
-function collectMatTextures(mats: Iterable<THREE.Material>, out: Set<THREE.Texture>): void {
-  for (const m of mats) {
-    const rec = m as unknown as Record<string, unknown>;
-    for (const slot of MAT_TEX_SLOTS) {
-      const tex = rec[slot] as THREE.Texture | undefined;
-      if (tex?.isTexture) out.add(tex);
+function protectMatTextures(
+  mats: Iterable<THREE.Material>,
+  protectedResources: Set<unknown>,
+): void {
+  for (const mat of mats) {
+    for (const value of Object.values(mat)) {
+      const tex = value as THREE.Texture | null | undefined;
+      if (!tex?.isTexture) continue;
+      protectedResources.add(tex);
+      // Texture clones may share the same image even when their wrappers differ.
+      protectedResources.add(tex.image);
     }
   }
 }
 
-function disposeSupersededMat(mat: THREE.Material, activeTexs: ReadonlySet<THREE.Texture>): void {
+function disposeSupersededMat(mat: THREE.Material, protectedResources: Set<unknown>): void {
   const rec = mat as unknown as Record<string, unknown>;
   for (const slot of MAT_TEX_SLOTS) {
     const tex = rec[slot] as THREE.Texture | undefined;
-    if (!tex || !tex.isTexture || activeTexs.has(tex)) continue;
+    if (!tex?.isTexture || protectedResources.has(tex)) continue;
+    protectedResources.add(tex);
     const img = tex.image as { close?: () => void } | undefined;
-    if (typeof img?.close === 'function') img.close();
+    if (typeof img?.close === 'function' && !protectedResources.has(img)) {
+      protectedResources.add(img);
+      img.close();
+    }
     tex.dispose();
     rec[slot] = null;
   }
@@ -736,11 +745,11 @@ export function deduplicateWorldMaterials(
     if (changed) mesh.material = isArr ? next : next[0]!;
   });
   if (superseded.size === 0) return;
-  const activeTexs = new Set<THREE.Texture>();
-  collectMatTextures(shared.values(), activeTexs);
-  collectMatTextures(survivingLocal, activeTexs);
+  const protectedResources = new Set<unknown>();
+  protectMatTextures(shared.values(), protectedResources);
+  protectMatTextures(survivingLocal, protectedResources);
   for (const dup of superseded) {
-    if (!survivingLocal.has(dup)) disposeSupersededMat(dup, activeTexs);
+    if (!survivingLocal.has(dup)) disposeSupersededMat(dup, protectedResources);
   }
 }
 
