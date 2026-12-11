@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { evaluatePattern } from '../../src/compiler/sprite/patterns';
+import { evaluatePattern, preparePattern } from '../../src/compiler/sprite/patterns';
 
 const SIZE = 64;
 
 const toneShares = (dither: boolean): { light: number; dark: number }[] => {
   const pattern = { kind: 'gradient', axis: 'x', dither, seed: 1 } as const;
+  const prepared = preparePattern(pattern, SIZE, SIZE, false);
   const shares: { light: number; dark: number }[] = [];
   // Fix the gradient position (local lx) and sweep the canvas pixel over one
   // 4x4 Bayer cell so every threshold is sampled once per position.
@@ -13,7 +14,7 @@ const toneShares = (dither: boolean): { light: number; dark: number }[] => {
     let dark = 0;
     for (let cell = 0; cell < 16; cell += 1) {
       const [x, y] = [cell & 3, cell >> 2];
-      const s = evaluatePattern(pattern, x, y, SIZE, SIZE, false, 'm', lx, 0, SIZE, SIZE);
+      const s = evaluatePattern(prepared, x, y, 'm', lx, 0, SIZE, SIZE);
       if (s.toneDelta > 0) light += 1;
       if (s.toneDelta < 0) dark += 1;
     }

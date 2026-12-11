@@ -484,6 +484,7 @@
       "packages/engine-core/tests/textures/atlaspack.test.ts": 61,
       "packages/engine-core/tests/textures/color.test.ts": 4,
       "packages/engine-core/tests/textures/colorauthority.test.ts": 626,
+      "packages/engine-core/tests/textures/crackpattern.test.ts": 164,
       "packages/engine-core/tests/textures/gradientdither.test.ts": 6,
       "packages/engine-core/tests/textures/grasstex.test.ts": 270,
       "packages/engine-core/tests/textures/leafatlas.test.ts": 200,
