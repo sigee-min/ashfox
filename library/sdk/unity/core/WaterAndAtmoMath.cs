@@ -330,6 +330,8 @@
         private void ApplyWaterMaterialCached(Material mat)
         {
             if (mat == null) return;
+            if (_waterMatSet.Add(mat)) _waterMaterials.Add(mat);
+            ApplyWaterAtmosphere(mat);
             for (int i = _waterRenderers.Count - 1; i >= 0; i--)
             {
                 var r = _waterRenderers[i];

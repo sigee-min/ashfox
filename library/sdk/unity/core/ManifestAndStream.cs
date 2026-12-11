@@ -1309,6 +1309,7 @@ namespace Ashfox.Runtime
                 if (IsWaterRenderer(r))
                 {
                     BindWaterRendererMaterials(r);
+                    if (r.sharedMaterial != null && _waterMatSet.Add(r.sharedMaterial)) { _waterMaterials.Add(r.sharedMaterial); ApplyWaterAtmosphere(r.sharedMaterial); }
                     waterOut?.Add(r);
                     _waterRenderers.Add(r);
                     StampWaterMeshToGrid(r);
