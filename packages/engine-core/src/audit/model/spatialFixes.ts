@@ -1,6 +1,7 @@
 import { closestPointOnObb, pointDistanceToObb } from './exprAudit';
 import type { AuditSuggestedFix } from '../contract';
 import { round2 } from '@ashfox/internal-contracts';
+import type { ObbBroadPhase } from './broadPhase';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './primObb';
 import { inverseObbOriginDelta, type PosedTransform } from './poseObb';
@@ -54,14 +55,14 @@ export const buildFloatingSuggestedFix = (
  * Builds a joint-local `origin` fix lifting a buried cube out of its enclosing solid.
  */
 export const buildBuriedSuggestedFix = (
-  obbs: readonly AuditObb[],
+  index: ObbBroadPhase,
   buried: readonly string[],
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): AuditSuggestedFix | undefined => {
   const buriedId = buried[0];
   if (!buriedId) return undefined;
-  const inner = obbs.find((o) => o.nodeId === buriedId);
-  const outer = inner ? findEnclosingOpaqueSolid(inner, obbs) : undefined;
+  const inner = index.obbs.find((o) => o.nodeId === buriedId);
+  const outer = inner ? findEnclosingOpaqueSolid(inner, index) : undefined;
   if (!inner || !outer) {
     return {
       target: buriedId,

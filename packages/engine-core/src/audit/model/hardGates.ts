@@ -272,14 +272,14 @@ const spatialGates = (
   restWorld: ReadonlyMap<string, PosedTransform>,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly AuditGateResult[] => {
-  const floating = findFloatingComponents(scene.obbs, 0.15);
-  const buried = findBuriedCubes(scene.obbs);
+  const floating = findFloatingComponents(scene.broadPhase, 0.15);
+  const buried = findBuriedCubes(scene.broadPhase);
   const hasVisible = scene.obbs.length >= 1 && scene.enabledFaces.length > 0;
   const grounded = hasVisible && scene.worldMin[1] >= -0.5 && scene.worldMin[1] <= 1.0;
   const floatFix =
     floating.length > 0 ? buildFloatingSuggestedFix(scene.obbs, floating, restWorld) : undefined;
   const buriedFix =
-    buried.length > 0 ? buildBuriedSuggestedFix(scene.obbs, buried, restWorld) : undefined;
+    buried.length > 0 ? buildBuriedSuggestedFix(scene.broadPhase, buried, restWorld) : undefined;
   return [
     visibleGeometryGate(scene, hasVisible),
     groundContactGate(profile, scene, grounded, restWorld, rawTelemetry),

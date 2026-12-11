@@ -1,0 +1,480 @@
+import assert from 'node:assert/strict';
+import { compareText, ramp, round2 } from '@ashfox/internal-contracts';
+import { analyzeAnatomy, pointInsideObb } from '../../src/audit/model/anatomy';
+import {
+  buildObbBroadPhase,
+  forEachBoxCandidate,
+  forEachCandidatePair,
+} from '../../src/audit/model/broadPhase';
+import type { AuditSceneGeometry } from '../../src/audit/model/geometry';
+import type { AuditObb } from '../../src/audit/model/primObb';
+import {
+  findBuriedCubes,
+  findEnclosingOpaqueSolid,
+  findFloatingComponents,
+  obbsTouchWithin,
+} from '../../src/audit/model/silhouette';
+import type { Vec3 } from '../../src/model/identity';
+
+interface ObbOpts {
+  readonly angled?: boolean;
+  readonly opaque?: boolean;
+  readonly isPlane?: boolean;
+  readonly parentId?: string | null;
+}
+
+const makeObb = (
+  nodeId: string,
+  cx: number,
+  cy: number,
+  cz: number,
+  hx: number,
+  hy: number,
+  hz: number,
+  opts: ObbOpts = {},
+): AuditObb => {
+  const angled = opts.angled ?? false;
+  const ax: Vec3 = angled ? [Math.SQRT1_2, Math.SQRT1_2, 0] : [1, 0, 0];
+  const ay: Vec3 = angled ? [-Math.SQRT1_2, Math.SQRT1_2, 0] : [0, 1, 0];
+  const az: Vec3 = [0, 0, 1];
+  const rx = Math.abs(ax[0]) * hx + Math.abs(ay[0]) * hy;
+  const ry = Math.abs(ax[1]) * hx + Math.abs(ay[1]) * hy;
+  const corners: Vec3[] = [];
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        corners.push([
+          cx + sx * hx * ax[0] + sy * hy * ay[0],
+          cy + sx * hx * ax[1] + sy * hy * ay[1],
+          cz + sz * hz,
+        ]);
+      }
+    }
+  }
+  return {
+    nodeId,
+    parentId: opts.parentId ?? null,
+    center: [cx, cy, cz],
+    half: [hx, hy, hz],
+    ax,
+    ay,
+    az,
+    corners,
+    aabbMin: [cx - rx, cy - ry, cz - hz],
+    aabbMax: [cx + rx, cy + ry, cz + hz],
+    volume: hx * hy * hz * 8,
+    angled,
+    isPlane: opts.isPlane ?? false,
+    solidPlane: false,
+    opaque: opts.opaque ?? true,
+  };
+};
+
+const makeScene = (
+  obbs: readonly AuditObb[],
+  boneParents?: ReadonlyMap<string, string | null>,
+): AuditSceneGeometry => ({
+  visibleNodeIds: new Set(obbs.map((o) => o.nodeId)),
+  obbs,
+  broadPhase: buildObbBroadPhase(obbs),
+  enabledFaces: [],
+  worldMin: [0, 0, 0],
+  worldMax: [0, 0, 0],
+  boneCount: boneParents ? boneParents.size : 0,
+  maxBoneDepth: 1,
+  hasOrphanEmptyBones: false,
+  ...(boneParents ? { boneParents } : {}),
+});
+
+const refFloating = (obbs: readonly AuditObb[], margin: number): readonly string[] => {
+  if (obbs.length <= 1) return [];
+  const visited = new Uint8Array(obbs.length);
+  const comps: number[][] = [];
+  for (let i = 0; i < obbs.length; i += 1) {
+    if (visited[i] !== 0) continue;
+    const queue = [i];
+    const comp: number[] = [];
+    visited[i] = 1;
+    while (queue.length > 0) {
+      const cur = queue.pop()!;
+      comp.push(cur);
+      for (let j = 0; j < obbs.length; j += 1) {
+        if (visited[j] === 0 && obbsTouchWithin(obbs[cur]!, obbs[j]!, margin)) {
+          visited[j] = 1;
+          queue.push(j);
+        }
+      }
+    }
+    comps.push(comp);
+  }
+  if (comps.length <= 1) return [];
+  let mainIdx = 0;
+  let maxVol = -1;
+  for (let i = 0; i < comps.length; i += 1) {
+    const vol = comps[i]!.reduce((s, idx) => s + obbs[idx]!.volume, 0);
+    if (vol > maxVol) {
+      maxVol = vol;
+      mainIdx = i;
+    }
+  }
+  const out: string[] = [];
+  for (let i = 0; i < comps.length; i += 1) {
+    if (i !== mainIdx) for (const idx of comps[i]!) out.push(obbs[idx]!.nodeId);
+  }
+  return out.sort(compareText);
+};
+
+const refCornerInside = (corner: Vec3, outer: AuditObb): boolean => {
+  const dx = corner[0] - outer.center[0];
+  const dy = corner[1] - outer.center[1];
+  const dz = corner[2] - outer.center[2];
+  return (
+    Math.abs(dx * outer.ax[0] + dy * outer.ax[1] + dz * outer.ax[2]) <= outer.half[0] + 0.05 &&
+    Math.abs(dx * outer.ay[0] + dy * outer.ay[1] + dz * outer.ay[2]) <= outer.half[1] + 0.05 &&
+    Math.abs(dx * outer.az[0] + dy * outer.az[1] + dz * outer.az[2]) <= outer.half[2] + 0.05
+  );
+};
+
+const refBuriedIn = (inner: AuditObb, outer: AuditObb): boolean => {
+  if (outer.nodeId === inner.nodeId || !outer.opaque || outer.volume < inner.volume - 1e-4) {
+    return false;
+  }
+  for (let k = 0; k < 3; k += 1) {
+    if (
+      inner.aabbMin[k]! < outer.aabbMin[k]! - 0.1 ||
+      inner.aabbMax[k]! > outer.aabbMax[k]! + 0.1
+    ) {
+      return false;
+    }
+  }
+  return inner.corners.every((c) => refCornerInside(c, outer));
+};
+
+const refEnclosing = (inner: AuditObb, obbs: readonly AuditObb[]): AuditObb | undefined => {
+  let best: AuditObb | undefined;
+  for (const outer of obbs) {
+    if (!refBuriedIn(inner, outer)) continue;
+    if (!best || outer.aabbMax[1] > best.aabbMax[1]) best = outer;
+  }
+  return best;
+};
+
+const refBuried = (obbs: readonly AuditObb[]): readonly string[] => {
+  const out: string[] = [];
+  for (const inner of obbs) {
+    if (!inner.isPlane && refEnclosing(inner, obbs)) out.push(inner.nodeId);
+  }
+  return out.sort(compareText);
+};
+
+const refContainment = (small: AuditObb, large: AuditObb): number => {
+  const steps = [-0.65, 0, 0.65] as const;
+  let inside = 0;
+  for (const sx of steps) {
+    for (const sy of steps) {
+      for (const sz of steps) {
+        const px =
+          small.center[0] +
+          sx * small.half[0] * small.ax[0] +
+          sy * small.half[1] * small.ay[0] +
+          sz * small.half[2] * small.az[0];
+        const py =
+          small.center[1] +
+          sx * small.half[0] * small.ax[1] +
+          sy * small.half[1] * small.ay[1] +
+          sz * small.half[2] * small.az[1];
+        const pz =
+          small.center[2] +
+          sx * small.half[0] * small.ax[2] +
+          sy * small.half[1] * small.ay[2] +
+          sz * small.half[2] * small.az[2];
+        if (pointInsideObb(px, py, pz, large)) inside += 1;
+      }
+    }
+  }
+  return inside / 27;
+};
+
+const refZFight = (a: AuditObb, b: AuditObb): boolean => {
+  if (a.angled || b.angled) return false;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const gMin = Math.abs(a.aabbMin[axis]! - b.aabbMin[axis]!);
+    const gMax = Math.abs(a.aabbMax[axis]! - b.aabbMax[axis]!);
+    if (gMin >= 0.02 && gMax >= 0.02) continue;
+    const o1 = (axis + 1) % 3;
+    const o2 = (axis + 2) % 3;
+    const ov1 = Math.max(
+      0,
+      Math.min(a.aabbMax[o1]!, b.aabbMax[o1]!) - Math.max(a.aabbMin[o1]!, b.aabbMin[o1]!),
+    );
+    const ov2 = Math.max(
+      0,
+      Math.min(a.aabbMax[o2]!, b.aabbMax[o2]!) - Math.max(a.aabbMin[o2]!, b.aabbMin[o2]!),
+    );
+    const minArea = Math.min(
+      (a.aabbMax[o1]! - a.aabbMin[o1]!) * (a.aabbMax[o2]! - a.aabbMin[o2]!),
+      (b.aabbMax[o1]! - b.aabbMin[o1]!) * (b.aabbMax[o2]! - b.aabbMin[o2]!),
+    );
+    if (minArea > 0.1 && (ov1 * ov2) / minArea > 0.5) return true;
+  }
+  return false;
+};
+
+const refOverlapPair = (
+  a: AuditObb,
+  b: AuditObb,
+  boneParents?: ReadonlyMap<string, string | null>,
+): { readonly severe: boolean; readonly zFight: boolean } => {
+  for (let k = 0; k < 3; k += 1) {
+    if (a.aabbMax[k]! < b.aabbMin[k]! - 0.02 || b.aabbMax[k]! < a.aabbMin[k]! - 0.02) {
+      return { severe: false, zFight: false };
+    }
+  }
+  const direct =
+    boneParents !== undefined &&
+    a.parentId !== null &&
+    b.parentId !== null &&
+    a.parentId !== b.parentId &&
+    (boneParents.get(a.parentId) === b.parentId || boneParents.get(b.parentId) === a.parentId);
+  const maxRatio = direct ? 0.72 : 0.25;
+  const small = a.volume <= b.volume ? a : b;
+  const large = a.volume <= b.volume ? b : a;
+  return {
+    severe: refContainment(small, large) > maxRatio,
+    zFight: refZFight(a, b),
+  };
+};
+
+const refFirstFixTarget = (a: AuditObb, b: AuditObb, zFightOnly: boolean): string => {
+  const small = a.volume <= b.volume ? a : b;
+  const large = a.volume <= b.volume ? b : a;
+  let bestShift = 0.05;
+  let bestMag = Infinity;
+  let bestAxis = 0;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const pos = large.aabbMax[axis]! - small.aabbMin[axis]!;
+    const neg = large.aabbMin[axis]! - small.aabbMax[axis]!;
+    const shift = Math.abs(pos) <= Math.abs(neg) ? pos : neg;
+    const mag = Math.abs(shift);
+    if (mag < bestMag) {
+      bestMag = mag;
+      bestAxis = axis;
+      bestShift = mag < 0.01 ? 0.05 : shift;
+    }
+  }
+  const delta: [number, number, number] = [0, 0, 0];
+  delta[bestAxis] = round2(bestShift);
+  const kind = zFightOnly ? 'coplanar Z-fighting' : 'severe cube overlap';
+  return `${small.nodeId}|${delta.join(',')}|${kind}|${large.nodeId}`;
+};
+
+const refOverlap = (
+  obbs: readonly AuditObb[],
+  boneParents?: ReadonlyMap<string, string | null>,
+): { readonly penalty: number; readonly firstSig?: string } => {
+  const totalVol = obbs.reduce((s, o) => s + (o.isPlane ? 0 : o.volume), 0);
+  const structural = obbs.filter(
+    (o) => !(!o.isPlane && totalVol > 0 && o.volume < 0.0018 * totalVol),
+  );
+  const used = structural.length > 0 ? structural : obbs;
+  const cubes = used.filter((o) => !o.isPlane && o.opaque);
+  let severeCount = 0;
+  let zFightCount = 0;
+  let firstSig: string | undefined;
+  for (let i = 0; i < cubes.length; i += 1) {
+    for (let j = i + 1; j < cubes.length; j += 1) {
+      const p = refOverlapPair(cubes[i]!, cubes[j]!, boneParents);
+      if (p.severe) severeCount += 1;
+      if (p.zFight) zFightCount += 1;
+      if (!firstSig && (p.severe || p.zFight)) {
+        firstSig = refFirstFixTarget(cubes[i]!, cubes[j]!, !p.severe);
+      }
+    }
+  }
+  const penalty = Math.min(1, ramp(severeCount, 0, 2.5) * 0.65 + ramp(zFightCount, 0, 2) * 0.35);
+  return { penalty, ...(firstSig ? { firstSig } : {}) };
+};
+
+const fixSignature = (
+  fix: ReturnType<typeof analyzeAnatomy>['overlapSuggestedFix'],
+): string | undefined => {
+  if (!fix || !fix.delta) return undefined;
+  const kind = fix.hint.includes('coplanar Z-fighting')
+    ? 'coplanar Z-fighting'
+    : 'severe cube overlap';
+  const match = /with "([^"]+)"\.$/.exec(fix.hint);
+  return `${fix.target}|${fix.delta.join(',')}|${kind}|${match?.[1] ?? ''}`;
+};
+
+// 1. Explicit boundary cases: out-of-X-order first-fix, equal-height burial tie-break, margin, Z-fight
+const boneParents = new Map<string, string | null>([
+  ['root', null],
+  ['child', 'root'],
+]);
+const boundaryObbs: AuditObb[] = [
+  // Index 0 & 1 are at X = 50 (last in X-order, FIRST in original order -> must win firstFix!)
+  makeObb('late_x_a', 50, 0, 0, 1.0, 1.0, 1.0),
+  makeObb('late_x_b', 50.2, 0, 0, 1.0, 1.0, 1.0),
+  // Index 2 & 3 are at X = 0 (first in X-order, later in original order)
+  makeObb('early_x_a', 0, 0, 0, 1.0, 1.0, 1.0),
+  makeObb('early_x_b', 0.2, 0, 0, 1.0, 1.0, 1.0),
+  // Burial tie-break: two outer boxes with identical aabbMax[1] enclosing inner_buried
+  makeObb('outer_first', 20, 0, 0, 2.0, 2.0, 2.0),
+  makeObb('outer_second', 20, 0, 0, 2.5, 2.0, 2.5),
+  makeObb('inner_buried', 20, 0, 0, 0.5, 0.5, 0.5),
+  // Non-opaque outer must not bury
+  makeObb('glass_outer', 30, 0, 0, 2.0, 2.0, 2.0, { opaque: false }),
+  makeObb('inside_glass', 30, 0, 0, 0.5, 0.5, 0.5),
+  // Plane inside opaque solid must not count as buried
+  makeObb('plane_inside', 20, 0, 0, 0.4, 0.4, 0.05, { isPlane: true, opaque: false }),
+  // Touching at exact 0.15 margin vs just outside 0.16
+  makeObb('margin_base', 40, 0, 0, 1.0, 1.0, 1.0),
+  makeObb('margin_in', 42.14, 0, 0, 1.0, 1.0, 1.0),
+  makeObb('margin_out', 44.31, 0, 0, 1.0, 1.0, 1.0),
+  // Direct parent-child socket (50% overlap allowed under 72% policy)
+  makeObb('sock_parent', 60, 0, 0, 1.0, 1.0, 1.0, { parentId: 'root' }),
+  makeObb('sock_child', 60.8, 0, 0, 0.8, 0.8, 0.8, { parentId: 'child' }),
+];
+
+const boundaryScene = makeScene(boundaryObbs, boneParents);
+const boundaryAnatomy = analyzeAnatomy(boundaryScene);
+const boundaryRefOverlap = refOverlap(boundaryObbs, boneParents);
+assert.equal(boundaryAnatomy.overlapPenalty, boundaryRefOverlap.penalty);
+assert.equal(fixSignature(boundaryAnatomy.overlapSuggestedFix), boundaryRefOverlap.firstSig);
+assert.equal(boundaryAnatomy.overlapSuggestedFix?.target, 'late_x_a');
+assert.deepEqual(
+  findFloatingComponents(boundaryScene.broadPhase, 0.15),
+  refFloating(boundaryObbs, 0.15),
+);
+assert.deepEqual(findBuriedCubes(boundaryScene.broadPhase), refBuried(boundaryObbs));
+assert.equal(
+  findEnclosingOpaqueSolid(boundaryObbs[6]!, boundaryScene.broadPhase)?.nodeId,
+  'outer_first',
+);
+
+// 2. Deterministic pseudo-random fuzz parity across overlap, burial, and connectivity
+let seed = 0x2468ace1;
+const nextRand = (): number => {
+  seed = (seed * 1664525 + 1013904223) >>> 0;
+  return seed / 0xffffffff;
+};
+
+for (let trial = 0; trial < 30; trial += 1) {
+  const obbs: AuditObb[] = [];
+  for (let i = 0; i < 36; i += 1) {
+    const axisShift = trial % 3;
+    const spreadX = axisShift === 0 ? 24 : 6;
+    const spreadY = axisShift === 1 ? 24 : 6;
+    const spreadZ = axisShift === 2 ? 24 : 6;
+    obbs.push(
+      makeObb(
+        `b_${i}`,
+        (nextRand() - 0.5) * spreadX,
+        (nextRand() - 0.5) * spreadY,
+        (nextRand() - 0.5) * spreadZ,
+        0.3 + nextRand() * 1.4,
+        0.3 + nextRand() * 1.4,
+        0.3 + nextRand() * 1.4,
+        {
+          angled: i % 5 === 0,
+          opaque: i % 7 !== 0,
+          isPlane: i % 11 === 0,
+          parentId: i % 3 === 0 ? 'root' : i % 3 === 1 ? 'child' : null,
+        },
+      ),
+    );
+  }
+  const scene = makeScene(obbs, boneParents);
+  assert.deepEqual(findFloatingComponents(scene.broadPhase, 0.15), refFloating(obbs, 0.15));
+  assert.deepEqual(findFloatingComponents(scene.broadPhase, 0.0), refFloating(obbs, 0.0));
+  assert.deepEqual(findBuriedCubes(scene.broadPhase), refBuried(obbs));
+  for (const inner of obbs) {
+    assert.equal(
+      findEnclosingOpaqueSolid(inner, scene.broadPhase)?.nodeId,
+      refEnclosing(inner, obbs)?.nodeId,
+    );
+  }
+  const anatomy = analyzeAnatomy(scene);
+  const expected = refOverlap(obbs, boneParents);
+  assert.equal(anatomy.overlapPenalty, expected.penalty);
+  assert.equal(fixSignature(anatomy.overlapSuggestedFix), expected.firstSig);
+}
+
+// 3. Instrumented spatially separated multi-part fixtures along X, Y, and Z confirm O(local) scaling
+for (const axis of [0, 1, 2] as const) {
+  const count = 200;
+  const separated: AuditObb[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const pos: [number, number, number] = [0, 0, 0];
+    pos[axis] = i * 10;
+    separated.push(makeObb(`part_${i}`, pos[0], pos[1], pos[2], 1.0, 1.0, 1.0));
+  }
+  // Add 1 buried inner cube inside part_50 and 1 overlapping cube near part_100
+  const buriedPos: [number, number, number] = [0, 0, 0];
+  buriedPos[axis] = 50 * 10;
+  separated.push(makeObb('buried_local', buriedPos[0], buriedPos[1], buriedPos[2], 0.4, 0.4, 0.4));
+  const overlapPos: [number, number, number] = [0, 0, 0];
+  overlapPos[axis] = 100 * 10 + 0.3;
+  separated.push(
+    makeObb('overlap_local', overlapPos[0], overlapPos[1], overlapPos[2], 0.9, 0.9, 0.9),
+  );
+
+  const index = buildObbBroadPhase(separated);
+  assert.equal(index.sweepAxis, axis);
+
+  let pairVisits = 0;
+  forEachCandidatePair(index, 0.15, () => {
+    pairVisits += 1;
+  });
+  assert.equal(
+    pairVisits,
+    2,
+    `axis ${axis}: expected exactly 2 local candidate pairs, got ${pairVisits}`,
+  );
+
+  let boxVisits = 0;
+  const buriedObb = separated[count]!;
+  forEachBoxCandidate(index, buriedObb.aabbMin, buriedObb.aabbMax, 0.1, () => {
+    boxVisits += 1;
+  });
+  assert.equal(
+    boxVisits,
+    2,
+    `axis ${axis}: expected 2 box candidates (self + enclosing), got ${boxVisits}`,
+  );
+
+  // Instrument narrow-phase reads on OBB center/corners after index build
+  let narrowReads = 0;
+  const instrumented = separated.map((obb) => {
+    const { center, corners } = obb;
+    const proxy: AuditObb = {
+      ...obb,
+      get center() {
+        narrowReads += 1;
+        return center;
+      },
+      get corners() {
+        narrowReads += 1;
+        return corners;
+      },
+    };
+    return proxy;
+  });
+  const instScene: AuditSceneGeometry = {
+    ...makeScene(instrumented),
+    broadPhase: { ...index, obbs: instrumented },
+  };
+  narrowReads = 0;
+  const instAnatomy = analyzeAnatomy(instScene);
+  const instBuried = findBuriedCubes(instScene.broadPhase);
+  const instFloating = findFloatingComponents(instScene.broadPhase, 0.15);
+  assert.ok(instAnatomy.overlapPenalty > 0);
+  assert.deepEqual(instBuried, ['buried_local']);
+  assert.equal(instFloating.length, count);
+  assert.ok(
+    narrowReads < 500,
+    `axis ${axis}: expected narrow-phase reads << O(N^2) (20301), got ${narrowReads}`,
+  );
+}
+
+console.log('Model audit broad-phase parity and O(local) scaling ok');

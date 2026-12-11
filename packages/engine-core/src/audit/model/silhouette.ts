@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { ModelViewAxes, ModelViewAxis, Vec3 } from '../../model/identity';
+import { forEachBoxCandidate, forEachCandidatePair, type ObbBroadPhase } from './broadPhase';
 import type { AuditObb } from './primObb';
 
 interface SilhouetteSummary {
@@ -190,37 +191,24 @@ const findRoot = (parent: Int32Array, x: number): number => {
   return root;
 };
 
-const sweepAndConnectObbs = (obbs: readonly AuditObb[], margin: number): Int32Array => {
-  const n = obbs.length;
-  const parent = new Int32Array(n);
-  const order = new Int32Array(n);
-  for (let i = 0; i < n; i += 1) {
-    parent[i] = i;
-    order[i] = i;
-  }
-  order.sort((a, b) => obbs[a]!.aabbMin[0] - obbs[b]!.aabbMin[0] || a - b);
-  for (let i = 0; i < n; i += 1) {
-    const idxA = order[i]!;
-    const a = obbs[idxA]!;
-    const limitX = a.aabbMax[0] + margin;
-    for (let j = i + 1; j < n; j += 1) {
-      const idxB = order[j]!;
-      const b = obbs[idxB]!;
-      if (limitX < b.aabbMin[0]) break;
-      const rootA = findRoot(parent, idxA);
-      const rootB = findRoot(parent, idxB);
-      if (rootA !== rootB && obbsTouchWithin(a, b, margin)) parent[rootB] = rootA;
+const sweepAndConnectObbs = (index: ObbBroadPhase, margin: number): Int32Array => {
+  const obbs = index.obbs;
+  const parent = new Int32Array(obbs.length);
+  for (let i = 0; i < obbs.length; i += 1) parent[i] = i;
+  forEachCandidatePair(index, margin, (idxA, idxB) => {
+    const rootA = findRoot(parent, idxA);
+    const rootB = findRoot(parent, idxB);
+    if (rootA !== rootB && obbsTouchWithin(obbs[idxA]!, obbs[idxB]!, margin)) {
+      parent[rootB] = rootA;
     }
-  }
+  });
   return parent;
 };
 
-export const findFloatingComponents = (
-  obbs: readonly AuditObb[],
-  margin = 0.15,
-): readonly string[] => {
+export const findFloatingComponents = (index: ObbBroadPhase, margin = 0.15): readonly string[] => {
+  const obbs = index.obbs;
   if (obbs.length <= 1) return [];
-  const parent = sweepAndConnectObbs(obbs, margin);
+  const parent = sweepAndConnectObbs(index, margin);
   const compByRoot = new Map<number, number[]>();
   for (let i = 0; i < obbs.length; i += 1) {
     const root = findRoot(parent, i);
@@ -279,23 +267,36 @@ const isObbBuriedIn = (inner: AuditObb, outer: AuditObb): boolean => {
 
 export const findEnclosingOpaqueSolid = (
   inner: AuditObb,
-  obbs: readonly AuditObb[],
+  index: ObbBroadPhase,
 ): AuditObb | undefined => {
   let best: AuditObb | undefined;
-  for (const outer of obbs) {
-    if (!isObbBuriedIn(inner, outer)) continue;
-    if (!best || outer.aabbMax[1] > best.aabbMax[1]) best = outer;
-  }
+  let bestIdx = Infinity;
+  forEachBoxCandidate(index, inner.aabbMin, inner.aabbMax, 0.1, (outerIdx) => {
+    const outer = index.obbs[outerIdx]!;
+    if (!isObbBuriedIn(inner, outer)) return;
+    const higher = !best || outer.aabbMax[1] > best.aabbMax[1];
+    if (higher || (outer.aabbMax[1] === best!.aabbMax[1] && outerIdx < bestIdx)) {
+      best = outer;
+      bestIdx = outerIdx;
+    }
+  });
   return best;
 };
 
-export const findBuriedCubes = (obbs: readonly AuditObb[]): readonly string[] => {
-  const buried: string[] = [];
-  for (const inner of obbs) {
-    if (inner.isPlane) continue;
-    if (findEnclosingOpaqueSolid(inner, obbs)) buried.push(inner.nodeId);
-  }
-  return buried.sort(compareText);
+export const findBuriedCubes = (index: ObbBroadPhase): readonly string[] => {
+  const obbs = index.obbs;
+  if (obbs.length <= 1) return [];
+  const buriedFlags = new Uint8Array(obbs.length);
+  forEachCandidatePair(index, 0.1, (idxA, idxB) => {
+    const a = obbs[idxA]!;
+    const b = obbs[idxB]!;
+    if (!a.isPlane && buriedFlags[idxA] === 0 && isObbBuriedIn(a, b)) buriedFlags[idxA] = 1;
+    if (!b.isPlane && buriedFlags[idxB] === 0 && isObbBuriedIn(b, a)) buriedFlags[idxB] = 1;
+  });
+  return obbs
+    .filter((_, i) => buriedFlags[i] === 1)
+    .map((o) => o.nodeId)
+    .sort(compareText);
 };
 
 const GRID = 48;

@@ -18,6 +18,7 @@ import { expressionSlotPlacement, isExpressionVariantNode } from '../../model/ex
 import { canonicalRotatePoint } from '../../model/transform';
 import type { TextureAsset } from '../../model/texture';
 import { effectivelyVisibleGraphNodeIds } from '../../sceneVisibility';
+import { buildObbBroadPhase, type ObbBroadPhase } from './broadPhase';
 import {
   buildObbFromBasisPoints,
   buildTextureOpacityCache,
@@ -172,6 +173,7 @@ const boneStats = (
 export interface AuditSceneGeometry {
   readonly visibleNodeIds: ReadonlySet<string>;
   readonly obbs: readonly AuditObb[];
+  readonly broadPhase: ObbBroadPhase;
   readonly enabledFaces: readonly AuditFaceBinding[];
   readonly worldMin: Vec3;
   readonly worldMax: Vec3;
@@ -263,6 +265,7 @@ export const analyzeSceneGeometry = (
   return {
     visibleNodeIds: visible,
     obbs,
+    broadPhase: buildObbBroadPhase(obbs),
     enabledFaces,
     worldMin: min,
     worldMax: max,
