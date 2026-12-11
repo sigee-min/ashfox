@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { srgbChannelToLinear } from '@ashfox/internal-contracts';
 import { analyzeSpriteRaster } from '../../src/audit/sprite/stats';
+import { floatRgbaToCanonicalRaster } from '../../src/compiler/sprite/alpha';
 import { applySmoothOutline } from '../../src/compiler/sprite/outline';
 import { createTelemetryDraft } from '../../src/compiler/sprite/track';
 import {
@@ -228,16 +229,20 @@ for (let target = 0; target < 360; target += 15) {
 
   const countConversions = (
     fn: () => void,
-  ): { readonly oklch: number; readonly parsed: number } => {
+  ): {
+    readonly oklch: number;
+    readonly parsed: number;
+    readonly hexInputs: readonly string[];
+  } => {
     const oklchMod = requireOklch();
     const colorMod = requireColor();
-    const origOklch = oklchMod.hexToOklch as AnyFn;
+    const origOklch = oklchMod.hexToOklch as typeof hexToOklch;
     const origParse = colorMod.parseSurfaceColor as AnyFn;
-    let oklch = 0;
+    const hexInputs: string[] = [];
     let parsed = 0;
-    oklchMod.hexToOklch = (...args: unknown[]) => {
-      oklch += 1;
-      return origOklch(...args);
+    oklchMod.hexToOklch = (hex: string) => {
+      hexInputs.push(hex);
+      return origOklch(hex);
     };
     colorMod.parseSurfaceColor = (...args: unknown[]) => {
       parsed += 1;
@@ -249,7 +254,7 @@ for (let target = 0; target < 360; target += 15) {
       oklchMod.hexToOklch = origOklch;
       colorMod.parseSurfaceColor = origParse;
     }
-    return { oklch, parsed };
+    return { oklch: hexInputs.length, parsed, hexInputs };
   };
 
   // 1. Repeated border pixels sharing a rounded source RGB convert OKLCH once and separate lit/shadow bias.
@@ -363,4 +368,30 @@ for (let target = 0; target < 360; target += 15) {
   assert.equal(canvasRimBright.telemetry.hasRimHighlight, false);
   assert.equal(countsRimBright.oklch, 1);
   assert.equal(countsRimBright.parsed, 2);
+
+  // The dark outer edge skips OKLCH, so rim conversion is exercised on a cold cache.
+  for (const [green, hex, edge, rim] of [
+    [55.49, '#0037ff', [8, 39, 125, 128], [29, 88, 255, 255]],
+    [55.5, '#0038ff', [8, 39, 126, 128], [30, 89, 255, 255]],
+  ] as const) {
+    for (const [mode, innerRim, x, y, expected] of [
+      ['sel_out', false, 5, 2, edge],
+      ['dark', true, 3, 3, rim],
+    ] as const) {
+      const rgba = new Float32Array(size * size * 4);
+      fillBlock(rgba, size, 3, 3, 6, 6, () => [-12, green, 260]);
+      const conversions = countConversions(() =>
+        applySmoothOutline(
+          makeOutlineCanvas(size, rgba),
+          { id: 'edge', op: 'outline', mode, strength: 1, inner_rim: innerRim },
+          null,
+        ),
+      );
+      assert.deepEqual(conversions.hexInputs, [hex], mode);
+
+      const pixels = floatRgbaToCanonicalRaster(rgba, size, size).rgba.copy();
+      const offset = (y * size + x) * 4;
+      assert.deepEqual(Array.from(pixels.subarray(offset, offset + 4)), [...expected], mode);
+    }
+  }
 }
