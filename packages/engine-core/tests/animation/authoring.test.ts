@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   compileProjectBundleResolved,
+  parseGlbContainer,
   readExportAdapterInput,
   validateProjectDocument,
 } from '../../src';
@@ -8,6 +9,8 @@ import { analyzeProjectAnimationCapabilities } from '../../src/animation/capabil
 import { quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
 import type { Quat } from '../../src/animation/contract';
 import type { Vec3 } from '../../src/model/identity';
+import { normalizeMotionCues, type MotionCue } from '../../src/model/motion';
+import { canonicalTextureBytes } from '../../src/export/texture';
 import { channelOf, compileCreature, diagnosticCodes, onlyClip } from './authorfixture';
 
 const hold = (joint: string, deg: number): string =>
@@ -118,6 +121,166 @@ for (const cue of [
 ]) {
   assert.ok(codesOf(cue).includes('asset.invalid-motion-key'), `${cue}: ${codesOf(cue)}`);
 }
+
+// Cue semantics must not depend on whether a motion is baked.
+const cueBody = `
+    cue 1s event "boundary";
+    cue 0.25s..0.5s event "window" at root { amount = 2; };
+    cue 0.25s..0.75s event "window" at root { amount = 2; };
+    cue 0.25s..0.5s event "window" at root { amount = 3; };
+    cue 0.25s..0.5s event "window" at root { amount = 2; };
+    cue 0.25s event "window" at root { amount = 2; };
+    cue 0.25s event "window" at root;
+    cue 0.25s sound "zeta" at root;
+    cue 0.25s event "alpha";
+    cue 0.2500001s event "window" at root;
+    cue 0.2500002s event "window" at root;
+    cue 0.0000004s event "boundary";
+    cue 0s event "boundary";
+    cue 0.9999999s..1s event "boundary";
+`;
+const expectedAuthored: readonly MotionCue[] = [
+  { kind: 'event', time: 0, name: 'boundary' },
+  { kind: 'event', time: 0.0000004, name: 'boundary' },
+  {
+    kind: 'event',
+    time: 0.25,
+    endTime: 0.5,
+    name: 'window',
+    anchor: 'root',
+    payload: { amount: 2 },
+  },
+  {
+    kind: 'event',
+    time: 0.25,
+    endTime: 0.75,
+    name: 'window',
+    anchor: 'root',
+    payload: { amount: 2 },
+  },
+  {
+    kind: 'event',
+    time: 0.25,
+    endTime: 0.5,
+    name: 'window',
+    anchor: 'root',
+    payload: { amount: 3 },
+  },
+  {
+    kind: 'event',
+    time: 0.25,
+    endTime: 0.5,
+    name: 'window',
+    anchor: 'root',
+    payload: { amount: 2 },
+  },
+  { kind: 'event', time: 0.25, name: 'window', anchor: 'root', payload: { amount: 2 } },
+  { kind: 'event', time: 0.25, name: 'window', anchor: 'root' },
+  { kind: 'sound', time: 0.25, name: 'zeta', anchor: 'root' },
+  { kind: 'event', time: 0.25, name: 'alpha' },
+  { kind: 'event', time: 0.2500001, name: 'window', anchor: 'root' },
+  { kind: 'event', time: 0.2500002, name: 'window', anchor: 'root' },
+  { kind: 'event', time: 0.9999999, endTime: 1, name: 'boundary' },
+  { kind: 'event', time: 1, name: 'boundary' },
+];
+// Generator identity covers every canonical field; payload map insertion order is not identity.
+const generatedBase: MotionCue = {
+  kind: 'event',
+  time: 0.25,
+  endTime: 0.5,
+  name: 'window',
+  anchor: 'root',
+  payload: { amount: 2, enabled: true },
+};
+const generatedDistinct: readonly MotionCue[] = [
+  generatedBase,
+  { ...generatedBase, endTime: 0.75 },
+  { ...generatedBase, payload: { amount: 3, enabled: true } },
+  { ...generatedBase, time: 0.2500001 },
+];
+assert.deepEqual(
+  normalizeMotionCues(
+    [],
+    [...generatedDistinct, { ...generatedBase, payload: { enabled: true, amount: 2 } }],
+  ),
+  generatedDistinct,
+);
+const expectedGait: readonly MotionCue[] = [
+  { kind: 'sound', time: 0, name: 'footstep_default', anchor: 'foot_l' },
+  { kind: 'sound', time: 0, name: 'footstep_default', anchor: 'foot_l' },
+  { kind: 'sound', time: 0, name: 'footstep_default', anchor: 'foot_r' },
+  { kind: 'sound', time: 0.5, name: 'footstep_default', anchor: 'foot_r', payload: { gain: 0.5 } },
+  { kind: 'sound', time: 0.5, name: 'footstep_default', anchor: 'foot_r' },
+  { kind: 'sound', time: 0.5, name: 'footstep_default', anchor: 'foot_l' },
+];
+const cueMotion = (name: string, body: string): string => `
+  motion ${name} for Rig { duration = 1s; fps = 20; loop = once;
+    track root.position { key 0s = (0u, 0u, 0u) linear; key 1s = (0u, 1u, 0u) linear; }
+    ${body}
+  }
+`;
+const cueMotions = [
+  cueMotion('static_cues', cueBody),
+  cueMotion('baked_cues', `${cueBody} layer extra : additive { ${hold('head', 10)} }`),
+  cueMotion(
+    'gait_cues',
+    `
+    cue 0.5s sound "footstep_default" at foot_r { gain = 0.5; };
+    cue 0s sound "footstep_default" at foot_l;
+    layer walk : biped_walk { ${GAIT_MAP} }
+    layer repeat : biped_walk { ${GAIT_MAP} }
+    layer swapped : biped_walk { ${GAIT_MAP} left_foot_anchor = foot_r; right_foot_anchor = foot_l; }
+  `,
+  ),
+].join('\n');
+const expectedByClip = new Map([
+  ['static_cues', expectedAuthored],
+  ['baked_cues', expectedAuthored],
+  ['gait_cues', expectedGait],
+]);
+
+const verifyCueRoundtrip = async (): Promise<void> => {
+  const compiled = compileCreature(cueMotions, [...expectedByClip.keys()]);
+  assert.ok(compiled.ok, JSON.stringify(diagnosticCodes(compiled)));
+  const clips = Object.values(compiled.document.animations);
+  assert.equal(clips.length, expectedByClip.size);
+  for (const clip of clips) {
+    assert.deepEqual(clip.cues, expectedByClip.get(clip.name), `canonical ${clip.name}`);
+  }
+
+  const textures = new Map(
+    Object.values(compiled.document.textures).map((texture) => [
+      texture.source.key,
+      {
+        bytes: canonicalTextureBytes(compiled.document, texture),
+        contentType: texture.source.contentType,
+      },
+    ]),
+  );
+  const bundle = await compileProjectBundleResolved(
+    compiled.project,
+    readExportAdapterInput({ target: 'glb', modelPath: 'creature' }),
+    { resolveBlob: async (blob) => textures.get(blob.key) ?? null },
+  );
+  const file = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.glb'));
+  assert.ok(file?.kind === 'binary');
+  const parsed = parseGlbContainer<{
+    animations: { name: string; extras?: { ashfoxCues?: MotionCue[] } }[];
+  }>(file.data);
+  assert.ok(parsed);
+  assert.equal(parsed.gltf.animations.length, expectedByClip.size);
+  for (const animation of parsed.gltf.animations) {
+    assert.deepEqual(
+      animation.extras?.ashfoxCues,
+      expectedByClip.get(animation.name),
+      `GLB ${animation.name}`,
+    );
+  }
+};
+const cueRoundtrip = verifyCueRoundtrip();
+(
+  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+).__ashfoxEngineTestPromises?.push(cueRoundtrip);
 
 // R4-31: cues reach Bedrock sound/particle effects; what Minecraft cannot carry is reported.
 const cued = compileCreature(

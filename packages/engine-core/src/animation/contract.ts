@@ -1,4 +1,5 @@
 import type { Vec3 } from '../model/identity';
+import type { MotionCue } from '../model/motion';
 
 export type Quat = readonly [number, number, number, number];
 
@@ -253,17 +254,7 @@ export interface LayerSpec {
   readonly poseKeys?: readonly PoseKeyframe[];
 }
 
-const CUE_KINDS = ['sound', 'vfx', 'event'] as const;
-type CueKind = (typeof CUE_KINDS)[number];
-
-export interface CueEvent {
-  readonly kind: CueKind;
-  readonly time: number;
-  readonly endTime?: number;
-  readonly name: string;
-  readonly anchor?: string;
-  readonly payload?: Readonly<Record<string, string | number | boolean>>;
-}
+export type CueEvent = Readonly<MotionCue>;
 
 export interface JointPose {
   readonly position?: Vec3;
