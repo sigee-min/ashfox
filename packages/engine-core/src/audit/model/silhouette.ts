@@ -3,6 +3,8 @@ import type { Vec3 } from '../../model/identity';
 import type { AuditObb } from './primObb';
 
 interface SilhouetteSummary {
+  /** Binary cell occupancy of the front (XY), side (ZY), and top (XZ) projections. */
+  readonly views: readonly [Readonly<Uint8Array>, Readonly<Uint8Array>, Readonly<Uint8Array>];
   readonly avgFillRatio: number;
   readonly avgCompactness: number;
   readonly frontSymmetryIoU: number;
@@ -476,17 +478,15 @@ export const analyzeSilhouettes = (
   worldMin: Vec3,
   worldMax: Vec3,
 ): SilhouetteSummary => {
-  if (obbs.length === 0) {
-    return { avgFillRatio: 1, avgCompactness: 1, frontSymmetryIoU: 0, baseStability: false };
-  }
   const front = renderViewGrid(obbs, 0, 1, worldMin, worldMax);
   const side = renderViewGrid(obbs, 2, 1, worldMin, worldMax);
   const top = renderViewGrid(obbs, 0, 2, worldMin, worldMax);
   const stats = [gridStats(front), gridStats(side), gridStats(top)];
   return {
+    views: [front, side, top],
     avgFillRatio: stats.reduce((s, v) => s + v.fill, 0) / 3,
     avgCompactness: stats.reduce((s, v) => s + v.compactness, 0) / 3,
-    frontSymmetryIoU: symmetryIoU(front),
+    frontSymmetryIoU: obbs.length === 0 ? 0 : symmetryIoU(front),
     baseStability: checkBaseStability(obbs, worldMin, worldMax),
   };
 };

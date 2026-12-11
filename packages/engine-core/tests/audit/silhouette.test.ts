@@ -64,19 +64,19 @@ const pointInQuadHalfOpen = (
   xs: readonly [number, number, number, number],
   ys: readonly [number, number, number, number],
 ): boolean => {
-  let xMin = Infinity;
-  let xMax = -Infinity;
+  // Cast a ray to the right from this individual sample. The crossing parity
+  // is independent of scanline span construction and integer range rounding.
+  let inside = false;
   for (let i = 0; i < 4; i += 1) {
     const j = (i + 1) & 3;
     const yi = ys[i]!;
     const yj = ys[j]!;
-    if ((yi <= py && yj > py) || (yj <= py && yi > py)) {
-      const ix = xs[i]! + ((py - yi) * (xs[j]! - xs[i]!)) / (yj - yi);
-      xMin = Math.min(xMin, ix);
-      xMax = Math.max(xMax, ix);
+    if (yi > py !== yj > py) {
+      const crossing = xs[i]! + ((py - yi) * (xs[j]! - xs[i]!)) / (yj - yi);
+      if (px < crossing) inside = !inside;
     }
   }
-  return xMin <= px && px < xMax;
+  return inside;
 };
 
 const referenceStampFace = (
@@ -176,6 +176,12 @@ const assertMatchesReference = (label: string, obbs: readonly AuditObb[]): void 
     referenceViewGrid(obbs, 2, 1, wMin, wMax),
     referenceViewGrid(obbs, 0, 2, wMin, wMax),
   ];
+  for (const [i, expected] of views.entries()) {
+    const occupied = actual.views[i]!;
+    for (let cell = 0; cell < expected.length; cell += 1) {
+      assert.equal(occupied[cell], expected[cell], `${label}: view ${i}, cell ${cell}`);
+    }
+  }
   const stats = views.map(referenceGridStats);
   const expFill = stats.reduce((s, v) => s + v.fill, 0) / 3;
   const expComp = stats.reduce((s, v) => s + v.compactness, 0) / 3;
@@ -209,12 +215,20 @@ const [prismMin, prismMax] = worldBounds(tallPrism);
 assert.equal(analyzeSilhouettes(tallPrism, prismMin, prismMax).avgFillRatio, 1);
 
 // 3. Deterministic edge tie-breaking: projected edges landing exactly on half-integer cell centers
-// World span 44 -> scale = 1.0; box half = 21.5 spans [2.5, 45.5] on the 48x48 grid
+// World span 44 -> scale = 1.0. Cells centered at 2.5 are included, 45.5 excluded.
 const halfIntBox = [makeObb('half_int', [0, 0, 0], [21.5, 21.5, 21.5])];
 const halfIntSil = analyzeSilhouettes(halfIntBox, [-22, -22, -22], [22, 22, 22]);
 assert.equal(halfIntSil.avgFillRatio, 1);
 assert.ok(Math.abs(halfIntSil.avgCompactness - 1) < 1e-9);
 assert.equal(halfIntSil.frontSymmetryIoU, 1);
+for (const view of halfIntSil.views) {
+  for (let y = 0; y < GRID; y += 1) {
+    for (let x = 0; x < GRID; x += 1) {
+      const expected = x >= 2 && x < 45 && y >= 2 && y < 45 ? 1 : 0;
+      assert.equal(view[y * GRID + x], expected, `half-open boundary cell (${x},${y})`);
+    }
+  }
+}
 
 // 4. Rotated single boxes (45 deg diamond and 3D multi-axis rotation) match reference occupancy
 const rotated45 = [makeObb('rot45', [0, 8, 0], [8, 8, 8], 45, 0)];
@@ -223,7 +237,6 @@ const rotated3d = [makeObb('rot3d', [0, 10, 0], [6, 12, 4], 22.5, 35)];
 assertMatchesReference('rotated3d', rotated3d);
 
 // 5. Multi-part symmetric & angled fixture matches reference occupancy and breaks up boxiness
-// Form scoring is calibrated on filled occupancy in pillarForm.ts;
 // audit/calibration.test.ts and audit/profiles.test.ts cover the profile policy.
 const multiPart = [
   makeObb('torso', [0, 10, 0], [4, 6, 3]),
@@ -240,12 +253,17 @@ assert.ok(mpSil.avgCompactness > cubeSil.avgCompactness, 'multi-part perimeter/a
 assert.equal(mpSil.frontSymmetryIoU, 1, 'symmetric multi-part fixture retains exact symmetry');
 
 // 6. Degenerate boundaries: empty scene and zero-thickness plane
-assert.deepEqual(analyzeSilhouettes([], [0, 0, 0], [0, 0, 0]), {
+const { views: emptyViews, ...emptySummary } = analyzeSilhouettes([], [0, 0, 0], [0, 0, 0]);
+assert.deepEqual(emptySummary, {
   avgFillRatio: 1,
   avgCompactness: 1,
   frontSymmetryIoU: 0,
   baseStability: false,
 });
+for (const view of emptyViews) {
+  assert.equal(view.length, GRID * GRID);
+  assert.ok(view.every((cell) => cell === 0));
+}
 const flatPlane = [makeObb('plane', [0, 5, 0], [8, 5, 0])];
 assertMatchesReference('flatPlane', flatPlane);
 

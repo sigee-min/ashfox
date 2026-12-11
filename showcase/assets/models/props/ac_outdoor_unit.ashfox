@@ -6,6 +6,7 @@ model ac_outdoor_unit {
   surface contract CondenserFrame {
     chart foot box { coverage = opaque; }
     chart body box { coverage = opaque; }
+    chart cover box { coverage = opaque; }
     chart grille box { coverage = opaque; }
     chart hub box { coverage = opaque; }
     chart vent box { coverage = opaque; }
@@ -28,6 +29,7 @@ model ac_outdoor_unit {
       }
       chart foot box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart body box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart cover box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart grille box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = rubber; axis = y; space = model; soft = 0.35; } pattern stripe { paint = rubber; axis = x; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart hub box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart vent box { fill = steel; roughness = 0.38; metallic = 0.58; grain = brushed; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern stripe { paint = rubber; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
@@ -42,12 +44,13 @@ model ac_outdoor_unit {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube foot_l { origin = (-7u, 0u, -3.5u); size = (2u, 2u, 8u); mirror_x = foot_r; surface = skin.foot; }
-        cube body { origin = (-7.5u, 2u, -3.5u); size = (15u, 11u, 8u); surface = skin.body; }
+        taper foot_l { origin = (-7u, 0u, -3.5u); size = (2u, 3u, 8u); top_scale = (0.72, 0.72); axis = y; mirror_x = foot_r; surface = skin.foot; }
+        cube body { origin = (-7u, 3u, -3.5u); size = (14u, 9u, 8u); surface = skin.body; }
+        cube top_cover { origin = (-7.5u, 12u, -3.5u); size = (15u, 1u, 8u); surface = skin.cover; }
         cylinder grille { origin = (-2u, 7.5u, -4.1u); radius = 4u; radius_top = 4u; height = 0.6u; sides = 8; axis = z; surface = skin.grille; }
         cylinder hub { origin = (-2u, 7.5u, -4.5u); radius = 1.2u; radius_top = 1.2u; height = 0.4u; sides = 6; axis = z; surface = skin.hub; }
         cube vent { origin = (3.5u, 3.5u, -4.5u); size = (3u, 8u, 1u); surface = skin.vent; }
-        cylinder pipe { origin = (7.5u, 3u, 1.4u); radius = 0.4u; radius_top = 0.4u; height = 6u; sides = 6; axis = y; surface = skin.pipe; }
+        cylinder pipe { origin = (7.3u, 3u, 1.4u); radius = 0.4u; radius_top = 0.4u; height = 6u; sides = 6; axis = y; surface = skin.pipe; }
       }
     }
   }

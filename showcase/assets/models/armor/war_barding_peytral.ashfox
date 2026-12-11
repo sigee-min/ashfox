@@ -12,12 +12,12 @@ model war_barding_peytral {
     bind bone root to s.root;
     geometry {
       bone root {
-        cube chest_upper { origin = (-6.0u, 0.2u, -5.0u); size = (12u, 4u, 1u); surface = k.plate_a; }
-        cube chest_skirt { origin = (-6.0u, -4.0u, -4.8u); size = (12u, 4u, 1u); pivot = (0u, 0u, -4.8u); rotation = (-12deg, 0deg, 0deg); surface = k.plate_a; }
+        cube chest_upper { origin = (-6.0u, -0.5u, -5.0u); size = (12u, 4u, 1u); surface = k.plate_a; }
+        cube chest_skirt { origin = (-6.0u, -4.5u, -4.8u); size = (12u, 4u, 1u); pivot = (0u, 0u, -4.8u); rotation = (-12deg, 0deg, 0deg); surface = k.plate_a; }
         cube shoulder_l { origin = (-6.5u, -3.5u, -4.6u); size = (1u, 8u, 8u); mirror_x = shoulder_r; surface = k.plate_b; }
         wedge pauldron_l { origin = (-6.5u, 3.5u, -4.6u); size = (2u, 2u, 8u); slope = east; mirror_x = pauldron_r; surface = k.plate_c; }
         wedge pectoral_boss { origin = (-2.5u, -1.5u, -5.8u); size = (5u, 5u, 1u); slope = north; surface = k.trim; }
-        cube trim_front { origin = (-6.5u, -5.0u, -4.0u); size = (13u, 1u, 1u); pivot = (0u, -4.5u, -4.0u); rotation = (-12deg, 0deg, 0deg); surface = k.accent; }
+        cube trim_front { origin = (-6.5u, -5.5u, -4.0u); size = (13u, 1u, 1u); pivot = (0u, -5.0u, -4.0u); rotation = (-12deg, 0deg, 0deg); surface = k.accent; }
       }
     }
   }

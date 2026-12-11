@@ -77,6 +77,8 @@ module yard_skins {
         oak = (village.VillagePropParams.oak_shadow, village.VillagePropParams.oak_base, village.VillagePropParams.oak_highlight);
       }
       chart log box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = split; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart log_short box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = split; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart log_upper box { fill = spruce; roughness = 0.74; metallic = 0.00; grain = wood; pattern stripe { paint = split; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart stake box { fill = oak; roughness = 0.78; metallic = 0.00; grain = wood; pattern stripe { paint = spruce; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
       tone painterly;
     }
@@ -96,7 +98,8 @@ module yard_skins {
         rope = (#6e5a3a, #9a8256, #c2a97a);
         linen = (market.MarketCraftParams.linen_shadow, market.MarketCraftParams.linen_base, market.MarketCraftParams.linen_highlight);
       }
-      chart bale box { fill = hay; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = crop; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bale box { fill = hay; roughness = 0.80; metallic = 0.00; grain = soft; pattern stripe { paint = rope; axis = x; period = 5px; width = 1px; } pattern border { paint = crop; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart bale_top box { fill = hay; roughness = 0.80; metallic = 0.00; grain = soft; pattern border { paint = crop; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart twine box { fill = rope; roughness = 0.82; metallic = 0.00; grain = soft; pattern stripe { paint = hay; axis = x; period = 6px; width = 2px; } pattern ao { strength = 0.40; radius = 0.8u; } }
       tone painterly;
     }

@@ -43,11 +43,11 @@ model urban_trash_bin {
     geometry {
       bone root {
         cylinder base { origin = (0u, 0u, 0u); radius = 3.2u; radius_top = 3.6u; height = 2u; sides = 6; axis = y; surface = skin.base; }
-        cylinder body { origin = (0u, 2u, 0u); radius = 4.2u; radius_top = 4.9u; height = 8.5u; sides = 8; axis = y; surface = skin.body; }
-        cylinder collar { origin = (0u, 10.5u, 0u); radius = 3.2u; radius_top = 3.2u; height = 2u; sides = 6; axis = y; surface = skin.collar; }
-        cube strut_l { origin = (-4.4u, 10.5u, -0.5u); size = (1u, 2u, 1u); mirror_x = strut_r; surface = skin.strut; }
-        cylinder lid { origin = (0u, 12.5u, 0u); radius = 5u; radius_top = 2.2u; height = 2.5u; sides = 8; axis = y; surface = skin.lid; }
-        cube slot { origin = (-2.5u, 11u, -4u); size = (5u, 1u, 1u); surface = skin.slot; }
+        cylinder body { origin = (0u, 2u, 0u); radius = 4.2u; radius_top = 4.9u; height = 7u; sides = 8; axis = y; surface = skin.body; }
+        cylinder collar { origin = (0u, 9u, 0u); radius = 4.9u; radius_top = 4.6u; height = 1u; sides = 6; axis = y; surface = skin.collar; }
+        cube strut_l { origin = (-4.4u, 10u, -0.5u); size = (1u, 3u, 1u); mirror_x = strut_r; surface = skin.strut; }
+        cylinder lid { origin = (0u, 13u, 0u); radius = 5u; radius_top = 2.2u; height = 2u; sides = 8; axis = y; surface = skin.lid; }
+        cube slot { origin = (-2.5u, 9.5u, -4u); size = (5u, 1u, 1u); surface = skin.slot; }
       }
     }
   }
