@@ -127,7 +127,7 @@ module village {
             cabinet { size = (1, 1); }
           }
           corner {
-            on = nw;
+            on = sw;
             washstand loft_wash { size = (1, 1); }
           }
           pendant loft_light { on = center; drop = 0.5; }
@@ -221,7 +221,7 @@ module village {
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
           alcove slate_hearth { kind = fireplace; wall = south; at = 0; width = 1; height = 2; }
           study_nook row_desk { on = ne; }
-          spice_shelf slate_spices { on = east; size = (1, 1); }
+          spice_shelf slate_spices { at = (4, 1, 6); facing = west; }
           pendant parlour_light { on = center; drop = 0.75; }
           drapery curtains { on = windows; tieback = true; color = "#4a5d6e"; }
         }
@@ -253,7 +253,7 @@ module village {
             cabinet { size = (1, 1); }
           }
           corner {
-            on = nw;
+            on = sw;
             washstand slate_wash { size = (1, 1); }
           }
           pendant row_light { on = center; drop = 0.5; }

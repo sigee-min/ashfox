@@ -46,6 +46,9 @@ export const CEILING_STYLES = [
 ] as const;
 export type CeilingStyle = (typeof CEILING_STYLES)[number];
 
+export const CEILING_FINISHES = ['full', 'exposed'] as const;
+export type CeilingFinish = (typeof CEILING_FINISHES)[number];
+
 export const FLOOR_PATTERN_STYLES = [
   'plank',
   'tatami',
@@ -86,6 +89,7 @@ export interface InteriorArchAst {
   readonly wainscot?: WainscotStyle;
   readonly molding?: MoldingStyle;
   readonly ceiling?: CeilingStyle;
+  readonly ceiling_finish?: CeilingFinish;
   readonly trim_tile?: string;
   readonly accent_color?: string;
   readonly strip_light_color?: string;
@@ -153,6 +157,8 @@ export interface InteriorPropAst {
   readonly id: string;
   readonly kind: string;
   readonly at?: readonly [number, number, number];
+  /** False when placement framing supplies a generated coordinate. */
+  readonly at_explicit?: boolean;
   readonly size?: IntVec2;
   readonly length?: number;
   readonly facing?: CardinalFacing;

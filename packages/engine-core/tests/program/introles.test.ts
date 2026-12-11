@@ -17,7 +17,7 @@ import {
   propCellRect,
 } from '../../src/compiler/structure/interior/facingEnv';
 import { lowerGroupProps } from '../../src/compiler/structure/interior/lowerItems';
-import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
+import { testStructure } from '../support/interior';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import type { InteriorGroupAst } from '../../src/project/structure/interiorDef';
@@ -53,7 +53,7 @@ const lower = (items: InteriorGroupAst['items'], on: InteriorGroupAst['on']) => 
 
 const alignmentGate = (props: readonly InteriorPropSpec[]) => {
   const room = roomWith(props);
-  const snapshot = buildCirculationSnapshot(room, resolveStructuralOccupancy(room, []), []);
+  const snapshot = buildCirculationSnapshot(room, testStructure(room, []), []);
   const result = evaluateInteriorSemanticGates(room, snapshot).find(
     (gate) => gate.id === 'unpaired_seat_misaligned',
   );
@@ -83,7 +83,7 @@ const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'co
     ],
   );
   const room = roomWith(props);
-  const env = { room, ...resolveStructuralOccupancy(room, []) };
+  const env = { room, ...testStructure(room, []) };
   for (const seat of seats) {
     const focal = focals.find((p) => p.group_id === seat.group_id);
     assert.ok(focal);

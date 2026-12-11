@@ -359,7 +359,9 @@ const captureChromeMedia = async (
     traceRender('browser start');
     await renderer.start();
     traceRender('browser ready');
-    await renderer.evaluate('AshfoxObserver.load(' + encodeTransportJson(loadPayload) + ')');
+    await renderer.evaluate(
+      'AshfoxObserver.load(JSON.parse(' + JSON.stringify(encodeTransportJson(loadPayload)) + '))',
+    );
     traceRender('payload loaded');
     const reply = await renderer.evaluate(
       'AshfoxObserver.capture(' + JSON.stringify(v) + ',' + gif + ')',

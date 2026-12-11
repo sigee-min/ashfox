@@ -130,10 +130,17 @@ func _ready() -> void:
 \tadd_child(instance)${animLine}`;
   }
   if (entry.domain === 'sound') {
+    const streamSetup = entry.meta?.loop
+      ? `var stream := preload("res://assets/${file}").duplicate() as AudioStreamWAV
+\tstream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+\tstream.loop_begin = 0
+\tstream.loop_end = roundi(stream.get_length() * stream.mix_rate)
+\tsfx.stream = stream`
+      : `sfx.stream = preload("res://assets/${file}")`;
     return `@onready var sfx := AudioStreamPlayer.new()
 func _ready() -> void:
 \tadd_child(sfx)
-\tsfx.stream = preload("res://assets/${file}")
+\t${streamSetup}
 \tsfx.play()`;
   }
   const ns = readNineSliceInsets(entry);

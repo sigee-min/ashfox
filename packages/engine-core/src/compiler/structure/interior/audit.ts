@@ -10,7 +10,6 @@ import {
 } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import {
-  DEFAULT_ORGANIC_BY_ARCH,
   MIN_VANILLA_HEADROOM_BLOCKS,
   type InteriorAuditGate,
   type InteriorAuditMetrics,
@@ -21,6 +20,7 @@ import {
   type PlayableInteriorMeta,
   type VanillaNbtLoweringIR,
 } from './contract';
+import { DEFAULT_ORGANIC_BY_ARCH } from './styleDna';
 
 import { evaluateInteriorCirculationGates } from './circulation';
 import { SURFACE_FUNCTION_POOLS, type SurfaceFunction } from './clutterItems';
@@ -253,11 +253,12 @@ const buildSubmetrics = (
   auditSubmetric(
     'interior.circulation',
     'BFS Clear Path & Headroom',
-    0.65 * ramp(m.clear_path_ratio, 0.25, 0.65) + 0.35 * ramp(m.min_headroom_b, 2.0, 3.5),
+    0.65 * ramp(m.clear_path_ratio, 0.25, 0.65) +
+      0.35 * ramp(m.comfortable_headroom_ratio, 0.6, 0.95),
     20,
     m.clear_path_ratio,
     0.6,
-    `${Math.round(m.clear_path_ratio * 100)}% BFS clear_path, ${m.min_headroom_b.toFixed(1)}b headroom`,
+    `${Math.round(m.clear_path_ratio * 100)}% BFS clear_path, ${m.min_headroom_b.toFixed(1)}b min headroom, ${Math.round(m.comfortable_headroom_ratio * 100)}% with >= 3b headroom`,
   ),
   auditSubmetric(
     'interior.playable',
@@ -305,6 +306,7 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
     organic_calibration_delta: computeOrganicDelta(room),
     clear_path_ratio: computeClearPathRatio(room, circulation),
     min_headroom_b: circulation.min_headroom_b,
+    comfortable_headroom_ratio: circulation.comfortable_headroom_ratio,
     floating_block_count: countFloatingBoxes(room, ir, solids),
     blocked_opening_count: circulation.blocked_opening_count,
     playable_hook_count: playableMeta.hooks.length,

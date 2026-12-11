@@ -20,6 +20,7 @@ import { DIRS_4, boxCellRange16, openingInwardCell } from './zoneRect';
 interface ClearPathReport extends InteriorAccessReport {
   readonly walkable_ratio: number;
   readonly min_headroom_b: number;
+  readonly comfortable_headroom_ratio: number;
   readonly blocked_opening_count: number;
   readonly blocked_door_count: number;
   readonly blocked_door_ids: readonly string[];
@@ -28,9 +29,10 @@ interface ClearPathReport extends InteriorAccessReport {
   readonly passed: boolean;
 }
 
-interface CirculationGrid {
-  readonly bounds: InteriorBounds;
-  readonly partitionCells: ReadonlySet<number>;
+interface CirculationGrid extends Pick<
+  StructuralOccupancy,
+  'bounds' | 'partitionCells' | 'gridSolids' | 'unsupportedFloor' | 'floorSupports'
+> {
   /** Row-major connected region id per interior cell; 0 is impassable. */
   readonly regions: Int32Array;
   /** Row-major free height in blocks above the floor per interior cell. */
@@ -73,6 +75,20 @@ const rasterizeBox = (box: SubVoxelBoxIR, b: InteriorBounds, headroom: Float64Ar
   }
 };
 
+const rasterizeCellSolids = (
+  spans: readonly { readonly y0: number; readonly y1: number }[] | undefined,
+  floorY: number,
+  current: number,
+): number => {
+  if (!spans) return current;
+  let free = current;
+  for (const { y0, y1 } of spans) {
+    if (y1 <= floorY) continue;
+    free = Math.min(free, Math.max(0, y0 - floorY));
+  }
+  return free;
+};
+
 const rasterizeHeadroom = (
   structure: StructuralOccupancy,
   boxes: readonly SubVoxelBoxIR[],
@@ -82,9 +98,18 @@ const rasterizeHeadroom = (
   for (const box of boxes) rasterizeBox(box, b, headroom);
   for (let z = b.z0; z <= b.z1; z += 1) {
     for (let x = b.x0; x <= b.x1; x += 1) {
+      const idx = cellIndex(b, x, z);
       const k = packCellKey(x, z);
-      if (structure.partitionCells.has(k) || structure.stairs.stepCells.has(k))
-        headroom[cellIndex(b, x, z)] = 0;
+      if (
+        !isInsideBounds(b, x, z) ||
+        structure.unsupportedFloor.has(k) ||
+        structure.partitionCells.has(k) ||
+        structure.stairs.stepCells.has(k)
+      ) {
+        headroom[idx] = 0;
+        continue;
+      }
+      headroom[idx] = rasterizeCellSolids(structure.gridSolids.get(k), b.floorY, headroom[idx]!);
     }
   }
   return headroom;
@@ -231,15 +256,39 @@ const requiredClearanceCells = (room: InteriorRoomInput, floorY: number): readon
   ),
 ];
 
-const minClearanceHeadroom = (room: InteriorRoomInput, grid: CirculationGrid): number => {
+const clearanceHeadroom = (
+  room: InteriorRoomInput,
+  grid: CirculationGrid,
+): Pick<ClearPathReport, 'min_headroom_b' | 'comfortable_headroom_ratio'> => {
   const { bounds, headroom_b, clear_path_cells } = grid;
   let min = Number.POSITIVE_INFINITY;
-  const reduceCell = ([x, , z]: IntVec3): void => {
-    min = Math.min(min, isInsideBounds(bounds, x, z) ? headroom_b[cellIndex(bounds, x, z)]! : 0);
+  let comfortable = 0;
+  const heightAt = ([x, , z]: IntVec3): number =>
+    isInsideBounds(bounds, x, z) ? headroom_b[cellIndex(bounds, x, z)]! : 0;
+  for (const cell of clear_path_cells) {
+    const height = heightAt(cell);
+    min = Math.min(min, height);
+    if (height >= 3) comfortable += 1;
+  }
+  // Required thresholds also affect the physical minimum, even when unreachable.
+  for (const cell of requiredClearanceCells(room, bounds.floorY)) {
+    min = Math.min(min, heightAt(cell));
+  }
+  return {
+    min_headroom_b: Number.isFinite(min) ? min : 0,
+    comfortable_headroom_ratio: comfortable / Math.max(1, clear_path_cells.length),
   };
-  clear_path_cells.forEach(reduceCell);
-  requiredClearanceCells(room, bounds.floorY).forEach(reduceCell);
-  return Number.isFinite(min) ? min : 0;
+};
+
+const countInteriorCells = (b: InteriorBounds): number => {
+  if (b.shape !== 'octagon') return boundsWidth(b) * boundsDepth(b);
+  let count = 0;
+  for (let z = b.z0; z <= b.z1; z += 1) {
+    for (let x = b.x0; x <= b.x1; x += 1) {
+      if (isInsideBounds(b, x, z)) count += 1;
+    }
+  }
+  return count;
 };
 
 const validateClearPath = (
@@ -261,10 +310,10 @@ const validateClearPath = (
     access.blocked_seat_ids.length +
     access.blocked_station_ids.length +
     access.blocked_story_ids.length;
-  const finalHeadroom = minClearanceHeadroom(room, grid);
+  const headroom = clearanceHeadroom(room, grid);
   return {
-    walkable_ratio: clear_path_cells.length / Math.max(1, grid.regions.length),
-    min_headroom_b: finalHeadroom,
+    walkable_ratio: clear_path_cells.length / Math.max(1, countInteriorCells(grid.bounds)),
+    ...headroom,
     blocked_opening_count: blockedOpenings,
     blocked_door_count: blocked.doors.length,
     blocked_door_ids: blocked.doors,
@@ -275,7 +324,7 @@ const validateClearPath = (
       blockedOpenings === 0 &&
       blockedSeats === 0 &&
       blockedStairs === 0 &&
-      finalHeadroom >= MIN_VANILLA_HEADROOM_BLOCKS &&
+      headroom.min_headroom_b >= MIN_VANILLA_HEADROOM_BLOCKS &&
       clear_path_cells.length > 0,
   };
 };
@@ -294,6 +343,9 @@ export const buildCirculationSnapshot = (
   const grid: CirculationGrid = {
     bounds,
     partitionCells,
+    gridSolids: structure.gridSolids,
+    unsupportedFloor: structure.unsupportedFloor,
+    floorSupports: structure.floorSupports,
     regions,
     headroom_b,
     clear_path_cells,

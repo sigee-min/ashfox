@@ -98,7 +98,7 @@ const compileWithQueries = (
   const voxelAt = gridQuery.voxelAt;
   const voxel = mock.fn(voxelAt);
   let roofReads: IntVec3[] = [];
-  const bindSolids = blockPhysics.gridCellSolids;
+  const bindSolids = blockPhysics.gridOccupancyQuery;
   // Count only reconciliation reads, before the later audit binds its final-grid queries.
   const audit = mock.fn((grid: Parameters<typeof bindSolids>[0]) => {
     roofReads = voxel.mock.calls.flatMap(({ arguments: [, x, y, z] }) =>
@@ -108,7 +108,7 @@ const compileWithQueries = (
   });
   try {
     assert.ok(Reflect.set(gridQuery, 'voxelAt', voxel));
-    assert.ok(Reflect.set(blockPhysics, 'gridCellSolids', audit));
+    assert.ok(Reflect.set(blockPhysics, 'gridOccupancyQuery', audit));
     compileEvaluatedInteriors(
       state,
       [{ ownerPath: FILE, op: interior(explicitVolume) }],
@@ -118,7 +118,7 @@ const compileWithQueries = (
     assert.equal(audit.mock.callCount(), 1);
     return { upperQueries, roofReads };
   } finally {
-    Reflect.set(blockPhysics, 'gridCellSolids', bindSolids);
+    Reflect.set(blockPhysics, 'gridOccupancyQuery', bindSolids);
     Reflect.set(gridQuery, 'voxelAt', voxelAt);
   }
 };

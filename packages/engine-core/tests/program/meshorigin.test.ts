@@ -40,8 +40,8 @@ structure origin_fixture {
       floor = stone; wall = stone; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
-        mount a { asset = lamp; at = (3, 1, 3); facing = east; }
-        mount b { asset = lamp; at = (5, 1, 5); facing = west; }
+        mount a { asset = lamp; at = (3, -2, 3); facing = east; }
+        mount b { asset = lamp; at = (5, -2, 5); facing = west; }
       }
     }
   }

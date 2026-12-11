@@ -204,9 +204,9 @@ export const evaluateInteriorSemanticGates = (
   room: InteriorRoomInput,
   snapshot: CirculationSnapshot,
 ): readonly SemanticAuditGateResult[] => {
-  const { bounds, partitionCells, reachable } = snapshot;
+  const { reachable } = snapshot;
   const ctx: InteriorAccessContext = {
-    env: { room, bounds, partitionCells },
+    env: { room, ...snapshot },
     props: room.props ?? [],
     reachable,
   };

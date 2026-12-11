@@ -59,9 +59,9 @@ structure blacksmith {
         platform work_dais {
           on = north; size = (4, 2); height = 0.25b; step_facing = south;
           anvil forge_anvil { size = (1, 1); }
-          table anvil_bench { size = (2, 1); }
-          story hearth_prep { on = anvil_bench; }
         }
+        table anvil_bench { on = west; size = (2, 1); }
+        story hearth_prep { on = anvil_bench; }
         wall_line {
           on = east;
           quench_trough quench_tub { size = (2, 1); }

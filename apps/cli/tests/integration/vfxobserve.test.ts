@@ -28,7 +28,10 @@ const verifyCapture = async (
   const start = mock.method(renderer, 'start', async () => {});
   const mediaBytes = Buffer.from([1, 2, 3, 4]);
   const mime = fixture.gif ? 'image/gif' : 'image/png';
-  const expectedLoad = 'AshfoxObserver.load(' + encodeTransportJson({ vfx: payload }) + ')';
+  const expectedLoad =
+    'AshfoxObserver.load(JSON.parse(' +
+    JSON.stringify(encodeTransportJson({ vfx: payload })) +
+    '))';
   const failure = new Error('renderer failure');
   let failCapture = false;
   const evaluate = mock.method(renderer, 'evaluate', async (expression: string) => {

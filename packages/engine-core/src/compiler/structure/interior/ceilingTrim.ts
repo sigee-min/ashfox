@@ -1,5 +1,10 @@
 import type { IntVec3 } from '../../../project/structure/contract';
-import { SUBVOXEL_UNITS_PER_BLOCK, type CeilingStyle, type SubVoxelBoxIR } from './contract';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type CeilingFinish,
+  type CeilingStyle,
+  type SubVoxelBoxIR,
+} from './contract';
 import { subvoxelBox, type BoxBounds6, type TileTuple } from './shellTrim';
 import { packCellKey } from '../tiles/voxelKey';
 
@@ -372,7 +377,9 @@ export const emitCeiling = (
   p: TileTuple,
   stripColor?: string,
   stairHeadroomCells: ReadonlySet<number> = new Set(),
+  ceilingFinish: CeilingFinish = 'full',
 ): readonly SubVoxelBoxIR[] => {
+  if (ceilingFinish === 'exposed') return [];
   const rect = [(from[0] + 1) * U, to[0] * U, (from[2] + 1) * U, to[2] * U, to[1] * U] as const;
   if (style === 'open_truss') return emitOpenTrussPlates(rect, p, stairHeadroomCells);
   return [

@@ -8,12 +8,12 @@ import {
   type StructureStairMeta,
 } from '../contract';
 import { voxelAt } from '../gridQuery';
-import { gridCellSolids } from '../meta/blockPhysics';
+import { gridOccupancyQuery, type GridOccupancyQuery } from '../meta/blockPhysics';
 import { putVoxel, resolvePaletteEntry } from '../ops/jigsaw';
 import { assertCatalogTile } from '../tiles/blockCheck';
 import { describeBlockState } from '../tiles/blocks';
 import { IDENTITY_FRAME, type EvalState, type FrameTransform } from '../weather/weathering';
-import { evaluateInteriorAudit, type InteriorAuditInput } from './audit';
+import { evaluateInteriorAudit } from './audit';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveVolumeSpec,
@@ -337,13 +337,15 @@ const sampleRoomPalette = (state: EvalState, room: StructureRoomMeta): InteriorR
   };
 };
 
-/** A compiled room whose audit waits until every room has carved the shared voxel grid. */
-interface InteriorRoomDraft {
-  readonly compiled: Omit<CompiledInteriorRoom, 'audit'>;
-  readonly auditInput: Omit<InteriorAuditInput, 'solids'>;
+/** Room lowered and reconciled into the shared voxel grid, ready for occupancy and layout. */
+interface PreparedInteriorRoom {
+  readonly ownerPath: string;
+  readonly room: StructureRoomMeta;
+  readonly ctx: ReturnType<typeof lowerInteriorAstToInput>;
+  readonly volumes: ReturnType<typeof buildSculptedVolumes>;
 }
 
-const compileSingleInterior = (
+const prepareInteriorRoom = (
   state: EvalState,
   ownerPath: string,
   op: FramedInteriorRoomOp,
@@ -351,60 +353,20 @@ const compileSingleInterior = (
   roomOpenings: readonly StructureOpeningMeta[],
   rooms: readonly StructureRoomMeta[],
   roomStairs: readonly InteriorStairSpan[],
-): InteriorRoomDraft => {
+): PreparedInteriorRoom => {
   const roomPalette = sampleRoomPalette(state, room);
   const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed, roomStairs, roomPalette);
   assertAuthoredTiles(ownerPath, ctx.roomInput);
   const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);
   const volumes = buildSculptedVolumes(ctx.roomInput, thickWalls);
   reconcileRoomVoxels(state, ownerPath, volumes, roomOpenings, room, rooms, ctx.roomInput);
-  const structure = resolveStructuralOccupancy(ctx.roomInput, volumes.boxes);
-  const shell = buildInteriorShell(ctx.roomInput, structure, collectCorbelCandidates(room));
-  const solved = solveInteriorLayout(ctx.roomInput, structure, shell.boxes);
-  const ir: InteriorSubVoxelIR = {
-    room_id: ctx.roomInput.room_id,
-    units_per_block: SUBVOXEL_UNITS_PER_BLOCK,
-    boxes: solved.boxes,
-    clear_path_cells: solved.circulation.clear_path_cells,
-    corbel_blocked_cells: shell.corbel_blocked_cells,
-  };
-  for (const box of ir.boxes) assertCatalogTile(ownerPath, box.tile_id);
-  const sunShafts =
-    ctx.sunShaftConfig.enabled === false
-      ? []
-      : generateInteriorSunShafts(ctx.roomInput, ctx.sunShaftConfig);
-  const { resolved_room: resolved, hooks } = solved;
-  const nbtLowering = lowerInteriorToVanillaNbt(resolved, ir);
-  const playableMeta = emitPlayableInteriorMeta(resolved, ir, hooks, room.acousticSpace);
-  const auditInput = {
-    room: resolved,
-    ir,
-    circulation: solved.circulation,
-    sunShafts,
-    playableMeta,
-    nbt: nbtLowering,
-  };
-  const compiled = {
-    room_id: ctx.roomInput.room_id,
-    input: ctx.roomInput,
-    ir,
-    contact_ao_strength: resolveContactAoStrength(
-      ctx.roomInput.style_dna.mood,
-      ctx.contactAoStrength,
-    ),
-    sun_shafts: sunShafts,
-    window_panes: solved.window_panes,
-    nbt_lowering: nbtLowering,
-    playable_meta: playableMeta,
-    custom_mounts: resolveMountAliases(state, ownerPath, solved.custom_mounts),
-  };
-  return { compiled, auditInput };
+  return { ownerPath, room, ctx, volumes };
 };
 
 const disambiguateRoomLights = (
-  compiled: InteriorRoomDraft['compiled'],
+  compiled: Omit<CompiledInteriorRoom, 'audit'>,
   occ: number,
-): InteriorRoomDraft['compiled'] => {
+): Omit<CompiledInteriorRoom, 'audit'> => {
   if (occ === 0) return compiled;
   const oldPrefix = `${compiled.room_id}:`;
   const newPrefix = `${compiled.room_id}_${occ}:`;
@@ -424,6 +386,67 @@ const disambiguateRoomLights = (
   };
 };
 
+const finalizeInteriorRoom = (
+  state: EvalState,
+  prepared: PreparedInteriorRoom,
+  physics: GridOccupancyQuery,
+  occ: number,
+): CompiledInteriorRoom => {
+  const { ownerPath, room, ctx, volumes } = prepared;
+  const structure = resolveStructuralOccupancy(ctx.roomInput, volumes.boxes, {
+    physics,
+    shape: room.shape,
+  });
+  const shell = buildInteriorShell(ctx.roomInput, structure, collectCorbelCandidates(room));
+  const solved = solveInteriorLayout(ctx.roomInput, structure, shell.boxes, state.rootPath);
+  const ir: InteriorSubVoxelIR = {
+    room_id: ctx.roomInput.room_id,
+    units_per_block: SUBVOXEL_UNITS_PER_BLOCK,
+    boxes: solved.boxes,
+    clear_path_cells: solved.circulation.clear_path_cells,
+    corbel_blocked_cells: shell.corbel_blocked_cells,
+  };
+  for (const box of ir.boxes) assertCatalogTile(ownerPath, box.tile_id);
+  const sunShafts =
+    ctx.sunShaftConfig.enabled === false
+      ? []
+      : generateInteriorSunShafts(ctx.roomInput, ctx.sunShaftConfig);
+  const nbtLowering = lowerInteriorToVanillaNbt(solved.resolved_room, ir);
+  const playableMeta = emitPlayableInteriorMeta(
+    solved.resolved_room,
+    ir,
+    solved.hooks,
+    room.acousticSpace,
+  );
+  const compiled = disambiguateRoomLights(
+    {
+      room_id: ctx.roomInput.room_id,
+      input: ctx.roomInput,
+      ir,
+      contact_ao_strength: resolveContactAoStrength(
+        ctx.roomInput.style_dna.mood,
+        ctx.contactAoStrength,
+      ),
+      sun_shafts: sunShafts,
+      window_panes: solved.window_panes,
+      nbt_lowering: nbtLowering,
+      playable_meta: playableMeta,
+      custom_mounts: resolveMountAliases(state, ownerPath, solved.custom_mounts),
+    },
+    occ,
+  );
+  const audit = evaluateInteriorAudit({
+    room: solved.resolved_room,
+    ir,
+    circulation: solved.circulation,
+    solids: structure.solidAt,
+    sunShafts,
+    playableMeta,
+    nbt: nbtLowering,
+  });
+  return { ...compiled, audit };
+};
+
 /** Compiles all declared ashfox 1 interior ops against evaluated rooms & openings. */
 export const compileEvaluatedInteriors = (
   state: EvalState,
@@ -437,8 +460,7 @@ export const compileEvaluatedInteriors = (
   stairs: readonly StructureStairMeta[] = [],
 ): readonly CompiledInteriorRoom[] => {
   const fixturesByRoom = indexRoomFixtures(rooms, openings, stairs);
-  const roomCounts = new Map<string, number>();
-  const drafts: InteriorRoomDraft[] = [];
+  const prepared: PreparedInteriorRoom[] = [];
   for (const { ownerPath, op, frame } of specs) {
     const fixtures = fixturesByRoom.get(op.room);
     if (!fixtures) {
@@ -446,22 +468,23 @@ export const compileEvaluatedInteriors = (
     }
     const { room } = fixtures;
     const transformedOp = transformInteriorOpByFrame(op, frame ?? IDENTITY_FRAME, room);
-    const { compiled, auditInput } = compileSingleInterior(
-      state,
-      ownerPath,
-      transformedOp,
-      room,
-      fixtures.openings,
-      rooms,
-      fixtures.stairs,
+    prepared.push(
+      prepareInteriorRoom(
+        state,
+        ownerPath,
+        transformedOp,
+        room,
+        fixtures.openings,
+        rooms,
+        fixtures.stairs,
+      ),
     );
-    const occ = roomCounts.get(compiled.room_id) ?? 0;
-    roomCounts.set(compiled.room_id, occ + 1);
-    drafts.push({ compiled: disambiguateRoomLights(compiled, occ), auditInput });
   }
-  const solids = gridCellSolids(state);
-  return drafts.map(({ compiled, auditInput }) => ({
-    ...compiled,
-    audit: evaluateInteriorAudit({ ...auditInput, solids }),
-  }));
+  const physics = gridOccupancyQuery(state);
+  const roomCounts = new Map<string, number>();
+  return prepared.map((item) => {
+    const occ = roomCounts.get(item.ctx.roomInput.room_id) ?? 0;
+    roomCounts.set(item.ctx.roomInput.room_id, occ + 1);
+    return finalizeInteriorRoom(state, item, physics, occ);
+  });
 };

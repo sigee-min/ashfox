@@ -13,6 +13,7 @@ import {
 } from './grammar';
 import {
   BASEBOARD_STYLES,
+  CEILING_FINISHES,
   CEILING_STYLES,
   FLOOR_PATTERN_STYLES,
   MOLDING_STYLES,
@@ -121,6 +122,7 @@ const ARCH_KEYS = new Set([
   'wainscot',
   'molding',
   'ceiling',
+  'ceiling_finish',
   'trim_tile',
   'accent_color',
   'strip_light_color',
@@ -146,6 +148,13 @@ const parseArchBlock = (stmt: AshfoxNamedBlock, file: string): InteriorArchAst =
   const wainscot = readOptAttrEnum(attrs.wainscot, WAINSCOT_STYLES, file, stmt.span, 'wainscot');
   const molding = readOptAttrEnum(attrs.molding, MOLDING_STYLES, file, stmt.span, 'molding');
   const ceiling = readOptAttrEnum(attrs.ceiling, CEILING_STYLES, file, stmt.span, 'ceiling');
+  const ceiling_finish = readOptAttrEnum(
+    attrs.ceiling_finish,
+    CEILING_FINISHES,
+    file,
+    stmt.span,
+    'ceiling_finish',
+  );
   const trim_tile = asOptStr(file, stmt.span, attrs.trim_tile, 'trim_tile');
   const accent_color = asOptStr(file, stmt.span, attrs.accent_color, 'accent_color');
   const strip_light_color = asOptStr(file, stmt.span, attrs.strip_light_color, 'strip_light_color');
@@ -155,6 +164,7 @@ const parseArchBlock = (stmt: AshfoxNamedBlock, file: string): InteriorArchAst =
     ...(wainscot ? { wainscot } : {}),
     ...(molding ? { molding } : {}),
     ...(ceiling ? { ceiling } : {}),
+    ...(ceiling_finish ? { ceiling_finish } : {}),
     ...(trim_tile ? { trim_tile } : {}),
     ...(accent_color ? { accent_color } : {}),
     ...(strip_light_color ? { strip_light_color } : {}),

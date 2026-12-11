@@ -55,5 +55,16 @@ export const openGridOf = (room: InteriorRoomInput) => {
     }
   }
   const open = (x: number, z: number): boolean => reachable.has(packCellKey(x, z));
-  return { structure, grid: { bounds, partitionCells, reachable }, open };
+  return {
+    structure,
+    grid: {
+      bounds,
+      partitionCells,
+      gridSolids: structure.gridSolids,
+      unsupportedFloor: structure.unsupportedFloor,
+      floorSupports: structure.floorSupports,
+      reachable,
+    },
+    open,
+  };
 };

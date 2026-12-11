@@ -13,6 +13,7 @@ import {
 import { loadModelGlbScene, type ModelGlbMetaOptions } from '@ashfox/render-core';
 import { AshfoxEquipError, collectAnchors } from '../../../../library/sdk/three/adapters/v185';
 import { collectMemoryDependencies, sealObservation } from '../../src/observe/prepare';
+import { resolveRenderEquipment } from '../../src/observe/equipment';
 import { readInput } from '../../src/observe/read';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -401,6 +402,51 @@ const main = async (): Promise<void> => {
   try {
     const hostPath = path.join(tmp, 'guard.ashfox');
     fs.writeFileSync(hostPath, BIPED_HOST_SRC);
+    fs.writeFileSync(path.join(tmp, 'helm.glb'), helm.glbBytes);
+    for (const slot of ['__proto__', 'constructor', 'unknown_slot']) {
+      const equipment = await resolveRenderEquipment(
+        readInput(
+          JSON.parse(JSON.stringify({ file: hostPath, equipment: { [slot]: 'helm.glb' } })),
+        ),
+        CLI,
+        new AbortController().signal,
+      );
+      await assert.rejects(
+        loadModelGlbScene(biped.document, { glbMeta: biped.glbMeta, equipment }),
+        (e: unknown) => e instanceof AshfoxEquipError && e.code === 'equip.unknown-socket',
+      );
+      for (const fromJson of [false, true]) {
+        const reply = spawnSync(
+          process.execPath,
+          [
+            CLI,
+            'render',
+            ...(fromJson ? ['--input-json'] : [hostPath, '--equip', `${slot}=missing.glb`]),
+          ],
+          {
+            encoding: 'utf8',
+            input: fromJson
+              ? JSON.stringify({ file: hostPath, equipment: { [slot]: 'missing.glb' } })
+              : undefined,
+            timeout: 120_000,
+          },
+        );
+        assert.equal(reply.status, 2, reply.stderr);
+        assert.match(reply.stderr, /Equipment file not found:/);
+      }
+      const duplicate = spawnSync(
+        process.execPath,
+        [CLI, 'render', '--input-json', '--equip', `${slot}=helm.glb`],
+        {
+          encoding: 'utf8',
+          input: JSON.stringify({ file: hostPath, equipment: { [slot]: 'helm.glb' } }),
+          timeout: 120_000,
+        },
+      );
+      assert.equal(duplicate.status, 2, duplicate.stderr);
+      assert.ok(duplicate.stderr.includes(`Duplicate equipment slot: ${slot}`));
+    }
+
     const badSyntax = spawnSync(
       process.execPath,
       [CLI, 'render', hostPath, '--equip', 'noequals'],
