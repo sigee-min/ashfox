@@ -1,5 +1,5 @@
 import { clamp01, clampByte, compareText } from '@ashfox/internal-contracts';
-import { publishReadonly, readonlyCache } from '../../../readonlyBuffer';
+import { publishReadonly, readonlyByteCache, readonlyCache } from '../../../readonlyBuffer';
 import { deepFreeze } from '../../../immutable';
 import type { TextureAsset, TexturePbrMaterial, TextureRaster } from '../../../model/texture';
 import type { StructureDensity } from '../../../project/structure/contract';
@@ -65,10 +65,7 @@ const renderSidesForLayer = (layer: AtlasBatchLayer): TextureAsset['renderSides'
   layer === 'cutout' || layer === 'translucent' ? 'double' : 'auto';
 
 const TILE_TEX_CACHE = new Map<string, TextureAsset>();
-const PACKED_ATLAS_CACHE = new Map<
-  string,
-  { readonly asset: TextureAsset; readonly rects: readonly (readonly [string, AtlasSubRect])[] }
->();
+const PACKED_ATLAS_CACHE_BYTES = 64 * 1024 * 1024;
 
 const textureViews = (asset: TextureAsset) =>
   [asset.pbr?.baseColor?.rgba, asset.pbr?.metallicRoughness?.rgba, asset.pbr?.normal?.rgba].filter(
@@ -76,7 +73,10 @@ const textureViews = (asset: TextureAsset) =>
   );
 
 const tileCacheBoundary = readonlyCache(TILE_TEX_CACHE, textureViews);
-const packedCacheBoundary = readonlyCache(PACKED_ATLAS_CACHE, ({ asset }) => textureViews(asset));
+const packedCacheBoundary = readonlyByteCache<{
+  readonly asset: TextureAsset;
+  readonly rects: readonly (readonly [string, AtlasSubRect])[];
+}>(PACKED_ATLAS_CACHE_BYTES, ({ asset }) => textureViews(asset));
 
 const cachedSurface = (tileId: string, seed: number) =>
   cachedProceduralStructureTile(tileId, STRUCTURE_TILE_PX, seed);
@@ -236,7 +236,7 @@ const buildPackedLayerAtlas = (
     blitSurface(sheet, cachedSurface(tileId, seed), px0, py0, 1);
   }
   const asset = encodeSheetAsset(textureId, layer, sheet, true);
-  if (PACKED_ATLAS_CACHE.size < 64) packedCacheBoundary.set(cacheKey, { asset, rects: layerRects });
+  packedCacheBoundary.set(cacheKey, { asset, rects: layerRects });
   return cloneTex(asset);
 };
 

@@ -90,25 +90,38 @@ const verifyChecks = (cache: object, key: string, views: readonly PublishedView[
   }
 };
 
+const checkedCacheGet = <T>(
+  cache: Map<string, T>,
+  key: string,
+  viewsOf: (value: T) => readonly PublishedView[],
+): T | undefined => {
+  const value = cache.get(key);
+  if (!checkCache()) return value;
+  if (value !== undefined) verifyChecks(cache, key, viewsOf(value));
+  else if (cache.has(key)) verifyChecks(cache, key, []);
+  return value;
+};
+
 /** The shared insertion/hit boundary for caches owning native typed-array views. */
 export const readonlyCache = <T>(
   cache: Map<string, T> | undefined,
   viewsOf: (value: T) => readonly PublishedView[],
 ) => ({
   get(key: string): T | undefined {
-    if (!cache) return undefined;
-    const value = cache.get(key);
-    if (!checkCache()) return value;
-    if (value !== undefined) verifyChecks(cache, key, viewsOf(value));
-    else if (cache.has(key)) verifyChecks(cache, key, []);
-    return value;
+    return cache && checkedCacheGet(cache, key, viewsOf);
   },
   set(key: string, value: T): void {
     if (!cache) return;
     const views = viewsOf(value);
     for (const view of views) publishReadonly(view);
     if (checkCache()) recordChecks(cache, key, views);
+    else cacheChecks.get(cache)?.delete(key);
     cache.set(key, value);
+  },
+  delete(key: string): void {
+    if (!cache) return;
+    cacheChecks.get(cache)?.delete(key);
+    cache.delete(key);
   },
   clear(): void {
     if (!cache) return;
@@ -116,3 +129,47 @@ export const readonlyCache = <T>(
     cache.clear();
   },
 });
+
+/** Owns a byte-budgeted LRU of published views; evictions also release diagnostic references. */
+export const readonlyByteCache = <T>(
+  maxBytes: number,
+  viewsOf: (value: T) => readonly PublishedView[],
+) => {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError('Invalid byte budget');
+  type Entry = { readonly value: T; readonly bytes: number };
+  const entries = new Map<string, Entry>();
+  const boundary = readonlyCache(entries, (entry) => viewsOf(entry.value));
+  let residentBytes = 0;
+  const promote = (key: string, entry: Entry): void => {
+    entries.delete(key);
+    entries.set(key, entry);
+  };
+  const remove = (key: string, entry: Entry): void => {
+    boundary.delete(key);
+    residentBytes -= entry.bytes;
+  };
+  return {
+    get(key: string): T | undefined {
+      const entry = boundary.get(key);
+      if (!entry) return undefined;
+      promote(key, entry);
+      return entry.value;
+    },
+    set(key: string, value: T): void {
+      const bytes = viewsOf(value).reduce((sum, view) => sum + view.byteLength, 0);
+      const previous = entries.get(key);
+      if (bytes > maxBytes) {
+        if (previous) remove(key, previous);
+        return;
+      }
+      const entry = { value, bytes };
+      boundary.set(key, entry);
+      if (previous) promote(key, entry);
+      residentBytes += bytes - (previous?.bytes ?? 0);
+      while (residentBytes > maxBytes) {
+        const [oldestKey, oldest] = entries.entries().next().value!;
+        remove(oldestKey, oldest);
+      }
+    },
+  };
+};

@@ -33,6 +33,7 @@ import {
   loadStdLibsCached,
   sliceShowcaseWorkspaceCached,
 } from '../support/workspacecache';
+import { verifyPackedAtlasCache } from '../support/packedcache';
 
 const STD_LIBS = loadStdLibsCached();
 
@@ -464,6 +465,7 @@ const main = async (): Promise<void> => {
   verifyPublicationBoundary();
   verifyCompleteCacheChecks();
   verifyAtlasSliceBoundary();
+  withMode('test', verifyPackedAtlasCache);
   await verifyShowcaseBitExact();
   verifyEvalAndTileCacheIsolation();
   runBenchmarks();
