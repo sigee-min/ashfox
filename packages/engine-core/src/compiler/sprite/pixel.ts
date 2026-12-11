@@ -1,9 +1,7 @@
 import type { SpriteGrain, SpriteShade } from '../../project/sprite/contract';
-import type { SpritePixelEvidence } from './contract';
 import { evaluatePattern, type PatternSample, type PreparedPattern } from './patterns';
 import { sampleRampLut, type RampLut } from './ramp';
-import { evaluateMaterialShade, finalTone, grainDelta } from './shade';
-import { createPixelEvidence } from './track';
+import { evaluateMaterialShade, finalTone, grainDelta, type PreparedShadeLight } from './shade';
 
 export interface PixelPaintContext {
   readonly shadeOnly: boolean;
@@ -11,11 +9,11 @@ export interface PixelPaintContext {
   readonly ramps: ReadonlyMap<string, RampLut>;
 }
 
-interface ShadedPixelInput {
+interface CellSampleInput {
   readonly x: number;
   readonly y: number;
-  readonly shadeX?: number;
-  readonly shadeY?: number;
+  readonly shadeX: number;
+  readonly shadeY: number;
   readonly lx: number;
   readonly ly: number;
   readonly bw: number;
@@ -28,24 +26,26 @@ interface ShadedPixelInput {
   readonly hasSpine: boolean;
   readonly materialId: string;
   readonly shade: SpriteShade;
+  readonly preparedLight: PreparedShadeLight | null;
   readonly grain: SpriteGrain;
   readonly pattern: PreparedPattern | undefined;
   readonly overlayOnly: boolean;
-  readonly prevBaseTone: number | null;
-  readonly owner: SpritePixelEvidence | null;
+  readonly needsShade: boolean;
+  readonly needsGrain: boolean;
 }
 
-interface ShadedPixelResult {
-  readonly r: number;
-  readonly g: number;
-  readonly b: number;
+export interface SharedCellSample {
+  readonly pat: PatternSample;
+  readonly baseLut: RampLut;
+  readonly patLut: RampLut;
   readonly baseTone: number;
-  readonly material: string;
+  readonly specBoost: number;
+  readonly rawGrainDelta: number;
+  readonly grainTone: number;
   readonly usedPattern: boolean;
-  readonly evidence: SpritePixelEvidence | null;
 }
 
-const evalPixelPattern = (input: ShadedPixelInput): PatternSample =>
+const evalPixelPattern = (input: CellSampleInput): PatternSample =>
   input.pattern
     ? evaluatePattern(
         input.pattern,
@@ -59,7 +59,8 @@ const evalPixelPattern = (input: ShadedPixelInput): PatternSample =>
       )
     : { active: true, material: input.materialId, toneDelta: 0 };
 
-const resolvePixelRgb = (
+/** Resolve continuous OKLab-interpolated RGB color for one shaded SDF tone sample. */
+export const resolvePixelRgb = (
   baseLut: RampLut,
   patLut: RampLut,
   tone: number,
@@ -88,55 +89,52 @@ const resolvePixelRgb = (
   return [r, g, b];
 };
 
-const ownedPixelEvidence = (
-  owner: SpritePixelEvidence | null,
-  material: string,
-  base: number,
-  tone: number,
-): SpritePixelEvidence | null => (owner ? createPixelEvidence(owner, material, base, tone) : null);
-
-/** Resolve continuous OKLab-interpolated RGB color and evidence for one shaded SDF pixel. */
-export const computeShadedPixel = (
-  ctx: PixelPaintContext,
-  input: ShadedPixelInput,
-): ShadedPixelResult | null => {
+/**
+ * Evaluate deterministic pattern, base shade, and optional grain once per covered cell
+ * so all stage canvases share the invariant material computation.
+ */
+export const evaluateCellSample = (
+  ramps: ReadonlyMap<string, RampLut>,
+  input: CellSampleInput,
+): SharedCellSample | null => {
   const pat = evalPixelPattern(input);
   if (input.overlayOnly && !pat.active) return null;
-  if (input.overlayOnly && input.prevBaseTone === 0 && input.pattern?.spec.kind !== 'crack') {
-    return null;
+  const baseLut = ramps.get(input.materialId)!;
+  const patLut = ramps.get(pat.material) ?? baseLut;
+  let baseTone = 2;
+  let specBoost = 0;
+  if (!input.overlayOnly && input.needsShade) {
+    const shaded = evaluateMaterialShade({
+      shade: input.shade,
+      preparedLight: input.preparedLight,
+      x: input.shadeX,
+      y: input.shadeY,
+      lx: input.lx,
+      ly: input.ly,
+      bw: input.bw,
+      bh: input.bh,
+      sdfDist: input.sdfDist,
+      gradX: input.gradX,
+      gradY: input.gradY,
+      spineT: input.spineT,
+      spinePerp: input.spinePerp,
+      hasSpine: input.hasSpine,
+    });
+    baseTone = Math.max(0, Math.min(4, shaded.tone + pat.toneDelta));
+    specBoost = shaded.specBoost;
   }
-  const baseLut = ctx.ramps.get(input.materialId)!;
-  const patLut = ctx.ramps.get(pat.material) ?? baseLut;
-  const shaded = input.overlayOnly
-    ? { tone: input.prevBaseTone ?? 2, specBoost: 0 }
-    : evaluateMaterialShade({
-        shade: input.shade,
-        x: input.shadeX ?? input.x,
-        y: input.shadeY ?? input.y,
-        lx: input.lx,
-        ly: input.ly,
-        bw: input.bw,
-        bh: input.bh,
-        sdfDist: input.sdfDist,
-        gradX: input.gradX,
-        gradY: input.gradY,
-        spineT: input.spineT,
-        spinePerp: input.spinePerp,
-        hasSpine: input.hasSpine,
-      });
-  const base = Math.max(0, Math.min(4, shaded.tone + pat.toneDelta));
-  const rawDelta = pat.isMortar ? 0 : grainDelta(input.grain, input.x, input.y);
-  const tone = ctx.shadeOnly ? base : finalTone(base, rawDelta);
-  const [r, g, b] = ctx.silhouetteRgb
-    ? ctx.silhouetteRgb
-    : resolvePixelRgb(baseLut, patLut, tone, pat.blend, ctx.shadeOnly ? 0 : shaded.specBoost);
+  const hasGrain =
+    input.needsGrain && !pat.isMortar && input.grain.mode !== 'none' && input.grain.amount !== 0;
+  const rawGrainDelta = hasGrain ? grainDelta(input.grain, input.x, input.y) : 0;
+  const grainTone = input.overlayOnly ? baseTone : finalTone(baseTone, rawGrainDelta);
   return {
-    r,
-    g,
-    b,
-    baseTone: base,
-    material: pat.material,
+    pat,
+    baseLut,
+    patLut,
+    baseTone,
+    specBoost,
+    rawGrainDelta,
+    grainTone,
     usedPattern: input.pattern !== undefined && input.pattern.spec.kind !== 'solid',
-    evidence: ownedPixelEvidence(input.owner, pat.material, base, tone),
   };
 };

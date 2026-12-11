@@ -4,7 +4,7 @@ import { canonicalJsonString } from '../../src/canonicalJson';
 import { compileSpriteDocument, readSpriteDocument } from '../../src/index';
 import { sha256ByteDigest } from '../../src/provenance/digest';
 import type { SpriteDocument, SpriteLayer } from '../../src/project/sprite/contract';
-import { SILHOUETTE_RGB, type Canvas } from '../../src/compiler/sprite/canvas';
+import { paintSdfRegion, SILHOUETTE_RGB, type Canvas } from '../../src/compiler/sprite/canvas';
 import { applySmoothOutline } from '../../src/compiler/sprite/outline';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
 import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
@@ -227,53 +227,55 @@ const expectedCounts = measureSinglePassExpectedCounts(allOpsDoc);
 const { counts: actualCounts, doc: instrumentedDoc } = instrumentDocForSdfCounts(allOpsDoc);
 const ramps = buildMaterialRamps(instrumentedDoc.materials);
 
-const requireTrack = (): Record<string, unknown> => require('../../src/compiler/sprite/track');
-const requireCanvas = (): Record<string, unknown> => require('../../src/compiler/sprite/canvas');
-const requireOutline = (): Record<string, unknown> => require('../../src/compiler/sprite/outline');
+const spriteMod = (name: string): Record<string, unknown> =>
+  require(`../../src/compiler/sprite/${name}`);
 
 type AnyFn = (...args: unknown[]) => unknown;
 
 /**
- * track.ts is the only module that constructs evidence, telemetry drafts, and telemetry records.
- * Wraps its exports where the compiler calls them, so objects that are built and then discarded
- * still count, and attributes each call to the stage whose canvas is being painted.
+ * Wraps track.ts, canvas/outline entrypoints, and shading/pattern/grain/RGB evaluators to verify
+ * single-pass per-cell evaluation across all four stage canvases and final-only tracking.
  */
-const paintWithTrackingCounts = (
-  paint: () => ReturnType<typeof paintSpriteStages>,
-): {
-  readonly staged: ReturnType<typeof paintSpriteStages>;
-  readonly calls: ReadonlyMap<string, number>;
-  readonly canvases: ReadonlySet<Canvas>;
-} => {
+const paintWithTrackingCounts = <T>(paint: () => T) => {
   const calls = new Map<string, number>();
+  const evals = new Map<string, number>();
   const canvases = new Set<Canvas>();
   let stage = 'shared';
   const restores: (() => void)[] = [];
-  const replace = (
-    target: Record<string, unknown>,
-    name: string,
-    wrap: (original: AnyFn) => AnyFn,
-  ): void => {
+  const replace = (target: Record<string, unknown>, name: string, wrap: (fn: AnyFn) => AnyFn) => {
     const original = target[name] as AnyFn;
     target[name] = wrap(original);
     restores.push(() => {
       target[name] = original;
     });
   };
-  const enterStage =
-    (original: AnyFn): AnyFn =>
-    (...args) => {
+  try {
+    replace(spriteMod('canvas'), 'paintSdfRegion', (original) => (...args) => {
+      for (const canvas of args[0] as readonly Canvas[]) canvases.add(canvas);
+      evals.set('paintSdfRegion', (evals.get('paintSdfRegion') ?? 0) + 1);
+      return original(...args);
+    });
+    replace(spriteMod('outline'), 'applySmoothOutline', (original) => (...args) => {
       const canvas = args[0] as Canvas;
       canvases.add(canvas);
       stage = canvas.stage;
       const result = original(...args);
       stage = 'shared';
       return result;
-    };
-  try {
-    replace(requireCanvas(), 'paintSdfRegion', enterStage);
-    replace(requireOutline(), 'applySmoothOutline', enterStage);
-    const track = requireTrack();
+    });
+    for (const [m, fn] of [
+      ['patterns', 'evaluatePattern'],
+      ['shade', 'prepareShadeLight'],
+      ['shade', 'evaluateMaterialShade'],
+      ['shade', 'grainDelta'],
+      ['pixel', 'resolvePixelRgb'],
+    ] as const) {
+      replace(spriteMod(m), fn, (original) => (...args) => {
+        evals.set(fn, (evals.get(fn) ?? 0) + 1);
+        return original(...args);
+      });
+    }
+    const track = spriteMod('track');
     for (const name of Object.keys(track)) {
       replace(track, name, (original) => (...args) => {
         const key = `${stage}:${name}`;
@@ -281,13 +283,13 @@ const paintWithTrackingCounts = (
         return original(...args);
       });
     }
-    return { staged: paint(), calls, canvases };
+    return { staged: paint(), calls, evals, canvases };
   } finally {
     for (const restore of restores) restore();
   }
 };
 
-const { staged, calls, canvases } = paintWithTrackingCounts(() =>
+const { staged, calls, evals, canvases } = paintWithTrackingCounts(() =>
   paintSpriteStages(instrumentedDoc, ramps),
 );
 
@@ -300,14 +302,26 @@ for (const stage of ['silhouette', 'shade', 'grain']) {
   const stageCalls = [...calls].filter(([key]) => key.startsWith(`${stage}:`));
   assert.deepEqual(stageCalls, [], `${stage} must not construct evidence or collect telemetry`);
 }
-assert.ok(calls.get('final:createPixelEvidence')! > 0);
-assert.equal(calls.get('final:recordShadedPixel'), calls.get('final:createPixelEvidence'));
+const finalShadedPixels = calls.get('shared:createPixelEvidence')!;
+assert.ok(finalShadedPixels > 0);
+assert.equal(calls.get('shared:recordShadedPixel'), finalShadedPixels);
 // One draft, one published record, one owner record per layer, and one containment scan for the
 // single clipped shape; a draft or scan for any raster-only stage would raise these counts.
 assert.equal(calls.get('shared:createTelemetryDraft'), 1);
 assert.equal(calls.get('shared:finishTelemetry'), 1);
 assert.equal(calls.get('shared:createLayerEvidence'), allOpsDoc.item.layers.length);
 assert.equal(calls.get('shared:recordClipOverflow'), 1);
+// Multi-stage sharing: light prep once per non-overlay SDF layer; pattern/shade/grain at most once
+// per covered cell across all 4 stages; RGB never resolved for silhouette and shared by grain/final.
+assert.equal(evals.get('paintSdfRegion'), 5);
+assert.equal(evals.get('prepareShadeLight'), 3);
+assert.ok(evals.get('evaluatePattern')! > 0 && evals.get('evaluatePattern')! <= finalShadedPixels);
+assert.ok(
+  evals.get('evaluateMaterialShade')! > 0 &&
+    evals.get('evaluateMaterialShade')! <= finalShadedPixels,
+);
+assert.ok(evals.get('grainDelta')! > 0 && evals.get('grainDelta')! <= finalShadedPixels);
+assert.ok(evals.get('resolvePixelRgb')! <= finalShadedPixels * 2);
 assert.deepEqual(
   [...canvases].map((c) => [c.stage, c.evidence !== null, c.telemetry !== null]),
   [
@@ -434,5 +448,51 @@ for (const size of [64, 128]) {
   assert.equal(atCorner(size - 1, 0), 0);
   assert.equal(atCorner(0, size - 1), 0);
 }
+
+// 4. Verify zero color/grain computation in silhouette stage and zero grain in shade stage.
+const bodyLayer = allOpsDoc.item.layers[0] as Extract<SpriteLayer, { readonly op: 'shape' }>;
+const bodyRegion = rasterizeSdfLayer(
+  (px, py) => evalShapeSdf(bodyLayer.shape, px, py, 64, 64, bodyLayer.mirror),
+  64,
+  64,
+  shapeBounds(bodyLayer.shape, 64, 64, bodyLayer.mirror),
+);
+const runIsolated = (stage: 'silhouette' | 'shade') => {
+  const c: Canvas = {
+    width: 64,
+    height: 64,
+    stage,
+    rgba: new Float32Array(64 * 64 * 4),
+    evidence: null,
+    baseTones: null,
+    telemetry: null,
+    pixelCtx: {
+      shadeOnly: stage === 'shade',
+      silhouetteRgb: stage === 'silhouette' ? SILHOUETTE_RGB : null,
+      ramps,
+    },
+  };
+  return paintWithTrackingCounts(() =>
+    paintSdfRegion(
+      [c],
+      bodyRegion,
+      bodyLayer.material,
+      bodyLayer.shade,
+      bodyLayer.grain,
+      undefined,
+      null,
+    ),
+  ).evals;
+};
+const sil = runIsolated('silhouette');
+assert.equal(
+  (sil.get('evaluateMaterialShade') ?? 0) +
+    (sil.get('grainDelta') ?? 0) +
+    (sil.get('resolvePixelRgb') ?? 0),
+  0,
+);
+const shd = runIsolated('shade');
+assert.equal(shd.get('grainDelta'), undefined);
+assert.ok((shd.get('evaluateMaterialShade') ?? 0) > 0 && (shd.get('resolvePixelRgb') ?? 0) > 0);
 
 console.log('sprite geometry reuse ok');
