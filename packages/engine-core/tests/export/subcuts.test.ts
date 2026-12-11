@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import type { GltfDocument } from '../../src/export/targets/gltf/contract';
+import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import type {
   WorldCaveSegment,
   WorldCompiledCave,
@@ -165,10 +167,35 @@ for (const [i, chunk] of chunks.entries()) {
   assert.ok(chunk.subBinBytes && repeated.subBinBytes);
   assert.equal(Buffer.compare(chunk.subBinBytes, repeated.subBinBytes), 0, 'subterranean bytes');
   assert.ok(chunk.metaJson === repeated.metaJson, 'metadata bytes');
+  const doc = parseGlbContainer<GltfDocument>(chunk.glbBytes)?.gltf;
+  assert.ok(doc?.meshes && doc.materials && doc.accessors);
+  const { meshes, materials, accessors } = doc;
+  const waterPrimitives = meshes
+    .flatMap((mesh) => mesh.primitives)
+    .filter(
+      (prim) => prim.material !== undefined && materials[prim.material]?.name === 'world_water',
+    );
+  assert.equal(waterPrimitives.length, 3, 'water in all three LODs');
+  for (const [lod, { attributes }] of waterPrimitives.entries()) {
+    for (const key of ['_SKY_ACCESS', '_SKY_EXPOSURE'] as const) {
+      const index = attributes[key];
+      // The fully exposed coarsest water primitive in chunk 1 needs no sky streams.
+      if (i === 1 && lod === 2) {
+        assert.equal(index, undefined, key);
+        continue;
+      }
+      assert.ok(index !== undefined, key);
+      const accessor = accessors[index]!;
+      assert.equal(accessor.count, accessors[attributes.POSITION]!.count);
+      assert.equal(accessor.componentType, 5121);
+      assert.equal(accessor.normalized, true);
+    }
+  }
 }
 // Grass-side relief uses the full soil depth (0.02m) in the serialized POM array.
 // Additive _LIGHT_BAKE follows greedy geometry and meshopt remapping without light splits (#688).
 // Canonical surface layers add terrain material extras to each chunk GLB (#796).
+// Sheltered water now serializes separate cave sky access and above-ground rain exposure.
 assert.deepEqual(chunks.map(digestChunk), [
   '821e8600038859718756b0c335598741612f1a58dfbd1dd6e44d3dff0a9695a3',
   '5348a46c84e526dc41d3b02439a4523e67e9634fc52d65097a675358c6849a7e',

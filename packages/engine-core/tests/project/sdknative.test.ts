@@ -93,7 +93,8 @@ assert.match(
   bodyOf(csActor, 'public void Initialize('),
   /IndexHierarchy\(\); ValidateAnchors\(hooks\);/,
 );
-assert.doesNotMatch(csActor, /transform\.Find\(|\.Find\(/);
+// Shader.Find resolves a shader asset, not a hierarchy node; keep every other Find forbidden.
+assert.doesNotMatch(csActor, /(?<!\bShader)\.Find\(/);
 assert.match(
   bodyOf(csActor, 'private Transform FindBoneTransform('),
   /_bones\.TryGetValue\(leaf, out var tr\)/,
