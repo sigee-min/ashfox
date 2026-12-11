@@ -80,47 +80,143 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
 		return sm
 
+	# Imported glTF PBR materials use one isolated actor variant per mesh/surface.
 	func _build_actor_shader_mat(bm: BaseMaterial3D) -> ShaderMaterial:
-		var code: String = ASHFOX_WORLD_SCATTER_SHADER
+		var code: String = ASHFOX_WORLD_SCATTER_SHADER.replace(", fog_disabled", "").replace("uniform vec4 albedo_col =", "uniform vec4 albedo_col : source_color =")
+		var filters := ["filter_nearest", "filter_linear", "filter_nearest_mipmap", "filter_linear_mipmap", "filter_nearest_mipmap_anisotropic", "filter_linear_mipmap_anisotropic"]
+		code = code.replace("filter_nearest_mipmap", filters[bm.texture_filter])
+		if not bm.texture_repeat:
+			code = code.replace("repeat_enable", "repeat_disable")
+		if bm.no_depth_test:
+			code = code.replace("render_mode ", "render_mode depth_test_disabled, ")
 		if bm.cull_mode == BaseMaterial3D.CULL_DISABLED:
 			code = code.replace("cull_back", "cull_disabled")
 		elif bm.cull_mode == BaseMaterial3D.CULL_FRONT:
 			code = code.replace("cull_back", "cull_front")
-		if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR or bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_HASH:
+		var modes := ["blend_mix", "blend_add", "blend_sub", "blend_mul", "blend_premul_alpha"]
+		code = code.replace("render_mode ", "render_mode " + modes[bm.blend_mode] + ", ")
+		if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
 			code = code.replace("ROUGHNESS = rough;", "ROUGHNESS = rough; ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = actor_alpha_cutoff;")
+		elif bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_HASH:
+			code = code.replace("ROUGHNESS = rough;", "ROUGHNESS = rough; ALPHA = c.a; ALPHA_HASH_SCALE = actor_alpha_hash_scale;")
 		elif bm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 			code = code.replace("ROUGHNESS = rough;", "ROUGHNESS = rough; ALPHA = c.a;")
+			if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS:
+				code = code.replace("render_mode ", "render_mode depth_prepass_alpha, ")
+		if bm.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_ALWAYS:
+			code = code.replace("render_mode ", "render_mode depth_draw_always, ")
+		elif bm.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_DISABLED:
+			code = code.replace("render_mode ", "render_mode depth_draw_never, ")
+		if bm.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+			code = code.replace("render_mode ", "render_mode unshaded, ")
 		var sh := Shader.new()
 		sh.code = code
 		var sm := ShaderMaterial.new()
 		sm.shader = sh
 		sm.resource_name = bm.resource_name
+		sm.render_priority = bm.render_priority
 		sm.set_shader_parameter("actor_material", true)
 		sm.set_shader_parameter("has_albedo", bm.albedo_texture != null)
 		sm.set_shader_parameter("has_normal", bm.normal_enabled and bm.normal_texture != null)
 		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 		sm.set_shader_parameter("normal_tex", bm.normal_texture)
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
+		sm.set_shader_parameter("actor_vertex_color", bm.vertex_color_use_as_albedo)
+		sm.set_shader_parameter("actor_uv_scale", Vector2(bm.uv1_scale.x,bm.uv1_scale.y))
+		sm.set_shader_parameter("actor_uv_offset", Vector2(bm.uv1_offset.x,bm.uv1_offset.y))
 		sm.set_shader_parameter("actor_roughness", bm.roughness)
 		sm.set_shader_parameter("actor_metallic", bm.metallic)
+		sm.set_shader_parameter("actor_specular", bm.metallic_specular)
 		sm.set_shader_parameter("actor_normal_scale", bm.normal_scale)
 		sm.set_shader_parameter("actor_alpha_cutoff", bm.alpha_scissor_threshold)
+		sm.set_shader_parameter("actor_alpha_hash_scale", bm.alpha_hash_scale)
+		sm.set_shader_parameter("actor_metallic_tex", bm.metallic_texture)
+		sm.set_shader_parameter("actor_has_metallic_tex", bm.metallic_texture != null)
+		sm.set_shader_parameter("actor_metallic_channel", bm.metallic_texture_channel)
+		sm.set_shader_parameter("actor_roughness_tex", bm.roughness_texture)
+		sm.set_shader_parameter("actor_has_roughness_tex", bm.roughness_texture != null)
+		sm.set_shader_parameter("actor_roughness_channel", bm.roughness_texture_channel)
+		sm.set_shader_parameter("actor_emission_tex", bm.emission_texture)
+		sm.set_shader_parameter("actor_has_emission_tex", bm.emission_texture != null)
+		sm.set_shader_parameter("actor_emission", bm.emission if bm.emission_enabled else Color.BLACK)
+		sm.set_shader_parameter("actor_emission_energy", bm.emission_energy_multiplier if bm.emission_enabled else 0.0)
+		sm.set_shader_parameter("actor_emission_operator", bm.emission_operator)
+		sm.set_shader_parameter("actor_ao_tex", bm.ao_texture)
+		sm.set_shader_parameter("actor_has_ao", bm.ao_enabled and bm.ao_texture != null)
+		sm.set_shader_parameter("actor_ao_channel", bm.ao_texture_channel)
+		sm.set_shader_parameter("actor_ao_light_affect", bm.ao_light_affect)
+		if bm is ORMMaterial3D and bm.orm_texture != null:
+			sm.set_shader_parameter("actor_metallic_tex", bm.orm_texture)
+			sm.set_shader_parameter("actor_has_metallic_tex", true)
+			sm.set_shader_parameter("actor_metallic_channel", BaseMaterial3D.TEXTURE_CHANNEL_BLUE)
+			sm.set_shader_parameter("actor_roughness_tex", bm.orm_texture)
+			sm.set_shader_parameter("actor_has_roughness_tex", true)
+			sm.set_shader_parameter("actor_roughness_channel", BaseMaterial3D.TEXTURE_CHANNEL_GREEN)
+			sm.set_shader_parameter("actor_ao_tex", bm.orm_texture)
+			sm.set_shader_parameter("actor_has_ao", true)
+			sm.set_shader_parameter("actor_ao_channel", BaseMaterial3D.TEXTURE_CHANNEL_RED)
 		return sm
+
+	func _actor_shader_exposure_binding(mat: ShaderMaterial) -> String:
+		if mat.shader == null:
+			return ""
+		var uniforms: Dictionary = {}
+		for uniform in mat.shader.get_shader_uniform_list():
+			uniforms[uniform["name"]] = true
+		if not uniforms.has("uAshfoxSurfaceWetness"):
+			return ""
+		if uniforms.has("entity_sky_exposure"):
+			return "material"
+		# Query the engine's actual instance-uniform ABI on this shader alone, not
+		# the union of uniforms from unrelated surfaces of the actor mesh.
+		var probe := MeshInstance3D.new()
+		probe.mesh = BoxMesh.new()
+		probe.material_override = mat
+		var binding := ""
+		for uniform in RenderingServer.instance_geometry_get_shader_parameter_list(probe.get_instance()):
+			if uniform["name"] == "entity_sky_exposure":
+				binding = "instance"
+				break
+		probe.free()
+		return binding
 
 	func _bind_actor_mesh_wetness(mi: MeshInstance3D, exposure: float) -> void:
 		if mi.mesh == null:
 			return
-		for surface in range(mi.mesh.get_surface_count()):
+		# Variants and their binding modes live on the entity mesh.
+		var owned: Dictionary = mi.get_meta("ashfox_actor_wet_variants", {})
+		var count: int = 1 if mi.material_override != null else mi.mesh.get_surface_count()
+		for surface in range(count):
 			var mat := mi.get_active_material(surface)
-			if mat is BaseMaterial3D:
-				mat = _build_actor_shader_mat(mat)
+			var entry: Dictionary = owned.get(surface, {})
+			if not entry.has("material") or entry["material"] != mat:
+				var binding := ""
+				if mat is BaseMaterial3D:
+					mat = _build_actor_shader_mat(mat)
+					binding = "instance"
+				elif mat is ShaderMaterial:
+					binding = _actor_shader_exposure_binding(mat)
+					if not binding.is_empty():
+						mat = mat.duplicate() as ShaderMaterial
+				entry = {"material": mat, "binding": binding}
+				owned[surface] = entry
+				if binding.is_empty():
+					if mat is ShaderMaterial:
+						push_warning("Ashfox actor shader does not expose the wetness material ABI")
+					continue
 				if mi.material_override != null:
 					mi.material_override = mat
 				else:
 					mi.set_surface_override_material(surface, mat)
-			if mat is ShaderMaterial:
-				_apply_wetness_params_to_mat(mat)
-		mi.set_instance_shader_parameter("entity_sky_exposure", exposure)
+			var shader_mat := mat as ShaderMaterial
+			if entry["binding"] == "instance":
+				mi.set_instance_shader_parameter("entity_sky_exposure", exposure)
+			elif entry["binding"] == "material":
+				shader_mat.set_shader_parameter("entity_sky_exposure", exposure)
+			else:
+				continue
+			_apply_wetness_params_to_mat(shader_mat)
+		mi.set_meta("ashfox_actor_wet_variants", owned)
 
 	static func _build_flora_shader_mat(mat: Material, is_ground: bool = true, is_leaf_block: bool = false, sun_dir: Vector3 = Vector3(0.45, 0.78, -0.42)) -> ShaderMaterial:
 		if not (mat is BaseMaterial3D):

@@ -16,7 +16,7 @@ import { partitionScatterByCost } from '../../src/export/targets/gltf/world/worl
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { readAccessor } from './blockglb';
 
-// #362: scatter prop sky-exposure baked into TEXCOORD_1.x with shared base geometry across exposure splits.
+// #362: merged scatter uses TEXCOORD_1.x; GPU-instanced scatter keeps a split-free wire partition.
 const mkProp = (x: number, asset: WorldPropAsset = 'village_lantern'): InstancedWorldProp => ({
   asset,
   position: [x, 2, 3],
@@ -30,6 +30,16 @@ const sampler = (wx: number): number => (wx < 0 ? 0 : 1);
 assert.equal(samplePropSkyExposure(indoorProp, sampler), 0, 'indoor prop sky exposure = 0');
 assert.equal(samplePropSkyExposure(outdoorProp, sampler), 1, 'outdoor prop sky exposure = 1');
 assert.equal(samplePropSkyExposure(indoorProp), 1, 'unsampled prop defaults to open sky');
+const probe: number[] = [];
+samplePropSkyExposure({ ...indoorProp, rotationY: 1.4, scaleVec: [2, 0.3, 3] }, (x, y, z) => {
+  probe.push(x, y, z);
+  return 0.12;
+});
+assert.deepEqual(
+  probe,
+  [-4, 2.5, 3],
+  'scatter probe is the TRS origin plus world-local Y offset, regardless of asymmetric scaling and rotation',
+);
 
 // 1. Coalesced solid & emissive scatter meshes bake per-prop sky exposure into TEXCOORD_1.x.
 {

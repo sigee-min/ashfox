@@ -1,3 +1,4 @@
+import { SCATTER_WET_PROBE_Y } from '../../../../../../../library/sdk/spec/wetness';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { WorldPropAsset } from '../../../../compiler/world/village';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
@@ -36,10 +37,8 @@ export const samplePropSkyExposure = (
   sampler?: (wx: number, wy: number, wz: number) => number,
 ): number => {
   if (!sampler) return 1;
-  const [, sy] = instanceScale(inst);
-  const box = computeLocalPropBox(inst.asset);
-  const probeY = Math.min(0.5, Math.max(0.15, Math.max(0, box[4]) * sy * 0.5));
-  const raw = sampler(inst.position[0], inst.position[1] + probeY, inst.position[2]);
+  const [x, y, z] = inst.position;
+  const raw = sampler(Math.fround(x), Math.fround(y) + SCATTER_WET_PROBE_Y, Math.fround(z));
   return Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 1;
 };
 

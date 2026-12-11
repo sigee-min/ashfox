@@ -1,3 +1,4 @@
+import { queryChunkWetExposure } from '../../../../library/sdk/spec/wetness';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,6 @@ import { generateAllRuntimeSdks } from '../../src';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import {
   createAshfoxWorldAtmosphere,
-  queryChunkWetExposure,
   type AshfoxWorldChunkHandle,
 } from '../../../../library/sdk/three/adapters/v185';
 import { parseGlb, readAccessor } from '../program/blockglb';

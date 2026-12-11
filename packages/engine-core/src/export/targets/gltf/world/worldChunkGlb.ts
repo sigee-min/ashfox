@@ -38,6 +38,7 @@ import {
   type InstancedWorldProp,
 } from './worldScatter';
 import { appendCoalescedChunkScatter } from './worldScatterMerge';
+import type { PointExposureSampler } from './worldSkyExposure';
 import { hasWaterCascadeGeometry } from './worldWaterLook';
 
 const FLORA_CULL_DISTANCE_M = 132;
@@ -276,6 +277,7 @@ const assembleChunkNodes = (
   props: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
   built: ReturnType<typeof buildLodMeshes>,
+  scatterExposure?: PointExposureSampler,
 ) => {
   const nodes: GltfNode[] = [{ name }];
   const { children, tierNodes } = attachChunkLodHierarchy(
@@ -297,7 +299,7 @@ const assembleChunkNodes = (
           tierNodes,
           built.scatterMats,
           true,
-          lods.lod0.skyExposureSampler,
+          scatterExposure,
         )
       : { usesInstancing: false, lod0Draws: 0 };
   nodes[0]!.children = children;
@@ -317,6 +319,7 @@ const encodeChunkGlbBytes = (
   night: number,
   waterSettings?: AshfoxWaterSettings,
   aoStrength?: number,
+  scatterExposure?: PointExposureSampler,
 ) => {
   const [name, hasProps] = [`c_${cx}_${cz}`, props.length > 0];
   const writer = new GltfBinaryWriter({
@@ -349,6 +352,7 @@ const encodeChunkGlbBytes = (
     props,
     writer,
     built,
+    scatterExposure,
   );
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, built.meshes, slots, slots.materials, {
     usesInstancing,
@@ -374,6 +378,7 @@ export const buildSingleChunkGlb = (
   props: readonly InstancedWorldProp[],
   settings?: AshfoxSettingsOverride,
   lightBake = true,
+  scatterExposure?: PointExposureSampler,
 ) => {
   const chunkSize = product.heightfield.chunkSize;
   const lods = buildChunkLods(product, originX, originZ, settings, lightBake);
@@ -393,6 +398,7 @@ export const buildSingleChunkGlb = (
     worldWindowNight(product),
     resolved.water,
     resolved.world.aoStrength,
+    scatterExposure,
   );
   return {
     glbBytes,
@@ -400,6 +406,5 @@ export const buildSingleChunkGlb = (
     drawCallsLod0,
     boundsMin,
     boundsMax,
-    overhangColliders: lods.lod0.overhangColliders,
   };
 };

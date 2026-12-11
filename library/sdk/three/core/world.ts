@@ -8,6 +8,7 @@ import {
   DEFAULT_WETNESS_STATE,
   WETNESS_DYNAMICS,
   WetnessController,
+  queryChunkWetExposure,
   weatherRainTarget,
 } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
@@ -38,7 +39,6 @@ import {
   createShelterGridLookup,
   prepareDynamicEntityWetExposure,
   prepareDynamicLifeWetExposure,
-  queryChunkWetExposure,
   syncDynamicEntityWetExposure,
   syncDynamicLifeWetExposure,
 } from './worldWetExposure';

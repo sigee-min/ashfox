@@ -1,20 +1,30 @@
+import { queryChunkWetExposure } from '../../../../../library/sdk/spec/wetness';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { compileStructureUnits, parseStructureSource } from '../../../src';
+import { buildSingleChunkGlb } from '../../../src/export/targets/gltf/world/worldChunkGlb';
+import { encodeChunkHeightBin } from '../../../src/export/targets/gltf/world/worldChunk';
+import {
+  samplePropSkyExposure,
+  isInstancedWorldProp,
+  type InstancedWorldProp,
+} from '../../../src/export/targets/gltf/world/worldScatter';
 import type { WorldProduct } from '../../../src/compiler/world/contract';
 import { parseWorldSource } from '../../../src/project/world';
-import { buildWorldGltfBundle } from '../../../src/export/targets/gltf/world/worldGltf';
+import {
+  buildWorldChunkArtifact,
+  buildWorldGltfBundle,
+} from '../../../src/export/targets/gltf/world/worldGltf';
 import { GltfBinaryWriter } from '../../../src/export/targets/gltf/mesh/binary';
 import { encodeGlbContainer } from '../../../src/export/targets/gltf/mesh/glb';
 import { compileWaterPrimitives } from '../../../src/export/targets/gltf/world/worldWaterLook';
 import { buildVoxelRegionMesh } from '../../../src/export/targets/gltf/world/worldMesh';
 import { appendCoalescedChunkScatter } from '../../../src/export/targets/gltf/world/worldScatterMerge';
 import type { GltfMesh, GltfNode } from '../../../src/export/targets/gltf/contract';
-import { parseGlb, readAccessor } from '../../program/blockglb';
+import { parseGlb, readAccessor, readAccessorBytes } from '../../program/blockglb';
 import { compileTestWorld } from '../world';
 import {
   createShelterGridLookup,
-  queryChunkWetExposure,
   bindStaticScatterWetExposure,
 } from '../../../../../library/sdk/three/core/worldWetExposure';
 import type {
@@ -84,6 +94,150 @@ world wet_fixture {
       },
     ],
   };
+};
+
+const scatterPoints = [-0.1, 0.1, -7.9, 7.9, -4, -10] as const;
+const scattered = (product: WorldProduct, xs: readonly number[]): WorldProduct => ({
+  ...product,
+  scatters: xs.map((x, i) => ({
+    scatterName: 'fixture',
+    asset: 'village_barrels',
+    position: [x, 1.5, 8] as const,
+    rotationY: (i * Math.PI) / 3,
+    scale: 0.7 + i * 0.1,
+    biome: 'temperate_grass' as const,
+  })),
+});
+
+const assertOnlyScatterUvBytesChange = (actual: Uint8Array, baseline: Uint8Array) => {
+  const a = parseGlb(actual);
+  const b = parseGlb(baseline);
+  const masks = new Set(
+    a.doc.nodes
+      .filter((n) => n.name?.endsWith('_scatter'))
+      .map((n) => a.doc.meshes[n.mesh!]!.primitives[0]!.attributes.TEXCOORD_1),
+  );
+  assert.ok(masks.size > 0);
+  assert.deepEqual(a.doc.nodes, b.doc.nodes);
+  assert.deepEqual(a.doc.meshes, b.doc.meshes);
+  assert.deepEqual(a.doc.materials, b.doc.materials);
+  const size = (acc: (typeof a.doc.accessors)[number]) => ({
+    count: acc.count,
+    type: acc.type,
+    componentType: acc.componentType,
+    normalized: acc.normalized,
+  });
+  assert.deepEqual(
+    a.doc.accessors.map(size),
+    b.doc.accessors.map(size),
+    'no new accessor or vertex payload bytes',
+  );
+  for (let i = 0; i < a.doc.accessors.length; i++) {
+    const payload = readAccessorBytes(a.doc, a.bin, i);
+    const original = readAccessorBytes(b.doc, b.bin, i);
+    assert.equal(payload.byteLength, original.byteLength);
+    if (!masks.has(i)) assert.deepEqual(payload, original, 'unchanged non-mask wire accessor ' + i);
+  }
+};
+
+const verifyWorldScatter = (
+  product: WorldProduct,
+  query: (x: number, y: number, z: number) => number,
+): void => {
+  const instanced = scattered(product, [...scatterPoints, ...scatterPoints, ...scatterPoints]);
+  for (const cx of [0, 1]) {
+    const chunk = buildWorldChunkArtifact(instanced, cx, 1);
+    const { doc, bin } = parseGlb(chunk.glbBytes);
+    const nodes = doc.nodes.map((n) => n as GltfNode);
+    const instance = nodes.find((n) => n.extensions?.EXT_mesh_gpu_instancing)!;
+    assert.ok(instance, 'real world exporter retained cost-based GPU group');
+    const attrs = instance.extensions!.EXT_mesh_gpu_instancing!.attributes;
+    const tr = readAccessor(doc, bin, attrs.TRANSLATION);
+    const sc = readAccessor(doc, bin, attrs.SCALE!);
+    const ro = readAccessor(doc, bin, attrs.ROTATION!);
+    assert.ok(tr.length >= 9 && new Set(sc).size > 1);
+    const props = instanced.scatters
+      .filter((p): p is typeof p & InstancedWorldProp => isInstancedWorldProp(p))
+      .filter((p) => (p.position[0] < 0 ? 0 : 1) === cx);
+    const h = encodeChunkHeightBin(instanced, cx * 32 - 32, 0);
+    const baseline = buildSingleChunkGlb(instanced, cx, 1, cx * 32 - 32, 0, h.min, h.max, props);
+    assert.deepEqual(
+      chunk.glbBytes,
+      baseline.glbBytes,
+      'whole instanced world GLB is byte-identical: zero extra wire bytes',
+    );
+    const positions = readAccessor(
+      doc,
+      bin,
+      doc.meshes[instance.mesh!]!.primitives[0]!.attributes.POSITION!,
+    );
+    const geometry = new THREE.BufferGeometry().setAttribute(
+      'position',
+      new THREE.BufferAttribute(Float32Array.from(positions), 3),
+    );
+    const material = new THREE.MeshStandardMaterial();
+    const root = new THREE.Group();
+    const expected: number[] = [];
+    for (let i = 0; i < tr.length; i += 3)
+      expected.push(query(tr[i]!, tr[i + 1]! + 0.5, tr[i + 2]!));
+    for (let reload = 0; reload < 2; reload++) {
+      const mesh = new THREE.InstancedMesh(geometry, material, tr.length / 3);
+      mesh.userData.ashfoxRole = 'scatter_solid';
+      for (let i = 0; i < expected.length; i++) {
+        const at = i * 3;
+        mesh.setMatrixAt(
+          i,
+          new THREE.Matrix4().compose(
+            new THREE.Vector3(tr[at], tr[at + 1], tr[at + 2]),
+            new THREE.Quaternion(ro[i * 4], ro[i * 4 + 1], ro[i * 4 + 2], ro[i * 4 + 3]),
+            new THREE.Vector3(sc[at], sc[at + 1], sc[at + 2]),
+          ),
+        );
+      }
+      root.add(mesh);
+      const release = bindStaticScatterWetExposure(root, query);
+      const values = mesh.geometry.getAttribute('aAshfoxWetExposure');
+      assert.deepEqual(Array.from(values.array), expected.map(Math.fround));
+      release();
+      root.remove(mesh);
+    }
+    assert.equal(geometry.getAttribute('aAshfoxWetExposure'), undefined);
+    geometry.dispose();
+    material.dispose();
+  }
+  // Each coalesced instance is in the same real exporter path, with its exposure in existing UV1.
+  for (const x of scatterPoints) {
+    const cx = x < 0 ? 0 : 1;
+    const merged = scattered(product, [x]);
+    const chunk = buildWorldChunkArtifact(merged, cx, 1);
+    const { doc, bin } = parseGlb(chunk.glbBytes);
+    const node = doc.nodes.find((n) => n.name?.endsWith('_LOD0_scatter'))!;
+    assert.ok(node, 'one prop is merged rather than GPU instanced');
+    const uv = readAccessor(
+      doc,
+      bin,
+      doc.meshes[node.mesh!]!.primitives[0]!.attributes.TEXCOORD_1!,
+    );
+    const expected = query(Math.fround(x), 2, 8);
+    assert.ok(
+      uv.every((v, i) => Math.abs(v - (i % 2 ? 0 : expected)) < 2 / 65535),
+      'coalesced UV1 equals the same seam/eave query',
+    );
+    if (x === -7.9) {
+      const h = encodeChunkHeightBin(merged, cx * 32 - 32, 0);
+      const original = buildSingleChunkGlb(
+        merged,
+        cx,
+        1,
+        cx * 32 - 32,
+        0,
+        h.min,
+        h.max,
+        merged.scatters.filter((p): p is typeof p & InstancedWorldProp => isInstancedWorldProp(p)),
+      );
+      assertOnlyScatterUvBytesChange(chunk.glbBytes, original.glbBytes);
+    }
+  }
 };
 
 /** Same real exporter output serves TS, GDScript and .NET golden vectors. */
@@ -160,30 +314,11 @@ export const wetFixture = () => {
       );
     }
   }
-  const sampler = buildVoxelRegionMesh(product, -32, 0, 32, 1).skyExposureSampler!;
-  for (const x of [-4, -10])
-    assert.equal(sampler(x, 1.9, 8), query(x, 1.9, 8), 'runtime scatter and exporter agree');
-  const geo = new THREE.BoxGeometry(1, 1, 1);
-  const inst = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial(), 2);
-  inst.userData.ashfoxRole = 'scatter_solid';
-  inst.setMatrixAt(0, new THREE.Matrix4().makeTranslation(-4, 1.5, 8));
-  inst.setMatrixAt(1, new THREE.Matrix4().makeTranslation(-10, 1.5, 8));
-  const root = new THREE.Group();
-  root.add(inst);
-  const release = bindStaticScatterWetExposure(root, query);
-  const values = inst.geometry.getAttribute('aAshfoxWetExposure');
-  assert.deepEqual(
-    [values.getX(0), values.getX(1)],
-    [-4, -10].map((x) => sampler(x, 1.9, 8)),
-  );
-  assert.equal(geo.getAttribute('aAshfoxWetExposure'), undefined);
-  release();
-  geo.dispose();
-  (inst.material as THREE.Material).dispose();
-  return { manifest, golden, ...mixedWater() };
+  verifyWorldScatter(product, query);
+  return { manifest, golden, ...mixedWater(query) };
 };
 
-const mixedWater = () => {
+const mixedWater = (query: (x: number, y: number, z: number) => number) => {
   const writer = new GltfBinaryWriter();
   // Surface under roof plus a fully open cascade: the actual exporter intentionally omits the latter accessor.
   const prims = compileWaterPrimitives(
@@ -208,24 +343,34 @@ const mixedWater = () => {
   ];
   const nodes: GltfNode[] = [
     { name: 'mixed_water', mesh: 0, extras: { ashfoxRole: 'water' } },
-    { name: 'l0' },
-    { name: 'l1' },
-    { name: 'l2' },
+    { name: 'l0', extras: { ashfoxTier: 0 } },
+    { name: 'l1', extras: { ashfoxTier: 1 } },
+    { name: 'l2', extras: { ashfoxTier: 2 } },
   ];
+  const props: InstancedWorldProp[] = Array.from({ length: 12 }, (_, i) => ({
+    asset: 'village_lantern',
+    position: [scatterPoints[i % scatterPoints.length]!, 1.5, 8],
+    rotationY: (i * Math.PI) / 3,
+    scale: 1,
+    scaleVec: [0.5 + i * 0.1, 0.7, 1.2],
+  }));
   appendCoalescedChunkScatter(
-    Array.from({ length: 12 }, (_, i) => ({
-      asset: 'village_lantern' as const,
-      position: [[-0.1, -4, -10][i % 3]!, 1.5, 8] as const,
-      rotationY: 0,
-      scale: 1,
-    })),
+    props,
     'scatter',
     writer,
     meshes,
     nodes,
     [1, 2, 3],
     { solid: 2, emissive: -1 },
+    true,
+    query,
   );
+  const scatterGolden = props.map((p) => ({
+    x: Math.fround(p.position[0]),
+    y: Math.fround(p.position[1]),
+    z: Math.fround(p.position[2]),
+    exposure: samplePropSkyExposure(p, query),
+  }));
   const binary = writer.toUint8Array();
   const glb = encodeGlbContainer(
     {
@@ -255,5 +400,5 @@ const mixedWater = () => {
         ? null
         : Array.from(readAccessor(doc, bin, prim.attributes._SKY_EXPOSURE)),
   }));
-  return { glb, parts };
+  return { glb, parts, scatterGolden };
 };

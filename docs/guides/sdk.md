@@ -61,6 +61,9 @@ runtime.update(dt);
 - `runtime.spawnVfx(id, anchor)` (Three.js) resolves a game-pack `kind: "vfx"` entry (`id` or `vfx.<id>`), returns a handle with `stop()`, retires `once` effects at their `durationSeconds` and keeps `loop` effects alive until stopped or their owning actor is disposed. Motion `vfx` cues and damage-state `breakVfx` use the same path. An id with no `kind: "vfx"` entry is reported through `onDiagnostic` (an uncaught error when no handler is set) and draws nothing.
 - `runtime.loadWorld(idOrUrl)` (Three.js), `runtime.LoadWorldFromJson(...)` / `LoadWorldFromStreamingAssets(...)` (Unity), and `runtime.load_world(...)` (Godot) mount compiled `world_horizon.glb` + optional `world_canopy.glb`, stream `chunks/c_x_z.glb` + `.nav.bin` / `.height.bin` around cameras via `streamAround` / `ChunksInRadius` / `chunks_in_radius`, drive time-of-day/weather state (`setTimeStage`, `setWeather`, `getActiveNightLights`), query `findPath` / `isWalkableAt` navigation and `zonesAt` / `rollEncounter`, and dispose chunks cleanly on `dispose()`.
 
+- Rain wetness belongs to the world that owns the actor or equipment. Native glTF PBR material variants retain authored textures, emission, alpha cutoff and culling; a Godot custom actor shader must expose material uniform `uAshfoxSurfaceWetness` and either a material or instance uniform `entity_sky_exposure` to participate. Unsupported custom shaders are left untouched and diagnosed.
+- Static scatter samples its exported instance origin plus 0.5 m in world-local Y using the same collider/subterranean roof query as dynamic entities. It adds no per-instance GLB data; the adapters rebuild the exposure buffer when a chunk streams in. Unity submits the owning world's wetness and the appropriate scatter LOD separately for every rendering camera, including cameras without the MainCamera tag.
+
 ## Engine contract
 
 All three SDKs follow the same rules, so one asset behaves the same in every engine:

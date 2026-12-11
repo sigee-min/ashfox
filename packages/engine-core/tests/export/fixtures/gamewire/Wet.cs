@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Ashfox.Runtime;
+using UnityEngine;
 
 static void Check(bool result, string message)
 {
@@ -50,7 +51,7 @@ Check(AshfoxWetBinding.EntityExposure(-4,1,8,Roof)==0f && AshfoxWetBinding.Entit
 Check(AshfoxWetBinding.EntityExposure(-10,1,8,Roof)==1f && AshfoxWetBinding.EntityExposure(-4,1,8,Roof)==0f,"actor/equipment movement");
 foreach(var x in new[]{-0.1f,-4f,-10f})
 {
-    var sampleY=1.5f+AshfoxWetBinding.ScatterProbeOffset(1f);
+    var sampleY=1.5f+AshfoxSdkTuning.ScatterWetProbeY;
     Check(Roof(x,sampleY,8)==(x>=-8?0f:1f),"scatter bind-time roof sampler");
 }
 var destroyed=new List<object>();
@@ -58,4 +59,195 @@ first.Release(destroyed.Add);
 Check(destroyed.SequenceEqual(new[]{clone}) && !destroyed.Contains(imported),"borrowed imported material destroyed");
 second.Release(destroyed.Add);
 Check(destroyed.SequenceEqual(new[]{clone,otherWorldClone}),"variant ownership crossed worlds");
+// Import the real exported mesh/primitive streams and expand EXT_mesh_gpu_instancing exactly
+// as a Unity glTF importer would. The SDK, not the test importer, binds masks, materials and LOD.
+var bytes=File.ReadAllBytes("mixed.bin");
+int jsonLength=BitConverter.ToInt32(bytes,12), binStart=28+jsonLength;
+using var gltf=JsonDocument.Parse(bytes.AsMemory(20,jsonLength));
+var document=gltf.RootElement;
+int Num(JsonElement e,string key,int fallback=0)=>e.TryGetProperty(key,out var value)?value.GetInt32():fallback;
+float[] Accessor(int index)
+{
+    var acc=document.GetProperty("accessors")[index];
+    var view=document.GetProperty("bufferViews")[Num(acc,"bufferView")];
+    int type=Num(acc,"componentType"), count=Num(acc,"count");
+    int n=acc.GetProperty("type").GetString() switch {"SCALAR"=>1,"VEC2"=>2,"VEC3"=>3,"VEC4"=>4,_=>throw new Exception("fixture accessor")};
+    int width=type==5121?1:type==5123||type==5122?2:4;
+    int stride=Num(view,"byteStride",n*width), start=binStart+Num(view,"byteOffset")+Num(acc,"byteOffset");
+    var values=new float[count*n];
+    for(int i=0;i<count;i++) for(int c=0;c<n;c++)
+    {
+        int off=start+i*stride+c*width;
+        values[i*n+c]=type switch {5121=>bytes[off],5123=>BitConverter.ToUInt16(bytes,off),5122=>BitConverter.ToInt16(bytes,off),5125=>BitConverter.ToUInt32(bytes,off),5126=>BitConverter.ToSingle(bytes,off),_=>throw new Exception("fixture component")};
+    }
+    return values;
+}
+var sharedWater=new Material(Shader.Find("Ashfox/WorldWater")){name="world_water"};
+var sharedCascade=new Material(sharedWater){name="world_water_cascade"};
+sharedWater.SetFloat("_AshfoxHasSkyExposure",0);
+sharedCascade.SetFloat("_AshfoxHasSkyExposure",0);
+var sharedScatter=new Material(Shader.Find("Imported/PBR")){name="world_scatter"};
+var importedMaterials=new[]{sharedWater,sharedCascade,sharedScatter};
+(Mesh,Material[]) ImportMesh(int index,string name)
+{
+    var primitives=document.GetProperty("meshes")[index].GetProperty("primitives");
+    var vertices=new List<Vector3>(); var indices=new List<int>();var mats=new List<Material>();
+    foreach(var primitive in primitives.EnumerateArray())
+    {
+        float[] pos=Accessor(primitive.GetProperty("attributes").GetProperty("POSITION").GetInt32());
+        int offset=vertices.Count;
+        for(int i=0;i<pos.Length;i+=3)vertices.Add(new Vector3(-pos[i],pos[i+1],pos[i+2]));
+        indices.AddRange(Accessor(Num(primitive,"indices")).Select(v=>(int)v+offset));
+        mats.Add(importedMaterials[Num(primitive,"material")]);
+    }
+    var mesh=new Mesh{name=name,vertices=vertices.ToArray(),triangles=indices.ToArray(),subMeshCount=mats.Count};
+    var min=vertices.Aggregate(Vector3.Min); var max=vertices.Aggregate(Vector3.Max);
+    mesh.bounds=new Bounds((min+max)*.5f,max-min);
+    mesh.SetUVs(2,vertices.Select(_=>new Vector2(.7f,.23f)).ToList());
+    return (mesh,mats.ToArray());
+}
+GameObject ImportNode(int index,Transform parent)
+{
+    var node=document.GetProperty("nodes")[index];string name=node.GetProperty("name").GetString();
+    var go=new GameObject(name);go.transform.SetParent(parent,false);
+    if(node.TryGetProperty("mesh",out var meshIndex))
+    {
+        var (mesh,mats)=ImportMesh(meshIndex.GetInt32(),name);
+        if(node.TryGetProperty("extensions",out var extensions) && extensions.TryGetProperty("EXT_mesh_gpu_instancing",out var gpu))
+        {
+            var attrs=gpu.GetProperty("attributes");var tr=Accessor(Num(attrs,"TRANSLATION"));var sc=Accessor(Num(attrs,"SCALE"));var ro=Accessor(Num(attrs,"ROTATION"));
+            for(int i=0;i<tr.Length;i+=3)
+            {
+                var child=new GameObject("instance_"+i/3);child.transform.SetParent(go.transform,false);
+                child.transform.localPosition=new Vector3(-tr[i],tr[i+1],tr[i+2]);child.transform.localScale=new Vector3(sc[i],sc[i+1],sc[i+2]);
+                int q=i/3*4;child.transform.localRotation=new Quaternion(ro[q],-ro[q+1],-ro[q+2],ro[q+3]);
+                child.AddComponent<MeshFilter>().sharedMesh=mesh;child.AddComponent<MeshRenderer>().sharedMaterials=mats;
+            }
+        }
+        else {go.AddComponent<MeshFilter>().sharedMesh=mesh;go.AddComponent<MeshRenderer>().sharedMaterials=mats;}
+    }
+    if(node.TryGetProperty("children",out var children))foreach(var child in children.EnumerateArray())ImportNode(child.GetInt32(),go.transform);
+    return go;
+}
+GameObject ImportChunk()
+{
+    var chunk=new GameObject("chunk");
+    foreach(var n in document.GetProperty("scenes")[0].GetProperty("nodes").EnumerateArray())ImportNode(n.GetInt32(),chunk.transform);
+    return chunk;
+}
+var runtime=new GameObject("runtime").AddComponent<AshfoxRuntime>();
+var worldA=runtime.LoadWorldFromJson(manifest.GetRawText());
+var worldB=runtime.LoadWorldFromJson(manifest.GetRawText());
+worldA.RegisterChunk(1,1,new GameObject("neighbor"));
+worldB.RegisterChunk(1,1,new GameObject("neighbor"));
+GameObject Register(AshfoxWorldHandle world)
+{
+    var chunk=ImportChunk();
+    world.RegisterChunk(0,1,chunk,glb:bytes);
+    var water=chunk.transform.Find("mixed_water").gameObject;
+    var mf=water.GetComponent<MeshFilter>();
+    Check(mf.sharedMesh.subMeshCount==2,"actual mixed primitive mesh");
+    var uv=mf.sharedMesh.uv3;
+    Check(uv.Length==mf.sharedMesh.vertexCount && uv.Take(parts[0].Item1).All(v=>v.x==0) && uv.Skip(parts[0].Item1).All(v=>v.x==-1) && uv.All(v=>Math.Abs(v.y-.23f)<1e-6f),"RegisterChunk bound mixed UV3 mask and retained Y");
+    var mats=water.GetComponent<MeshRenderer>().sharedMaterials;
+    Check(mats.All(m=>m.GetFloat("_AshfoxHasSkyExposure")==1 && !ReferenceEquals(m,sharedWater) && !ReferenceEquals(m,sharedCascade)),"actual water materials own enabled exposure");
+    Check(chunk.GetComponentsInChildren<MeshRenderer>().Count(r=>!r.enabled)==36,"all imported scatter renderers replaced by draw batches");
+    return chunk;
+}
+var chunkA=Register(worldA);var chunkB=Register(worldB);
+Check(sharedWater.GetFloat("_AshfoxHasSkyExposure")==0 && sharedCascade.GetFloat("_AshfoxHasSkyExposure")==0,"imported water remains unmodified");
+worldA.SetWetness(rainIntensity:.8f,surfaceWetness:.9f,puddleCoverage:.6f,reflectionTier:"ssr");
+worldB.SetWetness(rainIntensity:.2f,surfaceWetness:.3f,puddleCoverage:.1f,reflectionTier:"off");
+worldA.UpdateWetness(.5f);
+worldB.UpdateWetness(.1f);
+var near=new GameObject("near").AddComponent<Camera>();
+near.transform.position=new Vector3(0,0,0);near.orthographic=true;near.orthographicSize=1;
+var far=new GameObject("far").AddComponent<Camera>();
+far.transform.position=new Vector3(0,0,1000);
+Camera.main=null;Camera.allCameras=new[]{near,far};
+var scatterGolden=root.GetProperty("scatterGolden").EnumerateArray().ToArray();
+float Expected(Vector4 pos)=>scatterGolden.First(p=>Math.Abs(p.GetProperty("x").GetSingle()+pos.x)<1e-5f && Math.Abs(p.GetProperty("z").GetSingle()-pos.z)<1e-5f).GetProperty("exposure").GetSingle();
+float[] Draw(AshfoxWorldHandle worldAOrB,bool both,Camera supplied=null)
+{
+    Graphics.Draws.Clear();runtime.Update(0f,supplied);
+    Check(Graphics.Draws.Count==(both?4:2),"one scatter draw per world per untagged camera");
+    var actual=new List<float>();
+    foreach(var draw in Graphics.Draws)
+    {
+        Check(draw.Camera==near || draw.Camera==far,"instanced draw targets its actual camera");
+        Check(draw.Camera==near ? !draw.Mesh.name.EndsWith("_LOD1")&&!draw.Mesh.name.EndsWith("_LOD2") : draw.Mesh.name.EndsWith("_LOD2"),"near and far camera submit distinct LOD tiers");
+        Check(draw.Material.shader.name=="Ashfox/WorldLeafBlock" && draw.Material.GetFloat("_IsOpaque")==1,"native scatter shader binding");
+        Check(draw.Matrices.Length==12,"whole GPU group preserved");
+        var wet=(float)draw.Properties["uAshfoxSurfaceWetness"];
+        var owner=Math.Abs(wet-worldA.GetWetness().surfaceWetness)<1e-6f ? worldA : worldB;
+        var state=owner.GetWetness();
+        Check(Math.Abs(wet-state.surfaceWetness)<1e-6f && Math.Abs((float)draw.Properties["uAshfoxPuddleCoverage"]-state.puddleCoverage)<1e-6f && Math.Abs((float)draw.Properties["uAshfoxRainIntensity"]-state.rainIntensity)<1e-6f,"owning-world wetness and puddles on actual draw");
+        Check((float)draw.Properties["uAshfoxReflectionTier"]==(owner==worldA?2f:0f),"owning-world reflection tier");
+        Check((float)draw.Properties["uAshfoxRippleTime"]==(owner==worldA?.5f:.1f),"owning-world ripple phase");
+        var exposures=(float[])draw.Properties["_AshfoxScatterSkyExposure"];
+        for(int i=0;i<draw.Matrices.Length;i++)
+        {
+            Check(Math.Abs(exposures[i]-Expected(draw.Matrices[i].GetColumn(3)))<1e-5f,"actual draw instance has exporter seam/eave sample");
+            if(owner==worldAOrB)actual.Add(exposures[i]);
+        }
+    }
+    Check(actual.Count==24,"two camera draws per owning world");
+    return actual.ToArray();
+}
+var before=Draw(worldA,true);
+worldA.UnloadChunk(0,1);
+Draw(worldB,false);
+chunkA=Register(worldA);
+Check(before.SequenceEqual(Draw(worldA,true)),"unload/reload rebuilds identical instance buffer values");
+Camera.allCameras=new[]{far};
+Check(before.SequenceEqual(Draw(worldA,true,near)),"explicit camera is submitted even if excluded from enabled-camera enumeration");
+Camera.allCameras=new[]{near,far};near.cullingMask=0;
+Graphics.Draws.Clear();runtime.Update(0f);
+Check(Graphics.Draws.Count==2 && Graphics.Draws.All(d=>d.Camera==far),"each camera retains its own layer visibility");
+near.cullingMask=-1;
+
+// Native actor and attached equipment retain nontrivial dry PBR channels and state at both wetness values.
+var texture=new Texture2D(2,2);
+Material Authored(bool transparent)
+{
+    var mat=new Material(Shader.Find("Universal Render Pipeline/Lit")){name="authored",renderQueue=transparent?3000:2450};
+    foreach(var key in new[]{"_BaseMap","_MetallicGlossMap","_BumpMap","_EmissionMap","_OcclusionMap"})mat.SetTexture(key,texture);
+    mat.SetColor("_BaseColor",new Color(.5f,.6f,.7f,.65f));mat.SetColor("_EmissionColor",new Color(.4f,.2f,.8f));
+    mat.SetTextureScale("_BaseMap",new Vector2(1.5f,2));mat.SetFloat("_Metallic",.7f);mat.SetFloat("_Smoothness",.63f);
+    mat.SetFloat("_Cutoff",.32f);mat.SetFloat("_AlphaClip",transparent?0:1);
+    mat.SetFloat("_Cull",0);mat.SetFloat("_SrcBlend",transparent?5:1);mat.SetFloat("_DstBlend",transparent?10:0);mat.SetFloat("_ZWrite",transparent?0:1);
+    mat.SetOverrideTag("RenderType",transparent?"Transparent":"TransparentCutout");
+    return mat;
+}
+GameObject Prefab(Material mat,bool anchor)
+{
+    var go=new GameObject("actor");go.AddComponent<MeshFilter>().sharedMesh=new Mesh{vertices=new[]{Vector3.zero,Vector3.up,Vector3.right}};
+    go.AddComponent<MeshRenderer>().sharedMaterial=mat;
+    if(anchor)new GameObject("anchor_chest").transform.SetParent(go.transform,false);
+    return go;
+}
+var actorOriginal=Authored(false);var armorOriginal=Authored(true);
+var actorPrefab=Prefab(actorOriginal,true);var armorPrefab=Prefab(armorOriginal,false);
+worldA.SetWetness(surfaceWetness:0);worldB.SetWetness(surfaceWetness:0);
+var actorA=runtime.Spawn("hero",actorPrefab,worldA,new Vector3(4,1,8),Quaternion.identity);
+var actorB=runtime.Spawn("hero",actorPrefab,worldB,new Vector3(10,1,8),Quaternion.identity);
+var armorA=actorA.Equip("chest",armorPrefab,"armor");var armorB=actorB.Equip("chest",armorPrefab,"armor");
+Material VerifyActor(AshfoxAssetActor actor,Material original,float wetness,float exposure)
+{
+    var mat=actor.GetComponent<MeshRenderer>().sharedMaterial;
+    Check(mat!=original && mat.shader.name=="Ashfox/WorldLeafBlock","actual actor variant");
+    Check(mat.GetTexture("_MainTex")==texture && mat.GetTexture("_MetallicGlossMap")==texture && mat.GetTexture("_BumpMap")==texture && mat.GetTexture("_EmissionMap")==texture && mat.GetTexture("_OcclusionMap")==texture,"authored PBR textures retained");
+    Check(mat.GetColor("_EmissionColor").Equals(original.GetColor("_EmissionColor")) && mat.GetColor("_Color").Equals(original.GetColor("_BaseColor")) && mat.GetTextureScale("_MainTex").Equals(original.GetTextureScale("_BaseMap")),"authored tint and UVs retained");
+    foreach(var key in new[]{"_Metallic","_Cutoff","_AlphaClip","_Cull","_SrcBlend","_DstBlend","_ZWrite"})Check(mat.GetFloat(key)==original.GetFloat(key),"authored property "+key);
+    Check(mat.GetFloat("_Glossiness")==original.GetFloat("_Smoothness") && mat.renderQueue==original.renderQueue && mat.GetTag("RenderType",false)==original.GetTag("RenderType",false),"authored smoothness and render state");
+    Check(mat.GetFloat("_AshfoxEntitySurfaceWetness")==wetness && mat.GetFloat("_AshfoxEntitySkyExposure")==exposure,"owning-world actor wetness and exposure");
+    return mat;
+}
+var dryA=VerifyActor(actorA,actorOriginal,0,0);var dryB=VerifyActor(actorB,actorOriginal,0,1);
+VerifyActor(armorA,armorOriginal,0,0);VerifyActor(armorB,armorOriginal,0,1);
+worldA.SetWetness(surfaceWetness:.8f);worldB.SetWetness(surfaceWetness:.4f);
+runtime.Update(0f);
+Check(dryA==VerifyActor(actorA,actorOriginal,.8f,0) && dryB==VerifyActor(actorB,actorOriginal,.4f,1) && dryA!=dryB,"owned actor variants reused across wetness changes");
+VerifyActor(armorA,armorOriginal,.8f,0);VerifyActor(armorB,armorOriginal,.4f,1);
+Check(!actorOriginal.HasProperty("_AshfoxEntitySurfaceWetness")&&!armorOriginal.HasProperty("_AshfoxEntitySurfaceWetness"),"prefab materials untouched");
 Console.WriteLine("ASHFOX_NATIVE_WET_OK");

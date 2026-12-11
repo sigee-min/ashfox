@@ -28,6 +28,26 @@ uniform float actor_roughness = 0.82;
 uniform float actor_metallic = 0.0;
 uniform float actor_normal_scale = 1.0;
 uniform float actor_alpha_cutoff = 0.5;
+uniform float actor_alpha_hash_scale = 1.0;
+uniform bool actor_vertex_color = false;
+uniform vec2 actor_uv_scale = vec2(1.0);
+uniform vec2 actor_uv_offset = vec2(0.0);
+uniform float actor_specular = 0.5;
+uniform sampler2D actor_metallic_tex : hint_default_white, filter_nearest_mipmap, repeat_enable;
+uniform bool actor_has_metallic_tex = false;
+uniform int actor_metallic_channel = 0;
+uniform sampler2D actor_roughness_tex : hint_default_white, filter_nearest_mipmap, repeat_enable;
+uniform bool actor_has_roughness_tex = false;
+uniform int actor_roughness_channel = 0;
+uniform sampler2D actor_emission_tex : source_color, hint_default_black, filter_nearest_mipmap, repeat_enable;
+uniform bool actor_has_emission_tex = false;
+uniform vec4 actor_emission : source_color = vec4(0.0);
+uniform float actor_emission_energy = 0.0;
+uniform int actor_emission_operator = 0;
+uniform sampler2D actor_ao_tex : hint_default_white, filter_nearest_mipmap, repeat_enable;
+uniform bool actor_has_ao = false;
+uniform int actor_ao_channel = 0;
+uniform float actor_ao_light_affect = 0.0;
 varying float v_sky_exposure;
 varying vec3 v_wet_world_pos;
 varying vec3 v_wet_world_norm;
@@ -188,23 +208,44 @@ void vertex() {
 	vAshfoxAerial = vec4(scatter_col, clamp(max(rayleigh_t, exp_fog), 0.0, 0.96));
 }
 
+float actor_channel(vec4 value, int channel) {
+	if (channel == 4) {
+		return dot(value.rgb, vec3(0.333333));
+	}
+	return value[channel];
+}
+
 void fragment() {
-	vec4 c = (has_albedo ? texture(albedo_tex, UV) : vec4(1.0)) * albedo_col * COLOR;
+	vec2 uv = actor_material ? UV * actor_uv_scale + actor_uv_offset : UV;
+	vec4 c = (has_albedo ? texture(albedo_tex, uv) : vec4(1.0)) * albedo_col;
+	if (!actor_material || actor_vertex_color) { c *= COLOR; }
 	vec3 col = c.rgb;
 	float rough = actor_material ? actor_roughness : 0.82;
+	float metallic = actor_material ? actor_metallic : 0.0;
+	if (actor_material) {
+		if (actor_has_roughness_tex) { rough *= actor_channel(texture(actor_roughness_tex, uv), actor_roughness_channel); }
+		if (actor_has_metallic_tex) { metallic *= actor_channel(texture(actor_metallic_tex, uv), actor_metallic_channel); }
+		SPECULAR = actor_specular;
+		vec3 em = actor_has_emission_tex ? texture(actor_emission_tex, uv).rgb : vec3(0.0);
+		EMISSION = (actor_emission_operator == 0 ? actor_emission.rgb + em : actor_emission.rgb * (actor_has_emission_tex ? em : vec3(1.0))) * actor_emission_energy;
+		if (actor_has_ao) {
+			AO = actor_channel(texture(actor_ao_tex, uv), actor_ao_channel);
+			AO_LIGHT_AFFECT = actor_ao_light_affect;
+		}
+	}
 	vec3 wn = normalize(v_wet_world_norm);
 	float wet_mask = ashfoxWetSkyMask(v_sky_exposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
 	float puddle_mask = 0.0;
 	if (wet_mask > 0.0) {
 		float cavity = ashfoxValueNoise(v_wet_world_pos.xz * 0.35);
-		puddle_mask = ashfoxWetPuddleMask(wet_mask, uAshfoxPuddleCoverage, cavity, wn.y);
+		puddle_mask = actor_material ? 0.0 : ashfoxWetPuddleMask(wet_mask, uAshfoxPuddleCoverage, cavity, wn.y);
 		ashfoxApplyWetnessPbr(
 			col,
 			rough,
 			wn,
 			wet_mask,
 			puddle_mask,
-			0.75,
+			0.75 * (1.0 - metallic),
 			vec4(ASHFOX_WET_POROSITY_DARKEN, ASHFOX_WET_ROUGHNESS_DROP, ASHFOX_WET_MIN_ROUGHNESS, ASHFOX_WET_NORMAL_FLATTEN)
 		);
 		if (puddle_mask > 0.001 && uAshfoxRainIntensity > 0.001) {
@@ -215,9 +256,9 @@ void fragment() {
 			SPECULAR = mix(0.5, 0.82, puddle_mask);
 		}
 	}
-	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
+	ALBEDO = actor_material ? col : mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
 	if (has_normal) {
-		NORMAL_MAP = texture(normal_tex, UV).rgb;
+		NORMAL_MAP = texture(normal_tex, uv).rgb;
 		NORMAL_MAP_DEPTH = actor_normal_scale;
 	}
 	if (puddle_mask > 0.001) {
@@ -226,6 +267,6 @@ void fragment() {
 		vec3 wet_view_n = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 		NORMAL = normalize(mix(NORMAL, wet_view_n, flatten));
 	}
-	METALLIC = actor_material ? actor_metallic : 0.0;
+	METALLIC = metallic;
 	ROUGHNESS = rough;
 }

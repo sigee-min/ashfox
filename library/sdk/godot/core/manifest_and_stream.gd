@@ -991,11 +991,9 @@ class AshfoxWorldHandle:
 			cur = cur.get_parent()
 		return false
 
-	func _scatter_probe(xf: Transform3D, bounds: AABB) -> float:
-		var center := bounds.get_center()
-		var bottom := xf * Vector3(center.x, bounds.position.y, center.z)
-		var top := xf * Vector3(center.x, bounds.end.y, center.z)
-		return query_wet_exposure_at(bottom + Vector3(0.0, clampf((top.y - bottom.y) * 0.5, 0.15, 0.5), 0.0))
+	func _scatter_probe(xf: Transform3D) -> float:
+		var local := root.to_local(xf.origin) + Vector3(0.0, ASHFOX_SCATTER_WET_PROBE_Y, 0.0)
+		return query_wet_exposure_at(root.to_global(local))
 
 	func _bind_streamed_scatter(scope: Node) -> void:
 		var stack: Array = [scope]
@@ -1005,7 +1003,7 @@ class AshfoxWorldHandle:
 				_bind_scatter_multimesh(cur)
 			elif cur is MeshInstance3D and _is_instanced_scatter(cur, scope):
 				var mi := cur as MeshInstance3D
-				mi.set_instance_shader_parameter("entity_sky_exposure", _scatter_probe(mi.global_transform, mi.get_aabb()))
+				mi.set_instance_shader_parameter("entity_sky_exposure", _scatter_probe(mi.global_transform))
 			for child in cur.get_children():
 				stack.append(child)
 
@@ -1023,11 +1021,10 @@ class AshfoxWorldHandle:
 		mm.use_custom_data = true
 		mm.instance_count = transforms.size()
 		mm.visible_instance_count = -1
-		var bounds := src.mesh.get_aabb()
 		# CPU-owned upload buffer avoids GPU readback (also on headless hosts).
 		var buffer := PackedFloat32Array()
 		for xf: Transform3D in transforms:
-			var exposure := _scatter_probe(node.global_transform * xf, bounds)
+			var exposure := _scatter_probe(node.global_transform * xf)
 			buffer.append_array(PackedFloat32Array([
 				xf.basis.x.x, xf.basis.y.x, xf.basis.z.x, xf.origin.x,
 				xf.basis.x.y, xf.basis.y.y, xf.basis.z.y, xf.origin.y,

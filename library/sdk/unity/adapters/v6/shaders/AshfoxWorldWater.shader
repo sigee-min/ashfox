@@ -226,7 +226,7 @@ Shader "Ashfox/WorldWater"
             }
 
             float3 ashfoxWaterExtinction(float3 riverExtinction, float3 marineExtinction, float marine, float clarity01) {
-              return lerp(riverExtinction, marineExtinction, saturate(marine)) * (1.35 - 0.85 * saturate(clarity));
+              return lerp(riverExtinction, marineExtinction, saturate(marine)) * (1.35 - 0.85 * saturate(clarity01));
             }
 
             float3 ashfoxWaterInScatter(float3 shallowScatter, float3 deepScatter, float3 irradiance, float3 transmit) {

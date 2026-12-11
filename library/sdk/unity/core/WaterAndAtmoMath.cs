@@ -74,7 +74,6 @@
             return hasExposure && supportsExposure ? owned.Track(allocate()) : imported;
         }
 
-        internal static float ScatterProbeOffset(float height) => Math.Clamp(height * 0.5f, 0.15f, 0.5f);
         internal static float EntityExposure(float x, float y, float z, Func<float,float,float,float> owningQuery) =>
             Math.Clamp(owningQuery(x,y+0.9f,z),0f,1f);
 

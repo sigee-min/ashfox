@@ -1130,27 +1130,24 @@ namespace Ashfox.Runtime
 
         private void BindStreamedScatter(int cx, int cz, GameObject chunk)
         {
-            var groups = new Dictionary<(Transform,Material,int), AshfoxScatterDrawBatch>();
+            var groups = new Dictionary<(Transform,Mesh,Material,int), AshfoxScatterDrawBatch>();
             foreach (var renderer in chunk.GetComponentsInChildren<MeshRenderer>(true))
             {
                 var owner = AshfoxWorldBatch.FindInstancedScatterOwner(renderer.transform);
-                if (owner == null) continue;
+                if (owner == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
                 var filter = renderer.GetComponent<MeshFilter>();
                 if (filter == null || filter.sharedMesh == null) continue;
-                var bounds = filter.sharedMesh.bounds;
-                var bottom = renderer.transform.TransformPoint(new Vector3(bounds.center.x, bounds.min.y, bounds.center.z));
-                var top = renderer.transform.TransformPoint(new Vector3(bounds.center.x, bounds.max.y, bounds.center.z));
-                var pos = bottom + Vector3.up * AshfoxWetBinding.ScatterProbeOffset(top.y - bottom.y);
+                var pos = Root.transform.TransformPoint(Root.transform.InverseTransformPoint(renderer.transform.position) + Vector3.up * AshfoxSdkTuning.ScatterWetProbeY);
                 float exposure = QueryWetExposureAt(pos);
                 var mats = renderer.sharedMaterials;
                 for (int i = 0; i < mats.Length && i < filter.sharedMesh.subMeshCount; i++)
                 {
                     var mat = mats[i];
                     if (mat == null) continue;
-                    var key = (owner, mat, i);
+                    var key = (owner, filter.sharedMesh, mat, i);
                     if (!groups.TryGetValue(key, out var batch))
                     {
-                        batch = new AshfoxScatterDrawBatch(renderer, filter.sharedMesh, mat, i);
+                        batch = new AshfoxScatterDrawBatch(owner, renderer, filter.sharedMesh, mat, i);
                         groups[key] = batch;
                     }
                     batch.Add(renderer.localToWorldMatrix, exposure);
@@ -1163,10 +1160,10 @@ namespace Ashfox.Runtime
 
         internal void RenderScatter(Camera camera)
         {
-            if (_disposed || camera == null) return;
+            if (_disposed || camera == null || !Root.activeInHierarchy) return;
             var wetness = GetWetness();
             foreach (var batches in _scatterBatches.Values)
-                foreach (var batch in batches) batch.Render(camera, wetness);
+                foreach (var batch in batches) batch.Render(camera, wetness, _wetRippleTime, WetReflectionTierIndex(wetness.reflectionTier));
         }
 
         public void UpdateColliderRing(Vector3 focus)
@@ -1640,6 +1637,7 @@ namespace Ashfox.Runtime
         private readonly Dictionary<(Mesh, Material, int), AshfoxInstancedBatch> _instanced = new Dictionary<(Mesh, Material, int), AshfoxInstancedBatch>();
         private readonly List<AshfoxAssetActor> _actors = new List<AshfoxAssetActor>();
         private int _frameIndex;
+        private Camera[] _scatterCameras = Array.Empty<Camera>();
         private bool _hotReloadEnabled;
         private string _hotReloadBaseUrl = "";
         private float _hotReloadInterval = 0.5f;
@@ -2002,7 +2000,18 @@ namespace Ashfox.Runtime
             }
             var focusPos = cameraPosition ?? (Camera.main != null ? (Vector3?)Camera.main.transform.position : null);
             if (focusPos.HasValue) for (int i = 0; i < _worlds.Count; i++) _worlds[i].UpdateColliderRing(focusPos.Value);
-            foreach (var world in _worlds) world.RenderScatter(camera != null ? camera : Camera.main);
+            int cameraCount = Camera.allCamerasCount;
+            if (_scatterCameras.Length < cameraCount) _scatterCameras = new Camera[cameraCount];
+            if (cameraCount > 0) cameraCount = Camera.GetAllCameras(_scatterCameras);
+            bool supplied = false;
+            for (int i = 0; i < cameraCount; i++)
+            {
+                var renderingCamera = _scatterCameras[i];
+                supplied |= renderingCamera == camera;
+                foreach (var world in _worlds) world.RenderScatter(renderingCamera);
+            }
+            if (camera != null && !supplied)
+                foreach (var world in _worlds) world.RenderScatter(camera);
         }
 
         public void EnableHotReload(string devServerUrl = "http://127.0.0.1:4173", float pollIntervalSeconds = 0.5f)

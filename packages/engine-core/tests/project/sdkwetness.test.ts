@@ -1,3 +1,4 @@
+import { queryChunkWetExposure } from '../../../../library/sdk/spec/wetness';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +22,6 @@ import {
   createAshfoxWaterMaterial,
   createAshfoxWorldAtmosphere,
   ensureInstancedWetExposureAttr,
-  queryChunkWetExposure,
   syncDynamicLifeWetExposure,
   type AshfoxWorldChunkHandle,
   type AshfoxWorldManifest,
@@ -32,6 +32,33 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
 const coreSource = (module: ShaderCoreModule): string =>
   readRepo(`library/sdk/shader-core/${module}.core.glsl`);
+
+// Evaluate the actual canonical and projected extinction function at two local clarity inputs.
+{
+  const args = [[0.8, 0.4, 0.2], [0.2, 0.1, 0.05], 0.5] as const;
+  for (const source of [
+    coreSource('waterOptics'),
+    readRepo('library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl'),
+    readRepo('library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader'),
+    readRepo('library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader').replaceAll(
+      'lerp(',
+      'mix(',
+    ),
+  ]) {
+    const opaque = evaluateKernel(source, 'ashfoxWaterExtinction', [
+      ...args,
+      0,
+    ]) as readonly number[];
+    const clear = evaluateKernel(source, 'ashfoxWaterExtinction', [
+      ...args,
+      1,
+    ]) as readonly number[];
+    for (let i = 0; i < 3; i++) {
+      assert.ok(Math.abs(opaque[i]! - (args[0][i]! + args[1][i]!) * 0.5 * 1.35) < 1e-7);
+      assert.ok(Math.abs(clear[i]! - (args[0][i]! + args[1][i]!) * 0.5 * 0.5) < 1e-7);
+    }
+  }
+}
 
 // 1. Canonical WetnessController physics & weather mapping (#362).
 {

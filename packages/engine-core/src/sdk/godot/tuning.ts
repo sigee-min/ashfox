@@ -7,7 +7,7 @@ import {
 } from '../../settings';
 import { VFX_BURST_MATERIAL_PREFIX, VFX_ELEMENT_MATERIAL_PREFIX } from '../../vfx/blendRuntime';
 import { VFX_RUNTIME_BLEND } from '../../../../../library/sdk/spec/vfx';
-import { WETNESS_TUNING } from '../../../../../library/sdk/spec/wetness';
+import { SCATTER_WET_PROBE_Y, WETNESS_TUNING } from '../../../../../library/sdk/spec/wetness';
 import {
   ENCOUNTER_SEED_MIX,
   ENCOUNTER_XORSHIFT,
@@ -158,6 +158,7 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_ENCOUNTER_XA: int = ${xa}`,
     `const ASHFOX_ENCOUNTER_XB: int = ${xb}`,
     `const ASHFOX_ENCOUNTER_XC: int = ${xc}`,
+    `const ASHFOX_SCATTER_WET_PROBE_Y: float = ${f(SCATTER_WET_PROBE_Y)}`,
     `const ASHFOX_WET_SATURATION_RAIN: float = ${f(W.wetSaturationRain)}`,
     `const ASHFOX_WET_PUDDLE_THRESHOLD: float = ${f(W.puddleThreshold)}`,
     `const ASHFOX_WET_PUDDLE_MAX_COVERAGE: float = ${f(W.puddleMaxCoverage)}`,

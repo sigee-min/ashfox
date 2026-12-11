@@ -25,7 +25,9 @@
     {
         private readonly Mesh mesh;
         private readonly Material material;
-        private readonly int subMesh, tier, layer;
+        private readonly int subMesh, layer;
+        private readonly int tier = -1;
+        private readonly Transform owner;
         private readonly LODGroup lod;
         private readonly float[] transitions;
         private readonly UnityEngine.Rendering.ShadowCastingMode shadows;
@@ -36,9 +38,9 @@
         private readonly float[] exposureBuffer = new float[AshfoxInstancedBatch.MaxBatch];
         private readonly MaterialPropertyBlock block = new MaterialPropertyBlock();
 
-        internal AshfoxScatterDrawBatch(MeshRenderer source, Mesh mesh, Material material, int subMesh)
+        internal AshfoxScatterDrawBatch(Transform owner, MeshRenderer source, Mesh mesh, Material material, int subMesh)
         {
-            this.mesh=mesh; this.material=material; this.subMesh=subMesh;
+            this.owner=owner; this.mesh=mesh; this.material=material; this.subMesh=subMesh;
             material.enableInstancing=true;
             shadows=source.shadowCastingMode; receiveShadows=source.receiveShadows; layer=source.gameObject.layer;
             lod=source.GetComponentInParent<LODGroup>();
@@ -57,7 +59,8 @@
         internal void Add(Matrix4x4 matrix,float exposure) { matrices.Add(matrix); exposures.Add(exposure); }
         private bool Visible(Camera camera)
         {
-            if (lod==null) return true;
+            if (owner == null || !owner.gameObject.activeInHierarchy) return false;
+            if (lod==null || !lod.enabled || tier<0) return true;
             var scale=lod.transform.lossyScale;
             float size=lod.size*Mathf.Max(Mathf.Abs(scale.x),Mathf.Abs(scale.y),Mathf.Abs(scale.z));
             var center=lod.transform.TransformPoint(lod.localReferencePoint);
@@ -67,9 +70,9 @@
             return AshfoxWetBinding.LodTier(transitions, relative, QualitySettings.maximumLODLevel)==tier;
         }
 
-        internal void Render(Camera camera,AshfoxWetnessState wetness)
+        internal void Render(Camera camera,AshfoxWetnessState wetness,float rippleTime,float reflectionTier)
         {
-            if(mesh==null || material==null || !Visible(camera)) return;
+            if(mesh==null || material==null || (camera.cullingMask & (1 << layer)) == 0 || !Visible(camera)) return;
             for(int start=0;start<matrices.Count;start+=AshfoxInstancedBatch.MaxBatch)
             {
                 int n=Math.Min(AshfoxInstancedBatch.MaxBatch,matrices.Count-start);
@@ -79,7 +82,10 @@
                 block.SetFloatArray("_AshfoxScatterSkyExposure",exposureBuffer);
                 block.SetFloat("uAshfoxSurfaceWetness",wetness.surfaceWetness);
                 block.SetFloat("uAshfoxRainIntensity",wetness.rainIntensity);
-                Graphics.DrawMeshInstanced(mesh,subMesh,material,matrixBuffer,n,block,shadows,receiveShadows,layer);
+                block.SetFloat("uAshfoxPuddleCoverage",wetness.puddleCoverage);
+                block.SetFloat("uAshfoxRippleTime",rippleTime);
+                block.SetFloat("uAshfoxReflectionTier",reflectionTier);
+                Graphics.DrawMeshInstanced(mesh,subMesh,material,matrixBuffer,n,block,shadows,receiveShadows,layer,camera);
             }
         }
     }

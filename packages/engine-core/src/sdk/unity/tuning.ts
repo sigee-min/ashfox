@@ -7,7 +7,7 @@ import {
 } from '../../settings';
 import { VFX_BURST_MATERIAL_PREFIX, VFX_ELEMENT_MATERIAL_PREFIX } from '../../vfx/blendRuntime';
 import { VFX_RUNTIME_BLEND } from '../../../../../library/sdk/spec/vfx';
-import { WETNESS_TUNING } from '../../../../../library/sdk/spec/wetness';
+import { SCATTER_WET_PROBE_Y, WETNESS_TUNING } from '../../../../../library/sdk/spec/wetness';
 import {
   ENCOUNTER_SEED_MIX,
   ENCOUNTER_XORSHIFT,
@@ -160,6 +160,7 @@ const unityOffhandIkLines = (): readonly string[] => [
 ];
 
 const unityWetnessConstLines = (): readonly string[] => [
+  `        public const float ScatterWetProbeY = ${cFloat(SCATTER_WET_PROBE_Y)};`,
   `        public const float WetSaturationRain = ${cFloat(W.wetSaturationRain)};`,
   `        public const float WetPuddleThreshold = ${cFloat(W.puddleThreshold)};`,
   `        public const float WetPuddleMaxCoverage = ${cFloat(W.puddleMaxCoverage)};`,

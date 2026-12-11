@@ -214,6 +214,49 @@ namespace Ashfox.Runtime
             return WetExposure;
         }
 
+        private static void CopyActorTexture(Material source, Material target, string from, string to)
+        {
+            if (!source.HasProperty(from)) return;
+            target.SetTexture(to, source.GetTexture(from));
+            target.SetTextureScale(to, source.GetTextureScale(from));
+            target.SetTextureOffset(to, source.GetTextureOffset(from));
+        }
+        private static Material BuildActorWetMaterial(Material source)
+        {
+            if (source.HasProperty("_AshfoxEntitySkyExposure") && source.HasProperty("_AshfoxEntitySurfaceWetness"))
+                return new Material(source) { name = source.name + "_actor_wet" };
+            var shader = Shader.Find("Ashfox/WorldLeafBlock");
+            if (shader == null) throw new InvalidOperationException("Missing Ashfox actor wetness shader");
+            var owned = new Material(shader) { name = source.name + "_actor_wet", enableInstancing = true };
+            owned.CopyPropertiesFromMaterial(source);
+            CopyActorTexture(source, owned, source.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex", "_MainTex");
+            CopyActorTexture(source, owned, "_BumpMap", "_BumpMap");
+            CopyActorTexture(source, owned, "_MetallicGlossMap", "_MetallicGlossMap");
+            CopyActorTexture(source, owned, "_EmissionMap", "_EmissionMap");
+            CopyActorTexture(source, owned, "_OcclusionMap", "_OcclusionMap");
+            if (source.HasProperty("_BaseColor")) owned.SetColor("_Color", source.GetColor("_BaseColor"));
+            if (source.HasProperty("_Smoothness")) owned.SetFloat("_Glossiness", source.GetFloat("_Smoothness"));
+            owned.SetFloat("_ActorMaterial", 1f);
+            owned.SetFloat("_ActorHasMetallicMap", source.HasProperty("_MetallicGlossMap") && source.GetTexture("_MetallicGlossMap") != null ? 1f : 0f);
+            owned.SetFloat("_ActorHasNormalMap", source.HasProperty("_BumpMap") && source.GetTexture("_BumpMap") != null ? 1f : 0f);
+            owned.SetFloat("_ActorSmoothnessAlbedo", source.HasProperty("_SmoothnessTextureChannel") ? source.GetFloat("_SmoothnessTextureChannel") : 0f);
+            owned.SetFloat("_ActorVertexColor", source.HasProperty("_VertexColor") ? source.GetFloat("_VertexColor") : 1f);
+            bool cutout = source.IsKeywordEnabled("_ALPHATEST_ON") || source.GetTag("RenderType", false) == "TransparentCutout";
+            bool transparent = source.GetTag("RenderType", false) == "Transparent" || (source.HasProperty("_Surface") && source.GetFloat("_Surface") > 0.5f);
+            owned.SetFloat("_AlphaClip", source.HasProperty("_AlphaClip") ? source.GetFloat("_AlphaClip") : (cutout ? 1f : 0f));
+            owned.SetFloat("_IsOpaque", 1f);
+            owned.SetFloat("_Cull", source.HasProperty("_Cull") ? source.GetFloat("_Cull") : 2f);
+            float srcBlend = source.HasProperty("_SrcBlend") ? source.GetFloat("_SrcBlend") : (transparent ? 5f : 1f);
+            owned.SetFloat("_SrcBlend", srcBlend);
+            float dstBlend = source.HasProperty("_DstBlend") ? source.GetFloat("_DstBlend") : (transparent ? 10f : 0f);
+            owned.SetFloat("_DstBlend", dstBlend);
+            owned.SetFloat("_ZWrite", source.HasProperty("_ZWrite") ? source.GetFloat("_ZWrite") : (transparent ? 0f : 1f));
+            owned.SetFloat("_ActorPremultiply", transparent && (source.IsKeywordEnabled("_ALPHAPREMULTIPLY_ON") || (srcBlend == 1f && dstBlend == 10f)) ? 1f : 0f);
+            owned.renderQueue = source.renderQueue;
+            owned.SetOverrideTag("RenderType", source.GetTag("RenderType", false));
+            return owned;
+        }
+
         private void ApplyWetExposureToRenderers(float exposure)
         {
             if (_renderers.Count == 0 && _bones.Count == 0) IndexHierarchy();
@@ -229,16 +272,7 @@ namespace Ashfox.Runtime
                     if (m == null) continue;
                     if (!_wetMatMap.TryGetValue(m, out var owned) || owned == null)
                     {
-                        var wetShader = Shader.Find("Ashfox/WorldLeafBlock");
-                        if (wetShader == null) throw new InvalidOperationException("Missing Ashfox actor wetness shader");
-                        owned = new Material(wetShader) { name = m.name + "_actor_wet", enableInstancing = true };
-                        owned.CopyPropertiesFromMaterial(m);
-                        if (m.HasProperty("_BaseMap")) owned.SetTexture("_MainTex", m.GetTexture("_BaseMap"));
-                        if (m.HasProperty("_BaseColor")) owned.SetColor("_Color", m.GetColor("_BaseColor"));
-                        if (m.HasProperty("_Smoothness")) owned.SetFloat("_Glossiness", m.GetFloat("_Smoothness"));
-                        bool cutout = m.IsKeywordEnabled("_ALPHATEST_ON") || m.GetTag("RenderType", false) == "TransparentCutout";
-                        owned.SetFloat("_IsOpaque", cutout ? 0f : 1f);
-                        if (!cutout) { owned.renderQueue = m.renderQueue; owned.SetOverrideTag("RenderType", m.GetTag("RenderType", false)); }
+                        owned = BuildActorWetMaterial(m);
                         _wetMatMap[m] = owned;
                         _wetMatMap[owned] = owned;
                         _ownedWetMats.Add(owned);

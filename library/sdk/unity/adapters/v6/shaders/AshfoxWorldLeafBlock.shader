@@ -10,6 +10,21 @@ Shader "Ashfox/WorldLeafBlock"
         _Metallic ("Metallic", Range(0, 1)) = 0.0
         _Color ("Tint", Color) = (1,1,1,1)
         _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
+        _Cull ("Cull", Float) = 2
+        _SrcBlend ("Source blend", Float) = 1
+        _DstBlend ("Destination blend", Float) = 0
+        _ZWrite ("Depth write", Float) = 1
+        _AlphaClip ("Alpha clip", Float) = 1
+        _ActorMaterial ("Actor material", Float) = 0
+        _ActorVertexColor ("Actor vertex color", Float) = 1
+        _ActorPremultiply ("Actor premultiplied alpha", Float) = 0
+        _ActorHasMetallicMap ("Actor metallic map", Float) = 0
+        _ActorHasNormalMap ("Actor normal map", Float) = 0
+        _ActorSmoothnessAlbedo ("Actor smoothness from albedo", Float) = 0
+        _OcclusionMap ("Occlusion", 2D) = "white" {}
+        _OcclusionStrength ("Occlusion Strength", Range(0,1)) = 1
+        _EmissionMap ("Emission", 2D) = "white" {}
+        _EmissionColor ("Emission Color", Color) = (0,0,0,0)
         _FloraAmp ("Flora Amp", Float) = 0.10
         _FloraFreq ("Flora Freq", Float) = 1.15
         _IsOpaque ("Is Opaque", Float) = 0.0
@@ -20,10 +35,12 @@ Shader "Ashfox/WorldLeafBlock"
     SubShader
     {
         Tags { "Queue"="AlphaTest" "RenderType"="TransparentCutout" }
-        Cull Back
+        Cull [_Cull]
+        Blend [_SrcBlend] [_DstBlend]
+        ZWrite [_ZWrite]
         LOD 200
         CGPROGRAM
-        #pragma surface surf Standard fullforwardshadows addshadow vertex:vert finalcolor:ashfoxAerialFinal
+        #pragma surface surf Standard fullforwardshadows addshadow keepalpha vertex:vert finalcolor:ashfoxAerialFinal
         #pragma target 3.0
         #pragma multi_compile_instancing
         // @ashfox:tuning
@@ -31,15 +48,29 @@ Shader "Ashfox/WorldLeafBlock"
         sampler2D _MainTex;
         sampler2D _BumpMap;
         sampler2D _MetallicGlossMap;
+        sampler2D _OcclusionMap;
+        sampler2D _EmissionMap;
 
         CBUFFER_START(UnityPerMaterial)
             float4 _MainTex_ST;
             float4 _BumpMap_ST;
+            float4 _MetallicGlossMap_ST;
+            float4 _EmissionMap_ST;
+            float4 _OcclusionMap_ST;
             half _BumpScale;
             half _Glossiness;
             half _Metallic;
             fixed4 _Color;
             float _Cutoff;
+            float _AlphaClip;
+            float _ActorMaterial;
+            float _ActorVertexColor;
+            float _ActorPremultiply;
+            float _ActorHasMetallicMap;
+            float _ActorHasNormalMap;
+            float _ActorSmoothnessAlbedo;
+            float _OcclusionStrength;
+            float4 _EmissionColor;
             float _FloraAmp;
             float _FloraFreq;
             float _IsOpaque;
@@ -198,6 +229,7 @@ Shader "Ashfox/WorldLeafBlock"
             float3 worldPos;
             float3 worldNormal;
             float3 vViewDir;
+            float2 vActorUv;
             float4 vAshfoxAerial;
             float vSkyExposure;
             INTERNAL_DATA
@@ -207,6 +239,7 @@ Shader "Ashfox/WorldLeafBlock"
         {
             UNITY_SETUP_INSTANCE_ID(v);
             UNITY_INITIALIZE_OUTPUT(Input, o);
+            o.vActorUv = v.texcoord.xy;
             float tSway = _AshfoxEntitySkyExposure >= 0.0 ? 0.0 : v.texcoord1.y;
             if (tSway > 0.0)
             {
@@ -271,12 +304,14 @@ Shader "Ashfox/WorldLeafBlock"
 
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
-            fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color * IN.color;
-            if (_IsOpaque < 0.5) clip(c.a - 0.5);
-            fixed4 mg = tex2D(_MetallicGlossMap, IN.uv_MainTex);
+            fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color;
+            if (_ActorMaterial < 0.5 || _ActorVertexColor > 0.5) c *= IN.color;
+            if (_ActorMaterial > 0.5 ? _AlphaClip > 0.5 : _IsOpaque < 0.5) clip(c.a - _Cutoff);
+            fixed4 mg = (_ActorMaterial < 0.5 || _ActorHasMetallicMap > 0.5) ? tex2D(_MetallicGlossMap, _ActorMaterial > 0.5 ? IN.vActorUv * _MetallicGlossMap_ST.xy + _MetallicGlossMap_ST.zw : IN.uv_MainTex) : fixed4(1,1,1,1);
+            if (_ActorMaterial > 0.5 && _ActorSmoothnessAlbedo > 0.5) mg.a = c.a;
             float3 albedo = c.rgb;
             float rough = 1.0 - mg.a * _Glossiness;
-            o.Normal = UnpackScaleNormal(tex2D(_BumpMap, IN.uv_BumpMap), _BumpScale);
+            o.Normal = (_ActorMaterial < 0.5 || _ActorHasNormalMap > 0.5) ? UnpackScaleNormal(tex2D(_BumpMap, IN.uv_BumpMap), _BumpScale) : float3(0,0,1);
             float3 worldN = normalize(WorldNormalVector(IN, o.Normal));
             float wetMask = ashfoxWetSkyMask(IN.vSkyExposure, _AshfoxEntitySkyExposure >= 0.0 ? _AshfoxEntitySurfaceWetness : uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
             if (wetMask > 0.0)
@@ -303,6 +338,15 @@ Shader "Ashfox/WorldLeafBlock"
                         flatTanN = normalize(float3(ripN.x, ripN.z, max(ripN.y, 0.1)));
                     }
                     o.Normal = normalize(lerp(o.Normal, flatTanN, saturate(puddleMask * ASHFOX_WET_NORMAL_FLATTEN)));
+                    if (uAshfoxReflectionTier > 0.5)
+                    {
+                        float3 wetView = normalize(IN.vViewDir);
+                        float fresnel = 1.0 - saturate(dot(worldN, wetView));
+                        float3 reflectDir = reflect(-wetView, worldN);
+                        float3 envTint = lerp(_AshfoxHorizonColor.rgb, _AshfoxZenithColor.rgb, sqrt(saturate(reflectDir.y)));
+                        float reflection = saturate(puddleMask * (0.18 + 0.48 * fresnel * fresnel) * (0.35 + 0.65 * (1.0 - rough)));
+                        albedo = lerp(albedo, envTint, reflection);
+                    }
                 }
             }
             o.Albedo = albedo;
@@ -319,14 +363,20 @@ Shader "Ashfox/WorldLeafBlock"
                 float3 sssCol = float3(0.58, 0.74, 0.24);
                 o.Emission = albedo * (sssCol * (backDot * 0.42 + wrapSun * 0.08) + lerp(float3(0.03, 0.05, 0.03), float3(0.08, 0.12, 0.05), hemiUp)) * dayFade;
             }
+            if (_ActorMaterial > 0.5)
+            {
+                o.Emission = tex2D(_EmissionMap, IN.vActorUv * _EmissionMap_ST.xy + _EmissionMap_ST.zw).rgb * _EmissionColor.rgb;
+                o.Occlusion = lerp(1.0, tex2D(_OcclusionMap, IN.vActorUv * _OcclusionMap_ST.xy + _OcclusionMap_ST.zw).g, _OcclusionStrength);
+            }
             o.Metallic = mg.r * _Metallic;
             o.Smoothness = saturate(1.0 - rough);
-            o.Alpha = _IsOpaque >= 0.5 ? 1.0 : c.a;
+            o.Alpha = _ActorMaterial > 0.5 ? c.a : (_IsOpaque >= 0.5 ? 1.0 : c.a);
         }
 
         void ashfoxAerialFinal(Input IN, SurfaceOutputStandard o, inout fixed4 color)
         {
-            color.rgb = lerp(color.rgb, IN.vAshfoxAerial.rgb, IN.vAshfoxAerial.a);
+            if (_ActorMaterial < 0.5) color.rgb = lerp(color.rgb, IN.vAshfoxAerial.rgb, IN.vAshfoxAerial.a);
+            else if (_ActorPremultiply > 0.5) color.rgb *= color.a;
         }
         ENDCG
     }

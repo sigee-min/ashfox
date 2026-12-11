@@ -126,6 +126,22 @@ const finePipeline = (product: WorldProduct, n: number, step: number): RegionPip
   },
 });
 
+/** Collider boxes of the same prepared fine volume consumed by the LOD0 mesher. */
+export const collectChunkOverhangColliders = (
+  product: WorldProduct,
+  originX: number,
+  originZ: number,
+  stepM: number,
+): readonly OverhangColliderBox[] => {
+  const n = Math.max(1, Math.round(product.heightfield.chunkSize / stepM));
+  return preparedRegion(
+    product,
+    finePipeline(product, n, product.heightfield.chunkSize / n),
+    originX,
+    originZ,
+  ).vol.overhangColliders;
+};
+
 /**
  * Light field of the region `pipeline` prepared at `(originX, originZ)`, read from the prepared
  * regions around it, and routes every later terrain quad's `_LIGHT_BAKE` through it.
