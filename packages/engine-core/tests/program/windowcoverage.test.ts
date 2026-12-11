@@ -141,14 +141,19 @@ const boxIntersectsCell = (box: SubVoxelBoxIR, x: number, y: number, z: number):
   box.from_16[2] < (z + 1) * 16 &&
   box.to_16[2] > z * 16;
 
-const compileBayFixture = (wall: CardinalFacing, width: number) => {
+const compileBayFixture = (
+  wall: CardinalFacing,
+  width: number,
+  material = 'minecraft:glass_pane',
+  edits = '',
+) => {
   const flatWall = OPPOSITE_WALL[wall];
   const src = `ashfox 1 structure bay_glazing_${wall}_${width} {
     size = (13b, 6b, 13b);
     palette {
       stone = "minecraft:stone_bricks";
       plank = "minecraft:oak_planks";
-      glass = "minecraft:glass_pane";
+      glass = "${material}";
     }
     floor ground { y = 0b; height = 5b;
       room hall {
@@ -160,9 +165,10 @@ const compileBayFixture = (wall: CardinalFacing, width: number) => {
         bay_window { at = center; width = ${width}b; height = 2b; y_offset = 1b; glass = glass; stained_glass_color = "#ffb347"; }
       }
       facade hall.${flatWall} {
-        window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; }
+        window { at = center; width = 2b; height = 2b; y_offset = 1b; }
       }
     }
+    ${edits}
   }`;
   const fixturePath = `bay_${wall}_${width}.ashfox`;
   return compileStructureUnits(
@@ -324,6 +330,27 @@ const assertSpanCovered = (
   }
 };
 
+const assertCornerJoin = (
+  wall: CardinalFacing,
+  front: SubVoxelBoxIR,
+  side: SubVoxelBoxIR,
+): void => {
+  const [ox, oz] = OUTWARD_STEP[wall];
+  const axis = ox === 0 ? 2 : 0;
+  const tangent = axis === 0 ? 2 : 0;
+  const positive = ox + oz > 0;
+  assert.equal(
+    positive ? side.to_16[axis] : side.from_16[axis],
+    positive ? front.from_16[axis] : front.to_16[axis],
+    `${wall} corner meets front face`,
+  );
+  assert.ok(
+    front.from_16[tangent] <= side.from_16[tangent] && front.to_16[tangent] >= side.to_16[tangent],
+    `${wall} corner spans the side pane thickness`,
+  );
+  assert.ok(front.from_16[1] <= side.from_16[1] && front.to_16[1] >= side.to_16[1]);
+};
+
 const assertBayAndFlatGlazing = (wall: CardinalFacing, width: number): void => {
   const res = compileBayFixture(wall, width);
   const { grid } = res;
@@ -342,6 +369,7 @@ const assertBayAndFlatGlazing = (wall: CardinalFacing, width: number): void => {
   const frontPane = bayPanes.find((p) => p.role === 'front');
   const sidePanes = bayPanes.filter((p) => p.role === 'side');
   assert.ok(frontPane && sidePanes.length === 2, `${wall} bay roles`);
+  for (const side of sidePanes) assertCornerJoin(wall, frontPane.box, side.box);
   for (const pane of bayPanes) {
     assert.equal(pane.color, '#ffb347');
     assert.equal(pane.alpha, 0.48);
@@ -359,6 +387,42 @@ for (const wall of ['north', 'south', 'east', 'west'] as const) {
   assertBayAndFlatGlazing(wall, 3);
 }
 assertBayAndFlatGlazing('south', 4);
+
+const assertEditedBayGlazing = (material: string, edits: string): void => {
+  const { grid } = compileBayFixture('south', 3, material, edits);
+  const hall = grid.interiors?.[0];
+  const bay = hall?.input.openings.find((op) => op.kind === 'bay_window');
+  assert.ok(hall && bay);
+  const [w, h, d] = grid.size;
+  const coverage = buildWindowCoverage(grid, h);
+  assert.ok(coverage, 'the flat control still has replacement geometry');
+  const bayPanes = hall.window_panes.filter((pane) => pane.opening_id === bay.id);
+  const [minX, minY, wallZ] = bay.from;
+  const [maxX, maxY] = bay.to;
+  const frontZ = wallZ + 1;
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const index = (y * d + frontZ) * w + x;
+      const carved: boolean = edits.length > 0 && y === minY && x < maxX;
+      const expected = carved ? 'minecraft:air' : material;
+      const covered = !carved && material === 'minecraft:glass_pane';
+      assert.equal(grid.states[grid.voxels[index]!]!.split('[')[0], expected);
+      assert.equal(coverage[index], Number(covered), `front coverage at ${x},${y}`);
+      assert.equal(
+        bayPanes.some(({ box }) => boxIntersectsCell(box, x, y, frontZ)),
+        covered,
+        `front pane geometry at ${x},${y}`,
+      );
+    }
+  }
+  if (!edits) assert.deepEqual(bayPanes, [], 'full glass keeps only its native geometry');
+};
+
+assertEditedBayGlazing(
+  'minecraft:glass_pane',
+  'carve { from = (4b, 2b, 10b); to = (5b, 2b, 10b); }',
+);
+assertEditedBayGlazing('minecraft:glass', '');
 
 const syntheticRoom: InteriorRoomInput = {
   ...room.input,

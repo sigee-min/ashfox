@@ -186,11 +186,9 @@ export interface InteriorDraperySpec {
   readonly tile_id?: string;
 }
 
-export interface OpeningGlazingSpan {
+export type OpeningGlazingBox = Pick<SubVoxelBoxIR, 'from_16' | 'to_16'> & {
   readonly role: 'front' | 'side';
-  readonly from: IntVec3;
-  readonly to: IntVec3;
-}
+};
 
 export interface InteriorOpeningSpan {
   readonly id: string;
@@ -200,7 +198,7 @@ export interface InteriorOpeningSpan {
   readonly to: IntVec3;
   readonly hinge?: 'left' | 'right';
   readonly stained_glass_color?: string;
-  readonly glazing?: readonly OpeningGlazingSpan[];
+  readonly glazing?: readonly OpeningGlazingBox[];
 }
 
 export interface InteriorStairSpan {

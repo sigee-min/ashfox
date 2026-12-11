@@ -5,8 +5,7 @@ import type {
   IntVec3,
 } from '../../../project/structure/contract';
 import { withBlockFacing, withBlockProperties } from '../../../project/structure/state';
-import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import type { OpeningGlazingSpan } from '../interior/contract';
+import type { BayGlazingFootprint, StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { OPPOSITE } from '../gridQuery';
 import {
   emitArcadeOpening,
@@ -247,7 +246,7 @@ const emitMassingOpening = (
   y0: number,
   y1: number,
   spec: FacadeOpeningSpec,
-): readonly OpeningGlazingSpan[] => {
+): readonly BayGlazingFootprint[] => {
   const mCtx: MassingOpeningCtx = {
     ownerPath: ctx.ownerPath,
     wall: ctx.wall,
@@ -271,7 +270,7 @@ const emitSingleOpening = (
   u0: number,
   y0: number,
   spec: FacadeOpeningSpec,
-): readonly OpeningGlazingSpan[] => {
+): readonly BayGlazingFootprint[] => {
   const y1 = y0 + spec.height - 1;
   if (spec.kind === 'bay_window' || spec.kind === 'arcade') {
     return emitMassingOpening(ctx, frame, u0, y0, y1, spec);
@@ -327,8 +326,8 @@ export const applyFacadeTarget = (
         y0,
         spec,
       );
-      const glazing = emitSingleOpening(ctx, frame, u0, y0, spec);
-      created.push(glazing.length > 0 ? { ...meta, glazing } : meta);
+      const bayGlazingFootprint = emitSingleOpening(ctx, frame, u0, y0, spec);
+      created.push(bayGlazingFootprint.length > 0 ? { ...meta, bayGlazingFootprint } : meta);
     }
   }
   return created;

@@ -3,15 +3,15 @@ import { addScaled3, normalize3 } from '../../../math/vec3';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import {
-  SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
   type InteriorRoomInput,
   type InteriorSunShaftConfig,
   type InteriorSunShaftQuad,
-  type OpeningGlazingSpan,
+  type OpeningGlazingBox,
   type StyleDnaMood,
 } from './contract';
 import type { TranslucentWindowPane } from './types';
+import { flatGlazing } from './glazing';
 
 type ShaftTuple = readonly [Vec3, number, number];
 const SHAFT_MOODS: Readonly<Record<StyleDnaMood, ShaftTuple>> = {
@@ -133,32 +133,13 @@ export const generateInteriorSunShafts = (
   return quads;
 };
 
-const glazingSpansForOpening = (op: InteriorOpeningSpan): readonly OpeningGlazingSpan[] => {
-  if (op.glazing) return op.glazing;
-  if (op.kind === 'window') return [{ role: 'front', from: op.from, to: op.to }];
-  return [];
-};
-
 const buildPaneForGlazing = (
   roomId: string,
   op: InteriorOpeningSpan,
-  glazing: OpeningGlazingSpan,
+  glazing: OpeningGlazingBox,
   index: number,
   total: number,
 ): TranslucentWindowPane => {
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  const wallAlongX = op.wall === 'north' || op.wall === 'south';
-  const alongX = glazing.role === 'side' ? !wallAlongX : wallAlongX;
-  const [x0, y0, z0, x1, y1, z1] = [
-    glazing.from[0] * u,
-    glazing.from[1] * u,
-    glazing.from[2] * u,
-    (glazing.to[0] + 1) * u,
-    (glazing.to[1] + 1) * u,
-    (glazing.to[2] + 1) * u,
-  ];
-  const from16: Vec3 = [alongX ? x0 + 1 : x0 + 7, y0 + 1, alongX ? z0 + 7 : z0 + 1];
-  const to16: Vec3 = [alongX ? x1 - 1 : x0 + 9, y1 - 1, alongX ? z0 + 9 : z1 - 1];
   const color = op.stained_glass_color ?? '#9ad6eb';
   const suffix = total === 1 && glazing.role === 'front' ? '' : `_${glazing.role}_${index}`;
   const id = `${roomId}_pane_${op.id}${suffix}`;
@@ -171,8 +152,8 @@ const buildPaneForGlazing = (
     color,
     box: {
       id: `${id}_box`,
-      from_16: from16,
-      to_16: to16,
+      from_16: glazing.from_16,
+      to_16: glazing.to_16,
       tile_id: op.stained_glass_color ? 'stained_glass' : 'glass',
       layer: 'translucent',
       color_tint: color,
@@ -186,8 +167,8 @@ export const generateTranslucentWindowPanes = (
   room: InteriorRoomInput,
 ): readonly TranslucentWindowPane[] =>
   room.openings.flatMap((op) => {
-    const spans = glazingSpansForOpening(op);
-    return spans.map((glazing, index) =>
-      buildPaneForGlazing(room.room_id, op, glazing, index, spans.length),
+    const boxes = op.glazing ?? flatGlazing(op);
+    return boxes.map((glazing, index) =>
+      buildPaneForGlazing(room.room_id, op, glazing, index, boxes.length),
     );
   });

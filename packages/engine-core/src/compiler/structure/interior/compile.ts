@@ -34,6 +34,7 @@ import { buildInteriorShell } from './shell';
 import { solveInteriorLayout } from './solver';
 import { emitPlayableInteriorMeta } from './metaHooks';
 import { generateInteriorSunShafts } from './sunShaft';
+import { resolveRoomGlazing } from './glazing';
 import { buildSculptedVolumes } from './volume';
 import { alcoveCarveCells, resolveAlcoveGeometry, type AlcoveCarveSpec } from './volumeOps';
 import { WALL_INWARD } from './zoneRect';
@@ -342,6 +343,7 @@ interface PreparedInteriorRoom {
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
   readonly ctx: ReturnType<typeof lowerInteriorAstToInput>;
+  readonly roomOpenings: readonly StructureOpeningMeta[];
   readonly volumes: ReturnType<typeof buildSculptedVolumes>;
 }
 
@@ -360,7 +362,7 @@ const prepareInteriorRoom = (
   const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);
   const volumes = buildSculptedVolumes(ctx.roomInput, thickWalls);
   reconcileRoomVoxels(state, ownerPath, volumes, roomOpenings, room, rooms, ctx.roomInput);
-  return { ownerPath, room, ctx, volumes };
+  return { ownerPath, room, ctx, roomOpenings, volumes };
 };
 
 const disambiguateRoomLights = (
@@ -392,15 +394,17 @@ const finalizeInteriorRoom = (
   physics: GridOccupancyQuery,
   occ: number,
 ): CompiledInteriorRoom => {
-  const { ownerPath, room, ctx, volumes } = prepared;
-  const structure = resolveStructuralOccupancy(ctx.roomInput, volumes.boxes, {
+  const { ownerPath, room, ctx, roomOpenings, volumes } = prepared;
+  const roomInput = resolveRoomGlazing(state, ctx.roomInput, roomOpenings);
+  const { room_id, style_dna } = roomInput;
+  const structure = resolveStructuralOccupancy(roomInput, volumes.boxes, {
     physics,
     shape: room.shape,
   });
-  const shell = buildInteriorShell(ctx.roomInput, structure, collectCorbelCandidates(room));
-  const solved = solveInteriorLayout(ctx.roomInput, structure, shell.boxes, state.rootPath);
+  const shell = buildInteriorShell(roomInput, structure, collectCorbelCandidates(room));
+  const solved = solveInteriorLayout(roomInput, structure, shell.boxes, state.rootPath);
   const ir: InteriorSubVoxelIR = {
-    room_id: ctx.roomInput.room_id,
+    room_id,
     units_per_block: SUBVOXEL_UNITS_PER_BLOCK,
     boxes: solved.boxes,
     clear_path_cells: solved.circulation.clear_path_cells,
@@ -410,7 +414,7 @@ const finalizeInteriorRoom = (
   const sunShafts =
     ctx.sunShaftConfig.enabled === false
       ? []
-      : generateInteriorSunShafts(ctx.roomInput, ctx.sunShaftConfig);
+      : generateInteriorSunShafts(roomInput, ctx.sunShaftConfig);
   const nbtLowering = lowerInteriorToVanillaNbt(solved.resolved_room, ir);
   const playableMeta = emitPlayableInteriorMeta(
     solved.resolved_room,
@@ -420,13 +424,10 @@ const finalizeInteriorRoom = (
   );
   const compiled = disambiguateRoomLights(
     {
-      room_id: ctx.roomInput.room_id,
-      input: ctx.roomInput,
+      room_id,
+      input: roomInput,
       ir,
-      contact_ao_strength: resolveContactAoStrength(
-        ctx.roomInput.style_dna.mood,
-        ctx.contactAoStrength,
-      ),
+      contact_ao_strength: resolveContactAoStrength(style_dna.mood, ctx.contactAoStrength),
       sun_shafts: sunShafts,
       window_panes: solved.window_panes,
       nbt_lowering: nbtLowering,

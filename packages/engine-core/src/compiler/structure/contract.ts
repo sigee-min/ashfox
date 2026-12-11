@@ -13,11 +13,7 @@ import type {
   IntVec3,
   StructureDensity,
 } from '../../project/structure/contract';
-import type {
-  InteriorAuditReport,
-  OpeningGlazingSpan,
-  PlayableInteriorMeta,
-} from './interior/contract';
+import type { InteriorAuditReport, PlayableInteriorMeta } from './interior/contract';
 import type { CompiledInteriorRoom } from './interior/types';
 
 type StructureAuditPillarId = 'architecture' | 'facade' | 'interior' | 'craft';
@@ -79,6 +75,12 @@ export interface StructureRoomMeta {
   readonly shape?: 'rect' | 'octagon';
 }
 
+export interface BayGlazingFootprint {
+  readonly role: 'front' | 'side';
+  readonly from: IntVec3;
+  readonly to: IntVec3;
+}
+
 export interface StructureOpeningMeta {
   readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade';
   readonly room: string;
@@ -87,7 +89,7 @@ export interface StructureOpeningMeta {
   readonly to: IntVec3;
   readonly hinge?: 'left' | 'right';
   readonly stainedGlassColor?: string;
-  readonly glazing?: readonly OpeningGlazingSpan[];
+  readonly bayGlazingFootprint?: readonly BayGlazingFootprint[];
   readonly connectsRooms?: readonly [string, string];
 }
 
