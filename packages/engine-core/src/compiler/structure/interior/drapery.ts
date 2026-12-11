@@ -1,3 +1,5 @@
+import { facingToNormal } from '../../../hooks/transform';
+import { add3 } from '../../../math/vec3';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { InteriorDraperySpec, SubVoxelBoxIR } from './contract';
@@ -40,6 +42,52 @@ const makeBox = (
   ...(color ? { color_tint: color } : {}),
   semantic_tag: tag,
 });
+
+const makePaddedBox = (
+  id: string,
+  from: Vec3,
+  to: Vec3,
+  radius: number,
+  tile: string,
+  tag: string,
+  color?: string,
+): SubVoxelBoxIR =>
+  makeBox(
+    id,
+    [
+      Math.min(from[0], to[0]) - radius,
+      Math.min(from[1], to[1]) - radius,
+      Math.min(from[2], to[2]) - radius,
+    ],
+    [
+      Math.max(from[0], to[0]) + radius,
+      Math.max(from[1], to[1]) + radius,
+      Math.max(from[2], to[2]) + radius,
+    ],
+    tile,
+    tag,
+    color,
+  );
+
+/** Resolve the signed normal of the cardinal routing frame in authored coordinates.
+ * Facing wins; otherwise the ordered dominant span determines the tangent.
+ * Diagonal ties rotate with the span, and a vertical span defaults to south.
+ */
+export const resolveRoutingFacing = (
+  from: Vec3,
+  to: Vec3,
+  facing?: CardinalFacing,
+): CardinalFacing => {
+  if (facing) return facing;
+  const dx = to[0] - from[0];
+  const dz = to[2] - from[2];
+  if (dx === 0 && dz === 0) return 'south';
+  const ax = Math.abs(dx);
+  const az = Math.abs(dz);
+  const alongX = ax === az ? Math.sign(dx) === Math.sign(dz) : ax > az;
+  if (alongX) return dx > 0 ? 'south' : 'north';
+  return dz > 0 ? 'west' : 'east';
+};
 
 const spanAxes = (from16: Vec3, to16: Vec3, facing?: CardinalFacing) => {
   const dx = Math.abs(to16[0] - from16[0]);
@@ -371,21 +419,12 @@ const buildCatenaryStrand = (
     const p0 = sampleCatenaryPoint(from16, to16, sag16, i / steps);
     const p1 = sampleCatenaryPoint(from16, to16, sag16, (i + 1) / steps);
     const r = tag === 'drapery:chains' && i % 2 === 1 ? radius * 1.25 : radius;
-    out.push(
-      makeBox(
-        `${id}_${i}`,
-        [Math.min(p0[0], p1[0]) - r, Math.min(p0[1], p1[1]) - r, Math.min(p0[2], p1[2]) - r],
-        [Math.max(p0[0], p1[0]) + r, Math.max(p0[1], p1[1]) + r, Math.max(p0[2], p1[2]) + r],
-        tile,
-        tag,
-        color,
-      ),
-    );
+    out.push(makePaddedBox(`${id}_${i}`, p0, p1, r, tile, tag, color));
   }
   return out;
 };
 
-const buildCables = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
+const buildCables = (spec: InteriorDraperySpec, normal: Vec3): readonly SubVoxelBoxIR[] => {
   const tile = spec.tile_id ?? 'iron_flue';
   const main = buildCatenaryStrand(
     `${spec.id}:main`,
@@ -396,12 +435,11 @@ const buildCables = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
     tile,
     'drapery:cables',
   );
-  const subFrom: Vec3 = [spec.from_16[0], spec.from_16[1] - 0.5, spec.from_16[2] + 1];
-  const subTo: Vec3 = [spec.to_16[0], spec.to_16[1] - 0.5, spec.to_16[2] + 1];
+  const subOffset: Vec3 = [normal[0], -0.5, normal[2]];
   const sub = buildCatenaryStrand(
     `${spec.id}:sub`,
-    subFrom,
-    subTo,
+    add3(spec.from_16, subOffset),
+    add3(spec.to_16, subOffset),
     spec.sag_16 + 1.5,
     0.6,
     'window_glow',
@@ -411,46 +449,24 @@ const buildCables = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
   return [...main, ...sub];
 };
 
-const buildPipes = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
+const buildPipes = (spec: InteriorDraperySpec, alongX: boolean): readonly SubVoxelBoxIR[] => {
   const tile = spec.tile_id ?? 'iron_flue';
-  const midX = (spec.from_16[0] + spec.to_16[0]) / 2;
+  const { from_16: from, to_16: to } = spec;
+  const axis = alongX ? 0 : 2;
+  const mid = (from[axis] + to[axis]) / 2;
+  const a: Vec3 = alongX ? [mid, from[1], from[2]] : [from[0], from[1], mid];
+  const b: Vec3 = alongX ? [mid, to[1], to[2]] : [to[0], to[1], mid];
   return [
-    makeBox(
-      `${spec.id}:run_a`,
-      [spec.from_16[0] - 1, spec.from_16[1] - 1, spec.from_16[2] - 1],
-      [midX + 1, spec.from_16[1] + 1, spec.from_16[2] + 1],
-      tile,
-      'drapery:pipes',
-      spec.color,
-    ),
-    makeBox(
-      `${spec.id}:elbow`,
-      [
-        midX - 1.3,
-        Math.min(spec.from_16[1], spec.to_16[1]) - 1.3,
-        Math.min(spec.from_16[2], spec.to_16[2]) - 1.3,
-      ],
-      [
-        midX + 1.3,
-        Math.max(spec.from_16[1], spec.to_16[1]) + 1.3,
-        Math.max(spec.from_16[2], spec.to_16[2]) + 1.3,
-      ],
-      'iron_block',
-      'drapery:pipes',
-    ),
-    makeBox(
-      `${spec.id}:run_b`,
-      [midX - 1, spec.to_16[1] - 1, spec.to_16[2] - 1],
-      [spec.to_16[0] + 1, spec.to_16[1] + 1, spec.to_16[2] + 1],
-      tile,
-      'drapery:pipes',
-      spec.color,
-    ),
+    makePaddedBox(`${spec.id}:run_a`, from, a, 1, tile, 'drapery:pipes', spec.color),
+    makePaddedBox(`${spec.id}:elbow`, a, b, 1.3, 'iron_block', 'drapery:pipes'),
+    makePaddedBox(`${spec.id}:run_b`, b, to, 1, tile, 'drapery:pipes', spec.color),
   ];
 };
 
-const buildCablesOrPipes = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] =>
-  spec.kind === 'cables' ? buildCables(spec) : buildPipes(spec);
+const buildCablesOrPipes = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
+  const normal = facingToNormal(resolveRoutingFacing(spec.from_16, spec.to_16, spec.facing));
+  return spec.kind === 'cables' ? buildCables(spec, normal) : buildPipes(spec, normal[0] === 0);
+};
 
 /** Generates 1/16 sub-voxel catenary drapery, vines, chains, cables, or pipes. */
 export const compileDrapery = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {

@@ -19,6 +19,7 @@ import { OPPOSITE } from '../gridQuery';
 import { transformAnchor, transformFacing } from '../ops/frameOps';
 import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weather/weathering';
 import { SUBVOXEL_UNITS_PER_BLOCK } from './contract';
+import { resolveRoutingFacing } from './drapery';
 import { resolvePropSize, scopeGroupSubItem, wallLineStep } from './lowerProps';
 
 const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
@@ -207,7 +208,13 @@ const xformVolumeAst = (
 };
 
 const xformDraperyAst = (d: InteriorDraperyAst, f: FrameTransform): InteriorDraperyAst => {
-  const facing = d.facing ? transformFacing(d.facing, f) : undefined;
+  // Resolve before transforming endpoints: a reflection reverses handedness, so
+  // re-inferring a normal from the world span would put a companion on the wrong side.
+  const localFacing =
+    d.from_16 && d.to_16 && (d.kind === 'cables' || d.kind === 'pipes')
+      ? resolveRoutingFacing(d.from_16, d.to_16, d.facing)
+      : d.facing;
+  const facing = localFacing ? transformFacing(localFacing, f) : undefined;
   if (!d.from_16 || !d.to_16) return { ...d, ...(facing ? { facing } : {}) };
   const u = SUBVOXEL_UNITS_PER_BLOCK;
   const xform16 = (p: readonly [number, number, number]) => {
