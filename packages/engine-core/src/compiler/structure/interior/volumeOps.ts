@@ -178,31 +178,52 @@ export const emitOpenTruss = (c: VolCtx, spec: OpenTrussVolumeSpec): void => {
   pushBox(c, `tr_${spec.id}_rg`, rg, 'truss_ridge');
 };
 
-const recordAlcoveCarves = (
-  c: VolCtx,
-  ax: boolean,
-  uStartB: number,
-  y0B: number,
-  wallB: number,
-  depth16: number,
+interface AlcoveGeometry {
+  readonly wall: CardinalFacing;
+  readonly ax: boolean;
+  readonly wallB: number;
+  readonly u0: number;
+  readonly u1: number;
+  readonly y0: number;
+  readonly y1: number;
+  readonly depth: number;
+}
+
+/** The exact half-open recess, clipped to the interior face of the wall. */
+export const resolveAlcoveGeometry = (
+  room: InteriorRoomInput,
   spec: AlcoveVolumeSpec,
-): void => {
-  if (depth16 <= 0) return;
-  const [bf, bt] = [c.room.bounds_from, c.room.bounds_to];
-  const [uMin, uMax] = ax ? [bf[0] + 1, bt[0] - 1] : [bf[2] + 1, bt[2] - 1];
-  const [yMin, yMax] = [bf[1] + 1, bt[1] - 1];
-  for (let du = 0; du < spec.width_b; du += 1) {
-    const u = uStartB + du;
-    if (u < uMin || u > uMax) continue;
-    for (let dy = 0; dy < spec.height_b; dy += 1) {
-      const y = y0B + dy;
-      if (y < yMin || y > yMax) continue;
+): AlcoveGeometry | null => {
+  const ax = spec.wall === 'north' || spec.wall === 'south';
+  const [bf, bt] = [room.bounds_from, room.bounds_to];
+  const wallB = { north: bf[2], south: bt[2], west: bf[0], east: bt[0] }[spec.wall];
+  const uMin = ((ax ? bf[0] : bf[2]) + 1) * U;
+  const uMax = (ax ? bt[0] : bt[2]) * U;
+  const yMin = (bf[1] + 1) * U;
+  const authoredU = uMin + spec.at_u * U;
+  const authoredY = yMin + (spec.y_offset_16 ?? 0);
+  const u0 = Math.max(uMin, authoredU);
+  const u1 = Math.min(uMax, authoredU + spec.width_b * U);
+  const y0 = Math.max(yMin, authoredY);
+  const y1 = Math.min(bt[1] * U, authoredY + spec.height_b * U);
+  if (!(u0 < u1 && y0 < y1)) return null;
+  const depth = spec.depth_16 === 0 ? 0 : Math.min(12, Math.max(4, spec.depth_16 ?? 8));
+  return { wall: spec.wall, ax, wallB, u0, u1, y0, y1, depth };
+};
+
+/** Every wall cell with positive intersection with the exact recess. */
+export function* alcoveCarveCells(geometry: AlcoveGeometry): Iterable<AlcoveCarveSpec> {
+  const { wall, ax, wallB, u0, u1, y0, y1, depth } = geometry;
+  if (depth <= 0) return;
+  const uEnd = Math.ceil(u1 / U);
+  const yEnd = Math.ceil(y1 / U);
+  for (let u = Math.floor(u0 / U); u < uEnd; u += 1) {
+    for (let y = Math.floor(y0 / U); y < yEnd; y += 1) {
       const pos: IntVec3 = ax ? [u, y, wallB] : [wallB, y, u];
-      c.carves.push(pos);
-      c.carveSpecs.push({ pos, wall: spec.wall, depth_16: depth16 });
+      yield { pos, wall, depth_16: depth };
     }
   }
-};
+}
 
 const alcoveProjectedSpan = (
   wall: CardinalFacing,
@@ -275,7 +296,7 @@ const emitProjectedAlcove = (
     return;
   }
   const projDepth = Math.min(8, Math.max(6, spec.depth_16 ?? 6));
-  const nicheY0 = (spec.y_offset_16 ?? 0) === 0 && spec.height_b >= 2 ? y0 + 12 : y0;
+  const nicheY0 = (spec.y_offset_16 ?? 0) === 0 && y1 - y0 >= 2 * U ? y0 + 12 : y0;
   emitProjectedNiche(c, spec, ax, wallB, u0, u1, nicheY0, y1, projDepth);
 };
 
@@ -284,29 +305,26 @@ export const emitAlcove = (
   spec: AlcoveVolumeSpec,
   isCarvedIntoThickWall = true,
 ): void => {
-  const ax = spec.wall === 'north' || spec.wall === 'south';
-  const y0B = c.room.bounds_from[1] + 1;
-  const [bf, bt] = [c.room.bounds_from, c.room.bounds_to];
-  const wallB = { north: bf[2], south: bt[2], west: bf[0], east: bt[0] }[spec.wall];
-  const uStartB = (ax ? bf[0] : bf[2]) + 1 + spec.at_u;
-  const yOff = spec.y_offset_16 ?? 0;
-  const [u0, u1] = [uStartB * U, (uStartB + spec.width_b) * U];
-  const [y0, y1] = [y0B * U + yOff, y0B * U + yOff + spec.height_b * U];
-  if (!isCarvedIntoThickWall) {
+  const geometry = resolveAlcoveGeometry(c.room, spec);
+  if (!geometry) return;
+  const { ax, wallB, u0, u1, y0, y1, depth } = geometry;
+  if (!isCarvedIntoThickWall || depth <= 0) {
     emitProjectedAlcove(c, spec, ax, wallB, u0, u1, y0, y1);
     return;
   }
-  const depth = spec.depth_16 === 0 ? 0 : Math.min(12, Math.max(4, spec.depth_16 ?? 8));
-  recordAlcoveCarves(c, ax, uStartB, y0B + Math.floor(yOff / U), wallB, depth, spec);
+  for (const carve of alcoveCarveCells(geometry)) {
+    c.carves.push(carve.pos);
+    c.carveSpecs.push(carve);
+  }
   const [d0, d1] =
     spec.wall === 'north' || spec.wall === 'west'
-      ? [wallB * U + 16 - depth, wallB * U + 16]
+      ? [wallB * U + U - depth, (wallB + 1) * U]
       : [wallB * U, wallB * U + depth];
   const [bk0, bk1] = spec.wall === 'north' || spec.wall === 'west' ? [d0, d0 + 2] : [d1 - 2, d1];
   const [bTile, bLayer] = ALCOVE_TILE[spec.alcove_kind] ?? [c.tile, 'opaque'];
   const tag = `alcove_${spec.alcove_kind}`;
   pushBox(c, `alc_${spec.id}_bk`, axBox(ax, u0, y0, bk0, u1, y1, bk1), tag, bTile, bLayer);
-  pushBox(c, `alc_${spec.id}_lt`, axBox(ax, u0 - 2, y1 - 3, d0, u1 + 2, y1, d1), tag);
+  pushBox(c, `alc_${spec.id}_lt`, axBox(ax, u0 - 2, Math.max(y0, y1 - 3), d0, u1 + 2, y1, d1), tag);
 };
 
 const PARTITION_STYLE_PROPS: Record<PartitionStyle, readonly [string, SubVoxelBoxIR['layer']]> = {
