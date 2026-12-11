@@ -44,11 +44,11 @@ model alley_dumpster {
       bone root {
         cube caster_fl { origin = (-11u, 0u, -7u); size = (2u, 2u, 2u); mirror_x = caster_fr; surface = skin.caster; }
         cube caster_bl { origin = (-11u, 0u, 5u); size = (2u, 2u, 2u); mirror_x = caster_br; surface = skin.caster; }
-        cube body { origin = (-12.5u, 2u, -7.5u); size = (25u, 13u, 15u); surface = skin.body; }
+        taper body { origin = (-12.5u, 2u, -6.5u); size = (25u, 13u, 13u); top_scale = (1, 1.1538461538461538); axis = y; surface = skin.body; }
         cube rim { origin = (-13u, 15u, -8u); size = (26u, 2u, 16u); surface = skin.rim; }
         wedge lid_l { origin = (-13u, 17u, -8.5u); size = (13u, 2u, 17u); slope = north; mirror_x = lid_r; surface = skin.lid; }
         cube pocket_l { origin = (-13.5u, 6u, -6u); size = (1u, 3u, 12u); mirror_x = pocket_r; surface = skin.pocket; }
-        cube label { origin = (-6u, 8u, -8u); size = (12u, 3u, 1u); surface = skin.label; }
+        cube label { origin = (-6u, 8u, -7.5u); size = (12u, 3u, 1u); surface = skin.label; }
       }
     }
   }

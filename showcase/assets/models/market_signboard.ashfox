@@ -36,9 +36,40 @@ model market_signboard {
     }
   }
 
+  surface contract SignHardware {
+    chart hanger box { coverage = opaque; }
+    chart brace box { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface ironwork: SignHardware {
+    material opaque { roughness = 0.52; metallic = 0.5; }
+    texture atlas {
+      density = 2; background = iron; background_alpha = 255;
+      palette { iron = (#354044, #59666d, #9fa6a2); edge = (#6d4a27, #b18a53, #e5c88c); }
+      chart hanger box { fill = iron; grain = brushed; pattern border { paint = edge; width = 1px; edges = top; } pattern ao { strength = 0.4; radius = 0.6u; } }
+      chart brace box { fill = iron; grain = brushed; pattern gradient { to = edge; axis = y; space = local; soft = 0.3; } pattern ao { strength = 0.4; radius = 0.6u; } }
+      tone painterly;
+    }
+  }
+
+  component HangingHardware {
+    requires rig s: prop.MarketPropRig;
+    requires surface k: SignHardware;
+    bind bone root to s.root;
+    geometry {
+      bone root {
+        cube hanger_l { origin = (3.5u, 18u, -0.5u); size = (1u, 1u, 1u); surface = k.hanger; }
+        cube hanger_r { origin = (7.5u, 18u, -0.5u); size = (1u, 1u, 1u); surface = k.hanger; }
+        cube brace { origin = (1.5u, 14.5u, 0.75u); size = (1u, 6u, 1u); pivot = (2u, 15u, 1.25u); rotation = (0deg, 0deg, -43deg); surface = k.brace; }
+      }
+    }
+  }
+
   settings { density = 16; forward = north; profile = prop; }
   skeleton = prop.MarketPropSkeleton;
   use prop.HangingSignboard as signboard { skeleton = prop.MarketPropRig; skin = stall_skin; }
+  use HangingHardware as hardware { s = prop.MarketPropRig; k = ironwork; }
 
   preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
 }

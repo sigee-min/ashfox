@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { compileDirectoryWorkspace, evaluateAssetQuality, type AuditReport } from '../../src';
-import { compileDirectoryDiskCached, loadStdLibsCached } from '../support/showcasecache';
+import {
+  compileDirectoryDiskCached,
+  loadStdLibsCached,
+  sliceShowcaseWorkspaceCached,
+} from '../support/showcasecache';
 
 const repoRoot = path.resolve(__dirname, '../../../..');
 const stdLibs = loadStdLibsCached();
@@ -96,6 +100,78 @@ const metricScore = (report: AuditReport, id: string) => {
   }
   throw new Error(`Missing metric ${id}`);
 };
+
+const assertCrateSize = (body: number): void => {
+  const source = fs
+    .readFileSync(path.join(repoRoot, 'showcase/assets/models/farm_crate.ashfox'), 'utf8')
+    .replace('use prop.WoodenCrate as crate', `use prop.WoodenCrate(body = ${body}u) as crate`);
+  const compiled = compileDirectoryDiskCached(
+    makeWorkspaceConfig('farm_crate', 'main.ashfox', [{ path: 'main.ashfox' }]),
+    [{ path: 'assets/models/main.ashfox', source }],
+    stdLibs,
+  );
+  const product = compiled.products[0];
+  assert.ok(product?.kind === 'model');
+  const layers = Object.values(product.model.scene.nodes)
+    .flatMap((node) => {
+      if (node.kind !== 'taper' && (node.kind !== 'cube' || node.geometryMode !== 'axis-box')) {
+        return [];
+      }
+      const { from, to } = node.bounds;
+      const width = to[0] - from[0] + 2 * node.inflate;
+      const bottom = from[1] - node.inflate;
+      const top = to[1] + node.inflate;
+      assert.ok(width > 0 && top > bottom && to[2] - from[2] + 2 * node.inflate > 0);
+      return [{ bottom, top, width }];
+    })
+    .sort((a, b) => a.bottom - b.bottom);
+  assert.equal(layers.length, 3);
+  const [base, middle, lid] = layers;
+  assert.ok(base && middle && lid);
+  assert.ok(Math.abs(base.bottom) < 1e-9);
+  assert.ok(Math.abs(base.top - middle.bottom) < 1e-9);
+  assert.ok(Math.abs(middle.top - lid.bottom) < 1e-9);
+  assert.ok(Math.abs(lid.top - body) < 1e-9);
+  assert.ok(middle.width < base.width && middle.width < lid.width);
+};
+
+for (const size of [1, 2, 3, 4, 7, 10]) assertCrateSize(size);
+
+const recoveredProps = sliceShowcaseWorkspaceCached({
+  models: [
+    'farm_crate',
+    'village_crates',
+    'village_barrels',
+    'barrel_stack',
+    'split_firewood',
+    'village_woodpile',
+    'village',
+    'urban_trash_bin',
+    'vending_machine',
+    'knight_plate_gauntlet_l',
+    'knight_plate_gauntlet_r',
+    'war_barding_leg_fl',
+    'war_barding_peytral',
+    'ac_outdoor_unit',
+    'alley_dumpster',
+    'hand_bomb',
+    'knight_plate_cuirass',
+    'knight_plate_sabaton_l',
+    'knight_plate_sabaton_r',
+    'market_signboard',
+    'modern_planter',
+    'raider_shield',
+    'village_bench',
+    'war_barding_leg_bl',
+    'war_barding_leg_br',
+    'war_barding_leg_fr',
+  ],
+});
+for (const product of recoveredProps.products) {
+  assert.equal(product.kind, 'model');
+  const report = evaluateAssetQuality({ model: product.model, telemetry: product.telemetry });
+  assert.ok(report.passed, `${product.entry.entryName} scored ${report.score}`);
+}
 
 const minRig = `  rig contract R {
     handedness = right;
@@ -219,6 +295,13 @@ ${minRig}
 const calmSampleBlock = evaluateInline(blockSingleSource(false));
 assert.equal(calmSampleBlock.profile, 'block');
 assert.equal(metricScore(calmSampleBlock, 'rig.rigAndMotion').score, 4);
+// A solid orthogonal block receives the clean-seating floor, not breakup credit.
+assert.equal(metricScore(calmSampleBlock, 'form.silhouette').score, 3.9);
+const boxyProp = evaluateInline(
+  blockSingleSource(false).replace('profile = block;', 'profile = prop;'),
+);
+assert.equal(boxyProp.profile, 'prop');
+assert.equal(metricScore(boxyProp, 'form.silhouette').score, 0);
 
 const lantern = evaluateRepoAsset('showcase/assets/models/wall_lantern.ashfox');
 assert.equal(lantern.profile, 'prop');
@@ -229,10 +312,18 @@ const chest = evaluateRepoAsset('showcase/assets/models/treasure_chest.ashfox');
 assert.equal(chest.profile, 'prop');
 assert.equal(chest.passed, true);
 assert.ok(chest.score >= 85, `expected treasure_chest >= 85, got ${chest.score}`);
+// The filled rasterizer measures true breakup under the unchanged rubric:
+// compact crafted props receive partial credit, not false interior perimeter.
+const lanternSil = metricScore(lantern, 'form.silhouette');
+const chestSil = metricScore(chest, 'form.silhouette');
+assert.equal(lanternSil.score, 6.04);
+assert.equal(chestSil.score, 4.5);
 
 const asymProp = evaluateInline(asymmetricPropSource);
 assert.equal(asymProp.profile, 'prop');
 assert.equal(metricScore(asymProp, 'rig.rigAndMotion').score, 4);
+const asymSil = metricScore(asymProp, 'form.silhouette');
+assert.equal(asymSil.score, asymSil.maxScore);
 assert.ok(
   !asymProp.topDeductions.some((d) => /symmetry/i.test(d.summary)),
   'asymmetric prop should not receive front-symmetry penalty',

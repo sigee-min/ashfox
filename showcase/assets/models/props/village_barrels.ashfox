@@ -6,8 +6,8 @@ model village_barrels {
 
   settings { density = 16; forward = north; profile = prop; }
   skeleton = prop.YardPropSkeleton;
-  use prop.TimberBarrel(at = (-4.5u, 0u, 0u)) as barrel_l { skeleton = prop.YardPropRig; skin = yard.barrel_oak; }
-  use prop.TimberBarrel(at = (4.5u, 0u, 0u)) as barrel_r { skeleton = prop.YardPropRig; skin = yard.barrel_oak; }
+  use prop.TimberBarrel(at = (-4.75u, 0u, 0u)) as barrel_l { skeleton = prop.YardPropRig; skin = yard.barrel_oak; }
+  use prop.TimberBarrel(at = (4.75u, 0u, 0u)) as barrel_r { skeleton = prop.YardPropRig; skin = yard.barrel_oak; }
 
   preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
 }

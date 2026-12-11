@@ -8,19 +8,20 @@ model war_barding_leg_bl {
 
   component Piece {
     requires rig s: armor_slots.ArmorPieceRig;
-    requires surface k: plate_mat.ArmorSurface4;
+    requires surface k: plate_mat.ArmorSurface5;
     bind bone root to s.root;
     geometry {
       bone root {
-        cube thigh_front { origin = (-2.5u, -6.4u, -2.4u); size = (4u, 7u, 1u); surface = k.plate_a; }
+        cube thigh_front { origin = (-1.5u, -6.4u, -2.4u); size = (3u, 7u, 1u); surface = k.plate_a; }
         cube thigh_outer { origin = (-3.0u, -6.6u, -2.2u); size = (1u, 7u, 4u); surface = k.plate_b; }
         cube hock_band { origin = (-2.6u, -6.8u, -2.8u); size = (4u, 1u, 1u); pivot = (-0.6u, -6.3u, -2.3u); rotation = (-14deg, 0deg, 0deg); surface = k.trim; }
+        cube hock_wing { origin = (-2.7u, -6.1u, -2.3u); size = (1u, 2u, 1u); pivot = (-2.2u, -5.1u, -1.8u); rotation = (0deg, 18deg, -10deg); surface = k.plate_c; }
         cube strap_upper { origin = (-2.5u, 0.5u, -2.2u); size = (4u, 1u, 4u); surface = k.accent; }
       }
     }
   }
 
-  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.barding_steel_4; }
+  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.barding_steel_5; }
 
   meta piece : std.ArmorPieceMeta {
     rig = "QuadrupedRig";

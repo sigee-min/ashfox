@@ -5,6 +5,7 @@ model modern_planter {
 
   surface contract PlanterFrame {
     chart box box { coverage = opaque; }
+    chart plinth box { coverage = opaque; }
     chart rim box { coverage = opaque; }
     chart soil box { coverage = opaque; }
     chart shrub box { coverage = opaque; }
@@ -28,6 +29,7 @@ model modern_planter {
         steel = (prop.ModernUrbanParams.steel_shadow, prop.ModernUrbanParams.steel_base, prop.ModernUrbanParams.steel_highlight);
       }
       chart box box { fill = paint; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = enamel; axis = y; space = model; soft = 0.35; } pattern stripe { paint = aluminum; axis = y; period = 4px; width = 1px; } pattern ao { strength = 0.40; radius = 0.8u; } }
+      chart plinth box { fill = steel; roughness = 0.52; metallic = 0.55; grain = brushed; pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.4; radius = 0.8u; } }
       chart rim box { fill = aluminum; roughness = 0.34; metallic = 0.55; grain = brushed; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart soil box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart shrub box { fill = leaf; roughness = 0.72; metallic = 0.00; grain = soft; pattern gradient { to = glass; axis = y; space = model; soft = 0.35; } pattern border { paint = glass; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
@@ -42,10 +44,12 @@ model modern_planter {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube box { origin = (-9u, 0u, -9u); size = (18u, 10u, 18u); surface = skin.box; }
+        cube plinth { origin = (-6u, 0u, -6u); size = (12u, 2u, 12u); surface = skin.plinth; }
+        taper box { origin = (-7u, 2u, -7u); size = (14u, 8u, 14u); top_scale = (1.2857142857142858, 1.2857142857142858); axis = y; surface = skin.box; }
         cube rim { origin = (-9.5u, 10u, -9.5u); size = (19u, 1u, 19u); surface = skin.rim; }
         cube soil { origin = (-8u, 10.4u, -8u); size = (16u, 1u, 16u); surface = skin.soil; }
-        cube shrub { origin = (-6u, 11.4u, -6u); size = (12u, 7u, 12u); surface = skin.shrub; }
+        taper shrub_fl { origin = (-6u, 11.4u, -6u); size = (6u, 7u, 6u); top_scale = (0.80, 0.80); axis = y; mirror_x = shrub_fr; surface = skin.shrub; }
+        taper shrub_bl { origin = (-6u, 11.4u, 0u); size = (6u, 7u, 6u); top_scale = (0.86, 0.86); axis = y; mirror_x = shrub_br; surface = skin.shrub; }
         taper crown { origin = (-5u, 18.4u, -5u); size = (10u, 3u, 10u); top_scale = (0.5, 0.5); axis = y; surface = skin.crown; }
       }
     }

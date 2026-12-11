@@ -3,6 +3,8 @@ import type { Vec3 } from '../../model/identity';
 import type { AuditObb } from './primObb';
 
 interface SilhouetteSummary {
+  /** Binary cell occupancy of the front (XY), side (ZY), and top (XZ) projections. */
+  readonly views: readonly [Readonly<Uint8Array>, Readonly<Uint8Array>, Readonly<Uint8Array>];
   readonly avgFillRatio: number;
   readonly avgCompactness: number;
   readonly frontSymmetryIoU: number;
@@ -298,33 +300,38 @@ export const findBuriedCubes = (obbs: readonly AuditObb[]): readonly string[] =>
 
 const GRID = 48;
 
-const drawFaceQuad = (
-  baseU: number,
-  baseV: number,
-  aU: number,
-  aV: number,
-  bU: number,
-  bV: number,
-  centerU: number,
-  centerV: number,
-  scale: number,
-  grid: Uint8Array,
-): void => {
-  const halfGrid = (GRID - 1) * 0.5;
-  const spanA = Math.hypot(aU, aV) * 2 * scale;
-  const spanB = Math.hypot(bU, bV) * 2 * scale;
-  const stepsA = Math.min(20, Math.max(4, Math.ceil(spanA * 1.5)));
-  const stepsB = Math.min(20, Math.max(4, Math.ceil(spanB * 1.5)));
-  for (let i = 0; i <= stepsA; i += 1) {
-    const s = (i / stepsA) * 2 - 1;
-    const rowU = baseU + aU * s - centerU;
-    const rowV = baseV + aV * s - centerV;
-    for (let j = 0; j <= stepsB; j += 1) {
-      const t = (j / stepsB) * 2 - 1;
-      const gx = Math.min(GRID - 1, Math.max(0, Math.round(halfGrid + (rowU + bU * t) * scale)));
-      const gy = Math.min(GRID - 1, Math.max(0, Math.round(halfGrid + (rowV + bV * t) * scale)));
-      grid[gy * GRID + gx] = 1;
+type Vec2 = readonly [number, number];
+type Quad4 = readonly [number, number, number, number];
+
+const scanlineSpan = (xs: Quad4, ys: Quad4, py: number): Vec2 | null => {
+  let xMin = Infinity;
+  let xMax = -Infinity;
+  for (let i = 0; i < 4; i += 1) {
+    const j = (i + 1) & 3;
+    const yi = ys[i]!;
+    const yj = ys[j]!;
+    if ((yi <= py && yj > py) || (yj <= py && yi > py)) {
+      const ix = xs[i]! + ((py - yi) * (xs[j]! - xs[i]!)) / (yj - yi);
+      if (ix < xMin) xMin = ix;
+      if (ix > xMax) xMax = ix;
     }
+  }
+  return xMin <= xMax ? [xMin, xMax] : null;
+};
+
+const fillFaceQuad = (grid: Uint8Array, [cx, cy]: Vec2, [ax, ay]: Vec2, [bx, by]: Vec2): void => {
+  if (Math.abs(ax * by - ay * bx) <= 1e-9) return;
+  const xs: Quad4 = [cx - ax - bx, cx + ax - bx, cx + ax + bx, cx - ax + bx];
+  const ys: Quad4 = [cy - ay - by, cy + ay - by, cy + ay + by, cy - ay + by];
+  const extentY = Math.abs(ay) + Math.abs(by);
+  const yStart = Math.max(0, Math.ceil(cy - extentY - 0.5));
+  const yEnd = Math.min(GRID - 1, Math.ceil(cy + extentY - 0.5) - 1);
+  for (let y = yStart; y <= yEnd; y += 1) {
+    const span = scanlineSpan(xs, ys, y + 0.5);
+    if (span === null) continue;
+    const xStart = Math.max(0, Math.ceil(span[0] - 0.5));
+    const xEnd = Math.min(GRID - 1, Math.ceil(span[1] - 0.5) - 1);
+    if (xStart <= xEnd) grid.fill(1, y * GRID + xStart, y * GRID + xEnd + 1);
   }
 };
 
@@ -337,18 +344,15 @@ const projectAxis = (
   scale: number,
   grid: Uint8Array,
 ): void => {
-  const cu = obb.center[axisU]!;
-  const cv = obb.center[axisV]!;
-  const exU = obb.ax[axisU]! * obb.half[0];
-  const exV = obb.ax[axisV]! * obb.half[0];
-  const eyU = obb.ay[axisU]! * obb.half[1];
-  const eyV = obb.ay[axisV]! * obb.half[1];
-  const ezU = obb.az[axisU]! * obb.half[2];
-  const ezV = obb.az[axisV]! * obb.half[2];
+  const cu = GRID * 0.5 + (obb.center[axisU]! - centerU) * scale;
+  const cv = GRID * 0.5 + (obb.center[axisV]! - centerV) * scale;
+  const ex: Vec2 = [obb.ax[axisU]! * obb.half[0] * scale, obb.ax[axisV]! * obb.half[0] * scale];
+  const ey: Vec2 = [obb.ay[axisU]! * obb.half[1] * scale, obb.ay[axisV]! * obb.half[1] * scale];
+  const ez: Vec2 = [obb.az[axisU]! * obb.half[2] * scale, obb.az[axisV]! * obb.half[2] * scale];
   for (let s = -1; s <= 1; s += 2) {
-    drawFaceQuad(cu + exU * s, cv + exV * s, eyU, eyV, ezU, ezV, centerU, centerV, scale, grid);
-    drawFaceQuad(cu + eyU * s, cv + eyV * s, exU, exV, ezU, ezV, centerU, centerV, scale, grid);
-    drawFaceQuad(cu + ezU * s, cv + ezV * s, exU, exV, eyU, eyV, centerU, centerV, scale, grid);
+    fillFaceQuad(grid, [cu + ex[0] * s, cv + ex[1] * s], ey, ez);
+    fillFaceQuad(grid, [cu + ey[0] * s, cv + ey[1] * s], ex, ez);
+    fillFaceQuad(grid, [cu + ez[0] * s, cv + ez[1] * s], ex, ey);
   }
 };
 
@@ -474,17 +478,15 @@ export const analyzeSilhouettes = (
   worldMin: Vec3,
   worldMax: Vec3,
 ): SilhouetteSummary => {
-  if (obbs.length === 0) {
-    return { avgFillRatio: 1, avgCompactness: 1, frontSymmetryIoU: 0, baseStability: false };
-  }
   const front = renderViewGrid(obbs, 0, 1, worldMin, worldMax);
   const side = renderViewGrid(obbs, 2, 1, worldMin, worldMax);
   const top = renderViewGrid(obbs, 0, 2, worldMin, worldMax);
   const stats = [gridStats(front), gridStats(side), gridStats(top)];
   return {
+    views: [front, side, top],
     avgFillRatio: stats.reduce((s, v) => s + v.fill, 0) / 3,
     avgCompactness: stats.reduce((s, v) => s + v.compactness, 0) / 3,
-    frontSymmetryIoU: symmetryIoU(front),
+    frontSymmetryIoU: obbs.length === 0 ? 0 : symmetryIoU(front),
     baseStability: checkBaseStability(obbs, worldMin, worldMax),
   };
 };

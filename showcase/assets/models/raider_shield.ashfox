@@ -8,6 +8,7 @@ model raider_shield {
     chart board box { coverage = opaque; }
     chart boss box { coverage = opaque; }
     chart grip box { coverage = opaque; }
+    chart crest box { coverage = opaque; }
     material = opaque;
   }
 
@@ -25,6 +26,7 @@ model raider_shield {
       chart board box { fill = leather; roughness = 0.78; grain = clustered; pattern border { paint = steel; width = 1px; edges = all; } pattern stripe { paint = brass; axis = y; period = 5px; width = 1px; } }
       chart boss box { fill = brass; roughness = 0.24; metallic = 0.90; grain = none; pattern border { paint = steel; width = 1px; edges = all; } }
       chart grip box { fill = spruce; roughness = 0.80; grain = wood; pattern border { paint = brass; width = 1px; edges = all; } }
+      chart crest box { fill = brass; roughness = 0.42; metallic = 0.55; grain = brushed; pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.4; radius = 0.6u; } }
       tone painterly;
     }
   }
@@ -36,7 +38,9 @@ model raider_shield {
     geometry {
       bone root {
         cube grip_bar { origin = (-0.5u, -1.5u, -1u); size = (1u, 3u, 2u); surface = skin.grip; }
-        cube board { origin = (-2.6u, -5u, -4u); size = (2u, 10u, 8u); pivot = (0u, 0u, 0u); rotation = (0deg, -14deg, 0deg); surface = skin.board; }
+        taper board { origin = (-2.6u, -5u, -4u); size = (2u, 10u, 8u); top_scale = (1, 0.74); axis = y; pivot = (0u, 0u, 0u); rotation = (0deg, -14deg, 0deg); surface = skin.board; }
+        cylinder crest_upper { origin = (-2.82u, 3.3u, 0u); radius = 0.68u; radius_top = 0.68u; height = 0.24u; sides = 6; axis = x; pivot = (0u, 0u, 0u); rotation = (0deg, -14deg, 0deg); surface = skin.crest; }
+        cylinder crest_lower { origin = (-2.82u, -3.3u, 0u); radius = 0.68u; radius_top = 0.68u; height = 0.24u; sides = 6; axis = x; pivot = (0u, 0u, 0u); rotation = (0deg, -14deg, 0deg); surface = skin.crest; }
         cylinder boss { origin = (-3.2u, 0u, 0u); radius = 1.1u; radius_top = 2.1u; height = 1.2u; sides = 8; axis = x; pivot = (0u, 0u, 0u); rotation = (0deg, -14deg, 0deg); surface = skin.boss; }
       }
     }

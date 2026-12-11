@@ -1,6 +1,7 @@
 ashfox 1
 module plate_surface {
   import "std/core/material/metal" as metal;
+  import "std/model/armor/slots" as armor_slots;
 
   export surface contract ArmorSurface4 {
     chart plate_a box { coverage = opaque; }
@@ -168,6 +169,22 @@ module plate_surface {
       }
       grain soft { seed = 9201; }
       tone painterly;
+    }
+  }
+
+  export component KnightGauntlet(param offset: unit) {
+    requires rig s: armor_slots.ArmorPieceRig;
+    requires surface k: ArmorSurface5;
+    bind bone root to s.root;
+    geometry {
+      bone root {
+        taper cuff { origin = (-3.1u, 1.0u, -2.0u) + vec3(offset, 0u, 0u); size = (5u, 2u, 4u); top_scale = (1.04, 1.15); axis = y; surface = k.plate_a; }
+        cube cuff_lining { origin = (-3.1u, 1.9u, -2.6u) + vec3(offset, 0u, 0u); size = (5u, 1u, 1u); pivot = (-0.6u, 2.4u, -2.1u) + vec3(offset, 0u, 0u); rotation = (-14deg, 0deg, 0deg); surface = k.accent; }
+        cube knuckle_guard { origin = (-3.1u, -0.8u, -2.5u) + vec3(offset, 0u, 0u); size = (5u, 2u, 5u); surface = k.plate_b; }
+        wedge knuckle_ridge { origin = (-2.8u, -0.5u, -3.0u) + vec3(offset, 0u, 0u); size = (4u, 1u, 1u); slope = north; surface = k.trim; }
+        cube finger_lame { origin = (-2.6u, -1.6u, -1.8u) + vec3(offset, 0u, 0u); size = (4u, 1u, 3u); pivot = (-0.6u, -0.6u, -1.8u) + vec3(offset, 0u, 0u); rotation = (8deg, 0deg, 0deg); surface = k.plate_c; }
+        cube wrist_strap { origin = (-3.1u, 0.75u, 1.6u) + vec3(offset, 0u, 0u); size = (5u, 1u, 1u); surface = k.accent; }
+      }
     }
   }
 }

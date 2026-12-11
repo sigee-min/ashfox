@@ -39,9 +39,26 @@ module yard_farm {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube body { origin = box_origin(at, vec3(body, body, body), (0.5, 0, 0.5)); size = vec3(body, body, body); pivot = at; rotation = vec3(0deg, yaw, 0deg); surface = skin.stave; }
-        cube band_b { origin = box_origin(at + (0u, 1u, 0u), vec3(body + 2u, 2u, body + 2u), (0.5, 0, 0.5)); size = vec3(body + 2u, 2u, body + 2u); pivot = at; rotation = vec3(0deg, yaw, 0deg); surface = skin.band; }
-        cube band_t { origin = box_origin(at + (0u, -3u, 0u) + vec3(0u, body, 0u), vec3(body + 2u, 2u, body + 2u), (0.5, 0, 0.5)); size = vec3(body + 2u, 2u, body + 2u); pivot = at; rotation = vec3(0deg, yaw, 0deg); surface = skin.band; }
+        // Use one-unit cap heights below 6u and reduce the recess for small crates.
+        // Below 3u, shrink the three one-unit UV boxes equally with inflate so
+        // the visible layers remain positive and meet at exactly body height.
+        taper base {
+          origin = box_origin(at + vec3(0u, min(0u, (body - 3u) / 6), 0u), vec3(body + clamp(body - 3u, 1u, 2u), clamp(body - 4u, 1u, 2u), body + clamp(body - 3u, 1u, 2u)), (0.5, 0, 0.5));
+          size = vec3(body + clamp(body - 3u, 1u, 2u), clamp(body - 4u, 1u, 2u), body + clamp(body - 3u, 1u, 2u));
+          top_scale = (0.84, 0.84); axis = y;
+          inflate = min(0u, (body - 3u) / 6); pivot = at; rotation = vec3(0deg, yaw, 0deg); surface = skin.band;
+        }
+        cube body {
+          origin = box_origin(at + vec3(0u, clamp(body - 4u, 1u, 2u) + 3 * min(0u, (body - 3u) / 6), 0u), vec3(body - clamp(body - 3u, 0u, 2u), max(1u, body - 2 * clamp(body - 4u, 1u, 2u)), body - clamp(body - 3u, 0u, 2u)), (0.5, 0, 0.5));
+          size = vec3(body - clamp(body - 3u, 0u, 2u), max(1u, body - 2 * clamp(body - 4u, 1u, 2u)), body - clamp(body - 3u, 0u, 2u));
+          inflate = min(0u, (body - 3u) / 6); pivot = at; rotation = vec3(0deg, yaw, 0deg); surface = skin.stave;
+        }
+        taper lid {
+          origin = box_origin(at + vec3(0u, body - clamp(body - 4u, 1u, 2u) - min(0u, (body - 3u) / 6), 0u), vec3(body + clamp(body - 3u, 1u, 2u), clamp(body - 4u, 1u, 2u), body + clamp(body - 3u, 1u, 2u)), (0.5, 0, 0.5));
+          size = vec3(body + clamp(body - 3u, 1u, 2u), clamp(body - 4u, 1u, 2u), body + clamp(body - 3u, 1u, 2u));
+          top_scale = (0.84, 0.84); axis = y;
+          inflate = min(0u, (body - 3u) / 6); pivot = at; rotation = vec3(0deg, yaw, 0deg); surface = skin.band;
+        }
       }
     }
   }
@@ -52,8 +69,8 @@ module yard_farm {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cylinder staves { origin = at; radius = 5u * s; radius_top = 5u * s; height = 12u * s; sides = 6; axis = y; surface = skin.stave; }
-        cube lid { origin = at + (-3u, 0u, -3u) + vec3(0u, 12u * s, 0u); size = (6u, 1u, 6u); surface = skin.band; }
+        cylinder staves { origin = at; radius = 3.8u * s; radius_top = 5u * s; height = 10u * s; sides = 6; axis = y; surface = skin.stave; }
+        taper lid { origin = box_origin(at + vec3(0u, 11u * s - 1u, 0u), (6u, 3u, 6u), (0.5, 0, 0.5)); size = (6u, 3u, 6u); inflate = 1u * s - 1u; top_scale = (0.88, 0.88); axis = y; surface = skin.band; }
       }
     }
   }
@@ -79,66 +96,92 @@ module yard_farm {
 
   export surface contract LogStackSurface {
     chart log box { coverage = opaque; }
+    chart log_short box { coverage = opaque; }
+    chart log_upper box { coverage = opaque; }
+    chart stake box { coverage = opaque; }
     material = opaque;
   }
 
-  // Stack of five logs of any length and radius, three below and two on top.
+  // Stack of staggered split logs with retaining end stakes.
   export component LogStack(param len: unit, param r: unit) {
     requires rig skeleton: YardPropRig;
     requires surface skin: LogStackSurface;
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cylinder log_b1 { origin = vec3(0u, r, 0u) - vec3(len / 2, 0u, r * 2); radius = r; radius_top = r; height = len; sides = 6; axis = x; surface = skin.log; }
-        cylinder log_b2 { origin = vec3(0u, r, 0u) - vec3(len / 2, 0u, 0u); radius = r; radius_top = r; height = len; sides = 6; axis = x; surface = skin.log; }
-        cylinder log_b3 { origin = vec3(0u, r, r * 2) - vec3(len / 2, 0u, 0u); radius = r; radius_top = r; height = len; sides = 6; axis = x; surface = skin.log; }
-        cylinder log_m1 { origin = vec3(0u, r * 27 / 10, 0u) - vec3(len / 2, 0u, r); radius = r; radius_top = r; height = len; sides = 6; axis = x; surface = skin.log; }
-        cylinder log_m2 { origin = vec3(0u, r * 27 / 10, r) - vec3(len / 2, 0u, 0u); radius = r; radius_top = r; height = len; sides = 6; axis = x; surface = skin.log; }
+        // Staggered lower course supports two shorter upper splits.
+        cylinder log_n { origin = vec3(0u, r, 0u) - vec3(len / 2, 0u, r * 2); radius = r; radius_top = r * 86 / 100; height = len * 80 / 100; sides = 6; axis = x; surface = skin.log; }
+        cylinder log_c { origin = vec3(0u, r, 0u) - vec3(len * 28 / 100, 0u, 0u); radius = r; radius_top = r * 88 / 100; height = len * 55 / 100; sides = 6; axis = x; surface = skin.log_short; }
+        cylinder log_s { origin = vec3(0u, r, r * 2) - vec3(len * 30 / 100, 0u, 0u); radius = r; radius_top = r * 86 / 100; height = len * 80 / 100; sides = 6; axis = x; surface = skin.log; }
+        cylinder log_m1 {
+          origin = vec3(0u, r * 27 / 10, 0u) - vec3(len * 42 / 100, 0u, r * 11 / 10);
+          radius = r; radius_top = r * 78 / 100; height = len * 55 / 100; sides = 6; axis = x;
+          pivot = vec3(0u, r * 27 / 10, 0u) - vec3(0u, 0u, r * 11 / 10); rotation = (0deg, 3deg, 0deg);
+          surface = skin.log_upper;
+        }
+        cylinder log_m2 {
+          origin = vec3(0u, r * 27 / 10, r * 11 / 10) - vec3(len * 15 / 100, 0u, 0u);
+          radius = r; radius_top = r * 78 / 100; height = len * 55 / 100; sides = 6; axis = x;
+          pivot = vec3(0u, r * 27 / 10, r * 11 / 10); rotation = (0deg, -3deg, 0deg);
+          surface = skin.log_upper;
+        }
+        wedge chock_n { origin = vec3(0u, 0u, 0u) - vec3(1u, 0u, r * 28 / 10); size = (2u, 2u, 2u); slope = south; surface = skin.stake; }
+        wedge chock_s { origin = vec3(0u, 0u, r * 28 / 10) - vec3(1u, 0u, 2u); size = (2u, 2u, 2u); slope = north; surface = skin.stake; }
       }
     }
   }
 
   export surface contract HayBaleSurface {
     chart bale box { coverage = opaque; }
+    chart bale_top box { coverage = opaque; }
     chart twine box { coverage = opaque; }
     material = opaque;
   }
 
-  // Three twine-bound hay bales, two on the ground and one on top.
+  // Three twine-bound hay bales; the lower pair are staggered beneath the wider cap bale.
   export component HayBales {
     requires rig skeleton: YardPropRig;
     requires surface skin: HayBaleSurface;
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube bale_f { origin = (-6u, 0u, 0.5u); size = (12u, 5u, 8u); surface = skin.bale; }
-        cube bale_b { origin = (-6u, 0u, -8.5u); size = (12u, 5u, 8u); surface = skin.bale; }
-        cube bale_t { origin = (-6u, 5u, -4u); size = (12u, 5u, 8u); pivot = (0u, 5u, 0u); rotation = (0deg, 15deg, 0deg); surface = skin.bale; }
-        cube twine_f { origin = (-3.5u, 0u, 0u); size = (1u, 6u, 9u); mirror_x = twine_fr; surface = skin.twine; }
-        cube twine_b { origin = (-3.5u, 0u, -9u); size = (1u, 6u, 9u); mirror_x = twine_br; surface = skin.twine; }
-        cube twine_tl { origin = (-3.5u, 4.5u, -4.5u); size = (1u, 6u, 9u); pivot = (0u, 5u, 0u); rotation = (0deg, 15deg, 0deg); surface = skin.twine; }
-        cube twine_tr { origin = (2.5u, 4.5u, -4.5u); size = (1u, 6u, 9u); pivot = (0u, 5u, 0u); rotation = (0deg, 15deg, 0deg); surface = skin.twine; }
+        taper bale_f { origin = (-6u, 0u, 0.5u); size = (7u, 5u, 8u); top_scale = (0.88, 0.90); axis = y; surface = skin.bale; }
+        taper bale_b { origin = (-1u, 0u, -8.5u); size = (7u, 5u, 8u); top_scale = (0.88, 0.90); axis = y; surface = skin.bale; }
+        taper bale_t { origin = (-6u, 5u, -4u); size = (12u, 5u, 8u); top_scale = (0.88, 0.90); axis = y; pivot = (0u, 5u, 0u); rotation = (0deg, 55deg, 0deg); surface = skin.bale_top; }
+        taper twine_fl { origin = (-4u, -0.25u, 0u); size = (1u, 6u, 9u); inflate = -0.25u; top_scale = (1, 0.85); axis = y; surface = skin.twine; }
+        taper twine_fr { origin = (-1.5u, -0.25u, 0u); size = (1u, 6u, 9u); inflate = -0.25u; top_scale = (1, 0.85); axis = y; surface = skin.twine; }
+        taper twine_bl { origin = (0.5u, -0.25u, -9u); size = (1u, 6u, 9u); inflate = -0.25u; top_scale = (1, 0.85); axis = y; surface = skin.twine; }
+        taper twine_br { origin = (3u, -0.25u, -9u); size = (1u, 6u, 9u); inflate = -0.25u; top_scale = (1, 0.85); axis = y; surface = skin.twine; }
+        taper twine_tl { origin = (-3.5u, 4.75u, -4.5u); size = (1u, 6u, 9u); inflate = -0.25u; top_scale = (1, 0.85); axis = y; pivot = (0u, 5u, 0u); rotation = (0deg, 55deg, 0deg); surface = skin.twine; }
+        taper twine_tr { origin = (2.5u, 4.75u, -4.5u); size = (1u, 6u, 9u); inflate = -0.25u; top_scale = (1, 0.85); axis = y; pivot = (0u, 5u, 0u); rotation = (0deg, 55deg, 0deg); surface = skin.twine; }
       }
     }
   }
 
   export surface contract TroughSurface {
     chart leg box { coverage = opaque; }
+    chart brace box { coverage = opaque; }
+    chart floor box { coverage = opaque; }
     chart body box { coverage = opaque; }
+    chart end box { coverage = opaque; }
     chart water box { coverage = opaque; }
     material = opaque;
   }
 
-  // Plank water trough on two skids.
+  // Hollow plank water trough on two braced skids.
   export component Trough {
     requires rig skeleton: YardPropRig;
     requires surface skin: TroughSurface;
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube leg_l { origin = (-10u, 0u, -4.5u); size = (2u, 2u, 9u); mirror_x = leg_r; surface = skin.leg; }
-        cube body { origin = (-11u, 2u, -4.5u); size = (22u, 7u, 9u); surface = skin.body; }
-        cube water { origin = (-10u, 8.2u, -3.5u); size = (20u, 1u, 7u); surface = skin.water; }
+        cube leg_l { origin = (-9u, 0u, -4.5u); size = (2u, 4u, 9u); mirror_x = leg_r; surface = skin.leg; }
+        wedge brace_l { origin = (-7u, 2u, -3.5u); size = (2u, 2u, 7u); slope = east; mirror_x = brace_r; surface = skin.brace; }
+        cube floor { origin = (-10u, 4u, -4u); size = (20u, 1u, 8u); surface = skin.floor; }
+        cube wall_n { origin = (-10u, 5u, -4.5u); size = (20u, 4u, 1u); surface = skin.body; }
+        cube wall_s { origin = (-10u, 5u, 3.5u); size = (20u, 4u, 1u); surface = skin.body; }
+        cube wall_w { origin = (-11u, 5u, -4.5u); size = (1u, 4u, 9u); mirror_x = wall_e; surface = skin.end; }
+        cube water { origin = (-10u, 7.8u, -3.5u); size = (20u, 1u, 7u); surface = skin.water; }
       }
     }
   }
@@ -149,15 +192,19 @@ module yard_farm {
     material = opaque;
   }
 
-  // Coal heap with two spilled lumps.
+  // Faceted coal heap with scattered perimeter lumps and peak chunk.
   export component CoalPile {
     requires rig skeleton: YardPropRig;
     requires surface skin: CoalPileSurface;
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        taper mound { origin = (-10u, 0u, -7u); size = (20u, 6u, 14u); top_scale = (0.35, 0.35); axis = y; surface = skin.mound; }
-        taper lump_l { origin = (-11u, 0u, 2u); size = (4u, 3u, 4u); top_scale = (0.5, 0.5); axis = y; mirror_x = lump_r; surface = skin.lump; }
+        taper mound { origin = (-7.5u, 0u, -6u); size = (15u, 5u, 12u); top_scale = (0.45, 0.45); axis = y; surface = skin.mound; }
+        taper lump_top { origin = (-1.5u, 3u, -1.5u); size = (3u, 3u, 3u); top_scale = (0.45, 0.45); axis = y; pivot = (0u, 3u, 0u); rotation = (0deg, 25deg, 0deg); surface = skin.lump; }
+        taper lump_fl { origin = (-11u, 0u, 2u); size = (3u, 3u, 3u); top_scale = (0.45, 0.45); axis = y; pivot = (-9.5u, 0u, 3.5u); rotation = (0deg, 24deg, 0deg); mirror_x = lump_fr; surface = skin.lump; }
+        taper lump_bl { origin = (-10.5u, 0u, -6u); size = (3u, 3u, 3u); top_scale = (0.45, 0.45); axis = y; pivot = (-9u, 0u, -4.5u); rotation = (0deg, -20deg, 0deg); mirror_x = lump_br; surface = skin.lump; }
+        taper lump_front { origin = (-1.5u, 0u, 4u); size = (3u, 3u, 3u); top_scale = (0.45, 0.45); axis = y; pivot = (0u, 0u, 5.5u); rotation = (0deg, 12deg, 0deg); surface = skin.lump; }
+        taper lump_back { origin = (-1.5u, 0u, -7u); size = (3u, 3u, 3u); top_scale = (0.45, 0.45); axis = y; pivot = (0u, 0u, -5.5u); rotation = (0deg, -14deg, 0deg); surface = skin.lump; }
       }
     }
   }

@@ -6,21 +6,7 @@ model knight_plate_gauntlet_r {
   settings { density = 16; forward = north; profile = prop; }
   skeleton = armor_slots.ArmorPieceSkeleton;
 
-  component Piece {
-    requires rig s: armor_slots.ArmorPieceRig;
-    requires surface k: plate_mat.ArmorSurface4;
-    bind bone root to s.root;
-    geometry {
-      bone root {
-        taper cuff { origin = (-2.2u, 1.1u, -2.6u); size = (5u, 2u, 5u); top_scale = (1.06, 1.06); axis = y; surface = k.plate_a; }
-        cube knuckle_guard { origin = (-2.1u, -1.85u, -2.6u); size = (5u, 3u, 5u); surface = k.plate_b; }
-        cube knuckle_ridge { origin = (-2.2u, -0.8u, -3.0u); size = (5u, 1u, 1u); surface = k.trim; }
-        cube cuff_lining { origin = (-2.0u, 2.0u, -2.4u); size = (5u, 1u, 5u); surface = k.accent; }
-      }
-    }
-  }
-
-  use Piece as main { s = armor_slots.ArmorPieceRig; k = plate_mat.knight_steel_4; }
+  use plate_mat.KnightGauntlet(offset = 1u) as main { s = armor_slots.ArmorPieceRig; k = plate_mat.knight_steel_5; }
 
   meta piece : std.ArmorPieceMeta {
     rig = "BipedRig";
