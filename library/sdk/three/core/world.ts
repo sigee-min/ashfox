@@ -8,7 +8,6 @@ import {
   DEFAULT_WETNESS_STATE,
   WETNESS_DYNAMICS,
   WetnessController,
-  queryChunkWetExposure,
   weatherRainTarget,
 } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
@@ -36,7 +35,6 @@ import {
   sampleSubVerticalSpanAt,
 } from './worldSubQuery';
 import {
-  createShelterGridLookup,
   prepareDynamicEntityWetExposure,
   prepareDynamicLifeWetExposure,
   syncDynamicEntityWetExposure,
@@ -323,7 +321,6 @@ function createWorldHandle(
       horizonTiles.refresh(loadedKeys);
     },
     isDisposed: () => disposed,
-    queryWetExposure: (x, y, z) => handle.queryWetExposureAt(x, y, z),
     bindWindowMaterials: lighting.bindWindows,
     unbindWindowMaterials: lighting.unbindWindows,
   });
@@ -353,7 +350,6 @@ function createWorldHandle(
     column.set(cz, `${cx}_${cz}`);
   }
 
-  const shelterGridAt = createShelterGridLookup(manifest);
   const wetQueryPosition = new THREE.Vector3();
   const handle: AshfoxWorldHandle = {
     id: manifest.id,
@@ -407,11 +403,7 @@ function createWorldHandle(
     getWetness: () => wetness.getState(),
     queryWetExposureAt(wx, wy, wz) {
       const pos = root.worldToLocal(wetQueryPosition.set(wx, wy, wz));
-      const halfSz = manifest.size * 0.5;
-      const cx = Math.floor((pos.x + halfSz) / manifest.chunkSize);
-      const cz = Math.floor((pos.z + halfSz) / manifest.chunkSize);
-      const chunk = streamer.loaded.get(`${cx}_${cz}`)?.handle;
-      return queryChunkWetExposure(chunk, manifest, pos.x, pos.y, pos.z, shelterGridAt);
+      return streamer.queryWetExposure(pos.x, pos.y, pos.z);
     },
     bindDynamicEntity(entityRoot) {
       if (disposed) throw new Error('Owning world is disposed');

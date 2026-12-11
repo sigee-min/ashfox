@@ -299,6 +299,7 @@ export interface AshfoxWorldChunkHandle {
 export interface AshfoxWorldLoadOptions {
   readonly parent?: THREE.Object3D;
   readonly manifest?: AshfoxWorldManifest;
+  /** Stream navigation, height and cave query data. Static scatter loads any cave masks it needs. */
   readonly streamSidecars?: boolean;
   readonly renderer?: THREE.WebGLRenderer;
   readonly camera?: THREE.Camera;

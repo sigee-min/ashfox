@@ -55,6 +55,20 @@ func verify_pbr(actor: AshfoxActor, original: StandardMaterial3D) -> void:
 	check(int(mat.get_shader_parameter("actor_metallic_channel")) == BaseMaterial3D.TEXTURE_CHANNEL_BLUE,"metallic channel")
 	check(int(mat.get_shader_parameter("actor_roughness_channel")) == BaseMaterial3D.TEXTURE_CHANNEL_GREEN,"roughness channel")
 
+func verify_orm(actor: AshfoxActor, original: ORMMaterial3D) -> void:
+	var mat := actor_mesh(actor).get_active_material(0) as ShaderMaterial
+	check(mat != null, "ORM equipment variant")
+	if mat == null:
+		return
+	var pixel := original.orm_texture.get_image().get_pixel(0, 0)
+	check(original.metallic == 0.0 and pixel.b > 0.0, "fixture distinguishes ORM blue from inherited metallic")
+	check(mat.get_shader_parameter("actor_metallic_tex") == original.orm_texture, "ORM metallic texture")
+	check(mat.get_shader_parameter("actor_roughness_tex") == original.orm_texture, "ORM roughness texture")
+	check(int(mat.get_shader_parameter("actor_metallic_channel")) == BaseMaterial3D.TEXTURE_CHANNEL_BLUE, "ORM blue channel")
+	check(int(mat.get_shader_parameter("actor_roughness_channel")) == BaseMaterial3D.TEXTURE_CHANNEL_GREEN, "ORM green channel")
+	check(is_equal_approx(float(mat.get_shader_parameter("actor_metallic")) * pixel.b, pixel.b), "dry ORM metallic uses the blue sample directly")
+	check(is_equal_approx(float(mat.get_shader_parameter("actor_roughness")) * pixel.g, pixel.g), "dry ORM roughness uses the green sample directly")
+
 func import_mixed() -> Node3D:
 	var gltf := GLTFDocument.new()
 	var state := GLTFState.new()
@@ -173,6 +187,13 @@ func _run() -> void:
 	for actor in [a,b,armor_a,armor_b]:
 		verify_actor(actor,0.0 if actor == a or actor == armor_a else 1.0,0.0)
 		verify_pbr(actor,shared if actor == a or actor == b else armor_material)
+	var orm := ORMMaterial3D.new()
+	orm.orm_texture = tex
+	orm.metallic = 0.0
+	orm.roughness = 0.35
+	var orm_actor := runtime.spawn("orm", prefab(orm, false), other, Vector3(-10, 1, 8))
+	verify_actor(orm_actor, 1.0, 0.0)
+	verify_orm(orm_actor, orm)
 	world.set_wetness({"surfaceWetness":0.8})
 	other.set_wetness({"surfaceWetness":0.4})
 	runtime.update(0.01)

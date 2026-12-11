@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { queryChunkWetExposure } from '../../../../library/sdk/spec/wetness';
+import {
+  createWetShelterSampler,
+  queryChunkWetExposure,
+} from '../../../../library/sdk/spec/wetness';
 import {
   LifeVehicles,
   applyDynamicWetExposure,
@@ -12,6 +15,7 @@ import {
   type AshfoxWorldChunkHandle,
   type AshfoxWorldManifest,
 } from '../../../../library/sdk/three/adapters/v185';
+import { samplePropSkyExposure } from '../../src/export/targets/gltf/world/worldScatter';
 
 // 1. Three.js global wetness shader chaining, Option (B) attribute separation & zero recompiles.
 {
@@ -267,11 +271,46 @@ const testWorldRainCycle = async (): Promise<void> => {
     g.add(m);
     return g;
   };
+  // This prop belongs to c_2_2 in double precision but its GLB translation lands on c_3_2.
+  const seamProp = {
+    asset: 'village_barrels',
+    position: [32 - 2 ** -22, 1.5, 8],
+    scale: 1,
+    rotationY: 0,
+  } as const;
+  const caveProbe = [seamProp.position[0], 1.5, 24] as const;
+  const subPath = 'chunks/c_3_2.sub.bin';
+  const sub = new Uint8Array(24);
+  sub.set([65, 83, 85, 66, 1, 0, 4, 0, 1, 0, 0, 0, 12, 0, 1, 0]);
+  const subView = new DataView(sub.buffer);
+  subView.setFloat32(16, 0, true);
+  subView.setFloat32(20, 3, true);
+  const subRequests: string[] = [];
+  const makeSeamChunk = () => {
+    const group = new THREE.Group();
+    const scatter = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshStandardMaterial({ name: 'world_scatter' }),
+      2,
+    );
+    scatter.userData.ashfoxRole = 'scatter_solid';
+    scatter.setMatrixAt(0, new THREE.Matrix4().makeTranslation(...seamProp.position));
+    scatter.setMatrixAt(1, new THREE.Matrix4().makeTranslation(...caveProbe));
+    group.add(scatter);
+    return group;
+  };
+
   const runtime = createAshfoxRuntime({
     scene,
+    fetchFn: async (input) => {
+      const url = String(input);
+      if (!url.endsWith(subPath)) return new Response(null, { status: 404 });
+      subRequests.push(url);
+      return new Response(sub);
+    },
     loader: {
       loadAsync: async (url: string) => ({
-        scene: makeGroup(url.includes('horizon')),
+        scene: url.includes('c_2_2') ? makeSeamChunk() : makeGroup(url.includes('horizon')),
         animations: [],
       }),
     } as never,
@@ -354,6 +393,70 @@ const testWorldRainCycle = async (): Promise<void> => {
   world.setWeather('clear');
   world.update(45);
   assert.ok(world.getWetness().rainIntensity < 0.01 && world.getWetness().surfaceWetness < 0.9);
+  const seamChunks = [
+    {
+      cx: 2,
+      cz: 2,
+      boundsMin: [0, 0, 0],
+      boundsMax: [32, 24, 32],
+      heightMin: 0,
+      heightMax: 24,
+      boxColliders: [{ min: [28, 4, 4], max: [32, 5, 12], kind: 'structure' }],
+    },
+    {
+      cx: 3,
+      cz: 2,
+      subBinPath: subPath,
+      subSpanCount: 1,
+      boundsMin: [32, 0, 0],
+      boundsMax: [64, 24, 32],
+      heightMin: 0,
+      heightMax: 24,
+      boxColliders: [{ min: [32, 4, 4], max: [36, 5, 12], kind: 'structure' }],
+    },
+  ] as const;
+  const seamManifest = {
+    ...manifest,
+    chunks: seamChunks,
+    id: 'wet_seam',
+    size: 128,
+    chunksPerAxis: 4,
+  };
+  const seam = await runtime.loadWorld(seamManifest.id, {
+    manifest: seamManifest,
+    streamSidecars: false,
+  });
+  const sample = createWetShelterSampler(seamManifest, (cx, cz) =>
+    seamChunks.find((chunk) => chunk.cx === cx && chunk.cz === cz),
+  );
+  assert.equal(Math.floor((seamProp.position[0] + 64) / 32), 2);
+  assert.equal(Math.fround(seamProp.position[0]), 32);
+  const baked = samplePropSkyExposure(seamProp, sample);
+  assert.equal(baked, 0, 'continuous roof shelters the float32 translation at the seam');
+  const seamBuffer = async () => {
+    const chunk = (await seam.loadChunk(2, 2))!;
+    const scatter = chunk.root.children[0] as THREE.InstancedMesh;
+    return Array.from(scatter.geometry.getAttribute('aAshfoxWetExposure').array);
+  };
+  assert.deepEqual(
+    await seamBuffer(),
+    [baked, 0],
+    'seam uses manifest shelter and cave data before the neighbor is loaded',
+  );
+  assert.equal(subRequests.length, 1, 'fetches only the sampled neighbor cave sidecar');
+  assert.deepEqual(
+    seam.getLoadedChunks().map(({ cx }) => cx),
+    [2],
+  );
+  seam.unloadChunk(2, 2);
+  await seam.loadChunk(3, 2);
+  assert.deepEqual(
+    await seamBuffer(),
+    [baked, 0],
+    'seam buffer is identical after reload with the neighbor loaded',
+  );
+  seam.dispose();
+
   world.dispose();
   runtime.dispose();
   waterGeo.dispose();

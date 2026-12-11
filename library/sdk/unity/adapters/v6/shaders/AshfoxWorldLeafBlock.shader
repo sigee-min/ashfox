@@ -18,6 +18,13 @@ Shader "Ashfox/WorldLeafBlock"
         _ActorMaterial ("Actor material", Float) = 0
         _ActorVertexColor ("Actor vertex color", Float) = 1
         _ActorPremultiply ("Actor premultiplied alpha", Float) = 0
+        _ActorGltfPbr ("Actor glTF PBR layout", Float) = 0
+        _ActorRoughness ("Actor roughness factor", Range(0, 1)) = 1
+        _MainTex_ActorUv ("_MainTex actor UV binding", Vector) = (0,0,0,0)
+        _MetallicGlossMap_ActorUv ("_MetallicGlossMap actor UV binding", Vector) = (0,0,0,0)
+        _BumpMap_ActorUv ("_BumpMap actor UV binding", Vector) = (0,0,0,0)
+        _OcclusionMap_ActorUv ("_OcclusionMap actor UV binding", Vector) = (0,0,0,0)
+        _EmissionMap_ActorUv ("_EmissionMap actor UV binding", Vector) = (0,0,0,0)
         _ActorHasMetallicMap ("Actor metallic map", Float) = 0
         _ActorHasNormalMap ("Actor normal map", Float) = 0
         _ActorSmoothnessAlbedo ("Actor smoothness from albedo", Float) = 0
@@ -31,6 +38,9 @@ Shader "Ashfox/WorldLeafBlock"
         _AshfoxEntitySkyExposure ("Entity Sky Exposure", Float) = -1.0
         _AshfoxEntitySurfaceWetness ("Entity Wetness", Float) = 0.0
         _AshfoxScatterSkyExposure ("Scatter Instance Sky Exposure", Float) = -1.0
+        _AshfoxPuddleHorizonColor ("Puddle horizon color", Vector) = (0,0,0,0)
+        _AshfoxPuddleZenithColor ("Puddle zenith color", Vector) = (0,0,0,0)
+        uAshfoxReflectionTier ("Puddle reflection tier", Float) = 0
     }
     SubShader
     {
@@ -66,6 +76,13 @@ Shader "Ashfox/WorldLeafBlock"
             float _ActorMaterial;
             float _ActorVertexColor;
             float _ActorPremultiply;
+            float _ActorGltfPbr;
+            float _ActorRoughness;
+            float4 _MainTex_ActorUv;
+            float4 _MetallicGlossMap_ActorUv;
+            float4 _BumpMap_ActorUv;
+            float4 _OcclusionMap_ActorUv;
+            float4 _EmissionMap_ActorUv;
             float _ActorHasMetallicMap;
             float _ActorHasNormalMap;
             float _ActorSmoothnessAlbedo;
@@ -100,6 +117,8 @@ Shader "Ashfox/WorldLeafBlock"
         float uAshfoxPuddleCoverage;
         float uAshfoxRippleTime;
         float uAshfoxReflectionTier;
+        float4 _AshfoxPuddleHorizonColor;
+        float4 _AshfoxPuddleZenithColor;
 
         // @ashfox:generated-start noise
         // Generated from library/sdk/shader-core/noise.core.glsl (hlsl); do not edit.
@@ -229,7 +248,7 @@ Shader "Ashfox/WorldLeafBlock"
             float3 worldPos;
             float3 worldNormal;
             float3 vViewDir;
-            float2 vActorUv;
+            float4 vActorUv;
             float4 vAshfoxAerial;
             float vSkyExposure;
             INTERNAL_DATA
@@ -239,7 +258,7 @@ Shader "Ashfox/WorldLeafBlock"
         {
             UNITY_SETUP_INSTANCE_ID(v);
             UNITY_INITIALIZE_OUTPUT(Input, o);
-            o.vActorUv = v.texcoord.xy;
+            o.vActorUv = float4(v.texcoord.xy, v.texcoord1.xy);
             float tSway = _AshfoxEntitySkyExposure >= 0.0 ? 0.0 : v.texcoord1.y;
             if (tSway > 0.0)
             {
@@ -302,23 +321,45 @@ Shader "Ashfox/WorldLeafBlock"
             o.vSkyExposure = _AshfoxEntitySkyExposure >= 0.0 ? _AshfoxEntitySkyExposure : (instanceExposure >= 0.0 ? instanceExposure : ((_IsOpaque >= 0.5 && tSway <= 0.0) ? saturate(v.texcoord1.x) : 1.0));
         }
 
+        float2 ActorTextureUv(float4 texCoords, float4 st, float4 binding)
+        {
+            float2 uv = binding.z > 0.5 ? texCoords.zw : texCoords.xy;
+            return uv * st.xy + uv.yx * binding.yx + st.zw;
+        }
+
         void surf(Input IN, inout SurfaceOutputStandard o)
         {
-            fixed4 c = tex2D(_MainTex, IN.uv_MainTex) * _Color;
-            if (_ActorMaterial < 0.5 || _ActorVertexColor > 0.5) c *= IN.color;
-            if (_ActorMaterial > 0.5 ? _AlphaClip > 0.5 : _IsOpaque < 0.5) clip(c.a - _Cutoff);
-            fixed4 mg = (_ActorMaterial < 0.5 || _ActorHasMetallicMap > 0.5) ? tex2D(_MetallicGlossMap, _ActorMaterial > 0.5 ? IN.vActorUv * _MetallicGlossMap_ST.xy + _MetallicGlossMap_ST.zw : IN.uv_MainTex) : fixed4(1,1,1,1);
-            if (_ActorMaterial > 0.5 && _ActorSmoothnessAlbedo > 0.5) mg.a = c.a;
+            bool actor = _ActorMaterial > 0.5;
+            bool gltf = _ActorGltfPbr > 0.5;
+            float2 baseUv = gltf ? ActorTextureUv(IN.vActorUv, _MainTex_ST, _MainTex_ActorUv) : IN.uv_MainTex;
+            fixed4 c = tex2D(_MainTex, baseUv) * _Color;
+            if (!actor || _ActorVertexColor > 0.5) c *= IN.color;
+            if (actor ? _AlphaClip > 0.5 : _IsOpaque < 0.5) clip(c.a - _Cutoff);
+            float2 mrUv = actor ? ActorTextureUv(IN.vActorUv, _MetallicGlossMap_ST, _MetallicGlossMap_ActorUv) : IN.uv_MainTex;
+            fixed4 mg = (!actor || _ActorHasMetallicMap > 0.5) ? tex2D(_MetallicGlossMap, mrUv) : fixed4(1,1,1,1);
+            if (actor && _ActorSmoothnessAlbedo > 0.5) mg.a = c.a;
             float3 albedo = c.rgb;
-            float rough = 1.0 - mg.a * _Glossiness;
-            o.Normal = (_ActorMaterial < 0.5 || _ActorHasNormalMap > 0.5) ? UnpackScaleNormal(tex2D(_BumpMap, IN.uv_BumpMap), _BumpScale) : float3(0,0,1);
+            float rough = gltf ? mg.g * _ActorRoughness : 1.0 - mg.a * _Glossiness;
+            float metallic = (gltf ? mg.b : mg.r) * _Metallic;
+            o.Normal = float3(0,0,1);
+            if (!actor || _ActorHasNormalMap > 0.5)
+            {
+                float2 normalUv = gltf ? ActorTextureUv(IN.vActorUv, _BumpMap_ST, _BumpMap_ActorUv) : IN.uv_BumpMap;
+                fixed4 packed = tex2D(_BumpMap, normalUv);
+                if (gltf)
+                {
+                    o.Normal = packed.xyz * 2.0 - 1.0;
+                    o.Normal.xy *= _BumpScale;
+                }
+                else o.Normal = UnpackScaleNormal(packed, _BumpScale);
+            }
             float3 worldN = normalize(WorldNormalVector(IN, o.Normal));
             float wetMask = ashfoxWetSkyMask(IN.vSkyExposure, _AshfoxEntitySkyExposure >= 0.0 ? _AshfoxEntitySurfaceWetness : uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
             if (wetMask > 0.0)
             {
                 float cavity = ashfoxValueNoise(IN.worldPos.xz * 0.35);
                 float puddleMask = _IsOpaque >= 0.5 && _AshfoxEntitySkyExposure < 0.0 ? ashfoxWetPuddleMask(wetMask, uAshfoxPuddleCoverage, cavity, worldN.y) : 0.0;
-                float porosity = (1.0 - mg.r * _Metallic) * (_IsOpaque >= 0.5 ? 0.75 : 0.45);
+                float porosity = (1.0 - metallic) * (_IsOpaque >= 0.5 ? 0.75 : 0.45);
                 ashfoxApplyWetnessPbr(
                     albedo,
                     rough,
@@ -343,7 +384,7 @@ Shader "Ashfox/WorldLeafBlock"
                         float3 wetView = normalize(IN.vViewDir);
                         float fresnel = 1.0 - saturate(dot(worldN, wetView));
                         float3 reflectDir = reflect(-wetView, worldN);
-                        float3 envTint = lerp(_AshfoxHorizonColor.rgb, _AshfoxZenithColor.rgb, sqrt(saturate(reflectDir.y)));
+                        float3 envTint = lerp(_AshfoxPuddleHorizonColor.rgb, _AshfoxPuddleZenithColor.rgb, sqrt(saturate(reflectDir.y)));
                         float reflection = saturate(puddleMask * (0.18 + 0.48 * fresnel * fresnel) * (0.35 + 0.65 * (1.0 - rough)));
                         albedo = lerp(albedo, envTint, reflection);
                     }
@@ -365,10 +406,11 @@ Shader "Ashfox/WorldLeafBlock"
             }
             if (_ActorMaterial > 0.5)
             {
-                o.Emission = tex2D(_EmissionMap, IN.vActorUv * _EmissionMap_ST.xy + _EmissionMap_ST.zw).rgb * _EmissionColor.rgb;
-                o.Occlusion = lerp(1.0, tex2D(_OcclusionMap, IN.vActorUv * _OcclusionMap_ST.xy + _OcclusionMap_ST.zw).g, _OcclusionStrength);
+                o.Emission = tex2D(_EmissionMap, ActorTextureUv(IN.vActorUv, _EmissionMap_ST, _EmissionMap_ActorUv)).rgb * _EmissionColor.rgb;
+                fixed4 ao = tex2D(_OcclusionMap, ActorTextureUv(IN.vActorUv, _OcclusionMap_ST, _OcclusionMap_ActorUv));
+                o.Occlusion = lerp(1.0, gltf ? ao.r : ao.g, _OcclusionStrength);
             }
-            o.Metallic = mg.r * _Metallic;
+            o.Metallic = metallic;
             o.Smoothness = saturate(1.0 - rough);
             o.Alpha = _ActorMaterial > 0.5 ? c.a : (_IsOpaque >= 0.5 ? 1.0 : c.a);
         }

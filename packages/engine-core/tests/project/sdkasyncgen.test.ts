@@ -405,7 +405,6 @@ const testWorldStreamGeneration = async (sdk: ReturnType<typeof loadThreeSdk>): 
     adoptExportedConfig: () => {},
     onCommitBatch: () => {},
     isDisposed: () => disposed,
-    queryWetExposure: () => 1,
     bindWindowMaterials: () => {},
     unbindWindowMaterials: () => {},
   });

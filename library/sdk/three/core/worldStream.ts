@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ASHFOX_REFL_DETAIL_LAYER } from '../../spec/water';
+import { createWetShelterSampler, wetShelterChunkAt } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import {
   CAM_SCRATCH,
@@ -22,7 +23,7 @@ import {
   type WorldHeightField,
 } from '../../spec/worldManifest';
 import { buildChunkLodGroup, fetchOptBytes, updateChunkLodByBounds } from './worldQuery';
-import { decodeAshfoxSubSpans } from './worldSubQuery';
+import { decodeAshfoxSubSpans, type AshfoxSubChunkData } from './worldSubQuery';
 import type {
   AshfoxExportedWaterConfig,
   AshfoxWorldAtmosphere,
@@ -32,9 +33,10 @@ import type {
 } from './worldTypes';
 import type { AshfoxPlanarWaterController } from './worldWaterPlanar';
 import { bindWorldRootPom } from './worldWaterPom';
-import { bindStaticScatterWetExposure, type WorldWetExposureQuery } from './worldWetExposure';
+import { bindStaticScatterWetExposure, forEachStaticScatter } from './worldWetExposure';
 
 const WORLD_FWD_SCRATCH = new THREE.Vector3();
+const NO_SHELTER_BOXES = [] as const;
 const WORLD_MAX_CONCURRENT_DECODES = 4;
 const WORLD_FRAME_COMMIT_BUDGET_MS = 2.5;
 const WORLD_MAX_CHUNKS_PER_FRAME = 2;
@@ -64,7 +66,6 @@ export interface WorldStreamerDeps {
   readonly adoptExportedConfig: (cfg: AshfoxExportedWaterConfig) => void;
   readonly onCommitBatch: (loadedKeys: ReadonlySet<string>) => void;
   readonly isDisposed: () => boolean;
-  readonly queryWetExposure: WorldWetExposureQuery;
   readonly bindWindowMaterials: (root: THREE.Object3D) => void;
   readonly unbindWindowMaterials: (root: THREE.Object3D) => void;
 }
@@ -72,6 +73,48 @@ export interface WorldStreamerDeps {
 export function createWorldStreamer(deps: WorldStreamerDeps) {
   const { manifest, worldBaseUrl, templates, fetchFn, root, waterMeshes, planarWater } = deps;
   const loaded = new Map<string, LoadedChunkRecord>();
+  const chunkByKey = new Map(manifest.chunks.map((meta) => [`${meta.cx}_${meta.cz}`, meta]));
+  const hasSubSidecars = manifest.chunks.some((meta) => !!meta.subBinPath);
+  const shelterSampler = (subAt: (key: string) => AshfoxSubChunkData | undefined) =>
+    createWetShelterSampler(manifest, (cx, cz) => {
+      const key = `${cx}_${cz}`;
+      const meta = chunkByKey.get(key);
+      return (
+        meta && { cx, cz, boxColliders: meta.boxColliders ?? NO_SHELTER_BOXES, subData: subAt(key) }
+      );
+    });
+  const queryWetExposure = shelterSampler((key) => loaded.get(key)?.handle.subData);
+
+  const fetchSub = (path: string) => fetchOptBytes(fetchFn, resolveRelUrl(path, worldBaseUrl));
+  // A quantized translation can land across the owner chunk's seam. Resolve
+  // its cave data directly, even when that neighbor's scene is not mounted.
+  const loadScatterShelter = async (
+    scene: THREE.Object3D,
+    ownKey: string,
+    ownSub: Promise<Uint8Array | undefined>,
+  ): Promise<ReadonlyMap<string, AshfoxSubChunkData | undefined>> => {
+    const pending = new Map<string, Promise<Uint8Array | undefined>>();
+    if (hasSubSidecars) {
+      const visited = new Set<string>();
+      forEachStaticScatter(scene, (mesh, probeAt) => {
+        for (let i = 0; i < mesh.count; i++) {
+          const { x, z } = probeAt(i);
+          const [cx, cz] = wetShelterChunkAt(manifest, x, z);
+          const key = `${cx}_${cz}`;
+          if (visited.has(key)) continue;
+          visited.add(key);
+          const path = chunkByKey.get(key)?.subBinPath;
+          if (path)
+            pending.set(key, key === ownKey && deps.streamSidecars ? ownSub : fetchSub(path));
+        }
+      });
+    }
+    const entries = await Promise.all(
+      [...pending].map(async ([key, bytes]) => [key, decodeAshfoxSubSpans(await bytes)] as const),
+    );
+    return new Map(entries);
+  };
+
   const chunkGen = createGenerationTracker();
   interface InFlightChunk {
     readonly promise: Promise<AshfoxWorldChunkHandle | undefined>;
@@ -96,6 +139,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     readonly heightBytes: Uint8Array | undefined;
     readonly heightField: WorldHeightField | undefined;
     readonly subBytes: Uint8Array | undefined;
+    readonly scatterSub: ReadonlyMap<string, AshfoxSubChunkData | undefined>;
     readonly gen: number;
     readonly resolve: (h: AshfoxWorldChunkHandle | undefined) => void;
   }
@@ -149,6 +193,10 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     }
     const chunkRoot = cloneAshfoxScene(task.template.scene);
     chunkRoot.name = `c_${task.cx}_${task.cz}`;
+    const releaseScatter = bindStaticScatterWetExposure(
+      chunkRoot,
+      shelterSampler((key) => task.scatterSub.get(key)),
+    );
     const lod = buildChunkLodGroup(chunkRoot);
     if (lod) {
       const ashfoxLod = findAshfoxLodMeta(chunkRoot, lod.parent);
@@ -199,7 +247,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       cz: task.cz,
       meta: task.meta,
       root: chunkRoot,
-      boxColliders: task.meta.boxColliders ?? [],
+      boxColliders: task.meta.boxColliders ?? NO_SHELTER_BOXES,
       ...(lod ? { lod } : {}),
       ...(task.navBytes ? { navBytes: task.navBytes } : {}),
       ...(task.heightBytes ? { heightBytes: task.heightBytes } : {}),
@@ -207,16 +255,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       ...(task.subBytes ? { subBytes: task.subBytes } : {}),
       ...(subData ? { subData } : {}),
     };
-    // Install the chunk before querying its cave and collider data.
-    const entry: LoadedChunkRecord = {
-      handle,
-      template: task.template,
-      url: task.glbUrl,
-      releaseScatter: () => {},
-    };
-    loaded.set(task.key, entry);
-    const releaseScatter = bindStaticScatterWetExposure(chunkRoot, deps.queryWetExposure);
-    loaded.set(task.key, { ...entry, releaseScatter });
+    loaded.set(task.key, { handle, template: task.template, url: task.glbUrl, releaseScatter });
     deps.getAtmosphere()?.prepareRoot(chunkRoot);
     clearInFlight(task.key, task.gen);
     task.resolve(handle);
@@ -263,7 +302,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     if (hit) return Promise.resolve(hit.handle);
     const pendingHit = inFlight.get(key);
     if (pendingHit) return pendingHit.promise;
-    const meta = manifest.chunks.find((c) => c.cx === cx && c.cz === cz);
+    const meta = chunkByKey.get(key);
     if (!meta) return Promise.resolve(undefined);
     const glbUrl = resolveRelUrl(worldChunkFile(cx, cz, 'glb'), worldBaseUrl);
     const gen = chunkGen.next(key);
@@ -294,13 +333,17 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
               : Promise.resolve(undefined);
             const subPromise =
               deps.streamSidecars && meta.subBinPath
-                ? fetchOptBytes(fetchFn, resolveRelUrl(meta.subBinPath, worldBaseUrl))
+                ? fetchSub(meta.subBinPath)
                 : Promise.resolve(undefined);
-            const [template, navBytes, heightBytes, subBytes] = await Promise.all([
+            const scatterSubPromise = tplPromise.then((tpl) =>
+              loadScatterShelter(tpl.scene, key, subPromise),
+            );
+            const [template, navBytes, heightBytes, subBytes, scatterSub] = await Promise.all([
               tplPromise,
               navPromise,
               hPromise,
               subPromise,
+              scatterSubPromise,
             ]);
             if (deps.isDisposed() || !chunkGen.isCurrent(key, gen)) {
               clearInFlight(key, gen);
@@ -323,6 +366,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
               heightBytes,
               heightField,
               subBytes,
+              scatterSub,
               gen,
               resolve,
             });
@@ -437,6 +481,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
     loaded,
     loadChunk,
     unloadChunk,
+    queryWetExposure,
     streamAround,
     dispose() {
       chunkGen.invalidateAll();

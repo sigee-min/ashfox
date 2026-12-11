@@ -35,7 +35,7 @@ namespace UnityEngine
         public new string name {get=>gameObject.name;set=>gameObject.name=value;}
         public T GetComponent<T>() where T : Component => gameObject.GetComponent<T>();
         public Component GetComponent(Type type)=>gameObject.GetComponent(type);
-        public T GetComponentInParent<T>() where T : Component { for(var t=transform;t!=null;t=t.parent) {var c=t.GetComponent<T>(); if(c!=null)return c;} return null; }
+        public T GetComponentInParent<T>(bool includeInactive=false) where T : Component { for(var t=transform;t!=null;t=t.parent) {if(t!=transform && !includeInactive && !t.gameObject.activeInHierarchy)continue; var c=t.GetComponent<T>(); if(c!=null)return c;} return null; }
         public T GetComponentInChildren<T>(bool inactive=false) where T : Component => GetComponentsInChildren<T>(inactive).FirstOrDefault();
         public T[] GetComponentsInChildren<T>(bool inactive=false) where T : Component => gameObject.GetComponentsInChildren<T>(inactive);
         public T[] GetComponents<T>() where T : Component => gameObject.GetComponents<T>();
@@ -206,7 +206,17 @@ namespace UnityEngine
         public static implicit operator Vector4(Color a)=>new(a.r,a.g,a.b,a.a);
     }
     public struct Color32 {public byte r,g,b,a; public Color32(byte r,byte g,byte b,byte a){this.r=r;this.g=g;this.b=b;this.a=a;}}
-    public static class ColorUtility {public static bool TryParseHtmlString(string html,out Color color){color=Color.white;return true;}}
+    public static class ColorUtility
+    {
+        public static bool TryParseHtmlString(string html, out Color color)
+        {
+            color = Color.white;
+            if (html == null || html.Length != 7 || html[0] != '#' ||
+                !uint.TryParse(html.Substring(1), System.Globalization.NumberStyles.HexNumber, null, out uint rgb)) return false;
+            color = new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f);
+            return true;
+        }
+    }
     public class Texture : Object {public int width,height; public FilterMode filterMode; public TextureWrapMode wrapMode; public int anisoLevel;}
     public enum TextureFormat {RGBA32,RGBAHalf,RGHalf,RFloat,RGBAFloat}
     public enum FilterMode {Point,Bilinear,Trilinear}

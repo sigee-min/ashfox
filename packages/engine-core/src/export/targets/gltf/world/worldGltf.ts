@@ -1,6 +1,5 @@
 import {
-  getShelterColumnGrid,
-  queryChunkWetExposure,
+  createWetShelterSampler,
   type WetShelterChunk,
 } from '../../../../../../../library/sdk/spec/wetness';
 import { chunkLodSteps } from './worldBorder';
@@ -172,17 +171,10 @@ const prepareChunk = (
 
 const scatterSampler = (product: WorldProduct, cache: Map<string, PreparedChunk>) => {
   const hf = product.heightfield;
-  const lookup = (x: number, z: number): WetShelterChunk | undefined => {
-    const cx = Math.floor((x + hf.size * 0.5) / hf.chunkSize);
-    const cz = Math.floor((z + hf.size * 0.5) / hf.chunkSize);
+  return createWetShelterSampler(hf, (cx, cz) => {
     if (cx < 0 || cz < 0 || cx >= hf.chunksPerAxis || cz >= hf.chunksPerAxis) return undefined;
     return prepareChunk(product, cx, cz, cache).shelter.chunk;
-  };
-  return (x: number, y: number, z: number): number =>
-    queryChunkWetExposure(lookup(x, z), hf, x, y, z, (nx, nz) => {
-      const adjacent = lookup(nx, nz);
-      return adjacent ? getShelterColumnGrid(adjacent.boxColliders) : null;
-    });
+  });
 };
 
 const buildSubMetaArtifact = (

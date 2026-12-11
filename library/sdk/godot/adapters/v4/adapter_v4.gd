@@ -124,8 +124,10 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("actor_vertex_color", bm.vertex_color_use_as_albedo)
 		sm.set_shader_parameter("actor_uv_scale", Vector2(bm.uv1_scale.x,bm.uv1_scale.y))
 		sm.set_shader_parameter("actor_uv_offset", Vector2(bm.uv1_offset.x,bm.uv1_offset.y))
-		sm.set_shader_parameter("actor_roughness", bm.roughness)
-		sm.set_shader_parameter("actor_metallic", bm.metallic)
+		# ORMMaterial3D reads G/B directly. Unit factors preserve those samples.
+		var is_orm := bm is ORMMaterial3D
+		sm.set_shader_parameter("actor_roughness", 1.0 if is_orm else bm.roughness)
+		sm.set_shader_parameter("actor_metallic", 1.0 if is_orm else bm.metallic)
 		sm.set_shader_parameter("actor_specular", bm.metallic_specular)
 		sm.set_shader_parameter("actor_normal_scale", bm.normal_scale)
 		sm.set_shader_parameter("actor_alpha_cutoff", bm.alpha_scissor_threshold)
@@ -145,7 +147,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("actor_has_ao", bm.ao_enabled and bm.ao_texture != null)
 		sm.set_shader_parameter("actor_ao_channel", bm.ao_texture_channel)
 		sm.set_shader_parameter("actor_ao_light_affect", bm.ao_light_affect)
-		if bm is ORMMaterial3D and bm.orm_texture != null:
+		if is_orm and bm.orm_texture != null:
 			sm.set_shader_parameter("actor_metallic_tex", bm.orm_texture)
 			sm.set_shader_parameter("actor_has_metallic_tex", true)
 			sm.set_shader_parameter("actor_metallic_channel", BaseMaterial3D.TEXTURE_CHANNEL_BLUE)

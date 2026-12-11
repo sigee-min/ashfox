@@ -289,6 +289,31 @@ export interface WetShelterChunk {
     >;
   };
 }
+/** Half-open metre partitions select shelter from the same probe coordinates at export and runtime. */
+export function wetShelterChunkAt(
+  partition: WetShelterPartition,
+  x: number,
+  z: number,
+): readonly [number, number] {
+  const half = partition.size * 0.5;
+  return [
+    Math.floor((x + half) / partition.chunkSize),
+    Math.floor((z + half) / partition.chunkSize),
+  ];
+}
+
+export function createWetShelterSampler(
+  partition: WetShelterPartition,
+  chunkAt: (cx: number, cz: number) => WetShelterChunk | undefined,
+): (x: number, y: number, z: number) => number {
+  const lookup = (x: number, z: number) => chunkAt(...wetShelterChunkAt(partition, x, z));
+  return (x, y, z) =>
+    queryChunkWetExposure(lookup(x, z), partition, x, y, z, (nx, nz) => {
+      const adjacent = lookup(nx, nz);
+      return adjacent ? getShelterColumnGrid(adjacent.boxColliders) : null;
+    });
+}
+
 export interface ShelterColumnGrid {
   readonly minX: number;
   readonly minZ: number;

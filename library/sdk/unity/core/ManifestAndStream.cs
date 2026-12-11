@@ -926,6 +926,7 @@ namespace Ashfox.Runtime
         private readonly HashSet<Material> _waterMatSet = new HashSet<Material>();
         private readonly List<Renderer> _floraRenderers = new List<Renderer>();
         private readonly List<Material> _floraMaterials = new List<Material>();
+        private readonly HashSet<Material> _scatterMaterials = new HashSet<Material>();
         private readonly HashSet<Material> _floraMatSet = new HashSet<Material>();
         private readonly HashSet<Material> _terrainArrayMatSet = new HashSet<Material>();
         private readonly Dictionary<string, Material> _sharedChunkMaterials = new Dictionary<string, Material>();
@@ -962,6 +963,7 @@ namespace Ashfox.Runtime
             if (manifest.chunks != null) foreach (var cm in manifest.chunks) _chunkMetaByKey[(cm.cx, cm.cz)] = cm;
             ActiveTimeStage = manifest.worldState?.defaultStage ?? "";
             ActiveWeather = manifest.worldState?.weatherPresets != null && manifest.worldState.weatherPresets.Length > 0 ? manifest.worldState.weatherPresets[0].preset : "clear";
+            (_waterSkyColor, _waterHorizonColor) = ReadAtmosphereSkyColors(ResolveActiveTimeStage());
             Root = new GameObject("world_" + manifest.id); Root.transform.SetParent(parent, false);
         }
         private static float SampleHeight01(byte[] heightBin, int n, float fx, float fz)
@@ -1134,7 +1136,7 @@ namespace Ashfox.Runtime
             foreach (var renderer in chunk.GetComponentsInChildren<MeshRenderer>(true))
             {
                 var owner = AshfoxWorldBatch.FindInstancedScatterOwner(renderer.transform);
-                if (owner == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                if (owner == null || !renderer.enabled) continue;
                 var filter = renderer.GetComponent<MeshFilter>();
                 if (filter == null || filter.sharedMesh == null) continue;
                 var pos = Root.transform.TransformPoint(Root.transform.InverseTransformPoint(renderer.transform.position) + Vector3.up * AshfoxSdkTuning.ScatterWetProbeY);
@@ -1150,7 +1152,7 @@ namespace Ashfox.Runtime
                         batch = new AshfoxScatterDrawBatch(owner, renderer, filter.sharedMesh, mat, i);
                         groups[key] = batch;
                     }
-                    batch.Add(renderer.localToWorldMatrix, exposure);
+                    batch.Add(renderer.transform, exposure);
                 }
                 // Submit one instanced draw per exported group, not Renderer property blocks.
                 renderer.enabled = false;
@@ -1163,7 +1165,7 @@ namespace Ashfox.Runtime
             if (_disposed || camera == null || !Root.activeInHierarchy) return;
             var wetness = GetWetness();
             foreach (var batches in _scatterBatches.Values)
-                foreach (var batch in batches) batch.Render(camera, wetness, _wetRippleTime, WetReflectionTierIndex(wetness.reflectionTier));
+                foreach (var batch in batches) batch.Render(camera, wetness, _wetRippleTime, WetReflectionTierIndex(wetness.reflectionTier), _waterHorizonColor, _waterSkyColor);
         }
 
         public void UpdateColliderRing(Vector3 focus)
@@ -1331,13 +1333,14 @@ namespace Ashfox.Runtime
                     r.shadowCastingMode = (isGround || isLeafBlock) ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
                 r.receiveShadows = true;
                 var targetSh = (isLeafBlock || isScatter) ? leafSh : foliageSh;
-                if (targetSh != null && r.sharedMaterial != null && r.sharedMaterial.shader != targetSh)
+                if (targetSh != null && r.sharedMaterial != null && (r.sharedMaterial.shader != targetSh || isScatter))
                 {
                     var src = r.sharedMaterial;
                     string floraKey = CanonicalMaterialKey(r, src) + "|flora_sh";
                     if (!_sharedChunkMaterials.TryGetValue(floraKey, out var dst) || dst == null)
                     {
-                        dst = new Material(targetSh) { name = src.name, enableInstancing = true };
+                        dst = src.shader == targetSh ? new Material(src) : new Material(targetSh);
+                        dst.name = src.name; dst.enableInstancing = true;
                         if (src.HasProperty("_BaseMap")) dst.SetTexture("_MainTex", src.GetTexture("_BaseMap")); else if (src.HasProperty("_MainTex")) dst.SetTexture("_MainTex", src.GetTexture("_MainTex"));
                         if (src.HasProperty("_BaseColor")) dst.SetColor("_Color", src.GetColor("_BaseColor")); else if (src.HasProperty("_Color")) dst.SetColor("_Color", src.GetColor("_Color"));
                         if (isLeafBlock || isScatter)
@@ -1347,7 +1350,7 @@ namespace Ashfox.Runtime
                             if (src.HasProperty("_MetallicGlossMap")) dst.SetTexture("_MetallicGlossMap", src.GetTexture("_MetallicGlossMap"));
                             if (src.HasProperty("_Glossiness")) dst.SetFloat("_Glossiness", src.GetFloat("_Glossiness")); else if (src.HasProperty("_Smoothness")) dst.SetFloat("_Glossiness", src.GetFloat("_Smoothness"));
                             if (src.HasProperty("_Metallic")) dst.SetFloat("_Metallic", src.GetFloat("_Metallic"));
-                            if (isScatter) { dst.SetFloat("_IsOpaque", 1f); dst.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry; dst.SetOverrideTag("RenderType", "Opaque"); }
+                            if (isScatter) { dst.SetFloat("_IsOpaque", 1f); dst.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry; dst.SetOverrideTag("RenderType", "Opaque"); _scatterMaterials.Add(dst); ApplyScatterReflection(dst); }
                             else { dst.SetFloat("_IsOpaque", 0f); if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff")); else dst.SetFloat("_Cutoff", 0.5f); }
                         }
                         else if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff"));
@@ -1603,7 +1606,7 @@ namespace Ashfox.Runtime
         {
             if (_disposed) return; _disposed = true;
             DisposePlanarWater();
-            _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _terrainArrayMatSet.Clear(); _chunkCachedRenderers.Clear();
+            _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _scatterMaterials.Clear(); _terrainArrayMatSet.Clear(); _chunkCachedRenderers.Clear();
             _ownedChunkMaterials.Release(mat => { if (mat != null) UnityEngine.Object.Destroy(mat); });
             _sharedChunkMaterials.Clear();
             _shelterGrids.Clear();

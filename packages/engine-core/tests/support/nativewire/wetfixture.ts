@@ -1,4 +1,4 @@
-import { queryChunkWetExposure } from '../../../../../library/sdk/spec/wetness';
+import { createWetShelterSampler } from '../../../../../library/sdk/spec/wetness';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { compileStructureUnits, parseStructureSource } from '../../../src';
@@ -23,14 +23,8 @@ import { appendCoalescedChunkScatter } from '../../../src/export/targets/gltf/wo
 import type { GltfMesh, GltfNode } from '../../../src/export/targets/gltf/contract';
 import { parseGlb, readAccessor, readAccessorBytes } from '../../program/blockglb';
 import { compileTestWorld } from '../world';
-import {
-  createShelterGridLookup,
-  bindStaticScatterWetExposure,
-} from '../../../../../library/sdk/three/core/worldWetExposure';
-import type {
-  AshfoxWorldManifest,
-  AshfoxWorldChunkHandle,
-} from '../../../../../library/sdk/three/core/worldTypes';
+import { bindStaticScatterWetExposure } from '../../../../../library/sdk/three/core/worldWetExposure';
+import type { AshfoxWorldManifest } from '../../../../../library/sdk/three/core/worldTypes';
 
 const roofProduct = (): WorldProduct => {
   const file = 'roof.ashfox';
@@ -244,21 +238,42 @@ const verifyWorldScatter = (
 export const wetFixture = () => {
   const product = roofProduct();
   const bundle = buildWorldGltfBundle(product);
-  const manifest = JSON.parse(bundle.manifestJson) as AshfoxWorldManifest;
+  const exported = JSON.parse(bundle.manifestJson) as AshfoxWorldManifest;
+  const manifest = {
+    ...exported,
+    worldState: {
+      ...exported.worldState!,
+      defaultStage: 'noon',
+      timeStages: [
+        {
+          stage: 'noon',
+          sunElevationDeg: 55,
+          sunAzimuthDeg: 180,
+          skyColor: '#4c88d4',
+          horizonColor: '#c4def5',
+          fogColor: '#cfe4f7',
+          fogDensity: 0.001,
+          ambientRgb: [0.9, 0.92, 0.96] as const,
+        },
+        {
+          stage: 'golden_hour',
+          sunElevationDeg: 10,
+          sunAzimuthDeg: 230,
+          skyColor: '#53549d',
+          horizonColor: '#ef9562',
+          fogColor: '#e2a687',
+          fogDensity: 0.002,
+          ambientRgb: [0.8, 0.65, 0.53] as const,
+        },
+      ],
+    },
+  };
   const left = bundle.chunks.find((c) => c.cx === 0 && c.cz === 1)!;
   const right = bundle.chunks.find((c) => c.cx === 1 && c.cz === 1)!;
-  const lookup = createShelterGridLookup(manifest);
-  const query = (x: number, y: number, z: number) => {
-    const meta = manifest.chunks.find((c) => c.cx === (x < 0 ? 0 : 1) && c.cz === 1)!;
-    const handle: AshfoxWorldChunkHandle = {
-      cx: meta.cx,
-      cz: meta.cz,
-      meta,
-      root: new THREE.Group(),
-      boxColliders: meta.boxColliders ?? [],
-    };
-    return queryChunkWetExposure(handle, manifest, x, y, z, lookup);
-  };
+  const query = createWetShelterSampler(manifest, (cx, cz) => {
+    const meta = manifest.chunks.find((c) => c.cx === cx && c.cz === cz);
+    return meta && { cx, cz, boxColliders: meta.boxColliders ?? [] };
+  });
   const points = [
     [-0.1, 1.9, 8],
     [0.1, 1.9, 8],

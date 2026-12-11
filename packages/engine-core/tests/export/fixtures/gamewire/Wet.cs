@@ -151,10 +151,13 @@ GameObject Register(AshfoxWorldHandle world)
     Check(uv.Length==mf.sharedMesh.vertexCount && uv.Take(parts[0].Item1).All(v=>v.x==0) && uv.Skip(parts[0].Item1).All(v=>v.x==-1) && uv.All(v=>Math.Abs(v.y-.23f)<1e-6f),"RegisterChunk bound mixed UV3 mask and retained Y");
     var mats=water.GetComponent<MeshRenderer>().sharedMaterials;
     Check(mats.All(m=>m.GetFloat("_AshfoxHasSkyExposure")==1 && !ReferenceEquals(m,sharedWater) && !ReferenceEquals(m,sharedCascade)),"actual water materials own enabled exposure");
-    Check(chunk.GetComponentsInChildren<MeshRenderer>().Count(r=>!r.enabled)==36,"all imported scatter renderers replaced by draw batches");
+    Check(chunk.GetComponentsInChildren<MeshRenderer>(true).Count(r=>!r.enabled)==36,"all imported scatter renderers replaced by draw batches");
     return chunk;
 }
+worldA.Root.SetActive(false);
 var chunkA=Register(worldA);var chunkB=Register(worldB);
+worldA.SetTimeStage("noon");
+worldB.SetTimeStage("golden_hour");
 Check(sharedWater.GetFloat("_AshfoxHasSkyExposure")==0 && sharedCascade.GetFloat("_AshfoxHasSkyExposure")==0,"imported water remains unmodified");
 worldA.SetWetness(rainIntensity:.8f,surfaceWetness:.9f,puddleCoverage:.6f,reflectionTier:"ssr");
 worldB.SetWetness(rainIntensity:.2f,surfaceWetness:.3f,puddleCoverage:.1f,reflectionTier:"off");
@@ -182,6 +185,12 @@ float[] Draw(AshfoxWorldHandle worldAOrB,bool both,Camera supplied=null)
         var owner=Math.Abs(wet-worldA.GetWetness().surfaceWetness)<1e-6f ? worldA : worldB;
         var state=owner.GetWetness();
         Check(Math.Abs(wet-state.surfaceWetness)<1e-6f && Math.Abs((float)draw.Properties["uAshfoxPuddleCoverage"]-state.puddleCoverage)<1e-6f && Math.Abs((float)draw.Properties["uAshfoxRainIntensity"]-state.rainIntensity)<1e-6f,"owning-world wetness and puddles on actual draw");
+        var stage = owner == worldA ? "noon" : "golden_hour";
+        var sky = owner.Manifest.worldState.timeStages.Single(s => s.stage == stage);
+        Check(ColorUtility.TryParseHtmlString(sky.skyColor, out var zenith) &&
+            ((Vector4)(zenith * .94f)).Equals(draw.Properties["_AshfoxPuddleZenithColor"]), "owning-world puddle zenith on actual draw");
+        Check(ColorUtility.TryParseHtmlString(sky.horizonColor, out var horizon) &&
+            ((Vector4)horizon).Equals(draw.Properties["_AshfoxPuddleHorizonColor"]), "owning-world puddle horizon on actual draw");
         Check((float)draw.Properties["uAshfoxReflectionTier"]==(owner==worldA?2f:0f),"owning-world reflection tier");
         Check((float)draw.Properties["uAshfoxRippleTime"]==(owner==worldA?.5f:.1f),"owning-world ripple phase");
         var exposures=(float[])draw.Properties["_AshfoxScatterSkyExposure"];
@@ -194,6 +203,8 @@ float[] Draw(AshfoxWorldHandle worldAOrB,bool both,Camera supplied=null)
     Check(actual.Count==24,"two camera draws per owning world");
     return actual.ToArray();
 }
+Draw(worldB,false);
+worldA.Root.SetActive(true);
 var before=Draw(worldA,true);
 worldA.UnloadChunk(0,1);
 Draw(worldB,false);
@@ -250,4 +261,85 @@ runtime.Update(0f);
 Check(dryA==VerifyActor(actorA,actorOriginal,.8f,0) && dryB==VerifyActor(actorB,actorOriginal,.4f,1) && dryA!=dryB,"owned actor variants reused across wetness changes");
 VerifyActor(armorA,armorOriginal,.8f,0);VerifyActor(armorB,armorOriginal,.4f,1);
 Check(!actorOriginal.HasProperty("_AshfoxEntitySurfaceWetness")&&!armorOriginal.HasProperty("_AshfoxEntitySurfaceWetness"),"prefab materials untouched");
+// glTFast uses G/B metallic-roughness, XYZ normals and per-texture UV bindings.
+var gltfTextures = new[] {
+    ("baseColorTexture", "_MainTex"),
+    ("metallicRoughnessTexture", "_MetallicGlossMap"),
+    ("normalTexture", "_BumpMap"),
+    ("occlusionTexture", "_OcclusionMap"),
+    ("emissiveTexture", "_EmissionMap"),
+};
+Material GltfPbr(bool transparent)
+{
+    var shaderName = transparent ? "glTF/PbrMetallicRoughness" : "Shader Graphs/glTF-pbrMetallicRoughness";
+    var mat = new Material(Shader.Find(shaderName)) { name = "imported glTF PBR", renderQueue = transparent ? 3000 : 2450 };
+    if (!transparent)
+    {
+        mat.SetFloat("_AlphaClip", 0);
+        mat.EnableKeyword("_ALPHATEST_ON");
+    }
+    for (int i = 0; i < gltfTextures.Length; i++)
+    {
+        var key = gltfTextures[i].Item1;
+        mat.SetTexture(key, new Texture2D(2, 2));
+        mat.SetTextureScale(key, new Vector2(1f + i * .16f, 2f - i * .25f));
+        mat.SetTextureOffset(key, new Vector2(i * .12f, i * -.09f));
+        mat.SetVector(key + "_Rotation", new Vector4(i * .11f, i * -.07f, 0, 0));
+        mat.SetFloat(key + "_texCoord", i % 2);
+    }
+    mat.SetColor("baseColorFactor", new Color(.6f,.4f,.8f,.7f));
+    mat.SetColor("emissiveFactor", new Color(.2f,.15f,.65f));
+    mat.SetFloat("metallicFactor", .79f);
+    mat.SetFloat("roughnessFactor", .37f);
+    mat.SetFloat("normalTexture_scale", .84f);
+    mat.SetFloat("occlusionTexture_strength", .46f);
+    mat.SetFloat("alphaCutoff", .29f);
+    mat.SetFloat("_CullMode", 0);
+    mat.SetFloat("_SrcBlend", transparent ? 5 : 1);
+    mat.SetFloat("_DstBlend", transparent ? 10 : 0);
+    mat.SetFloat("_ZWrite", transparent ? 0 : 1);
+    mat.SetOverrideTag("RenderType", transparent ? "Transparent" : "TransparentCutout");
+    return mat;
+}
+void VerifyGltfActor(AshfoxAssetActor actor, Material original, float wetness, float exposure)
+{
+    var mat = actor.GetComponent<MeshRenderer>().sharedMaterial;
+    Check(mat != original && mat.shader.name == "Ashfox/WorldLeafBlock" &&
+        mat.GetFloat("_ActorGltfPbr") == 1 && mat.GetFloat("_ActorHasMetallicMap") == 1 &&
+        mat.GetFloat("_ActorHasNormalMap") == 1, "glTFast actor uses its PBR channel layout");
+    foreach (var (source, target) in gltfTextures)
+    {
+        var rotation = original.GetVector(source + "_Rotation");
+        var uv = new Vector4(rotation.x, rotation.y, original.GetFloat(source + "_texCoord"), 0);
+        Check(mat.GetTexture(target) == original.GetTexture(source) &&
+            mat.GetTextureScale(target).Equals(original.GetTextureScale(source)) &&
+            mat.GetTextureOffset(target).Equals(original.GetTextureOffset(source)) &&
+            mat.GetVector(target + "_ActorUv").Equals(uv), "glTFast texture and UV binding: " + source);
+    }
+    foreach (var (source, target) in new[] {
+        ("metallicFactor", "_Metallic"), ("roughnessFactor", "_ActorRoughness"), ("alphaCutoff", "_Cutoff"),
+        ("normalTexture_scale", "_BumpScale"), ("occlusionTexture_strength", "_OcclusionStrength"), ("_CullMode", "_Cull"),
+        ("_SrcBlend", "_SrcBlend"), ("_DstBlend", "_DstBlend"), ("_ZWrite", "_ZWrite"),
+    })
+        Check(mat.GetFloat(target) == original.GetFloat(source), "glTFast factor and render state: " + source);
+    Check(mat.GetColor("_Color").Equals(original.GetColor("baseColorFactor")) &&
+        mat.GetColor("_EmissionColor").Equals(original.GetColor("emissiveFactor")), "glTFast color factors");
+    Check(mat.GetFloat("_AlphaClip") == (original.renderQueue == 2450 ? 1 : 0) &&
+        mat.renderQueue == original.renderQueue && mat.GetTag("RenderType", false) == original.GetTag("RenderType", false), "glTFast alpha mode");
+    Check(mat.GetFloat("_AshfoxEntitySurfaceWetness") == wetness && mat.GetFloat("_AshfoxEntitySkyExposure") == exposure,
+        "glTFast actor/equipment receives owning-world wetness");
+}
+var gltfActorMat = GltfPbr(false);
+var gltfEquipmentMat = GltfPbr(true);
+worldB.SetWetness(surfaceWetness: 0);
+var gltfActor = runtime.Spawn("gltf_actor", Prefab(gltfActorMat, true), worldB, new Vector3(10, 1, 8), Quaternion.identity);
+var gltfEquipment = gltfActor.Equip("chest", Prefab(gltfEquipmentMat, false), "gltf_equipment");
+VerifyGltfActor(gltfActor, gltfActorMat, 0, 1);
+VerifyGltfActor(gltfEquipment, gltfEquipmentMat, 0, 1);
+worldB.SetWetness(surfaceWetness: .4f);
+runtime.Update(0f);
+VerifyGltfActor(gltfActor, gltfActorMat, .4f, 1);
+VerifyGltfActor(gltfEquipment, gltfEquipmentMat, .4f, 1);
+Check(!gltfActorMat.HasProperty("_AshfoxEntitySkyExposure") && !gltfEquipmentMat.HasProperty("_AshfoxEntitySkyExposure"),
+    "glTFast prefab materials untouched");
 Console.WriteLine("ASHFOX_NATIVE_WET_OK");

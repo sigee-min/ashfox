@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import type { AshfoxWorldManifest } from './worldTypes';
-import { getShelterColumnGrid, SCATTER_WET_PROBE_Y, type ShelterGridAt } from '../../spec/wetness';
+import { SCATTER_WET_PROBE_Y } from '../../spec/wetness';
 
 /** Samples sky-exposure in `[0, 1]` at world position `(x, y, z)` (`0` sheltered, `1` open sky). */
 export type WorldWetExposureQuery = (x: number, y: number, z: number) => number;
@@ -15,20 +14,6 @@ const SCRATCH_MAT = new THREE.Matrix4();
 const SCRATCH_POS = new THREE.Vector3();
 const SCRATCH_SCALE = new THREE.Vector3();
 const SCRATCH_QUAT = new THREE.Quaternion();
-/** Manifest-backed shelter columns include neighboring roof occupancy even while it is unloaded. */
-export function createShelterGridLookup(
-  manifest: Pick<AshfoxWorldManifest, 'size' | 'chunkSize' | 'chunks'>,
-): ShelterGridAt {
-  const chunks = new Map(manifest.chunks.map((c) => [`${c.cx}_${c.cz}`, c.boxColliders]));
-  const half = manifest.size * 0.5;
-  return (x, z) => {
-    const colliders = chunks.get(
-      `${Math.floor((x + half) / manifest.chunkSize)}_${Math.floor((z + half) / manifest.chunkSize)}`,
-    );
-    return colliders ? getShelterColumnGrid(colliders) : null;
-  };
-}
-
 /** Ensures an `InstancedMesh` owns its per-instance `aAshfoxWetExposure` attribute before compile. */
 export function ensureInstancedWetExposureAttr(
   mesh: THREE.InstancedMesh,
@@ -45,26 +30,38 @@ export function ensureInstancedWetExposureAttr(
   return attr;
 }
 
-/** Binds static scatter at stream-in, preserving template geometry and the original GLB. */
+/** Visits exported instance origins in the unmounted chunk's authored world coordinates. */
+export function forEachStaticScatter(
+  root: THREE.Object3D,
+  visit: (mesh: THREE.InstancedMesh, probeAt: (index: number) => THREE.Vector3) => void,
+): void {
+  root.updateWorldMatrix(false, true);
+  root.traverse((obj) => {
+    const mesh = obj as THREE.InstancedMesh;
+    if (!mesh.isInstancedMesh || mesh.userData.ashfoxRole !== 'scatter_solid') return;
+    visit(mesh, (index) => {
+      mesh.getMatrixAt(index, SCRATCH_MAT);
+      SCRATCH_MAT.premultiply(mesh.matrixWorld);
+      SCRATCH_POS.setFromMatrixPosition(SCRATCH_MAT);
+      SCRATCH_POS.y += SCATTER_WET_PROBE_Y;
+      return SCRATCH_POS;
+    });
+  });
+}
+
+/** Binds static scatter before mounting, preserving template geometry and the original GLB. */
 export function bindStaticScatterWetExposure(
   root: THREE.Object3D,
   query: WorldWetExposureQuery,
 ): () => void {
   const owned: THREE.BufferGeometry[] = [];
-  root.updateWorldMatrix(true, true);
-  const offset = new THREE.Vector3(0, SCATTER_WET_PROBE_Y, 0);
-  if (root.parent) offset.applyMatrix3(new THREE.Matrix3().setFromMatrix4(root.parent.matrixWorld));
-  root.traverse((obj) => {
-    const mesh = obj as THREE.InstancedMesh;
-    if (!mesh.isInstancedMesh || mesh.userData.ashfoxRole !== 'scatter_solid') return;
+  forEachStaticScatter(root, (mesh, probeAt) => {
     mesh.geometry = mesh.geometry.clone();
     owned.push(mesh.geometry);
     const attr = ensureInstancedWetExposureAttr(mesh);
     for (let i = 0; i < mesh.count; i++) {
-      mesh.getMatrixAt(i, SCRATCH_MAT);
-      SCRATCH_MAT.premultiply(mesh.matrixWorld);
-      SCRATCH_POS.setFromMatrixPosition(SCRATCH_MAT).add(offset);
-      attr.setX(i, query(SCRATCH_POS.x, SCRATCH_POS.y, SCRATCH_POS.z));
+      const { x, y, z } = probeAt(i);
+      attr.setX(i, query(x, y, z));
     }
     attr.needsUpdate = true;
   });

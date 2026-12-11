@@ -214,13 +214,55 @@ namespace Ashfox.Runtime
             return WetExposure;
         }
 
-        private static void CopyActorTexture(Material source, Material target, string from, string to)
+        private static bool CopyActorTexture(Material source, Material target, string from, string to, bool gltf = false)
         {
-            if (!source.HasProperty(from)) return;
-            target.SetTexture(to, source.GetTexture(from));
+            if (!source.HasProperty(from)) return false;
+            var texture = source.GetTexture(from);
+            target.SetTexture(to, texture);
             target.SetTextureScale(to, source.GetTextureScale(from));
             target.SetTextureOffset(to, source.GetTextureOffset(from));
+            if (gltf)
+            {
+                var rotation = source.HasProperty(from + "_Rotation") ? source.GetVector(from + "_Rotation") : Vector4.zero;
+                var uvSet = source.HasProperty(from + "_texCoord") ? source.GetFloat(from + "_texCoord") : 0f;
+                target.SetVector(to + "_ActorUv", new Vector4(rotation.x, rotation.y, uvSet, 0f));
+            }
+            return texture != null;
         }
+
+        private static void CopyGltfActorPbr(Material source, Material target)
+        {
+            CopyActorTexture(source, target, "baseColorTexture", "_MainTex", true);
+            CopyActorTexture(source, target, "emissiveTexture", "_EmissionMap", true);
+            CopyActorTexture(source, target, "occlusionTexture", "_OcclusionMap", true);
+            bool hasNormal = CopyActorTexture(source, target, "normalTexture", "_BumpMap", true);
+            bool hasMetallic = CopyActorTexture(source, target, "metallicRoughnessTexture", "_MetallicGlossMap", true);
+            target.SetFloat("_ActorHasNormalMap", hasNormal ? 1f : 0f);
+            target.SetFloat("_ActorHasMetallicMap", hasMetallic ? 1f : 0f);
+            target.SetFloat("_ActorGltfPbr", 1f);
+            target.SetColor("_Color", source.GetColor("baseColorFactor"));
+            target.SetFloat("_Metallic", source.GetFloat("metallicFactor"));
+            target.SetFloat("_ActorRoughness", source.GetFloat("roughnessFactor"));
+            if (source.HasProperty("normalTexture_scale")) target.SetFloat("_BumpScale", source.GetFloat("normalTexture_scale"));
+            if (source.HasProperty("occlusionTexture_strength")) target.SetFloat("_OcclusionStrength", source.GetFloat("occlusionTexture_strength"));
+            if (source.HasProperty("emissiveFactor")) target.SetColor("_EmissionColor", source.GetColor("emissiveFactor"));
+            if (source.HasProperty("alphaCutoff")) target.SetFloat("_Cutoff", source.GetFloat("alphaCutoff"));
+        }
+
+        private static void CopyUnityActorPbr(Material source, Material target)
+        {
+            CopyActorTexture(source, target, source.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex", "_MainTex");
+            CopyActorTexture(source, target, "_EmissionMap", "_EmissionMap");
+            CopyActorTexture(source, target, "_OcclusionMap", "_OcclusionMap");
+            bool hasNormal = CopyActorTexture(source, target, "_BumpMap", "_BumpMap");
+            bool hasMetallic = CopyActorTexture(source, target, "_MetallicGlossMap", "_MetallicGlossMap");
+            target.SetFloat("_ActorHasNormalMap", hasNormal ? 1f : 0f);
+            target.SetFloat("_ActorHasMetallicMap", hasMetallic ? 1f : 0f);
+            if (source.HasProperty("_BaseColor")) target.SetColor("_Color", source.GetColor("_BaseColor"));
+            if (source.HasProperty("_Smoothness")) target.SetFloat("_Glossiness", source.GetFloat("_Smoothness"));
+            if (source.HasProperty("_SmoothnessTextureChannel")) target.SetFloat("_ActorSmoothnessAlbedo", source.GetFloat("_SmoothnessTextureChannel"));
+        }
+
         private static Material BuildActorWetMaterial(Material source)
         {
             if (source.HasProperty("_AshfoxEntitySkyExposure") && source.HasProperty("_AshfoxEntitySurfaceWetness"))
@@ -229,23 +271,18 @@ namespace Ashfox.Runtime
             if (shader == null) throw new InvalidOperationException("Missing Ashfox actor wetness shader");
             var owned = new Material(shader) { name = source.name + "_actor_wet", enableInstancing = true };
             owned.CopyPropertiesFromMaterial(source);
-            CopyActorTexture(source, owned, source.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex", "_MainTex");
-            CopyActorTexture(source, owned, "_BumpMap", "_BumpMap");
-            CopyActorTexture(source, owned, "_MetallicGlossMap", "_MetallicGlossMap");
-            CopyActorTexture(source, owned, "_EmissionMap", "_EmissionMap");
-            CopyActorTexture(source, owned, "_OcclusionMap", "_OcclusionMap");
-            if (source.HasProperty("_BaseColor")) owned.SetColor("_Color", source.GetColor("_BaseColor"));
-            if (source.HasProperty("_Smoothness")) owned.SetFloat("_Glossiness", source.GetFloat("_Smoothness"));
+            bool gltf = source.HasProperty("metallicFactor") && source.HasProperty("roughnessFactor");
+            if (gltf) CopyGltfActorPbr(source, owned);
+            else CopyUnityActorPbr(source, owned);
             owned.SetFloat("_ActorMaterial", 1f);
-            owned.SetFloat("_ActorHasMetallicMap", source.HasProperty("_MetallicGlossMap") && source.GetTexture("_MetallicGlossMap") != null ? 1f : 0f);
-            owned.SetFloat("_ActorHasNormalMap", source.HasProperty("_BumpMap") && source.GetTexture("_BumpMap") != null ? 1f : 0f);
-            owned.SetFloat("_ActorSmoothnessAlbedo", source.HasProperty("_SmoothnessTextureChannel") ? source.GetFloat("_SmoothnessTextureChannel") : 0f);
-            owned.SetFloat("_ActorVertexColor", source.HasProperty("_VertexColor") ? source.GetFloat("_VertexColor") : 1f);
+            owned.SetFloat("_ActorVertexColor", !gltf && source.HasProperty("_VertexColor") ? source.GetFloat("_VertexColor") : 1f);
             bool cutout = source.IsKeywordEnabled("_ALPHATEST_ON") || source.GetTag("RenderType", false) == "TransparentCutout";
             bool transparent = source.GetTag("RenderType", false) == "Transparent" || (source.HasProperty("_Surface") && source.GetFloat("_Surface") > 0.5f);
-            owned.SetFloat("_AlphaClip", source.HasProperty("_AlphaClip") ? source.GetFloat("_AlphaClip") : (cutout ? 1f : 0f));
+            float alphaClip = source.HasProperty("_AlphaClip") ? source.GetFloat("_AlphaClip") : (cutout ? 1f : 0f);
+            owned.SetFloat("_AlphaClip", gltf && cutout ? 1f : alphaClip);
             owned.SetFloat("_IsOpaque", 1f);
-            owned.SetFloat("_Cull", source.HasProperty("_Cull") ? source.GetFloat("_Cull") : 2f);
+            string cull = gltf && source.HasProperty("_CullMode") ? "_CullMode" : "_Cull";
+            owned.SetFloat("_Cull", source.HasProperty(cull) ? source.GetFloat(cull) : 2f);
             float srcBlend = source.HasProperty("_SrcBlend") ? source.GetFloat("_SrcBlend") : (transparent ? 5f : 1f);
             owned.SetFloat("_SrcBlend", srcBlend);
             float dstBlend = source.HasProperty("_DstBlend") ? source.GetFloat("_DstBlend") : (transparent ? 10f : 0f);
