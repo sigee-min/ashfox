@@ -91,7 +91,7 @@ namespace Ashfox.Runtime
             {
                 int count = Math.Min(MaxBatch, _matrices.Count - start);
                 _matrices.CopyTo(start, _buffer, 0, count);
-                Graphics.DrawMeshInstanced(_mesh, _subMesh, _material, _buffer, count);
+                AshfoxCrowdDrawAdapter.DrawInstancedBatch(_mesh, _subMesh, _material, _buffer, count);
             }
         }
 
@@ -108,6 +108,7 @@ namespace Ashfox.Runtime
 
     [Serializable] public sealed class AshfoxNineSlice { public int left; public int right; public int top; public int bottom; }
 
+    // @ashfox:adapter-draw
     // @ashfox:crowd-core
 
     [Serializable] public sealed class AshfoxWorldTimeStage { public string stage = ""; public float sunElevationDeg; public float sunAzimuthDeg; public string skyColor = ""; public string horizonColor = ""; public string fogColor = ""; public float fogDensity; public float[] ambientRgb = Array.Empty<float>(); }
@@ -778,8 +779,7 @@ namespace Ashfox.Runtime
                     zc++;
                 }
             }
-            Shader.SetGlobalFloat("_AshfoxSubOpeningCount", oc); Shader.SetGlobalVectorArray("_AshfoxSubOpenings", openings);
-            Shader.SetGlobalFloat("_AshfoxSubZoneCount", zc); Shader.SetGlobalVectorArray("_AshfoxSubZonesXZ", zonesXZ); Shader.SetGlobalVectorArray("_AshfoxSubZonesY", zonesY);
+            PushSubterraneanGlobals(oc, openings, zc, zonesXZ, zonesY);
         }
         public void RegisterChunk(int cx, int cz, GameObject chunkGo, byte[] navBin = null, byte[] heightBin = null, byte[] subBin = null, byte[] glb = null)
         {
@@ -1127,7 +1127,7 @@ namespace Ashfox.Runtime
         {
             var span = SampleVerticalSpanAt(cameraWorldPos.x, cameraWorldPos.z, cameraWorldPos.y);
             float factor = (span.HasValue && span.Value.subterranean && cameraWorldPos.y <= span.Value.ceilingY + 0.5f) ? Mathf.Clamp01(1f - span.Value.skyAccess) : 0f;
-            Shader.SetGlobalFloat("_AshfoxCameraSubterranean", factor);
+            PushGlobalFloat("_AshfoxCameraSubterranean", factor);
         }
         public bool? IsWalkableAt(float wx, float wz, float? refY = null)
         {

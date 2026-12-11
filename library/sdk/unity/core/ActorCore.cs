@@ -23,7 +23,7 @@
         private readonly Matrix4x4[] _matBuf = new Matrix4x4[MaxBatch];
         private readonly Vector4[] _clipBuf = new Vector4[MaxBatch];
         private readonly Vector4[] _stateBuf = new Vector4[MaxBatch];
-        private readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
+        private readonly AshfoxCrowdDrawAdapter _drawAdapter = new AshfoxCrowdDrawAdapter();
         private readonly Action _onDispose; private AshfoxCrowdClip _defaultClip; private Vector4 _normScale = new Vector4(1f, 1f, 1f, 0f); private float _time; private int _nextId; private bool _disposed;
 
         public AshfoxCrowdBatch(Texture2D batTexture, bool ownsTexture, Mesh mesh, Material material, int subMesh, IReadOnlyDictionary<string, AshfoxCrowdClip> clips, int capacity, Action onDispose = null, Vector3? normalScale = null)
@@ -88,9 +88,7 @@
             {
                 int n = Mathf.Min(MaxBatch, _matrices.Count - start);
                 _matrices.CopyTo(start, _matBuf, 0, n); _clipVecs.CopyTo(start, _clipBuf, 0, n); _stateVecs.CopyTo(start, _stateBuf, 0, n);
-                _mpb.Clear(); _mpb.SetTexture("_AshfoxBatTex", _batTexture); _mpb.SetFloat("_AshfoxBatTime", _time); _mpb.SetVector("_AshfoxBatNormScale", _normScale);
-                _mpb.SetVectorArray("_AshfoxBatClip", _clipBuf); _mpb.SetVectorArray("_AshfoxBatState", _stateBuf);
-                Graphics.DrawMeshInstanced(_mesh, _subMesh, _material, _matBuf, n, _mpb);
+                _drawAdapter.DrawCrowdBatch(_mesh, _subMesh, _material, _batTexture, _time, _normScale, _matBuf, _clipBuf, _stateBuf, n);
             }
         }
 

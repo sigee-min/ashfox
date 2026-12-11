@@ -1,5 +1,78 @@
-// Layer 3 Unity 6 URP adapter bridge: URP Volume reflection, RenderSettings, Shader.Find, Shader.SetGlobal*, planar reflection RenderTexture, and Texture2DArray.
+// Layer 3 Unity 6 URP adapter bridge: URP Volume reflection, RenderSettings, Shader.Find, Shader.SetGlobal*, MaterialPropertyBlock/DrawMeshInstanced, planar reflection RenderTexture, and Texture2DArray.
+// @ashfox:adapter-draw-start
+    internal sealed class AshfoxCrowdDrawAdapter
+    {
+        private readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
+
+        public void DrawCrowdBatch(Mesh mesh, int subMesh, Material material, Texture2D batTexture, float time, Vector4 normScale, Matrix4x4[] matrices, Vector4[] clips, Vector4[] states, int count)
+        {
+            _mpb.Clear();
+            _mpb.SetTexture("_AshfoxBatTex", batTexture);
+            _mpb.SetFloat("_AshfoxBatTime", time);
+            _mpb.SetVector("_AshfoxBatNormScale", normScale);
+            _mpb.SetVectorArray("_AshfoxBatClip", clips);
+            _mpb.SetVectorArray("_AshfoxBatState", states);
+            Graphics.DrawMeshInstanced(mesh, subMesh, material, matrices, count, _mpb);
+        }
+
+        public static void DrawInstancedBatch(Mesh mesh, int subMesh, Material material, Matrix4x4[] matrices, int count) =>
+            Graphics.DrawMeshInstanced(mesh, subMesh, material, matrices, count);
+    }
+// @ashfox:adapter-draw-end
+
 // @ashfox:adapter-world-start
+        private static void PushGlobalFloat(string prop, float val) => Shader.SetGlobalFloat(prop, val);
+        private static void PushSubterraneanGlobals(int oc, Vector4[] openings, int zc, Vector4[] zonesXZ, Vector4[] zonesY)
+        {
+            Shader.SetGlobalFloat("_AshfoxSubOpeningCount", oc);
+            Shader.SetGlobalVectorArray("_AshfoxSubOpenings", openings);
+            Shader.SetGlobalFloat("_AshfoxSubZoneCount", zc);
+            Shader.SetGlobalVectorArray("_AshfoxSubZonesXZ", zonesXZ);
+            Shader.SetGlobalVectorArray("_AshfoxSubZonesY", zonesY);
+        }
+        private void PushWaterTime(float waterTime, Vector2 off)
+        {
+            Shader.SetGlobalFloat("_AshfoxWaterTime", waterTime);
+            if (_waterMaterial != null) { _waterMaterial.mainTextureOffset = off; if (_waterMaterial.HasProperty("_BumpMap")) _waterMaterial.SetTextureOffset("_BumpMap", off); return; }
+            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
+            {
+                var m = _waterMaterials[i];
+                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
+                m.mainTextureOffset = off;
+                if (m.HasProperty("_BumpMap")) m.SetTextureOffset("_BumpMap", off);
+            }
+        }
+        private void PushFloraTime(float floraTime)
+        {
+            Shader.SetGlobalFloat("_AshfoxFloraTime", floraTime);
+            for (int i = _floraMaterials.Count - 1; i >= 0; i--)
+            {
+                var m = _floraMaterials[i];
+                if (m == null) { _floraMaterials.RemoveAt(i); continue; }
+                if (m.HasProperty("_FloraTime")) m.SetFloat("_FloraTime", floraTime);
+            }
+        }
+        private void PushSkyTime(float skyTime)
+        {
+            Shader.SetGlobalFloat("_AshfoxSkyTime", skyTime);
+            if (_skyboxMat != null) _skyboxMat.SetFloat("_SkyTime", skyTime);
+        }
+        private void ApplyUnderwaterOptics(float uw)
+        {
+            Shader.SetGlobalFloat("_AshfoxUnderwater", uw);
+            if (uw > 0.01f)
+            {
+                if (!_uwFogSaved) { _savedFogEnabled = RenderSettings.fog; _savedFogMode = RenderSettings.fogMode; _savedFogColor = RenderSettings.fogColor; _savedFogDensity = RenderSettings.fogDensity; _uwFogSaved = true; }
+                var uwCol = AshfoxSdkTuning.UnderwaterTintColor;
+                RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared;
+                RenderSettings.fogColor = Color.Lerp(_savedFogColor, uwCol, uw);
+                RenderSettings.fogDensity = Mathf.Lerp(_savedFogDensity, 0.055f, uw);
+            }
+            else if (_uwFogSaved)
+            {
+                RenderSettings.fog = _savedFogEnabled; RenderSettings.fogMode = _savedFogMode; RenderSettings.fogColor = _savedFogColor; RenderSettings.fogDensity = _savedFogDensity; _uwFogSaved = false;
+            }
+        }
         private void EnsureCloudLut()
         {
             if (_cloudLut == null) _cloudLut = AshfoxWorldBatch.BuildCloudLutTexture();

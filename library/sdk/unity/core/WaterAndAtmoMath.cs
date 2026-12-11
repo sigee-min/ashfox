@@ -110,28 +110,14 @@
             _waterTime += dt;
             float shift = Mathf.Repeat(_waterTime * speed, 1f);
             var off = new Vector2(0f, shift);
-            Shader.SetGlobalFloat("_AshfoxWaterTime", _waterTime);
-            if (_waterMaterial != null) { _waterMaterial.mainTextureOffset = off; if (_waterMaterial.HasProperty("_BumpMap")) _waterMaterial.SetTextureOffset("_BumpMap", off); return; }
-            for (int i = _waterMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _waterMaterials[i];
-                if (m == null) { _waterMaterials.RemoveAt(i); continue; }
-                m.mainTextureOffset = off;
-                if (m.HasProperty("_BumpMap")) m.SetTextureOffset("_BumpMap", off);
-            }
+            PushWaterTime(_waterTime, off);
         }
         private static bool IsFloraRenderer(Renderer r) => r != null && (AshfoxWorldBatch.IsUnderRole(r.transform, null, "flora_ground") || AshfoxWorldBatch.IsUnderRole(r.transform, null, "leaf_shell") || (r.sharedMaterial != null && AshfoxWorldBatch.IsFloraMaterialName(r.sharedMaterial.name)));
         public void UpdateFlora(float dt)
         {
             if (_disposed || dt <= 0f) return;
             _floraTime += dt;
-            Shader.SetGlobalFloat("_AshfoxFloraTime", _floraTime);
-            for (int i = _floraMaterials.Count - 1; i >= 0; i--)
-            {
-                var m = _floraMaterials[i];
-                if (m == null) { _floraMaterials.RemoveAt(i); continue; }
-                if (m.HasProperty("_FloraTime")) m.SetFloat("_FloraTime", _floraTime);
-            }
+            PushFloraTime(_floraTime);
         }
         public AshfoxWorldTimeStage SetTimeStage(string stage)
         {
@@ -165,8 +151,7 @@
         {
             if (_disposed || dt <= 0f) return;
             _skyTime += dt;
-            Shader.SetGlobalFloat("_AshfoxSkyTime", _skyTime);
-            if (_skyboxMat != null) _skyboxMat.SetFloat("_SkyTime", _skyTime);
+            PushSkyTime(_skyTime);
         }
         public float UpdateUnderwaterOptics(Camera mainCam, float waterY = float.NaN)
         {
@@ -176,16 +161,7 @@
             float uw = t * t * (3f - 2f * t);
             PushWaterFloat("_WaterPlaneY", _waterPlaneY);
             PushWaterFloat("_UnderwaterFactor", uw);
-            Shader.SetGlobalFloat("_AshfoxUnderwater", uw);
-            if (uw > 0.01f) {
-                if (!_uwFogSaved) { _savedFogEnabled = RenderSettings.fog; _savedFogMode = RenderSettings.fogMode; _savedFogColor = RenderSettings.fogColor; _savedFogDensity = RenderSettings.fogDensity; _uwFogSaved = true; }
-                var uwCol = AshfoxSdkTuning.UnderwaterTintColor;
-                RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared;
-                RenderSettings.fogColor = Color.Lerp(_savedFogColor, uwCol, uw);
-                RenderSettings.fogDensity = Mathf.Lerp(_savedFogDensity, 0.055f, uw);
-            } else if (_uwFogSaved) {
-                RenderSettings.fog = _savedFogEnabled; RenderSettings.fogMode = _savedFogMode; RenderSettings.fogColor = _savedFogColor; RenderSettings.fogDensity = _savedFogDensity; _uwFogSaved = false;
-            }
+            ApplyUnderwaterOptics(uw);
             return uw;
         }
         private bool HasVisibleWaterInFrustum(Camera mainCam)
@@ -240,7 +216,7 @@
             if (_sharedOrmhArr == null && ormhAtlas != null) _sharedOrmhArr = BuildTerrainTexture2DArray(ormhAtlas, cols, rows, tilePx, layerCount, true);
             if (_sharedNormArr == null && normAtlas != null) _sharedNormArr = BuildTerrainTexture2DArray(normAtlas, cols, rows, tilePx, layerCount, true);
             if (_sharedBaseArr == null) return;
-            Shader.SetGlobalFloat("_AshfoxPomEnable", 1f);
+            PushGlobalFloat("_AshfoxPomEnable", 1f);
             foreach (var m in _terrainArrayMatSet) ApplyTerrainArraysToMaterial(m, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, orientMask, scale, fadeEnd);
         }
 // @ashfox:water-and-atmo-end

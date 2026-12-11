@@ -135,25 +135,8 @@
 		if _disposed or dt <= 0.0:
 			return
 		_water_time += dt
-		if _water_material is ShaderMaterial:
-			(_water_material as ShaderMaterial).set_shader_parameter("water_time", _water_time)
-			return
-		if _water_material is BaseMaterial3D:
-			(_water_material as BaseMaterial3D).uv1_offset.y = fmod(_water_time * speed, 1.0)
-			return
-		for i in range(_water_shader_mats.size() - 1, -1, -1):
-			var sm := _water_shader_mats[i]
-			if sm == null or not is_instance_valid(sm):
-				_water_shader_mats.remove_at(i)
-				continue
-			sm.set_shader_parameter("water_time", _water_time)
 		var off_y: float = fmod(_water_time * speed, 1.0)
-		for i in range(_water_base_mats.size() - 1, -1, -1):
-			var bm := _water_base_mats[i]
-			if bm == null or not is_instance_valid(bm):
-				_water_base_mats.remove_at(i)
-				continue
-			bm.uv1_offset.y = off_y
+		_apply_water_time_binding(_water_time, off_y)
 
 	static func _surface_count(mi: MeshInstance3D) -> int:
 		return mi.mesh.get_surface_count() if mi.mesh != null else 0
@@ -227,8 +210,7 @@
 		if _disposed or dt <= 0.0:
 			return
 		_sky_time += dt
-		if _sky_mat != null:
-			_sky_mat.set_shader_parameter("sky_time", _sky_time)
+		_push_sky_param("sky_time", _sky_time)
 
 	func update_underwater_optics(main_cam: Camera3D, water_y: float = NAN) -> float:
 		if not is_nan(water_y):
@@ -239,22 +221,7 @@
 		var uw: float = t * t * (3.0 - 2.0 * t)
 		_push_water_param("water_plane_y", _water_plane_y)
 		_push_water_param("underwater_factor", uw)
-		if _world_env != null and _world_env.environment != null:
-			var env := _world_env.environment
-			if uw > 0.01:
-				if not _uw_fog_saved:
-					_saved_fog_enabled = env.fog_enabled
-					_saved_fog_color = env.fog_light_color
-					_saved_fog_density = env.fog_density
-					_uw_fog_saved = true
-				env.fog_enabled = true
-				env.fog_light_color = _saved_fog_color.lerp(ASHFOX_UW_TINT_COLOR, uw)
-				env.fog_density = lerpf(_saved_fog_density, 0.055, uw)
-			elif _uw_fog_saved:
-				env.fog_enabled = _saved_fog_enabled
-				env.fog_light_color = _saved_fog_color
-				env.fog_density = _saved_fog_density
-				_uw_fog_saved = false
+		_apply_underwater_fog(uw)
 		return uw
 
 	func _has_visible_water_in_frustum(main_cam: Camera3D) -> bool:
@@ -283,55 +250,33 @@
 		if _disposed or main_cam == null:
 			_push_water_param("has_planar_refl", 0.0)
 			return
-		main_cam.cull_mask |= ASHFOX_REFL_DETAIL_MASK | AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK
+		_ensure_refl_cam_cull_mask(main_cam)
 		var look_pos: Vector3 = main_cam.global_position + (-main_cam.global_transform.basis.z) * 16.0
 		var resolved_y: float = resolve_water_y_at(look_pos) if _has_water_grid else _water_plane_y
 		var uw: float = update_underwater_optics(main_cam, resolved_y)
 		if uw > 0.5 or main_cam.global_position.y < _water_plane_y + 0.02 or not _has_visible_water_in_frustum(main_cam):
 			_has_cached_refl = false
-			if _refl_viewport != null:
-				_refl_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			_set_planar_refl_enabled(false)
 			_push_water_param("has_planar_refl", 0.0)
 			return
 		var mp := main_cam.global_position
 		var mq := main_cam.global_transform.basis.get_rotation_quaternion()
-		if _has_cached_refl and _refl_viewport != null and mp.distance_squared_to(_last_refl_pos) < 0.0004 and mq.angle_to(_last_refl_quat) < 0.0005 and absf(_water_plane_y - _last_refl_water_y) < 0.005 and _refl_skip_frames < 2:
+		if _has_cached_refl and _has_planar_refl_target() and mp.distance_squared_to(_last_refl_pos) < 0.0004 and mq.angle_to(_last_refl_quat) < 0.0005 and absf(_water_plane_y - _last_refl_water_y) < 0.005 and _refl_skip_frames < 2:
 			_refl_skip_frames += 1
-			_refl_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			_set_planar_refl_enabled(false)
 			_push_water_param("has_planar_refl", 1.0)
 			return
 		_refl_skip_frames = 0
-		if _refl_viewport == null:
-			configure_planar_reflection(main_cam, _water_plane_y, _refl_downsample)
-		if _refl_viewport == null or _refl_cam == null:
-			return
-		var vp := main_cam.get_viewport()
-		if vp != null:
-			var vrect := vp.get_visible_rect().size
-			var scale_f := minf(1.0 / float(_refl_downsample), float(AshfoxWorldBatch.REFL_MAX_RES_PX) / maxf(1.0, maxf(vrect.x, vrect.y)))
-			var sz := Vector2i(maxi(2, int(vrect.x * scale_f)), maxi(2, int(vrect.y * scale_f)))
-			if _refl_viewport.size != sz:
-				_refl_viewport.size = sz
-		_refl_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-		_refl_viewport.mesh_lod_threshold = 4.0
-		_refl_cam.fov = main_cam.fov
-		_refl_cam.near = main_cam.near
-		_refl_cam.far = minf(main_cam.far, ASHFOX_REFL_MAX_FAR_M)
-		_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK & ~AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK
 		var mf := -main_cam.global_transform.basis.z
 		var mu := main_cam.global_transform.basis.y
 		var r_pos := Vector3(mp.x, 2.0 * _water_plane_y - mp.y, mp.z)
 		var r_tgt := Vector3(mp.x + mf.x, 2.0 * _water_plane_y - (mp.y + mf.y), mp.z + mf.z)
 		var r_up := Vector3(mu.x, -mu.y, mu.z).normalized()
-		_refl_cam.look_at_from_position(r_pos, r_tgt, r_up)
-		var refl_vp: Projection = _refl_cam.get_camera_projection() * Projection(_refl_cam.global_transform.affine_inverse())
-		_has_cached_refl = true
-		_last_refl_pos = mp
-		_last_refl_quat = mq
-		_last_refl_water_y = _water_plane_y
-		_push_water_param("reflection_tex", _refl_viewport.get_texture())
-		_push_water_param("refl_vp", refl_vp)
-		_push_water_param("has_planar_refl", 1.0)
+		if _render_planar_reflection_pass(main_cam, r_pos, r_tgt, r_up):
+			_has_cached_refl = true
+			_last_refl_pos = mp
+			_last_refl_quat = mq
+			_last_refl_water_y = _water_plane_y
 
 	static func _pack_orient_mask_bits(orient_mask: Array) -> Vector2i:
 		var lo: int = 0

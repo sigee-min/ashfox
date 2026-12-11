@@ -77,6 +77,12 @@ const composeUnityRuntime = (
   );
   runtime = injectRequiredMarker(
     runtime,
+    '    // @ashfox:adapter-draw',
+    unitySection(adapterSrc, 'adapter-draw', `adapter draw in ${adapterFile}`),
+    'ManifestAndStream.cs',
+  );
+  runtime = injectRequiredMarker(
+    runtime,
     '    // @ashfox:crowd-core',
     unitySection(actorCoreSrc, 'crowd-core', 'crowd core in ActorCore.cs'),
     'ManifestAndStream.cs',

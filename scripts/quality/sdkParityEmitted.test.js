@@ -11,7 +11,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runSdkParity } = require('./sdkParity');
+const { REQUIRED_INTERFACE_METHODS, runSdkParity } = require('./sdkParity');
 
 const contract = {
   wetnessUniforms: {
@@ -110,6 +110,167 @@ const makeFixture = () => {
   const absentExport = fixtureWithBindings();
   writeFile(absentExport, 'packages/engine-core/src/sdk/index.ts', 'export const other = 1;\n');
   assert.deepEqual(runSdkParity({ root: absentExport, contract }).errors, [entrypointError]);
+}
+
+// Cross-engine required public interface gate: verified against emitted runtime/actor
+// outputs, rejecting missing, call-only, private/internal, and uncomposed declarations,
+// and enforcing staged adoption in adoption.json (including setWetness).
+{
+  assert.ok(REQUIRED_INTERFACE_METHODS.three.includes('setWetness'));
+  assert.ok(REQUIRED_INTERFACE_METHODS.godot.includes('set_wetness'));
+  assert.ok(REQUIRED_INTERFACE_METHODS.unity.includes('SetWetness'));
+
+  const ifaceError = (engine, method) =>
+    `${engine}: required cross-engine interface method '${method}' is missing from emitted SDK`;
+
+  const runInterfaceFixture = (emittedByEngine, options = {}) => {
+    const root = makeFixture();
+    if (options.uncomposed) {
+      for (const [rel, text] of Object.entries(options.uncomposed)) writeFile(root, rel, text);
+    }
+    if (options.adoption) {
+      writeFile(root, 'library/sdk/spec/adoption.json', JSON.stringify(options.adoption));
+    }
+    writeFile(
+      root,
+      'packages/engine-core/src/sdk/index.ts',
+      `const EMITTED = ${JSON.stringify(emittedByEngine)};\n` +
+        'export const generateRuntimeSdk = (target: string) => EMITTED[target as keyof typeof EMITTED] ?? [];\n',
+    );
+    return runSdkParity({
+      root,
+      contract: {},
+      requiredInterface: options.requiredInterface ?? {
+        three: ['setTimeStage', 'setWetness'],
+        godot: ['set_time_stage', 'set_wetness'],
+        unity: ['SetTimeStage', 'SetWetness'],
+      },
+    });
+  };
+
+  // Negative: missing, call-only, private/non-public, comment/string, and uncomposed declarations.
+  const badSamples = {
+    three: [
+      '',
+      "setTimeStage('noon'); world.setTimeStage('noon');",
+      'class W { private setTimeStage(s: string) {} protected setWeather() {} #setTimeStage() {} }',
+      'function setTimeStage(s: string) {}',
+      'export interface W { setTimeStage(s: string): void; }',
+      '// setTimeStage(s) {}\nconst s = "setTimeStage(s) {}";',
+    ],
+    godot: [
+      '',
+      'set_time_stage("noon")\nworld.set_time_stage("noon")',
+      'func _set_time_stage(stage: String) -> void:\n\tpass',
+      '# func set_time_stage(stage: String) -> void:\nvar s := "func set_time_stage(stage: String):"',
+    ],
+    unity: [
+      '',
+      'SetTimeStage("noon"); world.SetTimeStage("noon");',
+      'private void SetTimeStage(string stage) {}\ninternal void SetTimeStage(string stage) {}\nvoid SetTimeStage(string stage) {}',
+      '// public void SetTimeStage(string stage) {}\nstring s = "public void SetTimeStage(string stage) {}";',
+    ],
+  };
+  const fileNames = {
+    three: 'ashfox-three.ts',
+    godot: 'ashfox_runtime.gd',
+    unity: 'AshfoxRuntime.cs',
+  };
+  const checkedMethods = {
+    three: 'setTimeStage',
+    godot: 'set_time_stage',
+    unity: 'SetTimeStage',
+  };
+
+  for (const engine of ['three', 'godot', 'unity']) {
+    for (const sample of badSamples[engine]) {
+      const res = runInterfaceFixture(
+        { [engine]: [{ fileName: fileNames[engine], content: sample }] },
+        { requiredInterface: { [engine]: [checkedMethods[engine]] } },
+      );
+      assert.ok(
+        res.errors.includes(ifaceError(engine, checkedMethods[engine])),
+        `${engine} must reject: ${sample}`,
+      );
+    }
+  }
+
+  // Negative: valid public declarations sitting in uncomposed library/sdk files do not satisfy emitted check.
+  const uncomposedRes = runInterfaceFixture(
+    {
+      three: [{ fileName: 'ashfox-three.ts', content: '' }],
+      godot: [{ fileName: 'ashfox_runtime.gd', content: '' }],
+      unity: [{ fileName: 'AshfoxRuntime.cs', content: '' }],
+    },
+    {
+      uncomposed: {
+        'library/sdk/three/core/unused.ts': 'export const w = { setTimeStage(s: string) {} };\n',
+        'library/sdk/godot/core/unused.gd': 'func set_time_stage(stage: String) -> void:\n\tpass\n',
+        'library/sdk/unity/core/Unused.cs': 'public void SetTimeStage(string stage) {}\n',
+      },
+      requiredInterface: {
+        three: ['setTimeStage'],
+        godot: ['set_time_stage'],
+        unity: ['SetTimeStage'],
+      },
+    },
+  );
+  assert.deepEqual(uncomposedRes.errors, [
+    ifaceError('three', 'setTimeStage'),
+    ifaceError('godot', 'set_time_stage'),
+    ifaceError('unity', 'SetTimeStage'),
+  ]);
+
+  // Positive + staged adoption: emitted public methods pass, staged wetness counts as pending,
+  // and adopting a staged method fails as stale until removed from adoption.json.
+  const emittedOk = {
+    three: [
+      {
+        fileName: 'ashfox-three.ts',
+        content: 'export const w = { setTimeStage(stage) {} };\n',
+      },
+    ],
+    godot: [
+      {
+        fileName: 'ashfox_runtime.gd',
+        content: '\tfunc set_time_stage(stage: String) -> Dictionary:\n\t\treturn {}\n',
+      },
+    ],
+    unity: [
+      {
+        fileName: 'AshfoxRuntime.cs',
+        content: 'public AshfoxWorldTimeStage SetTimeStage(string stage) { return null; }\n',
+      },
+    ],
+  };
+  const stagedAdoption = {
+    pending: {
+      three: { interface: ['setWetness'] },
+      godot: { interface: ['set_wetness'] },
+      unity: { interface: ['SetWetness'] },
+    },
+  };
+  const stagedRes = runInterfaceFixture(emittedOk, {
+    adoption: stagedAdoption,
+  });
+  assert.deepEqual(stagedRes.errors, []);
+  assert.equal(stagedRes.pending, 3);
+
+  const staleRes = runInterfaceFixture(
+    {
+      ...emittedOk,
+      three: [
+        {
+          fileName: 'ashfox-three.ts',
+          content: 'export const w = { setTimeStage(stage) {}, setWetness(v: number) {} };\n',
+        },
+      ],
+    },
+    { adoption: stagedAdoption },
+  );
+  assert.deepEqual(staleRes.errors, [
+    "library/sdk/spec/adoption.json: three.interface 'setWetness' is adopted; remove it from pending",
+  ]);
 }
 
 process.stdout.write('sdkParityEmitted tests passed\n');

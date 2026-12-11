@@ -94,10 +94,12 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
 });
 
 const REQUIRED_INTERFACE_METHODS = Object.freeze({
-  three: ['setTimeStage', 'setWeather', 'equip', 'setDamageState'],
-  godot: ['set_time_stage', 'set_weather', 'equip', 'set_damage_state'],
-  unity: ['SetTimeStage', 'SetWeather', 'Equip', 'SetDamageState'],
+  three: ['setTimeStage', 'setWeather', 'setWetness', 'equip', 'setDamageState'],
+  godot: ['set_time_stage', 'set_weather', 'set_wetness', 'equip', 'set_damage_state'],
+  unity: ['SetTimeStage', 'SetWeather', 'SetWetness', 'Equip', 'SetDamageState'],
 });
+
+const HOST_FILE_EXTENSIONS = new Set(['.ts', '.gd', '.cs']);
 
 const walkFiles = (dir) => {
   if (!fs.existsSync(dir)) return [];
@@ -274,20 +276,23 @@ const declarationPatterns = (id) => [
 ];
 
 /**
- * Comment-free shader text each engine's normal generator entrypoint actually
- * emits: only output files with a shader extension count, so declarations are
- * proven by the real output sink rather than inferred from generator source.
- * A root without the entrypoint file or its `generateRuntimeSdk` export is
- * reported as an error naming the generator source and emits nothing (fail
- * closed); a generator that throws is reported as an error and also emits
- * nothing.
+ * Comment-free shader text and host-code views each engine's normal generator
+ * entrypoint actually emits. Shader declarations are read only from emitted
+ * shader files; required cross-engine public interface declarations are read
+ * only from emitted host runtime/actor files (`.ts`, `.gd`, `.cs`) with both
+ * comments and string literals blanked. A root without the entrypoint file or
+ * its `generateRuntimeSdk` export is reported as an error naming the generator
+ * source and emits nothing (fail closed); a generator that throws is reported
+ * as an error and also emits nothing.
  */
-const emittedShaderSources = (root) => {
+const emittedSdkOutputs = (root) => {
   const entry = path.join(root, GENERATOR_ENTRYPOINT);
-  const emitted = Object.fromEntries(Object.keys(ENGINES).map((engine) => [engine, '']));
+  const shaders = Object.fromEntries(Object.keys(ENGINES).map((engine) => [engine, '']));
+  const code = Object.fromEntries(Object.keys(ENGINES).map((engine) => [engine, '']));
   if (!fs.existsSync(entry)) {
     return {
-      emitted,
+      shaders,
+      code,
       errors: [`${GENERATOR_ENTRYPOINT}: SDK generator source is missing generateRuntimeSdk`],
     };
   }
@@ -298,19 +303,28 @@ const emittedShaderSources = (root) => {
     if (typeof generateRuntimeSdk !== 'function')
       throw new Error('SDK generator source is missing generateRuntimeSdk');
   } catch (error) {
-    return { emitted, errors: [`${GENERATOR_ENTRYPOINT}: ${error.message}`] };
+    return {
+      shaders,
+      code,
+      errors: [`${GENERATOR_ENTRYPOINT}: ${error.message}`],
+    };
   }
   for (const engine of Object.keys(ENGINES)) {
     try {
-      emitted[engine] = generateRuntimeSdk(engine)
+      const files = generateRuntimeSdk(engine);
+      shaders[engine] = files
         .filter((file) => SHADER_FILE_EXTENSIONS.has(path.extname(file.fileName)))
         .map((file) => stripComments(file.content, path.extname(file.fileName)).text)
+        .join('\n');
+      code[engine] = files
+        .filter((file) => HOST_FILE_EXTENSIONS.has(path.extname(file.fileName)))
+        .map((file) => stripComments(file.content, path.extname(file.fileName)).code)
         .join('\n');
     } catch (error) {
       errors.push(`${engine}: SDK generator failed: ${error.message}`);
     }
   }
-  return { emitted, errors };
+  return { shaders, code, errors };
 };
 
 /**
@@ -350,11 +364,21 @@ const readAdoption = (root) => {
 
 const pendingSet = (adoption, engine, group) => new Set(adoption.pending?.[engine]?.[group] ?? []);
 
-const checkStaleAdoption = (adoption, contract) => {
+const checkStaleAdoption = (adoption, contract, requiredInterface) => {
   const errors = [];
   for (const [engine, groups] of Object.entries(adoption.pending ?? {})) {
     if (!ENGINES[engine]) errors.push(`${ADOPTION_PATH}: unknown engine '${engine}'`);
     for (const [group, symbols] of Object.entries(groups ?? {})) {
+      if (group === 'interface') {
+        const declared = new Set(
+          requiredInterface[engine] ?? REQUIRED_INTERFACE_METHODS[engine] ?? [],
+        );
+        for (const symbol of symbols) {
+          if (!declared.has(symbol))
+            errors.push(`${ADOPTION_PATH}: ${engine}.${group} lists undeclared '${symbol}'`);
+        }
+        continue;
+      }
       const declared = new Set(contract[group]?.symbols ?? []);
       if (!contract[group]) errors.push(`${ADOPTION_PATH}: unknown spec group '${group}'`);
       for (const symbol of symbols) {
@@ -366,15 +390,14 @@ const checkStaleAdoption = (adoption, contract) => {
   return errors;
 };
 
-const checkSpecContract = ({ root, contract, adoption, read }) => {
-  const errors = checkStaleAdoption(adoption, contract);
-  const output = emittedShaderSources(root);
+const checkSpecContract = ({ root, contract, adoption, read, output, requiredInterface }) => {
+  const errors = checkStaleAdoption(adoption, contract, requiredInterface);
   errors.push(...output.errors);
   let pending = 0;
   for (const engine of Object.keys(ENGINES)) {
     const sources = {
       ...engineSources(root, engine, read),
-      emitted: output.emitted[engine],
+      emitted: output.shaders[engine],
     };
     for (const [group, entry] of Object.entries(contract)) {
       const { kind, symbols } = entry;
@@ -399,18 +422,45 @@ const checkSpecContract = ({ root, contract, adoption, read }) => {
   return { errors, pending };
 };
 
-const checkInterfaceMethods = (root, read) => {
+const publicMethodPattern = (engine, method) => {
+  const id = escapeRegExp(method);
+  if (engine === 'godot') {
+    return new RegExp(`^[ \\t]*(?:static\\s+)?func\\s+${id}\\s*\\(`, 'm');
+  }
+  if (engine === 'unity') {
+    return new RegExp(
+      `(?:^|[;{}])\\s*public\\s+(?:(?:static|virtual|override|async|sealed|new)\\s+)*[A-Za-z_][A-Za-z0-9_.<>,\\s\\[\\]?]*\\s+${id}\\s*\\(`,
+      'm',
+    );
+  }
+  return new RegExp(
+    `(?:^|[;{},])\\s*(?:(?:export\\s+(?:async\\s+)?function\\s+)|(?:(?:public\\s+)?(?:static\\s+)?(?:async\\s+)?))${id}\\s*\\((?:[^()]|\\([^()]*\\))*\\)(?:\\s*:\\s*[^;{}]+)?\\s*\\{`,
+    'm',
+  );
+};
+
+const checkInterfaceMethods = ({ emittedCode, requiredInterface, adoption }) => {
   const errors = [];
-  for (const [engine, methods] of Object.entries(REQUIRED_INTERFACE_METHODS)) {
-    const code = engineSources(root, engine, read).library.code;
+  let pending = 0;
+  for (const [engine, methods] of Object.entries(requiredInterface)) {
+    const code = emittedCode[engine] ?? '';
+    const staged = pendingSet(adoption, engine, 'interface');
     for (const method of methods) {
-      const decl = new RegExp(`\\b${escapeRegExp(method)}\\s*\\(`);
-      if (!decl.test(code)) {
-        errors.push(`${engine}: required cross-engine interface method '${method}' is missing`);
+      const present = publicMethodPattern(engine, method).test(code);
+      if (present && staged.has(method)) {
+        errors.push(
+          `${ADOPTION_PATH}: ${engine}.interface '${method}' is adopted; remove it from pending`,
+        );
+      } else if (!present && !staged.has(method)) {
+        errors.push(
+          `${engine}: required cross-engine interface method '${method}' is missing from emitted SDK`,
+        );
+      } else if (!present) {
+        pending += 1;
       }
     }
   }
-  return errors;
+  return { errors, pending };
 };
 
 /** Runs both parity checks; `sourceReads` counts distinct engine files scanned for bindings. */
@@ -418,6 +468,7 @@ const runSdkParity = (options = {}) => {
   const root = options.root ?? REPO_ROOT;
   const emitter = options.emitter ?? loadTs('library/sdk/shader-core/emit.ts');
   const contract = options.contract ?? loadSpecContract();
+  const adoption = readAdoption(root);
   const blocks = checkGeneratedBlocks({
     root,
     write: options.write === true,
@@ -427,19 +478,28 @@ const runSdkParity = (options = {}) => {
     root,
     options.requiredBlocks ?? (root === REPO_ROOT ? REQUIRED_SHADER_BLOCKS : {}),
   );
+  const requiredInterface =
+    options.requiredInterface ?? (root === REPO_ROOT ? REQUIRED_INTERFACE_METHODS : {});
+  const output = emittedSdkOutputs(root);
   const read = createSourceReader();
   const spec = checkSpecContract({
     root,
     contract,
-    adoption: readAdoption(root),
+    adoption,
     read,
+    output,
+    requiredInterface,
   });
-  const iface = root === REPO_ROOT ? checkInterfaceMethods(root, read) : [];
+  const iface = checkInterfaceMethods({
+    emittedCode: output.code,
+    requiredInterface,
+    adoption,
+  });
   return {
-    errors: [...blocks.errors, ...required, ...spec.errors, ...iface],
+    errors: [...blocks.errors, ...required, ...spec.errors, ...iface.errors],
     written: blocks.written,
     blockFiles: blocks.blockFiles,
-    pending: spec.pending,
+    pending: spec.pending + iface.pending,
     sourceReads: read.reads(),
   };
 };
@@ -461,4 +521,4 @@ const main = () => {
 
 if (require.main === module) main();
 
-module.exports = Object.freeze({ runSdkParity });
+module.exports = Object.freeze({ runSdkParity, REQUIRED_INTERFACE_METHODS });

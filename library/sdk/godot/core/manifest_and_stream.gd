@@ -730,9 +730,7 @@ class CrowdHandle:
 	func update(dt: float) -> void:
 		if dt > 0.0:
 			_time += dt
-		for m in materials:
-			if m != null:
-				m.set_shader_parameter("u_bat_time", _time)
+		AshfoxRuntime._push_crowd_time(materials, _time)
 
 	func dispose() -> void:
 		if is_instance_valid(node):
@@ -1218,12 +1216,7 @@ class AshfoxWorldHandle:
 				var mi := cur as MeshInstance3D
 				var mat := mi.get_active_material(0)
 				if mat is ShaderMaterial:
-					var sm := mat as ShaderMaterial
-					sm.set_shader_parameter("sub_opening_count", info["oc"])
-					sm.set_shader_parameter("sub_openings", info["openings"])
-					sm.set_shader_parameter("sub_zone_count", info["zc"])
-					sm.set_shader_parameter("sub_zones_xz", info["xz"])
-					sm.set_shader_parameter("sub_zones_y", info["y"])
+					_apply_subterranean_params_to_mat(mat as ShaderMaterial, info)
 			for ch in cur.get_children():
 				stack.append(ch)
 
@@ -1362,8 +1355,7 @@ class AshfoxWorldHandle:
 		var factor: float = 0.0
 		if not span.is_empty() and bool(span.get("subterranean", false)) and camera_pos.y <= float(span.get("ceilingY", -INF)) + 0.5:
 			factor = clampf(1.0 - float(span.get("skyAccess", 1.0)), 0.0, 1.0)
-		if _water_material is ShaderMaterial:
-			(_water_material as ShaderMaterial).set_shader_parameter("camera_subterranean_factor", factor)
+		_set_water_material_param("camera_subterranean_factor", factor)
 
 	func is_walkable_at(wx: float, wz: float, ref_y: float = NAN) -> Variant:
 		if not is_nan(ref_y):

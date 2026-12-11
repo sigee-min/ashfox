@@ -58,6 +58,11 @@ func create_crowd_material(bat_tex: Texture2D, albedo_tex: Texture2D = null, nor
 		mat.set_shader_parameter("u_albedo_tex", albedo_tex)
 		mat.set_shader_parameter("u_has_albedo", true)
 	return mat
+
+static func _push_crowd_time(mats: Array, t: float) -> void:
+	for m in mats:
+		if m != null:
+			m.set_shader_parameter("u_bat_time", t)
 # @ashfox:adapter-runtime-end
 
 # @ashfox:adapter-world-start
@@ -236,6 +241,95 @@ func create_crowd_material(bat_tex: Texture2D, albedo_tex: Texture2D = null, nor
 				_water_shader_mats.remove_at(i)
 				continue
 			sm.set_shader_parameter(param, val)
+
+	func _set_water_material_param(param: String, val: Variant) -> void:
+		if _water_material is ShaderMaterial:
+			(_water_material as ShaderMaterial).set_shader_parameter(param, val)
+
+	func _push_sky_param(param: String, val: Variant) -> void:
+		if _sky_mat != null:
+			_sky_mat.set_shader_parameter(param, val)
+
+	func _apply_water_time_binding(water_time: float, off_y: float) -> void:
+		if _water_material is ShaderMaterial:
+			(_water_material as ShaderMaterial).set_shader_parameter("water_time", water_time)
+			return
+		if _water_material is BaseMaterial3D:
+			(_water_material as BaseMaterial3D).uv1_offset.y = off_y
+			return
+		for i in range(_water_shader_mats.size() - 1, -1, -1):
+			var sm := _water_shader_mats[i]
+			if sm == null or not is_instance_valid(sm):
+				_water_shader_mats.remove_at(i)
+				continue
+			sm.set_shader_parameter("water_time", water_time)
+		for i in range(_water_base_mats.size() - 1, -1, -1):
+			var bm := _water_base_mats[i]
+			if bm == null or not is_instance_valid(bm):
+				_water_base_mats.remove_at(i)
+				continue
+			bm.uv1_offset.y = off_y
+
+	static func _apply_subterranean_params_to_mat(sm: ShaderMaterial, info: Dictionary) -> void:
+		sm.set_shader_parameter("sub_opening_count", info["oc"])
+		sm.set_shader_parameter("sub_openings", info["openings"])
+		sm.set_shader_parameter("sub_zone_count", info["zc"])
+		sm.set_shader_parameter("sub_zones_xz", info["xz"])
+		sm.set_shader_parameter("sub_zones_y", info["y"])
+
+	func _apply_underwater_fog(uw: float) -> void:
+		if _world_env == null or _world_env.environment == null:
+			return
+		var env := _world_env.environment
+		if uw > 0.01:
+			if not _uw_fog_saved:
+				_saved_fog_enabled = env.fog_enabled
+				_saved_fog_color = env.fog_light_color
+				_saved_fog_density = env.fog_density
+				_uw_fog_saved = true
+			env.fog_enabled = true
+			env.fog_light_color = _saved_fog_color.lerp(ASHFOX_UW_TINT_COLOR, uw)
+			env.fog_density = lerpf(_saved_fog_density, 0.055, uw)
+		elif _uw_fog_saved:
+			env.fog_enabled = _saved_fog_enabled
+			env.fog_light_color = _saved_fog_color
+			env.fog_density = _saved_fog_density
+			_uw_fog_saved = false
+
+	func _ensure_refl_cam_cull_mask(main_cam: Camera3D) -> void:
+		main_cam.cull_mask |= ASHFOX_REFL_DETAIL_MASK | AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK
+
+	func _has_planar_refl_target() -> bool:
+		return _refl_viewport != null
+
+	func _set_planar_refl_enabled(enabled: bool) -> void:
+		if _refl_viewport != null:
+			_refl_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if enabled else SubViewport.UPDATE_DISABLED
+
+	func _render_planar_reflection_pass(main_cam: Camera3D, r_pos: Vector3, r_tgt: Vector3, r_up: Vector3) -> bool:
+		if _refl_viewport == null:
+			configure_planar_reflection(main_cam, _water_plane_y, _refl_downsample)
+		if _refl_viewport == null or _refl_cam == null:
+			return false
+		var vp := main_cam.get_viewport()
+		if vp != null:
+			var vrect := vp.get_visible_rect().size
+			var scale_f := minf(1.0 / float(_refl_downsample), float(AshfoxWorldBatch.REFL_MAX_RES_PX) / maxf(1.0, maxf(vrect.x, vrect.y)))
+			var sz := Vector2i(maxi(2, int(vrect.x * scale_f)), maxi(2, int(vrect.y * scale_f)))
+			if _refl_viewport.size != sz:
+				_refl_viewport.size = sz
+		_refl_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		_refl_viewport.mesh_lod_threshold = 4.0
+		_refl_cam.fov = main_cam.fov
+		_refl_cam.near = main_cam.near
+		_refl_cam.far = minf(main_cam.far, ASHFOX_REFL_MAX_FAR_M)
+		_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK & ~AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK
+		_refl_cam.look_at_from_position(r_pos, r_tgt, r_up)
+		var refl_vp: Projection = _refl_cam.get_camera_projection() * Projection(_refl_cam.global_transform.affine_inverse())
+		_push_water_param("reflection_tex", _refl_viewport.get_texture())
+		_push_water_param("refl_vp", refl_vp)
+		_push_water_param("has_planar_refl", 1.0)
+		return true
 
 	func _bind_water_layers_cached() -> void:
 		for i in range(_water_meshes.size() - 1, -1, -1):
