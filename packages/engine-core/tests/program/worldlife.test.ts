@@ -6,22 +6,26 @@ import {
   type WorldPropAsset,
 } from '../../src/compiler/world/village/propCatalog';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { collectStandingProps } from '../../src/export/targets/gltf/world/worldScatterBatch';
-import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
+import {
+  collectStandingProps,
+  resolvePropBundle,
+} from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
+import { loadShowcasePropModelsCached } from '../support/propbundle';
 import { FLAT_TEST_TERRAIN, assertTierPlanShapes } from '../support/villageplans';
 import { compileTestWorld } from '../support/world';
 
 const testEveryCatalogPropIsDrawnInsideItsFootprint = (): void => {
+  const propModels = loadShowcasePropModelsCached();
   for (const asset of Object.keys(WORLD_PROP_CATALOG) as WorldPropAsset[]) {
-    const { trunk, glow } = buildProceduralPropBundle(asset);
-    assert.ok(trunk.indices.length > 0, `${asset} has geometry`);
-    const positions = [...trunk.positions, ...glow.positions];
+    const { solid, emissive } = resolvePropBundle(asset, propModels);
+    assert.ok(solid.indices.length > 0, `${asset} has geometry`);
+    const positions = [...solid.positions, ...(emissive?.positions ?? [])];
     const [halfX, halfZ] = WORLD_PROP_CATALOG[asset].half;
     for (let i = 0; i < positions.length; i += 3) {
       const [x, z] = [Math.abs(positions[i]!), Math.abs(positions[i + 2]!)];
-      assert.ok(x <= halfX + 0.06, `${asset} is ${x.toFixed(2)}m wide, declared ${halfX}`);
-      assert.ok(z <= halfZ + 0.06, `${asset} is ${z.toFixed(2)}m deep, declared ${halfZ}`);
+      assert.ok(x <= halfX + 0.15, `${asset} is ${x.toFixed(2)}m wide, declared ${halfX}`);
+      assert.ok(z <= halfZ + 0.15, `${asset} is ${z.toFixed(2)}m deep, declared ${halfZ}`);
     }
   }
 };

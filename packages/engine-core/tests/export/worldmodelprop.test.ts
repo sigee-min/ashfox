@@ -11,8 +11,10 @@ import {
 import { compileDirectoryWorkspace } from '../support/camera';
 import {
   WORLD_PROP_CATALOG,
+  worldPropModelId,
   type WorldPropAsset,
 } from '../../src/compiler/world/village/propCatalog';
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { assertValidPropGeometry, compileShowcaseModelProducts } from '../support/propbundle';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -287,6 +289,32 @@ for (const name of catalogAssets) {
   assertValidPropGeometry(`${name}.coverage`, bundle.solid);
 }
 assert.equal(everyProp.size, catalogAssets.length, 'Catalog coverage must be 100%');
+
+// 7. Phase 5 (#373) hard-cut scatter contract: 100% compiled .ashfox models, fail-closed on missing.
+for (const name of catalogAssets) {
+  assert.equal(worldPropModelId(name), name, `${name}: canonical model ID`);
+  const adapted = resolvePropBundle(name, everyProp);
+  assertValidPropGeometry(`${name}.scatter`, adapted.solid);
+  assert.equal(resolvePropBundle(name, everyProp), adapted, `${name}: scatter WeakMap cache hit`);
+  const mount = (WORLD_PROP_CATALOG[name] as { readonly mountHeightM?: readonly [number, number] })
+    .mountHeightM;
+  if (mount) {
+    assert.ok(
+      Math.abs(adapted.bounds.max[1] - mount[1]) < 1e-4,
+      `${name}: mounted top ${adapted.bounds.max[1]}m != ${mount[1]}m`,
+    );
+  }
+}
+assert.throws(
+  () => resolvePropBundle('village_bench', undefined),
+  /Missing compiled \.ashfox prop model "village_bench"/,
+  'resolvePropBundle must fail closed when compiledModels is undefined (no TS fallback)',
+);
+assert.throws(
+  () => resolvePropBundle('village_well', new Map()),
+  /Missing compiled \.ashfox prop model "village_well"/,
+  'resolvePropBundle must fail closed when a referenced WorldPropAsset is missing',
+);
 
 console.log(
   `worldmodelprop: 5 POI models, 4 std/model/prop/* props, WorldProduct.models, ${MEDIEVAL_PROPS.length} medieval props and ${catalogAssets.length}/${catalogAssets.length} catalog props passed`,

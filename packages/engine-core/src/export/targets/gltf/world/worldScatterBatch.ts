@@ -1,8 +1,20 @@
 import type { WorldScatterInstance, WorldProduct } from '../../../../compiler/world/contract';
-import { isWorldPropAsset, type WorldPropAsset } from '../../../../compiler/world/village';
-import { buildProceduralPropBundle, type PropGeometryBundle } from './worldPropVoxels';
-import { parkedSedanVariant } from './worldModernProps';
+import {
+  isWorldPropAsset,
+  propSpecOf,
+  worldPropModelId,
+  type WorldPropAsset,
+} from '../../../../compiler/world/village';
+import type { CompiledModel } from '../../../../model/compiled';
+import {
+  compileModelToPropBundle,
+  type ModelPropBundle,
+  type PropBounds,
+  type PropGeometry,
+} from './worldModelProp';
 import { isBlockStampedAsset } from './worldTreeIndex';
+
+export type CompiledPropModels = ReadonlyMap<string, CompiledModel>;
 
 export type PlacedWorldProp = Pick<
   WorldScatterInstance,
@@ -64,10 +76,73 @@ export const listUndrawnAssets = (
     .filter(({ asset }) => !isWorldPropAsset(asset) && !isBlockStampedAsset(asset))
     .map(({ owner, asset }) => `${owner}:${asset}`);
 
-/** Deterministic geometry variant for a placed world prop (e.g. parked sedan paint). */
-export const resolvePropVariant = (inst: Pick<InstancedWorldProp, 'asset' | 'position'>): number =>
-  inst.asset === 'parked_sedan' ? parkedSedanVariant(inst.position[0], inst.position[2]) : 0;
+const scatterBundleCache = new WeakMap<CompiledModel, Map<WorldPropAsset, ModelPropBundle>>();
 
-/** Solid voxel geometry of a catalog prop. */
-export const resolvePropBundle = (asset: WorldPropAsset, variant = 0): PropGeometryBundle =>
-  buildProceduralPropBundle(asset, variant);
+const transformPropGeometry = (
+  geom: PropGeometry,
+  flipForward: boolean,
+  yOffset: number,
+): PropGeometry => {
+  const positions = new Array<number>(geom.positions.length);
+  const normals = new Array<number>(geom.normals.length);
+  const sign = flipForward ? -1 : 1;
+  for (let i = 0; i < geom.positions.length; i += 3) {
+    positions[i] = geom.positions[i]! * sign;
+    positions[i + 1] = geom.positions[i + 1]! + yOffset;
+    positions[i + 2] = geom.positions[i + 2]! * sign;
+    normals[i] = geom.normals[i]! * sign;
+    normals[i + 1] = geom.normals[i + 1]!;
+    normals[i + 2] = geom.normals[i + 2]! * sign;
+  }
+  return { ...geom, positions, normals };
+};
+
+const adaptBundleToWorldFrame = (
+  asset: WorldPropAsset,
+  model: CompiledModel,
+  base: ModelPropBundle,
+): ModelPropBundle => {
+  const flipForward = model.forward === 'north';
+  const mount = propSpecOf(asset).mountHeightM;
+  const yOffset = mount ? mount[1] - base.bounds.size[1] : 0;
+  if (!flipForward && yOffset === 0) return base;
+  const [minX, minY, minZ] = base.bounds.min;
+  const [maxX, maxY, maxZ] = base.bounds.max;
+  const bounds: PropBounds = {
+    min: [flipForward ? -maxX : minX, minY + yOffset, flipForward ? -maxZ : minZ],
+    max: [flipForward ? -minX : maxX, maxY + yOffset, flipForward ? -minZ : maxZ],
+    size: base.bounds.size,
+  };
+  return {
+    solid: transformPropGeometry(base.solid, flipForward, yOffset),
+    ...(base.emissive
+      ? { emissive: transformPropGeometry(base.emissive, flipForward, yOffset) }
+      : {}),
+    bounds,
+  };
+};
+
+/** Flattened scatter geometry of a catalog prop from its pre-compiled `.ashfox` model. */
+export const resolvePropBundle = (
+  asset: WorldPropAsset,
+  compiledModels: CompiledPropModels | undefined,
+): ModelPropBundle => {
+  const modelId = worldPropModelId(asset);
+  const model = compiledModels?.get(modelId);
+  if (!model) {
+    throw new Error(
+      `Missing compiled .ashfox prop model "${modelId}" for WorldPropAsset "${asset}".`,
+    );
+  }
+  let byAsset = scatterBundleCache.get(model);
+  if (!byAsset) {
+    byAsset = new Map();
+    scatterBundleCache.set(model, byAsset);
+  }
+  let adapted = byAsset.get(asset);
+  if (!adapted) {
+    adapted = adaptBundleToWorldFrame(asset, model, compileModelToPropBundle(model));
+    byAsset.set(asset, adapted);
+  }
+  return adapted;
+};

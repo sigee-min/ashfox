@@ -308,6 +308,7 @@ const assembleChunkNodes = (
   props: readonly InstancedWorldProp[],
   writer: GltfBinaryWriter,
   built: ReturnType<typeof buildLodMeshes>,
+  compiledModels: WorldProduct['models'],
   scatterExposure?: PointExposureSampler,
 ) => {
   const nodes: GltfNode[] = [{ name }];
@@ -329,6 +330,7 @@ const assembleChunkNodes = (
           nodes,
           tierNodes,
           built.scatterMats,
+          compiledModels,
           true,
           scatterExposure,
         )
@@ -374,7 +376,7 @@ const encodeChunkGlbBytes = (
     Boolean(lods.lod0.flora),
     lodArr.some((r) => Boolean(r.leaves)),
     hasProps,
-    props.some(hasScatterGlow),
+    props.some((inst) => hasScatterGlow(inst, product.models)),
     night,
   );
   const { nodes, usesInstancing, drawCallsLod0 } = assembleChunkNodes(
@@ -384,6 +386,7 @@ const encodeChunkGlbBytes = (
     props,
     writer,
     built,
+    product.models,
     scatterExposure,
   );
   const doc = buildChunkGltfDoc(cx, cz, writer, nodes, built.meshes, slots, slots.materials, {
@@ -418,7 +421,7 @@ export const buildSingleChunkGlb = (
     [lods.lod0, lods.lod1, lods.lod2],
     [originX, heightMin, originZ],
     [originX + chunkSize, heightMax, originZ + chunkSize],
-    (min, max) => expandScatterBounds(props, min, max),
+    (min, max) => expandScatterBounds(props, min, max, product.models),
   );
   const resolved = settings ? resolveSettings(settings) : DEFAULT_ASHFOX_SETTINGS;
   const { glbBytes, lodVertices, drawCallsLod0 } = encodeChunkGlbBytes(

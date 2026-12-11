@@ -17,7 +17,8 @@ import {
 } from '../../src/export/targets/gltf/world/worldAtlas';
 import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
 import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
-import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { loadShowcasePropModelsCached } from '../support/propbundle';
 import {
   STRATA_MID_DEPTH,
   TERRAIN_SURFACE_STRATA,
@@ -50,7 +51,9 @@ const assertExhaustiveStrata = (): void => {
     false,
     'prop_bark_top must not exist in PROP_SURFACE_ROLES',
   );
-  assert.ok(buildProceduralPropBundle('village_bench').trunk.positions.length > 0);
+  assert.ok(
+    resolvePropBundle('village_bench', loadShowcasePropModelsCached()).solid.positions.length > 0,
+  );
   const matExtras = (
     buildTerrainPbrMaterial(1).extras as {
       ashfoxTerrainArray: {

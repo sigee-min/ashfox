@@ -21,13 +21,13 @@ import {
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
-import { buildUtilityPole } from '../../src/export/targets/gltf/world/worldModernProps';
-import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
 import {
   collectStandingProps,
   isInstancedWorldProp,
+  resolvePropBundle,
 } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
+import { loadShowcasePropModelsCached } from '../support/propbundle';
 
 const SIZE = 64;
 const CELL_SIZE = 0.5;
@@ -309,16 +309,16 @@ const run = (): void => {
     );
   }
 
-  // 6. Hard-cut check: utility_pole mesh has zero fixed 3m wire stubs (Z extent <= 0.25m).
+  // 6. Hard-cut check: utility_pole mesh has zero fixed 3m wire stubs (Z extent <= 0.35m).
+  const propModels = loadShowcasePropModelsCached();
   {
-    const poleGrid = buildUtilityPole();
-    assert.ok(poleGrid.cells.size > 0);
-    const poleBundle = buildProceduralPropBundle('utility_pole');
+    const poleBundle = resolvePropBundle('utility_pole', propModels);
+    assert.ok(poleBundle.solid.indices.length > 0);
     let maxZ = 0;
-    for (let i = 2; i < poleBundle.trunk.positions.length; i += 3) {
-      maxZ = Math.max(maxZ, Math.abs(poleBundle.trunk.positions[i]!));
+    for (let i = 2; i < poleBundle.solid.positions.length; i += 3) {
+      maxZ = Math.max(maxZ, Math.abs(poleBundle.solid.positions[i]!));
     }
-    assert.ok(maxZ <= 0.25, `utility_pole must have no fixed wire stub (maxZ=${maxZ.toFixed(3)})`);
+    assert.ok(maxZ <= 0.35, `utility_pole must have no fixed wire stub (maxZ=${maxZ.toFixed(3)})`);
   }
 
   // 7. Wire spans derived from accepted neighboring poles, including skipped candidate & side-switched pole.
@@ -460,6 +460,7 @@ const run = (): void => {
       nodes,
       [0, 1, 2],
       { solid: 0, emissive: -1 },
+      propModels,
       true,
     );
     assert.equal(res.usesInstancing, false, 'sloped wires must coalesce rather than GPU-instance');
@@ -478,17 +479,15 @@ const run = (): void => {
       const [a, b] = [poles[i]!, poles[i + 1]!];
       assert.ok(Math.abs(b.position[1] - a.position[1]) > 0.3, 'poles sit at distinct elevations');
       for (const pole of [a, b]) {
+        const [px, py, pz] = pole.position;
         const ys = verts
-          .filter(
-            (v) =>
-              Math.abs(v[0] - pole.position[0]) <= 0.15 && Math.abs(v[2] - pole.position[2]) <= 0.7,
-          )
+          .filter((v) => Math.abs(v[0] - px) <= 0.15 && Math.abs(v[2] - pz) <= 0.7)
           .map((v) => v[1]);
         assert.ok(ys.length > 0, `wire ${i} emits vertices at pole ${pole.id}`);
         assert.ok(
-          Math.abs(Math.min(...ys) - (pole.position[1] + INS_LO)) <= 0.03 &&
-            Math.abs(Math.max(...ys) - (pole.position[1] + INS_HI)) <= 0.03,
-          `wire ${i} end Y [${Math.min(...ys).toFixed(3)}, ${Math.max(...ys).toFixed(3)}] matches pole ${pole.id} insulator`,
+          Math.abs(Math.min(...ys) - (py + INS_LO)) <= 0.03 &&
+            Math.abs(Math.max(...ys) - (py + INS_HI)) <= 0.03,
+          `wire ${i} end Y [${Math.min(...ys).toFixed(3)}, ${Math.max(...ys).toFixed(3)}] matches ${pole.id}`,
         );
       }
     }

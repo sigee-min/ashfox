@@ -3,11 +3,9 @@ import assert from 'node:assert/strict';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { voxelKey } from '../../src/export/targets/gltf/world/worldPropGrid';
-import {
-  meshVoxelGrid,
-  type PropGeometry,
-} from '../../src/export/targets/gltf/world/worldPropVoxels';
+import type { PropGeometry } from '../../src/export/targets/gltf/world/worldModelProp';
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { loadShowcasePropModelsCached } from '../support/propbundle';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { VOXEL_AO_CURVE, aoQuadFlip, voxelAoLevel } from '../../src/math/voxelAo';
@@ -28,6 +26,7 @@ import {
   srgbFromHex,
   toLinear,
 } from '../../src/textures/colorSpace';
+import { linearVertexColors } from '../../src/textures/vertexColor';
 
 const close = (actual: number, expected: number, eps = 1e-4, label = '') =>
   assert.ok(Math.abs(actual - expected) <= eps, `${label} expected ${expected}, got ${actual}`);
@@ -58,51 +57,47 @@ const vertexRgb = (geom: PropGeometry, v: number) => {
   return [values[v * stride]!, values[v * stride + 1]!, values[v * stride + 2]!];
 };
 
-// 3. A lone voxel: every face carries the same linear albedo (no baked per-face tone, no AO).
-const grey = srgb(0.5, 0.5, 0.5);
-const lone = meshVoxelGrid({
-  size: 1,
-  cells: new Map([[voxelKey(0, 1, 0), grey]]),
-}).trunk;
-assert.equal(lone.positions.length / 3, 24, 'a floating voxel emits six quads');
-assert.equal(lone.colors.stride, 4);
-for (let v = 0; v < 24; v += 1) {
-  for (const c of vertexRgb(lone, v)) close(c, srgbChannelToLinear(0.5), 1e-9, `vertex ${v}`);
-  assert.equal(lone.colors.values[v * 4 + 3], 1);
+// 3. Compiled .ashfox prop models emit valid in-range linear vertex colors (stride 4, alpha = 1).
+const propModels = loadShowcasePropModelsCached();
+const benchSolid = resolvePropBundle('village_bench', propModels).solid;
+assert.ok(benchSolid.positions.length > 0, 'compiled prop emits geometry');
+assert.equal(benchSolid.colors.stride, 4);
+for (let v = 0; v < benchSolid.positions.length / 3; v += 1) {
+  for (const c of vertexRgb(benchSolid, v)) {
+    assert.ok(c >= 0 && c <= 1, `vertex ${v} linear channel in [0, 1]`);
+  }
+  assert.equal(benchSolid.colors.values[v * 4 + 3], 1);
 }
 
-// 4. A voxel beside a neighbour: the shared-edge corners of the top face are occluded by the
-// shared AO kernel, the far corners are not, and side faces are not tinted by direction.
-const pair = meshVoxelGrid({
-  size: 1,
-  cells: new Map([
-    [voxelKey(0, 0, 0), grey],
-    [voxelKey(1, 1, 0), grey],
-  ]),
-}).trunk;
-const albedo = srgbChannelToLinear(0.5);
-const topOfLower: number[] = [];
-for (let v = 0; v < pair.positions.length / 3; v += 1) {
-  const [x, y] = [pair.positions[v * 3]!, pair.positions[v * 3 + 1]!];
-  if (pair.normals[v * 3 + 1] === 1 && y === 1 && x < 1) topOfLower.push(v);
-}
-assert.equal(topOfLower.length, 4);
-const levels = topOfLower.map((v) => vertexRgb(pair, v)[0]! / albedo).sort((a, b) => a - b);
-close(levels[0]!, VOXEL_AO_CURVE[1], 1e-9, 'occluded edge corner');
-close(levels[1]!, VOXEL_AO_CURVE[1], 1e-9, 'occluded edge corner');
-close(levels[2]!, 1, 1e-9, 'open corner');
-close(levels[3]!, 1, 1e-9, 'open corner');
-const sideFactors = new Set<number>();
-for (let v = 0; v < pair.positions.length / 3; v += 1) {
-  if (pair.normals[v * 3 + 1] !== 0) continue;
-  sideFactors.add(Math.round((vertexRgb(pair, v)[0]! / albedo) * 1e6) / 1e6);
-}
-for (const factor of sideFactors) {
-  assert.ok(
-    VOXEL_AO_CURVE.some((ao) => Math.abs(ao - factor) < 1e-6),
-    `side face factor ${factor} must be an AO level, not a directional tone`,
-  );
-}
+// 4. Synthetic lone-quad linear color geometry for COLOR_0 quantization check below.
+const greyLinear = srgbChannelToLinear(0.5);
+const lone: PropGeometry = {
+  positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0],
+  normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+  uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+  indices: [0, 1, 2, 0, 2, 3],
+  colors: linearVertexColors(
+    [
+      greyLinear,
+      greyLinear,
+      greyLinear,
+      1,
+      greyLinear,
+      greyLinear,
+      greyLinear,
+      1,
+      greyLinear,
+      greyLinear,
+      greyLinear,
+      1,
+      greyLinear,
+      greyLinear,
+      greyLinear,
+      1,
+    ],
+    4,
+  ),
+};
 
 // 4b. Foliage albedo carries no sky-from-above height tone (6-face identical block invariant).
 const treeProbe = compileTestWorld(

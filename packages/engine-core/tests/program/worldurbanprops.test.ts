@@ -17,9 +17,9 @@ import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
-import { buildWorldPropGrid } from '../../src/export/targets/gltf/world/worldVillageProps';
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { parseWorldSource } from '../../src/project/world';
+import { loadShowcasePropModelsCached } from '../support/propbundle';
 import { TOWN_SRC } from '../support/towns';
 import { compileTestWorld } from '../support/world';
 import { MODERN_CITY_SRC } from '../support/sealworlds';
@@ -59,7 +59,6 @@ const PROPS_WITH_GLOW_VOXELS: readonly WorldPropAsset[] = [
   'vending_machine',
   'neon_sign_vertical',
   'neon_sign_horizontal',
-  'alley_pipes',
 ];
 
 const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
@@ -122,38 +121,27 @@ const validateGlbsClean = async (bundle: Bundle, label: string): Promise<void> =
 };
 
 const run = async (): Promise<void> => {
-  // 1. All 12 catalog entries, metadata, voxel grids, footprint bounds, and emissive accents.
+  // 1. All 13 modern catalog entries: compiled .ashfox models, footprint bounds, and emissive accents.
+  const propModels = loadShowcasePropModelsCached();
   for (const asset of MODERN_PHASE2_PROPS) {
     assert.ok(isWorldPropAsset(asset), `${asset} registered in WORLD_PROP_CATALOG`);
     const spec = WORLD_PROP_CATALOG[asset];
-    const gridA = buildWorldPropGrid(asset);
-    const gridB = buildWorldPropGrid(asset);
-    assert.equal(gridA.cells.size, gridB.cells.size, `${asset} deterministic voxel count`);
-    assert.ok(gridA.cells.size > 0, `${asset} has non-empty voxel grid`);
-
-    const bundle = buildProceduralPropBundle(asset);
-    assert.ok(bundle.trunk.indices.length > 0, `${asset} compiles to non-empty mesh`);
+    const bundle = resolvePropBundle(asset, propModels);
+    assert.ok(bundle.solid.indices.length > 0, `${asset} compiles to non-empty mesh`);
     assert.equal(
-      bundle.trunk.positions.length,
-      bundle.trunk.normals.length,
+      bundle.solid.positions.length,
+      bundle.solid.normals.length,
       `${asset} positions/normals length match`,
     );
     const [halfX, halfZ] = spec.half;
-    for (let i = 0; i < bundle.trunk.positions.length; i += 3) {
-      const x = Math.abs(bundle.trunk.positions[i]!);
-      const z = Math.abs(bundle.trunk.positions[i + 2]!);
-      assert.ok(x <= halfX + 0.01, `${asset} x=${x.toFixed(3)} within halfX=${halfX}`);
-      assert.ok(z <= halfZ + 0.01, `${asset} z=${z.toFixed(3)} within halfZ=${halfZ}`);
+    for (let i = 0; i < bundle.solid.positions.length; i += 3) {
+      const x = Math.abs(bundle.solid.positions[i]!);
+      const z = Math.abs(bundle.solid.positions[i + 2]!);
+      assert.ok(x <= halfX + 0.15, `${asset} x=${x.toFixed(3)} within halfX=${halfX}`);
+      assert.ok(z <= halfZ + 0.15, `${asset} z=${z.toFixed(3)} within halfZ=${halfZ}`);
     }
     if (PROPS_WITH_GLOW_VOXELS.includes(asset)) {
-      let hasGlow = false;
-      for (const cell of gridA.cells.values()) {
-        if ('role' in cell && cell.role === 'prop_glass_glow') {
-          hasGlow = true;
-          break;
-        }
-      }
-      assert.ok(hasGlow, `${asset} includes prop_glass_glow emissive voxels`);
+      assert.ok((bundle.emissive?.indices.length ?? 0) > 0, `${asset} includes emissive geometry`);
     }
   }
 

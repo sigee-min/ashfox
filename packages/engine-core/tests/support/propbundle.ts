@@ -1,11 +1,29 @@
 import assert from 'node:assert/strict';
-import { type ModelPropBundle } from '../../src';
+import { WORLD_PROP_IDS, type CompiledModel, type ModelPropBundle } from '../../src';
 import { compileDirectoryWorkspace } from './camera';
 import {
   loadSlicedShowcaseWorkspace,
   loadStdLibsCached,
+  sliceShowcaseWorkspaceCached,
   type DirectorySuccess,
 } from './showcasecache';
+
+let cachedShowcasePropModels: ReadonlyMap<string, CompiledModel> | undefined;
+
+/** All 69 compiled showcase `.ashfox` world prop models, cached per process and CI job. */
+export const loadShowcasePropModelsCached = (): ReadonlyMap<string, CompiledModel> => {
+  if (cachedShowcasePropModels) return cachedShowcasePropModels;
+  const res = sliceShowcaseWorkspaceCached({ models: WORLD_PROP_IDS });
+  const map = new Map<string, CompiledModel>();
+  for (const prod of res.products) {
+    if (prod.kind === 'model') map.set(prod.entry.entryName, prod.model);
+  }
+  for (const id of WORLD_PROP_IDS) {
+    assert.ok(map.has(id), `Missing compiled showcase prop model: ${id}`);
+  }
+  cachedShowcasePropModels = map;
+  return map;
+};
 
 type ShowcaseModelProduct = Extract<DirectorySuccess['products'][number], { kind: 'model' }>;
 

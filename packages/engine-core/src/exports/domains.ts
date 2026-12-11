@@ -7,6 +7,7 @@ export {
 } from '../compiler/world/treeCatalog';
 export { prepareWorldWorkspaceEntry } from '../compiler/directory/compile';
 export { resolveWorldStructures } from '../compiler/directory/world';
+export { isWorldPropAsset, WORLD_PROP_IDS } from '../project/world/propIds';
 export { compileWorld, type WorldProduct, type WorldStructureCatalog } from '../compiler/world';
 export { resolveWorldAmbience, type ResolvedWorldAmbience } from '../compiler/world/ambienceDesign';
 export {

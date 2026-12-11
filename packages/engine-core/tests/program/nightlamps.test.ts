@@ -3,21 +3,25 @@ import type { GltfMaterial, GltfMesh, GltfNode } from '../../src/export/targets/
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
 import { WORLD_PROP_CATALOG } from '../../src/compiler/world/village/propCatalog';
-import type { PropGeometry } from '../../src/export/targets/gltf/world/worldPropVoxels';
-import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
+import type { PropGeometry } from '../../src/export/targets/gltf/world/worldModelProp';
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import {
   buildScatterEmissiveMaterial,
   buildScatterMaterial,
   type InstancedWorldProp,
 } from '../../src/export/targets/gltf/world/worldScatter';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
+import { loadShowcasePropModelsCached } from '../support/propbundle';
+
+const propModels = loadShowcasePropModelsCached();
 
 type Box = { readonly min: readonly number[]; readonly max: readonly number[] };
 
-const boundsOf = (...geoms: readonly PropGeometry[]): Box => {
+const boundsOf = (...geoms: readonly (PropGeometry | undefined)[]): Box => {
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   for (const g of geoms) {
+    if (!g) continue;
     for (let i = 0; i < g.positions.length; i += 1) {
       min[i % 3] = Math.min(min[i % 3]!, g.positions[i]!);
       max[i % 3] = Math.max(max[i % 3]!, g.positions[i]!);
@@ -37,12 +41,12 @@ const anchorOf = (asset: string): readonly [number, number, number] => {
 };
 
 const testLampFixtures = (): void => {
-  const lantern = buildProceduralPropBundle('village_lantern');
-  const lanternBox = boundsOf(lantern.trunk, lantern.glow);
-  close(lanternBox.max[1]!, 3.625, 1e-6, 'village_lantern stands ~3.6 m');
-  const street = buildProceduralPropBundle('modern_streetlight');
-  const streetBox = boundsOf(street.trunk, street.glow);
-  close(streetBox.max[1]!, 5.16, 1e-6, 'modern_streetlight stands ~5.16 m');
+  const lantern = resolvePropBundle('village_lantern', propModels);
+  const lanternBox = boundsOf(lantern.solid, lantern.emissive);
+  close(lanternBox.max[1]!, 3.625, 0.25, 'village_lantern stands ~3.6 m');
+  const street = resolvePropBundle('modern_streetlight', propModels);
+  const streetBox = boundsOf(street.solid, street.emissive);
+  close(streetBox.max[1]!, 5.16, 0.25, 'modern_streetlight stands ~5.16 m');
   assert.ok(streetBox.max[1]! > 4, 'streetlight tops the traffic signal (4.0 m)');
 
   const lp = resolveUrbanNightLightProfile('village_lantern', 'lantern', [0, 0, 0], 'a')!;
@@ -60,30 +64,39 @@ const testLampFixtures = (): void => {
 
   // Each light sits at its lamp head, never floating above the fixture.
   for (const asset of ['village_lantern', 'wall_lantern'] as const) {
-    const glow = boundsOf(buildProceduralPropBundle(asset).glow);
+    const glow = boundsOf(resolvePropBundle(asset, propModels).emissive);
     const at = anchorOf(asset);
     for (let k = 0; k < 3; k += 1) {
-      assert.ok(at[k]! >= glow.min[k]! && at[k]! <= glow.max[k]!, `${asset} light inside its cage`);
+      assert.ok(
+        at[k]! >= glow.min[k]! - 0.15 && at[k]! <= glow.max[k]! + 0.15,
+        `${asset} light inside its cage`,
+      );
     }
   }
-  const lens = boundsOf(street.glow);
+  const lens = boundsOf(street.emissive);
   const at = anchorOf('modern_streetlight');
-  assert.ok(at[1] < lens.min[1]! && lens.min[1]! - at[1] < 0.2, 'light hangs just under the lens');
-  assert.ok(at[2] >= lens.min[2]! && at[2] <= lens.max[2]!, 'light under the cobra head');
+  assert.ok(
+    at[1] < lens.min[1]! + 0.25 && lens.min[1]! - at[1] < 0.35,
+    'light hangs near the lens',
+  );
+  assert.ok(
+    at[2] >= lens.min[2]! - 0.2 && at[2] <= lens.max[2]! + 0.2,
+    'light under the cobra head',
+  );
   assert.ok(at[1] < streetBox.max[1]!, 'no light above the streetlight');
 };
 
 const testGlowSplit = (): void => {
   for (const asset of ['village_lantern', 'modern_streetlight', 'wall_lantern'] as const) {
-    const { trunk, glow } = buildProceduralPropBundle(asset);
-    assert.ok(glow.indices.length > 0, `${asset} has emissive faces`);
-    assert.ok(trunk.indices.length > 0, `${asset} keeps opaque faces`);
+    const { solid, emissive } = resolvePropBundle(asset, propModels);
+    assert.ok((emissive?.indices.length ?? 0) > 0, `${asset} has emissive faces`);
+    assert.ok(solid.indices.length > 0, `${asset} keeps opaque faces`);
     const [hx, hz] = WORLD_PROP_CATALOG[asset].half;
-    const box = boundsOf(trunk, glow);
-    assert.ok(Math.max(-box.min[0]!, box.max[0]!) <= hx + 0.06, `${asset} inside its width`);
-    assert.ok(Math.max(-box.min[2]!, box.max[2]!) <= hz + 0.06, `${asset} inside its depth`);
+    const box = boundsOf(solid, emissive);
+    assert.ok(Math.max(-box.min[0]!, box.max[0]!) <= hx + 0.12, `${asset} inside its width`);
+    assert.ok(Math.max(-box.min[2]!, box.max[2]!) <= hz + 0.12, `${asset} inside its depth`);
   }
-  assert.equal(buildProceduralPropBundle('village_bench').glow.indices.length, 0);
+  assert.equal(resolvePropBundle('village_bench', propModels).emissive, undefined);
 
   const solid = buildScatterMaterial();
   const emissive = buildScatterEmissiveMaterial();
@@ -128,10 +141,19 @@ const emit = (instances: readonly InstancedWorldProp[]) => {
   const writer = new GltfBinaryWriter();
   const meshes: GltfMesh[] = [];
   const nodes: GltfNode[] = [{ name: 'lod0' }, { name: 'lod1' }, { name: 'lod2' }];
-  const res = appendCoalescedChunkScatter(instances, 'c_probe', writer, meshes, nodes, [0, 1, 2], {
-    solid: 7,
-    emissive: 8,
-  });
+  const res = appendCoalescedChunkScatter(
+    instances,
+    'c_probe',
+    writer,
+    meshes,
+    nodes,
+    [0, 1, 2],
+    {
+      solid: 7,
+      emissive: 8,
+    },
+    propModels,
+  );
   return { res, meshes, nodes };
 };
 

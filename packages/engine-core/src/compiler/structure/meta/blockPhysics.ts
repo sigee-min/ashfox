@@ -96,10 +96,10 @@ export const blockCollisionBoxes = (
   return BOUNDED_SHAPES.has(desc.shape) ? boundsOf(solids) : solids;
 };
 
-type VoxelGrid = Pick<StructureGrid, 'size'> & { readonly voxels: ArrayLike<number> };
+type PhysicsVoxelGrid = Pick<StructureGrid, 'size'> & { readonly voxels: ArrayLike<number> };
 
 const descAt = (
-  grid: VoxelGrid,
+  grid: PhysicsVoxelGrid,
   descriptors: readonly BlockDescriptor[],
   x: number,
   y: number,
@@ -141,7 +141,7 @@ export interface GridOccupancyQuery {
 }
 
 const hasStandSupport = (
-  grid: VoxelGrid,
+  grid: PhysicsVoxelGrid,
   descriptors: readonly BlockDescriptor[],
   x: number,
   y: number,
@@ -153,7 +153,7 @@ const hasStandSupport = (
 
 /** Binds voxel collision and stand-surface queries to a voxel grid whose block states are final. */
 export const gridOccupancyQuery = (
-  grid: VoxelGrid & { readonly states: readonly string[] },
+  grid: PhysicsVoxelGrid & { readonly states: readonly string[] },
 ): GridOccupancyQuery => {
   const descriptors = grid.states.map(describeBlockState);
   const states = physicsStates(grid.states);

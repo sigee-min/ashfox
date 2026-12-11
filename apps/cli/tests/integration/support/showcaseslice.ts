@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { elaborateModelVariants } from '@ashfox/engine-core';
+import { WORLD_PROP_IDS, elaborateModelVariants } from '@ashfox/engine-core';
 import { runJson } from './clispawn';
 
 // Slices of the showcase workspace, derived from its manifest, so CLI tests that run
@@ -163,6 +163,16 @@ export const materializeShowcaseSlice = (
     pkg.manifest.entries.filter((e) => seeds.includes(entryKey(pkg, e))).map((e) => fileOf(pkg, e)),
   );
   assert.equal(pending.length, seeds.length, `unknown showcase seed in ${seeds.join(', ')}`);
+  if (pending.some((f) => /^world\s/m.test(fs.readFileSync(f, 'utf8')))) {
+    const propSet = new Set<string>(WORLD_PROP_IDS);
+    const modelsPkg = config.packages.find((p) => p.name === 'models');
+    for (const e of modelsPkg?.manifest.entries ?? []) {
+      const full = fileOf(modelsPkg!, e);
+      const keys = entryProductKeys(destDir, modelsPkg!, e);
+      if (propSet.has(e.name) || keys.some((k) => propSet.has(k.split('/')[1]!)))
+        pending.push(full);
+    }
+  }
   const kept = new Set<string>();
   while (pending.length > 0) {
     const file = pending.pop()!;

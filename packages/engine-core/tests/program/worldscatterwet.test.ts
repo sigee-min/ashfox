@@ -15,6 +15,9 @@ import {
 import { partitionScatterByCost } from '../../src/export/targets/gltf/world/worldScatterInst';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { readAccessor } from './blockglb';
+import { loadShowcasePropModelsCached } from '../support/propbundle';
+
+const propModels = loadShowcasePropModelsCached();
 
 // #362: merged scatter uses TEXCOORD_1.x; GPU-instanced scatter keeps a split-free wire partition.
 const mkProp = (x: number, asset: WorldPropAsset = 'village_lantern'): InstancedWorldProp => ({
@@ -54,6 +57,7 @@ assert.deepEqual(
     nodes,
     [0, 1, 2],
     { solid: 0, emissive: 1 },
+    propModels,
     false,
     sampler,
   );
@@ -96,6 +100,7 @@ const encodeScatter = (
     nodes,
     [0, 1, 2],
     { solid: 0, emissive },
+    propModels,
     true,
     sample,
   );
@@ -131,7 +136,7 @@ const verifyBudget = (repeated: InstancedWorldProp[], emissive = -1) => {
     'no added bytes in complete encoded GLB',
   );
   assert.deepEqual(mixed.nodes, baseline.nodes, 'unchanged LOD/instancing node metadata');
-  if (emissive < 0 && partitionScatterByCost(repeated).coalesced.length === 0) {
+  if (emissive < 0 && partitionScatterByCost(repeated, propModels).coalesced.length === 0) {
     assert.deepEqual(mixed.glb, baseline.glb, 'GPU-instanced scatter GLB is byte-identical');
   }
   for (const node of mixed.nodes) {
@@ -160,8 +165,8 @@ const repeated = [
 ];
 const mixed = verifyBudget(repeated);
 assert.equal(mixed.result.lod0Draws, 1);
-assert.equal(partitionScatterByCost(repeated).instancedGroups.length, 1);
-const geom = resolvePropBundle('village_lantern').trunk;
+assert.equal(partitionScatterByCost(repeated, propModels).instancedGroups.length, 1);
+const geom = resolvePropBundle('village_lantern', propModels).solid;
 const threshold = Math.max(3, Math.floor(1200 / (geom.positions.length / 3)) + 1);
 for (const count of [threshold - 1, threshold, threshold + 1]) {
   const props = Array.from({ length: count }, (_, i) => mkProp(i % 2 ? -4 - i : 8 + i));

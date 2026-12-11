@@ -7,6 +7,7 @@ import {
 import type { DirectoryWorkspace } from './contract';
 import type { DeclaredAssetKind } from './previewDecl';
 import type { NativeSourceMetadata } from './source';
+import { WORLD_PROP_ID_SET } from '../world/propIds';
 
 export const joinPackagePath = (root: string, rel: string): string =>
   [root, rel].filter(Boolean).join('/');
@@ -91,6 +92,26 @@ const enqueueClosureImports = (
   return null;
 };
 
+const enqueueWorldPropEntries = (
+  packages: DirectoryWorkspace['packages'],
+  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+  seen: ReadonlySet<string>,
+  queue: ClosureSource[],
+): void => {
+  for (const pkg of packages) {
+    for (const item of pkg.manifest.entries) {
+      const fullPath = joinPackagePath(pkg.root, item.path);
+      if (seen.has(fullPath)) continue;
+      const meta = metaByPath.get(fullPath);
+      if (!meta || meta.kind !== 'model') continue;
+      const isProp =
+        WORLD_PROP_ID_SET.has(item.name) ||
+        (meta.variantIds?.some((id) => WORLD_PROP_ID_SET.has(id)) ?? false);
+      if (isProp) queue.push({ path: fullPath, meta, allowPkg: true });
+    }
+  }
+};
+
 /**
  * Computes the sorted reachable file closure for an entry, preserving the source-owned
  * diagnostic when the entry or any transitive import is missing or invalid.
@@ -122,6 +143,7 @@ export const collectEntryClosure = (
   const queue: ClosureSource[] = [
     { path: entryPath, meta: entry, allowPkg: entry.kind === 'model' },
   ];
+  if (entry.kind === 'world') enqueueWorldPropEntries(packages, metaByPath, seen, queue);
   while (queue.length > 0) {
     const { path: cur, meta, allowPkg } = queue.pop()!;
     if (seen.has(cur)) continue;

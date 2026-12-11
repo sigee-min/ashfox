@@ -5,14 +5,13 @@ import {
   createWorldLifeController,
   type AshfoxWorldLifeMeta,
 } from '../../../../library/sdk/three/adapters/v185';
-import { TAXI_YELLOW_COLOR } from '../../src/compiler/world/village';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import type { InstancedWorldProp } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
-import { srgb, toLinear } from '../../src/textures/colorSpace';
 import { syntheticNpcKit } from '../support/npckit';
+import { loadShowcasePropModelsCached } from '../support/propbundle';
 import { compileShowcaseWorld } from '../support/showworld';
 
 const MODERN_LIFE: AshfoxWorldLifeMeta = {
@@ -307,18 +306,6 @@ const toColorRgbKeys = (rgbList: readonly (readonly [number, number, number])[])
   return keys;
 };
 
-const hasLinearColor = (
-  rgbList: readonly (readonly [number, number, number])[],
-  target: readonly [number, number, number],
-  eps = 0.015,
-): boolean =>
-  rgbList.some(
-    ([r, g, b]) =>
-      Math.abs(r - target[0]) <= eps &&
-      Math.abs(g - target[1]) <= eps &&
-      Math.abs(b - target[2]) <= eps,
-  );
-
 const exportSedans = (sedans: readonly InstancedWorldProp[], useInstancing = true) => {
   const writer = new GltfBinaryWriter();
   const meshes: GltfMesh[] = [];
@@ -331,33 +318,23 @@ const exportSedans = (sedans: readonly InstancedWorldProp[], useInstancing = tru
     nodes,
     [0, 1, 2],
     { solid: 0, emissive: -1 },
+    loadShowcasePropModelsCached(),
     useInstancing,
   );
   return { writer, meshes, nodes };
 };
 
-const testParkedSedanColorVariationInExport = (): void => {
-  const expectedTaxiLinear = toLinear(
-    srgb(
-      ((TAXI_YELLOW_COLOR >> 16) & 0xff) / 255,
-      ((TAXI_YELLOW_COLOR >> 8) & 0xff) / 255,
-      (TAXI_YELLOW_COLOR & 0xff) / 255,
-    ),
-  );
+const testParkedSedanModelExport = (): void => {
   const sedans: InstancedWorldProp[] = Array.from({ length: 48 }, (_, idx) => ({
     asset: 'parked_sedan' as const,
     position: [-50 + idx * 7.5, 8, idx % 2 === 0 ? 4.2 : -4.2],
     rotationY: idx % 2 === 0 ? 0 : Math.PI,
     scale: 1,
   }));
-  const nonTaxi = sedans.find((s) => {
-    const res = exportSedans([s], false);
-    return !hasLinearColor(readVertexLinearRgb(res.writer, res.meshes), expectedTaxiLinear);
-  });
-  assert.ok(nonTaxi, 'parked sedan set must include a non-taxi variant');
-  const single = exportSedans([nonTaxi], false);
+  const single = exportSedans([sedans[0]!], false);
   const singleRgb = readVertexLinearRgb(single.writer, single.meshes);
   const singleColors = toColorRgbKeys(singleRgb);
+  assert.ok(singleColors.size >= 2, 'compiled parked_sedan model carries multi-material palette');
   for (const useInstancing of [false, true]) {
     const allA = exportSedans(sedans, useInstancing);
     const allB = exportSedans(sedans, useInstancing);
@@ -367,30 +344,17 @@ const testParkedSedanColorVariationInExport = (): void => {
       `parked sedan export (instancing=${useInstancing}) must be deterministic`,
     );
     const allRgb = readVertexLinearRgb(allA.writer, allA.meshes);
-    const allColors = toColorRgbKeys(allRgb);
-    assert.ok(
-      allColors.size > singleColors.size,
-      `exported parked sedans (instancing=${useInstancing}) must include >1 body color (single=${singleColors.size}, all=${allColors.size})`,
-    );
-    assert.ok(
-      hasLinearColor(allRgb, expectedTaxiLinear),
-      `exported parked sedans (instancing=${useInstancing}) must include taxi-yellow body vertex color`,
-    );
+    assert.ok(allRgb.length > 0, `parked sedan export (instancing=${useInstancing}) emits COLOR_0`);
     if (useInstancing) {
-      const taxiInstancedGroup = allA.nodes.find((node) => {
+      const sedanInstancedGroup = allA.nodes.find((node) => {
         const instExt = node.extensions?.EXT_mesh_gpu_instancing;
         if (!instExt || node.mesh === undefined) return false;
         const count = allA.writer.state.accessors[instExt.attributes.TRANSLATION]?.count ?? 0;
-        if (count < 3) return false;
-        const mesh = allA.meshes[node.mesh];
-        return (
-          mesh !== undefined &&
-          hasLinearColor(readVertexLinearRgb(allA.writer, [mesh]), expectedTaxiLinear)
-        );
+        return count === sedans.length;
       });
       assert.ok(
-        taxiInstancedGroup,
-        'instanced parked sedan export must emit a GPU-instanced group (count >= 3) with taxi-yellow COLOR_0',
+        sedanInstancedGroup,
+        'instanced parked sedan export must emit a GPU-instanced group for all 48 sedans',
       );
     }
   }
@@ -400,5 +364,5 @@ testVehicleAnimationAndHeadlights();
 testOpenTrackEndpointReset();
 testWorldPreviewStageValidation();
 testMetroCrossingCompilation();
-testParkedSedanColorVariationInExport();
+testParkedSedanModelExport();
 console.log('modern living city commuters, vehicles, and world preview stage tests passed');

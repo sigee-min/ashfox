@@ -27,6 +27,7 @@ import {
   type NonWorldDirectoryProduct,
 } from './registry';
 import { attachDirectoryWorldModels, prepareDirectoryWorld } from './world';
+import { attachSingleWorldPropModels } from './worldProps';
 
 export { computeDirectoryBuildIdentity };
 
@@ -91,7 +92,7 @@ export const prepareWorldWorkspaceEntry = (
   try {
     const prep = prepareWorkspaceInputs(configuration, files, false, virtualLibraries, settings);
     if (prep.failure) return prep.failure;
-    const { config, effectiveSettings, filesByPath, entries } = prep;
+    const { config, effectiveSettings, effectiveFiles, filesByPath, entries } = prep;
     const target = entries[0]!;
     if (entries.length !== 1 || entryTopKind(target.path, filesByPath) !== 'world') {
       throw new Error('Expected single world workspace entry');
@@ -105,6 +106,7 @@ export const prepareWorldWorkspaceEntry = (
     if (prepared.unit.id !== target.entry.entryName) {
       throw new Error(`Entry name must match world id: ${target.path}`);
     }
+    const world = attachSingleWorldPropModels(config, effectiveFiles, filesByPath, prepared.world);
     const declarations = attachPreviewCameras(
       validateAssetDeclarations(
         'world',
@@ -112,7 +114,7 @@ export const prepareWorldWorkspaceEntry = (
         prepared.unit.previews,
         target.path,
       ),
-      prepared.world.cameraViews,
+      world.cameraViews,
     );
     return {
       ok: true,
@@ -121,7 +123,7 @@ export const prepareWorldWorkspaceEntry = (
       sourcePath: target.path,
       declarations,
       unit: prepared.unit,
-      world: prepared.world,
+      world,
     };
   } catch (error) {
     return compileFailure(error);
