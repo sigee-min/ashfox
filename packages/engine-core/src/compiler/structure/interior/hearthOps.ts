@@ -5,6 +5,7 @@ import {
   type InteriorRoomInput,
   type SubVoxelBoxIR,
 } from './contract';
+import { resolveRoomProfile } from './roomProfile';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
@@ -73,9 +74,6 @@ const emitRows = (
     });
   }
 };
-
-const isSmithyRoom = (c: HearthVolCtx): boolean =>
-  c.room.kind === 'workshop' || c.room.kind === 'smithy' || /smith|forge/i.test(c.room.room_id);
 
 const emitFireboxCore = (
   c: HearthVolCtx,
@@ -220,7 +218,7 @@ const emitSmithyForgeExtras = (
   y0: number,
   projDepth: number,
 ): void => {
-  if (!isSmithyRoom(c) || u1 - u0 < 32) return;
+  if (!resolveRoomProfile(c.room).forgeDetail || u1 - u0 < 32) return;
   const [bl0, bl1] = spanInward(spec.wall, wallB, projDepth - 2.2, projDepth + 1.8);
   emitRows(
     c,

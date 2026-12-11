@@ -7,6 +7,20 @@ import type {
 
 export type RoomFinishRole = 'barn' | 'smithy' | 'tent' | 'cottage' | 'kitchen' | 'hall';
 
+export interface ResolvedRoomProfile {
+  readonly finishRole: RoomFinishRole;
+  readonly forgeDetail: boolean;
+}
+
+interface RoomProfileInput {
+  readonly kind: string;
+  readonly room_id: string;
+  readonly room_palette?: InteriorRoomPalette;
+  readonly bounds_from?: readonly [number, number, number];
+  readonly bounds_to?: readonly [number, number, number];
+  readonly area?: number;
+}
+
 export type HouseholdTrade =
   'innkeeper' | 'smith' | 'farmer' | 'scholar' | 'merchant' | 'soldier' | 'cleric';
 
@@ -45,6 +59,32 @@ export const classifyRoomFinishRole = (
   if (k === 'storage' && area < 45) return 'barn';
   if (k === 'living' && area <= 72) return 'cottage';
   return 'hall';
+};
+
+const resolveRoomArea = (input: RoomProfileInput): number => {
+  if (input.area !== undefined) return input.area;
+  if (input.bounds_from && input.bounds_to) {
+    return Math.max(
+      1,
+      (input.bounds_to[0] - input.bounds_from[0] - 1) *
+        (input.bounds_to[2] - input.bounds_from[2] - 1),
+    );
+  }
+  return 64;
+};
+
+/** Resolves the canonical architectural room profile and forge-detail capability. */
+export const resolveRoomProfile = (input: RoomProfileInput): ResolvedRoomProfile => {
+  const finishRole = classifyRoomFinishRole(
+    input.kind,
+    input.room_id,
+    input.room_palette,
+    resolveRoomArea(input),
+  );
+  return {
+    finishRole,
+    forgeDetail: finishRole === 'smithy',
+  };
 };
 
 const ROLE_DEFAULT_ARCH: Readonly<Partial<Record<RoomFinishRole, InteriorArchitectureSpec>>> = {

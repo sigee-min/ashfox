@@ -7,6 +7,7 @@ import {
 } from '../../src/compiler/structure/interior/contactAo';
 import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+import { resolveRoomProfile } from '../../src/compiler/structure/interior/roomProfile';
 import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
 import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
@@ -273,7 +274,131 @@ const testShowcaseMastercraftFloor = (): void => {
   assert.ok(mean >= 24.2, `showcase mean interior score ${mean.toFixed(2)} < 24.2`);
 };
 
+const FORGE_PROFILE_CASES: readonly {
+  readonly kind: string;
+  readonly room_id: string;
+  readonly room_palette?: InteriorRoomInput['room_palette'];
+  readonly expectedRole: ReturnType<typeof resolveRoomProfile>['finishRole'];
+  readonly expectedForge: boolean;
+  readonly expectToolRack: boolean;
+}[] = [
+  {
+    kind: 'hall',
+    room_id: 'bronze_foundry',
+    expectedRole: 'smithy',
+    expectedForge: true,
+    expectToolRack: true,
+  },
+  {
+    kind: 'living',
+    room_id: 'pottery_kiln',
+    expectedRole: 'smithy',
+    expectedForge: true,
+    expectToolRack: true,
+  },
+  {
+    kind: 'forge',
+    room_id: 'main_hall',
+    expectedRole: 'smithy',
+    expectedForge: true,
+    expectToolRack: true,
+  },
+  {
+    kind: 'workshop',
+    room_id: 'smithy',
+    expectedRole: 'smithy',
+    expectedForge: true,
+    expectToolRack: true,
+  },
+  {
+    kind: 'workshop',
+    room_id: 'craft_workshop',
+    expectedRole: 'hall',
+    expectedForge: false,
+    expectToolRack: false,
+  },
+  {
+    kind: 'workshop',
+    room_id: 'threshing_floor',
+    expectedRole: 'barn',
+    expectedForge: false,
+    expectToolRack: true,
+  },
+  {
+    kind: 'forge',
+    room_id: 'camp_forge',
+    expectedRole: 'tent',
+    expectedForge: false,
+    expectToolRack: false,
+  },
+  {
+    kind: 'forge',
+    room_id: 'barn_forge',
+    expectedRole: 'barn',
+    expectedForge: false,
+    expectToolRack: true,
+  },
+  {
+    kind: 'kitchen',
+    room_id: 'smithy_kitchen',
+    expectedRole: 'smithy',
+    expectedForge: true,
+    expectToolRack: true,
+  },
+  {
+    kind: 'barracks',
+    room_id: 'barracks_smithy',
+    room_palette: { wall: 'white_wool' },
+    expectedRole: 'tent',
+    expectedForge: false,
+    expectToolRack: false,
+  },
+];
+
+const testResolvedForgeProfileAndPrecedence = (): void => {
+  const fireplaceAlcove: InteriorRoomInput['volumes'] = [
+    {
+      kind: 'alcove',
+      id: 'forge_1',
+      alcove_kind: 'fireplace',
+      wall: 'north',
+      at_u: 2,
+      width_b: 3,
+      height_b: 3,
+    },
+  ];
+  for (const tc of FORGE_PROFILE_CASES) {
+    const room: InteriorRoomInput = {
+      ...makeMastercraftRoom(tc.kind, 'rustic', fireplaceAlcove),
+      room_id: tc.room_id,
+      ...(tc.room_palette ? { room_palette: tc.room_palette } : {}),
+    };
+    const profile = resolveRoomProfile(room);
+    assert.equal(profile.finishRole, tc.expectedRole, `${tc.kind}/${tc.room_id} finishRole`);
+    assert.equal(profile.forgeDetail, tc.expectedForge, `${tc.kind}/${tc.room_id} forgeDetail`);
+    const vols = buildSculptedVolumes(room, new Map([['forge_1', false]]));
+    const volIds = new Set(vols.boxes.map((b) => b.id));
+    assert.equal(
+      volIds.has('alc_forge_1_blw_l'),
+      tc.expectedForge,
+      `${tc.kind}/${tc.room_id} bellows`,
+    );
+    assert.equal(
+      volIds.has('alc_forge_1_coal_heap'),
+      tc.expectedForge,
+      `${tc.kind}/${tc.room_id} coal`,
+    );
+    const shell = buildInteriorShell(room, resolveStructuralOccupancy(room, []), []);
+    assert.equal(
+      shell.boxes.some((b) => b.id.startsWith('wtr_')),
+      tc.expectToolRack,
+      `${tc.kind}/${tc.room_id} tool rack`,
+    );
+  }
+};
+
 testSculptedHearthsAndAltars();
+testResolvedForgeProfileAndPrecedence();
 testArchitecturalMillworkAndProps();
 testShowcaseMastercraftFloor();
 console.log('ashfox interior mastercraft regression tests ok');
