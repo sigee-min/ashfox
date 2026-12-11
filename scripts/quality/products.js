@@ -198,8 +198,7 @@ const buildShowcaseDomainReports = async (build, { scope, rawSnapshot, noCache =
   return { reports, artifacts: bundle.artifacts, domainMap };
 };
 
-const buildStdDomainReport = (engine) => {
-  const stdDir = path.join(ROOT, 'library', 'std');
+const buildStdDomainReport = (engine, stdDir = path.join(ROOT, 'library', 'std')) => {
   const modules = [];
   const modInputs = [];
   for (const rel of walkAshfoxFiles(stdDir)) {
@@ -239,7 +238,7 @@ const buildStdDomainReport = (engine) => {
 const collectAllDomains = async (build, engine, options = {}) => {
   const selected = options.scope ? options.scope.domains : DOMAINS;
   const showcase = await buildShowcaseDomainReports(build, options);
-  if (selected.includes('std')) showcase.reports.std = buildStdDomainReport(engine);
+  if (selected.includes('std')) showcase.reports.std = buildStdDomainReport(engine, options.stdDir);
   return showcase;
 };
 
@@ -370,7 +369,12 @@ const runOraclePasses = async (build, engine, rawSnapshot, scope, options) => {
   const restored = listCacheEntries(SHOWCASE_CACHE_DIR);
   const logDir = forceNoCache ? null : startTouchLog(build.DISK_CACHE_TOUCH_LOG_ENV);
   const pass1 = await timed('pass 1', () =>
-    collectAllDomains(build, engine, { scope, rawSnapshot, noCache: forceNoCache }),
+    collectAllDomains(build, engine, {
+      scope,
+      rawSnapshot,
+      noCache: forceNoCache,
+      stdDir: options.stdDir,
+    }),
   );
   logDiskCacheReuse(cachedBefore, diskCacheFiles(SHOWCASE_CACHE_DIR));
   if (logDir) {
@@ -393,7 +397,12 @@ const runOraclePasses = async (build, engine, rawSnapshot, scope, options) => {
   }
   if (!options.determinism) return true;
   const pass2 = await timed('pass 2 (no cache)', () =>
-    collectAllDomains(build, engine, { scope, rawSnapshot, noCache: true }),
+    collectAllDomains(build, engine, {
+      scope,
+      rawSnapshot,
+      noCache: true,
+      stdDir: options.stdDir,
+    }),
   );
   return runDeterminism(pass1, pass2, scope.domains);
 };
