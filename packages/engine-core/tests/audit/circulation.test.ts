@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { analyzeCirculation } from '../../src/audit/structure/circulation';
 import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
 import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
+import { computeStructureLighting } from '../../src/compiler/structure/mesh/lighting';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { evaluateStructureQuality, type StructureGrid } from '../../src/index';
 import { publishReadonly } from '../../src/readonlyBuffer';
 
@@ -97,14 +99,18 @@ const circulation = (grid: StructureGrid) => {
   return analyzeCirculation(grid, palette, analyzeEnclosure(grid, palette).interiorMask);
 };
 
-const circulationGate = (grid: StructureGrid) =>
-  evaluateStructureQuality(
+const circulationGate = (grid: StructureGrid, expectedLightSources: number) => {
+  const { lighting, lights } = computeStructureLighting(grid, grid.states.map(describeBlockState));
+  const report = evaluateStructureQuality(
     grid,
     0,
-    { size: grid.size, sky: new Uint8Array(grid.voxels.length) },
+    lighting,
     { batches: [], textures: {}, instances: [], rawFaceCount: 0, mergedQuadCount: 0 },
-    [],
-  ).hardGates.find((gate) => gate.id === 'playable_circulation');
+    lights,
+  );
+  assert.equal(report.metrics.lightSources, expectedLightSources);
+  return report.hardGates.find((gate) => gate.id === 'playable_circulation');
+};
 
 const hall = room('hall', [1, 0, 1], [6, 4, 5], 3, true);
 
@@ -122,9 +128,20 @@ const testMixedReachability = (): void => {
   assert.equal(result.walkableReachRatio, 1);
   assert.deepEqual(result.unreachableRooms, ['low_side_room', 'low_upper_room']);
   assert.deepEqual(result.unreachableFloors, ['upper']);
-  const gate = circulationGate(grid);
+  const gate = circulationGate(grid, 0);
   assert.equal(gate?.passed, false);
   assert.deepEqual(gate?.targets, ['low_side_room', 'low_upper_room', 'upper']);
+
+  // Replace one solid ceiling block with an emissive block without changing walkability.
+  const [w, , d] = grid.size;
+  const voxels = Int32Array.from(grid.voxels);
+  voxels[(4 * d + 2) * w + 2] = grid.states.length;
+  const litGrid = {
+    ...grid,
+    states: [...grid.states, 'minecraft:glowstone'],
+    voxels: publishReadonly(voxels),
+  };
+  assert.deepEqual(circulationGate(litGrid, 1), gate);
 };
 
 const testExemptAndRoomlessFloors = (): void => {
@@ -135,11 +152,11 @@ const testExemptAndRoomlessFloors = (): void => {
   assert.equal(exempt.walkableCells, 12);
   assert.deepEqual(exempt.unreachableRooms, []);
   assert.deepEqual(exempt.unreachableFloors, []);
-  assert.equal(circulationGate(exemptGrid)?.passed, true);
+  assert.equal(circulationGate(exemptGrid, 0)?.passed, true);
 
   const roomless = makeGrid([hall, court], [...floors, floor('empty_level', 8)]);
   assert.deepEqual(circulation(roomless).unreachableFloors, ['empty_level']);
-  assert.deepEqual(circulationGate(roomless)?.targets, ['empty_level']);
+  assert.deepEqual(circulationGate(roomless, 0)?.targets, ['empty_level']);
 };
 
 const testStandCellBoundary = (): void => {
