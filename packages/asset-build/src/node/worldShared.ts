@@ -7,7 +7,7 @@ import {
   type ReadonlyUint8Array,
   type TextureAsset,
 } from '@ashfox/engine-core/exports/nonWorld';
-import { isWorldPropAsset, type WorldProduct } from '@ashfox/engine-core/exports/world';
+import { worldPropAssetOfModel, type WorldProduct } from '@ashfox/engine-core/exports/world';
 import { align4, encodeUtf8 } from '@ashfox/internal-contracts';
 
 interface BufferSliceSpec {
@@ -125,7 +125,7 @@ const serializeModels = (
   if (!models || models.size === 0) return undefined;
   const out: [string, SerializedCompiledModel][] = [];
   for (const [id, model] of models) {
-    if (!isWorldPropAsset(id)) continue;
+    if (!worldPropAssetOfModel(id)) continue;
     const textures: Record<string, SerializedTextureAsset> = {};
     for (const [texId, tex] of Object.entries(model.textures)) {
       textures[texId] = serializeTexture(tex, alloc);

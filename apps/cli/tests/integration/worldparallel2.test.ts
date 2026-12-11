@@ -11,15 +11,23 @@ import {
 // CLI test workers default to ASHFOX_JOBS=1, so this file sets the parallel job count explicitly.
 process.env.ASHFOX_JOBS = PARALLEL_JOBS;
 
-const runTests = async (): Promise<void> => {
-  const snapshot = makeWorldSnapshot('parallel_vale', MULTI_CHUNK_WORLD);
+const WORLD_WITH_SEDAN = `ashfox 1
+world sedan_vale {
+  import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
+  import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
+  terrain { size = 128u; chunk_size = 64u; seed = 9; }
+  region isle { landform = island; at = (0, 0); radius = 50; elevation = 32; climate = temperate; }
+  poi sedan { asset = parked_sedan; at = (20, 16); }
+}`;
+
+const assertBundleParity = async (name: string, source: string): Promise<void> => {
+  const snapshot = makeWorldSnapshot(name, source);
   const prevJobs = process.env.ASHFOX_JOBS;
   try {
     process.env.ASHFOX_JOBS = '1';
     const seqNode = await compileNodeBundle(snapshot, 'parity-test', undefined, { noCache: true });
     process.env.ASHFOX_JOBS = PARALLEL_JOBS;
     const parNode = await compileNodeBundle(snapshot, 'parity-test', undefined, { noCache: true });
-    assert.equal(parNode.bundleHash, seqNode.bundleHash, 'node bundleHash parity');
     assert.equal(parNode.artifacts.length, seqNode.artifacts.length, 'node artifact count');
     for (let i = 0; i < seqNode.artifacts.length; i += 1) {
       const sa = seqNode.artifacts[i]!;
@@ -27,13 +35,15 @@ const runTests = async (): Promise<void> => {
       assert.equal(pa.path, sa.path);
       assert.equal(sha256(pa.bytes), sha256(sa.bytes), `node artifact ${sa.path} sha256`);
     }
+    assert.equal(parNode.bundleHash, seqNode.bundleHash, 'node bundleHash parity');
   } finally {
     if (prevJobs === undefined) delete process.env.ASHFOX_JOBS;
     else process.env.ASHFOX_JOBS = prevJobs;
   }
 };
 
-runTests()
+assertBundleParity('parallel_vale', MULTI_CHUNK_WORLD)
+  .then(() => assertBundleParity('sedan_vale', WORLD_WITH_SEDAN))
   .then(() => {
     console.log('worldparallel node bundle parity tests ok');
   })
