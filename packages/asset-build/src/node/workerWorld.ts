@@ -34,11 +34,12 @@ const buildWorldEntryProduct = async (
   }
   const audit = evaluateWorldAudit(prepared.world, bundle);
   return {
-    kind: 'world',
+    kind: prepared.kind,
     entry: prepared.entry,
     sourcePath: prepared.sourcePath,
     declarations: prepared.declarations,
     world: prepared.world,
+    propModelSources: prepared.propModelSources,
     bundle,
     audit,
   };

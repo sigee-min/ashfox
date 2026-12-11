@@ -1,13 +1,8 @@
 import { attachPreviewCameras } from '../camera/views';
-import {
-  validateAssetDeclarations,
-  type AssetDeclarations,
-} from '../../project/directory/declarations';
+import { validateAssetDeclarations } from '../../project/directory/declarations';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
-import type { WorkspaceEntrySelector } from '../../project/workspace';
 import type { WorldSourceUnit } from '../../project/world';
 import type { AshfoxSettingsOverride } from '../../settings';
-import type { WorldProduct } from '../world';
 import type { StructureAuditEvaluator } from '../structure/contract';
 import type { DirectoryEntry } from './checks';
 import {
@@ -67,15 +62,11 @@ const WORLD_EXTENSION: DirectoryWorldExtension<WorldDirectoryProduct> = {
 };
 
 type PreparedWorldWorkspace =
-  | {
+  | (WorldDirectoryProduct & {
       readonly ok: true;
       readonly config: DirectoryWorkspace;
-      readonly entry: WorkspaceEntrySelector;
-      readonly sourcePath: string;
-      readonly declarations: AssetDeclarations;
       readonly unit: WorldSourceUnit;
-      readonly world: WorldProduct;
-    }
+    })
   | DirectoryFailure;
 
 export const prepareWorldWorkspaceEntry = (
@@ -119,12 +110,14 @@ export const prepareWorldWorkspaceEntry = (
     );
     return {
       ok: true,
+      kind: 'world',
       config,
       entry: target.entry,
       sourcePath: target.path,
       declarations,
       unit: prepared.unit,
       world,
+      propModelSources: prepared.propModelSources,
     };
   } catch (error) {
     return compileFailure(error);

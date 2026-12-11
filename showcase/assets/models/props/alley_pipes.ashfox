@@ -11,6 +11,7 @@ model alley_pipes {
     chart valve box { coverage = opaque; }
     chart shoe box { coverage = opaque; }
     chart meter box { coverage = opaque; }
+    chart meter_rail box { coverage = opaque; }
     material = opaque;
   }
 
@@ -34,11 +35,17 @@ model alley_pipes {
       chart valve box { fill = enamel; roughness = 0.32; metallic = 0.12; grain = soft; pattern gradient { to = aluminum; axis = y; space = model; soft = 0.35; } pattern border { paint = aluminum; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart shoe box { fill = rubber; roughness = 0.88; metallic = 0.00; grain = soft; pattern gradient { to = steel; axis = y; space = model; soft = 0.35; } pattern border { paint = steel; width = 1px; edges = all; } pattern ao { strength = 0.40; radius = 0.8u; } }
       chart meter box { fill = steel; roughness = 0.48; metallic = 0.52; grain = brushed; pattern border { paint = rubber; width = 1px; edges = all; } }
+      chart meter_rail box { fill = steel; roughness = 0.48; metallic = 0.52; grain = brushed; pattern border { paint = rubber; width = 1px; edges = all; } }
       tone painterly;
     }
   }
 
-  surface meter_glow: prop.UrbanLedSurface {
+  surface contract AlleyMeterDisplay {
+    chart led flat { coverage = opaque; }
+    material = opaque;
+  }
+
+  surface meter_glow: AlleyMeterDisplay {
     material = opaque;
     texture atlas {
       density = 2;
@@ -47,14 +54,14 @@ model alley_pipes {
       palette {
         light = (prop.ModernUrbanParams.led_shadow, prop.ModernUrbanParams.led_base, prop.ModernUrbanParams.led_highlight);
       }
-      chart led box { fill = light; roughness = 0.18; metallic = 0.00; grain = soft; }
+      chart led flat { fill = light; roughness = 0.18; metallic = 0.00; grain = soft; }
     }
   }
 
   component AlleyPipes {
     requires rig skeleton: prop.UrbanPropRig;
     requires surface skin: AlleyPipeFrame;
-    requires surface glow: prop.UrbanLedSurface;
+    requires surface glow: AlleyMeterDisplay;
     bind bone root to skeleton.root;
     geometry {
       bone root {
@@ -65,8 +72,10 @@ model alley_pipes {
         cube clamp_mid { origin = (-5.5u, 24u, 1.4u); size = (10u, 1u, 1u); surface = skin.clamp; }
         cube clamp_top { origin = (-5.5u, 38u, 1.4u); size = (10u, 1u, 1u); surface = skin.clamp; }
         cube valve { origin = (0.5u, 14u, -1.5u); size = (2u, 2u, 1u); surface = skin.valve; }
-        cube meter_box { origin = (0u, 10u, -1.5u); size = (4u, 6u, 2u); surface = skin.meter; }
-        cube meter_face { origin = (1u, 12u, -2u); size = (2u, 2u, 1u); surface = glow.led; }
+        cube meter_box { origin = (0u, 10u, -0.5u); size = (4u, 6u, 1u); surface = skin.meter; }
+        cube meter_rail_l { origin = (0u, 10u, -1.5u); size = (1u, 6u, 1u); surface = skin.meter_rail; }
+        cube meter_rail_r { origin = (3u, 10u, -1.5u); size = (1u, 6u, 1u); surface = skin.meter_rail; }
+        plane meter_face { origin = (3u, 12u, -0.55u); size = (2u, 2u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = glow.led; }
         cube shoe { origin = (-5.5u, 0u, -2u); size = (4u, 2u, 4u); surface = skin.shoe; }
       }
     }
