@@ -334,20 +334,39 @@ const appendGapBand = (gaps: [number, number][], lo: number, hi: number): void =
 
 const nextFloorEvent = (y: number, floor: number): number => (y < floor ? floor : Infinity);
 
+const edgeComparisonStart = (
+  a: EdgeColumn,
+  b: EdgeColumn,
+  baseA: number,
+  baseB: number,
+): number => {
+  const sharedBase = Math.max(baseA, baseB);
+  // A bottom band that reaches the neighbour's bottom band is continuous substrate.
+  // Its depth below the shallower volume's clip plane is outside the shared mesh domain.
+  if (
+    a.solid[0] === baseA &&
+    b.solid[0] === baseB &&
+    Math.min(a.solid[1]!, b.solid[1]!) > sharedBase
+  ) {
+    return sharedBase;
+  }
+  return Math.min(a.solid[0] ?? Infinity, b.solid[0] ?? Infinity);
+};
+
 const edgeColumnGapBands = (
   a: EdgeColumn,
   b: EdgeColumn,
-  floorA: number,
-  floorB: number,
+  sealA: TerrainSeal,
+  sealB: TerrainSeal,
 ): readonly (readonly [number, number])[] => {
   const solidA = { endpoints: a.solid, index: 0 };
   const solidB = { endpoints: b.solid, index: 0 };
   const wallA = { endpoints: a.wall, index: 0 };
   const wallB = { endpoints: b.wall, index: 0 };
   const gaps: [number, number][] = [];
-  // Walk the union of occupied bands. Alignment padding may extend below the other volume
-  // without a wall, but occupancy mismatches within both volumes still need coverage.
-  for (let y = Math.min(a.solid[0] ?? Infinity, b.solid[0] ?? Infinity); y < Infinity;) {
+  const floorA = Math.min(sealA.terrainFloorY, sealB.baseY);
+  const floorB = Math.min(sealB.terrainFloorY, sealA.baseY);
+  for (let y = edgeComparisonStart(a, b, sealA.baseY, sealB.baseY); y < Infinity;) {
     const openA = !cursorAt(solidA, y);
     const openB = !cursorAt(solidB, y);
     const closesA = cursorAt(wallA, y);
@@ -423,14 +442,12 @@ const collectLodEdgeGaps = (
 ): boolean => {
   const left = a.edges[side]!;
   const right = b.edges[side - 1]!;
-  const floorA = Math.min(a.terrainFloorY, b.baseY);
-  const floorB = Math.min(b.terrainFloorY, a.baseY);
   const active = new Map<string, MutableGapRect>();
   let [i, j] = [0, 0];
   while (i < left.length && j < right.length) {
     const u0 = Math.max(i * a.step, j * b.step);
     const u1 = Math.min((i + 1) * a.step, (j + 1) * b.step);
-    const bands = edgeColumnGapBands(left[i]!, right[j]!, floorA, floorB);
+    const bands = edgeColumnGapBands(left[i]!, right[j]!, a, b);
     mergeColumnGapBands(bands, u0, u1, active, lodA, lodB, out);
     const endA = (i + 1) * a.step;
     const endB = (j + 1) * b.step;

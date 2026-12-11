@@ -205,15 +205,33 @@ assert.equal(
   true,
 );
 
-const deeper = meshFixture(-8, 1, (_, y) => y < 10);
-const shallower = meshFixture(0, 1, (_, y) => y < 10, 4);
-const walledDeeper = meshFixture(-8, 1, (x, y, _, n) => y < 10 && (x !== n || y >= 4));
+const deeper = meshFixture(-8, 1, (_, y) => y < 12);
+const shallower = meshFixture(0, 1, (_, y) => y < 12, 4);
 const tiers = (seal: typeof deeper.seal) => [seal, seal, seal] as const;
-const unequalFloors = collectTerrainSeamGaps(tiers(deeper.seal), tiers(shallower.seal), 1);
+const shallowLods = [
+  shallower.seal,
+  meshFixture(0, 2, (_, y) => y < 12, 4).seal,
+  meshFixture(0, 4, (_, y) => y < 12, 0).seal,
+] as const;
+// Different volume floors clip solid substrate even with identical terrain above the clip.
+assert.ok(seamSeals(tiers(deeper.seal), shallowLods, 1));
+const shallowerWest = meshFixture(-8, 1, (_, y) => y < 12, 4);
+assert.ok(seamSeals(tiers(shallowerWest.seal), tiers(deeper.seal), 1));
+
+// A base layer open on the opposing side is measured air and cannot extend the substrate.
+const openBase = meshFixture(0, 1, (_, y) => y >= 6 && y < 12, 4);
+const unequalFloors = collectTerrainSeamGaps(tiers(deeper.seal), tiers(openBase.seal), 1);
 assert.equal(unequalFloors.aligned, true);
 assert.equal(unequalFloors.spans.length, 9);
-assert.ok(unequalFloors.spans.every((span) => formatSeamGapRect(span) === '0..8:0..4'));
-assert.ok(seamSeals(tiers(walledDeeper.seal), tiers(shallower.seal), 1));
+assert.ok(unequalFloors.spans.every((span) => formatSeamGapRect(span) === '0..8:0..6'));
+const walledDeeper = meshFixture(-8, 1, (x, y, _, n) => y < 12 && (x !== n || y >= 6));
+assert.ok(seamSeals(tiers(walledDeeper.seal), tiers(openBase.seal), 1));
+
+// A cavity above the shallower clip plane is still checked when both base layers are solid.
+const openCavity = meshFixture(0, 1, (_, y) => y < 12 && y !== 6, 4);
+const cavityGaps = collectTerrainSeamGaps(tiers(deeper.seal), tiers(openCavity.seal), 1);
+assert.ok(cavityGaps.aligned);
+assert.deepEqual(cavityGaps.spans.map(formatSeamGapRect), Array(9).fill('0..8:6..7'));
 
 const paddedDeeper = collectTerrainSeal(
   { ...deeper.vol, terrainFloorY: 4 },
@@ -222,7 +240,9 @@ const paddedDeeper = collectTerrainSeal(
   world,
   deeper.scratch,
 );
-assert.ok(seamSeals(tiers(paddedDeeper), tiers(shallower.seal), 1));
+const paddedGaps = collectTerrainSeamGaps(tiers(paddedDeeper), tiers(openBase.seal), 1);
+assert.ok(paddedGaps.aligned);
+assert.deepEqual(paddedGaps.spans.map(formatSeamGapRect), Array(9).fill('0..8:4..6'));
 
 const gate = (
   report: ReturnType<typeof evaluateWorldAudit>,
