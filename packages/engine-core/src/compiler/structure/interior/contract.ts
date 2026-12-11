@@ -69,16 +69,18 @@ export type PartitionStyle =
   'colonnade' | 'sliding_shoji' | 'fusuma' | 'glass_wall' | 'booth' | 'screen';
 
 type PlatformEdgePlan = Readonly<{ step: CardinalFacing; rail: CardinalFacing }>;
+export const PARTITION_FRAME = Symbol('partition-frame');
 
-/** Compiler-only volume AST with every edge resolved in the placement frame. */
+/** Compiler-only volume ASTs resolved in the placement frame. */
 export type FramedPlatformVolume = Omit<
   Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>,
   'step_facing'
 > & { readonly edge_plan: PlatformEdgePlan };
-
+export type FramedPartitionVolume = PartitionVolumeSpec & { readonly [PARTITION_FRAME]: true };
 export type FramedInteriorVolume =
-  FramedPlatformVolume | Exclude<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>;
-
+  | FramedPlatformVolume
+  | FramedPartitionVolume
+  | Exclude<InteriorVolumeAst, { kind: 'platform' | 'sunken' | 'partition' }>;
 export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes'> & {
   readonly volumes: readonly FramedInteriorVolume[];
 };
@@ -138,8 +140,8 @@ export interface PartitionVolumeSpec {
   readonly at_pos: number;
   readonly span_from: number;
   readonly span_to: number;
-  readonly doorway_at?: number;
-  readonly doorway_width?: number;
+  readonly doorway_at: number;
+  readonly doorway_width: number;
   readonly open_ratio?: number;
 }
 

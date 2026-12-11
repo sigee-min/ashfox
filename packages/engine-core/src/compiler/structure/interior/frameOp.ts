@@ -19,9 +19,11 @@ import { OPPOSITE } from '../gridQuery';
 import { transformAnchor, transformFacing } from '../ops/frameOps';
 import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weather/weathering';
 import {
+  PARTITION_FRAME,
   SUBVOXEL_UNITS_PER_BLOCK,
   type FramedInteriorRoomOp,
   type FramedInteriorVolume,
+  type FramedPartitionVolume,
   type FramedPlatformVolume,
 } from './contract';
 import { resolveRoutingFacing } from './drapery';
@@ -128,7 +130,7 @@ const xformPartitionAst = (
   ast: Extract<InteriorVolumeAst, { kind: 'partition' }>,
   f: FrameTransform,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
-): Extract<InteriorVolumeAst, { kind: 'partition' }> => {
+): FramedPartitionVolume => {
   const v = resolveLocalPartition({ bounds_from: localRoom.from, bounds_to: localRoom.to }, ast);
   const ax = xformAxis(v.axis, f);
   const pt = applyFrame(v.axis === 'x' ? [0, 0, v.at_pos] : [v.at_pos, 0, 0], f);
@@ -139,6 +141,7 @@ const xformPartitionAst = (
   const flipped = isAxisFlipped(v.axis, f);
   return {
     ...v,
+    [PARTITION_FRAME]: true,
     axis: ax,
     at_pos: ax === 'x' ? pt[2] : pt[0],
     // Reverse endpoints according to orientation, not numeric order: an empty span stays empty.

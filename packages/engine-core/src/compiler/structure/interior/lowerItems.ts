@@ -13,10 +13,10 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveKind,
   type FramedInteriorVolume,
+  type FramedPartitionVolume,
   type FramedPlatformVolume,
   type InteriorPropSpec,
   type InteriorVolumeSpec,
-  type PartitionStyle,
   type RailingStyle,
   type StyleDnaArch,
   type TrussStyle,
@@ -169,20 +169,12 @@ const lowerMezzanineVolume = (
 };
 
 const lowerPartitionVolume = (
-  v: Extract<InteriorVolumeAst, { kind: 'partition' }>,
+  v: FramedPartitionVolume,
 ): Extract<InteriorVolumeSpec, { kind: 'partition' }> => {
-  if (
-    v.span_from === undefined ||
-    v.span_to === undefined ||
-    v.doorway_at === undefined ||
-    v.doorway_width === undefined
-  ) {
-    throw new Error(`Partition ${v.id} must be resolved in its placement frame`);
-  }
   return {
     kind: 'partition',
     id: v.id,
-    style: v.style as PartitionStyle,
+    style: v.style,
     axis: v.axis,
     at_pos: v.at_pos,
     span_from: v.span_from,

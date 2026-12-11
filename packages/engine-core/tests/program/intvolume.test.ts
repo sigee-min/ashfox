@@ -351,6 +351,8 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
         at_pos: 5,
         span_from: 1,
         span_to: 9,
+        doorway_at: 5,
+        doorway_width: 2,
       },
     ],
     props: [],
@@ -427,6 +429,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     at_pos: 5,
     span_from: 1,
     span_to: 9,
+    doorway_at: 1,
     doorway_width: 0,
   } as const;
   const bigPart = { ...colPart, id: 'big', style: 'screen', span_to: 1_000_000_000 } as const;
@@ -479,7 +482,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
   for (const s of ['sliding_shoji', 'fusuma'] as const) {
     const mv = {
       ...splitBase,
-      volumes: [{ ...colPart, id: s, style: s, doorway_width: 2, open_ratio: 1 }],
+      volumes: [{ ...colPart, id: s, style: s, doorway_at: 5, doorway_width: 2, open_ratio: 1 }],
     };
     const mvSolved = solveRoom(mv);
     assert.ok(mvSolved.circulation.passed && mvSolved.circulation.blocked_opening_count === 0);

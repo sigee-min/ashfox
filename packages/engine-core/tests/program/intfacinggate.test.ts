@@ -127,6 +127,7 @@ const testStationSemanticGates = (): void => {
       at_pos: 6,
       span_from: 4,
       span_to: 4,
+      doorway_at: 4,
       doorway_width: 0,
     },
   ];

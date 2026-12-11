@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   parseClosedStyleDna,
+  type FramedInteriorVolume,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type PartitionVolumeSpec,
@@ -23,15 +24,25 @@ const partition = (id: string, overrides: Partial<PartitionVolumeSpec>): Partiti
   at_pos: 4,
   span_from: 2,
   span_to: 7,
+  doorway_at: 4,
+  doorway_width: 2,
   ...overrides,
 });
 
-// Non-zero room origin, both axes, rounded default midpoint, clipped doors, width
-// exact clipped widths, absent openings/leaves, and both extremes of the slide offset.
+// Non-zero room origin, both axes, resolved opening intervals including exact clipped
+// widths, absent openings/leaves, and both extremes of the slide offset.
 const cases: readonly [PartitionVolumeSpec, readonly number[], readonly number[]][] = [
   [partition('default', {}), [4, 5], [4, 5]],
   [
-    partition('right_clipped', { axis: 'z', at_pos: 9, span_from: 13, span_to: 17, open_ratio: 1 }),
+    partition('right_clipped', {
+      axis: 'z',
+      at_pos: 9,
+      span_from: 13,
+      span_to: 17,
+      doorway_at: 15,
+      doorway_width: 1,
+      open_ratio: 1,
+    }),
     [15],
     [15],
   ],
@@ -40,20 +51,34 @@ const cases: readonly [PartitionVolumeSpec, readonly number[], readonly number[]
       style: 'fusuma',
       at_pos: 8,
       span_from: 1,
-      doorway_at: 1,
-      doorway_width: 3,
+      doorway_at: 2,
+      doorway_width: 2,
       open_ratio: 0,
     }),
     [2, 3],
     [2, 3],
   ],
   [partition('single_cell', { at_pos: 10, doorway_width: 1 }), [4], [4]],
-  [partition('closed', { at_pos: 11, doorway_width: 0 }), [], []],
+  [partition('closed', { at_pos: 11, doorway_at: 2, doorway_width: 0 }), [], []],
   [partition('glass', { at_pos: 12, style: 'glass_wall' }), [4, 5], []],
-  [partition('outside_door', { at_pos: 13, doorway_at: 16 }), [], []],
-  [partition('outside_default', { at_pos: 14, span_to: 40 }), [], []],
-  [partition('outside_fixed', { at_pos: 16 }), [], []],
-  [partition('empty_span', { at_pos: 15, span_from: 17, span_to: 20 }), [], []],
+  [partition('outside_door', { at_pos: 13, doorway_at: 2, doorway_width: 0 }), [], []],
+  [
+    partition('outside_default', { at_pos: 14, span_to: 40, doorway_at: 2, doorway_width: 0 }),
+    [],
+    [],
+  ],
+  [partition('outside_fixed', { at_pos: 16, doorway_at: 2, doorway_width: 0 }), [], []],
+  [
+    partition('empty_span', {
+      at_pos: 15,
+      span_from: 17,
+      span_to: 20,
+      doorway_at: 17,
+      doorway_width: 0,
+    }),
+    [],
+    [],
+  ],
 ];
 
 const room: InteriorRoomInput = {
@@ -235,21 +260,19 @@ for (const rotate of [0, 90, 180, 270] as const) {
   }
 }
 
-// Lowering must not invent missing world-space defaults for an unframed source partition.
-assert.throws(
-  () =>
-    lowerInteriorAstToInput(
-      {
-        room: localRoom.name,
-        volumes: [authored('unframed', { span_from: 6 })],
-        props: [],
-        groups: [],
-        stories: [],
-        draperies: [],
-      },
-      localRoom,
-      [],
-      42,
-    ),
-  /Partition unframed must be resolved in its placement frame/,
-);
+// Compile-time contract: neither a raw AST nor a fully populated unframed partition
+// can reach lowering. Each resolved coordinate is mandatory at both boundaries.
+type FramedPartition = Extract<FramedInteriorVolume, { kind: 'partition' }>;
+type Coordinate = 'span_from' | 'span_to' | 'doorway_at' | 'doorway_width';
+type AssertFalse<T extends false> = T;
+type AcceptsMissing<T, K extends keyof T> = K extends keyof T
+  ? Omit<T, K> extends T
+    ? true
+    : false
+  : never;
+type _RawPartitionRejected = AssertFalse<PartitionAst extends FramedPartition ? true : false>;
+type _ExplicitPartitionRejected = AssertFalse<
+  PartitionVolumeSpec extends FramedPartition ? true : false
+>;
+type _FramedCoordinatesRequired = AssertFalse<AcceptsMissing<FramedPartition, Coordinate>>;
+type _CompiledCoordinatesRequired = AssertFalse<AcceptsMissing<PartitionVolumeSpec, Coordinate>>;

@@ -14,6 +14,7 @@ import {
   type InteriorRoomInput,
   type InteriorVolumeSpec,
   type MezzanineVolumeSpec,
+  type PartitionStyle,
   type PartitionVolumeSpec,
   type PlatformVolumeSpec,
   type VolumeAnchor,
@@ -139,30 +140,23 @@ export const resolvePartitionSpan = (
   return [lo, hi];
 };
 
-/** Resolves the shared doorway interval; compiled widths are exact, including single cells. */
-export const resolvePartitionDoorway = (
-  spec: Pick<PartitionVolumeSpec, 'span_from' | 'span_to' | 'doorway_at' | 'doorway_width'>,
-): { readonly doorAt: number; readonly doorW: number } => ({
-  doorAt: spec.doorway_at ?? Math.floor((spec.span_from + spec.span_to) / 2),
-  doorW: spec.doorway_width ?? 2,
-});
-
 /** Resolves authored partition coordinates and the actual doorway interval in local room space. */
 export const resolveLocalPartition = (
   room: Pick<InteriorRoomInput, 'bounds_from' | 'bounds_to'>,
   ast: Extract<InteriorVolumeAst, { kind: 'partition' }>,
-) => {
+): PartitionVolumeSpec => {
   const [u, f] = ast.axis === 'x' ? ([0, 2] as const) : ([2, 0] as const);
   const resolved = {
     ...ast,
+    style: ast.style as PartitionStyle,
     at_pos: ast.at_pos > 0 ? ast.at_pos : Math.floor((room.bounds_from[f] + room.bounds_to[f]) / 2),
     span_from: ast.span_from ?? room.bounds_from[u] + 1,
     span_to: ast.span_to ?? room.bounds_to[u] - 1,
   };
   const span = resolvePartitionSpan(room, resolved);
-  const { doorAt, doorW } = resolvePartitionDoorway(resolved);
+  const doorAt = ast.doorway_at ?? Math.floor((resolved.span_from + resolved.span_to) / 2);
   // The minimum authored opening is two cells, but clipping may leave just one.
-  const authoredWidth = doorW === 0 ? 0 : Math.max(2, doorW);
+  const authoredWidth = ast.doorway_width === 0 ? 0 : Math.max(2, ast.doorway_width ?? 2);
   const start = Math.max(span?.[0] ?? resolved.span_from, doorAt);
   const width = span ? Math.max(0, Math.min(span[1] + 1, doorAt + authoredWidth) - start) : 0;
   return {
