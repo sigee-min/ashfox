@@ -122,22 +122,27 @@ export const readCanonicalPcm16Header = (
 ): { readonly channels: 1 | 2; readonly frames: number } => {
   const info = inspectWav(wav);
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  const channels = view.getUint16(22, true);
+  const blockAlign = channels * 2;
   if (
     !info.hasFmt ||
     !info.hasData ||
     info.format !== 1 ||
-    (info.channels !== 1 && info.channels !== 2) ||
+    (channels !== 1 && channels !== 2) ||
     info.sampleRate !== 48000 ||
     info.bitsPerSample !== 16 ||
+    view.getUint32(16, true) !== 16 ||
+    view.getUint32(28, true) !== 48000 * blockAlign ||
+    view.getUint16(32, true) !== blockAlign ||
     info.dataOffset !== 44 ||
     view.getUint32(4, true) !== wav.length - 8 ||
     info.declaredDataSize !== info.dataSize ||
     info.declaredDataSize !== wav.length - 44 ||
-    info.dataSize % (2 * info.channels) !== 0
+    info.dataSize % blockAlign !== 0
   ) {
     throw new Error('Expected 48 kHz mono or stereo PCM16 WAV');
   }
-  return { channels: info.channels, frames: info.dataSize / (2 * info.channels) };
+  return { channels, frames: info.dataSize / blockAlign };
 };
 
 /** Decode a canonical 48 kHz mono/stereo PCM16 WAV into interleaved Float64 samples matching `measure()`. */
