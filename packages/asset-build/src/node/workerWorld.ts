@@ -7,7 +7,7 @@ import {
 } from '@ashfox/engine-core';
 import { failureFromDiagnostics } from '../bundle/failure';
 import type { Artifact, MetadataByKind } from '../bundle/contract';
-import type { ProductByKind } from '../bundle/delivery/contract';
+import type { DeliveryTarget, ProductByKind } from '../bundle/delivery/contract';
 import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
 import { compileWorldBundleParallel } from './worldChunkPool';
 
@@ -46,7 +46,7 @@ const buildWorldEntryProduct = async (
 export const runBuildWorldTask = async (task: {
   readonly configuration: string;
   readonly files: readonly DirectoryFile[];
-  readonly targets: readonly { readonly name: string }[];
+  readonly targets: readonly DeliveryTarget[];
   readonly settings?: AshfoxSettingsOverride;
   readonly chunkWorkers?: number;
 }): Promise<{
@@ -66,7 +66,7 @@ export const runBuildWorldTask = async (task: {
     task.targets.map(async (target) => ({
       targetName: target.name,
       files: (
-        await deliverProductTarget({ name: target.name, format: 'glb' }, product, {
+        await deliverProductTarget(target, product, {
           buildKey: '',
         })
       ).files,

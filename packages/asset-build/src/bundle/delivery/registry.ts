@@ -1,5 +1,5 @@
-import type { GlbPerformanceMetrics } from '@ashfox/engine-core';
-import type { Artifact, FailureDiagnostic } from '../contract';
+import { supportsDeliveryFormat, type GlbPerformanceMetrics } from '@ashfox/engine-core';
+import { BuildFailure, type Artifact, type FailureDiagnostic } from '../contract';
 import {
   evaluateGlbBudget,
   type CompiledProduct,
@@ -37,6 +37,15 @@ interface DeliveredTargetResult {
   readonly warnings: readonly FailureDiagnostic[];
 }
 
+function assertTargetForKind<K extends ProductKind>(
+  kind: K,
+  target: DeliveryTarget,
+): asserts target is DeliveryTarget<K> {
+  if (!supportsDeliveryFormat(kind, target.format)) {
+    throw new BuildFailure('export.format', target.name);
+  }
+}
+
 const deliverWithStrategy = async <TProduct extends CompiledProduct>(
   strategy: ProductDeliveryStrategy<TProduct>,
   target: DeliveryTarget,
@@ -44,6 +53,7 @@ const deliverWithStrategy = async <TProduct extends CompiledProduct>(
   context: DeliveryCompileContext,
 ): Promise<DeliveredTargetResult> => {
   strategy.assertGate(target.name, product, context.settings);
+  assertTargetForKind(strategy.kind, target);
   const { files, lineageTemplate, diagnostics } = await strategy.compileArtifacts(
     target,
     product,

@@ -16,24 +16,24 @@ import {
   type DeclaredPreviewSpec,
   type RawDeclaredPreview,
 } from './previewDecl';
+import {
+  isDeliveryFormat,
+  supportsDeliveryOption,
+  supportsDeliveryFormat,
+  type DeliveryFormat,
+  type DeliveryTargetOptions,
+} from './delivery';
 
-const DECLARED_OUTPUT_FORMATS = [
-  'glb',
-  'java_block',
-  'java_structure',
-  'geckolib5',
-  'bedrock',
-  'png',
-  'wav',
-] as const;
-
-type DeclaredOutputFormat = (typeof DECLARED_OUTPUT_FORMATS)[number];
-
-export interface DeclaredOutputSpec {
-  readonly format: DeclaredOutputFormat;
-  readonly namespace?: string;
-  readonly modelPath?: string;
-}
+/** Source declarations may omit Minecraft options; workspace exports resolve their defaults. */
+export type DeclaredOutputSpec = {
+  readonly [F in DeliveryFormat]: Readonly<{ format: F }> &
+    Partial<Pick<Extract<DeliveryTargetOptions, { format: F }>, 'namespace' | 'modelPath'>> &
+    Readonly<
+      Partial<
+        Record<Exclude<keyof DeliveryTargetOptions, 'format' | 'namespace' | 'modelPath'>, never>
+      >
+    >;
+}[DeliveryFormat];
 
 export interface AssetDeclarations {
   readonly outputs: readonly DeclaredOutputSpec[];
@@ -45,26 +45,19 @@ export interface RawDeclaredOutput {
   readonly attributes: Readonly<Record<string, unknown>>;
 }
 
-const FORMATS_BY_KIND: Readonly<Record<DeclaredAssetKind, readonly DeclaredOutputFormat[]>> = {
-  model: ['glb', 'java_block', 'geckolib5', 'bedrock'],
-  sprite: ['png'],
-  sound: ['wav'],
-  structure: ['java_structure', 'glb'],
-  vfx: ['glb'],
-  world: ['glb'],
+const DEFAULT_OUTPUTS_BY_KIND = {
+  model: [{ format: 'glb' }],
+  sprite: [{ format: 'png' }],
+  sound: [{ format: 'wav' }],
+  structure: [{ format: 'java_structure' }, { format: 'glb' }],
+  vfx: [{ format: 'glb' }],
+  world: [{ format: 'glb' }],
+} as const satisfies {
+  readonly [K in DeclaredAssetKind]: readonly Extract<
+    DeclaredOutputSpec,
+    { format: DeliveryTargetOptions<K>['format'] }
+  >[];
 };
-
-const DEFAULT_OUTPUTS_BY_KIND: Readonly<Record<DeclaredAssetKind, readonly DeclaredOutputSpec[]>> =
-  {
-    model: [{ format: 'glb' }],
-    sprite: [{ format: 'png' }],
-    sound: [{ format: 'wav' }],
-    structure: [{ format: 'java_structure' }, { format: 'glb' }],
-    vfx: [{ format: 'glb' }],
-    world: [{ format: 'glb' }],
-  };
-
-const DEFAULT_OUTPUT_ALLOWED = new Set(DECLARED_OUTPUT_FORMATS as readonly string[]);
 
 const collectOutputAttribute = (
   attributes: Record<string, unknown>,
@@ -144,12 +137,13 @@ export const parseOutputsTokens = (
     : parseOutputsBlockTokens(tokens, startIndex, file);
 
 const readNamespaceAttr = (
-  format: DeclaredOutputFormat,
-  val: unknown,
+  format: DeliveryFormat,
+  attributes: RawDeclaredOutput['attributes'],
   file: string,
 ): string | undefined => {
-  if (val === undefined) return undefined;
-  if (!['java_block', 'geckolib5', 'bedrock'].includes(format)) {
+  if (!Object.hasOwn(attributes, 'namespace')) return undefined;
+  const val = attributes.namespace;
+  if (!supportsDeliveryOption(format, 'namespace')) {
     failDecl(file, 'namespace requires Minecraft model format');
   }
   if (typeof val !== 'string' || !val.length) failDecl(file, 'namespace must be nonempty string');
@@ -157,12 +151,13 @@ const readNamespaceAttr = (
 };
 
 const readModelPathAttr = (
-  format: DeclaredOutputFormat,
-  val: unknown,
+  format: DeliveryFormat,
+  attributes: RawDeclaredOutput['attributes'],
   file: string,
 ): string | undefined => {
-  if (val === undefined) return undefined;
-  if (!['java_block', 'geckolib5', 'bedrock', 'glb'].includes(format)) {
+  if (!Object.hasOwn(attributes, 'path')) return undefined;
+  const val = attributes.path;
+  if (!supportsDeliveryOption(format, 'modelPath')) {
     failDecl(file, 'path is not supported for ' + format);
   }
   if (typeof val !== 'string' || !val.length) failDecl(file, 'path must be nonempty string');
@@ -175,11 +170,11 @@ const validateSingleOutput = (
   seen: Set<string>,
   file: string,
 ): DeclaredOutputSpec => {
-  if (!DEFAULT_OUTPUT_ALLOWED.has(raw.format)) {
+  if (!isDeliveryFormat(raw.format)) {
     failDecl(file, `Unknown output format "${raw.format}"`);
   }
-  const format = raw.format as DeclaredOutputFormat;
-  if (!FORMATS_BY_KIND[kind].includes(format)) {
+  const format = raw.format;
+  if (!supportsDeliveryFormat(kind, format)) {
     failDecl(file, `Output format "${format}" does not match ${kind} asset`);
   }
   if (seen.has(format)) failDecl(file, `Duplicate output format "${format}"`);
@@ -189,13 +184,13 @@ const validateSingleOutput = (
       failDecl(file, `Unknown output attribute "${attrKey}"`);
     }
   }
-  const namespace = readNamespaceAttr(format, raw.attributes.namespace, file);
-  const modelPath = readModelPathAttr(format, raw.attributes.path, file);
+  const namespace = readNamespaceAttr(format, raw.attributes, file);
+  const modelPath = readModelPathAttr(format, raw.attributes, file);
   return Object.freeze({
     format,
     ...(namespace !== undefined ? { namespace } : {}),
     ...(modelPath !== undefined ? { modelPath } : {}),
-  });
+  }) as DeclaredOutputSpec;
 };
 
 const defaultOutputsForKind = (kind: DeclaredAssetKind): readonly DeclaredOutputSpec[] =>

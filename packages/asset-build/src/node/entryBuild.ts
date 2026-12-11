@@ -1,5 +1,4 @@
 import {
-  javaBlockModelOptions,
   parseWorldSource,
   readDirectoryWorkspace,
   type AshfoxSettingsOverride,
@@ -74,17 +73,12 @@ export const toTargetSpecs = (
   plan: WorkspaceExecutionPlan,
 ): ReadonlyMap<string, readonly TargetExportSpec[]> => {
   const byEntry = new Map<string, TargetExportSpec[]>();
-  for (const target of [...plan.config.exports].sort((a, b) => compareText(a.name, b.name))) {
-    const key = entrySelectorKey(target.entry);
+  for (const { entry, ...target } of [...plan.config.exports].sort((a, b) =>
+    compareText(a.name, b.name),
+  )) {
+    const key = entrySelectorKey(entry);
     const list = byEntry.get(key) ?? [];
-    list.push({
-      name: target.name,
-      format: target.format,
-      directory: target.directory,
-      ...('namespace' in target && target.namespace ? { namespace: target.namespace } : {}),
-      ...('modelPath' in target && target.modelPath ? { modelPath: target.modelPath } : {}),
-      ...(target.format === 'java_block' ? javaBlockModelOptions(target) : {}),
-    });
+    list.push(target);
     byEntry.set(key, list);
   }
   return byEntry;
@@ -109,7 +103,7 @@ const buildEntryTask = (
       kind: 'build-sprite',
       configuration: entry.subConfigJson,
       files: entry.files,
-      targetNames: targets.map((t) => t.name),
+      targets,
       ...(settings ? { settings } : {}),
     };
   }

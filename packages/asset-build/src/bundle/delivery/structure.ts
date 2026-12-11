@@ -17,7 +17,7 @@ export const structureArtifactPaths = (name: string) => ({
 });
 
 const compileStructureArtifacts = async (
-  target: DeliveryTarget,
+  target: DeliveryTarget<'structure'>,
   product: ProductByKind['structure'],
   context: DeliveryCompileContext,
 ): Promise<DeliveryArtifacts> => {
@@ -32,7 +32,6 @@ const compileStructureArtifacts = async (
       ),
     };
   }
-  if (target.format !== 'glb') throw new BuildFailure('export.format', target.name);
   const bundle = await exportStructureGltfResolved(product.structure, target.name, {
     packageName: product.entry.packageName,
     entryName: product.entry.entryName,

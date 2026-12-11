@@ -65,36 +65,33 @@ const canonicalTextureResolver = (document: ProjectDocument): TextureResolver =>
   return resolve;
 };
 
-const modelAdapterForTarget = (target: DeliveryTarget): ExportAdapterInput => {
+const modelAdapterForTarget = (target: DeliveryTarget<'model'>): ExportAdapterInput => {
   if (target.format === 'java_block') {
     return {
       target: 'java_block',
-      namespace: target.namespace ?? 'ashfox',
-      modelPath: target.modelPath ?? target.name,
+      namespace: target.namespace,
+      modelPath: target.modelPath,
       ...javaBlockModelOptions(target),
     };
   }
   if (target.format === 'geckolib5' || target.format === 'bedrock') {
     return {
       target: target.format,
-      namespace: target.namespace ?? 'ashfox',
-      modelPath: target.modelPath ?? target.name,
+      namespace: target.namespace,
+      modelPath: target.modelPath,
     };
   }
   return {
     target: 'glb',
-    modelPath: target.modelPath || target.name,
+    modelPath: target.modelPath ?? target.name,
   };
 };
 
 const compileModelArtifacts = async (
-  target: DeliveryTarget,
+  target: DeliveryTarget<'model'>,
   product: ProductByKind['model'],
   context: DeliveryCompileContext,
 ): Promise<DeliveryArtifacts> => {
-  if (target.format === 'png' || target.format === 'wav' || target.format === 'java_structure') {
-    throw new BuildFailure('export.format', target.name);
-  }
   const opened = context.resolveModelProject
     ? context.resolveModelProject(product)
     : openModelProject(product, context.buildKey);

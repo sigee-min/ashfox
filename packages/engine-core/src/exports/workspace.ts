@@ -121,6 +121,7 @@ export const compileDirectoryWorkspace = (
     virtualLibraries,
     settings,
   );
+export { supportsDeliveryFormat, type DeliveryTargetOptions } from '../project/directory/delivery';
 export type {
   DirectoryExport,
   DirectoryWorkspace,

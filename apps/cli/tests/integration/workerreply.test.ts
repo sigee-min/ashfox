@@ -198,7 +198,10 @@ const assertBuildEntries = async (probe: Probe): Promise<void> => {
     {
       kind: 'build-sprite',
       ...showcaseFixture('iron_sword', 'sprites'),
-      targetNames: ['primary', 'secondary'],
+      targets: [
+        { ...target, format: 'png' },
+        { ...secondTarget, format: 'png' },
+      ],
     },
     {
       kind: 'build-structure',

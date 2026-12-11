@@ -47,10 +47,9 @@ export const hasVfxArtifacts = (name: string, files: ReadonlyMap<string, Uint8Ar
 };
 
 const compileVfxArtifacts = (
-  target: DeliveryTarget,
+  target: DeliveryTarget<'vfx'>,
   product: ProductByKind['vfx'],
 ): DeliveryArtifacts => {
-  if (target.format !== 'glb') throw new BuildFailure('export.format', target.name);
   const paths = vfxArtifactPaths(target.name);
   const files: Artifact[] = [
     { path: paths.glb, bytes: product.glb },

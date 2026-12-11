@@ -4,6 +4,7 @@ import {
   checkWorkspaceModularity,
   computeDirectoryBuildIdentity,
   readDirectoryWorkspace,
+  supportsDeliveryFormat,
   validateWorkspaceLayout,
   validateAssetDeclarations,
   type DirectoryFile,
@@ -54,15 +55,6 @@ export interface WorkspaceExecutionPlan {
   readonly entries: readonly PlannedEntry[];
   readonly fileHashByPath: ReadonlyMap<string, string>;
 }
-
-const EXPORT_FORMATS_BY_KIND: Readonly<Record<AssetEntryKind, readonly string[]>> = {
-  sprite: ['png'],
-  model: ['glb', 'java_block', 'geckolib5', 'bedrock'],
-  sound: ['wav'],
-  structure: ['java_structure', 'glb'],
-  vfx: ['glb'],
-  world: ['glb'],
-};
 
 const preparedSound = cacheShape.record({
   entryId: cacheShape.text,
@@ -157,7 +149,7 @@ const assertPlanExportsAndPacks = (
         `Missing compiled product for export "${target.name}".`,
       );
     }
-    if (!EXPORT_FORMATS_BY_KIND[entry.kind].includes(target.format)) {
+    if (!supportsDeliveryFormat(entry.kind, target.format)) {
       throw new BuildFailure(
         'export.format',
         `Export format does not match entry kind: ${target.name}`,

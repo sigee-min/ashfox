@@ -38,9 +38,7 @@ import {
   type BuildWorldChunkOutput,
 } from './worldChunkTask';
 
-export interface TargetExportSpec extends DeliveryTarget {
-  readonly directory: string;
-}
+export type TargetExportSpec = DeliveryTarget & Readonly<{ directory: string }>;
 
 export interface TargetOutput {
   readonly targetName: string;
@@ -74,7 +72,7 @@ export type WorkerTaskInput =
       readonly kind: 'build-sprite';
       readonly configuration: string;
       readonly files: readonly DirectoryFile[];
-      readonly targetNames: readonly string[];
+      readonly targets: readonly TargetExportSpec[];
       readonly settings?: AshfoxSettingsOverride;
     }
   | {
@@ -206,12 +204,12 @@ const runBuildSpriteTask = async (
   const product = checkSnapshot(makeTransientSnapshot(task.configuration, task.files)).products[0]!;
   if (product.kind !== 'sprite') throw new BuildFailure('workspace.compile', 'Expected sprite', 3);
   const targets: TargetOutput[] = [];
-  for (const targetName of task.targetNames) {
-    const delivered = await deliverProductTarget({ name: targetName, format: 'png' }, product, {
+  for (const target of task.targets) {
+    const delivered = await deliverProductTarget(target, product, {
       buildKey: LINEAGE_PLACEHOLDER_KEY,
       ...(task.settings ? { settings: task.settings } : {}),
     });
-    targets.push({ targetName, files: delivered.files });
+    targets.push({ targetName: target.name, files: delivered.files });
   }
   return {
     kind: 'build-entry',
