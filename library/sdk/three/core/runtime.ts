@@ -29,12 +29,13 @@ import type { AshfoxWorldHandle } from './worldTypes';
  * key must match the `assets.json` wire.
  */
 function readAshfoxManifest(doc: unknown, supplied: boolean): AshfoxManifest {
-  const wire =
-    supplied && typeof doc === 'object' && doc !== null
-      ? Object.fromEntries(Object.entries(doc).filter(([key]) => key !== 'baseUrl'))
-      : doc;
-  readGameAssetsManifest(wire);
-  return doc as AshfoxManifest;
+  if (supplied && typeof doc === 'object' && doc !== null) {
+    const wire = Object.fromEntries(Object.entries(doc).filter(([key]) => key !== 'baseUrl'));
+    const manifest = readGameAssetsManifest(wire);
+    if (manifest === wire) return doc as AshfoxManifest;
+    return 'baseUrl' in doc ? { ...manifest, baseUrl: (doc as AshfoxManifest).baseUrl } : manifest;
+  }
+  return readGameAssetsManifest(doc);
 }
 export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const loaderBridge = threeAdapter().loader;

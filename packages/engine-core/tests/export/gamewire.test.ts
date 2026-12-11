@@ -215,11 +215,10 @@ const testAcceptedSoundDuration = async (
   const expected = durationManifest(valid.map(([f]) => [f, f / RATE]));
   for (const validate of validators) assert.equal(validate(json), null);
   assert.equal(godotDocument(), JSON.stringify(expected), 'Godot exposes frame-derived durations');
-  assert.equal(readGameAssetsManifest(doc), doc);
-  assert.deepEqual(doc, expected);
-  const asset = readGameAssetManifest(JSON.parse(json)).assets[0]!;
-  assert.equal(asset.kind, 'sound');
-  assert.deepEqual(asset.variants, expected.assets[0]!.variants);
+  assert.deepEqual(readGameAssetsManifest(doc), expected);
+  assert.equal(JSON.stringify(doc), json, 'wire reader preserves the supplied document');
+  assert.deepEqual(readGameAssetManifest(doc), expected);
+  assert.equal(JSON.stringify(doc), json, 'pack reader preserves the supplied document');
   const runtime = createAshfoxRuntime({
     scene: new THREE.Scene(),
     manifestUrl: MANIFEST_URL,
@@ -233,6 +232,40 @@ const testAcceptedSoundDuration = async (
   } finally {
     runtime.dispose();
   }
+};
+
+const testFrozenSuppliedSoundDuration = async (): Promise<void> => {
+  const doc = durationManifest([[24000, 23999.5 / RATE]]);
+  const asset = doc.assets[0]!;
+  Object.freeze(asset.variants[0]);
+  Object.freeze(asset.variants);
+  Object.freeze(asset);
+  const supplied = Object.freeze({
+    ...doc,
+    assets: Object.freeze(doc.assets),
+    baseUrl: MANIFEST_URL,
+  });
+  const json = JSON.stringify(supplied);
+  const runtime = createAshfoxRuntime({ scene: new THREE.Scene(), manifest: supplied });
+  try {
+    assert.deepEqual(await runtime.getManifest(), {
+      ...durationManifest([[24000, 24000 / RATE]]),
+      baseUrl: MANIFEST_URL,
+    });
+    assert.equal(JSON.stringify(supplied), json, 'supplied manifest remains unchanged');
+  } finally {
+    runtime.dispose();
+  }
+};
+
+const testPackRejectedSoundDuration = (): void => {
+  const doc = durationManifest([[24000, 23999.5 / RATE]]);
+  doc.assets[0]!.files[0]!.byteLength += 2;
+  const json = JSON.stringify(doc);
+  // The wire accepts and normalizes this duration, but pack-only WAV integrity rejects it.
+  assert.doesNotThrow(() => readGameAssetsManifest(JSON.parse(json)));
+  assert.throws(() => readGameAssetManifest(doc), /WAV frame count mismatch/);
+  assert.equal(JSON.stringify(doc), json, 'pack rejection must not normalize the input');
 };
 
 const testRejectedSoundDuration = (
@@ -276,7 +309,9 @@ const testSoundDuration = async (gd: string, cs: string): Promise<void> => {
     unityValidator(cs),
   ];
   await testAcceptedSoundDuration(validators, () => godotDocument);
+  await testFrozenSuppliedSoundDuration();
   testRejectedSoundDuration(validators, () => godotDocument);
+  testPackRejectedSoundDuration();
 };
 
 const testManifestParity = async (): Promise<void> => {

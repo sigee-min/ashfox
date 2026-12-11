@@ -514,12 +514,11 @@ const gameSpriteAtlasError = (atlas: unknown): string | null =>
       wireRecordError(atlas.manifest, GAME_FILE_WIRE, 'spriteAtlas.manifest', true))
     : null);
 
-type SoundDurationFields = { readonly frames: number; durationSeconds: number };
+type SoundAssetWire = GameAssetWire & {
+  readonly variants: readonly GameSoundVariant[];
+};
 
-const gameAssetListError = (
-  assets: unknown,
-  soundVariants: (readonly SoundDurationFields[])[],
-): string | null => {
+const gameAssetListError = (assets: unknown, soundAssets: number[]): string | null => {
   if (!Array.isArray(assets) || assets.length === 0) return 'manifest.assets must be non-empty';
   const ids = new Set<string>();
   for (let i = 0; i < assets.length; i += 1) {
@@ -527,17 +526,14 @@ const gameAssetListError = (
     const error = gameAssetError(asset, `assets[${i}]`, ids);
     if (error !== null) return error;
     if (isWireRecord(asset) && asset.kind === 'sound') {
-      soundVariants.push(asset.variants as readonly SoundDurationFields[]);
+      soundAssets.push(i);
     }
   }
   return null;
 };
 
 /** Returns null for a valid game asset manifest, else the first wire violation. */
-const gameAssetsWireError = (
-  value: unknown,
-  soundVariants: (readonly SoundDurationFields[])[],
-): string | null => {
+const gameAssetsWireError = (value: unknown, soundAssets: number[]): string | null => {
   const error = wireRecordError(value, GAME_ASSETS_WIRE, 'manifest', true);
   if (error !== null || !isWireRecord(value)) return error;
   if (Object.hasOwn(value, 'sharedTextures')) {
@@ -548,7 +544,7 @@ const gameAssetsWireError = (
     const atlas = gameSpriteAtlasError(value.spriteAtlas);
     if (atlas !== null) return atlas;
   }
-  return gameAssetListError(value.assets, soundVariants);
+  return gameAssetListError(value.assets, soundAssets);
 };
 
 const failGameAssets = (message: string): never => {
@@ -558,9 +554,9 @@ const failGameAssets = (message: string): never => {
 function assertGameAssetsManifest(
   value: unknown,
   onFail: (message: string) => never,
-  soundVariants: (readonly SoundDurationFields[])[],
+  soundAssets: number[],
 ): asserts value is GameAssetsWire {
-  const error = gameAssetsWireError(value, soundVariants);
+  const error = gameAssetsWireError(value, soundAssets);
   if (error !== null) onFail(error);
 }
 
@@ -568,19 +564,31 @@ function assertGameAssetsManifest(
  * Validates a parsed `assets.json` against the canonical wire and nested
  * semantic schema. Any violation goes to `onFail`, which throws
  * `Game asset manifest: ...` by default. After successful validation, normalize
- * delivered sound durations in the parsed document to their authoritative frame counts.
+ * delivered sound durations to their authoritative frame counts without
+ * modifying the supplied document.
  */
 export const readGameAssetsManifest = (
   value: unknown,
   onFail: (message: string) => never = failGameAssets,
 ): GameAssetsWire => {
-  const soundVariants: (readonly SoundDurationFields[])[] = [];
-  assertGameAssetsManifest(value, onFail, soundVariants);
-  for (const variants of soundVariants) {
-    for (const variant of variants) {
+  const soundAssets: number[] = [];
+  assertGameAssetsManifest(value, onFail, soundAssets);
+  let assets: GameAssetWire[] | undefined;
+  for (const i of soundAssets) {
+    const asset = value.assets[i] as SoundAssetWire;
+    let variants: GameSoundVariant[] | undefined;
+    for (let j = 0; j < asset.variants.length; j += 1) {
+      const variant = asset.variants[j];
       const duration = variant.frames / GAME_SOUND_SAMPLE_RATE;
-      if (variant.durationSeconds !== duration) variant.durationSeconds = duration;
+      if (variant.durationSeconds === duration) continue;
+      variants ??= [...asset.variants];
+      variants[j] = { ...variant, durationSeconds: duration };
+    }
+    if (variants) {
+      assets ??= [...value.assets];
+      const normalized: SoundAssetWire = { ...asset, variants };
+      assets[i] = normalized;
     }
   }
-  return value;
+  return assets ? { ...value, assets } : value;
 };
