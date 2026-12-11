@@ -1,6 +1,7 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import type { GreedyMeshBuffers } from './worldBuffer';
 
 type ResolvedWaterBody = WorldProduct['water'][number];
 
@@ -239,7 +240,7 @@ export const hasDistinctWaterLooks = (product: WorldProduct): boolean =>
   product.water.length > 1 && getWaterBodyIndex(product).distinctLookCount > 1;
 
 /** Classifies a world-space water triangle centroid to its canonical look `product.water[]` index. */
-export const resolveWaterBodyIndexAt = (
+const resolveWaterBodyIndexAt = (
   product: WorldProduct,
   wx: number,
   wy: number,
@@ -255,4 +256,35 @@ export const resolveWaterBodyIndexAt = (
   if (freshIdx >= 0) return freshIdx;
   if (idx.seaIndex >= 0 && (marine >= 0.5 || wy <= idx.seaLevel + 0.35)) return idx.seaIndex;
   return bestLakeIdx >= 0 ? bestLakeIdx : Math.max(idx.seaIndex, 0);
+};
+
+const triangleMarineFraction = (
+  depth: readonly number[] | undefined,
+  vertCount: number,
+  a: number,
+  b: number,
+  c: number,
+): number => {
+  if (!depth || depth.length < vertCount) return 0;
+  const frac = (i: number): number => (depth[i]! > 0 ? depth[i]! - Math.floor(depth[i]!) : 0);
+  return (frac(a) + frac(b) + frac(c)) / 3;
+};
+
+/** Classifies a water mesh triangle `(a, b, c)` to its canonical look `product.water[]` index. */
+export const resolveTriangleWaterBody = (
+  buf: GreedyMeshBuffers,
+  product: WorldProduct,
+  a: number,
+  b: number,
+  c: number,
+  isCasc: boolean,
+  vertCount: number,
+): number => {
+  const cx = (buf.positions[a * 3]! + buf.positions[b * 3]! + buf.positions[c * 3]!) / 3;
+  const cy =
+    (buf.positions[a * 3 + 1]! + buf.positions[b * 3 + 1]! + buf.positions[c * 3 + 1]!) / 3;
+  const cz =
+    (buf.positions[a * 3 + 2]! + buf.positions[b * 3 + 2]! + buf.positions[c * 3 + 2]!) / 3;
+  const marine = triangleMarineFraction(buf.depth, vertCount, a, b, c);
+  return resolveWaterBodyIndexAt(product, cx, cy, cz, isCasc, marine);
 };

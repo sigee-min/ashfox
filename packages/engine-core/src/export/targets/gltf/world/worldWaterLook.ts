@@ -14,42 +14,7 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import type { GreedyMeshBuffers } from './worldBuffer';
-import type { PointExposureSampler } from './worldSkyExposure';
-import { hasDistinctWaterLooks, resolveWaterBodyIndexAt } from './worldWaterBody';
-
-/** Allocates empty chunk water mesh buffers (including optional sky-exposure channel). */
-export const createWaterMeshBuffers = (withSkyExposure: boolean): GreedyMeshBuffers => ({
-  positions: [],
-  normals: [],
-  uvs: [],
-  uv1: [],
-  depth: [],
-  cascade: [],
-  skyAccess: [],
-  ...(withSkyExposure ? { skyExposure: [] } : {}),
-  colors: [],
-  skipColors: true,
-  indices: [],
-});
-
-/** Populates per-vertex sky exposure on a finalized chunk water buffer from the chunk exposure field. */
-export const fillWaterSkyExposure = (
-  buf: GreedyMeshBuffers,
-  skyExposureSampler: PointExposureSampler | undefined,
-): void => {
-  if (!skyExposureSampler || !buf.skyExposure) return;
-  const vCount = buf.positions.length / 3;
-  for (let v = 0; v < vCount; v += 1) {
-    const i3 = v * 3;
-    const sampled = skyExposureSampler(
-      buf.positions[i3]!,
-      buf.positions[i3 + 1]! + 0.15,
-      buf.positions[i3 + 2]!,
-    );
-    const sub = buf.skyAccess && buf.skyAccess.length > v && buf.skyAccess[v]! < 0.999;
-    buf.skyExposure.push(sub ? 0 : Math.min(1, Math.max(0, sampled)));
-  }
-};
+import { hasDistinctWaterLooks, resolveTriangleWaterBody } from './worldWaterBody';
 
 /** One ripple tile per this many world metres on every water face (128 px / 8 m = 16 px/m). */
 const WATER_UV_METRES = WORLD_WATER_TUNING.uvMetres;
@@ -307,36 +272,6 @@ const splitSingleWaterBody = (buf: GreedyMeshBuffers): WaterBodySlice[] => {
     out.push({ bodyIndex: 0, isCascade: true, buf: split.cascade });
   }
   return out;
-};
-
-const triangleMarineFraction = (
-  depth: readonly number[] | undefined,
-  vertCount: number,
-  a: number,
-  b: number,
-  c: number,
-): number => {
-  if (!depth || depth.length < vertCount) return 0;
-  const frac = (i: number): number => (depth[i]! > 0 ? depth[i]! - Math.floor(depth[i]!) : 0);
-  return (frac(a) + frac(b) + frac(c)) / 3;
-};
-
-const resolveTriangleWaterBody = (
-  buf: GreedyMeshBuffers,
-  product: WorldProduct,
-  a: number,
-  b: number,
-  c: number,
-  isCasc: boolean,
-  vertCount: number,
-): number => {
-  const cx = (buf.positions[a * 3]! + buf.positions[b * 3]! + buf.positions[c * 3]!) / 3;
-  const cy =
-    (buf.positions[a * 3 + 1]! + buf.positions[b * 3 + 1]! + buf.positions[c * 3 + 1]!) / 3;
-  const cz =
-    (buf.positions[a * 3 + 2]! + buf.positions[b * 3 + 2]! + buf.positions[c * 3 + 2]!) / 3;
-  const marine = triangleMarineFraction(buf.depth, vertCount, a, b, c);
-  return resolveWaterBodyIndexAt(product, cx, cy, cz, isCasc, marine);
 };
 
 const getOrCreateWaterBucket = (

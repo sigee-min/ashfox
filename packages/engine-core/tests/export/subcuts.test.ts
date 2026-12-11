@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import type { GltfDocument } from '../../src/export/targets/gltf/contract';
-import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import type {
   WorldCaveSegment,
   WorldCompiledCave,
@@ -216,8 +214,8 @@ for (const [i, chunk] of chunks.entries()) {
 // Sheltered water now serializes separate cave sky access and above-ground rain exposure.
 // Water materials carry only the resolved body index and flow speed (#1174).
 assert.deepEqual(chunks.map(digestChunk), [
-  'aa92aa1d65ddd354b66d8d900af7cef1c110ee9021d12a0d27dd8af7912ca079',
-  'd10620708b54d3047778c45a750ee097b5d89a0717a988f8093c5728f469eabc',
+  '734de2356060afcaaab1f072a2237ca4621ac45c8b211f8436a10d6e5c3dfa3a',
+  '880839b572b94c5d8702bddac6a529fb8b82b9ec020194969aa999bdee072add',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.

@@ -4,6 +4,7 @@ import { emitSubterraneanWater } from './worldSubWater';
 import type { RegionDownsample } from './worldPyramid';
 import { RISER_DIRS, type RiserDir } from './worldRisers';
 import type { PointExposureSampler } from './worldSkyExposure';
+import { createWaterMeshBuffers, fillWaterSkyExposure } from './worldSkyExposure';
 import {
   emitWaterfallChutes,
   pushImpactCascadeQuad,
@@ -29,7 +30,6 @@ import {
   type RiserCornerAttrs,
 } from './worldWaterFlow';
 import { emitLodPerimeterSkirt, isChunkBorderEdge, waterRiserCorners } from './worldWaterHalo';
-import { createWaterMeshBuffers, fillWaterSkyExposure } from './worldWaterLook';
 
 const WATER_UV_METRES = 8;
 
