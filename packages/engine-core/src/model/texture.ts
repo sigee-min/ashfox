@@ -44,6 +44,62 @@ export interface TextureRaster {
   alphaMasks?: readonly TextureAlphaMask[];
 }
 
+const sealedCanonicalTextureRasters = new WeakSet<object>();
+
+/**
+ * Construct and seal a compiler-owned canonical TextureRaster whose inert
+ * plain-data ownership is established by engine-core.
+ */
+export const sealCanonicalTextureRaster = (raster: TextureRaster): TextureRaster => {
+  const sealed: TextureRaster = Object.freeze({
+    background: raster.background,
+    backgroundAlpha: raster.backgroundAlpha,
+    ...(raster.alphaMode !== undefined ? { alphaMode: raster.alphaMode } : {}),
+    canvasDetails: Object.freeze(
+      raster.canvasDetails.map((detail) =>
+        Object.freeze({
+          id: detail.id,
+          color: detail.color,
+          alpha: detail.alpha,
+          x: detail.x,
+          y: detail.y,
+          width: detail.width,
+          height: detail.height,
+        }),
+      ),
+    ),
+    ...(raster.alphaMasks !== undefined
+      ? {
+          alphaMasks: Object.freeze(
+            raster.alphaMasks.map((mask) =>
+              Object.freeze({
+                id: mask.id,
+                x: mask.x,
+                y: mask.y,
+                width: mask.width,
+                height: mask.height,
+                bits: mask.bits,
+              }),
+            ),
+          ),
+        }
+      : {}),
+  });
+  sealedCanonicalTextureRasters.add(sealed);
+  return sealed;
+};
+
+/**
+ * Register a freshly constructed, deeply frozen, typed-array-free snapshot
+ * raster produced by the export snapshot authority.
+ */
+export const registerSealedTextureRasterSnapshot = (raster: object): void => {
+  sealedCanonicalTextureRasters.add(raster);
+};
+
+export const isSealedCanonicalTextureRaster = (value: unknown): value is TextureRaster =>
+  typeof value === 'object' && value !== null && sealedCanonicalTextureRasters.has(value);
+
 /**
  * Strength of the baked AO in the ORM map's R channel. The single authority for glTF
  * `occlusionTexture.strength` and the preview's `aoMapIntensity`; texture AO lives only in

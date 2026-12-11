@@ -90,6 +90,7 @@
       "packages/engine-core/tests/export/jsonbundle.test.ts": 174,
       "packages/engine-core/tests/export/mcanimbudget.test.ts": 262,
       "packages/engine-core/tests/export/mcchildindex.test.ts": 647,
+      "packages/engine-core/tests/export/mctexturecache.test.ts": 66,
       "packages/engine-core/tests/export/mctexturecopy.test.ts": 66,
       "packages/engine-core/tests/export/meshopt.test.ts": 87,
       "packages/engine-core/tests/export/mirrorbake.test.ts": 264,
