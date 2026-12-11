@@ -12,6 +12,8 @@ import {
   collectUnreservedWallRuns,
   isWallCellReserved,
   isWallSpanUnreserved,
+  openingVerticalSpan,
+  openingWallCellSpan,
   subvoxelBox as box,
   wallStripBox as strip,
   type TileTuple,
@@ -34,7 +36,7 @@ const resolveClippedOpening = (
   wc: WallSpan,
   wallSkipCells: ReadonlySet<number>,
 ): ClippedOpening | null => {
-  const [opU0, opU1] = wc.alongX ? [op.from[0], op.to[0]] : [op.from[2], op.to[2]];
+  const [opU0, opU1] = openingWallCellSpan(op, wc.alongX);
   const runs = collectUnreservedWallRuns(wc, opU0, opU1, wallSkipCells);
   if (runs.length === 0) return null;
   return {
@@ -144,7 +146,7 @@ const emitWindowMillwork = (
   wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
-  const [y0, y1] = [op.from[1] * U, (op.to[1] + 1) * U];
+  const [y0, y1] = openingVerticalSpan(op);
   const trimTile = role === 'smithy' ? p[4] : p[2];
   // Deep projecting window sill ledge & apron
   emitRunStrips(
@@ -200,7 +202,7 @@ const emitDoorMillwork = (
   wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
-  const [y0, y1] = [Math.max(fy, op.from[1] * U), (op.to[1] + 1) * U];
+  const [y0, y1] = openingVerticalSpan(op, fy);
   const trimTile = role === 'smithy' ? p[4] : p[2];
   emitOpeningJambs(op, wc, clipped, 1.8, 0.4, y0, y1, 1.9, trimTile, 'molding_door', out);
   emitRunStrips(

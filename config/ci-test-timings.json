@@ -276,6 +276,7 @@
       "packages/engine-core/tests/program/villagetrees.test.ts": 42471,
       "packages/engine-core/tests/program/villagetrees2.test.ts": 43959,
       "packages/engine-core/tests/program/voxelkey.test.ts": 5,
+      "packages/engine-core/tests/program/wainscotclip.test.ts": 205,
       "packages/engine-core/tests/program/weather.test.ts": 4424,
       "packages/engine-core/tests/program/weatherexclude.test.ts": 467,
       "packages/engine-core/tests/program/weathersupport.test.ts": 3892,

@@ -13,6 +13,7 @@ export type BoxBounds6 = readonly [number, number, number, number, number, numbe
 export type TileTuple = readonly [string, string, string, string, string, string];
 type Layer = SubVoxelBoxIR['layer'];
 type BandTuple = readonly [string, number, number, number, number, string, string, Layer, string?];
+type VerticalSpan = readonly [number, number];
 
 export interface WallSpan {
   readonly wall: CardinalFacing;
@@ -80,6 +81,16 @@ export const roomWallCoords = (from: IntVec3, to: IntVec3): readonly WallSpan[] 
   ];
 };
 
+export const openingWallCellSpan = (
+  op: InteriorOpeningSpan,
+  alongX: boolean,
+): readonly [number, number] => (alongX ? [op.from[0], op.to[0]] : [op.from[2], op.to[2]]);
+
+export const openingVerticalSpan = (
+  op: InteriorOpeningSpan,
+  minY = -Infinity,
+): readonly [number, number] => [Math.max(minY, op.from[1] * U), (op.to[1] + 1) * U];
+
 export const isOpeningAt = (
   openings: readonly InteriorOpeningSpan[],
   wall: CardinalFacing,
@@ -90,7 +101,7 @@ export const isOpeningAt = (
   const ax = wall === 'north' || wall === 'south';
   return openings.some((op) => {
     if (op.wall !== wall) return false;
-    const [u0, u1] = ax ? [op.from[0], op.to[0]] : [op.from[2], op.to[2]];
+    const [u0, u1] = openingWallCellSpan(op, ax);
     return u >= u0 && u <= u1 && yHi >= op.from[1] && yLo <= op.to[1];
   });
 };
@@ -193,6 +204,61 @@ const emitPerimeterBand = (
   return out;
 };
 
+const mergeVerticalSpans = (spans: readonly VerticalSpan[]): readonly VerticalSpan[] => {
+  if (spans.length <= 1) return spans;
+  const sorted = [...spans].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const out: VerticalSpan[] = [sorted[0]!];
+  for (let i = 1; i < sorted.length; i += 1) {
+    const cur = sorted[i]!;
+    const prev = out[out.length - 1]!;
+    if (cur[0] <= prev[1]) out[out.length - 1] = [prev[0], Math.max(prev[1], cur[1])];
+    else out.push(cur);
+  }
+  return out;
+};
+
+const buildWallCellMask = (
+  wc: WallSpan,
+  openings: readonly InteriorOpeningSpan[],
+): ReadonlyMap<number, readonly VerticalSpan[]> => {
+  const raw = new Map<number, VerticalSpan[]>();
+  for (const op of openings) {
+    if (op.wall !== wc.wall) continue;
+    const [opU0, opU1] = openingWallCellSpan(op, wc.alongX);
+    const span = openingVerticalSpan(op);
+    const [u0, u1] = [Math.max(wc.uMin, opU0), Math.min(wc.uMax, opU1)];
+    if (span[1] <= span[0] || u1 < u0) continue;
+    for (let u = u0; u <= u1; u += 1) {
+      const list = raw.get(u);
+      if (list) list.push(span);
+      else raw.set(u, [span]);
+    }
+  }
+  const merged = new Map<number, readonly VerticalSpan[]>();
+  for (const [u, spans] of raw) merged.set(u, mergeVerticalSpans(spans));
+  return merged;
+};
+
+const clipVerticalSpan = (
+  y0: number,
+  y1: number,
+  blocked: readonly VerticalSpan[] | undefined,
+): readonly VerticalSpan[] => {
+  if (y1 <= y0) return [];
+  if (!blocked || blocked.length === 0) return [[y0, y1]];
+  const out: VerticalSpan[] = [];
+  let cursor = y0;
+  for (const [b0, b1] of blocked) {
+    if (b1 <= cursor) continue;
+    if (b0 >= y1) break;
+    if (b0 > cursor) out.push([cursor, b0]);
+    cursor = Math.max(cursor, b1);
+    if (cursor >= y1) break;
+  }
+  if (cursor < y1) out.push([cursor, y1]);
+  return out;
+};
+
 const emitWainscotCell = (
   wc: WallSpan,
   u: number,
@@ -201,6 +267,7 @@ const emitWainscotCell = (
   cy: number,
   style: WainscotStyle,
   p: TileTuple,
+  blocked: readonly VerticalSpan[] | undefined,
   out: SubVoxelBoxIR[],
 ): void => {
   const [u0, u1] = [u * U, (u + 1) * U];
@@ -224,17 +291,12 @@ const emitWainscotCell = (
             ['c', u0, u1, fy + 14.5, fy + 16.5, 2.0, p[2]],
           ];
   for (const [suf, a, b, y0, y1, dep, tl, ly, tn] of rows) {
-    out.push(
-      wallStripBox(
-        `ws_${wc.wall}_${u}_${suf}`,
-        wc,
-        [a, b, y0, y1, dep],
-        tl,
-        `wainscot_${style}`,
-        ly,
-        tn,
-      ),
-    );
+    const clipped = clipVerticalSpan(y0, y1, blocked);
+    for (const [idx, [cy0, cy1]] of clipped.entries()) {
+      const id =
+        clipped.length === 1 ? `ws_${wc.wall}_${u}_${suf}` : `ws_${wc.wall}_${u}_${suf}_${idx}`;
+      out.push(wallStripBox(id, wc, [a, b, cy0, cy1, dep], tl, `wainscot_${style}`, ly, tn));
+    }
   }
 };
 
@@ -251,11 +313,10 @@ export const emitWainscot = (
   if (style === 'none') return [];
   const [fy, cy, out] = [(fromY + 1) * U, toY * U, [] as SubVoxelBoxIR[]];
   for (const wc of walls) {
+    const wallMask = buildWallCellMask(wc, openings);
     for (let u = wc.uMin; u <= wc.uMax; u += 1) {
       if (isWallCellReserved(wc, u, wallSkipCells)) continue;
-      if (!isOpeningAt(openings, wc.wall, u, fromY + 1, fromY + 2)) {
-        emitWainscotCell(wc, u, fy, baseH, cy, style, p, out);
-      }
+      emitWainscotCell(wc, u, fy, baseH, cy, style, p, wallMask.get(u), out);
     }
   }
   return out;
