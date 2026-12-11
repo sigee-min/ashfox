@@ -516,6 +516,7 @@
       "apps/cli/tests/integration/docs.test.ts": 49735,
       "apps/cli/tests/integration/docs2.test.ts": 58971,
       "apps/cli/tests/integration/dxdev.test.ts": 11951,
+      "apps/cli/tests/integration/equipment.test.ts": 2757,
       "apps/cli/tests/integration/exports.test.ts": 22930,
       "apps/cli/tests/integration/exportwarn.test.ts": 5447,
       "apps/cli/tests/integration/forestcapture.test.ts#forest": 35684,

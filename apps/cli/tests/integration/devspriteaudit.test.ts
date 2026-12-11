@@ -142,7 +142,10 @@ const verifyStagePreview = async (
   const data = Buffer.from(expected).toString('base64');
   const evaluate = mock.method(renderer, 'evaluate', async (expression: string) => {
     if (expression.startsWith('AshfoxObserver.load(')) {
-      assert.equal(expression, 'AshfoxObserver.load(' + JSON.stringify({ png: data }) + ')');
+      assert.equal(
+        expression,
+        'AshfoxObserver.load(JSON.parse(' + JSON.stringify(JSON.stringify({ png: data })) + '))',
+      );
       return undefined;
     }
     return { mime: 'image/png', data };

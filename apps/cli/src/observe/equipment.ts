@@ -25,7 +25,12 @@ export const mergeEquipmentSpecs = (
     if (Object.prototype.hasOwnProperty.call(merged, slot)) {
       throw new BuildFailure('observe.arguments', `Duplicate equipment slot: ${slot}`, 2);
     }
-    merged[slot] = target;
+    Object.defineProperty(merged, slot, {
+      value: target,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return Object.keys(merged).length > 0 ? merged : undefined;
 };
@@ -146,7 +151,12 @@ export const resolveRenderEquipment = async (
   for (const [slot, target] of Object.entries(input.equipment).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   )) {
-    out[slot] = await resolveSingleEquipment(target, input, baseDir, executable, signal);
+    Object.defineProperty(out, slot, {
+      value: await resolveSingleEquipment(target, input, baseDir, executable, signal),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 };

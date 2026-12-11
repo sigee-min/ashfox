@@ -74,7 +74,12 @@ const addEquipSpec = (state: ParseState, raw: string): void => {
   if (Object.prototype.hasOwnProperty.call(state.equipment, slot)) {
     throw new BuildFailure('observe.arguments', `Duplicate --equip slot: ${slot}`, 2);
   }
-  state.equipment[slot] = target;
+  Object.defineProperty(state.equipment, slot, {
+    value: target,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
 };
 
 const applyValueToken = (
