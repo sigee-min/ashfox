@@ -96,7 +96,7 @@ const stairCase = (style: StairStyle, width: number, rise: number) => {
   names.forEach((name, i) => {
     const desc = describeBlockState(name);
     const [state] = physicsStates([name]);
-    const boxes = blockCollisionBoxes(desc, state!, [false, false, false, false]);
+    const boxes = blockCollisionBoxes(desc, state!);
     assert.equal(boxes.length === 0, desc.passable, `${name}: collider vs passable`);
     if (desc.climbable) assert.ok(desc.passable, `${name}: climbable must be passable`);
     if (desc.standable) assert.ok(!desc.passable, `${name}: standable must collide`);
@@ -111,12 +111,7 @@ const stairCase = (style: StairStyle, width: number, rise: number) => {
 {
   const shapeTop = (state: string) => {
     const desc = describeBlockState(state);
-    const boxes = blockCollisionBoxes(desc, physicsStates([state])[0]!, [
-      false,
-      false,
-      false,
-      false,
-    ]);
+    const boxes = blockCollisionBoxes(desc, physicsStates([state])[0]!);
     return { boxes, top: Math.max(0, ...boxes.map((b) => b.to[1])) / 16 };
   };
   assert.equal(shapeTop('minecraft:oak_slab[type=bottom]').top, 0.5);

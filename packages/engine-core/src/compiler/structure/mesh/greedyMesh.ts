@@ -41,8 +41,8 @@ import {
   writeQuadUvRotated,
   type CachedBlockState,
 } from './faceTexture';
-import { connectsShape, emitCulledGridShape, shapeBoxSpecs, type EmitCulledQuadFn } from './shapes';
-import { DIRS6, voxelAt } from '../gridQuery';
+import { emitCulledGridShape, shapeBoxSpecs, type EmitCulledQuadFn } from './shapes';
+import { DIRS6 } from '../gridQuery';
 import { emitArchitecturalTrims } from '../trim/trim';
 import { resolveStructureTrimProfile, resolveTrimProfileAt } from '../trim/trimProfile';
 import { emitInteriorBakedMeshes } from '../interior/mesh';
@@ -246,18 +246,6 @@ const greedyMeshFullBlocks = (g: GreedyState) => {
   return { rawFaces, mergedQuads };
 };
 
-const connectsNeighbor = (
-  ctx: MeshCtx,
-  x: number,
-  y: number,
-  z: number,
-  shape: BlockDescriptor['shape'],
-): boolean => {
-  if (y < 0 || y >= ctx.maxY) return false;
-  const v = voxelAt(ctx.grid, x, y, z);
-  return v > 0 && connectsShape(ctx.descriptors[v], shape);
-};
-
 const scanGridShapeRun = (
   ctx: MeshCtx,
   visited: Uint8Array,
@@ -297,7 +285,6 @@ const emitSingleNonFullVoxel = (
   visited: Uint8Array,
   emitShellQuad: EmitCulledQuadFn,
   emitIntQuad: EmitCulledQuadFn,
-  conns: [boolean, boolean, boolean, boolean],
   idx: number,
   v: number,
   desc: BlockDescriptor,
@@ -325,15 +312,11 @@ const emitSingleNonFullVoxel = (
     );
   }
   if (desc.glazed && g.windowCoverage?.[idx] === 1) return 0;
-  conns[0] = connectsNeighbor(ctx, x, y, z - 1, desc.shape);
-  conns[1] = connectsNeighbor(ctx, x, y, z + 1, desc.shape);
-  conns[2] = connectsNeighbor(ctx, x + 1, y, z, desc.shape);
-  conns[3] = connectsNeighbor(ctx, x - 1, y, z, desc.shape);
   const glow = desc.glazed && isNearEnclosedRoom(ctx.grid, x, y, z);
   const trimTile = resolveTrimProfileAt(ctx.grid, x, y, z, baseProfile).mullionTile;
   const targetBatches = interior ? g.intBatches : ctx.batches;
   let count = 0;
-  for (const spec of shapeBoxSpecs(desc, cached.parsed, cached.facing, conns, glow, trimTile)) {
+  for (const spec of shapeBoxSpecs(desc, cached.parsed, cached.facing, glow, trimTile)) {
     count += emitBoxSpecFaces(ctx, targetBatches, desc, cached, spec, x, y, z, scratch);
   }
   return count;
@@ -352,7 +335,6 @@ const emitNonFullBlocks = (
   baseProfile: ReturnType<typeof resolveStructureTrimProfile>,
 ): number => {
   const [w, _h, d] = g.ctx.grid.size;
-  const conns: [boolean, boolean, boolean, boolean] = [false, false, false, false];
   const visited = new Uint8Array(g.ctx.maxY * d * w);
   const emitShellQuad = makeEmitQuad(g.fullBatches, g.ctx.batches, g.repeatingKeys);
   const emitIntQuad = makeEmitQuad(g.intFullBatches, g.intBatches, g.intRepeatingKeys);
@@ -368,7 +350,6 @@ const emitNonFullBlocks = (
       visited,
       emitShellQuad,
       emitIntQuad,
-      conns,
       idx,
       v,
       g.ctx.descriptors[v]!,

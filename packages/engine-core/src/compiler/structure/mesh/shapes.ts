@@ -19,8 +19,6 @@ import {
 } from './subvoxel';
 import { rotateBox, type LocalBoxSpec } from './subvoxelBox';
 
-const NO_CONNS: readonly boolean[] = [false, false, false, false];
-
 interface GridSliceAxis {
   readonly dir: CubeFaceDirection;
   readonly axis: 0 | 1 | 2;
@@ -49,19 +47,16 @@ export const setVec3 = (out: [number, number, number], x: number, y: number, z: 
   out[2] = z;
 };
 
-const fenceBoxes = (
-  props: Readonly<Record<string, string>>,
-  conns: readonly boolean[],
-): readonly LocalBoxSpec[] => {
+const fenceBoxes = (props: Readonly<Record<string, string>>): readonly LocalBoxSpec[] => {
   const boxes: LocalBoxSpec[] = [{ from: [6, 0, 6], to: [10, 16, 10] }];
-  const segs: readonly [string, number, number, number, number, number, number][] = [
-    ['north', 0, 7, 0, 9, 6, 2],
-    ['south', 1, 7, 10, 9, 16, 1],
-    ['east', 2, 10, 7, 16, 9, 8],
-    ['west', 3, 0, 7, 6, 9, 4],
+  const segs: readonly [CardinalFacing, number, number, number, number, number][] = [
+    ['north', 7, 0, 9, 6, 2],
+    ['south', 7, 10, 9, 16, 1],
+    ['east', 10, 7, 16, 9, 8],
+    ['west', 0, 7, 6, 9, 4],
   ];
-  for (const [k, i, x0, z0, x1, z1, skipMask] of segs) {
-    if (props[k] !== 'true' && !conns[i]) continue;
+  for (const [k, x0, z0, x1, z1, skipMask] of segs) {
+    if (props[k] !== 'true') continue;
     boxes.push(
       { from: [x0, 6, z0], to: [x1, 9, z1], skipMask },
       { from: [x0, 12, z0], to: [x1, 15, z1], skipMask },
@@ -84,36 +79,19 @@ const armBox = (i: number, armR: number, inner: number, h: number, skip: boolean
   return skip ? { ...box, skipMask: mask } : box;
 };
 
-const armOn = (pVal: string | undefined, conn: boolean | undefined): boolean =>
-  pVal !== undefined ? pVal !== 'none' && pVal !== 'false' : Boolean(conn);
-
-/** Fence, wall and pane arm rule: an arm reaches a solid block or a block of the same shape. */
-export const connectsShape = (
-  neighbor: BlockDescriptor | undefined,
-  shape: BlockDescriptor['shape'],
-): boolean => neighbor !== undefined && (neighbor.solidOpaque || neighbor.shape === shape);
-
-export const ironBarsBoxes = (
-  props: Readonly<Record<string, string>>,
-  conns: readonly boolean[],
-): readonly LocalBoxSpec[] => {
+export const ironBarsBoxes = (props: Readonly<Record<string, string>>): readonly LocalBoxSpec[] => {
   const boxes: LocalBoxSpec[] = [{ from: [7, 0, 7], to: [9, 16, 9] }];
-  for (const [d, i] of ARM_SPECS)
-    if (armOn(props[d], conns[i])) boxes.push(armBox(i, 1, 1, 16, true));
+  for (const [d, i] of ARM_SPECS) if (props[d] === 'true') boxes.push(armBox(i, 1, 1, 16, true));
   return boxes;
 };
 
 /**
- * Minecraft wall: the 8px post only when `up` (absent `up`: unless the arms run straight through),
+ * Minecraft wall: the 8px post when `up` is not false,
  * arms 6px wide reaching the centre, 14px high (`low`) or 16px (`tall`).
  */
-const wallBoxes = (
-  props: Readonly<Record<string, string>>,
-  conns: readonly boolean[],
-): readonly LocalBoxSpec[] => {
-  const on = ARM_SPECS.map(([d, i]) => armOn(props[d], conns[i]));
-  const straight = on[0] === on[1] && on[2] === on[3] && on[0] !== on[2];
-  const post = props.up !== undefined ? props.up === 'true' : !straight;
+const wallBoxes = (props: Readonly<Record<string, string>>): readonly LocalBoxSpec[] => {
+  const on = ARM_SPECS.map(([d]) => props[d] === 'low' || props[d] === 'tall');
+  const post = props.up !== 'false';
   const boxes: LocalBoxSpec[] = post ? [{ from: [4, 0, 4], to: [12, 16, 12] }] : [];
   for (const [d, i] of ARM_SPECS) {
     if (!on[i]) continue;
@@ -143,25 +121,24 @@ type ShapeBuilder = (
   d: BlockDescriptor,
   p: ParsedBlockState,
   f: CardinalFacing,
-  c: readonly boolean[],
   g: boolean,
   trimTile: string,
 ) => readonly LocalBoxSpec[];
 const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeBuilder>> = {
   stair: (_d, p, f) => stairBoxes(p.properties, f),
   slab: (_d, p) => slabBoxes(p.properties),
-  fence: (_d, p, _f, c) => fenceBoxes(p.properties, c),
-  wall: (_d, p, _f, c) => wallBoxes(p.properties, c),
-  pane: (d, p, _f, c, glow, t) =>
-    d.glazed ? glassPaneBoxes(p, c, glow, t) : ironBarsBoxes(p.properties, c),
+  fence: (_d, p) => fenceBoxes(p.properties),
+  wall: (_d, p) => wallBoxes(p.properties),
+  pane: (d, p, _f, glow, t) =>
+    d.glazed ? glassPaneBoxes(p, glow, t) : ironBarsBoxes(p.properties),
   vine: (_d, p) => vineBoxes(p.properties),
-  door: (d, p, f, _c, _g, t) => doorBoxes(d, p.properties, f, t),
+  door: (d, p, f, _g, t) => doorBoxes(d, p.properties, f, t),
   lantern: (_d, p) => lanternBoxes(p.properties),
   torch: (_d, p, f) => torchBoxes(p.name, f),
   campfire: () => campfireBoxes(),
-  bed: (_d, p, f, _c, _g, t) => bedBoxes(p.properties, f, t),
+  bed: (_d, p, f, _g, t) => bedBoxes(p.properties, f, t),
   anvil: (_d, _p, f) => anvilBoxes(f),
-  table: (_d, _p, _f, _c, _g, t) => tableBoxes(t),
+  table: (_d, _p, _f, _g, t) => tableBoxes(t),
   chest: (_d, _p, f) => [
     { from: [1, 0, 1], to: [15, 14, 15] },
     rotateBox({ from: [7, 7, 0], to: [9, 11, 1] }, f),
@@ -174,16 +151,16 @@ const missingShape = (shape: BlockDescriptor['shape']): never => {
   throw new Error(`Block shape "${shape}" has no sub-block box builder.`);
 };
 
+/** Emits geometry from block state properties; connection directions are resolved by the solver. */
 export const shapeBoxSpecs = (
   desc: BlockDescriptor,
   parsed: ParsedBlockState,
   facing: CardinalFacing,
-  conns: readonly boolean[],
   interiorGlow = false,
   trimTile = '',
 ): readonly LocalBoxSpec[] =>
   STATIC_SHAPES[desc.shape] ??
-  DYNAMIC_SHAPES[desc.shape]?.(desc, parsed, facing, conns, interiorGlow, trimTile) ??
+  DYNAMIC_SHAPES[desc.shape]?.(desc, parsed, facing, interiorGlow, trimTile) ??
   missingShape(desc.shape);
 
 const occAt = (occ: Uint8Array, axis: 0 | 1 | 2, s: number, u: number, v: number): number =>
@@ -260,7 +237,7 @@ const readNeighborFaceMask = (
     return;
   }
   const ncached = ctx.parsedStates[nv]!;
-  fillVoxelGrid4(shapeBoxSpecs(ndesc, ncached.parsed, ncached.facing, NO_CONNS), NB_OCC_SCRATCH);
+  fillVoxelGrid4(shapeBoxSpecs(ndesc, ncached.parsed, ncached.facing), NB_OCC_SCRATCH);
   for (let v = 0; v < 4; v += 1)
     for (let u = 0; u < 4; u += 1)
       NB_FACE_SCRATCH[v * 4 + u] = occAt(NB_OCC_SCRATCH, cfg.axis, cfg.nbSlice, u, v);
@@ -455,7 +432,7 @@ export const emitCulledGridShape = (
   scratch: CulledShapeScratch,
   run?: GridRunSpan,
 ): number => {
-  fillVoxelGrid4(shapeBoxSpecs(desc, cached.parsed, cached.facing, NO_CONNS), SELF_OCC_SCRATCH);
+  fillVoxelGrid4(shapeBoxSpecs(desc, cached.parsed, cached.facing), SELF_OCC_SCRATCH);
   let count = 0;
   for (const cfg of GRID_SLICE_AXES) {
     count += emitGridAxisSlices(ctx, emitQuad, desc, cached, cfg, [x, y, z], scratch, run);

@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
 import type { CubeFaceDirection } from '../../src/model/scene';
-import { mirrorBlockState, parseBlockState } from '../../src/project/structure/state';
+import {
+  mirrorBlockState,
+  parseBlockState,
+  rotateBlockState,
+} from '../../src/project/structure/state';
+import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from '../../src/index';
+import type { IntVec3 } from '../../src/project/structure/contract';
+import type { StructureProduct } from '../../src/compiler/structure/contract';
+import {
+  blockCollisionBoxes,
+  cellCollisionBoxes,
+  gridCellSolids,
+  physicsStates,
+} from '../../src/compiler/structure/meta/blockPhysics';
 import {
   cacheBlockState,
   isPillarSideRotated,
@@ -10,15 +23,14 @@ import {
 import { FACE_CORNER_TABLE } from '../../src/compiler/structure/mesh/lighting';
 import { shapeBoxSpecs } from '../../src/compiler/structure/mesh/shapes';
 import { doorHingeCorner, torchBoxes } from '../../src/compiler/structure/mesh/subvoxel';
-import type { LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxelBox';
+import { rotateBox, type LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxelBox';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 
 const FACINGS = ['north', 'east', 'south', 'west'] as const;
-const NO_CONNS = [false, false, false, false];
 
-const boxesOf = (state: string, conns: readonly boolean[] = NO_CONNS): readonly LocalBoxSpec[] => {
+const boxesOf = (state: string): readonly LocalBoxSpec[] => {
   const cached = cacheBlockState(state);
-  return shapeBoxSpecs(describeBlockState(state), cached.parsed, cached.facing, conns);
+  return shapeBoxSpecs(describeBlockState(state), cached.parsed, cached.facing);
 };
 
 const extent = (boxes: readonly LocalBoxSpec[], axis: 0 | 1 | 2): readonly [number, number] => [
@@ -165,9 +177,9 @@ const testSubBlockUvContinuity = (): void => {
 };
 
 // #R7-16: a mirrored state's geometry is the mirrored geometry of the original.
-const occupancy = (boxes: readonly LocalBoxSpec[]): string => {
+const occupancy = (boxes: readonly LocalBoxSpec[], height = 16): string => {
   const cells: string[] = [];
-  for (let y = 0; y < 16; y += 1)
+  for (let y = 0; y < height; y += 1)
     for (let z = 0; z < 16; z += 1)
       for (let x = 0; x < 16; x += 1) {
         const [cx, cy, cz] = [x + 0.5, y + 0.5, z + 0.5];
@@ -228,9 +240,260 @@ const testMirrorChirality = (): void => {
   );
 };
 
+// #1038: solve once, then serialize, render and collide the same directional state.
+interface ConnectionCase {
+  readonly state: string;
+  readonly neighbors: readonly (string | null)[];
+  readonly expected: readonly string[];
+  readonly up?: string;
+  readonly above?: string;
+}
+
+const CONNECTION_CASES: readonly ConnectionCase[] = [
+  {
+    state: 'oak_fence',
+    neighbors: ['sea_lantern', 'spruce_fence', 'oak_leaves', 'stone'],
+    expected: ['true', 'true', 'false', 'true'],
+  },
+  {
+    state: 'oak_fence[north=false,east=true,south=false]',
+    neighbors: ['sea_lantern', null, 'spruce_fence', 'stone'],
+    expected: ['false', 'true', 'false', 'true'],
+  },
+  {
+    state: 'cobblestone_wall',
+    neighbors: ['sea_lantern', 'glass_pane', 'stone_brick_wall', 'glass'],
+    expected: ['low', 'low', 'low', 'none'],
+    up: 'true',
+  },
+  {
+    state: 'cobblestone_wall[north=none,east=tall,south=none,up=false]',
+    neighbors: ['stone', null, 'stone_brick_wall', 'stone'],
+    expected: ['none', 'tall', 'none', 'low'],
+    up: 'false',
+  },
+  {
+    state: 'glass_pane',
+    neighbors: ['sea_lantern', 'iron_bars', 'glass', 'oak_leaves'],
+    expected: ['true', 'true', 'true', 'false'],
+  },
+  {
+    state: 'glass_pane[north=false,east=true,south=false,west=false]',
+    neighbors: ['sea_lantern', null, 'glass_pane', 'stone'],
+    expected: ['false', 'true', 'false', 'false'],
+  },
+  {
+    state: 'iron_bars',
+    neighbors: ['stone', 'glass_pane', 'glass', 'lantern'],
+    expected: ['true', 'true', 'true', 'false'],
+  },
+  {
+    state: 'iron_bars[north=false,east=true,south=false,west=false]',
+    neighbors: ['stone', null, 'glass_pane', 'stone'],
+    expected: ['false', 'true', 'false', 'false'],
+  },
+  {
+    state: 'oak_fence',
+    neighbors: ['lantern', 'vine', 'glass', 'stone_pressure_plate'],
+    expected: ['false', 'false', 'false', 'false'],
+  },
+  {
+    state: 'cobblestone_wall',
+    neighbors: ['stone', null, 'stone_brick_wall', null],
+    expected: ['low', 'none', 'low', 'none'],
+    up: 'false',
+  },
+  {
+    state: 'cobblestone_wall',
+    neighbors: ['stone', null, 'stone_brick_wall', null],
+    expected: ['tall', 'none', 'tall', 'none'],
+    up: 'true',
+    above: 'stone',
+  },
+  {
+    state: 'oak_fence',
+    neighbors: [null, null, null, null],
+    expected: ['false', 'false', 'false', 'false'],
+  },
+];
+
+const OFFSETS: readonly (readonly [number, number])[] = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+];
+
+const centerOf = (i: number): IntVec3 =>
+  i === CONNECTION_CASES.length - 1 ? [0, 1, 0] : [4 * i + 2, 1, 2];
+
+const setBlock = ([x, y, z]: IntVec3, state: string): string =>
+  `set { at = (${x}b, ${y}b, ${z}b); block = "minecraft:${state}"; }`;
+
+const compileConnectionCases = (): StructureProduct => {
+  const ops = CONNECTION_CASES.flatMap(({ state, neighbors, above }, i) => {
+    const [x, y, z] = centerOf(i);
+    return [
+      setBlock([x, y, z], state),
+      ...(above ? [setBlock([x, y + 1, z], above)] : []),
+      ...neighbors.flatMap((neighbor, j) => {
+        const [dx, dz] = OFFSETS[j]!;
+        return neighbor === null ? [] : [setBlock([x + dx, y, z + dz], neighbor)];
+      }),
+    ];
+  });
+  const path = 'connections.ashfox';
+  const source = `ashfox 1 structure connections {
+    size = (${4 * CONNECTION_CASES.length}b, 4b, 5b);
+    ${ops.join('\n')}
+  }`;
+  return compileStructureUnits(
+    path,
+    new Map([[path, parseStructureSource(source, path)]]),
+    {},
+    (_o, s) => s,
+  );
+};
+
+const boxArms = (boxes: readonly LocalBoxSpec[]): readonly boolean[] => [
+  boxes.some((b) => b.from[2] === 0),
+  boxes.some((b) => b.to[0] === 16),
+  boxes.some((b) => b.to[2] === 16),
+  boxes.some((b) => b.from[0] === 0),
+];
+
+/** Inspect emitted quads inside the cell, excluding coplanar faces belonging to neighbors. */
+const meshArms = (product: StructureProduct, [x, y, z]: IntVec3): readonly boolean[] => {
+  const [w, , d] = product.grid.size;
+  const origin = [x - w / 2, y, z - d / 2];
+  const arms = [false, false, false, false];
+  for (const { positions } of product.bakedMesh.batches) {
+    for (let i = 0; i < positions.length; i += 12) {
+      const ranges = [0, 1, 2].map((axis) => {
+        const vals = [0, 3, 6, 9].map((j) => positions[i + j + axis]! - origin[axis]!);
+        return [Math.min(...vals), Math.max(...vals)] as const;
+      });
+      if (ranges.some(([lo, hi]) => lo < 0 || hi > 1)) continue;
+      const [[x0, x1], , [z0, z1]] = [ranges[0]!, ranges[1]!, ranges[2]!];
+      const interiorX = x0 > 0 && x1 < 1;
+      const interiorZ = z0 > 0 && z1 < 1;
+      arms[0] ||= interiorX && z0 === 0 && z1 > 0;
+      arms[1] ||= interiorZ && x1 === 1 && x0 < 1;
+      arms[2] ||= interiorX && z1 === 1 && z0 < 1;
+      arms[3] ||= interiorZ && x0 === 0 && x1 > 0;
+    }
+  }
+  return arms;
+};
+
+const collisionOf = (state: string): readonly LocalBoxSpec[] =>
+  blockCollisionBoxes(describeBlockState(state), physicsStates([state])[0]!);
+
+const testConnectionTransforms = (state: string): void => {
+  for (const [boxes, build] of [
+    [boxesOf(state), boxesOf],
+    [collisionOf(state), collisionOf],
+  ] as const) {
+    for (const [i, turn] of ([90, 180, 270] as const).entries()) {
+      assert.equal(
+        occupancy(build(rotateBlockState(state, turn)), 24),
+        occupancy(
+          boxes.map((b) => rotateBox(b, FACINGS[i + 1]!)),
+          24,
+        ),
+        `${state} rotation ${turn}`,
+      );
+    }
+    for (const axis of ['x', 'z'] as const) {
+      assert.equal(
+        occupancy(build(mirrorBlockState(state, axis)), 24),
+        occupancy(mirrorBoxes(boxes, axis), 24),
+        `${state} mirror ${axis}`,
+      );
+    }
+  }
+};
+
+const testSolvedConnections = (): void => {
+  const product = compileConnectionCases();
+  const { grid } = product;
+  const [w, , d] = grid.size;
+  const nbt = decodeStructureNbt(product.nbt);
+  const descriptors = grid.states.map(describeBlockState);
+  const states = physicsStates(grid.states);
+  const solidsAt = gridCellSolids(grid);
+  CONNECTION_CASES.forEach(({ expected, up, state: authored }, i) => {
+    const center = centerOf(i);
+    const [x, y, z] = center;
+    const state = grid.states[grid.voxels[(y * d + z) * w + x]!]!;
+    const { name, properties } = parseBlockState(state);
+    assert.deepEqual(
+      FACINGS.map((dir) => properties[dir]),
+      expected,
+      authored,
+    );
+    if (up !== undefined) assert.equal(properties.up, up);
+    const nbtBlock = nbt.blocks.find((b) => b.pos.every((v, axis) => v === center[axis]));
+    assert.ok(nbtBlock, authored);
+    assert.deepEqual(nbt.palette[nbtBlock.state], { Name: name, Properties: properties });
+    const arms = expected.map((v) => v === 'true' || v === 'low' || v === 'tall');
+    assert.deepEqual(boxArms(boxesOf(state)), arms, `${authored} shape boxes`);
+    assert.deepEqual(meshArms(product, center), arms, `${authored} rendered mesh`);
+    assert.deepEqual(
+      boxArms(cellCollisionBoxes(grid, descriptors, states, x, y, z)),
+      arms,
+      `${authored} collision boxes`,
+    );
+    assert.deepEqual(boxArms(solidsAt(x, y, z)), arms, `${authored} solid query`);
+    testConnectionTransforms(state);
+  });
+};
+
+const hasNorthCap = (product: StructureProduct, [x, y, z]: IntVec3): boolean => {
+  const [w, , d] = product.grid.size;
+  const origin = [x - w / 2, y, z - d / 2];
+  return product.bakedMesh.batches.some(({ positions, normals }) => {
+    for (let i = 0; i < positions.length; i += 12) {
+      if (normals[i + 2] !== -1) continue;
+      const [xs, ys, zs] = [0, 1, 2].map((a) =>
+        [0, 3, 6, 9].map((j) => positions[i + j + a]! - origin[a]!),
+      );
+      const onPlane = zs!.every((v) => v === 0) && Math.min(...xs!) > 0 && Math.max(...xs!) < 1;
+      if (onPlane && Math.min(...ys!) === 0 && Math.max(...ys!) === 1) return true;
+    }
+    return false;
+  });
+};
+
+const testAsymmetricPaneEndFaces = (): void => {
+  const path = 'asymmetric-panes.ashfox';
+  const pairs: readonly (readonly [string, string, boolean])[] = [
+    ['glass_pane[south=false]', 'glass_pane', true],
+    ['iron_bars[south=false]', 'iron_bars', true],
+    ['glass_pane', 'glass_pane', false],
+    ['iron_bars', 'iron_bars', false],
+  ];
+  const ops = pairs.flatMap(([a, b], i) => [
+    setBlock([2 * i + 1, 1, 1], a),
+    setBlock([2 * i + 1, 1, 2], b),
+  ]);
+  const source = `ashfox 1 structure asymmetric_panes { size = (9b, 3b, 4b); ${ops.join('\n')} }`;
+  const product = compileStructureUnits(
+    path,
+    new Map([[path, parseStructureSource(source, path)]]),
+    {},
+    (_o, s) => s,
+  );
+  pairs.forEach(([a, b, expected], i) =>
+    assert.equal(hasNorthCap(product, [2 * i + 1, 1, 2]), expected, `${a} -> ${b} north cap`),
+  );
+};
+
 testPillarAxis();
 testVine();
 testDoorSide();
 testWallUpTall();
 testSubBlockUvContinuity();
 testMirrorChirality();
+testSolvedConnections();
+testAsymmetricPaneEndFaces();

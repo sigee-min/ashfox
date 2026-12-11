@@ -232,17 +232,6 @@ export const vineBoxes = (props: Readonly<Record<string, string>>): readonly Loc
   return on.length > 0 ? on : VINE_FACES.slice(0, 4).map(([, b]) => b);
 };
 
-const paneConns = (
-  props: Readonly<Record<string, string>>,
-  conns: readonly boolean[],
-): readonly [boolean, boolean, boolean, boolean] => {
-  const on = (dir: string, idx: number): boolean => {
-    const pVal = props[dir];
-    return pVal !== undefined ? pVal !== 'none' && pVal !== 'false' : Boolean(conns[idx]);
-  };
-  return [on('north', 0), on('south', 1), on('east', 2), on('west', 3)];
-};
-
 const paneCullBox = (
   x0: number,
   y0: number,
@@ -286,11 +275,16 @@ const appendPaneMullions = (
 
 export const glassPaneBoxes = (
   parsed: ParsedBlockState,
-  conns: readonly boolean[],
   glow: boolean,
   trimTile: string,
 ): readonly LocalBoxSpec[] => {
-  const [n, s, e, w] = paneConns(parsed.properties, conns);
+  const p = parsed.properties;
+  const [n, s, e, w] = [
+    p.north === 'true',
+    p.south === 'true',
+    p.east === 'true',
+    p.west === 'true',
+  ];
   const gTile = glow ? 'window_glow' : 'glass';
   const g = (x0: number, z0: number, x1: number, z1: number) =>
     paneCullBox(x0, 0, z0, x1, 16, z1, gTile, 'cutout', glow);
