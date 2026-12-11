@@ -12,7 +12,7 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
-import { clearPathOf, snapshotOf, solidsOf } from '../support/interior';
+import { snapshotOf, solidsOf } from '../support/interior';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -42,12 +42,11 @@ const makeRoomAndAudit = (
   };
   const compiled = compileInteriorProps(props, room.style_dna, room.seed);
   const circulation = snapshotOf(room, compiled.boxes);
-  const clr = clearPathOf(room, compiled.boxes, compiled.hooks);
   const ir: InteriorSubVoxelIR = {
     room_id: room.room_id,
     units_per_block: 16,
     boxes: compiled.boxes,
-    clear_path_cells: clr.clear_path_cells,
+    clear_path_cells: circulation.clear_path_cells,
     corbel_blocked_cells: [],
   };
   const meta: PlayableInteriorMeta = {
@@ -55,8 +54,8 @@ const makeRoomAndAudit = (
     room_id: room.room_id,
     acoustic_space: 'timber_room',
     hooks: compiled.hooks,
-    clear_path_cells: clr.clear_path_cells,
-    walkable_ratio: clr.walkable_ratio,
+    clear_path_cells: circulation.clear_path_cells,
+    walkable_ratio: circulation.walkable_ratio,
   };
   return evaluateInteriorAudit({
     room,

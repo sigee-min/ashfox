@@ -59,7 +59,7 @@ structure modern_corner_cafe {
           ceiling = coffered;
           strip_light_color = "#ffd599";
         }
-        alcove cafe_niche { kind = display; wall = north; width = 2; height = 2; }
+        alcove cafe_niche { kind = display; wall = north; at = 0; width = 1; height = 2; }
         alcove cafe_niche_w { kind = display; wall = west; width = 2; height = 2; }
         l_counter espresso_bar { on = nw; size = (4, 2); }
         centerpiece {
@@ -107,7 +107,7 @@ structure modern_corner_cafe {
           strip_light_color = "#fff1d0";
         }
         alcove studio_niche { kind = display; wall = north; width = 2; height = 2; }
-        alcove studio_shelf_niche { kind = display; wall = west; width = 2; height = 2; }
+        alcove studio_shelf_niche { kind = display; wall = west; at = 0; width = 1; height = 2; }
         study_nook studio_desk { on = nw; }
         centerpiece {
           on = center;
@@ -118,7 +118,8 @@ structure modern_corner_cafe {
         wall_shelf studio_shelf { on = north; size = (1, 1); }
         pendant studio_light { on = center; drop = 0.5; }
         drapery curtains { on = windows; tieback = true; color = "#c8b8a0"; }
-        drapery banner { on = ceiling_span; color = "#98aec2"; }
+        // Keep both side windows clear of the suspended banner (1/16b coordinates).
+        drapery banner { on = ceiling_span; from = (56, 124, 80); to = (120, 124, 80); color = "#98aec2"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }
       }
     }

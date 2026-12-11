@@ -82,7 +82,7 @@ structure blacksmith {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = beamed; }
-        alcove shop_hearth { kind = fireplace; wall = north; width = 2; height = 2; }
+        alcove shop_hearth { kind = fireplace; wall = north; at = 3; width = 2; height = 2; }
         corner {
           on = nw;
           cabinet { size = (1, 1); }
@@ -101,7 +101,7 @@ structure blacksmith {
     facade smithy.east { arch { at = center; width = 2b; height = 3b; frame = timber; lintel = beam; } }
     facade smithy.south { arcade { at = center; width = 3b; height = 3b; frame = deepslate; lintel = beam; } }
     facade smithy.west { arcade { at = 2b; width = 3b; height = 3b; frame = deepslate; lintel = beam; } }
-    facade smithy.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = bars; recess = 1b; sill = sill; lintel = beam; } }
+    facade smithy.north { window { at = 0b; width = 2b; height = 2b; y_offset = 1b; glass = bars; recess = 1b; sill = sill; lintel = beam; } }
     facade shop.south {
       door {
         at = center; width = 1b; height = 2b; block = door; hinge = left; frame = timber; lintel = beam;
@@ -123,7 +123,8 @@ structure blacksmith {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = open_truss; }
-        alcove loft_niche { kind = display; wall = north; width = 2; height = 2; }
+        // The loft's west wall is blank; keep the north window clear of the display casing.
+        alcove loft_niche { kind = display; wall = west; at = 3; width = 2; height = 2; }
         wall_line {
           on = west;
           bed smith_bed { size = (1, 2); }

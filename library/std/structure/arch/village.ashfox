@@ -47,8 +47,8 @@ module village {
         interior {
           dna { arch = rustic; mood = warm_hearth; }
           architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
-          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
-          alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
+          alcove west_niche { kind = display; wall = west; at = 0; width = 1; height = 2; }
+          alcove east_niche { kind = display; wall = east; at = 0; width = 1; height = 2; }
           hearth_lounge cottage_hearth { on = nw; }
           corner {
             on = sw;
@@ -84,7 +84,7 @@ module village {
         interior {
           dna { arch = rustic; mood = warm_hearth; }
           architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
-          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
+          alcove west_niche { kind = display; wall = west; at = 0; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
           alcove cottage_hearth { kind = fireplace; wall = north; width = 2; height = 2; }
           study_nook cottage_desk { on = ne; }
@@ -102,8 +102,11 @@ module village {
         window { at = 1b; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = oak_beam; }
       }
       facade hearth_sides {
-        on = [hearth.west, hearth.north];
+        on = [hearth.west];
         window { at = center; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = oak_beam; }
+      }
+      facade hearth.north {
+        window { at = 3b; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = oak_beam; }
       }
     }
     floor loft {
@@ -351,7 +354,7 @@ module village {
         interior {
           dna { arch = rustic; mood = warm_hearth; }
           architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
-          alcove west_niche { kind = display; wall = west; width = 1; height = 2; }
+          alcove supply_niche { kind = display; wall = east; at = 0; width = 1; height = 2; }
           alcove east_niche { kind = display; wall = east; width = 1; height = 2; }
           hearth_lounge farm_hearth { on = nw; }
           corner {

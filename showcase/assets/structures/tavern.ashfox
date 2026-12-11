@@ -118,8 +118,12 @@ structure tavern {
       bay_window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = glass; frame = timber; sill = sill; lintel = roof_stair; stained_glass_color = "#ffb347"; }
     }
     facade facade_1 {
-      on = [taproom.north, taproom.east, taproom.west];
+      on = [taproom.east, taproom.west];
       window { symmetric = 1b; width = 2b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; sill = sill; shutter = shutter; lintel = beam; }
+    }
+    facade taproom.north {
+      window { at = 4b; width = 2b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; sill = sill; shutter = shutter; lintel = beam; }
+      window { at = 11b; width = 2b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; sill = sill; shutter = shutter; lintel = beam; }
     }
     facade snug.east {
       window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
@@ -149,7 +153,8 @@ structure tavern {
         }
         study_nook hall_desk { on = se; }
         pendant inn_hall_light { on = center; drop = 0.75; }
-        drapery banner { on = ceiling_span; color = "#8b2d2d"; }
+        // Inset the banner span from the side-window approaches (1/16b coordinates).
+        drapery banner { on = ceiling_span; from = (56, 140, 88); to = (232, 140, 88); color = "#8b2d2d"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
     }

@@ -5,10 +5,7 @@ import type {
 import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
 import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
-import {
-  buildCirculationSnapshot,
-  validateClearPath,
-} from '../../src/compiler/structure/interior/solverPath';
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import { gridCellSolids } from '../../src/compiler/structure/meta/blockPhysics';
 
@@ -50,9 +47,3 @@ export const solidsOf = (room: InteriorRoomInput) => {
   const states = ['minecraft:air', 'minecraft:oak_planks', 'minecraft:oak_slab[type=bottom]'];
   return gridCellSolids({ size, voxels, states });
 };
-
-export const clearPathOf = (
-  room: InteriorRoomInput,
-  boxes: readonly SubVoxelBoxIR[],
-  hooks: Parameters<typeof validateClearPath>[3] = [],
-) => validateClearPath(room, snapshotOf(room, boxes), boxes, hooks);

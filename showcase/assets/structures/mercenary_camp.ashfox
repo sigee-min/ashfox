@@ -88,7 +88,8 @@ structure mercenary_camp {
         platform captain_dais {
           on = ne; size = (2, 3); height = 0.25b; step_facing = west;
         }
-        alcove map_niche { kind = display; wall = west; at = 2; width = 2; height = 2; }
+        // Keep the projected niche and its casing between the paired vents.
+        alcove map_niche { kind = display; wall = west; at = 3; width = 1; height = 2; }
         centerpiece {
           on = center;
           table war_table { size = (2, 1); }
@@ -108,7 +109,8 @@ structure mercenary_camp {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = open_truss; }
-        alcove arms_niche { kind = display; wall = east; at = 3; width = 2; height = 2; }
+        // The blank north wall leaves the side vents and south arch unobstructed.
+        alcove arms_niche { kind = display; wall = north; at = 1; width = 1; height = 2; }
         corner {
           on = nw;
           bed camp_cot { size = (1, 2); }
@@ -136,7 +138,8 @@ structure mercenary_camp {
           on = se; size = (2, 1); height = 0.25b; step_facing = north;
           grain_sacks camp_rations { size = (1, 1); }
         }
-        alcove ledger_niche { kind = display; wall = north; at = 3; width = 2; height = 2; }
+        // Keep the ledger display on the blank wall opposite the entry arch.
+        alcove ledger_niche { kind = display; wall = west; at = 1; width = 1; height = 2; }
         wall_line {
           on = west;
           barrel_rack { size = (2, 1); }
@@ -159,10 +162,15 @@ structure mercenary_camp {
     }
     facade tent_vents {
       on = [command_tent.east, command_tent.west];
-      window { symmetric = 2b; width = 1b; height = 1b; y_offset = 1b; glass = vent; sill = sill; shutter = flap; lintel = ridge_pole; }
+      window { symmetric = 1b; width = 1b; height = 1b; y_offset = 1b; glass = vent; sill = sill; shutter = flap; lintel = ridge_pole; }
     }
+    // Offset the barracks vents from the suspended banner at the room center.
     facade side_vents {
-      on = [barracks_tent.east, barracks_tent.west, supply_tent.north, supply_tent.south];
+      on = [barracks_tent.east, barracks_tent.west];
+      window { at = 3b; width = 1b; height = 1b; y_offset = 1b; glass = vent; sill = sill; shutter = flap; lintel = ridge_pole; }
+    }
+    facade supply_vents {
+      on = [supply_tent.north, supply_tent.south];
       window { at = center; width = 1b; height = 1b; y_offset = 1b; glass = vent; sill = sill; shutter = flap; lintel = ridge_pole; }
     }
   }

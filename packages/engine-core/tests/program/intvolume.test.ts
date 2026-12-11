@@ -303,7 +303,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
   };
   const solved = solveRoom(regRoom);
   assert.ok(
-    !solved.clearance.clear_path_cells.some((c) => c[0] === 1 && c[2] === 3) &&
+    !solved.circulation.clear_path_cells.some((c) => c[0] === 1 && c[2] === 3) &&
       solved.placed_props[0]!.nudged,
   );
   const nbt = lowerInteriorToVanillaNbt(regRoom);
@@ -346,7 +346,8 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
   ]);
   const screenSolved = solveRoom(screenRoom);
   assert.ok(
-    screenSolved.clearance.passed && screenSolved.clearance.clear_path_cells.some((c) => c[2] < 5),
+    screenSolved.circulation.passed &&
+      screenSolved.circulation.clear_path_cells.some((c) => c[2] < 5),
   );
 
   const nestedVols: InteriorRoomInput['volumes'][number][] = [];
@@ -415,7 +416,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
   const clampedVol = buildSculptedVolumes({ ...screenRoom, volumes: [bigPart] });
   assert.ok(clampedVol.boxes.length <= 9 && clampedVol.boxes.length > 0);
   const colonnadeSolved = solveRoom({ ...screenRoom, volumes: [colPart], props: [] });
-  assert.ok(colonnadeSolved.clearance.clear_path_cells.some((c) => c[0] === 2 && c[2] === 5));
+  assert.ok(colonnadeSolved.circulation.clear_path_cells.some((c) => c[0] === 2 && c[2] === 5));
   const mezStack = solveRoom({
     ...screenRoom,
     volumes: [
@@ -456,15 +457,15 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     ...splitBase,
     volumes: [{ ...colPart, id: 'wall', style: 'screen', doorway_width: 0 }],
   });
-  assert.ok(!splitSolved.clearance.passed && splitSolved.clearance.blocked_opening_count >= 1);
-  assert.ok(splitSolved.clearance.clear_path_cells.every((c) => c[2] < 5));
+  assert.ok(!splitSolved.circulation.passed && splitSolved.circulation.blocked_opening_count >= 1);
+  assert.ok(splitSolved.circulation.clear_path_cells.every((c) => c[2] < 5));
   for (const s of ['sliding_shoji', 'fusuma'] as const) {
     const mv = {
       ...splitBase,
       volumes: [{ ...colPart, id: s, style: s, doorway_width: 2, open_ratio: 1 }],
     };
     const mvSolved = solveRoom(mv);
-    assert.ok(mvSolved.clearance.passed && mvSolved.clearance.blocked_opening_count === 0);
+    assert.ok(mvSolved.circulation.passed && mvSolved.circulation.blocked_opening_count === 0);
   }
 };
 

@@ -3,8 +3,11 @@ import path from 'node:path';
 import type {
   InteriorPropSpec,
   InteriorRoomInput,
+  InteriorSubVoxelIR,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
+import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
+import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import { evaluateInteriorCirculationGates } from '../../src/compiler/structure/interior/circulation';
 import { compileEvaluatedInteriors } from '../../src/compiler/structure/interior/compile';
 import { indexRoomFixtures } from '../../src/compiler/structure/interior/roomFixtures';
@@ -16,7 +19,7 @@ import type {
 import { createEvalState } from '../../src/compiler/structure/weather/weathering';
 import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from '../../src/index';
 import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
-import { clearPathOf, snapshotOf, solveRoom } from '../support/interior';
+import { shellOf, snapshotOf, solidsOf, solveRoom } from '../support/interior';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -107,9 +110,31 @@ const testRotatedHouseAgreement = (): void => {
     );
     for (const room of interiors) {
       // The audited path is exactly the walkability of the final emitted geometry, panes included.
-      const snapshot = snapshotOf(room.input, room.ir.boxes);
+      // Compiled input preserves authored placements; reproduce the resolved footprint
+      // before validating the final geometry, and verify it matches the emitted hooks.
+      const solved = solveRoom(room.input, shellOf(room.input).boxes);
+      const isAccessHook = (h: (typeof solved.hooks)[number]) =>
+        h.kind === 'sit' || h.kind === 'station';
+      assert.deepEqual(
+        solved.hooks.filter(isAccessHook),
+        room.playable_meta.hooks.filter(isAccessHook),
+        label,
+      );
+      const snapshot = snapshotOf(solved.resolved_room, room.ir.boxes);
       assert.deepEqual(room.ir.clear_path_cells, snapshot.clear_path_cells, label);
       assert.equal(room.playable_meta.clear_path_cells, room.ir.clear_path_cells);
+      assert.equal(room.audit.metrics.min_headroom_b, snapshot.min_headroom_b, label);
+      assert.equal(room.audit.metrics.blocked_opening_count, snapshot.blocked_opening_count, label);
+      assert.equal(
+        room.audit.hard_gates.find((g) => g.id === 'canonical_clearance')!.passed,
+        snapshot.passed,
+        label,
+      );
+      assert.equal(
+        room.audit.hard_gates.find((g) => g.id === 'vanilla_clearance')!.passed,
+        room.nbt_lowering.clearance.passed,
+        label,
+      );
       const gates = evaluateInteriorCirculationGates(room.input, snapshot);
       for (const g of gates) {
         assert.deepEqual(
@@ -187,11 +212,68 @@ const beam = (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
   semantic_tag: 'ceiling_beam',
 });
 
+const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) => {
+  const circulation = snapshotOf(room, boxes);
+  const ir: InteriorSubVoxelIR = {
+    room_id: room.room_id,
+    units_per_block: 16,
+    boxes,
+    clear_path_cells: circulation.clear_path_cells,
+    corbel_blocked_cells: [],
+  };
+  const audit = evaluateInteriorAudit({
+    room,
+    ir,
+    circulation,
+    solids: solidsOf(room),
+    sunShafts: [],
+    playableMeta: emitPlayableInteriorMeta(room, ir, []),
+  });
+  assert.equal(audit.metrics.min_headroom_b, circulation.min_headroom_b);
+  assert.equal(audit.metrics.blocked_opening_count, circulation.blocked_opening_count);
+  assert.equal(
+    audit.hard_gates.find((g) => g.id === 'canonical_clearance')!.passed,
+    circulation.passed,
+  );
+  assert.ok(!audit.hard_gates.some((g) => g.id.startsWith('vanilla_')), 'no target supplied');
+  return { circulation, audit };
+};
+
+const testRotatedRequiredHeadroom = (): void => {
+  assert.equal(auditGeometry(BASE_ROOM, []).circulation.min_headroom_b, 4);
+  // The raw box is south of the second door. Yaw moves it across the inward threshold.
+  const overhead = (height16: number, yaw: number): SubVoxelBoxIR => ({
+    ...beam(7, 3, height16),
+    to_16: [144, 80, 64],
+    pivot_16: [144, 16 + height16, 40],
+    rotation_y_deg: yaw,
+  });
+  const unrotated = auditGeometry(BASE_ROOM, [overhead(31, 0)]).circulation;
+  assert.equal(unrotated.blocked_opening_count, 0);
+  assert.ok(unrotated.passed);
+  const exact = auditGeometry(BASE_ROOM, [overhead(32, 90)]).circulation;
+  assert.equal(exact.min_headroom_b, 2);
+  assert.ok(exact.passed);
+  const low = auditGeometry(BASE_ROOM, [overhead(31, 90)]);
+  assert.equal(low.circulation.min_headroom_b, 31 / 16);
+  assert.equal(low.circulation.blocked_opening_count, 1);
+  assert.ok(low.circulation.clear_path_cells.length > 0);
+  assert.ok(!low.circulation.clear_path_cells.some(([x, , z]) => x === 8 && z === 1));
+  assert.equal(low.audit.hard_gates.find((g) => g.id === 'canonical_headroom')!.passed, false);
+  assert.equal(low.audit.hard_gates.find((g) => g.id === 'unblocked_openings')!.passed, false);
+  const clearance = low.audit.hard_gates.find((g) => g.id === 'canonical_clearance')!;
+  assert.equal(clearance.passed, false);
+  assert.match(clearance.message, /1 blocked opening/);
+  assert.match(clearance.message, /1.94b headroom/);
+  assert.match(clearance.message, /reachable cell/);
+};
+
 const testHeadroomAndReachabilityShareOneAnswer = (): void => {
   const verdict = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) => {
-    const gates = evaluateInteriorCirculationGates(room, snapshotOf(room, boxes));
+    const report = snapshotOf(room, boxes);
+    const gates = evaluateInteriorCirculationGates(room, report);
     return {
-      report: clearPathOf(room, boxes),
+      report,
       failed: gates.filter((g) => !g.passed).map((g) => g.id),
     };
   };
@@ -226,8 +308,11 @@ const testHeadroomAndReachabilityShareOneAnswer = (): void => {
   const { regions } = solved.circulation;
   assert.deepEqual([...new Set(regions)].sort(), [0, 1, 2, 3]);
   assert.ok(solved.circulation.clear_path_cells.every((c) => c[2] > 7));
-  assert.equal(solved.clearance.clear_path_cells, solved.circulation.clear_path_cells);
-  assert.equal(solved.clearance.blocked_opening_count, 1);
+  assert.equal(solved.circulation.blocked_opening_count, 1);
+  const crossZone = auditGeometry(split, solved.boxes);
+  assert.equal(crossZone.audit.metrics.blocked_opening_count, 1);
+  assert.equal(crossZone.audit.hard_gates.find((g) => g.id === 'clear_path_bfs')!.passed, false);
+  assert.equal(crossZone.circulation.passed, false);
   const gate = evaluateInteriorCirculationGates(split, solved.circulation).find(
     (g) => g.id === 'door_to_stair_disconnected',
   )!;
@@ -382,6 +467,7 @@ const testRepeatedRoomKeepsInstanceIdentity = (): void => {
 
 testRotatedHouseAgreement();
 testHeadroomAndReachabilityShareOneAnswer();
+testRotatedRequiredHeadroom();
 testDiningSeatsSurroundTable();
 testRoomFixtureIndex();
 testRepeatedRoomKeepsInstanceIdentity();

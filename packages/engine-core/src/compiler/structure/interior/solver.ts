@@ -15,11 +15,7 @@ import { solvePropFacings } from './facingSolver';
 import { compileInteriorProps } from './props';
 import { cloneOccupied, withShellSolids, type StructuralOccupancy } from './occupancy';
 import { deriveHouseholdProfile } from './roomProfile';
-import {
-  buildCirculationSnapshot,
-  validateClearPath,
-  type CirculationSnapshot,
-} from './solverPath';
+import { buildCirculationSnapshot, type CirculationSnapshot } from './solverPath';
 import { findCandidatePlacement, markPlacedProp, resolveGroupDeltaForSpec } from './solverPlace';
 import { generateTranslucentWindowPanes } from './sunShaft';
 import type { CustomPropMount, TranslucentWindowPane } from './types';
@@ -41,7 +37,6 @@ interface SolvedRoomLayout {
   readonly circulation: CirculationSnapshot;
   readonly custom_mounts: readonly CustomPropMount[];
   readonly hooks: readonly PlayableInteriorHook[];
-  readonly clearance: ReturnType<typeof validateClearPath>;
   readonly placed_props: readonly ResolvedPropPlacement[];
   readonly resolved_room: InteriorRoomInput;
 }
@@ -230,15 +225,15 @@ export const solveInteriorLayout = (
   const window_panes = generateTranslucentWindowPanes(room);
   boxes.push(...window_panes.map((w) => w.box));
   const finalBoxes = [...shellBoxes, ...structure.volumeBoxes, ...boxes];
-  const circulation = buildCirculationSnapshot(room, structure, finalBoxes);
+  const resolved_room = { ...room, props: facingSpecs, stories: resolvedStories };
+  const circulation = buildCirculationSnapshot(resolved_room, structure, finalBoxes);
   return {
     boxes: finalBoxes,
     window_panes,
     custom_mounts: compiledProps.custom_mounts,
     hooks,
     circulation,
-    clearance: validateClearPath(room, circulation, finalBoxes, hooks),
     placed_props,
-    resolved_room: { ...room, props: facingSpecs, stories: resolvedStories },
+    resolved_room,
   };
 };

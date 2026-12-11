@@ -1,11 +1,10 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { InteriorPropSpec, InteriorRoomInput } from './contract';
+import { isWalkableForAccess, type InteriorAccessContext } from './facingAccess';
 import {
   FACING_DIR,
   FOCAL_PROP_KINDS,
-  FRONT_ACCESS_KINDS,
   SEAT_PROP_KINDS,
-  STATION_ACCESS_KINDS,
   WALL_BACKED_KINDS,
   backCellsOfRect,
   effectivePropFacing,
@@ -14,13 +13,10 @@ import {
   frontCellsOfRect,
   isWallOrPartitionCell,
   propCellRect,
-  sideCellsOfRect,
   type CellRect,
-  type InteriorEnv,
 } from './facingEnv';
 import type { CirculationSnapshot } from './solverPath';
-import { packCellKey } from '../tiles/voxelKey';
-import { DIRS_4, diningChairPoses, openingInwardCell } from './zoneRect';
+import { diningChairPoses } from './zoneRect';
 
 interface SemanticAuditGateResult {
   readonly id: string;
@@ -38,26 +34,7 @@ export const SEMANTIC_INTERIOR_GATE_IDS = [
   'unpaired_seat_misaligned',
 ] as const;
 
-interface AuditCtx {
-  readonly env: InteriorEnv;
-  readonly props: readonly InteriorPropSpec[];
-  readonly reachable: ReadonlySet<number>;
-}
-
-const isWalkableForAudit = (
-  ctx: AuditCtx,
-  x: number,
-  z: number,
-  y: number,
-  selfId: string,
-  zoneId?: string,
-): boolean => {
-  if (isWallOrPartitionCell(ctx.env, x, z, y, zoneId)) return false;
-  if (y <= ctx.env.bounds.floorY + 0.8) return ctx.reachable.has(packCellKey(x, z));
-  return !findPropAtCell(x, z, y, selfId, ctx.props);
-};
-
-const checkChairFacingWall = (ctx: AuditCtx): SemanticAuditGateResult => {
+const checkChairFacingWall = (ctx: InteriorAccessContext): SemanticAuditGateResult => {
   const targets: string[] = [];
   const details: string[] = [];
   for (const p of ctx.props) {
@@ -96,7 +73,7 @@ const checkChairFacingWall = (ctx: AuditCtx): SemanticAuditGateResult => {
   };
 };
 
-const checkBackwardsWallFurniture = (ctx: AuditCtx): SemanticAuditGateResult => {
+const checkBackwardsWallFurniture = (ctx: InteriorAccessContext): SemanticAuditGateResult => {
   const targets: string[] = [];
   const details: string[] = [];
   for (const p of ctx.props) {
@@ -110,8 +87,8 @@ const checkBackwardsWallFurniture = (ctx: AuditCtx): SemanticAuditGateResult => 
     );
     const frontBlockedWithOpenBack =
       p.mount_on !== 'wall' &&
-      front.every(([x, z]) => !isWalkableForAudit(ctx, x, z, p.at[1], p.id, p.zone_id)) &&
-      back.some(([x, z]) => isWalkableForAudit(ctx, x, z, p.at[1], p.id, p.zone_id));
+      front.every(([x, z]) => !isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id)) &&
+      back.some(([x, z]) => isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id));
     if (frontHitsWall || frontBlockedWithOpenBack) {
       targets.push(p.id);
       details.push(`${p.id} (facing ${f} at ${p.at.join(',')})`);
@@ -132,45 +109,7 @@ const checkBackwardsWallFurniture = (ctx: AuditCtx): SemanticAuditGateResult => 
   };
 };
 
-const hasDiningChairAccess = (
-  ctx: AuditCtx,
-  cx: number,
-  cz: number,
-  facing: CardinalFacing,
-  y: number,
-  propId: string,
-  zoneId?: string,
-): boolean => {
-  const [fdx, fdz] = FACING_DIR[facing];
-  return DIRS_4.some(
-    ([dx, dz]) =>
-      !(dx === fdx && dz === fdz) && isWalkableForAudit(ctx, cx + dx, cz + dz, y, propId, zoneId),
-  );
-};
-
-const checkSeatEntry = (ctx: AuditCtx): SemanticAuditGateResult => {
-  const targets: string[] = [];
-  for (const p of ctx.props) {
-    if (p.kind === 'dining_set') {
-      diningChairPoses(p).forEach((pose, idx) => {
-        const [cx, cz] = [Math.floor(pose.cx), Math.floor(pose.cz)];
-        if (!hasDiningChairAccess(ctx, cx, cz, pose.facing, p.at[1], p.id, p.zone_id)) {
-          targets.push(`${p.id}:chair_${idx}`);
-        }
-      });
-      continue;
-    }
-    if (!SEAT_PROP_KINDS.has(p.kind)) continue;
-    const f = effectivePropFacing(p);
-    const rect = propCellRect(p);
-    const front = frontCellsOfRect(rect, f);
-    const focal = findFocalAlongRay(rect, f, p.at[1], p.id, ctx.env, ctx.props, 1);
-    const checkCells =
-      focal !== null ? [...backCellsOfRect(rect, f), ...sideCellsOfRect(rect, f)] : front;
-    if (!checkCells.some(([x, z]) => isWalkableForAudit(ctx, x, z, p.at[1], p.id, p.zone_id))) {
-      targets.push(p.id);
-    }
-  }
+const checkSeatEntry = (targets: readonly string[]): SemanticAuditGateResult => {
   return {
     id: 'blocked_seat_entry',
     passed: targets.length === 0,
@@ -186,54 +125,7 @@ const checkSeatEntry = (ctx: AuditCtx): SemanticAuditGateResult => {
   };
 };
 
-const stationHasAccess = (ctx: AuditCtx, p: InteriorPropSpec): boolean => {
-  const f = effectivePropFacing(p);
-  const rect = propCellRect(p);
-  const front = frontCellsOfRect(rect, f);
-  if (FRONT_ACCESS_KINDS.has(p.kind)) {
-    if (front.some(([x, z]) => isWalkableForAudit(ctx, x, z, p.at[1], p.id, p.zone_id))) {
-      return true;
-    }
-    const isDeskOrCounter =
-      p.kind === 'counter' ||
-      p.kind === 'l_counter' ||
-      p.kind === 'terminal' ||
-      p.kind === 'console_terminal';
-    if (!isDeskOrCounter) return false;
-    const hasPairedSeat = front.some(([x, z]) => {
-      const hit = findPropAtCell(x, z, p.at[1], p.id, ctx.props);
-      return hit !== undefined && SEAT_PROP_KINDS.has(hit.kind);
-    });
-    return (
-      hasPairedSeat &&
-      sideCellsOfRect(rect, f).some(([x, z]) =>
-        isWalkableForAudit(ctx, x, z, p.at[1], p.id, p.zone_id),
-      )
-    );
-  }
-  const perimeter = [...front, ...backCellsOfRect(rect, f), ...sideCellsOfRect(rect, f)];
-  return perimeter.some(([x, z]) => isWalkableForAudit(ctx, x, z, p.at[1], p.id, p.zone_id));
-};
-
-const collectBlockedDoors = (ctx: AuditCtx): readonly string[] =>
-  ctx.env.room.openings
-    .filter(
-      (op) => (op.kind === 'door' || op.kind === 'arch') && op.from[1] <= ctx.env.bounds.floorY + 1,
-    )
-    .filter((op) => {
-      const [ix, , iz] = openingInwardCell(op);
-      return !ctx.reachable.has(packCellKey(ix, iz));
-    })
-    .map((op) => op.id);
-
-const checkStationAccess = (ctx: AuditCtx): SemanticAuditGateResult => {
-  const propTargets = ctx.props
-    .filter(
-      (p) =>
-        STATION_ACCESS_KINDS.has(p.kind) && p.kind !== 'wall_shelf' && !stationHasAccess(ctx, p),
-    )
-    .map((p) => p.id);
-  const targets = [...propTargets, ...collectBlockedDoors(ctx)];
+const checkStationAccess = (targets: readonly string[]): SemanticAuditGateResult => {
   return {
     id: 'blocked_station_access',
     passed: targets.length === 0,
@@ -271,7 +163,7 @@ const directionTowardTarget = (from: CellRect, to: CellRect): CardinalFacing => 
   return dz >= 0 ? 'south' : 'north';
 };
 
-const checkSeatAlignment = (ctx: AuditCtx): SemanticAuditGateResult => {
+const checkSeatAlignment = (ctx: InteriorAccessContext): SemanticAuditGateResult => {
   const targets: string[] = [];
   const hints: string[] = [];
   for (const p of ctx.props) {
@@ -312,7 +204,7 @@ export const evaluateInteriorSemanticGates = (
   snapshot: CirculationSnapshot,
 ): readonly SemanticAuditGateResult[] => {
   const { bounds, partitionCells, reachable } = snapshot;
-  const ctx: AuditCtx = {
+  const ctx: InteriorAccessContext = {
     env: { room, bounds, partitionCells },
     props: room.props ?? [],
     reachable,
@@ -320,8 +212,12 @@ export const evaluateInteriorSemanticGates = (
   return [
     checkChairFacingWall(ctx),
     checkBackwardsWallFurniture(ctx),
-    checkSeatEntry(ctx),
-    checkStationAccess(ctx),
+    checkSeatEntry(snapshot.blocked_seat_ids),
+    checkStationAccess([
+      ...snapshot.blocked_station_ids,
+      ...snapshot.blocked_story_ids,
+      ...snapshot.blocked_door_ids,
+    ]),
     checkSeatAlignment(ctx),
   ];
 };

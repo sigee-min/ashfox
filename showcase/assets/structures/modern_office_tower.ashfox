@@ -222,6 +222,10 @@ structure modern_office_tower {
       interior {
         dna { arch = modern; mood = minimal_bright; }
         architecture { baseboard = led_strip; wainscot = none; molding = neon_channel; ceiling = coffered; strip_light_color = "#9cf3ff"; }
+        platform equipment_plinth {
+          on = west; size = (2, 2); height = 0.25b; step_facing = east;
+          terminal mech_console { size = (1, 1); }
+        }
         pendant mech_light { on = center; drop = 0.5; }
       }
     }

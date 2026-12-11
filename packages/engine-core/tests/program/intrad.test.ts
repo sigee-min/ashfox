@@ -14,6 +14,7 @@ import {
   resolveContactAoStrength,
 } from '../../src/compiler/structure/interior/contactAo';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
+import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 import {
   defaultSunShaftConfig,
   generateInteriorSunShafts,
@@ -251,6 +252,20 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
   );
 };
 
+const withAuditBoxes = (
+  input: InteriorAuditInput,
+  boxes: readonly SubVoxelBoxIR[],
+): InteriorAuditInput => {
+  const circulation = snapshotOf(input.room, boxes);
+  const ir = { ...input.ir, boxes, clear_path_cells: circulation.clear_path_cells };
+  return {
+    ...input,
+    ir,
+    circulation,
+    playableMeta: { ...input.playableMeta, clear_path_cells: ir.clear_path_cells },
+  };
+};
+
 const testInteriorAuditPassAndFailureGates = (): void => {
   const room = makeTavernRoom(0.75, '#f59e42');
   const ir = makeTavernIr();
@@ -302,8 +317,13 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   };
   const failNbtReport = evaluateInteriorAudit({ ...passInput, nbt: badNbt });
   assert.ok(!failNbtReport.passed && failNbtReport.score <= 45);
-  for (const id of ['vanilla_headroom', 'unblocked_openings']) {
+  assert.equal(failNbtReport.metrics.min_headroom_b, circulation.min_headroom_b);
+  assert.equal(failNbtReport.metrics.blocked_opening_count, circulation.blocked_opening_count);
+  for (const id of ['vanilla_headroom', 'vanilla_unblocked_openings', 'vanilla_clearance']) {
     assert.equal(failNbtReport.hard_gates.find((g) => g.id === id)!.passed, false);
+  }
+  for (const id of ['canonical_headroom', 'unblocked_openings', 'canonical_clearance']) {
+    assert.equal(failNbtReport.hard_gates.find((g) => g.id === id)!.passed, true);
   }
 
   const blockedIr: InteriorSubVoxelIR = {
@@ -323,8 +343,7 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   };
   const directFail = evaluateInteriorAudit({
     ...passInput,
-    ir: blockedIr,
-    circulation: snapshotOf(room, blockedIr.boxes),
+    ...withAuditBoxes(passInput, blockedIr.boxes),
   });
   assert.ok(
     !directFail.passed &&
@@ -332,30 +351,46 @@ const testInteriorAuditPassAndFailureGates = (): void => {
       directFail.metrics.floating_block_count >= 1 &&
       directFail.metrics.clear_path_ratio === 0,
   );
-  const lowSoffitIr: InteriorSubVoxelIR = {
-    ...ir,
-    boxes: [
-      ...ir.boxes,
-      box('low_mez', [16, 44, 16], [128, 48, 80], 'oak_planks', 'opaque', {
-        semantic_tag: 'volume_mezzanine',
-      }),
-    ],
+
+  const cleanNbt = {
+    ...badNbt,
+    clearance: { min_headroom_b: 2, blocked_opening_count: 0, passed: true },
   };
-  const okClr = {
-    min_headroom_b: 2,
-    blocked_opening_count: 0,
-    passed: true,
-  };
-  const soffitFail = evaluateInteriorAudit({
-    ...passInput,
-    ir: lowSoffitIr,
-    nbt: { ...badNbt, clearance: okClr },
-  });
-  assert.ok(
-    soffitFail.metrics.min_headroom_b === 1.75 &&
-      !soffitFail.passed &&
-      !soffitFail.hard_gates.find((g) => g.id === 'vanilla_headroom')?.passed,
+  // A low mezzanine over the doorway is excluded from the reachable grid, not scanned afterward.
+  const lowSoffit = withAuditBoxes(passInput, [
+    ...ir.boxes,
+    box('low_mez', [64, 44, 128], [96, 48, 144], 'oak_planks', 'opaque', {
+      semantic_tag: 'volume_mezzanine',
+    }),
+  ]);
+  const soffitFail = evaluateInteriorAudit({ ...lowSoffit, nbt: cleanNbt });
+  assert.equal(lowSoffit.circulation.clear_path_cells.length, 0);
+  assert.equal(lowSoffit.circulation.blocked_opening_count, 1);
+  assert.equal(lowSoffit.circulation.min_headroom_b, 1.75);
+  assert.equal(soffitFail.metrics.min_headroom_b, lowSoffit.circulation.min_headroom_b);
+  assert.equal(soffitFail.metrics.blocked_opening_count, 1);
+  assert.equal(soffitFail.passed, false);
+  for (const id of ['canonical_headroom', 'unblocked_openings', 'canonical_clearance']) {
+    assert.equal(soffitFail.hard_gates.find((g) => g.id === id)!.passed, false);
+  }
+  assert.equal(soffitFail.hard_gates.find((g) => g.id === 'vanilla_clearance')!.passed, true);
+
+  // Vanilla lowering drops opaque props. A window obstruction still fails canonical clearance.
+  const obstructedWindow = withAuditBoxes(passInput, [
+    ...ir.boxes,
+    box('window_blocker', [64, 32, 16], [80, 64, 32], 'oak_planks'),
+  ]);
+  const windowNbt = lowerInteriorToVanillaNbt(room, obstructedWindow.ir);
+  assert.equal(windowNbt.clearance.passed, true);
+  const windowFail = evaluateInteriorAudit({ ...obstructedWindow, nbt: windowNbt });
+  assert.equal(obstructedWindow.circulation.blocked_opening_count, 1);
+  assert.equal(windowFail.metrics.blocked_opening_count, 1);
+  assert.equal(windowFail.hard_gates.find((g) => g.id === 'unblocked_openings')!.passed, false);
+  assert.equal(
+    windowFail.hard_gates.find((g) => g.id === 'vanilla_unblocked_openings')!.passed,
+    true,
   );
+  assert.equal(windowFail.passed, false);
 };
 
 const testContactAoPropagationAndOversizedPropRejection = (): void => {

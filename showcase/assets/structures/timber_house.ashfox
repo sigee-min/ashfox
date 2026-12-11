@@ -82,8 +82,11 @@ structure timber_house {
       window { at = 7b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
     }
     facade kitchen_sides {
-      on = [kitchen.east, kitchen.west, kitchen.north];
+      on = [kitchen.east, kitchen.north];
       window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+    }
+    facade kitchen.west {
+      window { at = 3b; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
     }
   }
 
