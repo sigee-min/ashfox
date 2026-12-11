@@ -208,7 +208,9 @@ const readRegularCacheFile = (
   maxBytes: number,
 ): { readonly bytes: Buffer; readonly mtimeMs: number } | null => {
   const result = readRegularFileBounded(target, maxBytes);
-  return result.status === 'ok' ? { bytes: result.bytes, mtimeMs: result.mtimeMs } : null;
+  return result.status === 'ok'
+    ? { bytes: result.bytes, mtimeMs: result.initialStat.mtimeMs }
+    : null;
 };
 
 export const diskCacheBudgetBytes = (): number => {

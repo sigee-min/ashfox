@@ -13,9 +13,7 @@ import {
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
 import { digest } from '../shared/digest';
-import { readRegularFileBounded } from './boundedRead';
-import { cacheJson } from './cacheSchema';
-import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
+import { readRegularFileBounded, type BoundedFile } from './boundedRead';
 import { contained, noLinks } from './paths';
 import { safeRelative } from '../shared/path';
 
@@ -24,11 +22,21 @@ declare global {
   var ASHFOX_STD_LIBRARY: Readonly<Record<string, string>> | undefined;
 }
 
+export const LOCAL_STD_ROOT = 'library/std';
+
 const MAX_STD_FILES = 1024;
 const MAX_STD_BYTES = 8 * 1024 * 1024;
 const MAX_IMPORT_CACHE_ENTRIES = 2048;
 
-let cachedDiskStdLibrary: ReadonlyMap<string, string> | null = null;
+export interface LocalStdOverrides {
+  readonly root: string;
+  readonly entries: ReadonlyMap<string, string>;
+}
+
+let cachedDiskStdLibrary: {
+  readonly root: string | null;
+  readonly entries: ReadonlyMap<string, string>;
+} | null = null;
 const sourceImportCache = new Map<string, readonly string[]>();
 
 const normalizeStdEntries = (
@@ -54,7 +62,7 @@ const readGlobalStdLibrary = (): ReadonlyMap<string, string> | null => {
 };
 
 const hasRepoLibraryDir = (dir: string): boolean => {
-  const stdDir = path.join(dir, 'library', 'std');
+  const stdDir = path.join(dir, LOCAL_STD_ROOT);
   try {
     return (
       fs.statSync(stdDir).isDirectory() && fs.statSync(path.join(dir, 'package.json')).isFile()
@@ -77,12 +85,19 @@ const findRepoRootFrom = (startDir: string): string | null => {
 const findRepoLibraryRoot = (): string | null => {
   const moduleDir = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
   const root = findRepoRootFrom(moduleDir) ?? findRepoRootFrom(process.cwd());
-  return root ? path.join(root, 'library', 'std') : null;
+  return root ? path.join(root, LOCAL_STD_ROOT) : null;
 };
+
+// A workspace scan can subscribe to the same bounded read for an explicitly included file.
+type StdEntryObserver = (
+  logicalPath: string,
+  entry: fs.Dirent,
+) => ((source: string) => void) | undefined;
 
 interface StdWalkState {
   readonly baseDir: string;
   readonly entries: Array<readonly [string, string]>;
+  readonly observeEntry?: StdEntryObserver;
   rawBytes: number;
   normalizedBytes: number;
 }
@@ -90,16 +105,47 @@ interface StdWalkState {
 const isSymlinkError = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && error.code === 'ELOOP';
 
-const recordStdFile = (state: StdWalkState, relative: string): void => {
+const sameSourceVersion = (expected: fs.Stats, actual: fs.Stats): boolean =>
+  actual.isFile() &&
+  expected.dev === actual.dev &&
+  expected.ino === actual.ino &&
+  expected.size === actual.size &&
+  expected.mtimeMs === actual.mtimeMs &&
+  expected.ctimeMs === actual.ctimeMs;
+
+const assertStdSourceUnchanged = (target: string, before: fs.Stats, file: BoundedFile): void => {
+  const after = fs.statSync(target);
+  if (
+    !sameSourceVersion(before, file.initialStat) ||
+    !sameSourceVersion(before, file.finalStat) ||
+    !sameSourceVersion(before, after) ||
+    before.size !== file.bytes.length
+  ) {
+    throw new BuildFailure('source.changed', target);
+  }
+};
+
+const inspectIncludedStdFile = (target: string): fs.Stats => {
+  noLinks(target);
+  return fs.statSync(target);
+};
+
+const recordStdFile = (
+  state: StdWalkState,
+  relative: string,
+  observeSource: ((source: string) => void) | undefined,
+): void => {
   if (!relative.endsWith('.ashfox')) return;
-  const logicalPath = `library/std/${relative}`;
+  const logicalPath = `${LOCAL_STD_ROOT}/${relative}`;
   const spec = virtualLibrarySpecifierFromPath(logicalPath);
   if (!spec) return;
   if (state.entries.length >= MAX_STD_FILES) {
     throw new BuildFailure('source.budget', logicalPath);
   }
   const remainingRawBytes = MAX_STD_BYTES - state.rawBytes;
-  const file = readRegularFileBounded(contained(state.baseDir, relative), remainingRawBytes);
+  const target = contained(state.baseDir, relative);
+  const before = observeSource ? inspectIncludedStdFile(target) : undefined;
+  const file = readRegularFileBounded(target, remainingRawBytes);
   if (file.status === 'over-budget') throw new BuildFailure('source.budget', logicalPath);
   if (file.status === 'not-file') throw new BuildFailure('source.file', logicalPath);
   if (file.status === 'open-error') {
@@ -110,12 +156,18 @@ const recordStdFile = (state: StdWalkState, relative: string): void => {
   if (state.rawBytes > MAX_STD_BYTES) {
     throw new BuildFailure('source.budget', logicalPath);
   }
-  const source = canonicalSourceNewlines(file.bytes.toString('utf8'));
+  if (before) assertStdSourceUnchanged(target, before, file);
+  const source = canonicalSourceNewlines(
+    before
+      ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(file.bytes)
+      : file.bytes.toString('utf8'),
+  );
   state.normalizedBytes += Buffer.byteLength(source);
   if (state.normalizedBytes > MAX_STD_BYTES) {
     throw new BuildFailure('source.budget', logicalPath);
   }
   state.entries.push([spec, source]);
+  observeSource?.(source);
 };
 
 const walkStdDir = (state: StdWalkState, relative: string): void => {
@@ -125,45 +177,86 @@ const walkStdDir = (state: StdWalkState, relative: string): void => {
     .sort((a, b) => compareText(a.name, b.name));
   for (const item of items) {
     const next = relative ? `${relative}/${item.name}` : item.name;
+    const logicalPath = `${LOCAL_STD_ROOT}/${next}`;
+    const observeSource = state.observeEntry?.(logicalPath, item);
     if (!safeRelative(next)) throw new BuildFailure('source.path', next);
-    if (item.isSymbolicLink()) throw new BuildFailure('source.symlink', `library/std/${next}`);
+    if (item.isSymbolicLink()) throw new BuildFailure('source.symlink', logicalPath);
     if (item.isDirectory()) walkStdDir(state, next);
-    else if (item.isFile()) recordStdFile(state, next);
+    else if (item.isFile()) recordStdFile(state, next, observeSource);
   }
 };
 
-const readStdDirectoryMap = (stdDir: string): ReadonlyMap<string, string> => {
+const readStdDirectoryMap = (
+  stdDir: string,
+  observeEntry?: StdEntryObserver,
+): ReadonlyMap<string, string> => {
   if (!fs.existsSync(stdDir)) return new Map();
   noLinks(stdDir);
   if (!fs.statSync(stdDir).isDirectory()) return new Map();
-  const state: StdWalkState = { baseDir: stdDir, entries: [], rawBytes: 0, normalizedBytes: 0 };
+  const state: StdWalkState = {
+    baseDir: stdDir,
+    entries: [],
+    observeEntry,
+    rawBytes: 0,
+    normalizedBytes: 0,
+  };
   walkStdDir(state, '');
   state.entries.sort((a, b) => compareText(a[0], b[0]));
   return new Map(state.entries);
 };
 
-/** Loads the bundled standard library from `ASHFOX_STD_LIBRARY` or walks `<repoRoot>/library/std`. */
-export const loadBundledStdLibrary = (): ReadonlyMap<string, string> => {
+const resolveBundledStdLibrary = (
+  localOverrides: readonly LocalStdOverrides[],
+): ReadonlyMap<string, string> => {
   const fromGlobal = readGlobalStdLibrary();
   if (fromGlobal) return fromGlobal;
-  if (cachedDiskStdLibrary) return cachedDiskStdLibrary;
-  const libraryRoot = findRepoLibraryRoot();
-  cachedDiskStdLibrary = libraryRoot ? readStdDirectoryMap(libraryRoot) : new Map();
-  return cachedDiskStdLibrary;
+  const libraryRoot = cachedDiskStdLibrary ? cachedDiskStdLibrary.root : findRepoLibraryRoot();
+  // The local walk is authoritative when the workspace is the source repository.
+  // Reuse it even when the disk fallback was previously cached.
+  const collected = localOverrides.find((local) => local.root === libraryRoot);
+  cachedDiskStdLibrary = collected ??
+    cachedDiskStdLibrary ?? {
+      root: libraryRoot,
+      entries: libraryRoot ? readStdDirectoryMap(libraryRoot) : new Map(),
+    };
+  return cachedDiskStdLibrary.entries;
 };
 
+/** Loads the bundled standard library from `ASHFOX_STD_LIBRARY` or walks `<repoRoot>/library/std`. */
+export const loadBundledStdLibrary = (): ReadonlyMap<string, string> =>
+  resolveBundledStdLibrary([]);
+
 /** Reads workspace-local `library/std/**` overrides beneath `workspaceRoot`, if present. */
-const collectLocalStdOverrides = (workspaceRoot: string): ReadonlyMap<string, string> =>
-  readStdDirectoryMap(path.join(workspaceRoot, 'library', 'std'));
+export const collectLocalStdOverrides = (
+  workspaceRoot: string,
+  observeEntry?: StdEntryObserver,
+): LocalStdOverrides => {
+  const root = path.resolve(workspaceRoot, LOCAL_STD_ROOT);
+  return { root, entries: readStdDirectoryMap(root, observeEntry) };
+};
 
 /** Merges base virtual stdlib entries with workspace-local `library/std/**` overrides. */
 export const resolveEffectiveStdLibraries = (
   virtualLibraries?: ReadonlyMap<string, string>,
   workspaceRoots: readonly string[] = [],
+): ReadonlyMap<string, string> =>
+  mergeStdLibraries(
+    virtualLibraries,
+    workspaceRoots.map((root) => collectLocalStdOverrides(root)),
+  );
+
+const mergeStdLibraries = (
+  virtualLibraries: ReadonlyMap<string, string> | undefined,
+  localOverrides: readonly LocalStdOverrides[],
 ): ReadonlyMap<string, string> => {
-  const base = virtualLibraries ?? loadBundledStdLibrary();
-  const overrides = workspaceRoots.map(collectLocalStdOverrides).filter((m) => m.size > 0);
-  if (overrides.length === 0 && virtualLibraries === undefined) return base;
+  const base = virtualLibraries ?? resolveBundledStdLibrary(localOverrides);
+  const overrides = localOverrides.map((local) => local.entries).filter((m) => m.size > 0);
+  if (
+    virtualLibraries === undefined &&
+    (overrides.length === 0 || (overrides.length === 1 && overrides[0] === base))
+  ) {
+    return base;
+  }
   const merged = new Map(base);
   for (const map of overrides) {
     for (const [spec, source] of map) merged.set(spec, source);
@@ -172,28 +265,11 @@ export const resolveEffectiveStdLibraries = (
   return new Map(sorted);
 };
 
-interface ImportLookupState {
-  readonly disk: Record<string, readonly string[]>;
-  readonly nextDisk: Record<string, readonly string[]>;
-  dirty: boolean;
-}
-
-const getCachedSourceImports = (
-  source: string,
-  state: ImportLookupState | null,
-): readonly string[] => {
+const getCachedSourceImports = (source: string): readonly string[] => {
   const key = digest(source);
   const mem = sourceImportCache.get(key);
-  if (mem) {
-    if (state) state.nextDisk[key] = mem;
-    return mem;
-  }
-  const diskHit = state && Object.hasOwn(state.disk, key) ? state.disk[key] : undefined;
-  const imports = diskHit ?? extractSourceImports(source);
-  if (state) {
-    if (!diskHit) state.dirty = true;
-    state.nextDisk[key] = imports;
-  }
+  if (mem) return mem;
+  const imports = extractSourceImports(source);
   if (sourceImportCache.size >= MAX_IMPORT_CACHE_ENTRIES) sourceImportCache.clear();
   sourceImportCache.set(key, imports);
   return imports;
@@ -217,9 +293,8 @@ const enqueueStdDependencies = (
   present: Set<string>,
   queue: DirectoryFile[],
   added: DirectoryFile[],
-  state: ImportLookupState | null,
 ): void => {
-  for (const spec of getCachedSourceImports(current.source, state)) {
+  for (const spec of getCachedSourceImports(current.source)) {
     const target = resolveSourceImport(current.path, spec, available);
     if (!target || !isStdLibraryLogicalPath(target) || present.has(target)) continue;
     const source = available.get(target);
@@ -235,52 +310,32 @@ const enqueueStdDependencies = (
 export const resolveStdLibraryFiles = (
   files: readonly DirectoryFile[],
   virtualLibraries?: ReadonlyMap<string, string>,
-  workspaceRoot?: string,
-  cache?: DiskCacheContext,
+  localOverrides?: LocalStdOverrides,
 ): readonly DirectoryFile[] => {
-  const roots = workspaceRoot ? [workspaceRoot] : [];
-  const effective = resolveEffectiveStdLibraries(virtualLibraries, roots);
-  const withLocalDisk = applyLocalOverridesToExisting(files, workspaceRoot);
-  if (effective.size === 0) return withLocalDisk;
-  const indexKey = cache ? `std-imp-${cache.fingerprint}` : '';
-  const state: ImportLookupState | null = cache?.enabled
-    ? {
-        disk: readCacheJson(cache, indexKey, cacheJson.stdImports) ?? {},
-        nextDisk: {},
-        dirty: false,
-      }
-    : null;
-  const available = buildAvailableStdMap(effective, withLocalDisk);
-  const present = new Set(withLocalDisk.map((f) => f.path));
-  const queue = [...withLocalDisk];
+  const effective = mergeStdLibraries(virtualLibraries, localOverrides ? [localOverrides] : []);
+  const withLocalOverrides = applyLocalOverridesToExisting(files, localOverrides?.entries);
+  if (effective.size === 0) return withLocalOverrides;
+  const available = buildAvailableStdMap(effective, withLocalOverrides);
+  const present = new Set(withLocalOverrides.map((f) => f.path));
+  const queue = [...withLocalOverrides];
   const added: DirectoryFile[] = [];
   while (queue.length > 0) {
-    enqueueStdDependencies(queue.pop()!, available, present, queue, added, state);
+    enqueueStdDependencies(queue.pop()!, available, present, queue, added);
   }
-  if (
-    state &&
-    (state.dirty || Object.keys(state.disk).length !== Object.keys(state.nextDisk).length)
-  ) {
-    writeCacheJson(cache!, indexKey, state.nextDisk);
-  }
-  if (added.length === 0) return withLocalDisk;
+  if (added.length === 0) return withLocalOverrides;
   added.sort((a, b) => compareText(a.path, b.path));
-  return [...withLocalDisk, ...added];
+  return [...withLocalOverrides, ...added];
 };
 
 const applyLocalOverridesToExisting = (
   files: readonly DirectoryFile[],
-  workspaceRoot?: string,
+  overrides: ReadonlyMap<string, string> | undefined,
 ): readonly DirectoryFile[] => {
-  if (!workspaceRoot) return files;
-  const overrides = collectLocalStdOverrides(workspaceRoot);
-  if (overrides.size === 0) return files;
-  const overrideByPath = new Map(
-    [...overrides.entries()].map(([spec, source]) => [virtualLibraryLogicalPath(spec), source]),
-  );
+  if (!overrides || overrides.size === 0) return files;
   let changed = false;
   const updated = files.map((file) => {
-    const localSource = overrideByPath.get(file.path);
+    const spec = virtualLibrarySpecifierFromPath(file.path);
+    const localSource = spec ? overrides.get(spec) : undefined;
     if (localSource === undefined || localSource === file.source) return file;
     changed = true;
     return { path: file.path, source: localSource };

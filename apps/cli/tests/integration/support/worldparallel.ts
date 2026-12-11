@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Snapshot } from '@ashfox/asset-build';
 import { compileWorld, publishReadonly, type WorldGltfBundle } from '@ashfox/engine-core';
+import { resolveStdLibraryFiles } from '../../../../../packages/asset-build/src/node/stdlib';
 
 export const PARALLEL_JOBS = String(os.availableParallelism());
 
@@ -264,7 +265,7 @@ export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
     root: os.tmpdir(),
     configuration,
     config: JSON.parse(configuration) as Snapshot['config'],
-    files: [
+    files: resolveStdLibraryFiles([
       { path: `assets/worlds/${name}.ashfox`, source },
       ...STRUCTURES.map((s) => ({
         path: `assets/structures/${s.name}.ashfox`,
@@ -272,7 +273,7 @@ export const makeWorldSnapshot = (name: string, source: string): Snapshot => {
       })),
       { path: OAK_PATH, source: OAK_SOURCE },
       ...[...BRIDGE_KITS.entries()].map(([p, s]) => ({ path: p, source: s })),
-    ],
+    ]),
     hash: '',
   };
 };

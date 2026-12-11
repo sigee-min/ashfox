@@ -59,7 +59,6 @@ const validSourceMetadata = (value: unknown): value is NativeSourceMetadata => {
 export const cacheJson = {
   sourceMetadata: dictionary(validSourceMetadata),
   modularityIndex: dictionary(record({ inlineSchema: cacheShape.boolean, blocks: array(text) })),
-  stdImports: dictionary(array(text)),
   packageInterface: record({ interfaceHash: sha256Digest }),
   modelWorkspace: record({ hash: sha256Digest }),
   buildIdentity: record({ sourceHash: sha256Digest, buildKey: sha256Digest }),

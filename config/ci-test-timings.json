@@ -489,6 +489,7 @@
       "apps/cli/tests/integration/sourcediag.test.ts": 9912,
       "apps/cli/tests/integration/spriteatlas.test.ts": 1126,
       "apps/cli/tests/integration/standalone.test.ts": 28366,
+      "apps/cli/tests/integration/stdoverrides.test.ts": 1298,
       "apps/cli/tests/integration/structbuild1.test.ts": 39459,
       "apps/cli/tests/integration/structbuild2.test.ts": 46728,
       "apps/cli/tests/integration/structbuild3.test.ts": 53672,
