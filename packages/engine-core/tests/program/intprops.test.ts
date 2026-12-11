@@ -18,7 +18,7 @@ import {
   propSurfaceHeight16,
 } from '../../src/compiler/structure/interior/props';
 import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
-import { clearPathOf, solveRoom } from '../support/interior';
+import { snapshotOf, solveRoom } from '../support/interior';
 
 const ZEN_DNA: StyleDna = {
   arch: 'japanese',
@@ -343,11 +343,11 @@ const testBfsSolverAndClearPath = (): void => {
   const solvedA = solveRoom(baseRoom);
   const solvedB = solveRoom(baseRoom);
   assert.deepEqual(solvedA, solvedB, 'solver must be byte-deterministic');
-  assert.equal(solvedA.clearance.passed, true);
-  assert.equal(solvedA.clearance.blocked_opening_count, 0);
-  assert.equal(solvedA.clearance.blocked_seat_count, 0);
-  assert.equal(solvedA.clearance.blocked_stair_count, 0);
-  assert.ok(solvedA.clearance.min_headroom_b >= 2);
+  assert.equal(solvedA.circulation.passed, true);
+  assert.equal(solvedA.circulation.blocked_opening_count, 0);
+  assert.equal(solvedA.circulation.blocked_seat_count, 0);
+  assert.equal(solvedA.circulation.blocked_stair_count, 0);
+  assert.ok(solvedA.circulation.min_headroom_b >= 2);
   assert.ok(solvedA.placed_props.find((p) => p.id === 'bad_door_table')?.nudged);
   assert.ok(solvedA.placed_props.find((p) => p.id === 'bad_win_shelf')?.nudged);
 
@@ -361,7 +361,7 @@ const testBfsSolverAndClearPath = (): void => {
       layer: 'opaque' as const,
     },
   ];
-  const lowReport = clearPathOf(baseRoom, lowCeilBoxes);
+  const lowReport = snapshotOf(baseRoom, lowCeilBoxes);
   assert.equal(lowReport.passed, false);
   assert.equal(lowReport.blocked_opening_count, 1);
 
@@ -385,7 +385,7 @@ const testBfsSolverAndClearPath = (): void => {
     draperies: [],
   };
   const trappedCompiled = compileInteriorProps(walledRoom.props!, TAVERN_DNA, 1);
-  const trappedReport = clearPathOf(walledRoom, trappedCompiled.boxes, trappedCompiled.hooks);
+  const trappedReport = snapshotOf(walledRoom, trappedCompiled.boxes, trappedCompiled.hooks);
   assert.equal(trappedReport.passed, false);
   assert.equal(trappedReport.blocked_seat_count, 1);
 
@@ -410,10 +410,10 @@ const testBfsSolverAndClearPath = (): void => {
   };
   const xPartSolved = solveRoom(xPartitionRoom);
   assert.equal(
-    xPartSolved.clearance.clear_path_cells.some((c) => c[2] === 4),
+    xPartSolved.circulation.clear_path_cells.some((c) => c[2] === 4),
     false,
   );
-  assert.equal(xPartSolved.clearance.blocked_seat_count, 1);
+  assert.equal(xPartSolved.circulation.blocked_seat_count, 1);
 
   const nudgeStoryRoom: InteriorRoomInput = {
     ...baseRoom,

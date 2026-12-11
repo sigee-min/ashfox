@@ -9,24 +9,19 @@ import {
   type AuditSubmetricShape,
 } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
-import type { IntVec3 } from '../../../project/structure/contract';
 import {
   DEFAULT_ORGANIC_BY_ARCH,
   MIN_VANILLA_HEADROOM_BLOCKS,
-  SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorAuditGate,
   type InteriorAuditMetrics,
   type InteriorAuditReport,
-  type InteriorOpeningSpan,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
   type InteriorSunShaftQuad,
   type PlayableInteriorMeta,
-  type SubVoxelBoxIR,
   type VanillaNbtLoweringIR,
 } from './contract';
 
-import { packCellKey } from '../tiles/voxelKey';
 import { evaluateInteriorCirculationGates } from './circulation';
 import { SURFACE_FUNCTION_POOLS, type SurfaceFunction } from './clutterItems';
 import { evaluateInteriorSemanticGates } from './facingAudit';
@@ -58,108 +53,12 @@ const countShellLayers = (room: InteriorRoomInput): number => {
   );
 };
 
-/** True when a reachable floor cell touches the opening's threshold or the step below it. */
-const isOpeningReached = (op: InteriorOpeningSpan, snapshot: CirculationSnapshot): boolean => {
-  const rise = snapshot.bounds.floorY - op.from[1];
-  if (rise !== 0 && rise !== 1) return false;
-  for (let z = op.from[2] - 1; z <= op.to[2] + 1; z += 1) {
-    for (let x = op.from[0] - 1; x <= op.to[0] + 1; x += 1) {
-      if (snapshot.reachable.has(packCellKey(x, z))) return true;
-    }
-  }
-  return false;
-};
-
-const computeClearPathStats = (
-  room: InteriorRoomInput,
-  snapshot: CirculationSnapshot,
-): { readonly ratio: number; readonly doorsConnected: boolean } => {
-  const cellCount = snapshot.clear_path_cells.length;
+/** Score normalization, distinct from the snapshot's raw walkable fraction. */
+const computeClearPathRatio = (room: InteriorRoomInput, snapshot: CirculationSnapshot): number => {
   const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
   const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
-  return {
-    ratio: round4(clamp01(cellCount / Math.max(1, w * d * 0.45))),
-    doorsConnected:
-      cellCount > 0 &&
-      room.openings
-        .filter(
-          (o) =>
-            (o.kind === 'door' || o.kind === 'arch') && o.from[1] <= snapshot.bounds.floorY + 1,
-        )
-        .every((o) => isOpeningReached(o, snapshot)),
-  };
+  return round4(clamp01(snapshot.clear_path_cells.length / Math.max(1, w * d * 0.45)));
 };
-
-const NON_OVERHEAD_TAGS =
-  'floor,carpet,rug,drapery,clutter,baseboard,wainscot,molding,railing,wall_sconce,wall_frame,wall_shelf,corner_post,pendant,chandelier,pot_rack,spice_shelf,tool_rack,volume_platform,volume_step,volume_sunken,partition_door,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
-    ',',
-  );
-
-const isOverheadObstruction = (box: SubVoxelBoxIR): boolean => {
-  if (box.layer !== 'opaque') return false;
-  const tag = (box.semantic_tag ?? '').toLowerCase();
-  return !NON_OVERHEAD_TAGS.some((t) => tag.includes(t));
-};
-
-const cellHeadroom = (
-  cell: IntVec3,
-  overheadBoxes: readonly SubVoxelBoxIR[],
-  ceilingY: number,
-): number => {
-  const [cx, cy, cz] = cell;
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  let localTop = ceilingY;
-  for (const box of overheadBoxes) {
-    if (box.to_16[1] <= cy * u + 3.5) continue;
-    if (box.to_16[0] <= cx * u + 2 || box.from_16[0] >= (cx + 1) * u - 2) continue;
-    if (box.to_16[2] <= cz * u + 2 || box.from_16[2] >= (cz + 1) * u - 2) continue;
-    const bottomB = box.from_16[1] / u;
-    if (bottomB > cy && bottomB < localTop) localTop = bottomB;
-  }
-  return localTop - cy;
-};
-
-const computeMinHeadroom = (
-  room: InteriorRoomInput,
-  boxes: readonly SubVoxelBoxIR[],
-  clearCells: readonly IntVec3[],
-): number => {
-  if (clearCells.length === 0) return 0;
-  const ceilingY = room.bounds_to[1] + 1;
-  const overhead = boxes.filter(isOverheadObstruction);
-  let minHeadroom = ceilingY - room.bounds_from[1];
-  for (const cell of clearCells) {
-    minHeadroom = Math.min(minHeadroom, cellHeadroom(cell, overhead, ceilingY));
-  }
-  return round4(Math.max(0, minHeadroom));
-};
-
-const openingBlockedByBox = (op: InteriorOpeningSpan, box: SubVoxelBoxIR): boolean => {
-  if (box.layer === 'translucent') return false;
-  const tag = (box.semantic_tag ?? '').toLowerCase();
-  if (
-    tag.includes('door') ||
-    tag.includes('pane') ||
-    tag.includes('noren') ||
-    tag.includes('curtain') ||
-    tag.includes('frame') ||
-    tag.includes('wall')
-  ) {
-    return false;
-  }
-  const u = SUBVOXEL_UNITS_PER_BLOCK;
-  return (
-    box.to_16[0] > op.from[0] * u + 2 &&
-    box.from_16[0] < (op.to[0] + 1) * u - 2 &&
-    box.to_16[1] > op.from[1] * u + 2 &&
-    box.from_16[1] < (op.to[1] + 1) * u - 2 &&
-    box.to_16[2] > op.from[2] * u + 2 &&
-    box.from_16[2] < (op.to[2] + 1) * u - 2
-  );
-};
-
-const countBlockedOpenings = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): number =>
-  room.openings.filter((op) => ir.boxes.some((box) => openingBlockedByBox(op, box))).length;
 
 const computeOrganicDelta = (room: InteriorRoomInput): number => {
   const target =
@@ -206,23 +105,65 @@ const computeClutterMatchRatio = (ir: InteriorSubVoxelIR): number => {
   return total === 0 ? 1 : round4(matched / total);
 };
 
+/** The target lowering is separate evidence, never a replacement for canonical geometry. */
+const buildVanillaGates = (nbt: VanillaNbtLoweringIR | undefined): readonly InteriorAuditGate[] => {
+  if (!nbt) return [];
+  const { clearance } = nbt;
+  return [
+    makeGate(
+      'vanilla_headroom',
+      clearance.min_headroom_b >= MIN_VANILLA_HEADROOM_BLOCKS,
+      `Vanilla NBT headroom is ${clearance.min_headroom_b.toFixed(2)}b (min ${MIN_VANILLA_HEADROOM_BLOCKS}b).`,
+      'Keep at least 2 blocks clear in the lowered vanilla target.',
+    ),
+    makeGate(
+      'vanilla_unblocked_openings',
+      clearance.blocked_opening_count === 0,
+      `Vanilla NBT: ${clearance.blocked_opening_count} blocked protected opening cell(s).`,
+      'Keep the vanilla opening clearance cells clear.',
+    ),
+    makeGate(
+      'vanilla_clearance',
+      clearance.passed,
+      `Vanilla NBT clearance ${clearance.passed ? 'passed' : 'failed'}.`,
+      'Resolve clearance violations in the vanilla target.',
+    ),
+  ];
+};
+
+const buildCanonicalGates = (circulation: CirculationSnapshot): readonly InteriorAuditGate[] => [
+  makeGate(
+    'canonical_headroom',
+    circulation.min_headroom_b >= MIN_VANILLA_HEADROOM_BLOCKS,
+    `Canonical geometry headroom is ${circulation.min_headroom_b.toFixed(2)}b (min ${MIN_VANILLA_HEADROOM_BLOCKS}b).`,
+    'Raise low beams, mezzanine soffits, or hanging props to keep >= 2 blocks of headroom.',
+  ),
+  makeGate(
+    'unblocked_openings',
+    circulation.blocked_opening_count === 0,
+    circulation.blocked_opening_count === 0
+      ? 'Canonical geometry: all doors, arches, and windows are unobstructed.'
+      : `Canonical geometry: ${circulation.blocked_opening_count} blocked opening(s).`,
+    'Keep furniture and counters clear of door/window opening spans.',
+  ),
+  makeGate(
+    'canonical_clearance',
+    circulation.passed,
+    `Canonical geometry clearance: ${circulation.blocked_seat_count} blocked seat/station access(es), ${circulation.blocked_stair_count} blocked mezzanine stair(s).`,
+    'Keep required circulation cells, openings, stairs, and seat/station access clear.',
+  ),
+];
+
 const buildGates = (
   metrics: InteriorAuditMetrics,
   input: InteriorAuditInput,
-  doorsConnected: boolean,
   finishCheck: { readonly passed: boolean; readonly reason: string },
 ): readonly InteriorAuditGate[] => {
-  const nbtOk = input.nbt ? input.nbt.clearance.passed : true;
+  const { circulation } = input;
   const semanticGates = evaluateInteriorSemanticGates(input.room, input.circulation).map((g) =>
     makeGate(g.id, g.passed, g.message, g.fix, g.targets),
   );
   return [
-    makeGate(
-      'vanilla_headroom',
-      metrics.min_headroom_b >= MIN_VANILLA_HEADROOM_BLOCKS && nbtOk,
-      `Minimum interior headroom is ${metrics.min_headroom_b.toFixed(2)}b (min ${MIN_VANILLA_HEADROOM_BLOCKS}b).`,
-      'Raise low beams, mezzanine soffits, or hanging props to keep >= 2 blocks of headroom.',
-    ),
     makeGate(
       'no_floating_blocks',
       metrics.floating_block_count === 0,
@@ -232,16 +173,8 @@ const buildGates = (
       'Seat all furniture, tabletop stories, and props onto floor or surface_y_16.',
     ),
     makeGate(
-      'unblocked_openings',
-      metrics.blocked_opening_count === 0,
-      metrics.blocked_opening_count === 0
-        ? 'All doors, arches, and windows are unobstructed.'
-        : `Detected ${metrics.blocked_opening_count} blocked opening(s).`,
-      'Keep furniture and counters clear of door/window opening spans.',
-    ),
-    makeGate(
       'clear_path_bfs',
-      metrics.clear_path_ratio >= 0.25 && doorsConnected,
+      metrics.clear_path_ratio >= 0.25 && circulation.blocked_door_count === 0,
       `BFS clear_path ratio is ${Math.round(metrics.clear_path_ratio * 100)}%.`,
       'Maintain a continuous 1x2x1 BFS-reachable path between doors and room stations.',
     ),
@@ -257,7 +190,9 @@ const buildGates = (
       finishCheck.reason,
       'Match wainscot, baseboard, and floor finishes to the room role (no paneled wainscot in barns, tents, or smithies).',
     ),
-    ...evaluateInteriorCirculationGates(input.room, input.circulation),
+    ...buildCanonicalGates(circulation),
+    ...buildVanillaGates(input.nbt),
+    ...evaluateInteriorCirculationGates(input.room, circulation),
     ...semanticGates,
   ];
 };
@@ -335,7 +270,7 @@ const buildSubmetrics = (
   ),
   auditSubmetric(
     'interior.integrity',
-    'Vanilla MC Structural Integrity',
+    'Canonical Structural Integrity',
     (m.floating_block_count === 0 ? 0.5 : 0) + (m.blocked_opening_count === 0 ? 0.5 : 0),
     10,
     m.floating_block_count + m.blocked_opening_count,
@@ -346,9 +281,7 @@ const buildSubmetrics = (
 
 /** Evaluates interior quality audit across room activities, finishes, lighting, circulation, and hooks. */
 export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
-  const { room, ir, circulation, solids, sunShafts, playableMeta, nbt } = input;
-  const clearStats = computeClearPathStats(room, circulation);
-  const irHeadroom = computeMinHeadroom(room, ir.boxes, circulation.clear_path_cells);
+  const { room, ir, circulation, solids, sunShafts, playableMeta } = input;
   const area = Math.max(
     1,
     (room.bounds_to[0] - room.bounds_from[0] - 1) * (room.bounds_to[2] - room.bounds_from[2] - 1),
@@ -370,18 +303,16 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
     light_fixture_count: playableMeta.hooks.filter((h) => h.kind === 'toggle_light').length,
     sunlit_opening_count: new Set(sunShafts.map((s) => s.opening_id)).size,
     organic_calibration_delta: computeOrganicDelta(room),
-    clear_path_ratio: clearStats.ratio,
-    min_headroom_b: nbt ? Math.min(nbt.clearance.min_headroom_b, irHeadroom) : irHeadroom,
+    clear_path_ratio: computeClearPathRatio(room, circulation),
+    min_headroom_b: circulation.min_headroom_b,
     floating_block_count: countFloatingBoxes(room, ir, solids),
-    blocked_opening_count: nbt
-      ? nbt.clearance.blocked_opening_count
-      : countBlockedOpenings(room, ir),
+    blocked_opening_count: circulation.blocked_opening_count,
     playable_hook_count: playableMeta.hooks.length,
     activity_completeness_ratio: activity.ratio,
     clutter_match_ratio: computeClutterMatchRatio(ir),
     finish_appropriate: finishCheck.passed,
   };
-  const hard_gates = buildGates(metrics, input, clearStats.doorsConnected, finishCheck);
+  const hard_gates = buildGates(metrics, input, finishCheck);
   const submetrics = buildSubmetrics(metrics, hookDiversityRatio(playableMeta), windowOpenings);
   const allGatesPass = hard_gates.every((g) => g.passed);
   const rawScore = Math.round(submetrics.reduce((sum, s) => sum + s.score, 0));

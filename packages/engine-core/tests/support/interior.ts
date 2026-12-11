@@ -1,14 +1,12 @@
 import type {
   InteriorRoomInput,
+  PlayableInteriorHook,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
 import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
-import {
-  buildCirculationSnapshot,
-  validateClearPath,
-} from '../../src/compiler/structure/interior/solverPath';
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import { gridCellSolids } from '../../src/compiler/structure/meta/blockPhysics';
 
@@ -26,8 +24,11 @@ export const solveRoom = (room: InteriorRoomInput, shellBoxes: readonly SubVoxel
   solveInteriorLayout(room, structureOf(room), shellBoxes);
 
 /** Circulation snapshot of exactly `boxes`, without running the layout solver. */
-export const snapshotOf = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) =>
-  buildCirculationSnapshot(room, resolveStructuralOccupancy(room, []), boxes);
+export const snapshotOf = (
+  room: InteriorRoomInput,
+  boxes: readonly SubVoxelBoxIR[],
+  hooks: readonly PlayableInteriorHook[] = [],
+) => buildCirculationSnapshot(room, resolveStructuralOccupancy(room, []), boxes, hooks);
 
 /** Solid blocks of a hand-written room: plank shell, open openings and recessed pit floors. */
 export const solidsOf = (room: InteriorRoomInput) => {
@@ -50,9 +51,3 @@ export const solidsOf = (room: InteriorRoomInput) => {
   const states = ['minecraft:air', 'minecraft:oak_planks', 'minecraft:oak_slab[type=bottom]'];
   return gridCellSolids({ size, voxels, states });
 };
-
-export const clearPathOf = (
-  room: InteriorRoomInput,
-  boxes: readonly SubVoxelBoxIR[],
-  hooks: Parameters<typeof validateClearPath>[3] = [],
-) => validateClearPath(room, snapshotOf(room, boxes), boxes, hooks);

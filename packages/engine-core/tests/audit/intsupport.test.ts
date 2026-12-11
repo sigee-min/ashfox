@@ -102,18 +102,21 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
     semantic_tag: 'prop:lamp',
   };
   const auditWith = (boxes: readonly SubVoxelBoxIR[]) => {
+    const finalBoxes = [...room.ir.boxes, ...boxes];
+    const circulation = snapshotOf(room.input, finalBoxes, room.playable_meta.hooks);
     const ir: InteriorSubVoxelIR = {
       ...room.ir,
-      boxes: [...room.ir.boxes, ...boxes],
+      boxes: finalBoxes,
+      clear_path_cells: circulation.clear_path_cells,
     };
     const nbt = lowerInteriorToVanillaNbt(room.input, ir);
     const audit = evaluateInteriorAudit({
       room: room.input,
       ir,
-      circulation: snapshotOf(room.input, ir.boxes),
+      circulation,
       solids: gridCellSolids(product.grid),
       sunShafts: room.sun_shafts,
-      playableMeta: room.playable_meta,
+      playableMeta: { ...room.playable_meta, clear_path_cells: ir.clear_path_cells },
       nbt,
     });
     return { nbt, audit };

@@ -341,7 +341,7 @@ structure cp_test {
     ]),
   );
   assert.equal(rugSolved.placed_props.find((p) => p.id === 'lt')?.nudged, false);
-  assert.ok(rugSolved.clearance.clear_path_cells.some((c) => c[0] === 3 && c[2] === 3));
+  assert.ok(rugSolved.circulation.clear_path_cells.some((c) => c[0] === 3 && c[2] === 3));
 
   // Verify solver scores effective rotated orientation when rotation_deg is authored and facing is omitted.
   const rotRoom = makeRoom([

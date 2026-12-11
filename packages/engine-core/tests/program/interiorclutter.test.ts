@@ -391,26 +391,26 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
   assert.ok(audit.metrics.min_headroom_b >= 2.0);
 
   // Confirm floating checks are NOT weakened for floor/tabletop items.
+  const boxes = [
+    ...ir.boxes,
+    {
+      id: 'floating_cup',
+      from_16: [80, 40, 80],
+      to_16: [83, 43, 83],
+      tile_id: 'terracotta',
+      layer: 'opaque',
+      semantic_tag: 'clutter:ceramic_pitcher',
+    },
+  ] satisfies typeof ir.boxes;
+  const circulation = snapshotOf(shellRoom, boxes);
+  const advIr = { ...ir, boxes, clear_path_cells: circulation.clear_path_cells };
   const advAudit = evaluateInteriorAudit({
     room: shellRoom,
-    ir: {
-      ...ir,
-      boxes: [
-        ...ir.boxes,
-        {
-          id: 'floating_cup',
-          from_16: [80, 40, 80],
-          to_16: [83, 43, 83],
-          tile_id: 'terracotta',
-          layer: 'opaque',
-          semantic_tag: 'clutter:ceramic_pitcher',
-        },
-      ],
-    },
-    circulation: snapshotOf(shellRoom, ir.boxes),
+    ir: advIr,
+    circulation,
     solids: solidsOf(shellRoom),
     sunShafts: [],
-    playableMeta: emitPlayableInteriorMeta(shellRoom, ir, []),
+    playableMeta: emitPlayableInteriorMeta(shellRoom, advIr, []),
   });
   assert.equal(advAudit.metrics.floating_block_count, 1);
 };
