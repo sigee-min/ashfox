@@ -57,13 +57,13 @@ const footFrames = solveFootLock({
       phase,
       hipWorldPos: [0, 9.2 - Math.sin(phase * Math.PI) * 1.2, phase * 4],
       desiredFootWorldPos: [0, phase <= 0.5 ? -0.3 : 2.5, phase * 4],
+      upperLen: 5.5,
+      lowerLen: 5.5,
     };
   }),
   windows: [{ start: 0, end: 0.48 }],
   groundY: 0,
   poleDir: [0, 0, -1],
-  upperLen: 5.5,
-  lowerLen: 5.5,
 });
 for (const frame of footFrames) {
   assert.ok(frame.footWorldPos[1] >= -1e-6, `foot penetrated ground: ${frame.footWorldPos[1]}`);

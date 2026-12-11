@@ -1,4 +1,4 @@
-import { add3, length3, mul3, sub3 } from '../math/vec3';
+import { length3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { BoneNode } from '../model/scene';
 import type { Quat } from './contract';
@@ -10,7 +10,7 @@ import {
   quatFromAxisAngle,
   rotateVec3ByQuat,
 } from './quat';
-import { composeWorldPose, type WorldPose } from './skinBounds';
+import { composeWorldPose, worldPointOf, type WorldPose } from './worldPose';
 
 const SPRAWL_TARGET_Y_U = 0.02;
 const SPRAWL_REST_TRIGGER_U = -0.12;
@@ -96,7 +96,7 @@ const findLowestVertex = (
     const pose = world.get(boneId);
     if (!pts || !pose) continue;
     for (const pt of pts) {
-      const wp = add3(pose.pos, rotateVec3ByQuat(mul3(pt, pose.scale), pose.quat));
+      const wp = worldPointOf(pose, pt);
       if (wp[1] < minY) {
         minY = wp[1];
         point = wp;

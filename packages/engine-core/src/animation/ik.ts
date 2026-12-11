@@ -1,4 +1,4 @@
-import { add3, dot3, length3, normalize3, scale3, sub3 } from '../math/vec3';
+import { add3, dot3, length3, mul3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { ClipSpec, FootLockWindow, IkLimbSpec, Quat, RigJoint } from './contract';
 import type { Vec3 } from '../model/identity';
 import {
@@ -107,6 +107,9 @@ interface FootLockSampleInput {
   readonly phase: number;
   readonly hipWorldPos: Vec3;
   readonly desiredFootWorldPos: Vec3;
+  /** World-space segment lengths at this sample (parent/accumulated scale applied). */
+  readonly upperLen: number;
+  readonly lowerLen: number;
 }
 
 interface FootLockInput {
@@ -114,8 +117,6 @@ interface FootLockInput {
   readonly windows: readonly FootLockWindow[];
   readonly groundY: number;
   readonly poleDir: Vec3;
-  readonly upperLen: number;
-  readonly lowerLen: number;
   readonly restUpperDir?: Vec3;
   readonly restLowerDir?: Vec3;
   readonly blendMargin?: number;
@@ -197,8 +198,8 @@ export const solveFootLock = (input: FootLockInput): readonly FootLockFrameResul
       rootPos: sample.hipWorldPos,
       targetPos: target,
       poleDir: input.poleDir,
-      upperLen: input.upperLen,
-      lowerLen: input.lowerLen,
+      upperLen: sample.upperLen,
+      lowerLen: sample.lowerLen,
       restUpperDir: input.restUpperDir,
       restLowerDir: input.restLowerDir,
     });
@@ -220,6 +221,26 @@ interface IkSampledFrame {
   >;
 }
 
+interface LimbSegment {
+  /** World-space segment length. */
+  readonly len: number;
+  /** Segment direction in the owner joint's rotation frame, with its world scale applied. */
+  readonly axis: Vec3;
+}
+
+/** Measure one limb segment in the effective world space of the sampled pose. */
+const measureLimbSegment = (
+  world: ReturnType<typeof computeWorldTransforms>,
+  frame: IkSampledFrame,
+  owner: RigJoint,
+  child: RigJoint,
+): LimbSegment => {
+  const ownerScale = world.get(owner.id)?.scale ?? owner.restScale;
+  const offset = mul3(ownerScale, frame.pose[child.id]?.position ?? child.restPosition);
+  const len = length3(offset);
+  return { len, axis: normalize3(len > EPS ? offset : child.restPosition) };
+};
+
 const buildIkSamples = (
   frames: readonly IkSampledFrame[],
   clip: ClipSpec,
@@ -229,7 +250,9 @@ const buildIkSamples = (
   frames.map((frame) => {
     const upperJoint = geo.upperJoint;
     const world = computeWorldTransforms(rigIndex, frame.pose);
-    const hipPos = world.get(upperJoint.id)?.pos ?? [0, geo.upperLen + geo.lowerLen, 0];
+    const upper = measureLimbSegment(world, frame, upperJoint, geo.lowerJoint);
+    const lower = measureLimbSegment(world, frame, geo.lowerJoint, geo.endJoint);
+    const hipPos = world.get(upperJoint.id)?.pos ?? [0, upper.len + lower.len, 0];
     const authoredFoot = world.get(geo.endJoint.id)?.pos ?? hipPos;
     const parentWorldQuat = upperJoint.parentId
       ? (world.get(upperJoint.parentId)?.quat ?? IDENTITY_QUAT)
@@ -240,6 +263,10 @@ const buildIkSamples = (
       hipWorldPos: hipPos,
       desiredFootWorldPos: authoredFoot,
       parentWorldQuat,
+      upperLen: upper.len,
+      lowerLen: lower.len,
+      localUpperAxis: upper.axis,
+      localLowerAxis: lower.axis,
     };
   });
 
@@ -297,28 +324,17 @@ const resolveEndJoint = (rigIndex: RigJointIndex, limb: IkLimbSpec): RigJoint | 
   return children?.length === 1 ? children[0] : undefined;
 };
 
-const resolveLimbAxes = (rigIndex: RigJointIndex, limb: IkLimbSpec) => {
+/** Resolve the limb's joints; segment lengths and axes are measured per sampled pose. */
+const resolveLimbJoints = (rigIndex: RigJointIndex, limb: IkLimbSpec) => {
   const upperJoint = rigIndex.byId.get(limb.chain[0]);
   const lowerJoint = rigIndex.byId.get(limb.chain[1]);
   const endJoint = resolveEndJoint(rigIndex, limb);
   if (!upperJoint || !lowerJoint || !endJoint) return null;
   if (length3(lowerJoint.restPosition) <= EPS || length3(endJoint.restPosition) <= EPS) return null;
-  const upperLen = length3(lowerJoint.restPosition);
-  const lowerLen = length3(endJoint.restPosition);
-  const localUpperAxis = normalize3(lowerJoint.restPosition);
-  const localLowerAxis = normalize3(endJoint.restPosition);
-  return {
-    upperJoint,
-    lowerJoint,
-    endJoint,
-    upperLen,
-    lowerLen,
-    localUpperAxis,
-    localLowerAxis,
-  };
+  return { upperJoint, lowerJoint, endJoint };
 };
 
-type ResolvedLimbGeo = NonNullable<ReturnType<typeof resolveLimbAxes>>;
+type ResolvedLimbGeo = NonNullable<ReturnType<typeof resolveLimbJoints>>;
 
 /**
  * Discontinuity dependencies of one limb solve: every joint whose channels feed the solved
@@ -332,7 +348,7 @@ export const ikLimbDependencies = (
   readonly inputs: readonly string[];
   readonly outputs: readonly string[];
 } | null => {
-  const geo = resolveLimbAxes(rigIndex, limb);
+  const geo = resolveLimbJoints(rigIndex, limb);
   if (!geo) return null;
   const inputs = [geo.upperJoint.id, geo.lowerJoint.id, geo.endJoint.id];
   for (
@@ -374,8 +390,6 @@ const applyConstraint = (
     windows: constraint.windows,
     groundY,
     poleDir: limb.pole,
-    upperLen: geo.upperLen,
-    lowerLen: geo.lowerLen,
   });
   const ids = [geo.upperJoint.id, geo.lowerJoint.id];
   for (let i = 0; i < frames.length; i += 1) {
@@ -392,8 +406,8 @@ const applyConstraint = (
       samples[i]!.parentWorldQuat,
       solved[i]!.ik.upperDir,
       solved[i]!.ik.lowerDir,
-      geo.localUpperAxis,
-      geo.localLowerAxis,
+      samples[i]!.localUpperAxis,
+      samples[i]!.localLowerAxis,
     );
     blendFrameRotations(frame, ids, authored, weight);
   }
@@ -411,7 +425,7 @@ export const applyIkLimbPass = (
   rigIndex: RigJointIndex,
 ): void => {
   if (constraints.length === 0) return;
-  const geo = resolveLimbAxes(rigIndex, limb);
+  const geo = resolveLimbJoints(rigIndex, limb);
   if (!geo) return;
   const samples = buildIkSamples(frames, clip, rigIndex, geo);
   for (const constraint of constraints) applyConstraint(frames, samples, geo, limb, constraint);

@@ -5,9 +5,10 @@ import {
   sampleComposedNumericTransformChannel,
   sampleComposedQuaternionChannel,
 } from '../../src/animation/numericChannel';
-import { quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
+import { mulQuat, quatAngleDeg, quatFromEulerXyzDeg, slerpQuat } from '../../src/animation/quat';
+import type { WorldPose } from '../../src/animation/worldPose';
 import { evaluateMotionQuality } from '../../src/audit/model/motion';
-import { resolveBakedJointWorld, type WorldPose } from '../../src/audit/model/motionDeathGate';
+import { resolveBakedJointWorld } from '../../src/audit/model/motionDeathGate';
 import {
   buildChannelLookup,
   poseBonesAt,

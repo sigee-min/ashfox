@@ -13,6 +13,7 @@
       "packages/engine-core/tests/animation/preview.test.ts": 12,
       "packages/engine-core/tests/animation/retarget.test.ts": 1494,
       "packages/engine-core/tests/animation/rigindex.test.ts": 175,
+      "packages/engine-core/tests/animation/rigscale.test.ts": 160,
       "packages/engine-core/tests/animation/sampleprep.test.ts": 74,
       "packages/engine-core/tests/animation/solvers.test.ts": 113,
       "packages/engine-core/tests/animation/stepbake.test.ts": 300,

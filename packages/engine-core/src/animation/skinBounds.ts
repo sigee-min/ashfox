@@ -13,43 +13,11 @@ import {
   type SceneNode,
 } from '../model/scene';
 import { canonicalRotatePoint } from '../model/transform';
-import type { Quat, SkinBonePoints } from './contract';
-import {
-  IDENTITY_QUAT,
-  conjugateQuat,
-  mulQuat,
-  quatFromEulerXyzDeg,
-  rotateVec3ByQuat,
-} from './quat';
+import type { SkinBonePoints } from './contract';
+import { quatFromEulerXyzDeg } from './quat';
+import { IDENTITY_WORLD, composeWorldPose, localVectorOf, type WorldPose } from './worldPose';
 
 export { nodeOrigin } from '../model/scene';
-
-const EPS = 1e-6;
-
-export interface WorldPose {
-  readonly pos: Vec3;
-  readonly quat: Quat;
-  readonly scale: Vec3;
-}
-
-export const IDENTITY_WORLD: WorldPose = { pos: [0, 0, 0], quat: IDENTITY_QUAT, scale: [1, 1, 1] };
-
-export const composeWorldPose = (
-  p: WorldPose,
-  lPos: Vec3,
-  lQuat: Quat,
-  lScale: Vec3,
-): WorldPose => ({
-  pos: add3(p.pos, rotateVec3ByQuat(mul3(lPos, p.scale), p.quat)),
-  quat: mulQuat(p.quat, lQuat),
-  scale: mul3(p.scale, lScale),
-});
-
-export const safeDivVec3 = (v: Vec3, s: Vec3): Vec3 => [
-  Math.abs(s[0]) > EPS ? v[0] / s[0] : v[0],
-  Math.abs(s[1]) > EPS ? v[1] / s[1] : v[1],
-  Math.abs(s[2]) > EPS ? v[2] / s[2] : v[2],
-];
 
 const cubeLocalCorners = (node: CubeNode): readonly Vec3[] => {
   const b = cubeUnrotatedBounds(node);
@@ -166,7 +134,7 @@ const appendNodeBounds = (
   const list = byBone.get(owned.bone.id) ?? [];
   for (const lv of nodeLocalVertices(node)) {
     const pt = toRestWorld(lv, owned.chain);
-    list.push(safeDivVec3(rotateVec3ByQuat(sub3(pt, rw.pos), conjugateQuat(rw.quat)), rw.scale));
+    list.push(localVectorOf(rw, sub3(pt, rw.pos)));
   }
   if (list.length > 0) byBone.set(owned.bone.id, list);
 };

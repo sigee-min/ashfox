@@ -374,6 +374,7 @@ const antiphaseClip = (track: JointTrack): ClipSpec => ({
             j.restPosition,
           ),
           rotation: prepared.sampleQuat(bakedChannel(baked.channels, j.id, 'rotation'), t),
+          scale: j.restScale,
         },
       ]),
     );

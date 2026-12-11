@@ -1,5 +1,5 @@
 import { freeze } from '../immutable';
-import { add3, mul3, sub3 } from '../math/vec3';
+import { add3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { AnimationClip, TransformChannel } from '../model/motion';
 import type { BoneNode, SceneNode } from '../model/scene';
@@ -15,15 +15,15 @@ import {
   sampleComposedNumericTransformChannel,
   sampleComposedQuaternionChannel,
 } from './numericChannel';
-import { IDENTITY_QUAT, conjugateQuat, quatFromEulerXyzDeg, rotateVec3ByQuat } from './quat';
+import { IDENTITY_QUAT, quatFromEulerXyzDeg } from './quat';
+import { collectSceneSkinBounds, nodeOrigin } from './skinBounds';
 import {
   IDENTITY_WORLD,
-  collectSceneSkinBounds,
   composeWorldPose,
-  nodeOrigin,
-  safeDivVec3,
+  localVectorOf,
+  worldPointOf,
   type WorldPose,
-} from './skinBounds';
+} from './worldPose';
 
 const EPS = 1e-6;
 /** -0.005m in Ashfox units (1u = 1/16m); keep a clean margin above -0.16u. */
@@ -129,7 +129,7 @@ const computeMinMeshY = (
     const pose = world.get(entry.boneId);
     if (!pose) continue;
     for (const pt of entry.localPoints) {
-      const worldPt = add3(pose.pos, rotateVec3ByQuat(mul3(pt, pose.scale), pose.quat));
+      const worldPt = worldPointOf(pose, pt);
       if (worldPt[1] < minY) minY = worldPt[1];
     }
   }
@@ -296,10 +296,7 @@ const applyStage1PositionDeltas = (
     const pWorld = pinBone.parentId
       ? (fw.world.get(pinBone.parentId) ?? IDENTITY_WORLD)
       : IDENTITY_WORLD;
-    const localShift = safeDivVec3(
-      rotateVec3ByQuat([0, dy, 0], conjugateQuat(pWorld.quat)),
-      pWorld.scale,
-    );
+    const localShift = localVectorOf(pWorld, [0, dy, 0]);
     const mutablePos = fw.localPos as Map<string, Vec3>;
     mutablePos.set(pinBone.id, add3(mutablePos.get(pinBone.id) ?? [0, 0, 0], localShift));
     recomputeFrameWorld(bones, boneMap, fw);
