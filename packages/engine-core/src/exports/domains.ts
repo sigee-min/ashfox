@@ -6,11 +6,13 @@ import {
 } from '../compiler/structure';
 import type { CompiledModel } from '../model/compiled';
 import type { StructureSourceUnit } from '../project/structure';
+import { SPRITE_SIZES as spriteSizes } from '../project/sprite/contract';
 
 export { readSpriteDocument } from '../project/sprite/read';
 export { compileSpriteDocument, spritePreviewPng } from '../compiler/sprite/compile';
 export { compileExportedModuleTile, type SpriteLookupCache } from '../compiler/directory/sprite';
 export { SPRITE_POLICY, SPRITE_PROFILES, SpriteInputError } from '../project/sprite/contract';
+export const SPRITE_SIZES: ReadonlySet<number> = spriteSizes;
 export type { SpriteProfile } from '../project/sprite/contract';
 export type { SpriteProduct } from '../compiler/sprite/contract';
 export { encodeRgbaBufferPng, spriteInspectSheetPng } from '../audit/sprite/sheet';

@@ -367,9 +367,7 @@ const readParticlesSource = (s: Record<string, unknown>, path: string): Particle
   };
 };
 
-const SOURCE_READERS: Readonly<
-  Record<string, (s: Record<string, unknown>, path: string) => SoundSource>
-> = {
+const SOURCE_READERS = {
   noise: readNoiseSource,
   osc: readOscSource,
   fm: readFmSource,
@@ -381,12 +379,20 @@ const SOURCE_READERS: Readonly<
   waveguide: readWaveguideSource,
   shockwave: readShockwaveSource,
   particles: readParticlesSource,
+} satisfies {
+  [K in SoundSource['kind']]: (
+    s: Record<string, unknown>,
+    path: string,
+  ) => Extract<SoundSource, { kind: K }>;
 };
+
+export const SOUND_SOURCE_KINDS = Object.freeze(Object.keys(SOURCE_READERS));
 
 export const readSource = (value: unknown, path: string): SoundSource => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(path, 'expected source');
   const s = value as Record<string, unknown>;
-  const reader = typeof s.kind === 'string' ? SOURCE_READERS[s.kind] : undefined;
-  if (!reader) return fail(path + '.kind', `unsupported source ${String(s.kind)}`);
-  return reader(s, path);
+  const kind = s.kind;
+  if (typeof kind !== 'string' || !Object.hasOwn(SOURCE_READERS, kind))
+    return fail(path + '.kind', `unsupported source ${String(kind)}`);
+  return SOURCE_READERS[kind as SoundSource['kind']](s, path);
 };

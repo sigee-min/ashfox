@@ -3,7 +3,7 @@ import path from 'node:path';
 import { mock } from 'node:test';
 import { BuildFailure } from '@ashfox/asset-build';
 import { ChromeRenderer } from '../../src/observe/chrome';
-import { renderCapabilities, renderMedia } from '../../src/observe/operations';
+import { MEDIA_LIMIT_BYTES, renderMedia } from '../../src/observe/operations';
 import { prepare, readObservationFileSnapshot } from '../../src/observe/prepare';
 
 const verifyMediaBudget = async (): Promise<void> => {
@@ -18,7 +18,7 @@ const verifyMediaBudget = async (): Promise<void> => {
   const signal = new AbortController().signal;
   const render = () => renderMedia(asset, 'default', renderer, signal);
 
-  const limit = renderCapabilities.limits.mediaBytes;
+  const limit = MEDIA_LIMIT_BYTES;
   assert.equal(limit, 32 * 1024 * 1024);
   // One padding character distinguishes the exact limit from a one-byte overflow.
   const prefix = 'AAAA'.repeat((limit - 2) / 3);

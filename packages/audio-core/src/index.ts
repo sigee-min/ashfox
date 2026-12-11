@@ -35,6 +35,7 @@ export {
 } from './wav';
 export { downmixWavToMono } from './downmix';
 export { AUDIO_POLICY } from './random';
+export { SOUND_SOURCE_KINDS } from './readSource';
 export { MIN_BAKED_LOOP_FRAMES, readBakedPlayback, SOUND_PROFILES } from './contract';
 export { evaluateSoundQuality, formatSoundGateFailure } from './audit';
 export { SoundSyntaxError } from './validate';

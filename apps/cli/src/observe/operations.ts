@@ -30,21 +30,7 @@ import { startWorldAssetServer } from './worldServer';
 import { buildPreviewView, resolveWorldViewCamera, WORLD_DIRECTIONAL_AZIMUTH } from './worldView';
 import { traceRender } from './trace';
 
-const MEDIA_LIMIT_MIB = 32;
-
-export const renderCapabilities = {
-  format: 'ashfox-render',
-  version: 1,
-  inputs: ['ashfox-file', 'memory-source-graph'],
-  media: ['image/png', 'image/gif'],
-  viewDefaults: DEFAULT_VIEW,
-  limits: {
-    inputBytes: 16 * 1024 * 1024,
-    compileSeconds: 120,
-    renderSeconds: 120,
-    mediaBytes: MEDIA_LIMIT_MIB * 1024 * 1024,
-  },
-};
+export const MEDIA_LIMIT_BYTES = 32 * 1024 * 1024;
 
 const resolveTexture = (document: NonNullable<Prepared['document']>, selector: string) => {
   const texture =
@@ -329,8 +315,12 @@ export const renderWorldTopMedia = (
 ): Uint8Array => renderWorldTopMapPng(world, v.width, v.height, v.background === 'transparent');
 
 const assertMediaBudget = (bytes: number): void => {
-  if (bytes > renderCapabilities.limits.mediaBytes)
-    throw new BuildFailure('observe.budget', `Media exceeds ${MEDIA_LIMIT_MIB} MiB`, 3);
+  if (bytes > MEDIA_LIMIT_BYTES)
+    throw new BuildFailure(
+      'observe.budget',
+      `Media exceeds ${MEDIA_LIMIT_BYTES / (1024 * 1024)} MiB`,
+      3,
+    );
 };
 
 const CAPTURE_REPLY_KEYS = new Set(['mime', 'data']);

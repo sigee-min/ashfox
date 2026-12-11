@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawnSync } from 'node:child_process';
+import childProcess, { ChildProcess, spawnSync } from 'node:child_process';
+import { PassThrough } from 'node:stream';
+import { mock } from 'node:test';
+import { Worker } from 'node:worker_threads';
+import { runJob } from '@ashfox/asset-build';
+import type { SoundSource } from '../../../../packages/audio-core/src/contract';
+import { readSource } from '../../../../packages/audio-core/src/readSource';
+import { readCanvasDims } from '../../../../packages/engine-core/src/project/sprite/readLayer';
+import { ChromeRenderer } from '../../src/observe/chrome';
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-onboarding-'));
 const run = (...args: string[]) =>
@@ -16,7 +24,162 @@ const run = (...args: string[]) =>
       ASHFOX_CHROME_PATH: path.join(temp, 'missing-chrome'),
     },
   });
-try {
+const verifySoundSources = (reported: readonly string[]): void => {
+  const fixtures = {
+    noise: { color: 'pink' },
+    osc: { waveform: 'sine', pitch: 440 },
+    fm: { pitch: 440, ratio: 2, index: 1 },
+    vocal: { pitch: 220, vowels: 'ah' },
+    chirp: { pitch: 1000, brightness: 0.5 },
+    material: { material: 'steel', pitch: 440 },
+    granular: { texture: 'ember', density: 50 },
+    whoosh: { velocity: 1 },
+    waveguide: { model: 'string', pitch: 440 },
+    shockwave: { pitch: 100 },
+    particles: { texture: 'gravel', density: 100 },
+  } satisfies Record<SoundSource['kind'], Record<string, unknown>>;
+  assert.deepEqual(reported, Object.keys(fixtures));
+  for (const [kind, fields] of Object.entries(fixtures))
+    assert.equal(readSource({ kind, ...fields }, 'voice.source').kind, kind);
+  for (const kind of ['unsupported', '', 42, undefined]) {
+    assert.throws(
+      () => readSource({ kind }, 'voice.source'),
+      /voice.source.kind: unsupported source/,
+    );
+  }
+};
+
+const verifySpriteSizes = (reported: readonly number[]): void => {
+  assert.deepEqual(reported, [64, 128, 256]);
+  for (const size of reported)
+    assert.deepEqual(readCanvasDims('sprite.ashfox', [size, size]), [size, size]);
+  for (const size of [16, 32, 63, 65, 127, 129, 255, 257])
+    assert.throws(() => readCanvasDims('sprite.ashfox', [size, size]), /canvas/);
+  assert.throws(() => readCanvasDims('sprite.ashfox', [64, 128]), /canvas/);
+};
+
+interface RenderLimits {
+  readonly stdinBytes: number;
+  readonly workerJobSeconds: number;
+  readonly chromeCommandSeconds: number;
+  readonly mediaBytes: number;
+}
+
+const verifyStdinBudget = (limit: number): void => {
+  assert.equal(limit, 16 * 1024 * 1024);
+  // Invalid JSON at the exact byte limit must reach the JSON reader, one extra
+  // byte must fail in the bounded stdin reader before attempting to parse it.
+  const input = Buffer.alloc(limit + 1, 0x20);
+  const check = (length: number) =>
+    spawnSync(process.execPath, [cli, 'check', '--input-json', '--json'], {
+      cwd: temp,
+      encoding: 'utf8',
+      input: input.subarray(0, length),
+      timeout: 120000,
+    });
+  const atLimit = check(limit);
+  assert.equal(atLimit.status, 2, atLimit.stderr);
+  assert.equal(JSON.parse(atLimit.stdout).diagnostics[0].code, 'observe.arguments');
+  const overLimit = check(limit + 1);
+  assert.equal(overLimit.status, 2, overLimit.stderr);
+  assert.equal(JSON.parse(overLimit.stdout).diagnostics[0].code, 'observe.budget');
+};
+
+const verifyWorkerJobTimeout = async (seconds: number): Promise<void> => {
+  assert.equal(seconds, 300);
+  const blockedWorker = path.join(temp, 'timeout.cjs');
+  fs.writeFileSync(blockedWorker, 'setInterval(() => {}, 1000);');
+  const controller = new AbortController();
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const terminate = mock.method(Worker.prototype, 'terminate');
+  const pending = runJob(blockedWorker, null, controller.signal);
+  const failure = assert.rejects(pending, {
+    code: 'build.timeout',
+    exitCode: 3,
+    message: `Worker job exceeded ${seconds} seconds`,
+  });
+  // Attach a handler even if a boundary assertion fails and cleanup aborts the job.
+  void failure.catch(() => {});
+  try {
+    mock.timers.tick(seconds * 1000 - 1);
+    assert.equal(terminate.mock.calls.length, 0, 'worker survives until the advertised deadline');
+    mock.timers.tick(1);
+    assert.equal(terminate.mock.calls.length, 1, 'worker is terminated at the job deadline');
+    await failure;
+  } finally {
+    controller.abort();
+    await pending.catch(() => {});
+    terminate.mock.restore();
+    mock.timers.reset();
+    fs.rmSync(blockedWorker);
+  }
+};
+
+const verifyChromeCommandTimeout = async (seconds: number): Promise<void> => {
+  assert.equal(seconds, 120);
+  const child = new ChildProcess();
+  const commands = new PassThrough();
+  const replies = new PassThrough();
+  Object.assign(child, { stdio: [null, null, null, commands, replies] });
+  const requests: { id: number; method: string }[] = [];
+  commands.on('data', (bytes: Buffer) => {
+    const request = JSON.parse(bytes.toString().replace(/\0$/, ''));
+    requests.push(request);
+    if (request.method === 'Browser.close') child.emit('close', 0, null);
+  });
+  const spawn = mock.method(childProcess, 'spawn', () => child);
+  const originalChrome = process.env.ASHFOX_CHROME_PATH;
+  process.env.ASHFOX_CHROME_PATH = process.execPath;
+  const renderer = new ChromeRenderer();
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const starting = renderer.start();
+  const failure = assert.rejects(starting, {
+    code: 'capture.timeout',
+    exitCode: 3,
+    message: `Chrome command exceeded ${seconds} seconds`,
+  });
+  void failure.catch(() => {});
+  try {
+    assert.equal(requests[0]?.method, 'Target.createTarget');
+    mock.timers.tick(seconds * 1000 - 1);
+    assert.equal(requests.length, 1);
+    replies.write(JSON.stringify({ id: requests[0].id, result: { targetId: 'target' } }) + '\0');
+    await Promise.resolve();
+    assert.equal(requests[1]?.method, 'Target.attachToTarget');
+
+    // The second command receives its own full budget, not the remainder of
+    // a single render-wide deadline.
+    mock.timers.tick(seconds * 1000 - 1);
+    assert.equal(requests.length, 2);
+    mock.timers.tick(1);
+    assert.equal(requests[2]?.method, 'Browser.close');
+    await failure;
+  } finally {
+    child.emit('close', 0, null);
+    await renderer.close();
+    await starting.catch(() => {});
+    mock.timers.reset();
+    spawn.mock.restore();
+    if (originalChrome === undefined) delete process.env.ASHFOX_CHROME_PATH;
+    else process.env.ASHFOX_CHROME_PATH = originalChrome;
+  }
+};
+
+const verifyRenderLimits = async (render: { version: number; limits: RenderLimits }) => {
+  assert.equal(render.version, 2);
+  assert.deepEqual(Object.keys(render.limits), [
+    'stdinBytes',
+    'workerJobSeconds',
+    'chromeCommandSeconds',
+    'mediaBytes',
+  ]);
+  assert.equal(render.limits.mediaBytes, 32 * 1024 * 1024);
+  verifyStdinBudget(render.limits.stdinBytes);
+  await verifyWorkerJobTimeout(render.limits.workerJobSeconds);
+  await verifyChromeCommandTimeout(render.limits.chromeCommandSeconds);
+};
+
+const main = async (): Promise<void> => {
   for (const args of [[], ['--help'], ['help']]) {
     const result = run(...args);
     assert.equal(result.status, 0);
@@ -45,6 +208,9 @@ try {
     'docs',
   ]);
   assert.ok(Array.isArray(diagnosis.outputs));
+  verifySoundSources(diagnosis.sound.sources);
+  verifySpriteSizes(diagnosis.sprite.sizes);
+  await verifyRenderLimits(diagnosis.render);
   assert.deepEqual(fs.readdirSync(temp), []);
   const invalid = run('init');
   assert.equal(invalid.status, 2);
@@ -100,8 +266,13 @@ try {
     assert.equal(run(...args).status, 2);
   }
   console.log(
-    'CLI onboarding: help/version, optional tools, offline starter and collision preservation pass',
+    'CLI onboarding: runtime capabilities and limits, help/version, optional tools, offline starter and collision preservation pass',
   );
-} finally {
-  fs.rmSync(temp, { recursive: true, force: true });
-}
+};
+
+void main()
+  .finally(() => fs.rmSync(temp, { recursive: true, force: true }))
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
