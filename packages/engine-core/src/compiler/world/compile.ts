@@ -415,7 +415,7 @@ const compileWorldLivingState = (
     structures,
   );
 
-/** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
+/** Compiles parsed world source and its inputs into a deterministic 1m-quantized `WorldProduct`. */
 export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs): WorldProduct => {
   const cameraViews = resolveWorldCameraViews(source, inputs);
   const { macro, compiled } = compileGroundLayer(source, inputs);
