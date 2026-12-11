@@ -21,6 +21,7 @@ import { buildSoundMetadata } from '../bundle/delivery/sound';
 import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { hasVfxArtifacts } from '../bundle/delivery/vfx';
 import { hasWorldArtifacts } from '../bundle/delivery/world';
+import { assertJavaSoundNoLoop } from '../packs/minecraft/compile';
 import { digest, json } from '../shared/digest';
 import {
   readCacheBinary,
@@ -355,23 +356,14 @@ const assembleCatalogAndArtifacts = (
 };
 
 const assertBindingNoLoop = (
-  format: string,
   sourceName: string,
   config: Snapshot['config'],
   entriesByKey: ReadonlyMap<string, ResolvedBuildEntry>,
 ): void => {
   const target = config.exports.find((e) => e.name === sourceName);
   const resolved = target ? entriesByKey.get(entrySelectorKey(target.entry)) : undefined;
-  if (
-    resolved?.state !== 'built' ||
-    resolved.productKind !== 'sound' ||
-    !resolved.sounds.some((s) => s.playback.kind === 'loop')
-  )
-    return;
-  throw new BuildFailure(
-    format === 'minecraft_java' ? 'sound.loop.target' : 'sound.loop.codec',
-    `${sourceName}: loop audio requires WAV game delivery`,
-  );
+  if (resolved?.state === 'built' && resolved.productKind === 'sound')
+    assertJavaSoundNoLoop(sourceName, resolved.sounds);
 };
 
 export const assertNoLoopPackBindings = (
@@ -379,9 +371,9 @@ export const assertNoLoopPackBindings = (
   entriesByKey: ReadonlyMap<string, ResolvedBuildEntry>,
 ): void => {
   for (const pack of config.packs ?? []) {
-    const bindings = pack.format === 'minecraft_java' ? pack.sounds : [];
-    for (const binding of bindings) {
-      assertBindingNoLoop(pack.format, binding.source, config, entriesByKey);
+    if (pack.format !== 'minecraft_java') continue;
+    for (const binding of pack.sounds) {
+      assertBindingNoLoop(binding.source, config, entriesByKey);
     }
   }
 };

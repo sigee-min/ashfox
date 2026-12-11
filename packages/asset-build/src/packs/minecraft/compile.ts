@@ -1,4 +1,4 @@
-import { downmixWavToMono } from '@ashfox/audio-core';
+import { downmixWavToMono, type SoundProduct } from '@ashfox/audio-core';
 import {
   requiredJavaResourcePackFormat,
   type DirectoryExport,
@@ -13,6 +13,17 @@ import {
   type CatalogAsset,
   type PackEncoder,
 } from '../../bundle/contract';
+
+export const assertJavaSoundNoLoop = (
+  source: string,
+  variants: readonly Pick<SoundProduct, 'playback'>[],
+): void => {
+  if (variants.some((variant) => variant.playback.kind === 'loop'))
+    throw new BuildFailure(
+      'sound.loop.target',
+      `${source}: Minecraft sound events do not support loop playback`,
+    );
+};
 
 /** Minecraft Java positions only mono sounds: downmix unless the event asks for stereo. */
 const encodeEventOgg = async (
@@ -57,11 +68,7 @@ const appendSoundEventVariants = async (
   const source = writer.asset(sound.source);
   if (source.kind !== 'sound')
     throw new BuildFailure('pack.source', sound.source + ': expected sound');
-  if (source.metadata.variants.some((v) => v.playback.kind === 'loop'))
-    throw new BuildFailure(
-      'sound.loop.target',
-      sound.source + ': Minecraft sound events do not support loop playback',
-    );
+  assertJavaSoundNoLoop(sound.source, source.metadata.variants);
   const validVariantIds = new Set(source.metadata.variants.map((v) => v.id));
   const selected =
     sound.variants === 'all'

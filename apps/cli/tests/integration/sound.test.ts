@@ -3,8 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { readSnapshot, readGameAssetManifest, runJob } from '@ashfox/asset-build';
+import {
+  readSnapshot,
+  readSingleSnapshot,
+  readGameAssetManifest,
+  runJob,
+  verifyCurrent,
+} from '@ashfox/asset-build';
+import type { JavaResourcePack } from '@ashfox/engine-core';
 import { verifyPcm } from '../../../../packages/asset-build/src/bundle/audio';
+import type { PackEncoder } from '../../../../packages/asset-build/src/bundle/contract';
+import { compileJavaPack } from '../../../../packages/asset-build/src/packs/minecraft/compile';
 import { prepareWorker } from '../../src/observe/worker';
 
 const root = path.resolve(__dirname, '../../../..');
@@ -20,6 +29,90 @@ const success = (...args: string[]) => {
   assert.equal(child.status, 0, child.stdout + child.stderr);
   return JSON.parse(child.stdout);
 };
+
+const compileDirectJava = (
+  pack: JavaResourcePack,
+  bundle: ReturnType<typeof verifyCurrent>,
+  encoder: PackEncoder,
+) => {
+  const assets = bundle.catalog.assets.filter((asset) => asset.kind === 'sound');
+  const artifacts = assets.flatMap((asset) =>
+    asset.files.map((file) => ({
+      path: file.path,
+      bytes: fs.readFileSync(path.join(bundle.bundlePath, file.path)),
+    })),
+  );
+  return compileJavaPack(pack, assets, artifacts, [], encoder);
+};
+
+const assertJavaLoopRejection = async (configPath: string, buildDirectory: string) => {
+  const { config } = readSnapshot(configPath);
+  const pack = config.packs?.[0];
+  assert.ok(pack?.format === 'minecraft_java');
+  const prior = verifyCurrent(buildDirectory);
+  const expected = {
+    code: 'sound.loop.target',
+    message: 'fire_loop: Minecraft sound events do not support loop playback',
+  };
+  const encoder: PackEncoder = {
+    fingerprint: 'loop-rejection-test',
+    encode: async () => assert.fail('Java loop rejection must precede encoding'),
+  };
+  for (const variants of ['all', [{ id: 'base', weight: 1 }]] as const) {
+    const request = { ...pack, sounds: pack.sounds.map((sound) => ({ ...sound, variants })) };
+    fs.writeFileSync(configPath, JSON.stringify({ ...config, packs: [request] }));
+    const minecraft = run('build', configPath, '--json');
+    assert.equal(minecraft.status, 1);
+    assert.deepEqual(JSON.parse(minecraft.stdout).diagnostics, [
+      { severity: 'error', ...expected },
+    ]);
+    await assert.rejects(compileDirectJava(request, prior, encoder), expected);
+    assert.equal(verifyCurrent(buildDirectory).bundleHash, prior.bundleHash);
+  }
+  return pack;
+};
+
+const assertJavaOneshotAccepted = async (pack: JavaResourcePack) => {
+  const directory = path.join(temp, 'oneshot');
+  fs.mkdirSync(directory);
+  const input = path.join(directory, 'claw_hit.ashfox');
+  fs.copyFileSync(path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'), input);
+  const base = readSingleSnapshot(input).config;
+  const request: JavaResourcePack = {
+    ...pack,
+    sounds: pack.sounds.map((sound) => ({
+      ...sound,
+      source: 'claw_hit',
+      id: 'demo:claw_hit',
+      channels: 'stereo',
+    })),
+  };
+  const configPath = path.join(directory, '.ashfoxworkspace');
+  const buildDirectory = 'dist/build';
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      ...base,
+      build: { ...base.build, directory: buildDirectory },
+      exports: base.exports.map((entry) => ({ ...entry, directory: 'dist/sounds' })),
+      packs: [request],
+    }),
+  );
+  const built = success('build', configPath, '--json').result;
+  const bundle = verifyCurrent(path.join(directory, buildDirectory));
+  assert.equal(bundle.bundleHash, built.bundleHash);
+  const encoded: Uint8Array[] = [];
+  const files = await compileDirectJava(request, bundle, {
+    fingerprint: 'oneshot-test',
+    encode: async (wav) => {
+      encoded.push(wav);
+      return wav;
+    },
+  });
+  assert.equal(encoded.length, 2);
+  assert.equal(files.filter((file) => file.path.endsWith('.ogg')).length, 2);
+};
+
 const main = async () => {
   const input = path.join(temp, 'fire_loop.ashfox');
   fs.copyFileSync(path.join(root, 'showcase/assets/sounds/fire_loop.ashfox'), input);
@@ -67,6 +160,7 @@ const main = async () => {
     assert.equal(variant.frames, 111360);
     assert.equal(variant.durationSeconds, 2.32);
     assert.deepEqual(variant.playback, { kind: 'loop', startFrame: 0, endFrame: 111360 });
+    assert.equal(variant.stream, true);
     verifyPcm(
       fs.readFileSync(path.join(built.bundlePath, 'assets/game/game-assets', variant.file)),
       variant.frames,
@@ -99,6 +193,7 @@ const main = async () => {
   for (const variant of oggSound.variants) {
     assert.equal(variant.sampleRate, 48000);
     assert.equal(variant.playback.kind, 'loop');
+    assert.equal(variant.stream, true);
     if (variant.playback.kind === 'loop') {
       assert.equal(variant.playback.startFrame, 0);
       assert.equal(variant.playback.endFrame, 111360);
@@ -148,10 +243,11 @@ const main = async () => {
       ],
     }),
   );
-  const minecraft = run('build', configPath, '--json');
-  assert.notEqual(minecraft.status, 0);
-  assert.match(minecraft.stdout, /sound.loop.target/);
-  assert.doesNotMatch(minecraft.stdout, /ENOENT/);
+  const javaPack = await assertJavaLoopRejection(
+    configPath,
+    path.join(temp, config.build.directory),
+  );
+  await assertJavaOneshotAccepted(javaPack);
   assert.equal(
     success('check', path.join(temp, config.build.directory), '--json').result.bundleHash,
     built.bundleHash,
