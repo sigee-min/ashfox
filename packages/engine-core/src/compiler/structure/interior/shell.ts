@@ -26,6 +26,7 @@ import {
   cornerClear,
   emitBaseAndMold,
   emitWainscot,
+  resolveBaseboardProfile,
   roomCorners,
   roomWallCoords,
   subvoxelBox as box,
@@ -218,13 +219,12 @@ const emitCornerPosts = (
   to: IntVec3,
   openings: readonly InteriorOpeningSpan[],
   baseH: number,
-  arch: InteriorArchitectureSpec,
-  p: TileTuple,
+  postTile: string,
+  capTile: string,
   wallSkipCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
   const [fy, cy] = [(from[1] + 1) * U, to[1] * U];
   if (cy - fy < 32) return [];
-  const tl = arch.baseboard === 'stone_plinth' ? p[4] : p[2];
   const out: SubVoxelBoxIR[] = [];
   for (const c of roomCorners(from, to, 1.5)) {
     if (
@@ -233,7 +233,9 @@ const emitCornerPosts = (
     ) {
       continue;
     }
-    out.push(box(`cp_${c.key}`, [c.x0, fy + baseH, c.z0, c.x1, cy - 0.5, c.z1], tl, 'corner_post'));
+    out.push(
+      box(`cp_${c.key}`, [c.x0, fy + baseH, c.z0, c.x1, cy - 0.5, c.z1], postTile, 'corner_post'),
+    );
     const [cx0, cx1] = [
       c.x0 === (from[0] + 1) * U ? c.x0 : c.x0 - 0.35,
       c.x1 === to[0] * U ? c.x1 : c.x1 + 0.35,
@@ -242,7 +244,9 @@ const emitCornerPosts = (
       c.z0 === (from[2] + 1) * U ? c.z0 : c.z0 - 0.35,
       c.z1 === to[2] * U ? c.z1 : c.z1 + 0.35,
     ];
-    out.push(box(`cp_cap_${c.key}`, [cx0, cy - 3.0, cz0, cx1, cy - 0.5, cz1], p[2], 'corner_post'));
+    out.push(
+      box(`cp_cap_${c.key}`, [cx0, cy - 3.0, cz0, cx1, cy - 0.5, cz1], capTile, 'corner_post'),
+    );
   }
   return out;
 };
@@ -265,19 +269,12 @@ export const buildInteriorShell = (
   const walls = roomWallCoords(from, to);
   const { shaftCells, headroomCells, landingCells } = structure.stairs;
   const wallSkipCells = new Set([...shaftCells, ...landingCells]);
-  const baseH =
-    arch.baseboard === 'none'
-      ? 0
-      : arch.baseboard === 'stone_plinth'
-        ? 4
-        : arch.baseboard === 'led_strip'
-          ? 1.5
-          : 2;
+  const baseboard = resolveBaseboardProfile(arch, p);
   const boxes: SubVoxelBoxIR[] = [
     ...emitFloorPattern(from, to, arch.floor_pattern, p, collectSunkenMask(input, shaftCells)),
-    ...emitBaseAndMold(walls, ops, from[1], to[1], arch, p, from, to, wallSkipCells),
-    ...emitWainscot(walls, ops, from[1], to[1], baseH, arch.wainscot, p, wallSkipCells),
-    ...emitCornerPosts(from, to, ops, baseH, arch, p, wallSkipCells),
+    ...emitBaseAndMold(walls, ops, from, to, baseboard, arch, p, wallSkipCells),
+    ...emitWainscot(walls, ops, from[1], to[1], baseboard.height, arch.wainscot, p, wallSkipCells),
+    ...emitCornerPosts(from, to, ops, baseboard.height, baseboard.cornerTile, p[2], wallSkipCells),
     ...emitOpeningMillwork(walls, input, p, wallSkipCells),
     ...emitStaircaseMillwork(input, p),
     ...emitWallDecor(walls, input, p, wallSkipCells),

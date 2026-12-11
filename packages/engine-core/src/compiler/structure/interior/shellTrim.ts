@@ -1,6 +1,7 @@
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
+  type BaseboardStyle,
   type InteriorArchitectureSpec,
   type InteriorOpeningSpan,
   type SubVoxelBoxIR,
@@ -211,35 +212,82 @@ export const emitWainscot = (
   return out;
 };
 
-const baseboardBand = (
-  fromY: number,
+type BaseboardProfile =
+  | { readonly style: 'none'; readonly height: 0; readonly cornerTile: string }
+  | {
+      readonly style: Exclude<BaseboardStyle, 'none'>;
+      readonly height: number;
+      readonly depth: number;
+      readonly cornerRise: number;
+      readonly tile: string;
+      readonly cornerTile: string;
+      readonly layer: Layer;
+      readonly tint: string | undefined;
+    };
+
+/** Resolve the shared baseboard datum and its decorative extension once per room. */
+export const resolveBaseboardProfile = (
   arch: InteriorArchitectureSpec,
   p: TileTuple,
-): BandTuple | null => {
-  if (arch.baseboard === 'none') return null;
+): BaseboardProfile => {
+  switch (arch.baseboard) {
+    case 'none':
+      return { style: 'none', height: 0, cornerTile: p[2] };
+    case 'trim':
+      return {
+        style: 'trim',
+        height: 2,
+        depth: 1.25,
+        cornerRise: 0.8,
+        tile: p[2],
+        cornerTile: p[2],
+        layer: 'opaque',
+        tint: undefined,
+      };
+    case 'stone_plinth':
+      return {
+        style: 'stone_plinth',
+        height: 4,
+        depth: 2,
+        cornerRise: 0.8,
+        tile: p[4],
+        cornerTile: p[4],
+        layer: 'opaque',
+        tint: undefined,
+      };
+    case 'led_strip':
+      return {
+        style: 'led_strip',
+        height: 1.5,
+        depth: 1.25,
+        cornerRise: 1.3,
+        tile: 'stained_glass',
+        cornerTile: p[2],
+        layer: 'emissive',
+        tint: arch.strip_light_color,
+      };
+  }
+};
+
+const baseboardBand = (fromY: number, profile: BaseboardProfile): BandTuple | null => {
+  if (profile.style === 'none') return null;
   const fy = (fromY + 1) * U;
-  const plinth = arch.baseboard === 'stone_plinth';
-  const em = arch.baseboard === 'led_strip';
-  const h = plinth ? 4 : em ? 1.5 : 2;
-  const tl = plinth ? p[4] : em ? 'stained_glass' : p[2];
   return [
     'bb',
     fy,
-    fy + h,
-    plinth ? 2 : 1.25,
+    fy + profile.height,
+    profile.depth,
     fromY + 1,
-    tl,
-    `baseboard_${arch.baseboard}`,
-    em ? 'emissive' : 'opaque',
-    em ? arch.strip_light_color : undefined,
+    profile.tile,
+    `baseboard_${profile.style}`,
+    profile.layer,
+    profile.tint,
   ];
 };
 
-const moldingBand = (
-  toY: number,
-  arch: InteriorArchitectureSpec,
-  p: TileTuple,
-): BandTuple | null => {
+type MoldingAppearance = Pick<InteriorArchitectureSpec, 'molding' | 'strip_light_color'>;
+
+const moldingBand = (toY: number, arch: MoldingAppearance, p: TileTuple): BandTuple | null => {
   const mold = arch.molding ?? 'none';
   if (mold === 'none') return null;
   const cy = toY * U;
@@ -303,29 +351,27 @@ export const cornerClear = (
 export const emitBaseAndMold = (
   walls: readonly WallSpan[],
   ops: readonly InteriorOpeningSpan[],
-  fromY: number,
-  toY: number,
-  arch: InteriorArchitectureSpec,
+  from: IntVec3,
+  to: IntVec3,
+  profile: BaseboardProfile,
+  arch: MoldingAppearance,
   p: TileTuple,
-  from?: IntVec3,
-  to?: IntVec3,
   wallSkipCells: ReadonlySet<number> = new Set(),
 ): readonly SubVoxelBoxIR[] => {
-  const bands = [baseboardBand(fromY, arch, p), moldingBand(toY, arch, p)]
+  const fromY = from[1];
+  const bands = [baseboardBand(fromY, profile), moldingBand(to[1], arch, p)]
     .filter((b): b is BandTuple => b !== null)
     .flatMap((b) => emitPerimeterBand(walls, ops, b, wallSkipCells));
-  if (arch.baseboard === 'none' || !from || !to) return bands;
+  if (profile.style === 'none') return bands;
   const fy = (fromY + 1) * U;
-  const plinth = arch.baseboard === 'stone_plinth';
-  const h = plinth ? 4.8 : 2.8;
-  const tl = plinth ? p[4] : p[2];
+  const cornerTop = fy + (profile.height + profile.cornerRise);
   for (const c of roomCorners(from, to, 2.0)) {
     if (!wallSkipCells.has(packCellKey(c.ux, c.uz)) && cornerClear(c, ops, fromY + 1, fromY + 1)) {
       bands.push(
         subvoxelBox(
           `bb_cnr_${c.key}`,
-          [c.x0, fy, c.z0, c.x1, fy + h, c.z1],
-          tl,
+          [c.x0, fy, c.z0, c.x1, cornerTop, c.z1],
+          profile.cornerTile,
           'baseboard_corner',
         ),
       );
