@@ -60,6 +60,25 @@ try {
     assert.deepEqual(codeHtml(document.html), expected, document.contentLanguage);
   }
 
+  await writePages(
+    [
+      '# Fences',
+      '~~~ ~js title=`demo`\ntilde language\n~~~',
+      'Following English prose.',
+      String.raw`~~~ js\\+tag` + '\nbackslash in language\n~~~',
+      'More English prose.',
+    ].join('\n\n'),
+    '# 코드\n\n{{source-code:0}}\n\n첫 번째 한국어 문단입니다.\n\n{{source-code:1}}\n\n두 번째 한국어 문단입니다.',
+  );
+  const [infoEnglish, infoTranslated] = await loadAllDocumentation(fixture);
+  assert.deepEqual(codeHtml(infoEnglish.html), [
+    '<pre><code class="language-~js">tilde language\n</code></pre>',
+    '<pre><code class="language-js\\+tag">backslash in language\n</code></pre>',
+  ]);
+  assert.deepEqual(codeHtml(infoTranslated.html), codeHtml(infoEnglish.html));
+  assert.ok(infoTranslated.html.includes('<p>첫 번째 한국어 문단입니다.</p>'));
+  assert.ok(infoTranslated.html.includes('<p>두 번째 한국어 문단입니다.</p>'));
+
   const excluded = [
     'Inline ```js is prose, as is ~~~text.',
     '- list item\n\n  ```js\n  nested list\n  ```',

@@ -192,13 +192,16 @@ const loadRevisions = async (translationRoot, locale, routes) => {
 };
 
 const serializeCodeFence = ({ text, lang = '' }) => {
+  const marker = lang.includes('`') ? '~' : '`';
   let longestRun = 0;
-  for (const [run] of text.matchAll(/`+|~+/g)) {
+  for (const [run] of text.matchAll(marker === '~' ? /~+/g : /`+/g)) {
     if (run.length > longestRun) longestRun = run.length;
   }
-  const marker = lang.includes('`') ? '~' : '`';
   const fence = marker.repeat(Math.max(3, longestRun + 1));
-  return text.length > 0 ? `${fence}${lang}\n${text}\n${fence}` : `${fence}${lang}\n${fence}`;
+  // Marked already unescaped the info string when it created the token.
+  const info = lang.replaceAll('\\', '\\\\');
+  const opener = info ? `${fence} ${info}` : fence;
+  return text.length > 0 ? `${opener}\n${text}\n${fence}` : `${opener}\n${fence}`;
 };
 
 const loadDocumentationPage = async (
