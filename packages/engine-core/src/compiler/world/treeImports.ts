@@ -170,6 +170,55 @@ export const assertWorldTreeImports = (
     assertTreeUse({ kind: 'poi', ...p, biomes: [] }, p.span, available, file);
   }
 };
+const streetTreePoiViolation = (
+  poi: WorldSourceUnit['pois'][number],
+  at: readonly [number, number],
+  inSettlement: boolean,
+  settlements: readonly WorldCompiledSettlement[],
+  roads: readonly WorldCompiledRoad[],
+  terrain: StreetTreeTerrainView,
+  otherPois: readonly StreetTreeObstacle[],
+): string | null =>
+  (poi.hasExplicitY ? checkStreetPlantingElevation(at, poi.at[1], terrain) : null) ??
+  streetTreeSiteViolation(at, {
+    settlements,
+    roads,
+    extraObstacles: otherPois,
+    ...(inSettlement ? { terrain } : {}),
+    ...(poi.hasExplicitY ? { groundY: poi.at[1] } : {}),
+  });
+
+const assertStreetTreePoiClearance = (
+  poi: WorldSourceUnit['pois'][number],
+  otherPois: readonly StreetTreeObstacle[],
+  settlements: readonly WorldCompiledSettlement[],
+  roads: readonly WorldCompiledRoad[],
+  terrain: StreetTreeTerrainView,
+  file: string,
+): void => {
+  const at = streetBlockCentre([poi.at[0], poi.at[2]]);
+  const streetHalfSpread = TREE_SCALE_TIERS.street.maxSpreadM * 0.5;
+  const inSettlement = hitsSettlementFootprint(at[0], at[1], streetHalfSpread, settlements);
+  const violation = streetTreePoiViolation(
+    poi,
+    at,
+    inSettlement,
+    settlements,
+    roads,
+    terrain,
+    otherPois,
+  );
+  if (violation) {
+    failWorldLayout(
+      file,
+      poi.span,
+      `poi ${poi.name} street tree crown and grate pit clear of lanes, facades, crowns and lamp heads`,
+      `${poi.asset} (${violation})`,
+    );
+  }
+  if (inSettlement) markStreetTreeGrateCell(terrain, at, true);
+};
+
 /**
  * Fixed tree POIs own their site: forest crowns must clear settlements, and street trees must
  * satisfy the same lane, facade, crown, lamp-head and grate-pit contract as settlement dressing.
@@ -181,7 +230,6 @@ export const assertTreePoiClearance = (
   terrain: StreetTreeTerrainView,
   file: string,
 ): void => {
-  const streetHalfSpread = TREE_SCALE_TIERS.street.maxSpreadM * 0.5;
   const poiObstacles: readonly StreetTreeObstacle[] = source.pois.map((p) => ({
     asset: p.asset,
     position: p.at,
@@ -193,26 +241,7 @@ export const assertTreePoiClearance = (
       failWorldLayout(file, p.span, `poi ${p.name} forest tree crown outside settlements`, p.asset);
     }
     if (!isStreetTreeAsset(p.asset)) continue;
-    const at = streetBlockCentre([p.at[0], p.at[2]]);
-    const inSettlement = hitsSettlementFootprint(at[0], at[1], streetHalfSpread, settlements);
     const otherPois = poiObstacles.filter((_, j) => j !== i);
-    const violation =
-      (p.hasExplicitY ? checkStreetPlantingElevation(at, p.at[1], terrain) : null) ??
-      streetTreeSiteViolation(at, {
-        settlements,
-        roads,
-        extraObstacles: otherPois,
-        ...(inSettlement ? { terrain } : {}),
-        ...(p.hasExplicitY ? { groundY: p.at[1] } : {}),
-      });
-    if (violation) {
-      failWorldLayout(
-        file,
-        p.span,
-        `poi ${p.name} street tree crown and grate pit clear of lanes, facades, crowns and lamp heads`,
-        `${p.asset} (${violation})`,
-      );
-    }
-    if (inSettlement) markStreetTreeGrateCell(terrain, at, true);
+    assertStreetTreePoiClearance(p, otherPois, settlements, roads, terrain, file);
   }
 };

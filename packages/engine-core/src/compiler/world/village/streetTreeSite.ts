@@ -310,6 +310,61 @@ const settlementStreetViolation = (
   return null;
 };
 
+const terrainStreetViolation = (
+  at: Xz,
+  pit: PlacementBox,
+  terrain: StreetTreeTerrainView | undefined,
+  groundY: number | undefined,
+): string | null => {
+  if (!terrain) return null;
+  if (groundY !== undefined) {
+    const yHit = checkStreetPlantingElevation(at, groundY, terrain);
+    if (yHit) return yHit;
+  }
+  return checkStreetPitTerrain(at, pit, terrain);
+};
+
+const roadCarriagewayViolation = (
+  crown: PlacementBox,
+  roads: readonly WorldCompiledRoad[],
+): 'road carriageway' | null =>
+  roads.some(
+    (road) =>
+      road.routeKind !== 'ferry' &&
+      polylineHitsBox(crown, road.points, road.width * 0.5 + PATH_GAP_M),
+  )
+    ? 'road carriageway'
+    : null;
+
+const firstSettlementStreetViolation = (
+  at: Xz,
+  crown: PlacementBox,
+  paddedCrown: PlacementBox,
+  pit: PlacementBox,
+  paddedPit: PlacementBox,
+  settlements: readonly WorldCompiledSettlement[],
+): string | null => {
+  for (const s of settlements) {
+    const hit = settlementStreetViolation(at, crown, paddedCrown, pit, paddedPit, s);
+    if (hit) return hit;
+  }
+  return null;
+};
+
+const firstExtraObstacleViolation = (
+  at: Xz,
+  crown: PlacementBox,
+  paddedCrown: PlacementBox,
+  paddedPit: PlacementBox,
+  obstacles: readonly StreetTreeObstacle[],
+): string | null => {
+  for (const obs of obstacles) {
+    const hit = obstacleStreetViolation(at, crown, paddedCrown, paddedPit, obs);
+    if (hit) return hit;
+  }
+  return null;
+};
+
 /**
  * Single SSOT street-tier crown and grate-pit clearance check shared by authored POI validation,
  * scatter policy, and audits. Returns the first violated requirement or `null` when clear.
@@ -320,29 +375,12 @@ export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): str
   const paddedCrown = growBox(crown, STREET_PROP_GAP_M);
   const pit = streetPitBox(at);
   const paddedPit = growBox(pit, STREET_PROP_GAP_M);
-  if (env.terrain) {
-    if (env.groundY !== undefined) {
-      const yHit = checkStreetPlantingElevation(at, env.groundY, env.terrain);
-      if (yHit) return yHit;
-    }
-    const terrainHit = checkStreetPitTerrain(at, pit, env.terrain);
-    if (terrainHit) return terrainHit;
-  }
-  for (const road of env.roads) {
-    if (road.routeKind === 'ferry') continue;
-    if (polylineHitsBox(crown, road.points, road.width * 0.5 + PATH_GAP_M)) {
-      return 'road carriageway';
-    }
-  }
-  for (const s of env.settlements) {
-    const hit = settlementStreetViolation(at, crown, paddedCrown, pit, paddedPit, s);
-    if (hit) return hit;
-  }
-  for (const obs of env.extraObstacles ?? []) {
-    const hit = obstacleStreetViolation(at, crown, paddedCrown, paddedPit, obs);
-    if (hit) return hit;
-  }
-  return null;
+  return (
+    terrainStreetViolation(at, pit, env.terrain, env.groundY) ??
+    roadCarriagewayViolation(crown, env.roads) ??
+    firstSettlementStreetViolation(at, crown, paddedCrown, pit, paddedPit, env.settlements) ??
+    firstExtraObstacleViolation(at, crown, paddedCrown, paddedPit, env.extraObstacles ?? [])
+  );
 };
 
 /** Collects snapped XZ centres of every fixed street-tier tree (settlement dressing + POIs). */

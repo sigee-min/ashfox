@@ -8,7 +8,7 @@ import {
 import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
 import { placementCorners } from '../../compiler/world/footprint';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
-import { createScatterPolicy } from '../../compiler/world/scatter';
+import { createScatterPolicy } from '../../compiler/world/scatterPolicy';
 import { auditVillageSettlements } from '../../compiler/world/village';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import { checkChunkDrawBudget } from './drawBudget';
