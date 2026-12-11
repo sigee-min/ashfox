@@ -21,51 +21,52 @@ export interface JsonExportFile {
 }
 
 export interface BlobCopyExportFile {
-  kind: 'blob-copy';
-  role: 'texture';
-  path: string;
-  contentType: string;
-  source: BlobRef;
+  readonly kind: 'blob-copy';
+  readonly role: 'texture';
+  readonly path: string;
+  readonly contentType: string;
+  readonly source: Readonly<BlobRef>;
 }
 
 export interface BinaryExportFile {
-  kind: 'binary';
-  role: 'model' | 'buffer' | 'texture';
-  path: string;
-  contentType: 'application/octet-stream' | 'model/gltf-binary' | 'image/png';
-  data: Uint8Array;
+  readonly kind: 'binary';
+  readonly role: 'model' | 'buffer' | 'texture';
+  readonly path: string;
+  readonly contentType: 'application/octet-stream' | 'model/gltf-binary' | 'image/png';
+  /** The published descriptor is frozen; the owned byte array itself is mutable. */
+  readonly data: Uint8Array;
 }
 
 export type ExportFile = JsonExportFile | BlobCopyExportFile | BinaryExportFile;
 
 export interface ExportAdaptation {
-  code: string;
-  path: string;
-  message: string;
-  clipId?: string;
-  channelId?: string;
-  triggerId?: string;
-  keyframeId?: string;
+  readonly code: string;
+  readonly path: string;
+  readonly message: string;
+  readonly clipId?: string;
+  readonly channelId?: string;
+  readonly triggerId?: string;
+  readonly keyframeId?: string;
 }
 
 export interface ExportAdaptationReceipt {
-  omitted: readonly ExportAdaptation[];
-  converted: readonly ExportAdaptation[];
+  readonly omitted: readonly ExportAdaptation[];
+  readonly converted: readonly ExportAdaptation[];
 }
 
 export interface ExportBundle {
-  schemaVersion: typeof EXPORT_BUNDLE_SCHEMA_VERSION;
-  projectId: ProjectId;
-  revision: Revision;
-  target: {
-    id: ExportTargetId;
-    version: string;
+  readonly schemaVersion: typeof EXPORT_BUNDLE_SCHEMA_VERSION;
+  readonly projectId: ProjectId;
+  readonly revision: Revision;
+  readonly target: {
+    readonly id: ExportTargetId;
+    readonly version: string;
   };
-  rootPath: string;
-  entrypoints: readonly string[];
-  files: readonly ExportFile[];
+  readonly rootPath: string;
+  readonly entrypoints: readonly string[];
+  readonly files: readonly ExportFile[];
   /** Exact workspace/build and emitted-file lineage. */
-  lineage: Readonly<{
+  readonly lineage: Readonly<{
     readonly policy: 'ashfox-export-lineage';
     /** Compiler-resolved target identity. This is the artifact authority. */
     readonly target: Readonly<{
@@ -101,8 +102,8 @@ export interface ExportBundle {
       readonly byteLength: number | null;
     }>[];
   }>;
-  findings: readonly InvariantFinding[];
-  adaptations: ExportAdaptationReceipt;
+  readonly findings: readonly Readonly<InvariantFinding>[];
+  readonly adaptations: ExportAdaptationReceipt;
 }
 
 export interface ResolvedBlob {

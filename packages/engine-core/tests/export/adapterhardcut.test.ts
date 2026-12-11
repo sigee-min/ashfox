@@ -1,5 +1,11 @@
+'use strict';
+
 import assert from 'node:assert/strict';
 
+import type { ExportBundle } from '../../src';
+import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
+import { canonicalJsonString } from '../../src/canonicalJson';
+import { adaptProjectForExport } from '../../src/export/adapter';
 import { readExportAdapterInput, ExportAdapterInputError } from '../../src/project/exportInput';
 import {
   exportCompatibilityFor,
@@ -11,9 +17,10 @@ import {
   exportPresetForProfile,
 } from '../../src/export/compatibility/target';
 import { registeredExportCompatibilityEntries } from '../../src/export/compatibility/registry';
-import type { ExportBundle, JsonExportFile } from '../../src/export/contract';
+import type { JsonExportFile } from '../../src/export/contract';
 import { createCompactJsonPrimaryExportFile } from '../../src/export/json';
 import type { ExportFormatProfile } from '../../src/model/exportFormat';
+import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
@@ -185,6 +192,197 @@ const alternate = exportProject(
   VALID_ASSET_SOURCE.replace('origin = (-2u, 0u, -2u)', 'origin = (-1u, 0u, -2u)'),
   'adapter-alternate',
 );
+
+const assertRejectedWrites = (writes: readonly (() => unknown)[]): void => {
+  for (const write of writes) assert.throws(write, TypeError);
+};
+
+const assertFrozenHeader = (bundle: ExportBundle): void => {
+  assertRejectedWrites([
+    // @ts-expect-error The published schema version is readonly.
+    () => (bundle.schemaVersion = bundle.schemaVersion),
+    // @ts-expect-error The published project identity is readonly.
+    () => (bundle.projectId = bundle.projectId),
+    // @ts-expect-error The published revision is readonly.
+    () => (bundle.revision = bundle.revision),
+    // @ts-expect-error The published target is readonly.
+    () => (bundle.target = bundle.target),
+    // @ts-expect-error The target identity is readonly.
+    () => (bundle.target.id = bundle.target.id),
+    // @ts-expect-error The target version is readonly.
+    () => (bundle.target.version = bundle.target.version),
+    // @ts-expect-error The root path is readonly.
+    () => (bundle.rootPath = 'other'),
+    // @ts-expect-error The entrypoint array reference is readonly.
+    () => (bundle.entrypoints = []),
+    // @ts-expect-error The entrypoint elements are readonly.
+    () => (bundle.entrypoints[0] = 'other.json'),
+    // @ts-expect-error The files array reference is readonly.
+    () => (bundle.files = []),
+    // @ts-expect-error File array elements are readonly.
+    () => (bundle.files[0] = bundle.files[0]!),
+    // @ts-expect-error The lineage reference is readonly.
+    () => (bundle.lineage = bundle.lineage),
+    // @ts-expect-error The findings array reference is readonly.
+    () => (bundle.findings = []),
+    // @ts-expect-error The adaptation receipt is readonly.
+    () => (bundle.adaptations = bundle.adaptations),
+  ]);
+};
+
+const assertFrozenFiles = (bundle: ExportBundle): void => {
+  const binary = bundle.files.find((file) => file.kind === 'binary');
+  const json = bundle.files.find((file) => file.kind === 'json');
+  const blob = bundle.files.find((file) => file.kind === 'blob-copy');
+  assert.ok(binary && json && blob);
+  assert.ok([binary, json, blob, blob.source].every(Object.isFrozen));
+  assertRejectedWrites([
+    // @ts-expect-error Binary record kind is readonly.
+    () => (binary.kind = 'binary'),
+    // @ts-expect-error Binary record role is readonly.
+    () => (binary.role = 'model'),
+    // @ts-expect-error Binary record path is readonly.
+    () => (binary.path = 'other.bin'),
+    // @ts-expect-error Binary record MIME type is readonly.
+    () => (binary.contentType = 'image/png'),
+    // @ts-expect-error The byte-array reference is readonly, not the bytes.
+    () => (binary.data = new Uint8Array()),
+    // @ts-expect-error JSON record kind is readonly.
+    () => (json.kind = 'json'),
+    // @ts-expect-error JSON record role is readonly.
+    () => (json.role = 'manifest'),
+    // @ts-expect-error JSON record path is readonly.
+    () => (json.path = 'other.json'),
+    // @ts-expect-error JSON record MIME type is readonly.
+    () => (json.contentType = 'model/gltf+json'),
+    // @ts-expect-error JSON record text is readonly.
+    () => (json.text = '{}'),
+    // @ts-expect-error Blob record kind is readonly.
+    () => (blob.kind = 'blob-copy'),
+    // @ts-expect-error Blob record role is readonly.
+    () => (blob.role = 'texture'),
+    // @ts-expect-error Blob record path is readonly.
+    () => (blob.path = 'other.png'),
+    // @ts-expect-error Blob record MIME type is readonly.
+    () => (blob.contentType = 'image/jpeg'),
+    // @ts-expect-error Blob record source reference is readonly.
+    () => (blob.source = blob.source),
+    // @ts-expect-error The nested source record is readonly.
+    () => (blob.source.bucket = 'other'),
+    // @ts-expect-error The nested source record is readonly.
+    () => (blob.source.key = 'other'),
+    // @ts-expect-error The nested source record is readonly.
+    () => (blob.source.contentType = 'image/jpeg'),
+    // @ts-expect-error The nested source record is readonly.
+    () => (blob.source.contentHash = 'other'),
+    // @ts-expect-error The nested source record is readonly.
+    () => (blob.source.byteLength = 1),
+  ]);
+};
+
+const assertFrozenReceipts = (bundle: ExportBundle): void => {
+  const finding = bundle.findings[0];
+  const adaptation = bundle.adaptations.converted[0];
+  assert.ok(finding && adaptation);
+  assert.ok(Object.isFrozen(finding) && Object.isFrozen(adaptation));
+  assertRejectedWrites([
+    // @ts-expect-error Finding elements are readonly.
+    () => (bundle.findings[0] = finding),
+    // @ts-expect-error The published finding record is readonly.
+    () => (finding.message = 'other'),
+    // @ts-expect-error The omission array reference is readonly.
+    () => (bundle.adaptations.omitted = []),
+    // @ts-expect-error The conversion array reference is readonly.
+    () => (bundle.adaptations.converted = []),
+    // @ts-expect-error Omission array elements are readonly, even when empty.
+    () => (bundle.adaptations.omitted[0] = adaptation),
+    // @ts-expect-error Conversion array elements are readonly.
+    () => (bundle.adaptations.converted[0] = adaptation),
+    // @ts-expect-error Adaptation code is readonly.
+    () => (adaptation.code = 'other'),
+    // @ts-expect-error Adaptation path is readonly.
+    () => (adaptation.path = 'other'),
+    // @ts-expect-error Adaptation message is readonly.
+    () => (adaptation.message = 'other'),
+    // @ts-expect-error Optional adaptation identifiers are readonly.
+    () => (adaptation.clipId = 'other'),
+    // @ts-expect-error Optional adaptation identifiers are readonly.
+    () => (adaptation.channelId = 'other'),
+    // @ts-expect-error Optional adaptation identifiers are readonly.
+    () => (adaptation.triggerId = 'other'),
+    // @ts-expect-error Optional adaptation identifiers are readonly.
+    () => (adaptation.keyframeId = 'other'),
+  ]);
+};
+
+{
+  const document = adaptProjectForExport(empty.document, {
+    target: 'java_block',
+    namespace: 'ashfox',
+    modelPath: 'adapter_hardcut',
+  });
+  const source = { ...Object.values(document.textures)[0]!.source };
+  const data = new Uint8Array([1, 2, 3]);
+  const files = [
+    {
+      kind: 'binary',
+      role: 'buffer',
+      path: 'model.bin',
+      contentType: 'application/octet-stream',
+      data,
+    },
+    {
+      kind: 'json',
+      role: 'model',
+      path: 'model.json',
+      contentType: 'application/json',
+      text: '{}',
+    },
+    {
+      kind: 'blob-copy',
+      role: 'texture',
+      path: 'texture.png',
+      contentType: source.contentType,
+      source,
+    },
+  ] satisfies readonly ExportBundle['files'][number][];
+  const bundle = createExportBundle(
+    document,
+    empty.build,
+    [
+      {
+        code: 'format.render_mode_dropped',
+        severity: 'warning',
+        path: 'scene',
+        message: 'fixture',
+      },
+    ],
+    {
+      target: { ...exportTargetDescriptorForPreset('java_block').target },
+      rootPath: 'fixture',
+      entrypoints: ['model.json'],
+      files,
+    },
+    analyzeProjectAnimationCapabilities(document, document.formatProfile.id),
+  );
+  const manifest = bundle.files.find((file) => file.path === 'ashfox-lineage.json');
+  assert.ok(manifest && manifest.kind === 'json');
+  const text = manifest.text;
+  assertFrozenHeader(bundle);
+  assertFrozenFiles(bundle);
+  assertFrozenReceipts(bundle);
+  assert.deepEqual(bundle.files.slice(0, -1), files);
+  assert.equal(canonicalJsonString(bundle.lineage), text);
+  assert.ok(verifyExportBundleLineage(bundle));
+
+  const binary = bundle.files.find((file) => file.kind === 'binary');
+  assert.ok(binary);
+  binary.data[0] = 4;
+  assert.equal(data[0], 1);
+  assert.equal(verifyExportBundleLineage(bundle), false);
+  binary.data[0] = 1;
+  assert.ok(verifyExportBundleLineage(bundle));
+}
 
 const pending = (async () => {
   const textures = new Map(
