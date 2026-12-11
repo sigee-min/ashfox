@@ -29,7 +29,7 @@ export const openModelProject = (
   revision: string,
 ): OpenedProject => {
   const opened = openCompiledModelProject(product, {
-    id: product.model.name,
+    id: 'cli',
     revision,
     createdAt: '2000-01-01T00:00:00.000Z',
   });

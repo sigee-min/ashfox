@@ -22,6 +22,7 @@ export { compileGamePack } from './packs/game/compile';
 export { readGameAssetManifest } from './packs/game/read';
 export { packGameSpriteAtlas } from './packs/game/spriteAtlas';
 export { packSharedWorldPropAtlas } from './packs/game/worldAtlas';
+export { openModelProject } from './bundle/delivery/model';
 export { parseSpriteNineSlice } from './bundle/delivery/sprite';
 export { readStandalone } from './node/standalone';
 export {

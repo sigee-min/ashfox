@@ -1,5 +1,5 @@
 import { evaluateSoundQuality } from '@ashfox/audio-core';
-import { BuildFailure } from '@ashfox/asset-build';
+import { BuildFailure, openModelProject } from '@ashfox/asset-build';
 import {
   auditVfx,
   buildStructureGlbBytes,
@@ -9,7 +9,6 @@ import {
   evaluateAssetQuality,
   evaluateGlbPerformance,
   modelPerformanceKind,
-  openCompiledModelProject,
   rasterizeTexture,
   structurePerformanceKind,
   type AuditReport,
@@ -32,12 +31,7 @@ const inspectModelPerformance = async (asset: Prepared) => {
   try {
     // LOD node names use the project id. Materialize the same canonical model
     // identity as delivery, rather than the observation session's host id.
-    const opened = openCompiledModelProject(asset.product, {
-      id: asset.product.model.name,
-      revision: asset.project.revision,
-      createdAt: asset.project.createdAt,
-    });
-    if (!opened.ok) throw new Error(JSON.stringify(opened.diagnostics));
+    const opened = openModelProject(asset.product, asset.project.revision);
     const doc = opened.project.document;
     const textures = new Map(Object.values(doc?.textures ?? {}).map((t) => [t.source.key, t]));
     bundle = await compileProjectBundleResolved(
