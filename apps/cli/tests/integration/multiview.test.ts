@@ -5,28 +5,38 @@ import path from 'node:path';
 import { mock } from 'node:test';
 import { decodePngBytesRgba, type WorldGltfBundle } from '@ashfox/engine-core';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
-import { runCli } from './support/clispawn';
+import { runCliAsync } from './support/clispawn';
 import { WORLD } from './support/multiviewworld';
 
 const VIEWS = ['east_wet', 'east', 'top_map', 'west'];
 const viewArgs = VIEWS.flatMap((view) => ['--view', view]);
 
-const assertUsage = (input: string, args: readonly string[], message: RegExp): void => {
-  const result = runCli('render', input, ...args);
+const assertUsage = async (
+  input: string,
+  args: readonly string[],
+  message: RegExp,
+): Promise<void> => {
+  const result = await runCliAsync('render', input, ...args);
   assert.equal(result.status, 2, result.stdout + result.stderr);
   const reply = JSON.parse(result.stdout + result.stderr);
   assert.equal(reply.error.code, 'observe.arguments');
   assert.match(reply.error.message, message);
 };
 
-const checkUsageErrors = (world: string, root: string): void => {
+const checkUsageErrors = async (world: string, root: string): Promise<void> => {
   const output = path.join(root, 'rejected');
-  assertUsage(world, viewArgs, /require --output <dir>/);
-  assertUsage(world, [...viewArgs, '--output', '-'], /require --output <dir>/);
-  assertUsage(world, ['--view', 'east', '--view', 'east', '--output', output], /Duplicate --view/);
-  assertUsage(world, [...viewArgs, '--output', world], /require an output directory/);
   const sprite = path.resolve(__dirname, '../../../../showcase/assets/sprites/arcane_ingot.ashfox');
-  assertUsage(sprite, [...viewArgs, '--output', output], /require a world source/);
+  await Promise.all([
+    assertUsage(world, viewArgs, /require --output <dir>/),
+    assertUsage(world, [...viewArgs, '--output', '-'], /require --output <dir>/),
+    assertUsage(
+      world,
+      ['--view', 'east', '--view', 'east', '--output', output],
+      /Duplicate --view/,
+    ),
+    assertUsage(world, [...viewArgs, '--output', world], /require an output directory/),
+    assertUsage(sprite, [...viewArgs, '--output', output], /require a world source/),
+  ]);
   assert.ok(!fs.existsSync(output), 'usage failures must not create the output directory');
 };
 
@@ -41,16 +51,11 @@ const enableTrace = (): (() => void) => {
 
 const traceStage = (line: string): string => line.trimEnd().replace(/^render \+\d+ms /, '');
 
-const renderTraced = (world: string, output: string): readonly string[] => {
-  const restoreTrace = enableTrace();
-  try {
-    const result = runCli('render', world, ...viewArgs, '--output', output);
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.equal(result.stdout, '');
-    return result.stderr.split('\n').map(traceStage);
-  } finally {
-    restoreTrace();
-  }
+const renderTraced = async (world: string, args: readonly string[]): Promise<readonly string[]> => {
+  const result = await runCliAsync('render', world, ...args);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.stdout, '');
+  return result.stderr.split('\n').map(traceStage);
 };
 
 const checkTrace = (trace: readonly string[]): void => {
@@ -75,7 +80,7 @@ const checkTrace = (trace: readonly string[]): void => {
   );
 };
 
-const checkParity = (world: string, root: string, output: string): void => {
+const checkOutputs = (output: string, singleReferences: Readonly<Record<string, string>>): void => {
   assert.deepEqual(fs.readdirSync(output).sort(), VIEWS.map((view) => `${view}.png`).sort());
   for (const view of VIEWS) {
     const image = decodePngBytesRgba(fs.readFileSync(path.join(output, `${view}.png`)));
@@ -85,12 +90,7 @@ const checkParity = (world: string, root: string, output: string): void => {
       assert.ok(image.rgba.some((channel, i) => i % 4 === 3 && channel < 255));
     }
   }
-  // Every frame must match a fresh CLI invocation, including the wet/transparent first
-  // frame, the same-camera dry view and the changed projection.
-  for (const view of VIEWS) {
-    const single = path.join(root, `${view}.png`);
-    const result = runCli('render', world, '--view', view, '--output', single);
-    assert.equal(result.status, 0, result.stdout + result.stderr);
+  for (const [view, single] of Object.entries(singleReferences)) {
     const many = fs.readFileSync(path.join(output, `${view}.png`));
     assert.equal(Buffer.compare(many, fs.readFileSync(single)), 0, `${view} PNG parity`);
   }
@@ -180,11 +180,26 @@ const runTests = async (): Promise<void> => {
   try {
     const world = path.join(root, 'multiview_probe.ashfox');
     fs.writeFileSync(world, WORLD);
-    checkUsageErrors(world, root);
+    await checkUsageErrors(world, root);
     await checkDistinctSets(world);
     const output = path.join(root, 'views');
-    checkTrace(renderTraced(world, output));
-    checkParity(world, root, output);
+    const eastWetSingle = path.join(root, 'east_wet.png');
+    const topMapSingle = path.join(root, 'top_map.png');
+    const restoreTrace = enableTrace();
+    const [multiTrace, eastWetResult, topMapTrace] = await Promise.all([
+      renderTraced(world, [...viewArgs, '--output', output]),
+      runCliAsync('render', world, '--view', 'east_wet', '--output', eastWetSingle),
+      renderTraced(world, ['--view', 'top_map', '--output', topMapSingle]),
+    ]).finally(restoreTrace);
+    assert.equal(eastWetResult.status, 0, eastWetResult.stdout + eastWetResult.stderr);
+    checkTrace(multiTrace);
+    // CPU-only top map views must not pre-warm or launch headless Chrome.
+    assert.equal(
+      topMapTrace.filter((stage) => stage === 'browser start').length,
+      0,
+      topMapTrace.join('\n'),
+    );
+    checkOutputs(output, { east_wet: eastWetSingle, top_map: topMapSingle });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

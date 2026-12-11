@@ -22,6 +22,7 @@ import {
   joinPackagePath,
   mergeSettingsOverrides,
   parseWorldSource,
+  validateAssetDeclarations,
   type SpriteProduct,
   type WorldGltfBundle,
 } from '@ashfox/engine-core';
@@ -239,7 +240,8 @@ export const worldRenderPreviewSize = (
       return undefined;
     }
     const unit = parseWorldSource(entryFile.source, entryPath);
-    const specs = new Map(unit.previews.map((spec) => [spec.name, spec]));
+    const declarations = validateAssetDeclarations('world', unit.outputs, unit.previews, entryPath);
+    const specs = new Map(declarations.previews.map((spec) => [spec.name, spec]));
     let size: { readonly width: number; readonly height: number } | undefined;
     for (const name of previewViews) {
       const spec = specs.get(name);
