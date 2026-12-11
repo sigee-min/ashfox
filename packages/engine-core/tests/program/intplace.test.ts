@@ -75,11 +75,8 @@ class CountingMap<K, V> extends Map<K, V> {
 
 const referenceFallbackPlacement = (
   spec: InteriorPropSpec,
-  ax: number,
-  az: number,
   room: InteriorRoomInput,
   occupied: OccupiedMap,
-  doorClear: ReadonlyOccupiedMap,
   stairCells: ReadonlyOccupiedMap,
 ): {
   readonly placement: readonly [number, number] | undefined;
@@ -87,7 +84,7 @@ const referenceFallbackPlacement = (
 } => {
   const bounds = resolveZoneRect(room, spec.zone_id);
   const span = propSpanY(spec);
-  const [sx, sz] = [Math.round(ax), Math.round(az)];
+  const [sx, sz] = [Math.round(spec.at[0]), Math.round(spec.at[2])];
   const candidates: [number, number, number][] = [];
   for (let z = bounds.z0; z <= bounds.z1; z += 1) {
     for (let x = bounds.x0; x <= bounds.x1; x += 1) {
@@ -95,11 +92,7 @@ const referenceFallbackPlacement = (
       const coords = propFootprintCoords(spec, x, z, bounds);
       const blocked = coords.some(([cx, cz]) => {
         const k = packCellKey(cx, cz);
-        return (
-          isCellBlockedAt(stairCells, k, span) ||
-          isCellBlockedAt(occupied, k, span) ||
-          isCellBlockedAt(doorClear, k, span)
-        );
+        return isCellBlockedAt(stairCells, k, span) || isCellBlockedAt(occupied, k, span);
       });
       if (blocked) continue;
       const hasOpen = DIRS_4.some(([dx, dz]) => {
@@ -173,15 +166,7 @@ const testDenseAndSparseParityWithReferenceSort = (): void => {
       // Dense candidate set: only requested anchor is blocked (equal distances before hashing).
       const denseOcc: OccupiedMap = new Map();
       addOccupied(denseOcc, packCellKey(spec.at[0], spec.at[2]), 0, 4);
-      const { placement: expectedDense } = referenceFallbackPlacement(
-        spec,
-        spec.at[0],
-        spec.at[2],
-        room,
-        denseOcc,
-        empty,
-        empty,
-      );
+      const { placement: expectedDense } = referenceFallbackPlacement(spec, room, denseOcc, empty);
       const { result: actualDense, sortCalls } = withSortCounter(() =>
         findXZ(spec, makeSearch(room, denseOcc, empty)),
       );
@@ -213,11 +198,8 @@ const testDenseAndSparseParityWithReferenceSort = (): void => {
       }
       const { placement: expectedSparse } = referenceFallbackPlacement(
         spec,
-        spec.at[0],
-        spec.at[2],
         room,
         sparseOcc,
-        empty,
         empty,
       );
       const actualSparse = findXZ(spec, makeSearch(room, sparseOcc, empty));
@@ -242,7 +224,6 @@ const testExactMinimumScoreTie = (): void => {
     at: [1063, 1, 1041],
     facing: 'north',
   };
-  const [ax, , az] = spec.at;
   const bounds = resolveZoneRect(room, spec.zone_id);
   const occupied: OccupiedMap = new Map();
   const empty: ReadonlyOccupiedMap = new Map();
@@ -254,7 +235,7 @@ const testExactMinimumScoreTie = (): void => {
     }
   }
 
-  const { candidates } = referenceFallbackPlacement(spec, ax, az, room, occupied, empty, empty);
+  const { candidates } = referenceFallbackPlacement(spec, room, occupied, empty);
   assert.deepEqual(
     candidates.map(([, x, z]) => [x, z]),
     [first, second],
@@ -367,6 +348,13 @@ const testGroupFailureLeavesReservationsUntouched = (): void => {
 
   const wider = makeRoom(3, 2);
   const widerStructure = testStructure(wider, []);
+  const separate = [first, { ...second, at: [2, 1, 1] } satisfies InteriorPropSpec];
+  assert.equal(planPropPlacements(separate, wider, widerStructure).kind, 'placed');
+  assert.deepEqual(planPropPlacements(props, wider, widerStructure), {
+    kind: 'unplaceable',
+    prop: second,
+    group: props,
+  });
   const apart = [{ ...first, at: [4, 1, 1] } satisfies InteriorPropSpec, second];
   for (const prop of apart) {
     assert.equal(findCandidatePlacement(prop, makeSearch(wider)).kind, 'placed');
@@ -378,16 +366,67 @@ const testGroupFailureLeavesReservationsUntouched = (): void => {
   });
 };
 
-const testReservedCellBoundary = (): void => {
-  const room = makeRoom(2, 5);
-  const spec: InteriorPropSpec = { id: 'chair', kind: 'chair', at: [1, 1, 1], facing: 'north' };
+const testDoorwayAndStairClearance = (): void => {
+  const room: InteriorRoomInput = {
+    ...makeRoom(3, 5),
+    openings: [{ id: 'entry', kind: 'door', wall: 'south', from: [1, 1, 3], to: [1, 2, 3] }],
+  };
+  const spec: InteriorPropSpec = { id: 'chair', kind: 'chair', at: [1, 1, 2], facing: 'north' };
+  const occupied: OccupiedMap = new Map();
   const stairClear: OccupiedMap = new Map();
-  const cell = packCellKey(1, 1);
-  const search = makeSearch(room, new Map(), stairClear);
-  addOccupied(stairClear, cell, 2.5, 3);
-  assert.deepEqual(findXZ(spec, search), [1, 1], 'touching the reserved height boundary is legal');
-  addOccupied(stairClear, cell, 1, 2);
+  for (const cell of [packCellKey(1, 1), packCellKey(2, 1), packCellKey(2, 2)])
+    addOccupied(occupied, cell, 1, 3);
+  const search = makeSearch(room, occupied, stairClear);
+  const cell = packCellKey(1, 2);
+  assert.ok(isCellBlockedAt(search.structure.doorClear, cell, propSpanY(spec)));
   assert.deepEqual(findCandidatePlacement(spec, search), { kind: 'unplaceable' });
+
+  const lowMount: InteriorPropSpec = { ...spec, kind: 'cabinet', facing: 'east', mount_on: 'wall' };
+  const lowBody = { y0: 1, y1: 1.125 };
+  const lowStructure = { ...search.structure, propBodySpan: () => lowBody };
+  assert.ok(isCellBlockedAt(lowStructure.doorClear, cell, lowBody));
+  const lowSearch = {
+    ...search,
+    structure: lowStructure,
+    occupied: { clearance: occupied, bodies: occupied },
+  };
+  assert.deepEqual(findXZ(lowMount, lowSearch), [1, 2]);
+
+  const withoutDoor = { ...search, structure: { ...search.structure, doorClear: new Map() } };
+  addOccupied(stairClear, cell, 2.5, 3);
+  assert.deepEqual(
+    findXZ(spec, withoutDoor),
+    [1, 2],
+    'touching the reserved height boundary is legal',
+  );
+  addOccupied(stairClear, cell, 1, 2);
+  assert.deepEqual(findCandidatePlacement(spec, withoutDoor), { kind: 'unplaceable' });
+};
+
+const testGroupedImplicitWallFacing = (): void => {
+  const room: InteriorRoomInput = { ...makeRoom(4, 2), bounds_to: [2, 5, 4] };
+  const mount: InteriorPropSpec = {
+    id: 'mount',
+    kind: 'cabinet',
+    mount_on: 'wall',
+    group_id: 'wall_pair',
+    at: [1, 2, 1],
+    size: [2, 1],
+    facing: 'north',
+    facing_explicit: false,
+  };
+  const chair: InteriorPropSpec = {
+    id: 'seat',
+    kind: 'chair',
+    group_id: 'wall_pair',
+    at: [1, 1, 3],
+    facing: 'north',
+  };
+  const result = planPropPlacements([mount, chair], room, testStructure(room, []));
+  assert.equal(result.kind, 'placed');
+  assert.equal(result.specs.get(mount)?.facing, 'east');
+  assert.deepEqual(result.specs.get(mount)?.at, mount.at);
+  assert.deepEqual(result.specs.get(chair)?.at, chair.at);
 };
 
 const testSourcePlacementDiagnostics = (): void => {
@@ -448,7 +487,8 @@ testExactMinimumScoreTie();
 testLinearOperationScaling();
 testGroupDeltaSharedMinSelection();
 testGroupFailureLeavesReservationsUntouched();
-testReservedCellBoundary();
+testDoorwayAndStairClearance();
+testGroupedImplicitWallFacing();
 testSourcePlacementDiagnostics();
 
 console.log('ashfox interior placement streaming argmin tests ok');
