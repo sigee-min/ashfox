@@ -41,11 +41,10 @@ const SHADOW_CAST_ROLES = new Set([
   'terrain_lod1',
 ]);
 const CSM_FAR_MOVE_THRESHOLD_M = 0.75;
+const CSM_FAR_MOVE_THRESHOLD_SQ = CSM_FAR_MOVE_THRESHOLD_M * CSM_FAR_MOVE_THRESHOLD_M;
 const ATMO_PMREM_CACHE = new WeakMap<THREE.WebGLRenderer, THREE.PMREMGenerator>();
 const CSM_ORIGIN = new THREE.Vector3();
 const CSM_UP = new THREE.Vector3(0, 1, 0);
-const CSM_LIGHT_MAT = new THREE.Matrix4();
-const CSM_LIGHT_INV = new THREE.Matrix4();
 const CSM_SNAP_POS = new THREE.Vector3();
 const CSM_CAM_POS = new THREE.Vector3();
 
@@ -88,6 +87,9 @@ interface CsmThrottleState {
   readonly lastProjection: THREE.Matrix4;
   readonly savedPos: THREE.Vector3;
   readonly savedTarget: THREE.Vector3;
+  readonly basisDirection: THREE.Vector3;
+  readonly lightMatrix: THREE.Matrix4;
+  readonly lightInverse: THREE.Matrix4;
 }
 
 interface ResolvedAerialProfile {
@@ -292,9 +294,13 @@ function resolveMeshCastShadow(
   return !SHADOW_EXCLUDE.test(names);
 }
 
-function snapCsmLightOrigins(csm: ThreeCsm): void {
-  CSM_LIGHT_MAT.lookAt(CSM_ORIGIN, csm.lightDirection, CSM_UP);
-  CSM_LIGHT_INV.copy(CSM_LIGHT_MAT).invert();
+function snapCsmLightOrigins(csm: ThreeCsm, state: CsmThrottleState): void {
+  // The light basis depends on the stage's sun direction, not the moving camera.
+  if (!state.basisDirection.equals(csm.lightDirection)) {
+    state.basisDirection.copy(csm.lightDirection);
+    state.lightMatrix.lookAt(CSM_ORIGIN, csm.lightDirection, CSM_UP);
+    state.lightInverse.copy(state.lightMatrix).invert();
+  }
   for (let i = 0; i < csm.lights.length; i += 1) {
     const light = csm.lights[i]!;
     const sc = light.shadow.camera;
@@ -303,13 +309,13 @@ function snapCsmLightOrigins(csm: ThreeCsm): void {
     const texH =
       (sc.top - sc.bottom) / Math.max(1, light.shadow.mapSize.height || csm.shadowMapSize);
     if (!(texW > 0 && texH > 0)) continue;
-    CSM_SNAP_POS.copy(light.position).applyMatrix4(CSM_LIGHT_INV);
+    CSM_SNAP_POS.copy(light.position).applyMatrix4(state.lightInverse);
     CSM_SNAP_POS.set(
       Math.round(CSM_SNAP_POS.x / texW) * texW,
       Math.round(CSM_SNAP_POS.y / texH) * texH,
       Math.round(CSM_SNAP_POS.z / texW) * texW,
     );
-    CSM_SNAP_POS.applyMatrix4(CSM_LIGHT_MAT);
+    CSM_SNAP_POS.applyMatrix4(state.lightMatrix);
     light.position.copy(CSM_SNAP_POS);
     light.target.position.copy(CSM_SNAP_POS).add(csm.lightDirection);
     light.updateMatrixWorld();
@@ -339,9 +345,12 @@ function updateCsmCascades(csm: ThreeCsm, camera: THREE.Camera, state: CsmThrott
     state.savedTarget.copy(l1.target.position);
   }
   csm.update();
-  snapCsmLightOrigins(csm);
+  snapCsmLightOrigins(csm, state);
   CSM_CAM_POS.setFromMatrixPosition(camera.matrixWorld);
-  const moved = !state.hasPos || CSM_CAM_POS.distanceTo(state.lastCam) > CSM_FAR_MOVE_THRESHOLD_M;
+  const dx = CSM_CAM_POS.x - state.lastCam.x;
+  const dy = CSM_CAM_POS.y - state.lastCam.y;
+  const dz = CSM_CAM_POS.z - state.lastCam.z;
+  const moved = !state.hasPos || dx * dx + dy * dy + dz * dz > CSM_FAR_MOVE_THRESHOLD_SQ;
   if (!l1 || odd || moved) {
     if (l1) l1.shadow.needsUpdate = true;
     state.lastCam.copy(CSM_CAM_POS);
@@ -465,6 +474,9 @@ export function createAshfoxWorldAtmosphere(
     lastProjection: new THREE.Matrix4(),
     savedPos: new THREE.Vector3(),
     savedTarget: new THREE.Vector3(),
+    basisDirection: new THREE.Vector3(),
+    lightMatrix: new THREE.Matrix4(),
+    lightInverse: new THREE.Matrix4(),
   };
 
   const bakeEnvironment = (force = false): void => {
