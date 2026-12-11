@@ -230,8 +230,155 @@ const testBlankUnarticulatedGableTriangleFails = (): void => {
   assert.equal(gateById(windowed, 'max_blank_exterior_wall').passed, true);
 };
 
+const oracleIsViolation = (
+  isLight: boolean,
+  hasOpening: boolean,
+  compArea: number,
+  rw: number,
+  rh: number,
+  hasTrim: boolean,
+): boolean => {
+  if (rw < 4 || rh < 3) return false;
+  const area = rw * rh;
+  if (hasTrim && rh <= 5 && area <= 44 && (compArea <= 44 || hasOpening)) return false;
+  if (isLight) return area >= 30 || (!hasOpening && compArea >= 40);
+  return (rh >= 4 && area >= 32) || (!hasOpening && compArea >= 46);
+};
+
+const scanOracleRow = (
+  heights: Int32Array,
+  isLight: boolean,
+  hasOpening: boolean,
+  compArea: number,
+  hasTrim: boolean,
+  best: { vArea: number; vW: number; vH: number; qArea: number; qW: number; qH: number },
+): void => {
+  for (let u = 0; u < heights.length; u += 1) {
+    let minH = heights[u]!;
+    for (let u2 = u; u2 < heights.length && heights[u2]! > 0; u2 += 1) {
+      minH = Math.min(minH, heights[u2]!);
+      const rw = u2 - u + 1;
+      if (rw < 4 || minH < 3) continue;
+      const area = rw * minH;
+      if (area > best.qArea) {
+        best.qArea = area;
+        best.qW = rw;
+        best.qH = minH;
+      }
+      if (
+        area > best.vArea &&
+        oracleIsViolation(isLight, hasOpening, compArea, rw, minH, hasTrim)
+      ) {
+        best.vArea = area;
+        best.vW = rw;
+        best.vH = minH;
+      }
+    }
+  }
+};
+
+const exhaustiveProfileOracle = (
+  colHeights: readonly number[],
+  isLight: boolean,
+  hasOpening: boolean,
+  hasTrim: boolean,
+): { readonly exceeded: boolean; readonly w: number; readonly h: number } => {
+  const maxH = Math.max(...colHeights);
+  const compArea = colHeights.reduce((acc, h) => acc + h, 0);
+  if (colHeights.length < 4 || maxH < 3 || compArea < (isLight ? 30 : 32)) {
+    return { exceeded: false, w: 0, h: 0 };
+  }
+  const heights = new Int32Array(colHeights.length);
+  const best = { vArea: 0, vW: 0, vH: 0, qArea: 0, qW: 0, qH: 0 };
+  for (let row = 1; row <= maxH; row += 1) {
+    for (let u = 0; u < colHeights.length; u += 1) {
+      heights[u] = colHeights[u]! >= row ? heights[u]! + 1 : 0;
+    }
+    scanOracleRow(heights, isLight, hasOpening, compArea, hasTrim, best);
+  }
+  return best.vArea > 0
+    ? { exceeded: true, w: best.vW, h: best.vH }
+    : { exceeded: false, w: best.qW, h: best.qH };
+};
+
+const makeProfileWallGrid = (
+  colHeights: readonly number[],
+  isLight: boolean,
+  hasOpening: boolean,
+): StructureGrid => {
+  const maxH = Math.max(...colHeights);
+  const size: readonly [number, number, number] = [colHeights.length + 2, maxH + 2, 4];
+  const g = makeGrid(size);
+  const mat = isLight ? 'minecraft:white_terracotta' : 'minecraft:stone_bricks';
+  for (let i = 0; i < colHeights.length; i += 1) {
+    const x = i + 1;
+    g.set(x, 0, 1, 'minecraft:cobblestone');
+    for (let y = 1; y <= colHeights[i]!; y += 1) {
+      g.set(x, y, 1, mat);
+      g.set(x, y, 2, 'minecraft:dark_oak_log[axis=y]');
+    }
+  }
+  if (hasOpening) g.set(1, 1, 2, 'minecraft:glass_pane');
+  return g.grid;
+};
+
+const testMonotonicStackMatchesExhaustiveOracle = (): void => {
+  const profiles: readonly (readonly number[])[] = [
+    [4, 4, 4, 6, 6, 6, 6, 6, 6],
+    [6, 6, 6, 6, 6, 6, 4, 4, 4],
+    [5, 5, 5, 5, 5, 5, 5, 5],
+    [5, 5, 5, 5, 5, 5, 5, 5, 5],
+    [5, 5, 5, 6, 6, 6, 6, 6],
+    [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
+    [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
+    [3, 4, 5, 6, 6, 5, 4, 3, 4, 5, 5, 4],
+    [6, 6, 6, 6, 2, 5, 5, 5, 5, 5, 5, 5, 5],
+  ];
+  for (const profile of profiles) {
+    for (const isLight of [false, true]) {
+      for (const hasOpening of [false, true]) {
+        const grid = makeProfileWallGrid(profile, isLight, hasOpening);
+        const lighting = emptyLighting(grid.size);
+        for (const hasTrim of [false, true]) {
+          const mesh = hasTrim ? { ...emptyMesh, trimCount: 24 } : emptyMesh;
+          const gate = gateById(
+            evaluateStructureQuality(grid, 0, lighting, mesh),
+            'max_blank_exterior_wall',
+          );
+          const expected = exhaustiveProfileOracle(profile, isLight, hasOpening, hasTrim);
+          assert.equal(
+            gate.passed,
+            !expected.exceeded,
+            `profile=${profile.join(',')} ${gate.message}`,
+          );
+          assert.ok(
+            gate.message.includes(`${expected.w}x${expected.h}`),
+            `expected ${expected.w}x${expected.h}, got: ${gate.message}`,
+          );
+        }
+      }
+    }
+  }
+};
+
+const testWideFlatWallLinearScaling = (): void => {
+  const g = makeGrid([96, 26, 6]);
+  fillBox(g.set, [1, 0, 1], [94, 0, 4], 'minecraft:cobblestone');
+  fillBox(g.set, [1, 1, 1], [94, 24, 4], 'minecraft:white_terracotta');
+  fillBox(g.set, [2, 1, 2], [93, 24, 3], 'minecraft:air');
+  const t0 = performance.now();
+  const rep = evaluateStructureQuality(g.grid, 0, emptyLighting([96, 26, 6]), emptyMesh);
+  const elapsedMs = performance.now() - t0;
+  const gate = gateById(rep, 'max_blank_exterior_wall');
+  assert.equal(gate.passed, false);
+  assert.ok(gate.message.includes('94x24'), gate.message);
+  assert.ok(elapsedMs < 500, `Expected wide 94x24 blankWall scan < 500ms, got ${elapsedMs}ms`);
+};
+
 testMaxBlankExteriorWallGate();
 testSteppedComponentFindsQualifyingRect();
 testCheckerboardElevationBoundedPerformance();
 testBlankUnarticulatedGableTriangleFails();
+testMonotonicStackMatchesExhaustiveOracle();
+testWideFlatWallLinearScaling();
 console.log('ashfox blank exterior wall audit test ok');
