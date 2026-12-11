@@ -11,7 +11,7 @@ import { quantizeGltfDocument } from '../mesh/quantize';
 import { ATLAS_SLOT_COUNT, atlasSlotAlbedoSrgb } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
 import { packWaterDepth, type GreedyMeshBuffers } from './worldBuffer';
-import { WATER_FLUSH_OFFSET, ensureChunkColumnScratch } from './worldColumns';
+import { WATER_FLUSH_OFFSET } from './worldColumns';
 import { applyHorizonMountainTones } from './worldHorizonTone';
 import { appendOuterHorizonRings } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
@@ -152,11 +152,16 @@ const appendHorizonChunk = (
   oz: number,
   chunkSize: number,
   stepM: number,
-  downsample: { readonly mode: 'min'; readonly layerM: number; readonly baseStepM: number },
-  scratch: ReturnType<typeof ensureChunkColumnScratch>,
+  downsample: {
+    readonly mode: 'min';
+    readonly layerM: number;
+    readonly baseStepM: number;
+  },
   dst: HorizonMesh,
 ): void => {
-  const reg = buildVoxelRegionMesh(product, ox, oz, chunkSize, stepM, { downsample, scratch });
+  const reg = buildVoxelRegionMesh(product, ox, oz, chunkSize, stepM, {
+    downsample,
+  });
   appendIndexed(
     dst.positions,
     dst.normals,
@@ -180,8 +185,6 @@ const appendHorizonChunk = (
 const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
   const hf = product.heightfield;
   const stepM = Math.min(hf.chunkSize, worldHorizonStep(hf.size));
-  const n = Math.max(1, Math.round(hf.chunkSize / stepM));
-  const scratch = ensureChunkColumnScratch(null, n * n);
   const half = -hf.size * 0.5;
   const downsample = {
     mode: 'min' as const,
@@ -213,7 +216,6 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
         hf.chunkSize,
         stepM,
         downsample,
-        scratch,
         out,
       );
     }
@@ -367,7 +369,9 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   const width = palette.width;
   const uvs: number[] = [];
   for (const e of mesh.entries) uvs.push((e + 0.5) / width, 0.5);
-  const writer = new GltfBinaryWriter({ deferVertexCache: isMeshoptEncoderReady() });
+  const writer = new GltfBinaryWriter({
+    deferVertexCache: isMeshoptEncoderReady(),
+  });
   const prim = compileGltfPrimitive(
     writer,
     mesh.positions,

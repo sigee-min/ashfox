@@ -11,6 +11,7 @@ import {
 } from './vertexLayout';
 import { weldPrimitiveGeometry } from './weld';
 import { quantizeUnitByte } from './unitByte';
+import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../library/sdk/spec/worldManifest';
 
 interface PrimitiveStreams {
   readonly positions: ArrayLike<number>;
@@ -21,6 +22,7 @@ interface PrimitiveStreams {
   readonly waterCascade?: ArrayLike<number> | undefined;
   readonly skyAccess?: ArrayLike<number> | undefined;
   readonly skyExposure?: ArrayLike<number> | undefined;
+  readonly lightBake?: ArrayLike<number> | undefined;
   readonly joints: ArrayLike<number> | undefined;
   readonly colors: ArrayLike<number> | undefined;
   readonly tangents: ArrayLike<number> | undefined;
@@ -40,7 +42,8 @@ const hasSeparateAttributeViews = (streams: PrimitiveStreams): boolean =>
   streams.waterDepth !== undefined ||
   streams.waterCascade !== undefined ||
   streams.skyAccess !== undefined ||
-  streams.skyExposure !== undefined;
+  streams.skyExposure !== undefined ||
+  streams.lightBake !== undefined;
 
 const remapStreams = (
   streams: PrimitiveStreams,
@@ -56,6 +59,7 @@ const remapStreams = (
   waterCascade: remapOptional(streams.waterCascade, vertexCount, remap),
   skyAccess: remapOptional(streams.skyAccess, vertexCount, remap),
   skyExposure: remapOptional(streams.skyExposure, vertexCount, remap),
+  lightBake: remapOptional(streams.lightBake, vertexCount, remap),
   joints: remapOptional(streams.joints, vertexCount, remap),
   colors: remapOptional(streams.colors, vertexCount, remap),
   tangents: remapOptional(streams.tangents, vertexCount, remap),
@@ -107,6 +111,7 @@ const preparePrimitiveStreams = (
           waterCascade: streams.waterCascade,
           skyAccess: streams.skyAccess,
           skyExposure: streams.skyExposure,
+          lightBake: streams.lightBake,
           joints: streams.joints,
           colors: streams.colors,
           tangents: streams.tangents,
@@ -124,6 +129,7 @@ const preparePrimitiveStreams = (
           waterCascade: welded.waterCascade,
           skyAccess: welded.skyAccess,
           skyExposure: welded.skyExposure,
+          lightBake: welded.lightBake,
           joints: welded.joints,
           colors: welded.colors,
           tangents: welded.tangents,
@@ -224,6 +230,39 @@ const addUnitByteAttribute = (writer: GltfBinaryWriter, values: ArrayLike<number
   return writer.state.accessors.length - 1;
 };
 
+/**
+ * A `_LIGHT_BAKE` byte stream (4 per vertex) when it covers every vertex, `undefined` when it is
+ * empty; a partial stream means an emitter skipped the light sampler and fails loudly.
+ */
+export const lightBakeStream = (
+  bytes: readonly number[] | undefined,
+  vertexCount: number,
+): readonly number[] | undefined => {
+  if (!bytes || bytes.length === 0) return undefined;
+  if (bytes.length !== vertexCount * 4) {
+    throw new Error(
+      `${WORLD_LIGHT_BAKE_ATTRIBUTE} covers ${bytes.length / 4} of ${vertexCount} vertices`,
+    );
+  }
+  return bytes;
+};
+
+/** Writes `_LIGHT_BAKE` bytes as a normalized UNSIGNED_BYTE VEC4 accessor in its own view. */
+const addLightBakeAttribute = (writer: GltfBinaryWriter, bytes: ArrayLike<number>): number => {
+  const bufferView = writer.addBufferView(Uint8Array.from(bytes));
+  const view = writer.state.bufferViews[bufferView]!;
+  view.target = 34962;
+  view.byteStride = 4;
+  writer.state.accessors.push({
+    bufferView,
+    componentType: 5121,
+    normalized: true,
+    count: bytes.length / 4,
+    type: 'VEC4',
+  });
+  return writer.state.accessors.length - 1;
+};
+
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
   streams: PrimitiveStreams,
@@ -250,6 +289,9 @@ const buildPrimitiveAttributes = (
   const skyExposureAcc = streams.skyExposure
     ? addUnitByteAttribute(writer, streams.skyExposure)
     : undefined;
+  const lightBakeAcc = streams.lightBake
+    ? addLightBakeAttribute(writer, streams.lightBake)
+    : undefined;
   return {
     POSITION: attr.position,
     NORMAL: attr.normal,
@@ -260,6 +302,7 @@ const buildPrimitiveAttributes = (
     ...(cascadeAcc !== undefined ? { _WATER_CASCADE: cascadeAcc } : {}),
     ...(skyAccessAcc !== undefined ? { _SKY_ACCESS: skyAccessAcc } : {}),
     ...(skyExposureAcc !== undefined ? { _SKY_EXPOSURE: skyExposureAcc } : {}),
+    ...(lightBakeAcc !== undefined ? { [WORLD_LIGHT_BAKE_ATTRIBUTE]: lightBakeAcc } : {}),
     ...vertexColorAttribute(attr.color),
     ...(attr.joints !== undefined && attr.weights !== undefined
       ? { JOINTS_0: attr.joints, WEIGHTS_0: attr.weights }
@@ -282,6 +325,7 @@ export const compileGltfPrimitive = (
   waterCascade?: ArrayLike<number>,
   skyAccess?: ArrayLike<number>,
   skyExposure?: ArrayLike<number>,
+  lightBake?: ArrayLike<number>,
 ): GltfPrimitive => {
   const streams = preparePrimitiveStreams(
     {
@@ -293,6 +337,7 @@ export const compileGltfPrimitive = (
       waterCascade,
       skyAccess,
       skyExposure,
+      lightBake,
       joints,
       colors: colors?.values,
       tangents,
@@ -321,6 +366,7 @@ export const compileQuantizedGltfPrimitive = (
   uv1?: ArrayLike<number>,
   skyAccess?: ArrayLike<number>,
   skyExposure?: ArrayLike<number>,
+  lightBake?: ArrayLike<number>,
 ): GltfPrimitive => {
   const qPositions = normalizePositionsWithBounds(positions, bounds);
   const uvResult = uvs !== undefined ? encodeQuantizedUvs(uvs) : undefined;
@@ -345,5 +391,6 @@ export const compileQuantizedGltfPrimitive = (
     undefined,
     skyAccess,
     skyExposure,
+    lightBake,
   );
 };

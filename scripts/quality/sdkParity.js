@@ -23,8 +23,8 @@
  *    when it throws the gate fails.
  *
  * The TypeScript spec and emitter are loaded with Node's built-in type
- * stripping; the generator entrypoint, whose imports are extensionless, is
- * loaded through the repository's `scripts/tests/tsRegister` hook.
+ * stripping; the generator entrypoint and `worldManifest.ts` (which imports
+ * a sibling module) load through the repository's `scripts/tests/tsRegister` hook.
  */
 
 const fs = require('node:fs');
@@ -38,8 +38,7 @@ const {
   sourceAliases,
   stripComments,
 } = require('./sdkParitySources');
-
-const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const { REPO_ROOT, loadSpecContract, loadTs, requireViaTsRegister } = require('./sdkParitySpec');
 
 const ENGINES = Object.freeze({
   three: { dialect: 'glsl', generators: 'packages/engine-core/src/sdk/three' },
@@ -93,54 +92,6 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'library/sdk/godot/v4/shaders/ashfox_world_water.gdshader': ['noise', 'waterOptics'],
   'library/sdk/unity/v6/shaders/AshfoxWorldWater.shader': ['noise', 'waterOptics'],
 });
-
-const loadTs = (file) => require(path.join(REPO_ROOT, file));
-
-const keySpec = (source, specType, specFile, obj) => ({
-  kind: 'key',
-  source,
-  specType,
-  specFile,
-  symbols: Object.keys(obj),
-});
-
-const loadSpecContract = () => {
-  const { WORLD_ATMO_TUNING } = loadTs('library/sdk/spec/atmo.ts');
-  const { WORLD_WATER_TUNING } = loadTs('library/sdk/spec/water.ts');
-  const { WETNESS_TUNING, WETNESS_UNIFORMS } = loadTs('library/sdk/spec/wetness.ts');
-  const { LOOK_QUALITY_TIERS } = loadTs('library/sdk/spec/look.ts');
-  return {
-    atmo: keySpec(
-      'WORLD_ATMO_TUNING',
-      'AtmoTuningSpec',
-      'library/sdk/spec/atmo.ts',
-      WORLD_ATMO_TUNING,
-    ),
-    water: keySpec(
-      'WORLD_WATER_TUNING',
-      'WaterTuningSpec',
-      'library/sdk/spec/water.ts',
-      WORLD_WATER_TUNING,
-    ),
-    wetness: keySpec(
-      'WETNESS_TUNING',
-      'WetnessTuningSpec',
-      'library/sdk/spec/wetness.ts',
-      WETNESS_TUNING,
-    ),
-    wetnessUniforms: {
-      kind: 'uniform',
-      source: 'WETNESS_UNIFORMS',
-      symbols: Object.values(WETNESS_UNIFORMS),
-    },
-    look: keySpec(
-      'LOOK_QUALITY_TIERS',
-      'LookQualitySpec',
-      'library/sdk/spec/look.ts',
-      LOOK_QUALITY_TIERS.balanced,
-    ),
-  };
-};
 
 const walkFiles = (dir) => {
   if (!fs.existsSync(dir)) return [];
@@ -337,8 +288,7 @@ const emittedShaderSources = (root) => {
   const errors = [];
   let generateRuntimeSdk;
   try {
-    require('../tests/tsRegister').register();
-    ({ generateRuntimeSdk } = require(entry));
+    ({ generateRuntimeSdk } = requireViaTsRegister(entry));
     if (typeof generateRuntimeSdk !== 'function')
       throw new Error('SDK generator source is missing generateRuntimeSdk');
   } catch (error) {

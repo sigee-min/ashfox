@@ -23,7 +23,11 @@ interface ParsedChunkGltf {
 
 const FLOAT32 = 5126;
 const QUANTIZED_ATTRS = ['POSITION', 'NORMAL', 'TANGENT', 'TEXCOORD_0'] as const;
-export const MAX_CHUNK_GLB_BYTES = 1536 * 1024;
+/**
+ * Per-chunk GLB cap. Raised from 1536 KiB for the #688 light bake, then a final time to 2048 KiB:
+ * merging only along exact affine `_LIGHT_BAKE` corner fields adds vertices on lamp-lit facades.
+ */
+export const MAX_CHUNK_GLB_BYTES = 2048 * 1024;
 
 const parseGlbJson = (bytes: Uint8Array): ParsedChunkGltf => {
   const parsed = parseGlbContainer<ParsedChunkGltf>(bytes);

@@ -13,10 +13,10 @@ import {
   stampWorldArchBlocks,
 } from '../../src/export/targets/gltf/world/worldArchBlocks';
 import {
-  buildChunkVoxelVolume,
   getLayerWorld,
   type ChunkVoxelVolume,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,

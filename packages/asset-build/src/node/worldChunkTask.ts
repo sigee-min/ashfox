@@ -25,7 +25,7 @@ export const runBuildWorldChunkTask = (task: BuildWorldChunkInput): BuildWorldCh
   return {
     kind: 'build-world-chunk',
     chunks: task.coordinates.map(([cx, cz]) =>
-      buildWorldChunkArtifact(product, cx, cz, undefined, task.settings),
+      buildWorldChunkArtifact(product, cx, cz, task.settings),
     ),
   };
 };

@@ -15,8 +15,6 @@ import { buildSingleChunkGlb } from './worldChunkGlb';
 import { buildChunkBoxColliders } from './worldColliders';
 import { buildWorldHorizonGlb } from './worldHorizon';
 import { encodeChunkSubBin } from './worldSubSidecar';
-import { chunkLodSteps } from './worldBorder';
-import { ensureChunkColumnScratch, type ChunkColumnScratch } from './worldColumns';
 import { isInstancedWorldProp } from './worldScatter';
 import { chunkStandingProps } from './worldStandingProps';
 import { getExactChunkScatters } from './worldTreeIndex';
@@ -145,7 +143,6 @@ export const buildWorldChunkArtifact = (
   product: WorldProduct,
   cx: number,
   cz: number,
-  scratch?: ChunkColumnScratch,
   settings?: AshfoxSettingsOverride,
 ): WorldChunkArtifact => {
   const hf = product.heightfield;
@@ -165,7 +162,6 @@ export const buildWorldChunkArtifact = (
     hBin.min,
     hBin.max,
     props.customProps,
-    scratch,
     settings,
   );
   return buildSubMetaArtifact(product, cx, cz, originX, originZ, built, props, hBin, nav);
@@ -226,12 +222,10 @@ export const buildWorldGltfBundle = (
   settings?: AshfoxSettingsOverride,
 ): WorldGltfBundle => {
   const hf = product.heightfield;
-  const n = Math.max(1, Math.round(hf.chunkSize / chunkLodSteps(hf)[0]!));
-  const scratch = ensureChunkColumnScratch(null, n * n);
   const chunks: WorldChunkArtifact[] = [];
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1)
-      chunks.push(buildWorldChunkArtifact(product, cx, cz, scratch, settings));
+      chunks.push(buildWorldChunkArtifact(product, cx, cz, settings));
   }
   return assembleWorldGltfBundle(product, chunks, undefined, undefined, settings);
 };

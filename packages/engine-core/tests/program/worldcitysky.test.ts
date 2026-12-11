@@ -31,7 +31,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldChunk';
 import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
-import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,

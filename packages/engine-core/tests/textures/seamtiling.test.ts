@@ -2,10 +2,8 @@ import assert from 'node:assert/strict';
 import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
-import {
-  buildChunkVoxelVolume,
-  setVoxelLocal,
-} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { setVoxelLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
 import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldSkyExposure';

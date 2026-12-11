@@ -94,6 +94,7 @@ const makeTestVolume = (
     haloSubKinds: new Map(),
     overhangColliders: [],
     sharedArchitectureVoxels: null,
+    lightEmitters: new Set(),
   };
 };
 

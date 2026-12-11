@@ -54,9 +54,15 @@ const tryStampCliffOverhang = (
   }
 };
 
+type CaveSegment = WorldProduct['caves'][number]['segments'][number];
+
+/** True when cave segment `si` hangs a lantern under its ceiling at its rounded centre. */
+export const caveSegmentHasLantern = (seg: CaveSegment, si: number): boolean =>
+  si % 5 === 2 && Math.round(seg.ceilingY) - Math.floor(seg.floorY) >= 5;
+
 const stampCaveSegment = (
   vol: ChunkVoxelVolume,
-  seg: WorldProduct['caves'][number]['segments'][number],
+  seg: CaveSegment,
   si: number,
   mossLayer: number,
   lanternLayer: number,
@@ -76,7 +82,7 @@ const stampCaveSegment = (
   if (si % 3 === 1 && ceilY - floorY >= 5 && aboveSolid) {
     setVoxelLocal(vol, sx - vol.originX, ceilY - vol.minY - 1, sz - vol.originZ, mossLayer);
   }
-  if (si % 5 === 2 && ceilY - floorY >= 5) {
+  if (caveSegmentHasLantern(seg, si)) {
     addSubVoxelWorld(vol, sx, ceilY - 1, sz, 'lantern', lanternLayer, 0, 'top');
   }
 };

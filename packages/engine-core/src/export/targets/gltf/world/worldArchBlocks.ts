@@ -163,7 +163,7 @@ const stampStructureCell = (
   if (structureAlreadyStamped && !isFull && !glaze) return;
   const layer = glaze && promoteSubToFull ? WORLD_WINDOW_GLOW_LAYER : st.layer;
   if (isFull || promoteSubToFull) {
-    setVoxelLocal(vol, cx, ly, cz, layer, true);
+    setVoxelLocal(vol, cx, ly, cz, layer, true, st.desc.light);
     return;
   }
   addSubVoxelLocal(
@@ -252,6 +252,10 @@ const stampStructurePlacement = (
   }
 };
 
+/** The only light-bearing civil block is the lantern (by shape or by tile). */
+const civilBlockEmitsLight = (b: WorldZ3VoxelBlock): boolean =>
+  b.shape === 'lantern' || b.tile === 'lantern';
+
 const stampCivilBlocks = (
   vol: ChunkVoxelVolume,
   blocks: readonly WorldZ3VoxelBlock[],
@@ -269,7 +273,7 @@ const stampCivilBlocks = (
     if (b.shape === 'full' || promoteSubToFull) {
       if (b.shape !== 'full' && isArchitectureAtlasLayer(getLayerWorld(vol, b.x, b.y, b.z)))
         continue;
-      setVoxelWorld(vol, b.x, b.y, b.z, layer, true);
+      setVoxelWorld(vol, b.x, b.y, b.z, layer, true, civilBlockEmitsLight(b));
     } else if (vol.stepM === 1 || !isArchitectureAtlasLayer(getLayerWorld(vol, b.x, b.y, b.z))) {
       addSubVoxelWorld(vol, b.x, b.y, b.z, b.shape, layer, b.facing, b.half ?? 'bottom');
     }
@@ -290,7 +294,38 @@ interface ArchIndex {
   readonly civil: WorldSpatialBins<WorldZ3VoxelBlock>;
   readonly architecture: WorldSpatialBins<ArchStamp>;
   readonly skylines: WorldSpatialBins<SkylineBox>;
+  /** Footprints of civil blocks and structure stamps that seed baked block light. */
+  readonly emitters: WorldSpatialBins<WorldXzBounds>;
 }
+
+/** True when a stamped state seeds block light: its descriptor emits and it is stamped at all. */
+const stateEmitsLight = (st: CachedStateLayer): boolean =>
+  st.desc.light && !isInteriorVoxelDescriptor(st.desc);
+
+const STRUCTURE_EMITS = new WeakMap<WorldStructureRef, boolean>();
+
+const structureEmitsLight = (ref: WorldStructureRef): boolean => {
+  let hit = STRUCTURE_EMITS.get(ref);
+  if (hit === undefined) {
+    const cache = getStructureStateCache(ref);
+    hit = ref.grid!.voxels.some(
+      (v) => v > 0 && cache[v] !== undefined && stateEmitsLight(cache[v]),
+    );
+    STRUCTURE_EMITS.set(ref, hit);
+  }
+  return hit;
+};
+
+/** Indexes one structure stamp's footprint; it also joins `emitters` when it seeds light. */
+const indexStructureStamp = (
+  index: ArchIndex,
+  ref: WorldStructureRef,
+  bounds: WorldXzBounds,
+  stamp: ArchStamp,
+): void => {
+  index.architecture.add(bounds, stamp);
+  if (structureEmitsLight(ref)) index.emitters.add(bounds, bounds);
+};
 
 const ARCH_INDEX = new WeakMap<WorldProduct, ArchIndex>();
 
@@ -318,7 +353,7 @@ const indexKitStamp = (index: ArchIndex, product: WorldProduct, stamp: WorldKitS
   const bounds = placementBounds(stamp);
   const baseY = stamp.position[1] + (ref.grid.originY ?? 0);
   index.skylines.add(bounds, { bounds, topY: baseY + ref.grid.size[1] });
-  index.architecture.add(bounds, (vol, promote) => {
+  indexStructureStamp(index, ref, bounds, (vol, promote) => {
     stampStructurePlacement(vol, stamp, ref, promote);
     if (stamp.grounded) groundKitStamp(vol, stamp, baseY);
   });
@@ -349,7 +384,7 @@ const indexSettlement = (
     const bounds = placementBounds(p);
     if (ref?.grid) {
       const toneMap = buildPlacementWindowToneGrid(p, ref.grid, modernUrban);
-      index.architecture.add(bounds, (vol, promote) =>
+      indexStructureStamp(index, ref, bounds, (vol, promote) =>
         stampStructurePlacement(vol, p, ref, promote, frameLayer, toneMap),
       );
     }
@@ -364,9 +399,15 @@ const getArchIndex = (product: WorldProduct): ArchIndex => {
     civil: new WorldSpatialBins(span),
     architecture: new WorldSpatialBins(span),
     skylines: new WorldSpatialBins(span),
+    emitters: new WorldSpatialBins(span),
   };
   for (const b of product.civilBlocks ?? []) {
-    index.civil.add(squareBounds(b.x, b.z, 0), b);
+    const bounds = squareBounds(b.x, b.z, 0);
+    index.civil.add(bounds, b);
+    if (civilBlockEmitsLight(b)) {
+      const cell = { minX: b.x, maxX: b.x + 1, minZ: b.z, maxZ: b.z + 1 };
+      index.emitters.add(cell, cell);
+    }
   }
   for (const s of product.settlements) indexSettlement(index, product, s);
   for (const b of product.bridges) {
@@ -431,3 +472,14 @@ export const stampWorldArchBlocks = (
     stamp(vol, promoteSubToFull);
   }
 };
+
+/** True when a civil block or structure stamp that seeds baked block light may overlap `bounds`. */
+export const hasLightEmittersIn = (product: WorldProduct, bounds: WorldXzBounds): boolean =>
+  getArchIndex(product).emitters.findFirst(
+    bounds,
+    (b) =>
+      b.minX <= bounds.maxX &&
+      b.maxX >= bounds.minX &&
+      b.minZ <= bounds.maxZ &&
+      b.maxZ >= bounds.minZ,
+  ) !== undefined;

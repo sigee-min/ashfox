@@ -21,11 +21,8 @@ import { emitChunkArchTrims } from '../../src/export/targets/gltf/world/worldArc
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { buildWorldWindowMaterial } from '../../src/export/targets/gltf/world/worldChunk';
-import {
-  buildChunkVoxelVolume,
-  getLayerLocal,
-  setVoxelLocal,
-} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { getLayerLocal, setVoxelLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,

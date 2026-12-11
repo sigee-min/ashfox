@@ -6,10 +6,10 @@ import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
 import {
-  buildChunkVoxelVolume,
   clearVoxelLocal,
   getLayerWorld,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,

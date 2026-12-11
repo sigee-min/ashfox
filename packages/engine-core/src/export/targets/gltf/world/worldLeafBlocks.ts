@@ -8,13 +8,14 @@ import { linearFactor } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { compileGltfPrimitive } from '../mesh/primitive';
+import { compileGltfPrimitive, lightBakeStream } from '../mesh/primitive';
 import { normalizePositionsWithBounds, type PositionBounds } from '../mesh/vertexLayout';
 import { TREE_BARK_BLOCKS } from '../../../../compiler/structure/tiles/treeBlocks';
 import { resolveAnyTileLayer } from './worldAtlas';
 import { worldBlockHash } from './worldBlockHash';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import { LEAF_SPECIES_IDS, leafSpeciesUvRect } from './worldLeafTex';
+import { sampleQuadLightBake, type LightBakeField } from './worldLightBake';
 import {
   createEmptyLeafVolume,
   getLeafLocal,
@@ -28,6 +29,8 @@ export interface LeafBlockMeshBuffer {
   readonly uvs: number[];
   readonly uv1: number[];
   readonly colors: LinearVertexColors;
+  /** `_LIGHT_BAKE` bytes, 4 per vertex; empty when no light field was baked. */
+  readonly lightBake: number[];
   readonly indices: number[];
 }
 
@@ -267,6 +270,8 @@ interface LeafMeshDraft {
   readonly uvs: number[];
   readonly uv1: number[];
   readonly colors: ReturnType<typeof createVertexColorWriter>;
+  readonly lightBake: number[];
+  readonly light: LightBakeField | undefined;
   readonly indices: number[];
 }
 
@@ -285,6 +290,12 @@ const packLeafSwayUv1 = (
   const uv1X = hQ + Math.min(7 / 8, Math.max(1 / 8, phaseStep));
   const tSway = Math.round(clamp01((relH / 10) * 0.35) * 16) / 16;
   return [uv1X, tSway];
+};
+
+/** Bakes `_LIGHT_BAKE` for the leaf quad whose first vertex is `base`. */
+const bakeLeafQuadLight = (draft: LeafMeshDraft, base: number, face: LeafFaceAxis): void => {
+  if (!draft.light) return;
+  sampleQuadLightBake(draft.light, draft.positions, face.normal, draft.lightBake, base * 3);
 };
 
 const emitLeafFace = (
@@ -341,6 +352,7 @@ const emitLeafFace = (
     const shade = Math.min(1, tone * skyMul);
     draft.colors.corner(linearFactor(shade, shade, shade), aoVal, 1);
   }
+  bakeLeafQuadLight(draft, base, face);
   const quad = aoQuadFlip(aoLvls[0], aoLvls[1], aoLvls[2], aoLvls[3])
     ? [1, 2, 3, 1, 3, 0]
     : [0, 1, 2, 0, 2, 3];
@@ -368,11 +380,15 @@ const emitLeafFacePass = (
   }
 };
 
-/** Meshes exposed faces of `lv` grouped by face axis with neighbor/solid culling, 4-level AO, and sway `uv1`. */
+/**
+ * Meshes exposed faces of `lv` grouped by face axis with neighbor/solid culling, 4-level AO, sway
+ * `uv1`, and per-vertex `_LIGHT_BAKE` when a light field is given.
+ */
 export const emitLeafBlockMesh = (
   vol: ChunkVoxelVolume,
   lv: ChunkLeafVolume,
   seed: number,
+  light?: LightBakeField,
 ): LeafBlockMeshBuffer | null => {
   if (lv.count === 0) return null;
   const draft: LeafMeshDraft = {
@@ -381,6 +397,8 @@ export const emitLeafBlockMesh = (
     uvs: [],
     uv1: [],
     colors: createVertexColorWriter(4),
+    lightBake: [],
+    light,
     indices: [],
   };
   const centerX = vol.originX + vol.n * vol.stepM * 0.5;
@@ -396,6 +414,7 @@ export const emitLeafBlockMesh = (
     uvs: draft.uvs,
     uv1: draft.uv1,
     colors: draft.colors.finish(),
+    lightBake: draft.lightBake,
     indices: draft.indices,
   };
 };
@@ -435,4 +454,9 @@ export const compileLeafBlocksPrimitive = (
     buf.colors,
     undefined,
     buf.uv1,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    lightBakeStream(buf.lightBake, buf.positions.length / 3),
   );

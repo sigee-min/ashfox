@@ -100,7 +100,7 @@ export const compileWorldBundleParallel = async (
   ) {
     if (!partial) return buildWorldGltfBundle(product, options?.settings);
     const chunks = coords.map(([cx, cz]) =>
-      buildWorldChunkArtifact(product, cx, cz, undefined, options?.settings),
+      buildWorldChunkArtifact(product, cx, cz, options?.settings),
     );
     return assembleWorldGltfBundle(product, chunks, undefined, undefined, options?.settings, {
       partial: true,

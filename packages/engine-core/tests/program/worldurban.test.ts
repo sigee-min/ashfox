@@ -396,6 +396,7 @@ const makeOverlapVol = (originX: number, originZ: number, minY: number): ChunkVo
     haloSubKinds: new Map(),
     overhangColliders: [],
     sharedArchitectureVoxels: null,
+    lightEmitters: new Set(),
   };
 };
 

@@ -1,3 +1,10 @@
+/** Appends the `_LIGHT_BAKE` bytes of a quad's four vertices (`corners`: 12 world coords). */
+export type LightBakeSampler = (
+  corners: ArrayLike<number>,
+  normal: readonly [number, number, number],
+  out: number[],
+) => void;
+
 /** Terrain geometry: albedo comes from the atlas slot alone, so there is no vertex colour. */
 export interface TerrainMeshBuffers {
   readonly positions: number[];
@@ -7,6 +14,9 @@ export interface TerrainMeshBuffers {
   readonly skyAccess?: number[];
   /** Above-ground rain exposure per vertex (`1` open sky, `0` under a roof); `_SKY_EXPOSURE`. */
   readonly skyExposure?: number[];
+  /** `_LIGHT_BAKE` bytes (4 per vertex), filled by `lightSampler` once a light field is baked. */
+  readonly lightBake?: number[];
+  lightSampler?: LightBakeSampler;
   readonly indices: number[];
 }
 
@@ -29,6 +39,7 @@ export const createTerrainMeshBuffers = (): TerrainMeshBuffers => ({
   uv1: [],
   skyAccess: [],
   skyExposure: [],
+  lightBake: [],
   indices: [],
 });
 
@@ -63,6 +74,7 @@ export const pushTerrainQuad = (
   pushDefaultedQuadAttr(buf.uv1, uv1, [1, 0.5, 1, 0.5, 1, 0.5, 1, 0.5]);
   pushDefaultedQuadAttr(buf.skyAccess, skyAccess, [1, 1, 1, 1]);
   buf.skyExposure?.push(skyExposure, skyExposure, skyExposure, skyExposure);
+  if (buf.lightBake && buf.lightSampler) buf.lightSampler(corners, normal, buf.lightBake);
   if (flipDiag) {
     buf.indices.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
   } else {

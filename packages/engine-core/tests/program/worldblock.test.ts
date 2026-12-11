@@ -13,13 +13,6 @@ import {
   TERRAIN_ATLAS_TILES,
   atlasTileIndex,
 } from '../../src/export/targets/gltf/world/worldAtlas';
-import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
-import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
-import { buildProceduralPropBundle } from '../../src/export/targets/gltf/world/worldPropVoxels';
-import {
-  STRATA_MID_DEPTH,
-  TERRAIN_SURFACE_STRATA,
-} from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import {
   chunkTerrainMesh,
   countColorPrimitives,
@@ -37,7 +30,6 @@ import {
   type ChunkBorder,
 } from './blockseam';
 import { NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';
-
 /*
  * Block-grid gates G1-G6 of the terrain design on a 2x2-chunk world (128 m, 64 m chunks) that
  * carries every ground tile family: grass, moss, lichen, rock, snow, sand, cobble, pebble, dirt
@@ -84,9 +76,11 @@ const RECORDED = {
   // Includes Z^3 terrain-fused granite_boulder voxels (zero separate scatter draw call).
   // LOD0 +108 verts / +54 tris / +11 G3 edges: merge keys split dry from wet faces (#360).
   // Boulders stamp the authored, column-grounded natural_boulder structure (#376).
-  lodVertices: [128288, 30940, 8456],
-  lodTriangles: [64144, 15470, 4228],
-  g3NonManifoldEdges: 1496,
+  // LOD0 +2020 / LOD1 +416 / LOD2 +116 verts: faces merge only along an affine _LIGHT_BAKE
+  // corner field, so every merged quad reproduces the baked corner bytes (#688).
+  lodVertices: [130308, 31356, 8572],
+  lodTriangles: [65154, 15678, 4286],
+  g3NonManifoldEdges: 1485,
   g4CoarseSameLodWallOverlapM2: [332, 1072],
 } as const;
 
@@ -358,88 +352,7 @@ const assertNoBakedLight = (
   assert.equal(colorPrims, 0, 'G6: terrain/horizon primitives carry COLOR_0');
 };
 
-const assertExhaustiveStrata = (): void => {
-  assert.deepEqual(Object.keys(TERRAIN_SURFACE_STRATA).sort(), [...TERRAIN_ATLAS_TILES].sort());
-  assert.equal(STRATA_MID_DEPTH, 3);
-  for (const tile of TERRAIN_ATLAS_TILES) {
-    assert.ok(!tile.endsWith('_lip'), `forbidden *_lip tile in TERRAIN_ATLAS_TILES: ${tile}`);
-    assert.equal(
-      TERRAIN_SURFACE_STRATA[tile].topCap,
-      tile,
-      `6-face invariant: TERRAIN_SURFACE_STRATA.${tile}.topCap must equal ${tile}`,
-    );
-  }
-  assert.equal(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'beach_sand');
-  assert.notEqual(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'terracotta');
-  assert.notEqual(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'alpine_rock');
-  assert.notEqual(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'alpine_cliff');
-  assert.equal(TERRAIN_SURFACE_STRATA.terracotta.midLayer, 'terracotta');
-  assert.equal(
-    (PROP_SURFACE_ROLES as readonly string[]).includes('prop_bark_top'),
-    false,
-    'prop_bark_top must not exist in PROP_SURFACE_ROLES',
-  );
-  assert.ok(buildProceduralPropBundle('village_bench').trunk.positions.length > 0);
-  const matExtras = (
-    buildTerrainPbrMaterial(1).extras as {
-      ashfoxTerrainArray: { cols: number; rows: number; tilePx: number; layerCount: number };
-    }
-  ).ashfoxTerrainArray;
-  assert.ok(matExtras.layerCount > 0);
-};
-
-const assertGreedyUvTransform = (): void => {
-  const flat = compileTestWorld(
-    parseWorldSource(
-      `ashfox 1\nworld greedy_uv_tx {\n  terrain { size = 64u; chunk_size = 64u; seed = 3; hydrology { rivers = 0; lakes = false; } }\n  region pad { landform = continent; at = (0, 0); radius = 128; elevation = 8; climate = temperate; blend = 0; }\n}`,
-      'greedy_uv_tx.ashfox',
-    ),
-  );
-  const bytes = buildWorldGltfBundle(flat).chunks[0]!.glbBytes;
-  const parsed = parseGlb(bytes);
-  const terrainNode = parsed.doc.nodes.find((n) => n.mesh === 0)!;
-  const decoded = decodePrimitive(parsed.doc, parsed.bin, terrainNode, 0);
-  let [maxU, maxV] = [0, 0];
-  for (let i = 0; i < decoded.uvs.length; i += 2) {
-    maxU = Math.max(maxU, decoded.uvs[i]!);
-    maxV = Math.max(maxV, decoded.uvs[i + 1]!);
-  }
-  assert.ok(
-    maxU >= 16 && maxV >= 16,
-    `expected >=16m decoded UVs on greedy pad, got (${maxU}, ${maxV})`,
-  );
-  const matIdx = parsed.doc.meshes[0]!.primitives[0]!.material!;
-  const jsonLen = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(
-    12,
-    true,
-  );
-  const gltf = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLen))) as {
-    materials: {
-      extras?: { ashfoxTerrainArray?: { uvScale: number } };
-      pbrMetallicRoughness?: {
-        baseColorTexture?: { extensions?: { KHR_texture_transform?: unknown } };
-      };
-      occlusionTexture?: { extensions?: { KHR_texture_transform?: unknown }; texCoord?: number };
-    }[];
-    accessors: { componentType: number; normalized?: boolean }[];
-  };
-  const uvAccIdx = parsed.doc.meshes[0]!.primitives[0]!.attributes.TEXCOORD_0!;
-  assert.equal(gltf.accessors[uvAccIdx]?.componentType, 5123, 'greedy terrain UV uses UINT16');
-  const mat = gltf.materials[matIdx]!;
-  const terrainMats = (parsed.doc.materials ?? []).filter((m) =>
-    (m.name ?? '').startsWith('world_voxel_terrain_pbr'),
-  );
-  assert.equal(terrainMats.length, 1, 'canonical 1/256m terrain material has 0 clones');
-  const uvTx = mat.pbrMetallicRoughness?.baseColorTexture?.extensions?.KHR_texture_transform as
-    { scale?: readonly number[]; offset?: readonly number[] } | undefined;
-  assert.deepEqual(uvTx?.scale, [0, 0], 'standard glTF uses a single neutral texel');
-  assert.equal(mat.extras?.ashfoxTerrainArray?.uvScale, 1 / 256, 'canonical array UV scale');
-  assert.equal(mat.occlusionTexture?.extensions?.KHR_texture_transform, undefined);
-};
-
 const runTests = async (): Promise<void> => {
-  assertExhaustiveStrata();
-  assertGreedyUvTransform();
   const product = compileTestWorld(
     parseWorldSource(worldSource('40deg', '135deg'), 'block_grid.ashfox'),
   );

@@ -1,6 +1,6 @@
 import type { GltfMesh, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import { compileQuantizedGltfPrimitive } from '../mesh/primitive';
+import { compileQuantizedGltfPrimitive, lightBakeStream } from '../mesh/primitive';
 import { computePositionsBounds, normalizePositionsWithBounds } from '../mesh/vertexLayout';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import { TERRAIN_UV_UNIT_SCALE, type WorldWindowTone } from './worldChunk';
@@ -47,6 +47,7 @@ const buildChunkTerrainPrims = (
       includeUv1 ? reg.terrain.uv1 : undefined,
       hasSubSky ? reg.terrain.skyAccess : undefined,
       hasShelter ? reg.terrain.skyExposure : undefined,
+      lightBakeStream(reg.terrain.lightBake, reg.terrain.positions.length / 3),
     ),
   ];
 };

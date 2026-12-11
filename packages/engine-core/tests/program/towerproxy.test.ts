@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { placementBounds } from '../../src/compiler/world/footprint';
 import { stampHorizonVolumeSkylines } from '../../src/export/targets/gltf/world/worldArchBlocks';
-import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,

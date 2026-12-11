@@ -1,0 +1,356 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import {
+  WORLD_LIGHT_BAKE,
+  WORLD_LIGHT_BAKE_ATTRIBUTE,
+} from '../../../../library/sdk/spec/worldManifest';
+import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+import {
+  createTerrainMeshBuffers,
+  type TerrainMeshBuffers,
+} from '../../src/export/targets/gltf/world/worldBuffer';
+import {
+  clearVoxelLocal,
+  setVoxelLocal,
+  type ChunkVoxelVolume,
+} from '../../src/export/targets/gltf/world/worldChunkVolume';
+import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
+import { buildWorldTerrainTextures } from '../../src/export/targets/gltf/world/worldChunk';
+import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
+import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
+import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
+import { attenuateSkyLightUnderLeaves } from '../../src/export/targets/gltf/world/worldLeafBlocks';
+import {
+  createEmptyLeafVolume,
+  leafVoxelIndex,
+} from '../../src/export/targets/gltf/world/worldLeafVolume';
+import {
+  bakeLightField,
+  sampleQuadLightBake,
+  type LightBakeField,
+} from '../../src/export/targets/gltf/world/worldLightBake';
+import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldSkyExposure';
+import { propagateVolumeSkyLight } from '../../src/export/targets/gltf/world/worldVolPyramid';
+import { parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
+
+const gltfValidator = createRequire(__filename)('gltf-validator') as {
+  validateBytes(
+    data: Uint8Array,
+    options: { externalResourceFunction: (uri: string) => Promise<Uint8Array> },
+  ): Promise<{
+    readonly issues: {
+      readonly numErrors: number;
+      readonly numWarnings: number;
+    };
+  }>;
+};
+
+const world = compileTestWorld(
+  parseWorldSource(
+    `ashfox 1
+world light_bake_test {
+  terrain { size = 128u; chunk_size = 32u; seed = 5; hydrology { rivers = 0; lakes = false; } }
+  region ground { landform = continent; at = (0, 0); radius = 64; elevation = 4; climate = temperate; blend = 0; }
+}`,
+    'lightbake.ashfox',
+  ),
+);
+
+const RANGE = { minY: 0, maxY: 24 } as const;
+const GROUND = 6;
+const N = 32;
+const STONE = resolveAnyTileLayer('stone');
+const RED = resolveAnyTileLayer('terracotta');
+const GLOW = resolveAnyTileLayer('glowstone');
+const LEVELS = WORLD_LIGHT_BAKE.blockLightLevels;
+/** Tint step index of a neutral (unbounced) channel. */
+const NEUTRAL = 0;
+/** Stamp value of a glowstone cell stamped with its emissive descriptor identity. */
+const LAMP = 1000;
+
+/** World-space fixture: the atlas layer at a cell, `LAMP`, or `-1` for air. */
+type Stamp = (x: number, ly: number, z: number) => number;
+
+/** A chunk volume whose every padded cell comes from `stamp`, with sky light propagated. */
+const stampVolume = (stamp: Stamp, originX: number, originZ: number): ChunkVoxelVolume => {
+  const scratch = ensureChunkColumnScratch(null, (N + 2) * (N + 2));
+  const vol = buildChunkVoxelVolume(world, scratch, originX, originZ, N, 1, 1, RANGE);
+  assert.equal(vol.minY, 0, 'fixture volumes start at y = 0');
+  for (let pz = -1; pz <= N; pz += 1) {
+    for (let px = -1; px <= N; px += 1) {
+      for (let ly = 0; ly < vol.height; ly += 1) {
+        const layer = stamp(originX + px, ly, originZ + pz);
+        if (layer === LAMP) setVoxelLocal(vol, px, ly, pz, GLOW, true, true);
+        else if (layer >= 0) setVoxelLocal(vol, px, ly, pz, layer);
+        else clearVoxelLocal(vol, px, ly, pz);
+      }
+    }
+  }
+  propagateVolumeSkyLight(vol, world);
+  return vol;
+};
+
+/** The neighbourhood of a chunk with no neighbour chunk around it. */
+const alone = (vol: ChunkVoxelVolume): (ChunkVoxelVolume | null)[] =>
+  [0, 1, 2, 3, 4, 5, 6, 7, 8].map((t) => (t === 4 ? vol : null));
+
+const levelAt = (f: LightBakeField, x: number, ly: number, z: number): number => {
+  const src = f.vol;
+  const col = (z - src.originZ + 1) * src.stride + (x - src.originX + 1);
+  return f.block ? f.block[col * src.height + ly]! : 0;
+};
+
+/** `_LIGHT_BAKE` bytes of the four corners of the top face of floor cell `(x, z)`. */
+const floorBytes = (f: LightBakeField, x: number, z: number): number[] => {
+  const y = GROUND + 1;
+  const out: number[] = [];
+  const corners = [x, y, z + 1, x + 1, y, z + 1, x + 1, y, z, x, y, z];
+  sampleQuadLightBake(f, corners, [0, 1, 0], out);
+  return out;
+};
+
+const luma = (rgb: readonly number[]): number =>
+  0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!;
+
+/** Ground, then one long room `z 1..3` and a sealed room `z 5..7` behind a 1-block wall `z = 4`. */
+const roomStamp =
+  (lamp: number): Stamp =>
+  (x, ly, z) => {
+    if (ly <= GROUND) return STONE;
+    const inBox = x >= 0 && x <= 20 && z >= 0 && z <= 8 && ly <= GROUND + 5;
+    if (!inBox) return -1;
+    const shell = x === 0 || x === 20 || z === 0 || z === 4 || z === 8 || ly === GROUND + 5;
+    if (shell) return STONE;
+    return x === 1 && z === 3 && ly === GROUND + 2 ? lamp : -1;
+  };
+
+const testEnclosedRoomFalloff = (): void => {
+  const field = bakeLightField(alone(stampVolume(roomStamp(LAMP), -4, -4)), world, true);
+  assert.ok(field.block, 'the glowstone seeds block light');
+  assert.equal(levelAt(field, 1, GROUND + 2, 3), LEVELS, 'the emitter holds the top level');
+  for (let d = 1; d <= 18; d += 1) {
+    const expected = Math.max(0, LEVELS - d);
+    assert.equal(levelAt(field, 1 + d, GROUND + 2, 3), expected, `level ${d} blocks away`);
+  }
+  for (let x = 1; x <= 19; x += 1) {
+    for (let z = 5; z <= 7; z += 1) {
+      for (let ly = GROUND + 1; ly <= GROUND + 4; ly += 1) {
+        assert.equal(levelAt(field, x, ly, z), 0, `no leak through the 1-block wall (${x}, ${z})`);
+      }
+    }
+  }
+  assert.equal(levelAt(field, 1, GROUND + 6, 3), 0, 'nothing leaks through the ceiling');
+  assert.ok(floorBytes(field, 2, 3)[3]! > 0, 'the floor beside the lamp carries block light');
+  const far = floorBytes(field, 18, 2).filter((_, i) => i % 4 === 3);
+  assert.deepEqual(far, [0, 0, 0, 0]);
+};
+
+/**
+ * Glowstone shares its atlas layer with clay roofs, gold and copper (`arch_roof_clay`) and torches
+ * share `arch_timber_trim` with timber trim: only the stamped descriptor identity seeds light.
+ */
+const testAliasedLayersDoNotEmit = (): void => {
+  assert.equal(resolveAnyTileLayer('red_terracotta'), GLOW, 'clay roofs alias glowstone');
+  assert.equal(resolveAnyTileLayer('torch'), resolveAnyTileLayer('timber_trim'));
+  const lit = stampVolume(roomStamp(LAMP), -4, -4);
+  assert.equal(lit.lightEmitters.size, 1, 'exactly the lamp cell is an emitter');
+  for (const layer of [GLOW, resolveAnyTileLayer('timber_trim')]) {
+    const dark = stampVolume(roomStamp(layer), -4, -4);
+    assert.equal(dark.lightEmitters.size, 0, `layer ${layer} alone is not an emitter`);
+    assert.equal(
+      bakeLightField(alone(dark), world, true).block,
+      null,
+      `layer ${layer} floods nothing`,
+    );
+  }
+  clearVoxelLocal(lit, 1 + 4, GROUND + 2, 3 + 4);
+  assert.equal(lit.lightEmitters.size, 0, 'clearing the lamp cell drops its emitter');
+};
+
+/** A terracotta wall `x = 10` on stone ground; a stone roof shades its east side. */
+const bounceStamp: Stamp = (x, ly, z) => {
+  if (ly <= GROUND) return STONE;
+  if (z < 0 || z > 10) return -1;
+  if (x === 10 && ly <= GROUND + 4) return RED;
+  return x >= 10 && x <= 16 && ly === GROUND + 5 ? STONE : -1;
+};
+
+const testRedWallBounceAndShadow = (): void => {
+  const field = bakeLightField(alone(stampVolume(bounceStamp, -4, -8)), world, false);
+  const lit = floorBytes(field, 9, 5).slice(4, 7);
+  assert.ok(lit[0]! > NEUTRAL, 'the sunlit floor beside the red wall gets a warm bounce');
+  assert.ok(lit[0]! > lit[1]! && lit[0]! > lit[2]!, 'the bounce is red-shifted');
+  assert.deepEqual(floorBytes(field, 2, 5).slice(0, 3), [NEUTRAL, NEUTRAL, NEUTRAL]);
+  const shade = floorBytes(field, 13, 5).slice(0, 3);
+  for (let c = 0; c < 3; c += 1) assert.ok(shade[c]! <= lit[c]!, `shadow channel ${c} <= lit`);
+  assert.ok(luma(shade) < luma(lit), 'the floor deep under the roof is darker than in the sun');
+  const y0 = GROUND + 1;
+  const [westFace, eastFace]: number[][] = [[], []];
+  const west = [10, y0, 6, 10, y0, 5, 10, y0 + 1, 5, 10, y0 + 1, 6];
+  sampleQuadLightBake(field, west, [-1, 0, 0], westFace);
+  const east = [11, y0, 5, 11, y0, 6, 11, y0 + 1, 6, 11, y0 + 1, 5];
+  sampleQuadLightBake(field, east, [1, 0, 0], eastFace);
+  for (let c = 0; c < 3; c += 1) {
+    assert.ok(eastFace[c]! <= westFace[c]!, `shadow-side wall channel ${c} <= lit side`);
+  }
+};
+
+/**
+ * Identical solids, different sky exposure: a leaf canopy over the red wall's sunlit side
+ * attenuates the propagated `skyLight`, and the bounce tint follows it.
+ */
+const testCanopyShadesTheBounce = (): void => {
+  const open = stampVolume(bounceStamp, -4, -8);
+  const shaded = stampVolume(bounceStamp, -4, -8);
+  const leaves = createEmptyLeafVolume(shaded);
+  for (let x = 4; x <= 9; x += 1) {
+    for (let z = 0; z <= 10; z += 1) {
+      const [px, pz] = [x - shaded.originX + 1, z - shaded.originZ + 1];
+      for (let ly = GROUND + 7; ly <= GROUND + 9; ly += 1) {
+        leaves.cells[leafVoxelIndex(leaves, px, ly, pz)] = 1;
+        leaves.count += 1;
+      }
+    }
+  }
+  attenuateSkyLightUnderLeaves(shaded, leaves);
+  assert.equal(Buffer.compare(Buffer.from(open.layers), Buffer.from(shaded.layers)), 0);
+  const sun = floorBytes(bakeLightField(alone(open), world, false), 9, 5).slice(4, 7);
+  const canopy = floorBytes(bakeLightField(alone(shaded), world, false), 9, 5).slice(4, 7);
+  assert.ok(luma(canopy) < luma(sun), 'the canopy floor gets less bounce than the open floor');
+};
+
+/** World coords of the four vertices of terrain quad `q`. */
+const quadVerts = (buf: TerrainMeshBuffers, q: number): number[][] =>
+  [0, 1, 2, 3].map((v) => buf.positions.slice(q * 12 + v * 3, q * 12 + v * 3 + 3));
+
+const axisSpan = (verts: readonly number[][], a: number): [number, number] => [
+  Math.min(...verts.map((c) => c[a]!)),
+  Math.max(...verts.map((c) => c[a]!)),
+];
+
+/** Bilinear `_LIGHT_BAKE` of quad `q` at point `p` of its plane (in-plane axes `u`, `v`). */
+const interpolate = (
+  buf: TerrainMeshBuffers,
+  q: number,
+  p: readonly number[],
+  u: number,
+  v: number,
+): number[] => {
+  const verts = quadVerts(buf, q);
+  const [[u0, u1], [v0, v1]] = [axisSpan(verts, u), axisSpan(verts, v)];
+  const out = [0, 0, 0, 0];
+  verts.forEach((c, k) => {
+    const wu = c[u] === u0 ? (u1 - p[u]!) / (u1 - u0) : (p[u]! - u0) / (u1 - u0);
+    const wv = c[v] === v0 ? (v1 - p[v]!) / (v1 - v0) : (p[v]! - v0) / (v1 - v0);
+    for (let i = 0; i < 4; i += 1) out[i] += wu * wv * buf.lightBake![q * 16 + k * 4 + i]!;
+  });
+  return out.map((x) => Math.round(x * 1e6) / 1e6 + 0);
+};
+
+/** Checks every lattice vertex of quad `q` against its own corner sample; returns the quad area. */
+const assertQuadReproducesField = (
+  f: LightBakeField,
+  buf: TerrainMeshBuffers,
+  q: number,
+): number => {
+  const normal = [0, 1, 2].map((i) => buf.normals[q * 12 + i]!) as [number, number, number];
+  const axis = normal.findIndex((c) => c !== 0);
+  const [u, v] = [0, 1, 2].filter((i) => i !== axis) as [number, number];
+  const verts = quadVerts(buf, q);
+  const [[u0, u1], [v0, v1]] = [axisSpan(verts, u), axisSpan(verts, v)];
+  for (let pu = u0; pu <= u1; pu += 1) {
+    for (let pv = v0; pv <= v1; pv += 1) {
+      const p = [...verts[0]!];
+      [p[u], p[v]] = [pu, pv];
+      const own: number[] = [];
+      sampleQuadLightBake(f, [...p, ...p, ...p, ...p], normal, own);
+      assert.deepEqual(interpolate(buf, q, p, u, v), own.slice(0, 4), `quad ${q} at ${p}`);
+    }
+  }
+  return (u1 - u0) * (v1 - v0);
+};
+
+/**
+ * Greedy merging keeps the exact quantised corner field: bilinear interpolation of every emitted
+ * quad's four `_LIGHT_BAKE` vertices equals each covered lattice vertex's own corner sample, for
+ * the lamp's alpha gradient and the red bounce alike. Faces on one affine alpha ramp still merge.
+ */
+const testMergedQuadsReproduceCornerField = (): void => {
+  const lamped: Stamp = (x, ly, z) => {
+    const room = roomStamp(LAMP)(x, ly, z);
+    return room !== -1 || ly <= GROUND ? room : bounceStamp(x + 12, ly, z);
+  };
+  const vol = stampVolume(lamped, -4, -4);
+  const field = bakeLightField(alone(vol), world, true);
+  const buf = createTerrainMeshBuffers();
+  buf.lightSampler = (corners, normal, out) => sampleQuadLightBake(field, corners, normal, out);
+  emitBitboardGreedyMesh(vol, world, buf, 8, true, bakeSkyExposureField(vol, world), field);
+  assert.equal(buf.lightBake!.length, (buf.positions.length / 3) * 4, 'every vertex is baked');
+  let [merged, lit, red, ramps] = [0, 0, 0, 0];
+  for (let q = 0; q < buf.positions.length / 12; q += 1) {
+    const area = assertQuadReproducesField(field, buf, q);
+    if (area > 1) merged += 1;
+    const bytes = buf.lightBake!.slice(q * 16, q * 16 + 16);
+    const alpha = bytes.filter((_, i) => i % 4 === 3);
+    if (alpha.some((b) => b > 0)) lit += 1;
+    if (area > 1 && new Set(alpha).size > 1) ramps += 1;
+    if (bytes[0]! > NEUTRAL) red += 1;
+  }
+  assert.ok(merged > 0 && lit > 0 && red > 0, 'merged, lamp-lit and red-bounce quads exist');
+  assert.ok(ramps > 0, 'merged quads span an affine lamp ramp');
+};
+
+interface GlbJson {
+  readonly meshes: readonly {
+    readonly extras?: { readonly ashfoxRole?: string };
+    readonly primitives: readonly {
+      readonly attributes: Readonly<Record<string, number>>;
+    }[];
+  }[];
+  readonly accessors: readonly {
+    readonly type: string;
+    readonly componentType: number;
+    readonly normalized?: boolean;
+  }[];
+}
+
+const glbJson = (glb: Uint8Array): GlbJson => {
+  const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
+  return JSON.parse(
+    new TextDecoder().decode(glb.subarray(20, 20 + view.getUint32(12, true))),
+  ) as GlbJson;
+};
+
+const testChunkGlbCarriesLightBake = async (): Promise<void> => {
+  const first = buildWorldChunkArtifact(world, 1, 1);
+  const second = buildWorldChunkArtifact(world, 1, 1);
+  assert.equal(Buffer.compare(first.glbBytes, second.glbBytes), 0, 'two builds are identical');
+  const json = glbJson(first.glbBytes);
+  const terrain = json.meshes.find((m) => m.extras?.ashfoxRole === 'terrain');
+  const attr = terrain?.primitives[0]?.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE];
+  assert.ok(attr !== undefined, 'chunk terrain carries _LIGHT_BAKE');
+  const acc = json.accessors[attr]!;
+  assert.deepEqual([acc.type, acc.componentType, acc.normalized], ['VEC4', 5121, true]);
+  const textures = new Map(
+    buildWorldTerrainTextures().map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),
+  );
+  const report = await gltfValidator.validateBytes(first.glbBytes, {
+    externalResourceFunction: async (uri: string) => {
+      const bytes = textures.get(uri);
+      if (!bytes) throw new Error(`Missing external resource ${uri}`);
+      return bytes;
+    },
+  });
+  assert.deepEqual([report.issues.numErrors, report.issues.numWarnings], [0, 0]);
+};
+
+testEnclosedRoomFalloff();
+testAliasedLayersDoNotEmit();
+testRedWallBounceAndShadow();
+testCanopyShadesTheBounce();
+testMergedQuadsReproduceCornerField();
+const pending = testChunkGlbCarriesLightBake();
+(
+  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
+).__ashfoxEngineTestPromises?.push(pending);
