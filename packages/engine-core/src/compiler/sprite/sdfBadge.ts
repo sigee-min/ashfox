@@ -1,5 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { BadgeGlyph, BadgeVariant, Point } from '../../project/sprite/contract';
+import type { BadgeGlyph, BadgeVariant, Point, ShapeSpec } from '../../project/sprite/contract';
 import {
   prepareRotation,
   sdPolygon,
@@ -61,9 +61,9 @@ const sdFlameN = (px: number, py: number): number => {
   return Math.min(main, lick);
 };
 
-const GLYPH_SEGMENTS: Readonly<
-  Record<BadgeGlyph, readonly (readonly [number, number, number, number])[]>
-> = {
+type Segment = readonly [number, number, number, number];
+
+const GLYPH_SEGMENTS: Readonly<Record<BadgeGlyph, readonly Segment[]>> = {
   '0': [
     [-0.45, -0.75, 0.45, -0.75],
     [0.45, -0.75, 0.45, 0.75],
@@ -156,15 +156,27 @@ const GLYPH_SEGMENTS: Readonly<
   '-': [[-0.52, 0, 0.52, 0]],
 };
 
-const sdGlyphN = (px: number, py: number, text: BadgeGlyph, strokeNorm: number): number => {
-  const segs = GLYPH_SEGMENTS[text];
-  let minSq = 1e12;
-  for (const [ax, ay, bx, by] of segs) {
-    const dSq = segmentDistSq(px, py, ax, ay, bx, by);
-    if (dSq < minSq) minSq = dSq;
-  }
-  return Math.sqrt(minSq) - strokeNorm;
-};
+const CHEVRON_SEGMENTS: readonly Segment[] = [
+  [-0.68, -0.42, 0, 0.42],
+  [0, 0.42, 0.68, -0.42],
+];
+
+const strokeSegments = (variant: 'glyph' | 'chevron', text?: BadgeGlyph): readonly Segment[] =>
+  variant === 'glyph' ? GLYPH_SEGMENTS[text ?? '1'] : CHEVRON_SEGMENTS;
+
+const normalizedStroke = (scale: number, stroke?: number): number =>
+  (stroke ?? scale * 0.24) / Math.max(1e-4, scale);
+
+const prepareStrokedBadge =
+  (segments: readonly Segment[], strokeNorm: number) =>
+  (px: number, py: number): number => {
+    let minSq = Infinity;
+    for (const [ax, ay, bx, by] of segments) {
+      const dSq = segmentDistSq(px, py, ax, ay, bx, by);
+      if (dSq < minSq) minSq = dSq;
+    }
+    return Math.sqrt(minSq) - strokeNorm;
+  };
 
 const CROWN_PTS: readonly Point[] = [
   [-0.9, 0.7],
@@ -195,12 +207,10 @@ const BOLT_PTS: readonly Point[] = [
   [0.02, -0.12],
 ];
 
-const evalBadgeNormalized = (
-  variant: BadgeVariant,
+const sdFilledBadgeN = (
+  variant: Exclude<BadgeVariant, 'glyph' | 'chevron'>,
   u: number,
   v: number,
-  strokeNorm: number,
-  text?: BadgeGlyph,
 ): number => {
   if (variant === 'diamond') return (Math.abs(u) + Math.abs(v) - 0.95) * Math.SQRT1_2;
   if (variant === 'hex') return sdHexN(u, v);
@@ -213,22 +223,43 @@ const evalBadgeNormalized = (
   if (variant === 'arrow') return sdPolygon(u, v, ARROW_PTS);
   if (variant === 'bolt') return sdPolygon(u, v, BOLT_PTS);
   if (variant === 'crown') return sdPolygon(u, v, CROWN_PTS);
-  if (variant === 'chevron') {
-    const dSq = Math.min(
-      segmentDistSq(u, v, -0.68, -0.42, 0, 0.42),
-      segmentDistSq(u, v, 0, 0.42, 0.68, -0.42),
-    );
-    return Math.sqrt(dSq) - strokeNorm;
-  }
   if (variant === 'cross') {
     return Math.min(sdRoundedBox(u, v, 0.88, 0.3, 0.08), sdRoundedBox(u, v, 0.3, 0.88, 0.08));
   }
-  if (variant === 'leaf') {
-    const d1 = Math.hypot(u + 0.62, v) - 1.12;
-    const d2 = Math.hypot(u - 0.62, v) - 1.12;
-    return Math.max(d1, d2);
+  const d1 = Math.hypot(u + 0.62, v) - 1.12;
+  const d2 = Math.hypot(u - 0.62, v) - 1.12;
+  return Math.max(d1, d2);
+};
+
+const segmentHalfExtents = (segments: readonly Segment[]): Point => {
+  let u = 0;
+  let v = 0;
+  for (const [ax, ay, bx, by] of segments) {
+    u = Math.max(u, Math.abs(ax), Math.abs(bx));
+    v = Math.max(v, Math.abs(ay), Math.abs(by));
   }
-  return sdGlyphN(u, v, text ?? '1', strokeNorm);
+  return [u, v];
+};
+
+/** Encloses the badge SDF's coverage level set in world-space pixel units. */
+export const badgeHalfExtents = (
+  { variant, rx, ry, rotation, text, stroke }: Extract<ShapeSpec, { kind: 'badge' }>,
+  coverageHalo: number,
+): Point => {
+  const scale = Math.min(rx, ry);
+  const haloNorm = coverageHalo / scale;
+  const stroked = variant === 'glyph' || variant === 'chevron';
+  const [u, v] = stroked ? segmentHalfExtents(strokeSegments(variant, text)) : [1, 1];
+  // Filled badges fit the unit box. Outside it their approximate distances
+  // grow by at least half the displacement along an exceeded axis.
+  const pad = stroked ? normalizedStroke(scale, stroke) + haloNorm : 2 * haloNorm;
+  const x = (u + pad) * rx;
+  const y = (v + pad) * ry;
+  if (rotation % 180 === 0) return [x, y];
+  if (rotation % 90 === 0) return [y, x];
+  // The scaled box fits a circle of this radius at every rotation.
+  const radius = Math.hypot(x, y);
+  return [radius, radius];
 };
 
 /** Prepares an analytical SDF evaluator (in pixel units) for any scalable vector badge or glyph. */
@@ -244,12 +275,15 @@ export const prepareBadgeSdf = (
 ): ((px: number, py: number) => number) => {
   const rot = prepareRotation(rotationDeg);
   const scale = Math.min(rx, ry);
-  const strokeNorm = (stroke ?? scale * 0.24) / Math.max(1e-4, scale);
+  const evaluate =
+    variant === 'glyph' || variant === 'chevron'
+      ? prepareStrokedBadge(strokeSegments(variant, text), normalizedStroke(scale, stroke))
+      : (u: number, v: number) => sdFilledBadgeN(variant, u, v);
   return (px, py) => {
     const dx = px - cx;
     const dy = py - cy;
     const lx = rot.rotated ? dx * rot.cos - dy * rot.sin : dx;
     const ly = rot.rotated ? dx * rot.sin + dy * rot.cos : dy;
-    return evalBadgeNormalized(variant, lx / rx, ly / ry, strokeNorm, text) * scale;
+    return evaluate(lx / rx, ly / ry) * scale;
   };
 };
