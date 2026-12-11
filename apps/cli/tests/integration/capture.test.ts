@@ -6,7 +6,10 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { encodeTransportJson } from '@ashfox/internal-contracts';
-import { DEFAULT_VIEW } from '@ashfox/render-core/observation/contract';
+import {
+  DEFAULT_VIEW,
+  resolveWorldObservationLook,
+} from '@ashfox/render-core/observation/contract';
 import { build, type BuildOptions } from 'esbuild';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { prepare, sealObservation } from '../../src/observe/prepare';
@@ -21,6 +24,7 @@ import { measureFrame, verifyLitStreet } from './support/nightgrade';
 import {
   saveWorldCaptureArtifacts,
   testMetroNightCaptures,
+  testMetroNpc,
   testThornholdNpc,
   testThornholdPlaza,
 } from './support/worldgates';
@@ -176,10 +180,11 @@ const WORLD_TEXTURE_VIEWS: Readonly<Record<string, WorldTextureView>> = {
 const testWorldTextures = async (viewName: string): Promise<void> => {
   const { patches, ...view } = WORLD_TEXTURE_VIEWS[viewName]!;
   const source = path.join(root, 'showcase/assets/worlds/thornhold_basin.ashfox');
-  const [frame] = await captureWorldFrames(source, () => [{ ...view, width: 1152, height: 720 }], {
-    atlasAudit: true,
-    lifeShadow: viewName === 'road',
-  });
+  const [frame] = await captureWorldFrames(
+    source,
+    () => [{ ...view, look: resolveWorldObservationLook({}), width: 1152, height: 720 }],
+    { atlasAudit: true, lifeShadow: viewName === 'road' },
+  );
   png(frame!, 1152, 720);
   verifyTexturePatches(frame!, patches);
 };
@@ -412,6 +417,7 @@ const GROUP_TESTS: Readonly<Record<string, () => Promise<void>>> = {
   'world-npc-closeup': testThornholdNpc,
   metro: testMetroCrossingCliCaptures,
   'metro-night': testMetroNightCaptures,
+  'metro-npc-closeup': testMetroNpc,
 };
 
 const selectCaptureGroups = (): readonly string[] => {

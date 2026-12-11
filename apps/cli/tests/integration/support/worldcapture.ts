@@ -10,6 +10,10 @@ import {
   type WorldProduct,
 } from '@ashfox/engine-core';
 import { compileWorldLifeModels } from '@ashfox/asset-build';
+import {
+  resolveWorldObservationLook,
+  type WorldObservationPayload,
+} from '@ashfox/render-core/observation/contract';
 import { build, type BuildOptions } from 'esbuild';
 import { ChromeRenderer } from '../../../src/observe/chrome';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
@@ -22,11 +26,7 @@ const { SDK_TEXT_LOADERS } = require('../../../../../scripts/shared/sdkLibrary')
 const root = path.resolve(__dirname, '../../../../..');
 
 /** One camera of a world capture; `stage` and `fovDeg` default as in the CLI renderer. */
-export interface WorldShot {
-  readonly camPos: readonly [number, number, number];
-  readonly lookAt: readonly [number, number, number];
-  readonly stage?: string;
-  readonly fovDeg?: number;
+export interface WorldShot extends Omit<WorldObservationPayload, 'manifestUrl' | 'structures'> {
   readonly width: number;
   readonly height: number;
   /** Test-only control frame hides world life while preserving the scene and camera. */
@@ -36,7 +36,10 @@ export interface WorldShot {
 type Prepared = ReturnType<typeof prepare>;
 
 /** The camera `ashfox render <world> --view <name>` resolves for a declared perspective view. */
-export const declaredWorldShot = (prepared: Prepared, name: string): WorldShot => {
+export const declaredWorldShot = (
+  prepared: Pick<Prepared, 'declarations'>,
+  name: string,
+): WorldShot => {
   const spec = prepared.declarations.previews.find((preview) => preview.name === name);
   assert.ok(spec?.position && spec.target, `${name} must declare position and target`);
   assert.ok(spec.width && spec.height, `${name} must declare width and height`);
@@ -45,6 +48,7 @@ export const declaredWorldShot = (prepared: Prepared, name: string): WorldShot =
     lookAt: spec.target,
     ...(spec.fov !== undefined ? { fovDeg: spec.fov } : {}),
     ...(spec.stage && spec.stage !== 'final' ? { stage: spec.stage } : {}),
+    look: resolveWorldObservationLook(spec),
     width: spec.width,
     height: spec.height,
   };
@@ -169,8 +173,8 @@ const placedStructureGlbs = (
 };
 
 /** Renders one shot in a started browser against the shared world and structure servers. */
-const renderShot = async (
-  browser: ChromeRenderer,
+export const renderShot = async (
+  browser: Pick<ChromeRenderer, 'evaluate'>,
   { width, height, withoutLife = false, ...view }: WorldShot,
   servers: { readonly manifestUrl: string; readonly structures: Record<string, string> },
   lifeShadow: boolean,
@@ -179,7 +183,7 @@ const renderShot = async (
     await browser.evaluate(
       `WorldTextureTest.auditLifeShadow(${JSON.stringify(servers.manifestUrl)})`,
     );
-  const payload = { ...view, ...servers };
+  const payload: WorldObservationPayload = { ...view, ...servers };
   const frame = (await browser.evaluate(
     `WorldTextureTest.renderWorldObservation(${JSON.stringify(payload)}, ${width}, ${height}, ${withoutLife})`,
   )) as { readonly data?: unknown };

@@ -18,8 +18,8 @@ import {
 import { loadModelGlbScene, type ModelEquipmentInput, type ModelGlbMetaOptions } from '../glbModel';
 import type { StructureObservationPayload } from '../glbStruct';
 import type { VfxObservationPayload } from '../glbVfx';
-import { renderWorldObservation, type WorldObservationPayload } from '../worldRender';
-import type { ViewOptions } from './contract';
+import { renderWorldObservation } from '../worldRender';
+import type { ViewOptions, WorldObservationPayload } from './contract';
 import {
   computeTargetFraming,
   createCanvas2d,

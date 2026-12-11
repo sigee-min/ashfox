@@ -431,7 +431,8 @@
       "apps/cli/tests/integration/capture.test.ts#knight": 52976,
       "apps/cli/tests/integration/capture.test.ts#knight-flipbook": 84989,
       "apps/cli/tests/integration/capture.test.ts#metro": 51528,
-      "apps/cli/tests/integration/capture.test.ts#metro-night": 96166,
+      "apps/cli/tests/integration/capture.test.ts#metro-night": 48832,
+      "apps/cli/tests/integration/capture.test.ts#metro-npc-closeup": 52000,
       "apps/cli/tests/integration/capture.test.ts#model-sheet-encodes": 25061,
       "apps/cli/tests/integration/capture.test.ts#world-atmo-night": 83231,
       "apps/cli/tests/integration/capture.test.ts#world-barn": 78156,
@@ -530,9 +531,11 @@
       "apps/cli/tests/integration/worldrender.test.ts": 60791,
       "apps/cli/tests/integration/worldrewrite.test.ts": 1100,
       "apps/cli/tests/integration/worldseal.test.ts": 12764,
+      "apps/cli/tests/integration/worldshot.test.ts": 1930,
       "apps/cli/tests/integration/worldtop.test.ts": 54894,
       "apps/cli/tests/integration/worldtrans.test.ts": 55009,
-      "apps/cli/tests/integration/worldviews.test.ts": 67716
+      "apps/cli/tests/integration/worldviews.test.ts": 67716,
+      "apps/cli/tests/integration/worldweather.test.ts": 33349
     },
     "preview": {
       "scripts/preview/prPreviewGate.test.mjs": 34,

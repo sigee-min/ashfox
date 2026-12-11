@@ -3,6 +3,7 @@ import { THREE_V185_SHADERS } from '../../../../library/sdk/three/adapters/v185/
 
 export { WORLD_GRADE_SHADER_SPEC } from '../../../../library/sdk/spec/atmo';
 export { worldNpcFile, type WorldNpcFileKind } from '../../../../library/sdk/spec/worldManifest';
+export { WORLD_WEATHER_PRESETS } from '../compiler/world/weather';
 
 export {
   WORLD_MANIFEST_SCHEMA_VERSION,
