@@ -57,6 +57,7 @@ structure modern_alley_shophouse {
           wainscot = none;
           molding = neon_channel;
           ceiling = slatted;
+          ceiling_finish = exposed;
           strip_light_color = "#ffae33";
         }
         alcove bar_niche { kind = display; wall = east; width = 2; height = 2; }

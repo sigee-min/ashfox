@@ -9,7 +9,7 @@ import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
 import { resolveRoomProfile } from '../../src/compiler/structure/interior/roomProfile';
 import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
-import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
+import { testStructure } from '../support/interior';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import {
   parseClosedStyleDna,
@@ -160,7 +160,7 @@ const testSculptedHearthsAndAltars = (): void => {
 
 const testArchitecturalMillworkAndProps = (): void => {
   const room = makeMastercraftRoom('living', 'rustic', []);
-  const structure = resolveStructuralOccupancy(room, []);
+  const structure = testStructure(room, []);
   const shell = buildInteriorShell(room, structure, []);
   const tags = new Set(shell.boxes.map((b) => b.semantic_tag));
   assert.ok(tags.has('molding_window'), 'shell should emit recessed window sill & jamb trim');
@@ -388,7 +388,7 @@ const testResolvedForgeProfileAndPrecedence = (): void => {
       tc.expectedForge,
       `${tc.kind}/${tc.room_id} coal`,
     );
-    const shell = buildInteriorShell(room, resolveStructuralOccupancy(room, []), []);
+    const shell = buildInteriorShell(room, testStructure(room, []), []);
     assert.equal(
       shell.boxes.some((b) => b.id.startsWith('wtr_')),
       tc.expectToolRack,

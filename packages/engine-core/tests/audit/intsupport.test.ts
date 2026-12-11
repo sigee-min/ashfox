@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import type {
+  InteriorPropSpec,
   InteriorSubVoxelIR,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
+import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+import { countFloatingBoxes } from '../../src/compiler/structure/interior/support';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 import type { CompiledInteriorRoom } from '../../src/compiler/structure/interior/types';
-import { gridCellSolids } from '../../src/compiler/structure/meta/blockPhysics';
+import { gridOccupancyQuery } from '../../src/compiler/structure/meta/blockPhysics';
 import {
   buildStructureGlbBytes,
   compileStructureUnits,
@@ -70,23 +73,35 @@ const glbHasBoxTop = (product: StructureProduct, box: SubVoxelBoxIR): boolean =>
   );
 };
 
-const testRaisedPropFailsWithItsGlbGeometry = (): void => {
+const floatingProp = (product: StructureProduct, spec: InteriorPropSpec): number => {
+  const room = roomOf(product, 'left');
+  const { boxes } = compileInteriorProp(spec, room.input.style_dna, room.input.seed);
+  const ir = { ...room.ir, boxes: [...room.ir.boxes, ...boxes] };
+  return countFloatingBoxes(room.input, ir, gridOccupancyQuery(product.grid).solidAt);
+};
+
+const testRaisedPropFailsBeforeGeometry = (): void => {
   const table = (y: number, deg: number): string =>
     `table tbl { at = (5, ${y}, 5); size = (2, 1); facing = north; rotation_deg = ${deg}; }`;
   for (const deg of [0, 90, 180, 270]) {
-    const product = compileRooms(table(3, deg), table(1, deg).replace('(5,', '(18,'));
-    const [raised, grounded] = [roomOf(product, 'left'), roomOf(product, 'right')];
-    assert.equal(floatingGate(raised.audit), false, `raised table at ${deg} must fail`);
-    assert.equal(raised.audit.passed, false);
-    assert.ok(raised.audit.score <= 45);
-    assert.equal(raised.audit.metrics.floating_block_count, partsOf(raised, 'tbl').length);
+    assert.throws(() => compileRooms(table(3, deg)), /Room left prop tbl conflicts with real grid/);
+    const product = compileRooms('', table(1, deg).replace('(5,', '(18,'));
+    const grounded = roomOf(product, 'right');
     assert.equal(floatingGate(grounded.audit), true, `grounded table at ${deg} must pass`);
     assert.equal(grounded.audit.metrics.floating_block_count, 0);
+    assert.ok(
+      floatingProp(product, {
+        id: 'tbl',
+        kind: 'table',
+        at: [5, 3, 5],
+        size: [2, 1],
+        facing: 'north',
+        rotation_deg: deg,
+      }) > 0,
+    );
     if (deg !== 0) continue;
-    for (const room of [raised, grounded]) {
-      const top = partsOf(room, 'tbl').find((b) => b.semantic_tag === 'prop:top')!;
-      assert.ok(glbHasBoxTop(product, top), `${room.room_id} table top must be in the GLB`);
-    }
+    const top = partsOf(grounded, 'tbl').find((b) => b.semantic_tag === 'prop:top')!;
+    assert.ok(glbHasBoxTop(product, top), 'grounded table top must be in the GLB');
   }
 };
 
@@ -114,7 +129,7 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
       room: room.input,
       ir,
       circulation,
-      solids: gridCellSolids(product.grid),
+      solids: gridOccupancyQuery(product.grid).solidAt,
       sunShafts: room.sun_shafts,
       playableMeta: { ...room.playable_meta, clear_path_cells: ir.clear_path_cells },
       nbt,
@@ -155,9 +170,19 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
 };
 
 const testPartNamesAndGlassDoNotExemptFurniture = (): void => {
-  for (const kind of ['shelving', 'quench_trough', 'display_case', 'cooking_stove', 'loom']) {
-    const room = roomOf(compileRooms(`${kind} p { at = (5, 3, 5); facing = north; }`), 'left');
-    assert.equal(floatingGate(room.audit), false, `raised ${kind} must fail`);
+  const product = compileRooms('');
+  for (const kind of [
+    'shelving',
+    'quench_trough',
+    'display_case',
+    'cooking_stove',
+    'loom',
+  ] as const) {
+    assert.throws(
+      () => compileRooms(`${kind} p { at = (5, 3, 5); facing = north; }`),
+      /Room left prop p conflicts with real grid/,
+    );
+    assert.ok(floatingProp(product, { id: 'p', kind, at: [5, 3, 5], facing: 'north' }) > 0, kind);
   }
 };
 
@@ -193,10 +218,7 @@ const testRecessedFloorDoesNotCarryNominalHeight = (): void => {
   const table = 'table tbl { at = (6, 1, 6); facing = north; }';
   const pit = (from: string): string =>
     `sunken pit { from = ${from}; size = (5, 5); height = -0.5b; } ${table}`;
-  const hovering = compileRooms(pit('(4, 4)'));
-  const parts = partsOf(roomOf(hovering, 'left'), 'tbl').length;
-  assert.ok(parts > 0);
-  assert.equal(floatingOf(hovering, 'table above the pit floor'), parts);
+  assert.throws(() => compileRooms(pit('(4, 4)')), /Room left prop tbl conflicts with real grid/);
   assert.equal(floatingOf(compileRooms(table), 'table on the flat floor'), 0);
   assert.equal(floatingOf(compileRooms(pit('(7, 7)')), 'table beside the pit'), 0);
 };
@@ -204,7 +226,10 @@ const testRecessedFloorDoesNotCarryNominalHeight = (): void => {
 const testWallOpeningDoesNotCarryAShelf = (): void => {
   const arch = 'facade left.north { arch { at = center; width = 5b; height = 4b; } }';
   const shelf = (x: number): string => `wall_shelf s { at = (${x}, 4, 2); facing = south; }`;
-  assert.ok(floatingOf(compileRooms(shelf(6), '', arch), 'shelf in the open arch') > 0);
+  assert.throws(
+    () => compileRooms(shelf(6), '', arch),
+    /Room left prop s conflicts with real grid/,
+  );
   assert.equal(floatingOf(compileRooms(shelf(6)), 'shelf on the solid wall'), 0);
   assert.equal(floatingOf(compileRooms(shelf(3), '', arch), 'shelf beside the arch'), 0);
 };
@@ -218,12 +243,20 @@ const testYawMovesTheContactFootprint = (): void => {
     [180, true],
     [270, false],
   ] as const) {
-    const floating = floatingOf(compileRooms(table(deg)), `wall table at ${deg}`);
+    assert.throws(() => compileRooms(table(deg)), /Room left prop tbl conflicts with real grid/);
+    const floating = floatingProp(compileRooms(''), {
+      id: 'tbl',
+      kind: 'table',
+      at: [5, 2, 2],
+      size: [1, 2],
+      facing: 'north',
+      rotation_deg: deg,
+    });
     assert.equal(floating === 0, touches, `wall table at ${deg}: ${floating} floating`);
   }
 };
 
-testRaisedPropFailsWithItsGlbGeometry();
+testRaisedPropFailsBeforeGeometry();
 testRecessedFloorDoesNotCarryNominalHeight();
 testWallOpeningDoesNotCarryAShelf();
 testYawMovesTheContactFootprint();

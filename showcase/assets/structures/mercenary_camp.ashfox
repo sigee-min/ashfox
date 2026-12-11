@@ -133,7 +133,7 @@ structure mercenary_camp {
       from = (3b, 16b); size = (7b, 5b); kind = storage; plinth = duckboard; floor = duckboard; wall = canvas; frame = pole; ceiling = canvas;
       interior {
         dna { arch = rustic; mood = warm_hearth; }
-        architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = open_truss; }
+        architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = open_truss; ceiling_finish = exposed; }
         platform crate_dais {
           on = se; size = (2, 1); height = 0.25b; step_facing = north;
           grain_sacks camp_rations { size = (1, 1); }
@@ -150,7 +150,7 @@ structure mercenary_camp {
           chair { on = west; }
           story hearth_prep { on = ration_table; }
         }
-        pendant supply_light { on = center; drop = 0.75; }
+        pendant supply_light { on = center; drop = 0.5; }
       }
     }
     facade tent_fronts {

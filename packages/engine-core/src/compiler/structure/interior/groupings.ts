@@ -303,6 +303,7 @@ const buildExpandedPropSpec = (
     group_id: ast.id,
     ...(zoneId ? { zone_id: zoneId } : {}),
     at: mapped.at,
+    at_explicit: ast.at !== undefined,
     size: item.size,
     facing: mapped.facing,
     facing_explicit: ast.facing_explicit ?? ast.facing !== undefined,

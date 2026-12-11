@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import { compileStructureUnits, parseStructureSource } from '../../src/index';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { isStandCell } from '../../src/compiler/structure/meta/blockPhysics';
+
+const FILE = 'grid.ashfox';
+const compile = (props: string, shape = 'rect', edits = '') => {
+  const source = `ashfox 1 structure grid {
+    size = (15b, 8b, 15b); seed = 71;
+    palette { oak = "minecraft:oak_planks"; }
+    floor g { y = 0b; height = 6b;
+      room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; shape = ${shape}; floor = oak; wall = oak; ceiling = oak;
+        interior {
+          dna { arch = rustic; organic = 0; }
+          architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = flat; }
+          ${props}
+        }
+      }
+    }
+    ${edits}
+  }`;
+  return compileStructureUnits(
+    FILE,
+    new Map([[FILE, parseStructureSource(source, FILE)]]),
+    {},
+    (_owner, spec) => spec,
+  );
+};
+
+const PILLAR = `box { from = (7b, 1b, 7b); to = (7b, 5b, 7b); block = oak; }`;
+const HOLE = `carve { from = (7b, 0b, 8b); to = (7b, 0b, 8b); }`;
+const hasCell = (cells: readonly (readonly number[])[], x: number, z: number): boolean =>
+  cells.some((c) => c[0] === x && c[2] === z);
+
+const testGridAndShape = (): void => {
+  for (const shape of ['rect', 'octagon']) {
+    const props = `partition a { style = screen; axis = x; at = 5; from = 4; to = 10; doorway_at = 6; doorway_width = 2; }
+      chair seat { on = center; } rug carpet { at = (9, 1, 9); size = (1, 1); }`;
+    // The octagonal corner is physically standable, but is outside the room shape.
+    const edits = `${PILLAR} ${HOLE} set { at = (2b, 0b, 2b); block = oak; }`;
+    const product = compile(props, shape, edits);
+    const room = product.grid.interiors![0]!;
+    const path = room.ir.clear_path_cells;
+    const descriptors = product.grid.states.map(describeBlockState);
+    assert.ok(
+      path.every(([x, y, z]) => isStandCell(product.grid, descriptors, x, y, z)),
+      shape,
+    );
+    assert.ok(!hasCell(path, 7, 7), 'pillar cannot be part of circulation');
+    assert.ok(!hasCell(path, 7, 8), 'floor hole cannot be part of circulation');
+    assert.ok(!hasCell(path, 4, 5), 'sub-voxel partition is also impassable');
+    assert.equal(hasCell(path, 2, 2), shape === 'rect', 'shape void is not part of the room');
+    assert.ok(hasCell(path, 9, 9), 'floor-flat rug does not block circulation');
+    const hook = room.playable_meta.hooks.find((h) => h.kind === 'sit' && h.prop_id === 'seat');
+    assert.ok(hook?.kind === 'sit');
+    const [x, y, z] = hook.position.map(Math.floor);
+    assert.ok(
+      isStandCell(product.grid, descriptors, x!, y!, z!),
+      'solver placed seat in a real standable cell',
+    );
+    assert.notEqual(`${x},${z}`, '7,7');
+    assert.notEqual(`${x},${z}`, '7,8');
+    assert.deepEqual(compile(props, shape, edits).grid.interiors![0]!.ir, room.ir);
+  }
+};
+
+const testExplicitCollision = (): void => {
+  for (const [z, edit] of [
+    [7, PILLAR],
+    [8, HOLE],
+  ] as const) {
+    assert.throws(
+      () => compile(`chair seat { at = (7, 1, ${z}); }`, 'rect', edit),
+      /Room hall prop seat conflicts with real grid/,
+    );
+  }
+  assert.throws(
+    () =>
+      compile(
+        'chair void_seat { at = (2, 1, 2); }',
+        'octagon',
+        'set { at = (2b, 0b, 2b); block = oak; }',
+      ),
+    /Room hall prop void_seat conflicts with real grid/,
+  );
+  assert.throws(
+    () => compile(`rug carpet { at = (7, 1, 8); size = (1, 1); }`, 'rect', HOLE),
+    /Room hall prop carpet conflicts with real grid/,
+  );
+  assert.throws(
+    () =>
+      compile(
+        `chair seat { on = center; }`,
+        'rect',
+        `box { from = (2b, 1b, 2b); to = (12b, 2b, 12b); block = oak; }`,
+      ),
+    /Room hall prop seat has no free supported placement/,
+  );
+};
+
+const testMountsAndElevatedSupport = (): void => {
+  const hole = 'carve { from = (2b, 0b, 7b); to = (2b, 0b, 7b); }';
+  const mounted = compile('wall_shelf shelf { at = (2, 3, 7); facing = east; }', 'rect', hole);
+  const shelfBoxes = mounted.grid.interiors![0]!.ir.boxes.filter((b) => b.id.includes('shelf'));
+  assert.ok(shelfBoxes.length > 0, 'wall mount remains supported above floor hole');
+  assert.throws(
+    () => compile('wall_shelf shelf { at = (7, 3, 7); facing = east; }'),
+    /Room hall prop shelf conflicts with real grid/,
+  );
+  assert.throws(
+    () => compile('chair elevated { at = (7, 3, 7); }'),
+    /Room hall prop elevated conflicts with real grid/,
+  );
+  const ceilingHole = 'carve { from = (7b, 6b, 7b); to = (7b, 6b, 7b); }';
+  assert.throws(
+    () => compile('pendant lamp { at = (7, 5.25, 7); drop = 0.75; }', 'rect', ceilingHole),
+    /Room hall prop lamp conflicts with real grid/,
+  );
+  assert.throws(
+    () => compile('pendant lamp { at = (7, 3, 7); drop = 0.75; }'),
+    /Room hall prop lamp conflicts with real grid/,
+  );
+  const pendant = compile('pendant lamp { on = center; drop = 0.75; }', 'rect', ceilingHole);
+  const light = pendant.grid.interiors![0]!.playable_meta.hooks.find(
+    (h) => h.kind === 'toggle_light' && h.id.includes('lamp'),
+  );
+  assert.ok(light && (Math.floor(light.position[0]) !== 7 || Math.floor(light.position[2]) !== 7));
+  const raisedRug = compile(
+    'platform stage { from = (8, 8); size = (2, 2); height = 0.25b; rug carpet { size = (1, 1); } }',
+  );
+  assert.ok(hasCell(raisedRug.grid.interiors![0]!.ir.clear_path_cells, 8, 8));
+  const blocking = compile('tool_rack rack { at = (2, 1, 7); facing = east; }');
+  assert.ok(!hasCell(blocking.grid.interiors![0]!.ir.clear_path_cells, 2, 7));
+};
+
+const testComfortableHeadroomCoverage = (): void => {
+  const source = (ceiling: string) => `ashfox 1 structure grid {
+    size = (9b, 7b, 8b); seed = 71;
+    palette {
+      oak = "minecraft:oak_planks";
+      ${ceiling.includes('block = stair') ? 'stair = "minecraft:oak_stairs[facing=east,half=top]";' : ''}
+    }
+    floor g { y = 0b; height = 5b;
+      room hall { from = (1b, 1b); size = (7b, 6b); kind = hall; floor = oak; wall = oak; ceiling = oak;
+        interior {
+          dna { arch = rustic; organic = 0; }
+          architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = flat; }
+        }
+      }
+    }
+    ${ceiling}
+  }`;
+  for (const [label, ceiling, ratio, score] of [
+    ['nook', 'set { at = (2b, 3b, 2b); block = stair; }', 0.95, 20],
+    ['low ceiling', 'box { from = (2b, 3b, 2b); to = (6b, 3b, 5b); block = oak; }', 0, 13],
+  ] as const) {
+    const product = compileStructureUnits(
+      FILE,
+      new Map([[FILE, parseStructureSource(source(ceiling), FILE)]]),
+      {},
+      (_owner, spec) => spec,
+    );
+    const room = product.grid.interiors![0]!;
+    assert.equal(room.ir.clear_path_cells.length, 20, label);
+    assert.equal(room.audit.metrics.min_headroom_b, 2, label);
+    assert.equal(room.audit.metrics.comfortable_headroom_ratio, ratio, label);
+    assert.equal(room.audit.hard_gates.find((g) => g.id === 'canonical_headroom')!.passed, true);
+    const circulation = room.audit.submetrics.find((m) => m.id === 'interior.circulation')!;
+    assert.equal(circulation.score, score, label);
+    assert.match(circulation.detail, new RegExp(`${ratio * 100}% with >= 3b headroom`));
+  }
+};
+
+testComfortableHeadroomCoverage();
+testGridAndShape();
+testExplicitCollision();
+testMountsAndElevatedSupport();
+console.log('ashfox real grid interior occupancy tests ok');

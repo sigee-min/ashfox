@@ -8,9 +8,11 @@ import type {
   StairStyle,
 } from '../../../project/structure/contract';
 import {
+  CEILING_FINISHES,
   STYLE_DNA_ARCHES,
   STYLE_DNA_MOODS,
   type BaseboardStyle,
+  type CeilingFinish,
   type CeilingStyle,
   type FloorPatternStyle,
   type InteriorArchKind,
@@ -23,9 +25,11 @@ import {
 } from '../../../project/structure/interiorDef';
 
 export {
+  CEILING_FINISHES,
   STYLE_DNA_ARCHES,
   STYLE_DNA_MOODS,
   type BaseboardStyle,
+  type CeilingFinish,
   type CeilingStyle,
   type FloorPatternStyle,
   type MoldingStyle,
@@ -54,6 +58,7 @@ export interface InteriorArchitectureSpec {
   readonly wainscot: WainscotStyle;
   readonly molding?: MoldingStyle;
   readonly ceiling: CeilingStyle;
+  readonly ceiling_finish?: CeilingFinish;
   readonly trim_tile?: string;
   readonly accent_color?: string;
   readonly strip_light_color?: string;
@@ -202,6 +207,7 @@ export interface InteriorPropSpec {
   readonly size?: IntVec2;
   readonly facing: CardinalFacing;
   readonly facing_explicit?: boolean;
+  readonly at_explicit?: boolean;
   readonly style_override?: StyleDnaArch;
   readonly seat_count?: number;
   readonly auto_join?: boolean;

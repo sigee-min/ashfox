@@ -21,10 +21,10 @@ import {
   type CellRect,
   type InteriorEnv,
 } from './facingEnv';
-import type { InteriorBounds } from './occupancy';
+import { isGridAccessCell } from './occupancy';
 import { packCellKey } from '../tiles/voxelKey';
 import { diningChairPoses } from './propFootprint';
-import { DIRS_4 } from './zoneRect';
+import { DIRS_4, resolveMezzanineYOffset } from './zoneRect';
 
 type CellOpenPredicate = (x: number, z: number) => boolean;
 
@@ -49,9 +49,7 @@ export interface InteriorAccessContext {
   readonly reachable: ReadonlySet<number>;
 }
 
-interface InteriorAccessGrid {
-  readonly bounds: InteriorBounds;
-  readonly partitionCells: ReadonlySet<number>;
+interface InteriorAccessGrid extends Omit<InteriorEnv, 'room'> {
   readonly reachable: ReadonlySet<number>;
 }
 
@@ -60,6 +58,18 @@ export interface InteriorAccessReport {
   readonly blocked_station_ids: readonly string[];
   readonly blocked_story_ids: readonly string[];
 }
+
+/** Mounted stations are approached from their zone's walking surface, not their anchor height. */
+export const propAccessY = (room: InteriorRoomInput, spec: InteriorPropSpec): number => {
+  if (spec.mount_on !== 'wall' && spec.mount_on !== 'ceiling') return spec.at[1];
+  const floorY = room.bounds_from[1] + 1;
+  const zone = room.volumes.find((v) => v.id === spec.zone_id);
+  if (zone?.kind === 'platform' || zone?.kind === 'sunken') {
+    return floorY + zone.height_16 / SUBVOXEL_UNITS_PER_BLOCK;
+  }
+  if (zone?.kind === 'mezzanine') return floorY + resolveMezzanineYOffset(room, zone.y_offset_b);
+  return floorY;
+};
 
 export const isWalkableForAccess = (
   ctx: InteriorAccessContext,
@@ -71,7 +81,7 @@ export const isWalkableForAccess = (
 ): boolean => {
   if (isWallOrPartitionCell(ctx.env, x, z, y, zoneId)) return false;
   if (y <= ctx.env.bounds.floorY + 0.8) return ctx.reachable.has(packCellKey(x, z));
-  return !findPropAtCell(x, z, y, selfId, ctx.props);
+  return isGridAccessCell(ctx.env, x, z, y) && !findPropAtCell(x, z, y, selfId, ctx.props);
 };
 
 const seatEntryCells = (
@@ -179,7 +189,7 @@ const collectBlockedSeats = (ctx: InteriorAccessContext): readonly string[] => {
 
 const stationHasAccess = (ctx: InteriorAccessContext, p: InteriorPropSpec): boolean =>
   evaluateStationAccess(p, propCellRect(p), effectivePropFacing(p), ctx.props, (x, z) =>
-    isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id),
+    isWalkableForAccess(ctx, x, z, propAccessY(ctx.env.room, p), p.id, p.zone_id),
   ).accessible;
 
 const collectBlockedStoryAccess = (
@@ -206,7 +216,7 @@ export const evaluateInteriorAccess = (
   grid: InteriorAccessGrid,
 ): InteriorAccessReport => {
   const ctx: InteriorAccessContext = {
-    env: { room, bounds: grid.bounds, partitionCells: grid.partitionCells },
+    env: { room, ...grid },
     props: room.props ?? [],
     reachable: grid.reachable,
   };

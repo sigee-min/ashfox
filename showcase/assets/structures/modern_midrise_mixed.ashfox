@@ -57,6 +57,7 @@ structure modern_midrise_mixed {
           wainscot = none;
           molding = neon_channel;
           ceiling = coffered;
+          ceiling_finish = exposed;
           strip_light_color = "#9cf3ff";
         }
         alcove retail_niche { kind = display; wall = east; width = 2; height = 2; }
@@ -166,11 +167,12 @@ structure modern_midrise_mixed {
           wainscot = none;
           molding = neon_channel;
           ceiling = coffered;
+          ceiling_finish = exposed;
           strip_light_color = "#ffd599";
         }
         alcove apt4_niche { kind = display; wall = east; width = 2; height = 2; }
         bed apt4_bed { on = nw; }
-        cabinet apt4_closet { on = north; size = (1, 1); }
+        cabinet apt4_closet { on = sw; size = (1, 1); }
         pendant apt4_light { on = center; drop = 0.5; }
         drapery curtains { on = windows; tieback = true; color = "#c8b8a0"; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.0; }

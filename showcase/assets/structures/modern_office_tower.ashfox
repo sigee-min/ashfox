@@ -90,7 +90,7 @@ structure modern_office_tower {
       interior {
         dna { arch = modern; mood = minimal_bright; }
         architecture { baseboard = led_strip; wainscot = none; molding = neon_channel; ceiling = coffered; strip_light_color = "#d8eeff"; }
-        study_nook desk_2a { on = nw; }
+        study_nook desk_2a { on = sw; }
         pendant light_2 { on = center; drop = 0.5; }
       }
     }

@@ -161,8 +161,9 @@ const emitOpenTrussBay = (
 export const emitOpenTruss = (c: VolCtx, spec: OpenTrussVolumeSpec): void => {
   const [ix0, iz0] = [(c.room.bounds_from[0] + 1) * U, (c.room.bounds_from[2] + 1) * U];
   const [ix1, iz1] = [c.room.bounds_to[0] * U, c.room.bounds_to[2] * U];
+  const drop = c.room.architecture?.ceiling_finish === 'exposed' ? 0 : 4;
   const [baseY, ridgeH, thick] = [
-    c.room.bounds_to[1] * U - 4,
+    c.room.bounds_to[1] * U - drop,
     spec.ridge_height_16 ?? 28,
     spec.chord_thickness_16 ?? 3,
   ];

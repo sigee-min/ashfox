@@ -7,11 +7,15 @@ import { buildInteriorShell } from '../../src/compiler/structure/interior/shell'
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
-import { gridCellSolids } from '../../src/compiler/structure/meta/blockPhysics';
+import { gridOccupancyQuery } from '../../src/compiler/structure/meta/blockPhysics';
+
+/** Test room physics is built from its shell and declared floor recesses. */
+export const testStructure = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) =>
+  resolveStructuralOccupancy(room, boxes, { physics: physicsOf(room) });
 
 /** Structural occupancy of a hand-written room, with its volumes sculpted as in production. */
 export const structureOf = (room: InteriorRoomInput) =>
-  resolveStructuralOccupancy(room, buildSculptedVolumes(room).boxes);
+  testStructure(room, buildSculptedVolumes(room).boxes);
 
 export const shellOf = (
   room: InteriorRoomInput,
@@ -24,10 +28,10 @@ export const solveRoom = (room: InteriorRoomInput, shellBoxes: readonly SubVoxel
 
 /** Circulation snapshot of exactly `boxes`, without running the layout solver. */
 export const snapshotOf = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) =>
-  buildCirculationSnapshot(room, resolveStructuralOccupancy(room, []), boxes);
+  buildCirculationSnapshot(room, testStructure(room, []), boxes);
 
 /** Solid blocks of a hand-written room: plank shell, open openings and recessed pit floors. */
-export const solidsOf = (room: InteriorRoomInput) => {
+const physicsOf = (room: InteriorRoomInput) => {
   const [from, to] = [room.bounds_from, room.bounds_to];
   const size = [to[0] + 1, to[1] + 1, to[2] + 1] as const;
   const voxels = new Int32Array(size[0] * size[1] * size[2]);
@@ -45,5 +49,7 @@ export const solidsOf = (room: InteriorRoomInput) => {
   for (const o of room.openings) fill(o.from, o.to, 0);
   for (const cell of buildSculptedVolumes(room).sunken_cells) fill(cell, cell, 2);
   const states = ['minecraft:air', 'minecraft:oak_planks', 'minecraft:oak_slab[type=bottom]'];
-  return gridCellSolids({ size, voxels, states });
+  return gridOccupancyQuery({ size, voxels, states });
 };
+
+export const solidsOf = (room: InteriorRoomInput) => physicsOf(room).solidAt;

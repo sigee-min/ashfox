@@ -159,6 +159,7 @@ export const resolveInteriorArchitecture = (
     wainscot: spec?.wainscot ?? base.wainscot,
     molding,
     ceiling,
+    ...(spec?.ceiling_finish === 'exposed' ? { ceiling_finish: 'exposed' as const } : {}),
     ...(spec?.trim_tile ? { trim_tile: spec.trim_tile } : {}),
     ...(spec?.accent_color ? { accent_color: spec.accent_color } : {}),
     ...(stripColor ? { strip_light_color: stripColor } : {}),
@@ -278,7 +279,15 @@ export const buildInteriorShell = (
     ...emitOpeningMillwork(walls, input, p, wallSkipCells),
     ...emitStaircaseMillwork(input, p),
     ...emitWallDecor(walls, input, p, wallSkipCells),
-    ...emitCeiling(from, to, arch.ceiling, p, arch.strip_light_color, headroomCells),
+    ...emitCeiling(
+      from,
+      to,
+      arch.ceiling,
+      p,
+      arch.strip_light_color,
+      headroomCells,
+      arch.ceiling_finish,
+    ),
   ];
   const guard = filterSafeExteriorCorbels(
     corbelCandidates,

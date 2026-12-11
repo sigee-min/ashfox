@@ -2,7 +2,7 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import { OPPOSITE } from '../gridQuery';
 import type { InteriorPropKind, InteriorPropSpec, InteriorRoomInput } from './contract';
 import { packCellKey } from '../tiles/voxelKey';
-import { isInsideBounds, type InteriorBounds } from './occupancy';
+import { isInsideBounds, type StructuralOccupancy } from './occupancy';
 import { propCellRect, snapRotateFacing } from './propFootprint';
 import { resolveZoneRect, type ZoneFootprint } from './zoneRect';
 
@@ -140,10 +140,11 @@ export const sideCellsOfRect = (
 };
 
 /** Walls and floor partitions a prop can face into or back onto. */
-export interface InteriorEnv {
+export interface InteriorEnv extends Pick<
+  StructuralOccupancy,
+  'bounds' | 'partitionCells' | 'gridSolids' | 'unsupportedFloor' | 'floorSupports'
+> {
   readonly room: InteriorRoomInput;
-  readonly bounds: InteriorBounds;
-  readonly partitionCells: ReadonlySet<number>;
 }
 
 export const isWallOrPartitionCell = (

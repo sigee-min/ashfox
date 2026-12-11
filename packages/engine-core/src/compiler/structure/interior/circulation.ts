@@ -1,11 +1,12 @@
 import { MinHeap } from '../../../math/minHeap';
 import type { IntVec2, IntVec3 } from '../../../project/structure/contract';
 import { packCellKey } from '../tiles/voxelKey';
-import type {
-  InteriorAuditGate,
-  InteriorOpeningSpan,
-  InteriorRoomInput,
-  PartitionVolumeSpec,
+import {
+  MIN_VANILLA_HEADROOM_BLOCKS,
+  type InteriorAuditGate,
+  type InteriorOpeningSpan,
+  type InteriorRoomInput,
+  type PartitionVolumeSpec,
 } from './contract';
 import { isInsideBounds, type InteriorBounds, type StructuralOccupancy } from './occupancy';
 import { regionAt, type CirculationSnapshot } from './solverPath';
@@ -91,10 +92,15 @@ const isSpinePassable = (
   z: number,
   shaft: ReadonlySet<number>,
   solids: ReadonlyOccupiedMap,
+  unsupportedFloor: ReadonlySet<number>,
 ): boolean => {
   if (!isInsideBounds(b, x, z)) return false;
   const k = packCellKey(x, z);
-  return !shaft.has(k) && !isCellBlockedAt(solids, k, { y0: b.floorY, y1: b.floorY + 1.8 });
+  return (
+    !shaft.has(k) &&
+    !unsupportedFloor.has(k) &&
+    !isCellBlockedAt(solids, k, { y0: b.floorY, y1: b.floorY + MIN_VANILLA_HEADROOM_BLOCKS })
+  );
 };
 
 const nearestPassable = (
@@ -103,12 +109,13 @@ const nearestPassable = (
   tz: number,
   shaft: ReadonlySet<number>,
   solids: ReadonlyOccupiedMap,
+  unsupportedFloor: ReadonlySet<number>,
 ): IntVec2 | null => {
   let best: IntVec2 | null = null;
   let bestDist = Infinity;
   for (let z = b.z0; z <= b.z1; z += 1) {
     for (let x = b.x0; x <= b.x1; x += 1) {
-      if (!isSpinePassable(b, x, z, shaft, solids)) continue;
+      if (!isSpinePassable(b, x, z, shaft, solids, unsupportedFloor)) continue;
       const d = Math.abs(x - tx) + Math.abs(z - tz);
       if (d < bestDist) {
         bestDist = d;
@@ -133,6 +140,7 @@ const buildSpineGrid = (
   b: InteriorBounds,
   shaft: ReadonlySet<number>,
   solids: ReadonlyOccupiedMap,
+  unsupportedFloor: ReadonlySet<number>,
   platforms: ReadonlySet<number>,
 ): SpineDijkstraGrid => {
   const w = Math.max(0, b.x1 - b.x0 + 1);
@@ -143,7 +151,7 @@ const buildSpineGrid = (
     const row = (z - b.z0) * w;
     for (let x = b.x0; x <= b.x1; x += 1) {
       const k = packCellKey(x, z);
-      if (shaft.has(k) || isCellBlockedAt(solids, k, { y0: b.floorY, y1: b.floorY + 1.8 })) {
+      if (!isSpinePassable(b, x, z, shaft, solids, unsupportedFloor)) {
         continue;
       }
       const wallBias = x === b.x0 || x === b.x1 || z === b.z0 || z === b.z1 ? 2 : 0;
@@ -214,12 +222,27 @@ const findAnchorForOpening = (
   b: InteriorBounds,
   shaft: ReadonlySet<number>,
   solids: ReadonlyOccupiedMap,
+  unsupportedFloor: ReadonlySet<number>,
 ): IntVec2 | null => {
   if (op.kind === 'window' || op.kind === 'bay_window' || op.from[1] > b.floorY + 1) return null;
   const [ix, , iz] = openingInwardCell(op);
-  return isSpinePassable(b, ix, iz, shaft, solids)
+  return isSpinePassable(b, ix, iz, shaft, solids, unsupportedFloor)
     ? [ix, iz]
-    : nearestPassable(b, ix, iz, shaft, solids);
+    : nearestPassable(b, ix, iz, shaft, solids, unsupportedFloor);
+};
+
+const firstPassable = (
+  b: InteriorBounds,
+  shaft: ReadonlySet<number>,
+  solids: ReadonlyOccupiedMap,
+  unsupportedFloor: ReadonlySet<number>,
+): IntVec2 | null => {
+  for (let z = b.z0; z <= b.z1; z += 1) {
+    for (let x = b.x0; x <= b.x1; x += 1) {
+      if (isSpinePassable(b, x, z, shaft, solids, unsupportedFloor)) return [x, z];
+    }
+  }
+  return null;
 };
 
 const collectSpineAnchors = (
@@ -227,6 +250,7 @@ const collectSpineAnchors = (
   b: InteriorBounds,
   shaft: ReadonlySet<number>,
   solids: ReadonlyOccupiedMap,
+  unsupportedFloor: ReadonlySet<number>,
 ): { readonly center: IntVec2 | null; readonly terminals: readonly IntVec2[] } => {
   const center = nearestPassable(
     b,
@@ -234,6 +258,7 @@ const collectSpineAnchors = (
     Math.floor((b.z0 + b.z1) / 2),
     shaft,
     solids,
+    unsupportedFloor,
   );
   const terminals: IntVec2[] = [];
   const seen = new Set<number>();
@@ -244,13 +269,15 @@ const collectSpineAnchors = (
     seen.add(k);
     terminals.push(pt);
   };
-  for (const op of room.openings) push(findAnchorForOpening(op, b, shaft, solids));
+  for (const op of room.openings)
+    push(findAnchorForOpening(op, b, shaft, solids, unsupportedFloor));
   for (const st of room.stairs ?? []) {
     const e0 = st.entry_cells.find((c) => c[1] === b.floorY && isInsideBounds(b, c[0], c[2]));
     const x0 = st.exit_cells.find((c) => c[1] === b.floorY && isInsideBounds(b, c[0], c[2]));
     push(e0 ? [e0[0], e0[2]] : null);
     push(x0 ? [x0[0], x0[2]] : null);
   }
+  if (terminals.length === 0) push(firstPassable(b, shaft, solids, unsupportedFloor));
   return { center, terminals };
 };
 
@@ -260,11 +287,12 @@ const traceSpineCorridors = (
   terminals: readonly IntVec2[],
   stairShaftCells: ReadonlySet<number>,
   solids: ReadonlyOccupiedMap,
+  unsupportedFloor: ReadonlySet<number>,
   platforms: ReadonlySet<number>,
   singleDeadEnd: boolean,
 ): ReadonlySet<number> => {
   const corridorCells = new Set<number>();
-  const grid = buildSpineGrid(b, stairShaftCells, solids, platforms);
+  const grid = buildSpineGrid(b, stairShaftCells, solids, unsupportedFloor, platforms);
   const addPath = (path: readonly IntVec2[]): void => {
     for (const [px, pz] of path) corridorCells.add(packCellKey(px, pz));
   };
@@ -285,9 +313,9 @@ export const buildCirculationSpine = (
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
 ): CirculationSpine => {
-  const { bounds: b, solids } = structure;
+  const { bounds: b, solids, unsupportedFloor } = structure;
   const { shaftCells, landingCells } = structure.stairs;
-  const { center, terminals } = collectSpineAnchors(room, b, shaftCells, solids);
+  const { center, terminals } = collectSpineAnchors(room, b, shaftCells, solids, unsupportedFloor);
   const singleDeadEnd = terminals.length === 1 && (room.stairs ?? []).length === 0;
   const corridorCells = traceSpineCorridors(
     b,
@@ -295,6 +323,7 @@ export const buildCirculationSpine = (
     terminals,
     shaftCells,
     solids,
+    unsupportedFloor,
     collectPlatformCells(room),
     singleDeadEnd,
   );

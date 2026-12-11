@@ -212,21 +212,28 @@ const testExplicitStudyOrigin = (): void => {
       assert.deepEqual(room, studyAt(y), 'Expansion must be deterministic');
     }
 
-    const elevated = solveRoom(studyAt(2.25));
+    assert.throws(() => solveRoom(studyAt(2.25)), /prop study:desk conflicts with real grid/);
+    const supportedY = 1.25;
+    const elevated = solveRoom(
+      lowerRoom(
+        `platform stage { from = (2, 2); size = (5, 5); height = 0.25b; }
+      study_nook study { at = (3, ${supportedY}, 3); facing = ${facing}; }`,
+      ),
+    );
     assert.equal(elevated.placed_props.length, 2);
     for (const prop of elevated.placed_props) {
-      assert.equal(prop.original_at[1], 2.25);
-      assert.equal(prop.resolved_at[1], 2.25);
+      assert.equal(prop.original_at[1], supportedY);
+      assert.equal(prop.resolved_at[1], supportedY);
       const memberBoxes = elevated.boxes.filter((b) => b.id.startsWith(`${prop.id}:`));
       assert.ok(memberBoxes.length > 0);
       assert.equal(
         Math.min(...memberBoxes.map((b) => b.from_16[1])),
-        2.25 * SUBVOXEL_UNITS_PER_BLOCK,
+        supportedY * SUBVOXEL_UNITS_PER_BLOCK,
       );
     }
     const desk = elevated.placed_props.find((p) => p.id === 'study:desk');
     assert.ok(desk);
-    const storySurface = 2.25 * SUBVOXEL_UNITS_PER_BLOCK + 16;
+    const storySurface = supportedY * SUBVOXEL_UNITS_PER_BLOCK + 16;
     assert.equal(desk.surface_y_16, storySurface);
     assert.equal(elevated.resolved_room.stories?.[0]?.surface_y_16, storySurface);
     const storyBoxes = elevated.boxes.filter((b) => b.semantic_tag === 'story:scholar_study');

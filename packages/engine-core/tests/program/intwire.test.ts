@@ -122,7 +122,10 @@ const assertCanonicalObstructionsFail = (): void => {
   // A dining station is accessible along its perimeter, even when its hook's
   // center cell is surrounded by table and chairs.
   const dining = compileRoom(
-    INTERIOR_TEST_SRC.replace('size = (5, 1); seats = 4;', 'size = (3, 1); seats = 4;'),
+    INTERIOR_TEST_SRC.replace('size = (5, 1); seats = 4;', 'size = (3, 1); seats = 4;').replace(
+      'chair stage_seat {}',
+      'chair stage_seat { on = west; }',
+    ),
   );
   assert.equal(dining.audit.hard_gates.find((g) => g.id === 'canonical_clearance')!.passed, true);
   assert.equal(dining.audit.passed, true);

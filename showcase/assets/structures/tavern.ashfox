@@ -70,7 +70,7 @@ structure tavern {
         }
         centerpiece {
           on = south;
-          dining_set feast_table { size = (2, 1); seats = 4; facing = north; }
+          dining_set feast_table { size = (2, 1); seats = 4; facing = east; }
           story tavern_meal { on = feast_table; }
         }
         centerpiece {

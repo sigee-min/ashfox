@@ -23,6 +23,7 @@ import {
   type OccupiedMap,
   type ReadonlyOccupiedMap,
 } from '../../src/compiler/structure/interior/zoneRect';
+import { testStructure } from '../support/interior';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 
 const EMPTY_SPINE: CirculationSpine = {
@@ -116,7 +117,7 @@ const withSortCounter = <T>(fn: () => T): { readonly result: T; readonly sortCal
   }
 };
 
-const testFastPathAndNoCandidateFallback = (): void => {
+const testFastPathAndNoCandidate = (): void => {
   const room = makeRoom(10, 7);
   const spec: InteriorPropSpec = {
     id: 'chair_fast',
@@ -132,10 +133,9 @@ const testFastPathAndNoCandidateFallback = (): void => {
     5,
     5,
     room,
+    testStructure(room, []),
     occupied,
     new Map(),
-    empty,
-    empty,
     empty,
     EMPTY_SPINE,
   );
@@ -149,14 +149,13 @@ const testFastPathAndNoCandidateFallback = (): void => {
     5,
     5,
     room,
+    testStructure(room, []),
     occupied,
     new Map(),
     empty,
-    empty,
-    empty,
     EMPTY_SPINE,
   );
-  assert.deepEqual(fallback, [5, 5], 'fully blocked room falls back to requested anchor');
+  assert.equal(fallback, undefined, 'fully blocked room has no placement');
 };
 
 const testDenseAndSparseParityWithReferenceSort = (): void => {
@@ -188,10 +187,9 @@ const testDenseAndSparseParityWithReferenceSort = (): void => {
           spec.at[0],
           spec.at[2],
           room,
+          testStructure(room, []),
           denseOcc,
           new Map(),
-          empty,
-          empty,
           empty,
           EMPTY_SPINE,
         ),
@@ -236,10 +234,9 @@ const testDenseAndSparseParityWithReferenceSort = (): void => {
         spec.at[0],
         spec.at[2],
         room,
+        testStructure(room, []),
         sparseOcc,
         new Map(),
-        empty,
-        empty,
         empty,
         EMPTY_SPINE,
       );
@@ -288,10 +285,9 @@ const testExactMinimumScoreTie = (): void => {
     ax,
     az,
     room,
+    testStructure(room, []),
     occupied,
     new Map(),
-    empty,
-    empty,
     empty,
     EMPTY_SPINE,
   );
@@ -323,10 +319,9 @@ const testLinearOperationScaling = (): void => {
         mid,
         mid,
         room,
+        testStructure(room, []),
         occupied,
         new Map(),
-        empty,
-        empty,
         stairCells,
         EMPTY_SPINE,
       ),
@@ -374,10 +369,9 @@ const testGroupDeltaSharedMinSelection = (): void => {
       ordered,
       cache,
       room,
+      testStructure(room, []),
       occupied,
       new Map(),
-      empty,
-      empty,
       empty,
       EMPTY_SPINE,
     ),
@@ -392,7 +386,7 @@ const testGroupDeltaSharedMinSelection = (): void => {
   assert.deepEqual(cache.get('grp1'), expected, 'the optimal delta is cached');
 };
 
-testFastPathAndNoCandidateFallback();
+testFastPathAndNoCandidate();
 testDenseAndSparseParityWithReferenceSort();
 testExactMinimumScoreTie();
 testLinearOperationScaling();
