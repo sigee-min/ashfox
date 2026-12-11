@@ -3,21 +3,19 @@ import type { Point } from '../../project/sprite/contract';
 
 export const SEGMENT_EPSILON_SQ = 1e-8;
 
-/** Translates `(px, py)` relative to `(cx, cy)` and rotates into local shape space by `-deg`. */
-export const rotateLocal = (
-  px: number,
-  py: number,
-  cx: number,
-  cy: number,
-  deg: number,
-): readonly [number, number] => {
-  const dx = px - cx;
-  const dy = py - cy;
-  if (!deg) return [dx, dy];
+interface Rotation2D {
+  readonly rotated: boolean;
+  readonly cos: number;
+  readonly sin: number;
+}
+
+const IDENTITY_ROTATION: Rotation2D = Object.freeze({ rotated: false, cos: 1, sin: 0 });
+
+/** Precomputes rotation trig for transforming world offsets into local shape space by `-deg`. */
+export const prepareRotation = (deg: number): Rotation2D => {
+  if (!deg) return IDENTITY_ROTATION;
   const rad = (-deg * Math.PI) / 180;
-  const c = Math.cos(rad);
-  const s = Math.sin(rad);
-  return [dx * c - dy * s, dx * s + dy * c];
+  return Object.freeze({ rotated: true, cos: Math.cos(rad), sin: Math.sin(rad) });
 };
 
 /** Evaluates signed distance to an axis-aligned rounded box with half-extents `(hx, hy)`. */

@@ -1,6 +1,12 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { BadgeGlyph, BadgeVariant, Point } from '../../project/sprite/contract';
-import { rotateLocal, sdPolygon, sdRoundedBox, sdSegment, segmentDistSq } from './sdfPrimitives';
+import {
+  prepareRotation,
+  sdPolygon,
+  sdRoundedBox,
+  sdSegment,
+  segmentDistSq,
+} from './sdfPrimitives';
 
 const sdHeartN = (px: number, py: number): number => {
   const x = Math.abs(px);
@@ -225,11 +231,9 @@ const evalBadgeNormalized = (
   return sdGlyphN(u, v, text ?? '1', strokeNorm);
 };
 
-/** Evaluates analytical SDF (in pixel units) for any scalable vector badge or glyph. */
-export const evalBadgeSdf = (
+/** Prepares an analytical SDF evaluator (in pixel units) for any scalable vector badge or glyph. */
+export const prepareBadgeSdf = (
   variant: BadgeVariant,
-  px: number,
-  py: number,
   cx: number,
   cy: number,
   rx: number,
@@ -237,9 +241,15 @@ export const evalBadgeSdf = (
   rotationDeg: number,
   text?: BadgeGlyph,
   stroke?: number,
-): number => {
-  const [lx, ly] = rotateLocal(px, py, cx, cy, rotationDeg);
+): ((px: number, py: number) => number) => {
+  const rot = prepareRotation(rotationDeg);
   const scale = Math.min(rx, ry);
   const strokeNorm = (stroke ?? scale * 0.24) / Math.max(1e-4, scale);
-  return evalBadgeNormalized(variant, lx / rx, ly / ry, strokeNorm, text) * scale;
+  return (px, py) => {
+    const dx = px - cx;
+    const dy = py - cy;
+    const lx = rot.rotated ? dx * rot.cos - dy * rot.sin : dx;
+    const ly = rot.rotated ? dx * rot.sin + dy * rot.cos : dy;
+    return evalBadgeNormalized(variant, lx / rx, ly / ry, strokeNorm, text) * scale;
+  };
 };

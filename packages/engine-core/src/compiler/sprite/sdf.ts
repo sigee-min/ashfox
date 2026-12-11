@@ -1,10 +1,9 @@
 import type { MirrorMode, Point, ShapeSpec, SpriteMask } from '../../project/sprite/contract';
-import { evalBadgeSdf } from './sdfBadge';
+import { prepareBadgeSdf } from './sdfBadge';
 import {
-  rotateLocal,
+  prepareRotation,
   sdPolygon,
   sdRoundedBox,
-  sdSegment,
   SEGMENT_EPSILON_SQ,
   segmentProjectionT,
 } from './sdfPrimitives';
@@ -15,155 +14,204 @@ export interface SdfSample {
   readonly spinePerp?: number;
 }
 
-const sdRect = (
-  px: number,
-  py: number,
-  s: Extract<ShapeSpec, { readonly kind: 'rect' }>,
-): number => {
-  const hx = s.width * 0.5;
-  const hy = s.height * 0.5;
-  const [lx, ly] = rotateLocal(px, py, s.x + hx, s.y + hy, s.rotation ?? 0);
-  const r = Math.min(s.radius ?? 0, hx, hy);
-  const boxD = sdRoundedBox(lx, ly, hx, hy, r);
-  if (!s.chamfer || s.chamfer <= 0) return boxD;
-  const c = Math.min(s.chamfer, hx, hy);
-  const chamD = (Math.abs(lx) + Math.abs(ly) - (hx + hy - c)) * Math.SQRT1_2;
-  return Math.max(boxD, chamD);
-};
+type PreparedShapeEval = (px: number, py: number) => SdfSample;
 
-const sdEllipse = (
-  px: number,
-  py: number,
-  s: Extract<ShapeSpec, { readonly kind: 'ellipse' }>,
-): number => {
-  const [lx, ly] = rotateLocal(px, py, s.cx, s.cy, s.rotation ?? 0);
-  const k0 = Math.hypot(lx / s.rx, ly / s.ry);
-  if (k0 < 1e-6) return -Math.min(s.rx, s.ry);
-  const k1 = Math.hypot(lx / (s.rx * s.rx), ly / (s.ry * s.ry));
-  return (k0 * (k0 - 1)) / Math.max(1e-8, k1);
-};
+const BLADE_STEPS = 12;
+const BEZIER_STEPS = 16;
 
-const sdSegmentCapsule = (
-  px: number,
-  py: number,
+interface CapsuleSegment {
+  readonly x1: number;
+  readonly y1: number;
+  readonly dx: number;
+  readonly dy: number;
+  readonly lenSq: number;
+  readonly r1: number;
+  readonly rDiff: number;
+  readonly rMax: number;
+}
+
+interface BladeSegment {
+  readonly x0: number;
+  readonly y0: number;
+  readonly sx: number;
+  readonly sy: number;
+  readonly lenSq: number;
+}
+
+const prepareCapsuleSegment = (
   x1: number,
   y1: number,
   x2: number,
   y2: number,
   r1: number,
   r2 = r1,
-): number => {
+): CapsuleSegment => {
   const dx = x2 - x1;
   const dy = y2 - y1;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq <= SEGMENT_EPSILON_SQ) return Math.hypot(px - x1, py - y1) - Math.max(r1, r2);
-  const t = segmentProjectionT(px, py, x1, y1, dx, dy, lenSq);
-  const dist = Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
-  return dist - (r1 + (r2 - r1) * t);
+  return Object.freeze({
+    x1,
+    y1,
+    dx,
+    dy,
+    lenSq: dx * dx + dy * dy,
+    r1,
+    rDiff: r2 - r1,
+    rMax: Math.max(r1, r2),
+  });
 };
 
-const bladeCurvePoint = (
-  s: Extract<ShapeSpec, { readonly kind: 'blade' }>,
-  t: number,
-): readonly [number, number] => {
-  const dx = s.x2 - s.x1;
-  const dy = s.y2 - s.y1;
-  const len = Math.max(1e-5, Math.hypot(dx, dy));
-  const nx = -dy / len;
-  const ny = dx / len;
-  const mx = (s.x1 + s.x2) * 0.5 + nx * s.curve;
-  const my = (s.y1 + s.y2) * 0.5 + ny * s.curve;
-  const u = 1 - t;
-  return [
-    u * u * s.x1 + 2 * u * t * mx + t * t * s.x2,
-    u * u * s.y1 + 2 * u * t * my + t * t * s.y2,
-  ];
+const evalCapsuleSegment = (px: number, py: number, s: CapsuleSegment): number => {
+  if (s.lenSq <= SEGMENT_EPSILON_SQ) return Math.hypot(px - s.x1, py - s.y1) - s.rMax;
+  const t = segmentProjectionT(px, py, s.x1, s.y1, s.dx, s.dy, s.lenSq);
+  const dist = Math.hypot(px - (s.x1 + t * s.dx), py - (s.y1 + t * s.dy));
+  return dist - (s.r1 + s.rDiff * t);
 };
 
-const sdBlade = (
-  px: number,
-  py: number,
-  s: Extract<ShapeSpec, { readonly kind: 'blade' }>,
-): SdfSample => {
-  const steps = 12;
-  let bestDistSq = 1e12;
-  let bestT = 0;
-  let bestPerp = 0;
-  let prev = bladeCurvePoint(s, 0);
-  for (let i = 1; i <= steps; i += 1) {
-    const t1 = i / steps;
-    const cur = bladeCurvePoint(s, t1);
-    const sx = cur[0] - prev[0];
-    const sy = cur[1] - prev[1];
-    const localT = segmentProjectionT(px, py, prev[0], prev[1], sx, sy, sx * sx + sy * sy);
-    const cx = prev[0] + localT * sx;
-    const cy = prev[1] + localT * sy;
-    const rx = px - cx;
-    const ry = py - cy;
-    const dSq = rx * rx + ry * ry;
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
-      bestT = (i - 1 + localT) / steps;
-      const cross = sx * ry - sy * rx;
-      bestPerp = Math.sign(cross) * Math.sqrt(dSq);
-    }
-    prev = cur;
-  }
-  const halfW =
-    0.5 * (s.base_width + (s.tip_width - s.base_width) * bestT) +
-    s.belly * Math.sin(Math.PI * bestT);
-  const rawD = Math.sqrt(bestDistSq);
-  return {
-    dist: rawD - Math.max(0.05, halfW),
-    spineT: bestT,
-    spinePerp: bestPerp,
+const prepareRect = (s: Extract<ShapeSpec, { readonly kind: 'rect' }>): PreparedShapeEval => {
+  const hx = s.width * 0.5;
+  const hy = s.height * 0.5;
+  const cx = s.x + hx;
+  const cy = s.y + hy;
+  const r = Math.min(s.radius ?? 0, hx, hy);
+  const hasChamfer = Boolean(s.chamfer && s.chamfer > 0);
+  const chamferOffset = hx + hy - (hasChamfer ? Math.min(s.chamfer!, hx, hy) : 0);
+  const rot = prepareRotation(s.rotation ?? 0);
+  return (px, py) => {
+    const dx = px - cx;
+    const dy = py - cy;
+    const lx = rot.rotated ? dx * rot.cos - dy * rot.sin : dx;
+    const ly = rot.rotated ? dx * rot.sin + dy * rot.cos : dy;
+    const boxD = sdRoundedBox(lx, ly, hx, hy, r);
+    if (!hasChamfer) return { dist: boxD };
+    const chamD = (Math.abs(lx) + Math.abs(ly) - chamferOffset) * Math.SQRT1_2;
+    return { dist: Math.max(boxD, chamD) };
   };
 };
 
-const sdArc = (px: number, py: number, s: Extract<ShapeSpec, { readonly kind: 'arc' }>): number => {
-  const midDeg = (s.start_deg + s.end_deg) * 0.5;
+const prepareEllipse = (s: Extract<ShapeSpec, { readonly kind: 'ellipse' }>): PreparedShapeEval => {
+  const { cx, cy, rx, ry } = s;
+  const rxSq = rx * rx;
+  const rySq = ry * ry;
+  const negMinR = -Math.min(rx, ry);
+  const rot = prepareRotation(s.rotation ?? 0);
+  return (px, py) => {
+    const dx = px - cx;
+    const dy = py - cy;
+    const lx = rot.rotated ? dx * rot.cos - dy * rot.sin : dx;
+    const ly = rot.rotated ? dx * rot.sin + dy * rot.cos : dy;
+    const k0 = Math.hypot(lx / rx, ly / ry);
+    if (k0 < 1e-6) return { dist: negMinR };
+    const k1 = Math.hypot(lx / rxSq, ly / rySq);
+    return { dist: (k0 * (k0 - 1)) / Math.max(1e-8, k1) };
+  };
+};
+
+const prepareBlade = (s: Extract<ShapeSpec, { readonly kind: 'blade' }>): PreparedShapeEval => {
+  const { x1, y1, x2, y2, curve, belly } = s;
+  const baseWidth = s.base_width;
+  const widthDiff = s.tip_width - baseWidth;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.max(1e-5, Math.hypot(dx, dy));
+  const mx = (x1 + x2) * 0.5 + (-dy / len) * curve;
+  const my = (y1 + y2) * 0.5 + (dx / len) * curve;
+  const segments: BladeSegment[] = [];
+  let px0 = x1;
+  let py0 = y1;
+  for (let i = 1; i <= BLADE_STEPS; i += 1) {
+    const t = i / BLADE_STEPS;
+    const u = 1 - t;
+    const px1 = u * u * x1 + 2 * u * t * mx + t * t * x2;
+    const py1 = u * u * y1 + 2 * u * t * my + t * t * y2;
+    const sx = px1 - px0;
+    const sy = py1 - py0;
+    segments.push(Object.freeze({ x0: px0, y0: py0, sx, sy, lenSq: sx * sx + sy * sy }));
+    px0 = px1;
+    py0 = py1;
+  }
+  const frozenSegments = Object.freeze(segments);
+  return (px, py) => {
+    let bestDistSq = 1e12;
+    let bestT = 0;
+    let bestCross = 0;
+    for (let i = 0; i < frozenSegments.length; i += 1) {
+      const seg = frozenSegments[i]!;
+      const localT = segmentProjectionT(px, py, seg.x0, seg.y0, seg.sx, seg.sy, seg.lenSq);
+      const rx = px - (seg.x0 + localT * seg.sx);
+      const ry = py - (seg.y0 + localT * seg.sy);
+      const dSq = rx * rx + ry * ry;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestT = (i + localT) / BLADE_STEPS;
+        bestCross = seg.sx * ry - seg.sy * rx;
+      }
+    }
+    const rawD = Math.sqrt(bestDistSq);
+    const halfW =
+      0.5 * (baseWidth + widthDiff * bestT) + (belly !== 0 ? belly * Math.sin(Math.PI * bestT) : 0);
+    return {
+      dist: rawD - Math.max(0.05, halfW),
+      spineT: bestT,
+      spinePerp: Math.sign(bestCross) * rawD,
+    };
+  };
+};
+
+const prepareArc = (s: Extract<ShapeSpec, { readonly kind: 'arc' }>): PreparedShapeEval => {
+  const { cx, cy, radius, cap } = s;
+  const halfT = s.thickness * 0.5;
+  const rot = prepareRotation((s.start_deg + s.end_deg) * 0.5);
   const halfSpan = Math.min(
     Math.PI,
     Math.max(1e-4, (Math.abs(s.end_deg - s.start_deg) * Math.PI) / 360),
   );
-  const [lx, ly] = rotateLocal(px, py, s.cx, s.cy, midDeg);
-  const ay = Math.abs(ly);
   const scx = Math.cos(halfSpan);
   const scy = Math.sin(halfSpan);
-  const halfT = s.thickness * 0.5;
-  if (scy * lx > scx * ay) {
-    return Math.abs(Math.hypot(lx, ay) - s.radius) - halfT;
-  }
-  if (s.cap === 'round') {
-    return Math.hypot(lx - s.radius * scx, ay - s.radius * scy) - halfT;
-  }
-  const radialD = Math.hypot(lx, ay) - s.radius;
-  const endProj = (lx - s.radius * scx) * -scy + (ay - s.radius * scy) * scx;
-  return Math.max(Math.abs(radialD) - halfT, endProj);
+  const endX = radius * scx;
+  const endY = radius * scy;
+  return (px, py) => {
+    const dx = px - cx;
+    const dy = py - cy;
+    const lx = rot.rotated ? dx * rot.cos - dy * rot.sin : dx;
+    const ly = rot.rotated ? dx * rot.sin + dy * rot.cos : dy;
+    const ay = Math.abs(ly);
+    if (scy * lx > scx * ay) return { dist: Math.abs(Math.hypot(lx, ay) - radius) - halfT };
+    if (cap === 'round') return { dist: Math.hypot(lx - endX, ay - endY) - halfT };
+    const radialD = Math.hypot(lx, ay) - radius;
+    const endProj = (lx - endX) * -scy + (ay - endY) * scx;
+    return { dist: Math.max(Math.abs(radialD) - halfT, endProj) };
+  };
 };
 
-const sdStar = (
-  px: number,
-  py: number,
-  s: Extract<ShapeSpec, { readonly kind: 'star' }>,
-): number => {
-  const [lx, ly] = rotateLocal(px, py, s.cx, s.cy, s.rotation);
+const prepareStar = (s: Extract<ShapeSpec, { readonly kind: 'star' }>): PreparedShapeEval => {
+  const { cx, cy, roundness } = s;
+  const rot = prepareRotation(s.rotation);
   const an = Math.PI / s.points;
+  const twoAn = 2 * an;
   const en = Math.PI / Math.max(2, s.points);
-  let angle = Math.atan2(lx, -ly);
-  if (angle < 0) angle += Math.PI * 2;
-  const sector = ((angle % (2 * an)) + 2 * an) % (2 * an);
-  const localA = Math.abs(sector - an);
-  const r = Math.hypot(lx, ly);
-  const px2 = r * Math.sin(localA);
-  const py2 = r * Math.cos(localA);
-  const ax = 0;
   const ay = s.outer_r;
   const bx = s.inner_r * Math.sin(en);
-  const by = s.inner_r * Math.cos(en);
-  const d = sdSegment(px2, py2, ax, ay, bx, by);
-  const cross = (bx - ax) * (py2 - ay) - (by - ay) * (px2 - ax);
-  return (cross > 0 ? 1 : -1) * d - s.roundness;
+  const segDy = s.inner_r * Math.cos(en) - ay;
+  const segLenSq = bx * bx + segDy * segDy;
+  return (px, py) => {
+    const dx = px - cx;
+    const dy = py - cy;
+    const lx = rot.rotated ? dx * rot.cos - dy * rot.sin : dx;
+    const ly = rot.rotated ? dx * rot.sin + dy * rot.cos : dy;
+    let angle = Math.atan2(lx, -ly);
+    if (angle < 0) angle += Math.PI * 2;
+    const sector = ((angle % twoAn) + twoAn) % twoAn;
+    const localA = Math.abs(sector - an);
+    const r = Math.hypot(lx, ly);
+    const px2 = r * Math.sin(localA);
+    const py2 = r * Math.cos(localA);
+    const t = segmentProjectionT(px2, py2, 0, ay, bx, segDy, segLenSq);
+    const ex = px2 - t * bx;
+    const ey = py2 - (ay + t * segDy);
+    const d = Math.sqrt(ex * ex + ey * ey);
+    const cross = bx * (py2 - ay) - segDy * px2;
+    return { dist: (cross > 0 ? 1 : -1) * d - roundness };
+  };
 };
 
 const evalBezierPt = (pts: readonly Point[], t: number): Point => {
@@ -184,83 +232,135 @@ const evalBezierPt = (pts: readonly Point[], t: number): Point => {
   ];
 };
 
-const sdBezier = (
-  px: number,
-  py: number,
-  s: Extract<ShapeSpec, { readonly kind: 'bezier' }>,
-): number => {
+const prepareBezier = (s: Extract<ShapeSpec, { readonly kind: 'bezier' }>): PreparedShapeEval => {
+  const { points } = s;
   const rStart = s.thickness * 0.5;
-  const rEnd = (s.end_thickness ?? s.thickness) * 0.5;
-  const steps = 16;
-  let best = 1e9;
-  let prev = evalBezierPt(s.points, 0);
-  for (let i = 1; i <= steps; i += 1) {
-    const t0 = (i - 1) / steps;
-    const t1 = i / steps;
-    const cur = evalBezierPt(s.points, t1);
-    const d = sdSegmentCapsule(
-      px,
-      py,
-      prev[0],
-      prev[1],
-      cur[0],
-      cur[1],
-      rStart + (rEnd - rStart) * t0,
-      rStart + (rEnd - rStart) * t1,
+  const rSpan = (s.end_thickness ?? s.thickness) * 0.5 - rStart;
+  const segments: CapsuleSegment[] = [];
+  let prev = evalBezierPt(points, 0);
+  for (let i = 1; i <= BEZIER_STEPS; i += 1) {
+    const t0 = (i - 1) / BEZIER_STEPS;
+    const t1 = i / BEZIER_STEPS;
+    const cur = evalBezierPt(points, t1);
+    segments.push(
+      prepareCapsuleSegment(
+        prev[0],
+        prev[1],
+        cur[0],
+        cur[1],
+        rStart + rSpan * t0,
+        rStart + rSpan * t1,
+      ),
     );
-    if (d < best) best = d;
     prev = cur;
   }
-  return best;
+  const frozenSegments = Object.freeze(segments);
+  return (px, py) => {
+    let best = 1e9;
+    for (let i = 0; i < frozenSegments.length; i += 1) {
+      const d = evalCapsuleSegment(px, py, frozenSegments[i]!);
+      if (d < best) best = d;
+    }
+    return { dist: best };
+  };
 };
 
-const evalSingleShape = (shape: ShapeSpec, px: number, py: number): SdfSample => {
-  if (shape.kind === 'rect') return { dist: sdRect(px, py, shape) };
-  if (shape.kind === 'ellipse') return { dist: sdEllipse(px, py, shape) };
-  if (shape.kind === 'capsule') {
-    return {
-      dist: sdSegmentCapsule(
-        px,
-        py,
-        shape.x1,
-        shape.y1,
-        shape.x2,
-        shape.y2,
-        shape.radius,
-        shape.r2,
-      ),
-    };
+const prepareCapsule = (
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  r1: number,
+  r2 = r1,
+): PreparedShapeEval => {
+  const seg = prepareCapsuleSegment(x1, y1, x2, y2, r1, r2);
+  return (px, py) => ({ dist: evalCapsuleSegment(px, py, seg) });
+};
+
+const prepareShape = (shape: ShapeSpec): PreparedShapeEval => {
+  switch (shape.kind) {
+    case 'rect':
+      return prepareRect(shape);
+    case 'ellipse':
+      return prepareEllipse(shape);
+    case 'capsule':
+      return prepareCapsule(shape.x1, shape.y1, shape.x2, shape.y2, shape.radius, shape.r2);
+    case 'line':
+      return prepareCapsule(shape.x1, shape.y1, shape.x2, shape.y2, shape.thickness * 0.5);
+    case 'polygon': {
+      const { points } = shape;
+      const radius = shape.radius ?? 0;
+      return (px, py) => ({ dist: sdPolygon(px, py, points, radius) });
+    }
+    case 'blade':
+      return prepareBlade(shape);
+    case 'arc':
+      return prepareArc(shape);
+    case 'ring': {
+      const { cx, cy, radius } = shape;
+      const halfT = shape.thickness * 0.5;
+      return (px, py) => ({ dist: Math.abs(Math.hypot(px - cx, py - cy) - radius) - halfT });
+    }
+    case 'star':
+      return prepareStar(shape);
+    case 'bezier':
+      return prepareBezier(shape);
+    case 'badge': {
+      const evalBadge = prepareBadgeSdf(
+        shape.variant,
+        shape.cx,
+        shape.cy,
+        shape.rx,
+        shape.ry,
+        shape.rotation,
+        shape.text,
+        shape.stroke,
+      );
+      return (px, py) => ({ dist: evalBadge(px, py) });
+    }
   }
-  if (shape.kind === 'line') {
-    return {
-      dist: sdSegmentCapsule(px, py, shape.x1, shape.y1, shape.x2, shape.y2, shape.thickness * 0.5),
-    };
+};
+
+const PREPARED_SHAPES = new WeakMap<ShapeSpec, PreparedShapeEval>();
+
+const isFrozenShape = (shape: ShapeSpec): boolean => {
+  if (!Object.isFrozen(shape)) return false;
+  if (shape.kind !== 'polygon' && shape.kind !== 'bezier') return true;
+  const { points } = shape;
+  return Object.isFrozen(points) && points.every((pt) => Object.isFrozen(pt));
+};
+
+const getPreparedShape = (shape: ShapeSpec): PreparedShapeEval => {
+  const cached = PREPARED_SHAPES.get(shape);
+  if (cached !== undefined) return cached;
+  const prepared = prepareShape(shape);
+  if (isFrozenShape(shape)) PREPARED_SHAPES.set(shape, prepared);
+  return prepared;
+};
+
+const evalMirrored = (
+  evalShape: PreparedShapeEval,
+  px: number,
+  py: number,
+  width: number,
+  height: number,
+  mirror: MirrorMode,
+): SdfSample => {
+  let out = evalShape(px, py);
+  if (mirror === 'none') return out;
+  if (mirror === 'x' || mirror === 'xy') {
+    const candidate = evalShape(width - px, py);
+    if (candidate.dist < out.dist) out = candidate;
   }
-  if (shape.kind === 'polygon') return { dist: sdPolygon(px, py, shape.points, shape.radius) };
-  if (shape.kind === 'blade') return sdBlade(px, py, shape);
-  if (shape.kind === 'arc') return { dist: sdArc(px, py, shape) };
-  if (shape.kind === 'ring') {
-    return {
-      dist:
-        Math.abs(Math.hypot(px - shape.cx, py - shape.cy) - shape.radius) - shape.thickness * 0.5,
-    };
+  if (mirror === 'y' || mirror === 'xy') {
+    const candidate = evalShape(px, height - py);
+    if (candidate.dist < out.dist) out = candidate;
   }
-  if (shape.kind === 'star') return { dist: sdStar(px, py, shape) };
-  if (shape.kind === 'bezier') return { dist: sdBezier(px, py, shape) };
-  return {
-    dist: evalBadgeSdf(
-      shape.variant,
-      px,
-      py,
-      shape.cx,
-      shape.cy,
-      shape.rx,
-      shape.ry,
-      shape.rotation,
-      shape.text,
-      shape.stroke,
-    ),
-  };
+  if (mirror === 'xy') {
+    const candidate = evalShape(width - px, height - py);
+    if (candidate.dist < out.dist) out = candidate;
+  }
+  return out;
 };
 
 /** Evaluates analytical SDF with optional X/Y/XY canvas mirror symmetry. */
@@ -271,43 +371,43 @@ export const evalShapeSdf = (
   width: number,
   height: number,
   mirror: MirrorMode,
-): SdfSample => {
-  const best = evalSingleShape(shape, px, py);
-  if (mirror === 'none') return best;
-  let out = best;
-  const pick = (candidate: SdfSample) => {
-    if (candidate.dist < out.dist) out = candidate;
-  };
-  if (mirror === 'x' || mirror === 'xy') pick(evalSingleShape(shape, width - px, py));
-  if (mirror === 'y' || mirror === 'xy') pick(evalSingleShape(shape, px, height - py));
-  if (mirror === 'xy') pick(evalSingleShape(shape, width - px, height - py));
-  return out;
-};
+): SdfSample => evalMirrored(getPreparedShape(shape), px, py, width, height, mirror);
 
-/** Evaluates a compound analytical SDF mask placed at `(atX, atY)` with `scale` and `mirror`. */
-export const evalMaskSdf = (
+interface PreparedMaskEntry {
+  readonly evalShape: PreparedShapeEval;
+  readonly mode: 'add' | 'subtract';
+}
+
+/** Prepares an immutable per-placement evaluator for a compound analytical SDF mask. */
+export const prepareMaskSdf = (
   mask: SpriteMask,
-  px: number,
-  py: number,
   atX: number,
   atY: number,
   scale: number,
   mirror: MirrorMode,
-): SdfSample => {
+): PreparedShapeEval => {
   const effectiveMirror = mirror === 'none' ? mask.mirror : mirror;
-  const lx = (px - atX) / scale;
-  const ly = (py - atY) / scale;
-  let acc = 1e9;
-  let bestSample: SdfSample = { dist: 1e9 };
-  for (const entry of mask.shapes) {
-    const sample = evalShapeSdf(entry.shape, lx, ly, mask.width, mask.height, effectiveMirror);
-    const scaledDist = sample.dist * scale;
-    if (entry.mode === 'subtract') {
-      acc = Math.max(acc, -scaledDist);
-    } else if (scaledDist < acc) {
-      acc = scaledDist;
-      bestSample = { ...sample, dist: acc };
+  const entries: readonly PreparedMaskEntry[] = mask.shapes.map((entry) =>
+    Object.freeze({ evalShape: getPreparedShape(entry.shape), mode: entry.mode }),
+  );
+  const maskW = mask.width;
+  const maskH = mask.height;
+  return (px, py) => {
+    const lx = (px - atX) / scale;
+    const ly = (py - atY) / scale;
+    let acc = 1e9;
+    let bestSample: SdfSample = { dist: 1e9 };
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i]!;
+      const sample = evalMirrored(entry.evalShape, lx, ly, maskW, maskH, effectiveMirror);
+      const scaledDist = sample.dist * scale;
+      if (entry.mode === 'subtract') {
+        acc = Math.max(acc, -scaledDist);
+      } else if (scaledDist < acc) {
+        acc = scaledDist;
+        bestSample = { ...sample, dist: acc };
+      }
     }
-  }
-  return { ...bestSample, dist: acc };
+    return { ...bestSample, dist: acc };
+  };
 };

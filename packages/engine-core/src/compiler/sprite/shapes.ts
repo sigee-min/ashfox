@@ -1,6 +1,6 @@
 import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import type { MirrorMode, ShapeSpec, SpriteMask } from '../../project/sprite/contract';
-import { evalMaskSdf, type SdfSample } from './sdf';
+import { prepareMaskSdf, type SdfSample } from './sdf';
 
 export interface RasterizedSdf {
   readonly width: number;
@@ -479,8 +479,9 @@ export const rasterizePartMaskSdf = (
   retainSdf = false,
 ): RasterizedSdf => {
   const pad = Math.ceil(feather) + 4;
+  const evalMask = prepareMaskSdf(mask, atX, atY, scale, mirror);
   return rasterizeSdfLayer(
-    (px, py) => evalMaskSdf(mask, px, py, atX, atY, scale, mirror),
+    evalMask,
     width,
     height,
     [atX - pad, atY - pad, atX + mask.width * scale + pad, atY + mask.height * scale + pad],

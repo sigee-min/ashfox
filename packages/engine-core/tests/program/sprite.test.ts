@@ -7,7 +7,7 @@ import {
   spritePreviewPng,
 } from '../../src/index';
 import { materialRamp } from '../../src/compiler/sprite/ramp';
-import { evalBadgeSdf } from '../../src/compiler/sprite/sdfBadge';
+import { prepareBadgeSdf } from '../../src/compiler/sprite/sdfBadge';
 import { evaluateMaterialShade, grainDelta } from '../../src/compiler/sprite/shade';
 import { BADGE_GLYPHS, SpriteInputError } from '../../src/project/sprite/contract';
 import { readShape } from '../../src/project/sprite/readShape';
@@ -409,8 +409,9 @@ if (fillClip.ok) {
 
 // 4. Canonical badge glyph registry drives both reader validation and exhaustive SDF geometry.
 assert.equal(BADGE_GLYPHS.join(''), '0123456789N!?+X-');
-const sampleGlyphSig = (glyph: (typeof BADGE_GLYPHS)[number]): string =>
-  [
+const sampleGlyphSig = (glyph: (typeof BADGE_GLYPHS)[number]): string => {
+  const evalGlyph = prepareBadgeSdf('glyph', 16, 16, 12, 12, 0, glyph, 2);
+  return [
     [16, 8],
     [16, 16],
     [16, 24],
@@ -419,8 +420,9 @@ const sampleGlyphSig = (glyph: (typeof BADGE_GLYPHS)[number]): string =>
     [10, 8],
     [22, 24],
   ]
-    .map(([x, y]) => evalBadgeSdf('glyph', x!, y!, 16, 16, 12, 12, 0, glyph, 2).toFixed(3))
+    .map(([x, y]) => evalGlyph(x!, y!).toFixed(3))
     .join(',');
+};
 const bangSig = sampleGlyphSig('!');
 for (const glyph of BADGE_GLYPHS) {
   const spec = readShape(
