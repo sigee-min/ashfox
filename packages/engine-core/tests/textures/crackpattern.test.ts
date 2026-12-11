@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
-import { paintSdfRegion, type Canvas } from '../../src/compiler/sprite/canvas';
+import { paintSpriteStages } from '../../src/compiler/sprite/paint';
 import {
   evaluatePattern,
   preparePattern,
   type PatternSample,
 } from '../../src/compiler/sprite/patterns';
-import { buildRampLut } from '../../src/compiler/sprite/ramp';
-import type { RasterizedSdf } from '../../src/compiler/sprite/shapes';
-import { DISABLED_GRAIN, type SpritePatternSpec } from '../../src/project/sprite/contract';
+import { buildMaterialRamps } from '../../src/compiler/sprite/ramp';
+import type { SpriteDocument, SpritePatternSpec } from '../../src/project/sprite/contract';
 
 type CrackPattern = Extract<SpritePatternSpec, { kind: 'crack' }>;
 
@@ -187,80 +186,50 @@ const testCrackGenerationOncePerPrepare = (): void => {
   }
 };
 
-const makeFullCanvasAndRegion = (
-  size: number,
-  wrap: boolean,
-): { readonly canvas: Canvas; readonly region: RasterizedSdf } => {
-  const total = size * size;
-  const stoneLut = buildRampLut(['#2a2a2a', '#4a4a4a', '#6a6a6a', '#8a8a8a', '#aaaaaa']);
-  const mortarLut = buildRampLut(['#101010', '#202020', '#303030', '#404040', '#505050']);
-  const ramps = new Map([
-    ['stone', stoneLut],
-    ['mortar', mortarLut],
-  ]);
-  const canvas: Canvas = {
-    width: size,
-    height: size,
-    stage: 'final',
-    pixelCtx: {
-      width: size,
-      height: size,
-      wrap,
-      shadeOnly: false,
-      silhouetteRgb: null,
-      ramps,
-    },
-    rgba: new Float32Array(total * 4),
-    evidence: null,
-    baseTones: new Float64Array(total).fill(2),
-    telemetry: null,
-  };
-  const coverage = new Float32Array(total).fill(1);
-  const region: RasterizedSdf = {
-    width: size,
-    height: size,
-    sdf: new Float32Array(total).fill(-4),
-    coverage,
-    gradX: new Float32Array(total),
-    gradY: new Float32Array(total),
-    spineT: null,
-    spinePerp: null,
-    bounds: [0, 0, size, size],
-  };
-  return { canvas, region };
-};
-
-const testPaintSdfRegionGeneratesOncePerLayer = (): void => {
+const testPaintSpriteStagesGeneratesOncePerLayer = (): void => {
   const size = 256;
   const pattern: CrackPattern = { kind: 'crack', count: 32, seed: 113, crack_material: 'mortar' };
   for (const wrap of [false, true]) {
-    const { canvas, region } = makeFullCanvasAndRegion(size, wrap);
+    const doc: SpriteDocument = {
+      masks: [],
+      materials: [
+        { id: 'stone', ramp: { mode: 'explicit', colors: ['#2a2a2a', '#6a6a6a', '#aaaaaa'] } },
+        { id: 'mortar', ramp: { mode: 'explicit', colors: ['#101010', '#303030', '#505050'] } },
+      ],
+      item: {
+        id: 'cracked_stone',
+        profile: wrap ? 'tile' : 'item',
+        canvas: [size, size],
+        layers: [{ id: 'cracks', op: 'pattern', material: 'stone', pattern, clip: 'canvas' }],
+      },
+    };
+    const ramps = buildMaterialRamps(doc.materials);
+    let painted!: ReturnType<typeof paintSpriteStages>;
     const cosCalls = countMathCos(() => {
-      paintSdfRegion(
-        canvas,
-        region,
-        'stone',
-        { form: 'flat' },
-        DISABLED_GRAIN,
-        pattern,
-        null,
-        true,
-      );
+      painted = paintSpriteStages(doc, ramps);
     });
     assert.equal(
       cosCalls,
       pattern.count,
-      `paintSdfRegion 256x256 (wrap=${wrap}) must generate crack segments O(count) once per layer`,
+      `paintSpriteStages 256x256 (wrap=${wrap}) must generate exactly count segments total`,
     );
-    let paintedPixels = 0;
-    for (let i = 3; i < canvas.rgba.length; i += 4) {
-      if (canvas.rgba[i]! > 0) paintedPixels += 1;
+    const expectedAlpha = Uint8Array.from({ length: size * size }, (_, i) =>
+      evalCrackRef(pattern, i % size, Math.floor(i / size), size, size, wrap, 'stone').active
+        ? 255
+        : 0,
+    );
+    assert.ok(expectedAlpha.includes(255), `256x256 overlay (wrap=${wrap}) must contain hits`);
+    for (const [stage, raster] of Object.entries({
+      final: painted.final.raster,
+      ...painted.stages,
+    })) {
+      const alpha = raster.rgba.copy().filter((_, i) => i % 4 === 3);
+      assert.deepEqual(alpha, expectedAlpha, `${stage} crack overlay (wrap=${wrap})`);
     }
-    assert.ok(paintedPixels > 0, `paintSdfRegion (wrap=${wrap}) must paint crack overlay pixels`);
   }
 };
 
 testCrackParityUnwrappedAndWrapped();
 testCrackGenerationOncePerPrepare();
-testPaintSdfRegionGeneratesOncePerLayer();
+testPaintSpriteStagesGeneratesOncePerLayer();
 console.log('crack pattern precomputation tests ok');

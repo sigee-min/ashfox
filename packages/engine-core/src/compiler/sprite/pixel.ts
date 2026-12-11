@@ -6,9 +6,6 @@ import { evaluateMaterialShade, finalTone, grainDelta } from './shade';
 import { createPixelEvidence } from './track';
 
 export interface PixelPaintContext {
-  readonly width: number;
-  readonly height: number;
-  readonly wrap: boolean;
   readonly shadeOnly: boolean;
   readonly silhouetteRgb: readonly [number, number, number] | null;
   readonly ramps: ReadonlyMap<string, RampLut>;

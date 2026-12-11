@@ -1,7 +1,7 @@
-import type { SpriteGrain, SpritePatternSpec, SpriteShade } from '../../project/sprite/contract';
+import type { SpriteGrain, SpriteShade } from '../../project/sprite/contract';
 import { blendPixelOver } from './alpha';
 import type { SpritePixelEvidence } from './contract';
-import { preparePattern, type PreparedPattern } from './patterns';
+import type { PreparedPattern } from './patterns';
 import { computeShadedPixel, type PixelPaintContext } from './pixel';
 import type { RasterizedSdf } from './shapes';
 import { recordShadedPixel, type TelemetryDraft } from './track';
@@ -153,7 +153,7 @@ export const paintSdfRegion = (
   materialId: string,
   shade: SpriteShade,
   grain: SpriteGrain,
-  pattern: SpritePatternSpec | undefined,
+  pattern: PreparedPattern | undefined,
   owner: SpritePixelEvidence | null,
   overlayOnly = false,
   layerAlpha = 1,
@@ -161,16 +161,13 @@ export const paintSdfRegion = (
   partSpace?: PartShadeSpace,
 ): void => {
   const [bx0, by0, bx1, by1] = region.bounds;
-  const preparedPattern = pattern
-    ? preparePattern(pattern, canvas.pixelCtx.width, canvas.pixelCtx.height, canvas.pixelCtx.wrap)
-    : undefined;
   const ctx: PaintSdfCtx = {
     canvas,
     region,
     materialId,
     shade,
     grain,
-    pattern: preparedPattern,
+    pattern,
     owner,
     overlayOnly,
     layerAlpha,

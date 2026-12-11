@@ -66,9 +66,6 @@ for (const [seed, expected] of [
       stage: 'final',
       rgba,
       pixelCtx: {
-        width: size,
-        height: size,
-        wrap: false,
         shadeOnly: false,
         silhouetteRgb: null,
         ramps: new Map(),
@@ -203,9 +200,6 @@ for (let target = 0; target < 360; target += 15) {
     stage: 'final' as const,
     rgba,
     pixelCtx: {
-      width: size,
-      height: size,
-      wrap: false,
       shadeOnly: false,
       silhouetteRgb: null,
       ramps: new Map(),
