@@ -41,9 +41,7 @@ interface ValidatedEntryClosure {
   readonly closure: readonly string[];
 }
 
-const readWorkspaceSnapshot = (
-  wsPath: string,
-): { readonly absWsPath: string; readonly snapshot: Snapshot } => {
+const readWorkspaceSnapshot = (wsPath: string): Snapshot => {
   const absWsPath = path.resolve(wsPath);
   if (!fs.existsSync(absWsPath)) {
     throw new BuildFailure('library.workspace-not-found', `Workspace file not found: ${wsPath}`, 2);
@@ -55,7 +53,7 @@ const readWorkspaceSnapshot = (
       2,
     );
   }
-  return { absWsPath, snapshot: readSnapshot(absWsPath) };
+  return readSnapshot(absWsPath);
 };
 
 const assertAllSourcesReachable = (
@@ -130,61 +128,82 @@ const resolveValidatedEntryClosures = (snapshot: Snapshot): readonly ValidatedEn
   return resolved;
 };
 
+interface UsedByRecord {
+  readonly ref: LibraryCatalogUsedBy;
+  readonly canonicalWorkspace: string;
+  readonly canonicalSourcePath: string;
+}
+
+const toWorkspaceRelative = (cwdReal: string, targetPath: string): string =>
+  path.relative(cwdReal, targetPath).split(path.sep).join('/');
+
 const recordEntryUsage = (
+  cwdReal: string,
   wsDir: string,
+  canonicalWorkspace: string,
   wsRel: string,
   item: ValidatedEntryClosure,
-  usedByMap: Map<string, Map<string, LibraryCatalogUsedBy>>,
+  usedByMap: Map<string, Map<string, UsedByRecord>>,
 ): void => {
-  const sourcePath = path
-    .relative(process.cwd(), path.resolve(wsDir, item.entryLogical))
-    .replace(/\\/g, '/');
+  const canonicalSourcePath = path.resolve(wsDir, item.entryLogical);
+  const sourcePath = toWorkspaceRelative(cwdReal, canonicalSourcePath);
   const ref: LibraryCatalogUsedBy = {
     workspace: wsRel,
     packageName: item.packageName,
     entryName: item.entryName,
     sourcePath,
   };
-  const key = `${ref.sourcePath}\u0000${ref.packageName}\u0000${ref.entryName}`;
+  const key = `${canonicalWorkspace}\u0000${canonicalSourcePath}\u0000${ref.packageName}\u0000${ref.entryName}`;
+  const record: UsedByRecord = { ref, canonicalWorkspace, canonicalSourcePath };
   for (const logicalPath of item.closure) {
     if (!isStdLibraryLogicalPath(logicalPath)) continue;
     const stdSpec = virtualLibrarySpecifierFromPath(logicalPath);
     if (!stdSpec) continue;
-    const refs = usedByMap.get(stdSpec) ?? new Map<string, LibraryCatalogUsedBy>();
-    refs.set(key, ref);
+    const refs = usedByMap.get(stdSpec) ?? new Map<string, UsedByRecord>();
+    refs.set(key, record);
     usedByMap.set(stdSpec, refs);
   }
 };
 
 const addWorkspaceUsage = (
   wsPath: string,
-  usedByMap: Map<string, Map<string, LibraryCatalogUsedBy>>,
+  cwdReal: string,
+  seenWorkspaces: Set<string>,
+  usedByMap: Map<string, Map<string, UsedByRecord>>,
 ): void => {
-  const { absWsPath, snapshot } = readWorkspaceSnapshot(wsPath);
-  const wsDir = path.dirname(absWsPath);
-  const wsRel = path.relative(process.cwd(), absWsPath).replace(/\\/g, '/');
+  const snapshot = readWorkspaceSnapshot(wsPath);
+  if (seenWorkspaces.has(snapshot.input)) return;
+  seenWorkspaces.add(snapshot.input);
+  const wsRel = toWorkspaceRelative(cwdReal, snapshot.input);
   for (const item of resolveValidatedEntryClosures(snapshot)) {
-    recordEntryUsage(wsDir, wsRel, item, usedByMap);
+    recordEntryUsage(cwdReal, snapshot.root, snapshot.input, wsRel, item, usedByMap);
   }
 };
 
-const compareUsedBy = (a: LibraryCatalogUsedBy, b: LibraryCatalogUsedBy): number =>
-  compareText(a.sourcePath, b.sourcePath) ||
-  compareText(a.packageName, b.packageName) ||
-  compareText(a.entryName, b.entryName);
+const compareUsedBy = (a: UsedByRecord, b: UsedByRecord): number =>
+  compareText(a.ref.sourcePath, b.ref.sourcePath) ||
+  compareText(a.canonicalSourcePath, b.canonicalSourcePath) ||
+  compareText(a.ref.workspace, b.ref.workspace) ||
+  compareText(a.canonicalWorkspace, b.canonicalWorkspace) ||
+  compareText(a.ref.packageName, b.ref.packageName) ||
+  compareText(a.ref.entryName, b.ref.entryName);
 
 /** Builds the complete standard-library catalog and optional workspace `usedBy` graph in one pass. */
 export const buildLibraryCatalog = (
   entries: ReadonlyMap<string, string>,
   workspaces: readonly string[],
 ): readonly LibraryCatalogEntry[] => {
-  const usedByMap = new Map<string, Map<string, LibraryCatalogUsedBy>>();
-  for (const wsPath of workspaces) addWorkspaceUsage(wsPath, usedByMap);
+  const cwdReal = fs.realpathSync(process.cwd());
+  const seenWorkspaces = new Set<string>();
+  const usedByMap = new Map<string, Map<string, UsedByRecord>>();
+  for (const wsPath of workspaces) addWorkspaceUsage(wsPath, cwdReal, seenWorkspaces, usedByMap);
   return listVirtualLibraries(entries).map(({ specifier }) => {
     const desc = describeVirtualModule(specifier, entries.get(specifier)!);
     // Keep usedBy immediately before source in the released catalog property order.
     const { source, ...detail } = toModuleDetail(desc);
-    const usedBy = [...(usedByMap.get(detail.specifier)?.values() ?? [])].sort(compareUsedBy);
+    const usedBy = [...(usedByMap.get(detail.specifier)?.values() ?? [])]
+      .sort(compareUsedBy)
+      .map((record) => record.ref);
     return { ...detail, usedBy, source };
   });
 };
