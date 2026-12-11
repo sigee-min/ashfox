@@ -14,6 +14,12 @@ type LocalPoseEntry = { readonly position: Vec3; readonly rotation: Quat };
 type LocalPose = Readonly<Record<string, LocalPoseEntry>>;
 type Mat4 = readonly number[];
 
+/** These fixtures are unscaled: evaluate them with unit local scale. */
+const unitScaled = (pose: LocalPose) =>
+  Object.fromEntries(
+    Object.entries(pose).map(([id, e]) => [id, { ...e, scale: [1, 1, 1] as Vec3 }]),
+  );
+
 const makeJoint = (id: string, parentId: string | null): RigJoint => ({
   id,
   parentId,
@@ -106,7 +112,7 @@ const assertMatchesMatrixReference = (
   label: string,
 ): void => {
   const index = buildRigJointIndex(joints);
-  const actual = computeWorldTransforms(index, pose);
+  const actual = computeWorldTransforms(index, unitScaled(pose));
   const expected = referenceWorldMatrices(joints, pose);
   assert.equal(actual.size, expected.size, `${label}: world transform count mismatch`);
   for (const [id, m] of expected.entries()) {
@@ -257,7 +263,7 @@ const assertMatchesMatrixReference = (
   assertMatchesMatrixReference(joints, pose, 'edge-cases');
 
   const index = buildRigJointIndex(joints);
-  const world = computeWorldTransforms(index, pose);
+  const world = computeWorldTransforms(index, unitScaled(pose));
   assert.equal(world.has('does_not_exist'), false);
   assert.equal(world.has('missing_pose_parent'), false);
   assert.deepEqual(world.get('dup')?.pos, [7, 8, 9]);
@@ -390,8 +396,9 @@ const makeBakeClipSpec = (joints: readonly RigJoint[], includePasses: boolean): 
     const buildArrayReads = counters.arrayReads;
     const buildIdReads = counters.idReads;
 
+    const scaledPose = unitScaled(basePose);
     for (let f = 0; f < frameCount; f += 1) {
-      const world = computeWorldTransforms(index, basePose);
+      const world = computeWorldTransforms(index, scaledPose);
       assert.equal(world.size, jointCount);
     }
     return {

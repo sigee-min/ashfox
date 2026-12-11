@@ -239,8 +239,7 @@ const testCurtainPleatGeometry = (): void => {
     split_panels: 2,
   };
   const omitBoxes = compileDrapery(baseSpec);
-  const oneBoxes = compileDrapery({ ...baseSpec, pleats: 1 });
-  assert.deepEqual(omitBoxes, oneBoxes, 'omitted pleats should match pleats = 1');
+  assert.deepEqual(omitBoxes, compileDrapery({ ...baseSpec, pleats: 1 }));
 
   const counts = [1, 2, 4, 8, 64] as const;
   const compiled = counts.map((pleats) => compileDrapery({ ...baseSpec, pleats }));
@@ -358,6 +357,69 @@ const testUnsupportedPleatDiagnostics = (): void => {
   }
 };
 
+const assertSubdivision = (kind: 'curtains' | 'noren', width: number, count: number): void => {
+  const axis = count % 2 === 0 ? 0 : 2;
+  const start = [16, 64, 16];
+  const end = [16, 32, 16];
+  start[axis] = 16 + width;
+  const extras = kind === 'curtains' ? 'pleats = 4; tieback = true;' : '';
+  const d = parseSingleDrapery(
+    `drapery ${kind} { from = (${start}); to = (${end}); split_panels = ${count}; ${extras} }`,
+    'panels.ashfox',
+  );
+  const [spec] = expandDraperyForRoom(d, implicitRoom, []);
+  assert.ok(spec);
+  const boxes = compileDrapery(spec);
+  assert.deepEqual(boxes, compileDrapery(spec));
+  const fabric =
+    kind === 'curtains' ? panelBoxes(boxes) : boxes.filter((b) => b.id.includes(':slit_'));
+  const boxesPerPanel = kind === 'curtains' ? 16 : 1;
+  assert.equal(fabric.length, count * boxesPerPanel);
+  let previousEnd = 16;
+  for (let p = 0; p < count; p += 1) {
+    const panel = fabric.slice(p * boxesPerPanel, (p + 1) * boxesPerPanel);
+    const min = Math.min(...panel.map((b) => b.from_16[axis]));
+    const max = Math.max(...panel.map((b) => b.to_16[axis]));
+    assert.ok(min >= previousEnd && max > min && max <= 16 + width);
+    if (p === 0) assert.equal(min, 16);
+    if (p === count - 1 && (count > 1 || kind === 'noren')) assert.equal(max, 16 + width);
+    previousEnd = max;
+  }
+  const clothSet = new Set(fabric);
+  const hardware = boxes.filter((b) => !clothSet.has(b));
+  assert.equal(hardware.length, kind === 'curtains' ? 3 + count * 3 : 1);
+  assert.equal(
+    new Set(hardware.map((b) => JSON.stringify([b.from_16, b.to_16]))).size,
+    hardware.length,
+  );
+  for (const b of boxes) {
+    assert.ok(
+      b.from_16.every(
+        (v, i) => Number.isFinite(v) && Number.isFinite(b.to_16[i]) && v < b.to_16[i],
+      ),
+    );
+    if (clothSet.has(b) || b.id.includes(':ring_') || b.id.includes(':tie_')) {
+      assert.ok(b.from_16[axis] >= 16 && b.to_16[axis] <= 16 + width);
+    }
+  }
+};
+
+const testImpossiblePanelSpans = (): void => {
+  for (const kind of ['curtains', 'noren'] as const) {
+    const d = parseSingleDrapery(
+      `drapery ${kind} { from = (16, 64, 16); to = (16, 32, 16); split_panels = 4; }`,
+      'zero_span.ashfox',
+    );
+    const [spec] = expandDraperyForRoom(d, implicitRoom, []);
+    assert.ok(spec);
+    assert.throws(() => compileDrapery(spec), /split_panels cannot fit positive widths/);
+    assert.throws(
+      () => compileDrapery({ ...spec, to_16: [16 + Number.EPSILON * 16, 32, 16] }),
+      /split_panels cannot fit positive widths/,
+    );
+  }
+};
+
 const testRoomPleatedCurtainAccumulation = (): void => {
   const curtainCount = 20;
   const splitPanels = 32;
@@ -427,5 +489,11 @@ testImplicitCeilingSpanFrames();
 testCurtainPleatGeometry();
 testAuthoredCurtainPleats();
 testUnsupportedPleatDiagnostics();
+for (const kind of ['curtains', 'noren'] as const) {
+  for (const width of [32, 16, 2]) {
+    for (let count = 1; count <= 32; count += 1) assertSubdivision(kind, width, count);
+  }
+}
+testImpossiblePanelSpans();
 testRoomPleatedCurtainAccumulation();
 console.log('ashfox drapery routing frame tests ok');

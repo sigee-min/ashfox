@@ -13,7 +13,9 @@ import {
   type SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
+import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
+import { IDENTITY_FRAME } from '../../src/compiler/structure/weather/weathering';
 import { solveRoom } from '../support/interior';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
@@ -241,7 +243,8 @@ const testAstLoweringImplicitVsExplicitFacing = (): void => {
     ],
   };
 
-  const lowered = lowerInteriorAstToInput(op, roomMeta, openings, 7).roomInput;
+  const framed = transformInteriorOpByFrame(op, IDENTITY_FRAME, roomMeta);
+  const lowered = lowerInteriorAstToInput(framed, roomMeta, openings, 7).roomInput;
   const loweredImplicit = lowered.stories?.find((s) => s.id === 'implicit_story');
   const loweredExplicit = lowered.stories?.find((s) => s.id === 'explicit_story');
   assert.equal(loweredImplicit?.facing_source, 'inherited', 'omitted story facing must inherit');

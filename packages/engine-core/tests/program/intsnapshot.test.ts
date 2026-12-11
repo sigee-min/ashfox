@@ -227,7 +227,7 @@ const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[])
     circulation,
     solids: solidsOf(room),
     sunShafts: [],
-    playableMeta: emitPlayableInteriorMeta(room, ir, []),
+    playableMeta: emitPlayableInteriorMeta(room, ir, [], 'timber_room'),
   });
   assert.equal(audit.metrics.min_headroom_b, circulation.min_headroom_b);
   assert.equal(audit.metrics.blocked_opening_count, circulation.blocked_opening_count);

@@ -156,7 +156,7 @@ assert.ok(redirects.includes('/home/ / 301'));
 assert.ok(redirects.includes('/docs /docs/ 301'));
 assert.ok(
   redirects.includes(
-    `/downloads/ashfox-cli.tgz https://github.com/sigee-min/ashfox/releases/download/v${stable.version}/ashfox-cli.tgz 302`,
+    `/downloads/ashfox-cli.tgz https://github.com/sigee-hub/ashfox/releases/download/v${stable.version}/ashfox-cli.tgz 302`,
   ),
 );
 const landing = await readFile(path.join(siteRoot, 'dist/index.html'), 'utf8');

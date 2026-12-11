@@ -1,14 +1,13 @@
-import type {
-  BakedChannel,
-  BakedClip,
-  Quat,
-  RigJoint,
-  SkinBonePoints,
-} from '../../animation/contract';
+import type { BakedChannel, BakedClip, RigJoint, SkinBonePoints } from '../../animation/contract';
 import { isBodySupportBone, isCoreMassBone, isDeathCollapseClip } from '../../animation/deathPin';
 import { prepareBakedChannels, type PreparedBakedChannels } from '../../animation/numericChannel';
-import { IDENTITY_QUAT, mulQuat, rotateVec3ByQuat } from '../../animation/quat';
-import { add3, mul3 } from '../../math/vec3';
+import {
+  IDENTITY_WORLD,
+  composeWorldPose,
+  worldPointOf,
+  worldPoseFromTrs,
+  type WorldPose,
+} from '../../animation/worldPose';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { AnimationClip } from '../../model/motion';
@@ -32,14 +31,6 @@ export interface MotionGateContext {
   readonly skinBounds?: readonly SkinBonePoints[];
 }
 
-export interface WorldPose {
-  readonly pos: Vec3;
-  readonly quat: Quat;
-  readonly scale: Vec3;
-}
-
-const IDENTITY_WORLD: WorldPose = { pos: [0, 0, 0], quat: IDENTITY_QUAT, scale: [1, 1, 1] };
-
 /** Resolve posed world transform for one baked joint at a given time. */
 export const resolveBakedJointWorld = (
   id: string,
@@ -58,7 +49,7 @@ export const resolveBakedJointWorld = (
   const lQuat = samplers.sampleQuat(chMap.get(`${id}:rotation`), time, joint.restRotation);
   const lScale = samplers.sampleVec3(chMap.get(`${id}:scale`), time, joint.restScale);
   if (!joint.parentId) {
-    const val: WorldPose = { pos: lPos, quat: lQuat, scale: lScale };
+    const val = worldPoseFromTrs(lPos, lQuat, lScale);
     world.set(id, val);
     return val;
   }
@@ -73,11 +64,7 @@ export const resolveBakedJointWorld = (
     samplers,
   );
   visiting.delete(id);
-  const val: WorldPose = {
-    pos: add3(p.pos, rotateVec3ByQuat(mul3(lPos, p.scale), p.quat)),
-    quat: mulQuat(p.quat, lQuat),
-    scale: mul3(p.scale, lScale),
-  };
+  const val = composeWorldPose(p, lPos, lQuat, lScale);
   world.set(id, val);
   return val;
 };
@@ -121,7 +108,7 @@ export const minSkinY = (
     const pose = world.get(entry.boneId);
     if (!pose) continue;
     for (const pt of entry.localPoints) {
-      const y = add3(pose.pos, rotateVec3ByQuat(mul3(pt, pose.scale), pose.quat))[1];
+      const y = worldPointOf(pose, pt)[1];
       if (y < minY) minY = y;
     }
   }

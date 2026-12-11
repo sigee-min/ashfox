@@ -28,6 +28,7 @@ import {
   encodeTerrainAtlasPngs,
   renderTerrainAtlasRaw,
   type AtlasRgb,
+  type AtlasSlotSpec,
   type TerrainAtlasRaw,
   type TerrainPbrAtlas,
 } from './worldAtlasCustom';
@@ -84,11 +85,13 @@ const TERRAIN_ALBEDO_SLOTS: readonly TerrainAtlasSlot[] = [
   ...TERRAIN_ALBEDO_VARIANTS.map((v) => v.slot),
 ];
 
-interface AtlasSlotEntry {
-  readonly reliefDepthM: number;
-  readonly albedo: number;
-  readonly tile: TerrainAtlasTile | PropSurfaceRole | ArchSurfaceRole;
-}
+type AtlasSlotEntry = AtlasSlotSpec<TerrainAtlasTile | PropSurfaceRole | ArchSurfaceRole>;
+
+const createAtlasSlotEntry = (
+  albedo: number,
+  tile: AtlasSlotEntry['tile'],
+  reliefDepthM: number,
+): AtlasSlotEntry => ({ albedo, tile, reliefDepthM });
 
 const albedoTile = (slot: TerrainAtlasSlot): TerrainAtlasTile =>
   TERRAIN_ALBEDO_VARIANTS.find((v) => v.slot === slot)?.tile ?? (slot as TerrainAtlasTile);
@@ -96,18 +99,18 @@ const albedoTile = (slot: TerrainAtlasSlot): TerrainAtlasTile =>
 const ATLAS_SLOTS: readonly AtlasSlotEntry[] = [
   ...TERRAIN_ALBEDO_SLOTS.map((s, albedo) => {
     const tile = albedoTile(s);
-    return { albedo, tile, reliefDepthM: proceduralReliefDepthM(tile) };
+    return createAtlasSlotEntry(albedo, tile, proceduralReliefDepthM(tile));
   }),
-  ...PROP_SURFACE_ROLES.map((role, idx) => ({
-    albedo: TERRAIN_ALBEDO_SLOTS.length + idx,
-    reliefDepthM: proceduralReliefDepthM(role),
-    tile: role,
-  })),
-  ...ARCH_SURFACE_ROLES.map((role, idx) => ({
-    albedo: TERRAIN_ALBEDO_SLOTS.length + PROP_SURFACE_ROLES.length + idx,
-    reliefDepthM: archReliefDepthM(role),
-    tile: role,
-  })),
+  ...PROP_SURFACE_ROLES.map((role, idx) =>
+    createAtlasSlotEntry(TERRAIN_ALBEDO_SLOTS.length + idx, role, proceduralReliefDepthM(role)),
+  ),
+  ...ARCH_SURFACE_ROLES.map((role, idx) =>
+    createAtlasSlotEntry(
+      TERRAIN_ALBEDO_SLOTS.length + PROP_SURFACE_ROLES.length + idx,
+      role,
+      archReliefDepthM(role),
+    ),
+  ),
 ];
 
 export const ATLAS_POM_DEPTH_M = ATLAS_SLOTS.map((slot) => slot.reliefDepthM);
@@ -120,12 +123,6 @@ const PROP_ROLE_SLOT = new Map<PropSurfaceRole, number>(
 const ARCH_ROLE_SLOT = new Map<ArchSurfaceRole, number>(
   ARCH_SURFACE_ROLES.map((role, idx) => [role, ARCH_SLOT_START + idx]),
 );
-const ALL_ATLAS_TILES: readonly string[] = [
-  ...TERRAIN_ATLAS_TILES,
-  ...PROP_SURFACE_ROLES,
-  ...ARCH_SURFACE_ROLES,
-];
-
 type Rgb = readonly [number, number, number];
 
 // Biome and road albedo tints (linear multipliers) baked into each slot's base colour.
@@ -220,7 +217,6 @@ const getAtlasRaw = createLazyValue<TerrainAtlasRaw>(() => {
     TERRAIN_ATLAS_SPEC,
     ATLAS_SLOTS,
     SLOT_TINTS_BY_ALBEDO,
-    ALL_ATLAS_TILES,
     surfaces,
     metallic,
     1,
@@ -247,7 +243,6 @@ export const buildTerrainPbrAtlas = (settings?: AshfoxSettingsOverride): Terrain
     spec,
     ATLAS_SLOTS,
     SLOT_TINTS_BY_ALBEDO,
-    ALL_ATLAS_TILES,
     surfaces,
     metallic,
     blocks.normalStrength / DEFAULT_ASHFOX_SETTINGS.blocks.normalStrength,

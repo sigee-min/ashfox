@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createRequire, registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 const require = createRequire(import.meta.url);
 
@@ -283,5 +285,160 @@ globalThis.window = { requestAnimationFrame: () => 1, cancelAnimationFrame() {} 
 }
 
 delete globalThis.window;
+
+const landingSource = await readFile(new URL('../src/landing.js', import.meta.url), 'utf8');
+
+const landingButton = (name) => {
+  const attributes = new Map([['aria-pressed', 'false']]);
+  return Object.assign(new EventTarget(), {
+    dataset: {
+      stageAudio: `${name}.wav`,
+      playLabel: `Play ${name}`,
+      pauseLabel: `Pause ${name}`,
+    },
+    textContent: `Play ${name}`,
+    getAttribute: (key) => attributes.get(key),
+    setAttribute: (key, value) => attributes.set(key, value),
+    click() {
+      this.dispatchEvent(new Event('click'));
+    },
+  });
+};
+
+const landingFixture = () => {
+  const elements = [];
+  class LandingAudio extends EventTarget {
+    paused = true;
+    ended = false;
+    currentTime = 0;
+    attempts = [];
+    pauseCalls = 0;
+
+    constructor(src) {
+      super();
+      this.src = src;
+      elements.push(this);
+    }
+
+    play() {
+      this.paused = false;
+      this.ended = false;
+      return new Promise((resolve, reject) => this.attempts.push({ resolve, reject }));
+    }
+
+    pause() {
+      this.pauseCalls++;
+      this.paused = true;
+    }
+
+    finish() {
+      this.ended = true;
+      this.paused = true;
+      this.dispatchEvent(new Event('ended'));
+    }
+  }
+  const first = landingButton('first');
+  const second = landingButton('second');
+  runInNewContext(landingSource, {
+    Audio: LandingAudio,
+    URLSearchParams,
+    window: {
+      location: { search: '?fastLayout=1' },
+      matchMedia: () => ({ matches: true }),
+      addEventListener() {},
+    },
+    document: {
+      querySelector: (key) => (key === 'main.landing' ? {} : null),
+      querySelectorAll: (key) => (key === '[data-stage-audio]' ? [first, second] : []),
+    },
+  });
+  return { first, second, elements };
+};
+
+const assertLandingButton = (button, active) => {
+  assert.equal(button.getAttribute('aria-pressed'), String(active));
+  assert.equal(button.textContent, active ? button.dataset.pauseLabel : button.dataset.playLabel);
+};
+
+const settleAbandonedPlay = async (attempt, outcome) => {
+  if (outcome === 'reject') attempt.reject(new Error('interrupted play'));
+  else attempt.resolve();
+  await Promise.resolve();
+};
+
+// Settle an abandoned play after its replacement has already started on the same element.
+for (const outcome of ['reject', 'resolve']) {
+  const { first, second, elements } = landingFixture();
+  assertLandingButton(first, false);
+  first.click();
+  const [audio] = elements;
+  assert.equal(audio.src, 'first.wav');
+  assertLandingButton(first, true);
+  first.click();
+  assert.equal(audio.paused, true);
+  assertLandingButton(first, false);
+
+  first.click();
+  assert.equal(elements.length, 1);
+  assert.equal(audio.attempts.length, 2);
+  audio.attempts[1].resolve();
+  await Promise.resolve();
+  const pausesBefore = audio.pauseCalls;
+  await settleAbandonedPlay(audio.attempts[0], outcome);
+  assert.equal(audio.paused, false);
+  assertLandingButton(first, true);
+  // An ended event already queued before a restart must also be harmless.
+  audio.dispatchEvent(new Event('ended'));
+  assert.equal(audio.paused, false);
+  assert.equal(audio.pauseCalls, pausesBefore);
+  assertLandingButton(first, true);
+  assertLandingButton(second, false);
+
+  audio.finish();
+  assert.equal(audio.paused, true);
+  assert.equal(audio.pauseCalls, pausesBefore + 1);
+  assertLandingButton(first, false);
+}
+
+// Switching tracks invalidates every callback from the previous track, even if its play
+// promise has not settled yet. The current track must still clean up on failure and completion.
+for (const outcome of ['reject', 'resolve']) {
+  const { first, second, elements } = landingFixture();
+  first.click();
+  second.click();
+  const [oldAudio, currentAudio] = elements;
+  assert.equal(elements.length, 2);
+  assert.equal(currentAudio.src, 'second.wav');
+  assert.equal(oldAudio.paused, true);
+  assertLandingButton(first, false);
+  assertLandingButton(second, true);
+  const pausesBefore = currentAudio.pauseCalls;
+
+  await settleAbandonedPlay(oldAudio.attempts[0], outcome);
+  assert.equal(currentAudio.paused, false);
+  assertLandingButton(second, true);
+  oldAudio.finish();
+  assert.equal(currentAudio.paused, false);
+  assert.equal(currentAudio.pauseCalls, pausesBefore);
+  assertLandingButton(first, false);
+  assertLandingButton(second, true);
+
+  currentAudio.attempts[0].reject(new Error('current track failed'));
+  await Promise.resolve();
+  assert.equal(currentAudio.paused, true);
+  assert.equal(currentAudio.pauseCalls, pausesBefore + 1);
+  assertLandingButton(first, false);
+  assertLandingButton(second, false);
+
+  second.click();
+  assert.equal(elements.length, 2);
+  assertLandingButton(second, true);
+  currentAudio.attempts[1].resolve();
+  await Promise.resolve();
+  currentAudio.finish();
+  assert.equal(currentAudio.paused, true);
+  assertLandingButton(first, false);
+  assertLandingButton(second, false);
+}
 
 console.log('stageAudio tests passed');

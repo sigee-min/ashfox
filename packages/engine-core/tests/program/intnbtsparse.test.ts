@@ -53,9 +53,30 @@ for (const size of [
     {
       ...room,
       volumes: [
-        { kind: 'platform', id: 'stage', from: [3, 3], size: [2, 2], height_16: 4 },
-        { kind: 'platform', id: 'blocked', from: [1, 1], size: [1, 1], height_16: 4 },
-        { kind: 'sunken', id: 'pit', from: [6, 3], size: [2, 2], height_16: -4 },
+        {
+          kind: 'platform',
+          id: 'stage',
+          from: [3, 3],
+          size: [2, 2],
+          height_16: 4,
+          edge_plan: { step: 'south', rail: 'south' },
+        },
+        {
+          kind: 'platform',
+          id: 'blocked',
+          from: [1, 1],
+          size: [1, 1],
+          height_16: 4,
+          edge_plan: { step: 'south', rail: 'south' },
+        },
+        {
+          kind: 'sunken',
+          id: 'pit',
+          from: [6, 3],
+          size: [2, 2],
+          height_16: -4,
+          edge_plan: { step: 'south', rail: 'south' },
+        },
         {
           kind: 'alcove',
           id: 'hearth',

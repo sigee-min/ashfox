@@ -26,7 +26,11 @@ import {
 } from '../bundle/contract';
 import type { DeliveryTarget, ProductKind } from '../bundle/delivery/contract';
 import { openModelProject } from '../bundle/delivery/model';
-import { PRODUCT_DELIVERY_REGISTRY, deliverProductTarget } from '../bundle/delivery/registry';
+import {
+  PRODUCT_DELIVERY_REGISTRY,
+  deliverAuditedTarget,
+  prepareProductDelivery,
+} from '../bundle/delivery/registry';
 import { assertSoundGate } from '../bundle/delivery/sound';
 import './nodeHash';
 import { collectOwnedTransfers, registerPoolWorkerPath } from './workerPool';
@@ -203,11 +207,12 @@ const runBuildSpriteTask = async (
 ): Promise<WorkerTaskResult> => {
   const product = checkSnapshot(makeTransientSnapshot(task.configuration, task.files)).products[0]!;
   if (product.kind !== 'sprite') throw new BuildFailure('workspace.compile', 'Expected sprite', 3);
+  const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;
+  const audited = prepareProductDelivery(product, firstTargetName, task.settings);
   const targets: TargetOutput[] = [];
   for (const target of task.targets) {
-    const delivered = await deliverProductTarget(target, product, {
+    const delivered = await deliverAuditedTarget(audited, target, {
       buildKey: LINEAGE_PLACEHOLDER_KEY,
-      ...(task.settings ? { settings: task.settings } : {}),
     });
     targets.push({ targetName: target.name, files: delivered.files });
   }
@@ -226,10 +231,12 @@ const runBuildStructureTask = async (
   if (product.kind !== 'structure') {
     throw new BuildFailure('workspace.compile', 'Expected structure', 3);
   }
+  const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;
+  const audited = prepareProductDelivery(product, firstTargetName);
   const targets: TargetOutput[] = [];
   const warnings: FailureDiagnostic[] = [];
   for (const target of task.targets) {
-    const delivered = await deliverProductTarget(target, product, {
+    const delivered = await deliverAuditedTarget(audited, target, {
       buildKey: LINEAGE_PLACEHOLDER_KEY,
       extractLineage: true,
     });
@@ -287,12 +294,12 @@ const runBuildModelTask = async (
   if (rawProduct.kind !== 'model') throw new BuildFailure('workspace.compile', 'Expected model', 3);
   const product = withVariantDamageState(rawProduct, task.damageState);
   const firstTargetName = task.targets[0]?.name ?? product.entry.entryName;
-  PRODUCT_DELIVERY_REGISTRY.model.assertGate(firstTargetName, product);
+  const audited = prepareProductDelivery(product, firstTargetName);
   const opened = openModelProject(rawProduct, LINEAGE_PLACEHOLDER_KEY);
   const targets: TargetOutput[] = [];
   const warnings: FailureDiagnostic[] = [];
   for (const target of task.targets) {
-    const delivered = await deliverProductTarget(target, product, {
+    const delivered = await deliverAuditedTarget(audited, target, {
       buildKey: LINEAGE_PLACEHOLDER_KEY,
       extractLineage: true,
       resolveModelProject: () => opened,

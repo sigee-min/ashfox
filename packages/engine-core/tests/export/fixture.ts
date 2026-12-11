@@ -1,4 +1,5 @@
 import { openAssetProject } from '../../src';
+import type { BinaryExportFile, ExportBundle } from '../../src/export/contract';
 import type { AssetProject } from '../../src/project/asset';
 import { VALID_ASSET_SOURCE, validAssetWorkspace } from '../program/asset/fixture';
 
@@ -18,3 +19,6 @@ export const exportProject = (source = VALID_ASSET_SOURCE, id = 'export-project'
   }
   return opened.project;
 };
+
+export const binaryFiles = (bundle: ExportBundle): BinaryExportFile[] =>
+  bundle.files.filter((file): file is BinaryExportFile => file.kind === 'binary');

@@ -58,41 +58,8 @@ for (const file of [
   assert.deepEqual(classifyChangedFiles([file]), EMPTY_CI_FLAGS, `expected meta-only for ${file}`);
 }
 
-// Docs-only changes trigger site and docs delivery without engine/cli/sound/products/viewer.
-assert.deepEqual(classifyChangedFiles(['docs/architecture/codebase.md']), {
-  ...EMPTY_CI_FLAGS,
-  site: true,
-  docs: true,
-});
-assert.deepEqual(classifyChangedFiles(['scripts/docs/build.js']), {
-  ...EMPTY_CI_FLAGS,
-  site: true,
-  docs: true,
-});
-
-// Site-only and landing-only changes trigger site and viewer without engine/cli/products/sound.
-assert.deepEqual(classifyChangedFiles(['apps/site/scripts/build.mjs']), {
-  ...EMPTY_CI_FLAGS,
-  site: true,
-  viewer: true,
-});
-assert.deepEqual(classifyChangedFiles(['scripts/landing/viewer.js']), {
-  ...EMPTY_CI_FLAGS,
-  site: true,
-  viewer: true,
-});
-assert.deepEqual(classifyChangedFiles(['assets/brand/logo.svg']), {
-  ...EMPTY_CI_FLAGS,
-  site: true,
-});
-assert.deepEqual(classifyChangedFiles(['scripts/public/build.js']), {
-  ...EMPTY_CI_FLAGS,
-  site: true,
-});
-
-// Engine-core and render-core changes trigger site in addition to engine/CLI checks.
-assert.deepEqual(classifyChangedFiles(['packages/engine-core/src/compiler/world/compile.ts']), {
-  ...EMPTY_CI_FLAGS,
+const withFlags = (patch) => ({ ...EMPTY_CI_FLAGS, ...patch });
+const ENGINE_FULL = withFlags({
   engine: true,
   cli: true,
   products: true,
@@ -100,13 +67,29 @@ assert.deepEqual(classifyChangedFiles(['packages/engine-core/src/compiler/world/
   docs: true,
   viewer: true,
 });
-assert.deepEqual(classifyChangedFiles(['packages/render-core/src/worldRender.ts']), {
-  ...EMPTY_CI_FLAGS,
-  cli: true,
-  site: true,
-  docs: true,
-  viewer: true,
-});
+
+// Docs-only changes trigger site and docs delivery without engine/cli/sound/products/viewer.
+for (const file of ['docs/architecture/codebase.md', 'scripts/docs/build.js']) {
+  assert.deepEqual(classifyChangedFiles([file]), withFlags({ site: true, docs: true }), file);
+}
+
+// Site-only and landing-only changes trigger site and viewer without engine/cli/products/sound.
+for (const file of ['apps/site/scripts/build.mjs', 'scripts/landing/viewer.js']) {
+  assert.deepEqual(classifyChangedFiles([file]), withFlags({ site: true, viewer: true }), file);
+}
+for (const file of ['assets/brand/logo.svg', 'scripts/public/build.js']) {
+  assert.deepEqual(classifyChangedFiles([file]), withFlags({ site: true }), file);
+}
+
+// Engine-core and render-core changes trigger site in addition to engine/CLI checks.
+assert.deepEqual(
+  classifyChangedFiles(['packages/engine-core/src/compiler/world/compile.ts']),
+  ENGINE_FULL,
+);
+assert.deepEqual(
+  classifyChangedFiles(['packages/render-core/src/worldRender.ts']),
+  withFlags({ cli: true, site: true, docs: true, viewer: true }),
+);
 
 // Sound-specific engine/library/audio changes trigger sound, engine, cli, products, and site.
 for (const file of [
@@ -346,15 +329,7 @@ const engineWithTimings = classifyStaticTasks([
   'packages/engine-core/src/compiler/world/compile.ts',
   'config/ci-test-timings.json',
 ]);
-assert.deepEqual(engineWithTimings.flags, {
-  ...EMPTY_CI_FLAGS,
-  engine: true,
-  cli: true,
-  products: true,
-  site: true,
-  docs: true,
-  viewer: true,
-});
+assert.deepEqual(engineWithTimings.flags, ENGINE_FULL);
 assert.equal(engineWithTimings.prettierAll, false);
 const hasAll = (result, list, label) => {
   for (const task of list.split(' '))
@@ -366,14 +341,37 @@ const hasNone = (result, list, label) => {
 };
 hasAll(
   engineWithTimings,
-  'prettier tsc:main tsc:tests deadcode complexity architecture check zeroLegacy sdkParity sdkParity:test sdkParityEmitted:test doctest docs:build site:build test:skill commit pr-check',
+  'prettier tsc:main tsc:tests deadcode complexity architecture check zeroLegacy sdkParity sdkParity:test sdkParityEmitted:test doctest doctest:test test:skill commit pr-check',
   'engine closure',
 );
 hasNone(
   engineWithTimings,
-  'deadcode:test complexity:test architecture:test manifest manifest:test check:test scriptArch scriptArch:test commit:test prCheck:test ciClassify:test ciShardPlan:test ciTimings:test ciWorkflow:test ciCpuMeter:test previewGate:test previewPublish:test release:validate release:validate:test release:publish:test release:stable:test audit audio-core:test release:sound',
+  'docs:build docs:test site:build site:viewer site:studio site:check public:build public:test deadcode:test complexity:test architecture:test manifest manifest:test check:test scriptArch scriptArch:test commit:test prCheck:test ciClassify:test ciShardPlan:test ciTimings:test ciWorkflow:test ciCpuMeter:test previewGate:test previewPublish:test release:validate release:validate:test release:publish:test release:stable:test audit audio-core:test release:sound',
   'engine closure',
 );
+
+// PR #1126 engine-core src edit sets site/docs tracks (for parallel test shards) while keeping static fast.
+const pr1126 = classifyStaticTasks(['packages/engine-core/src/immutable.ts']);
+assert.deepEqual(pr1126.flags, ENGINE_FULL);
+assert.equal(pr1126.staticTasks.length, 16);
+hasNone(pr1126, 'docs:build docs:test site:build site:viewer site:studio site:check', 'pr1126');
+
+// Leaf engine-core *.test.ts files skip cli/products/site/docs/viewer; shared test fixtures stay fail-closed.
+const engineLeafTest = classifyStaticTasks([
+  'packages/engine-core/tests/audit/circulation.test.ts',
+]);
+assert.deepEqual(engineLeafTest.flags, withFlags({ engine: true }));
+assert.deepEqual(classifyPreviewScope(['packages/engine-core/tests/audit/circulation.test.ts']), {
+  visual: false,
+});
+hasNone(engineLeafTest, 'doctest doctest:test test:skill complexity', 'engine leaf test');
+for (const fixture of [
+  'packages/engine-core/tests/project/worldwirefix.ts',
+  'packages/engine-core/tests/export/fixture.ts',
+  'packages/engine-core/package.json',
+]) {
+  assert.deepEqual(classifyChangedFiles([fixture]), ENGINE_FULL, `fail-closed: ${fixture}`);
+}
 
 // Scoped non-source config and quality gate owners.
 const manifestEdit = classifyStaticTasks(['config/development-manifest.json']);
@@ -391,18 +389,17 @@ hasAll(schemaEdit, 'manifest architecture check deadcode scriptArch', 'manifest 
 hasNone(schemaEdit, 'prettier', 'manifest schema');
 const starterEdit = classifyStaticTasks(['scripts/release/project/assets.mjs']);
 assert.equal(starterEdit.prettierAll, false);
-hasAll(starterEdit, 'release:validate architecture docs:build', 'release starter');
+hasAll(starterEdit, 'release:validate architecture', 'release starter');
+assert.equal(starterEdit.flags.docs, true);
 hasNone(starterEdit, 'prettier', 'release starter');
 for (const dir of ['dist', 'build', 'coverage', 'node_modules', '.ashfox']) {
   hasNone(classifyStaticTasks([`apps/cli/${dir}/probe.js`]), 'prettier', dir);
 }
 
 // Scan coverage: scripts, landing, showcase, SDK boundaries, and skill docs keep their gates.
-hasAll(
-  classifyStaticTasks(['scripts/landing/viewer.js']),
-  'architecture deadcode zeroLegacy docs:build site:build',
-  'landing script',
-);
+const landingScript = classifyStaticTasks(['scripts/landing/viewer.js']);
+assert.equal(landingScript.flags.site, true);
+hasAll(landingScript, 'architecture deadcode zeroLegacy', 'landing script');
 hasAll(classifyStaticTasks(['scripts/docs/build.js']), 'architecture deadcode', 'docs script');
 hasAll(classifyStaticTasks(['showcase/models/goblin.ashfox']), 'architecture', 'showcase asset');
 hasAll(
@@ -437,6 +434,11 @@ hasAll(
   'tests:test ciShardPlan:test ciTimings:test ciWorkflow:test ciClassify:test ciCpuMeter:test manifest:test',
   'unitTimings helper',
 );
+
+// Planner changes must also exercise the workflow's delivery-only planning regression.
+const plannerOnly = classifyStaticTasks(['scripts/quality/ciShardPlan.mjs']);
+assert.deepEqual(plannerOnly.flags, EMPTY_CI_FLAGS);
+hasAll(plannerOnly, 'ciShardPlan:test ciWorkflow:test', 'shard planner');
 
 const prettierCfg = classifyStaticTasks(['config/prettier.config.js']);
 assert.deepEqual(prettierCfg.flags, EMPTY_CI_FLAGS);

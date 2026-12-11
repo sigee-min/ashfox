@@ -9,11 +9,11 @@ import {
 } from '../../src/audit/model/broadPhase';
 import type { AuditSceneGeometry } from '../../src/audit/model/geometry';
 import type { AuditObb } from '../../src/audit/model/primObb';
+import { obbsTouchWithin } from '../../src/audit/model/shearedBox';
 import {
   findBuriedCubes,
   findEnclosingOpaqueSolid,
   findFloatingComponents,
-  obbsTouchWithin,
 } from '../../src/audit/model/silhouette';
 import type { Vec3 } from '../../src/model/identity';
 

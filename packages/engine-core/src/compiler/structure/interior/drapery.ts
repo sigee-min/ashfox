@@ -2,7 +2,7 @@ import { facingToNormal } from '../../../hooks/transform';
 import { add3 } from '../../../math/vec3';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import { MAX_DRAPERY_PLEATS } from '../../../project/structure/interiorItems';
+import { MAX_DRAPERY_PANELS, MAX_DRAPERY_PLEATS } from '../../../project/structure/interiorItems';
 import type { InteriorDraperySpec, SubVoxelBoxIR } from './contract';
 
 const DRAPERY_STIFFNESS = 1.6;
@@ -121,11 +121,43 @@ const curtainPleatOffset = (pleatCount: number, r: number, p: number, c: number)
     ? Math.sin((r + p) * 1.6) * 0.8
     : (c % 2 === 0 ? 0.7 : -0.7) + Math.sin((r + p) * 1.6) * 0.3;
 
-const curtainRowSpan = (tied: boolean, isLeft: boolean, baseU: number, panelW: number) => {
-  const pinch = tied ? (isLeft ? -1.5 : 1.5) : 0;
-  const wScale = tied ? 0.65 : 1;
-  return { pu0: baseU + (isLeft ? 0 : panelW * (1 - wScale)) + pinch, rowW: panelW * wScale };
+type PanelSpan = readonly [number, number];
+
+const positivePanelSpan = (id: string, from: number, to: number): PanelSpan => {
+  if (!Number.isFinite(from) || !Number.isFinite(to) || !(to > from))
+    throw new RangeError(`Drapery ${id}: split_panels cannot fit positive widths within the span`);
+  return [from, to];
 };
+
+const slicePanel = (id: string, panel: PanelSpan, start: number, end: number): PanelSpan => {
+  const [u0, u1] = panel;
+  const width = u1 - u0;
+  return positivePanelSpan(id, u0 + width * start, end === 1 ? u1 : u0 + width * end);
+};
+
+const resolvePanelSpans = (spec: InteriorDraperySpec, bounds: PanelSpan): readonly PanelSpan[] => {
+  const curtains = spec.kind === 'curtains';
+  const count = spec.split_panels ?? (curtains ? 2 : 3);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_DRAPERY_PANELS) {
+    throw new RangeError(`Drapery ${spec.id}: split_panels within 1..${MAX_DRAPERY_PANELS}`);
+  }
+  const span = positivePanelSpan(spec.id, ...bounds);
+  const width = span[1] - span[0];
+  // Curtains retain their drawn-open silhouette; noren slits shrink with the available span.
+  const gap = Math.min(0.8 / width, 1 / (2 * count - 1));
+  const fraction = curtains
+    ? Math.min(8 / width, 1 / (count + 1))
+    : (1 - (count - 1) * gap) / count;
+  const stride = count === 1 ? 0 : (1 - fraction) / (count - 1);
+  return Array.from({ length: count }, (_, p) => {
+    const start = p * stride;
+    const end = count > 1 && p === count - 1 ? 1 : start + fraction;
+    return slicePanel(spec.id, span, start, end);
+  });
+};
+
+const curtainRowSpan = (id: string, panel: PanelSpan, tied: boolean, isLeft: boolean): PanelSpan =>
+  tied ? slicePanel(id, panel, isLeft ? 0 : 0.35, isLeft ? 0.65 : 1) : panel;
 
 const curtainBoxId = (id: string, p: number, r: number, c: number, pleatCount: number): string =>
   pleatCount === 1 ? `${id}:p${p}_${r}` : `${id}:p${p}_${r}_${c}`;
@@ -133,8 +165,8 @@ const curtainBoxId = (id: string, p: number, r: number, c: number, pleatCount: n
 const buildCurtainPanel = (
   spec: InteriorDraperySpec,
   p: number,
-  baseU: number,
-  panelW: number,
+  panel: PanelSpan,
+  isLeft: boolean,
   alongX: boolean,
   fixed: number,
   yTop: number,
@@ -145,20 +177,15 @@ const buildCurtainPanel = (
   const pleatCount = Math.max(1, Math.min(MAX_DRAPERY_PLEATS, Math.floor(spec.pleats ?? 1)));
   const out: SubVoxelBoxIR[] = [];
   for (let r = 0; r < rows; r += 1) {
-    const { pu0, rowW } = curtainRowSpan(Boolean(spec.tieback && r === 2), p === 0, baseU, panelW);
-    const [y0, y1, colW] = [
-      yTop - 1 - ((r + 1) * drop) / rows,
-      yTop - 1 - (r * drop) / rows,
-      rowW / pleatCount,
-    ];
+    const row = curtainRowSpan(spec.id, panel, Boolean(spec.tieback && r === 2), isLeft);
+    const [y0, y1] = [yTop - 1 - ((r + 1) * drop) / rows, yTop - 1 - (r * drop) / rows];
     for (let c = 0; c < pleatCount; c += 1) {
       const pleat = curtainPleatOffset(pleatCount, r, p, c);
-      const cu0 = pu0 + c * colW;
       out.push(
         axisBox(
           curtainBoxId(spec.id, p, r, c, pleatCount),
           alongX,
-          [cu0, cu0 + colW],
+          slicePanel(spec.id, row, c / pleatCount, (c + 1) / pleatCount),
           [y0, y1],
           [fixed - 1 + pleat, fixed + 1 + pleat],
           tile,
@@ -209,21 +236,23 @@ const buildCurtainHardware = (
 const buildPanelHardware = (
   spec: InteriorDraperySpec,
   p: number,
-  baseU: number,
-  panelW: number,
+  panel: PanelSpan,
+  isLeft: boolean,
   alongX: boolean,
   fixed: number,
   yTop: number,
   drop: number,
 ): SubVoxelBoxIR[] => {
   const out: SubVoxelBoxIR[] = [];
-  for (let rk = 0; rk < 2; rk += 1) {
-    const ru = baseU + (rk === 0 ? 1.0 : panelW - 1.6);
+  const width = panel[1] - panel[0];
+  const ring = Math.min(0.7 / width, 0.25);
+  const inset = Math.min(1 / width, 0.125);
+  for (const [rk, start] of [inset, 1 - inset - ring].entries()) {
     out.push(
       axisBox(
         `${spec.id}:ring_${p}_${rk}`,
         alongX,
-        [ru, ru + 0.7],
+        slicePanel(spec.id, panel, start, start + ring),
         [yTop - 1.3, yTop + 0.1],
         [fixed - 0.7, fixed + 0.7],
         'iron_flue',
@@ -237,7 +266,7 @@ const buildPanelHardware = (
       axisBox(
         `${spec.id}:tie_${p}`,
         alongX,
-        [baseU - 0.2, baseU + panelW + 0.2],
+        curtainRowSpan(spec.id, panel, true, isLeft),
         [ty - 0.5, ty + 0.5],
         [fixed - 1.2, fixed + 1.2],
         'gold_block',
@@ -249,27 +278,22 @@ const buildPanelHardware = (
 };
 
 const buildCurtains = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
-  const { alongX, u0, u1, fixed, yTop, yBot, width } = spanAxes(
-    spec.from_16,
-    spec.to_16,
-    spec.facing,
-  );
+  const { alongX, u0, u1, fixed, yTop, yBot } = spanAxes(spec.from_16, spec.to_16, spec.facing);
   const drop = Math.max(12, yTop - yBot);
   const tile = spec.tile_id ?? (spec.color ? 'plaster_white' : 'carpet_red');
+  const panels = resolvePanelSpans(spec, [u0, u1]);
   const out = buildCurtainHardware(spec.id, alongX, u0, u1, fixed, yTop);
-  const panels = Math.max(1, Math.min(32, Math.floor(spec.split_panels ?? 2)));
-  const panelW = Math.max(3, Math.min(8, width / (panels + 1)));
-  for (let p = 0; p < panels; p += 1) {
-    const baseU = p === 0 ? u0 : u1 - panelW;
-    out.push(...buildPanelHardware(spec, p, baseU, panelW, alongX, fixed, yTop, drop));
-    out.push(...buildCurtainPanel(spec, p, baseU, panelW, alongX, fixed, yTop, drop, tile));
+  for (const [p, panel] of panels.entries()) {
+    const isLeft = p < panels.length / 2;
+    out.push(...buildPanelHardware(spec, p, panel, isLeft, alongX, fixed, yTop, drop));
+    out.push(...buildCurtainPanel(spec, p, panel, isLeft, alongX, fixed, yTop, drop, tile));
   }
   return out;
 };
 
 const buildNoren = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
-  const { alongX, u0, u1, fixed, yTop, width } = spanAxes(spec.from_16, spec.to_16, spec.facing);
-  const panels = Math.max(2, Math.min(32, Math.floor(spec.split_panels ?? 3)));
+  const { alongX, u0, u1, fixed, yTop } = spanAxes(spec.from_16, spec.to_16, spec.facing);
+  const panels = resolvePanelSpans(spec, [u0, u1]);
   const tile = spec.tile_id ?? (spec.color ? 'plaster_white' : 'carpet_blue');
   const drop = Math.max(8, Math.min(14, Math.abs(spec.from_16[1] - spec.to_16[1]) || 10));
   const out: SubVoxelBoxIR[] = [
@@ -283,17 +307,14 @@ const buildNoren = (spec: InteriorDraperySpec): readonly SubVoxelBoxIR[] => {
       'drapery:noren',
     ),
   ];
-  const gap = 0.8;
-  const pw = (width - gap * (panels - 1)) / panels;
-  for (let i = 0; i < panels; i += 1) {
-    const pu0 = u0 + i * (pw + gap);
+  for (const [i, panel] of panels.entries()) {
     const flutter = ((i % 2) * 2 - 1) * 0.4;
-    const hemDip = catenarySagFactor((i + 0.5) / panels) * Math.min(2, spec.sag_16 * 0.3);
+    const hemDip = catenarySagFactor((i + 0.5) / panels.length) * Math.min(2, spec.sag_16 * 0.3);
     out.push(
       axisBox(
         `${spec.id}:slit_${i}`,
         alongX,
-        [pu0, pu0 + pw],
+        panel,
         [yTop - 1 - drop - hemDip, yTop - 1],
         [fixed - 0.5 + flutter, fixed + 0.5 + flutter],
         tile,

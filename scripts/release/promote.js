@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { readStable, sync } = require('./stable');
+const { repository, assetUrl } = require('./repository');
 const { hash } = require('./artifacts');
 const { isStrictSemVer } = require('./validate');
 const root = path.resolve(__dirname, '../..');
@@ -25,18 +26,17 @@ const promote = async ({ directory = root, version, release, download }) => {
   for (const name of ['ashfox-cli.tgz', 'starter.zip', 'SHA256SUMS']) {
     const asset = release.assets.find((asset) => asset.name === name);
     if (!asset) throw new Error(`Missing public asset: ${name}`);
-    const expected = `https://github.com/sigee-min/ashfox/releases/download/v${version}/${name}`;
+    const expected = assetUrl(`v${version}`, name);
     if (asset.url !== expected) throw new Error('Unexpected release asset URL');
     const bytes = await download(expected);
     const local = fs.readFileSync(path.join(directory, 'dist/release', name));
     if (hash(bytes) !== hash(local)) throw new Error(`Public download differs: ${name}`);
   }
   // Render and validate the complete next documentation before advancing its authority.
-  const base = `https://github.com/sigee-min/ashfox/releases/download/v${version}/`;
   sync(false, directory, {
     version,
-    cli: base + 'ashfox-cli.tgz',
-    starter: base + 'starter.zip',
+    cli: assetUrl(`v${version}`, 'ashfox-cli.tgz'),
+    starter: assetUrl(`v${version}`, 'starter.zip'),
     onboarding: true,
     grouped: version !== '1.0.0',
   });
@@ -56,6 +56,8 @@ const main = async () => {
         'release',
         'view',
         `v${version}`,
+        '--repo',
+        repository,
         '--json',
         'tagName,isDraft,isPrerelease,isImmutable,assets',
       ],

@@ -8,9 +8,10 @@ import type { WorldAtlasPng } from './atlasPng';
 
 export type AtlasRgb = readonly [number, number, number];
 
-interface AtlasSlotSpec {
+export interface AtlasSlotSpec<Tile extends string = string> {
   readonly albedo: number;
-  readonly tile: string;
+  readonly tile: Tile;
+  readonly reliefDepthM: number;
 }
 
 export interface TerrainPbrAtlas {
@@ -29,9 +30,37 @@ export interface TerrainAtlasRaw {
 }
 
 interface AtlasSource {
-  readonly metallic: number;
+  readonly size: number;
+  readonly rgba: Uint8Array;
+  readonly height: Float32Array;
+  readonly heightScale: number;
+  readonly ao: ArrayLike<number>;
+  readonly roughness: Float32Array;
+  readonly metallicByte: number;
   readonly normals: Float32Array;
 }
+
+// Procedural and architectural surfaces have different object shapes. On Linux x64,
+// repeated bakes have used another tile's relief scale after optimizer warm-up.
+// Resolve the canonical slot depth and source channels once into a single atlas shape.
+const createAtlasSource = (
+  slot: AtlasSlotSpec,
+  surfaces: ReadonlyMap<string, TileSurface>,
+  metallic: number,
+  normalStrength: number,
+): AtlasSource => {
+  const { size, rgba, height, ao, roughness } = surfaces.get(slot.tile)!;
+  return {
+    size,
+    rgba,
+    height,
+    heightScale: 1 / slot.reliefDepthM,
+    ao,
+    roughness,
+    metallicByte: Math.round(clamp01(metallic) * 255),
+    normals: tileSurfaceNormals(slot.tile, surfaces, normalStrength),
+  };
+};
 
 type AtlasPixels = Omit<TerrainAtlasRaw, 'albedoSrgb'>;
 
@@ -46,23 +75,22 @@ const buildTintByteLut = (tint: number): Uint8Array =>
 const writeAtlasTexel = (
   raw: AtlasPixels,
   dst: number,
-  surface: TileSurface,
   source: AtlasSource,
   heightScale: number,
   p: number,
   tintBytes: readonly [Uint8Array, Uint8Array, Uint8Array],
 ): void => {
-  const r = surface.rgba[p * 4]!;
-  const g = surface.rgba[p * 4 + 1]!;
-  const b = surface.rgba[p * 4 + 2]!;
+  const r = source.rgba[p * 4]!;
+  const g = source.rgba[p * 4 + 1]!;
+  const b = source.rgba[p * 4 + 2]!;
   raw.baseRgba[dst] = tintBytes[0][r]!;
   raw.baseRgba[dst + 1] = tintBytes[1][g]!;
   raw.baseRgba[dst + 2] = tintBytes[2][b]!;
-  raw.baseRgba[dst + 3] = surface.rgba[p * 4 + 3]!;
-  raw.mrRgba[dst] = Math.round(clamp01(surface.ao[p]!) * 255);
-  raw.mrRgba[dst + 1] = Math.round(Math.max(0.04, Math.min(1, surface.roughness[p]!)) * 255);
-  raw.mrRgba[dst + 2] = Math.round(clamp01(source.metallic) * 255);
-  raw.mrRgba[dst + 3] = Math.round(clamp01(surface.height[p]! * heightScale) * 255);
+  raw.baseRgba[dst + 3] = source.rgba[p * 4 + 3]!;
+  raw.mrRgba[dst] = Math.round(clamp01(source.ao[p]!) * 255);
+  raw.mrRgba[dst + 1] = Math.round(Math.max(0.04, Math.min(1, source.roughness[p]!)) * 255);
+  raw.mrRgba[dst + 2] = source.metallicByte;
+  raw.mrRgba[dst + 3] = Math.round(clamp01(source.height[p]! * heightScale) * 255);
   raw.normRgba[dst] = packUnit(source.normals[p * 3]!);
   raw.normRgba[dst + 1] = packUnit(source.normals[p * 3 + 1]!);
   raw.normRgba[dst + 2] = packUnit(source.normals[p * 3 + 2]!);
@@ -81,13 +109,13 @@ const writeTileSlot = (
   slotIdx: number,
   entry: AtlasSlotSpec,
   tint: AtlasRgb,
-  surfaces: ReadonlyMap<string, TileSurface>,
   sources: ReadonlyMap<string, AtlasSource>,
   raw: AtlasPixels,
 ): AtlasRgb => {
   const { tile } = entry;
-  const { size: n, reliefDepthM } = surfaces.get(tile)!;
-  const heightScale = 1 / reliefDepthM;
+  // Height is encoded relative to the destination slot's POM depth, even when a
+  // boundary texel resolves to a neighbouring source tile.
+  const { size: n, heightScale } = sources.get(tile)!;
   const tx = (slotIdx % spec.cols) * spec.slotPx;
   const ty = Math.floor(slotIdx / spec.cols) * spec.slotPx;
   const tintBytes: readonly [Uint8Array, Uint8Array, Uint8Array] = [
@@ -104,13 +132,13 @@ const writeTileSlot = (
     for (let sx = 0; sx < spec.slotPx; sx += 1) {
       const px = Math.floor(((sx - spec.gutterPx) * n) / spec.tilePx);
       const [t, lx, ly] = resolveTileTexel(tile, px, py, n);
-      const surface = surfaces.get(t)!;
-      const p = ly * surface.size + lx;
-      writeAtlasTexel(raw, rowDst + sx * 4, surface, sources.get(t)!, heightScale, p, tintBytes);
+      const source = sources.get(t)!;
+      const p = ly * source.size + lx;
+      writeAtlasTexel(raw, rowDst + sx * 4, source, heightScale, p, tintBytes);
       if (!isSlotInterior(spec, sx, sy)) continue;
-      sum0 += SRGB_BYTE_TO_LINEAR[surface.rgba[p * 4]!]! * tint[0];
-      sum1 += SRGB_BYTE_TO_LINEAR[surface.rgba[p * 4 + 1]!]! * tint[1];
-      sum2 += SRGB_BYTE_TO_LINEAR[surface.rgba[p * 4 + 2]!]! * tint[2];
+      sum0 += SRGB_BYTE_TO_LINEAR[source.rgba[p * 4]!]! * tint[0];
+      sum1 += SRGB_BYTE_TO_LINEAR[source.rgba[p * 4 + 1]!]! * tint[1];
+      sum2 += SRGB_BYTE_TO_LINEAR[source.rgba[p * 4 + 2]!]! * tint[2];
     }
   }
   const area = spec.tilePx * spec.tilePx;
@@ -126,7 +154,6 @@ export const renderTerrainAtlasRaw = (
   spec: TerrainAtlasSpec,
   slots: readonly AtlasSlotSpec[],
   tints: readonly AtlasRgb[],
-  tiles: readonly string[],
   surfaces: ReadonlyMap<string, TileSurface>,
   metallic: ReadonlyMap<string, number>,
   normalStrength: number,
@@ -138,14 +165,15 @@ export const renderTerrainAtlasRaw = (
     normRgba: new Uint8Array(byteLen),
   };
   const sources = new Map<string, AtlasSource>();
-  for (const tile of tiles) {
-    sources.set(tile, {
-      metallic: metallic.get(tile)!,
-      normals: tileSurfaceNormals(tile, surfaces, normalStrength),
-    });
+  for (const slot of slots) {
+    if (sources.has(slot.tile)) continue;
+    sources.set(
+      slot.tile,
+      createAtlasSource(slot, surfaces, metallic.get(slot.tile)!, normalStrength),
+    );
   }
   const albedoSrgb = slots.map((entry, i) =>
-    writeTileSlot(spec, i, entry, tints[entry.albedo]!, surfaces, sources, raw),
+    writeTileSlot(spec, i, entry, tints[entry.albedo]!, sources, raw),
   );
   return { ...raw, albedoSrgb };
 };

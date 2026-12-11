@@ -6,14 +6,14 @@ import type { ExportAdaptedDocument } from '../../src/export/adapter';
 import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
 import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/exporter';
 import { canonicalTextureBytes } from '../../src/export/texture';
-import type { BinaryExportFile, ExportBundle } from '../../src/export/contract';
+import { type BinaryExportFile, type ExportBundle } from '../../src/export/contract';
 import type { TextureAsset } from '../../src/model';
 import { encodeCanonicalPngSummary } from '../../src/textures/textureRecipe/png';
 import { rasterizeTextureSpec } from '../../src/textures/textureRecipe/raster';
 
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { createTextureCopy, minecraftTextureBinding } from '../../src/export/minecraft';
-import { exportProject } from './fixture';
+import { binaryFiles, exportProject } from './fixture';
 
 const project = exportProject();
 
@@ -33,9 +33,6 @@ const assemble = (
     },
     analyzeProjectAnimationCapabilities(document, document.formatProfile.id),
   );
-
-const binaryFiles = (bundle: ExportBundle): BinaryExportFile[] =>
-  bundle.files.filter((file): file is BinaryExportFile => file.kind === 'binary');
 
 const digest = (data: Uint8Array): string =>
   `sha256:${createHash('sha256').update(data).digest('hex')}`;

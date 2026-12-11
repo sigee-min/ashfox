@@ -61,4 +61,52 @@ for (const jobs of [1, 2]) {
   assert.match(bare.stderr, /outside globalThis\.__ashfoxEngineTestPromises/);
 }
 
+// Each file's synchronously registered roots must finish before the next require.
+for (const [mutation, restore, observation] of [
+  [
+    "process.env.ASHFOX_RUNNER_STATE = 'pending';",
+    'delete process.env.ASHFOX_RUNNER_STATE;',
+    'process.env.ASHFOX_RUNNER_STATE === undefined',
+  ],
+  ['const original = Date.now; Date.now = () => -1;', 'Date.now = original;', 'Date.now() > 0'],
+]) {
+  const ordered = runSuite(
+    {
+      'a.test.ts': [
+        mutation,
+        'const pending = new Promise<void>((resolve) => setTimeout(() => {',
+        `  ${restore}`,
+        "  console.log('first finished'); resolve();",
+        '}, 30));',
+        '(globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }).__ashfoxEngineTestPromises?.push(pending);',
+      ].join('\n'),
+      'b.test.ts': `require('node:assert/strict').ok(${observation}); console.log('second started');`,
+    },
+    1,
+  );
+  assert.equal(ordered.status, 0, `registered work finishes before next file:\n${ordered.stderr}`);
+  assert.match(ordered.stdout, /first finished[\s\S]*second started/);
+}
+
+for (const [source, detail] of [
+  ["throw new Error('sync boom');", /sync boom/],
+  ["Promise.reject(new Error('first async boom'))", /first async boom/],
+  ['Promise.resolve().then(() => { process.exitCode = 7; })', /process.exitCode=7/],
+]) {
+  const first = source.startsWith('Promise')
+    ? `const pending = ${source};\n(globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }).__ashfoxEngineTestPromises?.push(pending);`
+    : source;
+  const files = {
+    'a.test.ts': first,
+    'b.test.ts': "console.log('must not start after failure');",
+  };
+  const stopped = runSuite(files, 1);
+  assert.notEqual(stopped.status, 0, 'first-file failure fails the run');
+  assert.match(stopped.stderr, detail);
+  assert.doesNotMatch(stopped.stdout, /must not start after failure|engine-core tests ok/);
+  const pooled = runSuite(files, 2);
+  assert.notEqual(pooled.status, 0, 'pool still reports failure');
+  assert.match(pooled.stderr, detail);
+}
+
 console.log('engine-core runner async contract ok');

@@ -1,4 +1,5 @@
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
+import { DEMOTE_UV_EPS } from '../../../../compiler/structure/mesh/atlasDemote';
 import {
   publishReadonly,
   readonlyCache,
@@ -82,7 +83,7 @@ const extractSlice = (tex: TextureAsset): SourceRgbaSlice | undefined => {
 export const batchNeedsDemote = (batch: StructureBakedBatch): boolean => {
   for (let i = 0; i < batch.uvs.length; i += 1) {
     const v = batch.uvs[i]!;
-    if (v < -1e-4 || v > 1 + 1e-4) return true;
+    if (v < -DEMOTE_UV_EPS || v > 1 + DEMOTE_UV_EPS) return true;
   }
   return false;
 };

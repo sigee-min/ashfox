@@ -7,9 +7,13 @@ import { classifyStaticTasks } from './classifyCiChanges.mjs';
 import parallelChecks from './runParallelChecks.js';
 
 export const assertStaticChecks = async (root) => {
-  // Static task selection is driven solely by classifier `static_tasks`, with fail-closed validation.
+  // Static, site, and docs delivery groups keep declared inputs and literal paths for deadcode.
   const staticTasks = parallelChecks.GROUPS.static;
+  const siteTasks = parallelChecks.GROUPS.site;
+  const docsTasks = parallelChecks.GROUPS.docs;
   parallelChecks.assertStaticTaskInputs(staticTasks);
+  parallelChecks.assertStaticTaskInputs(siteTasks);
+  parallelChecks.assertStaticTaskInputs(docsTasks);
   const runnerSource = readFileSync(
     path.join(root, 'scripts/quality/runParallelChecks.js'),
     'utf8',
@@ -25,7 +29,7 @@ export const assertStaticChecks = async (root) => {
     classifyStaticTasks(['scripts/quality/ciStaticAssertions.mjs']),
     classifyStaticTasks(['scripts/quality/ciWorkflow.test.mjs']),
   );
-  for (const task of staticTasks.filter((task) => !task.bin)) {
+  for (const task of [...staticTasks, ...siteTasks, ...docsTasks].filter((task) => !task.bin)) {
     assert.ok(runnerSource.includes(`'${task.args[0]}'`), `${task.name} literal path for deadcode`);
   }
   assert.throws(
@@ -41,20 +45,27 @@ export const assertStaticChecks = async (root) => {
     /unknown task\(s\): nonexistent-task/,
   );
   const byStatic = (name) => staticTasks.find((task) => task.name === name);
-  const docsBuild = byStatic('docs:build');
+  const bySite = (name) => siteTasks.find((task) => task.name === name);
+  const byDocs = (name) => docsTasks.find((task) => task.name === name);
+  const docsBuild = bySite('docs:build');
   const prCheckTask = byStatic('pr-check');
   assert.equal(docsBuild.skipReason({ ASHFOX_DOCS_DELIVERY_HIT: 'true' }), 'cache-hit');
   assert.equal(docsBuild.skipReason({}), null);
   assert.equal(prCheckTask.skipReason({ GITHUB_EVENT_NAME: 'pull_request' }), null);
   assert.equal(prCheckTask.skipReason({ GITHUB_EVENT_NAME: 'push' }), 'event-not-applicable');
 
-  // The merged work record keeps one pool and a real site artifact dependency graph.
-  const build = byStatic('site:build');
+  // Heavy site/docs delivery tasks run in parallel test shards, never on the static critical path.
+  assert.deepEqual(
+    staticTasks.filter((t) => /^(?:site|public):|^docs:(?:build|test)$/.test(t.name)),
+    [],
+  );
+  const build = bySite('site:build');
   assert.deepEqual(build.needs, ['docs:build']);
-  for (const task of staticTasks.filter((t) => /^(?:site|public):/.test(t.name) && t !== build)) {
+  for (const task of siteTasks.filter((t) => /^(?:site|public):/.test(t.name) && t !== build)) {
     assert.ok(task.needs.includes('site:build'));
   }
-  assert.deepEqual(byStatic('public:test').needs, ['site:build', 'public:build']);
+  assert.deepEqual(bySite('public:test').needs, ['site:build', 'public:build']);
+  assert.deepEqual(byDocs('docs:test').needs, ['docs:build']);
 
   // Prettier narrows to changed files, explicitly skips deleted-only inputs, and fails closed on empty.
   const prettierTask = byStatic('prettier');
