@@ -1,9 +1,5 @@
 import type { CardinalFacing, IntVec2 } from '../../../project/structure/contract';
-import type {
-  FloorPatternStyle,
-  InteriorRoomOp,
-  InteriorVolumeAst,
-} from '../../../project/structure/interiorDef';
+import type { FloorPatternStyle, InteriorVolumeAst } from '../../../project/structure/interiorDef';
 
 export type VolumeAnchor =
   'north' | 'south' | 'east' | 'west' | 'nw' | 'ne' | 'sw' | 'se' | 'center';
@@ -27,9 +23,6 @@ export type FramedInteriorVolume =
   | FramedPlatformVolume
   | FramedPartitionVolume
   | Exclude<InteriorVolumeAst, { kind: 'platform' | 'sunken' | 'partition' }>;
-export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes'> & {
-  readonly volumes: readonly FramedInteriorVolume[];
-};
 
 export interface PlatformVolumeSpec {
   readonly kind: 'platform' | 'sunken';

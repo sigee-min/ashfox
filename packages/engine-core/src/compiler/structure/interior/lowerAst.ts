@@ -16,7 +16,6 @@ import {
   type StyleDna,
   type TrussStyle,
 } from './contract';
-import { parseClosedStyleDna } from './styleDna';
 import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
 import { lowerGroupProps, lowerVolumeAst } from './lowerItems';
 import { convertPropAst, expandDraperyForRoom } from './lowerProps';
@@ -138,7 +137,7 @@ export const lowerInteriorAstToInput = (
   roomStairs: readonly InteriorStairSpan[] = [],
   roomPalette?: InteriorRoomPalette,
 ): LoweredInteriorContext => {
-  const dna = parseClosedStyleDna(op.dna ?? { arch: 'rustic' });
+  const { dna } = op;
   const architecture = lowerArchitecture(dna, op, room, roomPalette);
   const openings = roomOpenings.map(toOpeningSpan);
   const volumes: InteriorVolumeSpec[] = [];

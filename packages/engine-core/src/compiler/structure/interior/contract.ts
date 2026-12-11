@@ -14,20 +14,23 @@ import {
   type CeilingFinish,
   type CeilingStyle,
   type FloorPatternStyle,
+  type InteriorAnchor,
   type InteriorArchKind,
+  type InteriorGroupAst,
   type InteriorMoodKind,
+  type InteriorRoomOp,
+  type InteriorSubItemAst,
   type MoldingStyle,
   type MountSurface,
   type WainscotStyle,
 } from '../../../project/structure/interiorDef';
 
-import type { InteriorVolumeSpec } from './volumeTypes';
+import type { FramedInteriorVolume, InteriorVolumeSpec } from './volumeTypes';
 
 export {
   PARTITION_FRAME,
   type AlcoveKind,
   type AlcoveVolumeSpec,
-  type FramedInteriorRoomOp,
   type FramedInteriorVolume,
   type FramedPartitionVolume,
   type FramedPlatformVolume,
@@ -144,6 +147,28 @@ export interface InteriorPropSpec {
   readonly drop_b?: number;
   readonly asset_alias?: string;
 }
+
+export interface FramedWallLineAnchor {
+  readonly anchor: InteriorAnchor;
+  readonly items: readonly (
+    | Exclude<InteriorSubItemAst, { item: 'prop' }>
+    | { readonly item: 'prop'; readonly spec: InteriorPropSpec }
+  )[];
+}
+export interface FramedWallLineGroup {
+  readonly id: string;
+  readonly kind: 'wall_line';
+  readonly anchors: readonly FramedWallLineAnchor[];
+}
+export type FramedFocalGroup = Omit<InteriorGroupAst, 'kind'> & {
+  readonly kind: Exclude<InteriorGroupAst['kind'], 'wall_line'>;
+};
+export type FramedInteriorGroup = FramedWallLineGroup | FramedFocalGroup;
+export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes' | 'groups' | 'dna'> & {
+  readonly dna: StyleDna;
+  readonly volumes: readonly FramedInteriorVolume[];
+  readonly groups: readonly FramedInteriorGroup[];
+};
 
 export type InteriorStoryKind =
   | 'tavern_meal'

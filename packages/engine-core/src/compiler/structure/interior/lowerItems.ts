@@ -1,7 +1,6 @@
 import type { CardinalFacing, IntVec2 } from '../../../project/structure/contract';
 import type {
   InteriorAnchor,
-  InteriorGroupAst,
   InteriorPropAst,
   InteriorStoryAst,
   InteriorSubItemAst,
@@ -12,9 +11,12 @@ import { OPPOSITE } from '../gridQuery';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveKind,
+  type FramedFocalGroup,
+  type FramedInteriorGroup,
   type FramedInteriorVolume,
   type FramedPartitionVolume,
   type FramedPlatformVolume,
+  type FramedWallLineAnchor,
   type InteriorPropSpec,
   type InteriorVolumeSpec,
   type RailingStyle,
@@ -23,7 +25,7 @@ import {
 } from './contract';
 import { FOCAL_PROP_KINDS, SEAT_PROP_KINDS } from './facingEnv';
 import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
-import { ANCHOR_FACING, convertPropAst, placeWallLineProp, scopeGroupSubItem } from './lowerProps';
+import { ANCHOR_FACING, convertPropAst, scopeGroupSubItem } from './lowerProps';
 import { propCellRect, propFitsBounds } from './propFootprint';
 import {
   rectToFootprint,
@@ -267,41 +269,18 @@ const placeSeatRelativeToFocal = (
   return seat;
 };
 
-const lowerWallLineItems = (
-  scoped: readonly InteriorSubItemAst[],
+const lowerFramedWallLineAnchor = (
+  entry: FramedWallLineAnchor,
   room: StructureRoomMeta,
-  anchor: InteriorAnchor,
-  floorY: number,
-  arch: StyleDnaArch,
-  groupId: string,
   volumes: InteriorVolumeSpec[],
   props: InteriorPropSpec[],
   stories: InteriorStoryAst[],
 ): void => {
-  let cursor = 0;
-  for (const sub of scoped) {
-    if (sub.item !== 'prop') {
-      lowerNestedItems([sub], room, anchor, floorY, arch, undefined, volumes, props, stories);
-      continue;
-    }
-    if (!sub.spec.at && !isCompositeGroupingKind(sub.spec.kind)) {
-      const res = placeWallLineProp(sub.spec, room, anchor, cursor, floorY);
-      if (res.prop) props.push({ ...res.prop, group_id: groupId });
-      cursor += res.advance;
-    } else {
-      lowerNestedProp(
-        sub.spec,
-        room,
-        anchor,
-        floorY,
-        arch,
-        undefined,
-        props,
-        stories,
-        undefined,
-        groupId,
-      );
-    }
+  const fallbackWall = OPPOSITE[ANCHOR_FACING[entry.anchor]];
+  for (const sub of entry.items) {
+    if (sub.item === 'alcove') volumes.push(convertAlcoveAst(sub.spec, room, fallbackWall));
+    else if (sub.item === 'story') stories.push(sub.spec);
+    else props.push(sub.spec);
   }
 };
 
@@ -351,7 +330,7 @@ const lowerFocalGroupItems = (
 };
 
 const lowerAnchoredGroupAnchor = (
-  group: InteriorGroupAst,
+  group: FramedFocalGroup,
   anchor: InteriorAnchor,
   aIdx: number,
   room: StructureRoomMeta,
@@ -365,21 +344,23 @@ const lowerAnchoredGroupAnchor = (
   const groupId = `${group.id}${suffix}`;
   const propIds = new Set(group.items.filter((i) => i.item === 'prop').map((i) => i.spec.id));
   const scoped = group.items.map((sub) => (suffix ? scopeGroupSubItem(sub, suffix, propIds) : sub));
-  if (group.kind === 'wall_line') {
-    lowerWallLineItems(scoped, room, anchor, floorY, arch, groupId, volumes, props, stories);
-  } else {
-    lowerFocalGroupItems(scoped, room, anchor, floorY, arch, groupId, volumes, props, stories);
-  }
+  lowerFocalGroupItems(scoped, room, anchor, floorY, arch, groupId, volumes, props, stories);
 };
 
 export const lowerGroupProps = (
-  group: InteriorGroupAst,
+  group: FramedInteriorGroup,
   room: StructureRoomMeta,
   volumes: InteriorVolumeSpec[],
   props: InteriorPropSpec[],
   stories: InteriorStoryAst[],
   arch: StyleDnaArch = 'rustic',
 ): void => {
+  if (group.kind === 'wall_line') {
+    for (const entry of group.anchors) {
+      lowerFramedWallLineAnchor(entry, room, volumes, props, stories);
+    }
+    return;
+  }
   group.on.forEach((anchor, aIdx) =>
     lowerAnchoredGroupAnchor(group, anchor, aIdx, room, arch, volumes, props, stories),
   );

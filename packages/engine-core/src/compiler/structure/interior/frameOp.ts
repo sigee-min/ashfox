@@ -1,3 +1,4 @@
+import type { Vec3 } from '../../../model/identity';
 import type {
   BlockRotation,
   CardinalFacing,
@@ -21,19 +22,27 @@ import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weath
 import {
   PARTITION_FRAME,
   SUBVOXEL_UNITS_PER_BLOCK,
+  type FramedFocalGroup,
+  type FramedInteriorGroup,
   type FramedInteriorRoomOp,
   type FramedInteriorVolume,
   type FramedPartitionVolume,
   type FramedPlatformVolume,
+  type FramedWallLineAnchor,
+  type FramedWallLineGroup,
+  type StyleDnaArch,
 } from './contract';
 import { resolveRoutingFacing } from './drapery';
+import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
 import {
   ANCHOR_FACING,
+  convertPropAst,
   resolveImplicitCeilingSpan,
   resolvePropSize,
   scopeGroupSubItem,
   wallLineStep,
 } from './lowerProps';
+import { parseClosedStyleDna } from './styleDna';
 import { resolveLocalPartition } from './zoneRect';
 
 const isIdentityFrame = (f: FrameTransform): boolean =>
@@ -59,15 +68,14 @@ const xformRect = (
 };
 
 const xformPropAt = (
-  p: InteriorPropAst,
-  baseFacing: CardinalFacing,
+  [x, y, z]: Vec3,
+  size: IntVec2,
+  facing: CardinalFacing,
   f: FrameTransform,
-): InteriorPropAst['at'] => {
-  if (!p.at) return undefined;
-  const size = resolvePropSize(p);
-  const [rw, rd] = baseFacing === 'east' || baseFacing === 'west' ? [size[1], size[0]] : size;
-  const { from } = xformRect([p.at[0], p.at[2]], [rw, rd], f);
-  return [from[0], p.at[1] + f.offset[1], from[1]];
+): Vec3 => {
+  const footprint: IntVec2 = facing === 'east' || facing === 'west' ? [size[1], size[0]] : size;
+  const { from } = xformRect([x, z], footprint, f);
+  return [from[0], y + f.offset[1], from[1]];
 };
 
 const xformPropAst = (
@@ -81,7 +89,7 @@ const xformPropAst = (
   const needsFacing =
     p.facing !== undefined || (rotateYaw && (p.at !== undefined || effOn === 'center'));
   const nextFacing = needsFacing ? transformFacing(baseFacing, f) : undefined;
-  const nextAt = xformPropAt(p, baseFacing, f);
+  const nextAt = p.at ? xformPropAt(p.at, resolvePropSize(p), baseFacing, f) : undefined;
   const facingExplicit = p.facing_explicit ?? p.facing !== undefined;
   return {
     ...p,
@@ -140,21 +148,31 @@ const xformPartitionAst = (
   };
 };
 
+const xformStory = (story: InteriorStoryAst, f: FrameTransform): InteriorStoryAst =>
+  story.facing ? { ...story, facing: transformFacing(story.facing, f) } : story;
+
+type InteriorFixtureAst = Exclude<InteriorSubItemAst, { item: 'prop' }>;
+
+const xformFixture = (
+  s: InteriorFixtureAst,
+  f: FrameTransform,
+  room: StructureRoomMeta,
+  fallbackOn: InteriorAnchor | undefined,
+): InteriorFixtureAst => {
+  if (s.item === 'story') return { item: 'story', spec: xformStory(s.spec, f) };
+  const fallbackWall = fallbackOn ? OPPOSITE[ANCHOR_FACING[fallbackOn]] : undefined;
+  return { item: 'alcove', spec: xformAlcoveAst(s.spec, f, room, fallbackWall) };
+};
+
 const xformSubItem = (
   s: InteriorSubItemAst,
   f: FrameTransform,
   room: StructureRoomMeta,
-  fallbackOn: InteriorAnchor | undefined = 'center',
-): InteriorSubItemAst => {
-  if (s.item === 'alcove') {
-    const fbWall = fallbackOn ? OPPOSITE[ANCHOR_FACING[fallbackOn]] : undefined;
-    return { item: 'alcove', spec: xformAlcoveAst(s.spec, f, room, fbWall) };
-  }
-  if (s.item === 'prop') return { item: 'prop', spec: xformPropAst(s.spec, f, fallbackOn) };
-  return s.spec.facing
-    ? { item: 'story', spec: { ...s.spec, facing: transformFacing(s.spec.facing, f) } }
-    : s;
-};
+  fallbackOn: InteriorAnchor = 'center',
+): InteriorSubItemAst =>
+  s.item === 'prop'
+    ? { item: 'prop', spec: xformPropAst(s.spec, f, fallbackOn) }
+    : xformFixture(s, f, room, fallbackOn);
 
 const xformZoneVolumeAst = (
   v: Extract<InteriorVolumeAst, { kind: 'platform' | 'sunken' }>,
@@ -290,10 +308,10 @@ const xformDraperyAst = (
 };
 
 const xformGroupAst = (
-  g: InteriorGroupAst,
+  g: FramedFocalGroup,
   f: FrameTransform,
   room: StructureRoomMeta,
-): InteriorGroupAst => {
+): FramedFocalGroup => {
   const fallbackOn = g.on.length === 1 ? (g.on[0] ?? 'center') : undefined;
   return {
     ...g,
@@ -321,13 +339,54 @@ const unframeRoomBounds = (
   };
 };
 
-interface WallLineOut {
-  readonly props: InteriorPropAst[];
-  readonly stories: InteriorStoryAst[];
-  readonly volumes: FramedInteriorVolume[];
-}
+const frameWallLineComposite = (
+  ast: InteriorPropAst,
+  localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
+  anchor: InteriorAnchor,
+  furn: StyleDnaArch,
+  f: FrameTransform,
+): FramedWallLineAnchor['items'] => {
+  const { props, stories } = expandCompositeGrouping(
+    ast,
+    localRoom,
+    anchor,
+    localRoom.from[1] + 1,
+    furn,
+  );
+  return [
+    ...props.map((p) => ({
+      item: 'prop' as const,
+      spec: {
+        ...p,
+        at: xformPropAt(p.at, p.size, p.facing, f),
+        facing: transformFacing(p.facing, f),
+      },
+    })),
+    ...stories.map((s) => ({ item: 'story' as const, spec: xformStory(s, f) })),
+  ];
+};
 
-const xformWallLineAnchor = (
+const planWallLineProp = (
+  ast: InteriorPropAst,
+  room: Pick<StructureRoomMeta, 'from' | 'to'>,
+  anchor: InteriorAnchor,
+  cursor: number,
+): { readonly ast: InteriorPropAst; readonly advance: number } => {
+  if (ast.at) return { ast, advance: 0 };
+  const { at, facing, advance } = wallLineStep(ast, room, anchor, cursor, room.from[1] + 1);
+  return {
+    ast: {
+      ...ast,
+      at,
+      at_explicit: false,
+      facing,
+      facing_explicit: ast.facing_explicit ?? ast.facing !== undefined,
+    },
+    advance,
+  };
+};
+
+const frameWallLineAnchor = (
   g: InteriorGroupAst,
   anchor: InteriorAnchor,
   aIdx: number,
@@ -335,60 +394,66 @@ const xformWallLineAnchor = (
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
   propIds: ReadonlySet<string>,
-  out: WallLineOut,
-): void => {
+  furn: StyleDnaArch,
+): FramedWallLineAnchor => {
   const suffix = g.on.length > 1 ? `@${anchor}_${aIdx}` : '';
+  const groupId = `${g.id}${suffix}`;
+  const worldAnchor = transformAnchor(anchor, f);
   let cursor = 0;
+  const items: FramedWallLineAnchor['items'][number][] = [];
   for (const rawSub of g.items) {
     const sub = suffix ? scopeGroupSubItem(rawSub, suffix, propIds) : rawSub;
     if (sub.item !== 'prop') {
-      const xs = xformSubItem(sub, f, room, anchor);
-      if (xs.item === 'story') out.stories.push(xs.spec);
-      else if (xs.item === 'alcove') out.volumes.push(xs.spec);
+      items.push(xformFixture(sub, f, room, anchor));
       continue;
     }
-    if (sub.spec.at) {
-      out.props.push(xformPropAst(sub.spec, f, anchor));
+    if (isCompositeGroupingKind(sub.spec.kind)) {
+      items.push(...frameWallLineComposite(sub.spec, localRoom, anchor, furn, f));
       continue;
     }
-    const step = wallLineStep(sub.spec, localRoom, anchor, cursor, localRoom.from[1] + 1);
-    cursor += step.advance;
-    const facingExplicit = sub.spec.facing_explicit ?? sub.spec.facing !== undefined;
-    out.props.push(
-      xformPropAst(
-        {
-          ...sub.spec,
-          at: step.at,
-          at_explicit: false,
-          facing: step.facing,
-          facing_explicit: facingExplicit,
-        },
-        f,
-        anchor,
-      ),
+    const { ast, advance } = planWallLineProp(sub.spec, localRoom, anchor, cursor);
+    cursor += advance;
+    const spec = convertPropAst(
+      xformPropAst(ast, f, anchor),
+      room,
+      worldAnchor,
+      room.from[1] + 1,
+      undefined,
+      undefined,
+      groupId,
     );
+    if (spec) items.push({ item: 'prop', spec });
   }
+  return { anchor: worldAnchor, items };
 };
 
-const xformWallLineGroups = (
-  groups: readonly InteriorGroupAst[],
+const frameWallLineGroup = (
+  g: InteriorGroupAst,
   f: FrameTransform,
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
-): { readonly groups: readonly InteriorGroupAst[] } & WallLineOut => {
-  const out: WallLineOut = { props: [], stories: [], volumes: [] };
-  const outGroups: InteriorGroupAst[] = [];
-  for (const g of groups) {
-    if (g.kind !== 'wall_line') {
-      outGroups.push(xformGroupAst(g, f, room));
-      continue;
-    }
-    const propIds = new Set(g.items.filter((i) => i.item === 'prop').map((i) => i.spec.id));
-    g.on.forEach((anchor, aIdx) =>
-      xformWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds, out),
-    );
-  }
-  return { groups: outGroups, ...out };
+  furn: StyleDnaArch,
+): FramedWallLineGroup => {
+  const propIds = new Set(g.items.filter((i) => i.item === 'prop').map((i) => i.spec.id));
+  return {
+    id: g.id,
+    kind: 'wall_line',
+    anchors: g.on.map((anchor, aIdx) =>
+      frameWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds, furn),
+    ),
+  };
+};
+
+const xformGroup = (
+  g: InteriorGroupAst,
+  f: FrameTransform,
+  room: StructureRoomMeta,
+  localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
+  furn: StyleDnaArch,
+): FramedInteriorGroup => {
+  if (g.kind === 'wall_line') return frameWallLineGroup(g, f, room, localRoom, furn);
+  const focal: FramedFocalGroup = { ...g, kind: g.kind };
+  return isIdentityFrame(f) ? focal : xformGroupAst(focal, f, room);
 };
 
 /** Transforms a deferred InteriorRoomOp by its owning prefab placement frame. */
@@ -397,11 +462,13 @@ export const transformInteriorOpByFrame = (
   f: FrameTransform,
   room: StructureRoomMeta,
 ): FramedInteriorRoomOp => {
-  const { op: _kind, ...roomOp } = op;
+  const { op: _kind, dna: authoredDna, ...roomOp } = op;
+  const dna = parseClosedStyleDna(authoredDna ?? { arch: 'rustic' });
   const identity = isIdentityFrame(f);
   const localRoom = identity ? room : unframeRoomBounds(room, f);
   const volumes = op.volumes.map((v) => xformVolumeAst(v, f, room, localRoom));
-  if (identity) return { ...roomOp, volumes };
+  const groups = op.groups.map((g) => xformGroup(g, f, room, localRoom, dna.furn));
+  if (identity) return { ...roomOp, dna, volumes, groups };
   const sun = op.sunShaft;
   const sunDir = sun?.sun_dir
     ? (() => {
@@ -409,17 +476,14 @@ export const transformInteriorOpByFrame = (
         return [lx, sun.sun_dir[1], lz] as const;
       })()
     : undefined;
-  const wl = xformWallLineGroups(op.groups, f, room, localRoom);
   return {
     ...roomOp,
-    volumes: [...volumes, ...wl.volumes],
-    groups: wl.groups,
-    props: [...op.props.map((p) => xformPropAst(p, f)), ...wl.props],
+    dna,
+    volumes,
+    groups,
+    props: op.props.map((p) => xformPropAst(p, f)),
     draperies: op.draperies.map((d) => xformDraperyAst(d, f, localRoom)),
-    stories: [
-      ...op.stories.map((s) => (s.facing ? { ...s, facing: transformFacing(s.facing, f) } : s)),
-      ...wl.stories,
-    ],
+    stories: op.stories.map((s) => xformStory(s, f)),
     ...(sun ? { sunShaft: { ...sun, ...(sunDir ? { sun_dir: sunDir } : {}) } } : {}),
   };
 };
