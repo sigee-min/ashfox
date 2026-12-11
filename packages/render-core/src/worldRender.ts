@@ -114,11 +114,70 @@ const buildObservationCamera = (
   return camera;
 };
 
+/**
+ * The direct canvas and the HDR post target differ only in output encoding for
+ * world materials. Keep one linear shader program per material and select the
+ * exact Three.js sRGB transfer at draw time, before blending into the canvas.
+ */
+class ObservationOutput {
+  private readonly srgb = { value: false };
+  private readonly bound = new WeakMap<THREE.Material, THREE.Material['onBeforeCompile']>();
+
+  bind(material: THREE.Material): void {
+    if (this.bound.get(material) === material.onBeforeCompile) return;
+    const compile = material.onBeforeCompile;
+    const key = material.customProgramCacheKey();
+    const wrapped: THREE.Material['onBeforeCompile'] = (shader, renderer) => {
+      compile.call(material, shader, renderer);
+      if (!shader.fragmentShader.includes('#include <colorspace_fragment>')) return;
+      shader.uniforms.uAshfoxObservationSrgb = this.srgb;
+      shader.fragmentShader =
+        'uniform bool uAshfoxObservationSrgb;\n' +
+        shader.fragmentShader.replace(
+          '#include <colorspace_fragment>',
+          '#include <colorspace_fragment>\nif (uAshfoxObservationSrgb) gl_FragColor = sRGBTransferOETF(gl_FragColor);',
+        );
+    };
+    material.onBeforeCompile = wrapped;
+    material.customProgramCacheKey = () => `${key}|observation-output`;
+    material.needsUpdate = true;
+    this.bound.set(material, wrapped);
+  }
+
+  bindRoot(root: THREE.Object3D): void {
+    root.traverse((object) => {
+      if (!(
+        object instanceof THREE.Mesh ||
+        object instanceof THREE.Line ||
+        object instanceof THREE.Points ||
+        object instanceof THREE.Sprite
+      ))
+        return;
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        this.bind(material);
+      }
+    });
+  }
+
+  renderTransparent(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+    this.srgb.value = true;
+    const outputColorSpace = renderer.outputColorSpace;
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      renderer.outputColorSpace = outputColorSpace;
+      this.srgb.value = false;
+    }
+  }
+}
+
 const drawTransparentWorld = (
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
   water: ReturnType<typeof mountAshfoxWorldWater> | undefined,
+  output: ObservationOutput,
 ): void => {
   water?.renderReflection(renderer, scene, camera);
   const sky = scene.getObjectByName('ashfoxWorldSky');
@@ -127,7 +186,7 @@ const drawTransparentWorld = (
   renderer.setClearColor(0x000000, 0);
   camera.layers.enable(2);
   try {
-    renderer.render(scene, camera);
+    output.renderTransparent(renderer, scene, camera);
   } finally {
     camera.layers.disable(2);
     if (sky) sky.visible = true;
@@ -210,6 +269,7 @@ const createRainStreaks = (
   camera: THREE.PerspectiveCamera,
   rain: number,
   windSpeed: number,
+  material: THREE.LineBasicMaterial,
 ): THREE.LineSegments | null => {
   if (rain <= 0) return null;
   const count = Math.max(24, Math.round(rain * 320));
@@ -235,12 +295,7 @@ const createRainStreaks = (
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const material = new THREE.LineBasicMaterial({
-    color: 0xd8e4f0,
-    transparent: true,
-    opacity: 0.25 + rain * 0.35,
-    depthWrite: false,
-  });
+  material.opacity = 0.25 + rain * 0.35;
   const lines = new THREE.LineSegments(geometry, material);
   lines.name = 'ashfoxWorldRain';
   lines.frustumCulled = false;
@@ -319,6 +374,13 @@ interface WorldRenderHost {
 
 class ObservationWorld {
   private readonly stage = new ObservationStage();
+  private readonly output = new ObservationOutput();
+  // Keep the rain shader alive when consecutive wet views change only reflections.
+  private readonly rainMaterial = new THREE.LineBasicMaterial({
+    color: 0xd8e4f0,
+    transparent: true,
+    depthWrite: false,
+  });
   private attached = false;
   private lastShadowView?: string;
   private readonly staticShadows: boolean;
@@ -381,7 +443,8 @@ class ObservationWorld {
     const npcs = this.npcs && { archetypes: this.npcs.archetypes, release() {} };
     const life = createWorldLifeController(this.root, this.state?.life, { npcs });
     try {
-      if (!this.attached) {
+      const first = !this.attached;
+      if (first) {
         atmo.attach(this.root, camera);
         this.attached = true;
       } else {
@@ -391,6 +454,7 @@ class ObservationWorld {
       life.update(1, stageName, { x: windSpeed, z: 0 }, camera.position);
       atmo.updateStill(camera);
       onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
+      this.output.bindRoot(first || onPrepared ? this.root : life.group);
       const shadowView = JSON.stringify([
         camera.matrixWorld.elements,
         camera.projectionMatrix.elements,
@@ -414,26 +478,31 @@ class ObservationWorld {
   ): void {
     const { scene, renderer, atmo, post } = this.host;
     const restoreWetness = applyWorldObservationWetness(this.root, look, scene);
-    const rain = createRainStreaks(camera, look.rain, windSpeed);
-    if (rain) scene.add(rain);
+    const rain = createRainStreaks(camera, look.rain, windSpeed, this.rainMaterial);
+    if (rain) {
+      this.output.bind(this.rainMaterial);
+      scene.add(rain);
+    }
     let water: ReturnType<typeof captureWater> | undefined;
     try {
       water = captureWater(this.root, atmo, this.waterMeshes);
+      for (const mesh of this.waterMeshes) this.output.bindRoot(mesh);
       post.setEnabled(!payload.transparent);
-      if (payload.transparent) drawTransparentWorld(renderer, scene, camera, water?.water);
+      if (payload.transparent)
+        drawTransparentWorld(renderer, scene, camera, water?.water, this.output);
       else post.render(camera);
     } finally {
       water?.dispose();
       if (rain) {
         rain.removeFromParent();
         rain.geometry.dispose();
-        (rain.material as THREE.Material).dispose();
       }
       restoreWetness();
     }
   }
 
   dispose(): void {
+    this.rainMaterial.dispose();
     this.npcs?.release();
     disposeObservationWorld(this.root);
   }

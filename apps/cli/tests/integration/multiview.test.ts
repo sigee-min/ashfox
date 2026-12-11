@@ -163,9 +163,9 @@ const checkParity = (world: string, root: string, output: string): void => {
       assert.ok(image.rgba.some((channel, i) => i % 4 === 3 && channel < 255));
     }
   }
-  // The first frame establishes the wet/transparent state; every following view must match
-  // a fresh CLI invocation, including the same-camera dry view and the changed projection.
-  for (const view of VIEWS.slice(1)) {
+  // Every frame must match a fresh CLI invocation, including the wet/transparent first
+  // frame, the same-camera dry view and the changed projection.
+  for (const view of VIEWS) {
     const single = path.join(root, `${view}.png`);
     const result = runCli('render', world, '--view', view, '--output', single);
     assert.equal(result.status, 0, result.stdout + result.stderr);
