@@ -1,6 +1,7 @@
 import { clamp01, smoothstep01 } from '@ashfox/internal-contracts';
 import type { MirrorMode, ShapeSpec, SpriteMask } from '../../project/sprite/contract';
 import { prepareMaskSdf, withClipField, type SdfSample } from './sdf';
+import { badgeHalfExtents } from './sdfBadge';
 
 export interface RasterizedSdf {
   readonly width: number;
@@ -19,6 +20,7 @@ const SCRATCH_STATE = Symbol('sdfScratchState');
 type DirtyBounds = readonly [number, number, number, number];
 
 const EMPTY_BOUNDS: DirtyBounds = [0, 0, 0, 0];
+const COVERAGE_SLOPE = 4;
 
 interface SdfScratchState {
   readonly sdf: Float32Array;
@@ -126,13 +128,12 @@ const rectBounds = (
   ];
 };
 
-const ellipseOrBadgeBounds = (
-  shape: Extract<ShapeSpec, { readonly kind: 'ellipse' | 'badge' }>,
+const ellipseBounds = (
+  shape: Extract<ShapeSpec, { readonly kind: 'ellipse' }>,
   width: number,
   height: number,
 ): readonly [number, number, number, number] => {
-  const pad =
-    (shape.rotation ? Math.max(shape.rx, shape.ry) : 0) + (shape.kind === 'badge' ? 6 : 3);
+  const pad = (shape.rotation ? Math.max(shape.rx, shape.ry) : 0) + 3;
   return radialBounds(shape.cx, shape.cy, shape.rx + pad, shape.ry + pad, width, height);
 };
 
@@ -149,8 +150,13 @@ const rawShapeBounds = (
   height: number,
 ): readonly [number, number, number, number] => {
   if (shape.kind === 'rect') return rectBounds(shape, width, height);
-  if (shape.kind === 'ellipse' || shape.kind === 'badge') {
-    return ellipseOrBadgeBounds(shape, width, height);
+  if (shape.kind === 'ellipse') return ellipseBounds(shape, width, height);
+  if (shape.kind === 'badge') {
+    // Round the level set out to whole pixels to include every subpixel sample.
+    const [rx, ry] = badgeHalfExtents(shape, 0.5 / COVERAGE_SLOPE);
+    // A retained clip field also needs neighboring centers for bilinear sampling.
+    const clipSamplePad = 2;
+    return radialBounds(shape.cx, shape.cy, rx + clipSamplePad, ry + clipSamplePad, width, height);
   }
   if (shape.kind === 'ring' || shape.kind === 'arc') {
     const r = shape.radius + shape.thickness * 0.5 + 3;
@@ -204,7 +210,7 @@ const supersample4x4 = (
   for (let iy = 0; iy < 4; iy += 1) {
     const sy = y + (iy + 0.5) * 0.25;
     for (let ix = 0; ix < 4; ix += 1) {
-      sum += clamp01(0.5 - sample(x + (ix + 0.5) * 0.25, sy).dist * 4.0);
+      sum += clamp01(0.5 - sample(x + (ix + 0.5) * 0.25, sy).dist * COVERAGE_SLOPE);
     }
   }
   return sum * 0.0625;

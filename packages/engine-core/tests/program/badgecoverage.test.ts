@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
+import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
+import { rasterizeSdfLayer, shapeBounds } from '../../src/compiler/sprite/shapes';
+import { BADGE_VARIANTS, type MirrorMode, type ShapeSpec } from '../../src/project/sprite/contract';
+
+type Badge = Extract<ShapeSpec, { kind: 'badge' }>;
+
+const thinGlyph: Badge = {
+  kind: 'badge',
+  variant: 'glyph',
+  text: '2',
+  cx: 17.25,
+  cy: 24.75,
+  rx: 9,
+  ry: 6,
+  rotation: -32,
+  stroke: 0.25,
+};
+const thinChevron: Badge = {
+  kind: 'badge',
+  variant: 'chevron',
+  cx: 44.75,
+  cy: 36.25,
+  rx: 10,
+  ry: 7,
+  rotation: 45,
+  stroke: 0.5,
+};
+
+const thinSprite = compileSpriteDocument({
+  masks: [],
+  materials: [{ id: 'ink', ramp: { mode: 'explicit', colors: ['#223344', '#557799', '#99bbdd'] } }],
+  item: {
+    id: 'thin_badges',
+    canvas: [64, 64],
+    profile: 'item',
+    layers: [thinGlyph, thinChevron].map((shape, i) => ({
+      id: `badge_${i}`,
+      op: 'shape',
+      material: 'ink',
+      shade: { form: 'flat' },
+      shape,
+    })),
+  },
+});
+assert.ok(thinSprite.ok, thinSprite.ok ? '' : JSON.stringify(thinSprite.diagnostics));
+assert.equal(
+  thinSprite.products[0]!.receipt.pngHash,
+  'sha256:da88a73928bdbf607faac87b80421c0163fa791755f9d9140d8da6b81b7d78e1',
+);
+
+const assertCoverage = (shape: Badge, mirror: MirrorMode = 'none', feather = 0): void => {
+  const width = 96;
+  const height = 80;
+  const sample = (x: number, y: number) => evalShapeSdf(shape, x, y, width, height, mirror);
+  const bounds = shapeBounds(shape, width, height, mirror, feather);
+  const bounded = rasterizeSdfLayer(sample, width, height, bounds, null, 0, feather);
+  const full = rasterizeSdfLayer(sample, width, height, [0, 0, width, height], null, 0, feather);
+  const label = JSON.stringify({ shape, mirror, feather });
+  assert.ok(
+    full.coverage.some((value) => value > 0),
+    label,
+  );
+  const [x0, y0, x1, y1] = full.bounds;
+  assert.ok(bounds[0] <= x0 && bounds[1] <= y0 && bounds[2] >= x1 && bounds[3] >= y1, label);
+  assert.equal(
+    Buffer.compare(Buffer.from(bounded.coverage.buffer), Buffer.from(full.coverage.buffer)),
+    0,
+    label,
+  );
+};
+
+assertCoverage(thinGlyph);
+assertCoverage(thinChevron);
+
+// Both strokes extend beyond the former fixed padding while remaining well inside the canvas.
+assertCoverage({ ...thinGlyph, cx: 47.75, cy: 39.5, rx: 11, ry: 3, rotation: 26, stroke: 8 });
+assertCoverage(
+  { ...thinChevron, cx: 48.25, cy: 39.75, rx: 3, ry: 12, rotation: -64, stroke: 8 },
+  'none',
+  2,
+);
+
+// Minimum radius, maximum authored stroke, quarter turn, mirror, and canvas edges.
+assertCoverage(
+  { ...thinGlyph, cx: 3.25, cy: 39.5, rx: 0.5, ry: 19, rotation: 90, stroke: 96 },
+  'x',
+);
+assertCoverage(
+  { ...thinChevron, cx: 24.25, cy: 74.75, rx: 18, ry: 0.5, rotation: 0, stroke: 1.5 },
+  'xy',
+);
+assertCoverage({ ...thinChevron, cx: -31.25, cy: 39.75, rx: 3, ry: 11, rotation: 90, stroke: 10 });
+
+// At this aspect ratio the subpixel coverage halo spans several horizontal pixels.
+assertCoverage({ ...thinGlyph, text: '-', cx: 48.125, cy: 40.125, rx: 22, ry: 0.5, rotation: 0 });
+
+// Compare the retained badge clip field with a full-canvas field at the subpixel boundary.
+const clipBadge: Badge = { ...thinGlyph, text: '-', cx: 48.125, cy: 40.125, rotation: 0 };
+const clipSample = (x: number, y: number) => evalShapeSdf(clipBadge, x, y, 96, 80, 'none');
+const clipBounds = shapeBounds(clipBadge, 96, 80, 'none');
+const canvasBounds = [0, 0, 96, 80] as const;
+const clipCoverage = (bounds: typeof clipBounds): Buffer => {
+  const { sdf } = rasterizeSdfLayer(clipSample, 96, 80, bounds);
+  const painted = rasterizeSdfLayer(() => ({ dist: -2 }), 96, 80, canvasBounds, sdf);
+  return Buffer.from(painted.coverage.buffer);
+};
+assert.equal(Buffer.compare(clipCoverage(clipBounds), clipCoverage(canvasBounds)), 0);
+
+// Default stroke and the coverage halo must also scale with the axes.
+for (const variant of BADGE_VARIANTS) {
+  assertCoverage({
+    kind: 'badge',
+    variant,
+    ...(variant === 'glyph' ? { text: '+' } : {}),
+    cx: 47.125,
+    cy: 39.375,
+    rx: 28,
+    ry: 0.5,
+    rotation: 13,
+  });
+}
