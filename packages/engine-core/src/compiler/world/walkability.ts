@@ -92,8 +92,13 @@ type FortWall = NonNullable<
   NonNullable<WorldCompiledSettlement['village']>['fortification']
 >['wallSegments'][number];
 
+interface PlacementBlocker {
+  readonly placement: SettlementPlacement;
+  readonly settlement: WorldCompiledSettlement;
+}
+
 interface BlockerCell {
-  readonly placements: SettlementPlacement[];
+  readonly placements: PlacementBlocker[];
   readonly towers: FortTower[];
   readonly walls: FortWall[];
 }
@@ -141,7 +146,8 @@ const getBlockerGrid = (
   for (const s of settlements) {
     for (const p of s.placements) {
       const b = placementBounds(p);
-      addToBlockerRect(grid, b.minX, b.maxX, b.minZ, b.maxZ, (c) => c.placements.push(p));
+      const blocker = { placement: p, settlement: s };
+      addToBlockerRect(grid, b.minX, b.maxX, b.minZ, b.maxZ, (c) => c.placements.push(blocker));
     }
     const fort = s.village?.fortification;
     if (!fort) continue;
@@ -171,6 +177,40 @@ const getBlockerGrid = (
   return grid;
 };
 
+const blockerCellAt = (grid: ReadonlyMap<number, BlockerCell>, wx: number, wz: number) =>
+  grid.get(blockerCellKey(Math.floor(wx / BLOCKER_CELL_SIZE), Math.floor(wz / BLOCKER_CELL_SIZE)));
+
+const hasPlacementBlocker = (
+  cell: BlockerCell,
+  wx: number,
+  wz: number,
+  insetM: number,
+  settlement?: WorldCompiledSettlement,
+): boolean => {
+  for (const blocker of cell.placements) {
+    if (
+      (!settlement || blocker.settlement === settlement) &&
+      isPointInPlacement(blocker.placement, wx, wz, -insetM)
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** Reuses the nav blocker grid for inward-toleranced footprint tests, excluding fortifications. */
+export const createPlacementBlockerQuery = (
+  settlements: readonly WorldCompiledSettlement[],
+  insetM: number,
+): ((wx: number, wz: number, settlement?: WorldCompiledSettlement) => boolean) => {
+  if (!(insetM >= 0)) throw new RangeError('Placement blocker inset must be nonnegative.');
+  const grid = getBlockerGrid(settlements);
+  return (wx, wz, settlement) => {
+    const cell = blockerCellAt(grid, wx, wz);
+    return cell !== undefined && hasPlacementBlocker(cell, wx, wz, insetM, settlement);
+  };
+};
+
 const distToSeg2Sq = (
   wx: number,
   wz: number,
@@ -193,13 +233,9 @@ const isCellBlockedByBuilding = (
   settlements: readonly WorldCompiledSettlement[],
 ): boolean => {
   if (settlements.length === 0) return false;
-  const cell = getBlockerGrid(settlements).get(
-    blockerCellKey(Math.floor(wx / BLOCKER_CELL_SIZE), Math.floor(wz / BLOCKER_CELL_SIZE)),
-  );
+  const cell = blockerCellAt(getBlockerGrid(settlements), wx, wz);
   if (!cell) return false;
-  for (let i = 0; i < cell.placements.length; i += 1) {
-    if (isPointInPlacement(cell.placements[i]!, wx, wz)) return true;
-  }
+  if (hasPlacementBlocker(cell, wx, wz, 0)) return true;
   for (let i = 0; i < cell.towers.length; i += 1) {
     const t = cell.towers[i]!;
     const dx = wx - t.pos[0];

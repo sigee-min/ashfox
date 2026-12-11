@@ -9,7 +9,6 @@ import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
 import { placementCorners } from '../../compiler/world/footprint';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
 import { createScatterPolicy } from '../../compiler/world/scatter';
-import { sampleRoadTunnelFloorAt } from '../../compiler/world/tunnelRoute';
 import { auditVillageSettlements } from '../../compiler/world/village';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import { checkChunkDrawBudget } from './drawBudget';
@@ -18,7 +17,11 @@ import {
   checkWorldChunkByteBudget,
   checkWorldQuantAndDraws,
 } from './chunkPerf';
-import { collectCivilAuditGates, type CivilAuditGateId } from './civilAudit';
+import {
+  collectCivilAuditGates,
+  createCivilPathQueries,
+  type CivilAuditGateId,
+} from './civilAudit';
 import { checkNavGrounding, checkRoadCrossings } from './navigation';
 import { collectSettlementHardGates, type SettlementAuditGateId } from './settlementGates';
 
@@ -124,12 +127,14 @@ const checkPadClearance = (product: WorldProduct) => {
   };
 };
 
-const checkRoadSlopes = (product: WorldProduct) => {
+const checkRoadSlopes = (
+  product: WorldProduct,
+  sampleTunnel: ReturnType<typeof createCivilPathQueries>['sampleTunnel'],
+) => {
   const hf = product.heightfield;
   const bad: string[] = [];
   let maxRatio = 0;
   const skipDeck = (x: number, z: number) => Boolean(findBridgeDeckAt(product.bridges, x, z));
-  const sampleTunnel = (x: number, z: number) => sampleRoadTunnelFloorAt(product.caves, x, z);
   for (const r of product.roads) {
     if (r.routeKind === 'ferry') continue;
     const slope = measureRoadTerrainSlope(
@@ -374,8 +379,9 @@ const checkVillageWalkability = (product: WorldProduct): WorldAuditGateResult =>
 };
 
 const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
+  const civilQueries = createCivilPathQueries(product);
   const pad = checkPadClearance(product);
-  const road = checkRoadSlopes(product);
+  const road = checkRoadSlopes(product, civilQueries.sampleTunnel);
   const scatter = checkScatterAvoidance(product);
   const integrity = checkHeightIntegrity(product);
   const budget = checkChunkDrawBudget(product, bundle);
@@ -404,7 +410,7 @@ const collectWorldGates = (product: WorldProduct, bundle?: WorldGltfBundle) => {
     checkNavGrounding(product),
     checkVillageWalkability(product),
     ...collectSettlementHardGates(product),
-    ...collectCivilAuditGates(product),
+    ...collectCivilAuditGates(product, civilQueries),
   ];
   const metrics = {
     maxPadClearanceDelta: pad.maxDelta,

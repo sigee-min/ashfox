@@ -1,5 +1,6 @@
-import type { WorldCompiledCave } from './contract';
+import type { WorldCaveSegment, WorldCompiledCave } from './contract';
 import { sampleGridBilinear } from './noise';
+import { WorldReachTieredBins } from './spatialBins';
 
 export interface TunnelShortcutEdge {
   readonly name: string;
@@ -132,46 +133,106 @@ export const isInsideTunnelOverburden = (
   return false;
 };
 
-/** Samples compiled cave floor Y for road slope QA across `connectRoads` through-tunnels. */
+type RoadTunnelFloorSampler = (wx: number, wz: number) => number | null;
+
+type Xz = readonly [number, number];
+
+interface RoadTunnelSpine {
+  readonly order: number;
+  readonly reach: number;
+  readonly first: Xz;
+  readonly second: Xz;
+  readonly last: Xz;
+  readonly prevLast: Xz;
+}
+
+interface RoadTunnelSample {
+  readonly spine: RoadTunnelSpine;
+  readonly segment: WorldCaveSegment;
+}
+
+const centerXz = (s: WorldCaveSegment): Xz => [s.center[0], s.center[2]];
+
+const buildRoadTunnelIndex = (
+  caves: readonly WorldCompiledCave[],
+): WorldReachTieredBins<RoadTunnelSample> => {
+  const bins = new WorldReachTieredBins<RoadTunnelSample>(16);
+  for (const [order, c] of caves.entries()) {
+    if (!c.connectRoads || !c.exit) continue;
+    const mainSegs = c.segments.filter((s) => !s.branchId);
+    if (mainSegs.length < 2) continue;
+    const spine: RoadTunnelSpine = {
+      order,
+      reach: c.radius + 2.5,
+      first: centerXz(mainSegs[0]!),
+      second: centerXz(mainSegs[1]!),
+      last: centerXz(mainSegs[mainSegs.length - 1]!),
+      prevLast: centerXz(mainSegs[mainSegs.length - 2]!),
+    };
+    for (const segment of mainSegs) {
+      const [x, , z] = segment.center;
+      bins.add(x, z, spine.reach, { spine, segment });
+    }
+  }
+  return bins;
+};
+
+const isInsideRoadTunnel = (spine: RoadTunnelSpine, wx: number, wz: number): boolean =>
+  isInsideSpineHalfPlanes(wx, wz, spine.first, spine.second, spine.last, spine.prevLast, 0);
+
+const sampleTunnelIndex = (
+  bins: WorldReachTieredBins<RoadTunnelSample>,
+  spans: readonly number[],
+  wx: number,
+  wz: number,
+): number | null => {
+  let bestOrder = Infinity;
+  let bestD = Infinity;
+  let bestY: number | null = null;
+  for (const span of spans) {
+    const candidates = bins.queryTier(span, {
+      minX: wx - span,
+      maxX: wx + span,
+      minZ: wz - span,
+      maxZ: wz + span,
+    });
+    for (const { spine, segment } of candidates) {
+      if (spine.order > bestOrder) continue;
+      const [x, , z] = segment.center;
+      const d = Math.hypot(wx - x, wz - z);
+      if (!(d <= spine.reach) || (spine.order === bestOrder && d >= bestD)) continue;
+      if (!isInsideRoadTunnel(spine, wx, wz)) continue;
+      // Cave precedence is authored order, not nearest cave. Within a cave the
+      // tier's stable insertion order preserves the first sample on a distance tie.
+      bestOrder = spine.order;
+      bestD = d;
+      bestY = segment.floorY;
+    }
+  }
+  return bestY;
+};
+
+const ROAD_TUNNEL_SAMPLERS = new WeakMap<readonly WorldCompiledCave[], RoadTunnelFloorSampler>();
+
+/** Compiles the immutable main-spine query once per cave inventory. */
+export const getRoadTunnelFloorSampler = (
+  caves: readonly WorldCompiledCave[],
+): RoadTunnelFloorSampler => {
+  const cached = ROAD_TUNNEL_SAMPLERS.get(caves);
+  if (cached) return cached;
+  const bins = buildRoadTunnelIndex(caves);
+  const spans = bins.spansFrom(0);
+  const sample: RoadTunnelFloorSampler = (wx, wz) => sampleTunnelIndex(bins, spans, wx, wz);
+  ROAD_TUNNEL_SAMPLERS.set(caves, sample);
+  return sample;
+};
+
+/** Samples compiled cave floor Y across `connectRoads` through-tunnels. */
 export const sampleRoadTunnelFloorAt = (
   caves: readonly WorldCompiledCave[],
   wx: number,
   wz: number,
-): number | null => {
-  for (const c of caves) {
-    if (!c.connectRoads || !c.exit) continue;
-    const mainSegs = c.segments.filter((s) => !s.branchId);
-    if (mainSegs.length < 2) continue;
-    const first = mainSegs[0]!.center;
-    const second = mainSegs[1]!.center;
-    const prevLast = mainSegs[mainSegs.length - 2]!.center;
-    const last = mainSegs[mainSegs.length - 1]!.center;
-    if (
-      !isInsideSpineHalfPlanes(
-        wx,
-        wz,
-        [first[0], first[2]],
-        [second[0], second[2]],
-        [last[0], last[2]],
-        [prevLast[0], prevLast[2]],
-        0,
-      )
-    ) {
-      continue;
-    }
-    let bestD = Infinity;
-    let bestY = 0;
-    for (const s of mainSegs) {
-      const d = Math.hypot(wx - s.center[0], wz - s.center[2]);
-      if (d < bestD) {
-        bestD = d;
-        bestY = s.floorY;
-      }
-    }
-    if (bestD <= c.radius + 2.5) return bestY;
-  }
-  return null;
-};
+): number | null => getRoadTunnelFloorSampler(caves)(wx, wz);
 
 interface TunnelCandidate {
   readonly inLeg: [number, number][];

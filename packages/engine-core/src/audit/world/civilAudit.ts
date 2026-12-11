@@ -1,11 +1,6 @@
-import type {
-  WorldCompiledPlacement,
-  WorldCompiledSettlement,
-  WorldProduct,
-} from '../../compiler/world/contract';
-import { isPointInPlacement } from '../../compiler/world/footprint';
+import type { WorldCompiledSettlement, WorldProduct } from '../../compiler/world/contract';
 import { distToPolyline2d } from '../../compiler/world/landUse';
-import { sampleRoadTunnelFloorAt } from '../../compiler/world/tunnelRoute';
+import { getRoadTunnelFloorSampler } from '../../compiler/world/tunnelRoute';
 import { isWorldPropAsset, propSpecOf } from '../../compiler/world/village/propCatalog';
 import {
   VILLAGE_TREE_DENSITY,
@@ -16,7 +11,12 @@ import {
   villageTreeSpaceOf,
   type VillageTreeSpaceKind,
 } from '../../compiler/world/village/villageTrees';
-import { isWaterCell, navSurfaceY, worldGridIndex } from '../../compiler/world/walkability';
+import {
+  createPlacementBlockerQuery,
+  isWaterCell,
+  navSurfaceY,
+  worldGridIndex,
+} from '../../compiler/world/walkability';
 
 export type CivilAuditGateId =
   | 'civil_1m_walkability'
@@ -40,8 +40,16 @@ const suitsModernEra = (p: { readonly asset: string; readonly kind: string }): b
 
 const MAX_1M_STEP_DELTA = 1.05;
 
-const collectBuildingFootprints = (s: WorldCompiledSettlement): readonly WorldCompiledPlacement[] =>
-  s.placements;
+/** Shared immutable spatial queries for the road-slope and civil walkability gates. */
+interface CivilPathQueries {
+  readonly sampleTunnel: ReturnType<typeof getRoadTunnelFloorSampler>;
+  readonly hasFootprint: ReturnType<typeof createPlacementBlockerQuery>;
+}
+
+export const createCivilPathQueries = (product: WorldProduct): CivilPathQueries => ({
+  sampleTunnel: getRoadTunnelFloorSampler(product.caves),
+  hasFootprint: createPlacementBlockerQuery(product.settlements, 0.25),
+});
 
 const isInsideStairZone = (s: WorldCompiledSettlement, x: number, z: number): boolean =>
   (s.village?.staircases ?? []).some((st) => {
@@ -56,7 +64,7 @@ const checkPolylineWalkSteps = (
   product: WorldProduct,
   label: string,
   pts: readonly (readonly [number, number, number])[],
-  footprints: readonly WorldCompiledPlacement[],
+  queries: CivilPathQueries,
   stairCheck?: WorldCompiledSettlement,
   bad: string[] = [],
 ): void => {
@@ -66,13 +74,12 @@ const checkPolylineWalkSteps = (
     const ds = Math.hypot(b[0] - a[0], b[2] - a[2]);
     if (ds < 0.25) continue;
     const steps = Math.max(1, Math.ceil(ds));
-    let prevY =
-      sampleRoadTunnelFloorAt(product.caves, a[0], a[2]) ?? navSurfaceY(product, a[0], a[2]);
+    let prevY = queries.sampleTunnel(a[0], a[2]) ?? navSurfaceY(product, a[0], a[2]);
     for (let k = 1; k <= steps; k += 1) {
       const t = k / steps;
       const sx = a[0] + (b[0] - a[0]) * t;
       const sz = a[2] + (b[2] - a[2]) * t;
-      const y = sampleRoadTunnelFloorAt(product.caves, sx, sz) ?? navSurfaceY(product, sx, sz);
+      const y = queries.sampleTunnel(sx, sz) ?? navSurfaceY(product, sx, sz);
       if (
         Math.abs(y - prevY) > MAX_1M_STEP_DELTA &&
         !(stairCheck && isInsideStairZone(stairCheck, sx, sz))
@@ -80,7 +87,7 @@ const checkPolylineWalkSteps = (
         bad.push(`${label}:step_${i}`);
         break;
       }
-      if (footprints.some((fp) => isPointInPlacement(fp, sx, sz, -0.25))) {
+      if (queries.hasFootprint(sx, sz, stairCheck)) {
         bad.push(`${label}:collision_${i}`);
         break;
       }
@@ -90,17 +97,18 @@ const checkPolylineWalkSteps = (
 };
 
 /** Hard gate: 1m maximum vertical step height & zero building collisions along roads and streets. */
-const checkCivilWalkability = (product: WorldProduct): CivilAuditGateResult => {
-  const allFootprints = product.settlements.flatMap(collectBuildingFootprints);
+const checkCivilWalkability = (
+  product: WorldProduct,
+  queries: CivilPathQueries,
+): CivilAuditGateResult => {
   const bad: string[] = [];
   for (const r of product.roads) {
     if (r.routeKind === 'ferry') continue;
-    checkPolylineWalkSteps(product, `road:${r.name}`, r.points, allFootprints, undefined, bad);
+    checkPolylineWalkSteps(product, `road:${r.name}`, r.points, queries, undefined, bad);
   }
   for (const s of product.settlements) {
-    const fp = collectBuildingFootprints(s);
     for (const lane of s.village?.lanes ?? []) {
-      checkPolylineWalkSteps(product, `${s.name}:${lane.id}`, lane.points, fp, s, bad);
+      checkPolylineWalkSteps(product, `${s.name}:${lane.id}`, lane.points, queries, s, bad);
     }
   }
   const unique = [...new Set(bad)].slice(0, 12);
@@ -262,8 +270,11 @@ const checkVillageTreeDensity = (product: WorldProduct): CivilAuditGateResult =>
 };
 
 /** Collects all 5 civil-engineering audit hard gates. */
-export const collectCivilAuditGates = (product: WorldProduct): readonly CivilAuditGateResult[] => [
-  checkCivilWalkability(product),
+export const collectCivilAuditGates = (
+  product: WorldProduct,
+  queries: CivilPathQueries,
+): readonly CivilAuditGateResult[] => [
+  checkCivilWalkability(product, queries),
   checkOrphanBridges(product),
   checkFloodedCivilSurfaces(product),
   checkEraPurity(product),
