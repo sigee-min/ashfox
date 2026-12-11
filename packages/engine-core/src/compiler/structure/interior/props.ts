@@ -21,6 +21,7 @@ import {
   buildTableBoxes,
   finalizeLocalBoxes,
   materialsForStyle,
+  resolvePropPose,
   signedSeed,
   type JoinEdges,
   type LocalBoxDraft,
@@ -278,31 +279,35 @@ const buildDiningChairs = (
   diningChairPoses(spec).forEach((pose, idx) => {
     const chairId = `${spec.id}:chair_${idx}`;
     const j = computeOrganicTransform(seed, chairId, organic, undefined, true);
-    const origin16: Vec3 = [
-      (pose.cx - 0.5) * SUBVOXEL_UNITS_PER_BLOCK + j.offset_x_16,
-      spec.at[1] * SUBVOXEL_UNITS_PER_BLOCK,
-      (pose.cz - 0.5) * SUBVOXEL_UNITS_PER_BLOCK + j.offset_z_16,
-    ];
     const organicYaw =
       Math.abs(j.rotation_y_deg) < 4 && organic >= 0.5
         ? 12 * (idx % 2 === 0 ? 1 : -1)
         : j.rotation_y_deg;
+    const resolved = resolvePropPose(
+      [pose.cx - 0.5, spec.at[1], pose.cz - 0.5],
+      SUBVOXEL_UNITS_PER_BLOCK,
+      SUBVOXEL_UNITS_PER_BLOCK,
+      pose.facing,
+      j.offset_x_16,
+      j.offset_z_16,
+      pose.remDeg + organicYaw,
+    );
     boxes.push(
       ...finalizeLocalBoxes(
         chairId,
         buildChairBoxes(mat, false),
-        origin16,
-        16,
-        16,
+        resolved.origin16,
+        SUBVOXEL_UNITS_PER_BLOCK,
+        SUBVOXEL_UNITS_PER_BLOCK,
         pose.facing,
-        pose.remDeg + organicYaw,
+        resolved.rotationYDeg,
         spec.zone_id,
       ),
     );
     hooks.push({
       kind: 'sit',
       id: `${chairId}:sit`,
-      position: [pose.cx, spec.at[1], pose.cz],
+      position: resolved.anchorPos,
       facing: pose.facing,
       seat_height_16: 8.5,
       prop_id: chairId,
@@ -397,18 +402,15 @@ const collectPropHooks = (
 
 const buildCustomMounts = (
   spec: InteriorPropSpec,
-  origin16: Vec3,
-  w16: number,
-  d16: number,
+  pivot16: Vec3,
   rotDeg: number,
 ): readonly CustomPropMount[] => {
   if (!spec.asset_alias && spec.kind !== 'custom_prop') return [];
-  const [rw16, rd16] = spec.facing === 'east' || spec.facing === 'west' ? [d16, w16] : [w16, d16];
   return [
     {
       id: spec.id,
       asset_alias: spec.asset_alias ?? spec.id,
-      at_16: [origin16[0] + rw16 / 2, origin16[1], origin16[2] + rd16 / 2],
+      at_16: pivot16,
       mount_on: spec.mount_on ?? 'floor',
       facing: spec.facing,
       rotation_y_deg: rotDeg,
@@ -438,29 +440,30 @@ export const compileInteriorProp = (
     hasPropRole(spec.kind, 'movable_seat'),
     hasPropRole(spec.kind, 'casual_floor_jitter'),
   );
-  const origin16: Vec3 = [
-    spec.at[0] * SUBVOXEL_UNITS_PER_BLOCK + tr.offset_x_16,
-    spec.at[1] * SUBVOXEL_UNITS_PER_BLOCK,
-    spec.at[2] * SUBVOXEL_UNITS_PER_BLOCK + tr.offset_z_16,
-  ];
+  const resolved = resolvePropPose(
+    spec.at,
+    w16,
+    d16,
+    spec.facing,
+    tr.offset_x_16,
+    tr.offset_z_16,
+    tr.rotation_y_deg,
+  );
   const drafts = definition.build({ spec, w16, d16, mat, joins, style: arch, seed });
   const boxes = [
     ...finalizeLocalBoxes(
       spec.id,
       drafts,
-      origin16,
+      resolved.origin16,
       w16,
       d16,
       spec.facing,
-      tr.rotation_y_deg,
+      resolved.rotationYDeg,
       spec.zone_id,
     ),
-    ...buildOrganicDetailBoxes(spec, origin16, w16, mat, organic, seed),
+    ...buildOrganicDetailBoxes(spec, resolved.origin16, w16, mat, organic, seed),
   ].map((b) => (definition.tagAll ? { ...b, semantic_tag: spec.kind } : b));
-  const [fw, fd] = spec.facing === 'east' || spec.facing === 'west' ? [dB, wB] : [wB, dB];
-  const hooks = [
-    ...collectPropHooks(spec, [spec.at[0] + fw / 2, spec.at[1], spec.at[2] + fd / 2], mat),
-  ];
+  const hooks = [...collectPropHooks(spec, resolved.anchorPos, mat)];
   if (spec.kind === 'dining_set') {
     const chairs = buildDiningChairs(spec, styleDna, seed, organic);
     boxes.push(...chairs.boxes);
@@ -468,9 +471,9 @@ export const compileInteriorProp = (
   }
   return {
     boxes,
-    custom_mounts: buildCustomMounts(spec, origin16, w16, d16, tr.rotation_y_deg),
+    custom_mounts: buildCustomMounts(spec, resolved.pivot16, resolved.rotationYDeg),
     hooks,
-    surface_y_16: origin16[1] + propSurfaceHeight16(spec.kind, spec.mount_on),
+    surface_y_16: resolved.origin16[1] + propSurfaceHeight16(spec.kind, spec.mount_on),
   };
 };
 

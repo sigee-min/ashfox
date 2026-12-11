@@ -3,6 +3,7 @@ import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import {
   DEFAULT_MOOD_BY_ARCH,
+  SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorRenderLayer,
   type StyleDnaArch,
   type StyleDnaMood,
@@ -169,6 +170,52 @@ const MICRO_DETAIL_PREFIXES = [
 const isMicroDetailTag = (tag: string): boolean =>
   MICRO_DETAIL_PREFIXES.some((p) => tag.startsWith(p));
 
+const resolveBoxPivot16 = (
+  origin16: Vec3,
+  w16: number,
+  d16: number,
+  facing: CardinalFacing,
+): Vec3 => {
+  const rotW = facing === 'east' || facing === 'west' ? d16 : w16;
+  const rotD = facing === 'east' || facing === 'west' ? w16 : d16;
+  return [origin16[0] + rotW / 2, origin16[1], origin16[2] + rotD / 2];
+};
+
+interface ResolvedPropPose {
+  readonly origin16: Vec3;
+  readonly pivot16: Vec3;
+  readonly anchorPos: Vec3;
+  readonly rotationYDeg: number;
+}
+
+/** Resolves a prop's post-translation 1/16 origin, geometry pivot, and block-space hook anchor. */
+export const resolvePropPose = (
+  baseAt: Vec3,
+  w16: number,
+  d16: number,
+  facing: CardinalFacing,
+  offsetX16: number,
+  offsetZ16: number,
+  rotationYDeg: number,
+): ResolvedPropPose => {
+  const origin16: Vec3 = [
+    baseAt[0] * SUBVOXEL_UNITS_PER_BLOCK + offsetX16,
+    baseAt[1] * SUBVOXEL_UNITS_PER_BLOCK,
+    baseAt[2] * SUBVOXEL_UNITS_PER_BLOCK + offsetZ16,
+  ];
+  const pivot16 = resolveBoxPivot16(origin16, w16, d16, facing);
+  return {
+    origin16,
+    pivot16,
+    anchorPos: [
+      pivot16[0] / SUBVOXEL_UNITS_PER_BLOCK,
+      pivot16[1] / SUBVOXEL_UNITS_PER_BLOCK,
+      pivot16[2] / SUBVOXEL_UNITS_PER_BLOCK,
+    ],
+    rotationYDeg,
+  };
+};
+
 export const finalizeLocalBoxes = (
   id: string,
   drafts: readonly LocalBoxDraft[],
@@ -179,9 +226,7 @@ export const finalizeLocalBoxes = (
   rotationYDeg = 0,
   zoneId?: string,
 ): readonly SubVoxelBoxIR[] => {
-  const rotW = facing === 'east' || facing === 'west' ? d16 : w16;
-  const rotD = facing === 'east' || facing === 'west' ? w16 : d16;
-  const pivot: Vec3 = [origin16[0] + rotW / 2, origin16[1], origin16[2] + rotD / 2];
+  const pivot = resolveBoxPivot16(origin16, w16, d16, facing);
   return drafts.map((b, idx) => {
     const a = rotatePt(b.from, w16, d16, facing);
     const c = rotatePt(b.to, w16, d16, facing);
