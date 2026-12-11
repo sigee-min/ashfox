@@ -18,13 +18,14 @@ import { forestCrownIntersectsSettlement, hitsSettlementFootprint } from './land
 import type { WorldCompiledRoad, WorldCompiledSettlement } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
 import {
+  checkStreetPlantingElevation,
   isStreetTreeAsset,
   markStreetTreeGrateCell,
   streetBlockCentre,
   streetTreeSiteViolation,
+  type StreetTreeObstacle,
   type StreetTreeTerrainView,
 } from './village/streetTreeSite';
-import type { Xz } from './village/contract';
 
 /**
  * One tree asset reference: an authored `scatter` rule (with its biomes) or `poi`, or a tree
@@ -180,21 +181,30 @@ export const assertTreePoiClearance = (
   terrain: StreetTreeTerrainView,
   file: string,
 ): void => {
-  const acceptedStreetPois: Xz[] = [];
   const streetHalfSpread = TREE_SCALE_TIERS.street.maxSpreadM * 0.5;
-  for (const p of source.pois) {
+  const poiObstacles: readonly StreetTreeObstacle[] = source.pois.map((p) => ({
+    asset: p.asset,
+    position: p.at,
+    facingDeg: p.facingDeg,
+    scale: p.scale,
+  }));
+  for (const [i, p] of source.pois.entries()) {
     if (forestCrownIntersectsSettlement(p.asset, p.at[0], p.at[2], settlements)) {
       failWorldLayout(file, p.span, `poi ${p.name} forest tree crown outside settlements`, p.asset);
     }
     if (!isStreetTreeAsset(p.asset)) continue;
     const at = streetBlockCentre([p.at[0], p.at[2]]);
     const inSettlement = hitsSettlementFootprint(at[0], at[1], streetHalfSpread, settlements);
-    const violation = streetTreeSiteViolation(at, {
-      settlements,
-      roads,
-      extraTrees: acceptedStreetPois,
-      ...(inSettlement ? { terrain } : {}),
-    });
+    const otherPois = poiObstacles.filter((_, j) => j !== i);
+    const violation =
+      (p.hasExplicitY ? checkStreetPlantingElevation(at, p.at[1], terrain) : null) ??
+      streetTreeSiteViolation(at, {
+        settlements,
+        roads,
+        extraObstacles: otherPois,
+        ...(inSettlement ? { terrain } : {}),
+        ...(p.hasExplicitY ? { groundY: p.at[1] } : {}),
+      });
     if (violation) {
       failWorldLayout(
         file,
@@ -204,6 +214,5 @@ export const assertTreePoiClearance = (
       );
     }
     if (inSettlement) markStreetTreeGrateCell(terrain, at, true);
-    acceptedStreetPois.push(at);
   }
 };

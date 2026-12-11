@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import {
-  distSegmentToPlacementBox,
-  distToPlacementBox,
-  placementsOverlap,
-  type PlacementBox,
-} from '../../src/compiler/world/footprint';
+import { distToPlacementBox } from '../../src/compiler/world/footprint';
 import {
   forestCrownIntersectsSettlement,
   hitsSettlementFootprint,
@@ -17,21 +12,14 @@ import {
   TREE_SPECIES_META,
   type StreetOrCourtyardSpeciesId,
 } from '../../src/compiler/world/treeCatalog';
-import {
-  WORLD_PROP_CATALOG,
-  isWorldPropAsset,
-  propSpecOf,
-} from '../../src/compiler/world/village/propCatalog';
-import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
-import {
-  isStreetTreeAsset,
-  streetBlockCentre,
-  streetTreeSiteViolation,
-} from '../../src/compiler/world/village/streetTreeSite';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import { WORLD_PROP_CATALOG, isWorldPropAsset } from '../../src/compiler/world/village/propCatalog';
+import { streetTreeSiteViolation } from '../../src/compiler/world/village/streetTreeSite';
 import {
   VILLAGE_TREE_DENSITY,
   villageTreeSpaceOf,
 } from '../../src/compiler/world/village/villageTrees';
+import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { planTreeStamp } from '../../src/export/targets/gltf/world/worldTreePlan';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
@@ -40,6 +28,8 @@ import { TOWN_SRC } from '../support/towns';
 import {
   assertSettlementTreeTiers,
   assertShowcaseVillageTrees,
+  auditStreetCrowns,
+  chunkOriginFor,
   densityGateOf,
   villageTrees,
 } from '../support/villagetrees';
@@ -255,92 +245,6 @@ const metro = compileShowcaseWorld('metro_crossing');
 const cbd = compileShowcaseWorld('cbd_towers');
 const street = TREE_SCALE_TIERS.street;
 
-const placedStreetTrees = (product: WorldProduct) => [
-  ...villageTrees(product)
-    .filter(({ p }) => isStreetTreeAsset(p.asset))
-    .map(({ p }) => ({ id: p.id, asset: p.asset, position: p.position })),
-  ...product.pois
-    .filter((p) => isStreetTreeAsset(p.asset))
-    .map((p) => ({ id: `poi:${p.name}`, asset: p.asset, position: p.position })),
-  ...product.scatters
-    .filter((s) => isStreetTreeAsset(s.asset))
-    .map((s, idx) => ({
-      id: `scatter:${s.scatterName}#${idx}`,
-      asset: s.asset,
-      position: s.position,
-    })),
-];
-
-const auditStreetCrowns = (product: WorldProduct): void => {
-  assertSettlementTreeTiers(product);
-  const trees = placedStreetTrees(product);
-  assert.ok(trees.length > 0, `${product.id} plants street trees`);
-  const centres = trees.map((t) => streetBlockCentre([t.position[0], t.position[2]]));
-  const crowns: PlacementBox[] = centres.map(([cx, cz]) => ({
-    position: [cx, 0, cz],
-    facingDeg: 0,
-    footprint: [street.maxSpreadM, street.maxSpreadM],
-  }));
-  const props = product.settlements.flatMap((s) => s.village?.props ?? []);
-  const lamps: PlacementBox[] = props
-    .filter((p) => p.asset === 'modern_streetlight')
-    .map((p) => {
-      const [w, d] = propSpecOf('modern_streetlight').half;
-      return { position: p.position, facingDeg: p.facingDeg, footprint: [w * 2, d * 2] };
-    });
-  const lanes = [
-    ...product.roads.filter((r) => r.routeKind !== 'ferry'),
-    ...product.settlements.flatMap((s) =>
-      (s.village?.lanes ?? []).filter((l) => l.targetAlias === undefined),
-    ),
-  ];
-  const buildings = product.settlements.flatMap((s) => s.placements);
-  for (const [i, t] of trees.entries()) {
-    const crown = crowns[i]!;
-    const [cx, cz] = centres[i]!;
-    assert.ok(
-      buildings.every((b) => !placementsOverlap(crown, b)),
-      `${t.id} clears facades`,
-    );
-    assert.ok(
-      crowns.every((other, j) => i === j || !placementsOverlap(crown, other)),
-      `${t.id} clears neighbouring crowns`,
-    );
-    assert.ok(
-      lamps.every((lamp) => !placementsOverlap(crown, lamp)),
-      `${t.id} clears lamp heads`,
-    );
-    for (const lane of lanes) {
-      for (let k = 1; k < lane.points.length; k += 1) {
-        const [a, b] = [lane.points[k - 1]!, lane.points[k]!];
-        assert.ok(
-          distSegmentToPlacementBox(crown, [a[0], a[2]], [b[0], b[2]]) >= lane.width / 2,
-          `${t.id} clears carriageway`,
-        );
-      }
-    }
-    const plan = planTreeStamp(product, t.asset, Math.floor(cx), Math.floor(cz))!;
-    assert.equal(plan.yEmbed, 0);
-    assert.ok(
-      plan.variant.heightM >= street.minHeightM && plan.variant.heightM <= street.maxHeightM,
-    );
-    const { cells, palette } = plan.variant;
-    for (let j = 0; j < cells.length; j += 4) {
-      if (palette[cells[j + 3]!]!.includes('leaves'))
-        assert.ok(cells[j + 1]! >= street.minClearanceM);
-    }
-    if (hitsSettlementFootprint(cx, cz, street.maxSpreadM * 0.5, product.settlements)) {
-      const hf = product.heightfield;
-      const [gx, gz] = [cx, cz].map((v) => Math.round((v + hf.size / 2) / hf.cellSize));
-      assert.equal(
-        hf.roadSurface[gz! * hf.gridSize + gx!],
-        URBAN_ROAD_SURFACE_CODES.treeGrate,
-        `${t.id} stands in a grate pit`,
-      );
-    }
-  }
-};
-
 auditStreetCrowns(metro);
 auditStreetCrowns(cbd);
 assert.ok(
@@ -442,6 +346,111 @@ expectStreetPoiFail(
   `  poi a { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi b { asset = urban_street_tree; at = (${clearSite[0] + 2}, ${clearSite[1]}); }`,
   /neighbouring tree crown/,
 );
+const URBAN_MIXED_BASE = URBAN_POI_BASE.replace(
+  '  import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;',
+  '  import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;\n  import "../structures/trees/orchard_tree.ashfox" as orchard_tree;',
+);
+expectStreetPoiFail(
+  'mixed-species orchard then street POI',
+  `  poi a { asset = orchard_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi b { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
+  /neighbouring tree crown/,
+  URBAN_MIXED_BASE,
+);
+expectStreetPoiFail(
+  'mixed-species street then orchard POI (reversed order)',
+  `  poi a { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi b { asset = orchard_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
+  /neighbouring tree crown/,
+  URBAN_MIXED_BASE,
+);
+expectStreetPoiFail(
+  'authored lamp then street POI',
+  `  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1.5}, ${clearSite[1]}); }\n  poi b { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
+  /lamp head/,
+);
+expectStreetPoiFail(
+  'street POI then authored lamp (reversed order)',
+  `  poi a { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1.5}, ${clearSite[1]}); }`,
+  /lamp head/,
+);
+const clearGroundY = sampleVoxelColumnElevation(
+  urbanBase.heightfield.heights,
+  urbanBase.heightfield.gridSize,
+  urbanBase.heightfield.size,
+  urbanBase.heightfield.chunkSize,
+  clearSite[0],
+  clearSite[1],
+);
+const withExplicitGroundY = compileStreet(
+  `  poi plaza_linden_y { asset = urban_street_tree; at = (${clearSite[0]}, ${clearGroundY}, ${clearSite[1]}); }`,
+);
+auditStreetCrowns(withExplicitGroundY);
+const [clearOx, clearOz] = chunkOriginFor(withExplicitGroundY, clearSite[0], clearSite[1]);
+const stampedGroundPoi = getChunkBlockProps(withExplicitGroundY, clearOx, clearOz).find(
+  (e) =>
+    e.asset === 'urban_street_tree' &&
+    e.bx === Math.floor(clearSite[0]) &&
+    e.bz === Math.floor(clearSite[1]),
+);
+assert.equal(stampedGroundPoi?.groundY, clearGroundY, 'explicit ground-Y street POI stamps on pit');
+expectStreetPoiFail(
+  'floating explicit-Y street POI above root reach',
+  `  poi sky_linden { asset = urban_street_tree; at = (${clearSite[0]}, ${clearGroundY + 10}, ${clearSite[1]}); }`,
+  /planting elevation/,
+);
+expectStreetPoiFail(
+  'mismatched explicit-Y street POI (+1m)',
+  `  poi high_linden { asset = urban_street_tree; at = (${clearSite[0]}, ${clearGroundY + 1}, ${clearSite[1]}); }`,
+  /planting elevation/,
+);
+expectStreetPoiFail(
+  'sunken explicit-Y street POI (-2m)',
+  `  poi low_linden { asset = urban_street_tree; at = (${clearSite[0]}, ${clearGroundY - 2}, ${clearSite[1]}); }`,
+  /planting elevation/,
+);
+const mixedScatterFwd = compileTestWorld(
+  parseWorldSource(
+    URBAN_MIXED_BASE.replace(
+      '  scatter stray_street { asset = urban_street_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }',
+      `  poi roadside_linden { asset = urban_street_tree; at = (48.5, 48.5); }\n  scatter stray_orchard { asset = orchard_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }\n  scatter stray_lamps { asset = modern_streetlight; biome = any; density = 0.25; min_spacing = 3; avoid = []; }\n  scatter stray_street { asset = urban_street_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }`,
+    ),
+    'mixed_scatter_fwd.ashfox',
+  ),
+);
+auditStreetCrowns(mixedScatterFwd);
+assert.equal(
+  evaluateWorldAudit(mixedScatterFwd).hardGates.find((g) => g.id === 'scatter_avoidance')?.passed,
+  true,
+);
+const mixedScatterRev = compileTestWorld(
+  parseWorldSource(
+    URBAN_MIXED_BASE.replace(
+      '  scatter stray_street { asset = urban_street_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }',
+      `  poi roadside_linden { asset = urban_street_tree; at = (48.5, 48.5); }\n  scatter stray_street { asset = urban_street_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }\n  scatter stray_orchard { asset = orchard_tree; biome = any; density = 0.45; min_spacing = 2; avoid = []; }\n  scatter stray_lamps { asset = modern_streetlight; biome = any; density = 0.25; min_spacing = 3; avoid = []; }`,
+    ),
+    'mixed_scatter_rev.ashfox',
+  ),
+);
+auditStreetCrowns(mixedScatterRev);
+assert.equal(
+  evaluateWorldAudit(mixedScatterRev).hardGates.find((g) => g.id === 'scatter_avoidance')?.passed,
+  true,
+);
+const orchardScatterSample = mixedScatterFwd.scatters.find((s) => s.asset === 'orchard_tree')!;
+assert.ok(orchardScatterSample, 'fixture places orchard_tree scatter');
+const badOrchardOnStreetPoi = evaluateWorldAudit({
+  ...mixedScatterFwd,
+  scatters: [{ ...orchardScatterSample, position: [48.5, 16, 48.5] as const }],
+}).hardGates.find((g) => g.id === 'scatter_avoidance');
+assert.equal(badOrchardOnStreetPoi?.passed, false);
+assert.match(badOrchardOnStreetPoi!.message, /street crown clearance/);
+const lampScatterSample = mixedScatterFwd.scatters.find((s) => s.asset === 'modern_streetlight')!;
+assert.ok(lampScatterSample, 'fixture places modern_streetlight scatter');
+const badLampOnStreetPoi = evaluateWorldAudit({
+  ...mixedScatterFwd,
+  scatters: [{ ...lampScatterSample, position: [50.0, 16, 48.5] as const }],
+}).hardGates.find((g) => g.id === 'scatter_avoidance');
+assert.equal(badLampOnStreetPoi?.passed, false);
+assert.match(badLampOnStreetPoi!.message, /street crown clearance/);
 const badStreetScatterGate = evaluateWorldAudit({
   ...urbanBase,
   scatters: [{ ...urbanBase.scatters[0]!, position: [clearSite[0], 16, clearSite[1]] as const }],

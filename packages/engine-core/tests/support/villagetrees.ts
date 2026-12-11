@@ -1,10 +1,28 @@
 import assert from 'node:assert/strict';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { collectCivilAuditGates, createCivilPathQueries } from '../../src/audit/world/civilAudit';
-import { resolveTreeAsset, TREE_SPECIES_META } from '../../src/compiler/world/treeCatalog';
+import {
+  distSegmentToPlacementBox,
+  placementsOverlap,
+  type PlacementBox,
+} from '../../src/compiler/world/footprint';
+import { hitsSettlementFootprint } from '../../src/compiler/world/landUse';
+import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
+import {
+  resolveTreeAsset,
+  TREE_SCALE_TIERS,
+  TREE_SPECIES_META,
+} from '../../src/compiler/world/treeCatalog';
 import type { WorldProduct } from '../../src/compiler/world/contract';
+import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
+import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import {
+  isStreetTreeAsset,
+  streetBlockCentre,
+} from '../../src/compiler/world/village/streetTreeSite';
 import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
+import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 
 // Shared by the village tree units (villagetrees, villagetrees2).
 export const villageTrees = (product: WorldProduct) =>
@@ -74,5 +92,169 @@ export const assertShowcaseVillageTrees = (product: WorldProduct): void => {
       materials.some((m) => m.name === 'world_leaf_block'),
       `${label} stamps leaves`,
     );
+  }
+};
+
+const placedTreesOf = (product: WorldProduct) => [
+  ...villageTrees(product).map(({ p }) => ({ id: p.id, asset: p.asset, position: p.position })),
+  ...product.pois
+    .filter((p) => resolveTreeAsset(p.asset) !== null)
+    .map((p) => ({ id: `poi:${p.name}`, asset: p.asset, position: p.position })),
+  ...product.scatters
+    .filter((s) => resolveTreeAsset(s.asset) !== null)
+    .map((s, idx) => ({
+      id: `scatter:${s.scatterName}#${idx}`,
+      asset: s.asset,
+      position: s.position,
+    })),
+];
+
+const placedLampsOf = (product: WorldProduct): readonly PlacementBox[] => {
+  const [w, d] = propSpecOf('modern_streetlight').half;
+  const lampBox = (
+    position: readonly [number, number, number],
+    facingDeg: number,
+    scale = 1,
+  ): PlacementBox => ({
+    position,
+    facingDeg,
+    footprint: [w * 2 * scale, d * 2 * scale],
+  });
+  return [
+    ...product.settlements
+      .flatMap((s) => s.village?.props ?? [])
+      .filter((p) => p.asset === 'modern_streetlight')
+      .map((p) => lampBox(p.position, p.facingDeg, 1)),
+    ...product.pois
+      .filter((p) => p.asset === 'modern_streetlight')
+      .map((p) => lampBox(p.position, p.facingDeg, p.scale)),
+    ...product.scatters
+      .filter((s) => s.asset === 'modern_streetlight')
+      .map((s) => lampBox(s.position, (s.rotationY * 180) / Math.PI, s.scale)),
+  ];
+};
+
+export const chunkOriginFor = (
+  product: WorldProduct,
+  x: number,
+  z: number,
+): readonly [number, number] => {
+  const { size, chunkSize } = product.heightfield;
+  const half = size * 0.5;
+  const cx = Math.floor((x + half) / chunkSize);
+  const cz = Math.floor((z + half) / chunkSize);
+  return [-half + cx * chunkSize, -half + cz * chunkSize];
+};
+
+const assertStreetTreeStamp = (
+  product: WorldProduct,
+  id: string,
+  asset: string,
+  cx: number,
+  cz: number,
+): void => {
+  const street = TREE_SCALE_TIERS.street;
+  const hf = product.heightfield;
+  const [bx, bz] = [Math.floor(cx), Math.floor(cz)];
+  const expectedGroundY = sampleVoxelColumnElevation(
+    hf.heights,
+    hf.gridSize,
+    hf.size,
+    hf.chunkSize,
+    cx,
+    cz,
+  );
+  const [chunkOx, chunkOz] = chunkOriginFor(product, cx, cz);
+  const stamped = getChunkBlockProps(product, chunkOx, chunkOz).find(
+    (e) => e.asset === asset && e.bx === bx && e.bz === bz,
+  );
+  assert.ok(stamped?.tree, `${id} stamps a concrete block tree at (${bx}, ${bz})`);
+  assert.equal(
+    stamped.groundY,
+    expectedGroundY,
+    `${id} stamps at final ground column elevation ${expectedGroundY}`,
+  );
+  assert.equal(stamped.tree.yEmbed, 0);
+  const { heightM, cells, palette } = stamped.tree.variant;
+  assert.ok(heightM >= street.minHeightM && heightM <= street.maxHeightM);
+  for (let j = 0; j < cells.length; j += 4) {
+    if (palette[cells[j + 3]!]!.includes('leaves'))
+      assert.ok(cells[j + 1]! >= street.minClearanceM);
+  }
+  if (hitsSettlementFootprint(cx, cz, street.maxSpreadM * 0.5, product.settlements)) {
+    const [gx, gz] = [cx, cz].map((v) => Math.round((v + hf.size / 2) / hf.cellSize));
+    assert.equal(
+      hf.roadSurface[gz! * hf.gridSize + gx!],
+      URBAN_ROAD_SURFACE_CODES.treeGrate,
+      `${id} stands in a grate pit`,
+    );
+  }
+};
+
+/** Audits every street tree (village, POI, scatter) against all trees, lamps, lanes, facades and stamps. */
+export const auditStreetCrowns = (product: WorldProduct): void => {
+  assertSettlementTreeTiers(product);
+  const street = TREE_SCALE_TIERS.street;
+  const allTrees = placedTreesOf(product).map((t) => ({
+    ...t,
+    centre: streetBlockCentre([t.position[0], t.position[2]]),
+    speciesId: resolveTreeAsset(t.asset)!,
+  }));
+  const streetTrees = allTrees.filter((t) => isStreetTreeAsset(t.asset));
+  assert.ok(streetTrees.length > 0, `${product.id} plants street trees`);
+  const lamps = placedLampsOf(product);
+  const lanes = [
+    ...product.roads.filter((r) => r.routeKind !== 'ferry'),
+    ...product.settlements.flatMap((s) =>
+      (s.village?.lanes ?? []).filter((l) => l.targetAlias === undefined),
+    ),
+  ];
+  const buildings = product.settlements.flatMap((s) => s.placements);
+  for (const t of streetTrees) {
+    const [cx, cz] = t.centre;
+    const crown: PlacementBox = {
+      position: [cx, 0, cz],
+      facingDeg: 0,
+      footprint: [street.maxSpreadM, street.maxSpreadM],
+    };
+    assert.ok(
+      buildings.every((b) => !placementsOverlap(crown, b)),
+      `${t.id} clears facades`,
+    );
+    for (const other of allTrees) {
+      if (other === t) continue;
+      const [ox, oz] = other.centre;
+      if (isStreetTreeAsset(other.asset)) {
+        const otherCrown: PlacementBox = {
+          position: [ox, 0, oz],
+          facingDeg: 0,
+          footprint: [street.maxSpreadM, street.maxSpreadM],
+        };
+        assert.ok(
+          !placementsOverlap(crown, otherCrown),
+          `${t.id} clears neighbouring street crown ${other.id}`,
+        );
+      } else {
+        const minDist = (street.maxSpreadM + TREE_SPECIES_META[other.speciesId].maxSpreadM) * 0.5;
+        assert.ok(
+          Math.hypot(cx - ox, cz - oz) >= minDist - 1e-6,
+          `${t.id} clears neighbouring ${other.asset} crown ${other.id}`,
+        );
+      }
+    }
+    assert.ok(
+      lamps.every((lamp) => !placementsOverlap(crown, lamp)),
+      `${t.id} clears lamp heads`,
+    );
+    for (const lane of lanes) {
+      for (let k = 1; k < lane.points.length; k += 1) {
+        const [a, b] = [lane.points[k - 1]!, lane.points[k]!];
+        assert.ok(
+          distSegmentToPlacementBox(crown, [a[0], a[2]], [b[0], b[2]]) >= lane.width / 2,
+          `${t.id} clears carriageway`,
+        );
+      }
+    }
+    assertStreetTreeStamp(product, t.id, t.asset, cx, cz);
   }
 };

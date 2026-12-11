@@ -362,7 +362,13 @@ const compileLayoutFeatures = (
     ...features,
     settlements: attachFortKits(features.settlements, worldKitLookup(inputs)),
   };
-  assertTreePoiClearance(source, feat.settlements, feat.roads, pass.env, inputs.file);
+  assertTreePoiClearance(
+    source,
+    feat.settlements,
+    feat.roads,
+    { ...pass.env, chunkSize: source.terrain.chunkSize },
+    inputs.file,
+  );
   return feat;
 };
 
