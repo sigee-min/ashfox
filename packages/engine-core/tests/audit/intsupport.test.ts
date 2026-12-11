@@ -103,7 +103,7 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
   };
   const auditWith = (boxes: readonly SubVoxelBoxIR[]) => {
     const finalBoxes = [...room.ir.boxes, ...boxes];
-    const circulation = snapshotOf(room.input, finalBoxes, room.playable_meta.hooks);
+    const circulation = snapshotOf(room.input, finalBoxes);
     const ir: InteriorSubVoxelIR = {
       ...room.ir,
       boxes: finalBoxes,

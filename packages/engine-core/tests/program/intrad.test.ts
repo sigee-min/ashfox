@@ -256,7 +256,7 @@ const withAuditBoxes = (
   input: InteriorAuditInput,
   boxes: readonly SubVoxelBoxIR[],
 ): InteriorAuditInput => {
-  const circulation = snapshotOf(input.room, boxes, input.playableMeta.hooks);
+  const circulation = snapshotOf(input.room, boxes);
   const ir = { ...input.ir, boxes, clear_path_cells: circulation.clear_path_cells };
   return {
     ...input,
@@ -271,7 +271,7 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   const ir = makeTavernIr();
   const sunShafts = generateInteriorSunShafts(room);
   const playableMeta = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks);
-  const circulation = snapshotOf(room, ir.boxes, playableMeta.hooks);
+  const circulation = snapshotOf(room, ir.boxes);
   const passInput: InteriorAuditInput = {
     room,
     ir,

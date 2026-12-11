@@ -1,6 +1,5 @@
 import type {
   InteriorRoomInput,
-  PlayableInteriorHook,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 import { resolveStructuralOccupancy } from '../../src/compiler/structure/interior/occupancy';
@@ -24,11 +23,8 @@ export const solveRoom = (room: InteriorRoomInput, shellBoxes: readonly SubVoxel
   solveInteriorLayout(room, structureOf(room), shellBoxes);
 
 /** Circulation snapshot of exactly `boxes`, without running the layout solver. */
-export const snapshotOf = (
-  room: InteriorRoomInput,
-  boxes: readonly SubVoxelBoxIR[],
-  hooks: readonly PlayableInteriorHook[] = [],
-) => buildCirculationSnapshot(room, resolveStructuralOccupancy(room, []), boxes, hooks);
+export const snapshotOf = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) =>
+  buildCirculationSnapshot(room, resolveStructuralOccupancy(room, []), boxes);
 
 /** Solid blocks of a hand-written room: plank shell, open openings and recessed pit floors. */
 export const solidsOf = (room: InteriorRoomInput) => {

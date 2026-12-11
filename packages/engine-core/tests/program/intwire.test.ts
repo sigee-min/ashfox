@@ -107,29 +107,25 @@ structure test_hall {
 
 const assertCanonicalObstructionsFail = (): void => {
   const file = 'test_hall.ashfox';
-  for (const [source, failedGates] of [
-    [
-      INTERIOR_TEST_SRC.replace('at = 8b; width = 2b;', 'at = center; width = 2b;'),
-      ['unblocked_openings', 'canonical_clearance'],
-    ],
-    [
-      INTERIOR_TEST_SRC.replace('size = (5, 1); seats = 4;', 'size = (3, 1); seats = 4;'),
-      ['canonical_clearance'],
-    ],
-  ] as const) {
-    const room = compileStructureUnits(
-      file,
-      new Map([[file, parseStructureSource(source, file)]]),
-      {},
-      rel,
-    ).grid.interiors![0]!;
-    assert.equal(room.nbt_lowering.clearance.passed, true);
-    assert.equal(room.audit.passed, false);
-    assert.deepEqual(
-      room.audit.hard_gates.filter((g) => !g.passed).map((g) => g.id),
-      failedGates,
-    );
-  }
+  const compileRoom = (source: string) =>
+    compileStructureUnits(file, new Map([[file, parseStructureSource(source, file)]]), {}, rel).grid
+      .interiors![0]!;
+  const windowBlocked = compileRoom(
+    INTERIOR_TEST_SRC.replace('at = 8b; width = 2b;', 'at = center; width = 2b;'),
+  );
+  assert.equal(windowBlocked.nbt_lowering.clearance.passed, true);
+  assert.equal(windowBlocked.audit.passed, false);
+  assert.deepEqual(
+    windowBlocked.audit.hard_gates.filter((g) => !g.passed).map((g) => g.id),
+    ['unblocked_openings', 'canonical_clearance'],
+  );
+  // A dining station is accessible along its perimeter, even when its hook's
+  // center cell is surrounded by table and chairs.
+  const dining = compileRoom(
+    INTERIOR_TEST_SRC.replace('size = (5, 1); seats = 4;', 'size = (3, 1); seats = 4;'),
+  );
+  assert.equal(dining.audit.hard_gates.find((g) => g.id === 'canonical_clearance')!.passed, true);
+  assert.equal(dining.audit.passed, true);
 };
 
 const run = async (): Promise<void> => {

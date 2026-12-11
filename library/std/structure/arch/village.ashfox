@@ -102,8 +102,11 @@ module village {
         window { at = 1b; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = oak_beam; }
       }
       facade hearth_sides {
-        on = [hearth.west, hearth.north];
+        on = [hearth.west];
         window { at = center; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = oak_beam; }
+      }
+      facade hearth.north {
+        window { at = 3b; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = sill; lintel = oak_beam; }
       }
     }
     floor loft {

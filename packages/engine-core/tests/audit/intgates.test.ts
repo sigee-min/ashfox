@@ -41,7 +41,7 @@ const makeRoomAndAudit = (
     seed: 1,
   };
   const compiled = compileInteriorProps(props, room.style_dna, room.seed);
-  const circulation = snapshotOf(room, compiled.boxes, compiled.hooks);
+  const circulation = snapshotOf(room, compiled.boxes);
   const ir: InteriorSubVoxelIR = {
     room_id: room.room_id,
     units_per_block: 16,

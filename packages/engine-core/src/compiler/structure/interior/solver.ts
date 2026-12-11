@@ -225,7 +225,8 @@ export const solveInteriorLayout = (
   const window_panes = generateTranslucentWindowPanes(room);
   boxes.push(...window_panes.map((w) => w.box));
   const finalBoxes = [...shellBoxes, ...structure.volumeBoxes, ...boxes];
-  const circulation = buildCirculationSnapshot(room, structure, finalBoxes, hooks);
+  const resolved_room = { ...room, props: facingSpecs, stories: resolvedStories };
+  const circulation = buildCirculationSnapshot(resolved_room, structure, finalBoxes);
   return {
     boxes: finalBoxes,
     window_panes,
@@ -233,6 +234,6 @@ export const solveInteriorLayout = (
     hooks,
     circulation,
     placed_props,
-    resolved_room: { ...room, props: facingSpecs, stories: resolvedStories },
+    resolved_room,
   };
 };

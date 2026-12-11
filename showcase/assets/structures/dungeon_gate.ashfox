@@ -122,9 +122,10 @@ structure dungeon_gate {
       }
     }
     facade watch_slits {
-      on = [upper_watch.north, upper_watch.south, upper_watch.east, upper_watch.west];
+      on = [upper_watch.south, upper_watch.east, upper_watch.west];
       window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = bars; sill = sill; lintel = chiseled; }
     }
+    facade upper_watch.north { window { at = 4b; width = 2b; height = 2b; y_offset = 1b; glass = bars; sill = sill; lintel = chiseled; } }
   }
 
   staircase { in_room = gate_hall; style = u_turn; at = (8b, 5b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = trim_stair; landing = deepslate; rail = bars; headroom = 3b; }

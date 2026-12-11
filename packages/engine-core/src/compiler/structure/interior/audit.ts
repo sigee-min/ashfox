@@ -149,7 +149,7 @@ const buildCanonicalGates = (circulation: CirculationSnapshot): readonly Interio
   makeGate(
     'canonical_clearance',
     circulation.passed,
-    `Canonical geometry clearance: ${circulation.blocked_seat_count} blocked seat/station access(es), ${circulation.blocked_stair_count} blocked mezzanine stair(s).`,
+    `Canonical geometry clearance: ${circulation.blocked_seat_count} blocked seat/station access(es), ${circulation.blocked_stair_count} blocked mezzanine stair(s), ${circulation.blocked_opening_count} blocked opening(s), ${circulation.min_headroom_b.toFixed(2)}b headroom (min ${MIN_VANILLA_HEADROOM_BLOCKS}b), ${circulation.clear_path_cells.length} reachable cell(s) (min 1).`,
     'Keep required circulation cells, openings, stairs, and seat/station access clear.',
   ),
 ];
@@ -175,7 +175,7 @@ const buildGates = (
     makeGate(
       'clear_path_bfs',
       metrics.clear_path_ratio >= 0.25 && circulation.blocked_door_count === 0,
-      `BFS clear_path ratio is ${Math.round(metrics.clear_path_ratio * 100)}%.`,
+      `BFS clear_path ratio is ${Math.round(metrics.clear_path_ratio * 100)}% (min 25%), ${circulation.blocked_door_count} blocked doorway(s).`,
       'Maintain a continuous 1x2x1 BFS-reachable path between doors and room stations.',
     ),
     makeGate(

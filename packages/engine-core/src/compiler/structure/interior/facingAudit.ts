@@ -1,5 +1,9 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
-import type { InteriorPropSpec, InteriorRoomInput } from './contract';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK,
+  type InteriorPropSpec,
+  type InteriorRoomInput,
+} from './contract';
 import {
   FACING_DIR,
   FOCAL_PROP_KINDS,
@@ -20,7 +24,7 @@ import {
 } from './facingEnv';
 import type { CirculationSnapshot } from './solverPath';
 import { packCellKey } from '../tiles/voxelKey';
-import { DIRS_4, diningChairPoses, openingInwardCell } from './zoneRect';
+import { DIRS_4, diningChairPoses } from './zoneRect';
 
 interface SemanticAuditGateResult {
   readonly id: string;
@@ -148,7 +152,7 @@ const hasDiningChairAccess = (
   );
 };
 
-const checkSeatEntry = (ctx: AuditCtx): SemanticAuditGateResult => {
+const collectBlockedSeats = (ctx: AuditCtx): readonly string[] => {
   const targets: string[] = [];
   for (const p of ctx.props) {
     if (p.kind === 'dining_set') {
@@ -171,6 +175,10 @@ const checkSeatEntry = (ctx: AuditCtx): SemanticAuditGateResult => {
       targets.push(p.id);
     }
   }
+  return targets;
+};
+
+const checkSeatEntry = (targets: readonly string[]): SemanticAuditGateResult => {
   return {
     id: 'blocked_seat_entry',
     passed: targets.length === 0,
@@ -215,25 +223,58 @@ const stationHasAccess = (ctx: AuditCtx, p: InteriorPropSpec): boolean => {
   return perimeter.some(([x, z]) => isWalkableForAudit(ctx, x, z, p.at[1], p.id, p.zone_id));
 };
 
-const collectBlockedDoors = (ctx: AuditCtx): readonly string[] =>
-  ctx.env.room.openings
-    .filter(
-      (op) => (op.kind === 'door' || op.kind === 'arch') && op.from[1] <= ctx.env.bounds.floorY + 1,
-    )
-    .filter((op) => {
-      const [ix, , iz] = openingInwardCell(op);
-      return !ctx.reachable.has(packCellKey(ix, iz));
-    })
-    .map((op) => op.id);
+export interface InteriorAccessReport {
+  readonly blocked_seat_ids: readonly string[];
+  readonly blocked_station_ids: readonly string[];
+  readonly blocked_story_ids: readonly string[];
+}
 
-const checkStationAccess = (ctx: AuditCtx): SemanticAuditGateResult => {
-  const propTargets = ctx.props
-    .filter(
-      (p) =>
-        STATION_ACCESS_KINDS.has(p.kind) && p.kind !== 'wall_shelf' && !stationHasAccess(ctx, p),
-    )
-    .map((p) => p.id);
-  const targets = [...propTargets, ...collectBlockedDoors(ctx)];
+const collectBlockedStoryAccess = (
+  ctx: AuditCtx,
+  stationAccess: ReadonlyMap<string, boolean>,
+): readonly string[] => {
+  return (ctx.env.room.stories ?? [])
+    .filter((story) => {
+      const accessible = stationAccess.get(story.on_target);
+      if (accessible !== undefined) return !accessible;
+      const x = Math.floor(story.center_xz_16[0] / SUBVOXEL_UNITS_PER_BLOCK);
+      const z = Math.floor(story.center_xz_16[1] / SUBVOXEL_UNITS_PER_BLOCK);
+      return (
+        !ctx.reachable.has(packCellKey(x, z)) &&
+        !DIRS_4.some(([dx, dz]) => ctx.reachable.has(packCellKey(x + dx, z + dz)))
+      );
+    })
+    .map((story) => story.id);
+};
+
+/** Seating uses the full resolved footprint; tabletop interactions inherit their support's access. */
+export const evaluateInteriorAccess = (
+  room: InteriorRoomInput,
+  grid: Pick<CirculationSnapshot, 'bounds' | 'partitionCells' | 'reachable'>,
+): InteriorAccessReport => {
+  const ctx: AuditCtx = {
+    env: { room, bounds: grid.bounds, partitionCells: grid.partitionCells },
+    props: room.props ?? [],
+    reachable: grid.reachable,
+  };
+  const stationAccess = new Map<string, boolean>();
+  const blocked_station_ids: string[] = [];
+  const storySupports = new Set((room.stories ?? []).map((s) => s.on_target));
+  for (const p of ctx.props) {
+    const station = STATION_ACCESS_KINDS.has(p.kind);
+    if (!station && !storySupports.has(p.id)) continue;
+    const accessible = stationHasAccess(ctx, p);
+    stationAccess.set(p.id, accessible);
+    if (station && !accessible) blocked_station_ids.push(p.id);
+  }
+  return {
+    blocked_seat_ids: collectBlockedSeats(ctx),
+    blocked_station_ids,
+    blocked_story_ids: collectBlockedStoryAccess(ctx, stationAccess),
+  };
+};
+
+const checkStationAccess = (targets: readonly string[]): SemanticAuditGateResult => {
   return {
     id: 'blocked_station_access',
     passed: targets.length === 0,
@@ -320,8 +361,12 @@ export const evaluateInteriorSemanticGates = (
   return [
     checkChairFacingWall(ctx),
     checkBackwardsWallFurniture(ctx),
-    checkSeatEntry(ctx),
-    checkStationAccess(ctx),
+    checkSeatEntry(snapshot.blocked_seat_ids),
+    checkStationAccess([
+      ...snapshot.blocked_station_ids,
+      ...snapshot.blocked_story_ids,
+      ...snapshot.blocked_door_ids,
+    ]),
     checkSeatAlignment(ctx),
   ];
 };

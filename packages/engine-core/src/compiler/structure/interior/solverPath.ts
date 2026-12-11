@@ -4,7 +4,6 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
   type InteriorRoomInput,
-  type PlayableInteriorHook,
   type SubVoxelBoxIR,
 } from './contract';
 import {
@@ -14,14 +13,16 @@ import {
   type InteriorBounds,
   type StructuralOccupancy,
 } from './occupancy';
+import { evaluateInteriorAccess, type InteriorAccessReport } from './facingAudit';
 import { packCellKey } from '../tiles/voxelKey';
 import { DIRS_4, boxCellRange16, openingInwardCell } from './zoneRect';
 
-interface ClearPathReport {
+interface ClearPathReport extends InteriorAccessReport {
   readonly walkable_ratio: number;
   readonly min_headroom_b: number;
   readonly blocked_opening_count: number;
   readonly blocked_door_count: number;
+  readonly blocked_door_ids: readonly string[];
   readonly blocked_seat_count: number;
   readonly blocked_stair_count: number;
   readonly passed: boolean;
@@ -174,6 +175,14 @@ const windowBlocked = (op: InteriorOpeningSpan, boxes: readonly SubVoxelBoxIR[])
     if (!isClearanceObstacle(box)) return false;
     if (box.to_16[1] <= sillY16 + 6 || box.from_16[1] >= topY16) return false;
     const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
+    // Architectural overhead is evaluated by the headroom raster. It obstructs a
+    // window only when it actually enters the wall aperture, not when it lines
+    // the ceiling of the adjacent interior cell.
+    const tag = box.semantic_tag ?? '';
+    const crossesAperture =
+      bx0 <= op.to[0] && bx1 >= op.from[0] && bz0 <= op.to[2] && bz1 >= op.from[2];
+    if (crossesAperture) return true;
+    if (tag.startsWith('ceiling_') || tag.startsWith('truss_')) return false;
     return ix >= bx0 && ix <= bx1 && iz >= bz0 && iz <= bz1;
   });
 };
@@ -182,35 +191,18 @@ const countBlockedOpenings = (
   room: InteriorRoomInput,
   grid: CirculationGrid,
   boxes: readonly SubVoxelBoxIR[],
-): { readonly doors: number; readonly windows: number } => {
-  let doors = 0;
+): { readonly doors: readonly string[]; readonly windows: number } => {
+  const doors: string[] = [];
   let windows = 0;
   for (const op of room.openings) {
     if (isWindow(op)) {
       if (windowBlocked(op, boxes)) windows += 1;
     } else {
       const [x, , z] = openingInwardCell(op);
-      if (!grid.reachable.has(packCellKey(x, z))) doors += 1;
+      if (!grid.reachable.has(packCellKey(x, z))) doors.push(op.id);
     }
   }
   return { doors, windows };
-};
-
-const countBlockedSeats = (
-  hooks: readonly PlayableInteriorHook[],
-  reachable: ReadonlySet<number>,
-): number => {
-  let blocked = 0;
-  for (const h of hooks) {
-    if (h.kind !== 'sit' && h.kind !== 'station') continue;
-    const sx = Math.floor(h.position[0]);
-    const sz = Math.floor(h.position[2]);
-    const ok =
-      reachable.has(packCellKey(sx, sz)) ||
-      DIRS_4.some(([dx, dz]) => reachable.has(packCellKey(sx + dx, sz + dz)));
-    if (!ok) blocked += 1;
-  }
-  return blocked;
 };
 
 const requiredClearanceCells = (room: InteriorRoomInput, floorY: number): readonly IntVec3[] => [
@@ -238,24 +230,29 @@ const validateClearPath = (
   room: InteriorRoomInput,
   grid: CirculationGrid,
   finalBoxes: readonly SubVoxelBoxIR[],
-  hooks: readonly PlayableInteriorHook[],
 ): ClearPathReport => {
   const { clear_path_cells, reachable } = grid;
   const blocked = countBlockedOpenings(room, grid, finalBoxes);
-  const blockedOpenings = blocked.doors + blocked.windows;
+  const blockedOpenings = blocked.doors.length + blocked.windows;
   const blockedStairs = room.volumes.filter(
     (v) =>
       v.kind === 'mezzanine' &&
       v.stair_at !== undefined &&
       !reachable.has(packCellKey(v.stair_at[0], v.stair_at[1])),
   ).length;
-  const blockedSeats = countBlockedSeats(hooks, reachable);
+  const access = evaluateInteriorAccess(room, grid);
+  const blockedSeats =
+    access.blocked_seat_ids.length +
+    access.blocked_station_ids.length +
+    access.blocked_story_ids.length;
   const finalHeadroom = minClearanceHeadroom(room, grid);
   return {
     walkable_ratio: clear_path_cells.length / Math.max(1, grid.regions.length),
     min_headroom_b: finalHeadroom,
     blocked_opening_count: blockedOpenings,
-    blocked_door_count: blocked.doors,
+    blocked_door_count: blocked.doors.length,
+    blocked_door_ids: blocked.doors,
+    ...access,
     blocked_seat_count: blockedSeats,
     blocked_stair_count: blockedStairs,
     passed:
@@ -272,7 +269,6 @@ export const buildCirculationSnapshot = (
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
   finalBoxes: readonly SubVoxelBoxIR[],
-  hooks: readonly PlayableInteriorHook[],
 ): CirculationSnapshot => {
   const { bounds, partitionCells } = structure;
   const headroom_b = rasterizeHeadroom(structure, finalBoxes);
@@ -287,5 +283,5 @@ export const buildCirculationSnapshot = (
     clear_path_cells,
     reachable: new Set(clear_path_cells.map(([x, , z]) => packCellKey(x, z))),
   };
-  return { ...grid, ...validateClearPath(room, grid, finalBoxes, hooks) };
+  return { ...grid, ...validateClearPath(room, grid, finalBoxes) };
 };

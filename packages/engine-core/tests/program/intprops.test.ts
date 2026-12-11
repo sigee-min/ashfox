@@ -385,7 +385,7 @@ const testBfsSolverAndClearPath = (): void => {
     draperies: [],
   };
   const trappedCompiled = compileInteriorProps(walledRoom.props!, TAVERN_DNA, 1);
-  const trappedReport = snapshotOf(walledRoom, trappedCompiled.boxes, trappedCompiled.hooks);
+  const trappedReport = snapshotOf(walledRoom, trappedCompiled.boxes);
   assert.equal(trappedReport.passed, false);
   assert.equal(trappedReport.blocked_seat_count, 1);
 

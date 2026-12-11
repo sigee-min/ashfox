@@ -118,8 +118,12 @@ structure tavern {
       bay_window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = glass; frame = timber; sill = sill; lintel = roof_stair; stained_glass_color = "#ffb347"; }
     }
     facade facade_1 {
-      on = [taproom.north, taproom.east, taproom.west];
+      on = [taproom.east, taproom.west];
       window { symmetric = 1b; width = 2b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; sill = sill; shutter = shutter; lintel = beam; }
+    }
+    facade taproom.north {
+      window { at = 4b; width = 2b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; sill = sill; shutter = shutter; lintel = beam; }
+      window { at = 11b; width = 2b; height = 2b; y_offset = 1b; glass = glass; recess = 1b; sill = sill; shutter = shutter; lintel = beam; }
     }
     facade snug.east {
       window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }

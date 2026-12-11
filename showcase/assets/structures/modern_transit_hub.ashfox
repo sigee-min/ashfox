@@ -104,6 +104,7 @@ structure modern_transit_hub {
           strip_light_color = "#d8eeff";
         }
         alcove gallery_niche { kind = display; wall = north; width = 2; height = 2; }
+        alcove gallery_directory { kind = display; wall = east; at = 0; width = 1; height = 2; }
         centerpiece {
           on = center;
           dining_set transit_lounge { size = (2, 1); seats = 4; facing = north; }
