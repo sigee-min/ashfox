@@ -3,16 +3,26 @@ import { evaluateCurve, sampleScalarKeys, type ScalarKey } from '../../src/anima
 import {
   IDENTITY_QUAT,
   composeJointQuat,
-  computeMonotoneHermiteTangent,
-  hermiteQuat,
+  conjugateQuat,
+  prepareQuatCurve,
   mulQuat,
   quatAngleDeg,
   quatFromEulerXyzDeg,
   quatFromMat4,
+  quatFromRotVec,
+  quatToRotVec,
   rotateVec3ByQuat,
-  sampleQuatKeys,
   slerpQuat,
 } from '../../src/animation/quat';
+import type { BakedChannel, ClipSpec, CurveSpec, Quat } from '../../src/animation/contract';
+import type { Vec3 } from '../../src/model/identity';
+import type { TransformChannel } from '../../src/model';
+import { scale3, sub3 } from '../../src/math/vec3';
+import { prepareLayerEvaluator, evaluateLayerStack } from '../../src/animation/layers';
+import {
+  sampleBakedQuatChannel,
+  sampleComposedQuaternionChannel,
+} from '../../src/animation/numericChannel';
 import { evaluateBreath, evaluateFlap, evaluatePeriodicSimplex } from '../../src/animation/wave';
 
 // 1. Fritsch-Carlson monotone cubic: zero hold-overshoot
@@ -88,16 +98,15 @@ const flipKeys = [
   { time: 0.75, quat: q270, curve: { kind: 'smooth' } as const },
   { time: 1.0, quat: q0, curve: { kind: 'smooth' } as const },
 ];
-let prevQ = sampleQuatKeys(flipKeys, 0, evaluateCurve, true, 1);
+const sampleFlip = prepareQuatCurve(flipKeys, true, 1);
+let prevQ = sampleFlip(0);
 for (let i = 1; i <= 40; i += 1) {
-  const q = sampleQuatKeys(flipKeys, i / 40, evaluateCurve, true, 1);
+  const q = sampleFlip(i / 40);
   const stepDeg = quatAngleDeg(prevQ, q);
   assert.ok(stepDeg > 7 && stepDeg < 12, `gimbal flip or stall at step ${i}: ${stepDeg} deg`);
   prevQ = q;
 }
-const m0 = computeMonotoneHermiteTangent([Math.PI / 2, 0, 0], [Math.PI / 2, 0, 0]);
-const m1 = computeMonotoneHermiteTangent([Math.PI / 2, 0, 0], [Math.PI / 2, 0, 0]);
-const sq = hermiteQuat(q0, q90, m0, m1, 0.5);
+const sq = prepareQuatCurve(flipKeys.slice(0, 2))(0.125);
 assert.ok(
   Math.abs(rotateVec3ByQuat([0, 1, 0], sq)[0]) < 1e-5,
   'pitch rotation must stay in YZ plane',
@@ -113,11 +122,12 @@ const sprintKeys = [
   { time: 0.56, quat: sprintStart, curve: { kind: 'smooth' } as const },
 ];
 const sprintSteps = 68;
-let prevSprintQ = sampleQuatKeys(sprintKeys, 0, evaluateCurve, true, 0.56);
+const sampleSprint = prepareQuatCurve(sprintKeys, true, 0.56);
+let prevSprintQ = sampleSprint(0);
 let prevDistToStart = 0;
 for (let i = 1; i <= sprintSteps; i += 1) {
   const t = (i / sprintSteps) * 0.56;
-  const q = sampleQuatKeys(sprintKeys, t, evaluateCurve, true, 0.56);
+  const q = sampleSprint(t);
   const stepDeg = quatAngleDeg(prevSprintQ, q);
   assert.ok(
     stepDeg <= 5.0,
@@ -138,6 +148,298 @@ for (let i = 1; i <= sprintSteps; i += 1) {
   prevDistToStart = distToStart;
   prevSprintQ = q;
 }
+
+// Nonuniform segment times: compare signed body angular velocities, not unsigned angles.
+const smooth: CurveSpec = { kind: 'smooth' };
+const h = 1e-5;
+const degrees = Math.PI / 180;
+const rotationKey = (time: number, angle: number) => ({
+  time,
+  quat: quatFromEulerXyzDeg([angle, 0, 0]),
+  curve: smooth,
+});
+const bodyVelocity = (at: Quat, side: Quat, offset: number): Vec3 =>
+  scale3(quatToRotVec(mulQuat(conjugateQuat(at), side)), 1 / offset);
+const assertVelocity = (actual: Vec3, expected: Vec3, label: string): void => {
+  assert.ok(Math.hypot(...sub3(actual, expected)) < 5e-4, `${label}: ${actual} vs ${expected}`);
+};
+const assertContinuousVelocity = (
+  sample: (time: number) => Quat,
+  time: number,
+  expected: Vec3,
+): void => {
+  const q = sample(time);
+  assertVelocity(bodyVelocity(q, sample(time - h), -h), expected, `left at ${time}`);
+  assertVelocity(bodyVelocity(q, sample(time + h), h), expected, `right at ${time}`);
+};
+
+// The regression had a 4x speed jump at the interior key; deliberately give unsorted input.
+const unevenKeys = [rotationKey(1.25, 50), rotationKey(0, 0), rotationKey(0.25, 20)];
+const sampleUneven = prepareQuatCurve(unevenKeys);
+assertContinuousVelocity(sampleUneven, 0.25, [55 * degrees, 0, 0]);
+assert.ok(quatAngleDeg(sampleUneven(-1), q0) < 1e-5);
+assert.ok(quatAngleDeg(sampleUneven(2), unevenKeys[0]!.quat) < 1e-5);
+let prevUneven = 0;
+for (let i = 0; i <= 200; i += 1) {
+  const angle = quatToRotVec(sampleUneven((i * 1.25) / 200))[0] / degrees;
+  assert.ok(angle >= prevUneven - 1e-6 && angle <= 50 + 1e-6, `uneven overshoot at ${i}`);
+  prevUneven = angle;
+}
+
+// Closed full turn, unequal first/last intervals: wrap uses both physical secants.
+const unevenLoop = prepareQuatCurve(
+  [
+    rotationKey(0, 0),
+    rotationKey(0.2, 90),
+    rotationKey(0.6, 180),
+    rotationKey(1.2, 270),
+    rotationKey(2, 360),
+  ],
+  true,
+  2,
+);
+const seamVelocity: Vec3 = [0.5 * (90 / 0.8 + 90 / 0.2) * degrees, 0, 0];
+assertContinuousVelocity(unevenLoop, 0, seamVelocity);
+assertContinuousVelocity(unevenLoop, 2, seamVelocity);
+assertContinuousVelocity(unevenLoop, 4, seamVelocity);
+assert.ok(quatAngleDeg(unevenLoop(0), unevenLoop(2)) < 1e-5);
+
+// Noncommuting segments need the inverse exponential differential at the end
+// of the first segment, not merely a duration rescale or a basis rotation.
+const inDelta: Vec3 = [0.35, 0.12, 0.22];
+const outDelta: Vec3 = [0.15, 0.65, 0.35];
+const multiKey = quatFromRotVec(inDelta);
+const multiAxis = prepareQuatCurve([
+  { time: 0, quat: q0, curve: smooth },
+  { time: 0.3, quat: multiKey, curve: smooth },
+  { time: 1.2, quat: mulQuat(multiKey, quatFromRotVec(outDelta)), curve: smooth },
+]);
+const multiVelocity: Vec3 = [
+  (3 * outDelta[0]) / 0.9,
+  0.5 * (inDelta[1] / 0.3 + outDelta[1] / 0.9),
+  0.5 * (inDelta[2] / 0.3 + outDelta[2] / 0.9),
+];
+// First component is clamped to three times the smaller physical secant.
+assertContinuousVelocity(multiAxis, 0.3, multiVelocity);
+
+// Non-collinear loop seam: incoming and outgoing secants agree in body space
+// at the repeated opening orientation even when their axes differ.
+const lastDelta: Vec3 = [0.45, 0.25, 0.1];
+const multiLoop = prepareQuatCurve(
+  [
+    { time: 0, quat: q0, curve: smooth },
+    { time: 0.3, quat: multiKey, curve: smooth },
+    { time: 0.8, quat: quatFromRotVec(scale3(lastDelta, -1)), curve: smooth },
+    { time: 1.3, quat: q0, curve: smooth },
+  ],
+  true,
+  1.3,
+);
+const multiSeam: Vec3 = [
+  0.5 * (lastDelta[0] / 0.5 + inDelta[0] / 0.3),
+  0.5 * (lastDelta[1] / 0.5 + inDelta[1] / 0.3),
+  0.5 * (lastDelta[2] / 0.5 + inDelta[2] / 0.3),
+];
+assertContinuousVelocity(multiLoop, 0, multiSeam);
+assertContinuousVelocity(multiLoop, 1.3, multiSeam);
+
+// When a closed curve has a gap at its edges, the authored hold spans the
+// wrap interval. Its neighboring smooth segments must decelerate to zero.
+const gapLoop = prepareQuatCurve(
+  [rotationKey(0.1, 0), rotationKey(0.4, 30), rotationKey(0.7, -10), rotationKey(1.5, 0)],
+  true,
+  2,
+);
+assertContinuousVelocity(gapLoop, 0, [0, 0, 0]);
+assertContinuousVelocity(gapLoop, 0.1, [0, 0, 0]);
+assertContinuousVelocity(gapLoop, 1.5, [0, 0, 0]);
+
+// A zero-duration interval, a flat hold and step boundaries stay finite and exact.
+const held = prepareQuatCurve([
+  rotationKey(0, 0),
+  rotationKey(0.2, 20),
+  rotationKey(0.9, 20),
+  rotationKey(0.9, 20),
+  rotationKey(1.2, 0),
+]);
+for (const time of [0.2, 0.3, 0.89, 0.9]) {
+  assert.ok(quatAngleDeg(held(time), quatFromEulerXyzDeg([20, 0, 0])) < 1e-5);
+}
+const step = prepareQuatCurve([
+  { ...rotationKey(0, 0), curve: { kind: 'step' } },
+  rotationKey(0.25, 20),
+  rotationKey(1.25, 50),
+]);
+assert.ok(quatAngleDeg(step(0.25 - h), q0) < 1e-5);
+assert.ok(quatAngleDeg(step(0.25), unevenKeys[2]!.quat) < 1e-5);
+assert.deepEqual(prepareQuatCurve([])(0.5), IDENTITY_QUAT);
+assert.ok(quatAngleDeg(prepareQuatCurve([unevenKeys[2]!])(100), unevenKeys[2]!.quat) < 1e-5);
+
+// Preparation owns all source reads. Authored tracks and pose rotations use the
+// same prepared evaluator; immutable lowered catmullrom channels cache by key-list identity.
+let trackReads = 0;
+let poseReads = 0;
+let channelReads = 0;
+const inputKeys = [
+  { time: 0, angle: 0 },
+  { time: 0.25, angle: 20 },
+  { time: 1.25, angle: 50 },
+];
+const clip: ClipSpec = {
+  id: 'uneven',
+  name: 'Uneven',
+  duration: 1.25,
+  fps: 120,
+  loop: 'once',
+  rig: {
+    joints: ['track', 'pose'].map((id) => ({
+      id,
+      parentId: null,
+      role: 'root',
+      channels: ['rotation'],
+      restPosition: [0, 0, 0],
+      restRotation: IDENTITY_QUAT,
+      restScale: [1, 1, 1],
+    })),
+  },
+  poses: inputKeys.map((k, i) => ({
+    id: `p${i}`,
+    joints: {
+      pose: {
+        get rotationDeg(): Vec3 {
+          poseReads++;
+          return [k.angle, 0, 0];
+        },
+      },
+    },
+  })),
+  layers: [
+    {
+      id: 'base',
+      mode: 'base',
+      tracks: [
+        {
+          jointId: 'track',
+          property: 'rotation',
+          keys: inputKeys.map((k) => ({
+            time: k.time,
+            curve: smooth,
+            get value(): Vec3 {
+              trackReads++;
+              return [k.angle, 0, 0];
+            },
+          })),
+        },
+      ],
+      poseKeys: inputKeys.map((k, i) => ({ time: k.time, curve: smooth, poseId: `p${i}` })),
+    },
+  ],
+};
+const evaluator = prepareLayerEvaluator(clip);
+const readsAfterPrepare = [trackReads, poseReads];
+assert.ok(readsAfterPrepare.every((reads) => reads > 0));
+const channel: TransformChannel = {
+  id: 'rotation',
+  targetNodeId: 'track',
+  property: 'rotation',
+  keys: Object.freeze(
+    inputKeys.map(
+      (k, i) =>
+        new Proxy(
+          Object.freeze({
+            id: `k${i}`,
+            timeSeconds: k.time,
+            interpolation: 'catmullrom',
+            value: Object.freeze([k.angle, 0, 0] as const),
+          }),
+          {
+            get(target, property, receiver) {
+              if (property === 'value') channelReads++;
+              return Reflect.get(target, property, receiver);
+            },
+          },
+        ),
+    ),
+  ),
+};
+assert.ok(sampleComposedQuaternionChannel(channel, 0));
+const channelReadsAfterPrepare = channelReads;
+assert.ok(channelReadsAfterPrepare > 0);
+for (const time of [0.1, 0.25 - h, 0.25, 0.25 + h, 0.7, 1.25, 0.1]) {
+  const target = sampleUneven(time);
+  const evaluated = evaluateLayerStack(evaluator, time);
+  assert.ok(quatAngleDeg(evaluated.track!.rotation, target) < 1e-5);
+  assert.ok(quatAngleDeg(evaluated.pose!.rotation, target) < 1e-5);
+  assert.ok(quatAngleDeg(sampleComposedQuaternionChannel(channel, time)!, target) < 1e-5);
+}
+assert.deepEqual([trackReads, poseReads], readsAfterPrepare, 'layer rotation preparation repeated');
+assert.equal(channelReads, channelReadsAfterPrepare, 'immutable rotation preparation repeated');
+
+// Freezing the list alone does not seal the mutable keyframe contract.
+const mutableChannel: TransformChannel = {
+  ...channel,
+  keys: Object.freeze([
+    { id: 'start', timeSeconds: 0, value: [0, 0, 0], interpolation: 'linear' },
+    { id: 'end', timeSeconds: 1, value: [60, 0, 0], interpolation: 'linear' },
+  ]),
+};
+const [mutableStart, mutableEnd] = mutableChannel.keys;
+const assertChannelAngle = (source: TransformChannel, time: number, angle: number) =>
+  assert.ok(
+    quatAngleDeg(
+      sampleComposedQuaternionChannel(source, time)!,
+      quatFromEulerXyzDeg([angle, 0, 0]),
+    ) < 1e-5,
+  );
+assertChannelAngle(mutableChannel, 0.5, 30);
+mutableEnd!.value = [120, 0, 0];
+assertChannelAngle(mutableChannel, 0.5, 60);
+mutableEnd!.quaternion = quatFromEulerXyzDeg([80, 0, 0]);
+assertChannelAngle(mutableChannel, 0.5, 40);
+mutableEnd!.timeSeconds = 2;
+assertChannelAngle(mutableChannel, 0.5, 20);
+mutableStart!.interpolation = 'step';
+assertChannelAngle(mutableChannel, 0.5, 0);
+delete mutableEnd!.quaternion;
+mutableEnd!.value = [{ kind: 'molang', source: 'query.foo' }, 0, 0];
+assert.equal(sampleComposedQuaternionChannel(mutableChannel, 2), null);
+mutableEnd!.value = [40, 0, 0];
+assertChannelAngle(mutableChannel, 2, 40);
+
+// Frozen key records still cannot cache mutable tuples or accessors.
+const frozenKeyChannel = (key: TransformChannel['keys'][number]): TransformChannel => ({
+  ...channel,
+  keys: Object.freeze([Object.freeze(key)]),
+});
+const mutableValue: [number, number, number] = [10, 0, 0];
+const tupleChannel = frozenKeyChannel({ ...channel.keys[0]!, value: mutableValue });
+assertChannelAngle(tupleChannel, 0, 10);
+mutableValue[0] = 20;
+assertChannelAngle(tupleChannel, 0, 20);
+let getterAngle = 30;
+const getterChannel = frozenKeyChannel({
+  ...channel.keys[0]!,
+  get value(): Vec3 {
+    return Object.freeze([getterAngle, 0, 0] as const);
+  },
+});
+assertChannelAngle(getterChannel, 0, 30);
+getterAngle = 40;
+assertChannelAngle(getterChannel, 0, 40);
+
+const bakedValue: [number, number, number, number] = [0, 0, 0, 1];
+const quaternionChannel = frozenKeyChannel({ ...channel.keys[0]!, quaternion: bakedValue });
+const bakedChannel: BakedChannel = {
+  jointId: 'track',
+  property: 'rotation',
+  keys: Object.freeze([Object.freeze({ time: 0, value: bakedValue, interpolation: 'linear' })]),
+};
+assertChannelAngle(quaternionChannel, 0, 0);
+assert.ok(quatAngleDeg(sampleBakedQuatChannel(bakedChannel, 0), IDENTITY_QUAT) < 1e-5);
+bakedValue[0] = 1;
+bakedValue[3] = 0;
+assertChannelAngle(quaternionChannel, 0, 180);
+assert.ok(quatAngleDeg(sampleBakedQuatChannel(bakedChannel, 0), [1, 0, 0, 0]) < 1e-5);
 
 // Rest + base + override + additive composition
 const qRest = quatFromEulerXyzDeg([10, 0, 0]);

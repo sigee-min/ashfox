@@ -1,5 +1,7 @@
 import type { CurveSpec, Quat } from './contract';
 import type { Vec3 } from '../model/identity';
+import { add3, cross3, scale3 } from '../math/vec3';
+import { evaluateCurve } from './curves';
 
 const EPS = 1e-8;
 const DEG_TO_RAD = Math.PI / 180;
@@ -147,15 +149,14 @@ const clampMonotoneComponent = (din: number, dout: number): number => {
 };
 
 /** Compute componentwise Fritsch-Carlson monotone Lie-algebra Hermite tangent in R^3. */
-export const computeMonotoneHermiteTangent = (deltaIn: Vec3, deltaOut: Vec3): Vec3 => [
+const computeMonotoneHermiteTangent = (deltaIn: Vec3, deltaOut: Vec3): Vec3 => [
   clampMonotoneComponent(deltaIn[0], deltaOut[0]),
   clampMonotoneComponent(deltaIn[1], deltaOut[1]),
   clampMonotoneComponent(deltaIn[2], deltaOut[2]),
 ];
 
 /** Evaluate Lie-algebra cubic Hermite on SO(3) over [q0, q1] with tangents [m0, m1]. */
-export const hermiteQuat = (q0: Quat, q1: Quat, m0: Vec3, m1: Vec3, u: number): Quat => {
-  const delta = quatToRotVec(mulQuat(conjugateQuat(q0), alignQuatHemisphere(q0, q1)));
+const hermiteQuat = (q0: Quat, delta: Vec3, m0: Vec3, m1: Vec3, u: number): Quat => {
   const u2 = u * u;
   const u3 = u2 * u;
   const h10 = u3 - 2 * u2 + u;
@@ -218,90 +219,134 @@ export interface QuatKey {
   readonly curve?: CurveSpec;
 }
 
-const alignChainHemispheres = (keys: readonly QuatKey[]): Quat[] => {
-  const aligned: Quat[] = [];
-  for (let i = 0; i < keys.length; i += 1) {
-    const q = normalizeQuat(keys[i]!.quat);
-    aligned.push(i === 0 ? q : alignQuatHemisphere(aligned[i - 1]!, q));
+export type QuatSampler = (time: number) => Quat;
+
+const alignQuatKeys = (keys: readonly QuatKey[]): QuatKey[] => {
+  const aligned: QuatKey[] = [];
+  for (const key of [...keys].sort((a, b) => a.time - b.time)) {
+    const q = normalizeQuat(key.quat);
+    const prev = aligned.at(-1);
+    aligned.push({ ...key, quat: prev ? alignQuatHemisphere(prev.quat, q) : q });
   }
   return aligned;
 };
 
-const wrapQuatTime = (
-  keys: readonly QuatKey[],
-  time: number,
-  loop: boolean,
-  duration?: number,
-): number => {
-  const total = duration ?? keys[keys.length - 1]!.time;
-  if (!loop || total <= EPS) return time;
-  if (Math.abs(time - total) <= EPS && time > 0) return total;
-  return ((time % total) + total) % total;
+const wrapQuatTime = (time: number, loop: boolean, duration: number): number => {
+  if (!loop || duration <= EPS) return time;
+  if (Math.abs(time - duration) <= EPS && time > 0) return duration;
+  return ((time % duration) + duration) % duration;
 };
 
-// A key time starts its own segment (as in the scalar sampler), so a step
-// key takes its new value at its timestamp on every path.
+// A key time starts its own segment, including the new value of a step key.
 const findQuatSegment = (keys: readonly QuatKey[], t: number): number => {
-  for (let i = 0; i < keys.length - 1; i += 1) {
-    if (keys[i + 1]!.time > t) return i;
+  let lo = 0;
+  let hi = keys.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (keys[mid]!.time <= t) lo = mid;
+    else hi = mid - 1;
   }
-  return keys.length - 2;
+  return lo;
 };
 
-const segmentRotDelta = (a: Quat, b: Quat): Vec3 => quatToRotVec(mulQuat(conjugateQuat(a), b));
+interface QuatInterval {
+  readonly delta: Vec3;
+  readonly velocity: Vec3;
+}
 
-const hermiteVertexTangent = (aligned: readonly Quat[], idx: number, loopClosed: boolean): Vec3 => {
-  const last = aligned.length - 1;
-  const deltaIn =
-    idx > 0
-      ? segmentRotDelta(aligned[idx - 1]!, aligned[idx]!)
-      : loopClosed
-        ? segmentRotDelta(aligned[last - 1]!, aligned[last]!)
-        : segmentRotDelta(aligned[0]!, aligned[1]!);
-  const deltaOut =
-    idx < last
-      ? segmentRotDelta(aligned[idx]!, aligned[idx + 1]!)
-      : loopClosed
-        ? segmentRotDelta(aligned[0]!, aligned[1]!)
-        : segmentRotDelta(aligned[last - 1]!, aligned[last]!);
-  return computeMonotoneHermiteTangent(deltaIn, deltaOut);
-};
-
-const sampleHermiteSegment = (
-  aligned: readonly Quat[],
-  idx: number,
-  u: number,
-  loop: boolean,
-): Quat => {
-  const n = aligned.length;
-  const loopClosed = loop && n >= 3 && quatAngleDeg(aligned[0]!, aligned[n - 1]!) <= 0.01;
-  const m0 = hermiteVertexTangent(aligned, idx, loopClosed);
-  const m1 = hermiteVertexTangent(aligned, idx + 1, loopClosed);
-  return hermiteQuat(aligned[idx]!, aligned[idx + 1]!, m0, m1, u);
-};
-
-export const sampleQuatKeys = (
-  keys: readonly QuatKey[],
-  time: number,
-  evalCurve: (curve: CurveSpec | undefined, u: number) => number,
-  loop: boolean,
-  duration?: number,
-): Quat => {
-  if (keys.length === 0) return IDENTITY_QUAT;
-  if (keys.length === 1) return normalizeQuat(keys[0]!.quat);
-  const t = wrapQuatTime(keys, time, loop, duration);
-  if (t <= keys[0]!.time + EPS) return normalizeQuat(keys[0]!.quat);
-  if (t >= keys[keys.length - 1]!.time - EPS) return normalizeQuat(keys[keys.length - 1]!.quat);
-
-  const idx = findQuatSegment(keys, t);
-  const a = keys[idx]!;
-  const b = keys[idx + 1]!;
+const rotationInterval = (a: QuatKey, b: QuatKey): QuatInterval => {
   const dt = b.time - a.time;
-  if (dt <= EPS || a.curve?.kind === 'step') return normalizeQuat(a.quat);
-  const u = (t - a.time) / dt;
-  const aligned = alignChainHemispheres(keys);
-  if (a.curve?.kind === 'smooth') return sampleHermiteSegment(aligned, idx, u, loop);
-  return slerpQuat(aligned[idx]!, aligned[idx + 1]!, evalCurve(a.curve, u));
+  const delta = quatToRotVec(mulQuat(conjugateQuat(a.quat), b.quat));
+  return { delta, velocity: dt > EPS ? scale3(delta, 1 / dt) : [0, 0, 0] };
+};
+
+/** Secants and vertex tangents are body angular velocities (radians/second).
+ * A relative rotation's axis is invariant under that rotation, so its secant
+ * has the same body coordinates at both endpoints.
+ */
+const vertexVelocities = (
+  keys: readonly QuatKey[],
+  intervals: readonly QuatInterval[],
+  loop: boolean,
+  duration: number,
+): readonly Vec3[] => {
+  const last = keys.length - 1;
+  const closed = loop && quatAngleDeg(keys[0]!.quat, keys[last]!.quat) <= 0.01;
+  // The existing edge-hold contract makes a gap at either end a stationary
+  // wrap interval. Otherwise the incoming interval is the final real segment.
+  const spansLoop = Math.abs(keys[0]!.time) <= EPS && Math.abs(keys[last]!.time - duration) <= EPS;
+  const zero: Vec3 = [0, 0, 0];
+  const seam =
+    closed && spansLoop
+      ? computeMonotoneHermiteTangent(intervals[last - 1]!.velocity, intervals[0]!.velocity)
+      : zero;
+  return keys.map((_, i) => {
+    if (closed && (i === 0 || i === last)) return seam;
+    const incoming = intervals[Math.max(0, i - 1)]!.velocity;
+    const outgoing = intervals[Math.min(last - 1, i)]!.velocity;
+    return computeMonotoneHermiteTangent(incoming, outgoing);
+  });
+};
+
+/** Convert endpoint body velocity to the derivative of the segment log vector
+ * using the inverse SO(3) right Jacobian. A frame rotation alone does not
+ * differentiate the exponential map for non-collinear rotations.
+ */
+const logEndTangent = (delta: Vec3, velocity: Vec3): Vec3 => {
+  const angle = Math.hypot(...delta);
+  const half = angle / 2;
+  const coefficient = angle < 1e-4 ? 1 / 12 : (1 - half / Math.tan(half)) / (angle * angle);
+  const cross = cross3(delta, velocity);
+  return add3(add3(velocity, scale3(cross, 0.5)), scale3(cross3(delta, cross), coefficient));
+};
+
+type QuatSegmentSampler = (u: number) => Quat;
+
+const prepareSegments = (
+  keys: readonly QuatKey[],
+  loop: boolean,
+  duration: number,
+): readonly QuatSegmentSampler[] => {
+  const starts = keys.slice(0, -1);
+  const intervals = starts.some((key) => key.curve?.kind === 'smooth')
+    ? starts.map((a, i) => rotationInterval(a, keys[i + 1]!))
+    : [];
+  const velocities = intervals.length > 0 ? vertexVelocities(keys, intervals, loop, duration) : [];
+  return starts.map((a, i) => {
+    const b = keys[i + 1]!;
+    const dt = b.time - a.time;
+    if (dt <= EPS || a.curve?.kind === 'step') return () => a.quat;
+    if (a.curve?.kind !== 'smooth')
+      return (u) => slerpQuat(a.quat, b.quat, evaluateCurve(a.curve, u));
+    const { delta } = intervals[i]!;
+    const m0 = scale3(velocities[i]!, dt);
+    const m1 = scale3(logEndTangent(delta, velocities[i + 1]!), dt);
+    return (u) => hermiteQuat(a.quat, delta, m0, m1, u);
+  });
+};
+
+/** Prepare sorted, aligned keys and duration-aware tangents once per rotation curve. */
+export const prepareQuatCurve = (
+  keys: readonly QuatKey[],
+  loop = false,
+  duration?: number,
+): QuatSampler => {
+  if (keys.length === 0) return () => IDENTITY_QUAT;
+  const aligned = alignQuatKeys(keys);
+  const first = aligned[0]!;
+  const last = aligned[aligned.length - 1]!;
+  if (aligned.length === 1) return () => first.quat;
+  const total = duration ?? last.time;
+  const segments = prepareSegments(aligned, loop, total);
+  return (time) => {
+    const t = wrapQuatTime(time, loop, total);
+    if (t <= first.time + EPS) return first.quat;
+    if (t >= last.time - EPS) return last.quat;
+    const idx = findQuatSegment(aligned, t);
+    const a = aligned[idx]!;
+    const dt = aligned[idx + 1]!.time - a.time;
+    return segments[idx]!(dt > EPS ? (t - a.time) / dt : 0);
+  };
 };
 
 const normMatrixCol = (
