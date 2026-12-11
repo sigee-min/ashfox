@@ -85,20 +85,48 @@ const restWorld = new Map<string, PosedTransform>([
   assert.equal(obbsTouchWithin(boxA, boxB, 0), true);
 
   // Separated along a true face normal while AABBs still overlap: must report 0 penetration / not touching.
-  const faceNormalShift = 2 * (3 / Math.sqrt(5)) + 0.1;
-  const parentSep = worldPoseFromTrs(
-    [(faceNormalShift * 1) / sqrt10, (faceNormalShift * 3) / sqrt10, 0],
-    IDENTITY,
-    [3, 1, 1],
-  );
-  const posedSep = new Map<string, PosedTransform>([
-    ['childA', composeWorldPose(parentA, [0, 0, 0], rot45Z, [1, 1, 1])],
-    ['childB', composeWorldPose(parentSep, [0, 0, 0], rot45Z, [1, 1, 1])],
-  ]);
-  const boxSep = transformObb(box('cab_sep', 'childB', [-1, -1, -1], [1, 1, 1]), rest, posedSep);
-  assert.ok(boxA.aabbMax[0] > boxSep.aabbMin[0] && boxA.aabbMax[1] > boxSep.aabbMin[1]);
-  assert.equal(obbPenetrationDepth(boxA, boxSep), 0);
-  assert.equal(obbsTouchWithin(boxA, boxSep, 0), false);
+  const separatedBox = (faceGap: number, zShift = 0) => {
+    const faceNormalShift = 2 * (3 / Math.sqrt(5)) + faceGap;
+    const parentSep = worldPoseFromTrs(
+      [faceNormalShift / sqrt10, (faceNormalShift * 3) / sqrt10, zShift],
+      IDENTITY,
+      [3, 1, 1],
+    );
+    const posedSep = new Map<string, PosedTransform>([
+      ['childB', composeWorldPose(parentSep, [0, 0, 0], rot45Z, [1, 1, 1])],
+    ]);
+    return transformObb(box('cab_sep', 'childB', [-1, -1, -1], [1, 1, 1]), rest, posedSep);
+  };
+  const seamMargin = 0.4;
+  for (const gap of [0.1, 0.3, 0.5]) {
+    const boxSep = separatedBox(gap);
+    if (gap === 0.1) {
+      assert.ok(boxA.aabbMax[0] > boxSep.aabbMin[0] && boxA.aabbMax[1] > boxSep.aabbMin[1]);
+    }
+    assert.ok(
+      boxA.aabbMax[0] + seamMargin > boxSep.aabbMin[0] &&
+        boxA.aabbMax[1] + seamMargin > boxSep.aabbMin[1],
+    );
+    assert.equal(obbPenetrationDepth(boxA, boxSep), 0);
+    assert.equal(obbsTouchWithin(boxA, boxSep, 0), false);
+    assert.equal(obbsTouchWithin(boxA, boxSep, seamMargin), gap < seamMargin, `face gap ${gap}`);
+    assert.equal(
+      obbsTouchWithin(boxSep, boxA, seamMargin),
+      gap < seamMargin,
+      `reverse face gap ${gap}`,
+    );
+  }
+
+  // Diagonal edge clearance combines perpendicular gaps in world units, not
+  // independent padding along each SAT axis.
+  for (const gap of [0.2, 0.3]) {
+    const diagonal = separatedBox(gap, 2 + gap);
+    assert.equal(
+      obbsTouchWithin(boxA, diagonal, seamMargin),
+      Math.SQRT2 * gap < seamMargin,
+      `diagonal gap ${Math.SQRT2 * gap}`,
+    );
+  }
 }
 
 console.log('posed OBB bounds ok');

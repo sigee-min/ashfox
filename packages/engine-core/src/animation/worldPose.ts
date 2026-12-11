@@ -1,4 +1,4 @@
-import { add3 } from '../math/vec3';
+import { add3, addScaled3, dot3, length3, scale3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type { Quat } from './contract';
 import { IDENTITY_QUAT, mulQuat } from './quat';
@@ -142,7 +142,7 @@ const JACOBI_PAIRS: readonly (readonly [0 | 1 | 2, 0 | 1 | 2])[] = [
   [1, 2],
 ];
 
-type MutableMat3 = [[number, number, number], [number, number, number], [number, number, number]];
+type MatrixColumns = [Vec3, Vec3, Vec3];
 
 const maxAbsMat3 = (m: Mat3): number => {
   let maxAbs = 0;
@@ -153,81 +153,59 @@ const maxAbsMat3 = (m: Mat3): number => {
   return maxAbs;
 };
 
-const scaledNormalMatrix = (
-  m: Mat3,
-  invScale: number,
-): { readonly s: Mat3; readonly gram: MutableMat3 } => {
-  const s: Mat3 = [
-    m[0] * invScale,
-    m[1] * invScale,
-    m[2] * invScale,
-    m[3] * invScale,
-    m[4] * invScale,
-    m[5] * invScale,
-    m[6] * invScale,
-    m[7] * invScale,
-    m[8] * invScale,
-  ];
-  const g01 = s[0] * s[3] + s[1] * s[4] + s[2] * s[5];
-  const g02 = s[0] * s[6] + s[1] * s[7] + s[2] * s[8];
-  const g12 = s[3] * s[6] + s[4] * s[7] + s[5] * s[8];
-  return {
-    s,
-    gram: [
-      [s[0] * s[0] + s[1] * s[1] + s[2] * s[2], g01, g02],
-      [g01, s[3] * s[3] + s[4] * s[4] + s[5] * s[5], g12],
-      [g02, g12, s[6] * s[6] + s[7] * s[7] + s[8] * s[8]],
-    ],
-  };
-};
+const scaledColumns = (m: Mat3, invScale: number): MatrixColumns => [
+  scale3([m[0], m[1], m[2]], invScale),
+  scale3([m[3], m[4], m[5]], invScale),
+  scale3([m[6], m[7], m[8]], invScale),
+];
 
-const applyJacobiRotation = (
-  a: MutableMat3,
-  vec: MutableMat3,
+const rotateColumns = (
+  cols: MatrixColumns,
   p: 0 | 1 | 2,
   q: 0 | 1 | 2,
-): number => {
-  const apq = a[p][q];
-  const absApq = Math.abs(apq);
-  if (absApq <= 1e-15) return absApq;
-  const tau = (a[q][q] - a[p][p]) / (2 * apq);
+  c: number,
+  s: number,
+): void => {
+  const u = cols[p];
+  const v = cols[q];
+  cols[p] = addScaled3(scale3(u, c), v, -s);
+  cols[q] = addScaled3(scale3(v, c), u, s);
+};
+
+const orthogonalizePair = (
+  cols: MatrixColumns,
+  right: MatrixColumns,
+  p: 0 | 1 | 2,
+  q: 0 | 1 | 2,
+): boolean => {
+  const pp = dot3(cols[p], cols[p]);
+  const qq = dot3(cols[q], cols[q]);
+  const pq = dot3(cols[p], cols[q]);
+  if (Math.abs(pq) <= Number.EPSILON * Math.sqrt(pp) * Math.sqrt(qq)) return false;
+  const tau = (qq - pp) / (2 * pq);
   const t = (tau >= 0 ? 1 : -1) / (Math.abs(tau) + Math.hypot(1, tau));
   const c = 1 / Math.hypot(1, t);
   const s = t * c;
-  a[p][p] -= t * apq;
-  a[q][q] += t * apq;
-  a[p][q] = 0;
-  a[q][p] = 0;
-  const r = (3 - p - q) as 0 | 1 | 2;
-  const arp = a[r][p];
-  const arq = a[r][q];
-  a[r][p] = c * arp - s * arq;
-  a[p][r] = a[r][p];
-  a[r][q] = s * arp + c * arq;
-  a[q][r] = a[r][q];
-  for (let i = 0; i < 3; i += 1) {
-    const vip = vec[i]![p];
-    const viq = vec[i]![q];
-    vec[i]![p] = c * vip - s * viq;
-    vec[i]![q] = s * vip + c * viq;
-  }
-  return absApq;
+  rotateColumns(cols, p, q, c, s);
+  rotateColumns(right, p, q, c, s);
+  return true;
 };
 
-const jacobiEigen3 = (a: MutableMat3): MutableMat3 => {
-  const vec: MutableMat3 = [
+/** One-sided Jacobi SVD: orthogonalize M directly, without squaring its condition number. */
+const jacobiRightVectors = (cols: MatrixColumns): MatrixColumns => {
+  const right: MatrixColumns = [
     [1, 0, 0],
     [0, 1, 0],
     [0, 0, 1],
   ];
   for (let sweep = 0; sweep < 12; sweep += 1) {
-    let off = 0;
+    let changed = false;
     for (const [p, q] of JACOBI_PAIRS) {
-      off = Math.max(off, applyJacobiRotation(a, vec, p, q));
+      if (orthogonalizePair(cols, right, p, q)) changed = true;
     }
-    if (off <= 1e-15) break;
+    if (!changed) break;
   }
-  return vec;
+  return right;
 };
 
 /**
@@ -238,28 +216,19 @@ const pseudoinverseMat3Vec3 = (m: Mat3, v: Vec3): Vec3 => {
   const maxAbs = maxAbsMat3(m);
   if (!(maxAbs > 0) || !Number.isFinite(1 / maxAbs)) return [0, 0, 0];
   const invScale = 1 / maxAbs;
-  const { s, gram } = scaledNormalMatrix(m, invScale);
-  const vec = jacobiEigen3(gram);
-  const mtv0 = s[0] * v[0] + s[1] * v[1] + s[2] * v[2];
-  const mtv1 = s[3] * v[0] + s[4] * v[1] + s[5] * v[2];
-  const mtv2 = s[6] * v[0] + s[7] * v[1] + s[8] * v[2];
-  const maxLam = Math.max(gram[0][0], gram[1][1], gram[2][2]);
-  const lamEps = REL_SINGULAR_EPS * REL_SINGULAR_EPS * maxLam;
-  let ox = 0;
-  let oy = 0;
-  let oz = 0;
+  const cols = scaledColumns(m, invScale);
+  const right = jacobiRightVectors(cols);
+  const norms = cols.map(length3);
+  // Test singular values directly. A collapsed column has only roundoff-sized
+  // residual length, even when its corresponding Gram eigenvalue would not be zero.
+  const cutoff = REL_SINGULAR_EPS * Math.max(...norms);
+  let result: Vec3 = [0, 0, 0];
   for (let k = 0; k < 3; k += 1) {
-    const lam = gram[k]![k]!;
-    if (lam <= lamEps) continue;
-    const vx = vec[0][k]!;
-    const vy = vec[1][k]!;
-    const vz = vec[2][k]!;
-    const coeff = (vx * mtv0 + vy * mtv1 + vz * mtv2) / lam;
-    ox += vx * coeff;
-    oy += vy * coeff;
-    oz += vz * coeff;
+    const norm = norms[k]!;
+    if (norm <= cutoff) continue;
+    result = addScaled3(result, right[k]!, dot3(cols[k]!, v) / (norm * norm));
   }
-  const out: Vec3 = [ox * invScale, oy * invScale, oz * invScale];
+  const out = scale3(result, invScale);
   return out.every(Number.isFinite) ? out : [0, 0, 0];
 };
 

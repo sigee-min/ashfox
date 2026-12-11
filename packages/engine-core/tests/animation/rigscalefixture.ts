@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { bakeClip } from '../../src/animation/bake';
 import type { BakedClip, ClipSpec, JointTrack, Quat, RigJoint } from '../../src/animation/contract';
-import { sampleBakedQuatChannel, sampleBakedVec3Channel } from '../../src/animation/numericChannel';
+import { prepareBakedChannels } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatFromEulerXyzDeg } from '../../src/animation/quat';
 import { multiplyMat4, trsMat4 } from '../../src/export/targets/gltf/mesh/transform';
 import type { Vec3 } from '../../src/model/identity';
@@ -83,12 +83,13 @@ export const track = (
 export const bakedExportedWorld = (clip: ClipSpec, baked: BakedClip, t: number) => {
   const channel = (id: string, property: 'position' | 'rotation' | 'scale') =>
     baked.channels.find((c) => c.jointId === id && c.property === property);
+  const prepared = prepareBakedChannels(baked.channels);
   const pose: Record<string, LocalTrs> = {};
   for (const j of clip.rig.joints) {
     pose[j.id] = {
-      position: sampleBakedVec3Channel(channel(j.id, 'position'), t, j.restPosition),
-      rotation: sampleBakedQuatChannel(channel(j.id, 'rotation'), t, j.restRotation),
-      scale: sampleBakedVec3Channel(channel(j.id, 'scale'), t, j.restScale),
+      position: prepared.sampleVec3(channel(j.id, 'position'), t, j.restPosition),
+      rotation: prepared.sampleQuat(channel(j.id, 'rotation'), t, j.restRotation),
+      scale: prepared.sampleVec3(channel(j.id, 'scale'), t, j.restScale),
     };
   }
   return exportedWorld(clip.rig.joints, pose);

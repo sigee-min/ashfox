@@ -307,7 +307,11 @@ model wolf {
       expected,
       `short linear@${t}`,
     );
-    assertVecClose(preparedShortBaked.sampleVec3(shortBaked, t, [0, 0, 0]), expected, `short baked@${t}`);
+    assertVecClose(
+      preparedShortBaked.sampleVec3(shortBaked, t, [0, 0, 0]),
+      expected,
+      `short baked@${t}`,
+    );
   }
 
   // The first loop velocity probe is exactly on a STEP key; the last is stationary.

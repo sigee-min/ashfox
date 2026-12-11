@@ -299,6 +299,42 @@ for (const s of [0.5, 1, 1.75, 3]) {
     'rotated singular forward map matches world delta',
   );
 
+  // Collapsing the parent X axis makes the rotated/scaled descendant's first two
+  // columns parallel, not orthogonal. The forward map cannot detect null-space
+  // displacement, so check the actual minimum-norm local vector.
+  for (const scale of [1, 1e-5, 1e5]) {
+    const parent = worldPoseFromTrs([0, 0, 0], IDENTITY_QUAT, [0, scale, scale]);
+    const descendant = composeWorldPose(parent, [0, 0, 0], quatFromEulerXyzDeg([0, 0, 45]), [
+      0.3 / Math.SQRT1_2,
+      Math.SQRT2,
+      1,
+    ]);
+    assert.equal(invertMat3(descendant.linear), null);
+    assertVecClose(
+      localVectorOf(descendant, [5 * scale, scale, 2 * scale]),
+      [0.3 / 1.09, 1 / 1.09, 2],
+      1e-9,
+      `singular composed minimum-norm inverse (scale ${scale})`,
+    );
+  }
+
+  // Rotate the collapsed parent as well, and collapse two axes. Only the
+  // descendant's projected Y row contributes, even for an off-image world delta.
+  const parentRot = quatFromEulerXyzDeg([20, -35, 10]);
+  const rankOneParent = worldPoseFromTrs([0, 0, 0], parentRot, [0, 2, 0]);
+  const rankOneChild = composeWorldPose(
+    rankOneParent,
+    [0, 0, 0],
+    quatFromEulerXyzDeg([0, 0, 45]),
+    [1, 2, 1],
+  );
+  assertVecClose(
+    localVectorOf(rankOneChild, rotateVec3ByQuat([5, Math.SQRT2, 3], parentRot)),
+    [0.2, 0.4, 0],
+    1e-9,
+    'rank-one composed minimum-norm inverse',
+  );
+
   const baked = bakeClip(legClip('ik_singular_scale', [0, 2, 2], []));
   for (const ch of baked.channels) {
     for (const key of ch.keys) {
