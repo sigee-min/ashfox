@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { canonicalJsonString, compileDirectoryWorkspace, evaluateAssetQuality } from '../../src';
+import { canonicalJsonString, evaluateAssetQuality } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { analyzeAnatomy } from '../../src/audit/model/anatomy';
 import { findOccludedExpressionDetails } from '../../src/audit/model/exprAudit';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';

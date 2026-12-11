@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace } from '../../src';
+
+import { compileDirectoryWorkspace } from '../support/camera';
 import type { DirectoryFile } from '../../src/project/directory/contract';
 
 const ws = (

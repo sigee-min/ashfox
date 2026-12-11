@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {
-  compileDirectoryWorkspace,
   computeModelColliders,
   elaborateModelVariants,
   encodeCanonicalPng,
@@ -10,6 +9,7 @@ import {
   parseGlbContainer,
   rasterizeTexture,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import {
   evaluateModelHitZones,
   type CompiledHitZone,

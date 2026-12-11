@@ -1,3 +1,4 @@
+import type { CameraViews } from '../camera/views';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import type {
   WorldBiomeId,
@@ -394,6 +395,7 @@ export interface WorldProduct extends WorldFloraProduct {
   readonly source: WorldSourceUnit;
   /** Resolved look: preset design plus the source's `look` overrides. */
   readonly look: ResolvedLook;
+  readonly cameraViews: CameraViews;
   readonly heightfield: WorldHeightfield;
   readonly landUse: WorldLandUseMask;
   readonly lakes: readonly WorldLake[];

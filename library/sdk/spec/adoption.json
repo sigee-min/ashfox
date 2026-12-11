@@ -67,7 +67,10 @@
         "alphaToCoverage",
         "maxPointLights",
         "shadowedPointLights",
-        "renderScale"
+        "renderScale",
+        "dofScale",
+        "dofTaps",
+        "exposureMeterScale"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "ambient": ["maxEmittersPerChunk"],
@@ -185,7 +188,10 @@
         "renderScale",
         "ambientParticlesMax",
         "ambientDrawCallsMax",
-        "ambientDistanceM"
+        "ambientDistanceM",
+        "dofScale",
+        "dofTaps",
+        "exposureMeterScale"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "ambient": [
@@ -306,7 +312,10 @@
         "renderScale",
         "ambientParticlesMax",
         "ambientDrawCallsMax",
-        "ambientDistanceM"
+        "ambientDistanceM",
+        "dofScale",
+        "dofTaps",
+        "exposureMeterScale"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "ambient": [

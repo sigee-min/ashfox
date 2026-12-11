@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {
-  compileDirectoryWorkspace,
   compileProjectBundleResolved,
   effectivelyVisibleSceneNodeIds,
   openAssetProject,
   validateAssetProjectExportTarget,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import {
   boneTransformMatchesCanonicalFrame,
   type BoneNode,

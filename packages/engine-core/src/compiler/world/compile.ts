@@ -1,3 +1,4 @@
+import { resolveWorldCameraViews } from '../camera/views';
 import { WORLD_CLIMATES, type WorldSourceUnit } from '../../project/world/contract';
 import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '../../settings';
 import { compileBiomesAndSplatmap } from './biome';
@@ -448,6 +449,7 @@ const compileWorldLivingState = (
 
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
 export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs): WorldProduct => {
+  const cameraViews = resolveWorldCameraViews(source, inputs);
   const { macro, compiled } = compileGroundLayer(source, inputs);
   const play = compileWorldPlayLayer(
     source,
@@ -466,6 +468,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     id: source.id,
     source,
     look: inputs.look,
+    cameraViews,
     ...catalogs,
     ...compileWorldFloraFields(inputs.floraSprites),
     heightfield: play.heightfield,

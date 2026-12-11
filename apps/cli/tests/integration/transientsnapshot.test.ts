@@ -5,7 +5,6 @@ import path from 'node:path';
 import {
   buildStandaloneWorkspace,
   collectModelCueTarget,
-  compileDirectoryWorkspace,
   computeWorkspaceHash,
   readDirectoryWorkspace,
   supportsDeliveryFormat,
@@ -21,6 +20,7 @@ import {
   type DeclaredOutputSpec,
   type DeliveryTargetOptions,
 } from '@ashfox/engine-core';
+import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 import { makeTransientSnapshot } from '../../../../packages/asset-build/src/bundle/compile';
 import { BuildFailure, type Artifact } from '../../../../packages/asset-build/src/bundle/contract';
 import type { DeliveryTarget } from '../../../../packages/asset-build/src/bundle/delivery/contract';

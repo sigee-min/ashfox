@@ -1,3 +1,5 @@
+import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
+import { withCameraExtras } from '../targets/gltf/cameraExtras';
 import { analyzeProjectAnimationCapabilities } from '../../animation/capability/project';
 import type { StructureProduct } from '../../compiler/structure/contract';
 import { encodeCanonicalPng } from '../../textures/textureRecipe/png';
@@ -21,6 +23,7 @@ import { snapshotExportData } from './dataSnapshot';
 
 interface StructureGltfOptions {
   readonly includeLods?: boolean;
+  readonly camera?: ResolvedCamera;
 }
 
 export const buildStructureGlbBytes = (
@@ -31,7 +34,7 @@ export const buildStructureGlbBytes = (
     includeLods: options.includeLods,
   });
   const compressed = compressGltfWithMeshoptSync(compiled);
-  return buildGlb(compressed.document, compressed.binary);
+  return buildGlb(withCameraExtras(compressed.document, options.camera), compressed.binary);
 };
 
 const isStructureProduct = (value: StructureProduct | ProjectDocument): value is StructureProduct =>
@@ -68,10 +71,10 @@ const exportBakedStructureBundle = async (
   product: StructureProduct,
   modelPath: string,
   source: StructureBuildSource,
-  includeLods?: boolean,
+  options: StructureGltfOptions,
 ): Promise<ExportBundle> => {
   const { compiled, textures } = buildStructureGltf(product, {
-    includeLods,
+    includeLods: options.includeLods,
   });
   const finalGltf = await compressGltfWithMeshopt(compiled);
   const docStub = createProjectDocument({
@@ -87,7 +90,7 @@ const exportBakedStructureBundle = async (
   );
   const adapted = adaptProjectForExport(snapshot, { target: 'glb', modelPath });
   const glbPath = `${modelPath}.glb`;
-  const glbBytes = buildGlb(finalGltf.document, finalGltf.binary);
+  const glbBytes = buildGlb(withCameraExtras(finalGltf.document, options.camera), finalGltf.binary);
   const build = structureBuildIdentity(source, sha256ByteDigest(glbBytes) as Sha256Digest);
   const glbFile: BinaryExportFile = {
     kind: 'binary',
@@ -122,7 +125,7 @@ export async function exportStructureGltfResolved(
   options: StructureGltfOptions = {},
 ): Promise<ExportBundle> {
   if (isStructureProduct(input)) {
-    return exportBakedStructureBundle(input, modelPath, source, options.includeLods);
+    return exportBakedStructureBundle(input, modelPath, source, options);
   }
   const snapshot = snapshotExportData(
     input,
@@ -140,6 +143,7 @@ export async function exportStructureGltfResolved(
   const textures = new Map(Object.values(snapshot.textures).map((t) => [t.source.key, t]));
   return exportGltfResolved(adapted, build, {
     includeLods: options.includeLods,
+    camera: options.camera,
     resolveBlob: async (ref) => {
       const texture = textures.get(ref.key);
       return texture

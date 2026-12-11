@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace } from '../../../src';
+
+import { compileDirectoryWorkspace } from '../../support/camera';
 
 const compileFiles = (entry: string, files: readonly { path: string; source: string }[]) => {
   const entryFile = files.find((f) => f.path === entry);

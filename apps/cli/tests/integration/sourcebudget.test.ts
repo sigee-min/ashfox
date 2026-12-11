@@ -9,13 +9,13 @@ import {
   type Snapshot,
 } from '@ashfox/asset-build';
 import {
-  compileDirectoryWorkspace,
   declaredFiles,
   readDirectoryWorkspace,
   sourceFailures,
   type DirectoryFile,
   type SourceFailure,
 } from '@ashfox/engine-core';
+import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 import type { DiskCacheContext } from '../../../../packages/asset-build/src/node/diskCache';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
 

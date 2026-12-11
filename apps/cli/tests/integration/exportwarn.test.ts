@@ -11,10 +11,10 @@ import {
 } from '@ashfox/asset-build';
 import {
   canonicalJsonString,
-  compileDirectoryWorkspace,
   exportStructureGltfResolved,
   type ExportBundle,
 } from '@ashfox/engine-core';
+import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 import * as deliveryContract from '../../../../packages/asset-build/src/bundle/delivery/contract';
 import { structureDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/structure';
 import {

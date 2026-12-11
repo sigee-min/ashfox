@@ -1,3 +1,4 @@
+import type { ResolvedCamera } from '../../../../../../library/sdk/spec/camera';
 import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../library/sdk/spec/worldManifest';
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract';
@@ -287,6 +288,7 @@ export interface GltfDocument {
   animations?: GltfAnimation[];
   extras?: {
     readonly ashfox?: {
+      readonly camera?: ResolvedCamera;
       readonly hooks?: HooksDocument;
       readonly weapon?: Readonly<Record<string, unknown>>;
       readonly rig?: ModelRigMeta;

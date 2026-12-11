@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace, type ModelPropBundle } from '../../src';
+import { type ModelPropBundle } from '../../src';
+import { compileDirectoryWorkspace } from './camera';
 import {
   loadSlicedShowcaseWorkspace,
   loadStdLibsCached,

@@ -2,12 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import {
-  compileDirectoryWorkspace,
-  compileStructureUnits,
-  virtualLibrarySpecifierFromPath,
-  VfxInputError,
-} from '../../src';
+import { compileStructureUnits, virtualLibrarySpecifierFromPath, VfxInputError } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { docsHint, suggestUnit } from '../../src/project/source/suggest';
 import { damerauLevenshtein, suggestClosest, toSnakeCaseTrap } from '@ashfox/internal-contracts';
 

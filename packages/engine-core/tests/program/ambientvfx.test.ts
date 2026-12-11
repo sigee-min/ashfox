@@ -11,6 +11,7 @@ import { inspectNativeSource } from '../../src/project/directory/source';
 import {
   WORLD_AMBIENT_STD_MODULE,
   WORLD_IMPLICIT_STD_MODULES,
+  CAMERA_STD_MODULE,
   WORLD_LOOK_STD_MODULE,
   extractSourceImports,
   virtualLibraryLogicalPath,
@@ -57,7 +58,11 @@ const maxPerChunk = (
 
 // 1. Canonical implicit world std modules and ambient module resolution.
 const testAmbientModuleResolution = (): void => {
-  assert.deepEqual(WORLD_IMPLICIT_STD_MODULES, [WORLD_LOOK_STD_MODULE, WORLD_AMBIENT_STD_MODULE]);
+  assert.deepEqual(WORLD_IMPLICIT_STD_MODULES, [
+    WORLD_LOOK_STD_MODULE,
+    WORLD_AMBIENT_STD_MODULE,
+    CAMERA_STD_MODULE,
+  ]);
   const probeSrc = 'ashfox 1\nworld probe { terrain { size = 64u; chunk_size = 64u; seed = 1; } }';
   assert.ok(extractSourceImports(probeSrc).includes(WORLD_AMBIENT_STD_MODULE));
   assert.ok(

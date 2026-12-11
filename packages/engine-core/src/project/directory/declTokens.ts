@@ -1,0 +1,51 @@
+import type { ProgramToken } from '../program/syntax/lex';
+import type { SourceSpan } from '../source/contract';
+import { SourceFailureError, sourceLocation } from '../source/failure';
+
+/** Throws a located `declaration.contract` source failure for an outputs/preview declaration. */
+export function failDecl(file: string, message: string, span?: SourceSpan): never {
+  const location = sourceLocation(file, span);
+  throw new SourceFailureError([
+    {
+      code: 'declaration.contract',
+      file,
+      message,
+      ...(location ? { location } : {}),
+    },
+  ]);
+}
+
+/** Reads a signed numeric, string, boolean, or identifier scalar token from a declaration block. */
+export const readScalarToken = (
+  tokens: readonly ProgramToken[],
+  index: number,
+  file: string,
+): { readonly value: unknown; readonly nextIndex: number } => {
+  const tok = tokens[index];
+  if (!tok || tok.kind === 'eof') failDecl(file, 'Unexpected end of declaration block');
+  if (tok.kind === 'symbol' && tok.value === '-') {
+    const num = tokens[index + 1];
+    if (num?.kind !== 'number') failDecl(file, 'Expected number after "-"');
+    return { value: -Number(num.value), nextIndex: index + 2 };
+  }
+  if (tok.kind === 'number') return { value: Number(tok.value), nextIndex: index + 1 };
+  if (tok.kind === 'string') return { value: tok.value, nextIndex: index + 1 };
+  if (tok.kind === 'identifier') {
+    if (tok.value === 'true') return { value: true, nextIndex: index + 1 };
+    if (tok.value === 'false') return { value: false, nextIndex: index + 1 };
+    return { value: tok.value, nextIndex: index + 1 };
+  }
+  return failDecl(file, `Unexpected token "${tok.value}"`);
+};
+
+/** Expects the token at `index` to match `value` and returns the next token index. */
+export const expectTok = (
+  tokens: readonly ProgramToken[],
+  index: number,
+  value: string,
+  file: string,
+): number => {
+  const tok = tokens[index];
+  if (tok?.value !== value) failDecl(file, `Expected "${value}", got "${tok?.value ?? 'EOF'}"`);
+  return index + 1;
+};

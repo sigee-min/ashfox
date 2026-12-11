@@ -7,13 +7,13 @@ import { spawnSync, spawn } from 'node:child_process';
 import { mock } from 'node:test';
 import {
   buildStandaloneWorkspace,
-  compileDirectoryWorkspace,
   elaborateModelVariants,
   openAssetProject,
   openCompiledModelProject,
   ownedCopy,
   type DirectoryFile,
 } from '@ashfox/engine-core';
+import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 import { deliverProductTarget } from '../../../../packages/asset-build/src/bundle/delivery/registry';
 import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
 import { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';

@@ -5,11 +5,11 @@ import ts from 'typescript';
 import * as THREE from 'three';
 import {
   bakeModelCrowdBat,
-  compileDirectoryWorkspace,
   generateRuntimeSdk,
   openAssetProject,
   type ProjectDocument,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 // Verifies 3-engine createCrowd() SDK generation, GPU BAT DataTexture upload,

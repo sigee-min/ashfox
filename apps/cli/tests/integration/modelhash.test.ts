@@ -11,13 +11,13 @@ import {
 } from '@ashfox/asset-build';
 import {
   canonicalJsonString,
-  compileDirectoryWorkspace,
   computeDirectoryBuildIdentity,
   computeWorkspaceHash,
   projectLocalWorkspaceLock,
   readWorkspaceLock,
   type AuthoredAssetWorkspace,
 } from '@ashfox/engine-core';
+import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 import type { DiskCacheContext } from '../../../../packages/asset-build/src/node/diskCache';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
 

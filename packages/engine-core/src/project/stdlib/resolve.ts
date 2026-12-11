@@ -6,6 +6,8 @@ import { parseModuleHeader, projectModuleDescription, projectSourceImports } fro
 
 const STD_LIBRARY_PREFIX = 'std/';
 
+/** Std camera presets consumed by every camera-bearing asset. */
+export const CAMERA_STD_MODULE = 'std/core/camera/presets';
 /** Std look presets module every `world` depends on implicitly (its look resolves there). */
 export const WORLD_LOOK_STD_MODULE = 'std/core/look/presets';
 /** Std ambient VFX presets & auto-attach rules module every `world` depends on implicitly. */
@@ -14,7 +16,16 @@ export const WORLD_AMBIENT_STD_MODULE = 'std/core/vfx/ambient';
 export const WORLD_IMPLICIT_STD_MODULES: readonly string[] = Object.freeze([
   WORLD_LOOK_STD_MODULE,
   WORLD_AMBIENT_STD_MODULE,
+  CAMERA_STD_MODULE,
 ]);
+const CAMERA_IMPLICIT_STD_MODULES = Object.freeze([CAMERA_STD_MODULE]);
+const IMPLICIT_STD_MODULES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  world: WORLD_IMPLICIT_STD_MODULES,
+  model: CAMERA_IMPLICIT_STD_MODULES,
+  structure: CAMERA_IMPLICIT_STD_MODULES,
+});
+export const implicitStdModules = (kind: string): readonly string[] =>
+  Object.hasOwn(IMPLICIT_STD_MODULES, kind) ? IMPLICIT_STD_MODULES[kind]! : [];
 const STD_LOGICAL_ROOT = 'library/std/';
 
 const VIRTUAL_SPECIFIER_RE = /^std\/[a-z][a-z0-9_]*(?:\/[a-z][a-z0-9_]*){1,3}$/;
@@ -229,10 +240,10 @@ export const filterVirtualLibraries = (
 
 /**
  * Extracts top-level `import "<specifier>" as <alias>;` paths using the shared program lexer,
- * plus the canonical implicit std dependencies of a `world` unit.
+ * plus the canonical implicit std dependencies of camera-bearing units.
  */
 export const extractSourceImports = (source: string): readonly string[] =>
-  projectSourceImports(lexSourceTokens(source), WORLD_IMPLICIT_STD_MODULES);
+  projectSourceImports(lexSourceTokens(source), implicitStdModules);
 
 const enqueueVirtualDeps = <T extends { readonly path: string; readonly source: string }>(
   current: T,

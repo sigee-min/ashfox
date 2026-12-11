@@ -1,3 +1,4 @@
+import type { CameraResolver } from '../camera/resolve';
 import type { CompiledModel } from '../../model/compiled';
 import type { SpriteProduct } from '../sprite/contract';
 import type { FloraCellId } from './flora/contract';
@@ -53,6 +54,7 @@ export interface WorldCompileInputs {
   readonly settings?: AshfoxSettingsOverride;
   /** The world's resolved look (`resolveWorldLook`), the one authority every look reader reads. */
   readonly look: ResolvedLook;
+  readonly cameraResolver: CameraResolver;
   /** Resolved `std/core/vfx/ambient` presets and attachment rules (`resolveWorldAmbient`). */
   readonly ambient: ResolvedWorldAmbient;
 }

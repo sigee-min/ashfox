@@ -1,3 +1,7 @@
+import type { ResolvedCamera } from '../../../../../library/sdk/spec/camera';
+import { createCameraResolver } from '../camera/resolve';
+import { attachPreviewCameras, resolveCameraViews, type CameraViews } from '../camera/views';
+import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { compareText } from '@ashfox/internal-contracts';
 import type { SoundProduct } from '@ashfox/audio-core';
 import { canonicalJsonString } from '../../canonicalJson';
@@ -46,6 +50,7 @@ export type DirectoryProduct = EntryProductBase &
     | {
         readonly kind: 'structure';
         readonly structure: StructureProduct;
+        readonly camera: ResolvedCamera;
         /** Compiled own `export design` variants keyed by stable design name (declaration order). */
         readonly variants: Readonly<Record<string, StructureProduct>>;
         /** Content identity of the structure's own source closure (entry, imports, hooks, custom models). */
@@ -96,6 +101,7 @@ type DomainCompiledOutcome =
       readonly outputs: readonly RawDeclaredOutput[];
       readonly previews: readonly RawDeclaredPreview[];
       readonly resolveHooks?: boolean;
+      readonly cameraViews?: CameraViews;
       readonly nonModelPaths: Iterable<string>;
       readonly structureCustomPaths?: Iterable<string>;
       readonly toProduct: (
@@ -236,7 +242,17 @@ const compileStructureDomain = (
     ctx.evaluateStructureAudit,
     ctx.cache,
   );
+  const cameraPath = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
+  const cameraResolver = createCameraResolver(ctx.filesByPath.get(cameraPath)?.source);
+  const cameraViews = resolveCameraViews(
+    cameraResolver,
+    'structure',
+    0,
+    result.rootUnit.previews,
+    entry.path,
+  );
   const closureHash = structureClosureHash(ctx.filesByPath, entry.path, [
+    cameraPath,
     ...result.structurePaths,
     ...result.customPaths,
   ]);
@@ -245,6 +261,7 @@ const compileStructureDomain = (
     id: result.structure.id,
     outputs: result.rootUnit.outputs,
     previews: result.rootUnit.previews,
+    cameraViews,
     nonModelPaths: result.structurePaths,
     structureCustomPaths: result.customPaths,
     toProduct: (selector, sourcePath, declarations) => ({
@@ -252,6 +269,7 @@ const compileStructureDomain = (
       entry: selector,
       sourcePath,
       structure: result.structure,
+      camera: cameraViews.camera,
       variants: result.variants,
       closureHash,
       declarations,
@@ -294,6 +312,7 @@ const compileWorldDomain = (
     id: compiled.world.id,
     outputs: compiled.unit.outputs,
     previews: compiled.unit.previews,
+    cameraViews: compiled.world.cameraViews,
     nonModelPaths: compiled.paths,
     toProduct: (selector, sourcePath, declarations) => ({
       kind: 'world',
@@ -338,7 +357,14 @@ export const runDomainEntry = (
     if (resolvedHooks.failure) return resolvedHooks.failure;
     hooks = resolvedHooks.hooks;
   }
-  output.products.push(outcome.toProduct(entry.entry, entry.path, declarations, hooks));
+  output.products.push(
+    outcome.toProduct(
+      entry.entry,
+      entry.path,
+      outcome.cameraViews ? attachPreviewCameras(declarations, outcome.cameraViews) : declarations,
+      hooks,
+    ),
+  );
   for (const p of outcome.nonModelPaths) output.nonModelPaths.add(p);
   if (outcome.structureCustomPaths) {
     for (const p of outcome.structureCustomPaths) output.structureCustomPaths.add(p);

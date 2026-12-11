@@ -15,7 +15,7 @@ world cbd_boulevard {
     stage = noon;
     position = (0, 34, -300);
     target = (0, 24, 60);
-    fov = 60;
+    camera { fov = 60; }
     width = 960;
     height = 600;
   }
@@ -24,7 +24,7 @@ world cbd_boulevard {
     stage = noon;
     position = (17.5, 25.8, -80);
     target = (14, 25.2, 80);
-    fov = 64;
+    camera { fov = 64; }
     width = 960;
     height = 600;
   }

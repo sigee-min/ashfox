@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
-import {
-  compileDirectoryWorkspace,
-  validateDirectoryCueLinks,
-  type DirectoryFile,
-} from '../../src';
+import { validateDirectoryCueLinks, type DirectoryFile } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 
 const makeWorkspace = (
   strictCues: boolean | undefined,

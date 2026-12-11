@@ -1,8 +1,10 @@
+import { type CameraOverrides, type ResolvedCamera } from '../../../../../library/sdk/spec/camera';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
-import { SourceFailureError, sourceLocation } from '../source/failure';
+import { expectTok, failDecl, readScalarToken } from './declTokens';
+import { assertNewCameraBlock, lowerCameraFromBlock, parseCameraTokens } from './cameraDecl';
 import { formatDidYouMean } from '../source/suggest';
 import { validateModelBuildPreview } from './buildPreview';
 import {
@@ -39,7 +41,7 @@ export interface DeclaredPreviewSpec {
   readonly cutaway?: number;
   readonly position?: readonly [number, number, number];
   readonly target?: readonly [number, number, number];
-  readonly fov?: number;
+  readonly resolvedCamera?: ResolvedCamera;
   readonly weather?: 'clear' | 'rain' | 'snowstorm' | 'ashfall';
   readonly wetness?: number;
   readonly rain?: number;
@@ -50,6 +52,7 @@ export interface RawDeclaredPreview {
   readonly name: string;
   readonly properties: Readonly<Record<string, unknown>>;
   readonly fieldSpans?: Readonly<Record<string, SourceSpan>>;
+  readonly camera?: CameraOverrides;
 }
 
 const SPRITE_PREVIEW_STAGES = ['final', 'silhouette', 'shade', 'grain'] as const;
@@ -71,7 +74,6 @@ const PREVIEW_NUMERIC_RANGES: Readonly<Record<string, readonly [number, number, 
   azimuth: [-360, 360, false],
   elevation: [-89, 89, false],
   zoom: [0.1, 10, false],
-  fov: [15, 110, false],
   time: [0, 60, false],
   fps: [1, 30, true],
   duration: [0.01, 30, false],
@@ -124,59 +126,24 @@ const KNOWN_PREVIEW_KEYS = new Set([
   'cutaway',
   'position',
   'target',
-  'fov',
   'weather',
   'wetness',
   'rain',
   'reflections',
 ]);
 
-/** Throws a located `declaration.contract` source failure for an outputs/preview declaration. */
-export function failDecl(file: string, message: string, span?: SourceSpan): never {
-  const location = sourceLocation(file, span);
-  throw new SourceFailureError([
-    {
-      code: 'declaration.contract',
-      file,
-      message,
-      ...(location ? { location } : {}),
-    },
-  ]);
-}
-
-/** Reads a signed numeric, string, boolean, or identifier scalar token from a declaration block. */
-export const readScalarToken = (
-  tokens: readonly ProgramToken[],
-  index: number,
-  file: string,
-): { readonly value: unknown; readonly nextIndex: number } => {
-  const tok = tokens[index];
-  if (!tok || tok.kind === 'eof') failDecl(file, 'Unexpected end of declaration block');
-  if (tok.kind === 'symbol' && tok.value === '-') {
-    const num = tokens[index + 1];
-    if (num?.kind !== 'number') failDecl(file, 'Expected number after "-"');
-    return { value: -Number(num.value), nextIndex: index + 2 };
-  }
-  if (tok.kind === 'number') return { value: Number(tok.value), nextIndex: index + 1 };
-  if (tok.kind === 'string') return { value: tok.value, nextIndex: index + 1 };
-  if (tok.kind === 'identifier') {
-    if (tok.value === 'true') return { value: true, nextIndex: index + 1 };
-    if (tok.value === 'false') return { value: false, nextIndex: index + 1 };
-    return { value: tok.value, nextIndex: index + 1 };
-  }
-  return failDecl(file, `Unexpected token "${tok.value}"`);
+const assertPreviewKey = (key: string, file: string, span?: SourceSpan): void => {
+  if (key === 'fov') failDecl(file, 'preview fov is removed; use camera { fov = … }', span);
 };
 
-/** Expects the token at `index` to match `value` and returns the next token index. */
-export const expectTok = (
-  tokens: readonly ProgramToken[],
-  index: number,
-  value: string,
+const assertNewPreviewField = (
+  properties: Readonly<Record<string, unknown>>,
+  key: string,
   file: string,
-): number => {
-  const tok = tokens[index];
-  if (tok?.value !== value) failDecl(file, `Expected "${value}", got "${tok?.value ?? 'EOF'}"`);
-  return index + 1;
+  span: SourceSpan,
+): void => {
+  assertPreviewKey(key, file, span);
+  if (Object.hasOwn(properties, key)) failDecl(file, `Duplicate preview field "${key}"`, span);
 };
 
 /** Parses a `preview [name] { ... }` token sequence into raw preview properties. */
@@ -196,12 +163,18 @@ export const parsePreviewTokens = (
   i = expectTok(tokens, i, '{', file);
   const properties: Record<string, unknown> = {};
   const fieldSpans: Record<string, SourceSpan> = Object.create(null);
+  let camera: CameraOverrides | undefined;
   while (tokens[i] && tokens[i]!.value !== '}') {
     const keyTok = tokens[i];
     if (keyTok?.kind !== 'identifier') failDecl(file, 'Expected preview field name');
-    if (Object.hasOwn(properties, keyTok.value)) {
-      failDecl(file, `Duplicate preview field "${keyTok.value}"`);
+    if (keyTok.value === 'camera' && tokens[i + 1]?.value === '{') {
+      assertNewCameraBlock(camera, file, keyTok.span);
+      const nested = parseCameraTokens(tokens, i + 1, file);
+      camera = nested.camera;
+      i = nested.nextIndex;
+      continue;
     }
+    assertNewPreviewField(properties, keyTok.value, file, keyTok.span);
     i = expectTok(tokens, i + 1, '=', file);
     const scalar = readScalarToken(tokens, i, file);
     properties[keyTok.value] = scalar.value;
@@ -210,7 +183,7 @@ export const parsePreviewTokens = (
   }
   i = expectTok(tokens, i, '}', file);
   fieldSpans[''] = { start: tokens[startIndex]!.span.start, end: tokens[i - 1]!.span.end };
-  return { preview: { name, properties, fieldSpans }, nextIndex: i };
+  return { preview: { name, properties, fieldSpans, ...(camera ? { camera } : {}) }, nextIndex: i };
 };
 
 const validatePreviewValue = (
@@ -283,13 +256,12 @@ const validateStageValue = (
 
 const validateWorldCameraKey = (
   kind: DeclaredAssetKind,
-  key: 'position' | 'target' | 'fov',
+  key: 'position' | 'target',
   val: unknown,
   file: string,
   span?: SourceSpan,
 ): unknown => {
   if (kind !== 'world') failDecl(file, `${key} requires world asset`, span);
-  if (key === 'fov') return validatePreviewValue(key, val, file, span);
   if (!isVec3Value(val)) failDecl(file, `Preview field ${key} must be a 3-number tuple`, span);
   return val;
 };
@@ -301,6 +273,7 @@ const validatePreviewField = (
   file: string,
   span?: SourceSpan,
 ): unknown => {
+  assertPreviewKey(key, file, span);
   if (!KNOWN_PREVIEW_KEYS.has(key)) {
     failDecl(
       file,
@@ -313,7 +286,7 @@ const validatePreviewField = (
   if (key === 'stage') return validateStageValue(kind, val, file, span);
   if (key === 'scale' && kind !== 'sprite') failDecl(file, 'scale requires sprite asset', span);
   if (key === 'variant' && kind !== 'sound') failDecl(file, 'variant requires sound asset', span);
-  if (key === 'position' || key === 'target' || key === 'fov') {
+  if (key === 'position' || key === 'target') {
     return validateWorldCameraKey(kind, key, val, file, span);
   }
   if (WORLD_WEATHER_KEYS.has(key) && kind !== 'world') {
@@ -389,6 +362,16 @@ export const validateCapturePreview = (
 const previewSpan = (raw: RawDeclaredPreview, key: string): SourceSpan | undefined =>
   raw.fieldSpans?.[key] ?? raw.fieldSpans?.[''];
 
+const assertCameraBlockKind = (
+  kind: DeclaredAssetKind,
+  raw: RawDeclaredPreview,
+  file: string,
+): void => {
+  if (raw.camera && kind !== 'world' && kind !== 'model' && kind !== 'structure') {
+    failDecl(file, 'camera block requires world, model or structure', previewSpan(raw, ''));
+  }
+};
+
 /** Validates and freezes a single `preview` declaration for an asset kind. */
 export const validateSinglePreview = (
   kind: DeclaredAssetKind,
@@ -402,6 +385,7 @@ export const validateSinglePreview = (
   if (seen.has(raw.name)) failDecl(file, `Duplicate preview view "${raw.name}"`);
   seen.add(raw.name);
   const out: MutablePreview = { name: raw.name };
+  assertCameraBlockKind(kind, raw, file);
   for (const [key, val] of Object.entries(raw.properties)) {
     const span = previewSpan(raw, key);
     Reflect.set(out, key, validatePreviewField(kind, key, val, file, span));
@@ -452,15 +436,18 @@ export const lowerPreviewFromBlock = (stmt: AshfoxNamedBlock, file: string): Raw
   const fieldSpans: Record<string, SourceSpan> = Object.assign(Object.create(null), {
     '': stmt.span,
   });
+  let camera: CameraOverrides | undefined;
   for (const entry of stmt.block.statements) {
+    if (entry.kind === 'named-block' && entry.blockKind === 'camera') {
+      camera = lowerCameraFromBlock(entry, file, camera);
+      continue;
+    }
     if (entry.kind !== 'assign' || entry.easing !== null) {
       failDecl(file, 'Expected preview field assignment');
     }
-    if (Object.hasOwn(properties, entry.path)) {
-      failDecl(file, `Duplicate preview field "${entry.path}"`);
-    }
+    assertNewPreviewField(properties, entry.path, file, entry.span);
     properties[entry.path] = decodePreviewExpr(entry, file);
     fieldSpans[entry.path] = entry.span;
   }
-  return { name: stmt.name ?? 'default', properties, fieldSpans };
+  return { name: stmt.name ?? 'default', properties, fieldSpans, ...(camera ? { camera } : {}) };
 };

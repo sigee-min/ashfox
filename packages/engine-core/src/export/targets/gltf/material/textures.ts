@@ -1,3 +1,4 @@
+import type { ResolvedCamera } from '../../../../../../../library/sdk/spec/camera';
 import type { HooksDocument } from '../../../../hooks/contract';
 import type { AssetId, ProjectDocument, TextureAsset } from '../../../../model';
 import type { RigSocketAuthoringTelemetry } from '../../../../model/telemetry';
@@ -15,6 +16,7 @@ export interface GltfResolvedExportOptions {
   readonly includeLods?: boolean;
   readonly preservePartNodes?: boolean;
   readonly hooks?: HooksDocument;
+  readonly camera?: ResolvedCamera;
   readonly rigContract?: string;
   readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
 }

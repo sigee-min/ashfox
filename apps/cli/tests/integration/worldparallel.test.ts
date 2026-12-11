@@ -1,3 +1,4 @@
+import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import { resolveWorldAmbient } from '../../../../packages/engine-core/src/compiler/world/ambientDesign';
 import assert from 'node:assert/strict';
 import { compileWorldBundleParallel } from '@ashfox/asset-build';
@@ -28,6 +29,7 @@ const runTests = async (): Promise<void> => {
   const resolved = resolveWorldStructures(unit, WORLD_ENTRY, readWorldSource);
   const product = compileWorld(unit, {
     look: resolveWorldLook(unit, WORLD_ENTRY, readWorldSource).look,
+    cameraResolver: testCameraResolver(),
     ambient: resolveWorldAmbient(WORLD_ENTRY, readWorldSource).ambient,
     structures: resolved.structures,
     trees: resolved.trees,
@@ -50,6 +52,7 @@ const runTests = async (): Promise<void> => {
     const worldKey = `land-use-roundtrip-${shared}`;
     const restored = unpackWorldFromBuffer(worldKey, received, layout);
     assert.deepEqual(restored.landUse, sealed.landUse);
+    assert.deepEqual(restored.cameraViews, sealed.cameraViews);
     assert.deepEqual(restored.boulevards, sealed.boulevards);
     assert.equal(restored.landUse.cells.buffer, received, 'mask is a view over the packed bytes');
     const structures = Object.entries(restored.structures ?? {});
@@ -116,6 +119,7 @@ const runTests = async (): Promise<void> => {
   const smallUnit = parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox');
   const smallProduct = compileWorld(smallUnit, {
     look: resolveWorldLook(smallUnit, 'tiny_isle.ashfox', readWorldSource).look,
+    cameraResolver: testCameraResolver(),
     ambient: resolveWorldAmbient('tiny_isle.ashfox', readWorldSource).ambient,
     structures: new Map(),
     file: 'tiny_isle.ashfox',

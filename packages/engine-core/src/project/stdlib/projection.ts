@@ -249,7 +249,7 @@ export const projectModuleDescription = (
 
 export const projectSourceImports = (
   tokens: readonly ProgramToken[],
-  implicitWorldImports: readonly string[],
+  implicitImports: (kind: string) => readonly string[],
 ): readonly string[] => {
   const header = parseModuleHeader(tokens);
   const imports: string[] = [];
@@ -265,6 +265,6 @@ export const projectSourceImports = (
       idx += 1;
     }
   }
-  if (header.unitKind === 'world') imports.push(...implicitWorldImports);
+  imports.push(...implicitImports(header.unitKind));
   return Object.freeze(imports);
 };

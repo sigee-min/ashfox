@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { compileDirectoryWorkspace } from '../../../src';
+import { compileDirectoryWorkspace } from '../../support/camera';
 
 const workspaceConfig = (entryName = 'main', path = 'main.ashfox'): string =>
   JSON.stringify({

@@ -1,3 +1,4 @@
+import { attachPreviewCameras } from '../camera/views';
 import { AUDIO_POLICY } from '@ashfox/audio-core';
 import { compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
@@ -326,11 +327,14 @@ export const prepareWorldWorkspaceEntry = (
     if (prepared.unit.id !== target.entry.entryName) {
       throw new Error(`Entry name must match world id: ${target.path}`);
     }
-    const declarations = validateAssetDeclarations(
-      'world',
-      prepared.unit.outputs,
-      prepared.unit.previews,
-      target.path,
+    const declarations = attachPreviewCameras(
+      validateAssetDeclarations(
+        'world',
+        prepared.unit.outputs,
+        prepared.unit.previews,
+        target.path,
+      ),
+      prepared.world.cameraViews,
     );
     return {
       ok: true,

@@ -116,12 +116,13 @@ const testWorldPreviewStageValidation = (): void => {
     'world',
     {
       name: 'night_neon',
+      camera: { fov: 64 },
       properties: {
         camera: 'perspective',
         stage: 'night',
         position: [-1.5, 26.8, 42],
         target: [0, 31.5, -12],
-        fov: 64,
+
         width: 960,
         height: 600,
       },
@@ -132,7 +133,6 @@ const testWorldPreviewStageValidation = (): void => {
   assert.equal(spec.stage, 'night');
   assert.deepEqual(spec.position, [-1.5, 26.8, 42]);
   assert.deepEqual(spec.target, [0, 31.5, -12]);
-  assert.equal(spec.fov, 64);
 
   assert.throws(
     () =>

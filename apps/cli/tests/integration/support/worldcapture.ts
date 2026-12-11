@@ -46,7 +46,7 @@ export const declaredWorldShot = (
   return {
     camPos: spec.position,
     lookAt: spec.target,
-    ...(spec.fov !== undefined ? { fovDeg: spec.fov } : {}),
+    ...(spec.resolvedCamera ? { fovDeg: spec.resolvedCamera.fov } : {}),
     ...(spec.stage && spec.stage !== 'final' ? { stage: spec.stage } : {}),
     look: resolveWorldObservationLook(spec),
     width: spec.width,

@@ -4,7 +4,6 @@ import path from 'node:path';
 import {
   BIPED_ARMOR_SLOTS,
   QUADRUPED_ARMOR_SLOTS,
-  compileDirectoryWorkspace,
   encodeCanonicalPng,
   exportProductionProjectResolved,
   openAssetProject,
@@ -14,6 +13,7 @@ import {
   type ModelArmorMeta,
   type ModelRigMeta,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import type { GltfDocument, GltfNode } from '../../src/export/targets/gltf/contract';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
 import { compileGamePack } from '../../../asset-build/src/packs/game/compile';

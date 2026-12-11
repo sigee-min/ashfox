@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { DEFAULT_AUDIT_THRESHOLD } from '@ashfox/internal-contracts';
 import {
-  compileDirectoryWorkspace,
   compileSpriteDocument,
   evaluateAssetQuality,
   evaluateSpriteQuality,
   parseSpriteSource,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 
 const compileSprite = (contrast: number) => {
   const source = `ashfox 1

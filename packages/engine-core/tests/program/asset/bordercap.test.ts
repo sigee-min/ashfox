@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
-import { compileDirectoryWorkspace, rasterizeCanonicalTexture } from '../../../src';
+import { rasterizeCanonicalTexture } from '../../../src';
+import { compileDirectoryWorkspace } from '../../support/camera';
 
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',

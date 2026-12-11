@@ -12,8 +12,8 @@
  * any resource is fetched. Other section payloads
  * (`zones`, ...) are checked as containers here and typed by their consumers.
  *
- * The only import is the sibling rule engine `wire.ts`, which the Three.js
- * bundle inlines ahead of this module.
+ * The Three.js bundle inlines the sibling spec modules, including the shared
+ * wire rule engine and camera reader, ahead of this module.
  */
 
 import {
@@ -23,6 +23,7 @@ import {
   AMBIENT_SPRITE_SHAPES,
   type AmbientPresetId,
 } from './ambient.ts';
+import { readResolvedCamera, type ResolvedCamera } from './camera.ts';
 import {
   isWireRecord,
   wireOptional,
@@ -136,6 +137,7 @@ export const WORLD_MANIFEST_WIRE = {
   edge: wireOptional('text'),
   playableBounds: wireOptional('record'),
   cameraSpawn: wireOptional('record'),
+  previews: wireOptional('list'),
   size: wireRequired('positive'),
   chunkSize: wireRequired('positive'),
   chunksPerAxis: wireRequired('count'),
@@ -330,6 +332,7 @@ export interface WorldManifestWire {
   readonly heightMin: number;
   readonly heightMax: number;
   readonly atmosphere?: WorldAtmosphereWire;
+  readonly previews?: readonly { readonly name: string; readonly camera: ResolvedCamera }[];
   readonly horizonFile?: string;
   readonly canopyFile?: string;
   readonly textureFiles?: readonly string[];
@@ -509,9 +512,48 @@ const checkWorldLife = (state: unknown): void => {
     failWorldWire('worldState.life.archetypes lists an archetype no resident uses');
 };
 
+const checkWorldCameraRecords = (doc: Readonly<Record<string, unknown>>): void => {
+  if (doc.cameraSpawn !== undefined) {
+    const spawn = checkWireRecord(
+      doc.cameraSpawn,
+      {
+        position: wireRequired('vec3'),
+        target: wireRequired('vec3'),
+        fovDeg: wireRequired('positive'),
+        minDistance: wireRequired('positive'),
+        maxDistance: wireRequired('positive'),
+        camera: wireRequired('record'),
+      },
+      'cameraSpawn',
+      true,
+    );
+    const camera = readResolvedCamera(spawn.camera);
+    if (camera.viewKind !== 'world_spawn')
+      failWorldWire('cameraSpawn.camera must resolve a world_spawn view');
+    if (spawn.fovDeg !== camera.fov)
+      failWorldWire('cameraSpawn.fovDeg must match resolved camera.fov');
+  }
+  if (!Array.isArray(doc.previews)) return;
+  const names = new Set<unknown>();
+  for (const preview of doc.previews) {
+    const entry = checkWireRecord(
+      preview,
+      { name: wireRequired('text'), camera: wireRequired('record') },
+      'preview',
+      true,
+    );
+    const camera = readResolvedCamera(entry.camera);
+    if (camera.viewKind !== 'world_preview')
+      failWorldWire('preview.camera must resolve a world_preview view');
+    if (names.has(entry.name)) failWorldWire('Duplicate world preview name');
+    names.add(entry.name);
+  }
+};
+
 function assertWorldManifest(value: unknown): asserts value is WorldManifestWire {
   const doc = checkWireRecord(value, WORLD_MANIFEST_WIRE, 'manifest', true);
   checkWorldGrid(doc);
+  checkWorldCameraRecords(doc);
   checkWorldStages(doc.worldState);
   checkWorldAtmosphere(doc.atmosphere);
   checkWorldLife(doc.worldState);

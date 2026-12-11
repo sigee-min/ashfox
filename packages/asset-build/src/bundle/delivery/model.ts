@@ -98,6 +98,7 @@ const compileModelArtifacts = async (
   const gltfOptions =
     target.format === 'glb'
       ? {
+          camera: product.camera,
           ...(hasHooksContent(product.hooks) ? { hooks: product.hooks } : {}),
           ...(product.telemetry?.rigContract !== undefined
             ? { rigContract: product.telemetry.rigContract }

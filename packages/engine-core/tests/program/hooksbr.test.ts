@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import * as EngineCore from '../../src/index';
 import {
-  compileDirectoryWorkspace,
   decodeStructureNbt,
   exportStructureGltfResolved,
   openAssetProject,
@@ -9,6 +8,7 @@ import {
   type DirectoryFile,
   type DirectoryProduct,
 } from '../../src/index';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { ASHFOX_WORKSPACE_COMPILER_FINGERPRINT } from '../../src/project/workspace';
 import { computeEntryBuildKey } from '../../src/project/workspace/hash';
 import { sha256ByteDigest } from '../../src/provenance/digest';

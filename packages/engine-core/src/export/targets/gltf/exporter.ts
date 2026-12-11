@@ -1,3 +1,5 @@
+import type { ResolvedCamera } from '../../../../../../library/sdk/spec/camera';
+import { withCameraExtras } from './cameraExtras';
 import type { HooksDocument } from '../../../hooks/contract';
 import type { ProjectDocument } from '../../../model';
 import type { RigSocketAuthoringTelemetry } from '../../../model/telemetry';
@@ -113,11 +115,14 @@ export const exportGltfResolved = async (
       : attachModelLods(plain, validatedDocument, { deferVertexCache });
   const withHooks: CompiledGltf = {
     ...withLod,
-    document: appendHooksToGltfDocument(withLod.document, options.hooks, {
-      unitScale: GLTF_UNIT_SCALE,
-      ...(options.rigContract !== undefined ? { rigContract: options.rigContract } : {}),
-      ...(options.rigSockets !== undefined ? { rigSockets: options.rigSockets } : {}),
-    }),
+    document: withCameraExtras(
+      appendHooksToGltfDocument(withLod.document, options.hooks, {
+        unitScale: GLTF_UNIT_SCALE,
+        ...(options.rigContract !== undefined ? { rigContract: options.rigContract } : {}),
+        ...(options.rigSockets !== undefined ? { rigSockets: options.rigSockets } : {}),
+      }),
+      options.camera,
+    ),
   };
   const crowdBat = bakeModelCrowdBat(validatedDocument, withHooks);
   const compiled = await compressGltfWithMeshopt(withHooks);
@@ -149,6 +154,7 @@ export interface CompileModelGlbOptions {
   readonly includeLods?: boolean;
   readonly preservePartNodes?: boolean;
   readonly hooks?: HooksDocument;
+  readonly camera?: ResolvedCamera;
   readonly rigContract?: string;
   readonly rigSockets?: readonly RigSocketAuthoringTelemetry[];
 }
@@ -167,6 +173,7 @@ export const compileModelGlbBytes = async (
     includeLods: options.includeLods ?? false,
     preservePartNodes: options.preservePartNodes,
     hooks: options.hooks,
+    camera: options.camera,
     rigContract: options.rigContract,
     rigSockets: options.rigSockets,
     resolveBlob: async (ref) => {

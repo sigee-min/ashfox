@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {
-  compileDirectoryWorkspace,
   compileProjectBundleResolved,
   openAssetProject,
   parseGlbContainer,
   readExportAdapterInput,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import {
   IDENTITY_QUAT,
   quatAngleDeg,

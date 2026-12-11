@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace } from '../../src';
+
+import { compileDirectoryWorkspace } from '../support/camera';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 
 // Regression: world imports were accepted and tracked, but no world construct ever consumed the alias.

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { compileDirectoryWorkspace } from '../../src';
+
+import { compileDirectoryWorkspace } from '../support/camera';
 import { countNonEmptySourceLines } from '../../src/compiler/sourceLines';
 import { PROJECT_SOURCE_MAX_CODE_UNITS } from '../../src/project/limits';
 

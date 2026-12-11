@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
-  compileDirectoryWorkspace,
   compileStructureUnits,
   parseStructureSource,
   type CompiledModel,
@@ -9,6 +8,7 @@ import {
   type StructureGrid,
   type StructureLightingField,
 } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { buildStructureLodLevels } from '../../src/compiler/structure/mesh/lod';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';

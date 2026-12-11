@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 
-import {
-  compileDirectoryWorkspace,
-  openAssetProject,
-  validateAssetProjectExportTarget,
-} from '../../../src';
+import { openAssetProject, validateAssetProjectExportTarget } from '../../../src';
+import { compileDirectoryWorkspace } from '../../support/camera';
 
 const workspaceConfig = (): string =>
   JSON.stringify({

@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
 import { buildObbBroadPhase } from '../../src/audit/model/broadPhase';
-import {
-  compileDirectoryWorkspace,
-  evaluateAssetQuality,
-  evaluateCraftFloor,
-  type AuditReport,
-} from '../../src';
+import { evaluateAssetQuality, evaluateCraftFloor, type AuditReport } from '../../src';
+import { compileDirectoryWorkspace } from '../support/camera';
 
 const wsCfg = JSON.stringify({
   format: 'ashfox-workspace',

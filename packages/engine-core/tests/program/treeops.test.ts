@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
-  compileDirectoryWorkspace,
   compileStructureDesignVariants,
   compileStructureUnits,
   decodeStructureNbt,
@@ -11,6 +10,7 @@ import {
   type StructureProduct,
   type StructureSourceUnit,
 } from '../../src/index';
+import { compileDirectoryWorkspace } from '../support/camera';
 import { rasterizeLeafSpeciesTile } from '../../src/textures/procedural/leafBlockAtlas';
 import { testStructureSource } from '../support/structuresource';
 

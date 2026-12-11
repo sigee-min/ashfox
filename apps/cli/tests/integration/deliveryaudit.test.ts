@@ -2,11 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  buildStandaloneWorkspace,
-  compileDirectoryWorkspace,
-  type DirectoryFile,
-} from '@ashfox/engine-core';
+import { buildStandaloneWorkspace, type DirectoryFile } from '@ashfox/engine-core';
+import { compileDirectoryWorkspace } from '../../../../packages/engine-core/tests/support/camera';
 import { BuildFailure, type Artifact } from '../../../../packages/asset-build/src/bundle/contract';
 import * as deliveryContract from '../../../../packages/asset-build/src/bundle/delivery/contract';
 import { modelDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/model';
