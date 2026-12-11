@@ -391,7 +391,7 @@ const testResolvedExtinctionAndFoamControls = (): void => {
   assert.equal(foamAt(5.0, 0, 1), 0, 'open deep water away from crests produces zero foam');
   assert.match(
     fragSrc,
-    /ashfoxWaterFoam\(viewPathM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS\)/,
+    /ashfoxWaterFoam\(contactDepthM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS\)/,
   );
 };
 
