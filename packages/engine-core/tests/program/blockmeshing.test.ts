@@ -453,6 +453,42 @@ const testAsymmetricPaneEndFaces = (): void => {
   );
 };
 
+// #1036: isolated slabs preserve their vertical bounds across render tiers and collision.
+const testSlabLodExtents = (): void => {
+  const cases = [
+    ['[type=bottom]', [0, 8]],
+    ['[type=top]', [8, 16]],
+    ['[type=double]', [0, 16]],
+    ['', [0, 16]],
+  ] as const;
+  const path = 'slabs.ashfox';
+  const ops = cases.map(([suffix], i) => setBlock([2 * i, 1, i % 2], `oak_slab${suffix}`));
+  const source = `ashfox 1 structure slabs { size = (7b, 3b, 3b); ${ops.join(' ')} }`;
+  const product = compileStructureUnits(
+    path,
+    new Map([[path, parseStructureSource(source, path)]]),
+    {},
+    (_o, s) => s,
+  );
+  const { grid, bakedMesh, lodLevels } = product;
+  assert.ok(lodLevels);
+  const descriptors = grid.states.map(describeBlockState);
+  const states = physicsStates(grid.states);
+  cases.forEach(([suffix, expected], i) => {
+    const x = 2 * i;
+    const boxes = cellCollisionBoxes(grid, descriptors, states, x, 1, i % 2);
+    assert.deepEqual(extent(boxes, 1), expected, `${suffix || 'bare'} collision`);
+    const xMid = x + 0.5 - grid.size[0] / 2;
+    const worldY = expected.map((y) => 1 + (grid.originY ?? 0) + y / 16);
+    for (const [lod, mesh] of [bakedMesh, lodLevels.lod1, lodLevels.lod2].entries()) {
+      const ys = mesh.batches.flatMap(({ positions }) =>
+        positions.filter((_, j) => j % 3 === 1 && Math.abs(positions[j - 1]! - xMid) <= 0.5),
+      );
+      assert.deepEqual([Math.min(...ys), Math.max(...ys)], worldY, `${suffix || 'bare'} LOD${lod}`);
+    }
+  });
+};
+
 testPillarAxis();
 testVine();
 testDoorSide();
@@ -460,3 +496,4 @@ testWallUpTall();
 testMirrorChirality();
 testSolvedConnections();
 testAsymmetricPaneEndFaces();
+testSlabLodExtents();

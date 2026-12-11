@@ -113,9 +113,11 @@ const STATIC_SHAPES: Partial<Record<BlockDescriptor['shape'], readonly LocalBoxS
   chain: [{ from: [6.5, 0, 6.5], to: [9.5, 16, 9.5] }],
   pot: [{ from: [5, 0, 5], to: [11, 6, 11] }],
 };
-const slabBoxes = (p: Readonly<Record<string, string>>): readonly LocalBoxSpec[] => [
-  { from: [0, p.type === 'top' ? 8 : 0, 0], to: [16, p.type === 'bottom' ? 8 : 16, 16] },
-];
+// Bare and double slabs occupy the full cell; only explicit top/bottom states are half-height.
+export const slabBoxSpec = (p: Readonly<Record<string, string>>): LocalBoxSpec => ({
+  from: [0, p.type === 'top' ? 8 : 0, 0],
+  to: [16, p.type === 'bottom' ? 8 : 16, 16],
+});
 type ShapeBuilder = (
   d: BlockDescriptor,
   p: ParsedBlockState,
@@ -146,7 +148,7 @@ const recipe = (
 
 const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeRecipe>> = {
   stair: recipe((_d, p, f) => stairBoxes(p.properties, f)),
-  slab: recipe((_d, p) => slabBoxes(p.properties)),
+  slab: recipe((_d, p) => [slabBoxSpec(p.properties)]),
   fence: recipe((_d, p) => fenceBoxes(p.properties)),
   wall: recipe((_d, p) => wallBoxes(p.properties)),
   pane: recipe(
