@@ -3,13 +3,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { siteMessages } from '../src/messages.mjs';
-import { defaultLocale } from '../src/locales.mjs';
+import { defaultLocale, localeRegistry } from '../src/locales.mjs';
 import { walk } from './check/fs.mjs';
 import { checkRetiredTermsInSources } from './check/retiredTerms.mjs';
 import { checkHtmlPages, checkOutputArtifacts } from './check/htmlPages.mjs';
 import { checkCatalogAndStdlib, checkStudioRoutesAndSkills } from './check/catalog.mjs';
 import { checkHeroAndWorkspaces, checkReadmeShowcase } from './check/showcase.mjs';
-import { checkLandingAndStudioPages, checkLandingCopyAndHeaders } from './check/landing.mjs';
+import {
+  checkLandingAndStudioPages,
+  checkLandingCopyAndHeaders,
+  checkSetupButtons,
+} from './check/landing.mjs';
 
 const landingMessages = siteMessages(defaultLocale);
 const siteRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,6 +51,12 @@ const main = async () => {
     failures,
   });
   await checkReadmeShowcase(repositoryRoot, failures);
+  checkSetupButtons(landingHtml, defaultLocale, failures);
+  checkSetupButtons(
+    koreanLandingHtml,
+    localeRegistry.locales.find((locale) => locale.code === 'ko'),
+    failures,
+  );
   await checkLandingCopyAndHeaders({
     outputRoot,
     landingHtml,

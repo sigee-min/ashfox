@@ -13,6 +13,7 @@ import { pageShell } from '../src/templates/shell.mjs';
 import { loadAllDocumentation } from '../src/docs.mjs';
 import { localeRegistry } from '../src/locales.mjs';
 import { siteMessages } from '../src/messages.mjs';
+import { checkSetupButtons } from './check/landing.mjs';
 
 // Import the same build-time modules with isolated JSON fixtures, so each
 // failure exercises module initialization rather than a separate test validator.
@@ -203,6 +204,15 @@ for (const siteOrigin of ['https://preview.example:8443', 'http://localhost:4173
       [...landing.matchAll(/class="prompt-text">([^<]*)</g)].map((m) => m[1]),
       [instruction, instruction],
     );
+    const failures = [];
+    checkSetupButtons(landing, locale, failures);
+    assert.deepEqual(failures, []);
+    checkSetupButtons(
+      landing.replace(`data-instruction="${instruction}"`, 'data-instruction="stale"'),
+      locale,
+      failures,
+    );
+    assert.match(failures[0], /every setup button must copy the current agent instruction/);
     const bootstrap = studio.match(/data-agent-guide-url="([^"]+)"/u)?.[1];
     assert.equal(bootstrap, guide);
     const prompt = buildAgentPrompt(entry, locale.code, bootstrap);
