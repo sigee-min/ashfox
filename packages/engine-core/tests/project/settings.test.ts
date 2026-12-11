@@ -245,7 +245,7 @@ sprite noisy_tile {
   canvas = (64px, 64px);
   fill base {
     material = a;
-    pattern dither { mode = bayer; density = 0.5; seed = 7; to_material = b; }
+    pattern dither { mode = bayer; density = 0.5; to_material = b; }
   }
 }`,
   'noisy_tile.ashfox',

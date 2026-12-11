@@ -456,7 +456,7 @@ sprite noisy_tile {
   }
   pattern lichen {
     material = stone;
-    pattern dither { mode = bayer; density = 0.16; seed = 88; to_material = bright_moss; }
+    pattern dither { mode = bayer; density = 0.16; to_material = bright_moss; }
     clip = canvas;
   }
 }

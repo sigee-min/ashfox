@@ -19,7 +19,7 @@ sprite sun_crest_coin {
     radius = 42px;
     material = cur.gold_coin;
     shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 6px; }
-    pattern gradient { axis = radial; to_material = cur.sun_crest; dither = false; seed = 5; }
+    pattern gradient { axis = radial; to_material = cur.sun_crest; dither = false; }
     clip_to = coin_rim;
     inset = 6px;
   }

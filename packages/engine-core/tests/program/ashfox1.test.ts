@@ -89,7 +89,7 @@ sprite iron_sword {
     points = [(11px, 16px), (15px, 20px), (26px, 9px)];
     material = shared.steel;
     shade { form = bevel; light = top_left; contrast = 2; }
-    pattern gradient { axis = radial; to_material = shared.steel_edge; dither = false; seed = 7; }
+    pattern gradient { axis = radial; to_material = shared.steel_edge; dither = false; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`;

@@ -45,7 +45,7 @@ sprite ruby_potion {
     height = 48px;
     material = pot.health_ruby;
     shade { form = round; model = glass; light = top_left; contrast = 2; specular = 1; }
-    pattern gradient { axis = y; to_material = pot.stamina_amber; dither = false; seed = 11; }
+    pattern gradient { axis = y; to_material = pot.stamina_amber; dither = false; }
     clip_to = bottle_body;
     inset = 5.5px;
   }

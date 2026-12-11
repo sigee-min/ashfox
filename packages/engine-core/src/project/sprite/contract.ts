@@ -224,7 +224,6 @@ export type SpritePatternSpec =
       readonly axis: 'x' | 'y' | 'radial';
       readonly to_material?: string;
       readonly dither: boolean;
-      readonly seed: number;
     }
   | {
       readonly kind: 'blotch';
@@ -267,7 +266,13 @@ export type SpritePatternSpec =
     }
   | {
       readonly kind: 'dither';
-      readonly mode: 'bayer' | 'cluster';
+      readonly mode: 'bayer';
+      readonly density: number;
+      readonly to_material?: string;
+    }
+  | {
+      readonly kind: 'dither';
+      readonly mode: 'cluster';
       readonly density: number;
       readonly seed: number;
       readonly to_material?: string;
