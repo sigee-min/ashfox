@@ -13,6 +13,7 @@ import {
   validateBuildEntry,
   type BlobLayout,
   type CachedBuildEntry,
+  type CachedSpriteEntry,
 } from '../../../../packages/asset-build/src/node/cacheSchema';
 import { verifyCatalogAsset } from '../../../../packages/asset-build/src/node/verifyAssets';
 import type { executeWorkerTask } from '../../../../packages/asset-build/src/node/workerTask';
@@ -41,10 +42,14 @@ type DeliveryMetadataMatches = {
     : false;
 }[ProductKind];
 type DeliveryMetadataIsCorrelated = Assert<DeliveryMetadataMatches>;
-type WrongSpriteCache = Omit<CachedBuildEntry<'sprite'>, 'metadata'> & {
+type WrongSpriteCache = Omit<CachedSpriteEntry, 'metadata'> & {
   readonly metadata: MetadataByKind['model'];
 };
-type CacheRejectsMismatch = Assert<Rejects<WrongSpriteCache, CachedBuildEntry>>;
+type CacheRejectsMismatch = Assert<Rejects<WrongSpriteCache, CachedSpriteEntry>>;
+type WrongModelCache = Omit<CachedBuildEntry<'model'>, 'metadata'> & {
+  readonly metadata: MetadataByKind['sprite'];
+};
+type BuildCacheRejectsMismatch = Assert<Rejects<WrongModelCache, CachedBuildEntry>>;
 type Checked = Extract<ResolvedBuildEntry, { state: 'checked' }>;
 type CheckRejectsPlaceholder = Assert<
   Rejects<Omit<Checked, 'metadata'> & { metadata: MetadataByKind['sprite'] }, ResolvedBuildEntry>

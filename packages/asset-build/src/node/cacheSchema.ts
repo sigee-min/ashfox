@@ -8,12 +8,12 @@ import {
 import { BuildFailure, type MetadataByKind, type FailureDiagnostic } from '../bundle/contract';
 import type { ProductKind } from '../bundle/delivery/contract';
 import { verifyAssetMetadata } from './verifyMeta';
-import { spriteArtifactPaths } from '../bundle/delivery/sprite';
+import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/delivery/sprite';
 import { cacheShape, type Guard } from './cacheShape';
 import type { PackageInterfaceDigest, TargetExportSpec, TargetOutput } from './workerTask';
 
 /** Version of the derived metadata families, part of every disk-cache fingerprint. */
-export const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v2';
+export const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v3';
 
 export interface BlobLayout {
   readonly count: number;
@@ -180,7 +180,19 @@ interface CachedFileMeta {
   readonly sha256: string;
 }
 
-type CachedBuildKind = Exclude<ProductKind, 'sound'>;
+type CachedBuildKind = Exclude<ProductKind, 'sound' | 'sprite'>;
+
+interface CachedSpriteFileMeta {
+  readonly suffix: SpriteArtifactSuffix;
+  readonly byteCount: number;
+  readonly sha256: string;
+}
+
+export type CachedSpriteEntry = Omit<CachedCheckBuildEntry, 'productKind'> & {
+  readonly productKind: 'sprite';
+  readonly metadata: MetadataByKind['sprite'];
+  readonly files: readonly CachedSpriteFileMeta[];
+};
 
 export type CachedBuildEntry<K extends CachedBuildKind = CachedBuildKind> = {
   readonly [P in K]: Omit<CachedCheckBuildEntry, 'productKind'> & {
@@ -215,7 +227,7 @@ const playback = union(
   record({ kind: literal('loop'), startFrame: count, endFrame: count }),
 );
 const soundStats = fields(number, 'peak', 'rms', 'dc', 'seamDelta', 'maxAdjacentDelta');
-const validMetadata = (kind: CachedBuildKind, metadata: unknown): boolean => {
+const validMetadata = (kind: ProductKind, metadata: unknown): boolean => {
   try {
     verifyAssetMetadata(kind, metadata);
     return true;
@@ -224,11 +236,28 @@ const validMetadata = (kind: CachedBuildKind, metadata: unknown): boolean => {
     throw error;
   }
 };
+const validSpriteMetadata = (metadata: unknown): metadata is MetadataByKind['sprite'] =>
+  validMetadata('sprite', metadata);
 const buildEntry = record({
-  productKind: literal('model', 'sprite', 'structure', 'vfx', 'world'),
+  productKind: literal('model', 'structure', 'vfx', 'world'),
   metadata: cacheShape.object,
   ...entryExtras,
   targets: array(targetMetadata),
+});
+const spriteFileMetadata = record({
+  suffix: literal(
+    SPRITE_ARTIFACT_SUFFIXES.png,
+    SPRITE_ARTIFACT_SUFFIXES.nineSlice,
+    SPRITE_ARTIFACT_SUFFIXES.hooks,
+  ),
+  byteCount: count,
+  sha256: hash,
+});
+const spriteEntry = record({
+  productKind: literal('sprite'),
+  metadata: cacheShape.object,
+  ...entryExtras,
+  files: array(spriteFileMetadata),
 });
 const checkEntry = record({ productKind: cacheShape.kind, ...entryExtras });
 const soundEntry = record({
@@ -265,14 +294,15 @@ const hasLineageArtifacts = (
 
 const hasSpriteArtifacts = (
   metadata: MetadataByKind['sprite'],
-  target: CachedBuildEntry['targets'][number],
+  files: readonly CachedSpriteFileMeta[],
 ): boolean => {
-  const paths = new Set(target.files.map((file) => file.path));
-  const required = spriteArtifactPaths(target.targetName);
+  const suffixes = new Set(files.map((file) => file.suffix));
   return (
-    paths.has(required.png) &&
-    (metadata.profile !== 'ui_9slice' || paths.has(required.nineSlice)) &&
-    target.files.every((file) => file.path.startsWith(`${target.targetName}.`))
+    files.length > 0 &&
+    suffixes.size === files.length &&
+    !files.some((file) => file.byteCount === 0) &&
+    suffixes.has(SPRITE_ARTIFACT_SUFFIXES.png) &&
+    (metadata.profile !== 'ui_9slice' || suffixes.has(SPRITE_ARTIFACT_SUFFIXES.nineSlice))
   );
 };
 
@@ -302,15 +332,16 @@ const validSoundEntry = (value: unknown): value is CachedSoundEntry =>
   ) &&
   new Set(value.sounds.map((sound) => sound.variant)).size === value.sounds.length;
 
-export const validateSpriteEntry: BinaryGuard<CachedBuildEntry<'sprite'>> = (
+export const validateSpriteEntry: BinaryGuard<CachedSpriteEntry> = (
   value,
   blobs,
-): value is CachedBuildEntry<'sprite'> =>
-  validBuildEntry(value, 'sprite') &&
-  value.targets.every((target) => hasSpriteArtifacts(value.metadata, target)) &&
+): value is CachedSpriteEntry =>
+  spriteEntry(value) &&
+  validSpriteMetadata(value.metadata) &&
+  hasSpriteArtifacts(value.metadata, value.files) &&
   matchingBlobLengths(
     blobs,
-    value.targets.flatMap((target) => target.files.map((file) => file.byteCount)),
+    value.files.map((file) => file.byteCount),
   );
 
 export const validateSoundEntry: BinaryGuard<CachedSoundEntry> = (

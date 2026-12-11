@@ -18,6 +18,7 @@ import {
 import type { ProductKind } from '../bundle/delivery/contract';
 import { BUNDLE_CATALOG, BUNDLE_RECEIPT, bundleHashOf } from '../bundle/receipt';
 import { buildSoundMetadata } from '../bundle/delivery/sound';
+import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/delivery/sprite';
 import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { hasVfxArtifacts } from '../bundle/delivery/vfx';
 import { hasWorldArtifacts } from '../bundle/delivery/world';
@@ -39,6 +40,7 @@ import {
   type CachedCheckBuildEntry,
   type CachedBuildEntry,
   type CachedSoundEntry,
+  type CachedSpriteEntry,
 } from './cacheSchema';
 import { entrySelectorKey } from './planLayout';
 import { compileNodePacks } from './bundlePacks';
@@ -77,28 +79,28 @@ const readCachedSpriteEntry = (
   targets: readonly TargetExportSpec[],
   cache: DiskCacheContext,
 ): ResolvedBuildEntry | null => {
-  const hit = readCacheBinary<CachedBuildEntry<'sprite'>>(
+  const hit = readCacheBinary<CachedSpriteEntry>(
     cache,
     `b-spr-${entry.closureHash}-${cache.fingerprint}`,
     validateSpriteEntry,
   );
   if (!hit) return null;
-  const firstTarget = hit.meta.targets[0]!;
+  const { files, ...meta } = hit.meta;
   return {
-    ...hit.meta,
+    ...meta,
     entry,
     state: 'built',
     targets: targets.map((t) => ({
       targetName: t.name,
-      files: firstTarget.files.map((f, idx) => {
-        const suffix = f.path.slice(firstTarget.targetName.length);
-        return { path: `${t.name}${suffix}`, bytes: hit.blobs[idx]!, sha256: f.sha256 };
-      }),
+      files: files.map((f, idx) => ({
+        path: `${t.name}${f.suffix}`,
+        bytes: hit.blobs[idx]!,
+        sha256: f.sha256,
+      })),
     })),
   };
 };
 const BUILD_CACHE_PREFIX: Partial<Record<ResolvedBuildEntry['productKind'], string>> = {
-  sprite: 'b-spr',
   structure: 'b-str',
   world: 'b-wld',
 };
@@ -225,6 +227,38 @@ const writeCachedCheckEntry = (resolved: ResolvedCheckEntry, cache: DiskCacheCon
   writeCacheJson(cache, `b-chk-${resolved.entry.closureHash}-${cache.fingerprint}`, meta);
 };
 
+const spriteFileSuffix = (targetName: string, filePath: string): SpriteArtifactSuffix => {
+  const suffix = filePath.startsWith(targetName) ? filePath.slice(targetName.length) : '';
+  if (
+    suffix === SPRITE_ARTIFACT_SUFFIXES.png ||
+    suffix === SPRITE_ARTIFACT_SUFFIXES.nineSlice ||
+    suffix === SPRITE_ARTIFACT_SUFFIXES.hooks
+  ) {
+    return suffix;
+  }
+  throw new BuildFailure('build.worker', `Unexpected sprite artifact path: ${filePath}`, 3);
+};
+
+const writeCachedSpriteEntry = (
+  resolved: Extract<ResolvedDeliveryEntry, { productKind: 'sprite' }>,
+  cache: DiskCacheContext,
+): void => {
+  const firstTarget = resolved.targets[0];
+  if (!firstTarget) return;
+  const blobs: Uint8Array[] = [];
+  const files = firstTarget.files.map((f) => {
+    blobs.push(f.bytes);
+    return {
+      suffix: spriteFileSuffix(firstTarget.targetName, f.path),
+      byteCount: f.bytes.byteLength,
+      sha256: f.sha256 ?? digest(f.bytes),
+    };
+  });
+  const { state: _state, entry: _entry, targets: _targets, ...fields } = resolved;
+  const meta: CachedSpriteEntry = { ...fields, files };
+  writeCacheBinary(cache, `b-spr-${resolved.entry.closureHash}-${cache.fingerprint}`, meta, blobs);
+};
+
 export const writeCachedBuildEntry = (
   resolved: ResolvedBuildEntry,
   targets: readonly TargetExportSpec[],
@@ -239,8 +273,11 @@ export const writeCachedBuildEntry = (
     writeCachedSoundEntry(resolved, cache);
     return;
   }
+  if (resolved.productKind === 'sprite') {
+    writeCachedSpriteEntry(resolved, cache);
+    return;
+  }
   const prefix = BUILD_CACHE_PREFIX[resolved.productKind] ?? 'b-mod';
-  const suffix = resolved.productKind === 'sprite' ? '' : `-${digest(json(targets))}`;
   const blobs: Uint8Array[] = [];
   const cachedTargets = resolved.targets.map((t) => ({
     targetName: t.targetName,
@@ -256,7 +293,7 @@ export const writeCachedBuildEntry = (
   const meta: CachedBuildEntry = { ...fields, targets: cachedTargets };
   writeCacheBinary(
     cache,
-    `${prefix}-${resolved.entry.closureHash}${suffix}-${cache.fingerprint}`,
+    `${prefix}-${resolved.entry.closureHash}-${digest(json(targets))}-${cache.fingerprint}`,
     meta,
     blobs,
   );

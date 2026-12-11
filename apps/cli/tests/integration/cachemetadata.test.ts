@@ -230,6 +230,7 @@ const family = (entry: CacheRecord): string => {
   if (entry.blobs) {
     if ('targets' in entry.meta) return String(entry.meta.productKind);
     if ('sounds' in entry.meta) return 'sound';
+    if (entry.meta.productKind === 'sprite') return 'sprite';
     if ('files' in entry.meta) return 'pack';
     if ('glbCount' in entry.meta) return 'glb-stage';
     if ('ok' in entry.meta) return 'ogg';
@@ -249,7 +250,7 @@ type Damage = 'missing' | 'wrong-type' | 'extra-blob' | 'short-blob';
 const damage = (cache: DiskCacheContext, entry: CacheRecord, mode: Damage): void => {
   const selectedField: Readonly<Record<string, string>> = {
     model: 'targets',
-    sprite: 'targets',
+    sprite: 'files',
     structure: 'targets',
     vfx: 'targets',
     world: 'targets',
@@ -319,23 +320,29 @@ const assertRestored = (entries: readonly CacheRecord[]): void => {
 };
 
 const omitTargetArtifact = (cache: DiskCacheContext, entry: CacheRecord, suffix: string): void => {
-  const { targets } = entry.meta;
-  assert.ok(cacheShape.array(cacheShape.object)(targets));
-  assert.equal(targets.length, 1);
-  const target = targets[0]!;
-  const { files } = target;
-  assert.ok(cacheShape.array(cacheShape.object)(files));
-  const index = files.findIndex(
-    (file) => typeof file.path === 'string' && file.path.endsWith(suffix),
-  );
-  assert.ok(index >= 0, suffix);
-  assert.ok(files.length > 1, 'the damaged target must remain nonempty');
   assert.ok(entry.blobs);
-  assert.equal(entry.blobs.length, files.length);
+  const isSprite = entry.meta.productKind === 'sprite';
+  const target = isSprite
+    ? null
+    : (() => {
+        const { targets } = entry.meta;
+        assert.ok(cacheShape.array(cacheShape.object)(targets) && targets.length === 1);
+        return targets[0]!;
+      })();
+  const files = isSprite ? entry.meta.files : target!.files;
+  assert.ok(cacheShape.array(cacheShape.object)(files));
+  const index = files.findIndex((f) =>
+    isSprite ? f.suffix === suffix : typeof f.path === 'string' && f.path.endsWith(suffix),
+  );
+  assert.ok(index >= 0 && files.length > 1 && entry.blobs.length === files.length, suffix);
+  const kept = files.filter((_, i) => i !== index);
+  const nextMeta = isSprite
+    ? { ...entry.meta, files: kept }
+    : { ...entry.meta, targets: [{ ...target, files: kept }] };
   writeCacheBinary(
     cache,
     entry.key,
-    { ...entry.meta, targets: [{ ...target, files: files.filter((_, i) => i !== index) }] },
+    nextMeta,
     entry.blobs.filter((_, i) => i !== index),
   );
 };

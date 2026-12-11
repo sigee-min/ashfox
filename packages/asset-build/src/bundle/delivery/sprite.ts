@@ -52,9 +52,18 @@ export const parseSpriteNineSlice = (bytes: Uint8Array): SpriteNineSliceMargins 
   return margins;
 };
 
-export const spriteArtifactPaths = (name: string) => ({
-  png: `${name}.png`,
-  nineSlice: `${name}.sprite.json`,
+export const SPRITE_ARTIFACT_SUFFIXES = {
+  png: '.png',
+  nineSlice: '.sprite.json',
+  hooks: '.hooks.json',
+} as const;
+
+export type SpriteArtifactSuffix =
+  (typeof SPRITE_ARTIFACT_SUFFIXES)[keyof typeof SPRITE_ARTIFACT_SUFFIXES];
+
+const spriteArtifactPaths = (name: string) => ({
+  png: `${name}${SPRITE_ARTIFACT_SUFFIXES.png}`,
+  nineSlice: `${name}${SPRITE_ARTIFACT_SUFFIXES.nineSlice}`,
 });
 
 export const spriteDeliveryStrategy: ProductDeliveryStrategy<ProductByKind['sprite']> = {
