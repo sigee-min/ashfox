@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FLY_MOVEMENT_CODES } from '../../../apps/site/src/studio/state.js';
 
 const MIN_SPEED = 0.2;
 const MAX_SPEED = 8.0;
@@ -8,14 +9,7 @@ const MOUSE_SENSITIVITY = 0.0024;
 const DRAG_SENSITIVITY = 0.0042;
 const LOOK_SMOOTH_K = 18;
 const MOVE_SMOOTH_K = 12;
-const PREVENT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const HUD_SELECTOR = '[data-hud-3d], [data-motion-bar], [data-spectator-hud], .afx-hud';
-
-const isEditableTarget = (target) => {
-  if (!target || typeof target.closest !== 'function') return false;
-  if (target.isContentEditable) return true;
-  return Boolean(target.closest('input, textarea, select, [contenteditable]'));
-};
 
 const yawPitchFromDirection = (dir) => ({
   yaw: Math.atan2(-dir.x, -dir.z),
@@ -27,16 +21,17 @@ const applyYawPitch = (camera, yaw, pitch) => {
   camera.rotation.set(pitch, yaw, 0, 'YXZ');
 };
 
+const hasMovement = (keys, direction) =>
+  FLY_MOVEMENT_CODES[direction].some((code) => keys.has(code));
+
 const computeMoveVector = (keys, forward, right, worldUp, out) => {
   out.set(0, 0, 0);
-  if (keys.has('KeyW') || keys.has('ArrowUp')) out.add(forward);
-  if (keys.has('KeyS') || keys.has('ArrowDown')) out.sub(forward);
-  if (keys.has('KeyD') || keys.has('ArrowRight')) out.add(right);
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) out.sub(right);
-  if (keys.has('Space')) out.add(worldUp);
-  if (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyC') || keys.has('KeyQ')) {
-    out.sub(worldUp);
-  }
+  if (hasMovement(keys, 'forward')) out.add(forward);
+  if (hasMovement(keys, 'backward')) out.sub(forward);
+  if (hasMovement(keys, 'right')) out.add(right);
+  if (hasMovement(keys, 'left')) out.sub(right);
+  if (hasMovement(keys, 'up')) out.add(worldUp);
+  if (hasMovement(keys, 'down')) out.sub(worldUp);
   if (out.lengthSq() > 1e-6) out.normalize();
   return out;
 };
@@ -80,23 +75,78 @@ const applyLookDelta = (s, dx, dy, sensitivity) => {
   s.onWake?.();
 };
 
-const createInputHandlers = (s, reset, setSpeedMultiplier, notify) => {
-  const onCanvasClick = (event) => {
-    if (!s.attached || s.disposed || event.target.closest?.(HUD_SELECTOR)) return;
-    if (document.pointerLockElement === s.host) return;
-    try {
-      const res = s.host.requestPointerLock?.();
-      if (res && typeof res.catch === 'function') res.catch(() => {});
-    } catch {
-      // Click-drag fallback remains active if PointerLock is declined.
-    }
+// Terminal pointer-lock events are document-wide, so even replacing the viewer
+// host must not start another request until the previous owner has settled.
+const pointerLockRequests = new WeakMap();
+const updateLocked = (s, next, notify) => {
+  if (next === s.locked) return;
+  s.locked = next;
+  if (!next) s.dragging = false;
+  notify();
+};
+
+const createPointerLockInput = (s, notify) => {
+  const doc = s.host.ownerDocument;
+  const request = { phase: 'pending' };
+  let listening = false;
+  const ownPhase = () => (pointerLockRequests.get(doc) === request ? request.phase : null);
+  const clearRequest = () => {
+    if (ownPhase()) pointerLockRequests.delete(doc);
+  };
+  const syncListeners = () => {
+    const shouldListen = s.attached || ownPhase() !== null;
+    if (shouldListen === listening) return;
+    listening = shouldListen;
+    const fn = listening ? 'addEventListener' : 'removeEventListener';
+    doc[fn]('pointerlockchange', onPointerLockChange);
+    doc[fn]('pointerlockerror', onPointerLockError);
+  };
+  const release = () => {
+    const pending = pointerLockRequests.get(doc);
+    if (pending && (pending !== request || pending.phase === 'releasing')) return;
+    request.phase = 'releasing';
+    pointerLockRequests.set(doc, request);
+    doc.exitPointerLock?.();
   };
   const onPointerLockChange = () => {
-    const next = s.attached && document.pointerLockElement === s.host;
-    if (next === s.locked) return;
-    s.locked = next;
-    if (!next) s.dragging = false;
-    notify();
+    const owned = doc.pointerLockElement === s.host;
+    const phase = ownPhase();
+    if (owned && phase === 'pending') clearRequest();
+    if (owned && phase === 'retired') release();
+    if (!owned && phase === 'releasing') clearRequest();
+    const pending = pointerLockRequests.get(doc);
+    const current = !pending || pending.phase === 'pending';
+    updateLocked(s, s.attached && doc.pointerLockElement === s.host && current, notify);
+    syncListeners();
+  };
+  const onPointerLockError = () => {
+    if (ownPhase() !== 'releasing') clearRequest();
+    syncListeners();
+  };
+  const requestLock = () => {
+    if (pointerLockRequests.has(doc) || doc.pointerLockElement) return;
+    if (!s.host.requestPointerLock) return;
+    request.phase = 'pending';
+    pointerLockRequests.set(doc, request);
+    try {
+      // Both Promise and void APIs report the terminal result in document events.
+      s.host.requestPointerLock()?.catch(() => {});
+    } catch {
+      onPointerLockError();
+    }
+  };
+  const retire = () => {
+    if (ownPhase() === 'pending') request.phase = 'retired';
+    if (doc.pointerLockElement === s.host) release();
+    syncListeners();
+  };
+  return { requestLock, syncListeners, retire };
+};
+
+const createInputHandlers = (s, setSpeedMultiplier, lock) => {
+  const onCanvasClick = (event) => {
+    if (!s.attached || s.disposed || event.target.closest?.(HUD_SELECTOR)) return;
+    lock.requestLock();
   };
   const onPointerDown = (event) => {
     if (!s.attached || s.disposed || event.button !== 0 || s.locked) return;
@@ -119,21 +169,9 @@ const createInputHandlers = (s, reset, setSpeedMultiplier, notify) => {
   const onPointerUp = () => {
     s.dragging = false;
   };
-  const onKeyDown = (event) => {
-    if (!s.attached || s.disposed || (!s.locked && isEditableTarget(event.target))) return;
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.code === 'Escape' && s.locked) return document.exitPointerLock?.();
-    if (event.code === 'KeyR') {
-      event.preventDefault();
-      return reset();
-    }
-    if (PREVENT_KEYS.has(event.code)) event.preventDefault();
-    s.keys.add(event.code);
-    s.onWake?.();
-  };
-  const onKeyUp = (event) => s.keys.delete(event.code);
+  const clearKeys = () => s.keys.clear();
   const onBlur = () => {
-    s.keys.clear();
+    clearKeys();
     s.dragging = false;
   };
   const onWheel = (event) => {
@@ -145,13 +183,11 @@ const createInputHandlers = (s, reset, setSpeedMultiplier, notify) => {
   };
   return {
     onCanvasClick,
-    onPointerLockChange,
     onPointerDown,
     onPointerMove,
     onPointerUp,
-    onKeyDown,
-    onKeyUp,
     onBlur,
+    clearKeys,
     onWheel,
   };
 };
@@ -164,10 +200,9 @@ const toggleListeners = (s, h, bind) => {
   else s.host.removeEventListener('wheel', h.onWheel);
   window[fn]('pointermove', h.onPointerMove);
   window[fn]('pointerup', h.onPointerUp);
-  window[fn]('keydown', h.onKeyDown);
-  window[fn]('keyup', h.onKeyUp);
   window[fn]('blur', h.onBlur);
-  document[fn]('pointerlockchange', h.onPointerLockChange);
+  document[fn]('focusin', h.clearKeys);
+  document[fn]('visibilitychange', h.onBlur);
 };
 
 /** Minecraft Spectator-style free-fly CameraController strategy (`Orbit | Fly`). */
@@ -241,12 +276,14 @@ export const createSpectatorCameraController = ({
     notify();
     onWake?.();
   };
-  const handlers = createInputHandlers(s, reset, setSpeedMultiplier, notify);
+  const lock = createPointerLockInput(s, notify);
+  const handlers = createInputHandlers(s, setSpeedMultiplier, lock);
   const attach = () => {
     if (s.attached || s.disposed) return;
     s.attached = true;
     syncFromCamera();
     toggleListeners(s, handlers, true);
+    lock.syncListeners();
     notify();
   };
   const detach = () => {
@@ -254,15 +291,20 @@ export const createSpectatorCameraController = ({
     s.attached = false;
     s.keys.clear();
     s.dragging = false;
-    if (document.pointerLockElement === host) document.exitPointerLock?.();
     s.locked = false;
     toggleListeners(s, handlers, false);
+    lock.retire();
     notify();
   };
   return {
     mode: 'fly',
     attach,
     detach,
+    pressKey: (code) => {
+      s.keys.add(code);
+      s.onWake?.();
+    },
+    releaseKey: (code) => s.keys.delete(code),
     update: (dt) => stepSpectatorFrame(s, dt),
     reset,
     resize: (w, h) => {

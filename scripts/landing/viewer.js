@@ -194,6 +194,7 @@ const createStudioController = (host, initialOptions = {}) => {
     const seq = ++loadSeq;
     abortCtrl?.abort();
     abortCtrl = new AbortController();
+    studioControls.detachInput();
     if (typeof opts.onState === 'function') onStateCb = opts.onState;
     const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
     const domain = opts.domain || currentDomain || 'model';
@@ -275,11 +276,13 @@ const createStudioController = (host, initialOptions = {}) => {
       loading = false;
       ready = true;
       pendingCameraMode = null;
+      studioControls.attachInput();
       emitState();
       vp.renderNow(0);
       return getState();
     } catch (err) {
       if (disposed || seq !== loadSeq) return null;
+      studioControls.detachInput();
       loading = false;
       ready = false;
       errorMsg = err?.message || 'Failed to load 3D asset';
@@ -340,6 +343,7 @@ const createStudioController = (host, initialOptions = {}) => {
       if (disposed) return;
       ++loadSeq;
       abortCtrl?.abort();
+      studioControls.detachInput();
       motion.setPlaying(false);
       vp.setPaused(true);
     },

@@ -12,6 +12,7 @@ export const makeFakeElement = (tag, metrics) => {
   const children = [];
   const attrs = new Map();
   const listeners = new Map();
+  const captures = new Set();
   const ctx2d = {
     clearRect: () => {
       metrics.clearRects += 1;
@@ -85,10 +86,89 @@ export const makeFakeElement = (tag, metrics) => {
       width: el.clientWidth,
       height: el.clientHeight,
     }),
-    setPointerCapture: () => {},
-    releasePointerCapture: () => {},
+    setPointerCapture: (id) => captures.add(id),
+    hasPointerCapture: (id) => captures.has(id),
+    releasePointerCapture: (id) => captures.delete(id),
   };
   return el;
+};
+
+export const recordListeners = (target) => {
+  const listeners = new Map();
+  target.addEventListener = (type, fn) => {
+    if (!listeners.has(type)) listeners.set(type, new Set());
+    listeners.get(type).add(fn);
+  };
+  target.removeEventListener = (type, fn) => listeners.get(type)?.delete(fn);
+  return {
+    count: (type) => listeners.get(type)?.size ?? 0,
+    emit: (type, event) => {
+      for (const fn of [...(listeners.get(type) || [])]) {
+        if (listeners.get(type).has(fn)) fn(event);
+      }
+    },
+  };
+};
+
+export const targetIn = (tag) => ({
+  tagName: tag.toUpperCase(),
+  nodeType: 1,
+  closest: (selector) => (selector.split(', ').includes(tag) ? {} : null),
+});
+
+export const dispatchKeyboard = (
+  docEvents,
+  winEvents,
+  key,
+  code,
+  target,
+  extra = {},
+  whileHeld = () => {},
+) => {
+  let prevented = 0;
+  const event = {
+    key,
+    code,
+    target,
+    ...extra,
+    get defaultPrevented() {
+      return prevented > 0;
+    },
+    preventDefault() {
+      prevented += 1;
+    },
+  };
+  docEvents.emit('keydown', event);
+  winEvents.emit('keydown', event);
+  whileHeld();
+  winEvents.emit('keyup', event);
+  return prevented;
+};
+
+export const prepareSceneFixture = async (tempDir) => {
+  document.activeElement = document.body;
+  window.location = new URL('https://example.test/assets/?asset=a');
+  window.history = { pushState() {}, replaceState() {} };
+  globalThis.matchMedia = () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  const { THREE, readWorldManifest, WORLD_WIRE_FIXTURE } = await buildLeaseBundle(tempDir);
+  let cameraPosition;
+  THREE.WebGLRenderer.prototype.render = (_scene, camera) => {
+    if (camera.isPerspectiveCamera) cameraPosition = camera.position.clone();
+  };
+  globalThis.fetch = async (url) => {
+    if (url.endsWith('.world.json')) {
+      return makeWorldManifestResponse(readWorldManifest, WORLD_WIRE_FIXTURE, 'test', 1, [
+        { cx: 0, cz: 0 },
+      ]);
+    }
+    if (url.endsWith('.height.bin')) return makeHeightBinResponse(WORLD_WIRE_FIXTURE);
+    return new Response(makeMinimalGlb(true));
+  };
+  return () => cameraPosition.clone();
 };
 
 export const installDomGlobals = (metrics) => {
