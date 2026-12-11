@@ -1397,7 +1397,10 @@ export function createAshfoxWorldAtmosphere(
     updateStill(camera) {
       if (!attached || !enabled) return;
       if (worldRoot) getWorldLighting(worldRoot)?.reset();
-      if (csm) setStillCamera(csm, camera);
+      if (csm) {
+        setStillCamera(csm, camera);
+        csmState.lastProjection.copy(camera.projectionMatrix);
+      }
       csmState.hasPos = false;
       this.update(camera, 0);
     },

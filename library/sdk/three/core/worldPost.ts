@@ -280,8 +280,10 @@ export function createAshfoxWorldPost(
       renderer.setRenderTarget(target);
       renderer.autoClear = false;
       renderer.render(scene, camera);
-    } finally {
+    } catch (error) {
       resetWaterUniforms(reg.mats);
+      throw error;
+    } finally {
       scene.background = prevBg;
     }
   };
@@ -346,6 +348,12 @@ export function createAshfoxWorldPost(
     }
   };
 
+  const clearRefraction = (): void => {
+    const reg = (scene.userData as { __ashfoxWaterPostRegistry?: AshfoxWaterPostRegistry })
+      .__ashfoxWaterPostRegistry;
+    if (reg) resetWaterUniforms(reg.mats);
+  };
+
   return {
     render(camera) {
       if (!enabled || !camera) return false;
@@ -364,10 +372,14 @@ export function createAshfoxWorldPost(
     },
     setEnabled(next) {
       enabled = Boolean(next);
-      if (!enabled) applyTone(false);
+      if (!enabled) {
+        clearRefraction();
+        applyTone(false);
+      }
     },
     isEnabled: () => enabled,
     dispose() {
+      clearRefraction();
       applyTone(false);
       disposeTarget(sceneRT);
       disposeTarget(refractRT);

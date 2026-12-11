@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createWorldLifeController } from '../../../../library/sdk/three/adapters/v185';
-import { updateObservationLife } from '../../../render-core/src/worldRender';
+import { ObservationStage } from '../../../render-core/src/worldLook';
 import { resolveWorldObservationLook } from '../../../render-core/src/observation/contract';
 import { WORLD_WEATHER_PRESETS } from '../../src/exports/worldSdk';
 import { syntheticNpcKit } from '../support/npckit';
@@ -41,12 +41,13 @@ const testObservationLife = (): void => {
       nightLights: [],
     };
     const calls: string[] = [];
-    const atmo: Parameters<typeof updateObservationLife>[0] = {
+    const atmo: Parameters<ObservationStage['apply']>[0] = {
       setStage(stage, opts) {
         assert.equal(stage, night);
         assert.deepEqual(opts, { weatherMultiplier: weather.fogMultiplier, bake: true });
         calls.push('stage');
       },
+      resetStage: () => true,
       setEnabled(enabled) {
         assert.equal(enabled, true);
         calls.push('enable');
@@ -56,14 +57,13 @@ const testObservationLife = (): void => {
         calls.push('sky');
         return new THREE.Color(night.skyColor);
       },
-      update(view, dt) {
+      updateStill(view) {
         assert.equal(view, camera);
-        assert.equal(dt, 0);
         calls.push('update');
       },
     };
     assert.equal(
-      updateObservationLife(atmo, state, 'night', look, life, camera),
+      new ObservationStage().apply(atmo, state, 'night', look, life, camera).windSpeed,
       weather.windSpeed,
     );
     assert.deepEqual(calls, ['stage', 'enable', 'sky', 'update']);

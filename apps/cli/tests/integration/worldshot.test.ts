@@ -5,7 +5,7 @@ import { runInThisContext } from 'node:vm';
 import * as THREE from 'three';
 import type { AssetDeclarations, DeclaredPreviewSpec } from '@ashfox/engine-core';
 import type { WorldObservationLook } from '@ashfox/render-core/observation/contract';
-import type { updateObservationLife } from '../../../../packages/render-core/src/worldRender';
+import type { ObservationStage } from '../../../../packages/render-core/src/worldLook';
 import { bundleWorldRender, declaredWorldShot, renderShot } from './support/worldcapture';
 
 const framing = {
@@ -66,19 +66,20 @@ const servers = { manifestUrl: 'https://example.invalid/world.json', structures:
 const png = Buffer.from('test frame');
 
 /** The actual browser bundle must not capture render-only audit state in its life updater. */
-const verifyBundledLifeUpdate = async (atlasAudit: boolean): Promise<void> => {
-  const source = await bundleWorldRender(atlasAudit);
+const verifyBundledLifeUpdate = async (): Promise<void> => {
+  const source = await bundleWorldRender();
   const observer = runInThisContext(`(() => { ${source}\nreturn WorldTextureTest; })()`) as {
-    readonly updateObservationLife: typeof updateObservationLife;
+    readonly ObservationStage: typeof ObservationStage;
   };
   const group = new THREE.Group();
   const calls: string[] = [];
-  observer.updateObservationLife(
+  new observer.ObservationStage().apply(
     {
       setStage() {},
+      resetStage: () => true,
       setEnabled: () => true,
       getSkyColor: () => new THREE.Color(),
-      update: () => {
+      updateStill: () => {
         calls.push('atmosphere');
       },
     },
@@ -112,6 +113,7 @@ for (const viewKind of ['model', 'structure'] as const) {
 for (const { preview } of cases) assert.equal(buildPreviewView(preview).fov, expectedFov);
 
 const run = async (): Promise<void> => {
+  await verifyBundledLifeUpdate();
   for (const { preview, expectedLook, withoutLife, atlasAudit } of cases) {
     const shot = declaredWorldShot({ declarations }, preview.name);
     const frame = await renderShot(

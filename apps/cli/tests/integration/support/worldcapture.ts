@@ -52,7 +52,7 @@ export const declaredWorldShot = (
 };
 
 /** Bundles the world capture harness against the canonical WorldObservationRenderer seam. */
-const bundleWorldRender = async (): Promise<string> => {
+export const bundleWorldRender = async (): Promise<string> => {
   const result = await build({
     entryPoints: [path.join(__dirname, 'worldharness.ts')],
     bundle: true,
@@ -61,42 +61,6 @@ const bundleWorldRender = async (): Promise<string> => {
     globalName: 'WorldTextureTest',
     loader: SDK_TEXT_LOADERS,
     write: false,
-<<<<<<< HEAD
-    plugins: [
-      {
-        name: 'world-capture-audits',
-        setup(bundle) {
-          bundle.onLoad({ filter: /[/\\]worldRender\.ts$/ }, ({ path: file }) => {
-            const audit = path.join(__dirname, 'worldatlasaudit.ts');
-            const lifeShadow = path.join(__dirname, 'worldlifeshadow.ts');
-            const source = fs.readFileSync(file, 'utf8');
-            // Both audit inputs belong to renderWorldObservation, not its shared life updater.
-            const insertion =
-              'const windSpeed = updateObservationLife(atmo, state, payload.stage, look, life, camera);';
-            const signature = 'height: number,\n): Promise<{ readonly mime:';
-            assert.equal(source.split(insertion).length, 2, 'expected one render life update');
-            assert.equal(source.split(signature).length, 2, 'expected one render signature');
-            const instrumented = source.replace(
-              signature,
-              `height: number, withoutLife = false,\n): Promise<{ readonly mime:`,
-            );
-            const auditInsertion = `${insertion} if (withoutLife) life.group.visible = false;`;
-            const update = atlasAudit
-              ? `${auditInsertion} auditWorldAtlas(worldRoot);`
-              : auditInsertion;
-            return {
-              loader: 'ts',
-              contents:
-                `import { auditWorldAtlas } from ${JSON.stringify(audit)};\n` +
-                `export { auditLifeShadow } from ${JSON.stringify(lifeShadow)};\n` +
-                instrumented.replace(insertion, update),
-            };
-          });
-        },
-      },
-    ],
-=======
->>>>>>> 496e4c52a (fix(cli): bind world capture tests to WorldObservationRenderer seam)
   });
   return result.outputFiles[0]!.text;
 };

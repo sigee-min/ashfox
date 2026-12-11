@@ -216,13 +216,18 @@ class ObservationWorld {
       } else if (life.group.children.length > 0) {
         atmo.prepareRoot(life.group);
       }
-      const { stageName, windSpeed } = this.stage.apply(atmo, this.state, payload.stage, look);
+      const { stageName, windSpeed } = this.stage.apply(
+        atmo,
+        this.state,
+        payload.stage,
+        look,
+        life,
+        camera,
+      );
       if (this.water) {
         if (!first) this.water.invalidateReflection();
         this.water.update(first ? 1.2 : 0, atmo.getWaterEnv());
       }
-      life.update(1, stageName, { x: windSpeed, z: 0 }, camera.position);
-      atmo.updateStill(camera);
       onPrepared?.({ worldRoot: this.root, lifeGroup: life.group });
       if (first || onPrepared) this.output.bindRoot(this.root);
       else if (life.group.children.length > 0) this.output.bindRoot(life.group);

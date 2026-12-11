@@ -9,6 +9,7 @@ import { ObservationOutput } from '../../../../../packages/render-core/src/world
 import { WorldObservationRenderer } from '../../../../../packages/render-core/src/worldRender';
 import { auditWorldAtlas } from './worldatlasaudit';
 
+export { ObservationStage } from '../../../../../packages/render-core/src/worldLook';
 export { auditLifeShadow } from './worldlifeshadow';
 
 let renderer: WorldObservationRenderer | undefined;

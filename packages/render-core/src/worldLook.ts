@@ -4,10 +4,14 @@ import { WETNESS_TUNING } from '../../../library/sdk/spec/wetness';
 import type {
   AshfoxWorldStateMeta,
   createAshfoxWorldAtmosphere,
+  createWorldLifeController,
 } from '../../../library/sdk/three/adapters/v185';
 import type { WorldObservationLook, WorldObservationPayload } from './observation/contract';
 
-type Atmosphere = ReturnType<typeof createAshfoxWorldAtmosphere>;
+type Atmosphere = Pick<
+  ReturnType<typeof createAshfoxWorldAtmosphere>,
+  'setStage' | 'resetStage' | 'setEnabled' | 'getSkyColor' | 'updateStill'
+>;
 
 /** Applies requested time-of-day stage and weather fog multiplier to the world atmosphere. */
 export class ObservationStage {
@@ -19,6 +23,8 @@ export class ObservationStage {
     state: AshfoxWorldStateMeta | undefined,
     requestedStage: WorldObservationPayload['stage'],
     look: WorldObservationLook,
+    life: ReturnType<typeof createWorldLifeController>,
+    camera: THREE.PerspectiveCamera,
   ): { readonly stageName: string; readonly windSpeed: number } {
     const weather = WORLD_WEATHER_PRESETS[look.weather];
     const targetStage = requestedStage ?? state?.defaultStage;
@@ -38,10 +44,18 @@ export class ObservationStage {
       this.multiplier = 1;
     }
     atmo.setEnabled(true);
-    return {
-      stageName: stage?.stage ?? state?.defaultStage ?? '',
-      windSpeed: weather.windSpeed,
-    };
+    const stageName = stage?.stage ?? state?.defaultStage ?? '';
+    life.update(
+      1,
+      stageName,
+      { x: weather.windSpeed * 0.82, z: weather.windSpeed * 0.57 },
+      camera.position,
+      camera,
+      atmo.getSkyColor(),
+      look.weather,
+    );
+    atmo.updateStill(camera);
+    return { stageName, windSpeed: weather.windSpeed };
   }
 }
 
