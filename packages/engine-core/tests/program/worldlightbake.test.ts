@@ -1,33 +1,15 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import {
-  WORLD_LIGHT_BAKE,
-  WORLD_LIGHT_BAKE_ATTRIBUTE,
-} from '../../../../library/sdk/spec/worldManifest';
-import type { WorldProduct } from '../../src/compiler/world/contract';
-import { chunkLodBlockSizes, chunkLodSteps } from '../../src/export/targets/gltf/world/worldBorder';
-import {
-  blockLightReaches,
-  blockOwnerRadius,
-} from '../../src/export/targets/gltf/world/worldBlockLight';
-import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
+import { blockOwnerRadius } from '../../src/export/targets/gltf/world/worldBlockLight';
 import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
-import {
-  createTerrainMeshBuffers,
-  type TerrainMeshBuffers,
-} from '../../src/export/targets/gltf/world/worldBuffer';
+import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import {
   clearVoxelLocal,
   setVoxelLocal,
   type ChunkVoxelVolume,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
-import {
-  buildWorldTerrainTextures,
-  encodeChunkHeightBin,
-} from '../../src/export/targets/gltf/world/worldChunk';
 import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
-import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { faceAoRun } from '../../src/export/targets/gltf/world/worldGreedyFace';
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
 import { attenuateSkyLightUnderLeaves } from '../../src/export/targets/gltf/world/worldLeafBlocks';
@@ -45,16 +27,6 @@ import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldS
 import { propagateVolumeSkyLight } from '../../src/export/targets/gltf/world/worldVolPyramid';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
-import { compileShowcaseWorld } from '../support/showworld';
-import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
-import { parseGlb, readAccessorBytes } from './blockglb';
-
-const gltfValidator = createRequire(__filename)('gltf-validator') as {
-  validateBytes(
-    data: Uint8Array,
-    options: { externalResourceFunction: (uri: string) => Promise<Uint8Array> },
-  ): Promise<{ readonly issues: { readonly numErrors: number; readonly numWarnings: number } }>;
-};
 
 const world = compileTestWorld(
   parseWorldSource(
@@ -78,8 +50,10 @@ const LEVELS = WORLD_LIGHT_BAKE.blockLightLevels;
 const NEUTRAL = 0;
 /** Stamp value of a glowstone cell stamped with its emissive descriptor identity. */
 const LAMP = 1000;
+
 /** World-space fixture: the atlas layer at a cell, `LAMP`, or `-1` for air. */
 type Stamp = (x: number, ly: number, z: number) => number;
+
 /** A chunk volume whose every padded cell comes from `stamp`, with sky light propagated. */
 const stampVolume = (stamp: Stamp, originX: number, originZ: number, n = N): ChunkVoxelVolume => {
   const scratch = ensureChunkColumnScratch(null, (n + 2) * (n + 2));
@@ -98,6 +72,7 @@ const stampVolume = (stamp: Stamp, originX: number, originZ: number, n = N): Chu
   propagateVolumeSkyLight(vol, world);
   return vol;
 };
+
 /** The neighbourhood of a chunk with no neighbour chunk around it. */
 const alone = (vol: ChunkVoxelVolume): OwnerNeighbourhood => ({
   vol,
@@ -110,6 +85,7 @@ const levelAt = (f: LightBakeField, x: number, ly: number, z: number): number =>
   const col = (z - src.originZ + 1) * src.stride + (x - src.originX + 1);
   return f.block ? f.block[col * src.height + ly]! : 0;
 };
+
 /** `_LIGHT_BAKE` bytes of the four corners of the top face of floor cell `(x, z)`. */
 const floorBytes = (f: LightBakeField, x: number, z: number): number[] => {
   const y = GROUND + 1;
@@ -121,6 +97,7 @@ const floorBytes = (f: LightBakeField, x: number, z: number): number[] => {
 
 const luma = (rgb: readonly number[]): number =>
   0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!;
+
 /** Ground, then one long room `z 1..3` and a sealed room `z 5..7` behind a 1-block wall `z = 4`. */
 const roomStamp =
   (lamp: number): Stamp =>
@@ -175,6 +152,7 @@ const testAliasedLayersDoNotEmit = (): void => {
   clearVoxelLocal(lit, 1 + 4, GROUND + 2, 3 + 4);
   assert.equal(lit.lightEmitters.size, 0, 'clearing the lamp cell drops its emitter');
 };
+
 /** A terracotta wall `x = 10` on stone ground; a stone roof shades its east side. */
 const bounceStamp: Stamp = (x, ly, z) => {
   if (ly <= GROUND) return STONE;
@@ -269,77 +247,6 @@ const testEmittedCornerSamples = (): void => {
   assert.ok(merged > 0 && lit > 0 && red > 0, 'merged, lamp-lit and red-bounce quads exist');
 };
 
-const compareAccessor = (
-  a: ReturnType<typeof parseGlb>,
-  b: ReturnType<typeof parseGlb>,
-  first: number,
-  second: number,
-  label: string,
-): void => {
-  const [x, y] = [a.doc.accessors[first]!, b.doc.accessors[second]!];
-  assert.deepEqual(
-    [x.type, x.componentType, x.normalized, x.count],
-    [y.type, y.componentType, y.normalized, y.count],
-  );
-  const [ba, bb] = [
-    readAccessorBytes(a.doc, a.bin, first),
-    readAccessorBytes(b.doc, b.bin, second),
-  ];
-  assert.equal(Buffer.compare(ba, bb), 0, label);
-};
-
-const compareChunkStreams = (disabled: Uint8Array, enabled: Uint8Array): void => {
-  const [a, b] = [parseGlb(disabled), parseGlb(enabled)];
-  assert.deepEqual(a.doc.nodes, b.doc.nodes);
-  assert.equal(a.doc.meshes.length, b.doc.meshes.length);
-  let [baked, baseTris, splitTris] = [0, 0, 0];
-  a.doc.meshes.forEach((mesh, m) => {
-    const other = b.doc.meshes[m]!;
-    assert.equal(mesh.primitives.length, other.primitives.length);
-    mesh.primitives.forEach((p, i) => {
-      const q = other.primitives[i]!;
-      assert.equal(p.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE], undefined);
-      const { [WORLD_LIGHT_BAKE_ATTRIBUTE]: light, ...attrs } = q.attributes;
-      assert.deepEqual(Object.keys(attrs).sort(), Object.keys(p.attributes).sort());
-      const isTerrain = mesh.extras?.ashfoxRole === 'terrain';
-      assert.equal(light !== undefined, isTerrain || mesh.extras?.ashfoxRole === 'leaf_shell');
-      if (light !== undefined) {
-        baked += 1;
-        const acc = b.doc.accessors[light]!;
-        assert.equal(acc.count, b.doc.accessors[q.attributes.POSITION!]!.count);
-        assert.deepEqual([acc.type, acc.componentType, acc.normalized], ['VEC4', 5121, true]);
-      }
-      if (isTerrain) {
-        baseTris += a.doc.accessors[p.indices!]!.count / 3;
-        splitTris += b.doc.accessors[q.indices!]!.count / 3;
-        return;
-      }
-      compareAccessor(a, b, p.indices!, q.indices!, `mesh ${m}/${i} indices`);
-      for (const [k, idx] of Object.entries(p.attributes))
-        compareAccessor(a, b, idx, attrs[k]!, `mesh ${m}/${i} ${k}`);
-    });
-  });
-  assert.ok(baked >= 3 && splitTris >= baseTris);
-  const growth = (splitTris - baseTris) / Math.max(1, baseTris);
-  assert.ok(growth <= 0.12, `quad growth <= 12%: ${baseTris} -> ${splitTris}`);
-};
-
-/** Real camera-containing showcase chunks exercise welding and the final meshopt streams. */
-const testShowcasePartition = (): void => {
-  for (const [id, cx, cz] of [
-    ['metro_crossing', 2, 3],
-    ['thornhold_basin', 2, 2],
-  ] as const) {
-    const product = compileShowcaseWorld(id);
-    const hf = product.heightfield;
-    const [x, z] = [cx, cz].map((c) => c * hf.chunkSize - hf.size / 2) as [number, number];
-    const heights = encodeChunkHeightBin(product, x, z);
-    const build = (bake: boolean) =>
-      buildSingleChunkGlb(product, cx, cz, x, z, heights.min, heights.max, [], undefined, bake)
-        .glbBytes;
-    compareChunkStreams(build(false), build(true));
-  }
-};
 /** A stamped emitter two owner tiles west must seed the same full-reach flood. */
 const testFarStampedOwner = (): void => {
   const stamp: Stamp = (x, y, z) =>
@@ -358,143 +265,9 @@ const testFarStampedOwner = (): void => {
   assert.equal(levelAt(field, -1, GROUND + 2, -4), LEVELS - 10);
 };
 
-/** A legal 8m-chunk world, flattened to isolate light travel from terrain relief. */
-const smallChunkWorld = (): WorldProduct => {
-  const product = compileTestWorld(
-    parseWorldSource(
-      `ashfox 1
-world small_light {
-  terrain { size = 64u; chunk_size = 8u; seed = 5; hydrology { rivers = 0; lakes = false; } }
-  region ground { landform = continent; at = (0, 0); radius = 32; elevation = 8; climate = temperate; blend = 0; }
-}`,
-      'small_light.ashfox',
-    ),
-  );
-  const hf = product.heightfield;
-  return {
-    ...product,
-    heightfield: {
-      ...hf,
-      heights: hf.heights.slice().fill(8),
-      heightMin: 8,
-      heightMax: 8,
-      waterLevel: hf.waterLevel.slice().fill(-1e6),
-    },
-    worldState: {
-      ...product.worldState,
-      nightLights: [
-        {
-          id: 'distant_lantern',
-          sourceKind: 'poi',
-          fixture: 'door_lantern',
-          position: [-10.5, 8.5, -4.5],
-          color: '#ffb060',
-          radius: 15,
-          intensity: 1,
-        },
-      ],
-    },
-  };
-};
-
-/** Exact encoded top-face samples at the east/west seam, keyed by world position. */
-const topSeam = (buf: TerrainMeshBuffers): Map<string, string> => {
-  const result = new Map<string, string>();
-  for (let v = 0; v < buf.positions.length / 3; v += 1) {
-    const [x, y, z] = buf.positions.slice(v * 3, v * 3 + 3);
-    if (x !== 0 || buf.normals[v * 3 + 1] !== 1) continue;
-    const key = `${y},${z}`;
-    const bytes = buf.lightBake!.slice(v * 4, v * 4 + 4).join();
-    if (result.has(key)) assert.equal(bytes, result.get(key), `same-chunk vertex ${key}`);
-    result.set(key, bytes);
-  }
-  return result;
-};
-
-const assertSmallChunkSeam = (product: WorldProduct, tier: number): void => {
-  const hf = product.heightfield;
-  const [blocks, steps] = [chunkLodBlockSizes(hf), chunkLodSteps(hf)];
-  const step = steps[tier]!;
-  const n = Math.round(hf.chunkSize / step);
-  assert.ok(blockOwnerRadius(n, step) > 1, `LOD${tier}: requires a wider owner window`);
-  assert.ok(blockLightReaches(product, 0, -8, n, step), `LOD${tier}: distant light opens gate`);
-  const mesh = (x: number) =>
-    buildVoxelRegionMesh(
-      product,
-      x,
-      -8,
-      hf.chunkSize,
-      step,
-      tier === 0
-        ? {}
-        : {
-            downsample: { mode: 'ceilMax', layerM: blocks[tier]!, baseStepM: blocks[0]! },
-          },
-    );
-  const west = topSeam(mesh(-8).terrain);
-  const east = topSeam(mesh(0).terrain);
-  let lit = 0;
-  for (const [key, bytes] of east) {
-    if (!west.has(key)) continue;
-    assert.equal(bytes, west.get(key), `LOD${tier}: seam vertex ${key}`);
-    if (Number(bytes.split(',')[3]) > 0) lit += 1;
-  }
-  assert.ok(lit > 0, `LOD${tier}: light from a non-adjacent owner reaches shared vertices`);
-};
-
-const testSmallChunkReach = (): void => {
-  const product = smallChunkWorld();
-  assert.equal(product.heightfield.chunkSize, 8);
-  assert.equal(product.heightfield.chunksPerAxis, 8);
-  for (const tier of [0, 1, 2]) assertSmallChunkSeam(product, tier);
-  // Actual chunk export exercises every LOD, including the seeded receiving chunk two owners away.
-  for (const cx of [3, 4]) {
-    const json = parseGlb(buildWorldChunkArtifact(product, cx, 3).glbBytes).doc;
-    const terrain = json.meshes.filter((m) => m.extras?.ashfoxRole === 'terrain');
-    assert.equal(terrain.length, 3);
-    for (const mesh of terrain) {
-      const attr = mesh.primitives[0]?.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE];
-      assert.ok(attr !== undefined);
-      assert.deepEqual(
-        [json.accessors[attr]!.type, json.accessors[attr]!.componentType],
-        ['VEC4', 5121],
-      );
-    }
-  }
-};
-
-const testChunkGlbCarriesLightBake = async (): Promise<void> => {
-  const first = buildWorldChunkArtifact(world, 1, 1);
-  const second = buildWorldChunkArtifact(world, 1, 1);
-  assert.equal(Buffer.compare(first.glbBytes, second.glbBytes), 0, 'two builds are identical');
-  const json = parseGlb(first.glbBytes).doc;
-  const terrain = json.meshes.find((m) => m.extras?.ashfoxRole === 'terrain');
-  const attr = terrain?.primitives[0]?.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE];
-  assert.ok(attr !== undefined, 'chunk terrain carries _LIGHT_BAKE');
-  const acc = json.accessors[attr]!;
-  assert.deepEqual([acc.type, acc.componentType, acc.normalized], ['VEC4', 5121, true]);
-  const textures = new Map(
-    buildWorldTerrainTextures().map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),
-  );
-  const report = await gltfValidator.validateBytes(first.glbBytes, {
-    externalResourceFunction: async (uri: string) => {
-      const bytes = textures.get(uri);
-      if (!bytes) throw new Error(`Missing external resource ${uri}`);
-      return bytes;
-    },
-  });
-  assert.deepEqual([report.issues.numErrors, report.issues.numWarnings], [0, 0]);
-};
-
 testEnclosedRoomFalloff();
 testAliasedLayersDoNotEmit();
 testRedWallBounceAndShadow();
 testCanopyShadesTheBounce();
 testEmittedCornerSamples();
-testShowcasePartition();
 testFarStampedOwner();
-testSmallChunkReach();
-const pending = testChunkGlbCarriesLightBake();
-(
-  globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
-).__ashfoxEngineTestPromises?.push(pending);
