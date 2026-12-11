@@ -14,7 +14,7 @@ const raster = rasterizeTextureSpec(8, 8, {
     { id: 'dark-b', color: '#600010', alpha: 255, x: 4, y: 4, width: 4, height: 4 },
   ],
 });
-const stats = analyzeSpriteRaster(raster);
+const stats = analyzeSpriteRaster(raster.rgba.copy(), raster.width, raster.height);
 assert.ok(
   stats.hueShiftDegrees > 10 && stats.hueShiftDegrees < 30,
   `hue shift must use the circular mean, got ${stats.hueShiftDegrees}`,

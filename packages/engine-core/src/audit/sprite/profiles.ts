@@ -5,36 +5,135 @@ import {
   type CanonicalTextureRaster,
 } from '../../textures/textureRecipe/raster';
 import type { AuditSubmetric } from '../contract';
-import type { SpriteAuditGateResult, SpriteAuditInput } from './contract';
+import type { SpriteAuditInput } from './contract';
 import { nonTileEdgeDefinitionScore } from './metrics';
-import type { SpriteRasterStats } from './stats';
+import { analyzeSpriteRaster, colorDist, type SpriteRasterStats } from './stats';
 
-/** Bind remediation to the exact metric that supplies its score and diagnostic. */
-export interface SpriteMetricSpec {
-  readonly metric: AuditSubmetric;
-  readonly fix: string;
+export type ProfileStats<P extends SpriteProfile> = Extract<
+  SpriteAuditRasterStats,
+  { readonly profile: P }
+>;
+
+interface NineSliceCenterStats {
+  readonly valid: boolean;
+  readonly stretchInvariant: boolean;
+  readonly maxDelta: number;
+  readonly uniformity: number;
 }
 
-export const spriteMetric = (
-  fix: string,
-  ...args: Parameters<typeof auditSubmetric>
-): SpriteMetricSpec => ({ metric: auditSubmetric(...args), fix });
+type ProfileRasterEvidence =
+  | { readonly profile: 'tile'; readonly wrapSeamJump: number }
+  | { readonly profile: 'crosshair'; readonly symmetryScore: number }
+  | { readonly profile: 'hud_bar'; readonly frameFillSeparation: number }
+  | {
+      readonly profile: 'ui_9slice';
+      readonly frameFillSeparation: number;
+      readonly nineSliceCenter: NineSliceCenterStats;
+    }
+  | { readonly profile: 'item' | 'icon' | 'decal' };
 
-const coverageBounds = (profile: SpriteProfile): readonly [number, number] => {
-  if (profile === 'tile') return [0.99, 1.0];
-  if (profile === 'ui_9slice') return [0.4, 1.0];
-  if (profile === 'crosshair') return [0.03, 0.65];
-  if (profile === 'decal') return [0.06, 0.92];
-  return [0.14, 0.96];
+export type SpriteAuditRasterStats = SpriteRasterStats & ProfileRasterEvidence;
+
+const computeWrapSeamJump = (rgba: Uint8Array, w: number, h: number): number => {
+  let internalSum = 0;
+  let internalCount = 0;
+  for (let y = 0; y < h - 1; y += 1) {
+    for (let x = 0; x < w - 1; x += 1) {
+      const i = y * w + x;
+      internalSum += colorDist(rgba, i, i + 1) + colorDist(rgba, i, i + w);
+      internalCount += 2;
+    }
+  }
+  let seamSum = 0;
+  let seamCount = 0;
+  for (let x = 0; x < w; x += 1) {
+    seamSum += colorDist(rgba, x, (h - 1) * w + x);
+    seamCount += 1;
+  }
+  for (let y = 0; y < h; y += 1) {
+    seamSum += colorDist(rgba, y * w, y * w + w - 1);
+    seamCount += 1;
+  }
+  const meanInternal = internalCount > 0 ? internalSum / internalCount : 0;
+  const meanSeam = seamCount > 0 ? seamSum / seamCount : 0;
+  return Math.max(0, meanSeam - meanInternal * 1.15);
 };
 
-export const isCoverageValid = (profile: SpriteProfile, ratio: number): boolean => {
-  const [min, max] = coverageBounds(profile);
-  return ratio >= min && ratio <= max;
+const axisMatches = (rgba: Uint8Array, i: number, m: number): number => {
+  const a0 = rgba[i * 4 + 3]! >= 64;
+  const a1 = rgba[m * 4 + 3]! >= 64;
+  return a0 === a1 && colorDist(rgba, i, m) < 0.22 ? 1 : 0;
 };
 
-const STRETCH_DRIFT_LIMIT = 0.08;
-const STRETCH_CENTER_FILL_MIN = 0.8;
+const computeSymmetryScore = (rgba: Uint8Array, w: number, h: number): number => {
+  let pairs = 0;
+  let matches = 0;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = y * w + x;
+      const mx = y * w + (w - 1 - x);
+      const my = (h - 1 - y) * w + x;
+      if (rgba[i * 4 + 3]! < 64 && rgba[mx * 4 + 3]! < 64 && rgba[my * 4 + 3]! < 64) continue;
+      pairs += 2;
+      matches += axisMatches(rgba, i, mx) + axisMatches(rgba, i, my);
+    }
+  }
+  return pairs > 0 ? matches / pairs : 0;
+};
+
+const borderMeanRgb = (
+  rgba: Uint8Array,
+  w: number,
+  bounds: readonly [number, number, number, number],
+  band: number,
+): readonly [number, number, number] | null => {
+  const [bx0, by0, bx1, by1] = bounds;
+  let frameCount = 0;
+  let fR = 0;
+  let fG = 0;
+  let fB = 0;
+  for (let y = by0; y < by1; y += 1) {
+    for (let x = bx0; x < bx1; x += 1) {
+      const onBorder = x - bx0 < band || bx1 - 1 - x < band || y - by0 < band || by1 - 1 - y < band;
+      const o = (y * w + x) * 4;
+      if (!onBorder || rgba[o + 3]! < 160) continue;
+      frameCount += 1;
+      fR += rgba[o]!;
+      fG += rgba[o + 1]!;
+      fB += rgba[o + 2]!;
+    }
+  }
+  return frameCount > 0 ? [fR / frameCount, fG / frameCount, fB / frameCount] : null;
+};
+
+const computeFrameFillSeparation = (
+  rgba: Uint8Array,
+  w: number,
+  bounds: readonly [number, number, number, number],
+): number => {
+  const [bx0, by0, bx1, by1] = bounds;
+  const bw = bx1 - bx0;
+  const bh = by1 - by0;
+  if (bw < 6 || bh < 6) return 0;
+  const band = Math.max(2, Math.round(Math.min(bw, bh) * 0.1));
+  const mean = borderMeanRgb(rgba, w, bounds, band);
+  if (!mean) return 0;
+  const [mr, mg, mb] = mean;
+  let innerCount = 0;
+  let diffSum = 0;
+  for (let y = by0 + band; y < by1 - band; y += 1) {
+    for (let x = bx0 + band; x < bx1 - band; x += 1) {
+      const o = (y * w + x) * 4;
+      if (rgba[o + 3]! < 160) continue;
+      innerCount += 1;
+      diffSum += Math.hypot(rgba[o]! - mr, rgba[o + 1]! - mg, rgba[o + 2]! - mb) / 441.67;
+    }
+  }
+  return innerCount > 0 ? diffSum / innerCount : 0;
+};
+
+export const STRETCH_DRIFT_LIMIT = 0.08;
+export const STRETCH_CENTER_FILL_MIN = 0.8;
 
 /**
  * Each stretch line is compared to its mean byte-space premultiplied RGB and alpha.
@@ -103,22 +202,15 @@ const spanStretchDrift = (
 };
 
 const computeNineSliceCenterStats = (
-  raster: CanonicalTextureRaster,
-  slice?: SpriteNineSlice,
-): {
-  readonly valid: boolean;
-  readonly stretchInvariant: boolean;
-  readonly maxDelta: number;
-  readonly uniformity: number;
-} => {
-  const w = raster.width;
-  const h = raster.height;
-  const s = slice;
+  rgba: Uint8Array,
+  w: number,
+  h: number,
+  s: SpriteNineSlice | undefined,
+): NineSliceCenterStats => {
   if (!s) return { valid: false, stretchInvariant: false, maxDelta: 1, uniformity: 0 };
   if (s.left + s.right >= w || s.top + s.bottom >= h) {
     return { valid: false, stretchInvariant: false, maxDelta: 1, uniformity: 0 };
   }
-  const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
   let total = 0;
   let filled = 0;
   for (let y = s.top; y < h - s.bottom; y += 1) {
@@ -143,95 +235,76 @@ const computeNineSliceCenterStats = (
   return { valid: fillOk && uniformity >= 0.45, stretchInvariant, maxDelta, uniformity };
 };
 
-const evaluateDecalGates = (s: SpriteRasterStats): readonly SpriteAuditGateResult[] => {
-  const borderOk = s.borderAlphaCount === 0;
-  const softRatio = s.softAlphaCount / Math.max(1, s.opaqueCount);
-  const alphaOk = softRatio >= 0.05;
-  return [
-    {
-      id: 'decal_no_border_clip',
-      passed: borderOk,
-      message: borderOk
-        ? 'Decal border transparent (0 clipped edge pixels).'
-        : `${s.borderAlphaCount} non-transparent pixels touch canvas border.`,
-      fix: 'Keep decal silhouette >= 1px inside canvas bounds so edges never clip.',
-    },
-    {
-      id: 'decal_soft_alpha',
-      passed: alphaOk,
-      message: alphaOk
-        ? `Decal uses 8-bit soft alpha (${(softRatio * 100).toFixed(0)}% translucent pixels).`
-        : 'Decal lacks 8-bit soft alpha falloff.',
-      fix: 'Use feather or soft alpha falloff on decal edges.',
-    },
-  ];
-};
-
-const evaluateCrosshairGate = (s: SpriteRasterStats): readonly SpriteAuditGateResult[] => {
-  const symOk = s.symmetryScore >= 0.78 && s.centerOffset <= 0.16 && s.lumP90 >= 0.5;
-  return [
-    {
-      id: 'crosshair_symmetry',
-      passed: symOk,
-      message: symOk
-        ? `Crosshair centered symmetry ${(s.symmetryScore * 100).toFixed(0)}%, peak lum ${s.lumP90.toFixed(2)}.`
-        : `Crosshair failed symmetry/contrast (sym=${s.symmetryScore.toFixed(2)}, offset=${s.centerOffset.toFixed(2)}, peak=${s.lumP90.toFixed(2)}).`,
-      fix: 'Use symmetric mirrored reticle arms around canvas center with high-contrast core.',
-    },
-  ];
-};
-
-export const evaluateProfileGates = (
+const measureProfile = (
   profile: SpriteProfile,
-  sprite: SpriteAuditInput,
-  s: SpriteRasterStats,
-): readonly SpriteAuditGateResult[] => {
-  if (profile === 'ui_9slice') {
-    const ns = computeNineSliceCenterStats(sprite.raster, sprite.nineSlice);
-    const limit = STRETCH_DRIFT_LIMIT.toFixed(3);
-    return [
-      {
-        id: 'nine_slice_margins',
-        passed: ns.valid,
-        message: ns.valid
-          ? `Nine-slice center stretch clean (uniformity ${(ns.uniformity * 100).toFixed(0)}%).`
-          : 'Nine-slice margins overlap or center stretch region is noisy/empty.',
-        fix: 'Keep slice margins inside canvas with a clean uniform stretch center.',
-      },
-      {
-        id: 'nine_slice_stretch_invariance',
-        passed: ns.stretchInvariant,
-        message: ns.stretchInvariant
-          ? `Nine-slice stretch spans invariant (maxDelta=${ns.maxDelta.toFixed(3)} <= ${limit}).`
-          : ns.maxDelta > STRETCH_DRIFT_LIMIT
-            ? `Nine-slice stretch spans vary along stretch axis (maxDelta=${ns.maxDelta.toFixed(3)} > ${limit}).`
-            : `Nine-slice stretch center fill below ${STRETCH_CENTER_FILL_MIN * 100}% (maxDelta=${ns.maxDelta.toFixed(3)}).`,
-        fix: 'Keep stretch-span color and opacity uniform; use model = ui_9slice and keep ornaments inside corner slice boxes.',
-      },
-    ];
+  rgba: Uint8Array,
+  w: number,
+  h: number,
+  bounds: SpriteRasterStats['bounds'],
+  nineSlice: SpriteNineSlice | undefined,
+): ProfileRasterEvidence => {
+  switch (profile) {
+    case 'tile':
+      return { profile, wrapSeamJump: computeWrapSeamJump(rgba, w, h) };
+    case 'crosshair':
+      return { profile, symmetryScore: computeSymmetryScore(rgba, w, h) };
+    case 'hud_bar':
+      return { profile, frameFillSeparation: computeFrameFillSeparation(rgba, w, bounds) };
+    case 'ui_9slice':
+      return {
+        profile,
+        frameFillSeparation: computeFrameFillSeparation(rgba, w, bounds),
+        nineSliceCenter: computeNineSliceCenterStats(rgba, w, h, nineSlice),
+      };
+    default:
+      return { profile };
   }
-  if (profile === 'crosshair') return evaluateCrosshairGate(s);
-  if (profile === 'hud_bar') {
-    const sepOk = s.frameFillSeparation >= 0.1;
-    return [
-      {
-        id: 'hud_bar_separation',
-        passed: sepOk,
-        message: sepOk
-          ? `HUD bar frame/fill separation ${s.frameFillSeparation.toFixed(3)} >= 0.100.`
-          : `HUD bar frame/fill separation ${s.frameFillSeparation.toFixed(3)} below 0.100.`,
-        fix: 'Separate outer frame material from inner fill bar with clear value/hue contrast.',
-      },
-    ];
-  }
-  return profile === 'decal' ? evaluateDecalGates(s) : [];
+};
+
+/** Collect immutable evidence once, for the effective profile only. */
+export const analyzeSpriteAuditRaster = (
+  raster: CanonicalTextureRaster,
+  profile: SpriteProfile,
+  nineSlice?: SpriteNineSlice,
+): SpriteAuditRasterStats => {
+  const { width, height } = raster;
+  const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
+  const shared = analyzeSpriteRaster(rgba, width, height);
+  return {
+    ...shared,
+    ...measureProfile(profile, rgba, width, height, shared.bounds, nineSlice),
+  };
+};
+
+/** Bind remediation to the exact metric that supplies its score and diagnostic. */
+export interface SpriteMetricSpec {
+  readonly metric: AuditSubmetric;
+  readonly fix: string;
+}
+
+export const spriteMetric = (
+  fix: string,
+  ...args: Parameters<typeof auditSubmetric>
+): SpriteMetricSpec => ({ metric: auditSubmetric(...args), fix });
+
+const coverageBounds = (profile: SpriteProfile): readonly [number, number] => {
+  if (profile === 'tile') return [0.99, 1.0];
+  if (profile === 'ui_9slice') return [0.4, 1.0];
+  if (profile === 'crosshair') return [0.03, 0.65];
+  if (profile === 'decal') return [0.06, 0.92];
+  return [0.14, 0.96];
+};
+
+export const isCoverageValid = (profile: SpriteProfile, ratio: number): boolean => {
+  const [min, max] = coverageBounds(profile);
+  return ratio >= min && ratio <= max;
 };
 
 const uiNineSliceMetrics = (
-  sprite: SpriteAuditInput,
-  s: SpriteRasterStats,
+  sprite: Pick<SpriteAuditInput, 'telemetry'>,
+  s: ProfileStats<'ui_9slice'>,
 ): readonly SpriteMetricSpec[] => {
-  const ns = computeNineSliceCenterStats(sprite.raster, sprite.nineSlice);
+  const ns = s.nineSliceCenter;
   return [
     spriteMetric(
       'Increase panel fill coverage while keeping nine-slice margins inside the canvas.',
@@ -270,8 +343,8 @@ const uiNineSliceMetrics = (
 };
 
 const crosshairMetrics = (
-  sprite: SpriteAuditInput,
-  s: SpriteRasterStats,
+  sprite: Pick<SpriteAuditInput, 'telemetry'>,
+  s: ProfileStats<'crosshair'>,
 ): readonly SpriteMetricSpec[] => [
   spriteMetric(
     'Adjust reticle arm width and length for a readable footprint without filling the canvas.',
@@ -306,8 +379,8 @@ const crosshairMetrics = (
 ];
 
 const hudBarMetrics = (
-  sprite: SpriteAuditInput,
-  s: SpriteRasterStats,
+  sprite: Pick<SpriteAuditInput, 'telemetry'>,
+  s: ProfileStats<'hud_bar'>,
 ): readonly SpriteMetricSpec[] => [
   spriteMetric(
     'Adjust bar footprint to occupy enough canvas without crowding its edges.',
@@ -378,13 +451,12 @@ const decalMetrics = (s: SpriteRasterStats): readonly SpriteMetricSpec[] => {
 };
 
 export const specialSilhouetteMetrics = (
-  profile: SpriteProfile,
-  sprite: SpriteAuditInput,
-  s: SpriteRasterStats,
+  sprite: Pick<SpriteAuditInput, 'telemetry'>,
+  s: SpriteAuditRasterStats,
 ): readonly SpriteMetricSpec[] | null => {
-  if (profile === 'ui_9slice') return uiNineSliceMetrics(sprite, s);
-  if (profile === 'crosshair') return crosshairMetrics(sprite, s);
-  if (profile === 'hud_bar') return hudBarMetrics(sprite, s);
-  if (profile === 'decal') return decalMetrics(s);
+  if (s.profile === 'ui_9slice') return uiNineSliceMetrics(sprite, s);
+  if (s.profile === 'crosshair') return crosshairMetrics(sprite, s);
+  if (s.profile === 'hud_bar') return hudBarMetrics(sprite, s);
+  if (s.profile === 'decal') return decalMetrics(s);
   return null;
 };

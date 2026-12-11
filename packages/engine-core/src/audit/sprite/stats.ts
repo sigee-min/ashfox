@@ -1,7 +1,3 @@
-import {
-  canonicalRgbaBackingBuffer,
-  type CanonicalTextureRaster,
-} from '../../textures/textureRecipe/raster';
 import { hexToOklch, type OklchColor } from '../../textures/oklch';
 
 export interface SpriteRasterStats {
@@ -14,8 +10,6 @@ export interface SpriteRasterStats {
   readonly bounds: readonly [number, number, number, number];
   readonly boundsFillRatio: number;
   readonly centerOffset: number;
-  readonly symmetryScore: number;
-  readonly frameFillSeparation: number;
   readonly strayPixelCount: number;
   readonly edgeSpikeCount: number;
   readonly edgeSmoothnessRatio: number;
@@ -30,7 +24,6 @@ export interface SpriteRasterStats {
   readonly quantizedColors: number;
   readonly isolatedNoiseRate: number;
   readonly checkerRate: number;
-  readonly wrapSeamJump: number;
 }
 
 const HEX_DIGITS = '0123456789abcdef';
@@ -50,7 +43,7 @@ const rgb24ToHex = (rgb24: number): string => {
   );
 };
 
-const colorDist = (rgba: Uint8Array, a: number, b: number): number => {
+export const colorDist = (rgba: Uint8Array, a: number, b: number): number => {
   const ia = a * 4;
   const ib = b * 4;
   return (
@@ -120,31 +113,6 @@ const computeEdgeQuality = (
     edgeSpikeCount: acc.spikes,
     edgeSmoothnessRatio: acc.boundary > 0 ? acc.smoothBoundary / acc.boundary : 1,
   };
-};
-
-const computeWrapSeamJump = (rgba: Uint8Array, w: number, h: number): number => {
-  let internalSum = 0;
-  let internalCount = 0;
-  for (let y = 0; y < h - 1; y += 1) {
-    for (let x = 0; x < w - 1; x += 1) {
-      const i = y * w + x;
-      internalSum += colorDist(rgba, i, i + 1) + colorDist(rgba, i, i + w);
-      internalCount += 2;
-    }
-  }
-  let seamSum = 0;
-  let seamCount = 0;
-  for (let x = 0; x < w; x += 1) {
-    seamSum += colorDist(rgba, x, (h - 1) * w + x);
-    seamCount += 1;
-  }
-  for (let y = 0; y < h; y += 1) {
-    seamSum += colorDist(rgba, y * w, y * w + w - 1);
-    seamCount += 1;
-  }
-  const meanInternal = internalCount > 0 ? internalSum / internalCount : 0;
-  const meanSeam = seamCount > 0 ? seamSum / seamCount : 0;
-  return Math.max(0, meanSeam - meanInternal * 1.15);
 };
 
 const isOpaque = (rgba: Uint8Array, idx: number): boolean => rgba[idx * 4 + 3]! >= 200;
@@ -325,83 +293,7 @@ const opaquePixelBounds = (
   return maxX < minX ? [0, 0, 0, 0] : [minX, minY, maxX + 1, maxY + 1];
 };
 
-const axisMatches = (rgba: Uint8Array, i: number, m: number): number => {
-  const a0 = rgba[i * 4 + 3]! >= 64;
-  const a1 = rgba[m * 4 + 3]! >= 64;
-  return a0 === a1 && colorDist(rgba, i, m) < 0.22 ? 1 : 0;
-};
-
-const computeSymmetryScore = (rgba: Uint8Array, w: number, h: number): number => {
-  let pairs = 0;
-  let matches = 0;
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
-      const i = y * w + x;
-      const mx = y * w + (w - 1 - x);
-      const my = (h - 1 - y) * w + x;
-      if (rgba[i * 4 + 3]! < 64 && rgba[mx * 4 + 3]! < 64 && rgba[my * 4 + 3]! < 64) continue;
-      pairs += 2;
-      matches += axisMatches(rgba, i, mx) + axisMatches(rgba, i, my);
-    }
-  }
-  return pairs > 0 ? matches / pairs : 0;
-};
-
-const borderMeanRgb = (
-  rgba: Uint8Array,
-  w: number,
-  bounds: readonly [number, number, number, number],
-  band: number,
-): readonly [number, number, number] | null => {
-  const [bx0, by0, bx1, by1] = bounds;
-  let frameCount = 0;
-  let fR = 0;
-  let fG = 0;
-  let fB = 0;
-  for (let y = by0; y < by1; y += 1) {
-    for (let x = bx0; x < bx1; x += 1) {
-      const onBorder = x - bx0 < band || bx1 - 1 - x < band || y - by0 < band || by1 - 1 - y < band;
-      const o = (y * w + x) * 4;
-      if (!onBorder || rgba[o + 3]! < 160) continue;
-      frameCount += 1;
-      fR += rgba[o]!;
-      fG += rgba[o + 1]!;
-      fB += rgba[o + 2]!;
-    }
-  }
-  return frameCount > 0 ? [fR / frameCount, fG / frameCount, fB / frameCount] : null;
-};
-
-const computeFrameFillSeparation = (
-  rgba: Uint8Array,
-  w: number,
-  bounds: readonly [number, number, number, number],
-): number => {
-  const [bx0, by0, bx1, by1] = bounds;
-  const bw = bx1 - bx0;
-  const bh = by1 - by0;
-  if (bw < 6 || bh < 6) return 0;
-  const band = Math.max(2, Math.round(Math.min(bw, bh) * 0.1));
-  const mean = borderMeanRgb(rgba, w, bounds, band);
-  if (!mean) return 0;
-  const [mr, mg, mb] = mean;
-  let innerCount = 0;
-  let diffSum = 0;
-  for (let y = by0 + band; y < by1 - band; y += 1) {
-    for (let x = bx0 + band; x < bx1 - band; x += 1) {
-      const o = (y * w + x) * 4;
-      if (rgba[o + 3]! < 160) continue;
-      innerCount += 1;
-      diffSum += Math.hypot(rgba[o]! - mr, rgba[o + 1]! - mg, rgba[o + 2]! - mb) / 441.67;
-    }
-  }
-  return innerCount > 0 ? diffSum / innerCount : 0;
-};
-
-export const analyzeSpriteRaster = (raster: CanonicalTextureRaster): SpriteRasterStats => {
-  const w = raster.width;
-  const h = raster.height;
-  const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
+export const analyzeSpriteRaster = (rgba: Uint8Array, w: number, h: number): SpriteRasterStats => {
   const bounds = opaquePixelBounds(rgba, w, h);
   const [bx0, by0, bx1, by1] = bounds;
   const acc = collectPixelAccum(rgba, w, h, (by0 + by1) * 0.5);
@@ -423,8 +315,6 @@ export const analyzeSpriteRaster = (raster: CanonicalTextureRaster): SpriteRaste
     bounds,
     boundsFillRatio: n / (Math.max(1, bx1 - bx0) * Math.max(1, by1 - by0)),
     centerOffset: Math.hypot((cx - w / 2) / (w / 2), (cy - h / 2) / (h / 2)),
-    symmetryScore: computeSymmetryScore(rgba, w, h),
-    frameFillSeparation: computeFrameFillSeparation(rgba, w, bounds),
     strayPixelCount: edge.strayPixelCount,
     edgeSpikeCount: edge.edgeSpikeCount,
     edgeSmoothnessRatio: edge.edgeSmoothnessRatio,
@@ -441,6 +331,5 @@ export const analyzeSpriteRaster = (raster: CanonicalTextureRaster): SpriteRaste
     quantizedColors: acc.quantized.size,
     isolatedNoiseRate,
     checkerRate,
-    wrapSeamJump: computeWrapSeamJump(rgba, w, h),
   };
 };
