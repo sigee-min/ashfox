@@ -1,5 +1,6 @@
 import { evaluateSpriteQuality } from './evaluate';
 import type { SpriteAuditReport } from './contract';
+import { blendPixelOver } from '../../compiler/sprite/alpha';
 import type { SpriteProduct } from '../../compiler/sprite/contract';
 import { createCanonicalRaster } from '../../compiler/sprite/raster';
 import { relativeLuminance } from '../../textures/oklch';
@@ -34,26 +35,30 @@ const drawChecker = (buf: Uint8Array, ox: number, oy: number, w: number, h: numb
   }
 };
 
-const pixelForMode = (
+// Diagnostics visualize occupancy and source luminance, ignoring nonzero alpha.
+const diagnosticPixel = (
   r: number,
   g: number,
   b: number,
-  aByte: number,
-  mode: 'color' | 'silhouette' | 'luma',
+  mode: 'silhouette' | 'luma',
 ): RgbaColor => {
   if (mode === 'silhouette') return [221, 213, 198, 255];
-  if (mode === 'luma') {
-    const hex = '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
-    const v = Math.round(Math.sqrt(relativeLuminance(hex)) * 255);
-    return [v, v, v, 255];
-  }
-  const a = aByte / 255;
-  return [
-    Math.round(r * a + 26 * (1 - a)),
-    Math.round(g * a + 30 * (1 - a)),
-    Math.round(b * a + 38 * (1 - a)),
-    255,
-  ];
+  const hex = '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  const v = Math.round(Math.sqrt(relativeLuminance(hex)) * 255);
+  return [v, v, v, 255];
+};
+
+const blendColorPixel = (
+  buf: Uint8Array,
+  di: number,
+  src: Uint8Array,
+  i: number,
+  pixel: Float32Array,
+): void => {
+  // Use the sprite compiler's source-over rule with a reusable one-pixel buffer.
+  for (let c = 0; c < 4; c += 1) pixel[c] = buf[di + c]!;
+  blendPixelOver(pixel, 0, src[i]!, src[i + 1]!, src[i + 2]!, src[i + 3]! / 255);
+  for (let c = 0; c < 4; c += 1) buf[di + c] = Math.round(pixel[c]!);
 };
 
 const blitScaled = (
@@ -66,19 +71,19 @@ const blitScaled = (
   targetSize: number,
   mode: 'color' | 'silhouette' | 'luma',
 ): void => {
+  const pixel = new Float32Array(4);
   for (let py = 0; py < targetSize; py += 1) {
     const sy = Math.min(sh - 1, Math.floor((py * sh) / targetSize));
     for (let px = 0; px < targetSize; px += 1) {
       const sx = Math.min(sw - 1, Math.floor((px * sw) / targetSize));
       const i = (sy * sw + sx) * 4;
-      const a = src[i + 3]!;
-      if (a === 0) continue;
-      const color = pixelForMode(src[i]!, src[i + 1]!, src[i + 2]!, a, mode);
+      if (src[i + 3] === 0) continue;
       const di = ((dy + py) * SHEET_SIZE + (dx + px)) * 4;
-      buf[di] = color[0];
-      buf[di + 1] = color[1];
-      buf[di + 2] = color[2];
-      buf[di + 3] = 255;
+      if (mode === 'color') {
+        blendColorPixel(buf, di, src, i, pixel);
+      } else {
+        buf.set(diagnosticPixel(src[i]!, src[i + 1]!, src[i + 2]!, mode), di);
+      }
     }
   }
 };
