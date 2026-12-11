@@ -377,7 +377,10 @@ const main = async () => {
   fs.writeFileSync(
     staleWorker,
     `const { parentPort, workerData } = require('node:worker_threads');
-    require('node:fs').appendFileSync(workerData.observe.input, '\\n// changed while compiling\\n');
+    require('node:fs').appendFileSync(
+      workerData.observe.snapshot.input,
+      '\\n// changed while compiling\\n',
+    );
     parentPort.postMessage({ ok: true, value: { kind: 'sound', revision: 'candidate', files: [] } });`,
   );
   await assert.rejects(
