@@ -23,9 +23,8 @@ export {
   FULL_PUBLIC_BUILD_ENTRY,
   FULL_PUBLIC_ENGINE_ENTRY,
   resolveDomainBuildEntry,
-  selectBundleBuildEntry,
   type DomainBuildKind,
-} from './node/domainEntries';
+} from './entries/table';
 export { DISK_CACHE_TOUCH_LOG_ENV, diskCacheBudgetBytes } from './node/diskCache';
 export { compileGamePack } from './packs/game/compile';
 export { readGameAssetManifest } from './packs/game/read';

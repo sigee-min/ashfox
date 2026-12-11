@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const os = require('node:os');
+const { collectAllDomains } = require('./products');
 const { register } = require('../tests/tsRegister');
 const {
   DOMAINS,
@@ -11,7 +12,6 @@ const {
   WORLD_COMPILER_PREFIX,
   assertDomainClosures,
   buildDomainClosures,
-  assertBundleCoverage,
   resolveDomainEngineEntries,
   selectProductScope,
 } = require('./productSubset');
@@ -23,50 +23,40 @@ const {
   FULL_PUBLIC_BUILD_ENTRY,
   FULL_PUBLIC_ENGINE_ENTRY,
   resolveDomainBuildEntry,
-  selectBundleBuildEntry,
 } = require('@ashfox/asset-build/entries/table');
 
 /** Verifies Phase 4 (#1232) per-domain-kind build entry selection and closure isolation. */
-const checkPerDomainEntries = async (closures, fullSnap, root, checkModelWorker = true) => {
+const checkPerDomainEntries = async (closures, fullSnap, root, checkWorkers = true) => {
   // SSOT table selection: narrow per-kind entries for known kinds, fail-closed public index for unknown.
   assert.equal(resolveDomainBuildEntry('model'), DOMAIN_BUILD_ENTRIES.model);
   assert.equal(resolveDomainBuildEntry('world'), DOMAIN_BUILD_ENTRIES.world);
   assert.equal(resolveDomainBuildEntry('std'), DOMAIN_BUILD_ENTRIES.std);
   assert.equal(resolveDomainBuildEntry('unknown'), FULL_PUBLIC_BUILD_ENTRY);
   assert.equal(resolveDomainBuildEntry('std', {}), FULL_PUBLIC_ENGINE_ENTRY);
-  assert.equal(selectBundleBuildEntry(['model']), DOMAIN_BUILD_ENTRIES.model);
-  assert.equal(selectBundleBuildEntry(['sprite', 'sound']), DOMAIN_BUILD_ENTRIES.pack);
-  assert.equal(selectBundleBuildEntry(['model', 'world']), DOMAIN_BUILD_ENTRIES.world);
-  assert.equal(selectBundleBuildEntry(['model', 'unknown']), FULL_PUBLIC_BUILD_ENTRY);
-
-  // Every showcase build entry in the SSOT table exposes the full oracle/worker runtime surface.
+  // Showcase entries expose the oracle surface. Asset entries also serve workers.
   for (const [kind, spec] of Object.entries(DOMAIN_BUILD_ENTRIES)) {
     const mod = require(spec);
     if (kind === 'std') {
-      assert.equal(typeof mod.virtualLibrarySpecifierFromPath, 'function', `${spec} std exports`);
-      assert.equal(typeof mod.describeVirtualModule, 'function', `${spec} std exports`);
-      assert.equal(typeof mod.checkWorkspaceModularity, 'function', `${spec} std exports`);
+      assert.equal(typeof mod.virtualLibrarySpecifierFromPath, 'function');
+      assert.equal(typeof mod.describeVirtualModule, 'function');
+      assert.equal(typeof mod.checkWorkspaceModularity, 'function');
       continue;
     }
-    for (const fn of [
-      'checkNodeSnapshot',
-      'compileNodeBundle',
-      'diskCacheBudgetBytes',
-      'executeWorkerTask',
-      'readSnapshot',
-      'startPoolWorker',
-    ]) {
-      assert.equal(typeof mod[fn], 'function', `${spec} must export ${fn}`);
+    assert.equal(typeof mod.compileNodeBundle, 'function', spec);
+    assert.equal(typeof mod.readSnapshot, 'function', spec);
+    assert.equal(typeof mod.diskCacheBudgetBytes, 'function', spec);
+    assert.equal(typeof mod.DISK_CACHE_TOUCH_LOG_ENV, 'string', spec);
+    if (kind !== 'pack') {
+      assert.equal(typeof mod.executeWorkerTask, 'function', spec);
+      assert.equal(typeof mod.startPoolWorker, 'function', spec);
     }
-    assert.equal(typeof mod.DISK_CACHE_TOUCH_LOG_ENV, 'string', `${spec} touch log env`);
   }
 
-  const repoEntry = (kinds) =>
-    path.relative(root, require.resolve(selectBundleBuildEntry(kinds))).replace(/\\/g, '/');
-  const mixedWorker = repoEntry(['model', 'sprite', 'sound']);
-  assert.ok(closures.packs.voxel_game.fileSet.has(mixedWorker));
-  assert.ok(closures.packs.survival_ogg.fileSet.has(repoEntry(['sound'])));
-  assert.equal(closures.packs.survival_ogg.fileSet.has(mixedWorker), false);
+  for (const kind of ['model', 'sprite', 'sound', 'structure']) {
+    assert.ok(closures.packs.voxel_game.fileSet.has(repoEntry(root, kind)));
+  }
+  assert.ok(closures.packs.survival_ogg.fileSet.has(repoEntry(root, 'sound')));
+  assert.equal(closures.packs.survival_ogg.fileSet.has(repoEntry(root, 'model')), false);
 
   // AC2(a): Changing a file under compiler/world/** selects only domains whose entry reaches it.
   const worldCompilerFiles = repositoryFiles(root).filter((file) =>
@@ -148,67 +138,164 @@ const checkPerDomainEntries = async (closures, fullSnap, root, checkModelWorker 
     /Non-world domain "models" closure reaches world compiler/,
   );
 
-  if (checkModelWorker) await checkParallelModelWorker(root, fullSnap, closures.domains.models);
+  if (checkWorkers) await checkMixedScopeWorkers(root, fullSnap, closures);
   console.log('ashfox per-domain build entry tests ok');
 };
 
-const checkParallelModelWorker = async (root, fullSnap, modelClosure) => {
-  const selected = selectBundleBuildEntry(['model']);
-  const { compileNodeBundle } = require(selected);
+const relativeTo = (root, file) => path.relative(root, file).replace(/\\/g, '/');
+const repoEntry = (root, kind) => relativeTo(root, require.resolve(resolveDomainBuildEntry(kind)));
+
+const mixedSnapshot = (fullSnap) => {
   const { narrowSnapshotToEntries } = require('../../packages/asset-build/src/node/planLayout');
-  const modelNames = ['treasure_chest', 'wall_lantern'];
-  const sliced = narrowSnapshotToEntries(
-    fullSnap,
-    modelNames.map((name) => 'assets/models/' + name + '.ashfox'),
-  );
+  const entries = [
+    'models/treasure_chest',
+    'models/wall_lantern',
+    'sounds/storm',
+    'sounds/arcane_cast',
+  ];
+  const world = fullSnap.config.packages.find((pkg) => pkg.name === 'worlds');
+  const worldEntry = { name: 'tiny_isle', path: 'tiny_isle.ashfox' };
   const config = {
-    ...sliced.config,
-    exports: fullSnap.config.exports.filter((entry) => modelNames.includes(entry.name)),
+    ...fullSnap.config,
+    packages: fullSnap.config.packages.map((pkg) =>
+      pkg === world ? { ...world, manifest: { ...world.manifest, entries: [worldEntry] } } : pkg,
+    ),
+    exports: [
+      ...fullSnap.config.exports.filter((exp) =>
+        entries.includes(`${exp.entry.packageName}/${exp.name}`),
+      ),
+      {
+        name: 'tiny_isle',
+        entry: { packageName: 'worlds', entryName: 'tiny_isle' },
+        format: 'glb',
+        directory: 'dist/worlds/tiny_isle',
+      },
+    ],
+    packs: fullSnap.config.packs.filter((pack) => pack.name === 'survival_ogg'),
   };
-  const snapshot = { ...sliced, config, configuration: JSON.stringify(config) };
+  const worldPath = `${world.root}/${worldEntry.path}`;
+  const files = [
+    ...fullSnap.files,
+    {
+      path: worldPath,
+      source: `ashfox 1
+world tiny_isle {
+  terrain { size = 64u; chunk_size = 64u; seed = 9; }
+  region isle { landform = island; at = (0, 0); radius = 28; elevation = 24; climate = temperate; }
+}`,
+    },
+  ];
+  const sliced = narrowSnapshotToEntries(
+    { ...fullSnap, config, configuration: JSON.stringify(config), files },
+    [...entries.map((name) => `assets/${name}.ashfox`), worldPath],
+  );
+  const scoped = { ...sliced.config, exports: config.exports, packs: config.packs };
+  return { ...sliced, config: scoped, configuration: JSON.stringify(scoped) };
+};
+
+const captureWorkerBundles = async (work) => {
   const esbuildModule = require.cache[require.resolve('esbuild')];
   const esbuild = esbuildModule.exports;
-  const builds = [];
+  const builds = new Map();
   const savedJobs = process.env.ASHFOX_JOBS;
-  assert.ok(os.cpus().length >= 2, 'the model worker regression needs two CPUs');
+  assert.ok(os.cpus().length >= 2, 'the parallel worker regression needs two CPUs');
   process.env.ASHFOX_JOBS = '2';
   esbuildModule.exports = {
     ...esbuild,
     buildSync(options) {
       const result = esbuild.buildSync({ ...options, metafile: true });
-      builds.push({ entry: options.entryPoints[0], inputs: Object.keys(result.metafile.inputs) });
+      builds.set(options.entryPoints[0], Object.keys(result.metafile.inputs));
       return result;
     },
   };
   try {
-    const bundle = await compileNodeBundle(snapshot, 'domain-entry-test', undefined, {
-      noCache: true,
-    });
-    assertBundleCoverage(snapshot, bundle);
-    assert.deepEqual(bundle.catalog.assets.map((asset) => asset.id).sort(), modelNames);
+    await work();
+    return builds;
   } finally {
     esbuildModule.exports = esbuild;
     if (savedJobs === undefined) delete process.env.ASHFOX_JOBS;
     else process.env.ASHFOX_JOBS = savedJobs;
   }
+};
+
+const checkMixedScopeWorkers = async (root, fullSnap, closures) => {
+  const { compileNodeBundle } = require(resolveDomainBuildEntry('pack'));
+  const build = {
+    compileNodeBundle: (snapshot, toolchain, signal, options) =>
+      compileNodeBundle(snapshot, toolchain, signal, { ...options, offloadSingleTask: true }),
+  };
+  const scope = selectProductScope(
+    [
+      'showcase/assets/models/treasure_chest.ashfox',
+      'showcase/assets/sounds/storm.ashfox',
+      'packages/engine-core/src/compiler/world/compile.ts',
+    ],
+    closures,
+  );
+  // Use one real pack binding. It must share the same sound worker as the sounds report.
+  const packs = ['survival_ogg'];
+  assert.deepEqual(scope.domains, ['models', 'sounds', 'worlds', 'packs']);
+  assert.ok(scope.packs.includes(packs[0]));
+  const builds = await captureWorkerBundles(async () => {
+    const { reports } = await collectAllDomains(build, null, {
+      rawSnapshot: mixedSnapshot(fullSnap),
+      scope: { ...scope, packs },
+      noCache: true,
+    });
+    assert.deepEqual(Object.keys(reports), scope.domains);
+    assert.deepEqual(
+      reports.models.inputs[0].assets.map((asset) => asset.id),
+      ['treasure_chest', 'wall_lantern'],
+    );
+    assert.deepEqual(
+      reports.sounds.inputs[0].assets.map((asset) => asset.id),
+      ['arcane_cast', 'storm'],
+    );
+    assert.deepEqual(
+      reports.worlds.inputs[0].assets.map((asset) => asset.id),
+      ['tiny_isle'],
+    );
+    assert.deepEqual(
+      reports.packs.inputs[0].assets.map((asset) => asset.id),
+      packs,
+    );
+  });
   assert.deepEqual(
-    builds.map((build) => build.entry),
-    [require.resolve(selected)],
+    [...builds.keys()].map((file) => relativeTo(root, file)).sort(),
+    ['model', 'sound', 'world'].map((kind) => repoEntry(root, kind)).sort(),
   );
-  const workerFiles = builds[0].inputs.map((file) =>
-    path.relative(root, path.resolve(file)).replace(/\\/g, '/'),
-  );
-  const projectInputs = workerFiles.filter(
-    (file) => file.startsWith('packages/') && !file.includes('/node_modules/'),
-  );
-  assert.ok(projectInputs.includes('packages/asset-build/src/entries/model.ts'));
-  assert.ok(projectInputs.includes('packages/asset-build/src/node/workerNonWorld.ts'));
-  assert.ok(!projectInputs.includes('packages/asset-build/src/node/workerVfx.ts'));
-  assert.ok(!projectInputs.some((file) => file.startsWith(WORLD_COMPILER_PREFIX)));
-  assert.deepEqual(
-    projectInputs.filter((file) => !modelClosure.fileSet.has(file)),
-    [],
-  );
+  for (const [kind, domain] of [
+    ['model', 'models'],
+    ['sound', 'sounds'],
+    ['world', 'worlds'],
+  ]) {
+    const inputs = builds.get(path.join(root, repoEntry(root, kind)));
+    const files = inputs
+      .map((file) => relativeTo(root, path.resolve(file)))
+      .filter((file) => file.startsWith('packages/') && !file.includes('/node_modules/'));
+    assert.ok(files.includes(repoEntry(root, kind)), kind);
+    if (kind === 'model') {
+      assert.ok(files.includes('packages/asset-build/src/node/workerNonWorld.ts'));
+      assert.ok(!files.includes('packages/asset-build/src/node/workerVfx.ts'));
+    }
+    assert.equal(
+      files.some((file) => file.startsWith(WORLD_COMPILER_PREFIX)),
+      kind === 'world',
+      kind,
+    );
+    assert.deepEqual(
+      files.filter((file) => !closures.domains[domain].fileSet.has(file)),
+      [],
+      domain,
+    );
+    if (kind === 'sound') {
+      assert.deepEqual(
+        files.filter((file) => !closures.packs.survival_ogg.fileSet.has(file)),
+        [],
+        packs[0],
+      );
+    }
+  }
 };
 
 if (require.main === module) {

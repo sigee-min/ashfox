@@ -445,6 +445,7 @@ module.exports = Object.freeze({
   DOMAINS,
   canonical,
   classifyReceiptFile,
+  collectAllDomains,
   compareReports,
   productDigest,
   runOraclePasses,
