@@ -3,9 +3,11 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import type { CompiledGltf } from '../build';
 import type { GltfAccessor, GltfBufferView, GltfDocument } from '../contract';
 import { encodeMeshoptBufferViews } from './meshoptEncode';
+import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../library/sdk/spec/worldManifest';
 
 interface ReorderCandidate {
   vertexView: number;
+  lightBakeView?: number;
   indexView: number;
   vertexCount: number;
   vertexStride: number;
@@ -25,6 +27,7 @@ const isValidReorderLayout = (
   indexView: GltfBufferView | undefined,
   accessors: readonly GltfAccessor[],
   stride: number,
+  lightBakeView: number | undefined,
 ): boolean => {
   const indexSize = index.componentType === 5125 ? 4 : 2;
   if (
@@ -46,14 +49,40 @@ const isValidReorderLayout = (
   ) {
     return false;
   }
-  return Object.values(primitive.attributes).every((accessorIndex) => {
+  return Object.entries(primitive.attributes).every(([name, accessorIndex]) => {
     const accessor = accessors[accessorIndex];
     return (
       accessor !== undefined &&
-      accessor.bufferView === position.bufferView &&
+      accessor.bufferView ===
+        (name === WORLD_LIGHT_BAKE_ATTRIBUTE ? lightBakeView : position.bufferView) &&
       accessor.count === position.count
     );
   });
+};
+
+/** The additive bake view follows the legacy reorder, without changing its eligibility. */
+const resolveLightBakeView = (
+  primitive: NonNullable<GltfDocument['meshes']>[number]['primitives'][number],
+  accessors: readonly GltfAccessor[],
+  views: readonly GltfBufferView[],
+  position: GltfAccessor,
+): number | undefined => {
+  const id = primitive.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE];
+  if (id === undefined) return undefined;
+  const acc = accessors[id];
+  if (!acc || acc.bufferView === position.bufferView || acc.count !== position.count)
+    return undefined;
+  const view = views[acc.bufferView];
+  return acc.type === 'VEC4' &&
+    acc.componentType === 5121 &&
+    acc.normalized === true &&
+    (acc.byteOffset ?? 0) === 0 &&
+    view?.buffer === 0 &&
+    view.target === 34962 &&
+    view.byteStride === 4 &&
+    view.byteLength === position.count * 4
+    ? acc.bufferView
+    : undefined;
 };
 
 const primitiveReorderCandidate = (
@@ -71,11 +100,24 @@ const primitiveReorderCandidate = (
   const indexView = views[index.bufferView];
   const stride =
     vertexView?.byteStride ?? (vertexView ? vertexView.byteLength / position.count : 0);
-  if (!isValidReorderLayout(primitive, position, index, vertexView, indexView, accessors, stride)) {
+  const lightBakeView = resolveLightBakeView(primitive, accessors, views, position);
+  if (
+    !isValidReorderLayout(
+      primitive,
+      position,
+      index,
+      vertexView,
+      indexView,
+      accessors,
+      stride,
+      lightBakeView,
+    )
+  ) {
     return null;
   }
   return {
     vertexView: position.bufferView,
+    lightBakeView,
     indexView: index.bufferView,
     vertexCount: position.count,
     vertexStride: stride,
@@ -97,12 +139,15 @@ const reorderCandidates = (document: GltfDocument): ReorderCandidate[] => {
       if (!candidate) continue;
       candidates.push(candidate);
       increment(vertexUses, candidate.vertexView);
+      if (candidate.lightBakeView !== undefined) increment(vertexUses, candidate.lightBakeView);
       increment(indexUses, candidate.indexView);
     }
   }
   return candidates.filter(
-    ({ vertexView, indexView }) =>
-      vertexUses.get(vertexView) === 1 && indexUses.get(indexView) === 1,
+    ({ vertexView, indexView, lightBakeView }) =>
+      vertexUses.get(vertexView) === 1 &&
+      indexUses.get(indexView) === 1 &&
+      (lightBakeView === undefined || vertexUses.get(lightBakeView) === 1),
   );
 };
 
@@ -197,12 +242,51 @@ const reorderVertices = (
     ? reorderVerticesWords(vertexSource, remap, vertexCount, stride)
     : reorderVerticesBytes(vertexSource, remap, vertexCount, stride);
 
+const reorderVertexView = (
+  source: Uint8Array,
+  target: Uint8Array,
+  view: GltfBufferView,
+  remap: Uint32Array,
+  count: number,
+  stride: number,
+): void => {
+  const offset = view.byteOffset ?? 0;
+  const bytes = source.subarray(offset, offset + view.byteLength);
+  target.set(reorderVertices(bytes, remap, count, stride), offset);
+};
+
+const reorderCandidateVertices = (
+  source: Uint8Array,
+  target: Uint8Array,
+  views: readonly GltfBufferView[],
+  candidate: ReorderCandidate,
+  remap: Uint32Array,
+): void => {
+  reorderVertexView(
+    source,
+    target,
+    views[candidate.vertexView],
+    remap,
+    candidate.vertexCount,
+    candidate.vertexStride,
+  );
+  if (candidate.lightBakeView !== undefined) {
+    reorderVertexView(
+      source,
+      target,
+      views[candidate.lightBakeView],
+      remap,
+      candidate.vertexCount,
+      4,
+    );
+  }
+};
+
 const reorderMeshData = (compiled: CompiledGltf): CompiledGltf => {
   const views = compiled.document.bufferViews;
   if (!views) return compiled;
   let binary: Uint8Array | undefined;
   for (const candidate of reorderCandidates(compiled.document)) {
-    const vertexView = views[candidate.vertexView];
     const indexView = views[candidate.indexView];
     const indexSource = compiled.binary.subarray(
       indexView.byteOffset ?? 0,
@@ -213,18 +297,8 @@ const reorderMeshData = (compiled: CompiledGltf): CompiledGltf => {
     if (unique !== candidate.vertexCount || remap.length !== candidate.vertexCount) {
       continue;
     }
-    const vertexSource = compiled.binary.subarray(
-      vertexView.byteOffset ?? 0,
-      (vertexView.byteOffset ?? 0) + vertexView.byteLength,
-    );
-    const reordered = reorderVertices(
-      vertexSource,
-      remap,
-      candidate.vertexCount,
-      candidate.vertexStride,
-    );
     binary ??= compiled.binary.slice();
-    binary.set(reordered, vertexView.byteOffset ?? 0);
+    reorderCandidateVertices(compiled.binary, binary, views, candidate, remap);
     writeIndices(
       binary.subarray(
         indexView.byteOffset ?? 0,

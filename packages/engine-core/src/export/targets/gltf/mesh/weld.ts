@@ -10,7 +10,7 @@ export interface WeldMeshInput {
   readonly waterCascade?: ArrayLike<number>;
   readonly skyAccess?: ArrayLike<number>;
   readonly skyExposure?: ArrayLike<number>;
-  /** `_LIGHT_BAKE` bytes (`0..255`, 4 per vertex), compared exactly. */
+  /** `_LIGHT_BAKE` bytes (`0..255`, 4 per vertex), derived from position and normal; does not change the weld key. */
   readonly lightBake?: ArrayLike<number>;
   readonly colors?: ArrayLike<number>;
   readonly tangents?: ArrayLike<number>;
@@ -86,17 +86,6 @@ const hashSlice = (h: number, values: ArrayLike<number>, base: number, stride: n
   return acc;
 };
 
-/** Hashes 4 byte-valued (`0..255`) attributes as one packed word. */
-const hashByteQuad = (h: number, values: ArrayLike<number>, base: number): number =>
-  mixWord(
-    h,
-    (values[base]! |
-      (values[base + 1]! << 8) |
-      (values[base + 2]! << 16) |
-      (values[base + 3]! << 24)) >>>
-      0,
-  );
-
 const resolveColorStride = (
   colors: ArrayLike<number> | undefined,
   vertexCount: number,
@@ -165,7 +154,6 @@ const hashVertex = (input: WeldMeshInput, layout: AttributeLayout, v: number): n
   if (input.waterCascade) h = hashSlice(h, input.waterCascade, v * 3, 3);
   if (input.skyAccess) h = mixWord(h, quantizeUnitByte(input.skyAccess[v]!));
   if (input.skyExposure) h = mixWord(h, quantizeUnitByte(input.skyExposure[v]!));
-  if (input.lightBake) h = hashByteQuad(h, input.lightBake, v * 4);
   if (input.colors && layout.colorStride > 0) {
     h = hashSlice(h, input.colors, v * layout.colorStride, layout.colorStride);
   }
@@ -235,7 +223,6 @@ const verticesEqual = (
   optionalSliceEq(input.waterCascade, a, b, 3) &&
   unitByteEq(input.skyAccess, a, b) &&
   unitByteEq(input.skyExposure, a, b) &&
-  optionalSliceEq(input.lightBake, a, b, 4) &&
   (layout.colorStride === 0 || optionalSliceEq(input.colors, a, b, layout.colorStride)) &&
   tangentAndSkinEqual(input, layout, a, b);
 

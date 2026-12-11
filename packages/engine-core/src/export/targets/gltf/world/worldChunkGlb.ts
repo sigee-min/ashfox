@@ -137,7 +137,8 @@ const buildChunkLods = (
   product: WorldProduct,
   originX: number,
   originZ: number,
-  settings?: AshfoxSettingsOverride,
+  settings: AshfoxSettingsOverride | undefined,
+  lightBake: boolean,
 ) => {
   const hf = product.heightfield;
   const [blocks, steps] = [chunkLodBlockSizes(hf), chunkLodSteps(hf)];
@@ -149,7 +150,7 @@ const buildChunkLods = (
       hf.chunkSize,
       step,
       k === 0
-        ? { settings }
+        ? { settings, lightBake }
         : {
             downsample: {
               mode: 'ceilMax',
@@ -157,6 +158,7 @@ const buildChunkLods = (
               baseStepM: blocks[0]!,
             },
             settings,
+            lightBake,
           },
     ),
   ) as [VoxelRegionMesh, VoxelRegionMesh, VoxelRegionMesh];
@@ -379,9 +381,10 @@ export const buildSingleChunkGlb = (
   heightMax: number,
   props: readonly InstancedWorldProp[],
   settings?: AshfoxSettingsOverride,
+  lightBake = true,
 ) => {
   const chunkSize = product.heightfield.chunkSize;
-  const lods = buildChunkLods(product, originX, originZ, settings);
+  const lods = buildChunkLods(product, originX, originZ, settings, lightBake);
   const { boundsMin, boundsMax, sphere } = measureChunkBoundsFromLods(
     [lods.lod0, lods.lod1, lods.lod2],
     [originX, heightMin, originZ],

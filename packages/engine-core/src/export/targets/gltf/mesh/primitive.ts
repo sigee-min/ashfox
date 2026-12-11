@@ -38,12 +38,12 @@ const remapOptional = (
     ? undefined
     : remapVertexAttribute(values, values.length / vertexCount, remap);
 
+// The light bake view follows the legacy meshopt remap; it must not alter vertex ordering.
 const hasSeparateAttributeViews = (streams: PrimitiveStreams): boolean =>
   streams.waterDepth !== undefined ||
   streams.waterCascade !== undefined ||
   streams.skyAccess !== undefined ||
-  streams.skyExposure !== undefined ||
-  streams.lightBake !== undefined;
+  streams.skyExposure !== undefined;
 
 const remapStreams = (
   streams: PrimitiveStreams,

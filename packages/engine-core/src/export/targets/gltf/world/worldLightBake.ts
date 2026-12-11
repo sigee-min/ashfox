@@ -11,9 +11,8 @@
  * every vertex they share, and no chunk restamps a neighbour.
  *
  * Every value is a corner sample (`cornerSample`) over the air cells touching a vertex on the lit
- * side, kept per lattice vertex and receiving slot in a dense per-field array. Vertex bytes and greedy merge
- * compatibility (`faceLightPattern` in `worldLightMerge`) read the same samples, so a merged quad
- * never interpolates across a different quantised corner.
+ * side, kept per lattice vertex and receiving slot in a dense per-field array. Each emitted
+ * vertex takes its exact encoded sample; interior light is interpolated without splitting quads.
  */
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { createLazyValue } from '../../../../lazy';
@@ -23,10 +22,39 @@ import type { ChunkVoxelVolume } from './worldChunkVolume';
 import { WORLD_LIGHT_BAKE } from '../../../../../../../library/sdk/spec/worldManifest';
 import { floodBlockLight, type BlockSources } from './worldBlockLight';
 import { tileOf, tileSide, type OwnerNeighbourhood } from './worldRegionCache';
-import { pushCorner, SAMPLE_BYTE_SHIFT } from './worldLightKey';
 
 const BLOCK_SUBDIVISIONS = WORLD_LIGHT_BAKE.blockLightSubdivisions;
 const TINT_TOP = WORLD_LIGHT_BAKE.tintLevels - 1;
+
+const BYTE_TOP = WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions;
+
+/** Bit offset of the block-light byte in a corner sample. */
+const SAMPLE_BYTE_SHIFT = 5;
+
+/** Number of distinct corner samples (`10` bits). */
+const SAMPLES = 1 << (SAMPLE_BYTE_SHIFT + 5);
+
+const BYTES = new Uint8Array(SAMPLES * 4);
+for (let c = 0; c < SAMPLES; c += 1) {
+  const steps = WORLD_LIGHT_BAKE.tintLevels;
+  const rgb = c & 31;
+  const channels = [
+    Math.floor(rgb / (steps * steps)),
+    Math.floor(rgb / steps) % steps,
+    rgb % steps,
+    c >>> SAMPLE_BYTE_SHIFT,
+  ];
+  if (rgb >= steps ** 3 || channels[3]! > BYTE_TOP) continue;
+  for (let ch = 0; ch < 4; ch += 1) {
+    BYTES[c * 4 + ch] = channels[ch]!;
+  }
+}
+
+/** Appends the four `_LIGHT_BAKE` bytes of corner sample `c`. */
+const pushCorner = (c: number, out: number[]): void => {
+  const o = c * 4;
+  out.push(BYTES[o]!, BYTES[o + 1]!, BYTES[o + 2]!, BYTES[o + 3]!);
+};
 
 /**
  * Bounce a cell's surroundings reflect back per unit of sky light (`skyLight / 255`, the terrain
@@ -112,7 +140,7 @@ export interface LightBakeField extends BlockSources {
 }
 
 /** Throws unless `f` is the field most recently baked into its scratch. */
-export const assertCurrentField = (f: LightBakeField): void => {
+const assertCurrentField = (f: LightBakeField): void => {
   if (f.gen !== f.scratch.gen)
     throw new Error('Light bake: sampled a field after a newer one was baked');
 };
@@ -193,7 +221,7 @@ const dominantAxis = (normal: readonly [number, number, number]): number => {
 };
 
 /** Neighbour slot behind a face with `normal`: the receiving surface. */
-export const receivingSlot = (normal: readonly [number, number, number]): number => {
+const receivingSlot = (normal: readonly [number, number, number]): number => {
   const axis = dominantAxis(normal);
   const slot = axis === 1 ? 0 : axis === 2 ? 2 : 4;
   return normal[axis]! > 0 ? slot + 1 : slot;
@@ -348,7 +376,7 @@ const LATTICE_HI = new Int32Array(3);
  * seen past receiving slot `skip`: read by direct index from the field's dense corner array,
  * sampled on first use. Callers check the field is current (`assertCurrentField`) once per face.
  */
-export const latticeSample = (
+const latticeSample = (
   f: LightBakeField,
   hx: number,
   hy: number,
@@ -372,7 +400,7 @@ export const latticeSample = (
 
 /**
  * Corner sample of the air cells in the chunk-frame `lo..hi` box seen past receiving slot `skip`:
- * the vertex's exact quantised `_LIGHT_BAKE` value in the `worldLightKey` layout. A corner with
+ * the vertex's exact quantised `_LIGHT_BAKE` value in the packed corner layout. A corner with
  * no air cell is neutral and unlit. Lattice vertices are sampled once.
  */
 const cornerSample = (f: LightBakeField, lo: Int32Array, hi: Int32Array, skip: number): number =>

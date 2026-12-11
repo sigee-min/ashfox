@@ -3,15 +3,12 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { type TerrainMeshBuffers } from './worldBuffer';
 import { bitColOffset, getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import { type SkyExposureField } from './worldSkyExposure';
-import type { LightBakeField } from './worldLightBake';
-import { noteFaceLight, sliceLight, type SliceLight } from './worldLightMerge';
 import { emitFaceSliceQuad, FACE_SPECS, packFaceMergeKey } from './worldGreedyFace';
 const greedyMergeSlice2D = (
   mask: Int32Array,
   uLen: number,
   vLen: number,
   maxRun: number,
-  light: SliceLight | null,
   emit: (u: number, v: number, w: number, h: number, key: number) => void,
 ): void => {
   for (let v = 0; v < vLen; v += 1) {
@@ -28,7 +25,6 @@ const greedyMergeSlice2D = (
         start,
         Math.min(uLen - u, maxRun),
         Math.min(vLen - v, maxRun),
-        light?.detail,
       );
       const w = span >>> 16;
       const h = span & 0xffff;
@@ -63,7 +59,6 @@ const fillVerticalSliceMask = (
   aoSteps: number,
   upFace: boolean,
   field: SkyExposureField,
-  light: SliceLight | null,
 ): boolean => {
   const n = vol.n;
   const faceIdx = upFace ? 0 : 1;
@@ -82,7 +77,6 @@ const fillVerticalSliceMask = (
       const slot = (upFace ? n - 1 - cz : cz) * n + cx;
       const layer = getLayerLocal(vol, cx, ly, cz);
       mask[slot] = packFaceMergeKey(vol, cx, ly, cz, faceIdx, layer, aoSteps, field);
-      noteFaceLight(light, slot, cx, ly, cz, faceIdx, FACE_SPECS[faceIdx]!);
       any = true;
     }
   }
@@ -97,17 +91,15 @@ const emitVerticalBitboardFaces = (
   upFace: boolean,
   maxRun: number,
   field: SkyExposureField,
-  lightField: LightBakeField | null,
 ): void => {
   const n = vol.n;
   const mask = new Int32Array(n * n);
-  const light = sliceLight(lightField, n * n);
   const faceIdx = upFace ? 0 : 1;
   for (let ly = 0; ly < vol.height; ly += 1) {
     const wy = ly >>> 5;
     const bit = ly & 31;
-    if (!fillVerticalSliceMask(vol, mask, ly, wy, bit, aoSteps, upFace, field, light)) continue;
-    greedyMergeSlice2D(mask, n, n, maxRun, light, (u, v, w, h, key) => {
+    if (!fillVerticalSliceMask(vol, mask, ly, wy, bit, aoSteps, upFace, field)) continue;
+    greedyMergeSlice2D(mask, n, n, maxRun, (u, v, w, h, key) => {
       const zStart = upFace ? n - (v + h) : v;
       emitFaceSliceQuad(vol, product, buf, faceIdx, ly, u, zStart, w, h, key, aoSteps);
     });
@@ -123,7 +115,6 @@ const fillLateralColumnMask = (
   faceIdx: 2 | 3 | 4 | 5,
   aoSteps: number,
   field: SkyExposureField,
-  light: SliceLight | null,
 ): boolean => {
   const [nx, , nz] = FACE_SPECS[faceIdx]!.normal;
   const colOff = bitColOffset(vol, cx + 1, cz + 1);
@@ -139,7 +130,6 @@ const fillLateralColumnMask = (
       const slot = ly * vol.n + uSlot;
       const layer = getLayerLocal(vol, cx, ly, cz);
       mask[slot] = packFaceMergeKey(vol, cx, ly, cz, faceIdx, layer, aoSteps, field);
-      noteFaceLight(light, slot, cx, ly, cz, faceIdx, FACE_SPECS[faceIdx]!);
       any = true;
     }
   }
@@ -156,7 +146,6 @@ const emitLateralSlice = (
   aoSteps: number,
   maxRun: number,
   field: SkyExposureField,
-  light: SliceLight | null,
 ): void => {
   const n = vol.n;
   const alongX = faceIdx === 2 || faceIdx === 3;
@@ -166,24 +155,12 @@ const emitLateralSlice = (
   for (let u = 0; u < n; u += 1) {
     const cx = alongX ? u : s;
     const cz = alongX ? s : u;
-    if (
-      fillLateralColumnMask(
-        vol,
-        mask,
-        cx,
-        cz,
-        flipU ? n - 1 - u : u,
-        faceIdx,
-        aoSteps,
-        field,
-        light,
-      )
-    ) {
+    if (fillLateralColumnMask(vol, mask, cx, cz, flipU ? n - 1 - u : u, faceIdx, aoSteps, field)) {
       any = true;
     }
   }
   if (!any) return;
-  greedyMergeSlice2D(mask, n, vol.height, maxRun, light, (uStart, vStart, w, h, key) => {
+  greedyMergeSlice2D(mask, n, vol.height, maxRun, (uStart, vStart, w, h, key) => {
     const worldU = flipU ? n - (uStart + w) : uStart;
     emitFaceSliceQuad(vol, product, buf, faceIdx, s, worldU, vStart, w, h, key, aoSteps);
   });
@@ -197,19 +174,16 @@ const emitLateralBitboardFaces = (
   faceIdx: 2 | 3 | 4 | 5,
   maxRun: number,
   field: SkyExposureField,
-  lightField: LightBakeField | null,
 ): void => {
   const mask = new Int32Array(vol.n * vol.height);
-  const light = sliceLight(lightField, vol.n * vol.height);
   for (let s = 0; s < vol.n; s += 1) {
-    emitLateralSlice(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun, field, light);
+    emitLateralSlice(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun, field);
   }
 };
 
 /**
- * Culls hidden voxel faces with 32-bit column bitboards and emits 2D greedy-merged quads. With a
- * light field, faces merge only when their quantised `_LIGHT_BAKE` corners match, and `buf`
- * samples the field at every emitted corner.
+ * Culls hidden voxel faces with 32-bit column bitboards and emits 2D greedy-merged quads.
+ * Light is sampled at emitted vertices without affecting the partition or triangulation.
  */
 export const emitBitboardGreedyMesh = (
   vol: ChunkVoxelVolume,
@@ -218,16 +192,14 @@ export const emitBitboardGreedyMesh = (
   aoSteps: number,
   isLod0: boolean,
   field: SkyExposureField,
-  lightField?: LightBakeField,
 ): void => {
   const clampedAo = Math.max(2, Math.min(8, aoSteps));
   const maxRun = Math.max(1, Math.floor(255 / vol.stepM));
-  const light = lightField ?? null;
-  emitVerticalBitboardFaces(vol, product, buf, clampedAo, true, maxRun, field, light);
+  emitVerticalBitboardFaces(vol, product, buf, clampedAo, true, maxRun, field);
   if (isLod0 || product.caves.length > 0) {
-    emitVerticalBitboardFaces(vol, product, buf, clampedAo, false, maxRun, field, light);
+    emitVerticalBitboardFaces(vol, product, buf, clampedAo, false, maxRun, field);
   }
   for (const faceIdx of [2, 3, 4, 5] as const) {
-    emitLateralBitboardFaces(vol, product, buf, clampedAo, faceIdx, maxRun, field, light);
+    emitLateralBitboardFaces(vol, product, buf, clampedAo, faceIdx, maxRun, field);
   }
 };

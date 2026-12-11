@@ -74,6 +74,7 @@ export interface VoxelRegionMesh {
 interface VoxelRegionOptions {
   readonly downsample?: RegionDownsample;
   readonly settings?: AshfoxSettingsOverride;
+  readonly lightBake?: boolean;
 }
 
 /** Coarse LOD pipeline: column samples, staged coarse features, canopy-attenuated sky light. */
@@ -149,6 +150,7 @@ const emitLodVolumeMesh = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   windowTones: WindowToneBufferMap,
+  lightBake: boolean,
 ): {
   readonly scratch: ChunkColumnScratch;
   readonly leaves: LeafBlockMeshBuffer | null;
@@ -166,8 +168,8 @@ const emitLodVolumeMesh = (
     emitBitboardGreedyMesh(vol, product, terrain, 8, false, field);
     return { scratch, leaves: null };
   }
-  const light = attachLightBake(product, pipeline, region, terrain);
-  emitBitboardGreedyMesh(vol, product, terrain, 8, false, field, light);
+  const light = lightBake ? attachLightBake(product, pipeline, region, terrain) : undefined;
+  emitBitboardGreedyMesh(vol, product, terrain, 8, false, field);
   emitDistantWindows(product, vol, windows, windowTones);
   return {
     scratch,
@@ -253,6 +255,7 @@ const emitFineVolumeMesh = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   windowTones: WindowToneBufferMap,
+  lightBake: boolean,
 ): {
   readonly scratch: ChunkColumnScratch;
   readonly overhangColliders: readonly OverhangColliderBox[];
@@ -266,8 +269,8 @@ const emitFineVolumeMesh = (
   const ring = lazySeamRing(() => buildSeamRing(product, vol, n));
   const skyExposure = bakeSkyExposureField(vol, product, ring);
   const exposure = faceSkyExposureSampler(vol, skyExposure);
-  const light = attachLightBake(product, pipeline, region, terrain);
-  emitBitboardGreedyMesh(vol, product, terrain, 8, true, skyExposure, light);
+  const light = lightBake ? attachLightBake(product, pipeline, region, terrain) : undefined;
+  emitBitboardGreedyMesh(vol, product, terrain, 8, true, skyExposure);
   emitChunkSubVoxels(
     emitWorldGlass(vol, terrain, windows, windowTones, exposure),
     product,
@@ -305,6 +308,7 @@ const emitRegionVolume = (
   terrain: TerrainMeshBuffers,
   windows: TerrainMeshBuffers,
   windowTones: WindowToneBufferMap,
+  lightBake: boolean,
 ) =>
   downsample
     ? {
@@ -318,11 +322,22 @@ const emitRegionVolume = (
           terrain,
           windows,
           windowTones,
+          lightBake,
         ),
         overhangColliders: [] as readonly OverhangColliderBox[],
         trimCount: 0,
       }
-    : emitFineVolumeMesh(product, originX, originZ, n, actualStep, terrain, windows, windowTones);
+    : emitFineVolumeMesh(
+        product,
+        originX,
+        originZ,
+        n,
+        actualStep,
+        terrain,
+        windows,
+        windowTones,
+        lightBake,
+      );
 
 /** Builds one 3D bitboard greedy-meshed pure-voxel region's terrain/arch/tree mesh, leaf blocks, water, flora, and colliders. */
 export const buildVoxelRegionMesh = (
@@ -350,6 +365,7 @@ export const buildVoxelRegionMesh = (
     terrain,
     windows,
     windowTones,
+    options.lightBake ?? true,
   );
   const water = emitWaterSurfaceFromArrays(
     product,
