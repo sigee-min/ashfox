@@ -512,6 +512,7 @@
       "apps/cli/tests/integration/sourcebudget.test.ts": 21110,
       "apps/cli/tests/integration/sourcediag.test.ts": 9912,
       "apps/cli/tests/integration/spriteatlas.test.ts": 1126,
+      "apps/cli/tests/integration/spritecache.test.ts": 3880,
       "apps/cli/tests/integration/standalone.test.ts": 28366,
       "apps/cli/tests/integration/stdoverrides.test.ts": 1298,
       "apps/cli/tests/integration/structbuild1.test.ts": 39459,
