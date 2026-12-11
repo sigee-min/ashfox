@@ -19,6 +19,7 @@ export const createViewerMounts = (createController) => {
       releaseSignal = null;
       if (!active || active.host !== host) {
         active?.dispose();
+        active = null;
         active = createController(host, loadOptions);
       }
       const instance = active;

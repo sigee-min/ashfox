@@ -9,7 +9,7 @@
   "previewLabel": "Interactive 3D preview",
   "previewAssetLabel": "{title} interactive 3D preview",
   "dragModel": "Drag to orbit",
-  "modelFailed": "Preview image shown. Download the model to explore it.",
+  "viewerUnavailable": "3D preview unavailable.",
   "copying": "Copying...",
   "retry": "Retry",
   "copySuccess": "Prompt copied. Paste it into your coding agent.",

@@ -133,10 +133,18 @@ const createStudioController = (host, initialOptions = {}) => {
   });
 
   const renderer = vp.renderer;
-  ibl = createStudioIbl(renderer, scene);
-  stage = createStudioStage(scene, renderer, host);
-  studioControls = createStudioControls(host, host, reducedQuery, () => emitState());
-  section = createSectionCut(renderer);
+  try {
+    ibl = createStudioIbl(renderer, scene);
+    stage = createStudioStage(scene, renderer, host);
+    studioControls = createStudioControls(host, host, reducedQuery, () => emitState());
+    section = createSectionCut(renderer);
+  } catch (error) {
+    vp.dispose();
+    studioControls?.dispose();
+    stage?.dispose();
+    ibl?.dispose();
+    throw error;
+  }
 
   const getState = () => {
     const controlsState = studioControls.getState();
@@ -204,28 +212,28 @@ const createStudioController = (host, initialOptions = {}) => {
 
     currentSrc = src;
     currentDomain = domain;
-    vp.setAriaLabel(previewAriaLabel(host));
-    pendingCameraMode = opts.cameraMode || (domain === 'world' ? 'fly' : 'orbit');
-    clearCurrentModel();
-    vp.setPixelRatio(
-      Math.min(
-        window.devicePixelRatio || 1,
-        resolveMaxDpr(domain, opts.maxPixelRatio ?? initialOptions.maxPixelRatio),
-      ),
-    );
-    if (opts.backdrop !== undefined) stage.setBackdrop(opts.backdrop);
-    if (typeof opts.grid === 'boolean') stage.setGrid(opts.grid);
-    if (typeof opts.wireframe === 'boolean') stage.setWireframe(opts.wireframe);
-    if (typeof opts.autoRotate === 'boolean') studioControls.setAutoRotate(opts.autoRotate);
     loading = true;
     ready = false;
     errorMsg = null;
     renderedFrames = 0;
-    vp.setPaused(false);
     delete host.dataset.ready;
-    emitState();
 
     try {
+      vp.setAriaLabel(previewAriaLabel(host));
+      pendingCameraMode = opts.cameraMode || (domain === 'world' ? 'fly' : 'orbit');
+      clearCurrentModel();
+      vp.setPixelRatio(
+        Math.min(
+          window.devicePixelRatio || 1,
+          resolveMaxDpr(domain, opts.maxPixelRatio ?? initialOptions.maxPixelRatio),
+        ),
+      );
+      if (opts.backdrop !== undefined) stage.setBackdrop(opts.backdrop);
+      if (typeof opts.grid === 'boolean') stage.setGrid(opts.grid);
+      if (typeof opts.wireframe === 'boolean') stage.setWireframe(opts.wireframe);
+      if (typeof opts.autoRotate === 'boolean') studioControls.setAutoRotate(opts.autoRotate);
+      vp.setPaused(false);
+      emitState();
       const gltf = isWorldManifestUrl(src)
         ? await loadWorldFromManifestUrl(src, {
             onProgress,
@@ -286,8 +294,11 @@ const createStudioController = (host, initialOptions = {}) => {
       loading = false;
       ready = false;
       errorMsg = err?.message || 'Failed to load 3D asset';
+      clearCurrentModel();
+      vp.setPaused(true);
+      delete host.dataset.ready;
       if (fallback) fallback.hidden = false;
-      if (status) status.textContent = siteCopy.modelFailed || '';
+      if (status) status.textContent = siteCopy.viewerUnavailable || '';
       emitState();
       return null;
     }
@@ -372,12 +383,28 @@ const sceneControllers = new WeakMap();
 
 const mountScene = async (host, src, options = {}) => {
   if (!host) return null;
-  let controller = sceneControllers.get(host);
-  if (!controller) {
-    controller = createStudioController(host, options);
-    sceneControllers.set(host, controller);
+  let slot = sceneControllers.get(host);
+  if (!slot) {
+    slot = { controller: createStudioController(host, options), pending: null };
+    sceneControllers.set(host, slot);
   }
-  return (await controller.load(src, options)) ? controller : null;
+  const { controller } = slot;
+  const pending = controller.load(src, options);
+  slot.pending = pending;
+  let loaded = null;
+  try {
+    loaded = await pending;
+    return loaded ? controller : null;
+  } finally {
+    // A failed scene no longer owns a viewport; a newer load may still own this controller.
+    if (slot.pending === pending) {
+      slot.pending = null;
+      if (!loaded) {
+        sceneControllers.delete(host);
+        controller.dispose();
+      }
+    }
+  }
 };
 
 const viewerApi = {
@@ -390,7 +417,7 @@ const viewerApi = {
 };
 window.ashfoxViewer = viewerApi;
 if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-  window.dispatchEvent(new CustomEvent('ashfox:viewer-ready', { detail: viewerApi }));
+  window.dispatchEvent(new CustomEvent('ashfox:viewer-ready'));
 }
 
 thumbCtrl.observe(document);

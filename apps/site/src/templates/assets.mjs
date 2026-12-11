@@ -332,6 +332,7 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
     ...option,
     route: `${option.prefix}/assets/`,
   }));
+  // The shell module installs readiness first; Studio must execute before the viewer request settles.
   const body = `
     <main id="main" class="studio" data-asset-studio data-studio-app data-studio-mode="gallery" data-locale="${locale.code}">
       <header class="studio-head" data-studio-topbar>
@@ -384,8 +385,8 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
 
       <script type="application/json" id="asset-catalog-data">${JSON.stringify(catalog).replaceAll('<', '\\u003c')}</script>
     </main>
-    <script defer src="${assets.viewerJs}"></script>
-    ${assets.studioJs ? `<script defer src="${assets.studioJs}"></script>` : ''}`;
+    ${assets.studioJs ? `<script defer src="${assets.studioJs}"></script>` : ''}
+    <script defer src="${assets.viewerJs}"></script>`;
 
   return pageShell({
     active: 'assets',

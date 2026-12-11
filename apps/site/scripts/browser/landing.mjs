@@ -30,7 +30,8 @@ const checkScenePreviewLabel = async ({ w, d, check }, scene, host) => {
   // Fast-layout cases skip automatic asset loads. Mount a tiny glTF in the real viewer to
   // test the localized name on the rendered canvas without compiling or streaming a world.
   if (document.documentElement.dataset.fastLayout !== 'true' || w.innerWidth < 1400) return;
-  const viewer = await w.ashfoxWhenViewer();
+  const { status, viewer } = await w.ashfoxWhenViewer();
+  check(status === 'ready', 'Viewer did not initialize');
   const src =
     'data:application/json,' +
     encodeURIComponent(

@@ -421,6 +421,20 @@
   animation: shimmer 1.6s linear infinite;
 }
 
+.stage-3d[data-phase='failed'] canvas {
+  visibility: hidden;
+}
+
+.stage-3d[data-phase='failed'] .scene-spinner,
+.stage-3d[data-phase='failed'] .scene-progress,
+.stage-3d[data-phase='failed'] .stage-poster:not([src]) {
+  display: none;
+}
+
+.landing.has-live .stage-3d[data-phase='failed']:not(:has(.stage-poster[src])) .scene-loading {
+  display: grid;
+}
+
 .stage-3d canvas {
   animation: appear 700ms var(--ease-out);
 }

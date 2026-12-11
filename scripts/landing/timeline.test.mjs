@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { buildLeaseBundle, installDomGlobals, makeFakeElement } from './leaseDom.mjs';
+import { testViewerStartupFailures } from './failureCases.mjs';
 import { bindMotionEvents } from '../../apps/site/src/studio/stage/events.js';
 import { createHudState, syncHudControls } from '../../apps/site/src/studio/stage/hud.js';
 import { createStage3dController } from '../../apps/site/src/studio/stage/stage3d.js';
@@ -200,9 +201,9 @@ const testStudioOneClickRestart = async (clock, metrics) => {
   const hud = createHudState();
   const syncHud = (state) =>
     syncHudControls(els, hud, { copy: {}, getActiveEntry: () => entry }, state);
-  const stage3d = createStage3dController(els, hud, syncHud, () => entry);
+  const stage3d = createStage3dController(els, hud, syncHud, () => entry, {});
   bindMotionEvents(els, stage3d, hud);
-  window.ashfoxWhenViewer = async () => window.ashfoxViewer;
+  window.ashfoxWhenViewer = async () => ({ status: 'ready', viewer: window.ashfoxViewer });
 
   await stage3d.load(entry);
   assert.equal(hud.playing, true);
@@ -258,6 +259,7 @@ const metrics = { getContext2d: 0, clearRects: 0, drawImages: 0 };
 const dom = installDomGlobals(metrics);
 const clock = installFakeClock(1000);
 try {
+  await testViewerStartupFailures(tempDir);
   const glbByUrl = new Map([
     [ONE_SHOT_URL, makeTimedGlb('flame_cleave', 0.125, 'hold_on_last_frame')],
     [LOOP_URL, makeTimedGlb('idle', 0.25, 'loop')],

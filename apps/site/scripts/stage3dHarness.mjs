@@ -89,7 +89,7 @@ export const createStageHarness = () => {
     renders += 1;
     syncHudControls(els, hud, { copy: {}, getActiveEntry: () => activeEntry }, state);
   };
-  const stage3d = createStage3dController(els, hud, syncHud, () => activeEntry);
+  const stage3d = createStage3dController(els, hud, syncHud, () => activeEntry, {});
   bindHudEvents(els, stage3d, hud);
   bindMotionEvents(els, stage3d, hud);
 
@@ -201,7 +201,7 @@ export const installDomStubs = () => {
   };
   globalThis.window = {
     matchMedia: () => ({ matches: false }),
-    ashfoxWhenViewer: async () => null,
+    ashfoxWhenViewer: async () => ({ status: 'unavailable' }),
   };
   return () => {
     globalThis.window = prevWindow;

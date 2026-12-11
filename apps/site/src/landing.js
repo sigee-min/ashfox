@@ -49,8 +49,10 @@
     const host = document.querySelector('[data-hero-world]');
     const src = host?.dataset.worldSrc;
     if (!host || !src || fastLayout || lightweightClient()) return;
-    const viewer = await window.ashfoxWhenViewer();
-    await viewer?.mountBackdrop?.(host, src, { structures: readStructures(host) });
+    const result = await window.ashfoxWhenViewer();
+    if (result.status === 'ready') {
+      await result.viewer.mountBackdrop?.(host, src, { structures: readStructures(host) });
+    }
   };
 
   const scenes = [...document.querySelectorAll('[data-scene]')];
@@ -92,48 +94,87 @@
     }, VFX_REST_MS);
   };
 
-  const mountScene = async (host) => {
-    const viewer = await window.ashfoxWhenViewer();
-    if (!viewer?.mountScene) return;
-    setLoadStatus(host, 'loading', 0.02);
-    const controller = await viewer.mountScene(host, host.dataset.stageModel, {
-      domain: host.dataset.stageDomain,
-      autoRotate: true,
-      previewClip: host.dataset.stageMotion || undefined,
-      maxFps: 30,
-      maxPixelRatio: 1.5,
-      cameraMode: 'orbit',
-      grid: false,
-      controlsRoot: null,
-      statusEl: null,
-      structures: readStructures(host),
-      onProgress: (ratio) =>
-        setLoadStatus(host, ratio >= 1 ? 'building' : 'loading', Math.max(0.02, ratio)),
-    });
-    if (!controller) {
-      host.dataset.phase = 'failed';
-      return;
+  const failScene = (host) => {
+    setLoadStatus(host, 'failed');
+    const poster = host.querySelector('img');
+    if (poster) poster.hidden = false;
+    const label = host.querySelector('[data-scene-status]');
+    if (label) {
+      label.textContent = siteCopy.viewerUnavailable;
+      label.parentElement.removeAttribute('aria-hidden');
+      label.setAttribute('role', 'status');
     }
-    host.dataset.phase = 'ready';
-    if (host.dataset.stageDomain === 'vfx') loopOneShot(host, controller);
-    controllers.set(host, controller);
-    syncSection(host.closest('[data-scene]'));
+  };
+
+  const mountScene = async (host, viewer) => {
+    let controller = null;
+    let mounting = true;
+    try {
+      setLoadStatus(host, 'loading', 0.02);
+      controller = await viewer.mountScene(host, host.dataset.stageModel, {
+        domain: host.dataset.stageDomain,
+        autoRotate: true,
+        previewClip: host.dataset.stageMotion || undefined,
+        maxFps: 30,
+        maxPixelRatio: 1.5,
+        cameraMode: 'orbit',
+        grid: false,
+        controlsRoot: null,
+        statusEl: null,
+        structures: readStructures(host),
+        onProgress: (ratio) => {
+          if (mounting) {
+            setLoadStatus(host, ratio >= 1 ? 'building' : 'loading', Math.max(0.02, ratio));
+          }
+        },
+      });
+      if (!controller) return;
+      controllers.set(host, controller);
+      syncSection(host.closest('[data-scene]'));
+      if (host.dataset.stageDomain === 'vfx') loopOneShot(host, controller);
+      host.dataset.phase = 'ready';
+    } catch {
+      controllers.delete(host);
+      try {
+        controller?.dispose();
+      } catch {
+        // A failed controller's cleanup must not block the next independent scene.
+      }
+    } finally {
+      mounting = false;
+      if (host.dataset.phase !== 'ready') failScene(host);
+    }
   };
 
   const initLiveViews = () => {
     document.querySelector('main.landing').classList.add('has-live');
     const hosts = [...document.querySelectorAll('[data-scene] [data-stage-model]')];
     const queue = [...hosts];
+    const sceneViewer = window
+      .ashfoxWhenViewer()
+      .then((result) =>
+        result.status === 'ready' && typeof result.viewer.mountScene === 'function'
+          ? result.viewer
+          : null,
+      );
     let running = false;
     const pump = async () => {
       if (running) return;
       running = true;
-      await Promise.race([backdropReady, new Promise((r) => window.setTimeout(r, 4000))]);
-      while (queue.length) {
-        await settle();
-        await mountScene(queue.shift());
+      try {
+        const viewer = await sceneViewer;
+        if (!viewer) {
+          while (queue.length) failScene(queue.shift());
+          return;
+        }
+        await Promise.race([backdropReady, new Promise((r) => window.setTimeout(r, 4000))]);
+        while (queue.length) {
+          await settle();
+          await mountScene(queue.shift(), viewer);
+        }
+      } finally {
+        running = false;
       }
-      running = false;
     };
     const prioritize = (host) => {
       const index = queue.indexOf(host);
@@ -158,6 +199,11 @@
       { rootMargin: '1600px 0px' },
     );
     if (stage) approach.observe(stage);
+    void sceneViewer.then((viewer) => {
+      if (viewer) return;
+      approach.disconnect();
+      void pump();
+    });
   };
 
   for (const button of document.querySelectorAll('[data-stage-section]')) {
