@@ -473,6 +473,7 @@
       "packages/engine-core/tests/project/sdkshader5x.test.ts": 1035,
       "packages/engine-core/tests/project/sdksharedtex.test.ts": 10449,
       "packages/engine-core/tests/project/sdkspec.test.ts": 78,
+      "packages/engine-core/tests/project/sdksurface.test.ts": 180,
       "packages/engine-core/tests/project/sdkwaterdie.test.ts": 1680,
       "packages/engine-core/tests/project/sdkwateroptics.test.ts": 72,
       "packages/engine-core/tests/project/sdkwaterplanar.test.ts": 2143,

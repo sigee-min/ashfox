@@ -181,7 +181,6 @@ injectAshfoxTerrainArrayShader(fakeShader as never, {
   ormh: null,
   normal: null,
   uvScale: 1 / 256,
-  macroScales: [24, 96],
   emissiveLayers: exportedEmissive,
 });
 assert.equal(fakeShader.uniforms.uAshfoxEmissiveCount!.value, 3);

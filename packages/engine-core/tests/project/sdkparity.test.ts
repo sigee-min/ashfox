@@ -232,7 +232,7 @@ assert.equal(
   ),
   false,
 );
-assert.match(threePom, /vAshfoxTView[\s\S]*textureLod\(uAshfoxTerrainOrmhArr/);
+assert.match(threePom, /vAshfoxTView[\s\S]*textureGrad\(uAshfoxTerrainOrmhArr/);
 assert.match(csTerrainArr, /vAshfoxMacroVal[\s\S]*SampleLevel\(sampler_OrmhArr/);
 assert.match(gdTerrainArr, /vAshfoxMacroVal[\s\S]*textureLod\(ormh_arr/);
 assert.match(gdRuntime, /textureLod\(ormh_arr/);

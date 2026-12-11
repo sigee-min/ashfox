@@ -518,6 +518,8 @@ uniform vec4 uAshfoxShoreRange;
 uniform vec4 uAshfoxWetTuning;
 uniform vec4 uAshfoxWetRipple;
 
+#ifndef ASHFOX_SHARED_NOISE
+#define ASHFOX_SHARED_NOISE
 // @ashfox:generated-start noise
 // Generated from library/sdk/shader-core/noise.core.glsl (glsl); do not edit.
 // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
@@ -550,6 +552,7 @@ float ashfoxFbm2(vec2 p, float gain) {
   return sum;
 }
 // @ashfox:generated-end noise
+#endif
 // @ashfox:generated-start wetness
 // Generated from library/sdk/shader-core/wetness.core.glsl (glsl); do not edit.
 // Global rain wetness PBR; requires noise.

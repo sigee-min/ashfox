@@ -20,6 +20,23 @@ export interface AshfoxTerrainArrayMeta {
   readonly pomDepthM: readonly number[];
   readonly macroScaleM?: readonly [number, number];
   readonly emissiveLayers?: readonly AshfoxTerrainEmissiveLayer[];
+  readonly layers?: readonly {
+    readonly variation: 'rot4' | 'mirror' | 'offset' | 'none';
+    readonly surfaceClass:
+      | 'stone'
+      | 'brick'
+      | 'cobble'
+      | 'plaster'
+      | 'wood'
+      | 'metal'
+      | 'glass'
+      | 'ceramic_tile'
+      | 'soil'
+      | 'foliage';
+    readonly borderLayer: number;
+    readonly connectClass: number;
+    readonly weatheringClass?: string;
+  }[];
 }
 
 export const MAX_ASHFOX_EMISSIVE_LAYERS = 8;

@@ -2,24 +2,8 @@
   "description": "Staged adoption manifest for check:sdk-parity: spec symbols each engine SDK has not adopted yet. Remove entries as Phases adopt them; the gate fails on stale entries.",
   "pending": {
     "three": {
-      "surfaceClasses": [
-        "stone",
-        "brick",
-        "cobble",
-        "plaster",
-        "wood",
-        "metal",
-        "glass",
-        "ceramic_tile",
-        "soil",
-        "foliage"
-      ],
+      "surfaceClassProperties": ["clearcoat", "clearcoatRoughness", "weatheringClass"],
       "surfaceTuning": [
-        "macroNearM",
-        "macroFarM",
-        "macroAlbedoAmp",
-        "macroHueAmp",
-        "macroRoughnessAmp",
         "bevelWidthM",
         "bevelHighlightGain",
         "borderWidthM",
@@ -30,8 +14,7 @@
         "dampHeightM",
         "dampFalloff",
         "dustHeightM",
-        "dustFalloff",
-        "detailScaleM"
+        "dustFalloff"
       ],
       "water": [
         "ior",
@@ -91,6 +74,13 @@
       "ambient": ["maxEmittersPerChunk"]
     },
     "godot": {
+      "surfaceClassProperties": [
+        "f0",
+        "clearcoat",
+        "clearcoatRoughness",
+        "microRoughnessAmp",
+        "weatheringClass"
+      ],
       "surfaceClasses": [
         "stone",
         "brick",
@@ -202,6 +192,8 @@
         "dofTaps",
         "exposureMeterScale",
         "ambientVoicesMax",
+        "surfaceVariation",
+        "surfaceDetailFadeM",
         "waterCausticOctaves"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
@@ -256,6 +248,13 @@
       ]
     },
     "unity": {
+      "surfaceClassProperties": [
+        "f0",
+        "clearcoat",
+        "clearcoatRoughness",
+        "microRoughnessAmp",
+        "weatheringClass"
+      ],
       "surfaceClasses": [
         "stone",
         "brick",
@@ -363,6 +362,8 @@
         "dofTaps",
         "exposureMeterScale",
         "ambientVoicesMax",
+        "surfaceVariation",
+        "surfaceDetailFadeM",
         "waterCausticOctaves"
       ],
       "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],

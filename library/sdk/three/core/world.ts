@@ -376,6 +376,7 @@ function createWorldHandle(
     isDisposed: () => disposed,
     bindWindowMaterials: lighting.bindWindows,
     unbindWindowMaterials: lighting.unbindWindows,
+    quality,
   });
 
   const defaultWaterSpeed = 0.08 * WORLD_WATER_DEFAULT_SETTINGS.flowSpeed;
@@ -643,7 +644,7 @@ function createWorldHandle(
     parent.add(root);
     lighting.attachPointShadows(scene);
     (worldOpts?.camera ?? runtimeCamera)?.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
-    bindWorldRootPom(root, root);
+    bindWorldRootPom(root, root, { quality });
     bindChunkWaterMeshes(horizon, waterMeshes, null, adoptExportedConfig);
     syncWaterBinding();
     (sceneUd.__ashfoxBeforeRender ??= []).push(beforeRenderHook);
