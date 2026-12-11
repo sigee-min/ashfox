@@ -3,6 +3,8 @@ import { BuildFailure, narrowSnapshotToEntries, type Snapshot } from '@ashfox/as
 import type { DevEntryRef } from '@ashfox/render-core';
 import { workspaceRelativePath } from '../observe/prepare';
 
+export const DEV_TOOLCHAIN = 'ashfox-dev';
+
 /** Every declared entry of the workspace in stable `package/entry` order. */
 export const listDevEntries = (snapshot: Snapshot): readonly DevEntryRef[] =>
   snapshot.config.packages
@@ -55,5 +57,5 @@ export const narrowToDevEntry = (
 ): Snapshot => {
   const entry = entries.find((e) => e.id === id);
   if (!entry) throw unknownEntry(id, entries);
-  return narrowSnapshotToEntries(snapshot, [entry.file]);
+  return narrowSnapshotToEntries(snapshot, [entry.file], DEV_TOOLCHAIN);
 };

@@ -12,12 +12,11 @@ import type { DevDiagnostic, DevEntryRef, DevViewerState } from '@ashfox/render-
 import { formatDiagnosticLine } from '../diagnostics';
 import { collectDistFiles, resolveHotReloadUrl } from './dist';
 import { createMemo, toViewerDiagnostics, type Outcome } from './memo';
-import { initialDevEntry, listDevEntries, narrowToDevEntry } from './select';
+import { DEV_TOOLCHAIN, initialDevEntry, listDevEntries, narrowToDevEntry } from './select';
 import type { DevAssetUpdateEvent, DevServerPayload } from './server';
 import type { DevView } from './viewerState';
 
 const VIEW_CACHE_LIMIT = 8;
-const DEV_TOOLCHAIN = 'ashfox-dev';
 
 /** Session compile counters; one view compile per changed selected closure, one bundle per changed workspace. */
 export interface DevCompileStats {

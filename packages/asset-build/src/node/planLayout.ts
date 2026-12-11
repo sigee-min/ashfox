@@ -1,11 +1,13 @@
 import {
   collectEntryClosure,
   elaborateModelVariants,
+  hasSettingsOverride,
   inspectNativeSource,
   isDirectorySource,
   isStdLibraryLogicalPath,
   joinPackagePath,
   readDirectoryWorkspace,
+  resolveSettings,
   sliceWorkspace,
   validateDirectoryModelGraph,
   type DeclaredAssetKind,
@@ -21,12 +23,32 @@ import { BuildFailure, type Snapshot } from '../bundle/contract';
 import { failureFromDiagnostics } from '../bundle/failure';
 import { digest, json } from '../shared/digest';
 import { cacheJson } from './cacheSchema';
-import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
+import {
+  createDiskCache,
+  readCacheJson,
+  writeCacheJson,
+  type DiskCacheContext,
+  type NodeBuildOptions,
+} from './diskCache';
 
 export { joinPackagePath, type DeclaredAssetKind as AssetEntryKind, type NativeSourceMetadata };
 
 export const entrySelectorKey = (entry: WorkspaceEntrySelector): string =>
   JSON.stringify([entry.packageName, entry.entryName]);
+
+/** Resolves defaults, workspace settings, and external overrides before cache and worker dispatch. */
+export const resolveBuildOptions = (
+  snapshot: Snapshot,
+  options?: NodeBuildOptions,
+): NodeBuildOptions | undefined => {
+  const hasOverride =
+    hasSettingsOverride(snapshot.config.settings) || hasSettingsOverride(options?.settings);
+  if (!hasOverride) return options;
+  return {
+    ...(options ?? {}),
+    settings: resolveSettings(snapshot.config.settings, options?.settings),
+  };
+};
 
 /**
  * Per-file source metadata, indexed by content key. The index is rebuilt from the current
@@ -34,10 +56,10 @@ export const entrySelectorKey = (entry: WorkspaceEntrySelector): string =>
  */
 export const loadSourceMetadata = (
   files: readonly DirectoryFile[],
-  cache: DiskCacheContext,
+  cache?: DiskCacheContext,
 ): ReadonlyMap<string, NativeSourceMetadata> => {
-  const indexKey = `meta-${cache.fingerprint}`;
-  const cached = cache.enabled
+  const indexKey = cache ? `meta-${cache.fingerprint}` : '';
+  const cached = cache?.enabled
     ? (readCacheJson(cache, indexKey, cacheJson.sourceMetadata) ?? {})
     : {};
   const nextIndex: Record<string, NativeSourceMetadata> = {};
@@ -54,7 +76,7 @@ export const loadSourceMetadata = (
     result.set(file.path, meta);
   }
   dirty ||= Object.keys(cached).length !== Object.keys(nextIndex).length;
-  if (dirty && cache.enabled) writeCacheJson(cache, indexKey, nextIndex);
+  if (dirty && cache?.enabled) writeCacheJson(cache, indexKey, nextIndex);
   return result;
 };
 
@@ -229,16 +251,22 @@ export const requireEntryClosure = (
   return closure;
 };
 
-/** Narrows a workspace snapshot to one or more declared entry paths and their transitive closures. */
+/**
+ * Narrows a workspace snapshot to declared entries and their transitive closures.
+ * A build toolchain shares its metadata index with the bundle planner; one-shot observation
+ * callers omit it to avoid writing a disk cache.
+ */
 export const narrowSnapshotToEntries = (
   snapshot: Snapshot,
   entryPaths: readonly string[],
+  toolchain?: string,
 ): Snapshot => {
   if (entryPaths.length === 0) throw new BuildFailure('source.entry', 'No entry selected');
-  const metaByPath = new Map<string, NativeSourceMetadata>();
-  for (const file of snapshot.files) {
-    metaByPath.set(file.path, inspectNativeSource(file.source, file.path));
-  }
+  const cache =
+    toolchain === undefined
+      ? undefined
+      : createDiskCache(snapshot.root, toolchain, resolveBuildOptions(snapshot));
+  const metaByPath = loadSourceMetadata(snapshot.files, cache);
   const keepEntryPaths = new Set<string>();
   const usedPaths = new Set<string>();
   for (const rel of entryPaths) {
