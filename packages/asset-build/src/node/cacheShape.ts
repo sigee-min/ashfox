@@ -1,6 +1,5 @@
-import type { Sha256Digest } from '@ashfox/engine-core';
+import { isDeliveryPath, type Sha256Digest } from '@ashfox/engine-core';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
-import { safeRelative } from '../shared/path';
 
 export type Guard<T> = (value: unknown) => value is T;
 type GuardResult<G> = G extends Guard<infer T> ? T : never;
@@ -14,7 +13,6 @@ const count = (value: unknown): value is number =>
 const hash = (value: unknown): value is string => text(value) && /^[a-f0-9]{64}$/u.test(value);
 const sha256Digest = (value: unknown): value is Sha256Digest =>
   text(value) && /^sha256:[a-f0-9]{64}$/u.test(value);
-const safePath = (value: unknown): value is string => text(value) && safeRelative(value);
 
 const record = <S extends Record<string, Guard<unknown>>>(fields: S): Guard<Shape<S>> => {
   const entries = Object.entries(fields);
@@ -70,7 +68,7 @@ export const cacheShape = {
   count,
   hash,
   sha256Digest,
-  safePath,
+  safePath: isDeliveryPath,
   fields,
   record,
   array,

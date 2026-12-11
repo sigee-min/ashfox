@@ -1,6 +1,7 @@
 import { compareText, utf8ContractByteLength } from '@ashfox/internal-contracts';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
-import { directoryPath, isDirectorySource } from '../../project/directory/read';
+import { isDirectorySource } from '../../project/directory/read';
+import { isSourcePath } from '../../project/workspace/path';
 import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { SourceFailureError } from '../../project/source/failure';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
@@ -59,7 +60,7 @@ export const declaredFiles = (
   for (const f of files) {
     const folded = f.path.toLowerCase();
     const accepted =
-      directoryPath(f.path) &&
+      isSourcePath(f.path) &&
       !seen.has(folded) &&
       (isStdLibraryLogicalPath(f.path) ||
         (declared.has(f.path) && isDirectorySource(config, f.path)));

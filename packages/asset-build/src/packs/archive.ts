@@ -1,8 +1,8 @@
+import { isDeliveryPath } from '@ashfox/engine-core';
 import { compareText, deterministicZipEntries, encodeUtf8 } from '@ashfox/internal-contracts';
 import { zipSync, type Zippable } from 'fflate';
 import { assertAssetArtifactBudget, assertBundleFileSize } from '../bundle/budget';
 import { BuildFailure, type Artifact } from '../bundle/contract';
-import { safeRelative } from '../shared/path';
 // Stored ZIP: local header (30), central directory header (46), two UTF-8 names,
 // and one end-of-central-directory record (22). No extras, comments or data descriptors.
 const storedZipSize = (files: readonly Artifact[]): number =>
@@ -24,7 +24,7 @@ export const archivePack = (
     paths = new Set<string>();
   for (const file of ordered) {
     const key = file.path.toLowerCase();
-    if (!safeRelative(file.path) || paths.has(key))
+    if (!isDeliveryPath(file.path) || paths.has(key))
       throw new BuildFailure('pack.collision', `${name}: ${file.path}`);
     paths.add(key);
   }

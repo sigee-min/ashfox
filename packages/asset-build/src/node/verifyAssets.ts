@@ -1,3 +1,4 @@
+import { isDeliveryPath } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
 import * as fs from 'node:fs';
 import { assertBundleFileSize, assertReceiptFileCount } from '../bundle/budget';
@@ -6,7 +7,6 @@ import type { MetadataByKind, CatalogAsset, FileRecord } from '../bundle/contrac
 import { readGameAssetManifest } from '../packs/game/read';
 import { digest } from '../shared/digest';
 import { contained, listFiles, noLinks } from './paths';
-import { safeRelative } from '../shared/path';
 import {
   fail,
   isHash,
@@ -32,8 +32,7 @@ export const verifyReceiptFiles = (
   for (const raw of rawFiles) {
     const file = record(raw, ['path', 'sha256', 'byteLength']);
     if (
-      typeof file.path !== 'string' ||
-      !safeRelative(file.path) ||
+      !isDeliveryPath(file.path) ||
       !isHash(file.sha256) ||
       !Number.isSafeInteger(file.byteLength) ||
       (file.byteLength as number) < 0
@@ -181,8 +180,7 @@ export const verifyCatalogAsset = (
     typeof asset.id !== 'string' ||
     !/^[a-z][a-z0-9_]{0,47}$/u.test(asset.id) ||
     ids.has(asset.id) ||
-    typeof asset.directory !== 'string' ||
-    !safeRelative(asset.directory) ||
+    !isDeliveryPath(asset.directory) ||
     !Array.isArray(asset.files)
   )
     fail('Invalid asset');

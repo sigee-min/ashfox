@@ -18,6 +18,7 @@ import {
   type AshfoxSettingsOverride,
 } from '../../settings';
 import { failWorkspaceConfig, readClosedRecord } from './validate';
+import { isDeliveryPath, isSourceGlob, isSourcePath } from '../workspace/path';
 
 const EXPORT_FORMATS = [
   'png',
@@ -30,24 +31,6 @@ const EXPORT_FORMATS = [
 ] as const;
 const MINECRAFT_FORMATS = ['java_block', 'geckolib5', 'bedrock'] as const;
 const RESERVED_OUTPUT_ROOTS = ['.git', 'node_modules', '.ashfox', '.ashfoxworkspace'] as const;
-
-export const directoryPath = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  value.length > 0 &&
-  value.length <= 240 &&
-  !value.startsWith('/') &&
-  !/[\\:*?\[\]{}\x00-\x1f]/.test(value) &&
-  value.split('/').every((p) => p !== '' && p !== '.' && p !== '..') &&
-  value.normalize('NFC') === value;
-
-const pattern = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  value.length <= 240 &&
-  value.length > 0 &&
-  !value.startsWith('/') &&
-  !value.startsWith('!') &&
-  !/[\\:\[\]{}\x00-\x1f]/.test(value) &&
-  value.split('/').every((p) => p !== '' && p !== '.' && p !== '..');
 
 export const matchDirectoryPattern = (path: string, glob: string): boolean => {
   let expression = '^';
@@ -142,7 +125,7 @@ const readDirectoryExport = (
 ): string => {
   const pointer = `/exports/${index}`;
   const entry = readClosedRecord(value, exportKeysFor(value), pointer);
-  if ('modelPath' in entry && !directoryPath(entry.modelPath)) {
+  if ('modelPath' in entry && !isDeliveryPath(entry.modelPath)) {
     failWorkspaceConfig(`${pointer}/modelPath`, 'relative modelPath', entry.modelPath);
   }
   if (isMinecraftExport(entry)) validateExportAdapter(entry, pointer);
@@ -152,7 +135,7 @@ const readDirectoryExport = (
   }
   names.add(name);
   const directory = entry.directory;
-  if (!directoryPath(directory)) {
+  if (!isDeliveryPath(directory)) {
     return failWorkspaceConfig(`${pointer}/directory`, 'relative directory', directory);
   }
   if (!EXPORT_FORMATS.includes(String(entry.format) as (typeof EXPORT_FORMATS)[number])) {
@@ -199,7 +182,7 @@ const readWorkspacePackages = (rawPackages: unknown): readonly WorkspacePackage[
 
 const readGlobs = (record: Record<string, unknown>, field: 'include' | 'ignore'): string[] => {
   const list = record[field];
-  if (!Array.isArray(list) || list.length > 64 || list.some((glob) => !pattern(glob))) {
+  if (!Array.isArray(list) || list.length > 64 || list.some((glob) => !isSourceGlob(glob))) {
     failWorkspaceConfig(`/${field}`, 'up to 64 root-relative globs (*, **, ?)', list);
   }
   return list as string[];
@@ -214,7 +197,7 @@ const validatePackEntry = (pack: DirectoryPack, index: number, names: Set<string
     failWorkspaceConfig(`/packs/${index}/name`, 'unique export/pack id', pack.name);
   }
   names.add(pack.name);
-  if (!directoryPath(pack.directory)) {
+  if (!isDeliveryPath(pack.directory)) {
     failWorkspaceConfig(`/packs/${index}/directory`, 'relative directory', pack.directory);
   }
   return pack.directory.toLowerCase();
@@ -256,6 +239,9 @@ const validateDeclaredSources = (
   }
   if (!declared.length) failWorkspaceConfig('/packages', 'at least one entry', 'empty');
   for (const path of declared) {
+    if (!isSourcePath(path)) {
+      failWorkspaceConfig('/packages', 'valid logical source path', path);
+    }
     if (!isStdLibraryLogicalPath(path) && !isDirectorySource(result, path)) {
       failWorkspaceConfig(
         '/include',
@@ -307,7 +293,7 @@ const readValidatedBuildAndExports = (
   packages: readonly WorkspacePackage[],
 ) => {
   const build = readClosedRecord(record.build, ['directory'], '/build');
-  if (!directoryPath(build.directory)) {
+  if (!isDeliveryPath(build.directory)) {
     failWorkspaceConfig('/build/directory', 'non-root relative directory', build.directory);
   }
   if (!Array.isArray(record.exports)) {

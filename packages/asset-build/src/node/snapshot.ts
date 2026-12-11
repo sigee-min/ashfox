@@ -2,6 +2,7 @@ import { compareText, utf8ContractByteLength } from '@ashfox/internal-contracts'
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  isSourcePath,
   canonicalSourceNewlines,
   isDirectorySource,
   isStdLibraryLogicalPath,
@@ -20,7 +21,6 @@ import {
 } from '../shared/exclusions';
 import './nodeHash';
 import { contained, noLinks } from './paths';
-import { safeRelative } from '../shared/path';
 import { evaluateConfiguration } from './configuration';
 import { readStandalone } from './standalone';
 import {
@@ -175,7 +175,7 @@ const includeWorkspaceEntry = (
   if (++state.visited > 20000)
     throw new BuildFailure('source.budget', 'Directory scan exceeds 20000 entries');
   if (isExcludedWorkspaceSubtree(next, state.exclusions)) return false;
-  if (!safeRelative(next)) throw new BuildFailure('source.path', next);
+  if (!isSourcePath(next)) throw new BuildFailure('source.path', next);
   if (entry.isSymbolicLink()) throw new BuildFailure('source.symlink', next);
   return true;
 };

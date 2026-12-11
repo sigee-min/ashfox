@@ -1,6 +1,7 @@
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 
 import { errorMessage } from './diagnostic';
+import { MAX_PATH_CODE_UNITS } from './path';
 
 /** Resource ceilings applied before graph traversal or hashing. */
 export interface WorkspaceLimits {
@@ -18,7 +19,7 @@ export interface WorkspaceLimits {
 }
 
 export const DEFAULT_WORKSPACE_LIMITS: WorkspaceLimits = Object.freeze({
-  maxPathCodeUnits: 240,
+  maxPathCodeUnits: MAX_PATH_CODE_UNITS,
   maxFiles: 512,
   maxPackages: 64,
   maxEntries: 256,
