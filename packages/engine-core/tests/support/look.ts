@@ -8,6 +8,10 @@ import {
   type ResolvedWorldAmbient,
 } from '../../src/compiler/world/ambientDesign';
 import { resolveWorldLook } from '../../src/compiler/world/atmoLook';
+import {
+  resolveWorldWaterModule,
+  type ResolvedWorldWaterLibrary,
+} from '../../src/compiler/world/waterLook';
 import type { WorldCompileInputs } from '../../src/compiler/world/compileCatalogs';
 import {
   WORLD_IMPLICIT_STD_MODULES,
@@ -49,10 +53,16 @@ export const testWorldAmbient = (
   extra: ReadonlyMap<string, string> = new Map(),
 ): ResolvedWorldAmbient => resolveWorldAmbient(entryPath, repoSource(extra)).ambient;
 
-/** Compiles a parsed test world with its resolved std look and ambient module. */
+/** Resolves the repository std water presets and derivation rules for test worlds. */
+export const testWorldWater = (
+  entryPath: string,
+  extra: ReadonlyMap<string, string> = new Map(),
+): ResolvedWorldWaterLibrary => resolveWorldWaterModule(entryPath, repoSource(extra)).water;
+
+/** Compiles a parsed test world with its resolved std look, ambient and water modules. */
 export const compileWithStdLook = (
   unit: WorldSourceUnit,
-  inputs: Omit<WorldCompileInputs, 'look' | 'ambient' | 'cameraResolver'> = {
+  inputs: Omit<WorldCompileInputs, 'look' | 'ambient' | 'cameraResolver' | 'water'> = {
     structures: new Map(),
     file: `${unit.id}.ashfox`,
   },
@@ -62,4 +72,5 @@ export const compileWithStdLook = (
     look: testWorldLook(unit, inputs.file),
     cameraResolver: testCameraResolver(),
     ambient: testWorldAmbient(inputs.file),
+    water: testWorldWater(inputs.file),
   });

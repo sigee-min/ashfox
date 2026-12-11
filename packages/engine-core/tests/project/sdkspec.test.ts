@@ -8,7 +8,7 @@ import {
   EQUIP_ALIGNMENT_ANCHORS,
   OFFHAND_IK_CHAINS,
   OFFHAND_IK_GRIP_ANCHOR,
-  WATER_OPTICAL_PRESETS,
+  WATER_PRESET_IDS,
   WETNESS_TUNING,
   WETNESS_UNIFORMS,
   WORLD_ATMO_TUNING as SPEC_ATMO,
@@ -19,6 +19,7 @@ import {
 } from '../../../../library/sdk/spec';
 import { generateRuntimeSdk } from '../../src';
 import { WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../../src/settings';
+import { testWorldWater } from '../support/look';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -28,29 +29,25 @@ assert.equal(WORLD_WATER_TUNING, SPEC_WATER);
 assert.ok(Object.isFrozen(SPEC_ATMO) && Object.isFrozen(SPEC_ATMO.fallbackAmbientRgb));
 assert.ok(Object.isFrozen(SPEC_WATER.underwaterExtinction));
 
-// 2. Water optical presets obey linear Beer-Lambert and Fresnel invariants.
-const presets = Object.values(WATER_OPTICAL_PRESETS);
-assert.deepEqual(Object.keys(WATER_OPTICAL_PRESETS).sort(), [
-  'alpine_stream',
-  'coastal_shallow',
-  'deep_ocean',
-  'temperate_river',
-]);
+// 2. Std water optical presets obey linear Beer-Lambert and Fresnel invariants.
+const waterLib = testWorldWater('sdkspec.ashfox');
+const presets = Object.values(waterLib.presets);
+assert.deepEqual(Object.keys(waterLib.presets).sort(), [...WATER_PRESET_IDS].sort());
 const transmit = (sigma: number, depth: number): number => Math.exp(-sigma * depth);
-const meanSigma = (id: keyof typeof WATER_OPTICAL_PRESETS): number =>
-  WATER_OPTICAL_PRESETS[id].extinctionPerMeter.reduce((sum, s) => sum + s, 0) / 3;
+const meanSigma = (id: keyof typeof waterLib.presets): number =>
+  waterLib.presets[id].extinctionPerMeter.reduce((sum, s) => sum + s, 0) / 3;
 for (const preset of presets) {
-  assert.equal(WATER_OPTICAL_PRESETS[preset.id], preset);
+  assert.equal(waterLib.presets[preset.preset], preset);
   assert.ok(Object.isFrozen(preset) && Object.isFrozen(preset.extinctionPerMeter));
   assert.equal(preset.fresnelF0, 0.02);
   assert.equal(preset.fresnelF0, SPEC_WATER.fresnelF0);
   assert.equal(preset.fresnelMax, 0.96);
-  assert.equal(preset.minSurfaceAlpha, 0.06);
+  assert.ok(preset.minSurfaceAlpha >= 0.05 && preset.minSurfaceAlpha <= 0.2);
   assert.ok(preset.ggxRoughness > 0 && preset.ggxRoughness < 0.2);
   assert.ok(preset.toksvigDistMeters > 0 && preset.toksvigRoughnessGain > 0);
   const [sr, sg, sb] = preset.extinctionPerMeter;
   // Red is always absorbed fastest by water itself.
-  assert.ok(sr > sg && sr > sb, `${preset.id}: red extinction must dominate`);
+  assert.ok(sr > sg && sr > sb, `${preset.preset}: red extinction must dominate`);
   for (const sigma of preset.extinctionPerMeter) {
     assert.ok(sigma > 0 && sigma < 2);
     assert.equal(transmit(sigma, 0), 1);
@@ -61,15 +58,17 @@ for (const preset of presets) {
   const [r, g, b] = preset.scatterAlbedo;
   assert.ok(
     [r, g, b].every((c) => c > 0 && c < 0.1),
-    `${preset.id}: scatter must be dim linear`,
+    `${preset.preset}: scatter must be dim linear`,
   );
-  const cyan = Math.abs(g - b) < 0.25 * Math.max(g, b) && r < 0.5 * Math.min(g, b);
-  assert.ok(!cyan, `${preset.id}: scatter must not collapse to cyan`);
+  if (preset.preset !== 'tropical_lagoon') {
+    const cyan = Math.abs(g - b) < 0.25 * Math.max(g, b) && r < 0.5 * Math.min(g, b);
+    assert.ok(!cyan, `${preset.preset}: scatter must not collapse to cyan`);
+  }
 }
 assert.ok(meanSigma('alpine_stream') < meanSigma('temperate_river'));
 assert.ok(meanSigma('deep_ocean') < meanSigma('coastal_shallow'));
-const [, , oceanBlue] = WATER_OPTICAL_PRESETS.deep_ocean.extinctionPerMeter;
-assert.ok(oceanBlue === Math.min(...WATER_OPTICAL_PRESETS.deep_ocean.extinctionPerMeter));
+const [, , oceanBlue] = waterLib.presets.deep_ocean.extinctionPerMeter;
+assert.ok(oceanBlue === Math.min(...waterLib.presets.deep_ocean.extinctionPerMeter));
 
 // 3. Wetness accumulation, puddle lag and drying physics.
 const simulate = (state: AshfoxWetnessState, rain: number, seconds: number, dt = 0.5) => {

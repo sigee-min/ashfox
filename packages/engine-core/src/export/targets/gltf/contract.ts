@@ -5,7 +5,6 @@ import type { ModelArmorMeta, ModelRigMeta } from '../../../hooks/armor/contract
 import type { BoneNode, MotionCue } from '../../../model';
 import type { Gltf2ExportProfile } from '../../../model/exportFormat';
 import type { TextureMagFilter, TextureMinFilter } from '../../../model/textureFilter';
-import type { AshfoxWaterSettings } from '../../../settings';
 
 export type GltfExtensionName =
   | 'EXT_meshopt_compression'
@@ -232,7 +231,7 @@ export interface GltfMaterial {
   };
   extras?: {
     ashfoxBlendMode?: 'additive' | 'blend' | 'premul';
-    readonly ashfoxWater?: AshfoxWaterSettings;
+    readonly ashfoxWater?: { readonly bodyIndex: number; readonly flowSpeed: number };
   } & Readonly<Record<string, unknown>>;
 }
 

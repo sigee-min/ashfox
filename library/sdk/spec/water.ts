@@ -91,76 +91,36 @@ const WATER_MIN_SURFACE_ALPHA = 0.06;
 const WATER_TOKSVIG_DIST_M = 38.0;
 const WATER_TOKSVIG_ROUGHNESS_GAIN = 0.28;
 
-/** Physically calibrated water body archetypes shared by every engine SDK. */
-export type WaterOpticalPresetId =
-  'alpine_stream' | 'temperate_river' | 'deep_ocean' | 'coastal_shallow';
+/** Closed std water preset ids (`library/std/core/water/presets.ashfox`). */
+export const WATER_PRESET_IDS = [
+  'alpine_stream',
+  'temperate_river',
+  'clear_lake',
+  'murky_pond',
+  'tropical_lagoon',
+  'coastal_shallow',
+  'deep_ocean',
+  'swamp',
+  'urban_fountain',
+] as const;
+export type WaterPresetId = (typeof WATER_PRESET_IDS)[number];
 
-/**
- * Engine-agnostic optical description of a water body.
- *
- * `extinctionPerMeter` is the linear-space Beer-Lambert attenuation coefficient
- * (transmittance = exp(-extinction * depth)); `scatterAlbedo` is the natural
- * in-scatter tint that never collapses to a saturated cyan.
- */
-export interface WaterOpticalPreset {
-  readonly id: WaterOpticalPresetId;
-  readonly extinctionPerMeter: LinearRgb;
-  readonly scatterAlbedo: LinearRgb;
-  readonly fresnelF0: number;
-  readonly fresnelMax: number;
-  readonly minSurfaceAlpha: number;
-  readonly ggxRoughness: number;
-  readonly toksvigDistMeters: number;
-  readonly toksvigRoughnessGain: number;
-  readonly causticStrength: number;
-}
+/** Closed water-body kind taxonomy used by derivation rules and `ResolvedWater`. */
+export const WATER_BODY_KINDS = [
+  'river',
+  'stream',
+  'lake',
+  'pond',
+  'ocean',
+  'waterfall',
+  'fountain',
+  'canal',
+] as const;
+export type WaterBodyKind = (typeof WATER_BODY_KINDS)[number];
 
-const opticalPreset = (
-  id: WaterOpticalPresetId,
-  extinctionPerMeter: LinearRgb,
-  scatterAlbedo: LinearRgb,
-  ggxRoughness: number,
-  causticStrength: number,
-): WaterOpticalPreset =>
-  Object.freeze({
-    id,
-    extinctionPerMeter: Object.freeze([...extinctionPerMeter] as const),
-    scatterAlbedo: Object.freeze([...scatterAlbedo] as const),
-    fresnelF0: WATER_FRESNEL_F0,
-    fresnelMax: WATER_FRESNEL_MAX,
-    minSurfaceAlpha: WATER_MIN_SURFACE_ALPHA,
-    ggxRoughness,
-    toksvigDistMeters: WATER_TOKSVIG_DIST_M,
-    toksvigRoughnessGain: WATER_TOKSVIG_ROUGHNESS_GAIN,
-    causticStrength,
-  });
-
-/** Canonical water optical presets (linear Beer-Lambert spectral extinction per metre). */
-export const WATER_OPTICAL_PRESETS: Readonly<Record<WaterOpticalPresetId, WaterOpticalPreset>> =
-  Object.freeze({
-    alpine_stream: opticalPreset(
-      'alpine_stream',
-      [0.46, 0.085, 0.045],
-      [0.02, 0.032, 0.03],
-      0.04,
-      0.55,
-    ),
-    temperate_river: opticalPreset(
-      'temperate_river',
-      [0.62, 0.28, 0.24],
-      [0.06, 0.052, 0.03],
-      0.06,
-      0.35,
-    ),
-    deep_ocean: opticalPreset('deep_ocean', [0.48, 0.072, 0.032], [0.004, 0.012, 0.03], 0.08, 0.15),
-    coastal_shallow: opticalPreset(
-      'coastal_shallow',
-      [0.7, 0.3, 0.34],
-      [0.03, 0.05, 0.038],
-      0.05,
-      0.6,
-    ),
-  });
+/** Closed foam surface styles carried on `ResolvedWater`. */
+export const WATER_FOAM_STYLES = ['none', 'contact', 'surf', 'rapids'] as const;
+export type WaterFoamStyle = (typeof WATER_FOAM_STYLES)[number];
 
 /** Three.js / Unity / Godot layer index excluded from planar reflection passes (`1 << 1`). */
 export const ASHFOX_REFL_DETAIL_LAYER = 1;
@@ -220,10 +180,10 @@ export const WORLD_WATER_TUNING: WaterTuningSpec = Object.freeze({
   fresnelF0: WATER_FRESNEL_F0,
   fresnelMax: WATER_FRESNEL_MAX,
   minSurfaceAlpha: WATER_MIN_SURFACE_ALPHA,
-  extinctionPerMeter: WATER_OPTICAL_PRESETS.temperate_river.extinctionPerMeter,
-  marineExtinctionPerMeter: WATER_OPTICAL_PRESETS.deep_ocean.extinctionPerMeter,
-  shallowScatter: WATER_OPTICAL_PRESETS.temperate_river.scatterAlbedo,
-  deepScatter: WATER_OPTICAL_PRESETS.deep_ocean.scatterAlbedo,
+  extinctionPerMeter: Object.freeze([0.62, 0.28, 0.24] as const),
+  marineExtinctionPerMeter: Object.freeze([0.48, 0.072, 0.032] as const),
+  shallowScatter: Object.freeze([0.06, 0.052, 0.03] as const),
+  deepScatter: Object.freeze([0.004, 0.012, 0.03] as const),
   sssTint: Object.freeze([0.05, 0.085, 0.075] as const),
   planarReflDistort: 0.042,
   planarValidMinM: 0.15,

@@ -278,6 +278,7 @@ export const buildWorldManifestJson = (
     ...manifestNetworkFields(product),
     waterfalls: product.waterfalls,
     lakes: product.lakes,
+    water: product.water,
     crossings: product.crossings,
     bridges: product.bridges,
     pois: product.pois,
@@ -411,6 +412,7 @@ export const buildChunkMaterials = (
   aoStrength: number = DEFAULT_ASHFOX_SETTINGS.world.aoStrength,
   hasCascades = false,
   includeNormal = true,
+  waterBodyIndex = 0,
 ) => {
   const slots = chunkTextureSlotLayout(includeNormal);
   const materials: GltfMaterial[] = [
@@ -427,6 +429,7 @@ export const buildChunkMaterials = (
         waterIdx,
         waterSettings,
         hasCascades,
+        waterBodyIndex,
       )
     : null;
   const waterMatIdx = water ? materials.push(water.material) - 1 : -1;

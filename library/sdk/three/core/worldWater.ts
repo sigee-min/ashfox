@@ -5,23 +5,16 @@ import {
   WORLD_WATER_TUNING,
   type WaterTuningSpec,
 } from '../../spec/water';
+import type { ResolvedWater } from '../../spec/worldManifest';
 import { threeAdapter } from './adapter';
 import type { AshfoxExportedWaterConfig } from './worldTypes';
 
 type WaterRgb = readonly [number, number, number];
 
-/** Optional per-body optical overrides (e.g. a spec optical preset); defaults follow the water tuning. */
-interface WaterOpticalOverrides {
-  readonly shallowCol?: WaterRgb;
-  readonly deepCol?: WaterRgb;
-  readonly absorbCoeff?: WaterRgb;
-  readonly sssTint?: WaterRgb;
-}
-
 interface WaterShaderOptions {
   readonly waterTuning?: WaterTuningSpec;
   readonly atmoTuning?: AtmoTuningSpec;
-  readonly optics?: WaterOpticalOverrides;
+  readonly resolved?: ResolvedWater;
   readonly hasSkyExposure?: boolean;
   readonly hasSkyAccess?: boolean;
   readonly hasDepth?: boolean;
@@ -31,14 +24,31 @@ const rgbUniform = (value: WaterRgb): THREE.IUniform<THREE.Vector3> => ({
   value: new THREE.Vector3(value[0], value[1], value[2]),
 });
 
+function resolveWaterTuning(opts?: WaterShaderOptions): WaterTuningSpec {
+  const base = opts?.waterTuning ?? WORLD_WATER_TUNING;
+  const resolved: ResolvedWater | undefined = opts?.resolved;
+  if (!resolved) return base;
+  return {
+    ...base,
+    fresnelF0: resolved.fresnelF0,
+    fresnelMax: resolved.fresnelMax,
+    minSurfaceAlpha: resolved.minSurfaceAlpha,
+    roughness: resolved.ggxRoughness,
+    toksvigDistMeters: resolved.toksvigDistMeters,
+    toksvigRoughnessGain: resolved.toksvigRoughnessGain,
+  };
+}
+
 function buildWaterOpticsUniforms(opts?: WaterShaderOptions): Record<string, THREE.IUniform> {
   const water = opts?.waterTuning ?? WORLD_WATER_TUNING;
-  const optics = opts?.optics;
+  const resolved: ResolvedWater | undefined = opts?.resolved;
   return {
-    uWaterShallowCol: rgbUniform(optics?.shallowCol ?? water.shallowScatter),
-    uWaterDeepCol: rgbUniform(optics?.deepCol ?? water.deepScatter),
-    uWaterAbsorbCoeff: rgbUniform(optics?.absorbCoeff ?? water.extinctionPerMeter),
-    uWaterSssTint: rgbUniform(optics?.sssTint ?? water.sssTint),
+    uWaterShallowCol: rgbUniform(resolved ? resolved.scatterAlbedo : water.shallowScatter),
+    uWaterDeepCol: rgbUniform(water.deepScatter),
+    uWaterAbsorbCoeff: rgbUniform(
+      resolved ? resolved.extinctionPerMeter : water.extinctionPerMeter,
+    ),
+    uWaterSssTint: rgbUniform(water.sssTint),
   };
 }
 
@@ -76,16 +86,19 @@ export function applyWaterEnvMap(
 export function applyWaterUniformConfig(
   uniforms: Record<string, THREE.IUniform>,
   cfg?: AshfoxExportedWaterConfig,
+  resolved?: ResolvedWater,
 ): void {
   const d = WORLD_WATER_DEFAULT_SETTINGS;
-  uniforms.uFlowSpeed!.value = typeof cfg?.flowSpeed === 'number' ? cfg.flowSpeed : d.flowSpeed;
-  uniforms.uClarity!.value = typeof cfg?.clarity === 'number' ? cfg.clarity : d.clarity;
-  uniforms.uWaveHeight!.value = typeof cfg?.waveHeight === 'number' ? cfg.waveHeight : d.waveHeight;
-  uniforms.uRefraction!.value = typeof cfg?.refraction === 'number' ? cfg.refraction : d.refraction;
-  uniforms.uFoamStrength!.value =
-    typeof cfg?.foamStrength === 'number' ? cfg.foamStrength : d.foamStrength;
-  uniforms.uCausticsStrength!.value =
-    typeof cfg?.causticsStrength === 'number' ? cfg.causticsStrength : d.causticsStrength;
+  const flowBase = resolved ? resolved.flowSpeedScale : d.flowSpeed;
+  uniforms.uFlowSpeed!.value =
+    typeof cfg?.flowSpeed === 'number'
+      ? cfg.flowSpeed * (resolved ? resolved.flowSpeedScale : 1)
+      : flowBase;
+  uniforms.uClarity!.value = resolved ? resolved.clarity : d.clarity;
+  uniforms.uWaveHeight!.value = resolved ? resolved.waveScale : d.waveHeight;
+  uniforms.uRefraction!.value = resolved ? resolved.refractionStrength : d.refraction;
+  uniforms.uFoamStrength!.value = resolved ? resolved.foamStrength : d.foamStrength;
+  uniforms.uCausticsStrength!.value = resolved ? resolved.causticStrength : d.causticsStrength;
   uniforms.uGodRayStrength!.value =
     typeof cfg?.godRayStrength === 'number' ? cfg.godRayStrength : d.godRayStrength;
   uniforms.uUnderwaterClarity!.value =
@@ -93,7 +106,7 @@ export function applyWaterUniformConfig(
 }
 
 function buildWorldWaterFragmentShader(opts?: WaterShaderOptions): string {
-  const water = opts?.waterTuning ?? WORLD_WATER_TUNING;
+  const water = resolveWaterTuning(opts);
   const atmo = opts?.atmoTuning ?? WORLD_ATMO_TUNING;
   return `${threeAdapter().shaders.waterHeader(water, atmo)}${threeAdapter().shaders.worldWaterFrag}`;
 }
@@ -163,7 +176,7 @@ export function createAshfoxWaterMaterial(
       ...buildWaterOpticsUniforms(opts),
     },
   });
-  applyWaterUniformConfig(mat.uniforms, cfg);
+  applyWaterUniformConfig(mat.uniforms, cfg, opts?.resolved);
   applyWaterEnvMap(mat.uniforms, extractWaterEnvMap(meshes));
   mat.name = 'world_water';
   return mat;

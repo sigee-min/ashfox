@@ -19,6 +19,7 @@ import { createAshfoxWorldAtmosphere } from './worldAtmo';
 import {
   bindChunkWaterMeshes,
   registerWaterPostEntries,
+  resolveWaterBody,
   unregisterWaterPostEntries,
 } from './worldFlora';
 import { createWorldLifeController } from './worldLife';
@@ -94,6 +95,7 @@ function createWorldHandle(
     },
     ...(manifest.cameraSpawn ? { cameraSpawn: manifest.cameraSpawn } : {}),
     ...(manifest.atmosphere ? { atmosphere: manifest.atmosphere } : {}),
+    ...(manifest.water ? { water: manifest.water } : {}),
     seaLevel: manifest.seaLevel,
     worldState: manifest.worldState,
   };
@@ -146,6 +148,7 @@ function createWorldHandle(
   const floraClones = new Map<THREE.Material, THREE.Material>();
 
   const syncWaterBinding = (): void => {
+    const resolved = resolveWaterBody(manifest.water, exportedWaterCfg);
     const activeMat =
       customWaterMat ??
       (waterMeshes.size > 0
@@ -153,11 +156,14 @@ function createWorldHandle(
             hasSkyExposure: false,
             hasSkyAccess: false,
             hasDepth: false,
+            ...(resolved ? { resolved } : {}),
           }))
         : null);
     if (activeMat) {
       if (!customWaterMat && ownedWaterMat) {
-        if (exportedWaterCfg) applyWaterUniformConfig(ownedWaterMat.uniforms, exportedWaterCfg);
+        if (exportedWaterCfg || resolved) {
+          applyWaterUniformConfig(ownedWaterMat.uniforms, exportedWaterCfg, resolved);
+        }
         if (!ownedWaterMat.uniforms.uRippleMap!.value) {
           const tex = extractWaterRippleMap(waterMeshes);
           if (tex) {

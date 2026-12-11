@@ -4,6 +4,7 @@ import type { RawDeclaredOutput } from '../directory/declarations';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
 import type { SourceSpan } from '../source/contract';
 import type { LookPresetId } from '../../../../../library/sdk/spec/look';
+import type { WaterFoamStyle, WaterPresetId } from '../../../../../library/sdk/spec/water';
 import type { WorldBoulevardSpec } from './boulevard/contract';
 import type { WorldZoneSpec } from './zone/contract';
 
@@ -445,6 +446,27 @@ export interface WorldLandmarkSpec {
   readonly visibilityFrom: readonly (readonly [number, number, number])[];
 }
 
+export interface WorldWaterOverrideSpec {
+  readonly preset?: WaterPresetId;
+  readonly clarity?: number;
+  readonly refractionStrength?: number;
+  readonly causticStrength?: number;
+  readonly foamStyle?: WaterFoamStyle;
+  readonly foamStrength?: number;
+  readonly foamBandWidthM?: number;
+  readonly foamPersistenceS?: number;
+  readonly waveScale?: number;
+  readonly choppiness?: number;
+  readonly flowSpeedScale?: number;
+  readonly ggxRoughness?: number;
+  readonly minSurfaceAlpha?: number;
+  readonly span: SourceSpan;
+}
+
+export interface WorldWaterBodyOverrideSpec extends WorldWaterOverrideSpec {
+  readonly bodyId: string;
+}
+
 export interface WorldSourceUnit {
   readonly kind: 'world';
   readonly id: string;
@@ -454,6 +476,8 @@ export interface WorldSourceUnit {
   readonly terrain: WorldTerrainSpec;
   readonly look: WorldLookSpec;
   readonly camera?: CameraOverrides;
+  readonly water?: WorldWaterOverrideSpec;
+  readonly waterBodies?: readonly WorldWaterBodyOverrideSpec[];
   readonly regions: readonly WorldRegionSpec[];
   readonly settlements: readonly WorldSettlementSpec[];
   readonly roads: readonly WorldRoadSpec[];

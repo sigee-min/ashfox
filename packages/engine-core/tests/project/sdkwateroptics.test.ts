@@ -9,10 +9,11 @@ import {
   type ShaderCoreModule,
 } from '../../../../library/sdk/shader-core/emit';
 import {
-  WATER_OPTICAL_PRESETS,
+  WATER_PRESET_IDS,
   WORLD_ATMO_TUNING,
   WORLD_WATER_TUNING,
 } from '../../../../library/sdk/spec';
+import { testWorldWater } from '../support/look';
 import { createAshfoxWaterMaterial } from '../../../../library/sdk/three/adapters/v185';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 
@@ -115,38 +116,39 @@ for (const [rel, dialect] of WATER_SHADERS) {
   assert.match(frag, /vec3 sunIrrad = ashfoxSunIrradiance\(uSunColor, L\.y\) \* skyAccess;/);
 }
 
-// 3. Spec SSOT: presets, Fresnel/alpha bounds, tuning derived from presets, restrained grade.
+// 3. Std water presets SSOT: presets, Fresnel/alpha bounds, tuning parity, restrained grade.
 {
-  assert.deepEqual(Object.keys(WATER_OPTICAL_PRESETS).sort(), [
-    'alpine_stream',
-    'coastal_shallow',
-    'deep_ocean',
-    'temperate_river',
-  ]);
-  for (const preset of Object.values(WATER_OPTICAL_PRESETS)) {
+  const waterLib = testWorldWater('sdkwateroptics.ashfox');
+  assert.deepEqual(Object.keys(waterLib.presets).sort(), [...WATER_PRESET_IDS].sort());
+  for (const id of ['alpine_stream', 'coastal_shallow', 'deep_ocean', 'temperate_river'] as const) {
+    const preset = waterLib.presets[id];
     assert.equal(preset.fresnelMax, WORLD_WATER_TUNING.fresnelMax);
     assert.equal(preset.minSurfaceAlpha, WORLD_WATER_TUNING.minSurfaceAlpha);
     assert.equal(preset.toksvigDistMeters, WORLD_WATER_TUNING.toksvigDistMeters);
     assert.equal(preset.toksvigRoughnessGain, WORLD_WATER_TUNING.toksvigRoughnessGain);
     const [r, g, b] = preset.scatterAlbedo;
-    assert.ok(Math.max(r, g, b) - Math.min(r, g, b) < 0.05, `${preset.id} scatter is desaturated`);
+    assert.ok(
+      Math.max(r, g, b) - Math.min(r, g, b) < 0.05,
+      `${preset.preset} scatter is desaturated`,
+    );
   }
   assert.equal(WORLD_WATER_TUNING.fresnelF0, 0.02);
   assert.equal(WORLD_WATER_TUNING.fresnelMax, 0.96);
   assert.equal(WORLD_WATER_TUNING.minSurfaceAlpha, 0.06);
-  assert.equal(
+  assert.deepEqual(
     WORLD_WATER_TUNING.extinctionPerMeter,
-    WATER_OPTICAL_PRESETS.temperate_river.extinctionPerMeter,
+    waterLib.presets.temperate_river.extinctionPerMeter,
   );
-  assert.equal(
+  assert.deepEqual(
     WORLD_WATER_TUNING.marineExtinctionPerMeter,
-    WATER_OPTICAL_PRESETS.deep_ocean.extinctionPerMeter,
+    waterLib.presets.deep_ocean.extinctionPerMeter,
   );
   assert.equal(WORLD_ATMO_TUNING.gradeVibrance, 0.08);
 }
 
-// 4. Three.js optical override uniforms default to the tuning and accept preset overrides.
+// 4. Three.js optical override uniforms default to the tuning and accept ResolvedWater overrides.
 {
+  const waterLib = testWorldWater('sdkwateroptics.ashfox');
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial());
   const defaults = createAshfoxWaterMaterial(new Set([mesh]));
   const rgb = (name: string, mat = defaults) =>
@@ -157,13 +159,8 @@ for (const [rel, dialect] of WATER_SHADERS) {
   assert.deepEqual(rgb('uWaterSssTint'), [...WORLD_WATER_TUNING.sssTint]);
   assert.match(defaults.fragmentShader, /#define ASHFOX_WATER_MIN_ALPHA 0\.06\n/);
   assert.match(defaults.fragmentShader, /#define ASHFOX_FRESNEL_MAX 0\.96\n/);
-  const alpine = WATER_OPTICAL_PRESETS.alpine_stream;
-  const overridden = createAshfoxWaterMaterial(new Set([mesh]), undefined, {
-    optics: {
-      absorbCoeff: alpine.extinctionPerMeter,
-      shallowCol: alpine.scatterAlbedo,
-    },
-  });
+  const alpine = { id: 'river_0', kind: 'stream' as const, ...waterLib.presets.alpine_stream };
+  const overridden = createAshfoxWaterMaterial(new Set([mesh]), undefined, { resolved: alpine });
   assert.deepEqual(rgb('uWaterAbsorbCoeff', overridden), [...alpine.extinctionPerMeter]);
   assert.deepEqual(rgb('uWaterShallowCol', overridden), [...alpine.scatterAlbedo]);
   assert.deepEqual(rgb('uWaterDeepCol', overridden), [...WORLD_WATER_TUNING.deepScatter]);

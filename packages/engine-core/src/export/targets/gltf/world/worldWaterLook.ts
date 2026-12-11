@@ -291,6 +291,7 @@ const buildWaterMaterial = (
   water: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
   doubleSided = true,
   name = 'world_water',
+  bodyIndex = 0,
 ): GltfMaterial => ({
   name,
   pbrMetallicRoughness: {
@@ -308,14 +309,8 @@ const buildWaterMaterial = (
   doubleSided,
   extras: {
     ashfoxWater: {
+      bodyIndex,
       flowSpeed: water.flowSpeed,
-      clarity: water.clarity,
-      waveHeight: water.waveHeight,
-      refraction: water.refraction,
-      foamStrength: water.foamStrength,
-      causticsStrength: water.causticsStrength,
-      godRayStrength: water.godRayStrength,
-      underwaterClarity: water.underwaterClarity,
     },
   },
 });
@@ -337,10 +332,19 @@ export const buildWaterMaterialSlots = (
   imageIndex: number,
   water: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
   includeCascade = false,
+  bodyIndex = 0,
 ): WaterMaterialSlots => ({
-  material: buildWaterMaterial(textureIndex, water, true, 'world_water'),
+  material: buildWaterMaterial(textureIndex, water, true, 'world_water', bodyIndex),
   ...(includeCascade
-    ? { cascadeMaterial: buildWaterMaterial(textureIndex, water, false, 'world_water_cascade') }
+    ? {
+        cascadeMaterial: buildWaterMaterial(
+          textureIndex,
+          water,
+          false,
+          'world_water_cascade',
+          bodyIndex,
+        ),
+      }
     : {}),
   image: {
     bufferView: writer.addBufferView(waterRippleNormalPng()),

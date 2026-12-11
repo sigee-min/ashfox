@@ -25,6 +25,14 @@ import {
 } from './ambient.ts';
 import { readResolvedCamera, type ResolvedCamera } from './camera.ts';
 import {
+  WATER_BODY_KINDS,
+  WATER_FOAM_STYLES,
+  WATER_PRESET_IDS,
+  type WaterBodyKind,
+  type WaterFoamStyle,
+  type WaterPresetId,
+} from './water.ts';
+import {
   isWireRecord,
   wireOptional,
   wireRecordError,
@@ -58,11 +66,7 @@ export const worldChunkFile = (
   file: keyof typeof WORLD_CHUNK_FILES,
 ): string => `chunks/c_${cx}_${cz}${WORLD_CHUNK_FILES[file]}`;
 
-/**
- * Humanoid resident archetype ids, sorted; a world imports the model unit providing each id.
- * Every `worldState.life.residents[].archetype` names one, and `worldState.life.archetypes`
- * lists the sorted unique set a world references.
- */
+/** Humanoid resident archetype ids, sorted; every `worldState.life.residents[].archetype` names one. */
 export const WORLD_NPC_ARCHETYPES = [
   'npc_commuter_casual',
   'npc_commuter_coat',
@@ -154,6 +158,7 @@ export const WORLD_MANIFEST_WIRE = {
   caves: wireOptional('list'),
   waterfalls: wireOptional('list'),
   lakes: wireOptional('list'),
+  water: wireOptional('list'),
   crossings: wireOptional('list'),
   bridges: wireOptional('list'),
   pois: wireOptional('list'),
@@ -215,6 +220,56 @@ const WORLD_ATMOSPHERE_MIST_WIRE = {
   altitude: wireRequired('finite'),
   density: wireRequired('finite'),
 } as const satisfies WireTable;
+
+/** Closed key set of one `water[]` entry (`ResolvedWater`). */
+export const WORLD_WATER_WIRE = {
+  id: wireRequired('text'),
+  kind: wireRequired('enum', WATER_BODY_KINDS),
+  preset: wireRequired('enum', WATER_PRESET_IDS),
+  extinctionPerMeter: wireRequired('vec3'),
+  scatterAlbedo: wireRequired('vec3'),
+  fresnelF0: wireRequired('nonneg'),
+  fresnelMax: wireRequired('nonneg'),
+  minSurfaceAlpha: wireRequired('nonneg'),
+  ggxRoughness: wireRequired('nonneg'),
+  toksvigDistMeters: wireRequired('positive'),
+  toksvigRoughnessGain: wireRequired('nonneg'),
+  refractionStrength: wireRequired('nonneg'),
+  causticStrength: wireRequired('nonneg'),
+  foamStyle: wireRequired('enum', WATER_FOAM_STYLES),
+  foamStrength: wireRequired('nonneg'),
+  foamBandWidthM: wireRequired('nonneg'),
+  foamPersistenceS: wireRequired('nonneg'),
+  waveScale: wireRequired('nonneg'),
+  choppiness: wireRequired('nonneg'),
+  flowSpeedScale: wireRequired('nonneg'),
+  clarity: wireRequired('nonneg'),
+} as const satisfies WireTable;
+
+/** Closed resolved water-body look record emitted once per body into manifest `water[]`. */
+export interface ResolvedWater {
+  readonly id: string;
+  readonly kind: WaterBodyKind;
+  readonly preset: WaterPresetId;
+  readonly extinctionPerMeter: readonly [number, number, number];
+  readonly scatterAlbedo: readonly [number, number, number];
+  readonly fresnelF0: number;
+  readonly fresnelMax: number;
+  readonly minSurfaceAlpha: number;
+  readonly ggxRoughness: number;
+  readonly toksvigDistMeters: number;
+  readonly toksvigRoughnessGain: number;
+  readonly refractionStrength: number;
+  readonly causticStrength: number;
+  readonly foamStyle: WaterFoamStyle;
+  readonly foamStrength: number;
+  readonly foamBandWidthM: number;
+  readonly foamPersistenceS: number;
+  readonly waveScale: number;
+  readonly choppiness: number;
+  readonly flowSpeedScale: number;
+  readonly clarity: number;
+}
 
 /** Closed key set of one `worldState.life.ambientPresets[id]` entry. */
 const WORLD_AMBIENT_PRESET_WIRE = {
@@ -351,6 +406,7 @@ export interface WorldManifestWire {
   readonly heightMax: number;
   readonly atmosphere?: WorldAtmosphereWire;
   readonly previews?: readonly { readonly name: string; readonly camera: ResolvedCamera }[];
+  readonly water?: readonly ResolvedWater[];
   readonly horizonFile?: string;
   readonly canopyFile?: string;
   readonly textureFiles?: readonly string[];
@@ -568,12 +624,26 @@ const checkWorldCameraRecords = (doc: Readonly<Record<string, unknown>>): void =
   }
 };
 
+const checkWorldWater = (water: unknown): void => {
+  if (water === undefined) return;
+  if (!Array.isArray(water)) failWorldWire('water must be a list');
+  const seen = new Set<string>();
+  (water as readonly unknown[]).forEach((entry, i) => {
+    const rec = checkWireRecord(entry, WORLD_WATER_WIRE, `water[${i}]`, true);
+    const id = String(rec.id);
+    if (seen.has(id)) failWorldWire(`water[${i}] duplicates id "${id}"`);
+    seen.add(id);
+    if (Number(rec.clarity) > 1) failWorldWire(`water[${i}].clarity must be in [0, 1]`);
+  });
+};
+
 function assertWorldManifest(value: unknown): asserts value is WorldManifestWire {
   const doc = checkWireRecord(value, WORLD_MANIFEST_WIRE, 'manifest', true);
   checkWorldGrid(doc);
   checkWorldCameraRecords(doc);
   checkWorldStages(doc.worldState);
   checkWorldAtmosphere(doc.atmosphere);
+  checkWorldWater(doc.water);
   checkWorldLife(doc.worldState);
   const bin = checkWireRecord(doc.heightBin, WORLD_HEIGHT_BIN_WIRE, 'heightBin', true);
   if (Number(bin.decodeMax) <= Number(bin.decodeMin))

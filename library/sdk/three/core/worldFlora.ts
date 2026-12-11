@@ -5,6 +5,7 @@ import {
   ASHFOX_WATER_COMPOSITE_LAYER,
   WORLD_WATER_TUNING,
 } from '../../spec/water';
+import type { ResolvedWater } from '../../spec/worldManifest';
 import type { AshfoxExportedWaterConfig } from './worldTypes';
 
 const floraChunks = () => threeAdapter().shaders.flora;
@@ -46,14 +47,8 @@ export function readExportedWaterConfig(
     const raw = (m?.userData as { ashfoxWater?: Record<string, unknown> } | undefined)?.ashfoxWater;
     if (!raw || typeof raw !== 'object') continue;
     return {
+      ...(typeof raw.bodyIndex === 'number' ? { bodyIndex: raw.bodyIndex } : {}),
       ...(typeof raw.flowSpeed === 'number' ? { flowSpeed: raw.flowSpeed } : {}),
-      ...(typeof raw.clarity === 'number' ? { clarity: raw.clarity } : {}),
-      ...(typeof raw.waveHeight === 'number' ? { waveHeight: raw.waveHeight } : {}),
-      ...(typeof raw.refraction === 'number' ? { refraction: raw.refraction } : {}),
-      ...(typeof raw.foamStrength === 'number' ? { foamStrength: raw.foamStrength } : {}),
-      ...(typeof raw.causticsStrength === 'number'
-        ? { causticsStrength: raw.causticsStrength }
-        : {}),
       ...(typeof raw.godRayStrength === 'number' ? { godRayStrength: raw.godRayStrength } : {}),
       ...(typeof raw.underwaterClarity === 'number'
         ? { underwaterClarity: raw.underwaterClarity }
@@ -61,6 +56,16 @@ export function readExportedWaterConfig(
     };
   }
   return undefined;
+}
+
+/** Resolves the `ResolvedWater` entry for a chunk water material from manifest `water[]`. */
+export function resolveWaterBody(
+  bodies: readonly ResolvedWater[] | undefined,
+  cfg?: AshfoxExportedWaterConfig,
+): ResolvedWater | undefined {
+  if (!bodies || bodies.length === 0) return undefined;
+  const idx = cfg?.bodyIndex ?? 0;
+  return bodies[idx] ?? bodies[0];
 }
 
 export function bindChunkWaterMeshes(

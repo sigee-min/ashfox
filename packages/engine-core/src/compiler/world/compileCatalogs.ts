@@ -8,6 +8,7 @@ import type { WorldStructureCatalog, WorldStructureRef } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
 import type { ResolvedLook } from '../../../../../library/sdk/spec/look';
 import type { ResolvedWorldAmbient } from './ambientDesign';
+import type { ResolvedWorldWaterLibrary } from './waterLook';
 
 const serializeWorldStructures = (
   catalog: WorldStructureCatalog,
@@ -57,4 +58,6 @@ export interface WorldCompileInputs {
   readonly cameraResolver: CameraResolver;
   /** Resolved `std/core/vfx/ambient` presets and attachment rules (`resolveWorldAmbient`). */
   readonly ambient: ResolvedWorldAmbient;
+  /** Resolved `std/core/water/presets` presets and derivation rules (`resolveWorldWaterModule`). */
+  readonly water: ResolvedWorldWaterLibrary;
 }

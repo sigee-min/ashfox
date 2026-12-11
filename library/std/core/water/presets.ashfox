@@ -1,0 +1,273 @@
+ashfox 1
+// Std water presets and kind x biome x setting derivation rules: the single authority for water
+// optics and surface style across every world and engine SDK. Every world depends on this module
+// implicitly; a world or water body may override preset or fields via `water { ... }`.
+module presets {
+  // Cold mountain stream: clear high-gradient flow with rapids foam and crisp caustics.
+  export design AlpineStream {
+    extinction_r: ratio = 0.46;
+    extinction_g: ratio = 0.085;
+    extinction_b: ratio = 0.045;
+    scatter_r: ratio = 0.02;
+    scatter_g: ratio = 0.032;
+    scatter_b: ratio = 0.03;
+    fresnel_f0: ratio = 0.02;
+    fresnel_max: ratio = 0.96;
+    min_surface_alpha: ratio = 0.06;
+    ggx_roughness: ratio = 0.04;
+    toksvig_dist_m: ratio = 38;
+    toksvig_roughness_gain: ratio = 0.28;
+    refraction_strength: ratio = 0.5;
+    caustic_strength: ratio = 0.55;
+    foam_style: string = "rapids";
+    foam_strength: ratio = 0.75;
+    foam_band_width_m: ratio = 0.42;
+    foam_persistence_s: ratio = 2.2;
+    wave_scale: ratio = 0.85;
+    choppiness: ratio = 0.45;
+    flow_speed_scale: ratio = 1.35;
+    clarity: ratio = 0.88;
+  }
+
+  // Temperate lowland river: balanced silt attenuation with contact shore foam.
+  export design TemperateRiver {
+    extinction_r: ratio = 0.62;
+    extinction_g: ratio = 0.28;
+    extinction_b: ratio = 0.24;
+    scatter_r: ratio = 0.06;
+    scatter_g: ratio = 0.052;
+    scatter_b: ratio = 0.03;
+    fresnel_f0: ratio = 0.02;
+    fresnel_max: ratio = 0.96;
+    min_surface_alpha: ratio = 0.06;
+    ggx_roughness: ratio = 0.06;
+    toksvig_dist_m: ratio = 38;
+    toksvig_roughness_gain: ratio = 0.28;
+    refraction_strength: ratio = 0.5;
+    caustic_strength: ratio = 0.35;
+    foam_style: string = "contact";
+    foam_strength: ratio = 0.65;
+    foam_band_width_m: ratio = 0.38;
+    foam_persistence_s: ratio = 1.8;
+    wave_scale: ratio = 1;
+    choppiness: ratio = 0.35;
+    flow_speed_scale: ratio = 1;
+    clarity: ratio = 0.7;
+  }
+
+  // Calm clear freshwater lake: low roughness, subtle contact foam and clear shallows.
+  export design ClearLake {
+    extinction_r: ratio = 0.48;
+    extinction_g: ratio = 0.14;
+    extinction_b: ratio = 0.09;
+    scatter_r: ratio = 0.028;
+    scatter_g: ratio = 0.045;
+    scatter_b: ratio = 0.042;
+    fresnel_f0: ratio = 0.02;
+    fresnel_max: ratio = 0.96;
+    min_surface_alpha: ratio = 0.06;
+    ggx_roughness: ratio = 0.04;
+    toksvig_dist_m: ratio = 38;
+    toksvig_roughness_gain: ratio = 0.28;
+    refraction_strength: ratio = 0.52;
+    caustic_strength: ratio = 0.5;
+    foam_style: string = "contact";
+    foam_strength: ratio = 0.35;
+    foam_band_width_m: ratio = 0.26;
+    foam_persistence_s: ratio = 1.4;
+    wave_scale: ratio = 0.7;
+    choppiness: ratio = 0.2;
+    flow_speed_scale: ratio = 0.35;
+    clarity: ratio = 0.84;
+  }
+
+  // Still silt-rich pond: strong attenuation, warm-olive scatter and minimal waves.
+  export design MurkyPond {
+    extinction_r: ratio = 1.15;
+    extinction_g: ratio = 0.72;
+    extinction_b: ratio = 0.95;
+    scatter_r: ratio = 0.075;
+    scatter_g: ratio = 0.068;
+    scatter_b: ratio = 0.032;
+    fresnel_f0: ratio = 0.02;
+    fresnel_max: ratio = 0.96;
+    min_surface_alpha: ratio = 0.1;
+    ggx_roughness: ratio = 0.07;
+    toksvig_dist_m: ratio = 38;
+    toksvig_roughness_gain: ratio = 0.28;
+    refraction_strength: ratio = 0.35;
+    caustic_strength: ratio = 0.1;
+    foam_style: string = "contact";
+    foam_strength: ratio = 0.2;
+    foam_band_width_m: ratio = 0.2;
+    foam_persistence_s: ratio = 1.2;
+    wave_scale: ratio = 0.45;
+    choppiness: ratio = 0.12;
+    flow_speed_scale: ratio = 0.15;
+    clarity: ratio = 0.32;
+  }
+
+  // Sunlit tropical lagoon: bright turquoise scatter, strong caustics and sandy surf.
+  export design TropicalLagoon {
+    extinction_r: ratio = 0.52;
+    extinction_g: ratio = 0.11;
+    extinction_b: ratio = 0.08;
+    scatter_r: ratio = 0.025;
+    scatter_g: ratio = 0.075;
+    scatter_b: ratio = 0.068;
+    fresnel_f0: ratio = 0.02;
+    fresnel_max: ratio = 0.96;
+    min_surface_alpha: ratio = 0.05;
+    ggx_roughness: ratio = 0.045;
+    toksvig_dist_m: ratio = 38;
+    toksvig_roughness_gain: ratio = 0.28;
+    refraction_strength: ratio = 0.58;
+    caustic_strength: ratio = 0.72;
+    foam_style: string = "surf";
+    foam_strength: ratio = 0.55;
+    foam_band_width_m: ratio = 0.55;
+    foam_persistence_s: ratio = 2.6;
+    wave_scale: ratio = 0.8;
+    choppiness: ratio = 0.3;
+    flow_speed_scale: ratio = 0.65;
+    clarity: ratio = 0.9;
+  }
+
+  // Coastal shallows: littoral sea-green scatter, breaking shore surf and clear bed caustics.
+  export design CoastalShallow {
+    extinction_r: ratio = 0.7;
+    extinction_g: ratio = 0.3;
+    extinction_b: ratio = 0.34;
+    scatter_r: ratio = 0.03;
+    scatter_g: ratio = 0.05;
+    scatter_b: ratio = 0.038;
+    fresnel_f0: ratio = 0.02;
+    fresnel_max: ratio = 0.96;
+    min_surface_alpha: ratio = 0.06;
+    ggx_roughness: ratio = 0.05;
+    toksvig_dist_m: ratio = 38;
+    toksvig_roughness_gain: ratio = 0.28;
+    refraction_strength: ratio = 0.55;
+    caustic_strength: ratio = 0.6;
+    foam_style: string = "surf";
+    foam_strength: ratio = 0.7;
+    foam_band_width_m: ratio = 0.6;
+    foam_persistence_s: ratio = 2.8;
+    wave_scale: ratio = 1.05;
+    choppiness: ratio = 0.45;
+    flow_speed_scale: ratio = 0.85;
+    clarity: ratio = 0.76;
+  }
+
+  // Open deep ocean: strong red absorption, deep marine scatter and broad swell choppiness.
+  export design DeepOcean {
+    extinction_r: ratio = 0.48;
+    extinction_g: ratio = 0.072;
+    extinction_b: ratio = 0.032;
+    scatter_r: ratio = 0.004;
+    scatter_g: ratio = 0.012;
+    scatter_b: ratio = 0.03;
+    fresnel_f0: ratio = 0.02;
+    fresnel_max: ratio = 0.96;
+    min_surface_alpha: ratio = 0.06;
+    ggx_roughness: ratio = 0.08;
+    toksvig_dist_m: ratio = 38;
+    toksvig_roughness_gain: ratio = 0.28;
+    refraction_strength: ratio = 0.45;
+    caustic_strength: ratio = 0.15;
+    foam_style: string = "surf";
+    foam_strength: ratio = 0.65;
+    foam_band_width_m: ratio = 0.75;
+    foam_persistence_s: ratio = 3.2;
+    wave_scale: ratio = 1.35;
+    choppiness: ratio = 0.65;
+    flow_speed_scale: ratio = 0.9;
+    clarity: ratio = 0.72;
+  }
+
+  // Tannin-stained wetland: heavy extinction, dark olive scatter and calm glassy surface.
+  export design Swamp {
+    extinction_r: ratio = 1.45;
+    extinction_g: ratio = 0.88;
+    extinction_b: ratio = 1.35;
+    scatter_r: ratio = 0.055;
+    scatter_g: ratio = 0.062;
+    scatter_b: ratio = 0.024;
+    fresnel_f0: ratio = 0.02;
+    fresnel_max: ratio = 0.96;
+    min_surface_alpha: ratio = 0.14;
+    ggx_roughness: ratio = 0.09;
+    toksvig_dist_m: ratio = 38;
+    toksvig_roughness_gain: ratio = 0.28;
+    refraction_strength: ratio = 0.25;
+    caustic_strength: ratio = 0.05;
+    foam_style: string = "none";
+    foam_strength: ratio = 0.1;
+    foam_band_width_m: ratio = 0.15;
+    foam_persistence_s: ratio = 0.8;
+    wave_scale: ratio = 0.3;
+    choppiness: ratio = 0.08;
+    flow_speed_scale: ratio = 0.1;
+    clarity: ratio = 0.2;
+  }
+
+  // Civic fountain and lined basin: bright clear water with aerated splash foam.
+  export design UrbanFountain {
+    extinction_r: ratio = 0.42;
+    extinction_g: ratio = 0.14;
+    extinction_b: ratio = 0.11;
+    scatter_r: ratio = 0.035;
+    scatter_g: ratio = 0.058;
+    scatter_b: ratio = 0.062;
+    fresnel_f0: ratio = 0.02;
+    fresnel_max: ratio = 0.96;
+    min_surface_alpha: ratio = 0.06;
+    ggx_roughness: ratio = 0.045;
+    toksvig_dist_m: ratio = 38;
+    toksvig_roughness_gain: ratio = 0.28;
+    refraction_strength: ratio = 0.55;
+    caustic_strength: ratio = 0.65;
+    foam_style: string = "rapids";
+    foam_strength: ratio = 0.8;
+    foam_band_width_m: ratio = 0.3;
+    foam_persistence_s: ratio = 1.5;
+    wave_scale: ratio = 0.6;
+    choppiness: ratio = 0.35;
+    flow_speed_scale: ratio = 1.1;
+    clarity: ratio = 0.86;
+  }
+
+  // Declarative derivation rules: <kind>__<biome_or_climate_or_any>__<settlement_or_wild_or_any>.
+  // Resolved from most specific to least specific; no world id ever appears here.
+  export design DerivationRules {
+    river__alpine_rock__any: string = "alpine_stream";
+    river__snow_peak__any: string = "alpine_stream";
+    river__tundra__any: string = "alpine_stream";
+    river__tropical__any: string = "tropical_lagoon";
+    river__any__any: string = "temperate_river";
+    stream__alpine_rock__any: string = "alpine_stream";
+    stream__snow_peak__any: string = "alpine_stream";
+    stream__tundra__any: string = "alpine_stream";
+    stream__any__any: string = "alpine_stream";
+    lake__alpine_rock__any: string = "clear_lake";
+    lake__snow_peak__any: string = "clear_lake";
+    lake__tundra__any: string = "clear_lake";
+    lake__tropical__wild: string = "tropical_lagoon";
+    lake__temperate_forest__wild: string = "clear_lake";
+    lake__any__any: string = "clear_lake";
+    pond__tropical__wild: string = "swamp";
+    pond__any__settlement: string = "urban_fountain";
+    pond__any__any: string = "murky_pond";
+    ocean__tropical__any: string = "tropical_lagoon";
+    ocean__beach_sand__any: string = "coastal_shallow";
+    ocean__any__settlement: string = "coastal_shallow";
+    ocean__any__any: string = "deep_ocean";
+    waterfall__alpine_rock__any: string = "alpine_stream";
+    waterfall__snow_peak__any: string = "alpine_stream";
+    waterfall__tundra__any: string = "alpine_stream";
+    waterfall__any__any: string = "alpine_stream";
+    fountain__any__any: string = "urban_fountain";
+    canal__any__settlement: string = "urban_fountain";
+    canal__any__any: string = "temperate_river";
+  }
+}

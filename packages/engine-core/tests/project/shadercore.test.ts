@@ -8,8 +8,8 @@ import {
   type ShaderCoreDialect,
   type ShaderCoreModule,
 } from '../../../../library/sdk/shader-core/emit';
-import { WATER_OPTICAL_PRESETS } from '../../../../library/sdk/spec/water';
 import { SURFACE_CLASSES, SURFACE_TUNING } from '../../../../library/sdk/spec/surface';
+import { testWorldWater } from '../support/look';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 
 const CORE_DIR = path.resolve(__dirname, '../../../../library/sdk/shader-core');
@@ -137,18 +137,22 @@ for (const impure of [
   const optics = source('waterOptics');
   const vec = (value: GlslValue): readonly number[] => value as readonly number[];
   const scalar = (value: GlslValue): number => value as number;
-  for (const preset of Object.values(WATER_OPTICAL_PRESETS)) {
+  const waterLib = testWorldWater('shadercore.ashfox');
+  for (const preset of Object.values(waterLib.presets)) {
     let previous = [1, 1, 1];
     for (let depth = 0; depth <= 24; depth += 0.5) {
       const transmit = vec(
         evaluateKernel(optics, 'ashfoxBeerLambert', [[...preset.extinctionPerMeter], depth]),
       );
       transmit.forEach((t, i) => {
-        assert.ok(t <= previous[i]! + 1e-12 && t > 0, `${preset.id} transmit monotonic @${depth}m`);
+        assert.ok(
+          t <= previous[i]! + 1e-12 && t > 0,
+          `${preset.preset} transmit monotonic @${depth}m`,
+        );
       });
       previous = [...transmit];
     }
-    assert.ok(previous[0]! < previous[2]!, `${preset.id} red extinguishes before blue`);
+    assert.ok(previous[0]! < previous[2]!, `${preset.preset} red extinguishes before blue`);
   }
   const sunColor = [1, 0.96, 0.88];
   const sssView = [0, -0.6, 0.8];

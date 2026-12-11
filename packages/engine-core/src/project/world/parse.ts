@@ -45,6 +45,7 @@ import {
 import { parseBridgeBlock, parseCaveBlock, parsePoiBlock } from './parseExtra';
 import { parseBoulevardBlock } from './parseBoulevard';
 import { parseLandmarkBlock, parseZoneBlock } from './parsePlay';
+import { applyWaterBlock, createWaterDraft, type WorldWaterDraft } from './parseWater';
 import { failWorld } from './parseSpec';
 import {
   validateEntryImports,
@@ -62,6 +63,7 @@ interface WorldDraft {
   terrain: ParsedTerrainBlock | null;
   look: ParsedLookBlock | null;
   camera?: WorldSourceUnit['camera'];
+  readonly water: WorldWaterDraft;
   readonly regions: WorldRegionSpec[];
   readonly settlements: WorldSettlementSpec[];
   readonly roads: WorldRoadSpec[];
@@ -118,6 +120,7 @@ const NAMED_BLOCK_HANDLERS: Readonly<
     if (draft.look) failWorld(draft.file, stmt.span, 'single look block', 'duplicate');
     draft.look = parseLookBlock(stmt, draft.file);
   },
+  water: (stmt, draft) => applyWaterBlock(stmt, draft.water, draft.file),
   region: (stmt, draft) => {
     if (draft.regions.length >= WORLD_MAX_REGIONS) {
       failWorld(
@@ -299,6 +302,7 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   entryImports: [],
   terrain: null,
   look: null,
+  water: createWaterDraft(),
   regions: [],
   settlements: [],
   roads: [],
@@ -469,7 +473,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
   validateEntryImports(entryImports, draft.settlements, draft.boulevards, file);
   const fallbackSpan = top.span;
   validateWorldBounds(
-    { ...draft, terrain, regions, look },
+    { ...draft, terrain, regions, look, water: draft.water.world ?? undefined },
     file,
     (item) => ITEM_SPANS.get(item) ?? fallbackSpan,
   );
@@ -482,6 +486,8 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     terrain,
     look,
     ...(draft.camera ? { camera: draft.camera } : {}),
+    ...(draft.water.world ? { water: draft.water.world } : {}),
+    ...(draft.water.bodies.length > 0 ? { waterBodies: draft.water.bodies } : {}),
     regions,
     settlements: draft.settlements,
     roads: draft.roads,

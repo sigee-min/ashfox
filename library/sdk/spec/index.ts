@@ -43,13 +43,17 @@ export {
 export {
   ASHFOX_REFL_DETAIL_LAYER,
   ASHFOX_WATER_COMPOSITE_LAYER,
-  WATER_OPTICAL_PRESETS,
+  WATER_BODY_KINDS,
+  WATER_FOAM_STYLES,
+  WATER_PRESET_IDS,
   WORLD_WATER_DEFAULT_SETTINGS,
   WORLD_WATER_TUNING,
-  type WaterOpticalPreset,
-  type WaterOpticalPresetId,
+  type WaterBodyKind,
+  type WaterFoamStyle,
+  type WaterPresetId,
   type WaterTuningSpec,
 } from './water.ts';
+export { WORLD_WATER_WIRE, type ResolvedWater } from './worldManifest.ts';
 export {
   DEFAULT_WETNESS_STATE,
   WETNESS_DYNAMICS,

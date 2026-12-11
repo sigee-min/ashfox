@@ -4,11 +4,13 @@ import {
   ASHFOX_WATER_COMPOSITE_LAYER,
   WORLD_WATER_DEFAULT_SETTINGS,
 } from '../../spec/water';
+import type { ResolvedWater } from '../../spec/worldManifest';
 import {
   assignLoaderReflectionLayers,
   isWorldWaterMesh,
   readExportedWaterConfig,
   registerWaterPostEntries,
+  resolveWaterBody,
   unregisterWaterPostEntries,
 } from './worldFlora';
 import type { AshfoxExportedWaterConfig, AshfoxWorldWaterEnv } from './worldTypes';
@@ -46,6 +48,7 @@ interface WaterMountState {
   readonly mats: Set<THREE.ShaderMaterial>;
   readonly planar: AshfoxPlanarWaterController;
   readonly seaLevel: number;
+  readonly waterBodies: readonly ResolvedWater[] | undefined;
   readonly heightBins: AshfoxWaterHeightBinsInput | undefined;
   surfaceMat: THREE.ShaderMaterial | null;
   readonly variants: Map<string, THREE.ShaderMaterial>;
@@ -61,7 +64,7 @@ interface WaterMountState {
 }
 
 type WaterRootUserData = {
-  worldMeta?: { seaLevel?: number };
+  worldMeta?: { seaLevel?: number; water?: readonly ResolvedWater[] };
   heightBins?: AshfoxWaterHeightBinsInput;
   __ashfoxWaterMountChunk?: (chunk: THREE.Object3D) => void;
 };
@@ -160,7 +163,12 @@ function mountStreamedWaterChunk(
   if (found.length === 0) return;
   s.exportedWater ??= exportedWater;
   const created = s.surfaceMat === null;
-  s.surfaceMat ??= createAshfoxWaterMaterial(new Set(found), s.exportedWater);
+  const resolved = resolveWaterBody(s.waterBodies, s.exportedWater);
+  s.surfaceMat ??= createAshfoxWaterMaterial(
+    new Set(found),
+    s.exportedWater,
+    resolved ? { resolved } : undefined,
+  );
   if (created) {
     s.surfaceMat.uniforms.uTime!.value = s.elapsed;
     syncWaterEnvUniforms(s.surfaceMat, s.lastEnv);
@@ -183,17 +191,24 @@ export function mountAshfoxWorldWater(root?: THREE.Object3D): AshfoxMountedWorld
   let surfaceMat: THREE.ShaderMaterial | null = null;
   const variants = new Map<string, THREE.ShaderMaterial>();
   const mats = new Set<THREE.ShaderMaterial>();
+  const udRoot = root?.userData as WaterRootUserData | undefined;
+  const waterBodies = udRoot?.worldMeta?.water;
+  const resolved = resolveWaterBody(waterBodies, exportedWater);
   if (found.length > 0) {
-    surfaceMat = createAshfoxWaterMaterial(new Set(found), exportedWater);
+    surfaceMat = createAshfoxWaterMaterial(
+      new Set(found),
+      exportedWater,
+      resolved ? { resolved } : undefined,
+    );
     bindWaterMeshMaterials(found, meshes, surfaceMat, variants, mats);
   }
-  const udRoot = root?.userData as WaterRootUserData | undefined;
   const s: WaterMountState = {
     root,
     meshes,
     mats,
     planar: createAshfoxPlanarWaterController(),
     seaLevel: udRoot?.worldMeta?.seaLevel ?? 0,
+    waterBodies,
     heightBins: udRoot?.heightBins,
     surfaceMat,
     variants,

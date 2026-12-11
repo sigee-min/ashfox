@@ -409,6 +409,7 @@
       "packages/engine-core/tests/program/worldvolumerange.test.ts": 804,
       "packages/engine-core/tests/program/worldwater.test.ts": 9240,
       "packages/engine-core/tests/program/worldwaterglb.test.ts": 19526,
+      "packages/engine-core/tests/program/worldwaterlook.test.ts": 13500,
       "packages/engine-core/tests/program/worldwatermode.test.ts": 1522,
       "packages/engine-core/tests/program/worldwaterriver.test.ts": 5506,
       "packages/engine-core/tests/program/worldz3aethel.test.ts": 97920,

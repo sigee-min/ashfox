@@ -37,6 +37,7 @@ import { failWorldImport } from '../../project/world/parseSpec';
 import { attachBridgeKits } from './bridgeKit';
 import { attachFortKits, kitLookup } from './kitStamp';
 import { serializeWorldCatalogs, type WorldCompileInputs } from './compileCatalogs';
+import { resolveWorldWaterBodies } from './waterLook';
 
 const buildHeightfield = (
   source: WorldSourceUnit,
@@ -463,12 +464,18 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     compiled.civil.civilBlocks,
   );
   const { structures, catalogs } = serializeWorldCatalogs(inputs);
+  const { hydro, feat, settlements } = compiled;
   return {
     kind: 'world',
     id: source.id,
     source,
     look: inputs.look,
     cameraViews,
+    water: resolveWorldWaterBodies(
+      source,
+      { heightfield: play.heightfield, ...hydro, ...feat, settlements },
+      inputs.water,
+    ),
     ...catalogs,
     ...compileWorldFloraFields(inputs.floraSprites),
     heightfield: play.heightfield,
