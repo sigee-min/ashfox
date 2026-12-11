@@ -1,5 +1,6 @@
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../../project/structure/state';
+import type { StructureRoomMeta } from '../contract';
 
 export type VoxelPut = (
   x: number,
@@ -21,26 +22,88 @@ const octagonChamfer = (w: number, d: number): number =>
 const cornerDist = (x: number, z: number, x0: number, x1: number, z0: number, z1: number): number =>
   Math.min(x - x0 + (z - z0), x1 - x + (z - z0), x - x0 + (z1 - z), x1 - x + (z1 - z));
 
-export const isOctagonOutside = (x: number, z: number, from: IntVec3, to: IntVec3): boolean => {
-  const c = octagonChamfer(to[0] - from[0] + 1, to[2] - from[2] + 1);
-  return cornerDist(x, z, from[0], to[0], from[2], to[2]) < c;
+type CellRole = 'outside' | 'perimeter' | 'interior';
+type RoomFootprint = Pick<StructureRoomMeta, 'from' | 'to' | 'shape'>;
+
+const rowInset = (from: IntVec3, to: IntVec3, shape: RoomFootprint['shape'], dz: number): number =>
+  shape === 'octagon'
+    ? Math.max(0, octagonChamfer(to[0] - from[0] + 1, to[2] - from[2] + 1) - dz)
+    : 0;
+
+/** Classifies the horizontal footprint shared by emitted shells and room audits. */
+export const classifyFootprintCell = (
+  x: number,
+  z: number,
+  from: IntVec3,
+  to: IntVec3,
+  shape: RoomFootprint['shape'],
+): CellRole => {
+  const dz = Math.min(z - from[2], to[2] - z);
+  if (dz < 0) return 'outside';
+  const dx = Math.min(x - from[0], to[0] - x);
+  const inset = rowInset(from, to, shape, dz);
+  if (dx < inset) return 'outside';
+  return dx === inset || dz === 0 ? 'perimeter' : 'interior';
 };
 
-export const isOctagonPerimeter = (x: number, z: number, from: IntVec3, to: IntVec3): boolean => {
-  const [x0, _y0, z0] = from;
-  const [x1, _y1, z1] = to;
-  const c = octagonChamfer(x1 - x0 + 1, z1 - z0 + 1);
-  const dist = cornerDist(x, z, x0, x1, z0, z1);
-  if (dist < c) return false;
-  return x === x0 || x === x1 || z === z0 || z === z1 || dist === c;
+/** Enumerates just the perimeter, using the same footprint row bounds as classification. */
+export const visitRoomPerimeter = (
+  { from, to, shape }: RoomFootprint,
+  visit: (x: number, z: number) => void,
+): void => {
+  for (let z = from[2]; z <= to[2]; z += 1) {
+    const dz = Math.min(z - from[2], to[2] - z);
+    const inset = rowInset(from, to, shape, dz);
+    const x0 = from[0] + inset;
+    const x1 = to[0] - inset;
+    if (x0 > x1) continue;
+    if (dz === 0) {
+      for (let x = x0; x <= x1; x += 1) visit(x, z);
+    } else {
+      visit(x0, z);
+      if (x1 !== x0) visit(x1, z);
+    }
+  }
 };
 
-export const isOctagonCorner = (x: number, z: number, from: IntVec3, to: IntVec3): boolean => {
+/** Floors and ceilings bound the room volume; only its open vertical span is interior. */
+export const classifyRoomCell = (
+  room: RoomFootprint,
+  x: number,
+  y: number,
+  z: number,
+): CellRole => {
+  if (y < room.from[1] || y > room.to[1]) return 'outside';
+  const role = classifyFootprintCell(x, z, room.from, room.to, room.shape);
+  if (role === 'interior' && (y === room.from[1] || y === room.to[1])) return 'perimeter';
+  return role;
+};
+
+/** Courtyards have a shell footprint, but are not weatherproof rooms. */
+export const isEnclosedRoom = (room: StructureRoomMeta): boolean =>
+  room.enclosed && room.kind !== 'courtyard';
+
+export const isOctagonOutside = (x: number, z: number, from: IntVec3, to: IntVec3): boolean =>
+  classifyFootprintCell(x, z, from, to, 'octagon') === 'outside';
+
+export const isOctagonPerimeter = (x: number, z: number, from: IntVec3, to: IntVec3): boolean =>
+  classifyFootprintCell(x, z, from, to, 'octagon') === 'perimeter';
+
+export const isFootprintCorner = (
+  x: number,
+  z: number,
+  from: IntVec3,
+  to: IntVec3,
+  shape: StructureRoomMeta['shape'],
+): boolean => {
   const [x0, _y0, z0] = from;
   const [x1, _y1, z1] = to;
+  const onXEdge = x === x0 || x === x1;
+  const onZEdge = z === z0 || z === z1;
+  if (shape !== 'octagon') return onXEdge && onZEdge;
   const c = octagonChamfer(x1 - x0 + 1, z1 - z0 + 1);
   if (cornerDist(x, z, x0, x1, z0, z1) !== c) return false;
-  return c <= 2 || x === x0 || x === x1 || z === z0 || z === z1;
+  return c <= 2 || onXEdge || onZEdge;
 };
 
 export const octagonWallRange = (
@@ -168,12 +231,6 @@ export const emitHipPyramid = (
   }
 };
 
-const isRectPerimeter = (x: number, z: number, min: IntVec3, max: IntVec3): boolean =>
-  x === min[0] || x === max[0] || z === min[2] || z === max[2];
-
-const isRectCorner = (x: number, z: number, min: IntVec3, max: IntVec3): boolean =>
-  (x === min[0] || x === max[0]) && (z === min[2] || z === max[2]);
-
 const emitBattlementCell = (
   x: number,
   y: number,
@@ -187,13 +244,14 @@ const emitBattlementCell = (
   put: VoxelPut,
   cells: IntVec3[],
 ): void => {
-  if (octagonal && isOctagonOutside(x, z, min, max)) return;
+  const shape = octagonal ? 'octagon' : 'rect';
+  const role = classifyFootprintCell(x, z, min, max, shape);
+  if (role === 'outside') return;
   const base = resolve(blockKey, owner, [x, y, z]);
   put(x, y, z, base.state, base.assetAlias);
   cells.push([x, y, z]);
-  const onPerim = octagonal ? isOctagonPerimeter(x, z, min, max) : isRectPerimeter(x, z, min, max);
-  if (!onPerim || y + 1 > max[1]) return;
-  const corner = octagonal ? isOctagonCorner(x, z, min, max) : isRectCorner(x, z, min, max);
+  if (role !== 'perimeter' || y + 1 > max[1]) return;
+  const corner = isFootprintCorner(x, z, min, max, shape);
   if (corner || (x + z) % 2 === 0) {
     const merlon = resolve(blockKey, owner, [x, y + 1, z]);
     put(x, y + 1, z, merlon.state, merlon.assetAlias);

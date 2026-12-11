@@ -1,5 +1,6 @@
 import { round4 } from '@ashfox/internal-contracts';
 import type { StructureGrid, StructureRoomMeta } from '../../compiler/structure/contract';
+import { classifyRoomCell, isEnclosedRoom } from '../../compiler/structure/ops/octagon';
 import { buildBreachSet, scanRoomEnvelopeBreaches } from './envelope';
 import type { PaletteStateMeta } from './paletteMeta';
 
@@ -191,17 +192,16 @@ const markRoomBounds = (
 ): number => {
   const [w, h, d] = grid.size;
   let checked = 0;
-  const insetX = room.to[0] - room.from[0] >= 2 ? 1 : 0;
-  const insetZ = room.to[2] - room.from[2] >= 2 ? 1 : 0;
-  const x0 = Math.max(0, Math.min(w - 1, room.from[0] + insetX));
-  const x1 = Math.max(0, Math.min(w - 1, room.to[0] - insetX));
-  const y0 = Math.max(1, Math.min(h - 2, room.from[1] + 1));
-  const y1 = Math.max(y0, Math.min(h - 2, room.to[1] - 1));
-  const z0 = Math.max(0, Math.min(d - 1, room.from[2] + insetZ));
-  const z1 = Math.max(0, Math.min(d - 1, room.to[2] - insetZ));
+  const x0 = Math.max(0, room.from[0] + 1);
+  const x1 = Math.min(w - 1, room.to[0] - 1);
+  const y0 = Math.max(1, room.from[1] + 1);
+  const y1 = Math.min(h - 2, room.to[1] - 1);
+  const z0 = Math.max(0, room.from[2] + 1);
+  const z1 = Math.min(d - 1, room.to[2] - 1);
   for (let y = y0; y <= y1; y += 1) {
     for (let z = z0; z <= z1; z += 1) {
       for (let x = x0; x <= x1; x += 1) {
+        if (classifyRoomCell(room, x, y, z) !== 'interior') continue;
         checked += recordInteriorCell(
           grid,
           paletteMeta,
@@ -288,7 +288,7 @@ export const analyzeEnclosure = (
   const topCoverY = computeTopCoverY(grid, paletteMeta);
   const interiorMask = new Uint8Array(grid.voxels.length);
   const leakedCols = new Map<number, string>();
-  const enclosedRooms = grid.rooms.filter((r) => r.enclosed && r.kind !== 'courtyard');
+  const enclosedRooms = grid.rooms.filter(isEnclosedRoom);
   const envelopeBreachTargets: string[] = [];
   const breachSet = buildBreachSet(grid);
   let checkedCells = 0;
@@ -304,7 +304,7 @@ export const analyzeEnclosure = (
         envelopeBreachTargets,
       );
     }
-  } else {
+  } else if (grid.rooms.length === 0) {
     checkedCells = scanVoxelLayers(grid, paletteMeta, topCoverY, interiorMask, leakedCols);
   }
   let interiorCells = 0;

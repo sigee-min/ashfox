@@ -7,6 +7,7 @@ import {
   stepRise,
   type PhysicsState,
 } from '../../compiler/structure/meta/blockPhysics';
+import { classifyRoomCell, isEnclosedRoom } from '../../compiler/structure/ops/octagon';
 import type { BlockDescriptor } from '../../compiler/structure/tiles/blocks';
 import type { PaletteStateMeta } from './paletteMeta';
 import { evaluateGridStairGates } from './stairGates';
@@ -169,17 +170,7 @@ const isInsideEnclosedRoomEnvelope = (
   y: number,
   z: number,
 ): boolean =>
-  grid.rooms.some(
-    (r) =>
-      r.enclosed &&
-      r.kind !== 'courtyard' &&
-      x > r.from[0] &&
-      x < r.to[0] &&
-      z > r.from[2] &&
-      z < r.to[2] &&
-      y >= r.from[1] &&
-      y <= r.to[1],
-  );
+  grid.rooms.some((r) => isEnclosedRoom(r) && classifyRoomCell(r, x, y, z) === 'interior');
 
 const isEntrySeedCell = (
   grid: StructureGrid,
@@ -262,18 +253,17 @@ const isRoomReachable = (
 ): boolean => {
   const [w, h, d] = grid.size;
   let hasWalkable = false;
-  let reached = false;
   for (let y = Math.max(1, room.from[1] + 1); y <= Math.min(h - 2, room.to[1] - 1); y += 1) {
     for (let z = Math.max(0, room.from[2]); z <= Math.min(d - 1, room.to[2]); z += 1) {
       for (let x = Math.max(0, room.from[0]); x <= Math.min(w - 1, room.to[0]); x += 1) {
         const idx = (y * d + z) * w + x;
-        if (walkableMask[idx] !== 1) continue;
+        if (walkableMask[idx] !== 1 || classifyRoomCell(room, x, y, z) !== 'interior') continue;
         hasWalkable = true;
-        if (visited[idx] === 1) reached = true;
+        if (visited[idx] === 1) return true;
       }
     }
   }
-  return !hasWalkable || reached;
+  return !hasWalkable;
 };
 
 const isFloorReachable = (
@@ -421,7 +411,7 @@ export const analyzeCirculation = (
 
   const reached = tallyReachedAndDoors(grid, paletteMeta, walkableMask, visited);
   const unreachableRooms = grid.rooms
-    .filter((r) => r.enclosed && !isRoomReachable(grid, walkableMask, visited, r))
+    .filter((r) => isEnclosedRoom(r) && !isRoomReachable(grid, walkableMask, visited, r))
     .map((r) => r.name);
   const unreachableFloors = grid.floors
     .filter((f) => !isFloorReachable(grid, walkableMask, visited, f))

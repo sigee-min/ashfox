@@ -3,7 +3,13 @@ import type {
   StructureOpeningMeta,
   StructureRoomMeta,
 } from '../../compiler/structure/contract';
-import { isOctagonOutside, isOctagonPerimeter } from '../../compiler/structure/ops/octagon';
+import { DIRS4 } from '../../compiler/structure/gridQuery';
+import {
+  classifyFootprintCell,
+  classifyRoomCell,
+  isEnclosedRoom,
+  visitRoomPerimeter,
+} from '../../compiler/structure/ops/octagon';
 import type { PaletteStateMeta } from './paletteMeta';
 
 const isWallBarrierAt = (
@@ -40,19 +46,7 @@ const isInsideEnclosedRoom = (
   x: number,
   y: number,
   z: number,
-): boolean =>
-  rooms.some(
-    (r) =>
-      r.enclosed &&
-      r.kind !== 'courtyard' &&
-      x >= r.from[0] &&
-      x <= r.to[0] &&
-      y >= r.from[1] &&
-      y <= r.to[1] &&
-      z >= r.from[2] &&
-      z <= r.to[2] &&
-      !(r.shape === 'octagon' && isOctagonOutside(x, z, r.from, r.to)),
-  );
+): boolean => rooms.some((r) => isEnclosedRoom(r) && classifyRoomCell(r, x, y, z) !== 'outside');
 
 /** Builds a fast index set of intentional weathering wall-breach coordinates. */
 export const buildBreachSet = (grid: StructureGrid): ReadonlySet<number> => {
@@ -80,31 +74,10 @@ const isEnvelopeBreachCell = (
   return !isWallBarrierAt(grid, paletteMeta, x + ox, y, z + oz);
 };
 
-const checkEnvelopeCol = (
-  grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  breachSet: ReadonlySet<number>,
-  roomName: string,
-  x: number,
-  y: number,
-  z: number,
-  ox: number,
-  oz: number,
-  targets: string[],
-): number => {
-  if (!isEnvelopeBreachCell(grid, paletteMeta, breachSet, x, y, z, ox, oz)) return 0;
-  if (targets.length < 4) targets.push(`${roomName}(${x},${y},${z})`);
-  return 1;
-};
+const footprintRole = (room: StructureRoomMeta, x: number, z: number) =>
+  classifyFootprintCell(x, z, room.from, room.to, room.shape);
 
-const OCTAGON_CARDINALS: readonly [number, number][] = [
-  [0, -1],
-  [0, 1],
-  [-1, 0],
-  [1, 0],
-];
-
-const checkOctagonCell = (
+const checkWallCell = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
   breachSet: ReadonlySet<number>,
@@ -114,79 +87,19 @@ const checkOctagonCell = (
   z: number,
   targets: string[],
 ): number => {
-  for (const [ox, oz] of OCTAGON_CARDINALS) {
-    if (!isOctagonOutside(x + ox, z + oz, room.from, room.to)) continue;
-    if (checkEnvelopeCol(grid, paletteMeta, breachSet, room.name, x, y, z, ox, oz, targets) > 0) {
-      return 1;
-    }
+  for (const [ox, oz] of DIRS4) {
+    if (footprintRole(room, x + ox, z + oz) !== 'outside') continue;
+    if (!isEnvelopeBreachCell(grid, paletteMeta, breachSet, x, y, z, ox, oz)) continue;
+    if (targets.length < 4) targets.push(`${room.name}(${x},${y},${z})`);
+    return 1;
   }
   return 0;
 };
 
-const scanOctagonRoomBreaches = (
-  grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  breachSet: ReadonlySet<number>,
-  room: StructureRoomMeta,
-  y0: number,
-  y1: number,
-  targets: string[],
-): number => {
-  let breaches = 0;
-  for (let y = y0; y <= y1; y += 1) {
-    for (let z = room.from[2]; z <= room.to[2]; z += 1) {
-      for (let x = room.from[0]; x <= room.to[0]; x += 1) {
-        if (!isOctagonPerimeter(x, z, room.from, room.to)) continue;
-        breaches += checkOctagonCell(grid, paletteMeta, breachSet, room, x, y, z, targets);
-      }
-    }
-  }
-  return breaches;
-};
+const isInteriorFacingWall = (room: StructureRoomMeta, x: number, z: number): boolean =>
+  DIRS4.some(([dx, dz]) => footprintRole(room, x + dx, z + dz) === 'interior');
 
-const scanRectEdgesY = (
-  grid: StructureGrid,
-  paletteMeta: readonly PaletteStateMeta[],
-  breachSet: ReadonlySet<number>,
-  room: StructureRoomMeta,
-  y: number,
-  targets: string[],
-): number => {
-  let b = 0;
-  for (let x = room.from[0] + 1; x <= room.to[0] - 1; x += 1) {
-    b += checkEnvelopeCol(
-      grid,
-      paletteMeta,
-      breachSet,
-      room.name,
-      x,
-      y,
-      room.from[2],
-      0,
-      -1,
-      targets,
-    );
-    b += checkEnvelopeCol(grid, paletteMeta, breachSet, room.name, x, y, room.to[2], 0, 1, targets);
-  }
-  for (let z = room.from[2] + 1; z <= room.to[2] - 1; z += 1) {
-    b += checkEnvelopeCol(
-      grid,
-      paletteMeta,
-      breachSet,
-      room.name,
-      room.from[0],
-      y,
-      z,
-      -1,
-      0,
-      targets,
-    );
-    b += checkEnvelopeCol(grid, paletteMeta, breachSet, room.name, room.to[0], y, z, 1, 0, targets);
-  }
-  return b;
-};
-
-/** Scans perimeter walls of an enclosed room (rectangular or octagonal) for unintended air breaches. */
+/** Scans the shell perimeter for unintended air breaches. Diagonal-only corners cannot leak. */
 export const scanRoomEnvelopeBreaches = (
   grid: StructureGrid,
   paletteMeta: readonly PaletteStateMeta[],
@@ -194,15 +107,14 @@ export const scanRoomEnvelopeBreaches = (
   room: StructureRoomMeta,
   targets: string[],
 ): number => {
-  const h = grid.size[1];
   const y0 = Math.max(1, room.from[1] + 1);
-  const y1 = Math.min(h - 2, room.to[1] - 1);
-  if (room.shape === 'octagon') {
-    return scanOctagonRoomBreaches(grid, paletteMeta, breachSet, room, y0, y1, targets);
-  }
+  const y1 = Math.min(grid.size[1] - 2, room.to[1] - 1);
   let breaches = 0;
-  for (let y = y0; y <= y1; y += 1) {
-    breaches += scanRectEdgesY(grid, paletteMeta, breachSet, room, y, targets);
-  }
+  visitRoomPerimeter(room, (x, z) => {
+    if (!isInteriorFacingWall(room, x, z)) return;
+    for (let y = y0; y <= y1; y += 1) {
+      breaches += checkWallCell(grid, paletteMeta, breachSet, room, x, y, z, targets);
+    }
+  });
   return breaches;
 };
