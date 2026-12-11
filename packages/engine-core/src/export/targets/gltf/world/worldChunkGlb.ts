@@ -139,7 +139,7 @@ const attachChunkLodHierarchy = (
   };
 };
 
-const buildChunkLods = (
+export const buildChunkLods = (
   product: WorldProduct,
   originX: number,
   originZ: number,
@@ -169,7 +169,7 @@ const buildChunkLods = (
   };
 };
 
-const chunkTerrainSeal = (lods: ReturnType<typeof buildChunkLods>): ChunkTerrainSeal => {
+export const chunkTerrainSeal = (lods: ReturnType<typeof buildChunkLods>): ChunkTerrainSeal => {
   const [fine, mid, coarse] = [lods.lod0.seal, lods.lod1.seal, lods.lod2.seal];
   if (!fine || !mid || !coarse) throw new Error('Missing emitted chunk terrain seal evidence');
   return [fine, mid, coarse];

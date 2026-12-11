@@ -6,8 +6,6 @@ import { isBuriedInsideBuildingFootprint } from './worldSkyLight';
 import type { TerrainMeshBuffers } from './worldBuffer';
 import { bitColOffset, type ChunkVoxelVolume } from './worldChunkVolume';
 
-type XYZ = readonly [number, number, number];
-type Axis = 0 | 1 | 2;
 type Side = 0 | 1 | 2 | 3;
 
 interface EdgeColumn {
@@ -40,10 +38,8 @@ interface TerrainSeamGapSpan {
 
 const EPSILON = 1e-6;
 
-const opaqueAt = (vol: ChunkVoxelVolume, x: number, y: number, z: number): boolean =>
-  y >= 0 &&
-  y < vol.height &&
-  ((vol.opaqueBits[bitColOffset(vol, x + 1, z + 1) + (y >>> 5)]! >>> (y & 31)) & 1) !== 0;
+const opaqueAt = (vol: ChunkVoxelVolume, column: number, y: number): boolean =>
+  y >= 0 && y < vol.height && ((vol.opaqueBits[column + (y >>> 5)]! >>> (y & 31)) & 1) !== 0;
 
 const popcount = (value: number): number => {
   const pairs = value - ((value >>> 1) & 0x55555555);
@@ -87,69 +83,65 @@ const countExpectedFaces = (vol: ChunkVoxelVolume, includeDown: boolean): number
   return count;
 };
 
-interface IndexedFace {
-  readonly axis: Axis;
-  readonly direction: -1 | 1;
-  readonly min: XYZ;
-  readonly max: XYZ;
-}
-
-const AXES: readonly Axis[] = [0, 1, 2];
-
-const toGrid = (metric: number, origin: number, step: number): number => {
+const toGrid = (metric: number, origin: number, step: number, limit: number): number => {
   const units = (metric - origin) / step;
   const exact = Math.round(units);
-  return Math.abs(units - exact) < EPSILON ? exact : NaN;
+  return exact >= 0 && exact <= limit && Math.abs(units - exact) < EPSILON ? exact : -1;
 };
 
-const gridPoint = (vol: ChunkVoxelVolume, pos: readonly number[], vertex: number): XYZ => [
-  toGrid(pos[vertex * 3]!, vol.originX, vol.stepM),
-  toGrid(pos[vertex * 3 + 1]!, vol.minY, vol.stepY),
-  toGrid(pos[vertex * 3 + 2]!, vol.originZ, vol.stepM),
-];
+const QUAD_ORDER = [0, 1, 2, 0, 2, 3] as const;
 
-const QUAD_INDICES = [
-  [0, 1, 2, 0, 2, 3],
-  [1, 2, 3, 1, 3, 0],
-] as const;
-
-const inGrid = (vol: ChunkVoxelVolume, p: XYZ): boolean =>
-  p[0] >= 0 && p[0] <= vol.n && p[1] >= 0 && p[1] <= vol.height && p[2] >= 0 && p[2] <= vol.n;
-
-const indexedFace = (
+const readQuad = (
   vol: ChunkVoxelVolume,
   mesh: TerrainMeshBuffers,
   offset: number,
-): IndexedFace | undefined => {
+  points: Int32Array,
+): boolean => {
   const base = (offset / 6) * 4;
-  const pattern = QUAD_INDICES.find((order) =>
-    order.every((vertex, i) => mesh.indices[offset + i] === base + vertex),
-  );
-  if (!pattern) return undefined;
-  const [a, b, c, d] = [0, 1, 2, 3].map((i) => gridPoint(vol, mesh.positions, base + i));
-  if (!a || !b || !c || !d) return undefined;
-  if (![a, b, c, d].every((p) => inGrid(vol, p))) return undefined;
-  const axis = AXES.find((i) => a[i] === b[i] && a[i] === d[i]);
-  if (axis === undefined) return undefined;
-  const u = AXES[(axis + 1) % 3]!;
-  const v = AXES[(axis + 2) % 3]!;
-  // Require a grid-aligned rectangle with no crossed edges before deriving its winding.
-  if (!AXES.every((i) => c[i] === b[i] + d[i] - a[i])) return undefined;
-  const bu = b[u] - a[u];
-  const bv = b[v] - a[v];
-  const du = d[u] - a[u];
-  const dv = d[v] - a[v];
-  const axisAligned =
-    (bu !== 0 && bv === 0 && du === 0 && dv !== 0) ||
-    (bu === 0 && bv !== 0 && du !== 0 && dv === 0);
-  if (!axisAligned) return undefined;
-  const area = bu * dv - bv * du;
-  return {
-    axis,
-    direction: area > 0 ? 1 : -1,
-    min: [Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.min(a[2], c[2])],
-    max: [Math.max(a[0], c[0]), Math.max(a[1], c[1]), Math.max(a[2], c[2])],
-  };
+  const first = mesh.indices[offset]! - base;
+  if (first !== 0 && first !== 1) return false;
+  for (let i = 0; i < 6; i += 1) {
+    if (mesh.indices[offset + i] !== base + ((first + QUAD_ORDER[i]!) & 3)) return false;
+  }
+  for (let i = 0; i < 12; i += 3) {
+    const p = base * 3 + i;
+    const x = toGrid(mesh.positions[p]!, vol.originX, vol.stepM, vol.n);
+    const y = toGrid(mesh.positions[p + 1]!, vol.minY, vol.stepY, vol.height);
+    const z = toGrid(mesh.positions[p + 2]!, vol.originZ, vol.stepM, vol.n);
+    if (x < 0 || y < 0 || z < 0) return false;
+    points[i] = x;
+    points[i + 1] = y;
+    points[i + 2] = z;
+  }
+  return true;
+};
+
+const quadArea = (points: Int32Array, axis: number): number => {
+  const u = (axis + 1) % 3;
+  const v = (axis + 2) % 3;
+  const bu = points[3 + u]! - points[u]!;
+  const bv = points[3 + v]! - points[v]!;
+  const du = points[9 + u]! - points[u]!;
+  const dv = points[9 + v]! - points[v]!;
+  if (bv === 0 && du === 0) return bu * dv;
+  if (bu === 0 && dv === 0) return -bv * du;
+  return 0;
+};
+
+/** Determine face direction from the indexed corners, independent of the normal attribute. */
+const quadFacing = (points: Int32Array): number => {
+  let axis = -1;
+  for (let i = 0; i < 3; i += 1) {
+    const a = points[i]!;
+    const b = points[3 + i]!;
+    const c = points[6 + i]!;
+    const d = points[9 + i]!;
+    if (c !== b + d - a) return -1;
+    if (a === b && a === d) axis = i;
+  }
+  if (axis < 0) return -1;
+  const area = quadArea(points, axis);
+  return area === 0 ? -1 : axis * 2 + Number(area > 0);
 };
 
 interface FaceCoverage {
@@ -157,38 +149,62 @@ interface FaceCoverage {
   count: number;
 }
 
-const recordFaceCell = (
+const FACE_NORMALS = [
+  [-1, 0, 0],
+  [1, 0, 0],
+  [0, -1, 0],
+  [0, 1, 0],
+  [0, 0, -1],
+  [0, 0, 1],
+] as const;
+
+const recordFaceColumn = (
   vol: ChunkVoxelVolume,
   coverage: FaceCoverage,
-  face: IndexedFace,
   x: number,
-  y: number,
   z: number,
+  y0: number,
+  y1: number,
+  facing: number,
 ): boolean => {
-  const nx = x + (face.axis === 0 ? face.direction : 0);
-  const ny = y + (face.axis === 1 ? face.direction : 0);
-  const nz = z + (face.axis === 2 ? face.direction : 0);
-  if (!opaqueAt(vol, x, y, z) || opaqueAt(vol, nx, ny, nz)) return false;
-  const index = (z * vol.n + x) * vol.height + y;
-  const bit = 1 << (face.axis * 2 + Number(face.direction > 0));
-  if ((coverage.units[index]! & bit) !== 0) return false;
-  coverage.units[index] = coverage.units[index]! | bit;
-  coverage.count += 1;
+  const [dx, dy, dz] = FACE_NORMALS[facing]!;
+  const bit = 1 << facing;
+  const solidColumn = bitColOffset(vol, x + 1, z + 1);
+  const neighborColumn = bitColOffset(vol, x + 1 + dx, z + 1 + dz);
+  const index = (z * vol.n + x) * vol.height;
+  for (let y = y0; y < y1; y += 1) {
+    const seen = coverage.units[index + y]!;
+    if (
+      (seen & bit) !== 0 ||
+      !opaqueAt(vol, solidColumn, y) ||
+      opaqueAt(vol, neighborColumn, y + dy)
+    ) {
+      return false;
+    }
+    coverage.units[index + y] = seen | bit;
+    coverage.count += 1;
+  }
   return true;
 };
 
-const recordFace = (vol: ChunkVoxelVolume, coverage: FaceCoverage, face: IndexedFace): boolean => {
-  const { axis, direction, min, max } = face;
-  const lo = [...min];
-  const hi = [...max];
-  if (direction > 0) lo[axis] = lo[axis]! - 1;
-  hi[axis] = lo[axis]! + 1;
-  if (lo[axis]! < 0 || hi[axis]! > (axis === 1 ? vol.height : vol.n)) return false;
-  for (let z = lo[2]!; z < hi[2]!; z += 1) {
-    for (let x = lo[0]!; x < hi[0]!; x += 1) {
-      for (let y = lo[1]!; y < hi[1]!; y += 1) {
-        if (!recordFaceCell(vol, coverage, face, x, y, z)) return false;
-      }
+const recordFace = (
+  vol: ChunkVoxelVolume,
+  coverage: FaceCoverage,
+  points: Int32Array,
+  facing: number,
+): boolean => {
+  const axis = facing >>> 1;
+  const [dx, dy, dz] = FACE_NORMALS[facing]!;
+  const x0 = Math.min(points[0]!, points[6]!) - Math.max(0, dx);
+  const y0 = Math.min(points[1]!, points[7]!) - Math.max(0, dy);
+  const z0 = Math.min(points[2]!, points[8]!) - Math.max(0, dz);
+  const x1 = axis === 0 ? x0 + 1 : Math.max(points[0]!, points[6]!);
+  const y1 = axis === 1 ? y0 + 1 : Math.max(points[1]!, points[7]!);
+  const z1 = axis === 2 ? z0 + 1 : Math.max(points[2]!, points[8]!);
+  if (x0 < 0 || y0 < 0 || z0 < 0 || x1 > vol.n || y1 > vol.height || z1 > vol.n) return false;
+  for (let z = z0; z < z1; z += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      if (!recordFaceColumn(vol, coverage, x, z, y0, y1, facing)) return false;
     }
   }
   return true;
@@ -203,24 +219,36 @@ const collectFaceCoverage = (
   if (mesh.indices.length % 6 !== 0 || mesh.positions.length !== mesh.indices.length * 2) {
     return false;
   }
+  const points = new Int32Array(12);
   for (let offset = 0; offset < mesh.indices.length; offset += 6) {
-    const face = indexedFace(vol, mesh, offset);
-    if (!face || (!includeDown && face.axis === 1 && face.direction < 0)) return false;
-    if (!recordFace(vol, coverage, face)) return false;
+    if (!readQuad(vol, mesh, offset, points)) return false;
+    const facing = quadFacing(points);
+    if (facing < 0 || (!includeDown && facing === 2)) return false;
+    if (!recordFace(vol, coverage, points, facing)) return false;
   }
   return true;
 };
 
-const bands = (vol: ChunkVoxelVolume, present: (y: number) => boolean): readonly number[] => {
-  const result: number[] = [];
-  let active = false;
+const collectEdgeColumn = (
+  vol: ChunkVoxelVolume,
+  covered: Uint8Array,
+  x: number,
+  z: number,
+  bit: number,
+): EdgeColumn => {
+  const solid: number[] = [];
+  const wall: number[] = [];
+  const index = (z * vol.n + x) * vol.height;
+  const column = bitColOffset(vol, x + 1, z + 1);
   for (let y = 0; y < vol.height; y += 1) {
-    const next = present(y);
-    if (next !== active) result.push(vol.minY + y * vol.stepY);
-    active = next;
+    const height = vol.minY + y * vol.stepY;
+    if (opaqueAt(vol, column, y) !== (solid.length % 2 === 1)) solid.push(height);
+    if (((covered[index + y]! & bit) !== 0) !== (wall.length % 2 === 1)) wall.push(height);
   }
-  if (active) result.push(vol.minY + vol.height * vol.stepY);
-  return result;
+  const top = vol.minY + vol.height * vol.stepY;
+  if (solid.length % 2 === 1) solid.push(top);
+  if (wall.length % 2 === 1) wall.push(top);
+  return { solid, wall };
 };
 
 const collectEdge = (
@@ -228,18 +256,12 @@ const collectEdge = (
   covered: Uint8Array,
   side: Side,
 ): readonly EdgeColumn[] => {
-  const positive = side % 2 === 1;
+  const fixed = side % 2 === 1 ? vol.n - 1 : 0;
   const alongZ = side < 2;
-  const fixed = positive ? vol.n - 1 : 0;
   const bit = 1 << (alongZ ? side : side + 2);
-  return Array.from({ length: vol.n }, (_, along) => {
-    const [x, z] = alongZ ? [fixed, along] : [along, fixed];
-    const index = (z * vol.n + x) * vol.height;
-    return {
-      solid: bands(vol, (y) => opaqueAt(vol, x, y, z)),
-      wall: bands(vol, (y) => (covered[index + y]! & bit) !== 0),
-    };
-  });
+  return Array.from({ length: vol.n }, (_, along) =>
+    collectEdgeColumn(vol, covered, alongZ ? fixed : along, alongZ ? along : fixed, bit),
+  );
 };
 
 /** Verify the emitted greedy index/position stream before decoration adds non-voxel geometry. */
