@@ -19,7 +19,8 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import {
   buildWorldChunkArtifact,
-  type WorldGltfBundle,
+  buildWorldGltfBundle,
+  type WorldChunkArtifact,
 } from '../../src/export/targets/gltf/world/worldGltf';
 import { testWorldNaturalProps } from '../support/world';
 import { compileWithStdLook } from '../support/look';
@@ -212,22 +213,63 @@ for (const poi of crowded.pois) {
   );
 }
 assert.equal(chunk.meta.boxColliderCount, chunk.meta.boxColliders?.length);
-const bundle: WorldGltfBundle = {
-  chunks: [{ ...chunk, glbBytes: new Uint8Array(0) }],
-  horizonGlbPath: '',
-  horizonGlbBytes: new Uint8Array(),
-  horizonDrawCalls: 0,
-  textures: [],
-  manifestPath: '',
-  manifestJson: '',
+
+const testChunkByteBudget = (chunkSize: number, cap: number): void => {
+  const size = chunkSize * 2;
+  const product = compileWithStdLook(
+    parseWorldSource(
+      `ashfox 1
+world byte_budget {
+  terrain { size = ${size}u; chunk_size = ${chunkSize}u; seed = 21; hydrology { rivers = 0; lakes = false; } }
+  region ground { landform = continent; at = (0, 0); radius = ${size / 2}; elevation = 4; climate = temperate; }
+}`,
+      'byte_budget.ashfox',
+    ),
+  );
+  const bundle = buildWorldGltfBundle(product);
+  assert.equal(bundle.chunkSize, chunkSize);
+  assert.equal(bundle.chunks.length, 4);
+  assert.equal(checkWorldChunkByteBudget(bundle).gate.passed, true);
+  // Nominal, X overhang, 90° rotated (Z overhang), and overhang on both axes.
+  const overhangs = [
+    [0, 0],
+    [16, 0],
+    [0, 16],
+    [16, 16],
+  ] as const;
+  const exactBytes = new Uint8Array(cap);
+  const chunks = bundle.chunks.map((c, i): WorldChunkArtifact => {
+    const [dx, dz] = overhangs[i]!;
+    const x = c.cx * chunkSize - size / 2;
+    const z = c.cz * chunkSize - size / 2;
+    return {
+      ...c,
+      glbBytes: exactBytes,
+      meta: {
+        ...c.meta,
+        boundsMin: [x - dx / 2, c.meta.boundsMin[1], z - dz / 2],
+        boundsMax: [x + chunkSize + dx / 2, c.meta.boundsMax[1], z + chunkSize + dz / 2],
+      },
+    };
+  });
+  const exact = checkWorldChunkByteBudget({ ...bundle, chunks });
+  assert.equal(exact.gate.passed, true, `${chunkSize}m chunks at the cap`);
+  assert.equal(exact.maxChunkGlbBytes, cap);
+  const oversizedBytes = new Uint8Array(cap + 1);
+  const oversized = chunks.map((c) => ({ ...c, glbBytes: oversizedBytes }));
+  const failed = checkWorldChunkByteBudget({ ...bundle, chunks: oversized });
+  assert.equal(failed.maxChunkGlbBytes, cap + 1);
+  assert.equal(failed.gate.passed, false);
+  assert.deepEqual(
+    failed.gate.targets,
+    chunks.map((c) => `${c.glbPath}:bytes`),
+  );
+  assert.equal(exact.gate.message, `All chunks within <= ${cap} bytes (peak ${cap}) of GLB data.`);
 };
-assert.equal(checkWorldChunkByteBudget(bundle).gate.passed, true);
-const atCap = { ...chunk, glbBytes: new Uint8Array(MAX_CHUNK_GLB_BYTES) };
-assert.equal(checkWorldChunkByteBudget({ ...bundle, chunks: [atCap] }).gate.passed, true);
-const oversized = { ...chunk, glbBytes: new Uint8Array(MAX_CHUNK_GLB_BYTES + 1) };
-assert.deepEqual(checkWorldChunkByteBudget({ ...bundle, chunks: [oversized] }).gate.targets, [
-  `${chunk.glbPath}:bytes`,
-]);
+
+testChunkByteBudget(64, MAX_CHUNK_GLB_BYTES);
+testChunkByteBudget(128, MAX_CHUNK_GLB_BYTES * 4);
+testChunkByteBudget(32, MAX_CHUNK_GLB_BYTES);
 
 const cells: WorldBoxCollider[] = [];
 for (let z = 0; z < 4; z += 1) {

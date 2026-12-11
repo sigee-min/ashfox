@@ -26,6 +26,7 @@ const horizonGatePassed = (
   horizonDrawCalls: number,
 ): boolean => {
   const bundle: WorldGltfBundle = {
+    chunkSize: product.heightfield.chunkSize,
     chunks: [],
     horizonGlbPath: 'world_horizon.glb',
     horizonGlbBytes,
