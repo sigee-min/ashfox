@@ -526,6 +526,7 @@
       "apps/cli/tests/integration/loopback.test.ts": 54,
       "apps/cli/tests/integration/materials.test.ts": 1613,
       "apps/cli/tests/integration/mediabudget.test.ts": 660,
+      "apps/cli/tests/integration/metadatautf8.test.ts": 1949,
       "apps/cli/tests/integration/minecraft.test.ts": 28465,
       "apps/cli/tests/integration/modelhash.test.ts": 3483,
       "apps/cli/tests/integration/modeltexcache.test.ts": 2056,
