@@ -158,7 +158,7 @@ const censusTree = (grid: StructureGrid): TreeCensus => {
     ...counts,
     largestGroundedComponent:
       counts.groundBark > 0 ? countLargestGroundedComponent(grid, classes) : 0,
-    height: counts.top + 1,
+    height: Math.max(0, counts.top - groundRow(grid) + 1),
     deadwoodOnly:
       barkNames.length > 0 && barkNames.every((s) => parseBlockState(s).name === DEADWOOD),
     invalidStates: usedStates.filter((s) => classifyState(s) === 'invalid'),
