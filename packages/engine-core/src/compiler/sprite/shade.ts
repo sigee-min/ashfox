@@ -4,6 +4,7 @@ import {
   LIGHTS,
   type LitSpriteShade,
   type SpriteGrain,
+  type SpriteMask,
   type SpriteShade,
   type UnlitSpriteShade,
 } from '../../project/sprite/contract';
@@ -149,35 +150,68 @@ const formRelief = (inp: ShadeSampleInput): number => {
 const isUnlitFlatShade = (shade: SpriteShade): shade is UnlitSpriteShade =>
   shade.form === 'flat' && (shade.model === undefined || shade.model === 'standard');
 
+export interface PartShadeSpace {
+  readonly at: readonly [number, number];
+  readonly scale: number;
+  readonly size: Pick<SpriteMask, 'width' | 'height'>;
+}
+
 export interface PreparedShadeLight {
+  readonly partSpace: PartShadeSpace | undefined;
   readonly lightVec: readonly [number, number, number];
   readonly halfVec: readonly [number, number, number];
 }
 
-/** Precompute normalized light and Blinn-Phong half vectors once per layer. */
-export const prepareShadeLight = (shade: SpriteShade): PreparedShadeLight | null => {
+/** Prepare the layer's normalized light vectors and optional mask-local shading frame. */
+export const prepareShadeLight = (
+  shade: SpriteShade,
+  partSpace?: PartShadeSpace,
+): PreparedShadeLight | null => {
   if (isUnlitFlatShade(shade)) return null;
   const [ldx, ldy] = LIGHTS[shade.light];
   const lightVec = normalize(ldx * 0.85, ldy * 0.85, 0.72);
   const halfVec = normalize(lightVec[0], lightVec[1], lightVec[2] + 1);
-  return { lightVec, halfVec };
+  return { lightVec, halfVec, partSpace };
 };
 
-export const evaluateMaterialShade = (
-  input: Omit<ShadeSampleInput, 'lightVec' | 'halfVec' | 'shade'> & {
-    readonly shade: SpriteShade;
-    readonly preparedLight?: PreparedShadeLight | null;
-  },
-): ShadeResult => {
-  if (isUnlitFlatShade(input.shade)) return { tone: 2, specBoost: 0 };
-  const light = input.preparedLight ?? prepareShadeLight(input.shade)!;
-  const full: ShadeSampleInput = {
+type MaterialShadeInput = Omit<ShadeSampleInput, 'lightVec' | 'halfVec' | 'shade'> & {
+  readonly shade: SpriteShade;
+  readonly preparedLight?: PreparedShadeLight | null;
+};
+
+const prepareShadeSample = (
+  input: MaterialShadeInput,
+  shade: LitSpriteShade,
+  light: PreparedShadeLight,
+): ShadeSampleInput => {
+  const { lightVec, halfVec, partSpace } = light;
+  if (!partSpace) return { ...input, shade, lightVec, halfVec };
+  const { at, scale, size } = partSpace;
+  // Axis and bounds-relative coordinates both start at the mask origin.
+  const x = (input.x + 0.5 - at[0]) / scale - 0.5;
+  const y = (input.y + 0.5 - at[1]) / scale - 0.5;
+  return {
     ...input,
-    shade: input.shade,
-    lightVec: light.lightVec,
-    halfVec: light.halfVec,
+    shade,
+    lightVec,
+    halfVec,
+    x,
+    y,
+    lx: x,
+    ly: y,
+    bw: size.width,
+    bh: size.height,
+    sdfDist: input.sdfDist / scale,
+    spinePerp: input.spinePerp / scale,
   };
-  const model = input.shade.model ?? 'standard';
+};
+
+export const evaluateMaterialShade = (input: MaterialShadeInput): ShadeResult => {
+  const { shade } = input;
+  if (isUnlitFlatShade(shade)) return { tone: 2, specBoost: 0 };
+  const light = input.preparedLight ?? prepareShadeLight(shade)!;
+  const full = prepareShadeSample(input, shade, light);
+  const model = shade.model ?? 'standard';
   if (model === 'standard') return shadeStandardContinuous(full);
   return MATERIAL_SHADERS[model](full, formRelief(full));
 };

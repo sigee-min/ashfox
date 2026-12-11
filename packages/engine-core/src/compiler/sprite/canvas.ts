@@ -9,7 +9,12 @@ import {
   type SharedCellSample,
 } from './pixel';
 import type { RampLut } from './ramp';
-import { finalTone, prepareShadeLight, type PreparedShadeLight } from './shade';
+import {
+  finalTone,
+  prepareShadeLight,
+  type PartShadeSpace,
+  type PreparedShadeLight,
+} from './shade';
 import type { RasterizedSdf } from './shapes';
 import { createPixelEvidence, recordShadedPixel, type TelemetryDraft } from './track';
 
@@ -84,12 +89,6 @@ const writeRgbaCell = (
   recordPixelProvenance(canvas, idx, alpha01, false, info, baseTone);
 };
 
-interface PartShadeSpace {
-  readonly atX: number;
-  readonly atY: number;
-  readonly scale: number;
-}
-
 interface PaintSdfCtx {
   readonly canvases: readonly Canvas[];
   readonly width: number;
@@ -104,7 +103,6 @@ interface PaintSdfCtx {
   readonly overlayOnly: boolean;
   readonly layerAlpha: number;
   readonly clipOccupied: boolean;
-  readonly partSpace: PartShadeSpace | undefined;
   readonly bx0: number;
   readonly by0: number;
   readonly bw: number;
@@ -256,19 +254,17 @@ const commitOverlayCell = (
 };
 
 const paintSdfCell = (ctx: PaintSdfCtx, x: number, y: number): void => {
-  const { region, partSpace } = ctx;
+  const { region } = ctx;
   const idx = y * ctx.width + x;
   const cov = region.coverage[idx]!;
   if (cov <= 1e-3) return;
   const flags = collectCoveredCanvases(ctx, idx, cov);
   if ((flags & COVERED_BIT) === 0) return;
-  const shadeX = partSpace ? (x + 0.5 - partSpace.atX) / partSpace.scale - 0.5 : x;
-  const shadeY = partSpace ? (y + 0.5 - partSpace.atY) / partSpace.scale - 0.5 : y;
   const sample = evaluateCellSample(ctx.ramps, {
     x,
     y,
-    shadeX,
-    shadeY,
+    shadeX: x,
+    shadeY: y,
     lx: x - ctx.bx0,
     ly: y - ctx.by0,
     bw: ctx.bw,
@@ -317,14 +313,13 @@ export const paintSdfRegion = (
     region,
     materialId,
     shade,
-    preparedLight: overlayOnly ? null : prepareShadeLight(shade),
+    preparedLight: overlayOnly ? null : prepareShadeLight(shade, partSpace),
     grain,
     pattern,
     owner,
     overlayOnly,
     layerAlpha,
     clipOccupied,
-    partSpace,
     bx0,
     by0,
     bw: Math.max(1, bx1 - bx0),
