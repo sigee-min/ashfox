@@ -1,5 +1,3 @@
-import { projectCardinalBasis } from '../project/frame';
-
 export type ProjectId = string;
 export type EntityId = string;
 export type AssetId = string;
@@ -11,6 +9,30 @@ export type ProjectForwardDirection = 'north' | 'south' | 'east' | 'west';
 export type Vec2 = readonly [number, number];
 export type Vec3 = readonly [number, number, number];
 export type UvRect = readonly [number, number, number, number];
+
+type HorizontalAxis = readonly [axis: 0 | 2, sign: -1 | 1];
+type UpAxis = readonly [axis: 1, sign: 1];
+
+interface FrameBasis {
+  readonly forward: HorizontalAxis;
+  readonly up: UpAxis;
+  readonly right: HorizontalAxis;
+}
+
+const UP_AXIS: UpAxis = Object.freeze([1, 1] as const);
+const frameBasis = (forward: HorizontalAxis, right: HorizontalAxis): FrameBasis =>
+  Object.freeze({ forward: Object.freeze(forward), up: UP_AXIS, right: Object.freeze(right) });
+
+const FRAME_BY_FORWARD: Readonly<Record<ProjectForwardDirection, FrameBasis>> = {
+  north: frameBasis([2, -1], [0, 1]),
+  south: frameBasis([2, 1], [0, -1]),
+  east: frameBasis([0, 1], [2, 1]),
+  west: frameBasis([0, -1], [2, -1]),
+};
+
+/** Canonical outward-forward, model-right and up signed cardinal axes. */
+export const projectCardinalBasis = (forward: ProjectForwardDirection): FrameBasis =>
+  FRAME_BY_FORWARD[forward];
 
 /** Model-relative projection axes: lateral increases to the right, up increases
  * upward, and the forward axis measures depth increasing away from the front.

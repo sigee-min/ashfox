@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { evaluateAssetQuality, evaluateCraftFloor, type CompiledModel } from '../../src';
 import {
+  projectCardinalBasis,
   resolveModelViewAxes,
   type ProjectForwardDirection,
   type Vec3,
@@ -14,7 +15,7 @@ import {
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import type { AuditObb } from '../../src/audit/model/primObb';
 import { analyzeSilhouettes } from '../../src/audit/model/silhouette';
-import { projectCardinalBasis, projectSignedViewFrame } from '../../src/project/frame';
+import { projectSignedViewFrame } from '../../src/project/frame';
 import { createSceneProject } from '../helpers';
 
 const GRID = 48;

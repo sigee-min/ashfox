@@ -1,4 +1,4 @@
-import type { ProjectForwardDirection, Vec3 } from '../model/identity';
+import { projectCardinalBasis, type ProjectForwardDirection, type Vec3 } from '../model/identity';
 const PROJECT_SIGNED_VIEWS = Object.freeze([
   'front',
   'rear',
@@ -18,33 +18,9 @@ interface ProjectViewFrame {
   readonly depth: ProjectAxisVector;
 }
 
-type HorizontalAxis = readonly [axis: 0 | 2, sign: -1 | 1];
-type UpAxis = readonly [axis: 1, sign: 1];
-
-interface FrameBasis {
-  readonly forward: HorizontalAxis;
-  readonly up: UpAxis;
-  readonly right: HorizontalAxis;
-}
-
-const UP_AXIS: UpAxis = Object.freeze([1, 1] as const);
-const frameBasis = (forward: HorizontalAxis, right: HorizontalAxis): FrameBasis =>
-  Object.freeze({ forward: Object.freeze(forward), up: UP_AXIS, right: Object.freeze(right) });
-
-const FRAME_BY_FORWARD: Readonly<Record<ProjectForwardDirection, FrameBasis>> = {
-  north: frameBasis([2, -1], [0, 1]),
-  south: frameBasis([2, 1], [0, -1]),
-  east: frameBasis([0, 1], [2, 1]),
-  west: frameBasis([0, -1], [2, -1]),
-};
-
-/** Canonical outward-forward, model-right and up signed cardinal axes. */
-export const projectCardinalBasis = (forward: ProjectForwardDirection): FrameBasis =>
-  FRAME_BY_FORWARD[forward];
-
 const frozenVector = (value: Vec3): ProjectAxisVector => Object.freeze(value);
 
-const axisVector = ([axis, sign]: HorizontalAxis | UpAxis): ProjectAxisVector => {
+const axisVector = ([axis, sign]: readonly [0 | 1 | 2, -1 | 1]): ProjectAxisVector => {
   const vector: [number, number, number] = [0, 0, 0];
   vector[axis] = sign;
   return frozenVector(vector);
