@@ -14,3 +14,5 @@ export const clipPlaybackTime = (
   }
   return Math.min(durationSeconds, Math.max(0, elapsedSeconds));
 };
+
+// Leaf-change CI probe for #1080 (do not merge)
