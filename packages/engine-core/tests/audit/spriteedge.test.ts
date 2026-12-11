@@ -8,13 +8,13 @@ import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/r
 const size = 64;
 const baseProfiles = ['item', 'icon', 'ui_9slice', 'crosshair', 'hud_bar'] as const;
 
-const inputFor = (rgba: Uint8Array, opaquePixels: number): SpriteAuditInput => ({
+const inputFor = (rgba: Uint8Array, opaquePixels: number, canvasSize = size): SpriteAuditInput => ({
   profile: 'item',
   nineSlice: { left: 8, right: 8, top: 8, bottom: 8 },
-  raster: createCanonicalTextureRaster(size, size, rgba),
+  raster: createCanonicalTextureRaster(canvasSize, canvasSize, rgba),
   telemetry: {
-    width: size,
-    height: size,
+    width: canvasSize,
+    height: canvasSize,
     profile: 'item',
     opaquePixels,
     layerCount: 1,
@@ -265,3 +265,169 @@ assert.ok(
     (d) => d.metricId === 'sprite.definition',
   ),
 );
+
+// Count actual byte visits through a non-owned canonical byte view, not wall
+// time or a production-only instrumentation hook. The audit should copy once
+// and every profile should add only its own traversals to the shared raster pass.
+const countedAudit = (sprite: SpriteAuditInput, profile: SpriteProfile) => {
+  let reads = 0;
+  let copies = 0;
+  const { rgba } = sprite.raster;
+  const raster = {
+    ...sprite.raster,
+    rgba: {
+      length: rgba.length,
+      at: (index: number) => rgba.at(index),
+      [Symbol.iterator]: () => rgba[Symbol.iterator](),
+      copy: () => {
+        copies += 1;
+        return new Proxy(rgba.copy(), {
+          get(target, key) {
+            if (typeof key === 'string' && /^\d+$/.test(key)) reads += 1;
+            return Reflect.get(target, key, target);
+          },
+        });
+      },
+    },
+  };
+  const report = evaluateSpriteQuality({ ...sprite, raster }, { profile });
+  assert.equal(copies, 1, profile);
+  assert.deepEqual(report, evaluateSpriteQuality(sprite, { profile }));
+  return { reads, report };
+};
+
+const fullPanel = (canvasSize: number, split: boolean): SpriteAuditInput => {
+  const pixels = new Uint8Array(canvasSize * canvasSize * 4);
+  const margin = canvasSize / 4;
+  for (let y = 0; y < canvasSize; y += 1) {
+    for (let x = 0; x < canvasSize; x += 1) {
+      const border =
+        x < margin || x >= canvasSize - margin || y < margin || y >= canvasSize - margin;
+      const gray = split ? (x < canvasSize / 2 ? 64 : 224) : border ? 80 : 200;
+      pixels.set([gray, gray, gray, 255], (y * canvasSize + x) * 4);
+    }
+  }
+  return {
+    ...inputFor(pixels, canvasSize * canvasSize, canvasSize),
+    profile: 'ui_9slice',
+    nineSlice: { left: margin, right: margin, top: margin, bottom: margin },
+  };
+};
+
+const assertProfileVisits = (
+  sprite: SpriteAuditInput,
+  profile: SpriteProfile,
+  expectedReads: number,
+  score: number,
+  balance: number,
+  failed: readonly string[],
+) => {
+  const { reads, report } = countedAudit(sprite, profile);
+  assert.equal(reads, expectedReads, `${profile}: byte visits`);
+  assert.equal(report.score, score, profile);
+  const seam = report.hardGates.find((g) => g.id === 'tile_seamless_wrap');
+  assert.ok(seam);
+  assert.equal(
+    seam.message,
+    profile === 'tile'
+      ? balance === 0
+        ? 'Wrap seam jump 0.000 <= 0.080.'
+        : 'Tile wrap seam jump 0.312 exceeds 0.080.'
+      : `Tile wrap seam not applicable to ${profile} profile.`,
+  );
+  assert.equal(report.pillars[0]?.metrics[1]?.value, balance, profile);
+  assert.deepEqual(
+    report.hardGates.filter((g) => !g.passed).map((g) => g.id),
+    failed,
+    profile,
+  );
+};
+
+// Fixed pre-change score/gate values on a stretch-invariant panel and on a
+// split panel that fails both the wrap and symmetry/stretch gates. The shared
+// read totals exclude all three profile-specific passes. Exercise both the
+// minimum and maximum supported canvas dimensions and effective overrides.
+for (const [canvasSize, split, sharedReads] of [
+  [64, false, 181818],
+  [256, true, 3041436],
+] as const) {
+  const sprite = fullPanel(canvasSize, split);
+  const area = canvasSize ** 2;
+  // Each paired RGB distance reads 6 channels, each opaque symmetry texel
+  // reads 17 bytes, and each opaque frame/fill texel reads 4 bytes.
+  const wrapReads = 6 * (2 * (canvasSize - 1) ** 2 + 2 * canvasSize);
+  const symmetryReads = 17 * area;
+  const frameReads = 4 * area;
+  // With quarter-canvas margins, the six stretch spans cover one canvas
+  // area in total (center twice, corners excluded). Each texel reads 8
+  // bytes in the two drift passes, plus one alpha read per center texel.
+  const stretchReads = 8 * area + area / 4;
+  const coverage = ['non_empty_canvas'];
+  assertProfileVisits(sprite, 'item', sharedReads, 50, 0, coverage);
+  assertProfileVisits(sprite, 'icon', sharedReads, 50, 0, coverage);
+  assertProfileVisits(sprite, 'decal', sharedReads, 35, 4 * canvasSize - 4, [
+    ...coverage,
+    'decal_no_border_clip',
+    'decal_soft_alpha',
+  ]);
+  assertProfileVisits(
+    sprite,
+    'tile',
+    sharedReads + wrapReads,
+    split ? 45 : 56,
+    split ? 0.3123 : 0,
+    split ? ['tile_seamless_wrap'] : [],
+  );
+  assertProfileVisits(
+    sprite,
+    'crosshair',
+    sharedReads + symmetryReads,
+    split ? 57 : 59,
+    split ? 0.5 : 1,
+    split ? [...coverage, 'crosshair_symmetry'] : coverage,
+  );
+  assertProfileVisits(
+    sprite,
+    'hud_bar',
+    sharedReads + frameReads,
+    split ? 52 : 48,
+    split ? 0.3137 : 0.1782,
+    coverage,
+  );
+  assertProfileVisits(
+    sprite,
+    'ui_9slice',
+    sharedReads + frameReads + stretchReads,
+    split ? 57 : 63,
+    split ? 0 : 1,
+    split ? ['nine_slice_margins', 'nine_slice_stretch_invariance'] : [],
+  );
+}
+
+// Invalid or missing margins skip every stretch visit; a one-texel center
+// needs just its fill read. No stale evidence may leak between these audits.
+const stretchPanel = fullPanel(64, false);
+const frameOnlyReads = 181818 + 4 * 64 ** 2;
+for (const nineSlice of [
+  undefined,
+  { left: 32, right: 32, top: 16, bottom: 16 },
+  { left: 16, right: 16, top: 32, bottom: 32 },
+]) {
+  const { reads, report } = countedAudit({ ...stretchPanel, nineSlice }, 'ui_9slice');
+  assert.equal(reads, frameOnlyReads);
+  assert.equal(report.pillars[0]?.metrics[1]?.value, 0);
+  assert.deepEqual(
+    report.hardGates.filter((g) => !g.passed).map((g) => g.id),
+    ['nine_slice_margins', 'nine_slice_stretch_invariance'],
+  );
+}
+const singleCenter = countedAudit(
+  {
+    ...stretchPanel,
+    nineSlice: { left: 31, right: 32, top: 31, bottom: 32 },
+  },
+  'ui_9slice',
+);
+assert.equal(singleCenter.reads, frameOnlyReads + 1);
+assert.equal(singleCenter.report.pillars[0]?.metrics[1]?.value, 1);
+assert.ok(singleCenter.report.hardGates.every((g) => g.passed));
