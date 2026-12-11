@@ -178,6 +178,7 @@
       "packages/engine-core/tests/program/hooksusage.test.ts": 216,
       "packages/engine-core/tests/program/hookunits.test.ts": 127,
       "packages/engine-core/tests/program/immutable.test.ts": 214,
+      "packages/engine-core/tests/program/intclearance.test.ts": 612,
       "packages/engine-core/tests/program/intcraft.test.ts": 43,
       "packages/engine-core/tests/program/intcull.test.ts": 4569,
       "packages/engine-core/tests/program/interiorcirc.test.ts": 953,
