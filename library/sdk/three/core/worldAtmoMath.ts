@@ -193,11 +193,8 @@ export function computeStageEmissiveGain(stage: string, nightEmissiveGain = 1): 
 }
 
 /** Computes tone-mapping exposure multiplier from a look's EV offset. */
-export function computeExposureFromEv(
-  exposureEv: number,
-  baseExposure = WORLD_ATMO_TUNING.acesExposure,
-): number {
-  return baseExposure * Math.pow(2, Number.isFinite(exposureEv) ? exposureEv : 0);
+export function computeExposureFromEv(exposureEv: number): number {
+  return Math.pow(2, Number.isFinite(exposureEv) ? exposureEv : 0);
 }
 
 /** Computes solar vectors, look-driven sun key, and sky-bounce fill intensities from a stage. */

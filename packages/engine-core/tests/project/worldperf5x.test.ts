@@ -53,7 +53,7 @@ const assertTuningAndZeroComposer = (): void => {
   }
   const sdkThree = generateRuntimeSdk('three', [])[0]!.content;
   assert.doesNotMatch(sdkThree, /EffectComposer|GTAOPass|UnrealBloomPass|OutputPass/);
-  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /uBloomThreshold/);
+  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /tPostEffects/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /ashfoxAcesFilmic/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /ashfoxLinearToSrgb/);
 };
@@ -122,22 +122,22 @@ const assertDirectFboAndFrustumGate = (): void => {
     },
     render: (s: THREE.Scene) => {
       if (s !== scene) {
-        const mesh = s.children[0] as THREE.Mesh;
+        const mesh = s.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
         triVertexCounts.push(mesh.geometry.getAttribute('position').count);
-        assert.equal(activeRt, null, 'Uber-Composite pass renders directly to null swapchain');
+        assert.equal(activeRt === null, mesh.material.name === 'AshfoxWorldGradeShader');
       }
     },
   } as unknown as THREE.WebGLRenderer;
   const post = createAshfoxWorldPost(renderer, scene);
   post.setEnabled(true);
   const cam = new THREE.PerspectiveCamera(46, 1, 0.25, 1000);
-  // Looking away from water: 0 blits, only opaque + 3-vertex uber pass
+  // Looking away from water: no refraction blits.
   cam.position.set(0, 5, 30);
   cam.lookAt(0, 5, 60);
   cam.updateMatrixWorld(true);
   assert.equal(post.render(cam), true);
   assert.equal(blits, 0, '0 water in frustum skips blitFramebuffer 100%');
-  assert.deepEqual(triVertexCounts, [3], '3-vertex fullscreen triangle rendered');
+  assert.deepEqual(triVertexCounts, Array(8).fill(3), '3-vertex fullscreen triangle rendered');
   // Looking at water: blit + water pass execute
   cam.lookAt(0, 0, 0);
   cam.updateMatrixWorld(true);

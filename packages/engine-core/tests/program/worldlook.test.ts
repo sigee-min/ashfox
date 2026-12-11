@@ -104,6 +104,8 @@ for (const id of LOOK_PRESET_IDS) {
   );
   assert.equal(manifest.atmosphere?.preset, id);
   assert.equal(manifest.atmosphere?.mieHalo, product.look.sky.mieHalo);
+  assert.deepEqual(manifest.atmosphere?.grade, product.look.grade);
+  assert.deepEqual(manifest.atmosphere?.bloom, product.look.bloom);
   verifyFogBinding(product, manifest);
   assert.deepEqual(
     deriveTimeStages(product.look).map((s) => s.stage),
@@ -123,6 +125,13 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
   const reject = (atmosphere: unknown, pattern: RegExp) =>
     assert.throws(() => readWorldManifest({ ...doc, atmosphere }), pattern);
   reject({ ...doc.atmosphere, unknownField: 0 }, /atmosphere/);
+  reject({ ...doc.atmosphere, grade: { warmRgb: [0, 0, 0] } }, /atmosphere.grade/);
+  const grade = doc.atmosphere.grade as Record<string, unknown>;
+  reject(
+    { ...doc.atmosphere, grade: { ...grade, coolRgb: [0, 256, 1] } },
+    /atmosphere.grade.coolRgb/,
+  );
+  reject({ ...doc.atmosphere, bloom: { threshold: 1, intensity: Infinity } }, /atmosphere.bloom/);
   reject({ ...doc.atmosphere, clouds: { ...doc.atmosphere.clouds, layers: 2 } }, /clouds/);
   const { alpenglow: _drop, ...withoutAlpenglow } = doc.atmosphere;
   reject(withoutAlpenglow, /alpenglow/);

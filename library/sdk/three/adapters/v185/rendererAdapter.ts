@@ -14,11 +14,16 @@ function createDepthTexture(w: number, h: number): THREE.DepthTexture {
   return dt;
 }
 
-function createHdrTarget(w: number, h: number, withDepth: boolean): THREE.WebGLRenderTarget {
+function createHdrTarget(
+  w: number,
+  h: number,
+  withDepth: boolean,
+  samples = 0,
+): THREE.WebGLRenderTarget {
   const dt = withDepth ? createDepthTexture(w, h) : undefined;
   return new THREE.WebGLRenderTarget(w, h, {
     type: THREE.HalfFloatType,
-    samples: 0,
+    samples,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     depthBuffer: withDepth,

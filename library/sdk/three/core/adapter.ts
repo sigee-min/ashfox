@@ -61,7 +61,12 @@ export interface ThreeRendererBridge {
   readonly halfFloatType: THREE.TextureDataType;
   readonly supportsDepthTexture: boolean;
   createPointShadowRenderer(): ThreePointShadowRenderer;
-  createHdrTarget(w: number, h: number, withDepth: boolean): THREE.WebGLRenderTarget;
+  createHdrTarget(
+    w: number,
+    h: number,
+    withDepth: boolean,
+    samples?: number,
+  ): THREE.WebGLRenderTarget;
   blitTargets(
     renderer: THREE.WebGLRenderer,
     src: THREE.WebGLRenderTarget,
@@ -132,6 +137,8 @@ export interface ThreeShaderBridge {
   readonly crowdSkin: string;
   readonly worldGradeVert: string;
   readonly worldGradeFrag: string;
+  readonly worldGtaoFrag: string;
+  readonly worldBloomFrag: string;
   readonly worldSkyVert: string;
   readonly worldSkyFrag: string;
   readonly worldWaterVert: string;

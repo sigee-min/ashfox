@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../spec/atmo';
+import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { WorldFrameClock } from './worldFrame';
@@ -348,7 +349,7 @@ export function selectNearbyLights(
 function createPointSlot(root: THREE.Group): PointSlot {
   const light = new THREE.PointLight(0xffffff, 0, 0, POINT_LIGHT_DECAY);
   light.visible = false;
-  light.shadow.mapSize.set(256, 256);
+  light.shadow.mapSize.set(POINT_SHADOW_MAP_SIZE, POINT_SHADOW_MAP_SIZE);
   light.shadow.autoUpdate = false;
   light.shadow.needsUpdate = false;
   light.shadow.intensity = 0;

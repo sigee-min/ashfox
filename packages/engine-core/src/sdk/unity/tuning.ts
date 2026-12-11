@@ -21,6 +21,15 @@ const A = WORLD_ATMO_TUNING;
 const W = WETNESS_TUNING;
 const f = formatShaderFloat;
 
+// #696: preserve emitted post settings until this SDK adopts the resolved look.
+const STAGED_UNITY_POST_BLOOM_STRENGTH = 0.14;
+const STAGED_UNITY_POST_BLOOM_RADIUS = 0.38;
+const STAGED_UNITY_POST_BLOOM_THRESHOLD = 1.25;
+const STAGED_UNITY_POST_EXPOSURE = 0.98;
+const STAGED_UNITY_POST_VIBRANCE = 0.08;
+const STAGED_UNITY_POST_CONTRAST = 1.08;
+const STAGED_UNITY_POST_VIGNETTE = 0.18;
+
 const hlslDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
   pairs.map(([k, v]) => `            #define ${k} ${v}`).join('\n');
 
@@ -137,13 +146,13 @@ const unityAtmoConstLines = (): readonly string[] => [
   `        public const float AerialNearM = ${cFloat(A.aerialNearMeters)};`,
   `        public const float AerialMidM = ${cFloat(A.aerialMidMeters)};`,
   `        public const float AerialFarM = ${cFloat(A.aerialFarMeters)};`,
-  `        public const float BloomStrength = ${cFloat(A.bloomStrength)};`,
-  `        public const float BloomRadius = ${cFloat(A.bloomRadius)};`,
-  `        public const float BloomThreshold = ${cFloat(A.bloomThreshold)};`,
-  `        public const float AcesExposureDelta = ${cFloat(A.acesExposure - 1.0)};`,
-  `        public const float GradeVibranceDelta = ${cFloat(A.gradeVibrance * 42.0)};`,
-  `        public const float GradeContrastDelta = ${cFloat((A.gradeContrast - 1.0) * 100.0)};`,
-  `        public const float GradeVignette = ${cFloat(A.gradeVignette)};`,
+  `        public const float BloomStrength = ${cFloat(STAGED_UNITY_POST_BLOOM_STRENGTH)};`,
+  `        public const float BloomRadius = ${cFloat(STAGED_UNITY_POST_BLOOM_RADIUS)};`,
+  `        public const float BloomThreshold = ${cFloat(STAGED_UNITY_POST_BLOOM_THRESHOLD)};`,
+  `        public const float AcesExposureDelta = ${cFloat(STAGED_UNITY_POST_EXPOSURE - 1.0)};`,
+  `        public const float GradeVibranceDelta = ${cFloat(STAGED_UNITY_POST_VIBRANCE * 42.0)};`,
+  `        public const float GradeContrastDelta = ${cFloat((STAGED_UNITY_POST_CONTRAST - 1.0) * 100.0)};`,
+  `        public const float GradeVignette = ${cFloat(STAGED_UNITY_POST_VIGNETTE)};`,
 ];
 
 /** `AshfoxSdkTuning` offhand IK grip anchor and chain tuples projected from the spec. */

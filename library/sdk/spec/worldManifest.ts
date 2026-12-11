@@ -21,7 +21,8 @@ import { checkLifeAmbientEmitters } from './ambientWire.ts';
 import { type WorldAmbienceWire } from './ambience.ts';
 import { checkWorldAmbience } from './ambienceWire.ts';
 import { readResolvedCamera, type ResolvedCamera } from './camera.ts';
-import { isWireRecord, wireOptional, wireRequired, type WireTable } from './wire.ts';
+import type { ResolvedLook } from './look.ts';
+import { isWireRecord, isWireWhole, wireOptional, wireRequired, type WireTable } from './wire.ts';
 import { checkWireRecord, failWorldWire } from './worldWire.ts';
 import { checkWorldWater, type ResolvedWater } from './waterWire.ts';
 
@@ -196,8 +197,22 @@ const WORLD_ATMOSPHERE_WIRE = {
   alpenglow: wireRequired('finite'),
   mieHalo: wireRequired('finite'),
   exposureEv: wireRequired('finite'),
+  grade: wireRequired('record'),
+  bloom: wireRequired('record'),
   blockLightRgb: wireRequired('vec3'),
   nightEmissiveGain: wireRequired('nonneg'),
+} as const satisfies WireTable;
+
+const WORLD_ATMOSPHERE_GRADE_WIRE = {
+  warmRgb: wireRequired('vec3'),
+  coolRgb: wireRequired('vec3'),
+  contrast: wireRequired('finite'),
+  saturation: wireRequired('finite'),
+} as const satisfies WireTable;
+
+const WORLD_ATMOSPHERE_BLOOM_WIRE = {
+  threshold: wireRequired('finite'),
+  intensity: wireRequired('finite'),
 } as const satisfies WireTable;
 
 const WORLD_ATMOSPHERE_CLOUDS_WIRE = {
@@ -270,6 +285,8 @@ export interface WorldAtmosphereWire {
   readonly mieHalo: number;
   /** Exposure compensation in stops (EV) from the resolved look. */
   readonly exposureEv: number;
+  readonly grade: ResolvedLook['grade'];
+  readonly bloom: ResolvedLook['bloom'];
   /** sRGB byte triple (0..255) for emissive block light (`ResolvedLook.blockLightRgb`). */
   readonly blockLightRgb: readonly [number, number, number];
   /** Night emissive multiplier for `_LIGHT_BAKE.a` (`ResolvedLook.nightEmissiveGain`). */
@@ -367,6 +384,18 @@ const checkWorldStages = (state: unknown): void => {
 const checkWorldAtmosphere = (atmosphere: unknown): void => {
   if (atmosphere === undefined) return;
   const atmo = checkWireRecord(atmosphere, WORLD_ATMOSPHERE_WIRE, 'atmosphere', true);
+  const grade = checkWireRecord(atmo.grade, WORLD_ATMOSPHERE_GRADE_WIRE, 'atmosphere.grade', true);
+  for (const key of ['warmRgb', 'coolRgb'] as const) {
+    const tint = grade[key];
+    if (
+      !Array.isArray(tint) ||
+      !Array.from(tint).every(
+        (v: unknown) => typeof v === 'number' && isWireWhole(v, 0) && v <= 255,
+      )
+    )
+      failWorldWire(`atmosphere.grade.${key} must contain three sRGB bytes`);
+  }
+  checkWireRecord(atmo.bloom, WORLD_ATMOSPHERE_BLOOM_WIRE, 'atmosphere.bloom', true);
   checkWireRecord(atmo.clouds, WORLD_ATMOSPHERE_CLOUDS_WIRE, 'atmosphere.clouds', true);
   if (atmo.valleyMist !== undefined)
     checkWireRecord(atmo.valleyMist, WORLD_ATMOSPHERE_MIST_WIRE, 'atmosphere.valleyMist', true);

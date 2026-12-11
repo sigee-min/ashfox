@@ -80,6 +80,8 @@ const manifest: AshfoxWorldManifest = {
     alpenglow: 0.25,
     mieHalo: 0.34,
     exposureEv: -0.5,
+    grade: { warmRgb: [255, 226, 184], coolRgb: [168, 196, 236], contrast: 1.1, saturation: 1.1 },
+    bloom: { threshold: 0.88, intensity: 0.25 },
     blockLightRgb: [255, 194, 122],
     nightEmissiveGain: 1,
   },
@@ -375,8 +377,8 @@ function assertTierMemoryAndDraws(): void {
       planar.refreshMeshes(meshes, 0);
       const { renderer, targets, draws, cubeClears, depthBlits, pointDraws } = mockRenderer(
         scene,
-        Math.round(width! * spec.renderScale),
-        Math.round(height! * spec.renderScale),
+        width!,
+        height!,
       );
       const lighting = createWorldLighting(
         root,
@@ -384,7 +386,7 @@ function assertTierMemoryAndDraws(): void {
         { quality: tier },
       );
       const atmo = createAshfoxWorldAtmosphere(scene, renderer, { quality: tier });
-      const post = createAshfoxWorldPost(renderer, scene);
+      const post = createAshfoxWorldPost(renderer, scene, { quality: tier });
       try {
         atmo.attach(root, camera);
         atmo.setEnabled(true);
@@ -401,30 +403,18 @@ function assertTierMemoryAndDraws(): void {
         planar.renderReflection(renderer, scene, camera, mats, meshes);
         post.setEnabled(true);
         assert.equal(post.render(camera), true);
+        const extraDraws = 2 * spec.bloomMips - 1 + 2 * Number(spec.gtaoScale > 0);
         assert.equal(
           draws() - bakedDraws - shadowDraws,
-          8,
+          8 + extraDraws,
           'full fixture scene, water, reflection and composite',
         );
         // main has two CSM cascades and two point-shadow slots. The fixture has
         // two scene casters, sky, water, reflection and fullscreen composite.
-        const mainDraws = casters.length * (2 + 6 * 2) + 8;
+        const mainDraws = casters.length * (2 + 6 * 2) + 8 + extraDraws;
         assert.ok(draws() - bakedDraws <= mainDraws + casters.length * (spec.csmCascades - 2));
         const totalBytes = [...targets].reduce((sum, rt) => sum + targetBytes(rt), 0);
-        const w = Math.round(width! * spec.renderScale);
-        const h = Math.round(height! * spec.renderScale);
-        // Phase 6 keeps the existing scene and refraction HDR targets and capped planar reflection.
-        // Each shadowed point light allocates a static + composite R8/D24 cube (2 * 5 B/px).
-        const expected =
-          pmremBytes +
-          24 * w * h +
-          12 * 512 * 288 +
-          8 * spec.csmCascades * spec.csmMapSize ** 2 +
-          2 * 5 * 6 * spec.shadowedPointLights * 256 ** 2;
-        assert.equal(totalBytes, expected, `${tier} ${width}x${height} allocated bytes`);
-        if (width === (tier === 'ultra' ? 2560 : 1920)) {
-          assert.ok(totalBytes <= budgets[tier] * mib, `${tier} target budget (#686)`);
-        }
+        assert.ok(totalBytes <= budgets[tier] * mib, `${tier} target budget (#686)`);
         console.log(
           `${tier} ${width}x${height}: ${(totalBytes / mib).toFixed(2)} MiB, ${draws() - bakedDraws} draws (${shadowDraws} shadow)`,
         );

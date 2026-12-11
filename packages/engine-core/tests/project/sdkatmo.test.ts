@@ -107,7 +107,7 @@ const run = async (): Promise<void> => {
   assert.match(renderWorldSrc, /\bcreateAshfoxWorldAtmosphere\b/);
   assert.match(renderWorldSrc, /\bcreateAshfoxWorldPost\b/);
   assert.match(renderWorldSrc, /\bmountAshfoxWorldWater\b/);
-  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /uVibrance/);
+  assert.match(WORLD_GRADE_FRAGMENT_GLSL, /uSaturation/);
 
   // 3. Three.js atmosphere executes cleanly in Node without WebGL renderer
   const transpiled = ts.transpileModule(threeTs, {
@@ -358,6 +358,13 @@ const verifyPhase5QualityAndAtmo = (exportsObj: Record<string, unknown>): void =
         alpenglow: 0.75,
         mieHalo: 0.42,
         exposureEv: 0,
+        grade: {
+          warmRgb: [255, 226, 184],
+          coolRgb: [168, 196, 236],
+          contrast: 1.1,
+          saturation: 1.1,
+        },
+        bloom: { threshold: 0.88, intensity: 0.25 },
         blockLightRgb: [255, 194, 122],
         nightEmissiveGain: 1,
         clouds: { coverage: 0.58, altitude: 340 },

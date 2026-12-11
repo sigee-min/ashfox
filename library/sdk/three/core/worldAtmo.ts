@@ -67,11 +67,16 @@ const SHADOW_CAST_ROLES = new Set([
 ]);
 const CSM_FAR_MOVE_THRESHOLD_M = 0.75;
 const CSM_FAR_MOVE_THRESHOLD_SQ = CSM_FAR_MOVE_THRESHOLD_M * CSM_FAR_MOVE_THRESHOLD_M;
-const activeWorldExposures = new WeakMap<THREE.Scene, () => number>();
+interface ActivePostLook {
+  readonly atmosphere: WorldAtmosphereWire | undefined;
+  readonly exposure: number;
+}
 
-/** The active atmosphere owns exposure; the post composite reads the same effective value. */
-export function getActiveWorldExposure(scene: THREE.Scene): number | undefined {
-  return activeWorldExposures.get(scene)?.();
+const activePostLooks = new WeakMap<THREE.Scene, ActivePostLook>();
+
+/** Post processing shares the active atmosphere's resolved look and exposure. */
+export function getActiveWorldPostLook(scene: THREE.Scene): ActivePostLook | undefined {
+  return activePostLooks.get(scene);
 }
 const CSM_ORIGIN = new THREE.Vector3();
 const CSM_UP = new THREE.Vector3(0, 1, 0);
@@ -998,8 +1003,15 @@ export function createAshfoxWorldAtmosphere(
   let savedFog: THREE.Scene['fog'] = null;
   let savedExposure: number | null = null;
   let customExposure: number | null = null;
-  let currentExposure = tuning.acesExposure;
-  const readExposure = () => currentExposure;
+  let currentExposure = computeExposureFromEv(0);
+  const postLook = {
+    get atmosphere() {
+      return readWorldAtmoMeta(worldRoot)?.atmosphere;
+    },
+    get exposure() {
+      return currentExposure;
+    },
+  };
   let sunShafts: ReturnType<typeof createWorldSunShafts> | undefined;
   let shaftWeather = 1;
   let worldRoot: THREE.Object3D | null = null;
@@ -1216,8 +1228,7 @@ export function createAshfoxWorldAtmosphere(
       (0.75 + 0.25 * sun.bounceScale) *
       (1 + tuning.twilightEnvBoost * twilightness) *
       sun.stageLightScale;
-    currentExposure =
-      customExposure ?? computeExposureFromEv(resolved.exposureEv, tuning.acesExposure);
+    currentExposure = customExposure ?? computeExposureFromEv(resolved.exposureEv);
     if (attached && enabled) {
       if (envRT) scene.environmentIntensity = environmentIntensity;
       if (renderer) renderer.toneMappingExposure = currentExposure;
@@ -1298,7 +1309,7 @@ export function createAshfoxWorldAtmosphere(
     const on = attached && enabled;
     group.visible = on;
     if (on) {
-      activeWorldExposures.set(scene, readExposure);
+      activePostLooks.set(scene, postLook);
       if (!stateSaved) {
         savedEnv = scene.environment;
         savedEnvIntensity = scene.environmentIntensity;
@@ -1318,7 +1329,7 @@ export function createAshfoxWorldAtmosphere(
         if (fog) renderer.setClearColor(fog.color, 1);
       }
     } else if (stateSaved) {
-      if (activeWorldExposures.get(scene) === readExposure) activeWorldExposures.delete(scene);
+      if (activePostLooks.get(scene) === postLook) activePostLooks.delete(scene);
       scene.environment = savedEnv;
       scene.environmentIntensity = savedEnvIntensity;
       scene.background = savedBg;

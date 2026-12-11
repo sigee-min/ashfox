@@ -40,6 +40,7 @@ export interface LookQualitySpec {
   readonly gtaoScale: 0 | 0.5 | 0.25;
   readonly bloomMips: number;
   readonly msaaSamples: 0 | 2 | 4;
+  readonly postBudgetMiB: number;
   readonly alphaToCoverage: boolean;
   readonly maxPointLights: number;
   readonly shadowedPointLights: 0 | 1 | 2;
@@ -72,6 +73,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       gtaoScale: 0.5,
       bloomMips: 5,
       msaaSamples: 4,
+      postBudgetMiB: 256,
       alphaToCoverage: true,
       maxPointLights: 32,
       shadowedPointLights: 2,
@@ -98,6 +100,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       gtaoScale: 0.5,
       bloomMips: 4,
       msaaSamples: 4,
+      postBudgetMiB: 160,
       alphaToCoverage: true,
       maxPointLights: 24,
       shadowedPointLights: 2,
@@ -124,6 +127,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       gtaoScale: 0.25,
       bloomMips: 3,
       msaaSamples: 2,
+      postBudgetMiB: 96,
       alphaToCoverage: true,
       maxPointLights: 16,
       shadowedPointLights: 1,
@@ -150,6 +154,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       gtaoScale: 0,
       bloomMips: 2,
       msaaSamples: 0,
+      postBudgetMiB: 48,
       alphaToCoverage: false,
       maxPointLights: 8,
       shadowedPointLights: 0,

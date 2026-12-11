@@ -309,7 +309,7 @@ function createWorldHandle(
       }
     }
     if (renderer && !post && worldOpts?.enablePost !== false) {
-      post = createAshfoxWorldPost(renderer, scene);
+      post = createAshfoxWorldPost(renderer, scene, { quality });
       post.setEnabled(true);
     }
     syncWaterAtmo();

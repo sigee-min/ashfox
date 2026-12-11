@@ -115,7 +115,8 @@ export const assertSinglePassWorldPost = (): void => {
       else
         for (const ch of s.children)
           drawn.push(`post_tri_${(ch as THREE.Mesh).geometry?.getAttribute('position')?.count}`);
-      passCalls.push({ kind: s === postScene ? 'render' : 'uber_post', drawn });
+      const kind = s === postScene ? 'render' : activeTarget ? 'fx' : 'uber_post';
+      passCalls.push({ kind, drawn });
     },
     readRenderTargetPixels: noop,
   } as unknown as THREE.WebGLRenderer;
@@ -159,7 +160,7 @@ export const assertSinglePassWorldPost = (): void => {
   assert.equal(postChain.render(postCam), true);
   assert.equal(blitCalls.length, blitsBeforeOff, 'off-frustum skips blit');
   const offPasses = passCalls.slice(passesBeforeOff);
-  assert.equal(offPasses.length, 2, 'off-frustum runs opaque + uber_post only');
+  assert.equal(offPasses.length, 9, 'off-frustum runs opaque and post effects without water');
   assert.equal(offPasses.filter((p) => p.kind === 'uber_post').length, 1);
   assert.equal(
     offPasses.some((p) => p.drawn.includes('c_0_0_lod0_water')),
