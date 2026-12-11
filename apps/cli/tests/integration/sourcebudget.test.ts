@@ -18,8 +18,8 @@ import {
 } from '@ashfox/engine-core';
 import {
   CAMERA_STD_PATH,
-  CAMERA_STD_SOURCE,
   compileDirectoryWorkspace,
+  getCameraStdSource,
 } from '../../../../packages/engine-core/tests/support/camera';
 import type { DiskCacheContext } from '../../../../packages/asset-build/src/node/diskCache';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
@@ -176,12 +176,13 @@ const assertVirtualSourceBudget = (snapshot: Snapshot): void => {
     })),
     cameraOwner,
   ];
+  const cameraStdSource = getCameraStdSource();
   const bundledLibraries = new Map([
-    [virtualLibrarySpecifierFromPath(CAMERA_STD_PATH)!, CAMERA_STD_SOURCE],
+    [virtualLibrarySpecifierFromPath(CAMERA_STD_PATH)!, cameraStdSource],
   ]);
   const effectiveFiles = declaredFiles(snapshot.config, atFileLimit, bundledLibraries);
   assert.equal(effectiveFiles.size, MAX_FILES + 1);
-  assert.equal(effectiveFiles.get(CAMERA_STD_PATH)?.source, CAMERA_STD_SOURCE);
+  assert.equal(effectiveFiles.get(CAMERA_STD_PATH)?.source, cameraStdSource);
 
   const atByteLimit = [
     {
