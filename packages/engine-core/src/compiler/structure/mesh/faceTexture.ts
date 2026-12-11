@@ -1,8 +1,7 @@
-import type { CubeFaceDirection } from '../../../model/scene';
+import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { parseBlockState, type ParsedBlockState } from '../../../project/structure/state';
 import type { BlockDescriptor } from '../tiles/blocks';
-import { FACE_BASIS } from './lighting';
 import type { LocalBoxSpec } from './subvoxelBox';
 
 type PillarAxis = 'x' | 'y' | 'z';
@@ -37,7 +36,7 @@ export const tileForFace = (
   state: Pick<CachedBlockState, 'facing' | 'axis'>,
 ): string => {
   if (d.pillar && state.axis !== 'y') {
-    const n = FACE_BASIS[dir].normal[AXIS_INDEX[state.axis]];
+    const n = CUBE_FACE_FRAMES[dir].normal[AXIS_INDEX[state.axis]];
     return n > 0 ? d.top : n < 0 ? d.bottom : d.side;
   }
   return dir === 'up' ? d.top : dir === 'down' ? d.bottom : dir === state.facing ? d.front : d.side;
@@ -51,7 +50,7 @@ export const isPillarSideRotated = (
   d: BlockDescriptor,
   dir: CubeFaceDirection,
   axis: PillarAxis,
-): boolean => d.pillar && axis !== 'y' && FACE_BASIS[dir].uAxis[AXIS_INDEX[axis]] !== 0;
+): boolean => d.pillar && axis !== 'y' && CUBE_FACE_FRAMES[dir].uAxis[AXIS_INDEX[axis]] !== 0;
 
 export const tileForBoxFace = (
   d: BlockDescriptor,
@@ -99,15 +98,6 @@ export const writeQuadUvRotated = (
   uvs[7] = pu;
 };
 
-const FLIP_U: Readonly<Record<CubeFaceDirection, boolean>> = {
-  north: true,
-  south: false,
-  east: true,
-  west: false,
-  up: false,
-  down: false,
-};
-
 /**
  * Tile-space origin of a face sub-rectangle, Minecraft auto-UV convention (u along the face
  * basis u axis, v down the face; down faces read v = 1 - z). `a0..a1` spans the face's
@@ -120,7 +110,10 @@ export const faceUvOrigin = (
   a1: number,
   b0: number,
   b1: number,
-): readonly [number, number] => [FLIP_U[dir] ? 1 - a1 : a0, dir === 'up' ? b0 : 1 - b1];
+): readonly [number, number] => {
+  const { uSign, vSign } = CUBE_FACE_FRAMES[dir];
+  return [uSign < 0 ? 1 - a1 : a0, vSign < 0 ? b0 : 1 - b1];
+};
 
 const tileShift = (v0: number, v1: number): number => {
   const k = Math.floor(v0 + 1e-6);
@@ -129,10 +122,7 @@ const tileShift = (v0: number, v1: number): number => {
 
 /** Writes local [0..1] UVs for non-repeating sub-voxel and trim boxes. */
 export const writeSpecBoxUv = (dir: CubeFaceDirection, spec: LocalBoxSpec, uvs: number[]): void => {
-  const ew = dir === 'east' || dir === 'west';
-  const ud = dir === 'up' || dir === 'down';
-  const a = ew ? 2 : 0;
-  const b = ud ? 2 : 1;
+  const [, a, b] = CUBE_FACE_FRAMES[dir].axes;
   const [ra0, ra1, rb0, rb1] = [
     spec.from[a] / 16,
     spec.to[a] / 16,

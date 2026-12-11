@@ -1,3 +1,4 @@
+import { CUBE_FACE_FRAMES, mapCubeFaces } from '../../../model/scene';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { CARDINALS, DIRS6, OPPOSITE, voxelAt } from '../gridQuery';
@@ -9,7 +10,7 @@ import {
   emitRuns,
   layerHasMaskMatch,
 } from '../mesh/greedyMask';
-import { computeFaceShade, FACE_CORNER_TABLE, SHARED_FACE_SHADE } from '../mesh/lighting';
+import { computeFaceShade, SHARED_FACE_SHADE } from '../mesh/lighting';
 import { writeSpecBoxUv } from '../mesh/faceTexture';
 import type { LocalBoxSpec } from '../mesh/subvoxelBox';
 import {
@@ -24,14 +25,7 @@ import {
 } from '../mesh/subvoxelTrim';
 import { resolveTrimProfileAt, type TrimProfile } from './trimProfile';
 
-export const DIR_BIT = {
-  north: 1,
-  south: 2,
-  east: 4,
-  west: 8,
-  up: 16,
-  down: 32,
-} as const;
+export const DIR_BIT = mapCubeFaces((dir) => CUBE_FACE_FRAMES[dir].bit);
 
 const STRIP_SCRATCH: {
   from: [number, number, number];
@@ -107,14 +101,14 @@ const bilerpCornerColor = (src: readonly number[], u: number, v: number, ch: num
 const writeSubQuadColors = (
   src: readonly number[],
   dir: (typeof DIRS6)[number],
-  a: 0 | 2,
-  b: 1 | 2,
+  a: 0 | 1 | 2,
+  b: 0 | 1 | 2,
   fa0: number,
   fa1: number,
   fb0: number,
   fb1: number,
 ): void => {
-  const tbl = FACE_CORNER_TABLE[dir];
+  const tbl = CUBE_FACE_FRAMES[dir].corners;
   const flipA = tbl[a]! === 1;
   const flipB = tbl[b]! === 1;
   for (let c = 0; c < 4; c += 1) {
@@ -141,11 +135,6 @@ const splitTrimAxis = (min16: number, max16: number): readonly (readonly [number
   return out;
 };
 
-const faceAxes = (dir: (typeof DIRS6)[number]): readonly [0 | 2, 1 | 2] => [
-  dir === 'east' || dir === 'west' ? 2 : 0,
-  dir === 'up' || dir === 'down' ? 2 : 1,
-];
-
 const emitSubdividedTrimFace = (
   batch: ReturnType<MeshCtx['batches']['get']>,
   dir: (typeof DIRS6)[number],
@@ -157,7 +146,7 @@ const emitSubdividedTrimFace = (
   colors: readonly number[],
   flip: boolean,
 ): number => {
-  const [a, b] = faceAxes(dir);
+  const [, a, b] = CUBE_FACE_FRAMES[dir].axes;
   const [minA, spanA] = [spec.from[a], spec.to[a] - spec.from[a]];
   const [minB, spanB] = [spec.from[b], spec.to[b] - spec.from[b]];
   const uSegs = splitTrimAxis(minA, spec.to[a]);
@@ -215,9 +204,8 @@ export const emitStructureTrimBox = (
   const batch = ctx.batches.get(layer, tile);
   const { grid, descriptors, lighting, maxY } = ctx;
   let count = 0;
-  for (let i = 0; i < 6; i += 1) {
-    if ((skipMask & (1 << i)) !== 0) continue;
-    const dir = DIRS6[i]!;
+  for (const dir of DIRS6) {
+    if ((skipMask & CUBE_FACE_FRAMES[dir].bit) !== 0) continue;
     const shade = computeFaceShade(
       grid,
       descriptors,
@@ -232,7 +220,7 @@ export const emitStructureTrimBox = (
       scratch.colors,
       SHARED_FACE_SHADE,
     );
-    const [a, b] = faceAxes(dir);
+    const [, a, b] = CUBE_FACE_FRAMES[dir].axes;
     if (spec.to[a] - spec.from[a] > 16 + 1e-6 || spec.to[b] - spec.from[b] > 16 + 1e-6) {
       count += emitSubdividedTrimFace(
         batch,
@@ -321,7 +309,7 @@ export const scanTrimDirRows = (
 ): number => {
   let count = 0;
   for (const dir of CARDINALS) {
-    const ax = dir === 'north' || dir === 'south';
+    const ax = CUBE_FACE_FRAMES[dir].axes[0] === 2;
     for (let v = 0; v < (ax ? d : w); v += 1) count += fn(dir, ax, v, ax ? w : d);
   }
   return count;

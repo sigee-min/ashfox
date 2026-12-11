@@ -1,9 +1,9 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import type { CubeFaceDirection } from '../../../model/scene';
+import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import { BatchStore, createBatchDraft, pushQuad, type BatchDraft } from './batch';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid, StructureLightingField } from '../contract';
-import { computeFaceShade, FACE_BASIS } from './lighting';
+import { computeFaceShade } from './lighting';
 import type { CachedBlockState } from './faceTexture';
 import { tileMeanSrgb } from '../tiles/tileSemantics';
 import { DIRS6 } from '../gridQuery';
@@ -44,7 +44,7 @@ export const shOf = (c: LodCtx, p: P3, d: CubeFaceDirection, em: boolean, ao: bo
   computeFaceShade(c.grid, c.descs, c.light, p[0], p[1], p[2], d, em, c.grid.size[1], ao);
 
 export const faceAxes = (d: CubeFaceDirection): readonly [0 | 1 | 2, 0 | 1 | 2, 0 | 1 | 2] =>
-  d === 'up' || d === 'down' ? [1, 0, 2] : d === 'east' || d === 'west' ? [0, 2, 1] : [2, 0, 1];
+  CUBE_FACE_FRAMES[d].axes;
 
 const tileAlbedo = (ctx: LodCtx, tile: string): P3 => {
   const hit = ctx.albedo.get(tile);
@@ -83,7 +83,7 @@ export const buildExtMask = (g: StructureGrid, l: StructureLightingField): Uint8
     const cur = q[head++]!;
     const [cx, cz, cy] = [cur % w, Math.floor(cur / w) % d, Math.floor(cur / (w * d))];
     for (const dir of DIRS6) {
-      const n = FACE_BASIS[dir].normal;
+      const n = CUBE_FACE_FRAMES[dir].normal;
       const nIdx = floodIdx(g, l, mask, [cx + n[0], cy + n[1], cz + n[2]]);
       if (nIdx >= 0) [mask[nIdx], q[tail++]] = [1, nIdx];
     }

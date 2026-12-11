@@ -1,4 +1,8 @@
-import type { CubeFaceDirection } from '../../../model/scene';
+import {
+  CUBE_FACE_DIRECTIONS,
+  CUBE_FACE_FRAMES,
+  type CubeFaceDirection,
+} from '../../../model/scene';
 import { describeBlockState } from '../tiles/blocks';
 import type { StructureGrid } from '../contract';
 import { SUBVOXEL_UNITS_PER_BLOCK, type SubVoxelBoxIR } from './contract';
@@ -76,26 +80,20 @@ type FaceNeighborLookup = (
   v: number,
 ) => readonly SubVoxelBoxIR[];
 
-const BOX_FACE: Readonly<Record<CubeFaceDirection, readonly [Axis, Axis, Axis, boolean]>> = {
-  east: [0, 2, 1, true],
-  west: [0, 2, 1, false],
-  up: [1, 0, 2, true],
-  down: [1, 0, 2, false],
-  south: [2, 0, 1, true],
-  north: [2, 0, 1, false],
-};
-
 const faceCellKey = (axis: Axis, front: boolean, at: number, u: number, v: number): string =>
   `${axis}:${front}:${Math.round(at / FLUSH_EPS)}:${u}:${v}`;
 
 export const indexOpaqueBoxFaces = (boxes: readonly SubVoxelBoxIR[]): FaceNeighborLookup => {
   const index = new Map<string, SubVoxelBoxIR[]>();
-  const faces = Object.values(BOX_FACE);
   const empty: readonly SubVoxelBoxIR[] = [];
   for (const box of boxes) {
     if (box.layer !== 'opaque' || Math.abs(box.rotation_y_deg ?? 0) > 0.01) continue;
-    for (const [axis, uAxis, vAxis, front] of faces) {
-      indexBoxFace(index, box, axis, uAxis, vAxis, front);
+    for (const dir of CUBE_FACE_DIRECTIONS) {
+      const {
+        axes: [axis, uAxis, vAxis],
+        normalSign,
+      } = CUBE_FACE_FRAMES[dir];
+      indexBoxFace(index, box, axis, uAxis, vAxis, normalSign > 0);
     }
   }
   return (axis, front, at, u, v) =>
@@ -138,7 +136,11 @@ const isBoxCoveringSubQuad = (
   b1: number,
 ): boolean => {
   if (box.layer !== 'opaque') return false;
-  const [axis, uAxis, vAxis, front] = BOX_FACE[dir];
+  const {
+    axes: [axis, uAxis, vAxis],
+    normalSign,
+  } = CUBE_FACE_FRAMES[dir];
+  const front = normalSign > 0;
   const at = front ? (axis === 1 ? clampedToY : box.to_16[axis]) : box.from_16[axis];
   if (front && axis === 1 && at >= ctx.maxY * U) return false;
   // Mesh emission splits each subquad at the U-sized tile boundaries, so
@@ -197,8 +199,11 @@ export const isSubQuadOccluded = (
   if (dir === 'up' || dir === 'down') {
     return isVerticalSubQuadOccluded(ctx.occ, box, dir, ctx.floorY, clampedToY, midU, midV);
   }
-  const axis = dir === 'north' || dir === 'south' ? 2 : 0;
-  const posSide = dir === 'south' || dir === 'east';
+  const {
+    axes: [axis],
+    normalSign,
+  } = CUBE_FACE_FRAMES[dir];
+  const posSide = normalSign > 0;
   const pos16 = posSide ? box.to_16[axis] : box.from_16[axis];
   const snap = Math.round(pos16 / U);
   if (Math.abs(pos16 - snap * U) > FLUSH_EPS) return false;

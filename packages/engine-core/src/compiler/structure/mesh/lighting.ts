@@ -1,6 +1,5 @@
 import type { CompiledModel } from '../../../model/compiled';
-import type { CubeFaceDirection } from '../../../model/scene';
-import type { IntVec3 } from '../../../project/structure/contract';
+import { CUBE_FACE_FRAMES, mapCubeFaces, type CubeFaceDirection } from '../../../model/scene';
 import type { BlockDescriptor } from '../tiles/blocks';
 import { isFoliageTile } from '../tiles/treeBlocks';
 import type { PlayableLight, StructureGrid, StructureLightingField } from '../contract';
@@ -16,24 +15,10 @@ import {
   type VertexWeatherSample,
 } from '../weather/vertexWeather';
 
-interface FaceBasis {
-  readonly normal: IntVec3;
-  readonly uAxis: IntVec3;
-  readonly vAxis: IntVec3;
-}
+/** Geometry-only view of the canonical frames for lighting and mesh consumers. */
+export const FACE_BASIS = CUBE_FACE_FRAMES;
 
-/**
- * Face frames only. No per-direction shade lives here: COLOR_0 carries albedo tint and
- * view-independent occlusion, and the engine lights each face from its normal.
- */
-export const FACE_BASIS: Readonly<Record<CubeFaceDirection, FaceBasis>> = {
-  north: { normal: [0, 0, -1], uAxis: [-1, 0, 0], vAxis: [0, 1, 0] },
-  south: { normal: [0, 0, 1], uAxis: [1, 0, 0], vAxis: [0, 1, 0] },
-  east: { normal: [1, 0, 0], uAxis: [0, 0, -1], vAxis: [0, 1, 0] },
-  west: { normal: [-1, 0, 0], uAxis: [0, 0, 1], vAxis: [0, 1, 0] },
-  up: { normal: [0, 1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, -1] },
-  down: { normal: [0, -1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, 1] },
-};
+export const FACE_CORNER_TABLE = mapCubeFaces((dir) => CUBE_FACE_FRAMES[dir].corners);
 
 /** Runtime light descriptor defaults for an emissive block or prop. */
 interface EmissiveProfile {
@@ -390,13 +375,4 @@ export const computeFaceShade = (
     colors,
     outShade,
   );
-};
-
-export const FACE_CORNER_TABLE: Readonly<Record<CubeFaceDirection, readonly number[]>> = {
-  north: [1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0],
-  south: [0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1],
-  east: [1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1],
-  west: [0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0],
-  up: [0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0],
-  down: [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1],
 };

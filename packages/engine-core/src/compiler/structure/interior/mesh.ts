@@ -1,6 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
-import type { CubeFaceDirection } from '../../../model/scene';
+import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import { BatchStore, type BatchDraft } from '../mesh/batch';
 import type {
   StructureBakedBatch,
@@ -8,7 +8,6 @@ import type {
   StructureLightingField,
   StructurePropInstance,
 } from '../contract';
-import { FACE_BASIS, FACE_CORNER_TABLE } from '../mesh/lighting';
 import { SUBVOXEL_UNITS_PER_BLOCK, type SubVoxelBoxIR } from './contract';
 import {
   buildInteriorOcclusionCtx,
@@ -32,7 +31,7 @@ interface FaceProjection {
   readonly vMin: number;
   readonly vMax: number;
   readonly uFlip: boolean;
-  readonly upFace: boolean;
+  readonly vFlip: boolean;
 }
 
 const faceProjection = (
@@ -40,33 +39,18 @@ const faceProjection = (
   box: SubVoxelBoxIR,
   clampedToY: number,
 ): FaceProjection => {
-  if (dir === 'east' || dir === 'west') {
-    return {
-      uMin: box.from_16[2],
-      uMax: box.to_16[2],
-      vMin: box.from_16[1],
-      vMax: clampedToY,
-      uFlip: dir === 'east',
-      upFace: false,
-    };
-  }
-  if (dir === 'north' || dir === 'south') {
-    return {
-      uMin: box.from_16[0],
-      uMax: box.to_16[0],
-      vMin: box.from_16[1],
-      vMax: clampedToY,
-      uFlip: dir === 'north',
-      upFace: false,
-    };
-  }
+  const {
+    axes: [, u, v],
+    uSign,
+    vSign,
+  } = CUBE_FACE_FRAMES[dir];
   return {
-    uMin: box.from_16[0],
-    uMax: box.to_16[0],
-    vMin: box.from_16[2],
-    vMax: box.to_16[2],
-    uFlip: false,
-    upFace: dir === 'up',
+    uMin: box.from_16[u],
+    uMax: box.to_16[u],
+    vMin: box.from_16[v],
+    vMax: v === 1 ? clampedToY : box.to_16[v],
+    uFlip: uSign < 0,
+    vFlip: vSign < 0,
   };
 };
 
@@ -137,8 +121,7 @@ const buildFaceBuffers = (
   hd: number,
   clampedToY: number,
 ) => {
-  const tbl = FACE_CORNER_TABLE[dir];
-  const nrm = FACE_BASIS[dir].normal;
+  const { corners: tbl, normal: nrm } = CUBE_FACE_FRAMES[dir];
   const [rnx, rny, rnz] = rotateBoxCorner(nrm[0], nrm[1], nrm[2], [0, 0, 0], cos, sin);
   const [tr, tg, tb] = tint ?? [1, 1, 1];
   const pos12 = new Array<number>(12);
@@ -168,7 +151,7 @@ const tileSpanV = (
   proj: FaceProjection,
 ): readonly [number, number, number, number] => {
   const dv = proj.vMax - proj.vMin;
-  if (proj.upFace) {
+  if (proj.vFlip) {
     return [
       (proj.vMax - b1) / dv,
       (proj.vMax - b0) / dv,
@@ -274,10 +257,11 @@ const emitBoxQuads = (
   const tint = linearTintFromHex(box.color_tint);
   const isRotated = Math.abs(box.rotation_y_deg ?? 0) > 0.01;
   const skipMask = box.skip_mask ?? 0;
-  for (let f = 0; f < 6; f += 1) {
-    if ((skipMask & (1 << f)) !== 0) continue;
-    if (f === 5 && isRotated && isRotatedDownOccluded(ctx.occ, box, ctx.floorY)) continue;
-    emitFaceQuad(batch, box, f, ao24, warm24, tint, cos, sin, clampedToY, isRotated, ctx);
+  for (const dir of DIRS6) {
+    const { bit, index } = CUBE_FACE_FRAMES[dir];
+    if ((skipMask & bit) !== 0) continue;
+    if (dir === 'down' && isRotated && isRotatedDownOccluded(ctx.occ, box, ctx.floorY)) continue;
+    emitFaceQuad(batch, box, index, ao24, warm24, tint, cos, sin, clampedToY, isRotated, ctx);
   }
 };
 

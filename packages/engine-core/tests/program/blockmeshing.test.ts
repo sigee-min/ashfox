@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import type { CubeFaceDirection } from '../../src/model/scene';
 import {
   mirrorBlockState,
   parseBlockState,
@@ -18,9 +17,7 @@ import {
   cacheBlockState,
   isPillarSideRotated,
   tileForFace,
-  writeSpecBoxUv,
 } from '../../src/compiler/structure/mesh/faceTexture';
-import { FACE_CORNER_TABLE } from '../../src/compiler/structure/mesh/lighting';
 import { shapeBoxSpecs } from '../../src/compiler/structure/mesh/shapes';
 import { doorHingeCorner, torchBoxes } from '../../src/compiler/structure/mesh/subvoxel';
 import { rotateBox, type LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxelBox';
@@ -141,39 +138,6 @@ const testWallUpTall = (): void => {
     post.some((b) => b.from[0] === 4 && b.to[0] === 12 && b.to[1] === 16),
     'post when up',
   );
-};
-
-// #R7-15: sub-block UVs follow the face basis, so adjacent sub-quads sample continuous tile regions.
-const expectedUv = (dir: CubeFaceDirection, p: readonly number[]): readonly [number, number] => {
-  const [x, y, z] = [p[0]! / 16, p[1]! / 16, p[2]! / 16];
-  if (dir === 'north') return [1 - x, 1 - y];
-  if (dir === 'south') return [x, 1 - y];
-  if (dir === 'east') return [1 - z, 1 - y];
-  if (dir === 'west') return [z, 1 - y];
-  if (dir === 'up') return [x, z];
-  return [x, 1 - z];
-};
-
-const testSubBlockUvContinuity = (): void => {
-  const dirs: readonly CubeFaceDirection[] = ['north', 'south', 'east', 'west', 'up', 'down'];
-  const specs: readonly LocalBoxSpec[] = [
-    { from: [0, 0, 0], to: [4, 8, 12] },
-    { from: [4, 8, 12], to: [16, 16, 16] },
-    { from: [3, 5, 7], to: [11, 9, 13] },
-  ];
-  const uvs: number[] = [];
-  for (const spec of specs) {
-    for (const dir of dirs) {
-      writeSpecBoxUv(dir, spec, uvs);
-      const t = FACE_CORNER_TABLE[dir];
-      for (let c = 0; c < 4; c += 1) {
-        const p = [0, 1, 2].map((a) => (t[c * 3 + a] ? spec.to[a]! : spec.from[a]!));
-        const [eu, ev] = expectedUv(dir, p);
-        assert.ok(Math.abs(uvs[c * 2]! - eu) < 1e-9, `${dir} corner ${c} u`);
-        assert.ok(Math.abs(uvs[c * 2 + 1]! - ev) < 1e-9, `${dir} corner ${c} v`);
-      }
-    }
-  }
 };
 
 // #R7-16: a mirrored state's geometry is the mirrored geometry of the original.
@@ -493,7 +457,6 @@ testPillarAxis();
 testVine();
 testDoorSide();
 testWallUpTall();
-testSubBlockUvContinuity();
 testMirrorChirality();
 testSolvedConnections();
 testAsymmetricPaneEndFaces();

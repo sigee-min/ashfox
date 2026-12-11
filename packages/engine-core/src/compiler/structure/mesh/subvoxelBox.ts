@@ -1,3 +1,4 @@
+import { CUBE_FACE_FRAMES } from '../../../model/scene';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { BlockRenderLayer } from '../tiles/blocks';
@@ -12,9 +13,9 @@ export interface LocalBoxSpec {
   readonly skipMask?: number;
 }
 
-export const MASK_UD = 48;
-export const MASK_D = 32;
-export const MASK_U = 16;
+export const MASK_D = CUBE_FACE_FRAMES.down.bit;
+export const MASK_U = CUBE_FACE_FRAMES.up.bit;
+export const MASK_UD = MASK_D | MASK_U;
 
 export const bx = (
   x0: number,
