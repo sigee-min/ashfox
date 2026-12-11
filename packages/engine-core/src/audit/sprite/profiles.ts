@@ -6,6 +6,7 @@ import {
 } from '../../textures/textureRecipe/raster';
 import type { AuditSubmetric } from '../contract';
 import type { SpriteAuditGateResult, SpriteAuditInput } from './contract';
+import { nonTileEdgeDefinitionScore } from './metrics';
 import type { SpriteRasterStats } from './stats';
 
 const coverageBounds = (profile: SpriteProfile): readonly [number, number] => {
@@ -215,13 +216,6 @@ export const evaluateProfileGates = (
   return profile === 'decal' ? evaluateDecalGates(s) : [];
 };
 
-const edgeDefScore = (sprite: SpriteAuditInput, s: SpriteRasterStats): number => {
-  const outline = sprite.telemetry.outlinePixels > 0 ? 0.6 : 0.25;
-  const rim = sprite.telemetry.hasRimHighlight ? 0.2 : 0;
-  const aa = 0.2 * Math.max(s.edgeSmoothnessRatio, 1 - ramp(s.edgeSpikeCount, 0, 4));
-  return Math.min(1, outline + rim + aa);
-};
-
 const uiNineSliceMetrics = (
   sprite: SpriteAuditInput,
   s: SpriteRasterStats,
@@ -249,7 +243,10 @@ const uiNineSliceMetrics = (
     auditSubmetric(
       'sprite.definition',
       'Frame & Rim Definition',
-      Math.max(edgeDefScore(sprite, s), ramp(s.frameFillSeparation, 0.08, 0.25)),
+      Math.max(
+        nonTileEdgeDefinitionScore(sprite.telemetry, s),
+        ramp(s.frameFillSeparation, 0.08, 0.25),
+      ),
       12,
       s.frameFillSeparation,
       0.2,
@@ -283,7 +280,7 @@ const crosshairMetrics = (
   auditSubmetric(
     'sprite.definition',
     'Reticle Contrast & Rim',
-    Math.max(edgeDefScore(sprite, s), ramp(s.lumRange, 0.22, 0.55)),
+    Math.max(nonTileEdgeDefinitionScore(sprite.telemetry, s), ramp(s.lumRange, 0.22, 0.55)),
     12,
     sprite.telemetry.outlinePixels,
     12,
@@ -316,7 +313,7 @@ const hudBarMetrics = (
   auditSubmetric(
     'sprite.definition',
     'Bevel & Outline Read',
-    edgeDefScore(sprite, s),
+    nonTileEdgeDefinitionScore(sprite.telemetry, s),
     12,
     sprite.telemetry.outlinePixels,
     12,
