@@ -362,6 +362,25 @@ const assertWarmSchemaCache = async (temp: string, wsDir: string): Promise<void>
       0,
       'a failed edit must not replace valid cached summaries',
     );
+
+    // Even a valid dependency edit must re-prepare the sound using cached unchanged syntax.
+    fs.writeFileSync(betaPath, original.replace('module shared {\n', 'module shared {\n\n'));
+    const validEdit = readSnapshot(cfg);
+    parse.mock.resetCalls();
+    const rebuilt = await compileNodeBundle(validEdit, 'sdk-hook-cache', undefined, options);
+    assert.deepEqual(rebuilt.sdk, cold.sdk);
+    const soundHooks = (bundle: typeof cold) =>
+      bundle.artifacts.find((artifact) => artifact.path.endsWith('/fire_b.hooks.json'));
+    assert.ok(soundHooks(cold), 'the sound hooks artifact must exist');
+    assert.deepEqual(soundHooks(rebuilt), soundHooks(cold));
+    assert.deepEqual(
+      parse.mock.calls.map((call) => call.arguments[1]),
+      [beta],
+      'a valid dependency edit must share parsing between sound preparation and SDK summaries',
+    );
+    parse.mock.resetCalls();
+    await compileNodeBundle(validEdit, 'sdk-hook-cache', undefined, options);
+    assert.equal(parse.mock.callCount(), 0, 'a successful edit must update the shared cache');
   } finally {
     mutable.parseHooksSource = originalParse;
   }

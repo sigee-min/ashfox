@@ -152,6 +152,33 @@ structure outpost {
 }
 `;
 
+const assertInvalidSoundHookRejected = (wsDir: string, temp: string): void => {
+  const badDir = path.join(temp, 'bad_sound_hook');
+  fs.cpSync(wsDir, badDir, { recursive: true });
+  fs.rmSync(path.join(badDir, 'dist'), { recursive: true, force: true });
+  fs.rmSync(path.join(badDir, '.ashfox'), { recursive: true, force: true });
+  const badSound = path.join(badDir, 'assets/sounds/slash_sfx.ashfox');
+  fs.writeFileSync(
+    badSound,
+    fs.readFileSync(badSound, 'utf8').replace('radius = 32;', 'radius = 999;'),
+  );
+  const badWs = path.join(badDir, '.ashfoxworkspace');
+  const coldCheck = runCli('check', badWs, '--json');
+  const warmCheck = runCli('check', badWs, '--json');
+  const buildBad = runCli('build', badWs, '--json');
+  assert.notEqual(coldCheck.status, 0);
+  assert.equal(warmCheck.status, coldCheck.status);
+  assert.equal(buildBad.status, coldCheck.status);
+  const checkDiag = JSON.parse(coldCheck.stdout).diagnostics;
+  const warmDiag = JSON.parse(warmCheck.stdout).diagnostics;
+  const buildDiag = JSON.parse(buildBad.stdout).diagnostics;
+  assert.ok(Array.isArray(checkDiag) && checkDiag.length > 0);
+  assert.equal(checkDiag[0].file, 'assets/sounds/slash_sfx.ashfox');
+  assert.match(checkDiag[0].message, /radius/);
+  assert.deepEqual(warmDiag, checkDiag);
+  assert.deepEqual(buildDiag, checkDiag);
+};
+
 const main = async (): Promise<void> => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-hooks-cli-'));
   try {
@@ -396,6 +423,9 @@ sound slash_sfx {
     const badCheck = runCli('check', '--no-cache', path.join(badDir, '.ashfoxworkspace'), '--json');
     assert.notEqual(badCheck.status, 0);
     assert.match(badCheck.stdout + badCheck.stderr, /hooks\.inline-schema-forbidden/);
+
+    // 6. Verify sound entries with invalid hook schema values fail identically in check and build.
+    assertInvalidSoundHookRejected(wsDir, temp);
 
     console.log('ashfox hooks CLI integration tests ok');
   } finally {

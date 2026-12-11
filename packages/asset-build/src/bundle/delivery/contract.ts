@@ -96,13 +96,17 @@ export const evaluateGlbBudget = (
   );
 };
 
+export const serializeHooksDocument = (hooks?: HooksDocument): string | undefined =>
+  hasHooksContent(hooks) ? json(hooks) : undefined;
+
 export const appendHooksArtifact = (
   files: Artifact[],
   targetName: string,
-  hooks?: HooksDocument,
+  hooks?: HooksDocument | string,
 ): Artifact[] => {
-  if (hasHooksContent(hooks)) {
-    files.push({ path: `${targetName}.hooks.json`, bytes: encodeUtf8(json(hooks)) });
+  const serialized = typeof hooks === 'string' ? hooks : serializeHooksDocument(hooks);
+  if (serialized) {
+    files.push({ path: `${targetName}.hooks.json`, bytes: encodeUtf8(serialized) });
   }
   return files;
 };

@@ -17,7 +17,7 @@ import {
 } from '../bundle/contract';
 import type { ProductKind } from '../bundle/delivery/contract';
 import { BUNDLE_CATALOG, BUNDLE_RECEIPT, bundleHashOf } from '../bundle/receipt';
-import { buildSoundMetadata } from '../bundle/delivery/sound';
+import { buildSoundMetadata, compileSoundArtifacts } from '../bundle/delivery/sound';
 import { SPRITE_ARTIFACT_SUFFIXES, type SpriteArtifactSuffix } from '../bundle/delivery/sprite';
 import { structureArtifactPaths } from '../bundle/delivery/structure';
 import { hasVfxArtifacts } from '../bundle/delivery/vfx';
@@ -67,9 +67,7 @@ type ResolvedDeliveryEntry = {
     readonly targets: readonly (Omit<TargetOutput, 'files'> & {
       readonly files: readonly TargetFileWithHash[];
     })[];
-  } & (K extends 'sound'
-      ? { readonly sounds: readonly SoundProduct[]; readonly hooksJson?: string }
-      : {});
+  } & (K extends 'sound' ? { readonly sounds: readonly SoundProduct[] } : {});
 }[ProductKind];
 
 export type ResolvedBuildEntry = ResolvedCheckEntry | ResolvedDeliveryEntry;
@@ -104,6 +102,32 @@ const BUILD_CACHE_PREFIX: Partial<Record<ResolvedBuildEntry['productKind'], stri
   structure: 'b-str',
   world: 'b-wld',
 };
+export const resolveSoundDeliveryEntry = (
+  entry: PlannedEntry,
+  targets: readonly TargetExportSpec[],
+  sounds: readonly SoundProduct[],
+  wavHashes?: readonly string[],
+): Extract<ResolvedDeliveryEntry, { productKind: 'sound' }> => {
+  if (entry.kind !== 'sound' || !entry.preparedSound) {
+    throw new BuildFailure('build.worker', 'Missing prepared sound for delivery', 3);
+  }
+  const hooksJson = entry.preparedSound.hooksJson ?? undefined;
+  return {
+    entry,
+    state: 'built',
+    productKind: 'sound',
+    metadata: buildSoundMetadata(sounds),
+    sounds,
+    targets: targets.map((target) => ({
+      targetName: target.name,
+      files: compileSoundArtifacts(target.name, sounds, hooksJson).map((file, index) => {
+        const sha256 = wavHashes?.[index];
+        return sha256 === undefined ? file : { ...file, sha256 };
+      }),
+    })),
+  };
+};
+
 const readCachedSoundEntry = (
   entry: PlannedEntry,
   targets: readonly TargetExportSpec[],
@@ -119,27 +143,7 @@ const readCachedSoundEntry = (
     ...s,
     wav: hit.blobs[idx]!,
   }));
-  return {
-    entry,
-    state: 'built',
-    productKind: 'sound',
-    metadata: buildSoundMetadata(sounds),
-    sounds,
-    ...(hit.meta.hooksJson ? { hooksJson: hit.meta.hooksJson } : {}),
-    targets: targets.map((t) => ({
-      targetName: t.name,
-      files: [
-        ...sounds.map((s, idx) => ({
-          path: `${t.name}/${s.variant}.wav`,
-          bytes: s.wav,
-          sha256: hit.meta.wavHashes[idx],
-        })),
-        ...(hit.meta.hooksJson
-          ? [{ path: `${t.name}.hooks.json`, bytes: encodeUtf8(hit.meta.hooksJson) }]
-          : []),
-      ],
-    })),
-  };
+  return resolveSoundDeliveryEntry(entry, targets, sounds, hit.meta.wavHashes);
 };
 
 const readCachedCheckEntry = (
@@ -213,7 +217,6 @@ const writeCachedSoundEntry = (
   const meta: CachedSoundEntry = {
     sounds: resolved.sounds.map(({ wav: _wav, ...rest }) => rest),
     wavHashes: resolved.sounds.map((s) => digest(s.wav)),
-    ...(resolved.hooksJson ? { hooksJson: resolved.hooksJson } : {}),
   };
   writeCacheBinary(
     cache,

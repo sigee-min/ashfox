@@ -1,12 +1,14 @@
 import type { SoundProduct } from '@ashfox/audio-core';
-import { compareText, encodeUtf8 } from '@ashfox/internal-contracts';
+import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
-import { buildSoundMetadata } from '../bundle/delivery/sound';
-import { writeCachedBuildEntry, type ResolvedBuildEntry } from './bundleCache';
+import {
+  resolveSoundDeliveryEntry,
+  writeCachedBuildEntry,
+  type ResolvedBuildEntry,
+} from './bundleCache';
 import type { DiskCacheContext } from './diskCache';
 import type { PlannedEntry } from './entryPlan';
 import { entrySelectorKey } from './planLayout';
-import { resolveSoundEntryHooksJson } from './soundPlan';
 import type { WorkerPoolHandle } from './workerPool';
 import { executeWorkerTask, type TargetExportSpec, type WorkerTaskInput } from './workerTask';
 
@@ -115,27 +117,10 @@ export const resolveUncachedSoundBuilds = async (
     const key = entrySelectorKey(entry.entry);
     const sounds = compiledMap.get(key)!;
     const targets = targetsByEntry.get(key) ?? [];
-    const hooksJson = resolveSoundEntryHooksJson(entry.sourcePath, entry.files);
     const item: ResolvedBuildEntry =
       targets.length === 0
         ? { entry, state: 'checked', productKind: 'sound' }
-        : {
-            entry,
-            state: 'built',
-            productKind: 'sound',
-            metadata: buildSoundMetadata(sounds),
-            sounds,
-            ...(hooksJson ? { hooksJson } : {}),
-            targets: targets.map((t) => ({
-              targetName: t.name,
-              files: [
-                ...sounds.map((s) => ({ path: `${t.name}/${s.variant}.wav`, bytes: s.wav })),
-                ...(hooksJson
-                  ? [{ path: `${t.name}.hooks.json`, bytes: encodeUtf8(hooksJson) }]
-                  : []),
-              ],
-            })),
-          };
+        : resolveSoundDeliveryEntry(entry, targets, sounds);
     resolved.set(key, item);
     writeCachedBuildEntry(item, targets, cache);
   }

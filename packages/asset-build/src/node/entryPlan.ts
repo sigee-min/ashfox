@@ -1,4 +1,4 @@
-import { SoundError, soundRecipeBudget } from '@ashfox/audio-core';
+import { SoundError } from '@ashfox/audio-core';
 import {
   assertSoundWorkspaceBudget,
   checkWorkspaceModularity,
@@ -6,10 +6,11 @@ import {
   readDirectoryWorkspace,
   supportsDeliveryFormat,
   validateWorkspaceLayout,
-  validateAssetDeclarations,
   type DirectoryFile,
   type DirectoryWorkspace,
+  type HookSchemaDecl,
   type ModelDamageStateMeta,
+  type SdkTarget,
   type WorkspaceEntrySelector,
 } from '@ashfox/engine-core';
 import { compareText } from '@ashfox/internal-contracts';
@@ -19,6 +20,7 @@ import { digest, json } from '../shared/digest';
 import { cacheJson } from './cacheSchema';
 import { cacheShape } from './cacheShape';
 import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCache';
+import { createHookSourceCache, type HookSourceCache } from './hookCache';
 import { checkModularityIncremental } from './modCache';
 import {
   buildSubConfigJson,
@@ -32,7 +34,7 @@ import {
   type NativeSourceMetadata,
   type VariantEntrySlice,
 } from './planLayout';
-import { prepareNodeSound, type PreparedNodeSound } from './soundPlan';
+import { prepareNodeSound, validPreparedSound, type PreparedNodeSound } from './soundPlan';
 
 export interface PlannedEntry {
   readonly kind: AssetEntryKind;
@@ -54,46 +56,34 @@ export interface WorkspaceExecutionPlan {
   readonly buildKey: string;
   readonly entries: readonly PlannedEntry[];
   readonly fileHashByPath: ReadonlyMap<string, string>;
+  readonly hookSchemas: readonly HookSchemaDecl[];
 }
 
-const preparedSound = cacheShape.record({
-  entryId: cacheShape.text,
-  resolvedRecipe: cacheShape.object,
-  budget: cacheShape.record({
-    eventFrames: cacheShape.count,
-    weightedFrames: cacheShape.count,
-    outputFrames: cacheShape.count,
-    variantWork: cacheShape.array(
-      cacheShape.record({ id: cacheShape.text, weightedFrames: cacheShape.count }),
-    ),
-  }),
-  soundPaths: cacheShape.array(cacheShape.text),
-  outputs: cacheShape.array(cacheShape.output),
-  previews: cacheShape.array(
-    cacheShape.record({ name: cacheShape.text, properties: cacheShape.object }),
-  ),
-});
-const validPreparedSound = (value: unknown, entryName: string): value is PreparedNodeSound => {
-  if (!preparedSound(value) || value.entryId !== entryName || value.resolvedRecipe.id !== entryName)
-    return false;
-  validateAssetDeclarations('sound', value.outputs, value.previews, entryName);
-  return json(soundRecipeBudget(value.resolvedRecipe)) === json(value.budget);
-};
+interface PlanningCaches {
+  readonly disk: DiskCacheContext;
+  readonly hooks: HookSourceCache;
+}
 
 const prepareEntrySound = (
   entryPath: string,
   entryName: string,
   closureHash: string,
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
-  cache: DiskCacheContext,
+  files: readonly DirectoryFile[],
+  caches: PlanningCaches,
 ): PreparedNodeSound => {
+  const cache = caches.disk;
   const key = `sound-prep-${closureHash}-${cache.fingerprint}`;
   const cached = readCacheJson(cache, key, (value): value is PreparedNodeSound =>
     validPreparedSound(value, entryName),
   );
   if (cached) return cached;
   try {
-    const prepared = prepareNodeSound(filesByPath, entryPath, entryName);
+    const prepared = prepareNodeSound(
+      new Map(files.map((file) => [file.path, file])),
+      entryPath,
+      entryName,
+      caches.hooks.read,
+    );
     writeCacheJson(cache, key, prepared);
     return prepared;
   } catch (error) {
@@ -176,7 +166,7 @@ const resolvePlannedEntry = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   fileHashByPath: ReadonlyMap<string, string>,
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
-  cache: DiskCacheContext,
+  caches: PlanningCaches,
   soundBudget: SoundBudgetState,
 ): PlannedEntry => {
   const { kind, paths: closurePaths } = requireEntryClosure(item.path, config.packages, metaByPath);
@@ -186,13 +176,7 @@ const resolvePlannedEntry = (
   const closureHash = digest(json({ entry: item.entry, subConfigJson, fileHashes }));
   let preparedSound: PreparedNodeSound | undefined;
   if (kind === 'sound') {
-    preparedSound = prepareEntrySound(
-      item.path,
-      item.entry.entryName,
-      closureHash,
-      filesByPath,
-      cache,
-    );
+    preparedSound = prepareEntrySound(item.path, item.entry.entryName, closureHash, files, caches);
     soundBudget.sources += 1;
     soundBudget.totals.outputFrames += preparedSound.budget.outputFrames;
     soundBudget.totals.eventFrames += preparedSound.budget.eventFrames;
@@ -246,7 +230,7 @@ const resolvePlannedEntriesForItem = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   fileHashByPath: ReadonlyMap<string, string>,
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
-  cache: DiskCacheContext,
+  caches: PlanningCaches,
   soundBudget: SoundBudgetState,
 ): readonly PlannedEntry[] => {
   const base = resolvePlannedEntry(
@@ -255,7 +239,7 @@ const resolvePlannedEntriesForItem = (
     filesByPath,
     fileHashByPath,
     metaByPath,
-    cache,
+    caches,
     soundBudget,
   );
   if (base.kind !== 'model') return [base];
@@ -272,7 +256,7 @@ const resolveAllPlannedEntries = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   fileHashByPath: ReadonlyMap<string, string>,
   metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
-  cache: DiskCacheContext,
+  caches: PlanningCaches,
 ): {
   readonly planned: readonly PlannedEntry[];
   readonly reachable: ReadonlySet<string>;
@@ -290,7 +274,7 @@ const resolveAllPlannedEntries = (
       filesByPath,
       fileHashByPath,
       metaByPath,
-      cache,
+      caches,
       soundBudget,
     );
     for (const entry of entries) {
@@ -366,9 +350,23 @@ const workspaceEntryDeclarations = (config: DirectoryWorkspace) =>
     })),
   );
 
+const assertAllSourcesReachable = (
+  files: readonly DirectoryFile[],
+  reachable: ReadonlySet<string>,
+): void => {
+  const unreachable = files.find((f) => !reachable.has(f.path));
+  if (unreachable) {
+    const message = `Workspace source "${unreachable.path}" is not reachable from any declared entry`;
+    throw new BuildFailure('source.unused', message, 1, [
+      { severity: 'error', code: 'source.unused', file: unreachable.path, message },
+    ]);
+  }
+};
+
 export const planWorkspaceExecution = (
   snapshot: Snapshot,
   cache: DiskCacheContext,
+  sdk: readonly SdkTarget[] = [],
 ): WorkspaceExecutionPlan => {
   const config = readDirectoryWorkspace(snapshot.configuration);
   // The sealed snapshot owns the complete import closure, including absent sources.
@@ -392,23 +390,19 @@ export const planWorkspaceExecution = (
   if (layoutDiagnostic) {
     throw failureFromDiagnostics([{ file: snapshot.input, ...layoutDiagnostic }]);
   }
+  const hooks = createHookSourceCache(files, fileHashByPath, cache);
   const resolved = resolveAllPlannedEntries(
     config,
     rawEntries,
     filesByPath,
     fileHashByPath,
     metaByPath,
-    cache,
+    { disk: cache, hooks },
   );
-  const unreachable = files.find((f) => !resolved.reachable.has(f.path));
-  if (unreachable) {
-    const message = `Workspace source "${unreachable.path}" is not reachable from any declared entry`;
-    throw new BuildFailure('source.unused', message, 1, [
-      { severity: 'error', code: 'source.unused', file: unreachable.path, message },
-    ]);
-  }
+  assertAllSourcesReachable(files, resolved.reachable);
   const byEntry = new Map(resolved.planned.map((e) => [entrySelectorKey(e.entry), e]));
   assertPlanExportsAndPacks(config, byEntry);
+  const hookSchemas = sdk.length > 0 ? hooks.collectSchemas() : [];
   const { sourceHash, buildKey } = resolveBuildIdentityCached(
     snapshot.configuration,
     config,
@@ -416,6 +410,7 @@ export const planWorkspaceExecution = (
     filesDigest,
     cache,
   );
+  hooks.commit();
   return {
     ok: true,
     config,
@@ -424,5 +419,6 @@ export const planWorkspaceExecution = (
     buildKey,
     entries: resolved.planned,
     fileHashByPath,
+    hookSchemas,
   };
 };

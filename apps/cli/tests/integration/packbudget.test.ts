@@ -143,6 +143,7 @@ const finalize = (
     buildKey: snapshot.hash,
     entries: [entry],
     fileHashByPath: new Map(),
+    hookSchemas: [],
   };
   const resolved: ResolvedBuildEntry = {
     state: 'built',

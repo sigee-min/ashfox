@@ -7,6 +7,7 @@ import {
   type HookBoneTransform,
   type HookDiagnostic,
   type HookFieldType,
+  type HookParseResult,
   type HookSchemaDecl,
   type HooksDocument,
   type HookSourceUnit,
@@ -21,6 +22,12 @@ export interface WorkspaceHookFile {
   readonly path: string;
   readonly source: string;
 }
+
+/** Read the host-aware hooks syntax for one source, independently of its import closure. */
+export type WorkspaceHookSourceReader = (file: WorkspaceHookFile) => HookParseResult;
+
+const readWorkspaceHookSource: WorkspaceHookSourceReader = (file) =>
+  parseHooksSource(file.source, file.path, { allowHostStatements: true });
 
 export interface CompiledWorkspaceHooksResult {
   readonly ok: boolean;
@@ -92,8 +99,9 @@ const canonicalSchemaSignature = (schema: HookSchemaDecl): string =>
  */
 export const summarizeHookSchemas = (
   file: WorkspaceHookFile,
+  readSource: WorkspaceHookSourceReader = readWorkspaceHookSource,
 ): HookSchemaResult<HookSchemaSummary> => {
-  const parsed = parseHooksSource(file.source, file.path, { allowHostStatements: true });
+  const parsed = readSource(file);
   if (!parsed.ok) return { ok: false, diagnostics: parsed.diagnostics };
   if (parsed.unit.schemas.length === 0) return { ok: true, schemas: [] };
   const validated = validateHooksUnit({
@@ -234,13 +242,14 @@ const collectUnitClosure = (
   unitsByPath: Map<string, HookSourceUnit>,
   parseDiags: HookDiagnostic[],
   visiting: Set<string>,
+  readSource: WorkspaceHookSourceReader,
   moduleAliases?: ReadonlyMap<string, string>,
 ): void => {
   if (unitsByPath.has(filePath) || visiting.has(filePath)) return;
   const file = filesByPath.get(filePath);
   if (!file) return;
   visiting.add(filePath);
-  const parsed = parseHooksSource(file.source, filePath, { allowHostStatements: true });
+  const parsed = readSource(file);
   parseDiags.push(...parsed.diagnostics);
   unitsByPath.set(filePath, parsed.unit);
   for (const imp of parsed.unit.imports) {
@@ -250,6 +259,7 @@ const collectUnitClosure = (
       unitsByPath,
       parseDiags,
       visiting,
+      readSource,
       moduleAliases,
     );
   }
@@ -320,6 +330,7 @@ export const compileHooksForWorkspaceFile = (
   filesByPath: ReadonlyMap<string, WorkspaceHookFile>,
   context?: HookTransformContext,
   moduleAliases?: ReadonlyMap<string, string>,
+  readSource: WorkspaceHookSourceReader = readWorkspaceHookSource,
 ): CompiledWorkspaceHooksResult => {
   const normalizedEntry = normalizeWorkspacePath(entryPath);
   const unitsByPath = new Map<string, HookSourceUnit>();
@@ -330,11 +341,12 @@ export const compileHooksForWorkspaceFile = (
     unitsByPath,
     parseDiags,
     new Set(),
+    readSource,
     moduleAliases,
   );
   const unit =
     unitsByPath.get(normalizedEntry) ??
-    parseHooksSource('', normalizedEntry, { allowHostStatements: true }).unit;
+    readWorkspaceHookSource({ path: normalizedEntry, source: '' }).unit;
   const importedUnits = buildImportedUnitsForEntry(
     unit,
     normalizedEntry,

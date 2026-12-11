@@ -205,7 +205,6 @@ export type CachedBuildEntry<K extends CachedBuildKind = CachedBuildKind> = {
 }[K];
 
 export interface CachedSoundEntry {
-  readonly hooksJson?: string;
   readonly sounds: readonly Omit<SoundProduct, 'wav'>[];
   readonly wavHashes: readonly string[];
 }
@@ -274,7 +273,6 @@ const soundEntry = record({
     }),
   ),
   wavHashes: array(hash),
-  hooksJson: optional(text),
 });
 
 const validTargetFiles = (target: CachedBuildEntry['targets'][number]): boolean =>

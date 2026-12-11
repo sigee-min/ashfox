@@ -14,6 +14,7 @@ import type { JavaResourcePack } from '@ashfox/engine-core';
 import { verifyPcm } from '../../../../packages/asset-build/src/bundle/audio';
 import type { PackEncoder } from '../../../../packages/asset-build/src/bundle/contract';
 import { compileJavaPack } from '../../../../packages/asset-build/src/packs/minecraft/compile';
+import { digest, json } from '../../../../packages/asset-build/src/shared/digest';
 import { prepareWorker } from '../../src/observe/worker';
 
 const root = path.resolve(__dirname, '../../../..');
@@ -111,6 +112,124 @@ const assertJavaOneshotAccepted = async (pack: JavaResourcePack) => {
   });
   assert.equal(encoded.length, 2);
   assert.equal(files.filter((file) => file.path.endsWith('.ogg')).length, 2);
+};
+
+const soundHooksParityConfig = {
+  format: 'ashfox-workspace',
+  version: 2,
+  name: 'sound_hooks_parity',
+  packages: [
+    {
+      name: 'shared',
+      root: 'assets/module',
+      manifest: {
+        format: 'ashfox-package',
+        version: 1,
+        entries: [],
+        modules: [{ subpath: './audio_hooks', path: 'audio_hooks.ashfox' }],
+        dependencies: [],
+      },
+    },
+    {
+      name: 'sounds',
+      root: 'assets/sounds',
+      manifest: {
+        format: 'ashfox-package',
+        version: 1,
+        entries: [{ name: 'claw_hit', path: 'claw_hit.ashfox' }],
+        modules: [],
+        dependencies: [],
+      },
+    },
+  ],
+  include: ['assets/**/*.ashfox'],
+  ignore: [],
+  build: { directory: 'dist/build' },
+  exports: [
+    {
+      name: 'claw_wav',
+      entry: { packageName: 'sounds', entryName: 'claw_hit' },
+      format: 'wav',
+      directory: 'dist/sounds',
+    },
+  ],
+};
+
+const assertSoundCacheRecovery = (dir: string, assertParity: () => void): void => {
+  const cache = path.join(dir, '.ashfox-cache');
+  const entries = fs.readdirSync(cache).map((name) => path.join(cache, name));
+  const prep = entries
+    .filter((file) => file.endsWith('.json'))
+    .find((file) => Object.hasOwn(JSON.parse(fs.readFileSync(file, 'utf8')), 'hooksJson'));
+  const binaries = entries.filter((file) => file.endsWith('.bin'));
+  assert.ok(prep);
+  assert.equal(binaries.length, 1);
+  const binary = binaries[0]!;
+  const clean = fs.readFileSync(prep, 'utf8');
+  const compiled = fs.readFileSync(binary);
+  const offset = 16 + compiled.readUInt32LE(12) * 4;
+  const meta = JSON.parse(compiled.toString('utf8', offset, offset + compiled.readUInt32LE(8)));
+  assert.ok(!Object.hasOwn(meta, 'hooksJson'), 'synthesis cache must own only sound data');
+  const prepared = JSON.parse(clean);
+  const document = JSON.parse(prepared.hooksJson);
+  const malformed = [
+    'not JSON',
+    json({ ...document, assetId: 'wrong' }),
+    json({ ...document, extra: true }),
+    json({ ...document, meta: [{ ...document.meta[0], props: { radius: {} } }] }),
+    json({ ...document, meta: [] }),
+  ];
+  for (const evict of [false, true]) {
+    for (const hooksJson of [...malformed, null]) {
+      // Re-seal malformed documents to exercise structural validation independently of integrity.
+      const hooksHash = hooksJson === null ? prepared.hooksHash : digest(json(hooksJson));
+      fs.writeFileSync(prep, JSON.stringify({ ...prepared, hooksJson, hooksHash }));
+      const inode = fs.statSync(binary).ino;
+      if (evict) fs.rmSync(binary);
+      assertParity();
+      assert.equal(fs.readFileSync(prep, 'utf8'), clean);
+      assert.deepEqual(fs.readFileSync(binary), compiled);
+      if (!evict) assert.equal(fs.statSync(binary).ino, inode, 'WAV cache must remain warm');
+    }
+  }
+};
+
+const assertSoundColdWarmParity = (): void => {
+  const dir = path.join(temp, 'sound_hooks_parity');
+  fs.mkdirSync(path.join(dir, 'assets/module'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'assets/sounds'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'assets/module/audio_hooks.ashfox'),
+    'ashfox 1\nmodule audio_hooks {\n  export schema AiHearing : meta { field radius : float(0..120); }\n}\n',
+  );
+  const clawSource = fs
+    .readFileSync(path.join(root, 'showcase/assets/sounds/claw_hit.ashfox'), 'utf8')
+    .replace('sound claw_hit {', 'sound claw_hit {\n  import "../module/audio_hooks.ashfox" as ah;')
+    .replace(
+      /\n\}\s*$/,
+      '\n  meta hearing : ah.AiHearing { target = claw_hit; radius = 24; }\n}\n',
+    );
+  fs.writeFileSync(path.join(dir, 'assets/sounds/claw_hit.ashfox'), clawSource);
+  const wsPath = path.join(dir, '.ashfoxworkspace');
+  fs.writeFileSync(wsPath, JSON.stringify(soundHooksParityConfig));
+  const readArtifacts = (exportDir: string) => ({
+    baseWav: fs.readFileSync(path.join(exportDir, 'claw_wav/base.wav')),
+    altWav: fs.readFileSync(path.join(exportDir, 'claw_wav/alternate.wav')),
+    hooks: fs.readFileSync(path.join(exportDir, 'claw_wav.hooks.json')),
+  });
+  const cold = success('build', wsPath, '--json').result;
+  const coldFiles = readArtifacts(cold.exports[0].directory);
+  const assertParity = () => {
+    fs.rmSync(path.join(dir, 'dist'), { recursive: true, force: true });
+    const warm = success('build', wsPath, '--json').result;
+    const warmFiles = readArtifacts(warm.exports[0].directory);
+    assert.equal(warm.bundleHash, cold.bundleHash);
+    assert.equal(Buffer.compare(warmFiles.baseWav, coldFiles.baseWav), 0);
+    assert.equal(Buffer.compare(warmFiles.altWav, coldFiles.altWav), 0);
+    assert.equal(Buffer.compare(warmFiles.hooks, coldFiles.hooks), 0);
+  };
+  assertParity();
+  assertSoundCacheRecovery(dir, assertParity);
 };
 
 const main = async () => {
@@ -361,6 +480,7 @@ sound budget {
   const rejected = run('check', input, '--json');
   assert.notEqual(rejected.status, 0);
   assert.match(rejected.stdout, /legacy-syntax|removed/);
+  assertSoundColdWarmParity();
   console.log(
     'Sound DSL: loop WAV, closed metadata, codec/target rejection, stale snapshot, joined cancellation and aggregate budgets pass',
   );
