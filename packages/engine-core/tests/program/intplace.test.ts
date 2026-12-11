@@ -57,7 +57,10 @@ const referenceFallbackPlacement = (
   occupied: OccupiedMap,
   doorClear: ReadonlyOccupiedMap,
   stairCells: ReadonlyOccupiedMap,
-): readonly [number, number] => {
+): {
+  readonly placement: readonly [number, number];
+  readonly candidates: readonly [number, number, number][];
+} => {
   const bounds = resolveZoneRect(room, spec.zone_id);
   const span = propSpanY(spec);
   const [sx, sz] = [Math.round(ax), Math.round(az)];
@@ -91,7 +94,10 @@ const referenceFallbackPlacement = (
     }
   }
   candidates.sort((a, b) => a[0] - b[0]);
-  return candidates.length > 0 ? [candidates[0]![1], candidates[0]![2]] : [ax, az];
+  return {
+    placement: candidates.length > 0 ? [candidates[0]![1], candidates[0]![2]] : [ax, az],
+    candidates,
+  };
 };
 
 const withSortCounter = <T>(fn: () => T): { readonly result: T; readonly sortCalls: number } => {
@@ -162,10 +168,10 @@ const testDenseAndSparseParityWithReferenceSort = (): void => {
   for (const seed of [1, 17, 42, 99]) {
     const room = makeRoom(12, seed);
     for (const spec of specs) {
-      // Dense candidate set: only requested anchor is blocked (creates symmetric equal-distance ties).
+      // Dense candidate set: only requested anchor is blocked (equal distances before hashing).
       const denseOcc: OccupiedMap = new Map();
       addOccupied(denseOcc, packCellKey(spec.at[0], spec.at[2]), 0, 4);
-      const expectedDense = referenceFallbackPlacement(
+      const { placement: expectedDense } = referenceFallbackPlacement(
         spec,
         spec.at[0],
         spec.at[2],
@@ -214,7 +220,7 @@ const testDenseAndSparseParityWithReferenceSort = (): void => {
           if (!openKeys.has(k)) addOccupied(sparseOcc, k, 0, 4);
         }
       }
-      const expectedSparse = referenceFallbackPlacement(
+      const { placement: expectedSparse } = referenceFallbackPlacement(
         spec,
         spec.at[0],
         spec.at[2],
@@ -238,6 +244,56 @@ const testDenseAndSparseParityWithReferenceSort = (): void => {
       assert.deepEqual(actualSparse, expectedSparse, `sparse parity seed=${seed} id=${spec.id}`);
     }
   }
+};
+
+const testExactMinimumScoreTie = (): void => {
+  // With seed 55 and this id, the two salts have identical FNV-1a hashes.
+  // Both anchors are 70 cells from the request and isolated by occupied cells.
+  const first = [1110, 1018] as const;
+  const second = [1016, 1064] as const;
+  const room: InteriorRoomInput = {
+    ...makeRoom(96, 55),
+    bounds_from: [1015, 0, 1017],
+    bounds_to: [1111, 5, 1065],
+  };
+  const spec: InteriorPropSpec = {
+    id: 'chair_tie',
+    kind: 'chair',
+    at: [1063, 1, 1041],
+    facing: 'north',
+  };
+  const [ax, , az] = spec.at;
+  const bounds = resolveZoneRect(room, spec.zone_id);
+  const occupied: OccupiedMap = new Map();
+  const empty: ReadonlyOccupiedMap = new Map();
+  const openKeys = new Set([packCellKey(...first), packCellKey(...second)]);
+  for (let z = bounds.z0; z <= bounds.z1; z += 1) {
+    for (let x = bounds.x0; x <= bounds.x1; x += 1) {
+      const k = packCellKey(x, z);
+      if (!openKeys.has(k)) addOccupied(occupied, k, 0, 4);
+    }
+  }
+
+  const { candidates } = referenceFallbackPlacement(spec, ax, az, room, occupied, empty, empty);
+  assert.deepEqual(
+    candidates.map(([, x, z]) => [x, z]),
+    [first, second],
+    'the two tied anchors are the only legal candidates in reference scan order',
+  );
+  assert.equal(candidates[0]![0], candidates[1]![0], 'minimum scores tie exactly including hash');
+  const actual = findCandidatePlacement(
+    spec,
+    ax,
+    az,
+    room,
+    occupied,
+    new Map(),
+    empty,
+    empty,
+    empty,
+    EMPTY_SPINE,
+  );
+  assert.deepEqual(actual, first, 'exact ties keep the first z-major/x-minor candidate');
 };
 
 const testLinearOperationScaling = (): void => {
@@ -293,20 +349,21 @@ const testGroupDeltaSharedMinSelection = (): void => {
     id: 'g_a',
     kind: 'chair',
     group_id: 'grp1',
-    at: [5, 1, 5],
+    at: [7, 1, 5],
     facing: 'north',
   };
   const memberB: InteriorPropSpec = {
     id: 'g_b',
     kind: 'chair',
     group_id: 'grp1',
-    at: [6, 1, 5],
+    at: [8, 1, 5],
+    size: [2, 1],
     facing: 'north',
   };
   const ordered = [memberA, memberB];
   const occupied: OccupiedMap = new Map();
   const empty: ReadonlyOccupiedMap = new Map();
-  addOccupied(occupied, packCellKey(5, 5), 0, 4);
+  addOccupied(occupied, packCellKey(7, 5), 0, 4);
 
   const cache = new Map<string, readonly [number, number]>();
   const { result: delta, sortCalls } = withSortCounter(() =>
@@ -324,13 +381,18 @@ const testGroupDeltaSharedMinSelection = (): void => {
     ),
   );
   assert.equal(sortCalls, 0, 'group delta search must not call Array.prototype.sort');
-  assert.ok(delta !== undefined, 'blocked group resolves a valid shift');
-  assert.notDeepEqual(delta, [0, 0], 'blocked group shifts away from [0, 0]');
-  assert.deepEqual(cache.get('grp1'), delta, 'group delta is cached');
+  // Zero shift is blocked. A left shift overlaps the blocker with memberB; a
+  // right shift puts memberB outside the bounds. Both vertical unit shifts
+  // have zero penalties, and seed 5 gives [0, 1] the lower hash; farther
+  // shifts cost at least 2 before penalties.
+  const expected = [0, 1] as const;
+  assert.deepEqual(delta, expected, 'group delta matches the original optimal legal shift');
+  assert.deepEqual(cache.get('grp1'), expected, 'the optimal delta is cached');
 };
 
 testFastPathAndNoCandidateFallback();
 testDenseAndSparseParityWithReferenceSort();
+testExactMinimumScoreTie();
 testLinearOperationScaling();
 testGroupDeltaSharedMinSelection();
 
