@@ -274,6 +274,7 @@
       "packages/engine-core/tests/program/spritebudget.test.ts": 698,
       "packages/engine-core/tests/program/spriteevidence.test.ts": 1324,
       "packages/engine-core/tests/program/spritegeometry.test.ts": 250,
+      "packages/engine-core/tests/program/spritehash.test.ts": 384,
       "packages/engine-core/tests/program/spritereceipt.test.ts": 1237,
       "packages/engine-core/tests/program/spritesdf.test.ts": 235,
       "packages/engine-core/tests/program/spriteshade.test.ts": 2215,
