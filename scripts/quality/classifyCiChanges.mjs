@@ -177,10 +177,7 @@ const classifySingleFile = (file) => {
   return ALL_CI_FLAGS;
 };
 
-export const classifyChangedFiles = (files, { eventName = 'pull_request' } = {}) => {
-  if (eventName !== 'pull_request') return { ...ALL_CI_FLAGS };
-  if (!Array.isArray(files)) return { ...ALL_CI_FLAGS };
-  const normalized = normalizeFiles(files);
+const classifyNormalizedFiles = (normalized) => {
   if (normalized.length === 0) return { ...ALL_CI_FLAGS };
 
   const result = { ...EMPTY_CI_FLAGS };
@@ -192,6 +189,11 @@ export const classifyChangedFiles = (files, { eventName = 'pull_request' } = {})
   }
   return result;
 };
+
+export const classifyChangedFiles = (files, { eventName = 'pull_request' } = {}) =>
+  eventName !== 'pull_request' || !Array.isArray(files)
+    ? { ...ALL_CI_FLAGS }
+    : classifyNormalizedFiles(normalizeFiles(files));
 
 export const formatGithubOutput = (flags) =>
   `${FLAG_ORDER.map((key) => `${key}=${Boolean(flags[key])}`).join('\n')}\n`;
@@ -233,23 +235,27 @@ const readDiffFiles = (baseSha) => {
 
 /**
  * Fail closed: a missing base, an unreadable diff or any classification error runs the full
- * suite on every track, exactly like a push to main.
+ * suite on every track. A null changed-file list distinguishes failure from an empty diff.
  */
-export const detectCiFlags = (options, readDiff = readDiffFiles) => {
-  if (options.eventName !== 'pull_request') return { ...ALL_CI_FLAGS };
+export const detectCiChanges = (options, readDiff = readDiffFiles) => {
+  if (options.eventName !== 'pull_request') {
+    return { flags: { ...ALL_CI_FLAGS }, changedFiles: null };
+  }
   try {
-    const files = options.files !== null ? options.files : readDiff(options.baseSha);
-    return classifyChangedFiles(files, { eventName: options.eventName });
+    const changedFiles = normalizeFiles(
+      options.files !== null ? options.files : readDiff(options.baseSha),
+    );
+    return { flags: classifyNormalizedFiles(changedFiles), changedFiles };
   } catch (error) {
     console.warn(`::warning::CI change classification failed (${error.message}); running full`);
-    return { ...ALL_CI_FLAGS };
+    return { flags: { ...ALL_CI_FLAGS }, changedFiles: null };
   }
 };
 
 const main = () => {
   const options = parseArgs(process.argv.slice(2), process.env);
-  const flags = detectCiFlags(options);
-  const formatted = formatGithubOutput(flags);
+  const { flags, changedFiles } = detectCiChanges(options);
+  const formatted = `${formatGithubOutput(flags)}changed_files=${JSON.stringify(changedFiles)}\n`;
   if (options.githubOutput) {
     appendFileSync(options.githubOutput, formatted, 'utf8');
   }

@@ -89,6 +89,7 @@ jobs:
       site: ${{ steps.detect.outputs.site }}
       sound: ${{ steps.detect.outputs.sound }}
       docs: ${{ steps.detect.outputs.docs }}
+      changed_files: ${{ steps.detect.outputs.changed_files }}
       test_1_run: ${{ steps.plan.outputs.test_1_run }}
       test_2_run: ${{ steps.plan.outputs.test_2_run }}
       test_3_run: ${{ steps.plan.outputs.test_3_run }}
@@ -329,6 +330,9 @@ jobs:
       # Check every timing record against the unit budget before failing (#516, #522).
       - name: Enforce test unit budget
         if: env.PLANNED == 'true'
+        env:
+          ASHFOX_CI_EVENT: ${{ github.event_name }}
+          ASHFOX_CI_CHANGED_FILES: ${{ needs.prepare.outputs.changed_files }}
         run: node scripts/quality/ciTimings.mjs budget "$RUNNER_TEMP/ashfox-timings"
       # Red jobs still upload all available timings.
       - name: Upload unit timings

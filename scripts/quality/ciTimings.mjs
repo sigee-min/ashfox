@@ -6,12 +6,12 @@ import unitTimings from '../tests/unitTimings.js';
 const { TIMING_MANIFEST, readTimingManifest } = unitTimings;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** Straggler rule (#516): a unit should finish within 90 s; one over 120 s blocks merge. */
+/** Straggler rule (#516): target 90 s, block at over 120 s when attributable. */
 export const UNIT_BUDGET_MS = Object.freeze({ target: 90_000, block: 120_000 });
 
 const USAGE = [
   'Usage: node scripts/quality/ciTimings.mjs <command>',
-  '  budget <timings-dir|record.json...>          check every record, then fail if a unit exceeds 120 s',
+  '  budget <timings-dir|record.json...>          check units using ASHFOX_CI_EVENT and ASHFOX_CI_CHANGED_FILES',
   '  merge <timings-dir> [--base <f>] [--out <f>] refresh the timing manifest from main shard timings',
   '  overlay <telemetry.json> --out <file>        overlay cached telemetry onto tracked seed timings',
   '  report <timings-dir>                         slowest units, per-shard wall, CPU and spread',
@@ -41,14 +41,33 @@ export const readShardTimings = (dir) => {
     .map((name) => readJson(path.join(dir, name)));
 };
 
-/** Units over budget in one shard record: `blocked` fails the job, `slow` only warns. */
-export const budgetViolations = (record, budget = UNIT_BUDGET_MS) => {
-  const entries = Object.entries(record.units ?? {});
-  return {
-    blocked: entries.filter(([, ms]) => ms > budget.block),
-    slow: entries.filter(([, ms]) => ms > budget.target && ms <= budget.block),
-  };
+const testFile = (unit) => unit.replace(/#.*$/, '');
+
+// Only explicitly unit-owned fixtures count: shared test helpers and product inputs do not.
+// The SDK fixture directory is consumed by sdkarmoratomic, not the similarly named sdkarmor.
+const OWNED_FIXTURES = new Map([
+  [
+    'packages/engine-core/tests/project/sdkarmoratomic.test.ts',
+    ['packages/engine-core/tests/project/fixtures/sdkarmor/'],
+  ],
+  [
+    'packages/engine-core/tests/program/asset/parser.test.ts',
+    ['packages/engine-core/tests/program/asset/parserfixture.ts'],
+  ],
+]);
+
+const changedUnit = (unit, changedFiles) => {
+  const file = testFile(unit);
+  if (changedFiles.has(file)) return true;
+  return (OWNED_FIXTURES.get(file) ?? []).some((fixture) =>
+    fixture.endsWith('/')
+      ? changedFiles.values().some((file) => file.startsWith(fixture))
+      : changedFiles.has(fixture),
+  );
 };
+
+const updatedTiming = (before, now) =>
+  now === undefined ? before : before === undefined ? now : Math.round((before + now) / 2);
 
 /**
  * Folds fresh shard timings into the manifest: a measured unit averages with its previous
@@ -66,11 +85,8 @@ export const mergeTimings = (manifest, records, exists = () => true) => {
     const fresh = measured[suite] ?? {};
     const units = {};
     for (const unit of new Set([...Object.keys(previous), ...Object.keys(fresh)])) {
-      if (!exists(unit.replace(/#.*$/, ''))) continue;
-      const before = previous[unit];
-      const now = fresh[unit];
-      units[unit] =
-        now === undefined ? before : before === undefined ? now : Math.round((before + now) / 2);
+      if (!exists(testFile(unit))) continue;
+      units[unit] = updatedTiming(previous[unit], fresh[unit]);
     }
     suites[suite] = Object.fromEntries(Object.entries(units).sort(([a], [b]) => (a < b ? -1 : 1)));
   }
@@ -128,27 +144,62 @@ export const formatReport = (records) => {
   return `${lines.join('\n')}\n`;
 };
 
-/**
- * Checks every shard record against the same budget before failing, so one blocked record
- * never hides an over-budget unit in a record checked after it (#522).
- */
-export const runBudget = (records, log = console.log) => {
+const budgetContext = ({ eventName, changedFiles, manifest }) => {
+  if (eventName !== 'pull_request' && eventName !== 'push') {
+    throw new Error('Unit budget requires ASHFOX_CI_EVENT (pull_request or push)');
+  }
+  if (
+    eventName === 'pull_request' &&
+    (!Array.isArray(changedFiles) || changedFiles.some((file) => typeof file !== 'string' || !file))
+  ) {
+    throw new Error('PR unit budget requires the classifier changed-file list');
+  }
+  return {
+    eventName,
+    changedFiles: new Set(eventName === 'pull_request' ? changedFiles : []),
+    manifest,
+  };
+};
+
+const budgetDiagnostic = (unit, ms, seed, context) => {
+  const main = context.eventName === 'push';
+  const estimate = main ? updatedTiming(seed, ms) : ms;
+  const blocked =
+    estimate > UNIT_BUDGET_MS.block && (main || changedUnit(unit, context.changedFiles));
+  if (!blocked && ms <= UNIT_BUDGET_MS.target) return null;
+  const over = ms > UNIT_BUDGET_MS.block || blocked;
+  const details = [
+    `seed ${seed === undefined ? 'unavailable' : seconds(seed)}`,
+    ...(main ? [`updated average ${seconds(estimate)}`] : []),
+    over ? `limit ${UNIT_BUDGET_MS.block / 1000} s` : `target ${UNIT_BUDGET_MS.target / 1000} s`,
+    ...(!main && over && !blocked ? ['untouched by PR'] : []),
+  ];
+  const severity = blocked ? 'error' : 'warning';
+  const title = over ? 'Test unit over budget' : 'Slow test unit';
+  return {
+    blocked,
+    line: `::${severity} title=${title}::${unit} took ${seconds(ms)} (${details.join(', ')})`,
+  };
+};
+
+/** Visit every record before failing, so a blocked record cannot hide later units (#522). */
+export const runBudget = (records, inputs, log = console.log) => {
+  const context = budgetContext(inputs);
   let blockedTotal = 0;
   for (const record of records) {
-    const { blocked, slow } = budgetViolations(record);
     for (const line of fixtureLines(record)) log(line);
-    for (const [unit, ms] of slow) {
-      log(`::warning title=Slow test unit::${unit} took ${seconds(ms)} (target 90 s)`);
+    let blocked = 0;
+    for (const [unit, ms] of Object.entries(record.units ?? {})) {
+      const seed = context.manifest.suites[record.suite]?.[unit];
+      const diagnostic = budgetDiagnostic(unit, ms, seed, context);
+      if (!diagnostic) continue;
+      log(diagnostic.line);
+      if (diagnostic.blocked) blocked += 1;
     }
-    for (const [unit, ms] of blocked) {
-      log(
-        `::error title=Test unit over budget::${unit} took ${seconds(ms)} (limit ${UNIT_BUDGET_MS.block / 1000} s)`,
-      );
-    }
-    if (blocked.length === 0) {
+    if (blocked === 0) {
       log(`unit budget ok: ${Object.keys(record.units ?? {}).length} units in ${record.slot}`);
     }
-    blockedTotal += blocked.length;
+    blockedTotal += blocked;
   }
   if (blockedTotal > 0) {
     throw new Error(`${blockedTotal} test unit(s) exceed their budget; split them`);
@@ -180,11 +231,11 @@ export const overlayTimings = (tracked, telemetry, exists = () => true) => {
         : {};
     const units = {};
     for (const [unit, ms] of Object.entries(base)) {
-      if (!exists(unit.replace(/#.*$/, ''))) continue;
+      if (!exists(testFile(unit))) continue;
       if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) units[unit] = ms;
     }
     for (const [unit, ms] of Object.entries(cached)) {
-      if (!exists(unit.replace(/#.*$/, ''))) continue;
+      if (!exists(testFile(unit))) continue;
       if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) units[unit] = ms;
     }
     suites[suite] = Object.fromEntries(Object.entries(units).sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -217,7 +268,14 @@ const writeManifest = (out, manifest) => {
 
 const main = (argv) => {
   const [command, target, ...rest] = argv;
-  if (command === 'budget' && target) return runBudget(readBudgetRecords(argv.slice(1)));
+  if (command === 'budget' && target) {
+    return runBudget(readBudgetRecords(argv.slice(1)), {
+      eventName: process.env.ASHFOX_CI_EVENT,
+      changedFiles: JSON.parse(process.env.ASHFOX_CI_CHANGED_FILES || 'null'),
+      // The tests job has already downloaded the overlaid manifest used by the merge command.
+      manifest: readTimingManifest(),
+    });
+  }
   if (command === 'report' && target)
     return process.stdout.write(formatReport(readShardTimings(target)));
   if (command === 'merge' && target) {
