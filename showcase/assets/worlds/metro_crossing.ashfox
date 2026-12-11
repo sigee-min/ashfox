@@ -36,11 +36,12 @@ world metro_crossing {
     width = 960;
     height = 600;
   }
+  // Street-tier crowns are compact; frame the kerb tree in the near foreground.
   preview night_neon {
     camera = perspective;
     stage = night;
-    position = (-1.5, 10.8, 42);
-    target = (0, 15.5, -12);
+    position = (-4.5, 10.8, 27);
+    target = (-6, 17, -12);
     fov = 64;
     width = 960;
     height = 600;
