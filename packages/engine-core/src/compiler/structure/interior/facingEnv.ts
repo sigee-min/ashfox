@@ -25,7 +25,6 @@ type PropRole =
   | 'perimeter_access'
   | 'station_hook'
   | 'hinge_hook'
-  | 'ceiling_light_hook'
   | 'hearth_hooks'
   | 'tech_hooks'
   | 'casual_floor_jitter';
@@ -62,8 +61,8 @@ const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>>
   counter: ['focal', 'front_access', 'station_hook'],
   wall_shelf: ['wall_backed'],
   rug: [],
-  pendant: ['ceiling_light_hook'],
-  chandelier: ['ceiling_light_hook'],
+  pendant: [],
+  chandelier: [],
   custom_prop: [],
   cooking_stove: ['focal', 'wall_backed', 'perimeter_access', 'station_hook', 'hearth_hooks'],
   pot_rack: [],

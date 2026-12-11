@@ -175,15 +175,6 @@ const STORY_BUILDERS: Readonly<
   alchemy_brew: buildAlchemyBrew,
 };
 
-const HAS_EMISSIVE_STORY = new Set<InteriorStoryKind>([
-  'tavern_meal',
-  'scholar_study',
-  'modern_workspace',
-  'scifi_diagnostics',
-  'hearth_prep',
-  'alchemy_brew',
-]);
-
 interface StoryCompileResult {
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly hooks: readonly PlayableInteriorHook[];
@@ -243,15 +234,5 @@ export const compileStoryVignette = (
       station_kind: spec.kind,
     },
   ];
-  if (HAS_EMISSIVE_STORY.has(spec.kind)) {
-    hooks.push({
-      kind: 'toggle_light',
-      id: `${spec.id}:light`,
-      position: worldPos,
-      color: mat.emissiveColor,
-      default_on: true,
-      light_id: `${spec.id}:flame`,
-    });
-  }
   return { boxes, hooks };
 };

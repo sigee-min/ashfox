@@ -263,7 +263,7 @@ const buildSubmetrics = (
   auditSubmetric(
     'interior.playable',
     'Playable & Spatial Audio Hooks',
-    0.5 * ramp(m.playable_hook_count, 2, 6) + 0.5 * hookDiv,
+    0.5 * ramp(m.playable_hook_count, 2, 5) + 0.5 * hookDiv,
     10,
     m.playable_hook_count,
     5,

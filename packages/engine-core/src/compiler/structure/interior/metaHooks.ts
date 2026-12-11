@@ -10,8 +10,10 @@ import {
   type InteriorSubVoxelIR,
   type PlayableInteriorHook,
   type PlayableInteriorMeta,
+  type SubVoxelBoxIR,
 } from './contract';
 import { resolvePartitionGeometry } from './volumeOps';
+import { boxYawCosSin, rotateBoxCorner } from './zoneRect';
 
 const doorPivotFor = (op: InteriorOpeningSpan): Vec3 => {
   const left = op.hinge !== 'right';
@@ -63,25 +65,42 @@ const emitPartitionHooks = (room: InteriorRoomInput, hooks: PlayableInteriorHook
   }
 };
 
-const emitLightToggleHooks = (ir: InteriorSubVoxelIR, hooks: PlayableInteriorHook[]): void => {
-  const seen = new Set(hooks.filter((h) => h.kind === 'toggle_light').map((h) => h.light_id));
+type InteriorEmitterLight = Extract<PlayableInteriorHook, { kind: 'toggle_light' }>;
+
+/** Each emissive box owns one independently anchored light, including multi-emitter fixtures. */
+const lightForEmitter = (roomId: string, box: SubVoxelBoxIR): InteriorEmitterLight => {
+  const [x0, y0, z0] = box.from_16;
+  const [x1, y1, z1] = box.to_16;
+  const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
+  const [x, y, z] = rotateBoxCorner(
+    (x0 + x1) / 2,
+    (y0 + y1) / 2,
+    (z0 + z1) / 2,
+    box.pivot_16,
+    cos,
+    sin,
+  );
   const u = SUBVOXEL_UNITS_PER_BLOCK;
+  return {
+    kind: 'toggle_light',
+    id: `toggle_${box.id}`,
+    position: [x / u, y / u, z / u],
+    color: box.color_tint ?? '#ffd080',
+    default_on: true,
+    light_id: `${roomId}:${box.id}`,
+  };
+};
+
+const emitLightToggleHooks = (
+  roomId: string,
+  ir: InteriorSubVoxelIR,
+  hooks: PlayableInteriorHook[],
+): void => {
+  const seen = new Set<string>();
   for (const box of ir.boxes) {
     if (box.layer !== 'emissive' || seen.has(box.id)) continue;
     seen.add(box.id);
-    const pos: Vec3 = [
-      (box.from_16[0] + box.to_16[0]) / (2 * u),
-      (box.from_16[1] + box.to_16[1]) / (2 * u),
-      (box.from_16[2] + box.to_16[2]) / (2 * u),
-    ];
-    hooks.push({
-      kind: 'toggle_light',
-      id: `toggle_${box.id}`,
-      position: pos,
-      color: box.color_tint ?? '#ffd080',
-      default_on: true,
-      light_id: box.id,
-    });
+    hooks.push(lightForEmitter(roomId, box));
   }
 };
 
@@ -150,11 +169,8 @@ export const emitPlayableInteriorMeta = (
   emitDoorHooks(room, hooks);
   emitPartitionHooks(room, hooks);
   hooks.push(...layoutHooks);
-  emitLightToggleHooks(ir, hooks);
+  emitLightToggleHooks(room.room_id, ir, hooks);
   emitAudioHooks(room, hooks);
-  const qualified = hooks.map((h) =>
-    h.kind === 'toggle_light' ? { ...h, light_id: `${room.room_id}:${h.light_id}` } : h,
-  );
   const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
   const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
   const uniqueXz = new Set(ir.clear_path_cells.map((c) => packCellKey(c[0], c[2])));
@@ -162,7 +178,7 @@ export const emitPlayableInteriorMeta = (
     schema_version: 1,
     room_id: room.room_id,
     acoustic_space: acousticSpace,
-    hooks: qualified,
+    hooks,
     clear_path_cells: ir.clear_path_cells,
     walkable_ratio: clamp01(uniqueXz.size / Math.max(1, w * d)),
   };
