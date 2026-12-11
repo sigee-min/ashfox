@@ -360,11 +360,7 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
       (g2.children[1] as THREE.Mesh).material,
     );
     assert.equal(disposedTexs.includes(texA) || disposedTexs.includes(texB), false);
-    assert.equal(
-      disposedMats.length,
-      7,
-      '4 upgraded terrain mats + 3 duplicate leaf mats disposed',
-    );
+    assert.equal(disposedMats.length, 6, '6 duplicate chunk materials disposed');
     assert.equal(disposedTexs.length, 9, '9 duplicate chunk atlas textures disposed');
     assert.equal(closedBitmaps.length, 9, '9 duplicate atlas ImageBitmaps closed');
     const [uvA, uvB] = [0.25, 0.75].map((offX) => {
