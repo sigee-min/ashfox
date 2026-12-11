@@ -21,7 +21,7 @@ import {
   writeSpecBoxUv,
   type CachedBlockState,
 } from './faceTexture';
-import { setVec3 } from './shapes';
+import { setVec3, shapeBoxSpecs } from './shapes';
 import type { LocalBoxSpec } from './subvoxelBox';
 
 export interface TileTable {
@@ -231,6 +231,85 @@ export const emitRuns = (
 const FLUSH_FACE_AXIS: readonly (0 | 1 | 2)[] = [2, 2, 0, 0, 1, 1];
 const FLUSH_FACE_BOUND: readonly number[] = [0, 16, 16, 0, 16, 0];
 
+const stopsInRange = (
+  boxes: readonly LocalBoxSpec[],
+  axis: 0 | 1 | 2,
+  lo: number,
+  hi: number,
+): number[] => {
+  const stops = [lo, hi];
+  for (const b of boxes) {
+    if (b.from[axis] > lo && b.from[axis] < hi) stops.push(b.from[axis]);
+    if (b.to[axis] > lo && b.to[axis] < hi) stops.push(b.to[axis]);
+  }
+  stops.sort((a, b) => a - b);
+  return stops.filter((v, i) => i === 0 || v !== stops[i - 1]);
+};
+
+const isRectCoveredByBoxes = (
+  boxes: readonly LocalBoxSpec[],
+  uAxis: 0 | 1 | 2,
+  vAxis: 0 | 1 | 2,
+  u0: number,
+  u1: number,
+  v0: number,
+  v1: number,
+): boolean => {
+  if (boxes.length === 0) return false;
+  if (
+    boxes.some(
+      (b) => b.from[uAxis] <= u0 && b.to[uAxis] >= u1 && b.from[vAxis] <= v0 && b.to[vAxis] >= v1,
+    )
+  ) {
+    return true;
+  }
+  const us = stopsInRange(boxes, uAxis, u0, u1);
+  const vs = stopsInRange(boxes, vAxis, v0, v1);
+  for (let i = 1; i < us.length; i += 1) {
+    const [cu0, cu1] = [us[i - 1]!, us[i]!];
+    for (let j = 1; j < vs.length; j += 1) {
+      const [cv0, cv1] = [vs[j - 1]!, vs[j]!];
+      if (
+        !boxes.some(
+          (b) =>
+            b.from[uAxis] <= cu0 &&
+            b.to[uAxis] >= cu1 &&
+            b.from[vAxis] <= cv0 &&
+            b.to[vAxis] >= cv1,
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
+const isFaceCoveredByNeighbor = (
+  ctx: MeshCtx,
+  nv: number,
+  ndesc: BlockDescriptor,
+  spec: LocalBoxSpec,
+  axis: 0 | 1 | 2,
+  bound: number,
+): boolean => {
+  const uAxis: 0 | 1 | 2 = axis === 0 ? 1 : 0;
+  const vAxis: 0 | 1 | 2 = axis === 2 ? 1 : 2;
+  const [u0, u1, v0, v1] = [spec.from[uAxis], spec.to[uAxis], spec.from[vAxis], spec.to[vAxis]];
+  const ncached = ctx.parsedStates[nv]!;
+  const opposing = shapeBoxSpecs(ndesc, ncached.parsed, ncached.facing).filter(
+    (b) =>
+      (bound === 16
+        ? b.from[axis] <= 0 && b.to[axis] > 0
+        : b.to[axis] >= 16 && b.from[axis] < 16) &&
+      b.from[uAxis] < u1 &&
+      b.to[uAxis] > u0 &&
+      b.from[vAxis] < v1 &&
+      b.to[vAxis] > v0,
+  );
+  return isRectCoveredByBoxes(opposing, uAxis, vAxis, u0, u1, v0, v1);
+};
+
 const isBoxBoundaryOccluded = (
   ctx: MeshCtx,
   shape: BlockDescriptor['shape'],
@@ -256,7 +335,12 @@ const isBoxBoundaryOccluded = (
   const d = ctx.grid.size[2];
   if (ctx.grid.customTags[(ny * d + nz) * w + nx] !== null) return false;
   const ndesc = ctx.descriptors[nv]!;
-  return ndesc.solidOpaque || ((shape === 'pane' || shape === 'door') && ndesc.shape === shape);
+  if (ndesc.solidOpaque) return true;
+  return (
+    (shape === 'pane' || shape === 'door') &&
+    ndesc.shape === shape &&
+    isFaceCoveredByNeighbor(ctx, nv, ndesc, spec, axis, bound)
+  );
 };
 
 const safeOcclusionKey = (ctx: MeshCtx, x: number, y: number, z: number): number => {

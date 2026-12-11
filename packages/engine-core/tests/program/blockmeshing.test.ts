@@ -449,6 +449,46 @@ const testSolvedConnections = (): void => {
   });
 };
 
+const hasNorthCap = (product: StructureProduct, [x, y, z]: IntVec3): boolean => {
+  const [w, , d] = product.grid.size;
+  const origin = [x - w / 2, y, z - d / 2];
+  return product.bakedMesh.batches.some(({ positions, normals }) => {
+    for (let i = 0; i < positions.length; i += 12) {
+      if (normals[i + 2] !== -1) continue;
+      const [xs, ys, zs] = [0, 1, 2].map((a) =>
+        [0, 3, 6, 9].map((j) => positions[i + j + a]! - origin[a]!),
+      );
+      const onPlane = zs!.every((v) => v === 0) && Math.min(...xs!) > 0 && Math.max(...xs!) < 1;
+      if (onPlane && Math.min(...ys!) === 0 && Math.max(...ys!) === 1) return true;
+    }
+    return false;
+  });
+};
+
+const testAsymmetricPaneEndFaces = (): void => {
+  const path = 'asymmetric-panes.ashfox';
+  const pairs: readonly (readonly [string, string, boolean])[] = [
+    ['glass_pane[south=false]', 'glass_pane', true],
+    ['iron_bars[south=false]', 'iron_bars', true],
+    ['glass_pane', 'glass_pane', false],
+    ['iron_bars', 'iron_bars', false],
+  ];
+  const ops = pairs.flatMap(([a, b], i) => [
+    setBlock([2 * i + 1, 1, 1], a),
+    setBlock([2 * i + 1, 1, 2], b),
+  ]);
+  const source = `ashfox 1 structure asymmetric_panes { size = (9b, 3b, 4b); ${ops.join('\n')} }`;
+  const product = compileStructureUnits(
+    path,
+    new Map([[path, parseStructureSource(source, path)]]),
+    {},
+    (_o, s) => s,
+  );
+  pairs.forEach(([a, b, expected], i) =>
+    assert.equal(hasNorthCap(product, [2 * i + 1, 1, 2]), expected, `${a} -> ${b} north cap`),
+  );
+};
+
 testPillarAxis();
 testVine();
 testDoorSide();
@@ -456,3 +496,4 @@ testWallUpTall();
 testSubBlockUvContinuity();
 testMirrorChirality();
 testSolvedConnections();
+testAsymmetricPaneEndFaces();
