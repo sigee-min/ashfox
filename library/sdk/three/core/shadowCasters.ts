@@ -241,12 +241,10 @@ export function createPointCasterIndex() {
           object.geometry.computeBoundingBox();
         }
         const bounds = geometrySame && old ? old.bounds : pointCasterBounds(object, scratch);
-        // Any caster whose geometry or pose mutates in place promotes to dynamic: erase its
-        // stale static imprint once, then serve future motion via the dynamic overlay path.
-        // Material-only edits (such as hiding one group on a static mesh) re-bake the static cube.
-        const promoted = Boolean(old && !old.dynamic && !geometrySame);
-        if (promoted) dynamicCasters.add(object);
-        const dynamic = promoted || knownDynamic;
+        // Explicit marking and geometry or pose changes both remove the old static footprint.
+        // Material-only edits on a static caster stay on the static layer.
+        const becameDynamic = old !== undefined && !old.dynamic && (knownDynamic || !geometrySame);
+        const dynamic = becameDynamic || knownDynamic;
         next.set(object, {
           caster: object,
           bounds,
@@ -257,8 +255,9 @@ export function createPointCasterIndex() {
           positionVersion,
           materialState,
         });
-        if (promoted) {
-          change(old!.bounds, undefined, 'static');
+        if (becameDynamic) {
+          dynamicCasters.add(object);
+          change(old.bounds, undefined, 'static');
           change(undefined, bounds, 'dynamic');
         } else {
           change(old?.bounds, bounds, dynamic ? 'dynamic' : 'static');

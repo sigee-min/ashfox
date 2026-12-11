@@ -148,89 +148,98 @@ function assertStaticDynamicFaceSplit(): void {
 }
 assertStaticDynamicFaceSplit();
 
+function createDepthRasterizer(
+  renderer: THREE.WebGLRenderer,
+  size: number,
+  getFace: (target: THREE.WebGLCubeRenderTarget, face: number) => Float64Array,
+): THREE.WebGLRenderer['render'] {
+  const quant24 = (z: number) => Math.round(Math.max(0, Math.min(1, z)) * 16777215) / 16777215;
+  const p = new THREE.Vector3();
+  const box = new THREE.Box3();
+  const mvp = new THREE.Matrix4();
+  return (pass: THREE.Object3D, cam: THREE.Camera) => {
+    const rt = renderer.getRenderTarget();
+    if (!(rt instanceof THREE.WebGLCubeRenderTarget)) return;
+    const zbuf = getFace(rt, renderer.getActiveCubeFace());
+    mvp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    pass.traverseVisible((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.geometry.computeBoundingBox();
+      box.copy(obj.geometry.boundingBox!).applyMatrix4(obj.matrixWorld);
+      let minX = Infinity,
+        maxX = -Infinity,
+        minY = Infinity,
+        maxY = -Infinity,
+        minZ = Infinity;
+      for (let i = 0; i < 8; i++) {
+        p.set(
+          i & 1 ? box.max.x : box.min.x,
+          i & 2 ? box.max.y : box.min.y,
+          i & 4 ? box.max.z : box.min.z,
+        ).applyMatrix4(mvp);
+        minX = Math.min(minX, (p.x * 0.5 + 0.5) * size);
+        maxX = Math.max(maxX, (p.x * 0.5 + 0.5) * size);
+        minY = Math.min(minY, (p.y * 0.5 + 0.5) * size);
+        maxY = Math.max(maxY, (p.y * 0.5 + 0.5) * size);
+        minZ = Math.min(minZ, quant24(p.z * 0.5 + 0.5));
+      }
+      const x0 = Math.max(0, Math.floor(minX));
+      const x1 = Math.min(size - 1, Math.ceil(maxX));
+      const y0 = Math.max(0, Math.floor(minY));
+      const y1 = Math.min(size - 1, Math.ceil(maxY));
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const idx = y * size + x;
+          if (minZ <= zbuf[idx]!) zbuf[idx] = minZ;
+        }
+      }
+    });
+  };
+}
+
+function createDepthSim(size: number) {
+  const buffers = new WeakMap<THREE.WebGLCubeRenderTarget, Float64Array[]>();
+  const getFace = (rt: THREE.WebGLCubeRenderTarget, face: number): Float64Array => {
+    let faces = buffers.get(rt);
+    if (!faces) {
+      faces = Array.from({ length: 6 }, () => new Float64Array(size * size).fill(1));
+      buffers.set(rt, faces);
+    }
+    return faces[face]!;
+  };
+  const scene = new THREE.Scene();
+  const { renderer, cubeClears } = mockRenderer(scene);
+  const origClear = renderer.clear.bind(renderer);
+  renderer.clear = (color = true, depth = true) => {
+    origClear(color, depth);
+    const rt = renderer.getRenderTarget();
+    if (!color && depth && rt instanceof THREE.WebGLCubeRenderTarget) {
+      getFace(rt, renderer.getActiveCubeFace()).fill(1);
+    }
+  };
+  const origCtx = renderer.getContext();
+  let rFbo: { target?: THREE.WebGLCubeRenderTarget; face?: number } | null = null;
+  let dFbo: { target?: THREE.WebGLCubeRenderTarget; face?: number } | null = null;
+  renderer.getContext = (() => ({
+    ...origCtx,
+    getParameter: (p: number) => (p === 0x8caa ? rFbo : p === 0x8ca6 ? dFbo : null),
+    bindFramebuffer: (b: number, f: typeof rFbo) => {
+      if (b === 0x8ca8) rFbo = f;
+      if (b === 0x8ca9) dFbo = f;
+    },
+    blitFramebuffer: (...args: number[]) => {
+      if (args[8]! & 0x0100 && rFbo?.target && dFbo?.target && rFbo.face !== undefined) {
+        getFace(dFbo.target, dFbo.face!).set(getFace(rFbo.target, rFbo.face));
+      }
+    },
+  })) as unknown as THREE.WebGLRenderer['getContext'];
+  renderer.render = createDepthRasterizer(renderer, size, getFace);
+  return { renderer, getFace, cubeClears };
+}
+
 function assertStaticDynamicCompositionParity(): void {
   const size = 32;
-  const quant24 = (z: number) => Math.round(Math.max(0, Math.min(1, z)) * 16777215) / 16777215;
-  function createDepthSim() {
-    const buffers = new WeakMap<THREE.WebGLCubeRenderTarget, Float64Array[]>();
-    const getFace = (rt: THREE.WebGLCubeRenderTarget, face: number): Float64Array => {
-      let faces = buffers.get(rt);
-      if (!faces) {
-        faces = Array.from({ length: 6 }, () => new Float64Array(size * size).fill(1));
-        buffers.set(rt, faces);
-      }
-      return faces[face]!;
-    };
-    const scene = new THREE.Scene();
-    const { renderer } = mockRenderer(scene);
-    const origClear = renderer.clear.bind(renderer);
-    renderer.clear = (color = true, depth = true) => {
-      origClear(color, depth);
-      const rt = renderer.getRenderTarget();
-      if (!color && depth && rt instanceof THREE.WebGLCubeRenderTarget) {
-        getFace(rt, renderer.getActiveCubeFace()).fill(1);
-      }
-    };
-    const origCtx = renderer.getContext();
-    let rFbo: { target?: THREE.WebGLCubeRenderTarget; face?: number } | null = null;
-    let dFbo: { target?: THREE.WebGLCubeRenderTarget; face?: number } | null = null;
-    renderer.getContext = (() => ({
-      ...origCtx,
-      getParameter: (p: number) => (p === 0x8caa ? rFbo : p === 0x8ca6 ? dFbo : null),
-      bindFramebuffer: (b: number, f: typeof rFbo) => {
-        if (b === 0x8ca8) rFbo = f;
-        if (b === 0x8ca9) dFbo = f;
-      },
-      blitFramebuffer: (...args: number[]) => {
-        if (args[8]! & 0x0100 && rFbo?.target && dFbo?.target && rFbo.face !== undefined) {
-          getFace(dFbo.target, dFbo.face!).set(getFace(rFbo.target, rFbo.face));
-        }
-      },
-    })) as unknown as THREE.WebGLRenderer['getContext'];
-    const p = new THREE.Vector3();
-    const box = new THREE.Box3();
-    const mvp = new THREE.Matrix4();
-    renderer.render = (pass: THREE.Object3D, cam: THREE.Camera) => {
-      const rt = renderer.getRenderTarget();
-      if (!(rt instanceof THREE.WebGLCubeRenderTarget)) return;
-      const zbuf = getFace(rt, renderer.getActiveCubeFace());
-      mvp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-      pass.traverseVisible((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return;
-        obj.geometry.computeBoundingBox();
-        box.copy(obj.geometry.boundingBox!).applyMatrix4(obj.matrixWorld);
-        let minX = Infinity,
-          maxX = -Infinity,
-          minY = Infinity,
-          maxY = -Infinity,
-          minZ = Infinity;
-        for (let i = 0; i < 8; i++) {
-          p.set(
-            i & 1 ? box.max.x : box.min.x,
-            i & 2 ? box.max.y : box.min.y,
-            i & 4 ? box.max.z : box.min.z,
-          ).applyMatrix4(mvp);
-          minX = Math.min(minX, (p.x * 0.5 + 0.5) * size);
-          maxX = Math.max(maxX, (p.x * 0.5 + 0.5) * size);
-          minY = Math.min(minY, (p.y * 0.5 + 0.5) * size);
-          maxY = Math.max(maxY, (p.y * 0.5 + 0.5) * size);
-          minZ = Math.min(minZ, quant24(p.z * 0.5 + 0.5));
-        }
-        const x0 = Math.max(0, Math.floor(minX));
-        const x1 = Math.min(size - 1, Math.ceil(maxX));
-        const y0 = Math.max(0, Math.floor(minY));
-        const y1 = Math.min(size - 1, Math.ceil(maxY));
-        for (let y = y0; y <= y1; y++) {
-          for (let x = x0; x <= x1; x++) {
-            const idx = y * size + x;
-            if (minZ <= zbuf[idx]!) zbuf[idx] = minZ;
-          }
-        }
-      });
-    };
-    return { renderer, getFace };
-  }
-  const sim = createDepthSim();
+  const sim = createDepthSim(size);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
   const lamp = new THREE.PointLight(0xffffff, 10, 10);
@@ -297,6 +306,69 @@ function assertStaticDynamicCompositionParity(): void {
   }
 }
 assertStaticDynamicCompositionParity();
+
+function assertExplicitDynamicPromotion(): void {
+  const size = 32;
+  const { renderer, getFace, cubeClears } = createDepthSim(size);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const lamp = new THREE.PointLight(0xffffff, 10, 10);
+  lamp.shadow.mapSize.set(size, size);
+  const referenceLamp = lamp.clone();
+  const caster = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+  caster.position.x = 3;
+  caster.castShadow = true;
+  scene.add(lamp, referenceLamp, caster);
+  const controller = createWorldPointShadows(6);
+  const reference = createWorldPointShadows(6);
+  const step = () => {
+    controller.advance();
+    controller.renderShadows(renderer, scene, camera);
+  };
+  const hasDepth = (cube: THREE.WebGLCubeRenderTarget) => getFace(cube, 0).some((z) => z < 1);
+  const assertFreshBake = (composite: THREE.WebGLCubeRenderTarget) => {
+    reference.select(referenceLamp, true);
+    reference.advance();
+    reference.renderShadows(renderer, scene, camera);
+    const fresh = referenceLamp.shadow.map as THREE.WebGLCubeRenderTarget;
+    for (let face = 0; face < 6; face++) {
+      assert.deepEqual(getFace(composite, face), getFace(fresh, face), `cube face ${face}`);
+    }
+    reference.select(referenceLamp, false);
+  };
+  try {
+    controller.select(lamp, true);
+    step();
+    const composite = lamp.shadow.map as THREE.WebGLCubeRenderTarget;
+    const staticCube = cubeClears.find(({ target }) => target !== composite)?.target;
+    assert.ok(staticCube);
+    assert.ok(hasDepth(staticCube), 'original static footprint');
+    cubeClears.length = 0;
+    step();
+    assert.deepEqual(cubeClears, [], 'static cube is clean before marking');
+    markPointCasterDynamic(caster);
+    step();
+    assert.equal(hasDepth(staticCube), false, 'static footprint was erased');
+    assertFreshBake(composite);
+
+    caster.position.x = -3;
+    step();
+    assert.equal(hasDepth(composite), false, 'original face stays empty');
+    assertFreshBake(composite);
+
+    scene.remove(caster);
+    step();
+    assertFreshBake(composite);
+  } finally {
+    controller.dispose();
+    reference.dispose();
+    caster.geometry.dispose();
+    caster.material.dispose();
+    lamp.dispose();
+    referenceLamp.dispose();
+  }
+}
+assertExplicitDynamicPromotion();
 
 function assertMaterialGroupInvalidation(): void {
   const budget = LOOK_QUALITY_TIERS.high.pointShadowFacesPerFrame;
