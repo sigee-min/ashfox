@@ -9,8 +9,6 @@ import {
   authoredPropSizeB,
   box16,
   buildCounterBoxes,
-  buildPewGeometry,
-  buildSofaGeometry,
   buildTableBoxes,
   type JoinEdges,
   type LocalBoxDraft,
@@ -44,6 +42,7 @@ import {
   buildStorageBoxes,
   buildTerminalBoxes,
 } from './propsUnits';
+import { buildPewGeometry, buildSofaGeometry } from './propsSofa';
 import type { PropJoinGroup } from './propsJoin';
 
 interface DraftCtx {
