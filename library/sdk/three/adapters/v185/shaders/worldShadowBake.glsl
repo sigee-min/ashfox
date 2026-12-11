@@ -107,12 +107,14 @@ vAshfoxLightBake = _light_bake;
 #ifdef ASHFOX_HAS_LIGHT_BAKE
 uniform vec3 uAshfoxBlockLightColor;
 uniform float uAshfoxBlockLightGain;
+uniform float uAshfoxStageLightScale;
 varying vec4 vAshfoxLightBake;
 #endif
 
 // @section bake_frag_body
 // Single fragment anchor next to #362 / CSM's `lights_fragment_begin` anchor:
-// multiplies diffuse by baked sky/ground bounce RGB and adds stage-gated block-light emissive.
+// Both baked contributions share the atmosphere's current illumination scale.
+// Block light also retains its authored time-stage gain.
 #ifdef ASHFOX_HAS_LIGHT_BAKE
 {
   vec3 ashfoxBakeTint = clamp(
@@ -121,7 +123,7 @@ varying vec4 vAshfoxLightBake;
     vec3( ASHFOX_LIGHT_BAKE_TINT_MAX )
   );
   float ashfoxBakeBlock = clamp( vAshfoxLightBake.a * ASHFOX_LIGHT_BAKE_BLOCK_SCALE, 0.0, 1.0 );
-  material.diffuseColor *= ashfoxBakeTint;
-  totalEmissiveRadiance += ashfoxBakeBlock * uAshfoxBlockLightColor * uAshfoxBlockLightGain;
+  material.diffuseColor *= mix( vec3( 1.0 ), ashfoxBakeTint, uAshfoxStageLightScale );
+  totalEmissiveRadiance += ashfoxBakeBlock * uAshfoxBlockLightColor * uAshfoxBlockLightGain * uAshfoxStageLightScale;
 }
 #endif

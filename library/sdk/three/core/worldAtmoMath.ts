@@ -73,6 +73,8 @@ export interface ComputedWorldSunParams {
   readonly lightDir: readonly [number, number, number];
   readonly sunHex: string;
   readonly sunIntensity: number;
+  /** Effective solar key relative to the same look at full daylight. */
+  readonly stageLightScale: number;
   readonly hemiIntensity: number;
   readonly bounceScale: number;
 }
@@ -201,7 +203,7 @@ export function computeExposureFromEv(
 /** Computes solar vectors, look-driven sun key, and sky-bounce fill intensities from a stage. */
 export function computeWorldSunParams(
   stage: ResolvedWorldAtmoStage,
-  _tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
+  tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
 ): ComputedWorldSunParams {
   const daylight = clamp01((stage.sunElevationDeg + 6) / 24);
   const lightEl =
@@ -223,13 +225,19 @@ export function computeWorldSunParams(
   const bounceScale = Math.min(1.6, Math.max(0.45, bounceLuma / REF_SKY_BOUNCE_LUMA));
   const nightIntensity = Math.max(0.32, SUN_NIGHT_BASE * (keyMax / REF_SUN_KEY_MAX));
   const dayIntensity = keyMax * SUN_KEY_SCALE;
+  const isNight = stage.stage === 'night';
+  const twilightness = isNight ? 0 : 1 - daylight;
+  const sunIntensity =
+    (lerpNum(nightIntensity, dayIntensity, daylight) + tuning.twilightKeyBoost * twilightness) *
+    (isNight ? tuning.nightFillRatio : 1);
   return {
     daylight,
     warmth,
     sunDir: dirFromAngles(stage.sunAzimuthDeg, stage.sunElevationDeg),
     lightDir: dirFromAngles(stage.sunAzimuthDeg, lightEl),
     sunHex,
-    sunIntensity: lerpNum(nightIntensity, dayIntensity, daylight),
+    sunIntensity,
+    stageLightScale: clamp01(sunIntensity / Math.max(dayIntensity, nightIntensity)),
     hemiIntensity:
       lerpNum(HEMI_NIGHT_BASE, HEMI_DAY_BASE, daylight) *
       (0.72 + 0.32 * ambLuma) *

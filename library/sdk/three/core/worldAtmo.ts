@@ -104,6 +104,7 @@ interface AshfoxAerialUniforms {
 interface AshfoxLightBakeUniforms {
   readonly uAshfoxBlockLightColor: { value: THREE.Color };
   readonly uAshfoxBlockLightGain: { value: number };
+  readonly uAshfoxStageLightScale: { value: number };
 }
 
 interface CsmThrottleState {
@@ -381,6 +382,7 @@ function createLightBakeUniforms(): AshfoxLightBakeUniforms {
   return {
     uAshfoxBlockLightColor: { value: new THREE.Color('#ffc27a') },
     uAshfoxBlockLightGain: { value: 0 },
+    uAshfoxStageLightScale: { value: 1 },
   };
 }
 function injectAerialShader(
@@ -1158,7 +1160,8 @@ export function createAshfoxWorldAtmosphere(
     const hemiBoost = isNight ? tuning.nightHemiBoost : tuning.twilightHemiBoost;
     syncLookBounceAndBake(resolved);
     sunColor.set(sun.sunHex);
-    sunIntensity = (sun.sunIntensity + tuning.twilightKeyBoost * twilightness) * fillRatio;
+    sunIntensity = sun.sunIntensity;
+    lightBake.uAshfoxStageLightScale.value = sun.stageLightScale;
     if (nightness > tuning.nightKeyTintThreshold)
       sunColor.lerp(nightSkyFill, nightness * tuning.nightKeyTintMix);
     hemi.color
@@ -1188,7 +1191,7 @@ export function createAshfoxWorldAtmosphere(
       SCENE_ENV_BASE *
       (0.75 + 0.25 * sun.bounceScale) *
       (1 + tuning.twilightEnvBoost * twilightness) *
-      fillRatio;
+      sun.stageLightScale;
     currentExposure =
       customExposure ?? computeExposureFromEv(resolved.exposureEv, tuning.acesExposure);
     if (attached && enabled) {

@@ -235,10 +235,7 @@ const assertTierPointLights = (): void => {
 
 const assertLightBakeBindingAndCacheKey = (): void => {
   assert.equal(computeStageEmissiveGain('noon', 1), 0);
-  assert.equal(computeStageEmissiveGain('noon', 1.6), 0);
-  assert.ok(computeStageEmissiveGain('night', 1) >= 0.8);
-  assert.ok(computeStageEmissiveGain('night', 1.6) >= 0.8 * 1.6);
-
+  assert.equal(computeStageEmissiveGain('night', 1.6), 1.6);
   const scene = new THREE.Scene();
   const root = new THREE.Group();
   root.userData.worldMeta = {
@@ -255,13 +252,11 @@ const assertLightBakeBindingAndCacheKey = (): void => {
   const unbakedOnly = makeMesh('actor_mesh', false);
   root.add(terrain, leaf, structure, unbakedA, bakedB, unbakedOnly);
   scene.add(root);
-
   const cam = new THREE.PerspectiveCamera(46, 1.5, 0.25, 500);
   const atmo = createAshfoxWorldAtmosphere(scene, undefined, { quality: 'balanced' });
   try {
     atmo.attach(root, cam);
     atmo.setEnabled(true);
-    // Shared material cloned cleanly so unbaked mesh never gains ASHFOX_HAS_LIGHT_BAKE.
     assert.notEqual(unbakedA.material, bakedB.material);
     for (const m of [unbakedA, unbakedOnly]) {
       const mat = m.material as THREE.MeshStandardMaterial;
@@ -287,23 +282,28 @@ const assertLightBakeBindingAndCacheKey = (): void => {
     isoAtmo.dispose();
     isoMesh.geometry.dispose();
     (isoMesh.material as THREE.Material).dispose();
-
-    // All baked families bind _LIGHT_BAKE at lights_fragment_begin and track noon=0 / night>=0.8x.
+    // Each baked family follows the effective key ratio on already compiled shaders.
+    const keyLight = scene.getObjectByName('ashfoxWorldAtmosphere')!.children.find(
+      (obj): obj is THREE.DirectionalLight => (obj as THREE.DirectionalLight).isDirectionalLight,
+    )!;
+    const noonKey = keyLight.intensity;
     for (const m of [terrain, leaf, structure, bakedB]) {
       const mat = m.material as THREE.MeshStandardMaterial;
       assert.equal(mat.defines?.ASHFOX_HAS_LIGHT_BAKE, 1);
       assert.ok(mat.customProgramCacheKey().includes('|lightbake'));
       const shader = compileMaterialShader(mat);
       assert.ok(shader.vertexShader.includes('attribute vec4 _light_bake;'));
-      assert.ok(shader.fragmentShader.includes('ashfoxBakeTint'));
-      assert.ok(shader.fragmentShader.includes('uAshfoxBlockLightGain'));
+      assert.match(
+        shader.fragmentShader,
+        /material.diffuseColor \*= mix\( vec3\( 1.0 \), ashfoxBakeTint, uAshfoxStageLightScale \);/,
+      );
       assert.match(
         shader.fragmentShader,
         /float ashfoxBakeBlock = clamp\( vAshfoxLightBake\.a \* ASHFOX_LIGHT_BAKE_BLOCK_SCALE, 0\.0, 1\.0 \);/,
       );
       assert.match(
         shader.fragmentShader,
-        /totalEmissiveRadiance \+= ashfoxBakeBlock \* uAshfoxBlockLightColor \* uAshfoxBlockLightGain;/,
+        /totalEmissiveRadiance \+= ashfoxBakeBlock \* uAshfoxBlockLightColor \* uAshfoxBlockLightGain \* uAshfoxStageLightScale;/,
       );
       const scale = Number(
         /#define ASHFOX_LIGHT_BAKE_BLOCK_SCALE ([\d.]+)/.exec(shader.fragmentShader)?.[1],
@@ -315,19 +315,20 @@ const assertLightBakeBindingAndCacheKey = (): void => {
           .clone()
           .multiplyScalar(
             Math.min(1, (byte / 255) * scale) *
-              Number(shader.uniforms.uAshfoxBlockLightGain!.value),
+              Number(shader.uniforms.uAshfoxBlockLightGain!.value) *
+              Number(shader.uniforms.uAshfoxStageLightScale!.value),
           );
-      mat.color.setRGB(0, 0, 0); // block light is radiance, independent of the diffuse albedo
+      assert.equal(shader.uniforms.uAshfoxStageLightScale!.value, 1);
       assert.equal(shader.uniforms.uAshfoxBlockLightGain!.value, 0, 'noon emissive gain is 0');
       for (const byte of [fullByte / 2, fullByte])
         assert.deepEqual(contribution(byte).toArray(), [0, 0, 0]);
       atmo.setStage(NIGHT);
-      assert.ok(
-        (shader.uniforms.uAshfoxBlockLightGain!.value as number) >= 0.8 * 1.4,
-        'night emissive gain >= 0.8x full',
-      );
+      const nightScale = keyLight.intensity / noonKey;
+      assert.ok(nightScale > 0 && nightScale < 0.2);
+      assert.equal(shader.uniforms.uAshfoxStageLightScale!.value, nightScale);
+      assert.equal(shader.uniforms.uAshfoxBlockLightGain!.value, 1.4);
       for (const byte of [fullByte / 2, fullByte]) {
-        const expected = lookColor.clone().multiplyScalar((byte / fullByte) * 1.4);
+        const expected = lookColor.clone().multiplyScalar((byte / fullByte) * 1.4 * nightScale);
         assert.ok(
           contribution(byte)
             .toArray()

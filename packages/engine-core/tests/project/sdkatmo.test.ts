@@ -291,10 +291,10 @@ const verifyNightFill = (createAtmo: CreateAtmo): void => {
           night.keys.every((key, i) => key <= day.keys[i]! * ratio),
           'night key fill exceeds tuned ratio',
         );
-        assert.equal(
-          night.env,
-          day.env * ratio,
-          'night environment fill must update even without rebaking',
+        const stageLightScale = night.keys[0]! / day.keys[0]!;
+        assert.ok(
+          Math.abs(night.env - day.env * stageLightScale) < 1e-9,
+          'night environment fill must follow the solar key even without rebaking',
         );
         if (ratio > 0) assert.ok(night.hemi > 0 && night.keys.every((key) => key > 0));
         assert.equal(atmo.resetStage(), true);
