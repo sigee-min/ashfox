@@ -372,6 +372,45 @@ const testMultiWorkspaceIdentity = (temp: string): void => {
   assert.deepEqual(repeated, expected);
 };
 
+const testPosixBackslashWorkspaceIdentity = (temp: string): void => {
+  if (process.platform === 'win32') return;
+  const nestedDir = path.join(temp, 'ws-sep', 'nested');
+  const literalBackslashDir = path.join(temp, 'ws-sep\\nested');
+  const probeSource = 'ashfox 1\nmodel probe { import "std/model/rig/biped" as rig; }\n';
+  for (const [dir, name] of [
+    [nestedDir, 'nested-ws'],
+    [literalBackslashDir, 'backslash-ws'],
+  ] as const) {
+    fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'assets/models/probe.ashfox'), probeSource);
+    fs.writeFileSync(path.join(dir, '.ashfoxworkspace'), singleEntryWorkspaceJson(name));
+  }
+  const nestedWs = path.join(nestedDir, '.ashfoxworkspace');
+  const literalBackslashWs = path.join(literalBackslashDir, '.ashfoxworkspace');
+  const expected = [
+    {
+      workspace: 'ws-sep/nested/.ashfoxworkspace',
+      packageName: 'models',
+      entryName: 'probe',
+      sourcePath: 'ws-sep/nested/assets/models/probe.ashfox',
+    },
+    {
+      workspace: 'ws-sep\\nested/.ashfoxworkspace',
+      packageName: 'models',
+      entryName: 'probe',
+      sourcePath: 'ws-sep\\nested/assets/models/probe.ashfox',
+    },
+  ];
+  assert.deepEqual(
+    queryUsedBy([nestedWs, literalBackslashWs], temp, 'std/model/rig/biped'),
+    expected,
+  );
+  assert.deepEqual(
+    queryUsedBy([literalBackslashWs, nestedWs], temp, 'std/model/rig/biped'),
+    expected,
+  );
+};
+
 const main = (): void => {
   const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-libcatalog-')));
   try {
@@ -381,6 +420,7 @@ const main = (): void => {
     testEffectiveSourceBudget(temp, 'bytes');
     testVariantGraphBudget(temp);
     testMultiWorkspaceIdentity(temp);
+    testPosixBackslashWorkspaceIdentity(temp);
     process.stdout.write('libcatalog: catalog and check diagnostics match\n');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });

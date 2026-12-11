@@ -128,30 +128,39 @@ const resolveValidatedEntryClosures = (snapshot: Snapshot): readonly ValidatedEn
   return resolved;
 };
 
+interface UsedByRecord {
+  readonly ref: LibraryCatalogUsedBy;
+  readonly canonicalWorkspace: string;
+  readonly canonicalSourcePath: string;
+}
+
 const toWorkspaceRelative = (cwdReal: string, targetPath: string): string =>
-  path.relative(cwdReal, targetPath).replace(/\\/g, '/');
+  path.relative(cwdReal, targetPath).split(path.sep).join('/');
 
 const recordEntryUsage = (
   cwdReal: string,
   wsDir: string,
+  canonicalWorkspace: string,
   wsRel: string,
   item: ValidatedEntryClosure,
-  usedByMap: Map<string, Map<string, LibraryCatalogUsedBy>>,
+  usedByMap: Map<string, Map<string, UsedByRecord>>,
 ): void => {
-  const sourcePath = toWorkspaceRelative(cwdReal, path.resolve(wsDir, item.entryLogical));
+  const canonicalSourcePath = path.resolve(wsDir, item.entryLogical);
+  const sourcePath = toWorkspaceRelative(cwdReal, canonicalSourcePath);
   const ref: LibraryCatalogUsedBy = {
     workspace: wsRel,
     packageName: item.packageName,
     entryName: item.entryName,
     sourcePath,
   };
-  const key = `${ref.workspace}\u0000${ref.sourcePath}\u0000${ref.packageName}\u0000${ref.entryName}`;
+  const key = `${canonicalWorkspace}\u0000${canonicalSourcePath}\u0000${ref.packageName}\u0000${ref.entryName}`;
+  const record: UsedByRecord = { ref, canonicalWorkspace, canonicalSourcePath };
   for (const logicalPath of item.closure) {
     if (!isStdLibraryLogicalPath(logicalPath)) continue;
     const stdSpec = virtualLibrarySpecifierFromPath(logicalPath);
     if (!stdSpec) continue;
-    const refs = usedByMap.get(stdSpec) ?? new Map<string, LibraryCatalogUsedBy>();
-    refs.set(key, ref);
+    const refs = usedByMap.get(stdSpec) ?? new Map<string, UsedByRecord>();
+    refs.set(key, record);
     usedByMap.set(stdSpec, refs);
   }
 };
@@ -160,22 +169,24 @@ const addWorkspaceUsage = (
   wsPath: string,
   cwdReal: string,
   seenWorkspaces: Set<string>,
-  usedByMap: Map<string, Map<string, LibraryCatalogUsedBy>>,
+  usedByMap: Map<string, Map<string, UsedByRecord>>,
 ): void => {
   const snapshot = readWorkspaceSnapshot(wsPath);
   if (seenWorkspaces.has(snapshot.input)) return;
   seenWorkspaces.add(snapshot.input);
   const wsRel = toWorkspaceRelative(cwdReal, snapshot.input);
   for (const item of resolveValidatedEntryClosures(snapshot)) {
-    recordEntryUsage(cwdReal, snapshot.root, wsRel, item, usedByMap);
+    recordEntryUsage(cwdReal, snapshot.root, snapshot.input, wsRel, item, usedByMap);
   }
 };
 
-const compareUsedBy = (a: LibraryCatalogUsedBy, b: LibraryCatalogUsedBy): number =>
-  compareText(a.sourcePath, b.sourcePath) ||
-  compareText(a.workspace, b.workspace) ||
-  compareText(a.packageName, b.packageName) ||
-  compareText(a.entryName, b.entryName);
+const compareUsedBy = (a: UsedByRecord, b: UsedByRecord): number =>
+  compareText(a.ref.sourcePath, b.ref.sourcePath) ||
+  compareText(a.canonicalSourcePath, b.canonicalSourcePath) ||
+  compareText(a.ref.workspace, b.ref.workspace) ||
+  compareText(a.canonicalWorkspace, b.canonicalWorkspace) ||
+  compareText(a.ref.packageName, b.ref.packageName) ||
+  compareText(a.ref.entryName, b.ref.entryName);
 
 /** Builds the complete standard-library catalog and optional workspace `usedBy` graph in one pass. */
 export const buildLibraryCatalog = (
@@ -184,13 +195,15 @@ export const buildLibraryCatalog = (
 ): readonly LibraryCatalogEntry[] => {
   const cwdReal = fs.realpathSync(process.cwd());
   const seenWorkspaces = new Set<string>();
-  const usedByMap = new Map<string, Map<string, LibraryCatalogUsedBy>>();
+  const usedByMap = new Map<string, Map<string, UsedByRecord>>();
   for (const wsPath of workspaces) addWorkspaceUsage(wsPath, cwdReal, seenWorkspaces, usedByMap);
   return listVirtualLibraries(entries).map(({ specifier }) => {
     const desc = describeVirtualModule(specifier, entries.get(specifier)!);
     // Keep usedBy immediately before source in the released catalog property order.
     const { source, ...detail } = toModuleDetail(desc);
-    const usedBy = [...(usedByMap.get(detail.specifier)?.values() ?? [])].sort(compareUsedBy);
+    const usedBy = [...(usedByMap.get(detail.specifier)?.values() ?? [])]
+      .sort(compareUsedBy)
+      .map((record) => record.ref);
     return { ...detail, usedBy, source };
   });
 };
