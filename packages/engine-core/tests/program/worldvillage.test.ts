@@ -21,6 +21,7 @@ import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQ
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { DEFAULT_ASHFOX_SETTINGS, validateSettingsLayer } from '../../src/settings';
 import { findWorldPath } from '../support/navpath';
+import { loadShowcasePropWorkspace } from '../support/propbundle';
 import { testTreePackage } from '../support/trees';
 import { VILLAGE_TREE_IMPORTS, compileTestWorld, testWorldTrees } from '../support/world';
 import { compileWithStdLook } from '../support/look';
@@ -382,6 +383,7 @@ assert.equal(findWorldPath(curvedNav, [0, 26], [0, 0]).found, true);
 
 // 6. Production directory/entry world compilers honor workspace config.settings and runtime settings override.
 const VILLAGE_TREES = testTreePackage();
+const showcaseProps = loadShowcasePropWorkspace();
 const dirConfig = JSON.stringify({
   format: 'ashfox-workspace',
   version: 2,
@@ -399,6 +401,7 @@ const dirConfig = JSON.stringify({
       },
     },
     VILLAGE_TREES.package,
+    ...showcaseProps.packages,
   ],
   include: ['assets/**/*.ashfox'],
   ignore: [],
@@ -422,6 +425,7 @@ ${VILLAGE_TREE_IMPORTS}
 }`,
   },
   ...VILLAGE_TREES.files,
+  ...showcaseProps.files,
 ];
 const dirLow = compileDirectoryWorkspace(dirConfig, dirFiles, VILLAGE_TREES.libs);
 assert.equal(dirLow.ok, true, JSON.stringify(dirLow.ok ? '' : dirLow.diagnostics));
@@ -442,5 +446,4 @@ const prepHigh = prepareWorldWorkspaceEntry(dirConfig, dirFiles, VILLAGE_TREES.l
 });
 assert.equal(prepHigh.ok, true, JSON.stringify(prepHigh.ok ? '' : prepHigh));
 assert.equal(prepHigh.world.settlements[0]!.village!.dressing, 'high');
-
 console.log('worldvillage tests ok');

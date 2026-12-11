@@ -2,24 +2,35 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { resolveWorkspaceImport } from '../../../../../packages/engine-core/src/project/directory/closure';
+import { loadShowcasePropWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import { startWorldAssetServer } from '../../../src/observe/worldServer';
 import { runCli, runCliAsync } from './clispawn';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../..');
 
-const PROP_MODELS = ['props/village_lantern', 'town_signpost', 'props/kerb_stone'] as const;
-const PROP_MODULES = ['prop_glow', 'street_skins'] as const;
-
-export const GREENVALE_PROP_FILES = [
-  ...PROP_MODELS.map((id) => `models/${id}.ashfox`),
-  ...PROP_MODULES.map((id) => `models/props/${id}.ashfox`),
-];
+const props = loadShowcasePropWorkspace();
+// Standalone model imports must use normalized ./ paths without parent segments.
+const standalonePropPaths = new Map(
+  props.files.map(({ path: sourcePath }) => [
+    sourcePath,
+    `assets/models/${path.posix.basename(sourcePath)}`,
+  ]),
+);
+assert.equal(new Set(standalonePropPaths.values()).size, props.files.length);
+export const GREENVALE_PROP_FILES = [...standalonePropPaths.values()].map((file) =>
+  path.posix.relative('assets', file),
+);
+const propImports = props.entries.map(({ name, path: entryPath }) => {
+  const relative = path.posix.relative('assets/worlds', standalonePropPaths.get(entryPath)!);
+  return `  import "${relative}" as ${name};`;
+});
 
 const WORLD_FIXTURE = `ashfox 1
 world greenvale {
   import "../structures/tavern.ashfox" as tavern;
-${PROP_MODELS.map((id) => `  import "../models/${id}.ashfox" as ${path.posix.basename(id)};`).join('\n')}
+${propImports.join('\n')}
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
   import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
@@ -119,24 +130,18 @@ ${PROP_MODELS.map((id) => `  import "../models/${id}.ashfox" as ${path.posix.bas
 }`;
 
 const writeGreenvaleProps = (temp: string): void => {
-  const modelRoot = path.join(temp, 'assets/models');
-  fs.mkdirSync(path.join(modelRoot, 'props'), { recursive: true });
-  for (const id of PROP_MODULES) {
-    fs.copyFileSync(
-      path.join(REPO_ROOT, 'showcase/assets/module/props', `${id}.ashfox`),
-      path.join(modelRoot, 'props', `${id}.ashfox`),
-    );
-  }
-  // Standalone model imports resolve modules in the same package.
-  for (const id of PROP_MODELS) {
-    const source = fs.readFileSync(
-      path.join(REPO_ROOT, 'showcase/assets/models', `${id}.ashfox`),
-      'utf8',
-    );
-    fs.writeFileSync(
-      path.join(modelRoot, `${id}.ashfox`),
-      source.replace(/"prop_modules\/([a-z_]+)"/g, '"./$1.ashfox"'),
-    );
+  for (const file of props.files) {
+    const localPath = standalonePropPaths.get(file.path)!;
+    const destination = path.join(temp, localPath);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    // The standalone snapshot resolves relative imports with no package manifest.
+    const source = file.source.replace(/(\bimport\s+)"([^"]+)"/g, (statement, prefix, spec) => {
+      const target = resolveWorkspaceImport(props.packages, file.path, spec, true);
+      const localTarget = target && standalonePropPaths.get(target);
+      if (!localTarget) return statement;
+      return `${prefix}"./${path.posix.basename(localTarget)}"`;
+    });
+    fs.writeFileSync(destination, source);
   }
 };
 

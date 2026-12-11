@@ -24,7 +24,6 @@ import {
 } from '../../src/export/targets/gltf/world/worldGltf';
 import { testWorldNaturalProps } from '../support/world';
 import { compileWithStdLook } from '../support/look';
-import { loadShowcasePropModelsCached } from '../support/propbundle';
 
 const house = (id: string, w: number, d: number) => {
   const file = `${id}.ashfox`;
@@ -78,7 +77,6 @@ world frame_probe {
   return compileWithStdLook(source, {
     structures: new Map([['house', ref]]),
     naturalProps: testWorldNaturalProps(source),
-    models: loadShowcasePropModelsCached(),
     file: 'frame_probe.ashfox',
   });
 };

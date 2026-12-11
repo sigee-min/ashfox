@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { WORLD_PROP_IDS, elaborateModelVariants } from '@ashfox/engine-core';
+import { elaborateModelVariants } from '@ashfox/engine-core';
+import { loadShowcasePropWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
 import { runJson } from './clispawn';
 
 // Slices of the showcase workspace, derived from its manifest, so CLI tests that run
@@ -164,13 +165,8 @@ export const materializeShowcaseSlice = (
   );
   assert.equal(pending.length, seeds.length, `unknown showcase seed in ${seeds.join(', ')}`);
   if (pending.some((f) => /^world\s/m.test(fs.readFileSync(f, 'utf8')))) {
-    const propSet = new Set<string>(WORLD_PROP_IDS);
-    const modelsPkg = config.packages.find((p) => p.name === 'models');
-    for (const e of modelsPkg?.manifest.entries ?? []) {
-      const full = fileOf(modelsPkg!, e);
-      const keys = entryProductKeys(destDir, modelsPkg!, e);
-      if (propSet.has(e.name) || keys.some((k) => propSet.has(k.split('/')[1]!)))
-        pending.push(full);
+    for (const entry of loadShowcasePropWorkspace().entries) {
+      pending.push(path.join(destDir, entry.path));
     }
   }
   const kept = new Set<string>();

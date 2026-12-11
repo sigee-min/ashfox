@@ -9,7 +9,6 @@ import {
 } from '../../src/project/world/contract';
 
 import type { StructureRole } from '../../src/project/structure/contract';
-import { loadShowcasePropModelsCached } from './propbundle';
 import { VILLAGE_TREE_SPECIES, loadTestShowcaseCatalog } from './trees';
 import { compileWithStdLook } from './look';
 
@@ -88,6 +87,5 @@ export const compileTestWorld = (
     structures: testWorldStructures(unit, sizes, roles),
     trees: testWorldTrees(unit),
     naturalProps: testWorldNaturalProps(unit),
-    models: loadShowcasePropModelsCached(),
     file: `${unit.id}.ashfox`,
   });

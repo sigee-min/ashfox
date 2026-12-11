@@ -31,7 +31,6 @@ import {
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook } from './look';
-import { loadShowcasePropModelsCached } from './propbundle';
 
 const root = resolve(__dirname, '../../../..');
 const readSource = (file: string): string | undefined => {
@@ -404,7 +403,6 @@ export const assertShowcaseWorldLighting = async (id: string): Promise<void> => 
     structures,
     trees,
     naturalProps,
-    models: loadShowcasePropModelsCached(),
     file,
   });
   // Chunk budgets are asserted with the imported tree catalog stamped (#344 regression).

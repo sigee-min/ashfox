@@ -25,7 +25,6 @@ import { parseWorldSource } from '../../src/project/world';
 import { chunkTerrainMesh, decodePrimitive, parseGlb } from './blockglb';
 import { VILLAGE_TREE_IMPORTS, testWorldKits, testWorldTrees } from '../support/world';
 import { compileWithStdLook } from '../support/look';
-import { loadShowcasePropModelsCached } from '../support/propbundle';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -127,7 +126,6 @@ const unit = parseWorldSource(Z3_WORLD_SRC, 'z3_grand_finale.ashfox');
 const houseRef = buildTestHouseRef();
 const prod = compileWithStdLook(unit, {
   trees: testWorldTrees(unit),
-  models: loadShowcasePropModelsCached(),
   file: 'z3_grand_finale.ashfox',
   structures: new Map([...testWorldKits(), ['house_voxel_test', houseRef]]),
 });
@@ -286,7 +284,6 @@ ${VILLAGE_TREE_IMPORTS}
   const unit128 = parseWorldSource(src128, 'z3_chunk128.ashfox');
   const prod128 = compileWithStdLook(unit128, {
     trees: testWorldTrees(unit128),
-    models: loadShowcasePropModelsCached(),
     file: 'z3_chunk128.ashfox',
     structures: new Map([...testWorldKits(), ['house_voxel_test', houseRef]]),
   });
