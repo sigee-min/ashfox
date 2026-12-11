@@ -141,7 +141,8 @@ const run = async (): Promise<void> => {
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /#include <colorspace_fragment>/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /ashfoxGgxToksvigSpec\(N, V, L, ASHFOX_WATER_ROUGHNESS/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /sampleRipple/);
-  assert.match(WORLD_WATER_FRAGMENT_GLSL, /rapidsFoam/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /ashfoxWaterFoam\(/);
+  assert.match(WORLD_WATER_FRAGMENT_GLSL, /isRapids/);
   assert.match(WORLD_WATER_FRAGMENT_GLSL, /uHasEnvMap/);
   assert.match(WORLD_WATER_VERTEX_GLSL, /shoreDamp/);
   assert.match(WORLD_WATER_VERTEX_GLSL, /_water_depth/);
@@ -226,7 +227,7 @@ const run = async (): Promise<void> => {
   assert.match(csWaterShader, /rapidsFoam/);
   assert.match(csWaterShader, /_ShallowColor\.rgb/);
   assert.match(csWaterShader, /_DeepColor\.rgb/);
-  assert.match(csWaterShader, /lerp\(cA,\s*cB,\s*pBlend\)/);
+  assert.match(csWaterShader, /ashfoxWaterSunCaustics\(/);
 
   const godotFiles = generateRuntimeSdk(
     'godot',
@@ -254,7 +255,7 @@ const run = async (): Promise<void> => {
   );
   assert.match(gdWaterShader, /sample_flow_normals/);
   assert.match(gdWaterShader, /rapids_foam/);
-  assert.match(gdWaterShader, /mix\(c_a,\s*c_b,\s*p_blend\)/);
+  assert.match(gdWaterShader, /ashfoxWaterSunCaustics\(/);
   assert.match(gdWaterShader, /void vertex\(\)/);
   assert.doesNotMatch(WORLD_WATER_FRAGMENT_GLSL, /uMode|voxelMode/);
 
