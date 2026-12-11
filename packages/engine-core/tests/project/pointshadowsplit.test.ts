@@ -297,3 +297,131 @@ function assertStaticDynamicCompositionParity(): void {
   }
 }
 assertStaticDynamicCompositionParity();
+
+function assertMaterialGroupInvalidation(): void {
+  const budget = LOOK_QUALITY_TIERS.high.pointShadowFacesPerFrame;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera();
+  const { renderer, cubeClears, depthBlits, pointDrawLog } = mockRenderer(scene);
+  const observedVisibility: boolean[][] = [];
+  const origRender = renderer.render.bind(renderer);
+  renderer.render = (pass: THREE.Object3D, cam: THREE.Camera) => {
+    pass.traverseVisible((obj) => {
+      if (obj instanceof THREE.Mesh && Array.isArray(obj.material)) {
+        observedVisibility.push(obj.material.map((m) => m.visible));
+      }
+    });
+    origRender(pass, cam);
+  };
+  const controller = createWorldPointShadows(budget);
+  controller.attach(scene);
+  const lamp = new THREE.PointLight(0xffffff, 10, 10);
+  lamp.shadow.mapSize.set(256, 256);
+  scene.add(lamp);
+  const geometry = new THREE.BoxGeometry(0.8, 0.8, 0.8);
+  for (let i = 0; i < geometry.groups.length; i++) {
+    geometry.groups[i]!.materialIndex = i < 3 ? 0 : 1;
+  }
+  const groupA = new THREE.MeshStandardMaterial({ name: 'opaque_group_a' });
+  const groupB = new THREE.MeshStandardMaterial({ name: 'opaque_group_b' });
+  const multiMesh = new THREE.Mesh(geometry, [groupA, groupB]);
+  multiMesh.position.set(3, 0, 0);
+  multiMesh.castShadow = true;
+  scene.add(multiMesh);
+  const mover = new THREE.Mesh(
+    new THREE.BoxGeometry(0.4, 0.4, 0.4),
+    new THREE.MeshStandardMaterial(),
+  );
+  mover.position.set(2.2, 0, 0);
+  mover.castShadow = true;
+  markPointCasterDynamic(mover);
+  scene.add(mover);
+  const step = () => {
+    controller.advance();
+    renderShadowDraws(renderer, scene, camera);
+  };
+  try {
+    controller.select(lamp, true);
+    step();
+    step();
+    const composite = lamp.shadow.map as THREE.WebGLCubeRenderTarget;
+    assert.ok(composite);
+    // Cube is now clean: no clears, blits, or draws on an idle frame.
+    cubeClears.length = 0;
+    depthBlits.length = 0;
+    pointDrawLog.length = 0;
+    observedVisibility.length = 0;
+    step();
+    assert.equal(cubeClears.length, 0);
+    assert.equal(depthBlits.length, 0);
+    assert.equal(pointDrawLog.length, 0);
+    // Hiding one material group while the other remains visible must dirty static face 0.
+    groupB.visible = false;
+    step();
+    assert.deepEqual(
+      cubeClears.map((c) => c.face),
+      [0],
+      'hiding one material group dirties static cube face 0',
+    );
+    assert.deepEqual(
+      depthBlits.map((b) => b.face),
+      [0],
+    );
+    assert.deepEqual(
+      pointDrawLog.filter((d) => d.target !== composite).map((d) => d.mesh),
+      [multiMesh],
+      'multi-material mesh re-bakes into static cube',
+    );
+    assert.deepEqual(
+      pointDrawLog.filter((d) => d.target === composite).map((d) => d.mesh),
+      [mover],
+      'material-only change must not promote static mesh to dynamic',
+    );
+    assert.deepEqual(
+      observedVisibility,
+      [[true, false]],
+      'static depth draw binds hidden material for the hidden group',
+    );
+    // Subsequent clean frame stays clean; dynamic motion does not redraw the static mesh.
+    cubeClears.length = 0;
+    depthBlits.length = 0;
+    pointDrawLog.length = 0;
+    mover.position.y = 0.25;
+    step();
+    assert.equal(cubeClears.length, 0);
+    assert.deepEqual(
+      pointDrawLog.map((d) => d.mesh),
+      [mover],
+    );
+    // Restoring groupB visibility dirties static face 0 again and restores both depth groups.
+    cubeClears.length = 0;
+    depthBlits.length = 0;
+    pointDrawLog.length = 0;
+    observedVisibility.length = 0;
+    groupB.visible = true;
+    step();
+    assert.deepEqual(
+      cubeClears.map((c) => c.face),
+      [0],
+    );
+    assert.deepEqual(observedVisibility, [[true, true]]);
+    // Other shadow-affecting material edits (e.g. alphaTest) also invalidate static face 0.
+    cubeClears.length = 0;
+    depthBlits.length = 0;
+    groupA.alphaTest = 0.5;
+    step();
+    assert.deepEqual(
+      cubeClears.map((c) => c.face),
+      [0],
+    );
+  } finally {
+    controller.dispose();
+    geometry.dispose();
+    groupA.dispose();
+    groupB.dispose();
+    mover.geometry.dispose();
+    mover.material.dispose();
+    lamp.dispose();
+  }
+}
+assertMaterialGroupInvalidation();

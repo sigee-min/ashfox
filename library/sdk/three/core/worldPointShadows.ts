@@ -62,8 +62,6 @@ export function createWorldPointShadows(budget: number) {
   let frame = 0;
   let renderedFrame = -1;
   let submittedInFrame = 0;
-  const freshSources = new Set<number>();
-  const baseIntensity = new Map<number, number>();
   let detach: (() => void) | undefined;
   let attachedScene: THREE.Scene | undefined;
   function retire(light: THREE.PointLight): void {
@@ -128,15 +126,10 @@ export function createWorldPointShadows(budget: number) {
           true,
         );
       }
-      schedule.complete(job);
+      schedule.complete(job, frame);
     }
     for (const [id, light] of active) {
-      const fade = schedule.fade(id);
-      light.shadow.intensity = fade;
-      if (freshSources.has(id)) {
-        light.intensity = (baseIntensity.get(id) ?? 0) * fade;
-        if (fade === 1) freshSources.delete(id);
-      }
+      light.shadow.intensity = schedule.fade(id, frame);
     }
     renderedFrame = frame;
   }
@@ -151,17 +144,16 @@ export function createWorldPointShadows(budget: number) {
       light.shadow.needsUpdate = false;
       light.castShadow = casts;
       if (casts) {
-        active.set(light.id, light);
-        baseIntensity.set(light.id, light.intensity);
+        if (!active.has(light.id)) {
+          active.set(light.id, light);
+          light.shadow.intensity = 0;
+        }
       } else {
         retire(light);
-        freshSources.delete(light.id);
-        baseIntensity.delete(light.id);
       }
     },
     replaceSource(light: THREE.PointLight) {
       retire(light);
-      freshSources.add(light.id);
     },
     renderShadows,
     attach(scene: THREE.Scene) {
@@ -174,8 +166,6 @@ export function createWorldPointShadows(budget: number) {
       detach?.();
       for (const light of active.values()) retire(light);
       index.clear();
-      freshSources.clear();
-      baseIntensity.clear();
       faceRenderer.dispose();
     },
   };

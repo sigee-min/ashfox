@@ -112,7 +112,7 @@ export const WORLD_LIGHT_BAKE_ATTRIBUTE = '_LIGHT_BAKE';
  * vec3 tint = 1.0 + lb.rgb * 255.0 * tintStep;                              // 1.0 = neutral
  * float block = lb.a * 255.0 / (blockLightLevels * blockLightSubdivisions); // 0 unlit, 1 emitter
  * diffuse *= mix(vec3(1.0), tint, stageLightScale);
- * emissive += diffuse * block * look.blockLightColor * stageEmissiveGain * stageLightScale;
+ * emissive += block * look.blockLightRgb * stageEmissiveGain;
  * ```
  */
 export interface WorldLightBakeSpec {

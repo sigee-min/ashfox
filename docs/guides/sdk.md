@@ -76,7 +76,7 @@ All three SDKs follow the same rules, so one asset behaves the same in every eng
 **Three.js world point shadows:** the quality tier limits dirty cube-face renders per frame (mobile
 0, balanced 2, high 3, ultra 6). Static faces are reused; moving or streamed/LOD-changed casters
 invalidate only the faces their old or new bounds intersect within the light radius. Newly
-activated cubes are prioritized and fade in as their faces render. Call the world update once
+activated cubes are prioritized and their shadows fade in once all six faces have rendered. Call the world update once
 per frame before rendering. The shared scheduling rule is staged for Unity and Godot pending
 their native point-shadow backends.
 

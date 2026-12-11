@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import vectors from '../../../../library/sdk/spec/pointShadowVectors.json';
 import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import {
+  POINT_SHADOW_FADE_FRAMES,
   POINT_SHADOW_MAX_AGE,
   createPointShadowSchedule,
   pointShadowFaceMask,
@@ -10,6 +11,7 @@ import {
   type PointShadowBounds,
 } from '../../../../library/sdk/spec/pointShadows';
 import '../../../../library/sdk/three/adapters/v185';
+import { createWorldLighting } from '../../../../library/sdk/three/core/worldLights';
 import { createWorldPointShadows } from '../../../../library/sdk/three/core/worldPointShadows';
 import { createPointShadowRenderer } from '../../../../library/sdk/three/adapters/v185/pointShadowFace';
 import { mockRenderer, renderShadowDraws } from '../support/csmrenderer';
@@ -40,38 +42,39 @@ const schedule = createPointShadowSchedule();
 const budget = LOOK_QUALITY_TIERS.high.pointShadowFacesPerFrame;
 assert.equal(budget, vectors.initialActivation.budget);
 for (const id of vectors.initialActivation.lights) assert.ok(schedule.activate(id, light, 0));
-assert.equal(schedule.fade(3), 0);
+assert.equal(schedule.fade(3, 0), 0);
 for (const { frame, jobs: expected, fade } of vectors.initialActivation.frames) {
   const jobs = schedule.plan(frame, budget);
-  assert.equal(jobs.length, budget);
+  assert.equal(jobs.length, expected.length);
   assert.deepEqual(
     jobs.map(({ light, face }) => [light, face]),
     expected,
   );
-  for (const job of jobs) schedule.complete(job);
+  for (const job of jobs) schedule.complete(job, frame);
   assert.deepEqual(
-    vectors.initialActivation.lights.map((id) => schedule.fade(id)),
+    vectors.initialActivation.lights.map((id) => schedule.fade(id, frame)),
     fade,
   );
 }
-assert.equal(schedule.fade(4), 1);
-assert.equal(schedule.activate(3, light, 4), false);
-assert.deepEqual(schedule.plan(4, budget), []);
-schedule.invalidate(x, y, 4);
+assert.equal(schedule.fade(4, 6), 1);
+assert.equal(schedule.activate(3, light, 7), false);
+assert.deepEqual(schedule.plan(7, budget), []);
+schedule.invalidate(x, y, 7);
+assert.equal(schedule.fade(3, 7), 1, 'subsequent dirty faces keep a complete cube faded in');
 assert.equal(schedule.dirtyMask(3), 5);
 assert.equal(schedule.dirtyMask(4), 5);
-schedule.invalidate(undefined, box([15, 15, 15], [16, 16, 16]), 5);
-assert.deepEqual(schedule.plan(5, budget), [
-  { light: 3, face: 0, dirtySince: 4, staticDirty: true },
-  { light: 3, face: 2, dirtySince: 4, staticDirty: true },
-  { light: 4, face: 0, dirtySince: 4, staticDirty: true },
+schedule.invalidate(undefined, box([15, 15, 15], [16, 16, 16]), 8);
+assert.deepEqual(schedule.plan(8, budget), [
+  { light: 3, face: 0, dirtySince: 7, staticDirty: true },
+  { light: 3, face: 2, dirtySince: 7, staticDirty: true },
+  { light: 4, face: 0, dirtySince: 7, staticDirty: true },
 ]);
-for (const job of schedule.plan(5, budget)) schedule.complete(job);
-assert.ok(schedule.activate(3, { ...light, radius: 11 }, 6));
-assert.equal(schedule.fade(3), 0);
+for (const job of schedule.plan(8, budget)) schedule.complete(job, 8);
+assert.ok(schedule.activate(3, { ...light, radius: 11 }, 9));
+assert.equal(schedule.fade(3, 9), 0);
 assert.equal(schedule.dirtyMask(3), 63);
 // Activation priority spends only spare deadline capacity.
-assert.equal(schedule.plan(6, budget)[0]!.light, 3);
+assert.equal(schedule.plan(9, budget)[0]!.light, 3);
 
 // The high tier's entire metro-night capacity (two cubes, twelve faces) can
 // be dirty continuously, including repeated reactivations. No surviving job
@@ -86,7 +89,7 @@ for (let frame = 0; frame < 100; frame++) {
   assert.equal(jobs.length, budget);
   for (const job of jobs) {
     assert.ok(frame - job.dirtySince < POINT_SHADOW_MAX_AGE);
-    dense.complete(job);
+    dense.complete(job, frame);
   }
   // Check the remaining queue, not only rendered jobs (starvation would otherwise pass).
   assert.ok(
@@ -117,19 +120,27 @@ function assertAdapterInvalidation(): void {
   try {
     controller.replaceSource(lamp);
     controller.select(lamp, true);
+    assert.equal(lamp.shadow.intensity, 0);
+    assert.equal(lamp.intensity, 10);
+    // Frame 1 (3 of 6 faces): incomplete cube keeps shadow off and never dims the lamp.
     step();
-    assert.equal(lamp.shadow.intensity, 0.5);
-    assert.equal(lamp.intensity, 5);
+    assert.equal(lamp.shadow.intensity, 0);
+    assert.equal(lamp.intensity, 10);
+    // Frame 2 (6 of 6 faces populated): shadow fade begins; lamp output stays scheduled.
     step();
-    assert.equal(lamp.shadow.intensity, 1);
+    assert.equal(lamp.shadow.intensity, 1 / POINT_SHADOW_FADE_FRAMES);
     assert.equal(lamp.intensity, 10);
     const map = lamp.shadow.map;
     assert.ok(map);
     assert.equal(pointDraws(), 1);
     cubeClears.length = 0;
     depthBlits.length = 0;
-    step();
-    step();
+    for (let f = 2; f <= POINT_SHADOW_FADE_FRAMES; f++) {
+      step();
+      assert.equal(lamp.shadow.intensity, f / POINT_SHADOW_FADE_FRAMES);
+      assert.equal(lamp.intensity, 10);
+    }
+    assert.equal(lamp.shadow.intensity, 1);
     assert.deepEqual(cubeClears, []);
     assert.deepEqual(depthBlits, []);
     // Plain caster moves: promoted to dynamic (erases static face 0 once, draws dynamic face 2).
@@ -183,7 +194,11 @@ function assertAdapterInvalidation(): void {
     lamp.position.x = 1;
     step();
     assert.notEqual(lamp.shadow.map, map);
-    assert.equal(lamp.shadow.intensity, 0.5);
+    assert.equal(lamp.shadow.intensity, 0, 'moved lamp hides shadow while cube is incomplete');
+    assert.equal(lamp.intensity, 10, 'moved lamp keeps full scheduled output');
+    step();
+    assert.equal(lamp.shadow.intensity, 1 / POINT_SHADOW_FADE_FRAMES);
+    assert.equal(lamp.intensity, 10);
     controller.select(lamp, false);
     assert.equal(lamp.shadow.map, null);
   } finally {
@@ -309,3 +324,98 @@ function assertFaceStateRestoredOnError(): void {
   }
 }
 assertFaceStateRestoredOnError();
+
+function assertScheduledLampOutputAndPostCubeShadowFade(): void {
+  const scene = new THREE.Scene();
+  const root = new THREE.Group();
+  scene.add(root);
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.set(0, 2, 0);
+  camera.lookAt(0, 2, 10);
+  camera.updateMatrixWorld();
+  const { renderer } = mockRenderer(scene);
+  const lighting = createWorldLighting(
+    root,
+    {
+      defaultStage: 'night',
+      timeStages: [],
+      weatherPresets: [],
+      nightLights: [
+        {
+          id: 'lamp_a',
+          sourceKind: 'poi',
+          fixture: 'street_lamp',
+          position: [-3, 3, 8],
+          color: '#ffc27a',
+          radius: 12,
+          intensity: 45,
+          shadow: true,
+          flicker: 0,
+        },
+        {
+          id: 'lamp_b',
+          sourceKind: 'poi',
+          fixture: 'street_lamp',
+          position: [3, 3, 12],
+          color: '#ffc27a',
+          radius: 12,
+          intensity: 45,
+          shadow: true,
+          flicker: 0,
+        },
+      ],
+    },
+    { quality: 'high' },
+  );
+  lighting.attachPointShadows(scene);
+  try {
+    // High tier (budget = 3 faces/frame, 2 shadowed lamps):
+    // frame 0: lamp 0 renders 3/6 faces -> [0, 0]
+    // frame 1: lamp 0 completes 6/6 faces -> [0.25, 0]
+    // frame 2: lamp 1 renders 3/6 faces -> [0.5, 0]
+    // frame 3: lamp 1 completes 6/6 faces -> [0.75, 0.25]
+    // frames 4..6: clean fade completion -> [1, 0.5], [1, 0.75], [1, 1]
+    const expectedFades: readonly (readonly [number, number])[] = [
+      [0, 0],
+      [0.25, 0],
+      [0.5, 0],
+      [0.75, 0.25],
+      [1, 0.5],
+      [1, 0.75],
+      [1, 1],
+    ];
+    let scheduledIntensity = 0;
+    for (let f = 0; f < expectedFades.length; f++) {
+      lighting.update(camera, f === 0 ? 0.1 : 1 / 60);
+      const lamps = root
+        .getObjectByName('ashfoxWorldLights')!
+        .children.filter(
+          (c): c is THREE.PointLight => c instanceof THREE.PointLight && c.castShadow,
+        );
+      assert.equal(lamps.length, 2);
+      const before = lamps.map((l) => l.intensity);
+      if (f === 0) {
+        scheduledIntensity = before[0]!;
+        assert.ok(scheduledIntensity > 0, 'scheduled lamp output is positive from frame 0');
+      }
+      renderShadowDraws(renderer, scene, camera);
+      assert.deepEqual(
+        lamps.map((l) => l.intensity),
+        before,
+        `frame ${f}: point-shadow activation must not dim scheduled lamp intensity`,
+      );
+      assert.ok(
+        lamps.every((l) => Math.abs(l.intensity - scheduledIntensity) < 1e-6),
+        `frame ${f}: scheduled lamp output remains full across activation`,
+      );
+      assert.deepEqual(
+        lamps.map((l) => l.shadow.intensity),
+        [...expectedFades[f]!],
+        `frame ${f}: shadow fades in only after all 6 cube faces are populated`,
+      );
+    }
+  } finally {
+    lighting.dispose();
+  }
+}
+assertScheduledLampOutputAndPostCubeShadowFade();

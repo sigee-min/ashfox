@@ -204,10 +204,8 @@ const assertLoadBudgets = async (): Promise<void> => {
       const count = cap ?? spec.maxPointLights;
       assert.equal(slots.length, count);
       assert.equal(slots.filter((light) => light.visible).length, count);
-      assert.equal(
-        slots.filter((light) => light.castShadow).length,
-        shadows ?? spec.shadowedPointLights,
-      );
+      const shadowed = slots.filter((light) => light.castShadow);
+      assert.equal(shadowed.length, shadows ?? spec.shadowedPointLights);
       const cascades = scene
         .getObjectByName('ashfoxWorldAtmosphere')!
         .children.filter((obj): obj is THREE.DirectionalLight =>
@@ -347,10 +345,8 @@ function assertTierMemoryAndDraws(): void {
       const casters = [0, 1].map((i) => {
         // Both selected lamps lie within both caster bounds; all budgeted faces submit
         // both draws, preserving the worst-case fixture rather than relying on culling.
-        const mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(12, 12, 12),
-          new THREE.MeshStandardMaterial(),
-        );
+        const geometry = new THREE.BoxGeometry(12, 12, 12);
+        const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
         mesh.position.set(i * 2, 3, 20);
         mesh.frustumCulled = false;
         root.add(mesh);
@@ -434,8 +430,16 @@ function assertTierMemoryAndDraws(): void {
         );
         const slots = pointLights(root);
         const previouslyShadowed = slots.filter((light) => light.castShadow);
-        // Initial cubes drain within four frames; then static casters stay clean.
-        for (let frame = 1; frame <= 4; frame++) {
+        if (faceBudget > 0 && faceBudget < 6) {
+          assert.ok(
+            previouslyShadowed.every(
+              (light) => light.shadow.intensity === 0 && light.intensity > 0,
+            ),
+            'incomplete initial cubes hide shadow without dimming scheduled lamps',
+          );
+        }
+        // Initial cubes drain within four frames; fade finishes over the next clean frames.
+        for (let frame = 1; frame <= 6; frame++) {
           atmo.update(camera, 1 / 60);
           const beforeRefresh = draws();
           const beforePoint = pointDraws();
@@ -462,10 +466,8 @@ function assertTierMemoryAndDraws(): void {
           assert.ok(previouslyShadowed.some((light) => !light.castShadow));
         renderShadowDraws(renderer, scene, camera);
         assert.equal(slots.filter((light) => light.shadow.map).length, spec.shadowedPointLights);
-        assert.equal(
-          [...targets].reduce((sum, rt) => sum + targetBytes(rt), 0),
-          totalBytes,
-        );
+        const movedBytes = [...targets].reduce((sum, rt) => sum + targetBytes(rt), 0);
+        assert.equal(movedBytes, totalBytes);
       } finally {
         post.dispose();
         planar.dispose(scene);
@@ -481,13 +483,12 @@ function assertTierMemoryAndDraws(): void {
   }
 }
 
-const run = async () => {
+const pending = (async () => {
   await assertLoadBudgets();
   await assertDefaultPostExposure();
   await assertStreamVariants();
   assertTierMemoryAndDraws();
-};
-const pending = run();
+})();
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
   .__ashfoxEngineTestPromises;
 if (bucket) bucket.push(pending);

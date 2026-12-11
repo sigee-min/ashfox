@@ -1,6 +1,7 @@
 /** Engine-neutral point-shadow cube order: +X, -X, +Y, -Y, +Z, -Z. */
 export const POINT_SHADOW_FACE_COUNT = 6;
 export const POINT_SHADOW_MAX_AGE = 4;
+export const POINT_SHADOW_FADE_FRAMES = 4;
 export const POINT_SHADOW_NEAR_M = 0.1;
 const POINT_SHADOW_ALL_FACES = (1 << POINT_SHADOW_FACE_COUNT) - 1;
 
@@ -66,16 +67,11 @@ interface DirtyCube {
   dirtyMask: number;
   staticDirtyMask: number;
   missingMask: number;
+  readyFrame: number | undefined;
 }
 
 function samePointShadowLight(a: PointShadowLight, b: PointShadowLight): boolean {
   return a.radius === b.radius && a.position.every((v, i) => v === b.position[i]);
-}
-
-function pointShadowProgress(mask: number): number {
-  let missing = 0;
-  for (let face = 0; face < POINT_SHADOW_FACE_COUNT; face++) missing += (mask >> face) & 1;
-  return 1 - missing / POINT_SHADOW_FACE_COUNT;
 }
 
 /** Pure scheduler: logical frame numbers and caster bounds are its only inputs. */
@@ -92,6 +88,7 @@ export function createPointShadowSchedule() {
         dirtyMask: POINT_SHADOW_ALL_FACES,
         staticDirtyMask: POINT_SHADOW_ALL_FACES,
         missingMask: POINT_SHADOW_ALL_FACES,
+        readyFrame: undefined,
       });
       return true;
     },
@@ -157,12 +154,14 @@ export function createPointShadowSchedule() {
       return jobs;
     },
     /** A face becomes clean only on a successful submission. */
-    complete({ light, face }: PointShadowFaceJob): void {
+    complete({ light, face }: PointShadowFaceJob, frame: number): void {
       const cube = cubes.get(light);
       if (!cube) return;
       cube.dirtyMask &= ~(1 << face);
       cube.staticDirtyMask &= ~(1 << face);
+      const wasIncomplete = cube.missingMask !== 0;
       cube.missingMask &= ~(1 << face);
+      if (wasIncomplete && cube.missingMask === 0) cube.readyFrame = frame;
     },
     dirtyMask(id: number): number {
       return cubes.get(id)?.dirtyMask ?? 0;
@@ -170,9 +169,11 @@ export function createPointShadowSchedule() {
     staticDirtyMask(id: number): number {
       return cubes.get(id)?.staticDirtyMask ?? 0;
     },
-    fade(id: number): number {
+    fade(id: number, frame: number): number {
       const cube = cubes.get(id);
-      return cube ? pointShadowProgress(cube.missingMask) : 0;
+      if (!cube || cube.missingMask !== 0 || cube.readyFrame === undefined) return 0;
+      const elapsed = frame - cube.readyFrame + 1;
+      return Math.max(0, Math.min(1, elapsed / POINT_SHADOW_FADE_FRAMES));
     },
   };
 }

@@ -1,9 +1,11 @@
-import * as THREE from "three";
-import type {
-  PointShadowBounds,
-  PointShadowDirtyKind,
-} from "../../spec/pointShadows";
-import type { ThreePointShadowCaster } from "./adapter";
+import * as THREE from 'three';
+import type { PointShadowBounds, PointShadowDirtyKind } from '../../spec/pointShadows';
+import type { ThreePointShadowCaster } from './adapter';
+
+interface PointCasterMaterialSnapshot {
+  readonly refs: readonly unknown[];
+  readonly values: readonly number[];
+}
 
 interface PointCasterSnapshot {
   readonly caster: ThreePointShadowCaster;
@@ -12,10 +14,12 @@ interface PointCasterSnapshot {
   readonly geometry: THREE.BufferGeometry;
   readonly pose: readonly number[];
   readonly positionVersion: number;
-  readonly attributes: readonly (
-    THREE.BufferAttribute | THREE.InterleavedBufferAttribute
-  )[];
+  readonly attributes: readonly (THREE.BufferAttribute | THREE.InterleavedBufferAttribute)[];
+  readonly materialState: PointCasterMaterialSnapshot;
 }
+
+type PointCasterSurface = THREE.Material &
+  Partial<THREE.MeshDistanceMaterialProperties> & { wireframe?: boolean };
 
 const casterMotion = new WeakMap<ThreePointShadowCaster, number>();
 const dynamicCasters = new WeakSet<ThreePointShadowCaster>();
@@ -50,9 +54,7 @@ function pointCasterAttributes(
     geometry.attributes.skinIndex,
     geometry.attributes.skinWeight,
     ...(geometry.morphAttributes.position ?? []),
-  ].filter((a): a is THREE.BufferAttribute | THREE.InterleavedBufferAttribute =>
-    Boolean(a),
-  );
+  ].filter((a): a is THREE.BufferAttribute | THREE.InterleavedBufferAttribute => Boolean(a));
 }
 
 function pointAttributeVersion(
@@ -65,35 +67,25 @@ function pointAttributeVersion(
 
 function pointCasterPose(
   caster: ThreePointShadowCaster,
-  attributes: readonly (
-    THREE.BufferAttribute | THREE.InterleavedBufferAttribute
-  )[],
+  attributes: readonly (THREE.BufferAttribute | THREE.InterleavedBufferAttribute)[],
 ): number[] {
   const pose = [...caster.matrixWorld.elements, casterMotion.get(caster) ?? 0];
   for (const attribute of attributes) {
     pose.push(pointAttributeVersion(attribute));
   }
   pose.push(caster.geometry.drawRange.start, caster.geometry.drawRange.count);
-  if (caster instanceof THREE.InstancedMesh)
-    pose.push(caster.instanceMatrix.version, caster.count);
+  if (caster instanceof THREE.InstancedMesh) pose.push(caster.instanceMatrix.version, caster.count);
   if (caster instanceof THREE.Mesh && caster.morphTargetInfluences)
     pose.push(...caster.morphTargetInfluences);
   if (caster instanceof THREE.SkinnedMesh) {
-    for (const bone of caster.skeleton.bones)
-      pose.push(...bone.matrixWorld.elements);
+    for (const bone of caster.skeleton.bones) pose.push(...bone.matrixWorld.elements);
   }
   return pose;
 }
 
-function pointCasterBounds(
-  caster: ThreePointShadowCaster,
-  scratch: THREE.Box3,
-): PointShadowBounds {
+function pointCasterBounds(caster: ThreePointShadowCaster, scratch: THREE.Box3): PointShadowBounds {
   const geometry = caster.geometry;
-  if (
-    caster instanceof THREE.InstancedMesh ||
-    caster instanceof THREE.SkinnedMesh
-  ) {
+  if (caster instanceof THREE.InstancedMesh || caster instanceof THREE.SkinnedMesh) {
     caster.computeBoundingBox();
     scratch.copy(caster.boundingBox!);
   } else {
@@ -104,9 +96,96 @@ function pointCasterBounds(
   return { min: scratch.min.toArray(), max: scratch.max.toArray() };
 }
 
-function isPointCaster(
-  object: THREE.Object3D,
-): object is ThreePointShadowCaster {
+function pushPointMaterialState(
+  material: PointCasterSurface,
+  refs: unknown[],
+  values: number[],
+): void {
+  refs.push(
+    material,
+    material.alphaMap ?? null,
+    material.map ?? null,
+    material.displacementMap ?? null,
+  );
+  values.push(
+    material.visible ? 1 : 0,
+    material.version,
+    material.side,
+    material.shadowSide ?? -1,
+    material.wireframe ? 1 : 0,
+    material.alphaTest,
+    material.alphaToCoverage ? 1 : 0,
+    material.clipShadows ? 1 : 0,
+    material.clipIntersection ? 1 : 0,
+    material.alphaMap?.version ?? -1,
+    material.map?.version ?? -1,
+    material.displacementMap?.version ?? -1,
+    material.displacementScale ?? 1,
+    material.displacementBias ?? 0,
+  );
+  const planes = material.clipShadows ? material.clippingPlanes : null;
+  if (!planes?.length) {
+    values.push(0);
+    return;
+  }
+  values.push(planes.length);
+  for (const plane of planes) {
+    values.push(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+  }
+}
+
+function pointCasterMaterialState(caster: ThreePointShadowCaster): PointCasterMaterialSnapshot {
+  const materials = Array.isArray(caster.material) ? caster.material : [caster.material];
+  const groups = caster.geometry.groups;
+  const refs: unknown[] = [caster.customDistanceMaterial ?? null];
+  const values: number[] = [
+    Array.isArray(caster.material) ? 1 : 0,
+    materials.length,
+    groups.length,
+  ];
+  for (const group of groups) {
+    values.push(group.start, group.count, group.materialIndex ?? 0);
+  }
+  for (const material of materials) {
+    pushPointMaterialState(material as PointCasterSurface, refs, values);
+  }
+  return { refs, values };
+}
+
+function samePointMaterialState(
+  a: PointCasterMaterialSnapshot,
+  b: PointCasterMaterialSnapshot,
+): boolean {
+  if (a.refs.length !== b.refs.length || a.values.length !== b.values.length) {
+    return false;
+  }
+  for (let i = 0; i < a.refs.length; i++) {
+    if (a.refs[i] !== b.refs[i]) return false;
+  }
+  for (let i = 0; i < a.values.length; i++) {
+    const av = a.values[i]!;
+    const bv = b.values[i]!;
+    if (av !== bv && !(Number.isNaN(av) && Number.isNaN(bv))) return false;
+  }
+  return true;
+}
+
+function samePointCasterGeometry(
+  old: PointCasterSnapshot,
+  caster: ThreePointShadowCaster,
+  attributes: readonly (THREE.BufferAttribute | THREE.InterleavedBufferAttribute)[],
+  pose: readonly number[],
+): boolean {
+  return (
+    old.geometry === caster.geometry &&
+    old.attributes.length === attributes.length &&
+    attributes.every((attribute, i) => attribute === old.attributes[i]) &&
+    old.pose.length === pose.length &&
+    pose.every((value, i) => value === old.pose[i])
+  );
+}
+
+function isPointCaster(object: THREE.Object3D): object is ThreePointShadowCaster {
   return (
     object.castShadow &&
     (object instanceof THREE.Mesh ||
@@ -135,29 +214,20 @@ export function createPointCasterIndex() {
     ): Iterable<PointCasterSnapshot> {
       const next = new Map<ThreePointShadowCaster, PointCasterSnapshot>();
       scene.traverseVisible((object) => {
-        if (
-          object instanceof THREE.LOD &&
-          object.autoUpdate &&
-          object.layers.test(view.layers)
-        )
+        if (object instanceof THREE.LOD && object.autoUpdate && object.layers.test(view.layers))
           object.update(view);
         if (!isPointCaster(object) || !object.layers.test(view.layers)) return;
         const old = previous.get(object);
         const knownDynamic = isDynamicPointCaster(object);
         const attributes = pointCasterAttributes(object);
         const pose = pointCasterPose(object, attributes);
-        const positionVersion = attributes[0]
-          ? pointAttributeVersion(attributes[0])
-          : -1;
-        if (
-          old &&
-          old.dynamic === knownDynamic &&
-          old.geometry === object.geometry &&
-          old.attributes.length === attributes.length &&
-          attributes.every((attribute, i) => attribute === old.attributes[i]) &&
-          old.pose.length === pose.length &&
-          pose.every((value, i) => value === old.pose[i])
-        ) {
+        const materialState = pointCasterMaterialState(object);
+        const positionVersion = attributes[0] ? pointAttributeVersion(attributes[0]) : -1;
+        const geometrySame = Boolean(old && samePointCasterGeometry(old, object, attributes, pose));
+        const materialSame = Boolean(
+          old && samePointMaterialState(old.materialState, materialState),
+        );
+        if (old && old.dynamic === knownDynamic && geometrySame && materialSame) {
           next.set(object, old);
           return;
         }
@@ -170,10 +240,11 @@ export function createPointCasterIndex() {
         ) {
           object.geometry.computeBoundingBox();
         }
-        const bounds = pointCasterBounds(object, scratch);
-        // Any caster whose pose mutates in place promotes to dynamic: erase its stale
-        // static imprint once, then serve future motion via the dynamic overlay path.
-        const promoted = Boolean(old && !old.dynamic);
+        const bounds = geometrySame && old ? old.bounds : pointCasterBounds(object, scratch);
+        // Any caster whose geometry or pose mutates in place promotes to dynamic: erase its
+        // stale static imprint once, then serve future motion via the dynamic overlay path.
+        // Material-only edits (such as hiding one group on a static mesh) re-bake the static cube.
+        const promoted = Boolean(old && !old.dynamic && !geometrySame);
         if (promoted) dynamicCasters.add(object);
         const dynamic = promoted || knownDynamic;
         next.set(object, {
@@ -184,17 +255,17 @@ export function createPointCasterIndex() {
           pose,
           attributes,
           positionVersion,
+          materialState,
         });
         if (promoted) {
-          change(old!.bounds, undefined, "static");
-          change(undefined, bounds, "dynamic");
+          change(old!.bounds, undefined, 'static');
+          change(undefined, bounds, 'dynamic');
         } else {
-          change(old?.bounds, bounds, dynamic ? "dynamic" : "static");
+          change(old?.bounds, bounds, dynamic ? 'dynamic' : 'static');
         }
       });
       for (const [caster, old] of previous) {
-        if (!next.has(caster))
-          change(old.bounds, undefined, old.dynamic ? "dynamic" : "static");
+        if (!next.has(caster)) change(old.bounds, undefined, old.dynamic ? 'dynamic' : 'static');
       }
       previous = next;
       return next.values();

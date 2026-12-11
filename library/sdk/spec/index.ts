@@ -29,6 +29,7 @@ export {
 } from './look.ts';
 export {
   POINT_SHADOW_FACE_COUNT,
+  POINT_SHADOW_FADE_FRAMES,
   POINT_SHADOW_MAX_AGE,
   POINT_SHADOW_NEAR_M,
   createPointShadowSchedule,
