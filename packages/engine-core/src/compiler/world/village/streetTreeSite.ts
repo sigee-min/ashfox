@@ -1,5 +1,5 @@
 import { createLazyValue } from '../../../lazy';
-import type { WorldCompiledRoad, WorldCompiledSettlement } from '../contract';
+import type { WorldCompiledRoad, WorldCompiledSettlement, WorldScatterInstance } from '../contract';
 import {
   distSegmentToPlacementBox,
   placementBounds,
@@ -8,7 +8,7 @@ import {
 } from '../footprint';
 import { hitsSettlementFootprint } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
-import { WorldSpatialBins } from '../spatialBins';
+import { WorldReachTieredBins, WorldSpatialBins } from '../spatialBins';
 import { TREE_SCALE_TIERS, TREE_SPECIES_META, resolveTreeAsset } from '../treeCatalog';
 import { distToSegment2d, gridCellIndex, type VillageTerrainEnv, type Xz } from './contract';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
@@ -17,6 +17,7 @@ import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 const STREET_TREE_BIN_SPAN_M = 16;
 const PATH_GAP_M = 0.1;
 const STREET_PROP_GAP_M = 0.1;
+const STREET_CROWN_PAD_REACH = TREE_SCALE_TIERS.street.maxSpreadM * 0.5 + STREET_PROP_GAP_M;
 const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
 const URBAN_TRAVEL_SURFACES: ReadonlySet<number> = new Set([
   URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed,
@@ -423,30 +424,115 @@ export const firstStreetTreeObstacleViolation = (
   return null;
 };
 
-const indexFixedStreetTrees = (
-  settlements: readonly WorldCompiledSettlement[],
-  pois: readonly StreetTreeObstacle[],
-) => {
-  const centres = fixedStreetTreeCentres(settlements, pois);
-  const bins = new WorldSpatialBins<Xz>(STREET_TREE_BIN_SPAN_M);
-  const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
-  for (const at of centres) {
-    const [x, z] = at;
-    bounds.minX = Math.min(bounds.minX, x);
-    bounds.maxX = Math.max(bounds.maxX, x);
-    bounds.minZ = Math.min(bounds.minZ, z);
-    bounds.maxZ = Math.max(bounds.maxZ, z);
-    bins.addPoint(x, z, at);
+/** Converts a compiled scatter instance into the obstacle view shared by placement and audit. */
+export const scatterStreetObstacle = (
+  inst: Pick<WorldScatterInstance, 'asset' | 'position' | 'rotationY' | 'scale'>,
+): StreetTreeObstacle => ({
+  asset: inst.asset,
+  position: inst.position,
+  facingDeg: (inst.rotationY * 180) / Math.PI,
+  scale: inst.scale,
+});
+
+const streetObstacleQuery = (
+  obs: StreetTreeObstacle,
+): { readonly at: Xz; readonly ownReach: number; readonly treeReach: number } | null => {
+  const treeId = resolveTreeAsset(obs.asset);
+  if (obs.kind === 'tree' || treeId !== null) {
+    const at = streetBlockCentre([obs.position[0], obs.position[2]]);
+    const ownReach =
+      treeId === null
+        ? TREE_SCALE_TIERS.street.maxSpreadM * 0.5
+        : TREE_SPECIES_META[treeId].maxSpreadM * 0.5;
+    const treeReach =
+      treeId === null ? TREE_SCALE_TIERS.street.maxSpreadM : neighbouringTreeCrownReach(treeId);
+    return { at, ownReach, treeReach };
   }
-  return ([x, z]: Xz, reach: number, candidate: StreetTreeObstacle): boolean => {
-    // A large authored scale cannot make the query visit bins outside the fixed centres.
-    const nearby = {
-      minX: Math.max(bounds.minX, x - reach),
-      maxX: Math.min(bounds.maxX, x + reach),
-      minZ: Math.max(bounds.minZ, z - reach),
-      maxZ: Math.min(bounds.maxZ, z + reach),
-    };
-    return bins.some(nearby, centres, (at) => streetTreeObstacleViolation(at, candidate) !== null);
+  if (!isWorldPropAsset(obs.asset)) return null;
+  const spec = propSpecOf(obs.asset);
+  const scale = Math.max(0, obs.scale ?? 1);
+  const ownReach =
+    obs.facingDeg === undefined
+      ? unorientedPropWidth(spec.half, scale) * 0.5
+      : Math.hypot(spec.half[0] * scale * Math.abs(obs.stretchX ?? 1), spec.half[1] * scale);
+  return {
+    at: [obs.position[0], obs.position[2]],
+    ownReach,
+    treeReach: ownReach + STREET_CROWN_PAD_REACH,
+  };
+};
+
+const createStreetTreePointBins = () => {
+  const bins = new WorldSpatialBins<{ readonly at: Xz; readonly id?: number }>(
+    STREET_TREE_BIN_SPAN_M,
+  );
+  const trees: { readonly at: Xz; readonly id?: number }[] = [];
+  const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  return {
+    add: (at: Xz, id?: number): void => {
+      const entry = id === undefined ? { at } : { at, id };
+      bounds.minX = Math.min(bounds.minX, at[0]);
+      bounds.maxX = Math.max(bounds.maxX, at[0]);
+      bounds.minZ = Math.min(bounds.minZ, at[1]);
+      bounds.maxZ = Math.max(bounds.maxZ, at[1]);
+      trees.push(entry);
+      bins.addPoint(at[0], at[1], entry);
+    },
+    hits: (candidate: StreetTreeObstacle, excludeId?: number): boolean => {
+      if (trees.length === 0) return false;
+      const q = streetObstacleQuery(candidate);
+      if (!q) return false;
+      // A large authored scale cannot make the query visit bins outside the indexed street trees.
+      const nearby = {
+        minX: Math.max(bounds.minX, q.at[0] - q.treeReach),
+        maxX: Math.min(bounds.maxX, q.at[0] + q.treeReach),
+        minZ: Math.max(bounds.minZ, q.at[1] - q.treeReach),
+        maxZ: Math.min(bounds.maxZ, q.at[1] + q.treeReach),
+      };
+      return bins.some(
+        nearby,
+        trees,
+        (entry) =>
+          (excludeId === undefined || entry.id !== excludeId) &&
+          streetTreeObstacleViolation(entry.at, candidate) !== null,
+      );
+    },
+  };
+};
+
+export interface StreetTreeObstacleIndex {
+  readonly add: (obs: StreetTreeObstacle, id?: number) => void;
+  readonly hits: (candidate: StreetTreeObstacle, excludeId?: number) => boolean;
+}
+
+/** Shared spatial index for reciprocal inter-scatter street-tree crown and prop clearance. */
+export const createStreetTreeObstacleIndex = (): StreetTreeObstacleIndex => {
+  const streetTrees = createStreetTreePointBins();
+  const obstacles = new WorldReachTieredBins<{
+    readonly obs: StreetTreeObstacle;
+    readonly id?: number;
+  }>(STREET_TREE_BIN_SPAN_M);
+  return {
+    add: (obs, id) => {
+      const q = streetObstacleQuery(obs);
+      if (!q) return;
+      if (isStreetTreeAsset(obs.asset)) streetTrees.add(q.at, id);
+      obstacles.add(q.at[0], q.at[1], q.ownReach, id === undefined ? { obs } : { obs, id });
+    },
+    hits: (candidate, excludeId) => {
+      if (isStreetTreeAsset(candidate.asset)) {
+        const at = streetBlockCentre([candidate.position[0], candidate.position[2]]);
+        return obstacles.someNear(
+          at[0],
+          at[1],
+          STREET_CROWN_PAD_REACH,
+          (entry) =>
+            (excludeId === undefined || entry.id !== excludeId) &&
+            streetTreeObstacleViolation(at, entry.obs) !== null,
+        );
+      }
+      return streetTrees.hits(candidate, excludeId);
+    },
   };
 };
 
@@ -468,26 +554,18 @@ export const createStreetScatterExclusion = (
   roads: readonly WorldCompiledRoad[],
   pois: readonly StreetTreeObstacle[],
 ) => {
-  const fixedTrees = createLazyValue(() => indexFixedStreetTrees(settlements, pois));
+  const fixedTrees = createLazyValue(() => {
+    const index = createStreetTreePointBins();
+    for (const at of fixedStreetTreeCentres(settlements, pois)) index.add(at);
+    return index;
+  });
   const site = { settlements, roads, extraObstacles: pois };
   return (asset: string, wx: number, wz: number, maxScale: number) => {
-    if (isStreetTreeAsset(asset))
+    if (isStreetTreeAsset(asset)) {
       return streetTreeScatterExclusion(streetBlockCentre([wx, wz]), site);
-    const tree = resolveTreeAsset(asset);
-    const candidate: StreetTreeObstacle = { asset, position: [wx, 0, wz], scale: maxScale };
-    if (tree !== null) {
-      const blocked = fixedTrees()(
-        streetBlockCentre([wx, wz]),
-        neighbouringTreeCrownReach(tree),
-        candidate,
-      );
-      return blocked ? 'street crown clearance' : null;
     }
-    if (!isWorldPropAsset(asset)) return null;
-    const reach =
-      unorientedPropWidth(propSpecOf(asset).half, maxScale) * 0.5 +
-      TREE_SCALE_TIERS.street.maxSpreadM * 0.5 +
-      STREET_PROP_GAP_M;
-    return fixedTrees()([wx, wz], reach, candidate) ? 'street crown clearance' : null;
+    if (resolveTreeAsset(asset) === null && !isWorldPropAsset(asset)) return null;
+    const candidate: StreetTreeObstacle = { asset, position: [wx, 0, wz], scale: maxScale };
+    return fixedTrees().hits(candidate) ? 'street crown clearance' : null;
   };
 };

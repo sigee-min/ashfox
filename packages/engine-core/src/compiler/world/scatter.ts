@@ -19,17 +19,11 @@ import {
   type ScatterEnvironment,
   type ScatterPolicy,
 } from './scatterPolicy';
+import { classifyTreeAsset, pickTreePaletteSpecies, type TreeSpeciesId } from './treeCatalog';
 import {
-  classifyTreeAsset,
-  pickTreePaletteSpecies,
-  resolveTreeAsset,
-  type TreeSpeciesId,
-} from './treeCatalog';
-import { isWorldPropAsset } from './village/propCatalog';
-import {
-  isStreetTreeAsset,
-  streetTreeObstacleViolation,
-  type StreetTreeObstacle,
+  createStreetTreeObstacleIndex,
+  scatterStreetObstacle,
+  type StreetTreeObstacleIndex,
 } from './village/streetTreeSite';
 import { worldGridIndex } from './walkability';
 
@@ -87,8 +81,7 @@ interface ScatterCtx extends ScatterEnvironment {
   readonly policy: ScatterPolicy;
   /** Imported catalog species a `wild_tree` rule draws from; absent for every other asset. */
   readonly palette?: readonly TreeSpeciesId[];
-  readonly placedStreetTrees: (readonly [number, number])[];
-  readonly placedStreetObstacles: StreetTreeObstacle[];
+  readonly streetObstacles: StreetTreeObstacleIndex;
   readonly source: WorldSourceUnit;
   readonly biomes: Uint8Array;
   readonly climates: Uint8Array;
@@ -155,37 +148,6 @@ const resolveScatterScale = (
     : rawScale;
 };
 
-const hitsPlacedStreetObstacle = (
-  ctx: ScatterCtx,
-  sx: number,
-  sz: number,
-  asset: string,
-): boolean => {
-  if (isStreetTreeAsset(asset)) {
-    return ctx.placedStreetObstacles.some(
-      (obs) => streetTreeObstacleViolation([sx, sz], obs) !== null,
-    );
-  }
-  if (resolveTreeAsset(asset) === null && !isWorldPropAsset(asset)) return false;
-  const maxScale = ctx.policy.blockStamped ? 1 : Math.max(1, ctx.rule.scaleRange[1]);
-  const candidate: StreetTreeObstacle = { asset, position: [sx, 0, sz], scale: maxScale };
-  return ctx.placedStreetTrees.some((at) => streetTreeObstacleViolation(at, candidate) !== null);
-};
-
-const recordPlacedStreetObstacle = (ctx: ScatterCtx, inst: WorldScatterInstance): void => {
-  if (isStreetTreeAsset(inst.asset)) {
-    ctx.placedStreetTrees.push([inst.position[0], inst.position[2]]);
-  }
-  if (resolveTreeAsset(inst.asset) !== null || isWorldPropAsset(inst.asset)) {
-    ctx.placedStreetObstacles.push({
-      asset: inst.asset,
-      position: inst.position,
-      facingDeg: (inst.rotationY * 180) / Math.PI,
-      scale: inst.scale,
-    });
-  }
-};
-
 const tryPlaceCandidate = (
   ctx: ScatterCtx,
   wx: number,
@@ -209,7 +171,9 @@ const tryPlaceCandidate = (
   if (!matchesBiomeOrClimate(ctx.rule, biome, ctx.climates[hIdx]!)) return null;
   const asset = resolvePlacedAsset(ctx, sx, sz, biome);
   if (asset === null || ctx.policy.exclusionAt(sx, sz, asset) !== null) return null;
-  if (hitsPlacedStreetObstacle(ctx, sx, sz, asset)) return null;
+  if (ctx.streetObstacles.hits({ asset, position: [sx, 0, sz], scale: ctx.policy.maxScale })) {
+    return null;
+  }
   const key = `${gr}:${gc}`;
   const bucket = buckets.get(key) ?? [];
   bucket.push(placed.length);
@@ -235,7 +199,7 @@ const tryPlaceCandidate = (
     scale,
     biome,
   };
-  recordPlacedStreetObstacle(ctx, inst);
+  ctx.streetObstacles.add(scatterStreetObstacle(inst));
   return inst;
 };
 
@@ -319,16 +283,14 @@ export const generateWorldScatter = (
     },
   };
   const policyFor = createScatterPolicies(env);
-  const placedStreetTrees: (readonly [number, number])[] = [];
-  const placedStreetObstacles: StreetTreeObstacle[] = [];
+  const streetObstacles = createStreetTreeObstacleIndex();
   return source.scatters.flatMap((rule) =>
     scatterSingleRule({
       ...env,
       rule,
       policy: policyFor(rule),
       ...(classifyTreeAsset(rule.asset).kind === 'palette' ? { palette: treeSpecies } : {}),
-      placedStreetTrees,
-      placedStreetObstacles,
+      streetObstacles,
       source,
       biomes,
       climates,

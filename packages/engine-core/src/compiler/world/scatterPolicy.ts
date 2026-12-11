@@ -171,6 +171,7 @@ const authoredExclusion = (
 export interface ScatterPolicy {
   readonly propRadius: number;
   readonly crownRadius: number;
+  readonly maxScale: number;
   readonly blockStamped: boolean;
   readonly exclusionAt: (wx: number, wz: number, asset: string) => ScatterExclusion | null;
 }
@@ -186,6 +187,7 @@ export const createScatterPolicies = (env: ScatterEnvironment) => {
     return {
       propRadius,
       crownRadius,
+      maxScale,
       blockStamped,
       exclusionAt: (wx, wz, asset) => {
         if (forestCrownIntersectsSettlement(asset, wx, wz, env.settlements))
