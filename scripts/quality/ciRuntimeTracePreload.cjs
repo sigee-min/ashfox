@@ -6,6 +6,7 @@ const path = require('node:path');
 const childProcess = require('node:child_process');
 const workerThreads = require('node:worker_threads');
 
+const OWN_NAMES_KEY = Symbol.for('ashfox.ciRuntimeTrace.ownNames');
 const originalOwnNames = Object.getOwnPropertyNames;
 const cjsCopyHelper =
   /^(var __defProp\d* = Object\.defineProperty;\nvar __getOwnPropDesc\d* = Object\.getOwnPropertyDescriptor;\nvar __getOwnPropNames\d* = )Object\.getOwnPropertyNames(?=;\nvar __hasOwnProp\d* = Object\.prototype\.hasOwnProperty;\nvar __copyProps\d* = )/m;
@@ -112,6 +113,8 @@ if (TRACE_DIR) {
     }
   };
 
+  globalThis[OWN_NAMES_KEY] = originalOwnNames;
+
   const origCompile = Module.prototype._compile;
   Module.prototype._compile = function patchedCompile(content, filename) {
     if (/\.tsx?$/.test(filename) && isRepoFile(filename)) {
@@ -119,7 +122,7 @@ if (TRACE_DIR) {
       // resulting getters or enumerating the namespace in source still counts.
       content = content.replace(
         cjsCopyHelper,
-        (_, binding) => `${binding}require(${JSON.stringify(__filename)}).originalOwnNames`,
+        (_, binding) => `${binding}globalThis[Symbol.for('ashfox.ciRuntimeTrace.ownNames')]`,
       );
     }
     const result = origCompile.call(this, content, filename);
@@ -193,4 +196,4 @@ if (TRACE_DIR) {
   process.on('beforeExit', flushUnit);
 }
 
-module.exports = { PRELOAD_PATH: __filename, originalOwnNames };
+module.exports = { PRELOAD_PATH: __filename };
