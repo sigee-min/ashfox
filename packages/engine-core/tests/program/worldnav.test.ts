@@ -4,9 +4,13 @@ import { round2 } from '@ashfox/internal-contracts';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { routePath2d } from '../../src/compiler/world/astar';
 import { bridgeDeckHeightAt, isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
-import type { WorldProduct } from '../../src/compiler/world/contract';
+import type {
+  WorldCompiledSettlement,
+  WorldHeightfield,
+  WorldProduct,
+} from '../../src/compiler/world/contract';
 import { detectRoadCrossings } from '../../src/compiler/world/crossings';
-import { encodeChunkNavBin } from '../../src/compiler/world/navGraph';
+import { compileNavGraph, encodeChunkNavBin } from '../../src/compiler/world/navGraph';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import {
   gradeSingleRoutedEntry,
@@ -15,6 +19,7 @@ import {
 } from '../../src/compiler/world/roadGradePass';
 import {
   isPointInOpenWater,
+  isWalkableLink,
   navSurfaceY,
   worldGridIndex,
 } from '../../src/compiler/world/walkability';
@@ -317,9 +322,172 @@ world grade_scratch {
   assert.equal(measureGrading(makeContext(), [ferry]).allocations, 0, 'ferries need no scratch');
 };
 
+const makeRetryBarrierHeightfield = (): WorldHeightfield => {
+  const gridSize = 129;
+  const count = gridSize * gridSize;
+  const heights = new Float32Array(count).fill(10);
+  const normals = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) normals[i * 3 + 1] = 1;
+  const waterLevel = new Float32Array(count).fill(-1e6);
+  for (let gz = 0; gz < gridSize; gz += 1) {
+    const z = gz - 64;
+    for (let gx = 0; gx < gridSize; gx += 1) {
+      const x = gx - 64;
+      const inNorthSouthWall = x >= 4 && x <= 10 && Math.abs(z) >= 1;
+      const inEastPuddle = x >= 16 && x <= 20 && z >= 8 && z <= 12;
+      const inSouthMoat = z <= -4 && !(x >= 16 && x <= 20 && z >= -22 && z <= -18);
+      if (inNorthSouthWall || inEastPuddle || inSouthMoat) waterLevel[gz * gridSize + gx] = 20;
+    }
+  }
+  return {
+    size: 128,
+    chunkSize: 64,
+    chunksPerAxis: 2,
+    chunkQuads: 64,
+    gridSize,
+    cellSize: 1,
+    seaLevel: 0,
+    oceanFloor: -12,
+    heightMin: 10,
+    heightMax: 10,
+    heights,
+    normals,
+    temperature: new Float32Array(count).fill(0.5),
+    moisture: new Float32Array(count).fill(0.5),
+    climates: new Uint8Array(count),
+    biomes: new Uint8Array(count),
+    splatmap: new Uint8Array(count * 4),
+    roadMask: new Float32Array(count),
+    roadSurface: new Uint8Array(count),
+    riverMask: new Float32Array(count),
+    waterLevel,
+    cavePortalMask: new Uint8Array(count),
+    skylight: new Float32Array(count).fill(1),
+  };
+};
+
+const makeRetryHamletSettlement = (): WorldCompiledSettlement => ({
+  name: 'retry_hamlet',
+  at: [0, 0],
+  radius: 40,
+  safeZone: 40,
+  padElevation: 10,
+  placements: [
+    {
+      settlement: 'retry_hamlet',
+      structure: 'mill',
+      alias: 'mill',
+      position: [18, 10, 26],
+      facingDeg: 0,
+      footprint: [4, 4],
+      padElevation: 10,
+      maxClearanceDelta: 0,
+      doorThreshold: [18, 20],
+    },
+    {
+      settlement: 'retry_hamlet',
+      structure: 'mill',
+      alias: 'isolated',
+      position: [18, 10, -26],
+      facingDeg: 0,
+      footprint: [4, 4],
+      padElevation: 10,
+      maxClearanceDelta: 0,
+      doorThreshold: [18, -20],
+    },
+  ],
+  village: {
+    plan: 'plaza_ring',
+    center: 'none',
+    dressing: 'low',
+    plazaCenter: [0, 0],
+    plazaRadius: 6,
+    plazaElevation: 10,
+    lanes: [
+      { id: 's_west', width: 3, points: [[-6, 10, 0]] },
+      { id: 's_east', width: 3, points: [[18, 10, 0]] },
+      {
+        id: 'lane_mill',
+        targetAlias: 'mill',
+        width: 3,
+        points: [
+          [-6, 10, 10],
+          [24, 10, 10],
+          [18, 10, 20],
+        ],
+      },
+      {
+        id: 'lane_isolated',
+        targetAlias: 'isolated',
+        width: 3,
+        points: [
+          [-6, 10, 10],
+          [18, 10, -20],
+        ],
+      },
+    ],
+    plinths: [],
+    props: [],
+    exclusionMasks: [],
+  },
+});
+
+const testFailedEntranceChainRetryIsAtomic = (): void => {
+  const hf = makeRetryBarrierHeightfield();
+  const settlement = makeRetryHamletSettlement();
+  const nav = compileNavGraph(hf, [settlement], [], [], [], [], []);
+  const ids = nav.nodes.map((n) => n.id);
+  assert.equal(
+    new Set(ids).size,
+    ids.length,
+    'retried entrance chains must never duplicate node IDs',
+  );
+  assert.equal(
+    ids.some((id) => id.startsWith('lane:retry_hamlet:mill:') && !id.includes(':r2:')),
+    false,
+    'failed primary entrance chain must leave no partial nodes',
+  );
+  assert.equal(
+    ids.some((id) => id.startsWith('lane:retry_hamlet:isolated:')),
+    false,
+    'exhausted entrance retries must leave no partial nodes',
+  );
+  const byId = new Map(nav.nodes.map((n) => [n.id, n]));
+  const retryNode = byId.get('lane:retry_hamlet:mill:r2:0');
+  assert.ok(retryNode, 'winning retry anchor should emit its intermediate lane node');
+  assert.deepEqual(retryNode.position, [24, 10, 10]);
+  assert.equal(
+    nav.edges.some(
+      (e) =>
+        (e.from === 'street:retry_hamlet:s_west:0' || e.to === 'street:retry_hamlet:s_west:0') &&
+        (e.from.startsWith('lane:') || e.to.startsWith('lane:')),
+    ),
+    false,
+    'failed west anchor attempts must leave no partial edges',
+  );
+  assert.equal(
+    nav.edges.some((e) => e.from.includes('isolated') || e.to.includes('isolated')),
+    false,
+    'unreachable entrance must leave no partial edges',
+  );
+  const walkCtx = { heightfield: hf, settlements: [settlement], bridges: [] };
+  for (const edge of nav.edges) {
+    const a = byId.get(edge.from);
+    const b = byId.get(edge.to);
+    assert.ok(a && b, `edge ${edge.from} -> ${edge.to} must reference existing nodes`);
+    assert.equal(
+      isWalkableLink(walkCtx, a.position[0], a.position[2], b.position[0], b.position[2]),
+      true,
+      `edge ${edge.from} -> ${edge.to} must stay walkable`,
+    );
+  }
+  assert.equal(findWorldPath(nav, [0, 0], [18, 20]).found, true);
+};
+
 testUnbridgedCrossingIsGatedAndSplit();
 testStandingWaterBeatsRoadMask();
 testOneDeckHeightAuthority();
 testNavNodesAreGroundedAndValidated();
 testSequentialGradingScratch();
+testFailedEntranceChainRetryIsAtomic();
 console.log('world nav tests ok');
