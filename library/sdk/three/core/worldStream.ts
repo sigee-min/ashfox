@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { LookQualityTier } from '../../spec/look';
 import { ASHFOX_REFL_DETAIL_LAYER } from '../../spec/water';
 import { createWetShelterSampler, wetShelterChunkAt } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
@@ -68,6 +69,7 @@ export interface WorldStreamerDeps {
   readonly isDisposed: () => boolean;
   readonly bindWindowMaterials: (root: THREE.Object3D) => void;
   readonly unbindWindowMaterials: (root: THREE.Object3D) => void;
+  readonly quality?: LookQualityTier;
 }
 
 export function createWorldStreamer(deps: WorldStreamerDeps) {
@@ -218,7 +220,7 @@ export function createWorldStreamer(deps: WorldStreamerDeps) {
       });
       lod.update = (camera: THREE.Camera) => updateChunkLodByBounds(lod, task.meta, root, camera);
     }
-    bindWorldRootPom(chunkRoot, root);
+    bindWorldRootPom(chunkRoot, root, { quality: deps.quality });
     deduplicateWorldMaterials(chunkRoot, root);
     root.add(chunkRoot);
     bindChunkWaterMeshes(chunkRoot, waterMeshes, null, deps.adoptExportedConfig);

@@ -112,7 +112,7 @@ const runPomRebindTest = (sdkMod: Record<string, unknown>): void => {
     worldRoot?: THREE.Object3D | null,
   ) => void;
   const atlas = new THREE.DataTexture(new Uint8Array(4 * 4 * 4), 4, 4);
-  const sharedMat = new THREE.MeshStandardMaterial({ map: atlas });
+  const sharedMat = new THREE.MeshPhysicalMaterial({ map: atlas });
   sharedMat.userData.ashfoxTerrainArray = {
     cols: 2,
     pomDepthM: [0.03, 0.03],

@@ -34,6 +34,7 @@ export * from '../../core/worldQuery';
 export * from '../../core/worldStream';
 export * from '../../core/worldSubQuery';
 export * from '../../core/worldSunShafts';
+export * from '../../core/worldSurface';
 export * from '../../core/worldTypes';
 export * from '../../core/worldVehicles';
 export * from '../../core/worldWater';

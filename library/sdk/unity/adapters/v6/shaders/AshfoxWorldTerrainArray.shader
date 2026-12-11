@@ -209,12 +209,21 @@ Shader "Ashfox/WorldTerrainArray"
               return float4(max(contact, moss) * (1.0 - sky), max(contact, grime), max(contact, damp) * (1.0 - sky), dust * sky);
             }
 
-            // A bounded, textureless tangent-space detail normal, neutral for classAmp=0.
-            float3 ashfoxDetailNormal(float3 worldPos, float classAmp) {
-              float2 p = (worldPos.xz + worldPos.y * float2(0.37, 0.61)) / 0.08;
-              float du = ashfoxValueNoise(p + float2(0.1, 0.0)) - ashfoxValueNoise(p - float2(0.1, 0.0));
-              float dv = ashfoxValueNoise(p + float2(0.0, 0.1)) - ashfoxValueNoise(p - float2(0.0, 0.1));
-              return normalize(float3(float2(du, dv) * clamp(classAmp, 0.0, 0.12), 1.0));
+            // Tangent-plane detail in xy, micro-roughness in z. Both come from the same value-noise cell.
+            float3 ashfoxDetailSurface(float3 worldPos, float classAmp, float detailScale) {
+              float2 p = (worldPos.xz + worldPos.y * float2(0.37, 0.61)) / detailScale;
+              float2 cell = floor(p);
+              float2 f = frac(p);
+              float2 u = f * f * (3.0 - 2.0 * f);
+              // Convert the cubic derivative to a slope over one fifth of a noise cell.
+              float2 slope = 1.2 * f * (1.0 - f);
+              float a = ashfoxHash21(cell);
+              float b = ashfoxHash21(cell + float2(1.0, 0.0));
+              float c = ashfoxHash21(cell + float2(0.0, 1.0));
+              float d = ashfoxHash21(cell + float2(1.0, 1.0));
+              float2 gradient = slope * float2(lerp(b - a, d - c, u.y), lerp(c - a, d - b, u.x));
+              float value = lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+              return float3(gradient * clamp(classAmp, 0.0, 0.12), (value * 2.0 - 1.0) * classAmp);
             }
             // @ashfox:generated-end surface
 

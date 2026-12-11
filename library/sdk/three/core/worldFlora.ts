@@ -548,27 +548,48 @@ const MAT_TEX_SLOTS = [
   'alphaMap',
   'bumpMap',
   'displacementMap',
+  'specularColorMap',
+  'specularIntensityMap',
+  'anisotropyMap',
+  'clearcoatMap',
+  'clearcoatNormalMap',
+  'clearcoatRoughnessMap',
+  'iridescenceMap',
+  'iridescenceThicknessMap',
+  'sheenColorMap',
+  'sheenRoughnessMap',
+  'transmissionMap',
+  'thicknessMap',
 ] as const;
 
 const TERRAIN_ARR_SLOTS = new Set<string>(['map', 'roughnessMap', 'metalnessMap', 'normalMap']);
 
-function collectMatTextures(mats: Iterable<THREE.Material>, out: Set<THREE.Texture>): void {
-  for (const m of mats) {
-    const rec = m as unknown as Record<string, unknown>;
-    for (const slot of MAT_TEX_SLOTS) {
-      const tex = rec[slot] as THREE.Texture | undefined;
-      if (tex?.isTexture) out.add(tex);
+function protectMatTextures(
+  mats: Iterable<THREE.Material>,
+  protectedResources: Set<unknown>,
+): void {
+  for (const mat of mats) {
+    for (const value of Object.values(mat)) {
+      const tex = value as THREE.Texture | null | undefined;
+      if (!tex?.isTexture) continue;
+      protectedResources.add(tex);
+      // Texture clones may share the same image even when their wrappers differ.
+      protectedResources.add(tex.image);
     }
   }
 }
 
-function disposeSupersededMat(mat: THREE.Material, activeTexs: ReadonlySet<THREE.Texture>): void {
+function disposeSupersededMat(mat: THREE.Material, protectedResources: Set<unknown>): void {
   const rec = mat as unknown as Record<string, unknown>;
   for (const slot of MAT_TEX_SLOTS) {
     const tex = rec[slot] as THREE.Texture | undefined;
-    if (!tex || !tex.isTexture || activeTexs.has(tex)) continue;
+    if (!tex?.isTexture || protectedResources.has(tex)) continue;
+    protectedResources.add(tex);
     const img = tex.image as { close?: () => void } | undefined;
-    if (typeof img?.close === 'function') img.close();
+    if (typeof img?.close === 'function' && !protectedResources.has(img)) {
+      protectedResources.add(img);
+      img.close();
+    }
     tex.dispose();
     rec[slot] = null;
   }
@@ -621,10 +642,35 @@ function matScalarSignature(mat: THREE.Material): string {
   const common = `${alphaMode}|${mat.alphaTest}|${mat.opacity}|${mat.side}|${mat.vertexColors ? 1 : 0}|${mat.blending}|${mat.depthWrite ? 1 : 0}|${mat.depthTest ? 1 : 0}|${mat.alphaToCoverage ? 1 : 0}`;
   const std = mat as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial) return common;
+  const physical = std as THREE.MeshPhysicalMaterial;
+  const physicalValues = physical.isMeshPhysicalMaterial
+    ? [
+        physical.ior,
+        physical.specularIntensity,
+        ...physical.specularColor.toArray(),
+        physical.anisotropy,
+        physical.anisotropyRotation,
+        physical.clearcoat,
+        physical.clearcoatRoughness,
+        physical.clearcoatNormalScale.x,
+        physical.clearcoatNormalScale.y,
+        physical.iridescence,
+        physical.iridescenceIOR,
+        ...physical.iridescenceThicknessRange,
+        physical.sheen,
+        physical.sheenRoughness,
+        ...physical.sheenColor.toArray(),
+        physical.transmission,
+        physical.thickness,
+        physical.attenuationDistance,
+        ...physical.attenuationColor.toArray(),
+        physical.dispersion,
+      ].join('|')
+    : '';
   const col = std.color?.getHexString() ?? '';
   const em = std.emissive?.getHexString() ?? '';
   const ns = std.normalScale ? `${std.normalScale.x},${std.normalScale.y}` : '';
-  return `${common}|${col}|${std.roughness}|${std.metalness}|${em}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}`;
+  return `${common}|${col}|${std.roughness}|${std.metalness}|${em}|${std.emissiveIntensity}|${ns}|${std.aoMapIntensity}|${std.envMapIntensity}|${std.flatShading ? 1 : 0}|${physicalValues}`;
 }
 
 function worldMaterialKey(mat: THREE.Material, isLod12: boolean): string {
@@ -699,11 +745,11 @@ export function deduplicateWorldMaterials(
     if (changed) mesh.material = isArr ? next : next[0]!;
   });
   if (superseded.size === 0) return;
-  const activeTexs = new Set<THREE.Texture>();
-  collectMatTextures(shared.values(), activeTexs);
-  collectMatTextures(survivingLocal, activeTexs);
+  const protectedResources = new Set<unknown>();
+  protectMatTextures(shared.values(), protectedResources);
+  protectMatTextures(survivingLocal, protectedResources);
   for (const dup of superseded) {
-    if (!survivingLocal.has(dup)) disposeSupersededMat(dup, activeTexs);
+    if (!survivingLocal.has(dup)) disposeSupersededMat(dup, protectedResources);
   }
 }
 

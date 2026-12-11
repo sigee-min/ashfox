@@ -3,9 +3,15 @@ import type { CSM } from 'three/examples/jsm/csm/CSM.js';
 import type { GLTF, GLTFLoaderPlugin, GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { AmbientTuningSpec } from '../../spec/ambient';
 import type { AtmoTuningSpec } from '../../spec/atmo';
+import type { LookQualitySpec } from '../../spec/look';
 import type { ThreeVersionAdapter } from '../../spec/runtime';
 import type { WaterTuningSpec } from '../../spec/water';
 import type { WorldLightBakeSpec } from '../../spec/worldManifest';
+
+/** Capacity of the per-world terrain surface layer table uniform (`uAshfoxSurfaceLayers`). */
+export const MAX_ASHFOX_SURFACE_LAYERS = 128;
+/** Fixed number of canonical surface optical classes in `SURFACE_CLASSES`. */
+export const ASHFOX_SURFACE_CLASS_COUNT = 10;
 
 /** Cascaded shadow map controller of the bound revision. */
 export type ThreeCsm = CSM;
@@ -144,6 +150,7 @@ export interface ThreeShaderBridge {
     vertexShader: string,
     fragmentShader: string,
     water?: WaterTuningSpec,
+    quality?: LookQualitySpec,
   ): ThreeShaderSources;
 }
 

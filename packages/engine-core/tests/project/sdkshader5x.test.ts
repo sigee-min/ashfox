@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { generateAllRuntimeSdks } from '../../src';
 import {
   WORLD_AERIAL_FRAG_BODY,
+  WORLD_AERIAL_FRAG_PARS,
   WORLD_AERIAL_VERT_BODY,
   WORLD_AERIAL_VERT_PARS,
   WORLD_FLORA_FADE_FRAG_BODY,
@@ -41,21 +42,23 @@ const ASSET_IDS = ['world.demo'];
   assert.equal(/uAerialRayleighGain/.test(WORLD_WATER_FRAGMENT_GLSL), false);
 }
 
-// 2. Vertex-hoisted Macro Noise (`vAshfoxMacroVal`), Analytic Voxel TBN, <=3-step POM (5..10m), 0 dihedral math
+// 2. Single-pass Terrain Surface Setup, Analytic Voxel TBN, <=3-step POM (5..10m), 0 dihedral math
 {
   const arr = patchThreeTerrainArrayShaderSource(
-    THREE.ShaderLib.standard.vertexShader,
-    THREE.ShaderLib.standard.fragmentShader,
+    THREE.ShaderLib.physical.vertexShader,
+    THREE.ShaderLib.physical.fragmentShader,
   );
-  assert.match(arr.vertexShader, /vAshfoxMacroVal\s*=/);
   // The same guarded noise section feeds both standalone POM and POM+aerial.
   const shared = /#ifndef ASHFOX_SHARED_NOISE[\s\S]*?#endif/;
-  const pomNoise = shared.exec(arr.vertexShader)?.[0];
+  const pomNoise = shared.exec(arr.fragmentShader)?.[0];
   assert.ok(pomNoise);
   assert.equal(pomNoise, shared.exec(WORLD_AERIAL_VERT_PARS)?.[0]);
-  assert.match(arr.vertexShader, /ashfoxSurfaceMacroSignal\(worldPos, macroScales\)/);
-  assert.match(arr.vertexShader, /gradX = ashfoxUvLinear\(dx, hash, mask, 0\.0\)/);
-  assert.match(arr.vertexShader, /gradY = ashfoxUvLinear\(dy, hash, mask, 0\.0\)/);
+  assert.equal(pomNoise, shared.exec(WORLD_AERIAL_FRAG_PARS)?.[0]);
+  assert.match(arr.fragmentShader, /ashfoxMacroVariation\(vAshfoxWorldPos\)/);
+  assert.match(arr.fragmentShader, /ashfoxUvGradX = ashfoxUvTransform \* ashfoxUvDx/);
+  assert.match(arr.fragmentShader, /ashfoxUvGradY = ashfoxUvTransform \* ashfoxUvDy/);
+  assert.match(arr.fragmentShader, /ashfoxStochUv = ashfoxStochasticUv\(/);
+  assert.match(arr.fragmentShader, /ashfoxBlockHash\(ivec3\(floor\(ashfoxCellPos\)\)\)/);
   assert.match(arr.vertexShader, /vAshfoxTView\s*=/);
   assert.match(arr.vertexShader, /ashfoxVoxelT/);
   assert.equal(/ashfoxSmoothNoise|SmoothNoise/.test(arr.fragmentShader), false);
@@ -63,7 +66,7 @@ const ASSET_IDS = ['world.demo'];
   const setupStart = arr.fragmentShader.indexOf('vec2 ashfoxArrBaseUv');
   const normEnd = arr.fragmentShader.indexOf('#include <clearcoat_normal_fragment_begin>');
   const arrFragCore = arr.fragmentShader.slice(setupStart, normEnd);
-  assert.equal(/\b(?:dFdx|dFdy|cross|inversesqrt)\s*\(/.test(arrFragCore), false);
+  assert.equal(/\b(?:cross|inversesqrt)\s*\(/.test(arrFragCore), false);
   assert.match(arr.fragmentShader, /for \(int i = 0; i < 3; i\+\+\)/);
 
   const csTerrain = readRepo(

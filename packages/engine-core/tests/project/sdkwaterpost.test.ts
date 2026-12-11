@@ -360,7 +360,7 @@ const runMultiChunkDedupTest = async (): Promise<void> => {
       (g2.children[1] as THREE.Mesh).material,
     );
     assert.equal(disposedTexs.includes(texA) || disposedTexs.includes(texB), false);
-    assert.equal(disposedMats.length, 6, '6 duplicate chunk materials disposed');
+    assert.equal(disposedMats.length, 7, 'disposed 4 terrain replacements and 3 leaf duplicates');
     assert.equal(disposedTexs.length, 9, '9 duplicate chunk atlas textures disposed');
     assert.equal(closedBitmaps.length, 9, '9 duplicate atlas ImageBitmaps closed');
     const [uvA, uvB] = [0.25, 0.75].map((offX) => {
@@ -442,7 +442,8 @@ const runOrientMaskAndReflPomTest = (): void => {
     fakeShader as unknown as THREE.WebGLProgramParametersWithUniforms,
     bundle,
   );
-  assert.ok(fakeShader.uniforms.uAshfoxMacroScales?.value instanceof THREE.Vector2);
+  assert.ok(Array.isArray(fakeShader.uniforms.uAshfoxSurfaceLayers?.value));
+  assert.ok(Array.isArray(fakeShader.uniforms.uAshfoxSurfaceClasses?.value));
   assert.equal(fakeShader.uniforms.uAshfoxPomFadeStart?.value, 5);
   assert.equal(fakeShader.uniforms.uAshfoxPomFadeEnd?.value, 10);
   let pomDuringRefl = 1;

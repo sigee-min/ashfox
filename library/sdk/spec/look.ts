@@ -53,6 +53,9 @@ export interface LookQualitySpec {
   readonly dofTaps: 0 | 16 | 32 | 48;
   readonly exposureMeterScale: number;
   readonly ambientVoicesMax: number;
+  readonly surfaceVariation: boolean;
+  /** Distance in metres where surface detail normal and micro-roughness fade to zero; 0 = off. */
+  readonly surfaceDetailFadeM: number;
   readonly waterCausticOctaves: 1 | 2;
 }
 
@@ -80,6 +83,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0.5,
       dofTaps: 48,
       exposureMeterScale: 1 / 16,
+      surfaceVariation: true,
+      surfaceDetailFadeM: 24,
       ambientVoicesMax: 48,
       waterCausticOctaves: 2,
     }),
@@ -104,6 +109,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0.5,
       dofTaps: 32,
       exposureMeterScale: 1 / 16,
+      surfaceVariation: true,
+      surfaceDetailFadeM: 16,
       ambientVoicesMax: 32,
       waterCausticOctaves: 2,
     }),
@@ -128,6 +135,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0.25,
       dofTaps: 16,
       exposureMeterScale: 1 / 32,
+      surfaceVariation: true,
+      surfaceDetailFadeM: 8,
       ambientVoicesMax: 24,
       waterCausticOctaves: 1,
     }),
@@ -152,6 +161,8 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0,
       dofTaps: 0,
       exposureMeterScale: 1 / 32,
+      surfaceVariation: true,
+      surfaceDetailFadeM: 0,
       ambientVoicesMax: 12,
       waterCausticOctaves: 1,
     }),

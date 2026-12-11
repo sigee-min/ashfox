@@ -8,6 +8,7 @@ import {
   LEAF_SPECIES_IDS,
   leafSpeciesUvRect,
 } from '../../../../../packages/engine-core/src/export/targets/gltf/world/worldLeafTex';
+import { requireArrayBinding } from '../../../../../scripts/tests/terrainArray';
 
 type Rect = readonly [number, number, number, number];
 type RectLookup = (u: number, v: number) => Rect | undefined;
@@ -77,20 +78,6 @@ const verifyTerrain = (mesh: THREE.Mesh, material: THREE.MeshStandardMaterial): 
     compile.call(this, program, renderer);
     requireArrayBinding(program, mesh.name);
   };
-};
-
-const requireArrayBinding = (
-  shader: Parameters<THREE.Material['onBeforeCompile']>[0],
-  name: string,
-): void => {
-  const array = shader.uniforms.uAshfoxTerrainBaseArr?.value;
-  if (
-    !(array instanceof THREE.DataArrayTexture) ||
-    array.colorSpace !== THREE.SRGBColorSpace ||
-    !shader.fragmentShader.includes('texture(uAshfoxTerrainBaseArr')
-  ) {
-    throw new Error(`${name} has no active terrain array shader`);
-  }
 };
 
 /** Actual observation resident materials must compose both shader owners and the CSM uniforms. */

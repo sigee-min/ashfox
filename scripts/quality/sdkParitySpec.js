@@ -85,6 +85,12 @@ const loadSpecContract = () => {
       'library/sdk/spec/surface.ts',
       SURFACE_CLASSES,
     ),
+    surfaceClassProperties: keySpec(
+      'SURFACE_CLASSES',
+      'SurfaceClassSpec',
+      'library/sdk/spec/surface.ts',
+      SURFACE_CLASSES.stone,
+    ),
     surfaceTuning: keySpec(
       'SURFACE_TUNING',
       'SurfaceTuningSpec',

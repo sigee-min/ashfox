@@ -1069,6 +1069,7 @@ export function createAshfoxWorldAtmosphere(
     }
     bindWorldRootPom(root, worldRoot ?? root, {
       waterTuning: options?.waterTuning,
+      quality: tier,
     });
     syncWorldFloraSunDir(root, sunDir);
     const bound = new Set<THREE.Material>();

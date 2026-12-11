@@ -1,10 +1,18 @@
 import type { AmbientTuningSpec } from '../../../spec/ambient';
 import type { AtmoTuningSpec } from '../../../spec/atmo';
+import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
+import { SURFACE_TUNING } from '../../../spec/surface';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../../spec/water';
 import { WETNESS_TUNING } from '../../../spec/wetness';
 import { WORLD_LIGHT_BAKE, type WorldLightBakeSpec } from '../../../spec/worldManifest';
-import type { ThreeShaderBridge, ThreeShaderSources } from '../../core/adapter';
+import {
+  ASHFOX_SURFACE_CLASS_COUNT,
+  MAX_ASHFOX_SURFACE_LAYERS,
+  type ThreeShaderBridge,
+  type ThreeShaderSources,
+} from '../../core/adapter';
 import { parseGlslSections } from '../../core/glslSections';
+import { terrainVariationToMask } from '../../core/worldSurface';
 import crowdSkinGlsl from './shaders/crowdSkin.glsl';
 import worldAerialGlsl from './shaders/worldAerial.glsl';
 import worldFloraGlsl from './shaders/worldFlora.glsl';
@@ -87,8 +95,28 @@ function buildGradeTuningHeader(water: WaterTuningSpec): string {
   return defineBlock([['ASHFOX_UW_TINT_RGB', fmtVec3(water.underwaterTint)]]);
 }
 
-function buildPomTuningHeader(water: WaterTuningSpec): string {
-  return defineBlock([['ASHFOX_POM_MID_TIER_MAX_M', fmtFloat(water.pomMidTierMaxM)]]);
+function buildPomTuningHeader(
+  water: WaterTuningSpec,
+  quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
+): string {
+  return defineBlock([
+    ['ASHFOX_POM_MID_TIER_MAX_M', fmtFloat(water.pomMidTierMaxM)],
+    ['ASHFOX_SURFACE_LAYER_CAPACITY', String(MAX_ASHFOX_SURFACE_LAYERS)],
+    ['ASHFOX_SURFACE_CLASS_COUNT', String(ASHFOX_SURFACE_CLASS_COUNT)],
+    ['ASHFOX_SURFACE_VARIATION', quality.surfaceVariation ? '1' : '0'],
+    [
+      'ASHFOX_SURFACE_ORIENTATION_MASK',
+      `${terrainVariationToMask('rot4') | terrainVariationToMask('mirror')}u`,
+    ],
+    ['ASHFOX_SURFACE_DETAIL', quality.surfaceDetailFadeM > 0 ? '1' : '0'],
+    ['ASHFOX_SURFACE_DETAIL_FADE_M', fmtFloat(quality.surfaceDetailFadeM)],
+    ['ASHFOX_MACRO_NEAR_M', fmtFloat(SURFACE_TUNING.macroNearM)],
+    ['ASHFOX_MACRO_FAR_M', fmtFloat(SURFACE_TUNING.macroFarM)],
+    ['ASHFOX_MACRO_ALBEDO_AMP', fmtFloat(SURFACE_TUNING.macroAlbedoAmp)],
+    ['ASHFOX_MACRO_HUE_AMP', fmtFloat(SURFACE_TUNING.macroHueAmp)],
+    ['ASHFOX_MACRO_ROUGH_AMP', fmtFloat(SURFACE_TUNING.macroRoughnessAmp)],
+    ['ASHFOX_DETAIL_SCALE_M', fmtFloat(SURFACE_TUNING.detailScaleM)],
+  ]);
 }
 
 function buildParticlesTuningHeader(ambient: AmbientTuningSpec): string {
@@ -133,14 +161,15 @@ export const WORLD_FOLIAGE_NORM_FRAG = FLORA_SECTIONS.foliage_norm_frag!;
 export const WORLD_FOLIAGE_SSS_FRAG_PARS = FLORA_SECTIONS.foliage_sss_frag_pars!;
 export const WORLD_FOLIAGE_SSS_FRAG_BODY = FLORA_SECTIONS.foliage_sss_frag_body!;
 
-/** Splices the r185 terrain-array POM chunks into a `MeshStandardMaterial` program. */
+/** Splices the r185 terrain-array POM and surface chunks into the physical lighting program. */
 export function patchThreeTerrainArrayShaderSource(
   vertexShader: string,
   fragmentShader: string,
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
+  quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
 ): ThreeShaderSources {
-  const vertPars = `${SHARED_NOISE}\n${AERIAL_SECTIONS.surface_pars!}\n${POM_SECTIONS.arr_vert_pars!}`;
-  const fragPars = `${buildPomTuningHeader(waterTuning)}${POM_SECTIONS.arr_frag_pars!}`;
+  const vertPars = POM_SECTIONS.arr_vert_pars!;
+  const fragPars = `${buildPomTuningHeader(waterTuning, quality)}${SHARED_NOISE}\n${AERIAL_SECTIONS.surface_pars!}\n${POM_SECTIONS.arr_frag_pars!}`;
   return {
     vertexShader: vertexShader
       .replace('#include <common>', `#include <common>\n${vertPars}`)
@@ -153,6 +182,7 @@ export function patchThreeTerrainArrayShaderSource(
       .replace('#include <metalnessmap_fragment>', POM_SECTIONS.arr_metal_frag!)
       .replace('#include <normal_fragment_begin>', POM_SECTIONS.arr_norm_begin_frag!)
       .replace('#include <normal_fragment_maps>', POM_SECTIONS.arr_norm_frag!)
+      .replace('#include <lights_physical_fragment>', POM_SECTIONS.arr_physical_frag!)
       .replace('#include <aomap_fragment>', POM_SECTIONS.arr_ao_frag!)
       .replace('#include <emissivemap_fragment>', POM_SECTIONS.arr_emissive_frag!),
   };

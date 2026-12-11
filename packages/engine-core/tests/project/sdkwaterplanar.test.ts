@@ -68,7 +68,7 @@ const run = async (): Promise<void> => {
   assert.match(arrPatched.fragmentShader, /if \(!ashfoxFarTier && uAshfoxHasNormArr > 0\.5\)/);
   assert.match(arrPatched.fragmentShader, /float numLayers = mix\(2\.0, 3\.0,/);
   assert.doesNotMatch(arrPatched.fragmentShader, /uniform ivec2 uAshfoxLayerOrientMask;/);
-  assert.match(arrPatched.fragmentShader, /textureLod\(uAshfoxTerrainOrmhArr/);
+  assert.match(arrPatched.fragmentShader, /textureGrad\(uAshfoxTerrainOrmhArr/);
   assert.doesNotMatch(arrPatched.fragmentShader, /uAshfoxLayerOrient\[/);
   const arrAtlas = new THREE.DataTexture(new Uint8Array(4).fill(128), 1, 1);
   arrAtlas.needsUpdate = true;
@@ -111,13 +111,17 @@ const run = async (): Promise<void> => {
     undefined,
     'world_horizon-only material must never bind POM',
   );
+  const lod1Mesh = lod1Node.children[0] as THREE.Mesh;
+  const lod2Mesh = lod2Node.children[0] as THREE.Mesh;
+  assert.ok(lod1Mesh.material instanceof THREE.MeshPhysicalMaterial);
+  assert.ok(lod2Mesh.material instanceof THREE.MeshPhysicalMaterial);
   assert.ok(
-    (lod1OnlyMat.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
+    (lod1Mesh.material.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
       THREE.DataArrayTexture,
     'LOD1 ashfoxTerrainArray material must bind Texture2DArray',
   );
   assert.ok(
-    (lod2OnlyMat.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
+    (lod2Mesh.material.userData as { __ashfoxTerrainArr?: unknown }).__ashfoxTerrainArr instanceof
       THREE.DataArrayTexture,
     'LOD2 ashfoxTerrainArray material must bind Texture2DArray',
   );
