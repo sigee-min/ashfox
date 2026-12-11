@@ -26,12 +26,13 @@ const makeGrid = (size: Cell) => {
   const depth = d + HALO * 2;
   const materials = new Uint32Array(width * height * depth);
   const sky = new Uint8Array(materials.length).fill(255);
+  const lightOccluders = new Uint8Array(materials.length);
   const index = (x: number, y: number, z: number): number => (z * width + x) * height + y;
   const columnAt = (x: number, z: number): VoxelColumn | undefined =>
     x >= 0 && x < width && z >= 0 && z < depth
       ? { materials, sky, x, z, width, height, depth, base: index(x, 0, z), y0: 0 }
       : undefined;
-  return { materials, sky, index, columnAt, size: [width, height, depth] as const };
+  return { materials, sky, lightOccluders, index, columnAt, size: [width, height, depth] as const };
 };
 
 const seedCell = (
@@ -93,6 +94,7 @@ const projectShell = (
     if (state <= 0 || grid.customTags[i] !== null) continue;
     const desc = descs[state]!;
     if (desc.emissive || desc.layer === 'emissive') seeds.push(cell);
+    if (desc.solidOpaque || desc.doorOpen === false) cells.lightOccluders[cell] = 1;
     if (desc.solidOpaque) {
       cells.materials[cell] = state;
       solidStates.add(state);
@@ -118,7 +120,7 @@ export const prepareStructureLightBake = (product: LightInputs): StructureBatchL
   const seeds = collectSeeds(product, cells, origin);
   const albedo = projectShell(product, cells, seeds);
   const block =
-    seeds.length > 0 ? propagateBlockLight(cells.size, cells.materials, seeds, 1) : null;
+    seeds.length > 0 ? propagateBlockLight(cells.size, cells.lightOccluders, seeds, 1) : null;
   const sampler = bakeVoxelBounce(
     {
       size: cells.size,

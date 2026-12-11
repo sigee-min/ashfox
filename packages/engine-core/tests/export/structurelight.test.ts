@@ -33,15 +33,34 @@ const facingAt = (product: StructureProduct, point: Point, facing: Point) => {
   return { positions: point.map((v, i) => v + offset[i]!), normals: facing };
 };
 
-const ROOM = `ashfox 1
+const roomSource = (open?: boolean): string => `ashfox 1
 structure closed_tavern {
   size = (13b, 7b, 9b);
   origin_y = -1b;
-  palette { wall = "minecraft:stone_bricks"; lamp = "minecraft:lantern[hanging=false]"; }
+  palette {
+    wall = "minecraft:stone_bricks";
+    lamp = "minecraft:lantern[hanging=false]";
+    ${
+      open === undefined
+        ? ''
+        : `
+    door_lower = "minecraft:oak_door[facing=east,half=lower,hinge=left,open=${open}]";
+    door_upper = "minecraft:oak_door[facing=east,half=upper,hinge=left,open=${open}]";
+    `
+    }
+  }
   box { from = (1b, 1b, 1b); to = (11b, 5b, 7b); block = wall; }
   carve { from = (2b, 2b, 2b); to = (5b, 4b, 6b); }
   carve { from = (7b, 2b, 2b); to = (10b, 4b, 6b); }
   set { at = (3b, 2b, 4b); block = lamp; }
+  ${
+    open === undefined
+      ? ''
+      : `
+  set { at = (6b, 2b, 4b); block = door_lower; }
+  set { at = (6b, 3b, 4b); block = door_upper; }
+  `
+  }
 }
 `;
 
@@ -57,7 +76,7 @@ structure courtyard {
 `;
 
 const assertRoomOcclusion = (): void => {
-  const room = compile(ROOM);
+  const room = compile(roomSource());
   const sample = prepareStructureLightBake(room);
   const lit = facingAt(room, [4.5, 3, 4.5], [0, 1, 0]);
   const sealed = facingAt(room, [8.5, 3, 4.5], [0, 1, 0]);
@@ -84,6 +103,18 @@ const assertRoomOcclusion = (): void => {
   };
   const moved = prepareStructureLightBake(descriptorOnly);
   assert.equal(moved(lit)[3], top, 'playable light locations are read in the centred output frame');
+};
+
+const assertDoorOcclusion = (): void => {
+  const closed = compile(roomSource(false));
+  const open = compile(roomSource(true));
+  const adjacent = (room: StructureProduct) => facingAt(room, [8.5, 3, 4.5], [0, 1, 0]);
+  assert.equal(
+    prepareStructureLightBake(closed)(adjacent(closed))[3],
+    0,
+    'a closed door blocks light',
+  );
+  assert.ok(prepareStructureLightBake(open)(adjacent(open))[3]! > 0, 'an open door passes light');
 };
 
 const assertBounceOcclusion = (): void => {
@@ -172,6 +203,7 @@ const assertInteriorSeeds = (product: StructureProduct): void => {
 
 const run = async (): Promise<void> => {
   assertRoomOcclusion();
+  assertDoorOcclusion();
   assertBounceOcclusion();
   const entries = ['tavern', 'dungeon_gate'];
   const showcase = sliceShowcaseWorkspaceCached({ structures: entries });

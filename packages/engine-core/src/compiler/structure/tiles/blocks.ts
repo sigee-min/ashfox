@@ -37,6 +37,8 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
   readonly layer: BlockRenderLayer;
   readonly zone: BlockZoneKind;
   readonly solidOpaque: boolean;
+  /** Door leaf state. Other shapes have no door leaf. */
+  readonly doorOpen: boolean | null;
   readonly furniture: boolean;
   /** Derived: `emissive !== null`. */
   readonly light: boolean;
@@ -55,9 +57,10 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
   readonly front: string;
 }
 
-type BlockExtra = Partial<Omit<BlockDescriptor, 'light' | 'shape' | 'standable'>>;
+type BlockExtra = Partial<Omit<BlockDescriptor, 'doorOpen' | 'light' | 'shape' | 'standable'>>;
 
-type Derived = keyof BlockPhysicsFlags | 'light' | 'material' | 'interact' | 'emissive';
+type Derived =
+  keyof BlockPhysicsFlags | 'light' | 'material' | 'interact' | 'emissive' | 'doorOpen';
 
 const seal = (
   base: Omit<BlockDescriptor, Derived | 'framing' | 'glazed' | 'pillar'>,
@@ -72,6 +75,7 @@ const seal = (
     ...extra,
     emissive: resolved,
     light: resolved !== null,
+    doorOpen: null,
     material: extra?.material ?? tileSemantics(side).material,
     interact: extra?.interact ?? interact,
     ...derivePhysicsFlags(base.shape, { ...base, ...extra }, extra),
@@ -472,6 +476,9 @@ export const describeBlockState = (state: string): BlockDescriptor => {
   if (parsed.name === AIR) return AIR_DESCRIPTOR;
   const direct = ALL_BLOCKS.get(parsed.name);
   if (!direct) throw new Error(`Block "${parsed.name}" is not in the structure block catalog.`);
+  if (direct.shape === 'door') {
+    return Object.freeze({ ...direct, doorOpen: parsed.properties.open === 'true' });
+  }
   if (LIT_FURNACES.has(parsed.name) && parsed.properties.lit === 'true') {
     return Object.freeze({
       ...direct,
