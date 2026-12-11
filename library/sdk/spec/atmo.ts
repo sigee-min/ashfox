@@ -1,18 +1,6 @@
 /** Canonical engine-agnostic atmosphere tuning contract (Layer 1 spec SSOT). */
 export interface AtmoTuningSpec {
   readonly skyRadius: number;
-  readonly csmCascades: number;
-  readonly csmMaxFar: number;
-  readonly csmLightFar: number;
-  readonly csmLightMargin: number;
-  readonly csmShadowMapSize: number;
-  readonly csmShadowBias: number;
-  readonly csmShadowNormalBias: number;
-  readonly csmShadowRadius: number;
-  readonly sunDayIntensity: number;
-  readonly sunNightIntensity: number;
-  readonly hemiDayIntensity: number;
-  readonly hemiNightIntensity: number;
   readonly nightFillRatio: number;
   readonly twilightKeyBoost: number;
   readonly hemiDayBoost: number;
@@ -36,9 +24,6 @@ export interface AtmoTuningSpec {
   readonly hemiSkyMixWhite: number;
   readonly hemiGroundCoolHex: string;
   readonly hemiGroundWarmHex: string;
-  readonly sceneEnvIntensity: number;
-  readonly envMapIntensityTerrain: number;
-  readonly envMapIntensityDefault: number;
   readonly aerialNearMeters: number;
   readonly aerialMidMeters: number;
   readonly aerialFarMeters: number;
@@ -69,18 +54,6 @@ export interface AtmoTuningSpec {
  */
 export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   skyRadius: 2200,
-  csmCascades: 2,
-  csmMaxFar: 145,
-  csmLightFar: 900,
-  csmLightMargin: 120,
-  csmShadowMapSize: 1024,
-  csmShadowBias: -0.00035,
-  csmShadowNormalBias: 0.045,
-  csmShadowRadius: 2.0,
-  sunDayIntensity: 2.85,
-  sunNightIntensity: 0.48,
-  hemiDayIntensity: 0.92,
-  hemiNightIntensity: 0.42,
   // Night uses a reduced key, hemisphere and environment fill. Twilight keeps its lift.
   nightFillRatio: 0.72,
   twilightKeyBoost: 0.62,
@@ -107,9 +80,6 @@ export const WORLD_ATMO_TUNING: AtmoTuningSpec = Object.freeze({
   hemiSkyMixWhite: 0.36,
   hemiGroundCoolHex: '#48566a',
   hemiGroundWarmHex: '#564b3c',
-  sceneEnvIntensity: 0.68,
-  envMapIntensityTerrain: 0.55,
-  envMapIntensityDefault: 0.78,
   aerialNearMeters: 36,
   aerialMidMeters: 210,
   aerialFarMeters: 860,

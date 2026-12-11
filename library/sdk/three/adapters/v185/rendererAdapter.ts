@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ThreeRendererBridge } from '../../core/adapter';
+import { createPointShadowRenderer } from './pointShadowFace';
 
 interface RendererFboProps {
   readonly get?: (target: object) => { __webglFramebuffer?: WebGLFramebuffer } | undefined;
@@ -72,6 +73,7 @@ function blitTargets(
 
 /** r185 WebGL renderer bridge: ACES tone mapping, sRGB encoding, half-float and depth targets. */
 export const THREE_V185_RENDERER: ThreeRendererBridge = Object.freeze({
+  createPointShadowRenderer,
   halfFloatType: THREE.HalfFloatType,
   supportsDepthTexture: typeof THREE.DepthTexture === 'function',
   createHdrTarget,

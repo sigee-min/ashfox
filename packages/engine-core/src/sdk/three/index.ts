@@ -23,6 +23,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'ambient.ts',
   'atmo.ts',
   'look.ts',
+  'pointShadows.ts',
   'water.ts',
   'wetness.ts',
   'vfx.ts',
@@ -40,6 +41,7 @@ const THREE_CORE_CONTRACT_MODULES: readonly string[] = ['adapter.ts', 'glslSecti
 
 /** Layer 3 revision bridge; `adapter.ts` binds it before any runtime module resolves primitives. */
 const THREE_ADAPTER_MODULES: readonly string[] = [
+  'pointShadowFace.ts',
   'rendererAdapter.ts',
   'materialHookAdapter.ts',
   'loaderAdapter.ts',
@@ -61,6 +63,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'armIk.ts',
   'assets.ts',
   'soundPool.ts',
+  'shadowCasters.ts',
   'crowd.ts',
   'hotReload.ts',
   'sprite.ts',
@@ -69,6 +72,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldWaterPom.ts',
   'worldWaterPlanar.ts',
   'worldWater.ts',
+  'worldPointShadows.ts',
   'worldLights.ts',
   'worldSunShafts.ts',
   'worldAtmo.ts',

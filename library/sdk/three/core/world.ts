@@ -116,7 +116,12 @@ function createWorldHandle(
     canopy.name = 'world_canopy';
     root.add(canopy);
   }
-  const lighting = createWorldLighting(root, manifest.worldState, worldOpts?.lighting);
+  const quality = worldOpts?.quality ?? 'balanced';
+  const lighting = createWorldLighting(root, manifest.worldState, {
+    quality,
+    maxLights: worldOpts?.lighting?.maxLights,
+    shadowLights: worldOpts?.lighting?.shadowLights,
+  });
   rollback.push(() => lighting.dispose());
 
   const waterMeshes = new Set<THREE.Mesh>();
@@ -234,7 +239,7 @@ function createWorldHandle(
     if (camera) camera.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
     if (!atmosphere) {
       atmosphere = createAshfoxWorldAtmosphere(scene, renderer, {
-        quality: worldOpts?.quality,
+        quality,
         wetnessController: wetness,
       });
       atmosphere.attach(root, camera);
@@ -265,6 +270,7 @@ function createWorldHandle(
   };
   const beforeRenderHook = (r: THREE.WebGLRenderer, s: THREE.Scene, c: THREE.Camera): void => {
     if (disposed) return;
+    lighting.renderPointShadows(r, s, c);
     const uw = planarWater.updateUnderwater(s, c, activeWaterMats, underwaterClarity);
     const ud = s.userData as {
       __ashfoxUnderwater?: number;
@@ -583,6 +589,7 @@ function createWorldHandle(
   rollback.length = 0;
   try {
     parent.add(root);
+    lighting.attachPointShadows(scene);
     (worldOpts?.camera ?? runtimeCamera)?.layers.enable(ASHFOX_REFL_DETAIL_LAYER);
     bindWorldRootPom(root, root);
     bindChunkWaterMeshes(horizon, waterMeshes, null, adoptExportedConfig);

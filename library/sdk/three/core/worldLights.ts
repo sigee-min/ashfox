@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../spec/atmo';
+import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { threeAdapter } from './adapter';
 import { WorldFrameClock } from './worldFrame';
+import { createWorldPointShadows } from './worldPointShadows';
 import type {
   AshfoxWorldLightFixture,
   AshfoxWorldLoadOptions,
@@ -347,7 +349,9 @@ function createPointSlot(root: THREE.Group): PointSlot {
   const light = new THREE.PointLight(0xffffff, 0, 0, POINT_LIGHT_DECAY);
   light.visible = false;
   light.shadow.mapSize.set(256, 256);
-  light.shadow.camera.near = 0.1;
+  light.shadow.autoUpdate = false;
+  light.shadow.needsUpdate = false;
+  light.shadow.intensity = 0;
   light.shadow.normalBias = 0.025;
   light.shadow.bias = -0.0003;
   root.add(light);
@@ -373,8 +377,6 @@ function setPointSource(slot: PointSlot, source: ScheduledLight) {
   light.position.set(...data.position);
   light.color.set(data.color);
   light.distance = radius;
-  light.shadow.camera.far = Math.max(0.2, radius);
-  light.shadow.camera.updateProjectionMatrix();
 }
 
 function updatePointSlot(
@@ -471,22 +473,43 @@ function stageMaterial(material: THREE.MeshStandardMaterial): StagedMaterial | u
   };
 }
 
+type WorldLightingOptions = NonNullable<AshfoxWorldLoadOptions['lighting']> & {
+  readonly quality?: LookQualityTier;
+};
+
+function resolveLightPoolBudget(
+  state?: AshfoxWorldStateMeta,
+  options?: WorldLightingOptions,
+): {
+  readonly count: number;
+  readonly shadows: number;
+  readonly faceBudget: number;
+} {
+  const spec: LookQualitySpec = LOOK_QUALITY_TIERS[options?.quality ?? 'balanced'];
+  const requested = options?.maxLights ?? state?.maxPointLights ?? spec.maxPointLights;
+  const count = Number.isFinite(requested)
+    ? Math.max(0, Math.min(spec.maxPointLights, Math.floor(requested)))
+    : spec.maxPointLights;
+  const requestedShadows = options?.shadowLights ?? spec.shadowedPointLights;
+  const shadows = Math.min(
+    count,
+    Number.isFinite(requestedShadows)
+      ? Math.max(0, Math.min(spec.shadowedPointLights, Math.floor(requestedShadows)))
+      : spec.shadowedPointLights,
+  );
+  return { count, shadows, faceBudget: spec.pointShadowFacesPerFrame };
+}
+
 export function createWorldLighting(
   root: THREE.Object3D,
   state?: AshfoxWorldStateMeta,
-  options?: AshfoxWorldLoadOptions['lighting'],
+  options?: WorldLightingOptions,
 ) {
   const group = new THREE.Group();
   group.name = 'ashfoxWorldLights';
   root.add(group);
-  const defaultMax =
-    state?.maxPointLights ?? (state?.atmosphereProfile === 'modern_urban' ? 24 : 16);
-  const requested = options?.maxLights ?? defaultMax;
-  const count = Number.isFinite(requested) ? Math.max(0, Math.min(32, Math.floor(requested))) : 16;
-  const shadows = Math.min(
-    count,
-    options?.shadowLights === 0 ? 0 : options?.shadowLights === 1 ? 1 : 2,
-  );
+  const { count, shadows, faceBudget } = resolveLightPoolBudget(state, options);
+  const pointShadows = createWorldPointShadows(faceBudget);
   const slots = Array.from({ length: count }, () => createPointSlot(group));
   const index = binWorldLights(state);
   const selection = createLightSelectionScratch(count);
@@ -499,6 +522,8 @@ export function createWorldLighting(
   let initial = true;
   const controller = {
     addInteriorLights: index.addInteriorLights,
+    attachPointShadows: pointShadows.attach,
+    renderPointShadows: pointShadows.renderShadows,
     setStage(next: string) {
       stage = next;
       for (const window of windows.values()) window.apply(stage);
@@ -535,17 +560,19 @@ export function createWorldLighting(
         if (assigned) continue;
         free ??= reclaimSlot(slots, nearby);
         if (!free) break;
+        pointShadows.replaceSource(free.light);
         setPointSource(free, source);
         free.power = 0;
       }
       const blend = initial ? 1 : 1 - Math.exp(-Math.max(0, dt) * 8);
       initial = false;
+      pointShadows.advance();
       const elapsed = lightTime.value;
       for (let i = 0; i < slots.length; i += 1) {
         const slot = slots[i]!;
         const entry = findRankedLight(nearby, slot.source);
         updatePointSlot(slot, entry?.distance, outdoor, elapsed, blend);
-        slot.light.castShadow = Boolean(slot.source && entry?.shadowed);
+        pointShadows.select(slot.light, Boolean(slot.source && entry?.shadowed));
       }
     },
     bindWindows(part: THREE.Object3D) {
@@ -582,6 +609,7 @@ export function createWorldLighting(
     },
     dispose() {
       for (const part of chunks.keys()) controller.unbindWindows(part);
+      pointShadows.dispose();
       for (const slot of slots) slot.light.dispose();
       group.removeFromParent();
       worldLights.delete(root);

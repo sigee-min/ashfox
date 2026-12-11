@@ -28,6 +28,19 @@ export {
   type ResolvedLook,
 } from './look.ts';
 export {
+  POINT_SHADOW_FACE_COUNT,
+  POINT_SHADOW_FADE_FRAMES,
+  POINT_SHADOW_MAX_AGE,
+  POINT_SHADOW_NEAR_M,
+  createPointShadowSchedule,
+  pointShadowFaceMask,
+  pointShadowChangeMask,
+  type PointShadowBounds,
+  type PointShadowDirtyKind,
+  type PointShadowLight,
+  type PointShadowFaceJob,
+} from './pointShadows.ts';
+export {
   ASHFOX_REFL_DETAIL_LAYER,
   ASHFOX_WATER_COMPOSITE_LAYER,
   WATER_OPTICAL_PRESETS,

@@ -76,9 +76,11 @@ const RECORDED = {
   // Includes Z^3 terrain-fused granite_boulder voxels (zero separate scatter draw call).
   // LOD0 +108 verts / +54 tris / +11 G3 edges: merge keys split dry from wet faces (#360).
   // Boulders stamp the authored, column-grounded natural_boulder structure (#376).
-  lodVertices: [128288, 30940, 8456],
-  lodTriangles: [64144, 15470, 4228],
-  g3NonManifoldEdges: 1496,
+  // Exact-affine `_LIGHT_BAKE` merge split (#692) with lattice-compatible AO runs:
+  // LOD0 +400 verts (+0.31% quads) / LOD1 +20 / LOD2 +8 / -11 G3 edges vs. the no-split baseline.
+  lodVertices: [128688, 30960, 8464],
+  lodTriangles: [64344, 15480, 4232],
+  g3NonManifoldEdges: 1485,
   g4CoarseSameLodWallOverlapM2: [332, 1072],
 } as const;
 

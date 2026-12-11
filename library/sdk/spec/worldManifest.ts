@@ -101,18 +101,18 @@ export const WORLD_LIGHT_BAKE_ATTRIBUTE = '_LIGHT_BAKE';
  *
  * - `rgb`: linear 1-bounce sky/ground irradiance tint per channel, as a step index
  *   `0..tintLevels - 1`; the tint is `1 + index * tintStep` (index `0` is neutral).
- * - `a`: emissive block light in `1 / blockLightSubdivisions` level steps, byte
+ * - `a`: baked block irradiance in `1 / blockLightSubdivisions` level steps, byte
  *   `0..blockLightLevels * blockLightSubdivisions` (top byte = emitter, decay one level/block).
  *
- * Each emitted vertex carries the exact corner sample; the legacy mesh partition is unchanged.
+ * Each emitted vertex carries the exact corner sample; greedy terrain merges exact-affine light fields.
  * Shader-side decode, with `lb` the normalized attribute in `[0, 1]` (including interpolated
  * values inside merged faces):
  *
  * ```glsl
  * vec3 tint = 1.0 + lb.rgb * 255.0 * tintStep;                              // 1.0 = neutral
  * float block = lb.a * 255.0 / (blockLightLevels * blockLightSubdivisions); // 0 unlit, 1 emitter
- * diffuse *= tint;
- * emissive += block * look.blockLightColor * stageEmissiveGain;
+ * diffuse *= mix(vec3(1.0), tint, stageLightScale);
+ * indirectDiffuse += diffuseColor.rgb * block * look.blockLightRgb * stageEmissiveGain;
  * ```
  */
 export interface WorldLightBakeSpec {
@@ -191,6 +191,9 @@ const WORLD_ATMOSPHERE_WIRE = {
   preset: wireRequired('text'),
   sunElevationDeg: wireRequired('finite'),
   sunAzimuthDeg: wireRequired('finite'),
+  sunKeyRgb: wireRequired('vec3'),
+  skyBounceRgb: wireRequired('vec3'),
+  groundBounceRgb: wireRequired('vec3'),
   fogColor: wireRequired('text'),
   fogDensity: wireRequired('finite'),
   fogHeightFalloff: wireRequired('nonneg'),
@@ -198,6 +201,9 @@ const WORLD_ATMOSPHERE_WIRE = {
   valleyMist: wireOptional('record'),
   alpenglow: wireRequired('finite'),
   mieHalo: wireRequired('finite'),
+  exposureEv: wireRequired('finite'),
+  blockLightRgb: wireRequired('vec3'),
+  nightEmissiveGain: wireRequired('nonneg'),
 } as const satisfies WireTable;
 
 const WORLD_ATMOSPHERE_CLOUDS_WIRE = {
@@ -288,6 +294,12 @@ export interface WorldAtmosphereWire {
   readonly preset: string;
   readonly sunElevationDeg: number;
   readonly sunAzimuthDeg: number;
+  /** Linear sun key light colour times intensity (`ResolvedLook.sun.keyRgb`). */
+  readonly sunKeyRgb: readonly [number, number, number];
+  /** Linear cool sky bounce fill (`ResolvedLook.bounce.skyRgb`). */
+  readonly skyBounceRgb: readonly [number, number, number];
+  /** sRGB byte triple (0..255) for warm ground bounce (`ResolvedLook.bounce.groundRgb`). */
+  readonly groundBounceRgb: readonly [number, number, number];
   readonly fogColor: string;
   readonly fogDensity: number;
   readonly fogHeightFalloff: number;
@@ -297,6 +309,12 @@ export interface WorldAtmosphereWire {
   readonly alpenglow: number;
   /** Sky-dome Mie sun-halo strength. */
   readonly mieHalo: number;
+  /** Exposure compensation in stops (EV) from the resolved look. */
+  readonly exposureEv: number;
+  /** sRGB byte triple (0..255) for emissive block light (`ResolvedLook.blockLightRgb`). */
+  readonly blockLightRgb: readonly [number, number, number];
+  /** Night emissive multiplier for `_LIGHT_BAKE.a` (`ResolvedLook.nightEmissiveGain`). */
+  readonly nightEmissiveGain: number;
 }
 
 /**

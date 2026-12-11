@@ -5,6 +5,7 @@ import type { AmbientTuningSpec } from '../../spec/ambient';
 import type { AtmoTuningSpec } from '../../spec/atmo';
 import type { ThreeVersionAdapter } from '../../spec/runtime';
 import type { WaterTuningSpec } from '../../spec/water';
+import type { WorldLightBakeSpec } from '../../spec/worldManifest';
 
 /** Cascaded shadow map controller of the bound revision. */
 export type ThreeCsm = CSM;
@@ -24,10 +25,36 @@ export interface ThreeProgramHook {
   readonly cacheKey?: THREE.Material['customProgramCacheKey'];
 }
 
+export type ThreePointShadowCaster = THREE.Mesh | THREE.Line | THREE.Points;
+
+/** Point-cube face submission, isolated from the revision's all-faces shadow pass. */
+export interface ThreePointShadowRenderer {
+  prepareCube(renderer: THREE.WebGLRenderer, light: THREE.PointLight): void;
+  releaseCube(light: THREE.PointLight): void;
+  renderStaticFace(
+    renderer: THREE.WebGLRenderer,
+    light: THREE.PointLight,
+    face: number,
+    casters: readonly ThreePointShadowCaster[],
+    camera: THREE.Camera,
+  ): void;
+  copyStaticFace(renderer: THREE.WebGLRenderer, light: THREE.PointLight, face: number): boolean;
+  renderDynamicFace(
+    renderer: THREE.WebGLRenderer,
+    light: THREE.PointLight,
+    face: number,
+    casters: readonly ThreePointShadowCaster[],
+    camera: THREE.Camera,
+    clearFirst?: boolean,
+  ): void;
+  dispose(): void;
+}
+
 /** Renderer, render-target and texture-encoding primitives of one Three.js revision. */
 export interface ThreeRendererBridge {
   readonly halfFloatType: THREE.TextureDataType;
   readonly supportsDepthTexture: boolean;
+  createPointShadowRenderer(): ThreePointShadowRenderer;
   createHdrTarget(w: number, h: number, withDepth: boolean): THREE.WebGLRenderTarget;
   blitTargets(
     renderer: THREE.WebGLRenderer,
@@ -45,7 +72,7 @@ export interface ThreeMaterialHookBridge {
   read(material: THREE.Material): ThreeProgramHook;
   readDefaults(): ThreeProgramHook;
   install(material: THREE.Material, hook: ThreeProgramHook): void;
-  createPmrem(renderer: THREE.WebGLRenderer): THREE.PMREMGenerator;
+  bakeSkyEnvironment(renderer: THREE.WebGLRenderer, scene: THREE.Scene): THREE.WebGLRenderTarget;
   createCsm(params: ConstructorParameters<typeof CSM>[0]): CSM;
   createArrayTexture(data: Uint8Array, size: number, layers: number): THREE.DataArrayTexture;
 }
@@ -85,6 +112,15 @@ export interface ThreeFloraChunks {
   readonly foliageSssFragBody: string;
 }
 
+/** CSM PCSS filter and baked `_LIGHT_BAKE` irradiance/block-light chunks. */
+export interface ThreeShadowBakeChunks {
+  readonly pcssPars: string;
+  readonly bakeVertPars: string;
+  readonly bakeVertBody: string;
+  readonly bakeFragPars: string;
+  readonly bakeFragBody: string;
+}
+
 /** GLSL program sources, parsed chunks and tuning headers in the revision's shader dialect. */
 export interface ThreeShaderBridge {
   readonly crowdSkin: string;
@@ -98,10 +134,12 @@ export interface ThreeShaderBridge {
   readonly worldParticlesFrag: string;
   readonly aerial: ThreeAerialChunks;
   readonly flora: ThreeFloraChunks;
+  readonly shadowBake: ThreeShadowBakeChunks;
   skyHeader(atmo: AtmoTuningSpec): string;
   waterHeader(water: WaterTuningSpec, atmo: AtmoTuningSpec): string;
   gradeHeader(water: WaterTuningSpec): string;
   particlesHeader(ambient: AmbientTuningSpec): string;
+  lightBakeHeader(bake?: WorldLightBakeSpec): string;
   patchTerrainArray(
     vertexShader: string,
     fragmentShader: string,

@@ -9,6 +9,8 @@ import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import { computePointSkyAccess } from './worldSkyLight';
 import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
+import { WORLD_LIGHT_BAKE } from '../../../../../../../library/sdk/spec/worldManifest';
+import { sampleLatticeLightRgba, type LightBakeField } from './worldLightBake';
 import { aoQuadUv1 } from './worldTerrainAo';
 
 interface FaceAxisSpec {
@@ -97,8 +99,111 @@ const cornerSkyMod = (
   return sum / count;
 };
 
+const LIGHT_BYTE_TOP = WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions;
+const ZERO_SLOPE_LIGHT_KEY =
+  ((((2 << 3) | 2) << 12) | (((2 << 3) | 2) << 6) | ((2 << 3) | 2)) * 4096 +
+  ((LIGHT_BYTE_TOP << 6) | LIGHT_BYTE_TOP);
+const FACE_LIGHT_BASE: readonly (readonly [number, number, number])[] = [
+  [1, 1, 2],
+  [1, -1, 1],
+  [1, 0, 2],
+  [2, 0, 0],
+  [2, 0, 2],
+  [0, 0, 1],
+];
+
+const packAffineLightKey = (
+  w00: number,
+  w10: number,
+  w11: number,
+  w01: number,
+  slot: number,
+): number => {
+  if (w00 === w10 && w00 === w11 && w00 === w01) return ZERO_SLOPE_LIGHT_KEY;
+  let key = 0;
+  for (let shift = 0; shift < 24; shift += 8) {
+    const a = (w00 >>> shift) & 255;
+    const b = (w10 >>> shift) & 255;
+    const c = (w11 >>> shift) & 255;
+    const d = (w01 >>> shift) & 255;
+    if (a + c !== b + d) return -(slot + 1);
+    key = (key << 6) | ((b - a + 2) << 3) | (d - a + 2);
+  }
+  const [a0, a1, a2, a3] = [w00 >>> 24, w10 >>> 24, w11 >>> 24, w01 >>> 24];
+  if (a0 + a2 !== a1 + a3) return -(slot + 1);
+  return (key << 12) | ((a1 - a0 + LIGHT_BYTE_TOP) << 6) | (a3 - a0 + LIGHT_BYTE_TOP);
+};
+
+/** Exact-affine `_LIGHT_BAKE` merge key (30-bit `(du, dv)` or `-(slot + 1)` if non-affine). */
+export const packFaceLightMergeKey = (
+  f: LightBakeField,
+  cx: number,
+  ly: number,
+  cz: number,
+  faceIdx: number,
+  slot: number,
+): number => {
+  const [bx, by, bz] = FACE_LIGHT_BASE[faceIdx]!;
+  const { uAxis: u, vAxis: v } = FACE_SPECS[faceIdx]!;
+  const [x0, y0, z0, skip] = [cx + bx, ly + by, cz + bz, faceIdx ^ 1];
+  return packAffineLightKey(
+    sampleLatticeLightRgba(f, x0, y0, z0, skip),
+    sampleLatticeLightRgba(f, x0 + u[0], y0 + u[1], z0 + u[2], skip),
+    sampleLatticeLightRgba(f, x0 + u[0] + v[0], y0 + u[1] + v[1], z0 + u[2] + v[2], skip),
+    sampleLatticeLightRgba(f, x0 + v[0], y0 + v[1], z0 + v[2], skip),
+    slot,
+  );
+};
+
 /** Merge-key bits `20..22` carry the 3-bit sky exposure so dry and wet faces never merge. */
 const SKY_EXPOSURE_SHIFT = 20;
+
+const AO_MASK = 0xfff << 7;
+const packAoCorners = (a0: number, a1: number, a2: number, a3: number): number =>
+  (a0 << 7) | (a1 << 10) | (a2 << 13) | (a3 << 16);
+
+interface FaceAoRun {
+  readonly keyAt: (u: number, v: number) => number | null;
+  readonly mergedKey: (width: number, height: number) => number;
+}
+
+/**
+ * A non-flat AO key may extend across coplanar faces with the same light slope and material,
+ * rotation and exposure. Require exact AO samples along each lattice edge: a plane may grow in
+ * two dimensions, while a non-affine AO quad may only grow along a single axis.
+ */
+export const faceAoRun = (key: number): FaceAoRun | null => {
+  const a0 = (key >>> 7) & 7;
+  const a1 = (key >>> 10) & 7;
+  const a2 = (key >>> 13) & 7;
+  const a3 = (key >>> 16) & 7;
+  if (a0 === a1 && a0 === a2 && a0 === a3) return null;
+  const affine = a0 + a2 === a1 + a3;
+  const du0 = a1 - a0;
+  const du1 = a2 - a3;
+  const dv0 = a3 - a0;
+  const dv1 = a2 - a1;
+  const surface = key & ~AO_MASK;
+  return {
+    keyAt: (u, v) => {
+      if (!affine && u !== 0 && v !== 0) return null;
+      const p = a0 + du0 * u + dv0 * v;
+      const q = a1 + du0 * u + dv1 * v;
+      const r = a2 + du1 * u + dv1 * v;
+      const t = a3 + du1 * u + dv0 * v;
+      if (Math.min(p, q, r, t) < 0 || Math.max(p, q, r, t) > 7) return null;
+      return surface | packAoCorners(p, q, r, t);
+    },
+    mergedKey: (width, height) =>
+      surface |
+      packAoCorners(
+        a0,
+        a0 + du0 * width,
+        a2 + du1 * (width - 1) + dv1 * (height - 1),
+        a0 + dv0 * height,
+      ),
+  };
+};
 
 const quantAoStep = (ao: number, steps: number): number =>
   Math.max(0, Math.min(steps - 1, Math.round(ao * (steps - 1))));
@@ -132,13 +237,7 @@ export const packFaceMergeKey = (
     faceIdx === 0 && vol.topRot90 ? (vol.topRot90[(cz + 1) * vol.stride + (cx + 1)] ?? 0) : 0;
   const exposure = airCellSkyExposure(vol, field, ax, ay, az);
   return (
-    (layer + 1) |
-    (q0 << 7) |
-    (q1 << 10) |
-    (q2 << 13) |
-    (q3 << 16) |
-    (rot90 << 19) |
-    (exposure << SKY_EXPOSURE_SHIFT)
+    (layer + 1) | packAoCorners(q0, q1, q2, q3) | (rot90 << 19) | (exposure << SKY_EXPOSURE_SHIFT)
   );
 };
 

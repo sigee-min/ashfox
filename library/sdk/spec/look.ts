@@ -43,6 +43,8 @@ export interface LookQualitySpec {
   readonly alphaToCoverage: boolean;
   readonly maxPointLights: number;
   readonly shadowedPointLights: 0 | 1 | 2;
+  /** Maximum dirty cube faces rendered per frame, across the point-light pool. */
+  readonly pointShadowFacesPerFrame: number;
   readonly renderScale: number;
   readonly ambientParticlesMax: number;
   readonly ambientDrawCallsMax: number;
@@ -68,6 +70,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       alphaToCoverage: true,
       maxPointLights: 32,
       shadowedPointLights: 2,
+      pointShadowFacesPerFrame: 6,
       renderScale: 1,
       ambientParticlesMax: 65536,
       ambientDrawCallsMax: 8,
@@ -89,6 +92,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       alphaToCoverage: true,
       maxPointLights: 24,
       shadowedPointLights: 2,
+      pointShadowFacesPerFrame: 3,
       renderScale: 1,
       ambientParticlesMax: 32768,
       ambientDrawCallsMax: 8,
@@ -110,6 +114,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       alphaToCoverage: true,
       maxPointLights: 16,
       shadowedPointLights: 1,
+      pointShadowFacesPerFrame: 2,
       renderScale: 1,
       ambientParticlesMax: 16384,
       ambientDrawCallsMax: 8,
@@ -131,6 +136,7 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       alphaToCoverage: false,
       maxPointLights: 8,
       shadowedPointLights: 0,
+      pointShadowFacesPerFrame: 0,
       renderScale: 0.75,
       ambientParticlesMax: 4096,
       ambientDrawCallsMax: 8,

@@ -3,11 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import { generateRuntimeSdk } from '../../src';
-import {
-  WORLD_ATMO_TUNING,
-  WORLD_GRADE_FRAGMENT_GLSL,
-  WORLD_WATER_TUNING,
-} from '../../src/exports/worldSdk';
+import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+import { WORLD_GRADE_FRAGMENT_GLSL, WORLD_WATER_TUNING } from '../../src/exports/worldSdk';
 import {
   buildChunkLodGroup,
   createAshfoxPlanarWaterController,
@@ -22,9 +19,22 @@ import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
 const assertTuningAndZeroComposer = (): void => {
-  assert.equal(WORLD_ATMO_TUNING.csmCascades, 2);
-  assert.equal(WORLD_ATMO_TUNING.csmShadowMapSize, 1024);
-  assert.equal(WORLD_ATMO_TUNING.csmMaxFar, 145);
+  assert.equal(LOOK_QUALITY_TIERS.mobile.csmCascades, 1);
+  assert.equal(LOOK_QUALITY_TIERS.mobile.csmMapSize, 1024);
+  assert.equal(LOOK_QUALITY_TIERS.mobile.csmMaxFar, 96);
+  assert.equal(LOOK_QUALITY_TIERS.mobile.shadowFilter, 'pcf');
+  assert.equal(LOOK_QUALITY_TIERS.balanced.csmCascades, 2);
+  assert.equal(LOOK_QUALITY_TIERS.balanced.csmMapSize, 1024);
+  assert.equal(LOOK_QUALITY_TIERS.balanced.csmMaxFar, 145);
+  assert.equal(LOOK_QUALITY_TIERS.balanced.shadowFilter, 'pcf');
+  assert.equal(LOOK_QUALITY_TIERS.high.csmCascades, 3);
+  assert.equal(LOOK_QUALITY_TIERS.high.csmMapSize, 2048);
+  assert.equal(LOOK_QUALITY_TIERS.high.csmMaxFar, 180);
+  assert.equal(LOOK_QUALITY_TIERS.high.shadowFilter, 'pcss');
+  assert.equal(LOOK_QUALITY_TIERS.ultra.csmCascades, 4);
+  assert.equal(LOOK_QUALITY_TIERS.ultra.csmMapSize, 2048);
+  assert.equal(LOOK_QUALITY_TIERS.ultra.csmMaxFar, 220);
+  assert.equal(LOOK_QUALITY_TIERS.ultra.shadowFilter, 'pcss');
   assert.equal(WORLD_WATER_TUNING.reflMaxResolutionPx, 512);
 
   const worldPostSrc = fs.readFileSync(

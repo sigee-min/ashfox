@@ -73,6 +73,13 @@ All three SDKs follow the same rules, so one asset behaves the same in every eng
 - **VFX lifetime**: register each VFX with its `.vfx.json` spec (`RegisterVfxPrefab(id, prefab, spec)` / `register_vfx_scene(id, scene, spec)`). Spawned instances restart their clip, `once` instances return to the pool after `durationSeconds`, and `loop` instances live until `StopVfx` / `stop_vfx`.
 - **Unity coordinates**: glTFast and UnityGLTF import glTF by negating X. `AshfoxGltfSpace` applies the same rule to every position read from `assets.json`, `.hooks.json` and `.world.json`: world queries take and return Unity-space positions, while raw manifest arrays such as night-light `position` stay in glTF space.
 
+**Three.js world point shadows:** the quality tier limits dirty cube-face renders per frame (mobile
+0, balanced 2, high 3, ultra 6). Static faces are reused; moving or streamed/LOD-changed casters
+invalidate only the faces their old or new bounds intersect within the light radius. Newly
+activated cubes are prioritized and their shadows fade in once all six faces have rendered. Call the world update once
+per frame before rendering. The shared scheduling rule is staged for Unity and Godot pending
+their native point-shadow backends.
+
 ## Unity C# integration
 
 ```csharp

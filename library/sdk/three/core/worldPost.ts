@@ -6,6 +6,7 @@ import {
 } from '../../spec/water';
 import { WORLD_GRADE_SHADER_SPEC } from '../../spec/atmo';
 import { threeAdapter } from './adapter';
+import { getActiveWorldExposure } from './worldAtmo';
 import type { AshfoxWorldPost } from './worldTypes';
 
 export interface AshfoxWorldPostOptions {
@@ -214,13 +215,13 @@ export function createAshfoxWorldPost(
   const projScreenMatrix = new THREE.Matrix4();
   const boxScratch = new THREE.Box3();
 
-  const applyTone = (on: boolean): void => {
+  const applyTone = (on: boolean, exposure = spec.acesExposure): void => {
     if (on) {
       if (savedToneMapping === null) {
         savedToneMapping = renderer.toneMapping;
         savedExposure = renderer.toneMappingExposure;
       }
-      threeAdapter().renderer.applyFilmicToneMapping(renderer, spec.acesExposure);
+      threeAdapter().renderer.applyFilmicToneMapping(renderer, exposure);
     } else if (savedToneMapping !== null) {
       renderer.toneMapping = savedToneMapping;
       renderer.toneMappingExposure = savedExposure ?? 1;
@@ -335,7 +336,9 @@ export function createAshfoxWorldPost(
   return {
     render(camera) {
       if (!enabled || !camera) return false;
-      applyTone(true);
+      const exposure = getActiveWorldExposure(scene) ?? spec.acesExposure;
+      gradeMat.uniforms.uExposure!.value = exposure;
+      applyTone(true, exposure);
       try {
         renderFrame(camera);
       } finally {

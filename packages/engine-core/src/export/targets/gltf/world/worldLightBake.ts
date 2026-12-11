@@ -12,7 +12,7 @@
  *
  * Every value is a corner sample (`cornerSample`) over the air cells touching a vertex on the lit
  * side, kept per lattice vertex and receiving slot in a dense per-field array. Each emitted
- * vertex takes its exact encoded sample; interior light is interpolated without splitting quads.
+ * vertex takes its exact encoded sample; greedy terrain quads merge only exact-affine light fields.
  */
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { createLazyValue } from '../../../../lazy';
@@ -419,6 +419,19 @@ const gridCell = (src: ChunkVoxelVolume, axis: number, w: number): number =>
   axis === 1
     ? Math.floor((w - src.minY) / src.stepY)
     : Math.floor((w - (axis === 0 ? src.originX : src.originZ)) / src.stepM) + 1;
+
+/** Packed u8 `[r, g, b, a]` word (`r | g<<8 | b<<16 | a<<24`) of a lattice corner sample. */
+export const sampleLatticeLightRgba = (
+  f: LightBakeField,
+  hx: number,
+  hy: number,
+  hz: number,
+  skip: number,
+): number => {
+  assertCurrentField(f);
+  const o = latticeSample(f, hx, hy, hz, skip) * 4;
+  return BYTES[o]! | (BYTES[o + 1]! << 8) | (BYTES[o + 2]! << 16) | (BYTES[o + 3]! << 24);
+};
 
 /**
  * Appends the `_LIGHT_BAKE` bytes of a quad's four vertices, whose 12 world coords start at

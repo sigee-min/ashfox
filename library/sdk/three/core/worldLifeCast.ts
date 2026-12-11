@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { markPointCasterDynamic, markPointCasterMotion } from './shadowCasters';
 import { threeAdapter } from './adapter';
 import {
   lifeHash,
@@ -192,6 +193,7 @@ class LifeTroupe {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
+    markPointCasterDynamic(this.mesh);
     this.mesh.raycast = () => {};
     this.gait = LIFE_GAIT[kind] ?? 4;
   }
@@ -214,6 +216,7 @@ class LifeTroupe {
     this.mesh.visible = isAnyoneOut;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.stride.needsUpdate = true;
+    if (isAnyoneOut) markPointCasterMotion(this.mesh);
   }
 
   dispose(): void {

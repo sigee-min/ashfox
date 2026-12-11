@@ -231,6 +231,9 @@ const worldAtmosphereRecord = (look: ResolvedLook): WorldAtmosphereWire => ({
   preset: look.preset,
   sunElevationDeg: look.sun.elevationDeg,
   sunAzimuthDeg: look.sun.azimuthDeg,
+  sunKeyRgb: look.sun.keyRgb,
+  skyBounceRgb: look.bounce.skyRgb,
+  groundBounceRgb: look.bounce.groundRgb,
   fogColor: look.fog.color,
   fogDensity: look.fog.density,
   fogHeightFalloff: look.fog.heightFalloff,
@@ -238,6 +241,9 @@ const worldAtmosphereRecord = (look: ResolvedLook): WorldAtmosphereWire => ({
   ...(look.valleyMist ? { valleyMist: look.valleyMist } : {}),
   alpenglow: look.sky.alpenglow,
   mieHalo: look.sky.mieHalo,
+  exposureEv: look.exposureEv,
+  blockLightRgb: look.blockLightRgb,
+  nightEmissiveGain: look.nightEmissiveGain,
 });
 
 /** Serializes the deterministic `.world.json` world manifest (wire schema in `worldManifest.ts`). */

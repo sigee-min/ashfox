@@ -266,15 +266,19 @@ const testPoolsAndFade = (): void => {
   const camera = new THREE.PerspectiveCamera();
   camera.lookAt(0, 0, 1);
   camera.updateMatrixWorld();
-  const pool = (urban: boolean) => {
+  const pool = (urban: boolean, quality?: 'high') => {
     const root = new THREE.Group();
-    const lighting = createWorldLighting(root, {
-      defaultStage: 'night',
-      timeStages: [],
-      weatherPresets: [],
-      nightLights: many,
-      ...(urban ? { atmosphereProfile: 'modern_urban' as const } : {}),
-    });
+    const lighting = createWorldLighting(
+      root,
+      {
+        defaultStage: 'night',
+        timeStages: [],
+        weatherPresets: [],
+        nightLights: many,
+        ...(urban ? { atmosphereProfile: 'modern_urban' as const } : {}),
+      },
+      { quality },
+    );
     lighting.update(camera, 0.1);
     const lit = visiblePoints(root);
     lighting.dispose();
@@ -282,8 +286,9 @@ const testPoolsAndFade = (): void => {
   };
   const rural = pool(false);
   assert.equal(rural.length, 16, 'medieval default pool');
-  const urban = pool(true);
-  assert.equal(urban.length, 24, 'modern_urban default pool');
+  assert.equal(pool(true).length, 16, 'modern_urban also defaults to balanced');
+  const urban = pool(true, 'high');
+  assert.equal(urban.length, 24, 'modern_urban high pool');
   const tuning = WORLD_ATMO_TUNING;
   const fullGain = 52 * tuning.outdoorLightGain;
   assert.equal(rural[0]!.intensity, fullGain * tuning.outdoorNightLevel);

@@ -224,7 +224,7 @@ const testThreeLightBudget = (): void => {
     points().map((point) => point.position.x),
     [1, 2, 3, 4, 5, 6, 7, 8],
   );
-  assert.equal(points().filter((point) => point.castShadow).length, 2);
+  assert.equal(points().filter((point) => point.castShadow).length, 1);
   camera.position.x = 50;
   lighting.update(camera, 1);
   lighting.update(camera, 1);

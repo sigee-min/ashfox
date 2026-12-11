@@ -3,13 +3,22 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { type TerrainMeshBuffers } from './worldBuffer';
 import { bitColOffset, getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import { type SkyExposureField } from './worldSkyExposure';
-import { emitFaceSliceQuad, FACE_SPECS, packFaceMergeKey } from './worldGreedyFace';
+import {
+  emitFaceSliceQuad,
+  FACE_SPECS,
+  faceAoRun,
+  packFaceLightMergeKey,
+  packFaceMergeKey,
+} from './worldGreedyFace';
+import type { LightBakeField } from './worldLightBake';
+
 const greedyMergeSlice2D = (
   mask: Int32Array,
   uLen: number,
   vLen: number,
   maxRun: number,
   emit: (u: number, v: number, w: number, h: number, key: number) => void,
+  lightMask?: Int32Array,
 ): void => {
   for (let v = 0; v < vLen; v += 1) {
     for (let u = 0; u < uLen;) {
@@ -19,16 +28,20 @@ const greedyMergeSlice2D = (
         u += 1;
         continue;
       }
+      // Non-affine light cells have unique keys and must remain single quads.
+      const ao = lightMask && lightMask[start]! >= 0 ? faceAoRun(key) : null;
       const span = consumeGreedyRectangle(
         mask,
         uLen,
         start,
         Math.min(uLen - u, maxRun),
         Math.min(vLen - v, maxRun),
+        lightMask,
+        ao?.keyAt,
       );
       const w = span >>> 16;
       const h = span & 0xffff;
-      emit(u, v, w, h, key);
+      emit(u, v, w, h, ao?.mergedKey(w, h) ?? key);
       u += w;
     }
   }
@@ -59,6 +72,8 @@ const fillVerticalSliceMask = (
   aoSteps: number,
   upFace: boolean,
   field: SkyExposureField,
+  light?: LightBakeField,
+  lightMask?: Int32Array,
 ): boolean => {
   const n = vol.n;
   const faceIdx = upFace ? 0 : 1;
@@ -77,6 +92,8 @@ const fillVerticalSliceMask = (
       const slot = (upFace ? n - 1 - cz : cz) * n + cx;
       const layer = getLayerLocal(vol, cx, ly, cz);
       mask[slot] = packFaceMergeKey(vol, cx, ly, cz, faceIdx, layer, aoSteps, field);
+      if (light && lightMask)
+        lightMask[slot] = packFaceLightMergeKey(light, cx, ly, cz, faceIdx, slot);
       any = true;
     }
   }
@@ -91,18 +108,29 @@ const emitVerticalBitboardFaces = (
   upFace: boolean,
   maxRun: number,
   field: SkyExposureField,
+  light?: LightBakeField,
 ): void => {
   const n = vol.n;
   const mask = new Int32Array(n * n);
+  const lightMask = light ? new Int32Array(n * n) : undefined;
   const faceIdx = upFace ? 0 : 1;
   for (let ly = 0; ly < vol.height; ly += 1) {
     const wy = ly >>> 5;
     const bit = ly & 31;
-    if (!fillVerticalSliceMask(vol, mask, ly, wy, bit, aoSteps, upFace, field)) continue;
-    greedyMergeSlice2D(mask, n, n, maxRun, (u, v, w, h, key) => {
-      const zStart = upFace ? n - (v + h) : v;
-      emitFaceSliceQuad(vol, product, buf, faceIdx, ly, u, zStart, w, h, key, aoSteps);
-    });
+    if (!fillVerticalSliceMask(vol, mask, ly, wy, bit, aoSteps, upFace, field, light, lightMask)) {
+      continue;
+    }
+    greedyMergeSlice2D(
+      mask,
+      n,
+      n,
+      maxRun,
+      (u, v, w, h, key) => {
+        const zStart = upFace ? n - (v + h) : v;
+        emitFaceSliceQuad(vol, product, buf, faceIdx, ly, u, zStart, w, h, key, aoSteps);
+      },
+      lightMask,
+    );
   }
 };
 
@@ -115,6 +143,8 @@ const fillLateralColumnMask = (
   faceIdx: 2 | 3 | 4 | 5,
   aoSteps: number,
   field: SkyExposureField,
+  light?: LightBakeField,
+  lightMask?: Int32Array,
 ): boolean => {
   const [nx, , nz] = FACE_SPECS[faceIdx]!.normal;
   const colOff = bitColOffset(vol, cx + 1, cz + 1);
@@ -130,6 +160,8 @@ const fillLateralColumnMask = (
       const slot = ly * vol.n + uSlot;
       const layer = getLayerLocal(vol, cx, ly, cz);
       mask[slot] = packFaceMergeKey(vol, cx, ly, cz, faceIdx, layer, aoSteps, field);
+      if (light && lightMask)
+        lightMask[slot] = packFaceLightMergeKey(light, cx, ly, cz, faceIdx, slot);
       any = true;
     }
   }
@@ -146,6 +178,8 @@ const emitLateralSlice = (
   aoSteps: number,
   maxRun: number,
   field: SkyExposureField,
+  light?: LightBakeField,
+  lightMask?: Int32Array,
 ): void => {
   const n = vol.n;
   const alongX = faceIdx === 2 || faceIdx === 3;
@@ -155,15 +189,35 @@ const emitLateralSlice = (
   for (let u = 0; u < n; u += 1) {
     const cx = alongX ? u : s;
     const cz = alongX ? s : u;
-    if (fillLateralColumnMask(vol, mask, cx, cz, flipU ? n - 1 - u : u, faceIdx, aoSteps, field)) {
+    if (
+      fillLateralColumnMask(
+        vol,
+        mask,
+        cx,
+        cz,
+        flipU ? n - 1 - u : u,
+        faceIdx,
+        aoSteps,
+        field,
+        light,
+        lightMask,
+      )
+    ) {
       any = true;
     }
   }
   if (!any) return;
-  greedyMergeSlice2D(mask, n, vol.height, maxRun, (uStart, vStart, w, h, key) => {
-    const worldU = flipU ? n - (uStart + w) : uStart;
-    emitFaceSliceQuad(vol, product, buf, faceIdx, s, worldU, vStart, w, h, key, aoSteps);
-  });
+  greedyMergeSlice2D(
+    mask,
+    n,
+    vol.height,
+    maxRun,
+    (uStart, vStart, w, h, key) => {
+      const worldU = flipU ? n - (uStart + w) : uStart;
+      emitFaceSliceQuad(vol, product, buf, faceIdx, s, worldU, vStart, w, h, key, aoSteps);
+    },
+    lightMask,
+  );
 };
 
 const emitLateralBitboardFaces = (
@@ -174,16 +228,18 @@ const emitLateralBitboardFaces = (
   faceIdx: 2 | 3 | 4 | 5,
   maxRun: number,
   field: SkyExposureField,
+  light?: LightBakeField,
 ): void => {
   const mask = new Int32Array(vol.n * vol.height);
+  const lightMask = light ? new Int32Array(vol.n * vol.height) : undefined;
   for (let s = 0; s < vol.n; s += 1) {
-    emitLateralSlice(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun, field);
+    emitLateralSlice(vol, product, buf, mask, s, faceIdx, aoSteps, maxRun, field, light, lightMask);
   }
 };
 
 /**
  * Culls hidden voxel faces with 32-bit column bitboards and emits 2D greedy-merged quads.
- * Light is sampled at emitted vertices without affecting the partition or triangulation.
+ * When `light` is supplied, merges only coplanar faces whose encoded `_LIGHT_BAKE` is exact-affine.
  */
 export const emitBitboardGreedyMesh = (
   vol: ChunkVoxelVolume,
@@ -192,14 +248,15 @@ export const emitBitboardGreedyMesh = (
   aoSteps: number,
   isLod0: boolean,
   field: SkyExposureField,
+  light?: LightBakeField,
 ): void => {
   const clampedAo = Math.max(2, Math.min(8, aoSteps));
   const maxRun = Math.max(1, Math.floor(255 / vol.stepM));
-  emitVerticalBitboardFaces(vol, product, buf, clampedAo, true, maxRun, field);
+  emitVerticalBitboardFaces(vol, product, buf, clampedAo, true, maxRun, field, light);
   if (isLod0 || product.caves.length > 0) {
-    emitVerticalBitboardFaces(vol, product, buf, clampedAo, false, maxRun, field);
+    emitVerticalBitboardFaces(vol, product, buf, clampedAo, false, maxRun, field, light);
   }
   for (const faceIdx of [2, 3, 4, 5] as const) {
-    emitLateralBitboardFaces(vol, product, buf, clampedAo, faceIdx, maxRun, field);
+    emitLateralBitboardFaces(vol, product, buf, clampedAo, faceIdx, maxRun, field, light);
   }
 };
