@@ -159,7 +159,13 @@ for (const [rel, dialect] of WATER_SHADERS) {
   assert.deepEqual(rgb('uWaterSssTint'), [...WORLD_WATER_TUNING.sssTint]);
   assert.match(defaults.fragmentShader, /#define ASHFOX_WATER_MIN_ALPHA 0\.06\n/);
   assert.match(defaults.fragmentShader, /#define ASHFOX_FRESNEL_MAX 0\.96\n/);
-  const alpine = { id: 'river_0', kind: 'stream' as const, ...waterLib.presets.alpine_stream };
+  const alpine = {
+    id: 'river_0',
+    kind: 'stream' as const,
+    ...waterLib.presets.alpine_stream,
+    godRayStrength: WORLD_WATER_TUNING.defaultGodRayStrength,
+    underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
+  };
   const overridden = createAshfoxWaterMaterial(new Set([mesh]), undefined, { resolved: alpine });
   assert.deepEqual(rgb('uWaterAbsorbCoeff', overridden), [...alpine.extinctionPerMeter]);
   assert.deepEqual(rgb('uWaterShallowCol', overridden), [...alpine.scatterAlbedo]);

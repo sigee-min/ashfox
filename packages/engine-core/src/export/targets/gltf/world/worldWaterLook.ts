@@ -1,4 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
+import type { WorldProduct } from '../../../../compiler/world/contract';
 import { createLazyValue } from '../../../../lazy';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -14,6 +15,7 @@ import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import type { GreedyMeshBuffers } from './worldBuffer';
 import type { PointExposureSampler } from './worldSkyExposure';
+import { resolveWaterBodyIndexAt } from './worldWaterBody';
 
 /** Allocates empty chunk water mesh buffers (including optional sky-exposure channel). */
 export const createWaterMeshBuffers = (withSkyExposure: boolean): GreedyMeshBuffers => ({
@@ -266,6 +268,132 @@ export const compileWaterPrimitive = (
   );
 };
 
+/** Per-body split of a chunk or horizon water buffer into surface and cascade primitives. */
+export interface WaterBodySlice {
+  readonly bodyIndex: number;
+  readonly isCascade: boolean;
+  readonly buf: GreedyMeshBuffers;
+}
+
+/** Per-body material presence summary for material slot allocation. */
+export interface WaterBodyMaterialPlan {
+  readonly bodyIndex: number;
+  readonly hasSurface: boolean;
+  readonly hasCascade: boolean;
+}
+
+/** Allocated glTF material indices for one water body (`-1` when absent). */
+export interface WaterBodyMaterialIndices {
+  readonly surface: number;
+  readonly cascade: number;
+}
+
+/**
+ * Splits a water buffer by `(bodyIndex, isCascade)` into deterministic primitive slices.
+ * When the world has <= 1 water body, preserves the single-body fast path.
+ */
+export const splitWaterBuffersByBody = (
+  buf: GreedyMeshBuffers | null | undefined,
+  product?: WorldProduct,
+): readonly WaterBodySlice[] => {
+  if (!buf || buf.indices.length === 0) return [];
+  const hasCasc = hasWaterCascadeGeometry(buf);
+  if (!product || product.water.length <= 1) {
+    const split = splitWaterBuffersByCascade(buf);
+    const out: WaterBodySlice[] = [];
+    if (split.surface.indices.length > 0) {
+      out.push({ bodyIndex: 0, isCascade: false, buf: split.surface });
+    }
+    if (split.cascade && split.cascade.indices.length > 0) {
+      out.push({ bodyIndex: 0, isCascade: true, buf: split.cascade });
+    }
+    return out;
+  }
+  const uvs = waterPlanarUvs(buf.positions, buf.normals, buf.uvs);
+  const vertCount = buf.positions.length / 3;
+  const hasSky = Boolean(buf.skyAccess && buf.skyAccess.some((v) => v < 0.999));
+  const hasExp = Boolean(buf.skyExposure && buf.skyExposure.some((v) => v < 0.999));
+  const buckets = new Map<
+    number,
+    {
+      readonly bodyIndex: number;
+      readonly isCascade: boolean;
+      readonly buf: GreedyMeshBuffers;
+      readonly map: Int32Array;
+    }
+  >();
+  for (let t = 0; t < buf.indices.length; t += 3) {
+    const [a, b, c] = [buf.indices[t]!, buf.indices[t + 1]!, buf.indices[t + 2]!];
+    const isCasc = hasCasc && isCascadeTriangle(buf.cascade!, a, b, c);
+    const cx = (buf.positions[a * 3]! + buf.positions[b * 3]! + buf.positions[c * 3]!) / 3;
+    const cy =
+      (buf.positions[a * 3 + 1]! + buf.positions[b * 3 + 1]! + buf.positions[c * 3 + 1]!) / 3;
+    const cz =
+      (buf.positions[a * 3 + 2]! + buf.positions[b * 3 + 2]! + buf.positions[c * 3 + 2]!) / 3;
+    let marine = 0;
+    if (buf.depth && buf.depth.length >= vertCount) {
+      const mA = buf.depth[a]! > 0 ? buf.depth[a]! - Math.floor(buf.depth[a]!) : 0;
+      const mB = buf.depth[b]! > 0 ? buf.depth[b]! - Math.floor(buf.depth[b]!) : 0;
+      const mC = buf.depth[c]! > 0 ? buf.depth[c]! - Math.floor(buf.depth[c]!) : 0;
+      marine = (mA + mB + mC) / 3;
+    }
+    const bodyIndex = resolveWaterBodyIndexAt(product, cx, cy, cz, isCasc, marine);
+    const key = bodyIndex * 2 + (isCasc ? 1 : 0);
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        bodyIndex,
+        isCascade: isCasc,
+        buf: emptyWaterSlice(hasCasc, hasSky, hasExp),
+        map: new Int32Array(vertCount).fill(-1),
+      };
+      buckets.set(key, bucket);
+    }
+    bucket.buf.indices.push(
+      copyWaterVertex(buf, bucket.buf, uvs, a, bucket.map),
+      copyWaterVertex(buf, bucket.buf, uvs, b, bucket.map),
+      copyWaterVertex(buf, bucket.buf, uvs, c, bucket.map),
+    );
+  }
+  return [...buckets.entries()]
+    .sort((x, y) => x[0] - y[0])
+    .map(([, v]) => ({ bodyIndex: v.bodyIndex, isCascade: v.isCascade, buf: v.buf }));
+};
+
+/** Summarizes unique water bodies and surface/cascade usage across LOD slices in sorted order. */
+export const collectWaterBodyMaterialPlans = (
+  sliceGroups: readonly (readonly WaterBodySlice[])[],
+): readonly WaterBodyMaterialPlan[] => {
+  const map = new Map<number, { hasSurface: boolean; hasCascade: boolean }>();
+  for (const slices of sliceGroups) {
+    for (const s of slices) {
+      const cur = map.get(s.bodyIndex) ?? { hasSurface: false, hasCascade: false };
+      if (s.isCascade) cur.hasCascade = true;
+      else cur.hasSurface = true;
+      map.set(s.bodyIndex, cur);
+    }
+  }
+  return [...map.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([bodyIndex, flags]) => ({ bodyIndex, ...flags }));
+};
+
+/** Compiles per-body surface and cascade primitives using each body's allocated material indices. */
+export const compileWaterBodyPrimitives = (
+  writer: GltfBinaryWriter,
+  slices: readonly WaterBodySlice[],
+  bodyMats: ReadonlyMap<number, WaterBodyMaterialIndices>,
+): GltfPrimitive[] => {
+  const prims: GltfPrimitive[] = [];
+  for (const s of slices) {
+    const mats = bodyMats.get(s.bodyIndex);
+    if (!mats) continue;
+    const matIdx = s.isCascade ? (mats.cascade >= 0 ? mats.cascade : mats.surface) : mats.surface;
+    if (matIdx >= 0) prims.push(compileWaterPrimitive(writer, s.buf, matIdx));
+  }
+  return prims;
+};
+
 /** Compiles surface (`DoubleSide`) and cascade (`FrontSide`) primitives for a chunk water buffer. */
 export const compileWaterPrimitives = (
   writer: GltfBinaryWriter,
@@ -315,37 +443,46 @@ const buildWaterMaterial = (
   },
 });
 
-/** Glb document slots for the water material, appended after a document's own slots. */
+/** Glb document slots for the water material(s), appended after a document's own slots. */
 interface WaterMaterialSlots {
-  readonly material: GltfMaterial;
-  readonly cascadeMaterial?: GltfMaterial;
+  readonly materials: readonly {
+    readonly bodyIndex: number;
+    readonly surface?: GltfMaterial;
+    readonly cascade?: GltfMaterial;
+  }[];
   readonly image: GltfImage;
   readonly texture: GltfTexture;
   readonly sampler: GltfSampler;
 }
 
-/** Writes the ripple map into `writer` and returns the slots referencing texture/sampler indices. */
+/** Writes the shared ripple map into `writer` and returns per-body water material slots. */
 export const buildWaterMaterialSlots = (
   writer: GltfBinaryWriter,
   textureIndex: number,
   samplerIndex: number,
   imageIndex: number,
   water: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
-  includeCascade = false,
-  bodyIndex = 0,
+  bodies: readonly WaterBodyMaterialPlan[] = [
+    { bodyIndex: 0, hasSurface: true, hasCascade: false },
+  ],
 ): WaterMaterialSlots => ({
-  material: buildWaterMaterial(textureIndex, water, true, 'world_water', bodyIndex),
-  ...(includeCascade
-    ? {
-        cascadeMaterial: buildWaterMaterial(
-          textureIndex,
-          water,
-          false,
-          'world_water_cascade',
-          bodyIndex,
-        ),
-      }
-    : {}),
+  materials: bodies.map((b) => ({
+    bodyIndex: b.bodyIndex,
+    ...(b.hasSurface
+      ? { surface: buildWaterMaterial(textureIndex, water, true, 'world_water', b.bodyIndex) }
+      : {}),
+    ...(b.hasCascade
+      ? {
+          cascade: buildWaterMaterial(
+            textureIndex,
+            water,
+            false,
+            'world_water_cascade',
+            b.bodyIndex,
+          ),
+        }
+      : {}),
+  })),
   image: {
     bufferView: writer.addBufferView(waterRippleNormalPng()),
     mimeType: 'image/png',

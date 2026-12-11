@@ -248,12 +248,13 @@ const proxyMeshEntry = (name: string, proxy: TowerProxyGltf | null, mesh: number
 const buildHorizonSceneEntries = (
   name: string,
   prim: ReturnType<typeof compileGltfPrimitive>,
-  waterPrim: ReturnType<typeof compileWaterPrimitive> | null,
+  waterPrims: readonly ReturnType<typeof compileGltfPrimitive>[],
   proxy: TowerProxyGltf | null,
 ) => {
-  const proxyEntry = proxyMeshEntry(name, proxy, waterPrim ? 2 : 1);
-  const children = [...(waterPrim ? [1] : []), ...(proxyEntry ? [waterPrim ? 2 : 1] : [])];
-  const base = buildHorizonBaseEntries(name, prim, waterPrim, children);
+  const hasWater = waterPrims.length > 0;
+  const proxyEntry = proxyMeshEntry(name, proxy, hasWater ? 2 : 1);
+  const children = [...(hasWater ? [1] : []), ...(proxyEntry ? [hasWater ? 2 : 1] : [])];
+  const base = buildHorizonBaseEntries(name, prim, waterPrims, children);
   return {
     nodes: [...base.nodes, ...(proxyEntry ? [proxyEntry.node] : [])],
     meshes: [...base.meshes, ...(proxyEntry ? [proxyEntry.mesh] : [])],
@@ -263,7 +264,7 @@ const buildHorizonSceneEntries = (
 const buildHorizonBaseEntries = (
   name: string,
   prim: ReturnType<typeof compileGltfPrimitive>,
-  waterPrim: ReturnType<typeof compileWaterPrimitive> | null,
+  waterPrims: readonly ReturnType<typeof compileGltfPrimitive>[],
   children: readonly number[],
 ) => ({
   nodes: [
@@ -273,7 +274,7 @@ const buildHorizonBaseEntries = (
       extras: { ashfoxRole: 'horizon' as const, ashfoxCastShadow: false },
       ...(children.length > 0 ? { children: [...children] } : {}),
     },
-    ...(waterPrim
+    ...(waterPrims.length > 0
       ? [
           {
             name: `${name}_water`,
@@ -289,11 +290,11 @@ const buildHorizonBaseEntries = (
       primitives: [prim],
       extras: { ashfoxRole: 'horizon' as const, ashfoxCastShadow: false },
     },
-    ...(waterPrim
+    ...(waterPrims.length > 0
       ? [
           {
             name: `${name}_water`,
-            primitives: [waterPrim],
+            primitives: [...waterPrims],
             extras: { ashfoxRole: 'water' as const, ashfoxCastShadow: false },
           },
         ]
@@ -307,10 +308,13 @@ const buildHorizonGltfDoc = (
   prim: ReturnType<typeof compileGltfPrimitive>,
   imgBv: number,
   water: ReturnType<typeof buildWaterMaterialSlots> | null,
-  waterPrim: ReturnType<typeof compileWaterPrimitive> | null,
+  waterMaterials: readonly NonNullable<
+    ReturnType<typeof buildWaterMaterialSlots>['materials'][number]['surface']
+  >[],
+  waterPrims: readonly ReturnType<typeof compileGltfPrimitive>[],
   proxy: TowerProxyGltf | null,
 ): GltfDocument => {
-  const { nodes, meshes } = buildHorizonSceneEntries(name, prim, waterPrim, proxy);
+  const { nodes, meshes } = buildHorizonSceneEntries(name, prim, waterPrims, proxy);
   const proxyTex = water ? 2 : 1;
   return {
     asset: { version: '2.0', generator: 'ashfox engine core' },
@@ -352,10 +356,22 @@ const buildHorizonGltfDoc = (
           roughnessFactor: 0.94,
         },
       },
-      ...(water ? [water.material] : []),
+      ...waterMaterials,
       ...(proxy ? [proxy.material] : []),
     ],
   };
+};
+
+const horizonWaterBodyIndex = (product: WorldProduct): number => {
+  const seaIdx = product.water.findIndex((w) => w.id === 'sea');
+  if (seaIdx >= 0) return seaIdx;
+  if (product.lakes.length > 0) {
+    let largest = product.lakes[0]!;
+    for (const l of product.lakes) if (l.cellCount > largest.cellCount) largest = l;
+    const lakeIdx = product.water.findIndex((w) => w.id === largest.id);
+    if (lakeIdx >= 0) return lakeIdx;
+  }
+  return 0;
 };
 
 /**
@@ -383,8 +399,15 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
   );
   const imgBv = writer.addBufferView(palette.encodePng());
   const hasWater = mesh.water.indices.length > 0;
-  const water = hasWater ? buildWaterMaterialSlots(writer, 1, 1, 1) : null;
-  const waterPrim = water ? compileWaterPrimitive(writer, mesh.water, 1) : null;
+  const bodyIndex = horizonWaterBodyIndex(product);
+  const water = hasWater
+    ? buildWaterMaterialSlots(writer, 1, 1, 1, undefined, [
+        { bodyIndex, hasSurface: true, hasCascade: false },
+      ])
+    : null;
+  const waterMat = water?.materials[0]?.surface;
+  const waterMaterials = waterMat ? [waterMat] : [];
+  const waterPrims = water ? [compileWaterPrimitive(writer, mesh.water, 1)] : [];
   const proxyMesh = buildTowerProxyMesh(product);
   const proxySlot = water ? 2 : 1;
   const proxy = proxyMesh
@@ -399,7 +422,8 @@ export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
         prim,
         imgBv,
         water,
-        waterPrim,
+        waterMaterials,
+        waterPrims,
         proxy,
       ),
       binary: bin,

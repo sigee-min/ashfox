@@ -244,6 +244,8 @@ export const WORLD_WATER_WIRE = {
   choppiness: wireRequired('nonneg'),
   flowSpeedScale: wireRequired('nonneg'),
   clarity: wireRequired('nonneg'),
+  godRayStrength: wireRequired('nonneg'),
+  underwaterClarity: wireRequired('nonneg'),
 } as const satisfies WireTable;
 
 /** Closed resolved water-body look record emitted once per body into manifest `water[]`. */
@@ -269,6 +271,8 @@ export interface ResolvedWater {
   readonly choppiness: number;
   readonly flowSpeedScale: number;
   readonly clarity: number;
+  readonly godRayStrength: number;
+  readonly underwaterClarity: number;
 }
 
 /** Closed key set of one `worldState.life.ambientPresets[id]` entry. */
@@ -634,6 +638,9 @@ const checkWorldWater = (water: unknown): void => {
     if (seen.has(id)) failWorldWire(`water[${i}] duplicates id "${id}"`);
     seen.add(id);
     if (Number(rec.clarity) > 1) failWorldWire(`water[${i}].clarity must be in [0, 1]`);
+    if (Number(rec.underwaterClarity) > 1) {
+      failWorldWire(`water[${i}].underwaterClarity must be in [0, 1]`);
+    }
   });
 };
 

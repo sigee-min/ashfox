@@ -407,6 +407,8 @@ const run = async (): Promise<void> => {
           foamStrength: 0,
           waveScale: 1.6,
           clarity: 0.4,
+          godRayStrength: 0.75,
+          underwaterClarity: 0.55,
         },
       ],
     };

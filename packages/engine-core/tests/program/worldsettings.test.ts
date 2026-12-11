@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { createAshfoxWaterMaterial } from '../../../../library/sdk/three/adapters/v185';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   buildTerrainPbrAtlas,
   buildWorldGltfBundle,
   parseWorldSource,
 } from '../../src';
+import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
 import { compileWithStdLook } from '../support/look';
@@ -22,9 +24,10 @@ const product = compileWithStdLook(parseWorldSource(WORLD_SRC, 'settings_probe.a
 const baseMesh = buildVoxelRegionMesh(product, -32, -32, 64, 1);
 assert.ok(baseMesh.terrain.uvs.length > 0);
 
-// 2. buildWorldGltfBundle emits slim ashfoxWater extras ({ bodyIndex, flowSpeed }) and manifest water[].
+// 2. buildWorldGltfBundle emits slim ashfoxWater extras ({ bodyIndex, flowSpeed }) and preserves
+// godRayStrength & underwaterClarity through manifest water[] into Three.js uniforms.
 const customWater = buildWorldGltfBundle(product, {
-  water: { clarity: 0.4 },
+  water: { clarity: 0.4, godRayStrength: 1.35, underwaterClarity: 0.42 },
 });
 const glb = customWater.chunks[0]?.glbBytes;
 assert.ok(glb && glb.byteLength > 20);
@@ -33,17 +36,33 @@ const gltf = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLen))
   materials?: {
     name?: string;
     pbrMetallicRoughness?: { baseColorFactor?: number[] };
-    extras?: { ashfoxWater?: { bodyIndex?: number; flowSpeed?: number; style?: string } };
+    extras?: { ashfoxWater?: Record<string, unknown> };
   }[];
 };
 const waterMat = gltf.materials?.find((m) => m.name === 'world_water');
 if (waterMat) {
-  assert.equal(waterMat.extras?.ashfoxWater?.style, undefined);
+  assert.deepEqual(
+    Object.keys(waterMat.extras?.ashfoxWater ?? {}).sort(),
+    ['bodyIndex', 'flowSpeed'],
+    'GLB ashfoxWater extras stay slim',
+  );
   assert.equal(typeof waterMat.extras?.ashfoxWater?.bodyIndex, 'number');
   assert.equal(typeof waterMat.extras?.ashfoxWater?.flowSpeed, 'number');
   const alpha = waterMat.pbrMetallicRoughness?.baseColorFactor?.[3] ?? 0;
   assert.ok(Math.abs(alpha - 0.87) < 0.01, `expected clarity=0.4 -> alpha ~0.87, got ${alpha}`);
 }
+const manifest = readWorldManifest(JSON.parse(customWater.manifestJson));
+assert.ok(manifest.water && manifest.water.length > 0, 'manifest emits water[]');
+for (const body of manifest.water!) {
+  assert.equal(body.godRayStrength, 1.35, 'manifest preserves godRayStrength override');
+  assert.equal(body.underwaterClarity, 0.42, 'manifest preserves underwaterClarity override');
+}
+const threeMat = createAshfoxWaterMaterial(new Set(), waterMat?.extras?.ashfoxWater, {
+  resolved: manifest.water![0]!,
+});
+assert.equal(threeMat.uniforms.uGodRayStrength!.value, 1.35);
+assert.equal(threeMat.uniforms.uUnderwaterClarity!.value, 0.42);
+threeMat.dispose();
 
 // 3. buildTerrainPbrAtlas reflects normalStrength override & preserves default fast path.
 const defAtlas = buildTerrainPbrAtlas();

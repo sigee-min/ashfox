@@ -299,6 +299,7 @@ export const assembleWorldGltfBundle = (
       chunks.map((c) => c.meta),
       canopyGlbBytes !== undefined,
       textures.map((t) => t.path),
+      settings,
     ),
   };
 };

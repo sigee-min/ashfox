@@ -39,7 +39,11 @@ import {
 } from './worldScatter';
 import { appendCoalescedChunkScatter } from './worldScatterMerge';
 import type { PointExposureSampler } from './worldSkyExposure';
-import { hasWaterCascadeGeometry } from './worldWaterLook';
+import {
+  collectWaterBodyMaterialPlans,
+  splitWaterBuffersByBody,
+  type WaterBodySlice,
+} from './worldWaterLook';
 
 const FLORA_CULL_DISTANCE_M = 132;
 
@@ -183,6 +187,11 @@ const buildLodMeshes = (
   writer: GltfBinaryWriter,
   name: string,
   lods: readonly [VoxelRegionMesh, VoxelRegionMesh, VoxelRegionMesh],
+  waterSlicesByLod: readonly [
+    readonly WaterBodySlice[],
+    readonly WaterBodySlice[],
+    readonly WaterBodySlice[],
+  ],
   slots: ReturnType<typeof buildChunkMaterials>,
   hasFlora: boolean,
   hasLeaves: boolean,
@@ -190,7 +199,7 @@ const buildLodMeshes = (
   hasGlow: boolean,
   night: number,
 ) => {
-  const { materials, waterMatIdx, cascadeMatIdx } = slots;
+  const { materials, waterBodyMats } = slots;
   const texSlots = chunkTextureSlotLayout(hasProps);
   const floraMatIdx = hasFlora ? materials.push(buildFloraMaterial(texSlots.flora)) - 1 : -1;
   const leafMatIdx = hasLeaves ? materials.push(buildTreeLeafBlockMaterial(texSlots.leaf)) - 1 : -1;
@@ -221,8 +230,8 @@ const buildLodMeshes = (
       reg,
       reg.windows.indices.length ? (lod === 0 ? nearWindows : farWindows) : -1,
       useUv1,
-      waterMatIdx,
-      cascadeMatIdx,
+      waterSlicesByLod[lod],
+      waterBodyMats,
       floraMatIdx,
       leafMatIdx,
       lod === 0 ? nearToneMats : farToneMats,
@@ -254,11 +263,6 @@ const encodeAndCompressGlb = (
   const compressed = compressGltfWithMeshoptSync(quantized);
   return buildGlb(compressed.document, compressed.binary);
 };
-
-const chunkHasWaterCascades = (lods: ReturnType<typeof buildChunkLods>): boolean =>
-  hasWaterCascadeGeometry(lods.lod0.water) ||
-  hasWaterCascadeGeometry(lods.lod1.water) ||
-  hasWaterCascadeGeometry(lods.lod2.water);
 
 const countChunkLodVertices = (
   writer: GltfBinaryWriter,
@@ -311,6 +315,7 @@ const assembleChunkNodes = (
 };
 
 const encodeChunkGlbBytes = (
+  product: WorldProduct,
   cx: number,
   cz: number,
   lods: ReturnType<typeof buildChunkLods>,
@@ -326,18 +331,18 @@ const encodeChunkGlbBytes = (
     deferVertexCache: isMeshoptEncoderReady(),
   });
   const lodArr = [lods.lod0, lods.lod1, lods.lod2] as const;
-  const slots = buildChunkMaterials(
-    writer,
-    lodArr.some((r) => Boolean(r.water)),
-    waterSettings,
-    aoStrength,
-    chunkHasWaterCascades(lods),
-    hasProps,
-  );
+  const waterSlicesByLod = [
+    splitWaterBuffersByBody(lods.lod0.water, product),
+    splitWaterBuffersByBody(lods.lod1.water, product),
+    splitWaterBuffersByBody(lods.lod2.water, product),
+  ] as const;
+  const waterPlans = collectWaterBodyMaterialPlans(waterSlicesByLod);
+  const slots = buildChunkMaterials(writer, waterPlans, waterSettings, aoStrength, hasProps);
   const built = buildLodMeshes(
     writer,
     name,
     lodArr,
+    waterSlicesByLod,
     slots,
     Boolean(lods.lod0.flora),
     lodArr.some((r) => Boolean(r.leaves)),
@@ -390,6 +395,7 @@ export const buildSingleChunkGlb = (
   );
   const resolved = settings ? resolveSettings(settings) : DEFAULT_ASHFOX_SETTINGS;
   const { glbBytes, lodVertices, drawCallsLod0 } = encodeChunkGlbBytes(
+    product,
     cx,
     cz,
     lods,

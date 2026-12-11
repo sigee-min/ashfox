@@ -8,6 +8,7 @@ attribute float _sky_exposure;
 uniform float uTime;
 uniform float uFlowSpeed;
 uniform float uWaveHeight;
+uniform float uChoppiness;
 uniform float uHasDepth;
 uniform float uHasSkyAccess;
 uniform float uHasSkyExposure;
@@ -62,11 +63,12 @@ void main() {
   vec3 dX = vec3(1.0, 0.0, 0.0);
   vec3 dZ = vec3(0.0, 0.0, 1.0);
   vec3 disp = vec3(0.0);
+  float chopScale = clamp(uChoppiness / 0.35, 0.15, 3.0);
   if (oceanW > 0.002) {
     float baseAmp = 0.032 * oceanW;
-    disp += addGerstnerWave(wp.xz, vec2(0.860129, 0.510077), 0.46542113, 4.5910440, 0.22, baseAmp * 0.48, t, dX, dZ);
-    disp += addGerstnerWave(wp.xz, vec2(0.419058, -0.907959), 0.87266463, 3.3528245, 0.18, baseAmp * 0.32, t * 1.15, dX, dZ);
-    disp += addGerstnerWave(wp.xz, vec2(-0.769039, 0.639201), 1.61107316, 2.4676120, 0.14, baseAmp * 0.20, t * 1.32, dX, dZ);
+    disp += addGerstnerWave(wp.xz, vec2(0.860129, 0.510077), 0.46542113, 4.5910440, 0.22 * chopScale, baseAmp * 0.48, t, dX, dZ);
+    disp += addGerstnerWave(wp.xz, vec2(0.419058, -0.907959), 0.87266463, 3.3528245, 0.18 * chopScale, baseAmp * 0.32, t * 1.15, dX, dZ);
+    disp += addGerstnerWave(wp.xz, vec2(-0.769039, 0.639201), 1.61107316, 2.4676120, 0.14 * chopScale, baseAmp * 0.20, t * 1.32, dX, dZ);
   }
   if (riverW > 0.002 && flowLen > 0.001) {
     vec2 flowDir = uv1 / flowLen;
@@ -74,7 +76,7 @@ void main() {
     float across = dot(wp.xz, vec2(-flowDir.y, flowDir.x));
     float ph0 = along * 2.4 - t * 3.8 + across * 1.1;
     float ph1 = along * 4.3 - t * 5.2 - across * 1.7;
-    float chopAmp = 0.011 * riverW;
+    float chopAmp = 0.011 * riverW * chopScale;
     disp.y += (sin(ph0) * 0.62 + sin(ph1) * 0.38) * chopAmp;
     float c0 = cos(ph0) * 0.62;
     float c1 = cos(ph1) * 0.38;

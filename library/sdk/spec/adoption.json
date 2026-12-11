@@ -72,15 +72,7 @@
         "dofTaps",
         "exposureMeterScale"
       ],
-      "resolvedWater": [
-        "id",
-        "kind",
-        "preset",
-        "foamStyle",
-        "foamBandWidthM",
-        "foamPersistenceS",
-        "choppiness"
-      ],
+      "resolvedWater": ["id", "kind", "preset"],
       "ambient": ["maxEmittersPerChunk"]
     },
     "godot": {
@@ -217,7 +209,9 @@
         "waveScale",
         "choppiness",
         "flowSpeedScale",
-        "clarity"
+        "clarity",
+        "godRayStrength",
+        "underwaterClarity"
       ],
       "ambient": [
         "windCouplingScale",
@@ -359,7 +353,9 @@
         "waveScale",
         "choppiness",
         "flowSpeedScale",
-        "clarity"
+        "clarity",
+        "godRayStrength",
+        "underwaterClarity"
       ],
       "ambient": [
         "windCouplingScale",

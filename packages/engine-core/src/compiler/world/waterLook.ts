@@ -3,6 +3,7 @@ import {
   WATER_BODY_KINDS,
   WATER_FOAM_STYLES,
   WATER_PRESET_IDS,
+  WORLD_WATER_DEFAULT_SETTINGS,
   type WaterBodyKind,
   type WaterFoamStyle,
   type WaterPresetId,
@@ -449,7 +450,13 @@ export const resolveWorldWaterBodies = (
     const rulePreset = lookupRulePreset(lib.rules, c.kind, c.biome, c.climate, c.setting);
     const afterWorld = applyWaterOverride(lib.presets[rulePreset], lib, source.water);
     const finalFields = applyWaterOverride(afterWorld, lib, bodyOverrides.get(c.id));
-    return Object.freeze({ id: c.id, kind: c.kind, ...finalFields });
+    return Object.freeze({
+      id: c.id,
+      kind: c.kind,
+      ...finalFields,
+      godRayStrength: WORLD_WATER_DEFAULT_SETTINGS.godRayStrength,
+      underwaterClarity: WORLD_WATER_DEFAULT_SETTINGS.underwaterClarity,
+    });
   });
   resolved.sort((a, b) => compareText(a.id, b.id));
   return Object.freeze(resolved);
