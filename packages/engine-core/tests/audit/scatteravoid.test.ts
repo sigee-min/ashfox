@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { collectCivilAuditGates } from '../../src/audit/world/civilAudit';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type {
+  WorldCompiledBridge,
   WorldCompiledCave,
   WorldCompiledRoad,
   WorldCompiledSettlement,
@@ -8,7 +10,7 @@ import type {
   WorldProduct,
   WorldScatterInstance,
 } from '../../src/compiler/world/contract';
-import { scatterPropRadius } from '../../src/compiler/world/landUse';
+import { distToPolyline2d, scatterPropRadius } from '../../src/compiler/world/landUse';
 import { generateWorldScatter } from '../../src/compiler/world/scatter';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { parseWorldSource } from '../../src/project/world';
@@ -189,11 +191,31 @@ const withRotatedMask = (f: Fixture, offset: number): WorldProduct => {
 };
 
 type Boundary = { readonly product: WorldProduct; readonly blocked: boolean };
-const casesForPath = (f: Fixture, kind: WorldCompiledRoad['kind']): Boundary[] =>
-  [3.49, 3.5, 3.51].map((offset) => ({
-    product: { ...f.product, roads: [roadAt(f, kind, offset)] },
-    blocked: offset <= 3.5,
-  }));
+const roadVariants = (f: Fixture, road: WorldCompiledRoad): readonly WorldCompiledRoad[] => {
+  const [a, b] = [road.points[0]!, road.points[1]!];
+  const mid: WorldCompiledRoad['points'][number] = [a[0], 12, f.z];
+  return [
+    road,
+    { ...road, points: [a, mid, b] },
+    { ...road, points: [b, mid, a] },
+    { ...road, points: [a, a, b, b] },
+  ];
+};
+
+const casesForPath = (f: Fixture, kind: WorldCompiledRoad['kind']): Boundary[] => [
+  ...[3.49, 3.5, 3.51].flatMap((offset) => {
+    const road = roadAt(f, kind, offset);
+    const singleton: WorldCompiledRoad = { ...road, points: [[f.x + offset, 12, f.z]] };
+    return [...roadVariants(f, road), singleton].map((r) => ({
+      product: { ...f.product, roads: [r] },
+      blocked: offset <= 3.5,
+    }));
+  }),
+  {
+    product: { ...f.product, roads: [{ ...roadAt(f, kind, 0), points: [] }] },
+    blocked: false,
+  },
+];
 
 const casesForSettlement = (f: Fixture): Boundary[] => [
   ...[5.49, 5.5, 5.51].map((offset) => ({
@@ -323,6 +345,83 @@ const assertMandatoryParity = (f: Fixture): void => {
   }
 };
 
+const assertBridgeAudit = (
+  f: Fixture,
+  bridge: WorldCompiledBridge,
+  roads: readonly WorldCompiledRoad[],
+  orphan: boolean,
+): void => {
+  const gate = collectCivilAuditGates({ ...f.product, bridges: [bridge], roads }).find(
+    (g) => g.id === 'zero_orphan_bridge',
+  )!;
+  assert.equal(gate.passed, !orphan, gate.message);
+  assert.deepEqual(gate.targets, orphan ? [bridge.name] : []);
+};
+
+const assertBridgeCenterline = (f: Fixture): void => {
+  const bridge: WorldCompiledBridge = {
+    name: 'bridge',
+    roadName: 'road',
+    position: [f.x, 15, f.z],
+    deckEnds: [15, 15],
+    direction: [0, 1],
+    span: 4,
+    width: 4,
+    style: 'timber',
+  };
+  // Both the minimum tolerance and width-dependent tolerance include their exact boundary.
+  for (const width of [4, 10]) {
+    const tolerance = Math.max(2.5, width * 0.6);
+    for (const offset of [0, tolerance - 0.125, tolerance, tolerance + 0.125]) {
+      const road = roadAt(f, 'road', offset);
+      for (const variant of roadVariants(f, road)) {
+        assert.equal(distToPolyline2d(f.x, f.z, variant.points), offset);
+        assertBridgeAudit(f, { ...bridge, width }, [variant], offset > tolerance);
+      }
+      const singleton: WorldCompiledRoad = { ...road, points: [[f.x + offset, 20, f.z]] };
+      assertBridgeAudit(f, { ...bridge, width }, [singleton], offset > tolerance);
+    }
+  }
+  const road = roadAt(f, 'road', 0);
+  assertBridgeAudit(f, bridge, [{ ...road, points: [] }], true);
+  assertBridgeAudit(f, bridge, [], true);
+  assertBridgeAudit(f, bridge, [{ ...road, name: 'another_road' }], true);
+};
+
+const assertPolylineGeometry = (): void => {
+  assert.equal(distToPolyline2d(3, 4, []), Infinity);
+  assert.equal(distToPolyline2d(3, 4, [[0, 100, 0]]), 5);
+  assert.equal(
+    distToPolyline2d(3, 4, [
+      [0, 100, 0],
+      [0, -100, 0],
+    ]),
+    5,
+  );
+  const points = [
+    [-5, 1, 0],
+    [0, 2, 0],
+    [0, 3, -5],
+  ] as const;
+  assert.equal(distToPolyline2d(3, 4, points), 5);
+  assert.equal(distToPolyline2d(-8, 4, points), 5);
+  assert.equal(distToPolyline2d(3, -2, points), 3);
+  const diagonal = [
+    [-4, 1, -4],
+    [4, 2, 4],
+  ] as const;
+  assert.equal(distToPolyline2d(3, -3, diagonal), Math.hypot(3, 3));
+  assert.equal(distToPolyline2d(3, -3, [diagonal[0], [0, 8, 0], diagonal[1]]), Math.hypot(3, 3));
+  // A nonzero sub-millimetre segment must still admit an interior projection.
+  assert.equal(
+    distToPolyline2d(1 / 8192, 0, [
+      [0, 0, 0],
+      [1 / 4096, 0, 0],
+    ]),
+    0,
+  );
+};
+
 const fixtures = [fixture(3, 16), fixture(17, 32)];
 // Probes straddle a chunk boundary across two heightfield resolutions, including a grid-cell tie.
 assert.deepEqual(
@@ -333,8 +432,10 @@ assert.deepEqual(
   ],
 );
 for (const f of fixtures) {
+  assertBridgeCenterline(f);
   assertAuthoredParity(f);
   assertMandatoryParity(f);
   assertPaletteClearance(f);
 }
-console.log('Scatter placement and audit avoidance parity tests passed.');
+assertPolylineGeometry();
+console.log('Bridge centerline and scatter placement/audit avoidance parity tests passed.');

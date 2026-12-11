@@ -79,19 +79,23 @@ interface LandUseBuildInputs {
 
 type LanePoint = WorldCompiledLane['points'][number];
 
-const distToLaneSegment = (px: number, pz: number, a: LanePoint, b: LanePoint): number => {
+const distToSegment2d = (px: number, pz: number, a: LanePoint, b: LanePoint): number => {
   const vx = b[0] - a[0];
   const vz = b[2] - a[2];
   const len2 = vx * vx + vz * vz;
-  const t = len2 > 1e-6 ? clamp01(((px - a[0]) * vx + (pz - a[2]) * vz) / len2) : 0;
+  const t = len2 > 0 ? clamp01(((px - a[0]) * vx + (pz - a[2]) * vz) / len2) : 0;
   return Math.hypot(px - (a[0] + vx * t), pz - (a[2] + vz * t));
 };
 
-/** Plan distance in metres from `(px, pz)` to a lane or road centreline. */
+/**
+ * Exact XZ distance in metres to a lane or road centreline, including its endpoints.
+ * An empty polyline has no centreline (Infinity); a singleton is a point.
+ */
 export const distToPolyline2d = (px: number, pz: number, pts: readonly LanePoint[]): number => {
+  if (pts.length === 1) return distToSegment2d(px, pz, pts[0]!, pts[0]!);
   let best = Infinity;
   for (let i = 1; i < pts.length; i += 1) {
-    best = Math.min(best, distToLaneSegment(px, pz, pts[i - 1]!, pts[i]!));
+    best = Math.min(best, distToSegment2d(px, pz, pts[i - 1]!, pts[i]!));
   }
   return best;
 };
@@ -154,7 +158,7 @@ const addLaneSegments = (add: AddGeometry, lane: WorldCompiledLane): void => {
         minZ: Math.min(a[2], b[2]) - radius,
         maxZ: Math.max(a[2], b[2]) + radius,
       },
-      (wx, wz) => distToLaneSegment(wx, wz, a, b) <= radius,
+      (wx, wz) => distToSegment2d(wx, wz, a, b) <= radius,
     );
   }
 };

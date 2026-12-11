@@ -4,6 +4,7 @@ import type {
   WorldProduct,
 } from '../../compiler/world/contract';
 import { isPointInPlacement } from '../../compiler/world/footprint';
+import { distToPolyline2d } from '../../compiler/world/landUse';
 import { sampleRoadTunnelFloorAt } from '../../compiler/world/tunnelRoute';
 import { isWorldPropAsset, propSpecOf } from '../../compiler/world/village/propCatalog';
 import {
@@ -114,19 +115,6 @@ const checkCivilWalkability = (product: WorldProduct): CivilAuditGateResult => {
   };
 };
 
-const minDistToRoadPoints = (
-  pts: readonly (readonly [number, number, number])[],
-  bx: number,
-  bz: number,
-): number => {
-  let best = Infinity;
-  for (const p of pts) {
-    const d = Math.hypot(p[0] - bx, p[2] - bz);
-    if (d < best) best = d;
-  }
-  return best;
-};
-
 /** Hard gate: zero orphan bridges (every bridge deck sits directly on its target road). */
 const checkOrphanBridges = (product: WorldProduct): CivilAuditGateResult => {
   const roadMap = new Map(product.roads.map((r) => [r.name, r]));
@@ -135,7 +123,7 @@ const checkOrphanBridges = (product: WorldProduct): CivilAuditGateResult => {
     const r = roadMap.get(b.roadName);
     if (
       !r ||
-      minDistToRoadPoints(r.points, b.position[0], b.position[2]) > Math.max(2.5, b.width * 0.6)
+      distToPolyline2d(b.position[0], b.position[2], r.points) > Math.max(2.5, b.width * 0.6)
     ) {
       bad.push(b.name);
     }
