@@ -3,7 +3,8 @@ import { OPPOSITE } from '../gridQuery';
 import type { InteriorPropKind, InteriorPropSpec, InteriorRoomInput } from './contract';
 import { packCellKey } from '../tiles/voxelKey';
 import { isInsideBounds, type InteriorBounds } from './occupancy';
-import { propCellRect, resolveZoneRect, snapRotateFacing, type ZoneFootprint } from './zoneRect';
+import { propCellRect, snapRotateFacing } from './propFootprint';
+import { resolveZoneRect, type ZoneFootprint } from './zoneRect';
 
 export { propCellRect };
 export type CellRect = ZoneFootprint;

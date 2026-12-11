@@ -1,59 +1,30 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
-import type { CardinalFacing } from '../../../project/structure/contract';
-import { diningChairPoses, snapRotateFacing } from './zoneRect';
+import { diningChairPoses, snapRotateFacing } from './propFootprint';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  type ConcretePropKind,
   type InteriorPropKind,
   type InteriorPropSpec,
   type MountSurface,
   type PlayableInteriorHook,
   type StyleDna,
+  type StyleDnaArch,
   type SubVoxelBoxIR,
 } from './contract';
 import { hasPropRole, SEAT_PROP_KINDS } from './facingEnv';
 import {
   NO_JOINS,
   box16,
-  buildCounterBoxes,
-  buildSofaBoxes,
-  buildTableBoxes,
   finalizeLocalBoxes,
   materialsForStyle,
   resolvePropPose,
   signedSeed,
   type JoinEdges,
-  type LocalBoxDraft,
   type StyleMaterials,
 } from './propsGeo';
-import {
-  buildAnvilBoxes,
-  buildBenchBoxes,
-  buildCookingStoveBoxes,
-  buildFireplaceBoxes,
-  buildGrainSacksBoxes,
-  buildLinenBasketBoxes,
-  buildLoomBoxes,
-  buildPotRackBoxes,
-  buildQuenchTroughBoxes,
-  buildSpiceShelfBoxes,
-  buildToolRackBoxes,
-  buildWashstandBoxes,
-  buildWoodpileBoxes,
-} from './propsCraft';
-import {
-  buildBedBoxes,
-  buildCeilingLightBoxes,
-  buildChairBoxes,
-  buildCushionBoxes,
-  buildNightstandBoxes,
-  buildRugBoxes,
-  buildShelvingBoxes,
-  buildStoolBoxes,
-  buildStorageBoxes,
-  buildTerminalBoxes,
-} from './propsUnits';
+import { buildChairBoxes } from './propsUnits';
+import { propDefinition, resolvePropGeometry } from './propsDefinition';
+import { resolveJoinEdges } from './propsJoin';
 import type { CustomPropMount } from './types';
 
 interface PropCompileResult {
@@ -70,14 +41,15 @@ interface CompiledPropsBundle {
   readonly surface_y_map: ReadonlyMap<string, number>;
 }
 
-const facingAxes = (
-  facing: CardinalFacing,
-): { right: readonly [number, number]; back: readonly [number, number] } => {
-  if (facing === 'east') return { right: [0, 1], back: [-1, 0] };
-  if (facing === 'south') return { right: [-1, 0], back: [0, -1] };
-  if (facing === 'west') return { right: [0, -1], back: [1, 0] };
-  return { right: [1, 0], back: [0, 1] };
-};
+/** Computes reciprocal neighbor join flags once across all props using a contacting-edge index. */
+export const resolveInteriorPropJoins = (
+  specs: readonly InteriorPropSpec[],
+  defaultFurn: StyleDnaArch,
+): readonly JoinEdges[] =>
+  resolveJoinEdges(specs, (spec) => {
+    const { variant, localSizeB } = resolvePropGeometry(spec, defaultFurn);
+    return variant.joinGroup ? { group: variant.joinGroup, localSizeB } : undefined;
+  });
 
 interface OrganicTransform {
   readonly rotation_y_deg: number;
@@ -107,117 +79,6 @@ export const computeOrganicTransform = (
   const ox = Math.round(signedSeed(seed, `${id}:ox`) * ampOff * level * 10) / 10;
   const oz = Math.round(signedSeed(seed, `${id}:oz`) * ampOff * level * 10) / 10;
   return { rotation_y_deg: yaw, offset_x_16: ox, offset_z_16: oz };
-};
-
-const detectNeighbors = (spec: InteriorPropSpec, all: readonly InteriorPropSpec[]): JoinEdges => {
-  const group = propDefinition(spec.kind).joinGroup;
-  if (!group || spec.auto_join === false) return NO_JOINS;
-  const [wB, dB] = spec.size ?? [1, 1];
-  const { right, back } = facingAxes(spec.facing);
-  const near = (dx: number, dz: number): boolean =>
-    all.some((other) => {
-      if (other.id === spec.id || other.auto_join === false) return false;
-      if (propDefinition(other.kind).joinGroup !== group) return false;
-      if (Math.abs(other.at[1] - spec.at[1]) > 0.25) return false;
-      return (
-        Math.abs(other.at[0] - (spec.at[0] + dx)) < 0.35 &&
-        Math.abs(other.at[2] - (spec.at[2] + dz)) < 0.35
-      );
-    });
-  return {
-    left: near(-right[0], -right[1]),
-    right: near(right[0] * wB, right[1] * wB),
-    front: near(-back[0], -back[1]),
-    back: near(back[0] * dB, back[1] * dB),
-  };
-};
-
-interface DraftCtx {
-  readonly spec: InteriorPropSpec;
-  readonly w16: number;
-  readonly d16: number;
-  readonly mat: StyleMaterials;
-  readonly joins: JoinEdges;
-  readonly style: StyleDna['furn'];
-  readonly seed: number;
-}
-
-interface PropDefinition {
-  readonly build: (c: DraftCtx) => readonly LocalBoxDraft[];
-  readonly surfaceHeight16: number;
-  readonly wallSurfaceHeight16?: number;
-  readonly tagAll?: true;
-  readonly joinGroup?: 'table' | 'sofa' | 'terminal';
-}
-
-const prop = (
-  build: PropDefinition['build'],
-  surfaceHeight16: number,
-  metadata: Omit<PropDefinition, 'build' | 'surfaceHeight16'> = {},
-): PropDefinition => ({ build, surfaceHeight16, ...metadata });
-
-/** Exhaustive concrete geometry and its local metadata; composite AST groupings expand separately. */
-const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
-  table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style), 16, {
-    joinGroup: 'table',
-  }),
-  dining_set: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style), 16),
-  low_table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, true, c.style), 8),
-  counter: prop((c) => buildCounterBoxes(c.w16, c.d16, c.mat, false, c.style), 14),
-  l_counter: prop((c) => buildCounterBoxes(c.w16, c.d16, c.mat, true, c.style), 14),
-  sofa: prop((c) => buildSofaBoxes(c.w16, c.mat, c.joins, c.style), 8.5, {
-    joinGroup: 'sofa',
-  }),
-  chair: prop((c) => buildChairBoxes(c.mat, false), 8.5),
-  swivel_chair: prop((c) => buildChairBoxes(c.mat, true), 9),
-  stool: prop((c) => buildStoolBoxes(c.mat), 11.4),
-  cushion: prop((c) => buildCushionBoxes(c.mat), 2.8),
-  rug: prop((c) => buildRugBoxes(c.w16, c.d16, c.mat), 0.75, { tagAll: true }),
-  bed: prop((c) => buildBedBoxes(c.w16, c.d16, c.mat), 9.4),
-  nightstand: prop((c) => buildNightstandBoxes(c.mat), 12.4),
-  shelving: prop((c) => buildShelvingBoxes(c.w16, c.mat, c.spec.mount_on === 'wall', c.seed), 28, {
-    wallSurfaceHeight16: 1.5,
-  }),
-  wall_shelf: prop((c) => buildShelvingBoxes(c.w16, c.mat, true, c.seed), 1.5),
-  terminal: prop((c) => buildTerminalBoxes(c.w16, c.mat, c.joins), 12, {
-    joinGroup: 'terminal',
-  }),
-  console_terminal: prop((c) => buildTerminalBoxes(c.w16, c.mat, c.joins), 12, {
-    joinGroup: 'terminal',
-  }),
-  fireplace: prop((c) => buildFireplaceBoxes(c.w16, c.mat), 25),
-  barrel_rack: prop((c) => buildStorageBoxes('barrel_rack', c.w16, c.mat), 14),
-  display_case: prop((c) => buildStorageBoxes('display_case', c.w16, c.mat), 25.5),
-  cabinet: prop((c) => buildStorageBoxes('cabinet', c.w16, c.mat), 24),
-  wardrobe: prop((c) => buildStorageBoxes('wardrobe', c.w16, c.mat), 30.5),
-  holo_screen: prop((c) => buildStorageBoxes('holo_screen', c.w16, c.mat), 3),
-  pendant: prop((c) => buildCeilingLightBoxes('pendant', c.mat, c.spec.drop_b), 12, {
-    tagAll: true,
-  }),
-  chandelier: prop((c) => buildCeilingLightBoxes('chandelier', c.mat, c.spec.drop_b), 16, {
-    tagAll: true,
-  }),
-  custom_prop: prop((c) => [box16('mount_base', 4, 0, 4, 12, 8, 12, c.mat.accent)], 8),
-  cooking_stove: prop((c) => buildCookingStoveBoxes(c.w16, c.mat), 15.2),
-  pot_rack: prop((c) => buildPotRackBoxes(c.w16, c.mat), 14, { tagAll: true }),
-  washstand: prop((c) => buildWashstandBoxes(c.mat), 12.6),
-  loom: prop((c) => buildLoomBoxes(c.w16, c.mat), 26.6),
-  woodpile: prop((c) => buildWoodpileBoxes(c.mat), 9.4),
-  grain_sacks: prop((c) => buildGrainSacksBoxes(c.mat), 10.2),
-  linen_basket: prop((c) => buildLinenBasketBoxes(c.mat), 10.2),
-  spice_shelf: prop((c) => buildSpiceShelfBoxes(c.w16, c.mat), 6.6, { tagAll: true }),
-  tool_rack: prop((c) => buildToolRackBoxes(c.w16, c.mat), 18.4, { tagAll: true }),
-  quench_trough: prop((c) => buildQuenchTroughBoxes(c.w16, c.mat), 11.2),
-  anvil: prop((c) => buildAnvilBoxes(c.mat), 15),
-  bench: prop((c) => buildBenchBoxes(c.w16, c.mat), 8.6),
-};
-
-const isConcretePropKind = (kind: InteriorPropKind): kind is ConcretePropKind =>
-  Object.hasOwn(PROP_DEFINITIONS, kind);
-
-const propDefinition = (kind: InteriorPropKind): PropDefinition => {
-  if (!isConcretePropKind(kind)) throw new Error(`Unknown concrete interior prop: ${kind}`);
-  return PROP_DEFINITIONS[kind];
 };
 
 export const propSurfaceHeight16 = (kind: InteriorPropKind, mountOn?: MountSurface): number => {
@@ -426,12 +287,13 @@ export const compileInteriorProp = (
   seed: number,
   joins: JoinEdges = NO_JOINS,
 ): PropCompileResult => {
-  const definition = propDefinition(spec.kind);
-  const arch = spec.style_override ?? styleDna.furn;
+  const geometry = resolvePropGeometry(spec, styleDna.furn);
+  const { definition, style: arch, variant, poseSizeB, localSizeB } = geometry;
   const mat = materialsForStyle(arch, styleDna.mood);
   const organic = clamp01(spec.organic_jitter ?? styleDna.organic);
-  const [wB, dB] = spec.size ?? [1, 1];
+  const [wB, dB] = poseSizeB;
   const [w16, d16] = [wB * SUBVOXEL_UNITS_PER_BLOCK, dB * SUBVOXEL_UNITS_PER_BLOCK];
+  const localD16 = localSizeB[1] * SUBVOXEL_UNITS_PER_BLOCK;
   const tr = computeOrganicTransform(
     seed,
     spec.id,
@@ -449,7 +311,7 @@ export const compileInteriorProp = (
     tr.offset_z_16,
     tr.rotation_y_deg,
   );
-  const drafts = definition.build({ spec, w16, d16, mat, joins, style: arch, seed });
+  const drafts = variant.build({ spec, w16, d16: localD16, mat, joins, style: arch, seed });
   const boxes = [
     ...finalizeLocalBoxes(
       spec.id,
@@ -487,9 +349,10 @@ export const compileInteriorProps = (
   const custom_mounts: CustomPropMount[] = [];
   const hooks: PlayableInteriorHook[] = [];
   const surface_y_map = new Map<string, number>();
-  for (const spec of specs) {
-    const joins = detectNeighbors(spec, specs);
-    const res = compileInteriorProp(spec, styleDna, seed, joins);
+  const joinList = resolveInteriorPropJoins(specs, styleDna.furn);
+  for (let i = 0; i < specs.length; i += 1) {
+    const spec = specs[i]!;
+    const res = compileInteriorProp(spec, styleDna, seed, joinList[i]);
     boxes.push(...res.boxes);
     custom_mounts.push(...res.custom_mounts);
     hooks.push(...res.hooks);

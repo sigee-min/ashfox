@@ -23,7 +23,8 @@ import {
 } from './facingEnv';
 import type { InteriorBounds } from './occupancy';
 import { packCellKey } from '../tiles/voxelKey';
-import { DIRS_4, diningChairPoses } from './zoneRect';
+import { diningChairPoses } from './propFootprint';
+import { DIRS_4 } from './zoneRect';
 
 type CellOpenPredicate = (x: number, z: number) => boolean;
 

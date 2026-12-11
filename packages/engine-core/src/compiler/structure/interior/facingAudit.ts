@@ -19,7 +19,7 @@ import {
   type CellRect,
 } from './facingEnv';
 import type { CirculationSnapshot } from './solverPath';
-import { diningChairPoses } from './zoneRect';
+import { diningChairPoses } from './propFootprint';
 
 interface SemanticAuditGateResult {
   readonly id: string;

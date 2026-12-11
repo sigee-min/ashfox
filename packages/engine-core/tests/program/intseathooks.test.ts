@@ -11,7 +11,10 @@ import {
   compileInteriorProp,
   computeOrganicTransform,
 } from '../../src/compiler/structure/interior/props';
-import { diningChairPoses, snapRotateFacing } from '../../src/compiler/structure/interior/zoneRect';
+import {
+  diningChairPoses,
+  snapRotateFacing,
+} from '../../src/compiler/structure/interior/propFootprint';
 
 const ORGANIC_DNA: StyleDna = {
   arch: 'rustic',

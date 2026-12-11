@@ -20,7 +20,7 @@ import {
   generateInteriorSunShafts,
   generateTranslucentWindowPanes,
 } from '../../src/compiler/structure/interior/sunShaft';
-import { propFitsBounds } from '../../src/compiler/structure/interior/zoneRect';
+import { propFitsBounds } from '../../src/compiler/structure/interior/propFootprint';
 import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/mesh';
 import { northForwardInstanceYaw } from '../../src/compiler/structure/gridQuery';
 import { BatchStore } from '../../src/compiler/structure/mesh/batch';
