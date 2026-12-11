@@ -6,6 +6,11 @@ export const DEFAULT_CLOUD_ALTITUDE = 220;
 export const DEFAULT_ALPENGLOW = 0.25;
 export const DEFAULT_MIE_HALO = 0.34;
 export const DEFAULT_FOG_HEIGHT_FALLOFF = 0.01;
+/**
+ * Converts authored dimensionless `valley_mist.density` ([0, 1] strength ratio) into
+ * exponential extinction per meter (`m^-1`) for `ashfoxEvalAerialFog`.
+ */
+export const VALLEY_MIST_EXTINCTION_SCALE = 0.004;
 
 export interface WorldAtmoStageInput {
   readonly stage?: string;
@@ -130,7 +135,8 @@ export function resolveWorldAtmoStage(
     mieHalo: atmosphere?.mieHalo ?? DEFAULT_MIE_HALO,
     fogHeightFalloff: DEFAULT_FOG_HEIGHT_FALLOFF,
     valleyMistAltitude: atmosphere?.valleyMist?.altitude ?? 0,
-    valleyMistDensity: atmosphere?.valleyMist?.density ?? 0,
+    valleyMistDensity:
+      Math.max(0, atmosphere?.valleyMist?.density ?? 0) * VALLEY_MIST_EXTINCTION_SCALE,
   };
 }
 

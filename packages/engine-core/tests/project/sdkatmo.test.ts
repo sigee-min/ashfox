@@ -348,9 +348,26 @@ const verifyPhase5QualityAndAtmo = (exportsObj: Record<string, unknown>): void =
         alpenglow: 0.75,
         mieHalo: 0.42,
         clouds: { coverage: 0.58, altitude: 340 },
-        valleyMist: { altitude: 18, density: 0.011 },
+        valleyMist: { altitude: 18, density: 0.28 },
       },
     };
+    const resolveStage = exportsObj.resolveWorldAtmoStage as (
+      ws: unknown,
+      stage: string,
+      tuning: typeof WORLD_ATMO_TUNING,
+      atmo: unknown,
+    ) => { valleyMistAltitude: number; valleyMistDensity: number };
+    const resolvedMist = resolveStage(
+      (root.userData.worldMeta as { worldState: unknown }).worldState,
+      'noon',
+      WORLD_ATMO_TUNING,
+      (root.userData.worldMeta as { atmosphere: unknown }).atmosphere,
+    );
+    assert.equal(resolvedMist.valleyMistAltitude, 18);
+    assert.ok(
+      Math.abs(resolvedMist.valleyMistDensity - 0.28 * 0.004) < 1e-9,
+      `valleyMist.density ([0,1]) must scale to m^-1 extinction, got ${resolvedMist.valleyMistDensity}`,
+    );
     scene.add(root);
     const cam = new THREE.PerspectiveCamera(46, 1.6, 0.25, 4000);
     const atmo = createAtmo(
