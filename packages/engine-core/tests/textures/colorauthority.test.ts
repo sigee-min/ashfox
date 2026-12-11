@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { srgbChannelToLinear } from '@ashfox/internal-contracts';
 import { analyzeSpriteRaster } from '../../src/audit/sprite/stats';
 import { applySmoothOutline } from '../../src/compiler/sprite/outline';
+import { createTelemetryDraft } from '../../src/compiler/sprite/track';
 import {
   RAMP_PRESETS,
   expandRampFive,
@@ -188,4 +189,184 @@ for (let target = 0; target < 360; target += 15) {
       `${tile} seedInvariant horizon albedo must be seed-invariant`,
     );
   }
+}
+
+// #1202: selective outline memoizes color conversions per unique rounded source RGB within each pass.
+{
+  type AnyFn = (...args: unknown[]) => unknown;
+  const requireOklch = (): Record<string, unknown> => require('../../src/textures/oklch');
+  const requireColor = (): Record<string, unknown> => require('../../src/textures/color');
+
+  const makeOutlineCanvas = (size: number, rgba: Float32Array) => ({
+    width: size,
+    height: size,
+    stage: 'final' as const,
+    rgba,
+    pixelCtx: {
+      width: size,
+      height: size,
+      wrap: false,
+      shadeOnly: false,
+      silhouetteRgb: null,
+      ramps: new Map(),
+    },
+    evidence: null,
+    baseTones: null,
+    telemetry: createTelemetryDraft(),
+  });
+
+  const fillBlock = (
+    rgba: Float32Array,
+    size: number,
+    x0: number,
+    y0: number,
+    w: number,
+    h: number,
+    colorAt: (x: number, y: number) => readonly [number, number, number],
+  ): void => {
+    for (let y = y0; y < y0 + h; y += 1) {
+      for (let x = x0; x < x0 + w; x += 1) {
+        const [r, g, b] = colorAt(x, y);
+        rgba.set([r, g, b, 255], (y * size + x) * 4);
+      }
+    }
+  };
+
+  const countConversions = (
+    fn: () => void,
+  ): { readonly oklch: number; readonly parsed: number } => {
+    const oklchMod = requireOklch();
+    const colorMod = requireColor();
+    const origOklch = oklchMod.hexToOklch as AnyFn;
+    const origParse = colorMod.parseSurfaceColor as AnyFn;
+    let oklch = 0;
+    let parsed = 0;
+    oklchMod.hexToOklch = (...args: unknown[]) => {
+      oklch += 1;
+      return origOklch(...args);
+    };
+    colorMod.parseSurfaceColor = (...args: unknown[]) => {
+      parsed += 1;
+      return origParse(...args);
+    };
+    try {
+      fn();
+    } finally {
+      oklchMod.hexToOklch = origOklch;
+      colorMod.parseSurfaceColor = origParse;
+    }
+    return { oklch, parsed };
+  };
+
+  // 1. Repeated border pixels sharing a rounded source RGB convert OKLCH once and separate lit/shadow bias.
+  const size = 12;
+  const rgbaA = new Float32Array(size * size * 4);
+  fillBlock(rgbaA, size, 3, 3, 6, 6, (x, y) =>
+    (x + y) % 2 === 0 ? [120.4, 80.4, 40.4] : [119.6, 79.6, 39.6],
+  );
+  const canvasA = makeOutlineCanvas(size, rgbaA);
+  const countsA = countConversions(() =>
+    applySmoothOutline(
+      canvasA,
+      { id: 'edge', op: 'outline', mode: 'sel_out', strength: 2, inner_rim: false },
+      null,
+    ),
+  );
+  assert.equal(canvasA.telemetry.outlinePixels, 28);
+  assert.equal(countsA.oklch, 1);
+  assert.equal(countsA.parsed, 2);
+  const litEdge = Array.from(rgbaA.subarray((2 * size + 5) * 4, (2 * size + 5) * 4 + 4));
+  const shadowEdge = Array.from(rgbaA.subarray((9 * size + 5) * 4, (9 * size + 5) * 4 + 4));
+  assert.equal(litEdge[3], 255);
+  assert.equal(shadowEdge[3], 255);
+  assert.notDeepEqual(litEdge.slice(0, 3), shadowEdge.slice(0, 3));
+
+  // 2. Rounding and clamping boundaries collapse equal quantized colors and separate distinct ones.
+  const rgbaBounds = new Float32Array(18 * 18 * 4);
+  fillBlock(rgbaBounds, 18, 2, 2, 3, 3, (x) => (x === 2 ? [-12, 260, 0.4] : [0, 255, 0]));
+  fillBlock(rgbaBounds, 18, 7, 2, 3, 3, () => [120.4, 80, 40]);
+  fillBlock(rgbaBounds, 18, 12, 2, 3, 3, () => [120.5, 80, 40]);
+  const countsBounds = countConversions(() =>
+    applySmoothOutline(
+      makeOutlineCanvas(18, rgbaBounds),
+      { id: 'edge', op: 'outline', mode: 'sel_out', strength: 2, inner_rim: false },
+      null,
+    ),
+  );
+  assert.equal(countsBounds.oklch, 3);
+  assert.equal(countsBounds.parsed, 6);
+
+  // 3. Cache lifetime is scoped to each pass: repeat passes re-convert and different strengths differ.
+  const rgbaB = new Float32Array(size * size * 4);
+  fillBlock(rgbaB, size, 3, 3, 6, 6, () => [120, 80, 40]);
+  const countsB = countConversions(() =>
+    applySmoothOutline(
+      makeOutlineCanvas(size, rgbaB),
+      { id: 'edge', op: 'outline', mode: 'sel_out', strength: 2, inner_rim: false },
+      null,
+    ),
+  );
+  assert.equal(countsB.oklch, 1);
+  assert.deepEqual(Array.from(rgbaB.subarray((2 * size + 5) * 4, (2 * size + 5) * 4 + 4)), litEdge);
+
+  const rgbaLight = new Float32Array(size * size * 4);
+  fillBlock(rgbaLight, size, 3, 3, 6, 6, () => [195, 205, 220]);
+  applySmoothOutline(
+    makeOutlineCanvas(size, rgbaLight),
+    { id: 'edge', op: 'outline', mode: 'sel_out', strength: 1, inner_rim: false },
+    null,
+  );
+  const rgbaStrong = new Float32Array(size * size * 4);
+  fillBlock(rgbaStrong, size, 3, 3, 6, 6, () => [195, 205, 220]);
+  applySmoothOutline(
+    makeOutlineCanvas(size, rgbaStrong),
+    { id: 'edge', op: 'outline', mode: 'sel_out', strength: 3, inner_rim: false },
+    null,
+  );
+  const lightLit = Array.from(rgbaLight.subarray((2 * size + 5) * 4, (2 * size + 5) * 4 + 3));
+  const strongLit = Array.from(rgbaStrong.subarray((2 * size + 5) * 4, (2 * size + 5) * 4 + 3));
+  assert.notDeepEqual(strongLit, lightLit);
+
+  // 4. Inner rim shares the pass OKLCH cache, caches rim RGB, and respects the luma cutoff.
+  const rgbaRimS1 = new Float32Array(size * size * 4);
+  fillBlock(rgbaRimS1, size, 3, 3, 6, 6, () => [120, 80, 40]);
+  const canvasRimS1 = makeOutlineCanvas(size, rgbaRimS1);
+  const countsRimS1 = countConversions(() =>
+    applySmoothOutline(
+      canvasRimS1,
+      { id: 'edge', op: 'outline', mode: 'sel_out', strength: 1, inner_rim: true },
+      null,
+    ),
+  );
+  assert.equal(canvasRimS1.telemetry.hasRimHighlight, true);
+  assert.equal(countsRimS1.oklch, 1);
+  assert.equal(countsRimS1.parsed, 3);
+
+  const rgbaRimS2 = new Float32Array(size * size * 4);
+  fillBlock(rgbaRimS2, size, 3, 3, 6, 6, () => [120, 80, 40]);
+  const canvasRimS2 = makeOutlineCanvas(size, rgbaRimS2);
+  const countsRimS2 = countConversions(() =>
+    applySmoothOutline(
+      canvasRimS2,
+      { id: 'edge', op: 'outline', mode: 'sel_out', strength: 2, inner_rim: true },
+      null,
+    ),
+  );
+  assert.equal(canvasRimS2.telemetry.hasRimHighlight, true);
+  assert.equal(countsRimS2.oklch, 2);
+  assert.equal(countsRimS2.parsed, 3);
+
+  const rgbaRimBright = new Float32Array(size * size * 4);
+  fillBlock(rgbaRimBright, size, 3, 3, 6, 6, () => [168, 168, 168]);
+  const canvasRimBright = makeOutlineCanvas(size, rgbaRimBright);
+  const countsRimBright = countConversions(() =>
+    applySmoothOutline(
+      canvasRimBright,
+      { id: 'edge', op: 'outline', mode: 'sel_out', strength: 1, inner_rim: true },
+      null,
+    ),
+  );
+  assert.equal(canvasRimBright.telemetry.hasRimHighlight, false);
+  assert.equal(countsRimBright.oklch, 1);
+  assert.equal(countsRimBright.parsed, 2);
 }

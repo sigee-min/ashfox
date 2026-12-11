@@ -1,3 +1,4 @@
+import { clampByte } from '@ashfox/internal-contracts';
 import type { SpriteLayer } from '../../project/sprite/contract';
 import { parseSurfaceColor } from '../../textures/color';
 import {
@@ -6,12 +7,58 @@ import {
   relativeLuminance,
   SAFE_SHADOW_LUMA,
   shiftHueToward,
+  type OklchColor,
 } from '../../textures/oklch';
 import { blendPixelOver, blendPixelUnder } from './alpha';
 import { SILHOUETTE_RGB, type Canvas } from './canvas';
 import type { SpritePixelEvidence } from './contract';
 
 type OutlineLayer = Extract<SpriteLayer, { readonly op: 'outline' }>;
+type RgbTriple = readonly [number, number, number];
+
+interface OutlineColorCache {
+  readonly strength: number;
+  readonly oklch: Map<number, OklchColor>;
+  readonly selOut: Map<number, RgbTriple>;
+  readonly rim: Map<number, RgbTriple>;
+}
+
+const HEX_DIGITS = '0123456789abcdef';
+const LIT_BIAS_BIT = 0x1000000;
+
+const packRgb24 = (r: number, g: number, b: number): number =>
+  (clampByte(r) << 16) | (clampByte(g) << 8) | clampByte(b);
+
+const rgb24ToHex = (rgb24: number): string => {
+  const r = (rgb24 >>> 16) & 0xff;
+  const g = (rgb24 >>> 8) & 0xff;
+  const b = rgb24 & 0xff;
+  return (
+    '#' +
+    HEX_DIGITS[r >>> 4]! +
+    HEX_DIGITS[r & 15]! +
+    HEX_DIGITS[g >>> 4]! +
+    HEX_DIGITS[g & 15]! +
+    HEX_DIGITS[b >>> 4]! +
+    HEX_DIGITS[b & 15]!
+  );
+};
+
+const createOutlineColorCache = (strength: number): OutlineColorCache => ({
+  strength,
+  oklch: new Map(),
+  selOut: new Map(),
+  rim: new Map(),
+});
+
+const getCachedOklch = (cache: OutlineColorCache, rgb24: number): OklchColor => {
+  let cached = cache.oklch.get(rgb24);
+  if (cached === undefined) {
+    cached = hexToOklch(rgb24ToHex(rgb24));
+    cache.oklch.set(rgb24, cached);
+  }
+  return cached;
+};
 
 const outlineTargetHue = (h: number): readonly [number, number] => {
   if (h >= 40 && h < 115) return [46, 0.22];
@@ -20,28 +67,12 @@ const outlineTargetHue = (h: number): readonly [number, number] => {
   return [265, 0.18];
 };
 
-const selOutRgb = (
-  r: number,
-  g: number,
-  b: number,
-  strength: number,
-  lightBias: number,
-): readonly [number, number, number] => {
-  const hex =
-    '#' +
-    [r, g, b]
-      .map((v) =>
-        Math.max(0, Math.min(255, Math.round(v)))
-          .toString(16)
-          .padStart(2, '0'),
-      )
-      .join('');
-  const c = hexToOklch(hex);
+const computeSelOutRgb = (c: OklchColor, strength: number, lit: boolean): RgbTriple => {
   const anchorL = Math.min(0.68, c.l);
-  const drop = lightBias > 0 ? 0.18 + strength * 0.05 : 0.25 + strength * 0.06;
+  const drop = lit ? 0.18 + strength * 0.05 : 0.25 + strength * 0.06;
   const [target, pull] = outlineTargetHue(c.h);
   const hue = c.c < 0.02 ? 260 : shiftHueToward(c.h, target, pull);
-  const chroma = c.c < 0.02 ? 0.02 : Math.min(0.15, c.c * (lightBias > 0 ? 0.78 : 0.68));
+  const chroma = c.c < 0.02 ? 0.02 : Math.min(0.15, c.c * (lit ? 0.78 : 0.68));
   let l = Math.max(0.26, anchorL - drop);
   let outHex = oklchToHex({ l, c: chroma, h: hue });
   for (let i = 0; i < 8 && relativeLuminance(outHex) < SAFE_SHADOW_LUMA; i += 1) {
@@ -52,7 +83,24 @@ const selOutRgb = (
   return [rgb.r, rgb.g, rgb.b];
 };
 
-const darkOutlineRgb = (strength: number): readonly [number, number, number] =>
+const getCachedSelOutRgb = (
+  cache: OutlineColorCache,
+  r: number,
+  g: number,
+  b: number,
+  lit: boolean,
+): RgbTriple => {
+  const rgb24 = packRgb24(r, g, b);
+  const key = lit ? rgb24 | LIT_BIAS_BIT : rgb24;
+  let cached = cache.selOut.get(key);
+  if (cached === undefined) {
+    cached = computeSelOutRgb(getCachedOklch(cache, rgb24), cache.strength, lit);
+    cache.selOut.set(key, cached);
+  }
+  return cached;
+};
+
+const darkOutlineRgb = (strength: number): RgbTriple =>
   strength === 1 ? [58, 53, 68] : strength === 2 ? [50, 46, 60] : [44, 41, 54];
 
 const FORWARD_OFFSETS: readonly (readonly [number, number, number])[] = [
@@ -151,17 +199,28 @@ interface RimCell {
   readonly a: number;
 }
 
-const rgbToHex = (r: number, g: number, b: number): string =>
-  '#' +
-  [r, g, b]
-    .map((v) =>
-      Math.max(0, Math.min(255, Math.round(v)))
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('');
+const getCachedRimRgb = (cache: OutlineColorCache, rgb24: number, c: OklchColor): RgbTriple => {
+  let cached = cache.rim.get(rgb24);
+  if (cached === undefined) {
+    const nextHex = oklchToHex({
+      l: Math.min(0.92, c.l + 0.08),
+      c: c.c * 0.9,
+      h: shiftHueToward(c.h, 80, 0.12),
+    });
+    const rgb = parseSurfaceColor(nextHex);
+    cached = [rgb.r, rgb.g, rgb.b];
+    cache.rim.set(rgb24, cached);
+  }
+  return cached;
+};
 
-const computeRimCell = (rgba: Float32Array, w: number, x: number, y: number): RimCell | null => {
+const computeRimCell = (
+  rgba: Float32Array,
+  w: number,
+  x: number,
+  y: number,
+  cache: OutlineColorCache,
+): RimCell | null => {
   const i = y * w + x;
   const o = i * 4;
   const alpha = rgba[o + 3]! / 255;
@@ -171,24 +230,24 @@ const computeRimCell = (rgba: Float32Array, w: number, x: number, y: number): Ri
   const dnA = rgba[((y + 1) * w + x) * 4 + 3]! / 255;
   const rtA = rgba[(y * w + x + 1) * 4 + 3]! / 255;
   if ((upA >= 0.6 && leftA >= 0.6) || dnA < 0.7 || rtA < 0.7) return null;
-  const c = hexToOklch(rgbToHex(rgba[o]!, rgba[o + 1]!, rgba[o + 2]!));
+  const rgb24 = packRgb24(rgba[o]!, rgba[o + 1]!, rgba[o + 2]!);
+  const c = getCachedOklch(cache, rgb24);
   const limit = upA < 0.4 && leftA < 0.4 ? 0.78 : 0.68;
   if (c.l >= limit) return null;
-  const nextHex = oklchToHex({
-    l: Math.min(0.92, c.l + 0.08),
-    c: c.c * 0.9,
-    h: shiftHueToward(c.h, 80, 0.12),
-  });
-  const rgb = parseSurfaceColor(nextHex);
-  return { idx: i, r: rgb.r, g: rgb.g, b: rgb.b, a: 0.72 * alpha };
+  const [r, g, b] = getCachedRimRgb(cache, rgb24, c);
+  return { idx: i, r, g, b, a: 0.72 * alpha };
 };
 
-const applySmoothInnerRim = (canvas: Canvas, owner: SpritePixelEvidence | null): void => {
+const applySmoothInnerRim = (
+  canvas: Canvas,
+  owner: SpritePixelEvidence | null,
+  cache: OutlineColorCache,
+): void => {
   const { rgba, width: w, height: h } = canvas;
   const rimBuf: RimCell[] = [];
   for (let y = 1; y < h - 1; y += 1) {
     for (let x = 1; x < w - 1; x += 1) {
-      const cell = computeRimCell(rgba, w, x, y);
+      const cell = computeRimCell(rgba, w, x, y, cache);
       if (cell) rimBuf.push(cell);
     }
   }
@@ -203,22 +262,23 @@ const outlineColorAt = (
   rgba: Float32Array,
   w: number,
   layer: OutlineLayer,
+  cache: OutlineColorCache,
   x: number,
   y: number,
   srcIdx: number,
-): readonly [number, number, number] => {
+): RgbTriple => {
   if (layer.mode === 'dark') return darkOutlineRgb(layer.strength);
   const so = srcIdx * 4;
   const sx = srcIdx % w;
   const sy = (srcIdx - sx) / w;
-  const bias = x < sx || y < sy ? 1 : x > sx || y > sy ? -1 : 0;
-  return selOutRgb(rgba[so]!, rgba[so + 1]!, rgba[so + 2]!, layer.strength, bias);
+  return getCachedSelOutRgb(cache, rgba[so]!, rgba[so + 1]!, rgba[so + 2]!, x < sx || y < sy);
 };
 
 const blendOutlineCell = (
   canvas: Canvas,
   layer: OutlineLayer,
   owner: SpritePixelEvidence | null,
+  cache: OutlineColorCache,
   x: number,
   y: number,
   d: number,
@@ -233,7 +293,9 @@ const blendOutlineCell = (
   if (cov <= 0.01) return;
   if (canvas.telemetry) canvas.telemetry.outlinePixels += 1;
   const [or, og, ob] =
-    canvas.stage === 'silhouette' ? SILHOUETTE_RGB : outlineColorAt(rgba, w, layer, x, y, srcIdx);
+    canvas.stage === 'silhouette'
+      ? SILHOUETTE_RGB
+      : outlineColorAt(rgba, w, layer, cache, x, y, srcIdx);
   blendPixelUnder(rgba, i, or, og, ob, cov);
   if (canvas.evidence) {
     if (canvas.evidence[i] === null) canvas.evidence[i] = owner;
@@ -255,11 +317,12 @@ export const applySmoothOutline = (
   const { dist, nearest } = computeOuterChamferField(rgba, w, h);
   const scaleBias = w >= 128 ? 0.6 : 0;
   const thickness = (layer.strength === 1 ? 1.15 : layer.strength === 2 ? 1.65 : 2.35) + scaleBias;
+  const cache = createOutlineColorCache(layer.strength);
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
       const i = y * w + x;
-      blendOutlineCell(canvas, layer, owner, x, y, dist[i]!, nearest[i]!, thickness);
+      blendOutlineCell(canvas, layer, owner, cache, x, y, dist[i]!, nearest[i]!, thickness);
     }
   }
-  if (layer.inner_rim && canvas.stage === 'final') applySmoothInnerRim(canvas, owner);
+  if (layer.inner_rim && canvas.stage === 'final') applySmoothInnerRim(canvas, owner, cache);
 };
