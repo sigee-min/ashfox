@@ -9,6 +9,17 @@ import type { SpriteAuditGateResult, SpriteAuditInput } from './contract';
 import { nonTileEdgeDefinitionScore } from './metrics';
 import type { SpriteRasterStats } from './stats';
 
+/** Bind remediation to the exact metric that supplies its score and diagnostic. */
+export interface SpriteMetricSpec {
+  readonly metric: AuditSubmetric;
+  readonly fix: string;
+}
+
+export const spriteMetric = (
+  fix: string,
+  ...args: Parameters<typeof auditSubmetric>
+): SpriteMetricSpec => ({ metric: auditSubmetric(...args), fix });
+
 const coverageBounds = (profile: SpriteProfile): readonly [number, number] => {
   if (profile === 'tile') return [0.99, 1.0];
   if (profile === 'ui_9slice') return [0.4, 1.0];
@@ -219,10 +230,11 @@ export const evaluateProfileGates = (
 const uiNineSliceMetrics = (
   sprite: SpriteAuditInput,
   s: SpriteRasterStats,
-): readonly AuditSubmetric[] => {
+): readonly SpriteMetricSpec[] => {
   const ns = computeNineSliceCenterStats(sprite.raster, sprite.nineSlice);
   return [
-    auditSubmetric(
+    spriteMetric(
+      'Increase panel fill coverage while keeping nine-slice margins inside the canvas.',
       'sprite.coverage',
       'Panel Fill Mass',
       ramp(s.opaqueRatio, 0.4, 0.72),
@@ -231,7 +243,8 @@ const uiNineSliceMetrics = (
       0.85,
       `opaque=${(s.opaqueRatio * 100).toFixed(0)}%`,
     ),
-    auditSubmetric(
+    spriteMetric(
+      'Keep each stretch span uniform in color and opacity; confine ornaments to corner slice boxes.',
       'sprite.balance',
       'Nine-Slice Stretch Invariance',
       ns.uniformity,
@@ -240,7 +253,8 @@ const uiNineSliceMetrics = (
       0.9,
       `uniformity=${ns.uniformity.toFixed(2)}`,
     ),
-    auditSubmetric(
+    spriteMetric(
+      'Separate the panel frame from fill with clear value/hue contrast and define the rim with a clean outline.',
       'sprite.definition',
       'Frame & Rim Definition',
       Math.max(
@@ -258,8 +272,9 @@ const uiNineSliceMetrics = (
 const crosshairMetrics = (
   sprite: SpriteAuditInput,
   s: SpriteRasterStats,
-): readonly AuditSubmetric[] => [
-  auditSubmetric(
+): readonly SpriteMetricSpec[] => [
+  spriteMetric(
+    'Adjust reticle arm width and length for a readable footprint without filling the canvas.',
     'sprite.coverage',
     'Reticle Mass',
     ramp(s.opaqueRatio, 0.03, 0.12) * (1 - 0.5 * ramp(s.opaqueRatio, 0.45, 0.7)),
@@ -268,7 +283,8 @@ const crosshairMetrics = (
     0.18,
     `opaque=${(s.opaqueRatio * 100).toFixed(0)}%`,
   ),
-  auditSubmetric(
+  spriteMetric(
+    'Mirror reticle arms around the canvas center.',
     'sprite.balance',
     'Centered Symmetry',
     s.symmetryScore * (1 - ramp(s.centerOffset, 0.05, 0.25)),
@@ -277,7 +293,8 @@ const crosshairMetrics = (
     1.0,
     `sym=${s.symmetryScore.toFixed(2)}`,
   ),
-  auditSubmetric(
+  spriteMetric(
+    'Increase reticle contrast with a bright core or define the rim with a clean outline.',
     'sprite.definition',
     'Reticle Contrast & Rim',
     Math.max(nonTileEdgeDefinitionScore(sprite.telemetry, s), ramp(s.lumRange, 0.22, 0.55)),
@@ -291,8 +308,9 @@ const crosshairMetrics = (
 const hudBarMetrics = (
   sprite: SpriteAuditInput,
   s: SpriteRasterStats,
-): readonly AuditSubmetric[] => [
-  auditSubmetric(
+): readonly SpriteMetricSpec[] => [
+  spriteMetric(
+    'Adjust bar footprint to occupy enough canvas without crowding its edges.',
     'sprite.coverage',
     'Bar Footprint',
     ramp(s.opaqueRatio, 0.16, 0.4) * (1 - 0.4 * ramp(s.opaqueRatio, 0.82, 0.98)),
@@ -301,7 +319,8 @@ const hudBarMetrics = (
     0.55,
     `opaque=${(s.opaqueRatio * 100).toFixed(0)}%`,
   ),
-  auditSubmetric(
+  spriteMetric(
+    'Separate frame and fill with clear value/hue contrast; keep the bar centered.',
     'sprite.balance',
     'Frame/Fill Separation',
     ramp(s.frameFillSeparation, 0.08, 0.22) * (1 - ramp(s.centerOffset, 0.25, 0.75)),
@@ -310,7 +329,8 @@ const hudBarMetrics = (
     0.25,
     `sep=${s.frameFillSeparation.toFixed(2)}`,
   ),
-  auditSubmetric(
+  spriteMetric(
+    'Use a readable bevel or outline to define bar edges.',
     'sprite.definition',
     'Bevel & Outline Read',
     nonTileEdgeDefinitionScore(sprite.telemetry, s),
@@ -321,10 +341,11 @@ const hudBarMetrics = (
   ),
 ];
 
-const decalMetrics = (s: SpriteRasterStats): readonly AuditSubmetric[] => {
+const decalMetrics = (s: SpriteRasterStats): readonly SpriteMetricSpec[] => {
   const softRatio = s.softAlphaCount / Math.max(1, s.opaqueCount);
   return [
-    auditSubmetric(
+    spriteMetric(
+      'Adjust decal footprint to occupy enough canvas while retaining transparent space around edges.',
       'sprite.coverage',
       'Decal Footprint',
       ramp(s.opaqueRatio, 0.08, 0.25) * (1 - 0.4 * ramp(s.opaqueRatio, 0.72, 0.92)),
@@ -333,7 +354,8 @@ const decalMetrics = (s: SpriteRasterStats): readonly AuditSubmetric[] => {
       0.42,
       `opaque=${(s.opaqueRatio * 100).toFixed(0)}%`,
     ),
-    auditSubmetric(
+    spriteMetric(
+      'Keep decal centered and leave at least one transparent pixel at the canvas border.',
       'sprite.balance',
       'Zero-Clip Centering',
       (s.borderAlphaCount === 0 ? 1 : 0) * (1 - ramp(s.centerOffset, 0.25, 0.75)),
@@ -342,7 +364,8 @@ const decalMetrics = (s: SpriteRasterStats): readonly AuditSubmetric[] => {
       0,
       `borderClip=${s.borderAlphaCount}`,
     ),
-    auditSubmetric(
+    spriteMetric(
+      'Use 8-bit soft alpha falloff by feathering decal edges.',
       'sprite.definition',
       '8-Bit Soft Alpha Falloff',
       ramp(softRatio, 0.05, 0.35),
@@ -358,7 +381,7 @@ export const specialSilhouetteMetrics = (
   profile: SpriteProfile,
   sprite: SpriteAuditInput,
   s: SpriteRasterStats,
-): readonly AuditSubmetric[] | null => {
+): readonly SpriteMetricSpec[] | null => {
   if (profile === 'ui_9slice') return uiNineSliceMetrics(sprite, s);
   if (profile === 'crosshair') return crosshairMetrics(sprite, s);
   if (profile === 'hud_bar') return hudBarMetrics(sprite, s);

@@ -1,5 +1,4 @@
 import {
-  auditSubmetric,
   DEFAULT_AUDIT_THRESHOLD,
   gradeForAudit,
   ramp,
@@ -20,7 +19,13 @@ import {
 } from './contract';
 import { nonTileEdgeDefinitionScore } from './metrics';
 import { analyzeSpriteRaster, type SpriteRasterStats } from './stats';
-import { evaluateProfileGates, isCoverageValid, specialSilhouetteMetrics } from './profiles';
+import {
+  evaluateProfileGates,
+  isCoverageValid,
+  specialSilhouetteMetrics,
+  spriteMetric,
+  type SpriteMetricSpec,
+} from './profiles';
 
 const spriteGate = (
   id: SpriteAuditGateResult['id'],
@@ -127,30 +132,11 @@ const evaluateGates = (
   ...evaluateProfileGates(profile, sprite, s),
 ];
 
-const ITEM_SILHOUETTE_FIXES = [
-  'Adjust sprite scale/coverage to sit cleanly in canvas.',
-  'Center silhouette mass near canvas midpoint.',
-  'Add sel_out outline with optional inner_rim and smooth SDF edges.',
-] as const;
-
-const TILE_SILHOUETTE_FIXES = [
-  'Adjust sprite scale/coverage to sit cleanly in canvas.',
-  'Use seamless wrapping tile patterns.',
-  'Add structured brick/plank/voronoi/blotch layers.',
-] as const;
-
-const COLOR_FIXES = [
-  'Widen ramp contrast while keeping shadow luma >= 0.14.',
-  'Orient light from top_left/top for clear upper-vs-lower value read.',
-  'Use auto OKLCH hue-shifted ramps and multiple materials.',
-  'Keep cohesive palette clusters without muddy rainbow noise.',
-] as const;
-
 const silhouetteMetrics = (
   isTile: boolean,
   sprite: SpriteAuditInput,
   s: SpriteRasterStats,
-): readonly AuditSubmetric[] => {
+): readonly SpriteMetricSpec[] => {
   const fillScore = isTile
     ? ramp(s.opaqueRatio, 0.9, 1.0)
     : ramp(s.opaqueRatio, 0.14, 0.25) * (1 - 0.5 * ramp(s.opaqueRatio, 0.78, 0.98));
@@ -161,7 +147,8 @@ const silhouetteMetrics = (
     ? ramp(sprite.telemetry.authoredPatternPixels / Math.max(1, s.opaqueCount), 0.2, 0.9)
     : nonTileEdgeDefinitionScore(sprite.telemetry, s);
   return [
-    auditSubmetric(
+    spriteMetric(
+      'Adjust sprite scale/coverage to sit cleanly in canvas.',
       'sprite.coverage',
       isTile ? 'Tile Fill Completeness' : 'Silhouette Mass',
       fillScore,
@@ -170,7 +157,10 @@ const silhouetteMetrics = (
       isTile ? 1 : 0.45,
       `opaque=${(s.opaqueRatio * 100).toFixed(0)}%`,
     ),
-    auditSubmetric(
+    spriteMetric(
+      isTile
+        ? 'Use seamless wrapping tile patterns.'
+        : 'Center silhouette mass near canvas midpoint.',
       'sprite.balance',
       isTile ? 'Seamless Edge Continuity' : 'Canvas Centering',
       balanceScore,
@@ -179,7 +169,10 @@ const silhouetteMetrics = (
       0,
       isTile ? `seam=${s.wrapSeamJump.toFixed(3)}` : `offset=${s.centerOffset.toFixed(2)}`,
     ),
-    auditSubmetric(
+    spriteMetric(
+      isTile
+        ? 'Add structured brick/plank/voronoi/blotch layers.'
+        : 'Add sel_out outline with optional inner_rim and smooth SDF edges.',
       'sprite.definition',
       isTile ? 'Pattern Structure' : 'SDF Edge & Rim Definition',
       edgeScore,
@@ -202,21 +195,12 @@ const evaluateSilhouettePillar = (
   const isTile = profile === 'tile';
   const metrics =
     specialSilhouetteMetrics(profile, sprite, s) ?? silhouetteMetrics(isTile, sprite, s);
-  const score = round2(metrics.reduce((sum, m) => sum + m.score, 0));
-  return {
-    pillar: {
-      id: 'silhouette',
-      label: isTile ? 'Tile Framing & Seam' : 'Silhouette & Framing',
-      score,
-      maxScore: 35,
-      metrics,
-    },
-    deductions: buildDeductions(
-      'silhouette',
-      metrics,
-      isTile ? TILE_SILHOUETTE_FIXES : ITEM_SILHOUETTE_FIXES,
-    ),
-  };
+  return buildPillar(
+    'silhouette',
+    isTile ? 'Tile Framing & Seam' : 'Silhouette & Framing',
+    35,
+    metrics,
+  );
 };
 
 const computeHierarchyRatio = (profile: SpriteProfile, s: SpriteRasterStats): number => {
@@ -242,7 +226,8 @@ const evaluateColorPillar = (
   const economyRatio =
     ramp(s.quantizedColors, 4, 12) * (1 - 0.5 * ramp(s.quantizedColors, 64, 140));
   const metrics = [
-    auditSubmetric(
+    spriteMetric(
+      'Widen ramp contrast while keeping shadow luma >= 0.14.',
       'sprite.lumRange',
       'Luminance Contrast & Safe Darks',
       lumRatio,
@@ -251,7 +236,8 @@ const evaluateColorPillar = (
       0.4,
       `range=${s.lumRange.toFixed(2)}`,
     ),
-    auditSubmetric(
+    spriteMetric(
+      'Orient light from top_left/top for clear upper-vs-lower value read.',
       'sprite.hierarchy',
       'Value Hierarchy',
       hierarchyRatio,
@@ -260,7 +246,8 @@ const evaluateColorPillar = (
       0.08,
       `topBot=${s.topBottomContrast.toFixed(2)}`,
     ),
-    auditSubmetric(
+    spriteMetric(
+      'Use auto OKLCH hue-shifted ramps and multiple materials.',
       'sprite.hueShift',
       'OKLCH Hue Shift & Material Depth',
       hueRatio,
@@ -269,7 +256,8 @@ const evaluateColorPillar = (
       18,
       `hueShift=${s.hueShiftDegrees.toFixed(1)}deg`,
     ),
-    auditSubmetric(
+    spriteMetric(
+      'Keep cohesive palette clusters without muddy rainbow noise.',
       'sprite.paletteEconomy',
       'Palette Discipline',
       economyRatio,
@@ -279,11 +267,7 @@ const evaluateColorPillar = (
       `clusters=${s.quantizedColors}`,
     ),
   ];
-  const score = round2(metrics.reduce((sum, m) => sum + m.score, 0));
-  return {
-    pillar: { id: 'color', label: 'Color, Value & Hue Shift', score, maxScore: 35, metrics },
-    deductions: buildDeductions('color', metrics, COLOR_FIXES),
-  };
+  return buildPillar('color', 'Color, Value & Hue Shift', 35, metrics);
 };
 
 const evaluateSurfacePillar = (
@@ -308,7 +292,8 @@ const evaluateSurfacePillar = (
         0.5 * Math.max(patternRatio, ramp(sprite.telemetry.materialCount, 2, 3));
   const resFactor = sprite.raster.width >= 128 ? 1.0 : sprite.raster.width >= 64 ? 0.96 : 0.85;
   const metrics = [
-    auditSubmetric(
+    spriteMetric(
+      'Use clustered or directional grain instead of raw 1px noise.',
       'sprite.coherence',
       'Cluster Coherence',
       coherence,
@@ -317,7 +302,8 @@ const evaluateSurfacePillar = (
       0.96,
       `noise=${s.isolatedNoiseRate.toFixed(2)}`,
     ),
-    auditSubmetric(
+    spriteMetric(
+      'Combine layered SDF shapes, material models, and 128x128 canvas detail.',
       'sprite.craft',
       'SDF Layer & Material Craft',
       craftRatio * resFactor,
@@ -327,35 +313,39 @@ const evaluateSurfacePillar = (
       `layers=${sprite.telemetry.layerCount}, w=${sprite.raster.width}`,
     ),
   ];
-  const score = round2(metrics.reduce((sum, m) => sum + m.score, 0));
-  return {
-    pillar: { id: 'surface', label: 'Surface & SDF Craft', score, maxScore: 30, metrics },
-    deductions: buildDeductions('surface', metrics, [
-      'Use clustered or directional grain instead of raw 1px noise.',
-      'Combine layered SDF shapes, material models, and 128x128 canvas detail.',
-    ]),
-  };
+  return buildPillar('surface', 'Surface & SDF Craft', 30, metrics);
 };
 
-const buildDeductions = (
-  pillar: SpriteAuditPillarId,
-  metrics: readonly AuditSubmetric[],
-  fixes: readonly string[],
-): readonly SpriteAuditDeduction[] =>
-  metrics.flatMap((m, i) => {
-    const lost = round2(m.maxScore - m.score);
-    return lost < 0.5
-      ? []
-      : [
-          {
-            metricId: m.id,
-            pillar,
-            lostPoints: lost,
-            summary: `${m.label} (${m.detail})`,
-            fix: fixes[i]!,
-          },
-        ];
-  });
+const buildPillar = (
+  id: SpriteAuditPillarId,
+  label: string,
+  maxScore: number,
+  specs: readonly SpriteMetricSpec[],
+): {
+  readonly pillar: SpriteAuditPillarReport;
+  readonly deductions: readonly SpriteAuditDeduction[];
+} => {
+  const metrics: AuditSubmetric[] = [];
+  const deductions: SpriteAuditDeduction[] = [];
+  let score = 0;
+  for (const { metric, fix } of specs) {
+    metrics.push(metric);
+    score += metric.score;
+    const lost = round2(metric.maxScore - metric.score);
+    if (lost < 0.5) continue;
+    deductions.push({
+      metricId: metric.id,
+      pillar: id,
+      lostPoints: lost,
+      summary: `${metric.label} (${metric.detail})`,
+      fix,
+    });
+  }
+  return {
+    pillar: { id, label, score: round2(score), maxScore, metrics },
+    deductions,
+  };
+};
 
 /** Evaluate pure-CPU visual craft quality for a compiled Sprite v3 product. */
 export const evaluateSpriteQuality = (

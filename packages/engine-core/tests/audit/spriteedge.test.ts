@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { AuditSubmetric } from '../../src/audit/contract';
 import type { SpriteAuditInput } from '../../src/audit/sprite/contract';
 import { evaluateSpriteQuality } from '../../src/audit/sprite/evaluate';
 import type { SpriteProfile } from '../../src/project/sprite/contract';
@@ -135,3 +136,132 @@ for (const [profile, contrastScore, sparseScore] of [
     profile,
   );
 }
+
+// Keep non-silhouette craft deductions small so the ranked report exposes the
+// profile-specific deductions, even when some profile gates fail.
+const withCraft = (sprite: SpriteAuditInput): SpriteAuditInput => ({
+  ...sprite,
+  telemetry: { ...sprite.telemetry, layerCount: 6, materialCount: 3 },
+});
+
+const rectangle = (
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  paint: (x: number, y: number) => readonly [gray: number, alpha: number],
+): SpriteAuditInput => {
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const [gray, alpha] = paint(x, y);
+      pixels.set([gray, gray, gray, alpha], (y * size + x) * 4);
+    }
+  }
+  return withCraft(inputFor(pixels, (x1 - x0) * (y1 - y0)));
+};
+
+const panel = rectangle(4, 60, 8, 56, (x) => [x < 8 || x >= 56 ? 64 : 190, 255]);
+const splitPanel = rectangle(4, 60, 8, 56, (_, y) => [y < 32 ? 80 : 255, 255]);
+const weakContrast = rectangle(16, 48, 16, 48, (_, y) => [y < 32 ? 160 : 210, 255]);
+const offCenter = rectangle(4, 36, 16, 48, (_, y) => [y < 32 ? 255 : 80, 255]);
+const clipped = rectangle(0, 24, 16, 48, (_, y) => [y < 32 ? 255 : 80, 255]);
+
+const assertSilhouetteFixes = (
+  sprite: SpriteAuditInput,
+  profile: SpriteProfile,
+  expected: readonly (readonly [metricId: string, lostPoints: number, fix: RegExp])[],
+): void => {
+  const report = evaluateSpriteQuality(sprite, { profile });
+  const silhouette = report.pillars.find((pillar) => pillar.id === 'silhouette');
+  assert.ok(silhouette);
+  for (const [metricId, lostPoints, fix] of expected) {
+    const metric: AuditSubmetric | undefined = silhouette.metrics.find((m) => m.id === metricId);
+    const deduction = report.topDeductions.find((d) => d.metricId === metricId);
+    assert.ok(metric);
+    assert.ok(deduction, `${profile}: expected deduction for ${metric.label}`);
+    assert.equal(deduction.pillar, 'silhouette');
+    assert.equal(deduction.lostPoints, lostPoints);
+    assert.equal(deduction.summary, `${metric.label} (${metric.detail})`);
+    assert.match(deduction.fix, fix, `${profile}: ${metric.label}`);
+    // Remediation stays internal to the scoring specification, not report metrics.
+    assert.equal('fix' in metric, false);
+  }
+};
+
+assertSilhouetteFixes(withCraft(contrast), 'ui_9slice', [
+  ['sprite.coverage', 12, /panel.*fill/i],
+  ['sprite.balance', 11, /stretch.*uniform/i],
+]);
+assertSilhouetteFixes(splitPanel, 'ui_9slice', [['sprite.balance', 11, /stretch.*uniform/i]]);
+assertSilhouetteFixes(panel, 'ui_9slice', [['sprite.definition', 3.4, /frame.*rim/i]]);
+
+assertSilhouetteFixes(withCraft(contrast), 'crosshair', [
+  ['sprite.coverage', 7.67, /reticle.*(arm|footprint)/i],
+]);
+assertSilhouetteFixes(offCenter, 'crosshair', [['sprite.balance', 11, /mirror.*reticle.*center/i]]);
+assertSilhouetteFixes(weakContrast, 'crosshair', [
+  ['sprite.definition', 6.6, /reticle.*contrast.*rim/i],
+]);
+
+assertSilhouetteFixes(offCenter, 'hud_bar', [
+  ['sprite.coverage', 7.5, /bar.*footprint/i],
+  ['sprite.balance', 2.75, /frame.*fill.*contrast/i],
+  ['sprite.definition', 6.6, /bevel.*outline/i],
+]);
+assertSilhouetteFixes(weakContrast, 'hud_bar', [
+  ['sprite.balance', 9.58, /frame.*fill.*contrast/i],
+]);
+
+assertSilhouetteFixes(withCraft(contrast), 'decal', [
+  ['sprite.coverage', 12, /decal.*footprint/i],
+  ['sprite.definition', 12, /soft alpha.*falloff/i],
+]);
+assertSilhouetteFixes(clipped, 'decal', [
+  ['sprite.balance', 11, /decal.*center.*border/i],
+  ['sprite.definition', 12, /soft alpha.*falloff/i],
+]);
+
+// Generic item/icon and tile guidance must still be bound to the same metrics.
+for (const profile of ['item', 'icon'] as const) {
+  assertSilhouetteFixes(clipped, profile, [
+    ['sprite.coverage', 6.82, /Adjust sprite scale\/coverage/],
+    ['sprite.balance', 8.25, /Center silhouette mass/],
+    ['sprite.definition', 6.6, /Add sel_out outline/],
+  ]);
+}
+assertSilhouetteFixes(clipped, 'tile', [
+  ['sprite.coverage', 12, /Adjust sprite scale\/coverage/],
+  ['sprite.balance', 11, /Use seamless wrapping tile patterns/],
+  ['sprite.definition', 12, /Add structured brick\/plank\/voronoi\/blotch layers/],
+]);
+
+// A fully feathered footprint removes the alpha deduction, not just its text.
+const feathered = rectangle(16, 48, 16, 48, (x, y) => [
+  y < 32 ? 255 : 80,
+  x < 20 || x >= 44 || y < 20 || y >= 44 ? 128 : 255,
+]);
+assert.equal(definition(feathered, 'decal'), 12);
+assert.ok(
+  !evaluateSpriteQuality(feathered, { profile: 'decal' }).topDeductions.some(
+    (d) => d.metricId === 'sprite.definition',
+  ),
+);
+
+// The existing inclusive half-point deduction threshold is independent of the
+// guidance text. Vary one translucent texel on a 1,200-pixel decal footprint.
+const alphaBoundary = (softPixels: number) =>
+  rectangle(12, 52, 17, 47, (x, y) => [
+    y < 32 ? 255 : 80,
+    (y - 17) * 40 + x - 12 < softPixels ? 128 : 255,
+  ]);
+assertSilhouetteFixes(alphaBoundary(405), 'decal', [
+  ['sprite.definition', 0.5, /soft alpha.*falloff/i],
+]);
+const belowDeduction = alphaBoundary(406);
+assert.equal(definition(belowDeduction, 'decal'), 11.53);
+assert.ok(
+  !evaluateSpriteQuality(belowDeduction, { profile: 'decal' }).topDeductions.some(
+    (d) => d.metricId === 'sprite.definition',
+  ),
+);
