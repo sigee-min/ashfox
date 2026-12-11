@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { mock } from 'node:test';
 import ts from 'typescript';
 import * as THREE from 'three';
 import {
@@ -11,6 +12,7 @@ import {
 } from '../../src/index';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 import { bleedTransparentRgb, createCanonicalRaster } from '../../src/compiler/sprite/raster';
+import { encodeCanonicalPng } from '../../src/textures/textureRecipe/png';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -100,14 +102,98 @@ if (sliced.ok) {
   assert.ok(edges > 0, 'panel has transparent edge texels');
 }
 
-// #R5-8: the preview keeps every channel, including translucent alpha.
-const soft = createCanonicalRaster(2, 1, new Uint8Array([10, 20, 30, 255, 40, 50, 60, 96]));
-const preview = decodePngBytesRgba(spritePreviewPng(soft, 2));
-assert.ok(preview);
-assert.equal(preview.width, 4);
-assert.equal(preview.height, 2);
-assert.deepEqual([...preview.rgba.subarray(8, 16)], [40, 50, 60, 96, 40, 50, 60, 96]);
-assert.deepEqual([...preview.rgba.subarray(16, 20)], [10, 20, 30, 255]);
+// Preview scaling preserves all channels, including translucent alpha and RGB under alpha zero.
+const softTexels = [
+  [10, 20, 30, 255],
+  [40, 50, 60, 96],
+  [70, 80, 90, 0],
+  [91, 81, 71, 1],
+  [61, 51, 41, 254],
+  [31, 21, 11, 128],
+];
+const soft = createCanonicalRaster(3, 2, new Uint8Array(softTexels.flat()));
+for (const scale of [1, 2, 3, 32]) {
+  const width = soft.width * scale;
+  const height = soft.height * scale;
+  const expected = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const source = Math.floor(y / scale) * soft.width + Math.floor(x / scale);
+      expected.set(softTexels[source]!, (y * width + x) * 4);
+    }
+  }
+  const png = spritePreviewPng(soft, scale);
+  const preview = decodePngBytesRgba(png);
+  assert.ok(preview);
+  assert.equal(preview.width, width);
+  assert.equal(preview.height, height);
+  assert.equal(Buffer.compare(preview.rgba, expected), 0, `RGBA at scale ${scale}`);
+  const expectedPng = encodeCanonicalPng(createCanonicalRaster(width, height, expected));
+  assert.equal(Buffer.compare(png, expectedPng), 0, `PNG at scale ${scale}`);
+}
+for (const scale of [0, 1.5, 32.5, 33, NaN, Infinity]) {
+  assert.throws(() => spritePreviewPng(soft, scale), new RangeError('Scale must be 1..32.'));
+}
+
+for (const [width, height] of [
+  [128, 1],
+  [1, 128],
+] as const) {
+  const raster = createCanonicalRaster(width, height, new Uint8Array(width * height * 4));
+  const png = Buffer.from(spritePreviewPng(raster, 32));
+  assert.equal(png.readUInt32BE(16), width * 32);
+  assert.equal(png.readUInt32BE(20), height * 32);
+}
+for (const [width, height] of [
+  [129, 1],
+  [1, 129],
+] as const) {
+  const raster = createCanonicalRaster(width, height, new Uint8Array(width * height * 4));
+  assert.throws(
+    () => spritePreviewPng(raster, 32),
+    new RangeError('Canonical texture dimensions must be safe integers from 1 to 4096.'),
+  );
+}
+
+const verifyPreviewRowCopies = (): void => {
+  const sourceSize = 32;
+  const scale = 32;
+  const raster = createCanonicalRaster(
+    sourceSize,
+    sourceSize,
+    new Uint8Array(sourceSize * sourceSize * 4),
+  );
+  const subarray = Uint8Array.prototype.subarray;
+  const viewSpy = mock.method(
+    Uint8Array.prototype,
+    'subarray',
+    function (this: Uint8Array, start?: number, end?: number) {
+      if (this.byteLength === raster.rgba.length && start !== undefined && end === start + 4) {
+        assert.fail('Preview scaling requested a per-pixel RGBA view');
+      }
+      return subarray.call(this, start, end);
+    },
+  );
+  const rowCopy = mock.method(Uint8Array.prototype, 'copyWithin');
+  try {
+    spritePreviewPng(raster, scale);
+    const rowBytes = sourceSize * scale * 4;
+    const copies = rowCopy.mock.calls;
+    assert.equal(copies.length, sourceSize * (scale - 1));
+    for (const {
+      arguments: [target, start, end],
+    } of copies) {
+      assert.equal(end! - start, rowBytes);
+      assert.equal(start % (rowBytes * scale), 0);
+      assert.equal(target % rowBytes, 0);
+      assert.ok(target >= end! && target < start + rowBytes * scale);
+    }
+  } finally {
+    rowCopy.mock.restore();
+    viewSpy.mock.restore();
+  }
+};
+verifyPreviewRowCopies();
 
 // #R5-5 / #R5-6: generated SDKs apply filter, pixelsPerUnit, 9-slice and the atlas UV origin.
 const sources = Object.fromEntries(
