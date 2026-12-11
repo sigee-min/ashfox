@@ -118,6 +118,16 @@ world ambient_only {
       poi.position[2],
     ]);
   }
+  assert.equal(
+    emitters.some((e) => e.preset === 'chimney_smoke'),
+    false,
+  );
+  const terrainLife = createWorldLifeController(new THREE.Group(), life, {
+    proxies: false,
+    puffs: 4,
+  });
+  assert.equal(terrainLife.group.getObjectByName('ashfoxWorldSmoke'), undefined);
+  terrainLife.dispose();
   const doc = JSON.parse(buildWorldManifestJson(w, [], false, []));
   readWorldManifest(doc);
   assert.deepEqual(doc.worldState.life.ambientEmitters, emitters);
@@ -363,6 +373,58 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
     ),
   );
   life.dispose();
+  const plazaSettlement: WorldCompiledSettlement = {
+    ...settlement,
+    village: {
+      plan: 'plaza_ring',
+      center: 'hearth',
+      dressing: 'low',
+      plazaCenter: [0, 0],
+      plazaRadius: 10,
+      plazaElevation: 10,
+      lanes: [],
+      plinths: [],
+      exclusionMasks: [],
+      props: [
+        {
+          id: 'plaza_hearth',
+          kind: 'hearth',
+          asset: 'village_hearth',
+          position: [4, 10, 4],
+          facingDeg: 0,
+          scale: 1,
+          emitsLight: true,
+        },
+      ],
+    },
+  };
+  const plazaSmoke = collectAmbientEmitters({
+    ambient,
+    heightfield,
+    settlements: [plazaSettlement],
+    buildingsBySettlement: new Map([[settlement.name, buildings]]),
+    sunShafts: [],
+    weatherPresets: [],
+    pois: [
+      {
+        name: 'authored_hearth',
+        asset: 'village_hearth',
+        position: [20, 10, 20],
+        facingDeg: 0,
+        scale: 1,
+      },
+    ],
+    scatters: [],
+  }).filter((e) => e.preset === 'chimney_smoke');
+  assert.deepEqual(
+    plazaSmoke.map((e) => [e.seed, e.radius, e.position]),
+    [
+      ['smoke_fixtures_wide_1', 1.05, [-12, 14.2, -12]],
+      ['smoke_fixtures_forge_1', 0.35, [0, 14.2, 0]],
+      ['smoke_fixtures_open_1', 0.35, [12, 11.4, 12]],
+      ['smoke_fixtures_plaza_hearth', 0.35, [4, 10.9, 4]],
+    ],
+  );
 };
 
 const MAIN_PUFFS: readonly number[] = [

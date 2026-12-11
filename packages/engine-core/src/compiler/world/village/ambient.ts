@@ -128,11 +128,7 @@ const openFireVents = (grid: Grid, fires: readonly PlayableLight[]): readonly Ve
   const [ox, oy, oz] = structureFrameOffset(grid);
   const vents: Vent[] = [];
   for (const { position: at } of fires) {
-    const [x, y, z] = [at[0] - ox, at[1] - oy, at[2] - oz].map(Math.floor) as [
-      number,
-      number,
-      number,
-    ];
+    const [x, y, z] = [Math.floor(at[0] - ox), Math.floor(at[1] - oy), Math.floor(at[2] - oz)];
     if (columnTop(grid, x, z) > y) continue;
     if (vents.some((v) => Math.hypot(v.at[0] - at[0], v.at[2] - at[2]) < FIRE_SPACING_M)) continue;
     vents.push({ at: [at[0], at[1] + 0.4, at[2]], radius: 0.35 });
@@ -184,8 +180,10 @@ const collectPropEmitters = (
   lightRef: string | undefined,
   ambient: ResolvedWorldAmbient,
   out: WorldAmbientEmitter[],
+  allowSmoke = false,
 ): void => {
   for (const { preset, offset } of ambient.propRules[prop.asset] ?? []) {
+    if (!allowSmoke && preset === 'chimney_smoke') continue;
     const [x, y, z] = offset;
     const point = {
       shape: 'point' as const,
@@ -371,7 +369,7 @@ const emitFlowerRegions = (
 };
 const collectSettlementEffects = (
   ctx: AmbientCollectContext,
-  attach: (prop: PropPose, key: string, lightRef?: string) => void,
+  attach: (prop: PropPose, key: string, lightRef?: string, allowSmoke?: boolean) => void,
   out: WorldAmbientEmitter[],
 ): void => {
   const { ambient } = ctx;
@@ -382,6 +380,7 @@ const collectSettlementEffects = (
         prop,
         `${s.name}_${prop.id}`,
         prop.emitsLight ? `light_${s.name}_${prop.id}` : undefined,
+        true,
       );
   }
 };
@@ -399,8 +398,8 @@ const collectPlacedEffects = (
     if (!FLOWERING_ASSETS.has(asset)) return;
     addBoundsPoint(flowers, chunkKey(hf, prop.position[0], prop.position[2]), ...prop.position);
   };
-  const attach = (prop: PropPose, key: string, lightRef?: string): void => {
-    collectPropEmitters(prop, key, lightRef, ambient, out);
+  const attach = (prop: PropPose, key: string, lightRef?: string, allowSmoke = false): void => {
+    collectPropEmitters(prop, key, lightRef, ambient, out, allowSmoke);
     flower(prop);
   };
   collectSettlementEffects(ctx, attach, out);
