@@ -25,32 +25,8 @@ function defineBlock(entries: readonly (readonly [string, string])[]): string {
   return entries.map(([name, val]) => `#define ${name} ${val}`).join('\n') + '\n';
 }
 
-function buildSkyTuningHeader(atmo: AtmoTuningSpec): string {
-  return defineBlock([
-    ['ASHFOX_RAYLEIGH_ZENITH_POWER', fmtFloat(atmo.rayleighZenithPower)],
-    ['ASHFOX_HORIZON_HAZE_FALLOFF', fmtFloat(atmo.horizonHazeFalloff)],
-    ['ASHFOX_HORIZON_HAZE_STRENGTH', fmtFloat(atmo.horizonHazeStrength)],
-    ['ASHFOX_MIE_ANISOTROPY', fmtFloat(atmo.mieAnisotropy)],
-    ['ASHFOX_MIE_GLOW_STRENGTH', fmtFloat(atmo.mieGlowStrength)],
-    ['ASHFOX_SUN_HALO_WIDE_POWER', fmtFloat(atmo.sunHaloWidePower)],
-    ['ASHFOX_SUN_HALO_WIDE_GAIN', fmtFloat(atmo.sunHaloWideGain)],
-    ['ASHFOX_SUN_HALO_CORE_POWER', fmtFloat(atmo.sunHaloCorePower)],
-    ['ASHFOX_SUN_HALO_CORE_GAIN', fmtFloat(atmo.sunHaloCoreGain)],
-    ['ASHFOX_CLOUD_LAYER1_SCALE', fmtFloat(atmo.cloudLayer1Scale)],
-    ['ASHFOX_CLOUD_LAYER2_SCALE', fmtFloat(atmo.cloudLayer2Scale)],
-    ['ASHFOX_CLOUD_SPEED_X', fmtFloat(atmo.cloudSpeedX)],
-    ['ASHFOX_CLOUD_SPEED_Z', fmtFloat(atmo.cloudSpeedZ)],
-    ['ASHFOX_CLOUD_SPEED2_X', fmtFloat(atmo.cloudSpeedX * 1.45)],
-    ['ASHFOX_CLOUD_SPEED2_Z', fmtFloat(atmo.cloudSpeedZ * 0.8)],
-    ['ASHFOX_CLOUD_WARM_TOP_MIX', fmtFloat(atmo.cloudWarmTopMix)],
-    ['ASHFOX_CLOUD_SHADE_MIX', fmtFloat(atmo.cloudShadeMix)],
-    ['ASHFOX_CLOUD_HORIZON_FADE_MIN', fmtFloat(atmo.cloudHorizonFadeMin)],
-    ['ASHFOX_CLOUD_HORIZON_FADE_MAX', fmtFloat(atmo.cloudHorizonFadeMax)],
-    ['ASHFOX_CLOUD_DENSITY_OPACITY', fmtFloat(atmo.cloudDensityOpacity)],
-    ['ASHFOX_SUN_DISC_INNER_COS', fmtFloat(atmo.sunDiscInnerCos)],
-    ['ASHFOX_SUN_DISC_OUTER_COS', fmtFloat(atmo.sunDiscOuterCos)],
-    ['ASHFOX_SUN_DISC_INTENSITY', fmtFloat(atmo.sunDiscIntensity)],
-  ]);
+function buildSkyTuningHeader(_atmo: AtmoTuningSpec): string {
+  return '';
 }
 
 function buildWaterTuningHeader(water: WaterTuningSpec, atmo: AtmoTuningSpec): string {

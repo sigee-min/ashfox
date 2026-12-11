@@ -23,32 +23,7 @@ const gdDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
   pairs.map(([k, v]) => `#define ${k} ${v}`).join('\n');
 
 export const buildGodotSkyDefines = (): string =>
-  gdDefineBlock([
-    ['ASHFOX_SKY_CLOUD_COVERAGE', A.cloudCoverage.toFixed(2)],
-    ['ASHFOX_SKY_RAYLEIGH_ZENITH_POWER', f(A.rayleighZenithPower)],
-    ['ASHFOX_SKY_HORIZON_HAZE_FALLOFF', f(A.horizonHazeFalloff)],
-    ['ASHFOX_SKY_HORIZON_HAZE_STRENGTH', f(A.horizonHazeStrength)],
-    ['ASHFOX_SKY_MIE_ANISOTROPY', f(A.mieAnisotropy)],
-    ['ASHFOX_SKY_MIE_GLOW_STRENGTH', f(A.mieGlowStrength)],
-    ['ASHFOX_SKY_SUN_HALO_WIDE_POWER', f(A.sunHaloWidePower)],
-    ['ASHFOX_SKY_SUN_HALO_WIDE_GAIN', f(A.sunHaloWideGain)],
-    ['ASHFOX_SKY_SUN_HALO_CORE_POWER', f(A.sunHaloCorePower)],
-    ['ASHFOX_SKY_SUN_HALO_CORE_GAIN', f(A.sunHaloCoreGain)],
-    ['ASHFOX_SKY_CLOUD_LAYER1_SCALE', f(A.cloudLayer1Scale)],
-    ['ASHFOX_SKY_CLOUD_SPEED_X', f(A.cloudSpeedX)],
-    ['ASHFOX_SKY_CLOUD_SPEED_Z', f(A.cloudSpeedZ)],
-    ['ASHFOX_SKY_CLOUD_WARM_TOP_MIX', f(A.cloudWarmTopMix)],
-    ['ASHFOX_SKY_CLOUD_SHADE_MIX', f(A.cloudShadeMix)],
-    ['ASHFOX_SKY_CLOUD_LAYER2_SCALE', f(A.cloudLayer2Scale)],
-    ['ASHFOX_SKY_CLOUD_SPEED_X2', f(A.cloudSpeedX * 1.45)],
-    ['ASHFOX_SKY_CLOUD_SPEED_Z2', f(A.cloudSpeedZ * 0.8)],
-    ['ASHFOX_SKY_CLOUD_HORIZON_FADE_MIN', f(A.cloudHorizonFadeMin)],
-    ['ASHFOX_SKY_CLOUD_HORIZON_FADE_MAX', f(A.cloudHorizonFadeMax)],
-    ['ASHFOX_SKY_CLOUD_DENSITY_OPACITY', f(A.cloudDensityOpacity)],
-    ['ASHFOX_SKY_SUN_DISC_INNER_COS', f(A.sunDiscInnerCos)],
-    ['ASHFOX_SKY_SUN_DISC_OUTER_COS', f(A.sunDiscOuterCos)],
-    ['ASHFOX_SKY_SUN_DISC_INTENSITY', f(A.sunDiscIntensity)],
-  ]);
+  gdDefineBlock([['ASHFOX_SKY_CLOUD_COVERAGE', '0.32']]);
 
 type DefinePair = readonly [string, string];
 
@@ -160,7 +135,7 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_ATMO_CSM_MAX_FAR: float = ${f(A.csmMaxFar)}`,
     `const ASHFOX_ATMO_SUN_NIGHT_INTENSITY: float = ${f(A.sunNightIntensity)}`,
     `const ASHFOX_ATMO_SUN_DAY_INTENSITY: float = ${f(A.sunDayIntensity)}`,
-    `const ASHFOX_ATMO_CLOUD_COVERAGE: float = ${f(A.cloudCoverage)}`,
+    `const ASHFOX_ATMO_CLOUD_COVERAGE: float = 0.32`,
     `const ASHFOX_UW_TINT_COLOR := Color(${uwTint})`,
     `const ASHFOX_ENCOUNTER_SEED_MIX: int = 0x${ENCOUNTER_SEED_MIX.toString(16).toUpperCase()}`,
     `const ASHFOX_ENCOUNTER_XA: int = ${xa}`,

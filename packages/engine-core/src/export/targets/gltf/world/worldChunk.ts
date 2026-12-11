@@ -231,6 +231,7 @@ const worldAtmosphereRecord = (look: ResolvedLook): WorldAtmosphereWire => ({
   sunAzimuthDeg: look.sun.azimuthDeg,
   fogColor: look.fog.color,
   fogDensity: look.fog.density,
+  fogHeightFalloff: look.fog.heightFalloff,
   clouds: look.clouds,
   ...(look.valleyMist ? { valleyMist: look.valleyMist } : {}),
   alpenglow: look.sky.alpenglow,

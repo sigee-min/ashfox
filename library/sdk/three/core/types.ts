@@ -9,6 +9,7 @@ import type {
 } from './spriteTypes';
 import type { AshfoxWorldHandle, AshfoxWorldLoadOptions } from './worldTypes';
 import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/gameManifest';
+import type { LookQualityTier } from '../../spec/look';
 
 type AshfoxCueKind = 'vfx' | 'sound' | 'event';
 
@@ -216,6 +217,7 @@ export interface AshfoxRuntimeOptions {
   readonly onDiagnostic?: (diagnostic: AshfoxRuntimeDiagnostic) => void;
   readonly createMediaElement?: (url: string) => HTMLMediaElement;
   readonly textureLoader?: AshfoxTextureLoaderLike;
+  readonly quality?: LookQualityTier;
 }
 
 export interface AshfoxRuntimeStats {

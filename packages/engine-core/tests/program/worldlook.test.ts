@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import * as THREE from 'three';
+import { createAshfoxWorldAtmosphere as createAtmo } from '../../../../library/sdk/three/adapters/v185';
 import { LOOK_PRESET_IDS, LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import { WORLD_TIME_STAGES } from '../../../../library/sdk/spec/worldManifest';
 import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
+import type { WorldProduct } from '../../src/compiler/world';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
@@ -49,23 +52,66 @@ const expectWorldError = (
   });
 };
 
+const verifyFogBinding = (
+  product: WorldProduct,
+  manifest: ReturnType<typeof readWorldManifest>,
+) => {
+  assert.equal(manifest.atmosphere?.fogHeightFalloff, product.look.fog.heightFalloff);
+  const scene = new THREE.Scene();
+  const root = new THREE.Group();
+  root.userData.worldMeta = { ...manifest, worldState: product.worldState };
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+  root.add(mesh);
+  const atmo = createAtmo(scene);
+  atmo.attach(root);
+  const shader = { ...THREE.ShaderLib.standard, uniforms: {} as Record<string, THREE.IUniform> };
+  mesh.material.onBeforeCompile(
+    shader as THREE.WebGLProgramParametersWithUniforms,
+    {} as THREE.WebGLRenderer,
+  );
+  assert.equal(shader.uniforms.uAerialHeightFalloff?.value, product.look.fog.heightFalloff);
+  const fogIndex = shader.fragmentShader.indexOf('mix(gl_FragColor.rgb, vAshfoxAerial.rgb');
+  assert.ok(
+    fogIndex >= 0 && fogIndex < shader.fragmentShader.indexOf('#include <tonemapping_fragment>'),
+    'linear aerial radiance composites before tonemapping',
+  );
+  const sky = scene.getObjectByName('ashfoxWorldSky') as THREE.Mesh<
+    THREE.BufferGeometry,
+    THREE.ShaderMaterial
+  >;
+  assert.equal(shader.uniforms.uAerialAlpenglow?.value, sky.material.uniforms.uAlpenglow?.value);
+  assert.equal(shader.uniforms.uAerialMieHalo?.value, sky.material.uniforms.uMieHalo?.value);
+  assert.deepEqual(shader.uniforms.uAerialZenith?.value, sky.material.uniforms.uZenith?.value);
+  assert.deepEqual(shader.uniforms.uAerialHorizon?.value, sky.material.uniforms.uHorizon?.value);
+  assert.deepEqual(shader.uniforms.uAerialSunDir?.value, sky.material.uniforms.uSunDir?.value);
+  assert.deepEqual(shader.uniforms.uAerialSunColor?.value, sky.material.uniforms.uSunColor?.value);
+  atmo.dispose();
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+};
+
 // AC 3: every std preset compiles a minimal world whose manifest `atmosphere` record validates
 // against the closed schema, and whose time stages cover all 4 canonical stages.
+const falloffs = new Set<number>();
 for (const id of LOOK_PRESET_IDS) {
   const unit = parseWorldSource(world(`  look { preset = ${id}; }`, `look_${id}`), `${id}.ashfox`);
   const product = compileWithStdLook(unit);
   assert.equal(product.look.preset, id);
+  falloffs.add(product.look.fog.heightFalloff);
   const manifest = readWorldManifest(
     JSON.parse(buildWorldManifestJson(product, [], false, [])) as unknown,
   );
   assert.equal(manifest.atmosphere?.preset, id);
   assert.equal(manifest.atmosphere?.mieHalo, product.look.sky.mieHalo);
+  verifyFogBinding(product, manifest);
   assert.deepEqual(
     deriveTimeStages(product.look).map((s) => s.stage),
     [...WORLD_TIME_STAGES],
   );
   assert.equal(product.worldState.defaultStage, product.look.anchorStage);
 }
+
+assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff is distinct');
 
 // The `atmosphere` record is closed: an unknown or missing field fails the manifest read.
 {
@@ -79,6 +125,9 @@ for (const id of LOOK_PRESET_IDS) {
   reject({ ...doc.atmosphere, clouds: { ...doc.atmosphere.clouds, layers: 2 } }, /clouds/);
   const { alpenglow: _drop, ...withoutAlpenglow } = doc.atmosphere;
   reject(withoutAlpenglow, /alpenglow/);
+  const { fogHeightFalloff: _falloff, ...withoutFalloff } = doc.atmosphere;
+  reject(withoutFalloff, /fogHeightFalloff/);
+  reject({ ...doc.atmosphere, fogHeightFalloff: -1 }, /fogHeightFalloff/);
 }
 
 // golden_hour carries the retired golden-hour light table exactly (byte-identical outputs).
@@ -161,7 +210,8 @@ for (const id of LOOK_PRESET_IDS) {
     .split('\n  }\n')[0]!
     .replace('GoldenHour', 'Dusk')
     .replace('zenith: color = #485c8c;', 'zenith: color = #20304a;')
-    .replace('cloud_coverage: ratio = 0.4;', 'cloud_coverage: ratio = 40%;');
+    .replace('cloud_coverage: ratio = 0.4;', 'cloud_coverage: ratio = 40%;')
+    .replace('fog_height_falloff: ratio = 0.012;', 'fog_height_falloff: ratio = 0.023;');
   const modulePath = 'assets/module/mylook.ashfox';
   const worldPath = 'assets/worlds/dusk_vale.ashfox';
   const moduleSource = `ashfox 1\nmodule mylook {\n${dusk}\n  }\n}\n`;
@@ -183,6 +233,11 @@ for (const id of LOOK_PRESET_IDS) {
   assert.equal(prepared.world.look.preset, 'mylook.Dusk');
   assert.deepEqual(prepared.world.look.sky.zenithRgb, [0x20, 0x30, 0x4a]);
   assert.equal(prepared.world.look.fog.density, 0.003);
+  assert.equal(prepared.world.look.fog.heightFalloff, 0.023);
+  verifyFogBinding(
+    prepared.world,
+    readWorldManifest(JSON.parse(buildWorldManifestJson(prepared.world, [], false, []))),
+  );
   assert.equal(prepared.world.look.clouds.coverage, 0.4);
   assert.equal(prepared.world.look.anchorStage, 'golden_hour');
   assert.equal(prepared.unit.entryImports.length, 0, 'the look import is not a structure');

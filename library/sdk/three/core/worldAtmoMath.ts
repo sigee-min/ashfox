@@ -1,4 +1,16 @@
 import { type AtmoTuningSpec, WORLD_ATMO_TUNING } from '../../spec/atmo';
+import type { WorldAtmosphereWire } from '../../spec/worldManifest';
+
+export const DEFAULT_CLOUD_COVERAGE = 0.32;
+export const DEFAULT_CLOUD_ALTITUDE = 220;
+export const DEFAULT_ALPENGLOW = 0.25;
+export const DEFAULT_MIE_HALO = 0.34;
+export const DEFAULT_FOG_HEIGHT_FALLOFF = 0.01;
+/**
+ * Converts authored dimensionless `valley_mist.density` ([0, 1] strength ratio) into
+ * exponential extinction per meter (`m^-1`) for `ashfoxEvalAerialFog`.
+ */
+export const VALLEY_MIST_EXTINCTION_SCALE = 0.004;
 
 export interface WorldAtmoStageInput {
   readonly stage?: string;
@@ -26,6 +38,12 @@ export interface ResolvedWorldAtmoStage {
   readonly sunAzimuthDeg: number;
   readonly sunElevationDeg: number;
   readonly cloudCoverage: number;
+  readonly cloudAltitude: number;
+  readonly alpenglow: number;
+  readonly mieHalo: number;
+  readonly fogHeightFalloff: number;
+  readonly valleyMistAltitude: number;
+  readonly valleyMistDensity: number;
 }
 
 export interface ComputedWorldSunParams {
@@ -69,32 +87,56 @@ function mixSrgbHex(a: string, b: string, t: number): string {
   return toHexColor(lerpNum(pa[0], pb[0], k), lerpNum(pa[1], pb[1], k), lerpNum(pa[2], pb[2], k));
 }
 
-/** Resolves the canonical world stage from authored `worldState`. */
+/** Resolves the canonical world stage from authored `worldState` and manifest `atmosphere` (`ResolvedLook`). */
 export function resolveWorldAtmoStage(
   worldState?: WorldAtmoStateInput | null,
   stageName?: string,
   tuning: AtmoTuningSpec = WORLD_ATMO_TUNING,
+  atmosphere?: WorldAtmosphereWire | null,
 ): ResolvedWorldAtmoStage {
   const stages = Array.isArray(worldState?.timeStages) ? worldState.timeStages : [];
   const named = (name?: string) => (name ? stages.find((s) => s.stage === name) : undefined);
   const s = named(stageName) ?? named(worldState?.defaultStage) ?? named('noon') ?? stages[0];
   const skyColor = s?.skyColor || tuning.fallbackSkyColor;
   const horizonColor = s?.horizonColor || tuning.fallbackHorizonColor;
-  const rawFog = s?.fogColor || tuning.fallbackFogColor;
+  const rawFog = s?.fogColor || atmosphere?.fogColor || tuning.fallbackFogColor;
   const fogColor = mixSrgbHex(rawFog, horizonColor, 0.32);
   const amb = s?.ambientRgb ?? tuning.fallbackAmbientRgb;
+  const fogDensity =
+    typeof s?.fogDensity === 'number'
+      ? s.fogDensity
+      : typeof atmosphere?.fogDensity === 'number'
+        ? atmosphere.fogDensity
+        : tuning.fallbackFogDensity;
+  const sunAzimuthDeg =
+    typeof s?.sunAzimuthDeg === 'number'
+      ? s.sunAzimuthDeg
+      : typeof atmosphere?.sunAzimuthDeg === 'number'
+        ? atmosphere.sunAzimuthDeg
+        : tuning.fallbackSunAzimuthDeg;
+  const sunElevationDeg =
+    typeof s?.sunElevationDeg === 'number'
+      ? s.sunElevationDeg
+      : typeof atmosphere?.sunElevationDeg === 'number'
+        ? atmosphere.sunElevationDeg
+        : tuning.fallbackSunElevationDeg;
   return {
     stage: s?.stage || worldState?.defaultStage || 'noon',
     skyColor,
     horizonColor,
     fogColor,
-    fogDensity: typeof s?.fogDensity === 'number' ? s.fogDensity : tuning.fallbackFogDensity,
+    fogDensity,
     ambientRgb: [amb[0] ?? 0.88, amb[1] ?? 0.91, amb[2] ?? 0.96],
-    sunAzimuthDeg:
-      typeof s?.sunAzimuthDeg === 'number' ? s.sunAzimuthDeg : tuning.fallbackSunAzimuthDeg,
-    sunElevationDeg:
-      typeof s?.sunElevationDeg === 'number' ? s.sunElevationDeg : tuning.fallbackSunElevationDeg,
-    cloudCoverage: tuning.cloudCoverage,
+    sunAzimuthDeg,
+    sunElevationDeg,
+    cloudCoverage: atmosphere?.clouds.coverage ?? DEFAULT_CLOUD_COVERAGE,
+    cloudAltitude: atmosphere?.clouds.altitude ?? DEFAULT_CLOUD_ALTITUDE,
+    alpenglow: atmosphere?.alpenglow ?? DEFAULT_ALPENGLOW,
+    mieHalo: atmosphere?.mieHalo ?? DEFAULT_MIE_HALO,
+    fogHeightFalloff: atmosphere?.fogHeightFalloff ?? DEFAULT_FOG_HEIGHT_FALLOFF,
+    valleyMistAltitude: atmosphere?.valleyMist?.altitude ?? 0,
+    valleyMistDensity:
+      Math.max(0, atmosphere?.valleyMist?.density ?? 0) * VALLEY_MIST_EXTINCTION_SCALE,
   };
 }
 

@@ -37,10 +37,7 @@ const DUPLICATE_UTILITY_OWNERS = Object.freeze({
     'packages/internal-contracts/src/index.js',
     'library/sdk/three/core/worldAtmoMath.ts',
   ]),
-  clampByte: new Set([
-    'packages/internal-contracts/src/index.js',
-    'library/sdk/three/core/worldCloudLut.ts',
-  ]),
+  clampByte: new Set(['packages/internal-contracts/src/index.js']),
   compareText: new Set(['packages/internal-contracts/src/index.js']),
   consumeGreedyRectangle: new Set(['packages/engine-core/src/math/greedyRectangle.ts']),
   computeWaveformBars: new Set(['packages/internal-contracts/src/waveform.js']),

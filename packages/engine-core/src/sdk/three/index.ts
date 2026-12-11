@@ -22,6 +22,7 @@ const THREE_HEADER = [
 const THREE_SPEC_MODULES: readonly string[] = [
   'ambient.ts',
   'atmo.ts',
+  'look.ts',
   'water.ts',
   'wetness.ts',
   'vfx.ts',
@@ -66,7 +67,6 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldWaterPom.ts',
   'worldWaterPlanar.ts',
   'worldWater.ts',
-  'worldCloudLut.ts',
   'worldLights.ts',
   'worldSunShafts.ts',
   'worldAtmo.ts',

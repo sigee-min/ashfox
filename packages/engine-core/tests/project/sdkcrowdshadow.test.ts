@@ -31,7 +31,7 @@ const CROWD: AshfoxCrowdMeta = {
 const VERTEX =
   '#include <common>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n#include <worldpos_vertex>\n}';
 const FRAGMENT =
-  '#include <common>\nvoid main() {\n#include <aomap_fragment>\n#include <fog_fragment>\n}';
+  '#include <common>\nvoid main() {\n#include <aomap_fragment>\n#include <opaque_fragment>\n#include <tonemapping_fragment>\n#include <fog_fragment>\n}';
 
 type FakeShader = {
   uniforms: Record<string, { value: unknown }>;
@@ -140,7 +140,11 @@ const aerial = compileWith(bodyCrowdMat);
 assert.equal(authoredCalls, 2);
 assert.equal(count(aerial.vertexShader, 'uniform sampler2D uBatTex;'), 1);
 assert.match(aerial.vertexShader, /vec3 transformed = ashfoxSkinPos\(position\);/);
-assert.equal(count(aerial.vertexShader, 'uniform vec3 uAerialFog;'), 1, 'aerial injected once');
+assert.equal(
+  count(aerial.vertexShader, 'uniform float uAerialHeightFalloff;'),
+  1,
+  'aerial injected once',
+);
 assert.notEqual(aerial.fragmentShader, FRAGMENT, 'aerial fragment haze applied');
 assert.equal(body!.customDepthMaterial?.customProgramCacheKey(), 'ashfox-crowd-bat-v4|shadow');
 
