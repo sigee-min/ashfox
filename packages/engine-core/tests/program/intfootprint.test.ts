@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { InteriorPropSpec, StyleDna } from '../../src/compiler/structure/interior/contract';
 import {
-  findPropAtCell,
+  facingOccupancyFor,
   propCellRect as semanticRect,
 } from '../../src/compiler/structure/interior/facingEnv';
 import {
@@ -116,8 +116,9 @@ const testPose = (pose: PoseCase, facing: CardinalFacing): void => {
     assert.deepEqual(propFootprintCoords(candidate, x, z, bounds), cellsOf(bounds), label);
   }
 
+  const occupancy = facingOccupancyFor([placed]);
   for (const [cx, cz] of cellsOf(expected)) {
-    assert.equal(findPropAtCell(cx, cz, 1, 'other', [placed]), placed, label);
+    assert.equal(occupancy.atCell(cx, cz, 1, 'other'), placed, label);
   }
   const outside = [
     [expected.x0 - 1, expected.z0],
@@ -126,7 +127,7 @@ const testPose = (pose: PoseCase, facing: CardinalFacing): void => {
     [expected.x0, expected.z1 + 1],
   ];
   for (const [cx, cz] of outside) {
-    assert.equal(findPropAtCell(cx, cz, 1, 'other', [placed]), undefined, label);
+    assert.equal(occupancy.atCell(cx, cz, 1, 'other'), undefined, label);
   }
 };
 
@@ -231,8 +232,9 @@ const testCardinalSignedOrigins = (): void => {
         assert.deepEqual(propCellRect(spec), expected, label);
         assert.deepEqual(propFootprintCoords(spec, ox, oz), cellsOf(expected), label);
         assert.ok(propFitsBounds(spec, ox, oz, expected), label);
-        assert.equal(findPropAtCell(expected.x0 - 1, expected.z0, 1, 'other', [spec]), undefined);
-        assert.equal(findPropAtCell(expected.x0, expected.z0 - 1, 1, 'other', [spec]), undefined);
+        const occupancy = facingOccupancyFor([spec]);
+        assert.equal(occupancy.atCell(expected.x0 - 1, expected.z0, 1, 'other'), undefined);
+        assert.equal(occupancy.atCell(expected.x0, expected.z0 - 1, 1, 'other'), undefined);
       }
     }
   }
@@ -279,9 +281,10 @@ const testYawGeometryParity = (): void => {
     assert.ok(propFitsBounds(spec, 0, 0, expected), label);
     assert.equal(propFitsBounds(spec, 0, 0, UNROTATED_RECT), isOmitted, label);
     assert.equal(orientedPropFootprint(spec, [2, 1]).cardinal, isOmitted, label);
+    const occupancy = facingOccupancyFor([spec]);
     for (const [x, z] of cellsOf(TILTED_RECT)) {
       const occupied = geometryCells.has(`${x},${z}`);
-      assert.equal(findPropAtCell(x, z, 1, 'other', [spec]), occupied ? spec : undefined, label);
+      assert.equal(occupancy.atCell(x, z, 1, 'other'), occupied ? spec : undefined, label);
     }
   }
 };

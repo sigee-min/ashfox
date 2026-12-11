@@ -13,6 +13,7 @@ import {
   SEAT_PROP_KINDS,
   STATION_ACCESS_KINDS,
   WALL_BACKED_KINDS,
+  facingOccupancyFor,
   findFocalAlongRay,
   propCellRect,
 } from '../../src/compiler/structure/interior/facingEnv';
@@ -84,13 +85,17 @@ const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'co
   );
   const room = roomWith(props);
   const env = { room, ...testStructure(room, []) };
+  const occupancy = facingOccupancyFor(props);
   for (const seat of seats) {
     const focal = focals.find((p) => p.group_id === seat.group_id);
     assert.ok(focal);
-    assert.deepEqual(findFocalAlongRay(propCellRect(seat), seat.facing, 1, seat.id, env, props), {
-      prop: focal,
-      dist: 1,
-    });
+    assert.deepEqual(
+      findFocalAlongRay(propCellRect(seat), seat.facing, 1, seat.id, env, occupancy),
+      {
+        prop: focal,
+        dist: 1,
+      },
+    );
     const hooks = compileInteriorProp(seat, style, 42).hooks;
     assert.deepEqual(
       hooks.map((h) => h.kind),
