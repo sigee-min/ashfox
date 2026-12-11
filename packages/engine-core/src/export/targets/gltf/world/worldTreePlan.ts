@@ -1,7 +1,7 @@
 /**
  * Deterministic block-structure placement SSOT for catalog trees and natural props. One hash of
  * `(worldSeed, bx, bz, speciesId)` picks a tree's design variant, quarter turn, X mirror and
- * one-block root embed; a natural prop stamps the design its asset id names, turned by its
+ * tier-permitted root embed; a natural prop stamps the design its asset id names, turned by its
  * placement and mirrored by hash. LOD0/LOD1/LOD2 stamping, colliders, horizon silhouettes and
  * volume Y ranges all read this one plan.
  */
@@ -15,6 +15,8 @@ import {
 } from '../../../../compiler/world/naturalCatalog';
 import {
   TREE_SPECIES_IDS,
+  TREE_SPECIES_META,
+  TREE_SCALE_TIERS,
   resolveTreeAsset,
   type TreeSpeciesId,
 } from '../../../../compiler/world/treeCatalog';
@@ -25,7 +27,7 @@ export interface BlockStampPlan {
   readonly variant: WorldTreeVariant;
   readonly rotSteps: 0 | 1 | 2 | 3;
   readonly mirrorX: boolean;
-  /** `-1` sinks the whole tree one block so its root flare reads as grown into the ground. */
+  /** `-1` sinks a forest tree one block; small-tier roots are already authored below grade. */
   readonly yEmbed: -1 | 0;
 }
 
@@ -59,12 +61,17 @@ export const planTreeStamp = (
   const variants = speciesId ? product.trees?.[speciesId] : undefined;
   if (!speciesId || !variants || variants.length === 0) return null;
   const h = worldBlockHash(bx, 0, bz, product.source.terrain.seed + speciesSalt(speciesId));
+  const variant = variants[h % variants.length]!;
+  const tier = TREE_SPECIES_META[speciesId].tier;
+  // Forest retains the existing embed. Small tiers already bury roots in their authored grid;
+  // a further block would leave their integral height/clearance envelope.
+  const canEmbed = TREE_SCALE_TIERS[tier].rootEmbedM === 1;
   return {
     speciesId,
-    variant: variants[h % variants.length]!,
+    variant,
     rotSteps: ((h >>> 10) & 3) as 0 | 1 | 2 | 3,
     mirrorX: ((h >>> 12) & 1) === 1,
-    yEmbed: ((h >>> 13) & 3) === 0 ? -1 : 0,
+    yEmbed: canEmbed && ((h >>> 13) & 3) === 0 ? -1 : 0,
   };
 };
 

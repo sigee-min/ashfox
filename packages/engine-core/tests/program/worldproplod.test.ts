@@ -49,7 +49,7 @@ ${ALL_TREE_IMPORTS}
 ${NATURAL_PROP_IMPORTS}
   terrain { size = 64u; chunk_size = 64u; seed = 13; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
-  scatter s { asset = ${asset}; biome = any; density = 0.25; min_spacing = 9; avoid = []; }
+  scatter s { asset = ${asset}; biome = any; density = 0.25; min_spacing = 9; avoid = [settlements]; }
 }`;
   const prod = compileTestWorld(parseWorldSource(src, `${asset}.ashfox`));
   assert.ok(prod.scatters.length >= 2, `${asset} must place instances`);

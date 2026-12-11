@@ -7,12 +7,7 @@ import type {
 } from '../../src/compiler/world/contract';
 import { createDressingClearance } from '../../src/compiler/world/village/clearance';
 import { crowdsFixture } from '../../src/compiler/world/village/fixtureSpacing';
-import {
-  curbPoses,
-  STREET_CROWN_M,
-  streetTreeSpots,
-} from '../../src/compiler/world/village/modernLane';
-import { blockCentre } from '../../src/compiler/world/village/propSite';
+import { curbPoses } from '../../src/compiler/world/village/modernLane';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
@@ -257,23 +252,7 @@ const testBlockedKerbFallbackSpacing = (): void => {
   }
 };
 
-/** A pose clear of the lamp before snapping must still be judged at its planted block centre. */
-const testStreetTreeSnapsBeforeLampClearance = (): void => {
-  const lamp = [2.9, 0.5] as const;
-  const gap = (at: readonly [number, number]) => Math.hypot(at[0] - lamp[0], at[1] - lamp[1]);
-  const drifting = { at: [0.05, 0.5] as const, facingDeg: 0 };
-  const steady = { at: [-0.4, 0.5] as const, facingDeg: 0 };
-  assert.ok(gap(drifting.at) > STREET_CROWN_M, 'the raw pose clears the lamp crown');
-  assert.ok(gap(blockCentre(drifting.at)) < STREET_CROWN_M, 'the snapped pose sits inside it');
-  assert.deepEqual(
-    streetTreeSpots([drifting, steady], [lamp]),
-    [blockCentre(steady.at)],
-    'a pose that snaps inside the lamp crown is rejected; snapped clear poses remain',
-  );
-};
-
 testBlockedKerbFallbackSpacing();
-testStreetTreeSnapsBeforeLampClearance();
 const medieval = compileTestWorld(parseWorldSource(MEDIEVAL_SRC, 'lamp_density_probe.ashfox'));
 testMedievalPlazasAndStreets(medieval);
 const modernSrc = parseWorldSource(MODERN_SRC, 'urban_lamp_probe.ashfox');

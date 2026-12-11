@@ -50,9 +50,9 @@ world z3_snap_probe {
 ${NATURAL_PROP_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 31; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 16; climate = temperate; blend = 0; }
-  scatter oaks { asset = english_oak; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
-  scatter pines { asset = scots_pine; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
-  scatter birches { asset = silver_birch; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
+  scatter oaks { asset = english_oak; biome = any; density = 0.25; min_spacing = 8; avoid = [settlements]; }
+  scatter pines { asset = scots_pine; biome = any; density = 0.25; min_spacing = 8; avoid = [settlements]; }
+  scatter birches { asset = silver_birch; biome = any; density = 0.2; min_spacing = 8; avoid = [settlements]; }
   scatter rocks { asset = granite_boulder; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
   scatter logs { asset = oak_log; biome = any; density = 0.2; min_spacing = 8; avoid = []; }
 }`;

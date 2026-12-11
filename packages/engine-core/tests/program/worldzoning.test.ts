@@ -161,7 +161,7 @@ ${VILLAGE_TREE_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 7; sea_level = 0; ocean_floor = -16; hydrology { rivers = 0; lakes = false; } }
   region slope_hills { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; blend = 12; ruggedness = 0.25; }
   settlement test_hamlet { at = (0, 0); plan = plaza_ring; center = well; buildings { tavern as inn; } }
-  scatter unguarded { asset = english_oak; biome = any; density = 0.8; min_spacing = 4; avoid = [water]; }
+  scatter unguarded { asset = orchard_tree; biome = any; density = 0.8; min_spacing = 4; avoid = [water]; }
 }`;
 const noAvoidUnit = parseWorldSource(noAvoidSrc, 'noavoid.ashfox');
 assertZoningClean(compileTestWorld(noAvoidUnit, { tavern: [14, 16, 12] }), 'noavoid');

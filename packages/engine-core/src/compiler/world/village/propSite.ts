@@ -15,12 +15,24 @@ import {
 } from '../footprint';
 import { landUseAt } from '../landUse';
 import { sampleGridBilinear } from '../noise';
-import { TREE_SPECIES_META, type TreeSpeciesId } from '../treeCatalog';
-import { expandBounds, pointBounds, type createDressingClearance } from './clearance';
+import {
+  TREE_SCALE_TIERS,
+  TREE_SPECIES_META,
+  type StreetOrCourtyardSpeciesId,
+} from '../treeCatalog';
+import {
+  boxHitsPath,
+  expandBounds,
+  pointBounds,
+  lampCrowdsTree,
+  growPlacementBox,
+  treeCrownBlocked,
+  type createDressingClearance,
+} from './clearance';
+import { isUrbanRoadwayCell, markStreetTreeGrateCell } from './streetTreeSite';
 import { distToSegment2d, type PlannedVillage, type VillageTerrainEnv, type Xz } from './contract';
 import { crowdsFixture } from './fixtureSpacing';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
-import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { buildingAt, isUnbuiltGround } from './shell';
 import { assertVillageTree, type VillageTreeScope } from './treeUse';
 
@@ -46,9 +58,7 @@ interface PropRequest extends Pick<WorldVillageProp, 'id' | 'farmDressing'> {
 }
 
 interface TreeRequest extends Pick<PropRequest, 'id' | 'zone' | 'optional' | 'farmDressing'> {
-  readonly asset: TreeSpeciesId;
-  /** Clear metres between the trunk and any roof; defaults to half the species' least spread. */
-  readonly crownM?: number;
+  readonly asset: StreetOrCourtyardSpeciesId;
 }
 
 export interface DressingCtx {
@@ -69,7 +79,6 @@ const JOINT_GAP_M = -0.09;
 const WALL_GAP_M = 0.22;
 const MAX_PROP_STEP_M = 1;
 const DOORWAY_CLEAR_M = 2.4;
-const TREE_SPACING_M = 4;
 
 interface GridCellHit {
   readonly idx: number;
@@ -119,24 +128,6 @@ const intersectingCells = (env: VillageTerrainEnv, box: PlacementBox): readonly 
   return out;
 };
 
-const boxHitsPath = (
-  ctx: DressingCtx,
-  box: PlacementBox,
-  includeDoorApproaches: boolean,
-): boolean =>
-  ctx.clearance
-    .routes(placementBounds(box))
-    .some(
-      ({ start, end, clearance, doorApproach }) =>
-        (includeDoorApproaches || !doorApproach) &&
-        distSegmentToPlacementBox(box, start, end) < clearance,
-    );
-
-const grow = (box: PlacementBox, by: number): PlacementBox => ({
-  ...box,
-  footprint: [box.footprint[0] + by * 2, box.footprint[1] + by * 2],
-});
-
 const FLUSH_SAMPLE_M = 0.3;
 
 /** Points covering a prop's ground, close enough together that no block fits between them. */
@@ -155,7 +146,7 @@ const overlappingBuildings = (ctx: DressingCtx, box: PlacementBox) =>
 
 const hitsBuilding = (ctx: DressingCtx, box: PlacementBox, flush: boolean): boolean => {
   if (!flush) {
-    const solid = grow(box, WALL_GAP_M);
+    const solid = growPlacementBox(box, WALL_GAP_M);
     return ctx.clearance
       .buildings(placementBounds(solid))
       .some((e) => placementsOverlap(solid, e.placement));
@@ -182,23 +173,6 @@ const hitsMasonry = (ctx: DressingCtx, box: PlacementBox, flush: boolean): boole
   );
 };
 
-const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
-const URBAN_TRAVEL_SURFACES: ReadonlySet<number> = new Set([
-  URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed,
-  URBAN_ROAD_SURFACE_CODES.asphaltLaneDashedX,
-  URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk,
-  URBAN_ROAD_SURFACE_CODES.asphaltCrosswalkX,
-  URBAN_ROAD_SURFACE_CODES.manholeCover,
-]);
-
-const isUrbanRoadwayCellIdx = (env: VillageTerrainEnv, idx: number): boolean => {
-  const surface = env.roadSurface[idx]!;
-  return (
-    URBAN_TRAVEL_SURFACES.has(surface) ||
-    (surface === ASPHALT_SURFACE && env.roadMask[idx]! >= 0.88)
-  );
-};
-
 const isCellSuitable = (
   ctx: DressingCtx,
   cell: GridCellHit,
@@ -211,7 +185,7 @@ const isCellSuitable = (
   const use = landUseAt(ctx.landUse, cell.cx, cell.cz);
   if (use === 'water' || use === 'wild') return false;
   if (zone === 'center') return true;
-  if (checkUrban && isUrbanRoadwayCellIdx(ctx.env, cell.idx)) return false;
+  if (checkUrban && isUrbanRoadwayCell(ctx.env, cell.idx)) return false;
   return zone === 'paved' || use !== 'village_plaza';
 };
 
@@ -226,7 +200,7 @@ const isGroundSuitable = (
   if (cells.length === 0) return false;
   const checkUrban = ctx.village.regime === 'modern_urban' && zone !== 'center';
   if (!cells.every((c) => isCellSuitable(ctx, c, zone, levelY, checkUrban))) return false;
-  return zone === 'center' || !boxHitsPath(ctx, box, true);
+  return zone === 'center' || !boxHitsPath(ctx.clearance, box, true);
 };
 
 /** The one clearance test for everything a settlement is dressed with. */
@@ -239,7 +213,7 @@ const isSiteClear = (
   flush = false,
 ): boolean => {
   if (ctx.clearance.protectedBoxes(box).some((k) => placementsOverlap(box, k))) return false;
-  const expanded = grow(box, gapM);
+  const expanded = growPlacementBox(box, gapM);
   return (
     !ctx.clearance.ground(expanded).some((b) => placementsOverlap(expanded, b)) &&
     !hitsMasonry(ctx, box, flush) &&
@@ -315,7 +289,7 @@ const hitsExistingPropAtHeight = (
   [minY, maxY]: Xz,
   overheadSpan: boolean,
 ): boolean => {
-  const expanded = grow(box, PROP_GAP_M);
+  const expanded = growPlacementBox(box, PROP_GAP_M);
   return ctx.clearance.blockers(expanded).some(({ prop, box: blocker, spec }) => {
     if (overheadSpan && (prop.asset === 'utility_pole' || prop.asset === 'utility_wire'))
       return false;
@@ -333,8 +307,8 @@ const isMountSiteClear = (
   if (!isBoxInBounds(ctx.env, box, 2)) return false;
   if (!overheadSpan) {
     const cells = intersectingCells(ctx.env, box);
-    if (cells.length === 0 || boxHitsPath(ctx, box, false)) return false;
-    if (cells.some((c) => isCellWet(ctx.env, c.idx) || isUrbanRoadwayCellIdx(ctx.env, c.idx))) {
+    if (cells.length === 0 || boxHitsPath(ctx.clearance, box, false)) return false;
+    if (cells.some((c) => isCellWet(ctx.env, c.idx) || isUrbanRoadwayCell(ctx.env, c.idx))) {
       return false;
     }
   }
@@ -382,7 +356,7 @@ export const placeProp = (
     const levelY = req.levelY ?? groundY(ctx.env, pose.at);
     const gapM = req.joins ? JOINT_GAP_M : PROP_GAP_M;
     if (!isSiteClear(ctx, box, req.zone ?? 'ground', levelY, gapM, req.flush)) continue;
-    if (crowdsFixture(ctx.clearance, req.asset, [box.position[0], box.position[2]])) continue;
+    if (crowdsDressing(ctx, req.asset, box)) continue;
     pushProp(
       ctx,
       {
@@ -448,7 +422,7 @@ export const mountProp = (
 };
 
 /** The block-centre a dressing spot snaps to; every pre-placement check runs on this point. */
-export const blockCentre = ([x, z]: Xz): Xz => [Math.floor(x) + 0.5, Math.floor(z) + 0.5];
+const blockCentre = ([x, z]: Xz): Xz => [Math.floor(x) + 0.5, Math.floor(z) + 0.5];
 
 interface PlantRequest extends Pick<WorldVillageProp, 'id' | 'kind' | 'asset' | 'farmDressing'> {
   /** A hedge runs along this heading; a bush is round. */
@@ -473,24 +447,22 @@ export const placePlant = (
   }
 };
 
-/** Plants a catalog tree whose crown clears every roof and neighbouring crown. */
+const crowdsDressing = (ctx: DressingCtx, asset: WorldPropAsset, box: PlacementBox): boolean =>
+  crowdsFixture(ctx.clearance, asset, [box.position[0], box.position[2]]) ||
+  (asset === 'modern_streetlight' && lampCrowdsTree(ctx.clearance, box, PROP_GAP_M));
+
 export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz[]): Xz | null => {
   assertVillageTree(ctx.village, ctx.trees, req.asset);
   const ownership = req.farmDressing ? { farmDressing: req.farmDressing } : {};
-  const crownM = req.crownM ?? TREE_SPECIES_META[req.asset].minSpreadM / 2;
+  const street = TREE_SPECIES_META[req.asset].tier === 'street';
   for (const spot of spots) {
     const [x, z] = blockCentre(spot);
-    const box: PlacementBox = { position: [x, 0, z], facingDeg: 0, footprint: [1, 1] };
-    const spacing = Math.max(TREE_SPACING_M, crownM) - 0.05;
-    const crowded =
-      ctx.clearance
-        .buildings(pointBounds([x, z], crownM))
-        .some((e) => distToPlacementBox(e.placement, x, z) < crownM) ||
-      ctx.clearance
-        .trees(pointBounds([x, z], spacing))
-        .some(([tx, tz]) => Math.hypot(tx - x, tz - z) < spacing);
+    const width = street ? TREE_SCALE_TIERS.street.pitWidthM : 1;
+    const box: PlacementBox = { position: [x, 0, z], facingDeg: 0, footprint: [width, width] };
+    const crowded = treeCrownBlocked(ctx.clearance, [x, z], req.asset, PROP_GAP_M);
     if (crowded || !isSiteClear(ctx, box, req.zone ?? 'ground', groundY(ctx.env, [x, z]))) continue;
     pushProp(ctx, { id: req.id, kind: 'tree', asset: req.asset, facingDeg: 0, ...ownership }, box);
+    if (street) markStreetTreeGrateCell(ctx.env, [x, z]);
     count(ctx, 'tree', true);
     return [x, z];
   }

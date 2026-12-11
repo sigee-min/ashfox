@@ -1,4 +1,4 @@
-import type { TreeSpeciesId } from '../treeCatalog';
+import { TREE_SPECIES_META, type TreeSpeciesId } from '../treeCatalog';
 import { failTreeUse, resolveTreeUse } from '../treeImports';
 import type { PlannedVillage } from './contract';
 
@@ -19,6 +19,16 @@ export const assertVillageTree = (
   trees: VillageTreeScope,
   asset: TreeSpeciesId,
 ): void => {
+  if (TREE_SPECIES_META[asset].tier === 'forest') {
+    failTreeUse(
+      {
+        expected: `village ${village.name} asset ${asset} to have a street or courtyard tier`,
+        actual: 'forest tree in settlement',
+      },
+      village.span,
+      trees.file,
+    );
+  }
   const use = { kind: 'village', name: village.name, asset, biomes: [] } as const;
   const resolved = resolveTreeUse(use, trees.available);
   if (resolved && 'diagnostic' in resolved)

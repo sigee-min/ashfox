@@ -29,7 +29,7 @@ import {
 } from './village';
 import { compileLivingWorldState } from './worldState';
 import { TREE_SPECIES_IDS } from './treeCatalog';
-import { assertWorldTreeImports, importedTreeSpecies } from './treeImports';
+import { assertTreePoiClearance, assertWorldTreeImports, importedTreeSpecies } from './treeImports';
 import type { WorldTreeCatalog } from './treeVariant';
 import { assertWorldNaturalImports } from './naturalImports';
 import { failWorldImport } from '../../project/world/parseSpec';
@@ -79,12 +79,12 @@ const compileBiomesAndScatter = (
   sediment: Float32Array,
   feat: Pick<
     ReturnType<typeof compileWorldFeatures>,
-    'settlements' | 'roads' | 'caves' | 'cavePortalMask'
+    'settlements' | 'roads' | 'caves' | 'cavePortalMask' | 'pois'
   >,
   roadMask: Float32Array,
   trees: WorldTreeCatalog,
 ) => {
-  const { settlements, roads, caves, cavePortalMask } = feat;
+  const { settlements, roads, caves, cavePortalMask, pois } = feat;
   const bio = compileBiomesAndSplatmap(
     macro.heights,
     macro.temperature,
@@ -123,6 +123,7 @@ const compileBiomesAndScatter = (
     caves,
     cavePortalMask,
     TREE_SPECIES_IDS.filter((id) => trees[id] !== undefined),
+    pois,
   );
   return { bio, landUse, scatters };
 };
@@ -340,18 +341,14 @@ const worldKitLookup = (inputs: WorldCompileInputs) =>
     ),
   );
 
-const compileTerrainLayout = (
+const compileLayoutFeatures = (
   source: WorldSourceUnit,
-  macro: ReturnType<typeof generateMacroTerrain>,
-  sediment: Float32Array,
+  hydro: ReturnType<typeof compileHydrology>,
+  floodFloor: Float32Array,
+  pass: ReturnType<typeof compileSettlementAndRoadPass>,
   inputs: WorldCompileInputs,
-  highRelief: boolean,
 ) => {
-  const { gridSize, cellSize, heights } = macro;
-  const { size } = source.terrain;
-  const { hydro, floodFloor } = runHydrologyStage(source, macro, highRelief);
-  const lockedPads = new Uint8Array(gridSize * gridSize);
-  const pass = compileSettlementAndRoadPass(source, macro, hydro, floodFloor, lockedPads, inputs);
+  const { gridSize, cellSize, heights, size, lockedPads } = pass.env;
   const features = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
     settlements: pass.settlements,
     roadNet: pass.roadNet,
@@ -365,6 +362,28 @@ const compileTerrainLayout = (
     ...features,
     settlements: attachFortKits(features.settlements, worldKitLookup(inputs)),
   };
+  assertTreePoiClearance(
+    source,
+    feat.pois,
+    feat.settlements,
+    feat.roads,
+    { ...pass.env, chunkSize: source.terrain.chunkSize },
+    inputs.file,
+  );
+  return feat;
+};
+
+const compileTerrainLayout = (
+  source: WorldSourceUnit,
+  macro: ReturnType<typeof generateMacroTerrain>,
+  sediment: Float32Array,
+  inputs: WorldCompileInputs,
+  highRelief: boolean,
+) => {
+  const { hydro, floodFloor } = runHydrologyStage(source, macro, highRelief);
+  const lockedPads = new Uint8Array(macro.gridSize * macro.gridSize);
+  const pass = compileSettlementAndRoadPass(source, macro, hydro, floodFloor, lockedPads, inputs);
+  const feat = compileLayoutFeatures(source, hydro, floodFloor, pass, inputs);
   const bioScatter = compileBiomesAndScatter(
     source,
     macro,

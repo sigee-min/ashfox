@@ -364,6 +364,7 @@ export interface WorldScatterSpec {
   readonly density: number;
   readonly minSpacing: number;
   readonly avoid: readonly WorldScatterAvoid[];
+  readonly hasExplicitAvoid: boolean;
   readonly scaleRange: readonly [number, number];
   readonly seedOffset: number;
   readonly cluster?: WorldScatterClusterSpec;

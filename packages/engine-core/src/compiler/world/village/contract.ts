@@ -94,6 +94,7 @@ export interface PlannedPlacementEntry {
 export interface GameplayAnchor {
   readonly at: Xz;
   readonly radius: number;
+  readonly streetTree?: true;
 }
 
 export interface PlannedVillage {
@@ -177,7 +178,11 @@ export const doorThresholdOf = (
   ];
 };
 
-export const gridCellIndex = (env: VillageTerrainEnv, wx: number, wz: number): number => {
+export const gridCellIndex = (
+  env: Pick<VillageTerrainEnv, 'gridSize' | 'size' | 'cellSize'>,
+  wx: number,
+  wz: number,
+): number => {
   const half = env.size * 0.5;
   const gx = Math.max(0, Math.min(env.gridSize - 1, Math.round((wx + half) / env.cellSize)));
   const gz = Math.max(0, Math.min(env.gridSize - 1, Math.round((wz + half) / env.cellSize)));

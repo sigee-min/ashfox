@@ -182,6 +182,7 @@ withRealPack(
         'alpine_snag',
         'english_oak',
         'orchard_tree',
+        'blossom_maple',
       ].map((id) => ['structures', `trees/${id}`] as const),
       ...['natural_boulder', 'deadfall', 'shrub_hedge'].map(
         (id) => ['structures', `nature/${id}`] as const,

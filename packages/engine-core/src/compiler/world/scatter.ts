@@ -1,128 +1,37 @@
-import { resolveNaturalPropAsset } from './naturalCatalog';
 import { createMulberry32 } from '../../math/rng';
-import type {
-  WorldScatterAvoid,
-  WorldScatterSpec,
-  WorldSourceUnit,
-} from '../../project/world/contract';
+import type { WorldScatterSpec, WorldSourceUnit } from '../../project/world/contract';
 import { climateAt } from './biome';
 import {
   WORLD_BIOME_IDS,
   type WorldBiomeId,
   type WorldCompiledCave,
+  type WorldCompiledPoi,
   type WorldCompiledRoad,
   type WorldCompiledSettlement,
-  type WorldHeightfield,
   type WorldLandUseMask,
-  type WorldProduct,
   type WorldScatterInstance,
 } from './contract';
-import { distToPlacementBox } from './footprint';
-import {
-  distToPolyline2d,
-  isVillageOrBuildingLandUse,
-  landUseAt,
-  scatterPropRadius,
-} from './landUse';
+import { hitsSettlementFootprint } from './landUse';
 import { hash2d, sampleVoxelColumnElevation } from './noise';
-import { worldGridIndex } from './walkability';
+import {
+  createScatterPolicy,
+  isNearRoadOrBuilding,
+  type ScatterEnvironment,
+  type ScatterPolicy,
+} from './scatterPolicy';
 import {
   classifyTreeAsset,
-  isTreeAsset,
   pickTreePaletteSpecies,
+  resolveTreeAsset,
   type TreeSpeciesId,
 } from './treeCatalog';
-
-const avoidedPath = (
-  wx: number,
-  wz: number,
-  avoid: readonly WorldScatterAvoid[],
-  roads: readonly WorldCompiledRoad[],
-): 'roads' | 'routes' | null => {
-  const checkRoad = avoid.includes('roads');
-  const checkRoute = avoid.includes('routes');
-  if (!checkRoad && !checkRoute) return null;
-  const hit = roads.find(
-    (r) =>
-      ((checkRoad && r.kind === 'road') || (checkRoute && r.kind === 'route')) &&
-      distToPolyline2d(wx, wz, r.points) <= r.width * 0.5 + 1.5,
-  );
-  return hit ? (hit.kind === 'road' ? 'roads' : 'routes') : null;
-};
-
-const isPointInExclusionMask = (
-  wx: number,
-  wz: number,
-  mask: NonNullable<WorldCompiledSettlement['village']>['exclusionMasks'][number],
-  margin: number,
-): boolean => {
-  const rad = (mask.rotationDeg * Math.PI) / 180;
-  const [c, s] = [Math.cos(rad), Math.sin(rad)];
-  const dx = wx - mask.center[0];
-  const dz = wz - mask.center[1];
-  const lx = c * dx - s * dz;
-  const lz = s * dx + c * dz;
-  return Math.abs(lx) <= mask.halfSize[0] + margin && Math.abs(lz) <= mask.halfSize[1] + margin;
-};
-
-const hitsSettlementExclusion = (
-  wx: number,
-  wz: number,
-  settlements: readonly WorldCompiledSettlement[],
-): boolean =>
-  settlements.some(
-    (s) =>
-      Math.hypot(wx - s.at[0], wz - s.at[1]) <= s.safeZone + 1.5 ||
-      Boolean(s.village?.exclusionMasks.some((m) => isPointInExclusionMask(wx, wz, m, 1.0))),
-  );
-
-const hitsBuildingClearance = (
-  wx: number,
-  wz: number,
-  crownRadius: number,
-  settlements: readonly WorldCompiledSettlement[],
-): boolean => {
-  const minClear = crownRadius + 0.75;
-  for (const s of settlements) {
-    for (const p of s.placements) {
-      if (distToPlacementBox(p, wx, wz) < minClear) return true;
-    }
-  }
-  return false;
-};
-
-const isNearRoadOrBuilding = (
-  wx: number,
-  wz: number,
-  crownRadius: number,
-  roads: readonly WorldCompiledRoad[],
-  settlements: readonly WorldCompiledSettlement[],
-): boolean =>
-  hitsBuildingClearance(wx, wz, crownRadius + 2.0, settlements) ||
-  roads.some((r) => distToPolyline2d(wx, wz, r.points) <= r.width * 0.5 + crownRadius + 2.0);
-
-const hitsCaveOpening = (
-  wx: number,
-  wz: number,
-  crownRadius: number,
-  caves: readonly WorldCompiledCave[],
-  cavePortalMask: Uint8Array,
-  hIdx: number,
-): boolean => {
-  if ((cavePortalMask[hIdx]! & 3) !== 0) return true;
-  for (const c of caves) {
-    for (const op of c.openings) {
-      if (Math.hypot(wx - op.position[0], wz - op.position[2]) <= op.radius + crownRadius + 2.2) {
-        return true;
-      }
-    }
-  }
-  return false;
-};
-
-/** Catalog trees (`TreeSpeciesMeta`) and natural families (`NaturalPropMeta`) fuse into voxels. */
-const isBlockStampedScatterAsset = (asset: string): boolean =>
-  isTreeAsset(asset) || resolveNaturalPropAsset(asset) !== null;
+import { isWorldPropAsset } from './village/propCatalog';
+import {
+  isStreetTreeAsset,
+  streetTreeObstacleViolation,
+  type StreetTreeObstacle,
+} from './village/streetTreeSite';
+import { worldGridIndex } from './walkability';
 
 /** Seeded biome palette draw for `wild_tree` rules: the placed species id, `null` for none. */
 const resolvePlacedAsset = (
@@ -133,93 +42,12 @@ const resolvePlacedAsset = (
 ): string | null => {
   if (!ctx.palette) return ctx.rule.asset;
   const u = hash2d(Math.floor(sx), Math.floor(sz), ctx.source.terrain.seed + ctx.rule.seedOffset);
-  return pickTreePaletteSpecies(biome, ctx.palette, u);
-};
-
-type ScatterHeightfield = Pick<
-  WorldHeightfield,
-  | 'size'
-  | 'cellSize'
-  | 'gridSize'
-  | 'seaLevel'
-  | 'heights'
-  | 'normals'
-  | 'riverMask'
-  | 'waterLevel'
-  | 'cavePortalMask'
->;
-
-type ScatterEnvironment = Pick<WorldProduct, 'settlements' | 'roads' | 'landUse' | 'caves'> & {
-  readonly heightfield: ScatterHeightfield;
-};
-
-type ScatterExclusion = WorldScatterAvoid | 'cave clearance' | 'building clearance' | 'land use';
-
-const mandatoryExclusion = (
-  env: ScatterEnvironment,
-  wx: number,
-  wz: number,
-  hIdx: number,
-  crownRadius: number,
-): ScatterExclusion | null => {
-  if (hitsCaveOpening(wx, wz, crownRadius, env.caves, env.heightfield.cavePortalMask, hIdx)) {
-    return 'cave clearance';
-  }
-  if (hitsBuildingClearance(wx, wz, crownRadius, env.settlements)) return 'building clearance';
-  if (isVillageOrBuildingLandUse(landUseAt(env.landUse, wx, wz))) return 'land use';
-  return null;
-};
-
-const hitsWaterClearance = (hf: ScatterHeightfield, hIdx: number): boolean => {
-  const h = hf.heights[hIdx]!;
-  return h <= hf.seaLevel + 0.4 || hf.riverMask[hIdx]! > 0.1 || hf.waterLevel[hIdx]! >= h - 0.1;
-};
-
-const authoredExclusion = (
-  env: ScatterEnvironment,
-  avoid: readonly WorldScatterAvoid[],
-  wx: number,
-  wz: number,
-  hIdx: number,
-): WorldScatterAvoid | null => {
-  if (avoid.includes('settlements') && hitsSettlementExclusion(wx, wz, env.settlements)) {
-    return 'settlements';
-  }
-  const path = avoidedPath(wx, wz, avoid, env.roads);
-  if (path) return path;
-  if (avoid.includes('water') && hitsWaterClearance(env.heightfield, hIdx)) return 'water';
-  return avoid.includes('cliffs') && env.heightfield.normals[hIdx * 3 + 1]! < 0.78
-    ? 'cliffs'
-    : null;
-};
-
-interface ScatterPolicy {
-  readonly propRadius: number;
-  readonly crownRadius: number;
-  readonly blockStamped: boolean;
-  readonly exclusionAt: (wx: number, wz: number) => ScatterExclusion | null;
-}
-
-/** Placement and audit share the rule's maximum footprint and first failed clearance check. */
-export const createScatterPolicy = (
-  rule: WorldScatterSpec,
-  env: ScatterEnvironment,
-): ScatterPolicy => {
-  const propRadius = scatterPropRadius(rule.asset);
-  const blockStamped = isBlockStampedScatterAsset(rule.asset);
-  const crownRadius = propRadius * (blockStamped ? 1 : Math.max(1, rule.scaleRange[1]));
-  return {
-    propRadius,
-    crownRadius,
-    blockStamped,
-    exclusionAt: (wx, wz) => {
-      const hIdx = worldGridIndex(env.heightfield, wx, wz);
-      return (
-        mandatoryExclusion(env, wx, wz, hIdx, crownRadius) ??
-        authoredExclusion(env, rule.avoid, wx, wz, hIdx)
-      );
-    },
-  };
+  return pickTreePaletteSpecies(
+    biome,
+    ctx.palette,
+    u,
+    hitsSettlementFootprint(sx, sz, 0, ctx.settlements),
+  );
 };
 
 const matchesBiomeOrClimate = (
@@ -230,20 +58,6 @@ const matchesBiomeOrClimate = (
   const biomeOk = rule.biomes.includes('any') || rule.biomes.includes(biome);
   const climate = climateAt(climateIdx);
   return biomeOk && (rule.climates.length === 0 || rule.climates.includes(climate));
-};
-
-const bucketHitsTooClose = (
-  bucket: readonly number[] | undefined,
-  placed: readonly [number, number][],
-  wx: number,
-  wz: number,
-  spacing: number,
-): boolean => {
-  if (!bucket) return false;
-  for (const pIdx of bucket) {
-    if (Math.hypot(wx - placed[pIdx]![0], wz - placed[pIdx]![1]) < spacing) return true;
-  }
-  return false;
 };
 
 const hasTooCloseNeighbor = (
@@ -259,8 +73,10 @@ const hasTooCloseNeighbor = (
   const rad = Math.max(1, Math.min(2, Math.ceil(spacing / cell)));
   for (let dr = -rad; dr <= rad; dr += 1) {
     for (let dc = -rad; dc <= rad; dc += 1) {
-      if (bucketHitsTooClose(buckets.get(`${gr + dr}:${gc + dc}`), placed, wx, wz, spacing))
+      const bucket = buckets.get(`${gr + dr}:${gc + dc}`);
+      if (bucket?.some((i) => Math.hypot(wx - placed[i]![0], wz - placed[i]![1]) < spacing)) {
         return true;
+      }
     }
   }
   return false;
@@ -271,6 +87,8 @@ interface ScatterCtx extends ScatterEnvironment {
   readonly policy: ScatterPolicy;
   /** Imported catalog species a `wild_tree` rule draws from; absent for every other asset. */
   readonly palette?: readonly TreeSpeciesId[];
+  readonly placedStreetTrees: (readonly [number, number])[];
+  readonly placedStreetObstacles: StreetTreeObstacle[];
   readonly source: WorldSourceUnit;
   readonly biomes: Uint8Array;
   readonly climates: Uint8Array;
@@ -337,6 +155,37 @@ const resolveScatterScale = (
     : rawScale;
 };
 
+const hitsPlacedStreetObstacle = (
+  ctx: ScatterCtx,
+  sx: number,
+  sz: number,
+  asset: string,
+): boolean => {
+  if (isStreetTreeAsset(asset)) {
+    return ctx.placedStreetObstacles.some(
+      (obs) => streetTreeObstacleViolation([sx, sz], obs) !== null,
+    );
+  }
+  if (resolveTreeAsset(asset) === null && !isWorldPropAsset(asset)) return false;
+  const maxScale = ctx.policy.blockStamped ? 1 : Math.max(1, ctx.rule.scaleRange[1]);
+  const candidate: StreetTreeObstacle = { asset, position: [sx, 0, sz], scale: maxScale };
+  return ctx.placedStreetTrees.some((at) => streetTreeObstacleViolation(at, candidate) !== null);
+};
+
+const recordPlacedStreetObstacle = (ctx: ScatterCtx, inst: WorldScatterInstance): void => {
+  if (isStreetTreeAsset(inst.asset)) {
+    ctx.placedStreetTrees.push([inst.position[0], inst.position[2]]);
+  }
+  if (resolveTreeAsset(inst.asset) !== null || isWorldPropAsset(inst.asset)) {
+    ctx.placedStreetObstacles.push({
+      asset: inst.asset,
+      position: inst.position,
+      facingDeg: (inst.rotationY * 180) / Math.PI,
+      scale: inst.scale,
+    });
+  }
+};
+
 const tryPlaceCandidate = (
   ctx: ScatterCtx,
   wx: number,
@@ -359,7 +208,8 @@ const tryPlaceCandidate = (
   const biome = WORLD_BIOME_IDS[ctx.biomes[hIdx]!]!;
   if (!matchesBiomeOrClimate(ctx.rule, biome, ctx.climates[hIdx]!)) return null;
   const asset = resolvePlacedAsset(ctx, sx, sz, biome);
-  if (asset === null || ctx.policy.exclusionAt(sx, sz) !== null) return null;
+  if (asset === null || ctx.policy.exclusionAt(sx, sz, asset) !== null) return null;
+  if (hitsPlacedStreetObstacle(ctx, sx, sz, asset)) return null;
   const key = `${gr}:${gc}`;
   const bucket = buckets.get(key) ?? [];
   bucket.push(placed.length);
@@ -377,7 +227,7 @@ const tryPlaceCandidate = (
         sz,
       ),
     ) || 0;
-  return {
+  const inst: WorldScatterInstance = {
     scatterName: ctx.rule.name,
     asset,
     position: [sx, elevation, sz],
@@ -385,6 +235,8 @@ const tryPlaceCandidate = (
     scale,
     biome,
   };
+  recordPlacedStreetObstacle(ctx, inst);
+  return inst;
 };
 
 const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
@@ -446,12 +298,14 @@ export const generateWorldScatter = (
   caves: readonly WorldCompiledCave[],
   cavePortalMask: Uint8Array,
   treeSpecies: readonly TreeSpeciesId[] = [],
+  pois: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[] = [],
 ): readonly WorldScatterInstance[] => {
   const env: ScatterEnvironment = {
     settlements,
     roads,
     landUse,
     caves,
+    pois,
     heightfield: {
       size: source.terrain.size,
       gridSize,
@@ -464,12 +318,16 @@ export const generateWorldScatter = (
       cavePortalMask,
     },
   };
+  const placedStreetTrees: (readonly [number, number])[] = [];
+  const placedStreetObstacles: StreetTreeObstacle[] = [];
   return source.scatters.flatMap((rule) =>
     scatterSingleRule({
       ...env,
       rule,
       policy: createScatterPolicy(rule, env),
       ...(classifyTreeAsset(rule.asset).kind === 'palette' ? { palette: treeSpecies } : {}),
+      placedStreetTrees,
+      placedStreetObstacles,
       source,
       biomes,
       climates,

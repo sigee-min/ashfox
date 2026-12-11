@@ -232,7 +232,7 @@ world tree_lod_probe {
 ${ALL_TREE_IMPORTS}
   terrain { size = 64u; chunk_size = 64u; seed = 13; hydrology { rivers = 0; lakes = false; } }
   region wood { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
-  scatter wild { asset = wild_tree; biome = any; density = 0.3; min_spacing = 8; avoid = []; }
+  scatter wild { asset = wild_tree; biome = any; density = 0.3; min_spacing = 8; avoid = [settlements]; }
 }`;
 const forest = compileTestWorld(parseWorldSource(FOREST_SRC, 'tree_lod_probe.ashfox'));
 const lod0 = buildVoxelRegionMesh(forest, -32, -32, 64, 1);

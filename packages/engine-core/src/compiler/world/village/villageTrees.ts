@@ -5,7 +5,12 @@ import type {
   WorldCompiledPlacement,
   WorldCompiledSettlement,
 } from '../contract';
-import { TREE_SPECIES_META, resolveTreeAsset, type TreeSpeciesId } from '../treeCatalog';
+import {
+  TREE_SPECIES_META,
+  resolveTreeAsset,
+  type StreetOrCourtyardSpeciesId,
+  type TreeSpeciesId,
+} from '../treeCatalog';
 import { hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
 import { placeTree, type DressingCtx } from './propSite';
 import { buildingRoleProfile, type YardKit } from './roles';
@@ -57,32 +62,25 @@ export const VILLAGE_TREE_DENSITY: Readonly<
 
 /** Minimum clear width (metres) an alley must have before hosting a widened-bay tree. */
 const ALLEY_MIN_CLEAR_WIDTH_M = 2.5;
-const PLAZA_CROWN_CAP_M = 4.5;
 const YARD_KITS_WITH_TREES: ReadonlySet<YardKit> = new Set(['cottage', 'farm', 'civic']);
 const ALLEY_RANKS: ReadonlySet<string> = new Set(['alley', 'stepped_alley', 'secondary']);
 const RING_NUDGES = [0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6] as const;
 
+const COURTYARD_SPECIES = {
+  plaza: ['blossom_maple', 'orchard_tree'],
+  alley: ['blossom_maple', 'orchard_tree'],
+  yard: ['orchard_tree', 'blossom_maple'],
+} as const;
+
 const REGIME_SPECIES: Readonly<
-  Record<CivilRegime, Readonly<Record<VillageTreeSpaceKind, readonly TreeSpeciesId[]>>>
+  Record<CivilRegime, Readonly<Record<VillageTreeSpaceKind, readonly StreetOrCourtyardSpeciesId[]>>>
 > = {
-  rural: {
-    plaza: ['english_oak', 'blossom_maple', 'silver_birch'],
-    alley: ['silver_birch', 'orchard_tree'],
-    yard: ['orchard_tree', 'silver_birch'],
-  },
-  medieval_town: {
-    plaza: ['english_oak', 'blossom_maple', 'silver_birch'],
-    alley: ['silver_birch', 'orchard_tree'],
-    yard: ['orchard_tree', 'silver_birch'],
-  },
-  castle_citadel: {
-    plaza: ['english_oak', 'silver_birch', 'scots_pine'],
-    alley: ['silver_birch', 'scots_pine'],
-    yard: ['orchard_tree', 'silver_birch', 'norway_spruce'],
-  },
+  rural: COURTYARD_SPECIES,
+  medieval_town: COURTYARD_SPECIES,
+  castle_citadel: COURTYARD_SPECIES,
   modern_urban: {
-    plaza: ['urban_street_tree', 'blossom_maple', 'english_oak'],
-    alley: ['urban_street_tree', 'blossom_maple'],
+    plaza: ['urban_street_tree'],
+    alley: ['urban_street_tree'],
     yard: ['urban_street_tree'],
   },
 };
@@ -90,9 +88,8 @@ const REGIME_SPECIES: Readonly<
 export interface VillageTreeSite {
   readonly id: string;
   readonly space: VillageTreeSpaceKind;
-  readonly asset: TreeSpeciesId;
+  readonly asset: StreetOrCourtyardSpeciesId;
   readonly zone: 'ground' | 'paved';
-  readonly crownM?: number;
   readonly optional?: true;
   readonly spots: readonly Xz[];
 }
@@ -105,12 +102,13 @@ export const villageTreeSpaceOf = (propId: string): VillageTreeSpaceKind | null 
   return null;
 };
 
-/** Nominal canopy footprint area (m²) from `TREE_SPECIES_META.minSpreadM`. */
+/** Nominal canopy footprint area (m²) from the species minimum spread. */
 export const treeCanopyAreaM2 = (asset: string): number => {
   const id = resolveTreeAsset(asset);
   if (!id) return 0;
-  const radius = TREE_SPECIES_META[id].minSpreadM * 0.5;
-  return Math.PI * radius * radius;
+  const { tier, minSpreadM } = TREE_SPECIES_META[id];
+  // Street crowns occupy a compact square voxel footprint; courtyard crowns are radial.
+  return tier === 'street' ? minSpreadM ** 2 : Math.PI * (minSpreadM / 2) ** 2;
 };
 
 /** Plaza + perimeter ring area (m²) for canopy coverage calculation. */
@@ -177,11 +175,11 @@ const biomeWeightForElevation = (id: TreeSpeciesId, elevation: number): number =
 };
 
 const pickSpecies = (
-  pool: readonly TreeSpeciesId[],
+  pool: readonly StreetOrCourtyardSpeciesId[],
   elevation: number,
   available: readonly TreeSpeciesId[] | undefined,
   roll: number,
-): TreeSpeciesId => {
+): StreetOrCourtyardSpeciesId => {
   const candidates = available ? pool.filter((id) => available.includes(id)) : pool;
   if (candidates.length === 0) return pool[0]!;
   const weights = candidates.map((id) => biomeWeightForElevation(id, elevation));
@@ -219,33 +217,16 @@ const buildPlazaSite = (
   const r = plan.plazaRadius;
   const [px, pz] = plan.plazaCenter;
   const pool = REGIME_SPECIES[regime].plaza;
-  const basePrimary = regime === 'modern_urban' ? pool : pool.slice(0, 2);
-  const fitPrimary = basePrimary.filter(
-    (id) => TREE_SPECIES_META[id].minSpreadM <= r * 1.4 && (!available || available.includes(id)),
-  );
-  const primaryPool = fitPrimary.length > 0 ? fitPrimary : basePrimary;
-  const rawGrove = pool.length > 2 ? pool.slice(2) : pool;
-  const grovePool = available && rawGrove.some((id) => available.includes(id)) ? rawGrove : pool;
   const roll = hash2d(px + index * 7, pz - index * 11, seed + 577);
-  const asset = pickSpecies(
-    index === 0 ? primaryPool : grovePool,
-    plan.plazaElevation,
-    available,
-    roll,
-  );
+  const asset = pickSpecies(pool, plan.plazaElevation, available, roll);
   const radii = index === 0 ? [r - 1, r, r + 1] : [r + 0.5, r + 1.5, r + 2.5, r - 0.5];
   const slotOrder = index === 0 ? [0.5, 1.5, 2.5, 3.5] : [index + 0.5, index, index + 2];
   const spots = slotOrder.flatMap((s) => ringSpots(plan.plazaCenter, baseRad, s, 4, radii));
-  const crownM =
-    index === 0
-      ? Math.min(PLAZA_CROWN_CAP_M, TREE_SPECIES_META[asset].minSpreadM * 0.5)
-      : undefined;
   return {
     id: index === 0 ? 'tree_plaza' : `tree_plaza_${index + 1}`,
     space: 'plaza',
     asset,
     zone: 'paved',
-    ...(crownM !== undefined ? { crownM } : {}),
     ...(index > 0 ? { optional: true as const } : {}),
     spots,
   };
@@ -345,7 +326,7 @@ const rotateSpots = (spots: readonly Xz[], offset: number): readonly Xz[] => {
 
 const sitesForYard = (
   plan: PlannedVillage,
-  pool: readonly TreeSpeciesId[],
+  pool: readonly StreetOrCourtyardSpeciesId[],
   seed: number,
   available: readonly TreeSpeciesId[] | undefined,
   yard: BuildingYard,
@@ -436,13 +417,8 @@ const spaceAreaFor = (
 };
 
 const stampOneSite = (ctx: DressingCtx, site: VillageTreeSite): number => {
-  const { spots, space, ...req } = site;
-  if (placeTree(ctx, req, spots)) return treeCanopyAreaM2(req.asset);
-  const canFallback =
-    space === 'plaza' && req.id === 'tree_plaza' && ctx.trees.available.includes('silver_birch');
-  return canFallback && placeTree(ctx, { id: req.id, asset: 'silver_birch', zone: req.zone }, spots)
-    ? treeCanopyAreaM2('silver_birch')
-    : 0;
+  const { spots, ...req } = site;
+  return placeTree(ctx, req, spots) ? treeCanopyAreaM2(req.asset) : 0;
 };
 
 const densityStep = (

@@ -10,7 +10,7 @@ interface FrameMetrics {
   readonly leafPx: number;
 }
 
-/** Night neon frame crop of the unoccluded Metro arterial street tree at (-5.5, 15.5). */
+/** Night neon frame crop of the unoccluded Metro arterial street tree at (-6.5, 15.5). */
 const STREET_TREE_CROP = [350, 180, 470, 310] as const;
 
 export const displayLuma = (r: number, g: number, b: number): number =>

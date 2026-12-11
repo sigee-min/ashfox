@@ -8,7 +8,7 @@ import {
 import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
 import { placementCorners } from '../../compiler/world/footprint';
 import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
-import { createScatterPolicy } from '../../compiler/world/scatter';
+import { createScatterPolicy } from '../../compiler/world/scatterPolicy';
 import { auditVillageSettlements } from '../../compiler/world/village';
 import type { WorldGltfBundle } from '../../export/targets/gltf/world/worldGltf';
 import { checkChunkDrawBudget } from './drawBudget';
@@ -172,7 +172,9 @@ const checkScatterAvoidance = (product: WorldProduct) => {
     product.source.scatters.map((rule) => [rule.name, createScatterPolicy(rule, product)]),
   );
   for (const inst of product.scatters) {
-    const reason = policies.get(inst.scatterName)?.exclusionAt(inst.position[0], inst.position[2]);
+    const reason = policies
+      .get(inst.scatterName)
+      ?.exclusionAt(inst.position[0], inst.position[2], inst.asset);
     if (reason) {
       violations += 1;
       bad.add(inst.scatterName);

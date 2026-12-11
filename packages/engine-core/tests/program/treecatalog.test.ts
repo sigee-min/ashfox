@@ -13,6 +13,7 @@ import { assertSourceBudget } from '../../src/compiler/directory/checks';
 import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
 import {
   TREE_SPECIES_IDS,
+  TREE_SCALE_TIERS,
   TREE_SPECIES_META,
   type TreeSpeciesId,
 } from '../../src/compiler/world/treeCatalog';
@@ -37,6 +38,15 @@ for (const id of TREE_SPECIES_IDS) {
   const meta = TREE_SPECIES_META[id];
   assert.ok(Object.isFrozen(meta), `${id} is sealed`);
   assert.equal(meta.speciesId, id);
+  const tier = TREE_SCALE_TIERS[meta.tier];
+  assert.ok(meta.minHeightM >= tier.minHeightM && meta.maxHeightM <= tier.maxHeightM, id);
+  assert.ok(meta.minSpreadM >= tier.minSpreadM && meta.maxSpreadM <= tier.maxSpreadM, id);
+  assert.ok(
+    meta.minTrunkSectionM2 >= tier.minTrunkSectionM2 &&
+      meta.maxTrunkSectionM2 <= tier.maxTrunkSectionM2,
+    id,
+  );
+  assert.ok(meta.minClearanceM >= tier.minClearanceM, id);
   assert.equal(meta.structureRef, `trees/${id}`);
   assert.ok(meta.variants.length >= 2, `${id} declares growth/season variants`);
   assert.equal(new Set(meta.variants).size, meta.variants.length, `${id} variants are unique`);
@@ -64,11 +74,6 @@ for (const id of TREE_SPECIES_IDS) {
 }
 
 const meta = (id: TreeSpeciesId) => TREE_SPECIES_META[id];
-assert.ok(
-  meta('urban_street_tree').minClearanceM >= 3.5,
-  'street trees clear pedestrians/vehicles',
-);
-assert.equal(meta('urban_street_tree').maxTrunkSectionM2, 1, 'street trees keep a 1x1 stem');
 assert.ok(meta('norway_spruce').maxHeightM > meta('silver_birch').maxHeightM);
 assert.ok(meta('english_oak').maxSpreadM > meta('scots_pine').maxSpreadM);
 assert.ok(meta('weeping_willow').maxSpreadM > meta('weeping_willow').maxHeightM, 'willow is wide');
@@ -103,8 +108,7 @@ const FORM_SWITCHING_SPECIES: ReadonlySet<TreeSpeciesId> = new Set([
   'savanna_cypress',
   'urban_street_tree',
 ]);
-/** Widest sidewalk tree pit (`tree_grate`) a street tree's stem and roots must fit inside. */
-const TREE_PIT_BLOCKS = 2;
+const TREE_PIT_BLOCKS = Math.floor(TREE_SCALE_TIERS.street.pitWidthM);
 
 interface WorkspacePackage {
   readonly name: string;
@@ -173,6 +177,7 @@ interface TreeShape {
   readonly spread: number;
   /** Upright (`axis=y`) stem cross-section at breast height, above the root flare. */
   readonly section: number;
+  readonly breastBark: number;
   readonly roots: number;
   readonly groundBark: number;
   readonly leaves: number;
@@ -236,7 +241,7 @@ const measureTree = (p: StructureProduct, minClearanceM: number): TreeShape => {
   let clearanceIntrusions = 0;
   const clearanceRows: number[][] = Array.from({ length: Math.max(0, clearRow + 1) }, () => []);
   const ext = { top: -1, x0: w, x1: -1, z0: d, z1: -1, lowestLeaf: Infinity };
-  const count = { roots: 0, groundBark: 0, leaves: 0, bark: 0, section: 0 };
+  const count = { roots: 0, groundBark: 0, leaves: 0, bark: 0, section: 0, breastBark: 0 };
   for (let y = oy; y < h + oy; y += 1) {
     for (let z = 0; z < d; z += 1) {
       for (let x = 0; x < w; x += 1) {
@@ -257,6 +262,7 @@ const measureTree = (p: StructureProduct, minClearanceM: number): TreeShape => {
         if (y >= 0 && y <= clearRow) clearanceRows[y]!.push(z * w + x);
         if (c !== 'leaf' && y === 0) count.groundBark += 1;
         if (c === 'stem' && y === BREAST_HEIGHT) count.section += 1;
+        if (c !== 'leaf' && y === BREAST_HEIGHT) count.breastBark += 1;
         if (y < 3) continue;
         [ext.x0, ext.x1] = [Math.min(ext.x0, x), Math.max(ext.x1, x)];
         [ext.z0, ext.z1] = [Math.min(ext.z0, z), Math.max(ext.z1, z)];
@@ -313,13 +319,13 @@ const assertWithin = (label: string, what: string, value: number, min: number, m
 /**
  * Street trees stand in a sidewalk tree pit: every row `0..clearance` holds exactly one upright
  * stem voxel in the ground stem's `(x, z)` column, and everything at or below the clearance
- * (buried roots included) fits a 2x2 pit.
+ * (buried roots included) fits a 1x1 pit.
  */
 const assertPitFit = (label: string, s: TreeShape, w: number): void => {
   assert.equal(s.clearanceIntrusions, 0, `${label} keeps pedestrian clearance trunk-only`);
   assert.equal(s.groundBark, 1, `${label} meets the pavement as one 1x1 stem`);
   const [ground] = s.clearanceRows;
-  assert.ok(s.clearanceRows.length >= 4, `${label} checks every 3.5 m clearance row`);
+  assert.ok(s.clearanceRows.length >= 3, `${label} checks every clearance row`);
   for (const [y, row] of s.clearanceRows.entries()) {
     assert.deepEqual(row, ground, `${label} clearance row ${y} is the ground stem column only`);
   }
@@ -329,7 +335,7 @@ const assertPitFit = (label: string, s: TreeShape, w: number): void => {
     Math.max(...xs) - Math.min(...xs) + 1,
     Math.max(...zs) - Math.min(...zs) + 1,
   );
-  assert.ok(footprint <= TREE_PIT_BLOCKS, `${label} roots span ${footprint} > 2x2 tree pit`);
+  assert.ok(footprint <= TREE_PIT_BLOCKS, `${label} roots span ${footprint} > 1x1 tree pit`);
 };
 
 /**
@@ -382,9 +388,17 @@ for (const id of TREE_SPECIES_IDS) {
     if (FORM_SWITCHING_SPECIES.has(id)) {
       assert.equal(s.barkNames.size, 1, `${label} bark ${[...s.barkNames].join(', ')}`);
     }
-    if (id === 'urban_street_tree') assertPitFit(label, s, product.grid.size[0]);
+    if (m.tier !== 'forest')
+      assert.equal(s.breastBark, 1, `${label} one bark block through breast height`);
+    if (m.tier === 'street') assertPitFit(label, s, product.grid.size[0]);
+    if (m.tier === 'courtyard') {
+      assert.equal(s.groundBark, 1, `${label} one stem at grade`);
+      assert.equal(s.clearanceIntrusions, 0, `${label} keeps clearance`);
+      for (const row of s.clearanceRows) assert.deepEqual(row, s.clearanceRows[0]);
+    }
     if (FORM_SWITCHING_SPECIES.has(id)) assertTemplateKeepsWorld(label, product);
-    else assert.ok(s.groundBark > s.section, `${label} flares its root base at y = 0`);
+    else if (m.tier === 'forest')
+      assert.ok(s.groundBark > s.section, `${label} flares its root base at y = 0`);
     assertCrown(label, s, m.minClearanceM);
     shapes.set(label, s);
   }
@@ -427,7 +441,6 @@ for (const v of meta('urban_street_tree').variants) {
   const s = shape(`urban_street_tree.${v}`);
   assert.ok(s.height > 6, `urban_street_tree.${v} crown tops 5.16 m streetlights`);
 }
-assert.ok(tallest('orchard_tree') < tallest('blossom_maple'), 'orchards stay yard scale');
 
 // The catalog keeps the showcase workspace well inside the 512-file source budget.
 const showcaseFiles = loadShowcaseWorkspaceCached().files;

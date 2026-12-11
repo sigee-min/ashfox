@@ -55,7 +55,7 @@ world odd_extent {
     'wide_hills',
     `import "../structures/trees/scots_pine.ashfox" as scots_pine; terrain { size = 512u; chunk_size = 128u; streaming = true; seed = 19; }
   region hills { landform = alpine_valley; at = (0, 0); radius = 220; elevation = 84; climate = temperate; }
-  scatter pines { asset = scots_pine; biome = [temperate_forest, temperate_grass, alpine_rock]; density = 0.25; min_spacing = 12; avoid = [water, cliffs]; }`,
+  scatter pines { asset = scots_pine; biome = [temperate_forest, temperate_grass, alpine_rock]; density = 0.25; min_spacing = 12; avoid = [settlements, water, cliffs]; }`,
   );
   assert.ok(wideProd.scatters.length >= 20, 'wide world should place scatter props');
   for (const inst of wideProd.scatters) {
@@ -94,7 +94,7 @@ world odd_extent {
     quickWorld(
       'flat_bounds',
       `import "../structures/trees/english_oak.ashfox" as english_oak; terrain { size = 64u; chunk_size = 64u; streaming = true; seed = 4; }
-  region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 10; climate = temperate; blend = 0; } scatter oaks { asset = english_oak; biome = any; density = 0.4; min_spacing = 8; avoid = [water]; }`,
+  region plateau { landform = continent; at = (0, 0); radius = 120; elevation = 10; climate = temperate; blend = 0; } scatter oaks { asset = english_oak; biome = any; density = 0.4; min_spacing = 8; avoid = [settlements, water]; }`,
     ),
   ).chunks[0]!.meta;
   assert.ok(flatMeta.scatterCount >= 1);

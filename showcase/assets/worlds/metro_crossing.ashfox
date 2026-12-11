@@ -8,7 +8,6 @@ world metro_crossing {
   import "../structures/modern_midrise_mixed.ashfox" as modern_midrise_mixed;
   import "../structures/modern_corner_cafe.ashfox" as modern_corner_cafe;
   import "../structures/modern_alley_shophouse.ashfox" as modern_alley_shophouse;
-  import "../structures/trees/english_oak.ashfox" as english_oak;
   import "../structures/trees/blossom_maple.ashfox" as blossom_maple;
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
@@ -37,11 +36,12 @@ world metro_crossing {
     width = 960;
     height = 600;
   }
+  // Street-tier crowns are compact; frame the kerb tree in the near foreground.
   preview night_neon {
     camera = perspective;
     stage = night;
-    position = (-1.5, 10.8, 42);
-    target = (0, 15.5, -12);
+    position = (-4.5, 10.8, 27);
+    target = (-6, 17, -12);
     fov = 64;
     width = 960;
     height = 600;
@@ -184,15 +184,6 @@ world metro_crossing {
     width = 7;
     max_slope = 0.34;
     surface = asphalt;
-  }
-
-  scatter park_oaks {
-    asset = english_oak;
-    biome = [temperate_grass, temperate_forest];
-    density = 0.11;
-    min_spacing = 12;
-    avoid = [settlements, roads, routes, water, cliffs];
-    cluster { radius = 18; count = 1; spacing = 9; }
   }
 
   scatter park_maples {

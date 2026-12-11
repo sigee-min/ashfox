@@ -156,11 +156,11 @@ world scatter_tex_forest {
 ${NATURAL_PROP_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; streaming = true; sea_level = -20; seed = 42; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 90; elevation = 18; climate = temperate; blend = 10; }
-  scatter oaks { asset = english_oak; biome = any; density = 0.55; min_spacing = 6; }
-  scatter pines { asset = scots_pine; biome = any; density = 0.55; min_spacing = 6; }
-  scatter birches { asset = silver_birch; biome = any; density = 0.55; min_spacing = 6; }
-  scatter palms { asset = savanna_cypress; biome = any; density = 0.55; min_spacing = 6; }
-  scatter dead { asset = alpine_snag; biome = any; density = 0.25; min_spacing = 6; }
+  scatter oaks { asset = english_oak; biome = any; density = 0.55; min_spacing = 6; avoid = [settlements]; }
+  scatter pines { asset = scots_pine; biome = any; density = 0.55; min_spacing = 6; avoid = [settlements]; }
+  scatter birches { asset = silver_birch; biome = any; density = 0.55; min_spacing = 6; avoid = [settlements]; }
+  scatter palms { asset = savanna_cypress; biome = any; density = 0.55; min_spacing = 6; avoid = [settlements]; }
+  scatter dead { asset = alpine_snag; biome = any; density = 0.25; min_spacing = 6; avoid = [settlements]; }
   scatter shrubs { asset = berry_bush; biome = any; density = 0.35; min_spacing = 5; }
   scatter boulders { asset = granite_boulder; biome = any; density = 0.35; min_spacing = 5; }
 }`;

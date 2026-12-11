@@ -11,6 +11,7 @@ import type {
   WorldVillageSpec,
 } from '../../../project/world/contract';
 import { isPointInPlacement } from '../footprint';
+import { TREE_SCALE_TIERS, TREE_SPECIES_META, resolveTreeAsset } from '../treeCatalog';
 import {
   clampAboveNeighborWater,
   doorThresholdOf,
@@ -195,7 +196,17 @@ const collectSourceRoadCorridors = (
 };
 
 const collectGameplayAnchors = (source: WorldSourceUnit): readonly GameplayAnchor[] => [
-  ...source.pois.map((p) => ({ at: [p.at[0], p.at[2]] as const, radius: 1.5 })),
+  ...source.pois.map((p): GameplayAnchor => {
+    const id = resolveTreeAsset(p.asset);
+    if (id !== null && TREE_SPECIES_META[id].tier === 'street') {
+      return {
+        at: [Math.floor(p.at[0]) + 0.5, Math.floor(p.at[2]) + 0.5],
+        radius: TREE_SCALE_TIERS.street.maxSpreadM * 0.5,
+        streetTree: true,
+      };
+    }
+    return { at: [p.at[0], p.at[2]], radius: 1.5 };
+  }),
   ...source.caves.map((c) => ({
     at: [c.entrance[0], c.entrance[2]] as const,
     radius: c.radius + 2,

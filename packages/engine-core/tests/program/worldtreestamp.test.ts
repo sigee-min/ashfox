@@ -6,13 +6,17 @@ import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
   TREE_PALETTE_ASSET,
   TREE_SPECIES_IDS,
+  TREE_SCALE_TIERS,
   TREE_SPECIES_META,
   classifyTreeAsset,
   pickTreePaletteSpecies,
   resolveTreeAsset,
   treeCrownRadiusM,
 } from '../../src/compiler/world/treeCatalog';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { scatterPropRadius } from '../../src/compiler/world/landUse';
+import { compileExplicitPois } from '../../src/compiler/world/poi';
+import { assertTreePoiClearance } from '../../src/compiler/world/treeImports';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { planTreeStamp, treeChunkMarginM } from '../../src/export/targets/gltf/world/worldTreePlan';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
@@ -61,19 +65,34 @@ assert.ok(!isBlockStampedAsset('palm_tree'), 'retired procedural tree ids are no
 // 2. Biome palette: seeded, weight-proportional, and empty for unhosted biomes or no species.
 for (const biome of WORLD_BIOME_IDS) {
   for (const u of [0, 0.25, 0.5, 0.999999]) {
-    assert.equal(pickTreePaletteSpecies(biome, [], u), null, `empty palette in ${biome}`);
+    assert.equal(pickTreePaletteSpecies(biome, [], u, false), null, `empty palette in ${biome}`);
   }
 }
-assert.equal(pickTreePaletteSpecies('ocean_floor', [...TREE_SPECIES_IDS], 0.5), null);
-assert.equal(pickTreePaletteSpecies('savanna', ['english_oak', 'scots_pine'], 0.3), null);
+assert.equal(pickTreePaletteSpecies('ocean_floor', [...TREE_SPECIES_IDS], 0.5, false), null);
+assert.equal(pickTreePaletteSpecies('savanna', ['english_oak', 'scots_pine'], 0.3, false), null);
 const forest = ['english_oak', 'scots_pine'] as const;
 const counts: Record<string, number> = { english_oak: 0, scots_pine: 0 };
 for (let i = 0; i < 300; i += 1) {
-  counts[pickTreePaletteSpecies('temperate_forest', forest, i / 300)!]! += 1;
+  counts[pickTreePaletteSpecies('temperate_forest', forest, i / 300, false)!]! += 1;
 }
 assert.deepEqual(counts, { english_oak: 200, scots_pine: 100 }, 'weights 1 : 0.5 split exactly');
-assert.equal(pickTreePaletteSpecies('temperate_forest', forest, -1), 'english_oak', 'u clamps low');
-assert.equal(pickTreePaletteSpecies('temperate_forest', forest, 7), 'scots_pine', 'u clamps high');
+assert.equal(
+  pickTreePaletteSpecies('temperate_forest', forest, -1, false),
+  'english_oak',
+  'u clamps low',
+);
+assert.equal(
+  pickTreePaletteSpecies('temperate_forest', forest, 7, false),
+  'scots_pine',
+  'u clamps high',
+);
+assert.equal(pickTreePaletteSpecies('temperate_forest', forest, 0, true), null);
+for (const u of [0, 0.5, 0.99]) {
+  assert.equal(
+    pickTreePaletteSpecies('temperate_forest', [...forest, 'blossom_maple'], u, true),
+    'blossom_maple',
+  );
+}
 
 // 3. Compiled catalog: designs match TreeSpeciesMeta.variants and every variant stands on its root.
 const catalog = loadTestTreeCatalog();
@@ -139,7 +158,7 @@ world palette_probe {
 ${ALL_TREE_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 91; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region wood { landform = continent; at = (0, 0); radius = 120; elevation = 20; climate = temperate; blend = 0; }
-  scatter wild { asset = wild_tree; biome = any; density = 0.3; min_spacing = 7; avoid = []; }
+  scatter wild { asset = wild_tree; biome = any; density = 0.3; min_spacing = 7; avoid = [settlements]; }
 }`;
 const paletteProd = compileTestWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox'));
 assert.ok(paletteProd.scatters.length >= 10, 'palette places trees');
@@ -157,6 +176,169 @@ assert.throws(
   'a palette with no compiled tree catalog is a diagnostic, never an empty placement',
 );
 const bare = { ...paletteProd, trees: undefined };
+// A forest-capable rule must explicitly avoid settlements even when its world has none;
+// both an omitted `avoid` clause and a clause lacking `settlements` fail closed.
+for (const asset of ['english_oak', 'wild_tree']) {
+  for (const [label, replacement, detailRe] of [
+    ['omitted avoid', '', /omitted avoid clause/],
+    ['empty avoid', 'avoid = [];', /missing settlements avoidance/],
+    ['missing settlements', 'avoid = [water];', /missing settlements avoidance/],
+  ] as const) {
+    const badAvoid = PALETTE_SRC.replace('asset = wild_tree', `asset = ${asset}`).replace(
+      'avoid = [settlements];',
+      replacement,
+    );
+    assert.throws(
+      () => compileTestWorld(parseWorldSource(badAvoid, 'forest.ashfox')),
+      (err: unknown) =>
+        err instanceof WorldInputError &&
+        err.detail.code === 'world.import' &&
+        /scatter wild forest tree asset .*avoid = \[settlements\]/.test(err.message) &&
+        detailRe.test(err.message),
+      `${asset} with ${label} must fail closed`,
+    );
+  }
+}
+// Non-forest rules (direct courtyard species or a courtyard-only palette) keep default avoidance.
+const courtyardDirect = PALETTE_SRC.replace('asset = wild_tree', 'asset = orchard_tree').replace(
+  'avoid = [settlements];',
+  '',
+);
+assert.ok(
+  compileTestWorld(parseWorldSource(courtyardDirect, 'orchard.ashfox')).scatters.length > 0,
+);
+const courtyardPalette = `ashfox 1
+world courtyard_palette {
+  import "../structures/trees/orchard_tree.ashfox" as orchard_tree;
+  terrain { size = 128u; chunk_size = 64u; seed = 91; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
+  region wood { landform = continent; at = (0, 0); radius = 120; elevation = 20; climate = temperate; blend = 0; }
+  scatter wild { asset = wild_tree; biome = any; density = 0.3; min_spacing = 7; }
+}`;
+assert.ok(
+  compileTestWorld(parseWorldSource(courtyardPalette, 'courtyard_palette.ashfox')).scatters.every(
+    (s) => s.asset === 'orchard_tree',
+  ),
+);
+const forestSite = PALETTE_SRC.replace('asset = wild_tree', 'asset = english_oak').replace(
+  '  scatter wild',
+  '  settlement grove { at = (0, 0); radius = 12; safe_zone = 12; }\n  scatter wild',
+);
+const fixedForest = (x: number): string =>
+  forestSite.replace(
+    '  scatter wild',
+    `  poi old_oak { asset = english_oak; at = (${x}, 0); }\n  scatter wild`,
+  );
+// The snapped POI stem is outside the 12m settlement on both sites; its 8.5m crown
+// crosses the boundary only on the near one. The same check gates generated scatter.
+assert.throws(
+  () => compileTestWorld(parseWorldSource(fixedForest(19), 'near.ashfox')),
+  (err: unknown) =>
+    err instanceof WorldInputError &&
+    err.detail.code === 'world.layout' &&
+    /poi old_oak forest tree crown outside settlements/.test(err.message),
+);
+const clearForest = compileTestWorld(parseWorldSource(fixedForest(21), 'clear.ashfox'));
+assert.equal(clearForest.pois.find((p) => p.name === 'old_oak')?.asset, 'english_oak');
+assert.ok(clearForest.scatters.length > 0, 'forest scatter outside settlements');
+for (const s of clearForest.scatters) {
+  assert.ok(Math.hypot(s.position[0], s.position[2]) > 12 + treeCrownRadiusM(s.asset)!);
+}
+const intrudingScatter = {
+  ...clearForest,
+  scatters: [{ ...clearForest.scatters[0]!, position: [19.5, 20, 0.5] as const }],
+};
+const gate = evaluateWorldAudit(intrudingScatter).hardGates.find(
+  (g) => g.id === 'scatter_avoidance',
+);
+assert.equal(gate?.passed, false);
+assert.match(gate!.message, /forest crown intersects settlement/);
+
+// Complete land-use geometry edges (plaza +1.4m, lane +0.5m, building yard +4.5m, door +1.6m)
+// must gate both fixed forest POIs and scatter-audit checks.
+const edgeSettlement = {
+  ...clearForest.settlements[0]!,
+  at: [0, 0] as const,
+  radius: 1,
+  safeZone: 1,
+  placements: [
+    {
+      settlement: 'grove',
+      alias: 'cottage',
+      structure: 'thatch_cottage',
+      position: [0, 20, -30] as const,
+      facingDeg: 0 as const,
+      footprint: [4, 4] as const,
+      padElevation: 20,
+      maxClearanceDelta: 0,
+      doorThreshold: [0, -35.5] as const,
+    },
+  ],
+  village: {
+    plan: 'plaza_ring' as const,
+    center: 'well' as const,
+    dressing: 'low' as const,
+    plazaCenter: [30.5, -20.5] as const,
+    plazaRadius: 3,
+    plazaElevation: 20,
+    mainAxisDeg: 0,
+    lanes: [
+      {
+        id: 'outer_lane',
+        points: [
+          [25, 20, 0.5],
+          [40, 20, 0.5],
+        ] as const,
+        width: 4,
+      },
+    ],
+    props: [],
+    exclusionMasks: [],
+    plinths: [],
+    retainingWalls: [],
+  },
+};
+for (const [label, at] of [
+  ['classified plaza (+1.4m)', [42.5, -20.5]],
+  ['widened lane (+0.5m)', [35.5, 11.5]],
+  ['building yard (+4.5m)', [14.5, -30.5]],
+  ['door approach (+1.6m)', [0.5, -45.5]],
+] as const) {
+  const poiSrc = parseWorldSource(
+    PALETTE_SRC.replace(
+      '  scatter wild',
+      `  poi edge_oak { asset = english_oak; at = (${at[0]}, ${at[1]}); }\n  scatter wild`,
+    ),
+    'edge_poi.ashfox',
+  );
+  const pois = compileExplicitPois(
+    poiSrc,
+    clearForest.heightfield.heights,
+    clearForest.heightfield.gridSize,
+  );
+  assert.throws(
+    () =>
+      assertTreePoiClearance(
+        poiSrc,
+        pois,
+        [edgeSettlement],
+        [],
+        clearForest.heightfield,
+        'edge_poi.ashfox',
+      ),
+    (err: unknown) =>
+      err instanceof WorldInputError &&
+      err.detail.code === 'world.layout' &&
+      /poi edge_oak forest tree crown outside settlements/.test(err.message),
+    `POI rejected on ${label}`,
+  );
+  const edgeAudit = evaluateWorldAudit({
+    ...clearForest,
+    settlements: [edgeSettlement],
+    scatters: [{ ...clearForest.scatters[0]!, position: [at[0], 20, at[1]] as const }],
+  }).hardGates.find((g) => g.id === 'scatter_avoidance');
+  assert.equal(edgeAudit?.passed, false, `scatter audit rejects ${label}`);
+  assert.match(edgeAudit!.message, /forest crown intersects settlement/, label);
+}
 
 // 6. Placement plan: seeded per (worldSeed, bx, bz, species); covers every transform and variant.
 const planProd: Pick<WorldProduct, 'trees' | 'source'> = paletteProd;
@@ -187,6 +369,17 @@ for (let bz = -12; bz < 12; bz += 1) {
 assert.equal(combos.size, 16, '4 rotations x X-mirror x root embed all occur');
 assert.deepEqual([...designs].sort(), [...TREE_SPECIES_META.english_oak.variants].sort());
 assert.ok(reseedDiffers > 400, 'the world seed drives the plan');
+for (const id of ['urban_street_tree', 'orchard_tree', 'blossom_maple'] as const) {
+  const tier = TREE_SCALE_TIERS[TREE_SPECIES_META[id].tier];
+  const seen = new Set<string>();
+  for (let bx = -12; bx < 12; bx += 1) {
+    const plan = planTreeStamp(planProd, id, bx, 3)!;
+    seen.add(plan.variant.design);
+    assert.equal(plan.yEmbed, 0, `${id} never sinks a scaled crown`);
+    assert.ok(plan.variant.heightM >= tier.minHeightM && plan.variant.heightM <= tier.maxHeightM);
+  }
+  assert.equal(seen.size, TREE_SPECIES_META[id].variants.length);
+}
 
 // 7. Cross-chunk index margin follows the widest compiled crown.
 const widest = Math.max(...TREE_SPECIES_IDS.flatMap((id) => catalog[id]!.map((v) => v.maxRadius)));

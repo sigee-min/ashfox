@@ -1,8 +1,20 @@
 import type { WorldCompiledLane, WorldCompiledRoad, WorldVillageProp } from '../contract';
-import { placementBounds, type PlacementBox } from '../footprint';
+import {
+  distSegmentToPlacementBox,
+  distToPlacementBox,
+  placementBounds,
+  placementsOverlap,
+  type PlacementBox,
+} from '../footprint';
 import { WorldSpatialBins, type WorldXzBounds } from '../spatialBins';
 import type { PlannedVillage, VillageTerrainEnv, Xz } from './contract';
+import {
+  TREE_SCALE_TIERS,
+  TREE_SPECIES_META,
+  type StreetOrCourtyardSpeciesId,
+} from '../treeCatalog';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
+import { streetPitBox } from './streetTreeSite';
 
 const BIN_SPAN_M = 16;
 const PATH_GAP_M = 0.1;
@@ -147,6 +159,7 @@ export const createDressingClearance = (
   lanes: readonly WorldCompiledLane[],
   queryRoads: RouteQuery,
   keepClear: readonly PlacementBox[],
+  reservedTrees: readonly Xz[] = [],
 ) => {
   const routes = new RouteIndex();
   for (const lane of lanes) indexRoute(routes, lane, lane.targetAlias !== undefined);
@@ -158,6 +171,11 @@ export const createDressingClearance = (
   const ground = new WorldSpatialBins<PlacementBox>(BIN_SPAN_M);
   const blockers = new WorldSpatialBins<PlacedBlocker>(BIN_SPAN_M);
   const trees = new WorldSpatialBins<Xz>(BIN_SPAN_M);
+  for (const at of reservedTrees) {
+    trees.add(pointBounds(at, 0), at);
+    const pit = streetPitBox(at);
+    ground.add(placementBounds(pit), pit);
+  }
   const props: WorldVillageProp[] = [];
   const record = (prop: WorldVillageProp): void => {
     const blocker = blockerOf(prop);
@@ -187,4 +205,75 @@ export const createDressingClearance = (
       },
     },
   };
+};
+
+type Clearance = ReturnType<typeof createDressingClearance>['clearance'];
+
+export const boxHitsPath = (
+  clearance: Clearance,
+  box: PlacementBox,
+  includeDoorApproaches: boolean,
+): boolean =>
+  clearance
+    .routes(placementBounds(box))
+    .some(
+      ({ start, end, clearance: margin, doorApproach }) =>
+        (includeDoorApproaches || !doorApproach) &&
+        distSegmentToPlacementBox(box, start, end) < margin,
+    );
+
+const crownBoxAt = ([x, z]: Xz, spread: number): PlacementBox => ({
+  position: [x, 0, z],
+  facingDeg: 0,
+  footprint: [spread, spread],
+});
+
+export const growPlacementBox = (box: PlacementBox, gap: number): PlacementBox => ({
+  ...box,
+  footprint: [box.footprint[0] + gap * 2, box.footprint[1] + gap * 2],
+});
+
+/** Reciprocal clearance for a streetlight placed after a street tree. */
+export const lampCrowdsTree = (clearance: Clearance, lamp: PlacementBox, gap: number): boolean => {
+  const spread = TREE_SCALE_TIERS.street.maxSpreadM;
+  return clearance
+    .trees(expandBounds(placementBounds(lamp), spread / 2 + gap))
+    .some((at) => placementsOverlap(growPlacementBox(crownBoxAt(at, spread), gap), lamp));
+};
+
+const streetCrownBlocked = (clearance: Clearance, at: Xz, spread: number, gap: number): boolean => {
+  const crown = crownBoxAt(at, spread);
+  const padded = growPlacementBox(crown, gap);
+  return (
+    boxHitsPath(clearance, crown, false) ||
+    clearance
+      .buildings(placementBounds(crown))
+      .some((e) => placementsOverlap(crown, e.placement)) ||
+    clearance
+      .blockers(padded)
+      .some((b) => b.prop.asset === 'modern_streetlight' && placementsOverlap(padded, b.box)) ||
+    clearance
+      .trees(pointBounds(at, spread))
+      .some((other) => placementsOverlap(crown, crownBoxAt(other, spread)))
+  );
+};
+
+/** Full-crown clearance for every settlement tree, checked on its final block-centred site. */
+export const treeCrownBlocked = (
+  clearance: Clearance,
+  at: Xz,
+  asset: StreetOrCourtyardSpeciesId,
+  lampGap: number,
+): boolean => {
+  const tier = TREE_SPECIES_META[asset].tier;
+  const spread = TREE_SCALE_TIERS[tier].maxSpreadM;
+  if (tier === 'street') return streetCrownBlocked(clearance, at, spread, lampGap);
+  return (
+    clearance
+      .buildings(pointBounds(at, spread / 2))
+      .some((e) => distToPlacementBox(e.placement, ...at) < spread / 2) ||
+    clearance
+      .trees(pointBounds(at, spread))
+      .some(([x, z]) => Math.hypot(x - at[0], z - at[1]) < spread)
+  );
 };

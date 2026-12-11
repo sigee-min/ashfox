@@ -113,8 +113,8 @@ world leaf_color_probe {
   import "../structures/trees/english_oak.ashfox" as english_oak;
   terrain { size = 64u; chunk_size = 64u; seed = 7; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 64; elevation = 12; climate = temperate; blend = 0; }
-  scatter pines { asset = scots_pine; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
-  scatter oaks { asset = english_oak; biome = any; density = 0.25; min_spacing = 8; avoid = []; }
+  scatter pines { asset = scots_pine; biome = any; density = 0.25; min_spacing = 8; avoid = [settlements]; }
+  scatter oaks { asset = english_oak; biome = any; density = 0.25; min_spacing = 8; avoid = [settlements]; }
 }`,
     'leaf_color_probe.ashfox',
   ),

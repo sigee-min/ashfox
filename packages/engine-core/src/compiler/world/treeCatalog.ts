@@ -37,7 +37,45 @@ type TreeBarkBlock =
   | 'minecraft:cherry_log'
   | 'minecraft:deadwood_log';
 
+/** Scale envelopes in metres; forest retains the existing species-specific bounds. */
+export const TREE_SCALE_TIERS = Object.freeze({
+  street: Object.freeze({
+    minHeightM: 6.2,
+    maxHeightM: 7.5,
+    minSpreadM: 3,
+    maxSpreadM: 4,
+    minTrunkSectionM2: 1,
+    maxTrunkSectionM2: 1,
+    minClearanceM: 2.4,
+    rootEmbedM: 0,
+    pitWidthM: 1.4,
+  }),
+  courtyard: Object.freeze({
+    minHeightM: 5,
+    maxHeightM: 8,
+    minSpreadM: 0,
+    maxSpreadM: 6,
+    minTrunkSectionM2: 1,
+    maxTrunkSectionM2: 1,
+    minClearanceM: 2.2,
+    rootEmbedM: 0,
+  }),
+  forest: Object.freeze({
+    minHeightM: 9,
+    maxHeightM: 26,
+    minSpreadM: 3,
+    maxSpreadM: 17,
+    minTrunkSectionM2: 1,
+    maxTrunkSectionM2: 13,
+    minClearanceM: 0,
+    rootEmbedM: 1,
+  }),
+});
+
+type TreeScaleTier = keyof typeof TREE_SCALE_TIERS;
+
 export interface TreeSpeciesMeta {
+  readonly tier: TreeScaleTier;
   readonly speciesId: TreeSpeciesId;
   readonly structureRef: `trees/${TreeSpeciesId}`;
   /** Own `export design` variant names of the species structure, in declaration order. */
@@ -65,6 +103,7 @@ type SpeciesRow = Omit<TreeSpeciesMeta, 'speciesId' | 'structureRef'>;
 
 const ROWS = {
   english_oak: {
+    tier: 'forest',
     variants: ['mature', 'spreading', 'gnarled', 'tall', 'grand_oak'],
     minHeightM: 14,
     maxHeightM: 22,
@@ -79,6 +118,7 @@ const ROWS = {
     biomeWeights: { temperate_forest: 1, temperate_grass: 0.6 },
   },
   norway_spruce: {
+    tier: 'forest',
     variants: ['tall_spire', 'broad_alpine', 'windswept', 'snow_laden'],
     minHeightM: 16,
     maxHeightM: 26,
@@ -93,6 +133,7 @@ const ROWS = {
     biomeWeights: { temperate_forest: 0.6, alpine_rock: 0.8, tundra: 0.3, snow_peak: 0.2 },
   },
   scots_pine: {
+    tier: 'forest',
     variants: ['flat_crown', 'mountain_tall', 'wind_crooked', 'twin_fork'],
     minHeightM: 15,
     maxHeightM: 23,
@@ -107,6 +148,7 @@ const ROWS = {
     biomeWeights: { temperate_forest: 0.5, alpine_rock: 0.5, tundra: 0.2 },
   },
   silver_birch: {
+    tier: 'forest',
     variants: ['slender', 'twin_stem', 'leaning', 'grove_tall'],
     minHeightM: 11,
     maxHeightM: 16,
@@ -121,6 +163,7 @@ const ROWS = {
     biomeWeights: { temperate_forest: 0.7, temperate_grass: 0.5, tundra: 0.3 },
   },
   weeping_willow: {
+    tier: 'forest',
     variants: ['weeping_wide', 'river_arch', 'gnarled_bank'],
     minHeightM: 11,
     maxHeightM: 14,
@@ -135,6 +178,7 @@ const ROWS = {
     biomeWeights: { riverbed: 1, temperate_grass: 0.4 },
   },
   alpine_snag: {
+    tier: 'forest',
     variants: ['larch_gold', 'lightning_snag', 'leaning_deadwood'],
     minHeightM: 9,
     maxHeightM: 16,
@@ -150,13 +194,9 @@ const ROWS = {
   },
   orchard_tree: {
     variants: ['apple_full', 'pear_pyramidal', 'plum_compact'],
-    minHeightM: 6,
-    maxHeightM: 8,
+    tier: 'courtyard',
+    ...TREE_SCALE_TIERS.courtyard,
     minSpreadM: 5,
-    maxSpreadM: 7,
-    minTrunkSectionM2: 1,
-    maxTrunkSectionM2: 4,
-    minClearanceM: 2,
     defaultLeafSpecies: 'oak',
     barkLayer: 'arch_oak_log',
     barkBlock: 'minecraft:oak_log',
@@ -164,19 +204,16 @@ const ROWS = {
   },
   blossom_maple: {
     variants: ['sakura_wide', 'sakura_graceful', 'maple_autumn', 'maple_park'],
-    minHeightM: 8,
-    maxHeightM: 12,
-    minSpreadM: 7,
-    maxSpreadM: 11,
-    minTrunkSectionM2: 1,
-    maxTrunkSectionM2: 4,
-    minClearanceM: 2,
+    tier: 'courtyard',
+    ...TREE_SCALE_TIERS.courtyard,
+    minSpreadM: 5,
     defaultLeafSpecies: 'sakura',
     barkLayer: 'arch_cherry_bark',
     barkBlock: 'minecraft:cherry_log',
     biomeWeights: { temperate_grass: 0.5, temperate_forest: 0.3 },
   },
   savanna_cypress: {
+    tier: 'forest',
     variants: ['umbrella_acacia', 'savanna_twin', 'columnar_cypress', 'harbor_palm'],
     minHeightM: 10,
     maxHeightM: 17,
@@ -192,19 +229,18 @@ const ROWS = {
   },
   urban_street_tree: {
     variants: ['plane_boulevard', 'linden_plaza', 'ginkgo_gold', 'urban_oak_pruned'],
-    minHeightM: 8,
-    maxHeightM: 13,
-    minSpreadM: 5,
-    maxSpreadM: 8,
-    minTrunkSectionM2: 1,
-    maxTrunkSectionM2: 1,
-    minClearanceM: 3.5,
+    tier: 'street',
+    ...TREE_SCALE_TIERS.street,
     defaultLeafSpecies: 'linden_urban',
     barkLayer: 'arch_oak_log',
     barkBlock: 'minecraft:oak_log',
     biomeWeights: { temperate_grass: 0.3 },
   },
 } as const satisfies Readonly<Record<TreeSpeciesId, SpeciesRow>>;
+
+export type StreetOrCourtyardSpeciesId = {
+  [Id in TreeSpeciesId]: (typeof ROWS)[Id]['tier'] extends 'forest' ? never : Id;
+}[TreeSpeciesId];
 
 const sealSpecies = (speciesId: TreeSpeciesId): TreeSpeciesMeta =>
   Object.freeze({ speciesId, structureRef: `trees/${speciesId}` as const, ...ROWS[speciesId] });
@@ -262,10 +298,11 @@ export const pickTreePaletteSpecies = (
   biome: WorldBiomeId,
   available: readonly TreeSpeciesId[],
   u: number,
+  insideSettlement: boolean,
 ): TreeSpeciesId | null => {
   const weighted = available
     .map((id) => [id, TREE_SPECIES_META[id].biomeWeights[biome] ?? 0] as const)
-    .filter(([, w]) => w > 0);
+    .filter(([id, w]) => w > 0 && (!insideSettlement || TREE_SPECIES_META[id].tier !== 'forest'));
   const total = weighted.reduce((sum, [, w]) => sum + w, 0);
   if (total <= 0) return null;
   let acc = Math.min(Math.max(u, 0), 1 - Number.EPSILON) * total;

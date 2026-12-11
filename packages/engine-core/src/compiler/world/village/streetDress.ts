@@ -1,4 +1,5 @@
 import type { WorldVillageDressing } from '../../../project/world/contract';
+import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
 import { isLampCovered } from './fixtureSpacing';
 import { dressModernUrban } from './modernDress';
@@ -113,9 +114,8 @@ const plantSquare = (ctx: DressingCtx): void => {
   }
 };
 
-/** Lamps, seats, stalls, a notice board and shade trees around the green. */
-export const dressPlaza = (ctx: DressingCtx, treeSites: readonly VillageTreeSite[]): void => {
-  const { dressing, plazaRadius: r, parcels } = ctx.village;
+const dressPlazaLamps = (ctx: DressingCtx): void => {
+  const { dressing, plazaRadius: r } = ctx.village;
   const lamps = PLAZA_LAMPS[dressing];
   const lamp: WorldPropAsset = isModern(ctx) ? 'modern_streetlight' : 'village_lantern';
   for (let i = 0; i < lamps; i += 1) {
@@ -125,7 +125,10 @@ export const dressPlaza = (ctx: DressingCtx, treeSites: readonly VillageTreeSite
       ringPoses(ctx, i, lamps, PLAZA_LAMP_RING_M(r)),
     );
   }
-  if (dressing === 'low') return;
+};
+
+const dressPlazaSeats = (ctx: DressingCtx): void => {
+  const { dressing, plazaRadius: r } = ctx.village;
   const seats = dressing === 'high' ? 4 : 2;
   for (let i = 0; i < seats; i += 1) {
     placeProp(
@@ -138,16 +141,41 @@ export const dressPlaza = (ctx: DressingCtx, treeSites: readonly VillageTreeSite
       ringPoses(ctx, i + 0.25, seats, [r - 0.9, r - 1.6]),
     );
   }
-  if (isModern(ctx)) {
+};
+
+const dressModernPlaza = (
+  ctx: DressingCtx,
+  treeSites: readonly VillageTreeSite[],
+  reserveCrowns: boolean,
+): void => {
+  const { dressing, plazaRadius: r } = ctx.village;
+  if (!reserveCrowns) stampVillageTrees(ctx, 'plaza', treeSites);
+  const planters = dressing === 'high' ? 4 : 2;
+  for (let i = 0; i < planters; i += 1) {
+    placeProp(
+      ctx,
+      { id: `planter_plaza_${i + 1}`, asset: 'modern_planter', zone: 'paved', optional: true },
+      ringPoses(ctx, i + 0.5, planters, [r - 0.8, r + 0.2]),
+    );
+  }
+  if (reserveCrowns) {
+    // Lamps follow the street-tier crowns and check reciprocal clearance.
     stampVillageTrees(ctx, 'plaza', treeSites);
-    const planters = dressing === 'high' ? 4 : 2;
-    for (let i = 0; i < planters; i += 1) {
-      placeProp(
-        ctx,
-        { id: `planter_plaza_${i + 1}`, asset: 'modern_planter', zone: 'paved', optional: true },
-        ringPoses(ctx, i + 0.5, planters, [r - 0.8, r + 0.2]),
-      );
-    }
+    dressPlazaLamps(ctx);
+  }
+};
+
+/** Lamps, seats, stalls, a notice board and shade trees around the green. */
+export const dressPlaza = (ctx: DressingCtx, treeSites: readonly VillageTreeSite[]): void => {
+  const { dressing, plazaRadius: r, parcels } = ctx.village;
+  // Below two crown widths of radius, reserve the compact plaza rim for trees before lamps.
+  const reserveCrowns =
+    isModern(ctx) && dressing !== 'low' && r < 2 * TREE_SCALE_TIERS.street.maxSpreadM;
+  if (!reserveCrowns) dressPlazaLamps(ctx);
+  if (dressing === 'low') return;
+  dressPlazaSeats(ctx);
+  if (isModern(ctx)) {
+    dressModernPlaza(ctx, treeSites, reserveCrowns);
     return;
   }
   stampVillageTrees(ctx, 'plaza', treeSites);

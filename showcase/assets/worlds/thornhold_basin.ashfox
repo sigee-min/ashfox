@@ -22,6 +22,7 @@ world thornhold_basin {
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/trees/alpine_snag.ashfox" as alpine_snag;
   import "../structures/trees/orchard_tree.ashfox" as orchard_tree;
+  import "../structures/trees/blossom_maple.ashfox" as blossom_maple;
   import "../structures/trees/silver_birch.ashfox" as silver_birch;
   import "../structures/nature/natural_boulder.ashfox" as natural_boulder;
   import "../structures/nature/deadfall.ashfox" as deadfall;
@@ -62,8 +63,8 @@ world thornhold_basin {
   preview npc_closeup {
     camera = perspective;
     stage = noon;
-    position = (-0.36, 41.2, -26.46);
-    target = (3.5, 40.95, -27.5);
+    position = (7.22, 41.2, -36.49);
+    target = (7.5, 40.95, -32.5);
     fov = 36;
     width = 960;
     height = 600;
