@@ -10,7 +10,12 @@ import {
 import { BuildFailure, type Artifact } from '../../../../packages/asset-build/src/bundle/contract';
 import * as deliveryContract from '../../../../packages/asset-build/src/bundle/delivery/contract';
 import { modelDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/model';
-import { deliverProductTarget } from '../../../../packages/asset-build/src/bundle/delivery/registry';
+import {
+  deliverAuditedTarget,
+  deliverProductTarget,
+  prepareProductDelivery,
+  type AuditedProductDelivery,
+} from '../../../../packages/asset-build/src/bundle/delivery/registry';
 import { spriteDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/sprite';
 import { vfxDeliveryStrategy } from '../../../../packages/asset-build/src/bundle/delivery/vfx';
 import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
@@ -324,12 +329,92 @@ const assertPerTargetGlbBudget = async (): Promise<void> => {
   }
 };
 
+const _assertClosedAuditedContract = (
+  audited: AuditedProductDelivery,
+  product: deliveryContract.CompiledProduct,
+  target: deliveryContract.DeliveryTarget,
+): void => {
+  // @ts-expect-error non-issued object cannot satisfy the nominal AuditedProductDelivery handle
+  void deliverAuditedTarget({}, target, { buildKey: '' });
+  // @ts-expect-error raw product wrapper cannot satisfy AuditedProductDelivery
+  void deliverAuditedTarget({ product }, target, { buildKey: '' });
+  const copied = { ...audited };
+  // @ts-expect-error structural copy strips the private nominal brand
+  void deliverAuditedTarget(copied, target, { buildKey: '' });
+  const swapped = { ...audited, product };
+  // @ts-expect-error structural copy with swapped product cannot satisfy AuditedProductDelivery
+  void deliverAuditedTarget(swapped, target, { buildKey: '' });
+  // @ts-expect-error AuditedProductDelivery is opaque and does not expose product
+  void audited.product;
+  // @ts-expect-error audit settings belong to prepareProductDelivery, not deliverAuditedTarget
+  void deliverAuditedTarget(audited, target, { buildKey: '', settings: {} });
+  const contextWithSettings: deliveryContract.DeliveryCompileContext = {
+    buildKey: '',
+    settings: {},
+  };
+  // @ts-expect-error DeliveryCompileContext carrying settings cannot be passed to deliverAuditedTarget
+  void deliverAuditedTarget(audited, target, contextWithSettings);
+};
+void _assertClosedAuditedContract;
+
+const assertClosedAuditedHandle = async (): Promise<void> => {
+  const validFixture = fixture('sprites', 'iron_sword');
+  const validCompiled = compileDirectoryWorkspace(validFixture.configuration, validFixture.files);
+  assert.ok(validCompiled.ok && validCompiled.products[0]?.kind === 'sprite');
+  const validProduct = validCompiled.products[0];
+
+  const badFixture = inlineFixture('sprites', 'blank_icon', BLANK_SPRITE);
+  const badCompiled = compileDirectoryWorkspace(badFixture.configuration, badFixture.files);
+  assert.ok(badCompiled.ok && badCompiled.products[0]?.kind === 'sprite');
+  const badProduct = badCompiled.products[0];
+
+  const audited = prepareProductDelivery(validProduct, 'issued_icon');
+  assert.ok(Object.isFrozen(audited));
+  assert.deepEqual(Reflect.ownKeys(audited), []);
+  assert.equal('product' in audited, false);
+
+  const forgedHandles: readonly unknown[] = [
+    {},
+    { product: badProduct },
+    { ...audited },
+    { ...audited, product: badProduct },
+    Object.assign(Object.create(Object.getPrototypeOf(audited) as object), {
+      product: badProduct,
+    }),
+    null,
+  ];
+
+  const target = { name: 'forged_icon', format: 'png' } as const;
+  const spy = spyStrategy(spriteDeliveryStrategy);
+  try {
+    for (const forged of forgedHandles) {
+      await assert.rejects(
+        deliverAuditedTarget(forged as AuditedProductDelivery, target, { buildKey: '' }),
+        (error: unknown) =>
+          error instanceof BuildFailure &&
+          error.code === 'quality.gate' &&
+          error.message.includes('forged_icon'),
+      );
+    }
+    assert.deepEqual(spy.gateTargets, []);
+    assert.deepEqual(spy.compileTargets, []);
+
+    const delivered = await deliverAuditedTarget(audited, target, { buildKey: '' });
+    assert.ok(delivered.files.length > 0);
+    assert.deepEqual(spy.gateTargets, []);
+    assert.deepEqual(spy.compileTargets, ['forged_icon']);
+  } finally {
+    spy.restore();
+  }
+};
+
 (async () => {
   await assertModelAuditOnce();
   await assertSpriteAuditOnce();
   await assertVfxAuditOnce();
   await assertFailingGatesStopBeforeExport();
   await assertPerTargetGlbBudget();
+  await assertClosedAuditedHandle();
   console.log('deliveryaudit.test.ts passed');
 })().catch((error) => {
   console.error(error);

@@ -41,12 +41,34 @@ interface DeliveredTargetResult {
   readonly warnings: readonly FailureDiagnostic[];
 }
 
-const auditedDeliveryToken: unique symbol = Symbol('audited-product-delivery');
+const auditedDeliveryProducts = new WeakMap<AuditedProductDeliveryHandle, CompiledProduct>();
+declare const auditedDeliveryBrand: unique symbol;
 
-interface AuditedProductDelivery<TProduct extends CompiledProduct = CompiledProduct> {
-  readonly [auditedDeliveryToken]: true;
-  readonly product: TProduct;
+class AuditedProductDeliveryHandle {
+  declare private readonly [auditedDeliveryBrand]: true;
+
+  private constructor() {
+    Object.freeze(this);
+  }
+
+  static issue(product: CompiledProduct): AuditedProductDelivery {
+    const handle = new AuditedProductDeliveryHandle();
+    auditedDeliveryProducts.set(handle, product);
+    return handle;
+  }
+
+  static read(handle: AuditedProductDelivery): CompiledProduct | undefined {
+    return typeof handle === 'object' && handle !== null
+      ? auditedDeliveryProducts.get(handle)
+      : undefined;
+  }
 }
+
+export type AuditedProductDelivery = AuditedProductDeliveryHandle;
+
+type AuditedDeliveryCompileContext = Omit<DeliveryCompileContext, 'settings'> & {
+  readonly settings?: never;
+};
 
 function assertTargetForKind<K extends ProductKind>(
   kind: K,
@@ -62,9 +84,9 @@ const prepareWithStrategy = <TProduct extends CompiledProduct>(
   product: TProduct,
   targetName: string,
   settings?: AshfoxSettingsOverride,
-): AuditedProductDelivery<TProduct> => {
+): AuditedProductDelivery => {
   strategy.assertGate(targetName, product, settings);
-  return Object.freeze({ [auditedDeliveryToken]: true as const, product });
+  return AuditedProductDeliveryHandle.issue(product);
 };
 
 /**
@@ -129,15 +151,15 @@ const deliverWithStrategy = async <TProduct extends CompiledProduct>(
  * Emits one target from an already-audited product handle, enforcing target
  * format support and per-output GLB budget evaluation on every emitted GLB.
  */
-export const deliverAuditedTarget = (
+export const deliverAuditedTarget = async (
   audited: AuditedProductDelivery,
   target: DeliveryTarget,
-  context: DeliveryCompileContext,
+  context: AuditedDeliveryCompileContext,
 ): Promise<DeliveredTargetResult> => {
-  if (audited[auditedDeliveryToken] !== true) {
+  const product = AuditedProductDeliveryHandle.read(audited);
+  if (!product) {
     throw new BuildFailure('quality.gate', `Unaudited product delivery for "${target.name}"`, 3);
   }
-  const { product } = audited;
   switch (product.kind) {
     case 'model':
       return deliverWithStrategy(PRODUCT_DELIVERY_REGISTRY.model, target, product, context);
@@ -159,6 +181,7 @@ export const deliverProductTarget = async (
   product: CompiledProduct,
   context: DeliveryCompileContext,
 ): Promise<DeliveredTargetResult> => {
-  const audited = prepareProductDelivery(product, target.name, context.settings);
-  return deliverAuditedTarget(audited, target, context);
+  const { settings, ...compileContext } = context;
+  const audited = prepareProductDelivery(product, target.name, settings);
+  return deliverAuditedTarget(audited, target, compileContext);
 };
