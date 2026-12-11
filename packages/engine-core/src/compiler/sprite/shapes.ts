@@ -21,6 +21,8 @@ type DirtyBounds = readonly [number, number, number, number];
 
 const EMPTY_BOUNDS: DirtyBounds = [0, 0, 0, 0];
 const COVERAGE_SLOPE = 4;
+const FULL_CANVAS_COVERAGE_SLOPE = 1.5;
+const RETAINED_SDF_CUTOFF = Math.max(0.5 / COVERAGE_SLOPE, 0.5 / FULL_CANVAS_COVERAGE_SLOPE);
 
 interface SdfScratchState {
   readonly sdf: Float32Array;
@@ -152,8 +154,8 @@ const rawShapeBounds = (
   if (shape.kind === 'rect') return rectBounds(shape, width, height);
   if (shape.kind === 'ellipse') return ellipseBounds(shape, width, height);
   if (shape.kind === 'badge') {
-    // Round the level set out to whole pixels to include every subpixel sample.
-    const [rx, ry] = badgeHalfExtents(shape, 0.5 / COVERAGE_SLOPE);
+    // Round the widest zero-inset consumer cutoff out to whole pixels.
+    const [rx, ry] = badgeHalfExtents(shape, RETAINED_SDF_CUTOFF);
     // A retained clip field also needs neighboring centers for bilinear sampling.
     const clipSamplePad = 2;
     return radialBounds(shape.cx, shape.cy, rx + clipSamplePad, ry + clipSamplePad, width, height);
@@ -437,7 +439,7 @@ export const rasterizeFullCanvasSdf = (
     for (let i = 0; i < total; i += 1) {
       const cd = clipField[i]! + inset;
       sdf[i] = cd;
-      state.coverage[i] = Math.max(0, Math.min(1, 0.5 - cd * 1.5));
+      state.coverage[i] = Math.max(0, Math.min(1, 0.5 - cd * FULL_CANVAS_COVERAGE_SLOPE));
     }
   } else {
     state.coverage.fill(1);

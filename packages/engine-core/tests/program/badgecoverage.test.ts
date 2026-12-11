@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import { evalShapeSdf } from '../../src/compiler/sprite/sdf';
-import { rasterizeSdfLayer, shapeBounds } from '../../src/compiler/sprite/shapes';
+import {
+  createSdfScratchBuffers,
+  rasterizeFullCanvasSdf,
+  rasterizeSdfLayer,
+  shapeBounds,
+} from '../../src/compiler/sprite/shapes';
 import { BADGE_VARIANTS, type MirrorMode, type ShapeSpec } from '../../src/project/sprite/contract';
 
 type Badge = Extract<ShapeSpec, { kind: 'badge' }>;
@@ -107,6 +112,86 @@ const clipCoverage = (bounds: typeof clipBounds): Buffer => {
   return Buffer.from(painted.coverage.buffer);
 };
 assert.equal(Buffer.compare(clipCoverage(clipBounds), clipCoverage(canvasBounds)), 0);
+
+// Zero-inset patterns read the retained field directly through rasterizeFullCanvasSdf.
+const patternClipBadge: Badge = {
+  kind: 'badge',
+  variant: 'glyph',
+  text: '-',
+  cx: 40,
+  cy: 40.5,
+  rx: 20,
+  ry: 1,
+  rotation: 0,
+  stroke: 0.25,
+};
+const patternClipSample = (x: number, y: number) =>
+  evalShapeSdf(patternClipBadge, x, y, 96, 80, 'none');
+const patternClipBounds = shapeBounds(patternClipBadge, 96, 80, 'none');
+const patternClipCoverage = (bounds: typeof patternClipBounds): Float32Array => {
+  const { sdf } = rasterizeSdfLayer(patternClipSample, 96, 80, bounds);
+  const region = rasterizeFullCanvasSdf(96, 80, sdf, 0, createSdfScratchBuffers(96, 80), false);
+  return region.coverage.slice();
+};
+const boundedPatternCov = patternClipCoverage(patternClipBounds);
+const fullPatternCov = patternClipCoverage(canvasBounds);
+assert.ok(fullPatternCov[40 * 96 + 61]! > 0);
+assert.equal(
+  Buffer.compare(Buffer.from(boundedPatternCov.buffer), Buffer.from(fullPatternCov.buffer)),
+  0,
+);
+
+const compilePatternClipSprite = (withPattern: boolean) => {
+  const res = compileSpriteDocument({
+    masks: [],
+    materials: [
+      { id: 'bg', ramp: { mode: 'explicit', colors: ['#101010', '#202020', '#303030'] } },
+      { id: 'ink', ramp: { mode: 'explicit', colors: ['#223344', '#557799', '#99bbdd'] } },
+      { id: 'glow', ramp: { mode: 'explicit', colors: ['#cccccc', '#e6e6e6', '#ffffff'] } },
+    ],
+    item: {
+      id: 'pattern_clip_badge',
+      canvas: [64, 64],
+      profile: 'item',
+      layers: [
+        {
+          id: 'bg',
+          op: 'shape',
+          material: 'bg',
+          shade: { form: 'flat' },
+          shape: { kind: 'rect', x: 0, y: 0, width: 64, height: 64 },
+        },
+        {
+          id: 'dash',
+          op: 'shape',
+          material: 'ink',
+          shade: { form: 'flat' },
+          shape: patternClipBadge,
+        },
+        ...(withPattern
+          ? [
+              {
+                id: 'dash_pat',
+                op: 'pattern' as const,
+                material: 'glow',
+                pattern: { kind: 'blotch' as const, scale: 8, density: 1, seed: 1 },
+                clip: 'canvas' as const,
+                clip_to: 'dash',
+                inset: 0,
+                alpha: 1,
+              },
+            ]
+          : []),
+      ],
+    },
+  });
+  assert.ok(res.ok, res.ok ? '' : JSON.stringify(res.diagnostics));
+  return res.products[0]!.raster.rgba.copy();
+};
+const withoutPattern = compilePatternClipSprite(false);
+const withPattern = compilePatternClipSprite(true);
+const tipOffset = (40 * 64 + 61) * 4;
+assert.ok(withPattern[tipOffset]! > withoutPattern[tipOffset]!);
 
 // Default stroke and the coverage halo must also scale with the axes.
 for (const variant of BADGE_VARIANTS) {
