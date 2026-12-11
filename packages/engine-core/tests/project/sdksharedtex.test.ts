@@ -127,100 +127,105 @@ const verifyNestedTierStats = (): void => {
 
 const run = async (): Promise<void> => {
   const g = globalThis as { self?: unknown };
-  if (g.self === undefined) g.self = globalThis;
-  const bundle = buildWorldGltfBundle(
-    compileWithStdLook(parseWorldSource(WORLD_SOURCE, 'shared_vale.ashfox')),
-  );
-  assert.ok(bundle.textures.length >= 3, 'world bundle must ship shared atlas images');
-  const files = new Map<string, Uint8Array | string>([
-    [`${BASE}shared_vale.world.json`, bundle.manifestJson],
-    [`${BASE}world_horizon.glb`, bundle.horizonGlbBytes],
-  ]);
-  if (bundle.canopyGlbBytes) files.set(`${BASE}world_canopy.glb`, bundle.canopyGlbBytes);
-  for (const ch of bundle.chunks) files.set(`${BASE}${ch.glbPath}`, ch.glbBytes);
+  const installedSelf = g.self === undefined;
+  if (installedSelf) g.self = globalThis;
+  try {
+    const bundle = buildWorldGltfBundle(
+      compileWithStdLook(parseWorldSource(WORLD_SOURCE, 'shared_vale.ashfox')),
+    );
+    assert.ok(bundle.textures.length >= 3, 'world bundle must ship shared atlas images');
+    const files = new Map<string, Uint8Array | string>([
+      [`${BASE}shared_vale.world.json`, bundle.manifestJson],
+      [`${BASE}world_horizon.glb`, bundle.horizonGlbBytes],
+    ]);
+    if (bundle.canopyGlbBytes) files.set(`${BASE}world_canopy.glb`, bundle.canopyGlbBytes);
+    for (const ch of bundle.chunks) files.set(`${BASE}${ch.glbPath}`, ch.glbBytes);
 
-  const imageLoads: string[] = [];
-  const disposed = new Map<THREE.Texture, number>();
-  const manager = new THREE.LoadingManager();
-  manager.addHandler(/(\.png$)|(^blob:)/i, {
-    load: (url: string, onLoad: (tex: THREE.Texture) => void) => {
-      imageLoads.push(url);
-      const tex = new THREE.Texture();
-      tex.addEventListener('dispose', () => disposed.set(tex, (disposed.get(tex) ?? 0) + 1));
-      onLoad(tex);
-    },
-  } as unknown as THREE.Loader);
-  const real = new GLTFLoader(manager);
-  const loader = {
-    loadAsync: (url: string) => {
-      const bytes = files.get(url);
-      assert.ok(bytes instanceof Uint8Array, `unexpected glb load: ${url}`);
-      const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-      return real.parseAsync(copy as ArrayBuffer, url.slice(0, url.lastIndexOf('/') + 1));
-    },
-    register: (cb: Parameters<GLTFLoader['register']>[0]) => real.register(cb),
-    setMeshoptDecoder: (d: Parameters<GLTFLoader['setMeshoptDecoder']>[0]) =>
-      real.setMeshoptDecoder(d),
-  };
-  const fetchFn = async (url: string): Promise<Response> => {
-    const val = files.get(url);
-    if (val === undefined) return new Response(null, { status: 404 });
-    return new Response(typeof val === 'string' ? val : Buffer.from(val), { status: 200 });
-  };
-  const manifest: RuntimeManifestFixture = {
-    assets: [
-      {
-        id: 'world.vale',
-        kind: 'world',
-        meta: `${BASE}shared_vale.world.json`,
+    const imageLoads: string[] = [];
+    const disposed = new Map<THREE.Texture, number>();
+    const manager = new THREE.LoadingManager();
+    manager.addHandler(/(\.png$)|(^blob:)/i, {
+      load: (url: string, onLoad: (tex: THREE.Texture) => void) => {
+        imageLoads.push(url);
+        const tex = new THREE.Texture();
+        tex.addEventListener('dispose', () => disposed.set(tex, (disposed.get(tex) ?? 0) + 1));
+        onLoad(tex);
       },
-    ],
-  };
-  const createAshfoxRuntime = loadSdk(manifest);
-  const runtime = createAshfoxRuntime({
-    scene: new THREE.Scene(),
-    manifest: gameWireFixture(manifest.assets),
-    loader,
-    fetchFn,
-  });
-  const world = await runtime.loadWorld('world.vale');
-  const [a, b] = bundle.chunks;
-  assert.ok(a && b, 'world must stream at least two chunks');
-  const chunkA = await world.loadChunk(a.cx, a.cz);
-  const chunkB = await world.loadChunk(b.cx, b.cz);
-  assert.deepEqual(
-    chunkA?.lod?.levels.map((lv) => lv.distance),
-    [0, 40, 80],
-    'worldStream must read chunk ashfoxLod.distances [0, 40, 80] from tier owner node',
-  );
-  assert.equal((chunkA?.lod?.levels[0] as { hysteresis?: number } | undefined)?.hysteresis, 0.15);
-  const first = terrainMaterial(chunkA?.lod);
-  const second = terrainMaterial(chunkB?.lod);
+    } as unknown as THREE.Loader);
+    const real = new GLTFLoader(manager);
+    const loader = {
+      loadAsync: (url: string) => {
+        const bytes = files.get(url);
+        assert.ok(bytes instanceof Uint8Array, `unexpected glb load: ${url}`);
+        const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        return real.parseAsync(copy as ArrayBuffer, url.slice(0, url.lastIndexOf('/') + 1));
+      },
+      register: (cb: Parameters<GLTFLoader['register']>[0]) => real.register(cb),
+      setMeshoptDecoder: (d: Parameters<GLTFLoader['setMeshoptDecoder']>[0]) =>
+        real.setMeshoptDecoder(d),
+    };
+    const fetchFn = async (url: string): Promise<Response> => {
+      const val = files.get(url);
+      if (val === undefined) return new Response(null, { status: 404 });
+      return new Response(typeof val === 'string' ? val : Buffer.from(val), { status: 200 });
+    };
+    const manifest: RuntimeManifestFixture = {
+      assets: [
+        {
+          id: 'world.vale',
+          kind: 'world',
+          meta: `${BASE}shared_vale.world.json`,
+        },
+      ],
+    };
+    const createAshfoxRuntime = loadSdk(manifest);
+    const runtime = createAshfoxRuntime({
+      scene: new THREE.Scene(),
+      manifest: gameWireFixture(manifest.assets),
+      loader,
+      fetchFn,
+    });
+    const world = await runtime.loadWorld('world.vale');
+    const [a, b] = bundle.chunks;
+    assert.ok(a && b, 'world must stream at least two chunks');
+    const chunkA = await world.loadChunk(a.cx, a.cz);
+    const chunkB = await world.loadChunk(b.cx, b.cz);
+    assert.deepEqual(
+      chunkA?.lod?.levels.map((lv) => lv.distance),
+      [0, 40, 80],
+      'worldStream must read chunk ashfoxLod.distances [0, 40, 80] from tier owner node',
+    );
+    assert.equal((chunkA?.lod?.levels[0] as { hysteresis?: number } | undefined)?.hysteresis, 0.15);
+    const first = terrainMaterial(chunkA?.lod);
+    const second = terrainMaterial(chunkB?.lod);
 
-  const firstNorm = normTexOf(first);
-  const secondNorm = normTexOf(second);
-  assert.equal(first.map, second.map, 'base atlas must be one texture across chunks');
-  assert.equal(firstNorm, secondNorm, 'normal atlas must be one texture');
-  assert.equal(first.metalnessMap, second.metalnessMap, 'MR atlas must be one texture');
-  assert.equal(first.roughnessMap, second.roughnessMap, 'MR atlas must be one texture');
-  assert.ok(firstNorm && first.metalnessMap, 'chunk must carry normal and MR atlases');
-  const atlases = [first.map!, firstNorm, first.metalnessMap];
-  assert.equal(new Set(imageLoads).size, imageLoads.length, `atlas decoded twice: ${imageLoads}`);
-  assert.equal(first.map!.flipY, false, 'glTF textures keep flipY = false');
+    const firstNorm = normTexOf(first);
+    const secondNorm = normTexOf(second);
+    assert.equal(first.map, second.map, 'base atlas must be one texture across chunks');
+    assert.equal(firstNorm, secondNorm, 'normal atlas must be one texture');
+    assert.equal(first.metalnessMap, second.metalnessMap, 'MR atlas must be one texture');
+    assert.equal(first.roughnessMap, second.roughnessMap, 'MR atlas must be one texture');
+    assert.ok(firstNorm && first.metalnessMap, 'chunk must carry normal and MR atlases');
+    const atlases = [first.map!, firstNorm, first.metalnessMap];
+    assert.equal(new Set(imageLoads).size, imageLoads.length, `atlas decoded twice: ${imageLoads}`);
+    assert.equal(first.map!.flipY, false, 'glTF textures keep flipY = false');
 
-  assert.equal(world.unloadChunk(a.cx, a.cz), true);
-  await new Promise((r) => setTimeout(r, 0));
-  for (const tex of atlases) {
-    assert.equal(disposed.get(tex), undefined, 'atlas still used by a loaded chunk');
+    assert.equal(world.unloadChunk(a.cx, a.cz), true);
+    await new Promise((r) => setTimeout(r, 0));
+    for (const tex of atlases) {
+      assert.equal(disposed.get(tex), undefined, 'atlas still used by a loaded chunk');
+    }
+    world.dispose();
+    runtime.dispose();
+    await new Promise((r) => setTimeout(r, 0));
+    for (const tex of atlases) {
+      assert.equal(disposed.get(tex), 1, 'atlas disposed once with its last chunk');
+    }
+    await verifyRenderCoreNormals(manager, [a, b]);
+    verifyNestedTierStats();
+  } finally {
+    if (installedSelf) delete g.self;
   }
-  world.dispose();
-  runtime.dispose();
-  await new Promise((r) => setTimeout(r, 0));
-  for (const tex of atlases) {
-    assert.equal(disposed.get(tex), 1, 'atlas disposed once with its last chunk');
-  }
-  await verifyRenderCoreNormals(manager, [a, b]);
-  verifyNestedTierStats();
 };
 
 (

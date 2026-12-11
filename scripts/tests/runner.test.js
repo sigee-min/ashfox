@@ -88,6 +88,29 @@ for (const [mutation, restore, observation] of [
   assert.match(ordered.stdout, /first finished[\s\S]*second started/);
 }
 
+// Browser-global shims left behind by one test file must be restored before the
+// next file runs in the same worker (e.g. `globalThis.self` breaks Three.js
+// WebGLRenderer.dispose() when `cancelAnimationFrame` is absent).
+for (const jobs of [1, 2]) {
+  const isolated = runSuite(
+    {
+      'a.test.ts':
+        '(globalThis as { self?: unknown }).self = globalThis;\n' +
+        '(globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = () => 1;\n',
+      'b.test.ts':
+        "const assert = require('node:assert/strict');\n" +
+        "assert.equal(typeof (globalThis as { self?: unknown }).self, 'undefined');\n" +
+        "assert.equal(typeof (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame, 'undefined');\n",
+    },
+    jobs,
+  );
+  assert.equal(
+    isolated.status,
+    0,
+    `browser global shims are isolated between test files (jobs=${jobs}):\n${isolated.stderr}`,
+  );
+}
+
 for (const [source, detail] of [
   ["throw new Error('sync boom');", /sync boom/],
   ["Promise.reject(new Error('first async boom'))", /first async boom/],
