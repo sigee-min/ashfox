@@ -1,9 +1,15 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { InteriorPropSpec, InteriorRoomInput } from './contract';
 import {
+  evaluateStationAccess,
+  hasDiningChairEntryAccess,
+  hasSeatEntryAccess,
+} from './facingAccess';
+import {
   FACING_DIR,
   FRONT_ACCESS_KINDS,
   SEAT_PROP_KINDS,
+  STATION_ACCESS_KINDS,
   WALL_BACKED_KINDS,
   backCellsOfRect,
   effectiveFacingFor,
@@ -12,14 +18,12 @@ import {
   frontCellsOfRect,
   isWallOrPartitionCell,
   propCellRect,
-  sideCellsOfRect,
   type CellRect,
   type InteriorEnv,
 } from './facingEnv';
 import type { StructuralOccupancy } from './occupancy';
 import { packCellKey } from '../tiles/voxelKey';
 import {
-  DIRS_4,
   diningChairPoses,
   isCellBlockedAt,
   propFitsBounds,
@@ -38,8 +42,9 @@ const isCellOpenForAccess = (
   y: number,
   selfId: string,
   props: readonly InteriorPropSpec[],
+  zoneId?: string,
 ): boolean => {
-  if (isWallOrPartitionCell(env, x, z, y)) return false;
+  if (isWallOrPartitionCell(env, x, z, y, zoneId)) return false;
   if (findPropAtCell(x, z, y, selfId, props)) return false;
   if (y <= env.bounds.floorY + 0.8) {
     const k = packCellKey(x, z);
@@ -96,32 +101,21 @@ const focalAlignmentScore = (
   return sameGroup ? 130 : 90;
 };
 
-const seatAccessScore = (
-  spec: InteriorPropSpec,
-  rect: CellRect,
-  facing: CardinalFacing,
-  front: readonly (readonly [number, number])[],
-  hasFocalDist1: boolean,
-  env: FacingSolveEnv,
-  props: readonly InteriorPropSpec[],
-): number => {
-  const hasFrontOpen = front.some(([x, z]) =>
-    isCellOpenForAccess(env, x, z, spec.at[1], spec.id, props),
-  );
-  if (!hasFocalDist1) return hasFrontOpen ? 40 : -500;
-  if (hasFrontOpen) return 40;
-  const entryCells = [...backCellsOfRect(rect, facing), ...sideCellsOfRect(rect, facing)];
-  return entryCells.some(([x, z]) => isCellOpenForAccess(env, x, z, spec.at[1], spec.id, props))
-    ? 40
-    : -500;
-};
-
 const wallHitCount = (
   cells: readonly (readonly [number, number])[],
   env: FacingSolveEnv,
   spec: InteriorPropSpec,
 ): number =>
   cells.filter(([x, z]) => isWallOrPartitionCell(env, x, z, spec.at[1], spec.zone_id)).length;
+
+const openPredicate = (
+  env: FacingSolveEnv,
+  spec: InteriorPropSpec,
+  props: readonly InteriorPropSpec[],
+) => {
+  return (x: number, z: number): boolean =>
+    isCellOpenForAccess(env, x, z, spec.at[1], spec.id, props, spec.zone_id);
+};
 
 const scoreSeatFacing = (
   spec: InteriorPropSpec,
@@ -137,7 +131,14 @@ const scoreSeatFacing = (
   const base =
     (roomCenterDot(rect, effFacing, env) > 0 ? 10 : 0) + (facing === spec.facing ? 4 : 0);
   const focal = findFocalAlongRay(rect, effFacing, spec.at[1], spec.id, env, props, 2);
-  const access = seatAccessScore(spec, rect, effFacing, front, focal?.dist === 1, env, props);
+  const access = hasSeatEntryAccess(
+    rect,
+    effFacing,
+    focal?.dist === 1,
+    openPredicate(env, spec, props),
+  )
+    ? 40
+    : -500;
   return base + focalAlignmentScore(spec, focal) + access;
 };
 
@@ -147,7 +148,6 @@ const scoreAnchoredFacing = (
   env: FacingSolveEnv,
   props: readonly InteriorPropSpec[],
   wallBackWeight: number,
-  allowSeatInFront: boolean,
 ): number => {
   const effFacing = effectiveFacingFor(facing, spec.rotation_deg);
   const rect = propCellRect(spec, facing);
@@ -159,40 +159,76 @@ const scoreAnchoredFacing = (
   if (back.some(([x, z]) => isWallOrPartitionCell(env, x, z, spec.at[1], spec.zone_id))) {
     score += wallBackWeight;
   }
-  const openFront = front.some(([x, z]) =>
-    isCellOpenForAccess(env, x, z, spec.at[1], spec.id, props),
+  const access = evaluateStationAccess(
+    spec,
+    rect,
+    effFacing,
+    props,
+    openPredicate(env, spec, props),
   );
-  const seatInFront =
-    allowSeatInFront &&
-    front.some(([x, z]) => {
-      const hit = findPropAtCell(x, z, spec.at[1], spec.id, props);
-      return hit !== undefined && SEAT_PROP_KINDS.has(hit.kind);
-    });
-  if (seatInFront) score += 60;
-  return score + (openFront ? 80 : seatInFront ? 30 : -400);
+  if (access.pairedSeat) score += 60;
+  return score + (access.mode === 'front_open' ? 80 : access.accessible ? 30 : -400);
+};
+
+const scorePerimeterStationFacing = (
+  spec: InteriorPropSpec,
+  facing: CardinalFacing,
+  env: FacingSolveEnv,
+  props: readonly InteriorPropSpec[],
+): number => {
+  const effFacing = effectiveFacingFor(facing, spec.rotation_deg);
+  const rect = propCellRect(spec, facing);
+  const access = evaluateStationAccess(
+    spec,
+    rect,
+    effFacing,
+    props,
+    openPredicate(env, spec, props),
+  );
+  return (facing === spec.facing ? 4 : 0) + (access.accessible ? 40 : -400);
 };
 
 const scoreDiningSetFacing = (
   spec: InteriorPropSpec,
   facing: CardinalFacing,
   env: FacingSolveEnv,
+  props: readonly InteriorPropSpec[],
 ): number => {
   const candidate: InteriorPropSpec = { ...spec, facing };
   const poses = diningChairPoses(candidate);
+  const open = openPredicate(env, spec, props);
+  const rect = propCellRect(spec, facing);
+  const effFacing = effectiveFacingFor(facing, spec.rotation_deg);
   let score = facing === spec.facing ? 4 : 0;
+  if (!evaluateStationAccess(spec, rect, effFacing, props, open).accessible) score -= 400;
   for (const pose of poses) {
     const [cx, cz] = [Math.floor(pose.cx), Math.floor(pose.cz)];
     const [dx, dz] = FACING_DIR[pose.facing];
     if (isWallOrPartitionCell(env, cx + dx, cz + dz, spec.at[1], spec.zone_id)) score -= 500;
-    const hasOpen = DIRS_4.some(
-      ([ox, oz]) => !isWallOrPartitionCell(env, cx + ox, cz + oz, spec.at[1], spec.zone_id),
-    );
-    if (!hasOpen) score -= 200;
+    if (!hasDiningChairEntryAccess(cx, cz, pose.facing, open)) score -= 200;
   }
   return score;
 };
 
 const CANDIDATE_FACINGS: readonly CardinalFacing[] = ['north', 'south', 'east', 'west'];
+
+const scoreCandidateFacing = (
+  spec: InteriorPropSpec,
+  candidate: CardinalFacing,
+  env: FacingSolveEnv,
+  props: readonly InteriorPropSpec[],
+): number => {
+  if (SEAT_PROP_KINDS.has(spec.kind)) return scoreSeatFacing(spec, candidate, env, props);
+  if (WALL_BACKED_KINDS.has(spec.kind))
+    return scoreAnchoredFacing(spec, candidate, env, props, 120);
+  if (FRONT_ACCESS_KINDS.has(spec.kind))
+    return scoreAnchoredFacing(spec, candidate, env, props, 60);
+  if (spec.kind === 'dining_set') return scoreDiningSetFacing(spec, candidate, env, props);
+  if (STATION_ACCESS_KINDS.has(spec.kind)) {
+    return scorePerimeterStationFacing(spec, candidate, env, props);
+  }
+  return candidate === spec.facing ? 4 : 0;
+};
 
 const pickBestFacing = (
   spec: InteriorPropSpec,
@@ -203,14 +239,7 @@ const pickBestFacing = (
   let bestScore = Number.NEGATIVE_INFINITY;
   for (const candidate of CANDIDATE_FACINGS) {
     if (!canOccupyWithFacing(spec, candidate, env, props)) continue;
-    let s = 0;
-    if (SEAT_PROP_KINDS.has(spec.kind)) s = scoreSeatFacing(spec, candidate, env, props);
-    else if (WALL_BACKED_KINDS.has(spec.kind))
-      s = scoreAnchoredFacing(spec, candidate, env, props, 120, false);
-    else if (FRONT_ACCESS_KINDS.has(spec.kind))
-      s = scoreAnchoredFacing(spec, candidate, env, props, 60, true);
-    else if (spec.kind === 'dining_set') s = scoreDiningSetFacing(spec, candidate, env);
-    else s = candidate === spec.facing ? 4 : 0;
+    const s = scoreCandidateFacing(spec, candidate, env, props);
     if (s > bestScore) {
       bestScore = s;
       best = candidate;

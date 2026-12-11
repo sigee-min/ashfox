@@ -17,11 +17,29 @@ import {
   isWallOrPartitionCell,
   propCellRect,
   sideCellsOfRect,
+  type CellRect,
   type InteriorEnv,
 } from './facingEnv';
 import type { InteriorBounds } from './occupancy';
 import { packCellKey } from '../tiles/voxelKey';
 import { DIRS_4, diningChairPoses } from './zoneRect';
+
+type CellOpenPredicate = (x: number, z: number) => boolean;
+
+type StationAccessMode = 'front_open' | 'paired_seat_side_open' | 'perimeter_open' | 'blocked';
+
+interface StationAccessResult {
+  readonly accessible: boolean;
+  readonly mode: StationAccessMode;
+  readonly pairedSeat: boolean;
+}
+
+const PAIRED_SEAT_STATION_KINDS: ReadonlySet<string> = new Set([
+  'counter',
+  'l_counter',
+  'terminal',
+  'console_terminal',
+]);
 
 export interface InteriorAccessContext {
   readonly env: InteriorEnv;
@@ -54,29 +72,80 @@ export const isWalkableForAccess = (
   return !findPropAtCell(x, z, y, selfId, ctx.props);
 };
 
-const hasDiningChairAccess = (
-  ctx: InteriorAccessContext,
+const seatEntryCells = (
+  rect: CellRect,
+  facing: CardinalFacing,
+  hasAdjacentFocal: boolean,
+): readonly (readonly [number, number])[] =>
+  hasAdjacentFocal
+    ? [...backCellsOfRect(rect, facing), ...sideCellsOfRect(rect, facing)]
+    : frontCellsOfRect(rect, facing);
+
+/** Pure seat entry-eligibility policy shared by facingSolver and final access audit. */
+export const hasSeatEntryAccess = (
+  rect: CellRect,
+  facing: CardinalFacing,
+  hasAdjacentFocal: boolean,
+  isCellOpen: CellOpenPredicate,
+): boolean => seatEntryCells(rect, facing, hasAdjacentFocal).some(([x, z]) => isCellOpen(x, z));
+
+/** Pure dining-chair entry-eligibility policy: any non-table-facing cardinal neighbor is open. */
+export const hasDiningChairEntryAccess = (
   cx: number,
   cz: number,
   facing: CardinalFacing,
-  y: number,
-  propId: string,
-  zoneId?: string,
+  isCellOpen: CellOpenPredicate,
 ): boolean => {
   const [fdx, fdz] = FACING_DIR[facing];
-  return DIRS_4.some(
-    ([dx, dz]) =>
-      !(dx === fdx && dz === fdz) && isWalkableForAccess(ctx, cx + dx, cz + dz, y, propId, zoneId),
-  );
+  return DIRS_4.some(([dx, dz]) => !(dx === fdx && dz === fdz) && isCellOpen(cx + dx, cz + dz));
+};
+
+const hasPairedSeatInFront = (
+  spec: InteriorPropSpec,
+  front: readonly (readonly [number, number])[],
+  props: readonly InteriorPropSpec[],
+): boolean =>
+  PAIRED_SEAT_STATION_KINDS.has(spec.kind) &&
+  front.some(([x, z]) => {
+    const hit = findPropAtCell(x, z, spec.at[1], spec.id, props);
+    return hit !== undefined && SEAT_PROP_KINDS.has(hit.kind);
+  });
+
+/** Pure station/anchored entry-eligibility policy shared by facingSolver and final access audit. */
+export const evaluateStationAccess = (
+  spec: InteriorPropSpec,
+  rect: CellRect,
+  facing: CardinalFacing,
+  props: readonly InteriorPropSpec[],
+  isCellOpen: CellOpenPredicate,
+): StationAccessResult => {
+  const front = frontCellsOfRect(rect, facing);
+  const openFront = front.some(([x, z]) => isCellOpen(x, z));
+  if (FRONT_ACCESS_KINDS.has(spec.kind)) {
+    const pairedSeat = hasPairedSeatInFront(spec, front, props);
+    if (openFront) return { accessible: true, mode: 'front_open', pairedSeat };
+    if (pairedSeat && sideCellsOfRect(rect, facing).some(([x, z]) => isCellOpen(x, z))) {
+      return { accessible: true, mode: 'paired_seat_side_open', pairedSeat: true };
+    }
+    return { accessible: false, mode: 'blocked', pairedSeat: false };
+  }
+  if (openFront) return { accessible: true, mode: 'front_open', pairedSeat: false };
+  const perimeter = [...backCellsOfRect(rect, facing), ...sideCellsOfRect(rect, facing)];
+  if (perimeter.some(([x, z]) => isCellOpen(x, z))) {
+    return { accessible: true, mode: 'perimeter_open', pairedSeat: false };
+  }
+  return { accessible: false, mode: 'blocked', pairedSeat: false };
 };
 
 const collectBlockedSeats = (ctx: InteriorAccessContext): readonly string[] => {
   const targets: string[] = [];
   for (const p of ctx.props) {
+    const open = (x: number, z: number): boolean =>
+      isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id);
     if (p.kind === 'dining_set') {
       diningChairPoses(p).forEach((pose, idx) => {
         const [cx, cz] = [Math.floor(pose.cx), Math.floor(pose.cz)];
-        if (!hasDiningChairAccess(ctx, cx, cz, pose.facing, p.at[1], p.id, p.zone_id)) {
+        if (!hasDiningChairEntryAccess(cx, cz, pose.facing, open)) {
           targets.push(`${p.id}:chair_${idx}`);
         }
       });
@@ -85,45 +154,19 @@ const collectBlockedSeats = (ctx: InteriorAccessContext): readonly string[] => {
     if (!SEAT_PROP_KINDS.has(p.kind)) continue;
     const f = effectivePropFacing(p);
     const rect = propCellRect(p);
-    const front = frontCellsOfRect(rect, f);
-    const focal = findFocalAlongRay(rect, f, p.at[1], p.id, ctx.env, ctx.props, 1);
-    const checkCells =
-      focal !== null ? [...backCellsOfRect(rect, f), ...sideCellsOfRect(rect, f)] : front;
-    if (!checkCells.some(([x, z]) => isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id))) {
+    const hasAdjacentFocal =
+      findFocalAlongRay(rect, f, p.at[1], p.id, ctx.env, ctx.props, 1) !== null;
+    if (!hasSeatEntryAccess(rect, f, hasAdjacentFocal, open)) {
       targets.push(p.id);
     }
   }
   return targets;
 };
 
-const stationHasAccess = (ctx: InteriorAccessContext, p: InteriorPropSpec): boolean => {
-  const f = effectivePropFacing(p);
-  const rect = propCellRect(p);
-  const front = frontCellsOfRect(rect, f);
-  if (FRONT_ACCESS_KINDS.has(p.kind)) {
-    if (front.some(([x, z]) => isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id))) {
-      return true;
-    }
-    const isDeskOrCounter =
-      p.kind === 'counter' ||
-      p.kind === 'l_counter' ||
-      p.kind === 'terminal' ||
-      p.kind === 'console_terminal';
-    if (!isDeskOrCounter) return false;
-    const hasPairedSeat = front.some(([x, z]) => {
-      const hit = findPropAtCell(x, z, p.at[1], p.id, ctx.props);
-      return hit !== undefined && SEAT_PROP_KINDS.has(hit.kind);
-    });
-    return (
-      hasPairedSeat &&
-      sideCellsOfRect(rect, f).some(([x, z]) =>
-        isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id),
-      )
-    );
-  }
-  const perimeter = [...front, ...backCellsOfRect(rect, f), ...sideCellsOfRect(rect, f)];
-  return perimeter.some(([x, z]) => isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id));
-};
+const stationHasAccess = (ctx: InteriorAccessContext, p: InteriorPropSpec): boolean =>
+  evaluateStationAccess(p, propCellRect(p), effectivePropFacing(p), ctx.props, (x, z) =>
+    isWalkableForAccess(ctx, x, z, p.at[1], p.id, p.zone_id),
+  ).accessible;
 
 const collectBlockedStoryAccess = (
   ctx: InteriorAccessContext,
