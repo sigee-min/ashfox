@@ -1,13 +1,5 @@
 import type { CardinalFacing, IntVec2 } from '../../../project/structure/contract';
-import type {
-  FloorPatternStyle,
-  InteriorAnchor,
-  InteriorGroupAst,
-  InteriorRoomOp,
-  InteriorSubItemAst,
-  InteriorVolumeAst,
-} from '../../../project/structure/interiorDef';
-import type { InteriorPropSpec, StyleDna } from './contract';
+import type { FloorPatternStyle, InteriorVolumeAst } from '../../../project/structure/interiorDef';
 
 export type VolumeAnchor =
   'north' | 'south' | 'east' | 'west' | 'nw' | 'ne' | 'sw' | 'se' | 'center';
@@ -31,27 +23,6 @@ export type FramedInteriorVolume =
   | FramedPlatformVolume
   | FramedPartitionVolume
   | Exclude<InteriorVolumeAst, { kind: 'platform' | 'sunken' | 'partition' }>;
-export interface FramedWallLineAnchor {
-  readonly anchor: InteriorAnchor;
-  readonly items: readonly (
-    | Exclude<InteriorSubItemAst, { item: 'prop' }>
-    | { readonly item: 'prop'; readonly spec: InteriorPropSpec }
-  )[];
-}
-export interface FramedWallLineGroup {
-  readonly id: string;
-  readonly kind: 'wall_line';
-  readonly anchors: readonly FramedWallLineAnchor[];
-}
-export type FramedFocalGroup = Omit<InteriorGroupAst, 'kind'> & {
-  readonly kind: Exclude<InteriorGroupAst['kind'], 'wall_line'>;
-};
-export type FramedInteriorGroup = FramedWallLineGroup | FramedFocalGroup;
-export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes' | 'groups' | 'dna'> & {
-  readonly dna: StyleDna;
-  readonly volumes: readonly FramedInteriorVolume[];
-  readonly groups: readonly FramedInteriorGroup[];
-};
 
 export interface PlatformVolumeSpec {
   readonly kind: 'platform' | 'sunken';
