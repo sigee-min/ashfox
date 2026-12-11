@@ -8,11 +8,18 @@ import {
 } from './contract';
 import { hashSeed01 } from './propsGeo';
 import { subvoxelBox as box, type BoxBounds6, type TileTuple } from './shellTrim';
-import { resolvePlatformRect } from './zoneRect';
+import { resolvePlatformRect, type ZoneFootprint } from './zoneRect';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
 type BoxPush = (k: string, b: BoxBounds6, tl: string, tg: string, tn?: string) => void;
+
+interface FloorPatternRegionOptions {
+  readonly cutMask?: ReadonlySet<number>;
+  readonly idPrefix?: string;
+  readonly zoneId?: string;
+  readonly clipXZ?: readonly [number, number, number, number];
+}
 
 const emitHerringboneCell = (
   x0: number,
@@ -164,6 +171,34 @@ const emitStoneSlabCell = (
   );
 };
 
+const clipBoxXZ = (
+  b: BoxBounds6,
+  clip: readonly [number, number, number, number] | undefined,
+): BoxBounds6 | null => {
+  if (!clip) return b;
+  const x0 = Math.max(b[0], clip[0]);
+  const z0 = Math.max(b[2], clip[1]);
+  const x1 = Math.min(b[3], clip[2]);
+  const z1 = Math.min(b[5], clip[3]);
+  return x1 > x0 && z1 > z0 ? [x0, b[1], z0, x1, b[4], z1] : null;
+};
+
+const makeFloorPush =
+  (
+    id: string,
+    pat: FloorPatternStyle,
+    out: SubVoxelBoxIR[],
+    opts: FloorPatternRegionOptions,
+  ): BoxPush =>
+  (k, b, tl, tg, tn) => {
+    const clipped = clipBoxXZ(b, opts.clipXZ);
+    if (!clipped) return;
+    const base = box(`${id}_${k}`, clipped, tl, tg, 'opaque', tn);
+    const tagged = opts.zoneId ? { ...base, zone_id: opts.zoneId } : base;
+    // All other floor pieces use the mesh occlusion pass for actual covered faces.
+    out.push(pat === 'herringbone' ? { ...tagged, skip_mask: HERRINGBONE_SIDE_SKIP_MASK } : tagged);
+  };
+
 const emitFloorCell = (
   x: number,
   z: number,
@@ -171,13 +206,10 @@ const emitFloorCell = (
   pat: FloorPatternStyle,
   p: TileTuple,
   out: SubVoxelBoxIR[],
+  opts: FloorPatternRegionOptions = {},
 ): void => {
-  const [x0, z0, id] = [x * U, z * U, `fl_${x}_${z}`];
-  const push: BoxPush = (k, b, tl, tg, tn) => {
-    const piece = box(`${id}_${k}`, b, tl, tg, 'opaque', tn);
-    // All other floor pieces use the mesh occlusion pass for actual covered faces.
-    out.push(pat === 'herringbone' ? { ...piece, skip_mask: HERRINGBONE_SIDE_SKIP_MASK } : piece);
-  };
+  const [x0, z0] = [x * U, z * U];
+  const push = makeFloorPush(`${opts.idPrefix ?? 'fl'}_${x}_${z}`, pat, out, opts);
   if (pat === 'tatami') {
     const tint = (x + z) % 2 === 0 ? '#cfd69c' : '#c6ce92';
     push(
@@ -206,13 +238,14 @@ const emitFloorCell = (
   throw new Error(`Unknown interior floor_pattern: ${String(exhaustive)}`);
 };
 
+/** Collects room-floor cells owned by platform/sunken volumes or stair shafts. */
 export const collectSunkenMask = (
   input: InteriorRoomInput,
   stairShaftCells: ReadonlySet<number>,
 ): ReadonlySet<number> => {
   const cut = new Set<number>();
   for (const vol of input.volumes) {
-    if (vol.kind !== 'sunken') continue;
+    if (vol.kind !== 'sunken' && vol.kind !== 'platform') continue;
     const { ox, oz, w, d } = resolvePlatformRect(input, vol);
     for (let z = oz; z < oz + d; z += 1) {
       for (let x = ox; x < ox + w; x += 1) cut.add(packCellKey(x, z));
@@ -222,6 +255,24 @@ export const collectSunkenMask = (
   return cut;
 };
 
+/** Emits architectural floor pattern geometry across a resolved inclusive footprint at `surfaceY`. */
+export const emitFloorZonePattern = (
+  footprint: ZoneFootprint,
+  surfaceY: number,
+  pat: FloorPatternStyle,
+  p: TileTuple,
+  opts: FloorPatternRegionOptions = {},
+): readonly SubVoxelBoxIR[] => {
+  const out: SubVoxelBoxIR[] = [];
+  const { cutMask } = opts;
+  for (let z = footprint.z0; z <= footprint.z1; z += 1) {
+    for (let x = footprint.x0; x <= footprint.x1; x += 1) {
+      if (!cutMask?.has(packCellKey(x, z))) emitFloorCell(x, z, surfaceY, pat, p, out, opts);
+    }
+  }
+  return out;
+};
+
 /** Emits genuine architectural floor geometry (herringbone, staggered planks, flagstone, tile, etc.). */
 export const emitFloorPattern = (
   from: IntVec3,
@@ -229,13 +280,11 @@ export const emitFloorPattern = (
   pat: FloorPatternStyle,
   p: TileTuple,
   cutMask: ReadonlySet<number>,
-): readonly SubVoxelBoxIR[] => {
-  const out: SubVoxelBoxIR[] = [];
-  const fy = (from[1] + 1) * U;
-  for (let z = from[2] + 1; z <= to[2] - 1; z += 1) {
-    for (let x = from[0] + 1; x <= to[0] - 1; x += 1) {
-      if (!cutMask.has(packCellKey(x, z))) emitFloorCell(x, z, fy, pat, p, out);
-    }
-  }
-  return out;
-};
+): readonly SubVoxelBoxIR[] =>
+  emitFloorZonePattern(
+    { x0: from[0] + 1, x1: to[0] - 1, z0: from[2] + 1, z1: to[2] - 1 },
+    (from[1] + 1) * U,
+    pat,
+    p,
+    { cutMask },
+  );
