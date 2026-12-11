@@ -9,6 +9,7 @@ import {
   FRONT_ACCESS_KINDS,
   SEAT_PROP_KINDS,
   STATION_ACCESS_KINDS,
+  WALL_BACKED_KINDS,
   backCellsOfRect,
   effectivePropFacing,
   findFocalAlongRay,
@@ -110,6 +111,18 @@ const hasPairedSeatInFront = (
     const hit = findPropAtCell(x, z, spec.at[1], spec.id, props);
     return hit !== undefined && SEAT_PROP_KINDS.has(hit.kind);
   });
+
+/** Pure wall-backed orientation policy shared by facingSolver and backwards_wall_furniture audit. */
+export const isWallBackedFrontBlockedWithOpenBack = (
+  spec: InteriorPropSpec,
+  rect: CellRect,
+  facing: CardinalFacing,
+  isCellOpen: CellOpenPredicate,
+): boolean =>
+  WALL_BACKED_KINDS.has(spec.kind) &&
+  spec.mount_on !== 'wall' &&
+  frontCellsOfRect(rect, facing).every(([x, z]) => !isCellOpen(x, z)) &&
+  backCellsOfRect(rect, facing).some(([x, z]) => isCellOpen(x, z));
 
 /** Pure station/anchored entry-eligibility policy shared by facingSolver and final access audit. */
 export const evaluateStationAccess = (

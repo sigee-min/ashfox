@@ -4,6 +4,7 @@ import {
   evaluateStationAccess,
   hasDiningChairEntryAccess,
   hasSeatEntryAccess,
+  isWallBackedFrontBlockedWithOpenBack,
 } from './facingAccess';
 import {
   FACING_DIR,
@@ -155,17 +156,15 @@ const scoreAnchoredFacing = (
   const back = backCellsOfRect(rect, effFacing);
   const wallHits = wallHitCount(front, env, spec);
   if (wallHits > 0) return -1000 * wallHits;
+  const open = openPredicate(env, spec, props);
   let score = (roomCenterDot(rect, effFacing, env) > 0 ? 10 : 0) + (facing === spec.facing ? 4 : 0);
   if (back.some(([x, z]) => isWallOrPartitionCell(env, x, z, spec.at[1], spec.zone_id))) {
     score += wallBackWeight;
   }
-  const access = evaluateStationAccess(
-    spec,
-    rect,
-    effFacing,
-    props,
-    openPredicate(env, spec, props),
-  );
+  if (isWallBackedFrontBlockedWithOpenBack(spec, rect, effFacing, open)) {
+    score -= 400;
+  }
+  const access = evaluateStationAccess(spec, rect, effFacing, props, open);
   if (access.pairedSeat) score += 60;
   return score + (access.mode === 'front_open' ? 80 : access.accessible ? 30 : -400);
 };
