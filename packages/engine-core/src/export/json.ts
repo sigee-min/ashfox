@@ -14,3 +14,15 @@ export const createCompactJsonExportFile = (
     contentType,
     text: canonicalJsonString(data, { wireJson: true }),
   });
+
+/** Primary files take their shape from a descriptor compatible with the JSON serializer. */
+export const createCompactJsonPrimaryExportFile = (
+  artifact: Readonly<{
+    primaryKind: JsonExportFile['kind'];
+    primaryRole: JsonExportFile['role'];
+    primaryContentType: JsonExportFile['contentType'];
+  }>,
+  path: string,
+  data: unknown,
+): JsonExportFile =>
+  createCompactJsonExportFile(artifact.primaryRole, path, data, artifact.primaryContentType);

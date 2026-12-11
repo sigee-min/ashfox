@@ -1,13 +1,92 @@
+import { deepFreeze } from '../immutable';
 import type { Vec3 } from './identity';
 
-export type ExportPreset = 'geckolib5' | 'java_block' | 'bedrock' | 'glb';
+export const EXPORT_TARGET_DEFINITIONS = deepFreeze([
+  {
+    target: 'geckolib5',
+    label: 'GeckoLib 5',
+    animationSupport: 'actor',
+    profile: {
+      id: 'minecraft.java.geckolib5',
+      minecraftVersion: '26.2',
+      geometryFormatVersion: '1.12.0',
+      animationFormatVersion: '1.8.0',
+      assetKind: 'entity',
+    },
+    artifact: {
+      rootPath: 'src/main/resources',
+      primaryKind: 'json',
+      primaryRole: 'geometry',
+      primaryContentType: 'application/json',
+      primarySuffix: '.geo.json',
+    },
+  },
+  {
+    target: 'java_block',
+    label: 'Java block',
+    animationSupport: 'none',
+    profile: {
+      id: 'minecraft.java_block',
+      minecraftVersion: '26.2',
+      resourcePackFormat: 88,
+      modelKind: 'block',
+      // Vanilla block/block supplies the gui/hand/ground/fixed display transforms.
+      parent: 'minecraft:block/block',
+    },
+    artifact: {
+      rootPath: 'resource-pack',
+      primaryKind: 'json',
+      primaryRole: 'model',
+      primaryContentType: 'application/json',
+      primarySuffix: '.json',
+    },
+  },
+  {
+    target: 'bedrock',
+    label: 'Bedrock geometry',
+    animationSupport: 'actor',
+    profile: {
+      id: 'minecraft.bedrock',
+      minecraftVersion: '26.45',
+      geometryFormatVersion: '1.21.0',
+      animationFormatVersion: '1.8.0',
+      geometryKind: 'entity',
+    },
+    artifact: {
+      rootPath: 'bedrock-resource-pack-assets',
+      primaryKind: 'json',
+      primaryRole: 'geometry',
+      primaryContentType: 'application/json',
+      primarySuffix: '.geo.json',
+    },
+  },
+  {
+    target: 'glb',
+    label: 'GLB',
+    animationSupport: 'scene',
+    profile: {
+      id: 'gltf.2',
+      version: '2.0',
+      container: 'glb',
+      imageStorage: 'embedded',
+    },
+    artifact: {
+      rootPath: 'gltf',
+      primaryKind: 'binary',
+      primaryRole: 'model',
+      primaryContentType: 'model/gltf-binary',
+      primarySuffix: '.glb',
+    },
+  },
+] as const);
 
-export const EXPORT_PRESETS: readonly ExportPreset[] = Object.freeze([
-  'geckolib5',
-  'java_block',
-  'bedrock',
-  'glb',
-]);
+export type ExportTargetDefinition = (typeof EXPORT_TARGET_DEFINITIONS)[number];
+export type ExportPreset = ExportTargetDefinition['target'];
+export type ExportTargetId = ExportTargetDefinition['profile']['id'];
+
+export const EXPORT_PRESETS: readonly ExportPreset[] = Object.freeze(
+  EXPORT_TARGET_DEFINITIONS.map((entry) => entry.target),
+);
 
 const MINECRAFT_NAMESPACE = /^[a-z0-9_.-]+$/;
 const MINECRAFT_MODEL_PATH = /^[a-z0-9_./-]+$/;
@@ -38,60 +117,55 @@ export const isExportModelPathValid = (target: ExportPreset, value: string): boo
  * Target-specific shape used only while an already-compiled project is
  * delivered to an external runtime. It is never persisted in a project.
  */
-export type MinecraftJavaBlockExportProfile = Readonly<{
-  id: 'minecraft.java_block';
-  minecraftVersion: '26.2';
-  resourcePackFormat: 88;
-  modelKind: 'block';
-  namespace: string;
-  modelPath: string;
-  parent?: string;
-  ambientOcclusion?: boolean;
-  guiLight?: 'front' | 'side';
-}>;
+type BaseProfileFor<TTarget extends ExportPreset> = Extract<
+  ExportTargetDefinition,
+  { target: TTarget }
+>['profile'];
 
-export type MinecraftBedrockExportProfile = Readonly<{
-  id: 'minecraft.bedrock';
-  minecraftVersion: '26.45';
-  geometryFormatVersion: '1.21.0';
-  animationFormatVersion: '1.8.0';
-  geometryKind: 'entity';
-  namespace: string;
-  modelPath: string;
-  animationPath: string;
-  geometryIdentifier: string;
-  visibleBounds?: {
-    width: number;
-    height: number;
-    offset: Vec3;
-  };
-}>;
+export type MinecraftJavaBlockExportProfile = Readonly<
+  Omit<BaseProfileFor<'java_block'>, 'parent'> & {
+    namespace: string;
+    modelPath: string;
+    parent?: string;
+    ambientOcclusion?: boolean;
+    guiLight?: 'front' | 'side';
+  }
+>;
 
-export type MinecraftJavaGeckoLib5ExportProfile = Readonly<{
-  id: 'minecraft.java.geckolib5';
-  minecraftVersion: '26.2';
-  geometryFormatVersion: '1.12.0';
-  animationFormatVersion: '1.8.0';
-  assetKind: 'entity';
-  namespace: string;
-  modelPath: string;
-  animationPath: string;
-  geometryIdentifier: string;
-  visibleBounds?: {
-    width: number;
-    height: number;
-    offset: Vec3;
-  };
-}>;
+export type MinecraftBedrockExportProfile = Readonly<
+  BaseProfileFor<'bedrock'> & {
+    namespace: string;
+    modelPath: string;
+    animationPath: string;
+    geometryIdentifier: string;
+    visibleBounds?: {
+      width: number;
+      height: number;
+      offset: Vec3;
+    };
+  }
+>;
 
-export type Gltf2ExportProfile = Readonly<{
-  id: 'gltf.2';
-  version: '2.0';
-  container: 'glb';
-  imageStorage: 'embedded';
-  modelPath: string;
-  copyright?: string;
-}>;
+export type MinecraftJavaGeckoLib5ExportProfile = Readonly<
+  BaseProfileFor<'geckolib5'> & {
+    namespace: string;
+    modelPath: string;
+    animationPath: string;
+    geometryIdentifier: string;
+    visibleBounds?: {
+      width: number;
+      height: number;
+      offset: Vec3;
+    };
+  }
+>;
+
+export type Gltf2ExportProfile = Readonly<
+  BaseProfileFor<'glb'> & {
+    modelPath: string;
+    copyright?: string;
+  }
+>;
 
 export type ExportFormatProfile =
   | MinecraftJavaBlockExportProfile

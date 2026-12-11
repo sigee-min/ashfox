@@ -8,8 +8,12 @@ import {
 import {
   assertExportBundleMatchesPreset,
   exportPresetForBundle,
+  exportPresetForProfile,
 } from '../../src/export/compatibility/target';
-import type { ExportBundle } from '../../src/export/contract';
+import { registeredExportCompatibilityEntries } from '../../src/export/compatibility/registry';
+import type { ExportBundle, JsonExportFile } from '../../src/export/contract';
+import { createCompactJsonPrimaryExportFile } from '../../src/export/json';
+import type { ExportFormatProfile } from '../../src/model/exportFormat';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
@@ -80,6 +84,34 @@ assert.equal(
   'Each target must resolve to one sealed descriptor object.',
 );
 assert.equal(Object.isFrozen(exportTargetDescriptorForPreset('bedrock').target), true);
+
+// A primary JSON serializer must reject incompatible descriptor kinds at compile time.
+type JsonPrimaryArtifact = Parameters<typeof createCompactJsonPrimaryExportFile>[0];
+const _jsonKindSealed: JsonPrimaryArtifact['primaryKind'] extends JsonExportFile['kind']
+  ? true
+  : never = true;
+const _jsonMimeSealed: JsonPrimaryArtifact['primaryContentType'] extends JsonExportFile['contentType']
+  ? true
+  : never = true;
+assert.equal(_jsonKindSealed && _jsonMimeSealed, true);
+
+// A valid nondefault MIME type must come from the descriptor, not the sidecar default.
+const alternatePrimary = createCompactJsonPrimaryExportFile(
+  {
+    ...exportTargetDescriptorForPreset('java_block').artifact,
+    primaryContentType: 'model/gltf+json',
+  },
+  'model.json',
+  { z: 1, a: 2 },
+);
+assert.deepEqual(alternatePrimary, {
+  kind: 'json',
+  role: 'model',
+  path: 'model.json',
+  contentType: 'model/gltf+json',
+  text: '{"a":2,"z":1}',
+});
+assert.equal(Object.isFrozen(alternatePrimary), true);
 
 const glbBundle = (): ExportBundle =>
   ({
@@ -179,6 +211,42 @@ const pending = (async () => {
   assert.equal(Object.isFrozen(emitted.lineage), true);
   assert.equal(Object.isFrozen(emitted.findings), true);
   assert.equal(Object.isFrozen(emitted.adaptations), true);
+
+  for (const entry of registeredExportCompatibilityEntries()) {
+    const adapter =
+      entry.target === 'glb'
+        ? { target: 'glb' as const, modelPath: 'adapter_hardcut' }
+        : {
+            target: entry.target,
+            namespace: 'ashfox',
+            modelPath: 'adapter_hardcut',
+          };
+    const bundle = await compileProjectBundleResolved(empty, adapter, { resolveBlob });
+    const descriptor = exportTargetDescriptorForPreset(entry.target);
+    assert.equal(exportPresetForBundle(bundle), entry.target);
+    assert.equal(bundle.target, descriptor.target);
+    assert.equal(bundle.rootPath, entry.artifact.rootPath);
+    const primaryFiles = bundle.files.filter((file) => file.role === entry.artifact.primaryRole);
+    assert.equal(primaryFiles.length, 1);
+    assert.equal(primaryFiles[0]!.kind, entry.artifact.primaryKind);
+    assert.equal(primaryFiles[0]!.contentType, entry.artifact.primaryContentType);
+    assert.equal(primaryFiles[0]!.path.endsWith(entry.artifact.primarySuffix), true);
+    assert.doesNotThrow(() => assertExportBundleMatchesPreset(entry.target, bundle));
+  }
+
+  assert.throws(
+    () => exportPresetForProfile({ id: 'minecraft.unknown' } as unknown as ExportFormatProfile),
+    /formatProfile\.id: Unknown export target id/u,
+  );
+  const forgedTargetBundle = {
+    ...emitted,
+    target: { id: 'minecraft.unknown', version: '26.2' },
+  } as unknown as ExportBundle;
+  assert.equal(exportPresetForBundle(forgedTargetBundle), null);
+  assert.throws(
+    () => assertExportBundleMatchesPreset('java_block', forgedTargetBundle),
+    /exportBundle\.target\.id/u,
+  );
 
   assert.throws(
     () => assertExportBundleMatchesPreset('bedrock', emitted),

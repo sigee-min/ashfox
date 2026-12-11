@@ -37,16 +37,17 @@ export const createGltfBundle = (
   crowdBat?: BakedCrowdBat | null,
 ): ExportBundle => {
   assertValidatedExportTargetDocument(document, ['glb']);
+  const descriptor = exportTargetDescriptorForPreset('glb');
   const profile = document.formatProfile;
-  if (profile.id !== 'gltf.2') {
+  if (profile.id !== descriptor.target.id) {
     throw new Error('Project does not use the gltf.2 profile.');
   }
-  const modelPath = `${profile.modelPath}.glb`;
+  const modelPath = `${profile.modelPath}${descriptor.artifact.primarySuffix}`;
   const modelFile: BinaryExportFile = {
-    kind: 'binary',
-    role: 'model',
+    kind: descriptor.artifact.primaryKind,
+    role: descriptor.artifact.primaryRole,
     path: modelPath,
-    contentType: 'model/gltf-binary',
+    contentType: descriptor.artifact.primaryContentType,
     data: buildGlb(compiled.document, compiled.binary),
   };
   const crowdFiles = buildCrowdBatFiles(profile.modelPath, crowdBat);
@@ -56,8 +57,8 @@ export const createGltfBundle = (
     build,
     findings,
     {
-      target: exportTargetDescriptorForPreset('glb').target,
-      rootPath: 'gltf',
+      target: descriptor.target,
+      rootPath: descriptor.artifact.rootPath,
       entrypoints: [modelPath],
       files: [modelFile, ...crowdFiles],
     },
