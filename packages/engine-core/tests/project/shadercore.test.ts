@@ -20,10 +20,9 @@ const scalar = (value: GlslValue): number => value as number;
 const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
 
 // 1. All kernels exist and emit deterministically in every dialect.
-assert.deepEqual(
-  [...SHADER_CORE_MODULES],
-  ['noise', 'sky', 'aerial', 'waterOptics', 'wetness', 'surface', 'terrainPom', 'particles'],
-);
+const EXPECTED_MODULES =
+  'noise sky aerial waterOptics waterSurface wetness surface terrainPom particles'.split(' ');
+assert.deepEqual([...SHADER_CORE_MODULES], EXPECTED_MODULES);
 const balanced = (text: string, open: string, close: string): boolean => {
   let depth = 0;
   for (const ch of text) {

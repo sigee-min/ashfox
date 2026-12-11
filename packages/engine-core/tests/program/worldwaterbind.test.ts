@@ -282,13 +282,14 @@ const testResolvedExtinctionAndFoamControls = (): void => {
     path.join(REPO_ROOT, 'library/sdk/three/adapters/v185/shaders/worldWater.vert.glsl'),
     'utf8',
   );
-  const opticsCore = fs.readFileSync(
-    path.join(REPO_ROOT, 'library/sdk/shader-core/waterOptics.core.glsl'),
-    'utf8',
-  );
+  const opticsCore = [
+    fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/shader-core/noise.core.glsl'), 'utf8'),
+    fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/shader-core/waterOptics.core.glsl'), 'utf8'),
+    fs.readFileSync(path.join(REPO_ROOT, 'library/sdk/shader-core/waterSurface.core.glsl'), 'utf8'),
+  ].join('\n');
   assert.match(
     fragSrc,
-    /vec3 extinction = uUseResolvedExtinction > 0\.5\s*\?\s*mix\(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, marine\)\s*:\s*ashfoxWaterExtinction\(/,
+    /vec3 extinction = mix\(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, marine\);/,
     'fragment shader blends compiled per-body shore and marine extinction',
   );
   assert.match(vertSrc, /uniform float uChoppiness;/);
@@ -296,6 +297,7 @@ const testResolvedExtinctionAndFoamControls = (): void => {
   assert.match(fragSrc, /uniform float uFoamBandWidthM;/);
   assert.match(fragSrc, /uniform float uFoamPersistenceS;/);
   assert.match(fragSrc, /uniform float uChoppiness;/);
+  assert.match(fragSrc, /uniform float uWaterCausticOctaves;/);
 
   const lib = testWorldWater('extinction_probe.ashfox');
   const murky: ResolvedWater = {
@@ -306,7 +308,9 @@ const testResolvedExtinctionAndFoamControls = (): void => {
     underwaterClarity: WORLD_WATER_TUNING.defaultUnderwaterClarity,
   };
   const marineMat = createAshfoxWaterMaterial(new Set(), undefined, { resolved: murky });
-  assert.equal(marineMat.uniforms.uUseResolvedExtinction!.value, 1);
+  assert.deepEqual((marineMat.uniforms.uWaterAbsorbCoeff!.value as THREE.Vector3).toArray(), [
+    ...murky.extinctionPerMeter,
+  ]);
 
   // Marine override: resolved path uses murky extinctionPerMeter directly, NOT fixed marine extinction.
   const bl = (ext: readonly number[]) =>
@@ -366,27 +370,29 @@ const testResolvedExtinctionAndFoamControls = (): void => {
   });
   assert.deepEqual(styleCodes, [0, 1, 2, 3], 'foamStyle encodes distinct shader codes');
 
-  // Exercise the exact shader kernels with positive wisp, crest and impact inputs independently.
-  const scale = (style: number) =>
-    evaluateKernel(fragSrc, 'ashfoxWaterFoamScale', [style, baseBody.foamStrength, 0.65]);
-  const surfaceWeight = (style: number) =>
+  // Exercise the shared v2 foam kernel across styles at contact shore and cascade crests.
+  const foamAt = (depthDiffM: number, crest: number, style: number) =>
     Number(
-      evaluateKernel(fragSrc, 'ashfoxSurfaceFoamWeight', [0.35, 0.3, 0.2, scale(style), style]),
+      evaluateKernel(opticsCore, 'ashfoxWaterFoam', [
+        depthDiffM,
+        [1.2, 0.7],
+        0.5,
+        crest,
+        style,
+        baseBody.foamStrength,
+        baseBody.foamBandWidthM,
+        baseBody.foamPersistenceS,
+      ]),
     );
-  assert.equal(surfaceWeight(0), 0);
-  assert.ok(surfaceWeight(1) > 0);
-  assert.ok(surfaceWeight(2) > surfaceWeight(1) && surfaceWeight(3) > surfaceWeight(1));
-  assert.match(fragSrc, /ashfoxCascadeFoamWeight\(fallFoam, crestFoam, impactFoam, foamScale\)/);
-  for (const masks of [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-  ]) {
-    const none = evaluateKernel(fragSrc, 'ashfoxCascadeFoamWeight', [...masks, scale(0)]);
-    const rapids = evaluateKernel(fragSrc, 'ashfoxCascadeFoamWeight', [...masks, scale(3)]);
-    assert.equal(none, 0, 'none disables waterfall foam at positive strength');
-    assert.ok(Number(rapids) > 0, 'rapids retains waterfall foam at the same strength');
-  }
+  assert.equal(foamAt(0.05, 0.85, 0), 0, 'none disables shore and crest foam at positive strength');
+  assert.ok(foamAt(0.05, 0, 1) > 0, 'contact produces shore foam');
+  assert.ok(foamAt(5.0, 0.85, 2) > 0, 'surf produces wave-crest foam');
+  assert.ok(foamAt(5.0, 0.85, 3) > 0, 'rapids produces crest/cascade foam');
+  assert.equal(foamAt(5.0, 0, 1), 0, 'open deep water away from crests produces zero foam');
+  assert.match(
+    fragSrc,
+    /ashfoxWaterFoam\(viewPathM, flowUv, t, foamCrest, uFoamStyle, uFoamStrength, foamBandM, uFoamPersistenceS\)/,
+  );
 };
 
 testMultiBodyExportAndThreeBinding();

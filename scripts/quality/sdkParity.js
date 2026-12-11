@@ -85,17 +85,20 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl': [
     'noise',
     'waterOptics',
+    'waterSurface',
     'wetness',
   ],
   'library/sdk/three/adapters/v185/shaders/worldParticles.vert.glsl': ['noise', 'particles'],
   'library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader': [
     'noise',
     'waterOptics',
+    'waterSurface',
     'wetness',
   ],
   'library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader': [
     'noise',
     'waterOptics',
+    'waterSurface',
     'wetness',
   ],
 });

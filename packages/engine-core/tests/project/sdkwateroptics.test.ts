@@ -46,29 +46,38 @@ const LEGACY_CYAN_LITERALS: readonly RegExp[] = [
 
 const KERNEL_CALLS = [
   'ashfoxSunIrradiance',
-  'ashfoxWaterIrradiance',
-  'ashfoxWaterExtinction',
-  'ashfoxBeerLambert',
-  'ashfoxWaterInScatter',
-  'ashfoxWaterCaustics',
+  'ashfoxWaterSunCaustics',
   'ashfoxWaterSss',
   'ashfoxSchlickFresnel',
   'ashfoxWaterComposite',
   'ashfoxGgxToksvigSpec',
   'ashfoxValueNoise',
 ];
-// Straight-alpha engines blend coverage; Unity writes one opaque pass over its captured scene colour.
-const STRAIGHT_ALPHA_CALLS = ['ashfoxWaterSurfaceAlpha', 'ashfoxWaterCompositeAlpha'];
+// Three.js is hard-cut to water optics v2; Godot/Unity receive the blocks with bindings staged (#1177, #1178).
+const THREE_V2_CALLS = [
+  'ashfoxWaterTransmittance',
+  'ashfoxWaterSingleScatter',
+  'ashfoxWaterRefractOffset',
+  'ashfoxWaterFoam',
+  'ashfoxWaterSurfaceAlpha',
+  'ashfoxWaterCompositeAlpha',
+];
+const STAGED_LEGACY_CALLS = [
+  'ashfoxWaterIrradiance',
+  'ashfoxWaterExtinction',
+  'ashfoxBeerLambert',
+  'ashfoxWaterInScatter',
+];
 const ENGINE_KERNEL_CALLS: Record<(typeof WATER_SHADERS)[number][1], readonly string[]> = {
-  glsl: STRAIGHT_ALPHA_CALLS,
-  gdshader: STRAIGHT_ALPHA_CALLS,
-  hlsl: ['ashfoxWaterSceneComposite'],
+  glsl: THREE_V2_CALLS,
+  gdshader: [...STAGED_LEGACY_CALLS, 'ashfoxWaterSurfaceAlpha', 'ashfoxWaterCompositeAlpha'],
+  hlsl: [...STAGED_LEGACY_CALLS, 'ashfoxWaterSceneComposite'],
 };
 
-// 1. Byte-for-byte generated noise + waterOptics blocks and kernel consumption in all three engines.
+// 1. Byte-for-byte generated noise + waterOptics + waterSurface blocks and kernel consumption in all three engines.
 for (const [rel, dialect] of WATER_SHADERS) {
   const src = readRepo(rel);
-  for (const module of ['noise', 'waterOptics'] as const) {
+  for (const module of ['noise', 'waterOptics', 'waterSurface'] as const) {
     assert.match(src, new RegExp(`// @ashfox:generated-start ${module}\\n`), `${rel} ${module}`);
     assert.ok(
       src.includes(emitShaderCore(module, coreSource(module), dialect).split('\n')[0]!),

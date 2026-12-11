@@ -1488,6 +1488,7 @@ export function createAshfoxWorldAtmosphere(
         fogDensity: attached && enabled && fog ? fog.density : 0,
         skyIrradiance,
         daylight: stageDaylight,
+        cloudCoverage: (skyMat.uniforms.uCloudCover as { value: number }).value,
         rainIntensity: wet.rainIntensity,
         wetness: wet.surfaceWetness,
         rippleTime: wetness.getRippleTime(),

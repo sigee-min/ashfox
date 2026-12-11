@@ -489,6 +489,7 @@
       "packages/engine-core/tests/project/sourcelines.test.ts": 491,
       "packages/engine-core/tests/project/structuresingle.test.ts": 11,
       "packages/engine-core/tests/project/visibility.test.ts": 9,
+      "packages/engine-core/tests/project/wateropticsv2.test.ts": 1159,
       "packages/engine-core/tests/project/workspace/budget.test.ts": 33,
       "packages/engine-core/tests/project/workspace/closure.test.ts": 20,
       "packages/engine-core/tests/project/workspace/contract.test.ts": 7,

@@ -3,6 +3,17 @@ vec3 ashfoxBeerLambert(vec3 extinctionPerMeter, float depthMeters) {
   return exp(-extinctionPerMeter * max(depthMeters, 0.0));
 }
 
+// Per-channel Beer-Lambert transmittance over the view and refracted sun paths.
+vec3 ashfoxWaterTransmittance(vec3 rgbExtinction, float viewPathM, float sunPathM) {
+  vec3 ext = max(rgbExtinction, ashfoxVec3(0.0));
+  return exp(-ext * (max(viewPathM, 0.0) + max(sunPathM, 0.0)));
+}
+
+// Single-scatter equilibrium radiance from scatter albedo and sun/sky irradiance.
+vec3 ashfoxWaterSingleScatter(vec3 scatterAlbedo, vec3 sunIrradiance, vec3 skyIrradiance) {
+  return max(scatterAlbedo, ashfoxVec3(0.0)) * (max(skyIrradiance, ashfoxVec3(0.0)) + max(sunIrradiance, ashfoxVec3(0.0)));
+}
+
 float ashfoxSchlickFresnel(float cosTheta, float f0, float fresnelMax) {
   float m = 1.0 - saturate(cosTheta);
   float m2 = m * m;
@@ -98,12 +109,4 @@ float ashfoxWaterCompositeAlpha(float surfaceAlpha, float hasSceneColor) {
 // of the pixel; the undisplaced scene colour captured after opaques shows through the remainder.
 vec3 ashfoxWaterSceneComposite(vec3 surface, vec3 scene, float coverage) {
   return mix(scene, surface, saturate(coverage));
-}
-
-float ashfoxWaterCaustics(vec2 worldXZ, float time, float strength, float depthMeters) {
-  vec2 p = worldXZ * 0.35;
-  float w1 = sin(p.x * 3.1 + time * 1.3) * cos(p.y * 2.7 - time * 0.9);
-  float w2 = sin((p.x + p.y) * 4.3 - time * 1.7);
-  float c = pow(saturate(0.5 + 0.25 * (w1 + w2)), 6.0);
-  return c * strength * exp(-0.35 * max(depthMeters, 0.0));
 }
