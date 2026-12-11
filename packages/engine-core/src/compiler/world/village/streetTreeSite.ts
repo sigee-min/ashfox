@@ -23,6 +23,8 @@ const URBAN_TRAVEL_SURFACES: ReadonlySet<number> = new Set([
   URBAN_ROAD_SURFACE_CODES.asphaltLaneDashedX,
   URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk,
   URBAN_ROAD_SURFACE_CODES.asphaltCrosswalkX,
+  URBAN_ROAD_SURFACE_CODES.laneSolid,
+  URBAN_ROAD_SURFACE_CODES.stopBar,
   URBAN_ROAD_SURFACE_CODES.manholeCover,
 ]);
 
@@ -118,15 +120,7 @@ const isStreetTerrainCellBlocked = (terrain: StreetTreeTerrainView, idx: number)
   ) {
     return 'water';
   }
-  const surface = terrain.roadSurface[idx]!;
-  if (
-    isUrbanRoadwayCell(terrain, idx) ||
-    surface === URBAN_ROAD_SURFACE_CODES.laneSolid ||
-    surface === URBAN_ROAD_SURFACE_CODES.stopBar
-  ) {
-    return 'urban roadway';
-  }
-  return null;
+  return isUrbanRoadwayCell(terrain, idx) ? 'urban roadway' : null;
 };
 
 const checkStreetPitTerrain = (
