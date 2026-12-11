@@ -60,6 +60,8 @@ const circ: CirculationResult = {
   walkableReachRatio: 20 / 24,
   avgInteriorHeadroom: 2.5,
   accessibleDoorways: 1,
+  accessibleDoorwayIds: ['door(2,1,0)'],
+  declaredDoorways: 1,
   unreachableRooms: [],
   unreachableFloors: [],
   verticalConnectors: 0,

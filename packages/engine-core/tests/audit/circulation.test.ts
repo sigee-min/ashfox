@@ -232,6 +232,8 @@ const testDisconnectedElevatedPlatform = (): void => {
   const res = circulation(withBalcony);
   assert.equal(res.walkableCells, 24);
   assert.equal(res.reachableCells, 12);
+  assert.equal(res.accessibleDoorways, 1);
+  assert.deepEqual(res.accessibleDoorwayIds, ['door(2,1,1)']);
   assert.deepEqual(res.unreachableRooms, ['upper_hall']);
   assert.deepEqual(res.unreachableFloors, ['upper']);
   assert.deepEqual(res.doorToStairDisconnected, ['balcony_stair']);
@@ -241,6 +243,7 @@ const testDisconnectedElevatedPlatform = (): void => {
   const noBalcony = makeTwoStoreyWithBalcony(false);
   const bareRes = circulation(noBalcony);
   assert.equal(bareRes.reachableCells, 12);
+  assert.equal(bareRes.accessibleDoorways, 1);
   assert.deepEqual(bareRes.unreachableRooms, ['upper_hall']);
   assert.deepEqual(bareRes.unreachableFloors, ['upper']);
   assert.equal(circulationGate(noBalcony, 0)?.passed, false);
@@ -258,6 +261,8 @@ const testOutdoorStepsBoundary = (): void => {
   const ok = circulation(connected);
   assert.equal(ok.walkableCells, 24);
   assert.equal(ok.reachableCells, 24);
+  assert.equal(ok.accessibleDoorways, 2);
+  assert.deepEqual(ok.accessibleDoorwayIds, ['door(2,1,1)', 'door(2,5,1)']);
   assert.deepEqual(ok.unreachableRooms, []);
   assert.deepEqual(ok.unreachableFloors, []);
   assert.deepEqual(ok.doorToStairDisconnected, []);
