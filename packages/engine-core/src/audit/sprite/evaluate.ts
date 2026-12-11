@@ -18,6 +18,7 @@ import {
   type SpriteAuditPillarReport,
   type SpriteAuditReport,
 } from './contract';
+import { nonTileEdgeDefinitionScore } from './metrics';
 import { analyzeSpriteRaster, type SpriteRasterStats } from './stats';
 import { evaluateProfileGates, isCoverageValid, specialSilhouetteMetrics } from './profiles';
 
@@ -126,20 +127,6 @@ const evaluateGates = (
   ...evaluateProfileGates(profile, sprite, s),
 ];
 
-const edgeDefinitionScore = (
-  isTile: boolean,
-  sprite: SpriteAuditInput,
-  s: SpriteRasterStats,
-): number => {
-  if (isTile) {
-    return ramp(sprite.telemetry.authoredPatternPixels / Math.max(1, s.opaqueCount), 0.2, 0.9);
-  }
-  const outline = sprite.telemetry.outlinePixels > 0 ? 0.6 : 0.25;
-  const rim = sprite.telemetry.hasRimHighlight ? 0.2 : 0;
-  const smooth = 0.2 * Math.max(s.edgeSmoothnessRatio, 1 - ramp(s.edgeSpikeCount, 0, 4));
-  return Math.min(1, outline + rim + smooth);
-};
-
 const ITEM_SILHOUETTE_FIXES = [
   'Adjust sprite scale/coverage to sit cleanly in canvas.',
   'Center silhouette mass near canvas midpoint.',
@@ -170,7 +157,9 @@ const silhouetteMetrics = (
   const balanceScore = isTile
     ? 1 - ramp(s.wrapSeamJump, 0.02, 0.09)
     : 1 - ramp(s.centerOffset, 0.25, 0.75);
-  const edgeScore = edgeDefinitionScore(isTile, sprite, s);
+  const edgeScore = isTile
+    ? ramp(sprite.telemetry.authoredPatternPixels / Math.max(1, s.opaqueCount), 0.2, 0.9)
+    : nonTileEdgeDefinitionScore(sprite.telemetry, s);
   return [
     auditSubmetric(
       'sprite.coverage',
