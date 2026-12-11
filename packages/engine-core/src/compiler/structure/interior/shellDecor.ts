@@ -424,7 +424,7 @@ export const emitWallDecor = (
   input: InteriorRoomInput,
   p: TileTuple,
   wallSkipCells: ReadonlySet<number>,
-  props: readonly InteriorPropSpec[] = input.props ?? [],
+  props: readonly InteriorPropSpec[],
 ): readonly SubVoxelBoxIR[] => {
   const [from, to] = [input.bounds_from, input.bounds_to];
   if (to[1] * U - (from[1] + 1) * U < 48) return [];

@@ -8,7 +8,10 @@ import {
 import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
 import { resolveRoomProfile } from '../../src/compiler/structure/interior/roomProfile';
-import { buildInteriorShell } from '../../src/compiler/structure/interior/shell';
+import {
+  buildInteriorShell,
+  buildInteriorWallDecor,
+} from '../../src/compiler/structure/interior/shell';
 import { testStructure } from '../support/interior';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { InteriorRoomInput } from '../../src/compiler/structure/interior/contract';
@@ -386,9 +389,9 @@ const testResolvedForgeProfileAndPrecedence = (): void => {
       tc.expectedForge,
       `${tc.kind}/${tc.room_id} coal`,
     );
-    const shell = buildInteriorShell(room, testStructure(room, []), []);
+    const decor = buildInteriorWallDecor(room, testStructure(room, []), room.props ?? []);
     assert.equal(
-      shell.boxes.some((b) => b.id.startsWith('wtr_')),
+      decor.some((b) => b.id.startsWith('wtr_')),
       tc.expectToolRack,
       `${tc.kind}/${tc.room_id} tool rack`,
     );

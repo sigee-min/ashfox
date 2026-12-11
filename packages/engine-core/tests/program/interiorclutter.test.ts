@@ -348,7 +348,7 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
       `mood ${mood} failed hard gates`,
     );
     assert.ok(
-      shell.boxes.some((b) => b.semantic_tag === 'wall_sconce' && b.color_tint === pal.lamp),
+      ir.boxes.some((b) => b.semantic_tag === 'wall_sconce' && b.color_tint === pal.lamp),
       `expected wall_sconce with mood lamp tint for ${mood}`,
     );
     assert.ok(
@@ -370,19 +370,19 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
     [{ id: 't', kind: 'table', at: [5, 1, 5], size: [2, 1], facing: 'south' }],
   );
   const { shell, ir, audit } = auditSolvedRoom(shellRoom);
-  for (const tag of [
-    'wall_sconce',
-    'wall_frame',
-    'wall_shelf',
-    'corner_post',
-    'baseboard_corner',
-  ]) {
+  for (const tag of ['corner_post', 'baseboard_corner']) {
     assert.ok(
       shell.boxes.some((b) => b.semantic_tag === tag),
       `expected shell tag ${tag}`,
     );
   }
-  const doorWallDecor = shell.boxes.filter(
+  for (const tag of ['wall_sconce', 'wall_frame', 'wall_shelf']) {
+    assert.ok(
+      ir.boxes.some((b) => b.semantic_tag === tag),
+      `expected solved wall decor tag ${tag}`,
+    );
+  }
+  const doorWallDecor = ir.boxes.filter(
     (b) =>
       (b.semantic_tag === 'wall_sconce' ||
         b.semantic_tag === 'wall_frame' ||
