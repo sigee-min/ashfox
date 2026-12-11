@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { srgbChannelToLinear } from '@ashfox/internal-contracts';
+import { analyzeSpriteRaster } from '../../src/audit/sprite/stats';
+import { applySmoothOutline } from '../../src/compiler/sprite/outline';
 import {
   RAMP_PRESETS,
   expandRampFive,
@@ -7,7 +9,6 @@ import {
   hexToOklch,
   mixOklabHex,
   oklchToHex,
-  relativeLuminance,
   shiftHueToward,
 } from '../../src/textures/oklch';
 import { tileMeanSrgb } from '../../src/compiler/structure/tiles/tileSemantics';
@@ -35,13 +36,64 @@ for (const preset of RAMP_PRESETS) {
   }
 }
 
-// Only the derived shadow is lifted toward the safe-dark floor; the base stays authored.
-{
-  const [shadow, base] = generateHueShiftedRamp('#50565f', 'stone');
-  assert.equal(base, '#50565f');
-  assert.ok(
-    relativeLuminance(shadow) >= 0.145 && relativeLuminance(shadow) < relativeLuminance(base),
+// A lifted shadow reaches the rendering floor when the base leaves room. A dark
+// base caps the lift and keeps its authored color.
+assert.deepEqual(generateHueShiftedRamp('#50565f', 'stone'), ['#1c2835', '#50565f', '#7c8d91']);
+assert.deepEqual(generateHueShiftedRamp('#252525', 'stone'), ['#171c21', '#252525', '#4f5556']);
+
+// The cyan seed would stop at [0, 44, 69] with the audit tolerance as its floor.
+// The pale seed already clears the rendering floor without a lift.
+for (const [seed, expected] of [
+  [
+    [0, 115, 161],
+    [0, 49, 77, 255],
+  ],
+  [
+    [195, 205, 220],
+    [44, 49, 57, 255],
+  ],
+] as const) {
+  const size = 3;
+  const seedOffset = (size + 1) * 4;
+  const outlineOffset = seedOffset + 4;
+  const rgba = new Float32Array(size * size * 4);
+  rgba.set([...seed, 255], seedOffset);
+  applySmoothOutline(
+    {
+      width: size,
+      height: size,
+      stage: 'final',
+      rgba,
+      pixelCtx: {
+        width: size,
+        height: size,
+        wrap: false,
+        shadeOnly: false,
+        silhouetteRgb: null,
+        ramps: new Map(),
+      },
+      evidence: null,
+      baseTones: null,
+      telemetry: null,
+    },
+    { id: 'edge', op: 'outline', mode: 'sel_out', strength: 2, inner_rim: false },
+    null,
   );
+  assert.deepEqual(Array.from(rgba.subarray(outlineOffset, outlineOffset + 4)), expected);
+}
+
+// Values on either side of the audit tolerance and the rendering floor, plus
+// the alpha cutoff. The gray at 36 also pins normalization before weighting.
+for (const [pixel, luminance, crushRate] of [
+  [[35, 35, 35, 127], 0.13725490196078433, 0],
+  [[35, 35, 35, 128], 0.13725490196078433, 1],
+  [[36, 36, 36, 255], 0.1411764705882353, 0],
+  [[0, 44, 69, 255], 0.1429435294117647, 0],
+  [[37, 37, 37, 255], 0.1450980392156863, 0],
+] as const) {
+  const stats = analyzeSpriteRaster(Uint8Array.from(pixel), 1, 1);
+  assert.equal(stats.lumP10, luminance);
+  assert.equal(stats.darkCrushRate, crushRate);
 }
 
 // #R5-29: a 1-degree hue sweep yields continuous shadow and light hues for every preset,

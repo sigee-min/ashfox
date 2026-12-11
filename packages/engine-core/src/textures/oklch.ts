@@ -35,10 +35,11 @@ const formatHexChannel = (v: number): string => {
   return HEX_DIGITS[n >>> 4]! + HEX_DIGITS[n & 15]!;
 };
 
-export const relativeLuminance = (hex: string): number => {
-  const [r, g, b] = hexToRgb01(hex);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
+/** Weighted luminance of gamma-encoded sRGB channels normalized to [0, 1]. */
+export const weightedSrgbLuminance = (r: number, g: number, b: number): number =>
+  0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+export const relativeLuminance = (hex: string): number => weightedSrgbLuminance(...hexToRgb01(hex));
 
 export const hexToOklch = (hex: string): OklchColor => {
   const [sr, sg, sb] = hexToRgb01(hex);
@@ -253,8 +254,8 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
   },
 };
 
-/** Gamma relative-luminance floor the sprite audit checks (`no_crushed_blacks`). */
-const SAFE_SHADOW_LUMA = 0.145;
+/** Minimum target luminance for rendered shadows. */
+export const SAFE_SHADOW_LUMA = 0.145;
 
 /**
  * Lift a derived shadow toward the safe-dark floor, but never to or past the base
