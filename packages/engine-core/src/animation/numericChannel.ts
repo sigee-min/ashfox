@@ -88,7 +88,7 @@ const buildNumericKeys = (keys: TransformChannel['keys']): readonly NumericKey[]
     if (!value) return null;
     out.push({
       timeSeconds: key.timeSeconds,
-      value,
+      value: Object.freeze(value),
       interpolation: key.interpolation,
     });
   }
@@ -149,7 +149,8 @@ const toQuatCurve = (interp: TransformChannel['keys'][number]['interpolation']):
 const buildRotationQuatKeys = (keys: TransformChannel['keys']): readonly QuatKey[] | null => {
   const out: QuatKey[] = [];
   for (const key of keys) {
-    let q: Quat | null = key.quaternion ? normalizeQuat(key.quaternion) : null;
+    const quaternion = key.quaternion;
+    let q: Quat | null = quaternion ? normalizeQuat(quaternion) : null;
     if (!q) {
       const euler = numericVector(key.value);
       if (!euler) return null;
@@ -165,7 +166,7 @@ const buildBakedVec3Keys = (keys: BakedChannel['keys']): readonly NumericKey[] =
     const val = key.value as NumericAnimationVec3;
     return {
       timeSeconds: key.time,
-      value: [val[0], val[1], val[2]],
+      value: Object.freeze([val[0], val[1], val[2]] as const),
       interpolation: key.interpolation,
     };
   });
@@ -242,8 +243,11 @@ const prepareTransformQuatKeys = (keys: TransformChannel['keys']): QuatSampler |
   return rotationKeys?.length ? prepareQuatCurve(rotationKeys) : null;
 };
 
-const prepareBakedQuatKeys = (keys: BakedChannel['keys']): QuatSampler | null =>
-  keys.length > 0 ? prepareQuatCurve(buildBakedQuatKeys(keys)) : null;
+const prepareBakedQuatKeys = (keys: BakedChannel['keys']): QuatSampler | null => {
+  if (keys.length === 0) return null;
+  const sample = prepareQuatCurve(buildBakedQuatKeys(keys));
+  return (time, antiphase) => Object.freeze(sample(time, antiphase));
+};
 
 export const sampleNumericTransformChannel = (
   channel: TransformChannel,
@@ -376,7 +380,7 @@ export const sampleBakedVec3Channel = (
   fallback: NumericAnimationVec3,
 ): NumericAnimationVec3 => {
   if (!channel || channel.keys.length === 0 || !Number.isFinite(timeSeconds)) return fallback;
-  const sample = cachedSampler(channel.keys, bakedVec3Curves, prepareBakedVec3Keys);
+  const sample = bakedVec3Sampler(channel);
   return (sample ? sample(timeSeconds) : null) ?? fallback;
 };
 
@@ -386,7 +390,7 @@ export const prepareBakedQuatChannel = (
   fallback: Quat = IDENTITY_QUAT,
 ): ((timeSeconds: number) => Quat) => {
   if (!channel || channel.keys.length === 0) return () => fallback;
-  const sample = cachedSampler(channel.keys, bakedRotationCurves, prepareBakedQuatKeys);
+  const sample = bakedQuatSampler(channel);
   if (!sample) return () => fallback;
   return (timeSeconds) => (Number.isFinite(timeSeconds) ? sample(timeSeconds) : fallback);
 };
@@ -398,6 +402,40 @@ export const sampleBakedQuatChannel = (
   fallback: Quat = IDENTITY_QUAT,
 ): Quat => {
   if (!channel || channel.keys.length === 0 || !Number.isFinite(timeSeconds)) return fallback;
-  const sample = cachedSampler(channel.keys, bakedRotationCurves, prepareBakedQuatKeys);
+  const sample = bakedQuatSampler(channel);
   return sample ? sample(timeSeconds) : fallback;
+};
+
+const bakedVec3Sampler = (channel: BakedChannel): NumericVec3Sampler | null =>
+  cachedSampler(channel.keys, bakedVec3Curves, prepareBakedVec3Keys);
+
+const bakedQuatSampler = (channel: BakedChannel): QuatSampler | null =>
+  cachedSampler(channel.keys, bakedRotationCurves, prepareBakedQuatKeys);
+
+/** Evaluation-local baked curve snapshots, including mutable input channels. */
+export interface PreparedBakedChannels {
+  readonly sampleQuat: (channel: BakedChannel | undefined, time: number, fallback?: Quat) => Quat;
+  readonly sampleVec3: (
+    channel: BakedChannel | undefined,
+    time: number,
+    fallback: NumericAnimationVec3,
+  ) => NumericAnimationVec3;
+}
+
+export const prepareBakedChannels = (channels: readonly BakedChannel[]): PreparedBakedChannels => {
+  const rotations = new Map<BakedChannel, QuatSampler | null>();
+  const vectors = new Map<BakedChannel, NumericVec3Sampler | null>();
+  for (const channel of channels) {
+    if (channel.property === 'rotation') {
+      if (!rotations.has(channel)) rotations.set(channel, bakedQuatSampler(channel));
+    } else if (!vectors.has(channel)) {
+      vectors.set(channel, bakedVec3Sampler(channel));
+    }
+  }
+  return {
+    sampleQuat: (channel, time, fallback = IDENTITY_QUAT) =>
+      channel && Number.isFinite(time) ? (rotations.get(channel)?.(time) ?? fallback) : fallback,
+    sampleVec3: (channel, time, fallback) =>
+      channel ? (vectors.get(channel)?.(time) ?? fallback) : fallback,
+  };
 };

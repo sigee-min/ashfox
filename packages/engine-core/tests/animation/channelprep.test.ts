@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
   bakeClip,
   compileProjectBundleResolved,
@@ -23,13 +24,18 @@ import {
 } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
 import { evaluateMotionQuality } from '../../src/audit/model/motion';
+import { buildChannelLookup, prepareBonePoseSampler } from '../../src/audit/model/poseObb';
+import { bakeModelCrowdBat } from '../../src/export/targets/gltf/animation/crowdBat';
 import { canonicalTextureBytes } from '../../src/export/texture';
-import type { TransformChannel, Vec3 } from '../../src/model';
+import type { ProjectDocument, TransformChannel, Vec3 } from '../../src/model';
 import { exportProject } from '../export/fixture';
+
+const digest = (value: string | Uint8Array): string =>
+  createHash('sha256').update(value).digest('hex');
 
 const SMOOTH: CurveSpec = { kind: 'smooth' };
 
-const joint = (id: string, parentId: string | null): RigJoint => ({
+const joint = (id: string, parentId: string | null, mirror?: string): RigJoint => ({
   id,
   parentId,
   role: id === 'pelvis' ? 'root' : 'prop',
@@ -37,6 +43,7 @@ const joint = (id: string, parentId: string | null): RigJoint => ({
   restPosition: [0, 0, 0],
   restRotation: IDENTITY_QUAT,
   restScale: [1, 1, 1],
+  ...(mirror ? { mirror } : {}),
 });
 
 const assertVecClose = (actual: Vec3, expected: Vec3, label: string, eps = 1e-5): void => {
@@ -183,6 +190,10 @@ const verifyBakedAndQuatPrep = (): void => {
   assert.equal(bakedQuatReads, 3);
   for (let i = 0; i <= 30; i += 1) assert.ok(sampleBakedQ(i / 30).every(Number.isFinite));
   assert.equal(bakedQuatReads, 3, 'prepared baked quat must not re-read source keys');
+  const quatBoundary = sampleBakedQ(0);
+  const expectedQuat = [...quatBoundary];
+  Reflect.set(quatBoundary, '0', 999);
+  assert.deepEqual(sampleBakedQ(0), expectedQuat);
   assert.deepEqual(sampleBakedQ(Number.NaN), IDENTITY_QUAT);
   assert.equal(sampleBakedQuatChannel(undefined, 0.5, IDENTITY_QUAT), IDENTITY_QUAT);
 
@@ -245,10 +256,16 @@ model wolf {
   }
   motion fly for Rig {
     duration = 1.0s; fps = 24; loop = loop; rest_relative = true;
-    track pelvis.position { key 0.0s = (0u, 0u, 0u) smooth; key 0.5s = (0u, 1u, 0u) smooth; key 1.0s = (0u, 0u, 0u) smooth; }
+    track pelvis.position { key 0.0s = (0u, 0u, 0u) step; key 0.5s = (0u, 1u, 0u) smooth; key 1.0s = (0u, 0u, 0u) smooth; }
     track pelvis.scale { key 0.0s = (1, 1, 1) smooth; key 0.5s = (1.1, 0.9, 1.1) smooth; key 1.0s = (1, 1, 1) smooth; }
-    track wing_l.rotation { key 0.0s = (0deg, 0deg, 30deg) smooth; key 0.5s = (0deg, 0deg, -35deg) smooth; key 1.0s = (0deg, 0deg, 30deg) smooth; }
-    track wing_r.rotation { key 0.0s = (0deg, 0deg, -30deg) smooth; key 0.5s = (0deg, 0deg, 35deg) smooth; key 1.0s = (0deg, 0deg, -30deg) smooth; }
+    layer wings : override {
+      mirror = antiphase;
+      track wing_l.rotation { key 0.0s = (0deg, 0deg, 30deg) step; key 0.5s = (0deg, 0deg, -35deg) smooth; key 1.0s = (0deg, 0deg, 30deg) smooth; }
+    }
+    layer extra : additive {
+      weight = 0.5;
+      track pelvis.scale { key 0.0s = (1, 1, 1) linear; key 0.5s = (1.05, 1, 1) linear; key 1.0s = (1, 1, 1) linear; }
+    }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = Skel;
@@ -256,7 +273,85 @@ model wolf {
   use Body { r = Rig; s = skin; }
 }`;
 
-// 3. GLB export prepares unfrozen channel keys once and produces byte-deterministic parity.
+// A quaternion getter is read during preparation, never during each BAT frame.
+const verifyCrowdAndWorldPrep = (document: ProjectDocument, expectedBat: Uint8Array): void => {
+  const clip = Object.values(document.animations)[0]!;
+  for (const frozen of [false, true]) {
+    const reads: number[] = [];
+    const channels = Object.fromEntries(
+      Object.entries(clip.channels).map(([cid, ch]) => {
+        if (ch.property !== 'rotation') return [cid, ch];
+        const keys = ch.keys.map((k) => {
+          assert.ok(k.quaternion, 'fixture has baked quaternion keys');
+          const index = reads.push(0) - 1;
+          const snapshot = { ...k, quaternion: Object.freeze([...k.quaternion] as Quat) };
+          return new Proxy(frozen ? Object.freeze(snapshot) : snapshot, {
+            get(target, prop, receiver) {
+              if (prop === 'quaternion') reads[index]! += 1;
+              return Reflect.get(target, prop, receiver);
+            },
+          });
+        });
+        return [cid, { ...ch, keys: frozen ? Object.freeze(keys) : keys }];
+      }),
+    );
+    const instrumented = { ...clip, channels };
+    const bat = bakeModelCrowdBat(
+      { ...document, animations: { [clip.id]: instrumented } },
+      undefined,
+      { force: true, fps: 24 },
+    );
+    assert.ok(bat && bat.metadata.height > 20);
+    assert.equal(Buffer.compare(bat.binary, expectedBat), 0);
+    assert.ok(reads.length > 2);
+    const once = reads.map(() => 1);
+    assert.deepEqual(reads, once, 'BAT prepares each quaternion key once');
+
+    // Unfrozen source-world evaluation uses the same prepared channels for every pose.
+    if (!frozen) {
+      reads.fill(0);
+      const sample = prepareBonePoseSampler(document.scene.nodes, buildChannelLookup(instrumented));
+      assert.deepEqual(reads, once, 'world sampler prepares each quaternion key once');
+      for (let f = 0; f <= 24; f++) assert.ok(sample(f / 24).size > 0);
+      assert.deepEqual(reads, once, 'world sampling must not re-read source keys');
+    }
+  }
+};
+
+const verifyBatStepEpsilon = (document: ProjectDocument): void => {
+  const clip = Object.values(document.animations)[0]!;
+  const stepBat = (offset: number): Uint8Array => {
+    const channels = Object.fromEntries(
+      Object.entries(clip.channels).map(([id, ch]) => [
+        id,
+        ch.property !== 'rotation'
+          ? ch
+          : {
+              ...ch,
+              keys: [0, 0.5 + offset, 1].map((timeSeconds, i) => ({
+                ...ch.keys[0]!,
+                id: `step-${i}`,
+                timeSeconds,
+                interpolation: 'step' as const,
+                quaternion: quatFromEulerXyzDeg([0, 0, i * 40]),
+              })),
+            },
+      ]),
+    );
+    const bat = bakeModelCrowdBat(
+      { ...document, animations: { [clip.id]: { ...clip, channels } } },
+      undefined,
+      { force: true, fps: 4 },
+    );
+    assert.ok(bat);
+    return bat.binary;
+  };
+  const exact = stepBat(0);
+  assert.deepEqual(stepBat(0.5e-6), exact, 'BAT snaps STEP to the next key inside epsilon');
+  assert.notDeepEqual(stepBat(2e-6), exact, 'BAT holds STEP outside epsilon');
+};
+
+// SHA-256 baselines captured by running these fixtures on merge base 7aebad08 (before sampler preparation).
 const verifyGltfAndParity = async (): Promise<void> => {
   const exportGlb = async () => {
     const project = exportProject(BIRD_SOURCE, 'bird-prep');
@@ -277,6 +372,25 @@ const verifyGltfAndParity = async (): Promise<void> => {
   };
   const [first, second] = [await exportGlb(), await exportGlb()];
   assert.equal(Buffer.compare(first.bytes, second.bytes), 0, 'GLB export must be byte-identical');
+  assert.equal(
+    digest(first.bytes),
+    'b31fd954a31441d9f1b8d9cc1513d9e651b92f265cd0f87893b7a2669e30935c',
+    'GLB bytes match the base implementation',
+  );
+  const clip = Object.values(first.project.document.animations)[0]!;
+  assert.equal(clip.loop, 'loop');
+  const rotations = Object.values(clip.channels).filter((ch) => ch.property === 'rotation');
+  assert.equal(rotations.length, 2, 'both authored and mirrored wing rotations baked');
+  assert.ok(rotations.every((ch) => ch.keys.some((k) => k.interpolation === 'step')));
+  const bat = bakeModelCrowdBat(first.project.document, undefined, { force: true, fps: 24 });
+  assert.ok(bat);
+  verifyCrowdAndWorldPrep(first.project.document, bat.binary);
+  verifyBatStepEpsilon(first.project.document);
+  assert.equal(
+    digest(bat.binary),
+    '6c01b145dfd747e3b2ef152ee0d4c6a38fca64d0a587998ae1e5ec7596b99c74',
+    'BAT bytes match the base implementation',
+  );
   const parsed = parseGlbContainer<{ animations: { name: string; channels: unknown[] }[] }>(
     first.bytes,
   );
@@ -291,17 +405,25 @@ const verifyBakeAuditParity = (): void => {
     duration: 1,
     fps: 24,
     loop: 'loop',
-    rig: { joints: [joint('pelvis', null), joint('wing_l', 'pelvis'), joint('tail', 'pelvis')] },
+    rig: {
+      joints: [
+        joint('pelvis', null),
+        joint('wing_l', 'pelvis', 'wing_r'),
+        joint('wing_r', 'pelvis', 'wing_l'),
+        joint('tail', 'pelvis'),
+      ],
+    },
     layers: [
       {
         id: 'base',
         mode: 'base',
+        mirrorMode: 'antiphase',
         tracks: [
           {
             jointId: 'pelvis',
             property: 'position',
             keys: [
-              { time: 0, value: [0, 0, 0], curve: SMOOTH },
+              { time: 0, value: [0, 0, 0], curve: { kind: 'step' } },
               { time: 0.5, value: [0, 1, 0], curve: SMOOTH },
               { time: 1, value: [0, 0, 0], curve: SMOOTH },
             ],
@@ -325,6 +447,22 @@ const verifyBakeAuditParity = (): void => {
           },
         ],
       },
+      {
+        id: 'sparse',
+        mode: 'additive',
+        weight: 0.4,
+        tracks: [
+          {
+            jointId: 'pelvis',
+            property: 'scale',
+            keys: [
+              { time: 0, value: [1, 1, 1], curve: SMOOTH },
+              { time: 0.5, value: [1, 1.1, 1], curve: SMOOTH },
+              { time: 1, value: [1, 1, 1], curve: SMOOTH },
+            ],
+          },
+        ],
+      },
     ],
     secondaries: [
       { id: 's_tail', targetKind: 'joint', targetId: 'tail', stiffness: 20, damping: 5 },
@@ -332,9 +470,19 @@ const verifyBakeAuditParity = (): void => {
   };
   const [bakedA, bakedB] = [bakeClip(spec), bakeClip(spec)];
   assert.equal(JSON.stringify(bakedA), JSON.stringify(bakedB), 'baked clip byte-deterministic');
+  assert.equal(
+    digest(JSON.stringify(bakedA)),
+    '067d779eb66536f6d4eeca404cacddb183d1bc9888c8154d5c940d7a34b6a8d1',
+    'bake bytes match the base implementation',
+  );
   const auditA = evaluateMotionQuality({ clips: [bakedA], joints: spec.rig.joints });
   const auditB = evaluateMotionQuality({ clips: [bakedB], joints: spec.rig.joints });
   assert.equal(JSON.stringify(auditA), JSON.stringify(auditB), 'motion audit byte-deterministic');
+  assert.equal(
+    digest(JSON.stringify(auditA)),
+    '3e3d471201523e4ffcfc87620ea4940d10b6d758b496a5316317b33629b8e3b3',
+    'audit bytes match the base implementation',
+  );
 };
 
 verifyNumericVec3();

@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict';
 import type {
+  BakedChannel,
+  BakedClip,
   ClipSpec,
   CurveSpec,
   RigJoint,
   TransformKeyframe,
   WaveSpec,
 } from '../../src/animation/contract';
+import { bakeClip } from '../../src/animation/bake';
 import { prepareVec3Curve } from '../../src/animation/curves';
 import { evaluateLayerStack, prepareLayerEvaluator } from '../../src/animation/layers';
+import {
+  sampleBakedVec3Channel,
+  sampleComposedNumericTransformChannel,
+  sampleNumericTransformChannel,
+} from '../../src/animation/numericChannel';
+import { evaluateMotionQuality } from '../../src/audit/model/motion';
 import { IDENTITY_QUAT } from '../../src/animation/quat';
-import type { Vec3 } from '../../src/model';
+import type { TransformChannel, Vec3 } from '../../src/model';
 
 const SMOOTH: CurveSpec = { kind: 'smooth' };
 
@@ -76,6 +85,37 @@ const verifyPreparedCurves = (): void => {
   assert.ok(
     Math.abs(peak[0]) < 1e-5 && Math.abs(peak[1] - 8) < 1e-5 && Math.abs(peak[2] + 4) < 1e-5,
   );
+
+  const cubic: { kind: CurveSpec['kind']; params: number[] } = {
+    kind: 'cubic',
+    params: [0.25, 0.1, 0.25, 1],
+  };
+  const linear: { kind: CurveSpec['kind'] } = { kind: 'linear' };
+  const keys: TransformKeyframe[] = [
+    { time: 0, value: [0, 0, 0], curve: cubic },
+    { time: 0.5, value: [1, 2, 3], curve: linear },
+    { time: 1, value: [2, 3, 4] },
+  ];
+  const sampled = prepareVec3Curve(keys, [0, 0, 0]);
+  const cubicBefore = sampled(0.125);
+  const linearBefore = sampled(0.625);
+  cubic.params.splice(0, 4, 0.8, 0, 1, 0.1);
+  linear.kind = 'smooth';
+  assert.deepEqual(
+    sampled(0.125),
+    cubicBefore,
+    'aliased cubic params cannot change prepared easing',
+  );
+  assert.deepEqual(
+    sampled(0.625),
+    linearBefore,
+    'curve-kind mutation cannot change prepared tangents',
+  );
+  const changed = prepareVec3Curve(keys, [0, 0, 0]);
+  assert.notDeepEqual(changed(0.125), cubicBefore);
+  assert.notDeepEqual(changed(0.625), linearBefore);
+  Reflect.set(sampled(0), '0', 999);
+  assert.deepEqual(sampled(0), [0, 0, 0]);
 };
 
 // 2. Layer evaluator prepares tracks/poses once and never evaluates unrelated waves.
@@ -287,6 +327,113 @@ const verifyScale = (): void => {
   assert.equal(activeWaves, 240, '32-joint 6-layer clip evaluates active wave once per frame');
 };
 
+// Public readonly samples cannot expose the writable tuples backing a cached channel.
+const verifyBoundaryIsolation = (): void => {
+  const keys = Object.freeze(
+    [0, 1, 2].map((t) =>
+      Object.freeze({
+        id: `k${t}`,
+        timeSeconds: t,
+        value: Object.freeze([t + 1, 2, 3] as const),
+        interpolation: 'step' as const,
+      }),
+    ),
+  );
+  for (const source of [keys, Object.freeze(keys.slice(0, 1))]) {
+    const channel: TransformChannel = {
+      id: 'step',
+      targetNodeId: 'pelvis',
+      property: 'position',
+      keys: source,
+    };
+    const baked: BakedChannel = {
+      jointId: 'pelvis',
+      property: 'position',
+      keys: Object.freeze(
+        source.map((k) =>
+          Object.freeze({
+            time: k.timeSeconds,
+            value: k.value,
+            interpolation: k.interpolation,
+          }),
+        ),
+      ),
+    };
+    for (const t of [-1, 0.5, 1.5, 3]) {
+      const raw = sampleNumericTransformChannel(channel, t)!;
+      const expected = [...raw];
+      Reflect.set(raw, '0', 999);
+      assert.deepEqual(sampleNumericTransformChannel(channel, t), expected);
+      assert.deepEqual(
+        sampleComposedNumericTransformChannel(channel, t, { restValue: [1, 0, 0] }),
+        [expected[0]! + 1, expected[1], expected[2]],
+      );
+      const bakedValue = sampleBakedVec3Channel(baked, t, [0, 0, 0]);
+      Reflect.set(bakedValue, '0', 999);
+      assert.deepEqual(sampleBakedVec3Channel(baked, t, [0, 0, 0]), expected);
+    }
+  }
+};
+
+const verifyUnfrozenAuditPrep = (clip: BakedClip, joints: readonly RigJoint[]): void => {
+  const death = {
+    ...clip,
+    id: 'death',
+    name: 'death',
+    loop: 'once',
+    loopMode: 'hold_on_last_frame',
+  } as const;
+  const preparations: number[] = [];
+  const mutableClips = [clip, death].map((source) => ({
+    ...source,
+    channels: source.channels.map((ch) => {
+      const i = preparations.push(0) - 1;
+      return {
+        ...ch,
+        keys: new Proxy(
+          ch.keys.map((k) => ({ ...k, value: [...k.value] })),
+          {
+            get(target, prop, receiver) {
+              if (prop === 'map') {
+                return (...args: Parameters<typeof target.map>) => {
+                  const mapped = target.map(...args);
+                  // Preparation materializes key records; pelvis-pop metrics map scalar heights.
+                  if (mapped.length > 0 && typeof mapped[0] === 'object') preparations[i]! += 1;
+                  return mapped;
+                };
+              }
+              return Reflect.get(target, prop, receiver);
+            },
+          },
+        ) as BakedChannel['keys'],
+      };
+    }),
+  }));
+  assert.ok(mutableClips.every((c) => c.channels.every((ch) => !Object.isFrozen(ch.keys))));
+  const skinBounds = [{ boneId: 'pelvis', localPoints: [[0, -2, 0] as Vec3] }];
+  const expected = evaluateMotionQuality({ clips: [clip, death], joints, skinBounds });
+  const actual = evaluateMotionQuality({
+    clips: mutableClips,
+    joints,
+    skinBounds,
+  });
+  assert.ok(actual.deductions.some((d) => d.startsWith('death_ground_contact')));
+  assert.deepEqual(actual, expected);
+  assert.deepEqual(
+    preparations,
+    preparations.map(() => 1),
+    'all audit metrics and repeated world-pose queries share one preparation per channel',
+  );
+};
+
+const verifyAuditPrep = (): void => {
+  const counts = { pos: 0, scl: 0, rot: 0, pPos: 0, pRot: 0, pScl: 0, breath: 0, sim: 0, flap: 0 };
+  const spec = buildWaveClip(counts);
+  verifyUnfrozenAuditPrep(bakeClip(spec), spec.rig.joints);
+};
+
 verifyPreparedCurves();
+verifyBoundaryIsolation();
+verifyAuditPrep();
 verifyLayerPrepAndWaveIsolation();
 verifyScale();

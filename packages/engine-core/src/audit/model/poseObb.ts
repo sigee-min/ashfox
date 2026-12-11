@@ -1,6 +1,6 @@
 import {
-  sampleComposedNumericTransformChannel,
-  sampleComposedQuaternionChannel,
+  prepareComposedNumericTransformChannel,
+  prepareComposedQuaternionChannel,
 } from '../../animation/numericChannel';
 import { IDENTITY_QUAT, conjugateQuat, mulQuat, quatFromEulerXyzDeg } from '../../animation/quat';
 import type { Quat } from '../../animation/contract';
@@ -69,15 +69,29 @@ export const inverseObbOriginDelta = (
   return roundVec2(rotateVec(conjugateQuat(quatFromEulerXyzDeg(obb.primRotation)), inParent));
 };
 
-const sampleComposedVec = (ch: TransformChannel | undefined, t: number, restValue: Vec3): Vec3 => {
-  if (!ch || ch.keys.length === 0) return restValue;
-  const sampled = sampleComposedNumericTransformChannel(ch, t, { restValue });
-  return sampled ? [sampled[0], sampled[1], sampled[2]] : restValue;
-};
+type LocalPoseSampler = (time: number) => PosedTransform;
 
-const sampleQuatChannel = (ch: TransformChannel | undefined, t: number, restEuler: Vec3): Quat => {
-  if (!ch || ch.keys.length === 0) return quatFromEulerXyzDeg(restEuler);
-  return sampleComposedQuaternionChannel(ch, t, restEuler) ?? quatFromEulerXyzDeg(restEuler);
+const prepareLocalPose = (
+  node: SceneNode,
+  nodes: Readonly<Record<string, SceneNode>>,
+  channels: ReadonlyMap<string, TransformChannel>,
+): LocalPoseSampler => {
+  const parentNode = node.parentId ? nodes[node.parentId] : undefined;
+  const restPos = parentNode ? sub3(nodeOrigin(node), nodeOrigin(parentNode)) : nodeOrigin(node);
+  const restScale = node.transform.scale;
+  const restQuat = quatFromEulerXyzDeg(node.transform.rotation);
+  const posCh = channels.get(`${node.id}:position`);
+  const rotCh = channels.get(`${node.id}:rotation`);
+  const scaleCh = channels.get(`${node.id}:scale`);
+  const pos = posCh && prepareComposedNumericTransformChannel(posCh, { restValue: restPos });
+  const quat = rotCh && prepareComposedQuaternionChannel(rotCh, node.transform.rotation);
+  const scale =
+    scaleCh && prepareComposedNumericTransformChannel(scaleCh, { restValue: restScale });
+  return (time) => ({
+    pos: pos?.(time) ?? restPos,
+    quat: quat?.(time) ?? restQuat,
+    scale: scale?.(time) ?? restScale,
+  });
 };
 
 /** Index animation channels by `"<nodeId>:<property>"`. */
@@ -95,7 +109,7 @@ export const buildChannelLookup = (
 const resolveBoneWorld = (
   id: string,
   nodes: Readonly<Record<string, SceneNode>>,
-  chMap: ReadonlyMap<string, TransformChannel>,
+  samplers: ReadonlyMap<string, LocalPoseSampler>,
   t: number,
   world: Map<string, PosedTransform>,
   visiting: Set<string>,
@@ -107,14 +121,9 @@ const resolveBoneWorld = (
   visiting.add(id);
   const parentNode = node.parentId ? nodes[node.parentId] : undefined;
   const p = parentNode
-    ? resolveBoneWorld(parentNode.id, nodes, chMap, t, world, visiting)
+    ? resolveBoneWorld(parentNode.id, nodes, samplers, t, world, visiting)
     : IDENTITY_POSE;
-  const restLocalPos = parentNode
-    ? sub3(nodeOrigin(node), nodeOrigin(parentNode))
-    : nodeOrigin(node);
-  const lPos = sampleComposedVec(chMap.get(`${id}:position`), t, restLocalPos);
-  const lQuat = sampleQuatChannel(chMap.get(`${id}:rotation`), t, node.transform.rotation);
-  const lScale = sampleComposedVec(chMap.get(`${id}:scale`), t, node.transform.scale);
+  const { pos: lPos, quat: lQuat, scale: lScale } = samplers.get(id)!(t);
   const out: PosedTransform = {
     pos: add3(p.pos, rotateVec(p.quat, mul3(lPos, p.scale))),
     quat: mulQuat(p.quat, lQuat),
@@ -125,19 +134,29 @@ const resolveBoneWorld = (
   return out;
 };
 
-/** Compute world-space transforms for all bone nodes at clip time `t`. */
+export type BonePoseSampler = (time: number) => ReadonlyMap<string, PosedTransform>;
+
+/** Prepare local channels once before repeated world-space pose queries. */
+export const prepareBonePoseSampler = (
+  nodes: Readonly<Record<string, SceneNode>>,
+  chMap: ReadonlyMap<string, TransformChannel>,
+): BonePoseSampler => {
+  const bones = Object.values(nodes).filter((n) => n.kind === 'bone');
+  const samplers = new Map(bones.map((n) => [n.id, prepareLocalPose(n, nodes, chMap)]));
+  return (time) => {
+    const world = new Map<string, PosedTransform>();
+    const visiting = new Set<string>();
+    for (const n of bones) resolveBoneWorld(n.id, nodes, samplers, time, world, visiting);
+    return world;
+  };
+};
+
+/** Compute world-space transforms for all bone nodes at a single clip time. */
 export const poseBonesAt = (
   nodes: Readonly<Record<string, SceneNode>>,
   chMap: ReadonlyMap<string, TransformChannel>,
   t: number,
-): ReadonlyMap<string, PosedTransform> => {
-  const world = new Map<string, PosedTransform>();
-  const visiting = new Set<string>();
-  for (const n of Object.values(nodes)) {
-    if (n.kind === 'bone') resolveBoneWorld(n.id, nodes, chMap, t, world, visiting);
-  }
-  return world;
-};
+): ReadonlyMap<string, PosedTransform> => prepareBonePoseSampler(nodes, chMap)(t);
 
 const safeRatio = (posed: number, rest: number): number =>
   Math.abs(rest) <= 1e-6 ? 1 : posed / rest;

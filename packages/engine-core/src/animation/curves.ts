@@ -236,13 +236,19 @@ export const prepareVec3Curve = (
   duration?: number,
 ): Vec3Sampler => {
   if (keys.length === 0) {
-    const fallback: Vec3 = [defaultValue[0], defaultValue[1], defaultValue[2]];
+    const fallback: Vec3 = Object.freeze([defaultValue[0], defaultValue[1], defaultValue[2]]);
     return () => fallback;
   }
   const sorted: readonly PreparedVec3Key[] = keys
     .map((k) => {
       const val = k.value;
-      return { time: k.time, value: [val[0], val[1], val[2]] as Vec3, curve: k.curve };
+      const curve = k.curve;
+      const params = curve?.params;
+      return {
+        time: k.time,
+        value: Object.freeze([val[0], val[1], val[2]] as Vec3),
+        curve: curve && { kind: curve.kind, params: params && [...params] },
+      };
     })
     .sort((a, b) => a.time - b.time);
   if (sorted.length === 1) {
