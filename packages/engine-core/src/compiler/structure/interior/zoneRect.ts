@@ -4,6 +4,7 @@ import {
   type IntVec2,
   type IntVec3,
 } from '../../../project/structure/contract';
+import { DEFAULT_DINING_SET_SIZE } from '../../../project/structure/interiorProps';
 import type { InteriorVolumeAst } from '../../../project/structure/interiorDef';
 import { packCellKey } from '../tiles/voxelKey';
 import {
@@ -316,7 +317,7 @@ export const TALL_WALL_PROPS = new Set<InteriorPropKind>(
 );
 
 export const DEFAULT_PROP_SIZE: Readonly<Record<string, IntVec2>> = {
-  dining_set: [3, 1],
+  dining_set: DEFAULT_DINING_SET_SIZE,
   hearth_lounge: [4, 4],
   study_nook: [2, 2],
   tavern_bar: [3, 4],

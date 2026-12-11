@@ -1,4 +1,8 @@
 import { MAX_STRUCTURE_DIM, type CardinalFacing } from '../../../project/structure/contract';
+import {
+  DEFAULT_DINING_SET_SIZE,
+  diningSeatCapacity,
+} from '../../../project/structure/interiorProps';
 import { SUBVOXEL_UNITS_PER_BLOCK, type InteriorPropSpec } from './contract';
 import { authoredPropSizeB, orientLocalBox16, resolvePropPose } from './propsGeo';
 import {
@@ -83,9 +87,15 @@ export const diningChairPoses = (
   oz: number = spec.at[2],
 ): readonly DiningChairPose[] => {
   if (spec.kind !== 'dining_set') return [];
-  const [wB, dB] = spec.size ?? [2, 1];
+  const [wB, dB] = spec.size ?? DEFAULT_DINING_SET_SIZE;
   const [rw, rd] = spec.facing === 'east' || spec.facing === 'west' ? [dB, wB] : [wB, dB];
   const count = spec.seat_count ?? Math.max(2, wB * 2);
+  const capacity = diningSeatCapacity(wB);
+  if (!Number.isSafeInteger(count) || count < 1 || count > capacity) {
+    throw new RangeError(
+      `dining_set "${spec.id}" requests ${count} seats, exceeding table capacity 1..${capacity} for width ${wB}`,
+    );
+  }
   const yaw = effectivePropYaw(spec.rotation_deg);
   const [px, pz] = [ox + rw / 2, oz + rd / 2];
   return diningSeatOffsets(wB, dB, count).map(([lx, lz, relFacing]) => {

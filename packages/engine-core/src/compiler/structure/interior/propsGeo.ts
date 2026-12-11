@@ -1,6 +1,7 @@
 import { FNV1A_OFFSET, fnv1a32 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
+import { DEFAULT_DINING_SET_SIZE } from '../../../project/structure/interiorProps';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropSpec,
@@ -160,7 +161,7 @@ export const box16 = (
 
 /** Authored placement dimensions remain the pose envelope even for shallower geometry. */
 export const authoredPropSizeB = (spec: InteriorPropSpec): readonly [number, number] =>
-  spec.size ?? [1, 1];
+  spec.size ?? (spec.kind === 'dining_set' ? DEFAULT_DINING_SET_SIZE : [1, 1]);
 
 const rotatePt = ([x, y, z]: Vec3, w16: number, d16: number, facing: CardinalFacing): Vec3 => {
   if (facing === 'east') return [d16 - z, y, x];
