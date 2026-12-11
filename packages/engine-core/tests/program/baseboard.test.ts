@@ -72,8 +72,25 @@ const assertBandAndWainscot = (room: InteriorRoomInput, boxes: readonly SubVoxel
       const upper = boxes.filter(
         (b) => b.semantic_tag?.startsWith('wainscot_') && b.id.startsWith(`ws_${wall.wall}_${u}_`),
       );
-      if (atDoor || wainscot === 'none') {
+      if (wainscot === 'none') {
         assert.equal(upper.length, 0);
+      } else if (atDoor) {
+        const doorY0 = door.from[1] * U;
+        const doorY1 = (door.to[1] + 1) * U;
+        const cy = room.bounds_to[1] * U;
+        const tallStyle = wainscot === 'shoji_lattice' || wainscot === 'tech_ribbed';
+        if (tallStyle && cy - 3 > doorY1) {
+          assert.equal(upper.length, 2);
+          for (const piece of upper) {
+            assert.equal(piece.from_16[1], doorY1);
+            assert.equal(piece.to_16[1], cy - 3);
+          }
+        } else {
+          assert.equal(upper.length, 0);
+        }
+        for (const piece of upper) {
+          assert.ok(piece.to_16[1] <= doorY0 || piece.from_16[1] >= doorY1);
+        }
       } else {
         assert.ok(upper.length > 0);
         assert.equal(Math.min(...upper.map((b) => b.from_16[1])), band?.to_16[1] ?? top);
