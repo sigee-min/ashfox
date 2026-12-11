@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { roomWallCoords, wallStripBox } from '../../src/compiler/structure/interior/shellTrim';
+import { emitAlcove, type VolCtx } from '../../src/compiler/structure/interior/volumeOps';
 import { compileStructureUnits, parseStructureSource, type StructureGrid } from '../../src/index';
 import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
 
@@ -235,3 +238,159 @@ assertProjectedBounds(cornerDisplay, 32, 64, true);
 // The opening column is protected even when columns 7 and 8 have full solid backing.
 const openingBaseline = compile(null, { backing: 'wide' });
 assertGridCarves(openingBaseline, compile(0.5, { backing: 'wide', at: 4 }), []);
+
+// Capture the complete emitted geometry (including row order, materials and fractional bounds)
+// before consolidating wall frames. The asymmetric translated room makes an X/Z swap observable.
+const emitAllWalls = (
+  kind: 'display' | 'fireplace' | 'altar',
+  depth_16: number,
+  carved: boolean,
+  y_offset_16 = -4,
+): VolCtx => {
+  const c: VolCtx = {
+    room: {
+      ...baseline.interiors![0]!.input,
+      bounds_from: [-6, 1, -3],
+      bounds_to: [7, 8, 12],
+    },
+    tile: 'stone_bricks',
+    boxes: [],
+    zones: [],
+    carves: [],
+    carveSpecs: [],
+    doorways: [],
+    sunken: [],
+  };
+  for (const wall of WALLS) {
+    emitAlcove(
+      c,
+      {
+        kind: 'alcove',
+        id: wall,
+        alcove_kind: kind,
+        wall,
+        at_u: 1,
+        width_b: 3,
+        height_b: 3,
+        depth_16,
+        y_offset_16,
+      },
+      carved,
+    );
+  }
+  return c;
+};
+
+for (const [kind, projectedDigest, carvedDigest] of [
+  [
+    'display',
+    '4a11a352beac2c6574bd8690f57de67c968b8b400198c59590f9cece3a9fccaa',
+    '3425ad01748534ee0036453e14f130e3d2e9a43ee3564f21384b49f9d0dc55f6',
+  ],
+  [
+    'fireplace',
+    'c761368ef1a5639ee8fa6283ee38dcee48fa616ca52b53ffbf2e84e8c079815e',
+    'c97bf8f9a8ec74915734a7e0ccdea4616235d90fc5be65bb660d9e6011618e43',
+  ],
+  [
+    'altar',
+    'c55f29989a499b6c75b667cffc417805457798a6237f4e305472feb7cabe4809',
+    '6712a4f3b68eaba903a2345db6c94e39a94afa2ef611f59953bf461ceb21a6a1',
+  ],
+] as const) {
+  for (const [carved, digest] of [
+    [false, projectedDigest],
+    [true, carvedDigest],
+  ] as const) {
+    const { boxes, carves, carveSpecs } = emitAllWalls(kind, 7.25, carved);
+    const bytes = JSON.stringify({ boxes, carves, carveSpecs });
+    assert.equal(
+      createHash('sha256').update(bytes).digest('hex'),
+      digest,
+      `${kind}, carved=${carved}`,
+    );
+  }
+  // A zero depth forces the same projection path, even with a qualified backing wall.
+  const zeroDepth = emitAllWalls(kind, 0, true);
+  assert.ok(zeroDepth.boxes.length > 0, kind);
+  assert.deepEqual(zeroDepth.boxes, emitAllWalls(kind, 0, false).boxes);
+  assert.deepEqual(zeroDepth.carves, []);
+  assert.deepEqual(zeroDepth.carveSpecs, []);
+  // Clipping to a single subvoxel at the ceiling cannot produce a projected form.
+  const declined = emitAllWalls(kind, 0, true, 95);
+  assert.deepEqual(declined.boxes, []);
+  assert.deepEqual(declined.carves, []);
+  assert.deepEqual(declined.carveSpecs, []);
+}
+
+// Trim and millwork use ordered signed depth intervals relative to the same interior wall faces.
+const walls = roomWallCoords([-6, 1, -3], [7, 8, 12]);
+for (const [off, depth, bounds] of [
+  [
+    0,
+    3,
+    [
+      [-32, -29],
+      [189, 192],
+      [-80, -77],
+      [109, 112],
+    ],
+  ],
+  [
+    -2,
+    0,
+    [
+      [-34, -32],
+      [192, 194],
+      [-82, -80],
+      [112, 114],
+    ],
+  ],
+  [
+    -2,
+    3,
+    [
+      [-34, -29],
+      [189, 194],
+      [-82, -77],
+      [109, 114],
+    ],
+  ],
+  [
+    1.25,
+    3.75,
+    [
+      [-30.75, -28.25],
+      [188.25, 190.75],
+      [-78.75, -76.25],
+      [108.25, 110.75],
+    ],
+  ],
+  [
+    -3,
+    -1,
+    [
+      [-35, -33],
+      [193, 195],
+      [-83, -81],
+      [113, 115],
+    ],
+  ],
+  [
+    2,
+    2,
+    [
+      [-30, -30],
+      [190, 190],
+      [-78, -78],
+      [110, 110],
+    ],
+  ],
+] as const) {
+  for (const [i, wall] of walls.entries()) {
+    const [d0, d1] = bounds[i]!;
+    const box = wallStripBox('test', wall, [16, 28, 40, 48, depth, off], 'oak', 'trim');
+    assert.deepEqual(box.from_16, i < 2 ? [16, 40, d0] : [d0, 40, 16], wall.wall);
+    assert.deepEqual(box.to_16, i < 2 ? [28, 48, d1] : [d1, 48, 28], wall.wall);
+  }
+}

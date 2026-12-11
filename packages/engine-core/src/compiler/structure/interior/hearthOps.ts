@@ -1,4 +1,3 @@
-import type { CardinalFacing } from '../../../project/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveKind,
@@ -7,6 +6,7 @@ import {
   type SubVoxelBoxIR,
 } from './contract';
 import { resolveRoomProfile } from './roomProfile';
+import { axialBox, projectInwardSpan, type WallFrame } from './shellTrim';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
@@ -68,7 +68,6 @@ interface HearthVolCtx {
   readonly boxes: SubVoxelBoxIR[];
 }
 
-type B6 = readonly [number, number, number, number, number, number];
 type Row = readonly [
   string,
   number,
@@ -82,40 +81,16 @@ type Row = readonly [
   string?,
 ];
 
-const axBox = (
-  ax: boolean,
-  u0: number,
-  y0: number,
-  z0: number,
-  u1: number,
-  y1: number,
-  z1: number,
-): B6 => (ax ? [u0, y0, z0, u1, y1, z1] : [z0, y0, u0, z1, y1, u1]);
-
-const spanInward = (
-  wall: CardinalFacing,
-  wallB: number,
-  p0: number,
-  p1: number,
-): readonly [number, number] => {
-  if (wall === 'north' || wall === 'west') {
-    const inFace = (wallB + 1) * U;
-    return [inFace + p0, inFace + p1];
-  }
-  const inFace = wallB * U;
-  return [inFace - p1, inFace - p0];
-};
-
 const emitRows = (
   c: HearthVolCtx,
   spec: AlcoveVolumeSpec,
-  ax: boolean,
+  frame: WallFrame,
   rows: readonly Row[],
   tagOverride?: string,
 ): void => {
   const tag = tagOverride ?? `alcove_${spec.alcove_kind}`;
   for (const [suf, u0, y0, z0, u1, y1, z1, tile, layer = 'opaque', tint] of rows) {
-    const b = axBox(ax, u0, y0, z0, u1, y1, z1);
+    const b = axialBox(frame.alongX, u0, y0, z0, u1, y1, z1);
     c.boxes.push({
       id: `alc_${spec.id}_${suf}`,
       from_16: [b[0], b[1], b[2]],
@@ -131,15 +106,14 @@ const emitRows = (
 const emitFireboxCore = (
   c: HearthVolCtx,
   spec: AlcoveVolumeSpec,
-  ax: boolean,
-  wallB: number,
+  frame: WallFrame,
   u0: number,
   u1: number,
   y0: number,
   jambTop: number,
   projDepth: number,
 ): void => {
-  const sp = (a: number, b: number) => spanInward(spec.wall, wallB, a, b);
+  const sp = (a: number, b: number) => projectInwardSpan(frame, a, b);
   const [b0, b1] = sp(0, 2.2);
   const [fb0, fb1] = sp(2.2, 3.0);
   const [e0, e1] = sp(2.6, Math.min(projDepth - 1.2, 6.8));
@@ -176,8 +150,8 @@ const emitFireboxCore = (
       ['ktl', mid - 2.2, jambTop - 10.6, k0 - 0.6, mid + 2.2, jambTop - 6.8, k1, 'iron_flue'],
     );
   }
-  emitRows(c, spec, ax, solidCore, spec.width_b >= 2 ? undefined : 'molding_hearth');
-  emitRows(c, spec, ax, rows, 'clutter:hearth');
+  emitRows(c, spec, frame, solidCore, spec.width_b >= 2 ? undefined : 'molding_hearth');
+  emitRows(c, spec, frame, rows, 'clutter:hearth');
 };
 
 const hoodTierRows = (
@@ -252,25 +226,24 @@ const mantelDecorRows = (
 const emitMantelClutterAndHood = (
   c: HearthVolCtx,
   spec: AlcoveVolumeSpec,
-  ax: boolean,
-  wallB: number,
+  frame: WallFrame,
   u0: number,
   u1: number,
   jambTop: number,
   y1: number,
   projDepth: number,
 ): void => {
-  const sp = (a: number, b: number) => spanInward(spec.wall, wallB, a, b);
+  const sp = (a: number, b: number) => projectInwardSpan(frame, a, b);
   const mantelTop = Math.min(y1, jambTop + 3.2);
   const [m0, m1] = sp(0, projDepth + 1.5);
   const solidRows: Row[] = [['lt', u0, jambTop, m0, u1, mantelTop, m1, c.tile]];
-  emitRows(c, spec, ax, solidRows, spec.width_b >= 2 ? undefined : 'molding_hearth');
+  emitRows(c, spec, frame, solidRows, spec.width_b >= 2 ? undefined : 'molding_hearth');
   const hoodTop = Math.max(y1, c.room.bounds_to[1] * U - 0.5);
   if (hoodTop > mantelTop + 2 && u1 - u0 > 8) {
     emitRows(
       c,
       spec,
-      ax,
+      frame,
       hoodTierRows(u0, u1, mantelTop, hoodTop, projDepth, sp),
       'molding_hearth',
     );
@@ -278,7 +251,7 @@ const emitMantelClutterAndHood = (
   emitRows(
     c,
     spec,
-    ax,
+    frame,
     mantelDecorRows(u0, u1, jambTop, mantelTop, y1, projDepth, c.tile, sp),
     'clutter:hearth',
   );
@@ -287,19 +260,18 @@ const emitMantelClutterAndHood = (
 const emitSmithyForgeExtras = (
   c: HearthVolCtx,
   spec: AlcoveVolumeSpec,
-  ax: boolean,
-  wallB: number,
+  frame: WallFrame,
   u0: number,
   u1: number,
   y0: number,
   projDepth: number,
 ): void => {
   if (!resolveRoomProfile(c.room).forgeDetail || u1 - u0 < 32) return;
-  const [bl0, bl1] = spanInward(spec.wall, wallB, projDepth - 2.2, projDepth + 1.8);
+  const [bl0, bl1] = projectInwardSpan(frame, projDepth - 2.2, projDepth + 1.8);
   emitRows(
     c,
     spec,
-    ax,
+    frame,
     [
       ['blw_b', u0 + 0.4, y0 + 2.4, bl0, u0 + 4.4, y0 + 4.2, bl1, 'dark_oak_planks'],
       ['blw_l', u0 + 0.8, y0 + 4.2, bl0 + 0.4, u0 + 4.0, y0 + 6.8, bl1 - 0.4, 'terracotta'],
@@ -324,12 +296,11 @@ const emitSmithyForgeExtras = (
 export const emitSculptedFireplaceAlcove = (
   c: HearthVolCtx,
   spec: AlcoveVolumeSpec,
-  ax: boolean,
-  wallB: number,
+  frame: WallFrame,
   span: ProjectedAlcoveSpan,
 ): void => {
   const { u0, u1, y0, y1, projDepth } = span;
-  const sp = (a: number, b: number) => spanInward(spec.wall, wallB, a, b);
+  const sp = (a: number, b: number) => projectInwardSpan(frame, a, b);
   const jambTop = Math.max(y0 + 12, Math.min(y0 + 24, y1 - 6));
   const [h0, h1] = sp(0, projDepth + 3.0);
   const [j0, j1] = sp(0, projDepth);
@@ -337,7 +308,7 @@ export const emitSculptedFireplaceAlcove = (
   emitRows(
     c,
     spec,
-    ax,
+    frame,
     [
       ['jl', u0, y0 + 3.2, j0, u0 + 4.8, jambTop, j1, 'stone_bricks'],
       ['jr', u1 - 4.8, y0 + 3.2, j0, u1, jambTop, j1, 'stone_bricks'],
@@ -347,7 +318,7 @@ export const emitSculptedFireplaceAlcove = (
   emitRows(
     c,
     spec,
-    ax,
+    frame,
     [
       ['hb', u0, y0, h0, u1, y0 + 2.2, h1, 'stone_bricks'],
       ['hl', u0 + 0.6, y0 + 2.2, h0, u1 - 0.6, y0 + 3.2, h1 - 1.0, 'deepslate_bricks'],
@@ -356,21 +327,20 @@ export const emitSculptedFireplaceAlcove = (
     ],
     'molding_hearth',
   );
-  if (u1 - u0 >= 14) emitFireboxCore(c, spec, ax, wallB, u0, u1, y0, jambTop, projDepth);
-  emitMantelClutterAndHood(c, spec, ax, wallB, u0, u1, jambTop, y1, projDepth);
-  emitSmithyForgeExtras(c, spec, ax, wallB, u0, u1, y0, projDepth);
+  if (u1 - u0 >= 14) emitFireboxCore(c, spec, frame, u0, u1, y0, jambTop, projDepth);
+  emitMantelClutterAndHood(c, spec, frame, u0, u1, jambTop, y1, projDepth);
+  emitSmithyForgeExtras(c, spec, frame, u0, u1, y0, projDepth);
 };
 
 /** Emits a carved stone chapel altar / sanctuary shrine with linen cloth, lectern tome & twin candelabra. */
 export const emitSculptedAltarAlcove = (
   c: HearthVolCtx,
   spec: AlcoveVolumeSpec,
-  ax: boolean,
-  wallB: number,
+  frame: WallFrame,
   span: ProjectedAlcoveSpan,
 ): void => {
   const { u0, u1, y0, y1, uMin, uMax, projDepth } = span;
-  const sp = (a: number, b: number) => spanInward(spec.wall, wallB, a, b);
+  const sp = (a: number, b: number) => projectInwardSpan(frame, a, b);
   const mid = (u0 + u1) * 0.5;
   const [b0, b1] = sp(0, projDepth + 3.0);
   const [t0, t1] = sp(0.8, projDepth + 2.2);
@@ -415,5 +385,5 @@ export const emitSculptedAltarAlcove = (
       ['rt', Math.max(uMin, u0 - 1), y1 - 3, rt0, Math.min(uMax, u1 + 1), y1, rt1, 'stone_bricks'],
     );
   }
-  emitRows(c, spec, ax, rows);
+  emitRows(c, spec, frame, rows);
 };

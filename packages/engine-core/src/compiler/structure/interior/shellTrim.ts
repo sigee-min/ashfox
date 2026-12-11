@@ -15,16 +15,50 @@ type Layer = SubVoxelBoxIR['layer'];
 type BandTuple = readonly [string, number, number, number, number, string, string, Layer, string?];
 type VerticalSpan = readonly [number, number];
 
-export interface WallSpan {
-  readonly wall: CardinalFacing;
+export interface WallFrame {
   readonly fixed: number;
   readonly inward: 1 | -1;
   readonly alongX: boolean;
+}
+
+export interface WallSpan extends WallFrame {
+  readonly wall: CardinalFacing;
   readonly uMin: number;
   readonly uMax: number;
 }
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
+
+const wallAlongX = (wall: CardinalFacing): boolean => wall === 'north' || wall === 'south';
+
+/** The interior-face datum and axes for a wall at a block coordinate. */
+export const resolveWallFrame = (wall: CardinalFacing, wallB: number): WallFrame => {
+  const inward = wall === 'north' || wall === 'west' ? 1 : -1;
+  return {
+    fixed: inward > 0 ? (wallB + 1) * U : wallB * U,
+    inward,
+    alongX: wallAlongX(wall),
+  };
+};
+
+/** Maps an ordered along-wall/height/normal box to world X/Y/Z bounds. */
+export const axialBox = (
+  alongX: boolean,
+  u0: number,
+  y0: number,
+  d0: number,
+  u1: number,
+  y1: number,
+  d1: number,
+): BoxBounds6 => (alongX ? [u0, y0, d0, u1, y1, d1] : [d0, y0, u0, d1, y1, u1]);
+
+/** Projects ordered signed depth offsets from the interior face to ordered world bounds. */
+export const projectInwardSpan = (
+  frame: WallFrame,
+  p0: number,
+  p1: number,
+): readonly [number, number] =>
+  frame.inward > 0 ? [frame.fixed + p0, frame.fixed + p1] : [frame.fixed - p1, frame.fixed - p0];
 
 export const subvoxelBox = (
   id: string,
@@ -46,38 +80,10 @@ export const subvoxelBox = (
 export const roomWallCoords = (from: IntVec3, to: IntVec3): readonly WallSpan[] => {
   const [xMin, xMax, zMin, zMax] = [from[0] + 1, to[0] - 1, from[2] + 1, to[2] - 1];
   return [
-    {
-      wall: 'north',
-      fixed: (from[2] + 1) * U,
-      inward: 1,
-      alongX: true,
-      uMin: xMin,
-      uMax: xMax,
-    },
-    {
-      wall: 'south',
-      fixed: to[2] * U,
-      inward: -1,
-      alongX: true,
-      uMin: xMin,
-      uMax: xMax,
-    },
-    {
-      wall: 'west',
-      fixed: (from[0] + 1) * U,
-      inward: 1,
-      alongX: false,
-      uMin: zMin,
-      uMax: zMax,
-    },
-    {
-      wall: 'east',
-      fixed: to[0] * U,
-      inward: -1,
-      alongX: false,
-      uMin: zMin,
-      uMax: zMax,
-    },
+    { wall: 'north', ...resolveWallFrame('north', from[2]), uMin: xMin, uMax: xMax },
+    { wall: 'south', ...resolveWallFrame('south', to[2]), uMin: xMin, uMax: xMax },
+    { wall: 'west', ...resolveWallFrame('west', from[0]), uMin: zMin, uMax: zMax },
+    { wall: 'east', ...resolveWallFrame('east', to[0]), uMin: zMin, uMax: zMax },
   ];
 };
 
@@ -98,7 +104,7 @@ export const isOpeningAt = (
   yLo: number,
   yHi: number,
 ): boolean => {
-  const ax = wall === 'north' || wall === 'south';
+  const ax = wallAlongX(wall);
   return openings.some((op) => {
     if (op.wall !== wall) return false;
     const [u0, u1] = openingWallCellSpan(op, ax);
@@ -116,9 +122,8 @@ export const wallStripBox = (
   tint?: string,
 ): SubVoxelBoxIR => {
   const [u0, u1, y0, y1, depth, off = 0] = s;
-  const [d0, d1] =
-    wc.inward > 0 ? [wc.fixed + off, wc.fixed + depth] : [wc.fixed - depth, wc.fixed - off];
-  const b: BoxBounds6 = wc.alongX ? [u0, y0, d0, u1, y1, d1] : [d0, y0, u0, d1, y1, u1];
+  const [d0, d1] = projectInwardSpan(wc, off, depth);
+  const b = axialBox(wc.alongX, u0, y0, d0, u1, y1, d1);
   return subvoxelBox(id, b, tile, tag, layer, tint);
 };
 

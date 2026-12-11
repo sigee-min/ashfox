@@ -16,6 +16,13 @@ import {
   resolveProjectedAlcoveSpan,
   type ProjectedAlcoveSpan,
 } from './hearthOps';
+import {
+  axialBox,
+  projectInwardSpan,
+  resolveWallFrame,
+  type BoxBounds6,
+  type WallFrame,
+} from './shellTrim';
 import { resolvePartitionDoorway, resolvePartitionSpan } from './zoneRect';
 
 export interface VolumeZoneSurface {
@@ -45,7 +52,7 @@ export interface VolCtx {
   readonly sunken: IntVec3[];
 }
 
-export type B6 = readonly [number, number, number, number, number, number];
+export type B6 = BoxBounds6;
 export const U = SUBVOXEL_UNITS_PER_BLOCK;
 
 const ALCOVE_TILE: Partial<Record<AlcoveKind, readonly [string, SubVoxelBoxIR['layer']]>> = {
@@ -72,16 +79,6 @@ export const pushBox = (
     ...(zone ? { zone_id: zone } : {}),
   });
 };
-
-const axBox = (
-  ax: boolean,
-  u0: number,
-  y0: number,
-  z0: number,
-  u1: number,
-  y1: number,
-  z1: number,
-): B6 => (ax ? [u0, y0, z0, u1, y1, z1] : [z0, y0, u0, z1, y1, u1]);
 
 export const pushZone = (
   c: VolCtx,
@@ -142,7 +139,7 @@ const emitOpenTrussBay = (
   const half = (s1 - s0) / 2;
   const steps = Math.max(4, Math.round(half / 8));
   const span = (id: string, a: number, b: number, y0: number, y1: number) =>
-    pushBox(c, id, axBox(!ax, a, y0, u16, b, y1, u16 + thick), `truss_${spec.style}`);
+    pushBox(c, id, axialBox(!ax, a, y0, u16, b, y1, u16 + thick), `truss_${spec.style}`);
   span(`tr_${spec.id}_${bayIdx}_t`, s0, s1, baseY, baseY + thick);
   for (let i = 0; i < steps; i += 1) {
     const [t0, t1] = [i / steps, (i + 1) / steps];
@@ -185,7 +182,7 @@ export const emitOpenTruss = (c: VolCtx, spec: OpenTrussVolumeSpec): void => {
 
 interface AlcoveGeometry {
   readonly wall: CardinalFacing;
-  readonly ax: boolean;
+  readonly frame: WallFrame;
   readonly wallB: number;
   readonly u0: number;
   readonly u1: number;
@@ -199,9 +196,10 @@ export const resolveAlcoveGeometry = (
   room: InteriorRoomInput,
   spec: AlcoveVolumeSpec,
 ): AlcoveGeometry | null => {
-  const ax = spec.wall === 'north' || spec.wall === 'south';
   const [bf, bt] = [room.bounds_from, room.bounds_to];
   const wallB = { north: bf[2], south: bt[2], west: bf[0], east: bt[0] }[spec.wall];
+  const frame = resolveWallFrame(spec.wall, wallB);
+  const ax = frame.alongX;
   const uMin = ((ax ? bf[0] : bf[2]) + 1) * U;
   const uMax = (ax ? bt[0] : bt[2]) * U;
   const yMin = (bf[1] + 1) * U;
@@ -213,92 +211,77 @@ export const resolveAlcoveGeometry = (
   const y1 = Math.min(bt[1] * U, authoredY + spec.height_b * U);
   if (!(u0 < u1 && y0 < y1)) return null;
   const depth = spec.depth_16 === 0 ? 0 : Math.min(12, Math.max(4, spec.depth_16 ?? 8));
-  return { wall: spec.wall, ax, wallB, u0, u1, y0, y1, depth };
+  return { wall: spec.wall, frame, wallB, u0, u1, y0, y1, depth };
 };
 
 /** Every wall cell with positive intersection with the exact recess. */
 export function* alcoveCarveCells(geometry: AlcoveGeometry): Iterable<AlcoveCarveSpec> {
-  const { wall, ax, wallB, u0, u1, y0, y1, depth } = geometry;
+  const { wall, frame, wallB, u0, u1, y0, y1, depth } = geometry;
   if (depth <= 0) return;
   const uEnd = Math.ceil(u1 / U);
   const yEnd = Math.ceil(y1 / U);
   for (let u = Math.floor(u0 / U); u < uEnd; u += 1) {
     for (let y = Math.floor(y0 / U); y < yEnd; y += 1) {
-      const pos: IntVec3 = ax ? [u, y, wallB] : [wallB, y, u];
+      const pos: IntVec3 = frame.alongX ? [u, y, wallB] : [wallB, y, u];
       yield { pos, wall, depth_16: depth };
     }
   }
 }
 
-const alcoveProjectedSpan = (
-  wall: CardinalFacing,
-  wallB: number,
-  p0: number,
-  p1: number,
-): readonly [number, number] => {
-  if (wall === 'north' || wall === 'west') {
-    const inFace = (wallB + 1) * U;
-    return [inFace + p0, inFace + p1];
-  }
-  const inFace = wallB * U;
-  return [inFace - p1, inFace - p0];
-};
-
 const emitProjectedNiche = (
   c: VolCtx,
   spec: AlcoveVolumeSpec,
-  ax: boolean,
-  wallB: number,
+  frame: WallFrame,
   projected: ProjectedAlcoveSpan,
 ): void => {
+  const ax = frame.alongX;
   const { u0, u1, y0, y1, uMin, uMax, projDepth } = projected;
   const tag = `alcove_${spec.alcove_kind}`;
   const [bTile, bLayer] = ALCOVE_TILE[spec.alcove_kind] ?? [c.tile, 'opaque'];
-  const span = (p0: number, p1: number) => alcoveProjectedSpan(spec.wall, wallB, p0, p1);
+  const span = (p0: number, p1: number) => projectInwardSpan(frame, p0, p1);
   const [s0, s1] = span(0, projDepth + 1);
   const [j0, j1] = span(0, projDepth);
   const [p0, p1] = span(0, 2);
   const [trimU0, trimU1] = [Math.max(uMin, u0 - 1), Math.min(uMax, u1 + 1)];
   const bodyTop = Math.max(y0 + 3, y1 - 3);
-  pushBox(c, `alc_${spec.id}_sl`, axBox(ax, trimU0, y0, s0, trimU1, y0 + 2, s1), tag, c.tile);
-  pushBox(c, `alc_${spec.id}_jl`, axBox(ax, u0, y0 + 2, j0, u0 + 2, bodyTop, j1), tag, c.tile);
-  pushBox(c, `alc_${spec.id}_jr`, axBox(ax, u1 - 2, y0 + 2, j0, u1, bodyTop, j1), tag, c.tile);
+  pushBox(c, `alc_${spec.id}_sl`, axialBox(ax, trimU0, y0, s0, trimU1, y0 + 2, s1), tag, c.tile);
+  pushBox(c, `alc_${spec.id}_jl`, axialBox(ax, u0, y0 + 2, j0, u0 + 2, bodyTop, j1), tag, c.tile);
+  pushBox(c, `alc_${spec.id}_jr`, axialBox(ax, u1 - 2, y0 + 2, j0, u1, bodyTop, j1), tag, c.tile);
   if (u1 - u0 > 4 && bodyTop > y0 + 2) {
     pushBox(
       c,
       `alc_${spec.id}_bk`,
-      axBox(ax, u0 + 2, y0 + 2, p0, u1 - 2, bodyTop, p1),
+      axialBox(ax, u0 + 2, y0 + 2, p0, u1 - 2, bodyTop, p1),
       tag,
       bTile,
       bLayer,
     );
   }
   if (y1 > bodyTop) {
-    pushBox(c, `alc_${spec.id}_lt`, axBox(ax, trimU0, bodyTop, s0, trimU1, y1, s1), tag, c.tile);
+    pushBox(c, `alc_${spec.id}_lt`, axialBox(ax, trimU0, bodyTop, s0, trimU1, y1, s1), tag, c.tile);
   }
 };
 
 const emitProjectedAlcove = (
   c: VolCtx,
   spec: AlcoveVolumeSpec,
-  ax: boolean,
-  wallB: number,
+  frame: WallFrame,
   u0: number,
   u1: number,
   y0: number,
   y1: number,
 ): void => {
-  const projected = resolveProjectedAlcoveSpan(c.room, spec, ax, u0, u1, y0, y1);
+  const projected = resolveProjectedAlcoveSpan(c.room, spec, frame.alongX, u0, u1, y0, y1);
   if (!projected) return;
   if (projected.form === 'fireplace') {
-    emitSculptedFireplaceAlcove(c, spec, ax, wallB, projected);
+    emitSculptedFireplaceAlcove(c, spec, frame, projected);
     return;
   }
   if (projected.form === 'altar') {
-    emitSculptedAltarAlcove(c, spec, ax, wallB, projected);
+    emitSculptedAltarAlcove(c, spec, frame, projected);
     return;
   }
-  emitProjectedNiche(c, spec, ax, wallB, projected);
+  emitProjectedNiche(c, spec, frame, projected);
 };
 
 export const emitAlcove = (
@@ -308,24 +291,27 @@ export const emitAlcove = (
 ): void => {
   const geometry = resolveAlcoveGeometry(c.room, spec);
   if (!geometry) return;
-  const { ax, wallB, u0, u1, y0, y1, depth } = geometry;
+  const { frame, u0, u1, y0, y1, depth } = geometry;
+  const ax = frame.alongX;
   if (!isCarvedIntoThickWall || depth <= 0) {
-    emitProjectedAlcove(c, spec, ax, wallB, u0, u1, y0, y1);
+    emitProjectedAlcove(c, spec, frame, u0, u1, y0, y1);
     return;
   }
   for (const carve of alcoveCarveCells(geometry)) {
     c.carves.push(carve.pos);
     c.carveSpecs.push(carve);
   }
-  const [d0, d1] =
-    spec.wall === 'north' || spec.wall === 'west'
-      ? [wallB * U + U - depth, (wallB + 1) * U]
-      : [wallB * U, wallB * U + depth];
-  const [bk0, bk1] = spec.wall === 'north' || spec.wall === 'west' ? [d0, d0 + 2] : [d1 - 2, d1];
+  const [d0, d1] = projectInwardSpan(frame, -depth, 0);
+  const [bk0, bk1] = projectInwardSpan(frame, -depth, -depth + 2);
   const [bTile, bLayer] = ALCOVE_TILE[spec.alcove_kind] ?? [c.tile, 'opaque'];
   const tag = `alcove_${spec.alcove_kind}`;
-  pushBox(c, `alc_${spec.id}_bk`, axBox(ax, u0, y0, bk0, u1, y1, bk1), tag, bTile, bLayer);
-  pushBox(c, `alc_${spec.id}_lt`, axBox(ax, u0 - 2, Math.max(y0, y1 - 3), d0, u1 + 2, y1, d1), tag);
+  pushBox(c, `alc_${spec.id}_bk`, axialBox(ax, u0, y0, bk0, u1, y1, bk1), tag, bTile, bLayer);
+  pushBox(
+    c,
+    `alc_${spec.id}_lt`,
+    axialBox(ax, u0 - 2, Math.max(y0, y1 - 3), d0, u1 + 2, y1, d1),
+    tag,
+  );
 };
 
 const PARTITION_STYLE_PROPS: Record<PartitionStyle, readonly [string, SubVoxelBoxIR['layer']]> = {
@@ -372,7 +358,7 @@ export const resolvePartitionGeometry = (
   const slideOff = Math.round(Math.max(0, Math.min(1, spec.open_ratio ?? 0.4)) * 10);
   const leafAt = (u: number): B6 => {
     const s0 = u * U + slideOff;
-    return axBox(spec.axis === 'x', s0, fy, fx, s0 + 12, cy - 2, fx + 1.5);
+    return axialBox(spec.axis === 'x', s0, fy, fx, s0 + 12, cy - 2, fx + 1.5);
   };
   // Travel spans the cells that actually received sliding panels, in blocks.
   const slide = sliding ? { leafAt, travel: doorTo - doorFrom } : null;
@@ -415,7 +401,7 @@ const emitPartitionSolid = (
       pushBox(
         c,
         `pt_${spec.id}_c${u}`,
-        axBox(ax, u0 + 5, fy, fx - 2, u0 + 11, cy, fx + 4),
+        axialBox(ax, u0 + 5, fy, fx - 2, u0 + 11, cy, fx + 4),
         'partition_colonnade',
       );
     return;
@@ -425,7 +411,7 @@ const emitPartitionSolid = (
   pushBox(
     c,
     `pt_${spec.id}_${u}`,
-    axBox(ax, u0, fy, fx, u1, top, fx + 2),
+    axialBox(ax, u0, fy, fx, u1, top, fx + 2),
     `partition_${spec.style}`,
     pTile || c.tile,
     pLayer,
