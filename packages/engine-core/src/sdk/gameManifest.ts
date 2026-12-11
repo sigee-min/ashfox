@@ -16,8 +16,10 @@ export {
   GAME_WIRE_LIMITS,
   isStreamedSoundVariant,
   readGameAssetsManifest,
+  spriteNineSliceError,
   type GameAssetWire,
   type GameSoundVariant,
+  type SpriteNineSlice,
 } from '../../../../library/sdk/spec/gameManifest';
 export {
   SPRITE_ATLAS_FORMAT,

@@ -10,8 +10,8 @@
  * outside the atlas image, or a `uv` rect that is not an ordered sub-rect of
  * [0, 1] is rejected.
  *
- * The only import is the sibling rule engine `wire.ts`, which the Three.js
- * bundle inlines ahead of this module.
+ * The only imports are sibling `wire.ts` and `gameManifest.ts`, which the
+ * Three.js bundle inlines ahead of this module.
  */
 
 import {
@@ -21,6 +21,7 @@ import {
   wireRequired,
   type WireTable,
 } from './wire.ts';
+import { spriteNineSliceError, type SpriteNineSlice } from './gameManifest.ts';
 
 export const SPRITE_ATLAS_FORMAT = 'ashfox-sprite-atlas';
 export const SPRITE_ATLAS_VERSION = 1;
@@ -54,26 +55,16 @@ const SPRITE_ATLAS_RECT_WIRE = {
   h: wireRequired('count'),
 } as const satisfies WireTable;
 
-/** Closed key set of a frame's 9-slice margins in texels. */
-const SPRITE_ATLAS_NINE_SLICE_WIRE = {
-  left: wireRequired('index'),
-  right: wireRequired('index'),
-  top: wireRequired('index'),
-  bottom: wireRequired('index'),
-} as const satisfies WireTable;
-
-interface SpriteAtlasNineSlice {
-  readonly left: number;
-  readonly right: number;
-  readonly top: number;
-  readonly bottom: number;
-}
-
 export interface SpriteAtlasFrame {
-  readonly frame: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  readonly frame: {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+  };
   /** `[u0, v0, u1, v1]` in top-left-origin UV space. */
   readonly uv: readonly [number, number, number, number];
-  readonly nineSlice?: SpriteAtlasNineSlice;
+  readonly nineSlice?: SpriteNineSlice;
 }
 
 /** Fields every reader may rely on after `readSpriteAtlas`. */
@@ -112,7 +103,11 @@ const spriteFrameError = (
   if (!Array.isArray(value.uv) || !isUnitRect(value.uv))
     return `${label}.uv must be an ordered [u0, v0, u1, v1] rect within [0, 1]`;
   if (!Object.hasOwn(value, 'nineSlice')) return null;
-  return wireRecordError(value.nineSlice, SPRITE_ATLAS_NINE_SLICE_WIRE, `${label}.nineSlice`, true);
+  return spriteNineSliceError(
+    value.nineSlice,
+    { width: Number(rect.w), height: Number(rect.h) },
+    `${label}.nineSlice`,
+  );
 };
 
 const spriteAtlasError = (value: unknown): string | null => {

@@ -2,20 +2,18 @@ import {
   blitPaddedRgba,
   readPngBytesDimensions,
   readSpriteAtlas,
+  spriteNineSliceError,
   SPRITE_ATLAS_FORMAT,
   SPRITE_ATLAS_UV_ORIGIN,
   SPRITE_ATLAS_VERSION,
   validatePngBytes,
   type SpriteAtlasFrame,
   type SpriteAtlasWire,
+  type SpriteNineSlice,
 } from '@ashfox/engine-core';
 import { encodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../../bundle/contract';
-import {
-  nineSliceFits,
-  parseSpriteNineSlice,
-  type SpriteNineSliceMargins,
-} from '../../bundle/delivery/sprite';
+import { parseSpriteNineSlice } from '../../bundle/delivery/sprite';
 import { json } from '../../shared/digest';
 import {
   decodePackPng,
@@ -31,7 +29,7 @@ export const SPRITE_ATLAS_CAPACITY = 'pack.atlas_capacity';
 export interface SpriteAtlasInput {
   readonly id: string;
   readonly png: Uint8Array;
-  readonly nineSlice?: SpriteNineSliceMargins;
+  readonly nineSlice?: SpriteNineSlice;
   readonly spriteMetaBytes?: Uint8Array;
 }
 
@@ -55,21 +53,29 @@ interface ResolvedSpriteEntry {
   readonly png: Uint8Array;
   readonly width: number;
   readonly height: number;
-  readonly nineSlice?: SpriteNineSliceMargins;
+  readonly nineSlice?: SpriteNineSlice;
 }
 
-const resolveNineSlice = (input: SpriteAtlasInput, width: number, height: number) => {
-  const margins =
-    input.nineSlice ??
-    (input.spriteMetaBytes ? parseSpriteNineSlice(input.spriteMetaBytes) : undefined);
-  if (!margins) return undefined;
-  if (!nineSliceFits(margins, width, height)) {
-    throw new BuildFailure(
-      'pack.source',
-      `Sprite "${input.id}" nineSlice margins exceed ${width}x${height} bounds`,
-    );
+const resolveNineSlice = (
+  input: SpriteAtlasInput,
+  width: number,
+  height: number,
+): SpriteNineSlice | undefined => {
+  if (input.nineSlice !== undefined) {
+    const err = spriteNineSliceError(input.nineSlice, { width, height });
+    if (err !== null) {
+      throw new BuildFailure('pack.source', `Sprite "${input.id}" ${err}`);
+    }
+    return {
+      left: input.nineSlice.left,
+      right: input.nineSlice.right,
+      top: input.nineSlice.top,
+      bottom: input.nineSlice.bottom,
+    };
   }
-  return margins;
+  return input.spriteMetaBytes
+    ? parseSpriteNineSlice(input.spriteMetaBytes, { width, height })
+    : undefined;
 };
 
 const unreadableSprite = (id: string) =>

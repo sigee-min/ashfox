@@ -228,7 +228,10 @@ const compileSpriteGameAsset = (
   const filePath = sourceFiles.pngPath;
   if (!filePath) throw new BuildFailure('pack.source', source.id);
   const nineSlice = sourceFiles.spriteMetaPath
-    ? parseSpriteNineSlice(builder.bytes(sourceFiles.spriteMetaPath))
+    ? parseSpriteNineSlice(builder.bytes(sourceFiles.spriteMetaPath), {
+        width: source.metadata.width,
+        height: source.metadata.height,
+      })
     : undefined;
   return {
     id: bindingId,

@@ -1,4 +1,9 @@
-import { evaluateSpriteQuality, formatSpriteGateFailure } from '@ashfox/engine-core';
+import {
+  evaluateSpriteQuality,
+  formatSpriteGateFailure,
+  spriteNineSliceError,
+  type SpriteNineSlice,
+} from '@ashfox/engine-core';
 import {
   decodeUtf8,
   encodeUtf8,
@@ -9,47 +14,26 @@ import { json } from '../../shared/digest';
 import { BuildFailure, type Artifact } from '../contract';
 import { appendHooksArtifact, type ProductByKind, type ProductDeliveryStrategy } from './contract';
 
-export interface SpriteNineSliceMargins {
-  readonly left: number;
-  readonly right: number;
-  readonly top: number;
-  readonly bottom: number;
-}
-
-const isNonNegativeInt = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
-/** Closed `{ left, right, top, bottom }` non-negative integer margins, or `null`. */
-const readNineSliceMargins = (value: unknown): SpriteNineSliceMargins | null => {
-  if (
-    !isClosedContractRecord(value) ||
-    !hasExactContractKeys(value, new Set(['left', 'right', 'top', 'bottom']))
-  )
-    return null;
-  const { left, right, top, bottom } = value;
-  return isNonNegativeInt(left) &&
-    isNonNegativeInt(right) &&
-    isNonNegativeInt(top) &&
-    isNonNegativeInt(bottom)
-    ? { left, right, top, bottom }
-    : null;
-};
-
-/** The one 9-slice bounds rule: margins leave a non-empty centre on both axes. */
-export const nineSliceFits = (m: SpriteNineSliceMargins, width: number, height: number): boolean =>
-  m.left + m.right < width && m.top + m.bottom < height;
-
 /** Parse and validate a `.sprite.json` sidecar emitted by `spriteDeliveryStrategy`. */
-export const parseSpriteNineSlice = (bytes: Uint8Array): SpriteNineSliceMargins => {
+export const parseSpriteNineSlice = (
+  bytes: Uint8Array,
+  bounds?: { readonly width: number; readonly height: number },
+): SpriteNineSlice => {
   const parsed: unknown = JSON.parse(decodeUtf8(bytes));
   if (!isClosedContractRecord(parsed) || !hasExactContractKeys(parsed, new Set(['nineSlice']))) {
     throw new BuildFailure('pack.source', 'Invalid sprite sidecar record');
   }
-  const margins = readNineSliceMargins(parsed.nineSlice);
-  if (!margins) {
-    throw new BuildFailure('pack.source', 'Sprite nineSlice margins must be non-negative integers');
+  const err = spriteNineSliceError(parsed.nineSlice, bounds);
+  if (err !== null || !isClosedContractRecord(parsed.nineSlice)) {
+    throw new BuildFailure('pack.source', err ?? 'Invalid sprite nineSlice');
   }
-  return margins;
+  const { left, right, top, bottom } = parsed.nineSlice;
+  return {
+    left: Number(left),
+    right: Number(right),
+    top: Number(top),
+    bottom: Number(bottom),
+  };
 };
 
 export const SPRITE_ARTIFACT_SUFFIXES = {
