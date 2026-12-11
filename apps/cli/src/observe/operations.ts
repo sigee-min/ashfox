@@ -159,12 +159,10 @@ const mediaPayload = (asset: Prepared, v: ViewOptions): unknown => {
     }
     return modelMediaPayload(asset);
   }
-  if (asset.sprite) {
-    const png =
-      v.stage === 'silhouette' || v.stage === 'shade' || v.stage === 'grain'
-        ? asset.sprite.stages[v.stage]
-        : asset.sprite.png;
-    return { png: Buffer.from(png).toString('base64') };
+  if (asset.kind === 'sprite') {
+    if (asset.sprite?.kind !== 'stage' || asset.sprite.stage !== v.stage)
+      throw new BuildFailure('observe.stage', 'Requested sprite stage was not prepared', 2);
+    return { png: Buffer.from(asset.sprite.png).toString('base64') };
   }
   if (asset.product?.kind === 'sound') return soundWavePayload(asset, v);
   if (asset.product?.kind === 'vfx') {
@@ -440,12 +438,13 @@ export const renderMedia = async (
   const gif = spec?.kind === 'gif';
   const v = buildPreviewView(spec);
   assertRenderOptions(asset, v, gif);
-  if (v.sheet === 'inspect' && asset.sprite) {
+  if (v.sheet === 'inspect' && asset.kind === 'sprite') {
     const s = asset.sprite;
-    if (!s.audit) throw new BuildFailure('observe.audit', 'Sprite audit was not prepared', 2);
+    if (s?.kind !== 'inspect-sheet')
+      throw new BuildFailure('observe.audit', 'Sprite inspect sheet was not prepared', 2);
     const raster: CanonicalTextureRaster = {
-      width: s.receipt.width,
-      height: s.receipt.height,
+      width: s.width,
+      height: s.height,
       rgba: {
         length: s.rgba.length,
         at: (i: number) => s.rgba[i],

@@ -20,11 +20,34 @@ export interface SourceInput {
   readonly files?: Readonly<Record<string, string>>;
   readonly equipment?: Readonly<Record<string, string>>;
 }
-export interface PrepareOptions {
-  readonly settings?: AshfoxSettingsOverride;
-  readonly spriteAudit?: boolean;
-  readonly previewView?: string;
-}
+export type PrepareOptions = { readonly settings?: AshfoxSettingsOverride } & (
+  | { readonly spriteAudit: true; readonly previewView?: never; readonly devView?: never }
+  | { readonly previewView: string; readonly spriteAudit?: never; readonly devView?: never }
+  | { readonly devView: true; readonly spriteAudit?: never; readonly previewView?: never }
+);
+
+type SpriteAudit = ReturnType<typeof evaluateSpriteQuality>;
+type SpritePrepared =
+  | {
+      readonly kind: 'evidence';
+      readonly receipt: SpriteProduct['receipt'];
+      readonly evidence: SpriteProduct['evidence'];
+      readonly audit: SpriteAudit;
+    }
+  | { readonly kind: 'dev'; readonly png: Uint8Array; readonly audit: SpriteAudit }
+  | {
+      readonly kind: 'stage';
+      readonly stage: 'final' | keyof SpriteProduct['stages'];
+      readonly png: Uint8Array;
+    }
+  | {
+      readonly kind: 'inspect-sheet';
+      readonly profile: SpriteProfile;
+      readonly width: number;
+      readonly height: number;
+      readonly rgba: Uint8Array;
+      readonly audit: SpriteAudit;
+    };
 export interface WorldViewPrepared {
   readonly world: WorldProduct;
   readonly bundle?: WorldGltfBundle;
@@ -46,15 +69,7 @@ export interface Prepared {
   readonly project?: AssetProject;
   readonly document?: ProjectDocument;
   readonly equipment?: Readonly<Record<string, ModelEquipmentInput>>;
-  readonly sprite?: {
-    readonly profile: SpriteProfile;
-    readonly png: Uint8Array;
-    readonly rgba: Uint8Array;
-    readonly audit?: ReturnType<typeof evaluateSpriteQuality>;
-    readonly stages: Readonly<Record<'silhouette' | 'shade' | 'grain', Uint8Array>>;
-    readonly receipt: SpriteProduct['receipt'];
-    readonly evidence: SpriteProduct['evidence'];
-  };
+  readonly sprite?: SpritePrepared;
 }
 export interface Media {
   readonly mime: string;
