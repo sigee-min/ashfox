@@ -452,6 +452,10 @@ export const isInteriorVoxelDescriptor = (desc: BlockDescriptor): boolean =>
   desc.shape === 'chain' ||
   (desc.zone === 'interior' && desc.shape !== 'trapdoor');
 
+/** True when translucent interior geometry can replace this block's native pane mesh. */
+export const isGlazedPane = (desc: BlockDescriptor): boolean =>
+  desc.shape === 'pane' && desc.glazed;
+
 /** True when the block name of `state` has a catalog descriptor; air counts as known. */
 export const isKnownBlockState = (state: string): boolean => {
   const { name } = parseBlockState(state);

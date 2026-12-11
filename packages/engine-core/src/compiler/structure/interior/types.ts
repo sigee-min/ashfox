@@ -14,6 +14,7 @@ import type {
 export interface TranslucentWindowPane {
   readonly id: string;
   readonly opening_id: string;
+  readonly role?: 'front' | 'side';
   readonly double_sided: true;
   readonly alpha: number;
   readonly color: string;

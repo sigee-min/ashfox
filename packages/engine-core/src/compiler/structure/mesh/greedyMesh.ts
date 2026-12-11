@@ -16,6 +16,7 @@ import {
 } from './batch';
 import {
   describeBlockState,
+  isGlazedPane,
   isInteriorVoxelDescriptor,
   type BlockDescriptor,
 } from '../tiles/blocks';
@@ -314,7 +315,7 @@ const emitSingleNonFullVoxel = (
       run,
     );
   }
-  if (desc.glazed && g.windowCoverage?.[idx] === 1) return 0;
+  if (g.windowCoverage?.[idx] === 1 && isGlazedPane(desc)) return 0;
   const req = shapeRecipeRequirements(desc);
   const glow = req.needsGlow && isNearEnclosedRoom(ctx.grid, x, y, z);
   const trimTile = req.needsTrim

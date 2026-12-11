@@ -230,7 +230,8 @@ const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
   'narrow_cottage.ashfox': '324dc410438a49d7df89caf23ea6c724b83c95535743956846618c34507e2908',
   'slate_row_house.ashfox': '51403a8610016272dd69b033a56304d6078fce7507654706d8341a53a87d7d3d',
   'stone_chapel.ashfox': '1bca2f301843d2db4f3f2e4e082d18669a4ad5e781394c13b4875fbca5425ff7',
-  'tavern.ashfox': 'db8cca576bc139cd454f99d0d903a407b957c55e6b3b6155ac6552c5d1d30ae4',
+  // The tavern's two bay windows emit connected front and side replacement panes.
+  'tavern.ashfox': '06f830d09aa119d48baee5899e8159ff37455d80d8b4c12df3133686134162d5',
   'thatch_cottage.ashfox': '5544d0942cf4a5c47838f7a832ed004442de38742fcb6efb20c133b1d6ab125e',
   'timber_house.ashfox': 'bda9d81577142cba4ff8e5d206967527d9be468d1ece673b705902e2ed88c89f',
   'watchtower.ashfox': 'd13e7353bae0092cc804a911b2c803c9d74403355d03b9bfdc0256dc6f6cbe02',

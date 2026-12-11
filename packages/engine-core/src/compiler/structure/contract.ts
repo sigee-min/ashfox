@@ -75,6 +75,12 @@ export interface StructureRoomMeta {
   readonly shape?: 'rect' | 'octagon';
 }
 
+export interface BayGlazingFootprint {
+  readonly role: 'front' | 'side';
+  readonly from: IntVec3;
+  readonly to: IntVec3;
+}
+
 export interface StructureOpeningMeta {
   readonly kind: 'door' | 'window' | 'arch' | 'bay_window' | 'arcade';
   readonly room: string;
@@ -83,6 +89,7 @@ export interface StructureOpeningMeta {
   readonly to: IntVec3;
   readonly hinge?: 'left' | 'right';
   readonly stainedGlassColor?: string;
+  readonly bayGlazingFootprint?: readonly BayGlazingFootprint[];
   readonly connectsRooms?: readonly [string, string];
 }
 
