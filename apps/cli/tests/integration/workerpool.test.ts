@@ -92,6 +92,35 @@ const assertRejectedFailure = (
   }
 };
 
+const HANG_PAIR: readonly FixtureTask[] = [{ kind: 'hang' }, { kind: 'hang' }];
+
+const runBatch = (
+  pool: WorkerPoolHandle,
+  tasks: readonly FixtureTask[],
+  signal?: AbortSignal,
+): Promise<string[]> => pool.run<FixtureTask, string>(tasks, unexpectedLocal, signal);
+
+const withFixturePool = async <T>(
+  workerPath: string,
+  fn: (pool: WorkerPoolHandle) => Promise<T>,
+): Promise<T> => {
+  const pool = createWorkerPool(workerPath, 4, undefined, 2, true);
+  try {
+    return await fn(pool);
+  } finally {
+    await pool.close();
+  }
+};
+
+const assertAbortListeners = (
+  expected: number,
+  ...controllers: readonly AbortController[]
+): void => {
+  for (const ctrl of controllers) {
+    assert.equal(getEventListeners(ctrl.signal, 'abort').length, expected);
+  }
+};
+
 const testStartupFailure = async (
   workerPath: string,
   failAt: number,
@@ -125,8 +154,8 @@ const testStartupFailure = async (
   try {
     const results = await settleAll(
       [
-        pool.run<FixtureTask, string>([{ kind: 'hang' }], unexpectedLocal, ctrlA.signal),
-        pool.run<FixtureTask, string>([{ kind: 'hang' }], unexpectedLocal, ctrlB.signal),
+        runBatch(pool, [{ kind: 'hang' }], ctrlA.signal),
+        runBatch(pool, [{ kind: 'hang' }], ctrlB.signal),
       ],
       'startup failure sibling settlement',
     );
@@ -142,8 +171,7 @@ const testStartupFailure = async (
         assert.equal(getEventListeners(worker, event).length, 0);
       }
     }
-    assert.equal(getEventListeners(ctrlA.signal, 'abort').length, 0);
-    assert.equal(getEventListeners(ctrlB.signal, 'abort').length, 0);
+    assertAbortListeners(0, ctrlA, ctrlB);
     const close = pool.close();
     assert.equal(pool.close(), close, 'failed startup must reuse canonical closure');
     await withTimeout(close, 'close after startup failure');
@@ -170,27 +198,26 @@ const testStartupFailures = async (workerPath: string): Promise<void> => {
   }
 };
 
-const testConcurrentSuccessOrdering = async (workerPath: string): Promise<void> => {
-  const pool = createWorkerPool(workerPath, 4, undefined, 2, true);
-  const ctrlA = new AbortController();
-  const ctrlB = new AbortController();
-  try {
+const testConcurrentSuccessOrdering = async (workerPath: string): Promise<void> =>
+  withFixturePool(workerPath, async (pool) => {
+    const ctrlA = new AbortController();
+    const ctrlB = new AbortController();
     const [resA, resB] = await withTimeout(
       Promise.all([
-        pool.run<FixtureTask, string>(
+        runBatch(
+          pool,
           [
             { kind: 'ok', value: 'a0', delayMs: 25 },
             { kind: 'ok', value: 'a1', delayMs: 0 },
           ],
-          unexpectedLocal,
           ctrlA.signal,
         ),
-        pool.run<FixtureTask, string>(
+        runBatch(
+          pool,
           [
             { kind: 'ok', value: 'b0', delayMs: 15 },
             { kind: 'ok', value: 'b1', delayMs: 0 },
           ],
-          unexpectedLocal,
           ctrlB.signal,
         ),
       ]),
@@ -198,84 +225,48 @@ const testConcurrentSuccessOrdering = async (workerPath: string): Promise<void> 
     );
     assert.deepEqual(resA, ['a0', 'a1']);
     assert.deepEqual(resB, ['b0', 'b1']);
-    assert.equal(getEventListeners(ctrlA.signal, 'abort').length, 0);
-    assert.equal(getEventListeners(ctrlB.signal, 'abort').length, 0);
-  } finally {
-    await pool.close();
-  }
-};
+    assertAbortListeners(0, ctrlA, ctrlB);
+  });
 
-const testTaskFailureSettlesSibling = async (workerPath: string): Promise<void> => {
-  const pool = createWorkerPool(workerPath, 4, undefined, 2, true);
-  const ctrlA = new AbortController();
-  const ctrlB = new AbortController();
-  try {
-    const batchA = pool.run<FixtureTask, string>(
+const testTaskFailureSettlesSibling = async (workerPath: string): Promise<void> =>
+  withFixturePool(workerPath, async (pool) => {
+    const ctrlA = new AbortController();
+    const ctrlB = new AbortController();
+    const batchA = runBatch(
+      pool,
       [{ kind: 'fail', message: 'fixture failure', delayMs: 20 }, { kind: 'hang' }],
-      unexpectedLocal,
       ctrlA.signal,
     );
-    const batchB = pool.run<FixtureTask, string>(
-      [{ kind: 'hang' }, { kind: 'hang' }],
-      unexpectedLocal,
-      ctrlB.signal,
-    );
+    const batchB = runBatch(pool, HANG_PAIR, ctrlB.signal);
     const [resA, resB] = await settleAll([batchA, batchB], 'task failure sibling settlement');
     assertRejectedFailure(resA!, 'build.fixture', 'fixture failure');
     assertRejectedFailure(resB!, 'build.fixture', 'fixture failure');
-    assert.equal(getEventListeners(ctrlA.signal, 'abort').length, 0);
-    assert.equal(getEventListeners(ctrlB.signal, 'abort').length, 0);
-  } finally {
-    await pool.close();
-  }
-};
+    assertAbortListeners(0, ctrlA, ctrlB);
+  });
 
-const testPerBatchAbortSettlesSibling = async (workerPath: string): Promise<void> => {
-  const pool = createWorkerPool(workerPath, 4, undefined, 2, true);
-  const ctrlA = new AbortController();
-  const ctrlB = new AbortController();
-  try {
-    const batchA = pool.run<FixtureTask, string>(
-      [{ kind: 'hang' }, { kind: 'hang' }],
-      unexpectedLocal,
-      ctrlA.signal,
-    );
-    const batchB = pool.run<FixtureTask, string>(
-      [{ kind: 'hang' }, { kind: 'hang' }],
-      unexpectedLocal,
-      ctrlB.signal,
-    );
-    assert.equal(getEventListeners(ctrlA.signal, 'abort').length, 1);
-    assert.equal(getEventListeners(ctrlB.signal, 'abort').length, 1);
+const testPerBatchAbortSettlesSibling = async (workerPath: string): Promise<void> =>
+  withFixturePool(workerPath, async (pool) => {
+    const ctrlA = new AbortController();
+    const ctrlB = new AbortController();
+    const batchA = runBatch(pool, HANG_PAIR, ctrlA.signal);
+    const batchB = runBatch(pool, HANG_PAIR, ctrlB.signal);
+    assertAbortListeners(1, ctrlA, ctrlB);
     ctrlA.abort();
     const [resA, resB] = await settleAll([batchA, batchB], 'per-batch abort sibling settlement');
     assertRejectedFailure(resA!, 'build.cancelled');
     assertRejectedFailure(resB!, 'build.cancelled');
-    assert.equal(getEventListeners(ctrlA.signal, 'abort').length, 0);
-    assert.equal(getEventListeners(ctrlB.signal, 'abort').length, 0);
-  } finally {
-    await pool.close();
-  }
-};
+    assertAbortListeners(0, ctrlA, ctrlB);
+  });
 
 const testExplicitCloseSettlesPending = async (workerPath: string): Promise<void> => {
   const pool = createWorkerPool(workerPath, 4, undefined, 2, true);
   const ctrlA = new AbortController();
   const ctrlB = new AbortController();
-  const batchA = pool.run<FixtureTask, string>(
-    [{ kind: 'hang' }, { kind: 'hang' }],
-    unexpectedLocal,
-    ctrlA.signal,
-  );
-  const batchB = pool.run<FixtureTask, string>(
-    [{ kind: 'hang' }, { kind: 'hang' }],
-    unexpectedLocal,
-    ctrlB.signal,
-  );
+  const batchA = runBatch(pool, HANG_PAIR, ctrlA.signal);
+  const batchB = runBatch(pool, HANG_PAIR, ctrlB.signal);
   const settled = settleAll([batchA, batchB], 'explicit close sibling settlement');
   await withTimeout(pool.close(), 'explicit pool.close()');
-  assert.equal(getEventListeners(ctrlA.signal, 'abort').length, 0);
-  assert.equal(getEventListeners(ctrlB.signal, 'abort').length, 0);
+  assertAbortListeners(0, ctrlA, ctrlB);
   const [resA, resB] = await settled;
   assertRejectedFailure(resA!, 'build.worker', 'closed');
   assertRejectedFailure(resB!, 'build.worker', 'closed');
@@ -289,14 +280,11 @@ const testSubmitAfterCloseRejects = async (
   await withTimeout(pool.close(), 'empty pool.close()');
   const [nonEmpty, empty] = await settleAll(
     [
-      pool.run<FixtureTask, string>(
-        [
-          { kind: 'ok', value: 'x' },
-          { kind: 'ok', value: 'y' },
-        ],
-        unexpectedLocal,
-      ),
-      pool.run<FixtureTask, string>([], unexpectedLocal),
+      runBatch(pool, [
+        { kind: 'ok', value: 'x' },
+        { kind: 'ok', value: 'y' },
+      ]),
+      runBatch(pool, []),
     ],
     'submit after close',
   );
@@ -305,48 +293,39 @@ const testSubmitAfterCloseRejects = async (
   assert.equal(fs.existsSync(spawnLogPath), false, 'closed pool must not spawn workers');
 };
 
-const testWorkerErrorAndExitSettleSiblings = async (workerPath: string): Promise<void> => {
-  const errPool = createWorkerPool(workerPath, 4, undefined, 2, true);
-  const errCtrl = new AbortController();
-  try {
-    const batchA = errPool.run<FixtureTask, string>(
-      [{ kind: 'throw', message: 'worker boom' }, { kind: 'hang' }],
-      unexpectedLocal,
+const runCrashingSibling = (
+  workerPath: string,
+  firstTask: FixtureTask,
+  label: string,
+): Promise<readonly [PromiseSettledResult<string[]>, PromiseSettledResult<string[]>]> =>
+  withFixturePool(workerPath, async (pool) => {
+    const ctrl = new AbortController();
+    const [resA, resB] = await settleAll(
+      [runBatch(pool, [firstTask, { kind: 'hang' }]), runBatch(pool, HANG_PAIR, ctrl.signal)],
+      label,
     );
-    const batchB = errPool.run<FixtureTask, string>(
-      [{ kind: 'hang' }, { kind: 'hang' }],
-      unexpectedLocal,
-      errCtrl.signal,
-    );
-    const [resA, resB] = await settleAll([batchA, batchB], 'worker error settlement');
-    assert.equal(resA!.status, 'rejected');
-    assert.equal(resB!.status, 'rejected');
-    assert.ok(String(resA!.reason).includes('worker boom'));
-    assert.ok(String(resB!.reason).includes('worker boom'));
-    assert.equal(getEventListeners(errCtrl.signal, 'abort').length, 0);
-  } finally {
-    await errPool.close();
-  }
+    assertAbortListeners(0, ctrl);
+    return [resA!, resB!] as const;
+  });
 
-  const exitPool = createWorkerPool(workerPath, 4, undefined, 2, true);
-  const exitCtrl = new AbortController();
-  try {
-    const batchA = exitPool.run<FixtureTask, string>(
-      [{ kind: 'exit', code: 7 }, { kind: 'hang' }],
-      unexpectedLocal,
-    );
-    const batchB = exitPool.run<FixtureTask, string>(
-      [{ kind: 'hang' }, { kind: 'hang' }],
-      unexpectedLocal,
-      exitCtrl.signal,
-    );
-    const [resA, resB] = await settleAll([batchA, batchB], 'worker exit settlement');
-    assertRejectedFailure(resA!, 'build.worker', '(7)');
-    assertRejectedFailure(resB!, 'build.worker', '(7)');
-    assert.equal(getEventListeners(exitCtrl.signal, 'abort').length, 0);
-  } finally {
-    await exitPool.close();
-  }
+const testWorkerErrorAndExitSettleSiblings = async (workerPath: string): Promise<void> => {
+  const [errA, errB] = await runCrashingSibling(
+    workerPath,
+    { kind: 'throw', message: 'worker boom' },
+    'worker error settlement',
+  );
+  assert.equal(errA.status, 'rejected');
+  assert.equal(errB.status, 'rejected');
+  assert.ok(String(errA.reason).includes('worker boom'));
+  assert.ok(String(errB.reason).includes('worker boom'));
+
+  const [exitA, exitB] = await runCrashingSibling(
+    workerPath,
+    { kind: 'exit', code: 7 },
+    'worker exit settlement',
+  );
+  assertRejectedFailure(exitA, 'build.worker', '(7)');
+  assertRejectedFailure(exitB, 'build.worker', '(7)');
 };
 
 const plannedSound = (shared: boolean, alternate: boolean): PlannedEntry => {
@@ -379,17 +358,12 @@ sound tone {
 };
 
 const testSoundOffload = async (): Promise<void> => {
+  const soundWorkerPath = loadDomainBuildExecutor(['sound']).workerModulePath;
   const cases = [plannedSound(false, false), plannedSound(false, true), plannedSound(true, true)];
   for (const jobs of ['1', '2']) {
     process.env.ASHFOX_JOBS = jobs;
     // Match the dev evaluator's offload policy, including a one-job worker pool.
-    const pool = createWorkerPool(
-      loadDomainBuildExecutor(['sound']).workerModulePath,
-      2,
-      undefined,
-      undefined,
-      true,
-    );
+    const pool = createWorkerPool(soundWorkerPath, 2, undefined, undefined, true);
     const post = mock.method(Worker.prototype, 'postMessage');
     try {
       for (const [idx, entry] of cases.entries()) {
