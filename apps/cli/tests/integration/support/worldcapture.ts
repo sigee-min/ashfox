@@ -55,7 +55,7 @@ export const declaredWorldShot = (
 };
 
 /** worldRender.ts, optionally with the Thornhold atlas audit after the first atmosphere update. */
-const bundleWorldRender = async (atlasAudit: boolean): Promise<string> => {
+export const bundleWorldRender = async (atlasAudit: boolean): Promise<string> => {
   const result = await build({
     entryPoints: [path.join(root, 'packages/render-core/src/worldRender.ts')],
     bundle: true,
@@ -72,9 +72,12 @@ const bundleWorldRender = async (atlasAudit: boolean): Promise<string> => {
             const audit = path.join(__dirname, 'worldatlasaudit.ts');
             const lifeShadow = path.join(__dirname, 'worldlifeshadow.ts');
             const source = fs.readFileSync(file, 'utf8');
-            const insertion = 'atmo.update(camera, 0);';
+            // Both audit inputs belong to renderWorldObservation, not its shared life updater.
+            const insertion =
+              'const windSpeed = updateObservationLife(atmo, state, payload.stage, look, life, camera);';
             const signature = 'height: number,\n): Promise<{ readonly mime:';
-            assert.ok(source.includes(insertion) && source.includes(signature));
+            assert.equal(source.split(insertion).length, 2, 'expected one render life update');
+            assert.equal(source.split(signature).length, 2, 'expected one render signature');
             const instrumented = source.replace(
               signature,
               `height: number, withoutLife = false,\n): Promise<{ readonly mime:`,
