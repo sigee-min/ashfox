@@ -190,6 +190,76 @@ export const collectReads = (node, ns, direct, reads) => {
   ts.forEachChild(node, (child) => collectReads(child, ns, direct, reads));
 };
 
+export const evalPropOnNode = (target, propName, d) => {
+  if (!target?.node || d > 14) return null;
+  const { node, scanner } = target;
+  if (ts.isObjectLiteralExpression(node)) {
+    if (propName === '*') {
+      const vals = [];
+      for (const p of node.properties) {
+        if (!ts.isPropertyAssignment(p)) return null;
+        vals.push(unwrap(p.initializer));
+      }
+      return vals.length ? { nodes: vals, scanner } : null;
+    }
+    for (const p of node.properties) {
+      if (!ts.isPropertyAssignment(p)) continue;
+      const key = ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name) ? p.name.text : null;
+      if (key === propName) return { val: scanner.evalExpr(p.initializer, scanner.topEnv, d + 1) };
+    }
+    return null;
+  }
+  if (ts.isArrayLiteralExpression(node)) {
+    const vals = [];
+    for (const el of node.elements) {
+      const inner = unwrap(el);
+      if (!ts.isObjectLiteralExpression(inner)) return null;
+      const found = evalPropOnNode({ node: inner, scanner }, propName, d + 1);
+      if (!found?.val) return null;
+      vals.push(found.val);
+    }
+    return { val: mergeVals(vals) };
+  }
+  return null;
+};
+
+const resolveReExport = (sub, stmt, exported) => {
+  for (const el of stmt.exportClause.elements) {
+    if (el.name.text !== exported) continue;
+    const orig = (el.propertyName ?? el.name).text;
+    if (stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
+      sub.imports.set(orig, { specifier: stmt.moduleSpecifier.text, exported: orig });
+    }
+    return sub.imports.has(orig) ? sub.resolveImportedConst(orig) : null;
+  }
+  return null;
+};
+
+export const resolveExportedDecl = (sub, exported) => {
+  for (const stmt of sub.sf.statements) {
+    if (ts.isExportDeclaration(stmt) && stmt.exportClause && ts.isNamedExports(stmt.exportClause)) {
+      const re = resolveReExport(sub, stmt, exported);
+      if (re) return re;
+    }
+    if (!ts.isVariableStatement(stmt) || !(stmt.declarationList.flags & ts.NodeFlags.Const))
+      continue;
+    const isExp = stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+    for (const decl of stmt.declarationList.declarations) {
+      if (!decl.initializer || !ts.isIdentifier(decl.name)) continue;
+      const ok = sub.isImmutableConst(decl.name.text, decl.initializer, sub.sf, decl.name);
+      const val = ok ? sub.evalExpr(decl.initializer, sub.topEnv, 0) : null;
+      sub.topEnv.set(decl.name.text, val);
+      if (ok) sub.constNodes.set(decl.name.text, unwrap(decl.initializer));
+      if (isExp && decl.name.text === exported) {
+        return ok
+          ? { val, node: unwrap(decl.initializer), scanner: sub }
+          : { val: null, node: null, scanner: sub };
+      }
+    }
+  }
+  return null;
+};
+
 export const recordPaths = (values, repoRoot, roots) => {
   let unresolved = !values;
   for (const atom of values ?? []) {

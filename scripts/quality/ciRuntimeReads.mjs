@@ -2,10 +2,12 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { containerKind, isBindingImmutable } from './ciReadImmutable.mjs';
 import {
   callMember,
   collectBindings,
   collectReads,
+  evalPropOnNode,
   isRead,
   isStdinRead,
   isSafeRelLiteral,
@@ -13,6 +15,7 @@ import {
   joinVals,
   mergeVals,
   recordPaths,
+  resolveExportedDecl,
   ROOT_GUARD,
   TEMP_ENV_RE,
   TEMP_FNS,
@@ -26,11 +29,12 @@ const { getSourceAst } = require('./astCache');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 class RuntimeReadScanner {
-  constructor(file, source, repoRoot, loadModule = null) {
+  constructor(file, source, repoRoot, loadModule = null, resolving = new Set()) {
     this.file = file;
     this.source = source;
     this.repoRoot = repoRoot;
     this.loadModule = loadModule;
+    this.resolving = resolving;
     this.sf = getSourceAst(file, source);
     Object.assign(this, collectBindings(this.sf));
     this.roots = new Set();
@@ -43,6 +47,12 @@ class RuntimeReadScanner {
     this.always = false;
   }
 
+  isImmutableConst(name, init, scope, declNode = null) {
+    const kind = containerKind(init);
+    if (!kind) return true;
+    return isBindingImmutable(this.sf, name, scope, kind, declNode, this.fns);
+  }
+
   resolveImportedConst(name) {
     if (!this.loadModule || !this.imports.has(name)) return null;
     if (this.importedExports.has(name)) return this.importedExports.get(name);
@@ -50,50 +60,26 @@ class RuntimeReadScanner {
     const { specifier, exported } = this.imports.get(name);
     const target = this.loadModule(this.file, specifier);
     if (!target) return null;
-    const sub = new RuntimeReadScanner(target.file, target.source, this.repoRoot, this.loadModule);
-    for (const stmt of sub.sf.statements) {
-      if (
-        ts.isExportDeclaration(stmt) &&
-        stmt.exportClause &&
-        ts.isNamedExports(stmt.exportClause)
-      ) {
-        for (const el of stmt.exportClause.elements) {
-          if (el.name.text === exported) {
-            const orig = (el.propertyName ?? el.name).text;
-            if (stmt.moduleSpecifier && ts.isStringLiteral(stmt.moduleSpecifier)) {
-              sub.imports.set(orig, {
-                specifier: stmt.moduleSpecifier.text,
-                exported: orig,
-              });
-            }
-            const resolved = sub.imports.has(orig) ? sub.resolveImportedConst(orig) : null;
-            if (resolved) {
-              this.importedExports.set(name, resolved);
-              return resolved;
-            }
-          }
-        }
-      }
-      if (!ts.isVariableStatement(stmt) || !(stmt.declarationList.flags & ts.NodeFlags.Const))
-        continue;
-      const isExp = stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
-      for (const decl of stmt.declarationList.declarations) {
-        if (!decl.initializer || !ts.isIdentifier(decl.name)) continue;
-        const val = sub.evalExpr(decl.initializer, sub.topEnv, 0);
-        sub.topEnv.set(decl.name.text, val);
-        sub.constNodes.set(decl.name.text, unwrap(decl.initializer));
-        if (isExp && decl.name.text === exported) {
-          const resolved = {
-            val,
-            node: unwrap(decl.initializer),
-            scanner: sub,
-          };
-          this.importedExports.set(name, resolved);
-          return resolved;
-        }
-      }
+    const cycleKey = `${target.file}\0${exported}`;
+    if (this.resolving.has(cycleKey)) return null;
+    this.resolving.add(cycleKey);
+    try {
+      const sub = new RuntimeReadScanner(
+        target.file,
+        target.source,
+        this.repoRoot,
+        this.loadModule,
+        this.resolving,
+      );
+      const resolved = resolveExportedDecl(sub, exported);
+      if (!resolved) return null;
+      const kind = resolved.node ? containerKind(resolved.node) : null;
+      if (kind && !isBindingImmutable(this.sf, name, this.sf, kind, null, this.fns)) return null;
+      this.importedExports.set(name, resolved);
+      return resolved;
+    } finally {
+      this.resolving.delete(cycleKey);
     }
-    return null;
   }
 
   resolveNode(rawExpr, env) {
@@ -114,44 +100,6 @@ class RuntimeReadScanner {
         return { node: this.constNodes.get(expr.text), scanner: this };
       const imp = this.resolveImportedConst(expr.text);
       return imp ? { node: imp.node, scanner: imp.scanner } : null;
-    }
-    return null;
-  }
-
-  evalPropOnNode(target, propName, d) {
-    if (!target?.node || d > 14) return null;
-    const { node, scanner } = target;
-    if (ts.isObjectLiteralExpression(node)) {
-      if (propName === '*') {
-        const vals = [];
-        for (const p of node.properties) {
-          if (!ts.isPropertyAssignment(p)) return null;
-          vals.push(unwrap(p.initializer));
-        }
-        return vals.length ? { nodes: vals, scanner } : null;
-      }
-      for (const p of node.properties) {
-        if (ts.isPropertyAssignment(p)) {
-          const key =
-            ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name) ? p.name.text : null;
-          if (key === propName)
-            return {
-              val: scanner.evalExpr(p.initializer, scanner.topEnv, d + 1),
-            };
-        }
-      }
-      return null;
-    }
-    if (ts.isArrayLiteralExpression(node)) {
-      const vals = [];
-      for (const el of node.elements) {
-        const inner = unwrap(el);
-        if (!ts.isObjectLiteralExpression(inner)) return null;
-        const found = this.evalPropOnNode({ node: inner, scanner }, propName, d + 1);
-        if (!found?.val) return null;
-        vals.push(found.val);
-      }
-      return { val: mergeVals(vals) };
     }
     return null;
   }
@@ -304,15 +252,15 @@ class RuntimeReadScanner {
         const prop = expr.name.text;
         const base = unwrap(expr.expression);
         if (ts.isIdentifier(base) && env.has(`__obj:${base.text}`)) {
-          const res = this.evalPropOnNode(env.get(`__obj:${base.text}`), prop, d + 1);
+          const res = evalPropOnNode(env.get(`__obj:${base.text}`), prop, d + 1);
           if (res?.val) return res.val;
         }
         if (ts.isElementAccessExpression(base)) {
           const target = this.resolveNode(base.expression, env);
-          const entries = target ? this.evalPropOnNode(target, '*', d + 1) : null;
+          const entries = target ? evalPropOnNode(target, '*', d + 1) : null;
           if (entries?.nodes) {
             const vals = entries.nodes.map(
-              (n) => this.evalPropOnNode({ node: n, scanner: entries.scanner }, prop, d + 1)?.val,
+              (n) => evalPropOnNode({ node: n, scanner: entries.scanner }, prop, d + 1)?.val,
             );
             return mergeVals(vals);
           }
@@ -368,18 +316,17 @@ class RuntimeReadScanner {
             continue;
           }
           this.visit(decl.initializer, local, rets, d);
-          const val =
-            stmt.declarationList.flags & ts.NodeFlags.Const
-              ? this.evalExpr(decl.initializer, local, d)
-              : null;
+          const isConst = Boolean(stmt.declarationList.flags & ts.NodeFlags.Const);
+          const ok =
+            isConst &&
+            (!ts.isIdentifier(decl.name) ||
+              this.isImmutableConst(decl.name.text, decl.initializer, node, decl.name));
+          const val = ok ? this.evalExpr(decl.initializer, local, d) : null;
           if (ts.isIdentifier(decl.name)) {
             local.set(decl.name.text, val);
-            if (stmt.declarationList.flags & ts.NodeFlags.Const) {
+            if (ok) {
               const initNode = unwrap(decl.initializer);
-              local.set(`__node:${decl.name.text}`, {
-                node: initNode,
-                scanner: this,
-              });
+              local.set(`__node:${decl.name.text}`, { node: initNode, scanner: this });
               if (isTop) this.constNodes.set(decl.name.text, initNode);
             }
             if (isTop) this.topEnv.set(decl.name.text, val);
@@ -397,8 +344,20 @@ class RuntimeReadScanner {
           : null;
         if (decl && ts.isIdentifier(decl.name)) {
           if (iter) loopEnv.set(decl.name.text, iter);
-          if (iterTarget?.node && ts.isArrayLiteralExpression(iterTarget.node))
+          if (
+            iterTarget?.node &&
+            ts.isArrayLiteralExpression(iterTarget.node) &&
+            isBindingImmutable(
+              this.sf,
+              decl.name.text,
+              stmt.statement,
+              'flat-object',
+              decl.name,
+              this.fns,
+            )
+          ) {
             loopEnv.set(`__obj:${decl.name.text}`, iterTarget);
+          }
         } else if (
           decl &&
           ts.isArrayBindingPattern(decl.name) &&
@@ -449,9 +408,15 @@ class RuntimeReadScanner {
           const arr = this.evalExpr(p.expression.expression, env, d);
           const arrTarget = this.resolveNode(p.expression.expression, env);
           if (node.parameters[paramIdx] && ts.isIdentifier(node.parameters[paramIdx].name)) {
-            if (arr) fnEnv.set(node.parameters[paramIdx].name.text, arr);
-            if (arrTarget?.node && ts.isArrayLiteralExpression(arrTarget.node))
-              fnEnv.set(`__obj:${node.parameters[paramIdx].name.text}`, arrTarget);
+            const pName = node.parameters[paramIdx].name;
+            if (arr) fnEnv.set(pName.text, arr);
+            if (
+              arrTarget?.node &&
+              ts.isArrayLiteralExpression(arrTarget.node) &&
+              isBindingImmutable(this.sf, pName.text, node.body, 'flat-object', pName, this.fns)
+            ) {
+              fnEnv.set(`__obj:${pName.text}`, arrTarget);
+            }
           }
         }
       }

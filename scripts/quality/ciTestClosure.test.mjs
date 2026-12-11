@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import './ciRuntimeReads.test.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -428,6 +429,30 @@ try {
     new Map([[path.join(scratch, leaf), effectfulLeaf]]),
   );
   assert.deepEqual(selected(plan([leaf], ALL, baseIndex), 'engine'), [a, b, dyn, unknown].sort());
+  // Round 2 planner fixtures: cyclic imported constant and mutated path catalog both fail closed.
+  const cyclicTest = test('cyclic');
+  const mutatedCatalogTest = test('mutatedcatalog');
+  makeFixtureTree(scratch, {
+    [`${engine}/tests/cycleA.ts`]:
+      "import { B } from './cycleB'; export const A = false ? B : 'library/std/a.ashfox';",
+    [`${engine}/tests/cycleB.ts`]:
+      "import { A } from './cycleA'; export const B = false ? A : 'library/std/b.ashfox';",
+    [cyclicTest]: "import fs from 'node:fs'; import { A } from './cycleA'; fs.readFileSync(A);",
+    [mutatedCatalogTest]:
+      "import fs from 'node:fs'; const catalog = [{ file: 'library/std/a.ashfox' }]; catalog[0].file = 'showcase/a.ashfox'; for (const entry of catalog) fs.readFileSync(entry.file);",
+  });
+  const round2Sel = selectTestUnits(
+    [makeUnit('engine', cyclicTest), makeUnit('engine', mutatedCatalogTest)],
+    ['showcase/a.ashfox'],
+    groups,
+    buildTestClosureIndex(scratch),
+  );
+  assert.deepEqual(
+    round2Sel.selectedUnits.map((u) => u.id).sort(),
+    [cyclicTest, mutatedCatalogTest].sort(),
+  );
+  assert.equal(round2Sel.alwaysCounts.engine, 2);
+
   // Independent coverage oracle: deleting a required import edge must not silently shrink the partition.
   writeFileSync(path.join(scratch, a), 'export {};');
   const mutated = plan([leaf], ALL, buildTestClosureIndex(scratch));

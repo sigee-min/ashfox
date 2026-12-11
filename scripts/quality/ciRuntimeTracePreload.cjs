@@ -1,0 +1,136 @@
+'use strict';
+
+const fs = require('node:fs');
+const Module = require('node:module');
+const path = require('node:path');
+
+const TRACE_DIR = process.env.ASHFOX_RUNTIME_TRACE_DIR;
+if (TRACE_DIR) {
+  const ROOT = path.resolve(__dirname, '..', '..');
+  const norm = (file) => path.relative(ROOT, file).replace(/\\/g, '/');
+  const isRepoFile = (file) => {
+    if (!file || !path.isAbsolute(file)) return false;
+    const rel = norm(file);
+    return !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.startsWith('node_modules/');
+  };
+  const isEngineSrc = (rel) =>
+    rel.startsWith('packages/engine-core/src/') &&
+    /\.[cm]?[jt]sx?$/.test(rel) &&
+    !rel.endsWith('.d.ts');
+  const isEngineTest = (rel) =>
+    rel.startsWith('packages/engine-core/tests/') && rel.endsWith('.test.ts');
+
+  const trackedExports = new WeakMap();
+  let currentUnit = null;
+  let loaded = new Set();
+  let reads = new Set();
+  let unattributable = false;
+  let seq = 0;
+  let innerGetterFired = false;
+
+  const flushUnit = () => {
+    if (!currentUnit) return;
+    const record = {
+      unit: currentUnit,
+      loaded: [...loaded].sort(),
+      reads: [...reads].sort().map((pair) => pair.split('\0')),
+      unattributable,
+    };
+    const outFile = path.join(TRACE_DIR, `${process.pid}-${seq++}.ndjson`);
+    fs.appendFileSync(outFile, `${JSON.stringify(record)}\n`);
+    currentUnit = null;
+    loaded = new Set();
+    reads = new Set();
+    unattributable = false;
+  };
+
+  const recordLoadedTree = (mod, visited) => {
+    if (!mod || !mod.filename || visited.has(mod.filename)) return;
+    visited.add(mod.filename);
+    if (isRepoFile(mod.filename)) loaded.add(norm(mod.filename));
+    for (const child of mod.children ?? []) recordLoadedTree(child, visited);
+  };
+
+  const wrapExports = (exportsObj, rel) => {
+    if (!exportsObj || (typeof exportsObj !== 'object' && typeof exportsObj !== 'function')) return;
+    trackedExports.set(exportsObj, rel);
+    for (const key of Object.keys(exportsObj)) {
+      const desc = Object.getOwnPropertyDescriptor(exportsObj, key);
+      if (!desc || !desc.configurable || typeof desc.get !== 'function') continue;
+      const origGet = desc.get;
+      Object.defineProperty(exportsObj, key, {
+        configurable: true,
+        enumerable: desc.enumerable,
+        set: desc.set,
+        get() {
+          const prevInner = innerGetterFired;
+          innerGetterFired = false;
+          try {
+            const value = origGet.call(this);
+            if (!innerGetterFired && currentUnit) reads.add(`${rel}\0${key}`);
+            return value;
+          } finally {
+            innerGetterFired = true;
+            if (prevInner) innerGetterFired = true;
+          }
+        },
+      });
+    }
+  };
+
+  const origCompile = Module.prototype._compile;
+  Module.prototype._compile = function patchedCompile(content, filename) {
+    const result = origCompile.call(this, content, filename);
+    if (isRepoFile(filename)) {
+      const rel = norm(filename);
+      if (currentUnit) loaded.add(rel);
+      if (isEngineSrc(rel)) wrapExports(this.exports, rel);
+    }
+    return result;
+  };
+
+  const origLoad = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    let resolved = null;
+    try {
+      resolved = Module._resolveFilename(request, parent, isMain);
+    } catch {
+      return origLoad.call(this, request, parent, isMain);
+    }
+    const rel = isRepoFile(resolved) ? norm(resolved) : null;
+    const isTestEntry =
+      rel &&
+      isEngineTest(rel) &&
+      parent?.filename &&
+      norm(parent.filename) === 'packages/engine-core/run.js';
+    if (isTestEntry) {
+      flushUnit();
+      currentUnit = rel;
+      loaded.add(rel);
+    } else if (currentUnit && rel) {
+      loaded.add(rel);
+      const cached = Module._cache[resolved];
+      if (cached) recordLoadedTree(cached, new Set());
+    }
+    return origLoad.call(this, request, parent, isMain);
+  };
+
+  for (const method of ['keys', 'entries', 'values', 'getOwnPropertyNames']) {
+    const orig = Object[method];
+    Object[method] = function patchedObjectMethod(target) {
+      if (currentUnit && target && typeof target === 'object' && trackedExports.has(target)) {
+        unattributable = true;
+      }
+      return orig.call(this, target);
+    };
+  }
+
+  if (typeof process.send === 'function') {
+    const origSend = process.send.bind(process);
+    process.send = function patchedSend(msg, ...rest) {
+      if (msg && msg.type === 'done') flushUnit();
+      return origSend(msg, ...rest);
+    };
+  }
+  process.on('beforeExit', flushUnit);
+}

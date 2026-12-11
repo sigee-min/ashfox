@@ -228,6 +228,30 @@ jobs:
           path: ${{ runner.temp }}/ashfox-static-timings/static-tasks.json
           if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
           retention-days: 14
+      - name: Runtime closure trace and validation
+        id: runtime-trace
+        if: >-
+          github.event_name == 'pull_request' && (
+            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciTestClosure.mjs') ||
+            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciRuntimeReads.mjs') ||
+            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciReadSyntax.mjs') ||
+            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciReadImmutable.mjs') ||
+            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciRuntimeTrace') ||
+            contains(needs.prepare.outputs.changed_files, 'scripts/quality/ciShardPlan.mjs') ||
+            contains(needs.prepare.outputs.changed_files, 'scripts/quality/moduleGraph.js') ||
+            contains(needs.prepare.outputs.changed_files, 'scripts/quality/moduleSyntax.js')
+          )
+        run: |
+          node scripts/quality/ciRuntimeTrace.mjs \
+            --out-dir "$RUNNER_TEMP/ashfox-runtime-trace"
+      - name: Upload runtime closure trace and validation
+        if: ${{ !cancelled() && steps.runtime-trace.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ci-runtime-trace-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ashfox-runtime-trace/*.json
+          if-no-files-found: ${{ job.status == 'success' && 'error' || 'warn' }}
+          retention-days: 14
       - name: Save TypeScript build info
         if: steps.tsbuildinfo-cache.outputs.cache-hit != 'true' && env.CI_ON_MAIN_PUSH == 'true'
         uses: actions/cache/save@v6.1.0
