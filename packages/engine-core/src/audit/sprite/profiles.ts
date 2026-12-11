@@ -21,43 +21,54 @@ export const isCoverageValid = (profile: SpriteProfile, ratio: number): boolean 
   return ratio >= min && ratio <= max;
 };
 
-const lineStripMaxDrift = (
+const STRETCH_DRIFT_LIMIT = 0.08;
+const STRETCH_CENTER_FILL_MIN = 0.8;
+
+/**
+ * Each stretch line is compared to its mean byte-space premultiplied RGB and alpha.
+ * Take the maximum of normalized mean-channel RGB drift and normalized alpha
+ * drift, so opacity differences cannot be diluted by color. All texels count:
+ * transparent texels have no visible RGB, but their alpha must still agree
+ * with their neighbors. Opaque lines retain the original RGB normalization.
+ */
+const lineStretchDrift = (
   rgba: Uint8Array,
-  w: number,
-  o: number,
-  innerMin: number,
-  innerMax: number,
-  alongX: boolean,
+  start: number,
+  stride: number,
+  count: number,
 ): number => {
+  if (count <= 1) return 0;
+  const end = start + stride * count;
   let rSum = 0;
   let gSum = 0;
   let bSum = 0;
-  let cnt = 0;
-  for (let i = innerMin; i < innerMax; i += 1) {
-    const idx = (alongX ? o * w + i : i * w + o) * 4;
-    if (rgba[idx + 3] === 0) continue;
-    rSum += rgba[idx]!;
-    gSum += rgba[idx + 1]!;
-    bSum += rgba[idx + 2]!;
-    cnt += 1;
+  let aSum = 0;
+  for (let idx = start; idx < end; idx += stride) {
+    const a = rgba[idx + 3]!;
+    rSum += rgba[idx]! * a;
+    gSum += rgba[idx + 1]! * a;
+    bSum += rgba[idx + 2]! * a;
+    aSum += a;
   }
-  if (cnt === 0) return 0;
-  const mr = rSum / cnt;
-  const mg = gSum / cnt;
-  const mb = bSum / cnt;
+  // Keep the mean-deviation numerator integral until the final normalization
+  // so equality at the inclusive drift limit isn't lost to rounding the mean.
+  const alphaScale = 255 * count;
+  const rgbScale = 3 * 255 * alphaScale;
   let maxDelta = 0;
-  for (let i = innerMin; i < innerMax; i += 1) {
-    const idx = (alongX ? o * w + i : i * w + o) * 4;
-    if (rgba[idx + 3] === 0) continue;
-    const d =
-      (Math.abs(rgba[idx]! - mr) + Math.abs(rgba[idx + 1]! - mg) + Math.abs(rgba[idx + 2]! - mb)) /
-      765;
-    if (d > maxDelta) maxDelta = d;
+  for (let idx = start; idx < end; idx += stride) {
+    const scaledAlpha = rgba[idx + 3]! * count;
+    const rgbDrift =
+      (Math.abs(rgba[idx]! * scaledAlpha - rSum) +
+        Math.abs(rgba[idx + 1]! * scaledAlpha - gSum) +
+        Math.abs(rgba[idx + 2]! * scaledAlpha - bSum)) /
+      rgbScale;
+    const alphaDrift = Math.abs(scaledAlpha - aSum) / alphaScale;
+    maxDelta = Math.max(maxDelta, rgbDrift, alphaDrift);
   }
   return maxDelta;
 };
 
-const lineRgbVariance = (
+const spanStretchDrift = (
   rgba: Uint8Array,
   w: number,
   x0: number,
@@ -71,9 +82,10 @@ const lineRgbVariance = (
   const outerMin = alongX ? y0 : x0;
   const innerMax = alongX ? x1 : y1;
   const innerMin = alongX ? x0 : y0;
+  const stride = alongX ? 4 : w * 4;
   for (let o = outerMin; o < outerMax; o += 1) {
-    const d = lineStripMaxDrift(rgba, w, o, innerMin, innerMax, alongX);
-    if (d > maxDelta) maxDelta = d;
+    const start = (alongX ? o * w + innerMin : innerMin * w + o) * 4;
+    maxDelta = Math.max(maxDelta, lineStretchDrift(rgba, start, stride, innerMax - innerMin));
   }
   return maxDelta;
 };
@@ -96,21 +108,25 @@ const computeNineSliceCenterStats = (
   }
   const rgba = canonicalRgbaBackingBuffer(raster.rgba) ?? raster.rgba.copy();
   let total = 0;
-  let opaque = 0;
+  let filled = 0;
   for (let y = s.top; y < h - s.bottom; y += 1) {
     for (let x = s.left; x < w - s.right; x += 1) {
       total += 1;
-      if (rgba[(y * w + x) * 4 + 3] !== 0) opaque += 1;
+      if (rgba[(y * w + x) * 4 + 3] !== 0) filled += 1;
     }
   }
-  const fillOk = opaque / Math.max(1, total) >= 0.8;
-  const topVar = lineRgbVariance(rgba, w, s.left, w - s.right, 0, s.top, true);
-  const botVar = lineRgbVariance(rgba, w, s.left, w - s.right, h - s.bottom, h, true);
-  const leftVar = lineRgbVariance(rgba, w, 0, s.left, s.top, h - s.bottom, false);
-  const rightVar = lineRgbVariance(rgba, w, w - s.right, w, s.top, h - s.bottom, false);
-  const centerVar = lineRgbVariance(rgba, w, s.left, w - s.right, s.top, h - s.bottom, true);
-  const maxDelta = Math.max(topVar, botVar, leftVar, rightVar, centerVar);
-  const stretchInvariant = fillOk && maxDelta <= 0.08;
+  // Keep the independent 80% nontransparent center fill requirement. Measure
+  // both stretch axes in the center, but only the longitudinal axis per edge.
+  const fillOk = filled / Math.max(1, total) >= STRETCH_CENTER_FILL_MIN;
+  const topVar = spanStretchDrift(rgba, w, s.left, w - s.right, 0, s.top, true);
+  const botVar = spanStretchDrift(rgba, w, s.left, w - s.right, h - s.bottom, h, true);
+  const leftVar = spanStretchDrift(rgba, w, 0, s.left, s.top, h - s.bottom, false);
+  const rightVar = spanStretchDrift(rgba, w, w - s.right, w, s.top, h - s.bottom, false);
+  const centerVarX = spanStretchDrift(rgba, w, s.left, w - s.right, s.top, h - s.bottom, true);
+  const centerVarY = spanStretchDrift(rgba, w, s.left, w - s.right, s.top, h - s.bottom, false);
+  const maxDelta = Math.max(topVar, botVar, leftVar, rightVar, centerVarX, centerVarY);
+  // Normalized drift tolerance remains 8%; the score ramps from 2% to 14%.
+  const stretchInvariant = fillOk && maxDelta <= STRETCH_DRIFT_LIMIT;
   const uniformity = fillOk ? 1 - ramp(maxDelta, 0.02, 0.14) : 0;
   return { valid: fillOk && uniformity >= 0.45, stretchInvariant, maxDelta, uniformity };
 };
@@ -160,6 +176,7 @@ export const evaluateProfileGates = (
 ): readonly SpriteAuditGateResult[] => {
   if (profile === 'ui_9slice') {
     const ns = computeNineSliceCenterStats(sprite.raster, sprite.nineSlice);
+    const limit = STRETCH_DRIFT_LIMIT.toFixed(3);
     return [
       {
         id: 'nine_slice_margins',
@@ -173,9 +190,11 @@ export const evaluateProfileGates = (
         id: 'nine_slice_stretch_invariance',
         passed: ns.stretchInvariant,
         message: ns.stretchInvariant
-          ? `Nine-slice stretch spans invariant (maxDelta=${ns.maxDelta.toFixed(3)} <= 0.080).`
-          : `Nine-slice stretch spans vary along stretch axis (maxDelta=${ns.maxDelta.toFixed(3)} > 0.080).`,
-        fix: 'Use model = ui_9slice and keep ornaments strictly inside corner slice boxes.',
+          ? `Nine-slice stretch spans invariant (maxDelta=${ns.maxDelta.toFixed(3)} <= ${limit}).`
+          : ns.maxDelta > STRETCH_DRIFT_LIMIT
+            ? `Nine-slice stretch spans vary along stretch axis (maxDelta=${ns.maxDelta.toFixed(3)} > ${limit}).`
+            : `Nine-slice stretch center fill below ${STRETCH_CENTER_FILL_MIN * 100}% (maxDelta=${ns.maxDelta.toFixed(3)}).`,
+        fix: 'Keep stretch-span color and opacity uniform; use model = ui_9slice and keep ornaments inside corner slice boxes.',
       },
     ];
   }
