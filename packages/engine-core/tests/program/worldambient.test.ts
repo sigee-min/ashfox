@@ -186,5 +186,18 @@ const wild = parseWorldSource(
   'ashfox 1\nworld wild { terrain { size = 128u; chunk_size = 64u; seed = 9; } }',
   'wild.ashfox',
 );
-assert.equal(compileTestWorld(wild).worldState.life, undefined);
+const wildLife = lifeOf(compileTestWorld(wild));
+assert.deepEqual(wildLife.residents, [], 'no settlement residents in the wilderness');
+assert.deepEqual(wildLife.archetypes, []);
+assert.deepEqual(wildLife.animals, []);
+assert.deepEqual(wildLife.flocks, []);
+assert.deepEqual(wildLife.soundZones, []);
+assert.ok(
+  wildLife.ambientEmitters.some((e) => e.preset === 'rain'),
+  'world weather exists without settlements',
+);
+assert.ok(
+  wildLife.ambientEmitters.every((e) => e.shape !== 'point'),
+  'no settlement point effects',
+);
 console.log('worldambient tests ok');

@@ -1,6 +1,6 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { ResolvedWorldAmbient } from '../ambientDesign';
-import type { WorldCompiledSettlement } from '../contract';
+import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
 import type { WorldSunShaft, WorldWeatherPresetSpec } from '../contractWorldEnv';
 import type { WorldWalkContext } from '../walkability';
 import { collectAmbientEmitters, type LitBuilding } from './ambient';
@@ -44,15 +44,15 @@ const birdsOver = (
  */
 export const compileWorldLife = (
   walkCtx: WorldWalkContext,
-  buildingsOf: (s: WorldCompiledSettlement) => readonly LitBuilding[],
-  ambient?: ResolvedWorldAmbient,
+  buildingsBySettlement: ReadonlyMap<string, readonly LitBuilding[]>,
+  ambient: ResolvedWorldAmbient,
+  pois: readonly WorldCompiledPoi[],
+  scatters: readonly WorldScatterInstance[],
   sunShafts: readonly WorldSunShaft[] = [],
   weatherPresets: readonly WorldWeatherPresetSpec[] = [],
 ): WorldLifeState | undefined => {
-  const buildingsBySettlement = new Map<string, readonly LitBuilding[]>();
   const parts = walkCtx.settlements.map((s) => {
-    const buildings = buildingsOf(s);
-    buildingsBySettlement.set(s.name, buildings);
+    const buildings = buildingsBySettlement.get(s.name) ?? [];
     const walk = createVillageWalk(walkCtx, s);
     const animals = planAnimals(s, walk);
     return {
@@ -63,17 +63,17 @@ export const compileWorldLife = (
       vehicles: planVehicles(s),
     };
   });
-  if (parts.length === 0) return undefined;
-  const ambientEmitters = ambient
-    ? collectAmbientEmitters({
-        ambient,
-        heightfield: walkCtx.heightfield,
-        settlements: walkCtx.settlements,
-        buildingsBySettlement,
-        sunShafts,
-        weatherPresets,
-      })
-    : [];
+  const ambientEmitters = collectAmbientEmitters({
+    ambient,
+    heightfield: walkCtx.heightfield,
+    settlements: walkCtx.settlements,
+    buildingsBySettlement,
+    pois,
+    scatters,
+    sunShafts,
+    weatherPresets,
+  });
+  if (parts.length === 0 && ambientEmitters.length === 0) return undefined;
   const vehicles = parts.flatMap((p) => p.vehicles);
   const residents = parts.flatMap((p) => p.residents);
   return {

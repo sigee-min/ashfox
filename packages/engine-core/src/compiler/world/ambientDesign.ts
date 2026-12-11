@@ -56,9 +56,11 @@ export interface AmbientPropRule {
 export type AmbientAreaKind =
   'meadow' | 'riverbank' | 'sunlit_shaft' | 'deciduous_forest' | 'orchard_flower' | 'shoreline';
 
+export type AmbientVolumePreset = Exclude<AmbientPresetId, 'chimney_smoke'>;
+
 export interface AmbientAreaRule {
   readonly kind: AmbientAreaKind;
-  readonly preset: AmbientPresetId;
+  readonly preset: AmbientVolumePreset;
   readonly stageMask: number;
 }
 
@@ -67,7 +69,7 @@ export interface ResolvedWorldAmbient {
   readonly propRules: Readonly<Record<string, readonly AmbientPropRule[]>>;
   readonly structureChimneyPreset: AmbientPresetId;
   readonly areaRules: readonly AmbientAreaRule[];
-  readonly weatherRules: Readonly<Record<string, AmbientPresetId>>;
+  readonly weatherRules: Readonly<Record<string, AmbientVolumePreset>>;
 }
 
 const presetDesignName = (id: AmbientPresetId): string =>
@@ -253,13 +255,13 @@ const parseAreaRules = (
   for (const kind of AREA_KINDS) {
     const raw = readStr(fields, kind, file, 'AreaRules');
     const [preset, stages] = raw.split(':');
-    if (!preset || !isPresetId(preset) || !stages) {
+    if (!preset || !isPresetId(preset) || preset === 'chimney_smoke' || !stages) {
       failWorld(file, ZERO_SPAN, `AreaRules.${kind} "<preset>:<stages>"`, raw);
     }
     out.push(
       Object.freeze({
         kind,
-        preset: preset as AmbientPresetId,
+        preset: preset as AmbientVolumePreset,
         stageMask: parseStageMask(stages, file, `AreaRules.${kind}`),
       }),
     );
@@ -270,14 +272,14 @@ const parseAreaRules = (
 const parseWeatherRules = (
   fields: ReadonlyMap<string, AshfoxExpr>,
   file: string,
-): Readonly<Record<string, AmbientPresetId>> => {
-  const out: Record<string, AmbientPresetId> = {};
+): Readonly<Record<string, AmbientVolumePreset>> => {
+  const out: Record<string, AmbientVolumePreset> = {};
   for (const [weatherId, expr] of fields) {
     const preset = readStr(fields, weatherId, file, 'WeatherRules');
-    if (!isPresetId(preset)) {
+    if (!isPresetId(preset) || preset === 'chimney_smoke') {
       failWorld(file, expr.span, `WeatherRules.${weatherId} ambient preset`, preset);
     }
-    out[weatherId] = preset as AmbientPresetId;
+    out[weatherId] = preset as AmbientVolumePreset;
   }
   return Object.freeze(out);
 };

@@ -231,7 +231,7 @@ const CHIMNEY_HEARTH_LEVELS = [1, 0.4, 0.95, 0.8] as const;
 const CHIMNEY_FORGE_LEVELS = [0.9, 0.75, 1, 0.85] as const;
 
 function createLifeSmoke(
-  emitters: readonly WorldAmbientEmitter[],
+  emitters: readonly Extract<WorldAmbientEmitter, { preset: 'chimney_smoke' }>[],
   puffs: number,
   uniforms: LifeUniforms,
 ): THREE.Mesh {
@@ -239,15 +239,12 @@ function createLifeSmoke(
   const puff: number[] = [];
   const levels: number[] = [];
   for (const e of emitters) {
-    if (!e.position) continue;
     const forge = e.rateScale > 1.05 ? 1 : 0;
-    const radius = forge ? 0.7 : 0.35;
     const stageLevels = forge ? CHIMNEY_FORGE_LEVELS : CHIMNEY_HEARTH_LEVELS;
-    const seedKey = String(e.seed);
     for (let i = 0; i < puffs; i += 1) {
-      const seed = lifeHash(seedKey, i);
+      const seed = lifeHash(e.seed, i);
       origin.push(...e.position);
-      puff.push((i + seed * 0.6) / puffs, seed, radius, forge);
+      puff.push((i + seed * 0.6) / puffs, seed, e.radius, forge);
       for (let s = 0; s < WORLD_TIME_STAGES.length; s += 1) {
         levels.push((e.stageMask & (1 << s)) !== 0 ? stageLevels[s]! : 0);
       }
@@ -401,10 +398,8 @@ export function createWorldLifeController(
     npcs = proxies ? createLifeNpcs(residents, unusedKit) : undefined;
     if (!npcs) unusedKit?.release();
     unusedKit = undefined;
-    const chimneySmoke = (life?.ambientEmitters ?? []).filter(
-      (e) => e.preset === 'chimney_smoke' && e.shape === 'point' && Array.isArray(e.position),
-    );
-    if (chimneySmoke.length) {
+    const chimneySmoke = life?.ambientEmitters.filter((e) => e.preset === 'chimney_smoke');
+    if (chimneySmoke?.length) {
       const count = Math.max(4, Math.min(64, Math.floor(puffs) || 16));
       drifting.push(createLifeSmoke(chimneySmoke, count, uniforms));
     }

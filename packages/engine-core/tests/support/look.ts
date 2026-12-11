@@ -43,7 +43,7 @@ export const testWorldLook = (
 ): ResolvedLook => resolveWorldLook(unit, entryPath, repoSource(extra)).look;
 
 /** Resolves the repository std ambient presets and rules for test worlds. */
-const testWorldAmbient = (
+export const testWorldAmbient = (
   entryPath: string,
   extra: ReadonlyMap<string, string> = new Map(),
 ): ResolvedWorldAmbient => resolveWorldAmbient(entryPath, repoSource(extra)).ambient;

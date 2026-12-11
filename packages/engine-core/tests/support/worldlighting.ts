@@ -1,3 +1,4 @@
+import { testWorldAmbient } from './look';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -309,7 +310,7 @@ const testSkyAccessPreservesShader = (skyFirst: boolean): void => {
   }
 };
 
-const testPoiLights = (look: WorldProduct['look']): void => {
+const testPoiLights = (product: WorldProduct): void => {
   const emitting = ['wall_lantern', 'siege_brazier', 'torch', 'fireplace', 'watch_beacon'];
   const decorative = ['war_banner', 'goblin_war_totem', 'town_signpost', 'alarm_bell'];
   const pois = [...emitting, ...decorative].map((asset) => ({
@@ -319,7 +320,14 @@ const testPoiLights = (look: WorldProduct['look']): void => {
     facingDeg: 0,
     scale: 1,
   }));
-  const state = compileLivingWorldState(look, new Uint8Array([0]), [], pois, []);
+  const state = compileLivingWorldState(
+    product.look,
+    testWorldAmbient('lights.ashfox'),
+    { heightfield: product.heightfield, settlements: [], bridges: [] },
+    pois,
+    [],
+    [],
+  );
   assert.deepEqual(
     state.nightLights.map((light) => light.id),
     emitting.map((asset) => `light_poi_${asset}`),
@@ -373,7 +381,7 @@ export const assertShowcaseWorldLighting = async (id: string): Promise<void> => 
     `${id} stamps catalog trees`,
   );
   if (id === 'thornhold_basin') {
-    testPoiLights(product.look);
+    testPoiLights(product);
     testExpandedAtlasLayers(product);
     testPlacementAlignment(product);
     testCompiledLights(product);

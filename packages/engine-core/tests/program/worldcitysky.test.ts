@@ -1,3 +1,4 @@
+import { testWorldAmbient } from '../support/look';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -459,8 +460,8 @@ ${VILLAGE_TREE_IMPORTS}
   // Verify compileLivingWorldState directly on a modern settlement with urban props.
   const state = compileLivingWorldState(
     compiledWorld.look,
-    new Uint8Array([0]),
-    hydrated.settlements,
+    testWorldAmbient('city.ashfox'),
+    { heightfield: compiledWorld.heightfield, settlements: hydrated.settlements, bridges: [] },
     [
       {
         name: 'alley_neon',
@@ -477,6 +478,7 @@ ${VILLAGE_TREE_IMPORTS}
         scale: 1,
       },
     ],
+    [],
     [],
   );
   const neonPoi = state.nightLights.find((l) => l.id === 'light_poi_alley_neon');

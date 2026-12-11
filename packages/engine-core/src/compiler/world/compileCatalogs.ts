@@ -54,5 +54,5 @@ export interface WorldCompileInputs {
   /** The world's resolved look (`resolveWorldLook`), the one authority every look reader reads. */
   readonly look: ResolvedLook;
   /** Resolved `std/core/vfx/ambient` presets and attachment rules (`resolveWorldAmbient`). */
-  readonly ambient?: ResolvedWorldAmbient;
+  readonly ambient: ResolvedWorldAmbient;
 }

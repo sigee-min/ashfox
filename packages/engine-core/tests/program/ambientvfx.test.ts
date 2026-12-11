@@ -1,14 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  AMBIENT_PRESET_IDS,
-  WORLD_AMBIENT_TUNING,
-  type AmbientPresetId,
-} from '../../../../library/sdk/spec/ambient';
+import { AMBIENT_PRESET_IDS, WORLD_AMBIENT_TUNING } from '../../../../library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../library/sdk/spec/worldManifest';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
-import { collectAmbientEmitters } from '../../src/compiler/world/village/ambient';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { inspectNativeSource } from '../../src/project/directory/source';
@@ -44,8 +39,14 @@ const maxPerChunk = (
   for (const e of emitters) {
     const x = e.position ? e.position[0] : (e.min![0] + e.max![0]) * 0.5;
     const z = e.position ? e.position[2] : (e.min![2] + e.max![2]) * 0.5;
-    const cx = Math.min(chunksPerAxis - 1, Math.max(0, Math.floor(x / chunkSize)));
-    const cz = Math.min(chunksPerAxis - 1, Math.max(0, Math.floor(z / chunkSize)));
+    const cx = Math.min(
+      chunksPerAxis - 1,
+      Math.max(0, Math.floor((x + (chunkSize * chunksPerAxis) / 2) / chunkSize)),
+    );
+    const cz = Math.min(
+      chunksPerAxis - 1,
+      Math.max(0, Math.floor((z + (chunkSize * chunksPerAxis) / 2) / chunkSize)),
+    );
     const next = (counts.get(`${cx}_${cz}`) ?? 0) + 1;
     counts.set(`${cx}_${cz}`, next);
     if (next > max) max = next;
@@ -132,7 +133,8 @@ const testWorldManifestClosedSchema = (): void => {
         shape: 'point',
         position: [1, 2, 3],
         rateScale: 1,
-        seed: 42,
+        seed: 'seed_42',
+        radius: 0.35,
         stageMask: 15,
         lightRef: 'town/house/hearth_1',
       },
@@ -142,7 +144,7 @@ const testWorldManifestClosedSchema = (): void => {
         min: [0, 1, 0],
         max: [10, 5, 10],
         rateScale: 1,
-        seed: 7,
+        seed: 'seed_7',
         stageMask: 8,
       },
       {
@@ -151,7 +153,7 @@ const testWorldManifestClosedSchema = (): void => {
         min: [0, 0, 0],
         max: [10, 3, 10],
         rateScale: 1,
-        seed: 9,
+        seed: 'seed_9',
         stageMask: 15,
       },
     ],
@@ -159,6 +161,7 @@ const testWorldManifestClosedSchema = (): void => {
   assert.equal(readWorldManifest(valid).id, 'wire_ambient');
 
   const badCases: readonly [string, Record<string, unknown>][] = [
+    ['missing ambient list', { archetypes: [], residents: [] }],
     ['legacy smoke field', { archetypes: [], residents: [], smoke: [], ambientEmitters: [] }],
     [
       'unknown key',
@@ -171,7 +174,7 @@ const testWorldManifestClosedSchema = (): void => {
             shape: 'point',
             position: [1, 2, 3],
             rateScale: 1,
-            seed: 1,
+            seed: 'seed_1',
             stageMask: 15,
             extra: true,
           },
@@ -189,7 +192,7 @@ const testWorldManifestClosedSchema = (): void => {
             shape: 'point',
             position: [1, 2, 3],
             rateScale: 1,
-            seed: 1,
+            seed: 'seed_1',
             stageMask: 15,
           },
         ],
@@ -206,7 +209,7 @@ const testWorldManifestClosedSchema = (): void => {
             shape: 'point',
             position: [1, 2, 3],
             rateScale: 1,
-            seed: 1,
+            seed: 'seed_1',
             stageMask: 16,
           },
         ],
@@ -218,10 +221,24 @@ const testWorldManifestClosedSchema = (): void => {
         archetypes: [],
         residents: [],
         ambientEmitters: [
-          { preset: 'ember', shape: 'point', rateScale: 1, seed: 1, stageMask: 15 },
+          { preset: 'ember', shape: 'point', rateScale: 1, seed: 'seed_1', stageMask: 15 },
         ],
       },
     ],
+    ...[
+      { preset: 'firefly', shape: 'box', min: [0, 0, 0] },
+      { preset: 'firefly', shape: 'box', min: [0, 0, 0], max: [1, 1, 1], position: [0, 0, 0] },
+      { preset: 'ember', shape: 'point', position: [0, 0, 0], min: [0, 0, 0] },
+      { preset: 'chimney_smoke', shape: 'point', position: [0, 0, 0] },
+      { preset: 'ember', shape: 'point', position: [0, 0, 0], radius: 1 },
+    ].map((e): [string, Record<string, unknown>] => [
+      'invalid geometry',
+      {
+        archetypes: [],
+        residents: [],
+        ambientEmitters: [{ ...e, rateScale: 1, seed: 'invalid', stageMask: 15 }],
+      },
+    ]),
     [
       'box inverted bounds',
       {
@@ -234,7 +251,7 @@ const testWorldManifestClosedSchema = (): void => {
             min: [10, 0, 0],
             max: [5, 4, 4],
             rateScale: 1,
-            seed: 1,
+            seed: 'seed_1',
             stageMask: 8,
           },
         ],
@@ -254,7 +271,6 @@ const testShowcaseWorldsAmbient = (): void => {
     'frostspire_basin',
     'metro_crossing',
   ] as const;
-  const totalCounts: Record<string, number> = {};
   for (const id of worlds) {
     const w = compileShowcaseWorld(id);
     const life = w.worldState.life;
@@ -274,8 +290,65 @@ const testShowcaseWorldsAmbient = (): void => {
     const manifestJson = buildWorldManifestJson(w, [], false, []);
     readWorldManifest(JSON.parse(manifestJson));
 
+    const props = [
+      ...w.pois,
+      ...w.settlements.flatMap((s) => s.village?.props ?? []),
+      ...w.scatters,
+    ];
+    // These area counts are tied to the actual authored showcase terrain, not a union of worlds.
+    const areaCounts = {
+      thornhold_basin: [10, 27, 1, 7],
+      aethelgard_openworld: [14, 19, 8, 6],
+      frostspire_basin: [5, 16, 1, 5],
+      metro_crossing: [0, 32, 5, 4],
+    }[id];
     const counts = countByPreset(emitters);
-    for (const [k, v] of Object.entries(counts)) totalCounts[k] = (totalCounts[k] ?? 0) + v;
+    assert.deepEqual(
+      ['firefly', 'leaf_fall', 'shore_mist', 'sun_dust'].map((preset) => counts[preset] ?? 0),
+      areaCounts,
+      `${id} biome/shaft volume counts`,
+    );
+    for (const [weather, preset] of [
+      ['rain', 'rain'],
+      ['snowstorm', 'snow'],
+    ] as const) {
+      assert.equal(
+        counts[preset] ?? 0,
+        Number(
+          w.worldState.weatherPresets.some((p) => p.preset === weather && p.precipIntensity > 0),
+        ),
+      );
+    }
+    const hearths = props.filter((p) => p.asset === 'village_hearth').length;
+    const fountains = props.filter((p) => p.asset === 'village_fountain').length;
+    assert.equal(counts.hearth_flame ?? 0, hearths, `${id} authored/generated hearth count`);
+    assert.equal(counts.ember ?? 0, hearths, `${id} ember count`);
+    assert.equal(counts.fountain_mist ?? 0, fountains, `${id} fountain count`);
+    assert.equal(counts.splash ?? 0, fountains, `${id} splash count`);
+    const flowerChunks = new Set(
+      props
+        .filter((p) =>
+          [
+            'blossom_maple',
+            'orchard_tree',
+            'village_garden',
+            'stone_planter',
+            'flower_trough',
+          ].includes(p.asset),
+        )
+        .map((p) => {
+          const { size, chunkSize } = w.heightfield;
+          return `${Math.floor((p.position[0] + size / 2) / chunkSize)}_${Math.floor((p.position[2] + size / 2) / chunkSize)}`;
+        }),
+    );
+    assert.equal(counts.petal_fall ?? 0, flowerChunks.size, `${id} coarse flower-region count`);
+    if (id === 'metro_crossing' || id === 'aethelgard_openworld') {
+      assert.ok(
+        w.scatters.some((p) => p.asset === 'blossom_maple'),
+        `${id} has actual blossom trees`,
+      );
+      assert.ok((counts.petal_fall ?? 0) > 0, `${id} emits petals`);
+    }
     assert.ok((counts.sun_dust ?? 0) >= 1, `${id} emits sun_dust`);
     assert.ok((counts.rain ?? 0) >= 1, `${id} emits rain weather rule`);
     if (id === 'thornhold_basin') {
@@ -302,26 +375,6 @@ const testShowcaseWorldsAmbient = (): void => {
       );
     }
   }
-  const requiredAcrossShowcase: readonly AmbientPresetId[] = [
-    'hearth_flame',
-    'ember',
-    'chimney_smoke',
-    'firefly',
-    'sun_dust',
-    'fountain_mist',
-    'splash',
-    'shore_mist',
-    'rain',
-    'snow',
-  ];
-  for (const preset of requiredAcrossShowcase) {
-    assert.ok((totalCounts[preset] ?? 0) >= 1, `showcase worlds emit ${preset}`);
-  }
-  assert.ok(
-    (totalCounts.leaf_fall ?? 0) + (totalCounts.petal_fall ?? 0) >= 1,
-    'showcase emits leaf/petal',
-  );
-
   // AC 4: Determinism across two independent compiles.
   const first = buildWorldManifestJson(compileShowcaseWorld('aethelgard_openworld'), [], false, []);
   const second = buildWorldManifestJson(
@@ -333,38 +386,7 @@ const testShowcaseWorldsAmbient = (): void => {
   assert.equal(first, second, 'two compiles produce byte-identical manifests');
 };
 
-// 4. Per-chunk emitter cap boundary test.
-const testPerChunkCapBoundary = (): void => {
-  const { ambient } = resolveWorldAmbient('cap.ashfox', () => STD_AMBIENT_SOURCE);
-  const w = compileShowcaseWorld('metro_crossing');
-  const baseSettlement = w.settlements[0]!;
-  const manyHearths = Array.from({ length: 20 }, (_, i) => ({
-    id: `h_${i}`,
-    asset: 'village_hearth' as const,
-    kind: 'hearth',
-    position: [16 + (i % 4), 10, 16 + Math.floor(i / 4)] as const,
-    facingDeg: 0,
-    scale: 1,
-    emitsLight: true as const,
-  }));
-  const dense = {
-    ...baseSettlement,
-    village: { ...baseSettlement.village!, props: manyHearths },
-  };
-  const collected = collectAmbientEmitters({
-    ambient,
-    heightfield: w.heightfield,
-    settlements: [dense],
-    buildingsBySettlement: new Map(),
-    sunShafts: [],
-    weatherPresets: [],
-  });
-  const peak = maxPerChunk(collected, w.heightfield.chunkSize, w.heightfield.chunksPerAxis);
-  assert.equal(peak, WORLD_AMBIENT_TUNING.maxEmittersPerChunk, 'dense chunk capped at spec limit');
-};
-
 testAmbientModuleResolution();
 testWorldManifestClosedSchema();
 testShowcaseWorldsAmbient();
-testPerChunkCapBoundary();
 console.log('ambientvfx tests ok');

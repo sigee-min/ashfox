@@ -16,12 +16,7 @@
  * bundle inlines ahead of this module.
  */
 
-import {
-  AMBIENT_EMITTER_SHAPES,
-  AMBIENT_PRESET_IDS,
-  type AmbientEmitterShape,
-  type AmbientPresetId,
-} from './ambient.ts';
+import { AMBIENT_EMITTER_SHAPES, AMBIENT_PRESET_IDS, type AmbientPresetId } from './ambient.ts';
 import {
   isWireRecord,
   wireOptional,
@@ -214,27 +209,46 @@ const WORLD_AMBIENT_EMITTER_WIRE = {
   min: wireOptional('vec3'),
   max: wireOptional('vec3'),
   rateScale: wireRequired('positive'),
-  seed: wireRequired('index'),
+  seed: wireRequired('text'),
+  radius: wireOptional('positive'),
   stageMask: wireRequired('count'),
   lightRef: wireOptional('text'),
 } as const satisfies WireTable;
 
-/** Declarative world ambient particle emitter emitted by the compiler collector. */
-export interface WorldAmbientEmitter {
-  readonly preset: AmbientPresetId;
-  readonly shape: AmbientEmitterShape;
-  /** World-space origin for `point` emitters. */
-  readonly position?: readonly [number, number, number];
-  /** World-space AABB min corner for `box` and `surface` emitters. */
-  readonly min?: readonly [number, number, number];
-  /** World-space AABB max corner for `box` and `surface` emitters. */
-  readonly max?: readonly [number, number, number];
+/** Common simulation controls shared by every ambient emitter. */
+interface AmbientEmitterBase {
   readonly rateScale: number;
-  readonly seed: number;
-  /** Bitmask over `WORLD_TIME_STAGES` (`dawn=1`, `noon=2`, `golden_hour=4`, `night=8`). */
+  /** Stable emitter key, hashed together with the particle index by the runtime. */
+  readonly seed: string;
+  /** Bitmask over WORLD_TIME_STAGES (dawn=1, noon=2, golden_hour=4, night=8). */
   readonly stageMask: number;
   readonly lightRef?: string;
 }
+
+type AmbientPoint = {
+  readonly shape: 'point';
+  readonly position: readonly [number, number, number];
+  readonly min?: never;
+  readonly max?: never;
+};
+
+/** Declarative world ambient particle emitter emitted by the compiler collector. */
+export type WorldAmbientEmitter = AmbientEmitterBase &
+  (
+    | (AmbientPoint & { readonly preset: 'chimney_smoke'; readonly radius: number })
+    | (AmbientPoint & {
+        readonly preset: Exclude<AmbientPresetId, 'chimney_smoke'>;
+        readonly radius?: never;
+      })
+    | {
+        readonly preset: Exclude<AmbientPresetId, 'chimney_smoke'>;
+        readonly shape: 'box' | 'surface';
+        readonly min: readonly [number, number, number];
+        readonly max: readonly [number, number, number];
+        readonly position?: never;
+        readonly radius?: never;
+      }
+  );
 
 /** Typed manifest `atmosphere` record (see `WORLD_ATMOSPHERE_WIRE`). */
 export interface WorldAtmosphereWire {
@@ -376,6 +390,12 @@ const checkAmbientEmitter = (raw: unknown, index: number): void => {
   const label = `worldState.life.ambientEmitters[${index}]`;
   const rec = checkWireRecord(raw, WORLD_AMBIENT_EMITTER_WIRE, label, true);
   if (Number(rec.stageMask) > 15) failWorldWire(`${label}.stageMask must be in 1..15`);
+  if (rec.preset === 'chimney_smoke') {
+    if (rec.shape !== 'point' || !('radius' in rec))
+      failWorldWire(label + ' chimney_smoke requires point shape and radius');
+  } else if ('radius' in rec) {
+    failWorldWire(label + ' radius is only valid for chimney_smoke');
+  }
   if (rec.shape === 'point') {
     if (!('position' in rec)) failWorldWire(`${label} point shape requires position`);
     if ('min' in rec || 'max' in rec)
@@ -396,7 +416,6 @@ const checkAmbientEmitter = (raw: unknown, index: number): void => {
 
 const checkLifeAmbientEmitters = (life: Readonly<Record<string, unknown>>): void => {
   if ('smoke' in life) failWorldWire('worldState.life.smoke is removed; use ambientEmitters');
-  if (!('ambientEmitters' in life)) return;
   if (!Array.isArray(life.ambientEmitters)) {
     failWorldWire('worldState.life.ambientEmitters must be a list');
   }
