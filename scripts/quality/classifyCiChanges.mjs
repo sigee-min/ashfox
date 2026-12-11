@@ -49,6 +49,9 @@ const PRODUCTS_QUALITY_FILES = new Set([
   'scripts/quality/products.test.js',
   'scripts/quality/productSubset.js',
   'scripts/quality/gltfGate.js',
+  'scripts/quality/moduleGraph.js',
+  'scripts/tests/tsRegister.js',
+  'scripts/tests/discovery.js',
   'scripts/quality/oracleCacheSeed.js',
   'scripts/quality/oracleCacheSeed.test.js',
 ]);
@@ -154,7 +157,11 @@ const applyFlags = (target, patch) => {
 const classifySingleFile = (file) => {
   if (isFullFallback(file)) return ALL_CI_FLAGS;
   if (isMetaOnly(file)) return EMPTY_CI_FLAGS;
-  if (PRODUCTS_QUALITY_FILES.has(file)) return { products: true };
+  if (PRODUCTS_QUALITY_FILES.has(file)) {
+    return file.startsWith('scripts/tests/')
+      ? { engine: true, cli: true, products: true }
+      : { products: true };
+  }
   if (KNOWN_SCOPED_FILES.has(file) || matchesPrefix(file, KNOWN_QUALITY_PREFIXES)) {
     return EMPTY_CI_FLAGS;
   }
@@ -204,6 +211,9 @@ const classifySingleFile = (file) => {
   if (file.startsWith('scripts/tests/')) return { engine: true, cli: true };
   return ALL_CI_FLAGS;
 };
+
+// The product oracle uses the same owner decision when no closure matches a changed path.
+export const isProductInput = (file) => Boolean(classifySingleFile(file).products);
 
 const matchesTaskInputs = (task, normalized, flags) => {
   const { inputs } = task;

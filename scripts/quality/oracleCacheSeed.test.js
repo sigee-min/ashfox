@@ -9,12 +9,16 @@ const {
   classifyCacheDomain,
   classifySeed,
   finishSeed,
+  hashDomainClosures,
   hydrateDomainCaches,
   listCacheEntries,
   readTouchedEntries,
   stageDomainCaches,
   startTouchLog,
 } = require('./oracleCacheSeed');
+
+const { SHOWCASE_DOMAINS } = require('./productSubset');
+const { dependencyGraph, reachableFiles } = require('./moduleGraph');
 
 register();
 const diskCache = require('../../packages/asset-build/src/node/diskCache');
@@ -226,3 +230,54 @@ try {
 }
 
 console.log('oracle cache seed: touched-entry trim, exact warm seed and legacy restore ok');
+
+const checkCacheIdentity = (closures, unprovable, repoRoot) => {
+  const entry = path.join(repoRoot, 'entry.ts'),
+    dep = path.join(repoRoot, 'dep.ts');
+  const graph = dependencyGraph(
+    [entry, dep],
+    new Map([
+      [entry, "import './dep'"],
+      [dep, "export * from './missing'"],
+    ]),
+  );
+  assert.equal(reachableFiles(graph, [entry]), null);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oracle-key-'));
+  try {
+    const hash = (c) => hashDomainClosures(c, SHOWCASE_DOMAINS, 'tc', root);
+    for (const file of [
+      'package-lock.json',
+      'packages/asset-build/package.json',
+      'packages/asset-build/README.md',
+      'library/sdk/spec/adoption.json',
+      'scripts/tests/tsRegister.js',
+    ]) {
+      const target = path.join(root, file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, 'before');
+      const before = hash(closures);
+      fs.writeFileSync(target, 'after');
+      const after = hash(closures);
+      for (const domain of SHOWCASE_DOMAINS) assert.notEqual(before[domain], after[domain], file);
+    }
+    const sound = path.join(root, 'showcase/assets/sounds/sword_slash.ashfox');
+    fs.mkdirSync(path.dirname(sound), { recursive: true });
+    fs.writeFileSync(sound, 'before');
+    const beforeSound = hash(closures);
+    fs.writeFileSync(sound, 'after');
+    const afterSound = hash(closures);
+    assert.deepEqual(
+      SHOWCASE_DOMAINS.filter((domain) => beforeSound[domain] !== afterSound[domain]),
+      ['sounds', 'packs'],
+    );
+    const before = hash(unprovable);
+    fs.writeFileSync(path.join(root, 'README.md'), 'changed');
+    const after = hash(unprovable);
+    for (const domain of SHOWCASE_DOMAINS) assert.notEqual(before[domain], after[domain]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+};
+
+module.exports = { checkCacheIdentity };

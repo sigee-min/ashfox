@@ -1,47 +1,33 @@
 'use strict';
 
-/**
- * Per-domain product closure, scope selection, snapshot narrowing, and determinism subset
- * for the product oracle (#1081).
- */
 const fs = require('node:fs');
 const path = require('node:path');
 const { collectDirectoryFiles, compareText } = require('../shared');
 const { loadModuleGraph, reachableFiles } = require('./moduleGraph');
+const { isProductInput } = require('./classifyCiChanges.mjs');
+const {
+  isGlobalProductInput,
+  repositoryFiles,
+  additionalProductInputs,
+} = require('./oracleCacheSeed');
 
 const DOMAINS = Object.freeze('models sprites vfx sounds structures worlds packs std'.split(' '));
 const PACKAGE_DOMAINS = Object.freeze('models sprites vfx sounds structures worlds'.split(' '));
 const SHOWCASE_DOMAINS = Object.freeze(DOMAINS.filter((domain) => domain !== 'std'));
 const MODULE_GRAPH_ROOTS = Object.freeze(
-  'packages/engine-core/src packages/asset-build/src packages/audio-core/src packages/internal-contracts/src library/sdk/spec'.split(
+  'packages/engine-core/src packages/asset-build/src packages/audio-core/src packages/internal-contracts/src library/sdk'.split(
     ' ',
   ),
 );
-const SHARED_DATA_DIRS = Object.freeze(['packages/internal-contracts/src', 'library/sdk/spec']);
-const ASSET_BUILD_ENTRY = Object.freeze(['packages/asset-build/src/index.ts']);
+const runtimeEntry = (name) =>
+  Object.freeze([
+    path.relative(path.resolve(__dirname, '../..'), require.resolve(name)).replace(/\\/g, '/'),
+  ]);
+const ASSET_BUILD_ENTRY = runtimeEntry('@ashfox/asset-build');
 const DOMAIN_ENGINE_ENTRIES = Object.freeze({
-  models: ASSET_BUILD_ENTRY,
-  sprites: ASSET_BUILD_ENTRY,
-  vfx: ASSET_BUILD_ENTRY,
-  sounds: ASSET_BUILD_ENTRY,
-  structures: ASSET_BUILD_ENTRY,
-  worlds: ASSET_BUILD_ENTRY,
-  packs: ASSET_BUILD_ENTRY,
-  std: Object.freeze(['packages/engine-core/src/index.ts']),
+  ...Object.fromEntries(SHOWCASE_DOMAINS.map((domain) => [domain, ASSET_BUILD_ENTRY])),
+  std: runtimeEntry('@ashfox/engine-core'),
 });
-const GLOBAL_PRODUCT_EXACT = new Set([
-  'package.json',
-  'package-lock.json',
-  'tsconfig.json',
-  ...['products.js', 'products.test.js', 'productSubset.js', 'gltfGate.js', 'moduleGraph.js'].map(
-    (f) => `scripts/quality/${f}`,
-  ),
-  'scripts/quality/oracleCacheSeed.js',
-  'scripts/quality/oracleCacheSeed.test.js',
-]);
-const GLOBAL_PRODUCT_PREFIXES = Object.freeze(
-  '.github/ scripts/shared/ packages/internal-contracts/ library/sdk/spec/ apps/cli/'.split(' '),
-);
 const PREFERRED_SUBSET_ENTRIES = Object.freeze({
   models: 'goblin_raider',
   sprites: 'iron_sword',
@@ -56,18 +42,16 @@ const toRepoRel = (root, filePath) => path.relative(root, filePath).replace(/\\/
 const snapshotPathToRepo = (snapPath) =>
   snapPath.startsWith('library/') ? snapPath : `showcase/${snapPath}`;
 
-const collectDirRelFiles = (root, relDir, extensions) => {
+const collectDirRelFiles = (root, relDir) => {
   const fullDir = path.join(root, relDir);
   if (!fs.existsSync(fullDir)) return [];
-  return collectDirectoryFiles(fullDir, extensions ? { extensions } : {}).map((entry) =>
+  return collectDirectoryFiles(fullDir, { extensions: ['.ashfox'] }).map((entry) =>
     toRepoRel(root, entry.fullPath),
   );
 };
 
-const isGlobalProductInput = (file) =>
-  GLOBAL_PRODUCT_EXACT.has(file) ||
-  /^tsconfig\.[^/]+\.json$/u.test(file) ||
-  GLOBAL_PRODUCT_PREFIXES.some((prefix) => file.startsWith(prefix));
+const packRefs = (pack) =>
+  require('../../packages/asset-build/src/node/packCache').packInputRefs(pack);
 
 const makeClosureRecord = (proven, files) => {
   const sorted = [...new Set(files)].sort(compareText);
@@ -84,14 +68,10 @@ const resolveEngineFiles = (graph, root, entries) => {
   return [...reached].map((file) => toRepoRel(root, file));
 };
 
-const collectEntryClosureRepoFiles = (pkg, entry, config, metaByPath, deps) => {
-  const closure = deps.requireEntryClosure(
-    deps.joinPackagePath(pkg.root, entry.path),
-    config.packages,
-    metaByPath,
-  );
-  return [...closure.paths].map(snapshotPathToRepo);
-};
+const collectEntryClosureRepoFiles = (pkg, entry, config, metaByPath, deps) =>
+  deps
+    .requireEntryClosure(deps.joinPackagePath(pkg.root, entry.path), config.packages, metaByPath)
+    .paths.map(snapshotPathToRepo);
 
 const buildEntryLookup = (config, files, deps) => {
   const fileByPath = new Map(files.map((file) => [file.path, file]));
@@ -111,6 +91,11 @@ const buildEntryLookup = (config, files, deps) => {
   return lookup;
 };
 
+const boundEntry = (ref, exportByName, entryLookup) => {
+  const exp = exportByName.get(ref);
+  return exp && entryLookup.get(`${exp.entry.packageName}:${exp.entry.entryName}`);
+};
+
 const buildPackClosures = ({
   snapshot,
   metaByPath,
@@ -119,37 +104,37 @@ const buildPackClosures = ({
   entryLookup,
   deps,
 }) => {
-  const exportByName = new Map((snapshot.config.exports || []).map((exp) => [exp.name, exp]));
+  const exportByName = new Map(snapshot.config.exports.map((exp) => [exp.name, exp]));
   const packs = {};
-  let allProven = engineFiles !== null;
-  const allPackFiles = [...(engineFiles ?? []), ...sharedFiles, 'showcase/.ashfoxworkspace'];
+  const common = [...(engineFiles ?? []), ...sharedFiles, 'showcase/.ashfoxworkspace'];
   for (const pack of snapshot.config.packs || []) {
-    const files = [...(engineFiles ?? []), ...sharedFiles, 'showcase/.ashfoxworkspace'];
+    const files = [...common];
     let proven = engineFiles !== null;
-    for (const asset of pack.assets || []) {
-      const exp = exportByName.get(asset.source);
-      const resolved = exp
-        ? entryLookup.get(`${exp.entry.packageName}:${exp.entry.entryName}`)
-        : null;
+    for (const ref of packRefs(pack)) {
+      const resolved = boundEntry(ref, exportByName, entryLookup);
       if (!resolved) {
         proven = false;
-        allProven = false;
         continue;
       }
-      for (const file of collectEntryClosureRepoFiles(
-        resolved.pkg,
-        resolved.entry,
-        snapshot.config,
-        metaByPath,
-        deps,
-      )) {
-        files.push(file);
-        allPackFiles.push(file);
-      }
+      files.push(
+        ...collectEntryClosureRepoFiles(
+          resolved.pkg,
+          resolved.entry,
+          snapshot.config,
+          metaByPath,
+          deps,
+        ),
+      );
     }
     packs[pack.name] = makeClosureRecord(proven, files);
   }
-  return { packs, domain: makeClosureRecord(allProven, allPackFiles) };
+  return {
+    packs,
+    domain: makeClosureRecord(
+      engineFiles !== null && Object.values(packs).every((record) => record.proven),
+      [...common, ...Object.values(packs).flatMap((record) => record.files)],
+    ),
+  };
 };
 
 const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENTRIES }) => {
@@ -160,11 +145,15 @@ const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENT
   } = require('@ashfox/engine-core');
   const { requireEntryClosure } = require('@ashfox/asset-build');
   const deps = { elaborateModelVariants, joinPackagePath, requireEntryClosure };
+  const repoFiles = repositoryFiles(root);
+  const sharedFiles = repoFiles.filter(isGlobalProductInput);
   const graph = loadModuleGraph(
     MODULE_GRAPH_ROOTS.map((dir) => path.join(root, dir)),
     root,
+    sharedFiles
+      .filter((file) => fs.existsSync(path.join(root, file)))
+      .map((file) => path.join(root, file)),
   );
-  const sharedFiles = SHARED_DATA_DIRS.flatMap((dir) => collectDirRelFiles(root, dir));
   const metaByPath = new Map(
     snapshot.files.map((file) => [file.path, inspectNativeSource(file.source, file.path)]),
   );
@@ -182,7 +171,7 @@ const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENT
       ...engineFiles,
       ...sharedFiles,
       'showcase/.ashfoxworkspace',
-      ...collectDirRelFiles(root, `showcase/${pkg.root}`, ['.ashfox']),
+      ...collectDirRelFiles(root, `showcase/${pkg.root}`),
     ];
     for (const entry of pkg.manifest.entries) {
       files.push(...collectEntryClosureRepoFiles(pkg, entry, snapshot.config, metaByPath, deps));
@@ -199,17 +188,27 @@ const buildDomainClosures = ({ root, snapshot, engineEntries = DOMAIN_ENGINE_ENT
   });
   domains.packs = packResult.domain;
   const stdEngine = resolveEngineFiles(graph, root, engineEntries.std);
-  const stdData = collectDirRelFiles(root, 'library/std', ['.ashfox']);
+  const stdData = collectDirRelFiles(root, 'library/std');
   domains.std = makeClosureRecord(stdEngine !== null && stdData.length > 0, [
     ...(stdEngine ?? []),
     ...sharedFiles,
     ...stdData,
   ]);
   const unprovable = DOMAINS.some((domain) => !domains[domain]?.proven);
+  const additionalInputs = additionalProductInputs(repoFiles, domains, unprovable);
+  const addInputs = (records) =>
+    Object.freeze(
+      Object.fromEntries(
+        Object.entries(records).map(([name, record]) => [
+          name,
+          makeClosureRecord(record.proven, [...record.files, ...additionalInputs]),
+        ]),
+      ),
+    );
   return Object.freeze({
     unprovable,
-    domains: Object.freeze(domains),
-    packs: Object.freeze(packResult.packs),
+    domains: addInputs(domains),
+    packs: addInputs(packResult.packs),
   });
 };
 
@@ -238,30 +237,18 @@ const assertDomainClosures = (closures, snapshot, engineEntries = DOMAIN_ENGINE_
     }
   }
   const entryLookup = buildEntryLookup(snapshot.config, snapshot.files, deps);
-  const exportByName = new Map((snapshot.config.exports || []).map((exp) => [exp.name, exp]));
+  const exportByName = new Map(snapshot.config.exports.map((exp) => [exp.name, exp]));
   for (const pack of snapshot.config.packs || []) {
     const packRecord = closures.packs[pack.name];
     if (!packRecord?.proven) throw new Error(`Pack "${pack.name}" closure is not proven`);
-    for (const asset of pack.assets || []) {
-      const exp = exportByName.get(asset.source);
-      const resolved = entryLookup.get(`${exp.entry.packageName}:${exp.entry.entryName}`);
+    for (const ref of packRefs(pack)) {
+      const resolved = boundEntry(ref, exportByName, entryLookup);
       const repoPath = snapshotPathToRepo(joinPackagePath(resolved.pkg.root, resolved.entry.path));
       if (!packRecord.fileSet.has(repoPath) || !closures.domains.packs.fileSet.has(repoPath)) {
         throw new Error(`Pack "${pack.name}" closure is missing bound entry "${repoPath}"`);
       }
     }
   }
-};
-
-const selectFallbackForUnmatched = (file, selectedDomains, allShowcase) => {
-  if (file.startsWith('library/std/')) {
-    selectedDomains.add('std');
-    return;
-  }
-  if (!file.startsWith('showcase/assets/')) return;
-  const segment = file.slice('showcase/assets/'.length).split('/')[0];
-  if (PACKAGE_DOMAINS.includes(segment)) selectedDomains.add(segment);
-  else for (const domain of allShowcase) selectedDomains.add(domain);
 };
 
 const selectProductScope = (changedFiles, closures) => {
@@ -295,7 +282,9 @@ const selectProductScope = (changedFiles, closures) => {
       selectedDomains.add('packs');
       matched = true;
     }
-    if (!matched) selectFallbackForUnmatched(file, selectedDomains, SHOWCASE_DOMAINS);
+    if (!matched && isProductInput(file)) {
+      return { full: true, reason: 'unknown-input', domains: [...DOMAINS], packs: allPacks };
+    }
   }
   const domains = DOMAINS.filter((domain) => selectedDomains.has(domain));
   return {
@@ -312,7 +301,7 @@ const sliceSnapshotByVisited = (
   keptModules,
   visitedFiles,
   allowedPacks,
-  entryLookup = null,
+  entryLookup,
 ) => {
   const rawPkgs = snapshot.config.packages
     .map((pkg) => {
@@ -335,15 +324,17 @@ const sliceSnapshotByVisited = (
   const exports = snapshot.config.exports.filter((exp) => {
     const key = `${exp.entry.packageName}:${exp.entry.entryName}`;
     if (keptEntries.has(key)) return true;
-    const resolved = entryLookup?.get(key);
+    const resolved = entryLookup.get(key);
     return resolved ? keptEntries.has(`${resolved.pkg.name}:${resolved.entry.name}`) : false;
   });
   const keptExportNames = new Set(exports.map((e) => e.name));
-  const packs = (snapshot.config.packs || []).filter(
-    (pack) =>
-      (!allowedPacks || allowedPacks.has(pack.name)) &&
-      (pack.assets || []).every((asset) => keptExportNames.has(asset.source)),
-  );
+  const packs = (snapshot.config.packs || []).filter((pack) => {
+    if (allowedPacks && !allowedPacks.has(pack.name)) return false;
+    const bound = packRefs(pack).every((ref) => keptExportNames.has(ref));
+    if (allowedPacks && !bound)
+      throw new Error(`Selected pack "${pack.name}" is missing bound exports`);
+    return bound;
+  });
   const nextConfig = { ...snapshot.config, packages, exports, packs };
   return {
     ...snapshot,
@@ -380,10 +371,12 @@ const pickSubsetSeedEntries = (pkg) => {
   return matched.length > 0 ? matched : [pkg.manifest.entries[0]];
 };
 
-const traceSeeds = (config, files, seedList) => {
-  const { inspectNativeSource, joinPackagePath } = require('@ashfox/engine-core');
+const allEntries = (config) =>
+  config.packages.flatMap((pkg) => pkg.manifest.entries.map((entry) => ({ pkg, entry })));
+
+const traceSeeds = (config, metaByPath, seedList) => {
+  const { joinPackagePath } = require('@ashfox/engine-core');
   const { requireEntryClosure } = require('@ashfox/asset-build');
-  const metaByPath = new Map(files.map((f) => [f.path, inspectNativeSource(f.source, f.path)]));
   const visitedFiles = new Set();
   for (const { pkg, entry } of seedList) {
     const closure = requireEntryClosure(
@@ -396,15 +389,28 @@ const traceSeeds = (config, files, seedList) => {
   return { ...collectKeptFromVisited(config, visitedFiles, joinPackagePath), visitedFiles };
 };
 
+const sourceMetadata = (snapshot) => {
+  const { inspectNativeSource } = require('@ashfox/engine-core');
+  const { validateDeclaredSnapshotFiles } = require('@ashfox/asset-build');
+  validateDeclaredSnapshotFiles(snapshot.config, snapshot.files);
+  return new Map(snapshot.files.map((f) => [f.path, inspectNativeSource(f.source, f.path)]));
+};
+
+const assertCompleteClosure = (snapshot, metaByPath) => {
+  const { assertAllSourcesReachable } = require('../../packages/asset-build/src/node/entryPlan');
+  const { visitedFiles } = traceSeeds(snapshot.config, metaByPath, allEntries(snapshot.config));
+  assertAllSourcesReachable(snapshot.files, visitedFiles);
+};
+
 const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null) => {
   const showcaseSet = new Set(selectedDomains.filter((d) => SHOWCASE_DOMAINS.includes(d)));
   const allPackNames = (snapshot.config.packs || []).map((pack) => pack.name);
-  const packSet = showcaseSet.has('packs')
-    ? new Set(selectedPacks && selectedPacks.length > 0 ? selectedPacks : allPackNames)
-    : new Set();
+  const packSet = showcaseSet.has('packs') ? new Set(selectedPacks ?? allPackNames) : new Set();
   if (showcaseSet.size === SHOWCASE_DOMAINS.length && packSet.size === allPackNames.length) {
     return { snapshot, narrowed: false };
   }
+  const metaByPath = sourceMetadata(snapshot);
+  assertCompleteClosure(snapshot, metaByPath);
   if (showcaseSet.size === 0) return { snapshot: null, narrowed: true };
   const { elaborateModelVariants, joinPackagePath } = require('@ashfox/engine-core');
   const entryLookup = buildEntryLookup(snapshot.config, snapshot.files, {
@@ -412,7 +418,7 @@ const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null
     joinPackagePath,
   });
   const pkgByName = new Map(snapshot.config.packages.map((pkg) => [pkg.name, pkg]));
-  const exportByName = new Map((snapshot.config.exports || []).map((exp) => [exp.name, exp]));
+  const exportByName = new Map(snapshot.config.exports.map((exp) => [exp.name, exp]));
   const seeds = [];
   for (const domain of PACKAGE_DOMAINS) {
     if (!showcaseSet.has(domain)) continue;
@@ -421,19 +427,13 @@ const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null
   }
   for (const pack of snapshot.config.packs || []) {
     if (!packSet.has(pack.name)) continue;
-    for (const asset of pack.assets || []) {
-      const exp = exportByName.get(asset.source);
-      const resolved = exp
-        ? entryLookup.get(`${exp.entry.packageName}:${exp.entry.entryName}`)
-        : null;
-      if (resolved) seeds.push(resolved);
+    for (const ref of packRefs(pack)) {
+      const resolved = boundEntry(ref, exportByName, entryLookup);
+      if (!resolved) throw new Error(`Selected pack "${pack.name}" has unresolved export "${ref}"`);
+      seeds.push(resolved);
     }
   }
-  const { keptEntries, keptModules, visitedFiles } = traceSeeds(
-    snapshot.config,
-    snapshot.files,
-    seeds,
-  );
+  const { keptEntries, keptModules, visitedFiles } = traceSeeds(snapshot.config, metaByPath, seeds);
   return {
     narrowed: true,
     snapshot: sliceSnapshotByVisited(
@@ -448,31 +448,49 @@ const narrowSnapshotToDomains = (snapshot, selectedDomains, selectedPacks = null
 };
 
 const determinismSubsetSnapshot = (snapshot) => {
-  const totalEntries = snapshot.config.packages.reduce(
-    (sum, p) => sum + p.manifest.entries.length,
-    0,
-  );
+  const metaByPath = sourceMetadata(snapshot);
   const seeds = snapshot.config.packages.flatMap((pkg) =>
     pkg.manifest.entries.length === 0
       ? []
       : pickSubsetSeedEntries(pkg).map((entry) => ({ pkg, entry })),
   );
-  const { keptEntries, keptModules, visitedFiles } = traceSeeds(
-    snapshot.config,
-    snapshot.files,
-    seeds,
-  );
-  if (keptEntries.size >= totalEntries) return { snapshot, subset: false };
+  const { keptEntries, keptModules, visitedFiles } = traceSeeds(snapshot.config, metaByPath, seeds);
+  assertCompleteClosure(snapshot, metaByPath);
+  if (keptEntries.size >= allEntries(snapshot.config).length) return { snapshot, subset: false };
+  const { elaborateModelVariants, joinPackagePath } = require('@ashfox/engine-core');
+  const entryLookup = buildEntryLookup(snapshot.config, snapshot.files, {
+    elaborateModelVariants,
+    joinPackagePath,
+  });
   return {
     subset: true,
-    snapshot: sliceSnapshotByVisited(snapshot, keptEntries, keptModules, visitedFiles, null),
+    snapshot: sliceSnapshotByVisited(
+      snapshot,
+      keptEntries,
+      keptModules,
+      visitedFiles,
+      null,
+      entryLookup,
+    ),
   };
+};
+
+const assertBundleCoverage = (snapshot, bundle) => {
+  const expected = [...snapshot.config.exports, ...(snapshot.config.packs ?? [])].map(
+    (item) => item.name,
+  );
+  const actual = new Set(bundle.catalog.assets.map((asset) => asset.id));
+  const fileIds = new Set(bundle.receipt.files.map((file) => file.path.split('/')[1]));
+  const missing = expected.filter((id) => !actual.has(id) || !fileIds.has(id));
+  if (missing.length || bundle.catalog.assets.length !== expected.length)
+    throw new Error(`Product oracle output coverage mismatch: ${missing.join(', ')}`);
 };
 
 module.exports = Object.freeze({
   DOMAINS,
   DOMAIN_ENGINE_ENTRIES,
   SHOWCASE_DOMAINS,
+  assertBundleCoverage,
   assertDomainClosures,
   buildDomainClosures,
   determinismSubsetSnapshot,

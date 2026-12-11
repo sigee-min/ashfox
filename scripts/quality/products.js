@@ -1,10 +1,7 @@
 'use strict';
 
-/**
- * Product oracle: compiles the repository showcase workspace and standard library
- * in memory twice to verify build determinism across all 8 domains, while
- * validating every built GLB through gltf-validator. Zero committed hash seals.
- */
+// Product oracle: deterministic showcase and std builds; validates all selected GLBs
+// through gltf-validator, with no committed hash seals.
 const fs = require('node:fs');
 const path = require('node:path');
 const { register } = require('../tests/tsRegister');
@@ -13,6 +10,7 @@ const { compareText, sha256 } = require('../shared');
 const {
   DOMAINS,
   SHOWCASE_DOMAINS,
+  assertBundleCoverage,
   buildDomainClosures,
   determinismSubsetSnapshot,
   narrowSnapshotToDomains,
@@ -80,10 +78,8 @@ const canonical = (value) => canonicalize(value, false);
 const digestValue = (value) => sha256(JSON.stringify(canonical(value)));
 const digestWorldValue = (value) => sha256(JSON.stringify(canonicalize(value, true)));
 
-const showcaseInputs = (root = ROOT) => {
-  const ws = path.join(root, 'showcase', '.ashfoxworkspace');
-  return fs.existsSync(ws) ? ['showcase/.ashfoxworkspace'] : [];
-};
+const showcaseInputs = (root = ROOT) =>
+  fs.existsSync(path.join(root, 'showcase/.ashfoxworkspace')) ? ['showcase/.ashfoxworkspace'] : [];
 
 const walkAshfoxFiles = (dir, rel = '', out = []) => {
   for (const entry of fs
@@ -157,15 +153,16 @@ const buildShowcaseDomainReports = async (
     ? narrowSnapshotToDomains(baseSnapshot, selected, scope.packs)
     : { snapshot: baseSnapshot };
   if (!narrowed.snapshot) return { reports: {}, artifacts: [], domainMap: new Map() };
-  const { snapshot } = subset
-    ? determinismSubsetSnapshot(narrowed.snapshot)
-    : { snapshot: narrowed.snapshot };
+  const snapshot = subset
+    ? determinismSubsetSnapshot(narrowed.snapshot).snapshot
+    : narrowed.snapshot;
   const bundle = await build.compileNodeBundle(
     snapshot,
     TOOLCHAIN,
     undefined,
     noCache ? { noCache: true } : undefined,
   );
+  assertBundleCoverage(snapshot, bundle);
   const domainMap = catalogDomainMap(bundle.catalog.assets);
   const byDomain = Object.fromEntries(SHOWCASE_DOMAINS.map((d) => [d, { assets: [], files: [] }]));
   for (const asset of bundle.catalog.assets) {
@@ -248,9 +245,8 @@ const buildStdDomainReport = (engine) => {
 const collectAllDomains = async (build, engine, options = {}) => {
   const selected = options.scope ? options.scope.domains : DOMAINS;
   const showcase = await buildShowcaseDomainReports(build, options);
-  const reports = { ...showcase.reports };
-  if (selected.includes('std')) reports.std = buildStdDomainReport(engine);
-  return { reports, artifacts: showcase.artifacts, domainMap: showcase.domainMap };
+  if (selected.includes('std')) showcase.reports.std = buildStdDomainReport(engine);
+  return showcase;
 };
 
 const stripWorkspaceHash = (bytes) => {
@@ -268,6 +264,11 @@ const compareSubsetReports = (expected, actual, domain, expArtifacts, actArtifac
   const expAssets = new Map((expInput.assets || []).map((a) => [a.id, JSON.stringify(a)]));
   const expFiles = new Map((expInput.files || []).map((f) => [f.path, f.sha256]));
   const diffs = [];
+  const actFiles = new Set((actInput.files || []).map((file) => file.path));
+  const actIds = new Set((actInput.assets || []).map((asset) => asset.id));
+  for (const file of expFiles.keys()) {
+    if (actIds.has(file.split('/')[1]) && !actFiles.has(file)) diffs.push(file);
+  }
   for (const asset of actInput.assets || []) {
     if (expAssets.get(asset.id) !== JSON.stringify(asset)) diffs.push(`asset:${asset.id}`);
   }
@@ -336,9 +337,8 @@ const parseOracleArgs = (argv, env) => {
       options.determinism = false;
     } else throw new Error(`${ORACLE_USAGE}; unexpected argument: ${arg}`);
   }
-  if (!options.glb && !options.determinism) {
+  if (!options.glb && !options.determinism)
     throw new Error(`${ORACLE_USAGE}; --glb-shard and --determinism-only are exclusive`);
-  }
   return options;
 };
 
@@ -414,9 +414,8 @@ const emitCacheKeys = (closures, githubOutput) => {
 const writeScopeSummary = (scope) => {
   const { line, markdown } = formatDomainSummary(scope, DOMAINS);
   console.log(line);
-  if (process.env.GITHUB_STEP_SUMMARY) {
+  if (process.env.GITHUB_STEP_SUMMARY)
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`, 'utf8');
-  }
 };
 
 const runOraclePasses = async (build, engine, rawSnapshot, scope, options) => {
@@ -448,15 +447,18 @@ const runOraclePasses = async (build, engine, rawSnapshot, scope, options) => {
     if (!glbOk) return false;
   }
   if (!options.determinism) return true;
+  const representativeRun =
+    scope.reason === 'full-scope' && process.env.ASHFOX_CI_EVENT !== 'pull_request';
+  const fullDeterminism = options.fullDeterminism || !representativeRun;
   const pass2 = await timed('pass 2 (no cache)', () =>
     collectAllDomains(build, engine, {
       scope,
       rawSnapshot,
-      subset: !options.fullDeterminism,
+      subset: !fullDeterminism,
       noCache: true,
     }),
   );
-  return runDeterminism(pass1, pass2, options.fullDeterminism, scope.domains);
+  return runDeterminism(pass1, pass2, fullDeterminism, scope.domains);
 };
 
 const main = async () => {
@@ -492,5 +494,6 @@ module.exports = Object.freeze({
   classifyReceiptFile,
   compareReports,
   productDigest,
+  runOraclePasses,
   showcaseInputs,
 });

@@ -7,6 +7,7 @@ const {
   classifyReceiptFile,
   compareReports,
   productDigest,
+  runOraclePasses,
   showcaseInputs,
 } = require('./products');
 const {
@@ -18,11 +19,7 @@ const {
   narrowSnapshotToDomains,
   selectProductScope,
 } = require('./productSubset');
-const {
-  formatDomainSummary,
-  hashDomainClosures,
-  parseChangedFilesEnv,
-} = require('./oracleCacheSeed');
+const { formatDomainSummary, hashDomainClosures } = require('./oracleCacheSeed');
 const {
   KNOWN_ISSUES,
   formatGateReport,
@@ -127,6 +124,176 @@ const fakeValidator = {
 
 const pack = zipSync({ 'm/m.glb': new Uint8Array(1), 'm/tex a.png': new Uint8Array(1) });
 
+const checkClosedWorkspace = (snapshot) => {
+  const extra = {
+    ...snapshot.files.find((f) => f.path === 'assets/sounds/arcane_cast.ashfox'),
+    path: 'assets/sounds/unused.ashfox',
+  };
+  const undeclared = { ...snapshot, files: [...snapshot.files, extra] };
+  assert.throws(() => narrowSnapshotToDomains(undeclared, ['sounds'], []), {
+    code: 'source.invalid',
+  });
+  const config = structuredClone(snapshot.config);
+  config.packages
+    .find((pkg) => pkg.name === 'sounds')
+    .manifest.modules.push({ subpath: './unused', path: 'unused.ashfox' });
+  const moduleSource = snapshot.files
+    .find((f) => f.path === 'library/std/sound/combat/blade.ashfox')
+    .source.replace('module blade', 'module unused');
+  const unused = {
+    ...undeclared,
+    files: [...snapshot.files, { ...extra, source: moduleSource }],
+    config,
+    configuration: JSON.stringify(config),
+  };
+  assert.throws(() => narrowSnapshotToDomains(unused, ['sounds'], []), {
+    code: 'source.unused',
+    message:
+      'Workspace source "assets/sounds/unused.ashfox" is not reachable from any declared entry',
+  });
+};
+
+const checkJavaPack = (root, snapshot, engine) => {
+  const config = structuredClone(snapshot.config);
+  config.exports.push({
+    name: 'lantern_java',
+    entry: { packageName: 'models', entryName: 'wall_lantern' },
+    format: 'java_block',
+    namespace: 'ashfox',
+    modelPath: 'wall_lantern',
+    directory: 'dist/java_lantern',
+  });
+  config.packs.push({
+    name: 'java_pack',
+    format: 'minecraft_java',
+    directory: 'dist/java_pack',
+    minecraftVersion: '26.2',
+    metadata: { format: 'range', description: 'fixture', minFormat: [88, 0], maxFormat: [88, 0] },
+    itemDefinitions: 'modern',
+    archive: true,
+    icon: 'iron_sword',
+    models: ['lantern_java'],
+    items: [{ source: 'ruby_potion', id: 'ashfox:ruby_potion', parent: 'generated' }],
+    sounds: [
+      {
+        source: 'arcane_cast',
+        id: 'ashfox:arcane_cast',
+        replace: true,
+        subtitle: null,
+        volume: 1,
+        pitch: 1,
+        stream: false,
+        channels: 'mono',
+        variants: 'all',
+      },
+    ],
+  });
+  const configuration = JSON.stringify(config);
+  const java = { ...snapshot, config: engine.readDirectoryWorkspace(configuration), configuration };
+  const closures = buildDomainClosures({ root, snapshot: java });
+  assertDomainClosures(closures, java);
+  for (const file of [
+    'models/wall_lantern',
+    'sprites/iron_sword',
+    'sprites/ruby_potion',
+    'sounds/arcane_cast',
+  ]) {
+    assert.ok(
+      selectProductScope([`showcase/assets/${file}.ashfox`], closures).packs.includes('java_pack'),
+      file,
+    );
+  }
+  const sliced = narrowSnapshotToDomains(java, ['packs'], ['java_pack']).snapshot.config;
+  assert.deepEqual(
+    sliced.packs.map((p) => p.name),
+    ['java_pack'],
+  );
+  for (const name of ['lantern_java', 'iron_sword', 'ruby_potion', 'arcane_cast']) {
+    assert.ok(
+      sliced.exports.some((exp) => exp.name === name),
+      name,
+    );
+  }
+};
+
+const checkScopedDeterminism = async (build, engine, snapshot, scope) => {
+  // Real, small build with a preferred seed and a different changed sound bound to the pack.
+  const names = ['sword_slash', 'storm', 'arcane_cast'];
+  const slim = build.narrowSnapshotToEntries(
+    snapshot,
+    names.map((name) => `assets/sounds/${name}.ashfox`),
+  );
+  const pack = snapshot.config.packs.find((p) => p.name === 'voxel_game');
+  const config = {
+    ...slim.config,
+    exports: snapshot.config.exports.filter((exp) => names.includes(exp.name)),
+    packs: [{ ...pack, assets: pack.assets.filter((asset) => asset.source === 'sword_slash') }],
+  };
+  const fixture = { ...slim, config, configuration: JSON.stringify(config) };
+  const passes = [];
+  const options = { glb: false, determinism: true, fullDeterminism: false };
+  const previous = process.env.ASHFOX_ORACLE_NOCACHE;
+  process.env.ASHFOX_ORACLE_NOCACHE = '1';
+  try {
+    assert.equal(
+      await runOraclePasses(
+        {
+          compileNodeBundle: async (...args) => {
+            const result = await build.compileNodeBundle(...args);
+            passes.push(result);
+            return result;
+          },
+        },
+        engine,
+        fixture,
+        scope,
+        options,
+      ),
+      true,
+    );
+    assert.equal(passes.length, 2);
+    for (const pass of passes) {
+      assert.deepEqual(
+        pass.catalog.assets.map((asset) => asset.id).sort(),
+        [...names, 'voxel_game'].sort(),
+      );
+      for (const name of ['sword_slash', 'arcane_cast', 'voxel_game'])
+        assert.ok(pass.receipt.files.some((file) => file.path.startsWith(`assets/${name}/`)));
+    }
+    for (const id of ['sword_slash', 'arcane_cast', 'voxel_game']) {
+      const changed = structuredClone(passes[1]);
+      changed.receipt.files.find((file) => file.path.startsWith(`assets/${id}/`)).sha256 = 'bad';
+      let count = 0;
+      assert.equal(
+        await runOraclePasses(
+          { compileNodeBundle: async () => (count++ ? changed : passes[0]) },
+          engine,
+          fixture,
+          scope,
+          options,
+        ),
+        false,
+      );
+    }
+    const missing = structuredClone(passes[1]);
+    missing.catalog.assets = missing.catalog.assets.filter((asset) => asset.id !== 'voxel_game');
+    let count = 0;
+    await assert.rejects(
+      runOraclePasses(
+        { compileNodeBundle: async () => (count++ ? missing : passes[0]) },
+        engine,
+        fixture,
+        scope,
+        options,
+      ),
+      /output coverage mismatch.*voxel_game/,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.ASHFOX_ORACLE_NOCACHE;
+    else process.env.ASHFOX_ORACLE_NOCACHE = previous;
+  }
+};
+
 const main = async () => {
   const rows = await validateGlbArtifacts(
     [
@@ -148,7 +315,9 @@ const main = async () => {
   );
   assert.deepEqual(listGlbPaths([{ path: 'packs/p.zip', bytes: pack }]), ['packs/p.zip!/m/m.glb']);
   register();
-  const { readSnapshot } = require('@ashfox/asset-build');
+  const build = require('@ashfox/asset-build');
+  const engine = require('@ashfox/engine-core');
+  const { readSnapshot } = build;
   const root = path.resolve(__dirname, '../..');
   const fullSnap = readSnapshot(path.join(root, 'showcase/.ashfoxworkspace'));
   const closures = buildDomainClosures({ root, snapshot: fullSnap });
@@ -194,6 +363,14 @@ const main = async () => {
     selectProductScope(['showcase/assets/sounds/arcane_cast.ashfox'], unprovable).domains,
     [...DOMAINS],
   );
+
+  for (const file of ['packages/asset-build/package.json', 'unknown-product-input.toml']) {
+    assert.deepEqual(selectProductScope([file], closures).domains, [...DOMAINS]);
+  }
+  assert.deepEqual(selectProductScope(['README.md'], closures).domains, []);
+  checkClosedWorkspace(fullSnap);
+  checkJavaPack(root, fullSnap, engine);
+  await checkScopedDeterminism(build, engine, fullSnap, slashScope);
 
   // AC2: Dropping a domain entry point from its closure fails the guard test.
   const droppedEngine = {
@@ -245,7 +422,8 @@ const main = async () => {
     ['survival_ogg'],
   );
   assert.equal(narrowSnapshotToDomains(fullSnap, ['std'], []).snapshot, null);
-  assert.match(formatDomainSummary(unboundScope, DOMAINS).line, /unchanged \(closure\)/);
+  const scopeLog = formatDomainSummary(unboundScope, DOMAINS).line;
+  assert.match(scopeLog, /affected: sounds; .*unchanged \(closure\)/);
   const hashesA = hashDomainClosures(closures, SHOWCASE_DOMAINS, 'tc:1', root);
   const hashesB = hashDomainClosures(closures, SHOWCASE_DOMAINS, 'tc:2', root);
   assert.equal(Object.keys(hashesA).length, SHOWCASE_DOMAINS.length);
@@ -253,8 +431,6 @@ const main = async () => {
   assert.equal(new Set(Object.values(hashesA)).size, SHOWCASE_DOMAINS.length);
 
   // Per-domain subset checks skip unaffected domains on scoped PR runs.
-  const activeScope = selectProductScope(parseChangedFilesEnv(process.env), closures);
-  const activeSet = new Set(activeScope.domains);
   const { subset, snapshot: slicedSnap } = determinismSubsetSnapshot(fullSnap);
   assert.equal(subset, true);
   for (const file of [
@@ -279,43 +455,31 @@ const main = async () => {
       message: 'Unresolved import "std/model/rig/biped" from "assets/models/goblin_raider.ashfox"',
     },
   );
-  if (activeSet.has('worlds')) {
-    assert.deepEqual(
-      slicedSnap.config.packages
-        .find((p) => p.name === 'worlds')
-        .manifest.entries.map((e) => e.name)
-        .sort(),
-      ['metro_crossing', 'thornhold_basin'],
-    );
-  }
-  if (activeSet.has('sounds')) {
-    assert.deepEqual(
-      slicedSnap.config.packages
-        .find((p) => p.name === 'sounds')
-        .manifest.entries.map((e) => e.name),
-      ['storm'],
-    );
-  }
-  if (activeSet.has('sprites')) {
-    assert.deepEqual(
-      slicedSnap.config.packages
-        .find((p) => p.name === 'sprites')
-        .manifest.entries.map((e) => e.name),
-      ['iron_sword'],
-    );
-  }
-  if (activeSet.has('vfx')) {
-    assert.deepEqual(
-      slicedSnap.config.packages.find((p) => p.name === 'vfx').manifest.entries.map((e) => e.name),
-      ['flame_cleave'],
-    );
-  }
-  if (activeSet.has('packs')) {
-    assert.deepEqual(
-      slicedSnap.config.packs.map((p) => p.name),
-      ['survival_ogg'],
-    );
-  }
+  assert.deepEqual(
+    slicedSnap.config.packages
+      .find((p) => p.name === 'worlds')
+      .manifest.entries.map((e) => e.name)
+      .sort(),
+    ['metro_crossing', 'thornhold_basin'],
+  );
+  assert.deepEqual(
+    slicedSnap.config.packages.find((p) => p.name === 'sounds').manifest.entries.map((e) => e.name),
+    ['storm'],
+  );
+  assert.deepEqual(
+    slicedSnap.config.packages
+      .find((p) => p.name === 'sprites')
+      .manifest.entries.map((e) => e.name),
+    ['iron_sword'],
+  );
+  assert.deepEqual(
+    slicedSnap.config.packages.find((p) => p.name === 'vfx').manifest.entries.map((e) => e.name),
+    ['flame_cleave'],
+  );
+  assert.deepEqual(
+    slicedSnap.config.packs.map((p) => p.name),
+    ['survival_ogg'],
+  );
   // CI GLB shards partition every GLB exactly once; an unsharded run selects all of them.
   const shardPaths = ['b.glb', 'a.glb', 'pack.zip!/c.glb', 'd.glb', 'e.glb', 'a.glb'];
   const unique = [...new Set(shardPaths)].sort();
@@ -327,7 +491,7 @@ const main = async () => {
   assert.deepEqual([...selectGlbShard(shardPaths, null)].sort(), unique);
   assert.equal(selectGlbShard(shardPaths, { index: 2, total: 2 }).size, 2);
   console.log('ashfox product oracle tests ok');
-  require('./oracleCacheSeed.test');
+  require('./oracleCacheSeed.test').checkCacheIdentity(closures, unprovable, root);
 };
 
 main().catch((error) => {

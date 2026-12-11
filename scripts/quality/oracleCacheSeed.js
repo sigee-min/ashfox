@@ -6,9 +6,11 @@
  * on mtimes, which LRU throttling leaves unrefreshed for warm hits and fresh for stale files.
  */
 const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
 const { sha256 } = require('../shared');
+const { isProductInput } = require('./classifyCiChanges.mjs');
 
 const CACHE_ENTRY_RE = /\.(json|bin)$/u;
 const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
@@ -279,6 +281,48 @@ const finishOracleSeed = ({
   return ok;
 };
 
+const GLOBAL_PRODUCT_EXACT = new Set([
+  'package.json',
+  'package-lock.json',
+  'tsconfig.json',
+  ...['products.js', 'products.test.js', 'productSubset.js', 'gltfGate.js', 'moduleGraph.js'].map(
+    (f) => `scripts/quality/${f}`,
+  ),
+  'scripts/quality/oracleCacheSeed.js',
+  'scripts/quality/oracleCacheSeed.test.js',
+  'scripts/quality/classifyCiChanges.mjs',
+  'scripts/quality/runParallelChecks.js',
+  'scripts/quality/taskTelemetry.js',
+  'scripts/tests/unitTimings.js',
+  'scripts/tests/discovery.js',
+  'scripts/tests/tsRegister.js',
+]);
+const GLOBAL_PRODUCT_PREFIXES = Object.freeze(
+  '.github/ scripts/shared/ packages/internal-contracts/ library/sdk/ apps/cli/'.split(' '),
+);
+const isGlobalProductInput = (file) =>
+  GLOBAL_PRODUCT_EXACT.has(file) ||
+  /^tsconfig\.[^/]+\.json$/u.test(file) ||
+  /^(?:packages|apps)\/[^/]+\/package\.json$/u.test(file) ||
+  GLOBAL_PRODUCT_PREFIXES.some((prefix) => file.startsWith(prefix));
+
+const repositoryFiles = (root) =>
+  execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  })
+    .split('\0')
+    .filter(Boolean);
+
+// Unknown product inputs are shared, not an empty/no-op scope. For an incomplete
+// graph even a path classified as non-product is no longer proven irrelevant.
+const additionalProductInputs = (repoFiles, domains, unprovable) => {
+  if (unprovable) return repoFiles;
+  const known = new Set(Object.values(domains).flatMap((record) => record.files));
+  return repoFiles.filter((file) => !known.has(file) && isProductInput(file));
+};
+
 /** Computes per-domain cache hashes from each showcase domain's closure files plus `toolchain`. */
 const hashDomainClosures = (closures, domains, toolchain, root) => {
   const fileDigest = new Map();
@@ -322,13 +366,14 @@ const formatDomainSummary = (scope, domains) => {
   );
   const skipped = domains.filter((domain) => !selected.has(domain));
   const line =
-    `ashfox product oracle scope (${scope.reason}): ${scope.domains.length}/${domains.length} domains` +
+    `ashfox product oracle scope (${scope.reason}): ${scope.domains.length}/${domains.length} domains; affected: ${scope.domains.join(', ') || 'none'}` +
     (skipped.length ? `; skipped: ${skipped.join(', ')} [unchanged (closure)]` : ' (all)');
   const markdown = `### Product oracle domain scope (${scope.reason})\n\n| Domain | Status |\n| --- | --- |\n${rows.join('\n')}\n`;
   return { line, markdown };
 };
 
 module.exports = Object.freeze({
+  additionalProductInputs,
   classifyCacheDomain,
   classifySeed,
   diskCacheFiles,
@@ -336,11 +381,13 @@ module.exports = Object.freeze({
   finishSeed,
   formatDomainSummary,
   hashDomainClosures,
+  isGlobalProductInput,
   hydrateDomainCaches,
   listCacheEntries,
   logDiskCacheReuse,
   parseChangedFilesEnv,
   readTouchedEntries,
+  repositoryFiles,
   stageDomainCaches,
   startTouchLog,
 });
