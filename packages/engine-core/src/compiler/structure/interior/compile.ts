@@ -246,18 +246,19 @@ const isHangingBelowCell = (state: EvalState, x: number, yBelow: number, z: numb
   );
 };
 
+interface TrussCeilingColumn {
+  readonly x: number;
+  readonly z: number;
+  readonly yRoof: number;
+}
+
 const clearTrussCeilingCell = (
   state: EvalState,
   ownerPath: string,
-  room: StructureRoomMeta,
-  rooms: readonly StructureRoomMeta[],
-  x: number,
-  z: number,
+  y: number,
+  { x, z, yRoof }: TrussCeilingColumn,
 ): void => {
-  const y = room.to[1];
-  if (hasUpperRoomFloorAt(rooms, room, x, y, z) || voxelAt(state, x, y, z) <= 0) return;
-  const yRoof = findRoofCoverY(state, x, y + 1, z);
-  if (yRoof <= y + 1) return;
+  if (voxelAt(state, x, y, z) <= 0) return;
   if (!isHangingBelowCell(state, x, y - 1, z)) {
     putVoxel(state, ownerPath, [x, y, z], 'minecraft:air', null, true);
     return;
@@ -267,19 +268,23 @@ const clearTrussCeilingCell = (
   }
 };
 
-const canClearWholeTrussCeiling = (
+/** Validate every interior column before allowing any ceiling mutation. */
+const planTrussCeiling = (
   state: EvalState,
   room: StructureRoomMeta,
   rooms: readonly StructureRoomMeta[],
-): boolean => {
+): readonly TrussCeilingColumn[] | null => {
   const y = room.to[1];
+  const columns: TrussCeilingColumn[] = [];
   for (let z = room.from[2] + 1; z <= room.to[2] - 1; z += 1) {
     for (let x = room.from[0] + 1; x <= room.to[0] - 1; x += 1) {
-      if (hasUpperRoomFloorAt(rooms, room, x, y, z)) return false;
-      if (findRoofCoverY(state, x, y + 1, z) < 0) return false;
+      if (hasUpperRoomFloorAt(rooms, room, x, y, z)) return null;
+      const yRoof = findRoofCoverY(state, x, y + 1, z);
+      if (yRoof < 0) return null;
+      if (yRoof > y + 1) columns.push({ x, z, yRoof });
     }
   }
-  return true;
+  return columns;
 };
 
 const clearOpenTrussCeiling = (
@@ -295,12 +300,9 @@ const clearOpenTrussCeiling = (
   ) {
     return;
   }
-  if (!canClearWholeTrussCeiling(state, room, rooms)) return;
-  for (let z = room.from[2] + 1; z <= room.to[2] - 1; z += 1) {
-    for (let x = room.from[0] + 1; x <= room.to[0] - 1; x += 1) {
-      clearTrussCeilingCell(state, ownerPath, room, rooms, x, z);
-    }
-  }
+  const columns = planTrussCeiling(state, room, rooms);
+  if (columns === null) return;
+  for (const column of columns) clearTrussCeilingCell(state, ownerPath, room.to[1], column);
 };
 
 const reconcileRoomVoxels = (
