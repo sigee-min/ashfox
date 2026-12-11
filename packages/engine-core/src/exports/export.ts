@@ -60,8 +60,6 @@ export {
   type GeneratedSdkFile,
   type ResolvedSdkSpec,
   type SdkMajor,
-  type SdkManifestAsset,
-  type SdkManifestInput,
   type SdkTarget,
 } from '../sdk';
 export {

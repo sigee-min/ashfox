@@ -5,14 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import {
-  WORLD_WATER_FRAGMENT_GLSL,
-  WORLD_WATER_VERTEX_GLSL,
-  generateRuntimeSdk,
-  type SdkManifestInput,
-} from '../../src';
+import { WORLD_WATER_FRAGMENT_GLSL, WORLD_WATER_VERTEX_GLSL, generateRuntimeSdk } from '../../src';
 import { WORLD_WATER_TUNING, formatShaderFloat } from '../../src/settings';
-import { gameWireFixture } from '../support/gamewire';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const smoothstep = (edge0: number, edge1: number, x: number): number => {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
@@ -47,7 +42,7 @@ const evalRestrainedFoam = (
   return { foam, opacity: foam * T.peakFoamOpacity };
 };
 
-const MANIFEST: SdkManifestInput = {
+const MANIFEST: RuntimeManifestFixture = {
   name: 'lifecycle_water_demo',
   assets: [
     {
@@ -84,7 +79,10 @@ const MANIFEST: SdkManifestInput = {
 };
 
 const compileThreeSdk = async () => {
-  const sdk = generateRuntimeSdk('three', MANIFEST)[0]!;
+  const sdk = generateRuntimeSdk(
+    'three',
+    MANIFEST.assets.map((asset) => asset.id),
+  )[0]!;
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-life-'));
   const filePath = path.join(temp, 'ashfox-three.mjs');
   const transpiled = ts.transpileModule(sdk.content, {
@@ -204,7 +202,10 @@ const run = async (): Promise<void> => {
     'viewer must not duplicate worldWater.js',
   );
 
-  const unityFiles = generateRuntimeSdk('unity', MANIFEST);
+  const unityFiles = generateRuntimeSdk(
+    'unity',
+    MANIFEST.assets.map((asset) => asset.id),
+  );
   const csActor = unityFiles.find((f) => f.fileName === 'AshfoxAssetActor.cs')!.content;
   const csWorld = unityFiles.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
   const csWaterShader = unityFiles.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
@@ -226,7 +227,10 @@ const run = async (): Promise<void> => {
   assert.match(csWaterShader, /_DeepColor\.rgb/);
   assert.match(csWaterShader, /lerp\(cA,\s*cB,\s*pBlend\)/);
 
-  const godotFiles = generateRuntimeSdk('godot', MANIFEST);
+  const godotFiles = generateRuntimeSdk(
+    'godot',
+    MANIFEST.assets.map((asset) => asset.id),
+  );
   const gdActor = godotFiles.find((f) => f.fileName === 'ashfox_actor.gd')!.content;
   const gdRuntime = godotFiles.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   const gdWaterShader = godotFiles.find(

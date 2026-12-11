@@ -41,7 +41,7 @@ const assertTuningAndZeroComposer = (): void => {
   ]) {
     assert.equal(worldPostSrc.includes(banned), false, `worldPost.ts purged ${banned}`);
   }
-  const sdkThree = generateRuntimeSdk('three', { name: 'perf5x', assets: [] })[0]!.content;
+  const sdkThree = generateRuntimeSdk('three', [])[0]!.content;
   assert.doesNotMatch(sdkThree, /EffectComposer|GTAOPass|UnrealBloomPass|OutputPass/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /uBloomThreshold/);
   assert.match(WORLD_GRADE_FRAGMENT_GLSL, /ashfoxAcesFilmic/);

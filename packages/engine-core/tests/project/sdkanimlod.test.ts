@@ -4,20 +4,23 @@ import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { ANIM_CULL_DISTANCE, DEFAULT_LOD_DISTANCES } from '../../../../library/sdk/spec/runtime';
-import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
-import { gameWireFixture } from '../support/gamewire';
+import { generateRuntimeSdk } from '../../src';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 // Regression checks for distance-based animation LOD throttling in the web runtime SDK.
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const MANIFEST: SdkManifestInput = {
+const MANIFEST: RuntimeManifestFixture = {
   assets: [{ id: 'mob.knight', kind: 'model', model: 'models/knight.glb' }],
 };
 
 const runAnimLodChecks = async (): Promise<void> => {
   assert.equal(ANIM_CULL_DISTANCE, 80);
   assert.deepEqual([...DEFAULT_LOD_DISTANCES], [0, 18, 45]);
-  const source = generateRuntimeSdk('three', MANIFEST)[0]!.content;
+  const source = generateRuntimeSdk(
+    'three',
+    MANIFEST.assets.map((asset) => asset.id),
+  )[0]!.content;
   assert.match(source, /export const ANIM_CULL_DISTANCE = 80;/);
   assert.match(
     source,

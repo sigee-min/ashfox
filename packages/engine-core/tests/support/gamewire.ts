@@ -1,3 +1,13 @@
+import type { AshfoxManifestAsset } from '../../../../library/sdk/three/core/types';
+
+/** Runtime fixture data before the wire envelope and required file records are added. */
+export interface RuntimeManifestFixture {
+  readonly name?: string;
+  readonly assets: readonly (Omit<AshfoxManifestAsset, 'files'> & {
+    readonly clips?: readonly { readonly name: string; readonly durationSeconds: number }[];
+  })[];
+}
+
 /**
  * Wraps SDK test fixture assets in a canonical `ashfox-game-assets` wire
  * envelope (`library/sdk/spec/gameManifest.ts`): the wire `format`/`version`,

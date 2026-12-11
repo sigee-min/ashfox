@@ -334,16 +334,7 @@ const verifyCantileverShaderMath = (): void => {
 const verifySdkShaderParity = (): void => {
   assert.match(WORLD_FLORA_VERT_BODY, /floor\(uv1\.x\)/);
   assert.match(WORLD_FLORA_VERT_BODY, /0\.34 \* yArm/);
-  const sdks = generateAllRuntimeSdks({
-    assets: [
-      {
-        id: 'world.demo',
-        kind: 'world',
-        path: 'demo.world.json',
-        model: 'horizon.glb',
-      },
-    ],
-  });
+  const sdks = generateAllRuntimeSdks(['world.demo']);
   const threeTs = sdks.three[0]!.content;
   const unitySh = sdks.unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!.content;
   const unityLeafSh = sdks.unity.find((f) => f.fileName === 'AshfoxWorldLeafBlock.shader')!.content;

@@ -77,15 +77,12 @@ const assertVecNear = (a: Vec3, b: Vec3, tol: number, label: string): void => {
 
 // 2. SDK parity: Three.js, Unity C#, and Godot GDScript all emit grip alignment + 2-bone arm IK.
 {
-  const sample = {
-    name: 'ikparity',
-    assets: [{ id: 'm', kind: 'model' as const, model: 'm.glb' }],
-  };
-  const three = generateRuntimeSdk('three', sample)[0]!.content;
-  const csActor = generateRuntimeSdk('unity', sample).find(
+  const assetIds = ['m'];
+  const three = generateRuntimeSdk('three', assetIds)[0]!.content;
+  const csActor = generateRuntimeSdk('unity', assetIds).find(
     (f) => f.fileName === 'AshfoxAssetActor.cs',
   )!.content;
-  const gdActor = generateRuntimeSdk('godot', sample).find(
+  const gdActor = generateRuntimeSdk('godot', assetIds).find(
     (f) => f.fileName === 'ashfox_actor.gd',
   )!.content;
   for (const [text, patterns] of [

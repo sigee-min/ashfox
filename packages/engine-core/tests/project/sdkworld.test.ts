@@ -5,16 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import {
-  generateAllRuntimeSdks,
-  generateRuntimeSdk,
-  parseWorldSource,
-  type SdkManifestInput,
-} from '../../src';
+import { generateAllRuntimeSdks, generateRuntimeSdk, parseWorldSource } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { rollWorldEncounter } from '../../src/sdk/encounterRoll';
 import { compileTestWorld } from '../support/world';
-import { gameWireFixture } from '../support/gamewire';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -107,7 +102,7 @@ const compileStrictThree = (code: string, tempDir: string): string => {
 
 const runThreeWorldRuntimeTest = async (
   jsCode: string,
-  manifest: SdkManifestInput,
+  manifest: RuntimeManifestFixture,
 ): Promise<void> => {
   const product = compileTestWorld(parseWorldSource(WORLD_SOURCE, 'skyward.ashfox'));
   const bundle = buildWorldGltfBundle(product);
@@ -461,7 +456,7 @@ const runThreeWorldRuntimeTest = async (
 };
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-world-'));
-const manifest: SdkManifestInput = {
+const manifest: RuntimeManifestFixture = {
   assets: [
     {
       id: 'world.skyward',
@@ -471,9 +466,15 @@ const manifest: SdkManifestInput = {
   ],
 };
 
-const sdks = generateAllRuntimeSdks(manifest);
+const sdks = generateAllRuntimeSdks(manifest.assets.map((asset) => asset.id));
 assert.equal(sdks.three.length, 1);
-const jsCode = compileStrictThree(generateRuntimeSdk('three', manifest)[0]!.content, temp);
+const jsCode = compileStrictThree(
+  generateRuntimeSdk(
+    'three',
+    manifest.assets.map((asset) => asset.id),
+  )[0]!.content,
+  temp,
+);
 
 const unitySrc = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
 assert.equal((unitySrc.match(/\{/g) ?? []).length, (unitySrc.match(/\}/g) ?? []).length);

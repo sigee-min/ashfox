@@ -58,8 +58,8 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
 const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   const major: SdkMajor<'unity'> = resolveSdkMajor('unity', options?.major);
   const ns = options?.namespace ?? 'Ashfox.Runtime';
-  const manifestNote = options?.manifest
-    ? `// Manifest assets (${options.manifest.assets.length}): ${options.manifest.assets.map((a) => a.id).join(', ')}\n`
+  const manifestNote = options?.assetIds
+    ? `// Manifest assets (${options.assetIds.length}): ${options.assetIds.join(', ')}\n`
     : '';
   const hookSchemaLines = emitUnityHookSchemas(options?.hookSchemas ?? [], {
     namespace: options?.hookNamespace ?? 'Ashfox.Hooks',

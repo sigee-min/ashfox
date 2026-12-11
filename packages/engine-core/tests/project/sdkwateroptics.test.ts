@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { generateAllRuntimeSdks, type SdkManifestInput } from '../../src';
+import { generateAllRuntimeSdks } from '../../src';
 import {
   emitShaderCore,
   spliceGeneratedBlocks,
@@ -171,11 +171,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
 
 // 5. Generated Godot/Unity water shaders carry the spec optical defines.
 {
-  const manifest: SdkManifestInput = {
-    name: 'water_optics',
-    assets: [{ id: 'world.demo', kind: 'world', path: 'demo.world.json' }],
-  };
-  const sdks = generateAllRuntimeSdks(manifest);
+  const sdks = generateAllRuntimeSdks(['world.demo']);
   const gd = sdks.godot.find((f) => f.fileName === 'ashfox_world_water.gdshader')!.content;
   const cs = sdks.unity.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
   const triple = (rgb: readonly number[]) =>

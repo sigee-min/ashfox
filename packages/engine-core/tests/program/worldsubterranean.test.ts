@@ -9,7 +9,6 @@ import {
   generateAllRuntimeSdks,
   generateRuntimeSdk,
   parseStructureSource,
-  type SdkManifestInput,
   type StructureSourceUnit,
 } from '../../src';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
@@ -31,7 +30,7 @@ import {
   REPO_ROOT,
   THROUGH_WORLD,
 } from '../support/subworld';
-import { gameWireFixture } from '../support/gamewire';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { compileWithStdLook } from '../support/look';
 
 const testGrammarAndProfiles = (): void => {
@@ -294,10 +293,11 @@ const testThreeUnityGodotSdkQueries = async (): Promise<void> => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sub-sdk-'));
   try {
     const meta = `assets/${prod.id}/${prod.id}.world.json`;
-    const manifest: SdkManifestInput = {
+    const manifest: RuntimeManifestFixture = {
       assets: [{ id: `world.${prod.id}`, kind: 'world', meta }],
     };
-    const threeCode = generateRuntimeSdk('three', manifest)[0]!.content;
+    const assetIds = manifest.assets.map((a) => a.id);
+    const threeCode = generateRuntimeSdk('three', assetIds)[0]!.content;
     const jsCode = compileStrictThree(threeCode, tempDir);
     const mod = { exports: {} as Record<string, unknown> };
     const repoRequire = createRequire(path.join(REPO_ROOT, 'package.json'));
@@ -426,7 +426,7 @@ const testThreeUnityGodotSdkQueries = async (): Promise<void> => {
     world.dispose();
     rt.dispose();
 
-    const all = generateAllRuntimeSdks(manifest);
+    const all = generateAllRuntimeSdks(assetIds);
     const unityCs = all.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
     const unityWater = all.unity.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
     assert.ok(unityCs.includes('SampleVerticalSpanAt') && unityCs.includes('HeightAt('));

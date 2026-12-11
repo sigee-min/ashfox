@@ -3,8 +3,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { generateRuntimeSdk, type SdkManifestInput } from '../../src';
-import { gameWireFixture } from '../support/gamewire';
+import { generateRuntimeSdk } from '../../src';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -28,7 +28,7 @@ interface TestRuntime {
   dispose(): void;
 }
 
-const MANIFEST: SdkManifestInput = {
+const MANIFEST: RuntimeManifestFixture = {
   assets: [
     {
       id: 'biped.guard',
@@ -80,7 +80,10 @@ const MANIFEST: SdkManifestInput = {
 };
 
 const loadSdk = () => {
-  const source = generateRuntimeSdk('three', MANIFEST)[0]!.content;
+  const source = generateRuntimeSdk(
+    'three',
+    MANIFEST.assets.map((asset) => asset.id),
+  )[0]!.content;
   const js = ts.transpileModule(source, {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
@@ -102,7 +105,7 @@ const loadSdk = () => {
         template: { scene: THREE.Object3D; animations: THREE.AnimationClip[] };
         root: THREE.Object3D;
       },
-      asset: SdkManifestInput['assets'][number],
+      asset: RuntimeManifestFixture['assets'][number],
       hooks: undefined,
       ctx: {
         services: {
@@ -118,7 +121,7 @@ const loadSdk = () => {
           retireSounds: () => void;
           retireVfx: () => void;
         };
-        getManifest: () => Promise<SdkManifestInput>;
+        getManifest: () => Promise<RuntimeManifestFixture>;
         baseUrl: undefined;
         spawnChild: (assetId: string) => Promise<TestActor>;
         onDispose: () => void;

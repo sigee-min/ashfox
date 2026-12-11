@@ -46,8 +46,8 @@ const buildGodotShaderConsts = (major: 'v4'): string => {
 
 const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   const major = resolveSdkMajor('godot', options?.major);
-  const manifestComment = options?.manifest
-    ? `# Manifest assets (${options.manifest.assets.length}): ${options.manifest.assets.map((a) => a.id).join(', ')}\n`
+  const manifestComment = options?.assetIds
+    ? `# Manifest assets (${options.assetIds.length}): ${options.assetIds.join(', ')}\n`
     : '';
   const hookSchemaLines = emitGodotHookSchemas(options?.hookSchemas ?? [], {
     ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),

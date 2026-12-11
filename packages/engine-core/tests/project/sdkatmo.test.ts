@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
 import * as THREE from 'three';
-import { generateAllRuntimeSdks, type SdkManifestInput } from '../../src';
+import { generateAllRuntimeSdks } from '../../src';
 import {
   WORLD_ATMO_TUNING,
   WORLD_GRADE_FRAGMENT_GLSL,
@@ -20,15 +20,12 @@ import type {
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
-const MANIFEST: SdkManifestInput = {
-  name: 'atmo_parity',
-  assets: [{ id: 'world.alpine', kind: 'world', path: 'worlds/alpine.world.json' }],
-};
+const ASSET_IDS = ['world.alpine'];
 
 const run = async (): Promise<void> => {
   assert.ok(Object.isFrozen(WORLD_ATMO_TUNING), 'WORLD_ATMO_TUNING must be frozen');
 
-  const sdks = generateAllRuntimeSdks(MANIFEST);
+  const sdks = generateAllRuntimeSdks(ASSET_IDS);
   const threeTs = sdks.three[0]!.content;
   const csRuntime = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
   const csSkyShader = sdks.unity.find((f) => f.fileName === 'AshfoxWorldSky.shader')!.content;

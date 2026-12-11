@@ -11,13 +11,12 @@ import {
   generateAllRuntimeSdks,
   generateRuntimeSdk,
   readDirectoryWorkspace,
-  type SdkManifestInput,
 } from '../../src';
-import { gameWireFixture } from '../support/gamewire';
+import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
-const SAMPLE_MANIFEST: SdkManifestInput = {
+const SAMPLE_MANIFEST: RuntimeManifestFixture = {
   name: 'demo',
   assets: [
     {
@@ -99,8 +98,8 @@ const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
 {
   assert.deepEqual(SDK_TARGETS, ['three', 'unity', 'godot']);
   assert.deepEqual(Object.keys(SDK_GENERATORS), ['three', 'unity', 'godot']);
-  const first = generateAllRuntimeSdks(SAMPLE_MANIFEST);
-  const second = generateAllRuntimeSdks(SAMPLE_MANIFEST);
+  const first = generateAllRuntimeSdks(SAMPLE_MANIFEST.assets.map((asset) => asset.id));
+  const second = generateAllRuntimeSdks(SAMPLE_MANIFEST.assets.map((asset) => asset.id));
   assert.deepEqual(first, second);
   assert.equal(first.three[0]?.fileName, 'ashfox-three.ts');
   assert.match(
@@ -164,11 +163,7 @@ const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
     readDirectoryWorkspace(JSON.stringify({ ...baseCfg, sdk: ['three', 'three'] })),
   );
   assert.throws(() => readDirectoryWorkspace(JSON.stringify({ ...baseCfg, sdk: 'three' })));
-  const worldSdks = generateAllRuntimeSdks({
-    assets: [
-      { id: 'world.demo', kind: 'world', path: 'demo.world.json', model: 'world_horizon.glb' },
-    ],
-  });
+  const worldSdks = generateAllRuntimeSdks(['world.demo']);
   assert.match(worldSdks.three[0]!.content, /loadWorld\(/);
   assert.match(worldSdks.unity[0]!.content, /LoadWorldFromJson\(/);
   assert.match(worldSdks.godot[0]!.content, /func load_world\(/);
@@ -176,7 +171,10 @@ const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
 
 // 3. Compile generated ashfox-three.ts with strict TypeScript (`tsc --noEmit`).
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-three-'));
-const threeSource = generateRuntimeSdk('three', SAMPLE_MANIFEST)[0]!.content;
+const threeSource = generateRuntimeSdk(
+  'three',
+  SAMPLE_MANIFEST.assets.map((asset) => asset.id),
+)[0]!.content;
 const threeFile = path.join(temp, 'ashfox-three.ts');
 fs.writeFileSync(threeFile, threeSource, 'utf8');
 
@@ -448,7 +446,10 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
 
 // 5. Unity C# & Godot 4 GDScript syntax sanity.
 {
-  const unity = generateRuntimeSdk('unity', SAMPLE_MANIFEST);
+  const unity = generateRuntimeSdk(
+    'unity',
+    SAMPLE_MANIFEST.assets.map((asset) => asset.id),
+  );
   const csRuntime = unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
   const csActor = unity.find((f) => f.fileName === 'AshfoxAssetActor.cs')!.content;
   for (const src of [csRuntime, csActor]) {
@@ -462,7 +463,10 @@ const runThreeRuntimeExecutionTest = async (): Promise<void> => {
   assert.match(csActor, /SetDamageState/);
   assert.match(csActor, /Equip\(/);
 
-  const godot = generateRuntimeSdk('godot', SAMPLE_MANIFEST);
+  const godot = generateRuntimeSdk(
+    'godot',
+    SAMPLE_MANIFEST.assets.map((asset) => asset.id),
+  );
   const gdRuntime = godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   const gdActor = godot.find((f) => f.fileName === 'ashfox_actor.gd')!.content;
   assert.match(gdRuntime, /class_name AshfoxRuntime/);

@@ -1,16 +1,15 @@
 import {
-  readGlbAshfoxMeta,
   GAME_WIRE_LIMITS,
   isStreamedSoundVariant,
   type GameSoundVariant,
   type CrowdBatMetadata,
   type ModelColliderSet,
   type ModelDamageStateMeta,
-  type SdkManifestAsset,
 } from '@ashfox/engine-core';
 import { decodeUtf8 } from '@ashfox/internal-contracts';
 import { BuildFailure, type CatalogAsset } from '../bundle/contract';
 import type { IndexedCatalogAssetFiles } from './sourceIndex';
+import type { RuntimeAsset } from './game/contract';
 
 interface CatalogHooksMeta {
   readonly colliders?: ModelColliderSet;
@@ -18,14 +17,6 @@ interface CatalogHooksMeta {
 }
 
 export type SoundVariantMeta = CatalogAsset<'sound'>['metadata']['variants'][number];
-
-interface RuntimeAssetResolveAdapter {
-  readonly readBytes: (path: string) => Uint8Array | undefined;
-  readonly emitAssetPath: (
-    catalogPath: string | undefined,
-    targetName: string,
-  ) => string | undefined;
-}
 
 export const readCatalogHooksMeta = (
   hooksPath: string | undefined,
@@ -53,7 +44,7 @@ export const readCatalogCrowdMeta = (
   sourceFiles: IndexedCatalogAssetFiles,
   readBytes: (path: string) => Uint8Array | undefined,
   emitAssetPath: (catalogPath: string | undefined, targetName: string) => string | undefined,
-): SdkManifestAsset['crowd'] => {
+): Extract<RuntimeAsset, { kind: 'model' }>['crowd'] => {
   if (!sourceFiles.batBinPath || !sourceFiles.batJsonPath) return undefined;
   const binPath = emitAssetPath(sourceFiles.batBinPath, `${sourceId}.bat.bin`);
   const jsonBytes = readBytes(sourceFiles.batJsonPath);
@@ -109,91 +100,5 @@ export const projectSoundVariantBase = (
     frames: variant.frames,
     playback: variant.playback,
     stream: isStreamedSoundVariant(variant.playback.kind, variant.frames, sampleRate),
-  };
-};
-
-const projectSoundSdkAsset = (
-  source: CatalogAsset<'sound'>,
-  sourceFiles: IndexedCatalogAssetFiles,
-  resolve: RuntimeAssetResolveAdapter,
-): SdkManifestAsset => {
-  const variants = source.metadata.variants.map((variant) =>
-    projectSoundVariantBase(
-      variant,
-      resolve.emitAssetPath(sourceFiles.wavPaths.get(variant.id), `${variant.id}.wav`) ?? '',
-    ),
-  );
-  return {
-    id: source.id,
-    kind: 'sound',
-    codec: 'wav',
-    variants,
-    ...(sourceFiles.hooksPath ? { hooks: sourceFiles.hooksPath } : {}),
-  };
-};
-
-const projectWorldSdkAsset = (
-  source: CatalogAsset,
-  sourceFiles: IndexedCatalogAssetFiles,
-): SdkManifestAsset => {
-  const worldJsonPath = sourceFiles.worldMetaPath;
-  const horizonPath =
-    source.files.find((f) => f.path.endsWith('world_horizon.glb'))?.path ?? sourceFiles.glbPath;
-  return {
-    id: source.id,
-    kind: 'world',
-    ...(worldJsonPath ? { path: worldJsonPath, meta: worldJsonPath } : {}),
-    ...(horizonPath ? { model: horizonPath } : {}),
-  };
-};
-
-const readCatalogGlbMeta = (
-  source: CatalogAsset,
-  sourceFiles: IndexedCatalogAssetFiles,
-  readBytes: (path: string) => Uint8Array | undefined,
-): { readonly rig?: SdkManifestAsset['rig']; readonly armor?: SdkManifestAsset['armor'] } => {
-  if (source.kind !== 'model' || !sourceFiles.glbPath) return {};
-  const glbBytes = readBytes(sourceFiles.glbPath);
-  return glbBytes ? readGlbAshfoxMeta(glbBytes) : {};
-};
-
-/** Single canonical CatalogAsset -> RuntimeManifestAsset projector shared by game packs and runtime SDKs. */
-export const projectCatalogRuntimeAsset = (
-  bindingId: string,
-  source: CatalogAsset,
-  sourceFiles: IndexedCatalogAssetFiles,
-  resolve: RuntimeAssetResolveAdapter,
-): SdkManifestAsset | null => {
-  if (source.kind === 'pack') return null;
-  if (source.kind === 'world') return projectWorldSdkAsset(source, sourceFiles);
-  if (source.kind === 'sound') return projectSoundSdkAsset(source, sourceFiles, resolve);
-  if (source.kind === 'sprite') {
-    const image = resolve.emitAssetPath(sourceFiles.pngPath, `${source.id}.png`);
-    return { id: bindingId, kind: 'sprite', ...(image ? { image } : {}) };
-  }
-  const model = resolve.emitAssetPath(sourceFiles.glbPath, `${source.id}.glb`);
-  const meta = resolve.emitAssetPath(sourceFiles.structureMetaPath, `${source.id}.structure.json`);
-  const vfxSpec = resolve.emitAssetPath(sourceFiles.vfxSpecPath, `${source.id}.vfx.json`);
-  const hooksMeta = readCatalogHooksMeta(sourceFiles.hooksPath, resolve.readBytes);
-  const crowd = readCatalogCrowdMeta(
-    source.id,
-    sourceFiles,
-    resolve.readBytes,
-    resolve.emitAssetPath,
-  );
-  const glbMeta = readCatalogGlbMeta(source, sourceFiles, resolve.readBytes);
-  const clips = source.kind === 'model' ? source.metadata.clips : undefined;
-  return {
-    id: bindingId,
-    kind: source.kind,
-    ...(model ? { model } : {}),
-    ...(meta ? { meta } : {}),
-    ...(vfxSpec ? { vfxSpec } : {}),
-    ...(sourceFiles.hooksPath ? { hooks: sourceFiles.hooksPath } : {}),
-    ...(clips ? { clips } : {}),
-    ...(hooksMeta.colliders !== undefined ? { colliders: hooksMeta.colliders } : {}),
-    ...(hooksMeta.damageState !== undefined ? { damageState: hooksMeta.damageState } : {}),
-    ...glbMeta,
-    ...(crowd ? { crowd } : {}),
   };
 };

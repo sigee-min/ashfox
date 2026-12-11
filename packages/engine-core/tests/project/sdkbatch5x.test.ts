@@ -1,14 +1,9 @@
 import assert from 'node:assert/strict';
-import { generateAllRuntimeSdks, type SdkManifestInput } from '../../src';
+import { generateAllRuntimeSdks } from '../../src';
 
-const MANIFEST: SdkManifestInput = {
-  name: 'batch5x',
-  assets: [
-    { id: 'world.demo', kind: 'world', path: 'worlds/demo.world.json', model: 'world_horizon.glb' },
-  ],
-};
+const ASSET_IDS = ['world.demo'];
 
-const sdks = generateAllRuntimeSdks(MANIFEST);
+const sdks = generateAllRuntimeSdks(ASSET_IDS);
 const cs = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
 const gd = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
 
