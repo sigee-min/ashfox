@@ -129,11 +129,11 @@ const BR_SCHEMAS: readonly HookSchemaDecl[] = [
   assert.match(gdContent, /class AshfoxHooks:/);
   assert.match(gdContent, /class GameWorldLootSpawn:/);
   assert.match(gdContent, /enum Tier \{ COMMON, RARE, EPIC \}/);
-  assert.match(gdContent, /@export_range\(0, 1\)/);
-  assert.match(gdContent, /@export var chance: float = 0\.65/);
+  assert.match(gdContent, /@export_range\(0, 1\)\n\s+var chance: float = 0\.65/);
   assert.match(gdContent, /var prefab: Variant = null/);
-  assert.match(gdContent, /@export_range\(1, 10, 1\)/);
+  assert.match(gdContent, /@export_range\(1, 10, 1\)\n\s+var priority: int = 5/);
   assert.match(gdContent, /@export var event: bool = true/);
+  assert.doesNotMatch(gdContent, /@export_range\([^)]*\)\n\s*@export\b/);
 
   // Reversed schema and field order must yield byte-identical SDK files.
   const reversedSchemas: readonly HookSchemaDecl[] = [

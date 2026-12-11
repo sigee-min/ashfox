@@ -231,7 +231,7 @@ const selectRepeatingBatchKeys = (
   for (const key of repeatingKeys) {
     const b = fullBatches.get(key);
     if (!b || b.indices.length === 0) continue;
-    const saved = countMultiQuadSavings(b);
+    const saved = countMultiQuadSavings(b.uvs.subarray());
     if (saved >= MIN_REPEATING_QUAD_SAVINGS) ranked.push({ key, saved, id: b.textureId });
   }
   ranked.sort((a, b) => b.saved - a.saved || compareText(a.id, b.id));
@@ -368,12 +368,13 @@ export const packStructureBatches = (
     tileTextureCache,
     atlasPrefix,
   );
+  const originY = grid.originY ?? 0;
   const batches = [...atlasBatches, ...plan.repeatingBatches, ...plan.activeSpecial]
     .map((batch): StructureBakedBatch => ({
       layer: batch.layer,
       ...(role === 'interior' ? { role } : {}),
       textureId: batch.textureId,
-      ...finalizeMeshBatchBuffers(batch),
+      ...finalizeMeshBatchBuffers(batch, originY),
     }))
     .sort((a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId));
   return { batches, textures };
