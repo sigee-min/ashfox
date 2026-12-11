@@ -14,11 +14,9 @@ import {
   emitPartition,
   emitRailing,
   pushBox,
-  pushZone,
   type AlcoveCarveSpec,
   type B6,
   type VolCtx,
-  type VolumeZoneSurface,
 } from './volumeOps';
 import { resolveShellTiles } from './shell';
 import { emitFloorZonePattern } from './shellFloor';
@@ -31,8 +29,6 @@ import {
 
 interface InteriorVolumeResult {
   readonly boxes: readonly SubVoxelBoxIR[];
-  readonly zone_surfaces: readonly VolumeZoneSurface[];
-  readonly alcove_carves: readonly IntVec3[];
   readonly alcove_carve_specs: readonly AlcoveCarveSpec[];
   readonly doorway_clearances: readonly IntVec3[];
   readonly sunken_cells: readonly IntVec3[];
@@ -155,7 +151,6 @@ const emitPlatformOrSunken = (c: VolCtx, spec: PlatformVolumeSpec): void => {
       surfY,
       spec.railing,
     );
-  pushZone(c, spec.id, spec.kind, ox, ox + w - 1, oz, oz + d - 1, surfY);
 };
 
 const emitMezzanineSupports = (
@@ -179,14 +174,8 @@ const emitMezzanine = (c: VolCtx, spec: MezzanineVolumeSpec): void => {
   const iy0 = c.room.bounds_from[1] + 1;
   const yOff = resolveMezzanineYOffset(c.room, spec.y_offset_b);
   const [deckTop, deckBot] = [(iy0 + yOff) * U, (iy0 + yOff) * U - 4];
-  const rect = resolveMezzanineRect(c.room, spec);
-  const [ox0, ox1, oz0, oz1] = [rect.ox, rect.ox + rect.w - 1, rect.oz, rect.oz + rect.d - 1];
-  const r: readonly [number, number, number, number] = [
-    ox0 * U,
-    oz0 * U,
-    (ox1 + 1) * U,
-    (oz1 + 1) * U,
-  ];
+  const { ox, oz, w, d } = resolveMezzanineRect(c.room, spec);
+  const r = [ox * U, oz * U, (ox + w) * U, (oz + d) * U] as const;
   pushBox(
     c,
     `mez_${spec.id}_dk`,
@@ -203,7 +192,6 @@ const emitMezzanine = (c: VolCtx, spec: MezzanineVolumeSpec): void => {
     : [rPos, r[1], rPos + 2, r[3]];
   emitRailing(c, `mez_${spec.id}_rl`, railR, deckTop, spec.railing);
   emitMezzanineSupports(c, spec, r, rPos, iy0 * U, deckBot);
-  pushZone(c, spec.id, 'mezzanine', ox0, ox1, oz0, oz1, deckTop);
 };
 
 /** Generates sculpted spatial volumes (platform, sunken, mezzanine, open_truss, alcove, partition). */
@@ -215,8 +203,6 @@ export const buildSculptedVolumes = (
     room,
     tile: ARCH_TIMBER[room.style_dna.arch],
     boxes: [],
-    zones: [],
-    carves: [],
     carveSpecs: [],
     doorways: [],
     sunken: [],
@@ -230,8 +216,6 @@ export const buildSculptedVolumes = (
   }
   return {
     boxes: c.boxes,
-    zone_surfaces: c.zones,
-    alcove_carves: c.carves,
     alcove_carve_specs: c.carveSpecs,
     doorway_clearances: c.doorways,
     sunken_cells: c.sunken,

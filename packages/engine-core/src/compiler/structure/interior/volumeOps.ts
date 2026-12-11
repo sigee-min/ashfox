@@ -25,16 +25,6 @@ import {
 } from './shellTrim';
 import { resolvePartitionSpan } from './zoneRect';
 
-export interface VolumeZoneSurface {
-  readonly id: string;
-  readonly kind: 'platform' | 'sunken' | 'mezzanine';
-  readonly x0_b: number;
-  readonly x1_b: number;
-  readonly z0_b: number;
-  readonly z1_b: number;
-  readonly surface_y_16: number;
-}
-
 export interface AlcoveCarveSpec {
   readonly pos: IntVec3;
   readonly wall: CardinalFacing;
@@ -45,8 +35,6 @@ export interface VolCtx {
   readonly room: InteriorRoomInput;
   readonly tile: string;
   readonly boxes: SubVoxelBoxIR[];
-  readonly zones: VolumeZoneSurface[];
-  readonly carves: IntVec3[];
   readonly carveSpecs: AlcoveCarveSpec[];
   readonly doorways: IntVec3[];
   readonly sunken: IntVec3[];
@@ -77,27 +65,6 @@ export const pushBox = (
     layer,
     semantic_tag: tag,
     ...(zone ? { zone_id: zone } : {}),
-  });
-};
-
-export const pushZone = (
-  c: VolCtx,
-  id: string,
-  kind: VolumeZoneSurface['kind'],
-  x0: number,
-  x1: number,
-  z0: number,
-  z1: number,
-  surfaceY: number,
-): void => {
-  c.zones.push({
-    id,
-    kind,
-    x0_b: x0,
-    x1_b: x1,
-    z0_b: z0,
-    z1_b: z1,
-    surface_y_16: surfaceY,
   });
 };
 
@@ -298,10 +265,7 @@ export const emitAlcove = (
     emitProjectedAlcove(c, spec, frame, u0, u1, y0, y1);
     return;
   }
-  for (const carve of alcoveCarveCells(geometry)) {
-    c.carves.push(carve.pos);
-    c.carveSpecs.push(carve);
-  }
+  for (const carve of alcoveCarveCells(geometry)) c.carveSpecs.push(carve);
   const [d0, d1] = projectInwardSpan(frame, -depth, 0);
   const [bk0, bk1] = projectInwardSpan(frame, -depth, -depth + 2);
   const [bTile, bLayer] = ALCOVE_TILE[spec.alcove_kind] ?? [c.tile, 'opaque'];

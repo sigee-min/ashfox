@@ -176,8 +176,11 @@ const testProjectedDisplayObstruction = (): void => {
         ],
       };
       // A thin wall gets a projected niche, not a carved recess.
-      const { boxes, alcove_carves } = buildSculptedVolumes(room, new Map([['display', false]]));
-      assert.deepEqual(alcove_carves, []);
+      const { boxes, alcove_carve_specs } = buildSculptedVolumes(
+        room,
+        new Map([['display', false]]),
+      );
+      assert.deepEqual(alcove_carve_specs, []);
       assert.ok(
         boxes.some((b) => b.id === 'alc_display_bk' && b.layer === 'opaque'),
         wall,
@@ -198,6 +201,35 @@ const testProjectedDisplayObstruction = (): void => {
       blocked.circulation.clear_path_cells.some(([cx, , cz]) => cx === x - dx && cz === z - dz),
     );
   }
+};
+
+const testClippedAlcoveCarveSpecs = (): void => {
+  const edge = {
+    id: 'edge',
+    kind: 'alcove',
+    alcove_kind: 'display',
+    wall: 'east',
+    at_u: 8,
+    width_b: 2,
+    height_b: 2,
+    y_offset_16: 56,
+    depth_16: 6,
+  } as const;
+  const result = buildSculptedVolumes({
+    ...BASE_ROOM,
+    volumes: [edge, { ...edge, id: 'outside', at_u: 9 }],
+  });
+  assert.deepEqual(Object.keys(result).sort(), [
+    'alcove_carve_specs',
+    'boxes',
+    'doorway_clearances',
+    'sunken_cells',
+  ]);
+  assert.deepEqual(result.alcove_carve_specs, [{ pos: [10, 4, 9], wall: 'east', depth_16: 6 }]);
+  assert.deepEqual(
+    result.boxes.map((box) => box.id),
+    ['alc_edge_bk', 'alc_edge_lt'],
+  );
 };
 
 const testDoorApertureObstruction = (): void => {
@@ -238,4 +270,5 @@ const testDoorApertureObstruction = (): void => {
 testWindowApertureAndCeilingClearance();
 testWideStationAndStoryAccess();
 testProjectedDisplayObstruction();
+testClippedAlcoveCarveSpecs();
 testDoorApertureObstruction();
