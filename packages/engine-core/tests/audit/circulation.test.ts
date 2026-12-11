@@ -103,6 +103,7 @@ const circulationGate = (grid: StructureGrid) =>
     0,
     { size: grid.size, sky: new Uint8Array(grid.voxels.length) },
     { batches: [], textures: {}, instances: [], rawFaceCount: 0, mergedQuadCount: 0 },
+    [],
   ).hardGates.find((gate) => gate.id === 'playable_circulation');
 
 const hall = room('hall', [1, 0, 1], [6, 4, 5], 3, true);
