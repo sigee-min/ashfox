@@ -24,7 +24,7 @@ const unitySection = (source: string, tag: string, label: string): string =>
   extractMarkedSection(source, `// @ashfox:${tag}-start`, `// @ashfox:${tag}-end`, label);
 
 const injectMarker = (source: string, marker: string, insertion: string): string =>
-  source.replace(marker, insertion);
+  source.replaceAll(marker, insertion);
 
 const applyNamespaceAndBanner = (source: string, ns: string, banner: string): string => {
   const renamed =

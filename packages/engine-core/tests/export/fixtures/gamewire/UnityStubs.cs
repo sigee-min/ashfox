@@ -194,7 +194,9 @@ namespace UnityEngine
         public static float Repeat(float a,float b)=>a-MathF.Floor(a/b)*b; public static float Acos(float a)=>MathF.Acos(a); public static float Atan2(float a,float b)=>MathF.Atan2(a,b);
         public static int NextPowerOfTwo(int n){int v=1;while(v<n)v*=2;return v;}
         public static bool Approximately(float a,float b)=>MathF.Abs(a-b)<1e-6;
+        public static float GammaToLinearSpace(float value)=>value<=0.04045f?value/12.92f:MathF.Pow((value+0.055f)/1.055f,2.4f);
     }
+    public enum ColorSpace {Uninitialized=-1,Gamma=0,Linear=1}
     public struct Color
     {
         public float r,g,b,a; public Color(float r,float g,float b,float a=1){this.r=r;this.g=g;this.b=b;this.a=a;}
@@ -234,7 +236,56 @@ namespace UnityEngine
     public class RenderTexture : Texture {public RenderTexture(int w,int h,int depth,RenderTextureFormat format){width=w;height=h;} public bool useMipMap,autoGenerateMips;public void Create(){} public void Release(){}}
     public class Shader : Object {
         static readonly Dictionary<string,Shader> shaders=new();
+        readonly List<(string Name,ShaderPropertyFlags Flags)> props=new();
+        readonly List<(bool IsUrp,bool IsSurface,bool HasUrpForward)> subShaders=new();
         public static Shader Find(string name){if(!shaders.TryGetValue(name,out var sh))shaders[name]=sh=new Shader{name=name};return sh;}
+        public void DefineProperty(string propName,ShaderPropertyFlags flags=ShaderPropertyFlags.None){
+            int i=FindPropertyIndex(propName);
+            if(i>=0)props[i]=(propName,flags); else props.Add((propName,flags));
+        }
+        public int FindPropertyIndex(string propName)=>props.FindIndex(p=>p.Name==propName);
+        public ShaderPropertyFlags GetPropertyFlags(int index)=>index>=0 && index<props.Count?props[index].Flags:ShaderPropertyFlags.None;
+        public float ResolveShaderInputFloat(string propName,float raw){
+            int i=FindPropertyIndex(propName);
+            return QualitySettings.activeColorSpace==ColorSpace.Linear && i>=0 && (props[i].Flags & ShaderPropertyFlags.Gamma)!=0
+                ? Mathf.GammaToLinearSpace(raw) : raw;
+        }
+        public bool HasCompatiblePass(bool isUrp)=>isUrp
+            ? subShaders.Any(s=>s.IsUrp && !s.IsSurface && s.HasUrpForward)
+            : subShaders.Any(s=>!s.IsUrp);
+        public static Shader RegisterSource(string source){
+            var m=System.Text.RegularExpressions.Regex.Match(source,@"Shader\s+""([^""]+)""");
+            if(!m.Success)throw new InvalidOperationException("Invalid shader source");
+            var sh=Find(m.Groups[1].Value);
+            sh.props.Clear();sh.subShaders.Clear();
+            static string ExtractBlock(string text,int braceStart){
+                int depth=0;
+                for(int i=braceStart;i<text.Length;i++){
+                    if(text[i]=='{')depth++;
+                    else if(text[i]=='}' && --depth==0)return text.Substring(braceStart+1,i-braceStart-1);
+                }
+                throw new InvalidOperationException("Unbalanced shader block");
+            }
+            var pm=System.Text.RegularExpressions.Regex.Match(source,@"\bProperties\s*\{");
+            if(pm.Success){
+                var body=ExtractBlock(source,pm.Index+pm.Length-1);
+                foreach(var line in body.Split('\n')){
+                    var l=System.Text.RegularExpressions.Regex.Match(line,@"^\s*((?:\[[^\]]+\]\s*)*)([A-Za-z_]\w*)\s*\(");
+                    if(!l.Success)continue;
+                    var flags=System.Text.RegularExpressions.Regex.IsMatch(l.Groups[1].Value,@"\[Gamma\]")
+                        ? ShaderPropertyFlags.Gamma : ShaderPropertyFlags.None;
+                    sh.DefineProperty(l.Groups[2].Value,flags);
+                }
+            }
+            foreach(System.Text.RegularExpressions.Match sm in System.Text.RegularExpressions.Regex.Matches(source,@"\bSubShader\s*\{")){
+                var body=ExtractBlock(source,sm.Index+sm.Length-1);
+                bool isUrp=System.Text.RegularExpressions.Regex.IsMatch(body,@"""RenderPipeline""\s*=\s*""UniversalPipeline""");
+                bool isSurface=System.Text.RegularExpressions.Regex.IsMatch(body,@"#pragma\s+surface\b");
+                bool hasUrpForward=System.Text.RegularExpressions.Regex.IsMatch(body,@"""LightMode""\s*=\s*""UniversalForward""");
+                sh.subShaders.Add((isUrp,isSurface,hasUrpForward));
+            }
+            return sh;
+        }
         public static void SetGlobalFloat(string k,float v){} public static void SetGlobalTexture(string k,Texture v){} public static void SetGlobalVector(string k,Vector4 v){} public static void SetGlobalVectorArray(string k,Vector4[] v){} public static void SetGlobalColor(string k,Color v){} public static void SetGlobalMatrix(string k,Matrix4x4 v){}
     }
     public class Material : Object
@@ -308,7 +359,7 @@ namespace UnityEngine
         public Matrix4x4 worldToCameraMatrix,projectionMatrix;
         public void CopyFrom(Camera c){} public Matrix4x4 CalculateObliqueMatrix(Vector4 p)=>Matrix4x4.identity;public void Render(){}
     }
-    public static class QualitySettings {public static float lodBias=1;public static int maximumLODLevel=0,shadowCascades;public static float shadowDistance,shadowCascade2Split;}
+    public static class QualitySettings {public static float lodBias=1;public static int maximumLODLevel=0,shadowCascades;public static float shadowDistance,shadowCascade2Split;public static ColorSpace activeColorSpace=ColorSpace.Linear;}
     public static class Graphics {
         public record Draw(Mesh Mesh,int SubMesh,Material Material,Matrix4x4[] Matrices,Dictionary<string,object> Properties,Camera Camera);
         public static List<Draw> Draws=new();
@@ -354,6 +405,7 @@ namespace UnityEngine
 namespace UnityEngine.Rendering
 {
     public static class GraphicsSettings {public static Object currentRenderPipeline;public static bool useScriptableRenderPipelineBatching;}
+    [Flags] public enum ShaderPropertyFlags {None=0,HideInInspector=1,PerRendererData=2,NoScaleOffset=4,Normal=8,HDR=16,Gamma=32,NonModifiableTextureData=64,MainTexture=128,MainColor=256}
     public enum ShadowCastingMode {Off,On,TwoSided,ShadowsOnly}
     public enum RenderQueue {Geometry=2000,AlphaTest=2450,Transparent=3000}
     public enum BlendMode {Zero,One,DstColor,SrcColor,OneMinusDstColor,SrcAlpha,OneMinusSrcColor,DstAlpha,OneMinusDstAlpha,SrcAlphaSaturate,OneMinusSrcAlpha}

@@ -261,7 +261,7 @@ export const checkNativeWetBinding = (): void => {
     if (framework) {
       // Compile the complete generated SDK (actual core + v6 adapter), not extracted snippets.
       for (const file of generateRuntimeSdk('unity'))
-        if (file.fileName.endsWith('.cs'))
+        if (file.fileName.endsWith('.cs') || file.fileName.endsWith('.shader'))
           fs.writeFileSync(path.join(dir, file.fileName), file.content);
       fs.copyFileSync(path.join(fixtureDir, 'UnityStubs.cs'), path.join(dir, 'UnityStubs.cs'));
       fs.writeFileSync(

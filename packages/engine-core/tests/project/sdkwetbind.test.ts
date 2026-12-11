@@ -251,6 +251,13 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
     csLeaf,
     /o\.Normal = normalize\(lerp\(o\.Normal, flatTanN, saturate\(puddleMask \* ASHFOX_WET_NORMAL_FLATTEN\)\)\);/,
   );
+  assert.match(
+    csLeaf,
+    /Tags\s*\{\s*"RenderPipeline"="UniversalPipeline"[\s\S]*?Tags\s*\{\s*"LightMode"="UniversalForward"\s*\}[\s\S]*?#pragma vertex vertUrp/,
+  );
+  assert.doesNotMatch(csLeaf, /@ashfox:tuning/);
+  const csRuntime = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
+  assert.match(csRuntime, /ShaderPropertyFlags\.Gamma[\s\S]*?Mathf\.GammaToLinearSpace/);
   assert.match(csCrowd, /o\.vSkyExposure = saturate\(st\.z\);/);
 
   const core = `${readRepo('library/sdk/shader-core/noise.core.glsl')}\n${readRepo('library/sdk/shader-core/wetness.core.glsl')}`;

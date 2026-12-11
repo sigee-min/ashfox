@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using Ashfox.Runtime;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 static void Check(bool result, string message)
 {
@@ -262,6 +263,9 @@ Check(dryA==VerifyActor(actorA,actorOriginal,.8f,0) && dryB==VerifyActor(actorB,
 VerifyActor(armorA,armorOriginal,.8f,0);VerifyActor(armorB,armorOriginal,.4f,1);
 Check(!actorOriginal.HasProperty("_AshfoxEntitySurfaceWetness")&&!armorOriginal.HasProperty("_AshfoxEntitySurfaceWetness"),"prefab materials untouched");
 // glTFast uses G/B metallic-roughness, XYZ normals and per-texture UV bindings.
+Shader.RegisterSource(File.ReadAllText("AshfoxWorldLeafBlock.shader"));
+Shader.Find("glTF/PbrMetallicRoughness").DefineProperty("metallicFactor", ShaderPropertyFlags.Gamma);
+Shader.Find("Shader Graphs/glTF-pbrMetallicRoughness").DefineProperty("metallicFactor", ShaderPropertyFlags.None);
 var gltfTextures = new[] {
     ("baseColorTexture", "_MainTex"),
     ("metallicRoughnessTexture", "_MetallicGlossMap"),
@@ -269,9 +273,9 @@ var gltfTextures = new[] {
     ("occlusionTexture", "_OcclusionMap"),
     ("emissiveTexture", "_EmissionMap"),
 };
-Material GltfPbr(bool transparent)
+Material GltfPbr(bool transparent, string shaderName = null, float metallicFactor = .5f)
 {
-    var shaderName = transparent ? "glTF/PbrMetallicRoughness" : "Shader Graphs/glTF-pbrMetallicRoughness";
+    shaderName ??= transparent ? "glTF/PbrMetallicRoughness" : "Shader Graphs/glTF-pbrMetallicRoughness";
     var mat = new Material(Shader.Find(shaderName)) { name = "imported glTF PBR", renderQueue = transparent ? 3000 : 2450 };
     if (!transparent)
     {
@@ -289,7 +293,7 @@ Material GltfPbr(bool transparent)
     }
     mat.SetColor("baseColorFactor", new Color(.6f,.4f,.8f,.7f));
     mat.SetColor("emissiveFactor", new Color(.2f,.15f,.65f));
-    mat.SetFloat("metallicFactor", .79f);
+    mat.SetFloat("metallicFactor", metallicFactor);
     mat.SetFloat("roughnessFactor", .37f);
     mat.SetFloat("normalTexture_scale", .84f);
     mat.SetFloat("occlusionTexture_strength", .46f);
@@ -301,12 +305,13 @@ Material GltfPbr(bool transparent)
     mat.SetOverrideTag("RenderType", transparent ? "Transparent" : "TransparentCutout");
     return mat;
 }
-void VerifyGltfActor(AshfoxAssetActor actor, Material original, float wetness, float exposure)
+void VerifyGltfActor(AshfoxAssetActor actor, Material original, float wetness, float exposure, bool isUrp)
 {
     var mat = actor.GetComponent<MeshRenderer>().sharedMaterial;
     Check(mat != original && mat.shader.name == "Ashfox/WorldLeafBlock" &&
+        mat.shader.HasCompatiblePass(isUrp) &&
         mat.GetFloat("_ActorGltfPbr") == 1 && mat.GetFloat("_ActorHasMetallicMap") == 1 &&
-        mat.GetFloat("_ActorHasNormalMap") == 1, "glTFast actor uses its PBR channel layout");
+        mat.GetFloat("_ActorHasNormalMap") == 1, "glTFast actor uses a pipeline-compatible PBR shader");
     foreach (var (source, target) in gltfTextures)
     {
         var rotation = original.GetVector(source + "_Rotation");
@@ -316,8 +321,12 @@ void VerifyGltfActor(AshfoxAssetActor actor, Material original, float wetness, f
             mat.GetTextureOffset(target).Equals(original.GetTextureOffset(source)) &&
             mat.GetVector(target + "_ActorUv").Equals(uv), "glTFast texture and UV binding: " + source);
     }
+    float expectedMetallicInput = original.shader.ResolveShaderInputFloat("metallicFactor", original.GetFloat("metallicFactor"));
+    float actualMetallicInput = mat.shader.ResolveShaderInputFloat("_Metallic", mat.GetFloat("_Metallic"));
+    Check(Math.Abs(actualMetallicInput - expectedMetallicInput) < 1e-5f,
+        $"glTFast shader-input metallic preserved (expected {expectedMetallicInput}, got {actualMetallicInput})");
     foreach (var (source, target) in new[] {
-        ("metallicFactor", "_Metallic"), ("roughnessFactor", "_ActorRoughness"), ("alphaCutoff", "_Cutoff"),
+        ("roughnessFactor", "_ActorRoughness"), ("alphaCutoff", "_Cutoff"),
         ("normalTexture_scale", "_BumpScale"), ("occlusionTexture_strength", "_OcclusionStrength"), ("_CullMode", "_Cull"),
         ("_SrcBlend", "_SrcBlend"), ("_DstBlend", "_DstBlend"), ("_ZWrite", "_ZWrite"),
     })
@@ -329,17 +338,43 @@ void VerifyGltfActor(AshfoxAssetActor actor, Material original, float wetness, f
     Check(mat.GetFloat("_AshfoxEntitySurfaceWetness") == wetness && mat.GetFloat("_AshfoxEntitySkyExposure") == exposure,
         "glTFast actor/equipment receives owning-world wetness");
 }
-var gltfActorMat = GltfPbr(false);
-var gltfEquipmentMat = GltfPbr(true);
+// URP + Linear project with glTFast Shader Graph materials: wet shader must have a compatible URP pass and keep linear 0.5 metallic.
+GraphicsSettings.currentRenderPipeline = new UnityEngine.Object { name = "URP" };
+QualitySettings.activeColorSpace = ColorSpace.Linear;
+var gltfUrpActorMat = GltfPbr(false, "Shader Graphs/glTF-pbrMetallicRoughness", .5f);
+var gltfUrpEquipMat = GltfPbr(true, "Shader Graphs/glTF-pbrMetallicRoughness", .5f);
 worldB.SetWetness(surfaceWetness: 0);
-var gltfActor = runtime.Spawn("gltf_actor", Prefab(gltfActorMat, true), worldB, new Vector3(10, 1, 8), Quaternion.identity);
-var gltfEquipment = gltfActor.Equip("chest", Prefab(gltfEquipmentMat, false), "gltf_equipment");
-VerifyGltfActor(gltfActor, gltfActorMat, 0, 1);
-VerifyGltfActor(gltfEquipment, gltfEquipmentMat, 0, 1);
+var gltfUrpActor = runtime.Spawn("gltf_urp_actor", Prefab(gltfUrpActorMat, true), worldB, new Vector3(10, 1, 8), Quaternion.identity);
+var gltfUrpEquip = gltfUrpActor.Equip("chest", Prefab(gltfUrpEquipMat, false), "gltf_urp_equipment");
+VerifyGltfActor(gltfUrpActor, gltfUrpActorMat, 0, 1, isUrp: true);
+VerifyGltfActor(gltfUrpEquip, gltfUrpEquipMat, 0, 1, isUrp: true);
+Check(Math.Abs(gltfUrpActor.GetComponent<MeshRenderer>().sharedMaterial.GetFloat("_Metallic") - .5f) < 1e-5f, "URP Shader Graph non-Gamma metallic stays 0.5");
 worldB.SetWetness(surfaceWetness: .4f);
 runtime.Update(0f);
-VerifyGltfActor(gltfActor, gltfActorMat, .4f, 1);
-VerifyGltfActor(gltfEquipment, gltfEquipmentMat, .4f, 1);
-Check(!gltfActorMat.HasProperty("_AshfoxEntitySkyExposure") && !gltfEquipmentMat.HasProperty("_AshfoxEntitySkyExposure"),
+VerifyGltfActor(gltfUrpActor, gltfUrpActorMat, .4f, 1, isUrp: true);
+VerifyGltfActor(gltfUrpEquip, gltfUrpEquipMat, .4f, 1, isUrp: true);
+
+// Built-in + Linear project with [Gamma] glTF/PbrMetallicRoughness: shader input for 0.5 must be ~0.21404114, not raw 0.5.
+GraphicsSettings.currentRenderPipeline = null;
+QualitySettings.activeColorSpace = ColorSpace.Linear;
+var gltfBuiltinLinearMat = GltfPbr(true, "glTF/PbrMetallicRoughness", .5f);
+worldB.SetWetness(surfaceWetness: 0);
+var gltfBuiltinLinearActor = runtime.Spawn("gltf_builtin_linear", Prefab(gltfBuiltinLinearMat, false), worldB, new Vector3(10, 1, 8), Quaternion.identity);
+VerifyGltfActor(gltfBuiltinLinearActor, gltfBuiltinLinearMat, 0, 1, isUrp: false);
+float builtinLinearMetallic = gltfBuiltinLinearActor.GetComponent<MeshRenderer>().sharedMaterial.GetFloat("_Metallic");
+Check(Math.Abs(builtinLinearMetallic - Mathf.GammaToLinearSpace(.5f)) < 1e-5f && builtinLinearMetallic < .25f,
+    "Built-in glTFast [Gamma] metallicFactor 0.5 converts to linear ~0.214 at shader input");
+
+// Built-in + Gamma project with [Gamma] glTF/PbrMetallicRoughness: shader input for 0.5 stays 0.5.
+QualitySettings.activeColorSpace = ColorSpace.Gamma;
+var gltfBuiltinGammaMat = GltfPbr(true, "glTF/PbrMetallicRoughness", .5f);
+var gltfBuiltinGammaActor = runtime.Spawn("gltf_builtin_gamma", Prefab(gltfBuiltinGammaMat, false), worldB, new Vector3(10, 1, 8), Quaternion.identity);
+VerifyGltfActor(gltfBuiltinGammaActor, gltfBuiltinGammaMat, 0, 1, isUrp: false);
+Check(Math.Abs(gltfBuiltinGammaActor.GetComponent<MeshRenderer>().sharedMaterial.GetFloat("_Metallic") - .5f) < 1e-5f,
+    "Built-in glTFast [Gamma] metallicFactor 0.5 stays 0.5 in Gamma color space");
+QualitySettings.activeColorSpace = ColorSpace.Linear;
+
+Check(!gltfUrpActorMat.HasProperty("_AshfoxEntitySkyExposure") && !gltfUrpEquipMat.HasProperty("_AshfoxEntitySkyExposure") &&
+    !gltfBuiltinLinearMat.HasProperty("_AshfoxEntitySkyExposure") && !gltfBuiltinGammaMat.HasProperty("_AshfoxEntitySkyExposure"),
     "glTFast prefab materials untouched");
 Console.WriteLine("ASHFOX_NATIVE_WET_OK");

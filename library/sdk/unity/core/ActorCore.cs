@@ -241,7 +241,7 @@ namespace Ashfox.Runtime
             target.SetFloat("_ActorHasMetallicMap", hasMetallic ? 1f : 0f);
             target.SetFloat("_ActorGltfPbr", 1f);
             target.SetColor("_Color", source.GetColor("baseColorFactor"));
-            target.SetFloat("_Metallic", source.GetFloat("metallicFactor"));
+            target.SetFloat("_Metallic", AshfoxCrowdDrawAdapter.ResolveMetallicFactor(source, "metallicFactor"));
             target.SetFloat("_ActorRoughness", source.GetFloat("roughnessFactor"));
             if (source.HasProperty("normalTexture_scale")) target.SetFloat("_BumpScale", source.GetFloat("normalTexture_scale"));
             if (source.HasProperty("occlusionTexture_strength")) target.SetFloat("_OcclusionStrength", source.GetFloat("occlusionTexture_strength"));
@@ -259,6 +259,7 @@ namespace Ashfox.Runtime
             target.SetFloat("_ActorHasNormalMap", hasNormal ? 1f : 0f);
             target.SetFloat("_ActorHasMetallicMap", hasMetallic ? 1f : 0f);
             if (source.HasProperty("_BaseColor")) target.SetColor("_Color", source.GetColor("_BaseColor"));
+            if (source.HasProperty("_Metallic")) target.SetFloat("_Metallic", AshfoxCrowdDrawAdapter.ResolveMetallicFactor(source, "_Metallic"));
             if (source.HasProperty("_Smoothness")) target.SetFloat("_Glossiness", source.GetFloat("_Smoothness"));
             if (source.HasProperty("_SmoothnessTextureChannel")) target.SetFloat("_ActorSmoothnessAlbedo", source.GetFloat("_SmoothnessTextureChannel"));
         }

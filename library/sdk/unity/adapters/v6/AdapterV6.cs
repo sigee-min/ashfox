@@ -19,6 +19,16 @@
 
         public static void DrawInstancedBatch(Mesh mesh, int subMesh, Material material, Matrix4x4[] matrices, int count) =>
             Graphics.DrawMeshInstanced(mesh, subMesh, material, matrices, count);
+
+        public static float ResolveMetallicFactor(Material source, string propertyName)
+        {
+            float value = source.GetFloat(propertyName);
+            if (QualitySettings.activeColorSpace != ColorSpace.Linear || source.shader == null) return value;
+            int idx = source.shader.FindPropertyIndex(propertyName);
+            if (idx >= 0 && (source.shader.GetPropertyFlags(idx) & UnityEngine.Rendering.ShaderPropertyFlags.Gamma) != 0)
+                return Mathf.GammaToLinearSpace(value);
+            return value;
+        }
     }
     // Static scatter uses the existing GPU-instancing path, keeping the renderer SRP-batcher contract.
     internal sealed class AshfoxScatterDrawBatch
