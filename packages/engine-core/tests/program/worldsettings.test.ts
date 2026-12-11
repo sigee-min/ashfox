@@ -175,8 +175,8 @@ assert.equal(
 );
 assert.equal(
   unifiedBundle.horizonDrawCalls,
-  2,
-  'three bodies with one look share a single horizon water draw',
+  3,
+  'three bodies with one look share a horizon surface draw and a cascade draw',
 );
 const unifiedSurfaceBodies = readChunkWaterPrims(unifiedLookGlb)
   .filter((p) => p.name === 'world_water')
@@ -200,6 +200,10 @@ const pausedBundle = buildWorldGltfBundle(pausedWorld, { water: { flowSpeed: 0 }
 const pausedManifest = readWorldManifest(JSON.parse(pausedBundle.manifestJson));
 assert.equal(pausedManifest.waterFlowSpeed, 0);
 assert.equal(horizonDrawBudget(pausedWorld, pausedManifest), 5, 'pausing keeps two manifest looks');
-assert.equal(pausedBundle.horizonDrawCalls, 3, 'paused water keeps one surface draw per look');
+assert.equal(
+  pausedBundle.horizonDrawCalls,
+  5,
+  'paused water keeps surface and cascade draws for both looks',
+);
 
 console.log('worldsettings tests ok');

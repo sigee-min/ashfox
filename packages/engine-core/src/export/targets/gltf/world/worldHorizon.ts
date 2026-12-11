@@ -192,7 +192,7 @@ const appendHorizonChunk = (
 /**
  * Meshes the horizon one chunk footprint at a time so no horizon triangle crosses a chunk border
  * (streamed-in chunks drop overlapping horizon footprints cleanly). Water stays separate on its own
- * mesh/material with zero vertex colour.
+ * mesh with zero vertex colour.
  */
 const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
   const hf = product.heightfield;
@@ -367,7 +367,7 @@ const compileHorizonWater = (
   mesh: HorizonMesh,
   product: WorldProduct,
 ) => {
-  const slices = splitWaterBuffersByBody(mesh.water, product, 'horizon');
+  const slices = splitWaterBuffersByBody(mesh.water, product);
   const water = slices.length
     ? buildWaterMaterialSlots(writer, 1, 1, 1, undefined, collectWaterBodyMaterialPlans([slices]))
     : null;

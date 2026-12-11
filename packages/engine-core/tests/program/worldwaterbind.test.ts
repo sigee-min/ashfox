@@ -14,6 +14,7 @@ import {
 } from '../../../../library/sdk/three/core/worldFlora';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { countDistinctWaterLooks } from '../../src/export/targets/gltf/world/worldWaterBody';
 import { parseWorldSource } from '../../src/project/world';
 import { evaluateKernel } from '../support/glslkernel';
 import { compileWithStdLook, testWorldWater } from '../support/look';
@@ -35,6 +36,7 @@ const parseGlbJson = (glb: Uint8Array) => {
   return JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + len))) as {
     materials?: {
       name?: string;
+      doubleSided?: boolean;
       extras?: { ashfoxWater?: { bodyIndex?: number; flowSpeed?: number } };
     }[];
     meshes?: {
@@ -44,16 +46,65 @@ const parseGlbJson = (glb: Uint8Array) => {
   };
 };
 
-// 1. Multi-body chunk/horizon GLB export and Three.js water mounting/streaming.
-const testMultiBodyExportAndThreeBinding = (): void => {
-  const baseWorld = (extra = ''): string => `ashfox 1
+const multiBodyWorld = (extra = ''): string => `ashfox 1
 world multibody_probe {
   terrain { size = 64u; chunk_size = 64u; seed = 7; edge = ocean; hydrology { rivers = 1; lakes = true; } }
   region peak { landform = ridged_spire; at = (0, 0); radius = 24; elevation = 48; climate = tundra; blend = 6; }
   region basin { landform = continent; at = (0, 0); radius = 44; elevation = 4; climate = temperate; blend = 0; }
 ${extra}}
 `;
-  const probe = compileWithStdLook(parseWorldSource(baseWorld(), 'multibody_probe.ashfox'));
+
+const waterPrimitives = (doc: ReturnType<typeof parseGlbJson>, meshName: string) => {
+  const mesh = doc.meshes?.find((m) => m.name === meshName);
+  assert.ok(mesh, meshName);
+  return mesh.primitives.map((p) => {
+    const material = doc.materials?.[p.material ?? -1];
+    assert.ok(material?.extras?.ashfoxWater);
+    return { material, attributes: p.attributes ?? {} };
+  });
+};
+
+const testSharedWaterLookSidedness = (): void => {
+  const world = compileWithStdLook(
+    parseWorldSource(
+      multiBodyWorld('  water { preset = alpine_stream; }\n'),
+      'multibody_probe.ashfox',
+    ),
+  );
+  assert.ok(
+    world.water.some((body) => body.kind === 'waterfall'),
+    'fixture has a waterfall',
+  );
+  assert.equal(countDistinctWaterLooks(world.water), 1, 'all water bodies share a resolved look');
+
+  const bundle = buildWorldGltfBundle(world);
+  for (const [glb, meshName, nodeSuffix] of [
+    [bundle.chunks[0]!.glbBytes, 'c_0_0_lod0_water', '_LOD0_water'],
+    [bundle.horizonGlbBytes, 'multibody_probe_horizon_water', '_horizon_water'],
+  ] as const) {
+    const primitives = waterPrimitives(parseGlbJson(glb), meshName);
+    assert.deepEqual(
+      primitives.map(({ material }) => [
+        material.name,
+        material.extras!.ashfoxWater!.bodyIndex,
+        material.doubleSided,
+      ]),
+      [
+        ['world_water', 0, true],
+        ['world_water_cascade', 0, false],
+      ],
+      `${meshName} preserves surface and cascade sidedness for the same look`,
+    );
+    assert.ok(
+      readGlbWaterVertices(glb, nodeSuffix).some((v) => v.cascY > 0.05),
+      `${meshName} contains waterfall geometry`,
+    );
+  }
+};
+
+// 1. Multi-body chunk/horizon GLB export and Three.js water mounting/streaming.
+const testMultiBodyExportAndThreeBinding = (): void => {
+  const probe = compileWithStdLook(parseWorldSource(multiBodyWorld(), 'multibody_probe.ashfox'));
   const seaIdx = probe.water.findIndex((w) => w.id === 'sea');
   const riverBody = probe.water.find((w) => w.kind === 'stream' || w.kind === 'river');
   const fallBody = probe.water.find((w) => w.kind === 'waterfall');
@@ -64,7 +115,7 @@ ${extra}}
 
   const tuned = compileWithStdLook(
     parseWorldSource(
-      baseWorld(
+      multiBodyWorld(
         `  water sea { preset = deep_ocean; foam_style = surf; choppiness = 0.85; }\n` +
           `  water ${riverBody.id} { preset = swamp; clarity = 0.25; foam_strength = 0.75; }\n` +
           `  water ${fallBody.id} { preset = alpine_stream; foam_style = rapids; foam_strength = 0.9; }\n`,
@@ -93,15 +144,6 @@ ${extra}}
       chunkWaterBodyIndices.has(mFallIdx),
     `chunk GLB must export sea=${mSeaIdx}, river=${mRiverIdx}, fall=${mFallIdx}, got ${[...chunkWaterBodyIndices]}`,
   );
-  const waterPrimitives = (doc: ReturnType<typeof parseGlbJson>, meshName: string) => {
-    const mesh = doc.meshes?.find((m) => m.name === meshName);
-    assert.ok(mesh, meshName);
-    return mesh.primitives.map((p) => {
-      const material = doc.materials?.[p.material ?? -1];
-      assert.ok(material?.extras?.ashfoxWater);
-      return { material, attributes: p.attributes ?? {} };
-    });
-  };
   for (const lod of ['lod0', 'lod1', 'lod2']) {
     const indices = waterPrimitives(chunkGltf, `c_0_0_${lod}_water`).map(
       (p) => p.material.extras!.ashfoxWater!.bodyIndex,
@@ -348,5 +390,6 @@ const testResolvedExtinctionAndFoamControls = (): void => {
 };
 
 testMultiBodyExportAndThreeBinding();
+testSharedWaterLookSidedness();
 testResolvedExtinctionAndFoamControls();
 console.log('worldwaterbind tests ok');
