@@ -22,9 +22,8 @@ import {
 import { FOCAL_PROP_KINDS, SEAT_PROP_KINDS } from './facingEnv';
 import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
 import { ANCHOR_FACING, convertPropAst, placeWallLineProp, scopeGroupSubItem } from './lowerProps';
+import { propCellRect, propFitsBounds } from './propFootprint';
 import {
-  propCellRect,
-  propFitsBounds,
   rectToFootprint,
   resolveMezzanineRect,
   resolveMezzanineYOffset,

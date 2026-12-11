@@ -1,6 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
-import { diningChairPoses, snapRotateFacing } from './zoneRect';
+import { diningChairPoses, snapRotateFacing } from './propFootprint';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropKind,

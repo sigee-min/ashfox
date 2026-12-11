@@ -1,7 +1,7 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { SUBVOXEL_UNITS_PER_BLOCK, type InteriorPropSpec } from './contract';
 import { NO_JOINS, type JoinEdges } from './propsGeo';
-import { orientedPropFootprint } from './zoneRect';
+import { orientedPropFootprint } from './propFootprint';
 
 export type PropJoinGroup = 'table' | 'sofa' | 'terminal';
 

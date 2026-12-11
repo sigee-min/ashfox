@@ -24,14 +24,8 @@ import {
 } from './facingEnv';
 import type { StructuralOccupancy } from './occupancy';
 import { packCellKey } from '../tiles/voxelKey';
-import {
-  diningChairPoses,
-  isCellBlockedAt,
-  propFitsBounds,
-  propFootprintCoords,
-  propSpanY,
-  resolveZoneRect,
-} from './zoneRect';
+import { diningChairPoses, propFitsBounds, propFootprintCoords } from './propFootprint';
+import { isCellBlockedAt, propSpanY, resolveZoneRect } from './zoneRect';
 
 /** Placement-time environment: walls plus the structural solids and keep-clear zones. */
 interface FacingSolveEnv extends InteriorEnv, StructuralOccupancy {}

@@ -11,11 +11,13 @@ import {
   resolveGroupDeltaForSpec,
 } from '../../src/compiler/structure/interior/solverPlace';
 import {
+  propFitsBounds,
+  propFootprintCoords,
+} from '../../src/compiler/structure/interior/propFootprint';
+import {
   DIRS_4,
   addOccupied,
   isCellBlockedAt,
-  propFitsBounds,
-  propFootprintCoords,
   propSpanY,
   resolveZoneRect,
   type OccupiedMap,

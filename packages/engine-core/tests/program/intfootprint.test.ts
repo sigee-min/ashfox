@@ -8,8 +8,8 @@ import {
   propCellRect,
   propFitsBounds,
   propFootprintCoords,
-  type ZoneFootprint,
-} from '../../src/compiler/structure/interior/zoneRect';
+} from '../../src/compiler/structure/interior/propFootprint';
+import type { ZoneFootprint } from '../../src/compiler/structure/interior/zoneRect';
 import type { CardinalFacing } from '../../src/project/structure/contract';
 
 const FACINGS: readonly CardinalFacing[] = ['north', 'east', 'south', 'west'];

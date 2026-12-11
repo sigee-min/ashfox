@@ -10,14 +10,12 @@ import {
 } from './facingEnv';
 import { hashSeed01 } from './propsGeo';
 import { packCellKey } from '../tiles/voxelKey';
+import { diningChairPoses, propFitsBounds, propFootprintCoords } from './propFootprint';
 import {
   DIRS_4,
   TALL_WALL_PROPS,
   addOccupied,
-  diningChairPoses,
   isCellBlockedAt,
-  propFitsBounds,
-  propFootprintCoords,
   propSpanY,
   resolveZoneRect,
   type OccupiedMap,
