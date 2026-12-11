@@ -29,16 +29,10 @@ import {
   treeCrownBlocked,
   type createDressingClearance,
 } from './clearance';
-import {
-  distToSegment2d,
-  gridCellIndex,
-  type PlannedVillage,
-  type VillageTerrainEnv,
-  type Xz,
-} from './contract';
+import { isUrbanRoadwayCell, markStreetTreeGrateCell } from './streetTreeSite';
+import { distToSegment2d, type PlannedVillage, type VillageTerrainEnv, type Xz } from './contract';
 import { crowdsFixture } from './fixtureSpacing';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
-import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { buildingAt, isUnbuiltGround } from './shell';
 import { assertVillageTree, type VillageTreeScope } from './treeUse';
 
@@ -179,23 +173,6 @@ const hitsMasonry = (ctx: DressingCtx, box: PlacementBox, flush: boolean): boole
   );
 };
 
-const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
-const URBAN_TRAVEL_SURFACES: ReadonlySet<number> = new Set([
-  URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed,
-  URBAN_ROAD_SURFACE_CODES.asphaltLaneDashedX,
-  URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk,
-  URBAN_ROAD_SURFACE_CODES.asphaltCrosswalkX,
-  URBAN_ROAD_SURFACE_CODES.manholeCover,
-]);
-
-const isUrbanRoadwayCellIdx = (env: VillageTerrainEnv, idx: number): boolean => {
-  const surface = env.roadSurface[idx]!;
-  return (
-    URBAN_TRAVEL_SURFACES.has(surface) ||
-    (surface === ASPHALT_SURFACE && env.roadMask[idx]! >= 0.88)
-  );
-};
-
 const isCellSuitable = (
   ctx: DressingCtx,
   cell: GridCellHit,
@@ -208,7 +185,7 @@ const isCellSuitable = (
   const use = landUseAt(ctx.landUse, cell.cx, cell.cz);
   if (use === 'water' || use === 'wild') return false;
   if (zone === 'center') return true;
-  if (checkUrban && isUrbanRoadwayCellIdx(ctx.env, cell.idx)) return false;
+  if (checkUrban && isUrbanRoadwayCell(ctx.env, cell.idx)) return false;
   return zone === 'paved' || use !== 'village_plaza';
 };
 
@@ -331,7 +308,7 @@ const isMountSiteClear = (
   if (!overheadSpan) {
     const cells = intersectingCells(ctx.env, box);
     if (cells.length === 0 || boxHitsPath(ctx.clearance, box, false)) return false;
-    if (cells.some((c) => isCellWet(ctx.env, c.idx) || isUrbanRoadwayCellIdx(ctx.env, c.idx))) {
+    if (cells.some((c) => isCellWet(ctx.env, c.idx) || isUrbanRoadwayCell(ctx.env, c.idx))) {
       return false;
     }
   }
@@ -474,11 +451,6 @@ const crowdsDressing = (ctx: DressingCtx, asset: WorldPropAsset, box: PlacementB
   crowdsFixture(ctx.clearance, asset, [box.position[0], box.position[2]]) ||
   (asset === 'modern_streetlight' && lampCrowdsTree(ctx.clearance, box, PROP_GAP_M));
 
-const markStreetTreeGrate = (ctx: DressingCtx, at: Xz): void => {
-  const idx = gridCellIndex(ctx.env, ...at);
-  if (!isUrbanRoadwayCellIdx(ctx.env, idx))
-    ctx.env.roadSurface[idx] = URBAN_ROAD_SURFACE_CODES.treeGrate;
-};
 export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz[]): Xz | null => {
   assertVillageTree(ctx.village, ctx.trees, req.asset);
   const ownership = req.farmDressing ? { farmDressing: req.farmDressing } : {};
@@ -490,7 +462,7 @@ export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz
     const crowded = treeCrownBlocked(ctx.clearance, [x, z], req.asset, PROP_GAP_M);
     if (crowded || !isSiteClear(ctx, box, req.zone ?? 'ground', groundY(ctx.env, [x, z]))) continue;
     pushProp(ctx, { id: req.id, kind: 'tree', asset: req.asset, facingDeg: 0, ...ownership }, box);
-    if (street) markStreetTreeGrate(ctx, [x, z]);
+    if (street) markStreetTreeGrateCell(ctx.env, [x, z]);
     count(ctx, 'tree', true);
     return [x, z];
   }

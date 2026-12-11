@@ -8,14 +8,23 @@ import {
 import { failWorldImport, failWorldLayout } from '../../project/world/parseSpec';
 import {
   TREE_PALETTE_ASSET,
+  TREE_SCALE_TIERS,
   TREE_SPECIES_IDS,
   TREE_SPECIES_META,
   classifyTreeAsset,
   type TreeSpeciesId,
 } from './treeCatalog';
-import { forestCrownIntersectsSettlement } from './landUse';
-import type { WorldCompiledSettlement } from './contract';
+import { forestCrownIntersectsSettlement, hitsSettlementFootprint } from './landUse';
+import type { WorldCompiledRoad, WorldCompiledSettlement } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
+import {
+  isStreetTreeAsset,
+  markStreetTreeGrateCell,
+  streetBlockCentre,
+  streetTreeSiteViolation,
+  type StreetTreeTerrainView,
+} from './village/streetTreeSite';
+import type { Xz } from './village/contract';
 
 /**
  * One tree asset reference: an authored `scatter` rule (with its biomes) or `poi`, or a tree
@@ -26,7 +35,11 @@ type TreeAssetUse = {
   readonly asset: string;
   readonly biomes: readonly WorldScatterBiome[];
 } & (
-  | { readonly kind: 'scatter'; readonly avoid: readonly WorldScatterAvoid[] }
+  | {
+      readonly kind: 'scatter';
+      readonly avoid: readonly WorldScatterAvoid[];
+      readonly hasExplicitAvoid: boolean;
+    }
   | { readonly kind: 'poi' | 'village' }
 );
 
@@ -121,12 +134,12 @@ const assertTreeUse = (
   if (
     use.kind === 'scatter' &&
     resolved.species.some((id) => TREE_SPECIES_META[id].tier === 'forest') &&
-    !use.avoid.includes('settlements')
+    (!use.hasExplicitAvoid || !use.avoid.includes('settlements'))
   ) {
     failTreeUse(
       {
         expected: `scatter ${use.name} forest tree asset ${use.asset} to declare avoid = [settlements]`,
-        actual: 'missing settlements avoidance',
+        actual: use.hasExplicitAvoid ? 'missing settlements avoidance' : 'omitted avoid clause',
       },
       span,
       file,
@@ -156,15 +169,41 @@ export const assertWorldTreeImports = (
     assertTreeUse({ kind: 'poi', ...p, biomes: [] }, p.span, available, file);
   }
 };
-/** Fixed tree POIs own their site; a forest crown crossing a settlement is a source error. */
-export const assertForestPoiClearance = (
+/**
+ * Fixed tree POIs own their site: forest crowns must clear settlements, and street trees must
+ * satisfy the same lane, facade, crown, lamp-head and grate-pit contract as settlement dressing.
+ */
+export const assertTreePoiClearance = (
   source: WorldSourceUnit,
   settlements: readonly WorldCompiledSettlement[],
+  roads: readonly WorldCompiledRoad[],
+  terrain: StreetTreeTerrainView,
   file: string,
 ): void => {
+  const acceptedStreetPois: Xz[] = [];
+  const streetHalfSpread = TREE_SCALE_TIERS.street.maxSpreadM * 0.5;
   for (const p of source.pois) {
     if (forestCrownIntersectsSettlement(p.asset, p.at[0], p.at[2], settlements)) {
       failWorldLayout(file, p.span, `poi ${p.name} forest tree crown outside settlements`, p.asset);
     }
+    if (!isStreetTreeAsset(p.asset)) continue;
+    const at = streetBlockCentre([p.at[0], p.at[2]]);
+    const inSettlement = hitsSettlementFootprint(at[0], at[1], streetHalfSpread, settlements);
+    const violation = streetTreeSiteViolation(at, {
+      settlements,
+      roads,
+      extraTrees: acceptedStreetPois,
+      ...(inSettlement ? { terrain } : {}),
+    });
+    if (violation) {
+      failWorldLayout(
+        file,
+        p.span,
+        `poi ${p.name} street tree crown and grate pit clear of lanes, facades, crowns and lamp heads`,
+        `${p.asset} (${violation})`,
+      );
+    }
+    if (inSettlement) markStreetTreeGrateCell(terrain, at, true);
+    acceptedStreetPois.push(at);
   }
 };

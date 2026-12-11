@@ -29,11 +29,7 @@ import {
 } from './village';
 import { compileLivingWorldState } from './worldState';
 import { TREE_SPECIES_IDS } from './treeCatalog';
-import {
-  assertForestPoiClearance,
-  assertWorldTreeImports,
-  importedTreeSpecies,
-} from './treeImports';
+import { assertTreePoiClearance, assertWorldTreeImports, importedTreeSpecies } from './treeImports';
 import type { WorldTreeCatalog } from './treeVariant';
 import { assertWorldNaturalImports } from './naturalImports';
 import { failWorldImport } from '../../project/world/parseSpec';
@@ -83,12 +79,12 @@ const compileBiomesAndScatter = (
   sediment: Float32Array,
   feat: Pick<
     ReturnType<typeof compileWorldFeatures>,
-    'settlements' | 'roads' | 'caves' | 'cavePortalMask'
+    'settlements' | 'roads' | 'caves' | 'cavePortalMask' | 'pois'
   >,
   roadMask: Float32Array,
   trees: WorldTreeCatalog,
 ) => {
-  const { settlements, roads, caves, cavePortalMask } = feat;
+  const { settlements, roads, caves, cavePortalMask, pois } = feat;
   const bio = compileBiomesAndSplatmap(
     macro.heights,
     macro.temperature,
@@ -127,6 +123,7 @@ const compileBiomesAndScatter = (
     caves,
     cavePortalMask,
     TREE_SPECIES_IDS.filter((id) => trees[id] !== undefined),
+    pois,
   );
   return { bio, landUse, scatters };
 };
@@ -369,7 +366,23 @@ const compileTerrainLayout = (
     ...features,
     settlements: attachFortKits(features.settlements, worldKitLookup(inputs)),
   };
-  assertForestPoiClearance(source, feat.settlements, inputs.file);
+  assertTreePoiClearance(
+    source,
+    feat.settlements,
+    feat.roads,
+    {
+      gridSize,
+      size,
+      cellSize,
+      seaLevel: source.terrain.seaLevel,
+      heights,
+      riverMask: hydro.riverMask,
+      waterLevel: hydro.waterLevel,
+      roadMask: pass.roadMask,
+      roadSurface: pass.roadSurface,
+    },
+    inputs.file,
+  );
   const bioScatter = compileBiomesAndScatter(
     source,
     macro,

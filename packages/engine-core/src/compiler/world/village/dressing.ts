@@ -8,6 +8,7 @@ import type {
 } from '../contract';
 import { buildWorldLandUseMask } from '../landUse';
 import { sampleVoxelColumnElevation } from '../noise';
+import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { createDressingClearance, dressingRoads } from './clearance';
 import type { PlannedVillage, VillageTerrainEnv } from './contract';
 import { dressFields } from './fieldDress';
@@ -100,19 +101,23 @@ const createDressingContext = (
   });
   const keepClear = [
     ...yards.map(doorwayBox),
-    ...village.anchors.map((a) => ({
-      position: [a.at[0], 0, a.at[1]] as const,
-      facingDeg: 0,
-      footprint: [a.radius * 2, a.radius * 2] as const,
-    })),
+    ...village.anchors.map((a) => {
+      const span = a.streetTree ? TREE_SCALE_TIERS.street.pitWidthM : a.radius * 2;
+      return {
+        position: [a.at[0], 0, a.at[1]] as const,
+        facingDeg: 0,
+        footprint: [span, span] as const,
+      };
+    }),
   ];
+  const reservedTrees = village.anchors.filter((a) => a.streetTree).map((a) => a.at);
   return {
     village,
     env,
     lanes,
     roads,
     landUse,
-    ...createDressingClearance(village, lanes, dressingRoads(env, roads), keepClear),
+    ...createDressingClearance(village, lanes, dressingRoads(env, roads), keepClear, reservedTrees),
     masks,
     tally: new Map(),
     trees,

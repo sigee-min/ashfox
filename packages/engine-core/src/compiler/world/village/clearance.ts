@@ -14,6 +14,7 @@ import {
   type StreetOrCourtyardSpeciesId,
 } from '../treeCatalog';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
+import { streetPitBox } from './streetTreeSite';
 
 const BIN_SPAN_M = 16;
 const PATH_GAP_M = 0.1;
@@ -158,6 +159,7 @@ export const createDressingClearance = (
   lanes: readonly WorldCompiledLane[],
   queryRoads: RouteQuery,
   keepClear: readonly PlacementBox[],
+  reservedTrees: readonly Xz[] = [],
 ) => {
   const routes = new RouteIndex();
   for (const lane of lanes) indexRoute(routes, lane, lane.targetAlias !== undefined);
@@ -169,6 +171,11 @@ export const createDressingClearance = (
   const ground = new WorldSpatialBins<PlacementBox>(BIN_SPAN_M);
   const blockers = new WorldSpatialBins<PlacedBlocker>(BIN_SPAN_M);
   const trees = new WorldSpatialBins<Xz>(BIN_SPAN_M);
+  for (const at of reservedTrees) {
+    trees.add(pointBounds(at, 0), at);
+    const pit = streetPitBox(at);
+    ground.add(placementBounds(pit), pit);
+  }
   const props: WorldVillageProp[] = [];
   const record = (prop: WorldVillageProp): void => {
     const blocker = blockerOf(prop);

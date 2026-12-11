@@ -339,6 +339,7 @@ export const parseScatterBlock = (
     return failWorld(file, stmt.span, 'density in [0, 1]', String(density));
   }
   const scaleRange = readScatterScaleRange(exprs.get('scale'), file);
+  const hasExplicitAvoid = exprs.has('avoid');
   return {
     name,
     asset: exprs.has('asset')
@@ -350,9 +351,10 @@ export const parseScatterBlock = (
     minSpacing: exprs.has('min_spacing')
       ? readPositiveNum(exprs.get('min_spacing')!, file, 'min_spacing')
       : 8,
-    avoid: exprs.has('avoid')
+    avoid: hasExplicitAvoid
       ? readAvoidList(exprs.get('avoid')!, file)
       : (['settlements', 'roads', 'water'] as const),
+    hasExplicitAvoid,
     scaleRange,
     seedOffset: exprs.has('seed') ? Math.round(readNum(exprs.get('seed')!, file)) : index + 1,
     ...(cluster ? { cluster } : {}),

@@ -1,0 +1,310 @@
+import type {
+  WorldCompiledPoi,
+  WorldCompiledRoad,
+  WorldCompiledSettlement,
+  WorldVillageProp,
+} from '../contract';
+import {
+  distSegmentToPlacementBox,
+  placementBounds,
+  placementsOverlap,
+  type PlacementBox,
+} from '../footprint';
+import { hitsSettlementFootprint } from '../landUse';
+import { TREE_SCALE_TIERS, TREE_SPECIES_META, resolveTreeAsset } from '../treeCatalog';
+import { distToSegment2d, gridCellIndex, type VillageTerrainEnv, type Xz } from './contract';
+import { isWorldPropAsset, propSpecOf } from './propCatalog';
+import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
+
+const PATH_GAP_M = 0.1;
+const STREET_PROP_GAP_M = 0.1;
+const ASPHALT_SURFACE = surfaceIndexOf('asphalt');
+const URBAN_TRAVEL_SURFACES: ReadonlySet<number> = new Set([
+  URBAN_ROAD_SURFACE_CODES.asphaltLaneDashed,
+  URBAN_ROAD_SURFACE_CODES.asphaltLaneDashedX,
+  URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk,
+  URBAN_ROAD_SURFACE_CODES.asphaltCrosswalkX,
+  URBAN_ROAD_SURFACE_CODES.manholeCover,
+]);
+
+/** Snaps any world XZ to the stamped voxel column centre used by trees and grate pits. */
+export const streetBlockCentre = ([x, z]: Xz): Xz => [Math.floor(x) + 0.5, Math.floor(z) + 0.5];
+
+/** True when `asset` resolves to a street-tier catalog tree species. */
+export const isStreetTreeAsset = (asset: string): boolean => {
+  const id = resolveTreeAsset(asset);
+  return id !== null && TREE_SPECIES_META[id].tier === 'street';
+};
+
+/** Street-tier tree crown envelope (`4m x 4m`) centred on its snapped voxel column. */
+export const streetCrownBox = (at: Xz): PlacementBox => ({
+  position: [at[0], 0, at[1]],
+  facingDeg: 0,
+  footprint: [TREE_SCALE_TIERS.street.maxSpreadM, TREE_SCALE_TIERS.street.maxSpreadM],
+});
+
+/** Street-tier tree grate pit envelope (`1.4m x 1.4m`) centred on its snapped voxel column. */
+export const streetPitBox = (at: Xz): PlacementBox => ({
+  position: [at[0], 0, at[1]],
+  facingDeg: 0,
+  footprint: [TREE_SCALE_TIERS.street.pitWidthM, TREE_SCALE_TIERS.street.pitWidthM],
+});
+
+const growBox = (box: PlacementBox, gap: number): PlacementBox => ({
+  ...box,
+  footprint: [box.footprint[0] + gap * 2, box.footprint[1] + gap * 2],
+});
+
+/** True when a heightfield cell belongs to an urban motor carriageway. */
+export const isUrbanRoadwayCell = (
+  env: Pick<VillageTerrainEnv, 'roadSurface' | 'roadMask'>,
+  idx: number,
+): boolean => {
+  const surface = env.roadSurface[idx]!;
+  return (
+    URBAN_TRAVEL_SURFACES.has(surface) ||
+    (surface === ASPHALT_SURFACE && env.roadMask[idx]! >= 0.88)
+  );
+};
+
+/** Marks a street tree's grate pit cell when it stands clear of urban motor carriageways. */
+export const markStreetTreeGrateCell = (
+  env: Pick<VillageTerrainEnv, 'gridSize' | 'size' | 'cellSize' | 'roadSurface' | 'roadMask'>,
+  at: Xz,
+  ensureMask = false,
+): void => {
+  const idx = gridCellIndex(env, ...at);
+  if (isUrbanRoadwayCell(env, idx)) return;
+  if (ensureMask) env.roadMask[idx] = Math.max(env.roadMask[idx]!, 0.82);
+  env.roadSurface[idx] = URBAN_ROAD_SURFACE_CODES.treeGrate;
+};
+
+export interface StreetTreeTerrainView {
+  readonly gridSize: number;
+  readonly size: number;
+  readonly cellSize: number;
+  readonly seaLevel: number;
+  readonly heights: Float32Array;
+  readonly riverMask: Float32Array;
+  readonly waterLevel: Float32Array;
+  readonly roadMask: Float32Array;
+  readonly roadSurface: Uint8Array;
+}
+
+export interface StreetTreeCheckEnv {
+  readonly settlements: readonly WorldCompiledSettlement[];
+  readonly roads: readonly WorldCompiledRoad[];
+  readonly extraTrees?: readonly Xz[];
+  readonly terrain?: StreetTreeTerrainView;
+}
+
+const isStreetTerrainCellBlocked = (terrain: StreetTreeTerrainView, idx: number): string | null => {
+  const ground = Math.round(terrain.heights[idx]!);
+  if (
+    ground <= terrain.seaLevel ||
+    terrain.riverMask[idx]! >= 0.12 ||
+    terrain.waterLevel[idx]! >= ground - 0.1
+  ) {
+    return 'water';
+  }
+  const surface = terrain.roadSurface[idx]!;
+  if (
+    isUrbanRoadwayCell(terrain, idx) ||
+    surface === URBAN_ROAD_SURFACE_CODES.laneSolid ||
+    surface === URBAN_ROAD_SURFACE_CODES.stopBar
+  ) {
+    return 'urban roadway';
+  }
+  return null;
+};
+
+const checkStreetPitTerrain = (
+  at: Xz,
+  pit: PlacementBox,
+  terrain: StreetTreeTerrainView,
+): string | null => {
+  const b = placementBounds(pit);
+  const half = terrain.size * 0.5;
+  const limit = half - 2;
+  if (b.minX < -limit || b.maxX >= limit || b.minZ < -limit || b.maxZ >= limit) {
+    return 'pit out of bounds';
+  }
+  const centreHit = isStreetTerrainCellBlocked(terrain, gridCellIndex(terrain, ...at));
+  if (centreHit) return centreHit;
+  const cs = terrain.cellSize;
+  const minGx = Math.max(0, Math.floor((b.minX + half) / cs));
+  const maxGx = Math.min(terrain.gridSize - 1, Math.ceil((b.maxX + half) / cs));
+  const minGz = Math.max(0, Math.floor((b.minZ + half) / cs));
+  const maxGz = Math.min(terrain.gridSize - 1, Math.ceil((b.maxZ + half) / cs));
+  for (let gz = minGz; gz <= maxGz; gz += 1) {
+    const cz = gz * cs - half;
+    for (let gx = minGx; gx <= maxGx; gx += 1) {
+      const cx = gx * cs - half;
+      if (!placementsOverlap(pit, { position: [cx, 0, cz], facingDeg: 0, footprint: [cs, cs] })) {
+        continue;
+      }
+      const hit = isStreetTerrainCellBlocked(terrain, gz * terrain.gridSize + gx);
+      if (hit) return hit;
+    }
+  }
+  return null;
+};
+
+const polylineHitsBox = (
+  box: PlacementBox,
+  points: readonly (readonly [number, number, number])[],
+  margin: number,
+): boolean => {
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    if (distSegmentToPlacementBox(box, [a[0], a[2]], [b[0], b[2]]) < margin) return true;
+  }
+  return false;
+};
+
+const settlementPropStreetViolation = (
+  at: Xz,
+  crown: PlacementBox,
+  paddedCrown: PlacementBox,
+  paddedPit: PlacementBox,
+  prop: WorldVillageProp,
+): string | null => {
+  if (prop.kind === 'tree') {
+    const otherAt = streetBlockCentre([prop.position[0], prop.position[2]]);
+    const otherId = resolveTreeAsset(prop.asset);
+    const otherTier = otherId ? TREE_SPECIES_META[otherId].tier : 'street';
+    if (otherTier === 'street') {
+      return placementsOverlap(crown, streetCrownBox(otherAt)) ? 'neighbouring tree crown' : null;
+    }
+    const minDist =
+      (TREE_SCALE_TIERS.street.maxSpreadM + TREE_SPECIES_META[otherId!].maxSpreadM) * 0.5;
+    return Math.hypot(at[0] - otherAt[0], at[1] - otherAt[1]) < minDist
+      ? 'neighbouring tree crown'
+      : null;
+  }
+  if (!isWorldPropAsset(prop.asset)) return null;
+  const spec = propSpecOf(prop.asset);
+  const box: PlacementBox = {
+    position: prop.position,
+    facingDeg: prop.facingDeg,
+    footprint: [spec.half[0] * 2 * (prop.stretchX ?? 1), spec.half[1] * 2],
+  };
+  if (prop.asset === 'modern_streetlight' && placementsOverlap(paddedCrown, box))
+    return 'lamp head';
+  if (!spec.hangs && !spec.underfoot && placementsOverlap(paddedPit, box)) return 'ground prop';
+  return null;
+};
+
+const settlementStreetViolation = (
+  at: Xz,
+  crown: PlacementBox,
+  paddedCrown: PlacementBox,
+  pit: PlacementBox,
+  paddedPit: PlacementBox,
+  s: WorldCompiledSettlement,
+): string | null => {
+  if (s.placements.some((b) => placementsOverlap(crown, b))) return 'building facade';
+  const v = s.village;
+  if (!v) return null;
+  for (const lane of v.lanes) {
+    const target = lane.targetAlias === undefined ? crown : pit;
+    if (polylineHitsBox(target, lane.points, lane.width * 0.5 + PATH_GAP_M)) {
+      return lane.targetAlias === undefined ? 'lane carriageway' : 'door approach';
+    }
+  }
+  const reach = TREE_SCALE_TIERS.street.pitWidthM * 0.5 + 0.3;
+  if (
+    (v.fortification?.towers ?? []).some(
+      (t) => Math.hypot(at[0] - t.pos[0], at[1] - t.pos[1]) < t.radius + reach,
+    )
+  ) {
+    return 'tower masonry';
+  }
+  if (
+    (v.fortification?.wallSegments ?? []).some(
+      (w) => distToSegment2d(at, w.start, w.end) < w.thickness * 0.5 + reach,
+    )
+  ) {
+    return 'wall masonry';
+  }
+  if ((v.retainingWalls ?? []).some((w) => distToSegment2d(at, w.start, w.end) < reach)) {
+    return 'retaining wall';
+  }
+  for (const prop of v.props) {
+    const hit = settlementPropStreetViolation(at, crown, paddedCrown, paddedPit, prop);
+    if (hit) return hit;
+  }
+  return null;
+};
+
+/**
+ * Single SSOT street-tier crown and grate-pit clearance check shared by authored POI validation,
+ * scatter policy, and audits. Returns the first violated requirement or `null` when clear.
+ */
+export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): string | null => {
+  const at = streetBlockCentre(rawAt);
+  const crown = streetCrownBox(at);
+  const paddedCrown = growBox(crown, STREET_PROP_GAP_M);
+  const pit = streetPitBox(at);
+  const paddedPit = growBox(pit, STREET_PROP_GAP_M);
+  if (env.terrain) {
+    const terrainHit = checkStreetPitTerrain(at, pit, env.terrain);
+    if (terrainHit) return terrainHit;
+  }
+  for (const road of env.roads) {
+    if (road.routeKind === 'ferry') continue;
+    if (polylineHitsBox(crown, road.points, road.width * 0.5 + PATH_GAP_M)) {
+      return 'road carriageway';
+    }
+  }
+  for (const s of env.settlements) {
+    const hit = settlementStreetViolation(at, crown, paddedCrown, pit, paddedPit, s);
+    if (hit) return hit;
+  }
+  for (const other of env.extraTrees ?? []) {
+    if (placementsOverlap(crown, streetCrownBox(streetBlockCentre(other)))) {
+      return 'neighbouring tree crown';
+    }
+  }
+  return null;
+};
+
+/** Scatter exclusion reason for a street-tier tree candidate, or `null` when clear. */
+export const streetScatterExclusion = (
+  asset: string,
+  wx: number,
+  wz: number,
+  settlements: readonly WorldCompiledSettlement[],
+  roads: readonly WorldCompiledRoad[],
+  streetPoiTrees: readonly Xz[],
+): 'street crown intersects settlement' | 'street crown clearance' | null => {
+  if (!isStreetTreeAsset(asset)) return null;
+  const at = streetBlockCentre([wx, wz]);
+  if (
+    hitsSettlementFootprint(at[0], at[1], TREE_SCALE_TIERS.street.maxSpreadM * 0.5, settlements)
+  ) {
+    return 'street crown intersects settlement';
+  }
+  return streetTreeSiteViolation(at, {
+    settlements,
+    roads,
+    ...(streetPoiTrees.length > 0 ? { extraTrees: streetPoiTrees } : {}),
+  })
+    ? 'street crown clearance'
+    : null;
+};
+
+/** Extracts snapped XZ centres of street-tier POIs for scatter and audit checks. */
+export const streetPoiCentres = (
+  pois: readonly Pick<WorldCompiledPoi, 'asset' | 'position'>[] | undefined,
+): readonly Xz[] =>
+  (pois ?? [])
+    .filter((p) => isStreetTreeAsset(p.asset))
+    .map((p): Xz => streetBlockCentre([p.position[0], p.position[2]]));
+
+/** True when a street tree crown at `at` overlaps any crown in `others`. */
+export const streetCrownOverlapsAny = (at: Xz, others: readonly Xz[]): boolean => {
+  const crown = streetCrownBox(at);
+  return others.some((other) => placementsOverlap(crown, streetCrownBox(other)));
+};

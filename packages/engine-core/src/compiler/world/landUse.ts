@@ -107,11 +107,30 @@ export const distToPolyline2d = (px: number, pz: number, pts: readonly LanePoint
 
 type SettlementLandUse = Exclude<WorldLandUse, 'water' | 'wild'>;
 type ContainsPoint = (x: number, z: number) => boolean;
-type AddGeometry = (
-  kind: SettlementLandUse,
-  bounds: WorldXzBounds,
-  contains: ContainsPoint,
-) => void;
+
+type SettlementShape =
+  | {
+      readonly shape: 'circle';
+      readonly kind: SettlementLandUse;
+      readonly x: number;
+      readonly z: number;
+      readonly radius: number;
+      readonly bounds: WorldXzBounds;
+    }
+  | {
+      readonly shape: 'box';
+      readonly kind: SettlementLandUse;
+      readonly box: PlacementBox;
+      readonly bounds: WorldXzBounds;
+    }
+  | {
+      readonly shape: 'segment';
+      readonly kind: SettlementLandUse;
+      readonly a: LanePoint;
+      readonly b: LanePoint;
+      readonly radius: number;
+      readonly bounds: WorldXzBounds;
+    };
 
 const circleBounds = (x: number, z: number, r: number): WorldXzBounds => ({
   minX: x - r,
@@ -120,27 +139,19 @@ const circleBounds = (x: number, z: number, r: number): WorldXzBounds => ({
   maxZ: z + r,
 });
 
-const addCircle = (
-  add: AddGeometry,
+const circleShape = (
   kind: SettlementLandUse,
   [x, z]: readonly [number, number],
   radius: number,
-): void => {
-  if (radius < 0) return;
-  add(kind, circleBounds(x, z, radius), (wx, wz) => Math.hypot(wx - x, wz - z) <= radius);
-};
+): SettlementShape | null =>
+  radius < 0 ? null : { shape: 'circle', kind, x, z, radius, bounds: circleBounds(x, z, radius) };
 
-const addBox = (
-  add: AddGeometry,
-  kind: SettlementLandUse,
-  box: PlacementBox,
-  margin: number,
-): void => {
-  const bounds = placementBounds({
+const boxShape = (kind: SettlementLandUse, box: PlacementBox, margin: number): SettlementShape => {
+  const expanded: PlacementBox = {
     ...box,
     footprint: [box.footprint[0] + 2 * margin, box.footprint[1] + 2 * margin],
-  });
-  add(kind, bounds, (wx, wz) => isPointInPlacement(box, wx, wz, margin));
+  };
+  return { shape: 'box', kind, box: expanded, bounds: placementBounds(expanded) };
 };
 
 const maskBox = (mask: WorldVillageExclusionMask): PlacementBox => ({
@@ -149,7 +160,117 @@ const maskBox = (mask: WorldVillageExclusionMask): PlacementBox => ({
   footprint: [mask.halfSize[0] * 2, mask.halfSize[1] * 2],
 });
 
-/** A circular crown must clear the full settlement footprint, not just its stem site. */
+const pushLaneShapes = (out: SettlementShape[], lane: WorldCompiledLane): void => {
+  const radius = lane.width * 0.5 + 0.5;
+  if (radius < 0) return;
+  for (let i = 1; i < lane.points.length; i += 1) {
+    const a = lane.points[i - 1]!;
+    const b = lane.points[i]!;
+    out.push({
+      shape: 'segment',
+      kind: 'village_road',
+      a,
+      b,
+      radius,
+      bounds: {
+        minX: Math.min(a[0], b[0]) - radius,
+        maxX: Math.max(a[0], b[0]) + radius,
+        minZ: Math.min(a[2], b[2]) - radius,
+        maxZ: Math.max(a[2], b[2]) + radius,
+      },
+    });
+  }
+};
+
+const shapeIntersectsCircle = (
+  s: SettlementShape,
+  wx: number,
+  wz: number,
+  radius: number,
+): boolean => {
+  if (s.shape === 'circle') return Math.hypot(wx - s.x, wz - s.z) <= s.radius + radius;
+  if (s.shape === 'box') {
+    return radius === 0
+      ? isPointInPlacement(s.box, wx, wz, 0)
+      : distToPlacementBox(s.box, wx, wz) <= radius;
+  }
+  return distToSegment2d(wx, wz, s.a, s.b) <= s.radius + radius;
+};
+
+interface SettlementGeometry {
+  readonly landUseShapes: readonly SettlementShape[];
+  readonly footprintShapes: readonly SettlementShape[];
+  readonly footprintBounds: WorldXzBounds | null;
+}
+
+const unionShapeBounds = (shapes: readonly SettlementShape[]): WorldXzBounds | null => {
+  if (shapes.length === 0) return null;
+  let [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const { bounds } of shapes) {
+    minX = Math.min(minX, bounds.minX);
+    maxX = Math.max(maxX, bounds.maxX);
+    minZ = Math.min(minZ, bounds.minZ);
+    maxZ = Math.max(maxZ, bounds.maxZ);
+  }
+  return { minX, maxX, minZ, maxZ };
+};
+
+const pushIf = (out: SettlementShape[], shape: SettlementShape | null): void => {
+  if (shape) out.push(shape);
+};
+
+/** Single geometry owner for both land-use classification and crown-clearance intersection. */
+const buildSettlementGeometry = (settlement: WorldCompiledSettlement): SettlementGeometry => {
+  const { village, placements } = settlement;
+  const landUseShapes: SettlementShape[] = [];
+  const coreCircle = circleShape(
+    'village_yard',
+    settlement.at,
+    Math.max(settlement.radius, settlement.safeZone),
+  );
+  if (village || placements.length > 0) pushIf(landUseShapes, coreCircle);
+  for (const p of placements) {
+    landUseShapes.push(boxShape('building_footprint', p, 0.25));
+    landUseShapes.push(boxShape('village_yard', p, 4.5));
+    if (p.doorThreshold) pushIf(landUseShapes, circleShape('village_road', p.doorThreshold, 1.6));
+  }
+  if (village) {
+    pushIf(
+      landUseShapes,
+      circleShape('village_plaza', village.plazaCenter, village.plazaRadius + 1.4),
+    );
+    pushIf(landUseShapes, circleShape('village_yard', village.plazaCenter, settlement.radius));
+    for (const tower of village.fortification?.towers ?? []) {
+      pushIf(landUseShapes, circleShape('building_footprint', tower.pos, tower.radius + 0.3));
+    }
+    for (const mask of village.exclusionMasks) {
+      landUseShapes.push(boxShape('village_yard', maskBox(mask), 0.5));
+    }
+    for (const lane of village.lanes) pushLaneShapes(landUseShapes, lane);
+  }
+  const footprintShapes =
+    village || placements.length > 0 ? landUseShapes : coreCircle ? [coreCircle] : [];
+  return {
+    landUseShapes,
+    footprintShapes,
+    footprintBounds: unionShapeBounds(footprintShapes),
+  };
+};
+
+const SETTLEMENT_GEOMETRY = new WeakMap<WorldCompiledSettlement, SettlementGeometry>();
+
+const settlementGeometry = (s: WorldCompiledSettlement): SettlementGeometry => {
+  const cached = SETTLEMENT_GEOMETRY.get(s);
+  if (cached) return cached;
+  const built = buildSettlementGeometry(s);
+  SETTLEMENT_GEOMETRY.set(s, built);
+  return built;
+};
+
+const inExpandedBounds = (wx: number, wz: number, b: WorldXzBounds, pad: number): boolean =>
+  wx >= b.minX - pad && wx <= b.maxX + pad && wz >= b.minZ - pad && wz <= b.maxZ + pad;
+
+/** A circular crown must clear the complete settlement land-use geometry, not just its stem site. */
 export const hitsSettlementFootprint = (
   wx: number,
   wz: number,
@@ -157,26 +278,12 @@ export const hitsSettlementFootprint = (
   settlements: readonly WorldCompiledSettlement[],
 ): boolean =>
   settlements.some((s) => {
-    const bounds = settlementAabb(s);
-    if (
-      wx < bounds.minX - radius ||
-      wx > bounds.maxX + radius ||
-      wz < bounds.minZ - radius ||
-      wz > bounds.maxZ + radius
-    )
-      return false;
-    const v = s.village;
-    return (
-      Math.hypot(wx - s.at[0], wz - s.at[1]) <= Math.max(s.radius, s.safeZone) + radius ||
-      s.placements.some((p) => distToPlacementBox(p, wx, wz) <= radius) ||
-      (!!v &&
-        (Math.hypot(wx - v.plazaCenter[0], wz - v.plazaCenter[1]) <=
-          Math.max(s.radius, v.plazaRadius) + radius ||
-          (v.fortification?.towers ?? []).some(
-            (t) => Math.hypot(wx - t.pos[0], wz - t.pos[1]) <= t.radius + radius,
-          ) ||
-          v.exclusionMasks.some((m) => distToPlacementBox(maskBox(m), wx, wz) <= radius) ||
-          v.lanes.some((l) => distToPolyline2d(wx, wz, l.points) <= l.width / 2 + radius)))
+    const { footprintShapes, footprintBounds } = settlementGeometry(s);
+    if (!footprintBounds || !inExpandedBounds(wx, wz, footprintBounds, radius)) return false;
+    return footprintShapes.some(
+      (shape) =>
+        inExpandedBounds(wx, wz, shape.bounds, radius) &&
+        shapeIntersectsCircle(shape, wx, wz, radius),
     );
   });
 
@@ -197,45 +304,6 @@ export const forestCrownIntersectsSettlement = (
       settlements,
     )
   );
-};
-
-const addLaneSegments = (add: AddGeometry, lane: WorldCompiledLane): void => {
-  const radius = lane.width * 0.5 + 0.5;
-  if (radius < 0) return;
-  for (let i = 1; i < lane.points.length; i += 1) {
-    const a = lane.points[i - 1]!;
-    const b = lane.points[i]!;
-    add(
-      'village_road',
-      {
-        minX: Math.min(a[0], b[0]) - radius,
-        maxX: Math.max(a[0], b[0]) + radius,
-        minZ: Math.min(a[2], b[2]) - radius,
-        maxZ: Math.max(a[2], b[2]) + radius,
-      },
-      (wx, wz) => distToSegment2d(wx, wz, a, b) <= radius,
-    );
-  }
-};
-
-const addSettlementGeometry = (add: AddGeometry, settlement: WorldCompiledSettlement): void => {
-  const { village, placements } = settlement;
-  if (village || placements.length > 0) {
-    addCircle(add, 'village_yard', settlement.at, Math.max(settlement.radius, settlement.safeZone));
-  }
-  for (const p of placements) {
-    addBox(add, 'building_footprint', p, 0.25);
-    addBox(add, 'village_yard', p, 4.5);
-    if (p.doorThreshold) addCircle(add, 'village_road', p.doorThreshold, 1.6);
-  }
-  if (!village) return;
-  addCircle(add, 'village_plaza', village.plazaCenter, village.plazaRadius + 1.4);
-  addCircle(add, 'village_yard', village.plazaCenter, settlement.radius);
-  for (const tower of village.fortification?.towers ?? []) {
-    addCircle(add, 'building_footprint', tower.pos, tower.radius + 0.3);
-  }
-  for (const mask of village.exclusionMasks) addBox(add, 'village_yard', maskBox(mask), 0.5);
-  for (const lane of village.lanes) addLaneSegments(add, lane);
 };
 
 const expandBox = (
@@ -322,17 +390,31 @@ const indexGeometry = (
     // The existing settlement envelope also caps yard margins, towers and door approaches.
     const envelope = intersectBounds(settlementAabb(settlement), region);
     if (!envelope) continue;
-    addSettlementGeometry((kind, box, contains) => {
-      const bounds = intersectBounds(envelope, {
-        minX: box.minX - FEATURE_BOUNDS_PAD_M,
-        maxX: box.maxX + FEATURE_BOUNDS_PAD_M,
-        minZ: box.minZ - FEATURE_BOUNDS_PAD_M,
-        maxZ: box.maxZ + FEATURE_BOUNDS_PAD_M,
-      });
-      if (bounds) bins.add(bounds, { kind, bounds, contains });
-    }, settlement);
+    addSettlementGeometryToBins(bins, settlement, envelope);
   }
   return bins;
+};
+
+const addSettlementGeometryToBins = (
+  bins: WorldSpatialBins<BoundedGeometry>,
+  settlement: WorldCompiledSettlement,
+  envelope: WorldXzBounds,
+): void => {
+  for (const shape of settlementGeometry(settlement).landUseShapes) {
+    const bounds = intersectBounds(envelope, {
+      minX: shape.bounds.minX - FEATURE_BOUNDS_PAD_M,
+      maxX: shape.bounds.maxX + FEATURE_BOUNDS_PAD_M,
+      minZ: shape.bounds.minZ - FEATURE_BOUNDS_PAD_M,
+      maxZ: shape.bounds.maxZ + FEATURE_BOUNDS_PAD_M,
+    });
+    if (bounds) {
+      bins.add(bounds, {
+        kind: shape.kind,
+        bounds,
+        contains: (wx, wz) => shapeIntersectsCircle(shape, wx, wz, 0),
+      });
+    }
+  }
 };
 
 const classifyCell = (
