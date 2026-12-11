@@ -162,6 +162,7 @@
       "packages/engine-core/tests/program/asset/texturechart.test.ts": 49,
       "packages/engine-core/tests/program/asset/value.test.ts": 78,
       "packages/engine-core/tests/program/atlasbleed.test.ts": 69,
+      "packages/engine-core/tests/program/atlasdemote.test.ts": 1396,
       "packages/engine-core/tests/program/atlasnormal.test.ts": 12,
       "packages/engine-core/tests/program/baseboard.test.ts": 541,
       "packages/engine-core/tests/program/batchstore.test.ts": 6,
