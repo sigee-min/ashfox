@@ -39,37 +39,54 @@ const budgetExceeded = (): never => {
   ]);
 };
 
-export const assertSourceBudget = (
+type SourceBudgetKind = 'workspace' | 'stdlib';
+
+const bundledSourceAt = (
+  path: string,
+  bundledLibraries?: ReadonlyMap<string, string>,
+): string | undefined => {
+  const specifier = virtualLibrarySpecifierFromPath(path);
+  return specifier === null ? undefined : bundledLibraries?.get(specifier);
+};
+
+const assertWorkspacePathCount = (
   files: readonly DirectoryFile[],
   bundledLibraries?: ReadonlyMap<string, string>,
-): ((bundledSource: string) => void) => {
-  if (files.length > MAX_WORKSPACE_FILES + MAX_STD_FILES) budgetExceeded();
-  const bundledSourceAt = (path: string): string | undefined => {
-    const specifier = virtualLibrarySpecifierFromPath(path);
-    return specifier === null ? undefined : bundledLibraries?.get(specifier);
-  };
-  if (files.length > MAX_WORKSPACE_FILES) {
-    // Reject a provably oversized workspace before reading any source bodies.
-    let workspaceFiles = 0;
-    for (const { path } of files) {
-      if (bundledSourceAt(path) !== undefined) continue;
-      workspaceFiles += 1;
-      if (workspaceFiles > MAX_WORKSPACE_FILES) budgetExceeded();
-    }
+): void => {
+  // Reject a provably oversized workspace before reading any source bodies.
+  let workspaceFiles = 0;
+  for (const { path } of files) {
+    if (bundledSourceAt(path, bundledLibraries) !== undefined) continue;
+    workspaceFiles += 1;
+    if (workspaceFiles > MAX_WORKSPACE_FILES) budgetExceeded();
   }
+};
 
+const createBudgetConsumer = (): ((source: string, budget: SourceBudgetKind) => void) => {
   const remainingFiles = { workspace: MAX_WORKSPACE_FILES, stdlib: MAX_STD_FILES };
   let remainingBytes = MAX_WORKSPACE_SOURCE_BYTES;
-  const consume = (source: string, budget: keyof typeof remainingFiles): void => {
+  return (source, budget) => {
     if (remainingFiles[budget] === 0) budgetExceeded();
     const bytes = utf8ContractByteLength(source, remainingBytes);
     if (bytes > remainingBytes) budgetExceeded();
     remainingFiles[budget] -= 1;
     remainingBytes -= bytes;
   };
+};
+
+export const assertSourceBudget = (
+  files: readonly DirectoryFile[],
+  bundledLibraries?: ReadonlyMap<string, string>,
+): ((bundledSource: string) => void) => {
+  if (files.length > MAX_WORKSPACE_FILES + MAX_STD_FILES) budgetExceeded();
+  if (files.length > MAX_WORKSPACE_FILES) assertWorkspacePathCount(files, bundledLibraries);
+
+  const consume = createBudgetConsumer();
   for (const file of files) {
     const source = file.source;
-    consume(source, source === bundledSourceAt(file.path) ? 'stdlib' : 'workspace');
+    const budget: SourceBudgetKind =
+      source === bundledSourceAt(file.path, bundledLibraries) ? 'stdlib' : 'workspace';
+    consume(source, budget);
   }
   return (bundledSource) => consume(bundledSource, 'stdlib');
 };
