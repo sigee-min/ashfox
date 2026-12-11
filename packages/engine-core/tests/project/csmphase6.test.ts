@@ -249,16 +249,19 @@ const assertLightBakeBindingAndCacheKey = (): void => {
       );
       assert.match(
         shader.fragmentShader,
-        /totalEmissiveRadiance \+= ashfoxBakeBlock \* uAshfoxBlockLightColor \* uAshfoxBlockLightGain \* uAshfoxStageLightScale;/,
+        /totalEmissiveRadiance \+= material\.diffuseColor \* ashfoxBakeBlock \* uAshfoxBlockLightColor \* uAshfoxBlockLightGain \* uAshfoxStageLightScale;/,
       );
       const scale = Number(
         /#define ASHFOX_LIGHT_BAKE_BLOCK_SCALE ([\d.]+)/.exec(shader.fragmentShader)?.[1],
       );
       const fullByte = WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions;
       const lookColor = new THREE.Color().setRGB(1, 168 / 255, 80 / 255, THREE.SRGBColorSpace);
+      // Baked illumination must retain the receiving surface color, including dark foliage.
+      const diffuse = m === leaf ? new THREE.Color(0.05, 0.25, 0.02) : new THREE.Color(1, 1, 1);
       const contribution = (byte: number) =>
         (shader.uniforms.uAshfoxBlockLightColor!.value as THREE.Color)
           .clone()
+          .multiply(diffuse)
           .multiplyScalar(
             Math.min(1, (byte / 255) * scale) *
               Number(shader.uniforms.uAshfoxBlockLightGain!.value) *
@@ -274,7 +277,10 @@ const assertLightBakeBindingAndCacheKey = (): void => {
       assert.equal(shader.uniforms.uAshfoxStageLightScale!.value, nightScale);
       assert.equal(shader.uniforms.uAshfoxBlockLightGain!.value, 1.4);
       for (const byte of [fullByte / 2, fullByte]) {
-        const expected = lookColor.clone().multiplyScalar((byte / fullByte) * 1.4 * nightScale);
+        const expected = lookColor
+          .clone()
+          .multiply(diffuse)
+          .multiplyScalar((byte / fullByte) * 1.4 * nightScale);
         assert.ok(
           contribution(byte)
             .toArray()
