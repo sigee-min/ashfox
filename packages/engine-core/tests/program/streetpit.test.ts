@@ -61,23 +61,21 @@ const checkSurface = (name: string, surface: number, mask: number, roadway: bool
   terrain.roadSurface[adjacent] = DIRT;
   terrain.roadMask[adjacent] = 0;
 
-  for (const ensureMask of [false, true]) {
-    terrain.roadSurface[centre] = surface;
-    terrain.roadMask[centre] = mask;
-    assert.equal(isUrbanRoadwayCell(terrain, centre), roadway, `${name} roadway classification`);
-    assert.equal(streetTreeSiteViolation(at, site), violation, `${name} at the pit centre`);
-    markStreetTreeGrateCell(terrain, at, ensureMask);
-    assert.equal(
-      terrain.roadSurface[centre],
-      roadway ? surface : SURFACES.treeGrate,
-      `${name} after grate stamp (ensureMask=${ensureMask})`,
-    );
-    assert.equal(
-      terrain.roadMask[centre],
-      Math.fround(!roadway && ensureMask ? Math.max(mask, 0.82) : mask),
-      `${name} mask after grate stamp (ensureMask=${ensureMask})`,
-    );
-  }
+  terrain.roadSurface[centre] = surface;
+  terrain.roadMask[centre] = mask;
+  assert.equal(isUrbanRoadwayCell(terrain, centre), roadway, `${name} roadway classification`);
+  assert.equal(streetTreeSiteViolation(at, site), violation, `${name} at the pit centre`);
+  markStreetTreeGrateCell(terrain, at);
+  assert.equal(
+    terrain.roadSurface[centre],
+    roadway ? surface : SURFACES.treeGrate,
+    `${name} after grate stamp`,
+  );
+  assert.equal(
+    terrain.roadMask[centre],
+    Math.fround(roadway ? mask : Math.max(mask, 0.82)),
+    `${name} mask after grate stamp`,
+  );
 };
 
 for (const [name, surface] of Object.entries(SURFACES)) {
